@@ -75,9 +75,7 @@ public static class SalvageAccounting
         IReadOnlyList<string> extractedDeadwoodIds,
         IReadOnlyList<FallenDeadwoodRecord> added)
     {
-        // Snapshot each caller list once by enumeration (R3-01); everything below reads only these private copies.
         FallenDeadwoodRecord[] existingCopy = SnapshotCopy.ToArray(existing);
-        FallenDeadwoodRecord[] addedCopy = SnapshotCopy.ToArray(added);
         var extracted = new HashSet<string>(SnapshotCopy.ToArray(extractedDeadwoodIds), StringComparer.Ordinal);
         var present = new HashSet<string>(StringComparer.Ordinal);
         foreach (FallenDeadwoodRecord d in existingCopy)
@@ -87,6 +85,8 @@ public static class SalvageAccounting
             if (!present.Add(d.DeadwoodId))
                 return MergeRefused(existingCopy, NaturalProcessRefusalCode.DuplicateDeadwoodId, d.DeadwoodId);
         }
+        // An additions iterator must not mask a refusal for invalid existing stock.
+        FallenDeadwoodRecord[] addedCopy = SnapshotCopy.ToArray(added);
         foreach (FallenDeadwoodRecord d in addedCopy)
         {
             if (extracted.Contains(d.DeadwoodId))

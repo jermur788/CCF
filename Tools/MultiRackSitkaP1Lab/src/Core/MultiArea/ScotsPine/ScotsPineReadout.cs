@@ -75,7 +75,8 @@ internal static class ScotsPineReadouts
             Site(field),
             living,
             phase2?.Juveniles.Count(j => j.IsActive && ScotsPineLive.IsPine(j.SpeciesId)) ?? 0,
-            root.Stage4?.Deadwood.Count(d => ScotsPineLive.IsPine(d.SpeciesId)) ?? 0,
+            root.Stage4?.Deadwood.Count(d => ScotsPineLive.IsPine(d.SpeciesId) &&
+                root.JayWindstorms?.ExtractedDeadwoodIds.Contains(d.DeadwoodId) != true) ?? 0,
             Array.AsReadOnly(recruits),
             root.ScotsPine?.Accounts ?? Array.Empty<ScotsPineYearAccount>(),
             ScotsPineEngine.IsGoodSeedYear(woodlandSeed, root.EcologicalYear),
