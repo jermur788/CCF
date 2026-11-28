@@ -2,7 +2,8 @@ namespace SitkaP1.Core;
 
 /// <summary>The outcome of one Phase 2 regeneration year: both next states, the new adults per area and the year's accounts.</summary>
 internal sealed record Phase2AnnualResult(MultiAreaStage5State NextStage5, MultiAreaPhase2State NextPhase2,
-    IReadOnlyDictionary<string, IReadOnlyList<AnnualTree>> PromotedTrees, Stage5YearAccount Stage5Account, Phase2YearAccount Phase2Account);
+    IReadOnlyDictionary<string, IReadOnlyList<AnnualTree>> PromotedTrees, Stage5YearAccount Stage5Account,
+    Phase2YearAccount Phase2Account, JayMastYear? JayMast = null);
 
 /// <summary>
 /// The Phase 2 annual steps 3d–5 (spec §4) for all three species, run after every rack's adult step. It replaces
@@ -51,16 +52,17 @@ internal static class Phase2Annual
     /// modifier at the cell centre (SPEC-multi-2d-scots-pine-moisture-V1 Part 2). Scots pine adults are never Sitka seed sources.
     /// </remarks>
     public static Phase2AnnualResult Step(MultiAreaStage5State start5, MultiAreaPhase2State start2, IReadOnlyList<Stage5AreaInput> areas,
-        int yearAfter, IReadOnlyList<Phase2DensityRecord> density, SiteMoistureField? moisture = null)
+        int yearAfter, IReadOnlyList<Phase2DensityRecord> density, SiteMoistureField? moisture = null,
+        ForestMakerRecipe? recipe = null, int woodlandSeed = 0)
     {
         var inputs = InStateOrder(start5, areas);
-        return Step(start5, start2, inputs, yearAfter, density, ModelLight(inputs, start5.Options.GridCellM), moisture);
+        return Step(start5, start2, inputs, yearAfter, density, ModelLight(inputs, start5.Options.GridCellM), moisture, recipe, woodlandSeed);
     }
 
     /// <summary>The same year with the light field given (tests use it to build controlled light).</summary>
     public static Phase2AnnualResult Step(MultiAreaStage5State start5, MultiAreaPhase2State start2, IReadOnlyList<Stage5AreaInput> areas,
         int yearAfter, IReadOnlyList<Phase2DensityRecord> density, IReadOnlyDictionary<string, IReadOnlyList<CanopyLightCell>> lightByArea,
-        SiteMoistureField? moisture = null)
+        SiteMoistureField? moisture = null, ForestMakerRecipe? recipe = null, int woodlandSeed = 0)
     {
         var establishmentField = moisture is { IsNeutral: false } ? moisture : null;
         var options = start5.Options;
@@ -80,13 +82,20 @@ internal static class Phase2Annual
             !ScotsPineLive.IsPine(speciesMap.GetValueOrDefault(tree.TreeId))), sitkaMast.Multiplier);
         var broadleafMast = new Stage5MastState[2];
         var broadleafSources = new IReadOnlyList<Stage5SeedSource>[2];
+        JaySeedRainResult? jay = null;
         for (int s = 0; s < 2; s++)
         {
             var species = Phase2Species.Broadleaves[s];
             int seed = species == Phase2Species.Oak ? start2.OakMastSeed : start2.BeechMastSeed;
             broadleafMast[s] = Phase2Mast.ForYear(species, seed, yearAfter);
-            broadleafSources[s] = Phase2SeedRain.Sources(woodland.Where(tree => BroadleafOf(tree.TreeId) == species), species,
-                broadleafMast[s].Multiplier);
+            var sources = woodland.Where(tree => BroadleafOf(tree.TreeId) == species);
+            if (species == Phase2Species.Oak && broadleafMast[s].Label == "good" && recipe?.JayWindstorms?.JayAcornDispersal == true)
+            {
+                jay = JaySeedRain.Disperse(start5, sources, broadleafMast[s], recipe, yearAfter, woodlandSeed);
+                broadleafSources[s] = jay.OrdinarySources;
+            }
+            else
+                broadleafSources[s] = Phase2SeedRain.Sources(sources, species, broadleafMast[s].Multiplier);
         }
 
         // Per area, per cell, per species slot: this year's work bands; per area, per slot: the tallies.
@@ -137,6 +146,8 @@ internal static class Phase2Annual
                     {
                         var species = Phase2Species.Broadleaves[s];
                         seedRain = Phase2SeedRain.SeedRainAt(species, cell.CentreXM, cell.CentreZM, broadleafSources[s]);
+                        if (species == Phase2Species.Oak && jay is not null)
+                            seedRain += jay.DeliveredSeed.GetValueOrDefault((i, c));
                         requested = Phase2Juvenile.RequestedEstablishment(species, seedRain, cellLight, scale);
                         initialHeight = species.RegenInitialHeightM;
                     }
@@ -229,7 +240,7 @@ internal static class Phase2Annual
         };
         return new Phase2AnnualResult(nextStage5, nextPhase2,
             promoted.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<AnnualTree>)pair.Value.OrderBy(t => t.TreeId, StringComparer.Ordinal)
-                .ToArray(), StringComparer.Ordinal), account5, account2);
+                .ToArray(), StringComparer.Ordinal), account5, account2, jay?.Account);
     }
 
     // ------------------------------------------------------------------------------------------------ 3e growth and survival
@@ -612,7 +623,7 @@ internal static class Phase2Annual
             throw new P1Refusal("Phase2LatticeChanged", "the Phase 2 band lattice no longer matches the Stage 5 cells");
     }
 
-    private static IReadOnlyDictionary<string, IReadOnlyList<CanopyLightCell>> ModelLight(IReadOnlyList<Stage5AreaInput> areas, double gridCellM)
+    internal static IReadOnlyDictionary<string, IReadOnlyList<CanopyLightCell>> ModelLight(IReadOnlyList<Stage5AreaInput> areas, double gridCellM)
     {
         var canopyAreas = areas.Select(area => new CanopyArea(area.AreaId,
             Array.AsReadOnly(area.Polygon.Select(v => new CanopyVertex(v.XM, v.ZM)).ToArray()), area.AreaHa, area.Trees)).ToArray();

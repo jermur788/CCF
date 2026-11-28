@@ -95,8 +95,9 @@ internal static class ScotsPineSaveProjection
             Array.AsReadOnly(phase2.TreeSpecies.Where(kv => ScotsPineLive.IsPine(kv.Value)).Select(kv => kv.Key)
                 .Order(StringComparer.Ordinal).ToArray()),
             state.TightEarlyStockingTreeIds,
-            Array.AsReadOnly((root.Stage4?.Deadwood ?? Array.Empty<FallenDeadwoodRecord>()).Where(d => ScotsPineLive.IsPine(d.SpeciesId))
-                .Select(d => d.DeadwoodId).ToArray()),
+            Array.AsReadOnly((root.Stage4?.Deadwood ?? Array.Empty<FallenDeadwoodRecord>())
+                .Select((record, index) => (record, index)).Where(pair => ScotsPineLive.IsPine(pair.record.SpeciesId))
+                .Select(pair => root.JayWindstorms is null ? pair.record.DeadwoodId : FallenDeadwoodRecord.IdFor(pair.index + 1)).ToArray()),
             Indexed(phase2.Juveniles, j => ScotsPineLive.IsPine(j.SpeciesId)),
             Indexed(phase2.Shelters, s => IsPineShelter(s, pineJuveniles)),
             Indexed(phase2.WorkLog, r => ScotsPineLive.IsPine(r.SpeciesId)),

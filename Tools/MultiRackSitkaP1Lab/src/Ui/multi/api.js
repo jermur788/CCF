@@ -1,6 +1,6 @@
 // S0c provenance: api.js [L2] — section(s) 3, 5 from multi.js
 import { el, label, plural } from './dom.js';
-import { ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentReport, draftOf, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, isPhase2, juvenileById, livingIn, pendingClears, pendingPlantings, pendingPrunes, readoutState, state, treeIn, visibleLaneIds } from './store.js';
+import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentReport, draftOf, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, isPhase2, juvenileById, livingIn, pendingClears, pendingPlantings, pendingPrunes, readoutState, state, treeIn, visibleLaneIds } from './store.js';
   // ---- talking to the local session process ---------------------------------------------------------------------------
 
   export function currentFence() {
@@ -421,9 +421,9 @@ import { ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClea
         });
       }
       const nApproved = (view.approved ? view.approved.orders.length : 0) +
-        approvedPrunes().length + approvedClears().length + approvedPlantings().length;
+        approvedPrunes().length + approvedClears().length + approvedPlantings().length + approvedSalvage().length;
       const nPending = view.pending.length +
-        pendingPrunes().length + pendingClears().length + pendingPlantings().length;
+        pendingPrunes().length + pendingClears().length + pendingPlantings().length + pendingSalvage().length;
       if (nApproved > 0) {
         items.push({
           id: 'unfinished-approved',
@@ -449,10 +449,29 @@ import { ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClea
     if (manual && manual.tier === 'event') {
       items.push(manual);
     }
+    if (view) {
+      const natural = naturalProcesses();
+      const end = view.source.ecologicalYear;
+      const start = state.lastSkip?.destinationYear === end ? state.lastSkip.startYear : end - 1;
+      const storm = natural?.latestStorm;
+      const mast = natural?.latestOakMast;
+      for (const event of [
+        storm && { id: 'windstorm-' + storm.year, year: storm.year, title: 'Windstorm · Year ' + storm.year,
+          text: plural(storm.fallenStems, 'fallen stem', 'fallen stems') + ' · wind blew towards ' + (Math.round(storm.directionDegrees) % 360) + '°.' },
+        mast && { id: 'oak-mast-' + mast.year, year: mast.year, title: 'Oak mast · Year ' + mast.year,
+          text: mast.onMapDelivered + ' local and ' + mast.nearbyDelivered + ' nearby acorns delivered by jays.' },
+      ]) {
+        if (event && event.year > start && !dismissed[event.id]) {
+          items.push({ ...event, tier: 'event', action: { label: 'View History', kind: 'history' }, dismissible: true });
+        }
+      }
+    }
     if (view && Array.isArray(view.annualHistory) && view.annualHistory.length > 0) {
       const latest = view.annualHistory[view.annualHistory.length - 1];
       if (latest && latest.yearAfter === view.source.ecologicalYear) {
-        const affected = (latest.areas || []).filter((a) => Array.isArray(a.naturalDeaths) && a.naturalDeaths.length > 0);
+        const affected = (latest.areas || []).map((a) => ({ ...a,
+          naturalDeaths: (a.naturalDeaths || []).filter((death) => death.cause !== 'windthrow') }))
+          .filter((a) => a.naturalDeaths.length > 0);
         const totalDeaths = affected.reduce((sum, a) => sum + a.naturalDeaths.length, 0);
         const evId = 'event-deaths-y' + latest.yearAfter + '-r' + view.source.annualRevision;
         if (totalDeaths > 0 && !dismissed[evId]) {

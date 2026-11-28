@@ -31,7 +31,10 @@ internal sealed record MultiAreaWorkOrder(string AreaId, string TreeId, WorkActi
 
 /// <summary>The engine's approved, unexecuted cross-area plan. PlanId and ExecutionKey are minted by the engine.</summary>
 internal sealed record MultiAreaApprovedPlan(string PlanId, string ExecutionKey, MultiAreaSourceToken Source,
-    IReadOnlyList<MultiAreaWorkOrder> Orders);
+    IReadOnlyList<MultiAreaWorkOrder> Orders)
+{
+    internal IReadOnlyList<WindthrowSalvageOrder> SalvageOrders { get; init; } = Array.Empty<WindthrowSalvageOrder>();
+}
 
 /// <summary>One executed Fell, recorded in the experiment's typed event ledger with its area.</summary>
 internal sealed record MultiAreaFellRecord(string AreaId, string TreeId, string Cause, string Mechanism, string Reason,

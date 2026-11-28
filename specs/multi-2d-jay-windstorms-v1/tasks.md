@@ -23,13 +23,13 @@
 | **JW-T12** | Verification gates + fence proof | restore/build/run on 8.0.133: 0 warnings, 0 errors, exit 0; fence diff within four prefixes | `DONE` |
 | **JW-T13** | Handoff + push | `IMPLEMENTATION-HANDOFF-PART1.md`; commit and push `feat/multi-2d-jay-windstorms-engine-v1` only (no review branch) | `DONE` |
 
-## Part 2 — QUEUED behind Playable Milestone 1 (must not rewrite Part 1)
+## Part 2 — implementation candidate
 
 | Task | Title | Status |
 |---|---|---|
-| **JW-P2-01** | `AnnualPipeline` wiring (storm after management, before growth; jay with existing mast/candidates) | `QUEUED` |
-| **JW-P2-02** | `MultiAreaContinuation` state, Work Plan salvage orders, grouped harvest settlement | `QUEUED` |
-| **JW-P2-03** | `RngSalts` registration + prefix-freeness tests | `QUEUED` |
-| **JW-P2-04** | ForestMaker world options (all OFF / StormModel 0 by default) | `QUEUED` |
-| **JW-P2-05** | Save v3 persistence and old-save defaults | `QUEUED` |
-| **JW-P2-06** | `/multi` UI readouts, glyph, explanations, salvage choices, teaching note | `QUEUED` |
+| **JW-P2-01** | `AnnualPipeline` wiring (storm after management, before growth; jay with existing mast/candidates) | `HANDED OFF FOR REVIEW` |
+| **JW-P2-02** | `MultiAreaContinuation` state, Work Plan salvage orders, grouped harvest settlement | `HANDED OFF FOR REVIEW` |
+| **JW-P2-03** | `RngSalts` registration + prefix-freeness tests | `HANDED OFF FOR REVIEW` |
+| **JW-P2-04** | ForestMaker world options (all OFF / StormModel 0 by default) | `HANDED OFF FOR REVIEW` |
+| **JW-P2-05** | Save v3 persistence and old-save defaults | `HANDED OFF FOR REVIEW` |
+| **JW-P2-06** | `/multi` UI readouts, glyph, explanations, salvage choices, teaching note | `HANDED OFF FOR REVIEW` |

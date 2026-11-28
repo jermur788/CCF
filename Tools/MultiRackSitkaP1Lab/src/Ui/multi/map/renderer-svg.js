@@ -718,7 +718,15 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     return s4.canopy.fallenDeadwood.map((record) => {
       const sp = speciesLabel(speciesOf(record.treeId));
       const g = svg('g', { class: 'log', 'data-deadwood-id': record.deadwoodId, 'data-species': speciesOf(record.treeId) });
-      g.append(svg('title', null, record.deadwoodId + ' · ' + sp + ' fallen log (year ' + record.deathYear + ', direction schematic, not simulated)'));
+      const bearing = record.cause === 'windthrow'
+        ? state.stage4?.jayWindstorms?.fallenStemBearings[record.deathYear] : null;
+      if (Number.isFinite(bearing)) {
+        // The log symbol points east. SVG angles increase clockwise from east.
+        g.setAttribute('transform', 'rotate(' + (bearing - 90) + ' ' + n3(record.u) + ' ' + n3(record.v) + ')');
+        g.setAttribute('data-wind-bearing', String(bearing));
+      }
+      g.append(svg('title', null, record.deadwoodId + ' · ' + sp + ' fallen log (year ' + record.deathYear +
+        (Number.isFinite(bearing) ? ', storm blew towards ' + (Math.round(bearing) % 360) + '°)' : ', schematic direction)')));
       g.append(svg('use', { href: '#ccf-log', x: n3(record.u - w / 2), y: n3(record.v - h / 2), width: n3(w), height: n3(h) }));
       return g;
     });
@@ -1189,6 +1197,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     if (all.map((e) => e.key + ':' + e.description).join('|') !== legendSignature && byId('legend')) renderLegend();
     const byKey = new Map(all.map((e) => [e.key, e]));
     const keys = lens.legendKeys.slice();
+    if (lens.id === 'harvesting' && state.stage4?.jayWindstorms?.exposure) keys.push('fallen-log');
     if (state.overlay === 'seedlings' && !keys.includes('seedlings')) keys.unshift('seedlings');
     if (state.overlay === 'undergrowth' && !keys.includes('clear-undergrowth')) keys.push('clear-undergrowth');
     const chips = keys.map((key) => {

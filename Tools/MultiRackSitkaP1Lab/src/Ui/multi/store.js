@@ -461,6 +461,13 @@
       planState: s4.prunePlanState,
     };
   }
+  export function naturalProcesses() { return state.stage4?.jayWindstorms || null; }
+  export function pendingSalvage() { return naturalProcesses()?.pendingSalvage || []; }
+  export function approvedSalvage() { return naturalProcesses()?.approvedSalvage || []; }
+  export function salvageLabel(choice) {
+    return { SellAndExtract: 'Sell and extract', KeepForUse: 'Keep for use' }[choice] || 'Leave as fallen deadwood';
+  }
+
   export function pendingPrunes() { return state.stage4 ? state.stage4.pendingPrunes : []; }
   export function approvedPrunes() { return state.stage4 ? state.stage4.approvedPrunes : []; }
   export function pendingClears() { return state.ecology ? (state.ecology.pendingClear || []) : []; }

@@ -16,6 +16,7 @@ internal static class EconomyQuoteCalculator
         var pendingPlanting = root.Phase2?.PendingOrders ?? Array.Empty<MultiAreaPlantingOrder>();
         var dispositions = FellingDispositionRules.Resolve(econ.PendingFellDispositions, root.Pending);
         return ComputeCore(root, token, econ, root.Pending, pendingPrunes, pendingClears, pendingPlanting,
+            root.JayWindstorms?.PendingSalvage ?? Array.Empty<WindthrowSalvageOrder>(),
             econ.PendingOrderExecutors, dispositions,
             executionKey: string.Empty, planId: string.Empty, workRevision: root.WorkRevision);
     }
@@ -36,6 +37,7 @@ internal static class EconomyQuoteCalculator
         var approvedClears = root.Stage5?.ApprovedClears ?? Array.Empty<MultiAreaClearUndergrowthOrder>();
         var approvedPlanting = root.Phase2?.ApprovedOrders ?? Array.Empty<MultiAreaPlantingOrder>();
         return ComputeCore(root, token, econ, approvedPlan.Orders, approvedPrunes, approvedClears, approvedPlanting,
+            approvedPlan.SalvageOrders,
             frozen.FrozenOrderExecutors, frozen.FrozenFellDispositions,
             executionKey: approvedPlan.ExecutionKey, planId: approvedPlan.PlanId, workRevision: workRevision);
     }
@@ -188,6 +190,7 @@ internal static class EconomyQuoteCalculator
         IReadOnlyList<MultiAreaPruneOrder> prunes,
         IReadOnlyList<MultiAreaClearUndergrowthOrder> clears,
         IReadOnlyList<MultiAreaPlantingOrder> plantingOrders,
+        IReadOnlyList<WindthrowSalvageOrder> salvage,
         IReadOnlyDictionary<EconomyOrderKey, WorkExecutor> orderExecutors,
         IReadOnlyDictionary<EconomyOrderKey, FellingDisposition> fellDispositions,
         string executionKey,
@@ -218,7 +221,7 @@ internal static class EconomyQuoteCalculator
                 resolvedDispositions[key] = FellingDispositionRules.Of(fellDispositions, key);
             }
 
-            if (fells.Count > 0)
+            if (fells.Count > 0 || salvage.Count > 0)
             {
                 foreach (var fell in fells.OrderBy(o => o.AreaId, StringComparer.Ordinal).ThenBy(o => o.TreeId, StringComparer.Ordinal))
                 {
@@ -245,9 +248,17 @@ internal static class EconomyQuoteCalculator
                 long retainedVol = 0L;
                 long deadwoodVol = 0L;
 
-                foreach (var fell in fells.OrderBy(o => o.TreeId, StringComparer.Ordinal))
+                var harvest = fells.Select(fell => (fell.AreaId, fell.TreeId,
+                    Disposition: resolvedDispositions[EconomyOrderKey.ForFell(fell.AreaId, fell.TreeId)])).ToList();
+                foreach (var order in salvage)
                 {
-                    if (!treesByKey.TryGetValue((fell.AreaId, fell.TreeId), out var tree)) continue;
+                    var wood = WindthrowWork.RequireAvailable(root, order.DeadwoodId);
+                    harvest.Add((wood.AreaId, wood.TreeId, order.Choice == NaturalProcesses.SalvageChoice.SellAndExtract
+                        ? FellingDisposition.SellAndExtract : FellingDisposition.KeepForUse));
+                }
+                foreach (var (areaId, treeId, disposition) in harvest.OrderBy(order => order.TreeId, StringComparer.Ordinal))
+                {
+                    if (!treesByKey.TryGetValue((areaId, treeId), out var tree)) continue;
                     string speciesId = root.Phase2?.SpeciesIdOf(tree.TreeId) ?? Phase2Species.SitkaId;
                     var pruning = root.Stage4?.PruningOf(tree.TreeId) ?? TreePruningState.Unpruned;
                     var yield = D062TimberAssortmentEngine.GradeStem(tree, speciesId, pruning,
@@ -257,7 +268,6 @@ internal static class EconomyQuoteCalculator
                     totalStemVol += yield.StemVolumeCm3;
                     totalHarvestedGrams += yield.HarvestedGreenGrams;
 
-                    var disposition = resolvedDispositions[EconomyOrderKey.ForFell(fell.AreaId, fell.TreeId)];
                     switch (disposition)
                     {
                         case FellingDisposition.SellAndExtract:
@@ -267,7 +277,7 @@ internal static class EconomyQuoteCalculator
                             timberRevenueCents += yield.TimberRevenueCents;
                             break;
                         case FellingDisposition.KeepForUse:
-                            retainedStems.Add(new RetainedTimberStem(fell.AreaId, tree.TreeId, speciesId, yield.StemVolumeCm3,
+                            retainedStems.Add(new RetainedTimberStem(areaId, tree.TreeId, speciesId, yield.StemVolumeCm3,
                                 root.EcologicalYear, workRevision, executionKey, planId));
                             retainedVol += yield.StemVolumeCm3;
                             break;
@@ -275,14 +285,14 @@ internal static class EconomyQuoteCalculator
                             if (root.Stage4 is null)
                                 throw new P1Refusal("EconomyDeadwoodRequiresStage4",
                                     "LeaveAsDeadwood requires Stage 4 deadwood state; this session has no Stage 4 deadwood tracking");
-                            deadwoodIntents.Add(FelledStemDeadwood.IntentFor(fell.AreaId, tree, speciesId,
+                            deadwoodIntents.Add(FelledStemDeadwood.IntentFor(areaId, tree, speciesId,
                                 root.EcologicalYear, workRevision, executionKey, planId));
                             deadwoodVol += yield.StemVolumeCm3;
                             break;
                         default:
                             throw new P1Refusal("EconomyDispositionUnknown", "unknown felling disposition");
                     }
-                    stemLines.Add(new FelledStemDispositionLine(fell.AreaId, tree.TreeId, speciesId, disposition,
+                    stemLines.Add(new FelledStemDispositionLine(areaId, tree.TreeId, speciesId, disposition,
                         yield.StemVolumeCm3, yield.HarvestedGreenGrams,
                         CreditedTimberRevenueCents: disposition == FellingDisposition.SellAndExtract ? yield.TimberRevenueCents : 0L,
                         RetainedTimberCm3: disposition == FellingDisposition.KeepForUse ? yield.StemVolumeCm3 : 0L,

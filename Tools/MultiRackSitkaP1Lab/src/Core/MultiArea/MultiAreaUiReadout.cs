@@ -108,7 +108,8 @@ internal sealed record MultiAreaUiReadout(
     IReadOnlyList<MultiAreaUiArea> Areas,
     IReadOnlyList<MultiAreaPruneOrder> PendingPrunes,
     IReadOnlyList<MultiAreaPruneOrder> ApprovedPrunes,
-    IReadOnlyList<MultiAreaPruneRecord> PruneLog);
+    IReadOnlyList<MultiAreaPruneRecord> PruneLog,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] JayWindstormsReadout? JayWindstorms = null);
 
 /// <summary>A session view and the read-out of the same root, taken under one lock.</summary>
 internal sealed record MultiAreaUiSnapshot(MultiAreaSessionView View, MultiAreaUiReadout Readout);

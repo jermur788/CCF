@@ -27,6 +27,7 @@ internal sealed class FeatureBlockRegistry
         registry.Register(new GenesisRecipeBlockCodec());
         registry.Register(new EconomyFeatureBlockCodec());
         registry.Register(new ScotsPineFeatureBlockCodec());
+        registry.Register(new JayWindstormsFeatureBlockCodec());
         return registry;
     }
 

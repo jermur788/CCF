@@ -1,7 +1,7 @@
 // S0c provenance: panels/work-plan.js [L4] — section(s) 14 from multi.js
 import { el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
 import { svgRenderer, usableCentre, viewBox } from '../map/renderer-svg.js';
-import { PANES, PANE_NAMES, STATEMENTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
+import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   function statePill(approved, actionIconId, actionWord) {
@@ -303,7 +303,14 @@ import { PANES, PANE_NAMES, STATEMENTS, ZOOMS, allAreas, approvedClears, approve
     const approvedC = approvedClears();
     const pendingPl = pendingPlantings();
     const approvedPl = approvedPlantings();
-    const pendingCount = view.pending.length + pendingP.length + pendingC.length + pendingPl.length;
+    const pendingS = pendingSalvage();
+    const approvedS = approvedSalvage();
+    const pendingCount = view.pending.length + pendingP.length + pendingC.length + pendingPl.length + pendingS.length;
+    const salvageHost = byId('salvage-work-orders');
+    salvageHost.hidden = pendingS.length + approvedS.length === 0;
+    salvageHost.replaceChildren(...[...pendingS, ...approvedS].map((order) => el('p', { class: 'small-note' },
+      order.deadwoodId + ' · ' + salvageLabel(order.choice) + (approvedS.length ? ' · approved' : ' · pending'),
+      approvedS.length ? null : el('button', { type: 'button', class: 'secondary small', 'data-salvage-remove': order.deadwoodId }, 'Remove'))));
     byId('plan-heading').textContent = plan ? 'Approved work plan' : 'Work plan';
     byId('step-pending').className = !plan && pendingCount > 0 ? 'now' : '';
     byId('step-approved').className = plan ? 'now' : '';
@@ -311,7 +318,8 @@ import { PANES, PANE_NAMES, STATEMENTS, ZOOMS, allAreas, approvedClears, approve
     byId('readout-unavailable').hidden = readoutState() !== 'unavailable';
     renderEconomyQuote();
     byId('pending-box').hidden = plan !== null && pendingCount === 0;
-    byId('pending-total').textContent = pendingCount === 0 ? 'No pending orders' :
+    byId('pending-total').textContent = pendingCount === 0 ? 'No pending orders' : pendingS.length > 0 ?
+      plural(pendingCount, 'pending order', 'pending orders') :
       pendingP.length === 0 && pendingC.length === 0 && pendingPl.length === 0
         ? view.pending.length + ' pending Fell · not felled (' + perAreaCounts(view.pending) + ')'
         : workTotals(view.pending.length, pendingP.length, pendingC.length, pendingPl) + ' pending · nothing executed yet';
@@ -338,8 +346,9 @@ import { PANES, PANE_NAMES, STATEMENTS, ZOOMS, allAreas, approvedClears, approve
       byId('approved-total').textContent = '';
       return;
     }
-    const approvedCount = plan.orders.length + approvedP.length + approvedC.length + approvedPl.length;
-    byId('approved-total').textContent = approvedP.length === 0 && approvedC.length === 0 && approvedPl.length === 0
+    const approvedCount = plan.orders.length + approvedP.length + approvedC.length + approvedPl.length + approvedS.length;
+    byId('approved-total').textContent = approvedS.length > 0 ? plural(approvedCount, 'approved order', 'approved orders') :
+      approvedP.length === 0 && approvedC.length === 0 && approvedPl.length === 0
       ? plan.orders.length + ' approved · still standing'
       : workTotals(plan.orders.length, approvedP.length, approvedC.length, approvedPl) + ' approved · nothing executed yet';
     byId('approved-sub').textContent = 'Execution has not happened. Year remains ' + view.source.ecologicalYear + ' · approved in year ' + plan.source.ecologicalYear + '.';
@@ -426,6 +435,17 @@ import { PANES, PANE_NAMES, STATEMENTS, ZOOMS, allAreas, approvedClears, approve
     byId('receipt').replaceChildren(...parts);
   }
 
+  function naturalDeathsText(year) {
+    if (year.noLivingStems) return label('MultiAreaNoLivingStems');
+    const deaths = year.naturalDeaths;
+    if (!deaths.length) return label('MultiNoNaturalDeaths');
+    const windthrown = deaths.filter(death => death.cause === 'windthrow').length;
+    const other = deaths.filter(death => death.cause !== 'windthrow')
+      .map(death => death.treeId + ' (' + speciesLabel(speciesOf(death.treeId)) + ', ' + death.mechanism + ')');
+    if (windthrown) other.unshift(plural(windthrown, 'windthrown stem', 'windthrown stems'));
+    return other.join('; ');
+  }
+
   export function renderHistory() {
     hooks.renderSkipSummary();
     const view = state.view;
@@ -466,8 +486,7 @@ import { PANES, PANE_NAMES, STATEMENTS, ZOOMS, allAreas, approvedClears, approve
         table('Year ' + record.yearBefore + ' → ' + record.yearAfter + ' per area', ['Area', 'Living trees', 'Basal area (m²/ha)', 'Natural deaths'],
           record.areas.map((year) => [areaShort(year.areaId), year.before.livingCount + ' → ' + year.after.livingCount,
             fixed(year.before.basalAreaM2PerHa, 2) + ' → ' + fixed(year.after.basalAreaM2PerHa, 2),
-            year.noLivingStems ? label('MultiAreaNoLivingStems') : year.naturalDeaths.length === 0 ? label('MultiNoNaturalDeaths') :
-              year.naturalDeaths.map((death) => death.treeId + ' (' + speciesLabel(speciesOf(death.treeId)) + ', ' + death.mechanism + ')').join('; ')])));
+            naturalDeathsText(year)])));
     }
     const history = [];
     if (years.length > 0) {
@@ -549,7 +568,8 @@ import { PANES, PANE_NAMES, STATEMENTS, ZOOMS, allAreas, approvedClears, approve
       'Models: ' + (em ? [em.adult, em.mortality, em.crown, em.regeneration, em.species].join('/') : [m.adultModelVersion, m.mortalityModelVersion, m.crownModelVersion].join('/')) +
         ' · light ' + m.lightModelVersion + ' (' + fixed(m.lightCellM, 1) + ' m cells, shade buffer b = ' + fixed(m.shadeBufferM, 1) + ' m)',
       'Modelled light · not calibrated PAR — ' + m.notCalibratedCaveat,
-      'Fallen deadwood: ' + label('MultiDeadwoodNote') + ' (direction schematic, not simulated).',
+      'Fallen deadwood: ' + label('MultiDeadwoodNote') +
+        (state.stage4.jayWindstorms?.exposure ? ' Windthrown stem icons follow the storm bearing.' : ' (schematic direction).'),
     ].concat(m.evidenceLabels, m.lightUncertainties, econStatements) : []).map((text) => el('li', null, text)));
     byId('details-note').textContent = readout === 'phase2' ? label('MultiNotModelledPhase2') :
       readout === 'stage4' ? label('MultiNotModelledStage4') :
@@ -749,7 +769,7 @@ import { PANES, PANE_NAMES, STATEMENTS, ZOOMS, allAreas, approvedClears, approve
     const counts = {
       plan: view.pending.length + (view.approved ? view.approved.orders.length : 0) + pendingPrunes().length +
         approvedPrunes().length + pendingClears().length + approvedClears().length +
-        pendingPlantings().length + approvedPlantings().length,
+        pendingPlantings().length + approvedPlantings().length + pendingSalvage().length + approvedSalvage().length,
       history: view.annualHistory.length,
     };
     for (const button of document.querySelectorAll('[data-pane-button]')) {

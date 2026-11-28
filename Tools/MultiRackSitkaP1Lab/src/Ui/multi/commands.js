@@ -5,8 +5,14 @@ import { el, fill, fixed, label, plural, technicalPlan } from './dom.js';
 import { addSequence, reasonToSend, refreshCompetition } from './panels/fell-draft.js';
 import { pruneAvailability } from './panels/inspector.js';
 import { ecoOrderList, orderList, pruneList, renderReceipt, showPane } from './panels/work-plan.js';
-import { allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, resetSessionUiState, selectedId, state } from './store.js';
+import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, resetSessionUiState, selectedId, state } from './store.js';
   // ---- Work Plan commands (Fell, Prune, ClearUndergrowth, Plant, Shelter, SpotClear, Crop, Approve, Cancel, Execute, Year +1) ----
+
+  export function setSalvage(deadwoodId, choice) {
+    if (!state.view || state.batch || state.queueRunning) return;
+    run('api/multi/salvage/set', { fence: currentFence(), deadwoodId, choice },
+      'Set windthrow salvage', () => announce('Updated the windthrow Work Plan.'), 'plan-heading');
+  }
 
   export function onCellClearAdd() {
     const c = state.cellDetail;
@@ -260,7 +266,7 @@ import { allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, 
     const currentlyOn = isEconomyEnabled();
     const targetEnabled = !currentlyOn;
     state.economyToggleTarget = targetEnabled;
-    const pendingCount = view.pending.length + pendingPrunes().length + pendingClears().length + pendingPlantings().length;
+    const pendingCount = view.pending.length + pendingPrunes().length + pendingClears().length + pendingPlantings().length + pendingSalvage().length;
     const hasApproved = view.approved !== null;
     const drafts = draftTotal();
     const dirtyParts = [];
@@ -373,6 +379,7 @@ import { allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, 
     const m = confirmation.prunes.length;
     const c = confirmation.clears.length;
     const p = confirmation.plantings.length;
+    const s = confirmation.salvage.length;
     const areas = new Set(confirmation.orders.map((order) => order.areaId)).size;
     byId('execute-title').textContent = label('MultiExecute');
     const fellText = n === 0 ? '' : fill(label(n === 1 ? 'MultiExecuteConfirmationOneTree' : 'MultiExecuteConfirmation'),
@@ -382,6 +389,7 @@ import { allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, 
       : 'Prunes ' + plural(m, 'named tree', 'named trees') + ' (one lift each).';
     const ecoParts = [];
     if (c > 0) ecoParts.push('clears undergrowth on ' + plural(c, 'cell', 'cells') + ' (spares seedlings)');
+    if (s > 0) ecoParts.push("extracts " + plural(s, "windthrown stem", "windthrown stems"));
     if (p > 0) ecoParts.push('commits ' + plural(p, 'planting order', 'planting orders') + ' (SpotClear → Plant → Shelter)');
     const ecoText = ecoParts.length === 0 ? '' :
       (n === 0 && m === 0 ? 'Atomically ' : 'Also ') + ecoParts.join(' and ') + ' in Year ' + confirmation.year + ', or refuses all.';
@@ -410,7 +418,7 @@ import { allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, 
         econBox.replaceChildren();
       }
     }
-    byId('execute-confirm').textContent = (c > 0 || p > 0) ? 'Confirm Work Plan execution'
+    byId('execute-confirm').textContent = (c > 0 || p > 0 || s > 0) ? 'Confirm Work Plan execution'
       : n > 0 && m > 0 ? 'Confirm felling and pruning' : m > 0 ? 'Confirm pruning' : 'Confirm felling';
     byId('execute-areas').replaceChildren(...allAreas().map((area) => {
       const orders = confirmation.orders.filter((order) => order.areaId === area.areaId);
@@ -423,7 +431,7 @@ import { allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, 
         orders.length === 0 ? null : orderList(orders, true, false),
         prunes.length === 0 ? null : pruneList(prunes, true, false),
         ecoOrderList(clears, plants, true, false));
-    }));
+    }), ...confirmation.salvage.map((order) => el('p', { class: 'small-note' }, order.deadwoodId + ' · ' + salvageLabel(order.choice))));
     byId('execute-plan').replaceChildren(label('MultiLastLivingRefused') + '. The ecological year does not change. ',
       technicalPlan(confirmation.planId, confirmation.executionKey));
     openDialog(byId('execute-dialog'), byId('execute-back'));
@@ -481,7 +489,7 @@ import { allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, 
   export function onAdvance() {
     const view = state.view;
     if (!view || state.inspection || state.batch || state.queueRunning || refusedByLock(label('MultiAdvanceYear'))) return;
-    const work = view.pending.length > 0 || view.approved !== null || pendingPrunes().length > 0 ||
+    const work = view.pending.length > 0 || view.approved !== null || pendingPrunes().length > 0 || pendingSalvage().length > 0 ||
       pendingClears().length > 0 || pendingPlantings().length > 0;
     const drafts = draftTotal();
     if (work || drafts > 0) openConsentDialog(work, drafts);
