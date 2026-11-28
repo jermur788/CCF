@@ -1568,9 +1568,12 @@ async function main() {
     const sameUrlReceipts = (url) => srv.receiptLog.filter((r) => r.url === url);
     const pausedEvents = [];
     cdp.listeners.push((msg) => { if (msg.method === 'Fetch.requestPaused') pausedEvents.push({ ...msg.params, pausedAt: Date.now() }); });
+    // Fixture plumbing matches the paused URL itself (path + query), never through exactKey(): the
+    // accounting key function is what some mutations change, and the setup must not depend on it.
+    const pathAndQuery = (u) => { const x = new URL(u, srv.baseUrl); return x.pathname + x.search; };
     const pausedFor = async (url, n) => {
       for (let end = Date.now() + 5000; Date.now() < end; await sleep(10)) {
-        const list = pausedEvents.filter((e) => exactKey(e.request.url) === url);
+        const list = pausedEvents.filter((e) => pathAndQuery(e.request.url) === url);
         if (list.length >= n) return list;
       }
       throw new Error(`B24 same-URL scenario: request ${n} to ${url} was never paused`);
