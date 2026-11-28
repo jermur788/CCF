@@ -1,29 +1,30 @@
 #!/usr/bin/env node
 /**
  * Builds the small committed summary.json from the gate logs, the CDP report and the staging report.
- * Usage: node write-summary.mjs <runDir> <summaryPath> <vendorRc> <geoRc> <cdpRc> [<stagingRc>]
+ * Usage: node write-summary.mjs <runDir> <summaryPath> <vendorRc> <geoRc> <cdpRc> [<stagingRc>] [<attemptsRc>]
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const [runDir, summaryPath, vendorRc, geoRc, cdpRc, stagingRc = '1'] = process.argv.slice(2);
+const [runDir, summaryPath, vendorRc, geoRc, cdpRc, stagingRc = '1', attemptsRc = '1'] = process.argv.slice(2);
 const read = (name) => (existsSync(join(runDir, name)) ? readFileSync(join(runDir, name), 'utf8') : '');
 const git = (...args) => { try { return execFileSync('git', args, { encoding: 'utf8' }).trim(); } catch { return null; } };
 
 const vendor = read('01-vendor-integrity.log').match(/VENDOR_INTEGRITY_SUMMARY: (\d+) passed, (\d+) failed, files_checked=(\d+)/);
 const geo = read('02-geo-oracle.log').match(/GEO_ORACLE_SUMMARY: (\d+) passed, (\d+) failed, max_roundtrip_m=(\S+), oracle_30m=(\S+), oracle_80m=(\S+), oracle_120m=(\S+)/);
+const attempts = read('02b-b24-attempts.log').match(/B24_ATTEMPT_SUMMARY: (\d+) passed, (\d+) failed/);
 const cdpText = read('cdp-matrix-report.json');
 const cdp = cdpText ? JSON.parse(cdpText) : null;
 const status = (rc) => (Number(rc) === 0 ? 'PASS' : Number(rc) === 2 ? 'NOT TESTED' : 'FAIL');
 
 const summary = {
-  schemaVersion: 8, // v8 (repair cycle 7): B24 pairing by server write outcome, same-URL scenarios, B32 + integration staging; v7 (repair cycle 6): counted self-test skips (selfTestsSkipped); v6 (repair cycle 5): per-attempt response accounting (browser request <-> its own server receipt); v5 B01-B31, exact-URL accounting; v4 Script-type worker startup evidence; v3 per-worker-target coverage
+  schemaVersion: 9, // v9 (delta-review repair 1): receipt-id pairing, post-header cancellation scenarios, offline B24 attempts test; v8 (repair cycle 7): B24 pairing by server write outcome, same-URL scenarios, B32 + integration staging; v7 (repair cycle 6): counted self-test skips (selfTestsSkipped); v6 (repair cycle 5): per-attempt response accounting (browser request <-> its own server receipt); v5 B01-B31, exact-URL accounting; v4 Script-type worker startup evidence; v3 per-worker-target coverage
   generatedUtc: new Date().toISOString(),
   testedCommit: git('rev-parse', 'HEAD'),
   testedTreeDirty: (git('status', '--porcelain', '--', 'Tools/MultiRackSitkaP1Lab/src/Ui/multi/map', 'Tools/MultiRackSitkaP1Lab/tests/maplibre-adapter') || '') !== '',
   durableEvidenceDir: runDir,
-  overall: [vendorRc, geoRc, cdpRc, stagingRc].every((rc) => Number(rc) === 0) ? 'PASS' : 'FAIL',
+  overall: [vendorRc, geoRc, cdpRc, stagingRc, attemptsRc].every((rc) => Number(rc) === 0) ? 'PASS' : 'FAIL',
   integrationStaging: (() => {
     const t = read('04-integration-staging.json');
     if (!t) return { status: 'FAIL', note: 'staging report missing' };
@@ -38,6 +39,9 @@ const summary = {
   geoOracle: geo
     ? { status: status(geoRc), checksPassed: +geo[1], checksFailed: +geo[2], thresholdM: 0.01, maxRoundTripErrorM: +geo[3],
       oracleMaxDistanceErrorM: { stand30m: +geo[4], stand80m: +geo[5], stand120m: +geo[6] } }
+    : { status: 'FAIL', note: 'summary line missing' },
+  b24AttemptAccountingOffline: attempts
+    ? { status: status(attemptsRc), checksPassed: +attempts[1], checksFailed: +attempts[2] }
     : { status: 'FAIL', note: 'summary line missing' },
   browserMatrix: cdp && cdp.totals
     ? {

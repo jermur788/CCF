@@ -21,14 +21,21 @@
  * concurrent and sequential with request A paused before the server by CDP Fetch). A self-test whose own
  * request A was deliberately withheld is reported SKIPPED with a counted reason and does not fail the run;
  * any other self-test or audit setup gap still fails B24. B32 checks the integration staging contract.
+ * Delta-review repair 1: a request that received response headers is paired with exactly the receipt
+ * named by its own X-CCF-Receipt-Seq response header (never "the earliest completed write"), and two more
+ * real same-URL scenarios cancel request A AFTER its 200 headers and first body chunk (B sent after A's
+ * cancellation, and B answered while A is still open).
+ *
+ * Importing this file (test-b24-attempts.mjs) does not run the matrix; only `node drive-maplibre-cdp.mjs` does.
  */
 
 import { spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import net from 'node:net';
-import { REFERRER_POLICY, STRICT_CSP_HEADER, startHarnessServer } from './server.mjs';
+import { fileURLToPath } from 'node:url';
+import { RECEIPT_SEQ_HEADER, REFERRER_POLICY, STRICT_CSP_HEADER, startHarnessServer } from './server.mjs';
 import { decodePngRgba, meanRgbInBox } from './synthetic-png.mjs';
 import { LAB_ROOT as STAGING_LAB, MANIFEST_PATH as STAGING_MANIFEST, runStaging } from './verify-staging.mjs';
 import { simulatePart2 } from './simulate-part2.mjs';
@@ -45,7 +52,6 @@ const WORKER_PATH = '/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl-worker.
 const LOADER_PATH = '/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl-loader.mjs';
 const MODULE_PATH = '/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl.mjs';
 const EXPECTED_CASES = 32;
-mkdirSync(evidenceDir, { recursive: true });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
@@ -180,7 +186,7 @@ function createAudit(cdp) {
     httpRequests: 0,
     responses: [], // every browser-reported http(s) response, page and worker sessions, whole run
     workers: [], // one record per attached worker target (see attachedToTarget below)
-    requests: new Map(), // "<session>|<requestId>" -> { url, wallTimeMs, responded, responseStatus, fromCache, failed, canceled, endWallMs }
+    requests: new Map(), // "<session>|<requestId>" -> { url, wallTimeMs, responded, responseStatus, receiptSeq, fromCache, failed, canceled, endWallMs }
     orphanResponses: [], // http(s) responses whose request was never announced (B24 fails on any)
   };
   const servedFromCache = new Set(); // "<session>|<requestId>" reported by Network.requestServedFromCache
@@ -243,7 +249,7 @@ function createAudit(cdp) {
           audit.httpRequests++;
           if (new URL(url).hostname !== '127.0.0.1') audit.nonLoopbackRequests.push(url);
           if (key) audit.requests.set(key + '|' + p.requestId, { url, session: key, requestId: p.requestId, wallTimeMs: (p.wallTime || 0) * 1000, sentMonoSec: p.timestamp,
-            responded: false, responseStatus: null, fromCache: false, failed: false, canceled: false, endWallMs: null });
+            responded: false, responseStatus: null, receiptSeq: null, fromCache: false, failed: false, canceled: false, endWallMs: null });
         } else if (!/^(data|blob|about):/.test(url)) {
           audit.nonLoopbackRequests.push(url);
         }
@@ -280,7 +286,10 @@ function createAudit(cdp) {
           // A worker's script request is announced in the page session and answered in the
           // worker's own session under the same requestId.
           const req = key ? audit.requests.get(key + '|' + p.requestId) || (worker ? audit.requests.get('page|' + p.requestId) : null) : null;
-          if (req) { req.responded = true; req.answeredIn = entry.session; req.responseStatus = r.status; req.fromCache = entry.fromCache; }
+          // The server names the receipt that produced this response (server.mjs); B24 pairs on it.
+          const seqHeader = headers[RECEIPT_SEQ_HEADER];
+          const receiptSeq = typeof seqHeader === 'string' && /^[1-9][0-9]*$/.test(seqHeader) ? Number(seqHeader) : null;
+          if (req) { req.responded = true; req.answeredIn = entry.session; req.responseStatus = r.status; req.receiptSeq = receiptSeq; req.fromCache = entry.fromCache; }
           else audit.orphanResponses.push({ url: r.url, status: r.status, session: entry.session, requestId: p.requestId });
         }
         if (r.status >= 400) audit.failedRequests.push(`HTTP ${r.status} ${r.url}`);
@@ -342,24 +351,30 @@ export function exactKey(url) {
 }
 
 /**
- * B24 per-attempt response accounting (repair cycle 7; replaces the cycle-5/6 time-window rule).
+ * B24 per-attempt response accounting (repair cycle 7, receipt identity from delta-review repair 1).
  * Every browser network request (page and worker sessions; cache hits excluded) is paired with ITS OWN
- * server receipt by exact request target (path + query) and send order, using the server's own WRITE
- * OUTCOME for each receipt (server.mjs): 'completed' (the response 'finish' event fired before any
- * close), 'aborted' (the connection closed before the write could finish; server-observed abort
- * evidence) or 'pending'. Browser cancellation time is never used as an allowance.
- *   1. Requests that got a response (send order) take the earliest unpaired receipt received no earlier
- *      than they were sent (RECEIPT_LEAD_MS covers Date.now() truncation) whose COMPLETED write has the
- *      same status; failing that, an ABORTED write with the same status (headers delivered, body cut).
- *      With neither, the request is "browser response without its own server response".
- *   2. Canceled requests then take the earliest such receipt whose write was ABORTED, and nothing else:
- *      a cancellation can never claim a completed write. With none, the request is counted as canceled
+ * server receipt, using the server's own WRITE OUTCOME for each receipt (server.mjs): 'completed' (the
+ * response 'finish' event fired before any close), 'aborted' (the connection closed before the write
+ * could finish; server-observed abort evidence) or 'pending'. Browser cancellation time is never used
+ * as an allowance.
+ *   1. A request that received response headers (responded, including one canceled AFTER its headers)
+ *      is paired with exactly the receipt its own response named in X-CCF-Receipt-Seq (receiptSeq). It
+ *      fails as "browser response without its own server write" when that id is missing, is not a receipt
+ *      of the same exact target (path + query), is already claimed, is still pending, has a different
+ *      status, or was received before the request was sent (RECEIPT_LEAD_MS covers Date.now() truncation).
+ *      It never chooses among same-URL receipts, so a request canceled after its headers can never take
+ *      another request's completed write. Its own write may be aborted (body cut) or completed (the server
+ *      had handed the whole body to the socket before the browser canceled); both are counted.
+ *   2. A request canceled BEFORE any response headers has no receipt id. It takes the earliest unpaired
+ *      receipt of its target, received no earlier than it was sent, whose write was ABORTED, and nothing
+ *      else: such a cancellation can never claim a completed write. With none, it is counted as canceled
  *      before the server saw it (allowed; it claims no receipt).
  *   3. Every COMPLETED write left unpaired fails: "completed server write without its own browser
  *      response event" (seq, status and outcome named). An ABORTED write left unpaired is allowed and
  *      counted (abortedUnmatched): the server saw that request and could not complete it. A PENDING
  *      receipt fails.
  *   The node-side 404 receipts (the driver's last requests) are the only receipts with no browser side.
+ *   `pairs` lists every pairing (session, requestId -> receipt seq) so callers can check attribution.
  */
 export const RECEIPT_LEAD_MS = 5;
 export const receiptOutcome = (r) => (r.outcome === 'completed' || r.outcome === 'aborted' ? r.outcome : 'pending');
@@ -385,34 +400,54 @@ export function reconcileAttempts({ receipts, nodeSide, browserRequests }) {
   const browserWithoutServer = []; // browser responses with no completed/aborted write of their own (failure)
   const pendingReceipts = []; // neither completed nor aborted at reconciliation (failure)
   const abortedUnmatched = []; // server-observed aborted writes with no browser request (allowed, counted)
+  const pairs = []; // every pairing: { key, session, requestId, seq, outcome, browser }
   const tally = [];
   const gaps = []; // receipt time - browser send time for paired responded requests (diagnostic)
   const describe = (r) => ({ seq: r.seq, status: r.responseStatus, outcome: receiptOutcome(r), abortKind: r.abortKind || null });
   for (const t of byKey.values()) {
     t.receipts.sort((a, b) => a.seq - b.seq);
     t.browser.sort((a, b) => a.wallTimeMs - b.wallTimeMs);
+    const own = new Map(t.receipts.map((r) => [r.seq, r]));
     const paired = new Set();
     let respondedOnAborted = 0;
+    let canceledAfterHeaders = 0;
+    let canceledAfterHeadersOnAborted = 0;
+    let canceledAfterHeadersOnCompleted = 0;
     let canceledOnAborted = 0;
     let canceledBeforeServer = 0;
-    const eligible = (q) => t.receipts.filter((x) => !paired.has(x) && x.receivedAt >= q.wallTimeMs - RECEIPT_LEAD_MS);
+    const pair = (q, r, browser) => {
+      paired.add(r);
+      pairs.push({ key: t.key, session: q.session, requestId: q.requestId, seq: r.seq, outcome: receiptOutcome(r), browser });
+    };
     for (const q of t.browser.filter((x) => x.responded)) {
-      const pool = eligible(q);
-      const r = pool.find((x) => receiptOutcome(x) === 'completed' && x.responseStatus === q.responseStatus)
-        || pool.find((x) => receiptOutcome(x) === 'aborted' && x.responseStatus === q.responseStatus);
-      if (r) {
-        paired.add(r);
-        gaps.push(r.receivedAt - q.wallTimeMs);
-        if (receiptOutcome(r) === 'aborted') respondedOnAborted++;
-      } else {
-        browserWithoutServer.push({ key: t.key, requestId: q.requestId, status: q.responseStatus,
-          reason: pool.length ? 'no completed or aborted server write with its status' : 'no server receipt', candidates: pool.map(describe) });
+      if (q.canceled) canceledAfterHeaders++;
+      const seq = q.receiptSeq;
+      const r = Number.isInteger(seq) ? own.get(seq) : undefined;
+      let reason = null;
+      if (!Number.isInteger(seq)) reason = 'its response named no server receipt';
+      else if (!r) reason = `its response named receipt #${seq}, which is not a receipt of this exact target`;
+      else if (paired.has(r)) reason = `its response named receipt #${seq}, already paired with another browser request`;
+      else if (receiptOutcome(r) === 'pending') reason = `its own receipt #${seq} is still pending`;
+      else if (r.responseStatus !== q.responseStatus) reason = `its own receipt #${seq} wrote status ${r.responseStatus}`;
+      else if (r.receivedAt < q.wallTimeMs - RECEIPT_LEAD_MS) reason = `its own receipt #${seq} was received before the request was sent`;
+      if (reason) {
+        browserWithoutServer.push({ key: t.key, requestId: q.requestId, status: q.responseStatus, receiptSeq: Number.isInteger(seq) ? seq : null,
+          canceledAfterHeaders: q.canceled, reason });
+        continue;
+      }
+      pair(q, r, q.canceled ? 'canceled-after-headers' : 'responded');
+      gaps.push(r.receivedAt - q.wallTimeMs);
+      if (q.canceled) {
+        if (receiptOutcome(r) === 'aborted') canceledAfterHeadersOnAborted++;
+        else canceledAfterHeadersOnCompleted++;
+      } else if (receiptOutcome(r) === 'aborted') {
+        respondedOnAborted++;
       }
     }
     for (const q of t.browser.filter((x) => !x.responded)) {
       if (!q.canceled) { browserWithoutServer.push({ key: t.key, requestId: q.requestId, reason: 'failed (not canceled)' }); continue; }
-      const r = eligible(q).find((x) => receiptOutcome(x) === 'aborted'); // never a completed write
-      if (r) { paired.add(r); canceledOnAborted++; } else canceledBeforeServer++;
+      const r = t.receipts.find((x) => !paired.has(x) && x.receivedAt >= q.wallTimeMs - RECEIPT_LEAD_MS && receiptOutcome(x) === 'aborted'); // never a completed write
+      if (r) { pair(q, r, 'canceled-before-headers'); canceledOnAborted++; } else canceledBeforeServer++;
     }
     for (const r of t.receipts) {
       if (paired.has(r)) continue;
@@ -424,15 +459,16 @@ export function reconcileAttempts({ receipts, nodeSide, browserRequests }) {
     tally.push({ key: t.key, receipts: t.receipts.length,
       completed: t.receipts.filter((r) => receiptOutcome(r) === 'completed').length, aborted: t.receipts.filter((r) => receiptOutcome(r) === 'aborted').length,
       browser: t.browser.length, responded: t.browser.filter((q) => q.responded).length, canceled: t.browser.filter((q) => q.canceled && !q.responded).length,
-      respondedOnAborted, canceledOnAborted, canceledBeforeServer, cached: t.cached });
+      respondedOnAborted, canceledAfterHeaders, canceledAfterHeadersOnAborted, canceledAfterHeadersOnCompleted, canceledOnAborted, canceledBeforeServer, cached: t.cached });
   }
   const pairGapMs = gaps.length ? { min: Math.min(...gaps), max: Math.max(...gaps) } : null;
-  return { tally, serverWithoutBrowser, browserWithoutServer, pendingReceipts, abortedUnmatched, pairGapMs };
+  return { tally, pairs, serverWithoutBrowser, browserWithoutServer, pendingReceipts, abortedUnmatched, pairGapMs };
 }
 
 // ---- main -----------------------------------------------------------------------------------
 
 async function main() {
+  mkdirSync(evidenceDir, { recursive: true });
   const srv = await startHarnessServer();
   let browser = null;
   const finish = async (code) => {
@@ -1608,6 +1644,36 @@ async function main() {
     await cdp.send('Fetch.continueRequest', { requestId: seqPausedB.requestId });
     const seqB = await evaluate('window.__B24S_B_RESULT');
     await cdp.send('Fetch.disable');
+    // B24 scenarios 4 and 5 (delta-review repair 1, the delta review's Chromium witness done in-run). Request A
+    // to an exact URL reaches the server, which writes 200 headers and one body chunk and then holds the body
+    // open; the page reads that chunk and cancels A, so A has BOTH a response event and a canceled loading
+    // failure, and its own receipt is aborted/after-write. Request B to the SAME exact URL gets a completed 200.
+    //   post-header sequential: B is sent ~100 ms after A's cancellation;
+    //   post-header concurrent: B is sent and fully answered while A is still open, then A is canceled.
+    const PH_SEQ_URL = '/fixtures/headers-then-cancel.txt?b24-post-header-sequential';
+    const PH_CONC_URL = '/fixtures/headers-then-cancel.txt?b24-post-header-concurrent';
+    const postHeaderRun = (url, concurrent) => evaluate(`(async () => {
+      const url = ${JSON.stringify(url)};
+      const ctl = new AbortController();
+      const a = await fetch(url, { signal: ctl.signal, cache: 'no-store' });
+      const reader = a.body.getReader();
+      const first = await reader.read();
+      const chunk = new TextDecoder().decode(first.value);
+      const fetchB = async () => { const r = await fetch(url, { cache: 'no-store' }); return { status: r.status, body: await r.text() }; };
+      let b = null;
+      if (${concurrent ? 'true' : 'false'}) b = await fetchB();
+      ctl.abort();
+      let aEnd = 'not canceled';
+      try { await reader.read(); } catch (e) { aEnd = e.name; }
+      const canceledAt = Date.now();
+      if (!b) { await new Promise((r) => setTimeout(r, 100)); b = await fetchB(); }
+      return { aStatus: a.status, chunk, aEnd, canceledAt, bStatus: b.status, bBody: b.body };
+    })()`);
+    const phSeqRun = await postHeaderRun(PH_SEQ_URL, false);
+    const phConcRun = await postHeaderRun(PH_CONC_URL, true);
+    for (const url of [PH_SEQ_URL, PH_CONC_URL]) {
+      for (let end = Date.now() + 2000; !(sameUrlReceipts(url)[0] && receiptOutcome(sameUrlReceipts(url)[0]) === 'aborted') && Date.now() < end;) await sleep(20);
+    }
     await sleep(100);
     const direct404 = await fetch(srv.baseUrl + '/no-such-file');
     const nodeResponses = [{ path: '/no-such-file', url: '/no-such-file', status: direct404.status, session: 'node', csp: direct404.headers.get('content-security-policy'), referrer: direct404.headers.get('referrer-policy') }];
@@ -1634,7 +1700,8 @@ async function main() {
     const browserPaths = new Set(browserResponses.map((r) => r.path));
     const requiredBrowser = ['/harness.html', '/harness/harness.js', '/harness/fixture-80x80.mjs', '/map/contract.js', '/map/maplibre/adapter.js', '/map/maplibre/adapter.css',
       LOADER_PATH, '/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl.mjs', WORKER_PATH, '/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl.css',
-      '/fixtures/synthetic-imagery.png', '/fixtures/not-an-image.png', '/fixtures/corrupt-imagery.png', '/harness/fixtures/silent-worker.mjs', '/fixtures/same-url-ok.txt'];
+      '/fixtures/synthetic-imagery.png', '/fixtures/not-an-image.png', '/fixtures/corrupt-imagery.png', '/harness/fixtures/silent-worker.mjs', '/fixtures/same-url-ok.txt',
+      '/fixtures/headers-then-cancel.txt'];
     const missingBrowser = requiredBrowser.filter((x) => !browserPaths.has(x));
     const heldServer = serverResponses.filter((r) => r.pathname === '/fixtures/held-imagery.png');
     const server404 = serverResponses.filter((r) => r.status === 404);
@@ -1676,10 +1743,20 @@ async function main() {
     // a withholding mutation removes. If only A is unobserved (B seen, live accounting clean for the URL),
     // the "withhold A" half cannot run, because A is already withheld: it is SKIPPED with a counted reason
     // and the live accounting is that control. Any other observation gap fails.
+    // Scenarios 4-5 (post-header cancellation) also require exact attribution in the live accounting: A paired
+    // with its own aborted/after-write receipt, B with its own completed receipt, and A counted as canceled
+    // after headers. Every scenario checks that each observed request is paired with its own receipt.
     const mixedR = mixedReceipts();
     const concR = sameUrlReceipts(CONC_URL);
     const seqR = sameUrlReceipts(SEQ_URL);
+    const phSeqR = sameUrlReceipts(PH_SEQ_URL);
+    const phConcR = sameUrlReceipts(PH_CONC_URL);
     const completed200 = (r) => Boolean(r) && receiptOutcome(r) === 'completed' && r.responseStatus === 200;
+    const abortedAfter200 = (r) => Boolean(r) && receiptOutcome(r) === 'aborted' && r.abortKind === 'after-write' && r.responseStatus === 200;
+    const postHeaderSetUp = (run, rs, concurrent) => run.aStatus === 200 && run.chunk === 'partial' && run.aEnd === 'AbortError' && run.bStatus === 200 && run.bBody === 'ok'
+      && rs.length === 2 && abortedAfter200(rs[0]) && completed200(rs[1]) && rs[0].seq < rs[1].seq
+      && (concurrent ? rs[1].finishedAt <= rs[0].closedAt : rs[1].receivedAt >= run.canceledAt);
+    const postHeaderFixture = (run, rs) => `A -> ${run.aStatus} + "${run.chunk}" then ${run.aEnd}; B -> ${run.bStatus}; server receipts at the URL: ${JSON.stringify(rs.map((r) => ({ seq: r.seq, status: r.responseStatus, outcome: receiptOutcome(r), abortKind: r.abortKind })))}`;
     const scenarios = [
       { name: 'mixed duplicate (A reached the server and was aborted there)', url: MIXED_URL, bSeq: mixedR[1] && mixedR[1].seq, aSeq: mixedR[0] && mixedR[0].seq,
         fixtureSetUp: mixedRun.a === 'AbortError' && mixedRun.status === 200 && mixedRun.body === 'ok' && mixedR.length === 2
@@ -1692,13 +1769,17 @@ async function main() {
       { name: 'sequential same-URL (A paused before the server and canceled, then B sent)', url: SEQ_URL, bSeq: seqR[0] && seqR[0].seq, aSeq: null,
         fixtureSetUp: seqA === 'AbortError' && seqB.status === 200 && seqB.body === 'ok' && seqR.length === 1 && completed200(seqR[0]) && seqR[0].receivedAt >= seqBSentAt,
         fixture: `A paused (net ${seqPausedA.networkId}) -> ${seqA} before B was sent; B -> ${seqB.status}; server receipts at the URL: ${JSON.stringify(seqR.map((r) => ({ seq: r.seq, status: r.responseStatus, outcome: receiptOutcome(r) })))}` },
+      { name: 'post-header sequential (A got 200 headers + one chunk and was canceled; B sent ~100 ms later)', url: PH_SEQ_URL, postHeader: true,
+        aSeq: phSeqR[0] && phSeqR[0].seq, bSeq: phSeqR[1] && phSeqR[1].seq, fixtureSetUp: postHeaderSetUp(phSeqRun, phSeqR, false), fixture: postHeaderFixture(phSeqRun, phSeqR) },
+      { name: 'post-header concurrent (A got 200 headers + one chunk; B answered while A was open; then A canceled)', url: PH_CONC_URL, postHeader: true,
+        aSeq: phConcR[0] && phConcR[0].seq, bSeq: phConcR[1] && phConcR[1].seq, fixtureSetUp: postHeaderSetUp(phConcRun, phConcR, true), fixture: postHeaderFixture(phConcRun, phConcR) },
     ];
     const selfTestSkips = [];
     const scenarioResults = scenarios.map((sc) => {
       const key = exactKey(sc.url);
       const reqs = browserRequests.filter((q) => exactKey(q.url) === key);
-      const A = reqs.find((q) => q.canceled && !q.responded);
-      const B = reqs.find((q) => q.responded && q.responseStatus === 200);
+      const A = reqs.find((q) => q.canceled); // before headers (scenarios 1-3) or after them (4-5)
+      const B = reqs.find((q) => q.responded && !q.canceled && q.responseStatus === 200);
       const observed = reqs.length === 2 && Boolean(A) && Boolean(B);
       const onlyAUnobserved = reqs.length === 1 && Boolean(B) && !A;
       const wB = reconcileWith({ browserRequests: browserRequests.filter((q) => q !== B) });
@@ -1707,6 +1788,16 @@ async function main() {
         && named.key === key && named.seq === sc.bSeq && named.status === 200 && named.outcome === 'completed';
       const abortedCountedIn = (r) => (sc.aSeq == null ? true : r.abortedUnmatched.some((x) => x.key === key && x.seq === sc.aSeq));
       const liveClean = !recon.serverWithoutBrowser.some((x) => x.key === key) && !recon.browserWithoutServer.some((x) => x.key === key) && !recon.pendingReceipts.some((x) => x.key === key);
+      // Exact attribution in the live accounting: B on its own receipt; A on its own aborted receipt when it
+      // reached the server, else on none; A's post-header cancellation counted.
+      const pairOf = (q) => (q ? recon.pairs.filter((p) => p.session === q.session && p.requestId === q.requestId) : []);
+      const pairsB = pairOf(B);
+      const pairsA = pairOf(A);
+      const tallyAt = recon.tally.find((x) => x.key === key);
+      const attributionOk = sc.fixtureSetUp && Boolean(B) && liveClean && pairsB.length === 1 && pairsB[0].seq === sc.bSeq && pairsB[0].outcome === 'completed'
+        && (!A || (sc.aSeq == null ? pairsA.length === 0 : pairsA.length === 1 && pairsA[0].seq === sc.aSeq && pairsA[0].outcome === 'aborted'))
+        && (!sc.postHeader || (Boolean(A) && A.responded && pairsA[0]?.browser === 'canceled-after-headers' && tallyAt?.canceledAfterHeaders === 1 && tallyAt?.canceledAfterHeadersOnAborted === 1));
+      const attribution = `B -> ${pairsB.map((p) => '#' + p.seq + ' ' + p.outcome).join(',') || 'none'}, A -> ${A ? pairsA.map((p) => '#' + p.seq + ' ' + p.outcome + ' (' + p.browser + ')').join(',') || 'none' : 'unobserved'}`;
       let withholdA;
       let withholdAStatus;
       if (sc.fixtureSetUp && observed) {
@@ -1722,8 +1813,8 @@ async function main() {
       }
       return { name: sc.name, key, fixtureSetUp: sc.fixtureSetUp, fixture: sc.fixture, observed: `${reqs.length}/2 (A ${A ? 'seen' : 'absent'}, B ${B ? 'seen' : 'absent'})`,
         withholdB: wB.serverWithoutBrowser, withholdBOk, withholdA: withholdA ? reconKeys(withholdA) : 'not run',
-        withholdAAborted: withholdA ? withholdA.abortedUnmatched.filter((x) => x.key === key).map((x) => x.seq) : [], withholdAStatus,
-        ok: withholdBOk && (withholdAStatus === 'ok' || withholdAStatus === 'SKIPPED') };
+        withholdAAborted: withholdA ? withholdA.abortedUnmatched.filter((x) => x.key === key).map((x) => x.seq) : [], withholdAStatus, attribution, attributionOk,
+        ok: withholdBOk && attributionOk && (withholdAStatus === 'ok' || withholdAStatus === 'SKIPPED') };
     });
     // Self-test 8 (server-observed aborted writes are allowed and counted): withhold the canceled browser
     // requests of the held imagery (the server wrote after the client had closed): their aborted receipts
@@ -1777,8 +1868,8 @@ async function main() {
       + `${audit.workers.length} worker targets (${new Set(audit.workers.map((w) => w.sessionId)).size} distinct sessions, ${workerScriptUrls.size} distinct script URLs): each one set up and reported its OWN startup response of CDP resource type Script in its own session with exact headers (failures=${workerFailures.length}${workerFailures.length ? ' ' + JSON.stringify(workerFailures) : ''}); audit setup failures=${audit.setupFailures.length}; unanswered requests=${unanswered.length}; other worker-internal responses=${workerInternal}; `
       + `held imagery responses (aborted, server-side headers checked)=${heldServer.length}; 404s=${server404.length}; `
       + `per-attempt accounting by server write outcome over ${recon.tally.length} exact targets / ${receipts.length} server receipts (completed ${receipts.filter((r) => receiptOutcome(r) === 'completed').length}, aborted ${receipts.filter((r) => receiptOutcome(r) === 'aborted').length}, pending ${receipts.filter((r) => receiptOutcome(r) === 'pending').length}) / ${browserRequests.length} browser requests: completed-write-without-its-own-browser-response=${recon.serverWithoutBrowser.length}${recon.serverWithoutBrowser.length ? ' ' + JSON.stringify(recon.serverWithoutBrowser) : ''}, browser-response-without-its-own-server-write=${recon.browserWithoutServer.length}${recon.browserWithoutServer.length ? ' ' + JSON.stringify(recon.browserWithoutServer) : ''}, pending receipts=${recon.pendingReceipts.length}, orphan browser responses=${audit.orphanResponses.length}; `
-      + `exceptions used: node-side 404 x${nodeResponses.length}; canceled requests=${reconSum('canceled')} (paired only with their own server-observed ABORTED write=${reconSum('canceledOnAborted')}, canceled before the server saw them=${reconSum('canceledBeforeServer')}, paired with a completed write=0 by rule; at: ${reconCanceledKeys.join(', ') || 'none'}); aborted writes left unmatched (allowed, counted)=${recon.abortedUnmatched.length}${recon.abortedUnmatched.length ? ' ' + JSON.stringify(recon.abortedUnmatched) : ''}; responses on an aborted write=${reconSum('respondedOnAborted')}; cache hits=${reconSum('cached')}; receipt-after-send gap ${recon.pairGapMs ? recon.pairGapMs.min.toFixed(1) + '..' + recon.pairGapMs.max.toFixed(1) : 'n/a'} ms (lead tolerance ${RECEIPT_LEAD_MS} ms); `
-      + `same-URL self-tests: ${scenarioResults.map((r) => `${r.key} [${r.name}; fixture set up=${r.fixtureSetUp}: ${r.fixture}; CDP-observed ${r.observed}]: withhold only B -> ${JSON.stringify(r.withholdB)} [${r.withholdBOk ? 'ok' : 'FAIL'}], withhold only A -> ${r.withholdA}${r.withholdAAborted.length ? ' (aborted receipt(s) counted ' + JSON.stringify(r.withholdAAborted) + ')' : ''} [${r.withholdAStatus}]`).join('; ')}; `
+      + `exceptions used: node-side 404 x${nodeResponses.length}; canceled requests=${reconSum('canceled')} (paired only with their own server-observed ABORTED write=${reconSum('canceledOnAborted')}, canceled before the server saw them=${reconSum('canceledBeforeServer')}, paired with a completed write=0 by rule; at: ${reconCanceledKeys.join(', ') || 'none'}); canceled after response headers=${reconSum('canceledAfterHeaders')} (each paired by its own receipt id: on its aborted write=${reconSum('canceledAfterHeadersOnAborted')}, on its completed write=${reconSum('canceledAfterHeadersOnCompleted')}); aborted writes left unmatched (allowed, counted)=${recon.abortedUnmatched.length}${recon.abortedUnmatched.length ? ' ' + JSON.stringify(recon.abortedUnmatched) : ''}; responses on an aborted write=${reconSum('respondedOnAborted')}; cache hits=${reconSum('cached')}; receipt-after-send gap ${recon.pairGapMs ? recon.pairGapMs.min.toFixed(1) + '..' + recon.pairGapMs.max.toFixed(1) : 'n/a'} ms (lead tolerance ${RECEIPT_LEAD_MS} ms); `
+      + `same-URL self-tests: ${scenarioResults.map((r) => `${r.key} [${r.name}; fixture set up=${r.fixtureSetUp}: ${r.fixture}; CDP-observed ${r.observed}]: live attribution ${r.attribution} [${r.attributionOk ? 'ok' : 'FAIL'}], withhold only B -> ${JSON.stringify(r.withholdB)} [${r.withholdBOk ? 'ok' : 'FAIL'}], withhold only A -> ${r.withholdA}${r.withholdAAborted.length ? ' (aborted receipt(s) counted ' + JSON.stringify(r.withholdAAborted) + ')' : ''} [${r.withholdAStatus}]`).join('; ')}; `
       + `aborted-write self-test: withhold the ${heldCanceled.length} canceled held-imagery requests -> ${reconKeys(withoutHeld)}, aborted-unmatched at ${heldKey}=${heldAbortedNow} [${heldAbortedOk ? 'ok' : 'FAIL'}]; `
       + `self-tests skipped=${selfTestSkips.length}${selfTestSkips.length ? ' ' + JSON.stringify(selfTestSkips) : ''}; `
       + `withhold both CDP events for ${b27Key} (${b27Siblings} other exact URLs share its pathname) -> ${withheldB27} [${withheldB27Ok ? 'ok' : 'FAIL'}]; same for each of ${sweepKeys.length} targets with a completed write -> missed ${sweepMissed.length}${sweepMissed.length ? ' ' + JSON.stringify(sweepMissed.slice(0, 5)) : ''}; drop its server receipt -> ${reverseB27} [${reverseOk ? 'ok' : 'FAIL'}]; withhold 1 of the browser requests for duplicate target ${dupKey} -> ${dupDropped} [${dupOk ? 'ok' : 'FAIL'}]; `
@@ -1812,11 +1903,13 @@ async function main() {
         unansweredRequests: unanswered,
         serverRequests: srv.requestLog.length,
         serverReceipts: srv.receiptLog.length,
-        attemptAccounting: { rule: 'repair cycle 7: pairing by server write outcome; a cancellation may claim only its own server-observed aborted write',
+        attemptAccounting: { rule: 'delta-review repair 1: a request with response headers pairs only with the receipt its own response named (X-CCF-Receipt-Seq); a cancellation before headers may claim only an unpaired server-observed aborted write; pairing by server write outcome (repair cycle 7)',
           serverWithoutBrowser: recon.serverWithoutBrowser, browserWithoutServer: recon.browserWithoutServer, pendingReceipts: recon.pendingReceipts,
           abortedUnmatched: recon.abortedUnmatched, orphanResponses: audit.orphanResponses,
-          canceled: { total: reconSum('canceled'), onOwnAbortedWrite: reconSum('canceledOnAborted'), beforeServer: reconSum('canceledBeforeServer') },
+          canceled: { total: reconSum('canceled'), onOwnAbortedWrite: reconSum('canceledOnAborted'), beforeServer: reconSum('canceledBeforeServer'),
+            afterHeaders: reconSum('canceledAfterHeaders'), afterHeadersOnOwnAbortedWrite: reconSum('canceledAfterHeadersOnAborted'), afterHeadersOnOwnCompletedWrite: reconSum('canceledAfterHeadersOnCompleted') },
           sameUrlScenarios: scenarioResults.map((r) => ({ url: r.key, name: r.name, fixtureSetUp: r.fixtureSetUp, observed: r.observed,
+            liveAttribution: (r.attributionOk ? 'exact: ' : 'NOT EXACT: ') + r.attribution,
             withholdB: r.withholdBOk ? 'fails as required, naming ' + JSON.stringify(r.withholdB) : 'NOT DETECTED',
             withholdA: { ok: 'no false failure', SKIPPED: 'SKIPPED (setup unavailable; see selfTestsSkipped)', FAIL: 'FALSE FAILURE', 'SETUP FAILED': 'SETUP FAILED' }[r.withholdAStatus] })),
           abortedWriteSelfTest: heldAbortedOk ? 'aborted writes counted, no failure' : 'FAIL' },
@@ -1842,4 +1935,4 @@ async function main() {
   }
 }
 
-main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

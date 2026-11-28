@@ -16,6 +16,14 @@
  *                                     is never answered (the client aborts it), every later one gets 200
  *   /fixtures/same-url-ok.txt         B24 same-URL scenarios (repair cycle 7): always 200 "ok"; the driver
  *                                     pauses request A in the browser (CDP Fetch) so it never reaches here
+ *   /fixtures/headers-then-cancel.txt B24 post-header cancellation (delta-review repair 1): the FIRST receipt
+ *                                     of each exact request target gets 200 headers and one body chunk
+ *                                     ("partial") and is then held open until the client cancels it (an
+ *                                     'aborted'/'after-write' receipt); every later one gets a completed 200 "ok"
+ *
+ * Every response carries X-CCF-Receipt-Seq: the seq of the receipt that produced it (delta-review repair 1).
+ * The browser reports that header with the response, so B24 pairs every request that received response
+ * headers with exactly its own receipt instead of choosing among same-URL receipts.
  *
  * requestLog records, for every response actually written, the CSP and Referrer-Policy values
  * the server sent, so the driver can check headers for requests the browser never reports
@@ -46,6 +54,8 @@ const MAP_ROOT = resolve(HERE, '../../src/Ui/multi/map');
 export const STRICT_CSP_HEADER =
   "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; worker-src 'self'; img-src data: blob: 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 export const REFERRER_POLICY = 'no-referrer';
+/** Response header naming the server receipt (seq) that produced the response. Lower case, as CDP reports it. */
+export const RECEIPT_SEQ_HEADER = 'x-ccf-receipt-seq';
 
 const MIME = Object.freeze({
   '.html': 'text/html; charset=utf-8',
@@ -72,6 +82,8 @@ export async function startHarnessServer() {
   const receiptLog = [];
   const held = [];
   const abandonedOnce = new Set(); // exact targets of /fixtures/abandoned-then-ok.txt already received once
+  const partialOnce = new Set(); // exact targets of /fixtures/headers-then-cancel.txt already received once
+  const heldOpen = new Set(); // responses with headers and a partial body, held until the client cancels
 
   const server = http.createServer((req, res) => {
     res.setHeader('Content-Security-Policy', STRICT_CSP_HEADER);
@@ -90,6 +102,7 @@ export async function startHarnessServer() {
       clientPort: req.socket.remotePort, responseStatus: null, responseToClosedSocket: null, clientClosedBeforeResponse: false, clientClosedAfterResponse: false,
       outcome: 'pending', abortKind: null, finishedAt: null, closedAt: null };
     receiptLog.push(receipt);
+    res.setHeader(RECEIPT_SEQ_HEADER, String(receipt.seq));
     res.on('finish', () => {
       receipt.finishedAt = Date.now();
       if (receipt.outcome === 'pending') receipt.outcome = 'completed';
@@ -103,7 +116,7 @@ export async function startHarnessServer() {
       receipt.outcome = 'aborted';
       receipt.abortKind = receipt.responseStatus === null ? 'before-response' : 'after-write';
     });
-    const send = (status, type, body) => {
+    const writeHeadAndLog = (status, type) => {
       res.writeHead(status, { 'Content-Type': type });
       receipt.responseStatus = status;
       requestLog.push({
@@ -119,6 +132,9 @@ export async function startHarnessServer() {
         clientClosed: Boolean(res.destroyed || req.destroyed || receipt.clientClosedBeforeResponse),
       });
       receipt.responseToClosedSocket = requestLog[requestLog.length - 1].clientClosed;
+    };
+    const send = (status, type, body) => {
+      writeHeadAndLog(status, type);
       res.end(body);
     };
 
@@ -131,6 +147,17 @@ export async function startHarnessServer() {
     if (pathname === '/fixtures/abandoned-then-ok.txt') {
       if (!abandonedOnce.has(receipt.url)) { abandonedOnce.add(receipt.url); return undefined; } // never answered
       return send(200, MIME['.txt'], 'ok');
+    }
+    if (pathname === '/fixtures/headers-then-cancel.txt') {
+      if (partialOnce.has(receipt.url)) return send(200, MIME['.txt'], 'ok');
+      partialOnce.add(receipt.url);
+      // 200 headers and one body chunk reach the browser; the body never ends, so only the client's
+      // cancellation closes it (server-observed outcome: 'aborted', abortKind 'after-write').
+      writeHeadAndLog(200, MIME['.txt']);
+      heldOpen.add(res);
+      res.on('close', () => heldOpen.delete(res));
+      res.write('partial');
+      return undefined;
     }
     if (pathname === '/fixtures/same-url-ok.txt') return send(200, MIME['.txt'], 'ok');
     if (pathname === '/fixtures/corrupt-imagery.png') return send(200, MIME['.png'], corrupt);
@@ -158,6 +185,11 @@ export async function startHarnessServer() {
     heldCount: () => held.length,
     /** Answer every held imagery request now (sockets the browser already closed are written anyway). */
     releaseHeld: () => { const n = held.length; held.splice(0).forEach((reply) => reply()); return n; },
-    close: () => new Promise((done) => { held.splice(0).forEach((reply) => reply()); server.closeAllConnections?.(); server.close(() => done()); }),
+    close: () => new Promise((done) => {
+      held.splice(0).forEach((reply) => reply());
+      for (const res of heldOpen) res.destroy();
+      server.closeAllConnections?.();
+      server.close(() => done());
+    }),
   };
 }
