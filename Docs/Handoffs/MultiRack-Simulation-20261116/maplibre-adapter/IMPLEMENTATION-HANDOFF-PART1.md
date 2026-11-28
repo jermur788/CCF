@@ -27,7 +27,73 @@ DURABLE EVIDENCE (repair cycle 7): /media/jer/Files/CCF/Verification/Multi2DMapL
    original Part 1 run: run-20261128T120314Z/)
 ```
 
-**State (D-030):** isolated branch, implemented, repaired seven times after independent review, and re-verified by its own harness. It still needs an independent non-author delta re-review. NOT merged to integration/2d-sim or main. Not wired into `/multi`. Part 2 remains **QUEUED**. **Part 1 is NOT mergeable alone**: the live `/multi` module-graph gate needs Part 2's routes, embedded resources and `main.js` import edge in the same integration change (see "Integration staging").
+**State (D-030): IMPLEMENTED ON TASK BRANCH.** Repaired seven times after review and verified again by the coordinator. The latest review remains **NEEDS CHANGES** on the pre-cycle-7 snapshot; cycle 7 has **not** been independently re-reviewed. The owner instructed "Don't do anymore reviews, sol can get a bit carried away." No further review was started during closeout. This does not create integration approval. NOT merged to integration/2d-sim or main. Not wired into `/multi`. Part 2 remains **QUEUED**. **Part 1 is NOT mergeable alone**: the live `/multi` module-graph gate needs Part 2's routes, embedded resources and `main.js` import edge in the same integration change (see "Integration staging").
+
+## Owner-directed coordinator closeout (2026-11-28)
+
+The provider limit interrupted the coordinator after cycle 7 completed. On resumption, Codex / `gpt-6.1-sol` (high, per active runtime) recovered the completed handoff, ran the existing gate once, and checked refs, the file fence and cleanup. No new implementation or review delegation was launched. Only this handoff and `evidence/summary.json` changed during closeout. Historical re-review recommendations below are superseded by the owner's instruction above.
+
+- **Base:** `b2006767cbe70fa2c822497470908251a0fd6ffd`.
+- **Final implementation commit:** `63e405a77a5462860c12ee4f5bbb49e6704b2b34`.
+- **Coordinator-tested clean HEAD:** `dc6bd9f3c58e2fd9d672a9ae0add1d89de0329a0` (implementation bytes identical to `63e405a7`). The subsequent closeout commit changes documentation/evidence only.
+- **Evidence:** `/media/jer/Files/CCF/Verification/Multi2DMapLibreAdapterPart1-20261128/CoordinatorCloseout/run-20261128T190459Z/`.
+- **Reproduction:** from the feature worktree, `bash Tools/MultiRackSitkaP1Lab/tests/maplibre-adapter/run.sh /media/jer/Files/CCF/Verification/Multi2DMapLibreAdapterPart1-20261128/CoordinatorCloseout`. It prepends the Linux node path, uses ephemeral loopback ports, writes durable evidence and refreshes the summary.
+- **Environment:** Linux node `v26.13.1`, Chromium `156.0.8078.79`, ANGLE/SwiftShader. Gate exit **0**, `testedTreeDirty: false`.
+
+| Coordinator check | Passed | Failed | Detail |
+|---|---:|---:|---|
+| Vendor integrity | 18 | 0 | 4 upstream files, including LICENSE, each SHA-256 and byte size exact; 2 checks cover the CCF-authored loader |
+| Geo oracle | 38 | 0 | Round-trip max `7.3065e-8 m`; independent Vincenty distance errors at 30/80/120 m: `3.9981e-7`, `4.4374e-7`, `3.3160e-7 m`; all below `0.01 m`; invalid/centroid anchors rejected |
+| Strict-CSP offline browser B01–B32 | 32 | 0 | 0 console errors, CSP violations, failed/non-loopback requests, audit setup failures, unanswered requests or skipped self-tests |
+| Staging shape | PASS | 0 problems | 7 modules; 27 Part 2 registrations **PENDING**; **DO NOT MERGE PART 1 ALONE** |
+| File fence | 36 paths | 0 outside | All paths within the four approved prefixes; no overlap with live integration's changes since the base |
+
+Expected harness behaviour: fresh Clean Woodland loads no MapLibre assets; Satellite uses the same-origin module and worker, local imagery at 65%, physical crowns and the specified layers. Imagery opacity 0/65/100% changes imagery alone. All three exact fallback notices preserve selection without modals. Tests exercise these behaviours; the real `/multi` screen is still unwired.
+
+The gate recorded 217 browser responses, 220 server-written responses, 221 server receipts and 26 worker targets. All required headers matched. Every completed write had its own browser response; pending/orphan/missing pairs were zero. Both new same-URL loss controls detected B's missing completed response; A-only controls passed. No extra mutation suite or shared 2D/C#/Unity gates were run during closeout, as instructed.
+
+### Requested / Selected / Resolved / Executed provenance
+
+These fields describe different evidence: the original packet's request, the recorded dispatch target, T3's selected thread/provider, and the run's executed-model readback. A requested effort is not treated as a separate execution attestation.
+
+| Role | Requested | Selected | Resolved | Executed |
+|---|---|---|---|---|
+| Implementation | Original packet: Gemini 4 Neon high; fallback Opus 5.5 or Sonnet 6.1 on quota/unavailability | Final repair-cycle-7 dispatch: `claudeAgent` / `claude-opus-5-5`, `effort: high` | Repair thread readback: provider `claudeAgent`, model `claude-opus-5-5` | Completed run `executedModel: claude-opus-5-5`; code `63e405a7`; requested effort high, no separate executed-effort field |
+| Latest historical review | Different provider/model; permitted GPT-6.2 Sol | Sixth-review dispatch: `codex` / `gpt-6.2-sol`, high reported by coordinator | Review thread readback: provider `codex`, model `gpt-6.2-sol` | Completed run `executedModel: gpt-6.2-sol`; reviewed `09d6942bc484075c47c8152b0f779db80ea9bbcc` (code `223932ccb07a7f588c664cb827304989790bb479`) |
+| Closeout | Owner: continue; no more reviews | Current thread changed from quota-limited DeepSeek coordinator to Codex | Active thread readback: provider `codex`, model `gpt-6.1-sol` | `gpt-6.1-sol`, high per active runtime; existing gate and docs closeout only |
+
+- Coordinator: [Build MapLibre Display Adapter](t3-thread://v2/ac150346-a782-45eb-8cae-4e08fe9bab79/85366a07-bf07-4cef-ab59-d1c8118c08dc).
+- Implementation: [MapLibre Adapter Part 1 repair cycle 7 (Opus 5.5)](t3-thread://v2/ac150346-a782-45eb-8cae-4e08fe9bab79/thread:delegated-task:command%3Amcp%3A1d781e97-b96e-4510-a973-e92f2bcab6a7%3Adelegate-task%3A8e8ae79d-d15b-4cdd-9fc3-9013ceedaf4e).
+- Latest historical review: [Delta re-review 5: MapLibre Adapter Part 1 repairs 5-6 (GPT-6.2 Sol)](t3-thread://v2/ac150346-a782-45eb-8cae-4e08fe9bab79/thread:delegated-task:command%3Amcp%3A1d781e97-b96e-4510-a973-e92f2bcab6a7%3Adelegate-task%3Aaa23c75b-a825-496f-a224-d86c2b177cb8).
+
+The implementation and review thread IDs are distinct and executed models differ. T3 identifies the latest historical reviewer as a separate **child** thread (`relationshipToParent: subagent`), not the fresh top-level thread requested in the original packet. No fresh top-level review or integration approval is claimed, and no replacement was launched after the owner stopped reviews.
+
+### Latest historical decision (verbatim excerpt; pre-cycle-7)
+
+```text
+INTEGRATION DECISION: NEEDS CHANGES
+
+B24 can still accept a missing browser response by assigning its server receipt to a different canceled request, and the live integration gate would reject the new modules without a gate-compatible staging change.
+```
+
+Cycle 7 addresses those two findings: B24 uses server write outcomes and the concurrent/sequential controls; module shape uses the external loader and an explicit Part 2 staging manifest. The existing gate passes after those repairs. This is coordinator verification, not a new independent decision; **NEEDS CHANGES** remains the last review verdict.
+
+### Publication and preserved state
+
+Live readback before closeout publication (2026-11-28):
+
+```text
+dc6bd9f3c58e2fd9d672a9ae0add1d89de0329a0  refs/heads/feat/multi-2d-maplibre-adapter-v1
+dc6bd9f3c58e2fd9d672a9ae0add1d89de0329a0  refs/heads/review/multi-2d-maplibre-adapter-v1
+135b8561b595219b1b54ac547c94ea8d1f371be2  refs/heads/integration/2d-sim
+bdeb6a324acaf4129c10fb0846faac8b64974360  refs/heads/main
+```
+
+The closeout commit is published to both feature/review refs; its full SHA and post-push live readback are returned in the final response and durable coordinator receipt. The local reviewer worktree remains at its reviewed `09d6942b` snapshot; its branch was not reset or edited. The feature worktree must be clean after publication.
+
+The coordination anchor's unrelated modified `AGENTS.md`, `Docs/Operations/StorageArchitecture.md`, `Docs/Project/coordination/active-tasks.md`, three untracked operations notes and coordination archive were preserved. The physical Unity lock file was absent; no Unity lease was acquired or changed. Protected listeners 33767/43649/46593 were absent at preflight and were not used. The harness's own server/browser were stopped.
+
+**DASHBOARD SYNC: NOT AVAILABLE. PUBLISHED DASHBOARD REFLECTS THIS TASK: NO (not verified).** No dashboard publisher is part of the four-path task fence; no canonical coordination file was changed. The assigned maintainer must ingest this handoff and confirm dashboard publication separately. This operational follow-up is not a reason to start another code review.
 
 ## Repair cycle 7 (after the sixth independent review: NEEDS CHANGES, 2 blocking)
 
@@ -536,8 +602,8 @@ OVERALL: PASS
 
 ## Next authorised step
 
-An independent, non-author **delta re-review** of `review/multi-2d-maplibre-adapter-v1` (repair cycle 7, code `63e405a7`, on top of repair cycle 6, code `223932cc`), against the sixth review's two blocking findings, this handoff, the spec and `integration-staging.md`.
+Closeout only; **no further review**, per the owner's latest instruction. The latest historical decision stays NEEDS CHANGES, with the final repairs coordinator-verified and not independently re-reviewed. No integration approval is inferred.
 
-Then Part 2 (QUEUED), under a separate integrator-approved packet. It must land in the same integration change as Part 1, following the combine order in "Integration staging", unless the integrator records a waiver. **Part 1 is not mergeable alone.**
+Part 2 remains **QUEUED** under a separate integrator-approved packet. That packet must address the routes, resources, wiring and CSP alongside Part 1, following the combine order in "Integration staging", and run the required integration gates. No waiver is granted here. **Part 1 is not mergeable alone.**
 
 NOT merged to integration/2d-sim or main.
