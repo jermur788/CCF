@@ -125,6 +125,14 @@ Verbatim `git status --short` output after the candidate commits.
 ```text
 ```
 
+## Deviations from frozen contracts
+
+- The independent review returned **NEEDS CHANGES** because the S0-06 pipeline order had changed without a written amendment. The repair records the authorization in [Jay and Windstorms §5.1](../../../../specs/multi-2d-jay-windstorms-v1/spec.md#51-part-2-persistence-and-model-boundaries). S0 §6.2 makes the Phase 3 slot provisional and frozen-contracts item 5 allows a reviewed spec to add a slot. The Part 2 order is `Windstorm, AdultGrowth, Deadwood, Regeneration, YearRecord, ReservedPhase2BYearEndSummary`. The provisional `ReservedPhase3DisturbanceStep` is removed and `WindstormStep` realizes that slot at index 0, before competition and growth. `WindstormStep` writes victims' fallen deadwood. `DeadwoodStep` skips windthrow deaths to avoid duplicates. With Storm Model 0, the step returns before any read or RNG draw and preserves the frozen anchors and Phase 1 behaviour.
+- `s0a-move-table.json` remains a historical S0a extraction fixture with `gateEnforce: false`. A forced run checks both `expectedSteps` and `reservedNoOpSteps` and requires the removed class to exist. Editing `expectedSteps` alone would leave a contradictory check. Updating both would change the original move-proof contract. The Part 2 order is recorded above and in the spec.
+- Felling openings enter at execution and are first read at full strength. Windthrow openings decay once in the storm step that creates them and are first read the following year at about 0.794 of their starting strength.
+- The fallen-log icon uses one shared blow-towards bearing per storm year. The east-pointing SVG symbol rotates by `bearing - 90` with north at map-up.
+- The History natural-death tree list excludes windthrow and reports those victims under the grouped storm. The canopy's cumulative natural-death count includes windthrow.
+
 ## Deviations and limits
 
 - **NOT TESTED** Edge/Windows was unavailable on this host. Native Chromium 156.0.8078.79 was the packet-authorized substitution.
