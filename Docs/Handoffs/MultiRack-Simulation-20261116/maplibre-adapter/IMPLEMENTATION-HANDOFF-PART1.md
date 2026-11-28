@@ -9,7 +9,9 @@ Worker: Claude Opus 5.5 (claude-opus-5-5), effort as configured by the dispatchi
 Branch: feat/multi-2d-maplibre-adapter-v1   (review copy: review/multi-2d-maplibre-adapter-v1)
 Base: b2006767cbe70fa2c822497470908251a0fd6ffd (origin/integration/2d-sim, Scots Pine Part 2 merged green)
 Context: origin/main = bdeb6a324acaf4129c10fb0846faac8b64974360 (untouched)
-Code under test (repair cycle 7): 63e405a77a5462860c12ee4f5bbb49e6704b2b34 (fix(2d-sim): repair cycle 7, on top of bec2f5145bfe4dd5b53feeff88367cee7aaef4a4)
+Code under test (delta-review repair 1): fa5d947c5ea0d5f65cab92adbe9e8d12bd45de8e (fix(2d-sim): B24 post-header cancellation attribution, on top of a57505e8861f83b72f79367df9ead468e2c6c724)
+  Delta review of a57505e8: review/multi-2d-maplibre-adapter-v1 @ 1316908b24b97414e719c736be291c3141009960, SOL-DELTA-REVIEW-PART1-20261128.md (NEEDS CHANGES, 1 blocking G3: B24 after-headers cancellation)
+  Repair cycle 7 code: 63e405a77a5462860c12ee4f5bbb49e6704b2b34 (fix(2d-sim): repair cycle 7, on top of bec2f5145bfe4dd5b53feeff88367cee7aaef4a4)
   Repair cycle 6 code: 223932ccb07a7f588c664cb827304989790bb479 (sixth review: NEEDS CHANGES, 2 blocking: B24 completed-200 claim; gate staging)
   Repair cycle 5 code: fd81415eac29dd82a85e19d2fbaa979d8ee38842 (control gap: withhold-A exited 1; small control fix requested)
   Repair cycle 4 code: a311ee7024ed9cf74a36d4b1ed7a881f1b4c2725 (fifth review: NEEDS CHANGES, 1 blocking G3 + 1 docs nit)
@@ -17,8 +19,10 @@ Code under test (repair cycle 7): 63e405a77a5462860c12ee4f5bbb49e6704b2b34 (fix(
   Repair cycle 2 code: ce7732a93d01ebd1fb37167591ca787d7000a225 (third review: NEEDS CHANGES, 2 blocking + 1 non-blocking)
   Repair cycle 1 code: e4b33fc1066a83d4eb2b03c7afccd268dbad4021 (delta re-review: REQUEST CHANGES, 2 blocking + 2 non-blocking + 1 nit)
   Original Part 1 code: b6cb1461fc28470cff064f55aad8934d71c8080a (reviewed by GPT-6.2 Sol: REQUEST CHANGES)
-HEAD: the commit that updates this file (docs + evidence summary only; no code change after 63e405a7)
+HEAD: the commit that updates this file (docs + evidence summary only; no code change after fa5d947c)
 GITHUB HANDOFF PATH: https://github.com/jermur788/CCF/blob/feat/multi-2d-maplibre-adapter-v1/Docs/Handoffs/MultiRack-Simulation-20261116/maplibre-adapter/IMPLEMENTATION-HANDOFF-PART1.md
+DURABLE EVIDENCE (delta-review repair 1, host DESKTOP-DL1BQI7): /home/jer/.ccf-orch/evidence/maplibre-part1-r1-20261128/run-20261128T225520Z/
+  (repair tooling, Edge CDP relay, mutant and sensitivity logs: /home/jer/.ccf-orch/evidence/maplibre-part1-r1-20261128/repair1-tools/)
 DURABLE EVIDENCE (repair cycle 7): /media/jer/Files/CCF/Verification/Multi2DMapLibreAdapterPart1-20261128/run-20261128T180546Z/
   (mutants: run-20261128T180546Z/mutants/; live gate proof: run-20261128T180546Z/live-gate-proof.log; mutation tooling: cycle7-tools/;
    superseded first cycle-7 pass on bec2f514: run-20261128T172934Z/ (+ mutants/); repair cycle 6: run-20261128T161844Z/ (+ mutants/); repair cycle 5: run-20261128T154601Z/ (+ mutants/); repair cycle 4: run-20261128T145800Z/ (+ mutants/);
@@ -27,7 +31,70 @@ DURABLE EVIDENCE (repair cycle 7): /media/jer/Files/CCF/Verification/Multi2DMapL
    original Part 1 run: run-20261128T120314Z/)
 ```
 
-**State (D-030): IMPLEMENTED ON TASK BRANCH.** Repaired seven times after review and verified again by the coordinator. The latest review remains **NEEDS CHANGES** on the pre-cycle-7 snapshot; cycle 7 has **not** been independently re-reviewed. The owner instructed "Don't do anymore reviews, sol can get a bit carried away." No further review was started during closeout. This does not create integration approval. NOT merged to integration/2d-sim or main. Not wired into `/multi`. Part 2 remains **QUEUED**. **Part 1 is NOT mergeable alone**: the live `/multi` module-graph gate needs Part 2's routes, embedded resources and `main.js` import edge in the same integration change (see "Integration staging").
+**State (D-030): IMPLEMENTED ON TASK BRANCH; REPAIRED AFTER DELTA REVIEW, AWAITING INDEPENDENT DELTA RE-REVIEW.** The owner later authorised one independent delta review of `a57505e8`. It returned **NEEDS CHANGES**, with one blocking G3 finding: B24 credited a request canceled after its 200 headers with another request's completed receipt. Delta-review repair 1 (`fa5d947c`) fixes that finding. That repair has **not** been independently re-reviewed in this handoff. NOT merged to integration/2d-sim or main. Not wired into `/multi`. Part 2 remains **QUEUED**. **Part 1 is NOT mergeable alone**: the live `/multi` module-graph gate needs Part 2's routes, embedded resources and `main.js` import edge in the same integration change (see "Integration staging").
+
+## Delta-review repair 1 (2026-11-28): B24 post-header cancellation attribution
+
+The authorised scope was bounded repair cycle 1 after the independent delta review (`review/multi-2d-maplibre-adapter-v1` @ `1316908b24b97414e719c736be291c3141009960`, `SOL-DELTA-REVIEW-PART1-20261128.md`). Only `Tools/MultiRackSitkaP1Lab/tests/maplibre-adapter/**` and this handoff folder changed. Adapter code under `src/Ui/multi/map/maplibre/**` and the specs are byte-identical to `a57505e8`.
+
+**Finding (G3, blocking).** In `reconcileAttempts`, a request with response headers took the earliest unpaired completed same-status receipt at its exact URL. It fell back to an aborted receipt only when no completed one was available. Consider request A, which received 200 headers and one chunk and was then canceled (its own receipt is `aborted/after-write`), and request B, a later request to the same URL that completed. A claimed B's completed write. With B's CDP events withheld, nothing was reported. With B sent while A was still open, the two requests swapped receipts and still reported zero gaps.
+
+**Fix.**
+- **Receipt identity.** The harness server (`server.mjs`) adds `X-CCF-Receipt-Seq: <seq>` to every response, naming the receipt that produced it. `createAudit` records it from `Network.responseReceived` as `receiptSeq`.
+- **Pairing by that id.** A request that received headers, including one canceled after them, is paired with exactly the receipt its own response named. Pairing fails, reported as browser-without-server, if:
+  - the response named no id;
+  - the id belongs to another exact target;
+  - another request already claimed that receipt;
+  - the receipt is pending;
+  - the receipt's status differs;
+  - the receipt was received before the request was sent.
+
+  The reconciler never chooses among same-URL receipts for such a request. A post-header cancellation may pair with its own aborted write or its own completed write (if the server had flushed the whole body), and both cases are counted.
+- **Kept unchanged.** A cancellation before headers still claims only an unpaired server-observed aborted write, never a completed one. An unpaired completed write fails. An unpaired aborted write is counted as allowed.
+- **New output.** The reconciler now returns `pairs[]` (session, requestId, seq), so callers can check attribution. The tally adds `canceledAfterHeaders`, `…OnAborted` and `…OnCompleted`.
+- **Regression scenarios in the real browser.** B24 gains scenarios 4 and 5 on `/fixtures/headers-then-cancel.txt`. The server sends 200 headers plus one chunk for the first receipt of each exact target and holds the body open. The page reads the chunk and cancels A.
+  - *Post-header sequential:* B is sent about 100 ms after A's cancellation.
+  - *Post-header concurrent:* B is sent and fully answered while A is still open, then A is canceled.
+
+  Each scenario checks live exact attribution (A on its own `aborted/after-write` receipt, B on its own completed receipt, A counted as canceled after headers). It also runs "withhold only B" (must name B's completed receipt) and "withhold only A" (no false failure; A's aborted receipt counted). All five scenarios now also check exact live attribution.
+- **Offline regression.** `test-b24-attempts.mjs` has 24 checks with no browser:
+  - the reviewer's sequential trace;
+  - the concurrent swap;
+  - P/A/B triples;
+  - a post-header cancel on its own completed write;
+  - the before-headers rules;
+  - six identity-abuse cases.
+
+  It runs in `run.sh` as step 2b and is recorded in `evidence/summary.json` (schema v9). Importing `drive-maplibre-cdp.mjs` no longer starts the matrix.
+
+| Check (clean commit `fa5d947c`, `run.sh` exit 0, `testedTreeDirty: false`) | Passed | Failed | Detail |
+|---|---:|---:|---|
+| Vendor integrity | 18 | 0 | unchanged |
+| Geo oracle | 38 | 0 | round-trip max `7.3065e-8 m`; Vincenty 30/80/120 m `3.9981e-7` / `4.4374e-7` / `3.3160e-7 m` |
+| Offline B24 attempt accounting | 24 | 0 | against the **old** `a57505e8` reconciler the same file gives 4 passed / 20 failed; its "C1 withhold B" control reports zero gaps there, which is the reviewer's finding |
+| Strict-CSP offline browser B01–B32 | 32 | 0 | 0 console errors, CSP violations, failed/non-loopback requests, audit setup failures, unanswered requests or skipped self-tests; 221 browser / 224 server-written responses, 225 receipts, 26 worker targets |
+| B24 post-header sequential | PASS | 0 | live: A → #221 aborted (canceled-after-headers), B → #222 completed; withhold B → names #222 completed; withhold A → no false failure |
+| B24 post-header concurrent | PASS | 0 | live: A → #223 aborted (canceled-after-headers), B → #224 completed; withhold B → names #224; withhold A → no false failure |
+| B24 original three scenarios | PASS | 0 | mixed duplicate A → #217 aborted, B → #218; concurrent/sequential same-URL A → none, B → #219 / #220 |
+| Staging shape | PASS | 0 problems | 27 Part 2 registrations PENDING; **DO NOT MERGE PART 1 ALONE** |
+| Mutant: old earliest-completed pairing restored (disposable copy) | — | B24 FAIL | sequential: B → none, A → #222 **completed**; concurrent: A → #224 completed, B → #223 aborted; withhold-B controls NOT DETECTED; offline 7/24 |
+
+**Browser used: Microsoft Edge 158.0.4370.33 (Chromium-based), not Linux Chromium 156.** This host (DESKTOP-DL1BQI7, WSL2 Ubuntu 26.04, NAT networking) has no Linux Chromium: there is no `/usr/bin/chromium`, no apt candidate and no Playwright cache. It also has no `/media/jer/Files`, where earlier evidence lives. The owner chose Windows headless Edge when asked. The Linux node `v26.13.1` driver is unchanged. It launches `CHROMIUM=/tmp/mlr1/edge/edge`, a wrapper outside the repo archived under `repair1-tools/`. The wrapper:
+- starts headless `msedge.exe` with the driver's own flags (SwiftShader ANGLE, host-resolver rules, dead proxy) and a fresh tagged Windows temp profile;
+- relays the driver's CDP port to Edge's Windows loopback port through one PowerShell TCP pipe per connection;
+- on SIGTERM, stops only the Edge PIDs whose command line holds that profile tag.
+
+Edge reaches the harness server through WSL's localhost forwarding. WebGL2 reported `ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)))`. A rerun on Linux Chromium is the reviewer's choice where that browser exists. On the gate run, the driver's 3 s SIGKILL deadline stopped the wrapper before it removed its profile. Edge itself had exited. I removed the one tagged profile by hand, and no wrapper, tunnel or tagged Edge process remained. Protected listeners `:33767`, `:43649` and `:46593` had no listener before or after and were not touched.
+
+Skipped as instructed: .NET Core.Tests, Phase1Save.Tests, `build/2d-gate.sh`, `build/2d-gate/selftest.sh`, Unity.
+
+Reproduce (Linux node, any Chromium-family browser): `PATH="$HOME/.local/share/vite-plus/bin:$PATH" bash Tools/MultiRackSitkaP1Lab/tests/maplibre-adapter/run.sh <evidence-root>` (set `CHROMIUM=` to the browser or wrapper). The offline test alone: `node Tools/MultiRackSitkaP1Lab/tests/maplibre-adapter/test-b24-attempts.mjs`.
+
+| Role | Requested | Selected | Resolved | Executed |
+|---|---|---|---|---|
+| Repair builder | Claude Opus 5.5, `high` max (owner packet) | T3 thread `accbdb6e-c28d-4a49-bddc-908c786c3abe`, provider instance `claudeAgent`, model `claude-opus-5-5` | `claude-opus-5-5` (T3 thread list readback) | Claude Opus 5.5 (`claude-opus-5-5`, Claude Code harness runtime). Effort as configured by the thread; no separate executed-effort attestation |
+
+Commit author: `Claude Opus 5.5 <noreply@anthropic.com>`. The coordinator (DeepSeek V4.1 Flash) wrote nothing to this branch.
 
 ## Owner-directed coordinator closeout (2026-11-28)
 
