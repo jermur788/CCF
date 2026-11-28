@@ -751,6 +751,7 @@
             <dl id="insp-key" class="key-facts"></dl>
           </div>
 
+          <div id="salvage-inspector" class="field" hidden></div>
           <section id="competition-panel" class="competition" aria-labelledby="competition-heading">
             <h3 id="competition-heading">Competitors for Fell <button type="button" class="explain-btn explain-btn-xs" data-explain="hegyi-ci" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain Hegyi Competition Index">?</button> <span id="competition-sub" class="comp-sub"></span></h3>
             <div id="competition-content"></div>
@@ -807,10 +808,10 @@
             <dl id="insp-facts" class="pairs insp-facts"></dl>
             <p id="insp-threshold" class="small-note"></p>
           </details>
-          <details id="lens-slots-details" class="more"><summary id="lens-slots-summary">Woodland lens · Part 2 slots (0)</summary>
-            <ul id="lens-slots-list" class="list"></ul>
-          </details>
         </div>
+        <details id="lens-slots-details" class="more"><summary id="lens-slots-summary">Woodland lens · Part 2 slots (0)</summary>
+          <ul id="lens-slots-list" class="list"></ul>
+        </details>
         <div id="overlap" class="overlap" hidden>
           <h3 id="overlap-heading" tabindex="-1"></h3>
           <ul id="overlap-list" class="list"></ul>
@@ -900,6 +901,7 @@
           <p>The engine read-out for this view could not be paired with it, so Prune orders cannot be shown and Approve and Execute are withdrawn until a re-read.</p>
           <p><button type="button" id="readout-reread" class="small">Re-read current state</button></p>
         </div>
+        <div id="salvage-work-orders" hidden></div>
         <section id="economy-quote-panel" class="economy-quote" aria-labelledby="economy-quote-heading" hidden>
           <div class="ref-top">
             <div class="heading-with-help">
@@ -1153,6 +1155,19 @@
     <input type="checkbox" id="woodland-economy">
     <span>Start with Money On at Year 0 (Economy opt-in; Forest Maker woodlands support Save v3)</span>
   </label>
+  <fieldset id="woodland-natural" class="woodland-site">
+    <legend>Natural processes</legend>
+    <label class="check-row"><input type="checkbox" id="woodland-jay"> Jay acorn dispersal</label>
+    <label class="check-row"><input type="checkbox" id="woodland-nearby-oak"> Nearby Oak Woodland</label>
+    <div class="field" id="woodland-nearby-choice" hidden>
+      <label for="woodland-nearby-edge">Nearby oak woodland edge</label>
+      <select id="woodland-nearby-edge">
+        <option value="3">West</option><option value="0">North</option>
+        <option value="1">South</option><option value="2">East</option>
+      </select>
+    </div>
+    <label class="check-row"><input type="checkbox" id="woodland-storm"> Windstorms</label>
+  </fieldset>
   <div id="woodland-preview" class="woodland-preview" role="status" aria-live="polite"></div>
   <p id="woodland-status" class="save-status" role="status" aria-live="polite"></p>
   <div id="woodland-confirm-box" class="save-confirm" hidden>

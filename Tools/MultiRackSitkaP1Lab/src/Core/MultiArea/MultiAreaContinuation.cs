@@ -32,11 +32,12 @@ internal sealed record MultiAreaRoot(
     MultiAreaPhase2State? Phase2 = null, // Phase 2 (1/1/1/1/1) sessions only; null whenever Species is 0
     MultiAreaEconomyState? Economy = null, // Phase 2B Economy sessions only; null whenever Economy is Off
     ForestMakerGenesisState? GenesisRecipe = null, // Phase 2A Forest Maker sessions only; null on MA-1 / MA-1-MIXED
-    MultiAreaScotsPineState? ScotsPine = null) // Scots pine / site moisture (Forest Maker only); null unless chosen or planted
+    MultiAreaScotsPineState? ScotsPine = null,
+    MultiAreaJayWindstormsState? JayWindstorms = null)
 {
     /// <summary>True when any Fell, Prune, ClearUndergrowth, planting or Economy-approved order is pending or approved and not yet executed.</summary>
     internal bool HasUnexecutedWork => Pending.Count > 0 || Approved is not null || (Stage4?.PendingPrunes.Count ?? 0) > 0 ||
-        (Stage5?.PendingClears.Count ?? 0) > 0 || (Phase2?.PendingOrders.Count ?? 0) > 0 || Economy?.ApprovedQuote is not null;
+        (JayWindstorms?.PendingSalvage.Count ?? 0) > 0 || (Stage5?.PendingClears.Count ?? 0) > 0 || (Phase2?.PendingOrders.Count ?? 0) > 0 || Economy?.ApprovedQuote is not null;
 }
 
 /// <summary>The per-area annual step: the unchanged AnnualRules.Calculate and the same next-state construction as AnnualContinuation.</summary>
@@ -239,10 +240,14 @@ internal sealed partial class MultiAreaContinuation
                 genesisRecipe.RecipeHash(),
                 SaveV3Format.RecipeGeneratorNote,
                 models.IsEconomyEnabled);
+        var naturalOptions = genesisRecipe?.JayWindstorms?.RequireValid() ?? JayWindstormsOptions.Off;
+        if (naturalOptions != JayWindstormsOptions.Off && !models.IsPhase2)
+            throw new P1Refusal("Phase2ModelRequired", "Jay dispersal and windstorms require a Phase 2 woodland.");
         root = new MultiAreaRoot(0, 0, 0, 0, Array.AsReadOnly(states), Array.Empty<MultiAreaWorkEvent>(),
             new Dictionary<string, MultiAreaExecutedWork>(StringComparer.Ordinal), Array.Empty<MultiAreaWorkOrder>(), null,
             Array.Empty<MultiAreaYearRecord>(), models.IsStage4 ? MultiAreaStage4State.Empty : null, stage5State, phase2State,
-            economyState, genesisRecipeState, scotsPine is null ? null : MultiAreaScotsPineState.Create(scotsPine.Site));
+            economyState, genesisRecipeState, scotsPine is null ? null : MultiAreaScotsPineState.Create(scotsPine.Site),
+            naturalOptions == JayWindstormsOptions.Off ? null : new MultiAreaJayWindstormsState(naturalOptions));
     }
 
     /// <summary>The woodland's site-moisture field, or null when it has no Scots pine / site-moisture state.</summary>
@@ -480,7 +485,8 @@ internal sealed partial class MultiAreaContinuation
         var s4View = Stage4ViewOf(current);
         var canopy = ReadCanopyLight(CanopyLightEvaluator.DefaultLightCellM);
         var ground = EnsureGroundCache(view, canopy);
-        var readout = MultiAreaUiReadouts.Build(view, s4View, canopy, models, ground, current.Phase2);
+        var readout = MultiAreaUiReadouts.Build(view, s4View, canopy, models, ground, current.Phase2)
+            with { JayWindstorms = NaturalReadout(current, canopy) };
         var s5View = current.Stage5 is { } s5
             ? new MultiAreaStage5View(sessionId, current.EcologicalYear, current.PlanStateRevision, Token(current), models,
                 s5.Options, s5.MastSeed, Stage5Evidence.All, s5.Areas, s5.PendingClears, s5.ApprovedClears, s5.ClearLog,
@@ -520,7 +526,36 @@ internal sealed partial class MultiAreaContinuation
     private MultiAreaUiReadout ReadoutOf(MultiAreaSessionView view)
     {
         var canopy = ReadCanopyLight(CanopyLightEvaluator.DefaultLightCellM);
-        return MultiAreaUiReadouts.Build(view, Stage4ViewOf(root), canopy, models, EnsureGroundCache(view, canopy), root.Phase2);
+        return MultiAreaUiReadouts.Build(view, Stage4ViewOf(root), canopy, models, EnsureGroundCache(view, canopy), root.Phase2)
+            with { JayWindstorms = NaturalReadout(root, canopy) };
+    }
+
+    private JayWindstormsReadout? NaturalReadout(MultiAreaRoot current, CanopyLightReport canopy)
+    {
+        if (current.JayWindstorms is not { } natural) return null;
+        WindExposureSummary? exposure = null;
+        if (natural.Options.StormModel == NaturalProcesses.StormModelVersion.WindthrowV1)
+        {
+            var inputs = Stage5Inputs(current.Areas.Select(area => area.State.Trees).ToArray());
+            var stage5 = current.Stage5!;
+            var light = stage5.Options.GridCellM == canopy.Metadata.GridCellM
+                ? canopy.Areas.SelectMany(area => area.Light.Cells) : null;
+            var trees = WindstormStep.BuildContexts(stage5, inputs, natural.RecentOpenings, light);
+            var bands = NaturalProcesses.StormAdapter.ExposureBands(trees).ToLookup(tree => tree.Band);
+            exposure = new WindExposureSummary(bands[NaturalProcesses.StormExposureBand.Stable].Count(),
+                bands[NaturalProcesses.StormExposureBand.Watch].Count(), bands[NaturalProcesses.StormExposureBand.Exposed].Count());
+        }
+        int extracted = natural.ExtractedDeadwoodIds.Count;
+        var activeStormWood = current.Stage4!.Deadwood.Where(wood => wood.Cause == NaturalProcesses.StormAdapter.WindthrowCause &&
+            !natural.ExtractedDeadwoodIds.Contains(wood.DeadwoodId)).ToArray();
+        var activeYears = activeStormWood.Select(wood => wood.DeathYear).ToHashSet();
+        var bearings = natural.Storms.Where(storm => activeYears.Contains(storm.Year))
+            .ToDictionary(storm => storm.Year, storm => storm.DirectionDegrees);
+        return new JayWindstormsReadout(natural.Options,
+            natural.Storms.Count > 0 ? NaturalProcessYearSummary.Summarize(current, natural.Storms[^1]) : null,
+            natural.JayMastYears.LastOrDefault(), exposure, bearings, activeStormWood.Length, extracted,
+            NaturalProcesses.NaturalProcessText.WindblowMarketTeachingNote,
+            natural.PendingSalvage, current.Approved?.SalvageOrders ?? Array.Empty<WindthrowSalvageOrder>());
     }
 
     // Caller holds sync. The body of ReadStage4View, unchanged, over the root passed in.
@@ -544,7 +579,8 @@ internal sealed partial class MultiAreaContinuation
             int cumulative = current.AnnualHistory.Sum(year => year.Areas[i].NaturalDeaths.Count);
             areaViews[i] = new MultiAreaStage4AreaView(area.AreaId, areas[i].AreaHa,
                 WorkRules.Summarize(area.State.Trees, areas[i].AreaHa).RelativeDensity, annual, cumulative,
-                Array.AsReadOnly(stage4.Deadwood.Where(record => record.AreaId == area.AreaId).ToArray()),
+                Array.AsReadOnly(stage4.Deadwood.Where(record => record.AreaId == area.AreaId &&
+                    current.JayWindstorms?.ExtractedDeadwoodIds.Contains(record.DeadwoodId) != true).ToArray()),
                 Array.AsReadOnly(trees));
         }
         return new MultiAreaStage4View(sessionId, current.EcologicalYear, current.PlanStateRevision, Token(current),
@@ -608,6 +644,8 @@ internal sealed partial class MultiAreaContinuation
                 Phase2 = progress.NextPhase2,
                 Economy = progress.NextEconomy,
                 ScotsPine = progress.NextScotsPine ?? root.ScotsPine,
+                JayWindstorms = progress.JayWindstorms is { } natural && hasWork
+                    ? natural with { PendingSalvage = Array.Empty<WindthrowSalvageOrder>() } : progress.JayWindstorms,
             };
             return WithView(null, new MultiAreaAnnualResult(year, checked(year + 1), Array.AsReadOnly(progress.Reports)));
         }
@@ -635,7 +673,7 @@ internal sealed partial class MultiAreaContinuation
                 SaveV3Codec.LineageFor(vector, models.Economy));
             // A Scots pine woodland's inner v2 payload is its pine-free projection; the scotsPine v3 block carries the rest.
             return new Phase1SaveEnvelope(header,
-                Phase1RootMapping.Capture(ScotsPineSaveProjection.ForV2(root), models, stage4Options));
+                Phase1RootMapping.Capture(JayWindstormsFeatureBlockCodec.ProjectForV2(ScotsPineSaveProjection.ForV2(root)), models, stage4Options));
         }
     }
 
@@ -719,6 +757,7 @@ internal sealed partial class MultiAreaContinuation
             // No scotsPine block: NeutralLegacy, or the two-zone recipe's own genesis site and pine (never a refusal).
             if (!decoded.Envelope.Blocks.ContainsKey(SaveV3Format.ScotsPineBlockKey))
                 candidateRoot = ScotsPineSaveProjection.ApplyGenesisDefaults(candidateRoot, scotsPineGenesis);
+            candidateRoot = JayWindstormsFeatureBlockCodec.RestoreLiveDeadwoodIds(candidateRoot);
             RequireSameOptions(decoded.Envelope.State.Options, candidateRoot.Economy?.Options);
             var candidate = WithSavedApprovalAsDraft(candidateRoot, restored.SavedApproval);
             RequireLegalRestoredOrders(candidate);
@@ -729,6 +768,8 @@ internal sealed partial class MultiAreaContinuation
             // Approved Scots pine Plant orders were restored as drafts from the scotsPine block, not from the v2 approval.
             int draftOrders = DraftOrderCount(restored.SavedApproval) +
                 ScotsPineSaveProjection.RestoredApprovedPlantCount(decoded.Envelope.Blocks);
+            if (decoded.Envelope.Blocks.TryGetValue(SaveV3Format.JayWindstormsBlockKey, out var naturalBlock))
+                draftOrders += new JayWindstormsFeatureBlockCodec().DecodeState(naturalBlock.CanonicalDataJson, naturalBlock.BlockVersion).Approved.Count;
             return new MultiAreaLoadResult(ViewOf(root), draftOrders, decoded.Checksum, null, null);
         }
     }

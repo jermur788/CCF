@@ -95,8 +95,30 @@ import { SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, byId, currentLens, hooks
       facts.push(pair('Pruning lifts', ps.lifts + ' / ' + ps.maxLifts + ' (' + ps.minIntervalYears + '-yr wait)' +
         (s4 && s4.pruningLifts > 0 ? ' · crown base ' + fixed(s4.crownBaseHeightM, 1) + ' m · last lift year ' + s4.lastPruningYear : ''), 'wide'));
     }
+    const salvagePanel = byId('salvage-inspector');
+    salvagePanel.hidden = true;
+    salvagePanel.replaceChildren();
     if (dw) {
-      facts.push(pair('Fallen deadwood', dw.deadwoodId + ' · ' + spName + ' · vol ' + fixed(dw.estimatedVolumeM3, 3) + ' m³ · direction schematic, not simulated', 'wide'));
+      const bearing = dw.cause === 'windthrow'
+        ? state.stage4?.jayWindstorms?.fallenStemBearings[dw.deathYear] : null;
+      facts.push(pair('Fallen deadwood', dw.deadwoodId + ' · ' + spName + ' · vol ' + fixed(dw.estimatedVolumeM3, 3) + ' m³ · ' +
+        (Number.isFinite(bearing) ? 'storm blew towards ' + (Math.round(bearing) % 360) + '°' : 'schematic direction'), 'wide'));
+      if (dw.cause === 'windthrow' && state.lens === 'harvesting') {
+        const natural = state.stage4?.jayWindstorms;
+        const chosen = natural?.pendingSalvage.find((order) => order.deadwoodId === dw.deadwoodId);
+        const approved = natural?.approvedSalvage.find((order) => order.deadwoodId === dw.deadwoodId);
+        const selection = { SellAndExtract: '1', KeepForUse: '2' }[(approved || chosen)?.choice] || '0';
+        const select = el('select', { id: 'inspect-salvage-choice', 'data-salvage-id': dw.deadwoodId },
+          el('option', { value: '0' }, 'Leave as fallen deadwood'),
+          el('option', { value: '1' }, 'Sell and extract'),
+          el('option', { value: '2' }, 'Keep for use'));
+        select.value = selection;
+        select.disabled = state.busy || Boolean(state.view.approved) || !state.economyEnabled;
+        salvagePanel.replaceChildren(el('label', { for: 'inspect-salvage-choice' }, 'Windthrow salvage'), select,
+          !state.economyEnabled ? el('p', { class: 'small-note' }, 'Turn Money on in New Woodland to use the grouped harvest settlement.') :
+            approved ? el('p', { class: 'small-note' }, 'Approved in Work Plan.') : null);
+        salvagePanel.hidden = false;
+      }
     }
     const reason = recordedReason(areaId, tree.treeId);
     if (reason !== null) facts.push(pair('Recorded reason', reason, 'wide'));
@@ -261,6 +283,36 @@ import { SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, byId, currentLens, hooks
     return lines;
   }
 
+  function naturalSlotLines(slot) {
+    const natural = state.stage4?.jayWindstorms;
+    if (!natural) return null;
+    if (slot === 'jay-acorn-dispersal' && natural.options.jayAcornDispersal) {
+      const mast = natural.latestOakMast;
+      return [
+        'Jays divert some local acorns in an oak mast year. Delivered acorns pass through ordinary regeneration and browsing.',
+        natural.options.nearbyOakWoodland ? 'Nearby Oak Woodland · ' + natural.options.nearbyOakWoodlandEdge + ' edge.' : 'Nearby Oak Woodland off.',
+        mast ? 'Year ' + mast.year + ' oak mast · ' + mast.onMapDelivered + ' local delivered, ' +
+          (mast.onMapDiverted - mast.onMapDelivered) + ' local exported · ' + mast.nearbyDelivered +
+          ' nearby delivered, ' + mast.nearbyExported + ' nearby exported.' : 'Awaiting a good oak mast year.',
+      ];
+    }
+    if (slot === 'windstorm-salvage' && natural.exposure) {
+      return [
+        'Windthrown stems stay as fallen deadwood by default. Select a fallen tree to queue extraction through a Work Plan.',
+        natural.teachingNote,
+      ];
+    }
+    if (slot === 'windstorm-deadwood-resilience' && natural.exposure) {
+      const bands = natural.exposure;
+      return [
+        'Living stems · Stable ' + bands.stable + ' · Watch ' + bands.watch + ' · Exposed ' + bands.exposed,
+        natural.fallenWindthrowStems + ' windthrown stems left as fallen deadwood · ' + natural.extractedStems + ' extracted.',
+        'Fallen log icons point in the direction the storm blew towards.',
+      ];
+    }
+    return null;
+  }
+
   export function renderLensSlots() {
     const host = byId('lens-slots-list');
     const summary = byId('lens-slots-summary');
@@ -268,6 +320,8 @@ import { SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, byId, currentLens, hooks
     const lens = currentLens();
     const slots = lens.extensionSlots || [];
     const sp = scotsPineEcology();
+    const hasLiveNaturalSlot = slots.some((slot) => naturalSlotLines(slot.id));
+    byId('lens-slots-details').hidden = byId('inspector-body').hidden && !hasLiveNaturalSlot;
     summary.textContent = lens.label + ' lens · Part 2 slots (' + slots.length + ')';
     if (slots.length === 0) {
       const rows = [];
@@ -283,7 +337,7 @@ import { SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, byId, currentLens, hooks
       return;
     }
     host.replaceChildren(...slots.map((slot) => {
-      const lines = sp && SCOTS_PINE_SLOT_IDS.includes(slot.id) ? liveSlotLines(slot.id, sp) : null;
+      const lines = sp && SCOTS_PINE_SLOT_IDS.includes(slot.id) ? liveSlotLines(slot.id, sp) : naturalSlotLines(slot.id);
       return el('li', { 'data-extension-slot': slot.id, 'data-extension-lens': lens.id, 'data-slot-live': lines ? 'true' : 'false' },
         el('div', { class: 'slot-row-head' },
           el('strong', null, slot.feature),

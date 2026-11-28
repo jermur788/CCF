@@ -1,3 +1,5 @@
+using SitkaP1.Core.NaturalProcesses;
+
 namespace SitkaP1.Core;
 
 /// <summary>
@@ -32,6 +34,9 @@ internal sealed class YearInProgress
         ulong woodlandSeed = 0)
     {
         Start = start;
+        WorkingAreas = start.Areas;
+        JayWindstorms = start.JayWindstorms;
+        WoodlandSeed = woodlandSeed;
         HasWork = hasWork;
         CrownModel = crownModel;
         Stage4Options = stage4Options;
@@ -60,7 +65,6 @@ internal sealed class YearInProgress
         if (ScotsPineStart is not null)
         {
             SiteMoisture = siteMoisture ?? throw new InvalidOperationException("a Scots pine year needs the woodland's site-moisture field");
-            WoodlandSeed = woodlandSeed;
             ScotsPineAdults = new ScotsPineAdultTally();
             var phase2 = start.Phase2!;
             ScotsPineRack = new ScotsPineRackContext(SiteMoisture, phase2.SpeciesIdOf, ScotsPineAdults);
@@ -81,7 +85,9 @@ internal sealed class YearInProgress
     internal MultiAreaAreaYear[] Records { get; }
     internal MultiAreaAreaReport[] Reports { get; }
     internal bool LostCrop { get; set; }
-    internal AnnualTree[]? Woodland { get; }
+    internal AnnualTree[]? Woodland { get; set; }
+    internal IReadOnlyList<MultiAreaAreaState> WorkingAreas { get; set; }
+    internal MultiAreaJayWindstormsState? JayWindstorms { get; set; }
     internal MultiAreaStage4State? Stage4 { get; }
     internal List<FallenDeadwoodRecord> Deadwood { get; }
     internal int NextDeadwood { get; set; }
@@ -107,8 +113,8 @@ internal static class AnnualPipeline
 {
     internal static readonly IAnnualStep[] Steps =
     {
+        WindstormStep.Instance,
         AdultGrowthStep.Instance,
-        ReservedPhase3DisturbanceStep.Instance,
         DeadwoodStep.Instance,
         RegenerationStep.Instance,
         YearRecordStep.Instance,
@@ -134,7 +140,11 @@ internal sealed class AdultGrowthStep : IAnnualStep
         var phase2Start = progress.Phase2Start;
         for (int i = 0; i < start.Areas.Count; i++)
         {
-            var area = start.Areas[i];
+            var area = progress.WorkingAreas[i];
+            var original = start.Areas[i];
+            var windDeaths = ReferenceEquals(area, original) ? Array.Empty<AnnualDeath>() : area.State.Trees
+                .Select(tree => tree.Death).OfType<AnnualDeath>()
+                .Where(death => death.Cause == StormAdapter.WindthrowCause && death.EcologicalYear == progress.Year + 1).ToArray();
             var info = progress.Areas[i];
             AnnualState next;
             if (area.State.Trees.Any(tree => tree.IsLiving))
@@ -157,6 +167,11 @@ internal sealed class AdultGrowthStep : IAnnualStep
                             ? MultiAreaAnnual.Step(area.State, info.Seed, info.AreaHa)
                             : MultiAreaAnnual.Step(area.State, info.Seed, info.AreaHa, progress.CrownModel, progress.Woodland);
                 next = stepped;
+                if (windDeaths.Length > 0) report = report with
+                {
+                    Before = WorkRules.Summarize(original.State.Trees, info.AreaHa),
+                    Deaths = Array.AsReadOnly(windDeaths.Concat(report.Deaths).ToArray()),
+                };
                 progress.Records[i] = new MultiAreaAreaYear(area.AreaId, report.Before, report.After,
                     Array.AsReadOnly(report.Deaths.ToArray()), NoLivingStems: false);
                 progress.Reports[i] = new MultiAreaAreaReport(area.AreaId, report);
@@ -166,7 +181,9 @@ internal sealed class AdultGrowthStep : IAnnualStep
                 // Naturally empty (owner D-5): the engine is not run for this area; its dead roster is carried forward.
                 next = new AnnualState(checked(progress.Year + 1), area.State.Trees);
                 var empty = WorkRules.Summarize(area.State.Trees, info.AreaHa);
-                progress.Records[i] = new MultiAreaAreaYear(area.AreaId, empty, empty, Array.Empty<AnnualDeath>(), NoLivingStems: true);
+                progress.Records[i] = new MultiAreaAreaYear(area.AreaId,
+                    windDeaths.Length > 0 ? WorkRules.Summarize(original.State.Trees, info.AreaHa) : empty, empty,
+                    Array.AsReadOnly(windDeaths), NoLivingStems: windDeaths.Length == 0);
                 progress.Reports[i] = new MultiAreaAreaReport(area.AreaId, null);
             }
             // Crop marks are plan state: a mark on a tree that died this year is cleared in the same publish.
@@ -177,20 +194,6 @@ internal sealed class AdultGrowthStep : IAnnualStep
             progress.AfterArea?.Invoke(area.AreaId);
         }
     }
-}
-
-/// <summary>
-/// Step 2 (RESERVED, EMPTY in S0b): provisional slot owned by the Phase 3 disturbance spec.
-/// Provably a true no-op: computes nothing and touches no field.
-/// </summary>
-internal sealed class ReservedPhase3DisturbanceStep : IAnnualStep
-{
-    internal static readonly ReservedPhase3DisturbanceStep Instance = new();
-    private ReservedPhase3DisturbanceStep() { }
-
-    public string Name => "ReservedPhase3Disturbance";
-
-    public void Run(YearInProgress year) { }
 }
 
 /// <summary>
@@ -217,6 +220,7 @@ internal sealed class DeadwoodStep : IAnnualStep
             var byId = stepped.Trees.ToDictionary(tree => tree.TreeId, StringComparer.Ordinal);
             foreach (var death in report.Deaths)
             {
+                if (death.Cause == StormAdapter.WindthrowCause) continue;
                 var dead = byId[death.TreeId];
                 // Every density death carries its species (Phase 2); the volume form is the same for all three.
                 progress.Deadwood.Add(new FallenDeadwoodRecord(FallenDeadwoodRecord.IdFor(progress.NextDeadwood++), dead.TreeId,
@@ -255,7 +259,10 @@ internal sealed class RegenerationStep : IAnnualStep
             // Phase 2 (spec §4 steps 3d–5): all three species' regeneration and the planted juveniles in one pure step.
             var stepped = Phase2Annual.Step(phase2Stage5, phase2Start,
                 progress.BuildStage5Inputs(nextAreas.Select(area => area.State.Trees).ToArray()),
-                checked(year + 1), progress.Density, progress.SiteMoisture);
+                checked(year + 1), progress.Density, progress.SiteMoisture,
+                start.GenesisRecipe?.Recipe, unchecked((int)progress.WoodlandSeed));
+            if (stepped.JayMast is { } mast && progress.JayWindstorms is { } natural)
+                progress.JayWindstorms = natural with { JayMastYears = Array.AsReadOnly(natural.JayMastYears.Append(mast).ToArray()) };
             MergePromoted(nextAreas, stepped.PromotedTrees, year);
             var nextPhase2 = stepped.NextPhase2;
             // Scots pine (only when the woodland has Scots pine / site-moisture state): planted pine and local recruits grow,

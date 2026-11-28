@@ -32,6 +32,8 @@ internal static class SaveV3Format
     /// Scots pine and site-moisture feature block (SPEC-multi-2d-scots-pine-moisture-V1 Part 2): the site layout, Scots pine
     /// identity, juveniles, recruits, deadwood species and pine planting work that the frozen v2 payload cannot name.
     /// </summary>
+    internal const string JayWindstormsBlockKey = "jayWindstorms";
+
     internal const string ScotsPineBlockKey = "scotsPine";
 
     /// <summary>Maximum v3 save file size (same 64 MiB cap as v2).</summary>

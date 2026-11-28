@@ -62,6 +62,12 @@ function renderCustomVisibility() {
   byId('woodland-confirm-box').hidden = true;
   pendingCreate = null;
   renderSiteControls();
+  byId('woodland-natural').hidden = choice !== 'preset' && choice !== 'custom';
+  const jay = byId('woodland-jay').checked;
+  const nearby = byId('woodland-nearby-oak');
+  nearby.disabled = !jay;
+  if (!jay) nearby.checked = false;
+  byId('woodland-nearby-choice').hidden = !nearby.checked;
 }
 
 // Scots pine & site moisture (Part 2): the whole-woodland class picker. Labels, the default and the bog caution text come
@@ -246,6 +252,10 @@ function populateOptionsUi(opts) {
     const def = options.find((o) => o.isDefault);
     if (def) site.value = def.value;
   }
+  byId('woodland-jay').checked = false;
+  byId('woodland-nearby-oak').checked = false;
+  byId('woodland-nearby-edge').value = '3';
+  byId('woodland-storm').checked = false;
   byId('woodland-economy').checked = Boolean(opts.current && opts.current.economyEnabled);
   state.hasUnsavedProgress = Boolean(opts.current && opts.current.hasUnsavedProgress);
   renderCustomVisibility();
@@ -278,6 +288,12 @@ async function submitNewWoodland(confirmDiscardUnsaved) {
     economyEnabled: Boolean(byId('woodland-economy').checked),
     confirmDiscardUnsaved: Boolean(confirmDiscardUnsaved),
   };
+  if (choice === 'preset' || choice === 'custom') {
+    body.jayAcornDispersal = byId('woodland-jay').checked;
+    body.nearbyOakWoodland = byId('woodland-nearby-oak').checked;
+    if (body.nearbyOakWoodland) body.nearbyOakWoodlandEdge = Number(byId('woodland-nearby-edge').value);
+    body.stormModel = byId('woodland-storm').checked ? 1 : 0;
+  }
   const siteMoisture = selectedSiteMoisture();
   if (siteMoisture) body.siteMoisture = siteMoisture;
 

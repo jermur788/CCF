@@ -70,6 +70,9 @@ internal sealed record ForestMakerRecipe(
     int OakPercent,
     int BeechPercent)
 {
+    // Simulation options travel in the v3 feature block. The generator recipe hash identifies geometry and planting only.
+    internal JayWindstormsOptions? JayWindstorms { get; init; }
+
     private static readonly string[] CanonicalKeys =
     {
         "generatorId",
@@ -109,11 +112,12 @@ internal sealed record ForestMakerRecipe(
                 $"unsupported forest-maker generator '{GeneratorId}' v{GeneratorVersion}; only {ForestMakerBounds.GeneratorId} v{ForestMakerBounds.GeneratorVersion} is supported");
         }
 
+        JayWindstorms?.RequireValid();
         if (PresetId is not null)
         {
             var canonicalPreset = ForestMakerPresets.FindByPresetId(PresetId)
                 ?? throw new P1Refusal("ForestMakerPresetUnknown", "unknown forest-maker presetId: " + PresetId);
-            if (this != canonicalPreset)
+            if (this with { JayWindstorms = null } != canonicalPreset)
                 throw new P1Refusal("ForestMakerPresetMismatch", "recipe fields do not match canonical preset " + PresetId);
         }
 

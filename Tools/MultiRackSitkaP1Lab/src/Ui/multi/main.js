@@ -3,7 +3,7 @@
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload. Pure inline SVG only; zero WebP.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
 import { announce, applyPayload, call, clearAlert, currentFence, dismissAlert, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
-import { onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, removePlanting, removePrune, reread, returnFocus, sendAdvance } from './commands.js';
+import { setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, removePlanting, removePrune, reread, returnFocus, sendAdvance } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
@@ -16,7 +16,7 @@ import { clearCompetition, clearDraft, competitionTag, onBatchResultClick, recon
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { closeHistoryDrawer, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure } from './panels/time-history.js';
 import { navigatorSnapshot, panMap, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, workTotals, zoomMap } from './panels/work-plan.js';
-import { CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, byId, currentArea, currentJuvenile, currentLens, draftOf, draftTotal, ecoArea, hooks, isEconomyEnabled, isMultiLaneStand, juvenileById, livingIn, maxAdjacentLanes, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, readoutState, s4Area, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, worldFromMap } from './store.js';
+import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, byId, currentArea, currentJuvenile, currentLens, draftOf, draftTotal, ecoArea, hooks, isEconomyEnabled, isMultiLaneStand, juvenileById, livingIn, maxAdjacentLanes, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, readoutState, s4Area, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, worldFromMap } from './store.js';
   // ---- rendering ------------------------------------------------------------------------------------------------------
 
   function renderAll() {
@@ -170,13 +170,13 @@ import { CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZOOMS, allAreas, approvedClears, ap
     const pendingP = pendingPrunes().length;
     const pendingC = pendingClears().length;
     const pendingPl = pendingPlantings();
-    const totalApproved = approved + approvedP + approvedC + approvedPl.length;
-    const totalPending = view.pending.length + pendingP + pendingC + pendingPl.length;
+    const totalApproved = approved + approvedP + approvedC + approvedPl.length + approvedSalvage().length;
+    const totalPending = view.pending.length + pendingP + pendingC + pendingPl.length + pendingSalvage().length;
     const drafts = draftTotal();
     byId('plan-summary').textContent = totalApproved > 0
-      ? workTotals(approved, approvedP, approvedC, approvedPl) + ' approved'
+      ? (approvedSalvage().length ? plural(totalApproved, 'order', 'orders') : workTotals(approved, approvedP, approvedC, approvedPl)) + ' approved'
       : totalPending > 0
-        ? workTotals(view.pending.length, pendingP, pendingC, pendingPl) + ' pending'
+        ? (pendingSalvage().length ? plural(totalPending, 'order', 'orders') : workTotals(view.pending.length, pendingP, pendingC, pendingPl)) + ' pending'
         : 'No queued work';
     byId('plan-summary-sub').textContent = [totalApproved > 0 ? 'nothing executed yet' : totalPending > 0 ? 'not approved' : '',
       drafts > 0 ? plural(drafts, 'draft choice', 'draft choices') : ''].filter(Boolean).join(' · ');
@@ -856,6 +856,15 @@ import { CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZOOMS, allAreas, approvedClears, ap
     });
     byId('woodland-choices').addEventListener('change', onWoodlandFieldChanged);
     byId('woodland-site-moisture').addEventListener('change', onWoodlandFieldChanged);
+    byId('woodland-natural').addEventListener('change', onWoodlandFieldChanged);
+    byId('salvage-inspector').addEventListener('change', (event) => {
+      if (event.target.id === 'inspect-salvage-choice')
+        setSalvage(event.target.getAttribute('data-salvage-id'), Number(event.target.value));
+    });
+    byId('salvage-work-orders').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-salvage-remove]');
+      if (button) setSalvage(button.getAttribute('data-salvage-remove'), 0);
+    });
     byId('woodland-custom-fields').addEventListener('input', onWoodlandFieldChanged);
     byId('woodland-custom-fields').addEventListener('change', onWoodlandFieldChanged);
     byId('woodland-create').addEventListener('click', onWoodlandCreate);

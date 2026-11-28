@@ -40,6 +40,13 @@ internal static class RngSalts
     /// </summary>
     internal const ulong ScotsPineGoodSeedYear = 0x1A96C03752AE8D4BUL;
 
+    internal const string StormOccurs = NaturalProcesses.NaturalProcessStreams.StormOccurs;
+    internal const string StormSeverity = NaturalProcesses.NaturalProcessStreams.StormSeverity;
+    internal const string StormDirection = NaturalProcesses.NaturalProcessStreams.StormDirection;
+    internal const string Windthrow = NaturalProcesses.NaturalProcessStreams.WindthrowTreePrefix;
+    internal const string JayDivert = NaturalProcesses.NaturalProcessStreams.JayDivertPrefix;
+    internal const string JayAcorn = NaturalProcesses.NaturalProcessStreams.JayAcornPrefix;
+
     /// <summary>Ordered registry of every RNG salt constant for automated uniqueness/prefix checks and G6.</summary>
     internal static readonly IReadOnlyList<string> Families = Array.AsReadOnly(new[]
     {
@@ -55,5 +62,11 @@ internal static class RngSalts
         ForestMaker,
         ScotsPineRecruitment,
         ScotsPineEstablishment,
+        StormOccurs,
+        StormSeverity,
+        StormDirection,
+        Windthrow,
+        JayDivert,
+        JayAcorn,
     });
 }

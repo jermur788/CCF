@@ -19,13 +19,14 @@ internal sealed partial class MultiAreaContinuation
             var stage4 = root.Stage4;
             var stage5 = root.Stage5;
             var phase2 = root.Phase2;
-            if (root.Pending.Count == 0 && (stage4?.PendingPrunes.Count ?? 0) == 0 && (stage5?.PendingClears.Count ?? 0) == 0 &&
+            var salvage = root.JayWindstorms?.PendingSalvage ?? Array.Empty<WindthrowSalvageOrder>();
+            if (salvage.Count == 0 && root.Pending.Count == 0 && (stage4?.PendingPrunes.Count ?? 0) == 0 && (stage5?.PendingClears.Count ?? 0) == 0 &&
                 (phase2?.PendingOrders.Count ?? 0) == 0)
                 throw new P1Refusal("WorkEmptyPlan", "there is no pending work to approve");
             int planState = checked(root.PlanStateRevision + 1);
             string planId = FormattableString.Invariant($"{sessionId}:ma-plan:{planState}");
             var plan = new MultiAreaApprovedPlan(planId, MintedExecutionKey(planId), Token(root),
-                Array.AsReadOnly(root.Pending.ToArray()));
+                Array.AsReadOnly(root.Pending.ToArray())) { SalvageOrders = salvage };
             var economy = root.Economy;
             EconomyApprovedQuote? approvedQuote = null;
             if (economy is not null)
@@ -44,6 +45,8 @@ internal sealed partial class MultiAreaContinuation
             {
                 Approved = plan,
                 Pending = Array.Empty<MultiAreaWorkOrder>(),
+                JayWindstorms = root.JayWindstorms is { } natural
+                    ? natural with { PendingSalvage = Array.Empty<WindthrowSalvageOrder>() } : null,
                 PlanStateRevision = planState,
                 Stage4 = stage4 is null ? null : stage4 with
                 {
@@ -127,7 +130,7 @@ internal sealed partial class MultiAreaContinuation
             var approvedPrunes = root.Stage4?.ApprovedPrunes ?? Array.Empty<MultiAreaPruneOrder>();
             var approvedClears = root.Stage5?.ApprovedClears ?? Array.Empty<MultiAreaClearUndergrowthOrder>();
             var approvedPlanting = root.Phase2?.ApprovedOrders ?? Array.Empty<MultiAreaPlantingOrder>();
-            if (plan.Orders.Count == 0 && approvedPrunes.Count == 0 && approvedClears.Count == 0 && approvedPlanting.Count == 0)
+            if (plan.SalvageOrders.Count == 0 && plan.Orders.Count == 0 && approvedPrunes.Count == 0 && approvedClears.Count == 0 && approvedPlanting.Count == 0)
                 throw new P1Refusal("WorkEmptyPlan", "the approved plan contains no orders");
 
             // 1. Revalidate the WHOLE batch against the current root before anything is built.
@@ -255,6 +258,21 @@ internal sealed partial class MultiAreaContinuation
             MultiAreaEconomyState? nextEconomy = root.Economy;
             if (root.Economy is not null)
                 (settlement, nextEconomy) = EconomyQuoteCalculator.BuildSettlement(root, Token(root), plan, workRevision);
+            var nextNatural = root.JayWindstorms;
+            if (plan.SalvageOrders.Count > 0)
+                nextNatural = WindthrowWork.ApplyApproved(root, plan, settlement
+                    ?? throw new P1Refusal("EconomyModelRequired", "Salvage needs a grouped harvest settlement."));
+            if (nextNatural?.Options.StormModel == NaturalProcesses.StormModelVersion.WindthrowV1 && ordersByArea.Count > 0)
+            {
+                var openings = new Dictionary<WindOpeningCell, float>(nextNatural.RecentOpenings);
+                foreach (var change in changes)
+                    foreach (var fell in change.Fells)
+                    {
+                        var tree = FindTree(AreaIndex(change.AreaId), fell.TreeId)!;
+                        WindstormStep.AddOpening(openings, WindstormStep.CellAt(tree.XM, tree.ZM, nextStage5!.Options.GridCellM), 1f);
+                    }
+                nextNatural = nextNatural with { RecentOpenings = openings };
+            }
             if (settlement is { DeadwoodIntents.Count: > 0 })
             {
                 if (nextStage4 is null)
@@ -289,6 +307,7 @@ internal sealed partial class MultiAreaContinuation
                 Stage5 = nextStage5,
                 Phase2 = nextPhase2,
                 Economy = nextEconomy,
+                JayWindstorms = nextNatural,
             };
             return WithView(new MultiAreaExecutionResult(executionKey, year, workRevision, committed, Replayed: false, settlement), null);
         }

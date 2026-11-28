@@ -533,7 +533,7 @@ internal sealed partial class PlayerApi
 
         return new MultiCompactStage4Dto(
             stage4.SessionId, stage4.EcologicalYear, stage4.PlanStateRevision, stage4.Source, stage4.Models,
-            Array.AsReadOnly(compactAreas), stage4.PendingPrunes, stage4.ApprovedPrunes, TailOf(stage4.PruneLog, pruneLogCap));
+            Array.AsReadOnly(compactAreas), stage4.PendingPrunes, stage4.ApprovedPrunes, TailOf(stage4.PruneLog, pruneLogCap), stage4.JayWindstorms);
     }
 
     private sealed record MultiStandPostRequest(MultiAreaFence? Fence, IReadOnlyList<string>? Lanes);
@@ -633,7 +633,8 @@ internal sealed partial class PlayerApi
         IReadOnlyList<MultiCompactStage4AreaDto> Areas,
         IReadOnlyList<MultiAreaPruneOrder> PendingPrunes,
         IReadOnlyList<MultiAreaPruneOrder> ApprovedPrunes,
-        IReadOnlyList<MultiAreaPruneRecord> PruneLog);
+        IReadOnlyList<MultiAreaPruneRecord> PruneLog,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JayWindstormsReadout? JayWindstorms);
 
     private sealed record MultiStandLanesPayload(
         MultiAreaFence Fence,

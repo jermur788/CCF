@@ -1,6 +1,6 @@
 // S0c provenance: dialogs/execute-confirm.js [L4] — section(s) 6 from multi.js
 import { lockCommands } from '../api.js';
-import { approvedClears, approvedPlantings, approvedPrunes, byId, readoutState, state } from '../store.js';
+import { approvedSalvage, approvedClears, approvedPlantings, approvedPrunes, byId, readoutState, state } from '../store.js';
   // ---- Execute confirmation -------------------------------------------------------------------------------------------
 
   function frozen(value) {
@@ -20,6 +20,7 @@ import { approvedClears, approvedPlantings, approvedPrunes, byId, readoutState, 
       planId: plan.planId,
       executionKey: plan.executionKey,
       year: view.source.ecologicalYear,
+      salvage: approvedSalvage().map(({ deadwoodId, choice }) => ({ deadwoodId, choice })),
       orders: plan.orders.map((order) => ({ areaId: order.areaId, treeId: order.treeId, reason: order.reason })),
       prunes: approvedPrunes().map((order) => ({ areaId: order.areaId, treeId: order.treeId,
         targetCrownBaseHeightM: order.targetCrownBaseHeightM })),
@@ -41,7 +42,13 @@ import { approvedClears, approvedPlantings, approvedPrunes, byId, readoutState, 
       plan.executionKey === confirmation.executionKey && plan.orders.length === confirmation.orders.length &&
       plan.orders.every((order, index) => order.areaId === confirmation.orders[index].areaId &&
         order.treeId === confirmation.orders[index].treeId && order.reason === confirmation.orders[index].reason) &&
-      samePrunes(confirmation.prunes) && sameClears(confirmation.clears) && samePlantings(confirmation.plantings);
+      sameSalvage(confirmation.salvage) && samePrunes(confirmation.prunes) && sameClears(confirmation.clears) && samePlantings(confirmation.plantings);
+  }
+
+  function sameSalvage(saved) {
+    const now = approvedSalvage();
+    return now.length === saved.length && now.every((order, i) =>
+      order.deadwoodId === saved[i].deadwoodId && order.choice === saved[i].choice);
   }
 
   function samePrunes(frozenPrunes) {
@@ -72,7 +79,7 @@ import { approvedClears, approvedPlantings, approvedPrunes, byId, readoutState, 
     const unpaired = readoutState() === 'unavailable';
     const names = confirmation.orders.concat(confirmation.prunes).map((order) => order.treeId)
       .concat(confirmation.clears.map((c) => 'Cell(' + c.column + ',' + c.row + ')'))
-      .concat(confirmation.plantings.map((p) => p.orderId));
+      .concat(confirmation.plantings.map((p) => p.orderId), confirmation.salvage.map((order) => order.deadwoodId));
     lockCommands(unpaired ? 'Confirmation withdrawn — the read-out of this view is unavailable' : 'Confirmation withdrawn — the approved plan changed',
       'The Execute confirmation showed ' + (names.join(', ') || 'no orders') +
       '. ' + (unpaired ? 'The view that has just arrived came without its engine read-out, so its orders cannot be checked'

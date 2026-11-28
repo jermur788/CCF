@@ -36,6 +36,7 @@ internal sealed partial class PlayerApi
         "fence.source.growthModelVersion", "fence.source.p1AlgorithmVersion", "fence.source.areaModelVersion",
         "fence.source.actionEligibleDbhThresholdMm",
     };
+    private static readonly string[] MultiSalvageMembers = MultiFenceMembers.Concat(new[] { "deadwoodId", "choice" }).ToArray();
     private static readonly string[] MultiTreeMembers = MultiFenceMembers.Concat(new[] { "areaId", "treeId" }).ToArray();
     private static readonly string[] MultiAddMembers = MultiTreeMembers.Append("reason").ToArray();
     private static readonly string[] MultiExecuteMembers = MultiFenceMembers.Concat(new[] { "planId", "executionKey" }).ToArray();
@@ -142,6 +143,8 @@ internal sealed partial class PlayerApi
         routes.Add("api/multi/history/index", new("GET", ReadMultiHistoryIndexAsync));
         routes.Add("api/multi/history/year", new("POST", ReadMultiHistoryYearAsync));
         routes.Add("api/multi/structure", new("GET", ReadMultiStructureAsync));
+        routes.Add("api/multi/salvage/set", new("POST", context => MultiCommandAsync<MultiSalvageRequest>(context, MultiSalvageMembers,
+            (pair, request) => RefusableMulti(pair, () => pair.Session.SetSalvage(request.Fence!, request.DeadwoodId!, request.Choice!.Value)))));
         routes.Add("api/multi/prune/add", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
             (pair, request) => pair.Adapter.AddPrune(request.Fence!, request.AreaId!, request.TreeId!))));
         routes.Add("api/multi/prune/remove", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
@@ -237,7 +240,7 @@ internal sealed partial class PlayerApi
     {
         if (root.ValueKind != JsonValueKind.Object) throw new JsonException("the body must be one JSON object");
         foreach (var (name, limit) in new[] { ("areaId", MaxIdLength), ("treeId", MaxIdLength), ("speciesId", MaxIdLength),
-                     ("orderId", MaxIdLength), ("planId", MaxPlanKeyLength), ("executionKey", MaxPlanKeyLength),
+                     ("orderId", MaxIdLength), ("deadwoodId", MaxIdLength), ("planId", MaxPlanKeyLength), ("executionKey", MaxPlanKeyLength),
                      ("kind", MaxIdLength), ("targetKey", MaxIdLength), ("executor", MaxIdLength), ("disposition", MaxIdLength),
                      ("slot", 48), ("label", 64) })
         {

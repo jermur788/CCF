@@ -105,11 +105,13 @@ internal sealed record ExecutedActionCounts(
     int ClearUndergrowth,
     int Plant,
     int Shelter,
-    int SpotClear)
+    int SpotClear,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    int Salvage = 0)
 {
     internal static readonly ExecutedActionCounts Zero = new(0, 0, 0, 0, 0, 0);
 
-    internal int Total => Fell + Prune + ClearUndergrowth + Plant + Shelter + SpotClear;
+    internal int Total => Fell + Prune + ClearUndergrowth + Plant + Shelter + SpotClear + Salvage;
 
     internal bool HasAny => Total > 0;
 }
@@ -255,7 +257,8 @@ internal sealed record HistoryAnnualOutcome(
     IReadOnlyList<HistoryAreaAnnualOutcome> Areas,
     IReadOnlyList<HistoryPlantedSpeciesAnnualAccount> WholeWoodlandPlantedAccounts,
     HistoryProvenance PerAreaPlantedSplitProvenance,
-    string PerAreaPlantedSplitNote);
+    string PerAreaPlantedSplitNote,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] NaturalProcessYearSummary? NaturalProcesses = null);
 
 /// <summary>
 /// Cross-referenced follow-up linking a juvenile planted in WorkYear = Y to its current <see cref="PlantedJuvenile"/>
@@ -333,7 +336,11 @@ internal sealed record HistoryYearDetail(
     IReadOnlyList<HistoryPlantedWorkFollowUp> PlantedWorkFollowUp,
     HistoryCurrentComparison LaterObservedComparison,
     IReadOnlyList<HistoryNotRecordedDisclosure> NotRecordedDisclosures,
-    IReadOnlyList<HistoryProvenanceDescriptor> ProvenanceGlossary);
+    IReadOnlyList<HistoryProvenanceDescriptor> ProvenanceGlossary,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    HistorySalvageSummary? WindthrowSalvage = null);
+
+internal sealed record HistorySalvageSummary(int Sold, int Kept);
 
 /// <summary>Pure, deterministic, non-mutating history query over one immutable <see cref="MultiAreaRoot"/>.</summary>
 internal static class MultiAreaHistoryQuery
@@ -436,6 +443,9 @@ internal static class MultiAreaHistoryQuery
                 }
             }
         }
+
+        foreach (var extraction in WindthrowWork.RecordedExtractions(root))
+            CountsFor(extraction.Year).Salvage++;
 
         var orderedYears = yearSet.OrderByDescending(y => y).ToArray();
         int totalRecordedYears = orderedYears.Length;
@@ -663,7 +673,11 @@ internal static class MultiAreaHistoryQuery
                 Array.AsReadOnly(clears.ToArray()), Array.AsReadOnly(planting.ToArray())));
         }
 
-        var totalWorkCounts = new ExecutedActionCounts(totalFell, totalPrune, totalClear, totalPlant, totalShelter, totalSpotClear);
+        var salvage = WindthrowWork.RecordedExtractions(root).Where(extraction => extraction.Year == year).ToArray();
+        var totalWorkCounts = new ExecutedActionCounts(totalFell, totalPrune, totalClear, totalPlant, totalShelter, totalSpotClear, salvage.Length);
+        var salvageSummary = salvage.Length == 0 ? null : new HistorySalvageSummary(
+            salvage.Count(extraction => extraction.Disposition == FellingDisposition.SellAndExtract),
+            salvage.Count(extraction => extraction.Disposition == FellingDisposition.KeepForUse));
 
         // 2. Annual outcomes: ObservedYear = Y + 1 (YearBefore == Y && YearAfter == Y + 1), plus Year Y annual record when present.
         var nextYearRecord = root.AnnualHistory.FirstOrDefault(r => r.YearBefore == year && r.YearAfter == observedYear);
@@ -711,7 +725,7 @@ internal static class MultiAreaHistoryQuery
                     HistoryProvenanceCatalog.LabelOf(HistoryProvenance.NotRecorded),
                     "Economy model is Off; cash balance, contractor charges, timber receipts, and landowner hours are NOT RECORDED.")).ToArray())
                 : StandardNotRecorded,
-            ProvenanceGlossary: HistoryProvenanceCatalog.All);
+            ProvenanceGlossary: HistoryProvenanceCatalog.All, WindthrowSalvage: salvageSummary);
     }
 
     private static HistoryAnnualOutcome BuildAnnualOutcome(MultiAreaRoot root, MultiAreaYearRecord yearRecord)
@@ -756,7 +770,8 @@ internal static class MultiAreaHistoryQuery
                 areaYear.Before,
                 areaYear.After,
                 areaYear.NaturalDeaths.Count,
-                Array.AsReadOnly(areaYear.NaturalDeaths.Select(d => d.TreeId).OrderBy(id => id, StringComparer.Ordinal).ToArray()),
+                Array.AsReadOnly(areaYear.NaturalDeaths.Where(d => d.Cause != NaturalProcesses.StormAdapter.WindthrowCause)
+                    .Select(d => d.TreeId).OrderBy(id => id, StringComparer.Ordinal).ToArray()),
                 areaYear.NoLivingStems,
                 s5Area?.MeanBramble,
                 s5Area?.MeanBracken,
@@ -791,7 +806,8 @@ internal static class MultiAreaHistoryQuery
             Array.AsReadOnly(areaOutcomes),
             Array.AsReadOnly(plantedAccounts),
             HistoryProvenance.NotRecorded,
-            MultiAreaHistoryLabels.PerAreaPlantedSplitNotRecorded);
+            MultiAreaHistoryLabels.PerAreaPlantedSplitNotRecorded,
+            NaturalProcessYearSummary.ForYear(root, yearRecord.YearAfter));
     }
 
     private static HistoryCurrentComparison BuildCurrentComparison(MultiAreaRoot root,
@@ -956,7 +972,9 @@ internal static class MultiAreaHistoryQuery
         public int Shelter;
         public int SpotClear;
 
-        public ExecutedActionCounts Build() => new(Fell, Prune, ClearUndergrowth, Plant, Shelter, SpotClear);
+        public int Salvage;
+
+        public ExecutedActionCounts Build() => new(Fell, Prune, ClearUndergrowth, Plant, Shelter, SpotClear, Salvage);
     }
 }
 

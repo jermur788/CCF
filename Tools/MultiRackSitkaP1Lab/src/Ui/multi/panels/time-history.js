@@ -299,6 +299,7 @@ import { showPane } from './work-plan.js';
     if (counts.plant > 0) parts.push(counts.plant + ' Plant');
     if (counts.shelter > 0) parts.push(counts.shelter + ' Shelter');
     if (counts.spotClear > 0) parts.push(counts.spotClear + ' Spot');
+    if (counts.salvage > 0) parts.push(counts.salvage + ' Salvage');
     return parts.length > 0 ? parts.join(' · ') : 'No work';
   }
 
@@ -367,7 +368,7 @@ import { showPane } from './work-plan.js';
       el('p', { class: 'small-note' }, '2D timing: Execute commits inside WorkYear ' + d.workYear + ' without advancing the calendar; ecological response appears in Observed Year ' + d.observedYear + '.'),
     ];
     const wc = d.totalWorkCounts || {};
-    const totalActions = (wc.fell || 0) + (wc.prune || 0) + (wc.clearUndergrowth || 0) + (wc.plant || 0) + (wc.shelter || 0) + (wc.spotClear || 0);
+    const totalActions = (wc.fell || 0) + (wc.prune || 0) + (wc.clearUndergrowth || 0) + (wc.plant || 0) + (wc.shelter || 0) + (wc.spotClear || 0) + (wc.salvage || 0);
     if (totalActions === 0) {
       workParts.push(el('p', { class: 'small-note' }, 'No work executed in Year ' + d.workYear + '.'));
     } else {
@@ -387,6 +388,10 @@ import { showPane } from './work-plan.js';
       if (workRows.length > 0) {
         workParts.push(table('Work executed in Year ' + d.workYear, ['Area', 'Action', 'Count', 'Recorded IDs / cells'], workRows));
       }
+    }
+    if (d.windthrowSalvage) {
+      workParts.push(el('p', { class: 'small-note' }, 'Windthrow salvage · ' +
+        d.windthrowSalvage.sold + ' sold · ' + d.windthrowSalvage.kept + ' kept for use.'));
     }
     if (d.plantedWorkFollowUp && d.plantedWorkFollowUp.length > 0) {
       workParts.push(el('div', { class: 'history-card-head' },
@@ -464,6 +469,24 @@ import { showPane } from './work-plan.js';
             fixed(a.before.basalAreaM2PerHa, 2) + ' → ' + fixed(a.after.basalAreaM2PerHa, 2), String(a.naturalDeathCount)]))));
     }
     cards.push(el('section', { class: 'history-card history-card-outcome', 'data-history-section': 'observed-outcome' }, ...outParts));
+
+    const recordedNatural = [d.annualRecordEndingInYear, d.annualOutcomeNextYear]
+      .filter((outcome) => outcome?.naturalProcesses);
+    if (recordedNatural.length) {
+      const rows = [];
+      for (const outcome of recordedNatural) {
+        const { storm, oakMast } = outcome.naturalProcesses;
+        if (storm) rows.push([String(outcome.yearAfter), 'Windstorm',
+          ['Low', 'Medium', 'High'][storm.severityLevel] + ' severity · blew towards ' + (Math.round(storm.directionDegrees) % 360) +
+          '° · ' + storm.fallenStems + ' fallen stems']);
+        if (oakMast) rows.push([String(outcome.yearAfter), 'Oak mast',
+          oakMast.onMapDiverted + ' local diverted · ' + oakMast.onMapDelivered + ' local delivered · ' +
+          oakMast.nearbyDelivered + ' nearby delivered · ' + (oakMast.onMapDiverted - oakMast.onMapDelivered + oakMast.nearbyExported) + ' exported']);
+      }
+      cards.push(el('section', { class: 'history-card', 'data-history-section': 'natural-processes' },
+        el('h3', null, 'Windstorms and oak mast'),
+        table('Woodland events', ['Year', 'Event', 'Outcome'], rows)));
+    }
 
     // 2b. Scots pine year (Part 2, Forest Maker woodlands with Scots pine / site-moisture state): the Core annual account.
     const pine = scotsPineEcology();

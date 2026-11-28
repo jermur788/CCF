@@ -211,13 +211,16 @@ internal static class Phase2SeedRain
         foreach (var tree in trees)
         {
             if (!tree.IsLiving) continue;
-            float potential = Maturity(species, tree.AgeYears) *
-                Stage5Undergrowth.Clamp01(tree.CrownRadiusM / Stage5Constants.SeedCrownReferenceRadiusM) *
-                Stage5Constants.SeedPotentialPerMatureTree * mastMultiplier;
+            float potential = SeedPotential(tree, species, mastMultiplier);
             if (potential > 0f) sources.Add(new Stage5SeedSource(tree.XM, tree.ZM, potential));
         }
         return sources.AsReadOnly();
     }
+
+    internal static float SeedPotential(AnnualTree tree, Phase2Species species, float mastMultiplier) =>
+        Maturity(species, tree.AgeYears) *
+        Stage5Undergrowth.Clamp01(tree.CrownRadiusM / Stage5Constants.SeedCrownReferenceRadiusM) *
+        Stage5Constants.SeedPotentialPerMatureTree * mastMultiplier;
 
     public static float SeedRainAt(Phase2Species species, float xM, float zM, IReadOnlyList<Stage5SeedSource> sources)
     {

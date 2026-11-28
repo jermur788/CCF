@@ -3,12 +3,12 @@
 - **Spec ID:** `SPEC-multi-2d-jay-windstorms-V1`
 - **Feature ID:** `multi-2d-jay-windstorms-v1`
 - **Task:** `MULTI-2D-JAY-WINDSTORMS-P1-20261127`
-- **Status:** `APPROVED / IMPLEMENTING` (owner-approved 2026-11-27, Option A locked). **Part 1 ACTIVE** (pure engine). **Part 2 QUEUED** behind Playable Milestone 1.
+- **Status:** `APPROVED / IMPLEMENTING` (owner-approved 2026-11-27, Option A locked). **Part 1 frozen** (pure engine). **Part 2 approved** under the amended live-wiring packet.
 - **Base Commit:** `c82e4e759c2ceef1c13ddb6a033e034097aef77e` (`origin/integration/2d-sim`)
 - **Canonical Context Commit:** `bdeb6a324acaf4129c10fb0846faac8b64974360` (`origin/main`)
 - **Branch:** `feat/multi-2d-jay-windstorms-engine-v1`
 - **Namespace:** `SitkaP1.Core.NaturalProcesses` — pure .NET 8 BCL only.
-- **Scope boundary:** isolated engine + standalone offline tests. **NOT** wired into `AnnualPipeline`, `MultiAreaContinuation`, `/multi` UI or saves. **NOT** merged. **No Unity.**
+- **Scope:** Part 1 specifies the frozen engine and standalone tests. Part 2 specifies its 2D annual, Work Plan, Save v3 and `/multi` integration.
 
 Evidence labels used below: **[D-050]** frozen accepted decision; **[C]** gameplay calibration (not measured ecology);
 **[OWNER]** locked owner decision for this task; **[ENG]** bounded engineering choice made by the implementer.
@@ -71,7 +71,7 @@ Immutable request/result records, enums, stable append-only refusal codes and te
 
 ---
 
-## 2. Strict file fence
+## 2. Part 1 file fence
 
 Only these prefixes may be created or modified:
 
@@ -121,7 +121,7 @@ All results report `RngDrawCount`. Every refusal is all-or-nothing: no partial r
 
 ---
 
-## 5. Part 2 — QUEUED behind Playable Milestone 1
+## 5. Part 2 — live wiring
 
 Part 2 integrates Part 1 **without rewriting it**: the contracts, stream IDs, formulas and refusal codes above are fixed. Remaining work:
 
@@ -139,4 +139,10 @@ Part 2 requirements recorded from the Part 1 independent review (R1-07, R1-09):
 9. **Authoritative salvage approval.** `ApprovedWorkPlanId` must come from the authoritative approved Work Plan (looked up and verified as approved and covering that deadwood) before `SalvageAccounting.Apply` is called; Part 1 only checks that a reference is present. Grouped settlement (contractor minimum) is verified in Part 2.
 10. **Bearing precision (R1-07).** `StormAdapter` computes `u · 360.0` in `double`; frozen Unity computes `Roll · 360f` in `float` (observed difference ≤ 1.34e-5°, no effect on victims). Part 2 must choose and record the precision at the persistence boundary; use the frozen float product before widening if bit-identical persisted bearings are required. Current Part 1 direction behaviour is unchanged.
 
-Part 2 needs its own packet, owner lock state and review.
+### 5.1 Part 2 persistence and model boundaries
+
+- A storm resolves once for the ecological year the advance enters, using one woodland seed and the roster after committed management. The connected pre-storm light field, the mean of the tallest fifth of living stems in the shared 3×3 cell neighbourhood, and the strongest distance-weighted recent opening supply the Part 1 tree context. Felling and windthrow add one opening at their lattice cell, capped at 2, using the frozen Unity opening cap and three-year half-life. The new roster supplies adult competition, growth and the ordinary post-growth canopy and regeneration pass.
+- The addition of jay dispersal uses the existing **good** oak mast label, post-adult-growth living oak sources, and the existing maturity and crown-strength rules. Each positive-potential source becomes one candidate `OAK-<TreeId>` at the tree, carrying that source's existing seed potential. Every selected candidate leaves the ordinary seed-rain source list before establishment, including candidates that export. A delivered local candidate contributes at its actual destination ground cell, up to its source potential and its withdrawn ordinary input over all modelled ground cells. An in-footprint destination in a clipped edge strip uses the nearest sampled ground cell for ordinary evaluation and keeps its transport position. An exported destination contributes zero. Nearby candidates use the existing full-maturity good-mast source unit as their input scale, enter separately and never offset the local debit. Existing natural-cohort rules continue to apply light, shared capacity, vegetation and deer browsing at their existing stages.
+- The Save v3 `jayWindstorms` v1 block persists the world settings, last resolved year, grouped storm and jay histories, recent-opening floats, extracted IDs and salvage orders. Older saves without the block load with both features off and Storm Model 0. Storm bearing is exactly `(float)(u * 360.0)` in the existing F32 bit-string representation. Windthrow glyphs consume the single woodland bearing by year. Whole-degree display text is the only rounded representation.
+- A windthrown stem has one permanent death-linked record using the Part 1 ID. After extraction it remains historical and is excluded from on-site deadwood. The Save v3 inner Save v2 projection uses the frozen sequential deadwood identifiers, and v3 restore reconstructs the live windthrow IDs. An approved salvage order is saved as a draft requiring fresh approval on load.
+- Extraction uses the existing Money-enabled harvest job. A pending choice names an available deadwood ID, and only the current approved plan and its execution key can extract. Fell and extraction in the same plan share one contractor settlement and one minimum. Existing species grading and prices are used with the Part 1 multiplier of 1.00. Sell earns its graded revenue, Keep contributes retained timber, and Leave leaves the log in place.

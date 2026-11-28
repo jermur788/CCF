@@ -91,6 +91,13 @@ internal static class SaveV3Codec
             encodedBlocks.Add(econCodec.BlockKey, new SaveV3Block(econCodec.CurrentBlockVersion, dataJson));
         }
 
+        if (root.JayWindstorms is not null)
+        {
+            if (!reg.TryGetCodec(SaveV3Format.JayWindstormsBlockKey, out var naturalCodec) || naturalCodec is null)
+                throw new P1Refusal("SaveRequiredBlockMissing", "jayWindstorms codec is not registered");
+            encodedBlocks.Add(naturalCodec.BlockKey, new SaveV3Block(naturalCodec.CurrentBlockVersion, naturalCodec.Encode(root)));
+        }
+
         // Scots pine / site moisture (Part 2): written only when the woodland has that state, so every other save is unchanged.
         if (root.ScotsPine is not null)
         {
@@ -214,7 +221,14 @@ internal static class SaveV3Codec
             {
                 // For any other registered IFeatureBlockCodec, validate decoding against a placeholder root.
                 var restoredBase = Phase1RootMapping.Restore(innerDecoded.Envelope.State, innerDecoded.Envelope.Header.Models).Root;
-                _ = codec.Decode(rawDataJson, blockVersion, restoredBase);
+                if (codec is JayWindstormsFeatureBlockCodec)
+                {
+                    if (genesisRecipe is null)
+                        throw new P1Refusal("SaveRequiredBlockMissing", "jayWindstorms requires a Forest Maker recipe");
+                    genesisRecipe = codec.Decode(rawDataJson, blockVersion, restoredBase with { GenesisRecipe = genesisRecipe }).GenesisRecipe;
+                }
+                else
+                    _ = codec.Decode(rawDataJson, blockVersion, restoredBase);
             }
 
             decodedBlocks.Add(key, new SaveV3Block(blockVersion, rawDataJson));
@@ -252,6 +266,11 @@ internal static class SaveV3Codec
             throw new P1Refusal("SaveInconsistent",
                 "this v3 save selects Economy disabled but contains an 'economy' block");
         }
+
+        if (!decodedBlocks.ContainsKey(SaveV3Format.JayWindstormsBlockKey) &&
+            innerDecoded.Envelope.State.Stage4?.Deadwood.Any(wood =>
+                wood.Cause == NaturalProcesses.StormAdapter.WindthrowCause) == true)
+            throw new P1Refusal("SaveRequiredBlockMissing", "Windthrown stems require the jayWindstorms block.");
 
         if (requiredBlockKeys is not null)
         {

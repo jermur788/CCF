@@ -169,15 +169,22 @@ internal sealed partial class PlayerApi
                     : SiteMoistureSetting.Whole(SiteMoistureSetting.ParseClass(request.SiteMoisture.Trim()));
                 if (site is { IsNeutral: false } && choice is "ma-1" or "ma-1-mixed")
                     throw new P1Refusal("ScotsPineRequiresForestMaker", "site moisture classes need a Forest Maker woodland (Save v3)");
+                var natural = new JayWindstormsOptions(request.JayAcornDispersal, request.NearbyOakWoodland,
+                    request.NearbyOakWoodlandEdge ?? SitkaP1.Core.NaturalProcesses.OuterEdge.West,
+                    request.StormModel).RequireValid();
+                if (natural != JayWindstormsOptions.Off && choice is "ma-1" or "ma-1-mixed")
+                    throw new P1Refusal("ForestMakerRequired", "Jay dispersal and windstorms need a Forest Maker woodland (Save v3).");
+                ForestMakerRecipe WithNaturalOptions(ForestMakerRecipe recipe) =>
+                    natural == JayWindstormsOptions.Off ? recipe : recipe with { JayWindstorms = natural };
                 var candidate = choice switch
                 {
                     "ma-1" => MultiSessionHost.BuildBuiltIn(MultiAreaDemoExperiments.Ma1Key, request.EconomyEnabled),
                     "ma-1-mixed" => MultiSessionHost.BuildBuiltIn(MultiAreaDemoExperiments.Ma1MixedKey, request.EconomyEnabled),
                     "preset" => MultiSessionHost.BuildForestMaker(
-                        ForestMakerPresets.ByPresetId(request.PresetId ?? ""),
+                        WithNaturalOptions(ForestMakerPresets.ByPresetId(request.PresetId ?? "")),
                         request.EconomyEnabled, site),
                     "custom" => MultiSessionHost.BuildForestMaker(
-                        BuildRecipeFromInput(request.Recipe ?? throw new P1Refusal("ForestMakerRecipeRequired", "custom woodland requires a recipe"), forceCustomPresetNull: true),
+                        WithNaturalOptions(BuildRecipeFromInput(request.Recipe ?? throw new P1Refusal("ForestMakerRecipeRequired", "custom woodland requires a recipe"), forceCustomPresetNull: true)),
                         request.EconomyEnabled, site),
                     _ => throw new P1Refusal("WoodlandChoiceInvalid", "unsupported woodland choice: " + choice),
                 };
@@ -258,7 +265,7 @@ internal sealed partial class PlayerApi
         r.Seed,
         ForestMakerRecipe.SpeciesMixWire(r.SpeciesMix),
         r.OakPercent,
-        r.BeechPercent);
+        r.BeechPercent, r.JayWindstorms);
 
     private sealed record MultiWoodlandRecipeInput(
         string? GeneratorId,
@@ -286,7 +293,8 @@ internal sealed partial class PlayerApi
         int Seed,
         string SpeciesMix,
         int OakPercent,
-        int BeechPercent);
+        int BeechPercent,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JayWindstormsOptions? JayWindstorms);
 
     private sealed record MultiWoodlandPreviewRequest(MultiWoodlandRecipeInput? Recipe);
 
@@ -297,7 +305,11 @@ internal sealed partial class PlayerApi
         MultiWoodlandRecipeInput? Recipe,
         bool EconomyEnabled,
         bool ConfirmDiscardUnsaved,
-        string? SiteMoisture = null);
+        string? SiteMoisture = null,
+        bool JayAcornDispersal = false,
+        bool NearbyOakWoodland = false,
+        SitkaP1.Core.NaturalProcesses.OuterEdge? NearbyOakWoodlandEdge = null,
+        SitkaP1.Core.NaturalProcesses.StormModelVersion StormModel = SitkaP1.Core.NaturalProcesses.StormModelVersion.StormFree);
 
     private sealed record MultiWoodlandBuiltInDto(string Key, string Title, string Badge);
 
