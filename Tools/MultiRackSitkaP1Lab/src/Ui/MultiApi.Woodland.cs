@@ -44,6 +44,7 @@ internal sealed partial class PlayerApi
             {
                 ForestMakerPresets.PrimaryPresetId => "0.64 ha Sitka + edge broadleaves (5 lanes)",
                 ForestMakerPresets.ScotsPineTwoZonePresetId => ForestMakerPresets.ScotsPineTwoZoneTitle,
+                ForestMakerPresets.WetValleyBirchAlderPresetId => ForestMakerPresets.WetValleyBirchAlderTitle,
                 _ => "0.64 ha pure Sitka control (5 lanes)",
             };
             return new MultiWoodlandPresetDto(
@@ -55,8 +56,9 @@ internal sealed partial class PlayerApi
                 generated.TotalAreaHa,
                 ComputeGroundCellCount(preset),
                 ProjectRecipeDto(preset),
-                SiteFixed: generated.IsTwoZone,
-                SiteLabel: generated.IsTwoZone ? SiteMoistureLabels.TwoZoneLabel : null);
+                SiteFixed: generated.IsTwoZone || generated.IsWetValley,
+                SiteLabel: generated.IsTwoZone ? SiteMoistureLabels.TwoZoneLabel
+                    : generated.IsWetValley ? SiteMoistureLabels.WetValleyTwoZoneLabel : null);
         }).ToArray();
 
         // Site moisture choices (Core labels and the bog caution; the dialog renders them and computes nothing).
@@ -89,6 +91,7 @@ internal sealed partial class PlayerApi
                 new MultiWoodlandSpeciesMixOptionDto("PureSitka", "Pure Sitka"),
                 new MultiWoodlandSpeciesMixOptionDto("CustomSplit", "Custom species split"),
                 new MultiWoodlandSpeciesMixOptionDto("ScotsPineSitkaTwoZone", "Scots pine + Sitka (Dry Ridge & Moist Slope)"),
+                new MultiWoodlandSpeciesMixOptionDto("WetValleyBirchAlder", "Downy birch + Common alder (Wet Valley & Slope)"),
             });
 
         return WriteJsonAsync(context, StatusCodes.Status200OK, new MultiWoodlandOptionsPayload(
@@ -111,7 +114,8 @@ internal sealed partial class PlayerApi
             var recipe = BuildRecipeFromInput(request.Recipe!, forceCustomPresetNull: false);
             var generated = ForestMakerGenerator.Generate(recipe);
             var lanes = generated.Lanes.Select(l => new MultiWoodlandPreviewLaneDto(
-                l.AreaId, l.Label, l.AreaHa, l.TotalStems, l.SitkaCount, l.OakCount, l.BeechCount, l.ScotsPineCount)).ToArray();
+                l.AreaId, l.Label, l.AreaHa, l.TotalStems, l.SitkaCount, l.OakCount, l.BeechCount, l.ScotsPineCount, l.BirchCount,
+                l.AlderCount)).ToArray();
             var preview = new MultiWoodlandPreviewDto(
                 generated.Experiment.ExperimentId,
                 generated.RecipeHash,
@@ -128,8 +132,11 @@ internal sealed partial class PlayerApi
                 ForestMakerBounds.Disclosure,
                 ForestMakerBounds.GeneratorNote,
                 ProjectRecipeDto(generated.Recipe),
-                generated.IsTwoZone ? SiteMoistureLabels.TwoZoneLabel : null,
-                generated.Lanes.Sum(l => l.ScotsPineCount));
+                generated.IsTwoZone ? SiteMoistureLabels.TwoZoneLabel
+                    : generated.IsWetValley ? SiteMoistureLabels.WetValleyTwoZoneLabel : null,
+                generated.Lanes.Sum(l => l.ScotsPineCount),
+                generated.Lanes.Sum(l => l.BirchCount),
+                generated.Lanes.Sum(l => l.AlderCount));
             await WriteJsonAsync(context, StatusCodes.Status200OK, new MultiWoodlandPreviewPayload(true, preview, null));
         }
         catch (P1Refusal refusal)
@@ -373,7 +380,9 @@ internal sealed partial class PlayerApi
         int SitkaCount,
         int OakCount,
         int BeechCount,
-        int ScotsPineCount = 0);
+        int ScotsPineCount = 0,
+        int BirchCount = 0,
+        int AlderCount = 0);
 
     private sealed record MultiWoodlandPreviewDto(
         string ExperimentId,
@@ -392,7 +401,9 @@ internal sealed partial class PlayerApi
         string GeneratorNote,
         MultiWoodlandRecipeDto Recipe,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SiteLabel = null,
-        int ScotsPineStems = 0);
+        int ScotsPineStems = 0,
+        int BirchStems = 0,
+        int AlderStems = 0);
 
     private sealed record MultiWoodlandPreviewPayload(
         bool Valid,

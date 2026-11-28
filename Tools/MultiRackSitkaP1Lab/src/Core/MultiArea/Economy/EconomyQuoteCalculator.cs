@@ -209,6 +209,8 @@ internal static class EconomyQuoteCalculator
                 foreach (var tree in area.State.Trees)
                     treesByKey[(area.AreaId, tree.TreeId)] = tree;
             }
+            // The connected woodland, read once: only the native broadleaf "well released" quality-stem proxy uses its Hegyi CI.
+            AnnualTree[]? connectedWoodland = null;
 
             // 1. Grouped contractor harvest job (all Fell orders in this Work Plan).
             EconomyHarvestQuote? harvestQuote = null;
@@ -262,7 +264,9 @@ internal static class EconomyQuoteCalculator
                     string speciesId = root.Phase2?.SpeciesIdOf(tree.TreeId) ?? Phase2Species.SitkaId;
                     var pruning = root.Stage4?.PruningOf(tree.TreeId) ?? TreePruningState.Unpruned;
                     var yield = D062TimberAssortmentEngine.GradeStem(tree, speciesId, pruning,
-                        tightEarlyStocking: root.ScotsPine?.IsTight(tree.TreeId) ?? false);
+                        tightEarlyStocking: root.ScotsPine?.IsTight(tree.TreeId) ?? false,
+                        woodlandCi: (connectedWoodland ??= CrownModel.Woodland(treesByKey.Values)).Length == 0
+                            ? 0f : CrownModel.WoodlandCompetition(tree, connectedWoodland).Ci);
                     stemYields.Add(yield);
                     // The contractor fells and handles every stem whatever its disposition: same mass, same cost basis.
                     totalStemVol += yield.StemVolumeCm3;

@@ -1,13 +1,13 @@
 # Downy Birch and Common Alder V1
 
 - **Spec ID** `SPEC-multi-2d-birch-alder-v1`
-- **Status** APPROVED / IMPLEMENTING
+- **Status** APPROVED / IMPLEMENTED (Part 1 and Part 2 on isolated branches; not merged)
 - **Owner** Overall Manager
 - **Decision** Owner-approved 2026-11-27, Option A on all four choices
 - **Task class** SPEC REQUIRED
 - **Created** 2026-11-27
-- **Last updated** 2026-11-27
-- **Milestone** Playable Native Tree Expansion, Part 1 (engine and pricing)
+- **Last updated** 2026-11-28
+- **Milestone** Playable Native Tree Expansion, Part 1 (engine and pricing) and Part 2 (sequenced live wiring)
 - **Related evidence** `specs/multi-2d-species-wave2-profiles-v1/`, `Tools/MultiRackSitkaP1Lab/src/Core/SpeciesWave2/FutureSpeciesCatalog.cs`, `SpeciesMoistureTable.cs`
 - **Supersedes / superseded by** none
 
@@ -100,6 +100,8 @@ Not applicable. Part 1 is a pure in-process computation with no input parsing, n
 - **AC-5** Both species return EUR 42/t bulk, their own card density, EUR 0.95 per sapling, bulk mass and value; a quality stem is flagged, unpriced and carries the buyer note; a heart-rot-downgraded alder stem is reported as firewood/pulp with a plain reason and no premium.
 - **AC-6** Pinned .NET 8 restore, build and run succeed with zero warnings and zero errors, zero failed checks, and identical canonical SHA-256 digests across separate processes. Every tracked change lies inside the four authorised prefixes.
 - **AC-7 (Part 2, queued)** Verify annual growth, regeneration, work and economy outcomes, generation presets, Version 2 and Version 3 save compatibility, and `/multi` feedback on an integrated candidate, Downy birch first and then Common alder.
+
+**AC-7 status 2026-11-28:** implemented and worker-verified on `feat/multi-2d-birch-alder-part2-v1`. Annual growth and regeneration run through the Part 1 engine; the `fm-064-wet-valley-birch-alder-v1` preset and the `WetValleyBirchAlder` species mix generate the two-zone stand; a `birchAlder` Save v3 feature block carries the state while the inner v2 payload and Version 2 saves are unchanged; `/multi` carries the five-lens readouts, planting options and map sprites. Independent review and single-integrator combination remain outstanding. The evidence map is in `Docs/Handoffs/MultiRack-Simulation-20261116/birch-alder/IMPLEMENTATION-HANDOFF-PART2.md`.
 
 ## Stop conditions
 

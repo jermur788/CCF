@@ -126,7 +126,9 @@ internal sealed record MultiAreaEcologyDto(
     IReadOnlyList<MultiAreaEcologyPlantingOrder> PendingPlanting,
     IReadOnlyList<MultiAreaEcologyPlantingOrder> ApprovedPlanting,
     // Scots pine & site moisture (Part 2): present on Forest Maker woodlands only; absent everywhere else (unchanged JSON).
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiAreaScotsPineEcology? ScotsPine = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiAreaScotsPineEcology? ScotsPine = null,
+    // Downy birch & Common alder (Part 2): the same rule, so every other payload is byte-for-byte unchanged.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiAreaBirchAlderEcology? BirchAlder = null);
 
 /// <summary>One natural regeneration cohort band in a cell detail response.</summary>
 internal sealed record MultiAreaCellCohort(
@@ -195,10 +197,11 @@ internal sealed record MultiAreaCellDetailResult(
 internal static class MultiAreaSpeciesPruneHelper
 {
     internal static MultiAreaSpeciesPruneStatus Evaluate(AnnualTree tree, TreePruningState state, int ecologicalYear,
-        Phase2Species? broadleaf, bool isStage4, string? planState, bool scotsPine = false)
+        Phase2Species? broadleaf, bool isStage4, string? planState, bool scotsPine = false, string? nativeBroadleafId = null)
     {
         // Scots pine (Part 2): two lifts, 2.5 m then 5.5 m, five years apart (ScotsPinePruning); otherwise unchanged.
-        string speciesId = scotsPine ? ScotsPineLive.SpeciesId : broadleaf?.SpeciesId ?? Phase2Species.SitkaId;
+        // Downy birch and Common alder share the Sitka lift ladder and keep their own species label.
+        string speciesId = scotsPine ? ScotsPineLive.SpeciesId : nativeBroadleafId ?? broadleaf?.SpeciesId ?? Phase2Species.SitkaId;
         int maxLifts = scotsPine ? ScotsPineLive.MaxLifts : broadleaf is null ? PruningRules.MaxLifts : Phase2Constants.BroadleafMaxLifts;
         int minInterval = scotsPine || broadleaf is null ? PruningRules.MinimumYearsBetweenLifts : Phase2Constants.BroadleafMinimumYearsBetweenLifts;
         if (!isStage4)
@@ -369,7 +372,8 @@ internal static class MultiAreaEcologyBuilder
                 var pruneState = new TreePruningState(s4Tree.PruningLifts, s4Tree.CrownBaseHeightM, s4Tree.LastPruningYear);
                 pruneStatusByTreeId[tree.TreeId] = MultiAreaSpeciesPruneHelper.Evaluate(
                     tree, pruneState, stage4.EcologicalYear, phase2.BroadleafOf(tree.TreeId), models.IsStage4, planState,
-                    ScotsPineLive.IsPine(phase2.SpeciesIdOf(tree.TreeId)));
+                    ScotsPineLive.IsPine(phase2.SpeciesIdOf(tree.TreeId)),
+                    BirchAlderLive.IsBirchAlder(phase2.SpeciesIdOf(tree.TreeId)) ? phase2.SpeciesIdOf(tree.TreeId) : null);
             }
         }
 

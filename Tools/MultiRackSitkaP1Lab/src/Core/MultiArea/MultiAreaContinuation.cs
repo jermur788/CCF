@@ -33,7 +33,8 @@ internal sealed record MultiAreaRoot(
     MultiAreaEconomyState? Economy = null, // Phase 2B Economy sessions only; null whenever Economy is Off
     ForestMakerGenesisState? GenesisRecipe = null, // Phase 2A Forest Maker sessions only; null on MA-1 / MA-1-MIXED
     MultiAreaScotsPineState? ScotsPine = null,
-    MultiAreaJayWindstormsState? JayWindstorms = null)
+    MultiAreaJayWindstormsState? JayWindstorms = null,
+    MultiAreaBirchAlderState? BirchAlder = null)
 {
     /// <summary>True when any Fell, Prune, ClearUndergrowth, planting or Economy-approved order is pending or approved and not yet executed.</summary>
     internal bool HasUnexecutedWork => Pending.Count > 0 || Approved is not null || (Stage4?.PendingPrunes.Count ?? 0) > 0 ||
@@ -98,6 +99,7 @@ internal sealed partial class MultiAreaContinuation
     private readonly SitkaP1.Core.SpeciesWave2.ScotsPine.StandBounds siteBounds;
     private readonly ulong woodlandSeed;
     private readonly ScotsPineGenesis? scotsPineGenesis;
+    private readonly BirchAlderGenesis? birchAlderGenesis;
     // One random identity per in-memory session. It is never part of a token, report or manifest. A Load mints a NEW one,
     // so every fence a page held against the replaced session is refused from then on (Execute replay included).
     private string sessionId = NewSessionId();
@@ -134,7 +136,7 @@ internal sealed partial class MultiAreaContinuation
     /// </summary>
     internal MultiAreaContinuation(MultiAreaExperiment definition, MultiAreaModelSelection models, Stage4Options? stage4 = null,
         Stage5Options? stage5 = null, Phase2Options? phase2 = null, EconomyOptions? economy = null,
-        ForestMakerRecipe? genesisRecipe = null, ScotsPineGenesis? scotsPine = null)
+        ForestMakerRecipe? genesisRecipe = null, ScotsPineGenesis? scotsPine = null, BirchAlderGenesis? birchAlder = null)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(models);
@@ -142,6 +144,12 @@ internal sealed partial class MultiAreaContinuation
         if (scotsPine is not null && (!models.IsPhase2 || genesisRecipe is null))
             throw new P1Refusal("ScotsPineRequiresForestMaker",
                 "Scots pine and site moisture need a Forest Maker woodland on the 1/1/1/1/1 model selection (Save v3)");
+        if (birchAlder is not null && (!models.IsPhase2 || genesisRecipe is null))
+            throw new P1Refusal("BirchAlderRequiresForestMaker",
+                "Downy birch and Common alder need a Forest Maker woodland on the 1/1/1/1/1 model selection (Save v3)");
+        if (scotsPine is not null && birchAlder is not null)
+            throw new P1Refusal("SiteMoistureConflict",
+                "one woodland carries its site moisture in exactly one feature block; Scots pine and native broadleaves cannot both own it");
         if (stage4 is not null && !models.IsStage4)
             throw new P1Refusal("Stage4ModelRequired", "Stage 4 options need the full Stage 4 model selection");
         if (stage5 is not null && !models.IsStage5)
@@ -181,6 +189,7 @@ internal sealed partial class MultiAreaContinuation
         siteBounds = SiteMoistureField.BoundsOf(areas.Select(area => area.Polygon));
         woodlandSeed = unchecked((ulong)definition.GeneratorSeed);
         scotsPineGenesis = scotsPine;
+        birchAlderGenesis = birchAlder;
         var genesis = definition.Areas.Select(MultiAreaExperiment.GenesisTrees).ToArray();
         genesisStemCount = genesis.Sum(trees => trees.Count);
         var genesisPine = scotsPine?.PineTreeIds.ToHashSet(StringComparer.Ordinal) ?? new HashSet<string>(StringComparer.Ordinal);
@@ -190,6 +199,18 @@ internal sealed partial class MultiAreaContinuation
             if (genesisPine.Any(id => !known.Contains(id)) ||
                 genesisPine.Any(id => (phase2 ?? Phase2Options.Default).GenesisSpecies.ContainsKey(id)))
                 throw new P1Refusal("ScotsPineGenesisInvalid", "a genesis Scots pine names an unknown tree or a broadleaf");
+        }
+        // Downy birch / Common alder genesis: the same rule, with the two species kept apart.
+        var genesisBirch = birchAlder?.BirchTreeIds.ToHashSet(StringComparer.Ordinal) ?? new HashSet<string>(StringComparer.Ordinal);
+        var genesisAlder = birchAlder?.AlderTreeIds.ToHashSet(StringComparer.Ordinal) ?? new HashSet<string>(StringComparer.Ordinal);
+        if (genesisBirch.Count > 0 || genesisAlder.Count > 0)
+        {
+            var known = genesis.SelectMany(trees => trees).Select(tree => tree.TreeId).ToHashSet(StringComparer.Ordinal);
+            if (genesisBirch.Overlaps(genesisAlder))
+                throw new P1Refusal("BirchAlderGenesisInvalid", "a genesis tree cannot be both Downy birch and Common alder");
+            if (genesisBirch.Concat(genesisAlder).Any(id => !known.Contains(id) ||
+                    (phase2 ?? Phase2Options.Default).GenesisSpecies.ContainsKey(id)))
+                throw new P1Refusal("BirchAlderGenesisInvalid", "a genesis native broadleaf names an unknown tree or an Oak/Beech");
         }
         if (connected)
         {
@@ -206,6 +227,16 @@ internal sealed partial class MultiAreaContinuation
                     tree.IsLiving && genesisPine.Contains(tree.TreeId)
                         ? tree with { CrownRadiusM = ScotsPineAdult.TargetRadiusM(tree.DbhCm, CrownModel.WoodlandCompetition(tree, woodland).Ci) }
                         : tree).ToArray())).ToArray();
+            // Downy birch / Common alder only: the same C2 equilibrium with each card's own r_pot and Ci50.
+            if (genesisBirch.Count > 0 || genesisAlder.Count > 0)
+                genesis = genesis.Select(trees => (IReadOnlyList<AnnualTree>)Array.AsReadOnly(trees.Select(tree =>
+                {
+                    string? speciesId = !tree.IsLiving ? null
+                        : genesisBirch.Contains(tree.TreeId) ? BirchAlderLive.BirchSpeciesId
+                        : genesisAlder.Contains(tree.TreeId) ? BirchAlderLive.AlderSpeciesId : null;
+                    return speciesId is null ? tree
+                        : tree with { CrownRadiusM = BirchAlderAdult.TargetRadiusM(speciesId, tree.DbhCm, CrownModel.WoodlandCompetition(tree, woodland).Ci) };
+                }).ToArray())).ToArray();
         }
         var states = definition.Areas.Select((area, i) => new MultiAreaAreaState(area.AreaId,
             new AnnualState(0, genesis[i]), Array.Empty<string>())).ToArray();
@@ -231,6 +262,14 @@ internal sealed partial class MultiAreaContinuation
                 foreach (var id in genesisPine) map[id] = ScotsPineLive.SpeciesId;
                 phase2State = phase2State with { TreeSpecies = map };
             }
+            // Genesis Downy birch and Common alder join the live species map on the same rule.
+            if (genesisBirch.Count > 0 || genesisAlder.Count > 0)
+            {
+                var map = new Dictionary<string, string>(phase2State.TreeSpecies, StringComparer.Ordinal);
+                foreach (var id in genesisBirch) map[id] = BirchAlderLive.BirchSpeciesId;
+                foreach (var id in genesisAlder) map[id] = BirchAlderLive.AlderSpeciesId;
+                phase2State = phase2State with { TreeSpecies = map };
+            }
         }
         var economyState = economyOptions is null ? null : MultiAreaEconomyState.CreateInitial(economyOptions);
         ForestMakerGenesisState? genesisRecipeState = genesisRecipe is null
@@ -247,12 +286,15 @@ internal sealed partial class MultiAreaContinuation
             new Dictionary<string, MultiAreaExecutedWork>(StringComparer.Ordinal), Array.Empty<MultiAreaWorkOrder>(), null,
             Array.Empty<MultiAreaYearRecord>(), models.IsStage4 ? MultiAreaStage4State.Empty : null, stage5State, phase2State,
             economyState, genesisRecipeState, scotsPine is null ? null : MultiAreaScotsPineState.Create(scotsPine.Site),
-            naturalOptions == JayWindstormsOptions.Off ? null : new MultiAreaJayWindstormsState(naturalOptions));
+            naturalOptions == JayWindstormsOptions.Off ? null : new MultiAreaJayWindstormsState(naturalOptions),
+            birchAlder is null ? null : MultiAreaBirchAlderState.Create(birchAlder.Site));
     }
 
-    /// <summary>The woodland's site-moisture field, or null when it has no Scots pine / site-moisture state.</summary>
+    /// <summary>The woodland's site-moisture field, or null when it has neither Scots pine nor native broadleaf state.</summary>
     private SiteMoistureField? SiteFieldOf(MultiAreaRoot at) =>
-        at.ScotsPine is { } pine ? new SiteMoistureField(pine.Site, siteBounds) : null;
+        at.ScotsPine is { } pine ? new SiteMoistureField(pine.Site, siteBounds)
+        : at.BirchAlder is { } native ? new SiteMoistureField(native.Site, siteBounds)
+        : null;
 
     /// <summary>The site-moisture field of the committed root (neutral when the woodland never chose one). Read-only.</summary>
     internal SiteMoistureField ReadSiteMoisture()
@@ -501,11 +543,14 @@ internal sealed partial class MultiAreaContinuation
         var ecology = MultiAreaEcologyBuilder.Build(view, s4View, current.Stage5, current.Phase2, canopy, models, experimentBadge);
         // Scots pine & site moisture (Part 2): Forest Maker woodlands only, so every other payload is byte-for-byte unchanged.
         if (ecology is not null && current.GenesisRecipe is not null)
+        {
+            var field = SiteFieldOf(current) ?? new SiteMoistureField(SiteMoistureSetting.Neutral, siteBounds);
             ecology = ecology with
             {
-                ScotsPine = ScotsPineReadouts.Ecology(current,
-                    SiteFieldOf(current) ?? new SiteMoistureField(SiteMoistureSetting.Neutral, siteBounds), woodlandSeed, view),
+                ScotsPine = ScotsPineReadouts.Ecology(current, field, woodlandSeed, view),
+                BirchAlder = BirchAlderReadouts.Ecology(current, field, woodlandSeed, view),
             };
+        }
         return new MultiAreaCompositeUiSnapshot(view, readout, ecology, s4View, s5View, p2View);
     }
 
@@ -609,7 +654,8 @@ internal sealed partial class MultiAreaContinuation
                     "advancing the year with unexecuted work needs explicit consent to cancel all of it at zero Fell");
             // Stage 5: a woodland with juvenile regeneration still has a year to advance even if no adult is alive.
             if (root.Areas.All(area => !area.State.Trees.Any(tree => tree.IsLiving)) && !(root.Stage5?.HasAbundance ?? false) &&
-                !(root.Phase2?.HasJuveniles ?? false) && !(root.ScotsPine?.HasActiveRecruits ?? false))
+                !(root.Phase2?.HasJuveniles ?? false) && !(root.ScotsPine?.HasActiveRecruits ?? false) &&
+                !(root.BirchAlder?.HasActiveRecruits ?? false))
                 throw new P1Refusal("ContinuationNoLivingStems", "every area has no living stems; there is no year to advance");
 
             int year = root.EcologicalYear;
@@ -644,6 +690,7 @@ internal sealed partial class MultiAreaContinuation
                 Phase2 = progress.NextPhase2,
                 Economy = progress.NextEconomy,
                 ScotsPine = progress.NextScotsPine ?? root.ScotsPine,
+                BirchAlder = progress.NextBirchAlder ?? root.BirchAlder,
                 JayWindstorms = progress.JayWindstorms is { } natural && hasWork
                     ? natural with { PendingSalvage = Array.Empty<WindthrowSalvageOrder>() } : progress.JayWindstorms,
             };
@@ -671,9 +718,11 @@ internal sealed partial class MultiAreaContinuation
             var header = new Phase1SaveHeader(label, Phase1SaveHeader.FormatUtc(DateTime.UtcNow), saveGeneration,
                 root.EcologicalYear, vector, Phase1RootMapping.GenesisOf(definition),
                 SaveV3Codec.LineageFor(vector, models.Economy));
-            // A Scots pine woodland's inner v2 payload is its pine-free projection; the scotsPine v3 block carries the rest.
+            // A Scots pine or native broadleaf woodland's inner v2 payload is its projection without those species; the
+            // scotsPine / birchAlder v3 blocks carry the rest.
             return new Phase1SaveEnvelope(header,
-                Phase1RootMapping.Capture(JayWindstormsFeatureBlockCodec.ProjectForV2(ScotsPineSaveProjection.ForV2(root)), models, stage4Options));
+                Phase1RootMapping.Capture(JayWindstormsFeatureBlockCodec.ProjectForV2(
+                    BirchAlderSaveProjection.ForV2(ScotsPineSaveProjection.ForV2(root))), models, stage4Options));
         }
     }
 
@@ -738,7 +787,8 @@ internal sealed partial class MultiAreaContinuation
             phase2: generated.Options,
             economy: restoredEconomyOptions,
             genesisRecipe: generated.Recipe,
-            scotsPine: generated.ScotsPineGenesisFor(null));
+            scotsPine: generated.ScotsPineGenesisFor(null),
+            birchAlder: generated.BirchAlderGenesisFor(null));
         var result = session.RestoreVerifiedV3IntoFreshSession(decoded, reg);
         return (session, generated.Experiment, result);
     }
@@ -757,6 +807,9 @@ internal sealed partial class MultiAreaContinuation
             // No scotsPine block: NeutralLegacy, or the two-zone recipe's own genesis site and pine (never a refusal).
             if (!decoded.Envelope.Blocks.ContainsKey(SaveV3Format.ScotsPineBlockKey))
                 candidateRoot = ScotsPineSaveProjection.ApplyGenesisDefaults(candidateRoot, scotsPineGenesis);
+            // The same rule for the native broadleaves: absent block means neutral, or the wet-valley recipe's own genesis.
+            if (!decoded.Envelope.Blocks.ContainsKey(SaveV3Format.BirchAlderBlockKey))
+                candidateRoot = BirchAlderSaveProjection.ApplyGenesisDefaults(candidateRoot, birchAlderGenesis);
             candidateRoot = JayWindstormsFeatureBlockCodec.RestoreLiveDeadwoodIds(candidateRoot);
             RequireSameOptions(decoded.Envelope.State.Options, candidateRoot.Economy?.Options);
             var candidate = WithSavedApprovalAsDraft(candidateRoot, restored.SavedApproval);
@@ -765,9 +818,10 @@ internal sealed partial class MultiAreaContinuation
             sessionId = NewSessionId();
             canopyCache.Clear();
             groundCache = null;
-            // Approved Scots pine Plant orders were restored as drafts from the scotsPine block, not from the v2 approval.
+            // Approved Scots pine / native broadleaf Plant orders were restored as drafts from their blocks, not the v2 approval.
             int draftOrders = DraftOrderCount(restored.SavedApproval) +
-                ScotsPineSaveProjection.RestoredApprovedPlantCount(decoded.Envelope.Blocks);
+                ScotsPineSaveProjection.RestoredApprovedPlantCount(decoded.Envelope.Blocks) +
+                BirchAlderSaveProjection.RestoredApprovedPlantCount(decoded.Envelope.Blocks);
             if (decoded.Envelope.Blocks.TryGetValue(SaveV3Format.JayWindstormsBlockKey, out var naturalBlock))
                 draftOrders += new JayWindstormsFeatureBlockCodec().DecodeState(naturalBlock.CanonicalDataJson, naturalBlock.BlockVersion).Approved.Count;
             return new MultiAreaLoadResult(ViewOf(root), draftOrders, decoded.Checksum, null, null);
@@ -914,7 +968,7 @@ internal sealed partial class MultiAreaContinuation
             var living = candidate.Areas.SelectMany(area => area.State.Trees).Where(tree => tree.IsLiving).ToArray();
             Phase2Planting.RequireValidBatch(phase2.PendingOrders, areaId => areas[AreaIndex(areaId)].Polygon, living, phase2,
                 Phase2Annual.Locator(candidate.Stage5!), checked(candidate.EcologicalYear + 1),
-                allowScotsPine: candidate.GenesisRecipe is not null);
+                allowScotsPine: candidate.GenesisRecipe is not null, allowBirchAlder: candidate.GenesisRecipe is not null);
         }
     }
 
@@ -1068,7 +1122,8 @@ internal sealed partial class MultiAreaContinuation
     {
         var living = root.Areas.SelectMany(area => area.State.Trees).Where(tree => tree.IsLiving).ToArray();
         Phase2Planting.RequireValidBatch(batch, areaId => areas[AreaIndex(areaId)].Polygon, living, phase2,
-            Phase2Annual.Locator(root.Stage5!), checked(root.EcologicalYear + 1), allowScotsPine: root.GenesisRecipe is not null);
+            Phase2Annual.Locator(root.Stage5!), checked(root.EcologicalYear + 1), allowScotsPine: root.GenesisRecipe is not null,
+            allowBirchAlder: root.GenesisRecipe is not null);
     }
 
     // A clear target must be one existing in-polygon ground cell of its own area. A cell of the other area is refused as

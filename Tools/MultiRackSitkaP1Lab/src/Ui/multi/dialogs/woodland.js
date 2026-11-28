@@ -137,14 +137,18 @@ function renderPreviewBox(preview, refusal, builtIn) {
     l.label + ': ' + l.totalStems + ' (' + l.sitkaCount + ' S' +
     (l.oakCount > 0 ? ', ' + l.oakCount + ' O' : '') +
     (l.beechCount > 0 ? ', ' + l.beechCount + ' B' : '') +
-    (l.scotsPineCount > 0 ? ', ' + l.scotsPineCount + ' P' : '') + ')');
+    (l.scotsPineCount > 0 ? ', ' + l.scotsPineCount + ' P' : '') +
+    (l.birchCount > 0 ? ', ' + l.birchCount + ' Bi' : '') +
+    (l.alderCount > 0 ? ', ' + l.alderCount + ' Al' : '') + ')');
   box.replaceChildren(
     el('p', { class: 'woodland-preview-title' },
       fixed(preview.totalAreaHa, 2) + ' ha · ' + preview.laneCount + ' lanes · ' +
       preview.totalStems + ' living stems · ' + preview.cellCount + ' ground cells'),
     el('p', { class: 'small-note' }, preview.badge),
     preview.siteLabel ? el('p', { class: 'small-note', 'data-preview-site': 'true' },
-      'Site: ' + preview.siteLabel + ' · ' + preview.scotsPineStems + ' Scots pine at Year 0') : null,
+      'Site: ' + preview.siteLabel + ' · ' + preview.scotsPineStems + ' Scots pine at Year 0' +
+      (preview.birchStems > 0 || preview.alderStems > 0
+        ? ' · ' + preview.birchStems + ' Downy birch and ' + preview.alderStems + ' Common alder' : '')) : null,
     el('p', { class: 'small-note mono' }, 'ID: ' + preview.experimentId),
     el('p', { class: 'small-note' }, laneBits.join(' · ')),
     el('p', { class: 'small-note' }, preview.disclosure));

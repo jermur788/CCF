@@ -275,13 +275,15 @@ internal static class D062TimberAssortmentEngine
     /// Strict volume conservation holds: <c>SaleVolumeCm3 + ResidualVolumeCm3 == StemVolumeCm3</c>.
     /// </summary>
     internal static D062StemYield GradeStem(AnnualTree tree, string speciesId, TreePruningState pruning,
-        StemQualityFlags stemQuality = StemQualityFlags.None, bool tightEarlyStocking = false)
+        StemQualityFlags stemQuality = StemQualityFlags.None, bool tightEarlyStocking = false, float woodlandCi = 0f)
     {
         ArgumentNullException.ThrowIfNull(tree);
         if (string.IsNullOrWhiteSpace(speciesId))
             throw new P1Refusal("EconomySpeciesRequired", "a species ID is required for timber grading");
         if (ScotsPineLive.IsPine(speciesId))
             return GradeScotsPine(tree, pruning, tightEarlyStocking);
+        if (BirchAlderLive.IsBirchAlder(speciesId))
+            return GradeBirchAlder(tree, speciesId, pruning, woodlandCi);
 
         checked
         {
@@ -452,8 +454,43 @@ internal static class D062TimberAssortmentEngine
         }
     }
 
-    internal static IReadOnlyList<D062AssortmentSummary> Summarize(IEnumerable<D062StemYield> stems)
+    /// <summary>
+    /// One felled Downy birch or Common alder, graded whole-stem by the Part 1 engine (SPEC-multi-2d-birch-alder-v1): one
+    /// provisional bulk figure of EUR 42/green tonne at the species' own card density (birch 0.93 t/m³, alder 0.842 t/m³).
+    /// A quality stem keeps the bulk price, is marked unpriced and carries the honest "no local specialist buyer" note; an
+    /// alder stem downgraded by the age 50-60 heart-rot inspection is reported as bulk firewood/pulp with no premium. [Calibration]
+    /// </summary>
+    internal static D062StemYield GradeBirchAlder(AnnualTree tree, string speciesId, TreePruningState pruning, float woodlandCi)
     {
+        checked
+        {
+            int dbhMm = (int)Math.Round(tree.DbhCm * 10.0, MidpointRounding.AwayFromZero);
+            int totalHeightMm = (int)Math.Round(tree.HeightM * 1000.0, MidpointRounding.AwayFromZero);
+            float stemVolM3 = FallenDeadwoodRecord.StemVolumeM3(tree.DbhCm, tree.HeightM);
+            long stemVolumeCm3 = stemVolM3 <= 0f ? 0L : (long)decimal.Floor((decimal)stemVolM3 * 1_000_000m);
+            var grade = BirchAlderGrading.Grade(speciesId, tree, stemVolumeCm3 / 1_000_000m, pruning, woodlandCi);
+            long greenGrams = (long)decimal.Round(grade.GreenTonnes * EconomyDefaults.GramsPerTonne, 0, MidpointRounding.AwayFromZero);
+            long unitCents = (long)(grade.UnitPriceEurPerTonne * 100m);
+            long revenueCents = (long)decimal.Round(grade.GrossValueEur * 100m, 0, MidpointRounding.AwayFromZero);
+            int prunedEndMm = pruning.Lifts > 0 && totalHeightMm > 1
+                ? Math.Min(totalHeightMm - 1, (int)Math.Round(pruning.CrownBaseHeightM * 1000f, MidpointRounding.AwayFromZero))
+                : 0;
+            if (stemVolumeCm3 == 0L)
+                return new D062StemYield(tree.TreeId, speciesId, dbhMm, totalHeightMm, 0L, 0L, 0L, 0L, 0L,
+                    prunedEndMm > 0, prunedEndMm, Array.Empty<D062AllocatedLog>());
+            // The heart-rot downgrade is a visible sortment change at the same single bulk price; a quality stem is a Firewood
+            // line too, because there is no premium buyer for it.
+            var kind = grade.HeartRotDowngrade ? TimberAssortmentKind.PulpChip : TimberAssortmentKind.Firewood;
+            string sortmentId = speciesId + "-" + (grade.HeartRotDowngrade ? "firewood-heart-rot" : "bulk");
+            var log = new D062AllocatedLog(tree.TreeId + "-L1", tree.TreeId, speciesId, sortmentId, kind, 0, totalHeightMm, 0, dbhMm,
+                stemVolumeCm3, greenGrams, unitCents, revenueCents, prunedEndMm > 0 ? StemQualityFlags.Pruned : StemQualityFlags.None);
+            return new D062StemYield(tree.TreeId, speciesId, dbhMm, totalHeightMm, stemVolumeCm3,
+                SaleVolumeCm3: stemVolumeCm3, ResidualVolumeCm3: 0L, greenGrams, revenueCents, prunedEndMm > 0, prunedEndMm,
+                Array.AsReadOnly(new[] { log }));
+        }
+    }
+
+    internal static IReadOnlyList<D062AssortmentSummary> Summarize(IEnumerable<D062StemYield> stems)    {
         var map = new Dictionary<(string SpeciesId, TimberAssortmentKind Assortment), (int Pieces, long Vol, long Grams, long UnitPrice, long Rev)>();
         foreach (var stem in stems)
         {

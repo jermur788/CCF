@@ -36,6 +36,12 @@ internal static class SaveV3Format
 
     internal const string ScotsPineBlockKey = "scotsPine";
 
+    /// <summary>
+    /// Downy birch, Common alder and wet-valley site feature block (SPEC-multi-2d-birch-alder-v1, T-07): the site layout,
+    /// both species' identity, juveniles, recruits, deadwood species and native planting work the frozen v2 payload cannot name.
+    /// </summary>
+    internal const string BirchAlderBlockKey = "birchAlder";
+
     /// <summary>Maximum v3 save file size (same 64 MiB cap as v2).</summary>
     internal const int MaxSaveBytes = Phase1SaveFormat.MaxSaveBytes;
 }

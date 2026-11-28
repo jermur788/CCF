@@ -1,4 +1,5 @@
 using SitkaP1.Core.SpeciesWave2;
+using SitkaP1.Core.SpeciesWave2.BirchAlder;
 using SitkaP1.Core.SpeciesWave2.ScotsPine;
 
 namespace SitkaP1.Core;
@@ -95,25 +96,34 @@ internal static class ScotsPineReadouts
         Phase2Species.SitkaId, Phase2Species.OakId, Phase2Species.BeechId, ScotsPineLive.SpeciesId,
     };
 
-    public static SiteMoistureView Site(SiteMoistureField field)
+    public static SiteMoistureView Site(SiteMoistureField field) => Site(field, LiveSpecies);
+
+    /// <summary>The site read-out, listing the moisture modifiers of exactly <paramref name="liveSpecies"/>.</summary>
+    public static SiteMoistureView Site(SiteMoistureField field, IReadOnlyList<string> liveSpecies)
     {
         var setting = field.Setting;
         var zones = new List<SiteMoistureZoneView>();
         var b = field.Bounds;
         foreach (var zone in field.ZoneAreas())
         {
-            double minX = b.MinX, maxX = b.MaxX;
+            double minX = b.MinX, maxX = b.MaxX, minZ = b.MinY, maxZ = b.MaxY;
             if (setting.Mode == SiteMoistureMode.DryRidgeMoistSlope)
             {
                 double mid = SiteMoistureEngine.CreateDryRidgeAndMoistSlope(b).MidpointX;
                 if (zone.Moisture == SiteMoistureClass.DryFreeDraining) maxX = mid; else minX = mid;
             }
+            else if (setting.Mode == SiteMoistureMode.WetValleyAndSlope)
+            {
+                double mid = new WetValleyAndSlopeMap(new WetValleyBounds(b.MinX, b.MinY, b.MaxX, b.MaxY),
+                    WetValleyAndSlopeMap.StandardLaneCount).MidpointY;
+                if (zone.Moisture == SiteMoistureClass.WetMovingAlluvial) maxZ = mid; else minZ = mid;
+            }
             zones.Add(new SiteMoistureZoneView(zone.Moisture.ToString(), SiteMoistureLabels.ClassLabel(zone.Moisture), minX, maxX,
-                b.MinY, b.MaxY, (double)zone.AreaM2, SpeciesMoistureTable.HabitatProtectionCaution(zone.Moisture)));
+                minZ, maxZ, (double)zone.AreaM2, SpeciesMoistureTable.HabitatProtectionCaution(zone.Moisture)));
         }
         var modifiers = new List<SiteMoistureModifierView>();
         foreach (var zone in field.ZoneAreas())
-            foreach (var species in LiveSpecies)
+            foreach (var species in liveSpecies)
             {
                 var cell = SpeciesMoistureTable.Cell(SiteMoistureLabels.TableSpeciesId(species), zone.Moisture);
                 modifiers.Add(new SiteMoistureModifierView(species, zone.Moisture.ToString(), cell.Response.EstablishmentMultiplier,

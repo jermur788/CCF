@@ -69,6 +69,16 @@ internal sealed class YearInProgress
             var phase2 = start.Phase2!;
             ScotsPineRack = new ScotsPineRackContext(SiteMoisture, phase2.SpeciesIdOf, ScotsPineAdults);
         }
+        // Downy birch / Common alder only (null on every other woodland): the same shared site field, plus one tally per species.
+        BirchAlderStart = start.BirchAlder is not null && start.Phase2 is not null ? start.BirchAlder : null;
+        if (BirchAlderStart is not null)
+        {
+            SiteMoisture = siteMoisture ?? throw new InvalidOperationException("a birch/alder year needs the woodland's site-moisture field");
+            BirchAlderBirchAdults = new BirchAlderAdultTally();
+            BirchAlderAlderAdults = new BirchAlderAdultTally();
+            var phase2 = start.Phase2!;
+            BirchAlderRack = new BirchAlderRackContext(SiteMoisture, phase2.SpeciesIdOf, BirchAlderBirchAdults, BirchAlderAlderAdults);
+        }
     }
 
     internal MultiAreaRoot Start { get; }
@@ -103,6 +113,11 @@ internal sealed class YearInProgress
     internal ScotsPineAdultTally? ScotsPineAdults { get; }
     internal ScotsPineRackContext? ScotsPineRack { get; }
     internal MultiAreaScotsPineState? NextScotsPine { get; set; }
+    internal MultiAreaBirchAlderState? BirchAlderStart { get; }
+    internal BirchAlderAdultTally? BirchAlderBirchAdults { get; }
+    internal BirchAlderAdultTally? BirchAlderAlderAdults { get; }
+    internal BirchAlderRackContext? BirchAlderRack { get; }
+    internal MultiAreaBirchAlderState? NextBirchAlder { get; set; }
 }
 
 /// <summary>
@@ -155,7 +170,7 @@ internal sealed class AdultGrowthStep : IAnnualStep
                 {
                     var (mixedReport, mixedNext, record) = Phase2MixedDensity.StepRack(area.AreaId, area.State, info.Seed, info.AreaHa,
                         progress.Woodland!, treeId => stage4!.PruningOf(treeId).Lifts, progress.Stage4Options!, phase2Start.BroadleafOf,
-                        progress.ScotsPineRack);
+                        progress.ScotsPineRack, progress.BirchAlderRack);
                     (report, stepped) = (mixedReport, mixedNext);
                     progress.Density.Add(record);
                 }
@@ -275,6 +290,18 @@ internal sealed class RegenerationStep : IAnnualStep
                 MergePromoted(nextAreas, pine.PromotedTrees, year);
                 nextPhase2 = pine.NextPhase2;
                 progress.NextScotsPine = pine.NextState;
+            }
+            // Downy birch and Common alder (only when the woodland has that state): planted saplings and local recruits grow,
+            // die or promote on this year's light and covers, Downy birch first and then Common alder, then local seed fills
+            // eligible gaps.
+            if (progress.BirchAlderStart is { } nativeStart)
+            {
+                var native = BirchAlderAnnual.Step(nativeStart, nextPhase2, stepped.NextStage5,
+                    progress.BuildStage5Inputs(nextAreas.Select(area => area.State.Trees).ToArray()), progress.SiteMoisture!,
+                    progress.WoodlandSeed, checked(year + 1), progress.BirchAlderBirchAdults!, progress.BirchAlderAlderAdults!);
+                MergePromoted(nextAreas, native.PromotedTrees, year);
+                nextPhase2 = native.NextPhase2;
+                progress.NextBirchAlder = native.NextState;
             }
             progress.NextStage5 = stepped.NextStage5 with
             {

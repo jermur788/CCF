@@ -1,5 +1,6 @@
 using System.Globalization;
 using SitkaP1.Core.SpeciesWave2;
+using SitkaP1.Core.SpeciesWave2.BirchAlder;
 using SitkaP1.Core.SpeciesWave2.ScotsPine;
 
 namespace SitkaP1.Core;
@@ -15,6 +16,9 @@ internal enum SiteMoistureMode
 
     /// <summary>The Part 1 Dry Ridge &amp; Moist Slope map: x below the stand midpoint is dry, the midpoint and above is fresh moist.</summary>
     DryRidgeMoistSlope = 1,
+
+    /// <summary>The Part 1 Wet Valley &amp; Slope map: y below the stand midpoint is wet alluvial valley, the midpoint and above is fresh moist slope.</summary>
+    WetValleyAndSlope = 2,
 }
 
 /// <summary>
@@ -25,16 +29,20 @@ internal sealed record SiteMoistureSetting(SiteMoistureMode Mode, SiteMoistureCl
 {
     public static readonly SiteMoistureSetting Neutral = new(SiteMoistureMode.Whole, SiteMoistureClass.NeutralLegacy);
     public static readonly SiteMoistureSetting DryRidgeMoistSlope = new(SiteMoistureMode.DryRidgeMoistSlope, SiteMoistureClass.NeutralLegacy);
+    public static readonly SiteMoistureSetting WetValleyAndSlope = new(SiteMoistureMode.WetValleyAndSlope, SiteMoistureClass.NeutralLegacy);
 
     public static SiteMoistureSetting Whole(SiteMoistureClass moisture) => new(SiteMoistureMode.Whole, moisture);
 
     public bool IsNeutral => Mode == SiteMoistureMode.Whole && WholeClass == SiteMoistureClass.NeutralLegacy;
 
+    /// <summary>True for the two two-zone layouts (either midpoint split).</summary>
+    public bool IsTwoZone => Mode is SiteMoistureMode.DryRidgeMoistSlope or SiteMoistureMode.WetValleyAndSlope;
+
     internal SiteMoistureSetting RequireValid()
     {
         if (!Enum.IsDefined(Mode) || !Enum.IsDefined(WholeClass))
             throw new P1Refusal("SiteMoistureInvalid", "unknown site-moisture mode or class");
-        if (Mode == SiteMoistureMode.DryRidgeMoistSlope && WholeClass != SiteMoistureClass.NeutralLegacy)
+        if (IsTwoZone && WholeClass != SiteMoistureClass.NeutralLegacy)
             throw new P1Refusal("SiteMoistureInvalid", "a two-zone woodland carries no whole-woodland class");
         return this;
     }
@@ -43,6 +51,7 @@ internal sealed record SiteMoistureSetting(SiteMoistureMode Mode, SiteMoistureCl
     {
         SiteMoistureMode.Whole => "Whole",
         SiteMoistureMode.DryRidgeMoistSlope => "DryRidgeMoistSlope",
+        SiteMoistureMode.WetValleyAndSlope => "WetValleyAndSlope",
         _ => throw new P1Refusal("SiteMoistureInvalid", "unknown site-moisture mode"),
     };
 
@@ -50,6 +59,7 @@ internal sealed record SiteMoistureSetting(SiteMoistureMode Mode, SiteMoistureCl
     {
         "Whole" => SiteMoistureMode.Whole,
         "DryRidgeMoistSlope" => SiteMoistureMode.DryRidgeMoistSlope,
+        "WetValleyAndSlope" => SiteMoistureMode.WetValleyAndSlope,
         _ => throw new P1Refusal("SiteMoistureInvalid", "unknown site-moisture mode: " + value),
     };
 
@@ -71,12 +81,17 @@ internal sealed record SiteMoistureSetting(SiteMoistureMode Mode, SiteMoistureCl
 internal sealed class SiteMoistureField
 {
     private readonly DryRidgeAndMoistSlopeMap? map;
+    private readonly WetValleyAndSlopeMap? valley;
 
     public SiteMoistureField(SiteMoistureSetting setting, StandBounds bounds)
     {
         Setting = setting.RequireValid();
         Bounds = bounds;
         map = setting.Mode == SiteMoistureMode.DryRidgeMoistSlope ? SiteMoistureEngine.CreateDryRidgeAndMoistSlope(bounds) : null;
+        valley = setting.Mode == SiteMoistureMode.WetValleyAndSlope
+            ? new WetValleyAndSlopeMap(new WetValleyBounds(bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY),
+                WetValleyAndSlopeMap.StandardLaneCount)
+            : null;
     }
 
     public SiteMoistureSetting Setting { get; }
@@ -86,10 +101,10 @@ internal sealed class SiteMoistureField
     /// <summary>The class at a point (map coordinates x east, z south). Points on the closed bounds belong to the stand.</summary>
     public SiteMoistureClass At(double xM, double zM)
     {
-        if (map is null) return Setting.WholeClass;
+        if (map is null && valley is null) return Setting.WholeClass;
         double x = Math.Clamp(xM, Bounds.MinX, Bounds.MaxX);
         double z = Math.Clamp(zM, Bounds.MinY, Bounds.MaxY);
-        return map.At(x, z).Moisture;
+        return valley is not null ? valley.MoistureAt(x, z) : map!.At(x, z).Moisture;
     }
 
     /// <summary>The Part 1 table cell for a live species ID at a point.</summary>
@@ -106,6 +121,16 @@ internal sealed class SiteMoistureField
     public IReadOnlyList<MoistureArea> ZoneAreas()
     {
         decimal width = (decimal)(Bounds.MaxX - Bounds.MinX), length = (decimal)(Bounds.MaxY - Bounds.MinY);
+        if (valley is not null)
+        {
+            // Wet valley & slope: the low half of every lane is the moving-water valley, the upper half is the moist slope.
+            decimal valleyDepth = (decimal)(valley.MidpointY - Bounds.MinY);
+            return Array.AsReadOnly(new[]
+            {
+                new MoistureArea(SiteMoistureClass.WetMovingAlluvial, width * valleyDepth),
+                new MoistureArea(SiteMoistureClass.FreshMoistMineral, width * (length - valleyDepth)),
+            });
+        }
         if (map is null) return Array.AsReadOnly(new[] { new MoistureArea(Setting.WholeClass, width * length) });
         decimal dryWidth = (decimal)(map.MidpointX - Bounds.MinX);
         return Array.AsReadOnly(new[]
@@ -135,6 +160,9 @@ internal static class SiteMoistureLabels
     /// <summary>The locked whole-stand label of a 50/50 two-zone woodland. It never collapses to one class.</summary>
     public const string TwoZoneLabel = "Two-Zone (Dry Ridge & Moist Slope)";
 
+    /// <summary>The locked whole-stand label of the wet-valley two-zone woodland (Downy birch &amp; Common alder Part 2).</summary>
+    public const string WetValleyTwoZoneLabel = "Two-Zone (Wet Valley & Slope)";
+
     public const string HabitatCautionText =
         "Habitat protection caution: stagnant poor bog is a habitat-protection question first. Trees surviving here " +
         "never implies planting approval; intact bog should not be drained or planted.";
@@ -155,11 +183,15 @@ internal static class SiteMoistureLabels
     };
 
     /// <summary>
-    /// The whole-stand label. A two-zone woodland always reads <see cref="TwoZoneLabel"/>: the Part 1 dominant-class tie rule
-    /// (declaration order) would otherwise call an exact 50/50 split DryFreeDraining, which hides the moist half.
+    /// The whole-stand label. A two-zone woodland always reads its own two-zone label: the Part 1 dominant-class tie rule
+    /// (declaration order) would otherwise call an exact 50/50 split one class, which hides the other half.
     /// </summary>
-    public static string WholeStandLabel(SiteMoistureSetting setting) =>
-        setting.Mode == SiteMoistureMode.DryRidgeMoistSlope ? TwoZoneLabel : ClassLabel(setting.WholeClass);
+    public static string WholeStandLabel(SiteMoistureSetting setting) => setting.Mode switch
+    {
+        SiteMoistureMode.DryRidgeMoistSlope => TwoZoneLabel,
+        SiteMoistureMode.WetValleyAndSlope => WetValleyTwoZoneLabel,
+        _ => ClassLabel(setting.WholeClass),
+    };
 
     /// <summary>True when any part of the woodland is stagnant poor bog (carried from the Part 1 table, never computed in JS).</summary>
     public static bool HabitatCaution(SiteMoistureSetting setting) =>

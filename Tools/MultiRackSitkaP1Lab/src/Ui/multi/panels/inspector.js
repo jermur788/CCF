@@ -1,7 +1,7 @@
 // S0c provenance: panels/inspector.js [L4] — section(s) 12 from multi.js
-import { fetchScotsPineTree } from '../api.js';
+import { fetchBirchAlderTree, fetchScotsPineTree } from '../api.js';
 import { el, fill, fixed, label, pair } from '../dom.js';
-import { SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, byId, currentLens, hooks, itemOf, pruneStatusOf, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
+import { BIRCH_ALDER_SLOT_IDS, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, hooks, itemOf, isNativeBroadleafSpecies, pruneStatusOf, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
   // ---- Tree inspector, Prune box (species-aware) and Competition ------------------------------------------------------
 
   export function renderOverlap() {
@@ -123,6 +123,7 @@ import { SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, byId, currentLens, hooks
     const reason = recordedReason(areaId, tree.treeId);
     if (reason !== null) facts.push(pair('Recorded reason', reason, 'wide'));
     facts.push(...scotsPineFacts(areaId, tree));
+    facts.push(...birchAlderFacts(areaId, tree));
     byId('insp-facts').replaceChildren(...facts);
     const crop = byId('crop-button');
     crop.textContent = label(item.isCrop ? 'MultiUnmarkCrop' : 'MultiMarkCrop');
@@ -241,6 +242,97 @@ import { SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, byId, currentLens, hooks
     return id && cached && cached.tree && cached.key === scotsPineTreeKey(state.areaId, id) && cached.tree.isScotsPine ? cached.tree : null;
   }
 
+  // ---- Downy birch & Common alder (Part 2): the same per-tree Core cache and live slot rows ---------------------------------
+
+  async function requestBirchAlderTree(areaId, treeId, key) {
+    const req = ++state.birchAlderTreeRequest;
+    state.birchAlderTree = { key: null, pending: key };
+    const outcome = await fetchBirchAlderTree(areaId, treeId);
+    if (req !== state.birchAlderTreeRequest) return;
+    state.birchAlderTree = outcome.kind === 'ok' ? { key, tree: outcome.tree }
+      : { key, refusal: outcome.kind === 'refused' ? outcome.refusal : { code: 'Transport', message: outcome.detail } };
+    if (hooks.renderAll) hooks.renderAll();
+  }
+
+  function birchAlderTreeDetail(areaId, treeId) {
+    if (!birchAlderEcology() || !treeId || !isNativeBroadleafSpecies(speciesOf(treeId))) return null;
+    const key = birchAlderTreeKey(areaId, treeId);
+    const cached = state.birchAlderTree;
+    if (cached && cached.key === key) return cached;
+    if (!cached || cached.pending !== key) requestBirchAlderTree(areaId, treeId, key);
+    return { pending: key };
+  }
+
+  function birchAlderFacts(areaId, tree) {
+    const detail = birchAlderTreeDetail(areaId, tree.treeId);
+    if (!detail) return [];
+    if (detail.pending) return [pair('Native broadleaf', 'Reading the Core species detail…', 'wide')];
+    if (detail.refusal) return [pair('Native broadleaf', 'Unavailable (' + detail.refusal.code + ')', 'wide')];
+    const t = detail.tree;
+    if (!t.isNativeBroadleaf) return [];
+    const rows = [];
+    rows.push(pair(t.displayName + ' growth', t.withinTeachingDomain
+      ? 'Inside the teaching window · DBH +' + fixed(t.siteAdjustedDbhIncrementCm, 3) + ' cm/yr (potential ' + fixed(t.potentialDbhIncrementCm, 3) + ' cm/yr)'
+      : t.growthNote, 'wide'));
+    rows.push(pair(t.displayName + ' pruning', t.pruningLifts + ' lifts · pruned to ' + fixed(t.prunedHeightM, 1) + ' m' +
+      (t.nextLiftTargetM !== null && t.nextLiftTargetM !== undefined ? ' · next lift to ' + fixed(t.nextLiftTargetM, 1) + ' m' : ' · no further lift'), 'wide'));
+    rows.push(pair('Timber grade now', t.timberSortment + ' · €' + fixed(t.timberPriceEurPerTonne, 0) + '/t · ' + fixed(t.timberVolumeM3, 3) + ' m³ → ' +
+      fixed(t.timberGreenTonnes, 3) + ' green t · gross €' + fixed(t.timberValueEur, 2), 'wide'));
+    if (t.qualityStemUnpriced) rows.push(pair('Quality stem', t.buyerNote || 'Quality stem — no local specialist buyer', 'wide'));
+    if (t.heartRotDowngrade) rows.push(pair('Heart-rot inspection', 'Age ' + tree.ageYears + ': downgraded to bulk firewood/pulp. A flag only — the tree is not killed.', 'wide'));
+    rows.push(pair('Grade reason', t.timberReason, 'wide'));
+    return rows;
+  }
+
+  function selectedBirchAlderDetail() {
+    const id = selectedId();
+    const cached = state.birchAlderTree;
+    return id && cached && cached.tree && cached.key === birchAlderTreeKey(state.areaId, id) && cached.tree.isNativeBroadleaf ? cached.tree : null;
+  }
+
+  function birchAlderSlotLines(slotId) {
+    const ba = birchAlderEcology();
+    if (!ba) return null;
+    const site = ba.site;
+    const last = ba.accounts.length > 0 ? ba.accounts[ba.accounts.length - 1] : null;
+    const selected = selectedBirchAlderDetail();
+    const speciesLine = (sp) => sp.displayName + ': ' + sp.livingAdults + ' adults, ' + sp.activePlanted + ' planted saplings, ' +
+      sp.activeRecruits + ' natural recruits, ' + sp.deadwood + ' deadwood logs · next year ' +
+      (sp.nextYearIsGoodSeedYear ? 'good' : 'poor') + ' seed year';
+    switch (slotId) {
+      case 'birch-alder-profiles':
+        return [
+          ...ba.species.map(speciesLine),
+          'Quality-stem inspection: Downy birch 30–35+ cm DBH; Common alder toward 50–60 cm DBH with heart-rot inspection from age 50',
+          selected ? 'Selected ' + selected.treeId + ' (' + selected.displayName + '): ' +
+            (selected.withinTeachingDomain ? 'DBH +' + fixed(selected.siteAdjustedDbhIncrementCm, 3) + ' cm/yr' : 'outside the growth window this year') : null,
+        ].filter((line) => line !== null);
+      case 'birch-alder-planting':
+        return [
+          'Plantable nursery species: ' + ba.species.map((s) => s.displayName + ' (€' + fixed(s.saplingMaterialEurPerTree, 2) + '/tree)').join(', '),
+          'Site at this woodland: ' + site.wholeStandLabel,
+          ...ba.species.filter((s) => s.isGoodSeedYearNow).map((s) => s.displayName + ' has a good seed year now (local seed only)'),
+          last ? 'Year ' + last.yearBefore + '→' + last.yearAfter + ': ' + last.birchRecruited + ' birch and ' + last.alderRecruited +
+            ' alder recruited; ' + last.promoted + ' promoted; ' + last.juvenileDeaths + ' juvenile deaths' : 'Awaiting the first native broadleaf year.',
+        ];
+      case 'soil-moisture-overlay':
+        // The wet-valley woodland owns this slot; a pine or neutral woodland keeps the Scots pine version below.
+        if (site.mode !== 'WetValleyAndSlope') return null;
+        return [
+          'Site: ' + site.wholeStandLabel,
+          'Downy birch — ' + zoneModifierText(site, 'downy-birch'),
+          'Common alder — ' + zoneModifierText(site, 'common-alder'),
+          'Sitka spruce — ' + zoneModifierText(site, 'sitka-spruce'),
+          'Next year: ' + ba.species.map((s) => s.displayName + ' ' + (s.nextYearIsGoodSeedYear ? 'good' : 'poor')).join(' · ') + ' seed year (local seed only)',
+          'Natural recruits active: ' + ba.recruits.length + (last ? ' · year ' + last.yearAfter + ': ' + last.birchRecruited + ' birch and ' +
+            last.alderRecruited + ' alder recruited in ' + (last.birchEligibleCells + last.alderEligibleCells) + ' eligible gap cells, ' +
+            last.promoted + ' promoted' : ''),
+        ];
+      default:
+        return null;
+    }
+  }
+
   function liveSlotLines(slotId, sp) {
     const site = sp.site;
     const last = sp.accounts.length > 0 ? sp.accounts[sp.accounts.length - 1] : null;
@@ -337,7 +429,8 @@ import { SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, byId, currentLens, hooks
       return;
     }
     host.replaceChildren(...slots.map((slot) => {
-      const lines = sp && SCOTS_PINE_SLOT_IDS.includes(slot.id) ? liveSlotLines(slot.id, sp) : naturalSlotLines(slot.id);
+      const nativeLines = BIRCH_ALDER_SLOT_IDS.includes(slot.id) ? birchAlderSlotLines(slot.id) : null;
+      const lines = nativeLines ?? (sp && SCOTS_PINE_SLOT_IDS.includes(slot.id) ? liveSlotLines(slot.id, sp) : naturalSlotLines(slot.id));
       return el('li', { 'data-extension-slot': slot.id, 'data-extension-lens': lens.id, 'data-slot-live': lines ? 'true' : 'false' },
         el('div', { class: 'slot-row-head' },
           el('strong', null, slot.feature),

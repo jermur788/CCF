@@ -111,6 +111,20 @@ internal static class SaveV3Codec
             throw new P1Refusal("SaveInconsistent", "the woodland holds Scots pine but has no Scots pine state to save");
         }
 
+        // Downy birch / Common alder (Part 2): written only when the woodland has that state, so every other save is unchanged.
+        if (root.BirchAlder is not null)
+        {
+            if (!reg.TryGetCodec(SaveV3Format.BirchAlderBlockKey, out var nativeCodec) || nativeCodec is null)
+                throw new P1Refusal("SaveRequiredBlockMissing", "birchAlder codec is not registered");
+            encodedBlocks.Add(nativeCodec.BlockKey, new SaveV3Block(nativeCodec.CurrentBlockVersion, nativeCodec.Encode(root)));
+        }
+        else if (root.Phase2 is { } nativePhase2 && (nativePhase2.TreeSpecies.Values.Any(BirchAlderLive.IsBirchAlder) ||
+                 nativePhase2.Juveniles.Any(j => BirchAlderLive.IsBirchAlder(j.SpeciesId)) ||
+                 nativePhase2.PendingOrders.Any(BirchAlderSaveProjection.IsNativeOrder)))
+        {
+            throw new P1Refusal("SaveInconsistent", "the woodland holds Downy birch or Common alder but has no native broadleaf state to save");
+        }
+
         string blocksJson = EncodeBlocksJson(encodedBlocks);
         string prefixWithoutChecksum = BuildPrefixWithoutChecksum(headerJson, payloadJson, blocksJson);
         string checksum = Sha256Hex(prefixWithoutChecksum);

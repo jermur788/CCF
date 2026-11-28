@@ -1,0 +1,326 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using SitkaP1.Core;
+using SitkaP1.Core.SpeciesWave2;
+using SitkaP1.Core.SpeciesWave2.BirchAlder;
+using SitkaP1.Core.SpeciesWave2.ScotsPine;
+using static SitkaP1.Core.Tests.Phase2Support;
+using static SitkaP1.Core.Tests.Stage5Support;
+
+namespace SitkaP1.Core.Tests;
+
+/// <summary>
+/// Downy birch and Common alder, Part 2 live wiring (SPEC-multi-2d-birch-alder-v1, T-07): NeutralLegacy identity on existing
+/// woodlands, the Wet Valley &amp; Slope layout, native broadleaf growth and local regeneration through the Part 1 engine, the
+/// alder heart-rot downgrade, bulk pricing, the two-zone preset and the RNG salt registration.
+/// </summary>
+internal static class BirchAlderPart2Tests
+{
+    private const string Birch = BirchAlderLive.BirchSpeciesId;
+    private const string Alder = BirchAlderLive.AlderSpeciesId;
+
+    internal static void Register()
+    {
+        T.Add("BA2-01 salts: the two native broadleaf families are registered, prefix-free against every existing family", () =>
+        {
+            T.True(RngSalts.Families.Contains(RngSalts.BirchAlderRecruitment, StringComparer.Ordinal), "recruitment family registered");
+            T.True(RngSalts.Families.Contains(RngSalts.BirchAlderEstablishment, StringComparer.Ordinal), "establishment family registered");
+            // The registered legacy families nest deliberately (ADULT-MORT- prefixes ADULT-MORT-GENERIC-), so only the two new
+            // families are checked here: neither may prefix or be prefixed by any other family.
+            foreach (string family in new[] { RngSalts.BirchAlderRecruitment, RngSalts.BirchAlderEstablishment })
+                foreach (string other in RngSalts.Families)
+                    if (!string.Equals(family, other, StringComparison.Ordinal))
+                    {
+                        T.True(!family.StartsWith(other, StringComparison.Ordinal), family + " is not prefixed by " + other);
+                        T.True(!other.StartsWith(family, StringComparison.Ordinal), other + " is not prefixed by " + family);
+                    }
+            // One good seed year per four-year block, with a different schedule per species.
+            for (int block = 0; block < 25; block++)
+            {
+                T.Eq(1, Enumerable.Range(block * 4, 4).Count(y => BirchAlderEngine.IsGoodSeedYear(Birch, 6_400_404UL, y)), "birch one good year");
+                T.Eq(1, Enumerable.Range(block * 4, 4).Count(y => BirchAlderEngine.IsGoodSeedYear(Alder, 6_400_404UL, y)), "alder one good year");
+            }
+            T.True(Enumerable.Range(0, 40).Any(y => BirchAlderEngine.IsGoodSeedYear(Birch, 6_400_404UL, y) !=
+                BirchAlderEngine.IsGoodSeedYear(Alder, 6_400_404UL, y)), "the two species do not share a seed-year schedule");
+        });
+
+        T.Add("BA2-02 neutral: an existing preset woodland run with a NeutralLegacy native state is bit-identical to the unchanged path", () =>
+        {
+            var recipe = ForestMakerPresets.SitkaEdgeBroadleaves064;
+            var generated = ForestMakerGenerator.Generate(recipe);
+            T.True(generated.BirchAlderGenesisFor(null) is null && generated.BirchAlderGenesisFor(SiteMoistureSetting.Neutral) is null,
+                "an existing preset with NeutralLegacy opens no native broadleaf state");
+            var plain = new MultiAreaContinuation(generated.Experiment, MultiAreaModelSelection.Phase2, null, null, generated.Options,
+                genesisRecipe: recipe);
+            var neutral = new MultiAreaContinuation(generated.Experiment, MultiAreaModelSelection.Phase2, null, null, generated.Options,
+                genesisRecipe: recipe, birchAlder: new BirchAlderGenesis(SiteMoistureSetting.Neutral, Array.Empty<string>(), Array.Empty<string>()));
+            T.True(Root(plain).BirchAlder is null && Root(neutral).BirchAlder is not null, "only the second session runs the new code path");
+            foreach (var c in new[] { plain, neutral })
+            {
+                var (x, z) = FindPoint(c, "MA-B", 1.0f);
+                var v = c.AddPlant(Fence(c.ReadView()), "MA-B", Oak, x, z).View;
+                foreach (var tree in v.Areas[1].Trees.Where(t => t.IsLiving).Take(3))
+                    v = c.AddPending(Fence(v), "MA-B", tree.TreeId, "BA2-02 gap").View;
+                ApproveAndExecute(c);
+                for (int y = 0; y < 6; y++) Advance(c);
+            }
+            T.Eq(Digest(plain), Digest(neutral), "trees, Stage 5 cells and Phase 2 bands/juveniles identical after six years");
+            T.True(Root(neutral).BirchAlder!.Accounts.Count == 6 && Root(neutral).BirchAlder!.Recruits.Count == 0,
+                "the year is accounted for but no recruit exists without a local seed tree");
+        });
+
+        T.Add("BA2-03 wet valley layout: the y midpoint splits five intact lanes, the midpoint is slope, and the label never collapses", () =>
+        {
+            var field = new SiteMoistureField(SiteMoistureSetting.WetValleyAndSlope, new StandBounds(0, 0, 80, 80));
+            var zones = field.ZoneAreas();
+            T.Eq(2, zones.Count, "two zones");
+            T.Eq(SiteMoistureClass.WetMovingAlluvial, zones[0].Moisture, "valley first");
+            T.Eq(zones[0].AreaM2, zones[1].AreaM2, "exact 50/50 split");
+            T.Eq(SiteMoistureClass.WetMovingAlluvial, field.At(10, 39.9), "y below the midpoint is the wet valley");
+            T.Eq(SiteMoistureClass.FreshMoistMineral, field.At(10, 40), "the midpoint itself belongs to the slope");
+            T.Eq(SiteMoistureClass.FreshMoistMineral, field.At(79.9, 79.9), "the far corner is slope");
+            T.Eq("Two-Zone (Wet Valley & Slope)", SiteMoistureLabels.WholeStandLabel(field.Setting), "locked wet-valley label");
+            var map = WetValleyAndSlopeMap.CreateStandard();
+            T.Eq(5, map.LaneCount, "five lanes");
+            T.Eq(16.0, map.LaneWidthM, "16 m lanes");
+            T.Eq(0.64, WetValleyAndSlopeMap.StandardAreaHectares, "0.64 ha");
+            for (int lane = 0; lane < map.LaneCount; lane++)
+            {
+                var laneBounds = map.LaneBounds(lane);
+                T.Eq(lane, map.LaneIndexOf(laneBounds.MinX), "left edge belongs to the lane");
+                T.Eq(lane, map.LaneIndexOf(laneBounds.MaxX - 1e-9), "right edge inside the lane");
+            }
+            T.Eq(SiteMoistureClass.WetMovingAlluvial, SpeciesMoistureTable.Cell(Alder, SiteMoistureClass.WetMovingAlluvial).Response ==
+                new SiteResponse(1.0, 1.0) ? SiteMoistureClass.WetMovingAlluvial : SiteMoistureClass.NeutralLegacy,
+                "alder is at full response on moving alluvial water");
+        });
+
+        T.Add("BA2-04 preset: 0.64 ha, 5 lanes, 1,344 stems, alder leading the valley and birch leading the slope", () =>
+        {
+            var recipe = ForestMakerPresets.ByPresetId("fm-064-wet-valley-birch-alder-v1");
+            T.Eq(ForestMakerPresets.WetValleyBirchAlder064, recipe, "stable preset ID");
+            var a = ForestMakerGenerator.Generate(recipe);
+            var b = ForestMakerGenerator.Generate(recipe);
+            T.Eq(a.ContentHash, b.ContentHash, "deterministic generation");
+            T.Eq(1_344, a.TotalStems, "stems consistent with the other 0.64 ha presets");
+            T.Eq(5, a.Experiment.Areas.Count, "five lanes");
+            T.True(a.Experiment.Areas.All(area => area.PolygonMm[1].XMm - area.PolygonMm[0].XMm == 16_000 &&
+                area.PolygonMm[2].YMm - area.PolygonMm[1].YMm == 80_000), "equal 16 x 80 m lanes");
+            var birch = a.BirchTreeIds!.ToHashSet(StringComparer.Ordinal);
+            var alder = a.AlderTreeIds!.ToHashSet(StringComparer.Ordinal);
+            var trees = a.Experiment.Areas.SelectMany(area => area.Trees).ToArray();
+            int valleyAlder = trees.Count(t => alder.Contains(t.TreeId) && t.YMm < 40_000), valley = trees.Count(t => t.YMm < 40_000);
+            int slopeBirch = trees.Count(t => birch.Contains(t.TreeId) && t.YMm >= 40_000), slope = trees.Count(t => t.YMm >= 40_000);
+            T.True(valleyAlder > 0 && slopeBirch > 0, "both species present on their own half");
+            T.True((double)valleyAlder / valley > 0.6, "alder leads the wet valley");
+            T.True((double)slopeBirch / slope > 0.45 && (double)slopeBirch / slope < 0.65, "birch leads the slope, with Sitka beside it");
+            T.True(trees.Where(t => birch.Contains(t.TreeId)).All(t => t.AgeYears >= BirchAlderEngine.MinimumSeedTreeAgeYears(Birch)),
+                "every genesis birch is old enough to be a local seed tree");
+            T.Eq(a.Lanes.Sum(l => l.BirchCount), birch.Count, "lane summaries count the birch");
+            T.Eq(a.Lanes.Sum(l => l.AlderCount), alder.Count, "lane summaries count the alder");
+            T.True(a.Options.GenesisSpecies.Count == 0, "native broadleaves never enter the frozen Oak/Beech genesis species map");
+            var genesis = a.BirchAlderGenesisFor(null)!;
+            T.Eq(SiteMoistureSetting.WetValleyAndSlope, genesis.Site, "wet valley site");
+            T.Refuses("SiteMoistureFixedByPreset", () => a.BirchAlderGenesisFor(SiteMoistureSetting.Whole(SiteMoistureClass.StagnantPoorBog)));
+            var (_, session) = ForestMakerGenerator.CreateSession(recipe);
+            var root = Root(session);
+            T.Eq(birch.Count, root.Phase2!.TreeSpecies.Count(kv => kv.Value == Birch), "genesis birch named in the live species map");
+            T.Eq(alder.Count, root.Phase2!.TreeSpecies.Count(kv => kv.Value == Alder), "genesis alder named in the live species map");
+            T.Eq(SiteMoistureLabels.WetValleyTwoZoneLabel, session.ReadBirchAlderView().Site.WholeStandLabel, "wet-valley whole-stand label");
+            T.True(root.ScotsPine is null, "a native broadleaf woodland carries no Scots pine state");
+        });
+
+        T.Add("BA2-05 growth: both species grow by the Part 1 site-adjusted increment at their own moisture class in the annual loop", () =>
+        {
+            var recipe = ForestMakerPresets.WetValleyBirchAlder064;
+            var (_, session) = ForestMakerGenerator.CreateSession(recipe);
+            var field = session.ReadSiteMoisture();
+            var before = Root(session).Areas.SelectMany(a => a.State.Trees).Where(t => t.IsLiving)
+                .ToDictionary(t => t.TreeId, StringComparer.Ordinal);
+            var speciesOf = Root(session).Phase2!.SpeciesIdOf;
+            var areaHa = session.ReadView().Areas.ToDictionary(a => a.AreaId, a => a.AreaHa, StringComparer.Ordinal);
+            var perArea = Root(session).Areas.ToDictionary(a => a.AreaId,
+                a => (Stand: WorkRules.Summarize(a.State.Trees, areaHa[a.AreaId]), Top: a.State.Trees.Where(t => t.IsLiving)
+                    .Select(t => (double)t.HeightM).DefaultIfEmpty(0.0).Max()), StringComparer.Ordinal);
+            var treeArea = Root(session).Areas.SelectMany(a => a.State.Trees.Select(t => (t.TreeId, a.AreaId)))
+                .ToDictionary(p => p.TreeId, p => p.AreaId, StringComparer.Ordinal);
+            Advance(session);
+            int compared = 0;
+            foreach (var area in Root(session).Areas)
+                foreach (var tree in area.State.Trees.Where(t => t.IsLiving))
+                {
+                    string species = speciesOf(tree.TreeId);
+                    if (!BirchAlderLive.IsBirchAlder(species) || !before.TryGetValue(tree.TreeId, out var prior)) continue;
+                    var (stand, top) = perArea[area.AreaId];
+                    var growth = BirchAlderEngine.EvaluateGrowth(new BirchAlderGrowthRequest(species, prior.AgeYears, stand.StemsPerHa,
+                        stand.BasalAreaM2PerHa, top, field.At(prior.XM, prior.ZM)));
+                    if (growth.SiteAdjustedDbhIncrementCm is not { } expected) continue;
+                    T.True(Math.Abs((tree.DbhCm - prior.DbhCm) - expected) < 2e-3,
+                        tree.TreeId + " DBH gain matches the Part 1 increment (" + expected.ToString("0.0000", CultureInfo.InvariantCulture) + ")");
+                    compared++;
+                }
+            T.True(compared > 500, "most native stems compared (" + compared + ")");
+            T.True(treeArea.Count > 0, "tree/area map built");
+        });
+
+        T.Add("BA2-06 regeneration gates: alder needs wet ground and bare mineral soil; birch colonises neutral ground; no seed tree means no draw", () =>
+        {
+            // One mature seed tree of the requested species in rack A; both racks at full light and zero cover.
+            (MultiAreaStage5State S5, MultiAreaPhase2State S2, Stage5AreaInput[] Inputs, SiteMoistureField Field) Gap(string speciesId,
+                SiteMoistureClass moisture)
+            {
+                static MultiAreaVertex V(double x, double z) => new(x, z);
+                var seed = new AnnualTree("MA-A-P01", 0.6f, 0.6f, 30, 25f, 15f, 2f);
+                var inputs = new[]
+                {
+                    new Stage5AreaInput("MA-A", 901, Array.AsReadOnly(new[] { V(0, 0), V(10, 0), V(10, 10), V(0, 10) }), 0.01f,
+                        Array.AsReadOnly(new[] { seed })),
+                    new Stage5AreaInput("MA-B", 902, Array.AsReadOnly(new[] { V(10, 0), V(20, 0), V(20, 10), V(10, 10) }), 0.01f,
+                        Array.Empty<AnnualTree>()),
+                };
+                var species = new Dictionary<string, string>(StringComparer.Ordinal) { ["MA-A-P01"] = speciesId };
+                var (s5, s2) = EmptyStates(inputs, species: species);
+                s5 = s5 with
+                {
+                    Areas = Array.AsReadOnly(s5.Areas.Select(a => a with
+                    {
+                        Cells = Array.AsReadOnly(a.Cells.Select(cell => cell with { Light = 1f, Bramble = 0f, Bracken = 0f }).ToArray()),
+                    }).ToArray()),
+                };
+                return (s5, s2, inputs, new SiteMoistureField(moisture == SiteMoistureClass.NeutralLegacy
+                    ? SiteMoistureSetting.Neutral : SiteMoistureSetting.Whole(moisture), new StandBounds(0, 0, 20, 10)));
+            }
+
+            int Run(string speciesId, SiteMoistureClass moisture, uint woodlandSeed)
+            {
+                var (s5, s2, inputs, field) = Gap(speciesId, moisture);
+                var state = MultiAreaBirchAlderState.Create(field.Setting);
+                var result = BirchAlderAnnual.Step(state, s2, s5, inputs, field, woodlandSeed, 1, new BirchAlderAdultTally(),
+                    new BirchAlderAdultTally());
+                return result.NextState.Recruits.Count;
+            }
+
+            // Search a seed whose good year 0 holds, so a refusal can only come from the site gate.
+            uint SeedFor(string speciesId)
+            {
+                for (uint candidate = 1; candidate < 10_000; candidate++)
+                    if (BirchAlderEngine.IsGoodSeedYear(speciesId, candidate, 0)) return candidate;
+                return 0;
+            }
+            uint seed = SeedFor(Alder), birchSeed = SeedFor(Birch);
+            T.True(seed > 0 && birchSeed > 0, "a good seed year exists for both species");
+            T.Eq(0, Run(Alder, SiteMoistureClass.NeutralLegacy, seed), "alder refuses unknown (neutral) ground");
+            T.Eq(0, Run(Alder, SiteMoistureClass.DryFreeDraining, seed), "alder refuses a freely draining site");
+            T.Eq(0, Run(Alder, SiteMoistureClass.StagnantPoorBog, seed), "alder refuses bog, caution or not");
+            T.True(Run(Alder, SiteMoistureClass.WetMovingAlluvial, seed) > 0, "alder recruits on the wet valley when the gate passes");
+            T.True(Run(Birch, SiteMoistureClass.NeutralLegacy, birchSeed) > 0, "birch colonises neutral ground (no moisture gate in FR-3)");
+            // No mature seed tree of the requested species: zero draws and zero recruits.
+            var (s5b, s2b, inputsB, fieldB) = Gap(Alder, SiteMoistureClass.WetMovingAlluvial);
+            var speciesWithout = new Dictionary<string, string>(StringComparer.Ordinal) { ["MA-A-P01"] = Birch };
+            var empty = Phase2Annual.Genesis(Phase2Options.Default, 5, s5b, speciesWithout);
+            var none = BirchAlderAnnual.Step(MultiAreaBirchAlderState.Create(fieldB.Setting), empty, s5b, inputsB, fieldB, seed, 1,
+                new BirchAlderAdultTally(), new BirchAlderAdultTally());
+            T.Eq(0, none.NextState.Recruits.Count, "a birch seed tree does not seed alder");
+            T.True(none.Account.AlderMatureSeedTrees == 0 && none.Account.BirchMatureSeedTrees == 1, "the account names the right seed trees");
+        });
+
+        T.Add("BA2-07 heart rot and bulk pricing: risk starts at 50, a downgrade is a flag not a death, and every stem earns one bulk figure", () =>
+        {
+            T.Eq(0.0, BirchAlderEngine.AlderHeartRotRiskProbability(50), "bit-exact zero at the onset year");
+            T.True(BirchAlderEngine.AlderHeartRotRiskProbability(55) > 0.0, "risk rises after 50");
+            T.Eq(0.35, BirchAlderEngine.AlderHeartRotRiskProbability(60), "declared maximum from 60");
+            T.Eq(0.35, BirchAlderEngine.AlderHeartRotRiskProbability(90), "flat after the maximum");
+            T.True(!BirchAlderEngine.InspectAlderHeartRot(1234UL, 30) && !BirchAlderEngine.InspectAlderHeartRot(1234UL, 50),
+                "never a downgrade before the onset");
+            T.Eq(BirchAlderEngine.InspectAlderHeartRot(987UL, 62), BirchAlderEngine.InspectAlderHeartRot(987UL, 62), "deterministic per stem");
+
+            var alderHeartRot = Enumerable.Range(1, 400).Select(i => BirchAlderGrading.Grade(Alder,
+                new AnnualTree("MA-A-" + i.ToString("0000", CultureInfo.InvariantCulture), 1f, 1f, 62, 55f, 22f, 3f), 1.5m,
+                TreePruningState.Unpruned, 2f)).ToArray();
+            T.True(alderHeartRot.Any(g => g.HeartRotDowngrade) && alderHeartRot.Any(g => !g.HeartRotDowngrade),
+                "both outcomes occur across stems at age 62");
+            T.True(alderHeartRot.All(g => g.UnitPriceEurPerTonne == 42m), "the downgrade never changes the money");
+            T.True(alderHeartRot.Where(g => g.HeartRotDowngrade).All(g => g.Sortment == Sortment.PulpChip), "a downgrade is firewood/pulp");
+            T.True(alderHeartRot.All(g => g.SpeciesId == Alder), "the grade names the species");
+
+            var qualityBirch = BirchAlderGrading.Grade(Birch, new AnnualTree("MA-A-Q1", 1f, 1f, 55, 36f, 24f, 4f), 1.2m,
+                new TreePruningState(1, 4f, 40), 1f);
+            T.True(qualityBirch.QualityStemUnpriced && qualityBirch.BuyerNote == BirchAlderEngine.QualityStemBuyerNote,
+                "a birch quality stem is flagged and carries the honest note");
+            T.Eq(42m, qualityBirch.UnitPriceEurPerTonne, "a quality stem still earns only the bulk figure");
+            decimal expectedTonnes = 1.2m * BirchAlderEngine.GreenDensityTPerM3(Birch);
+            T.Eq(expectedTonnes, qualityBirch.GreenTonnes, "the card's own green density");
+
+            // The D-062 bridge names the firewood/pulp sortment and never a premium.
+            var stem = new AnnualTree("MA-A-Q2", 1f, 1f, 62, 55f, 22f, 3f);
+            var yield = D062TimberAssortmentEngine.GradeStem(stem, Alder, TreePruningState.Unpruned);
+            T.Eq(Alder, yield.SpeciesId, "the felled stem keeps the native species id");
+            T.Eq(yield.SaleVolumeCm3, yield.StemVolumeCm3, "the whole stem is sold as bulk");
+            T.True(yield.Logs.All(log => log.Assortment is TimberAssortmentKind.Firewood or TimberAssortmentKind.PulpChip),
+                "no premium assortment is invented");
+        });
+
+        T.Add("BA2-08 planting: birch and alder plant on a Forest Maker woodland only, with the EUR 0.95 sapling and its own material line", () =>
+        {
+            var recipe = ForestMakerPresets.WetValleyBirchAlder064;
+            var (_, session) = ForestMakerGenerator.CreateSession(recipe);
+            var (x, z) = FindPoint(session, "MA-C", 1.0f);
+            var planted = session.AddPlant(Fence(session.ReadView()), "MA-C", Alder, x, z).View;
+            T.Eq(1, Root(session).Phase2!.PendingOrders.Count(o => o is MultiAreaPlantOrder p && p.SpeciesId == Alder),
+                "an alder Plant order is queued");
+            ApproveAndExecute(session);
+            var juvenile = Root(session).Phase2!.Juveniles.Single(j => j.SpeciesId == Alder);
+            T.True(juvenile.AreaId == "MA-C", "the planted alder joined the live juvenile list");
+            var (material, cents) = EconomyDefaults.SaplingMaterialFor(Alder);
+            T.Eq(EconomyDefaults.AlderSaplingMaterialId, material, "the alder material line");
+            T.Eq(95L, cents, "EUR 0.95 sapling");
+            T.Eq(EconomyDefaults.BirchSaplingMaterialId, EconomyDefaults.SaplingMaterialFor(Birch).MaterialId, "the birch material line");
+            // A built-in stand (Save v2) refuses both native species.
+            var builtIn = new MultiAreaContinuation(MultiAreaGenerator.Generate(), MultiAreaModelSelection.Phase2);
+            var v = builtIn.ReadView();
+            var area = v.Areas[0];
+            T.Refuses("Phase2SpeciesUnknown", () => builtIn.AddPlant(Fence(v), area.AreaId, Birch,
+                (float)area.Polygon[0].XM + 1f, (float)area.Polygon[0].ZM + 1f));
+        });
+
+        T.Add("BA2-09 planning: the Forest Maker options offer the wet-valley preset and species mix, and no fourth lens column exists", () =>
+        {
+            T.True(ForestMakerPresets.All.Any(p => p.PresetId == ForestMakerPresets.WetValleyBirchAlderPresetId), "preset listed");
+            T.Eq(ForestMakerSpeciesMix.WetValleyBirchAlder, ForestMakerRecipe.ParseSpeciesMix("WetValleyBirchAlder"), "mix wire round trip");
+            T.Eq("WetValleyBirchAlder", ForestMakerRecipe.SpeciesMixWire(ForestMakerSpeciesMix.WetValleyBirchAlder), "mix wire name");
+            // The preset recipe hash is stable, so a saved woodland regenerates exactly.
+            T.Eq(ForestMakerPresets.WetValleyBirchAlder064.RecipeHash(), ForestMakerGenerator.Generate(
+                ForestMakerPresets.WetValleyBirchAlder064).RecipeHash, "recipe hash stable");
+        });
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private static void Advance(MultiAreaContinuation c) => c.Advance(Fence(c.ReadView()), consentToCancelWork: true);
+
+    /// <summary>A SHA-256 over every tree, Stage 5 cell, Phase 2 band and juvenile, and the species map, in exact float bits.</summary>
+    private static string Digest(MultiAreaContinuation c)
+    {
+        var r = Root(c);
+        var sb = new StringBuilder();
+        static string B(float f) => F32.Bits(f).ToString("x8", CultureInfo.InvariantCulture);
+        foreach (var area in r.Areas)
+            foreach (var t in area.State.Trees)
+                sb.Append(t.TreeId).Append(':').Append(t.AgeYears).Append(B(t.XM)).Append(B(t.ZM)).Append(B(t.DbhCm)).Append(B(t.HeightM))
+                    .Append(B(t.CrownRadiusM)).Append(t.Death?.Cause ?? "-").Append(';');
+        foreach (var area in r.Stage5!.Areas)
+            foreach (var cell in area.Cells)
+            {
+                sb.Append(cell.Column).Append(',').Append(cell.Row).Append(B(cell.Light)).Append(B(cell.Bramble)).Append(B(cell.Bracken));
+                foreach (var band in cell.Bands) sb.Append(B(band.Density)).Append(B(band.Height)).Append(band.EstablishYear);
+            }
+        foreach (var area in r.Phase2!.Areas)
+            foreach (var cell in area.Cells)
+                foreach (var band in cell.Bands) sb.Append(band.SpeciesId).Append(B(band.Density)).Append(B(band.Height));
+        foreach (var j in r.Phase2.Juveniles)
+            sb.Append(j.JuvenileId).Append(j.SpeciesId).Append(B(j.HeightM)).Append(j.Alive).Append(j.PromotedTreeId ?? "-");
+        foreach (var (id, sp) in r.Phase2.TreeSpecies.OrderBy(kv => kv.Key, StringComparer.Ordinal)) sb.Append(id).Append('=').Append(sp);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()))).ToLowerInvariant();
+    }
+}

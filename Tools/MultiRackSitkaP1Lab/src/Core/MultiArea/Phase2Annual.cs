@@ -79,7 +79,8 @@ internal static class Phase2Annual
         var woodland = CrownModel.Woodland(inputs.SelectMany(area => area.Trees));
         var sitkaMast = Stage5Mast.ForYear(start5.MastSeed, yearAfter);
         var sitkaSources = Stage5SeedRain.Sources(woodland.Where(tree => BroadleafOf(tree.TreeId) is null &&
-            !ScotsPineLive.IsPine(speciesMap.GetValueOrDefault(tree.TreeId))), sitkaMast.Multiplier);
+            !ScotsPineLive.IsPine(speciesMap.GetValueOrDefault(tree.TreeId)) &&
+            !BirchAlderLive.IsBirchAlder(speciesMap.GetValueOrDefault(tree.TreeId))), sitkaMast.Multiplier);
         var broadleafMast = new Stage5MastState[2];
         var broadleafSources = new IReadOnlyList<Stage5SeedSource>[2];
         JaySeedRainResult? jay = null;

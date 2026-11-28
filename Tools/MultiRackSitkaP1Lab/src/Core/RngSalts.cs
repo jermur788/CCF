@@ -33,6 +33,13 @@ internal static class RngSalts
     internal const string ScotsPineRecruitment = "SCOTS-PINE-RECRUIT-";
     internal const string ScotsPineEstablishment = "SCOTS-PINE-ESTABLISH-";
 
+    // Downy birch / Common alder Part 2 live wiring (SPEC-multi-2d-birch-alder-v1, T-07): local-seed recruitment in an eligible
+    // gap cell (the species id is part of the key, so the two species never share a draw) and the first-year establishment of a
+    // planted broadleaf on a site whose establishment modifier is below 1. Neither is drawn without state, local seed or a good
+    // seed year, and the establishment draw is skipped on a neutral site.
+    internal const string BirchAlderRecruitment = "BIRCH-ALDER-RECRUIT-";
+    internal const string BirchAlderEstablishment = "BIRCH-ALDER-ESTABLISH-";
+
     /// <summary>
     /// The Part 1 good-seed-year salt (<c>ScotsPineEngine.IsGoodSeedYear</c>), registered here under its own name with its
     /// value unchanged so the Part 1 digest stays valid. The Part 1 module keeps its own private copy because its standalone
@@ -62,6 +69,8 @@ internal static class RngSalts
         ForestMaker,
         ScotsPineRecruitment,
         ScotsPineEstablishment,
+        BirchAlderRecruitment,
+        BirchAlderEstablishment,
         StormOccurs,
         StormSeverity,
         StormDirection,

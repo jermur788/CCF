@@ -12,7 +12,9 @@ internal sealed record ForestMakerLaneSummary(
     int SitkaCount,
     int OakCount,
     int BeechCount,
-    int ScotsPineCount = 0);
+    int ScotsPineCount = 0,
+    int BirchCount = 0,
+    int AlderCount = 0);
 
 /// <summary>Complete output of <see cref="ForestMakerGenerator.Generate"/>.</summary>
 internal sealed record ForestMakerResult(
@@ -24,10 +26,15 @@ internal sealed record ForestMakerResult(
     int TotalStems,
     double TotalAreaHa,
     IReadOnlyList<ForestMakerLaneSummary> Lanes,
-    IReadOnlyList<string>? ScotsPineTreeIds = null)
+    IReadOnlyList<string>? ScotsPineTreeIds = null,
+    IReadOnlyList<string>? BirchTreeIds = null,
+    IReadOnlyList<string>? AlderTreeIds = null)
 {
     /// <summary>True for a recipe whose site is the Dry Ridge &amp; Moist Slope two-zone map.</summary>
     internal bool IsTwoZone => Recipe.SpeciesMix == ForestMakerSpeciesMix.ScotsPineSitkaTwoZone;
+
+    /// <summary>True for a recipe whose site is the Wet Valley &amp; Slope two-zone map (Downy birch / Common alder Part 2).</summary>
+    internal bool IsWetValley => Recipe.SpeciesMix == ForestMakerSpeciesMix.WetValleyBirchAlder;
 
     /// <summary>
     /// The Scots pine / site-moisture genesis of this stand: the two-zone recipe always carries its own site and genesis pine;
@@ -42,10 +49,25 @@ internal sealed record ForestMakerResult(
                     "the Dry Ridge & Moist Slope woodland has its own two-zone site; a whole-woodland class cannot replace it");
             return new ScotsPineGenesis(SiteMoistureSetting.DryRidgeMoistSlope, ScotsPineTreeIds ?? Array.Empty<string>());
         }
+        if (IsWetValley) return null;
         if (chosen is null || chosen.IsNeutral) return null;
         if (chosen.Mode != SiteMoistureMode.Whole)
             throw new P1Refusal("SiteMoistureInvalid", "only the Dry Ridge & Moist Slope woodland uses the two-zone site");
         return new ScotsPineGenesis(chosen.RequireValid(), Array.Empty<string>());
+    }
+
+    /// <summary>
+    /// The Downy birch / Common alder genesis of this stand: only the wet-valley preset carries its own two-zone site and
+    /// species; every other recipe returns null, so no existing woodland gains native broadleaf state.
+    /// </summary>
+    internal BirchAlderGenesis? BirchAlderGenesisFor(SiteMoistureSetting? chosen)
+    {
+        if (!IsWetValley) return null;
+        if (chosen is not null && !chosen.IsNeutral && chosen != SiteMoistureSetting.WetValleyAndSlope)
+            throw new P1Refusal("SiteMoistureFixedByPreset",
+                "the Wet Valley & Slope woodland has its own two-zone site; a whole-woodland class cannot replace it");
+        return new BirchAlderGenesis(SiteMoistureSetting.WetValleyAndSlope, BirchTreeIds ?? Array.Empty<string>(),
+            AlderTreeIds ?? Array.Empty<string>());
     }
 }
 
@@ -116,6 +138,8 @@ internal static class ForestMakerGenerator
         var laneSummaries = new ForestMakerLaneSummary[recipe.LaneCount];
         var genesisSpecies = new Dictionary<string, string>(StringComparer.Ordinal);
         var scotsPineIds = new List<string>();
+        var birchIds = new List<string>();
+        var alderIds = new List<string>();
 
         for (int i = 0; i < recipe.LaneCount; i++)
         {
@@ -134,18 +158,19 @@ internal static class ForestMakerGenerator
 
             foreach (var candidate in selected)
             {
-                string speciesId = PickCohortSpecies(recipe, i, candidate.CellIndex, candidate.XMm);
+                string speciesId = PickCohortSpecies(recipe, i, candidate.CellIndex, candidate.XMm, candidate.YMm);
                 var (dbhMm, heightMm) = CohortStartingSize(recipe.Seed, i, candidate.CellIndex, recipe.StartAgeYears);
                 stems.Add(new PlacedStem(candidate.XMm, candidate.YMm, recipe.StartAgeYears, dbhMm, heightMm, speciesId));
             }
 
-            var (trees, sitkaCount, oakCount, beechCount, pineCount) = AssignIds(lane.AreaId, stems, genesisSpecies, scotsPineIds);
-            string stockingNote = BuildStockingNote(recipe, lane, sitkaCount, oakCount, beechCount, pineCount);
+            var (trees, sitkaCount, oakCount, beechCount, pineCount, birchCount, alderCount) =
+                AssignIds(lane.AreaId, stems, genesisSpecies, scotsPineIds, birchIds, alderIds);
+            string stockingNote = BuildStockingNote(recipe, lane, sitkaCount, oakCount, beechCount, pineCount, birchCount, alderCount);
 
             var areaDef = new MultiAreaDefinition(lane.AreaId, lane.Label, stockingNote, lane.Polygon, laneSeeds[i], trees);
             areas[i] = areaDef;
             laneSummaries[i] = new ForestMakerLaneSummary(lane.AreaId, lane.Label, areaDef.AreaHa, trees.Count, sitkaCount, oakCount, beechCount,
-                pineCount);
+                pineCount, birchCount, alderCount);
         }
 
         double totalAreaHa = areas.Sum(a => (double)a.AreaHa);
@@ -178,7 +203,9 @@ internal static class ForestMakerGenerator
             totalStems,
             totalAreaHa,
             Array.AsReadOnly(laneSummaries),
-            scotsPineIds.Count == 0 ? null : Array.AsReadOnly(scotsPineIds.Order(StringComparer.Ordinal).ToArray()));
+            scotsPineIds.Count == 0 ? null : Array.AsReadOnly(scotsPineIds.Order(StringComparer.Ordinal).ToArray()),
+            birchIds.Count == 0 ? null : Array.AsReadOnly(birchIds.Order(StringComparer.Ordinal).ToArray()),
+            alderIds.Count == 0 ? null : Array.AsReadOnly(alderIds.Order(StringComparer.Ordinal).ToArray()));
     }
 
     /// <summary>
@@ -203,7 +230,8 @@ internal static class ForestMakerGenerator
             selected.IsPhase2 ? generated.Options : null,
             economy,
             genesisRecipe: generated.Recipe,
-            scotsPine: selected.IsPhase2 ? generated.ScotsPineGenesisFor(siteMoisture) : null);
+            scotsPine: selected.IsPhase2 ? generated.ScotsPineGenesisFor(siteMoisture) : null,
+            birchAlder: selected.IsPhase2 ? generated.BirchAlderGenesisFor(siteMoisture) : null);
         return (generated, session);
     }
 
@@ -405,7 +433,12 @@ internal static class ForestMakerGenerator
     internal const int ScotsPineDryRidgePercent = 75;
     internal const int ScotsPineMoistSlopePercent = 25;
 
-    private static string PickCohortSpecies(ForestMakerRecipe recipe, int laneIndex, int cellIndex, long xMm)
+    // [Calibration] Wet-valley mix shares. The valley bottom leads with Common alder; the slope leads with Downy birch and keeps
+    // a Sitka spruce share, so the wet-site choice has a reference crop beside it. No pine, Oak or Beech in this mix.
+    internal const int AlderValleyPercent = 70;
+    internal const int BirchSlopePercent = 55;
+
+    private static string PickCohortSpecies(ForestMakerRecipe recipe, int laneIndex, int cellIndex, long xMm, long yMm)
     {
         if (recipe.SpeciesMix == ForestMakerSpeciesMix.ScotsPineSitkaTwoZone)
         {
@@ -413,6 +446,15 @@ internal static class ForestMakerGenerator
             int pinePercent = 2 * xMm < recipe.WidthMm ? ScotsPineDryRidgePercent : ScotsPineMoistSlopePercent;
             int draw = (int)(Next(recipe.Seed, laneIndex, cellIndex, 30) % 100UL);
             return draw < pinePercent ? ScotsPineLive.SpeciesId : Phase2Species.SitkaId;
+        }
+        if (recipe.SpeciesMix == ForestMakerSpeciesMix.WetValleyBirchAlder)
+        {
+            // Same midpoint rule as the Part 1 Wet Valley & Slope map: y below L/2 is the alluvial valley, the midpoint and
+            // above is the fresh moist mineral slope.
+            int draw = (int)(Next(recipe.Seed, laneIndex, cellIndex, 30) % 100UL);
+            if (2 * yMm < recipe.LengthMm)
+                return draw < AlderValleyPercent ? BirchAlderLive.AlderSpeciesId : BirchAlderLive.BirchSpeciesId;
+            return draw < BirchSlopePercent ? BirchAlderLive.BirchSpeciesId : Phase2Species.SitkaId;
         }
         if (recipe.SpeciesMix != ForestMakerSpeciesMix.CustomSplit)
             return Phase2Species.SitkaId;
@@ -469,8 +511,9 @@ internal static class ForestMakerGenerator
     }
 
     /// <summary>Rule 6: sort stems by (yMm, xMm) ascending and assign 4-digit ordinal IDs (<c>MA-A-0001</c>).</summary>
-    private static (IReadOnlyList<MultiAreaTreeDefinition> Trees, int Sitka, int Oak, int Beech, int Pine) AssignIds(
-        string areaId, List<PlacedStem> stems, Dictionary<string, string> genesisSpecies, List<string> scotsPineIds)
+    private static (IReadOnlyList<MultiAreaTreeDefinition> Trees, int Sitka, int Oak, int Beech, int Pine, int Birch, int Alder) AssignIds(
+        string areaId, List<PlacedStem> stems, Dictionary<string, string> genesisSpecies, List<string> scotsPineIds,
+        List<string> birchIds, List<string> alderIds)
     {
         stems.Sort((a, b) =>
         {
@@ -479,7 +522,7 @@ internal static class ForestMakerGenerator
         });
 
         var trees = new MultiAreaTreeDefinition[stems.Count];
-        int sitka = 0, oak = 0, beech = 0, pine = 0;
+        int sitka = 0, oak = 0, beech = 0, pine = 0, birch = 0, alder = 0;
 
         for (int i = 0; i < stems.Count; i++)
         {
@@ -503,13 +546,24 @@ internal static class ForestMakerGenerator
                 pine++;
                 scotsPineIds.Add(treeId);
             }
+            else if (BirchAlderLive.IsBirch(stem.SpeciesId))
+            {
+                // Genesis native broadleaves are listed apart on the same rule as pine.
+                birch++;
+                birchIds.Add(treeId);
+            }
+            else if (BirchAlderLive.IsAlder(stem.SpeciesId))
+            {
+                alder++;
+                alderIds.Add(treeId);
+            }
             else
             {
                 sitka++;
             }
         }
 
-        return (Array.AsReadOnly(trees), sitka, oak, beech, pine);
+        return (Array.AsReadOnly(trees), sitka, oak, beech, pine, birch, alder);
     }
 
     /// <summary>Rule 8: unique per-lane simulation seeds never equal to recipe.Seed.</summary>
@@ -521,14 +575,18 @@ internal static class ForestMakerGenerator
         return seeds;
     }
 
-    // The Scots pine count is appended only on the two-zone mix, so every existing stocking note and content hash is unchanged.
-    private static string BuildStockingNote(ForestMakerRecipe recipe, LaneBounds lane, int sitka, int oak, int beech, int pine) =>
+    // The Scots pine and native broadleaf counts are appended only on their own mixes, so every existing stocking note and
+    // content hash is unchanged.
+    private static string BuildStockingNote(ForestMakerRecipe recipe, LaneBounds lane, int sitka, int oak, int beech, int pine,
+        int birch, int alder) =>
         string.Create(CultureInfo.InvariantCulture,
             $"forest-maker v{recipe.GeneratorVersion} lane {lane.AreaId} ({lane.WidthMm}x{lane.LengthMm} mm): " +
             $"target {recipe.StemsPerHa}/ha, age {recipe.StartAgeYears}, {sitka} sitka, {oak} oak, {beech} beech") +
         (recipe.SpeciesMix == ForestMakerSpeciesMix.ScotsPineSitkaTwoZone
             ? string.Create(CultureInfo.InvariantCulture, $", {pine} scots pine")
-            : "");
+            : recipe.SpeciesMix == ForestMakerSpeciesMix.WetValleyBirchAlder
+                ? string.Create(CultureInfo.InvariantCulture, $", {birch} downy birch, {alder} common alder")
+                : "");
 
     // ---------------------------------------------------------------- pure integer math and SplitMix64
 
