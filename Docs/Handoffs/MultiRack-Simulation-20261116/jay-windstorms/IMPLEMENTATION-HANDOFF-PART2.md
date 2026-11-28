@@ -1,13 +1,53 @@
 # Jay Acorn Dispersal and 2D Windstorms, Part 2
 
 - **Task** MULTI-2D-JAY-WINDSTORMS-P2-20261128
-- **State** Implementation candidate for independent review
-- **Base** `135b8561b595219b1b54ac547c94ea8d1f371be2`
-- **Verified implementation candidate** `ed493eb76071cd6cb57f92c7d3d074a8b60b27cb`
-- **Branch** [feat/multi-2d-jay-windstorms-part2-v1](https://github.com/jermur788/CCF/tree/feat/multi-2d-jay-windstorms-part2-v1)
-- **Evidence** `/media/jer/Files/CCF/Verification/Multi-2D-JayWindstorms-Part2-20261128/`
+**State (D-030): repaired on the isolated branch; NOT merged to integration/2d-sim or main.**
 
-The branch tip adds this handoff in a documentation-only commit over the verified candidate. The external evidence has the exact remote branch tip and protected-ref receipt.
+- **Repair base** `75f781dc05543c3f61c7000eea8639c49bfcc094`
+- **Verified repair HEAD** `4b5a22dd247db845bbe8803bf01ba2e6a8dfb6d5`. The following commit records this handoff.
+- **Repair worker** Codex
+- **Candidate project-context commit** `62e39ec621e38a84030c08b35a171e297056c9ed`
+- **Original integration base** `135b8561b595219b1b54ac547c94ea8d1f371be2`
+- **Original implementation candidate** `ed493eb76071cd6cb57f92c7d3d074a8b60b27cb`
+- **Branch** [feat/multi-2d-jay-windstorms-part2-v1](https://github.com/jermur788/CCF/tree/feat/multi-2d-jay-windstorms-part2-v1)
+- **Original implementation evidence** `/media/jer/Files/CCF/Verification/Multi-2D-JayWindstorms-Part2-20261128/`
+
+## Independent review repair
+
+| Finding | Fix and evidence |
+|---|---|
+| F-1 | Spec §5.1 now records the annual pipeline slot amendment and its authority. The deviations section explains why the retired S0a table stays historical. |
+| F-2 | History current deadwood count and volume and the Scots pine deadwood readout omit extracted logs. JW-P2-02 verifies the count and exact volume removed from current History and retention of the recorded storm victims. |
+| F-3 | R4-01 validates existing stock before enumerating additions. A throwing iterator test covers both existing-stock refusals and the unchanged stock order. R4-02 explicitly throws `ArgumentNullException` for null exposure input. Both standalone tests pass. R1-07, R1-08 and R1-09 remain covered by the original implementation and review. |
+| F-4 | Six resealed Save v3 tamper cases exercise slot load and restore. They assert the intended refusal and confirm that no session is restored and the slot bytes stay unchanged. |
+| F-5 | A mixed Fell (Keep) and windthrow salvage (Sell) plan produces both disposition lines and one 250,000-cent contractor minimum. The Fell contributes retained volume and the salvage contributes all credited sale revenue. |
+| F-6–F-8 | The spec and deviations record the opening decay schedule, shared fallen-log bearing and History count convention. |
+| F-9 | Added the standalone Windows Edge/CDP runner and drove real /multi interactions at 1920×1080 and 1280×720. |
+
+## Repair verification
+
+The prepared Windows T3 worktree used WSL .NET SDK **8.0.134**, Linux Node **26.13.1**, Windows Node **26.13.1** and Microsoft Edge **158.0.4370.33**. The copied P0 reference triple matched anchor #8 without a rebuild.
+
+| Gate | Result |
+|---|---|
+| Solution, NaturalProcesses test project, Phase1Save test project and Ui builds | Each 0 warnings, 0 errors |
+| NaturalProcesses | 51 passed, 0 failed, including both R4 tests |
+| Core.Tests | 332 passed, 0 failed, including all six JW-P2 Core cases |
+| Phase1Save | 66 passed, 0 failed, including six tamper cases and the exact v2 golden shown below |
+| G3 | 9/9 exact with the existing gate's Python source-pin, runtime and P0 DLL checks |
+| Module graph | PASS. 17 reachable modules, acyclic, one module script tag |
+| UI smoke | 377 passed, 0 failed. Both lab-tree cleanliness checks passed |
+| Windows Edge at 1920×1080 | 27 passed, 0 failed |
+| Windows Edge at 1280×720 | 27 passed, 0 failed |
+| Path fence | PASS for the repair delta and original integration-base delta. The Phase 1 tree is `fe970e3f78362310821156de0d34bea990387aee` at all three revisions |
+
+The first Save run was 65/66 and the rerun was 66/66. The unchanged repair base also reproduced the existing NB1c failure (59/60). NB1c races two fixture files with different pre-encoded generations. The first Core run could not resolve Git objects through the Windows worktree pointer from WSL. Both Git-backed tests passed after pointing WSL Git at the same worktree's existing Git metadata.
+
+Run the browser gate from `Tools/MultiRackSitkaP1Lab` with `bash tests/jay-windstorms-part2-ui/run-jay-windstorms-edge.sh` after the WSL build. The seed 172, 40×40 m, two-lane woodland produces a windstorm with 12 victims and a good oak mast in Year 1. The grouped view was 267,594 bytes at each size. Both screens showed two workspace columns without horizontal overflow and the three live lens readouts. The captured Habitat map showed the logs pointing southeast. Edge measured a screen bearing of 129.306099° for a known F32 bearing of 129.306107°. A fresh UI process loaded the same Save v3 settings, grouped storm and mast History, deadwood IDs and orientation, exposure, and retained timber at each size. Each of the four browser phases had zero console errors and zero HTTP 4xx/5xx and closed Edge cleanly. All four UI processes exited 0 on SIGINT with empty stderr.
+
+Repair logs and G3 report are in `/tmp/ccf-jay-windstorms-repair.7G3XZRBW/`. Edge logs, measurements and PNG captures are in `C:/Users/hp/AppData/Local/Temp/ccf-jay-windstorms-edge.1fGPk6nd/`. The WSL test launches used an external per-process port filter so ephemeral binds excluded 33767, 43649 and 46593. Preliminary Edge runs exposed a JSON float representation difference, an asynchronous slot-list refresh and a Windows localhost relay startup race. The passing run used the corrected assertions and readiness wait.
+
+The repair is based on the original pinned lineage. `origin/integration/2d-sim` had independently advanced to `71cfb473cfcbf3af1e1fc3b8fe0ff2891b1e8ec5` before the repair. `origin/main` stayed at `bdeb6a324acaf4129c10fb0846faac8b64974360`.
 
 ## Implemented
 
@@ -22,7 +62,7 @@ The branch tip adds this handoff in a documentation-only commit over the verifie
 
 Part 2 uses the locked Part 1 formulas, stream IDs and refusal codes. The specification records the discrete-source debit, the clipped-ground-cell convention and the lossless bearing boundary. The recent-opening input uses the frozen Unity cap and half-life with the existing 2D lattice. The strictly frozen V2 payload carries windthrow deaths and temporary sequential deadwood IDs inside V3, and V3 restores the live IDs. The generation recipe hash still identifies the existing geometry and planting fields. Simulation options are restored onto the recipe through the V3 feature block.
 
-## Verification
+## Original implementation verification
 
 The commands ran from `/media/jer/ZX20/ccf-2d-lanes/CCF-Multi-2D-JayWindstorms-Part2-20261128/Tools/MultiRackSitkaP1Lab`. System `/usr/bin/dotnet` selected SDK **8.0.133**. Linux Node was **26.13.1**. The qualified ignored P0 DLL was present before the retry and matched SHA-256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3`.
 
@@ -125,9 +165,16 @@ Verbatim `git status --short` output after the candidate commits.
 ```text
 ```
 
-## Deviations and limits
+## Deviations from frozen contracts
 
-- **NOT TESTED** Edge/Windows was unavailable on this host. Native Chromium 156.0.8078.79 was the packet-authorized substitution.
-- **NOT TESTED** The full 2D browser gate, its self-test, Step 2 Edge harness, Unity and the P0 rebuild were outside the packet's verification diet.
-- **NOT TESTED** An enabled full-size or multi-decade woodland was outside the targeted browser fixture. The new salvage route uses the existing inspection-mode mutation guard, and a separate survey-mode salvage attempt was outside the browser run.
-- The next authorized action is the coordinator's independent review at the published branch head.
+- The independent review returned **NEEDS CHANGES** because the S0-06 pipeline order had changed without a written amendment. The repair records the authorization in [Jay and Windstorms §5.1](../../../../specs/multi-2d-jay-windstorms-v1/spec.md#51-part-2-persistence-and-model-boundaries). S0 §6.2 makes the Phase 3 slot provisional and frozen-contracts item 5 allows a reviewed spec to add a slot. The Part 2 order is `Windstorm, AdultGrowth, Deadwood, Regeneration, YearRecord, ReservedPhase2BYearEndSummary`. The provisional `ReservedPhase3DisturbanceStep` is removed and `WindstormStep` realizes that slot at index 0, before competition and growth. `WindstormStep` writes victims' fallen deadwood. `DeadwoodStep` skips windthrow deaths to avoid duplicates. With Storm Model 0, the step returns before any read or RNG draw and preserves the frozen anchors and Phase 1 behaviour.
+- `s0a-move-table.json` remains a historical S0a extraction fixture with `gateEnforce: false`. A forced run checks both `expectedSteps` and `reservedNoOpSteps` and requires the removed class to exist. Editing `expectedSteps` alone would leave a contradictory check. Updating both would change the original move-proof contract. The Part 2 order is recorded above and in the spec.
+- Felling openings enter at execution and are first read at full strength. Windthrow openings decay once in the storm step that creates them and are first read the following year at about 0.794 of their starting strength.
+- The fallen-log icon uses one shared blow-towards bearing per storm year. The east-pointing SVG symbol rotates by `bearing - 90` with north at map-up.
+- The History natural-death tree list excludes windthrow and reports those victims under the grouped storm. The canopy's cumulative natural-death count includes windthrow.
+
+## NOT TESTED
+
+- Full 2D gate, its self-test, the full Step 2 browser matrix, Unity, and P0 rebuild.
+- Enabled full-size or multi-decade woodland in Edge and a separate survey-mode salvage refusal probe.
+- Fresh independent review of the repair, post-integration qualification, and dashboard synchronization.

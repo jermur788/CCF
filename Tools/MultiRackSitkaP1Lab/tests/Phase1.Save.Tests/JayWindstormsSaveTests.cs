@@ -1,6 +1,8 @@
+using System.Security.Cryptography;
 using System.Text;
 using SitkaP1.Core;
 using SitkaP1.Core.NaturalProcesses;
+using SitkaP1.Core.Phase1;
 using SitkaP1.Core.Saves;
 
 namespace SitkaP1.Phase1Save.Tests;
@@ -13,7 +15,7 @@ internal static class JayWindstormsSaveTests
         return new(view.SessionId, view.Source, view.PlanStateRevision);
     }
 
-    internal static void Register()
+    internal static void Register(Func<string> newSlotDir)
     {
         T.Add("JW-P2-05: v3 options, storm bearing bits, deadwood glyph bearing, calm year and approved salvage draft survive reload", () =>
         {
@@ -61,5 +63,74 @@ internal static class JayWindstormsSaveTests
             var (loaded, _, _) = MultiAreaContinuation.RestoreFromV3(decoded);
             T.True(loaded.ReadCompositeUiSnapshot().Readout.JayWindstorms is null, "older save defaults off");
         });
+
+        const string jayOptions = """{"jayAcornDispersal":true,"nearbyOakWoodland":true,""";
+        const string off = """
+            {"jayAcornDispersal":false,"nearbyOakWoodland":false,"nearbyOakWoodlandEdge":"West","stormModel":0,"lastResolvedStormYear":null,"storms":[],"jayMastYears":[],"recentOpenings":[],"extractedDeadwoodIds":[],"pendingSalvage":[],"approvedSalvage":[]}
+            """;
+        var tamperCases = new (string Name, string Code, string Rule, Func<string, string, string?> Edit)[]
+        {
+            ("unknown member", "UnknownKey", "extra", (block, _) =>
+                Mut.ReplaceFirst(block, jayOptions, "{\"extra\":true," + jayOptions[1..])),
+            ("reordered members", "SaveNotCanonical", "jayWindstorms", (block, _) =>
+                Mut.ReplaceFirst(block, jayOptions, """{"nearbyOakWoodland":true,"jayAcornDispersal":true,""")),
+            ("wrong resolved year", "SaveInconsistent", "last resolved storm year", (block, _) =>
+                Mut.ReplaceFirst(block, "\"lastResolvedStormYear\":1", "\"lastResolvedStormYear\":0")),
+            ("missing block with windthrow deadwood", "SaveRequiredBlockMissing", "Windthrown stems", (_, _) => null),
+            ("non-windthrow extracted ID", "SaveInconsistent", "windthrow victim", (block, fellDeadwoodId) =>
+                Mut.ReplaceFirst(block, "\"extractedDeadwoodIds\":[]", $"\"extractedDeadwoodIds\":[\"{fellDeadwoodId}\"]")),
+            ("all-off block", "SaveInconsistent", "Omit the jayWindstorms block", (_, _) => off),
+        };
+        foreach (var test in tamperCases)
+        {
+            T.Add("JW-P2-05: refuses " + test.Name + " without restoring a session", () =>
+            {
+                var recipe = ForestMakerPresets.ByPresetId(ForestMakerPresets.PrimaryPresetId) with
+                {
+                    PresetId = null, Seed = 311, WidthM = 40, LengthM = 40, LaneCount = 2, StartAgeYears = 50, StemsPerHa = 900,
+                    JayWindstorms = new(true, true, OuterEdge.North, StormModelVersion.WindthrowV1),
+                };
+                var (_, session) = ForestMakerGenerator.CreateSession(recipe, MultiAreaModelSelection.Phase2WithEconomy);
+                var area = session.ReadView().Areas[0];
+                string fellId = area.Trees.First(tree => tree.IsLiving).TreeId;
+                session.AddPending(Fence(session), area.AreaId, fellId, "Leave a felled stem");
+                session.SetFellingDisposition(Fence(session), area.AreaId, fellId, FellingDisposition.LeaveAsDeadwood);
+                var plan = session.Approve(Fence(session)).View.Approved!;
+                session.Execute(Fence(session), plan.PlanId, plan.ExecutionKey);
+                session.Advance(Fence(session), false);
+                var deadwood = session.ReadCompositeUiSnapshot().Readout.Areas.SelectMany(a => a.Canopy.FallenDeadwood);
+                T.True(deadwood.Any(wood => wood.Cause == StormAdapter.WindthrowCause), "fixture includes windthrow");
+                string fellDeadwoodId = deadwood.Single(wood => wood.TreeId == fellId).DeadwoodId;
+                var (_, bytes) = session.CaptureSaveBytes(Fence(session), "Jay and storms", 1);
+                string block = SaveV3Codec.Decode(bytes).Envelope.Blocks[SaveV3Format.JayWindstormsBlockKey].CanonicalDataJson;
+                string BlockEntry(string data) => ",\"jayWindstorms\":{\"blockVersion\":1,\"data\":" + data + "}";
+                string? edited = test.Edit(block, fellDeadwoodId);
+                byte[] tampered = ResealV3(Mut.ReplaceFirst(Mut.Text(bytes), BlockEntry(block),
+                    edited is null ? "" : BlockEntry(edited)));
+
+                string dir = newSlotDir();
+                string file = Path.Combine(dir, "tampered" + Phase1SaveSlots.Extension);
+                File.WriteAllBytes(file, tampered);
+                var slots = new SaveV3Slots(new Phase1SaveSlots(dir));
+                MultiAreaContinuation? restored = null;
+                var refusal = T.Refuses(test.Code, () =>
+                {
+                    var decoded = slots.Load("tampered", v2Expectation: null);
+                    (restored, _, _) = MultiAreaContinuation.RestoreFromV3(decoded.V3!);
+                });
+                T.True(refusal.Message.Contains(test.Rule, StringComparison.Ordinal), "the intended validation rule refused");
+                T.True(restored is null, "no session was restored");
+                T.Bytes(tampered, File.ReadAllBytes(file), "refused load leaves the slot untouched");
+            });
+        }
+    }
+
+    private static byte[] ResealV3(string json)
+    {
+        int checksumStart = json.LastIndexOf(",\"checksum\":{", StringComparison.Ordinal);
+        string checksum = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json[..checksumStart]))).ToLowerInvariant();
+        const string valueKey = "\"value\":\"";
+        int valueStart = json.IndexOf(valueKey, checksumStart, StringComparison.Ordinal) + valueKey.Length;
+        return Encoding.UTF8.GetBytes(json[..valueStart] + checksum + json[(valueStart + checksum.Length)..]);
     }
 }

@@ -16,6 +16,14 @@ internal static class SalvageAccountingTests
     private static SalvageResult Apply(IReadOnlyList<SalvageOrder> orders, IReadOnlyList<string>? extracted = null, List<FallenDeadwoodRecord>? stock = null) =>
         SalvageAccounting.Apply(new SalvageRequest(stock ?? Stock(), extracted ?? Array.Empty<string>(), orders, Pricing));
 
+    private sealed class ThrowingAdditions : IReadOnlyList<FallenDeadwoodRecord>
+    {
+        public int Count => 1;
+        public FallenDeadwoodRecord this[int index] => throw new InvalidOperationException("Additions indexed");
+        public IEnumerator<FallenDeadwoodRecord> GetEnumerator() => throw new InvalidOperationException("Additions enumerated");
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     public static void Register()
     {
         TestRunner.Add(Suite, "JW-T40 no orders: nothing is salvaged automatically (default LeaveAsFallenDeadwood)", () =>
@@ -132,6 +140,27 @@ internal static class SalvageAccountingTests
             var ok = SalvageAccounting.MergeWindthrowDeadwood(Array.Empty<FallenDeadwoodRecord>(), new[] { "D1" }, new[] { d2 });
             TestRunner.True(ok.Refusal is null, "same extracted list with a clean stock merges");
             TestRunner.Eq("D2", string.Join(",", ok.Deadwood.Select(d => d.DeadwoodId)), "D1 never reappears");
+        });
+
+        TestRunner.Add(Suite, "R4-01 invalid stock is refused before enumerating additions", () =>
+        {
+            var stock = Stock();
+            var first = stock[0];
+            var duplicate = stock.Append(first).ToArray();
+            var emptyIds = Array.Empty<string>();
+            var additions = new ThrowingAdditions();
+            foreach (var (existing, extracted, code) in new[]
+            {
+                (stock.ToArray(), new[] { first.DeadwoodId }, NaturalProcessRefusalCode.DeadwoodAlreadyExtracted),
+                (duplicate, emptyIds, NaturalProcessRefusalCode.DuplicateDeadwoodId),
+            })
+            {
+                var result = SalvageAccounting.MergeWindthrowDeadwood(existing, extracted, additions);
+                TestRunner.Eq(code, result.Refusal!.Code, "existing-stock refusal");
+                TestRunner.True(existing.SequenceEqual(result.Deadwood), "stock is returned unchanged and in order");
+            }
+            Fixtures.Throws<InvalidOperationException>(() => SalvageAccounting.MergeWindthrowDeadwood(stock, emptyIds, additions),
+                "valid existing stock proceeds to additions");
         });
 
         TestRunner.Add(Suite, "JW-T49 pricing beyond the representable bound is refused atomically (no decimal overflow)", () =>

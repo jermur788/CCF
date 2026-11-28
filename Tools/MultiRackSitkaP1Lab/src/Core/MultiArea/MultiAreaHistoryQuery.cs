@@ -854,7 +854,8 @@ internal static class MultiAreaHistoryQuery
                 double v = 0.0;
                 foreach (var dw in s4.Deadwood)
                 {
-                    if (!string.Equals(dw.AreaId, area.AreaId, StringComparison.Ordinal)) continue;
+                    if (!string.Equals(dw.AreaId, area.AreaId, StringComparison.Ordinal) ||
+                        root.JayWindstorms?.ExtractedDeadwoodIds.Contains(dw.DeadwoodId) == true) continue;
                     c++;
                     v += dw.EstimatedVolumeM3;
                 }
