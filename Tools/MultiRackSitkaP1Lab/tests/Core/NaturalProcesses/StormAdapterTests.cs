@@ -9,6 +9,11 @@ internal static class StormAdapterTests
 
     public static void Register()
     {
+        TestRunner.Add(Suite, "R4-02 ExposureBands rejects a null tree sequence", () =>
+        {
+            Fixtures.Throws<ArgumentNullException>(() => StormAdapter.ExposureBands(null!), "null trees");
+        });
+
         TestRunner.Add(Suite, "JW-T20 StormModel 0 is storm-free with zero draws over 1000 years", () =>
         {
             var log = new List<string>();

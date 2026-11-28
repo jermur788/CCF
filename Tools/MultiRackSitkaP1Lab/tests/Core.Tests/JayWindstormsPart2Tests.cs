@@ -106,6 +106,8 @@ internal static class JayWindstormsPart2Tests
             var frame = session.ReadCompositeUiSnapshot();
             var targets = frame.Readout.Areas.SelectMany(area => area.Canopy.FallenDeadwood).Where(wood => wood.Cause == "windthrow").Take(2).ToArray();
             T.Eq(2, targets.Length, "fixture has at least two fallen stems");
+            var before = session.ReadHistoryYear(0);
+            var currentBefore = before.LaterObservedComparison;
             session.SetSalvage(Fence(session), targets[0].DeadwoodId, SalvageChoice.SellAndExtract);
             session.SetSalvage(Fence(session), targets[1].DeadwoodId, SalvageChoice.KeepForUse);
             T.Refuses("WorkPlanNotApproved", () => session.Execute(Fence(session), "fake-plan", "fake-key"));
@@ -125,12 +127,53 @@ internal static class JayWindstormsPart2Tests
             T.True(session.Execute(Fence(approved), plan.PlanId, plan.ExecutionKey).Execution!.Replayed, "retry only returns receipt");
             T.Refuses("DeadwoodAlreadyExtracted", () => session.SetSalvage(Fence(session), targets[0].DeadwoodId, SalvageChoice.SellAndExtract));
             T.Eq(2, session.ReadCompositeUiSnapshot().Readout.JayWindstorms!.ExtractedStems, "extracted once");
+            var after = session.ReadHistoryYear(0);
+            var currentAfter = after.LaterObservedComparison;
+            T.Eq(currentBefore.TotalCurrentDeadwoodCount - targets.Length, currentAfter.TotalCurrentDeadwoodCount,
+                "extracted logs drop out of current deadwood count");
+            double extractedVolume = targets.Sum(wood => (double)wood.EstimatedVolumeM3);
+            double volumeDrop = currentBefore.TotalCurrentDeadwoodVolumeM3!.Value - currentAfter.TotalCurrentDeadwoodVolumeM3!.Value;
+            T.True(Math.Abs(volumeDrop - extractedVolume) < 0.000001, "current volume drops by the volume of the extracted stems");
+            var stormBefore = before.AnnualOutcomeNextYear!.NaturalProcesses!.Storm!;
+            var stormAfter = after.AnnualOutcomeNextYear!.NaturalProcesses!.Storm!;
+            T.Eq(stormBefore.FallenStems, stormAfter.FallenStems, "historical storm still counts the extracted victims");
             T.Eq(new HistorySalvageSummary(1, 1), session.ReadHistoryYear(1).WindthrowSalvage!, "grouped history shows Sell and Keep");
             T.Eq(2, session.ReadHistoryIndex().Items.Single(item => item.Year == 1).ExecutedActionCounts.Salvage, "salvage-only work counts in the index");
             var saved = session.CaptureSaveBytes(Fence(session), "Storm and salvage", 1);
             var (loaded, _, _) = MultiAreaContinuation.RestoreFromV3(SaveV3Codec.Decode(saved.Bytes));
             T.Eq(2, loaded.ReadCompositeUiSnapshot().Readout.JayWindstorms!.ExtractedStems, "extraction guard survives save/load");
             T.Refuses("DeadwoodAlreadyExtracted", () => loaded.SetSalvage(Fence(loaded), targets[0].DeadwoodId, SalvageChoice.SellAndExtract));
+        });
+
+        T.Add("JW-P2-02: Fell for use and Sell salvage share one contractor minimum", () =>
+        {
+            var (_, session) = ForestMakerGenerator.CreateSession(Recipe(), MultiAreaModelSelection.Phase2WithEconomy);
+            session.Advance(Fence(session), false);
+            var frame = session.ReadCompositeUiSnapshot();
+            var salvage = frame.Readout.Areas.SelectMany(area => area.Canopy.FallenDeadwood).First(wood => wood.Cause == "windthrow");
+            var area = frame.View.Areas[0];
+            string fellId = area.Trees.First(tree => tree.IsLiving).TreeId;
+            session.AddPending(Fence(session), area.AreaId, fellId, "Retain the felled timber");
+            session.SetFellingDisposition(Fence(session), area.AreaId, fellId, FellingDisposition.KeepForUse);
+            session.SetSalvage(Fence(session), salvage.DeadwoodId, SalvageChoice.SellAndExtract);
+
+            var approved = session.Approve(Fence(session)).View;
+            var plan = approved.Approved!;
+            var settlement = session.Execute(Fence(approved), plan.PlanId, plan.ExecutionKey).Execution!.Settlement!;
+            var job = settlement.HarvestJob!;
+            T.Eq(250_000L, settlement.TotalExternalCostCents, "one contractor charge for both orders");
+            T.Eq(250_000L, job.TotalHarvestContractorCostCents, "the shared harvest job meets the minimum");
+            T.True(job.MinimumJobAdjustmentCents > 0, "the contractor floor is applied");
+            T.Eq(2, job.StemDispositions.Count, "one disposition line per stem");
+            var kept = job.StemDispositions.Single(line => line.TreeId == fellId);
+            var sold = job.StemDispositions.Single(line => line.TreeId == salvage.TreeId);
+            T.Eq(FellingDisposition.KeepForUse, kept.Disposition, "Fell is kept");
+            T.Eq(FellingDisposition.SellAndExtract, sold.Disposition, "salvage is sold");
+            T.Eq(0L, kept.CreditedTimberRevenueCents, "Fell earns no sale revenue");
+            T.Eq(0L, sold.RetainedTimberCm3, "sold salvage earns no retained timber");
+            T.True(kept.RetainedTimberCm3 > 0 && sold.CreditedTimberRevenueCents > 0, "each order yields its own credit");
+            T.Eq(kept.RetainedTimberCm3, job.RetainedTimber.RetainedTimberCm3, "all retained volume comes from Fell");
+            T.Eq(sold.CreditedTimberRevenueCents, settlement.TimberSaleRevenueCents, "all revenue comes from salvage");
         });
     }
 }
