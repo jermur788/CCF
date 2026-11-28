@@ -44,6 +44,16 @@ for (const entry of provenance.files) {
   check(actualSha === entry.sha256, `${entry.path} SHA-256 exact (${actualSha})`);
 }
 
+// CCF-authored files kept beside the bundle (repair cycle 7): listed separately, never hashed as upstream.
+const localFiles = Array.isArray(provenance.localFiles) ? provenance.localFiles : [];
+check(localFiles.length === 1 && localFiles[0].path === 'maplibre-gl-loader.mjs' && localFiles[0].upstream === false,
+  'provenance lists exactly one CCF-authored local file (maplibre-gl-loader.mjs, upstream=false)');
+for (const entry of localFiles) expectedFiles.add(entry.path);
+const loaderJs = readFileSync(join(vendorDir, 'maplibre-gl-loader.mjs'), 'utf8');
+const loaderImports = [...loaderJs.matchAll(/^\s*import\b.*$/gm)].map((m) => m[0].trim());
+check(JSON.stringify(loaderImports) === JSON.stringify(["import * as maplibregl from './maplibre-gl.mjs';"]) && !/\bimport\s*\(|\beval\s*\(|new\s+Function|blob:/.test(loaderJs),
+  `maplibre-gl-loader.mjs has exactly one static import (./maplibre-gl.mjs) and no dynamic import, eval, Function or blob (${JSON.stringify(loaderImports)})`);
+
 const dirEntries = readdirSync(vendorDir).sort();
 const unexpected = dirEntries.filter((name) => !expectedFiles.has(name));
 check(unexpected.length === 0, `no unexpected files in vendor dir (${dirEntries.join(', ')})`);

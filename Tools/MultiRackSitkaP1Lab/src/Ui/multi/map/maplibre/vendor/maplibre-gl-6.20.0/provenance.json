@@ -19,9 +19,12 @@
     "omitted": "package/dist/maplibre-gl-shared.mjs is 0 bytes and is not imported by maplibre-gl.mjs or maplibre-gl-worker.mjs, so it is not vendored. Dev bundles, source maps, type definitions and package.json are also not vendored."
   },
   "files": [
-    { "path": "maplibre-gl.mjs", "bytes": 1120720, "sha256": "3e7652abcc851c11130c2cf8420466a6406fa21005b7dead60c3cbd822daf5f9", "role": "ESM browser runtime (lazy dynamic import only)" },
+    { "path": "maplibre-gl.mjs", "bytes": 1120720, "sha256": "3e7652abcc851c11130c2cf8420466a6406fa21005b7dead60c3cbd822daf5f9", "role": "ESM browser runtime (loaded lazily, only through maplibre-gl-loader.mjs)" },
     { "path": "maplibre-gl-worker.mjs", "bytes": 556631, "sha256": "03106a5a6e0cff7d459d36f6ca0c3fdea15cfcacec85b5ad19370a49512de598", "role": "Same-origin ESM module worker (set with setWorkerUrl)" },
     { "path": "maplibre-gl.css", "bytes": 71596, "sha256": "a90798a1953017790e590f7e1bd35ff103a8a4263972cb47290b78adf86f8c20", "role": "MapLibre stylesheet (data: URI icons only)" },
     { "path": "LICENSE.txt", "bytes": 5984, "sha256": "ee5fc05a0677eaf69601d2c7db0d9ecd6cc27c3abc1d0733bc9ed34707cf8ef2", "role": "Upstream BSD-3-Clause licence and third-party notices" }
+  ],
+  "localFiles": [
+    { "path": "maplibre-gl-loader.mjs", "author": "CCF (repair cycle 7, 2026-11-28)", "upstream": false, "role": "Not part of the upstream package. A tiny same-origin module whose only import is the static `./maplibre-gl.mjs`; adapter.js appends it as an external <script type=\"module\"> on the first satellite frame, and it publishes the module namespace under Symbol.for('ccf.maplibre-gl.6.20.0'). Replaces the former dynamic module import, which the /multi module-graph gate forbids." }
   ]
 }

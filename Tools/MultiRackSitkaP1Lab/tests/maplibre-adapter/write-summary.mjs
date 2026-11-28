@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Builds the small committed summary.json from the three gate logs and the CDP report.
- * Usage: node write-summary.mjs <runDir> <summaryPath> <vendorRc> <geoRc> <cdpRc>
+ * Builds the small committed summary.json from the gate logs, the CDP report and the staging report.
+ * Usage: node write-summary.mjs <runDir> <summaryPath> <vendorRc> <geoRc> <cdpRc> [<stagingRc>]
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const [runDir, summaryPath, vendorRc, geoRc, cdpRc] = process.argv.slice(2);
+const [runDir, summaryPath, vendorRc, geoRc, cdpRc, stagingRc = '1'] = process.argv.slice(2);
 const read = (name) => (existsSync(join(runDir, name)) ? readFileSync(join(runDir, name), 'utf8') : '');
 const git = (...args) => { try { return execFileSync('git', args, { encoding: 'utf8' }).trim(); } catch { return null; } };
 
@@ -18,12 +18,20 @@ const cdp = cdpText ? JSON.parse(cdpText) : null;
 const status = (rc) => (Number(rc) === 0 ? 'PASS' : Number(rc) === 2 ? 'NOT TESTED' : 'FAIL');
 
 const summary = {
-  schemaVersion: 7, // v7 (repair cycle 6): counted self-test skips (selfTestsSkipped); v6 (repair cycle 5): per-attempt response accounting (browser request <-> its own server receipt); v5 B01-B31, exact-URL accounting; v4 Script-type worker startup evidence; v3 per-worker-target coverage
+  schemaVersion: 8, // v8 (repair cycle 7): B24 pairing by server write outcome, same-URL scenarios, B32 + integration staging; v7 (repair cycle 6): counted self-test skips (selfTestsSkipped); v6 (repair cycle 5): per-attempt response accounting (browser request <-> its own server receipt); v5 B01-B31, exact-URL accounting; v4 Script-type worker startup evidence; v3 per-worker-target coverage
   generatedUtc: new Date().toISOString(),
   testedCommit: git('rev-parse', 'HEAD'),
   testedTreeDirty: (git('status', '--porcelain', '--', 'Tools/MultiRackSitkaP1Lab/src/Ui/multi/map', 'Tools/MultiRackSitkaP1Lab/tests/maplibre-adapter') || '') !== '',
   durableEvidenceDir: runDir,
-  overall: [vendorRc, geoRc, cdpRc].every((rc) => Number(rc) === 0) ? 'PASS' : 'FAIL',
+  overall: [vendorRc, geoRc, cdpRc, stagingRc].every((rc) => Number(rc) === 0) ? 'PASS' : 'FAIL',
+  integrationStaging: (() => {
+    const t = read('04-integration-staging.json');
+    if (!t) return { status: 'FAIL', note: 'staging report missing' };
+    const r = JSON.parse(t);
+    return { status: status(stagingRc), part1Shape: r.part1Ok ? 'PASS' : 'FAIL', integration: r.integrated ? 'INTEGRATED' : 'PENDING (Part 2)',
+      mergeStatus: r.integrated ? 'integrated checkout' : 'DO NOT MERGE PART 1 ALONE', pendingRegistrations: r.pending.length,
+      pending: r.pending.map((x) => x.what + (x.detail ? ' - ' + x.detail : '')), problems: r.problems };
+  })(),
   vendorIntegrity: vendor
     ? { status: status(vendorRc), checksPassed: +vendor[1], checksFailed: +vendor[2], filesHashed: +vendor[3] }
     : { status: 'FAIL', note: 'summary line missing' },
@@ -58,11 +66,15 @@ const summary = {
       selfTestSkipReasons: Array.isArray(cdp.audit.selfTestsSkipped) ? cdp.audit.selfTestsSkipped : null,
       attemptAccounting: cdp.audit.attemptAccounting
         ? {
-          serverResponsesWithoutOwnBrowserRequest: cdp.audit.attemptAccounting.serverWithoutBrowser.length,
-          browserResponsesWithoutOwnServerResponse: cdp.audit.attemptAccounting.browserWithoutServer.length,
+          rule: cdp.audit.attemptAccounting.rule,
+          completedWritesWithoutOwnBrowserResponse: cdp.audit.attemptAccounting.serverWithoutBrowser.length,
+          browserResponsesWithoutOwnServerWrite: cdp.audit.attemptAccounting.browserWithoutServer.length,
+          pendingReceipts: cdp.audit.attemptAccounting.pendingReceipts.length,
+          abortedWritesUnmatched: cdp.audit.attemptAccounting.abortedUnmatched.length,
           orphanBrowserResponses: cdp.audit.attemptAccounting.orphanResponses.length,
-          abandonedReceipts: cdp.audit.attemptAccounting.abandonedReceipts.length,
-          mixedDuplicate: cdp.audit.attemptAccounting.mixedDuplicate,
+          canceled: cdp.audit.attemptAccounting.canceled,
+          sameUrlScenarios: cdp.audit.attemptAccounting.sameUrlScenarios,
+          abortedWriteSelfTest: cdp.audit.attemptAccounting.abortedWriteSelfTest,
         }
         : null,
       headerMismatches: cdp.audit.headerMismatches ? cdp.audit.headerMismatches.browser.length + cdp.audit.headerMismatches.server.length + cdp.audit.headerMismatches.node.length : null,

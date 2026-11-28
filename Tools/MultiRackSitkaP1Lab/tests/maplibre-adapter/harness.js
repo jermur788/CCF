@@ -5,7 +5,7 @@
  */
 
 import { MAP_RENDERER_METHODS, assertMapRenderer } from '/map/contract.js';
-import { createMapLibreAdapter, FALLBACK_COPY, LAYER_STACK } from '/map/maplibre/adapter.js';
+import { createMapLibreAdapter, FALLBACK_COPY, LAYER_STACK, loadVendoredMapLibre } from '/map/maplibre/adapter.js';
 import { verifyLayerStackOrder } from '/map/maplibre/layer-stack.js';
 import { createFixtureFrame, FIXTURE_FRAME_KEY, IMAGERY_MARGIN_RGB } from '/harness/fixture-80x80.mjs';
 
@@ -127,7 +127,7 @@ function create(mode = 'default', extra = {}) {
   if (mode === 'delayed-loader') {
     let release;
     const gate = new Promise((r) => { release = r; });
-    options.loadMapLibre = async () => { await gate; return import('/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl.mjs'); };
+    options.loadMapLibre = async () => { await gate; return loadVendoredMapLibre(); }; // the real loader, started late
     window.__CCF_RELEASE_LOADER__ = release;
   }
   adapter = createMapLibreAdapter(options);

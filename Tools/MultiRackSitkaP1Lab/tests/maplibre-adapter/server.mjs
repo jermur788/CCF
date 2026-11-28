@@ -14,6 +14,8 @@
  *                                     calls releaseHeld() (deterministic "slow imagery" for B22)
  *   /fixtures/abandoned-then-ok.txt   B24 mixed duplicate: the FIRST receipt of each exact request target
  *                                     is never answered (the client aborts it), every later one gets 200
+ *   /fixtures/same-url-ok.txt         B24 same-URL scenarios (repair cycle 7): always 200 "ok"; the driver
+ *                                     pauses request A in the browser (CDP Fetch) so it never reaches here
  *
  * requestLog records, for every response actually written, the CSP and Referrer-Policy values
  * the server sent, so the driver can check headers for requests the browser never reports
@@ -21,6 +23,15 @@
  * receiptLog records every request the server received, in arrival order, answered or not, with
  * its response status (null if none was ever written) and whether the client had closed the socket
  * first. B24 pairs each browser request with its own receipt (repair cycle 5).
+ *
+ * Repair cycle 7: each receipt also records the server-side WRITE OUTCOME, from the response's own
+ * events, never from browser timing:
+ *   'completed' - the response 'finish' event fired (status, headers and body fully handed to the
+ *                 socket) before any close; such a write must pair with its own browser response.
+ *   'aborted'   - the connection closed before 'finish' (abortKind 'before-response' when no status
+ *                 was ever written, 'after-write' when the write could not finish); only these may
+ *                 stay unmatched or pair with a canceled browser request.
+ *   'pending'   - neither yet (B24 treats any pending receipt at reconciliation as a failure).
  */
 
 import http from 'node:http';
@@ -76,11 +87,21 @@ export async function startHarnessServer() {
     // Every request the server receives gets a receipt (in arrival order), answered or not, so B24 can
     // tell a receipt the client abandoned before any response from a response that was written.
     const receipt = { seq: receiptLog.length + 1, method: req.method, url: req.url || '/', pathname, receivedAt: Date.now(),
-      clientPort: req.socket.remotePort, responseStatus: null, responseToClosedSocket: null, clientClosedBeforeResponse: false, clientClosedAfterResponse: false };
+      clientPort: req.socket.remotePort, responseStatus: null, responseToClosedSocket: null, clientClosedBeforeResponse: false, clientClosedAfterResponse: false,
+      outcome: 'pending', abortKind: null, finishedAt: null, closedAt: null };
     receiptLog.push(receipt);
+    res.on('finish', () => {
+      receipt.finishedAt = Date.now();
+      if (receipt.outcome === 'pending') receipt.outcome = 'completed';
+    });
     res.on('close', () => {
+      receipt.closedAt = Date.now();
+      if (res.writableFinished) return; // a normal close after a completed write
       if (receipt.responseStatus === null) receipt.clientClosedBeforeResponse = true;
-      else if (!res.writableFinished) receipt.clientClosedAfterResponse = true;
+      else receipt.clientClosedAfterResponse = true;
+      // Server-observed abort: the connection went away before this write could finish.
+      receipt.outcome = 'aborted';
+      receipt.abortKind = receipt.responseStatus === null ? 'before-response' : 'after-write';
     });
     const send = (status, type, body) => {
       res.writeHead(status, { 'Content-Type': type });
@@ -111,6 +132,7 @@ export async function startHarnessServer() {
       if (!abandonedOnce.has(receipt.url)) { abandonedOnce.add(receipt.url); return undefined; } // never answered
       return send(200, MIME['.txt'], 'ok');
     }
+    if (pathname === '/fixtures/same-url-ok.txt') return send(200, MIME['.txt'], 'ok');
     if (pathname === '/fixtures/corrupt-imagery.png') return send(200, MIME['.png'], corrupt);
     if (pathname === '/fixtures/not-an-image.png') return send(200, MIME['.txt'], 'imagery service unavailable');
     if (pathname === '/favicon.ico') return send(204, MIME['.txt'], '');

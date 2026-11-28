@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Strict-CSP, offline, headless-Chromium (CDP) matrix B01-B31 for the MapLibre Display Adapter.
+ * Strict-CSP, offline, headless-Chromium (CDP) matrix B01-B32 for the MapLibre Display Adapter.
  *
  * - Loopback static server (server.mjs) sends the exact strict CSP + Referrer-Policy on every response.
  * - Chromium uses SwiftShader WebGL (no --disable-gpu), --host-resolver-rules that fail every
@@ -10,25 +10,28 @@
  *   are audited too; audit setup failures fail the run.
  *
  * Usage: node drive-maplibre-cdp.mjs --out <evidence-dir>
- * Exit 0 only if all 31 cases pass and the audit has zero console errors, CSP violations,
+ * Exit 0 only if all 32 cases pass and the audit has zero console errors, CSP violations,
  * failed requests, non-loopback requests and audit setup failures. Exit 2 when WebGL2 is unavailable (NOT TESTED).
  *
- * B08, B20 and B24 are evaluated after every other case (B27-B31 run before them), so their header and audit checks
+ * B08, B20 and B24 are evaluated after every other case (B27-B32 run before them), so their header and audit checks
  * cover the whole run (results are reported in case-id order). B24 pairs every browser request with its
- * own server receipt (reconcileAttempts, repair cycle 5) and runs in-run withholding self-tests,
- * including a real same-URL mixed duplicate (one request aborted after receipt, one answered 200).
- * A self-test whose own fixture request was deliberately withheld (its CDP events absent, its receipt
- * never answered) is reported SKIPPED with a counted reason and does not fail the run (repair cycle 6);
- * any other self-test or audit setup gap still fails B24.
+ * own server receipt by the server's own write outcome (reconcileAttempts, repair cycle 7): a completed
+ * write must pair with its own browser response; a cancellation may claim only its own server-observed
+ * aborted write. In-run withholding self-tests cover three real same-URL scenarios (mixed duplicate;
+ * concurrent and sequential with request A paused before the server by CDP Fetch). A self-test whose own
+ * request A was deliberately withheld is reported SKIPPED with a counted reason and does not fail the run;
+ * any other self-test or audit setup gap still fails B24. B32 checks the integration staging contract.
  */
 
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
 import { REFERRER_POLICY, STRICT_CSP_HEADER, startHarnessServer } from './server.mjs';
 import { decodePngRgba, meanRgbInBox } from './synthetic-png.mjs';
+import { LAB_ROOT as STAGING_LAB, MANIFEST_PATH as STAGING_MANIFEST, runStaging } from './verify-staging.mjs';
+import { simulatePart2 } from './simulate-part2.mjs';
 
 const argv = process.argv.slice(2);
 const outIndex = argv.indexOf('--out');
@@ -39,7 +42,9 @@ const H = 720;
 const BG = [21, 37, 26]; // #15251a
 const IMG = [196, 168, 92]; // synthetic imagery margin colour
 const WORKER_PATH = '/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl-worker.mjs';
-const EXPECTED_CASES = 31;
+const LOADER_PATH = '/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl-loader.mjs';
+const MODULE_PATH = '/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl.mjs';
+const EXPECTED_CASES = 32;
 mkdirSync(evidenceDir, { recursive: true });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -337,31 +342,27 @@ export function exactKey(url) {
 }
 
 /**
- * B24 per-attempt response accounting (repair cycle 5; replaces the repair-cycle-4 per-URL tally).
+ * B24 per-attempt response accounting (repair cycle 7; replaces the cycle-5/6 time-window rule).
  * Every browser network request (page and worker sessions; cache hits excluded) is paired with ITS OWN
- * server receipt: same exact request target (path + query), received no earlier than the browser sent
- * it (RECEIPT_LEAD_MS tolerance for Date.now() truncation; measured gaps are about -0.2 to +15 ms) and,
- * for a canceled request, no later than its cancellation (CANCEL_LAG_MS tolerance). Pairing is in two
- * passes, each in browser send order:
- *   1. requests that got a response take the earliest eligible receipt whose response was delivered
- *      (open socket) with the same status (or, failing that, the earliest eligible one, to name it);
- *   2. canceled requests then take the earliest eligible receipt that was NOT delivered (no response,
- *      or a response written after the client closed), and only if there is none a delivered one.
- * So a cancellation is always paired with the attempt least able to cover a missing response. Then:
- *   - a browser response must pair with a receipt whose response was written to an open socket with
- *     the same status, otherwise "browser response without its own server response";
- *   - a canceled browser request explains only its own receipt: no response, a response written after
- *     the client closed (held imagery), or a response the browser abandoned (aborted mid-flight); it
- *     may also have no receipt at all (canceled before it reached the server);
- *   - every server-written response (open or closed socket) must have been paired with a browser
- *     request, otherwise "server response without its own browser request/response". A cancellation
- *     can therefore never stand in for another request's missing response, even at the same URL;
- *   - a receipt that never got any response and has no browser request is reported but allowed
- *     (an abandoned receipt is not a response);
- *   - the node-side 404 is the only server response with no browser counterpart.
+ * server receipt by exact request target (path + query) and send order, using the server's own WRITE
+ * OUTCOME for each receipt (server.mjs): 'completed' (the response 'finish' event fired before any
+ * close), 'aborted' (the connection closed before the write could finish; server-observed abort
+ * evidence) or 'pending'. Browser cancellation time is never used as an allowance.
+ *   1. Requests that got a response (send order) take the earliest unpaired receipt received no earlier
+ *      than they were sent (RECEIPT_LEAD_MS covers Date.now() truncation) whose COMPLETED write has the
+ *      same status; failing that, an ABORTED write with the same status (headers delivered, body cut).
+ *      With neither, the request is "browser response without its own server response".
+ *   2. Canceled requests then take the earliest such receipt whose write was ABORTED, and nothing else:
+ *      a cancellation can never claim a completed write. With none, the request is counted as canceled
+ *      before the server saw it (allowed; it claims no receipt).
+ *   3. Every COMPLETED write left unpaired fails: "completed server write without its own browser
+ *      response event" (seq, status and outcome named). An ABORTED write left unpaired is allowed and
+ *      counted (abortedUnmatched): the server saw that request and could not complete it. A PENDING
+ *      receipt fails.
+ *   The node-side 404 receipts (the driver's last requests) are the only receipts with no browser side.
  */
 export const RECEIPT_LEAD_MS = 5;
-export const CANCEL_LAG_MS = 20; // measured: receipts of canceled requests arrived 1.7-1500 ms BEFORE the cancellation
+export const receiptOutcome = (r) => (r.outcome === 'completed' || r.outcome === 'aborted' ? r.outcome : 'pending');
 export function reconcileAttempts({ receipts, nodeSide, browserRequests }) {
   const byKey = new Map();
   const at = (key) => {
@@ -380,46 +381,53 @@ export function reconcileAttempts({ receipts, nodeSide, browserRequests }) {
     if (q.responded && q.fromCache) { at(exactKey(q.url)).cached++; continue; }
     at(exactKey(q.url)).browser.push(q);
   }
-  const serverWithoutBrowser = [];
-  const browserWithoutServer = [];
-  const abandonedReceipts = [];
+  const serverWithoutBrowser = []; // completed writes with no browser response event of their own (failure)
+  const browserWithoutServer = []; // browser responses with no completed/aborted write of their own (failure)
+  const pendingReceipts = []; // neither completed nor aborted at reconciliation (failure)
+  const abortedUnmatched = []; // server-observed aborted writes with no browser request (allowed, counted)
   const tally = [];
   const gaps = []; // receipt time - browser send time for paired responded requests (diagnostic)
-  const describe = (r) => ({ seq: r.seq, status: r.responseStatus, closedSocket: Boolean(r.responseToClosedSocket) });
+  const describe = (r) => ({ seq: r.seq, status: r.responseStatus, outcome: receiptOutcome(r), abortKind: r.abortKind || null });
   for (const t of byKey.values()) {
     t.receipts.sort((a, b) => a.seq - b.seq);
     t.browser.sort((a, b) => a.wallTimeMs - b.wallTimeMs);
     const paired = new Set();
-    let canceledExplained = 0;
-    let canceledWithoutReceipt = 0;
-    const delivered = (r) => r.responseStatus !== null && !r.responseToClosedSocket;
-    const eligible = (q, latest) => t.receipts.filter((x) => !paired.has(x) && x.receivedAt >= q.wallTimeMs - RECEIPT_LEAD_MS && x.receivedAt <= latest);
+    let respondedOnAborted = 0;
+    let canceledOnAborted = 0;
+    let canceledBeforeServer = 0;
+    const eligible = (q) => t.receipts.filter((x) => !paired.has(x) && x.receivedAt >= q.wallTimeMs - RECEIPT_LEAD_MS);
     for (const q of t.browser.filter((x) => x.responded)) {
-      const pool = eligible(q, Infinity);
-      const r = pool.find((x) => delivered(x) && x.responseStatus === q.responseStatus) || pool[0];
-      if (r) { paired.add(r); gaps.push(r.receivedAt - q.wallTimeMs); }
-      if (!r) browserWithoutServer.push({ key: t.key, requestId: q.requestId, status: q.responseStatus, reason: 'no server receipt' });
-      else if (!delivered(r) || r.responseStatus !== q.responseStatus) {
-        browserWithoutServer.push({ key: t.key, requestId: q.requestId, status: q.responseStatus, receipt: describe(r), reason: 'its own receipt has no matching delivered response' });
+      const pool = eligible(q);
+      const r = pool.find((x) => receiptOutcome(x) === 'completed' && x.responseStatus === q.responseStatus)
+        || pool.find((x) => receiptOutcome(x) === 'aborted' && x.responseStatus === q.responseStatus);
+      if (r) {
+        paired.add(r);
+        gaps.push(r.receivedAt - q.wallTimeMs);
+        if (receiptOutcome(r) === 'aborted') respondedOnAborted++;
+      } else {
+        browserWithoutServer.push({ key: t.key, requestId: q.requestId, status: q.responseStatus,
+          reason: pool.length ? 'no completed or aborted server write with its status' : 'no server receipt', candidates: pool.map(describe) });
       }
     }
     for (const q of t.browser.filter((x) => !x.responded)) {
       if (!q.canceled) { browserWithoutServer.push({ key: t.key, requestId: q.requestId, reason: 'failed (not canceled)' }); continue; }
-      const pool = eligible(q, typeof q.endWallMs === 'number' ? q.endWallMs + CANCEL_LAG_MS : Infinity);
-      const r = pool.find((x) => !delivered(x)) || pool[0];
-      if (r) { paired.add(r); canceledExplained++; } else canceledWithoutReceipt++;
+      const r = eligible(q).find((x) => receiptOutcome(x) === 'aborted'); // never a completed write
+      if (r) { paired.add(r); canceledOnAborted++; } else canceledBeforeServer++;
     }
     for (const r of t.receipts) {
       if (paired.has(r)) continue;
-      if (r.responseStatus === null) abandonedReceipts.push({ key: t.key, seq: r.seq });
-      else serverWithoutBrowser.push({ key: t.key, ...describe(r) });
+      const outcome = receiptOutcome(r);
+      if (outcome === 'aborted') abortedUnmatched.push({ key: t.key, ...describe(r) });
+      else if (outcome === 'pending') pendingReceipts.push({ key: t.key, ...describe(r) });
+      else serverWithoutBrowser.push({ key: t.key, ...describe(r), reason: 'completed server write without its own browser response event' });
     }
-    tally.push({ key: t.key, receipts: t.receipts.length, responses: t.receipts.filter((r) => r.responseStatus !== null).length,
+    tally.push({ key: t.key, receipts: t.receipts.length,
+      completed: t.receipts.filter((r) => receiptOutcome(r) === 'completed').length, aborted: t.receipts.filter((r) => receiptOutcome(r) === 'aborted').length,
       browser: t.browser.length, responded: t.browser.filter((q) => q.responded).length, canceled: t.browser.filter((q) => q.canceled && !q.responded).length,
-      canceledExplained, canceledWithoutReceipt, cached: t.cached });
+      respondedOnAborted, canceledOnAborted, canceledBeforeServer, cached: t.cached });
   }
   const pairGapMs = gaps.length ? { min: Math.min(...gaps), max: Math.max(...gaps) } : null;
-  return { tally, serverWithoutBrowser, browserWithoutServer, abandonedReceipts, pairGapMs };
+  return { tally, serverWithoutBrowser, browserWithoutServer, pendingReceipts, abortedUnmatched, pairGapMs };
 }
 
 // ---- main -----------------------------------------------------------------------------------
@@ -516,7 +524,7 @@ async function main() {
       return { ok: true, version: gl.getParameter(gl.VERSION), renderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER) };
     })()`);
     if (!webgl.ok) {
-      console.log('NOT TESTED: WebGL2 is unavailable in this headless Chromium; B01-B31 not run.');
+      console.log('NOT TESTED: WebGL2 is unavailable in this headless Chromium; B01-B32 not run.');
       await finish(2);
       return;
     }
@@ -635,16 +643,26 @@ async function main() {
     record('B06', b06a.s === 'clean-woodland' && !b06a.hasMap && b06a.constructed === 0 && b06b.key === 'key-B' && b06b.frameKey === 'key-B' && b06b.constructed === 1,
       `stale delayed module load ignored (style=${b06a.s}, map=${b06a.hasMap}, constructed=${b06a.constructed}); back-to-back satellite frames -> shown frameKey=${b06b.key}, maps constructed=${b06b.constructed}`);
 
-    // B07 lazy module + same-origin module worker under strict CSP
+    // B07 lazy module (external loader script, repair cycle 7) + same-origin module worker under strict CSP
     const expectedWorker = srv.baseUrl + WORKER_PATH;
     const ok200 = (suffix) => srv.requestLog.some((r) => r.pathname.endsWith(suffix) && r.status === 200);
     const workerUrls = audit.workers.map((w) => w.url);
     const b07 = await evaluate(`(() => { const h = window.__CCF_HARNESS__; const k = h.diagnostics().map((d) => d.kind);
-      return { workerUrl: h.debug().workerUrl, setBeforeMap: k.indexOf('worker-url-set') >= 0 && k.indexOf('worker-url-set') < k.indexOf('map-constructed'), pageCsp: h.cspViolations().length }; })()`);
-    record('B07', ok200('/maplibre-gl.mjs') && ok200('/maplibre-gl-worker.mjs') && ok200('/maplibre-gl.css') && workerUrls.length > 0
+      const scripts = [...document.querySelectorAll('script')].map((el) => ({ type: el.type, src: el.src, inline: !el.src && el.textContent.trim() !== '', loader: el.hasAttribute('data-ccf-maplibre-loader') }));
+      return { workerUrl: h.debug().workerUrl, setBeforeMap: k.indexOf('worker-url-set') >= 0 && k.indexOf('worker-url-set') < k.indexOf('map-constructed'), pageCsp: h.cspViolations().length, scripts }; })()`);
+    // In this session (B06 ran first) the loader and the module must each have been fetched once, from the
+    // same origin, the loader first; the page holds exactly one loader <script type="module"> and no inline script.
+    const firstReceipt = (path) => srv.receiptLog.slice().filter((r) => r.pathname === path)[0];
+    const loaderR07 = firstReceipt(LOADER_PATH);
+    const moduleR07 = firstReceipt(MODULE_PATH);
+    const loaderEls07 = b07.scripts.filter((x) => x.loader);
+    const loaderOk07 = Boolean(loaderR07 && moduleR07) && loaderR07.seq < moduleR07.seq && receiptOutcome(loaderR07) === 'completed' && receiptOutcome(moduleR07) === 'completed'
+      && srv.receiptLog.filter((r) => r.pathname === LOADER_PATH).length === 1 && srv.receiptLog.filter((r) => r.pathname === MODULE_PATH).length === 1
+      && loaderEls07.length === 1 && loaderEls07[0].type === 'module' && loaderEls07[0].src === srv.baseUrl + LOADER_PATH && b07.scripts.every((x) => !x.inline && !/^(blob|data):/.test(x.src));
+    record('B07', ok200('/maplibre-gl-loader.mjs') && ok200('/maplibre-gl.mjs') && ok200('/maplibre-gl-worker.mjs') && ok200('/maplibre-gl.css') && loaderOk07 && workerUrls.length > 0
       && workerUrls.every((u) => u === expectedWorker) && b07.workerUrl === expectedWorker && b07.setBeforeMap && b07.pageCsp === 0
       && audit.cspViolations.length === 0 && audit.consoleErrors.length === 0,
-      `module/worker/css 200 after switch; worker targets=${workerUrls.length} all at ${WORKER_PATH} (no blob/data); getWorkerUrl matches; setWorkerUrl before new Map=${b07.setBeforeMap}; CSP violations=${audit.cspViolations.length + b07.pageCsp}; console errors=${audit.consoleErrors.length}`);
+      `loader/module/worker/css 200 after switch; loader script then module (receipts #${loaderR07 ? loaderR07.seq : '?'} then #${moduleR07 ? moduleR07.seq : '?'}, each fetched once, same origin) via ${loaderEls07.length} external <script type="${loaderEls07[0] ? loaderEls07[0].type : '?'}"> (${loaderEls07[0] ? loaderEls07[0].src.replace(srv.baseUrl, '') : 'none'}); page scripts=${b07.scripts.length}, inline/blob/data=${b07.scripts.filter((x) => x.inline || /^(blob|data):/.test(x.src)).length}; worker targets=${workerUrls.length} all at ${WORKER_PATH} (no blob/data); getWorkerUrl matches; setWorkerUrl before new Map=${b07.setBeforeMap}; CSP violations=${audit.cspViolations.length + b07.pageCsp}; console errors=${audit.consoleErrors.length}`);
 
     // B08 is evaluated at the very end of the run (after B31) so it covers every response.
 
@@ -786,7 +804,9 @@ async function main() {
     await evaluate(`(() => { const h = window.__CCF_HARNESS__; h.create('no-webgl'); h.render(); ${SELECT}; h.render({ mapStyle: 'satellite' }); })()`);
     await frames();
     await checkDisplay('WebGL unavailable (no vendor request)', vendorRequests(mark.log).length === 0);
-    await evaluate(`(() => { const h = window.__CCF_HARNESS__; h.create('module-fail'); h.render(); ${SELECT}; h.render({ mapStyle: 'satellite' }); })()`);
+    // No imagery here (repair cycle 7): an imagery probe started in the same task would be aborted mid-flight by
+    // the display failure, leaving a completed server write with no browser response (B24 rightly fails that).
+    await evaluate(`(() => { const h = window.__CCF_HARNESS__; h.create('module-fail'); h.render(); ${SELECT}; h.render({ mapStyle: 'satellite', imagery: null }); })()`);
     await waitFor(`document.querySelector('.ccf-ml-root').getAttribute('data-fallback') === 'display-unavailable'`, 'module failure fallback');
     await checkDisplay('module import failure');
     mark = await freshPage();
@@ -1481,20 +1501,111 @@ async function main() {
       + `after the overdue timer: ${s31b.fallback}, reason=${probe31b && probe31b.reason}; same URL again: refetches=${sameRefetch31}, new decodes=${heldAfter31 - heldBefore31} [${phaseB31 ? 'ok' : 'FAIL'}]; `
       + `same-instance remount: overdue URL -> ${s31r.fallback} "${s31r.notice}" (cached reason ${probeR31 && probeR31.reason}, aborted ${probeR31 && probeR31.aborted}), timely URL -> ${s31e.fallback} (cached reason ${probeCtlR31 && probeCtlR31.reason}), refetches=${remountRefetch31}, raster=${JSON.stringify(layersR31) !== NO_RASTER}, maps constructed=${mapsAfterRemount31} [${phaseR31 ? 'ok' : 'FAIL'}]`);
 
+    // B32 integration staging (repair cycle 7): Part 1 modules are gate-shaped, the staging manifest covers
+    // every module exactly once, and the Part 2 registrations are reported PENDING (direct merge not
+    // authorised). In-run sensitivity on disposable temp copies: a dynamic import, a re-export, a CR byte or
+    // a manifest missing one module must each fail, and the manifest applied to a temp copy of this checkout's
+    // shell files (simulate-part2.mjs) must make the candidate check report INTEGRATED.
+    const b32 = runStaging();
+    const b32Tmp = mkdtempSync(join(tmpdir(), 'ccf-ml-b32-'));
+    const b32Mutant = (label, mutate) => {
+      const multi = join(b32Tmp, label, 'multi');
+      mkdirSync(join(multi, 'map'), { recursive: true });
+      cpSync(join(STAGING_LAB, 'src/Ui/multi/map/maplibre'), join(multi, 'map/maplibre'), { recursive: true });
+      const opts = mutate(multi) || {};
+      const r = runStaging({ multiRoot: multi, ...opts });
+      return { label, failed: !r.part1Ok, first: r.problems[0] || 'none' };
+    };
+    const appendTo = (multi, file, text) => writeFileSync(join(multi, 'map/maplibre', file), readFileSync(join(multi, 'map/maplibre', file), 'utf8') + text);
+    const b32Sens = [
+      b32Mutant('dynamic-import', (m) => appendTo(m, 'clean-woodland.js', "export const lateLoad = () => import('./layer-stack.js');\n")),
+      b32Mutant('re-export', (m) => appendTo(m, 'layer-stack.js', "export { focusBox } from './frame-projector.js';\n")),
+      b32Mutant('cr-byte', (m) => appendTo(m, 'geo-anchor.js', '// windows line\r\n')),
+      b32Mutant('manifest-missing-module', (m) => {
+        const manifest = JSON.parse(readFileSync(STAGING_MANIFEST, 'utf8'));
+        manifest.modules = manifest.modules.filter((x) => x.file !== 'map/maplibre/clean-woodland.js');
+        const p = join(m, '..', 'manifest.json');
+        writeFileSync(p, JSON.stringify(manifest));
+        return { manifestPath: p };
+      }),
+    ];
+    const b32SimLab = join(b32Tmp, 'candidate');
+    mkdirSync(b32SimLab);
+    cpSync(join(STAGING_LAB, 'src/Ui'), join(b32SimLab, 'src/Ui'), { recursive: true, filter: (src) => !/[\\/](bin|obj)$/.test(src) });
+    simulatePart2(b32SimLab);
+    const b32Sim = runStaging({ candidateLab: b32SimLab });
+    rmSync(b32Tmp, { recursive: true, force: true });
+    const b32PendingKinds = b32.pending.reduce((acc, x) => ({ ...acc, [x.kind]: (acc[x.kind] || 0) + 1 }), {});
+    record('B32', b32.ok && b32.part1Ok && !b32.integrated && b32.pending.length > 0 && b32.modules.length === 7
+      && JSON.stringify([...b32.manifestModules].sort()) === JSON.stringify([...b32.modules].sort())
+      && b32Sens.every((x) => x.failed) && b32Sim.ok && b32Sim.integrated,
+      `Part 1 shape: ${b32.modules.length} .js modules under map/maplibre pass the module-graph gate rules (no dynamic import, re-export, CR/BOM, non-.js or escaping specifiers) and integration-staging.json lists each exactly once [${b32.part1Ok ? 'ok' : 'FAIL: ' + b32.problems.join('; ')}]; `
+      + `DIRECT MERGE NOT AUTHORISED: ${b32.pending.length} Part 2 registration(s) pending on this branch ${JSON.stringify(b32PendingKinds)} (module routes, embedded resources, static assets, main.js import edge, adapter.css link, CSP img-src); `
+      + `sensitivity on temp copies: ${b32Sens.map((x) => `${x.label} -> ${x.failed ? 'fails' : 'NOT DETECTED'} (${x.first})`).join('; ')}; `
+      + `manifest applied to a temp copy of this checkout's shell (simulate-part2.mjs) -> candidate ${b32Sim.integrated ? 'INTEGRATED' : 'NOT INTEGRATED: ' + b32Sim.problems.slice(0, 3).join('; ')}, pending=${b32Sim.pending.length}`);
+
     // ===== Whole-run checks (B08, B20 audit, B24) ===============================================
     await freshPage();
     await sleep(300);
-    // B24 mixed duplicate (repair cycle 5, the reviewer's reproduction, done for real): request A to an
-    // exact URL is aborted after the server received it (the server never answers A); request B to the
-    // SAME exact URL then gets 200. B24's self-tests withhold B's CDP events (must fail, naming the URL
-    // and B's response) and A's (must not fail).
+    // B24 scenario 1, mixed duplicate (repair cycle 5): request A to an exact URL reaches the server, which
+    // never answers it; the client aborts A, so the server itself observes an ABORTED write (connection
+    // closed before any response). Request B to the SAME exact URL then gets a completed 200.
     const MIXED_URL = '/fixtures/abandoned-then-ok.txt?b24-mixed-duplicate';
     const mixedReceipts = () => srv.receiptLog.filter((r) => r.url === MIXED_URL);
     await evaluate(`(() => { window.__B24A__ = new AbortController(); window.__B24A_RESULT__ = fetch(${JSON.stringify(MIXED_URL)}, { signal: window.__B24A__.signal, cache: 'no-store' }).then(() => 'responded', (e) => e.name); return true; })()`);
     for (let end = Date.now() + 5000; mixedReceipts().length < 1 && Date.now() < end;) await sleep(20);
     const mixedRun = await evaluate(`(async () => { window.__B24A__.abort(); const a = await window.__B24A_RESULT__;
       const r = await fetch(${JSON.stringify(MIXED_URL)}, { cache: 'no-store' }); return { a, status: r.status, body: await r.text() }; })()`);
-    for (let end = Date.now() + 2000; !(mixedReceipts()[0] && mixedReceipts()[0].clientClosedBeforeResponse) && Date.now() < end;) await sleep(20);
+    for (let end = Date.now() + 2000; !(mixedReceipts()[0] && receiptOutcome(mixedReceipts()[0]) === 'aborted') && Date.now() < end;) await sleep(20);
+    // B24 scenarios 2 and 3 (repair cycle 7, the sixth review's reproductions, done for real). Request A is
+    // paused INSIDE the browser by CDP Fetch interception, so it never reaches the server; request B to the
+    // SAME exact URL is let through and gets a completed 200; A is canceled. Concurrent: B is sent ~65 ms
+    // after A is paused and A is canceled after B's 200. Sequential: A is canceled first, then B is sent.
+    // Either way the server's ONLY receipt for the URL is B's completed write, which A's cancellation must
+    // never be allowed to claim.
+    const CONC_URL = '/fixtures/same-url-ok.txt?b24-concurrent';
+    const SEQ_URL = '/fixtures/same-url-ok.txt?b24-sequential';
+    const sameUrlReceipts = (url) => srv.receiptLog.filter((r) => r.url === url);
+    const pausedEvents = [];
+    cdp.listeners.push((msg) => { if (msg.method === 'Fetch.requestPaused') pausedEvents.push({ ...msg.params, pausedAt: Date.now() }); });
+    const pausedFor = async (url, n) => {
+      for (let end = Date.now() + 5000; Date.now() < end; await sleep(10)) {
+        const list = pausedEvents.filter((e) => exactKey(e.request.url) === url);
+        if (list.length >= n) return list;
+      }
+      throw new Error(`B24 same-URL scenario: request ${n} to ${url} was never paused`);
+    };
+    // Bounded wait for A's own loadingFailed; it is absent when a mutation withholds A's CDP events.
+    const canceledSeen = async (networkId) => {
+      for (let end = Date.now() + 2000; Date.now() < end; await sleep(10)) if (audit.requests.get('page|' + networkId)?.failed) return true;
+      return false;
+    };
+    const startCancelable = (name, url) => evaluate(`(() => { window.${name} = new AbortController(); window.${name}_RESULT = fetch(${JSON.stringify(url)}, { signal: window.${name}.signal, cache: 'no-store' }).then(() => 'responded', (e) => e.name); return true; })()`);
+    const startPlain = (name, url) => evaluate(`(() => { window.${name}_RESULT = fetch(${JSON.stringify(url)}, { cache: 'no-store' }).then(async (r) => ({ status: r.status, body: await r.text() }), (e) => ({ error: e.name })); return true; })()`);
+    const cancel = (name) => evaluate(`(async () => { window.${name}.abort(); return window.${name}_RESULT; })()`);
+    await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/fixtures/same-url-ok.txt?b24-*', requestStage: 'Request' }] });
+    // Concurrent: A paused before the server, B sent ~65 ms later and answered, then A canceled.
+    await startCancelable('__B24C_A', CONC_URL);
+    const concPausedA = (await pausedFor(CONC_URL, 1))[0];
+    await sleep(65);
+    await startPlain('__B24C_B', CONC_URL);
+    const concPausedB = (await pausedFor(CONC_URL, 2))[1];
+    await cdp.send('Fetch.continueRequest', { requestId: concPausedB.requestId });
+    const concB = await evaluate('window.__B24C_B_RESULT');
+    const concA = await cancel('__B24C_A');
+    const concASeen = await canceledSeen(concPausedA.networkId);
+    // Sequential: A paused before the server and canceled; only then is B sent and answered.
+    await startCancelable('__B24S_A', SEQ_URL);
+    const seqPausedA = (await pausedFor(SEQ_URL, 1))[0];
+    const seqA = await cancel('__B24S_A');
+    const seqASeen = await canceledSeen(seqPausedA.networkId);
+    const seqBSentAt = Date.now();
+    await startPlain('__B24S_B', SEQ_URL);
+    const seqPausedB = (await pausedFor(SEQ_URL, 2))[1];
+    await cdp.send('Fetch.continueRequest', { requestId: seqPausedB.requestId });
+    const seqB = await evaluate('window.__B24S_B_RESULT');
+    await cdp.send('Fetch.disable');
+    await sleep(100);
     const direct404 = await fetch(srv.baseUrl + '/no-such-file');
     const nodeResponses = [{ path: '/no-such-file', url: '/no-such-file', status: direct404.status, session: 'node', csp: direct404.headers.get('content-security-policy'), referrer: direct404.headers.get('referrer-policy') }];
     await direct404.arrayBuffer();
@@ -1514,38 +1625,38 @@ async function main() {
 
     record('B20', b20.writes === 0 && b20.local === 0 && b20.session === 0 && b20.cookie === '' && b20.guardrail && b20.pageCsp === 0
       && reloadStyle === 'clean-woodland' && reloadVendor === 0 && reloadWorkers === 0 && auditClean,
-      `storage writes=${b20.writes}, local/session items=${b20.local}/${b20.session}, cookies="${b20.cookie}", no [C]/[E]/disclaimers=${b20.guardrail}; fresh load style=${reloadStyle}, vendor requests=${reloadVendor}, workers=${reloadWorkers}; whole run (B01-B31): console errors=${audit.consoleErrors.length}, CSP violations=${audit.cspViolations.length}, failed requests=${audit.failedRequests.length}, non-loopback=${audit.nonLoopbackRequests.length}, audit setup failures=${audit.setupFailures.length}, unanswered requests=${unanswered.length}`);
+      `storage writes=${b20.writes}, local/session items=${b20.local}/${b20.session}, cookies="${b20.cookie}", no [C]/[E]/disclaimers=${b20.guardrail}; fresh load style=${reloadStyle}, vendor requests=${reloadVendor}, workers=${reloadWorkers}; whole run (B01-B32): console errors=${audit.consoleErrors.length}, CSP violations=${audit.cspViolations.length}, failed requests=${audit.failedRequests.length}, non-loopback=${audit.nonLoopbackRequests.length}, audit setup failures=${audit.setupFailures.length}, unanswered requests=${unanswered.length}`);
 
     // B24 the header gate covers every kind of response and is sensitive to a single late loss
     const browserPaths = new Set(browserResponses.map((r) => r.path));
     const requiredBrowser = ['/harness.html', '/harness/harness.js', '/harness/fixture-80x80.mjs', '/map/contract.js', '/map/maplibre/adapter.js', '/map/maplibre/adapter.css',
-      '/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl.mjs', WORKER_PATH, '/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl.css',
-      '/fixtures/synthetic-imagery.png', '/fixtures/not-an-image.png', '/fixtures/corrupt-imagery.png', '/harness/fixtures/silent-worker.mjs'];
+      LOADER_PATH, '/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl.mjs', WORKER_PATH, '/map/maplibre/vendor/maplibre-gl-6.20.0/maplibre-gl.css',
+      '/fixtures/synthetic-imagery.png', '/fixtures/not-an-image.png', '/fixtures/corrupt-imagery.png', '/harness/fixtures/silent-worker.mjs', '/fixtures/same-url-ok.txt'];
     const missingBrowser = requiredBrowser.filter((x) => !browserPaths.has(x));
     const heldServer = serverResponses.filter((r) => r.pathname === '/fixtures/held-imagery.png');
     const server404 = serverResponses.filter((r) => r.status === 404);
-    // Repair cycle 5: every browser request is paired with its OWN server receipt (exact URL, send
-    // order, time window), so a cancellation explains only its own attempt (reconcileAttempts).
+    // Repair cycle 7: every browser request is paired with its OWN server receipt using the server's own
+    // write outcome (completed / aborted), never browser cancellation time (reconcileAttempts).
     const browserRequests = [...audit.requests.values()];
     const receipts = srv.receiptLog.slice();
     const reconcileWith = (over = {}) => reconcileAttempts({ receipts, nodeSide: nodeResponses, browserRequests, ...over });
     const recon = reconcileWith();
-    const reconKeys = (r) => JSON.stringify({ server: [...new Set(r.serverWithoutBrowser.map((t) => t.key))].sort(), browser: [...new Set(r.browserWithoutServer.map((t) => t.key))].sort() });
+    const reconKeys = (r) => JSON.stringify({ server: [...new Set([...r.serverWithoutBrowser, ...r.pendingReceipts].map((t) => t.key))].sort(), browser: [...new Set(r.browserWithoutServer.map((t) => t.key))].sort() });
     const NO_GAPS = JSON.stringify({ server: [], browser: [] });
     const nodeKeys = new Set(nodeResponses.map((r) => exactKey(r.url)));
-    const serverKeys = [...new Set(serverResponses.map((r) => exactKey(r.url)))];
+    const completedKeys = [...new Set(receipts.filter((r) => receiptOutcome(r) === 'completed').map((r) => exactKey(r.url)))];
     const withoutKey = (key) => reconcileWith({ browserRequests: browserRequests.filter((q) => exactKey(q.url) !== key) });
     // Self-test 1 (repair cycle 4 reproduction, in-run): withhold BOTH CDP events for the exact B27
     // imagery URL. Other requests share its pathname; the accounting must still flag exactly that URL.
     const b27Key = exactKey(url27);
     const b27Siblings = recon.tally.filter((t) => t.key !== b27Key && t.key.startsWith('/fixtures/synthetic-imagery.png') && t.responded >= 1).length;
     const withheldB27 = reconKeys(withoutKey(b27Key));
-    const withheldB27Ok = recon.tally.some((t) => t.key === b27Key && t.responses >= 1) && b27Siblings >= 1 && withheldB27 === JSON.stringify({ server: [b27Key], browser: [] });
-    // Self-test 2: the same for every exact target the server answered (node-side 404 excluded).
-    const sweepKeys = serverKeys.filter((key) => !nodeKeys.has(key));
+    const withheldB27Ok = recon.tally.some((t) => t.key === b27Key && t.completed >= 1) && b27Siblings >= 1 && withheldB27 === JSON.stringify({ server: [b27Key], browser: [] });
+    // Self-test 2: the same for every exact target with a completed server write (node-side 404 excluded).
+    const sweepKeys = completedKeys.filter((key) => !nodeKeys.has(key));
     const sweepMissed = sweepKeys.filter((key) => reconKeys(withoutKey(key)) !== JSON.stringify({ server: [key], browser: [] }));
     // Self-test 3 (reverse direction): a browser response whose server receipt is missing.
-    const b27Receipt = receipts.find((r) => exactKey(r.url) === b27Key && r.responseStatus !== null);
+    const b27Receipt = receipts.find((r) => exactKey(r.url) === b27Key && receiptOutcome(r) === 'completed');
     const reverseB27 = reconKeys(reconcileWith({ receipts: receipts.filter((r) => r !== b27Receipt) }));
     const reverseOk = Boolean(b27Receipt) && reverseB27 === JSON.stringify({ server: [], browser: [b27Key] });
     // Self-test 4 (duplicate URLs count per attempt): withhold ONE browser request of a target answered several times.
@@ -1554,53 +1665,76 @@ async function main() {
     const dupReq = dupKey ? browserRequests.find((q) => exactKey(q.url) === dupKey && q.responded) : null;
     const dupDropped = dupKey ? reconKeys(reconcileWith({ browserRequests: browserRequests.filter((q) => q !== dupReq) })) : null;
     const dupOk = Boolean(dupKey) && dupDropped === JSON.stringify({ server: [dupKey], browser: [] });
-    // Self-test 5 (repair cycle 5, the reviewer's mixed duplicate): same exact URL, A canceled after the
-    // server received it (no response), B answered 200. Withholding only B's CDP events must fail and
-    // name B's response; withholding only A's must not fail.
-    // Repair cycle 6: the setup is split in two. The FIXTURE facts come from the page and the server
-    // (A aborted with no response ever written, B answered 200 to an open socket) and no CDP loss can
-    // change them; if they do not hold, the self-test is a real setup failure. The CDP OBSERVATION of A
-    // and B is what a withholding mutation removes. If only A's events are missing (B observed, and
-    // A's own receipt still has no response written), the "withhold A" half cannot be run, because A
-    // is already withheld: it is SKIPPED with a counted reason, and the live accounting, which then
-    // must show A's receipt as abandoned and the URL with no gaps, is that control. Any other
-    // observation gap (B missing, extra requests, a written response for A) still fails.
-    const mixedKey = exactKey(MIXED_URL);
-    const mixedReqs = browserRequests.filter((q) => exactKey(q.url) === mixedKey);
-    const mixedA = mixedReqs.find((q) => q.canceled && !q.responded);
-    const mixedB = mixedReqs.find((q) => q.responded && q.responseStatus === 200);
+    // Self-tests 5-7, the same-URL scenarios (one canceled request A, one answered request B, same exact URL):
+    //   withhold only B's CDP events -> MUST FAIL naming B's completed receipt (seq, status 200, outcome);
+    //   withhold only A's            -> no failure (an aborted receipt of A's is counted, never a failure).
+    // The FIXTURE facts come from the page, the server and the Fetch pause, which no Network-event loss can
+    // change; if they do not hold, the self-test is a setup failure. The CDP OBSERVATION of A and B is what
+    // a withholding mutation removes. If only A is unobserved (B seen, live accounting clean for the URL),
+    // the "withhold A" half cannot run, because A is already withheld: it is SKIPPED with a counted reason
+    // and the live accounting is that control. Any other observation gap fails.
     const mixedR = mixedReceipts();
-    const mixedFixtureSetUp = mixedRun.a === 'AbortError' && mixedRun.status === 200 && mixedRun.body === 'ok'
-      && mixedR.length === 2 && mixedR[0].responseStatus === null && mixedR[0].clientClosedBeforeResponse && mixedR[1].responseStatus === 200 && !mixedR[1].responseToClosedSocket;
-    const mixedObserved = mixedReqs.length === 2 && Boolean(mixedA) && Boolean(mixedB);
-    const mixedOnlyAUnobserved = mixedReqs.length === 1 && Boolean(mixedB) && !mixedA;
-    const mixedSetUp = mixedFixtureSetUp && mixedObserved;
-    const withheldMixedB = reconcileWith({ browserRequests: browserRequests.filter((q) => q !== mixedB) });
-    const withheldMixedBOk = mixedFixtureSetUp && Boolean(mixedB) && withheldMixedB.browserWithoutServer.length === 0 && withheldMixedB.serverWithoutBrowser.length === 1
-      && withheldMixedB.serverWithoutBrowser[0].key === mixedKey && withheldMixedB.serverWithoutBrowser[0].seq === mixedR[1].seq && withheldMixedB.serverWithoutBrowser[0].status === 200;
-    const withheldMixedA = reconcileWith({ browserRequests: browserRequests.filter((q) => q !== mixedA) });
-    const liveMixedClean = !recon.serverWithoutBrowser.some((x) => x.key === mixedKey) && !recon.browserWithoutServer.some((x) => x.key === mixedKey)
-      && recon.abandonedReceipts.some((x) => x.key === mixedKey && mixedR[0] && x.seq === mixedR[0].seq);
+    const concR = sameUrlReceipts(CONC_URL);
+    const seqR = sameUrlReceipts(SEQ_URL);
+    const completed200 = (r) => Boolean(r) && receiptOutcome(r) === 'completed' && r.responseStatus === 200;
+    const scenarios = [
+      { name: 'mixed duplicate (A reached the server and was aborted there)', url: MIXED_URL, bSeq: mixedR[1] && mixedR[1].seq, aSeq: mixedR[0] && mixedR[0].seq,
+        fixtureSetUp: mixedRun.a === 'AbortError' && mixedRun.status === 200 && mixedRun.body === 'ok' && mixedR.length === 2
+          && receiptOutcome(mixedR[0]) === 'aborted' && mixedR[0].abortKind === 'before-response' && mixedR[0].responseStatus === null && completed200(mixedR[1]),
+        fixture: `A -> ${mixedRun.a}, its receipt #${mixedR[0] ? mixedR[0].seq : '?'} ${mixedR[0] ? receiptOutcome(mixedR[0]) + '/' + mixedR[0].abortKind : '?'}; B -> ${mixedRun.status} as receipt #${mixedR[1] ? mixedR[1].seq : '?'} ${mixedR[1] ? receiptOutcome(mixedR[1]) : '?'}` },
+      { name: 'concurrent same-URL (A paused before the server, B 65 ms later, A canceled after B\'s 200)', url: CONC_URL, bSeq: concR[0] && concR[0].seq, aSeq: null,
+        fixtureSetUp: concA === 'AbortError' && concB.status === 200 && concB.body === 'ok' && concR.length === 1 && completed200(concR[0])
+          && concR[0].receivedAt >= concPausedA.pausedAt && concPausedB.pausedAt - concPausedA.pausedAt >= 50,
+        fixture: `A paused (net ${concPausedA.networkId}) -> ${concA}; B paused ${concPausedB.pausedAt - concPausedA.pausedAt} ms later, continued -> ${concB.status}; server receipts at the URL: ${JSON.stringify(concR.map((r) => ({ seq: r.seq, status: r.responseStatus, outcome: receiptOutcome(r) })))}` },
+      { name: 'sequential same-URL (A paused before the server and canceled, then B sent)', url: SEQ_URL, bSeq: seqR[0] && seqR[0].seq, aSeq: null,
+        fixtureSetUp: seqA === 'AbortError' && seqB.status === 200 && seqB.body === 'ok' && seqR.length === 1 && completed200(seqR[0]) && seqR[0].receivedAt >= seqBSentAt,
+        fixture: `A paused (net ${seqPausedA.networkId}) -> ${seqA} before B was sent; B -> ${seqB.status}; server receipts at the URL: ${JSON.stringify(seqR.map((r) => ({ seq: r.seq, status: r.responseStatus, outcome: receiptOutcome(r) })))}` },
+    ];
     const selfTestSkips = [];
-    let withheldMixedAStatus;
-    if (mixedSetUp) {
-      withheldMixedAStatus = reconKeys(withheldMixedA) === NO_GAPS ? 'ok' : 'FAIL';
-    } else if (mixedFixtureSetUp && mixedOnlyAUnobserved && liveMixedClean) {
-      withheldMixedAStatus = 'SKIPPED';
-      selfTestSkips.push({ selfTest: 'B24 mixed duplicate: withhold only A', reason: 'setup unavailable: request A\'s own CDP events are absent from this run '
-        + `(${mixedReqs.length}/2 browser requests observed at ${mixedKey}; A's receipt #${mixedR[0].seq} never had a response written); `
-        + 'the live accounting already runs without A and is clean for this URL (A\'s receipt abandoned, B paired)' });
-    } else {
-      withheldMixedAStatus = 'SETUP FAILED';
-    }
-    const withheldMixedAOk = withheldMixedAStatus === 'ok' || withheldMixedAStatus === 'SKIPPED';
-    const mixedSetupDetail = `fixture set up=${mixedFixtureSetUp}, CDP-observed requests=${mixedReqs.length}/2 (A ${mixedA ? 'seen' : 'absent'}, B ${mixedB ? 'seen' : 'absent'})`;
-    const reconCanceled = recon.tally.reduce((n, t) => n + t.canceled, 0);
-    const reconCanceledWithout = recon.tally.reduce((n, t) => n + t.canceledWithoutReceipt, 0);
-    const reconCached = recon.tally.reduce((n, t) => n + t.cached, 0);
-    const reconCanceledKeys = recon.tally.filter((t) => t.canceled > 0).map((t) => `${t.key} (receipts ${t.receipts}, responses ${t.responses}, responded ${t.responded}, canceled ${t.canceled}: own receipt ${t.canceledExplained}, none ${t.canceledWithoutReceipt})`);
-    const accountingOk = recon.serverWithoutBrowser.length === 0 && recon.browserWithoutServer.length === 0 && audit.orphanResponses.length === 0
-      && withheldB27Ok && sweepMissed.length === 0 && reverseOk && dupOk && withheldMixedBOk && withheldMixedAOk;
+    const scenarioResults = scenarios.map((sc) => {
+      const key = exactKey(sc.url);
+      const reqs = browserRequests.filter((q) => exactKey(q.url) === key);
+      const A = reqs.find((q) => q.canceled && !q.responded);
+      const B = reqs.find((q) => q.responded && q.responseStatus === 200);
+      const observed = reqs.length === 2 && Boolean(A) && Boolean(B);
+      const onlyAUnobserved = reqs.length === 1 && Boolean(B) && !A;
+      const wB = reconcileWith({ browserRequests: browserRequests.filter((q) => q !== B) });
+      const named = wB.serverWithoutBrowser[0];
+      const withholdBOk = sc.fixtureSetUp && Boolean(B) && wB.browserWithoutServer.length === 0 && wB.pendingReceipts.length === 0 && wB.serverWithoutBrowser.length === 1
+        && named.key === key && named.seq === sc.bSeq && named.status === 200 && named.outcome === 'completed';
+      const abortedCountedIn = (r) => (sc.aSeq == null ? true : r.abortedUnmatched.some((x) => x.key === key && x.seq === sc.aSeq));
+      const liveClean = !recon.serverWithoutBrowser.some((x) => x.key === key) && !recon.browserWithoutServer.some((x) => x.key === key) && !recon.pendingReceipts.some((x) => x.key === key);
+      let withholdA;
+      let withholdAStatus;
+      if (sc.fixtureSetUp && observed) {
+        withholdA = reconcileWith({ browserRequests: browserRequests.filter((q) => q !== A) });
+        withholdAStatus = reconKeys(withholdA) === NO_GAPS && withholdA.pendingReceipts.length === 0 && abortedCountedIn(withholdA) ? 'ok' : 'FAIL';
+      } else if (sc.fixtureSetUp && onlyAUnobserved && liveClean && abortedCountedIn(recon)) {
+        withholdAStatus = 'SKIPPED';
+        selfTestSkips.push({ selfTest: `B24 ${sc.name}: withhold only A`, reason: `setup unavailable: request A's own CDP events are absent from this run (${reqs.length}/2 browser requests observed at ${key}; `
+          + (sc.aSeq == null ? 'A never reached the server, which holds only B\'s completed receipt' : `A's receipt #${sc.aSeq} is a server-observed aborted write, counted as aborted-unmatched`)
+          + '); the live accounting already runs without A and is clean for this URL' });
+      } else {
+        withholdAStatus = 'SETUP FAILED';
+      }
+      return { name: sc.name, key, fixtureSetUp: sc.fixtureSetUp, fixture: sc.fixture, observed: `${reqs.length}/2 (A ${A ? 'seen' : 'absent'}, B ${B ? 'seen' : 'absent'})`,
+        withholdB: wB.serverWithoutBrowser, withholdBOk, withholdA: withholdA ? reconKeys(withholdA) : 'not run',
+        withholdAAborted: withholdA ? withholdA.abortedUnmatched.filter((x) => x.key === key).map((x) => x.seq) : [], withholdAStatus,
+        ok: withholdBOk && (withholdAStatus === 'ok' || withholdAStatus === 'SKIPPED') };
+    });
+    // Self-test 8 (server-observed aborted writes are allowed and counted): withhold the canceled browser
+    // requests of the held imagery (the server wrote after the client had closed): their aborted receipts
+    // become aborted-unmatched, counted, and nothing fails.
+    const heldKey = '/fixtures/held-imagery.png';
+    const heldCanceled = browserRequests.filter((q) => exactKey(q.url) === heldKey && q.canceled && !q.responded);
+    const withoutHeld = reconcileWith({ browserRequests: browserRequests.filter((q) => !heldCanceled.includes(q)) });
+    const heldAbortedNow = withoutHeld.abortedUnmatched.filter((x) => x.key === heldKey).length;
+    const heldAbortedOk = heldCanceled.length >= 2 && reconKeys(withoutHeld) === NO_GAPS && withoutHeld.pendingReceipts.length === 0
+      && heldAbortedNow === recon.abortedUnmatched.filter((x) => x.key === heldKey).length + heldCanceled.length;
+    const reconSum = (field) => recon.tally.reduce((n, t) => n + t[field], 0);
+    const reconCanceledKeys = recon.tally.filter((t) => t.canceled > 0).map((t) => `${t.key} (receipts ${t.receipts}: completed ${t.completed}, aborted ${t.aborted}; responded ${t.responded}, canceled ${t.canceled}: on its own aborted receipt ${t.canceledOnAborted}, before the server ${t.canceledBeforeServer})`);
+    const accountingOk = recon.serverWithoutBrowser.length === 0 && recon.browserWithoutServer.length === 0 && recon.pendingReceipts.length === 0 && audit.orphanResponses.length === 0
+      && withheldB27Ok && sweepMissed.length === 0 && reverseOk && dupOk && scenarioResults.every((r) => r.ok) && heldAbortedOk;
     const lastLoss = (list, key) => { const copy = list.map((r) => ({ ...r })); delete copy[copy.length - 1][key]; return headerMismatches(copy).length; };
     const sensitivity = {
       browserLastCsp: lastLoss(browserResponses, 'csp'),
@@ -1639,11 +1773,12 @@ async function main() {
       `required response kinds seen by the browser: ${requiredBrowser.length - missingBrowser.length}/${requiredBrowser.length}${missingBrowser.length ? ' missing ' + missingBrowser.join(',') : ''} (incl. the intentional silent-worker fixture x${silentWorkerResponses.length}); `
       + `${audit.workers.length} worker targets (${new Set(audit.workers.map((w) => w.sessionId)).size} distinct sessions, ${workerScriptUrls.size} distinct script URLs): each one set up and reported its OWN startup response of CDP resource type Script in its own session with exact headers (failures=${workerFailures.length}${workerFailures.length ? ' ' + JSON.stringify(workerFailures) : ''}); audit setup failures=${audit.setupFailures.length}; unanswered requests=${unanswered.length}; other worker-internal responses=${workerInternal}; `
       + `held imagery responses (aborted, server-side headers checked)=${heldServer.length}; 404s=${server404.length}; `
-      + `per-attempt accounting over ${recon.tally.length} exact targets / ${receipts.length} server receipts / ${serverResponses.length} server responses / ${browserRequests.length} browser requests: server-response-without-its-own-browser-request=${recon.serverWithoutBrowser.length}${recon.serverWithoutBrowser.length ? ' ' + JSON.stringify(recon.serverWithoutBrowser) : ''}, browser-response-without-its-own-server-response=${recon.browserWithoutServer.length}${recon.browserWithoutServer.length ? ' ' + JSON.stringify(recon.browserWithoutServer) : ''}, orphan browser responses=${audit.orphanResponses.length}; `
-      + `exceptions used: node-side 404 x${nodeResponses.length}, canceled requests=${reconCanceled} (each explains only its own receipt; without a receipt=${reconCanceledWithout}; at: ${reconCanceledKeys.join(', ') || 'none'}), abandoned receipts (no response ever written)=${JSON.stringify(recon.abandonedReceipts)}, cache hits=${reconCached}; receipt-after-send gap ${recon.pairGapMs ? recon.pairGapMs.min.toFixed(1) + '..' + recon.pairGapMs.max.toFixed(1) : 'n/a'} ms (lead tolerance ${RECEIPT_LEAD_MS} ms); `
-      + `accounting self-tests: mixed duplicate ${mixedKey} (A aborted after receipt #${mixedR[0] ? mixedR[0].seq : '?'} with no response -> ${mixedRun.a}; B -> ${mixedRun.status} as receipt #${mixedR[1] ? mixedR[1].seq : '?'}; ${mixedSetupDetail}): withhold only B's CDP events -> ${JSON.stringify(withheldMixedB.serverWithoutBrowser)} [${withheldMixedBOk ? 'ok' : 'FAIL'}], withhold only A's -> ${withheldMixedAStatus === 'SKIPPED' ? 'not run' : reconKeys(withheldMixedA)} [${withheldMixedAStatus}]; `
+      + `per-attempt accounting by server write outcome over ${recon.tally.length} exact targets / ${receipts.length} server receipts (completed ${receipts.filter((r) => receiptOutcome(r) === 'completed').length}, aborted ${receipts.filter((r) => receiptOutcome(r) === 'aborted').length}, pending ${receipts.filter((r) => receiptOutcome(r) === 'pending').length}) / ${browserRequests.length} browser requests: completed-write-without-its-own-browser-response=${recon.serverWithoutBrowser.length}${recon.serverWithoutBrowser.length ? ' ' + JSON.stringify(recon.serverWithoutBrowser) : ''}, browser-response-without-its-own-server-write=${recon.browserWithoutServer.length}${recon.browserWithoutServer.length ? ' ' + JSON.stringify(recon.browserWithoutServer) : ''}, pending receipts=${recon.pendingReceipts.length}, orphan browser responses=${audit.orphanResponses.length}; `
+      + `exceptions used: node-side 404 x${nodeResponses.length}; canceled requests=${reconSum('canceled')} (paired only with their own server-observed ABORTED write=${reconSum('canceledOnAborted')}, canceled before the server saw them=${reconSum('canceledBeforeServer')}, paired with a completed write=0 by rule; at: ${reconCanceledKeys.join(', ') || 'none'}); aborted writes left unmatched (allowed, counted)=${recon.abortedUnmatched.length}${recon.abortedUnmatched.length ? ' ' + JSON.stringify(recon.abortedUnmatched) : ''}; responses on an aborted write=${reconSum('respondedOnAborted')}; cache hits=${reconSum('cached')}; receipt-after-send gap ${recon.pairGapMs ? recon.pairGapMs.min.toFixed(1) + '..' + recon.pairGapMs.max.toFixed(1) : 'n/a'} ms (lead tolerance ${RECEIPT_LEAD_MS} ms); `
+      + `same-URL self-tests: ${scenarioResults.map((r) => `${r.key} [${r.name}; fixture set up=${r.fixtureSetUp}: ${r.fixture}; CDP-observed ${r.observed}]: withhold only B -> ${JSON.stringify(r.withholdB)} [${r.withholdBOk ? 'ok' : 'FAIL'}], withhold only A -> ${r.withholdA}${r.withholdAAborted.length ? ' (aborted receipt(s) counted ' + JSON.stringify(r.withholdAAborted) + ')' : ''} [${r.withholdAStatus}]`).join('; ')}; `
+      + `aborted-write self-test: withhold the ${heldCanceled.length} canceled held-imagery requests -> ${reconKeys(withoutHeld)}, aborted-unmatched at ${heldKey}=${heldAbortedNow} [${heldAbortedOk ? 'ok' : 'FAIL'}]; `
       + `self-tests skipped=${selfTestSkips.length}${selfTestSkips.length ? ' ' + JSON.stringify(selfTestSkips) : ''}; `
-      + `withhold both CDP events for ${b27Key} (${b27Siblings} other exact URLs share its pathname) -> ${withheldB27} [${withheldB27Ok ? 'ok' : 'FAIL'}]; same for each of ${sweepKeys.length} server-answered targets -> missed ${sweepMissed.length}${sweepMissed.length ? ' ' + JSON.stringify(sweepMissed.slice(0, 5)) : ''}; drop its server response -> ${reverseB27} [${reverseOk ? 'ok' : 'FAIL'}]; withhold 1 of the browser requests for duplicate target ${dupKey} -> ${dupDropped} [${dupOk ? 'ok' : 'FAIL'}]; `
+      + `withhold both CDP events for ${b27Key} (${b27Siblings} other exact URLs share its pathname) -> ${withheldB27} [${withheldB27Ok ? 'ok' : 'FAIL'}]; same for each of ${sweepKeys.length} targets with a completed write -> missed ${sweepMissed.length}${sweepMissed.length ? ' ' + JSON.stringify(sweepMissed.slice(0, 5)) : ''}; drop its server receipt -> ${reverseB27} [${reverseOk ? 'ok' : 'FAIL'}]; withhold 1 of the browser requests for duplicate target ${dupKey} -> ${dupDropped} [${dupOk ? 'ok' : 'FAIL'}]; `
       + `own-URL response types seen=${JSON.stringify(scriptTypes)}; resource-type self-test: silent workers=${silentWorkers.length}, their same-URL Fetch responses=${JSON.stringify(fetchTwins)}, withholding their Script responses but keeping the Fetch -> ${withheldScript.length} failure(s) [${withheldOk ? 'ok' : 'FAIL'}]; `
       + `sensitivity: drop one worker's script response -> ${dropOne} failure, lend it a same-URL twin's response -> ${borrowed} failure; dropping CSP from the last browser response (${lastBrowser ? lastBrowser.path : 'none'}) -> ${sensitivity.browserLastCsp} mismatch, its Referrer-Policy -> ${sensitivity.browserLastReferrer}, last server response CSP -> ${sensitivity.serverLastCsp}, silent-worker CSP -> ${sensitivity.silentWorkerCsp}`);
 
@@ -1674,10 +1809,14 @@ async function main() {
         unansweredRequests: unanswered,
         serverRequests: srv.requestLog.length,
         serverReceipts: srv.receiptLog.length,
-        attemptAccounting: { serverWithoutBrowser: recon.serverWithoutBrowser, browserWithoutServer: recon.browserWithoutServer, abandonedReceipts: recon.abandonedReceipts,
-          orphanResponses: audit.orphanResponses, mixedDuplicate: { url: mixedKey, setUp: mixedSetUp, fixtureSetUp: mixedFixtureSetUp, cdpObservedRequests: mixedReqs.length,
-            withholdB: withheldMixedBOk ? 'fails as required' : 'NOT DETECTED',
-            withholdA: { ok: 'no false failure', SKIPPED: 'SKIPPED (setup unavailable; see selfTestsSkipped)', FAIL: 'FALSE FAILURE', 'SETUP FAILED': 'SETUP FAILED' }[withheldMixedAStatus] } },
+        attemptAccounting: { rule: 'repair cycle 7: pairing by server write outcome; a cancellation may claim only its own server-observed aborted write',
+          serverWithoutBrowser: recon.serverWithoutBrowser, browserWithoutServer: recon.browserWithoutServer, pendingReceipts: recon.pendingReceipts,
+          abortedUnmatched: recon.abortedUnmatched, orphanResponses: audit.orphanResponses,
+          canceled: { total: reconSum('canceled'), onOwnAbortedWrite: reconSum('canceledOnAborted'), beforeServer: reconSum('canceledBeforeServer') },
+          sameUrlScenarios: scenarioResults.map((r) => ({ url: r.key, name: r.name, fixtureSetUp: r.fixtureSetUp, observed: r.observed,
+            withholdB: r.withholdBOk ? 'fails as required, naming ' + JSON.stringify(r.withholdB) : 'NOT DETECTED',
+            withholdA: { ok: 'no false failure', SKIPPED: 'SKIPPED (setup unavailable; see selfTestsSkipped)', FAIL: 'FALSE FAILURE', 'SETUP FAILED': 'SETUP FAILED' }[r.withholdAStatus] })),
+          abortedWriteSelfTest: heldAbortedOk ? 'aborted writes counted, no failure' : 'FAIL' },
         selfTestsSkipped: selfTestSkips,
       },
       cases: results,

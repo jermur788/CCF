@@ -7,8 +7,10 @@
  * Two styles, chosen per frame with frame.mapStyle:
  *   'clean-woodland' (default) - plain #15251a canvas + SVG overlay. Never loads MapLibre.
  *   'satellite'                - MapLibre GL canvas (background + optional local imagery) under
- *                                the same SVG overlay. MapLibre is imported lazily, only when a
- *                                satellite frame arrives with a valid geo-anchor.
+ *                                the same SVG overlay. MapLibre is loaded lazily, only when a
+ *                                satellite frame arrives with a valid geo-anchor, by appending one
+ *                                external module script (vendor/.../maplibre-gl-loader.mjs). The
+ *                                /multi module graph never imports MapLibre (repair cycle 7).
  *
  * Layers 3-8 are one SVG group tree in metre units. A single affine transform maps metres to
  * screen pixels: in Clean Woodland a uniform north-up scale, in Satellite the local derivative
@@ -20,21 +22,15 @@
 
 import { checkWebMercatorFootprint, createGeoAnchorBridge, validateGeoAnchor } from './geo-anchor.js';
 import { LAYER_STACK } from './layer-stack.js';
-import {
-  DEFAULT_CANVAS_COLOR,
-  DEFAULT_IMAGERY_OPACITY,
-  FALLBACK_CODES,
-  FALLBACK_COPY,
-  quadIntersectsViewport,
-  shouldShowAttribution,
-  validateImagerySource,
-} from './imagery-policy.js';
+import { DEFAULT_CANVAS_COLOR, DEFAULT_IMAGERY_OPACITY, DEFAULT_MAP_STYLE, FALLBACK_CODES, FALLBACK_COPY, quadIntersectsViewport, shouldShowAttribution, validateImagerySource } from './imagery-policy.js';
 import { areasBounds, focusBox, normalizeFrame, resolveWorldPoint, areaUvToWorld } from './frame-projector.js';
 import { createLayerGroups, fillLayerGroups, svgEl } from './overlay-layers.js';
 import { cleanWoodlandMatrix } from './clean-woodland.js';
 
 const VENDOR_DIR = './vendor/maplibre-gl-6.20.0/';
-const MAPLIBRE_MODULE_URL = new URL(VENDOR_DIR + 'maplibre-gl.mjs', import.meta.url).href;
+const MAPLIBRE_LOADER_URL = new URL(VENDOR_DIR + 'maplibre-gl-loader.mjs', import.meta.url).href;
+// The loader publishes the MapLibre module namespace under this global symbol (see the loader file).
+const MAPLIBRE_MODULE_KEY = Symbol.for('ccf.maplibre-gl.6.20.0');
 const MAPLIBRE_WORKER_URL = new URL(VENDOR_DIR + 'maplibre-gl-worker.mjs', import.meta.url).href;
 const MAPLIBRE_CSS_URL = new URL(VENDOR_DIR + 'maplibre-gl.css', import.meta.url).href;
 
@@ -142,6 +138,38 @@ function ensureMapLibreStylesheet() {
   document.head.append(htmlEl('link', { rel: 'stylesheet', href: MAPLIBRE_CSS_URL, 'data-ccf-maplibre-css': '6.20.0' }));
 }
 
+let sharedLoad = null; // one loader script per page, shared by every adapter instance
+
+/**
+ * Load the vendored MapLibre module without any dynamic module import: append one external module script
+ * (same origin, so script-src 'self' allows it) whose static import fetches maplibre-gl.mjs, and
+ * read the namespace it publishes once the script's load event fires. A failed fetch or a loader
+ * that did not publish the namespace rejects, removes the element and allows a later retry.
+ * @returns {Promise<object>} the MapLibre module namespace
+ */
+export function loadVendoredMapLibre() {
+  const ready = globalThis[MAPLIBRE_MODULE_KEY];
+  if (ready) return Promise.resolve(ready);
+  if (!sharedLoad) {
+    sharedLoad = new Promise((resolve, reject) => {
+      const script = htmlEl('script', { type: 'module', src: MAPLIBRE_LOADER_URL, 'data-ccf-maplibre-loader': '6.20.0' });
+      const fail = (message) => {
+        script.remove();
+        sharedLoad = null;
+        reject(new Error(message));
+      };
+      script.addEventListener('load', () => {
+        const mod = globalThis[MAPLIBRE_MODULE_KEY];
+        if (mod) resolve(mod);
+        else fail('The MapLibre loader ran but did not publish the module.');
+      }, { once: true });
+      script.addEventListener('error', () => fail('The vendored MapLibre loader or module could not be fetched.'), { once: true });
+      document.head.append(script);
+    });
+  }
+  return sharedLoad;
+}
+
 const matrixScale = (m) => Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
 const isUsableMatrix = (m) => Boolean(m) && [m.a, m.b, m.c, m.d, m.e, m.f].every(Number.isFinite) && matrixScale(m) > 0;
 
@@ -150,7 +178,7 @@ const isUsableMatrix = (m) => Boolean(m) && [m.a, m.b, m.c, m.d, m.e, m.f].every
  *
  * Options exist for tests and diagnostics; production callers pass nothing.
  * @param {{
- *   loadMapLibre?: () => Promise<object>,  // replaces the lazy import (fault injection)
+ *   loadMapLibre?: () => Promise<object>,  // replaces loadVendoredMapLibre (fault injection)
  *   workerUrl?: string,                    // replaces the vendored worker URL (fault injection)
  *   loadTimeoutMs?: number,                // readiness watchdog (module + style + worker); default 15 s
  *   imageryTimeoutMs?: number,             // imagery probe limit; default min(8 s, loadTimeoutMs / 2)
@@ -159,7 +187,7 @@ const isUsableMatrix = (m) => Boolean(m) && [m.a, m.b, m.c, m.d, m.e, m.f].every
  * }} [options]
  */
 export function createMapLibreAdapter(options = {}) {
-  const loadMapLibre = options.loadMapLibre || (() => import(MAPLIBRE_MODULE_URL));
+  const loadMapLibre = options.loadMapLibre || loadVendoredMapLibre;
   const workerUrl = options.workerUrl || MAPLIBRE_WORKER_URL;
   const loadTimeoutMs = Number.isFinite(options.loadTimeoutMs) ? options.loadTimeoutMs : DEFAULT_LOAD_TIMEOUT_MS;
   const imageryTimeoutMs = Number.isFinite(options.imageryTimeoutMs)
@@ -200,7 +228,7 @@ export function createMapLibreAdapter(options = {}) {
   let mapReady = false;  // the worker-tiled extent source has loaded: the display really works
   let bridge = null;
   let anchorKey = null;
-  let loadWatchdog = null; // bounds the whole satellite start: module import, style and worker
+  let loadWatchdog = null; // bounds the whole satellite start: module load, style and worker
   let wantedImagery = null; // { url, attribution, boundsLocal } once probed, else null
   let imageryLoaded = false;
   const probeCache = new Map(); // url -> probe from probeImagery()
@@ -358,7 +386,7 @@ export function createMapLibreAdapter(options = {}) {
 
   function failDisplay(reason) {
     displayFailed = true;
-    // Invalidate every pending async step (module import, imagery probe) and abort the probes:
+    // Invalidate every pending async step (module load, imagery probe) and abort the probes:
     // the fallback is sticky, so nothing that resolves later may rebuild Satellite.
     generation += 1;
     abortPendingProbes('display-unavailable');
@@ -865,5 +893,5 @@ export function createMapLibreAdapter(options = {}) {
   return Object.freeze(renderer);
 }
 
-export { LAYER_STACK } from './layer-stack.js';
-export { DEFAULT_CANVAS_COLOR, DEFAULT_IMAGERY_OPACITY, DEFAULT_MAP_STYLE, FALLBACK_COPY } from './imagery-policy.js';
+// Plain local exports (the /multi module-graph gate forbids re-exports with "from").
+export { DEFAULT_CANVAS_COLOR, DEFAULT_IMAGERY_OPACITY, DEFAULT_MAP_STYLE, FALLBACK_COPY, LAYER_STACK };
