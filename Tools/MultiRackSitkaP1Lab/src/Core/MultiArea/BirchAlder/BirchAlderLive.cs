@@ -24,12 +24,12 @@ internal static class BirchAlderLive
 
     // ---- Local seed and natural recruitment [Calibration] ----
     /// <summary>A mature on-map stem of the same species within this distance of a gap cell centre counts as local seed.</summary>
-    public const double SeedTreeSearchRadiusM = 30.0;
+    public const double SeedTreeSearchRadiusM = LiveLoopGlue.SeedTreeSearchRadiusM;
 
     /// <summary>Chance that one eligible gap cell gains one recruit in a good seed year, before the site establishment modifier.</summary>
-    public const float BaseRecruitProbability = 0.25f;
+    public const float BaseRecruitProbability = LiveLoopGlue.BaseRecruitProbability;
 
-    public const float RecruitInitialHeightM = 0.10f;
+    public const float RecruitInitialHeightM = LiveLoopGlue.RecruitInitialHeightM;
 
     /// <summary>
     /// [Calibration] Bare/exposed mineral ground for the alder gate: a cell counts as exposed where the ground is effectively
@@ -38,31 +38,27 @@ internal static class BirchAlderLive
     public const float BareGroundExposureThreshold = 0.10f;
 
     // ---- Juveniles (planted and natural) [Calibration] ----
-    public const float JuvenileHeightGrowthMPerYear = 0.40f;
+    public const float JuvenileHeightGrowthMPerYear = LiveLoopGlue.JuvenileHeightGrowthMPerYear;
 
     /// <summary>Both species are light demanders: a juvenile dies in a cell darker than this.</summary>
-    public const float JuvenileMinimumLight = 0.20f;
+    public const float JuvenileMinimumLight = LiveLoopGlue.JuvenileMinimumLight;
 
-    public const float BrowseEscapeHeightM = 1.5f;
-    public const float SmotheringHeightM = 1.0f;
-    public const float SmotheringExposure = 0.70f;
-    public const float PromotionHeightM = 3.0f;
+    public const float BrowseEscapeHeightM = LiveLoopGlue.BrowseEscapeHeightM;
+    public const float SmotheringHeightM = LiveLoopGlue.SmotheringHeightM;
+    public const float SmotheringExposure = LiveLoopGlue.SmotheringExposure;
+    public const float PromotionHeightM = LiveLoopGlue.PromotionHeightM;
 
     // ---- Adults [Calibration] ----
     /// <summary>Generic-occupancy growing-space weight; neither card authors an ordinal class, so the reference weight is used.</summary>
-    public const double GrowingSpaceWeight = 1.0;
+    public const double GrowingSpaceWeight = LiveLoopGlue.GrowingSpaceWeight;
 
     /// <summary>Harvest maturity for the quality-stem path. Alder waits for the heart-rot onset so the lesson can be seen.</summary>
     public const int BirchMatureAgeYears = 40;
 
     public const int AlderMatureAgeYears = 45;
 
-    public const string SpeciesOrderNote =
-        "Downy birch is processed before Common alder in every year and in every save list, so the two species' rolls never " +
-        "depend on each other's order.";
-
     public static string Evidence =>
-        "Downy birch and Common alder: cards, moisture gaits, growth shapes and domains, seed-year schedule, gap thresholds, " +
+        "Downy birch and Common alder: cards, moisture gates, growth shapes and domains, seed-year schedule, gap thresholds, " +
         "EUR 42/t bulk price, EUR 0.95 sapling and the alder heart-rot inspection are Part 1 values; the 30 m seed search, " +
         "25 % recruit odds, 0.40 m/yr juvenile growth, 3.0 m promotion, 40/45-year maturity and the bare-ground alder gate " +
         "are live-loop glue. All are provisional teaching estimates, not Irish yield predictions.";
@@ -73,7 +69,8 @@ internal static class BirchAlderLive
 
     public static bool IsBirchAlder(string? speciesId) => IsBirch(speciesId) || IsAlder(speciesId);
 
-    public static string DisplayName(string speciesId) => IsBirch(speciesId) ? "Downy birch" : "Common alder";
+    public static string DisplayName(string speciesId) =>
+        IsBirch(speciesId) ? "Downy birch" : IsAlder(speciesId) ? "Common alder" : speciesId;
 
     public static int MatureAgeYears(string speciesId) => IsBirch(speciesId) ? BirchMatureAgeYears : AlderMatureAgeYears;
 
@@ -242,6 +239,9 @@ internal static class BirchAlderGrading
 {
     public static BirchAlderTimberResult Grade(string liveSpeciesId, AnnualTree tree, decimal volumeM3, TreePruningState pruning,
         float woodlandCi) =>
+        // Part 1's StandAgeYears is documented as the stand age at felling and drives the heart-rot inspection; the live loop has
+        // no stand clock for one stem, so a stem's own persisted age is passed. The Part 1 reason string therefore reads as the
+        // stem's age, which is what the player sees on that tree.
         BirchAlderEngine.GradeTimber(new BirchAlderTimberRequest(liveSpeciesId, StableStemSeed(tree.TreeId), volumeM3,
             IsMature: tree.AgeYears >= BirchAlderLive.MatureAgeYears(liveSpeciesId),
             DbhCm: tree.DbhCm,
@@ -250,11 +250,13 @@ internal static class BirchAlderGrading
 
     /// <summary>
     /// [Calibration] Part 1 takes stem form from the caller and models no defect or taper. Live proxy: a pruned stem is on the
-    /// quality-stem path for either species; an unpruned alder also qualifies when it is well released (Hegyi CI at or below its
-    /// own Ci50), because the card describes a self-pruning clean bole. Birch has no such shortcut.
+    /// quality-stem path for either species; an unpruned alder also qualifies when it is well released (a finite Hegyi CI at or
+    /// below its own Ci50), because the card describes a self-pruning clean bole. A missing competition index (NaN) is never
+    /// "well released". Birch has no such shortcut.
     /// </summary>
     private static bool HasQualityStemForm(string liveSpeciesId, TreePruningState pruning, float woodlandCi) =>
-        pruning.Lifts > 0 || (BirchAlderLive.IsAlder(liveSpeciesId) && woodlandCi <= BirchAlderAdult.Ci50(liveSpeciesId));
+        pruning.Lifts > 0 ||
+        (BirchAlderLive.IsAlder(liveSpeciesId) && float.IsFinite(woodlandCi) && woodlandCi <= BirchAlderAdult.Ci50(liveSpeciesId));
 
     /// <summary>
     /// A stable per-stem identity for the alder heart-rot inspection: an FNV-1a hash of the persisted TreeId. The same tree
@@ -355,14 +357,16 @@ internal static class BirchAlderAnnual
             juveniles[juvenile.JuvenileId] = updated;
         }
 
-        // 2. Natural recruits, ordinal recruit ID order (they are never browsed under a shelter: none exist for them).
+        // 2. Natural recruits, ordinal recruit ID order (they are never browsed under a shelter: none exist for them). A recruit
+        //    reads the vegetation exposure of the exact point, exactly as a planted sapling does, so a SpotClear helps both.
         var recruits = start.Recruits.ToList();
         for (int r = 0; r < recruits.Count; r++)
         {
             var recruit = recruits[r];
             if (!recruit.IsActive || CellAt(recruit.XM, recruit.ZM) is not var (cell, _, _)) continue;
             float age = recruit.AgeYears + 1f;
-            var outcome = Juvenile(recruit.HeightM, cell.Light, MathF.Max(cell.Bramble, cell.Bracken), sheltered: false, pressure,
+            float exposure = Phase2Annual.ExposureAt(phase2.Patches, recruit.XM, recruit.ZM, (cell.Bramble, cell.Bracken));
+            var outcome = Juvenile(recruit.HeightM, cell.Light, exposure, sheltered: false, pressure,
                 field.GrowthMultiplier(recruit.SpeciesId, recruit.XM, recruit.ZM));
             var updated = recruit with { AgeYears = age, HeightM = outcome.Height, LastAssessmentYear = yearAfter };
             if (outcome.DeathCause is string cause)
@@ -382,7 +386,12 @@ internal static class BirchAlderAnnual
 
         // 3. Local-seed recruitment, one species at a time: Downy birch first, then Common alder.
         int nextRecruit = start.NextRecruitNumber;
+        // Occupied cells: living adults, active saplings and active recruits. A recruit is never created in a cell that already
+        // holds a living stem, so recruitment fills real gaps rather than doubling up under an existing crown.
         var occupancy = new HashSet<(int, int)>();
+        foreach (var area in areas)
+            foreach (var tree in area.Trees.Where(tree => tree.IsLiving))
+                if (locate(tree.XM, tree.ZM) is var (a, c)) occupancy.Add((a, c));
         foreach (var j in juveniles.Values.Where(j => j.IsActive && BirchAlderLive.IsBirchAlder(j.SpeciesId)))
             if (locate(j.XM, j.ZM) is var (a, c)) occupancy.Add((a, c));
         foreach (var rec in recruits.Where(rec => rec.IsActive))
@@ -466,7 +475,7 @@ internal static class BirchAlderAnnual
         if (light < BirchAlderLive.JuvenileMinimumLight) return (height, false, "light");
         if (height < BirchAlderLive.SmotheringHeightM && exposure >= BirchAlderLive.SmotheringExposure) return (height, false, "vegetation");
         bool browsed = !sheltered && pressure > 0f && height < BirchAlderLive.BrowseEscapeHeightM;
-        float lightFactor = MathF.Min(1f, light / 0.60f);
+        float lightFactor = MathF.Min(1f, light / LiveLoopGlue.JuvenileLightHalfSaturation);
         float gain = BirchAlderLive.JuvenileHeightGrowthMPerYear * lightFactor * growthMultiplier * (browsed ? 1f - pressure : 1f);
         return (height + MathF.Max(0f, gain), browsed, null);
     }

@@ -291,7 +291,11 @@ async function runMainPhase(cdp) {
   await click(cdp, '#woodland-open');
   await waitFor(cdp, "document.getElementById('woodland-dialog').open && document.getElementById('wc-preset-" + PRESET + "') !== null",
     'New Woodland lists the wet-valley preset');
-  check(true, 'BA2-UI-02 New Woodland offers the "0.64 ha Mixed Downy Birch & Common Alder (Wet Valley & Slope)" preset');
+  const presetTitle = await evaluate(cdp, `(() => { const row = document.querySelector('#wc-preset-${PRESET}');
+    return row ? row.closest('label, li, div')?.textContent || row.textContent || '' : ''; })()`);
+  check(presetTitle.includes('Wet Valley & Slope') && presetTitle.includes('Downy Birch') && presetTitle.includes('Common Alder') &&
+    presetTitle.includes('Sitka'),
+    `BA2-UI-02 New Woodland offers the wet-valley preset and its title names the Sitka share too (${presetTitle.slice(0, 120)})`);
   await click(cdp, `#wc-preset-${PRESET}`);
   await waitFor(cdp, `document.getElementById('woodland-site-moisture').disabled &&
     document.querySelector('[data-preview-site]') !== null`, 'wet-valley preset locks the picker and previews its site');
@@ -322,8 +326,12 @@ async function runMainPhase(cdp) {
   const overview = (await fetchJson(cdp, 'api/multi/stand')).payload;
   const totalStems = (overview?.areas || []).reduce((s, a) => s + (a.minimapStems ? a.minimapStems.length : 0), 0);
   const minimap = (overview?.areas || []).flatMap((a) => (a.minimapStems || []).map((s) => s.s));
-  check(totalStems === 1344 && minimap.includes(4) && minimap.includes(5) && !minimap.includes(6),
-    `BA2-UI-05b whole woodland ${totalStems} stems (1,344 expected); the minimap codes birch (4) and alder (5) distinctly`);
+  const birchCodes = minimap.filter((code) => code === 4).length;
+  const alderCodes = minimap.filter((code) => code === 5).length;
+  const otherCodes = minimap.filter((code) => code !== 0 && code !== 4 && code !== 5).length;
+  check(totalStems === 1344 && birchCodes === ba.species.find((s) => s.speciesId === 'downy-birch').livingAdults &&
+    alderCodes === ba.species.find((s) => s.speciesId === 'common-alder').livingAdults && otherCodes === 0,
+    `BA2-UI-05b whole woodland ${totalStems} stems (1,344 expected); the minimap codes ${birchCodes} birch and ${alderCodes} alder stems distinctly, ${otherCodes} other`);
   await waitFor(cdp, "document.querySelectorAll('use.crown-art[data-species=\"downy-birch\"]').length > 0", 'birch crowns rendered');
   const sprites = await evaluate(cdp, `(() => {
     const pick = (id) => [...document.querySelectorAll('use.crown-art[data-species="' + id + '"]')];
@@ -349,8 +357,9 @@ async function runMainPhase(cdp) {
   await setLens(cdp, 'trees');
   const treesSlot = await slotText(cdp, 'birch-alder-profiles');
   check(treesSlot?.live === 'true' && treesSlot.text.includes('Downy birch: ') && treesSlot.text.includes('Common alder: ') &&
-    treesSlot.text.includes('30–35+ cm DBH') && treesSlot.text.includes('heart-rot inspection from age 50'),
-    'BA2-UI-09 Trees lens: live birch/alder profile slot with counts and the quality-stem / heart-rot triggers');
+    treesSlot.text.includes('from 30 cm DBH') && treesSlot.text.includes('heart-rot inspection from age 50') &&
+    treesSlot.text.includes('Quality stem — no local specialist buyer') && treesSlot.text.includes('€42 per green tonne'),
+    'BA2-UI-09 Trees lens: live birch/alder profile slot with counts, the Core quality-stem triggers and the Core timber rule');
   await setLens(cdp, 'regeneration');
   const regenSlot = await slotText(cdp, 'birch-alder-planting');
   check(regenSlot?.live === 'true' && regenSlot.text.includes('Downy birch (€0.95/tree)') && regenSlot.text.includes('Common alder (€0.95/tree)') &&
@@ -403,7 +412,10 @@ async function runMainPhase(cdp) {
   await click(cdp, '#plant-opt-spot');
   await click(cdp, '#plant-queue');
   await waitFor(cdp, "document.getElementById('plant-result').textContent.includes('Queued 3 pending orders')", 'Plant + Shelter + SpotClear queued');
-  check(true, 'BA2-UI-15 Downy birch Plant + 8-year Shelter + ~1 m2 SpotClear queued through the Plant menu');
+  const queued = await evaluate(cdp, `(() => ({ text: document.getElementById('plant-result').textContent,
+    orders: [...document.getElementById('side').querySelectorAll('[data-planting-remove]')].length }))()`);
+  check(/Queued 3 pending orders/.test(queued.text) && /Downy birch/.test(queued.text),
+    `BA2-UI-15 Downy birch Plant + 8-year Shelter + ~1 m2 SpotClear queued through the Plant menu (${queued.orders} removable order(s) listed)`);
   await pressKey(cdp, 'Escape');
   await pressKey(cdp, 'W');
   await waitFor(cdp, "document.getElementById('side').textContent.includes('Downy birch sapling')", 'economy quote lists the birch sapling', 20000);
@@ -437,7 +449,13 @@ async function runMainPhase(cdp) {
   await click(cdp, '#save-do');
   await waitFor(cdp, `document.getElementById('saves-status').textContent.includes(${JSON.stringify('Saved "' + slotName + '"')})`, 'Save v3 committed', 30000);
   await click(cdp, '#saves-close');
-  check(true, `BA2-UI-18 Save v3 slot ${slotName} committed through the UI`);
+  // The slot is listed on reopening: the save is discoverable, not just a status line.
+  await click(cdp, '#saves-open');
+  await waitFor(cdp, `document.getElementById('saves-dialog').open && document.querySelector('[data-load="${slotName}"]') !== null`,
+    'the saved slot is listed again', 20000);
+  const slotRow = await evaluate(cdp, `Boolean(document.querySelector('[data-load="${slotName}"]'))`);
+  check(slotRow, `BA2-UI-18 Save v3 slot ${slotName} committed and listed by this process`);
+  await click(cdp, '#saves-close');
 
   writeFileSync(expectedPath, JSON.stringify({
     birchAdults: ba1.species.find((s) => s.speciesId === 'downy-birch').livingAdults,

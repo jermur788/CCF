@@ -26,7 +26,7 @@ internal static class BirchAlderSaveTests
 
     internal static void Register(Func<string> newSlotDir)
     {
-        T.Add("BA2-S1 v3 birch/alder: Save -> new process slots -> RestoreFromV3 keeps both species, juveniles, shelters, deadwood, orders and the wet-valley site", () =>
+        T.Add("BA2-S1 v3 birch/alder: Save -> named slot -> RestoreFromV3 keeps both species, juveniles, shelters, deadwood, orders and the wet-valley site", () =>
         {
             var (session, felledAlder) = BuildNativeWoodland();
             var before = Root(session);
@@ -119,8 +119,7 @@ internal static class BirchAlderSaveTests
         });
 
         T.Add("BA2-S4 refuse: tampered birchAlder block (bad version, unknown/missing member, bad hash length, hash mismatch, bad class, bad index)", () =>
-        {
-            var (session, _) = BuildNativeWoodland();
+        {            var (session, _) = BuildNativeWoodland();
             var v = session.ReadView();
             var (_, bytes) = session.CaptureSaveBytes(FenceOf(v), "tamper", 1);
             string json = Encoding.UTF8.GetString(bytes);
@@ -145,6 +144,11 @@ internal static class BirchAlderSaveTests
             T.Refuses("SaveNotCanonical", () => SaveV3Codec.Decode(ResealV3(json.Replace(block, forged, StringComparison.Ordinal))));
             string unknownTree = Rehash(block.Replace("\"birchTreeIds\":[\"", "\"birchTreeIds\":[\"MA-A-0000\",\"", StringComparison.Ordinal));
             T.Refuses("SaveInconsistent", () => SaveV3Codec.Decode(ResealV3(json.Replace(block, unknownTree, StringComparison.Ordinal))));
+            // A resealed edit to a stored list position must also fail: indices are strictly increasing and inside the list.
+            var (firstIndex, lastIndex) = (block.IndexOf("\"index\":0", StringComparison.Ordinal), block.LastIndexOf("\"index\":0", StringComparison.Ordinal));
+            T.True(firstIndex > 0 && lastIndex > firstIndex, "the block stores at least two placed list items with an index");
+            string badIndex = Rehash(block[..lastIndex] + "\"index\":99" + block[(lastIndex + "\"index\":0".Length)..]);
+            T.Refuses("SaveInconsistent", () => SaveV3Codec.Decode(ResealV3(json.Replace(block, badIndex, StringComparison.Ordinal))));
             T.Refuses("SaveChecksumMismatch", () => SaveV3Codec.Decode(Encoding.UTF8.GetBytes(json.Replace("\"tamper\"", "\"tampeX\"",
                 StringComparison.Ordinal))));
         });
@@ -174,6 +178,37 @@ internal static class BirchAlderSaveTests
             T.Refuses("WorkPlanNotApproved", () => restored.Execute(FenceOf(result.View), oldPlan.PlanId, oldPlan.ExecutionKey));
             var reapproved = restored.Approve(FenceOf(restored.ReadView())).View.Approved!;
             T.True(reapproved.PlanId != oldPlan.PlanId, "a fresh approval mints a new plan");
+        });
+
+        T.Add("BA2-S6 v3 native state opened by planting: a native sapling on a plain Forest Maker woodland saves, loads and keeps growing", () =>
+        {
+            var (_, c) = ForestMakerGenerator.CreateSession(ForestMakerPresets.PureSitka064);
+            T.True(Root(c).BirchAlder is null, "the plain stand starts with no native state");
+            var (x, z) = PlantingPoint(c, "MA-B", 0);
+            var v = c.AddPlant(FenceOf(c.ReadView()), "MA-B", Birch, x, z).View;
+            T.True(Root(c).BirchAlder is not null, "the Plant order opened the native state");
+            v = c.Approve(FenceOf(v)).View;
+            var exec = c.Execute(FenceOf(v), v.Approved!.PlanId, v.Approved.ExecutionKey);
+            T.True(exec.RefusalCode is null, "the native plan executed: " + exec.RefusalCode);
+            Advance(c);
+            var before = Root(c);
+            var juvenile = before.Phase2!.Juveniles.Single(j => j.SpeciesId == Birch);
+            T.Eq(1, juvenile.LastAssessmentYear, "the native year step assessed the planted sapling");
+
+            var (schema, bytes) = c.CaptureSaveBytes(FenceOf(c.ReadView()), "native on plain", 1);
+            T.Eq(3, schema, "saved as schema v3 without a SaveInconsistent refusal");
+            var decoded = SaveV3Codec.Decode(bytes);
+            T.True(decoded.Envelope.Blocks.ContainsKey(SaveV3Format.BirchAlderBlockKey), "the birchAlder block is present");
+            T.True(decoded.Envelope.State.Phase2!.Juveniles.All(j => j.SpeciesId != Birch), "the inner v2 payload stays native-free");
+
+            var (restored, _, result) = MultiAreaContinuation.RestoreFromV3(decoded);
+            T.True(result.RefusalCode is null, "RestoreFromV3 succeeded");
+            var after = Root(restored);
+            T.True(after.BirchAlder!.Site.IsNeutral && after.Phase2!.Juveniles.Any(j => j.SpeciesId == Birch),
+                "the neutral site and the planted native sapling survive the round trip");
+            Advance(c);
+            Advance(restored);
+            T.True(Root(c).Phase2!.Juveniles.SequenceEqual(Root(restored).Phase2!.Juveniles), "the next native year is identical after load");
         });
     }
 

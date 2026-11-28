@@ -275,7 +275,7 @@ internal static class D062TimberAssortmentEngine
     /// Strict volume conservation holds: <c>SaleVolumeCm3 + ResidualVolumeCm3 == StemVolumeCm3</c>.
     /// </summary>
     internal static D062StemYield GradeStem(AnnualTree tree, string speciesId, TreePruningState pruning,
-        StemQualityFlags stemQuality = StemQualityFlags.None, bool tightEarlyStocking = false, float woodlandCi = 0f)
+        StemQualityFlags stemQuality = StemQualityFlags.None, bool tightEarlyStocking = false, float woodlandCi = float.NaN)
     {
         ArgumentNullException.ThrowIfNull(tree);
         if (string.IsNullOrWhiteSpace(speciesId))
@@ -490,7 +490,8 @@ internal static class D062TimberAssortmentEngine
         }
     }
 
-    internal static IReadOnlyList<D062AssortmentSummary> Summarize(IEnumerable<D062StemYield> stems)    {
+    internal static IReadOnlyList<D062AssortmentSummary> Summarize(IEnumerable<D062StemYield> stems)
+    {
         var map = new Dictionary<(string SpeciesId, TimberAssortmentKind Assortment), (int Pieces, long Vol, long Grams, long UnitPrice, long Rev)>();
         foreach (var stem in stems)
         {

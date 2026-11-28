@@ -1,3 +1,4 @@
+using System.Globalization;
 using SitkaP1.Core.SpeciesWave2;
 using SitkaP1.Core.SpeciesWave2.BirchAlder;
 
@@ -36,6 +37,7 @@ internal sealed record MultiAreaBirchAlderEcology(
     IReadOnlyList<BirchAlderYearAccount> Accounts,
     string QualityStemNote,
     string TimberRule,
+    int HeartRotOnsetYears,
     string Evidence);
 
 /// <summary>One tree's site context and, for a native broadleaf, its growth, pruning and timber read-out (inspector).</summary>
@@ -76,12 +78,27 @@ internal static class BirchAlderReadouts
             Array.AsReadOnly(recruits),
             state?.Accounts ?? Array.Empty<BirchAlderYearAccount>(),
             BirchAlderEngine.QualityStemBuyerNote,
-            "One provisional bulk figure of EUR 42 per green tonne for both species, at the card's own green density " +
-            "(Downy birch 0.93 t/m3, Common alder 0.842 t/m3). A mature straight/sound birch stem at 30-35+ cm DBH, or a " +
-            "mature well-released alder clean bole toward 50-60 cm DBH, is a quality stem that earns bulk money only and says " +
-            "so. Common alder is inspected for heart rot from age 50; a downgraded stem is reported as bulk firewood/pulp at " +
-            "the same price. No premium or specialist market is modelled.",
+            TimberRule(),
+            BirchAlderEngine.AlderHeartRotOnsetYears,
             BirchAlderLive.Evidence);
+    }
+
+    /// <summary>
+    /// The timber rule, built from the Part 1 constants so the sentence can never drift from the numbers it describes.
+    /// </summary>
+    private static string TimberRule()
+    {
+        var birch = BirchAlderEngine.Profile(BirchAlderLive.BirchSpeciesId);
+        var alder = BirchAlderEngine.Profile(BirchAlderLive.AlderSpeciesId);
+        return string.Format(CultureInfo.InvariantCulture,
+            "One provisional bulk figure of €{0:0} per green tonne for both species, at the card's own green density ({1} {2:0.###} t/m3, " +
+            "{3} {4:0.###} t/m3). A mature straight or sound birch stem from {5:0} cm DBH, or a mature well-released alder clean bole " +
+            "from {6:0} cm DBH, is a quality stem that earns bulk money only and says so. {3} is inspected for heart rot from age {7}; " +
+            "a downgraded stem is reported as bulk firewood/pulp at the same price. No premium or specialist market is modelled.",
+            BirchAlderEngine.BulkPriceEurPerTonne, birch.DisplayName, BirchAlderEngine.GreenDensityTPerM3(BirchAlderLive.BirchSpeciesId),
+            alder.DisplayName, BirchAlderEngine.GreenDensityTPerM3(BirchAlderLive.AlderSpeciesId),
+            BirchAlderEngine.BirchQualityStemMinimumDbhCm, BirchAlderEngine.AlderQualityStemMinimumDbhCm,
+            BirchAlderEngine.AlderHeartRotOnsetYears);
     }
 
     private static BirchAlderSpeciesEcology Species(MultiAreaRoot root, SiteMoistureField field, MultiAreaPhase2State? phase2,

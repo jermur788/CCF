@@ -33,13 +33,23 @@ internal sealed partial class MultiAreaContinuation
             AreaIndex(order.AreaId);
             var batch = phase2.PendingOrders.Append(order).ToArray();
             RequireValidPlantingBatch(phase2, batch);
-            // The first Scots pine order of a woodland opens its (neutral) Scots pine state so the Save v3 block carries it.
-            bool pine = order is MultiAreaPlantOrder { SpeciesId: var speciesId } && ScotsPineLive.IsPine(speciesId);
+            // The first Scots pine / native broadleaf order of a woodland opens its own (neutral) feature state so that the
+            // year loop runs for it and the Save v3 block carries it. A woodland carries its site moisture in exactly one
+            // feature state, so the two families never open on the same woodland (the same rule as the genesis check).
+            var plant = order as MultiAreaPlantOrder;
+            bool pine = plant is not null && ScotsPineLive.IsPine(plant.SpeciesId);
+            bool native = plant is not null && BirchAlderLive.IsBirchAlder(plant.SpeciesId);
+            if ((pine && root.BirchAlder is not null) || (native && root.ScotsPine is not null))
+                throw new P1Refusal("SiteMoistureConflict",
+                    "this woodland already carries its site moisture with the other species family; one woodland keeps exactly one site state");
+            var scotsPine = pine && root.ScotsPine is null ? MultiAreaScotsPineState.Create(SiteMoistureSetting.Neutral) : root.ScotsPine;
+            var birchAlder = native && root.BirchAlder is null ? MultiAreaBirchAlderState.Create(SiteMoistureSetting.Neutral) : root.BirchAlder;
             root = root with
             {
                 Phase2 = phase2 with { PendingOrders = Array.AsReadOnly(batch), NextOrderNumber = checked(phase2.NextOrderNumber + 1) },
                 PlanStateRevision = checked(root.PlanStateRevision + 1),
-                ScotsPine = pine ? root.ScotsPine ?? MultiAreaScotsPineState.Create(SiteMoistureSetting.Neutral) : root.ScotsPine,
+                ScotsPine = scotsPine,
+                BirchAlder = birchAlder,
             };
             return WithView(null, null);
         }

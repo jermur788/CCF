@@ -19,25 +19,25 @@ internal static class ScotsPineLive
 
     // ---- Local seed and natural recruitment [Calibration] ----
     /// <summary>A mature on-map pine within this distance of a gap cell centre counts as local seed.</summary>
-    public const double SeedTreeSearchRadiusM = 30.0;
+    public const double SeedTreeSearchRadiusM = LiveLoopGlue.SeedTreeSearchRadiusM;
     /// <summary>Chance that one eligible gap cell gains one recruit in a good seed year, before the site establishment modifier.</summary>
-    public const float BaseRecruitProbability = 0.25f;
-    public const float RecruitInitialHeightM = 0.10f;
+    public const float BaseRecruitProbability = LiveLoopGlue.BaseRecruitProbability;
+    public const float RecruitInitialHeightM = LiveLoopGlue.RecruitInitialHeightM;
 
     // ---- Juveniles (planted and natural) [Calibration] ----
-    public const float JuvenileHeightGrowthMPerYear = 0.40f;
+    public const float JuvenileHeightGrowthMPerYear = LiveLoopGlue.JuvenileHeightGrowthMPerYear;
     /// <summary>A light-demanding juvenile dies in a cell darker than this.</summary>
-    public const float JuvenileMinimumLight = 0.20f;
+    public const float JuvenileMinimumLight = LiveLoopGlue.JuvenileMinimumLight;
     /// <summary>Unsheltered juveniles below this height lose growth to browsing in proportion to the browse pressure.</summary>
-    public const float BrowseEscapeHeightM = 1.5f;
+    public const float BrowseEscapeHeightM = LiveLoopGlue.BrowseEscapeHeightM;
     /// <summary>Juveniles shorter than this die when bramble/bracken exposure at their point reaches <see cref="SmotheringExposure"/>.</summary>
-    public const float SmotheringHeightM = 1.0f;
-    public const float SmotheringExposure = 0.70f;
-    public const float PromotionHeightM = 3.0f;
+    public const float SmotheringHeightM = LiveLoopGlue.SmotheringHeightM;
+    public const float SmotheringExposure = LiveLoopGlue.SmotheringExposure;
+    public const float PromotionHeightM = LiveLoopGlue.PromotionHeightM;
 
     // ---- Adults [Calibration] ----
     /// <summary>Generic-occupancy growing-space weight; no pine-specific ordinal class has been researched, so the reference weight is used.</summary>
-    public const double GrowingSpaceWeight = 1.0;
+    public const double GrowingSpaceWeight = LiveLoopGlue.GrowingSpaceWeight;
     /// <summary>A pine promoted where its lane holds at least this many living stems per hectare records tight early stocking.</summary>
     public const double TightEarlyStockingStemsPerHa = 2_500.0;
     /// <summary>Harvest maturity for the Sawlog grade.</summary>

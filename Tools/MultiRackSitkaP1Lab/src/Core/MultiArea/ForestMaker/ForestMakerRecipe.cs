@@ -391,9 +391,9 @@ internal static class ForestMakerPresets
     internal const string WetValleyBirchAlderPresetId = "fm-064-wet-valley-birch-alder-v1";
     internal const string WetValleyBirchAlderExperimentId = "mad-fm-064-wet-valley-birch-alder-v1";
     internal const int WetValleyBirchAlderSeed = 6_400_404;
-    internal const string WetValleyBirchAlderTitle = "0.64 ha Mixed Downy Birch & Common Alder (Wet Valley & Slope)";
+    internal const string WetValleyBirchAlderTitle = "0.64 ha Mixed Downy Birch, Common Alder & Sitka (Wet Valley & Slope)";
     internal const string WetValleyBirchAlderBadge =
-        "Forest maker — 0.64 ha, 5 lanes, mixed Downy birch & Common alder, Wet Valley & Slope (synthetic, not a surveyed Irish forecast)";
+        "Forest maker — 0.64 ha, 5 lanes, mixed Downy birch, Common alder & Sitka, Wet Valley & Slope (synthetic, not a surveyed Irish forecast)";
 
     /// <summary>
     /// Downy birch / Common alder Part 2 preset: 80 x 80 m, 5 equal 16 x 80 m lanes, age 20 at 2,100 stems/ha (1,344 stems, as the
@@ -463,7 +463,7 @@ internal static class ForestMakerPresets
         ForestMakerSpeciesMix.CustomSplit => string.Create(CultureInfo.InvariantCulture,
             $"custom {100 - recipe.OakPercent - recipe.BeechPercent}% Sitka / {recipe.OakPercent}% Oak / {recipe.BeechPercent}% Beech"),
         ForestMakerSpeciesMix.ScotsPineSitkaTwoZone => "mixed Scots pine & Sitka, Dry Ridge & Moist Slope",
-        ForestMakerSpeciesMix.WetValleyBirchAlder => "mixed Downy birch & Common alder, Wet Valley & Slope",
+        ForestMakerSpeciesMix.WetValleyBirchAlder => "mixed Downy birch, Common alder & Sitka, Wet Valley & Slope",
         _ => recipe.SpeciesMix.ToString(),
     };
 }

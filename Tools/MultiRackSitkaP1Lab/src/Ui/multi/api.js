@@ -82,7 +82,8 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
     return { kind: 'transport', detail: 'HTTP ' + response.status };
   }
 
-  export function expandCompactLanePayload(payload) {    if (!payload) return payload;
+  export function expandCompactLanePayload(payload) {
+    if (!payload) return payload;
     if (payload.stage4 && Array.isArray(payload.stage4.areas)) {
       for (const area of payload.stage4.areas) {
         if (!area.ground && Array.isArray(area.groundCompact)) {

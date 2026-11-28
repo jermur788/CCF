@@ -303,9 +303,12 @@ import { BIRCH_ALDER_SLOT_IDS, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, bi
       case 'birch-alder-profiles':
         return [
           ...ba.species.map(speciesLine),
-          'Quality-stem inspection: Downy birch 30–35+ cm DBH; Common alder toward 50–60 cm DBH with heart-rot inspection from age 50',
+          'Quality-stem inspection: ' + ba.species.map((s) => s.displayName + ' from ' + fixed(s.qualityStemMinimumDbhCm, 0) + ' cm DBH').join('; ') +
+            ' · alder heart-rot inspection from age ' + ba.heartRotOnsetYears,
+          ba.qualityStemNote,
           selected ? 'Selected ' + selected.treeId + ' (' + selected.displayName + '): ' +
             (selected.withinTeachingDomain ? 'DBH +' + fixed(selected.siteAdjustedDbhIncrementCm, 3) + ' cm/yr' : 'outside the growth window this year') : null,
+          ba.timberRule,
         ].filter((line) => line !== null);
       case 'birch-alder-planting':
         return [

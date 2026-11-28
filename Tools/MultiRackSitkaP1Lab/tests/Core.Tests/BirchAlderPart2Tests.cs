@@ -81,6 +81,8 @@ internal static class BirchAlderPart2Tests
             T.Eq(SiteMoistureClass.FreshMoistMineral, field.At(10, 40), "the midpoint itself belongs to the slope");
             T.Eq(SiteMoistureClass.FreshMoistMineral, field.At(79.9, 79.9), "the far corner is slope");
             T.Eq("Two-Zone (Wet Valley & Slope)", SiteMoistureLabels.WholeStandLabel(field.Setting), "locked wet-valley label");
+            T.Eq(new SiteResponse(1.0, 1.0), SpeciesMoistureTable.Response(Alder, SiteMoistureClass.WetMovingAlluvial),
+                "alder is at full response on moving alluvial water");
             var map = WetValleyAndSlopeMap.CreateStandard();
             T.Eq(5, map.LaneCount, "five lanes");
             T.Eq(16.0, map.LaneWidthM, "16 m lanes");
@@ -91,9 +93,6 @@ internal static class BirchAlderPart2Tests
                 T.Eq(lane, map.LaneIndexOf(laneBounds.MinX), "left edge belongs to the lane");
                 T.Eq(lane, map.LaneIndexOf(laneBounds.MaxX - 1e-9), "right edge inside the lane");
             }
-            T.Eq(SiteMoistureClass.WetMovingAlluvial, SpeciesMoistureTable.Cell(Alder, SiteMoistureClass.WetMovingAlluvial).Response ==
-                new SiteResponse(1.0, 1.0) ? SiteMoistureClass.WetMovingAlluvial : SiteMoistureClass.NeutralLegacy,
-                "alder is at full response on moving alluvial water");
         });
 
         T.Add("BA2-04 preset: 0.64 ha, 5 lanes, 1,344 stems, alder leading the valley and birch leading the slope", () =>
@@ -233,7 +232,11 @@ internal static class BirchAlderPart2Tests
             T.Eq(0.35, BirchAlderEngine.AlderHeartRotRiskProbability(90), "flat after the maximum");
             T.True(!BirchAlderEngine.InspectAlderHeartRot(1234UL, 30) && !BirchAlderEngine.InspectAlderHeartRot(1234UL, 50),
                 "never a downgrade before the onset");
-            T.Eq(BirchAlderEngine.InspectAlderHeartRot(987UL, 62), BirchAlderEngine.InspectAlderHeartRot(987UL, 62), "deterministic per stem");
+            // Determinism and order independence: the same stem and age agree whether it is inspected alone or after a thousand
+            // other stems of every age.
+            var alone = BirchAlderEngine.InspectAlderHeartRot(987UL, 62);
+            for (int i = 1; i <= 1000; i++) BirchAlderEngine.InspectAlderHeartRot((ulong)i, 45 + i % 20);
+            T.Eq(alone, BirchAlderEngine.InspectAlderHeartRot(987UL, 62), "the same stem and age agree in any call order");
 
             var alderHeartRot = Enumerable.Range(1, 400).Select(i => BirchAlderGrading.Grade(Alder,
                 new AnnualTree("MA-A-" + i.ToString("0000", CultureInfo.InvariantCulture), 1f, 1f, 62, 55f, 22f, 3f), 1.5m,
@@ -284,7 +287,7 @@ internal static class BirchAlderPart2Tests
                 (float)area.Polygon[0].XM + 1f, (float)area.Polygon[0].ZM + 1f));
         });
 
-        T.Add("BA2-09 planning: the Forest Maker options offer the wet-valley preset and species mix, and no fourth lens column exists", () =>
+        T.Add("BA2-09 planning: the Forest Maker options offer the wet-valley preset and species mix, and the recipe round-trips", () =>
         {
             T.True(ForestMakerPresets.All.Any(p => p.PresetId == ForestMakerPresets.WetValleyBirchAlderPresetId), "preset listed");
             T.Eq(ForestMakerSpeciesMix.WetValleyBirchAlder, ForestMakerRecipe.ParseSpeciesMix("WetValleyBirchAlder"), "mix wire round trip");
@@ -292,6 +295,38 @@ internal static class BirchAlderPart2Tests
             // The preset recipe hash is stable, so a saved woodland regenerates exactly.
             T.Eq(ForestMakerPresets.WetValleyBirchAlder064.RecipeHash(), ForestMakerGenerator.Generate(
                 ForestMakerPresets.WetValleyBirchAlder064).RecipeHash, "recipe hash stable");
+            T.True(ForestMakerPresets.WetValleyBirchAlderTitle.Contains("Sitka", StringComparison.Ordinal),
+                "the preset title names the Sitka spruce share of the slope rather than implying a broadleaf-only stand");
+        });
+
+        T.Add("BA2-10 planting opens the feature state: a native Plant opens a neutral state on a plain Forest Maker woodland; a pine woodland refuses it", () =>
+        {
+            // A plain Forest Maker woodland has no native state, and planting a native opens one so the year loop runs and the
+            // Save v3 block can carry it (the defect an independent review found in the first candidate).
+            var (_, plain) = ForestMakerGenerator.CreateSession(ForestMakerPresets.PureSitka064);
+            T.True(Root(plain).BirchAlder is null, "the plain stand starts with no native state");
+            var (px, pz) = FindPoint(plain, "MA-B", 1.0f);
+            plain.AddPlant(Fence(plain.ReadView()), "MA-B", Birch, px, pz);
+            T.True(Root(plain).BirchAlder is not null && Root(plain).BirchAlder!.Site.IsNeutral,
+                "the first native Plant order opens a neutral native state");
+            ApproveAndExecute(plain);
+            Advance(plain);
+            var juvenile = Root(plain).Phase2!.Juveniles.Single(j => j.SpeciesId == Birch);
+            T.Eq(1, juvenile.LastAssessmentYear, "the planted sapling is assessed by the native year step (it is not inert)");
+            var (schema, _) = plain.CaptureSaveBytes(Fence(plain.ReadView()), "native on plain", 1);
+            T.Eq(3, schema, "the woodland now saves as v3 without a SaveInconsistent refusal");
+
+            // A Scots pine woodland owns its site moisture state; a native order would create a second truth, so it is refused.
+            var (_, pine) = ForestMakerGenerator.CreateSession(ForestMakerPresets.ScotsPineTwoZone064);
+            var (qx, qz) = FindPoint(pine, "MA-B", 1.0f);
+            T.Refuses("SiteMoistureConflict", () => pine.AddPlant(Fence(pine.ReadView()), "MA-B", Alder, qx, qz));
+            T.True(Root(pine).BirchAlder is null, "no native state was created on the pine woodland");
+
+            // The reverse direction is refused on the same rule: a native woodland never gains a second site state.
+            var (_, wet) = ForestMakerGenerator.CreateSession(ForestMakerPresets.WetValleyBirchAlder064);
+            var (rx, rz) = FindPoint(wet, "MA-B", 1.0f);
+            T.Refuses("SiteMoistureConflict", () => wet.AddPlant(Fence(wet.ReadView()), "MA-B", ScotsPineLive.SpeciesId, rx, rz));
+            T.True(Root(wet).ScotsPine is null, "no Scots pine state was created on the wet-valley woodland");
         });
     }
 

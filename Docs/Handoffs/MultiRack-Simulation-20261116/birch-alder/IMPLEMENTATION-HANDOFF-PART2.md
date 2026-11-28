@@ -52,7 +52,7 @@ EXTERNAL EVIDENCE ARCHIVE: /tmp/ccf-ba2-gate/ (local, volatile; summarised below
 
 - **Planting.** `downy-birch` and `common-alder` may be planted on a Forest Maker woodland only, through the existing Phase 2 Plant / Shelter / SpotClear orders and spacing rules. Sapling material is EUR 0.95/tree with its own material line (`downy-birch-sapling`, `common-alder-sapling`), so the quote names the species planted.
 - **Timber.** `D062TimberAssortmentEngine.GradeBirchAlder` bridges the Part 1 grade: `Firewood` normally, `PulpChip` when the heart-rot inspection downgrades the stem, always at the single bulk unit price and with whole-stem sale volume.
-- **Ecology DTO.** A nullable `birchAlder` section (Forest Maker woodlands only) carries the site, both species' live counts, recruits as map marks, the accounts, the plant options and the timber rule. Every other payload is unchanged.
+- **Ecology DTO.** A nullable `birchAlder` section (Forest Maker woodlands only) carries the site, both species' live counts, recruits as map marks, the accounts, the plant options, the timber rule (built from the Part 1 constants) and the alder heart-rot onset year. It is attached to every Forest Maker woodland so that the native planting controls are reachable; every built-in MA-1 payload and every non-Forest-Maker payload stays exactly as before.
 - **Inspector.** New route `POST api/multi/birch-alder/tree` serves per-tree Core detail: site class, the separate modifiers, growth-window status and increment, pruning lifts, the bulk grade, the quality-stem flag and note, and the heart-rot flag.
 - **Lenses.** The reserved slots `birch-alder-profiles` (Trees), `birch-alder-planting` (Regeneration) and the existing `soil-moisture-overlay` (Regeneration, this woodland only) show live Core values. No fourth column is added, and the module graph stays acyclic (17 modules, unchanged by this lane).
 - **Map.** New `#ccf-birch`, `#ccf-alder`, `#ccf-sapling-birch` and `#ccf-sapling-alder` sprites with a stable rotation per tree; natural recruits are drawn with a dashed ring; the wet-valley layout gets a y-midpoint ground tint with a horizontal boundary; the legend gains Birch / Alder / recruit / wet-valley entries only on woodlands that carry them.
@@ -81,8 +81,8 @@ EXTERNAL EVIDENCE ARCHIVE: /tmp/ccf-ba2-gate/ (local, volatile; summarised below
 | # | Command | Result |
 | --- | --- | --- |
 | 1 | `dotnet clean`, `dotnet restore`, `dotnet build MultiRackSitkaP1Lab.sln --no-restore` | **0 Warning(s), 0 Error(s)**, exit 0 |
-| 2 | `dotnet build` + `dotnet run` `tests/Core.Tests/SitkaP1.Core.Tests.csproj` | **340/340 passed, 0 failed** (331 prior + BA2-01..09); the 9 anchors printed and asserted |
-| 3 | `dotnet build` + `dotnet run` `tests/Phase1.Save.Tests/Phase1Save.Tests.csproj` | **65/65 passed, 0 failed** (60 prior + BA2-S1..S5) |
+| 2 | `dotnet build` + `dotnet run` `tests/Core.Tests/SitkaP1.Core.Tests.csproj` | **341/341 passed, 0 failed** (331 prior + BA2-01..10); the 9 anchors printed and asserted |
+| 3 | `dotnet build` + `dotnet run` `tests/Phase1.Save.Tests/Phase1Save.Tests.csproj` | **66/66 passed, 0 failed** (60 prior + BA2-S1..S6) |
 | 4 | `dotnet build` + `dotnet run` `tests/Core/ScotsPine/SitkaP1.ScotsPine.Tests.csproj` | **27/27 passed**, digest `96d214ce…1748` unchanged |
 | 5 | `dotnet build` + `dotnet run` `tests/Core/BirchAlder/SitkaP1.BirchAlder.Tests.csproj` | **40/40 passed**, digest `ca2e61bd…0f23` unchanged |
 | 6 | `node build/2d-gate/module-graph.mjs` | `MODULE-GRAPH PASS: 17 modules, acyclic, all reachable from main.js, 1 module script tag` |
@@ -110,6 +110,31 @@ EXTERNAL EVIDENCE ARCHIVE: /tmp/ccf-ba2-gate/ (local, volatile; summarised below
 | Feedback in `/multi` | BA2-UI-04..BA2-UI-24; smoke 377/377 |
 | NeutralLegacy identity | BA2-02, the 9 anchors, the existing v3 economy and genesis tests |
 
+## Repair cycle 1 (independent review follow-up)
+
+**State:** repaired on the isolated branch `feat/multi-2d-birch-alder-part2-v1`; **NOT merged**. A delta re-review is pending. The reviewer's verdict was **NEEDS CHANGES** on the first candidate (`f6db44bb`).
+
+| # | Finding | Resolution |
+| --- | --- | --- |
+| BLOCKING 1 | A native Plant order on a Forest Maker woodland with no native state was offered, accepted, then inert (never aged, grew or promoted) and unsavable (`SaveInconsistent`). | `AddPlanting` now opens a neutral native state on the first native Plant order, exactly as the pine lane does for pine. The reverse is refused with `SiteMoistureConflict`: pine and native broadleaves never open on the same woodland, because one woodland keeps exactly one site state. Regression tests: **BA2-10** (native on a plain stand opens the state, the sapling is assessed, the woodland saves as v3; both directions refuse with `SiteMoistureConflict`) and **BA2-S6** (save → load → identical next native year). |
+| MAJOR 2 | Part 1 values (EUR 42, densities, quality triggers, heart-rot onset) re-declared as prose, and the DTO's rule strings had no consumer. | `MultiAreaBirchAlderEcology.TimberRule` is now built from `BulkPriceEurPerTonne`, `GreenDensityTPerM3`, `Birch/AlderQualityStemMinimumDbhCm` and `AlderHeartRotOnsetYears`, and the DTO exposes `HeartRotOnsetYears`. The `birch-alder-profiles` slot renders the Core quality-stem triggers, the Core buyer note and the Core timber rule; the inspector no longer keeps its own copy. |
+| MAJOR 3 | `GradeStem(..., float woodlandCi = 0f)` was a silent-grant default: a forgotten argument made every mature unpruned alder a quality stem. | The default is now `float.NaN`, and `HasQualityStemForm` treats a non-finite index as "not well released" (BA2-07 still exercises the finite path). |
+| MINOR 4 | `DisplayName` returned "Common alder" for any non-birch id. | Returns the real species id for a non-native stem; the inspector still gates on `isNativeBroadleaf`. |
+| MINOR 5 | The live-loop glue was duplicated between the pine and native lanes. | One `LiveLoopGlue` static holds every shared [Calibration] value; both lanes alias it, so the two cannot drift. Pine values are unchanged. |
+| MINOR 6 | Overstated or vacuous test claims. | BA2-09 no longer claims a UI column fact (the Edge suite proves it) and now asserts the preset title names the Sitka share. BA2-07 proves heart-rot determinism by re-inspecting the same stem after 1,000 other inspections. BA2-03 uses a direct table assertion. BA2-S4 adds a stored-index tamper. The save test's "new process" wording is corrected to "named slot". The three `check(true)` browser checks are now real predicates (preset title, queued-order text and removable rows, slot listed on reopen), and BA2-UI-05b counts the birch and alder minimap codes exactly. |
+| MINOR 7 | Planted saplings read a SpotClear-reduced exposure while natural recruits did not. | Recruits now read `Phase2Annual.ExposureAt` at their exact point, the same exposure a planted sapling uses, so a spot clear helps both. |
+| MINOR 8 | Recruitment occupancy ignored living adults, so a recruit could appear under an existing crown. | Occupancy now includes every living adult cell as well as active saplings and recruits. |
+| MINOR 9 | Part 1's `StandAgeYears` means "stand age at felling" but receives a stem age. | Documented at the call site in `BirchAlderGrading.Grade`; the Part 1 signature is untouched. |
+| OBS 10 | Wrong file inventory in this handoff. | Corrected to 48 files (37 modified, 11 added). |
+| OBS 11 | Two whitespace-damaged lines from an editor pass. | `api.js` `expandCompactLanePayload` and `D062TimberAssortmentEngine.Summarize` braces restored. |
+| OBS 12 | `SpeciesOrderNote` was dead code, so the documented sequencing was only a comment. | Removed; the ordering is documented at the step and in the spec plan. |
+| OBS 13 | "Every other payload is unchanged" was inaccurate: every Forest Maker payload now carries the `birchAlder` section (the root cause of the blocking finding). | Corrected in this handoff. The additive section is what makes the planting controls reachable before native state exists. |
+| OBS 14 | The Stage 4 readout's fallback prune status labelled a native stem `sitka-spruce`. | `MultiAreaUiReadout.TreeOf` now receives the native species id. |
+| OBS 15 | The preset title implied a broadleaf-only stand while the slope keeps ~22.5 % Sitka. | Title and badge now read "0.64 ha Mixed Downy Birch, Common Alder & Sitka (Wet Valley & Slope)". |
+| OBS 16 | Approved-native drafts are appended after existing pending orders, so a re-save could move an index. | Accepted as recorded: no correctness impact, and the canonical re-save assertion covers the exercised order. Left as a known edge in the decisions list. |
+
+**Post-repair gate results** (from `Tools/MultiRackSitkaP1Lab`, same pinned toolchain): solution build 0/0; Core **341/341**; Phase1Save **66/66**; Scots pine **27/27** digest unchanged; birch/alder Part 1 **40/40** digest unchanged; module graph 17 acyclic; UI smoke **377/377**; birch/alder Edge suite **25 + 25, OVERALL PASS (63 passed, 0 failed)**; Scots pine Edge regression **29 + 29, OVERALL PASS (71 passed, 0 failed)**.
+
 ## Known limitations and [Calibration] disclosures
 
 - **Calibration values.** Every number below is a provisional teaching value, not an Irish prediction (D-059).
@@ -127,9 +152,9 @@ EXTERNAL EVIDENCE ARCHIVE: /tmp/ccf-ba2-gate/ (local, volatile; summarised below
 
 ## Files changed (vs base 71cfb473)
 
-`git diff --stat 71cfb473..HEAD` — 39 files changed (31 modified, 8 added), all inside `Tools/MultiRackSitkaP1Lab/` except the spec quartet and this handoff.
+`git diff --stat 71cfb473..HEAD` — 50 files changed (38 modified, 12 added), all inside `Tools/MultiRackSitkaP1Lab/` except the spec quartet and this handoff.
 
-- **Core** `src/Core/MultiArea/BirchAlder/{BirchAlderLive,BirchAlderReadout}.cs` (new), `src/Core/Saves/BirchAlderFeatureBlockCodec.cs` (new), `AnnualPipeline.cs`, `Phase2Annual.cs`, `Phase2MixedDensity.cs`, `Phase2Planting.cs`, `MultiAreaContinuation.cs`, `MultiAreaEcology.cs`, `Economy/{D062TimberAssortment,EconomyModels,EconomyQuoteCalculator}.cs`, `ForestMaker/{ForestMakerGenerator,ForestMakerRecipe}.cs`, `ScotsPine/{SiteMoistureSetting,ScotsPineReadout}.cs`, `RngSalts.cs`, `Saves/{SaveV3Codec,SaveV3Format,FeatureBlockRegistry}.cs`.
+- **Core** `src/Core/MultiArea/BirchAlder/{BirchAlderLive,BirchAlderReadout}.cs` (new), `src/Core/Saves/BirchAlderFeatureBlockCodec.cs` (new), `src/Core/MultiArea/LiveLoopGlue.cs` (new), `AnnualPipeline.cs`, `Phase2Annual.cs`, `Phase2MixedDensity.cs`, `Phase2Planting.cs`, `MultiAreaContinuation.cs`, `MultiAreaContinuation.Commands.Planting.cs`, `MultiAreaEcology.cs`, `MultiAreaUiReadout.cs`, `Economy/{D062TimberAssortment,EconomyModels,EconomyQuoteCalculator}.cs`, `ForestMaker/{ForestMakerGenerator,ForestMakerRecipe}.cs`, `ScotsPine/{SiteMoistureSetting,ScotsPineReadout,ScotsPineLive}.cs`, `RngSalts.cs`, `Saves/{SaveV3Codec,SaveV3Format,FeatureBlockRegistry}.cs`.
 - **UI** `src/Ui/MultiApi.BirchAlder.cs` (new), `MultiApi.Stand.cs`, `MultiApi.View.cs`, `MultiApi.Woodland.cs`, `MultiRoutes.cs`, `multi/{store,api}.js`, `multi/dialogs/woodland.js`, `multi/map/renderer-svg.js`, `multi/map/minimap.js`, `multi/modes/interactive.js`, `multi/panels/inspector.js`, `multi/multi.html`, `multi/multi.css`.
 - **Tests** `tests/Core.Tests/BirchAlderPart2Tests.cs` (new), `tests/Phase1.Save.Tests/BirchAlderSaveTests.cs` (new), `tests/birch-alder-part2-ui/{drive-birch-alder-part2.mjs,run-birch-alder-part2-edge.sh}` (new), plus the two test `Program.cs` registrations.
 - **Gate / spec / handoff** `build/2d-gate/gate-config.json`, the four spec quartet files, this handoff.
