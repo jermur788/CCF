@@ -9,23 +9,138 @@ Worker: Claude Opus 5.5 (claude-opus-5-5), effort as configured by the dispatchi
 Branch: feat/multi-2d-maplibre-adapter-v1   (review copy: review/multi-2d-maplibre-adapter-v1)
 Base: b2006767cbe70fa2c822497470908251a0fd6ffd (origin/integration/2d-sim, Scots Pine Part 2 merged green)
 Context: origin/main = bdeb6a324acaf4129c10fb0846faac8b64974360 (untouched)
-Code under test (repair cycle 6): 223932ccb07a7f588c664cb827304989790bb479 (fix(2d-sim): repair cycle 6)
+Code under test (repair cycle 7): 63e405a77a5462860c12ee4f5bbb49e6704b2b34 (fix(2d-sim): repair cycle 7, on top of bec2f5145bfe4dd5b53feeff88367cee7aaef4a4)
+  Repair cycle 6 code: 223932ccb07a7f588c664cb827304989790bb479 (sixth review: NEEDS CHANGES, 2 blocking: B24 completed-200 claim; gate staging)
   Repair cycle 5 code: fd81415eac29dd82a85e19d2fbaa979d8ee38842 (control gap: withhold-A exited 1; small control fix requested)
   Repair cycle 4 code: a311ee7024ed9cf74a36d4b1ed7a881f1b4c2725 (fifth review: NEEDS CHANGES, 1 blocking G3 + 1 docs nit)
   Repair cycle 3 code: 8f1a62a3fd56dd854834c76967537278e64f3ca2 (fourth review: NEEDS CHANGES, 1 blocking + 1 low/G3)
   Repair cycle 2 code: ce7732a93d01ebd1fb37167591ca787d7000a225 (third review: NEEDS CHANGES, 2 blocking + 1 non-blocking)
   Repair cycle 1 code: e4b33fc1066a83d4eb2b03c7afccd268dbad4021 (delta re-review: REQUEST CHANGES, 2 blocking + 2 non-blocking + 1 nit)
   Original Part 1 code: b6cb1461fc28470cff064f55aad8934d71c8080a (reviewed by GPT-6.2 Sol: REQUEST CHANGES)
-HEAD: the commit that updates this file (docs + evidence summary only; no code change after 223932cc)
+HEAD: the commit that updates this file (docs + evidence summary only; no code change after 63e405a7)
 GITHUB HANDOFF PATH: https://github.com/jermur788/CCF/blob/feat/multi-2d-maplibre-adapter-v1/Docs/Handoffs/MultiRack-Simulation-20261116/maplibre-adapter/IMPLEMENTATION-HANDOFF-PART1.md
-DURABLE EVIDENCE (repair cycle 6): /media/jer/Files/CCF/Verification/Multi2DMapLibreAdapterPart1-20261128/run-20261128T161844Z/
-  (mutants: run-20261128T161844Z/mutants/; repair cycle 5: run-20261128T154601Z/ (+ mutants/); repair cycle 4: run-20261128T145800Z/ (+ mutants/);
+DURABLE EVIDENCE (repair cycle 7): /media/jer/Files/CCF/Verification/Multi2DMapLibreAdapterPart1-20261128/run-20261128T180546Z/
+  (mutants: run-20261128T180546Z/mutants/; live gate proof: run-20261128T180546Z/live-gate-proof.log; mutation tooling: cycle7-tools/;
+   superseded first cycle-7 pass on bec2f514: run-20261128T172934Z/ (+ mutants/); repair cycle 6: run-20261128T161844Z/ (+ mutants/); repair cycle 5: run-20261128T154601Z/ (+ mutants/); repair cycle 4: run-20261128T145800Z/ (+ mutants/);
    repair cycle 3: run-20261128T142326Z/ (+ mutants/);
    repair cycle 2: run-20261128T133605Z/; repair cycle 1: run-20261128T125152Z/;
    original Part 1 run: run-20261128T120314Z/)
 ```
 
-**State (D-030):** isolated branch, implemented, repaired six times after independent review (repair cycle 6 is a small control fix to repair cycle 5's B24 self-test), and re-verified by its own harness. It still needs an independent non-author delta re-review. NOT merged to integration/2d-sim or main. Not wired into `/multi`. Part 2 remains **QUEUED**.
+**State (D-030):** isolated branch, implemented, repaired seven times after independent review, and re-verified by its own harness. It still needs an independent non-author delta re-review. NOT merged to integration/2d-sim or main. Not wired into `/multi`. Part 2 remains **QUEUED**. **Part 1 is NOT mergeable alone**: the live `/multi` module-graph gate needs Part 2's routes, embedded resources and `main.js` import edge in the same integration change (see "Integration staging").
+
+## Repair cycle 7 (after the sixth independent review: NEEDS CHANGES, 2 blocking)
+
+Sole writer: Claude Opus 5.5. Fix commits:
+
+- `bec2f514`: B24 write-outcome pairing, the gate-compatible loader and the staging contract.
+- `63e405a7`: a one-function test fix. The scenario setup no longer goes through `exactKey()`; see C7-4.
+
+Code under test: `63e405a7`. The file fence is unchanged, and no shell, C#, `build/`, `wwwroot/`, save, Unity or `.meta` file was touched. No case was deleted or weakened. The matrix is now **B01–B32**, and `run.sh` has a fourth step for integration staging.
+
+Gate run on clean `63e405a7` (`run.sh`, exit 0, `testedTreeDirty: false`, evidence `run-20261128T180546Z/`):
+
+- vendor integrity **18/18** (2 new checks for the CCF-authored loader);
+- geo oracle **38/38**;
+- browser matrix **B01–B32 32/32**;
+- staging **PASS** (Part 1 shape), with integration **PENDING (Part 2): 27 registrations**;
+- whole run: 0 console errors, 0 CSP violations, 0 failed requests, 0 non-loopback requests, 0 audit setup failures, 0 unanswered requests, **0 self-tests skipped**.
+
+Accounting in the clean run:
+
+- 30 exact targets, 221 server receipts (218 completed, 3 aborted, 0 pending) and 222 browser requests;
+- completed-write-without-its-own-browser-response = 0, browser-response-without-its-own-server-write = 0, pending = 0, orphans = 0;
+- 5 canceled requests: 3 on their own aborted write, 2 before the server, 0 on a completed write;
+- aborted writes left unmatched: 0;
+- receipt-after-send gap −0.1…27.7 ms (lead tolerance 5 ms);
+- 217 browser responses and 220 server-written responses, plus the node-side 404, all with the exact headers;
+- 26 worker targets.
+
+Same-URL scenarios:
+
+- **Mixed duplicate:** A's receipt #217 is `aborted/before-response`; B is #218, `completed` 200.
+- **Concurrent:** A paused; B paused 78 ms later and continued; the URL's only receipt is #219, `completed` 200.
+- **Sequential:** A paused and canceled before B was sent; the only receipt is #220, `completed` 200.
+
+Withholding B fails, naming #218, #219 and #220 respectively. Withholding A reports no gaps, and the mixed case counts aborted receipt #217.
+
+| # | Finding | Fix | Regression test | Evidence |
+|---|---|---|---|---|
+| C7-1 (blocking 1) | **A cancellation could claim another request's completed 200.** The reviewer paused request A before it reached the server, sent B to the same exact URL about 65 ms later, let B get its 200, then canceled A and withheld only B's CDP events. The server's only receipt for that URL was B's open-socket 200. The cycle-5/6 fallback (a cancellation may take a *delivered* receipt within a 5 ms lead / 20 ms lag window) let A claim it, and the run passed 31/31. A sequential replay (B sent after A was canceled) passed falsely too. | **Pairing by the server's own write outcome; no browser-timing allowance.** `server.mjs` records an outcome for every receipt from the response's own events: **`completed`** if `finish` fired before any close (status, headers and body fully handed to the socket); **`aborted`** if the connection closed before the write could finish (`abortKind` `before-response` or `after-write`), which is server-side abort evidence; otherwise **`pending`**. `reconcileAttempts` then applies these rules. **(1)** A browser response pairs with a completed write of the same status, or, failing that, an aborted write of the same status (headers delivered, body cut). **(2)** A canceled request may claim **only** its own server-observed **aborted** write. With none, it counts as "canceled before the server saw it" and claims nothing. `CANCEL_LAG_MS` and the cancellation-time window are gone. **(3)** Every **completed** write must pair with its own browser response event. Otherwise B24 fails with `completed server write without its own browser response event`, naming the seq, status and outcome. **(4)** An unpaired **aborted** write is allowed and counted (`aborted writes left unmatched`). **(5)** A **pending** receipt fails. **The clean run no longer contains the ambiguous mid-flight-abort 200.** Its only source was B17's module-failure case: the imagery probe was started and then aborted by the display failure after the server had already completed a 200. That case now renders `imagery: null`, as B16's imagery-unavailable case already used the non-image 200 `/fixtures/not-an-image.png`. In the clean run, 5 canceled requests: 3 on their own aborted writes (the mixed-duplicate A and 2 held-imagery requests), 2 before the server (the new scenarios' A), **0 on a completed write**. | The reviewer's two reproductions, done for real in every run on new fixture URLs. CDP `Fetch.enable` pauses request A **inside the browser**, so it never reaches the server. **(i) Concurrent** `/fixtures/same-url-ok.txt?b24-concurrent`: B is sent ~65 ms after A is paused (78–79 ms observed) and continued, and gets 200; then A is canceled. **(ii) Sequential** `?b24-sequential`: A is paused and canceled, then B is sent and gets 200. The fixture facts come from the page, the server and the Fetch pause: A → `AbortError`, B → 200 `ok`, and exactly one server receipt (B's, completed 200, received after A's pause, or after A's cancellation in the sequential case). In each scenario the in-run self-tests are: withhold only B's CDP events → **MUST FAIL naming B's receipt** (seq, 200, `completed`); **(iii)** withhold only A's → no failure, or a counted SKIP when A's events are already absent. **(iv) Aborted writes:** the mixed duplicate's A (server-observed abort before any response) stays counted when A is withheld (`aborted receipt(s) counted [seq]`), and withholding the 2 canceled held-imagery requests leaves their aborted writes counted, with no failure. | `run-20261128T180546Z/` B24 detail; `cdp-matrix-report.json` `audit.attemptAccounting` (`rule`, `canceled`, `sameUrlScenarios`, `abortedWriteSelfTest`); `server-receipt-log.json` (each receipt's `outcome`/`abortKind`/`finishedAt`/`closedAt`) |
+| C7-2 (blocking 2a) | **The live gate rejects the module shape.** At `135b8561`, `build/2d-gate/module-graph.mjs` forbids dynamic `import()` and re-exports, and needs single-line static imports. `adapter.js` used `import(MAPLIBRE_MODULE_URL)`, a multi-line import, and two `export … from` re-exports. | **CSP-safe external module-script loader.** New CCF-authored `vendor/maplibre-gl-6.20.0/maplibre-gl-loader.mjs`, recorded in `provenance.json` under `localFiles` with `upstream: false`; the upstream file hashes are unchanged. It has one static import, `import * as maplibregl from './maplibre-gl.mjs'`, and publishes the namespace under the non-enumerable, read-only `Symbol.for('ccf.maplibre-gl.6.20.0')`. `adapter.js` `loadVendoredMapLibre()` appends one external `<script type="module" src=".../maplibre-gl-loader.mjs">`, allowed by `script-src 'self'`. Its `load` event (after evaluation) resolves with the namespace, and `error` rejects (element removed, retry allowed). There is one loader per page, and no inline script, `eval`, dynamic import or blob. `setWorkerUrl` still precedes `new Map`. The `loadMapLibre` fault injection still works: B17 module failure, and B06 now delays the **real** loader. The `.mjs` files are not in the gate's `.js` module list, so MapLibre never enters the `/multi` module graph. The imports are now single-line, and the re-exports are plain local `export { … }`. No `import(` text remains in any `.js` under `map/maplibre/`, comments included. | B07 now requires `maplibre-gl-loader.mjs` and then `maplibre-gl.mjs`: each fetched once, both completed, same origin, through exactly one external `<script type="module">`, with no inline, blob or data script on the page. B03/B20 still show zero vendor requests and workers on a fresh Clean Woodland session. `verify-vendor.mjs` checks the loader's single import. B32 scans the gate rules. | `run-20261128T180546Z/` B07, B03, B20; `01-vendor-integrity.log` |
+| C7-3 (blocking 2b) | **Part 1 cannot pass the gate alone.** Every `.js` under `src/Ui/multi/` needs a `MultiRoutes.cs` route, a `SitkaP1.Ui.csproj` `EmbeddedResource` and reachability from `main.js`. Those files belong to Part 2. | **Explicit integration staging contract** (see "Integration staging" below): `specs/.../integration-staging.md` and the machine-readable `integration-staging.json` (modules, routes, resources, the `main.js` import edge, static assets, CSP, combine order, **"DO NOT MERGE PART 1 ALONE"**). `tests/maplibre-adapter/verify-staging.mjs` mirrors the live gate's per-module rules and checks that the manifest covers each module exactly once. Any Part 1 problem is a FAIL. In branch mode each missing Part 2 registration is **PENDING**, followed by `DIRECT MERGE NOT AUTHORISED`. `--candidate <checkout>` requires every registration. `simulate-part2.mjs` applies the manifest to a **temp** copy and refuses any other path. | **B32** runs the staging check in-process. Part 1 shape must pass; 27 registrations must be PENDING. On temp copies, an injected dynamic import, a re-export, a CR byte, and a manifest missing a module must each fail, and the manifest applied to a temp copy of this checkout's shell must report INTEGRATED. `run.sh` step 4 writes `04-integration-staging.{log,json}`. | `run-20261128T180546Z/` B32, `04-integration-staging.*`; live gate proof below |
+| C7-4 (found while mutating) | On `bec2f514` the `pathname-keys` mutant ended in a harness fatal ("request 1 … was never paused") instead of a B24 failure. The scenario setup matched paused Fetch events through `exactKey()`, which is the function that mutant changes. | `63e405a7`: the setup matches path + query directly (`pathAndQuery`). The accounting is unchanged. | The gate and all 26 mutants were re-run on `63e405a7`. `pathname-keys` now fails B24 alone. | `run-20261128T180546Z/mutants/pathname-keys.log`; the superseded `bec2f514` run is kept at `run-20261128T172934Z/` |
+
+**Live gate proof (read-only; the gate was not edited or run as part of `run.sh`):**
+
+1. The unmodified `module-graph.mjs` from `135b8561` (SHA-256 `baf9c9be…935d3`) was copied to `/tmp`.
+2. On this branch as-is it fails with `module map/maplibre/adapter.js missing allow-listed route multi/map/maplibre/adapter.js in MultiRoutes.cs`. A direct merge is therefore rejected.
+3. With the Part 2 registrations simulated on a `/tmp` copy of `135b8561` and the **cycle-6** adapter, it failed next on `map/maplibre/adapter.js: dynamic import() is forbidden`.
+4. With the **cycle-7** files and `simulate-part2.mjs` applied to a `/tmp` copy of `135b8561`, it reports `MODULE-GRAPH PASS: 24 modules, acyclic, all reachable from main.js`, and `verify-staging.mjs --candidate` reports `integration=INTEGRATED`.
+
+Output is in `run-20261128T180546Z/live-gate-proof.log`.
+
+**Sensitivity:** 26 mutants. Each ran on a disposable `/tmp` copy that mirrors the repo layout (`src/Ui`, `tests/maplibre-adapter`, `specs/…`), with the matrix run directly. Logs, `run-mutants.sh`, `mutate.py` and `mutants-summary.txt` are in `run-20261128T180546Z/mutants/`, and the tooling is also kept in `cycle7-tools/`. Every mutation asserts that its patch applied. No Chromium process, port or working copy was left behind.
+
+| Mutation (disposable copy) | Purpose | Expected | Matrix result on `63e405a7` |
+|---|---|---|---|
+| `concurrent-withhold-b`: the collector drops every Network event of B (2nd request to `?b24-concurrent`) | reviewer reproduction (i), concurrent | B24 fails, naming B's receipt and status | exit 1, **B24 FAIL** alone (31/32). Live: `completed-write-without-its-own-browser-response=1 [{"key":"/fixtures/same-url-ok.txt?b24-concurrent","seq":219,"status":200,"outcome":"completed",…}]`. The concurrent self-test reports `SETUP FAILED` (B unobserved), never a skip |
+| `sequential-withhold-b`: the same for `?b24-sequential` | reviewer reproduction (ii), sequential | B24 fails | exit 1, **B24 FAIL** alone. Live: `[{"key":"…?b24-sequential","seq":220,"status":200,"outcome":"completed",…}]` |
+| `completed-write-allowance`: a canceled request may claim **any** eligible receipt, including a completed write (the defect class itself; no events lost) | blocking-1 rule | B24 fails | exit 1, **B24 FAIL** alone. The in-run withhold-B self-tests report `[]` `[FAIL]`, because A absorbed B's completed 200 |
+| `cancel-excuses-completed`: an unpaired completed write is excused while its URL has any canceled request (the cycle-4/5 allowance; replaces cycle 5's `cancel-prefers-delivered` and `global-cancel-allowance`, whose code no longer exists) | blocking-1 rule | B24 fails | exit 1, **B24 FAIL** alone. All three withhold-B self-tests report `[]` `[FAIL]` |
+| `concurrent-withhold-a` / `sequential-withhold-a`: the collector drops every Network event of A (paused before the server, canceled) | control (iii) | **exit 0**, counted skip, no false failure | **exit 0, 32/32**, `self_tests_skipped=1` each (`…withhold only A`, reason "A never reached the server, which holds only B's completed receipt"), and 0 accounting mismatches |
+| `mixed-dup-withhold-a`: the collector drops A of the mixed duplicate (reached the server, aborted there) | control (iv): aborted write | **exit 0**, the aborted write counted | **exit 0, 32/32**, `self_tests_skipped=1`; `aborted writes left unmatched (allowed, counted)=1 [{"key":"…?b24-mixed-duplicate","seq":217,"status":null,"outcome":"aborted","abortKind":"before-response"}]` |
+| `mixed-dup-withhold-b` | cycle-5 G3 | B24 fails | exit 1, **B24 FAIL** alone. Names `seq 218, 200, completed` |
+| `dynamic-import-reintroduced`: `export const lateLoad = () => import('./layer-stack.js');` added to `clean-woodland.js` | blocking 2 | B32 fails | exit 1, **B32 FAIL** alone: `map/maplibre/clean-woodland.js: dynamic import() is forbidden` |
+| `manifest-missing-module`: `overlay-layers.js` removed from `integration-staging.json` | blocking 2 | B32 fails | exit 1, **B32 FAIL** alone: `manifest does not list module map/maplibre/overlay-layers.js` |
+| Cycle-6 controls: `audit-setup-failure`, `mixed-dup-withhold-a-plus-setup-failure`, `mixed-dup-withhold-a-receipt-answered` | real setup failures must not be skipped | FAIL | exit 1 each: **B20 + B24** (`setup_failures=1, unanswered=1`), **B20 + B24** (with `self_tests_skipped=1`; the skip never masks a failure), **B24** alone (`fixture set up=false`: A's receipt had a status written, `[SETUP FAILED]`) |
+| `withhold-b27-exact-url`, `pathname-keys` | cycle-4 G3-2 | B24 fails | exit 1, **B24 FAIL** alone in each case. `pathname-keys` was a harness fatal on `bec2f514`; fixed in `63e405a7` (C7-4) |
+| `rejection-no-elapsed-check`, `rejection-always-timeout` | cycle-4 B1 (B31) | B31 fails | exit 1, **B31 FAIL** alone in each case |
+| `deadline-race-accepted`, `post-decode-check-only-settled` | cycle-3 B1 (B30, late decode) | B30 fails | exit 1, **B30 FAIL** alone in each case |
+| `worker-fetch-counted`, `resource-type-ignored`, `startup-script-withheld` | cycle-3 B2 (worker Script) | B24 fails | exit 1, **B24 FAIL** alone in each case |
+| `startup-response-withheld` | cycle-3 B2 | B20 + B24 fail | exit 1, **B20 + B24 FAIL** (1 unanswered request) |
+| `b27-slow-start-cycle2-limit` / `b27-slow-start` / `b27-deadline-late` | cycle-3 N3 | fail / pass / fail | exit 1 **B27 FAIL** / exit 0 **32/32** / exit 1 **B27 FAIL** |
+
+The B32 in-run sensitivity also ran in every matrix: an injected dynamic import, a re-export, a CR byte and a manifest missing a module each fail, and the manifest applied to a temp copy of this checkout's shell reports INTEGRATED.
+
+
+**Repair-cycle-7 choices a reviewer should check:**
+
+- **A completed write that the browser then abandoned fails B24, by design.** If the server hands a whole 200 to the socket and the browser cancels before reading it, the receipt is `completed` with no browser response event. This is exactly the case the sixth review showed can hide a withheld response. B24 now treats it as a failure instead of guessing. The clean run avoids it deterministically: the only previous source, B17's module failure, now has no imagery. If a future case reintroduces such a race, the run fails loudly and names the receipt; it never passes silently.
+- **"Aborted" is server-observed, never inferred from the browser.** It means the response's `close` fired before `finish`: either no status was ever written (the mixed duplicate's A), or the write went to a socket the client had already closed (held imagery). A write completed to an open socket is never aborted, whatever the browser reports.
+- **The new scenarios depend on CDP `Fetch` interception** to hold A before the server. `Fetch.enable` is scoped to `*/fixtures/same-url-ok.txt?b24-*` and disabled right after. With interception on, Chromium still reports A's `requestWillBeSent` and its `loadingFailed (canceled)`; this was observed in every run.
+- **Mixed-duplicate fixture tightened:** A's receipt must have had **no** status written (`responseStatus === null`). So the cycle-6 control `mixed-dup-withhold-a-receipt-answered` (a late 200 written to A's closed socket) is still a setup failure, not a skip, even though such a write is now classified as `aborted`.
+- **Staging in branch mode exits 0 with PENDING items.** Part 1 cannot add the registrations itself, so failing the branch would block every Part 1 run. The verdict is never silent: `DIRECT MERGE NOT AUTHORISED: 27 …` is printed by `run.sh`, recorded in B32 and in `summary.json` (`integrationStaging.mergeStatus = "DO NOT MERGE PART 1 ALONE"`). `--require-integrated` and `--candidate` make it a hard gate for the integrator.
+- **Limitation text replaced.** The cycle-5/6 "narrow 5 ms / 20 ms" residue no longer exists, because there is no time window for cancellations. What remains is listed under "NOT TESTED".
+
+## Integration staging (repair cycle 7)
+
+**Part 1 is not mergeable alone.** The live `/multi` module-graph gate (`build/2d-gate/module-graph.mjs` at `135b8561`) rejects a direct merge, because the seven new modules have no route, no embedded resource and no import path from `main.js`. Those are Part 2 files outside this fence.
+
+The authoritative list is `specs/multi-2d-maplibre-adapter-v1/integration-staging.json`; `integration-staging.md` is the readable version. In summary:
+
+- `MultiRoutes.cs`: 7 module routes `multi/map/maplibre/<file>.js` (in `MultiPageModules`).
+- `SitkaP1.Ui.csproj`: 7 `<EmbeddedResource Include="multi/map/maplibre/<file>.js" LogicalName="SitkaP1.Ui.multi.map.maplibre.<file>.js" />`. The files are `adapter`, `clean-woodland`, `frame-projector`, `geo-anchor`, `imagery-policy`, `layer-stack` and `overlay-layers`.
+- `main.js`: `import { createMapLibreAdapter } from './map/maplibre/adapter.js';`. The other six modules are reached through `adapter.js`.
+- 5 static assets, each with a route serving its exact content type and an `EmbeddedResource`:
+  - `adapter.css`;
+  - `vendor/maplibre-gl-6.20.0/maplibre-gl-loader.mjs`;
+  - `vendor/maplibre-gl-6.20.0/maplibre-gl.mjs`;
+  - `vendor/maplibre-gl-6.20.0/maplibre-gl-worker.mjs`;
+  - `vendor/maplibre-gl-6.20.0/maplibre-gl.css`.
+
+  They are not `.js`, so the gate does not scan them, but the satellite style needs them.
+- `multi.html`: `<link rel="stylesheet" href="multi/map/maplibre/adapter.css">`.
+- `PlayerApi.cs` `PagePolicy`: `img-src data: blob: 'self'`. At `135b8561` it is `img-src data:` only. `script-src`, `style-src`, `connect-src 'self'` and the `worker-src` fallback are already satisfied. No `unsafe-*` sources.
+
+**Exact combine order:**
+
+1. Part 1 (this branch, unchanged).
+2. Part 2's registrations above, in the **same** integration change.
+3. `node Tools/MultiRackSitkaP1Lab/tests/maplibre-adapter/verify-staging.mjs --candidate <combined checkout>`. It must print `integration=INTEGRATED` and exit 0.
+4. The full 2D gate (`build/2d-gate.sh`) and `tests/maplibre-adapter/run.sh` on the combined checkout.
+
+The only alternative to step 2 is an explicit, recorded integrator-approved waiver. Merging Part 1 to `integration/2d-sim` or `main` without one of the two is not authorised.
 
 ## Repair cycle 6 (small control fix to repair cycle 5)
 
@@ -68,7 +183,7 @@ Every mutation asserts that its patch applied. No Chromium process or working co
 
 - **The skip is narrow on purpose.** It needs all of these: fixture facts that CDP cannot affect, exactly B observed, A's receipt with **no** response ever written, and clean live accounting at that URL. Anything else is a setup failure. Mutant (c3) shows that a withheld A whose receipt *was* answered (even to a closed socket) is not skipped and is named by the live accounting.
 - **A skip does not fail the run, but it is never silent.** It is counted in the `CDP_MATRIX_SUMMARY` line (`self_tests_skipped=N`), in the B24 detail, in `cdp-matrix-report.json` (`audit.selfTestsSkipped`) and in `summary.json` (`selfTestsSkipped`, `selfTestSkipReasons`). A qualifying clean gate must show `self_tests_skipped=0`. The committed `summary.json` does: both halves executed. I chose not to make `run.sh` fail on a skip: a run in which A's events were genuinely lost would otherwise fail, and that is exactly the false failure the control forbids. A reviewer who prefers a hard gate can add `self_tests_skipped == 0` to `run.sh`'s overall verdict.
-- **Residual limitation (unchanged from cycle 5, now stated in AC-3/B24 too).** A fetch aborted mid-flight can have its 200 written by the server to a still-open socket, while Chromium reports only `loadingFailed (canceled)`, with no `responseReceived` or `responseReceivedExtraInfo`. That attempt can be matched to its receipt only by exact URL, send order and time window, never by a shared request id (the server cannot see CDP ids, and CDP does not report the client port). The real run has one such request, `/fixtures/synthetic-imagery.png`. The ambiguous residue is the same as in cycle 5: a canceled request that never reached the server, sent within 5 ms of a withheld 200 to the same URL and canceled no more than 20 ms before that 200's receipt. Not exercised.
+- **Residual limitation (SUPERSEDED by repair cycle 7, kept for history; the sixth review showed it was wider than stated).** A fetch aborted mid-flight can have its 200 written by the server to a still-open socket, while Chromium reports only `loadingFailed (canceled)`, with no `responseReceived` or `responseReceivedExtraInfo`. That attempt can be matched to its receipt only by exact URL, send order and time window, never by a shared request id (the server cannot see CDP ids, and CDP does not report the client port). The real run has one such request, `/fixtures/synthetic-imagery.png`. The ambiguous residue is the same as in cycle 5: a canceled request that never reached the server, sent within 5 ms of a withheld 200 to the same URL and canceled no more than 20 ms before that 200's receipt. Not exercised.
 
 ## Repair cycle 5 (after the fifth independent review: NEEDS CHANGES)
 
@@ -292,7 +407,7 @@ Scripts: `run-mutants.sh` and `apply-mutant.py` (copied into the evidence run fo
 - **Adapter** (`map/maplibre/`):
   - `createMapLibreAdapter()` has exactly the five contract methods. The style is chosen per frame (`frame.mapStyle`), so there is no sixth method.
   - Layers 3–8 are one SVG overlay in metres, placed by a single affine transform. In Clean Woodland that is a uniform scale; in Satellite it is the projected Jacobian. A crown is therefore `<circle r = radiusM>` in both styles.
-  - MapLibre is imported lazily, only for satellite with a valid anchor. `setWorkerUrl(...)` runs before `new Map`.
+  - MapLibre is loaded lazily, only for satellite with a valid anchor: originally by a dynamic import, since repair cycle 7 by one external `<script type="module">` loader. `setWorkerUrl(...)` runs before `new Map`.
   - The MapLibre style is inline only: a background, an invisible same-colour GeoJSON extent fill that proves the worker is alive, and the optional image/raster.
   - Three fallbacks with the exact copy; a readiness watchdog; a sticky display-failure state.
   - No shared-shell imports.
@@ -303,12 +418,12 @@ Scripts: `run-mutants.sh` and `apply-mutant.py` (copied into the evidence run fo
 
 ## Files changed (vs base b2006767)
 
-`git diff --name-only b2006767...HEAD` gives 31 files, all inside the four authorised prefixes:
+`git diff --name-only b2006767...HEAD` gives 36 files (repair cycle 7 added 5), all inside the four authorised prefixes:
 
-- `specs/multi-2d-maplibre-adapter-v1/{spec.md, plan.md, tasks.md, checklists/requirements.md}`
+- `specs/multi-2d-maplibre-adapter-v1/{spec.md, plan.md, tasks.md, checklists/requirements.md, integration-staging.md, integration-staging.json}`
 - `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/maplibre/{adapter.js, adapter.css, clean-woodland.js, frame-projector.js, geo-anchor.js, imagery-policy.js, layer-stack.js, overlay-layers.js}`
-- `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/maplibre/vendor/maplibre-gl-6.20.0/{maplibre-gl.mjs, maplibre-gl-worker.mjs, maplibre-gl.css, LICENSE.txt, provenance.json}`
-- `Tools/MultiRackSitkaP1Lab/tests/maplibre-adapter/{run.sh, server.mjs, drive-maplibre-cdp.mjs, harness.html, harness.js, harness.css, fixture-80x80.mjs, synthetic-png.mjs, test-geo-anchor.mjs, verify-vendor.mjs, write-summary.mjs, fixtures/silent-worker.mjs}`
+- `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/maplibre/vendor/maplibre-gl-6.20.0/{maplibre-gl.mjs, maplibre-gl-worker.mjs, maplibre-gl.css, LICENSE.txt, provenance.json, maplibre-gl-loader.mjs}` (the loader is CCF-authored, recorded as `localFiles` with `upstream: false`)
+- `Tools/MultiRackSitkaP1Lab/tests/maplibre-adapter/{run.sh, server.mjs, drive-maplibre-cdp.mjs, harness.html, harness.js, harness.css, fixture-80x80.mjs, synthetic-png.mjs, test-geo-anchor.mjs, verify-vendor.mjs, write-summary.mjs, verify-staging.mjs, simulate-part2.mjs, fixtures/silent-worker.mjs}`
 - `Docs/Handoffs/MultiRack-Simulation-20261116/maplibre-adapter/{IMPLEMENTATION-HANDOFF-PART1.md, evidence/summary.json}`
 
 No existing file was modified. Nothing was touched among: the shared shell (`multi.html`, `main.js`, `store.js`, `map/contract.js`, `map/renderer-svg.js`, `map/minimap.js`, …), C#, `.csproj`, `wwwroot/`, save data, Unity, `.meta`, `build/` or `Docs/Project/`.
@@ -405,6 +520,13 @@ OVERALL: PASS
 - **Real-world accuracy:** imagery georeferencing accuracy and datum-shift accuracy are out of scope. The fixture is synthetic and only proves internal consistency.
 - **Part 2 extents:** stands larger than about 120 m. The affine error grows roughly with the square of the distance from the woodland centre; not measured beyond the 80 m fixture in the browser.
 
+- **Repair cycle 7 additions, not tested:**
+  - The Part 2 registrations themselves: no C#, csproj, `main.js`, `multi.html` or CSP change was made or compiled. `simulate-part2.mjs` only proves the manifest is complete against the live module-graph gate, on a temp copy.
+  - The full `build/2d-gate.sh` and its selftest were not run (by instruction). Only `module-graph.mjs` was run, read-only, on temp copies.
+  - The real `/multi` page loading the adapter through the C# routes, and the external loader script under the real `PagePolicy` (the harness serves the same strict CSP from its own server).
+  - A real-world race in which the server completes a write and the browser then abandons it. By design this fails B24; it does not occur in the clean run.
+  - Pairing over HTTP/2 or keep-alive pipelining beyond what Chromium 156 does on loopback HTTP/1.1.
+  - CDP `Fetch` interception in other Chromium versions.
 - **Repair cycle 6 additions, not tested:** a self-test skip caused by a genuine (unmutated) CDP event loss for request A. The skip branch is reached only by the `mixed-dup-withhold-a` mutants; the clean gate ran both halves (`self_tests_skipped=0`).
 - **Repair cycle 5 additions, not tested:** per-attempt pairing under HTTP caching (every harness response is `no-store`, so the cache-hit count was 0); concurrent same-URL requests with mixed outcomes inside the 5 ms tolerance (see the repair-cycle-5 choices); HTTP/2 or remote servers (the harness is HTTP/1.1 on loopback, and the pairing relies on one host clock).
 - **Repair cycle 4 additions, not tested:** decoder rejections from anything other than corrupt PNG bytes in Chromium 156; a real main-thread stall (B31, like B30, simulates one with a busy-wait inside a harness task); exact-URL accounting with HTTP caching enabled (every harness response is `no-store`, so the cache-hit exception is counted but was 0).
@@ -414,6 +536,8 @@ OVERALL: PASS
 
 ## Next authorised step
 
-An independent, non-author **delta re-review** of `review/multi-2d-maplibre-adapter-v1` (repair cycle 6, code `223932cc`, on top of repair cycle 5, code `fd81415e`) against the fifth review's findings and its withhold-A control requirement, this handoff and the spec. Part 2 stays QUEUED until an integrator approves a separate packet.
+An independent, non-author **delta re-review** of `review/multi-2d-maplibre-adapter-v1` (repair cycle 7, code `63e405a7`, on top of repair cycle 6, code `223932cc`), against the sixth review's two blocking findings, this handoff, the spec and `integration-staging.md`.
+
+Then Part 2 (QUEUED), under a separate integrator-approved packet. It must land in the same integration change as Part 1, following the combine order in "Integration staging", unless the integrator records a waiver. **Part 1 is not mergeable alone.**
 
 NOT merged to integration/2d-sim or main.
