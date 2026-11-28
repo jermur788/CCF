@@ -857,7 +857,7 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
     byId('woodland-choices').addEventListener('change', onWoodlandFieldChanged);
     byId('woodland-site-moisture').addEventListener('change', onWoodlandFieldChanged);
     byId('woodland-natural').addEventListener('change', onWoodlandFieldChanged);
-    document.addEventListener('change', (event) => {
+    byId('salvage-inspector').addEventListener('change', (event) => {
       if (event.target.id === 'inspect-salvage-choice')
         setSalvage(event.target.getAttribute('data-salvage-id'), Number(event.target.value));
     });
