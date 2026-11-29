@@ -488,7 +488,7 @@ import { showPane } from './work-plan.js';
         table('Woodland events', ['Year', 'Event', 'Outcome'], rows)));
     }
 
-    // 2b. Scots pine year (Part 2, Forest Maker woodlands with Scots pine / site-moisture state): the Core annual account.
+    // 2b. Scots pine year (Part 2, Forest Maker woodlands with Scots pine state): the Core annual account.
     const pine = scotsPineEcology();
     const pineYear = pine ? pine.accounts.find((a) => a.yearAfter === d.observedYear) : null;
     if (pineYear) {

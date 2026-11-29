@@ -32,7 +32,7 @@ EXTERNAL EVIDENCE ARCHIVE: /tmp/ccf-ba2-gate/ (local, volatile; summarised below
 
 - `SiteMoistureMode` gains `WetValleyAndSlope`. `SiteMoistureField` builds the Part 1 `WetValleyAndSlopeMap` on the stand bounds, so `At(x, z)` returns `WetMovingAlluvial` below the y midpoint and `FreshMoistMineral` from the midpoint up, and `ZoneAreas()` reports the two halves.
 - The locked whole-stand label is `Two-Zone (Wet Valley & Slope)`; it never collapses to one class, and `HabitatCaution` stays false for both two-zone layouts.
-- A woodland carries its site moisture in exactly one feature state: Scots pine and native broadleaves cannot both own it (`SiteMoistureConflict`).
+- The woodland root owns one site field shared by Scots pine, Downy birch and Common alder. Repair cycle 3 superseded the original species-specific site ownership and its `SiteMoistureConflict` refusal.
 
 ### 3. Forest Maker / New Woodland
 
@@ -42,11 +42,11 @@ EXTERNAL EVIDENCE ARCHIVE: /tmp/ccf-ba2-gate/ (local, volatile; summarised below
 
 ### 4. Version 3 saves (Phase 1 kept byte-identical)
 
-- New feature block `birchAlder`, version 1, in `src/Core/Saves/BirchAlderFeatureBlockCodec.cs`, registered in `FeatureBlockRegistry` and listed in `build/2d-gate/gate-config.json` under `saveV3.requiredCodecs` with `minBlockVersion: 1`.
+- Repair cycle 3 superseded the original species-specific placement. The registered codecs and `saveV3.requiredCodecs` in `build/2d-gate/gate-config.json` now specify `siteMoisture` v1, `scotsPine` v2 and `birchAlder` v2.
 - **Why a separate block.** The frozen v2 validator only accepts Sitka, Oak and Beech, so the inner v2 payload is a native-free projection (`BirchAlderSaveProjection.ForV2`): both species' entries, juveniles, shelters, work records, pending/approved orders are taken out and their deadwood is written as Sitka.
-- **What the block carries.** The site setting, both species' tree IDs, native deadwood IDs, the removed list items with their exact list positions, the natural recruits (each with its species) and the annual accounts. It ends with a `contentHash` (SHA-256 of the body, 64 lowercase hex).
+- **What the block carries.** `birchAlder` v2 holds both species' tree IDs, native deadwood IDs, the removed list items with their exact list positions, the natural recruits and the annual accounts. It ends with a `contentHash` (SHA-256 of the body, 64 lowercase hex). The site lives in `siteMoisture` v1. Legacy species v1 blocks still load with their embedded site.
 - **Decoding** is fail-closed: exact keys, version gate, canonical bytes, hash, and consistency rules (known trees, unique and numbered IDs, native-only orders, consecutive accounts). Saved approved native orders come back as Pending drafts (load policy A).
-- **When the block is written.** Only when the woodland has native broadleaf state, so every other v3 save is unchanged. Absent block = `NeutralLegacy`, or the wet-valley preset's own genesis; never a refusal. Version 2 saves load unchanged and carry no native state.
+- **When the block is written.** `birchAlder` is written when the woodland has native broadleaf state. A saved species v2 block requires the shared site. An absent native block can use wet-valley genesis under the existing defaults. Version 2 saves load unchanged and carry no native state.
 
 ### 5. Work, economy and five-lens UI
 
@@ -207,6 +207,59 @@ BA2-10 replaces the former two directional refusals and placeholder takeover ass
 
 Independent review and the single integrator's combined-branch gate remain. Mixed co-existence uses the original teaching calibrations and the deterministic occupied-cell order above. No Unity or 3D evidence is claimed. The task worktree was clean at entry. Protected branches, unrelated worktrees, Unity assets, package and project settings, the notebook and the Strategic Roadmap were preserved. Coordination and dashboard publication remain Manager-owned. Worker conformance check for AC-8 passed. Ready for independent review: Yes.
 
+## Repair cycle 4 — review round 1 (2026-11-29)
+
+Primary writer: Codex. This bounded repair starts at `cdde7db1ebabaa48339da5fd722dbf6847e8808b` on `feat/multi-2d-birch-alder-part2-v1`. The packet retains the Option B design and the cycle 3 context snapshot. The review verdict on the starting candidate was **NEEDS CHANGES** with no blocking findings.
+
+| Finding | Resolution and regression evidence |
+| --- | --- |
+| R1 — recruitment occupancy and order | **BA2-12** now puts a living birch in a separate cell that would otherwise recruit pine. **BA2-13 Advance: mixed recruits reserve cells in pine, birch, alder order** advances a mixed woodland through the actual annual pipeline. It checks a previously established birch recruit's cell, one recruit per open cell, winning rolls in pine-versus-native and birch-versus-alder contests, and an uncontested alder win when neither earlier species wins. |
+| R2 — inconsistent legacy site accepted | The v3 decoder applies the existing recipe/site check to both embedded legacy sites and shared sites. **BA2-S11 v3 rejects all three re-signed legacy Scots pine site swaps at load** tests Whole/FreshMoistMineral, WetValleyAndSlope and Whole/NeutralLegacy on the pine preset. Each reaches the recipe consistency rule and returns `SaveInconsistent`. **BA2-S9** still recreates the grown pine and site-only fixtures at the original writer's `4fc9a895…` and `888af6cb…` pins and checks their exact re-save and next year. **BA2-S9b v3 plain legacy save stays byte-identical** compares the `fc5d660b…` pin and its re-save. A pine approval written by the previous writer returns as a draft and re-encodes identically to the previous reader's result (`54254467…`). |
+| R3 — duplicate site guard | **BA2-S12 v3 rejects a shared site next to a pine-only legacy block** reaches the “only saved site” rule without a native block. **BA2-S10** still checks the mixed-species legacy duplication case. |
+| R4 — density and legacy transitions | **BA2-11** checks the weighted post-growth occupancy and non-reference share with both native species present. **BA2-09b planning: a non-preset recipe refuses either chosen two-zone site** covers the generator guard. **BA2-S13 planting natives in a loaded legacy pine woodland upgrades the save layout and round-trips** restores a pine approval as a draft, plants birch and alder alongside pine, then compares the whole reloaded mixed save. **BA2-S14 native-only v1 fixture restores the same state and re-saves with one woodland site** reconstructs the old fixture at its pre-change writer's `29acd158…` pin, compares restored state, and checks the native v2 and shared site v1 re-save. |
+| R5 — stale references | Sections 2 and 4 and the requirements checklist describe the cycle 3 layout and gate versions. The Scots pine Core and time-history comments describe the species state. The checklist's trailing blank line is removed. |
+| R6 — living pine adult cells | Recorded under Decisions needed for owner acknowledgement. |
+| R7 and R8 | Observations only. |
+
+### Mutation evidence
+
+Each source mutation was built separately, run against the full indicated suite and restored from the staged candidate source. All 12 mutations caused their target tests to fail. Full logs and source diffs are in `/tmp/ccf-ba-review-r1.Za0E6Qkl/` in WSL.
+
+| Mutation | Suite and failure |
+| --- | --- |
+| M5, pine skips native occupancy | Core, BA2-12 and BA2-13 |
+| P1, annual pipeline omits native recruits from pine | Core, BA2-13 |
+| P2, annual pipeline omits pine recruits from natives | Core, BA2-13 |
+| M6, native step skips pine occupancy | Core, BA2-12 and BA2-13 |
+| Run the native step before the pine step | Core, BA2-13 |
+| Run alder before birch | Core, BA2-06, BA2-12 and BA2-13 |
+| Skip preset consistency for the embedded legacy site | Save, BA2-S11 |
+| M1, omit the legacy-plus-shared half of the single-site guard | Save, BA2-S12 |
+| M9, remove native adults' occupied space from generic density | Core, BA2-11 |
+| Remove the non-preset two-zone site guard | Core, BA2-09b |
+| Keep writing legacy pine placement after adding natives | Save, BA2-S13 |
+| Discard the native v1 site during decode | Save, BA2-S14 |
+
+### Final worker gates
+
+Commands run from `Tools/MultiRackSitkaP1Lab` in WSL with `~/.dotnet/dotnet` 8.0.134 and Linux Node v26.13.1. Evidence is in the same directory as the mutation logs.
+
+| Command | Result |
+| --- | --- |
+| `~/.dotnet/dotnet clean MultiRackSitkaP1Lab.sln`, `~/.dotnet/dotnet restore MultiRackSitkaP1Lab.sln`, `~/.dotnet/dotnet build MultiRackSitkaP1Lab.sln --no-restore` | All exit 0. Clean and build report 0 warnings and 0 errors. |
+| `~/.dotnet/dotnet run --project tests/Core.Tests/SitkaP1.Core.Tests.csproj --no-build --no-restore` | 345/345 passed, 0 failed. The isolated G3 check matched 9/9 frozen SHA-256 anchors. |
+| `~/.dotnet/dotnet run --project tests/Phase1.Save.Tests/Phase1Save.Tests.csproj --no-build --no-restore` | 75/75 passed, 0 failed. Includes the frozen v2 golden, original v3 byte pins, and both legacy-to-shared transitions. |
+| `~/.dotnet/dotnet run --project tests/Core/ScotsPine/SitkaP1.ScotsPine.Tests.csproj --no-build --no-restore` | 27/27 passed, 0 failed. Digest `96d214ce52d58a6daf4db8e1d99ca05b6d61b43e769dfa00e5317cf636ba1748` matches the Part 1 pin. |
+| `~/.dotnet/dotnet run --project tests/Core/BirchAlder/SitkaP1.BirchAlder.Tests.csproj --no-build --no-restore` | 40/40 passed, 0 failed. Digest `ca2e61bd3432329352cdd63a5c2c2b97bc7ba1824f284aee7728e627f1740f23` matches the Part 1 pin. |
+| `node build/2d-gate/module-graph.mjs` | PASS, 17 reachable acyclic modules and one module script tag. |
+| `~/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj`, then `bash tests/ui-smoke-multiarea.sh /tmp/ccf-ba-review-r1.Za0E6Qkl/smoke` | UI build 0 warnings and 0 errors. Smoke 377/377 passed. All five script-owned servers exited cleanly on SIGINT. |
+| `git diff --check`, `git diff --check 71cfb473..HEAD` | Clean. |
+| `git diff --stat 71cfb473..HEAD -- Tools/MultiRackSitkaP1Lab/src/Core/Phase1` | Empty. |
+
+The three standalone test projects each built with 0 warnings and 0 errors. The known intermittent `NB1c` failed during development and in two mutation runs. It passed on the development rerun and on the first final gate run. The two mutation runs also failed their intended BA2 tests. Browser Edge was outside this round's gate because the JS edit was a comment. The packet excluded `selftest.sh`, the full 2D gate and Unity/3D.
+
+Focused non-author re-review and the integration gate remain. Coordination and dashboard publication remain with the Manager.
+
 ## Known limitations and [Calibration] disclosures
 
 - **Calibration values.** Every number below is a provisional teaching value, not an Irish prediction (D-059).
@@ -244,10 +297,11 @@ The worktree was cut clean from `71cfb473` with `core.autocrlf=false`. No other 
 2. Confirm the live-loop [Calibration] values in `LiveLoopGlue` and `BirchAlderLive`, especially the 0.10 bare-ground threshold and the alder "well released" proxy.
 3. **Resolved by owner Option B (2026-11-29).** Site moisture belongs to the woodland. Repair cycle 3 documents the shared Save v3 placement and the legacy read and byte-compatible write path.
 4. **Resolved by owner Option B (2026-11-29).** Scots pine, Downy birch and Common alder can be planted together in Forest Maker. Repair cycle 3 records their shared spacing, rack stocking and deterministic annual order.
+5. **Owner acknowledgement requested [Assumption].** Pine can recruit in cells under living pine adults. Native recruitment reserves the cells of every living adult, including pine adults. Cross-family reservations and the annual recruitment order work as recorded in Repair cycle 3.
 
 ## Worker assessment
 
-Ready for independent review: **Yes**, for the isolated branch. Every gate in the verification diet passes, including both frozen digests, the 9 anchors, Phase1 byte-identity, smoke 377/377 and the Edge suites at both viewports. Nothing is merged.
+Ready for focused re-review: **Yes**, for the isolated branch. Repair cycle 4 contains the latest gate results and mutation evidence.
 
 ## Recommended next step
 

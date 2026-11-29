@@ -31,7 +31,7 @@
 | FR-3 | Birch growth and local regeneration inside the annual loop | BA2-05, BA2-06 |
 | FR-4 | Alder growth, moisture/mineral gates, bog refusal, heart-rot downgrade | BA2-06, BA2-07 |
 | FR-5 | EUR 42/t bulk, card densities, EUR 0.95 sapling, quality-stem note, downgrade as firewood/pulp | BA2-07, BA2-08, BA2-UI-13/16 |
-| FR-6 | Downy birch wired before Common alder; Version 3 block; Version 2 untouched | BA2-S1..S5, `src/Core/Phase1/**` byte-identical |
+| FR-6 | Downy birch wired before Common alder; native state in Save v3; Save v2 frozen | BA2-S1..S5, `src/Core/Phase1/**` byte-identical |
 | Player surface | Five lenses, planting controls and map sprites with no fourth column | BA2-UI-04..BA2-UI-24 at 1920x1080 and 1280x720 |
 
 ## Part 2 owner Option B evidence (2026-11-29)
@@ -39,8 +39,8 @@
 | Requirement | Acceptance check | Evidence |
 | --- | --- | --- |
 | FR-7 | Shared whole-stand or preset site available to both families | BA2-10/11, BA2-S7/9, BA2-UI-11/17b/21b |
-| FR-8 | Both planting orders, cross-family spacing, full-rack growth, recruitment order and RNG, mixed economy | BA2-10..12, BA2-S7/8, BA2-UI-15b/16/17b |
-| FR-9 | Exact mixed next-year save, legacy v3 bytes, untouched v2 slot, invalid site refusal | BA2-S3/4/7..10, frozen-anchor receipts and Phase 1 path diff |
+| FR-8 | Both planting orders, cross-family spacing, full-rack growth, recruitment order and RNG, mixed economy | BA2-10..13, BA2-S7/8, BA2-UI-15b/16/17b |
+| FR-9 | Save v3 uses `siteMoisture` v1, `scotsPine` v2 and `birchAlder` v2 as configured in the gate; legacy compatibility, mixed continuation and invalid-site refusal | BA2-S3/4/7..14, frozen-anchor receipts and Phase 1 path diff |
 | FR-10 | Shared overlay and mixed planting through the real browser | BA2-UI-11/15b/16/17b/21b at both viewports, Scots pine regression |
 
 ## Remaining acceptance
@@ -55,4 +55,3 @@
 
 - **Spec conformance:** NOT VERIFIED (worker self-check only)
 - **Implementation correctness:** NOT VERIFIED (worker self-check only)
-

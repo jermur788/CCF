@@ -100,7 +100,7 @@ internal sealed class ScotsPineAdultTally
     public int Growing, OutsideDomain;
 }
 
-/// <summary>Per-rack context handed to the Phase 2 adult step when a woodland has Scots pine / site-moisture state.</summary>
+/// <summary>Per-rack context handed to the Phase 2 adult step when a woodland has Scots pine state.</summary>
 internal sealed class ScotsPineRackContext
 {
     private readonly Func<string, string> speciesOf;
