@@ -298,6 +298,13 @@ internal static class BirchAlderPart2Tests
                 "the preset title names the Sitka spruce share of the slope rather than implying a broadleaf-only stand");
         });
 
+        T.Add("BA2-09b planning: a non-preset recipe refuses either chosen two-zone site", () =>
+        {
+            foreach (var site in new[] { SiteMoistureSetting.DryRidgeMoistSlope, SiteMoistureSetting.WetValleyAndSlope })
+                T.Refuses("SiteMoistureInvalid", () => ForestMakerGenerator.CreateSession(
+                    ForestMakerPresets.PureSitka064, siteMoisture: site));
+        });
+
         T.Add("BA2-10 mixed planting: both opening orders work, with shared site, spacing and economy", () =>
         {
             const string pine = ScotsPineLive.SpeciesId;
@@ -350,10 +357,25 @@ internal static class BirchAlderPart2Tests
             var stand = WorkRules.Summarize(area.Trees, area.AreaHa);
             double top = area.Trees.Max(t => (double)t.HeightM);
             var speciesOf = Root(session).Phase2!.SpeciesIdOf;
-            Advance(session);
+            var report = Stage5Support.Advance(session).Areas.Single(r => r.AreaId == area.AreaId).Report!;
             var density = Root(session).Phase2!.Accounts.Single().Density.Single(r => r.AreaId == area.AreaId);
             T.True(density.Mixed && density.Stems == stand.LivingCount && density.SitkaSubset < density.Stems,
                 "the mixed density record counts every living stem, with a distinct Sitka subset");
+            double totalSpace = 0, nonReferenceSpace = 0;
+            foreach (var row in report.Trees.Where(r => r.Before.IsLiving))
+            {
+                string species = speciesOf(row.Before.TreeId);
+                double weight = species == pine ? ScotsPineLive.GrowingSpaceWeight :
+                    BirchAlderLive.IsBirchAlder(species) ? BirchAlderLive.GrowingSpaceWeight : Phase2Constants.SitkaGrowingSpaceWeight;
+                double dbhM = row.After.DbhCm / 100.0;
+                double space = weight * (Math.PI / 4.0) * dbhM * dbhM;
+                totalSpace += space;
+                if (species != Phase2Species.SitkaId) nonReferenceSpace += space;
+            }
+            double expectedOccupancy = totalSpace / area.AreaHa / Phase2Constants.OccupancyNormalization;
+            T.True(Math.Abs(density.Occupancy - expectedOccupancy) < 1e-12, "occupancy includes the native adults' weighted post-growth DBH");
+            T.True(Math.Abs(density.NonReferenceShare - nonReferenceSpace / totalSpace) < 1e-12,
+                "non-reference share includes pine and both native species");
             var compared = new HashSet<string>(StringComparer.Ordinal);
             foreach (var tree in Root(session).Areas[0].State.Trees.Where(t => t.IsLiving))
             {
@@ -387,9 +409,7 @@ internal static class BirchAlderPart2Tests
             s5 = s5 with { Areas = new[] { s5.Areas[0] with
                 { Cells = s5.Areas[0].Cells.Select(c => c with { Light = 1f, Bramble = 0f, Bracken = 0f }).ToArray() } } };
             var field = new SiteMoistureField(SiteMoistureSetting.Whole(SiteMoistureClass.FreshMoistMineral), new StandBounds(0, 0, 20, 20));
-            ulong woodlandSeed = Enumerable.Range(1, 10_000).Select(n => (ulong)n).First(n =>
-                ScotsPineEngine.IsGoodSeedYear(n, 0) && BirchAlderEngine.IsGoodSeedYear(Birch, n, 0) &&
-                BirchAlderEngine.IsGoodSeedYear(Alder, n, 0));
+            ulong woodlandSeed = MixedSeedYearZero();
             var locate = Phase2Annual.Locator(s5);
             var adultCell = locate(trees[0].XM, trees[0].ZM);
             var eligibleCells = s5.Areas[0].Cells.Where(c => locate(c.CentreXM, c.CentreZM) != adultCell).ToArray();
@@ -420,10 +440,100 @@ internal static class BirchAlderPart2Tests
                 T.True(actual.Count == expected.Count && expected.All(kv => actual.GetValueOrDefault(kv.Key) == kv.Value),
                     "each gap has exactly the species selected by the ordered independent rolls");
             }
+
+            var pineGap = expected.First(entry => entry.Value == pine).Key;
+            var movedBirch = trees[1] with { XM = pineGap.Item1, ZM = pineGap.Item2 };
+            var occupiedInputs = new[] { inputs[0] with { Trees = new[] { trees[0], movedBirch, trees[2] } } };
+            T.True(locate(movedBirch.XM, movedBirch.ZM) != adultCell, "the moved birch occupies a separate, pine-winning cell");
+            var pineWithNativeAdult = ScotsPineAnnual.Step(MultiAreaScotsPineState.Create(), s2, s5, occupiedInputs,
+                field, woodlandSeed, 1, new ScotsPineAdultTally(), Array.Empty<BirchAlderRecruit>());
+            T.True(pineWithNativeAdult.NextState.Recruits.All(r => (r.XM, r.ZM) != pineGap),
+                "pine cannot recruit in the cell now occupied by the living birch");
+        });
+
+        T.Add("BA2-13 Advance: mixed recruits reserve cells in pine, birch, alder order", () =>
+        {
+            const string pine = ScotsPineLive.SpeciesId;
+            const int seed = 901;
+            const SiteMoistureClass moisture = SiteMoistureClass.FreshMoistMineral;
+            ulong woodlandSeed = MixedSeedYearZero();
+            // Three small mature seed trees in one corner leave bright gaps within seed reach of all three species.
+            var squares = TwoSquares("mad-ba2-advance", new[] { (600, 600, 35, 70, 3500), (700, 600, 35, 70, 3500),
+                (800, 600, 35, 70, 3500) }, new[] { (39_000, 19_000, 10, 70, 3500) });
+            var rack = squares.Areas[0] with { SimulationSeed = seed };
+            var experiment = squares with { GeneratorSeed = (long)woodlandSeed, Areas = new[] { rack, squares.Areas[1] } };
+            var session = new MultiAreaContinuation(experiment, MultiAreaModelSelection.Phase2,
+                genesisRecipe: ForestMakerPresets.PureSitka064, scotsPine: new ScotsPineGenesis(new[] { rack.Trees[0].TreeId }),
+                birchAlder: new BirchAlderGenesis(new[] { rack.Trees[1].TreeId }, new[] { rack.Trees[2].TreeId }),
+                siteMoisture: SiteMoistureSetting.Whole(moisture));
+            var stage5 = Root(session).Stage5!;
+            var gapCells = stage5.Areas[0].Cells.Where(c => c.CentreXM >= 5 && c.CentreZM >= 5).ToArray();
+            foreach (var cell in gapCells)
+                session.AddSpotClear(Fence(session.ReadView()), rack.AreaId, cell.CentreXM, cell.CentreZM);
+            ApproveAndExecute(session);
+            var start = Root(session);
+            bool Wins(Stage5Cell c, string prefix, double multiplier) =>
+                Phase2Random.Roll(FormattableString.Invariant($"{prefix}MA-A-{c.Column}-{c.Row}"), 1, seed) <
+                LiveLoopGlue.BaseRecruitProbability * multiplier;
+
+            // Choose a separate gap with a winning pine roll and give it a year-zero birch recruit.
+            var occupied = start.Stage5!.Areas[0].Cells.First(c => c.CentreXM >= 10 && c.CentreZM >= 10 &&
+                Wins(c, RngSalts.ScotsPineRecruitment, SpeciesMoistureTable.Response(pine, moisture).EstablishmentMultiplier));
+            var existing = new BirchAlderRecruit(BirchAlderLive.RecruitIdFor(Birch, 1), Birch, rack.AreaId, occupied.CentreXM,
+                occupied.CentreZM, 0, 1f, BirchAlderLive.RecruitInitialHeightM, true, null, -1, null, 0);
+            RootField.SetValue(session, start with
+            {
+                BirchAlder = start.BirchAlder! with { Recruits = new[] { existing }, NextRecruitNumber = 2 },
+                // Start the rack grid on bare ground so the first year's undergrowth can stay below the pine gate.
+                Stage5 = stage5 with { Areas = new[] { stage5.Areas[0] with
+                    { Cells = stage5.Areas[0].Cells.Select(c => c with { Bramble = 0f, Bracken = 0f }).ToArray() },
+                    stage5.Areas[1] } },
+            });
+
+            T.Eq(1, Stage5Support.Advance(session).YearAfter, "the real pipeline committed the year");
+            var end = Root(session);
+            var newRecruits = end.ScotsPine!.Recruits.Select(r => (r.XM, r.ZM, Species: pine))
+                .Concat(end.BirchAlder!.Recruits.Where(r => r.EstablishYear == 1).Select(r => (r.XM, r.ZM, Species: r.SpeciesId)))
+                .ToArray();
+            T.Eq(newRecruits.Length, newRecruits.Select(r => (r.XM, r.ZM)).Distinct().Count(), "each newly recruited cell has one species");
+            var actual = newRecruits.ToDictionary(r => (r.XM, r.ZM), r => r.Species);
+            T.True(end.BirchAlder.Recruits.Single(r => r.RecruitId == existing.RecruitId).IsActive,
+                "the pre-existing birch recruit survives the year");
+            int pineTies = 0, birchTies = 0, alderWins = 0;
+            foreach (var cell in end.Stage5!.Areas[0].Cells.Where(c => c.CentreXM >= 5 && c.CentreZM >= 5))
+            {
+                float cover = MathF.Max(cell.Bramble, cell.Bracken);
+                bool exposed = end.Phase2!.Patches.Any(patch => patch.Contains(cell.CentreXM, cell.CentreZM));
+                var pineGate = ScotsPineEngine.EvaluateRegeneration(new ScotsPineRegenerationRequest(
+                    woodlandSeed, 0, 35, cell.Light, cover, moisture));
+                var birchGate = BirchAlderEngine.EvaluateRegeneration(new BirchAlderRegenerationRequest(
+                    Birch, woodlandSeed, 0, 35, cell.Light, cover, moisture, exposed));
+                var alderGate = BirchAlderEngine.EvaluateRegeneration(new BirchAlderRegenerationRequest(
+                    Alder, woodlandSeed, 0, 35, cell.Light, cover, moisture, exposed));
+                bool p = pineGate.CanRegenerate && Wins(cell, RngSalts.ScotsPineRecruitment, pineGate.EstablishmentMultiplier);
+                var point = (cell.CentreXM, cell.CentreZM);
+                if (point == (occupied.CentreXM, occupied.CentreZM))
+                {
+                    T.True(p, "the occupied cell would otherwise recruit pine");
+                    T.True(!actual.ContainsKey(point), "the pre-existing birch recruit reserves its cell");
+                    continue;
+                }
+                bool b = birchGate.CanRegenerate && Wins(cell, RngSalts.BirchAlderRecruitment + Birch + "-", birchGate.EstablishmentMultiplier);
+                bool a = alderGate.CanRegenerate && Wins(cell, RngSalts.BirchAlderRecruitment + Alder + "-", alderGate.EstablishmentMultiplier);
+                if (p && (b || a)) pineTies++;
+                if (!p && b && a) birchTies++;
+                if (!p && !b && a) alderWins++;
+                T.Eq(p ? pine : b ? Birch : a ? Alder : null, actual.GetValueOrDefault(point), $"recruit at {point}");
+            }
+            T.True(pineTies > 0 && birchTies > 0 && alderWins > 0, "the real advance exercises both contests and an alder win");
         });
     }
 
     // ---------------------------------------------------------------- helpers
+
+    private static ulong MixedSeedYearZero() => Enumerable.Range(1, 10_000).Select(n => (ulong)n).First(n =>
+        ScotsPineEngine.IsGoodSeedYear(n, 0) && BirchAlderEngine.IsGoodSeedYear(Birch, n, 0) &&
+        BirchAlderEngine.IsGoodSeedYear(Alder, n, 0));
 
     private static void Advance(MultiAreaContinuation c) => c.Advance(Fence(c.ReadView()), consentToCancelWork: true);
 
