@@ -156,9 +156,23 @@ internal static class StandingDeadwoodTests
             T.Bytes(a, b, "the default and an explicitly Disabled woodland save the same bytes");
             T.True(!SaveV3Codec.Decode(a).Envelope.Blocks.ContainsKey(SaveV3Format.DeadwoodLifecycleBlockKey), "no standingDeadwood block");
             T.True(!Encoding.UTF8.GetString(a).Contains("standingDeadwood", StringComparison.Ordinal), "no deadwood lifecycle text in the file");
+            T.True(plain.DeadwoodModel == DeadwoodModelVersion.Disabled && off.DeadwoodModel == DeadwoodModelVersion.Disabled &&
+                   !plain.ReadView().Source.AreaModelVersion.Contains("snag-decay", StringComparison.Ordinal) &&
+                   !SaveV3Codec.Decode(a).Envelope.Header.Lineage.AreaModelVersion.Contains("snag-decay", StringComparison.Ordinal),
+                "a Disabled woodland's tokens and save header carry no standing-deadwood lineage marker");
             var (mixedExp, mixedP2, _) = MultiAreaDemoExperiments.CreateMixedDemo();
             T.Refuses("DeadwoodRequiresForestMaker", () => _ = new MultiAreaContinuation(mixedExp, MultiAreaModelSelection.Phase2, null, null,
                 mixedP2, deadwoodModel: DeadwoodModelVersion.SnagDecayV1));
+            // Repair finding 5: a recipe object is not enough; it must be the recipe of the woodland being created.
+            T.Refuses("DeadwoodRecipeMismatch", () => _ = new MultiAreaContinuation(mixedExp, MultiAreaModelSelection.Phase2, null, null,
+                mixedP2, genesisRecipe: StormRecipe(), deadwoodModel: DeadwoodModelVersion.SnagDecayV1));
+            var otherWoodland = ForestMakerGenerator.Generate(StormRecipe(seed: 312));
+            T.Refuses("DeadwoodRecipeMismatch", () => _ = new MultiAreaContinuation(otherWoodland.Experiment, MultiAreaModelSelection.Phase2,
+                null, null, otherWoodland.Options, null, genesisRecipe: StormRecipe(), deadwoodModel: DeadwoodModelVersion.SnagDecayV1));
+            var own = ForestMakerGenerator.Generate(StormRecipe(seed: 312));
+            T.True(new MultiAreaContinuation(own.Experiment, MultiAreaModelSelection.Phase2, null, null, own.Options, null,
+                    genesisRecipe: own.Recipe, deadwoodModel: DeadwoodModelVersion.SnagDecayV1).DeadwoodModel == DeadwoodModelVersion.SnagDecayV1,
+                "the woodland its own recipe generates may record standing deadwood");
             T.Refuses("DeadwoodModelUnsupported", () => _ = Enabled(StormRecipe(), model: (DeadwoodModelVersion)7));
             T.Refuses("DeadwoodModelUnsupported", () => _ = new MultiAreaDeadwoodLifecycleState(DeadwoodModelVersion.Disabled,
                 Array.Empty<DeadwoodStem>(), Array.Empty<DeadwoodLifecycleCompletion>()));
@@ -331,8 +345,10 @@ internal static class StandingDeadwoodTests
             T.Bytes(Phase1SaveCodec.Encode(new Phase1SaveEnvelope(header, off.CaptureSave(FenceOf(off), "iso", 1).State)),
                 Phase1SaveCodec.Encode(new Phase1SaveEnvelope(header, a.CaptureSave(FenceOf(a), "iso", 1).State)),
                 "trees, deaths, Stage 4 deadwood records, regeneration and history are identical with and without the lifecycle");
+            // Each woodland saves under its own header: the enabled one's lineage records standing deadwood, which its block needs.
+            var enabledHeader = a.CaptureSave(FenceOf(a), "iso", 1).Header with { SavedUtc = FixedUtc };
             T.Eq(SaveV3Codec.Decode(FixedHeaderBytes(off, header)).Envelope.Blocks[SaveV3Format.JayWindstormsBlockKey].CanonicalDataJson,
-                SaveV3Codec.Decode(FixedHeaderBytes(a, header)).Envelope.Blocks[SaveV3Format.JayWindstormsBlockKey].CanonicalDataJson,
+                SaveV3Codec.Decode(FixedHeaderBytes(a, enabledHeader)).Envelope.Blocks[SaveV3Format.JayWindstormsBlockKey].CanonicalDataJson,
                 "storm history is identical with and without the lifecycle");
         });
 
@@ -422,6 +438,11 @@ internal static class StandingDeadwoodTests
             var (schema, bytes) = c.CaptureSaveBytes(FenceOf(c), "Standing deadwood", 1);
             T.Eq(3, schema, "Save v3");
             string json = Encoding.UTF8.GetString(bytes);
+            var lineage = SaveV3Codec.Decode(bytes).Envelope.Header.Lineage;
+            T.True(lineage.AreaModelVersion.EndsWith("+economy-v1" + DeadwoodLifecycleIdentity.AreaModelSuffix, StringComparison.Ordinal) &&
+                   lineage.AreaModelVersion == c.ReadView().Source.AreaModelVersion &&
+                   DeadwoodLifecycleIdentity.ModelOf(lineage) == DeadwoodModelVersion.SnagDecayV1,
+                "the header lineage and every token record the opt-in outside the standingDeadwood block (after Economy's marker)");
             var probe = state.Active.First(s => s.DecayStage == DeadwoodDecayStage.Advanced);
             T.True(json.Contains("\"remainingVolumeM3\":{\"k\":\"f64\",\"b\":\"" + Hex64(probe.RemainingVolumeM3) + "\"}", StringComparison.Ordinal),
                 "the file stores the exact IEEE-754 bits of a remaining volume");
@@ -518,32 +539,56 @@ internal static class StandingDeadwoodTests
             T.RefusesRule("matches the years it has been deadwood", () => SaveV3Codec.Decode(Edit(block.Replace(freshText, freshText.Replace(
                 Hex64(fresh.RemainingVolumeM3), Hex64(DeadwoodDecay.NextRemainingVolume(fresh.RemainingVolumeM3, DeadwoodPosture.Fallen)),
                 StringComparison.Ordinal), StringComparison.Ordinal))));
-            // An otherwise valid edit without re-sealing the file (block checks run first, so the edit is a valid one).
+            // An otherwise valid edit without re-sealing the file (a header label, which every block check accepts).
             T.Refuses("SaveChecksumMismatch", () => SaveV3Codec.Decode(Encoding.UTF8.GetBytes(json.Replace("\"tamper\"", "\"tampeX\"",
                 StringComparison.Ordinal))));
-            T.Refuses("SaveChecksumMismatch", () => SaveV3Codec.Decode(Encoding.UTF8.GetBytes(json.Replace(probeText, probeText.Replace(
-                Hex64(probe.RemainingVolumeM3), Hex64(BitConverter.UInt64BitsToDouble(Bits(probe.RemainingVolumeM3) - 1)), StringComparison.Ordinal),
-                StringComparison.Ordinal))));
+            // A one-step remaining-volume edit is no longer an otherwise valid block edit (repair 1, exact chronology): the block is
+            // checked against the engine's own replay before the checksum, so even unsealed it is refused by that rule.
+            T.RefusesRule("of the engine's replay of this woodland", () => SaveV3Codec.Decode(Encoding.UTF8.GetBytes(json.Replace(probeText,
+                probeText.Replace(Hex64(probe.RemainingVolumeM3), Hex64(BitConverter.UInt64BitsToDouble(Bits(probe.RemainingVolumeM3) - 1)),
+                    StringComparison.Ordinal), StringComparison.Ordinal))));
             // The untouched file still loads.
             T.True(MultiAreaContinuation.RestoreFromV3(SaveV3Codec.Decode(bytes)).Result.RefusalCode is null, "the untouched save still loads");
         });
 
-        T.Add("SDW-09 absent block: a v3 save without standingDeadwood loads with the lifecycle Disabled and shows no deadwood lifecycle", () =>
+        T.Add("SDW-09 opt-in marker: a save from before standing deadwood loads Disabled; an enabled save that lost its standingDeadwood block or its lineage marker is refused", () =>
         {
+            // A save with neither the lineage marker nor the block: what every Disabled woodland (and every save from before the
+            // feature, byte-identical to it) writes. It loads with the lifecycle Disabled and honestly shows nothing recorded.
+            var (_, old) = ForestMakerGenerator.CreateSession(StormRecipe());
+            for (int y = 0; y < 3; y++) Advance(old);
+            var (_, oldBytes) = old.CaptureSaveBytes(FenceOf(old), "older", 1);
+            var oldDecoded = SaveV3Codec.Decode(oldBytes);
+            T.True(DeadwoodLifecycleIdentity.ModelOf(oldDecoded.Envelope.Header.Lineage) == DeadwoodModelVersion.Disabled &&
+                   !oldDecoded.Envelope.Blocks.ContainsKey(SaveV3Format.DeadwoodLifecycleBlockKey) &&
+                   !Encoding.UTF8.GetString(oldBytes).Contains("snag-decay", StringComparison.Ordinal), "a pre-feature save has no marker and no block");
+            var (oldSession, _, oldResult) = MultiAreaContinuation.RestoreFromV3(oldDecoded);
+            T.True(oldResult.RefusalCode is null && oldSession.DeadwoodModel == DeadwoodModelVersion.Disabled &&
+                   oldSession.ReadDeadwoodLifecycle() is null && oldSession.ReadCompositeUiSnapshot().Readout.DeadwoodLifecycle is null,
+                "a save from before standing deadwood loads Disabled, honestly not recorded");
+
+            // An enabled woodland records the opt-in in its header lineage, outside the removable block.
             var c = Enabled(StormRecipe());
             for (int y = 0; y < 3; y++) Advance(c);
             var (_, bytes) = c.CaptureSaveBytes(FenceOf(c), "absent", 1);
+            var decoded = SaveV3Codec.Decode(bytes);
+            T.True(DeadwoodLifecycleIdentity.ModelOf(decoded.Envelope.Header.Lineage) == DeadwoodModelVersion.SnagDecayV1,
+                "the enabled save's header lineage records standing deadwood");
             string json = Encoding.UTF8.GetString(bytes);
             string block = BlockOf(bytes);
+            // The block removed and the checksum recomputed: refused, never downgraded to Disabled.
             string stripped = json.Replace(",\"standingDeadwood\":{\"blockVersion\":1,\"data\":" + block + "}", "", StringComparison.Ordinal);
             T.True(stripped.Length < json.Length, "block removed");
-            var (restored, _, result) = MultiAreaContinuation.RestoreFromV3(SaveV3Codec.Decode(ResealV3(stripped)));
-            T.True(result.RefusalCode is null && restored.ReadDeadwoodLifecycle() is null &&
-                   restored.ReadCompositeUiSnapshot().Readout.DeadwoodLifecycle is null, "absent block = Disabled, honestly not recorded");
-            var (_, old) = ForestMakerGenerator.CreateSession(StormRecipe());
-            var (_, oldBytes) = old.CaptureSaveBytes(FenceOf(old), "older", 1);
-            T.True(MultiAreaContinuation.RestoreFromV3(SaveV3Codec.Decode(oldBytes)).Session.ReadDeadwoodLifecycle() is null,
-                "a save from before standing deadwood loads Disabled");
+            var missing = T.Refuses("SaveRequiredBlockMissing", () => SaveV3Codec.Decode(ResealV3(stripped)));
+            T.True(missing.Message.Contains("standingDeadwood", StringComparison.Ordinal), "the refusal names the missing block");
+            // The marker removed but the block kept (this woodland has no Fell receipts, so the frozen v2 lineage rules still pass).
+            string unmarked = json.Replace(DeadwoodLifecycleIdentity.AreaModelSuffix + "\"", "\"", StringComparison.Ordinal);
+            T.True(unmarked.Length < json.Length, "marker removed");
+            T.Refuses("SaveInconsistent", () => SaveV3Codec.Decode(ResealV3(unmarked)));
+            // The untouched save loads enabled.
+            var (restored, _, result) = MultiAreaContinuation.RestoreFromV3(decoded);
+            T.True(result.RefusalCode is null && restored.DeadwoodModel == DeadwoodModelVersion.SnagDecayV1 &&
+                   restored.ReadDeadwoodLifecycle() is not null, "the untouched enabled save loads with standing deadwood recorded");
         });
 
         T.Add("SDW-10 Version 2: a built-in stand's v2 save loads read-only (slot untouched) and re-saves byte-identically, with no deadwood lifecycle", () =>
@@ -626,6 +671,162 @@ internal static class StandingDeadwoodTests
             var w = session.ReadCompositeUiSnapshot().Readout.DeadwoodLifecycle!.Woodland;
             T.True(result.RefusalCode is null && session.ReadView().Areas.Count == 3 && w.StandingCount > 0 && w.FallenCount > 0 &&
                    w.DecayedTotalCount > 0, "three lanes with standing, fallen and decayed deadwood");
+        });
+
+        T.Add("SDW-14 Save v3 exact chronology: a breakdown, fall or remaining volume the engine cannot produce is refused even when every other rule holds", () =>
+        {
+            var c = Enabled(StormRecipe(), economy: true);
+            for (int y = 0; y < 51; y++) Advance(c);
+            FellAndLeave(c, "MA-B");
+            var (_, bytes) = c.CaptureSaveBytes(FenceOf(c), "chronology", 1);
+            string json = Encoding.UTF8.GetString(bytes);
+            string block = BlockOf(bytes);
+            byte[] Edit(string edited) => ResealV3(json.Replace(block, edited, StringComparison.Ordinal));
+            var active = Elements(block, "active");
+            var completed = Elements(block, "completed");
+            var state = c.ReadDeadwoodLifecycle()!;
+            string TextOf(List<string> items, string id) =>
+                items.Single(e => e.Contains("\"deadwoodId\":\"" + id + "\"", StringComparison.Ordinal));
+
+            // Review finding 2: a Year 1 storm log breaks down in year 50. Its completion year edited to 2, with the ledger re-ordered
+            // so the completion order, the 5% threshold, the posture and the year range all still hold.
+            var storm = state.Completed.First(d => d.EntryKind == DeadwoodEntryKind.Windthrow && d.EntryYear == 1);
+            T.Eq(50, storm.CompletionYear, "a Year 1 storm log breaks down in year 50");
+            string stormText = TextOf(completed, storm.DeadwoodId);
+            string early = stormText.Replace("\"completionYear\":50", "\"completionYear\":2", StringComparison.Ordinal);
+            T.True(early != stormText, "completion year edited");
+            string earlyBlock = block.Replace("\"completed\":[" + string.Join(",", completed) + "]",
+                "\"completed\":[" + string.Join(",", completed.Where(e => e != stormText).Prepend(early)) + "]", StringComparison.Ordinal);
+            T.True(earlyBlock != block, "ledger re-ordered");
+            T.RefusesRule("broke down in year 2, but in the engine's replay of this woodland it breaks down in year 50",
+                () => SaveV3Codec.Decode(Edit(earlyBlock)));
+
+            // A remaining volume one step off its yearly trajectory, still inside the same decay stage.
+            var mid = state.Active.First(s => s.Posture == DeadwoodPosture.Fallen && s.DecayStage == DeadwoodDecayStage.Moderate);
+            double nudged = Math.BitDecrement(mid.RemainingVolumeM3);
+            T.Eq(mid.DecayStage, DeadwoodDecay.StageForVolumes(mid.OriginalVolumeM3, nudged), "the nudged volume keeps its stage");
+            string midText = TextOf(active, mid.DeadwoodId);
+            T.RefusesRule("does not have the remaining volume, stage, posture and fall year of the engine's replay", () => SaveV3Codec.Decode(Edit(
+                block.Replace(midText, midText.Replace(Hex64(mid.RemainingVolumeM3), Hex64(nudged), StringComparison.Ordinal), StringComparison.Ordinal))));
+
+            // A snag's fall moved one year earlier (still after the year it died and not after the saved year).
+            var fell = state.Active.First(s => s.EntryKind == DeadwoodEntryKind.NaturalDeath && s.Posture == DeadwoodPosture.Fallen &&
+                s.FallYear > s.EntryYear + 1);
+            string fellText = TextOf(active, fell.DeadwoodId);
+            string moved = fellText.Replace("\"fallYear\":" + fell.FallYear!.Value.ToString(CultureInfo.InvariantCulture),
+                "\"fallYear\":" + (fell.FallYear.Value - 1).ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            T.True(moved != fellText, "fall year edited");
+            T.RefusesRule("does not have the remaining volume, stage, posture and fall year of the engine's replay",
+                () => SaveV3Codec.Decode(Edit(block.Replace(fellText, moved, StringComparison.Ordinal))));
+
+            // A returned-to-floor volume one step below the engine's (still within the 5% breakdown threshold).
+            var done = state.Completed[^1];
+            double lower = Math.BitDecrement(done.ReturnedToFloorVolumeM3);
+            var record = Root(c).Stage4!.Deadwood.Single(r => r.DeadwoodId == done.DeadwoodId);
+            T.True(DeadwoodDecay.IsComplete(record.EstimatedVolumeM3, lower), "still within the breakdown threshold");
+            string doneText = TextOf(completed, done.DeadwoodId);
+            T.RefusesRule("with its own posture, fall year and returned volume", () => SaveV3Codec.Decode(Edit(block.Replace(doneText,
+                doneText.Replace(Hex64(done.ReturnedToFloorVolumeM3), Hex64(lower), StringComparison.Ordinal), StringComparison.Ordinal))));
+
+            T.True(MultiAreaContinuation.RestoreFromV3(SaveV3Codec.Decode(bytes)).Result.RefusalCode is null, "the untouched save still loads");
+        });
+
+        T.Add("SDW-15 salvage after complete breakdown: Keep and Sell are refused at the shared gate with nothing awarded, and no save can show it", () =>
+        {
+            var c = Enabled(StormRecipe(), economy: true);
+            Advance(c);
+            var stormLogs = c.ReadDeadwoodLifecycle()!.Active.Where(s => s.EntryKind == DeadwoodEntryKind.Windthrow).ToArray();
+            T.True(stormLogs.Length >= 2, "the year-1 storm left at least two logs");
+            // Salvaged while it still lies decaying (allowed): it leaves the woodland in year 1.
+            var salvaged = stormLogs[0];
+            c.SetSalvage(FenceOf(c), salvaged.DeadwoodId, SalvageChoice.KeepForUse);
+            var plan = c.Approve(FenceOf(c)).View.Approved!;
+            T.True(c.Execute(FenceOf(c), plan.PlanId, plan.ExecutionKey).RefusalCode is null, "a decaying storm log can be salvaged");
+            for (int y = 2; y <= 50; y++) Advance(c);
+            var life = c.ReadDeadwoodLifecycle()!;
+            var gone = life.Completed.First(d => d.EntryKind == DeadwoodEntryKind.Windthrow && d.CompletionYear == 50);
+            T.True(life.Completed.All(d => d.DeadwoodId != salvaged.DeadwoodId) && life.Active.All(s => s.DeadwoodId != salvaged.DeadwoodId),
+                "the salvaged log left the woodland before it could break down");
+
+            // Review finding 3: the same storm log after it has decayed into the forest floor.
+            var before = Root(c);
+            long retained = c.ReadEconomyView().RetainedTimber.RetainedTimberCm3;
+            long cash = before.Economy!.CashBalanceCents;
+            foreach (var choice in new[] { SalvageChoice.KeepForUse, SalvageChoice.SellAndExtract })
+            {
+                var refusal = T.Refuses(WindthrowWork.SalvageTargetDecayedCode, () => c.SetSalvage(FenceOf(c), gone.DeadwoodId, choice));
+                T.True(refusal.Message.Contains("decayed into the forest floor", StringComparison.Ordinal) && !refusal.Message.Contains('[') &&
+                       !refusal.Message.Contains("calibration", StringComparison.OrdinalIgnoreCase), choice + " after complete breakdown is refused in plain words");
+            }
+            T.True(ReferenceEquals(before, Root(c)), "a refused salvage order changes nothing");
+            T.Refuses(WindthrowWork.SalvageTargetDecayedCode, () => WindthrowWork.RequireAvailable(before, gone.DeadwoodId));
+            // The gate also guards pricing and execution: a pending order for the decayed log (as an older build could leave) is
+            // refused when the Work Plan is approved and priced, before anything is settled.
+            var injected = before with
+            {
+                JayWindstorms = before.JayWindstorms! with
+                {
+                    PendingSalvage = Array.AsReadOnly(new[] { new WindthrowSalvageOrder(gone.DeadwoodId, SalvageChoice.SellAndExtract) }),
+                },
+            };
+            RootField.SetValue(c, injected);
+            T.Refuses(WindthrowWork.SalvageTargetDecayedCode, () => c.Approve(FenceOf(c)));
+            T.True(ReferenceEquals(injected, Root(c)), "the refused approval changed nothing");
+            RootField.SetValue(c, before);
+            T.Eq(retained, c.ReadEconomyView().RetainedTimber.RetainedTimberCm3, "no retained timber was awarded");
+            T.Eq(cash, Root(c).Economy!.CashBalanceCents, "no timber revenue was paid");
+            T.True(!Root(c).JayWindstorms!.ExtractedDeadwoodIds.Contains(gone.DeadwoodId) && c.ReadDeadwoodLifecycle()!.Completed.Contains(gone),
+                "the log stays decayed into the forest floor and unextracted");
+
+            // The woodland's own save loads; a save that shows the salvaged log as also decayed, or a salvage after breakdown, is refused.
+            var (_, bytes) = c.CaptureSaveBytes(FenceOf(c), "salvage chronology", 1);
+            T.True(MultiAreaContinuation.RestoreFromV3(SaveV3Codec.Decode(bytes)).Result.RefusalCode is null, "the woodland's own save loads");
+            string json = Encoding.UTF8.GetString(bytes);
+            string block = BlockOf(bytes);
+            var completed = Elements(block, "completed");
+            string goneText = completed.Single(e => e.Contains("\"deadwoodId\":\"" + gone.DeadwoodId + "\"", StringComparison.Ordinal));
+            string ghost = goneText.Replace("\"deadwoodId\":\"" + gone.DeadwoodId + "\"", "\"deadwoodId\":\"" + salvaged.DeadwoodId + "\"", StringComparison.Ordinal)
+                .Replace("\"treeId\":\"" + gone.TreeId + "\"", "\"treeId\":\"" + salvaged.TreeId + "\"", StringComparison.Ordinal)
+                .Replace("\"areaId\":\"" + gone.AreaId + "\"", "\"areaId\":\"" + salvaged.AreaId + "\"", StringComparison.Ordinal)
+                .Replace("\"completionYear\":50", "\"completionYear\":2", StringComparison.Ordinal);
+            string ghostBlock = block.Replace("\"completed\":[", "\"completed\":[" + ghost + ",", StringComparison.Ordinal);
+            T.RefusesRule("a salvaged stem left the woodland and cannot also have decayed into the forest floor",
+                () => SaveV3Codec.Decode(ResealV3(json.Replace(block, ghostBlock, StringComparison.Ordinal))));
+            var receipt = before.Economy.Settlements.Single(r => r.HarvestJob is { } job && job.StemDispositions.Any(l => l.TreeId == salvaged.TreeId));
+            var late = before with
+            {
+                Economy = before.Economy with
+                {
+                    Settlements = Array.AsReadOnly(before.Economy.Settlements.Select(r => ReferenceEquals(r, receipt) ? r with { EcologicalYear = 50 } : r).ToArray()),
+                },
+            };
+            DeadwoodLifecycleFeatureBlockCodec.RequireConsistent(before);
+            T.RefusesRule("was salvaged in year 50 after it had decayed into the forest floor", () => DeadwoodLifecycleFeatureBlockCodec.RequireConsistent(late));
+        });
+
+        T.Add("SDW-16 New Woodland opt-in (Core): CreateSession keeps standing deadwood Off by default and records it only when asked; the choice survives Save v3", () =>
+        {
+            var (_, off) = ForestMakerGenerator.CreateSession(StormRecipe());
+            T.True(off.DeadwoodModel == DeadwoodModelVersion.Disabled && Root(off).DeadwoodLifecycle is null &&
+                   off.ReadCompositeUiSnapshot().Readout.DeadwoodLifecycle is null &&
+                   !off.ReadView().Source.AreaModelVersion.Contains("snag-decay", StringComparison.Ordinal), "Off by default: no state, read-out or marker");
+            var (_, on) = ForestMakerGenerator.CreateSession(StormRecipe(), MultiAreaModelSelection.Phase2WithEconomy,
+                economy: EconomyOptions.Default, deadwoodModel: DeadwoodModelVersion.SnagDecayV1);
+            T.True(on.DeadwoodModel == DeadwoodModelVersion.SnagDecayV1 && Root(on).DeadwoodLifecycle is not null &&
+                   on.ReadCompositeUiSnapshot().Readout.DeadwoodLifecycle is not null &&
+                   on.ReadView().Source.AreaModelVersion.EndsWith(DeadwoodLifecycleIdentity.AreaModelSuffix, StringComparison.Ordinal),
+                "On when asked: state, Habitat read-out and lineage marker");
+            var helper = Enabled(StormRecipe(), economy: true);
+            for (int y = 0; y < 3; y++) { Advance(on); Advance(helper); }
+            var codec = new DeadwoodLifecycleFeatureBlockCodec();
+            T.Eq(codec.Encode(Root(helper)), codec.Encode(Root(on)), "CreateSession builds the same woodland as the explicit constructor");
+            var (_, bytes) = on.CaptureSaveBytes(FenceOf(on), "opt-in", 1);
+            var decoded = SaveV3Codec.Decode(bytes);
+            var (back, _, result) = MultiAreaContinuation.RestoreFromV3(decoded);
+            T.True(result.RefusalCode is null && back.DeadwoodModel == DeadwoodModelVersion.SnagDecayV1 &&
+                   back.ReadView().Source.AreaModelVersion == on.ReadView().Source.AreaModelVersion, "the loaded woodland keeps the opt-in and lineage");
+            Deep.Equal(on.ReadDeadwoodLifecycle()!.Active, back.ReadDeadwoodLifecycle()!.Active, "$.active");
+            T.Bytes(bytes, FixedHeaderBytes(back, decoded.Envelope.Header), "and re-saves byte-identically");
         });
     }
 }

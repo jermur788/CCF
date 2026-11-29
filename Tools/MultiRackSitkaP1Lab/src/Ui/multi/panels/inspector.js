@@ -353,8 +353,11 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
     const site = ba.site;
     const last = ba.accounts.length > 0 ? ba.accounts[ba.accounts.length - 1] : null;
     const selected = selectedBirchAlderDetail();
+    // The count is every deadwood record of the species since Year 0. With standing deadwood recorded those include snags
+    // still standing and stems already decayed into the forest floor, so they are records, not logs.
+    const deadwoodNoun = deadwoodLifecycle() ? ' deadwood records' : ' deadwood logs';
     const speciesLine = (sp) => sp.displayName + ': ' + sp.livingAdults + ' adults, ' + sp.activePlanted + ' planted saplings, ' +
-      sp.activeRecruits + ' natural recruits, ' + sp.deadwood + ' deadwood logs · next year ' +
+      sp.activeRecruits + ' natural recruits, ' + sp.deadwood + deadwoodNoun + ' · next year ' +
       (sp.nextYearIsGoodSeedYear ? 'good' : 'poor') + ' seed year';
     switch (slotId) {
       case 'birch-alder-profiles':
@@ -425,7 +428,9 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
         break;
       case 'sensitive-wet-ground':
         lines.push(site.habitatCaution ? site.habitatCautionText : 'No stagnant poor bog on this site — no habitat-protection caution.');
-        lines.push('Scots pine deadwood logs: ' + sp.pineDeadwood);
+        // Every Scots pine deadwood record since Year 0 (unchanged count). With standing deadwood recorded they include standing
+        // snags and stems already decayed into the forest floor, so the line says records; without it every record is a log.
+        lines.push((deadwoodLifecycle() ? 'Scots pine deadwood records: ' : 'Scots pine deadwood logs: ') + sp.pineDeadwood);
         break;
       default:
         return null;

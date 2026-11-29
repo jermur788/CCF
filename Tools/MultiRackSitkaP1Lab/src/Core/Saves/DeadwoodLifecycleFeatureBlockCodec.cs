@@ -28,7 +28,13 @@ internal sealed record DeadwoodActiveEntry(
 /// (<c>{"k":"f64","b":"&lt;16 hex&gt;"}</c>). Position, size and original volume are not stored: they are read from the stem's own
 /// Stage 4 deadwood record (the inner v2 payload), so the two can never disagree. On load the stage is re-derived from the
 /// remaining volume by the Part 1 <see cref="DeadwoodStem.Restore"/> (a disagreement refuses the load), every stem is checked
-/// against its deadwood record, and every deadwood record must have exactly one lifecycle record (salvaged stems excepted).
+/// against its deadwood record, every deadwood record must have exactly one lifecycle record (a salvaged stem has none), and
+/// the whole lifecycle must equal the engine's own replay of the woodland's death records (exact chronology).
+/// </para>
+/// <para>
+/// The block can be omitted only by a woodland without the lifecycle. Whether a woodland records it is also stamped in the save
+/// header's engine lineage (<see cref="DeadwoodLifecycleIdentity"/>), so a save whose lineage records it but whose block is
+/// missing is refused by <see cref="SaveV3Codec.Decode"/> instead of loading as Disabled.
 /// </para>
 /// </summary>
 internal sealed class DeadwoodLifecycleFeatureBlockCodec : IFeatureBlockCodec
@@ -92,7 +98,7 @@ internal sealed class DeadwoodLifecycleFeatureBlockCodec : IFeatureBlockCodec
     /// <summary>
     /// Rebuilds the lifecycle against the restored woodland. Every stem must match its own deadwood record; the decay stage
     /// is re-derived from the stored remaining volume by <see cref="DeadwoodStem.Restore"/>; every deadwood record must have
-    /// exactly one lifecycle record (a salvaged stem may only appear as decayed).
+    /// exactly one lifecycle record, except a salvaged stem, which has none; and the result must be the engine's own replay.
     /// </summary>
     internal static MultiAreaDeadwoodLifecycleState Restore(IReadOnlyList<DeadwoodActiveEntry> active,
         IReadOnlyList<DeadwoodLifecycleCompletion> completed, MultiAreaRoot root)
@@ -156,6 +162,8 @@ internal sealed class DeadwoodLifecycleFeatureBlockCodec : IFeatureBlockCodec
         foreach (var c in completed)
         {
             Rule(records.TryGetValue(c.DeadwoodId, out var record), "every decayed stem names a deadwood record");
+            // Salvage is refused once a storm log has decayed into the forest floor, so a salvaged stem never has a ledger entry.
+            Rule(!extracted.Contains(c.DeadwoodId), "a salvaged stem left the woodland and cannot also have decayed into the forest floor");
             RequireIdentity(c.DeadwoodId, c.TreeId, c.AreaId, c.SpeciesId, c.EntryKind, c.EntryYear, record!);
             Rule(c.CompletionYear > record!.DeathYear && c.CompletionYear <= year,
                 "a stem decays into the forest floor after the year it died and not after the saved year");
@@ -174,8 +182,69 @@ internal sealed class DeadwoodLifecycleFeatureBlockCodec : IFeatureBlockCodec
         foreach (var id in records.Keys)
             Rule(lifecycleIds.Contains(id) || extracted.Contains(id), "every deadwood record has a lifecycle record");
 
+        RequireEngineChronology(active, completed, live, year);
         return new MultiAreaDeadwoodLifecycleState(DeadwoodModelVersion.SnagDecayV1, Array.AsReadOnly(stems), completed);
     }
+
+    /// <summary>
+    /// Exact chronology. Every rule in <see cref="Restore"/> can still hold for a lifecycle the engine never produces (a storm log
+    /// that "decayed into the forest floor" in year 2 instead of year 50, a moved fall year, a remaining volume off its yearly
+    /// trajectory), so the saved lifecycle must also equal, bit for bit, the Part 1 engine's own replay of this woodland's death
+    /// records with its seed up to the saved year (<see cref="DeadwoodLifecycleRules.Replay"/>). Stems never interact, so a
+    /// salvaged stem is simply left out, and a storm log can only have been salvaged in a year before it broke down.
+    /// </summary>
+    private static void RequireEngineChronology(IReadOnlyList<DeadwoodActiveEntry> active,
+        IReadOnlyList<DeadwoodLifecycleCompletion> completed, MultiAreaRoot live, int year)
+    {
+        IReadOnlyList<DeadwoodStem> replayActive;
+        IReadOnlyList<DeadwoodLifecycleCompletion> replayCompleted;
+        try
+        {
+            (replayActive, replayCompleted) = DeadwoodLifecycleRules.Replay(DeadwoodModelVersion.SnagDecayV1, live.Stage4!.Deadwood,
+                DeadwoodLifecycleRules.EngineSeed(live), year);
+        }
+        catch (ArgumentException ex)
+        {
+            throw Invalid("the woodland's deadwood records cannot be replayed by the engine: " + ex.Message);
+        }
+        catch (P1Refusal r) when (!string.Equals(r.Code, "SaveInconsistent", StringComparison.Ordinal))
+        {
+            throw Invalid("the woodland's deadwood records cannot be replayed by the engine: " + r.Message);
+        }
+        var activeById = replayActive.ToDictionary(stem => stem.DeadwoodId, StringComparer.Ordinal);
+        var completedById = replayCompleted.ToDictionary(done => done.DeadwoodId, StringComparer.Ordinal);
+        foreach (var e in active)
+        {
+            if (completedById.TryGetValue(e.DeadwoodId, out var gone))
+                throw Invalid("active stem " + e.DeadwoodId + " had already decayed into the forest floor in year " +
+                    gone.CompletionYear.ToString(CultureInfo.InvariantCulture) + " in the engine's replay of this woodland");
+            Rule(activeById.TryGetValue(e.DeadwoodId, out var stem) && SameEntry(e, EntryOf(stem)),
+                "active stem " + e.DeadwoodId + " does not have the remaining volume, stage, posture and fall year of the engine's " +
+                "replay of this woodland in year " + year.ToString(CultureInfo.InvariantCulture));
+        }
+        foreach (var c in completed)
+        {
+            Rule(completedById.TryGetValue(c.DeadwoodId, out var done),
+                "decayed stem " + c.DeadwoodId + " is still decaying in year " + year.ToString(CultureInfo.InvariantCulture) +
+                " in the engine's replay of this woodland");
+            Rule(SameCompletion(c, done!),
+                "decayed stem " + c.DeadwoodId + " broke down in year " + c.CompletionYear.ToString(CultureInfo.InvariantCulture) +
+                ", but in the engine's replay of this woodland it breaks down in year " + done!.CompletionYear.ToString(CultureInfo.InvariantCulture) +
+                " with its own posture, fall year and returned volume");
+        }
+        foreach (var (salvageYear, deadwoodId, _) in WindthrowWork.RecordedExtractions(live))
+            Rule(!completedById.TryGetValue(deadwoodId, out var broke) || broke.CompletionYear > salvageYear,
+                "storm log " + deadwoodId + " was salvaged in year " + salvageYear.ToString(CultureInfo.InvariantCulture) +
+                " after it had decayed into the forest floor in the engine's replay of this woodland");
+    }
+
+    // Saved and replayed records agree exactly, with every double compared by its IEEE-754 bits.
+    private static bool SameEntry(DeadwoodActiveEntry saved, DeadwoodActiveEntry replayed) =>
+        saved == replayed && BitConverter.DoubleToUInt64Bits(saved.RemainingVolumeM3) == BitConverter.DoubleToUInt64Bits(replayed.RemainingVolumeM3);
+
+    private static bool SameCompletion(DeadwoodLifecycleCompletion saved, DeadwoodLifecycleCompletion replayed) =>
+        saved == replayed &&
+        BitConverter.DoubleToUInt64Bits(saved.ReturnedToFloorVolumeM3) == BitConverter.DoubleToUInt64Bits(replayed.ReturnedToFloorVolumeM3);
 
     /// <summary>
     /// Re-checks a restored woodland's lifecycle against its final deadwood records (after every block, the live windthrow IDs

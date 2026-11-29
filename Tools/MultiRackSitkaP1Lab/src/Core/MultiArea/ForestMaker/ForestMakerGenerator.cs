@@ -205,6 +205,8 @@ internal static class ForestMakerGenerator
     /// <summary>
     /// Convenience entry helper to open a <see cref="MultiAreaContinuation"/> from a validated recipe. <paramref name="siteMoisture"/>
     /// is the New Woodland whole-woodland class; null or NeutralLegacy keeps every existing woodland exactly as before.
+    /// <paramref name="deadwoodModel"/> is the New Woodland standing deadwood &amp; gradual decay opt-in; the default (Disabled)
+    /// keeps every existing woodland exactly as before.
     /// </summary>
     internal static (ForestMakerResult Generated, MultiAreaContinuation Session) CreateSession(
         ForestMakerRecipe recipe,
@@ -212,7 +214,8 @@ internal static class ForestMakerGenerator
         Stage4Options? stage4 = null,
         Stage5Options? stage5 = null,
         EconomyOptions? economy = null,
-        SiteMoistureSetting? siteMoisture = null)
+        SiteMoistureSetting? siteMoisture = null,
+        NaturalProcesses.Deadwood.DeadwoodModelVersion deadwoodModel = NaturalProcesses.Deadwood.DeadwoodModelVersion.Disabled)
     {
         var generated = Generate(recipe);
         var selected = models ?? MultiAreaModelSelection.Phase2;
@@ -226,7 +229,8 @@ internal static class ForestMakerGenerator
             genesisRecipe: generated.Recipe,
             scotsPine: selected.IsPhase2 ? generated.ScotsPineGenesis() : null,
             birchAlder: selected.IsPhase2 ? generated.BirchAlderGenesis() : null,
-            siteMoisture: selected.IsPhase2 ? generated.ResolveSiteMoisture(siteMoisture) : null);
+            siteMoisture: selected.IsPhase2 ? generated.ResolveSiteMoisture(siteMoisture) : null,
+            deadwoodModel: deadwoodModel);
         return (generated, session);
     }
 

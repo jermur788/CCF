@@ -57,6 +57,34 @@ internal sealed record MultiAreaDeadwoodLifecycleState
         new(model, Array.Empty<DeadwoodStem>(), Array.Empty<DeadwoodLifecycleCompletion>());
 }
 
+/// <summary>
+/// Area-model lineage token of standing deadwood &amp; gradual decay, the same pattern as <see cref="EconomyIdentity"/>: inert
+/// when Disabled, so every Disabled token, receipt and save header stays byte-identical. An enabled woodland appends
+/// <see cref="AreaModelSuffix"/> to its area-model version, which every source token and the Save v3 header's engine lineage
+/// carry. The opt-in is therefore recorded outside the removable <c>standingDeadwood</c> block, and a load refuses a save whose
+/// lineage says the woodland records standing deadwood but whose block is missing (and the other way round).
+/// </summary>
+internal static class DeadwoodLifecycleIdentity
+{
+    internal const string AreaModelSuffix = "+snag-decay-v1";
+
+    internal static string AreaModelVersion(string economyOrEarlier, DeadwoodModelVersion model) => model switch
+    {
+        DeadwoodModelVersion.Disabled => economyOrEarlier,
+        DeadwoodModelVersion.SnagDecayV1 => economyOrEarlier + AreaModelSuffix,
+        _ => throw new P1Refusal("DeadwoodModelUnsupported", "unknown standing deadwood and decay model version"),
+    };
+
+    /// <summary>The standing deadwood model a save's engine lineage records; Disabled for every lineage without the marker.</summary>
+    internal static DeadwoodModelVersion ModelOf(Phase1EngineLineage lineage)
+    {
+        ArgumentNullException.ThrowIfNull(lineage);
+        return lineage.AreaModelVersion.EndsWith(AreaModelSuffix, StringComparison.Ordinal)
+            ? DeadwoodModelVersion.SnagDecayV1
+            : DeadwoodModelVersion.Disabled;
+    }
+}
+
 /// <summary>An executed key, kept so an identical retry is answered with its receipt instead of another Fell.</summary>
 internal sealed record MultiAreaExecutedWork(MultiAreaSourceToken Source, IReadOnlyList<MultiAreaWorkOrder> Orders,
     MultiAreaWorkEvent Event, EconomySettlementReceipt? Settlement = null);
@@ -152,6 +180,8 @@ internal sealed partial class MultiAreaContinuation
     // schedule (the experiment's generator seed). Both are fixed genesis facts; neither is saved.
     private readonly SitkaP1.Core.SpeciesWave2.ScotsPine.StandBounds siteBounds;
     private readonly ulong woodlandSeed;
+    // Standing deadwood & gradual decay: chosen when the woodland is created, part of its area-model lineage, never changed.
+    private readonly DeadwoodModelVersion deadwoodModel;
     private readonly ScotsPineGenesis? scotsPineGenesis;
     private readonly BirchAlderGenesis? birchAlderGenesis;
     // One random identity per in-memory session. It is never part of a token, report or manifest. A Load mints a NEW one,
@@ -221,18 +251,26 @@ internal sealed partial class MultiAreaContinuation
             throw new P1Refusal("EconomyModelRequired", "Economy options need EconomyModelVersion.Enabled");
         var crownModel = models.Crown;
         definition.Validate();
+        // A recipe alone is not enough: the woodland must be the one that recipe generates, or the save would carry a recipe its
+        // own loader refuses (SaveRecipeGenesisMismatch). The same identity fields the loader compares are compared here.
+        if (deadwoodModel != DeadwoodModelVersion.Disabled && !SaveV3Codec.GenesisMatches(Phase1RootMapping.GenesisOf(definition),
+                Phase1RootMapping.GenesisOf(ForestMakerGenerator.Generate(genesisRecipe!).Experiment)))
+            throw new P1Refusal("DeadwoodRecipeMismatch",
+                "standing deadwood and gradual decay need the woodland its Forest Maker recipe generates; this woodland is not that recipe's");
         this.definition = definition;
+        this.deadwoodModel = deadwoodModel;
         this.models = models;
         this.stage4Options = models.IsStage4 ? (stage4 ?? Stage4Options.Default).RequireValid() : null;
         this.economyOptions = models.IsEconomyEnabled ? (economy ?? EconomyOptions.Default).RequireValid() : null;
         this.crownModel = crownModel;
         bool connected = crownModel != CrownModelVersion.LegacyFrozen;
-        // Phase 2 and Phase 2B append their versions ONLY when active, so every earlier token stays byte-identical.
-        areaModelVersion = EconomyIdentity.AreaModelVersion(
+        // Phase 2, Phase 2B and standing deadwood append their versions ONLY when active, so every earlier token stays
+        // byte-identical.
+        areaModelVersion = DeadwoodLifecycleIdentity.AreaModelVersion(EconomyIdentity.AreaModelVersion(
             Phase2Identity.AreaModelVersion(Stage5Identity.AreaModelVersion(models.IsStage4 ? MultiAreaIdentity.AreaModelVersionStage4
                 : connected ? MultiAreaIdentity.AreaModelVersionConnectedCrownC2 : MultiAreaIdentity.AreaModelVersion, models.Regeneration),
                 models.Species),
-            models.Economy);
+            models.Economy), deadwoodModel);
         string contentHash = definition.ContentHash();
         experiment = new MultiAreaExperimentInfo(definition.ExperimentId, MultiAreaIdentity.Format, MultiAreaIdentity.SchemaVersion,
             MultiAreaIdentity.Domain, MultiAreaIdentity.SourceClass, contentHash, definition.GeneratorId,
@@ -364,6 +402,9 @@ internal sealed partial class MultiAreaContinuation
     }
 
     internal ulong WoodlandSeed => woodlandSeed;
+
+    /// <summary>The standing deadwood &amp; gradual decay model this woodland was created with (Disabled by default).</summary>
+    internal DeadwoodModelVersion DeadwoodModel => deadwoodModel;
 
     // Phase 2 genesis crowns: every living Oak/Beech of one area gets its species' C2 equilibrium; Sitka is returned unchanged.
     private static IReadOnlyList<AnnualTree> Phase2GenesisCrowns(IReadOnlyList<AnnualTree> trees, AnnualTree[] woodland, Phase2Options options) =>
@@ -798,7 +839,7 @@ internal sealed partial class MultiAreaContinuation
             var vector = Phase1RootMapping.VectorOf(models);
             var header = new Phase1SaveHeader(label, Phase1SaveHeader.FormatUtc(DateTime.UtcNow), saveGeneration,
                 root.EcologicalYear, vector, Phase1RootMapping.GenesisOf(definition),
-                SaveV3Codec.LineageFor(vector, models.Economy));
+                SaveV3Codec.LineageFor(vector, models.Economy, deadwoodModel));
             // A Scots pine or native broadleaf woodland's inner v2 payload is its projection without those species; the
             // scotsPine / birchAlder v3 blocks carry the rest.
             return new Phase1SaveEnvelope(header,
@@ -870,7 +911,9 @@ internal sealed partial class MultiAreaContinuation
             genesisRecipe: generated.Recipe,
             scotsPine: generated.ScotsPineGenesis(),
             birchAlder: generated.BirchAlderGenesis(),
-            siteMoisture: generated.ResolveSiteMoisture(null));
+            siteMoisture: generated.ResolveSiteMoisture(null),
+            // The header lineage records the opt-in (VerifyRecipeGenesis checked it against the standingDeadwood block).
+            deadwoodModel: DeadwoodLifecycleIdentity.ModelOf(decoded.Envelope.Header.Lineage));
         var result = session.RestoreVerifiedV3IntoFreshSession(decoded, reg);
         return (session, generated.Experiment, result);
     }
@@ -896,7 +939,14 @@ internal sealed partial class MultiAreaContinuation
             if (!decoded.Envelope.Blocks.ContainsKey(SaveV3Format.BirchAlderBlockKey))
                 candidateRoot = BirchAlderSaveProjection.ApplyGenesisDefaults(candidateRoot, birchAlderGenesis);
             candidateRoot = JayWindstormsFeatureBlockCodec.RestoreLiveDeadwoodIds(candidateRoot);
-            // Standing deadwood: every lifecycle stem must still match its final deadwood record (IDs and species included).
+            // Standing deadwood: the restored state must be exactly what this session's lineage says (never defaulted either
+            // way), and every lifecycle stem must still match its final deadwood record (IDs and species included).
+            if (deadwoodModel != DeadwoodModelVersion.Disabled && candidateRoot.DeadwoodLifecycle is null)
+                throw new P1Refusal("SaveRequiredBlockMissing",
+                    "this save records standing deadwood and gradual decay but has no 'standingDeadwood' state; it is never defaulted");
+            if (deadwoodModel == DeadwoodModelVersion.Disabled && candidateRoot.DeadwoodLifecycle is not null)
+                throw new P1Refusal("SaveInconsistent",
+                    "this save has standing deadwood state but its engine lineage does not record standing deadwood and gradual decay");
             DeadwoodLifecycleFeatureBlockCodec.RequireConsistent(candidateRoot);
             RequireSameOptions(decoded.Envelope.State.Options, candidateRoot.Economy?.Options);
             var savedApproval = restored.SavedApproval;

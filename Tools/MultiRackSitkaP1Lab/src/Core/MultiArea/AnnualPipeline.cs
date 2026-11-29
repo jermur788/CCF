@@ -277,8 +277,8 @@ internal sealed class DeadwoodLifecycleStep : IAnnualStep
         var start = DeadwoodLifecycleRules.Reconcile(progress.Start);
         if (start is null) return;
         int year = checked(progress.Year + 1);
-        var result = DeadwoodEngine.Evaluate(new DeadwoodYearRequest(year, unchecked((int)progress.WoodlandSeed), start.Model,
-            start.Active));
+        var result = DeadwoodEngine.Evaluate(new DeadwoodYearRequest(year, DeadwoodLifecycleRules.EngineSeed(progress.WoodlandSeed),
+            start.Model, start.Active));
         var active = result.Active.Concat(progress.Deadwood.Select(DeadwoodLifecycleRules.FreshStemFor))
             .OrderBy(stem => stem.DeadwoodId, StringComparer.Ordinal).ToArray();
         var completed = start.Completed.Concat(result.Completed.Select(DeadwoodLifecycleRules.CompletionOf)).ToArray();
@@ -322,6 +322,53 @@ internal static class DeadwoodLifecycleRules
 
     /// <summary>The Part 1 species ID of a live species ID (the live European beech ID is "beech").</summary>
     internal static string EngineSpeciesId(string liveSpeciesId) => SiteMoistureLabels.TableSpeciesId(liveSpeciesId);
+
+    /// <summary>The engine seed of every annual deadwood evaluation: the woodland seed (the experiment's generator seed).</summary>
+    internal static int EngineSeed(ulong woodlandSeed) => unchecked((int)woodlandSeed);
+
+    /// <summary>
+    /// The same engine seed read from a woodland's Forest Maker recipe. A woodland that records standing deadwood is always the
+    /// one its recipe generates (checked when it is created), so its generator seed is the recipe seed.
+    /// </summary>
+    internal static int EngineSeed(MultiAreaRoot root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        var recipe = root.GenesisRecipe?.Recipe
+            ?? throw new P1Refusal("DeadwoodRequiresForestMaker", "standing deadwood needs a Forest Maker woodland");
+        return EngineSeed(unchecked((ulong)(long)recipe.Seed));
+    }
+
+    /// <summary>
+    /// The lifecycle the Part 1 engine gives these death records by the end of ecological year <paramref name="year"/>,
+    /// replayed from nothing: a stem joins fresh just before the first annual step after its death year (a death during the
+    /// step into year y has death year y; a stem felled and left during year y also has death year y; either is first evaluated
+    /// in the step into year y + 1), and every step is one <see cref="DeadwoodEngine.Evaluate"/> at that year with the woodland
+    /// seed. Stems never interact (each fall roll is keyed by its own species and DeadwoodId), so this is exactly what the live
+    /// annual steps produce for each stem, whatever else the woodland held. Completions are in the engine's order (year, then
+    /// DeadwoodId). The Save v3 load uses it to refuse any decay, fall or breakdown the engine cannot produce.
+    /// </summary>
+    internal static (IReadOnlyList<DeadwoodStem> Active, IReadOnlyList<DeadwoodLifecycleCompletion> Completed) Replay(
+        DeadwoodModelVersion model, IEnumerable<FallenDeadwoodRecord> records, int seed, int year)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        var joining = records.OrderBy(record => record.DeathYear).ToArray();
+        if (joining.Length > 0 && joining[^1].DeathYear > year)
+            throw new P1Refusal("SaveInconsistent", "a deadwood record does not lie after the saved year");
+        var active = new List<DeadwoodStem>();
+        var completed = new List<DeadwoodLifecycleCompletion>();
+        int next = 0;
+        for (int y = 1; y <= year; y++)
+        {
+            while (next < joining.Length && joining[next].DeathYear < y) active.Add(FreshStemFor(joining[next++]));
+            if (active.Count == 0) continue;
+            var result = DeadwoodEngine.Evaluate(new DeadwoodYearRequest(y, seed, model, active));
+            active = new List<DeadwoodStem>(result.Active);
+            completed.AddRange(result.Completed.Select(CompletionOf));
+        }
+        while (next < joining.Length) active.Add(FreshStemFor(joining[next++]));
+        return (Array.AsReadOnly(active.OrderBy(stem => stem.DeadwoodId, StringComparer.Ordinal).ToArray()),
+            Array.AsReadOnly(completed.ToArray()));
+    }
 
     /// <summary>The fresh lifecycle stem of one death record, through the Part 1 factory for its entry kind.</summary>
     internal static DeadwoodStem FreshStemFor(FallenDeadwoodRecord record)

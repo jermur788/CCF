@@ -1,6 +1,9 @@
 // Targeted /multi check for Standing Deadwood & Gradual Decay Part 2: the Habitat lens deadwood card (Disabled "not recorded"
-// state and the recorded Core numbers), snag and log glyphs with decay cues in the Trees, Harvesting and Habitat lenses, the
-// inspector wording, one annual step, and a Save v3 reload through the Saved games dialog. Native Chromium via CDP.
+// state and the recorded Core numbers), snag and log glyphs with decay cues in the Trees, Harvesting and Habitat lenses (each
+// glyph's identity and stage matched to Core), the inspector wording, one annual step, and a Save v3 reload through the Saved
+// games dialog. Repair cycle 1 adds the New Woodland opt-in: a woodland started with the box left Off records nothing, one
+// started with it ticked records standing deadwood (Habitat card, lineage marker, Scots pine wording) and keeps it through a
+// Save v3 reload on a fresh server. Native Chromium via CDP.
 //
 // Usage: node tests/Ui/standing-deadwood-part2/drive-chromium.mjs <evidence-dir>
 // Needs: dotnet build src/Ui/SitkaP1.Ui.csproj -c Release and dotnet build tests/Phase1.Save.Tests/Phase1Save.Tests.csproj -c Release.
@@ -18,6 +21,9 @@ const chromium = process.env.CHROMIUM || '/usr/bin/chromium';
 const uiDll = join(lab, 'src/Ui/bin/Release/net8.0/sitkap1-ui.dll');
 const fixtureWriter = join(lab, 'tests/Phase1.Save.Tests/bin/Release/net8.0/Phase1Save.Tests.dll');
 const slot = 'standing-deadwood-fixture';
+const newSlot = 'deadwood-new-woodland';
+const pinePreset = 'fm-064-scots-pine-sitka-two-zone-v1';
+const marker = '+snag-decay-v1';
 const pause = ms => new Promise(done => setTimeout(done, ms));
 const maskUrl = text => String(text).replace(/\/s\/[0-9a-f]{64}\//gi, '/s/<capability>/');
 let passed = 0;
@@ -176,6 +182,7 @@ async function withPage(width, height, tag, url, work) {
 const coreData = `fetch('api/multi/view').then(async response => {
   const data = await response.json();
   return { status: response.status, year: data.view.source.ecologicalYear, lifecycle: data.stage4.deadwoodLifecycle ?? null,
+    areaModel: data.view.source.areaModelVersion, experimentId: data.view.experiment.experimentId,
     hasLifeKey: JSON.stringify(data.stage4).includes('"life"'),
     records: data.stage4.areas.flatMap(area => area.canopy.fallenDeadwood.map(record => ({ areaId: area.areaId, ...record }))) };
 })`;
@@ -210,6 +217,8 @@ function expectedCardLines(dl) {
 }
 
 const plainWording = text => !/\[[CEIT]\]/.test(text) && !/calibration/i.test(text);
+// The five active stage names in Core order; a glyph's dw-stage-N class is its stage's index in this list.
+const dlStages = data => data.lifecycle.activeStages;
 
 async function disabledState(page, tag) {
   const { js, wait, click, shot } = page;
@@ -224,6 +233,113 @@ async function disabledState(page, tag) {
   check(data.status === 200 && data.lifecycle === null && !data.hasLifeKey, tag + ' Disabled payload has no deadwood lifecycle (absent, not zero)');
   check(await js("document.querySelectorAll('[data-decay-stage]').length === 0"), tag + ' Disabled map draws no decay stages');
   await shot('disabled-habitat');
+}
+
+const slotText = id => `(() => { const e = document.querySelector('[data-extension-slot="${id}"]');
+  return e ? { live: e.getAttribute('data-slot-live'), text: e.textContent } : null; })()`;
+const recordedCard = `(() => { const c = ${card}; return c && c.visible && c.state === 'recorded' ? c : null; })()`;
+
+async function reopenHabitat(page) {
+  await page.click('[data-lens-btn="woodland"]');
+  await page.click('[data-lens-btn="habitat"]');
+}
+
+// Repair finding 4: start a Scots pine preset woodland through New Woodland with the standing deadwood box left Off or ticked.
+async function startWoodland(page, tag, standingDeadwood) {
+  const { js, wait, click, shot } = page;
+  // The dialog rebuilds its choices (and resets every box) when its options arrive from Core, so mark the previous opening's
+  // radios and wait for freshly built ones before clicking anything.
+  await js("document.querySelectorAll('#woodland-choices input').forEach(input => { input.dataset.stale = '1'; })");
+  await click('#woodland-open');
+  await wait(`(() => { const r = document.querySelector('#wc-preset-${pinePreset}');
+    return document.querySelector('#woodland-dialog').open && r && !r.dataset.stale; })()`, 'New Woodland options loaded');
+  const box = await js(`(() => { const b = document.querySelector('#woodland-standing-deadwood');
+    return b ? { checked: b.checked, visible: b.checkVisibility(), label: b.closest('label').textContent.trim() } : null; })()`);
+  check(box && box.visible && !box.checked && box.label === 'Standing deadwood and gradual decay (experimental)' && plainWording(box.label),
+    tag + ' New Woodland offers "Standing deadwood and gradual decay (experimental)", Off when the dialog opens');
+  await click('#wc-preset-' + pinePreset);
+  if (standingDeadwood) await click('#woodland-standing-deadwood');
+  check(await js(`document.querySelector('#wc-preset-${pinePreset}').checked`) &&
+    await js("document.querySelector('#woodland-standing-deadwood').checked") === standingDeadwood,
+    tag + ' Scots pine preset chosen and the standing deadwood box ' + (standingDeadwood ? 'ticked' : 'left Off'));
+  await wait("!document.querySelector('#woodland-create').disabled", 'woodland preview');
+  if (standingDeadwood) await shot('new-woodland-opt-in');
+  await click('#woodland-create');
+  await wait("!document.querySelector('#woodland-dialog').open || !document.querySelector('#woodland-confirm-box').hidden", 'woodland started');
+  if (await js("document.querySelector('#woodland-dialog').open")) await click('#woodland-confirm-discard');
+  await wait("!document.querySelector('#woodland-dialog').open && document.querySelector('#year-value').textContent === '0'", 'new woodland at Year 0');
+  const data = await js(coreData);
+  check(data.year === 0 && data.experimentId.includes('scots-pine'), tag + ' the new Scots pine woodland is the active session (' + data.experimentId + ')');
+  return data;
+}
+
+async function optIn(page, tag, xdg) {
+  const { js, wait, click, set, shot } = page;
+  // Left Off (the default): nothing is recorded and the Scots pine card keeps its unchanged log wording.
+  const off = await startWoodland(page, tag, false);
+  check(off.status === 200 && off.lifecycle === null && !off.hasLifeKey && !off.areaModel.includes('snag-decay'),
+    tag + ' a woodland started with the box Off records no standing deadwood (no state, no read-out, no lineage marker)');
+  await reopenHabitat(page);
+  const offCard = await wait(`(() => { const c = ${card}; return c && c.visible && c.state === 'not-recorded' ? c : null; })()`, 'Off card');
+  check(offCard.lines.slice(0, 5).every(line => line.endsWith('Not recorded in this woodland')),
+    tag + ' its Habitat card reads "Not recorded in this woodland"');
+  const offPine = await wait(`(() => { const s = ${slotText('sensitive-wet-ground')}; return s && s.live === 'true' ? s : null; })()`, 'pine slot');
+  check(offPine.text.includes('Scots pine deadwood logs: 0'), tag + ' without standing deadwood the Scots pine card keeps "Scots pine deadwood logs"');
+
+  // Ticked: the woodland records standing deadwood from Year 0; the Habitat card shows the Core figures, never "Not recorded".
+  const on = await startWoodland(page, tag, true);
+  check(on.status === 200 && on.lifecycle && on.lifecycle.model === 'SnagDecayV1' && on.lifecycle.ecologicalYear === 0 &&
+    on.areaModel.endsWith(marker), tag + ' a woodland started with the box ticked records standing deadwood (SnagDecayV1, Year 0, ' + marker + ')');
+  await reopenHabitat(page);
+  const onCard = await wait(recordedCard, 'recorded card');
+  check(JSON.stringify(onCard.lines.slice(0, 5)) === JSON.stringify(expectedCardLines(on.lifecycle)) && plainWording(onCard.text),
+    tag + ' its Habitat card shows the Core standing deadwood figures');
+  const onPine = await wait(`(() => { const s = ${slotText('sensitive-wet-ground')}; return s && s.live === 'true' ? s : null; })()`, 'pine slot');
+  check(onPine.text.includes('Scots pine deadwood records: ') && !onPine.text.includes('deadwood logs'),
+    tag + ' with standing deadwood recorded the Scots pine card says "Scots pine deadwood records" (finding 6)');
+  await shot('opt-in-habitat');
+  // Money On starts a fresh Year-0 session of the same stand (MultiSessionHost.BuildFreshFromActive): it keeps the choice.
+  await click('#economy-toggle');
+  await wait("document.querySelector('#economy-toggle-dialog').open", 'Money dialog');
+  await click('#economy-toggle-confirm');
+  const money = await until(async () => {
+    const d = await js(coreData);
+    return d.areaModel.includes('+economy-v1') ? d : null;
+  }, 'Money On session');
+  check(money.year === 0 && money.experimentId === on.experimentId && money.lifecycle && money.lifecycle.model === 'SnagDecayV1' &&
+    money.areaModel.endsWith('+economy-v1' + marker), tag + ' turning Money On (a fresh Year-0 session of the same stand) keeps standing deadwood recorded');
+  await wait("/Money:\\s*On/.test(document.querySelector('#economy-toggle').textContent) && " +
+    "document.querySelector('#year-value').textContent === '0'", 'Money On applied in the page');
+  for (let year = 1; year <= 3; year++) {
+    await click('#advance');
+    await wait(`document.querySelector('#year-value').textContent === '${year}'`, 'ecological year ' + year);
+  }
+  const later = await js(coreData);
+  await reopenHabitat(page);
+  const laterCard = await wait(`(() => { const c = ${recordedCard}; return c && c.lines.length >= 5 &&
+    ${JSON.stringify(JSON.stringify(expectedCardLines(later.lifecycle)))} === JSON.stringify(c.lines.slice(0, 5)) ? c : null; })()`, 'card after 3 years');
+  check(later.lifecycle.ecologicalYear === 3 && laterCard, tag + ' three years on the card shows the new Core figures exactly');
+  await click('#saves-open');
+  await wait("document.querySelector('#saves-dialog').open");
+  await set('#save-slot', newSlot, 'input');
+  await click('#save-do');
+  await wait(`document.querySelector('#saves-status').textContent.includes('Saved "${newSlot}"')`, 'opt-in Save v3 committed');
+  await click('#saves-close').catch(() => {});
+  const file = await readFile(join(xdg, 'ccf-multi-2d-saves', newSlot + '.ccf2d.json'), 'utf8');
+  check(file.includes('"schemaVersion":3') && file.includes(marker + '"') && file.includes('"standingDeadwood":{"blockVersion":1,"data":{"model":"SnagDecayV1"'),
+    tag + ' the Save v3 file records the opt-in in its header lineage and carries the standingDeadwood block');
+  return later;
+}
+
+async function reloadOptIn(page, tag, previous) {
+  const { js, wait } = page;
+  await loadSlot(page, newSlot, 3);
+  const data = await js(coreData);
+  check(JSON.stringify(data.lifecycle) === JSON.stringify(previous.lifecycle) && data.areaModel === previous.areaModel &&
+    data.areaModel.endsWith(marker), tag + ' a fresh server reloads the opted-in woodland with its standing deadwood and lineage');
+  await reopenHabitat(page);
+  const shown = await wait(recordedCard, 'reloaded opt-in card');
+  check(JSON.stringify(shown.lines.slice(0, 5)) === JSON.stringify(expectedCardLines(previous.lifecycle)), tag + ' and the same Habitat card');
 }
 
 async function loadSlot(page, name, year) {
@@ -244,13 +360,20 @@ async function checkMap(page, tag, lens, data) {
   const lanes = new Set(drawn.lanes);
   const standing = data.records.filter(r => lanes.has(r.areaId) && r.life && r.life.posture === 'Standing' && r.life.stage !== 'CompleteBreakdown');
   const fallen = data.records.filter(r => lanes.has(r.areaId) && r.life && r.life.posture === 'Fallen' && r.life.stage !== 'CompleteBreakdown');
-  check(drawn.snags.length === standing.length && standing.length > 0 &&
-    drawn.snags.every(s => s.stage && s.cls.includes('dw-stage-')),
-  tag + ' ' + lens + ' lens: one bare snag crown per standing stem in the visible lanes (' + standing.length + '), each with its decay stage');
-  const logIds = drawn.logs.map(l => l.id).sort();
-  check(JSON.stringify(logIds) === JSON.stringify(fallen.map(r => r.deadwoodId).sort()) && fallen.length > 0 &&
-    drawn.logs.every(l => l.stage && l.cls.includes('dw-stage-') && plainWording(l.title)),
-  tag + ' ' + lens + ' lens: exactly the fallen, still-decaying stems are logs (' + fallen.length + '), never standing or decayed ones');
+  // Repair finding 7: every snag crown is matched to its own Core stem (lane, tree and decay stage), not only counted.
+  const sorted = rows => rows.map(row => JSON.stringify(row)).sort();
+  const drawnSnags = sorted(drawn.snags.map(s => [s.area, s.tree, s.stage]));
+  const coreSnags = sorted(standing.map(r => [r.areaId, r.treeId, r.life.stage]));
+  check(drawn.snags.length === standing.length && standing.length > 0 && drawn.snags.every(s => s.area && s.tree && s.stage) &&
+    JSON.stringify(drawnSnags) === JSON.stringify(coreSnags) &&
+    drawn.snags.every(s => s.cls.includes('dw-stage-' + dlStages(data).indexOf(s.stage))),
+  tag + ' ' + lens + ' lens: one bare snag crown per standing stem in the visible lanes (' + standing.length +
+    '), each on its own tree with its Core decay stage');
+  const drawnLogs = sorted(drawn.logs.map(l => [l.id, l.stage]));
+  const coreLogs = sorted(fallen.map(r => [r.deadwoodId, r.life.stage]));
+  check(JSON.stringify(drawnLogs) === JSON.stringify(coreLogs) && fallen.length > 0 &&
+    drawn.logs.every(l => l.cls.includes('dw-stage-' + dlStages(data).indexOf(l.stage)) && plainWording(l.title)),
+  tag + ' ' + lens + ' lens: exactly the fallen, still-decaying stems are logs (' + fallen.length + '), each with its Core decay stage');
   const stages = new Set([...drawn.snags.map(s => s.stage), ...drawn.logs.map(l => l.stage)]);
   check(stages.size >= 3, tag + ' ' + lens + ' lens: decay cues span ' + stages.size + ' stages');
   check(drawn.chips.includes('standing-dead') && drawn.chips.includes('fallen-log'), tag + ' ' + lens + ' lens key lists snags and logs');
@@ -351,11 +474,16 @@ try {
       const xdg = join(scratch, tag + '-data');
       await mkdir(join(xdg, 'ccf-multi-2d-saves'), { recursive: true, mode: 0o700 });
       await cp(join(scratch, 'seed', slot + '.ccf2d.json'), join(xdg, 'ccf-multi-2d-saves', slot + '.ccf2d.json'));
+      let opted = null;
       const previous = await withServer(tag + '-fresh', xdg, url => withPage(width, height, tag + '-fresh', url, async page => {
         await disabledState(page, tag);
+        opted = await optIn(page, tag, xdg);
         return recorded(page, tag);
       }));
-      await withServer(tag + '-reload', xdg, url => withPage(width, height, tag + '-reload', url, page => reload(page, tag, previous)));
+      await withServer(tag + '-reload', xdg, url => withPage(width, height, tag + '-reload', url, async page => {
+        await reload(page, tag, previous);
+        await reloadOptIn(page, tag, opted);
+      }));
     } catch (error) {
       console.error('FAIL ' + tag + ' ' + maskUrl(error.stack));
       failed++;

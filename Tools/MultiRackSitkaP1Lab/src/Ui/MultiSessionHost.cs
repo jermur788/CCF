@@ -114,21 +114,26 @@ internal sealed class MultiSessionHost
         throw new P1Refusal("MultiAreaUnknownExperiment", "supported built-in stands are ma-1 and ma-1-mixed");
     }
 
-    /// <remarks><paramref name="siteMoisture"/> null or NeutralLegacy keeps every existing woodland exactly as before.</remarks>
-    internal static MultiSessionState BuildForestMaker(ForestMakerRecipe recipe, bool economyEnabled, SiteMoistureSetting? siteMoisture = null)
+    /// <remarks>
+    /// <paramref name="siteMoisture"/> null or NeutralLegacy and <paramref name="deadwoodModel"/> Disabled (both the defaults)
+    /// keep every existing woodland exactly as before.
+    /// </remarks>
+    internal static MultiSessionState BuildForestMaker(ForestMakerRecipe recipe, bool economyEnabled, SiteMoistureSetting? siteMoisture = null,
+        SitkaP1.Core.NaturalProcesses.Deadwood.DeadwoodModelVersion deadwoodModel = SitkaP1.Core.NaturalProcesses.Deadwood.DeadwoodModelVersion.Disabled)
     {
         ArgumentNullException.ThrowIfNull(recipe);
         var selection = economyEnabled ? MultiAreaModelSelection.Phase2WithEconomy : MultiAreaModelSelection.Phase2;
         var economyOptions = economyEnabled ? EconomyOptions.Default : null;
         var (generated, session) = ForestMakerGenerator.CreateSession(recipe, selection, economy: economyOptions,
-            siteMoisture: siteMoisture);
+            siteMoisture: siteMoisture, deadwoodModel: deadwoodModel);
         var adapter = new MultiAreaWorkPlanAdapter(session, generated.Experiment, generated.Experiment.ExperimentId, session.ExperimentBadge);
         return new MultiSessionState(generated.Experiment.ExperimentId, generated.Recipe, session, adapter, session.ExperimentBadge, session.ProgressMarker());
     }
 
+    // A fresh Year-0 rebuild of the active woodland (Money on/off) keeps its site and its standing deadwood choice.
     internal static MultiSessionState BuildFreshFromActive(MultiSessionState basis, bool economyEnabled) =>
         basis.Recipe is not null
-            ? BuildForestMaker(basis.Recipe, economyEnabled, basis.Session.ReadSiteMoisture().Setting)
+            ? BuildForestMaker(basis.Recipe, economyEnabled, basis.Session.ReadSiteMoisture().Setting, basis.Session.DeadwoodModel)
             : BuildBuiltIn(basis.ExperimentKey, economyEnabled);
 
     internal static MultiSessionState WrapRestoredV3(MultiAreaContinuation session, MultiAreaExperiment experiment)
