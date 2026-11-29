@@ -26,7 +26,7 @@ A fresh read-only Codex GPT-6.1 Sol review of `c1b952e` returned **NEEDS CHANGES
 | Plain “Died of old age” wording depended on the separate standing-deadwood lifecycle (`inspector.js`). | `MultiAreaUiModels` now carries Core's `DeathCauseLabels`, so the inspector resolves the cause from the session models first and only then from the deadwood lifecycle. SEN-P2-04 asserts the model vocabulary directly. |
 | Coverage note: `SEN-SAVE-02` did not call a save codec. | Added `SEN-SAVE-03`, which decodes a real Save v3 file with the inner-payload old-age record mutated to each of its three species (Sitka spruce, Sessile oak, and the payload's `beech` id). Scots pine and the native broadleaves travel in their own v3 blocks; `SEN-SAVE-01` round-trips real birch/alder old-age records and `SEN-SAVE-02` exercises the same six-species replay path the block restore uses. |
 
-The repair changes only `src/Core/MultiArea/**` and `src/Ui/multi/**` plus the two test files. No new production file was added.
+The repair changes only `src/Core/MultiArea/**` and `src/Ui/multi/**` plus the two test files. No new production file was added. The full review record is in `REVIEW-RESULT-PART2.md`; the re-review returned **APPROVE** for `1db30d3f3e29545fd8f3e3c13ddbe9f58267c1e8`.
 
 ## Outcome
 
@@ -112,6 +112,7 @@ Tests and handoff:
 - `Tools/MultiRackSitkaP1Lab/tests/Phase1.Save.Tests/SenescenceSaveTests.cs` (new)
 - `Tools/MultiRackSitkaP1Lab/tests/Phase1.Save.Tests/Program.cs`
 - `Docs/Handoffs/MultiRack-Simulation-20261116/senescence-late-growth/IMPLEMENTATION-HANDOFF-PART2.md` (new)
+- `Docs/Handoffs/MultiRack-Simulation-20261116/senescence-late-growth/REVIEW-RESULT-PART2.md` (new)
 
 **Fence check:** every changed path is inside `src/Core/MultiArea/**`, `src/Core/RngSalts.cs`, `src/Core/Saves/**`, `src/Ui/multi/**`, `tests/Core.Tests/**`, `tests/Phase1.Save.Tests/**` or `Docs/Handoffs/MultiRack-Simulation-20261116/senescence-late-growth/**`. No `Assets/**`, `Packages/**`, `ProjectSettings/**`, `src/Core/Phase1/**`, `src/Ui/wwwroot/**`, `Docs/Project/**`, roadmap, main branch or protected binary was modified. `.p0ref` was copied from the integration worktree as the external pin and is ignored, not committed.
 
@@ -187,5 +188,5 @@ The worktree was created cleanly at `524a83d6` with `core.autocrlf=false`. The m
 ## INTEGRATION DECISION
 
 ```text
-INTEGRATION DECISION: READY FOR INDEPENDENT REVIEW ONLY — NOT INTEGRATED. Merge feat/multi-2d-senescence-late-growth-part2-v1 into integration/2d-sim only after the independent review passes and the integrator re-runs the combined-tree gates; do not merge to main.
+INTEGRATION DECISION: APPROVED FOR THE SINGLE INTEGRATOR ONLY — NOT INTEGRATED. Merge feat/multi-2d-senescence-late-growth-part2-v1 into integration/2d-sim only after the integrator re-runs the combined-tree gates; do not merge to main.
 ```
