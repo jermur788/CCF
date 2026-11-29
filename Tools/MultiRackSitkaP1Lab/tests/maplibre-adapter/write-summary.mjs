@@ -19,7 +19,7 @@ const cdp = cdpText ? JSON.parse(cdpText) : null;
 const status = (rc) => (Number(rc) === 0 ? 'PASS' : Number(rc) === 2 ? 'NOT TESTED' : 'FAIL');
 
 const summary = {
-  schemaVersion: 9, // v9 (delta-review repair 1): receipt-id pairing, post-header cancellation scenarios, offline B24 attempts test; v8 (repair cycle 7): B24 pairing by server write outcome, same-URL scenarios, B32 + integration staging; v7 (repair cycle 6): counted self-test skips (selfTestsSkipped); v6 (repair cycle 5): per-attempt response accounting (browser request <-> its own server receipt); v5 B01-B31, exact-URL accounting; v4 Script-type worker startup evidence; v3 per-worker-target coverage
+  schemaVersion: 10, // v10 (delta-review repair 2): a cancellation after headers on its own completed write is a failure (canceledOnOwnCompletedWrite); v9 (delta-review repair 1): receipt-id pairing, post-header cancellation scenarios, offline B24 attempts test; v8 (repair cycle 7): B24 pairing by server write outcome, same-URL scenarios, B32 + integration staging; v7 (repair cycle 6): counted self-test skips (selfTestsSkipped); v6 (repair cycle 5): per-attempt response accounting (browser request <-> its own server receipt); v5 B01-B31, exact-URL accounting; v4 Script-type worker startup evidence; v3 per-worker-target coverage
   generatedUtc: new Date().toISOString(),
   testedCommit: git('rev-parse', 'HEAD'),
   testedTreeDirty: (git('status', '--porcelain', '--', 'Tools/MultiRackSitkaP1Lab/src/Ui/multi/map', 'Tools/MultiRackSitkaP1Lab/tests/maplibre-adapter') || '') !== '',
@@ -75,6 +75,7 @@ const summary = {
           browserResponsesWithoutOwnServerWrite: cdp.audit.attemptAccounting.browserWithoutServer.length,
           pendingReceipts: cdp.audit.attemptAccounting.pendingReceipts.length,
           abortedWritesUnmatched: cdp.audit.attemptAccounting.abortedUnmatched.length,
+          canceledOnOwnCompletedWrite: Array.isArray(cdp.audit.attemptAccounting.canceledOnCompletedWrite) ? cdp.audit.attemptAccounting.canceledOnCompletedWrite.length : null,
           orphanBrowserResponses: cdp.audit.attemptAccounting.orphanResponses.length,
           canceled: cdp.audit.attemptAccounting.canceled,
           sameUrlScenarios: cdp.audit.attemptAccounting.sameUrlScenarios,

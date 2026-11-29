@@ -9,6 +9,11 @@
  * Before the repair, A took the earliest completed 200 at that URL (B's) and, with B's events withheld,
  * reconciliation reported no gap at all. Every case below must hold for the repaired accounting.
  *
+ * Delta-review repair 2 (AC-3): a request canceled after its headers on its OWN completed write (the server
+ * had finished the write before the browser abandoned it) must FAIL (canceledOnCompletedWrite), never pass
+ * as a counted exception. Case 4 and Case 7 (the re-review's replay of the C1/C2 traces with only A's
+ * receipt changed to a completed 200) assert that failure.
+ *
  * Usage: node test-b24-attempts.mjs    (exit 0 only if every check passes)
  */
 import { reconcileAttempts } from './drive-maplibre-cdp.mjs';
@@ -33,13 +38,20 @@ const NODE_404 = { url: '/no-such-file' };
 const node404Receipt = (seq, at) => ({ seq, url: '/no-such-file', receivedAt: at, responseStatus: 404, outcome: 'completed', abortKind: null });
 
 const run = (browserRequests, receipts) => reconcileAttempts({ receipts, nodeSide: [NODE_404], browserRequests });
-const gaps = (r) => r.serverWithoutBrowser.length + r.browserWithoutServer.length + r.pendingReceipts.length;
+// Every failure gap; B24's whole-run accounting passes only when this is 0 (drive-maplibre-cdp.mjs accountingClean).
+const completedWriteCancels = (r) => r.canceledOnCompletedWrite || []; // tolerated so an old reconciler reports FAIL, not a crash
+const gaps = (r) => r.serverWithoutBrowser.length + r.browserWithoutServer.length + r.pendingReceipts.length + completedWriteCancels(r).length;
+// The repair-1 predicate, which left the completed-write cancellation diagnostic only.
+const gapsBeforeRepair2 = (r) => r.serverWithoutBrowser.length + r.browserWithoutServer.length + r.pendingReceipts.length;
+const namesCompletedCancel = (r, q, seq) => completedWriteCancels(r).length === 1 && completedWriteCancels(r)[0].seq === seq
+  && completedWriteCancels(r)[0].status === 200 && completedWriteCancels(r)[0].outcome === 'completed'
+  && completedWriteCancels(r)[0].requestId === q.requestId && completedWriteCancels(r)[0].key === URL_X;
 const pairsIn = (r) => r.pairs || []; // tolerated so this test reports gap failures against a reconciler without `pairs`
 const pairOf = (r, q) => pairsIn(r).filter((p) => p.session === q.session && p.requestId === q.requestId);
 const tallyX = (r) => r.tally.find((t) => t.key === URL_X) || {};
 const fmt = (r) => JSON.stringify({ pairs: pairsIn(r).filter((p) => p.key === URL_X).map((p) => `${p.requestId}->#${p.seq}`),
   serverWithoutBrowser: r.serverWithoutBrowser.map((x) => '#' + x.seq), browserWithoutServer: r.browserWithoutServer.map((x) => x.requestId + ': ' + x.reason),
-  abortedUnmatched: r.abortedUnmatched.map((x) => '#' + x.seq) });
+  abortedUnmatched: r.abortedUnmatched.map((x) => '#' + x.seq), canceledOnCompletedWrite: completedWriteCancels(r).map((x) => `${x.requestId}->#${x.seq} ${x.status} ${x.outcome}`) });
 
 // ---- Case 1: the delta review's witness, sequential (B sent ~100 ms after A's cancellation) ----------------
 {
@@ -97,15 +109,21 @@ const fmt = (r) => JSON.stringify({ pairs: pairsIn(r).filter((p) => p.key === UR
 }
 
 // ---- Case 4: post-header cancellation whose own write had completed (server flushed the whole body) ----------
+// Delta-review repair 2 (AC-3): this is a FAILURE. A still pairs with its own receipt (exact identity), so #31
+// is not also reported missing and A can never take B's #32; the completed-write cancellation gap names #31.
 {
   const A = canceledAfterHeaders('A4', 4000, 31);
   const B = answered('B4', 4100, 32);
   const receipts = [receipt(31, 4001, 'completed'), receipt(32, 4101, 'completed')];
   const both = run([A, B], receipts);
-  check('C4 A canceled after headers on its own COMPLETED write: paired with #31, counted, no gaps',
-    gaps(both) === 0 && pairOf(both, A)[0]?.seq === 31 && tallyX(both).canceledAfterHeadersOnCompleted === 1, fmt(both));
+  check('C4 A canceled after headers on its own COMPLETED write: FAILS (1 gap) naming A4 -> #31 status 200 completed',
+    gaps(both) === 1 && namesCompletedCancel(both, A, 31), fmt(both));
+  check('C4 exact identity kept: A paired with its own #31, B with its own #32, no other gap, counted canceledAfterHeadersOnCompleted=1',
+    pairOf(both, A)[0]?.seq === 31 && pairOf(both, A)[0]?.outcome === 'completed' && pairOf(both, B)[0]?.seq === 32 && gapsBeforeRepair2(both) === 0
+    && tallyX(both).canceledAfterHeadersOnCompleted === 1, fmt(both));
   const withoutB = run([A], receipts);
-  check('C4 withhold B: #32 reported missing (A cannot take it)', withoutB.serverWithoutBrowser.map((x) => x.seq).join() === '32' && withoutB.browserWithoutServer.length === 0, fmt(withoutB));
+  check('C4 withhold B: #32 reported missing (A cannot take it) and A\'s completed-write cancellation still fails',
+    withoutB.serverWithoutBrowser.map((x) => x.seq).join() === '32' && withoutB.browserWithoutServer.length === 0 && namesCompletedCancel(withoutB, A, 31), fmt(withoutB));
 }
 
 // ---- Case 5: cancellation BEFORE headers never claims a completed write (repair cycle 7 rule kept) -----------
@@ -147,6 +165,29 @@ const fmt = (r) => JSON.stringify({ pairs: pairsIn(r).filter((p) => p.key === UR
   const dropped = run([canceledAfterHeaders('A6', 6000, 51), answered('B6', 6100, 52)], [receipt(52, 6101, 'completed')]);
   check('C6 dropping A\'s own receipt fails for A (reverse direction)',
     dropped.browserWithoutServer.length === 1 && dropped.browserWithoutServer[0].requestId === 'A6' && dropped.browserWithoutServer[0].canceledAfterHeaders === true, fmt(dropped));
+}
+
+// ---- Case 7 (delta-review repair 2): cancellation after a COMPLETED server write, the re-review's replay -------
+// The C1 (sequential) and C2 (concurrent) traces with ONLY A's own receipt changed to a completed 200 written
+// just before A's cancellation. The repair-1 predicate saw zero gaps and B24 would have passed; AC-3 requires
+// a loud failure naming A's receipt. The C1/C2 controls above (A on its own ABORTED receipt passes; withhold B
+// fails naming B's completed receipt; withhold A does not fail) are unchanged and must still pass.
+for (const [label, A, B, receipts] of [
+  ['sequential', canceledAfterHeaders('A7s', 1000, 1), answered('B7s', 1130, 2),
+    [receipt(1, 1001, 'completed', { finishedAt: 1099 }), receipt(2, 1131, 'completed'), node404Receipt(3, 1500)]],
+  ['concurrent', canceledAfterHeaders('A7c', 2000, 11), answered('B7c', 2040, 12),
+    [receipt(11, 2001, 'completed', { finishedAt: 2049 }), receipt(12, 2041, 'completed')]],
+]) {
+  const aSeq = A.receiptSeq;
+  const bSeq = B.receiptSeq;
+  const both = run([A, B], receipts);
+  check(`C7 ${label} replay, A's own receipt #${aSeq} completed before its cancellation: B24 accounting FAILS naming #${aSeq} (status 200, completed)`,
+    gaps(both) === 1 && namesCompletedCancel(both, A, aSeq), fmt(both));
+  check(`C7 ${label} replay: only the completed-write gap catches it (repair-1 gaps 0); exact pairs A->#${aSeq}, B->#${bSeq} kept`,
+    gapsBeforeRepair2(both) === 0 && pairOf(both, A)[0]?.seq === aSeq && pairOf(both, B)[0]?.seq === bSeq && pairOf(both, B)[0]?.outcome === 'completed', fmt(both));
+  const withoutB = run([A], receipts);
+  check(`C7 ${label} replay, withhold B: B's #${bSeq} reported missing in addition to A's completed-write failure`,
+    withoutB.serverWithoutBrowser.map((x) => x.seq).join() === String(bSeq) && withoutB.browserWithoutServer.length === 0 && namesCompletedCancel(withoutB, A, aSeq), fmt(withoutB));
 }
 
 console.log(`B24_ATTEMPT_SUMMARY: ${passed} passed, ${failed} failed`);
