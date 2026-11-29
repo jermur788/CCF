@@ -9,5 +9,6 @@
   <ItemGroup>
     <Compile Include="../../../src/Core/NaturalProcesses/**/*.cs" />
     <Compile Remove="../../../src/Core/NaturalProcesses/Senescence/**/*.cs" />
+    <Compile Remove="../../../src/Core/NaturalProcesses/Deadwood/**/*.cs" />
   </ItemGroup>
 </Project>
