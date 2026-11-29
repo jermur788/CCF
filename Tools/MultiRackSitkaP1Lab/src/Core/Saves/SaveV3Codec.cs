@@ -141,6 +141,14 @@ internal static class SaveV3Codec
             encodedBlocks.Add(siteCodec.BlockKey, new SaveV3Block(siteCodec.CurrentBlockVersion, siteCodec.Encode(root)));
         }
 
+        // Standing deadwood & gradual decay: written only when the woodland records it, so every other save is unchanged.
+        if (root.DeadwoodLifecycle is not null)
+        {
+            if (!reg.TryGetCodec(SaveV3Format.DeadwoodLifecycleBlockKey, out var deadwoodCodec) || deadwoodCodec is null)
+                throw new P1Refusal("SaveRequiredBlockMissing", "standingDeadwood codec is not registered");
+            encodedBlocks.Add(deadwoodCodec.BlockKey, new SaveV3Block(deadwoodCodec.CurrentBlockVersion, deadwoodCodec.Encode(root)));
+        }
+
         string blocksJson = EncodeBlocksJson(encodedBlocks);
         string prefixWithoutChecksum = BuildPrefixWithoutChecksum(headerJson, payloadJson, blocksJson);
         string checksum = Sha256Hex(prefixWithoutChecksum);

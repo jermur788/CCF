@@ -8,6 +8,14 @@ using SitkaP1.Phase1Save.Tests;
 // with hand-built SYNTHETIC states. They do NOT capture or restore a real running forest (that is A1). Slot tests use a fresh
 // temporary directory outside the repository, removed at the end.
 
+// Fixture mode for the standing-deadwood browser check (tests/Ui/standing-deadwood-part2): writes one Save v3 slot into the
+// given save folder and exits without running the tests. With no arguments the runner behaves exactly as before.
+if (args.Length == 2 && args[0] == "--write-standing-deadwood-fixture")
+{
+    Console.WriteLine("standing deadwood fixture " + StandingDeadwoodFixture.SlotName + " checksum " + StandingDeadwoodFixture.Write(args[1]));
+    return 0;
+}
+
 string repoMarker = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
 string scratch = Directory.CreateTempSubdirectory("ccf-phase1-save-tests.").FullName;
 string outside = Directory.CreateTempSubdirectory("ccf-phase1-save-outside.").FullName;
@@ -850,6 +858,8 @@ T.Add("P2B-2b v3 economy: built-in Economy save refuses SaveEconomyRequiresV3 an
 ScotsPineSaveTests.Register(NewSlotDir);
 BirchAlderSaveTests.Register(NewSlotDir);
 JayWindstormsSaveTests.Register();
+// ------------------------------------------------------------------ Standing deadwood & gradual decay Part 2 (Save v3 standingDeadwood block)
+StandingDeadwoodTests.Register(NewSlotDir);
 
 int exit;
 try

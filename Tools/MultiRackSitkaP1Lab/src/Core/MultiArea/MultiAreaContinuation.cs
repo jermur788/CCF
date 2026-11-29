@@ -1,10 +1,61 @@
 namespace SitkaP1.Core;
 
+using SitkaP1.Core.NaturalProcesses.Deadwood;
 using SitkaP1.Core.Phase1;
 using SitkaP1.Core.Saves;
 
 /// <summary>One area's committed state inside the root: its roster (with the shared ecological year) and its Crop marks.</summary>
 internal sealed record MultiAreaAreaState(string AreaId, AnnualState State, IReadOnlyList<string> CropTreeIds);
+
+/// <summary>
+/// One dead stem that has completely broken down into the forest floor (Stage 5). The Part 1 engine reports it once, in the
+/// year it completes, and never carries it again; this ledger keeps that fact so the woodland can still say how much
+/// deadwood has returned to the forest floor after a save and load. <see cref="Posture"/> is the posture the stem held when it
+/// broke down; <see cref="FallYear"/> is set only when it actually fell first.
+/// </summary>
+internal sealed record DeadwoodLifecycleCompletion(
+    string DeadwoodId,
+    string TreeId,
+    string AreaId,
+    string SpeciesId,
+    DeadwoodEntryKind EntryKind,
+    int EntryYear,
+    DeadwoodPosture Posture,
+    int? FallYear,
+    int CompletionYear,
+    double ReturnedToFloorVolumeM3);
+
+/// <summary>
+/// The versioned standing-deadwood and gradual-decay state of a woodland (SPEC-multi-2d-standing-snags-decay-v1 Part 2). It
+/// exists only when the woodland was started with <see cref="DeadwoodModelVersion.SnagDecayV1"/>; a woodland without it
+/// (<see cref="MultiAreaRoot.DeadwoodLifecycle"/> null) is the Disabled default and runs exactly as before. One record per dead
+/// stem: <see cref="Active"/> holds the standing and fallen stems still decaying (ordinal by DeadwoodId), each keyed by the
+/// DeadwoodId of its Stage 4 <see cref="FallenDeadwoodRecord"/>; <see cref="Completed"/> holds the stems that have decayed into
+/// the forest floor, in the order they completed.
+/// </summary>
+internal sealed record MultiAreaDeadwoodLifecycleState
+{
+    internal MultiAreaDeadwoodLifecycleState(DeadwoodModelVersion model, IReadOnlyList<DeadwoodStem> active,
+        IReadOnlyList<DeadwoodLifecycleCompletion> completed)
+    {
+        if (model != DeadwoodModelVersion.SnagDecayV1)
+            throw new P1Refusal("DeadwoodModelUnsupported",
+                "only standing deadwood and gradual decay version 1 is recorded; a woodland without it keeps no deadwood lifecycle state");
+        ArgumentNullException.ThrowIfNull(active);
+        ArgumentNullException.ThrowIfNull(completed);
+        Model = model;
+        Active = active;
+        Completed = completed;
+    }
+
+    internal DeadwoodModelVersion Model { get; }
+    internal IReadOnlyList<DeadwoodStem> Active { get; init; }
+    internal IReadOnlyList<DeadwoodLifecycleCompletion> Completed { get; init; }
+
+    /// <summary>A new woodland's state: nothing has died yet.</summary>
+    internal static MultiAreaDeadwoodLifecycleState Create(DeadwoodModelVersion model) =>
+        new(model, Array.Empty<DeadwoodStem>(), Array.Empty<DeadwoodLifecycleCompletion>());
+}
 
 /// <summary>An executed key, kept so an identical retry is answered with its receipt instead of another Fell.</summary>
 internal sealed record MultiAreaExecutedWork(MultiAreaSourceToken Source, IReadOnlyList<MultiAreaWorkOrder> Orders,
@@ -36,7 +87,8 @@ internal sealed record MultiAreaRoot(
     MultiAreaJayWindstormsState? JayWindstorms = null,
     MultiAreaBirchAlderState? BirchAlder = null,
     SiteMoistureSetting? SiteMoisture = null,
-    bool WriteLegacyPineBlock = false)
+    bool WriteLegacyPineBlock = false,
+    MultiAreaDeadwoodLifecycleState? DeadwoodLifecycle = null) // standing deadwood & decay (opt-in); null is the Disabled default
 {
     /// <summary>True when any Fell, Prune, ClearUndergrowth, planting or Economy-approved order is pending or approved and not yet executed.</summary>
     internal bool HasUnexecutedWork => Pending.Count > 0 || Approved is not null || (Stage4?.PendingPrunes.Count ?? 0) > 0 ||
@@ -139,11 +191,17 @@ internal sealed partial class MultiAreaContinuation
     internal MultiAreaContinuation(MultiAreaExperiment definition, MultiAreaModelSelection models, Stage4Options? stage4 = null,
         Stage5Options? stage5 = null, Phase2Options? phase2 = null, EconomyOptions? economy = null,
         ForestMakerRecipe? genesisRecipe = null, ScotsPineGenesis? scotsPine = null, BirchAlderGenesis? birchAlder = null,
-        SiteMoistureSetting? siteMoisture = null)
+        SiteMoistureSetting? siteMoisture = null, DeadwoodModelVersion deadwoodModel = DeadwoodModelVersion.Disabled)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(models);
         models.RequireSupported();
+        // Standing deadwood & gradual decay is opt-in. Disabled (the default) keeps no state, so nothing is evaluated or drawn.
+        if (!Enum.IsDefined(deadwoodModel))
+            throw new P1Refusal("DeadwoodModelUnsupported", "unknown standing deadwood and decay model version");
+        if (deadwoodModel != DeadwoodModelVersion.Disabled && (!models.IsPhase2 || genesisRecipe is null))
+            throw new P1Refusal("DeadwoodRequiresForestMaker",
+                "standing deadwood and gradual decay need a Forest Maker woodland on the 1/1/1/1/1 model selection (Save v3)");
         if (scotsPine is not null && (!models.IsPhase2 || genesisRecipe is null))
             throw new P1Refusal("ScotsPineRequiresForestMaker",
                 "Scots pine needs a Forest Maker woodland on the 1/1/1/1/1 model selection (Save v3)");
@@ -291,7 +349,8 @@ internal sealed partial class MultiAreaContinuation
             economyState, genesisRecipeState, scotsPine is null ? null : MultiAreaScotsPineState.Create(),
             naturalOptions == JayWindstormsOptions.Off ? null : new MultiAreaJayWindstormsState(naturalOptions),
             birchAlder is null ? null : MultiAreaBirchAlderState.Create(),
-            siteMoisture?.RequireValid());
+            siteMoisture?.RequireValid(),
+            DeadwoodLifecycle: deadwoodModel == DeadwoodModelVersion.Disabled ? null : MultiAreaDeadwoodLifecycleState.Create(deadwoodModel));
     }
 
     /// <summary>The shared site field, with an implicit neutral site for woodlands that never chose a class.</summary>
@@ -529,7 +588,8 @@ internal sealed partial class MultiAreaContinuation
         var s4View = Stage4ViewOf(current);
         var canopy = ReadCanopyLight(CanopyLightEvaluator.DefaultLightCellM);
         var ground = EnsureGroundCache(view, canopy);
-        var readout = MultiAreaUiReadouts.Build(view, s4View, canopy, models, ground, current.Phase2)
+        var readout = MultiAreaUiReadouts.Build(view, s4View, canopy, models, ground, current.Phase2,
+                DeadwoodLifecycleRules.Reconcile(current))
             with { JayWindstorms = NaturalReadout(current, canopy) };
         var s5View = current.Stage5 is { } s5
             ? new MultiAreaStage5View(sessionId, current.EcologicalYear, current.PlanStateRevision, Token(current), models,
@@ -573,8 +633,19 @@ internal sealed partial class MultiAreaContinuation
     private MultiAreaUiReadout ReadoutOf(MultiAreaSessionView view)
     {
         var canopy = ReadCanopyLight(CanopyLightEvaluator.DefaultLightCellM);
-        return MultiAreaUiReadouts.Build(view, Stage4ViewOf(root), canopy, models, EnsureGroundCache(view, canopy), root.Phase2)
+        return MultiAreaUiReadouts.Build(view, Stage4ViewOf(root), canopy, models, EnsureGroundCache(view, canopy), root.Phase2,
+                DeadwoodLifecycleRules.Reconcile(root))
             with { JayWindstorms = NaturalReadout(root, canopy) };
+    }
+
+    /// <summary>
+    /// The woodland's standing-deadwood and decay lifecycle as the Habitat lens, the next annual step and a save all see it
+    /// (deadwood recorded since the last annual step has joined; salvaged stems have left), or null when the woodland was
+    /// started without it (Disabled). Read-only; one lock acquisition.
+    /// </summary>
+    internal MultiAreaDeadwoodLifecycleState? ReadDeadwoodLifecycle()
+    {
+        lock (sync) return DeadwoodLifecycleRules.Reconcile(root);
     }
 
     private JayWindstormsReadout? NaturalReadout(MultiAreaRoot current, CanopyLightReport canopy)
@@ -593,8 +664,13 @@ internal sealed partial class MultiAreaContinuation
                 bands[NaturalProcesses.StormExposureBand.Watch].Count(), bands[NaturalProcesses.StormExposureBand.Exposed].Count());
         }
         int extracted = natural.ExtractedDeadwoodIds.Count;
+        // Standing deadwood & decay (when recorded): a storm log that has decayed into the forest floor no longer lies there, so
+        // it is neither counted as left fallen nor drawn. Without the lifecycle every unextracted storm log counts, as before.
+        var stillDeadwood = DeadwoodLifecycleRules.Reconcile(current)?.Active.Select(stem => stem.DeadwoodId)
+            .ToHashSet(StringComparer.Ordinal);
         var activeStormWood = current.Stage4!.Deadwood.Where(wood => wood.Cause == NaturalProcesses.StormAdapter.WindthrowCause &&
-            !natural.ExtractedDeadwoodIds.Contains(wood.DeadwoodId)).ToArray();
+            !natural.ExtractedDeadwoodIds.Contains(wood.DeadwoodId) && (stillDeadwood is null || stillDeadwood.Contains(wood.DeadwoodId)))
+            .ToArray();
         var activeYears = activeStormWood.Select(wood => wood.DeathYear).ToHashSet();
         var bearings = natural.Storms.Where(storm => activeYears.Contains(storm.Year))
             .ToDictionary(storm => storm.Year, storm => storm.DirectionDegrees);
@@ -696,6 +772,8 @@ internal sealed partial class MultiAreaContinuation
                 BirchAlder = progress.NextBirchAlder ?? root.BirchAlder,
                 JayWindstorms = progress.JayWindstorms is { } natural && hasWork
                     ? natural with { PendingSalvage = Array.Empty<WindthrowSalvageOrder>() } : progress.JayWindstorms,
+                // Standing deadwood & decay: the stepped lifecycle, or null (Disabled) exactly as before.
+                DeadwoodLifecycle = progress.NextDeadwoodLifecycle ?? root.DeadwoodLifecycle,
             };
             return WithView(null, new MultiAreaAnnualResult(year, checked(year + 1), Array.AsReadOnly(progress.Reports)));
         }
@@ -818,6 +896,8 @@ internal sealed partial class MultiAreaContinuation
             if (!decoded.Envelope.Blocks.ContainsKey(SaveV3Format.BirchAlderBlockKey))
                 candidateRoot = BirchAlderSaveProjection.ApplyGenesisDefaults(candidateRoot, birchAlderGenesis);
             candidateRoot = JayWindstormsFeatureBlockCodec.RestoreLiveDeadwoodIds(candidateRoot);
+            // Standing deadwood: every lifecycle stem must still match its final deadwood record (IDs and species included).
+            DeadwoodLifecycleFeatureBlockCodec.RequireConsistent(candidateRoot);
             RequireSameOptions(decoded.Envelope.State.Options, candidateRoot.Economy?.Options);
             var savedApproval = restored.SavedApproval;
             int draftOrders = DraftOrderCount(savedApproval) +

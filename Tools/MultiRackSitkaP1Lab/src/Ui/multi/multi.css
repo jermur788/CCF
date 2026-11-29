@@ -198,6 +198,11 @@ label { display: block; margin-bottom: .25rem; color: var(--muted); font-size: .
 .map-pane[data-lens="harvesting"] .tree.s-ApprovedFell,
 .map-pane[data-lens="harvesting"] .tree.s-Felled { opacity: 1; }
 .map-pane[data-lens="regeneration"] .tree.s-Living { opacity: .84; }
+/* Standing deadwood & gradual decay: snags and fallen logs fade and grey stage by stage (Fresh → Very advanced decay). */
+.crown-art.dw-stage-1, .log.dw-stage-1 use { opacity: .86; }
+.crown-art.dw-stage-2, .log.dw-stage-2 use { opacity: .72; filter: saturate(.7); }
+.crown-art.dw-stage-3, .log.dw-stage-3 use { opacity: .58; filter: saturate(.45) brightness(.92); }
+.crown-art.dw-stage-4, .log.dw-stage-4 use { opacity: .44; filter: saturate(.2) brightness(.85); }
 
 /* ---- shared single-level accessible pinned explanation popover (WCAG 2.2 SC 1.4.13) -------------------------------- */
 .heading-with-help { display: inline-flex; align-items: center; gap: .35rem; }

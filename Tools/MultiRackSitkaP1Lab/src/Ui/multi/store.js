@@ -84,6 +84,7 @@
       tools: ['tree', 'cell'],
       legendKeys: ['standing-dead', 'fallen-log', 'sitka', 'oak', 'beech', 'pine', 'birch', 'alder', 'moisture-zones', 'clear-undergrowth'],
       extensionSlots: [
+        { id: 'standing-deadwood', feature: 'Standing Deadwood & Gradual Decay', label: 'Standing and fallen deadwood, decay stages and return to the forest floor' },
         { id: 'real-woodland-microhabitats', feature: 'Real-World Woodland Inspection', label: 'TreMs microhabitats & survey provenance' },
         { id: 'windstorm-deadwood-resilience', feature: 'Jay Acorn Dispersal & 2D Windstorms', label: 'Wind-aligned fallen deadwood & resilience' },
         { id: 'sensitive-wet-ground', feature: 'Scots Pine & Soil Moisture', label: 'Sensitive / wet-ground suitability markers' },
@@ -481,6 +482,21 @@
       refusalReason: s4.pruneRefusalReason,
       planState: s4.prunePlanState,
     };
+  }
+  // Standing deadwood & gradual decay: the Core read-out, or null when this woodland does not record it (Disabled). The page
+  // never turns an absent read-out into a zero: it says the deadwood is not recorded.
+  export const DEADWOOD_NOT_RECORDED = 'Not recorded in this woodland';
+  export function deadwoodLifecycle() { return state.stage4?.deadwoodLifecycle || null; }
+  // The deadwood record (with its Core lifecycle when recorded) of one dead tree, or null.
+  export function deadwoodOfTree(areaId, treeId) {
+    const area = s4Area(areaId);
+    return area && treeId ? area.canopy.fallenDeadwood.find((d) => d.treeId === treeId) || null : null;
+  }
+  // True while a recorded stem is still deadwood in the woodland (standing or fallen, not yet decayed into the forest floor).
+  export function deadwoodIsActive(life) { return Boolean(life) && life.stage !== 'CompleteBreakdown'; }
+  export function deadwoodStageIndex(life) {
+    const dl = deadwoodLifecycle();
+    return dl && life ? dl.activeStages.indexOf(life.stage) : -1;
   }
   export function naturalProcesses() { return state.stage4?.jayWindstorms || null; }
   export function pendingSalvage() { return naturalProcesses()?.pendingSalvage || []; }

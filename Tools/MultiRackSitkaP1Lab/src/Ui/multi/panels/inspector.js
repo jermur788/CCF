@@ -1,7 +1,7 @@
 // S0c provenance: panels/inspector.js [L4] — section(s) 12 from multi.js
 import { fetchBirchAlderTree, fetchScotsPineTree } from '../api.js';
 import { el, fill, fixed, label, pair } from '../dom.js';
-import { BIRCH_ALDER_SLOT_IDS, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, hooks, itemOf, isNativeBroadleafSpecies, pruneStatusOf, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
+import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, deadwoodIsActive, deadwoodLifecycle, hooks, itemOf, isNativeBroadleafSpecies, pruneStatusOf, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
   // ---- Tree inspector, Prune box (species-aware) and Competition ------------------------------------------------------
 
   export function renderOverlap() {
@@ -40,6 +40,54 @@ import { BIRCH_ALDER_SLOT_IDS, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, bi
 
   function keyFact(term, value, unit) {
     return el('div', null, el('dt', null, term), el('dd', null, value, ' ', el('small', null, unit)));
+  }
+
+  // Standing deadwood & gradual decay: the selected dead tree's stem as Core records it (plain wording from the read-out).
+  function deadwoodLifeFacts(dw, dl, spName) {
+    const life = dw.life;
+    const cause = dl.causeLabels[dw.cause] || dw.cause;
+    const rows = [pair('Cause of death', cause + ' · year ' + dw.deathYear, 'wide')];
+    if (!deadwoodIsActive(life)) {
+      rows.push(pair('Deadwood', dl.decayedLabel + ' in year ' + life.decayedYear + ' · ' + dw.deadwoodId + ' · ' + spName, 'wide'));
+      rows.push(pair('Returned to the forest floor', fixed(life.returnedToFloorVolumeM3, 3) + ' m³ of ' + fixed(dw.estimatedVolumeM3, 3) + ' m³', 'wide'));
+      if (life.fallYear !== undefined && life.fallYear !== null) rows.push(pair('Fell', 'year ' + life.fallYear));
+      return rows;
+    }
+    rows.push(pair('Deadwood', dl.postureLabels[life.posture] + ' · ' + dl.stageLabels[life.stage] + ' · ' + dw.deadwoodId + ' · ' + spName, 'wide'));
+    rows.push(pair('Deadwood volume', fixed(life.remainingVolumeM3, 3) + ' m³ left of ' + fixed(dw.estimatedVolumeM3, 3) + ' m³', 'wide'));
+    if (life.posture === 'Fallen' && life.fallYear !== undefined && life.fallYear !== null && life.fallYear !== dw.deathYear) {
+      rows.push(pair('Fell', 'year ' + life.fallYear));
+    }
+    return rows;
+  }
+
+  // The Habitat lens deadwood card: Core counts and volumes when the woodland records standing deadwood, otherwise an honest
+  // "not recorded" for every measure (never a zero).
+  function standingDeadwoodSlotLines() {
+    const dl = deadwoodLifecycle();
+    if (!dl) {
+      return [
+        'Standing deadwood (snags): ' + DEADWOOD_NOT_RECORDED,
+        'Fallen deadwood volume: ' + DEADWOOD_NOT_RECORDED,
+        'Coarse deadwood pieces 20 cm across or more: ' + DEADWOOD_NOT_RECORDED,
+        'Decay stages: ' + DEADWOOD_NOT_RECORDED,
+        'Decayed into forest floor: ' + DEADWOOD_NOT_RECORDED,
+        'This woodland was started without standing deadwood and gradual decay, so dead stems are not followed as they stand, fall and break down.',
+      ];
+    }
+    const w = dl.woodland;
+    const lane = dl.areas.find((a) => a.areaId === state.areaId);
+    return [
+      dl.postureLabels.Standing + ' (snags): ' + w.standingCount + ' · ' + fixed(w.standingVolumeM3, 3) + ' m³',
+      dl.postureLabels.Fallen + ': ' + w.fallenCount + ' · ' + fixed(w.fallenVolumeM3, 3) + ' m³',
+      'Coarse deadwood pieces ' + fixed(dl.largeDiameterThresholdCm, 0) + ' cm across or more: ' + w.largeDiameterCount + ' · ' +
+        fixed(w.largeDiameterVolumeM3, 3) + ' m³',
+      'Decay stages: ' + dl.activeStages.map((stage, i) => dl.stageLabels[stage] + ' ' + w.stageCounts[i]).join(' · '),
+      dl.decayedLabel + ': ' + w.decayedThisYearCount + ' this year (' + fixed(w.decayedThisYearVolumeM3, 3) + ' m³) · ' +
+        w.decayedTotalCount + ' so far (' + fixed(w.decayedTotalVolumeM3, 3) + ' m³)',
+      lane ? areaName(lane.areaId) + ': ' + lane.summary.standingCount + ' standing · ' + lane.summary.fallenCount + ' fallen' : null,
+      'On the map a snag fades and greys as it decays; a fallen log lies where a snag has fallen.',
+    ].filter((line) => line !== null);
   }
 
   export function renderInspector() {
@@ -98,11 +146,17 @@ import { BIRCH_ALDER_SLOT_IDS, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, bi
     const salvagePanel = byId('salvage-inspector');
     salvagePanel.hidden = true;
     salvagePanel.replaceChildren();
-    if (dw) {
+    const dl = deadwoodLifecycle();
+    if (dw && dl && dw.life) {
+      facts.push(...deadwoodLifeFacts(dw, dl, spName));
+    } else if (dw) {
       const bearing = dw.cause === 'windthrow'
         ? state.stage4?.jayWindstorms?.fallenStemBearings[dw.deathYear] : null;
       facts.push(pair('Fallen deadwood', dw.deadwoodId + ' · ' + spName + ' · vol ' + fixed(dw.estimatedVolumeM3, 3) + ' m³ · ' +
         (Number.isFinite(bearing) ? 'storm blew towards ' + (Math.round(bearing) % 360) + '°' : 'schematic direction'), 'wide'));
+    }
+    // A stem that has decayed into the forest floor is no longer there to extract.
+    if (dw && (!dl || !dw.life || deadwoodIsActive(dw.life))) {
       if (dw.cause === 'windthrow' && state.lens === 'harvesting') {
         const natural = state.stage4?.jayWindstorms;
         const chosen = natural?.pendingSalvage.find((order) => order.deadwoodId === dw.deadwoodId);
@@ -413,7 +467,8 @@ import { BIRCH_ALDER_SLOT_IDS, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, bi
     const lens = currentLens();
     const slots = lens.extensionSlots || [];
     const sp = scotsPineEcology();
-    const hasLiveNaturalSlot = slots.some((slot) => naturalSlotLines(slot.id));
+    // The Habitat deadwood card always reads Core (its counts, or "not recorded"), so it shows without a selected tree.
+    const hasLiveNaturalSlot = slots.some((slot) => slot.id === 'standing-deadwood' || naturalSlotLines(slot.id));
     byId('lens-slots-details').hidden = byId('inspector-body').hidden && !hasLiveNaturalSlot;
     summary.textContent = lens.label + ' lens · Part 2 slots (' + slots.length + ')';
     if (slots.length === 0) {
@@ -430,12 +485,16 @@ import { BIRCH_ALDER_SLOT_IDS, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, bi
       return;
     }
     host.replaceChildren(...slots.map((slot) => {
+      const deadwood = slot.id === 'standing-deadwood';
       const nativeLines = BIRCH_ALDER_SLOT_IDS.includes(slot.id) ? birchAlderSlotLines(slot.id) : null;
-      const lines = nativeLines ?? (sp && SCOTS_PINE_SLOT_IDS.includes(slot.id) ? liveSlotLines(slot.id, sp) : naturalSlotLines(slot.id));
-      return el('li', { 'data-extension-slot': slot.id, 'data-extension-lens': lens.id, 'data-slot-live': lines ? 'true' : 'false' },
+      const lines = deadwood ? standingDeadwoodSlotLines()
+        : nativeLines ?? (sp && SCOTS_PINE_SLOT_IDS.includes(slot.id) ? liveSlotLines(slot.id, sp) : naturalSlotLines(slot.id));
+      const recorded = deadwood ? (deadwoodLifecycle() ? 'recorded' : 'not-recorded') : null;
+      return el('li', { 'data-extension-slot': slot.id, 'data-extension-lens': lens.id, 'data-slot-live': lines ? 'true' : 'false',
+        'data-deadwood-state': recorded },
         el('div', { class: 'slot-row-head' },
           el('strong', null, slot.feature),
-          el('span', { class: 'tag' }, lines ? 'Live · Core' : 'Part 2 slot')),
+          el('span', { class: 'tag' }, recorded === 'not-recorded' ? 'Not recorded' : lines ? 'Live · Core' : 'Part 2 slot')),
         el('p', { class: 'small-note' }, slot.label),
         lines ? el('ul', { class: 'slot-live' }, ...lines.map((line, i) => el('li',
           i === 0 && slot.id === 'sensitive-wet-ground' && sp.site.habitatCaution ? { class: 'warning slot-caution', role: 'note' } : null, line))) : null);
