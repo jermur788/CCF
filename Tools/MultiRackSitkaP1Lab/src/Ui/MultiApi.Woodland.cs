@@ -181,6 +181,13 @@ internal sealed partial class PlayerApi
                     request.StormModel).RequireValid();
                 if (natural != JayWindstormsOptions.Off && choice is "ma-1" or "ma-1-mixed")
                     throw new P1Refusal("ForestMakerRequired", "Jay dispersal and windstorms need a Forest Maker woodland (Save v3).");
+                // Standing deadwood & gradual decay (opt-in, Off by default): only a Forest Maker woodland can record it.
+                var deadwood = request.StandingDeadwood
+                    ? SitkaP1.Core.NaturalProcesses.Deadwood.DeadwoodModelVersion.SnagDecayV1
+                    : SitkaP1.Core.NaturalProcesses.Deadwood.DeadwoodModelVersion.Disabled;
+                if (request.StandingDeadwood && choice is "ma-1" or "ma-1-mixed")
+                    throw new P1Refusal("DeadwoodRequiresForestMaker",
+                        "Standing deadwood and gradual decay need a Forest Maker woodland (Save v3).");
                 ForestMakerRecipe WithNaturalOptions(ForestMakerRecipe recipe) =>
                     natural == JayWindstormsOptions.Off ? recipe : recipe with { JayWindstorms = natural };
                 var candidate = choice switch
@@ -189,10 +196,10 @@ internal sealed partial class PlayerApi
                     "ma-1-mixed" => MultiSessionHost.BuildBuiltIn(MultiAreaDemoExperiments.Ma1MixedKey, request.EconomyEnabled),
                     "preset" => MultiSessionHost.BuildForestMaker(
                         WithNaturalOptions(ForestMakerPresets.ByPresetId(request.PresetId ?? "")),
-                        request.EconomyEnabled, site),
+                        request.EconomyEnabled, site, deadwood),
                     "custom" => MultiSessionHost.BuildForestMaker(
                         WithNaturalOptions(BuildRecipeFromInput(request.Recipe ?? throw new P1Refusal("ForestMakerRecipeRequired", "custom woodland requires a recipe"), forceCustomPresetNull: true)),
-                        request.EconomyEnabled, site),
+                        request.EconomyEnabled, site, deadwood),
                     _ => throw new P1Refusal("WoodlandChoiceInvalid", "unsupported woodland choice: " + choice),
                 };
                 // The candidate is complete and AtomicReplace swaps it in next, still under the host lock: a new woodland
@@ -316,7 +323,8 @@ internal sealed partial class PlayerApi
         bool JayAcornDispersal = false,
         bool NearbyOakWoodland = false,
         SitkaP1.Core.NaturalProcesses.OuterEdge? NearbyOakWoodlandEdge = null,
-        SitkaP1.Core.NaturalProcesses.StormModelVersion StormModel = SitkaP1.Core.NaturalProcesses.StormModelVersion.StormFree);
+        SitkaP1.Core.NaturalProcesses.StormModelVersion StormModel = SitkaP1.Core.NaturalProcesses.StormModelVersion.StormFree,
+        bool StandingDeadwood = false);
 
     private sealed record MultiWoodlandBuiltInDto(string Key, string Title, string Badge);
 

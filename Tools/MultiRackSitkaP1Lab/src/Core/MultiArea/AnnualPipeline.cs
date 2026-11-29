@@ -1,4 +1,6 @@
 using SitkaP1.Core.NaturalProcesses;
+using SitkaP1.Core.NaturalProcesses.Deadwood;
+using SitkaP1.Core.NaturalProcesses.Senescence;
 
 namespace SitkaP1.Core;
 
@@ -119,6 +121,8 @@ internal sealed class YearInProgress
     internal BirchAlderAdultTally? BirchAlderAlderAdults { get; }
     internal BirchAlderRackContext? BirchAlderRack { get; }
     internal MultiAreaBirchAlderState? NextBirchAlder { get; set; }
+    // Standing deadwood & gradual decay (only when the woodland was started with it; null on every other woodland).
+    internal MultiAreaDeadwoodLifecycleState? NextDeadwoodLifecycle { get; set; }
 }
 
 /// <summary>
@@ -132,6 +136,7 @@ internal static class AnnualPipeline
         WindstormStep.Instance,
         AdultGrowthStep.Instance,
         DeadwoodStep.Instance,
+        DeadwoodLifecycleStep.Instance,
         RegenerationStep.Instance,
         YearRecordStep.Instance,
         ReservedPhase2BYearEndSummaryStep.Instance,
@@ -245,6 +250,188 @@ internal sealed class DeadwoodStep : IAnnualStep
                     FallenDeadwoodRecord.StemVolumeM3(dead.DbhCm, dead.HeightM)));
             }
         }
+    }
+}
+
+/// <summary>
+/// Step 3b (SPEC-multi-2d-standing-snags-decay-v1 Part 2): one year of standing-snag fall and gradual decay with the Part 1
+/// engine, only when the woodland was started with standing deadwood and decay. Disabled (no state) returns at once: nothing is
+/// evaluated, no roll is drawn and no state changes, so every frozen baseline is untouched.
+/// <para>
+/// Order inside the year (Part 1 FR-3: decay uses the posture held at the start of the year): the start-of-year lifecycle is
+/// reconciled with the start-of-year Stage 4 deadwood (a stem felled and left on site since the last step joins; a salvaged
+/// stem leaves), then the engine evaluates every stem that was deadwood at the start of the year, then this year's deaths
+/// (storm victims from <see cref="WindstormStep"/> and natural deaths from <see cref="DeadwoodStep"/>) join as fresh stems.
+/// A falling snag keeps its one record; Stage 5 completions move to the ledger.
+/// </para>
+/// </summary>
+internal sealed class DeadwoodLifecycleStep : IAnnualStep
+{
+    internal static readonly DeadwoodLifecycleStep Instance = new();
+    private DeadwoodLifecycleStep() { }
+
+    public string Name => "DeadwoodLifecycle";
+
+    public void Run(YearInProgress progress)
+    {
+        var start = DeadwoodLifecycleRules.Reconcile(progress.Start);
+        if (start is null) return;
+        int year = checked(progress.Year + 1);
+        var result = DeadwoodEngine.Evaluate(new DeadwoodYearRequest(year, DeadwoodLifecycleRules.EngineSeed(progress.WoodlandSeed),
+            start.Model, start.Active));
+        var active = result.Active.Concat(progress.Deadwood.Select(DeadwoodLifecycleRules.FreshStemFor))
+            .OrderBy(stem => stem.DeadwoodId, StringComparer.Ordinal).ToArray();
+        var completed = start.Completed.Concat(result.Completed.Select(DeadwoodLifecycleRules.CompletionOf)).ToArray();
+        progress.NextDeadwoodLifecycle = start with
+        {
+            Active = Array.AsReadOnly(active),
+            Completed = Array.AsReadOnly(completed),
+        };
+    }
+}
+
+/// <summary>
+/// Pure wiring rules between the live woodland and the Part 1 deadwood engine. Every Stage 4 <see cref="FallenDeadwoodRecord"/>
+/// (the death record that salvage and the economy keep using unchanged) has exactly one lifecycle stem with the same
+/// DeadwoodId: active while it stands or lies decaying, then one ledger entry once it has decayed into the forest floor.
+/// </summary>
+internal static class DeadwoodLifecycleRules
+{
+    private static readonly IReadOnlySet<string> NoneExtracted = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// How a recorded death enters the deadwood pool. Biological deaths (overcrowding, the legacy self-thinning cause and old
+    /// age) start standing; storm windthrow and a felled stem deliberately left on site start fallen. Any other cause is refused
+    /// rather than guessed, so a future death mechanism must choose its own entry kind.
+    /// </summary>
+    internal static DeadwoodEntryKind EntryKindFor(string cause) => cause switch
+    {
+        LifeStates.DensitySuppression or AnnualRules.LegacyDeathCause or SenescenceText.CauseOldAge => DeadwoodEntryKind.NaturalDeath,
+        StormAdapter.WindthrowCause => DeadwoodEntryKind.Windthrow,
+        FelledStemDeadwood.Cause => DeadwoodEntryKind.RetainedFelling,
+        _ => throw new P1Refusal("DeadwoodCauseUnmapped",
+            "no standing-deadwood entry is defined for the death cause '" + cause + "'"),
+    };
+
+    /// <summary>
+    /// The engine entry year of a death record: its recorded year, except that the engine counts years from 1, so a stem felled
+    /// and left during Year 0 (before the first annual step) enters at year 1, the first step that can evaluate it. Players see
+    /// the recorded year from the death record, never this value.
+    /// </summary>
+    internal static int EntryYearFor(FallenDeadwoodRecord record) => Math.Max(1, record.DeathYear);
+
+    /// <summary>The Part 1 species ID of a live species ID (the live European beech ID is "beech").</summary>
+    internal static string EngineSpeciesId(string liveSpeciesId) => SiteMoistureLabels.TableSpeciesId(liveSpeciesId);
+
+    /// <summary>The engine seed of every annual deadwood evaluation: the woodland seed (the experiment's generator seed).</summary>
+    internal static int EngineSeed(ulong woodlandSeed) => unchecked((int)woodlandSeed);
+
+    /// <summary>
+    /// The same engine seed read from a woodland's Forest Maker recipe. A woodland that records standing deadwood is always the
+    /// one its recipe generates (checked when it is created), so its generator seed is the recipe seed.
+    /// </summary>
+    internal static int EngineSeed(MultiAreaRoot root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        var recipe = root.GenesisRecipe?.Recipe
+            ?? throw new P1Refusal("DeadwoodRequiresForestMaker", "standing deadwood needs a Forest Maker woodland");
+        return EngineSeed(unchecked((ulong)(long)recipe.Seed));
+    }
+
+    /// <summary>
+    /// The lifecycle the Part 1 engine gives these death records by the end of ecological year <paramref name="year"/>,
+    /// replayed from nothing: a stem joins fresh just before the first annual step after its death year (a death during the
+    /// step into year y has death year y; a stem felled and left during year y also has death year y; either is first evaluated
+    /// in the step into year y + 1), and every step is one <see cref="DeadwoodEngine.Evaluate"/> at that year with the woodland
+    /// seed. Stems never interact (each fall roll is keyed by its own species and DeadwoodId), so this is exactly what the live
+    /// annual steps produce for each stem, whatever else the woodland held. Completions are in the engine's order (year, then
+    /// DeadwoodId). The Save v3 load uses it to refuse any decay, fall or breakdown the engine cannot produce.
+    /// </summary>
+    internal static (IReadOnlyList<DeadwoodStem> Active, IReadOnlyList<DeadwoodLifecycleCompletion> Completed) Replay(
+        DeadwoodModelVersion model, IEnumerable<FallenDeadwoodRecord> records, int seed, int year)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        var joining = records.OrderBy(record => record.DeathYear).ToArray();
+        if (joining.Length > 0 && joining[^1].DeathYear > year)
+            throw new P1Refusal("SaveInconsistent", "a deadwood record does not lie after the saved year");
+        var active = new List<DeadwoodStem>();
+        var completed = new List<DeadwoodLifecycleCompletion>();
+        int next = 0;
+        for (int y = 1; y <= year; y++)
+        {
+            while (next < joining.Length && joining[next].DeathYear < y) active.Add(FreshStemFor(joining[next++]));
+            if (active.Count == 0) continue;
+            var result = DeadwoodEngine.Evaluate(new DeadwoodYearRequest(y, seed, model, active));
+            active = new List<DeadwoodStem>(result.Active);
+            completed.AddRange(result.Completed.Select(CompletionOf));
+        }
+        while (next < joining.Length) active.Add(FreshStemFor(joining[next++]));
+        return (Array.AsReadOnly(active.OrderBy(stem => stem.DeadwoodId, StringComparer.Ordinal).ToArray()),
+            Array.AsReadOnly(completed.ToArray()));
+    }
+
+    /// <summary>The fresh lifecycle stem of one death record, through the Part 1 factory for its entry kind.</summary>
+    internal static DeadwoodStem FreshStemFor(FallenDeadwoodRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        string species = EngineSpeciesId(record.SpeciesId);
+        if (!DeadwoodHazard.IsSupportedSpecies(species))
+            throw new P1Refusal("DeadwoodSpeciesUnsupported", "standing deadwood has no profile for species '" + record.SpeciesId + "'");
+        var kind = EntryKindFor(record.Cause);
+        int entryYear = EntryYearFor(record);
+        try
+        {
+            return kind switch
+            {
+                DeadwoodEntryKind.NaturalDeath => DeadwoodStem.NaturalDeath(record.DeadwoodId, record.TreeId, record.AreaId, species,
+                    record.XM, record.ZM, entryYear, record.DbhCm, record.HeightM, record.EstimatedVolumeM3),
+                DeadwoodEntryKind.Windthrow => DeadwoodStem.Windthrow(record.DeadwoodId, record.TreeId, record.AreaId, species,
+                    record.XM, record.ZM, entryYear, record.DbhCm, record.HeightM, record.EstimatedVolumeM3),
+                _ => DeadwoodStem.RetainedFelling(record.DeadwoodId, record.TreeId, record.AreaId, species,
+                    record.XM, record.ZM, entryYear, record.DbhCm, record.HeightM, record.EstimatedVolumeM3),
+            };
+        }
+        catch (ArgumentException e)
+        {
+            throw new P1Refusal("DeadwoodRecordInvalid", "deadwood " + record.DeadwoodId + " cannot enter the lifecycle: " + e.Message);
+        }
+    }
+
+    /// <summary>The ledger entry of one stem the engine has just completed (Stage 5).</summary>
+    internal static DeadwoodLifecycleCompletion CompletionOf(DeadwoodStem stem)
+    {
+        if (!stem.IsComplete || stem.CompletionYear is not int completionYear)
+            throw new InvalidOperationException("only a completed stem has a completion ledger entry");
+        return new DeadwoodLifecycleCompletion(stem.DeadwoodId, stem.TreeId, stem.AreaId, stem.SpeciesId, stem.EntryKind,
+            stem.EntryYear, stem.Posture, stem.FallYear, completionYear, stem.VolumeReturnedToFloorM3);
+    }
+
+    /// <summary>
+    /// The lifecycle the Habitat lens, the next annual step and a save all see: a stem salvaged since the last step leaves the
+    /// active set, and a death record without a lifecycle stem (a felled stem left on site since the last step) joins as a fresh
+    /// stem. Pure and idempotent; returns the same state when nothing changed and null when the woodland has no lifecycle.
+    /// </summary>
+    internal static MultiAreaDeadwoodLifecycleState? Reconcile(MultiAreaRoot root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        var state = root.DeadwoodLifecycle;
+        if (state is null) return null;
+        var extracted = root.JayWindstorms?.ExtractedDeadwoodIds ?? NoneExtracted;
+        var tracked = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var stem in state.Active) tracked.Add(stem.DeadwoodId);
+        foreach (var done in state.Completed) tracked.Add(done.DeadwoodId);
+        List<DeadwoodStem>? joined = null;
+        foreach (var record in root.Stage4?.Deadwood ?? Array.Empty<FallenDeadwoodRecord>())
+        {
+            if (tracked.Contains(record.DeadwoodId) || extracted.Contains(record.DeadwoodId)) continue;
+            (joined ??= new List<DeadwoodStem>()).Add(FreshStemFor(record));
+        }
+        bool salvaged = extracted.Count > 0 && state.Active.Any(stem => extracted.Contains(stem.DeadwoodId));
+        if (joined is null && !salvaged) return state;
+        var active = state.Active.Where(stem => !extracted.Contains(stem.DeadwoodId))
+            .Concat(joined ?? Enumerable.Empty<DeadwoodStem>())
+            .OrderBy(stem => stem.DeadwoodId, StringComparer.Ordinal).ToArray();
+        return state with { Active = Array.AsReadOnly(active) };
     }
 }
 

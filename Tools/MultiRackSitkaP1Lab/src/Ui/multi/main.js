@@ -16,7 +16,7 @@ import { clearCompetition, clearDraft, competitionTag, onBatchResultClick, recon
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { closeHistoryDrawer, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure } from './panels/time-history.js';
 import { navigatorSnapshot, panMap, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, workTotals, zoomMap } from './panels/work-plan.js';
-import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, byId, currentArea, currentJuvenile, currentLens, draftOf, draftTotal, ecoArea, hooks, isEconomyEnabled, isMultiLaneStand, juvenileById, livingIn, maxAdjacentLanes, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, readoutState, s4Area, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, worldFromMap } from './store.js';
+import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, byId, currentArea, currentJuvenile, currentLens, deadwoodLifecycle, draftOf, draftTotal, ecoArea, hooks, isEconomyEnabled, isMultiLaneStand, juvenileById, livingIn, maxAdjacentLanes, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, readoutState, s4Area, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, worldFromMap } from './store.js';
   // ---- rendering ------------------------------------------------------------------------------------------------------
 
   function renderAll() {
@@ -199,6 +199,14 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
     byId('session-note').replaceChildren(el('abbr', { title: label('MultiSessionOnly') }, label('MultiChipSessionOnly')));
   }
 
+  // Standing deadwood & decay: the area's Core standing and fallen counts; otherwise the existing deadwood-record count.
+  function deadwoodCountText(areaId, canopy) {
+    const dl = deadwoodLifecycle();
+    const area = dl ? dl.areas.find((a) => a.areaId === areaId) : null;
+    return area ? area.summary.standingCount + ' standing · ' + area.summary.fallenCount + ' fallen'
+      : plural(canopy.fallenDeadwoodCount, 'log', 'logs');
+  }
+
   function areaReadouts(areaId) {
     const s4 = s4Area(areaId);
     const readout = state.stage4;
@@ -223,7 +231,7 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
         el('small', null, '· open ' + fixed(c.geometricUncoveredM2, 0) + ' m²'))),
       el('div', null, el('dt', null, 'RD'), el('dd', null, fixed(c.relativeDensity, 2))),
       el('div', null, el('dt', null, 'Deaths'), el('dd', null, c.annualNaturalDeaths + '/yr', ' ',
-        el('small', null, '· ' + plural(c.fallenDeadwoodCount, 'log', 'logs')))),
+        el('small', null, '· ' + deadwoodCountText(areaId, c)))),
       speciesText ? el('div', null, el('dt', null, 'Species'), el('dd', null, speciesText)) : null,
       el('div', { class: 'model-badge-extra' }, el('dt', { class: 'sr-only' }, 'Model'), el('dd', { class: 'model-badge' },
         el('abbr', { title: 'Model tuple ' + tuple + ' · ' + m.lightModelVersion + ' (' + fixed(m.lightCellM, 1) + ' m cells)' }, 'Model ' + tuple),

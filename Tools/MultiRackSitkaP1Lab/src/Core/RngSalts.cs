@@ -47,6 +47,11 @@ internal static class RngSalts
     /// </summary>
     internal const ulong ScotsPineGoodSeedYear = 0x1A96C03752AE8D4BUL;
 
+    // Standing deadwood & gradual decay Part 2 live wiring (SPEC-multi-2d-standing-snags-decay-v1): one keyed roll per standing
+    // snag per year decides whether it falls. The value stays owned by the Part 1 module (SnagFallStreams.StandingPrefix) and is
+    // registered here unchanged. No draw is made when the woodland was started without standing deadwood and decay (Disabled).
+    internal const string SnagFall = NaturalProcesses.Deadwood.SnagFallStreams.StandingPrefix;
+
     internal const string StormOccurs = NaturalProcesses.NaturalProcessStreams.StormOccurs;
     internal const string StormSeverity = NaturalProcesses.NaturalProcessStreams.StormSeverity;
     internal const string StormDirection = NaturalProcesses.NaturalProcessStreams.StormDirection;
@@ -54,7 +59,10 @@ internal static class RngSalts
     internal const string JayDivert = NaturalProcesses.NaturalProcessStreams.JayDivertPrefix;
     internal const string JayAcorn = NaturalProcesses.NaturalProcessStreams.JayAcornPrefix;
 
-    /// <summary>Ordered registry of every RNG salt constant for automated uniqueness/prefix checks and G6.</summary>
+    /// <summary>
+    /// Ordered registry of every RNG salt constant for automated uniqueness/prefix checks and G6. The six frozen natural-process
+    /// streams stay the registry tail (JW-P2-03 pins that), so a later live family is added immediately before them.
+    /// </summary>
     internal static readonly IReadOnlyList<string> Families = Array.AsReadOnly(new[]
     {
         AdultMortality,
@@ -71,6 +79,7 @@ internal static class RngSalts
         ScotsPineEstablishment,
         BirchAlderRecruitment,
         BirchAlderEstablishment,
+        SnagFall,
         StormOccurs,
         StormSeverity,
         StormDirection,

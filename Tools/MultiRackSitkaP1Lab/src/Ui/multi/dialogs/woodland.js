@@ -260,6 +260,8 @@ function populateOptionsUi(opts) {
   byId('woodland-nearby-oak').checked = false;
   byId('woodland-nearby-edge').value = '3';
   byId('woodland-storm').checked = false;
+  // Standing deadwood & gradual decay is an opt-in for each new woodland: always Off when the dialog opens.
+  byId('woodland-standing-deadwood').checked = false;
   byId('woodland-economy').checked = Boolean(opts.current && opts.current.economyEnabled);
   state.hasUnsavedProgress = Boolean(opts.current && opts.current.hasUnsavedProgress);
   renderCustomVisibility();
@@ -297,6 +299,7 @@ async function submitNewWoodland(confirmDiscardUnsaved) {
     body.nearbyOakWoodland = byId('woodland-nearby-oak').checked;
     if (body.nearbyOakWoodland) body.nearbyOakWoodlandEdge = Number(byId('woodland-nearby-edge').value);
     body.stormModel = byId('woodland-storm').checked ? 1 : 0;
+    body.standingDeadwood = byId('woodland-standing-deadwood').checked;
   }
   const siteMoisture = selectedSiteMoisture();
   if (siteMoisture) body.siteMoisture = siteMoisture;

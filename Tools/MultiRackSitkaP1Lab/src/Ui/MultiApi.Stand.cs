@@ -481,11 +481,7 @@ internal sealed partial class PlayerApi
             var dwList = area.Canopy.FallenDeadwood;
             var dwProj = new MultiProjectedDeadwoodDto[dwList.Count];
             for (int d = 0; d < dwList.Count; d++)
-            {
-                var dw = dwList[d];
-                dwProj[d] = new MultiProjectedDeadwoodDto(dw.DeadwoodId, dw.TreeId, R3f(dw.XM), R3f(dw.ZM), R3(dw.U), R3(dw.V),
-                    dw.DeathYear, dw.Cause, R3f(dw.DbhCm), R3f(dw.HeightM), R3f(dw.EstimatedVolumeM3));
-            }
+                dwProj[d] = ProjectDeadwood(dwList[d]);
             var canopyProj = new MultiProjectedCanopySummaryDto(
                 area.Canopy.PolygonAreaM2, area.Canopy.GeometricCoverFraction, area.Canopy.GeometricCoveredM2,
                 area.Canopy.GeometricUncoveredM2, area.Canopy.OpeningCount, area.Canopy.LargestOpeningAreaM2,
@@ -534,7 +530,8 @@ internal sealed partial class PlayerApi
 
         return new MultiCompactStage4Dto(
             stage4.SessionId, stage4.EcologicalYear, stage4.PlanStateRevision, stage4.Source, stage4.Models,
-            Array.AsReadOnly(compactAreas), stage4.PendingPrunes, stage4.ApprovedPrunes, TailOf(stage4.PruneLog, pruneLogCap), stage4.JayWindstorms);
+            Array.AsReadOnly(compactAreas), stage4.PendingPrunes, stage4.ApprovedPrunes, TailOf(stage4.PruneLog, pruneLogCap), stage4.JayWindstorms,
+            stage4.DeadwoodLifecycle);
     }
 
     private sealed record MultiStandPostRequest(MultiAreaFence? Fence, IReadOnlyList<string>? Lanes);
@@ -636,7 +633,9 @@ internal sealed partial class PlayerApi
         IReadOnlyList<MultiAreaPruneOrder> PendingPrunes,
         IReadOnlyList<MultiAreaPruneOrder> ApprovedPrunes,
         IReadOnlyList<MultiAreaPruneRecord> PruneLog,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JayWindstormsReadout? JayWindstorms);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JayWindstormsReadout? JayWindstorms,
+        // Standing deadwood & decay: the whole-woodland summary (every lane), omitted on every other woodland.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiAreaDeadwoodLifecycleReadout? DeadwoodLifecycle = null);
 
     private sealed record MultiStandLanesPayload(
         MultiAreaFence Fence,

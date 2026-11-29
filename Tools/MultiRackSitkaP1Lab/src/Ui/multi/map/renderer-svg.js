@@ -1,7 +1,7 @@
 // S0c provenance: map/renderer-svg.js [L3] — section(s) 8, 9, 11 from multi.js
 import { announce } from '../api.js';
 import { el, fixed, label, n3, plural, setAttributes, svg } from '../dom.js';
-import { SAPLING_SYMBOL, SLATE, SPECIES_SYMBOL, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, draftOf, groundCell, hooks, isMultiLaneStand, itemOf, lightPaint, opacityText, pendingPlantings, pruneStatusOf, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, visibleLaneIds } from '../store.js';
+import { SAPLING_SYMBOL, SLATE, SPECIES_SYMBOL, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, groundCell, hooks, isMultiLaneStand, itemOf, lightPaint, opacityText, pendingPlantings, pruneStatusOf, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, visibleLaneIds } from '../store.js';
 import { MAP_RENDERER_METHODS } from './contract.js';
   // ---- the map: 1 SVG user unit = 1 metre; U east, V south ------------------------------------------------------------
 
@@ -175,9 +175,24 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     defs.append(floor);
   }
 
+  // Standing deadwood & gradual decay: the Core lifecycle of a dead tree's stem when the woodland records it, null when it does
+  // not, and NO_STEM when it does but this tree left no stem in the woodland (a storm tree extracted by salvage).
+  const NO_STEM = Object.freeze({ posture: 'None', stage: 'None' });
+  function treeLife(areaId, item) {
+    if (item.status !== 'NaturalDead' || !deadwoodLifecycle()) return null;
+    const record = deadwoodOfTree(areaId, item.treeId);
+    return record && record.life ? record.life : NO_STEM;
+  }
+
+  // A recorded dead stem keeps its bare standing crown only while it still stands; once it has fallen its log is drawn on the
+  // deadwood layer instead, and once it has decayed into the forest floor nothing is drawn (the tree stays selectable).
+  function standsAsSnag(life) { return !life || (life.posture === 'Standing' && deadwoodIsActive(life)); }
+
+  function lifeKey(life) { return life ? life.posture + ':' + life.stage : ''; }
+
   // Strictly circular crown geometry (spec §5.6): x = u - r, y = v - r, width = height = 2 * r, where r = item.radiusM.
   // Zero elliptical stretch; zero DBH->radius maths in JS. Deterministic seeded rotation around (u, v) is allowed.
-  function crownDecoration(item, sp) {
+  function crownDecoration(item, sp, life) {
     const u = item.u, v = item.v, r = item.radiusM;
     if (item.status === 'Felled') {
       return [
@@ -189,13 +204,16 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const seed = canopySeed(item.treeId);
     const turn = Math.round(canopyRandom(seed, 21) * 360);
     const dead = item.status === 'NaturalDead';
+    if (dead && !standsAsSnag(life)) return [];
     const symbolId = dead ? 'ccf-standing-dead' : (SPECIES_SYMBOL[sp] || 'ccf-sitka');
     const diam = n3(2 * r);
+    // Decay cue: a recorded snag fades and greys stage by stage (CSS dw-stage-0..4).
+    const stage = dead && life ? deadwoodStageIndex(life) : -1;
     return [
       svg('circle', { class: 'deco', cx: n3(u + r * .16), cy: n3(v + r * .18), r: n3(r * 1.08),
         fill: 'url(#canopy-shadow)', opacity: dead ? .4 : .85 }),
       svg('use', {
-        class: 'deco crown-art',
+        class: 'deco crown-art' + (stage >= 0 ? ' dw-stage-' + stage : ''),
         href: '#' + symbolId,
         x: n3(u - r),
         y: n3(v - r),
@@ -204,6 +222,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         transform: 'rotate(' + turn + ' ' + n3(u) + ' ' + n3(v) + ')',
         'data-radius-m': n3(r),
         'data-species': sp,
+        'data-decay-stage': stage >= 0 ? life.stage : null,
       }),
     ];
   }
@@ -260,21 +279,22 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       const sp = speciesOf(item.treeId);
       const focused = item !== raw;
       const dimmed = focusIds && !focused;
+      const life = treeLife(area.areaId, item);
       const cacheKey = area.areaId + '|' + item.treeId;
-      const drawKey = [item.status, sp, n3(item.u), n3(item.v), n3(item.radiusM)].join('|');
+      const drawKey = [item.status, sp, n3(item.u), n3(item.v), n3(item.radiusM), lifeKey(life)].join('|');
       let cached = crownCache.get(cacheKey);
       if (!cached || cached.drawKey !== drawKey) {
         const group = svg('g', { 'data-tree-id': item.treeId, 'data-species': sp });
         // Transparent true-radius hit disc preserved underneath crown art
         group.append(svg('circle', { class: 'crown', cx: n3(item.u), cy: n3(item.v), r: n3(item.radiusM) }));
-        group.append(...crownDecoration(item, sp));
+        group.append(...crownDecoration(item, sp, life));
         cached = { drawKey, node: group };
         crownCache.set(cacheKey, cached);
       }
       const className = 'tree s-' + item.status + (dimmed ? ' dimmed' : '');
       if (cached.node.getAttribute('class') !== className) cached.node.setAttribute('class', className);
       (focused ? focusCrowns : crowns).push(cached.node);
-      marks.push(...statusMarks(item, mpp), ...pruneMarks(area.areaId, item, mpp));
+      marks.push(...statusMarks(item, mpp, life), ...pruneMarks(area.areaId, item, mpp));
     }
     if (report) {
       const taken = [];
@@ -435,20 +455,21 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         const sp = speciesOf(item.treeId);
         const focused = isActive && item !== raw;
         const dimmed = (isActive && focusIds && !focused) || (!isActive && focusIds !== null);
+        const life = treeLife(aid, item);
         const cacheKey = aid + '|' + item.treeId;
-        const drawKey = [item.status, sp, n3(item.u), n3(item.v), n3(item.radiusM)].join('|');
+        const drawKey = [item.status, sp, n3(item.u), n3(item.v), n3(item.radiusM), lifeKey(life)].join('|');
         let cached = crownCache.get(cacheKey);
         if (!cached || cached.drawKey !== drawKey) {
           const group = svg('g', { 'data-tree-id': item.treeId, 'data-area-id': aid, 'data-species': sp });
           group.append(svg('circle', { class: 'crown', cx: n3(item.u), cy: n3(item.v), r: n3(item.radiusM) }));
-          group.append(...crownDecoration(item, sp));
+          group.append(...crownDecoration(item, sp, life));
           cached = { drawKey, node: group };
           crownCache.set(cacheKey, cached);
         }
         const className = 'tree s-' + item.status + (dimmed ? ' dimmed' : '') + (isActive ? '' : ' neighbour-tree');
         if (cached.node.getAttribute('class') !== className) cached.node.setAttribute('class', className);
         (focused ? laneFocusCrowns : laneCrowns).push(cached.node);
-        laneMarks.push(...statusMarks(item, mpp), ...pruneMarks(aid, item, mpp));
+        laneMarks.push(...statusMarks(item, mpp, life), ...pruneMarks(aid, item, mpp));
       }
 
       if (isActive && report) {
@@ -729,9 +750,16 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const s4 = s4Area(areaId);
     if (!s4) return [];
     const w = 26 * mpp, h = 10 * mpp;
-    return s4.canopy.fallenDeadwood.map((record) => {
+    const dl = deadwoodLifecycle();
+    // Standing deadwood & decay: only stems lying on the ground and still decaying are logs; a standing snag is drawn as its
+    // bare crown, and a stem that has decayed into the forest floor is no longer drawn.
+    const records = dl ? s4.canopy.fallenDeadwood.filter((record) => record.life && record.life.posture === 'Fallen' &&
+      deadwoodIsActive(record.life)) : s4.canopy.fallenDeadwood;
+    return records.map((record) => {
       const sp = speciesLabel(speciesOf(record.treeId));
-      const g = svg('g', { class: 'log', 'data-deadwood-id': record.deadwoodId, 'data-species': speciesOf(record.treeId) });
+      const stage = dl ? deadwoodStageIndex(record.life) : -1;
+      const g = svg('g', { class: 'log' + (stage >= 0 ? ' dw-stage-' + stage : ''), 'data-deadwood-id': record.deadwoodId,
+        'data-species': speciesOf(record.treeId), 'data-decay-stage': stage >= 0 ? record.life.stage : null });
       const bearing = record.cause === 'windthrow'
         ? state.stage4?.jayWindstorms?.fallenStemBearings[record.deathYear] : null;
       if (Number.isFinite(bearing)) {
@@ -739,8 +767,11 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         g.setAttribute('transform', 'rotate(' + (bearing - 90) + ' ' + n3(record.u) + ' ' + n3(record.v) + ')');
         g.setAttribute('data-wind-bearing', String(bearing));
       }
-      g.append(svg('title', null, record.deadwoodId + ' · ' + sp + ' fallen log (year ' + record.deathYear +
-        (Number.isFinite(bearing) ? ', storm blew towards ' + (Math.round(bearing) % 360) + '°)' : ', schematic direction)')));
+      const direction = Number.isFinite(bearing) ? 'storm blew towards ' + (Math.round(bearing) % 360) + '°' : 'schematic direction';
+      g.append(svg('title', null, dl
+        ? record.deadwoodId + ' · ' + sp + ' · ' + dl.postureLabels.Fallen + ' · ' + dl.stageLabels[record.life.stage] + ' · ' +
+          fixed(record.life.remainingVolumeM3, 3) + ' m³ (' + direction + ')'
+        : record.deadwoodId + ' · ' + sp + ' fallen log (year ' + record.deathYear + ', ' + direction + ')'));
       g.append(svg('use', { href: '#ccf-log', x: n3(record.u - w / 2), y: n3(record.v - h / 2), width: n3(w), height: n3(h) }));
       return g;
     });
@@ -1004,7 +1035,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       svg('path', { class: 'tick', d: 'M ' + p(-3, 0) + ' L ' + p(-1, 2.5) + ' L ' + p(3.5, -3) })];
   }
 
-  function statusMarks(item, mpp) {
+  function statusMarks(item, mpp, life) {
     const marks = [];
     // Rule 5: Retained crop tree framed by double gold ring + small C badge (#ccf-crop-ring), never sawn lumber.
     if (item.isCrop) {
@@ -1019,7 +1050,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       marks.push(underline(item, 'ring-approved', mpp, 4), underline(item, 'ring-approved', mpp, 8),
         badge(item, TILE.status, '✓A', 'approved', mpp));
     } else if (item.status === 'NaturalDead') {
-      marks.push(badge(item, TILE.status, 'D', 'dead', mpp));
+      // A recorded stem that has fallen or decayed away no longer stands, so it carries no standing-dead badge.
+      if (standsAsSnag(life)) marks.push(badge(item, TILE.status, 'D', 'dead', mpp));
     } else if (item.status === 'Felled') {
       const d = Math.min(item.radiusM * .45, 6 * mpp);
       marks.push(svg('path', { class: 'stump-x', d: 'M ' + n3(item.u - d) + ' ' + n3(item.v - d) + ' L ' + n3(item.u + d) + ' ' +
@@ -1198,6 +1230,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   }
 
   function baseLegendEntries() {
+    const dl = deadwoodLifecycle();
     return [
       { key: 'sitka', name: 'Sitka spruce', short: 'Sitka', description: 'Radial conifer crown', draw: () => legendUse('ccf-sitka', 1.25) },
       { key: 'oak', name: 'Sessile oak', short: 'Oak', description: 'Lobed broadleaf crown', draw: () => legendUse('ccf-oak', 1.25) },
@@ -1211,9 +1244,11 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         ...statusMarks(Object.assign({}, item, { status: 'ApprovedFell' }), mpp)] },
       { key: 'felled', name: 'Felled stump · X', short: 'Stump · X', description: 'Executed work (History Log)', draw: (item, mpp) => [...crownDecoration(Object.assign({}, item, { status: 'Felled' }), 'sitka-spruce'),
         ...statusMarks(Object.assign({}, item, { status: 'Felled' }), mpp)] },
-      { key: 'standing-dead', name: 'Standing dead · D', short: 'Dead · D', description: 'Natural mortality crown', draw: (item, mpp) => [...legendUse('ccf-standing-dead', 1.15),
+      { key: 'standing-dead', name: dl ? dl.postureLabels.Standing + ' · D' : 'Standing dead · D', short: dl ? 'Snag · D' : 'Dead · D',
+        description: dl ? 'Snag · fades and greys as it decays' : 'Natural mortality crown', draw: (item, mpp) => [...legendUse('ccf-standing-dead', 1.15),
         ...statusMarks(Object.assign({}, item, { status: 'NaturalDead' }), mpp)] },
-      { key: 'fallen-log', name: 'Fallen log (schematic)', short: 'Fallen log', description: 'Direction schematic, not simulated', draw: () => [svg('use', { href: '#ccf-log', x: -1.45, y: -0.55, width: 2.9, height: 1.1 })] },
+      { key: 'fallen-log', name: dl ? dl.postureLabels.Fallen : 'Fallen log (schematic)', short: 'Fallen log',
+        description: dl ? 'Log · fades and greys as it decays' : 'Direction schematic, not simulated', draw: () => [svg('use', { href: '#ccf-log', x: -1.45, y: -0.55, width: 2.9, height: 1.1 })] },
       { key: 'shelter-active', name: 'Active shelter (< 8 yr)', short: 'Shelter <8yr', description: 'Cyan mesh tube protecting PJ', draw: () => legendUse('ccf-shelter-active', 1.35) },
       { key: 'shelter-expired', name: 'Expired shelter (8+ yr)', short: 'Expired ×', description: 'Dashed grey + X · map state only', draw: () => legendUse('ccf-shelter-expired', 1.35) },
       { key: 'spot-clear', name: 'SpotClear (~1 m²)', short: 'SpotClear', description: 'Cleared soil + twigs, no seedling', draw: () => legendUse('ccf-spot-clear', 1.25) },
@@ -1250,6 +1285,10 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const byKey = new Map(all.map((e) => [e.key, e]));
     const keys = lens.legendKeys.slice();
     if (lens.id === 'harvesting' && state.stage4?.jayWindstorms?.exposure) keys.push('fallen-log');
+    // Standing deadwood & decay: snags and logs are drawn in the Trees and Harvesting lenses too, so their key joins them.
+    if (deadwoodLifecycle() && (lens.id === 'trees' || lens.id === 'harvesting')) {
+      for (const key of ['standing-dead', 'fallen-log']) if (!keys.includes(key)) keys.push(key);
+    }
     if (state.overlay === 'seedlings' && !keys.includes('seedlings')) keys.unshift('seedlings');
     if (state.overlay === 'undergrowth' && !keys.includes('clear-undergrowth')) keys.push('clear-undergrowth');
     const chips = keys.map((key) => {

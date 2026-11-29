@@ -4,6 +4,14 @@ namespace SitkaP1.Core;
 
 internal static class WindthrowWork
 {
+    /// <summary>Refusal code for a storm log that has decayed into the forest floor (standing deadwood &amp; decay recorded).</summary>
+    internal const string SalvageTargetDecayedCode = "SalvageTargetDecayed";
+
+    /// <summary>
+    /// The one salvage eligibility gate (SetSalvage, the Economy quote and execution all call it): a known, unextracted storm
+    /// log. When the woodland records standing deadwood and gradual decay, a log that has decayed into the forest floor (Stage 5)
+    /// is refused too: it left the active deadwood, so it has no timber or retained volume to award.
+    /// </summary>
     internal static FallenDeadwoodRecord RequireAvailable(MultiAreaRoot root, string deadwoodId)
     {
         var natural = root.JayWindstorms;
@@ -13,6 +21,9 @@ internal static class WindthrowWork
             ?? throw new P1Refusal(nameof(NaturalProcessRefusalCode.UnknownDeadwood), "No fallen stem has that ID.");
         if (wood.Cause != StormAdapter.WindthrowCause)
             throw new P1Refusal(nameof(NaturalProcessRefusalCode.SalvageTargetNotWindthrow), "Choose a windthrown stem.");
+        if (root.DeadwoodLifecycle?.Completed.Any(done => string.Equals(done.DeadwoodId, deadwoodId, StringComparison.Ordinal)) == true)
+            throw new P1Refusal(SalvageTargetDecayedCode,
+                "This storm log has decayed into the forest floor, so there is no timber left to salvage.");
         return wood;
     }
 

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using SitkaP1.Core;
+using SitkaP1.Core.NaturalProcesses.Deadwood;
 using SitkaP1.Core.Phase1;
 
 namespace SitkaP1.Core.Saves;
@@ -17,16 +18,42 @@ namespace SitkaP1.Core.Saves;
 internal static class SaveV3Codec
 {
     /// <summary>
-    /// Header lineage of a Save v3 session. Economy On appends its area-model version exactly as the live session does
-    /// (<see cref="MultiAreaContinuation"/>) without touching the frozen v2 path in <c>src/Core/Phase1/**</c>, which the
-    /// 2D gate keeps byte-identical to the base commit.
+    /// Header lineage of a Save v3 session. Economy On and standing deadwood append their area-model versions exactly as the
+    /// live session does (<see cref="MultiAreaContinuation"/>) without touching the frozen v2 path in <c>src/Core/Phase1/**</c>,
+    /// which the 2D gate keeps byte-identical to the base commit. Both are inert when off, so those lineages are unchanged.
     /// </summary>
-    internal static Phase1EngineLineage LineageFor(Phase1ModelVector models, EconomyModelVersion economy)
+    internal static Phase1EngineLineage LineageFor(Phase1ModelVector models, EconomyModelVersion economy,
+        DeadwoodModelVersion deadwood = DeadwoodModelVersion.Disabled)
     {
         var baseLineage = Phase1EngineLineage.Current(models);
-        return economy == EconomyModelVersion.Off
-            ? baseLineage
-            : baseLineage with { AreaModelVersion = EconomyIdentity.AreaModelVersion(baseLineage.AreaModelVersion, economy) };
+        if (economy == EconomyModelVersion.Off && deadwood == DeadwoodModelVersion.Disabled)
+            return baseLineage;
+        return baseLineage with
+        {
+            AreaModelVersion = DeadwoodLifecycleIdentity.AreaModelVersion(
+                EconomyIdentity.AreaModelVersion(baseLineage.AreaModelVersion, economy), deadwood),
+        };
+    }
+
+    /// <summary>
+    /// True when two genesis identities name the same generated woodland: experiment, manifest content hash, generator and
+    /// seed, and every area's ID, simulation seed and exact area. The load compares a save's header with its regenerated
+    /// recipe this way, and a woodland that records standing deadwood is checked against its recipe the same way.
+    /// </summary>
+    internal static bool GenesisMatches(Phase1GenesisIdentity saved, Phase1GenesisIdentity expected)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        ArgumentNullException.ThrowIfNull(expected);
+        return string.Equals(saved.ExperimentId, expected.ExperimentId, StringComparison.Ordinal) &&
+            string.Equals(saved.ManifestContentHash, expected.ManifestContentHash, StringComparison.Ordinal) &&
+            string.Equals(saved.GeneratorId, expected.GeneratorId, StringComparison.Ordinal) &&
+            saved.GeneratorVersion == expected.GeneratorVersion &&
+            saved.GeneratorSeed == expected.GeneratorSeed &&
+            saved.Areas.Count == expected.Areas.Count &&
+            saved.Areas.Zip(expected.Areas).All(pair =>
+                string.Equals(pair.First.AreaId, pair.Second.AreaId, StringComparison.Ordinal) &&
+                pair.First.SimulationSeed == pair.Second.SimulationSeed &&
+                F32.Bits(pair.First.AreaHa) == F32.Bits(pair.Second.AreaHa));
     }
 
     private static readonly string[] TopLevelKeys =
@@ -139,6 +166,14 @@ internal static class SaveV3Codec
             if (!reg.TryGetCodec(SaveV3Format.SiteMoistureBlockKey, out var siteCodec) || siteCodec is null)
                 throw new P1Refusal("SaveRequiredBlockMissing", "siteMoisture codec is not registered");
             encodedBlocks.Add(siteCodec.BlockKey, new SaveV3Block(siteCodec.CurrentBlockVersion, siteCodec.Encode(root)));
+        }
+
+        // Standing deadwood & gradual decay: written only when the woodland records it, so every other save is unchanged.
+        if (root.DeadwoodLifecycle is not null)
+        {
+            if (!reg.TryGetCodec(SaveV3Format.DeadwoodLifecycleBlockKey, out var deadwoodCodec) || deadwoodCodec is null)
+                throw new P1Refusal("SaveRequiredBlockMissing", "standingDeadwood codec is not registered");
+            encodedBlocks.Add(deadwoodCodec.BlockKey, new SaveV3Block(deadwoodCodec.CurrentBlockVersion, deadwoodCodec.Encode(root)));
         }
 
         string blocksJson = EncodeBlocksJson(encodedBlocks);
@@ -303,6 +338,9 @@ internal static class SaveV3Codec
                 wood.Cause == NaturalProcesses.StormAdapter.WindthrowCause) == true)
             throw new P1Refusal("SaveRequiredBlockMissing", "Windthrown stems require the jayWindstorms block.");
 
+        // Standing deadwood & gradual decay: the opt-in lives in the header's engine lineage, outside the removable block.
+        RequireDeadwoodBlockMatchesLineage(innerDecoded.Envelope.Header.Lineage, decodedBlocks);
+
         if (requiredBlockKeys is not null)
         {
             foreach (string req in requiredBlockKeys)
@@ -316,6 +354,24 @@ internal static class SaveV3Codec
         RequireSiteLayout(decodedBlocks, genesisRecipe, restoredBase.SiteMoisture);
         var envelope = new SaveV3Envelope(innerDecoded.Envelope.Header, innerDecoded.Envelope.State, decodedBlocks);
         return new SaveV3Decoded(envelope, genesisRecipe, storedChecksum, bytes.Length);
+    }
+
+    /// <summary>
+    /// A save whose engine lineage records standing deadwood must carry its <c>standingDeadwood</c> block (the state is never
+    /// defaulted), and a save whose lineage does not must not carry one. A save from before the feature has neither, so it
+    /// still loads with the lifecycle Disabled.
+    /// </summary>
+    private static void RequireDeadwoodBlockMatchesLineage(Phase1EngineLineage lineage, IReadOnlyDictionary<string, SaveV3Block> blocks)
+    {
+        bool recorded = DeadwoodLifecycleIdentity.ModelOf(lineage) != DeadwoodModelVersion.Disabled;
+        bool hasBlock = blocks.ContainsKey(SaveV3Format.DeadwoodLifecycleBlockKey);
+        if (recorded && !hasBlock)
+            throw new P1Refusal("SaveRequiredBlockMissing",
+                "this v3 save records standing deadwood and gradual decay but is missing the required 'standingDeadwood' block; " +
+                "deadwood state is never defaulted");
+        if (!recorded && hasBlock)
+            throw new P1Refusal("SaveInconsistent",
+                "this v3 save has a 'standingDeadwood' block but its engine lineage does not record standing deadwood and gradual decay");
     }
 
     // Rebuild the saved Phase 2 approvals in order before presenting them as a pending draft.
@@ -366,9 +422,12 @@ internal static class SaveV3Codec
                 " and cannot be loaded into a " + Phase1ModelVector.Phase2 +
                 " session; saves are never upgraded or migrated between models");
 
+        // The deadwood marker and the block were checked against each other by Decode; checked again here for any caller.
+        RequireDeadwoodBlockMatchesLineage(header.Lineage, decoded.Envelope.Blocks);
         var expectedLineage = LineageFor(
             Phase1ModelVector.Phase2,
-            genesis.EconomyEnabled ? EconomyModelVersion.Enabled : EconomyModelVersion.Off);
+            genesis.EconomyEnabled ? EconomyModelVersion.Enabled : EconomyModelVersion.Off,
+            DeadwoodLifecycleIdentity.ModelOf(header.Lineage));
         if (header.Lineage != expectedLineage)
             throw new P1Refusal("SaveLineageMismatch",
                 "this save was made by an engine with lineage [" + header.Lineage +
@@ -390,19 +449,7 @@ internal static class SaveV3Codec
         var expectedGenesis = Phase1RootMapping.GenesisOf(generated.Experiment);
         var savedGenesis = header.Genesis;
 
-        bool matches =
-            string.Equals(savedGenesis.ExperimentId, expectedGenesis.ExperimentId, StringComparison.Ordinal) &&
-            string.Equals(savedGenesis.ManifestContentHash, expectedGenesis.ManifestContentHash, StringComparison.Ordinal) &&
-            string.Equals(savedGenesis.GeneratorId, expectedGenesis.GeneratorId, StringComparison.Ordinal) &&
-            savedGenesis.GeneratorVersion == expectedGenesis.GeneratorVersion &&
-            savedGenesis.GeneratorSeed == expectedGenesis.GeneratorSeed &&
-            savedGenesis.Areas.Count == expectedGenesis.Areas.Count &&
-            savedGenesis.Areas.Zip(expectedGenesis.Areas).All(pair =>
-                string.Equals(pair.First.AreaId, pair.Second.AreaId, StringComparison.Ordinal) &&
-                pair.First.SimulationSeed == pair.Second.SimulationSeed &&
-                F32.Bits(pair.First.AreaHa) == F32.Bits(pair.Second.AreaHa));
-
-        if (!matches)
+        if (!GenesisMatches(savedGenesis, expectedGenesis))
             throw new P1Refusal("SaveRecipeGenesisMismatch",
                 $"the regenerated forest-maker stand '{expectedGenesis.ExperimentId}' (content hash {expectedGenesis.ManifestContentHash}) " +
                 $"does not match the save header genesis '{savedGenesis.ExperimentId}' (content hash {savedGenesis.ManifestContentHash})");

@@ -2,7 +2,7 @@
 import { announce, applyPayload, call, clearAlert, currentFence, refreshMultiStandFrame, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
 import { el, fixed, lightIndexText, pair, plural, svg, table } from '../dom.js';
 import { showPane } from '../panels/work-plan.js';
-import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, s4Area, scotsPineEcology, shelterForJuvenile, speciesLabel, state } from '../store.js';
+import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, s4Area, scotsPineEcology, shelterForJuvenile, speciesLabel, state } from '../store.js';
   // ---- Task-focused Lenses (strictly separate from active tools; Option B) & Interactive modes ------------------------
 
   // Switching lenses changes presentation/overlay defaults and available tools ONLY:
@@ -20,8 +20,12 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
     state.spotDraft = null;
     const natural = naturalProcesses();
     if ((lensId === 'regeneration' && natural?.options.jayAcornDispersal) ||
-        (['harvesting', 'habitat'].includes(lensId) && natural?.exposure)) {
+        (['harvesting', 'habitat'].includes(lensId) && natural?.exposure) ||
+        (lensId === 'habitat' && deadwoodLifecycle())) {
       showPane('tree');
+      byId('lens-slots-details').open = true;
+    } else if (lensId === 'habitat') {
+      // The deadwood card says plainly that this woodland does not record standing deadwood.
       byId('lens-slots-details').open = true;
     }
     hooks.renderAll();

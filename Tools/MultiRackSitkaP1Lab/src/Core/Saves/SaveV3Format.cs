@@ -33,6 +33,13 @@ internal static class SaveV3Format
     internal const string BirchAlderBlockKey = "birchAlder";
     internal const string SiteMoistureBlockKey = "siteMoisture";
 
+    /// <summary>
+    /// Standing deadwood &amp; gradual decay (SPEC-multi-2d-standing-snags-decay-v1 Part 2), written only when the woodland records
+    /// it. Blocks decode in ordinal key order and this key sorts after every block its checks read (economy, jayWindstorms,
+    /// scotsPine, birchAlder and siteMoisture), so the deadwood records it is checked against are already complete.
+    /// </summary>
+    internal const string DeadwoodLifecycleBlockKey = "standingDeadwood";
+
     /// <summary>Species blocks from this version onwards refer to the one woodland site block.</summary>
     internal const int SpeciesBlockVersionWithoutSite = 2;
 

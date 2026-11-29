@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>SitkaP1.Core.Deadwood.Tests</AssemblyName>
+    <RootNamespace>SitkaP1.Core.Deadwood.Tests</RootNamespace>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!--
+    Compiles only the Species Wave 2 sources (the six species ids) and the isolated deadwood module.
+    No Unity, P0, NaturalProcesses or other Core code; no ProjectReference or PackageReference.
+  -->
+  <ItemGroup>
+    <Compile Include="../../../src/Core/SpeciesWave2/**/*.cs" />
+    <Compile Include="../../../src/Core/NaturalProcesses/Deadwood/**/*.cs" />
+  </ItemGroup>
+</Project>

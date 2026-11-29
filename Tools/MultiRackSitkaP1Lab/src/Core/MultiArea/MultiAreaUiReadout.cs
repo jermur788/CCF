@@ -1,3 +1,8 @@
+using System.Text.Json.Serialization;
+using SitkaP1.Core.NaturalProcesses;
+using SitkaP1.Core.NaturalProcesses.Deadwood;
+using SitkaP1.Core.NaturalProcesses.Senescence;
+
 namespace SitkaP1.Core;
 
 // /multi Stage 1–4 UI catch-up (spec multi-stage4-ui-catchup-v1, owner packet 2026-11-23, D-095, D-020): the read-out the
@@ -54,7 +59,159 @@ internal sealed record MultiAreaUiDeadwood(
     string Cause,
     float DbhCm,
     float HeightM,
-    float EstimatedVolumeM3);
+    float EstimatedVolumeM3)
+{
+    /// <summary>
+    /// The record's standing-deadwood lifecycle (posture, decay stage and remaining volume) when the woodland records it; null
+    /// (and omitted from the page payload) on every other woodland, whose deadwood records are unchanged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MultiAreaUiDeadwoodLife? Life { get; init; }
+}
+
+/// <summary>
+/// One dead stem's lifecycle as the map and inspector draw it. <see cref="Stage"/> is one of the five active stages while the
+/// stem stands or lies decaying, and <see cref="DeadwoodDecayStage.CompleteBreakdown"/> once it has decayed into the forest floor
+/// (<see cref="DecayedYear"/> is then set, <see cref="RemainingVolumeM3"/> is zero and <see cref="ReturnedToFloorVolumeM3"/> is
+/// the volume that returned to the floor). <see cref="FallYear"/> is set only when the stem actually fell; for a
+/// <see cref="DeadwoodEntryKind.NaturalDeath"/> it is the year the standing snag came down.
+/// </summary>
+internal sealed record MultiAreaUiDeadwoodLife(
+    DeadwoodEntryKind EntryKind,
+    DeadwoodPosture Posture,
+    DeadwoodDecayStage Stage,
+    double RemainingVolumeM3,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? FallYear,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? DecayedYear,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double ReturnedToFloorVolumeM3);
+
+/// <summary>
+/// The Habitat lens deadwood summary of one scope (the whole woodland or one area), computed by the Part 1 engine readout
+/// (<see cref="DeadwoodReadout.From"/>) over the active stems, plus the decayed-into-forest-floor ledger. Every count and volume
+/// is engine output; the page formats it and computes none of it.
+/// </summary>
+internal sealed record MultiAreaDeadwoodHabitatSummary(
+    int StandingCount,
+    double StandingVolumeM3,
+    int FallenCount,
+    double FallenVolumeM3,
+    int TotalCount,
+    double TotalVolumeM3,
+    int LargeDiameterCount,
+    double LargeDiameterVolumeM3,
+    IReadOnlyList<int> StageCounts,
+    int DecayStageCount,
+    int DecayedThisYearCount,
+    double DecayedThisYearVolumeM3,
+    int DecayedTotalCount,
+    double DecayedTotalVolumeM3);
+
+internal sealed record MultiAreaDeadwoodAreaSummary(string AreaId, MultiAreaDeadwoodHabitatSummary Summary);
+
+/// <summary>
+/// The standing-deadwood and gradual-decay read-out of one committed root, present only when the woodland records it. The
+/// label tables carry the plain wording the page shows, so the page invents none of its own.
+/// </summary>
+internal sealed record MultiAreaDeadwoodLifecycleReadout(
+    DeadwoodModelVersion Model,
+    int EcologicalYear,
+    double LargeDiameterThresholdCm,
+    MultiAreaDeadwoodHabitatSummary Woodland,
+    IReadOnlyList<MultiAreaDeadwoodAreaSummary> Areas,
+    IReadOnlyList<DeadwoodDecayStage> ActiveStages,
+    IReadOnlyDictionary<string, string> PostureLabels,
+    IReadOnlyDictionary<string, string> StageLabels,
+    IReadOnlyDictionary<string, string> CauseLabels,
+    string DecayedLabel);
+
+/// <summary>
+/// Plain natural wording for standing deadwood (no evidence tags or calibration terms). Posture and stage wording comes from
+/// the Part 1 engine's <see cref="DeadwoodText"/>; the cause and completion wording is added here.
+/// </summary>
+internal static class DeadwoodLifecycleText
+{
+    public const string DecayedIntoForestFloor = "Decayed into forest floor";
+    public const string DiedOfOldAge = SenescenceText.PlayerCauseOldAge;
+    public const string DiedFromOvercrowding = "Died from overcrowding";
+    public const string BlownDownByStorm = "Blown down by a storm";
+    public const string FelledAndLeft = "Felled and left as deadwood";
+
+    internal static IReadOnlyDictionary<string, string> CauseLabels { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [LifeStates.DensitySuppression] = DiedFromOvercrowding,
+        [AnnualRules.LegacyDeathCause] = DiedFromOvercrowding,
+        [SenescenceText.CauseOldAge] = DiedOfOldAge,
+        [StormAdapter.WindthrowCause] = BlownDownByStorm,
+        [FellCause.Harvest] = FelledAndLeft,
+    };
+
+    internal static IReadOnlyDictionary<string, string> PostureLabels { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [nameof(DeadwoodPosture.Standing)] = DeadwoodText.PostureLabel(DeadwoodPosture.Standing),
+        [nameof(DeadwoodPosture.Fallen)] = DeadwoodText.PostureLabel(DeadwoodPosture.Fallen),
+    };
+
+    internal static IReadOnlyDictionary<string, string> StageLabels { get; } =
+        Enum.GetValues<DeadwoodDecayStage>().ToDictionary(stage => stage.ToString(), DeadwoodText.StageLabel, StringComparer.Ordinal);
+
+    internal static IReadOnlyList<DeadwoodDecayStage> ActiveStages { get; } = Array.AsReadOnly(new[]
+    {
+        DeadwoodDecayStage.Fresh, DeadwoodDecayStage.Early, DeadwoodDecayStage.Moderate, DeadwoodDecayStage.Advanced,
+        DeadwoodDecayStage.VeryAdvanced,
+    });
+}
+
+/// <summary>Builds the standing-deadwood read-out and per-record lifecycle from one lifecycle state. Pure; keeps no state.</summary>
+internal static class DeadwoodLifecycleReadouts
+{
+    internal static MultiAreaDeadwoodLifecycleReadout Build(MultiAreaDeadwoodLifecycleState state, int ecologicalYear,
+        IReadOnlyList<string> areaIds)
+    {
+        var areas = areaIds.Select(areaId => new MultiAreaDeadwoodAreaSummary(areaId,
+            Summary(state.Active.Where(stem => stem.AreaId == areaId).ToArray(),
+                state.Completed.Where(done => done.AreaId == areaId).ToArray(), ecologicalYear))).ToArray();
+        return new MultiAreaDeadwoodLifecycleReadout(state.Model, ecologicalYear, DeadwoodDecay.LargeDiameterThresholdCm,
+            Summary(state.Active, state.Completed, ecologicalYear), Array.AsReadOnly(areas), DeadwoodLifecycleText.ActiveStages,
+            DeadwoodLifecycleText.PostureLabels, DeadwoodLifecycleText.StageLabels, DeadwoodLifecycleText.CauseLabels,
+            DeadwoodLifecycleText.DecayedIntoForestFloor);
+    }
+
+    /// <summary>
+    /// One scope's summary: the Part 1 readout of the active stems, and the ledger entries that decayed into the forest floor
+    /// this year and in total. Volumes are summed in ledger order, which within a year is the engine's own DeadwoodId order.
+    /// </summary>
+    internal static MultiAreaDeadwoodHabitatSummary Summary(IReadOnlyList<DeadwoodStem> active,
+        IReadOnlyList<DeadwoodLifecycleCompletion> completed, int ecologicalYear)
+    {
+        var engine = DeadwoodReadout.From(active, completed: null);
+        int thisYear = 0, total = 0;
+        double thisYearVolume = 0.0, totalVolume = 0.0;
+        foreach (var done in completed)
+        {
+            total++;
+            totalVolume += done.ReturnedToFloorVolumeM3;
+            if (done.CompletionYear != ecologicalYear) continue;
+            thisYear++;
+            thisYearVolume += done.ReturnedToFloorVolumeM3;
+        }
+        return new MultiAreaDeadwoodHabitatSummary(engine.StandingCount, engine.StandingVolumeM3, engine.FallenCount,
+            engine.FallenVolumeM3, engine.TotalCount, engine.TotalVolumeM3, engine.LargeDiameterCount, engine.LargeDiameterVolumeM3,
+            engine.StageCounts, engine.DecayStageCount, thisYear, thisYearVolume, total, totalVolume);
+    }
+
+    /// <summary>The lifecycle of one Stage 4 record, or null when the record has no lifecycle stem.</summary>
+    internal static MultiAreaUiDeadwoodLife? LifeOf(string deadwoodId, IReadOnlyDictionary<string, DeadwoodStem> active,
+        IReadOnlyDictionary<string, DeadwoodLifecycleCompletion> completed)
+    {
+        if (active.TryGetValue(deadwoodId, out var stem))
+            return new MultiAreaUiDeadwoodLife(stem.EntryKind, stem.Posture, stem.DecayStage, stem.RemainingVolumeM3, stem.FallYear,
+                null, 0.0);
+        if (completed.TryGetValue(deadwoodId, out var done))
+            return new MultiAreaUiDeadwoodLife(done.EntryKind, done.Posture, DeadwoodDecayStage.CompleteBreakdown, 0.0, done.FallYear,
+                done.CompletionYear, done.ReturnedToFloorVolumeM3);
+        return null;
+    }
+}
 
 /// <summary>Per-rack canopy summary: geometric cover (crown union), open ground, largest opening, RD, natural deaths and deadwood.</summary>
 internal sealed record MultiAreaCanopySummary(
@@ -109,7 +266,8 @@ internal sealed record MultiAreaUiReadout(
     IReadOnlyList<MultiAreaPruneOrder> PendingPrunes,
     IReadOnlyList<MultiAreaPruneOrder> ApprovedPrunes,
     IReadOnlyList<MultiAreaPruneRecord> PruneLog,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] JayWindstormsReadout? JayWindstorms = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] JayWindstormsReadout? JayWindstorms = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] MultiAreaDeadwoodLifecycleReadout? DeadwoodLifecycle = null);
 
 /// <summary>A session view and the read-out of the same root, taken under one lock.</summary>
 internal sealed record MultiAreaUiSnapshot(MultiAreaSessionView View, MultiAreaUiReadout Readout);
@@ -125,10 +283,16 @@ internal static class MultiAreaUiReadouts
         light.Caveat, Stage4Evidence.SyntheticStands, light.GridCellM, light.ShadeBufferM, Stage4Evidence.All,
         light.Uncertainties);
 
+    /// <param name="lifecycle">
+    /// The woodland's reconciled standing-deadwood lifecycle, or null (Disabled): then no record carries a lifecycle and the
+    /// read-out has no deadwood lifecycle section, so its payload is exactly as before.
+    /// </param>
     internal static MultiAreaUiReadout Build(MultiAreaSessionView view, MultiAreaStage4View stage4, CanopyLightReport canopy,
         MultiAreaModelSelection models, IReadOnlyList<IReadOnlyList<MultiAreaGroundCell>> ground,
-        MultiAreaPhase2State? phase2 = null)
+        MultiAreaPhase2State? phase2 = null, MultiAreaDeadwoodLifecycleState? lifecycle = null)
     {
+        var activeById = lifecycle?.Active.ToDictionary(stem => stem.DeadwoodId, StringComparer.Ordinal);
+        var completedById = lifecycle?.Completed.ToDictionary(done => done.DeadwoodId, StringComparer.Ordinal);
         var areas = new MultiAreaUiArea[view.Areas.Count];
         for (int i = 0; i < areas.Length; i++)
         {
@@ -138,7 +302,10 @@ internal static class MultiAreaUiReadouts
             if (s4.AreaId != area.AreaId || report.AreaId != area.AreaId)
                 throw new InvalidOperationException("read-out areas are not in view order");
             var deadwood = s4.Deadwood.Select(d => new MultiAreaUiDeadwood(d.DeadwoodId, d.TreeId, d.XM, d.ZM,
-                MapU(area.Extent, d.XM), MapV(area.Extent, d.ZM), d.DeathYear, d.Cause, d.DbhCm, d.HeightM, d.EstimatedVolumeM3)).ToArray();
+                MapU(area.Extent, d.XM), MapV(area.Extent, d.ZM), d.DeathYear, d.Cause, d.DbhCm, d.HeightM, d.EstimatedVolumeM3)
+            {
+                Life = activeById is null ? null : DeadwoodLifecycleReadouts.LifeOf(d.DeadwoodId, activeById, completedById!),
+            }).ToArray();
             var summary = new MultiAreaCanopySummary(report.PolygonAreaM2, report.Cover.CoverFraction, report.Cover.CoveredM2,
                 report.Cover.UncoveredM2, report.Cover.OpeningCount, report.Cover.LargestOpeningAreaM2, report.Cover.LargestOpeningWidthM,
                 s4.RelativeDensity, s4.AnnualNaturalDeaths, s4.CumulativeNaturalDeaths, deadwood.Length, report.Light.MeanLightIndex,
@@ -150,7 +317,9 @@ internal static class MultiAreaUiReadouts
             areas[i] = new MultiAreaUiArea(area.AreaId, summary, Array.AsReadOnly(trees), ground[i]);
         }
         return new MultiAreaUiReadout(view.SessionId, view.Source.EcologicalYear, view.PlanStateRevision, view.Source,
-            Models(models, canopy.Metadata), Array.AsReadOnly(areas), stage4.PendingPrunes, stage4.ApprovedPrunes, stage4.PruneLog);
+            Models(models, canopy.Metadata), Array.AsReadOnly(areas), stage4.PendingPrunes, stage4.ApprovedPrunes, stage4.PruneLog,
+            DeadwoodLifecycle: lifecycle is null ? null
+                : DeadwoodLifecycleReadouts.Build(lifecycle, view.Source.EcologicalYear, view.Areas.Select(a => a.AreaId).ToArray()));
     }
 
     /// <summary>The ground cells of one rack: one per light cell of the canopy report, in its order.</summary>
