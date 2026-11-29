@@ -9,7 +9,9 @@ Worker: Claude Opus 5.5 (claude-opus-5-5), effort as configured by the dispatchi
 Branch: feat/multi-2d-maplibre-adapter-v1   (review copy: review/multi-2d-maplibre-adapter-v1)
 Base: b2006767cbe70fa2c822497470908251a0fd6ffd (origin/integration/2d-sim, Scots Pine Part 2 merged green)
 Context: origin/main = bdeb6a324acaf4129c10fb0846faac8b64974360 (untouched)
-Code under test (delta-review repair 2): fa6ea8271bd04ba4aea281e6bf903683902d8c0a (fix(2d-sim): B24 fails a cancellation on its own completed write (AC-3), on top of aac275f3dd57f68437fd1324238a52ea9c7ac428)
+Code under test (delta-review repair 3): eb3769e6219dc23bd3f848f088ba144640be3084 (fix(2d-sim): attribute split-session worker startup cancellation (AC-3), on top of c57dcdc92e6afefa2b636d5e4dbb0300a6115dbd)
+  Delta re-review of c57dcdc9 (repair 2): review/multi-2d-maplibre-adapter-v1 @ 7c1651bd3e14f0887c1af603debd5cca6d819060, SOL-DELTA-REVIEW-R2-PART1-20261129.md (NEEDS CHANGES, 1 blocking G3: split-session worker cancellation dropped, B24 passed)
+  Delta-review repair 2 code: fa6ea8271bd04ba4aea281e6bf903683902d8c0a (fix(2d-sim): B24 fails a cancellation on its own completed write (AC-3), on top of aac275f3dd57f68437fd1324238a52ea9c7ac428)
   Delta re-review of aac275f3 (repair 1): review/multi-2d-maplibre-adapter-v1 @ 3a7935a64c5b96df363ac368894aad9ac5e83376, SOL-DELTA-REVIEW-R1-PART1-20261128.md (NEEDS CHANGES, 1 blocking G3: AC-3 completed-write cancellation passed B24)
   Delta-review repair 1 code: fa5d947c5ea0d5f65cab92adbe9e8d12bd45de8e (fix(2d-sim): B24 post-header cancellation attribution, on top of a57505e8861f83b72f79367df9ead468e2c6c724)
   Delta review of a57505e8: review/multi-2d-maplibre-adapter-v1 @ 1316908b24b97414e719c736be291c3141009960, SOL-DELTA-REVIEW-PART1-20261128.md (NEEDS CHANGES, 1 blocking G3: B24 after-headers cancellation)
@@ -21,8 +23,10 @@ Code under test (delta-review repair 2): fa6ea8271bd04ba4aea281e6bf903683902d8c0
   Repair cycle 2 code: ce7732a93d01ebd1fb37167591ca787d7000a225 (third review: NEEDS CHANGES, 2 blocking + 1 non-blocking)
   Repair cycle 1 code: e4b33fc1066a83d4eb2b03c7afccd268dbad4021 (delta re-review: REQUEST CHANGES, 2 blocking + 2 non-blocking + 1 nit)
   Original Part 1 code: b6cb1461fc28470cff064f55aad8934d71c8080a (reviewed by GPT-6.2 Sol: REQUEST CHANGES)
-HEAD: the commit that updates this file (docs + evidence summary only; no code change after fa6ea827)
+HEAD: the commit that updates this file (docs + evidence summary only; no code change after eb3769e6)
 GITHUB HANDOFF PATH: https://github.com/jermur788/CCF/blob/feat/multi-2d-maplibre-adapter-v1/Docs/Handoffs/MultiRack-Simulation-20261116/maplibre-adapter/IMPLEMENTATION-HANDOFF-PART1.md
+DURABLE EVIDENCE (delta-review repair 3, host DESKTOP-DL1BQI7): /home/jer/.ccf-orch/evidence/maplibre-part1-repair3-20261129/run-20261129T064606Z/
+  (mutation gate, pre-commit offline run, pre/postflight and Edge CDP relay: /home/jer/.ccf-orch/evidence/maplibre-part1-repair3-20261129/)
 DURABLE EVIDENCE (delta-review repair 2, host DESKTOP-DL1BQI7): /home/jer/.ccf-orch/evidence/maplibre-part1-r2-20261129/run-20261129T052857Z/
   (pre-commit run, old-reconciler sensitivity log and Edge CDP relay: /home/jer/.ccf-orch/evidence/maplibre-part1-r2-20261129/)
 DURABLE EVIDENCE (delta-review repair 1, host DESKTOP-DL1BQI7): /home/jer/.ccf-orch/evidence/maplibre-part1-r1-20261128/run-20261128T225520Z/
@@ -35,7 +39,87 @@ DURABLE EVIDENCE (repair cycle 7): /media/jer/Files/CCF/Verification/Multi2DMapL
    original Part 1 run: run-20261128T120314Z/)
 ```
 
-**State (D-030): IMPLEMENTED ON TASK BRANCH; REPAIRED AFTER DELTA RE-REVIEW, AWAITING INDEPENDENT DELTA RE-REVIEW.** The owner later authorised one independent delta review of `a57505e8`. It returned **NEEDS CHANGES**, with one blocking G3 finding: B24 credited a request canceled after its 200 headers with another request's completed receipt. Delta-review repair 1 (`fa5d947c`) fixed that. Its independent delta re-review (`3a7935a6`) returned **NEEDS CHANGES**, with one blocking G3 finding: a cancellation on its own completed write passed B24, contrary to AC-3. Delta-review repair 2 (`fa6ea827`) fixes that finding. Repair 2 has **not** been independently re-reviewed in this handoff. NOT merged to integration/2d-sim or main. Not wired into `/multi`. Part 2 remains **QUEUED**. **Part 1 is NOT mergeable alone**: the live `/multi` module-graph gate needs Part 2's routes, embedded resources and `main.js` import edge in the same integration change (see "Integration staging").
+**State (D-030): IMPLEMENTED ON TASK BRANCH; REPAIRED AFTER DELTA RE-REVIEW, AWAITING INDEPENDENT DELTA RE-REVIEW.** The owner later authorised one independent delta review of `a57505e8`. It returned **NEEDS CHANGES**, with one blocking G3 finding: B24 credited a request canceled after its 200 headers with another request's completed receipt. Delta-review repair 1 (`fa5d947c`) fixed that. Its independent delta re-review (`3a7935a6`) returned **NEEDS CHANGES**, with one blocking G3 finding: a cancellation on its own completed write passed B24, contrary to AC-3. Delta-review repair 2 (`fa6ea827`) fixed that. Its independent delta re-review (`7c1651bd`) returned **NEEDS CHANGES**, with one blocking G3 finding: a worker startup cancellation reported in the worker's own CDP session was dropped, so B24 still passed. Delta-review repair 3 (`eb3769e6`) fixes that finding. Repair 3 has **not** been independently re-reviewed in this handoff. NOT merged to integration/2d-sim or main. Not wired into `/multi`. Part 2 remains **QUEUED**. **Part 1 is NOT mergeable alone**: the live `/multi` module-graph gate needs Part 2's routes, embedded resources and `main.js` import edge in the same integration change (see "Integration staging").
+
+## Delta-review repair 3 (2026-11-29): split-session worker cancellation is attributed
+
+The authorised scope was a surgical repair of the one blocking finding of the independent delta re-review of repair 2 (`review/multi-2d-maplibre-adapter-v1` @ `7c1651bd3e14f0887c1af603debd5cca6d819060`, `SOL-DELTA-REVIEW-R2-PART1-20261129.md`, **NEEDS CHANGES**). Fix commit: [`eb3769e6219dc23bd3f848f088ba144640be3084`](https://github.com/jermur788/CCF/commit/eb3769e6219dc23bd3f848f088ba144640be3084). It changes 4 files, all under `Tools/MultiRackSitkaP1Lab/tests/maplibre-adapter/`: `drive-maplibre-cdp.mjs`, `run.sh`, `write-summary.mjs` and the new `test-split-session-cancel.mjs`. Adapter source (`src/Ui/multi/map/maplibre/**`), vendor files, specs and the four locked owner defaults are byte-identical to `c57dcdc9`. B01–B32 semantics are unchanged.
+
+**Finding (G3, blocking).** A dedicated worker's startup script request is announced by CDP in the **page** session (`Network.requestWillBeSent` without a `sessionId`) and answered in the **worker's own** session under the same requestId. `Network.responseReceived` already resolved such a response to the page record. `Network.loadingFailed` only looked in the event's own session. So when the worker session reported a cancellation after a completed 200 write, and the only attempt record was in the page session:
+- the cancellation was dropped (the page record stayed "responded, not canceled");
+- the event was also left out of `failedRequests`, because canceled events always are;
+- `reconcileAttempts` paired the completed receipt with a normally-responded request, and B24 passed.
+
+That contradicts AC-3: a completed write the browser then abandoned must fail loudly. The reviewer reproduced it on the captured Edge trace (receipt **#20**, HTTP 200, completed). The page-session event flagged #20 and failed B24. The same event in the worker session left accounting clean.
+
+**Fix (`drive-maplibre-cdp.mjs`, `createAudit`).**
+- **One shared lookup.** A small helper `requestFor(key, requestId)` looks in the event's own session first. Only when the event comes from an attached worker session (`key !== 'page'`) and no own-session record exists does it fall back to the page-session record with the same requestId. `Network.responseReceived` and `Network.loadingFailed` both use it, so the two paths can no longer drift. For `responseReceived` the behaviour is identical to before (the old inline expression did exactly this).
+- **`endWallMs` unchanged.** It is still computed only when the failure came from the request's own session (`req.session === key`). Split-session events have no shared monotonic origin, so it stays `null`. Accounting does not use it.
+- **`createAudit` exported** for the offline test. It remains a pure function of a `cdp` object with `listeners` and an async `send`. Importing the driver still does not run the matrix.
+- **Deliberately unchanged:** `reconcileAttempts` pairing, the `canceledOnCompletedWrite` gap, `accountingClean`, the B24 predicate, header checks, worker coverage and every other case. The fix makes the existing repair-2 gap fire for this event. It adds no new predicate.
+
+**Offline regression (`test-split-session-cancel.mjs`, new, 16 checks).** It drives the **real** audit event handler with synthetic CDP events, then feeds `[...audit.requests.values()]` to the real `reconcileAttempts`. It is self-contained and does not read the reviewer's evidence. The receipt header uses the `RECEIPT_SEQ_HEADER` constant from `server.mjs`.
+- **S1, the finding.** Worker `W20` / target `T20` attaches paused. The page announces requestId `20` for the worker URL. `W20` answers 200 (`Script`, receipt seq 20). `W20` then reports `loadingFailed` with `canceled: true`, `net::ERR_ABORTED`. Checks:
+  - no audit setup failures, failed requests or orphan responses;
+  - one record only, `page|20`, now responded **and** canceled, with `endWallMs` null;
+  - `canceledOnCompletedWrite` has exactly one entry: receipt #20, status 200, completed, session `page`, requestId `20`;
+  - the other gaps are empty, the pair `page|20 → #20` is kept, and the `accountingClean` predicate (same definition as B24) is **false**.
+- **Pre-repair sensitivity (S1).** A local own-session-only lookup (`audit.requests.get('W20|20')`, the old `loadingFailed` rule) returns `undefined` for this event, while the real handler flags #20. This documents what the test detects without copying the handler.
+- **S2, same-session control.** The same trace with `loadingFailed` in the page session still flags #20 and computes `endWallMs` (the pre-existing path).
+- **S3, `canceled: false` control.** The failure is attributed to the page record (failed, not canceled) and goes to `failedRequests` (`LOAD_FAILED net::ERR_FAILED (Script)`), not to `canceledOnCompletedWrite`.
+- **S4, worker-internal request.** A fetch announced, answered (#21) and canceled in `W20` itself resolves in its own session and is flagged exactly once.
+- **S5, both in one audit.** #20 (`page|20`) and #21 (`W20|W20.7`) are each flagged exactly once.
+- **S6, own session wins.** When both sessions hold requestId `30`, a worker-session cancellation marks `W20|30` and leaves `page|30` untouched.
+
+**Mutation gate (not committed).** Two single-site mutants of `drive-maplibre-cdp.mjs` (SHA-256 `317412cd…`, the committed bytes), run with the test file as committed:
+
+| Mutant | Result | Failing checks |
+|---|---|---|
+| Control (before) | exit 0, 16 / 0 | — |
+| M1: `loadingFailed` reverted to the old own-session-only lookup | **exit 1, 9 / 7** | S1 attribution; S1 "exactly one entry: receipt #20 …" (`canceledOnCompletedWrite` empty, pair `page|20->#20 responded`); S1 other gaps; S1 predicate false; S1 sensitivity; S3 attribution; S5 |
+| M2: page fallback removed from the shared helper (both handlers) | **exit 1, 7 / 9** | S1–S3 and S5 (the worker response also becomes an orphan) |
+| Restore, then control (after) | byte-identical (`317412cd…`), exit 0, 16 / 0 | — |
+
+**Summary schema v11.** `run.sh` gains step `[2c] Split-session worker cancellation regression (offline)` (log `02c-split-session-cancel.log`). Its exit code is printed and is part of `OVERALL`. `write-summary.mjs` takes it as an 8th argument, records `splitSessionCancelOffline` (status and check counts), and counts it in `overall`. Without this field, the tracked summary could say PASS while the new gate failed. This is the only schema change.
+
+| Check (clean commit `eb3769e6`, `run.sh` exit 0, `testedTreeDirty: false`) | Passed | Failed | Detail |
+|---|---:|---:|---|
+| Vendor integrity | 18 | 0 | unchanged |
+| Geo oracle | 38 | 0 | round-trip max `7.3065e-8 m`; Vincenty 30/80/120 m `3.9981e-7` / `4.4374e-7` / `3.3160e-7 m` |
+| Offline B24 attempt accounting | 31 | 0 | unchanged (C4, C7, replays and withholding) |
+| Offline split-session worker cancellation (new) | 16 | 0 | S1 flags receipt #20 (status 200, completed, `page|20`); mutation gate above |
+| Strict-CSP offline browser B01–B32 | 32 | 0 | 0 console errors, CSP violations, failed/non-loopback requests, header mismatches, audit setup failures, unanswered requests or skipped self-tests; 226 browser requests, 221 browser / 224 server-written responses checked, 225 receipts (completed 220, aborted 5), 26 worker targets |
+| Clean run: canceled on its own completed write | 0 instances | — | canceled 5 (own aborted write 3, before the server 2); after headers 2, both on their own aborted write |
+| B24 post-header sequential / concurrent | PASS | 0 | live A → #221 / #223 aborted (canceled-after-headers), B → #222 / #224 completed; withhold B names B's receipt; withhold A no false failure; completed-write cancellation controls 2/2 |
+| B24 original three scenarios | PASS | 0 | mixed duplicate A → #217 aborted, B → #218; concurrent / sequential same-URL A → none, B → #219 / #220 |
+| Staging shape | PASS | 0 problems | 27 Part 2 registrations PENDING; **DO NOT MERGE PART 1 ALONE** |
+
+**Browser: Microsoft Edge 158.0.4370.33 (Windows headless, Chromium-based), not Linux Chromium**, with ANGLE/SwiftShader WebGL2. It ran through the same owner-approved CDP relay wrapper (`edge-wrap.py`, copied byte-identical, SHA-256 `de3ef6ce…`, into `/home/jer/.ccf-orch/evidence/maplibre-part1-repair3-20261129/relay/`). The driver ran on Linux node `v26.13.1` (ELF) with `TMPDIR` set to a fresh scratch dir outside the repo. One browser run was made: the full `run.sh` gate from the clean fix commit, which regenerated `evidence/summary.json` (committed with this handoff). The new code is not on the browser path except for the shared lookup, and the clean run recorded no worker-session cancellation. So the live run shows no regression but does not exercise the split-session event itself. Only the offline test does. The wrapper log has no stop line this time: the driver's 3 s stop ended the wrapper before its own cleanup. Edge had exited (0 tagged Edge processes). The run's tagged profile `ccf-mlr1-edge-3387908-0011a0c6` (matched to the wrapper log tag) was left behind and the builder removed it. Afterwards there were zero `ccf-mlr1-edge-*` profiles, zero tagged Edge processes, zero driver/wrapper/server processes and no scratch dir. Protected listeners `:33767`, `:43649` and `:46593` had no listener before or after and were not touched.
+
+Skipped as instructed: .NET Core.Tests, Phase1Save.Tests, `build/2d-gate.sh`, `build/2d-gate/selftest.sh`, Unity. No actual Edge worker abort was induced; the split-session event is covered offline only, as in the review's replay.
+
+Evidence (outside the repo): `/home/jer/.ccf-orch/evidence/maplibre-part1-repair3-20261129/`.
+- Gate run: `run-20261129T064606Z/` (`02c-split-session-cancel.log`, `02b-b24-attempts.log`, `03-cdp-b01-b32.log`, `cdp-matrix-report.json`, `04-integration-staging.json`) and the full `run.sh` output in `10-run-sh.log`.
+- Mutation gate: `mutation/` (`mutation-summary.txt`, one log per mutant and control).
+- Pre-commit offline run: `offline/split-session-dirty.log`.
+- Pre/postflight: `00-preflight.log`, `20-postflight.log`. Relay and wrapper log: `relay/`.
+
+Reproduce (Linux node):
+
+```bash
+export PATH="$HOME/.local/share/vite-plus/bin:$PATH"
+cd Tools/MultiRackSitkaP1Lab
+node tests/maplibre-adapter/test-split-session-cancel.mjs    # SPLIT_SESSION_SUMMARY: 16 passed, 0 failed
+node tests/maplibre-adapter/test-b24-attempts.mjs            # B24_ATTEMPT_SUMMARY: 31 passed, 0 failed
+cd ../..
+CHROMIUM=<browser or wrapper> bash Tools/MultiRackSitkaP1Lab/tests/maplibre-adapter/run.sh <evidence-root>
+```
+
+| Role | Requested | Selected | Resolved | Executed |
+|---|---|---|---|---|
+| Repair builder (repair 3) | Claude Opus 5.5, `high` (coordinator packet) | T3 implementation sub-agent, provider `claudeAgent`, model `claude-opus-5-5` | `claude-opus-5-5` | Claude Opus 5.5 (`claude-opus-5-5`, Claude Code harness runtime). Effort as configured by the dispatching thread; no separate executed-effort attestation |
+
+Commit author: `Claude Opus 5.5 <noreply@anthropic.com>`. The builder has not reviewed its own work. Repair 3 has **not** been independently re-reviewed in this handoff.
 
 ## Delta-review repair 2 (2026-11-29): AC-3 completed-write cancellation fails B24
 
