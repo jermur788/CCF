@@ -24,7 +24,8 @@ internal sealed record MultiAreaUiModels(
     double LightCellM,
     double ShadeBufferM,
     IReadOnlyList<string> EvidenceLabels,
-    IReadOnlyList<string> LightUncertainties);
+    IReadOnlyList<string> LightUncertainties,
+    IReadOnlyDictionary<string, string> DeathCauseLabels);
 
 /// <summary>
 /// One tree's Stage 4 read-out. Prune eligibility is the engine's guard result for the next scheduled lift in the current
@@ -281,7 +282,7 @@ internal static class MultiAreaUiReadouts
     internal static MultiAreaUiModels Models(MultiAreaModelSelection models, LightModelMetadata light) => new(
         (int)models.Crown, (int)models.Adult, (int)models.Mortality, light.Version, light.Label, light.CalibratedPar,
         light.Caveat, Stage4Evidence.SyntheticStands, light.GridCellM, light.ShadeBufferM, Stage4Evidence.All,
-        light.Uncertainties);
+        light.Uncertainties, DeadwoodLifecycleText.CauseLabels);
 
     /// <param name="lifecycle">
     /// The woodland's reconciled standing-deadwood lifecycle, or null (Disabled): then no record carries a lifecycle and the

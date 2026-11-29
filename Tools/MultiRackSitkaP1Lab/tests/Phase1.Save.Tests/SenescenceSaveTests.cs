@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using SitkaP1.Core;
 using SitkaP1.Core.NaturalProcesses;
 using SitkaP1.Core.NaturalProcesses.Deadwood;
@@ -36,6 +37,10 @@ internal static class SenescenceSaveTests
 
     private static ForestMakerRecipe AgedWetValley(int startAgeYears) =>
         ForestMakerPresets.WetValleyBirchAlder064 with { PresetId = null, StartAgeYears = startAgeYears };
+
+    /// <summary>The Sitka + edge broadleaf preset without its canonical preset id, at a chosen start age and lower stocking.</summary>
+    private static ForestMakerRecipe AgedPrimary(int startAgeYears) =>
+        ForestMakerPresets.SitkaEdgeBroadleaves064 with { PresetId = null, StartAgeYears = startAgeYears, StemsPerHa = 600 };
 
     private static MultiAreaContinuation Open(ForestMakerRecipe recipe, SenescenceModelVersion senescence) =>
         ForestMakerGenerator.CreateSession(recipe, MultiAreaModelSelection.Phase2,
@@ -115,8 +120,39 @@ internal static class SenescenceSaveTests
             }
         });
 
-        T.Add("SEN-SAVE-03 an old-age record without the lineage marker is refused, and the message names the rule", () =>
+        T.Add("SEN-SAVE-03 the three inner-payload species are admitted by a real Save v3 decode", () =>
         {
+            // Old-age without the standing-deadwood lifecycle keeps the save's old-age records as plain Stage 4 records. The
+            // inner v2 payload carries Sitka spruce, Sessile oak and European beech; Scots pine and the native broadleaves travel
+            // in their own v3 blocks. This mutates the inner record to each of its three species, so the frozen v2 validator and
+            // the v3 decode are both exercised.
+            var session = ForestMakerGenerator.CreateSession(AgedPrimary(60), MultiAreaModelSelection.Phase2,
+                deadwoodModel: DeadwoodModelVersion.Disabled, senescenceModel: SenescenceModelVersion.OldAgeV1).Session;
+            for (int year = 0; year < 80 && OldAgeDeaths(session) == 0; year++) Advance(session);
+            T.True(OldAgeDeaths(session) > 0, "the live run produced an old-age record");
+            var (_, bytes) = session.CaptureSaveBytes(Fence(session), "three-species", 1);
+            string json = Mut.Text(bytes);
+            var match = Regex.Match(json,
+                "\\{\"deadwoodId\":\"(?<id>[^\"]+)\",\"treeId\":\"[^\"]+\",\"areaId\":\"[^\"]+\",\"speciesId\":\"(?<sp>[^\"]+)\"" +
+                ".*?\"cause\":\"old-age\"", RegexOptions.Singleline);
+            T.True(match.Success, "the save contains an old-age deadwood record");
+            string original = match.Value;
+            foreach (string species in new[]
+                     {
+                         SpeciesMoistureTable.SitkaSpruce, SpeciesMoistureTable.SessileOak, "beech",
+                     })
+            {
+                string token = original.Replace("\"speciesId\":\"" + match.Groups["sp"].Value + "\"",
+                    "\"speciesId\":\"" + species + "\"", StringComparison.Ordinal);
+                var decoded = SaveV3Codec.Decode(ResealV3(Mut.ReplaceFirst(json, original, token)));
+                T.True(decoded.Envelope.State.Stage4!.Deadwood.Any(record =>
+                        string.Equals(record.SpeciesId, species, StringComparison.Ordinal) &&
+                        string.Equals(record.Cause, SenescenceText.CauseOldAge, StringComparison.Ordinal)),
+                    species + " decodes as an old-age deadwood record");
+            }
+        });
+
+        T.Add("SEN-SAVE-04 an old-age record without the lineage marker is refused, and the message names the rule", () =>        {
             var session = Open(AgedWetValley(60), SenescenceModelVersion.OldAgeV1);
             for (int year = 0; year < 60 && OldAgeDeaths(session) == 0; year++) Advance(session);
             T.True(OldAgeDeaths(session) > 0, "the live run produced an old-age record");
@@ -126,7 +162,7 @@ internal static class SenescenceSaveTests
             T.RefusesRule("old-age", () => SaveV3Codec.Decode(ResealV3(withoutMarker)));
         });
 
-        T.Add("SEN-SAVE-04 an untouched woodland keeps the model off: no marker, no old-age record and no behaviour change", () =>
+        T.Add("SEN-SAVE-05 an untouched woodland keeps the model off: no marker, no old-age record and no behaviour change", () =>
         {
             var recipe = AgedWetValley(20);
             var plain = ForestMakerGenerator.CreateSession(recipe).Session;

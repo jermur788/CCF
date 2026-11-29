@@ -29,7 +29,12 @@ internal sealed record ScotsPineTreeView(string TreeId, string AreaId, string Sp
     bool IsScotsPine, bool? WithinGrowthDomain, double? PotentialDbhIncrementCm, double? SiteAdjustedDbhIncrementCm,
     string? GrowthNote, int? PruningLifts, double? PrunedHeightM, double? NextLiftTargetM, bool? TightEarlyStocking,
     string? TimberSortment, double? TimberPriceEurPerTonne, double? TimberVolumeM3, double? TimberGreenTonnes, double? TimberValueEur,
-    string? TimberReason, string Evidence);
+    string? TimberReason, string Evidence)
+{
+    /// <summary>True when the model's smooth late-life continuation is active for this tree (past the age window), so the page
+    /// shows <see cref="GrowthNote"/> instead of the in-window sentence. Computed by the engine; the page draws no growth maths.</summary>
+    public bool LateLifeContinuation { get; init; }
+}
 
 /// <summary>One active natural recruit as a map mark (engine and map coordinates).</summary>
 internal sealed record ScotsPineRecruitMark(string RecruitId, string AreaId, float XM, float ZM, double U, double V, int EstablishYear,
@@ -160,6 +165,7 @@ internal static class ScotsPineReadouts
         double? potential = null, adjusted = null, next = null, pruned = null, price = null, volume = null, tonnes = null, value = null;
         int? lifts = null;
         string? note = null, sortment = null, reason = null;
+        bool lateLife = false;
         if (isPine)
         {
             var area = root.Areas.First(a => a.AreaId == areaId);
@@ -171,9 +177,8 @@ internal static class ScotsPineReadouts
             inDomain = growth.IsWithinCalibrationDomain;
             potential = growth.PotentialDbhIncrementCm;
             adjusted = growth.SiteAdjustedDbhIncrementCm;
-            bool lateLife = senescenceModel != NaturalProcesses.Senescence.SenescenceModelVersion.Disabled &&
-                tree.AgeYears > NaturalProcesses.Senescence.LateLifeGrowth.CutoffAgeYears(ScotsPineLive.SpeciesId);
-            note = lateLife
+            lateLife = senescenceModel != NaturalProcesses.Senescence.SenescenceModelVersion.Disabled &&
+                tree.AgeYears > NaturalProcesses.Senescence.LateLifeGrowth.CutoffAgeYears(ScotsPineLive.SpeciesId);            note = lateLife
                 ? inDomain == true
                     ? "Mature tree beyond the calibration age window: diameter growth continues at a gently slowing rate (DBH +" +
                       adjusted!.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " cm this year)."
@@ -202,7 +207,8 @@ internal static class ScotsPineReadouts
         return new ScotsPineTreeView(tree.TreeId, areaId, species, moisture.ToString(), SiteMoistureLabels.ClassLabel(moisture),
             cell.Response.EstablishmentMultiplier, cell.Response.GrowthMultiplier, moisture == SiteMoistureClass.NeutralLegacy,
             SpeciesMoistureTable.HabitatProtectionCaution(moisture), isPine, inDomain, potential, adjusted, note, lifts, pruned, next, tight,
-            sortment, price, volume, tonnes, value, reason, isPine ? ScotsPineLive.Evidence : SiteMoistureLabels.Evidence);
+            sortment, price, volume, tonnes, value, reason, isPine ? ScotsPineLive.Evidence : SiteMoistureLabels.Evidence)
+        { LateLifeContinuation = lateLife };
     }
 }
 

@@ -282,6 +282,7 @@ internal sealed class SenescenceStep : IAnnualStep
             var oldAgeDeaths = result.Deaths.Select(death =>
                 new AnnualDeath(death.TreeId, year, death.Cause, SenescenceText.CauseOldAge)).ToArray();
             var after = WorkRules.Summarize(trees, progress.Areas[i].AreaHa);
+            var nowById = trees.ToDictionary(tree => tree.TreeId, StringComparer.Ordinal);
             var record = progress.Records[i];
             progress.Records[i] = record with
             {
@@ -295,6 +296,12 @@ internal sealed class SenescenceStep : IAnnualStep
                     {
                         After = after,
                         Deaths = Array.AsReadOnly(report.Deaths.Concat(oldAgeDeaths).ToArray()),
+                        // The audit rows keep the year's growth measurements, but a victim's own After row must show the death the
+                        // report now lists, or the report would disagree with its death list and the committed roster.
+                        Trees = Array.AsReadOnly(report.Trees.Select(row =>
+                            nowById.TryGetValue(row.Before.TreeId, out var afterTree) && !afterTree.IsLiving
+                                ? row with { After = afterTree }
+                                : row).ToArray()),
                     },
                 };
         }

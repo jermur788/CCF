@@ -115,11 +115,17 @@ internal static class SenescencePart2Tests
             }
         });
 
-        T.Add("SEN-P2-04 live old-age death: biological, never a Fell, zero timber, and a natural-death deadwood stem", () =>
+        T.Add("SEN-P2-04 live old-age death: biological, never a Fell, and a natural-death deadwood stem", () =>
         {
             var session = Open(AgedWetValley(60), SenescenceModelVersion.OldAgeV1);
-            for (int year = 0; year < 60 && OldAgeDeaths(session) == 0; year++) Advance(session);
+            MultiAreaAnnualResult? deathYear = null;
+            for (int year = 0; year < 60 && OldAgeDeaths(session) == 0; year++)
+            {
+                var step = session.Advance(Fence(session), consentToCancelWork: true);
+                if (OldAgeDeaths(session) > 0) deathYear = step.Annual;
+            }
             T.True(OldAgeDeaths(session) > 0, "an old pioneer cohort loses stems to old age inside 60 years");
+            T.True(deathYear is not null, "the death year's annual result is available");
 
             var snapshot = session.ReadCompositeUiSnapshot();
             var record = snapshot.Readout.Areas.SelectMany(area => area.Canopy.FallenDeadwood)
@@ -135,14 +141,26 @@ internal static class SenescencePart2Tests
             T.True(record.Life is { EntryKind: DeadwoodEntryKind.NaturalDeath, Posture: DeadwoodPosture.Standing },
                 "the death starts as a standing natural-death snag");
 
-            // The recorded History read-out carries the old-age count and tree IDs, and the plain wording is engine-owned.
-            var deathYear = record.DeathYear;
-            var detail = session.ReadHistoryYear(deathYear);
+            // The annual report must agree with its own death list: the victim's audit row shows the death, while the year's
+            // growth measurements are preserved.
+            var report = deathYear!.Areas.Select(area => area.Report).First(r =>
+                r is not null && r.Deaths.Any(d => string.Equals(d.Cause, SenescenceText.CauseOldAge, StringComparison.Ordinal)))!;
+            var audit = report.Trees.Single(row => string.Equals(row.Before.TreeId, record.TreeId, StringComparison.Ordinal));
+            T.True(audit.After.Death is not null && string.Equals(audit.After.Death.Cause, SenescenceText.CauseOldAge, StringComparison.Ordinal),
+                "the report's audit row carries the old-age death");
+            T.Eq(report.After.LivingCount, report.Trees.Count(row => row.After.IsLiving), "the report's stand and audit agree");
+
+            // The plain wording is Core-owned and must not depend on the standing-deadwood lifecycle being enabled.
+            T.Eq("Died of old age", snapshot.Readout.Models.DeathCauseLabels[SenescenceText.CauseOldAge], "plain player wording");
+            T.Eq("Died of old age", DeadwoodLifecycleText.CauseLabels[SenescenceText.CauseOldAge], "same wording in the Habitat lens");
+
+            // The recorded History read-out carries the old-age count and tree IDs.
+            var deathCalendarYear = record.DeathYear;
+            var detail = session.ReadHistoryYear(deathCalendarYear);
             var outcome = detail.AnnualRecordEndingInYear!;
             var oldAge = outcome.Areas.SelectMany(area => area.OldAgeDeathTreeIds ?? Array.Empty<string>()).ToArray();
             T.True(outcome.Areas.Sum(area => area.OldAgeDeathCount) > 0, "History records the old-age death count");
             T.True(oldAge.Contains(record.TreeId, StringComparer.Ordinal), "History names the old-age tree");
-            T.Eq("Died of old age", DeadwoodLifecycleText.CauseLabels[SenescenceText.CauseOldAge], "plain player wording");
             foreach (string banned in new[] { "[C]", "[E]", "[I]", "[T]", "calibration" })
                 T.True(!SenescenceText.PlayerCauseOldAge.Contains(banned, StringComparison.OrdinalIgnoreCase),
                     "old-age wording has no '" + banned + "'");
@@ -195,6 +213,7 @@ internal static class SenescencePart2Tests
             var detail = session.ReadScotsPineTree(Fence(session), livingPine.AreaId, livingPine.tree!.TreeId);
             T.True(detail.WithinGrowthDomain == true && detail.SiteAdjustedDbhIncrementCm > 0,
                 "the tree keeps growing beyond the age window");
+            T.True(detail.LateLifeContinuation, "the read-out marks this as the late-life continuation");
             T.True(detail.GrowthNote!.Contains("beyond the calibration age window", StringComparison.Ordinal),
                 "the note says the tree is past the age window");
             T.True(detail.GrowthNote.Contains("continues", StringComparison.Ordinal), "the note says growth continues");

@@ -15,6 +15,19 @@ GITHUB HANDOFF PATH: Docs/Handoffs/MultiRack-Simulation-20261116/senescence-late
 **State:** implemented on an isolated feature branch; **not merged** to `integration/2d-sim` or `main`.
 The protected `main` branch was not touched. This branch does not edit the strategic roadmap or `Docs/Project/**`.
 
+## Repair cycle 1 (independent review `NEEDS CHANGES`)
+
+A fresh read-only Codex GPT-6.1 Sol review of `c1b952e` returned **NEEDS CHANGES** with three P2 findings; all three are fixed on top of the original candidate, which was not amended. The review's build check confirmed both test projects compile with 0 warnings/0 errors against a hash-pinned external `.p0ref`; it did not run the test executables.
+
+| Finding | Resolution |
+| --- | --- |
+| Late-life growth made `WithinGrowthDomain`/`WithinTeachingDomain` true, so the inspector showed “Inside the domain/window” and hid the late-life note (`ScotsPineReadout.cs`, `BirchAlderReadout.cs`, `inspector.js`). | The view now carries an engine-computed `LateLifeContinuation` flag. `inspector.js` shows `GrowthNote` when that flag is set, before the domain/window branch, in the tree inspector and both lens slot summaries. SEN-P2-07 asserts the flag. |
+| The annual report listed old-age victims in `Deaths` but left them alive in `report.Trees[].After` (`AnnualPipeline.cs`). | `SenescenceStep` now updates each victim's audit row `After` to the dead tree while preserving the year's growth measurements. SEN-P2-04 asserts the row death, the death list and the stand all agree. |
+| Plain “Died of old age” wording depended on the separate standing-deadwood lifecycle (`inspector.js`). | `MultiAreaUiModels` now carries Core's `DeathCauseLabels`, so the inspector resolves the cause from the session models first and only then from the deadwood lifecycle. SEN-P2-04 asserts the model vocabulary directly. |
+| Coverage note: `SEN-SAVE-02` did not call a save codec. | Added `SEN-SAVE-03`, which decodes a real Save v3 file with the inner-payload old-age record mutated to each of its three species (Sitka spruce, Sessile oak, and the payload's `beech` id). Scots pine and the native broadleaves travel in their own v3 blocks; `SEN-SAVE-01` round-trips real birch/alder old-age records and `SEN-SAVE-02` exercises the same six-species replay path the block restore uses. |
+
+The repair changes only `src/Core/MultiArea/**` and `src/Ui/multi/**` plus the two test files. No new production file was added.
+
 ## Outcome
 
 Part 1's isolated senescence engine and late-life growth continuation are now wired into the live annual loop, Save v3 lineage, and the History / Habitat / inspection read-outs, behind an explicit `SenescenceModelVersion` gate that is **Disabled on every existing session, every Version 2 save and every frozen baseline**.
@@ -63,7 +76,7 @@ Part 1's isolated senescence engine and late-life growth continuation are now wi
   - token and save-header lineage composition;
   - Save v3 restore reads the model from the lineage;
   - Save v2 restore refuses a session or file that records the model (`SaveCannotRepresentSenescence`).
-- Six-species support uses the existing `DeadwoodHazard.SupportedSpecies` / `SpeciesMoistureTable.SpeciesIds` vocabulary. No new save block is needed: the model lives in the header lineage and the deaths live in the existing Stage 4 deadwood records and `standingDeadwood` lifecycle.
+- Six-species support uses the existing `DeadwoodHazard.SupportedSpecies` / `SpeciesMoistureTable.SpeciesIds` vocabulary. No new save block is needed: the model lives in the header lineage and the deaths live in the existing Stage 4 deadwood records and `standingDeadwood` lifecycle. Sitka spruce, Sessile oak and the inner `beech` id travel in the v2 payload; Scots pine and the two native broadleaves travel in their existing `scotsPine` / `birchAlder` v3 blocks, exactly as their living trees already do.
 
 ### Screen, History and Habitat read-outs
 
@@ -111,19 +124,20 @@ New Core cases (`SenescencePart2Tests`):
 | SEN-P2-01 | old-age stream is the Part 1 prefix, registered once, prefix-free |
 | SEN-P2-02 | Disabled draws nothing; 20 live years are bit-identical with the model off or on; lineage marker only when on |
 | SEN-P2-03 | pine/alder/birch continue past 60/70 through the live evaluators; in-window bits unchanged; Sitka/oak/beech refused |
-| SEN-P2-04 | a real live old-age death is biological, never a Fell, and starts a standing natural-death snag; History count/IDs and plain wording |
+| SEN-P2-04 | a real live old-age death is biological, never a Fell, starts a standing natural-death snag, keeps the annual report's death list and audit/stand in agreement; History count/IDs and plain wording |
 | SEN-P2-05 | all six species pass the live old-age death entry rules as standing natural-death stems |
 | SEN-P2-06 | `CreateSession` follows the standing-deadwood opt-in; an explicit Disabled overrides it |
-| SEN-P2-07 | the inspector read-out reports the model's smooth late-life increment in plain words |
+| SEN-P2-07 | the inspector read-out reports the model's smooth late-life increment and the `LateLifeContinuation` flag in plain words |
 
 New Save v3 cases (`SenescenceSaveTests`):
 
 | Case | Covers |
 | --- | --- |
 | SEN-SAVE-01 | lineage marker, a real old-age death, its species and deadwood record round-trip through Save v3 and re-save byte-identically |
-| SEN-SAVE-02 | all six species are admitted by the Save v3 deadwood replay |
-| SEN-SAVE-03 | an old-age record without the lineage marker is refused with a message naming the rule |
-| SEN-SAVE-04 | an untouched woodland keeps the model off: no marker, no old-age record, no behaviour change |
+| SEN-SAVE-02 | all six species are admitted by the Save v3 deadwood replay path |
+| SEN-SAVE-03 | a real Save v3 file decodes with the inner-payload old-age record as each of Sitka spruce, Sessile oak and beech |
+| SEN-SAVE-04 | an old-age record without the lineage marker is refused with a message naming the rule |
+| SEN-SAVE-05 | an untouched woodland keeps the model off: no marker, no old-age record, no behaviour change |
 
 ## Verification run
 
@@ -134,7 +148,7 @@ Environment: pinned .NET SDK **8.0.134** (satisfies `global.json` 8.0.133/latest
 | Core build | `dotnet build tests/Core.Tests/SitkaP1.Core.Tests.csproj -c Release` | **0 warnings, 0 errors** |
 | Core tests | `dotnet run --project tests/Core.Tests ...` | **355/355 passed, 0 failed** |
 | Save build | `dotnet build tests/Phase1.Save.Tests/Phase1Save.Tests.csproj -c Release` | **0 warnings, 0 errors** |
-| Save tests | `dotnet run --project tests/Phase1.Save.Tests ...` | **98/98 passed, 0 failed** |
+| Save tests | `dotnet run --project tests/Phase1.Save.Tests ...` | **99/99 passed, 0 failed** |
 | Part 1 senescence gate | `dotnet run --project tests/Core/Senescence/SitkaP1.Senescence.Tests.csproj -c Release` | **42/42 passed, 0 failed**, digest `313e0f5a795bd7774752affb673927cc875bc6d89b9b988ddaadf3efa4e4bbb6` unchanged |
 | UI host build | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | **0 warnings, 0 errors** |
 | Frozen anchors | `build/2d-gate/frozen-anchors.json` verified against the Core log | **9/9 frozen SHA-256 anchors verified, 0 drift** |
@@ -143,7 +157,7 @@ Environment: pinned .NET SDK **8.0.134** (satisfies `global.json` 8.0.133/latest
 Baseline comparison:
 
 - Core tests before any change: **348/348**. After: **355/355** (the seven new SEN-P2 cases).
-- Save tests before any change: **94/94**. After: **98/98** (the four new SEN-SAVE cases).
+- Save tests before any change: **94/94**. After: **99/99** (the five new SEN-SAVE cases).
 - Frozen anchors 1–9: unchanged, including the model 0 single-area and MA-1 two-area fingerprints and the MA-1-MIXED 30-year fingerprint.
 
 **Browser render check: NOT RUN.** Native Chromium is not installed in this environment (`/usr/bin/chromium` absent), so no CDP screen sweep could be performed. The touched UI was checked by the UI host build, `node --check`, and the Core read-out/history tests that feed it. A real browser pass remains for the integrator or a Chromium-equipped lane.
