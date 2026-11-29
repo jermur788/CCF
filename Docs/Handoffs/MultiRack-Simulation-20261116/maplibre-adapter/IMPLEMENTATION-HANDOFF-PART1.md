@@ -9,7 +9,9 @@ Worker: Claude Opus 5.5 (claude-opus-5-5), effort as configured by the dispatchi
 Branch: feat/multi-2d-maplibre-adapter-v1   (review copy: review/multi-2d-maplibre-adapter-v1)
 Base: b2006767cbe70fa2c822497470908251a0fd6ffd (origin/integration/2d-sim, Scots Pine Part 2 merged green)
 Context: origin/main = bdeb6a324acaf4129c10fb0846faac8b64974360 (untouched)
-Code under test (delta-review repair 1): fa5d947c5ea0d5f65cab92adbe9e8d12bd45de8e (fix(2d-sim): B24 post-header cancellation attribution, on top of a57505e8861f83b72f79367df9ead468e2c6c724)
+Code under test (delta-review repair 2): fa6ea8271bd04ba4aea281e6bf903683902d8c0a (fix(2d-sim): B24 fails a cancellation on its own completed write (AC-3), on top of aac275f3dd57f68437fd1324238a52ea9c7ac428)
+  Delta re-review of aac275f3 (repair 1): review/multi-2d-maplibre-adapter-v1 @ 3a7935a64c5b96df363ac368894aad9ac5e83376, SOL-DELTA-REVIEW-R1-PART1-20261128.md (NEEDS CHANGES, 1 blocking G3: AC-3 completed-write cancellation passed B24)
+  Delta-review repair 1 code: fa5d947c5ea0d5f65cab92adbe9e8d12bd45de8e (fix(2d-sim): B24 post-header cancellation attribution, on top of a57505e8861f83b72f79367df9ead468e2c6c724)
   Delta review of a57505e8: review/multi-2d-maplibre-adapter-v1 @ 1316908b24b97414e719c736be291c3141009960, SOL-DELTA-REVIEW-PART1-20261128.md (NEEDS CHANGES, 1 blocking G3: B24 after-headers cancellation)
   Repair cycle 7 code: 63e405a77a5462860c12ee4f5bbb49e6704b2b34 (fix(2d-sim): repair cycle 7, on top of bec2f5145bfe4dd5b53feeff88367cee7aaef4a4)
   Repair cycle 6 code: 223932ccb07a7f588c664cb827304989790bb479 (sixth review: NEEDS CHANGES, 2 blocking: B24 completed-200 claim; gate staging)
@@ -19,8 +21,10 @@ Code under test (delta-review repair 1): fa5d947c5ea0d5f65cab92adbe9e8d12bd45de8
   Repair cycle 2 code: ce7732a93d01ebd1fb37167591ca787d7000a225 (third review: NEEDS CHANGES, 2 blocking + 1 non-blocking)
   Repair cycle 1 code: e4b33fc1066a83d4eb2b03c7afccd268dbad4021 (delta re-review: REQUEST CHANGES, 2 blocking + 2 non-blocking + 1 nit)
   Original Part 1 code: b6cb1461fc28470cff064f55aad8934d71c8080a (reviewed by GPT-6.2 Sol: REQUEST CHANGES)
-HEAD: the commit that updates this file (docs + evidence summary only; no code change after fa5d947c)
+HEAD: the commit that updates this file (docs + evidence summary only; no code change after fa6ea827)
 GITHUB HANDOFF PATH: https://github.com/jermur788/CCF/blob/feat/multi-2d-maplibre-adapter-v1/Docs/Handoffs/MultiRack-Simulation-20261116/maplibre-adapter/IMPLEMENTATION-HANDOFF-PART1.md
+DURABLE EVIDENCE (delta-review repair 2, host DESKTOP-DL1BQI7): /home/jer/.ccf-orch/evidence/maplibre-part1-r2-20261129/run-20261129T052857Z/
+  (pre-commit run, old-reconciler sensitivity log and Edge CDP relay: /home/jer/.ccf-orch/evidence/maplibre-part1-r2-20261129/)
 DURABLE EVIDENCE (delta-review repair 1, host DESKTOP-DL1BQI7): /home/jer/.ccf-orch/evidence/maplibre-part1-r1-20261128/run-20261128T225520Z/
   (repair tooling, Edge CDP relay, mutant and sensitivity logs: /home/jer/.ccf-orch/evidence/maplibre-part1-r1-20261128/repair1-tools/)
 DURABLE EVIDENCE (repair cycle 7): /media/jer/Files/CCF/Verification/Multi2DMapLibreAdapterPart1-20261128/run-20261128T180546Z/
@@ -31,7 +35,58 @@ DURABLE EVIDENCE (repair cycle 7): /media/jer/Files/CCF/Verification/Multi2DMapL
    original Part 1 run: run-20261128T120314Z/)
 ```
 
-**State (D-030): IMPLEMENTED ON TASK BRANCH; REPAIRED AFTER DELTA REVIEW, AWAITING INDEPENDENT DELTA RE-REVIEW.** The owner later authorised one independent delta review of `a57505e8`. It returned **NEEDS CHANGES**, with one blocking G3 finding: B24 credited a request canceled after its 200 headers with another request's completed receipt. Delta-review repair 1 (`fa5d947c`) fixes that finding. That repair has **not** been independently re-reviewed in this handoff. NOT merged to integration/2d-sim or main. Not wired into `/multi`. Part 2 remains **QUEUED**. **Part 1 is NOT mergeable alone**: the live `/multi` module-graph gate needs Part 2's routes, embedded resources and `main.js` import edge in the same integration change (see "Integration staging").
+**State (D-030): IMPLEMENTED ON TASK BRANCH; REPAIRED AFTER DELTA RE-REVIEW, AWAITING INDEPENDENT DELTA RE-REVIEW.** The owner later authorised one independent delta review of `a57505e8`. It returned **NEEDS CHANGES**, with one blocking G3 finding: B24 credited a request canceled after its 200 headers with another request's completed receipt. Delta-review repair 1 (`fa5d947c`) fixed that. Its independent delta re-review (`3a7935a6`) returned **NEEDS CHANGES**, with one blocking G3 finding: a cancellation on its own completed write passed B24, contrary to AC-3. Delta-review repair 2 (`fa6ea827`) fixes that finding. Repair 2 has **not** been independently re-reviewed in this handoff. NOT merged to integration/2d-sim or main. Not wired into `/multi`. Part 2 remains **QUEUED**. **Part 1 is NOT mergeable alone**: the live `/multi` module-graph gate needs Part 2's routes, embedded resources and `main.js` import edge in the same integration change (see "Integration staging").
+
+## Delta-review repair 2 (2026-11-29): AC-3 completed-write cancellation fails B24
+
+The authorised scope was a surgical repair of the one blocking finding of the independent delta re-review of repair 1 (`review/multi-2d-maplibre-adapter-v1` @ `3a7935a64c5b96df363ac368894aad9ac5e83376`, `SOL-DELTA-REVIEW-R1-PART1-20261128.md`, **NEEDS CHANGES**). Fix commit: [`fa6ea8271bd04ba4aea281e6bf903683902d8c0a`](https://github.com/jermur788/CCF/commit/fa6ea8271bd04ba4aea281e6bf903683902d8c0a). It changes 3 files, all under `Tools/MultiRackSitkaP1Lab/tests/maplibre-adapter/`: `drive-maplibre-cdp.mjs`, `test-b24-attempts.mjs` and `write-summary.mjs`. Adapter source (`src/Ui/multi/map/maplibre/**`), vendor files, specs and the four locked owner defaults are byte-identical to `aac275f3`. B01–B32 semantics are unchanged apart from the B24 predicate.
+
+**Finding (G3, blocking).** Approved AC-3 says a completed write that the browser then abandoned is a deliberate failure. A real run that hits that race must fail loudly. Repair 1 instead did this with a request canceled after its 200 headers on its **own completed** receipt:
+- paired it with that receipt;
+- counted it in `canceledAfterHeadersOnCompleted`;
+- left that counter out of the whole-run B24 condition, so it was diagnostic only.
+
+Offline C4 asserted zero gaps for this case. The reviewer replayed the real sequential trace with A's receipt #221 changed to a completed 200. The result was a completed pair, `canceledAfterHeadersOnCompleted=1` and zero gaps, so B24 would have passed.
+
+**Fix.**
+- **New failure gap.** `reconcileAttempts` returns `canceledOnCompletedWrite[]`. Each entry is a request canceled after headers whose own receipt has outcome `completed`. It records key, session, requestId, receipt seq, status, outcome and reason, in the same shape as the other gap lists.
+- **Pairing unchanged.** Exact receipt identity (`X-CCF-Receipt-Seq`), exclusivity, status/timing validation and the before-headers rule are unchanged from repair 1. The request still pairs with its own receipt, so that receipt is not also reported as a missing completed write. A request can never take another request's write.
+- **Whole-run condition.** B24's accounting is now `accountingClean(recon)`: no completed write without its own browser response, no browser response without its own write, no pending receipt, and **no canceled-on-completed-write**. Any instance fails B24. The B24 detail names it as `canceled-after-headers-on-its-own-COMPLETED-write (AC-3 failure)=N [...]` with seq, status and outcome. `CDP_MATRIX_SUMMARY` prints `canceled_on_completed_write=N`. The report lists `attemptAccounting.canceledOnCompletedWrite`.
+- **In-run self-test 9 (browser, synthetic mutation of the captured trace).** This runs for both real post-header scenarios. It replays the run's own records with only A's receipt changed to a completed 200 whose `finishedAt` is just before A's server-side close. The test must find exactly one `canceledOnCompletedWrite` entry naming A's session/requestId and receipt (status 200, completed). The exact A/B pairs must be kept, the other gaps must be zero and `accountingClean` must be false. Both controls are required (`completed-write cancellation controls ok=2/2`). The test checks `accountingClean` itself, so deleting the new term from the predicate turns both controls NOT DETECTED and B24 fails. The real browser scenarios are untouched.
+- **Offline regression** (`test-b24-attempts.mjs`, now 31 checks; gaps now include the completed-write cancellation):
+  - **C4 (changed):** A canceled after headers on its own completed #31 **fails** with 1 gap naming `A4 -> #31 200 completed`. Exact identity is kept (A→#31, B→#32, repair-1 gaps 0). Withholding B also reports #32 missing, and A's failure remains.
+  - **C7 (new), sequential and concurrent:** the re-review's replay of the C1/C2 traces with only A's own receipt changed to a completed 200 just before cancellation. B24 accounting fails, naming A's receipt (#1 / #11, status 200, completed). The check confirms the repair-1 predicate saw 0 gaps here, so only the new gap catches it. Exact pairs are kept. Withholding B reports B's completed receipt as well.
+  - **Unchanged and still passing:** C1/C2 (A claims only its own ABORTED receipt; withhold B fails naming B's completed receipt; withhold A does not fail), C3, C5 and C6.
+- **Summary schema v10.** `write-summary.mjs` records `attemptAccounting.canceledOnOwnCompletedWrite`.
+
+The repair-1 sentence "a post-header cancellation may pair with its own aborted write or its own completed write …, and both cases are counted" is superseded. The completed case is still paired but now **fails**.
+
+| Check (clean commit `fa6ea827`, `run.sh` exit 0, `testedTreeDirty: false`) | Passed | Failed | Detail |
+|---|---:|---:|---|
+| Vendor integrity | 18 | 0 | unchanged |
+| Geo oracle | 38 | 0 | round-trip max `7.3065e-8 m`; Vincenty 30/80/120 m `3.9981e-7` / `4.4374e-7` / `3.3160e-7 m` |
+| Offline B24 attempt accounting | 31 | 0 | C4 changed (3 checks), C7 new (6 checks). Against the repair-1 `aac275f3` reconciler, the same file gives **25 passed / 6 failed**, and the 6 failures are exactly the new completed-write assertions |
+| Strict-CSP offline browser B01–B32 | 32 | 0 | 0 console errors, CSP violations, failed/non-loopback requests, audit setup failures, unanswered requests or skipped self-tests; 221 browser / 224 server-written responses, 225 receipts, 26 worker targets |
+| Clean run: canceled on its own completed write | 0 instances | — | canceled 5 (own aborted write 3, before the server 2); after headers 2, both on their own aborted write, 0 on a completed write |
+| B24 post-header sequential | PASS | 0 | live: A → #221 aborted (canceled-after-headers), B → #222 completed; withhold B → names #222 completed; withhold A → no false failure |
+| B24 post-header concurrent | PASS | 0 | live: A → #223 aborted (canceled-after-headers), B → #224 completed; withhold B → names #224; withhold A → no false failure |
+| Completed-write cancellation control (negative, in-run) | 2/2 flagged | — | replay with A's #221 as a completed 200 → fails naming #221 status 200 completed; with A's #223 → fails naming #223; repair 1 would have reported zero gaps for both |
+| B24 original three scenarios | PASS | 0 | mixed duplicate A → #217 aborted, B → #218; concurrent/sequential same-URL A → none, B → #219 / #220 |
+| Staging shape | PASS | 0 problems | 27 Part 2 registrations PENDING; **DO NOT MERGE PART 1 ALONE** |
+
+**Browser: Microsoft Edge 158.0.4370.33 (Windows headless, Chromium-based), not Linux Chromium.** The host has no Linux Chromium. The browser ran through the same owner-approved CDP relay wrapper as repair 1 (`edge-wrap.py`, copied byte-identical into `/home/jer/.ccf-orch/evidence/maplibre-part1-r2-20261129/relay/`), with ANGLE/SwiftShader WebGL2. The driver ran on Linux node `v26.13.1` with `TMPDIR` set to a fresh scratch dir outside the repo. Two browser runs were made, both 32/32 with zero canceled-on-completed-write. The first ran on the pre-commit working tree, whose bytes equal the fix commit. The second was the full `run.sh` gate from the clean fix commit, which regenerated `evidence/summary.json` (committed with this handoff). Both wrapper runs logged `profile_removed=True`. Afterwards there were zero `ccf-mlr1-edge-*` profiles, zero tagged Edge processes, zero driver/wrapper/server processes and an empty scratch dir. Protected listeners `:33767`, `:43649` and `:46593` had no listener before or after and were not touched.
+
+Skipped as instructed: .NET Core.Tests, Phase1Save.Tests, `build/2d-gate.sh`, `build/2d-gate/selftest.sh`, Unity.
+
+Evidence (outside the repo): `/home/jer/.ccf-orch/evidence/maplibre-part1-r2-20261129/`. Gate run: `run-20261129T052857Z/` (`03-cdp-b01-b32.log`, `cdp-matrix-report.json`, `02b-b24-attempts.log`). Pre-commit run: `00-environment.log`, `01-vendor.log`, `02-geo.log`, `02b-b24-attempts.log`, `03-browser.log`, `browser/`. Old-reconciler sensitivity: `02c-b24-attempts-vs-old-reconciler.log`. Relay and wrapper logs: `relay/`.
+
+Reproduce: `CHROMIUM=<browser or wrapper> bash Tools/MultiRackSitkaP1Lab/tests/maplibre-adapter/run.sh <evidence-root>`. The offline test alone: `node Tools/MultiRackSitkaP1Lab/tests/maplibre-adapter/test-b24-attempts.mjs`. Use Linux node.
+
+| Role | Requested | Selected | Resolved | Executed |
+|---|---|---|---|---|
+| Repair builder (repair 2) | Claude Opus 5.5, `high` (coordinator packet) | T3 implementation sub-agent, provider `claudeAgent`, model `claude-opus-5-5` | `claude-opus-5-5` | Claude Opus 5.5 (`claude-opus-5-5`, Claude Code harness runtime). Effort as configured by the dispatching thread; no separate executed-effort attestation |
+
+Commit author: `Claude Opus 5.5 <noreply@anthropic.com>`. The builder has not reviewed its own work. Repair 2 has **not** been independently re-reviewed in this handoff.
 
 ## Delta-review repair 1 (2026-11-28): B24 post-header cancellation attribution
 
@@ -49,7 +104,7 @@ The authorised scope was bounded repair cycle 1 after the independent delta revi
   - the receipt's status differs;
   - the receipt was received before the request was sent.
 
-  The reconciler never chooses among same-URL receipts for such a request. A post-header cancellation may pair with its own aborted write or its own completed write (if the server had flushed the whole body), and both cases are counted.
+  The reconciler never chooses among same-URL receipts for such a request. A post-header cancellation may pair with its own aborted write or its own completed write (if the server had flushed the whole body), and both cases are counted. *(Superseded by delta-review repair 2: the completed case is still paired but now fails B24, per AC-3.)*
 - **Kept unchanged.** A cancellation before headers still claims only an unpaired server-observed aborted write, never a completed one. An unpaired completed write fails. An unpaired aborted write is counted as allowed.
 - **New output.** The reconciler now returns `pairs[]` (session, requestId, seq), so callers can check attribution. The tally adds `canceledAfterHeaders`, `…OnAborted` and `…OnCompleted`.
 - **Regression scenarios in the real browser.** B24 gains scenarios 4 and 5 on `/fixtures/headers-then-cancel.txt`. The server sends 200 headers plus one chunk for the first receipt of each exact target and holds the body open. The page reads the chunk and cancels A.
