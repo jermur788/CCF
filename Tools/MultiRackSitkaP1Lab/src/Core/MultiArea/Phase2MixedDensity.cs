@@ -38,7 +38,8 @@ internal static class Phase2MixedDensity
     public static (AnnualReport Report, AnnualState Next, Phase2DensityRecord Record) StepRack(string areaId, AnnualState state,
         int simulationSeed, float areaHa, AnnualTree[] woodland, Func<string, int> pruningLiftsOf, Stage4Options options,
         Func<string, Phase2Species?> broadleafOf, ScotsPineRackContext? scotsPine = null, BirchAlderRackContext? birchAlder = null,
-        SiteMoistureField? siteMoisture = null)
+        SiteMoistureField? siteMoisture = null,
+        NaturalProcesses.Senescence.SenescenceModelVersion senescenceModel = NaturalProcesses.Senescence.SenescenceModelVersion.Disabled)
     {
         bool hasPine = scotsPine is not null && state.Trees.Any(tree => tree.IsLiving && scotsPine.IsPine(tree.TreeId));
         bool hasNative = birchAlder is not null && state.Trees.Any(tree => tree.IsLiving && birchAlder.IsNative(tree.TreeId));
@@ -52,7 +53,7 @@ internal static class Phase2MixedDensity
             return (pureReport, pureNext, PureRecord(areaId, pureReport));
         }
         var report = CalculateMixed(areaId, state, simulationSeed, areaHa, woodland, pruningLiftsOf, options, broadleafOf, scotsPine,
-            birchAlder, siteMoisture, out var record);
+            birchAlder, siteMoisture, senescenceModel, out var record);
         var next = new AnnualState(report.YearAfter, Array.AsReadOnly(report.Trees.Select(row => row.After).ToArray()));
         return (report, next, record);
     }
@@ -67,7 +68,8 @@ internal static class Phase2MixedDensity
 
     private static AnnualReport CalculateMixed(string areaId, AnnualState state, int simulationSeed, float areaHa, AnnualTree[] woodland,
         Func<string, int> pruningLiftsOf, Stage4Options options, Func<string, Phase2Species?> broadleafOf, ScotsPineRackContext? scotsPine,
-        BirchAlderRackContext? birchAlder, SiteMoistureField? siteMoisture, out Phase2DensityRecord record)
+        BirchAlderRackContext? birchAlder, SiteMoistureField? siteMoisture,
+        NaturalProcesses.Senescence.SenescenceModelVersion senescenceModel, out Phase2DensityRecord record)
     {
         int year = checked(state.EcologicalYear + 1);
         var before = state.Trees.Where(tree => tree.IsLiving).OrderBy(tree => tree.TreeId, StringComparer.Ordinal).ToArray();
@@ -86,10 +88,10 @@ internal static class Phase2MixedDensity
             float woodlandCi = AnnualRules.Competition(tree, woodland).Ci;
             if (pine[i])
                 return ScotsPineAdult.Grow(tree, woodlandCi, rackStand!, topHeight, scotsPine!.Field, options, pruningLiftsOf(tree.TreeId),
-                    scotsPine.Tally);
+                    scotsPine.Tally, senescenceModel);
             if (nativeIds[i] is string nativeId)
                 return BirchAlderAdult.Grow(tree, nativeId, woodlandCi, rackStand!, topHeight, birchAlder!.Field, options,
-                    pruningLiftsOf(tree.TreeId), birchAlder.TallyFor(nativeId));
+                    pruningLiftsOf(tree.TreeId), birchAlder.TallyFor(nativeId), senescenceModel);
             float site = options.SiteAt(tree);
             if (siteMoisture is { IsNeutral: false })
                 site *= siteMoisture.GrowthMultiplier(species[i]?.SpeciesId ?? Phase2Species.SitkaId, tree.XM, tree.ZM);

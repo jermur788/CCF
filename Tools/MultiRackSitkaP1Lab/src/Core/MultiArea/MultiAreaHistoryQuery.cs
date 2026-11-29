@@ -228,7 +228,9 @@ internal sealed record HistoryAreaAnnualOutcome(
     double? MeanBramble,
     double? MeanBracken,
     double? MeanRegenStepLightIndex,
-    IReadOnlyList<HistoryAreaNaturalRegenOutcome> NaturalRegeneration);
+    IReadOnlyList<HistoryAreaNaturalRegenOutcome> NaturalRegeneration,
+    int OldAgeDeathCount = 0,
+    IReadOnlyList<string>? OldAgeDeathTreeIds = null);
 
 /// <summary>
 /// Species-only whole-woodland planted-juvenile annual account from <see cref="Phase2PlantedAccount"/>.
@@ -765,6 +767,9 @@ internal static class MultiAreaHistoryQuery
                 }
             }
 
+            var oldAgeDeaths = areaYear.NaturalDeaths
+                .Where(d => string.Equals(d.Cause, NaturalProcesses.Senescence.SenescenceText.CauseOldAge, StringComparison.Ordinal))
+                .Select(d => d.TreeId).OrderBy(id => id, StringComparer.Ordinal).ToArray();
             areaOutcomes[i] = new HistoryAreaAnnualOutcome(
                 areaYear.AreaId,
                 areaYear.Before,
@@ -776,7 +781,9 @@ internal static class MultiAreaHistoryQuery
                 s5Area?.MeanBramble,
                 s5Area?.MeanBracken,
                 s5Area?.MeanLight,
-                Array.AsReadOnly(naturalRegen.ToArray()));
+                Array.AsReadOnly(naturalRegen.ToArray()),
+                oldAgeDeaths.Length,
+                Array.AsReadOnly(oldAgeDeaths));
         }
 
         var plantedAccounts = phase2Year is null

@@ -422,16 +422,22 @@ import { showPane } from './work-plan.js';
       outParts.push(el('p', { class: 'small-note' }, 'Annual revision ' + out.annualRevisionAfter + ' · work revision ' + out.workRevision +
         (out.cancelledUnexecutedWork ? ' · unexecuted work cancelled by consent at zero Fell.' : '.')));
       outParts.push(table('Observed ecological outcome (Year ' + out.yearBefore + ' → Year ' + out.yearAfter + ')',
-        ['Area', 'Living stems', 'Basal area (m²/ha)', 'Natural deaths', 'Mean bramble / bracken / light'],
+        ['Area', 'Living stems', 'Basal area (m²/ha)', 'Natural deaths', 'Old-age deaths', 'Mean bramble / bracken / light'],
         (out.areas || []).map((a) => [
           areaShort(a.areaId),
           a.before.livingCount + ' → ' + a.after.livingCount,
           fixed(a.before.basalAreaM2PerHa, 2) + ' → ' + fixed(a.after.basalAreaM2PerHa, 2),
           a.noLivingStems ? 'no living stems' : String(a.naturalDeathCount),
+          a.noLivingStems ? '–' : (a.oldAgeDeathCount || 0) + (a.oldAgeDeathTreeIds && a.oldAgeDeathTreeIds.length
+            ? ' (' + a.oldAgeDeathTreeIds.join(', ') + ')' : ''),
           (a.meanBramble !== null && a.meanBramble !== undefined ? pct1(a.meanBramble) : '–') + ' / ' +
           (a.meanBracken !== null && a.meanBracken !== undefined ? pct1(a.meanBracken) : '–') + ' / ' +
           (a.meanRegenStepLightIndex !== null && a.meanRegenStepLightIndex !== undefined ? lightIndexText(a.meanRegenStepLightIndex) : '–'),
         ])));
+      if ((out.areas || []).some((a) => (a.oldAgeDeathCount || 0) > 0)) {
+        outParts.push(el('p', { class: 'small-note' }, 'Old-age deaths are natural biological deaths: the tree died of old age, ' +
+          'was not felled, and yielded no timber. It enters the deadwood record at its stem position.'));
+      }
       const regenRows = [];
       for (const a of (out.areas || [])) {
         for (const r of (a.naturalRegeneration || [])) {
@@ -464,9 +470,10 @@ import { showPane } from './work-plan.js';
       const endRec = d.annualRecordEndingInYear;
       outParts.push(el('details', { class: 'more' },
         el('summary', null, 'Earlier annual transition closing at Year ' + endRec.yearAfter + ' (' + endRec.yearBefore + ' → ' + endRec.yearAfter + ')'),
-        table('Annual transition ' + endRec.yearBefore + ' → ' + endRec.yearAfter, ['Area', 'Living stems', 'Basal area (m²/ha)', 'Natural deaths'],
+        table('Annual transition ' + endRec.yearBefore + ' → ' + endRec.yearAfter, ['Area', 'Living stems', 'Basal area (m²/ha)', 'Natural deaths', 'Old-age deaths'],
           (endRec.areas || []).map((a) => [areaShort(a.areaId), a.before.livingCount + ' → ' + a.after.livingCount,
-            fixed(a.before.basalAreaM2PerHa, 2) + ' → ' + fixed(a.after.basalAreaM2PerHa, 2), String(a.naturalDeathCount)]))));
+            fixed(a.before.basalAreaM2PerHa, 2) + ' → ' + fixed(a.after.basalAreaM2PerHa, 2), String(a.naturalDeathCount),
+            a.noLivingStems ? '–' : String(a.oldAgeDeathCount || 0)]))));
     }
     cards.push(el('section', { class: 'history-card history-card-outcome', 'data-history-section': 'observed-outcome' }, ...outParts));
 

@@ -1,3 +1,4 @@
+using SitkaP1.Core.NaturalProcesses.Senescence;
 using SitkaP1.Core.SpeciesWave2;
 using SitkaP1.Core.SpeciesWave2.ScotsPine;
 
@@ -143,10 +144,11 @@ internal static class ScotsPineAdult
     /// the moisture growth modifier ([Calibration]; Part 1 supplies DBH only). Crown: the pine C2 relaxation step.
     /// </summary>
     public static AnnualTree Grow(AnnualTree tree, float woodlandCi, AnnualStand rackStand, double topHeightM, SiteMoistureField field,
-        Stage4Options options, int pruningLifts, ScotsPineAdultTally? tally)
+        Stage4Options options, int pruningLifts, ScotsPineAdultTally? tally,
+        SenescenceModelVersion senescenceModel = SenescenceModelVersion.Disabled)
     {
         if (!tree.IsLiving) return tree;
-        var growth = Evaluate(tree, rackStand, topHeightM, field);
+        var growth = Evaluate(tree, rackStand, topHeightM, field, senescenceModel);
         if (tally is not null)
         {
             if (growth.IsWithinCalibrationDomain) tally.Growing++;
@@ -161,9 +163,23 @@ internal static class ScotsPineAdult
     }
 
     /// <summary>The Part 1 growth evaluation for one stem in its rack (also used by the inspector).</summary>
-    public static ScotsPineGrowthResult Evaluate(AnnualTree tree, AnnualStand rackStand, double topHeightM, SiteMoistureField field) =>
-        ScotsPineEngine.EvaluateGrowth(new ScotsPineGrowthRequest(tree.AgeYears, rackStand.StemsPerHa, rackStand.BasalAreaM2PerHa,
-            topHeightM, field.At(tree.XM, tree.ZM)));
+    public static ScotsPineGrowthResult Evaluate(AnnualTree tree, AnnualStand rackStand, double topHeightM, SiteMoistureField field,
+        SenescenceModelVersion senescenceModel = SenescenceModelVersion.Disabled)
+    {
+        SiteMoistureClass moisture = field.At(tree.XM, tree.ZM);
+        var growth = ScotsPineEngine.EvaluateGrowth(new ScotsPineGrowthRequest(tree.AgeYears, rackStand.StemsPerHa,
+            rackStand.BasalAreaM2PerHa, topHeightM, moisture));
+        if (growth.PotentialDbhIncrementCm is not null || senescenceModel == SenescenceModelVersion.Disabled ||
+            tree.AgeYears <= LateLifeGrowth.CutoffAgeYears(ScotsPineLive.SpeciesId))
+            return growth;
+        // Beyond the calibration age window the Part 1 continuation keeps a gently tapering increment instead of stopping.
+        LateLifeGrowthResult late = LateLifeGrowth.EvaluateGrowth(new LateLifeGrowthRequest(ScotsPineLive.SpeciesId, tree.AgeYears,
+            rackStand.StemsPerHa, rackStand.BasalAreaM2PerHa, topHeightM, moisture));
+        return late.IsAvailable
+            ? new ScotsPineGrowthResult(SiteMoistureEngine.ForSpecies(ScotsPineLive.SpeciesId, moisture), late.PotentialDbhIncrementCm,
+                late.SiteAdjustedDbhIncrementCm)
+            : growth;
+    }
 
     /// <summary>A new pine adult (natural or planted): DBH = clamp(1.5·H, 2, 20) cm (the shared promotion rule), r_0 = pine C2 target.</summary>
     public static AnnualTree NewAdult(string treeId, float xM, float zM, int ageYears, float heightM, AnnualTree[] woodland)

@@ -1,3 +1,4 @@
+using SitkaP1.Core.NaturalProcesses.Senescence;
 using SitkaP1.Core.SpeciesWave2;
 using SitkaP1.Core.SpeciesWave2.BirchAlder;
 
@@ -182,10 +183,11 @@ internal static class BirchAlderAdult
     /// Stage 4 height step scaled by the moisture growth modifier ([Calibration]; Part 1 supplies DBH only). Crown: C2 relaxation.
     /// </summary>
     public static AnnualTree Grow(AnnualTree tree, string liveSpeciesId, float woodlandCi, AnnualStand rackStand, double topHeightM,
-        SiteMoistureField field, Stage4Options options, int pruningLifts, BirchAlderAdultTally? tally)
+        SiteMoistureField field, Stage4Options options, int pruningLifts, BirchAlderAdultTally? tally,
+        SenescenceModelVersion senescenceModel = SenescenceModelVersion.Disabled)
     {
         if (!tree.IsLiving) return tree;
-        var growth = Evaluate(tree, liveSpeciesId, rackStand, topHeightM, field);
+        var growth = Evaluate(tree, liveSpeciesId, rackStand, topHeightM, field, senescenceModel);
         if (tally is not null)
         {
             if (growth.IsWithinTeachingDomain) tally.Growing++;
@@ -201,9 +203,22 @@ internal static class BirchAlderAdult
 
     /// <summary>The Part 1 growth evaluation for one stem in its rack (also used by the inspector).</summary>
     public static BirchAlderGrowthResult Evaluate(AnnualTree tree, string liveSpeciesId, AnnualStand rackStand, double topHeightM,
-        SiteMoistureField field) =>
-        BirchAlderEngine.EvaluateGrowth(new BirchAlderGrowthRequest(liveSpeciesId, tree.AgeYears, rackStand.StemsPerHa,
-            rackStand.BasalAreaM2PerHa, topHeightM, field.At(tree.XM, tree.ZM)));
+        SiteMoistureField field, SenescenceModelVersion senescenceModel = SenescenceModelVersion.Disabled)
+    {
+        SiteMoistureClass moisture = field.At(tree.XM, tree.ZM);
+        var growth = BirchAlderEngine.EvaluateGrowth(new BirchAlderGrowthRequest(liveSpeciesId, tree.AgeYears, rackStand.StemsPerHa,
+            rackStand.BasalAreaM2PerHa, topHeightM, moisture));
+        if (growth.PotentialDbhIncrementCm is not null || senescenceModel == SenescenceModelVersion.Disabled ||
+            tree.AgeYears <= LateLifeGrowth.CutoffAgeYears(liveSpeciesId))
+            return growth;
+        // Beyond the teaching window the Part 1 continuation keeps a gently tapering increment instead of stopping.
+        LateLifeGrowthResult late = LateLifeGrowth.EvaluateGrowth(new LateLifeGrowthRequest(liveSpeciesId, tree.AgeYears,
+            rackStand.StemsPerHa, rackStand.BasalAreaM2PerHa, topHeightM, moisture));
+        return late.IsAvailable
+            ? new BirchAlderGrowthResult(liveSpeciesId, BirchAlderEngine.Site(liveSpeciesId, moisture), late.PotentialDbhIncrementCm,
+                late.SiteAdjustedDbhIncrementCm)
+            : growth;
+    }
 
     /// <summary>A new adult (natural or planted): DBH = clamp(1.5·H, 2, 20) cm (the shared promotion rule), r_0 = the card's C2 target.</summary>
     public static AnnualTree NewAdult(string liveSpeciesId, string treeId, float xM, float zM, int ageYears, float heightM,

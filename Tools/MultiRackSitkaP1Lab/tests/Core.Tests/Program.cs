@@ -475,6 +475,7 @@ ScotsPinePart2Tests.Register();
 BirchAlderPart2Tests.Register();
 JayWindstormsPart2Tests.Register();
 Phase2A2Tests.Register(scratch);
+SenescencePart2Tests.Register();
 int result = T.RunAll();
 Directory.Delete(scratch, recursive: true);
 return result;

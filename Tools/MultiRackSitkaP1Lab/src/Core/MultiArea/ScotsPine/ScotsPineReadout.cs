@@ -149,7 +149,8 @@ internal static class ScotsPineReadouts
             ScotsPineLive.Evidence);
     }
 
-    public static ScotsPineTreeView Tree(MultiAreaRoot root, SiteMoistureField field, string areaId, AnnualTree tree, float areaHa)
+    public static ScotsPineTreeView Tree(MultiAreaRoot root, SiteMoistureField field, string areaId, AnnualTree tree, float areaHa,
+        NaturalProcesses.Senescence.SenescenceModelVersion senescenceModel = NaturalProcesses.Senescence.SenescenceModelVersion.Disabled)
     {
         string species = root.Phase2?.SpeciesIdOf(tree.TreeId) ?? Phase2Species.SitkaId;
         var moisture = field.At(tree.XM, tree.ZM);
@@ -166,13 +167,22 @@ internal static class ScotsPineReadouts
             var stand = WorkRules.Summarize(area.State.Trees, areaHa);
             double top = living.Length == 0 ? 0.0 : living.Max(t => (double)t.HeightM);
             // The same start-of-year rack request the next annual step will make for this stem.
-            var growth = ScotsPineAdult.Evaluate(tree, stand, top, field);
+            var growth = ScotsPineAdult.Evaluate(tree, stand, top, field, senescenceModel);
             inDomain = growth.IsWithinCalibrationDomain;
             potential = growth.PotentialDbhIncrementCm;
             adjusted = growth.SiteAdjustedDbhIncrementCm;
-            note = inDomain == true
-                ? "Inside the Irish GROWFOR domain (age 10-60, 100-5,000 stems/ha, 10-100 m2/ha, top height >= 5 m)."
-                : "Outside the Irish GROWFOR domain: no DBH growth is modelled this year (age 10-60, 100-5,000 stems/ha, 10-100 m2/ha, top height >= 5 m).";
+            bool lateLife = senescenceModel != NaturalProcesses.Senescence.SenescenceModelVersion.Disabled &&
+                tree.AgeYears > NaturalProcesses.Senescence.LateLifeGrowth.CutoffAgeYears(ScotsPineLive.SpeciesId);
+            note = lateLife
+                ? inDomain == true
+                    ? "Mature tree beyond the calibration age window: diameter growth continues at a gently slowing rate (DBH +" +
+                      adjusted!.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " cm this year)."
+                    : "Mature tree beyond the calibration age window: no diameter growth this year because the stand's stocking, " +
+                      "basal area or top height is outside the supported range."
+                : inDomain == true
+                    ? "Inside the Irish GROWFOR domain (age 10-60, 100-5,000 stems/ha, 10-100 m2/ha, top height >= 5 m)."
+                    : "Outside the Irish GROWFOR domain: no DBH growth is modelled this year (age 10-60, 100-5,000 stems/ha, " +
+                      "10-100 m2/ha, top height >= 5 m).";
             var pruning = root.Stage4?.PruningOf(tree.TreeId) ?? TreePruningState.Unpruned;
             lifts = pruning.Lifts;
             pruned = pruning.Lifts > 0 ? pruning.CrownBaseHeightM : 0.0;
@@ -220,7 +230,7 @@ internal sealed partial class MultiAreaContinuation
                 throw new P1Refusal("UnknownTreeId", "no tree of this area has that exact ID");
             }
             var field = SiteFieldOf(root);
-            return ScotsPineReadouts.Tree(root, field, areaId, tree, areas[index].AreaHa);
+            return ScotsPineReadouts.Tree(root, field, areaId, tree, areas[index].AreaHa, senescenceModel);
         }
     }
 }

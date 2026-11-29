@@ -93,6 +93,13 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
     ].filter((line) => line !== null);
   }
 
+  // Plain player-facing death wording comes from Core's deadwood cause vocabulary (which carries "Died of old age"); the
+  // page never re-derives a cause or shows a raw machine tag when Core supplies a label.
+  function deathCauseText(cause) {
+    const dl = deadwoodLifecycle();
+    return dl && dl.causeLabels && dl.causeLabels[cause] ? dl.causeLabels[cause] : cause;
+  }
+
   export function renderInspector() {
     const areaId = state.areaId;
     const id = selectedId();
@@ -129,17 +136,17 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
     ];
     if (tree.death) {
       facts.push(pair('Death year', tree.death.ecologicalYear));
-      facts.push(pair('Cause', tree.death.cause + ' (' + tree.death.mechanism + ')'));
+      facts.push(pair('Cause', deathCauseText(tree.death.cause)));
     }
     const s4 = s4Tree(areaId, tree.treeId);
     const ps = pruneStatusOf(areaId, tree.treeId);
     const dw = s4Area(areaId) ? s4Area(areaId).canopy.fallenDeadwood.find((d) => d.treeId === tree.treeId) : null;
     if (s4) {
-      facts.push(pair('Life state', s4.lifeState + (s4.deathCause ? ' · ' + s4.deathCause + ', year ' + s4.deathYear : '')));
+      facts.push(pair('Life state', s4.lifeState + (s4.deathCause ? ' · ' + deathCauseText(s4.deathCause) + ', year ' + s4.deathYear : '')));
     } else if (tree.death && state.stage4) {
       const lifeState = tree.death.lifeState || (item.status === 'Felled' ? 'FelledStump' : 'BiologicallyDead');
       facts.push(pair('Life state', lifeState === 'BiologicallyDead'
-        ? 'BiologicallyDead · ' + tree.death.cause + ', year ' + tree.death.ecologicalYear
+        ? 'BiologicallyDead · ' + deathCauseText(tree.death.cause) + ', year ' + tree.death.ecologicalYear
         : lifeState));
     }
     if (tree.isLiving && ps) {

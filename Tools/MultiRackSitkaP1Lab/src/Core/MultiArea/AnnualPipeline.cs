@@ -33,12 +33,14 @@ internal sealed class YearInProgress
         Func<IReadOnlyList<IReadOnlyList<AnnualTree>>, Stage5AreaInput[]> buildStage5Inputs,
         Action<string>? afterArea,
         SiteMoistureField? siteMoisture = null,
-        ulong woodlandSeed = 0)
+        ulong woodlandSeed = 0,
+        SenescenceModelVersion senescenceModel = SenescenceModelVersion.Disabled)
     {
         Start = start;
         WorkingAreas = start.Areas;
         JayWindstorms = start.JayWindstorms;
         WoodlandSeed = woodlandSeed;
+        SenescenceModel = senescenceModel;
         HasWork = hasWork;
         CrownModel = crownModel;
         Stage4Options = stage4Options;
@@ -87,6 +89,7 @@ internal sealed class YearInProgress
     internal MultiAreaRoot Start { get; }
     internal bool HasWork { get; }
     internal CrownModelVersion CrownModel { get; }
+    internal SenescenceModelVersion SenescenceModel { get; }
     internal Stage4Options? Stage4Options { get; }
     internal IReadOnlyList<AnnualAreaSpec> Areas { get; }
     internal Func<IReadOnlyList<IReadOnlyList<AnnualTree>>, Stage5AreaInput[]> BuildStage5Inputs { get; }
@@ -135,6 +138,7 @@ internal static class AnnualPipeline
     {
         WindstormStep.Instance,
         AdultGrowthStep.Instance,
+        SenescenceStep.Instance,
         DeadwoodStep.Instance,
         DeadwoodLifecycleStep.Instance,
         RegenerationStep.Instance,
@@ -176,7 +180,7 @@ internal sealed class AdultGrowthStep : IAnnualStep
                 {
                     var (mixedReport, mixedNext, record) = Phase2MixedDensity.StepRack(area.AreaId, area.State, info.Seed, info.AreaHa,
                         progress.Woodland!, treeId => stage4!.PruningOf(treeId).Lifts, progress.Stage4Options!, phase2Start.BroadleafOf,
-                        progress.ScotsPineRack, progress.BirchAlderRack, progress.SiteMoisture);
+                        progress.ScotsPineRack, progress.BirchAlderRack, progress.SiteMoisture, progress.SenescenceModel);
                     (report, stepped) = (mixedReport, mixedNext);
                     progress.Density.Add(record);
                 }
@@ -213,6 +217,86 @@ internal sealed class AdultGrowthStep : IAnnualStep
             progress.LostCrop |= crops.Length != area.CropTreeIds.Count;
             progress.NextAreas[i] = new MultiAreaAreaState(area.AreaId, next, Array.AsReadOnly(crops));
             progress.AfterArea?.Invoke(area.AreaId);
+        }
+    }
+}
+
+/// <summary>
+/// Step 1b (SPEC-multi-2d-senescence-late-growth-v1 Part 2): one natural old-age death evaluation per populated area after this
+/// year's growth and density mortality, before deadwood capture. Disabled (the default) returns at once: nothing is evaluated, no
+/// roll is drawn and no state changes, so every frozen baseline, legacy save and old-age-free woodland is untouched.
+/// <para>
+/// Every living post-growth tree is submitted with its own species and persisted age; the Part 1 engine makes exactly one keyed
+/// roll per tree under its own versioned prefix and returns at most one death per tree. Each death is applied as a biological
+/// death (<see cref="LifeStates.ApplyBiologicalDeath"/>) with cause <c>old-age</c>, never as a Fell: the tree yields no timber,
+/// its Crop designation is cleared in the same publish, and <see cref="DeadwoodStep"/> turns it into the same fallen-deadwood
+/// record every other natural death uses, which the standing-deadwood lifecycle then treats as a standing snag.
+/// </para>
+/// </summary>
+internal sealed class SenescenceStep : IAnnualStep
+{
+    internal static readonly SenescenceStep Instance = new();
+    private SenescenceStep() { }
+
+    public string Name => "Senescence";
+
+    public void Run(YearInProgress progress)
+    {
+        if (progress.SenescenceModel == SenescenceModelVersion.Disabled) return;
+        int year = checked(progress.Year + 1);
+        var phase2 = progress.Phase2Start;
+        for (int i = 0; i < progress.Start.Areas.Count; i++)
+        {
+            var nextArea = progress.NextAreas[i];
+            var state = nextArea.State;
+            var living = state.Trees.Where(tree => tree.IsLiving).ToArray();
+            if (living.Length == 0) continue;
+            var inputs = new SenescenceTreeInput[living.Length];
+            for (int t = 0; t < living.Length; t++)
+            {
+                string liveSpecies = phase2?.SpeciesIdOf(living[t].TreeId) ?? SpeciesProfile.Sitka.SpeciesId;
+                inputs[t] = new SenescenceTreeInput(living[t].TreeId, DeadwoodLifecycleRules.EngineSpeciesId(liveSpecies),
+                    living[t].AgeYears);
+            }
+            SenescenceResult result = SenescenceEngine.Evaluate(new SenescenceRequest(year, progress.Areas[i].Seed,
+                progress.SenescenceModel, inputs));
+            if (result.Deaths.Count == 0) continue;
+
+            var dead = result.Deaths.ToDictionary(death => death.TreeId, StringComparer.Ordinal);
+            var trees = state.Trees.Select(tree => dead.ContainsKey(tree.TreeId)
+                ? LifeStates.ApplyBiologicalDeath(tree,
+                    new AnnualDeath(tree.TreeId, year, SenescenceText.CauseOldAge, SenescenceText.CauseOldAge))
+                : tree).ToArray();
+            nextArea = nextArea with { State = state with { Trees = Array.AsReadOnly(trees) } };
+
+            // Old-age death is a biological death, not a Fell, but it still ends a Crop designation in the same publish.
+            var aliveIds = trees.Where(tree => tree.IsLiving).Select(tree => tree.TreeId).ToHashSet(StringComparer.Ordinal);
+            var crops = nextArea.CropTreeIds.Where(aliveIds.Contains).ToArray();
+            progress.LostCrop |= crops.Length != nextArea.CropTreeIds.Count;
+            if (crops.Length != nextArea.CropTreeIds.Count) nextArea = nextArea with { CropTreeIds = Array.AsReadOnly(crops) };
+            progress.NextAreas[i] = nextArea;
+
+            // Keep the committed year record and the per-area report truthful: the new stand excludes the old-age deaths and the
+            // report carries them beside the density and storm deaths. The growth audit rows are the engine's growth history and
+            // are left exactly as the adult step produced them; a death never rewrites what a tree did while alive.
+            var oldAgeDeaths = result.Deaths.Select(death =>
+                new AnnualDeath(death.TreeId, year, death.Cause, SenescenceText.CauseOldAge)).ToArray();
+            var after = WorkRules.Summarize(trees, progress.Areas[i].AreaHa);
+            var record = progress.Records[i];
+            progress.Records[i] = record with
+            {
+                After = after,
+                NaturalDeaths = Array.AsReadOnly(record.NaturalDeaths.Concat(oldAgeDeaths).ToArray()),
+            };
+            if (progress.Reports[i].Report is { } report)
+                progress.Reports[i] = progress.Reports[i] with
+                {
+                    Report = report with
+                    {
+                        After = after,
+                        Deaths = Array.AsReadOnly(report.Deaths.Concat(oldAgeDeaths).ToArray()),
+                    },
+                };
         }
     }
 }
