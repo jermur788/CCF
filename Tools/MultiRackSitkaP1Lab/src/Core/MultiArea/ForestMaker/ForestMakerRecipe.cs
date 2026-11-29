@@ -10,6 +10,9 @@ internal enum ForestMakerSpeciesMix
     CustomSplit = 2,
     /// <summary>Scots pine + Sitka on the Dry Ridge &amp; Moist Slope two-zone site (SPEC-multi-2d-scots-pine-moisture-V1 Part 2).</summary>
     ScotsPineSitkaTwoZone = 3,
+
+    /// <summary>Downy birch + Common alder on the Wet Valley &amp; Slope two-zone site (SPEC-multi-2d-birch-alder-v1, T-07).</summary>
+    WetValleyBirchAlder = 4,
 }
 
 /// <summary>Core-enforced bounds and constants for the CCF 2D rectangular forest maker v1.</summary>
@@ -179,6 +182,7 @@ internal sealed record ForestMakerRecipe(
         ForestMakerSpeciesMix.SitkaPlusEdgeBroadleaves => "SitkaPlusEdgeBroadleaves",
         ForestMakerSpeciesMix.CustomSplit => "CustomSplit",
         ForestMakerSpeciesMix.ScotsPineSitkaTwoZone => "ScotsPineSitkaTwoZone",
+        ForestMakerSpeciesMix.WetValleyBirchAlder => "WetValleyBirchAlder",
         _ => throw new P1Refusal("ForestMakerSpeciesMixInvalid", "unknown speciesMix value: " + mix),
     };
 
@@ -188,6 +192,7 @@ internal sealed record ForestMakerRecipe(
         "SitkaPlusEdgeBroadleaves" => ForestMakerSpeciesMix.SitkaPlusEdgeBroadleaves,
         "CustomSplit" => ForestMakerSpeciesMix.CustomSplit,
         "ScotsPineSitkaTwoZone" => ForestMakerSpeciesMix.ScotsPineSitkaTwoZone,
+        "WetValleyBirchAlder" => ForestMakerSpeciesMix.WetValleyBirchAlder,
         _ => throw new P1Refusal("ForestMakerSpeciesMixInvalid", "unknown speciesMix: " + value),
     };
 
@@ -383,11 +388,39 @@ internal static class ForestMakerPresets
         OakPercent: 0,
         BeechPercent: 0);
 
+    internal const string WetValleyBirchAlderPresetId = "fm-064-wet-valley-birch-alder-v1";
+    internal const string WetValleyBirchAlderExperimentId = "mad-fm-064-wet-valley-birch-alder-v1";
+    internal const int WetValleyBirchAlderSeed = 6_400_404;
+    internal const string WetValleyBirchAlderTitle = "0.64 ha Mixed Downy Birch, Common Alder & Sitka (Wet Valley & Slope)";
+    internal const string WetValleyBirchAlderBadge =
+        "Forest maker — 0.64 ha, 5 lanes, mixed Downy birch, Common alder & Sitka, Wet Valley & Slope (synthetic, not a surveyed Irish forecast)";
+
+    /// <summary>
+    /// Downy birch / Common alder Part 2 preset: 80 x 80 m, 5 equal 16 x 80 m lanes, age 20 at 2,100 stems/ha (1,344 stems, as the
+    /// other 0.64 ha presets). The y-low half is the WetMovingAlluvial valley and the y-high half the FreshMoistMineral slope
+    /// (Part 1 midpoint rule). [Calibration] Common alder leads the valley and Downy birch leads the slope; Sitka spruce keeps a
+    /// share of the slope so the wet-site choice is visible against the reference crop.
+    /// </summary>
+    internal static readonly ForestMakerRecipe WetValleyBirchAlder064 = new(
+        GeneratorId: ForestMakerBounds.GeneratorId,
+        GeneratorVersion: ForestMakerBounds.GeneratorVersion,
+        PresetId: WetValleyBirchAlderPresetId,
+        WidthM: 80,
+        LengthM: 80,
+        LaneCount: 5,
+        StartAgeYears: 20,
+        StemsPerHa: 2_100,
+        Seed: WetValleyBirchAlderSeed,
+        SpeciesMix: ForestMakerSpeciesMix.WetValleyBirchAlder,
+        OakPercent: 0,
+        BeechPercent: 0);
+
     internal static readonly IReadOnlyList<ForestMakerRecipe> All = Array.AsReadOnly(new[]
     {
         SitkaEdgeBroadleaves064,
         PureSitka064,
         ScotsPineTwoZone064,
+        WetValleyBirchAlder064,
     });
 
     internal static ForestMakerRecipe? FindByPresetId(string? presetId) => presetId switch
@@ -395,6 +428,7 @@ internal static class ForestMakerPresets
         PrimaryPresetId => SitkaEdgeBroadleaves064,
         PureSitkaPresetId => PureSitka064,
         ScotsPineTwoZonePresetId => ScotsPineTwoZone064,
+        WetValleyBirchAlderPresetId => WetValleyBirchAlder064,
         _ => null,
     };
 
@@ -406,6 +440,7 @@ internal static class ForestMakerPresets
         PrimaryPresetId => PrimaryExperimentId,
         PureSitkaPresetId => PureSitkaExperimentId,
         ScotsPineTwoZonePresetId => ScotsPineTwoZoneExperimentId,
+        WetValleyBirchAlderPresetId => WetValleyBirchAlderExperimentId,
         null => "mad-fm-custom-" + recipeHash[..16],
         _ => throw new P1Refusal("ForestMakerPresetUnknown", "unknown forest-maker presetId: " + recipe.PresetId),
     };
@@ -415,6 +450,7 @@ internal static class ForestMakerPresets
         PrimaryPresetId => PrimaryBadge,
         PureSitkaPresetId => PureSitkaBadge,
         ScotsPineTwoZonePresetId => ScotsPineTwoZoneBadge,
+        WetValleyBirchAlderPresetId => WetValleyBirchAlderBadge,
         null => string.Create(CultureInfo.InvariantCulture,
             $"Forest maker \u2014 {totalAreaHa:0.00} ha, {recipe.LaneCount} lanes, {MixBadgeLabel(recipe)} (synthetic, not a surveyed Irish forecast)"),
         _ => throw new P1Refusal("ForestMakerPresetUnknown", "unknown forest-maker presetId: " + recipe.PresetId),
@@ -427,6 +463,7 @@ internal static class ForestMakerPresets
         ForestMakerSpeciesMix.CustomSplit => string.Create(CultureInfo.InvariantCulture,
             $"custom {100 - recipe.OakPercent - recipe.BeechPercent}% Sitka / {recipe.OakPercent}% Oak / {recipe.BeechPercent}% Beech"),
         ForestMakerSpeciesMix.ScotsPineSitkaTwoZone => "mixed Scots pine & Sitka, Dry Ridge & Moist Slope",
+        ForestMakerSpeciesMix.WetValleyBirchAlder => "mixed Downy birch, Common alder & Sitka, Wet Valley & Slope",
         _ => recipe.SpeciesMix.ToString(),
     };
 }

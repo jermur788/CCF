@@ -3,7 +3,7 @@
 import { el, n3, svg } from '../dom.js';
 import { byId, state, visibleLaneIds } from '../store.js';
 
-const STEM_COLOUR = ['#5ea878', '#8ec24f', '#b5a84e', '#c98a4b']; // Sitka, Oak, Beech, Scots pine (Part 2)
+const STEM_COLOUR = ['#5ea878', '#8ec24f', '#b5a84e', '#c98a4b', '#9fc7d8', '#4f7a86']; // Sitka, Oak, Beech, Scots pine, Downy birch, Common alder
 
 function minimapAreas() {
   if (state.standOverview && Array.isArray(state.standOverview.areas) && state.standOverview.areas.length > 0) {

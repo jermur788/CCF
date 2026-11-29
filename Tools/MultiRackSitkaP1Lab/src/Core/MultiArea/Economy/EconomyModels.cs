@@ -165,8 +165,21 @@ internal static class EconomyDefaults
         Phase2Species.BeechId => (BeechSaplingMaterialId, BeechSaplingMaterialCents),
         Phase2Species.OakId => (OakSaplingMaterialId, OakSaplingMaterialCents),
         ScotsPineLive.SpeciesId => (ScotsPineSaplingMaterialId, ScotsPineSaplingMaterialCents),
-        _ => throw new P1Refusal("EconomySaplingMaterialUnknown", "no on-demand sapling price exists for species " + speciesId),
+        _ => BirchAlderLive.IsBirchAlder(speciesId)
+            ? (BirchAlderSaplingMaterialId(speciesId), BirchAlderSaplingMaterialCents(speciesId))
+            : throw new P1Refusal("EconomySaplingMaterialUnknown", "no on-demand sapling price exists for species " + speciesId),
     };
+
+    // Downy birch / Common alder sapling material: the Part 1 EUR 0.95 per tree for both species. The two ids stay distinct so the
+    // quote line names the species the player actually planted.
+    internal const string BirchSaplingMaterialId = "downy-birch-sapling";
+    internal const string AlderSaplingMaterialId = "common-alder-sapling";
+
+    internal static string BirchAlderSaplingMaterialId(string speciesId) =>
+        BirchAlderLive.IsBirch(speciesId) ? BirchSaplingMaterialId : AlderSaplingMaterialId;
+
+    internal static long BirchAlderSaplingMaterialCents(string speciesId) =>
+        checked((long)(SitkaP1.Core.SpeciesWave2.BirchAlder.BirchAlderEngine.SaplingMaterialCostEurPerTree(speciesId) * 100m));
 
     internal static bool IsLandownerEligible(EconomyOrderKind kind, float pruneTargetHeightM = 0f) => kind switch
     {

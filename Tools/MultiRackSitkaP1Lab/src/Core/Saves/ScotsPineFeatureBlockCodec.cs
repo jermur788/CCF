@@ -6,11 +6,11 @@ using SitkaP1.Core;
 namespace SitkaP1.Core.Saves;
 
 /// <summary>
-/// Everything about Scots pine and site moisture that the frozen Save v2 payload cannot name (its validator only knows Sitka,
+/// Scots pine fields that the frozen Save v2 payload cannot name (its validator only knows Sitka,
 /// Sessile Oak and Beech). Each list item keeps its exact position in the live list so a load rebuilds the same order.
 /// </summary>
 internal sealed record ScotsPineSaveParts(
-    SiteMoistureSetting Site,
+    SiteMoistureSetting? LegacySite,
     IReadOnlyList<string> PineTreeIds,
     IReadOnlyList<string> TightEarlyStockingTreeIds,
     IReadOnlyList<string> PineDeadwoodIds,
@@ -91,7 +91,7 @@ internal static class ScotsPineSaveProjection
         static IReadOnlyList<(int, T)> Indexed<T>(IReadOnlyList<T> list, Func<T, bool> keep) =>
             Array.AsReadOnly(list.Select((item, i) => (i, item)).Where(pair => keep(pair.item)).ToArray());
         return new ScotsPineSaveParts(
-            state.Site,
+            null,
             Array.AsReadOnly(phase2.TreeSpecies.Where(kv => ScotsPineLive.IsPine(kv.Value)).Select(kv => kv.Key)
                 .Order(StringComparer.Ordinal).ToArray()),
             state.TightEarlyStockingTreeIds,
@@ -190,10 +190,16 @@ internal static class ScotsPineSaveProjection
         }
         var pending = MergeAt(phase2.PendingOrders, parts.PendingOrders.Select(p => (p.Index, (MultiAreaPlantingOrder)p.Item)).ToArray(),
             "pendingOrders").ToList();
+        // Version 2 rebuilds the full approved list before load converts it to a draft. Keep the v1 draft order for old saves.
+        var approved = parts.LegacySite is null
+            ? MergeAt(phase2.ApprovedOrders, parts.ApprovedOrders.Select(p => (p.Index, (MultiAreaPlantingOrder)p.Item)).ToArray(),
+                "approvedOrders")
+            : phase2.ApprovedOrders;
         // A saved approval never comes back approved: approved pine orders re-enter as Pending drafts after the pending ones.
-        pending.AddRange(parts.ApprovedOrders.OrderBy(p => p.Index).Select(p => (MultiAreaPlantingOrder)p.Item));
+        if (parts.LegacySite is not null)
+            pending.AddRange(parts.ApprovedOrders.OrderBy(p => p.Index).Select(p => (MultiAreaPlantingOrder)p.Item));
         var orderIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var o in pending.Concat(phase2.ApprovedOrders)) Rule(orderIds.Add(o.OrderId), "planting order IDs are unique");
+        foreach (var o in pending.Concat(approved)) Rule(orderIds.Add(o.OrderId), "planting order IDs are unique");
         foreach (var (_, o) in parts.PendingOrders.Concat(parts.ApprovedOrders))
         {
             Rule(ScotsPineLive.IsPine(o.SpeciesId) && areaIds.Contains(o.AreaId), "a Scots pine Plant order names a known area");
@@ -224,7 +230,7 @@ internal static class ScotsPineSaveProjection
         Rule(parts.Accounts.Count == 0 || parts.Accounts[^1].YearAfter == restored.EcologicalYear,
             "the last Scots pine account ends at the saved year");
 
-        var state = new MultiAreaScotsPineState(parts.Site.RequireValid(), parts.TightEarlyStockingTreeIds, parts.Recruits,
+        var state = new MultiAreaScotsPineState(parts.TightEarlyStockingTreeIds, parts.Recruits,
             parts.NextRecruitNumber, parts.Accounts);
         return restored with
         {
@@ -236,14 +242,17 @@ internal static class ScotsPineSaveProjection
                 Shelters = shelters,
                 WorkLog = workLog,
                 PendingOrders = pending.AsReadOnly(),
+                ApprovedOrders = approved,
             },
             ScotsPine = state,
+            SiteMoisture = parts.LegacySite ?? restored.SiteMoisture,
+            WriteLegacyPineBlock = parts.LegacySite is not null,
         };
     }
 
     /// <summary>
     /// Absent-block rule: a woodland whose regenerated recipe carries Scots pine genesis (the two-zone preset) takes that
-    /// genesis site and pine identity; every other woodland stays neutral (no state at all). Never a refusal.
+    /// pine identities; the woodland restores its site separately.
     /// </summary>
     internal static MultiAreaRoot ApplyGenesisDefaults(MultiAreaRoot restored, ScotsPineGenesis? genesis)
     {
@@ -261,7 +270,7 @@ internal static class ScotsPineSaveProjection
         {
             Phase2 = restored.Phase2 with { TreeSpecies = species },
             Stage4 = stage4,
-            ScotsPine = MultiAreaScotsPineState.Create(genesis.Site),
+            ScotsPine = MultiAreaScotsPineState.Create(),
         };
     }
 
@@ -316,18 +325,17 @@ internal static class ScotsPineSaveProjection
 /// <summary>
 /// Save v3 feature-block codec for <c>blocks.scotsPine</c> (C-V3 envelope; SPEC-multi-2d-scots-pine-moisture-V1 Part 2).
 /// Fail-closed canonical JSON with exact keys, a version gate and an inner <c>contentHash</c> (SHA-256 of the block body
-/// without that field, 64 lowercase hex). An absent block means the woodland has no Scots pine / site-moisture state, which
-/// is NeutralLegacy (old Version 2 and Version 3 saves load unchanged).
+/// without that field, 64 lowercase hex). An absent block means the woodland has no saved Scots pine state. Block version 1 also stores the legacy site.
 /// </summary>
 internal sealed class ScotsPineFeatureBlockCodec : IFeatureBlockCodec
 {
     private static readonly string[] TopKeys =
     {
-        "site", "pineTreeIds", "tightEarlyStockingTreeIds", "pineDeadwoodIds", "juveniles", "shelters", "workLog",
+        "pineTreeIds", "tightEarlyStockingTreeIds", "pineDeadwoodIds", "juveniles", "shelters", "workLog",
         "pendingOrders", "approvedOrders", "recruits", "nextRecruitNumber", "accounts", "contentHash",
     };
 
-    private static readonly string[] SiteKeys = { "mode", "wholeClass" };
+    private static readonly string[] LegacyTopKeys = new[] { "site" }.Concat(TopKeys).ToArray();
     private static readonly string[] JuvenileKeys =
     {
         "index", "juvenileId", "areaId", "xM", "zM", "plantingYear", "ageYears", "heightM", "alive", "promotedTreeId", "deathYear",
@@ -353,15 +361,18 @@ internal sealed class ScotsPineFeatureBlockCodec : IFeatureBlockCodec
 
     public string BlockKey => SaveV3Format.ScotsPineBlockKey;
 
-    public int CurrentBlockVersion => 1;
+    public int CurrentBlockVersion => 2;
 
-    public bool CanRead(int blockVersion) => blockVersion == 1;
+    public bool CanRead(int blockVersion) => blockVersion == 1 || blockVersion == CurrentBlockVersion;
 
     public string Encode(MultiAreaRoot root)
     {
         ArgumentNullException.ThrowIfNull(root);
         return EncodeParts(ScotsPineSaveProjection.Extract(root));
     }
+
+    internal string EncodeLegacy(MultiAreaRoot root) =>
+        EncodeParts(ScotsPineSaveProjection.Extract(root) with { LegacySite = root.SiteMoisture ?? SiteMoistureSetting.Neutral });
 
     public MultiAreaRoot Decode(string canonicalBlockJson, int blockVersion, MultiAreaRoot restoredSoFar)
     {
@@ -375,18 +386,16 @@ internal sealed class ScotsPineFeatureBlockCodec : IFeatureBlockCodec
         if (!CanRead(blockVersion))
             throw new P1Refusal("SaveBlockVersionUnsupported", $"scotsPine block version {blockVersion} is not supported by this build");
         var node = StrictJson.Parse(Encoding.UTF8.GetBytes(canonicalBlockJson));
-        var map = J.Keys(node, "blocks.scotsPine.data", TopKeys);
+        var map = J.Keys(node, "blocks.scotsPine.data", blockVersion == 1 ? LegacyTopKeys : TopKeys);
 
         string storedHash = J.Str(map["contentHash"], "blocks.scotsPine.data.contentHash");
         if (storedHash.Length != 64 || storedHash.Any(c => c is not ((>= '0' and <= '9') or (>= 'a' and <= 'f'))))
             throw new P1Refusal("SaveScotsPineHashInvalid", "blocks.scotsPine.data.contentHash must be 64 lowercase hex digits");
 
-        var site = J.Keys(map["site"], "scotsPine.site", SiteKeys);
-        var setting = new SiteMoistureSetting(SiteMoistureSetting.ParseMode(J.Str(site["mode"], "scotsPine.site.mode")),
-            SiteMoistureSetting.ParseClass(J.Str(site["wholeClass"], "scotsPine.site.wholeClass"))).RequireValid();
+        var legacySite = blockVersion == 1 ? WoodlandSiteFeatureBlockCodec.ReadSetting(map["site"], "scotsPine.site") : null;
 
         var parts = new ScotsPineSaveParts(
-            setting,
+            legacySite,
             Strings(map["pineTreeIds"], "pineTreeIds"),
             Strings(map["tightEarlyStockingTreeIds"], "tightEarlyStockingTreeIds"),
             Strings(map["pineDeadwoodIds"], "pineDeadwoodIds"),
@@ -431,8 +440,8 @@ internal sealed class ScotsPineFeatureBlockCodec : IFeatureBlockCodec
     private static string EncodeBody(ScotsPineSaveParts p)
     {
         var w = new CanonicalWriter().BeginObject();
-        w.BeginObject("site").Str("mode", SiteMoistureSetting.ModeWire(p.Site.Mode))
-            .Str("wholeClass", SiteMoistureSetting.ClassWire(p.Site.WholeClass)).EndObject();
+        if (p.LegacySite is { } site)
+            WoodlandSiteFeatureBlockCodec.WriteSetting(w.BeginObject("site"), site).EndObject();
         w.StrArray("pineTreeIds", p.PineTreeIds).StrArray("tightEarlyStockingTreeIds", p.TightEarlyStockingTreeIds)
             .StrArray("pineDeadwoodIds", p.PineDeadwoodIds);
         w.BeginArray("juveniles");

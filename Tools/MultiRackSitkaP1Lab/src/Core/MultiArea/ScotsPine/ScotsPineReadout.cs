@@ -1,4 +1,5 @@
 using SitkaP1.Core.SpeciesWave2;
+using SitkaP1.Core.SpeciesWave2.BirchAlder;
 using SitkaP1.Core.SpeciesWave2.ScotsPine;
 
 namespace SitkaP1.Core;
@@ -93,6 +94,7 @@ internal static class ScotsPineReadouts
     private static readonly string[] LiveSpecies =
     {
         Phase2Species.SitkaId, Phase2Species.OakId, Phase2Species.BeechId, ScotsPineLive.SpeciesId,
+        BirchAlderLive.BirchSpeciesId, BirchAlderLive.AlderSpeciesId,
     };
 
     public static SiteMoistureView Site(SiteMoistureField field)
@@ -102,14 +104,20 @@ internal static class ScotsPineReadouts
         var b = field.Bounds;
         foreach (var zone in field.ZoneAreas())
         {
-            double minX = b.MinX, maxX = b.MaxX;
+            double minX = b.MinX, maxX = b.MaxX, minZ = b.MinY, maxZ = b.MaxY;
             if (setting.Mode == SiteMoistureMode.DryRidgeMoistSlope)
             {
                 double mid = SiteMoistureEngine.CreateDryRidgeAndMoistSlope(b).MidpointX;
                 if (zone.Moisture == SiteMoistureClass.DryFreeDraining) maxX = mid; else minX = mid;
             }
+            else if (setting.Mode == SiteMoistureMode.WetValleyAndSlope)
+            {
+                double mid = new WetValleyAndSlopeMap(new WetValleyBounds(b.MinX, b.MinY, b.MaxX, b.MaxY),
+                    WetValleyAndSlopeMap.StandardLaneCount).MidpointY;
+                if (zone.Moisture == SiteMoistureClass.WetMovingAlluvial) maxZ = mid; else minZ = mid;
+            }
             zones.Add(new SiteMoistureZoneView(zone.Moisture.ToString(), SiteMoistureLabels.ClassLabel(zone.Moisture), minX, maxX,
-                b.MinY, b.MaxY, (double)zone.AreaM2, SpeciesMoistureTable.HabitatProtectionCaution(zone.Moisture)));
+                minZ, maxZ, (double)zone.AreaM2, SpeciesMoistureTable.HabitatProtectionCaution(zone.Moisture)));
         }
         var modifiers = new List<SiteMoistureModifierView>();
         foreach (var zone in field.ZoneAreas())
@@ -194,7 +202,7 @@ internal sealed partial class MultiAreaContinuation
     internal MultiAreaScotsPineView ReadScotsPineView()
     {
         lock (sync)
-            return ScotsPineReadouts.Build(root, SiteFieldOf(root) ?? new SiteMoistureField(SiteMoistureSetting.Neutral, siteBounds), woodlandSeed);
+            return ScotsPineReadouts.Build(root, SiteFieldOf(root), woodlandSeed);
     }
 
     /// <summary>Read-only site and Scots pine detail of one exact tree (inspector). A stale fence refuses; nothing changes.</summary>
@@ -211,7 +219,7 @@ internal sealed partial class MultiAreaContinuation
                     throw new P1Refusal("MultiAreaWrongArea", "tree " + treeId + " belongs to " + owner + ", not " + areaId);
                 throw new P1Refusal("UnknownTreeId", "no tree of this area has that exact ID");
             }
-            var field = SiteFieldOf(root) ?? new SiteMoistureField(SiteMoistureSetting.Neutral, siteBounds);
+            var field = SiteFieldOf(root);
             return ScotsPineReadouts.Tree(root, field, areaId, tree, areas[index].AreaHa);
         }
     }

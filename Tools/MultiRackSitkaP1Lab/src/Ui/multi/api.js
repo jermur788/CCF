@@ -61,6 +61,27 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
     return { kind: 'transport', detail: 'HTTP ' + response.status };
   }
 
+  // Downy birch & Common alder (Part 2): the same strictly read-only per-tree Core detail (site, growth window, pruning and the
+  // bulk timber grade with its quality-stem and heart-rot flags). Never mutates state; a stale fence is a refusal.
+  export async function fetchBirchAlderTree(areaId, treeId) {
+    const fence = currentFence();
+    if (!fence) return { kind: 'transport', detail: 'no view' };
+    let response;
+    try {
+      response = await fetch('api/multi/birch-alder/tree', {
+        method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fence, areaId, treeId }),
+      });
+    } catch (failure) {
+      return { kind: 'transport', detail: String((failure && failure.message) || failure) };
+    }
+    let payload = null;
+    try { payload = await response.json(); } catch { payload = null; }
+    if (response.status === 200 && payload && payload.tree) return { kind: 'ok', tree: payload.tree };
+    if (response.status === 409 && payload && payload.refusal) return { kind: 'refused', refusal: payload.refusal };
+    return { kind: 'transport', detail: 'HTTP ' + response.status };
+  }
+
   export function expandCompactLanePayload(payload) {
     if (!payload) return payload;
     if (payload.stage4 && Array.isArray(payload.stage4.areas)) {

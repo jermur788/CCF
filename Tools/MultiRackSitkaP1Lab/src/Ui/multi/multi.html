@@ -437,6 +437,59 @@
             <circle cx="-1" cy="-6" r="3" fill="#6f9a52"></circle>
           </symbol>
 
+          <!-- #ccf-birch (Downy birch Part 2): light, airy straight-down crown with visible gaps and slim pale limbs
+               (high light demand; the pioneer that loses diameter when crowded). -->
+          <symbol id="ccf-birch" viewBox="-100 -100 200 200">
+            <g fill="none" stroke="#c9c0ad" stroke-width="5" stroke-linecap="round">
+              <path d="M0 0 L0-52 M0 0 L44-26 M0 0 L44 28 M0 0 L0 54 M0 0 L-44 28 M0 0 L-44-26 M0 0 L26-46 M0 0 L-26-46"></path>
+            </g>
+            <g fill="#4f7a3f">
+              <circle cx="-8" cy="-54" r="17"></circle><circle cx="42" cy="-30" r="15"></circle><circle cx="40" cy="26" r="16"></circle>
+              <circle cx="4" cy="52" r="15"></circle><circle cx="-42" cy="30" r="15"></circle><circle cx="-40" cy="-26" r="16"></circle>
+            </g>
+            <g fill="#7fa85c">
+              <circle cx="-14" cy="-60" r="8"></circle><circle cx="38" cy="-36" r="7"></circle><circle cx="36" cy="20" r="7"></circle>
+              <circle cx="-38" cy="24" r="7"></circle><circle cx="-34" cy="-32" r="7"></circle><circle cx="0" cy="-2" r="10"></circle>
+            </g>
+            <circle cx="-2" cy="-4" r="4" fill="#e6e2d4"></circle>
+          </symbol>
+
+          <!-- #ccf-alder (Common alder Part 2): rounder, slightly denser wet-site crown with a darker centre
+               (Moderate shade casting; fast early growth that slows sharply). -->
+          <symbol id="ccf-alder" viewBox="-100 -100 200 200">
+            <g fill="none" stroke="#6b5a45" stroke-width="6" stroke-linecap="round">
+              <path d="M0 0 L0-46 M0 0 L40-22 M0 0 L38 26 M0 0 L-38 26 M0 0 L-40-22"></path>
+            </g>
+            <g fill="#33563c">
+              <circle cx="0" cy="-56" r="22"></circle><circle cx="50" cy="-22" r="21"></circle><circle cx="46" cy="30" r="21"></circle>
+              <circle cx="-4" cy="56" r="21"></circle><circle cx="-48" cy="30" r="21"></circle><circle cx="-50" cy="-22" r="21"></circle>
+              <circle cx="0" cy="0" r="30"></circle>
+            </g>
+            <g fill="#4d7a4f">
+              <circle cx="-8" cy="-58" r="10"></circle><circle cx="44" cy="-28" r="9"></circle><circle cx="40" cy="24" r="9"></circle>
+              <circle cx="-42" cy="26" r="9"></circle><circle cx="-44" cy="-28" r="9"></circle>
+            </g>
+            <circle cx="-2" cy="-2" r="5" fill="#8a6b3f"></circle>
+          </symbol>
+
+          <symbol id="ccf-sapling-birch" viewBox="-24 -24 48 48">
+            <ellipse cx="0" cy="15" rx="14" ry="5" fill="#4f3822" stroke="#1e150c" stroke-width="1.2"></ellipse>
+            <rect x="-2" y="4" width="3.2" height="11" fill="#d8d2c2"></rect>
+            <g fill="#4f7a3f" stroke="#1c3512" stroke-width="1.1">
+              <circle cx="-6" cy="-3" r="6"></circle><circle cx="6" cy="-3" r="6"></circle><circle cx="0" cy="-11" r="6"></circle>
+            </g>
+            <circle cx="-1" cy="-10" r="2.6" fill="#7fa85c"></circle>
+          </symbol>
+
+          <symbol id="ccf-sapling-alder" viewBox="-24 -24 48 48">
+            <ellipse cx="0" cy="15" rx="14" ry="5" fill="#4f3822" stroke="#1e150c" stroke-width="1.2"></ellipse>
+            <rect x="-2" y="4" width="4" height="11" fill="#6b5a45"></rect>
+            <g fill="#33563c" stroke="#12261a" stroke-width="1.1">
+              <circle cx="-6" cy="-2" r="6.5"></circle><circle cx="6" cy="-2" r="6.5"></circle><circle cx="0" cy="-10" r="6.5"></circle>
+            </g>
+            <circle cx="-1" cy="-9" r="2.6" fill="#8a6b3f"></circle>
+          </symbol>
+
           <!-- #ccf-shelter-active: Solid cyan-blue mesh tube + stakes (< 8 yr) -->
           <symbol id="ccf-shelter-active" viewBox="-28 -28 56 56">
             <ellipse cx="0" cy="19" rx="17" ry="5" fill="#2d3a24" opacity="0.85"></ellipse>
@@ -671,6 +724,8 @@
             <option value="sessile-oak" selected>Sessile Oak (sessile-oak)</option>
             <option value="beech">European Beech (beech)</option>
             <option value="scots-pine" id="plant-species-pine" hidden disabled>Scots Pine (scots-pine)</option>
+            <option value="downy-birch" id="plant-species-birch" hidden disabled>Downy Birch (downy-birch)</option>
+            <option value="common-alder" id="plant-species-alder" hidden disabled>Common Alder (common-alder)</option>
           </select>
           <p id="plant-species-note" class="small-note" hidden></p>
         </div>

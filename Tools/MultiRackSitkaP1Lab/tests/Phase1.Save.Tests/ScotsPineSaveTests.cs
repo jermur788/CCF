@@ -58,8 +58,8 @@ internal static class ScotsPineSaveTests
             T.True(after.Phase2.WorkLog.SequenceEqual(before.Phase2.WorkLog), "planting work log identical");
             T.True(after.Phase2.PendingOrders.ToHashSet().SetEquals(before.Phase2.PendingOrders), "pending orders (pine included) restored");
             T.True(after.Stage4!.Deadwood.SequenceEqual(before.Stage4.Deadwood), "deadwood identical (Scots pine species restored)");
-            T.Eq(before.ScotsPine!.Site, after.ScotsPine!.Site, "two-zone site restored");
-            T.True(after.ScotsPine.Recruits.SequenceEqual(before.ScotsPine.Recruits), "natural recruits identical");
+            T.Eq(before.SiteMoisture, after.SiteMoisture, "two-zone site restored");
+            T.True(after.ScotsPine!.Recruits.SequenceEqual(before.ScotsPine!.Recruits), "natural recruits identical");
             T.True(after.ScotsPine.Accounts.SequenceEqual(before.ScotsPine.Accounts), "annual accounts identical");
             T.Eq(SiteMoistureLabels.TwoZoneLabel, restored.ReadScotsPineView().Site.WholeStandLabel, "label survives");
 
@@ -121,7 +121,7 @@ internal static class ScotsPineSaveTests
                 "v2 load defaults to NeutralLegacy");
         });
 
-        T.Add("SP2-S4 refuse: tampered scotsPine block (bad version, unknown/missing member, bad hash length, hash mismatch, bad class, bad index)", () =>
+        T.Add("SP2-S4 refuse: tampered scotsPine block (bad version, unknown/missing member, bad hash length, hash mismatch, unknown tree)", () =>
         {
             var (session, _) = BuildPineWoodland();
             var v = session.ReadView();
@@ -130,8 +130,8 @@ internal static class ScotsPineSaveTests
             string block = SaveV3Codec.Decode(bytes).Envelope.Blocks[SaveV3Format.ScotsPineBlockKey].CanonicalDataJson;
 
             T.Refuses("SaveBlockVersionUnsupported", () => SaveV3Codec.Decode(ResealV3(json.Replace(
-                "\"scotsPine\":{\"blockVersion\":1", "\"scotsPine\":{\"blockVersion\":2", StringComparison.Ordinal))));
-            T.Refuses("UnknownKey", () => SaveV3Codec.Decode(ResealV3(json.Replace(block, block.Replace("{\"site\":", "{\"extra\":1,\"site\":",
+                "\"scotsPine\":{\"blockVersion\":2", "\"scotsPine\":{\"blockVersion\":3", StringComparison.Ordinal))));
+            T.Refuses("UnknownKey", () => SaveV3Codec.Decode(ResealV3(json.Replace(block, block.Replace("{\"pineTreeIds\":", "{\"extra\":1,\"pineTreeIds\":",
                 StringComparison.Ordinal), StringComparison.Ordinal))));
             T.Refuses("MissingKey", () => SaveV3Codec.Decode(ResealV3(json.Replace(block, block.Replace(",\"nextRecruitNumber\":",
                 ",\"nextRecruitNumberX\":", StringComparison.Ordinal), StringComparison.Ordinal))));
@@ -139,10 +139,7 @@ internal static class ScotsPineSaveTests
             T.Refuses("SaveScotsPineHashInvalid", () => SaveV3Codec.Decode(ResealV3(json.Replace(block,
                 block.Replace(hash, hash[..63], StringComparison.Ordinal), StringComparison.Ordinal))));
             T.Refuses("SaveScotsPineHashMismatch", () => SaveV3Codec.Decode(ResealV3(json.Replace(block,
-                block.Replace("\"wholeClass\":\"NeutralLegacy\"", "\"wholeClass\":\"DryFreeDraining\"", StringComparison.Ordinal)
-                    .Replace("\"mode\":\"DryRidgeMoistSlope\"", "\"mode\":\"Whole\"", StringComparison.Ordinal), StringComparison.Ordinal))));
-            T.Refuses("SiteMoistureInvalid", () => SaveV3Codec.Decode(ResealV3(json.Replace(block,
-                block.Replace("\"wholeClass\":\"NeutralLegacy\"", "\"wholeClass\":\"Swamp\"", StringComparison.Ordinal), StringComparison.Ordinal))));
+                block.Replace(hash, (hash[0] == 'a' ? 'b' : 'a') + hash[1..], StringComparison.Ordinal), StringComparison.Ordinal))));
             // A resealed edit with a recomputed inner hash still fails the consistency rules (a pine on an unknown tree).
             string forged = Rehash(block.Replace("\"pineTreeIds\":[\"", "\"pineTreeIds\":[\"ZZ-NOT-A-TREE\",\"", StringComparison.Ordinal));
             T.Refuses("SaveNotCanonical", () => SaveV3Codec.Decode(ResealV3(json.Replace(block, forged, StringComparison.Ordinal))));

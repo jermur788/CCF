@@ -1,11 +1,12 @@
 # Downy Birch and Common Alder V1 Implementation Plan
 
 - **Spec** [SPEC-multi-2d-birch-alder-v1](spec.md)
-- **Status** APPROVED / IMPLEMENTING
+- **Status** APPROVED / IMPLEMENTED (Part 1 and Part 2 on isolated branches; not merged)
 - **Context commit** `bdeb6a324acaf4129c10fb0846faac8b64974360` (`origin/main`)
-- **Base** `24871551ae906b6911b48bb17c252c023bdea502` (`origin/integration/2d-sim`, live tip at cut time)
-- **Branch** `feat/multi-2d-birch-alder-engine-v1`
-- **Review branch** `review/multi-2d-birch-alder-engine-v1` (created by the coordinator after review, not by this worker)
+- **Part 1 base** `24871551ae906b6911b48bb17c252c023bdea502` (`origin/integration/2d-sim`, live tip at Part 1 cut time)
+- **Part 2 base** `71cfb473cfcbf3af1e1fc3b8fe0ff2891b1e8ec5` (`origin/integration/2d-sim`, live tip at Part 2 cut time)
+- **Branch** `feat/multi-2d-birch-alder-engine-v1` (Part 1); `feat/multi-2d-birch-alder-part2-v1` (Part 2)
+- **Review branch** `review/multi-2d-birch-alder-engine-v1` (Part 1, docs-only) and the Part 2 review branch created by the coordinator after review, not by this worker
 
 ## Part 1 approach
 
@@ -17,7 +18,7 @@
 6. **Timber.** One `GradeTimber(BirchAlderTimberRequest)` over a shared shape: bulk price, card density, sapling cost, quality-stem flag and heart-rot downgrade. Prices are decimal; the density conversion is decimal. Quality stems keep the bulk price and are marked unpriced rather than given a placeholder premium.
 7. **Evidence.** A standalone console project compiles only `src/Core/SpeciesWave2/**/*.cs` plus its own tests, prints per-suite and total counts and a canonical SHA-256, and exits non-zero on failure. Restore, build and run use the lab's pinned SDK 8.0.133.
 
-## Files and ownership
+## Part 1 files and ownership
 
 The sole writer owns:
 
@@ -30,15 +31,23 @@ Nothing else may change. Separate commits carry the spec quartet, the module, th
 
 ## Integration boundary and migration
 
-Part 1 creates no save fields and no runtime calls. **Part 2 is QUEUED** behind Playable Milestone 1 and Scots Pine Part 2, and is itself sequenced: Downy birch first, then Common alder. At that point:
+Part 1 creates no save fields and no runtime calls. **Part 2 was implemented on its own branch** (`feat/multi-2d-birch-alder-part2-v1`), sequenced Downy birch first and then Common alder, behind Scots Pine Part 2:
 
-- `AnnualPipeline` consumes the growth and regeneration results in its existing stages;
-- `MultiAreaContinuation` supplies area state and the moisture class per cell;
-- `ForestMaker` applies `WetValleyAndSlopeMap` for the 0.64 ha wet-valley preset;
-- Version 3 saves carry the approved species and moisture state, with old and Version 2 saves defaulting to `NeutralLegacy`;
-- `/multi` surfaces the zones, the habitat caution, the bulk price and the quality-stem note.
+- `AnnualPipeline` runs one `BirchAlderAnnual.Step` after the Scots pine step: planted saplings and natural recruits first, then local-seed recruitment, Downy birch before Common alder, all through `BirchAlderEngine`;
+- `Phase2MixedDensity` grows both species through `BirchAlderAdult` (Part 1 increment and the card's C2 crown) and treats them as non-reference stems of the generic density component, never as Sitka seed sources;
+- `SiteMoistureField` gained the Part 1 `WetValleyAndSlope` mode, and `ForestMaker` gained the `WetValleyBirchAlder` mix and the `fm-064-wet-valley-birch-alder-v1` preset;
+- Version 3 saves carry a `birchAlder` block; the inner v2 payload is a native-free projection, old saves load as `NeutralLegacy`, and Version 2 saves are untouched;
+- `/multi` surfaces the zones, the separate modifiers, the bulk price, the quality-stem note and the heart-rot flag in the existing five lenses, planting controls and map sprites.
 
-Part 2 must also decide how a real map supplies seed-tree ages, opening size, undergrowth and exposed mineral ground, because Part 1 takes them from the caller.
+Part 2 decides how the real map supplies seed-tree ages, opening size, undergrowth and exposed mineral ground: the oldest on-map stem of the same species within 30 m, the cell's modelled light as openness, the larger of bramble and bracken as undergrowth, and a SpotClear patch or effectively bare ground as exposed mineral soil. Every one is a provisional [Calibration] teaching value.
+
+## Part 2 amendment — Owner Option B (2026-11-29)
+
+1. Put the site choice on `MultiAreaRoot`. Resolve a fixed two-zone layout through the preset and a whole-site class through Forest Maker. First planting opens only that species' state. Adult growth, regeneration and UI read the woodland's field.
+2. Keep the existing annual step order and RNG keys. Use the existing full rack summary for both species families. Reserve already occupied cells across pine and natives in their existing sequence.
+3. Write the woodland site as a v3 `siteMoisture` block (version 1). Species blocks version 2 omit the site. The v2 projection strips pine first, then natives. Restore natives first using indices relative to the pine-free lists, then restore pine to recover the original ordering. Restore approved orders as pending drafts through load policy A.
+4. Read original site-bearing species blocks. Preserve the original pine layout on re-save when a loaded woodland still has no native state. Use the new layout for new sites and mixed stands. Keep all Phase 1 sources and Part 1 species computation untouched.
+5. Verify with the T-08 gate and record branch evidence in the Part 2 handoff. Independent review is the next gate.
 
 ## Verification and risks
 

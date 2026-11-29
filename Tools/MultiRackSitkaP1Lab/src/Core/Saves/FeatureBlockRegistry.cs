@@ -18,7 +18,6 @@ internal sealed class FeatureBlockRegistry
     private readonly Dictionary<string, IFeatureBlockCodec> codecs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ReservedFeatureBlockSlot> reserved = new(StringComparer.Ordinal);
 
-    /// <summary>Default registry: <c>genesisRecipe</c>, <c>economy</c> and (Scots pine Part 2) <c>scotsPine</c> codecs implemented.</summary>
     internal static FeatureBlockRegistry Default { get; } = CreateDefault();
 
     internal static FeatureBlockRegistry CreateDefault()
@@ -28,6 +27,8 @@ internal sealed class FeatureBlockRegistry
         registry.Register(new EconomyFeatureBlockCodec());
         registry.Register(new ScotsPineFeatureBlockCodec());
         registry.Register(new JayWindstormsFeatureBlockCodec());
+        registry.Register(new BirchAlderFeatureBlockCodec());
+        registry.Register(new WoodlandSiteFeatureBlockCodec());
         return registry;
     }
 

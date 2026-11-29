@@ -1002,6 +1002,8 @@ internal sealed partial class PlayerApi
         Phase2Species.OakId => "Sessile oak",
         Phase2Species.BeechId => "European beech",
         ScotsPineLive.SpeciesId => "Scots pine",
+        BirchAlderLive.BirchSpeciesId => "Downy birch",
+        BirchAlderLive.AlderSpeciesId => "Common alder",
         _ => speciesId,
     };
 
@@ -1030,6 +1032,8 @@ internal sealed partial class PlayerApi
             EconomyDefaults.BeechSaplingMaterialId => "Beech sapling",
             EconomyDefaults.OakSaplingMaterialId => "Oak sapling",
             EconomyDefaults.ScotsPineSaplingMaterialId => "Scots pine sapling",
+            EconomyDefaults.BirchSaplingMaterialId => "Downy birch sapling",
+            EconomyDefaults.AlderSaplingMaterialId => "Common alder sapling",
             _ => materialId,
         };
         return materialId is null || materialCostCents <= 0L

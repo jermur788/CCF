@@ -1,13 +1,13 @@
 # Downy Birch and Common Alder V1
 
 - **Spec ID** `SPEC-multi-2d-birch-alder-v1`
-- **Status** APPROVED / IMPLEMENTING
+- **Status** APPROVED / IMPLEMENTED (Part 1 and Part 2 on isolated branches; not merged)
 - **Owner** Overall Manager
-- **Decision** Owner-approved 2026-11-27, Option A on all four choices
+- **Decision** Owner-approved 2026-11-27, Option A for Part 1. Owner Option B of 2026-11-29 resolves Part 2 handoff decisions 3 and 4.
 - **Task class** SPEC REQUIRED
 - **Created** 2026-11-27
-- **Last updated** 2026-11-27
-- **Milestone** Playable Native Tree Expansion, Part 1 (engine and pricing)
+- **Last updated** 2026-11-29
+- **Milestone** Playable Native Tree Expansion, Part 1 (engine and pricing) and Part 2 (sequenced live wiring)
 - **Related evidence** `specs/multi-2d-species-wave2-profiles-v1/`, `Tools/MultiRackSitkaP1Lab/src/Core/SpeciesWave2/FutureSpeciesCatalog.cs`, `SpeciesMoistureTable.cs`
 - **Supersedes / superseded by** none
 
@@ -15,7 +15,7 @@
 
 Give the 2D simulator its two native wet-site broadleaves so that a wet valley is a real silvicultural choice rather than a Sitka spruce stand with a different label. Downy birch is the fast pioneer that loses diameter when it is crowded. Common alder is the alluvial specialist that grows very fast early, then slows sharply and becomes a heart-rot risk from about 50–60 years. Neither is marketed as a premium timber in normal play.
 
-Part 1 delivers callable, offline-tested computation and pricing. Part 2 is **QUEUED** behind Playable Milestone 1 and behind Scots Pine Part 2, and connects these rules to `AnnualPipeline`, `MultiAreaContinuation`, `ForestMaker`, Version 3 saves and `/multi` one species at a time: **Downy birch first, then Common alder**.
+Part 1 delivers callable, offline-tested computation and pricing. Part 2 follows Playable Milestone 1 and Scots Pine Part 2 and connects these rules to `AnnualPipeline`, `MultiAreaContinuation`, `ForestMaker`, Version 3 saves and `/multi` one species at a time: **Downy birch first, then Common alder**.
 
 ## Problem
 
@@ -57,12 +57,19 @@ Not applicable in Part 1. Part 2 will expose the workflow: choose the wet-valley
 - **FR-5 — Timber grade and pricing.** Both species use one provisional bulk price of **EUR 42 per green tonne** (label `[C]`, a rounded value selected from the archived EUR 25–60/t sensitivity band, whose arithmetic midpoint is EUR 42.50), with the card's green density: Downy birch **0.93 t/m³**, Common alder **0.842 t/m³**. Sapling material cost is **EUR 0.95 per tree** for both; birch is `[E]` (None-So Hardy 2025–26 wholesale) and alder is `[C]` provisional broadleaf parity. A mature, straight, sound Downy birch stem at 30–35+ cm DBH, or a mature well-released clean-bole alder toward 50–60 cm DBH, is reported as a **quality stem**: it earns the bulk price only and carries `Quality stem — no local specialist buyer` with `QualityStemUnpriced` true. Quality stems are never given a premium price. Return sortment, unit price, price band, volume, green tonnes, gross value, flags and a plain reason. Reject negative volume or non-finite inspection input.
 - **FR-6 — Integration boundary and sequencing.** Immutable requests and results through a small .NET 8 API. Part 1 has no I/O, ambient randomness or clock, and touches no existing runtime entry point or save payload. Part 2 is sequenced **Downy birch first, then Common alder**, behind Scots Pine Part 2, each with its own implementation packet and integrated acceptance.
 
+## Part 2 amendment — Owner Option B (2026-11-29)
+
+- **FR-7 — Shared woodland site.** One woodland owns one ground-moisture setting. Both species families read the same field, preserving the selected whole-woodland class, the fixed preset layouts and the bit-exact `NeutralLegacy` response.
+- **FR-8 — Mixed planting.** Scots pine, Downy birch and Common alder can be planted in either family order and coexist in a Forest Maker woodland. All stems use the common planting-spacing checks and count toward rack stocking and mixed density. The annual loop keeps its Scots pine, Downy birch, Common alder recruitment order and their independent RNG keys and species-specific economy lines. Recruitment reserves cells occupied by the other family under the existing cell rule.
+- **FR-9 — Save compatibility.** Save v3 carries the site in a versioned woodland block with exact keys, canonical bytes, an inner hash and the outer checksum. The two species blocks carry their own species only. Existing v3 layout with the site inside a species block remains readable. An unchanged pine-only or site-only legacy v3 save round-trips byte-for-byte with its original header. Normal save timestamps, slot generations and load policy A for approvals still apply. Reading older saves never writes a migration file. Version 2 and the nine frozen simulation anchors remain byte-identical.
+- **FR-10 — Player readout.** The `/multi` moisture overlay shows the shared site and species responses. Planting and economy show each species' actual values from Core.
+
 ## Authority and source of truth
 
-- **Accepted product intent.** The latest owner instruction (2026-11-27, Option A on all four choices), the Decision Log (D-059 evidence boundary; D-062 broadleaf economy), the Current Milestone and the Game Brief, in that order.
+- **Accepted product intent.** The latest owner instructions (2026-11-29, Option B for Part 2 handoff decisions 3 and 4, and 2026-11-27, Option A for Part 1), the Decision Log (D-059 evidence boundary; D-062 broadleaf economy), the Current Milestone and the Game Brief, in that order.
 - **Implementation facts.** The inspected repository at base `24871551ae906b6911b48bb17c252c023bdea502`: `FutureSpeciesCatalog` already carries both cards; `SpeciesMoistureTable` already carries both rows.
 - **Supporting evidence.** Card notes and the Wave 2 profiles specification; the archived EUR 25–60/t broadleaf sensitivity band.
-- **Spec authority.** Approved and task-level implementation authority for Part 1 only, subordinate to the project authority hierarchy above.
+- **Spec authority.** Approved and task-level implementation authority for Part 1 and the Part 2 Option B amendment, subordinate to the project authority hierarchy above.
 
 ## Evidence classification
 
@@ -85,7 +92,7 @@ No value in this specification is presented as an Irish empirical growth, densit
 
 ## Save / backward compatibility
 
-No save impact. Part 1 adds no fields, reads no save and changes no schema. Existing woodlands keep `NeutralLegacy` (1.0, 1.0) by default, and Scenario One, `Legacy40`, `Enlarged80` and frozen Reference Future v1 are untouched. Part 2 must specify how Version 3 persists species and moisture state and how old saves and Version 2 saves default to `NeutralLegacy` without fabricating a zone.
+Part 1 adds no fields, reads no save and changes no schema. Existing woodlands keep `NeutralLegacy` (1.0, 1.0) by default, and Scenario One, `Legacy40`, `Enlarged80` and frozen Reference Future v1 are untouched. Part 2 persistence and its compatibility requirements are defined in FR-9.
 
 ## Security / write-back
 
@@ -99,7 +106,11 @@ Not applicable. Part 1 is a pure in-process computation with no input parsing, n
 - **AC-4** Common alder growth shows a higher juvenile than adult potential and a pronounced slowdown; regeneration follows AC-3's rules plus the moisture and exposed-mineral gates, and refuses bog. Heart-rot probability rises from 0 at age 50 to the declared maximum at 60+, is stable for the same stem identity and age in any order, and never appears before age 50.
 - **AC-5** Both species return EUR 42/t bulk, their own card density, EUR 0.95 per sapling, bulk mass and value; a quality stem is flagged, unpriced and carries the buyer note; a heart-rot-downgraded alder stem is reported as firewood/pulp with a plain reason and no premium.
 - **AC-6** Pinned .NET 8 restore, build and run succeed with zero warnings and zero errors, zero failed checks, and identical canonical SHA-256 digests across separate processes. Every tracked change lies inside the four authorised prefixes.
-- **AC-7 (Part 2, queued)** Verify annual growth, regeneration, work and economy outcomes, generation presets, Version 2 and Version 3 save compatibility, and `/multi` feedback on an integrated candidate, Downy birch first and then Common alder.
+- **AC-7 (Part 2)** Verify annual growth, regeneration, work and economy outcomes, generation presets, Version 2 and Version 3 save compatibility, and `/multi` feedback on an integrated candidate, Downy birch first and then Common alder.
+
+**AC-7 status 2026-11-28:** implemented and worker-verified on `feat/multi-2d-birch-alder-part2-v1`. Annual growth and regeneration run through the Part 1 engine; the `fm-064-wet-valley-birch-alder-v1` preset and the `WetValleyBirchAlder` species mix generate the two-zone stand; a `birchAlder` Save v3 feature block carries the state while the inner v2 payload and Version 2 saves are unchanged; `/multi` carries the five-lens readouts, planting options and map sprites. Independent review and single-integrator combination remain outstanding. The evidence map is in `Docs/Handoffs/MultiRack-Simulation-20261116/birch-alder/IMPLEMENTATION-HANDOFF-PART2.md`.
+
+- **AC-8 (Part 2, Option B)** Plant all three species together and exercise cross-family spacing, full-rack growth, cell occupancy, fixed step order and independent RNG. Save, load a mixed named slot and compare the entire next-year state. Verify the original v3 site placement and byte-identical re-save, untouched v2 bytes, the nine anchors, the Part 1 digests and refusal of an invalid shared site. Run smoke and both focused Edge suites at 1920×1080 and 1280×720.
 
 ## Stop conditions
 

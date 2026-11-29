@@ -2,7 +2,7 @@
 import { announce, applyPayload, call, clearAlert, currentFence, refreshMultiStandFrame, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
 import { el, fixed, lightIndexText, pair, plural, svg, table } from '../dom.js';
 import { showPane } from '../panels/work-plan.js';
-import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlantings, areaName, byId, compactCellsFor, currentJuvenile, currentLens, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, s4Area, scotsPineEcology, shelterForJuvenile, speciesLabel, state } from '../store.js';
+import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, s4Area, scotsPineEcology, shelterForJuvenile, speciesLabel, state } from '../store.js';
   // ---- Task-focused Lenses (strictly separate from active tools; Option B) & Interactive modes ------------------------
 
   // Switching lenses changes presentation/overlay defaults and available tools ONLY:
@@ -257,13 +257,33 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
       pineOption.disabled = !pine;
       if (!pine && byId('plant-species').value === 'scots-pine') byId('plant-species').value = 'sessile-oak';
     }
+    // Downy birch and Common alder (Part 2): the same rule, driven by the Core native broadleaf ecology section.
+    const native = birchAlderEcology();
+    const nativeOptions = [['plant-species-birch', 'downy-birch'], ['plant-species-alder', 'common-alder']];
+    for (const [elementId, speciesId] of nativeOptions) {
+      const option = byId(elementId);
+      if (!option) continue;
+      option.hidden = !native;
+      option.disabled = !native;
+      if (!native && byId('plant-species').value === speciesId) byId('plant-species').value = 'sessile-oak';
+    }
     const speciesNote = byId('plant-species-note');
     if (speciesNote) {
-      const showPine = Boolean(pine) && byId('plant-species').value === 'scots-pine';
-      speciesNote.hidden = !showPine;
-      speciesNote.textContent = showPine
-        ? pine.plant.note + ' Site at this woodland: ' + pine.site.wholeStandLabel + '.' + (pine.site.habitatCaution ? ' ' + pine.site.habitatCautionText : '')
-        : '';
+      const selected = byId('plant-species').value;
+      let note = '';
+      if (selected === 'scots-pine' && pine) {
+        note = pine.plant.note + ' Site at this woodland: ' + pine.site.wholeStandLabel + '.' +
+          (pine.site.habitatCaution ? ' ' + pine.site.habitatCautionText : '');
+      } else if (native && (selected === 'downy-birch' || selected === 'common-alder')) {
+        const species = native.species.find((entry) => entry.speciesId === selected);
+        if (species) {
+          note = species.displayName + ' sapling €' + fixed(species.saplingMaterialEurPerTree, 2) + '/tree; optional 8-year shelter and ~1 m² spot ' +
+            'clear use the shared Phase 2 rules. Bulk timber €' + fixed(species.bulkPriceEurPerTonne, 0) + '/t at ' +
+            fixed(species.greenDensityTPerM3, 3) + ' green t/m³. Site at this woodland: ' + native.site.wholeStandLabel + '.';
+        }
+      }
+      speciesNote.hidden = note === '';
+      speciesNote.textContent = note;
     }
     byId('plant-note').textContent = planLocked
       ? 'The plan is approved, so editing is locked. Cancel the approved plan before queueing new planting orders.'

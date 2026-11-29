@@ -1,7 +1,7 @@
 // S0c provenance: map/renderer-svg.js [L3] — section(s) 8, 9, 11 from multi.js
 import { announce } from '../api.js';
 import { el, fixed, label, n3, plural, setAttributes, svg } from '../dom.js';
-import { SAPLING_SYMBOL, SLATE, SPECIES_SYMBOL, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, draftOf, groundCell, hooks, isMultiLaneStand, itemOf, lightPaint, opacityText, pendingPlantings, pruneStatusOf, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, visibleLaneIds } from '../store.js';
+import { SAPLING_SYMBOL, SLATE, SPECIES_SYMBOL, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, draftOf, groundCell, hooks, isMultiLaneStand, itemOf, lightPaint, opacityText, pendingPlantings, pruneStatusOf, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, visibleLaneIds } from '../store.js';
 import { MAP_RENDERER_METHODS } from './contract.js';
   // ---- the map: 1 SVG user unit = 1 metre; U east, V south ------------------------------------------------------------
 
@@ -657,25 +657,39 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   // over bare soil/twigs with NO seedling inside, rendered in its own layer BENEATH planted PJ saplings.
   // Scots pine & site moisture (Part 2): the Core two-zone layout as a faint ground tint under the crowns, with the
   // midpoint boundary dashed and labelled. Zone extents and labels come from Core; JS only projects them to map metres.
-  const ZONE_TINT = { DryFreeDraining: 'moisture-zone-dry', FreshMoistMineral: 'moisture-zone-moist' };
-  function buildMoistureZoneNodes(areaId) {
+  // Downy birch & Common alder (Part 2) reuses the same builder for the y-midpoint Wet Valley & Slope layout.
+  const ZONE_TINT = { DryFreeDraining: 'moisture-zone-dry', FreshMoistMineral: 'moisture-zone-moist', WetMovingAlluvial: 'moisture-zone-wet' };
+  function moistureSite() {
     const sp = scotsPineEcology();
+    const ba = birchAlderEcology();
+    return sp && sp.site.mode !== 'Whole' ? sp.site : ba && ba.site.mode !== 'Whole' ? ba.site : null;
+  }
+  function buildMoistureZoneNodes(areaId) {
+    const site = moistureSite();
     const area = areaView(areaId);
-    if (!sp || !area || sp.site.mode !== 'DryRidgeMoistSlope' || !['woodland', 'regeneration', 'habitat'].includes(state.lens)) return [];
+    if (!site || !area || !['woodland', 'regeneration', 'habitat'].includes(state.lens)) return [];
+    const wet = site.mode === 'WetValleyAndSlope';
     const xs = area.polygon.map((p) => p.xm), zs = area.polygon.map((p) => p.zm);
     const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
     const toU = (x) => x - area.extent.minXM;
     const toV = (z) => area.extent.minZM + area.extent.sideM - z;
     const nodes = [];
-    for (const zone of sp.site.zones) {
+    for (const zone of site.zones) {
       const x0 = Math.max(minX, zone.minXM), x1 = Math.min(maxX, zone.maxXM);
-      if (!(x1 > x0)) continue;
+      const z0 = Math.max(minZ, zone.minZM), z1 = Math.min(maxZ, zone.maxZM);
+      if (!(x1 > x0) || !(z1 > z0)) continue;
       const g = svg('g', { 'data-moisture-zone': zone.moistureClass, 'data-area-id': areaId });
-      g.append(svg('title', null, zone.label + ' (' + sp.site.wholeStandLabel + ')'));
-      g.append(svg('rect', { class: 'moisture-zone ' + (ZONE_TINT[zone.moistureClass] || ''), x: n3(toU(x0)), y: n3(toV(maxZ)),
-        width: n3(x1 - x0), height: n3(maxZ - minZ) }));
+      g.append(svg('title', null, zone.label + ' (' + site.wholeStandLabel + ')'));
+      g.append(svg('rect', { class: 'moisture-zone ' + (ZONE_TINT[zone.moistureClass] || ''), x: n3(toU(x0)), y: n3(toV(z1)),
+        width: n3(x1 - x0), height: n3(z1 - z0) }));
       nodes.push(g);
-      if (zone.minXM > minX && zone.minXM < maxX) {
+      if (wet) {
+        // Wet Valley & Slope: the valley/slope boundary is a horizontal line at the y midpoint.
+        if (zone.minZM > minZ && zone.minZM < maxZ) {
+          nodes.push(svg('line', { class: 'moisture-zone-edge', 'data-moisture-edge': 'midpoint', x1: n3(toU(minX)), y1: n3(toV(zone.minZM)),
+            x2: n3(toU(maxX)), y2: n3(toV(zone.minZM)) }));
+        }
+      } else if (zone.minXM > minX && zone.minXM < maxX) {
         nodes.push(svg('line', { class: 'moisture-zone-edge', 'data-moisture-edge': 'midpoint', x1: n3(toU(zone.minXM)), y1: n3(toV(maxZ)),
           x2: n3(toU(zone.minXM)), y2: n3(toV(minZ)) }));
       }
@@ -754,7 +768,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       }
       nodes.push(g);
     }
-    // Natural local-seed Scots pine recruits (Core individuals; dashed ring distinguishes them from planted saplings).
+    // Natural local-seed recruits (Core individuals; a dashed ring distinguishes them from planted saplings): Downy birch,
+    // Common alder and Scots pine all use the same mark, with the species' own sapling symbol.
     const sp = scotsPineEcology();
     for (const r of (sp ? sp.recruits : [])) {
       if (r.areaId !== areaId) continue;
@@ -762,6 +777,17 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       g.append(svg('title', null, r.recruitId + ' · Scots pine natural recruit (local seed, year ' + r.establishYear + '), H ' + fixed(r.heightM, 2) + ' m'));
       g.append(svg('circle', { class: 'pine-recruit-ring', cx: n3(r.u), cy: n3(r.v), r: n3(sSize * 0.62) }));
       g.append(svg('use', { href: '#ccf-sapling-pine', x: n3(r.u - sSize * 0.4), y: n3(r.v - sSize * 0.4), width: n3(sSize * 0.8), height: n3(sSize * 0.8) }));
+      nodes.push(g);
+    }
+    const ba = birchAlderEcology();
+    for (const r of (ba ? ba.recruits : [])) {
+      if (r.areaId !== areaId) continue;
+      const sym = SAPLING_SYMBOL[r.speciesId] || 'ccf-sapling-birch';
+      const g = svg('g', { class: 'native-recruit', 'data-recruit-id': r.recruitId, 'data-area-id': areaId, 'data-species': r.speciesId });
+      g.append(svg('title', null, r.recruitId + ' · ' + speciesLabel(r.speciesId) + ' natural recruit (local seed, year ' + r.establishYear + '), H ' +
+        fixed(r.heightM, 2) + ' m'));
+      g.append(svg('circle', { class: 'native-recruit-ring', cx: n3(r.u), cy: n3(r.v), r: n3(sSize * 0.62) }));
+      g.append(svg('use', { href: '#' + sym, x: n3(r.u - sSize * 0.4), y: n3(r.v - sSize * 0.4), width: n3(sSize * 0.8), height: n3(sSize * 0.8) }));
       nodes.push(g);
     }
     const shSize = Math.max(0.95, 22 * mpp);
@@ -1141,8 +1167,34 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     return out;
   }
 
+  // Downy birch & Common alder legend entries appear only when the woodland actually carries them (every other legend unchanged).
+  function birchAlderLegendEntries() {
+    const ba = birchAlderEcology();
+    if (!ba) return [];
+    const out = [];
+    const birch = ba.species.find((s) => s.speciesId === 'downy-birch');
+    const alder = ba.species.find((s) => s.speciesId === 'common-alder');
+    if (birch && (birch.livingAdults > 0 || birch.activePlanted > 0 || birch.activeRecruits > 0)) {
+      out.push({ key: 'birch', name: 'Downy birch', short: 'Birch', description: 'Light, loose broadleaf crown, straight-down view', draw: () => legendUse('ccf-birch', 1.25) });
+    }
+    if (alder && (alder.livingAdults > 0 || alder.activePlanted > 0 || alder.activeRecruits > 0)) {
+      out.push({ key: 'alder', name: 'Common alder', short: 'Alder', description: 'Rounder wet-site broadleaf crown', draw: () => legendUse('ccf-alder', 1.25) });
+    }
+    if ((birch && birch.activeRecruits > 0) || (alder && alder.activeRecruits > 0)) {
+      out.push({ key: 'native-recruit', name: 'Birch / alder recruit', short: 'Recruit', description: 'Natural local-seed juvenile (dashed ring)',
+        draw: () => [svg('circle', { class: 'native-recruit-ring', cx: 0, cy: 0, r: 1.2 }), ...legendUse('ccf-sapling-birch', 0.95)] });
+    }
+    if (ba.site.mode === 'WetValleyAndSlope') {
+      out.push({ key: 'moisture-zones', name: 'Wet valley & slope', short: 'Valley | Slope', description: ba.site.wholeStandLabel, draw: () => [
+        svg('rect', { class: 'moisture-zone moisture-zone-wet', x: -1.6, y: 0, width: 3.2, height: 1.6 }),
+        svg('rect', { class: 'moisture-zone moisture-zone-moist', x: -1.6, y: -1.6, width: 3.2, height: 1.6 }),
+        svg('line', { class: 'moisture-zone-edge', x1: -1.6, y1: 0, x2: 1.6, y2: 0 })] });
+    }
+    return out;
+  }
+
   function legendEntries() {
-    return [...baseLegendEntries(), ...scotsPineLegendEntries()];
+    return [...baseLegendEntries(), ...scotsPineLegendEntries(), ...birchAlderLegendEntries()];
   }
 
   function baseLegendEntries() {

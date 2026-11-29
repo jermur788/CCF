@@ -33,13 +33,20 @@ internal sealed partial class MultiAreaContinuation
             AreaIndex(order.AreaId);
             var batch = phase2.PendingOrders.Append(order).ToArray();
             RequireValidPlantingBatch(phase2, batch);
-            // The first Scots pine order of a woodland opens its (neutral) Scots pine state so the Save v3 block carries it.
-            bool pine = order is MultiAreaPlantOrder { SpeciesId: var speciesId } && ScotsPineLive.IsPine(speciesId);
+            // Open the species' annual state on its first Plant order. All species read the woodland's site.
+            var plant = order as MultiAreaPlantOrder;
+            var scotsPine = root.ScotsPine;
+            var birchAlder = root.BirchAlder;
+            if (plant is not null && ScotsPineLive.IsPine(plant.SpeciesId))
+                scotsPine ??= MultiAreaScotsPineState.Create();
+            if (plant is not null && BirchAlderLive.IsBirchAlder(plant.SpeciesId))
+                birchAlder ??= MultiAreaBirchAlderState.Create();
             root = root with
             {
                 Phase2 = phase2 with { PendingOrders = Array.AsReadOnly(batch), NextOrderNumber = checked(phase2.NextOrderNumber + 1) },
                 PlanStateRevision = checked(root.PlanStateRevision + 1),
-                ScotsPine = pine ? root.ScotsPine ?? MultiAreaScotsPineState.Create(SiteMoistureSetting.Neutral) : root.ScotsPine,
+                ScotsPine = scotsPine,
+                BirchAlder = birchAlder,
             };
             return WithView(null, null);
         }
