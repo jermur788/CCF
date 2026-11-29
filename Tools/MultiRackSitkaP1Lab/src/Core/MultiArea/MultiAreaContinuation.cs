@@ -1003,6 +1003,10 @@ internal sealed partial class MultiAreaContinuation
         lock (sync)
         {
             RequireFence(fence); // a stale tab may not replace a newer session
+            if (deadwoodModel != DeadwoodModelVersion.Disabled ||
+                DeadwoodLifecycleIdentity.ModelOf(decoded.Envelope.Header.Lineage) != DeadwoodModelVersion.Disabled)
+                throw new P1Refusal("SaveCannotRepresentDeadwoodLifecycle",
+                    "a Save v2 file cannot carry an enabled standing deadwood and gradual decay lifecycle; use Save v3");
             if (models.IsEconomyEnabled || root.Economy is not null)
                 throw new P1Refusal("SaveEconomyRequiresV3",
                     "a Save v2 file cannot be restored into an Economy-enabled session; persistence requires Save v3 (C-V3, deferred to Phase 2A)");
@@ -1107,6 +1111,10 @@ internal sealed partial class MultiAreaContinuation
         if (candidate.Stage5 is { } stage5)
             foreach (var order in stage5.PendingClears)
                 RequireClearCell(stage5, order.AreaId, order.Column, order.Row);
+        // The V3 codec moves both saved salvage lists into PendingSalvage. Check after all blocks and live IDs are restored.
+        if (candidate.JayWindstorms is { } natural)
+            foreach (var order in natural.PendingSalvage)
+                WindthrowWork.RequireAvailable(candidate, order.DeadwoodId);
         if (candidate.Phase2 is { } phase2 && phase2.PendingOrders.Count > 0)
         {
             var living = candidate.Areas.SelectMany(area => area.State.Trees).Where(tree => tree.IsLiving).ToArray();

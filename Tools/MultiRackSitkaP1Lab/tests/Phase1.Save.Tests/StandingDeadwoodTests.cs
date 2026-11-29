@@ -828,6 +828,72 @@ internal static class StandingDeadwoodTests
             Deep.Equal(on.ReadDeadwoodLifecycle()!.Active, back.ReadDeadwoodLifecycle()!.Active, "$.active");
             T.Bytes(bytes, FixedHeaderBytes(back, decoded.Envelope.Header), "and re-saves byte-identically");
         });
+
+        T.Add("SDW-17 V2 restore refuses to strip an enabled lifecycle and leaves the live session intact", () =>
+        {
+            var recipe = StormRecipe();
+            var enabled = Enabled(recipe);
+            var disabled = Enabled(recipe, model: DeadwoodModelVersion.Disabled);
+            Advance(enabled);
+            Advance(disabled);
+            var before = Root(enabled);
+            var fence = FenceOf(enabled);
+            T.True(before.DeadwoodLifecycle!.Active.Count > 0, "the enabled Money-Off session has live lifecycle records");
+
+            var projection = disabled.CaptureSave(FenceOf(disabled), "V2 projection", 1);
+            var v2 = Phase1SaveCodec.Decode(Phase1SaveCodec.Encode(projection), enabled.SaveExpectation());
+            T.True(v2.Envelope.State.Stage4!.Deadwood.Count > 0, "the V2 projection still contains deadwood history");
+            T.Refuses("SaveCannotRepresentDeadwoodLifecycle", () => enabled.Restore(fence, v2));
+            T.True(ReferenceEquals(before, Root(enabled)), "refused load kept the root, recipe and lifecycle");
+            T.Eq(fence, FenceOf(enabled), "refused load kept the session and revisions");
+            T.Eq(3, enabled.CaptureSaveBytes(fence, "after refusal", 2).SchemaVersion, "the woodland still saves as V3");
+
+            var markedProjection = enabled.CaptureSave(fence, "V2 with lifecycle lineage", 1);
+            var markedV2 = Phase1SaveCodec.Decode(Phase1SaveCodec.Encode(markedProjection));
+            var disabledBefore = Root(disabled);
+            var disabledFence = FenceOf(disabled);
+            T.Refuses("SaveCannotRepresentDeadwoodLifecycle", () => disabled.Restore(disabledFence, markedV2));
+            T.True(ReferenceEquals(disabledBefore, Root(disabled)), "a marked V2 did not replace the Disabled root");
+            T.Eq(disabledFence, FenceOf(disabled), "refusing the marked V2 kept the Disabled session and revisions");
+        });
+
+        T.Add("SDW-18 V3 restore rejects pending and approved salvage drafts for a completed Stage 5 log before publishing", () =>
+        {
+            var recipe = StormRecipe();
+            var saved = Enabled(recipe, economy: true);
+            for (int year = 0; year < 51; year++) Advance(saved);
+            var lifecycle = saved.ReadDeadwoodLifecycle()!;
+            var completed = lifecycle.Completed.First(stem => stem.EntryKind == DeadwoodEntryKind.Windthrow);
+            var active = lifecycle.Active.First(stem => stem.EntryKind == DeadwoodEntryKind.Windthrow);
+            var (_, bytes) = saved.CaptureSaveBytes(FenceOf(saved), "V3 salvage draft", 1);
+            var decoded = SaveV3Codec.Decode(bytes);
+            string json = Encoding.UTF8.GetString(bytes);
+            string block = decoded.Envelope.Blocks[SaveV3Format.JayWindstormsBlockKey].CanonicalDataJson;
+
+            foreach (string list in new[] { "pendingSalvage", "approvedSalvage" })
+            {
+                SaveV3Decoded WithDraft(string deadwoodId)
+                {
+                    string editedBlock = block.Replace($"\"{list}\":[]",
+                        $"\"{list}\":[{{\"deadwoodId\":\"{deadwoodId}\",\"choice\":\"KeepForUse\"}}]", StringComparison.Ordinal);
+                    return SaveV3Codec.Decode(ResealV3(json.Replace(block, editedBlock, StringComparison.Ordinal)));
+                }
+
+                var target = Enabled(recipe, economy: true);
+                var before = Root(target);
+                var fence = FenceOf(target);
+                var invalid = WithDraft(completed.DeadwoodId);
+                T.Refuses(WindthrowWork.SalvageTargetDecayedCode,
+                    () => target.RestoreVerifiedV3IntoFreshSession(invalid, FeatureBlockRegistry.Default));
+                T.True(ReferenceEquals(before, Root(target)), $"{list}: refused load kept the root");
+                T.Eq(fence, FenceOf(target), $"{list}: refused load kept the session and revisions");
+
+                var (restored, _, result) = MultiAreaContinuation.RestoreFromV3(WithDraft(active.DeadwoodId));
+                T.True(result.RefusalCode is null && Root(restored).Approved is null, $"{list}: an active log loads as a draft");
+                T.Eq(active.DeadwoodId, Root(restored).JayWindstorms!.PendingSalvage.Single().DeadwoodId,
+                    $"{list}: the draft targets the active log");
+            }
+        });
     }
 }
 
