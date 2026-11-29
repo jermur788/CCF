@@ -394,21 +394,9 @@ internal static class BirchAlderPart2Tests
         T.Add("BA2-12 mixed recruitment: pine then birch then alder claim each open cell with separate deterministic rolls", () =>
         {
             const string pine = ScotsPineLive.SpeciesId;
-            const int seed = 901;
-            var trees = new[]
-            {
-                new AnnualTree("MA-A-P01", 0.6f, 0.6f, 35, 25f, 15f, 2f),
-                new AnnualTree("MA-A-P02", 0.7f, 0.6f, 35, 25f, 15f, 2f),
-                new AnnualTree("MA-A-P03", 0.8f, 0.6f, 35, 25f, 15f, 2f),
-            };
-            var inputs = new[] { new Stage5AreaInput("MA-A", seed,
-                new MultiAreaVertex[] { new(0, 0), new(20, 0), new(20, 20), new(0, 20) }, 0.04f, trees) };
-            var species = new Dictionary<string, string>(StringComparer.Ordinal)
-                { [trees[0].TreeId] = pine, [trees[1].TreeId] = Birch, [trees[2].TreeId] = Alder };
-            var (s5, s2) = EmptyStates(inputs, species: species);
-            s5 = s5 with { Areas = new[] { s5.Areas[0] with
-                { Cells = s5.Areas[0].Cells.Select(c => c with { Light = 1f, Bramble = 0f, Bracken = 0f }).ToArray() } } };
-            var field = new SiteMoistureField(SiteMoistureSetting.Whole(SiteMoistureClass.FreshMoistMineral), new StandBounds(0, 0, 20, 20));
+            var (inputs, s5, s2, field) = MixedRecruitmentFixture();
+            var trees = inputs[0].Trees;
+            int seed = inputs[0].SimulationSeed;
             ulong woodlandSeed = MixedSeedYearZero();
             var locate = Phase2Annual.Locator(s5);
             var adultCell = locate(trees[0].XM, trees[0].ZM);
@@ -527,9 +515,84 @@ internal static class BirchAlderPart2Tests
             }
             T.True(pineTies > 0 && birchTies > 0 && alderWins > 0, "the real advance exercises both contests and an alder win");
         });
+
+        T.Add("BA2-14 mixed recruitment: a planted birch reserves a pine-winning cell", () =>
+        {
+            var (inputs, s5, s2, field) = MixedRecruitmentFixture();
+            ulong woodlandSeed = MixedSeedYearZero();
+            ScotsPineAnnualResult Step(MultiAreaPhase2State state) =>
+                ScotsPineAnnual.Step(MultiAreaScotsPineState.Create(), state, s5, inputs, field, woodlandSeed, 1,
+                    new ScotsPineAdultTally(), Array.Empty<BirchAlderRecruit>());
+
+            var winner = Step(s2).NextState.Recruits.First();
+            var birch = PlantedSapling(Birch, winner.AreaId, winner.XM, winner.ZM);
+            var occupied = Step(s2 with { Juveniles = new[] { birch } });
+            T.True(occupied.NextPhase2.Juveniles.Single().IsActive, "the planted birch is active when pine recruits");
+            T.True(occupied.NextState.Recruits.All(r => (r.XM, r.ZM) != (winner.XM, winner.ZM)),
+                "pine cannot recruit in the cell occupied by the planted birch");
+        });
+
+        T.Add("BA2-15 mixed recruitment: a planted pine reserves a native-winning cell", () =>
+        {
+            var (inputs, s5, s2, field) = MixedRecruitmentFixture();
+            ulong woodlandSeed = MixedSeedYearZero();
+            BirchAlderAnnualResult Step(MultiAreaPhase2State state) =>
+                BirchAlderAnnual.Step(MultiAreaBirchAlderState.Create(), state, s5, inputs, field, woodlandSeed, 1,
+                    new BirchAlderAdultTally(), new BirchAlderAdultTally(), Array.Empty<ScotsPineRecruit>());
+
+            var winner = Step(s2).NextState.Recruits.First();
+            var pine = PlantedSapling(ScotsPineLive.SpeciesId, winner.AreaId, winner.XM, winner.ZM);
+            var occupied = Step(s2 with { Juveniles = new[] { pine } });
+            T.True(occupied.NextPhase2.Juveniles.Single().IsActive, "the planted pine is active when natives recruit");
+            T.True(occupied.NextState.Recruits.All(r => (r.XM, r.ZM) != (winner.XM, winner.ZM)),
+                "natives cannot recruit in the cell occupied by the planted pine");
+        });
+
+        T.Add("BA2-16 mixed recruitment: a living Sitka adult reserves a native-winning cell", () =>
+        {
+            var (inputs, s5, s2, field) = MixedRecruitmentFixture();
+            ulong woodlandSeed = MixedSeedYearZero();
+            BirchAlderAnnualResult Step(Stage5AreaInput[] areas) =>
+                BirchAlderAnnual.Step(MultiAreaBirchAlderState.Create(), s2, s5, areas, field, woodlandSeed, 1,
+                    new BirchAlderAdultTally(), new BirchAlderAdultTally(), Array.Empty<ScotsPineRecruit>());
+
+            var locate = Phase2Annual.Locator(s5);
+            var winner = Step(inputs).NextState.Recruits.First(r =>
+                inputs[0].Trees.All(tree => locate(tree.XM, tree.ZM) != locate(r.XM, r.ZM)));
+            var sitka = new AnnualTree("MA-A-S01", winner.XM, winner.ZM, 35, 25f, 15f, 2f);
+            var occupiedInputs = new[] { inputs[0] with { Trees = inputs[0].Trees.Append(sitka).ToArray() } };
+            var occupied = Step(occupiedInputs);
+            T.True(occupied.NextState.Recruits.All(r => (r.XM, r.ZM) != (winner.XM, winner.ZM)),
+                "natives cannot recruit in the cell occupied by the living Sitka adult");
+        });
     }
 
     // ---------------------------------------------------------------- helpers
+
+    private static (Stage5AreaInput[] Inputs, MultiAreaStage5State Stage5, MultiAreaPhase2State Phase2, SiteMoistureField Field)
+        MixedRecruitmentFixture()
+    {
+        const string pine = ScotsPineLive.SpeciesId;
+        const int seed = 901;
+        var trees = new[]
+        {
+            new AnnualTree("MA-A-P01", 0.6f, 0.6f, 35, 25f, 15f, 2f),
+            new AnnualTree("MA-A-P02", 0.7f, 0.6f, 35, 25f, 15f, 2f),
+            new AnnualTree("MA-A-P03", 0.8f, 0.6f, 35, 25f, 15f, 2f),
+        };
+        var inputs = new[] { new Stage5AreaInput("MA-A", seed,
+            new MultiAreaVertex[] { new(0, 0), new(20, 0), new(20, 20), new(0, 20) }, 0.04f, trees) };
+        var species = new Dictionary<string, string>(StringComparer.Ordinal)
+            { [trees[0].TreeId] = pine, [trees[1].TreeId] = Birch, [trees[2].TreeId] = Alder };
+        var (s5, s2) = EmptyStates(inputs, species: species);
+        s5 = s5 with { Areas = new[] { s5.Areas[0] with
+            { Cells = s5.Areas[0].Cells.Select(c => c with { Light = 1f, Bramble = 0f, Bracken = 0f }).ToArray() } } };
+        var field = new SiteMoistureField(SiteMoistureSetting.Whole(SiteMoistureClass.FreshMoistMineral), new StandBounds(0, 0, 20, 20));
+        return (inputs, s5, s2, field);
+    }
+
+    private static PlantedJuvenile PlantedSapling(string species, string area, float x, float z) =>
+        new("PJ0001", area, species, x, z, 0, 3f, 0.6f, true, null, -1, null, false, 0f, 0f, -1);
 
     private static ulong MixedSeedYearZero() => Enumerable.Range(1, 10_000).Select(n => (ulong)n).First(n =>
         ScotsPineEngine.IsGoodSeedYear(n, 0) && BirchAlderEngine.IsGoodSeedYear(Birch, n, 0) &&

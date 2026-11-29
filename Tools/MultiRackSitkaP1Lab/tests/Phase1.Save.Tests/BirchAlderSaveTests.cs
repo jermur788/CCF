@@ -453,6 +453,20 @@ internal static class BirchAlderSaveTests
             T.Eq(2, blocks[SaveV3Format.BirchAlderBlockKey].BlockVersion, "native state uses the site-free block");
             T.Bytes(shared, reSaved, "all saved state matches the original woodland in the new layout");
         });
+
+        T.Add("BA2-S15 v3 rejects two legacy species sites without a shared site", () =>
+        {
+            var (_, session) = ForestMakerGenerator.CreateSession(ForestMakerPresets.WetValleyBirchAlder064);
+            var (x, z) = PlantingPoint(session, "MA-E", 0);
+            session.AddPlant(FenceOf(session.ReadView()), "MA-E", Pine, x, z);
+            var (_, bytes) = session.CaptureSaveBytes(FenceOf(session.ReadView()), "two legacy sites", 1);
+            var blocks = SaveV3Codec.Decode(bytes).Envelope.Blocks;
+            string json = RemoveBlock(Encoding.UTF8.GetString(bytes), SaveV3Format.SiteMoistureBlockKey);
+            // Use the recipe's own site in both blocks so each site would be consistent on its own.
+            foreach (string key in new[] { SaveV3Format.ScotsPineBlockKey, SaveV3Format.BirchAlderBlockKey })
+                json = InsertLegacySite(json, key, blocks[key].CanonicalDataJson, "WetValleyAndSlope");
+            T.RefusesRule("only saved site", () => SaveV3Codec.Decode(ResealV3(json)));
+        });
     }
 
     private static string InsertLegacySite(string json, string key, string data, string mode)

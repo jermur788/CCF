@@ -73,9 +73,9 @@ internal sealed record ScotsPineYearAccount(int YearBefore, int YearAfter, bool 
     int Recruited, int EstablishmentDeaths, int JuvenileDeaths, int Promoted, int AdultsGrowing, int AdultsOutsideDomain);
 
 /// <summary>
-/// The Scots pine and site-moisture part of the one commit root (optional; null on every woodland that never chose a moisture
-/// class or Scots pine, so their roots, tokens and saves are unchanged). Pine adults are named in the Phase 2 species map and
-/// planted pine juveniles live in the Phase 2 juvenile list with species "scots-pine"; this record holds what Phase 2 does not.
+/// Optional Scots pine state in the woodland commit root. The root stores site moisture separately.
+/// The Phase 2 species map identifies pine adults, and the Phase 2 juvenile list stores planted pine saplings.
+/// This record holds tight early stocking, natural recruits and annual accounts.
 /// </summary>
 internal sealed record MultiAreaScotsPineState(
     IReadOnlyList<string> TightEarlyStockingTreeIds,
