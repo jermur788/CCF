@@ -107,6 +107,8 @@ public sealed record DeadwoodStem
             if (remainingVolumeM3 != 0.0)
                 throw new ArgumentException("A completed stem must carry zero remaining volume.", nameof(remainingVolumeM3));
             DeadwoodNumbers.RequireNonNegativeFinite(volumeReturnedToFloorM3, nameof(volumeReturnedToFloorM3));
+            if (volumeReturnedToFloorM3 > originalVolumeM3)
+                throw new ArgumentException("Returned volume cannot exceed original volume.", nameof(volumeReturnedToFloorM3));
             if (completionYear is null || completionYear < entryYear)
                 throw new ArgumentException("A completed stem needs a completion year at or after entry.", nameof(completionYear));
         }
@@ -130,8 +132,10 @@ public sealed record DeadwoodStem
             throw new ArgumentException("FallYear must be set exactly when the stem is fallen.", nameof(fallYear));
         if (fallYear is { } fell && fell < entryYear)
             throw new ArgumentException("FallYear cannot be earlier than EntryYear.", nameof(fallYear));
-        if (entryKind != DeadwoodEntryKind.NaturalDeath && posture != DeadwoodPosture.Fallen)
-            throw new ArgumentException("Windthrow and retained felling must start fallen.", nameof(posture));
+        if (complete && fallen && fallYear > completionYear)
+            throw new ArgumentException("FallYear cannot be later than CompletionYear.", nameof(fallYear));
+        if (entryKind != DeadwoodEntryKind.NaturalDeath && fallYear != entryYear)
+            throw new ArgumentException("Windthrow and retained felling must fall in their entry year.", nameof(fallYear));
 
         DeadwoodId = deadwoodId;
         TreeId = treeId;
@@ -223,8 +227,8 @@ public sealed record DeadwoodStem
 
     /// <summary>
     /// Builds the completed record. The remaining volume after this year's decay is returned to the forest floor and the
-    /// stem leaves the active count. A standing stem that breaks down in place is recorded as fallen in its completion
-    /// year.
+    /// stem leaves the active count. Completion preserves the posture held at the start of the year: a standing snag
+    /// that breaks down in place stays standing with no FallYear, because it never actually fell.
     /// </summary>
     internal DeadwoodStem Complete(int year, double remainingAfterDecayM3)
     {
@@ -232,10 +236,9 @@ public sealed record DeadwoodStem
         if (remainingAfterDecayM3 > RemainingVolumeM3)
             throw new ArgumentOutOfRangeException(nameof(remainingAfterDecayM3), remainingAfterDecayM3,
                 "Completion volume cannot exceed the volume at the start of the year.");
-        int? completionFallYear = FallYear ?? year;
         return new DeadwoodStem(DeadwoodId, TreeId, AreaId, SpeciesId, XM, ZM, EntryYear, EntryKind, DbhCm, HeightM,
-            OriginalVolumeM3, DeadwoodPosture.Fallen, DeadwoodDecayStage.CompleteBreakdown, remainingVolumeM3: 0.0,
-            volumeReturnedToFloorM3: remainingAfterDecayM3, completionFallYear, completionYear: year);
+            OriginalVolumeM3, Posture, DeadwoodDecayStage.CompleteBreakdown, remainingVolumeM3: 0.0,
+            volumeReturnedToFloorM3: remainingAfterDecayM3, FallYear, completionYear: year);
     }
 
     private static DeadwoodStem Create(DeadwoodEntryKind entryKind, string deadwoodId, string treeId, string areaId,

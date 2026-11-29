@@ -68,6 +68,7 @@ internal static class LifecycleTests
             Eq(fallYear, fallen.FallYear, "fall year recorded");
             Eq(beforeFall.DecayStage, fallen.DecayStage, "fall does not reset the decay stage");
             BitEq(fall!.VolumeM3, fallen.RemainingVolumeM3, "fall event volume equals the surviving record volume");
+            BitEq(beforeFall.RemainingVolumeM3 * 0.99, fallen.RemainingVolumeM3, "the fall year uses standing 1% decay");
             True(fallen.RemainingVolumeM3 < beforeFall.RemainingVolumeM3, "that year's decay still applied");
         });
 
@@ -132,6 +133,28 @@ internal static class LifecycleTests
             Throws<ArgumentException>(() => DeadwoodStem.Restore("DW0003", "T3", "A", Oak, 0.0, 0.0, 1,
                 DeadwoodEntryKind.RetainedFelling, 40.0, 25.0, 1.0, DeadwoodPosture.Standing,
                 DeadwoodDecayStage.Fresh, 1.0, fallYear: null), "retained felling cannot be standing");
+        });
+
+        TestRunner.Add(Suite, "LIFE-07 a stage advance and a fall can occur in the same year with exact volumes", () =>
+        {
+            const string id = "DW0001";
+            DeadwoodStem stem = DeadwoodStem.Restore(id, "T1", "A", Alder, 0.0, 0.0, 1,
+                DeadwoodEntryKind.NaturalDeath, 60.0, 25.0, 1.0, DeadwoodPosture.Standing,
+                DeadwoodDecayStage.Fresh, 0.908, fallYear: null);
+            double hazard = DeadwoodHazard.AnnualSnagFallHazard(Alder, 60.0);
+            int seed = 1;
+            while (DeadwoodEngine.RollUniform(Alder, id, 1, seed) >= hazard)
+                seed++;
+            True(seed < 1000, "found a seed that forces a fall in year 1");
+
+            DeadwoodYearResult result = Run(1, new[] { stem }, seed);
+            Eq(1, result.Events.Count(e => e.Kind == DeadwoodEventKind.DecayStageAdvanced
+                && e.FromStage == DeadwoodDecayStage.Fresh && e.ToStage == DeadwoodDecayStage.Early), "stage event");
+            Eq(1, result.Events.Count(e => e.Kind == DeadwoodEventKind.SnagFell), "fall event");
+            DeadwoodStem fallen = result.Active.Single();
+            Eq(DeadwoodPosture.Fallen, fallen.Posture, "fallen posture");
+            Eq(DeadwoodDecayStage.Early, fallen.DecayStage, "advanced stage survives the fall");
+            BitEq(0.908 * 0.99, fallen.RemainingVolumeM3, "exact 1% standing decay");
         });
     }
 }

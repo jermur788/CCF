@@ -51,11 +51,11 @@ internal static class ReadoutTests
             var stems = new List<DeadwoodStem>
             {
                 StandingAt("DW0001", 10.0, DeadwoodDecayStage.Fresh, 1.0),
-                StandingAt("DW0002", 25.0, DeadwoodDecayStage.Fresh, 0.9),
-                StandingAt("DW0003", 25.0, DeadwoodDecayStage.Early, 0.8),
-                StandingAt("DW0004", 25.0, DeadwoodDecayStage.Moderate, 0.6),
-                StandingAt("DW0005", 25.0, DeadwoodDecayStage.Advanced, 0.4),
-                StandingAt("DW0006", 25.0, DeadwoodDecayStage.VeryAdvanced, 0.2),
+                StandingAt("DW0002", 25.0, DeadwoodDecayStage.Fresh, 0.95),
+                StandingAt("DW0003", 25.0, DeadwoodDecayStage.Early, 0.90),
+                StandingAt("DW0004", 25.0, DeadwoodDecayStage.Moderate, 0.75),
+                StandingAt("DW0005", 25.0, DeadwoodDecayStage.Advanced, 0.50),
+                StandingAt("DW0006", 25.0, DeadwoodDecayStage.VeryAdvanced, 0.25),
             };
             DeadwoodHabitatReadout readout = DeadwoodReadout.From(stems, Array.Empty<DeadwoodStem>());
             Eq(5, readout.StageCounts.Count, "five active stages");

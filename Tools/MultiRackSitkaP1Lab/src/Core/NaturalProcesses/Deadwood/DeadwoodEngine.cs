@@ -82,6 +82,14 @@ public static class DeadwoodEngine
                 throw new ArgumentException($"Duplicate DeadwoodId '{stem.DeadwoodId}'.", nameof(request));
             if (!seenTrees.Add((stem.AreaId, stem.TreeId)))
                 throw new ArgumentException($"Duplicate dead stem '{stem.AreaId}/{stem.TreeId}'.", nameof(request));
+            if (stem.EntryYear > request.Year)
+                throw new ArgumentException(
+                    $"Deadwood '{stem.DeadwoodId}' enters in year {stem.EntryYear}, after evaluation year {request.Year}.",
+                    nameof(request));
+            if (stem.FallYear is { } fallYear && fallYear > request.Year)
+                throw new ArgumentException(
+                    $"Deadwood '{stem.DeadwoodId}' falls in year {fallYear}, after evaluation year {request.Year}.",
+                    nameof(request));
             validated[i] = stem;
         }
 
@@ -95,19 +103,18 @@ public static class DeadwoodEngine
         foreach (DeadwoodStem stem in validated)
         {
             double remaining = DeadwoodDecay.NextRemainingVolume(stem.RemainingVolumeM3, stem.Posture);
-            double loss = DeadwoodDecay.LossFraction(stem.OriginalVolumeM3, remaining);
 
-            if (DeadwoodDecay.IsComplete(loss))
+            if (DeadwoodDecay.IsComplete(stem.OriginalVolumeM3, remaining))
             {
                 completed.Add(stem.Complete(request.Year, remaining));
                 events.Add(new DeadwoodEvent(
                     DeadwoodEventKind.CompleteBreakdown, stem.DeadwoodId, stem.TreeId,
-                    stem.DecayStage, DeadwoodDecayStage.CompleteBreakdown, DeadwoodPosture.Fallen,
+                    stem.DecayStage, DeadwoodDecayStage.CompleteBreakdown, stem.Posture,
                     request.Year, remaining));
                 continue;
             }
 
-            DeadwoodDecayStage stage = DeadwoodDecay.StageForLossFraction(loss);
+            DeadwoodDecayStage stage = DeadwoodDecay.StageForVolumes(stem.OriginalVolumeM3, remaining);
             DeadwoodPosture posture = stem.Posture;
             int? fallYear = stem.FallYear;
 

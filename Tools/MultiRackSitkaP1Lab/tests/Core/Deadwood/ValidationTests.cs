@@ -117,5 +117,32 @@ internal static class ValidationTests
             Throws<ArgumentOutOfRangeException>(() => DeadwoodText.PostureLabel((DeadwoodPosture)99), "posture");
             Throws<ArgumentOutOfRangeException>(() => DeadwoodText.StageLabel((DeadwoodDecayStage)99), "stage");
         });
+
+        TestRunner.Add(Suite, "VAL-09 enabled evaluation rejects a stem from the future, while disabled still passes it through", () =>
+        {
+            DeadwoodStem futureEntry = Fallen("DW0001", Oak, entryYear: 5);
+            Throws<ArgumentException>(() => Run(4, new[] { futureEntry }), "entry after evaluation year");
+
+            DeadwoodStem futureFall = DeadwoodStem.Restore("DW0002", "T2", "A", Oak, 0.0, 0.0, 1,
+                DeadwoodEntryKind.NaturalDeath, 30.0, 20.0, 1.0, DeadwoodPosture.Fallen,
+                DeadwoodDecayStage.Fresh, 1.0, fallYear: 5);
+            Throws<ArgumentException>(() => Run(4, new[] { futureFall }), "fall after evaluation year");
+
+            NoThrow(() => DeadwoodEngine.Evaluate(new DeadwoodYearRequest(4, Seed, DeadwoodModelVersion.Disabled,
+                new[] { futureEntry, futureFall })), "disabled passes historical records through");
+        });
+
+        TestRunner.Add(Suite, "VAL-10 mechanical entry kinds must fall in their entry year", () =>
+        {
+            Throws<ArgumentException>(() => DeadwoodStem.Restore("DW0001", "T1", "A", Oak, 0.0, 0.0, 1,
+                DeadwoodEntryKind.Windthrow, 30.0, 20.0, 1.0, DeadwoodPosture.Fallen,
+                DeadwoodDecayStage.Fresh, 1.0, fallYear: 2), "windthrow late fall");
+            Throws<ArgumentException>(() => DeadwoodStem.Restore("DW0002", "T2", "A", Oak, 0.0, 0.0, 3,
+                DeadwoodEntryKind.RetainedFelling, 30.0, 20.0, 1.0, DeadwoodPosture.Fallen,
+                DeadwoodDecayStage.Fresh, 1.0, fallYear: 4), "retained felling late fall");
+            NoThrow(() => DeadwoodStem.Restore("DW0003", "T3", "A", Oak, 0.0, 0.0, 1,
+                DeadwoodEntryKind.NaturalDeath, 30.0, 20.0, 1.0, DeadwoodPosture.Fallen,
+                DeadwoodDecayStage.Fresh, 1.0, fallYear: 2), "a natural snag may fall later");
+        });
     }
 }

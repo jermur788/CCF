@@ -28,18 +28,25 @@ internal static class DecayTests
             True(fallen.Active[0].RemainingVolumeM3 < standing.Active[0].RemainingVolumeM3, "fallen decays faster");
         });
 
-        TestRunner.Add(Suite, "DEC-03 the five active stage boundaries are exact", () =>
+        TestRunner.Add(Suite, "DEC-03 the five active stage boundaries are exact, including adjacent representable values", () =>
         {
-            Eq(DeadwoodDecayStage.Fresh, DeadwoodDecay.StageForLossFraction(0.0), "0% loss");
-            Eq(DeadwoodDecayStage.Fresh, DeadwoodDecay.StageForLossFraction(0.099999), "just below 10%");
-            Eq(DeadwoodDecayStage.Early, DeadwoodDecay.StageForLossFraction(0.10), "10% loss");
-            Eq(DeadwoodDecayStage.Early, DeadwoodDecay.StageForLossFraction(0.249999), "just below 25%");
-            Eq(DeadwoodDecayStage.Moderate, DeadwoodDecay.StageForLossFraction(0.25), "25% loss");
-            Eq(DeadwoodDecayStage.Advanced, DeadwoodDecay.StageForLossFraction(0.50), "50% loss");
-            Eq(DeadwoodDecayStage.VeryAdvanced, DeadwoodDecay.StageForLossFraction(0.75), "75% loss");
-            Eq(DeadwoodDecayStage.VeryAdvanced, DeadwoodDecay.StageForLossFraction(0.949999), "just below 95%");
-            Eq(DeadwoodDecayStage.CompleteBreakdown, DeadwoodDecay.StageForLossFraction(0.95), "95% loss");
-            Eq(DeadwoodDecayStage.CompleteBreakdown, DeadwoodDecay.StageForLossFraction(1.0), "100% loss");
+            Eq(DeadwoodDecayStage.Fresh, DeadwoodDecay.StageForRemainingFraction(1.0), "100% remaining");
+            Eq(DeadwoodDecayStage.Fresh, DeadwoodDecay.StageForRemainingFraction(Math.BitIncrement(0.90)), "just above 90%");
+            Eq(DeadwoodDecayStage.Early, DeadwoodDecay.StageForRemainingFraction(0.90), "90% remaining");
+            Eq(DeadwoodDecayStage.Early, DeadwoodDecay.StageForRemainingFraction(Math.BitIncrement(0.75)), "just above 75%");
+            Eq(DeadwoodDecayStage.Moderate, DeadwoodDecay.StageForRemainingFraction(0.75), "75% remaining");
+            Eq(DeadwoodDecayStage.Moderate, DeadwoodDecay.StageForRemainingFraction(Math.BitIncrement(0.50)), "just above 50%");
+            Eq(DeadwoodDecayStage.Advanced, DeadwoodDecay.StageForRemainingFraction(0.50), "50% remaining");
+            Eq(DeadwoodDecayStage.Advanced, DeadwoodDecay.StageForRemainingFraction(Math.BitIncrement(0.25)), "just above 25%");
+            Eq(DeadwoodDecayStage.VeryAdvanced, DeadwoodDecay.StageForRemainingFraction(0.25), "25% remaining");
+            Eq(DeadwoodDecayStage.VeryAdvanced, DeadwoodDecay.StageForRemainingFraction(Math.BitIncrement(0.05)), "just above 5%");
+            Eq(DeadwoodDecayStage.CompleteBreakdown, DeadwoodDecay.StageForRemainingFraction(0.05), "5% remaining");
+            Eq(DeadwoodDecayStage.CompleteBreakdown, DeadwoodDecay.StageForRemainingFraction(0.0), "0% remaining");
+
+            // The reported defect: 1 - 0.90 in IEEE-754 is 0.09999999999999998, which must NOT fall into Fresh.
+            Eq(DeadwoodDecayStage.Early, DeadwoodDecay.StageForVolumes(1.0, 0.90), "0.90 of 1.0 is Early");
+            Eq(DeadwoodDecayStage.VeryAdvanced, DeadwoodDecay.StageForVolumes(1.0, 0.05000000000000001),
+                "just above 5% is still Very advanced");
         });
 
         TestRunner.Add(Suite, "DEC-04 stage is monotone non-decreasing across a 300-year fallen/standing life", () =>
@@ -140,6 +147,40 @@ internal static class DecayTests
                 }
                 active = result.Active.ToList();
             }
+        });
+
+        TestRunner.Add(Suite, "DEC-10 a standing stem can complete in place with zero fall draws and no invented FallYear", () =>
+        {
+            DeadwoodStem standing = DeadwoodStem.Restore("DW0001", "T1", "A", Oak, 0.0, 0.0, 1,
+                DeadwoodEntryKind.NaturalDeath, 30.0, 20.0, 1.0, DeadwoodPosture.Standing,
+                DeadwoodDecayStage.VeryAdvanced, 0.0505, fallYear: null);
+            DeadwoodYearResult result = Run(1, new[] { standing });
+            Eq(1, result.Completed.Count, "completed in place");
+            Eq(0, result.Active.Count, "removed from active");
+            Eq(0, result.RngDrawCount, "no fall roll for a completing stem");
+            DeadwoodStem done = result.Completed[0];
+            Eq(DeadwoodPosture.Standing, done.Posture, "terminal posture is honest");
+            True(done.FallYear is null, "no FallYear was invented");
+            Eq(1, done.CompletionYear, "completion year");
+            ApproxEq(0.0505 * 0.99, done.VolumeReturnedToFloorM3, 1e-15, "returned volume after decay");
+            DeadwoodEvent completedEvent = result.Events.Single(e => e.Kind == DeadwoodEventKind.CompleteBreakdown);
+            Eq(DeadwoodPosture.Standing, completedEvent.ResultingPosture, "event posture");
+        });
+
+        TestRunner.Add(Suite, "DEC-11 a subnormal volume still decays and completes instead of stalling", () =>
+        {
+            DeadwoodStem tiny = DeadwoodStem.Restore("DW0001", "T1", "A", Oak, 0.0, 0.0, 1,
+                DeadwoodEntryKind.Windthrow, 30.0, 20.0, double.Epsilon, DeadwoodPosture.Fallen,
+                DeadwoodDecayStage.Fresh, double.Epsilon, fallYear: 1);
+            List<DeadwoodStem> active = new() { tiny };
+            bool completed = false;
+            for (int year = 1; year <= 500 && !completed; year++)
+            {
+                DeadwoodYearResult result = Run(year, active);
+                completed = result.Completed.Count > 0;
+                active = result.Active.ToList();
+            }
+            True(completed, "the smallest positive volume must still complete");
         });
 
         TestRunner.Add(Suite, "DEC-09 completion removes the stem from active counts and reports its returned volume", () =>

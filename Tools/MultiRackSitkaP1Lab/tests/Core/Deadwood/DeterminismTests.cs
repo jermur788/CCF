@@ -157,6 +157,20 @@ internal static class DeterminismTests
             Eq(PinnedDigest, CanonicalDigest(), "canonical digest");
             True(PinnedDigest.Length == 64, "a full SHA-256 digest is pinned");
         });
+
+        TestRunner.Add(Suite, "DET-07 independently computed hash and roll vectors pin the UTF-16 key encoding", () =>
+        {
+            // Computed outside this C# module from the written definition: 64-bit FNV-1a over the UTF-16 code units,
+            // then SplitMix64 with year and seed, then the top 53 bits. All key characters are ASCII, so the values can
+            // be checked against a simple external implementation.
+            const string key = "SNAG-FALL-v1-common-alder/DW0001";
+            Eq(0xE761F8392DE124CAUL, DeadwoodEngine.KeyHash64(key), "FNV-1a-64 vector");
+            Eq(0x3FC18AE0190B27C8L, BitConverter.DoubleToInt64Bits(DeadwoodEngine.RollKeyed(key, 1, Seed)), "roll vector 1");
+
+            const string key2 = "SNAG-FALL-v1-sessile-oak/LANE-3/DW0042";
+            Eq(0x90CEE9772A43CF10UL, DeadwoodEngine.KeyHash64(key2), "FNV-1a-64 vector 2");
+            Eq(0x3FCAF341FB5170D0L, BitConverter.DoubleToInt64Bits(DeadwoodEngine.RollKeyed(key2, 7, Seed)), "roll vector 2");
+        });
     }
 
     private static uint KeyHash32(string key)

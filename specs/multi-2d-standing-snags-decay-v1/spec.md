@@ -65,14 +65,15 @@ In Part 2 (deferred), a natural death appears as **Standing deadwood**, a windth
 - Define `DeadwoodStem` with: `DeadwoodId`, `TreeId`, `AreaId`, `SpeciesId`, `XM`, `ZM`, `EntryYear`, `EntryKind`, `DbhCm`, `HeightM`, `OriginalVolumeM3`, `Posture`, `DecayStage`, `RemainingVolumeM3`, `FallYear`, `CompletionYear`.
 - `DeadwoodId` identifies the stem for its whole life. It must not change when the stem falls, advances stage, or completes.
 - A stem exists in exactly one of three states at any time: active standing (`Posture == Standing`), active fallen (`Posture == Fallen`), or completed (`DecayStage == CompleteBreakdown`, only in the result's `Completed` list).
+- `FallYear` records an actual fall only. A stem that completes while standing stays `Posture == Standing` with `FallYear == null`; completion must never invent a fall.
 - A fall mutates only `Posture` and `FallYear` (plus that year's decay), never identity, volume or stage history. No second record may be created for the same `DeadwoodId`, or for the same `(AreaId, TreeId)` pair.
 - Construct records only through public factories so entry semantics cannot be reversed:
   - `DeadwoodStem.NaturalDeath(...)` → `Posture == Standing`, `DecayStage == Fresh`, `FallYear == null`;
   - `DeadwoodStem.Windthrow(...)` → `Posture == Fallen`, `DecayStage == Fresh`, `FallYear == EntryYear`;
   - `DeadwoodStem.RetainedFelling(...)` → `Posture == Fallen`, `DecayStage == Fresh`, `FallYear == EntryYear`;
   - `DeadwoodStem.Restore(...)` for an already-active record with explicit posture/stage/remaining state.
-- A record with `EntryKind == NaturalDeath` can never be constructed initially fallen; windthrow and retained felling can never be constructed initially standing.
-- `FallYear` is non-null exactly when the stem is fallen; `CompletionYear` is null for every active record.
+- A record with `EntryKind == NaturalDeath` can never be constructed initially fallen; windthrow and retained felling can never be constructed initially standing, and both mechanical kinds must have `FallYear == EntryYear`.
+- `FallYear` is non-null exactly when the stem is fallen; `CompletionYear` is null for every active record. A completed fallen stem has `FallYear <= CompletionYear`.
 - `OriginalVolumeM3` is immutable. `RemainingVolumeM3` is always `> 0` for an active record and `<= OriginalVolumeM3`.
 
 ### FR-2 — Annual snag-fall hazard
@@ -102,16 +103,17 @@ In Part 2 (deferred), a natural death appears as **Standing deadwood**, a windth
 - Locked rates (all `[C]`):
   - standing: `1%` of **remaining** volume per year (`0.01`);
   - fallen: `6%` of **remaining** volume per year (`0.06`).
-- `RemainingVolumeM3` is multiplied by `(1 - rate)`; decay is therefore gradual, monotone and never negative. No transcendental function is used.
-- Assign `DecayStage` from the loss fraction `loss = 1 - RemainingVolumeM3 / OriginalVolumeM3`:
-  - `Fresh` — `loss < 0.10`;
-  - `Early` — `0.10 <= loss < 0.25`;
-  - `Moderate` — `0.25 <= loss < 0.50`;
-  - `Advanced` — `0.50 <= loss < 0.75`;
-  - `VeryAdvanced` — `0.75 <= loss < 0.95`;
-  - `CompleteBreakdown` — `loss >= 0.95` (remaining `<= 5%` of original).
-- Stage is monotone non-decreasing. A stem may skip a stage in one year only if the annual step crosses a boundary; the result must still report every crossed stage as advanced to the final stage.
-- Stage 5 is complete breakdown: the stem exits the active coarse-deadwood count, `RemainingVolumeM3` becomes `0`, `CompletionYear` is set, and the event reports the volume returned to the forest floor. The stem is not carried into `Active`.
+- `RemainingVolumeM3` is multiplied by `(1 - rate)`; decay is therefore gradual, monotone and never negative. No transcendental function is used. If multiplication would round back to the same volume (possible only at subnormal scale), the result moves down by one representable step so decay always progresses; the result may be zero.
+- Assign `DecayStage` by comparing the **remaining fraction** `RemainingVolumeM3 / OriginalVolumeM3` directly with the locked remaining fractions. Do not classify through `1 - remaining/original`, because that subtraction can round a stem sitting exactly on a boundary into the lower stage:
+  - `Fresh` — remaining `> 0.90`;
+  - `Early` — remaining `<= 0.90` and `> 0.75`;
+  - `Moderate` — remaining `<= 0.75` and `> 0.50`;
+  - `Advanced` — remaining `<= 0.50` and `> 0.25`;
+  - `VeryAdvanced` — remaining `<= 0.25` and `> 0.05`;
+  - `CompleteBreakdown` — remaining `<= 0.05`.
+- The boundaries are inclusive at the locked fraction: `0.90` remaining is `Early`, `0.75` is `Moderate`, `0.50` is `Advanced`, `0.25` is `VeryAdvanced`, and `0.05` is `CompleteBreakdown`. Tests must cover each boundary and its adjacent representable values.
+- Stage is monotone non-decreasing. A stem may skip a stage in one year only if the annual step crosses a boundary; the result must still report the advance to the final stage.
+- Stage 5 is complete breakdown: the stem exits the active coarse-deadwood count, `RemainingVolumeM3` becomes `0`, `CompletionYear` is set, and the event reports the volume returned to the forest floor. The stem is not carried into `Active`. Completion preserves the posture held at the start of the year and never invents a `FallYear`.
 - There is no permanent percentage floor. A stem must be able to pass below 12% and below 10% remaining while still active at `VeryAdvanced`, then complete at the locked 5% threshold.
 - Decay never increases volume, never changes `DbhCm`, `HeightM` or `OriginalVolumeM3`, and never moves a stem between areas.
 
@@ -125,10 +127,11 @@ In Part 2 (deferred), a natural death appears as **Standing deadwood**, a windth
   - still reject a null request, `Year < 1`, and an undefined model value.
 - When `SnagDecayV1`:
   - snapshot caller collections defensively by plain enumeration; later caller mutation must not alter the request or result;
-  - validate every stem: non-null, non-blank/duplicate `DeadwoodId`, non-blank `TreeId`/`AreaId`, unique `(AreaId, TreeId)`, supported `SpeciesId`, finite position, positive finite `DbhCm`/`HeightM`/`OriginalVolumeM3`, active stage `Fresh..VeryAdvanced`, consistent `FallYear`/`CompletionYear`, and `0 < RemainingVolumeM3 <= OriginalVolumeM3`;
+  - validate every stem: non-null, non-blank/duplicate `DeadwoodId`, non-blank `TreeId`/`AreaId`, unique `(AreaId, TreeId)`, supported `SpeciesId`, finite position, positive finite `DbhCm`/`HeightM`/`OriginalVolumeM3`, active stage `Fresh..VeryAdvanced`, consistent `FallYear`/`CompletionYear`, `0 < RemainingVolumeM3 <= OriginalVolumeM3`, `EntryYear <= Year`, and `FallYear <= Year` when fallen;
+  - reject a stem whose entry or recorded fall lies after the evaluation year; disabled evaluation still passes historical/unknown records through unchanged;
   - evaluate in `DeadwoodId` ordinal order so caller order cannot affect any fate or output order;
   - per active stem: apply that year's decay; if it reaches the completion threshold, complete it and emit no fall roll; otherwise update the stage and, if still standing, make **exactly one** stateless keyed roll and fall the stem when `roll < hazard`.
-- Keyed roll: key `SNAG-FALL-v1-<species>/<deadwoodId>`, hashed with 64-bit FNV-1a (offset basis `14695981039346656037`, prime `1099511628211`), then mixed with `year` and `seed` through the same SplitMix64 steps as Model 1, returning the top 53 bits as a uniform double in `[0, 1)`. No `System.Random`, clock, I/O or ambient state.
+- Keyed roll: key `SNAG-FALL-v1-<species>/<deadwoodId>`, hashed with 64-bit FNV-1a over every **UTF-16 code unit** of the key (offset basis `14695981039346656037`, prime `1099511628211`), then mixed with `year` and `seed` through the same SplitMix64 steps as Model 1, returning the top 53 bits as a uniform double in `[0, 1)`. No `System.Random`, clock, I/O or ambient state. At least one independently computed hash/roll vector must be pinned in the offline tests before persistence.
 - The key builder accepts only the six supported species IDs. None contains `/`, so `prefix + speciesId + "/" + deadwoodId` is injective even when a deadwood ID contains `/`.
 - Output lists (`Active`, `Completed`, `Events`, readout) are immutable snapshots and are ordered deterministically by `DeadwoodId` ordinal.
 - Version discipline: `SnagDecayV1` and `SNAG-FALL-v1-` are new and have never been accepted, registered or persisted. Any change to the roll, decay rates, thresholds or hazard curves after Part 2 integration requires `SnagDecayV2`, never an edit to v1.
@@ -191,13 +194,9 @@ Pure in-process computation with no file I/O, no network, no external parsing an
 
 ## Integration prerequisites and known risks
 
-- **Existing NaturalProcesses test project.** `tests/Core/NaturalProcesses/SitkaP1.NaturalProcesses.Tests.csproj` compiles `src/Core/NaturalProcesses/**/*.cs` recursively and currently removes only the Senescence folder. Once this branch is combined it will pick up the new Deadwood files and fail to compile because they reference `SitkaP1.Core.SpeciesWave2` types. Part 1 deliberately does not edit that project (outside the write fence). The single integrator must either:
-  - (a) add `<Compile Include="../../../src/Core/SpeciesWave2/**/*.cs" />`; or
-  - (b) add `<Compile Remove="../../../src/Core/NaturalProcesses/Deadwood/**/*.cs" />`.
-
-  Option (b) matches the existing Senescence precedent. That project's hygiene scan also reads the folder recursively, so the module sources are kept free of its banned tokens (verified by `HYG-01`).
+- **Existing NaturalProcesses test project (G4 integration prerequisite).** `tests/Core/NaturalProcesses/SitkaP1.NaturalProcesses.Tests.csproj` compiles `src/Core/NaturalProcesses/**/*.cs` recursively and currently removes only the Senescence folder. Once this branch is combined it will pick up the new Deadwood files and fail to compile because they reference `SitkaP1.Core.SpeciesWave2` types. Part 1 deliberately does not edit that project (outside the write fence), and **adding a `Compile Include` for Species Wave 2 is not acceptable**: the project's `JW-T64` check asserts exactly two `Compile` elements. The single integrator must add `<Compile Remove="../../../src/Core/NaturalProcesses/Deadwood/**/*.cs" />` (matching the Senescence precedent) and update `JW-T64` to assert the intended three-element exclusion set while retaining its standalone dependency guards. That project's recursive hygiene scan also reads the new folder; `HYG-01` already checks the banned list.
+- **RNG registration (Part 2 prerequisite).** Part 2 must register `SNAG-FALL-v1-` in `RngSalts.cs` and confirm prefix freedom. `HYG-02` checks it against every family registered at base plus the merged Senescence prefix. Appending the entry blindly can break the existing Jay/Windstorms assertion that its six entries occupy the registry tail; update that assertion deliberately with the new family.
 - **Main Core project.** `SitkaP1.Core.csproj` globs all of `src/Core/**`, so it compiles the new files while no Core code references them. No type-name clashes are expected; it is not built in this lane because it needs the out-of-scope `.p0ref`.
-- **RNG prefix registration.** Part 2 must register `SNAG-FALL-v1-` in `RngSalts.cs` and confirm it is strictly prefix-free against every registered family. `HYG-02` checks the six species IDs, the prefix and the base-family snapshot now.
 - **No transcendental functions.** Only IEEE-754 multiplication and comparison are used, so the pinned digest is not platform-sensitive beyond ordinary IEEE-754 semantics.
 - **Restore precision.** `DeadwoodStem.Restore` requires the stored decay stage to agree exactly with the stored remaining volume. Part 2 persistence must preserve binary double precision (or re-derive and validate the stage on load); a lossy decimal round-trip could otherwise move a stem across a 10/25/50/75/95% boundary.
 - **Disabled envelope.** `Disabled` still rejects `Year < 1` and undefined model values, matching the Senescence precedent. Part 2 must call it only with `Year >= 1`.
@@ -206,12 +205,13 @@ Pure in-process computation with no file I/O, no network, no external parsing an
 
 - **AC-1 (Version gate & baseline preservation):** `Disabled` returns 1,000 mixed active stems unchanged in caller order, with zero completed, zero events, `RngDrawCount == 0`, `StemsEvaluated == 0`, and no throw for an unknown species; `SnagDecayV1` makes exactly one roll per still-standing stem and none for fallen or completed stems.
 - **AC-2 (Snag-fall hazard shape):** All six species have finite hazards inside `[0.03, 0.10]`; hazard is non-increasing across a `1–80 cm` grid; at 10, 20, 40 and 60 cm `Pioneer > Intermediate > Durable`; thin (≤10 cm) and thick (≥60 cm) stems hit the declared maximum and minimum; hazard is independent of year, seed and decay stage.
-- **AC-3 (Decay and Stage 5 exit):** First-year standing loss is exactly 1% of original; first-year fallen loss is exactly 6%; stages follow the locked loss boundaries and are monotone; a fallen stem crosses below 12% remaining, remains active at `VeryAdvanced`, and then completes at ≤5% remaining and leaves `Active`; completion returns the remaining volume to the floor and sets `CompletionYear`.
-- **AC-4 (Continuous single-record lifecycle):** Natural death starts standing; windthrow and retained felling start fallen; a snag that falls keeps its `DeadwoodId`, `TreeId`, original volume and stage, gains `FallYear == year`, and appears exactly once in `Active`; no duplicate `DeadwoodId` or `(AreaId, TreeId)` pair is ever emitted; a completed record appears only in `Completed`.
-- **AC-5 (Deterministic order-independent rolls):** Same seed/year/stems produce identical results and digest; shuffled input order produces identical output; changing seed, year, species or deadwood ID changes at least one roll; a discovered 32-bit key-hash collision pair receives distinct 64-bit rolls; 20,000 synthetic deadwood IDs give 20,000 distinct rolls.
+- **AC-3 (Decay and Stage 5 exit):** First-year standing loss is exactly 1% of original; first-year fallen loss is exactly 6%; stage classification compares remaining fractions directly and is inclusive at `0.90/0.75/0.50/0.25/0.05` with adjacent representable values correct; stages are monotone; a fallen stem crosses below 12% remaining, remains active at `VeryAdvanced`, and then completes at ≤5% remaining and leaves `Active`; completion returns the remaining volume to the floor and sets `CompletionYear`; a standing completion keeps `Posture == Standing` and `FallYear == null` with zero draws.
+- **AC-4 (Continuous single-record lifecycle):** Natural death starts standing; windthrow and retained felling start fallen and must have `FallYear == EntryYear`; a snag that falls keeps its `DeadwoodId`, `TreeId`, original volume and stage, gains `FallYear == year`, and appears exactly once in `Active`; a stage advance and a fall can occur in the same year with exact standing-decay volume; no duplicate `DeadwoodId` or `(AreaId, TreeId)` pair is ever emitted; a completed record appears only in `Completed`.
+- **AC-5 (Deterministic order-independent rolls):** Same seed/year/stems produce identical results and digest; shuffled input order produces identical output; changing seed, year, species or deadwood ID changes at least one roll; a discovered 32-bit key-hash collision pair receives distinct 64-bit rolls; 20,000 synthetic deadwood IDs give 20,000 distinct rolls; independently computed FNV-1a-64 and roll vectors match exactly.
 - **AC-6 (Habitat readout & plain wording):** Counts and volumes partition active stems exactly between standing/fallen, all active stems sit in one of the five active stages, large-diameter counts use `>= 20 cm`, completed stems are excluded from active totals, and every player-facing label is free of `[C]`/`[E]`/`[T]`/`[I]`, `"calibration"` and disclaimers.
 - **AC-7 (Pinned offline determinism & build gate):** Restored and built with pinned SDK 8.0.133 (`0 warnings / 0 errors` under `TreatWarningsAsErrors`), standalone console executable passes all checks with exit code 0, and two separate processes produce byte-identical output and matching pinned canonical SHA-256 digest (doubles encoded as raw IEEE-754 bits).
 - **AC-8 (Hard write fence):** Only new files under the four authorised prefixes exist versus base `71cfb473`; zero existing files are modified; no Unity asset, package, ProjectSettings, solution, roadmap or `Docs/Project/**` file changes.
+- **AC-9 (Timeline integrity):** Enabled evaluation rejects `EntryYear > Year` or `FallYear > Year`; disabled evaluation still passes such records through unchanged.
 - **AC-9 (Part 2 — DEFERRED):** Wire snag fall and gradual decay into `AnnualPipeline.cs`, register `SNAG-FALL-v1-` in `RngSalts.cs`, persist continuous records in Version 3 saves (leaving Version 2 Phase1 untouched), and surface plain-English Habitat lens readouts in an integrated candidate.
 
 ## Stop conditions

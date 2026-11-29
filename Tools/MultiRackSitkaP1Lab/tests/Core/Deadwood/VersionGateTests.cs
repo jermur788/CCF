@@ -13,12 +13,12 @@ internal static class VersionGateTests
     {
         TestRunner.Add(Suite, "VG-01 Disabled returns 1,000 mixed stems unchanged and in caller order with zero draws", () =>
         {
-            List<DeadwoodStem> stems = MixedPopulation(1000);
+            List<DeadwoodStem> stems = DeterministicShuffle(MixedPopulation(1000), 0xDEADBEEFUL);
             string before = string.Join(",", stems.Select(DescribeStem));
             DeadwoodYearResult result = DeadwoodEngine.Evaluate(
                 new DeadwoodYearRequest(12, Seed, DeadwoodModelVersion.Disabled, stems));
             Eq(DeadwoodModelVersion.Disabled, result.Model, "model echoed");
-            Eq(before, string.Join(",", result.Active.Select(DescribeStem)), "active order and content unchanged");
+            Eq(before, string.Join(",", result.Active.Select(DescribeStem)), "shuffled active order and content unchanged");
             Eq(0, result.Completed.Count, "no completions");
             Eq(0, result.Events.Count, "no events");
             Eq(0, result.RngDrawCount, "no draws");
@@ -75,6 +75,21 @@ internal static class VersionGateTests
             Eq(stems.Count, ids.Distinct(StringComparer.Ordinal).Count(), "no duplicate IDs");
             Eq(string.Join(",", stems.Select(s => s.DeadwoodId).Order(StringComparer.Ordinal)),
                 string.Join(",", ids.Order(StringComparer.Ordinal)), "same identity set");
+        });
+
+        TestRunner.Add(Suite, "VG-07 the request snapshots its caller collection and never calls the hostile CopyTo", () =>
+        {
+            var stems = new List<DeadwoodStem> { Snag("DW0002", Alder), Snag("DW0001", Birch) };
+            var request = new DeadwoodYearRequest(1, Seed, DeadwoodModelVersion.Disabled, stems);
+            stems.Clear();
+            stems.Add(Snag("DW9999", Oak));
+            DeadwoodYearResult result = DeadwoodEngine.Evaluate(request);
+            Eq("DW0002,DW0001", string.Join(",", result.Active.Select(s => s.DeadwoodId)), "snapshot keeps the original order");
+
+            var hostile = new RetainingCollection<DeadwoodStem>(new[] { Snag("DW0003", Pine) });
+            var hostileRequest = new DeadwoodYearRequest(1, Seed, DeadwoodModelVersion.Disabled, hostile);
+            _ = DeadwoodEngine.Evaluate(hostileRequest);
+            Eq(0, hostile.CopyToCalls, "snapshot uses plain enumeration, not CopyTo");
         });
     }
 }
