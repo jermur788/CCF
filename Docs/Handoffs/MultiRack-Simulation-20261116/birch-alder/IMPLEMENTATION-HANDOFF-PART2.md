@@ -260,6 +260,40 @@ The three standalone test projects each built with 0 warnings and 0 errors. The 
 
 Focused non-author re-review and the integration gate remain. Coordination and dashboard publication remain with the Manager.
 
+## Repair cycle 5 — test-only repair 2 (2026-11-29)
+
+Codex (GPT-6.2 Sol, xhigh) completed the owner-authorised test-only repair on `feat/multi-2d-birch-alder-part2-v1`. Starting head `2146dee1de7835f434a7d2710c2e16e011594a15`, context `bdeb6a324acaf4129c10fb0846faac8b64974360` and test commit `d08f113f6f6a99368be5e43ed8454faf9e3b7229`. The patch adds three live Core occupancy tests and one save test, and updates the Scots pine state comment to describe the woodland-owned site. Simulation and save logic are identical to the starting head.
+
+### Mutation results
+
+Each mutation below was applied separately in the feature worktree, built and run with the indicated suite. Each run failed only the named test. After each run, `git checkout -- <file>` restored the original source, and Git status showed only the two intended test edits. The full logs, diffs and restore receipts are in `/tmp/ccf-ba-review-r2.JSZEARix/` in WSL. Paths below are relative to `Tools/MultiRackSitkaP1Lab/`.
+
+| Mutation | Temporary source edit | Failing test and observation |
+| --- | --- | --- |
+| M5b | Remove reservation for active native juveniles in `src/Core/MultiArea/ScotsPine/ScotsPineLive.cs:350–351`. | **BA2-14 mixed recruitment: a planted birch reserves a pine-winning cell**. Pine recruited into the planted birch's cell. Core 347/348. |
+| M6b | Remove reservation for active pine juveniles in `src/Core/MultiArea/BirchAlder/BirchAlderLive.cs:385–386`. | **BA2-15 mixed recruitment: a planted pine reserves a native-winning cell**. A native recruit appeared in the planted pine's cell. Core 347/348. |
+| M7 | Remove the living-adult reservation loop in `src/Core/MultiArea/BirchAlder/BirchAlderLive.cs:376–378`. | **BA2-16 mixed recruitment: a living Sitka adult reserves a native-winning cell**. A native recruit appeared in the living Sitka's cell. Core 347/348. |
+| M2 | Drop `(pine is not null && native is not null)` from the single-site guard at `src/Core/Saves/SaveV3Codec.cs:336`. | **BA2-S15 v3 rejects two legacy species sites without a shared site**. The forged, re-signed save decoded successfully where `SaveInconsistent` with “only saved site” was expected. Save 75/76. |
+
+The three occupancy tests reuse BA2-12's bright, bare-ground fixture. Each first finds an open cell that recruits and then adds the occupant to that cell. BA2-S15 embeds the preset's Wet Valley & Slope site in both v1 species blocks and removes the shared block, so the test reaches the two-legacy-block refusal directly.
+
+### Targeted worker verification
+
+Commands ran in WSL using the exact pinned .NET SDK 8.0.133 and Linux Node v26.13.1. Evidence is in the WSL directory above.
+
+| Check | Result |
+| --- | --- |
+| Clean, restore and build the solution and the three standalone test projects | Passed with 0 warnings and 0 errors in each clean and build. |
+| Core.Tests | 348/348 passed. The live birch/alder group grew from 14 to 17 tests. |
+| Isolated G3 anchor check from `build/2d-gate.sh` | 9/9 frozen SHA-256 anchors verified with zero drift. |
+| Phase1.Save.Tests | 76/76 passed, including the v2 golden and BA2-S15. |
+| Standalone Scots pine | 27/27 passed. Digest `96d214ce52d58a6daf4db8e1d99ca05b6d61b43e769dfa00e5317cf636ba1748`. |
+| Standalone birch/alder | 40/40 passed. Digest `ca2e61bd3432329352cdd63a5c2c2b97bc7ba1824f284aee7728e627f1740f23`. The new tests run in Core.Tests and Phase1.Save.Tests. |
+| `node build/2d-gate/module-graph.mjs` | Passed with 17 reachable acyclic modules and one module script tag. |
+| Git diff | Whitespace check passed. The two test files, the Scots pine comment and this handoff form the full repair diff. The Phase 1 source diff from `71cfb473cfcbf3af1e1fc3b8fe0ff2891b1e8ec5` is empty. |
+
+The packet excluded the full 2D gate, self-test, UI smoke, Edge and Unity. The combined-branch gate remains with the integrator.
+
 ## Known limitations and [Calibration] disclosures
 
 - **Calibration values.** Every number below is a provisional teaching value, not an Irish prediction (D-059).
@@ -295,14 +329,14 @@ The worktree was cut clean from `71cfb473` with `core.autocrlf=false`. No other 
 
 1. The Part 1 handoff's open questions are unchanged and now have live answers that the owner or Manager may retune: firewood/pulp price below the bulk figure; the exact 50/50 tie/label behaviour (the locked label already resolves the display half); and whether the alder quality-stem trigger stays at 50 cm.
 2. Confirm the live-loop [Calibration] values in `LiveLoopGlue` and `BirchAlderLive`, especially the 0.10 bare-ground threshold and the alder "well released" proxy.
-3. **Resolved by owner Option B (2026-11-29).** Site moisture belongs to the woodland. Repair cycle 3 documents the shared Save v3 placement and the legacy read and byte-compatible write path.
+3. **Resolved by owner Option B (2026-11-29).** Site moisture belongs to the woodland. Repair cycle 3 documents the shared Save v3 placement and legacy reads. Among v1 species blocks, the byte-compatible write path applies only to pine v1. The native-only v1 `wet-*` files used the lane format introduced at `f6db44bb3ce8401ed7bf9f7912fd952404847bae`. Explicitly re-saving them writes `birchAlder@2` and `siteMoisture@1` and changes the bytes, as BA2-S14 verifies.
 4. **Resolved by owner Option B (2026-11-29).** Scots pine, Downy birch and Common alder can be planted together in Forest Maker. Repair cycle 3 records their shared spacing, rack stocking and deterministic annual order.
-5. **Owner acknowledgement requested [Assumption].** Pine can recruit in cells under living pine adults. Native recruitment reserves the cells of every living adult, including pine adults. Cross-family reservations and the annual recruitment order work as recorded in Repair cycle 3.
+5. **Owner acknowledgement requested [Assumption].** The pine step reserves adult cells only for living Downy birch and Common alder. Pine can also recruit in cells occupied by living Scots pine, Sitka spruce, oak or beech when the other recruitment conditions pass. This behaviour is unchanged. Native recruitment reserves the cells of every living adult. Cross-family reservations and the annual recruitment order work as recorded in Repair cycle 3.
 
 ## Worker assessment
 
-Ready for focused re-review: **Yes**, for the isolated branch. Repair cycle 4 contains the latest gate results and mutation evidence.
+The isolated branch is ready for the owner-authorised integration step. Repair cycle 5 contains the latest targeted gate results and mutation evidence.
 
 ## Recommended next step
 
-A non-author independent review on a fresh top-level thread with a different model/provider, read-only, against the spec quartet, this handoff and the brief's fences. After approval the single integrator combines **Downy birch and then Common alder** changes one branch at a time under minimum necessary testing, and bundles the latest complete roadmap from the CCF Simulator notebook on the shared 2D branch.
+The single integrator combines the feature branch into `integration/2d-sim` and runs the authorised targeted post-merge checks.
