@@ -394,6 +394,17 @@ internal static class StandingDeadwoodTests
                    readout.DecayedLabel == "Decayed into forest floor", "plain natural wording");
             T.True(wording.All(text => !text.Contains('[') && !text.Contains("calibration", StringComparison.OrdinalIgnoreCase)),
                 "no evidence tags or calibration terms in any player-facing label");
+
+            // A later year: "this year" counts only that year's breakdowns, while the total keeps every earlier one.
+            var start51 = c.ReadDeadwoodLifecycle()!;
+            Advance(c);
+            var w51 = c.ReadCompositeUiSnapshot().Readout.DeadwoodLifecycle!.Woodland;
+            var replay51 = DeadwoodEngine.Evaluate(new DeadwoodYearRequest(51, unchecked((int)c.WoodlandSeed), DeadwoodModelVersion.SnagDecayV1,
+                start51.Active));
+            T.Eq(replay51.Habitat.CompletedThisYearCount, w51.DecayedThisYearCount, "year 51: the engine's own count for that year only");
+            T.Eq(Bits(replay51.Habitat.CompletedThisYearVolumeM3), Bits(w51.DecayedThisYearVolumeM3), "year 51: the engine's own volume");
+            T.Eq(w.DecayedTotalCount + w51.DecayedThisYearCount, w51.DecayedTotalCount, "the total adds this year's breakdowns to earlier ones");
+            T.True(w51.DecayedThisYearCount < w51.DecayedTotalCount, "earlier breakdowns are not counted as this year's");
         });
 
         T.Add("SDW-07 Save v3: the standingDeadwood block round-trips every stem and ledger entry with exact doubles, re-saves byte-identically and continues identically", () =>
