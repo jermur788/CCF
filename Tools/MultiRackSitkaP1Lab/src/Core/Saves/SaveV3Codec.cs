@@ -337,12 +337,12 @@ internal static class SaveV3Codec
             throw new P1Refusal("SaveInconsistent", "a legacy species site must be the woodland's only saved site");
         if (needsSite && !shared)
             throw new P1Refusal("SaveRequiredBlockMissing", "siteMoisture is required by the saved species blocks");
-        if (!shared) return;
+        if (!shared && !legacy) return;
         if (genesis is null || site is null)
             throw new P1Refusal("SaveInconsistent", "a saved woodland site requires a Forest Maker recipe");
         var preset = ForestMakerResult.PresetSiteMoisture(genesis.Recipe);
         if (preset is not null ? site != preset : site.IsTwoZone)
-            throw new P1Refusal("SaveInconsistent", "the shared woodland site disagrees with the Forest Maker recipe");
+            throw new P1Refusal("SaveInconsistent", "the saved woodland site disagrees with the Forest Maker recipe");
     }
 
     /// <summary>

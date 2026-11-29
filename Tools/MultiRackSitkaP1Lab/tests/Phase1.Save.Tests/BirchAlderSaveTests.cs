@@ -316,6 +316,17 @@ internal static class BirchAlderSaveTests
             }
         });
 
+        T.Add("BA2-S9b v3 plain legacy save stays byte-identical", () =>
+        {
+            var (_, plain) = ForestMakerGenerator.CreateSession(ForestMakerPresets.PureSitka064);
+            var header = plain.CaptureSave(FenceOf(plain.ReadView()), "plain-legacy", 1).Header with { SavedUtc = "2026-11-29T00:00:00Z" };
+            byte[] bytes = FixedHeaderBytes(plain, header);
+            T.Eq("fc5d660b2f07117b1035b6652db37e1821c1776bb57472422c3113e5366e93cf",
+                Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), "matches bytes from the pre-change writer");
+            var (fresh, _, _) = MultiAreaContinuation.RestoreFromV3(SaveV3Codec.Decode(bytes));
+            T.Bytes(bytes, FixedHeaderBytes(fresh, header), "plain legacy re-save is byte-identical at the original header");
+        });
+
         T.Add("BA2-S10 shared site refuses a missing, duplicated, malformed or inconsistent placement", () =>
         {
             var (_, c) = ForestMakerGenerator.CreateSession(ForestMakerPresets.WetValleyBirchAlder064);
@@ -340,8 +351,115 @@ internal static class BirchAlderSaveTests
             string duplicateSite = json.Replace(
                 "\"scotsPine\":{\"blockVersion\":2,\"data\":" + pine,
                 "\"scotsPine\":{\"blockVersion\":1,\"data\":" + legacyPine, StringComparison.Ordinal);
-            T.Refuses("SaveInconsistent", () => SaveV3Codec.Decode(ResealV3(duplicateSite)));
+            T.RefusesRule("only saved site", () => SaveV3Codec.Decode(ResealV3(duplicateSite)));
         });
+
+        T.Add("BA2-S11 v3 rejects all three re-signed legacy Scots pine site swaps at load", () =>
+        {
+            var (_, pine) = ForestMakerGenerator.CreateSession(ForestMakerPresets.ScotsPineTwoZone064);
+            RootField.SetValue(pine, Root(pine) with { WriteLegacyPineBlock = true });
+            var (_, bytes) = pine.CaptureSaveBytes(FenceOf(pine.ReadView()), "legacy pine site", 1);
+            var block = SaveV3Codec.Decode(bytes).Envelope.Blocks[SaveV3Format.ScotsPineBlockKey];
+            T.Eq(1, block.BlockVersion, "fixture uses the original pine-only layout");
+            const string genuine = "\"site\":{\"mode\":\"DryRidgeMoistSlope\",\"wholeClass\":\"NeutralLegacy\"}";
+            string[] swaps =
+            {
+                "\"site\":{\"mode\":\"Whole\",\"wholeClass\":\"FreshMoistMineral\"}",
+                "\"site\":{\"mode\":\"WetValleyAndSlope\",\"wholeClass\":\"NeutralLegacy\"}",
+                "\"site\":{\"mode\":\"Whole\",\"wholeClass\":\"NeutralLegacy\"}",
+            };
+            string json = Encoding.UTF8.GetString(bytes);
+            foreach (string site in swaps)
+            {
+                string forged = block.CanonicalDataJson.Replace(genuine, site, StringComparison.Ordinal);
+                T.True(forged != block.CanonicalDataJson, "the test replaced the original site");
+                byte[] resealed = ResealV3(json.Replace(block.CanonicalDataJson, Rehash(forged), StringComparison.Ordinal));
+                T.RefusesRule("woodland site disagrees with the Forest Maker recipe", () => SaveV3Codec.Decode(resealed));
+            }
+        });
+
+        T.Add("BA2-S12 v3 rejects a shared site next to a pine-only legacy block", () =>
+        {
+            var (_, pine) = ForestMakerGenerator.CreateSession(ForestMakerPresets.ScotsPineTwoZone064);
+            var (_, bytes) = pine.CaptureSaveBytes(FenceOf(pine.ReadView()), "pine site duplicate", 1);
+            var blocks = SaveV3Codec.Decode(bytes).Envelope.Blocks;
+            T.True(!blocks.ContainsKey(SaveV3Format.BirchAlderBlockKey) && blocks.ContainsKey(SaveV3Format.SiteMoistureBlockKey),
+                "only pine and a shared site are present");
+            string duplicate = InsertLegacySite(Encoding.UTF8.GetString(bytes), SaveV3Format.ScotsPineBlockKey,
+                blocks[SaveV3Format.ScotsPineBlockKey].CanonicalDataJson, "DryRidgeMoistSlope");
+            T.RefusesRule("only saved site", () => SaveV3Codec.Decode(ResealV3(duplicate)));
+        });
+
+        T.Add("BA2-S13 planting natives in a loaded legacy pine woodland upgrades the save layout and round-trips", () =>
+        {
+            var (_, pine) = ForestMakerGenerator.CreateSession(ForestMakerPresets.ScotsPineTwoZone064);
+            var (px, pz) = PlantingPoint(pine, "MA-B", 0);
+            var queued = pine.AddPlant(FenceOf(pine.ReadView()), "MA-B", Pine, px, pz).View;
+            pine.Approve(FenceOf(queued));
+            var approvedPine = Root(pine).Phase2!.ApprovedOrders.Single();
+            RootField.SetValue(pine, Root(pine) with { WriteLegacyPineBlock = true });
+            var (_, bytes) = pine.CaptureSaveBytes(FenceOf(pine.ReadView()), "legacy pine approval", 1);
+            var legacy = SaveV3Codec.Decode(bytes);
+            T.Eq(1, legacy.Envelope.Blocks[SaveV3Format.ScotsPineBlockKey].BlockVersion, "original pine placement");
+            var (mixed, _, loadResult) = MultiAreaContinuation.RestoreFromV3(legacy);
+            T.Eq(1, loadResult.DraftOrderCount, "the legacy approval comes back as a draft");
+            T.True(Root(mixed).Phase2!.PendingOrders.SequenceEqual(new[] { approvedPine }), "the original pine order is preserved");
+            foreach (var (area, species) in new[] { ("MA-C", Birch), ("MA-D", Alder) })
+            {
+                var (x, z) = PlantingPoint(mixed, area, 0);
+                mixed.AddPlant(FenceOf(mixed.ReadView()), area, species, x, z);
+            }
+            var approved = mixed.Approve(FenceOf(mixed.ReadView())).View;
+            var executed = mixed.Execute(FenceOf(approved), approved.Approved!.PlanId, approved.Approved.ExecutionKey);
+            T.True(executed.RefusalCode is null, "pine and both native plantings executed");
+            Advance(mixed);
+
+            var (_, upgraded) = mixed.CaptureSaveBytes(FenceOf(mixed.ReadView()), "legacy pine with natives", 2);
+            var decoded = SaveV3Codec.Decode(upgraded);
+            var blocks = decoded.Envelope.Blocks;
+            T.Eq(1, blocks[SaveV3Format.SiteMoistureBlockKey].BlockVersion, "site moved to the woodland block");
+            T.Eq(2, blocks[SaveV3Format.ScotsPineBlockKey].BlockVersion, "pine no longer embeds the site");
+            T.Eq(2, blocks[SaveV3Format.BirchAlderBlockKey].BlockVersion, "natives use the shared site");
+            var (restored, _, _) = MultiAreaContinuation.RestoreFromV3(decoded);
+            T.Eq(SiteMoistureSetting.DryRidgeMoistSlope, Root(restored).SiteMoisture, "the original site survived");
+            T.True(Root(restored).Phase2!.Juveniles.Select(j => j.SpeciesId).SequenceEqual(new[] { Pine, Birch, Alder }),
+                "all three plantings survived in order");
+            T.Bytes(upgraded, FixedHeaderBytes(restored, decoded.Envelope.Header), "the complete upgraded state survived the reload");
+        });
+
+        T.Add("BA2-S14 native-only v1 fixture restores the same state and re-saves with one woodland site", () =>
+        {
+            var (_, session) = ForestMakerGenerator.CreateSession(ForestMakerPresets.WetValleyBirchAlder064);
+            var header = session.CaptureSave(FenceOf(session.ReadView()), "native-legacy", 1).Header with { SavedUtc = "2026-11-29T00:00:00Z" };
+            byte[] shared = FixedHeaderBytes(session, header);
+            string json = Encoding.UTF8.GetString(shared);
+            string native = SaveV3Codec.Decode(shared).Envelope.Blocks[SaveV3Format.BirchAlderBlockKey].CanonicalDataJson;
+            // Rebuild the original wire placement and verify every byte against the fixture emitted at 72c5ef3d.
+            byte[] legacy = ResealV3(RemoveBlock(InsertLegacySite(json, SaveV3Format.BirchAlderBlockKey, native, "WetValleyAndSlope"),
+                SaveV3Format.SiteMoistureBlockKey));
+            T.Eq("29acd1583b09963efac11507754706f1609ec820fb61630d0d3f31183d45aef8",
+                Convert.ToHexString(SHA256.HashData(legacy)).ToLowerInvariant(), "matches bytes from the pre-change native writer");
+            var (restored, _, _) = MultiAreaContinuation.RestoreFromV3(SaveV3Codec.Decode(legacy));
+            T.Eq(SiteMoistureSetting.WetValleyAndSlope, Root(restored).SiteMoisture, "the native v1 site is restored");
+            Deep.Equal(Root(session).Phase2!.TreeSpecies, Root(restored).Phase2!.TreeSpecies, "the native tree roster is restored");
+            var before = Root(session).BirchAlder!;
+            var after = Root(restored).BirchAlder!;
+            T.Eq(before.NextRecruitNumber, after.NextRecruitNumber, "native recruit counter");
+            T.True(before.Recruits.SequenceEqual(after.Recruits) && before.Accounts.SequenceEqual(after.Accounts),
+                "native recruits and annual accounts");
+            byte[] reSaved = FixedHeaderBytes(restored, header);
+            var blocks = SaveV3Codec.Decode(reSaved).Envelope.Blocks;
+            T.Eq(1, blocks[SaveV3Format.SiteMoistureBlockKey].BlockVersion, "the explicit re-save writes a woodland site");
+            T.Eq(2, blocks[SaveV3Format.BirchAlderBlockKey].BlockVersion, "native state uses the site-free block");
+            T.Bytes(shared, reSaved, "all saved state matches the original woodland in the new layout");
+        });
+    }
+
+    private static string InsertLegacySite(string json, string key, string data, string mode)
+    {
+        string legacy = Rehash("{\"site\":{\"mode\":\"" + mode + "\",\"wholeClass\":\"NeutralLegacy\"}," + data[1..]);
+        return json.Replace("\"" + key + "\":{\"blockVersion\":2,\"data\":" + data,
+            "\"" + key + "\":{\"blockVersion\":1,\"data\":" + legacy, StringComparison.Ordinal);
     }
 
     private static byte[] FixedHeaderBytes(MultiAreaContinuation session, Phase1SaveHeader header)
