@@ -14,7 +14,7 @@ GITHUB HANDOFF PATH: Docs/Handoffs/MultiRack-Simulation-20261116/birch-alder/IMP
 EXTERNAL EVIDENCE ARCHIVE: /tmp/ccf-ba2-gate/ (local, volatile; summarised below)
 ```
 
-**State:** isolated branch implemented and worker-verified; **NOT merged** to `integration/2d-sim` or `main`. Nothing is called integrated or verified until independent review and the single integrator's combination pass.
+**State at the original Part 2 handoff:** isolated branch implemented and worker-verified; **NOT merged** to `integration/2d-sim` or `main`. Nothing is called integrated or verified until independent review and the single integrator's combination pass.
 
 ## What changed, by workstream
 
@@ -110,7 +110,7 @@ EXTERNAL EVIDENCE ARCHIVE: /tmp/ccf-ba2-gate/ (local, volatile; summarised below
 | Feedback in `/multi` | BA2-UI-04..BA2-UI-24; smoke 377/377 |
 | NeutralLegacy identity | BA2-02, the 9 anchors, the existing v3 economy and genesis tests |
 
-## Repair cycle 1 (independent review follow-up)
+## Repair cycle 1 (independent review follow-up, historical)
 
 **State:** repaired on the isolated branch `feat/multi-2d-birch-alder-part2-v1`; **NOT merged**. A delta re-review is pending. The reviewer's verdict was **NEEDS CHANGES** on the first candidate (`f6db44bb`).
 
@@ -152,6 +152,61 @@ The delta review of `747a736f` returned **APPROVE WITH NITS** with no blocking o
 
 **Residual, recorded not fixed:** the repository's `EngineLineage` string does not change for native woodlands, and the `scotsPine` block still carries the site setting for a woodland that has no pine (a site-only state). Both are deliberate, documented decisions 1 and 3 below and are left for the integrator or owner rather than invented here.
 
+## Repair cycle 3 — Owner Option B (2026-11-29)
+
+The owner resolved Decisions needed 3 and 4 with one shared site per woodland and mixed Scots pine, Downy birch and Common alder planting. Spec T-08 implements the ruling on `feat/multi-2d-birch-alder-part2-v1` from `72c5ef3d993eda5eb1636e90de186e5bd4faf808`. Worker: Codex, sole implementation writer. Implementation commit: `fc0d5adfd3e209f28162a939ff45ec5d25974b40`. Context: `bdeb6a324acaf4129c10fb0846faac8b64974360` per the spec plan.
+
+### Design and player result
+
+- `MultiAreaRoot` owns the chosen site. Forest Maker resolves the same fixed site for each two-zone preset. Other recipes use a chosen whole-woodland class or implicit `NeutralLegacy`. First planting opens that family's growth and recruitment accounts. The shared field reaches existing Sitka, Oak and Beech paths even in a woodland with a site and no pine or native state.
+- All three species can now be planted in one Forest Maker woodland. The common spacing rule checks the whole planting batch, existing saplings and living adults. Both families use the whole rack's stocking, basal area and top height. Their adults count as non-reference stems for generic mixed density. The work plan keeps each species' sapling material line.
+- [Assumption] Apply the existing occupied-cell rule between families in the existing order. Pine runs before Downy birch and Common alder. Pine reserves the cells of living native adults, active native saplings and existing active native recruits. The native step sees surviving and newly established pine recruits, saplings and promotions from that year's pine step. Each species keeps its own seed-year and establishment or recruitment keys. No calibration values changed.
+- The Regeneration lens shows one woodland heading with all three species' separate per-zone Core responses. The planting and tree inspector paths read the same site. Browser changes render Core values and remove the former browser-side sum of eligible native cells.
+
+### Save format and compatibility
+
+- `blocks.siteMoisture` version 1 identifies the woodland site. The block checks exact keys, type and mode/class, canonical bytes and SHA-256. The envelope keeps its own existing checksum gate. The new species block versions (2) carry their species state and require the shared site. A second site or a layout incompatible with the preset is refused.
+- The frozen inner payload omits pine and natives in that order. On restore the native block is applied first, using pine-free list positions, then the pine block reinserts its entries at the original full-list positions. This retains order for juveniles, shelters, work logs, pending orders and the approved orders that come back as a single Pending draft. A tree ID can belong to only one species.
+- Original species block version 1 remains readable. A legacy Scots pine save restores its site on the woodland and retains the original write layout while it has no native state. This covers old site-only Scots pine blocks and preserves their saved accounts. Saving after adding natives uses the shared block. Old native v1 files open with their original site and use the shared layout when explicitly saved. A load never writes back to its source slot.
+- Byte comparison preserves the original save header. Normal explicit slot replacement advances the save generation and timestamp. Existing load policy A changes approved work to Pending drafts. The pine-only, site-only and plain pre-change v3 fixtures and the v2 file re-encoded exactly at their original headers. A pre-change native v3 fixture loaded with its Wet Valley & Slope site and subsequently encoded in the new layout. All original fixture files stayed byte-identical. The receipt is `legacy-readback.log` under the evidence directory.
+- Phase 1 and both Part 1 source trees are unchanged. The prebuilt P0 reference was checked against its existing pin and used as found in the assigned worktree.
+
+### Cycle 3 files changed (relative to 72c5ef3d)
+
+All paths below are under `Tools/MultiRackSitkaP1Lab/` unless stated otherwise.
+
+- `src/Core/MultiArea/` — `AnnualPipeline.cs`, `MultiAreaContinuation.cs`, `MultiAreaContinuation.Commands.Planting.cs`, `Phase2MixedDensity.cs`, `BirchAlder/{BirchAlderLive,BirchAlderReadout}.cs`, `ForestMaker/ForestMakerGenerator.cs`, `ScotsPine/{ScotsPineLive,ScotsPineReadout}.cs`.
+- `src/Core/Saves/` — `BirchAlderFeatureBlockCodec.cs`, `FeatureBlockRegistry.cs`, `SaveV3Codec.cs`, `SaveV3Format.cs`, `ScotsPineFeatureBlockCodec.cs`, new `WoodlandSiteFeatureBlockCodec.cs`.
+- `src/Ui/multi/` — `panels/inspector.js`, `store.js`.
+- `tests/` — `Core.Tests/{BirchAlderPart2Tests,ScotsPinePart2Tests}.cs`, `Phase1.Save.Tests/{BirchAlderSaveTests,ScotsPineSaveTests}.cs`, `birch-alder-part2-ui/drive-birch-alder-part2.mjs`.
+- `build/2d-gate/gate-config.json`, `specs/multi-2d-birch-alder-v1/{spec,plan,tasks,checklists/requirements}.md` and this handoff.
+
+### Worker verification
+
+Evidence directory: `/tmp/ccf-ba-option-b.38AfbkiT/` in WSL. Commands run from `Tools/MultiRackSitkaP1Lab` with `~/.dotnet/dotnet` 8.0.134 and Linux Node v26.13.1 for module graph and smoke. The two existing Edge harnesses invoke their Windows Edge and Node driver from WSL.
+
+| Command | Result |
+| --- | --- |
+| `~/.dotnet/dotnet clean MultiRackSitkaP1Lab.sln`, `~/.dotnet/dotnet restore MultiRackSitkaP1Lab.sln`, `~/.dotnet/dotnet build MultiRackSitkaP1Lab.sln --no-restore` | All exit 0. Clean and build report 0 warnings, 0 errors. |
+| `~/.dotnet/dotnet run --project tests/Core.Tests/SitkaP1.Core.Tests.csproj --no-build --no-restore` | 343/343 passed, 0 failed. The isolated G3 check from `build/2d-gate.sh` matched the 9 frozen SHA-256 anchors against the manifest and Core output. See `anchors.log` and `anchors.json`. |
+| `~/.dotnet/dotnet run --project tests/Phase1.Save.Tests/Phase1Save.Tests.csproj --no-build --no-restore` | 70/70 passed, 0 failed, including the v2 golden and NB1c on the first run. |
+| `~/.dotnet/dotnet run --project tests/Core/ScotsPine/SitkaP1.ScotsPine.Tests.csproj --no-build --no-restore` | 27/27 passed, 0 failed. SHA-256 `96d214ce52d58a6daf4db8e1d99ca05b6d61b43e769dfa00e5317cf636ba1748`. |
+| `~/.dotnet/dotnet run --project tests/Core/BirchAlder/SitkaP1.BirchAlder.Tests.csproj --no-build --no-restore` | 40/40 passed, 0 failed. SHA-256 `ca2e61bd3432329352cdd63a5c2c2b97bc7ba1824f284aee7728e627f1740f23`. |
+| `sha256sum .p0ref/SitkaLab.Core.dll` | `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3`. |
+| `node build/2d-gate/module-graph.mjs` | PASS, 17 reachable acyclic modules and 1 module script tag. |
+| `~/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj`, then `bash tests/ui-smoke-multiarea.sh <evidence>/smoke` | UI build 0 warnings, 0 errors. Smoke 377/377 passed. |
+| `bash tests/birch-alder-part2-ui/run-birch-alder-part2-edge.sh <evidence>/browser` | 28/28 at 1920×1080 and 28/28 at 1280×720, 69/69 overall. |
+| `bash tests/scots-pine-part2-ui/run-scots-pine-part2-edge.sh <evidence>/scots-pine` | 29/29 at 1920×1080 and 29/29 at 1280×720, 71/71 overall. |
+| `git diff --stat 71cfb473..HEAD -- Tools/MultiRackSitkaP1Lab/src/Core/Phase1` | Empty. |
+
+The save and two Part 1 test projects were built separately with 0 warnings and 0 errors each. An initial birch/alder Edge run picked a second point inside Core's spacing boundary. The driver now selects points from separated rows, and the final run passed at both sizes. Successful harnesses report clean SIGINT shutdown and no unexpected stderr or HTTP 5xx. The packet exempted full browser and self-test gates, unrelated suites and Unity/3D checks.
+
+BA2-10 replaces the former two directional refusals and placeholder takeover assertions. BA2-S4 replaces the old species conflict cases with independent species block tampering, and BA2-S10 asserts the one-site placement through the v3 envelope. BA2-11/12 cover mixed growth/density and recruitment RNG and priority. BA2-S3 now checks the actual v2 slot bytes. BA2-S7/8/9 add mixed next-year equality, ordered mixed approval drafts and the original pine/site-only encoding.
+
+### Remaining verification
+
+Independent review and the single integrator's combined-branch gate remain. Mixed co-existence uses the original teaching calibrations and the deterministic occupied-cell order above. No Unity or 3D evidence is claimed. The task worktree was clean at entry. Protected branches, unrelated worktrees, Unity assets, package and project settings, the notebook and the Strategic Roadmap were preserved. Coordination and dashboard publication remain Manager-owned. Worker conformance check for AC-8 passed. Ready for independent review: Yes.
+
 ## Known limitations and [Calibration] disclosures
 
 - **Calibration values.** Every number below is a provisional teaching value, not an Irish prediction (D-059).
@@ -167,9 +222,9 @@ The delta review of `747a736f` returned **APPROVE WITH NITS** with no blocking o
 - **Pruning** uses the shared Stage 4 two-lift ladder for both species; alder's low pruning relevance is stated in copy, not enforced with a different schedule.
 - **P0 reference DLL.** This machine has SDK 8.0.134 only, and building P0 with it gives `bcbdbf05…` instead of the pinned `9a99f781…`. The verified 8.0.133-built `.p0ref` copy (dll and hash) was installed from the existing qualified worktree. `.p0ref` is git-ignored and the P0 sources were not touched.
 
-## Files changed (vs base 71cfb473)
+## Original Part 2 file inventory (before cycle 3)
 
-`git diff --stat 71cfb473..HEAD` — 51 files changed (41 modified, 10 added), all inside `Tools/MultiRackSitkaP1Lab/` except the spec quartet and this handoff.
+The original Part 2 diff from `71cfb473` — 51 files changed (41 modified, 10 added), all inside `Tools/MultiRackSitkaP1Lab/` except the spec quartet and this handoff.
 
 - **Core** `src/Core/MultiArea/BirchAlder/{BirchAlderLive,BirchAlderReadout}.cs` (new), `src/Core/Saves/BirchAlderFeatureBlockCodec.cs` (new), `src/Core/MultiArea/LiveLoopGlue.cs` (new), `AnnualPipeline.cs`, `Phase2Annual.cs`, `Phase2MixedDensity.cs`, `Phase2Planting.cs`, `MultiAreaContinuation.cs`, `MultiAreaContinuation.Commands.Planting.cs`, `MultiAreaEcology.cs`, `MultiAreaUiReadout.cs`, `Economy/{D062TimberAssortment,EconomyModels,EconomyQuoteCalculator}.cs`, `ForestMaker/{ForestMakerGenerator,ForestMakerRecipe}.cs`, `ScotsPine/{SiteMoistureSetting,ScotsPineReadout,ScotsPineLive}.cs`, `RngSalts.cs`, `Saves/{SaveV3Codec,SaveV3Format,FeatureBlockRegistry}.cs`.
 - **UI** `src/Ui/MultiApi.BirchAlder.cs` (new), `MultiApi.Stand.cs`, `MultiApi.View.cs`, `MultiApi.Woodland.cs`, `MultiRoutes.cs`, `multi/{store,api}.js`, `multi/dialogs/woodland.js`, `multi/map/renderer-svg.js`, `multi/map/minimap.js`, `multi/modes/interactive.js`, `multi/panels/inspector.js`, `multi/multi.html`, `multi/multi.css`.
@@ -187,8 +242,8 @@ The worktree was cut clean from `71cfb473` with `core.autocrlf=false`. No other 
 
 1. The Part 1 handoff's open questions are unchanged and now have live answers that the owner or Manager may retune: firewood/pulp price below the bulk figure; the exact 50/50 tie/label behaviour (the locked label already resolves the display half); and whether the alder quality-stem trigger stays at 50 cm.
 2. Confirm the live-loop [Calibration] values in `LiveLoopGlue` and `BirchAlderLive`, especially the 0.10 bare-ground threshold and the alder "well released" proxy.
-3. Site moisture lives inside a species family's feature state. A native woodland therefore writes a `scotsPine` block when its site came from a whole-stand class (as a site-only state), and a native order takes that placeholder over. Confirm this placement, or hoist site moisture to a woodland-level field in a later review.
-4. Native and pine planting are mutually exclusive per woodland. Confirm that a Scots pine stand should not accept native broadleaves in this wave; converting the pine state when it holds no pine stems is done, converting one that holds pine is not.
+3. **Resolved by owner Option B (2026-11-29).** Site moisture belongs to the woodland. Repair cycle 3 documents the shared Save v3 placement and the legacy read and byte-compatible write path.
+4. **Resolved by owner Option B (2026-11-29).** Scots pine, Downy birch and Common alder can be planted together in Forest Maker. Repair cycle 3 records their shared spacing, rack stocking and deterministic annual order.
 
 ## Worker assessment
 

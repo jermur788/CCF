@@ -18,7 +18,7 @@
 6. **Timber.** One `GradeTimber(BirchAlderTimberRequest)` over a shared shape: bulk price, card density, sapling cost, quality-stem flag and heart-rot downgrade. Prices are decimal; the density conversion is decimal. Quality stems keep the bulk price and are marked unpriced rather than given a placeholder premium.
 7. **Evidence.** A standalone console project compiles only `src/Core/SpeciesWave2/**/*.cs` plus its own tests, prints per-suite and total counts and a canonical SHA-256, and exits non-zero on failure. Restore, build and run use the lab's pinned SDK 8.0.133.
 
-## Files and ownership
+## Part 1 files and ownership
 
 The sole writer owns:
 
@@ -40,6 +40,14 @@ Part 1 creates no save fields and no runtime calls. **Part 2 was implemented on 
 - `/multi` surfaces the zones, the separate modifiers, the bulk price, the quality-stem note and the heart-rot flag in the existing five lenses, planting controls and map sprites.
 
 Part 2 decides how the real map supplies seed-tree ages, opening size, undergrowth and exposed mineral ground: the oldest on-map stem of the same species within 30 m, the cell's modelled light as openness, the larger of bramble and bracken as undergrowth, and a SpotClear patch or effectively bare ground as exposed mineral soil. Every one is a provisional [Calibration] teaching value.
+
+## Part 2 amendment — Owner Option B (2026-11-29)
+
+1. Put the site choice on `MultiAreaRoot`. Resolve a fixed two-zone layout through the preset and a whole-site class through Forest Maker. First planting opens only that species' state. Adult growth, regeneration and UI read the woodland's field.
+2. Keep the existing annual step order and RNG keys. Use the existing full rack summary for both species families. Reserve already occupied cells across pine and natives in their existing sequence.
+3. Write the woodland site as a v3 `siteMoisture` block (version 1). Species blocks version 2 omit the site. The v2 projection strips pine first, then natives. Restore natives first using indices relative to the pine-free lists, then restore pine to recover the original ordering. Restore approved orders as pending drafts through load policy A.
+4. Read original site-bearing species blocks. Preserve the original pine layout on re-save when a loaded woodland still has no native state. Use the new layout for new sites and mixed stands. Keep all Phase 1 sources and Part 1 species computation untouched.
+5. Verify with the T-08 gate and record branch evidence in the Part 2 handoff. Independent review is the next gate.
 
 ## Verification and risks
 

@@ -4,7 +4,7 @@
 - **Spec status** APPROVED / IMPLEMENTED (Part 1 and Part 2 on isolated branches)
 - **Checklist owner** Overall Manager
 - **Implementation under test** `feat/multi-2d-birch-alder-engine-v1` (Part 1) and `feat/multi-2d-birch-alder-part2-v1` (Part 2)
-- **Date** 2026-11-28 (Part 2 update)
+- **Date** 2026-11-29 (Part 2 owner Option B amendment)
 
 ## Part 1 worker evidence
 
@@ -34,11 +34,21 @@
 | FR-6 | Downy birch wired before Common alder; Version 3 block; Version 2 untouched | BA2-S1..S5, `src/Core/Phase1/**` byte-identical |
 | Player surface | Five lenses, planting controls and map sprites with no fourth column | BA2-UI-04..BA2-UI-24 at 1920x1080 and 1280x720 |
 
+## Part 2 owner Option B evidence (2026-11-29)
+
+| Requirement | Acceptance check | Evidence |
+| --- | --- | --- |
+| FR-7 | Shared whole-stand or preset site available to both families | BA2-10/11, BA2-S7/9, BA2-UI-11/17b/21b |
+| FR-8 | Both planting orders, cross-family spacing, full-rack growth, recruitment order and RNG, mixed economy | BA2-10..12, BA2-S7/8, BA2-UI-15b/16/17b |
+| FR-9 | Exact mixed next-year save, legacy v3 bytes, untouched v2 slot, invalid site refusal | BA2-S3/4/7..10, frozen-anchor receipts and Phase 1 path diff |
+| FR-10 | Shared overlay and mixed planting through the real browser | BA2-UI-11/15b/16/17b/21b at both viewports, Scots pine regression |
+
 ## Remaining acceptance
 
 - [ ] Independent reviewer checks Part 1 conformance, calibration wording and determinism (review branch exists, verdict pending).
 - [ ] Independent reviewer checks Part 2 conformance against the AC-7 element list and the worker's gate receipts.
 - [x] Part 2 AC-7 implemented on the isolated `feat/multi-2d-birch-alder-part2-v1` branch: Downy birch first, then Common alder.
+- [ ] Independent reviewer checks AC-8 and the Option B compatibility evidence.
 - [ ] The single integrator combines the approved branches one at a time; this worker merges nothing.
 
 ## Verdict
