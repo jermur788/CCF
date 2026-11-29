@@ -11,7 +11,7 @@ namespace SitkaP1.Core.Saves;
 /// rebuilds the same order.
 /// </summary>
 internal sealed record BirchAlderSaveParts(
-    SiteMoistureSetting Site,
+    SiteMoistureSetting? LegacySite,
     IReadOnlyList<string> BirchTreeIds,
     IReadOnlyList<string> AlderTreeIds,
     IReadOnlyList<string> NativeDeadwoodIds,
@@ -91,7 +91,7 @@ internal static class BirchAlderSaveProjection
         static IReadOnlyList<(int, T)> Indexed<T>(IReadOnlyList<T> list, Func<T, bool> keep) =>
             Array.AsReadOnly(list.Select((item, i) => (i, item)).Where(pair => keep(pair.item)).ToArray());
         return new BirchAlderSaveParts(
-            state.Site,
+            null,
             Array.AsReadOnly(phase2.TreeSpecies.Where(kv => BirchAlderLive.IsBirch(kv.Value)).Select(kv => kv.Key)
                 .Order(StringComparer.Ordinal).ToArray()),
             Array.AsReadOnly(phase2.TreeSpecies.Where(kv => BirchAlderLive.IsAlder(kv.Value)).Select(kv => kv.Key)
@@ -119,9 +119,6 @@ internal static class BirchAlderSaveProjection
     {
         var phase2 = restored.Phase2 ?? throw new P1Refusal("SaveInconsistent", "the birchAlder block needs a Phase 2 save");
         if (restored.BirchAlder is not null) throw new P1Refusal("SaveInconsistent", "the birchAlder block was applied twice");
-        if (restored.ScotsPine is not null)
-            throw new P1Refusal("SaveInconsistent",
-                "birchAlder block: a woodland carries its site moisture in exactly one feature state, never both");
         var treeArea = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var area in restored.Areas)
             foreach (var tree in area.State.Trees)
@@ -200,10 +197,16 @@ internal static class BirchAlderSaveProjection
         }
         var pending = MergeAt(phase2.PendingOrders, parts.PendingOrders.Select(p => (p.Index, (MultiAreaPlantingOrder)p.Item)).ToArray(),
             "pendingOrders").ToList();
+        // Version 2 rebuilds the full approved list before load converts it to a draft. Keep the v1 draft order for old saves.
+        var approved = parts.LegacySite is null
+            ? MergeAt(phase2.ApprovedOrders, parts.ApprovedOrders.Select(p => (p.Index, (MultiAreaPlantingOrder)p.Item)).ToArray(),
+                "approvedOrders")
+            : phase2.ApprovedOrders;
         // A saved approval never comes back approved: approved orders re-enter as Pending drafts after the pending ones.
-        pending.AddRange(parts.ApprovedOrders.OrderBy(p => p.Index).Select(p => (MultiAreaPlantingOrder)p.Item));
+        if (parts.LegacySite is not null)
+            pending.AddRange(parts.ApprovedOrders.OrderBy(p => p.Index).Select(p => (MultiAreaPlantingOrder)p.Item));
         var orderIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var o in pending.Concat(phase2.ApprovedOrders)) Rule(orderIds.Add(o.OrderId), "planting order IDs are unique");
+        foreach (var o in pending.Concat(approved)) Rule(orderIds.Add(o.OrderId), "planting order IDs are unique");
         foreach (var (_, o) in parts.PendingOrders.Concat(parts.ApprovedOrders))
         {
             Rule(BirchAlderLive.IsBirchAlder(o.SpeciesId) && areaIds.Contains(o.AreaId), "a native Plant order names a known area");
@@ -235,7 +238,7 @@ internal static class BirchAlderSaveProjection
         Rule(parts.Accounts.Count == 0 || parts.Accounts[^1].YearAfter == restored.EcologicalYear,
             "the last native broadleaf account ends at the saved year");
 
-        var state = new MultiAreaBirchAlderState(parts.Site.RequireValid(), parts.Recruits, parts.NextRecruitNumber, parts.Accounts);
+        var state = new MultiAreaBirchAlderState(parts.Recruits, parts.NextRecruitNumber, parts.Accounts);
         return restored with
         {
             Stage4 = stage4,
@@ -246,8 +249,10 @@ internal static class BirchAlderSaveProjection
                 Shelters = shelters,
                 WorkLog = workLog,
                 PendingOrders = pending.AsReadOnly(),
+                ApprovedOrders = approved,
             },
             BirchAlder = state,
+            SiteMoisture = parts.LegacySite ?? restored.SiteMoisture,
         };
     }
 
@@ -273,7 +278,7 @@ internal static class BirchAlderSaveProjection
         {
             Phase2 = restored.Phase2 with { TreeSpecies = species },
             Stage4 = stage4,
-            BirchAlder = MultiAreaBirchAlderState.Create(genesis.Site),
+            BirchAlder = MultiAreaBirchAlderState.Create(),
         };
     }
 
@@ -332,11 +337,11 @@ internal sealed class BirchAlderFeatureBlockCodec : IFeatureBlockCodec
 {
     private static readonly string[] TopKeys =
     {
-        "site", "birchTreeIds", "alderTreeIds", "nativeDeadwoodIds", "juveniles", "shelters", "workLog",
+        "birchTreeIds", "alderTreeIds", "nativeDeadwoodIds", "juveniles", "shelters", "workLog",
         "pendingOrders", "approvedOrders", "recruits", "nextRecruitNumber", "accounts", "contentHash",
     };
 
-    private static readonly string[] SiteKeys = { "mode", "wholeClass" };
+    private static readonly string[] LegacyTopKeys = new[] { "site" }.Concat(TopKeys).ToArray();
     private static readonly string[] JuvenileKeys =
     {
         "index", "juvenileId", "areaId", "speciesId", "xM", "zM", "plantingYear", "ageYears", "heightM", "alive", "promotedTreeId",
@@ -363,14 +368,15 @@ internal sealed class BirchAlderFeatureBlockCodec : IFeatureBlockCodec
 
     public string BlockKey => SaveV3Format.BirchAlderBlockKey;
 
-    public int CurrentBlockVersion => 1;
+    public int CurrentBlockVersion => 2;
 
-    public bool CanRead(int blockVersion) => blockVersion == 1;
+    public bool CanRead(int blockVersion) => blockVersion == 1 || blockVersion == CurrentBlockVersion;
 
     public string Encode(MultiAreaRoot root)
     {
         ArgumentNullException.ThrowIfNull(root);
-        return EncodeParts(BirchAlderSaveProjection.Extract(root));
+        // Reverse the v2 projection one layer at a time. These indices are relative to the list without pine.
+        return EncodeParts(BirchAlderSaveProjection.Extract(ScotsPineSaveProjection.ForV2(root)));
     }
 
     public MultiAreaRoot Decode(string canonicalBlockJson, int blockVersion, MultiAreaRoot restoredSoFar)
@@ -385,18 +391,16 @@ internal sealed class BirchAlderFeatureBlockCodec : IFeatureBlockCodec
         if (!CanRead(blockVersion))
             throw new P1Refusal("SaveBlockVersionUnsupported", $"birchAlder block version {blockVersion} is not supported by this build");
         var node = StrictJson.Parse(Encoding.UTF8.GetBytes(canonicalBlockJson));
-        var map = J.Keys(node, "blocks.birchAlder.data", TopKeys);
+        var map = J.Keys(node, "blocks.birchAlder.data", blockVersion == 1 ? LegacyTopKeys : TopKeys);
 
         string storedHash = J.Str(map["contentHash"], "blocks.birchAlder.data.contentHash");
         if (storedHash.Length != 64 || storedHash.Any(c => c is not ((>= '0' and <= '9') or (>= 'a' and <= 'f'))))
             throw new P1Refusal("SaveBirchAlderHashInvalid", "blocks.birchAlder.data.contentHash must be 64 lowercase hex digits");
 
-        var site = J.Keys(map["site"], "birchAlder.site", SiteKeys);
-        var setting = new SiteMoistureSetting(SiteMoistureSetting.ParseMode(J.Str(site["mode"], "birchAlder.site.mode")),
-            SiteMoistureSetting.ParseClass(J.Str(site["wholeClass"], "birchAlder.site.wholeClass"))).RequireValid();
+        var legacySite = blockVersion == 1 ? WoodlandSiteFeatureBlockCodec.ReadSetting(map["site"], "birchAlder.site") : null;
 
         var parts = new BirchAlderSaveParts(
-            setting,
+            legacySite,
             Strings(map["birchTreeIds"], "birchTreeIds"),
             Strings(map["alderTreeIds"], "alderTreeIds"),
             Strings(map["nativeDeadwoodIds"], "nativeDeadwoodIds"),
@@ -447,8 +451,8 @@ internal sealed class BirchAlderFeatureBlockCodec : IFeatureBlockCodec
     private static string EncodeBody(BirchAlderSaveParts p)
     {
         var w = new CanonicalWriter().BeginObject();
-        w.BeginObject("site").Str("mode", SiteMoistureSetting.ModeWire(p.Site.Mode))
-            .Str("wholeClass", SiteMoistureSetting.ClassWire(p.Site.WholeClass)).EndObject();
+        if (p.LegacySite is { } site)
+            WoodlandSiteFeatureBlockCodec.WriteSetting(w.BeginObject("site"), site).EndObject();
         w.StrArray("birchTreeIds", p.BirchTreeIds).StrArray("alderTreeIds", p.AlderTreeIds).StrArray("nativeDeadwoodIds", p.NativeDeadwoodIds);
         w.BeginArray("juveniles");
         foreach (var (i, j) in p.Juveniles)

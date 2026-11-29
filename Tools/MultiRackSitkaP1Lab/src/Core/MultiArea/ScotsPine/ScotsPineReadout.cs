@@ -94,12 +94,10 @@ internal static class ScotsPineReadouts
     private static readonly string[] LiveSpecies =
     {
         Phase2Species.SitkaId, Phase2Species.OakId, Phase2Species.BeechId, ScotsPineLive.SpeciesId,
+        BirchAlderLive.BirchSpeciesId, BirchAlderLive.AlderSpeciesId,
     };
 
-    public static SiteMoistureView Site(SiteMoistureField field) => Site(field, LiveSpecies);
-
-    /// <summary>The site read-out, listing the moisture modifiers of exactly <paramref name="liveSpecies"/>.</summary>
-    public static SiteMoistureView Site(SiteMoistureField field, IReadOnlyList<string> liveSpecies)
+    public static SiteMoistureView Site(SiteMoistureField field)
     {
         var setting = field.Setting;
         var zones = new List<SiteMoistureZoneView>();
@@ -123,7 +121,7 @@ internal static class ScotsPineReadouts
         }
         var modifiers = new List<SiteMoistureModifierView>();
         foreach (var zone in field.ZoneAreas())
-            foreach (var species in liveSpecies)
+            foreach (var species in LiveSpecies)
             {
                 var cell = SpeciesMoistureTable.Cell(SiteMoistureLabels.TableSpeciesId(species), zone.Moisture);
                 modifiers.Add(new SiteMoistureModifierView(species, zone.Moisture.ToString(), cell.Response.EstablishmentMultiplier,
@@ -204,7 +202,7 @@ internal sealed partial class MultiAreaContinuation
     internal MultiAreaScotsPineView ReadScotsPineView()
     {
         lock (sync)
-            return ScotsPineReadouts.Build(root, SiteFieldOf(root) ?? new SiteMoistureField(SiteMoistureSetting.Neutral, siteBounds), woodlandSeed);
+            return ScotsPineReadouts.Build(root, SiteFieldOf(root), woodlandSeed);
     }
 
     /// <summary>Read-only site and Scots pine detail of one exact tree (inspector). A stale fence refuses; nothing changes.</summary>
@@ -221,7 +219,7 @@ internal sealed partial class MultiAreaContinuation
                     throw new P1Refusal("MultiAreaWrongArea", "tree " + treeId + " belongs to " + owner + ", not " + areaId);
                 throw new P1Refusal("UnknownTreeId", "no tree of this area has that exact ID");
             }
-            var field = SiteFieldOf(root) ?? new SiteMoistureField(SiteMoistureSetting.Neutral, siteBounds);
+            var field = SiteFieldOf(root);
             return ScotsPineReadouts.Tree(root, field, areaId, tree, areas[index].AreaHa);
         }
     }

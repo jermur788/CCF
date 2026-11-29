@@ -20,14 +20,20 @@
       {
         "blockKey": "scotsPine",
         "keyConstant": "ScotsPineBlockKey",
-        "minBlockVersion": 1,
+        "minBlockVersion": 2,
         "authority": "SPEC-multi-2d-scots-pine-moisture-V1 Part 2 (T-07), Docs/Handoffs/MultiRack-Simulation-20261116/scots-pine-moisture/IMPLEMENTATION-HANDOFF-PART2.md"
       },
       {
         "blockKey": "birchAlder",
         "keyConstant": "BirchAlderBlockKey",
-        "minBlockVersion": 1,
+        "minBlockVersion": 2,
         "authority": "SPEC-multi-2d-birch-alder-v1 T-07, Docs/Handoffs/MultiRack-Simulation-20261116/birch-alder/IMPLEMENTATION-HANDOFF-PART2.md"
+      },
+      {
+        "blockKey": "siteMoisture",
+        "keyConstant": "SiteMoistureBlockKey",
+        "minBlockVersion": 1,
+        "authority": "SPEC-multi-2d-birch-alder-v1 T-08, owner Option B 2026-11-29"
       }
     ],
     "reservedOnlyBlockKeys": []

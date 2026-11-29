@@ -34,7 +34,9 @@ internal sealed record MultiAreaRoot(
     ForestMakerGenesisState? GenesisRecipe = null, // Phase 2A Forest Maker sessions only; null on MA-1 / MA-1-MIXED
     MultiAreaScotsPineState? ScotsPine = null,
     MultiAreaJayWindstormsState? JayWindstorms = null,
-    MultiAreaBirchAlderState? BirchAlder = null)
+    MultiAreaBirchAlderState? BirchAlder = null,
+    SiteMoistureSetting? SiteMoisture = null,
+    bool WriteLegacyPineBlock = false)
 {
     /// <summary>True when any Fell, Prune, ClearUndergrowth, planting or Economy-approved order is pending or approved and not yet executed.</summary>
     internal bool HasUnexecutedWork => Pending.Count > 0 || Approved is not null || (Stage4?.PendingPrunes.Count ?? 0) > 0 ||
@@ -136,20 +138,21 @@ internal sealed partial class MultiAreaContinuation
     /// </summary>
     internal MultiAreaContinuation(MultiAreaExperiment definition, MultiAreaModelSelection models, Stage4Options? stage4 = null,
         Stage5Options? stage5 = null, Phase2Options? phase2 = null, EconomyOptions? economy = null,
-        ForestMakerRecipe? genesisRecipe = null, ScotsPineGenesis? scotsPine = null, BirchAlderGenesis? birchAlder = null)
+        ForestMakerRecipe? genesisRecipe = null, ScotsPineGenesis? scotsPine = null, BirchAlderGenesis? birchAlder = null,
+        SiteMoistureSetting? siteMoisture = null)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(models);
         models.RequireSupported();
         if (scotsPine is not null && (!models.IsPhase2 || genesisRecipe is null))
             throw new P1Refusal("ScotsPineRequiresForestMaker",
-                "Scots pine and site moisture need a Forest Maker woodland on the 1/1/1/1/1 model selection (Save v3)");
+                "Scots pine needs a Forest Maker woodland on the 1/1/1/1/1 model selection (Save v3)");
         if (birchAlder is not null && (!models.IsPhase2 || genesisRecipe is null))
             throw new P1Refusal("BirchAlderRequiresForestMaker",
                 "Downy birch and Common alder need a Forest Maker woodland on the 1/1/1/1/1 model selection (Save v3)");
-        if (scotsPine is not null && birchAlder is not null)
-            throw new P1Refusal("SiteMoistureConflict",
-                "one woodland carries its site moisture in exactly one feature block; Scots pine and native broadleaves cannot both own it");
+        if (siteMoisture is not null && (!models.IsPhase2 || genesisRecipe is null))
+            throw new P1Refusal("SiteMoistureRequiresForestMaker",
+                "site moisture needs a Forest Maker woodland on the 1/1/1/1/1 model selection (Save v3)");
         if (stage4 is not null && !models.IsStage4)
             throw new P1Refusal("Stage4ModelRequired", "Stage 4 options need the full Stage 4 model selection");
         if (stage5 is not null && !models.IsStage5)
@@ -206,8 +209,8 @@ internal sealed partial class MultiAreaContinuation
         if (genesisBirch.Count > 0 || genesisAlder.Count > 0)
         {
             var known = genesis.SelectMany(trees => trees).Select(tree => tree.TreeId).ToHashSet(StringComparer.Ordinal);
-            if (genesisBirch.Overlaps(genesisAlder))
-                throw new P1Refusal("BirchAlderGenesisInvalid", "a genesis tree cannot be both Downy birch and Common alder");
+            if (genesisBirch.Overlaps(genesisAlder) || genesisPine.Overlaps(genesisBirch) || genesisPine.Overlaps(genesisAlder))
+                throw new P1Refusal("BirchAlderGenesisInvalid", "a genesis tree can only have one species");
             if (genesisBirch.Concat(genesisAlder).Any(id => !known.Contains(id) ||
                     (phase2 ?? Phase2Options.Default).GenesisSpecies.ContainsKey(id)))
                 throw new P1Refusal("BirchAlderGenesisInvalid", "a genesis native broadleaf names an unknown tree or an Oak/Beech");
@@ -285,21 +288,20 @@ internal sealed partial class MultiAreaContinuation
         root = new MultiAreaRoot(0, 0, 0, 0, Array.AsReadOnly(states), Array.Empty<MultiAreaWorkEvent>(),
             new Dictionary<string, MultiAreaExecutedWork>(StringComparer.Ordinal), Array.Empty<MultiAreaWorkOrder>(), null,
             Array.Empty<MultiAreaYearRecord>(), models.IsStage4 ? MultiAreaStage4State.Empty : null, stage5State, phase2State,
-            economyState, genesisRecipeState, scotsPine is null ? null : MultiAreaScotsPineState.Create(scotsPine.Site),
+            economyState, genesisRecipeState, scotsPine is null ? null : MultiAreaScotsPineState.Create(),
             naturalOptions == JayWindstormsOptions.Off ? null : new MultiAreaJayWindstormsState(naturalOptions),
-            birchAlder is null ? null : MultiAreaBirchAlderState.Create(birchAlder.Site));
+            birchAlder is null ? null : MultiAreaBirchAlderState.Create(),
+            siteMoisture?.RequireValid());
     }
 
-    /// <summary>The woodland's site-moisture field, or null when it has neither Scots pine nor native broadleaf state.</summary>
-    private SiteMoistureField? SiteFieldOf(MultiAreaRoot at) =>
-        at.ScotsPine is { } pine ? new SiteMoistureField(pine.Site, siteBounds)
-        : at.BirchAlder is { } native ? new SiteMoistureField(native.Site, siteBounds)
-        : null;
+    /// <summary>The shared site field, with an implicit neutral site for woodlands that never chose a class.</summary>
+    private SiteMoistureField SiteFieldOf(MultiAreaRoot at) =>
+        new(at.SiteMoisture ?? SiteMoistureSetting.Neutral, siteBounds);
 
     /// <summary>The site-moisture field of the committed root (neutral when the woodland never chose one). Read-only.</summary>
     internal SiteMoistureField ReadSiteMoisture()
     {
-        lock (sync) return SiteFieldOf(root) ?? new SiteMoistureField(SiteMoistureSetting.Neutral, siteBounds);
+        lock (sync) return SiteFieldOf(root);
     }
 
     internal ulong WoodlandSeed => woodlandSeed;
@@ -544,7 +546,7 @@ internal sealed partial class MultiAreaContinuation
         // Scots pine & site moisture (Part 2): Forest Maker woodlands only, so every other payload is byte-for-byte unchanged.
         if (ecology is not null && current.GenesisRecipe is not null)
         {
-            var field = SiteFieldOf(current) ?? new SiteMoistureField(SiteMoistureSetting.Neutral, siteBounds);
+            var field = SiteFieldOf(current);
             ecology = ecology with
             {
                 ScotsPine = ScotsPineReadouts.Ecology(current, field, woodlandSeed, view),
@@ -661,7 +663,8 @@ internal sealed partial class MultiAreaContinuation
             int year = root.EcologicalYear;
             var areaSpecs = areas.Select(info => new AnnualAreaSpec(info.AreaId, info.Seed, info.AreaHa)).ToArray();
             var progress = new YearInProgress(root, hasWork, crownModel, stage4Options, areaSpecs, Stage5Inputs, afterArea,
-                SiteFieldOf(root), woodlandSeed);
+                root.SiteMoisture is not null || root.ScotsPine is not null || root.BirchAlder is not null ? SiteFieldOf(root) : null,
+                woodlandSeed);
             foreach (var step in AnnualPipeline.Steps)
                 step.Run(progress);
 
@@ -787,8 +790,9 @@ internal sealed partial class MultiAreaContinuation
             phase2: generated.Options,
             economy: restoredEconomyOptions,
             genesisRecipe: generated.Recipe,
-            scotsPine: generated.ScotsPineGenesisFor(null),
-            birchAlder: generated.BirchAlderGenesisFor(null));
+            scotsPine: generated.ScotsPineGenesis(),
+            birchAlder: generated.BirchAlderGenesis(),
+            siteMoisture: generated.ResolveSiteMoisture(null));
         var result = session.RestoreVerifiedV3IntoFreshSession(decoded, reg);
         return (session, generated.Experiment, result);
     }
@@ -798,30 +802,40 @@ internal sealed partial class MultiAreaContinuation
         lock (sync)
         {
             var restored = Phase1RootMapping.Restore(decoded.Envelope.State, Phase1RootMapping.VectorOf(models));
-            var candidateRoot = restored.Root;
+            bool hasSharedSite = decoded.Envelope.Blocks.ContainsKey(SaveV3Format.SiteMoistureBlockKey);
+            var candidateRoot = hasSharedSite ? SaveV3Codec.WithSavedPlantApproval(restored.Root, restored.SavedApproval) : restored.Root;
             foreach (var (key, block) in decoded.Envelope.Blocks)
             {
                 var codec = registry.RequireCodecForDecode(key, block.BlockVersion);
                 candidateRoot = codec.Decode(block.CanonicalDataJson, block.BlockVersion, candidateRoot);
             }
-            // No scotsPine block: NeutralLegacy, or the two-zone recipe's own genesis site and pine (never a refusal).
+            // Old saves with no site use the recipe's two-zone layout, or the implicit neutral setting.
+            candidateRoot = candidateRoot with { SiteMoisture = candidateRoot.SiteMoisture ?? root.SiteMoisture };
+            // A legacy save with no species block keeps the preset's own tree identities.
             if (!decoded.Envelope.Blocks.ContainsKey(SaveV3Format.ScotsPineBlockKey))
                 candidateRoot = ScotsPineSaveProjection.ApplyGenesisDefaults(candidateRoot, scotsPineGenesis);
-            // The same rule for the native broadleaves: absent block means neutral, or the wet-valley recipe's own genesis.
+            // The wet-valley recipe carries its own native genesis.
             if (!decoded.Envelope.Blocks.ContainsKey(SaveV3Format.BirchAlderBlockKey))
                 candidateRoot = BirchAlderSaveProjection.ApplyGenesisDefaults(candidateRoot, birchAlderGenesis);
             candidateRoot = JayWindstormsFeatureBlockCodec.RestoreLiveDeadwoodIds(candidateRoot);
             RequireSameOptions(decoded.Envelope.State.Options, candidateRoot.Economy?.Options);
-            var candidate = WithSavedApprovalAsDraft(candidateRoot, restored.SavedApproval);
+            var savedApproval = restored.SavedApproval;
+            int draftOrders = DraftOrderCount(savedApproval) +
+                ScotsPineSaveProjection.RestoredApprovedPlantCount(decoded.Envelope.Blocks) +
+                BirchAlderSaveProjection.RestoredApprovedPlantCount(decoded.Envelope.Blocks);
+            if (hasSharedSite && candidateRoot.Phase2 is { } phase2 && phase2.ApprovedOrders.Count > 0)
+            {
+                savedApproval = (savedApproval ?? new Phase1SavedApprovalDraft(Array.Empty<MultiAreaWorkOrder>(),
+                    Array.Empty<MultiAreaPruneOrder>(), Array.Empty<MultiAreaClearUndergrowthOrder>(), phase2.ApprovedOrders))
+                    with { Planting = phase2.ApprovedOrders };
+                candidateRoot = candidateRoot with { Phase2 = phase2 with { ApprovedOrders = Array.Empty<MultiAreaPlantingOrder>() } };
+            }
+            var candidate = WithSavedApprovalAsDraft(candidateRoot, savedApproval);
             RequireLegalRestoredOrders(candidate);
             root = candidate;
             sessionId = NewSessionId();
             canopyCache.Clear();
             groundCache = null;
-            // Approved Scots pine / native broadleaf Plant orders were restored as drafts from their blocks, not the v2 approval.
-            int draftOrders = DraftOrderCount(restored.SavedApproval) +
-                ScotsPineSaveProjection.RestoredApprovedPlantCount(decoded.Envelope.Blocks) +
-                BirchAlderSaveProjection.RestoredApprovedPlantCount(decoded.Envelope.Blocks);
             if (decoded.Envelope.Blocks.TryGetValue(SaveV3Format.JayWindstormsBlockKey, out var naturalBlock))
                 draftOrders += new JayWindstormsFeatureBlockCodec().DecodeState(naturalBlock.CanonicalDataJson, naturalBlock.BlockVersion).Approved.Count;
             return new MultiAreaLoadResult(ViewOf(root), draftOrders, decoded.Checksum, null, null);

@@ -35,26 +35,24 @@ internal static class Phase2MixedDensity
     public const string GenericMechanism = "generic-occupancy";
 
     /// <summary>One rack's Phase 2 adult step: growth for every species, then the routed density mortality.</summary>
-    /// <remarks>
-    /// <paramref name="scotsPine"/> is null on every woodland without Scots pine / site-moisture state, and the step is then the
-    /// unchanged Phase 2 step. With it, a living Scots pine routes the rack through the mixed path (pine is a non-reference
-    /// stem of the generic component, never part of the Sitka Comeau subset) and a non-neutral site scales each species' growth
-    /// by its moisture growth modifier.
-    /// </remarks>
     public static (AnnualReport Report, AnnualState Next, Phase2DensityRecord Record) StepRack(string areaId, AnnualState state,
         int simulationSeed, float areaHa, AnnualTree[] woodland, Func<string, int> pruningLiftsOf, Stage4Options options,
-        Func<string, Phase2Species?> broadleafOf, ScotsPineRackContext? scotsPine = null, BirchAlderRackContext? birchAlder = null)
+        Func<string, Phase2Species?> broadleafOf, ScotsPineRackContext? scotsPine = null, BirchAlderRackContext? birchAlder = null,
+        SiteMoistureField? siteMoisture = null)
     {
         bool hasPine = scotsPine is not null && state.Trees.Any(tree => tree.IsLiving && scotsPine.IsPine(tree.TreeId));
         bool hasNative = birchAlder is not null && state.Trees.Any(tree => tree.IsLiving && birchAlder.IsNative(tree.TreeId));
         if (!hasPine && !hasNative && !state.Trees.Any(tree => tree.IsLiving && broadleafOf(tree.TreeId) is not null))
         {
-            var pureOptions = scotsPine?.SitkaOptions(options) ?? birchAlder?.SitkaOptions(options) ?? options;
+            var pureOptions = options;
+            if (siteMoisture is { IsNeutral: false })
+                pureOptions = options with { SiteProductivity = (x, z) => options.SiteProductivity(x, z) *
+                    siteMoisture.GrowthMultiplier(Phase2Species.SitkaId, x, z) };
             var (pureReport, pureNext) = MultiAreaAnnual.StepStage4(state, simulationSeed, areaHa, woodland, pruningLiftsOf, pureOptions);
             return (pureReport, pureNext, PureRecord(areaId, pureReport));
         }
         var report = CalculateMixed(areaId, state, simulationSeed, areaHa, woodland, pruningLiftsOf, options, broadleafOf, scotsPine,
-            birchAlder, out var record);
+            birchAlder, siteMoisture, out var record);
         var next = new AnnualState(report.YearAfter, Array.AsReadOnly(report.Trees.Select(row => row.After).ToArray()));
         return (report, next, record);
     }
@@ -69,7 +67,7 @@ internal static class Phase2MixedDensity
 
     private static AnnualReport CalculateMixed(string areaId, AnnualState state, int simulationSeed, float areaHa, AnnualTree[] woodland,
         Func<string, int> pruningLiftsOf, Stage4Options options, Func<string, Phase2Species?> broadleafOf, ScotsPineRackContext? scotsPine,
-        BirchAlderRackContext? birchAlder, out Phase2DensityRecord record)
+        BirchAlderRackContext? birchAlder, SiteMoistureField? siteMoisture, out Phase2DensityRecord record)
     {
         int year = checked(state.EcologicalYear + 1);
         var before = state.Trees.Where(tree => tree.IsLiving).OrderBy(tree => tree.TreeId, StringComparer.Ordinal).ToArray();
@@ -92,9 +90,9 @@ internal static class Phase2MixedDensity
             if (nativeIds[i] is string nativeId)
                 return BirchAlderAdult.Grow(tree, nativeId, woodlandCi, rackStand!, topHeight, birchAlder!.Field, options,
                     pruningLiftsOf(tree.TreeId), birchAlder.TallyFor(nativeId));
-            float site = scotsPine is not null ? scotsPine.SiteFor(options, tree, species[i]?.SpeciesId ?? Phase2Species.SitkaId)
-                : birchAlder is not null ? birchAlder.SiteFor(options, tree, species[i]?.SpeciesId ?? Phase2Species.SitkaId)
-                : options.SiteAt(tree);
+            float site = options.SiteAt(tree);
+            if (siteMoisture is { IsNeutral: false })
+                site *= siteMoisture.GrowthMultiplier(species[i]?.SpeciesId ?? Phase2Species.SitkaId, tree.XM, tree.ZM);
             return species[i] is { } broadleaf
                 ? Phase2Adult.Grow(tree, broadleaf, woodlandCi, site, pruningLiftsOf(tree.TreeId))
                 : AnnualRules.GrowStage4(tree, woodlandCi, site, options.GrowthAgePhases, pruningLiftsOf(tree.TreeId));

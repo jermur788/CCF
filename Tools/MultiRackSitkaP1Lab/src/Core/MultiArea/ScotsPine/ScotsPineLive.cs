@@ -78,13 +78,12 @@ internal sealed record ScotsPineYearAccount(int YearBefore, int YearAfter, bool 
 /// planted pine juveniles live in the Phase 2 juvenile list with species "scots-pine"; this record holds what Phase 2 does not.
 /// </summary>
 internal sealed record MultiAreaScotsPineState(
-    SiteMoistureSetting Site,
     IReadOnlyList<string> TightEarlyStockingTreeIds,
     IReadOnlyList<ScotsPineRecruit> Recruits,
     int NextRecruitNumber,
     IReadOnlyList<ScotsPineYearAccount> Accounts)
 {
-    public static MultiAreaScotsPineState Create(SiteMoistureSetting site) => new(site.RequireValid(), Array.Empty<string>(),
+    public static MultiAreaScotsPineState Create() => new(Array.Empty<string>(),
         Array.Empty<ScotsPineRecruit>(), 1, Array.Empty<ScotsPineYearAccount>());
 
     public bool HasActiveRecruits => Recruits.Any(r => r.IsActive);
@@ -92,8 +91,8 @@ internal sealed record MultiAreaScotsPineState(
     public bool IsTight(string treeId) => TightEarlyStockingTreeIds.Contains(treeId, StringComparer.Ordinal);
 }
 
-/// <summary>Genesis inputs of a Scots pine / site-moisture woodland: the site layout and the trees that start as Scots pine.</summary>
-internal sealed record ScotsPineGenesis(SiteMoistureSetting Site, IReadOnlyList<string> PineTreeIds);
+/// <summary>The tree IDs that start as Scots pine in the Dry Ridge &amp; Moist Slope preset.</summary>
+internal sealed record ScotsPineGenesis(IReadOnlyList<string> PineTreeIds);
 
 /// <summary>Running adult growth-domain counts of one year (diagnostics only).</summary>
 internal sealed class ScotsPineAdultTally
@@ -117,22 +116,6 @@ internal sealed class ScotsPineRackContext
     public ScotsPineAdultTally Tally { get; }
 
     public bool IsPine(string treeId) => ScotsPineLive.IsPine(speciesOf(treeId));
-
-    /// <summary>The site multiplier of a live species at a tree: the Stage 4 site value times the moisture growth modifier.</summary>
-    public float SiteFor(Stage4Options options, AnnualTree tree, string liveSpeciesId)
-    {
-        float site = options.SiteAt(tree);
-        return Field.IsNeutral ? site : site * Field.GrowthMultiplier(liveSpeciesId, tree.XM, tree.ZM);
-    }
-
-    /// <summary>The unchanged options on a neutral site; otherwise the Sitka moisture growth modifier folded into the site field.</summary>
-    public Stage4Options SitkaOptions(Stage4Options options)
-    {
-        if (Field.IsNeutral) return options;
-        var baseField = options.SiteProductivity;
-        var field = Field;
-        return options with { SiteProductivity = (x, z) => baseField(x, z) * field.GrowthMultiplier(Phase2Species.SitkaId, x, z) };
-    }
 }
 
 /// <summary>Scots pine adult growth (Part 1 GROWFOR-domain DBH increment) and CrownModel 1 crowns (Part 1 card crown fit).</summary>
@@ -247,7 +230,8 @@ internal sealed record ScotsPineAnnualResult(MultiAreaPhase2State NextPhase2, Mu
 internal static class ScotsPineAnnual
 {
     public static ScotsPineAnnualResult Step(MultiAreaScotsPineState start, MultiAreaPhase2State phase2, MultiAreaStage5State stage5,
-        IReadOnlyList<Stage5AreaInput> areas, SiteMoistureField field, ulong woodlandSeed, int yearAfter, ScotsPineAdultTally adults)
+        IReadOnlyList<Stage5AreaInput> areas, SiteMoistureField field, ulong woodlandSeed, int yearAfter, ScotsPineAdultTally adults,
+        IReadOnlyList<BirchAlderRecruit>? nativeRecruits = null)
     {
         int year = checked(yearAfter - 1);
         float pressure = stage5.Options.BackgroundBrowsePressure;
@@ -358,6 +342,16 @@ internal static class ScotsPineAnnual
                 if (locate(j.XM, j.ZM) is var (a, c)) occupied.Add((a, c));
             foreach (var rec in recruits.Where(rec => rec.IsActive))
                 if (locate(rec.XM, rec.ZM) is var (a, c)) occupied.Add((a, c));
+            // Pine steps first, so reserve the native stems and recruits that occupy cells at the start of its step.
+            if (nativeRecruits is not null)
+            {
+                foreach (var tree in woodland.Where(t => BirchAlderLive.IsBirchAlder(speciesMap.GetValueOrDefault(t.TreeId))))
+                    if (locate(tree.XM, tree.ZM) is var (a, c)) occupied.Add((a, c));
+                foreach (var j in juveniles.Values.Where(j => j.IsActive && BirchAlderLive.IsBirchAlder(j.SpeciesId)))
+                    if (locate(j.XM, j.ZM) is var (a, c)) occupied.Add((a, c));
+                foreach (var rec in nativeRecruits.Where(rec => rec.IsActive))
+                    if (locate(rec.XM, rec.ZM) is var (a, c)) occupied.Add((a, c));
+            }
             double radiusSq = ScotsPineLive.SeedTreeSearchRadiusM * ScotsPineLive.SeedTreeSearchRadiusM;
             for (int a = 0; a < stage5.Areas.Count; a++)
             {

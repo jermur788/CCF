@@ -51,12 +51,6 @@ internal sealed record BirchAlderTreeView(string TreeId, string AreaId, string S
 /// <summary>Builds the native broadleaf views (pure; the UI renders these strings and numbers and computes nothing).</summary>
 internal static class BirchAlderReadouts
 {
-    /// <summary>The live species whose moisture modifiers the wet-valley lens lists.</summary>
-    private static readonly string[] WetValleySpecies =
-    {
-        Phase2Species.SitkaId, BirchAlderLive.BirchSpeciesId, BirchAlderLive.AlderSpeciesId,
-    };
-
     public static MultiAreaBirchAlderEcology Ecology(MultiAreaRoot root, SiteMoistureField field, ulong woodlandSeed,
         MultiAreaSessionView view)
     {
@@ -73,7 +67,7 @@ internal static class BirchAlderReadouts
                 MultiAreaUiReadouts.MapU(extentOf[r.AreaId], r.XM), MultiAreaUiReadouts.MapV(extentOf[r.AreaId], r.ZM),
                 r.EstablishYear, r.HeightM)).ToArray();
         return new MultiAreaBirchAlderEcology(
-            ScotsPineReadouts.Site(field, WetValleySpecies),
+            ScotsPineReadouts.Site(field),
             Array.AsReadOnly(species),
             Array.AsReadOnly(recruits),
             state?.Accounts ?? Array.Empty<BirchAlderYearAccount>(),
@@ -192,7 +186,7 @@ internal sealed partial class MultiAreaContinuation
     {
         lock (sync)
             return BirchAlderReadouts.Ecology(root,
-                SiteFieldOf(root) ?? new SiteMoistureField(SiteMoistureSetting.Neutral, siteBounds), woodlandSeed, ViewOf(root));
+                SiteFieldOf(root), woodlandSeed, ViewOf(root));
     }
 
     /// <summary>Read-only site and native broadleaf detail of one exact tree (inspector). A stale fence refuses; nothing changes.</summary>
@@ -209,7 +203,7 @@ internal sealed partial class MultiAreaContinuation
                     throw new P1Refusal("MultiAreaWrongArea", "tree " + treeId + " belongs to " + owner + ", not " + areaId);
                 throw new P1Refusal("UnknownTreeId", "no tree of this area has that exact ID");
             }
-            var field = SiteFieldOf(root) ?? new SiteMoistureField(SiteMoistureSetting.Neutral, siteBounds);
+            var field = SiteFieldOf(root);
             return BirchAlderReadouts.Tree(root, field, areaId, tree, areas[index].AreaHa);
         }
     }

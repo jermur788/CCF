@@ -13,7 +13,7 @@
   // Scots pine Part 2 lens slots that render live Core readouts when the woodland carries Scots pine / site-moisture data.
   export const SCOTS_PINE_SLOT_IDS = Object.freeze(['scots-pine-profile', 'soil-moisture-overlay', 'scots-pine-timber-grader', 'sensitive-wet-ground']);
   // Downy birch & Common alder Part 2 lens slots (existing slots only — no fourth column).
-  export const BIRCH_ALDER_SLOT_IDS = Object.freeze(['birch-alder-profiles', 'birch-alder-planting', 'soil-moisture-overlay']);
+  export const BIRCH_ALDER_SLOT_IDS = Object.freeze(['birch-alder-profiles', 'birch-alder-planting']);
   export const ZOOMS = Array.from({ length: 11 }, (_, i) => Math.pow(4, i / 10));
   export const PANES = ['tree', 'navigator', 'plan', 'trees', 'history', 'details'];
   export const PANE_NAMES = { tree: 'Tree', navigator: 'Navigator', plan: 'Work Plan', trees: 'Trees', history: 'Results', details: 'Details' };
@@ -55,7 +55,7 @@
       tools: ['tree', 'cell', 'plant', 'spot'],
       legendKeys: ['seedlings', 'pine-recruit', 'native-recruit', 'moisture-zones', 'shelter-active', 'shelter-expired', 'spot-clear', 'clear-undergrowth'],
       extensionSlots: [
-        { id: 'soil-moisture-overlay', feature: 'Scots Pine & Soil Moisture', label: '5-level soil moisture suitability layer' },
+        { id: 'soil-moisture-overlay', feature: 'Woodland Soil Moisture', label: 'Ground moisture and species suitability' },
         { id: 'jay-acorn-dispersal', feature: 'Jay Acorn Dispersal & 2D Windstorms', label: 'Mast-year oak acorn landings & nearby oak edge' },
         { id: 'birch-alder-planting', feature: 'Downy Birch & Common Alder', label: 'Additional native nursery planting species' },
       ],

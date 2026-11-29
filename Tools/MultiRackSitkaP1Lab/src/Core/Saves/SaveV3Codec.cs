@@ -98,12 +98,21 @@ internal static class SaveV3Codec
             encodedBlocks.Add(naturalCodec.BlockKey, new SaveV3Block(naturalCodec.CurrentBlockVersion, naturalCodec.Encode(root)));
         }
 
-        // Scots pine / site moisture (Part 2): written only when the woodland has that state, so every other save is unchanged.
+        // Preserve the v1 wire layout of a loaded legacy pine-only save, including old site-only blocks.
+        bool wroteLegacyPine = false;
         if (root.ScotsPine is not null)
         {
             if (!reg.TryGetCodec(SaveV3Format.ScotsPineBlockKey, out var pineCodec) || pineCodec is null)
                 throw new P1Refusal("SaveRequiredBlockMissing", "scotsPine codec is not registered");
-            encodedBlocks.Add(pineCodec.BlockKey, new SaveV3Block(pineCodec.CurrentBlockVersion, pineCodec.Encode(root)));
+            if (root.WriteLegacyPineBlock && root.BirchAlder is null && pineCodec is ScotsPineFeatureBlockCodec legacyPine)
+            {
+                encodedBlocks.Add(pineCodec.BlockKey, new SaveV3Block(1, legacyPine.EncodeLegacy(root)));
+                wroteLegacyPine = true;
+            }
+            else
+            {
+                encodedBlocks.Add(pineCodec.BlockKey, new SaveV3Block(pineCodec.CurrentBlockVersion, pineCodec.Encode(root)));
+            }
         }
         else if (root.Phase2 is { } phase2 && (phase2.TreeSpecies.Values.Any(ScotsPineLive.IsPine) ||
                  phase2.Juveniles.Any(j => ScotsPineLive.IsPine(j.SpeciesId)) || phase2.PendingOrders.Any(ScotsPineSaveProjection.IsPineOrder)))
@@ -123,6 +132,13 @@ internal static class SaveV3Codec
                  nativePhase2.PendingOrders.Any(BirchAlderSaveProjection.IsNativeOrder)))
         {
             throw new P1Refusal("SaveInconsistent", "the woodland holds Downy birch or Common alder but has no native broadleaf state to save");
+        }
+
+        if (!wroteLegacyPine && (root.SiteMoisture is not null || root.ScotsPine is not null || root.BirchAlder is not null))
+        {
+            if (!reg.TryGetCodec(SaveV3Format.SiteMoistureBlockKey, out var siteCodec) || siteCodec is null)
+                throw new P1Refusal("SaveRequiredBlockMissing", "siteMoisture codec is not registered");
+            encodedBlocks.Add(siteCodec.BlockKey, new SaveV3Block(siteCodec.CurrentBlockVersion, siteCodec.Encode(root)));
         }
 
         string blocksJson = EncodeBlocksJson(encodedBlocks);
@@ -208,6 +224,10 @@ internal static class SaveV3Codec
         var reg = registry ?? FeatureBlockRegistry.Default;
         var decodedBlocks = new SortedDictionary<string, SaveV3Block>(StringComparer.Ordinal);
         ForestMakerGenesisState? genesisRecipe = null;
+        var restored = Phase1RootMapping.Restore(innerDecoded.Envelope.State, innerDecoded.Envelope.Header.Models);
+        var restoredBase = restored.Root;
+        if (rawBlockDataByKey.ContainsKey(SaveV3Format.SiteMoistureBlockKey))
+            restoredBase = WithSavedPlantApproval(restoredBase, restored.SavedApproval);
 
         foreach (var kv in blocksObj.Props)
         {
@@ -230,19 +250,16 @@ internal static class SaveV3Codec
             if (codec is GenesisRecipeBlockCodec genesisCodec)
             {
                 genesisRecipe = genesisCodec.DecodeState(rawDataJson, blockVersion);
+                restoredBase = restoredBase with { GenesisRecipe = genesisRecipe };
             }
             else
             {
-                // For any other registered IFeatureBlockCodec, validate decoding against a placeholder root.
-                var restoredBase = Phase1RootMapping.Restore(innerDecoded.Envelope.State, innerDecoded.Envelope.Header.Models).Root;
+                if (codec is JayWindstormsFeatureBlockCodec && genesisRecipe is null)
+                    throw new P1Refusal("SaveRequiredBlockMissing", "jayWindstorms requires a Forest Maker recipe");
+                // Apply in block order, reversing the two species projections to check combined indices and identities.
+                restoredBase = codec.Decode(rawDataJson, blockVersion, restoredBase);
                 if (codec is JayWindstormsFeatureBlockCodec)
-                {
-                    if (genesisRecipe is null)
-                        throw new P1Refusal("SaveRequiredBlockMissing", "jayWindstorms requires a Forest Maker recipe");
-                    genesisRecipe = codec.Decode(rawDataJson, blockVersion, restoredBase with { GenesisRecipe = genesisRecipe }).GenesisRecipe;
-                }
-                else
-                    _ = codec.Decode(rawDataJson, blockVersion, restoredBase);
+                    genesisRecipe = restoredBase.GenesisRecipe;
             }
 
             decodedBlocks.Add(key, new SaveV3Block(blockVersion, rawDataJson));
@@ -296,8 +313,36 @@ internal static class SaveV3Codec
             }
         }
 
+        RequireSiteLayout(decodedBlocks, genesisRecipe, restoredBase.SiteMoisture);
         var envelope = new SaveV3Envelope(innerDecoded.Envelope.Header, innerDecoded.Envelope.State, decodedBlocks);
         return new SaveV3Decoded(envelope, genesisRecipe, storedChecksum, bytes.Length);
+    }
+
+    // Rebuild the saved Phase 2 approvals in order before presenting them as a pending draft.
+    internal static MultiAreaRoot WithSavedPlantApproval(MultiAreaRoot root, Phase1SavedApprovalDraft? draft) =>
+        root.Phase2 is not { } phase2 || draft is null
+            ? root
+            : root with { Phase2 = phase2 with { ApprovedOrders = draft.Planting } };
+
+    private static void RequireSiteLayout(IReadOnlyDictionary<string, SaveV3Block> blocks,
+        ForestMakerGenesisState? genesis, SiteMoistureSetting? site)
+    {
+        bool shared = blocks.ContainsKey(SaveV3Format.SiteMoistureBlockKey);
+        blocks.TryGetValue(SaveV3Format.ScotsPineBlockKey, out var pine);
+        blocks.TryGetValue(SaveV3Format.BirchAlderBlockKey, out var native);
+        bool legacy = pine?.BlockVersion == 1 || native?.BlockVersion == 1;
+        bool needsSite = pine?.BlockVersion == SaveV3Format.SpeciesBlockVersionWithoutSite ||
+            native?.BlockVersion == SaveV3Format.SpeciesBlockVersionWithoutSite;
+        if (legacy && (shared || (pine is not null && native is not null)))
+            throw new P1Refusal("SaveInconsistent", "a legacy species site must be the woodland's only saved site");
+        if (needsSite && !shared)
+            throw new P1Refusal("SaveRequiredBlockMissing", "siteMoisture is required by the saved species blocks");
+        if (!shared) return;
+        if (genesis is null || site is null)
+            throw new P1Refusal("SaveInconsistent", "a saved woodland site requires a Forest Maker recipe");
+        var preset = ForestMakerResult.PresetSiteMoisture(genesis.Recipe);
+        if (preset is not null ? site != preset : site.IsTwoZone)
+            throw new P1Refusal("SaveInconsistent", "the shared woodland site disagrees with the Forest Maker recipe");
     }
 
     /// <summary>

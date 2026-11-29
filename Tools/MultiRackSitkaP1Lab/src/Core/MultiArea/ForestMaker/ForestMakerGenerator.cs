@@ -36,39 +36,33 @@ internal sealed record ForestMakerResult(
     /// <summary>True for a recipe whose site is the Wet Valley &amp; Slope two-zone map (Downy birch / Common alder Part 2).</summary>
     internal bool IsWetValley => Recipe.SpeciesMix == ForestMakerSpeciesMix.WetValleyBirchAlder;
 
-    /// <summary>
-    /// The Scots pine / site-moisture genesis of this stand: the two-zone recipe always carries its own site and genesis pine;
-    /// any other recipe carries a whole-woodland class only when one other than NeutralLegacy was chosen (else null).
-    /// </summary>
-    internal ScotsPineGenesis? ScotsPineGenesisFor(SiteMoistureSetting? chosen)
+    internal ScotsPineGenesis? ScotsPineGenesis() => IsTwoZone
+        ? new ScotsPineGenesis(ScotsPineTreeIds ?? Array.Empty<string>())
+        : null;
+
+    internal BirchAlderGenesis? BirchAlderGenesis() => IsWetValley
+        ? new BirchAlderGenesis(BirchTreeIds ?? Array.Empty<string>(), AlderTreeIds ?? Array.Empty<string>())
+        : null;
+
+    internal SiteMoistureSetting? ResolveSiteMoisture(SiteMoistureSetting? chosen)
     {
-        if (IsTwoZone)
-        {
-            if (chosen is not null && !chosen.IsNeutral && chosen != SiteMoistureSetting.DryRidgeMoistSlope)
-                throw new P1Refusal("SiteMoistureFixedByPreset",
-                    "the Dry Ridge & Moist Slope woodland has its own two-zone site; a whole-woodland class cannot replace it");
-            return new ScotsPineGenesis(SiteMoistureSetting.DryRidgeMoistSlope, ScotsPineTreeIds ?? Array.Empty<string>());
-        }
-        if (IsWetValley) return null;
-        if (chosen is null || chosen.IsNeutral) return null;
-        if (chosen.Mode != SiteMoistureMode.Whole)
-            throw new P1Refusal("SiteMoistureInvalid", "only the Dry Ridge & Moist Slope woodland uses the two-zone site");
-        return new ScotsPineGenesis(chosen.RequireValid(), Array.Empty<string>());
+        chosen?.RequireValid();
+        var presetSite = PresetSiteMoisture(Recipe);
+        if (chosen is null || chosen.IsNeutral) return presetSite;
+        if (presetSite is not null && chosen != presetSite)
+            throw new P1Refusal("SiteMoistureFixedByPreset",
+                "the " + SiteMoistureLabels.WholeStandLabel(presetSite) + " woodland has its own two-zone site");
+        if (presetSite is null && chosen.IsTwoZone)
+            throw new P1Refusal("SiteMoistureInvalid", "a two-zone site requires its Forest Maker preset");
+        return chosen;
     }
 
-    /// <summary>
-    /// The Downy birch / Common alder genesis of this stand: only the wet-valley preset carries its own two-zone site and
-    /// species; every other recipe returns null, so no existing woodland gains native broadleaf state.
-    /// </summary>
-    internal BirchAlderGenesis? BirchAlderGenesisFor(SiteMoistureSetting? chosen)
+    internal static SiteMoistureSetting? PresetSiteMoisture(ForestMakerRecipe recipe) => recipe.SpeciesMix switch
     {
-        if (!IsWetValley) return null;
-        if (chosen is not null && !chosen.IsNeutral && chosen != SiteMoistureSetting.WetValleyAndSlope)
-            throw new P1Refusal("SiteMoistureFixedByPreset",
-                "the Wet Valley & Slope woodland has its own two-zone site; a whole-woodland class cannot replace it");
-        return new BirchAlderGenesis(SiteMoistureSetting.WetValleyAndSlope, BirchTreeIds ?? Array.Empty<string>(),
-            AlderTreeIds ?? Array.Empty<string>());
-    }
+        ForestMakerSpeciesMix.ScotsPineSitkaTwoZone => SiteMoistureSetting.DryRidgeMoistSlope,
+        ForestMakerSpeciesMix.WetValleyBirchAlder => SiteMoistureSetting.WetValleyAndSlope,
+        _ => null,
+    };
 }
 
 /// <summary>
@@ -230,8 +224,9 @@ internal static class ForestMakerGenerator
             selected.IsPhase2 ? generated.Options : null,
             economy,
             genesisRecipe: generated.Recipe,
-            scotsPine: selected.IsPhase2 ? generated.ScotsPineGenesisFor(siteMoisture) : null,
-            birchAlder: selected.IsPhase2 ? generated.BirchAlderGenesisFor(siteMoisture) : null);
+            scotsPine: selected.IsPhase2 ? generated.ScotsPineGenesis() : null,
+            birchAlder: selected.IsPhase2 ? generated.BirchAlderGenesis() : null,
+            siteMoisture: selected.IsPhase2 ? generated.ResolveSiteMoisture(siteMoisture) : null);
         return (generated, session);
     }
 

@@ -34,12 +34,12 @@ internal static class ScotsPinePart2Tests
         {
             var recipe = ForestMakerPresets.SitkaEdgeBroadleaves064;
             var generated = ForestMakerGenerator.Generate(recipe);
-            T.True(generated.ScotsPineGenesisFor(null) is null && generated.ScotsPineGenesisFor(SiteMoistureSetting.Neutral) is null,
+            T.True(generated.ScotsPineGenesis() is null && generated.ResolveSiteMoisture(SiteMoistureSetting.Neutral) is null,
                 "an existing preset with NeutralLegacy opens no Scots pine state");
             var plain = new MultiAreaContinuation(generated.Experiment, MultiAreaModelSelection.Phase2, null, null, generated.Options,
                 genesisRecipe: recipe);
             var neutral = new MultiAreaContinuation(generated.Experiment, MultiAreaModelSelection.Phase2, null, null, generated.Options,
-                genesisRecipe: recipe, scotsPine: new ScotsPineGenesis(SiteMoistureSetting.Neutral, Array.Empty<string>()));
+                genesisRecipe: recipe, scotsPine: new ScotsPineGenesis(Array.Empty<string>()));
             T.True(Root(plain).ScotsPine is null && Root(neutral).ScotsPine is not null, "only the second session runs the new code path");
             foreach (var c in new[] { plain, neutral })
             {
@@ -61,7 +61,7 @@ internal static class ScotsPinePart2Tests
             var recipe = ForestMakerPresets.PureSitka064;
             var (_, neutral) = ForestMakerGenerator.CreateSession(recipe);
             var (_, dry) = ForestMakerGenerator.CreateSession(recipe, siteMoisture: SiteMoistureSetting.Whole(SiteMoistureClass.DryFreeDraining));
-            T.True(Root(neutral).ScotsPine is null && Root(dry).ScotsPine!.Site.WholeClass == SiteMoistureClass.DryFreeDraining, "dry state opened");
+            T.True(Root(neutral).ScotsPine is null && Root(dry).ScotsPine is null && Root(dry).SiteMoisture?.WholeClass == SiteMoistureClass.DryFreeDraining, "woodland owns the dry site");
             var before = Root(dry).Areas.SelectMany(a => a.State.Trees).ToDictionary(t => t.TreeId);
             Advance(neutral);
             Advance(dry);
@@ -99,9 +99,8 @@ internal static class ScotsPinePart2Tests
                 "every genesis pine is old enough to be a local seed tree");
             T.Eq(a.Lanes.Sum(l => l.ScotsPineCount), pine.Count, "lane summaries count the pine");
             T.True(a.Options.GenesisSpecies.Count == 0, "pine never enters the frozen Oak/Beech genesis species map");
-            var genesis = a.ScotsPineGenesisFor(null)!;
-            T.Eq(SiteMoistureSetting.DryRidgeMoistSlope, genesis.Site, "two-zone site");
-            T.Refuses("SiteMoistureFixedByPreset", () => a.ScotsPineGenesisFor(SiteMoistureSetting.Whole(SiteMoistureClass.StagnantPoorBog)));
+            T.Eq(SiteMoistureSetting.DryRidgeMoistSlope, a.ResolveSiteMoisture(null), "two-zone site");
+            T.Refuses("SiteMoistureFixedByPreset", () => a.ResolveSiteMoisture(SiteMoistureSetting.Whole(SiteMoistureClass.StagnantPoorBog)));
             var (_, session) = ForestMakerGenerator.CreateSession(recipe);
             var root = Root(session);
             T.Eq(pine.Count, root.Phase2!.TreeSpecies.Count(kv => kv.Value == Pine), "genesis pine named in the live species map");
@@ -132,7 +131,7 @@ internal static class ScotsPinePart2Tests
             var generated = ForestMakerGenerator.Generate(recipe);
             var pineIds = generated.ScotsPineTreeIds!;
             MultiAreaContinuation Make(SiteMoistureSetting site) => new(generated.Experiment, MultiAreaModelSelection.Phase2, null, null,
-                generated.Options, genesisRecipe: recipe, scotsPine: new ScotsPineGenesis(site, pineIds));
+                generated.Options, genesisRecipe: recipe, scotsPine: new ScotsPineGenesis(pineIds), siteMoisture: site);
             var twoZone = Make(SiteMoistureSetting.DryRidgeMoistSlope);
             var neutral = Make(SiteMoistureSetting.Neutral);
             var start = Root(twoZone);
@@ -187,7 +186,7 @@ internal static class ScotsPinePart2Tests
             T.True(Root(c).ScotsPine is null, "no Scots pine state before planting");
             var (x, z) = FindPoint(c, "MA-C", 1.0f);
             var v = c.AddPlant(Fence(c.ReadView()), "MA-C", Pine, x, z).View;
-            T.True(Root(c).ScotsPine is { Site.IsNeutral: true }, "the first pine order opens a neutral Scots pine state");
+            T.True(Root(c).ScotsPine is not null && c.ReadSiteMoisture().IsNeutral, "the first pine order opens a neutral Scots pine state");
             v = c.AddShelter(Fence(v), "MA-C", x, z).View;
             v = c.AddSpotClear(Fence(v), "MA-C", x, z).View;
             ApproveAndExecute(c);
@@ -257,7 +256,7 @@ internal static class ScotsPinePart2Tests
             Phase2Random.DrawLog = drawn;
             try
             {
-                var state = MultiAreaScotsPineState.Create(SiteMoistureSetting.Neutral);
+                var state = MultiAreaScotsPineState.Create();
                 int recruitedInGood = 0;
                 for (int year = 0; year < 12; year++)
                 {
@@ -277,16 +276,16 @@ internal static class ScotsPinePart2Tests
                     "early recruits reach 3.0 m and promote to Scots pine adults");
 
                 // Same inputs twice: identical recruits (deterministic, keyed by woodland seed + registered salt).
-                var again = ScotsPineAnnual.Step(MultiAreaScotsPineState.Create(SiteMoistureSetting.Neutral), OpenGap(30).S2, OpenGap(30).S5,
+                var again = ScotsPineAnnual.Step(MultiAreaScotsPineState.Create(), OpenGap(30).S2, OpenGap(30).S5,
                     inputs, field, seed, FirstGoodYear(seed) + 1, new ScotsPineAdultTally());
-                var twice = ScotsPineAnnual.Step(MultiAreaScotsPineState.Create(SiteMoistureSetting.Neutral), OpenGap(30).S2, OpenGap(30).S5,
+                var twice = ScotsPineAnnual.Step(MultiAreaScotsPineState.Create(), OpenGap(30).S2, OpenGap(30).S5,
                     inputs, field, seed, FirstGoodYear(seed) + 1, new ScotsPineAdultTally());
                 T.True(again.NextState.Recruits.SequenceEqual(twice.NextState.Recruits), "deterministic recruits");
 
                 // No mature local seed tree: zero draws even in a good year.
                 var (n5, n2, nInputs, nField) = OpenGap(withPineAge: 12);
                 drawn.Clear();
-                var none = ScotsPineAnnual.Step(MultiAreaScotsPineState.Create(SiteMoistureSetting.Neutral), n2, n5, nInputs, nField, seed,
+                var none = ScotsPineAnnual.Step(MultiAreaScotsPineState.Create(), n2, n5, nInputs, nField, seed,
                     FirstGoodYear(seed) + 1, new ScotsPineAdultTally());
                 T.True(none.Account.Recruited == 0 && none.Account.MatureSeedTrees == 0 && drawn.Count == 0, "zero draws without a mature seed tree");
             }

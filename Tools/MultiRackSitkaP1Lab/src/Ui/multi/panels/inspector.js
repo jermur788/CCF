@@ -318,19 +318,6 @@ import { BIRCH_ALDER_SLOT_IDS, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, bi
           last ? 'Year ' + last.yearBefore + '→' + last.yearAfter + ': ' + last.birchRecruited + ' birch and ' + last.alderRecruited +
             ' alder recruited; ' + last.promoted + ' promoted; ' + last.juvenileDeaths + ' juvenile deaths' : 'Awaiting the first native broadleaf year.',
         ];
-      case 'soil-moisture-overlay':
-        // The wet-valley woodland owns this slot; a pine or neutral woodland keeps the Scots pine version below.
-        if (site.mode !== 'WetValleyAndSlope') return null;
-        return [
-          'Site: ' + site.wholeStandLabel,
-          'Downy birch — ' + zoneModifierText(site, 'downy-birch'),
-          'Common alder — ' + zoneModifierText(site, 'common-alder'),
-          'Sitka spruce — ' + zoneModifierText(site, 'sitka-spruce'),
-          'Next year: ' + ba.species.map((s) => s.displayName + ' ' + (s.nextYearIsGoodSeedYear ? 'good' : 'poor')).join(' · ') + ' seed year (local seed only)',
-          'Natural recruits active: ' + ba.recruits.length + (last ? ' · year ' + last.yearAfter + ': ' + last.birchRecruited + ' birch and ' +
-            last.alderRecruited + ' alder recruited in ' + (last.birchEligibleCells + last.alderEligibleCells) + ' eligible gap cells, ' +
-            last.promoted + ' promoted' : ''),
-        ];
       default:
         return null;
     }
@@ -349,19 +336,30 @@ import { BIRCH_ALDER_SLOT_IDS, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, bi
         lines.push('Pruning: 2 lifts — 2.5 m then 5.5 m (5–6 m clear-bole target), 5 years apart');
         if (pine) lines.push('Selected ' + pine.treeId + ': ' + (pine.withinGrowthDomain ? 'DBH +' + fixed(pine.siteAdjustedDbhIncrementCm, 3) + ' cm/yr' : 'outside the growth domain'));
         break;
-      case 'soil-moisture-overlay':
+      case 'soil-moisture-overlay': {
+        const natives = birchAlderEcology();
         lines.push('Site: ' + site.wholeStandLabel);
         if (!site.isNeutral) {
           lines.push('Scots pine — ' + zoneModifierText(site, 'scots-pine'));
           lines.push('Sitka spruce — ' + zoneModifierText(site, 'sitka-spruce'));
+          for (const species of natives?.species ?? []) {
+            lines.push(species.displayName + ' — ' + zoneModifierText(site, species.speciesId));
+          }
         } else {
-          lines.push('NeutralLegacy: every species keeps establishment 1.00 · growth 1.00 (no moisture effect)');
+          lines.push('NeutralLegacy: every species keeps ' + zoneModifierText(site, 'sitka-spruce') + ' (no moisture effect)');
         }
         lines.push('Next year: ' + (sp.nextYearIsGoodSeedYear ? 'good' : 'poor') + ' Scots pine seed year (local seed only)');
+        if (natives && (natives.accounts.length > 0 || natives.species.some((species) => species.livingAdults || species.activePlanted))) {
+          for (const species of natives.species) {
+            lines.push('Next year: ' + (species.nextYearIsGoodSeedYear ? 'good' : 'poor') + ' ' + species.displayName +
+              ' seed year (local seed only) · active natural recruits: ' + species.activeRecruits);
+          }
+        }
         lines.push('Natural pine recruits active: ' + sp.recruits.length + (last ? ' · year ' + last.yearAfter + ': ' + last.recruited +
           ' recruited in ' + last.eligibleCells + ' eligible gap cells, ' + last.promoted + ' promoted' : ''));
         lines.push(sp.plant.note);
         break;
+      }
       case 'scots-pine-timber-grader':
         lines.push('Sawlog €' + fixed(sp.timber.sawlogEurPerTonne, 0) + '/t · Small roundwood €' + fixed(sp.timber.smallRoundwoodEurPerTonne, 0) +
           '/t · Pulp/chip €' + fixed(sp.timber.pulpChipEurPerTonne, 0) + '/t at ' + fixed(sp.timber.greenDensityTPerM3, 2) + ' green t/m³');

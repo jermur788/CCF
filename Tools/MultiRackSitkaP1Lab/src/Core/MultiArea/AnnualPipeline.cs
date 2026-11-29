@@ -60,11 +60,12 @@ internal sealed class YearInProgress
         // Phase 2 only: each rack's density route (pure Sitka or two-part mixed) and the species of every adult.
         Phase2Start = start.Phase2;
         Density = new List<Phase2DensityRecord>();
-        // Scots pine / site moisture only (null on every other woodland): the field, the woodland seed and the rack context.
+        SiteMoisture = siteMoisture;
+        // Each active species family uses the same site and keeps its own adult totals.
         ScotsPineStart = start.ScotsPine is not null && start.Phase2 is not null ? start.ScotsPine : null;
         if (ScotsPineStart is not null)
         {
-            SiteMoisture = siteMoisture ?? throw new InvalidOperationException("a Scots pine year needs the woodland's site-moisture field");
+            ArgumentNullException.ThrowIfNull(SiteMoisture);
             ScotsPineAdults = new ScotsPineAdultTally();
             var phase2 = start.Phase2!;
             ScotsPineRack = new ScotsPineRackContext(SiteMoisture, phase2.SpeciesIdOf, ScotsPineAdults);
@@ -73,7 +74,7 @@ internal sealed class YearInProgress
         BirchAlderStart = start.BirchAlder is not null && start.Phase2 is not null ? start.BirchAlder : null;
         if (BirchAlderStart is not null)
         {
-            SiteMoisture = siteMoisture ?? throw new InvalidOperationException("a birch/alder year needs the woodland's site-moisture field");
+            ArgumentNullException.ThrowIfNull(SiteMoisture);
             BirchAlderBirchAdults = new BirchAlderAdultTally();
             BirchAlderAlderAdults = new BirchAlderAdultTally();
             var phase2 = start.Phase2!;
@@ -170,7 +171,7 @@ internal sealed class AdultGrowthStep : IAnnualStep
                 {
                     var (mixedReport, mixedNext, record) = Phase2MixedDensity.StepRack(area.AreaId, area.State, info.Seed, info.AreaHa,
                         progress.Woodland!, treeId => stage4!.PruningOf(treeId).Lifts, progress.Stage4Options!, phase2Start.BroadleafOf,
-                        progress.ScotsPineRack, progress.BirchAlderRack);
+                        progress.ScotsPineRack, progress.BirchAlderRack, progress.SiteMoisture);
                     (report, stepped) = (mixedReport, mixedNext);
                     progress.Density.Add(record);
                 }
@@ -280,13 +281,13 @@ internal sealed class RegenerationStep : IAnnualStep
                 progress.JayWindstorms = natural with { JayMastYears = Array.AsReadOnly(natural.JayMastYears.Append(mast).ToArray()) };
             MergePromoted(nextAreas, stepped.PromotedTrees, year);
             var nextPhase2 = stepped.NextPhase2;
-            // Scots pine (only when the woodland has Scots pine / site-moisture state): planted pine and local recruits grow,
+            // Scots pine (only when the woodland has Scots pine state): planted pine and local recruits grow,
             // die or promote on this year's cell light and covers, then local seed fills eligible gaps.
             if (progress.ScotsPineStart is { } pineStart)
             {
                 var pine = ScotsPineAnnual.Step(pineStart, nextPhase2, stepped.NextStage5,
                     progress.BuildStage5Inputs(nextAreas.Select(area => area.State.Trees).ToArray()), progress.SiteMoisture!,
-                    progress.WoodlandSeed, checked(year + 1), progress.ScotsPineAdults!);
+                    progress.WoodlandSeed, checked(year + 1), progress.ScotsPineAdults!, progress.BirchAlderStart?.Recruits);
                 MergePromoted(nextAreas, pine.PromotedTrees, year);
                 nextPhase2 = pine.NextPhase2;
                 progress.NextScotsPine = pine.NextState;
@@ -298,7 +299,8 @@ internal sealed class RegenerationStep : IAnnualStep
             {
                 var native = BirchAlderAnnual.Step(nativeStart, nextPhase2, stepped.NextStage5,
                     progress.BuildStage5Inputs(nextAreas.Select(area => area.State.Trees).ToArray()), progress.SiteMoisture!,
-                    progress.WoodlandSeed, checked(year + 1), progress.BirchAlderBirchAdults!, progress.BirchAlderAlderAdults!);
+                    progress.WoodlandSeed, checked(year + 1), progress.BirchAlderBirchAdults!, progress.BirchAlderAlderAdults!,
+                    progress.NextScotsPine?.Recruits);
                 MergePromoted(nextAreas, native.PromotedTrees, year);
                 nextPhase2 = native.NextPhase2;
                 progress.NextBirchAlder = native.NextState;

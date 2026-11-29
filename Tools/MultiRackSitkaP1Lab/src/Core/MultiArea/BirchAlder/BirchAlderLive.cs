@@ -109,19 +109,18 @@ internal sealed record BirchAlderYearAccount(int YearBefore, int YearAfter,
 /// the local-seed recruits and the yearly accounts Phase 2 does not.
 /// </summary>
 internal sealed record MultiAreaBirchAlderState(
-    SiteMoistureSetting Site,
     IReadOnlyList<BirchAlderRecruit> Recruits,
     int NextRecruitNumber,
     IReadOnlyList<BirchAlderYearAccount> Accounts)
 {
-    public static MultiAreaBirchAlderState Create(SiteMoistureSetting site) =>
-        new(site.RequireValid(), Array.Empty<BirchAlderRecruit>(), 1, Array.Empty<BirchAlderYearAccount>());
+    public static MultiAreaBirchAlderState Create() =>
+        new(Array.Empty<BirchAlderRecruit>(), 1, Array.Empty<BirchAlderYearAccount>());
 
     public bool HasActiveRecruits => Recruits.Any(recruit => recruit.IsActive);
 }
 
-/// <summary>Genesis inputs of a wet-valley woodland: the site layout and the trees that start as each species.</summary>
-internal sealed record BirchAlderGenesis(SiteMoistureSetting Site, IReadOnlyList<string> BirchTreeIds, IReadOnlyList<string> AlderTreeIds);
+/// <summary>The tree IDs that start as Downy birch or Common alder in the Wet Valley &amp; Slope preset.</summary>
+internal sealed record BirchAlderGenesis(IReadOnlyList<string> BirchTreeIds, IReadOnlyList<string> AlderTreeIds);
 
 /// <summary>Running adult growth-domain counts of one species in one year (diagnostics only).</summary>
 internal sealed class BirchAlderAdultTally
@@ -154,22 +153,6 @@ internal sealed class BirchAlderRackContext
     public string SpeciesOf(string treeId) => speciesOf(treeId);
 
     public BirchAlderAdultTally TallyFor(string liveSpeciesId) => BirchAlderLive.IsBirch(liveSpeciesId) ? Birch : Alder;
-
-    /// <summary>The site multiplier of a live species at a tree: the Stage 4 site value times the moisture growth modifier.</summary>
-    public float SiteFor(Stage4Options options, AnnualTree tree, string liveSpeciesId)
-    {
-        float site = options.SiteAt(tree);
-        return Field.IsNeutral ? site : site * Field.GrowthMultiplier(liveSpeciesId, tree.XM, tree.ZM);
-    }
-
-    /// <summary>The unchanged options on a neutral site; otherwise the Sitka moisture growth modifier folded into the site field.</summary>
-    public Stage4Options SitkaOptions(Stage4Options options)
-    {
-        if (Field.IsNeutral) return options;
-        var baseField = options.SiteProductivity;
-        var field = Field;
-        return options with { SiteProductivity = (x, z) => baseField(x, z) * field.GrowthMultiplier(Phase2Species.SitkaId, x, z) };
-    }
 }
 
 /// <summary>Downy birch and Common alder adult growth (Part 1 increment) and C2 crowns (Part 1 card crown fit).</summary>
@@ -287,7 +270,8 @@ internal static class BirchAlderAnnual
 {
     public static BirchAlderAnnualResult Step(MultiAreaBirchAlderState start, MultiAreaPhase2State phase2,
         MultiAreaStage5State stage5, IReadOnlyList<Stage5AreaInput> areas, SiteMoistureField field, ulong woodlandSeed,
-        int yearAfter, BirchAlderAdultTally birchAdults, BirchAlderAdultTally alderAdults)
+        int yearAfter, BirchAlderAdultTally birchAdults, BirchAlderAdultTally alderAdults,
+        IReadOnlyList<ScotsPineRecruit>? pineRecruits = null)
     {
         int year = checked(yearAfter - 1);
         float pressure = stage5.Options.BackgroundBrowsePressure;
@@ -396,6 +380,13 @@ internal static class BirchAlderAnnual
             if (locate(j.XM, j.ZM) is var (a, c)) occupancy.Add((a, c));
         foreach (var rec in recruits.Where(rec => rec.IsActive))
             if (locate(rec.XM, rec.ZM) is var (a, c)) occupancy.Add((a, c));
+        if (pineRecruits is not null)
+        {
+            foreach (var j in juveniles.Values.Where(j => j.IsActive && ScotsPineLive.IsPine(j.SpeciesId)))
+                if (locate(j.XM, j.ZM) is var (a, c)) occupancy.Add((a, c));
+            foreach (var rec in pineRecruits.Where(rec => rec.IsActive))
+                if (locate(rec.XM, rec.ZM) is var (a, c)) occupancy.Add((a, c));
+        }
         // A stem promoted earlier in this same year has left its cell but is not yet in the merged rosters, so add it too.
         foreach (var promotedTree in promoted.Values.SelectMany(trees => trees))
             if (locate(promotedTree.XM, promotedTree.ZM) is var (a, c)) occupancy.Add((a, c));

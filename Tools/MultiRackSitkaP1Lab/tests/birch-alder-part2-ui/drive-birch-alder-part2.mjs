@@ -2,8 +2,8 @@
 // Modelled on tests/scots-pine-part2-ui/drive-scots-pine-part2.mjs. Phases:
 //   main: New Woodland wet-valley preset (1,344 stems, locked picker, Wet Valley & Slope label), Year 0 birch and alder with
 //         their crown sprites, the y-midpoint zone tint, the five lenses (no fourth column), the Downy birch inspector with its
-//         bulk grade, the Plant menu (EUR 0.95 sapling, own material line), Execute + Advance, then Save v3 through the UI.
-//   load: a NEW server process loads the slot; both species, the wet-valley site and the live lens readouts persist.
+//         bulk grade, mixed pine/birch/alder planting, Execute + Advance, then Save v3 through the UI.
+//   load: a new server process loads the slot and verifies all three species, the shared wet-valley site and the lens readouts.
 'use strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
@@ -255,7 +255,7 @@ async function selectSpecies(cdp, laneId, speciesId, label) {
 }
 
 // A planting point in the brightest full interior ground cell of the lane, in screen pixels, >= 1.3 m from every living stem.
-async function brightPlantingPoint(cdp, laneId) {
+async function brightPlantingPoint(cdp, laneId, avoid = []) {
   return evaluate(cdp, `(async () => {
     const p = await (await fetch('api/multi/stand?lanes=${laneId}', { cache: 'no-store', credentials: 'omit' })).json();
     const area = p.stage4.areas[0];
@@ -267,15 +267,16 @@ async function brightPlantingPoint(cdp, laneId) {
     const m = g ? /translate\\(([-\\d.]+)[ ,]+([-\\d.]+)\\)/.exec(g.getAttribute('transform') || '') : null;
     const offX = m ? Number(m[1]) : 0, offY = m ? Number(m[2]) : 0;
     const stems = [...document.querySelectorAll('use.crown-art')].map((c) => { const r = c.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    const reservedRows = ${JSON.stringify(avoid.map((p) => p.row))};
     const need = 1.3 * scale;
-    const cells = rows.filter((r) => r[6] >= 6.2).sort((a, b) => b[7] - a[7]);
+    const cells = rows.filter((r) => r[6] >= 6.2 && reservedRows.every((row) => Math.abs(row - r[1]) >= 2)).sort((a, b) => b[7] - a[7]);
     for (const r of cells) {
       for (const dy of [0, -0.6, 0.6, -0.9, 0.9]) for (const dx of [0, -0.6, 0.6, -0.9, 0.9]) {
         const pt = map.createSVGPoint();
         pt.x = r[4] + offX + dx; pt.y = r[5] + offY + dy;
         const s = pt.matrixTransform(ctm);
         if (s.x < 60 || s.y < 160 || s.x > window.innerWidth - 60 || s.y > window.innerHeight - 60) continue;
-        if (stems.every((q) => (q.x - s.x) * (q.x - s.x) + (q.y - s.y) * (q.y - s.y) >= need * need)) return { x: s.x, y: s.y, light: r[7], cell: r[0] + ',' + r[1] };
+        if (stems.every((q) => (q.x - s.x) * (q.x - s.x) + (q.y - s.y) * (q.y - s.y) >= need * need)) return { x: s.x, y: s.y, light: r[7], row: r[1], cell: r[0] + ',' + r[1] };
       }
     }
     return null; })()`);
@@ -367,8 +368,8 @@ async function runMainPhase(cdp) {
     'BA2-UI-10 Regeneration lens: plantable native species at EUR 0.95/tree and the site label');
   const moistureSlot = await slotText(cdp, 'soil-moisture-overlay');
   check(moistureSlot?.live === 'true' && moistureSlot.text.includes('Site: ' + WET_VALLEY) &&
-    moistureSlot.text.includes('Downy birch — ') && moistureSlot.text.includes('Common alder — '),
-    'BA2-UI-11 Regeneration lens: per-zone birch and alder moisture modifiers from the Part 1 table');
+    moistureSlot.text.includes('Downy birch — ') && moistureSlot.text.includes('Common alder — ') && moistureSlot.text.includes('Scots pine — '),
+    'BA2-UI-11 Regeneration lens: one site overlay shows pine, birch and alder modifiers from Core');
   await setLens(cdp, 'harvesting');
   await setLens(cdp, 'habitat');
   await setLens(cdp, 'woodland');
@@ -416,11 +417,29 @@ async function runMainPhase(cdp) {
     orders: [...document.getElementById('side').querySelectorAll('[data-planting-remove]')].length }))()`);
   check(/Queued 3 pending orders/.test(queued.text) && /Downy birch/.test(queued.text) && queued.orders >= 3,
     `BA2-UI-15 Downy birch Plant + 8-year Shelter + ~1 m2 SpotClear queued through the Plant menu (${queued.orders} removable order row(s) listed)`);
+  await click(cdp, '#plant-opt-shelter');
+  await click(cdp, '#plant-opt-spot');
+  const used = [point];
+  for (const [id, label] of [['scots-pine', 'Scots pine'], ['common-alder', 'Common alder']]) {
+    await setValue(cdp, '#plant-species', id);
+    const next = await brightPlantingPoint(cdp, 'MA-A', used);
+    if (!next) throw new Error('no free planting point for ' + label);
+    used.push(next);
+    log('INFO ' + vpLabel + ' planting ' + label + ' in open row ' + next.row);
+    await mouseClickAt(cdp, next.x, next.y);
+    await waitFor(cdp, "document.getElementById('draft-plant-preview') !== null", label + ' draft planting point placed');
+    await click(cdp, '#plant-queue');
+    await waitFor(cdp, "document.getElementById('plant-result').textContent.includes('Queued 1 pending order') && " +
+      'document.getElementById("plant-result").textContent.includes(' + JSON.stringify(label) + ')', label + ' queued');
+  }
+  const mixedOrders = await evaluate(cdp, "document.getElementById('side').querySelectorAll('[data-planting-remove]').length");
+  check(mixedOrders >= 5, 'BA2-UI-15b Scots pine, Downy birch and Common alder queued in the same woodland');
   await pressKey(cdp, 'Escape');
   await pressKey(cdp, 'W');
   await waitFor(cdp, "document.getElementById('side').textContent.includes('Downy birch sapling')", 'economy quote lists the birch sapling', 20000);
   const quote = await evaluate(cdp, "document.getElementById('side').textContent");
-  check(quote.includes('Downy birch sapling (€0.95)'), 'BA2-UI-16 Economy quote shows "Downy birch sapling (€0.95)" (Core EUR 0.95/tree)');
+  check(['Downy birch sapling (€0.95)', 'Common alder sapling (€0.95)', 'Scots pine sapling (€0.45)'].every((line) => quote.includes(line)),
+    'BA2-UI-16 Economy quote shows the three species-specific Core sapling material lines');
 
   // 6. Approve, Execute, Advance.
   await click(cdp, '#approve');
@@ -435,6 +454,10 @@ async function runMainPhase(cdp) {
   const lane1 = await standLane(cdp, 'MA-A');
   const ba1 = lane1.ecology.birchAlder;
   const planted = (lane1.ecology.planted || []).find((j) => j.speciesId === 'downy-birch');
+  const mixedSaplings = (lane1.ecology.planted || []).filter((j) => ['scots-pine', 'downy-birch', 'common-alder'].includes(j.speciesId));
+  check(mixedSaplings.length === 3 && mixedSaplings.every((j) => j.lastAssessmentYear === 1) &&
+    lane1.ecology.scotsPine.accounts.length === 1 && lane1.ecology.scotsPine.site.wholeStandLabel === ba1.site.wholeStandLabel,
+    'BA2-UI-17b Year 1 assessed all three planted species and both readouts show the same site');
   const assessed = Boolean(planted) && planted.lastAssessmentYear === 1;
   const truthful = assessed && (planted.isActive ? planted.heightM > 0.6 : ['light', 'vegetation', 'establishment'].includes(planted.deathCause));
   check(truthful && ba1.accounts.length === 1 && ba1.site.wholeStandLabel === WET_VALLEY,
@@ -462,6 +485,7 @@ async function runMainPhase(cdp) {
     alderAdults: ba1.species.find((s) => s.speciesId === 'common-alder').livingAdults,
     plantedBirchId: planted.juvenileId, plantedActive: planted.isActive, plantedHeightM: planted.heightM,
     plantedDeathCause: planted.deathCause || null, accounts: ba1.accounts.length, recruits: ba1.recruits.length,
+    mixedSaplings: mixedSaplings.map((j) => [j.juvenileId, j.speciesId, j.lastAssessmentYear, j.isActive, j.heightM]),
   }, null, 2));
 
   const end = await evaluate(cdp, `({ noHScroll: document.documentElement.scrollWidth <= window.innerWidth + 1,
@@ -494,6 +518,11 @@ async function runLoadPhase(cdp) {
     planted.heightM === expected.plantedHeightM && (planted.deathCause || null) === expected.plantedDeathCause &&
     ba.accounts.length === expected.accounts && ba.recruits.length === expected.recruits,
     `BA2-UI-21 after restart: planted birch ${planted?.juvenileId}, ${ba?.accounts.length} account(s) and ${ba?.recruits.length} recruit(s) persist`);
+  const restoredSaplings = (lane.ecology.planted || []).filter((j) => ['scots-pine', 'downy-birch', 'common-alder'].includes(j.speciesId))
+    .map((j) => [j.juvenileId, j.speciesId, j.lastAssessmentYear, j.isActive, j.heightM]);
+  check(JSON.stringify(restoredSaplings) === JSON.stringify(expected.mixedSaplings) &&
+    lane.ecology.scotsPine.site.wholeStandLabel === ba.site.wholeStandLabel && lane.ecology.scotsPine.accounts.length === 1,
+    'BA2-UI-21b all three sapling outcomes and the shared site survive a fresh-process load');
   await setLens(cdp, 'regeneration');
   const regen = await slotText(cdp, 'birch-alder-planting');
   check(regen?.live === 'true' && regen.text.includes(WET_VALLEY), 'BA2-UI-22 restored Regeneration lens shows the live native readout');

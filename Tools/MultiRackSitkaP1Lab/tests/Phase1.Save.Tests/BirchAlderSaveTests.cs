@@ -15,6 +15,7 @@ namespace SitkaP1.Phase1Save.Tests;
 /// </summary>
 internal static class BirchAlderSaveTests
 {
+    private const string Pine = ScotsPineLive.SpeciesId;
     private const string Birch = BirchAlderLive.BirchSpeciesId;
     private const string Alder = BirchAlderLive.AlderSpeciesId;
     private static readonly FieldInfo RootField =
@@ -61,8 +62,8 @@ internal static class BirchAlderSaveTests
             T.True(after.Phase2.WorkLog.SequenceEqual(before.Phase2.WorkLog), "planting work log identical");
             T.True(after.Phase2.PendingOrders.ToHashSet().SetEquals(before.Phase2.PendingOrders), "pending orders (natives included) restored");
             T.True(after.Stage4!.Deadwood.SequenceEqual(before.Stage4.Deadwood), "deadwood identical (native species restored)");
-            T.Eq(before.BirchAlder!.Site, after.BirchAlder!.Site, "wet-valley site restored");
-            T.True(after.BirchAlder.Recruits.SequenceEqual(before.BirchAlder.Recruits), "natural recruits identical");
+            T.Eq(before.SiteMoisture, after.SiteMoisture, "wet-valley site restored");
+            T.True(after.BirchAlder!.Recruits.SequenceEqual(before.BirchAlder!.Recruits), "natural recruits identical");
             T.True(after.BirchAlder.Accounts.SequenceEqual(before.BirchAlder.Accounts), "annual accounts identical");
             T.Eq(SiteMoistureLabels.WetValleyTwoZoneLabel, restored.ReadBirchAlderView().Site.WholeStandLabel, "label survives");
 
@@ -109,16 +110,24 @@ internal static class BirchAlderSaveTests
             var v = session.ReadView();
             var (schema, bytes) = session.CaptureSaveBytes(FenceOf(v), "v2 mixed", 1);
             T.Eq(2, schema, "built-in stand saves as Version 2");
-            var decoded = Phase1SaveCodec.Decode(bytes, session.SaveExpectation());
+            string slotDir = newSlotDir();
+            var slots = new SaveV3Slots(new Phase1SaveSlots(slotDir));
+            slots.Save("v2-mixed", bytes, replaceExisting: false);
+            var decoded = slots.Load("v2-mixed", session.SaveExpectation()).V2!;
             var fresh = new MultiAreaContinuation(mixedExp, MultiAreaModelSelection.Phase2, null, null, mixedP2);
             var load = fresh.Restore(FenceOf(fresh.ReadView()), decoded);
             T.True(load.RefusalCode is null && Root(fresh).BirchAlder is null, "v2 load: no native broadleaf state");
             T.True(fresh.ReadBirchAlderView().Site.IsNeutral &&
                    fresh.ReadBirchAlderView().Site.WholeStandLabel.StartsWith("Neutral", StringComparison.Ordinal),
                 "v2 load defaults to NeutralLegacy");
+            string path = Path.Combine(slotDir, "v2-mixed" + Phase1SaveSlots.Extension);
+            T.True(File.ReadAllBytes(path).SequenceEqual(bytes), "v2 load left the actual slot bytes untouched");
+            var recaptured = fresh.CaptureSave(FenceOf(fresh.ReadView()), "v2 mixed", 1);
+            T.True(Phase1SaveCodec.Encode(new Phase1SaveEnvelope(decoded.Envelope.Header, recaptured.State)).SequenceEqual(bytes),
+                "the frozen v2 payload re-encodes identically at the original header");
         });
 
-        T.Add("BA2-S4 refuse: tampered birchAlder block (bad version, unknown/missing member, bad hash length, hash mismatch, bad class, bad index)", () =>
+        T.Add("BA2-S4 refuse: tampered birchAlder block (bad version, unknown/missing member, bad hash length, hash mismatch, bad index)", () =>
         {
             var (session, _) = BuildNativeWoodland();
             var v = session.ReadView();
@@ -127,8 +136,8 @@ internal static class BirchAlderSaveTests
             string block = SaveV3Codec.Decode(bytes).Envelope.Blocks[SaveV3Format.BirchAlderBlockKey].CanonicalDataJson;
 
             T.Refuses("SaveBlockVersionUnsupported", () => SaveV3Codec.Decode(ResealV3(json.Replace(
-                "\"birchAlder\":{\"blockVersion\":1", "\"birchAlder\":{\"blockVersion\":2", StringComparison.Ordinal))));
-            T.Refuses("UnknownKey", () => SaveV3Codec.Decode(ResealV3(json.Replace(block, block.Replace("{\"site\":", "{\"extra\":1,\"site\":",
+                "\"birchAlder\":{\"blockVersion\":2", "\"birchAlder\":{\"blockVersion\":3", StringComparison.Ordinal))));
+            T.Refuses("UnknownKey", () => SaveV3Codec.Decode(ResealV3(json.Replace(block, block.Replace("{\"birchTreeIds\":", "{\"extra\":1,\"birchTreeIds\":",
                 StringComparison.Ordinal), StringComparison.Ordinal))));
             T.Refuses("MissingKey", () => SaveV3Codec.Decode(ResealV3(json.Replace(block, block.Replace(",\"nextRecruitNumber\":",
                 ",\"nextRecruitNumberX\":", StringComparison.Ordinal), StringComparison.Ordinal))));
@@ -136,10 +145,7 @@ internal static class BirchAlderSaveTests
             T.Refuses("SaveBirchAlderHashInvalid", () => SaveV3Codec.Decode(ResealV3(json.Replace(block,
                 block.Replace(hash, hash[..63], StringComparison.Ordinal), StringComparison.Ordinal))));
             T.Refuses("SaveBirchAlderHashMismatch", () => SaveV3Codec.Decode(ResealV3(json.Replace(block,
-                block.Replace("\"wholeClass\":\"NeutralLegacy\"", "\"wholeClass\":\"DryFreeDraining\"", StringComparison.Ordinal)
-                    .Replace("\"mode\":\"WetValleyAndSlope\"", "\"mode\":\"Whole\"", StringComparison.Ordinal), StringComparison.Ordinal))));
-            T.Refuses("SiteMoistureInvalid", () => SaveV3Codec.Decode(ResealV3(json.Replace(block,
-                block.Replace("\"wholeClass\":\"NeutralLegacy\"", "\"wholeClass\":\"Swamp\"", StringComparison.Ordinal), StringComparison.Ordinal))));
+                block.Replace(hash, (hash[0] == 'a' ? 'b' : 'a') + hash[1..], StringComparison.Ordinal), StringComparison.Ordinal))));
             // A resealed edit with a recomputed inner hash still fails the consistency rules.
             string forged = Rehash(block.Replace("\"birchTreeIds\":[\"", "\"birchTreeIds\":[\"ZZ-NOT-A-TREE\",\"", StringComparison.Ordinal));
             T.Refuses("SaveNotCanonical", () => SaveV3Codec.Decode(ResealV3(json.Replace(block, forged, StringComparison.Ordinal))));
@@ -153,13 +159,6 @@ internal static class BirchAlderSaveTests
             T.Refuses("SaveChecksumMismatch", () => SaveV3Codec.Decode(Encoding.UTF8.GetBytes(json.Replace("\"tamper\"", "\"tampeX\"",
                 StringComparison.Ordinal))));
 
-            // One site state per woodland is enforced on load too: a birchAlder block applied over a root that already owns the
-            // site with Scots pine is refused, and the symmetric direction is refused by the pine codec.
-            var (_, pineSession) = ForestMakerGenerator.CreateSession(ForestMakerPresets.ScotsPineTwoZone064);
-            T.Refuses("SaveInconsistent", () => new BirchAlderFeatureBlockCodec().Decode(block, 1, Root(pineSession)));
-            var pineBytes = pineSession.CaptureSaveBytes(FenceOf(pineSession.ReadView()), "pine", 1).Bytes;
-            string pineBlock = SaveV3Codec.Decode(pineBytes).Envelope.Blocks[SaveV3Format.ScotsPineBlockKey].CanonicalDataJson;
-            T.Refuses("SaveInconsistent", () => new ScotsPineFeatureBlockCodec().Decode(pineBlock, 1, Root(session)));
         });
 
         T.Add("BA2-S5 v3 approved native-only plan: Approve -> Save before Execute -> Load gives one Pending draft that needs a fresh approval", () =>
@@ -223,12 +222,143 @@ internal static class BirchAlderSaveTests
             var (restored, _, result) = MultiAreaContinuation.RestoreFromV3(decoded);
             T.True(result.RefusalCode is null, "RestoreFromV3 succeeded");
             var after = Root(restored);
-            T.True(after.BirchAlder!.Site.IsNeutral && after.Phase2!.Juveniles.Any(j => j.SpeciesId == Birch),
+            T.True(restored.ReadSiteMoisture().IsNeutral && after.Phase2!.Juveniles.Any(j => j.SpeciesId == Birch),
                 "the neutral site and the planted native sapling survive the round trip");
             Advance(c);
             Advance(restored);
             T.True(Root(c).Phase2!.Juveniles.SequenceEqual(Root(restored).Phase2!.Juveniles), "the next native year is identical after load");
         });
+        T.Add("BA2-S7 mixed v3 slot restores interleaved state, economy and the exact following year", () =>
+        {
+            var (_, c) = ForestMakerGenerator.CreateSession(ForestMakerPresets.WetValleyBirchAlder064,
+                MultiAreaModelSelection.Phase2WithEconomy);
+            QueueMixedPlants(c, "MA-E", withShelters: true);
+            var approved = c.Approve(FenceOf(c.ReadView())).View;
+            T.True(c.Execute(FenceOf(approved), approved.Approved!.PlanId, approved.Approved.ExecutionKey).RefusalCode is null, "mixed work executed");
+            Advance(c);
+            QueueMixedPlants(c, "MA-B", withShelters: true);
+            var before = Root(c);
+            var (schema, bytes) = c.CaptureSaveBytes(FenceOf(c.ReadView()), "mixed families", 1);
+            T.Eq(3, schema, "mixed woodland saves as v3");
+            string slotDir = newSlotDir();
+            var commit = new SaveV3Slots(new Phase1SaveSlots(slotDir)).Save("mixed-v3", bytes, replaceExisting: false);
+            T.Eq(Phase1SlotCommitStatus.DurablyCommitted, commit.Status, "mixed slot committed");
+            var loaded = new SaveV3Slots(new Phase1SaveSlots(slotDir)).Load("mixed-v3", v2Expectation: null).V3!;
+            var blocks = loaded.Envelope.Blocks;
+            T.Eq(1, blocks[SaveV3Format.SiteMoistureBlockKey].BlockVersion, "one woodland site block");
+            foreach (string key in new[] { SaveV3Format.ScotsPineBlockKey, SaveV3Format.BirchAlderBlockKey })
+            {
+                T.Eq(2, blocks[key].BlockVersion, "species block version for " + key);
+                T.True(!blocks[key].CanonicalDataJson.Contains("\"site\"", StringComparison.Ordinal), "species block carries no site");
+            }
+            var (fresh, _, _) = MultiAreaContinuation.RestoreFromV3(loaded);
+            var after = Root(fresh);
+            T.Eq(before.SiteMoisture, after.SiteMoisture, "shared site survived the named slot");
+            T.True(before.Phase2!.PendingOrders.SequenceEqual(after.Phase2!.PendingOrders), "interleaved pending order positions");
+            T.True(before.Phase2.Juveniles.SequenceEqual(after.Phase2.Juveniles), "interleaved juvenile positions");
+            T.True(before.Phase2.Shelters.SequenceEqual(after.Phase2.Shelters), "interleaved shelter positions");
+            T.True(before.Phase2.WorkLog.SequenceEqual(after.Phase2.WorkLog), "interleaved work-log positions");
+            T.True(FixedHeaderBytes(fresh, loaded.Envelope.Header).SequenceEqual(bytes), "complete mixed save is byte-identical at the original header");
+            Advance(c);
+            Advance(fresh);
+            var header = c.CaptureSave(FenceOf(c.ReadView()), "mixed next", 2).Header;
+            T.True(FixedHeaderBytes(fresh, header).SequenceEqual(FixedHeaderBytes(c, header)),
+                "the year after load is identical across the complete v3 save (all state, accounts and economy)");
+        });
+
+        T.Add("BA2-S8 mixed approval restores all planting drafts in their original order", () =>
+        {
+            var (_, c) = ForestMakerGenerator.CreateSession(ForestMakerPresets.ScotsPineTwoZone064);
+            QueueMixedPlants(c, "MA-E", withShelters: true);
+            c.Approve(FenceOf(c.ReadView()));
+            var approved = Root(c).Phase2!.ApprovedOrders;
+            var (_, bytes) = c.CaptureSaveBytes(FenceOf(c.ReadView()), "mixed approval", 1);
+            var (fresh, _, result) = MultiAreaContinuation.RestoreFromV3(SaveV3Codec.Decode(bytes));
+            T.Eq(approved.Count, result.DraftOrderCount, "each saved order returns as a draft");
+            var root = Root(fresh);
+            T.True(root.Approved is null && root.Phase2!.ApprovedOrders.Count == 0 &&
+                root.Phase2.PendingOrders.SequenceEqual(approved), "the complete ordered plant and shelter list is pending");
+        });
+
+        T.Add("BA2-S9 v3 reads the original pine/site-only layout and reproduces the old save bytes", () =>
+        {
+            var (_, pine) = ForestMakerGenerator.CreateSession(ForestMakerPresets.ScotsPineTwoZone064, MultiAreaModelSelection.Phase2WithEconomy);
+            var site = SiteMoistureSetting.Whole(SiteMoistureClass.FreshMoistMineral);
+            var (_, siteOnly) = ForestMakerGenerator.CreateSession(ForestMakerPresets.PureSitka064, siteMoisture: site);
+            var newSite = SaveV3Codec.Decode(siteOnly.CaptureSaveBytes(FenceOf(siteOnly.ReadView()), "shared site only", 1).Bytes);
+            T.True(newSite.Envelope.Blocks.ContainsKey(SaveV3Format.SiteMoistureBlockKey) &&
+                !newSite.Envelope.Blocks.ContainsKey(SaveV3Format.ScotsPineBlockKey), "new site-only saves carry one woodland block");
+            // Generate version 1 data under the fixed header used to record the original writer's digests at 72c5ef3d.
+            var fixtures = new[]
+            {
+                (Session: pine, Name: "pine-legacy", Pin: "4fc9a895d9f118ecd0dd343ee5a6c52604f0db1279a8e6278f0e95e9805af3a3"),
+                (Session: siteOnly, Name: "site-legacy", Pin: "888af6cb121d64a6a779fcd561903d18a325d679907e5df9f628244b986c05ee"),
+            };
+            foreach (var (session, name, pin) in fixtures)
+            {
+                if (ReferenceEquals(session, siteOnly))
+                    RootField.SetValue(session, Root(session) with { ScotsPine = MultiAreaScotsPineState.Create() });
+                Advance(session);
+                RootField.SetValue(session, Root(session) with { WriteLegacyPineBlock = true });
+                var header = session.CaptureSave(FenceOf(session.ReadView()), name, 1).Header with { SavedUtc = "2026-11-29T00:00:00Z" };
+                byte[] legacy = FixedHeaderBytes(session, header);
+                T.Eq(pin, Convert.ToHexString(SHA256.HashData(legacy)).ToLowerInvariant(), "matches bytes from the pre-change writer");
+                var decoded = SaveV3Codec.Decode(legacy);
+                T.True(!decoded.Envelope.Blocks.ContainsKey(SaveV3Format.SiteMoistureBlockKey) &&
+                    decoded.Envelope.Blocks[SaveV3Format.ScotsPineBlockKey].BlockVersion == 1, "the original placement is inside scotsPine");
+                var (fresh, _, _) = MultiAreaContinuation.RestoreFromV3(decoded);
+                T.Eq(session.ReadSiteMoisture().Setting, fresh.ReadSiteMoisture().Setting, "legacy site restores to the woodland");
+                T.True(FixedHeaderBytes(fresh, header).SequenceEqual(legacy), "legacy re-save is byte-identical at the original header");
+                Advance(session);
+                Advance(fresh);
+                header = session.CaptureSave(FenceOf(session.ReadView()), "legacy next", 2).Header;
+                T.True(FixedHeaderBytes(fresh, header).SequenceEqual(FixedHeaderBytes(session, header)), "legacy next-year continuation agrees");
+            }
+        });
+
+        T.Add("BA2-S10 shared site refuses a missing, duplicated, malformed or inconsistent placement", () =>
+        {
+            var (_, c) = ForestMakerGenerator.CreateSession(ForestMakerPresets.WetValleyBirchAlder064);
+            QueueMixedPlants(c, "MA-E", withShelters: false);
+            var (_, bytes) = c.CaptureSaveBytes(FenceOf(c.ReadView()), "shared site", 1);
+            string json = Encoding.UTF8.GetString(bytes);
+            var blocks = SaveV3Codec.Decode(bytes).Envelope.Blocks;
+            string site = blocks[SaveV3Format.SiteMoistureBlockKey].CanonicalDataJson;
+            byte[] ReplaceSite(string edited) => ResealV3(json.Replace(site, edited, StringComparison.Ordinal));
+            T.Refuses("SaveRequiredBlockMissing", () => SaveV3Codec.Decode(ResealV3(RemoveBlock(json, SaveV3Format.SiteMoistureBlockKey))));
+            T.Refuses("SaveBlockVersionUnsupported", () => SaveV3Codec.Decode(ResealV3(json.Replace(
+                "\"siteMoisture\":{\"blockVersion\":1", "\"siteMoisture\":{\"blockVersion\":2", StringComparison.Ordinal))));
+            T.Refuses("UnknownKey", () => SaveV3Codec.Decode(ReplaceSite(site.Replace("{", "{\"extra\":1,", StringComparison.Ordinal))));
+            T.Refuses("MissingKey", () => SaveV3Codec.Decode(ReplaceSite(site.Replace(",\"wholeClass\":\"NeutralLegacy\"", "", StringComparison.Ordinal))));
+            T.Refuses("SiteMoistureInvalid", () => SaveV3Codec.Decode(ReplaceSite(site.Replace("NeutralLegacy", "Swamp", StringComparison.Ordinal))));
+            T.Refuses("SaveNotCanonical", () => SaveV3Codec.Decode(ReplaceSite(site.Replace(":{", ": {", StringComparison.Ordinal))));
+            string validWrongSite = site.Replace("WetValleyAndSlope", "DryRidgeMoistSlope", StringComparison.Ordinal);
+            T.Refuses("SaveSiteMoistureHashMismatch", () => SaveV3Codec.Decode(ReplaceSite(validWrongSite)));
+            T.Refuses("SaveInconsistent", () => SaveV3Codec.Decode(ReplaceSite(Rehash(validWrongSite))));
+            string pine = blocks[SaveV3Format.ScotsPineBlockKey].CanonicalDataJson;
+            string legacyPine = Rehash("{\"site\":{\"mode\":\"Whole\",\"wholeClass\":\"NeutralLegacy\"}," + pine[1..]);
+            string duplicateSite = json.Replace(
+                "\"scotsPine\":{\"blockVersion\":2,\"data\":" + pine,
+                "\"scotsPine\":{\"blockVersion\":1,\"data\":" + legacyPine, StringComparison.Ordinal);
+            T.Refuses("SaveInconsistent", () => SaveV3Codec.Decode(ResealV3(duplicateSite)));
+        });
+    }
+
+    private static byte[] FixedHeaderBytes(MultiAreaContinuation session, Phase1SaveHeader header)
+    {
+        var capture = session.CaptureSave(FenceOf(session.ReadView()), header.Label, header.SaveGeneration);
+        return SaveV3Codec.Encode(new Phase1SaveEnvelope(header, capture.State), Root(session));
+    }
+
+    private static void QueueMixedPlants(MultiAreaContinuation session, string area, bool withShelters)
+    {
+        string[] species = { Pine, Birch, Phase2Species.OakId, Alder, Pine };
+        for (int i = 0; i < species.Length; i++)
+        {
+            var (x, z) = PlantingPoint(session, area, i);
+            var view = session.AddPlant(FenceOf(session.ReadView()), area, species[i], x, z).View;
+            if (withShelters) session.AddShelter(FenceOf(view), area, x, z);
+        }
     }
 
     /// <summary>
