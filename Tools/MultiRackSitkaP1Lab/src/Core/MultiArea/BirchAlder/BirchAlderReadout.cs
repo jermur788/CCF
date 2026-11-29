@@ -112,10 +112,14 @@ internal static class BirchAlderReadouts
         bool now = BirchAlderEngine.IsGoodSeedYear(speciesId, woodlandSeed, root.EcologicalYear);
         bool next = BirchAlderEngine.IsGoodSeedYear(speciesId, woodlandSeed, root.EcologicalYear + 1);
         var card = BirchAlderEngine.Profile(speciesId);
+        string qualityTrigger = card.Timber.QualityStemInspectionTriggerDbhCm is { } band
+            ? $"Quality-stem inspection from {band.Low:0}-{band.High:0} cm DBH."
+            : $"Quality-stem inspection from {BirchAlderEngine.AlderQualityStemMinimumDbhCm:0} cm DBH (the card leaves the band open).";
         string note = speciesId == BirchAlderLive.BirchSpeciesId
-            ? "Fast pioneer that loses diameter quickly when crowded. Quality-stem inspection at 30-35+ cm DBH."
-            : "Very fast early growth that slows sharply on wet sites. Heart-rot inspection from age 50, and a downgrade only — " +
-              "never a death rule. Self-pruning, so thinning matters more than pruning.";
+            ? "Fast pioneer that loses diameter quickly when crowded. " + qualityTrigger
+            : "Very fast early growth that slows sharply on wet sites. " + qualityTrigger + " Heart-rot inspection from age " +
+              BirchAlderEngine.AlderHeartRotOnsetYears + ", and a downgrade only — never a death rule. Self-pruning, so thinning " +
+              "matters more than pruning.";
         return new BirchAlderSpeciesEcology(speciesId, BirchAlderLive.DisplayName(speciesId), living, planted, deadwood, recruits, next, now,
             BirchAlderEngine.SaplingMaterialCostEurPerTree(speciesId), BirchAlderEngine.BulkPriceEurPerTonne,
             BirchAlderEngine.GreenDensityTPerM3(speciesId), card.Timber.QualityStemInspectionTriggerDbhCm?.Low

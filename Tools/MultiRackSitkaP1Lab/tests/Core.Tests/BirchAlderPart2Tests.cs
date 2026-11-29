@@ -299,7 +299,7 @@ internal static class BirchAlderPart2Tests
                 "the preset title names the Sitka spruce share of the slope rather than implying a broadleaf-only stand");
         });
 
-        T.Add("BA2-10 planting opens the feature state: a native Plant opens a neutral state on a plain Forest Maker woodland; a pine woodland refuses it", () =>
+        T.Add("BA2-10 planting opens the feature state: a native Plant opens a neutral state on a plain stand, takes over a site-only placeholder, and is refused where Scot pine is planted", () =>
         {
             // A plain Forest Maker woodland has no native state, and planting a native opens one so the year loop runs and the
             // Save v3 block can carry it (the defect an independent review found in the first candidate).
@@ -321,6 +321,18 @@ internal static class BirchAlderPart2Tests
             var (qx, qz) = FindPoint(pine, "MA-B", 1.0f);
             T.Refuses("SiteMoistureConflict", () => pine.AddPlant(Fence(pine.ReadView()), "MA-B", Alder, qx, qz));
             T.True(Root(pine).BirchAlder is null, "no native state was created on the pine woodland");
+
+            // A whole-stand moisture class on a non-two-zone recipe also opens a pine state, but with no pine stems it is only a
+            // site placeholder: the native order takes the site over instead of being refused.
+            var (_, wholeClass) = ForestMakerGenerator.CreateSession(ForestMakerPresets.PureSitka064,
+                siteMoisture: SiteMoistureSetting.Whole(SiteMoistureClass.FreshMoistMineral));
+            T.True(Root(wholeClass).ScotsPine is { } siteOnly && siteOnly.Site.WholeClass == SiteMoistureClass.FreshMoistMineral,
+                "a whole-stand class opens a site-only pine state");
+            var (wx, wz) = FindPoint(wholeClass, "MA-B", 1.0f);
+            wholeClass.AddPlant(Fence(wholeClass.ReadView()), "MA-B", Alder, wx, wz);
+            T.True(Root(wholeClass).ScotsPine is null && Root(wholeClass).BirchAlder is { } taken &&
+                   taken.Site.WholeClass == SiteMoistureClass.FreshMoistMineral,
+                "the native order takes the placeholder site over, so exactly one site state remains");
 
             // The reverse direction is refused on the same rule: a native woodland never gains a second site state.
             var (_, wet) = ForestMakerGenerator.CreateSession(ForestMakerPresets.WetValleyBirchAlder064);

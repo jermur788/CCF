@@ -396,6 +396,9 @@ internal static class BirchAlderAnnual
             if (locate(j.XM, j.ZM) is var (a, c)) occupancy.Add((a, c));
         foreach (var rec in recruits.Where(rec => rec.IsActive))
             if (locate(rec.XM, rec.ZM) is var (a, c)) occupancy.Add((a, c));
+        // A stem promoted earlier in this same year has left its cell but is not yet in the merged rosters, so add it too.
+        foreach (var promotedTree in promoted.Values.SelectMany(trees => trees))
+            if (locate(promotedTree.XM, promotedTree.ZM) is var (a, c)) occupancy.Add((a, c));
 
         var eligible = new int[2];
         var recruited = new int[2];

@@ -118,6 +118,9 @@ internal static class ScotsPineSaveProjection
     {
         var phase2 = restored.Phase2 ?? throw new P1Refusal("SaveInconsistent", "the scotsPine block needs a Phase 2 save");
         if (restored.ScotsPine is not null) throw new P1Refusal("SaveInconsistent", "the scotsPine block was applied twice");
+        if (restored.BirchAlder is not null)
+            throw new P1Refusal("SaveInconsistent",
+                "scotsPine block: a woodland carries its site moisture in exactly one feature state, never both");
         var treeArea = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var area in restored.Areas)
             foreach (var tree in area.State.Trees)

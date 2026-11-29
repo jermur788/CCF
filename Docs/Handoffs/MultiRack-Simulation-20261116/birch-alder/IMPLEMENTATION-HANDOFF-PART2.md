@@ -36,7 +36,7 @@ EXTERNAL EVIDENCE ARCHIVE: /tmp/ccf-ba2-gate/ (local, volatile; summarised below
 
 ### 3. Forest Maker / New Woodland
 
-- New species mix `WetValleyBirchAlder` and preset `fm-064-wet-valley-birch-alder-v1`, titled "0.64 ha Mixed Downy Birch & Common Alder (Wet Valley & Slope)": 80 × 80 m, five 16 × 80 m lanes, age 20, 2,100 stems/ha → 1,344 stems.
+- New species mix `WetValleyBirchAlder` and preset `fm-064-wet-valley-birch-alder-v1`, titled "0.64 ha Mixed Downy Birch, Common Alder & Sitka (Wet Valley & Slope)": 80 × 80 m, five 16 × 80 m lanes, age 20, 2,100 stems/ha → 1,344 stems.
 - [Calibration] allocation: the y-low valley is 70 % Common alder / 30 % Downy birch; the y-high slope is 55 % Downy birch / 45 % Sitka spruce. The existing presets' bytes, content hashes and stocking notes are unchanged: the native counts are appended only to this mix's lane note.
 - The New Woodland picker locks the site for the preset and previews 1,344 stems, the two-zone label and both species' counts.
 
@@ -59,8 +59,8 @@ EXTERNAL EVIDENCE ARCHIVE: /tmp/ccf-ba2-gate/ (local, volatile; summarised below
 
 ## Player-facing result
 
-- **New woodland.** The New Woodland picker offers "0.64 ha Mixed Downy Birch & Common Alder (Wet Valley & Slope)". It starts with alder leading the wet valley and birch leading the slope beside Sitka spruce.
-- **Moisture matters.** Alder grows and regenerates only on moving alluvial or fresh moist mineral ground with exposed mineral soil; it refuses dry ground, bog, and ground with no moisture class at all. Birch colonises bright, clean ground including legacy ground.
+- **New woodland.** The New Woodland picker offers "0.64 ha Mixed Downy Birch, Common Alder & Sitka (Wet Valley & Slope)". It starts with alder leading the wet valley and birch leading the slope beside Sitka spruce.
+- **Moisture matters.** Alder regenerates only on moving alluvial or fresh moist mineral ground with exposed mineral soil; it refuses dry ground, bog, and ground with no moisture class at all. A *planted* alder on neutral ground still grows at the table's identity response (1.0, 1.0), because a nursery sapling is already in the ground. Birch colonises bright, clean ground including legacy ground.
 - **Value is honest.** Felling a birch or alder earns one bulk figure of EUR 42/t. A quality stem says `Quality stem — no local specialist buyer` instead of inventing a premium, and an old alder stem can be downgraded to bulk firewood/pulp by the age 50–60 heart-rot inspection.
 - **Persistence.** Everything above survives Save v3 and Load in a new process.
 
@@ -123,17 +123,34 @@ EXTERNAL EVIDENCE ARCHIVE: /tmp/ccf-ba2-gate/ (local, volatile; summarised below
 | MINOR 5 | The live-loop glue was duplicated between the pine and native lanes. | One `LiveLoopGlue` static holds every shared [Calibration] value; both lanes alias it, so the two cannot drift. Pine values are unchanged. |
 | MINOR 6 | Overstated or vacuous test claims. | BA2-09 no longer claims a UI column fact (the Edge suite proves it) and now asserts the preset title names the Sitka share. BA2-07 proves heart-rot determinism by re-inspecting the same stem after 1,000 other inspections. BA2-03 uses a direct table assertion. BA2-S4 adds a stored-index tamper. The save test's "new process" wording is corrected to "named slot". The three `check(true)` browser checks are now real predicates (preset title, queued-order text and removable rows, slot listed on reopen), and BA2-UI-05b counts the birch and alder minimap codes exactly. |
 | MINOR 7 | Planted saplings read a SpotClear-reduced exposure while natural recruits did not. | Recruits now read `Phase2Annual.ExposureAt` at their exact point, the same exposure a planted sapling uses, so a spot clear helps both. |
-| MINOR 8 | Recruitment occupancy ignored living adults, so a recruit could appear under an existing crown. | Occupancy now includes every living adult cell as well as active saplings and recruits. |
+| MINOR 8 | Recruitment occupancy ignored living adults, so a recruit could appear under an existing crown. | Occupancy now includes every living adult cell, and (repair 2) every stem promoted earlier in the same year. |
 | MINOR 9 | Part 1's `StandAgeYears` means "stand age at felling" but receives a stem age. | Documented at the call site in `BirchAlderGrading.Grade`; the Part 1 signature is untouched. |
-| OBS 10 | Wrong file inventory in this handoff. | Corrected to 48 files (37 modified, 11 added). |
-| OBS 11 | Two whitespace-damaged lines from an editor pass. | `api.js` `expandCompactLanePayload` and `D062TimberAssortmentEngine.Summarize` braces restored. |
+| OBS 10 | Wrong file inventory in this handoff. | Corrected (repair 2) to the exact 50 files (40 modified, 10 added). |
+| OBS 11 | Two whitespace-damaged lines from an editor pass. | `api.js` `expandCompactLanePayload` and `D062TimberAssortmentEngine.Summarize` braces restored (and a third, in the save test, in repair 2). |
 | OBS 12 | `SpeciesOrderNote` was dead code, so the documented sequencing was only a comment. | Removed; the ordering is documented at the step and in the spec plan. |
 | OBS 13 | "Every other payload is unchanged" was inaccurate: every Forest Maker payload now carries the `birchAlder` section (the root cause of the blocking finding). | Corrected in this handoff. The additive section is what makes the planting controls reachable before native state exists. |
 | OBS 14 | The Stage 4 readout's fallback prune status labelled a native stem `sitka-spruce`. | `MultiAreaUiReadout.TreeOf` now receives the native species id. |
-| OBS 15 | The preset title implied a broadleaf-only stand while the slope keeps ~22.5 % Sitka. | Title and badge now read "0.64 ha Mixed Downy Birch, Common Alder & Sitka (Wet Valley & Slope)". |
-| OBS 16 | Approved-native drafts are appended after existing pending orders, so a re-save could move an index. | Accepted as recorded: no correctness impact, and the canonical re-save assertion covers the exercised order. Left as a known edge in the decisions list. |
+| OBS 15 | The preset title implied a broadleaf-only stand while the slope keeps ~22.5 % Sitka. | Title, badge and mix label now name the Sitka share. |
+| OBS 16 | Approved-native drafts are appended after existing pending orders, so a re-save could move an index. | Accepted on the technical merits (no correctness impact; the canonical re-save assertion covers the exercised pending-only fixture). It is recorded here rather than in the Decision Log, which this lane does not own. |
 
 **Post-repair gate results** (from `Tools/MultiRackSitkaP1Lab`, same pinned toolchain): solution build 0/0; Core **341/341**; Phase1Save **66/66**; Scots pine **27/27** digest unchanged; birch/alder Part 1 **40/40** digest unchanged; module graph 17 acyclic; UI smoke **377/377**; birch/alder Edge suite **25 + 25, OVERALL PASS (63 passed, 0 failed)**; Scots pine Edge regression **29 + 29, OVERALL PASS (71 passed, 0 failed)**.
+
+## Repair cycle 2 (delta re-review follow-up)
+
+The delta review of `747a736f` returned **APPROVE WITH NITS** with no blocking or major finding. The nits are closed as follows; the gate results above are the post-repair-2 run.
+
+| # | Finding | Resolution |
+| --- | --- | --- |
+| NEW-1 | Residual hard-coded Part 1 prose in the species `Note` field. | `Note` now derives the quality-stem band from `card.Timber.QualityStemInspectionTriggerDbhCm` and the heart-rot onset from `AlderHeartRotOnsetYears`. No Part 1 number is written by hand anywhere in the readout. |
+| NEW-2 | A whole-stand moisture class on a non-two-zone Forest Maker recipe owns a *site-only* pine state, so a native Plant order was refused although no pine exists. | `AddPlanting` now distinguishes a pine state that holds pine stems from a site-only placeholder (`HoldsNoPineStems`). A native order **takes the placeholder's site over** (exactly one state remains, with the same class); a woodland that actually grows pine still refuses with a corrected message. Test: the new BA2-10 case. |
+| NEW-3 | A stem promoted earlier in the same year left its cell unoccupied for recruitment. | Occupancy now also includes this year's promoted stems, before recruitment runs. |
+| NEW-4 | The one-site-state invariant was not enforced on load. | `BirchAlderSaveProjection.Apply` refuses a root that already owns the site with Scots pine, and `ScotsPineSaveProjection.Apply` refuses the symmetric case; both are exercised from BA2-S4. |
+| NEW-5 | Test claims still slightly overstated, and the exact original failure mode (save while a native order is *Pending* on a freshly opened state) was uncovered. | BA2-S6 now saves and restores **before** Execute, proving the original defect cannot return; BA2-UI-15 asserts the removable-row count; BA2-S6's title matches what it asserts. |
+| NEW-6 | A third whitespace-damaged line. | `BA2-S4` body restored. |
+| NEW-7 | Handoff documentation still wrong in four places. | File counts, preset title (two places), the removable-rows claim and the OBS 16 "decisions list" claim are corrected in this revision. |
+| Observation | "Alder grows and regenerates only on wet ground" was inaccurate for a *planted* sapling on neutral ground. | Player-facing result reworded: regeneration is moisture-gated; a planted sapling on neutral ground grows at the table's identity response. |
+
+**Residual, recorded not fixed:** the repository's `EngineLineage` string does not change for native woodlands, and the `scotsPine` block still carries the site setting for a woodland that has no pine (a site-only state). Both are deliberate, documented decisions 1 and 3 below and are left for the integrator or owner rather than invented here.
 
 ## Known limitations and [Calibration] disclosures
 
@@ -152,7 +169,7 @@ EXTERNAL EVIDENCE ARCHIVE: /tmp/ccf-ba2-gate/ (local, volatile; summarised below
 
 ## Files changed (vs base 71cfb473)
 
-`git diff --stat 71cfb473..HEAD` — 50 files changed (38 modified, 12 added), all inside `Tools/MultiRackSitkaP1Lab/` except the spec quartet and this handoff.
+`git diff --stat 71cfb473..HEAD` — 51 files changed (41 modified, 10 added), all inside `Tools/MultiRackSitkaP1Lab/` except the spec quartet and this handoff.
 
 - **Core** `src/Core/MultiArea/BirchAlder/{BirchAlderLive,BirchAlderReadout}.cs` (new), `src/Core/Saves/BirchAlderFeatureBlockCodec.cs` (new), `src/Core/MultiArea/LiveLoopGlue.cs` (new), `AnnualPipeline.cs`, `Phase2Annual.cs`, `Phase2MixedDensity.cs`, `Phase2Planting.cs`, `MultiAreaContinuation.cs`, `MultiAreaContinuation.Commands.Planting.cs`, `MultiAreaEcology.cs`, `MultiAreaUiReadout.cs`, `Economy/{D062TimberAssortment,EconomyModels,EconomyQuoteCalculator}.cs`, `ForestMaker/{ForestMakerGenerator,ForestMakerRecipe}.cs`, `ScotsPine/{SiteMoistureSetting,ScotsPineReadout,ScotsPineLive}.cs`, `RngSalts.cs`, `Saves/{SaveV3Codec,SaveV3Format,FeatureBlockRegistry}.cs`.
 - **UI** `src/Ui/MultiApi.BirchAlder.cs` (new), `MultiApi.Stand.cs`, `MultiApi.View.cs`, `MultiApi.Woodland.cs`, `MultiRoutes.cs`, `multi/{store,api}.js`, `multi/dialogs/woodland.js`, `multi/map/renderer-svg.js`, `multi/map/minimap.js`, `multi/modes/interactive.js`, `multi/panels/inspector.js`, `multi/multi.html`, `multi/multi.css`.
@@ -169,8 +186,9 @@ The worktree was cut clean from `71cfb473` with `core.autocrlf=false`. No other 
 ## Decisions needed
 
 1. The Part 1 handoff's open questions are unchanged and now have live answers that the owner or Manager may retune: firewood/pulp price below the bulk figure; the exact 50/50 tie/label behaviour (the locked label already resolves the display half); and whether the alder quality-stem trigger stays at 50 cm.
-2. Confirm the live-loop [Calibration] values above, especially the 0.10 bare-ground threshold and the alder "well released" proxy.
-3. The `scotsPine` block currently also carries a native woodland's site setting when that woodland has no pine, because site moisture is stored in the site-moisture state. Confirm this shared placement, or hoist site moisture to a woodland-level field in a later review.
+2. Confirm the live-loop [Calibration] values in `LiveLoopGlue` and `BirchAlderLive`, especially the 0.10 bare-ground threshold and the alder "well released" proxy.
+3. Site moisture lives inside a species family's feature state. A native woodland therefore writes a `scotsPine` block when its site came from a whole-stand class (as a site-only state), and a native order takes that placeholder over. Confirm this placement, or hoist site moisture to a woodland-level field in a later review.
+4. Native and pine planting are mutually exclusive per woodland. Confirm that a Scots pine stand should not accept native broadleaves in this wave; converting the pine state when it holds no pine stems is done, converting one that holds pine is not.
 
 ## Worker assessment
 

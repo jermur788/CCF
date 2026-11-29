@@ -119,7 +119,8 @@ internal static class BirchAlderSaveTests
         });
 
         T.Add("BA2-S4 refuse: tampered birchAlder block (bad version, unknown/missing member, bad hash length, hash mismatch, bad class, bad index)", () =>
-        {            var (session, _) = BuildNativeWoodland();
+        {
+            var (session, _) = BuildNativeWoodland();
             var v = session.ReadView();
             var (_, bytes) = session.CaptureSaveBytes(FenceOf(v), "tamper", 1);
             string json = Encoding.UTF8.GetString(bytes);
@@ -151,6 +152,14 @@ internal static class BirchAlderSaveTests
             T.Refuses("SaveInconsistent", () => SaveV3Codec.Decode(ResealV3(json.Replace(block, badIndex, StringComparison.Ordinal))));
             T.Refuses("SaveChecksumMismatch", () => SaveV3Codec.Decode(Encoding.UTF8.GetBytes(json.Replace("\"tamper\"", "\"tampeX\"",
                 StringComparison.Ordinal))));
+
+            // One site state per woodland is enforced on load too: a birchAlder block applied over a root that already owns the
+            // site with Scots pine is refused, and the symmetric direction is refused by the pine codec.
+            var (_, pineSession) = ForestMakerGenerator.CreateSession(ForestMakerPresets.ScotsPineTwoZone064);
+            T.Refuses("SaveInconsistent", () => new BirchAlderFeatureBlockCodec().Decode(block, 1, Root(pineSession)));
+            var pineBytes = pineSession.CaptureSaveBytes(FenceOf(pineSession.ReadView()), "pine", 1).Bytes;
+            string pineBlock = SaveV3Codec.Decode(pineBytes).Envelope.Blocks[SaveV3Format.ScotsPineBlockKey].CanonicalDataJson;
+            T.Refuses("SaveInconsistent", () => new ScotsPineFeatureBlockCodec().Decode(pineBlock, 1, Root(session)));
         });
 
         T.Add("BA2-S5 v3 approved native-only plan: Approve -> Save before Execute -> Load gives one Pending draft that needs a fresh approval", () =>
@@ -180,13 +189,24 @@ internal static class BirchAlderSaveTests
             T.True(reapproved.PlanId != oldPlan.PlanId, "a fresh approval mints a new plan");
         });
 
-        T.Add("BA2-S6 v3 native state opened by planting: a native sapling on a plain Forest Maker woodland saves, loads and keeps growing", () =>
+        T.Add("BA2-S6 v3 native state opened by planting: a pending native order saves, and the restored woodland keeps the same next year", () =>
         {
             var (_, c) = ForestMakerGenerator.CreateSession(ForestMakerPresets.PureSitka064);
             T.True(Root(c).BirchAlder is null, "the plain stand starts with no native state");
             var (x, z) = PlantingPoint(c, "MA-B", 0);
             var v = c.AddPlant(FenceOf(c.ReadView()), "MA-B", Birch, x, z).View;
             T.True(Root(c).BirchAlder is not null, "the Plant order opened the native state");
+
+            // The exact failure mode the first candidate had: save while the native order is still Pending, before Execute.
+            var (pendingSchema, pendingBytes) = c.CaptureSaveBytes(FenceOf(v), "native pending", 1);
+            T.Eq(3, pendingSchema, "a freshly opened native state saves as v3 without a SaveInconsistent refusal");
+            var pendingDecoded = SaveV3Codec.Decode(pendingBytes);
+            T.True(pendingDecoded.Envelope.Blocks.ContainsKey(SaveV3Format.BirchAlderBlockKey), "the birchAlder block is present while Pending");
+            var (pendingRestored, _, pendingResult) = MultiAreaContinuation.RestoreFromV3(pendingDecoded);
+            T.True(pendingResult.RefusalCode is null && Root(pendingRestored).Phase2!.PendingOrders.Any(
+                    o => o is MultiAreaPlantOrder { SpeciesId: Birch }),
+                "the pending native order survives the round trip as a Pending draft");
+
             v = c.Approve(FenceOf(v)).View;
             var exec = c.Execute(FenceOf(v), v.Approved!.PlanId, v.Approved.ExecutionKey);
             T.True(exec.RefusalCode is null, "the native plan executed: " + exec.RefusalCode);
@@ -195,10 +215,9 @@ internal static class BirchAlderSaveTests
             var juvenile = before.Phase2!.Juveniles.Single(j => j.SpeciesId == Birch);
             T.Eq(1, juvenile.LastAssessmentYear, "the native year step assessed the planted sapling");
 
-            var (schema, bytes) = c.CaptureSaveBytes(FenceOf(c.ReadView()), "native on plain", 1);
-            T.Eq(3, schema, "saved as schema v3 without a SaveInconsistent refusal");
+            var (schema, bytes) = c.CaptureSaveBytes(FenceOf(c.ReadView()), "native on plain", 2);
+            T.Eq(3, schema, "saved as schema v3");
             var decoded = SaveV3Codec.Decode(bytes);
-            T.True(decoded.Envelope.Blocks.ContainsKey(SaveV3Format.BirchAlderBlockKey), "the birchAlder block is present");
             T.True(decoded.Envelope.State.Phase2!.Juveniles.All(j => j.SpeciesId != Birch), "the inner v2 payload stays native-free");
 
             var (restored, _, result) = MultiAreaContinuation.RestoreFromV3(decoded);

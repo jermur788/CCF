@@ -414,8 +414,8 @@ async function runMainPhase(cdp) {
   await waitFor(cdp, "document.getElementById('plant-result').textContent.includes('Queued 3 pending orders')", 'Plant + Shelter + SpotClear queued');
   const queued = await evaluate(cdp, `(() => ({ text: document.getElementById('plant-result').textContent,
     orders: [...document.getElementById('side').querySelectorAll('[data-planting-remove]')].length }))()`);
-  check(/Queued 3 pending orders/.test(queued.text) && /Downy birch/.test(queued.text),
-    `BA2-UI-15 Downy birch Plant + 8-year Shelter + ~1 m2 SpotClear queued through the Plant menu (${queued.orders} removable order(s) listed)`);
+  check(/Queued 3 pending orders/.test(queued.text) && /Downy birch/.test(queued.text) && queued.orders >= 3,
+    `BA2-UI-15 Downy birch Plant + 8-year Shelter + ~1 m2 SpotClear queued through the Plant menu (${queued.orders} removable order row(s) listed)`);
   await pressKey(cdp, 'Escape');
   await pressKey(cdp, 'W');
   await waitFor(cdp, "document.getElementById('side').textContent.includes('Downy birch sapling')", 'economy quote lists the birch sapling', 20000);
