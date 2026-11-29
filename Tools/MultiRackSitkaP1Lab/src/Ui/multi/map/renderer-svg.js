@@ -175,11 +175,13 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     defs.append(floor);
   }
 
-  // Standing deadwood & gradual decay: the Core lifecycle of a dead tree's stem, when the woodland records it.
+  // Standing deadwood & gradual decay: the Core lifecycle of a dead tree's stem when the woodland records it, null when it does
+  // not, and NO_STEM when it does but this tree left no stem in the woodland (a storm tree extracted by salvage).
+  const NO_STEM = Object.freeze({ posture: 'None', stage: 'None' });
   function treeLife(areaId, item) {
     if (item.status !== 'NaturalDead' || !deadwoodLifecycle()) return null;
     const record = deadwoodOfTree(areaId, item.treeId);
-    return record && record.life ? record.life : null;
+    return record && record.life ? record.life : NO_STEM;
   }
 
   // A recorded dead stem keeps its bare standing crown only while it still stands; once it has fallen its log is drawn on the

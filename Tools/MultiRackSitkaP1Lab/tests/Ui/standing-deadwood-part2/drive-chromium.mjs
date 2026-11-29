@@ -296,8 +296,9 @@ async function recorded(page, tag) {
   check(snagFacts.includes('Standing deadwood · ' + dl.stageLabels[snag.life.stage]) && snagFacts.includes('Died from overcrowding'),
     tag + ' inspector: a snag reads "Standing deadwood · ' + dl.stageLabels[snag.life.stage] + '" and "Died from overcrowding"');
   const logFacts = await inspect(page, log.treeId);
-  check(logFacts.includes('Fallen deadwood · ' + dl.stageLabels[log.life.stage]) && logFacts.includes(log.life.remainingVolumeM3.toFixed(3) + ' m³ left'),
-    tag + ' inspector: a fallen stem reads "Fallen deadwood · ' + dl.stageLabels[log.life.stage] + '" with its remaining volume');
+  check(logFacts.includes('Fallen deadwood · ' + dl.stageLabels[log.life.stage]) && logFacts.includes(log.life.remainingVolumeM3.toFixed(3) + ' m³ left') &&
+    log.life.entryKind === 'NaturalDeath' && logFacts.includes('Snag fell') && logFacts.includes('year ' + log.life.fallYear),
+  tag + ' inspector: a fallen snag reads "Fallen deadwood · ' + dl.stageLabels[log.life.stage] + '", its remaining volume and the year it fell');
   const goneFacts = await inspect(page, gone.treeId);
   check(goneFacts.includes('Decayed into forest floor in year ' + gone.life.decayedYear) && plainWording(snagFacts + logFacts + goneFacts),
     tag + ' inspector: a broken-down stem reads "Decayed into forest floor in year ' + gone.life.decayedYear + '"');

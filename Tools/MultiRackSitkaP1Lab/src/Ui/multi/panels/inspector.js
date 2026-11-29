@@ -50,15 +50,18 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
     if (!deadwoodIsActive(life)) {
       rows.push(pair('Deadwood', dl.decayedLabel + ' in year ' + life.decayedYear + ' · ' + dw.deadwoodId + ' · ' + spName, 'wide'));
       rows.push(pair('Returned to the forest floor', fixed(life.returnedToFloorVolumeM3, 3) + ' m³ of ' + fixed(dw.estimatedVolumeM3, 3) + ' m³', 'wide'));
-      if (life.fallYear !== undefined && life.fallYear !== null) rows.push(pair('Fell', 'year ' + life.fallYear));
+      if (snagFellYear(life) !== null) rows.push(pair('Snag fell', 'year ' + snagFellYear(life)));
       return rows;
     }
     rows.push(pair('Deadwood', dl.postureLabels[life.posture] + ' · ' + dl.stageLabels[life.stage] + ' · ' + dw.deadwoodId + ' · ' + spName, 'wide'));
     rows.push(pair('Deadwood volume', fixed(life.remainingVolumeM3, 3) + ' m³ left of ' + fixed(dw.estimatedVolumeM3, 3) + ' m³', 'wide'));
-    if (life.posture === 'Fallen' && life.fallYear !== undefined && life.fallYear !== null && life.fallYear !== dw.deathYear) {
-      rows.push(pair('Fell', 'year ' + life.fallYear));
-    }
+    if (snagFellYear(life) !== null) rows.push(pair('Snag fell', 'year ' + snagFellYear(life)));
     return rows;
+  }
+
+  // The year a standing snag came down. Storm and felled stems were down from the year they died, which "Cause of death" shows.
+  function snagFellYear(life) {
+    return life.entryKind === 'NaturalDeath' && life.fallYear !== undefined && life.fallYear !== null ? life.fallYear : null;
   }
 
   // The Habitat lens deadwood card: Core counts and volumes when the woodland records standing deadwood, otherwise an honest

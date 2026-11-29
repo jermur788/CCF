@@ -73,9 +73,11 @@ internal sealed record MultiAreaUiDeadwood(
 /// One dead stem's lifecycle as the map and inspector draw it. <see cref="Stage"/> is one of the five active stages while the
 /// stem stands or lies decaying, and <see cref="DeadwoodDecayStage.CompleteBreakdown"/> once it has decayed into the forest floor
 /// (<see cref="DecayedYear"/> is then set, <see cref="RemainingVolumeM3"/> is zero and <see cref="ReturnedToFloorVolumeM3"/> is
-/// the volume that returned to the floor). <see cref="FallYear"/> is set only when the stem actually fell.
+/// the volume that returned to the floor). <see cref="FallYear"/> is set only when the stem actually fell; for a
+/// <see cref="DeadwoodEntryKind.NaturalDeath"/> it is the year the standing snag came down.
 /// </summary>
 internal sealed record MultiAreaUiDeadwoodLife(
+    DeadwoodEntryKind EntryKind,
     DeadwoodPosture Posture,
     DeadwoodDecayStage Stage,
     double RemainingVolumeM3,
@@ -202,9 +204,10 @@ internal static class DeadwoodLifecycleReadouts
         IReadOnlyDictionary<string, DeadwoodLifecycleCompletion> completed)
     {
         if (active.TryGetValue(deadwoodId, out var stem))
-            return new MultiAreaUiDeadwoodLife(stem.Posture, stem.DecayStage, stem.RemainingVolumeM3, stem.FallYear, null, 0.0);
+            return new MultiAreaUiDeadwoodLife(stem.EntryKind, stem.Posture, stem.DecayStage, stem.RemainingVolumeM3, stem.FallYear,
+                null, 0.0);
         if (completed.TryGetValue(deadwoodId, out var done))
-            return new MultiAreaUiDeadwoodLife(done.Posture, DeadwoodDecayStage.CompleteBreakdown, 0.0, done.FallYear,
+            return new MultiAreaUiDeadwoodLife(done.EntryKind, done.Posture, DeadwoodDecayStage.CompleteBreakdown, 0.0, done.FallYear,
                 done.CompletionYear, done.ReturnedToFloorVolumeM3);
         return null;
     }

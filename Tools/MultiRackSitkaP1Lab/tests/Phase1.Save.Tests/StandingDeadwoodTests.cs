@@ -295,7 +295,8 @@ internal static class StandingDeadwoodTests
                 "it joins at once, fallen and fresh; the engine counts years from 1, so a Year-0 felling enters at year 1");
             var life0 = c.ReadCompositeUiSnapshot().Readout.Areas.SelectMany(a => a.Canopy.FallenDeadwood)
                 .Single(d => d.DeadwoodId == record0.DeadwoodId).Life!;
-            T.True(life0.Posture == DeadwoodPosture.Fallen && life0.Stage == DeadwoodDecayStage.Fresh, "the Habitat map shows it at once");
+            T.True(life0.EntryKind == DeadwoodEntryKind.RetainedFelling && life0.Posture == DeadwoodPosture.Fallen &&
+                   life0.Stage == DeadwoodDecayStage.Fresh, "the Habitat map shows it at once, as a felled stem left on site");
             Advance(c);
             var year1 = c.ReadDeadwoodLifecycle()!;
             T.Eq(Bits(DeadwoodDecay.NextRemainingVolume(record0.EstimatedVolumeM3, DeadwoodPosture.Fallen)),
