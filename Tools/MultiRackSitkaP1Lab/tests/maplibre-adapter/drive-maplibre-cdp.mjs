@@ -29,8 +29,13 @@
  * had finished the write before the browser abandoned it) is a failure gap (canceledOnCompletedWrite), not a
  * counted exception. An in-run replay of each post-header trace with only A's receipt changed to a completed
  * 200 must be flagged by that gap, naming A's receipt, and must fail the whole-run accounting.
+ * Delta-review repair 3 (AC-3): a worker startup request is announced in the page session but can be
+ * canceled in the worker's own session; Network.loadingFailed now resolves it exactly like
+ * Network.responseReceived (own session first, then the page record for a worker session), so that
+ * cancellation reaches the same canceledOnCompletedWrite gap.
  *
- * Importing this file (test-b24-attempts.mjs) does not run the matrix; only `node drive-maplibre-cdp.mjs` does.
+ * Importing this file (test-b24-attempts.mjs, test-split-session-cancel.mjs) does not run the matrix;
+ * only `node drive-maplibre-cdp.mjs` does.
  */
 
 import { spawn } from 'node:child_process';
@@ -177,9 +182,12 @@ export function headerMismatches(responses) {
  *   - network events from a session that was never attached;
  *   - an http(s) request that never got a response or a loading failure (a skipped response);
  *     a worker's script request is announced in the page session and answered in the worker's
- *     own session under the same requestId, so it only counts as answered there.
+ *     own session under the same requestId, so it only counts as answered there. A loading failure
+ *     (including a cancellation) reported in the worker's session is attributed the same way.
+ * Exported for the offline split-session test (test-split-session-cancel.mjs); it only needs a cdp
+ * object with a `listeners` array and an async `send(method, params, sessionId)`.
  */
-function createAudit(cdp) {
+export function createAudit(cdp) {
   const audit = {
     consoleErrors: [],
     cspViolations: [],
@@ -201,6 +209,16 @@ function createAudit(cdp) {
     if (workerBySession.has(msg.sessionId)) return msg.sessionId;
     audit.setupFailures.push(`${msg.method} from a session that was never attached (${msg.sessionId})`);
     return null;
+  };
+  // The request record a response or loading failure belongs to. A worker's script request is
+  // announced in the page session but answered, and possibly canceled, in the worker's own session
+  // under the same requestId. So look in the event's own session first; only an attached worker
+  // session (never the page) may fall back to the page-session record with that requestId.
+  // Network.responseReceived and Network.loadingFailed both use this, so the two cannot drift
+  // (delta-review repair 3, AC-3).
+  const requestFor = (key, requestId) => {
+    if (!key) return null;
+    return audit.requests.get(key + '|' + requestId) || (key !== 'page' ? audit.requests.get('page|' + requestId) : null) || null;
   };
   cdp.listeners.push((msg) => {
     const p = msg.params || {};
@@ -288,8 +306,8 @@ function createAudit(cdp) {
           // workerCoverageFailures() decides which of them is startup evidence (type Script only).
           if (worker) (r.url === worker.url ? worker.ownUrlResponses : worker.otherResponses).push(entry);
           // A worker's script request is announced in the page session and answered in the
-          // worker's own session under the same requestId.
-          const req = key ? audit.requests.get(key + '|' + p.requestId) || (worker ? audit.requests.get('page|' + p.requestId) : null) : null;
+          // worker's own session under the same requestId (requestFor).
+          const req = requestFor(key, p.requestId);
           // The server names the receipt that produced this response (server.mjs); B24 pairs on it.
           const seqHeader = headers[RECEIPT_SEQ_HEADER];
           const receiptSeq = typeof seqHeader === 'string' && /^[1-9][0-9]*$/.test(seqHeader) ? Number(seqHeader) : null;
@@ -301,11 +319,14 @@ function createAudit(cdp) {
       }
       case 'Network.loadingFailed': {
         const key = sessionKey(msg);
-        const req = key ? audit.requests.get(key + '|' + p.requestId) : null;
+        // Same lookup as responseReceived: a worker's startup script can be canceled in the worker's
+        // own session while its only request record is in the page session.
+        const req = requestFor(key, p.requestId);
         if (req) {
           req.failed = true;
           req.canceled = Boolean(p.canceled);
-          // Wall-clock end of the attempt (same session, so the same monotonic clock as its start).
+          // Wall-clock end of the attempt, only when the failure came from the request's own session
+          // (the same monotonic clock as its start). A split-session failure leaves endWallMs null.
           if (req.session === key && typeof req.sentMonoSec === 'number' && typeof p.timestamp === 'number') req.endWallMs = req.wallTimeMs + (p.timestamp - req.sentMonoSec) * 1000;
         }
         if (!p.canceled) audit.failedRequests.push(`LOAD_FAILED ${p.errorText} (${p.type || 'unknown'})`);
