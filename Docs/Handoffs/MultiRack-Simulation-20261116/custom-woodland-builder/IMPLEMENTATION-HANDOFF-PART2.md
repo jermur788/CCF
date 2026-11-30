@@ -730,3 +730,206 @@ Not touched: all C# (`src/Core/**`, `src/Ui/*.cs`, `tests/Core.Tests/**`, `tests
 - Separate observation, not changed: in the final screenshot, the "Lane C (active)" and "Lane D" label pills overlap at the top of the map. This is renderer furniture outside this fence.
 
 **State: IMPLEMENTED ON TASK BRANCH — NOT INDEPENDENTLY REVIEWED — NOT INTEGRATED — NOT MERGED.** Next step: a fresh independent delta re-review of the Repair Cycle 4 HEAD, then the single integrator.
+
+## Repair Cycle 5 — 2026-11-30
+
+Scope: the two residuals in `SOL-DELTA-REVIEW-PART2-REPAIR4-20261130.md` (review commit `2fff5b5b`, decision NEEDS CHANGES on `2d41cb21`). Findings A and B were not touched. This is a JavaScript-only repair: **no C# file changed**. The comparison base is still `origin/integration/2d-sim` = `523e2e59`. `origin/main` = `bdeb6a32` and the review branch were not touched. The repair worker did not merge, rebase, force-push, open a PR or start a review.
+
+**State: IMPLEMENTED ON TASK BRANCH — NOT INDEPENDENTLY REVIEWED — NOT INTEGRATED — NOT MERGED.**
+
+### Commits (on `2d41cb21`)
+
+| SHA | Content |
+|---|---|
+| `f1c6edd07c73ada96ebf412262678cd06d96ecc0` | `multi/api.js` completed schema and `run()` refusal re-read check; `multi/commands.js` `applyOrRefreshFrame` and the three callers; `compact-frame.test.mjs` C16–C20 and boolean walker cases; `drive-custom.mjs` two corruption controls and the Money-switch caller-refusal control |
+| next commit on the branch | This Repair Cycle 5 section only |
+
+### The two residuals, closed
+
+1. **Schema omitted renderer-consumed nodes.** A present `ecology.birchAlder` with `species = null` passed and the legend threw on `ba.species.find`. `view.events` was `list(any)`, so `[null]` passed and `renderReceipt` threw on `event.workRevision`. Both are now refused before publication, along with the other consumed nodes the audit found (table below).
+2. **Callers took the success path after a refused replacement frame.** `onEconomyToggleConfirmed` ran `resetSessionUiState()` before the replacement frame was read. It then announced "Started fresh Year-0 session …" and sent a year-preview read against the old fence, even when `applyPayload` or the lane read had refused the frame. `onPlantQueue` and `onSpotQueue` ignored the same outcome. All three now check it first.
+
+### Consumer audit and schema nodes added (`multi/api.js`)
+
+How the audit worked: read-only search of every `view.events`, `birchAlder`/`scotsPine`, `pruneLog`, `models`, `planted`/`shelters`/`patches`, `approved.orders`, `accounts`, `recruits`, `site.modifiers`, `jayWindstorms` and `deadwoodLifecycle` read in `map/renderer-svg.js`, `panels/work-plan.js`, `panels/inspector.js`, `panels/time-history.js`, `modes/interactive.js`, `store.js`, `main.js` and `commands.js`. Each member below is read **without a fallback**. Record shapes for lists that are empty in every capture (`events`, `pruneLog`, `accounts`, `recruits`) were taken from the Core contracts `MultiAreaWorkEvent`, `MultiAreaAreaChange`, `MultiAreaFellRecord` and `MultiAreaPruneRecord`. Shapes for the other nodes were taken from the union of all 270 Cycle 4 matrix captures (`shapes.txt`).
+
+A new leaf kind, **`boolean`**, was added to the declared node kinds and to `checkNode`. The unused `ANY` node was removed: `view.events` was its only user.
+
+| Node | Rule now | Consumer |
+|---|---|---|
+| `view.events[]` | record (was `any`) | `renderReceipt`, `renderHistory`, inspector `recordedReason` |
+| `view.events[].executionKey` | required text | receipt, prune-log match |
+| `view.events[].planId` | optional text | `technicalPlan` |
+| `view.events[].ecologicalYear`, `.workRevision` | required finite numbers | receipt, history table |
+| `view.events[].areas[]` | required list of records | receipt / history `.map`, `.reduce` |
+| `…areas[].areaId` | required text | `areaShort`, history |
+| `…areas[].before`, `.after` | required records with finite `livingCount` and `basalAreaM2PerHa` | receipt table |
+| `…areas[].fells[]` | required list of records with text `treeId` | `.length`, `.map`, `.find` |
+| `view.pending[]`, `view.approved.orders[]` | records with text `areaId` and `treeId` (were `{}`) | inspector, consent dialog, `ordersIn` |
+| `view.annualHistory[].areas` | now required on a present record | `renderHistory` `record.areas.map` |
+| `view.annualHistory[].areas[]` | `areaId` text; `before`/`after` as above; `naturalDeaths` now required | `renderHistory` |
+| `stage4.pruneLog[]` | `executionKey`, `areaId`, `treeId` text; `crownRadiusBeforeM`, `crownRadiusAfterM`, `targetCrownBaseHeightM`, `liftsAfter` finite | `renderReceipt` pruned table |
+| `stage4.jayWindstorms.options` | required record | `natural.options.jayAcornDispersal` (lens switcher, inspector) |
+| `stage4.deadwoodLifecycle.causeLabels` | required record | inspector `dl.causeLabels[dw.cause]` |
+| `ecology` (cross-field rule) | if any of `planted`, `shelters`, `patches` has an entry, all three must be present | `renderReceipt` reads all three once one is non-empty |
+| `ecology.scotsPine.site.wholeStandLabel` | required text | inspector cards, planting note |
+| `ecology.scotsPine.site.modifiers[]` | required list of records with text `speciesId`, `moistureClass` | `zoneModifierText` |
+| `ecology.scotsPine.accounts[]` | required list of records | `.length`, `[length-1]`, `.find` |
+| `ecology.scotsPine.livingPineAdults`, `.activePlantedPine`, `.pineDeadwood` | required finite numbers | legend, inspector |
+| `ecology.scotsPine.nextYearIsGoodSeedYear` | required boolean | inspector |
+| `ecology.scotsPine.plant.note` | required text | planting note, inspector |
+| `ecology.scotsPine.timber.*` | `sawlogEurPerTonne`, `smallRoundwoodEurPerTonne`, `pulpChipEurPerTonne`, `greenDensityTPerM3` finite; `rule` text | timber-grader card |
+| `ecology.birchAlder.site.wholeStandLabel` | required text | legend, inspector |
+| `ecology.birchAlder.accounts[]` | required list of records | `ba.accounts.length` |
+| `ecology.birchAlder.species[]` | **required list** of records: `speciesId`, `displayName` text; `livingAdults`, `activePlanted`, `activeRecruits`, `deadwood`, `qualityStemMinimumDbhCm`, `saplingMaterialEurPerTree`, `bulkPriceEurPerTonne`, `greenDensityTPerM3` finite; `isGoodSeedYearNow`, `nextYearIsGoodSeedYear` boolean | legend `.find` by `speciesId`, inspector `.map`/`.filter`/`.some`, planting note |
+
+A present `ecology.birchAlder` with `species` absent, `null`, a dictionary, a `[null]` list or a primitive entry is now refused. Likewise for `accounts`, `recruits` and `site`. A present `ecology.scotsPine` behaves the same for its collections.
+
+**Deviation from the packet, stated.** The packet asked for `ecology.scotsPine.species` to be checked "when that section is present". No captured frame has a `scotsPine.species` member: every one of the 234 frames with a `scotsPine` section has only `site`, `recruits`, `accounts`, counts, `plant` and `timber`. No consumer reads one either. Declaring it as required would refuse every valid custom woodland. Its equivalents (`recruits`, `accounts`, `site.modifiers`) are declared and tested instead.
+
+Every Cycle 4 rule and compact-table check is unchanged.
+
+**One change in `run()`.** After a server refusal (HTTP 409) on a lane-read stand, `run()` used to ignore a failed re-read and still show the refusal. It now shows the ordinary read failure and stops.
+
+`refreshMultiStandFrame` gained an optional `options.beforePublish`. It runs only after the frame has passed every check, immediately before it replaces the last good frame.
+
+### Caller-outcome change (`multi/commands.js`)
+
+The new helper `applyOrRefreshFrame(payload, useLaneReads, what, options)` reads the replacement frame and returns a boolean:
+- **Lane reads** succeed only when `refreshMultiStandFrame` returns `kind 'ok'`. On any other result except `superseded` or `budget`, it shows the ordinary read-failure alert. A budget refusal has already shown its own alert.
+- **Direct replies** are checked with `expandCompactLanePayload` first. On refusal the helper shows the ordinary read-failure alert and returns `false`. Otherwise it runs `beforePublish` and returns `applyPayload`'s result.
+
+How each caller now fails:
+- **`onEconomyToggleConfirmed`.** `resetSessionUiState` is passed as `beforePublish`, so it runs only after the fresh frame has passed every check. The lane-read branch keeps `areaId: null, singleLaneMode: false` as before. **On refusal** the handler returns:
+  - the last good frame, drafts, selections and local Money state stay unchanged;
+  - the read-failure alert is shown;
+  - nothing is announced;
+  - no preview, history or structure read is sent.
+
+  The server may already have switched; a Re-read shows it. The 409 refusal branch also checks the outcome.
+- **`onPlantQueue`.** If the answered step's frame is refused, the queue sets `readFailed` and stops. The next step (Shelter or SpotClear) is not sent with the stale fence. The `finally` releases `queueRunning` and busy, then the handler re-renders the last good frame and returns. The draft is kept, `plantResult` stays `null` (nothing is reported as queued), and no preview is requested. The 409 refusal branch behaves the same way.
+- **`onSpotQueue`.** On a refused frame it returns before clearing `spotDraft`. The placeholder `(queued)` result and the success announcement are not shown. The 409 branch also returns before setting `spotResult` or showing the refusal.
+- **Audited and unchanged.** `onApprove`, `onCancelApproved`, `onExecuteConfirmed`, `sendAdvance`, `onCrop`, `onPruneAdd` and the remaining `run()` users go through `run()`. Its OK path already stops on a refused frame, and its refusal path now does too. `reread` already handled both outcomes.
+
+**Busy handling.** Busy is still released exactly once by the existing `takeBusy` release-once closure and its `try/finally`. The new early returns happen after `release()`, so no successor's busy flag is cleared.
+
+### Tests
+
+**`compact-frame.test.mjs`.** All existing checks C0–C15 are kept with unchanged assertions. No new skip was added.
+- **Fixture.** Now shaped like the Core contracts and the captured frames:
+  - a full `view.events` work event and `annualHistory` before/after counts;
+  - a full `pruneLog` record, `jayWindstorms.options` and `deadwoodLifecycle.causeLabels`;
+  - full Scots pine and birch/alder sections. In the compact variant, `birchAlder.species` is a real column table.
+- **Renderer stand-in.** It also makes the receipt's `view.events` reads, the birch/alder legend and inspector reads (`ba.species.find/map`, `accounts`, `site.wholeStandLabel`) and the Scots pine card reads.
+- **Walker.** It now enumerates **231** non-`any` schema nodes (was 158), giving **1,704** corruption cases on every publication path (was 1,128). New boolean corruptions are text `'true'` and number `1`. C11 still fails if any declared node is unexercised. A walker control that bypassed boolean validation failed the three boolean walker nodes and C11 (`walker-control.log`).
+- **CWB-R5-C16.** 21 residual cases, each on a plain and a natively compact frame (**42 runs**), through refresh, composer, Re-read and (plain) `applyPayload`. The cases:
+  - `birchAlder.species` null, missing, dictionary, `[null]`, `[1]`, and an entry without `speciesId`;
+  - `birchAlder.accounts = null`;
+  - `scotsPine.recruits = null`, `scotsPine.accounts` as a dictionary, `scotsPine.accounts = [null]`, and `scotsPine.site.modifiers = null`;
+  - `view.events` as `[null]`, `[1]`, a dictionary, and one object in place of the list;
+  - an event missing `executionKey`, an event missing `areas`, an event area with `before = null`, and an event area with `fells` as a dictionary;
+  - a prune-log entry missing `liftsAfter`;
+  - `planted` without `shelters`.
+
+  Each run asserts the same five object identities, byte-identical JSON, the ordinary read-failure alert, `state.busy === false` and zero escaped exceptions.
+- **CWB-R5-C17 Money switch**, through the real `onEconomyToggleConfirmed` with stubbed DOM and fetch:
+  - a direct reply with `fallenDeadwood = null`;
+  - a three-lane reply whose lane read has `fallenDeadwood = null`;
+  - a valid positive control, which does reset drafts, announce "Started fresh Year-0 session with Money On" and run one preview.
+
+  The two refusal runs each assert:
+  - busy and `queueRunning` are false;
+  - the blocking alert is shown and the only announcement is the read-failure text;
+  - the last good frame is unchanged, with the same identities and bytes;
+  - drafts, selections, `plantDraft` and `spotDraft` are the same objects with the same JSON;
+  - no `plantResult` or `spotResult`;
+  - zero preview, history or structure follow-ups.
+- **CWB-R5-C18 Queue planting** (Shelter ticked). It covers a lane-read refusal and a direct refusal. Each must pass the same assertions and send only `POST api/multi/plant/add`, with no Shelter step on the stale fence. The positive control queues both steps.
+- **CWB-R5-C19 Spot Clear.** It covers a lane-read refusal, a direct refusal, and a 409 refusal whose frame is also unreadable. All three use the same assertions. The positive control queues and reports the order.
+- **CWB-R5-C20 matrix acceptance.** If the Cycle 4 capture directory exists (`CWB_MATRIX_DIR` overrides the path), all captured frames are decoded twice. The check asserts zero refusals and exactly 270 frames. If the directory is absent, it prints `NOT RUN` and counts as skipped.
+
+**`drive-custom.mjs`** (1920 × 1080):
+- **New corruption kinds:** `birch-species-null`, `events-null` and `money-deadwood-null`.
+- **Native compact controls.** In `nativeCompactControl`, the heavy woodland's natively compacted three-lane replies now also run `birch-species-null` and `events-null`, both with `requireNative`. Each reply is corrupted as received and never re-encoded.
+- **New `moneySwitchRefusalControl`:**
+  - seeds `state.plantDraft` on the live heavy woodland;
+  - records every announcement with a `MutationObserver`;
+  - switches Money On through the real `#economy-toggle` dialog and server;
+  - sets the replacement lane read's `stage4.areas[].canopy.fallenDeadwood = null` (HTTP 200 reply, server-compacted);
+  - asserts that the draft is the same object, no "Started fresh Year-0 session" announcement appears, the frame keeps the same identities and bytes, the map is unchanged, the alert is shown, busy is false, and there are no page or CDP errors;
+  - then checks that a clean Re-read clears the alert and shows the server's Money On session.
+
+`run-custom-edge.sh` is unchanged.
+
+### Verification commands and results
+
+```
+W=/home/jer/Development/CCF-HP-Worktrees/CCF-Multi-2D-CustomWoodland-UI-V3-20261130; P=Tools/MultiRackSitkaP1Lab
+E=/home/jer/.ccf-orch/evidence/custom-woodland-part2-repair5-20261130
+export PATH=/home/jer/.local/share/vite-plus/bin:$PATH        # node v26.13.1
+cd $W && node $P/tests/custom-woodland-ui/compact-frame.test.mjs
+git archive 2d41cb21 $P/src/Ui/multi | tar -x -C $E/negative
+CWB_MULTI_ROOT=$E/negative/$P/src/Ui/multi node $P/tests/custom-woodland-ui/compact-frame.test.mjs
+(cd /home/jer/.ccf-orch/evidence/custom-woodland-part2-delta-review4-20261130 && node validate-matrix.mjs $W/$P/src/Ui/multi)
+cd $W/$P && /home/jer/.dotnet-8.0.133/dotnet build src/Ui/SitkaP1.Ui.csproj
+B=/home/jer/.ccf-orch/evidence/custom-woodland-part2-sol-20261130/browser-bin
+CWB_VIEWPORTS="1920 1080 vp1920" NODE=/home/jer/.local/share/vite-plus/bin/node \
+  EDGE=$B/chrome-headless-shell-linux64/chrome-headless-shell LD_LIBRARY_PATH=$B/local-libs/usr/lib/x86_64-linux-gnu \
+  bash tests/custom-woodland-ui/run-custom-edge.sh $E/browser
+```
+
+| Check | Result |
+|---|---|
+| `compact-frame.test.mjs` | **252 passed, 0 failed, 0 skipped.** This covers the 10 Cycle 2/3 checks, C10, 231 walker node checks (1,704 corruption cases), C11–C15, and the new C16 (42 runs), C17, C18, C19 and C20 |
+| C20 / reviewer's `validate-matrix.mjs` against this `api.js` | **270/270 accepted, 0 refused** (252 plain, 18 natively compact, each decoded twice) |
+| Negative control against the `2d41cb21` modules | 175 pass / **4 FAIL** (C16, C17, C18, C19) / 0 skip, exit 1. Failures in detail: **C16** — `species = null` reproduces `TypeError: Cannot read properties of null (reading 'find')`; **C17** — the announcement was "Started fresh Year-0 session with Money On (active)."; **C18** and **C19** — no read-failure alert after the refused lane read. C20 passes there because the older schema is weaker. Its 1,128 walker cases match Cycle 4 |
+| Walker control (boolean validation bypassed in a copy) | 4 FAIL: the three boolean walker nodes and C11 |
+| UI server build (SDK 8.0.133) | 0 warnings / 0 errors |
+| Targeted browser, 1920 × 1080, Linux `chrome-headless-shell` driven by Linux node | **OVERALL PASS: 41 passed, 0 failed.** That is D020, `full` 35/35 and `restart-load` 5/5. **0 unexpected console/runtime/network errors** in each mode. **2** expected builder-preview HTTP 409s were counted separately |
+
+The new controls, verbatim from `browser/run.log`:
+
+```
+CORRUPT birch-species-null {"settled":true,"applied":"ecology.birchAlder.species = null on a server-compacted reply","server":{"status":200,"tablesCompacted":true,"lanes":["MA-B","MA-C","MA-D"],"bytes":440723},"mapDiff":null,"sameObjects":true,"sameBytes":true,"sameMap":true,"busy":false,"alert":true,"newErrors":[],"cdpUnexpected":[],"cdpExpected409":0}
+NATIVE birch-species-null yes: server reply status 200, tablesCompacted true, lanes ["MA-B","MA-C","MA-D"], body bytes 440723 (not re-encoded in the page)
+CORRUPT events-null {"settled":true,"applied":"view.events = [null] on a server-compacted reply","server":{"status":200,"tablesCompacted":true,"lanes":["MA-B","MA-C","MA-D"],"bytes":440723},"mapDiff":null,"sameObjects":true,"sameBytes":true,"sameMap":true,"busy":false,"alert":true,"newErrors":[],"cdpUnexpected":[],"cdpExpected409":0}
+NATIVE events-null yes: server reply status 200, tablesCompacted true, lanes ["MA-B","MA-C","MA-D"], body bytes 440723 (not re-encoded in the page)
+MONEY caller-refusal {"settled":true,"applied":"stage4.areas[].canopy.fallenDeadwood = null on 2 lanes of the Money switch server-compacted reply","server":{"status":200,"tablesCompacted":true,"lanes":["MA-A","MA-B"],"bytes":266506},"sameObjects":true,"sameBytes":true,"sameMap":true,"busy":false,"draftKept":true,"announced":["The local session process did not answer the read. Re-read current state"],"successAnnounced":false,"moneyBefore":{"economyEnabled":false,"label":"Money: Off"},"moneyAfter":{"economyEnabled":false,"label":"Money: Off"},"alert":true,"newErrors":[],"cdpUnexpected":[],"cdpExpected409":0}
+```
+
+The existing controls also passed, each followed by a passing clean Re-read check: `valid-table`, `invalid-run`, `unknown-version`, `nested-dictionary` (re-encoded in the page, as before) and `native-deadwood-null`. After the Money control, the clean Re-read showed `economyEnabled === true`, the server's switched session.
+
+All servers used ephemeral ports (none of 33767 / 43649 / 46593) and were stopped. The pre-existing stale `sitkap1-ui` processes were not touched.
+
+Durable evidence: `/home/jer/.ccf-orch/evidence/custom-woodland-part2-repair5-20261130/`:
+- test logs: `compact-frame.log`, `compact-negative.log` (with `negative/`, the `2d41cb21` export) and `walker-control.log` (with `walker-control/`);
+- matrix: `matrix-validate.log`;
+- audit: `shapes.txt` (union shapes of the 270 captures) and `tools/shapes.mjs`;
+- build: `ui-build.log`;
+- browser: `browser/` (`run.log`, screenshots, redacted server output) and `browser-console.log`.
+
+### Fence
+
+`git diff --name-only 2d41cb21..HEAD`:
+- `Tools/MultiRackSitkaP1Lab/src/Ui/multi/api.js`
+- `Tools/MultiRackSitkaP1Lab/src/Ui/multi/commands.js`
+- `Tools/MultiRackSitkaP1Lab/tests/custom-woodland-ui/compact-frame.test.mjs`
+- `Tools/MultiRackSitkaP1Lab/tests/custom-woodland-ui/drive-custom.mjs`
+- this handoff
+
+Not touched: all C#, `Assets/**`, `Packages/**`, `ProjectSettings/**`, `src/Ui/wwwroot/**`, `Docs/Project/**`, `2D_Simulator_Strategic_Roadmap.md`, `build/**`, `run-custom-edge.sh`, packages and dependencies.
+
+### Not verified and residual risk
+
+- As the brief directed, these were not run: Core.Tests, Phase1.Save.Tests, the Part 1 console suite, the 1280 × 720 run, `build/2d-gate/selftest.sh`, the full gate and Unity. No C# changed. The S0c `module-graph.mjs` / `js-reconstruct.mjs` checks were not run either. `commands.js` now also imports `expandCompactLanePayload`; an integrator should run those gates.
+- **Gaps in the valid-frame evidence:**
+  - the record shapes for `view.events`, `pruneLog`, `accounts` and `recruits` come from the Core contracts and source reading, because those lists are empty in all 270 captures;
+  - no valid frame with a real executed event, prune record or populated account was replayed through the new schema in this cycle;
+  - the 1920 browser flow did execute a year advance and a Money switch with no false refusal.
+
+  If a real reply broke a rule, the page would keep its last good frame and show the read-failure alert. It would not fail open.
+- **Callers outside the fence still use the old pattern.** `dialogs/saves.js` (Load), `dialogs/woodland.js` (New woodland), `panels/time-history.js` (Skip), `panels/fell-draft.js` (Competition, Add to Fell plan), `modes/interactive.js` (Inspect cell) and `main.js` (map selection, lane focus) still ignore the frame-refresh outcome. `saves.js` and `woodland.js` call `resetSessionUiState()` before applying the replacement, the same shape as the Money residual. They publish nothing on refusal, but can reset local state or announce on the last good frame. Changing them needs a fence that includes those files.
+- The Queue, Spot Clear and Money 409-refusal paths with an unreadable refusal frame were tested in Node only. In the browser, Money was tested only with a server HTTP 200 reply whose replacement frame was refused. Queue and Spot Clear caller refusal were tested in Node only.
+- The Money control's replacement reply was server-compacted (Year-0 two-lane read). A plain-reply Money refusal was exercised in Node only.
+
+**State: IMPLEMENTED ON TASK BRANCH — NOT INDEPENDENTLY REVIEWED — NOT INTEGRATED — NOT MERGED.** Next step: a fresh independent delta re-review of the Repair Cycle 5 HEAD, then the single integrator.
