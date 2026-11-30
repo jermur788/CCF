@@ -1,5 +1,7 @@
-// Phase 2A-2: New Woodland modal dialog (spec §7.1–§7.2; D-020 zero JS forestry/bounds/count math).
-// Every option, bound, preview count, area, stem list, and refusal message comes verbatim from the Core server.
+// Phase 2A-2 / Full Custom Woodland Builder Part 2: New Woodland modal (spec §7.1–§7.2; D-020).
+// Every option, bound, lane polygon, 2.5 m cell, preview count, area, stem list and refusal message comes verbatim from
+// the Core server. This module chooses no forestry values and derives no geometry: it reads inputs, posts them for
+// validation, and draws the server's polygons and cells.
 import { announce, applyPayload, clearAlert, currentFence, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
 import { openDialog } from '../commands.js';
 import { el, fixed } from '../dom.js';
@@ -9,6 +11,18 @@ import { jsonCall, noticeOf } from './saves.js';
 let previewTimer = 0;
 let previewSeq = 0;
 let pendingCreate = null;
+let builderOptions = null;
+const builderState = { overrides: [], shapeValues: {} };
+
+const SHAPE_LABELS = {
+  widthM: 'Width (m)',
+  depthM: 'Length (m)',
+  armWidthM: 'Arm width (m)',
+  armDepthM: 'Arm depth (m)',
+  southWidthM: 'South width (m)',
+  northWidthM: 'North width (m)',
+  streamSlantM: 'Stream slant (m)',
+};
 
 function setWoodlandStatus(text, kind) {
   const box = byId('woodland-status');
@@ -29,36 +43,109 @@ function parseChoiceValue(val) {
   return { choice: 'ma-1', presetId: null };
 }
 
+function numberValue(id) {
+  const node = byId(id);
+  if (!node) return null;
+  const raw = (node.value || '').trim();
+  if (raw === '' || !/^-?\d+(\.\d+)?$/.test(raw)) return null;
+  return Number(raw);
+}
+
+function intValue(id) {
+  const value = numberValue(id);
+  return value === null || !Number.isInteger(value) ? null : value;
+}
+
+function setValue(id, value) {
+  const node = byId(id);
+  if (node && value !== undefined && value !== null) node.value = String(value);
+}
+
+function selectedTemplateOption() {
+  const selected = byId('cwb-template').value;
+  return (builderOptions && (builderOptions.templates || []).find((option) => option.value === selected)) || null;
+}
+
+function readShapeValues() {
+  const values = {};
+  const option = selectedTemplateOption();
+  for (const field of (option && option.fields) || []) {
+    values[field] = numberValue('cwb-shape-' + field);
+  }
+  return values;
+}
+
+function renderShapeFields() {
+  const host = byId('cwb-shape-fields');
+  if (!host) return;
+  const option = selectedTemplateOption();
+  const previous = Object.assign({}, builderState.shapeValues, readShapeValues());
+  const rows = [];
+  for (const field of (option && option.fields) || []) {
+    const input = el('input', {
+      type: 'number',
+      step: field === 'streamSlantM' ? '0.5' : '1',
+      id: 'cwb-shape-' + field,
+    });
+    if (builderOptions) {
+      input.min = String(field === 'streamSlantM' ? -builderOptions.maxSideM : builderOptions.minSideM);
+      input.max = String(builderOptions.maxSideM);
+    }
+    if (previous[field] !== undefined && previous[field] !== null) input.value = String(previous[field]);
+    input.addEventListener('input', onWoodlandFieldChanged);
+    rows.push(el('div', { class: 'field' }, el('label', { for: 'cwb-shape-' + field }, SHAPE_LABELS[field] || field), input));
+  }
+  host.replaceChildren(...rows);
+  builderState.shapeValues = previous;
+}
+
 function readCustomRecipeInput() {
-  const opts = state.woodlandOptions;
-  const bounds = opts && opts.bounds ? opts.bounds : null;
-  const intVal = (id) => {
-    const raw = (byId(id).value || '').trim();
-    if (!/^-?\d+$/.test(raw)) return null;
-    return Number(raw);
+  const option = selectedTemplateOption();
+  const shape = readShapeValues();
+  const values = {
+    template: option ? option.value : null,
+    widthM: shape.widthM ?? null,
+    depthM: shape.depthM ?? null,
+    armWidthM: shape.armWidthM ?? null,
+    armDepthM: shape.armDepthM ?? null,
+    southWidthM: shape.southWidthM ?? null,
+    northWidthM: shape.northWidthM ?? null,
+    streamSlantM: shape.streamSlantM ?? null,
+    southWest: numberValue('cwb-corner-sw') ?? 0,
+    southEast: numberValue('cwb-corner-se') ?? 0,
+    northEast: numberValue('cwb-corner-ne') ?? 0,
+    northWest: numberValue('cwb-corner-nw') ?? 0,
+    laneCount: intValue('cwb-lanes'),
+    moisturePattern: byId('cwb-pattern').value,
+    uniformClass: byId('cwb-uniform').value,
+    corridorWidthM: numberValue('cwb-corridor'),
+    hollowRadiusM: numberValue('cwb-hollow'),
+    paintOverrides: builderState.overrides.slice(),
+    deerBrowsing: (document.querySelector('input[name="cwb-deer"]:checked') || {}).value || null,
+    speciesMix: ((builderOptions && builderOptions.species) || []).map((species) => ({
+      speciesId: species.value,
+      percent: numberValue('cwb-mix-' + species.value),
+    })),
+    startAgeYears: intValue('cwb-age'),
+    stockingStemsPerHectare: intValue('cwb-stocking'),
+    edgeSeedTreeCount: intValue('cwb-edge'),
+    seed: intValue('cwb-seed'),
   };
-  const mix = byId('fm-species-mix').value;
-  return {
-    generatorId: bounds ? bounds.generatorId : null,
-    generatorVersion: bounds ? bounds.generatorVersion : null,
-    presetId: null,
-    widthM: intVal('fm-width'),
-    lengthM: intVal('fm-length'),
-    laneCount: intVal('fm-lanes'),
-    startAgeYears: intVal('fm-age'),
-    stemsPerHa: intVal('fm-stems-ha'),
-    seed: intVal('fm-seed'),
-    speciesMix: mix,
-    oakPercent: mix === 'CustomSplit' ? intVal('fm-oak-pct') : 0,
-    beechPercent: mix === 'CustomSplit' ? intVal('fm-beech-pct') : 0,
-  };
+  return values;
+}
+
+function renderPatternVisibility() {
+  const pattern = byId('cwb-pattern').value;
+  const option = (builderOptions && (builderOptions.patterns || []).find((entry) => entry.value === pattern)) || null;
+  byId('cwb-uniform').closest('.field').hidden = !(option && option.showsUniformClass);
+  byId('cwb-corridor').closest('.field').hidden = !(option && option.showsCorridorWidth);
+  byId('cwb-hollow').closest('.field').hidden = !(option && option.showsHollowRadius);
 }
 
 function renderCustomVisibility() {
   const { choice } = parseChoiceValue(selectedChoice());
   byId('woodland-custom-fields').hidden = choice !== 'custom';
-  const mix = byId('fm-species-mix').value;
-  byId('fm-split-fields').hidden = choice !== 'custom' || mix !== 'CustomSplit';
+  byId('woodland-site').hidden = choice === 'custom';
   byId('woodland-confirm-box').hidden = true;
   pendingCreate = null;
   renderSiteControls();
@@ -68,20 +155,18 @@ function renderCustomVisibility() {
   nearby.disabled = !jay;
   if (!jay) nearby.checked = false;
   byId('woodland-nearby-choice').hidden = !nearby.checked;
+  renderPatternVisibility();
 }
 
-// Scots pine & site moisture (Part 2): the whole-woodland class picker. Labels, the default and the bog caution text come
-// from Core (GET api/multi/woodland/options); the dialog only shows them. Presets with their own site lock the picker.
+// The whole-woodland class picker is for presets and the legacy rectangle. A custom woodland carries its own 2.5 m grid.
 function siteLock() {
   const opts = state.woodlandOptions;
   const { choice, presetId } = parseChoiceValue(selectedChoice());
+  if (choice === 'custom') return 'Custom woodlands use their own painted 2.5 m moisture grid.';
   if (choice === 'ma-1' || choice === 'ma-1-mixed') return 'Built-in stands keep NeutralLegacy (frozen Save v2 has no moisture class).';
   if (choice === 'preset') {
     const preset = opts && (opts.presets || []).find((p) => p.presetId === presetId);
     if (preset && preset.siteFixed) return 'Site fixed by this preset: ' + preset.siteLabel + '.';
-  }
-  if (choice === 'custom' && byId('fm-species-mix').value === 'ScotsPineSitkaTwoZone') {
-    return 'This species mix uses the two-zone site (Dry Ridge & Moist Slope); no whole-woodland class applies.';
   }
   return null;
 }
@@ -105,6 +190,7 @@ function renderSiteControls() {
 }
 
 function selectedSiteMoisture() {
+  if (parseChoiceValue(selectedChoice()).choice === 'custom') return null;
   const select = byId('woodland-site-moisture');
   return select && !select.disabled && select.value ? select.value : null;
 }
@@ -132,6 +218,27 @@ function renderPreviewBox(preview, refusal, builtIn) {
     box.replaceChildren(el('p', { class: 'small-note' }, 'Requesting server preview…'));
     return;
   }
+
+  if (preview.cells) {
+    box.className = 'woodland-preview ok';
+    box.replaceChildren(
+      el('p', { class: 'woodland-preview-title' },
+        fixed(preview.totalAreaHa, 2) + ' ha · ' + preview.laneCount + ' lanes · ' +
+        preview.livingStems + ' living stems · ' + preview.cellCount + ' ground cells'),
+      el('p', { class: 'small-note' },
+        'Planted ' + preview.plantedStems + ' · edge seed ' + preview.edgeSeedTrees +
+        ' · cap ' + preview.livingTreeCap + (preview.nearSafetyCap ? ' — near the living-tree cap' : '')),
+      el('p', { class: 'small-note' }, 'Site: ' + preview.siteLabel + ' · Deer: ' + preview.deerLabel),
+      el('p', { class: 'small-note' },
+        preview.habitatCaution
+          ? 'Habitat protection caution: ' + preview.cautionCellCount + ' painted or patterned bog cells. Trees surviving there never implies planting approval.'
+          : 'No bog caution in this moisture grid.'),
+      el('p', { class: 'small-note' }, preview.deerNote),
+      el('p', { class: 'small-note' }, preview.disclosure));
+    drawBuilderMap(preview);
+    return;
+  }
+
   box.className = 'woodland-preview ok';
   const laneBits = (preview.lanes || []).map((l) =>
     l.label + ': ' + l.totalStems + ' (' + l.sitkaCount + ' S' +
@@ -154,6 +261,66 @@ function renderPreviewBox(preview, refusal, builtIn) {
     el('p', { class: 'small-note' }, preview.disclosure));
 }
 
+function drawBuilderMap(preview) {
+  const map = byId('cwb-preview-map');
+  if (!map) return;
+  const b = preview.bounds || { minX: 0, minZ: 0, maxX: 1, maxZ: 1 };
+  const pad = Math.max(1, Math.max(b.maxX - b.minX, b.maxZ - b.minZ) * 0.04);
+  map.setAttribute('viewBox',
+    (b.minX - pad) + ' ' + (b.minZ - pad) + ' ' + (b.maxX - b.minX + 2 * pad) + ' ' + (b.maxZ - b.minZ + 2 * pad));
+  const ns = 'http://www.w3.org/2000/svg';
+  const make = (name, attrs, text) => {
+    const node = document.createElementNS(ns, name);
+    for (const [key, value] of Object.entries(attrs || {})) if (value !== undefined && value !== null) node.setAttribute(key, String(value));
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const yOf = (z) => b.maxZ - z;
+  const nodes = [];
+  nodes.push(make('rect', {
+    class: 'cwb-grassland', x: b.minX - pad, y: b.minZ - pad,
+    width: b.maxX - b.minX + 2 * pad, height: b.maxZ - b.minZ + 2 * pad,
+  }));
+  const lanePoints = [];
+  (preview.lanes || []).forEach((lane, index) => {
+    const points = (lane.polygon || []).map((p) => p.xm + ',' + yOf(p.zm)).join(' ');
+    lanePoints.push(points);
+    nodes.push(make('polygon', {
+      class: 'cwb-lane' + (index % 2 === 1 ? ' cwb-lane-alt' : '') + (lane.areaId === 'MA-A' ? ' active' : ''),
+      points,
+    }));
+  });
+  for (const cell of preview.cells || []) {
+    nodes.push(make('rect', {
+      class: 'cwb-cell cwb-cell-' + cell.moistureClass,
+      x: cell.xm,
+      y: yOf(cell.zm + cell.sizeM),
+      width: cell.sizeM,
+      height: cell.sizeM,
+      'data-cell-x': cell.cellX,
+      'data-cell-z': cell.cellZ,
+    }));
+  }
+  // Lane outlines last, so the 2.5 m cells never hide the clipped lane boundaries.
+  for (const points of lanePoints) nodes.push(make('polygon', { class: 'cwb-lane-outline', points }));
+  map.replaceChildren(...nodes);
+}
+
+function onBuilderMapClick(event) {
+  if (!byId('cwb-paint-on').checked) return;
+  const target = event.target;
+  if (!target || !target.getAttribute) return;
+  const cellX = target.getAttribute('data-cell-x');
+  const cellZ = target.getAttribute('data-cell-z');
+  if (cellX === null || cellZ === null) return;
+  const x = Number(cellX);
+  const z = Number(cellZ);
+  const index = builderState.overrides.findIndex((entry) => entry.cellX === x && entry.cellZ === z);
+  if (index >= 0) builderState.overrides.splice(index, 1);
+  else builderState.overrides.push({ cellX: x, cellZ: z, moisture: byId('cwb-paint-class').value });
+  onWoodlandFieldChanged();
+}
+
 export async function requestWoodlandPreview() {
   const opts = state.woodlandOptions;
   if (!opts) return;
@@ -164,21 +331,21 @@ export async function requestWoodlandPreview() {
     byId('woodland-create').disabled = false;
     return;
   }
-  let recipe = null;
-  if (choice === 'preset') {
-    const preset = (opts.presets || []).find((p) => p.presetId === presetId);
-    if (preset) recipe = preset.recipe;
-  } else {
-    recipe = readCustomRecipeInput();
-  }
-  if (!recipe) return;
 
   const seq = ++previewSeq;
   renderPreviewBox(null, null, null);
-  const outcome = await jsonCall('api/multi/woodland/preview', 'POST', { recipe });
+  let outcome;
+  if (choice === 'custom') {
+    outcome = await jsonCall('api/multi/woodland/preview', 'POST', { builder: readCustomRecipeInput() });
+  } else {
+    const preset = (opts.presets || []).find((p) => p.presetId === presetId);
+    if (!preset) return;
+    outcome = await jsonCall('api/multi/woodland/preview', 'POST', { recipe: preset.recipe });
+  }
   if (seq !== previewSeq) return;
-  if (outcome.kind === 'ok' && outcome.payload && outcome.payload.valid && outcome.payload.preview) {
-    renderPreviewBox(outcome.payload.preview, null, null);
+  if (outcome.kind === 'ok' && outcome.payload && outcome.payload.valid &&
+      (outcome.payload.preview || outcome.payload.custom)) {
+    renderPreviewBox(outcome.payload.custom || outcome.payload.preview, null, null);
     byId('woodland-create').disabled = false;
   } else {
     const notice = noticeOf(outcome);
@@ -188,6 +355,7 @@ export async function requestWoodlandPreview() {
 }
 
 export function onWoodlandFieldChanged() {
+  builderState.shapeValues = Object.assign({}, builderState.shapeValues, readShapeValues());
   renderCustomVisibility();
   if (previewTimer) window.clearTimeout(previewTimer);
   previewTimer = window.setTimeout(() => {
@@ -196,58 +364,119 @@ export function onWoodlandFieldChanged() {
   }, 150);
 }
 
+function addRadio(rows, value, title, sub, checked, name) {
+  const id = name + '-' + value.replace(/[^a-z0-9]+/gi, '-');
+  const input = el('input', { type: 'radio', name, id, value });
+  if (checked) input.checked = true;
+  input.addEventListener('change', onWoodlandFieldChanged);
+  rows.push(el('label', { class: 'woodland-choice', for: id },
+    input,
+    el('span', { class: 'woodland-choice-text' },
+      el('strong', null, title),
+      el('span', { class: 'small-note' }, sub))));
+}
+
+function populateBuilderUi(builder) {
+  builderOptions = builder;
+  if (!builder) return;
+
+  const templates = byId('cwb-template');
+  templates.replaceChildren(...(builder.templates || []).map((option) => el('option', { value: option.value }, option.label)));
+  templates.onchange = () => {
+    builderState.shapeValues = Object.assign({}, builderState.shapeValues, readShapeValues());
+    renderShapeFields();
+    onWoodlandFieldChanged();
+  };
+
+  const patterns = byId('cwb-pattern');
+  patterns.replaceChildren(...(builder.patterns || []).map((option) => el('option', { value: option.value }, option.label)));
+  patterns.onchange = () => { renderPatternVisibility(); onWoodlandFieldChanged(); };
+
+  const classes = builder.moistureClasses || [];
+  byId('cwb-uniform').replaceChildren(...classes.map((option) => el('option', { value: option.value }, option.label)));
+  byId('cwb-paint-class').replaceChildren(...classes.map((option) => el('option', { value: option.value }, option.label)));
+
+  const deerRows = [];
+  for (const preset of builder.deerPresets || []) {
+    addRadio(deerRows, preset.value, preset.label, preset.description, preset.value === 'Standard', 'cwb-deer');
+  }
+  byId('cwb-deer').replaceChildren(...deerRows);
+  byId('cwb-deer-note').textContent = builder.deerNote || '';
+
+  const mixHost = byId('cwb-mix');
+  mixHost.replaceChildren(...(builder.species || []).map((species) => {
+    const input = el('input', { type: 'number', min: '0', max: '100', step: '1', id: 'cwb-mix-' + species.value });
+    input.addEventListener('input', onWoodlandFieldChanged);
+    return el('div', { class: 'field' }, el('label', { for: 'cwb-mix-' + species.value }, species.label + ' (%)'), input);
+  }));
+
+  const defaults = builder.defaultRecipe || {};
+  byId('cwb-bounds-hint').textContent =
+    'Core bounds: ' + builder.minSideM + '–' + builder.maxSideM + ' m sides, lanes ' + builder.minLaneCount +
+    '–' + builder.maxLaneCount + ', age ' + builder.minStartAgeYears + '–' + builder.maxStartAgeYears +
+    ' yr, stocking ' + builder.minStemsPerHa + '–' + builder.maxStemsPerHa + ' trees/ha, living-tree cap ' +
+    builder.livingTreeCap + '. ' + (builder.capNote || '');
+  byId('cwb-lanes').min = String(builder.minLaneCount);
+  byId('cwb-lanes').max = String(builder.maxLaneCount);
+  byId('cwb-age').min = String(builder.minStartAgeYears);
+  byId('cwb-age').max = String(builder.maxStartAgeYears);
+  byId('cwb-stocking').min = String(builder.minStemsPerHa);
+  byId('cwb-stocking').max = String(builder.maxStemsPerHa);
+  byId('cwb-edge').min = '0';
+  byId('cwb-edge').max = String(builder.maxEdgeSeedTrees);
+  byId('cwb-corridor').min = '2';
+  byId('cwb-hollow').min = '2';
+  byId('cwb-paint-note').textContent = builder.paintNote || '';
+
+  setValue('cwb-lanes', defaults.laneCount);
+  setValue('cwb-age', defaults.startAgeYears);
+  setValue('cwb-stocking', defaults.stockingStemsPerHectare);
+  setValue('cwb-edge', defaults.edgeSeedTreeCount);
+  setValue('cwb-seed', defaults.seed);
+  setValue('cwb-corner-sw', defaults.southWest);
+  setValue('cwb-corner-se', defaults.southEast);
+  setValue('cwb-corner-ne', defaults.northEast);
+  setValue('cwb-corner-nw', defaults.northWest);
+  setValue('cwb-corridor', defaults.corridorWidthM || builder.defaultCorridorWidthM);
+  setValue('cwb-hollow', defaults.hollowRadiusM || builder.defaultHollowRadiusM);
+
+  if (defaults.template) templates.value = defaults.template;
+  if (defaults.moisturePattern) patterns.value = defaults.moisturePattern;
+  if (defaults.uniformClass) byId('cwb-uniform').value = defaults.uniformClass;
+  for (const species of builder.species || []) {
+    const entry = (defaults.speciesMix || []).find((item) => item.speciesId === species.value);
+    if (entry) setValue('cwb-mix-' + species.value, entry.percent);
+  }
+
+  builderState.overrides = (defaults.paintOverrides || []).map((entry) => ({
+    cellX: entry.cellX, cellZ: entry.cellZ, moisture: entry.moisture,
+  }));
+  builderState.shapeValues = {
+    widthM: defaults.widthM, depthM: defaults.depthM, armWidthM: defaults.armWidthM, armDepthM: defaults.armDepthM,
+    southWidthM: defaults.southWidthM, northWidthM: defaults.northWidthM, streamSlantM: defaults.streamSlantM,
+  };
+  renderShapeFields();
+  renderPatternVisibility();
+  byId('cwb-preview-map').onclick = onBuilderMapClick;
+}
+
 function populateOptionsUi(opts) {
   state.woodlandOptions = opts;
   const list = byId('woodland-choices');
   const rows = [];
-  const addRadio = (value, title, sub, checked) => {
-    const id = 'wc-' + value.replace(/[^a-z0-9]+/gi, '-');
-    const input = el('input', { type: 'radio', name: 'woodland-choice', id, value });
-    if (checked) input.checked = true;
-    rows.push(el('label', { class: 'woodland-choice', for: id },
-      input,
-      el('span', { class: 'woodland-choice-text' },
-        el('strong', null, title),
-        el('span', { class: 'small-note' }, sub))));
-  };
 
   for (const preset of (opts.presets || [])) {
-    addRadio('preset:' + preset.presetId, preset.title,
+    addRadio(rows, 'preset:' + preset.presetId, preset.title,
       preset.totalStems + ' stems · ' + preset.cellCount + ' cells · ' + preset.experimentId,
-      preset.presetId === 'fm-064-sitka-edge-broadleaves-v1');
+      preset.presetId === 'fm-064-sitka-edge-broadleaves-v1', 'woodland-choice');
   }
   for (const b of (opts.builtIns || [])) {
-    addRadio(b.key, b.title, b.badge, false);
+    addRadio(rows, b.key, b.title, b.badge, false, 'woodland-choice');
   }
-  addRadio('custom', 'Custom rectangle', 'Configure dimensions, lanes, age, stocking, seed and species mix (validated by Core)', false);
+  addRadio(rows, 'custom', 'Custom woodland',
+    'Choose an Irish field shape, lanes, moisture pattern and paint, deer browsing, and a six-species mix (validated by Core)',
+    false, 'woodland-choice');
   list.replaceChildren(...rows);
-
-  // Populate display-only bounds from Core (D-020: zero hardcoded forestry bounds in JS).
-  const b = opts.bounds;
-  if (b) {
-    const setAttr = (id, min, max, fallback) => {
-      const inp = byId(id);
-      if (!inp) return;
-      inp.min = String(min);
-      inp.max = String(max);
-      if (!inp.value && fallback !== undefined) inp.value = String(fallback);
-    };
-    const defaultRecipe = (opts.presets && opts.presets[0] && opts.presets[0].recipe) || null;
-    setAttr('fm-width', b.minWidthM, b.maxWidthM, defaultRecipe ? defaultRecipe.widthM : undefined);
-    setAttr('fm-length', b.minLengthM, b.maxLengthM, defaultRecipe ? defaultRecipe.lengthM : undefined);
-    setAttr('fm-lanes', b.minLaneCount, b.maxLaneCount, defaultRecipe ? defaultRecipe.laneCount : undefined);
-    setAttr('fm-age', b.minStartAgeYears, b.maxStartAgeYears, defaultRecipe ? defaultRecipe.startAgeYears : undefined);
-    setAttr('fm-stems-ha', b.minStemsPerHa, b.maxStemsPerHa, defaultRecipe ? defaultRecipe.stemsPerHa : undefined);
-    if (!byId('fm-seed').value && defaultRecipe) byId('fm-seed').value = String(defaultRecipe.seed);
-    byId('fm-bounds-hint').textContent =
-      'Core bounds: width/length ' + b.minWidthM + '–' + b.maxWidthM + ' m, lanes ' + b.minLaneCount + '–' + b.maxLaneCount +
-      ', age ' + b.minStartAgeYears + '–' + b.maxStartAgeYears + ' yr, stocking ' + b.minStemsPerHa + '–' + b.maxStemsPerHa +
-      ' trees/ha, hard cap ' + b.maxLivingStems + ' living stems.';
-    const sel = byId('fm-species-mix');
-    const prev = sel.value;
-    sel.replaceChildren(...(b.speciesMixes || []).map((opt) => el('option', { value: opt.value }, opt.label)));
-    if (prev && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
-  }
 
   const site = byId('woodland-site-moisture');
   if (site) {
@@ -256,11 +485,13 @@ function populateOptionsUi(opts) {
     const def = options.find((o) => o.isDefault);
     if (def) site.value = def.value;
   }
+
+  populateBuilderUi(opts.builder);
+
   byId('woodland-jay').checked = false;
   byId('woodland-nearby-oak').checked = false;
   byId('woodland-nearby-edge').value = '3';
   byId('woodland-storm').checked = false;
-  // Standing deadwood & gradual decay is an opt-in for each new woodland: always Off when the dialog opens.
   byId('woodland-standing-deadwood').checked = false;
   byId('woodland-economy').checked = Boolean(opts.current && opts.current.economyEnabled);
   state.hasUnsavedProgress = Boolean(opts.current && opts.current.hasUnsavedProgress);
@@ -285,12 +516,13 @@ export async function openWoodlandDialog() {
 
 async function submitNewWoodland(confirmDiscardUnsaved) {
   if (!state.view || state.busy) return;
-  const { choice, presetId } = parseChoiceValue(selectedChoice());
+  const { choice } = parseChoiceValue(selectedChoice());
   const body = {
     fence: currentFence(),
     choice,
-    presetId,
-    recipe: choice === 'custom' ? readCustomRecipeInput() : null,
+    presetId: choice === 'preset' ? parseChoiceValue(selectedChoice()).presetId : null,
+    recipe: null,
+    builder: choice === 'custom' ? readCustomRecipeInput() : null,
     economyEnabled: Boolean(byId('woodland-economy').checked),
     confirmDiscardUnsaved: Boolean(confirmDiscardUnsaved),
   };

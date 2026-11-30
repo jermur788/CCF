@@ -101,7 +101,8 @@ internal sealed partial class PlayerApi
             ForestMakerBounds.Disclosure,
             currentDto,
             siteMoistureOptions,
-            SiteMoistureLabels.Evidence));
+            SiteMoistureLabels.Evidence,
+            CustomBuilderOptions()));
     }
 
     // POST api/multi/woodland/preview — pure read-only Core validation & generation preview. Zero JS math, zero state mutation.
@@ -111,7 +112,18 @@ internal sealed partial class PlayerApi
         if (request is null) return;
         try
         {
-            var recipe = BuildRecipeFromInput(request.Recipe!, forceCustomPresetNull: false);
+            if (request.Builder is not null)
+            {
+                var builderRecipe = BuildRecipeFromBuilder(request.Builder);
+                await WriteJsonAsync(context, StatusCodes.Status200OK,
+                    new MultiWoodlandPreviewPayload(true, null, null, BuildCustomPreview(builderRecipe)));
+                return;
+            }
+
+            if (request.Recipe is null)
+                throw new P1Refusal("ForestMakerRecipeRequired", "a preview needs a preset recipe or a custom builder recipe");
+
+            var recipe = BuildRecipeFromInput(request.Recipe, forceCustomPresetNull: false);
             var generated = ForestMakerGenerator.Generate(recipe);
             var lanes = generated.Lanes.Select(l => new MultiWoodlandPreviewLaneDto(
                 l.AreaId, l.Label, l.AreaHa, l.TotalStems, l.SitkaCount, l.OakCount, l.BeechCount, l.ScotsPineCount, l.BirchCount,
@@ -198,7 +210,10 @@ internal sealed partial class PlayerApi
                         WithNaturalOptions(ForestMakerPresets.ByPresetId(request.PresetId ?? "")),
                         request.EconomyEnabled, site, deadwood),
                     "custom" => MultiSessionHost.BuildForestMaker(
-                        WithNaturalOptions(BuildRecipeFromInput(request.Recipe ?? throw new P1Refusal("ForestMakerRecipeRequired", "custom woodland requires a recipe"), forceCustomPresetNull: true)),
+                        WithNaturalOptions(request.Builder is not null
+                            ? BuildRecipeFromBuilder(request.Builder)
+                            : BuildRecipeFromInput(request.Recipe ?? throw new P1Refusal("ForestMakerRecipeRequired",
+                                "custom woodland requires a recipe or builder values"), forceCustomPresetNull: true)),
                         request.EconomyEnabled, site, deadwood),
                     _ => throw new P1Refusal("WoodlandChoiceInvalid", "unsupported woodland choice: " + choice),
                 };
@@ -310,13 +325,14 @@ internal sealed partial class PlayerApi
         int BeechPercent,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JayWindstormsOptions? JayWindstorms);
 
-    private sealed record MultiWoodlandPreviewRequest(MultiWoodlandRecipeInput? Recipe);
+    private sealed record MultiWoodlandPreviewRequest(MultiWoodlandRecipeInput? Recipe, MultiCustomWoodlandInput? Builder);
 
     private sealed record MultiWoodlandNewRequest(
         MultiAreaFence? Fence,
         string? Choice,
         string? PresetId,
         MultiWoodlandRecipeInput? Recipe,
+        MultiCustomWoodlandInput? Builder,
         bool EconomyEnabled,
         bool ConfirmDiscardUnsaved,
         string? SiteMoisture = null,
@@ -378,7 +394,8 @@ internal sealed partial class PlayerApi
         string Disclosure,
         MultiWoodlandCurrentDto Current,
         IReadOnlyList<MultiWoodlandSiteMoistureOptionDto> SiteMoistureOptions,
-        string SiteMoistureEvidence);
+        string SiteMoistureEvidence,
+        MultiCustomBuilderOptionsDto Builder);
 
     private sealed record MultiWoodlandPreviewLaneDto(
         string AreaId,
@@ -416,7 +433,8 @@ internal sealed partial class PlayerApi
     private sealed record MultiWoodlandPreviewPayload(
         bool Valid,
         MultiWoodlandPreviewDto? Preview,
-        Notice? Refusal);
+        Notice? Refusal,
+        MultiCustomWoodlandPreviewDto? Custom = null);
 
     private sealed record MultiWoodlandNewPayload(
         object View,

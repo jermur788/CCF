@@ -1,10 +1,10 @@
 # Full Custom Woodland Builder V1 Requirements Checklist
 
 - **Spec ID** `SPEC-multi-2d-custom-woodland-builder-v1`
-- **Spec status** APPROVED / IMPLEMENTING (Part 1)
+- **Spec status** APPROVED / IMPLEMENTING (Part 2)
 - **Checklist owner** Overall Manager
-- **Implementation under test** `feat/multi-2d-custom-woodland-builder-engine-v1`, Part 1 only
-- **Date** 2026-11-28
+- **Implementation under test** `feat/multi-2d-custom-woodland-builder-ui-v3-v1`, Part 2
+- **Date** 2026-11-30
 
 ## Part 1 worker evidence
 
@@ -31,11 +31,23 @@
 | D-059 | Evidence classes and calibration parameters documented, no invented Irish empirical claims | Spec evidence table and public evidence tags |
 | Save and write-back | Part 1 is a pure computation API with no save impact | Source and file-fence inspection |
 
+## Part 2 worker evidence
+
+| Requirement | Acceptance check | Evidence |
+| --- | --- | --- |
+| FR-9 | Builder UI, server options and preview; no JS forestry/geometry values | Headless builder + D-020 source check |
+| FR-10 | Non-convex clipped lanes and empty lanes reach the ordinary engine | CWB-P2-01/05 |
+| FR-11 | Clipped lanes, 2.5 m cells, minimap, open grassland at both viewports | Headless created-map checks, screenshots |
+| FR-12 | Custom v3 round-trip, prior v3 compatibility, v2 untouched, tamper refusal | CWB-P2-02/03/04, restart-load |
+| FR-13 | Table tie-break, tight-corner spacing, defensive paint copy, exact cap boundary | MIX-05, GEN-07, MOIST-10, CAP-03 |
+| FR-14 | 1920x1080 and 1280x720 zero horizontal scroll; clean live copy | Headless layout and copy checks |
+| FR-15 | 2,500 warning / 3,000 cap, absolute paint indices, edge trees excluded from stems/ha | CWB-P2-01/02, preview copy |
+| Save and write-back | Custom payload is in `genesisRecipe`; no Version 2 edit | Save suite and CWB-P2-02 |
+
 ## Remaining acceptance
 
-- [ ] Independent reviewer checks Part 1 conformance, calibration wording, determinism and the file fence against the final feature commit.
-- [ ] Part 2 AC-9 is **QUEUED** behind the Milestones 2–5 Part 2 wiring wave.
-- [ ] The coordinator creates `review/multi-2d-custom-woodland-builder-engine-v1` after review; this worker does not.
+- [ ] Independent reviewer checks Part 1 and Part 2 conformance, calibration wording, determinism, v2/v3 compatibility and the file fence against the final feature commit.
+- [ ] The coordinator creates `review/multi-2d-custom-woodland-builder-ui-v3-v1` after review; this worker does not merge.
 - [ ] `2D_Simulator_Strategic_Roadmap.md` v1.23 GitHub sync is **not** part of this branch and must be bundled into a single-integrator combine by its own owner.
 
 ## Verdict

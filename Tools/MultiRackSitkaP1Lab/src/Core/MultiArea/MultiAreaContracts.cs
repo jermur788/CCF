@@ -73,12 +73,24 @@ internal sealed record MultiAreaAnnualResult(int YearBefore, int YearAfter, IRea
 internal sealed record MultiAreaVertex(double XM, double ZM);
 
 /// <summary>
+/// One authoritative 2.5 m custom-builder moisture cell in experiment metres: its south-west corner and the class the
+/// server resolved. The page draws the rectangle and colour; it computes no class, geometry or area.
+/// </summary>
+internal sealed record MultiAreaMoistureCell(double XM, double ZM, double SizeM, string MoistureClass,
+    int CellX = 0, int CellZ = 0);
+
+/// <summary>
 /// One area in a view: its fixed identity and geometry, and its committed current roster and Crop marks. The map extent
 /// is a square around the polygon in the same units and orientation as the single-area map (U east, V south).
 /// </summary>
 internal sealed record MultiAreaAreaView(string AreaId, string Label, string StockingNote, string Site, int SimulationSeed,
     float AreaHa, string AreaM2Exact, IReadOnlyList<MultiAreaVertex> Polygon, PlayerMapExtent Extent,
-    IReadOnlyList<AnnualTree> Trees, AnnualStand Stand, IReadOnlyList<string> CropTreeIds);
+    IReadOnlyList<AnnualTree> Trees, AnnualStand Stand, IReadOnlyList<string> CropTreeIds)
+{
+    /// <summary>Custom-builder 2.5 m cells of this lane; null (and omitted) on every other woodland.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<MultiAreaMoistureCell>? MoistureCells { get; init; }
+}
 
 /// <summary>The fixed provenance of the experiment, shown on the page.</summary>
 internal sealed record MultiAreaExperimentInfo(string ExperimentId, string Format, int SchemaVersion, string Domain,

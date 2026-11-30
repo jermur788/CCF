@@ -40,7 +40,7 @@ internal static class Phase2Planting
     /// </remarks>
     public static void RequireValidBatch(IReadOnlyList<MultiAreaPlantingOrder> orders, Func<string, IReadOnlyList<MultiAreaVertex>> polygonOf,
         IReadOnlyList<AnnualTree> livingAdults, MultiAreaPhase2State state, Func<float, float, (int Area, int Cell)?> locate, int installYear,
-        bool allowScotsPine = false, bool allowBirchAlder = false)
+        bool allowScotsPine = false, bool allowBirchAlder = false, bool? customLanes = null)
     {
         var sorted = orders.OrderBy(order => order.OrderId, StringComparer.Ordinal).ToArray();
         var ids = new HashSet<string>(StringComparer.Ordinal);
@@ -55,7 +55,7 @@ internal static class Phase2Planting
             if (!float.IsFinite(order.XM) || !float.IsFinite(order.ZM))
                 throw new P1Refusal("Phase2CoordinatesInvalid", "planting coordinates must be finite metres");
             var polygon = polygonOf(order.AreaId);
-            if (!Stage5Promotion.StrictlyInside(polygon, order.XM, order.ZM))
+            if (!Stage5Promotion.StrictlyInside(polygon, order.XM, order.ZM, customLanes, order.AreaId))
                 throw new P1Refusal("Phase2PointOutsideArea", "the point of " + order.OrderId + " is not strictly inside " + order.AreaId);
             if (locate(order.XM, order.ZM) is null)
                 throw new P1Refusal("Phase2PointWithoutGroundCell",

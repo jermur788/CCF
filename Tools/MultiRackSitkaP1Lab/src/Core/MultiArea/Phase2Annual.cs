@@ -430,7 +430,7 @@ internal static class Phase2Annual
             if (!existingIds.Add(treeId))
                 throw new P1Refusal("Stage5TreeIdNotUnique", "a promoted tree ID already exists: " + treeId);
             var (x, z, fallback) = Stage5Promotion.Place(input.Polygon, cell.CentreXM, cell.CentreZM, cellM, input.AreaId,
-                cell.Column, cell.Row, yearAfter, input.SimulationSeed);
+                cell.Column, cell.Row, yearAfter, input.SimulationSeed, input.CustomLane);
             var (tree, ci) = SlotSpecies(winner.Slot) is { } broadleaf
                 ? NewBroadleafAdult(broadleaf, treeId, x, z, Math.Max(1, yearAfter - band.EstablishYear), band.Height, woodland)
                 : Stage5Promotion.NewAdult(treeId, x, z, yearAfter, band.EstablishYear, band.Height, woodland);
@@ -627,7 +627,7 @@ internal static class Phase2Annual
     internal static IReadOnlyDictionary<string, IReadOnlyList<CanopyLightCell>> ModelLight(IReadOnlyList<Stage5AreaInput> areas, double gridCellM)
     {
         var canopyAreas = areas.Select(area => new CanopyArea(area.AreaId,
-            Array.AsReadOnly(area.Polygon.Select(v => new CanopyVertex(v.XM, v.ZM)).ToArray()), area.AreaHa, area.Trees)).ToArray();
+            SimpleLanePolygon.ToCanopy(area.Polygon), area.AreaHa, area.Trees) { CustomLane = area.CustomLane }).ToArray();
         var fields = CanopyLightEvaluator.LightFields(canopyAreas, gridCellM);
         return areas.Select((area, i) => (area.AreaId, fields[i].Cells))
             .ToDictionary(pair => pair.AreaId, pair => pair.Cells, StringComparer.Ordinal);

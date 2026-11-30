@@ -77,6 +77,18 @@ internal sealed record MultiAreaExperiment(string ExperimentId, string Generator
     /// <summary>Optional UI badge override for non-MA-1 stands (never written to canonical manifest bytes); null keeps existing badge selection.</summary>
     internal string? BadgeOverride { get; init; }
 
+    /// <summary>
+    /// A custom woodland's clipped lanes are simple, not necessarily convex. Only the custom builder sets this, so every
+    /// existing convex fixture keeps its exact original validation and manifest.
+    /// </summary>
+    internal bool AllowSimplePolygons { get; init; }
+
+    /// <summary>
+    /// A custom woodland may start a lane with no living stem at a low stocking. Only the custom builder sets this; the
+    /// annual engine already carries an empty area forward unchanged.
+    /// </summary>
+    internal bool AllowEmptyAreas { get; init; }
+
     private static readonly Regex SafeId = new("^[A-Za-z0-9_-]{1,64}$", RegexOptions.CultureInvariant);
     private static readonly Regex AreaIdPattern = new("^MA-[A-Z0-9]{1,16}$", RegexOptions.CultureInvariant);
 
@@ -101,9 +113,15 @@ internal sealed record MultiAreaExperiment(string ExperimentId, string Generator
             Expect(previousArea is null || string.CompareOrdinal(previousArea, area.AreaId) < 0, "AreaIdOrder",
                 "area IDs must be unique and in ordinal order");
             previousArea = area.AreaId;
-            MultiAreaGeometry.RequireStrictlyConvexCounterClockwise(area.PolygonMm, area.AreaId + " polygon");
+            if (AllowSimplePolygons)
+                MultiAreaGeometry.RequireSimpleCounterClockwise(area.PolygonMm, area.AreaId + " polygon");
+            else
+                MultiAreaGeometry.RequireStrictlyConvexCounterClockwise(area.PolygonMm, area.AreaId + " polygon");
             Expect(seeds.Add(area.SimulationSeed), "SeedNotUnique", "every area needs its own simulation seed");
-            Expect(area.Trees is { Count: >= 1 }, "AreaEmpty", "every area starts with at least one living tree");
+            if (!AllowEmptyAreas)
+                Expect(area.Trees is { Count: >= 1 }, "AreaEmpty", "every area starts with at least one living tree");
+            else
+                Expect(area.Trees is not null, "AreaEmpty", "an area must carry a tree list, which may be empty");
 
             string? previousTree = null;
             var positions = new HashSet<(long, long)>();
@@ -119,7 +137,9 @@ internal sealed record MultiAreaExperiment(string ExperimentId, string Generator
                 previousTree = tree.TreeId;
                 Expect(allIds.Add(tree.TreeId), "TreeIdNotUnique", "tree IDs are unique across the experiment: " + tree.TreeId);
                 Expect(foldedIds.Add(tree.TreeId), "TreeIdCaseCollision", "two tree IDs differ only by letter case: " + tree.TreeId);
-                Expect(MultiAreaGeometry.StrictlyInside(area.PolygonMm, new MillimetrePoint(tree.XMm, tree.YMm)),
+                Expect(AllowSimplePolygons
+                        ? MultiAreaGeometry.StrictlyInsideSimple(area.PolygonMm, new MillimetrePoint(tree.XMm, tree.YMm))
+                        : MultiAreaGeometry.StrictlyInside(area.PolygonMm, new MillimetrePoint(tree.XMm, tree.YMm)),
                     "TreeOutsideArea", "a tree must lie strictly inside its own area polygon: " + tree.TreeId);
                 Expect(positions.Add((tree.XMm, tree.YMm)), "DuplicatePosition", "two trees share one position: " + tree.TreeId);
                 Expect(tree.AgeYears is >= 1 and <= (int)DerivedManifest.MaxAgeYears, "AgeInvalid", "age outside 1..10000: " + tree.TreeId);
@@ -131,9 +151,16 @@ internal sealed record MultiAreaExperiment(string ExperimentId, string Generator
         }
 
         for (int i = 0; i < Areas!.Count; i++)
-        for (int j = i + 1; j < Areas.Count; j++)
-            Expect(!MultiAreaGeometry.Overlap(Areas[i].PolygonMm, Areas[j].PolygonMm), "AreasOverlap",
-                Areas[i].AreaId + " and " + Areas[j].AreaId + " overlap; areas may touch but never share ground");
+        {
+            for (int j = i + 1; j < Areas.Count; j++)
+            {
+                bool overlap = AllowSimplePolygons
+                    ? MultiAreaGeometry.OverlapSimple(Areas[i].PolygonMm, Areas[j].PolygonMm)
+                    : MultiAreaGeometry.Overlap(Areas[i].PolygonMm, Areas[j].PolygonMm);
+                Expect(!overlap, "AreasOverlap",
+                    Areas[i].AreaId + " and " + Areas[j].AreaId + " overlap; areas may touch but never share ground");
+            }
+        }
     }
 
     /// <summary>The engine's starting roster for one area: exact integer values converted by the P1 conversion rules.</summary>

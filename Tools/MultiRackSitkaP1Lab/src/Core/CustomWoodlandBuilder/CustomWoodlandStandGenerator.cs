@@ -346,16 +346,32 @@ public static class CustomWoodlandStandGenerator
         for (int i = 0; i < order.Length; i++)
             order[i] = i;
 
+        // Ties follow the six-species table order, not the order the caller happened to list the mix in. The table is
+        // the accepted species authority, so two mixes with the same weights allocate the same integer counts.
         Array.Sort(order, (a, b) =>
         {
             int byRemainder = remainders[b].CompareTo(remainders[a]);
-            return byRemainder != 0 ? byRemainder : a.CompareTo(b);
+            if (byRemainder != 0)
+                return byRemainder;
+
+            int byTableOrder = SpeciesTableRank(mix[a].SpeciesId).CompareTo(SpeciesTableRank(mix[b].SpeciesId));
+            return byTableOrder != 0 ? byTableOrder : a.CompareTo(b);
         });
 
         for (int i = 0; i < remaining; i++)
             counts[order[i % order.Length]]++;
 
         return counts;
+    }
+
+    /// <summary>The accepted table position of a species id; an unknown id sorts last (it is refused by validation).</summary>
+    private static int SpeciesTableRank(string speciesId)
+    {
+        for (int i = 0; i < SpeciesMoistureTable.SpeciesIds.Count; i++)
+            if (string.Equals(SpeciesMoistureTable.SpeciesIds[i], speciesId, StringComparison.Ordinal))
+                return i;
+
+        return int.MaxValue;
     }
 
     private static void Shuffle(List<string> values, ulong seed, ulong salt)

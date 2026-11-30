@@ -12,7 +12,14 @@ namespace SitkaP1.Core;
 public sealed record CanopyVertex(double XM, double ZM);
 
 /// <summary>One area to evaluate: its strictly convex counter-clockwise polygon, engine hectares and its own trees (any state).</summary>
-public sealed record CanopyArea(string AreaId, IReadOnlyList<CanopyVertex> Polygon, float AreaHa, IReadOnlyList<AnnualTree> Trees);
+public sealed record CanopyArea(string AreaId, IReadOnlyList<CanopyVertex> Polygon, float AreaHa, IReadOnlyList<AnnualTree> Trees)
+{
+    /// <summary>
+    /// The stand origin, when the caller knows it: true for a custom-builder lane (its simple-lane marker is then required),
+    /// false for a legacy stand (always the exact original convex rules), null when unknown (the marker alone decides).
+    /// </summary>
+    public bool? CustomLane { get; init; }
+}
 
 /// <summary>Version identity, units and honesty text of every canopy/light read-out.</summary>
 public sealed record LightModelMetadata(
@@ -120,6 +127,7 @@ public static class CanopyLightEvaluator
     {
         RequireSupportedGrid(lightCellM);
         if (areas is null || areas.Count == 0) throw new P1Refusal("CanopyAreasRequired", "at least one area is required");
+        areas = ForOrigin(areas);
         var owner = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var area in areas)
         {
@@ -138,6 +146,7 @@ public static class CanopyLightEvaluator
         RequireSupportedGrid(lightCellM);
         CrownModel.RequireKnown(crownModel);
         if (areas is null || areas.Count == 0) throw new P1Refusal("CanopyAreasRequired", "at least one area is required");
+        areas = ForOrigin(areas);
 
         var owner = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var area in areas)
@@ -485,8 +494,24 @@ public static class CanopyLightEvaluator
 
     // ------------------------------------------------------------------------------------------------ geometry (metres)
 
+    // Checks each lane against its known stand origin before any validation or containment, so a custom lane that lost its
+    // marker is refused rather than treated as legacy, and a legacy stand always keeps the exact original half-plane rule.
+    private static IReadOnlyList<CanopyArea> ForOrigin(IReadOnlyList<CanopyArea> areas)
+    {
+        if (areas.All(area => area?.CustomLane is null)) return areas;
+        return Array.AsReadOnly(areas.Select(area => area.CustomLane is null ? area
+            : area with { Polygon = SimpleLanePolygon.ForOrigin(area.Polygon, area.CustomLane, area.AreaId) }).ToArray());
+    }
+
     private static void RequireConvexCounterClockwise(IReadOnlyList<CanopyVertex> polygon, string areaId)
     {
+        // Only a custom-builder lane (marked SimpleLanePolygon) may be simple rather than convex; every other polygon keeps
+        // the exact original strictly-convex rule.
+        if (polygon is not null && SimpleLanePolygon.IsSimple(polygon))
+        {
+            RequireSimpleCounterClockwise(polygon, areaId);
+            return;
+        }
         if (polygon is null || polygon.Count < 3)
             throw new P1Refusal("PolygonInvalid", areaId + " polygon needs at least three vertices");
         foreach (var p in polygon)
@@ -505,12 +530,75 @@ public static class CanopyLightEvaluator
         }
     }
 
+    // A clipped custom lane is simple rather than convex: a bow-tie, clockwise or touching ring is still refused.
+    private static void RequireSimpleCounterClockwise(IReadOnlyList<CanopyVertex> polygon, string areaId)
+    {
+        if (polygon.Count < 3)
+            throw new P1Refusal("PolygonInvalid", areaId + " polygon needs at least three vertices");
+        foreach (var p in polygon)
+            if (!double.IsFinite(p.XM) || !double.IsFinite(p.ZM))
+                throw new P1Refusal("PolygonInvalid", areaId + " polygon has a non-finite vertex");
+        for (int i = 0; i < polygon.Count; i++)
+            for (int j = i + 1; j < polygon.Count; j++)
+                if (Math.Abs(polygon[i].XM - polygon[j].XM) <= 1e-12 && Math.Abs(polygon[i].ZM - polygon[j].ZM) <= 1e-12)
+                    throw new P1Refusal("PolygonInvalid", areaId + " polygon repeats a vertex");
+        double area = PolygonAreaM2(polygon);
+        if (!(area > 0.0) || SignedArea(polygon) <= 0.0)
+            throw new P1Refusal("PolygonInvalid", areaId + " polygon must be counter-clockwise with positive area");
+        for (int i = 0; i < polygon.Count; i++)
+        {
+            var a = polygon[i];
+            var b = polygon[(i + 1) % polygon.Count];
+            for (int j = i + 1; j < polygon.Count; j++)
+            {
+                bool adjacent = j == i + 1 || (i == 0 && j == polygon.Count - 1);
+                if (adjacent) continue;
+                if (SegmentsTouch(a, b, polygon[j], polygon[(j + 1) % polygon.Count]))
+                    throw new P1Refusal("PolygonInvalid", areaId + " polygon is not simple: edges touch or cross");
+            }
+        }
+    }
+
+    private static double SignedArea(IReadOnlyList<CanopyVertex> polygon)
+    {
+        double sum = 0.0;
+        for (int i = 0; i < polygon.Count; i++)
+        {
+            var a = polygon[i];
+            var b = polygon[(i + 1) % polygon.Count];
+            sum += a.XM * b.ZM - b.XM * a.ZM;
+        }
+        return sum / 2.0;
+    }
+
     private static double Cross(double ax, double az, double bx, double bz, double px, double pz) =>
         (bx - ax) * (pz - az) - (bz - az) * (px - ax);
 
-    /// <summary>Strictly inside a convex counter-clockwise polygon; a point exactly on an edge is outside (in no area).</summary>
+    private static bool SegmentsTouch(CanopyVertex a, CanopyVertex b, CanopyVertex c, CanopyVertex d)
+    {
+        double d1 = Cross(a.XM, a.ZM, b.XM, b.ZM, c.XM, c.ZM);
+        double d2 = Cross(a.XM, a.ZM, b.XM, b.ZM, d.XM, d.ZM);
+        double d3 = Cross(c.XM, c.ZM, d.XM, d.ZM, a.XM, a.ZM);
+        double d4 = Cross(c.XM, c.ZM, d.XM, d.ZM, b.XM, b.ZM);
+        if (((d1 > 1e-9 && d2 < -1e-9) || (d1 < -1e-9 && d2 > 1e-9)) &&
+            ((d3 > 1e-9 && d4 < -1e-9) || (d3 < -1e-9 && d4 > 1e-9)))
+            return true;
+        return (Math.Abs(d1) <= 1e-9 && OnSegment(a, b, c)) || (Math.Abs(d2) <= 1e-9 && OnSegment(a, b, d)) ||
+               (Math.Abs(d3) <= 1e-9 && OnSegment(c, d, a)) || (Math.Abs(d4) <= 1e-9 && OnSegment(c, d, b));
+    }
+
+    private static bool OnSegment(CanopyVertex a, CanopyVertex b, CanopyVertex p) =>
+        p.XM >= Math.Min(a.XM, b.XM) - 1e-9 && p.XM <= Math.Max(a.XM, b.XM) + 1e-9 &&
+        p.ZM >= Math.Min(a.ZM, b.ZM) - 1e-9 && p.ZM <= Math.Max(a.ZM, b.ZM) + 1e-9;
+
+    /// <summary>
+    /// Strictly inside a convex counter-clockwise polygon; a point exactly on an edge is outside (in no area). This is the
+    /// exact original half-plane rule for every legacy stand; only a marked custom lane uses simple-polygon containment.
+    /// </summary>
     private static bool StrictlyInside(IReadOnlyList<CanopyVertex> polygon, double x, double z)
     {
+        if (SimpleLanePolygon.IsSimple(polygon))
+            return StrictlyInsideSimple(polygon, x, z);
         for (int i = 0; i < polygon.Count; i++)
         {
             var a = polygon[i];
@@ -518,6 +606,30 @@ public static class CanopyLightEvaluator
             if (Cross(a.XM, a.ZM, b.XM, b.ZM, x, z) <= 0) return false;
         }
         return true;
+    }
+
+    /// <summary>Strictly inside a simple counter-clockwise custom lane; a point exactly on an edge is outside (in no area).</summary>
+    private static bool StrictlyInsideSimple(IReadOnlyList<CanopyVertex> polygon, double x, double z)
+    {
+        bool inside = false;
+        for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)
+        {
+            var a = polygon[i];
+            var b = polygon[j];
+            double cross = Cross(a.XM, a.ZM, b.XM, b.ZM, x, z);
+            if (Math.Abs(cross) <= 1e-9 &&
+                x >= Math.Min(a.XM, b.XM) - 1e-9 && x <= Math.Max(a.XM, b.XM) + 1e-9 &&
+                z >= Math.Min(a.ZM, b.ZM) - 1e-9 && z <= Math.Max(a.ZM, b.ZM) + 1e-9)
+                return false;
+
+            if ((a.ZM > z) != (b.ZM > z))
+            {
+                double crossingX = a.XM + (z - a.ZM) * (b.XM - a.XM) / (b.ZM - a.ZM);
+                if (crossingX > x)
+                    inside = !inside;
+            }
+        }
+        return inside;
     }
 
     private static double PolygonAreaM2(IReadOnlyList<(double X, double Z)> ring)

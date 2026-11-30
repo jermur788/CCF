@@ -71,6 +71,116 @@ internal static class MultiAreaGeometry
     }
 
     /// <summary>
+    /// True only when p is strictly inside a simple counter-clockwise polygon (convex or concave). A point on an edge or
+    /// vertex is outside. This is the general form used by a clipped custom lane; convex fixtures keep the same answer.
+    /// </summary>
+    internal static bool StrictlyInsideSimple(IReadOnlyList<MillimetrePoint> polygon, MillimetrePoint p)
+    {
+        bool inside = false;
+        for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)
+        {
+            MillimetrePoint a = polygon[i];
+            MillimetrePoint b = polygon[j];
+
+            if (Cross(a, b, p) == 0 && p.XMm >= Math.Min(a.XMm, b.XMm) && p.XMm <= Math.Max(a.XMm, b.XMm) &&
+                p.YMm >= Math.Min(a.YMm, b.YMm) && p.YMm <= Math.Max(a.YMm, b.YMm))
+                return false;
+
+            if ((a.YMm > p.YMm) != (b.YMm > p.YMm))
+            {
+                Int128 left = (Int128)(b.XMm - a.XMm) * (p.YMm - a.YMm);
+                Int128 right = (Int128)(p.XMm - a.XMm) * (b.YMm - a.YMm);
+                if ((b.YMm > a.YMm) == (left > right))
+                    inside = !inside;
+            }
+        }
+        return inside;
+    }
+
+    /// <summary>
+    /// Refuses anything but a simple counter-clockwise polygon of at least three vertices inside [0, 10 km]: non-finite
+    /// is impossible in integer millimetres, but repeated vertices, zero-length edges, a clockwise ring and non-adjacent
+    /// edges that touch or cross are all refused. Collinear consecutive vertices are accepted, because exact clipping can
+    /// leave them along a band edge; callers that need the compact ring can remove them first.
+    /// </summary>
+    internal static void RequireSimpleCounterClockwise(IReadOnlyList<MillimetrePoint> polygon, string what)
+    {
+        if (polygon is null || polygon.Count < 3)
+            throw new P1Refusal("PolygonInvalid", what + " needs at least three vertices");
+        foreach (var p in polygon)
+            if (p.XMm < 0 || p.YMm < 0 || p.XMm > MaxCoordinateMm || p.YMm > MaxCoordinateMm)
+                throw new P1Refusal("PolygonInvalid", what + " has a vertex outside [0, 10 km]");
+        for (int i = 0; i < polygon.Count; i++)
+        for (int j = i + 1; j < polygon.Count; j++)
+            if (polygon[i] == polygon[j])
+                throw new P1Refusal("PolygonInvalid", what + " repeats a vertex");
+        for (int i = 0; i < polygon.Count; i++)
+            if (polygon[i] == polygon[(i + 1) % polygon.Count])
+                throw new P1Refusal("PolygonInvalid", what + " has a zero-length edge");
+        if (TwiceSignedAreaMm2(polygon) <= 0)
+            throw new P1Refusal("PolygonInvalid", what + " must be counter-clockwise");
+        for (int i = 0; i < polygon.Count; i++)
+        {
+            var a = polygon[i];
+            var b = polygon[(i + 1) % polygon.Count];
+            for (int j = i + 1; j < polygon.Count; j++)
+            {
+                bool adjacent = j == i + 1 || (i == 0 && j == polygon.Count - 1);
+                if (adjacent) continue;
+                if (SegmentsTouch(a, b, polygon[j], polygon[(j + 1) % polygon.Count]))
+                    throw new P1Refusal("PolygonInvalid",
+                        what + " is not simple: non-adjacent edges touch or cross");
+            }
+        }
+    }
+
+    /// <summary>
+    /// True when two simple polygons share ground of positive area. Touching along an edge or at a vertex is not an
+    /// overlap. This general test is used for clipped custom lanes; convex fixtures keep the same answer as the exact
+    /// separating-axis test.
+    /// </summary>
+    internal static bool OverlapSimple(IReadOnlyList<MillimetrePoint> first, IReadOnlyList<MillimetrePoint> second)
+    {
+        for (int i = 0; i < first.Count; i++)
+        for (int j = 0; j < second.Count; j++)
+            if (SegmentsProperlyCross(first[i], first[(i + 1) % first.Count], second[j], second[(j + 1) % second.Count]))
+                return true;
+
+        foreach (var p in first)
+            if (StrictlyInsideSimple(second, p)) return true;
+        foreach (var p in second)
+            if (StrictlyInsideSimple(first, p)) return true;
+
+        return false;
+    }
+
+    private static bool SegmentsProperlyCross(MillimetrePoint a, MillimetrePoint b, MillimetrePoint c, MillimetrePoint d)
+    {
+        long d1 = Cross(a, b, c);
+        long d2 = Cross(a, b, d);
+        long d3 = Cross(c, d, a);
+        long d4 = Cross(c, d, b);
+        return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+    }
+
+    /// <summary>True when the closed segments touch or cross (endpoints included). Used only to refuse a non-simple ring.</summary>
+    private static bool SegmentsTouch(MillimetrePoint a, MillimetrePoint b, MillimetrePoint c, MillimetrePoint d)
+    {
+        long d1 = Cross(a, b, c);
+        long d2 = Cross(a, b, d);
+        long d3 = Cross(c, d, a);
+        long d4 = Cross(c, d, b);
+        if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0)))
+            return true;
+        return (d1 == 0 && OnSegment(a, b, c)) || (d2 == 0 && OnSegment(a, b, d)) ||
+               (d3 == 0 && OnSegment(c, d, a)) || (d4 == 0 && OnSegment(c, d, b));
+    }
+
+    private static bool OnSegment(MillimetrePoint a, MillimetrePoint b, MillimetrePoint p) =>
+        p.XMm >= Math.Min(a.XMm, b.XMm) && p.XMm <= Math.Max(a.XMm, b.XMm) &&
+        p.YMm >= Math.Min(a.YMm, b.YMm) && p.YMm <= Math.Max(a.YMm, b.YMm);
+
+    /// <summary>
     /// True when p is inside the polygon and at least <paramref name="marginMm"/> from every edge line (exact, using
     /// 128-bit squares). Used only by the synthetic generator to keep trees away from the boundary.
     /// </summary>

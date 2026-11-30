@@ -1,4 +1,5 @@
 using System.Globalization;
+using SitkaP1.Core.CustomWoodlandBuilder;
 using SitkaP1.Core.SpeciesWave2;
 using SitkaP1.Core.SpeciesWave2.BirchAlder;
 using SitkaP1.Core.SpeciesWave2.ScotsPine;
@@ -19,6 +20,9 @@ internal enum SiteMoistureMode
 
     /// <summary>The Part 1 Wet Valley &amp; Slope map: y below the stand midpoint is wet alluvial valley, the midpoint and above is fresh moist slope.</summary>
     WetValleyAndSlope = 2,
+
+    /// <summary>A custom builder's authoritative 2.5 m grid, including every per-cell paint override.</summary>
+    CustomGrid = 3,
 }
 
 /// <summary>
@@ -30,6 +34,7 @@ internal sealed record SiteMoistureSetting(SiteMoistureMode Mode, SiteMoistureCl
     public static readonly SiteMoistureSetting Neutral = new(SiteMoistureMode.Whole, SiteMoistureClass.NeutralLegacy);
     public static readonly SiteMoistureSetting DryRidgeMoistSlope = new(SiteMoistureMode.DryRidgeMoistSlope, SiteMoistureClass.NeutralLegacy);
     public static readonly SiteMoistureSetting WetValleyAndSlope = new(SiteMoistureMode.WetValleyAndSlope, SiteMoistureClass.NeutralLegacy);
+    public static readonly SiteMoistureSetting CustomGrid = new(SiteMoistureMode.CustomGrid, SiteMoistureClass.NeutralLegacy);
 
     public static SiteMoistureSetting Whole(SiteMoistureClass moisture) => new(SiteMoistureMode.Whole, moisture);
 
@@ -42,8 +47,8 @@ internal sealed record SiteMoistureSetting(SiteMoistureMode Mode, SiteMoistureCl
     {
         if (!Enum.IsDefined(Mode) || !Enum.IsDefined(WholeClass))
             throw new P1Refusal("SiteMoistureInvalid", "unknown site-moisture mode or class");
-        if (IsTwoZone && WholeClass != SiteMoistureClass.NeutralLegacy)
-            throw new P1Refusal("SiteMoistureInvalid", "a two-zone woodland carries no whole-woodland class");
+        if ((IsTwoZone || Mode == SiteMoistureMode.CustomGrid) && WholeClass != SiteMoistureClass.NeutralLegacy)
+            throw new P1Refusal("SiteMoistureInvalid", "a mapped or custom-grid woodland carries no whole-woodland class");
         return this;
     }
 
@@ -52,6 +57,7 @@ internal sealed record SiteMoistureSetting(SiteMoistureMode Mode, SiteMoistureCl
         SiteMoistureMode.Whole => "Whole",
         SiteMoistureMode.DryRidgeMoistSlope => "DryRidgeMoistSlope",
         SiteMoistureMode.WetValleyAndSlope => "WetValleyAndSlope",
+        SiteMoistureMode.CustomGrid => "CustomGrid",
         _ => throw new P1Refusal("SiteMoistureInvalid", "unknown site-moisture mode"),
     };
 
@@ -60,6 +66,7 @@ internal sealed record SiteMoistureSetting(SiteMoistureMode Mode, SiteMoistureCl
         "Whole" => SiteMoistureMode.Whole,
         "DryRidgeMoistSlope" => SiteMoistureMode.DryRidgeMoistSlope,
         "WetValleyAndSlope" => SiteMoistureMode.WetValleyAndSlope,
+        "CustomGrid" => SiteMoistureMode.CustomGrid,
         _ => throw new P1Refusal("SiteMoistureInvalid", "unknown site-moisture mode: " + value),
     };
 
@@ -83,24 +90,30 @@ internal sealed class SiteMoistureField
     private readonly DryRidgeAndMoistSlopeMap? map;
     private readonly WetValleyAndSlopeMap? valley;
 
-    public SiteMoistureField(SiteMoistureSetting setting, StandBounds bounds)
+    public SiteMoistureField(SiteMoistureSetting setting, StandBounds bounds, CustomMoistureField? custom = null)
     {
         Setting = setting.RequireValid();
         Bounds = bounds;
+        Custom = custom;
         map = setting.Mode == SiteMoistureMode.DryRidgeMoistSlope ? SiteMoistureEngine.CreateDryRidgeAndMoistSlope(bounds) : null;
         valley = setting.Mode == SiteMoistureMode.WetValleyAndSlope
             ? new WetValleyAndSlopeMap(new WetValleyBounds(bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY),
                 WetValleyAndSlopeMap.StandardLaneCount)
             : null;
+        if (setting.Mode == SiteMoistureMode.CustomGrid && custom is null)
+            throw new P1Refusal("SiteMoistureInvalid", "a custom-grid woodland needs its authoritative moisture grid");
     }
 
     public SiteMoistureSetting Setting { get; }
     public StandBounds Bounds { get; }
+    public CustomMoistureField? Custom { get; }
     public bool IsNeutral => Setting.IsNeutral;
 
     /// <summary>The class at a point (map coordinates x east, z south). Points on the closed bounds belong to the stand.</summary>
     public SiteMoistureClass At(double xM, double zM)
     {
+        if (Setting.Mode == SiteMoistureMode.CustomGrid)
+            return Custom!.At(xM, zM);
         if (map is null && valley is null) return Setting.WholeClass;
         double x = Math.Clamp(xM, Bounds.MinX, Bounds.MaxX);
         double z = Math.Clamp(zM, Bounds.MinY, Bounds.MaxY);
@@ -120,6 +133,8 @@ internal sealed class SiteMoistureField
     /// <summary>Area of each class inside the stand bounds (square metres), in table declaration order, zero classes omitted.</summary>
     public IReadOnlyList<MoistureArea> ZoneAreas()
     {
+        if (Setting.Mode == SiteMoistureMode.CustomGrid)
+            return Custom!.ZoneAreas();
         decimal width = (decimal)(Bounds.MaxX - Bounds.MinX), length = (decimal)(Bounds.MaxY - Bounds.MinY);
         if (valley is not null)
         {
@@ -154,6 +169,80 @@ internal sealed class SiteMoistureField
     }
 }
 
+/// <summary>
+/// The authoritative 2.5 m moisture grid of a custom woodland, in engine metres. The builder works in its own local
+/// frame, so this wrapper applies the same one-time translation used for the lane polygons and exposes the cells and the
+/// class at a point. It never re-derives a class in JavaScript or in the view layer.
+/// </summary>
+internal sealed class CustomMoistureField
+{
+    private readonly MoistureGrid grid;
+    private readonly LanePlan lanes;
+    private readonly double shiftX;
+    private readonly double shiftZ;
+
+    public CustomMoistureField(CustomWoodlandBuild build, double shiftX, double shiftZ)
+    {
+        ArgumentNullException.ThrowIfNull(build);
+        grid = build.Moisture;
+        lanes = build.Lanes;
+        this.shiftX = shiftX;
+        this.shiftZ = shiftZ;
+    }
+
+    public MoistureGrid Grid => grid;
+
+    public bool HasHabitatProtectionCaution => grid.HasHabitatProtectionCaution;
+
+    public int CautionCellCount => grid.CautionCellCount;
+
+    public SiteMoistureClass At(double xM, double zM) =>
+        grid.TryClassAtPoint(new PlanPoint(xM - shiftX, zM - shiftZ), out SiteMoistureClass moisture)
+            ? moisture
+            : SiteMoistureClass.NeutralLegacy;
+
+    public IReadOnlyList<MoistureArea> ZoneAreas()
+    {
+        var areas = new Dictionary<SiteMoistureClass, decimal>();
+        for (int cellZ = 0; cellZ < grid.Rows; cellZ++)
+        {
+            for (int cellX = 0; cellX < grid.Columns; cellX++)
+            {
+                if (!grid.IsActive(cellX, cellZ)) continue;
+                SiteMoistureClass moisture = grid.ClassAt(cellX, cellZ);
+                areas.TryGetValue(moisture, out decimal current);
+                areas[moisture] = current + (decimal)(MoistureGrid.CellSizeM * MoistureGrid.CellSizeM);
+            }
+        }
+
+        return Array.AsReadOnly(areas.OrderBy(pair => pair.Key).Select(pair => new MoistureArea(pair.Key, pair.Value)).ToArray());
+    }
+
+    /// <summary>Cells of one lane, in engine metres. The renderer draws the cell rectangle verbatim.</summary>
+    public IReadOnlyList<MultiAreaMoistureCell> CellsForLane(int laneIndex)
+    {
+        var cells = new List<MultiAreaMoistureCell>();
+        for (int cellZ = 0; cellZ < grid.Rows; cellZ++)
+        {
+            for (int cellX = 0; cellX < grid.Columns; cellX++)
+            {
+                if (!grid.IsActive(cellX, cellZ)) continue;
+                PlanPoint centre = grid.CellCentre(cellX, cellZ);
+                if (lanes.LaneIndexAt(centre) != laneIndex) continue;
+                cells.Add(new MultiAreaMoistureCell(
+                    grid.OriginX + cellX * MoistureGrid.CellSizeM + shiftX,
+                    grid.OriginZ + cellZ * MoistureGrid.CellSizeM + shiftZ,
+                    MoistureGrid.CellSizeM,
+                    grid.ClassAt(cellX, cellZ).ToString(),
+                    cellX,
+                    cellZ));
+            }
+        }
+
+        return Array.AsReadOnly(cells.ToArray());
+    }
+}
+
 /// <summary>Plain-language labels for site moisture (pure .NET; the UI only renders these strings).</summary>
 internal static class SiteMoistureLabels
 {
@@ -162,6 +251,9 @@ internal static class SiteMoistureLabels
 
     /// <summary>The locked whole-stand label of the wet-valley two-zone woodland (Downy birch &amp; Common alder Part 2).</summary>
     public const string WetValleyTwoZoneLabel = "Two-Zone (Wet Valley & Slope)";
+
+    /// <summary>The custom builder's per-cell site label. It never collapses a painted grid to one class.</summary>
+    public const string CustomGridLabel = "Custom site (2.5 m painted grid)";
 
     public const string HabitatCautionText =
         "Habitat protection caution: stagnant poor bog is a habitat-protection question first. Trees surviving here " +
@@ -190,12 +282,19 @@ internal static class SiteMoistureLabels
     {
         SiteMoistureMode.DryRidgeMoistSlope => TwoZoneLabel,
         SiteMoistureMode.WetValleyAndSlope => WetValleyTwoZoneLabel,
+        SiteMoistureMode.CustomGrid => CustomGridLabel,
         _ => ClassLabel(setting.WholeClass),
     };
 
     /// <summary>True when any part of the woodland is stagnant poor bog (carried from the Part 1 table, never computed in JS).</summary>
     public static bool HabitatCaution(SiteMoistureSetting setting) =>
         setting.Mode == SiteMoistureMode.Whole && new MoistureSelection(setting.WholeClass).HabitatProtectionCaution;
+
+    /// <summary>The field-aware caution: a custom grid can carry bog in any painted cell.</summary>
+    public static bool HabitatCaution(SiteMoistureField field) =>
+        field.Setting.Mode == SiteMoistureMode.CustomGrid
+            ? field.Custom!.HasHabitatProtectionCaution
+            : HabitatCaution(field.Setting);
 
     /// <summary>The Part 1 table species ID of a live species ID (the live Beech ID is "beech").</summary>
     public static string TableSpeciesId(string liveSpeciesId) => liveSpeciesId switch

@@ -376,7 +376,7 @@ internal static class ScotsPineAnnual
                 for (int c = 0; c < cells.Count; c++)
                 {
                     var cell = cells[c];
-                    if (occupied.Contains((a, c)) || !Stage5Promotion.StrictlyInside(input.Polygon, cell.CentreXM, cell.CentreZM)) continue;
+                    if (occupied.Contains((a, c)) || !Stage5Promotion.StrictlyInside(input.Polygon, cell.CentreXM, cell.CentreZM, input.CustomLane, input.AreaId)) continue;
                     int? oldest = null;
                     foreach (var tree in seedTrees)
                     {

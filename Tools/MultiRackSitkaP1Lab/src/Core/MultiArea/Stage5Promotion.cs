@@ -92,8 +92,9 @@ internal static class Stage5Promotion
     /// inside the polygon; otherwise the cell centre.
     /// </summary>
     public static (float XM, float ZM, bool CentreFallback) Place(IReadOnlyList<MultiAreaVertex> polygon, float centreXM,
-        float centreZM, double cellM, string areaId, int column, int row, int year, int seed)
+        float centreZM, double cellM, string areaId, int column, int row, int year, int seed, bool? customLane = null)
     {
+        polygon = SimpleLanePolygon.ForOrigin(polygon, customLane, areaId);
         var stream = Stage5Random.Stream(Stage5Random.PromotionKey(areaId, column, row, year), seed, year);
         float cell = (float)cellM;
         for (int attempt = 0; attempt < Stage5Constants.PromotionPlacementAttempts; attempt++)
@@ -126,9 +127,26 @@ internal static class Stage5Promotion
     public static string TreeIdFor(int year, string areaId, int column, int row) =>
         string.Create(System.Globalization.CultureInfo.InvariantCulture, $"R{year}-{areaId}-{column}-{row}");
 
-    /// <summary>Strictly inside a strictly convex counter-clockwise polygon in metres; a point on an edge is outside.</summary>
+    /// <summary>
+    /// Strictly inside a strictly convex counter-clockwise polygon in metres; a point on an edge is outside. This is the
+    /// exact original half-plane rule for every legacy stand. Only a custom-builder lane (marked
+    /// <see cref="SimpleLanePolygon{T}"/>), whose clipped boundary can be concave, uses exact simple-polygon containment.
+    /// </summary>
     public static bool StrictlyInside(IReadOnlyList<MultiAreaVertex> polygon, double x, double z)
     {
+        return StrictlyInside(polygon, x, z, customLane: null, areaId: "area");
+    }
+
+    /// <summary>
+    /// The same containment, checked against the stand origin the caller knows: a custom-builder lane (true) must carry its
+    /// simple-lane marker or is refused with PolygonInvalid, and a legacy stand (false) always takes the exact original
+    /// half-plane rule. Null leaves the marker alone to decide.
+    /// </summary>
+    public static bool StrictlyInside(IReadOnlyList<MultiAreaVertex> polygon, double x, double z, bool? customLane, string areaId)
+    {
+        polygon = SimpleLanePolygon.ForOrigin(polygon, customLane, areaId);
+        if (SimpleLanePolygon.IsSimple(polygon))
+            return StrictlyInsideSimple(polygon, x, z);
         for (int i = 0; i < polygon.Count; i++)
         {
             var a = polygon[i];
@@ -136,5 +154,29 @@ internal static class Stage5Promotion
             if ((b.XM - a.XM) * (z - a.ZM) - (b.ZM - a.ZM) * (x - a.XM) <= 0) return false;
         }
         return true;
+    }
+
+    /// <summary>Strictly inside a simple counter-clockwise custom lane in metres; a point on an edge or vertex is outside.</summary>
+    internal static bool StrictlyInsideSimple(IReadOnlyList<MultiAreaVertex> polygon, double x, double z)
+    {
+        bool inside = false;
+        for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)
+        {
+            var a = polygon[i];
+            var b = polygon[j];
+            double cross = (b.XM - a.XM) * (z - a.ZM) - (b.ZM - a.ZM) * (x - a.XM);
+            if (Math.Abs(cross) <= 1e-9 &&
+                x >= Math.Min(a.XM, b.XM) - 1e-9 && x <= Math.Max(a.XM, b.XM) + 1e-9 &&
+                z >= Math.Min(a.ZM, b.ZM) - 1e-9 && z <= Math.Max(a.ZM, b.ZM) + 1e-9)
+                return false;
+
+            if ((a.ZM > z) != (b.ZM > z))
+            {
+                double crossingX = a.XM + (z - a.ZM) * (b.XM - a.XM) / (b.ZM - a.ZM);
+                if (crossingX > x)
+                    inside = !inside;
+            }
+        }
+        return inside;
     }
 }

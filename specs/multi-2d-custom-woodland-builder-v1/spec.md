@@ -1,13 +1,13 @@
 # Full Custom Woodland Builder V1
 
 - **Spec ID** `SPEC-multi-2d-custom-woodland-builder-v1`
-- **Status** APPROVED / IMPLEMENTING (Part 1)
+- **Status** APPROVED / IMPLEMENTING (Part 2)
 - **Owner** Overall Manager
-- **Decision** Owner-approved 2026-11-28, Option A on all four choices
+- **Decision** Owner-approved 2026-11-28, Option A on all four choices; Part 2 packet 2026-11-30
 - **Task class** SPEC REQUIRED
 - **Created** 2026-11-28
-- **Last updated** 2026-11-28
-- **Milestone** Playable Milestone 6, Part 1 (isolated engine)
+- **Last updated** 2026-11-30
+- **Milestone** Playable Milestone 6, Part 1 (engine) and Part 2 (New Woodland UI, map and Save v3)
 - **Related evidence** `specs/multi-2d-species-wave2-profiles-v1/`, `Tools/MultiRackSitkaP1Lab/src/Core/SpeciesWave2/SpeciesMoistureTable.cs`, `Tools/MultiRackSitkaP1Lab/src/Core/Saves/GenesisRecipeBlockCodec.cs` (Part 2 target only)
 - **Supersedes / superseded by** none
 
@@ -15,7 +15,7 @@
 
 Let the player create a woodland that is theirs rather than one of three fixed presets: choose a real Irish field shape, say where the wet and dry ground is, say how hard deer will browse it, and choose the species mix. Everything downstream — lanes, ground cells, trees and the habitat caution — follows from those choices.
 
-Part 1 delivers a callable, offline-tested engine: a validated boundary polygon with four Irish field-shape templates, a lane clipper, a 2.5 m moisture grid with four natural patterns and per-cell paint, four plain-English deer browsing presets, and a deterministic six-species stand generator with a living-tree safety cap. Part 2 is **QUEUED** behind the Milestones 2–5 Part 2 wiring wave and connects the recipe to the New Woodland picker, `ForestMaker`, `AnnualPipeline`, Version 3 `genesisRecipe` and the `/multi` UI.
+Part 1 delivers a callable, offline-tested engine: a validated boundary polygon with four Irish field-shape templates, a lane clipper, a 2.5 m moisture grid with four natural patterns and per-cell paint, four plain-English deer browsing presets, and a deterministic six-species stand generator with a living-tree safety cap. Part 2 is **IMPLEMENTING** in the New Woodland picker, `ForestMaker`, `AnnualPipeline`, Version 3 `genesisRecipe` and the `/multi` UI. It keeps the 512 KiB soft payload target and the 4 MiB hard ceiling, and leaves Version 2 and prior Version 3 saves untouched.
 
 ## Problem
 
@@ -87,6 +87,16 @@ Not applicable in Part 1. Part 2 will expose the workflow: choose a field shape 
   - Species assignment is a deterministic weighted shuffle: the same seed, mix and geometry always produce the same species at the same position. No `System.Random`, no clock, no ambient state.
 - **FR-8 — Pure Part 1 boundary.** Immutable requests and results through a small .NET 8 API in `SitkaP1.Core.CustomWoodlandBuilder`. No file, network, clock or ambient randomness. No existing runtime entry point and no save payload is touched.
 
+## Part 2 functional requirements
+
+- **FR-9 — New Woodland builder UI.** Replace the legacy custom-rectangle section of the New Woodland modal with the full builder, while keeping the built-in stands and the 0.64 ha presets unchanged. The page collects a `CustomWoodlandRecipe` and every label, bound, template, pattern, moisture class, deer preset, species, default and preview count comes from the Core server through `GET api/multi/woodland/options` and `POST api/multi/woodland/preview`. The page computes no forestry value, no bound, no stem count and no geometry; it displays server polygons and 2.5 m cells verbatim. The live preview and the create request use the same unsaved-work confirmation path as a preset.
+- **FR-10 — Live engine integration.** A custom recipe becomes an ordinary `MultiAreaExperiment` whose areas are the clipped lanes. Lane polygons are simple counter-clockwise polygons and may be concave; the engine accepts them only through an explicit custom flag, so every existing convex fixture keeps its original validation. A lane may start with no living stem at a low stocking; the existing annual engine carries an empty area forward. Every tree keeps its builder lane, species, age and moisture class. Adjacent lanes share a touching border, and adult growth, crown competition and seed rain continue to use the connected woodland across that border.
+- **FR-11 — Map rendering.** The `/multi` map draws the server's clipped lane polygons and its 2.5 m moisture cells. Non-rectangular fields, the active lane and its visible neighbours, the whole-woodland minimap and open grassland outside the perimeter all remain. The moisture overlay uses the five real `SiteMoistureClass` names from the server; the page does not infer a class or a cell. The existing 512 KiB soft payload target and 4 MiB hard ceiling remain the budget contract.
+- **FR-12 — Version 3 save persistence.** A custom woodland writes Save v3. Its `genesisRecipe` recipe object carries the complete custom payload: shape template and dimensions, corner adjustments, lane count, moisture pattern and parameters, the absolute painted `(cellX, cellZ, class)` list in declaration order, deer preset, six-species mix, start age, stocking, edge seed tree count and seed. The recipe hash covers that payload. Loading regenerates the exact same experiment, lane polygons, trees, moisture grid and caution. Version 2 saves are untouched; a prior Version 3 save without a custom payload still decodes and restores with `CustomWoodland = null`. A custom save cannot be silently coerced to a rectangle, and a tampered custom payload is refused.
+- **FR-13 — Part 1 polish.** Remainder ties in the six-species allocator follow the species-table order, not the caller's list order. Tight-corner edge seed trees keep at least one metre of separation. A null or later-mutated paint override list is refused or copied so a built stand, canonical digest or save cannot change after the build. The 3,000 living-tree cap accepts exactly 3,000 and refuses 3,001.
+- **FR-14 — Layout and copy.** The builder and the five-lens workspace remain clean at `1920 × 1080` and `1280 × 720` with zero horizontal page scroll. The live page shows no `[E]` tag and no "GAMEPLAY CALIBRATION" wording; calibration provenance remains in the specification and handoff. The deer note says plainly that these are gameplay settings and no individual deer are simulated.
+- **FR-15 — Settled Part 2 choices.** (a) A stand at 2,500–3,000 living trees is allowed and shows the near-cap warning; above 3,000 it is refused. (b) Painted cells are persisted as absolute indices in the recipe and re-applied to the rebuilt lattice; the lattice origin and 2.5 m size are re-derived from the same boundary, so the indices are stable. (c) Mature edge seed trees are excluded from the displayed stems-per-hectare figure and included in the living-tree cap, exactly as Part 1 did.
+
 ## Authority and source of truth
 
 - **Accepted product intent.** The owner instruction of 2026-11-28 (Option A on all four locked choices), the Current Milestone, the Game Brief and the 2D strategic roadmap v1.22, in that order.
@@ -117,7 +127,7 @@ No value in this specification is presented as an Irish empirical yield, deer-de
 
 No save impact in Part 1: no field is added, no schema changes and no save is read. Existing woodlands keep `NeutralLegacy` by default. Scenario One, `Legacy40`, `Enlarged80` and frozen Reference Future v1 are untouched because no existing file changes.
 
-Part 2 must specify how a custom recipe is persisted in Version 3 `genesisRecipe`, how a Version 2 or older save that has no recipe keeps its current behaviour without fabricating a boundary or a moisture grid, and how the painted overrides round-trip exactly.
+Part 2 persists the custom payload in the `genesisRecipe` recipe object (FR-12). A Version 2 or older save that has no recipe keeps its current behaviour without fabricating a boundary or a moisture grid. A prior Version 3 save whose recipe has no `customWoodland` member decodes with `CustomWoodland = null` and restores unchanged. The painted overrides are absolute cell indices and round-trip exactly; the lattice origin is re-derived from the same boundary, and a stored override that no longer addresses an active cell is refused rather than ignored.
 
 ## Security / write-back
 
@@ -133,7 +143,13 @@ Not applicable. Part 1 is a pure in-process computation: no input parsing, no fi
 - **AC-6** A six-species mix summing to 100 allocates exact integer counts; a mix that does not sum to 100, repeats or omits a species, or carries a negative or non-finite weight is refused. Start age and stocking ranges are enforced at both ends.
 - **AC-7** Generation places exactly `round(stocking × hectares)` planted stems, every tree strictly inside the polygon and inside its assigned lane, edge seed trees flagged, mature and at least 0.5 m from every edge, and a target above the 3,000 living-tree cap is refused. The same recipe twice in separate processes yields byte-identical output and the same digest; `NearSafetyCap` is reported from 2,500.
 - **AC-8** Pinned .NET 8 restore, build and run succeed with zero warnings and zero errors, zero failed checks and identical canonical SHA-256 digests across separate processes. Every tracked change lies inside the four authorised prefixes.
-- **AC-9 (Part 2, queued)** On an integrated candidate: the New Woodland picker creates the recipe, `ForestMaker` generates from it, `AnnualPipeline` consumes the moisture grid, Version 3 `genesisRecipe` round-trips the boundary, pattern, overrides, presets and mix, and `/multi` shows the habitat caution and the living-tree count.
+- **AC-9 (Part 2)** The New Woodland picker creates the recipe; `ForestMaker` generates a custom stand from it; the live engine accepts the non-convex clipped lanes; `AnnualPipeline` consumes the custom 2.5 m moisture field; Version 3 `genesisRecipe` round-trips the boundary, pattern, overrides, deer preset and mix; and `/multi` shows the habitat caution and the living-tree count.
+- **AC-10** The builder offers four field shapes, the four corner adjustments, four moisture patterns, all five real moisture classes for painting, four plain-English deer presets and the six-species mix. Every server preview and create response is Core-validated; a refusal is shown verbatim and the create action stays disabled.
+- **AC-11** The created woodland renders at least one non-rectangular clipped lane, every lane's 2.5 m cells and the open grassland outside the perimeter at both `1920 × 1080` and `1280 × 720`, with zero horizontal page scroll.
+- **AC-12** A custom Save v3 survives a real server restart and Load with the same lane polygons, tree counts and per-cell classes. A prior Version 3 preset save still loads with no custom payload, and a Version 2 save remains byte-identical.
+- **AC-13** A tampered custom recipe or a custom payload that does not match its recipe hash is refused fail-closed.
+- **AC-14** The Part 1 polish cases in FR-13 pass in the standalone console gate without changing the Part 1 canonical digest for the table-order fixture.
+- **AC-15** No live page copy shows `[E]`, "GAMEPLAY CALIBRATION" or a claim that the deer presets are Irish deer-density thresholds.
 
 ## Stop conditions
 

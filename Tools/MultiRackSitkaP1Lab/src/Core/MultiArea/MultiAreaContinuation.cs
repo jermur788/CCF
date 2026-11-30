@@ -208,6 +208,10 @@ internal sealed partial class MultiAreaContinuation
     // Scots pine / site moisture: the stand bounds the two-zone map splits on and the stable woodland seed of the seed-year
     // schedule (the experiment's generator seed). Both are fixed genesis facts; neither is saved.
     private readonly SitkaP1.Core.SpeciesWave2.ScotsPine.StandBounds siteBounds;
+    private readonly CustomMoistureField? customMoistureField;
+    // True only for a custom-builder woodland: every lane must then carry its simple-lane marker, and every legacy stand
+    // (false) keeps the exact original convex rules whatever its polygons carry.
+    private readonly bool customLanes;
     private readonly ulong woodlandSeed;
     // Standing deadwood & gradual decay: chosen when the woodland is created, part of its area-model lineage, never changed.
     private readonly DeadwoodModelVersion deadwoodModel;
@@ -253,7 +257,8 @@ internal sealed partial class MultiAreaContinuation
     internal MultiAreaContinuation(MultiAreaExperiment definition, MultiAreaModelSelection models, Stage4Options? stage4 = null,
         Stage5Options? stage5 = null, Phase2Options? phase2 = null, EconomyOptions? economy = null,
         ForestMakerRecipe? genesisRecipe = null, ScotsPineGenesis? scotsPine = null, BirchAlderGenesis? birchAlder = null,
-        SiteMoistureSetting? siteMoisture = null, DeadwoodModelVersion deadwoodModel = DeadwoodModelVersion.Disabled,
+        SiteMoistureSetting? siteMoisture = null, CustomMoistureField? customMoisture = null,
+        DeadwoodModelVersion deadwoodModel = DeadwoodModelVersion.Disabled,
         NaturalProcesses.Senescence.SenescenceModelVersion senescenceModel = NaturalProcesses.Senescence.SenescenceModelVersion.Disabled)
     {
         ArgumentNullException.ThrowIfNull(definition);
@@ -324,9 +329,13 @@ internal sealed partial class MultiAreaContinuation
             string.Equals(definition.ExperimentId, MultiAreaDemoExperiments.Ma1MixedExperimentId, StringComparison.Ordinal)
                 ? MultiAreaDemoExperiments.Ma1MixedBadge
                 : MultiAreaDemoExperiments.Ma1Badge);
-        areas = Array.AsReadOnly(definition.Areas.Select(InfoOf).ToArray());
+        customLanes = definition.AllowSimplePolygons;
+        areas = Array.AsReadOnly(definition.Areas.Select(area => InfoOf(area, customLanes)).ToArray());
         areaIds = string.Join(",", definition.Areas.Select(area => area.AreaId));
         siteBounds = SiteMoistureField.BoundsOf(areas.Select(area => area.Polygon));
+        customMoistureField = customMoisture;
+        if (siteMoisture?.Mode == SiteMoistureMode.CustomGrid && customMoisture is null)
+            throw new P1Refusal("SiteMoistureInvalid", "a custom-grid woodland needs its authoritative moisture grid");
         woodlandSeed = unchecked((ulong)definition.GeneratorSeed);
         scotsPineGenesis = scotsPine;
         birchAlderGenesis = birchAlder;
@@ -434,7 +443,7 @@ internal sealed partial class MultiAreaContinuation
 
     /// <summary>The shared site field, with an implicit neutral site for woodlands that never chose a class.</summary>
     private SiteMoistureField SiteFieldOf(MultiAreaRoot at) =>
-        new(at.SiteMoisture ?? SiteMoistureSetting.Neutral, siteBounds);
+        new(at.SiteMoisture ?? SiteMoistureSetting.Neutral, siteBounds, customMoistureField);
 
     /// <summary>The site-moisture field of the committed root (neutral when the woodland never chose one). Read-only.</summary>
     internal SiteMoistureField ReadSiteMoisture()
@@ -709,7 +718,7 @@ internal sealed partial class MultiAreaContinuation
             groundCache.Value.WorkRevision != root.WorkRevision)
         {
             var woodland = CrownModel.Woodland(view.Areas.SelectMany(area => area.Trees));
-            var ground = view.Areas.Select((area, i) => MultiAreaUiReadouts.GroundOf(area, canopy.Areas[i], woodland)).ToArray();
+            var ground = view.Areas.Select((area, i) => MultiAreaUiReadouts.GroundOf(area, canopy.Areas[i], woodland, customLanes)).ToArray();
             groundCache = (root.AnnualRevision, root.WorkRevision, Array.AsReadOnly(ground));
         }
         return groundCache.Value.Ground;
@@ -949,13 +958,15 @@ internal sealed partial class MultiAreaContinuation
             generated.Experiment,
             selection,
             stage4: null,
-            stage5: null,
+            // A custom woodland restores with its own deer browsing pressure; every other save keeps the default (null).
+            stage5: ForestMakerGenerator.Stage5For(generated.Recipe, null),
             phase2: generated.Options,
             economy: restoredEconomyOptions,
             genesisRecipe: generated.Recipe,
             scotsPine: generated.ScotsPineGenesis(),
             birchAlder: generated.BirchAlderGenesis(),
             siteMoisture: generated.ResolveSiteMoisture(null),
+            customMoisture: generated.CustomMoisture,
             // The header lineage records the opt-in (VerifyRecipeGenesis checked it against the standingDeadwood block).
             deadwoodModel: DeadwoodLifecycleIdentity.ModelOf(decoded.Envelope.Header.Lineage),
             senescenceModel: SenescenceIdentity.ModelOf(decoded.Envelope.Header.Lineage));
@@ -1169,7 +1180,8 @@ internal sealed partial class MultiAreaContinuation
             var living = candidate.Areas.SelectMany(area => area.State.Trees).Where(tree => tree.IsLiving).ToArray();
             Phase2Planting.RequireValidBatch(phase2.PendingOrders, areaId => areas[AreaIndex(areaId)].Polygon, living, phase2,
                 Phase2Annual.Locator(candidate.Stage5!), checked(candidate.EcologicalYear + 1),
-                allowScotsPine: candidate.GenesisRecipe is not null, allowBirchAlder: candidate.GenesisRecipe is not null);
+                allowScotsPine: candidate.GenesisRecipe is not null, allowBirchAlder: candidate.GenesisRecipe is not null,
+                customLanes: customLanes);
         }
     }
 
@@ -1213,8 +1225,8 @@ internal sealed partial class MultiAreaContinuation
             var input = new CanopyArea[root.Areas.Count];
             for (int i = 0; i < input.Length; i++)
                 input[i] = new CanopyArea(areas[i].AreaId,
-                    Array.AsReadOnly(areas[i].Polygon.Select(v => new CanopyVertex(v.XM, v.ZM)).ToArray()), areas[i].AreaHa,
-                    root.Areas[i].State.Trees);
+                    SimpleLanePolygon.ToCanopy(areas[i].Polygon), areas[i].AreaHa,
+                    root.Areas[i].State.Trees) { CustomLane = customLanes };
             var report = CanopyLightEvaluator.Evaluate(input, lightCellM, crownModel);
             canopyCache[lightCellM] = (root.AnnualRevision, root.WorkRevision, report);
             canopyRecomputeCount++;
@@ -1324,7 +1336,7 @@ internal sealed partial class MultiAreaContinuation
         var living = root.Areas.SelectMany(area => area.State.Trees).Where(tree => tree.IsLiving).ToArray();
         Phase2Planting.RequireValidBatch(batch, areaId => areas[AreaIndex(areaId)].Polygon, living, phase2,
             Phase2Annual.Locator(root.Stage5!), checked(root.EcologicalYear + 1), allowScotsPine: root.GenesisRecipe is not null,
-            allowBirchAlder: root.GenesisRecipe is not null);
+            allowBirchAlder: root.GenesisRecipe is not null, customLanes: customLanes);
     }
 
     // A clear target must be one existing in-polygon ground cell of its own area. A cell of the other area is refused as
@@ -1341,7 +1353,10 @@ internal sealed partial class MultiAreaContinuation
 
     // The Stage 5 inputs of every area, in area order, for the given rosters (one per area, same order).
     private Stage5AreaInput[] Stage5Inputs(IReadOnlyList<IReadOnlyList<AnnualTree>> rosters) =>
-        areas.Select((info, i) => new Stage5AreaInput(info.AreaId, info.Seed, info.Polygon, info.AreaHa, rosters[i])).ToArray();
+        areas.Select((info, i) => new Stage5AreaInput(info.AreaId, info.Seed, info.Polygon, info.AreaHa, rosters[i])
+        {
+            CustomLane = customLanes,
+        }).ToArray();
 
     private int AreaIndex(string areaId)
     {
@@ -1414,8 +1429,11 @@ internal sealed partial class MultiAreaContinuation
             var state = current.Areas[i];
             var trees = Array.AsReadOnly(state.State.Trees.ToArray());
             areaViews[i] = new MultiAreaAreaView(info.AreaId, info.Label, info.StockingNote, MultiAreaIdentity.Site, info.Seed,
-                info.AreaHa, info.AreaM2Exact, Array.AsReadOnly(info.Polygon.ToArray()), info.Extent, trees,
-                WorkRules.Summarize(trees, info.AreaHa), Array.AsReadOnly(state.CropTreeIds.ToArray()));
+                info.AreaHa, info.AreaM2Exact, SimpleLanePolygon.CopyOf(info.Polygon), info.Extent, trees,
+                WorkRules.Summarize(trees, info.AreaHa), Array.AsReadOnly(state.CropTreeIds.ToArray()))
+            {
+                MoistureCells = customMoistureField?.CellsForLane(i),
+            };
         }
         var approved = current.Approved is null ? null : current.Approved with
         {
@@ -1434,9 +1452,11 @@ internal sealed partial class MultiAreaContinuation
         return Array.AsReadOnly(copy);
     }
 
-    private static AreaInfo InfoOf(MultiAreaDefinition area)
+    // Only a custom woodland marks its metre polygons as simple lanes; every other stand keeps the strict convex rules.
+    private static AreaInfo InfoOf(MultiAreaDefinition area, bool simpleLanes)
     {
-        var polygon = Array.AsReadOnly(area.PolygonMm.Select(p => new MultiAreaVertex(p.XMm / 1000.0, p.YMm / 1000.0)).ToArray());
+        var polygon = SimpleLanePolygon.Wrap(area.PolygonMm.Select(p => new MultiAreaVertex(p.XMm / 1000.0, p.YMm / 1000.0)).ToArray(),
+            simpleLanes);
         var (minX, minY, maxX, maxY) = MultiAreaGeometry.Bounds(area.PolygonMm);
         // A square map around the polygon with a 1 m margin, in the single-area map convention (U east, V south).
         long side = Math.Max(maxX - minX, maxY - minY) + 2_000;

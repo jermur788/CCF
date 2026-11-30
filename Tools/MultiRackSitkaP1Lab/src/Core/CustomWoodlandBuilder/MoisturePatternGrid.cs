@@ -46,10 +46,10 @@ public sealed record MoisturePatternSpec
 
     public static MoisturePatternSpec RidgeAndSlope() => new(MoisturePatternKind.RidgeAndSlope);
 
-    public static MoisturePatternSpec StreamCorridor(double corridorWidthM = 8.0) =>
+    public static MoisturePatternSpec StreamCorridor(double corridorWidthM = MoistureGrid.DefaultStreamCorridorWidthM) =>
         new(MoisturePatternKind.StreamCorridor) { CorridorWidthM = corridorWidthM };
 
-    public static MoisturePatternSpec WetHollowBogPocket(double radiusM = 10.0) =>
+    public static MoisturePatternSpec WetHollowBogPocket(double radiusM = MoistureGrid.DefaultBogHollowRadiusM) =>
         new(MoisturePatternKind.WetHollowBogPocket) { HollowRadiusM = radiusM };
 }
 
@@ -71,6 +71,12 @@ public sealed class MoistureGrid
 
     /// <summary>Extra seasonally wet ring around the bog hollow, in metres. Calibration.</summary>
     public const double BogHollowRingM = 5.0;
+
+    /// <summary>The starting stream width the builder offers. Calibration.</summary>
+    public const double DefaultStreamCorridorWidthM = 8.0;
+
+    /// <summary>The starting hollow radius the builder offers. Calibration.</summary>
+    public const double DefaultBogHollowRadiusM = 10.0;
 
     public const double MinimumCorridorWidthM = 2.0;
     public const double MaximumCorridorWidthM = 60.0;
@@ -236,8 +242,10 @@ public sealed class MoistureGrid
             throw new ArgumentException(
                 "the field is too small to contain a single 2.5 m ground cell.", nameof(polygon));
 
-        foreach (MoisturePaintOverride painted in overrides)
+        for (int i = 0; i < overrides.Count; i++)
         {
+            MoisturePaintOverride painted = overrides[i]
+                ?? throw new ArgumentException($"paint override {i} is null.", nameof(overrides));
             if (!IsRealMoistureClass(painted.Moisture))
                 throw new ArgumentException(
                     "paint overrides may only use a real moisture class, not NeutralLegacy.", nameof(overrides));

@@ -325,9 +325,9 @@ internal static class MultiAreaUiReadouts
 
     /// <summary>The ground cells of one rack: one per light cell of the canopy report, in its order.</summary>
     internal static IReadOnlyList<MultiAreaGroundCell> GroundOf(MultiAreaAreaView area, CanopyAreaReport report,
-        IReadOnlyList<AnnualTree> woodland)
+        IReadOnlyList<AnnualTree> woodland, bool? customLane = null)
     {
-        var polygon = area.Polygon.Select(p => new CanopyVertex(p.XM, p.ZM)).ToArray();
+        var polygon = SimpleLanePolygon.ForOrigin(SimpleLanePolygon.ToCanopy(area.Polygon), customLane, area.AreaId);
         double cell = report.Light.CellM;
         var cells = new MultiAreaGroundCell[report.Light.Cells.Count];
         for (int i = 0; i < cells.Length; i++)
