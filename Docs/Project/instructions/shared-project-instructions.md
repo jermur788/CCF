@@ -58,6 +58,10 @@ Planting is not always an ecological improvement; consider site suitability and 
 
 Correct code alone is insufficient: check feedback, pacing and visible consequences. Compilation does not prove behaviour. Prioritise tests for important simulation rules, persistent state, deterministic/reference behaviour and interactions; avoid unnecessary tests for minor reversible changes.
 
+## Documentation and visual preservation
+
+Use Mermaid diagrams for workflows, teaching sequences, decision trees, and system architecture, and Markdown tables for structured comparisons. Use SVG or PNG visuals when spatial layouts, forestry illustrations, UI mock-ups, or major research/design documents genuinely benefit (optional for routine engine specs or quick code audits). Store linked `.svg`/`.png` assets alongside GitHub Markdown using relative paths, and prefer self-contained PDFs or standalone HTML previews when exporting outside GitHub. Preserve captions and legends, never silently replace meaningful visuals with text-only summaries, disclose any visual that cannot be preserved, and label mock-ups clearly as design concepts rather than live screenshots.
+
 ## Multi-agent work
 
 No permanent disciplinary ownership by model family. Assign by capability/tools/context/availability/quality. Follow AgentWorkflow for authority, context snapshots, roles/locks, worktrees, handoffs, integration states and Drive synchronization.
