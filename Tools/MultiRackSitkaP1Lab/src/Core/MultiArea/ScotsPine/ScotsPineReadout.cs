@@ -132,7 +132,7 @@ internal static class ScotsPineReadouts
                 modifiers.Add(new SiteMoistureModifierView(species, zone.Moisture.ToString(), cell.Response.EstablishmentMultiplier,
                     cell.Response.GrowthMultiplier, cell.EstablishmentTier.ToString(), cell.GrowthTier.ToString()));
             }
-        bool caution = SiteMoistureLabels.HabitatCaution(setting);
+        bool caution = SiteMoistureLabels.HabitatCaution(field);
         return new SiteMoistureView(SiteMoistureSetting.ModeWire(setting.Mode), setting.WholeClass.ToString(),
             SiteMoistureLabels.WholeStandLabel(setting), setting.IsNeutral, caution, caution ? SiteMoistureLabels.HabitatCautionText : null,
             SiteMoistureEngine.SelectDominant(field.ZoneAreas()).Moisture.ToString(), zones.AsReadOnly(), modifiers.AsReadOnly(),

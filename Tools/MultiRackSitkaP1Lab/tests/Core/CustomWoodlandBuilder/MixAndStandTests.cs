@@ -10,14 +10,17 @@ internal static class MixAndStandTests
         TestRunner.Add("Mix", "MIX-02 bad mixes are refused", BadMixesRefused);
         TestRunner.Add("Mix", "MIX-03 start age and stocking limits are enforced at both ends", AgeAndStockingLimits);
         TestRunner.Add("Mix", "MIX-04 every six-species mix member appears in a large stand", AllSixSpeciesPlaced);
+        TestRunner.Add("Mix", "MIX-05 remainder ties follow the six-species table order, not the caller's list order", TableOrderTieBreak);
         TestRunner.Add("Stand", "GEN-01 the planted count is exact and every tree is inside the field", ExactPlantedCount);
         TestRunner.Add("Stand", "GEN-02 every tree sits in the lane it was assigned", TreesInLanes);
         TestRunner.Add("Stand", "GEN-03 edge seed trees are mature, flagged and clear of the boundary", EdgeSeedTrees);
         TestRunner.Add("Stand", "GEN-04 a perimeter too short for the edge trees is refused", EdgeSeedTreesRefused);
         TestRunner.Add("Stand", "GEN-05 the same seed reproduces the stand; a new seed changes it", SeedDeterminism);
         TestRunner.Add("Stand", "GEN-06 trees on bog cells carry the habitat caution", BogTreesFlagged);
+        TestRunner.Add("Stand", "GEN-07 tight corners keep mature edge seed trees at least one metre apart", EdgeSeedSpacingAtTightCorners);
         TestRunner.Add("Stand", "CAP-01 a target above the living-tree cap is refused", CapRefused);
         TestRunner.Add("Stand", "CAP-02 a stand at 2,500 trees reports the near-cap warning", NearCapReported);
+        TestRunner.Add("Stand", "CAP-03 the 3,000 living-tree cap accepts exactly 3,000 and refuses 3,001", CapBoundary);
     }
 
     private static void AllocationExact()
@@ -244,6 +247,70 @@ internal static class MixAndStandTests
 
         TestRunner.True(cautioned > 0, "some trees stand on bog and are flagged");
         TestRunner.True(cautioned < build.Stand.Trees.Count, "not every tree stands on bog");
+    }
+
+    private static void TableOrderTieBreak()
+    {
+        // Oak, beech and pine all have the same remainder for this target. The table order is
+        // sitka, oak, beech, pine, birch, alder, so the extra stem belongs to oak even when the caller lists pine first.
+        IReadOnlyList<SpeciesMixEntry> callerOrder = Fixtures.Mix(
+            (SpeciesMoistureTable.ScotsPine, 10.0),
+            (SpeciesMoistureTable.SessileOak, 10.0),
+            (SpeciesMoistureTable.EuropeanBeech, 10.0),
+            (SpeciesMoistureTable.SitkaSpruce, 60.0),
+            (SpeciesMoistureTable.DownyBirch, 5.0),
+            (SpeciesMoistureTable.CommonAlder, 5.0));
+
+        int[] counts = CustomWoodlandStandGenerator.AllocateCounts(callerOrder, 5);
+        TestRunner.Eq(5, counts.Sum(), "the allocation still sums to the target");
+        int oakIndex = 1, beechIndex = 2, pineIndex = 0;
+        TestRunner.Eq(1, counts[oakIndex], "the oak entry receives the first table-order remainder");
+        TestRunner.Eq(1, counts[beechIndex], "the beech entry receives the second table-order remainder");
+        TestRunner.Eq(0, counts[pineIndex], "the pine entry does not win a tie against an earlier table species");
+    }
+
+    private static void EdgeSeedSpacingAtTightCorners()
+    {
+        // Four tight corner chamfers make short edges and close inward-offset points; the ring must still reject any
+        // pair closer than one metre instead of crowding mature seed trees into the corner.
+        CustomWoodlandBuild build = CustomWoodlandBuilder.Build(Fixtures.Recipe(
+            boundary: WoodlandShapeSpec.Rectangle(80.0, 60.0, CornerAdjustments.All(19.0)),
+            stocking: 900,
+            edgeSeedTrees: 20));
+
+        var edgeTrees = build.Stand.Trees.Where(tree => tree.IsEdgeSeedTree).ToArray();
+        TestRunner.Eq(20, edgeTrees.Length, "all requested edge seed trees were seated");
+
+        for (int i = 0; i < edgeTrees.Length; i++)
+        {
+            for (int j = i + 1; j < edgeTrees.Length; j++)
+            {
+                double dx = edgeTrees[i].Position.X - edgeTrees[j].Position.X;
+                double dz = edgeTrees[i].Position.Z - edgeTrees[j].Position.Z;
+                TestRunner.True(
+                    Math.Sqrt(dx * dx + dz * dz) >= 1.0 - 1e-9,
+                    "two mature edge seed trees are never closer than one metre");
+            }
+        }
+    }
+
+    private static void CapBoundary()
+    {
+        CustomWoodlandBuild exact = CustomWoodlandBuilder.Build(Fixtures.Recipe(
+            boundary: WoodlandShapeSpec.Rectangle(100.0, 100.0),
+            stocking: 3000));
+        TestRunner.Eq(3000, exact.Stand.LivingTreeCount, "exactly 3,000 living trees are accepted");
+        TestRunner.True(exact.Stand.NearSafetyCap, "3,000 is above the 2,500 warning threshold");
+
+        CustomWoodlandRecipe over = Fixtures.Recipe(
+            boundary: WoodlandShapeSpec.Rectangle(100.0, 100.0),
+            stocking: 3000,
+            edgeSeedTrees: 1);
+        TestRunner.True(
+            CustomWoodlandBuilder.Validate(over).Any(error => error.Contains("living-tree safety cap", StringComparison.Ordinal)),
+            "3,001 living trees are refused at the cap boundary");
+        TestRunner.Throws<ArgumentException>(
+            () => CustomWoodlandBuilder.Build(over), "the build refuses rather than trimming one edge tree");
     }
 
     private static void CapRefused()

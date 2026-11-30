@@ -55,7 +55,7 @@ internal sealed partial class PlayerApi
     private static readonly string[] MultiEconomyExecutorMembers = MultiFenceMembers.Concat(new[] { "kind", "areaId", "targetKey", "executor" }).ToArray();
     private static readonly string[] MultiEconomyDispositionMembers = MultiFenceMembers.Concat(new[] { "areaId", "treeId", "disposition" }).ToArray();
     private static readonly string[] MultiStandPostMembers = MultiFenceMembers.Append("lanes").ToArray();
-    private static readonly string[] MultiWoodlandPreviewMembers = { "recipe" };
+    private static readonly string[] MultiWoodlandPreviewMembers = Array.Empty<string>();
     private static readonly string[] MultiWoodlandNewMembers = MultiFenceMembers
         .Concat(new[] { "choice", "economyEnabled", "confirmDiscardUnsaved" })
         .ToArray();

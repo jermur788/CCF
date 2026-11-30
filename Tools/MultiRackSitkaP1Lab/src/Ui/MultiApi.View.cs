@@ -355,7 +355,8 @@ internal sealed partial class PlayerApi
                 }
             }
             areas[a] = new MultiProjectedAreaViewDto(area.AreaId, area.Label, area.StockingNote, area.Site, area.SimulationSeed,
-                area.AreaHa, area.AreaM2Exact, area.Polygon, area.Extent, Array.AsReadOnly(trees), area.Stand, area.CropTreeIds);
+                area.AreaHa, area.AreaM2Exact, area.Polygon, area.Extent, Array.AsReadOnly(trees), area.Stand, area.CropTreeIds,
+                area.MoistureCells);
         }
         return new MultiProjectedSessionViewDto(view.SessionId, view.PlanStateRevision, view.Source, view.Experiment,
             Array.AsReadOnly(areas), view.Pending, view.Approved, view.Events, view.AnnualHistory);
@@ -1124,7 +1125,8 @@ internal sealed partial class PlayerApi
     private sealed record MultiProjectedAreaViewDto(
         string AreaId, string Label, string StockingNote, string Site, int SimulationSeed,
         float AreaHa, string AreaM2Exact, IReadOnlyList<MultiAreaVertex> Polygon, PlayerMapExtent Extent,
-        IReadOnlyList<MultiProjectedTreeDto> Trees, AnnualStand Stand, IReadOnlyList<string> CropTreeIds);
+        IReadOnlyList<MultiProjectedTreeDto> Trees, AnnualStand Stand, IReadOnlyList<string> CropTreeIds,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<MultiAreaMoistureCell>? MoistureCells);
 
     private sealed record MultiProjectedSessionViewDto(
         string SessionId, int PlanStateRevision, MultiAreaSourceToken Source,

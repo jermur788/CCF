@@ -1,5 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using SitkaP1.Core.CustomWoodlandBuilder;
+using SitkaP1.Core.SpeciesWave2;
+using Cwb = SitkaP1.Core.CustomWoodlandBuilder.CustomWoodlandBuilder;
 
 namespace SitkaP1.Core;
 
@@ -28,7 +31,9 @@ internal sealed record ForestMakerResult(
     IReadOnlyList<ForestMakerLaneSummary> Lanes,
     IReadOnlyList<string>? ScotsPineTreeIds = null,
     IReadOnlyList<string>? BirchTreeIds = null,
-    IReadOnlyList<string>? AlderTreeIds = null)
+    IReadOnlyList<string>? AlderTreeIds = null,
+    CustomWoodlandBuild? Custom = null,
+    CustomMoistureField? CustomMoisture = null)
 {
     /// <summary>True for a recipe whose site is the Dry Ridge &amp; Moist Slope two-zone map.</summary>
     internal bool IsTwoZone => Recipe.SpeciesMix == ForestMakerSpeciesMix.ScotsPineSitkaTwoZone;
@@ -46,6 +51,14 @@ internal sealed record ForestMakerResult(
 
     internal SiteMoistureSetting? ResolveSiteMoisture(SiteMoistureSetting? chosen)
     {
+        if (Custom is not null)
+        {
+            chosen?.RequireValid();
+            if (chosen is not null && !chosen.IsNeutral && chosen.Mode != SiteMoistureMode.CustomGrid)
+                throw new P1Refusal("SiteMoistureInvalid", "a custom woodland uses its own 2.5 m moisture grid");
+            return SiteMoistureSetting.CustomGrid;
+        }
+
         chosen?.RequireValid();
         var presetSite = PresetSiteMoisture(Recipe);
         if (chosen is null || chosen.IsNeutral) return presetSite;
@@ -115,6 +128,9 @@ internal static class ForestMakerGenerator
     {
         ArgumentNullException.ThrowIfNull(recipe);
         recipe.RequireValid();
+
+        if (recipe.CustomWoodland is { } custom)
+            return GenerateCustom(recipe, custom);
 
         string recipeHash = recipe.RecipeHash();
         string experimentId = ForestMakerPresets.ExperimentIdFor(recipe, recipeHash);
@@ -233,12 +249,143 @@ internal static class ForestMakerGenerator
             scotsPine: selected.IsPhase2 ? generated.ScotsPineGenesis() : null,
             birchAlder: selected.IsPhase2 ? generated.BirchAlderGenesis() : null,
             siteMoisture: selected.IsPhase2 ? generated.ResolveSiteMoisture(siteMoisture) : null,
+            customMoisture: selected.IsPhase2 ? generated.CustomMoisture : null,
             deadwoodModel: deadwoodModel,
             senescenceModel: senescenceModel ??
                 (deadwoodModel == NaturalProcesses.Deadwood.DeadwoodModelVersion.SnagDecayV1
                     ? NaturalProcesses.Senescence.SenescenceModelVersion.OldAgeV1
                     : NaturalProcesses.Senescence.SenescenceModelVersion.Disabled));
         return (generated, session);
+    }
+
+    // ---------------------------------------------------------------- custom builder Part 2
+
+    /// <summary>
+    /// One validated custom builder result mapped into the ordinary multi-area experiment. The clipped lanes stay
+    /// non-rectangular; every tree keeps its builder lane, species, age and moisture class; the shared border remains a
+    /// touching edge, so competition, shade and seed rain still see one connected woodland.
+    /// </summary>
+    private static ForestMakerResult GenerateCustom(ForestMakerRecipe recipe, CustomWoodlandRecipe custom)
+    {
+        string recipeHash = recipe.RecipeHash();
+        CustomWoodlandBuild build = Cwb.Build(custom);
+        double shiftX = -build.Boundary.MinX;
+        double shiftZ = -build.Boundary.MinZ;
+
+        var areas = new MultiAreaDefinition[build.Lanes.LaneCount];
+        var laneSummaries = new ForestMakerLaneSummary[build.Lanes.LaneCount];
+        var genesisSpecies = new Dictionary<string, string>(StringComparer.Ordinal);
+        var scotsPineIds = new List<string>();
+        var birchIds = new List<string>();
+        var alderIds = new List<string>();
+
+        for (int laneIndex = 0; laneIndex < build.Lanes.LaneCount; laneIndex++)
+        {
+            WorkLane lane = build.Lanes.Lanes[laneIndex];
+            char letter = (char)('A' + laneIndex);
+            string areaId = "MA-" + letter;
+            string label = "Lane " + letter;
+
+            IReadOnlyList<MillimetrePoint> polygon = SimplifyCollinear(lane.Boundary
+                .Select(point => new MillimetrePoint(
+                    (long)Math.Round((point.X + shiftX) * 1000.0),
+                    (long)Math.Round((point.Z + shiftZ) * 1000.0)))
+                .ToArray());
+            if (MultiAreaGeometry.TwiceSignedAreaMm2(polygon) < 0)
+                polygon = polygon.Reverse().ToArray();
+
+            var stems = new List<PlacedStem>();
+            var used = new HashSet<(long, long)>();
+            foreach (GeneratedTree tree in build.Stand.Trees)
+            {
+                if (tree.LaneIndex != laneIndex) continue;
+                string speciesId = string.Equals(tree.SpeciesId, SpeciesMoistureTable.EuropeanBeech, StringComparison.Ordinal)
+                    ? Phase2Species.BeechId
+                    : tree.SpeciesId;
+                var (dbhMm, heightMm) = CohortStartingSize(recipe.Seed, laneIndex, tree.Index, tree.AgeYears);
+                (long xMm, long yMm) = Seat(polygon, used, tree.Position, shiftX, shiftZ, areaId, tree.Index);
+                stems.Add(new PlacedStem(xMm, yMm, tree.AgeYears, dbhMm, heightMm, speciesId));
+            }
+
+            var (trees, sitka, oak, beech, pine, birch, alder) =
+                AssignIds(areaId, stems, genesisSpecies, scotsPineIds, birchIds, alderIds);
+            string stockingNote = string.Create(CultureInfo.InvariantCulture,
+                $"custom builder lane {areaId} ({lane.MeanWidthM:0.0} m mean width): " +
+                $"{sitka} sitka, {oak} oak, {beech} beech, {pine} scots pine, {birch} downy birch, {alder} common alder");
+
+            areas[laneIndex] = new MultiAreaDefinition(areaId, label, stockingNote, polygon,
+                LaneSeeds(recipe.Seed, build.Lanes.LaneCount)[laneIndex], trees);
+            laneSummaries[laneIndex] = new ForestMakerLaneSummary(areaId, label, areas[laneIndex].AreaHa, trees.Count,
+                sitka, oak, beech, pine, birch, alder);
+        }
+
+        double totalAreaHa = areas.Sum(area => (double)area.AreaHa);
+        string experimentId = ForestMakerPresets.ExperimentIdFor(recipe, recipeHash);
+        var experiment = new MultiAreaExperiment(experimentId, recipe.GeneratorId, recipe.GeneratorVersion,
+            unchecked((long)custom.Seed), Array.AsReadOnly(areas))
+        {
+            DisclosureOverride = ForestMakerBounds.Disclosure,
+            GeneratorNoteOverride = ForestMakerBounds.GeneratorNote,
+            BadgeOverride = ForestMakerPresets.BadgeFor(recipe, totalAreaHa),
+            AllowSimplePolygons = true,
+            AllowEmptyAreas = true,
+        };
+        experiment.Validate();
+
+        var options = (Phase2Options.Default with
+        {
+            GenesisSpecies = new ReadOnlyDictionary<string, string>(genesisSpecies),
+        }).RequireValid();
+
+        return new ForestMakerResult(recipe, recipeHash, experiment.ContentHash(), experiment, options,
+            build.Stand.LivingTreeCount, totalAreaHa, Array.AsReadOnly(laneSummaries),
+            scotsPineIds.Count == 0 ? null : Array.AsReadOnly(scotsPineIds.Order(StringComparer.Ordinal).ToArray()),
+            birchIds.Count == 0 ? null : Array.AsReadOnly(birchIds.Order(StringComparer.Ordinal).ToArray()),
+            alderIds.Count == 0 ? null : Array.AsReadOnly(alderIds.Order(StringComparer.Ordinal).ToArray()),
+            Custom: build,
+            CustomMoisture: new CustomMoistureField(build, shiftX, shiftZ));
+    }
+
+    private static (long XMm, long YMm) Seat(IReadOnlyList<MillimetrePoint> polygon, HashSet<(long, long)> used,
+        PlanPoint builderPoint, double shiftX, double shiftZ, string areaId, int treeIndex)
+    {
+        long x = (long)Math.Round((builderPoint.X + shiftX) * 1000.0);
+        long y = (long)Math.Round((builderPoint.Z + shiftZ) * 1000.0);
+        for (int attempt = 0; attempt < 64; attempt++)
+        {
+            long candidateX = x + attempt;
+            long candidateY = y;
+            var candidate = new MillimetrePoint(candidateX, candidateY);
+            if (MultiAreaGeometry.StrictlyInsideSimple(polygon, candidate) && used.Add((candidateX, candidateY)))
+                return (candidateX, candidateY);
+        }
+
+        throw new P1Refusal("CustomWoodlandInvalid",
+            $"{areaId} cannot seat tree {treeIndex} strictly inside its clipped lane without a duplicate position");
+    }
+
+    /// <summary>Removes collinear intermediate vertices left by exact clipping, so the engine ring is compact and simple.</summary>
+    private static IReadOnlyList<MillimetrePoint> SimplifyCollinear(MillimetrePoint[] ring)
+    {
+        bool changed = true;
+        var current = ring.ToList();
+        while (changed && current.Count > 3)
+        {
+            changed = false;
+            for (int i = 0; i < current.Count; i++)
+            {
+                MillimetrePoint previous = current[(i - 1 + current.Count) % current.Count];
+                MillimetrePoint point = current[i];
+                MillimetrePoint next = current[(i + 1) % current.Count];
+                if (MultiAreaGeometry.Cross(previous, point, next) == 0)
+                {
+                    current.RemoveAt(i);
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        return current.ToArray();
     }
 
     // ---------------------------------------------------------------- algorithm steps (spec §5.2 rules 1-9 & §5.3)
@@ -517,7 +664,7 @@ internal static class ForestMakerGenerator
     }
 
     /// <summary>Rule 6: sort stems by (yMm, xMm) ascending and assign 4-digit ordinal IDs (<c>MA-A-0001</c>).</summary>
-    private static (IReadOnlyList<MultiAreaTreeDefinition> Trees, int Sitka, int Oak, int Beech, int Pine, int Birch, int Alder) AssignIds(
+    internal static (IReadOnlyList<MultiAreaTreeDefinition> Trees, int Sitka, int Oak, int Beech, int Pine, int Birch, int Alder) AssignIds(
         string areaId, List<PlacedStem> stems, Dictionary<string, string> genesisSpecies, List<string> scotsPineIds,
         List<string> birchIds, List<string> alderIds)
     {

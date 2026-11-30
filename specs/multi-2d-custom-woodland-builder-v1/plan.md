@@ -1,11 +1,11 @@
 # Full Custom Woodland Builder V1 Implementation Plan
 
 - **Spec** [SPEC-multi-2d-custom-woodland-builder-v1](spec.md)
-- **Status** APPROVED / IMPLEMENTING (Part 1)
+- **Status** APPROVED / IMPLEMENTING (Part 2)
 - **Context commit** `bdeb6a324acaf4129c10fb0846faac8b64974360` (`origin/main`)
-- **Base** `f4dee8023d3492a25e61451c7e2a49515e507ed3` (`origin/integration/2d-sim`, live tip at cut time)
-- **Branch** `feat/multi-2d-custom-woodland-builder-engine-v1`
-- **Review branch** `review/multi-2d-custom-woodland-builder-engine-v1` (created by the coordinator after review, not by this worker)
+- **Base** `523e2e59cc329f661c723946ac05b4e056c3d5f5` (`origin/integration/2d-sim`)
+- **Branch** `feat/multi-2d-custom-woodland-builder-ui-v3-v1`
+- **Review branch** `review/multi-2d-custom-woodland-builder-ui-v3-v1` (created by the coordinator after review, not by this worker)
 
 ## Part 1 approach
 
@@ -17,16 +17,28 @@
 6. **Mix allocation and placement.** Integer counts come from largest remainder over the six table species ids. Placement is a jittered lattice seeded from the recipe seed through a SplitMix64 stream, accepted by polygon containment, ordered deterministically, and then species-assigned by a Fisher–Yates shuffle over a list built from those counts. Edge seed trees use a separate inward-offset ring with an explicit clearance test, and the cap check happens before any tree is built.
 7. **One entry point, one canonical text.** `CustomWoodlandBuilder.Build` validates, builds the polygon, lanes, grid, preset and stand, and returns an immutable result with a canonical text form. The standalone console gate hashes that text, so the digest covers geometry, moisture, deer and every tree.
 
+## Part 2 approach
+
+1. **One recipe, one canonical payload.** `ForestMakerRecipe` gains an optional `CustomWoodland` member. It is absent from every existing recipe, so the old canonical bytes and hash do not change. When present, the custom payload is appended as `customWoodland`, every double is stored as its exact IEEE-754 bits, and the same strict key-order/hash checks apply.
+2. **Reuse the ordinary experiment.** The custom generator maps each clipped lane to a `MultiAreaDefinition` and each builder tree to a `MultiAreaTreeDefinition`, preserving lane, species, age and moisture. It sets `AllowSimplePolygons` and `AllowEmptyAreas` on its own experiment only; all existing convex fixtures keep the original strict-convex path. The engine then runs the same annual pipeline and connected-woodland competition as a preset.
+3. **A custom moisture field, not a second engine.** `SiteMoistureSetting.CustomGrid` and `CustomMoistureField` wrap the Part 1 `MoistureGrid` and answer the class at a point in engine metres. `SiteMoistureField` consults it exactly where it consulted the whole/ two-zone map. The field is rebuilt from the saved recipe on Load, so no second copy of the grid is saved.
+4. **Server-authoritative UI.** The options response supplies templates, patterns, classes, deer presets, species, bounds and a default recipe. The preview response supplies lane polygons, every 2.5 m cell, counts, caution and bounds. The page posts the same shape again for create. It has no forestry constants, no stem formula and no lane/cell geometry.
+5. **Render what the server sent.** The existing SVG renderer already draws arbitrary lane polygons; a custom moisture layer draws each server cell rectangle under the crowns. The minimap keeps the whole-woodland polygon view, and the open grassland surround is unchanged.
+6. **Save v3, no migration.** A custom woodland is a Forest Maker session, so it already writes v3. The custom payload rides inside `genesisRecipe`; a prior v3 save has no member and decodes with `CustomWoodland = null`. Version 2 remains frozen.
+7. **Polish and test.** Part 1's tie-break, tight-corner spacing, defensive paint copy and cap boundary are covered in the standalone console gate. Integration is covered by Core tests and the headless Edge builder suite at both required viewports.
+
 ## Files and ownership
 
 The sole writer owns:
 
 - `specs/multi-2d-custom-woodland-builder-v1/`
 - `Tools/MultiRackSitkaP1Lab/src/Core/CustomWoodlandBuilder/`
-- `Tools/MultiRackSitkaP1Lab/tests/Core/CustomWoodlandBuilder/`
+- `Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/` and `src/Core/Saves/` where Part 2 needs the recipe, site field, geometry validation and save round-trip
+- `Tools/MultiRackSitkaP1Lab/src/Ui/` (builder endpoints, modal JS/HTML/CSS and map layers)
+- `Tools/MultiRackSitkaP1Lab/tests/` (Part 1 console gate, Core integration tests and the headless builder driver)
 - `Docs/Handoffs/MultiRack-Simulation-20261116/custom-woodland-builder/`
 
-Nothing else may change. Separate commits carry the spec quartet, the module, the tests and the handoff so the integrator can inspect each fence boundary. No existing file is edited, so `NeutralLegacy` woodlands and every parked engine lane are untouched.
+Nothing else may change. `Assets/**`, `Packages/**`, `ProjectSettings/**`, `src/Core/Phase1/**`, `src/Ui/wwwroot/**`, `Docs/Project/decision-log.md`, the protected 3D stands, the nine frozen anchors and the parked engine lanes are outside the fence. Separate commits carry the spec quartet, the engine/UI, the tests and the handoff so the integrator can inspect each boundary.
 
 ## Integration boundary and migration
 
@@ -49,9 +61,13 @@ Run from `Tools/MultiRackSitkaP1Lab` with SDK 8.0.133:
 dotnet restore tests/Core/CustomWoodlandBuilder/SitkaP1.CustomWoodlandBuilder.Tests.csproj
 dotnet build   tests/Core/CustomWoodlandBuilder/SitkaP1.CustomWoodlandBuilder.Tests.csproj --no-restore
 dotnet run --project tests/Core/CustomWoodlandBuilder/SitkaP1.CustomWoodlandBuilder.Tests.csproj --no-build --no-restore
+
+dotnet run --project tests/Core.Tests/SitkaP1.Core.Tests.csproj
+dotnet run --project tests/Phase1.Save.Tests/Phase1.Save.Tests.csproj
+tests/custom-woodland-ui/run-custom-edge.sh <evidence-dir>
 ```
 
-Run the last command twice in separate processes and compare full output and the printed digest. Check the diff against the base for the four authorised prefixes only. `2d-gate.sh` and browser suites are deliberately not run on this isolated engine branch.
+Run the Part 1 console gate twice in separate processes and compare full output and the printed digest. Run the Core and Save suites for the custom generation, prior-v3 compatibility, v2 invariance and custom-save round-trip. Run the headless builder suite at both `1920 × 1080` and `1280 × 720`; it covers the builder, paint, create, unsaved-work guard, map and a real server restart. Check the diff against the base for the authorised prefixes only. Do not edit `2D_Simulator_Strategic_Roadmap.md` here.
 
 Known risks:
 

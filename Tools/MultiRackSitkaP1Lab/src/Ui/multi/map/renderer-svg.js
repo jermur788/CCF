@@ -683,7 +683,28 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   function moistureSite() {
     const sp = scotsPineEcology();
     const ba = birchAlderEcology();
+    if (sp && sp.site.mode === 'CustomGrid') return null;
+    if (ba && ba.site.mode === 'CustomGrid') return null;
     return sp && sp.site.mode !== 'Whole' ? sp.site : ba && ba.site.mode !== 'Whole' ? ba.site : null;
+  }
+
+  // Full custom woodland Part 2: the server sends every active 2.5 m cell with its exact class and south-west corner.
+  // The renderer draws the rectangle it was given; it never derives a class, a cell or a lane.
+  function buildCustomMoistureNodes(areaId) {
+    const area = areaView(areaId);
+    if (!area || !Array.isArray(area.moistureCells) || area.moistureCells.length === 0) return [];
+    if (!['woodland', 'regeneration', 'habitat'].includes(state.lens)) return [];
+    const toU = (x) => x - area.extent.minXM;
+    const toV = (z) => area.extent.minZM + area.extent.sideM - z;
+    return area.moistureCells.map((cell) => svg('rect', {
+      class: 'moisture-cell cwb-cell-' + cell.moistureClass,
+      'data-moisture-cell': cell.cellX + ':' + cell.cellZ,
+      'data-moisture-class': cell.moistureClass,
+      x: n3(toU(cell.xm)),
+      y: n3(toV(cell.zm + cell.sizeM)),
+      width: n3(cell.sizeM),
+      height: n3(cell.sizeM),
+    }));
   }
   function buildMoistureZoneNodes(areaId) {
     const site = moistureSite();
@@ -719,8 +740,9 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   }
 
   function buildSpotPatchNodes(areaId) {
-    if (!state.ecology) return [];
-    const nodes = buildMoistureZoneNodes(areaId);
+    const nodes = buildCustomMoistureNodes(areaId);
+    if (!state.ecology) return nodes;
+    nodes.push(...buildMoistureZoneNodes(areaId));
     for (const p of (state.ecology.patches || [])) {
       if (p.areaId !== areaId) continue;
       const r = p.radiusM;
@@ -1199,6 +1221,28 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     return out;
   }
 
+  // Full custom woodland Part 2: one legend entry per class that the authoritative grid actually contains.
+  function customMoistureLegendEntries() {
+    const areas = allAreas() || [];
+    const cells = areas.flatMap((area) => area.moistureCells || []);
+    if (cells.length === 0) return [];
+    const seen = new Set(cells.map((cell) => cell.moistureClass));
+    const labels = {
+      DryFreeDraining: 'Dry free-draining',
+      FreshMoistMineral: 'Fresh moist mineral',
+      SeasonallyWetAerated: 'Seasonally wet, aerated',
+      WetMovingAlluvial: 'Wet moving-water alluvial',
+      StagnantPoorBog: 'Stagnant poor bog (habitat caution)',
+    };
+    return [...seen].map((moistureClass) => ({
+      key: 'custom-moisture-' + moistureClass,
+      name: labels[moistureClass] || moistureClass,
+      short: '2.5 m cell',
+      description: 'Painted 2.5 m moisture cell from the authoritative custom grid',
+      draw: () => [svg('rect', { class: 'moisture-cell cwb-cell-' + moistureClass, x: -1.6, y: -1.6, width: 3.2, height: 3.2 })],
+    }));
+  }
+
   // Downy birch & Common alder legend entries appear only when the woodland actually carries them (every other legend unchanged).
   function birchAlderLegendEntries() {
     const ba = birchAlderEcology();
@@ -1226,7 +1270,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   }
 
   function legendEntries() {
-    return [...baseLegendEntries(), ...scotsPineLegendEntries(), ...birchAlderLegendEntries()];
+    return [...baseLegendEntries(), ...scotsPineLegendEntries(), ...birchAlderLegendEntries(), ...customMoistureLegendEntries()];
   }
 
   function baseLegendEntries() {

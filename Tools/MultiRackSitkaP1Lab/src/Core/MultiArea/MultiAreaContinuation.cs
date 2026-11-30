@@ -208,6 +208,7 @@ internal sealed partial class MultiAreaContinuation
     // Scots pine / site moisture: the stand bounds the two-zone map splits on and the stable woodland seed of the seed-year
     // schedule (the experiment's generator seed). Both are fixed genesis facts; neither is saved.
     private readonly SitkaP1.Core.SpeciesWave2.ScotsPine.StandBounds siteBounds;
+    private readonly CustomMoistureField? customMoistureField;
     private readonly ulong woodlandSeed;
     // Standing deadwood & gradual decay: chosen when the woodland is created, part of its area-model lineage, never changed.
     private readonly DeadwoodModelVersion deadwoodModel;
@@ -253,7 +254,8 @@ internal sealed partial class MultiAreaContinuation
     internal MultiAreaContinuation(MultiAreaExperiment definition, MultiAreaModelSelection models, Stage4Options? stage4 = null,
         Stage5Options? stage5 = null, Phase2Options? phase2 = null, EconomyOptions? economy = null,
         ForestMakerRecipe? genesisRecipe = null, ScotsPineGenesis? scotsPine = null, BirchAlderGenesis? birchAlder = null,
-        SiteMoistureSetting? siteMoisture = null, DeadwoodModelVersion deadwoodModel = DeadwoodModelVersion.Disabled,
+        SiteMoistureSetting? siteMoisture = null, CustomMoistureField? customMoisture = null,
+        DeadwoodModelVersion deadwoodModel = DeadwoodModelVersion.Disabled,
         NaturalProcesses.Senescence.SenescenceModelVersion senescenceModel = NaturalProcesses.Senescence.SenescenceModelVersion.Disabled)
     {
         ArgumentNullException.ThrowIfNull(definition);
@@ -327,6 +329,9 @@ internal sealed partial class MultiAreaContinuation
         areas = Array.AsReadOnly(definition.Areas.Select(InfoOf).ToArray());
         areaIds = string.Join(",", definition.Areas.Select(area => area.AreaId));
         siteBounds = SiteMoistureField.BoundsOf(areas.Select(area => area.Polygon));
+        customMoistureField = customMoisture;
+        if (siteMoisture?.Mode == SiteMoistureMode.CustomGrid && customMoisture is null)
+            throw new P1Refusal("SiteMoistureInvalid", "a custom-grid woodland needs its authoritative moisture grid");
         woodlandSeed = unchecked((ulong)definition.GeneratorSeed);
         scotsPineGenesis = scotsPine;
         birchAlderGenesis = birchAlder;
@@ -434,7 +439,7 @@ internal sealed partial class MultiAreaContinuation
 
     /// <summary>The shared site field, with an implicit neutral site for woodlands that never chose a class.</summary>
     private SiteMoistureField SiteFieldOf(MultiAreaRoot at) =>
-        new(at.SiteMoisture ?? SiteMoistureSetting.Neutral, siteBounds);
+        new(at.SiteMoisture ?? SiteMoistureSetting.Neutral, siteBounds, customMoistureField);
 
     /// <summary>The site-moisture field of the committed root (neutral when the woodland never chose one). Read-only.</summary>
     internal SiteMoistureField ReadSiteMoisture()
@@ -956,6 +961,7 @@ internal sealed partial class MultiAreaContinuation
             scotsPine: generated.ScotsPineGenesis(),
             birchAlder: generated.BirchAlderGenesis(),
             siteMoisture: generated.ResolveSiteMoisture(null),
+            customMoisture: generated.CustomMoisture,
             // The header lineage records the opt-in (VerifyRecipeGenesis checked it against the standingDeadwood block).
             deadwoodModel: DeadwoodLifecycleIdentity.ModelOf(decoded.Envelope.Header.Lineage),
             senescenceModel: SenescenceIdentity.ModelOf(decoded.Envelope.Header.Lineage));
@@ -1415,7 +1421,10 @@ internal sealed partial class MultiAreaContinuation
             var trees = Array.AsReadOnly(state.State.Trees.ToArray());
             areaViews[i] = new MultiAreaAreaView(info.AreaId, info.Label, info.StockingNote, MultiAreaIdentity.Site, info.Seed,
                 info.AreaHa, info.AreaM2Exact, Array.AsReadOnly(info.Polygon.ToArray()), info.Extent, trees,
-                WorkRules.Summarize(trees, info.AreaHa), Array.AsReadOnly(state.CropTreeIds.ToArray()));
+                WorkRules.Summarize(trees, info.AreaHa), Array.AsReadOnly(state.CropTreeIds.ToArray()))
+            {
+                MoistureCells = customMoistureField?.CellsForLane(i),
+            };
         }
         var approved = current.Approved is null ? null : current.Approved with
         {

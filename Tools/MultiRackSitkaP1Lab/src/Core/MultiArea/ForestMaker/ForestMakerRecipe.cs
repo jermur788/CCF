@@ -1,4 +1,6 @@
 using System.Globalization;
+using SitkaP1.Core.CustomWoodlandBuilder;
+using Cwb = SitkaP1.Core.CustomWoodlandBuilder.CustomWoodlandBuilder;
 
 namespace SitkaP1.Core;
 
@@ -13,6 +15,9 @@ internal enum ForestMakerSpeciesMix
 
     /// <summary>Downy birch + Common alder on the Wet Valley &amp; Slope two-zone site (SPEC-multi-2d-birch-alder-v1, T-07).</summary>
     WetValleyBirchAlder = 4,
+
+    /// <summary>A validated custom polygon, clipped lanes, moisture grid and six-species mix (Part 2).</summary>
+    CustomWoodland = 5,
 }
 
 /// <summary>Core-enforced bounds and constants for the CCF 2D rectangular forest maker v1.</summary>
@@ -76,7 +81,13 @@ internal sealed record ForestMakerRecipe(
     // Simulation options travel in the v3 feature block. The generator recipe hash identifies geometry and planting only.
     internal JayWindstormsOptions? JayWindstorms { get; init; }
 
-    private static readonly string[] CanonicalKeys =
+    /// <summary>
+    /// A custom builder recipe when this is a custom woodland; null on every preset and rectangular recipe, so every
+    /// existing canonical recipe byte and hash is unchanged. Only the custom shape is appended to the canonical object.
+    /// </summary>
+    internal CustomWoodlandRecipe? CustomWoodland { get; init; }
+
+    private static readonly string[] LegacyCanonicalKeys =
     {
         "generatorId",
         "generatorVersion",
@@ -92,12 +103,21 @@ internal sealed record ForestMakerRecipe(
         "beechPercent",
     };
 
+    private static readonly string[] CustomCanonicalKeys =
+        LegacyCanonicalKeys.Append("customWoodland").ToArray();
+
     internal long WidthMm => WidthM * 1_000L;
     internal long LengthMm => LengthM * 1_000L;
 
     /// <summary>Integer round-half-up total stem count: (StemsPerHa * W_mm * L_mm + 5e9) / 1e10.</summary>
     internal int TotalStems()
     {
+        if (CustomWoodland is { } custom)
+        {
+            var build = Cwb.Build(custom);
+            return build.Stand.LivingTreeCount;
+        }
+
         Int128 numerator = (Int128)StemsPerHa * WidthMm * LengthMm + 5_000_000_000;
         return checked((int)(numerator / 10_000_000_000));
     }
@@ -116,6 +136,45 @@ internal sealed record ForestMakerRecipe(
         }
 
         JayWindstorms?.RequireValid();
+
+        if (CustomWoodland is { } custom)
+        {
+            if (PresetId is not null)
+                throw new P1Refusal("CustomWoodlandInvalid", "a custom woodland cannot also name a preset");
+            if (SpeciesMix != ForestMakerSpeciesMix.CustomWoodland || OakPercent != 0 || BeechPercent != 0)
+                throw new P1Refusal("CustomWoodlandInvalid", "a custom woodland uses the six-species mix and no oak/beech split fields");
+
+            IReadOnlyList<string> errors = Cwb.Validate(custom);
+            if (errors.Count > 0)
+                throw new P1Refusal("CustomWoodlandInvalid", string.Join(" ", errors));
+
+            CustomWoodlandBuild build;
+            try
+            {
+                build = Cwb.Build(custom);
+            }
+            catch (ArgumentException exception)
+            {
+                throw new P1Refusal("CustomWoodlandInvalid", exception.Message);
+            }
+
+            int expectedWidth = (int)Math.Ceiling(build.Boundary.WidthM);
+            int expectedLength = (int)Math.Ceiling(build.Boundary.LengthM);
+            if (WidthM != expectedWidth || LengthM != expectedLength || LaneCount != custom.LaneCount ||
+                StartAgeYears != custom.StartAgeYears || StemsPerHa != custom.StockingStemsPerHectare ||
+                Seed != unchecked((int)custom.Seed))
+                throw new P1Refusal("CustomWoodlandInvalid",
+                    "the recipe bounds, age, stocking or seed do not match the custom woodland payload");
+
+            if (build.Stand.LivingTreeCount > ForestMakerBounds.MaxLivingStems)
+                throw new P1Refusal("CustomWoodlandInvalid",
+                    $"the custom woodland has {build.Stand.LivingTreeCount} living trees, above the {ForestMakerBounds.MaxLivingStems} cap");
+            return this;
+        }
+
+        if (SpeciesMix == ForestMakerSpeciesMix.CustomWoodland)
+            throw new P1Refusal("CustomWoodlandInvalid", "the custom species mix requires a customWoodland payload");
+
         if (PresetId is not null)
         {
             var canonicalPreset = ForestMakerPresets.FindByPresetId(PresetId)
@@ -183,6 +242,7 @@ internal sealed record ForestMakerRecipe(
         ForestMakerSpeciesMix.CustomSplit => "CustomSplit",
         ForestMakerSpeciesMix.ScotsPineSitkaTwoZone => "ScotsPineSitkaTwoZone",
         ForestMakerSpeciesMix.WetValleyBirchAlder => "WetValleyBirchAlder",
+        ForestMakerSpeciesMix.CustomWoodland => "CustomWoodland",
         _ => throw new P1Refusal("ForestMakerSpeciesMixInvalid", "unknown speciesMix value: " + mix),
     };
 
@@ -193,25 +253,33 @@ internal sealed record ForestMakerRecipe(
         "CustomSplit" => ForestMakerSpeciesMix.CustomSplit,
         "ScotsPineSitkaTwoZone" => ForestMakerSpeciesMix.ScotsPineSitkaTwoZone,
         "WetValleyBirchAlder" => ForestMakerSpeciesMix.WetValleyBirchAlder,
+        "CustomWoodland" => ForestMakerSpeciesMix.CustomWoodland,
         _ => throw new P1Refusal("ForestMakerSpeciesMixInvalid", "unknown speciesMix: " + value),
     };
 
     /// <summary>Writes the canonical JSON object representation into <paramref name="writer"/>.</summary>
-    internal void WriteTo(CanonicalWriter writer) => writer
-        .BeginObject()
-        .Str("generatorId", GeneratorId)
-        .Int("generatorVersion", GeneratorVersion)
-        .StrOrNull("presetId", PresetId)
-        .Int("widthM", WidthM)
-        .Int("lengthM", LengthM)
-        .Int("laneCount", LaneCount)
-        .Int("startAgeYears", StartAgeYears)
-        .Int("stemsPerHa", StemsPerHa)
-        .Int("seed", Seed)
-        .Str("speciesMix", SpeciesMixWire(SpeciesMix))
-        .Int("oakPercent", OakPercent)
-        .Int("beechPercent", BeechPercent)
-        .EndObject();
+    internal void WriteTo(CanonicalWriter writer)
+    {
+        writer
+            .BeginObject()
+            .Str("generatorId", GeneratorId)
+            .Int("generatorVersion", GeneratorVersion)
+            .StrOrNull("presetId", PresetId)
+            .Int("widthM", WidthM)
+            .Int("lengthM", LengthM)
+            .Int("laneCount", LaneCount)
+            .Int("startAgeYears", StartAgeYears)
+            .Int("stemsPerHa", StemsPerHa)
+            .Int("seed", Seed)
+            .Str("speciesMix", SpeciesMixWire(SpeciesMix))
+            .Int("oakPercent", OakPercent)
+            .Int("beechPercent", BeechPercent);
+
+        if (CustomWoodland is not null)
+            CustomWoodlandRecipeCodec.Write(writer, "customWoodland", CustomWoodland);
+
+        writer.EndObject();
+    }
 
     /// <summary>Canonical UTF-8 bytes in spec §5.1 field order (no whitespace, no trailing newline).</summary>
     internal byte[] CanonicalBytes()
@@ -241,7 +309,10 @@ internal sealed record ForestMakerRecipe(
     /// <summary>Strict decode from a parsed <see cref="JNode"/>, enforcing key set, key order, and full validation.</summary>
     internal static ForestMakerRecipe Decode(JNode node)
     {
-        var map = J.Keys(node, "recipe", CanonicalKeys);
+        bool hasCustom = node is JObj probe && probe.Props.Any(pair =>
+            string.Equals(pair.Key, "customWoodland", StringComparison.Ordinal));
+        string[] keys = hasCustom ? CustomCanonicalKeys : LegacyCanonicalKeys;
+        var map = J.Keys(node, "recipe", keys);
         var obj = (JObj)node;
 
         string generatorId = J.Str(map["generatorId"], "recipe.generatorId");
@@ -273,6 +344,10 @@ internal sealed record ForestMakerRecipe(
         int oakPercent = ReadInt32(map["oakPercent"], "recipe.oakPercent", presetId is not null ? "ForestMakerPresetMismatch" : "ForestMakerSpeciesMixInvalid");
         int beechPercent = ReadInt32(map["beechPercent"], "recipe.beechPercent", presetId is not null ? "ForestMakerPresetMismatch" : "ForestMakerSpeciesMixInvalid");
 
+        CustomWoodlandRecipe? custom = hasCustom
+            ? CustomWoodlandRecipeCodec.Read(map["customWoodland"], "recipe.customWoodland")
+            : null;
+
         var recipe = new ForestMakerRecipe(
             generatorId,
             (int)generatorVersionRaw,
@@ -285,13 +360,16 @@ internal sealed record ForestMakerRecipe(
             seed,
             speciesMix,
             oakPercent,
-            beechPercent);
+            beechPercent)
+        {
+            CustomWoodland = custom,
+        };
 
         recipe.RequireValid();
 
-        for (int i = 0; i < CanonicalKeys.Length; i++)
+        for (int i = 0; i < keys.Length; i++)
         {
-            if (!string.Equals(obj.Props[i].Key, CanonicalKeys[i], StringComparison.Ordinal))
+            if (!string.Equals(obj.Props[i].Key, keys[i], StringComparison.Ordinal))
                 throw new P1Refusal("ForestMakerRecipeNotCanonical", "forest-maker recipe keys are not in canonical order");
         }
 
@@ -464,6 +542,7 @@ internal static class ForestMakerPresets
             $"custom {100 - recipe.OakPercent - recipe.BeechPercent}% Sitka / {recipe.OakPercent}% Oak / {recipe.BeechPercent}% Beech"),
         ForestMakerSpeciesMix.ScotsPineSitkaTwoZone => "mixed Scots pine & Sitka, Dry Ridge & Moist Slope",
         ForestMakerSpeciesMix.WetValleyBirchAlder => "mixed Downy birch, Common alder & Sitka, Wet Valley & Slope",
+        ForestMakerSpeciesMix.CustomWoodland => "custom six-species mix",
         _ => recipe.SpeciesMix.ToString(),
     };
 }

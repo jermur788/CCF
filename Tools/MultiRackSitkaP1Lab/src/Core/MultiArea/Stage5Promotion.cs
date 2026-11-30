@@ -126,15 +126,30 @@ internal static class Stage5Promotion
     public static string TreeIdFor(int year, string areaId, int column, int row) =>
         string.Create(System.Globalization.CultureInfo.InvariantCulture, $"R{year}-{areaId}-{column}-{row}");
 
-    /// <summary>Strictly inside a strictly convex counter-clockwise polygon in metres; a point on an edge is outside.</summary>
+    /// <summary>
+    /// Strictly inside a simple counter-clockwise polygon in metres; a point on an edge or vertex is outside. The general
+    /// form also handles a clipped custom lane, whose boundary can be concave; a convex rectangle gives the same answer.
+    /// </summary>
     public static bool StrictlyInside(IReadOnlyList<MultiAreaVertex> polygon, double x, double z)
     {
-        for (int i = 0; i < polygon.Count; i++)
+        bool inside = false;
+        for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)
         {
             var a = polygon[i];
-            var b = polygon[(i + 1) % polygon.Count];
-            if ((b.XM - a.XM) * (z - a.ZM) - (b.ZM - a.ZM) * (x - a.XM) <= 0) return false;
+            var b = polygon[j];
+            double cross = (b.XM - a.XM) * (z - a.ZM) - (b.ZM - a.ZM) * (x - a.XM);
+            if (Math.Abs(cross) <= 1e-9 &&
+                x >= Math.Min(a.XM, b.XM) - 1e-9 && x <= Math.Max(a.XM, b.XM) + 1e-9 &&
+                z >= Math.Min(a.ZM, b.ZM) - 1e-9 && z <= Math.Max(a.ZM, b.ZM) + 1e-9)
+                return false;
+
+            if ((a.ZM > z) != (b.ZM > z))
+            {
+                double crossingX = a.XM + (z - a.ZM) * (b.XM - a.XM) / (b.ZM - a.ZM);
+                if (crossingX > x)
+                    inside = !inside;
+            }
         }
-        return true;
+        return inside;
     }
 }

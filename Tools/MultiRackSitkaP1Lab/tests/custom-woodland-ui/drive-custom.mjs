@@ -1,0 +1,347 @@
+// Full Custom Woodland Builder Part 2 — headless Edge acceptance driver (CDP).
+// Proves the New Woodland builder at 1920x1080 and 1280x720: four field shapes, corner inputs, moisture pattern and
+// 2.5 m paint, four plain-English deer presets, six-species preview/create, non-rectangular lane and moisture-cell
+// rendering, unsaved-work confirmation, Save v3 and a real server-restart Load.
+'use strict';
+import { spawn } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+
+const args = process.argv.slice(2);
+const opt = (name, fallback = null) => {
+  const i = args.indexOf('--' + name);
+  return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
+};
+const mode = opt('mode', 'full');
+const tag = opt('tag', mode);
+const width = Number(opt('width', '1920'));
+const height = Number(opt('height', '1080'));
+const url = opt('url');
+const out = opt('out', '.');
+const EDGE = process.env.EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+const vp = `[${width}x${height}]`;
+
+let failures = 0;
+let passes = 0;
+const log = (line) => console.log(line);
+function check(ok, title) {
+  if (ok) { passes++; log(`PASS ${vp} ${tag}: ${title}`); }
+  else { failures++; log(`FAIL ${vp} ${tag}: ${title}`); }
+}
+
+class Cdp {
+  constructor(ws) { this.ws = ws; this.id = 0; this.pending = new Map(); this.events = []; }
+  static async connect(wsUrl) {
+    const ws = new WebSocket(wsUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener('open', resolve, { once: true });
+      ws.addEventListener('error', () => reject(new Error('websocket failed')), { once: true });
+    });
+    const cdp = new Cdp(ws);
+    ws.addEventListener('message', (event) => {
+      const message = JSON.parse(event.data);
+      if (message.id && cdp.pending.has(message.id)) {
+        const { resolve, reject } = cdp.pending.get(message.id);
+        cdp.pending.delete(message.id);
+        if (message.error) reject(new Error(message.error.message)); else resolve(message.result);
+      } else if (message.method) {
+        cdp.events.push(message);
+      }
+    });
+    return cdp;
+  }
+  send(method, params = {}) {
+    const id = ++this.id;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  close() { try { this.ws.close(); } catch { /* ignore */ } }
+}
+
+async function freePort() {
+  const net = await import('node:net');
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+async function launch() {
+  const port = await freePort();
+  const profile = join(tmpdir(), 'ccf-cwb-edge-' + process.pid + '-' + Date.now());
+  mkdirSync(profile, { recursive: true });
+  const child = spawn(EDGE, [
+    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+    '--hide-scrollbars', '--force-device-scale-factor=1', `--window-size=${width},${height}`,
+    '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank',
+  ], { stdio: 'ignore' });
+  let target = null;
+  for (let attempt = 0; attempt < 250 && !target; attempt++) {
+    await sleep(100);
+    try {
+      const list = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
+      target = list.find((t) => t.type === 'page');
+    } catch { /* wait */ }
+  }
+  if (!target) throw new Error('Edge did not expose a page target');
+  const cdp = await Cdp.connect(target.webSocketDebuggerUrl);
+  return { cdp, child, profile };
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function setViewport(cdp, w, h) {
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+  await sleep(180);
+}
+
+async function evaluate(cdp, expression) {
+  const result = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+  if (result.exceptionDetails) throw new Error('page error: ' + (result.exceptionDetails.exception?.description || result.exceptionDetails.text));
+  return result.result.value;
+}
+
+async function waitFor(cdp, expression, what, timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await evaluate(cdp, 'Boolean(' + expression + ')').catch(() => false)) return true;
+    await sleep(100);
+  }
+  throw new Error('timed out waiting for ' + what);
+}
+
+async function rectOf(cdp, selector) {
+  return evaluate(cdp, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null;
+    const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2,
+    visible: r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' }; })()`);
+}
+
+async function click(cdp, selector) {
+  await evaluate(cdp, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (e && e.scrollIntoView) e.scrollIntoView({ block: 'center', inline: 'nearest' }); })()`);
+  await sleep(80);
+  const rect = await rectOf(cdp, selector);
+  if (!rect || !rect.visible) throw new Error('cannot click ' + selector);
+  const base = { x: rect.x, y: rect.y, button: 'left', clickCount: 1, pointerType: 'mouse' };
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...base, button: 'none' });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...base });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base });
+  await sleep(180);
+}
+
+async function shot(cdp, name) {
+  await setViewport(cdp, width, height);
+  await sleep(120);
+  const data = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+  const file = join(out, `${tag}-${name}-${width}x${height}.png`);
+  writeFileSync(file, Buffer.from(data.data, 'base64'));
+  log('SHOT ' + file);
+}
+
+async function fetchJson(cdp, path, body) {
+  return evaluate(cdp, `(async () => {
+    const r = await fetch(${JSON.stringify(path)}, ${body === undefined
+      ? `{ method: 'GET', cache: 'no-store', credentials: 'omit' }`
+      : `{ method: 'POST', cache: 'no-store', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} }`});
+    const raw = await r.text(); let p = null; try { p = JSON.parse(raw); } catch {}
+    return { status: r.status, payload: p, bytes: new TextEncoder().encode(raw).length };
+  })()`);
+}
+
+function setInput(id, value) {
+  return `(() => { const e = document.getElementById(${JSON.stringify(id)});
+    if (!e) throw new Error('missing field ${id}'); e.value = ${JSON.stringify(String(value))};
+    e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); })()`;
+}
+
+async function openBuilder(cdp) {
+  await evaluate(cdp, `document.getElementById('woodland-choices').replaceChildren()`);
+  await evaluate(cdp, `document.getElementById('woodland-open').click()`);
+  await waitFor(cdp, `document.getElementById('woodland-dialog').open`, 'New Woodland dialog');
+  await waitFor(cdp, `document.querySelector('input[name="woodland-choice"][value="custom"]') &&
+    document.getElementById('woodland-create').disabled === false`, 'woodland options and first preview loaded');
+  await evaluate(cdp, `(() => { const input = document.querySelector('input[name="woodland-choice"][value="custom"]');
+    input.click(); input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await waitFor(cdp, `document.getElementById('woodland-create').disabled === false`, 'custom preview loaded');
+  await sleep(250);
+  const dbg = await evaluate(cdp, `({ checked: (document.querySelector('input[name="woodland-choice"]:checked') || {}).value,
+    hidden: document.getElementById('woodland-custom-fields').hidden,
+    exists: Boolean(document.getElementById('woodland-custom-fields')),
+    options: document.querySelectorAll('#woodland-choices input').length,
+    errors: window.__ccfErrors })`).catch((error) => ({ error: String(error) }));
+  if (dbg.hidden) log('BUILDER DEBUG ' + JSON.stringify(dbg));
+  await waitFor(cdp, `!document.getElementById('woodland-custom-fields').hidden`, 'custom builder visible');
+}
+
+async function fillBuilder(cdp, stocking = 1200, edgeTrees = 8) {
+  await evaluate(cdp, `(() => { const s = document.getElementById('cwb-template'); s.value = 'LShape';
+    s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await sleep(150);
+  await evaluate(cdp, setInput('cwb-shape-widthM', 100));
+  await evaluate(cdp, setInput('cwb-shape-depthM', 100));
+  await evaluate(cdp, setInput('cwb-shape-armWidthM', 40));
+  await evaluate(cdp, setInput('cwb-shape-armDepthM', 30));
+  await evaluate(cdp, setInput('cwb-corner-sw', 6));
+  await evaluate(cdp, setInput('cwb-corner-se', 4));
+  await evaluate(cdp, setInput('cwb-lanes', 5));
+  await evaluate(cdp, setInput('cwb-age', 25));
+  await evaluate(cdp, setInput('cwb-stocking', stocking));
+  await evaluate(cdp, setInput('cwb-edge', edgeTrees));
+  await evaluate(cdp, setInput('cwb-seed', 20261128));
+  await evaluate(cdp, `(() => { const s = document.getElementById('cwb-pattern'); s.value = 'WetHollowBogPocket';
+    s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await evaluate(cdp, setInput('cwb-hollow', 10));
+  await evaluate(cdp, `document.querySelector('input[name="cwb-deer"][value="Heavy"]').click()`);
+  await evaluate(cdp, setInput('cwb-mix-sitka-spruce', 40));
+  await evaluate(cdp, setInput('cwb-mix-sessile-oak', 20));
+  await evaluate(cdp, setInput('cwb-mix-european-beech', 10));
+  await evaluate(cdp, setInput('cwb-mix-scots-pine', 10));
+  await evaluate(cdp, setInput('cwb-mix-downy-birch', 10));
+  await evaluate(cdp, setInput('cwb-mix-common-alder', 10));
+}
+
+async function main() {
+  if (!url) throw new Error('missing --url');
+  const { cdp, child, profile } = await launch();
+  try {
+    await setViewport(cdp, width, height);
+    await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
+    await cdp.send('Page.navigate', { url: url + (mode === 'restart-load' ? '' : '') });
+    await waitFor(cdp, `document.getElementById('woodland-open') && !document.getElementById('woodland-open').disabled &&
+      document.getElementById('experiment-badge') && document.getElementById('experiment-badge').textContent !== 'Loading experiment…' &&
+      document.getElementById('map').childElementCount > 0`,
+      'page shell and initial view');
+    await evaluate(cdp, `(() => { window.__ccfErrors = [];
+      window.addEventListener('error', (event) => window.__ccfErrors.push('error: ' + (event.error && event.error.stack || event.message || event.type)));
+      window.addEventListener('unhandledrejection', (event) => window.__ccfErrors.push('rejection: ' + (event.reason && event.reason.stack || String(event.reason)))); })()`);
+
+    const layout = await evaluate(cdp, `({ noHScroll: document.documentElement.scrollWidth <= window.innerWidth + 1,
+      scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth })`);
+    check(layout.noHScroll, `zero horizontal page scroll at load (${layout.scrollWidth} <= ${layout.innerWidth})`);
+
+    if (mode === 'restart-load') {
+      await evaluate(cdp, `document.getElementById('saves-open').click()`);
+      await waitFor(cdp, `document.getElementById('saves-dialog').open`, 'Saved games dialog');
+      await waitFor(cdp, `document.querySelector('[data-load-slot="cwb-edge"]') || Array.from(document.querySelectorAll('#saves-rows button')).some(b => b.textContent.includes('Load'))`, 'saved rows');
+      const loaded = await evaluate(cdp, `(() => {
+        const rows = Array.from(document.querySelectorAll('#saves-rows tr, #saves-rows .save-row'));
+        const row = rows.find(r => r.textContent.includes('cwb-edge'));
+        const button = row && Array.from(row.querySelectorAll('button')).find(b => b.textContent.trim() === 'Load');
+        if (button) { button.click(); return true; } return false; })()`);
+      check(loaded, 'the saved custom woodland slot is listed and Load is offered');
+      await waitFor(cdp, `!document.getElementById('load-confirm').hidden`, 'load confirmation');
+      await evaluate(cdp, `document.getElementById('load-do').click()`);
+      await waitFor(cdp, `document.getElementById('saves-dialog').open === false`, 'load closes the dialog');
+      await waitFor(cdp, `document.querySelectorAll('#map .moisture-cell').length > 0`, 'reloaded map moisture cells');
+      const view = await fetchJson(cdp, 'api/multi/view');
+      const v = view.payload.view;
+      check(v.areas.length === 5 && v.areas.every(a => (a.moistureCells || []).length > 0),
+        'V3 reload restores five lanes and every 2.5 m cell list');
+      check(v.areas.some(a => a.polygon.length > 4), 'V3 reload keeps at least one non-rectangular clipped lane');
+      await shot(cdp, 'reloaded-custom');
+      return;
+    }
+
+    await openBuilder(cdp);
+    check(await evaluate(cdp, `!document.getElementById('cwb-preview-map').hidden`), 'custom builder and server preview map are visible');
+    const templateCount = await evaluate(cdp, `document.getElementById('cwb-template').options.length`);
+    check(templateCount === 4, 'four Irish field-shape templates are offered by the server');
+
+    await fillBuilder(cdp);
+    await waitFor(cdp, `document.querySelectorAll('#cwb-preview-map polygon.cwb-lane').length === 5`, 'five clipped preview lanes');
+    await waitFor(cdp, `document.querySelectorAll('#cwb-preview-map rect.cwb-cell').length > 0`, 'preview 2.5 m cells');
+    const summary = await evaluate(cdp, `document.getElementById('woodland-preview').textContent`);
+    check(summary.includes('lanes') && summary.includes('living stems') && summary.includes('ground cells'),
+      'server preview reports lanes, living stems and ground cells');
+    check(!summary.includes('[E]') && !summary.includes('GAMEPLAY CALIBRATION'),
+      'live preview copy carries no [E] or GAMEPLAY CALIBRATION tag');
+    check(summary.includes('Habitat protection caution'),
+      'the wetland hollow pattern raises the habitat-protection caution');
+    const deer = await evaluate(cdp, `Array.from(document.querySelectorAll('input[name="cwb-deer"]')).map(i => i.value)`);
+    check(deer.join(',') === 'None,Low,Standard,Heavy', 'four plain-English deer presets are offered');
+
+    // Switch to one uniform fresh class, then paint one cell as bog. The caution must appear only after the paint.
+    await evaluate(cdp, `(() => { const s = document.getElementById('cwb-pattern'); s.value = 'Uniform';
+      s.dispatchEvent(new Event('change', { bubbles: true })); const u = document.getElementById('cwb-uniform');
+      u.value = 'FreshMoistMineral'; u.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await waitFor(cdp, `document.getElementById('woodland-preview').textContent.includes('No bog caution')`, 'uniform fresh grid has no bog caution');
+    check(true, 'the uniform fresh pattern reports no bog caution');
+
+    await evaluate(cdp, `(() => { const c = document.getElementById('cwb-paint-on'); c.checked = true;
+      c.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await evaluate(cdp, `(() => { const s = document.getElementById('cwb-paint-class'); s.value = 'StagnantPoorBog';
+      s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await evaluate(cdp, `document.getElementById('cwb-preview-map').scrollIntoView({ block: 'center', inline: 'nearest' })`);
+    await sleep(200);
+    const cell = await evaluate(cdp, `(() => { const r = document.querySelector('#cwb-preview-map rect.cwb-cell');
+      if (!r) return null; const b = r.getBoundingClientRect();
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2, w: b.width, h: b.height }; })()`);
+    if (cell) {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cell.x, y: cell.y, button: 'none', pointerType: 'mouse' });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: cell.x, y: cell.y, button: 'left', clickCount: 1, pointerType: 'mouse' });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cell.x, y: cell.y, button: 'left', clickCount: 1, pointerType: 'mouse' });
+    }
+    await waitFor(cdp, `document.getElementById('woodland-preview').textContent.includes('Habitat protection caution')`, 'painted bog caution');
+    check(true, 'a 2.5 m paint override updates the server preview and shows the bog caution');
+    await shot(cdp, 'builder-preview');
+
+    await evaluate(cdp, `document.getElementById('woodland-create').click()`);
+    await waitFor(cdp, `document.getElementById('woodland-dialog').open === false`, 'custom woodland created');
+    await waitFor(cdp, `document.querySelectorAll('#map .moisture-cell').length > 0`, 'live map moisture cells');
+    const live = await fetchJson(cdp, 'api/multi/view');
+    const liveView = live.payload.view;
+    check(liveView.areas.length === 5 && liveView.areas.every(a => (a.moistureCells || []).length > 0),
+      'the created woodland renders every lane with its authoritative 2.5 m cells');
+    check(liveView.areas.some(a => a.polygon.length > 4), 'the created woodland keeps a non-rectangular clipped lane');
+    await shot(cdp, 'created-custom');
+
+    // Make one real annual advance so the session genuinely has unsaved progress, then try a second create.
+    const currentView = (await fetchJson(cdp, 'api/multi/view')).payload.view;
+    const advance = await fetchJson(cdp, 'api/multi/year/advance', {
+      fence: { sessionId: currentView.sessionId, source: currentView.source, planStateRevision: currentView.planStateRevision },
+      consentToCancelWork: false,
+    });
+    check(advance.status === 200, 'one real year is advanced so the woodland has unsaved progress');
+    await evaluate(cdp, `document.getElementById('reread').click()`);
+    await waitFor(cdp, `document.getElementById('year-value').textContent === '1'`, 'page re-read shows Year 1');
+
+    await openBuilder(cdp);
+    await evaluate(cdp, setInput('cwb-stocking', 1500));
+    await waitFor(cdp, `document.getElementById('woodland-create').disabled === false`, 'valid second preview');
+    await evaluate(cdp, `document.getElementById('woodland-create').click()`);
+    await waitFor(cdp, `!document.getElementById('woodland-confirm-box').hidden`, 'unsaved-work confirmation');
+    check(true, 'a second create asks for confirmation before replacing the active woodland');
+    await evaluate(cdp, `document.getElementById('woodland-confirm-cancel').click()`);
+    await evaluate(cdp, `document.getElementById('woodland-cancel').click()`);
+    await waitFor(cdp, `document.getElementById('woodland-dialog').open === false`, 'builder dialog closed');
+
+    // Save the custom woodland through the normal Saved games dialog.
+    await evaluate(cdp, `document.getElementById('saves-open').click()`);
+    await waitFor(cdp, `document.getElementById('saves-dialog').open`, 'Saved games dialog');
+    await evaluate(cdp, setInput('save-slot', 'cwb-edge'));
+    await waitFor(cdp, `document.getElementById('save-do').disabled === false`, 'save button enabled');
+    await evaluate(cdp, `document.getElementById('save-do').click()`);
+    await waitFor(cdp, `document.getElementById('saves-status').textContent.length > 0`, 'save status');
+    const saveStatus = await evaluate(cdp, `document.getElementById('saves-status').textContent`);
+    check(saveStatus.startsWith('Saved') || saveStatus.includes('Saved and durably'),
+      'the custom woodland is saved to a named slot');
+    await shot(cdp, 'saved-custom');
+  } finally {
+    cdp.close();
+    try { child.kill('SIGKILL'); } catch { /* ignore */ }
+  }
+}
+
+main().then(() => {
+  log(`TOTAL ${vp} ${tag}: ${passes} passed, ${failures} failed`);
+  process.exit(failures === 0 ? 0 : 1);
+}).catch((error) => {
+  console.error('FAIL ' + vp + ' ' + tag + ': ' + (error && error.stack || error));
+  process.exit(1);
+});

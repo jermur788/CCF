@@ -1181,24 +1181,47 @@
 
 <dialog id="woodland-dialog" class="woodland-dialog" aria-labelledby="woodland-title" aria-describedby="woodland-intro">
   <h2 id="woodland-title">New woodland</h2>
-  <p id="woodland-intro" class="note">Choose a built-in stand, a 0.64 ha forest-maker preset, or configure a custom rectangle. Every stem count, area, and validation comes directly from the Core engine.</p>
+  <p id="woodland-intro" class="note">Choose a built-in stand, a 0.64 ha forest-maker preset, or build a custom woodland from an Irish field shape. Every lane polygon, 2.5 m moisture cell, stem count, area and validation comes directly from the Core engine.</p>
   <div id="woodland-choices" class="woodland-choices" role="radiogroup" aria-label="Woodland type"></div>
   <fieldset id="woodland-custom-fields" class="woodland-custom" hidden>
-    <legend>Custom rectangle parameters</legend>
-    <p id="fm-bounds-hint" class="small-note"></p>
+    <legend>Full custom woodland builder</legend>
+    <p id="cwb-bounds-hint" class="small-note"></p>
     <div class="woodland-grid">
-      <div class="field"><label for="fm-width">Width (m)</label><input id="fm-width" type="number" step="1"></div>
-      <div class="field"><label for="fm-length">Length (m)</label><input id="fm-length" type="number" step="1"></div>
-      <div class="field"><label for="fm-lanes">Lanes</label><input id="fm-lanes" type="number" step="1"></div>
-      <div class="field"><label for="fm-age">Start age (yr)</label><input id="fm-age" type="number" step="1"></div>
-      <div class="field"><label for="fm-stems-ha">Stocking (trees/ha)</label><input id="fm-stems-ha" type="number" step="50"></div>
-      <div class="field"><label for="fm-seed">Seed</label><input id="fm-seed" type="number" step="1"></div>
-      <div class="field woodland-span-2"><label for="fm-species-mix">Species mix</label><select id="fm-species-mix"></select></div>
+      <div class="field"><label for="cwb-template">Field shape</label><select id="cwb-template"></select></div>
+      <div class="field"><label for="cwb-lanes">Work lanes</label><input id="cwb-lanes" type="number" step="1"></div>
+      <div class="field"><label for="cwb-age">Starting age (yr)</label><input id="cwb-age" type="number" step="1"></div>
+      <div class="field"><label for="cwb-stocking">Stocking (trees/ha)</label><input id="cwb-stocking" type="number" step="50"></div>
+      <div class="field"><label for="cwb-edge">Mature edge seed trees</label><input id="cwb-edge" type="number" step="1"></div>
+      <div class="field"><label for="cwb-seed">Seed</label><input id="cwb-seed" type="number" step="1"></div>
     </div>
-    <div id="fm-split-fields" class="woodland-grid" hidden>
-      <div class="field"><label for="fm-oak-pct">Oak (%)</label><input id="fm-oak-pct" type="number" min="0" max="100" step="1" value="15"></div>
-      <div class="field"><label for="fm-beech-pct">Beech (%)</label><input id="fm-beech-pct" type="number" min="0" max="100" step="1" value="15"></div>
+    <div id="cwb-shape-fields" class="woodland-grid"></div>
+    <div id="cwb-corner-fields" class="woodland-grid">
+      <div class="field"><label for="cwb-corner-sw">SW corner (m)</label><input id="cwb-corner-sw" type="number" min="0" step="0.5"></div>
+      <div class="field"><label for="cwb-corner-se">SE corner (m)</label><input id="cwb-corner-se" type="number" min="0" step="0.5"></div>
+      <div class="field"><label for="cwb-corner-ne">NE corner (m)</label><input id="cwb-corner-ne" type="number" min="0" step="0.5"></div>
+      <div class="field"><label for="cwb-corner-nw">NW corner (m)</label><input id="cwb-corner-nw" type="number" min="0" step="0.5"></div>
     </div>
+    <div class="woodland-grid">
+      <div class="field"><label for="cwb-pattern">Moisture pattern</label><select id="cwb-pattern"></select></div>
+      <div class="field"><label for="cwb-uniform">Base class</label><select id="cwb-uniform"></select></div>
+      <div class="field"><label for="cwb-corridor">Stream width (m)</label><input id="cwb-corridor" type="number" step="0.5"></div>
+      <div class="field"><label for="cwb-hollow">Hollow radius (m)</label><input id="cwb-hollow" type="number" step="0.5"></div>
+      <div class="field"><label for="cwb-paint-class">Paint brush class</label><select id="cwb-paint-class"></select></div>
+      <div class="field cwb-paint-toggle"><label class="check-row"><input type="checkbox" id="cwb-paint-on"> Paint cells on the preview</label></div>
+    </div>
+    <fieldset class="cwb-sub">
+      <legend>Deer browsing</legend>
+      <div id="cwb-deer" class="woodland-choices" role="radiogroup" aria-label="Deer browsing"></div>
+      <p id="cwb-deer-note" class="small-note"></p>
+    </fieldset>
+    <fieldset class="cwb-sub">
+      <legend>Six-species mix (must total 100%)</legend>
+      <div id="cwb-mix" class="woodland-grid"></div>
+    </fieldset>
+    <div class="cwb-map-wrap">
+      <svg id="cwb-preview-map" class="cwb-map" role="img" aria-label="Server-rendered custom woodland preview. Click a cell while the paint brush is on to add or remove a moisture override."></svg>
+    </div>
+    <p id="cwb-paint-note" class="small-note"></p>
   </fieldset>
   <div id="woodland-site" class="field woodland-site">
     <label for="woodland-site-moisture">Site moisture (whole woodland)</label>

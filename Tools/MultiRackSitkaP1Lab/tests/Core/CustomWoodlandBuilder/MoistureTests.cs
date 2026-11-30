@@ -15,6 +15,7 @@ internal static class MoistureTests
         TestRunner.Add("Moisture", "MOIST-07 no active cell is NeutralLegacy and the table identity is untouched", NoLegacyCells);
         TestRunner.Add("Moisture", "MOIST-08 paint overrides apply on top, later wins, bad targets refused", PaintOverrides);
         TestRunner.Add("Moisture", "MOIST-09 invalid patterns and parameters are refused", InvalidPatterns);
+        TestRunner.Add("Moisture", "MOIST-10 paint overrides are defended against caller mutation and nulls", PaintOverridesDefended);
     }
 
     private static WoodlandPolygon SmallPolygon() =>
@@ -292,6 +293,38 @@ internal static class MoistureTests
         TestRunner.Throws<ArgumentException>(
             () => CustomWoodlandBuilder.Build(inactiveTarget),
             "painting a cell outside the field is refused");
+    }
+
+    private static void PaintOverridesDefended()
+    {
+        var callerList = new List<MoisturePaintOverride>
+        {
+            new(5, 5, SiteMoistureClass.WetMovingAlluvial),
+        };
+        CustomWoodlandBuild build = CustomWoodlandBuilder.Build(Fixtures.Recipe(
+            boundary: Fixtures.SmallShape,
+            stocking: 1000,
+            pattern: MoisturePatternSpec.Uniform(SiteMoistureClass.FreshMoistMineral),
+            overrides: callerList));
+
+        callerList[0] = new MoisturePaintOverride(5, 5, SiteMoistureClass.StagnantPoorBog);
+        callerList.Add(new MoisturePaintOverride(6, 6, SiteMoistureClass.StagnantPoorBog));
+
+        TestRunner.Eq(1, build.Moisture.Overrides.Count, "the built grid owns a defensive copy of the override list");
+        TestRunner.Eq(SiteMoistureClass.WetMovingAlluvial, build.Moisture.ClassAt(5, 5),
+            "mutating the caller's list does not repaint the built grid");
+        TestRunner.Eq(1, build.Recipe.PaintOverrides.Count, "the built recipe is frozen too");
+        TestRunner.True(!build.HasHabitatProtectionCaution, "the frozen build keeps its original caution state");
+
+        CustomWoodlandRecipe withNull = Fixtures.Recipe(
+            boundary: Fixtures.SmallShape,
+            stocking: 1000,
+            overrides: new MoisturePaintOverride[] { null! });
+        TestRunner.True(
+            CustomWoodlandBuilder.Validate(withNull).Any(error => error.Contains("is null", StringComparison.Ordinal)),
+            "recipe validation names a null paint override");
+        TestRunner.Throws<ArgumentException>(
+            () => CustomWoodlandBuilder.Build(withNull), "a null paint override fails closed");
     }
 
     private static void InvalidPatterns()

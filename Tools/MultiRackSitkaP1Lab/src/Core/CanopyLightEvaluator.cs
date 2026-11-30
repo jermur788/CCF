@@ -487,37 +487,88 @@ public static class CanopyLightEvaluator
 
     private static void RequireConvexCounterClockwise(IReadOnlyList<CanopyVertex> polygon, string areaId)
     {
+        // The name is kept for its call sites, but a clipped custom lane is simple rather than convex. Every existing
+        // convex fixture still passes; a bow-tie, clockwise or touching ring is still refused.
         if (polygon is null || polygon.Count < 3)
             throw new P1Refusal("PolygonInvalid", areaId + " polygon needs at least three vertices");
         foreach (var p in polygon)
             if (!double.IsFinite(p.XM) || !double.IsFinite(p.ZM))
                 throw new P1Refusal("PolygonInvalid", areaId + " polygon has a non-finite vertex");
         for (int i = 0; i < polygon.Count; i++)
+            for (int j = i + 1; j < polygon.Count; j++)
+                if (Math.Abs(polygon[i].XM - polygon[j].XM) <= 1e-12 && Math.Abs(polygon[i].ZM - polygon[j].ZM) <= 1e-12)
+                    throw new P1Refusal("PolygonInvalid", areaId + " polygon repeats a vertex");
+        double area = PolygonAreaM2(polygon);
+        if (!(area > 0.0) || SignedArea(polygon) <= 0.0)
+            throw new P1Refusal("PolygonInvalid", areaId + " polygon must be counter-clockwise with positive area");
+        for (int i = 0; i < polygon.Count; i++)
         {
             var a = polygon[i];
             var b = polygon[(i + 1) % polygon.Count];
-            for (int k = 0; k < polygon.Count; k++)
+            for (int j = i + 1; j < polygon.Count; j++)
             {
-                if (k == i || k == (i + 1) % polygon.Count) continue;
-                if (Cross(a.XM, a.ZM, b.XM, b.ZM, polygon[k].XM, polygon[k].ZM) <= 0)
-                    throw new P1Refusal("PolygonInvalid", areaId + " polygon is not strictly convex counter-clockwise");
+                bool adjacent = j == i + 1 || (i == 0 && j == polygon.Count - 1);
+                if (adjacent) continue;
+                if (SegmentsTouch(a, b, polygon[j], polygon[(j + 1) % polygon.Count]))
+                    throw new P1Refusal("PolygonInvalid", areaId + " polygon is not simple: edges touch or cross");
             }
         }
+    }
+
+    private static double SignedArea(IReadOnlyList<CanopyVertex> polygon)
+    {
+        double sum = 0.0;
+        for (int i = 0; i < polygon.Count; i++)
+        {
+            var a = polygon[i];
+            var b = polygon[(i + 1) % polygon.Count];
+            sum += a.XM * b.ZM - b.XM * a.ZM;
+        }
+        return sum / 2.0;
     }
 
     private static double Cross(double ax, double az, double bx, double bz, double px, double pz) =>
         (bx - ax) * (pz - az) - (bz - az) * (px - ax);
 
-    /// <summary>Strictly inside a convex counter-clockwise polygon; a point exactly on an edge is outside (in no area).</summary>
+    private static bool SegmentsTouch(CanopyVertex a, CanopyVertex b, CanopyVertex c, CanopyVertex d)
+    {
+        double d1 = Cross(a.XM, a.ZM, b.XM, b.ZM, c.XM, c.ZM);
+        double d2 = Cross(a.XM, a.ZM, b.XM, b.ZM, d.XM, d.ZM);
+        double d3 = Cross(c.XM, c.ZM, d.XM, d.ZM, a.XM, a.ZM);
+        double d4 = Cross(c.XM, c.ZM, d.XM, d.ZM, b.XM, b.ZM);
+        if (((d1 > 1e-9 && d2 < -1e-9) || (d1 < -1e-9 && d2 > 1e-9)) &&
+            ((d3 > 1e-9 && d4 < -1e-9) || (d3 < -1e-9 && d4 > 1e-9)))
+            return true;
+        return (Math.Abs(d1) <= 1e-9 && OnSegment(a, b, c)) || (Math.Abs(d2) <= 1e-9 && OnSegment(a, b, d)) ||
+               (Math.Abs(d3) <= 1e-9 && OnSegment(c, d, a)) || (Math.Abs(d4) <= 1e-9 && OnSegment(c, d, b));
+    }
+
+    private static bool OnSegment(CanopyVertex a, CanopyVertex b, CanopyVertex p) =>
+        p.XM >= Math.Min(a.XM, b.XM) - 1e-9 && p.XM <= Math.Max(a.XM, b.XM) + 1e-9 &&
+        p.ZM >= Math.Min(a.ZM, b.ZM) - 1e-9 && p.ZM <= Math.Max(a.ZM, b.ZM) + 1e-9;
+
+    /// <summary>Strictly inside a simple counter-clockwise polygon; a point exactly on an edge is outside (in no area).</summary>
     private static bool StrictlyInside(IReadOnlyList<CanopyVertex> polygon, double x, double z)
     {
-        for (int i = 0; i < polygon.Count; i++)
+        bool inside = false;
+        for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)
         {
             var a = polygon[i];
-            var b = polygon[(i + 1) % polygon.Count];
-            if (Cross(a.XM, a.ZM, b.XM, b.ZM, x, z) <= 0) return false;
+            var b = polygon[j];
+            double cross = Cross(a.XM, a.ZM, b.XM, b.ZM, x, z);
+            if (Math.Abs(cross) <= 1e-9 &&
+                x >= Math.Min(a.XM, b.XM) - 1e-9 && x <= Math.Max(a.XM, b.XM) + 1e-9 &&
+                z >= Math.Min(a.ZM, b.ZM) - 1e-9 && z <= Math.Max(a.ZM, b.ZM) + 1e-9)
+                return false;
+
+            if ((a.ZM > z) != (b.ZM > z))
+            {
+                double crossingX = a.XM + (z - a.ZM) * (b.XM - a.XM) / (b.ZM - a.ZM);
+                if (crossingX > x)
+                    inside = !inside;
+            }
         }
-        return true;
+        return inside;
     }
 
     private static double PolygonAreaM2(IReadOnlyList<(double X, double Z)> ring)

@@ -60,9 +60,17 @@ public static class CustomWoodlandBuilder
         LanePlan lanes = LaneClipper.Clip(polygon, recipe.LaneCount);
         MoistureGrid grid = MoistureGrid.Build(polygon, recipe.MoisturePattern, recipe.PaintOverrides);
         DeerBrowseSetting deer = DeerBrowsePresets.Get(recipe.DeerBrowsing);
-        GeneratedStand stand = CustomWoodlandStandGenerator.Generate(recipe, polygon, lanes, grid);
 
-        return new CustomWoodlandBuild(recipe, polygon, lanes, grid, deer, stand);
+        // The caller keeps its own lists, so freeze the recipe the build exposes. A later edit to the caller's list can
+        // never change a built stand, a canonical digest or a save that is written from this result.
+        var frozenRecipe = recipe with
+        {
+            PaintOverrides = Array.AsReadOnly(recipe.PaintOverrides.ToArray()),
+            SpeciesMix = Array.AsReadOnly(recipe.SpeciesMix.ToArray()),
+        };
+        GeneratedStand stand = CustomWoodlandStandGenerator.Generate(frozenRecipe, polygon, lanes, grid);
+
+        return new CustomWoodlandBuild(frozenRecipe, polygon, lanes, grid, deer, stand);
     }
 
     /// <summary>All validation errors, in a stable order. An empty list means the recipe can be built.</summary>
@@ -86,6 +94,10 @@ public static class CustomWoodlandBuilder
 
         if (recipe.PaintOverrides is null)
             errors.Add("the paint override list is required (it may be empty).");
+        else
+            for (int i = 0; i < recipe.PaintOverrides.Count; i++)
+                if (recipe.PaintOverrides[i] is null)
+                    errors.Add($"paint override {i} is null.");
 
         if (!Enum.IsDefined(recipe.DeerBrowsing))
             errors.Add("the deer browsing preset is not one of the four approved settings.");
