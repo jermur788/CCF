@@ -527,3 +527,206 @@ Not touched: all C# (`src/Core/**`, `src/Ui/*.cs`, `tests/Core.Tests/**`, `tests
 - The 100,000 / 1,000,000 row ceilings are safety bounds chosen by the repair worker, well above measured real sizes. They are not a server contract.
 
 **State: NOT independently reviewed; NOT integrated; NOT merged.** Next step: a fresh independent delta re-review of the Repair Cycle 3 HEAD, then the single integrator.
+
+## Repair Cycle 4 — 2026-11-30
+
+Scope: Finding C only, from `SOL-DELTA-REVIEW-PART2-REPAIR3-20261130.md` (review commit `6fcafb89`, decision NEEDS CHANGES on `aa61ab57`). Findings A and B were not touched. This is a JavaScript-only repair: **no C# file changed**. The comparison base is still `origin/integration/2d-sim` = `523e2e59`. `origin/main` = `bdeb6a32` and the review branch were not touched. The repair worker did not merge, rebase, force-push, open a PR or start a review.
+
+**State: IMPLEMENTED ON TASK BRANCH — NOT INDEPENDENTLY REVIEWED — NOT INTEGRATED — NOT MERGED.**
+
+### Commits (on `aa61ab57`)
+
+| SHA | Content |
+|---|---|
+| `7e2d22b40a19b55101b6233dc31c042336234748` | `multi/api.js` declared frame schema and checks at every publication boundary; `multi/commands.js` busy backstops; `compact-frame.test.mjs` schema walker and named cases; `drive-custom.mjs` native compact control |
+| next commit on the branch | This Repair Cycle 4 section only |
+
+### Why
+
+Cycle 3 checked the fields of `view.areas` one at a time. It missed nested collections the renderer reads from other parts of the frame. The review's real compact HTTP 200 reply with `stage4.areas[].canopy.fallenDeadwood = null` passed validation and replaced the last good frame. `buildDeadwoodNodes` then threw a `TypeError`, `state.busy` stayed true and no read-failure alert appeared. Four other shapes also passed: a Stage 4 `trees` dictionary, a per-lane `scenes` dictionary, an `ecology.areas` dictionary, and a moisture record with no coordinates.
+
+### What changed in `multi/api.js`
+
+- **One declared schema.** The ad-hoc `requireViewArea`, `requireStage4Area` and old `requireLaneFrame` checks are gone. In their place, `LANE_FRAME_SCHEMA` (exported) is one recursive declaration of every part of a decoded frame that the renderer, minimap, lane strip, panels and store iterate or dereference. A small walker (`checkNode`) checks it. Each node is `string`, finite `number`, `list`, keyed `dict`, `record` (named fields, each `req` or `opt`), or `any`. A record may add one rule across fields.
+- **Required and optional.** A field is required when the page reads it with no fallback. It is optional when the page copes with it missing. An optional field may be absent or `null`, but if present it must have the declared shape. An absent optional section (`scenes`, `stage4`, `ecology`, or `null` Stage 4 when the read-out is unavailable) is accepted. A present section with a missing or malformed required collection is refused.
+- **What the schema requires**, derived read-only from `map/renderer-svg.js`, `map/minimap.js`, `panels/*.js`, `store.js` and `main.js`:
+  - **view:** `source` with finite `ecologicalYear`, `annualRevision` and `workRevision`. Also `areas`, `pending` (`.length` is read unconditionally), `events` and optional `approved.orders` / `annualHistory`.
+  - **each lane:** string `areaId` and optional `label`. A `polygon` of finite `xm`/`zm`. An `extent` with finite `minXM`/`minZM`/`sideM`. `trees` as a list of records with a string `treeId`, and a `stand` record. Optional `cropTreeIds` must be strings. Optional `moistureCells` records need a string `moistureClass` **and** finite `cellX`, `cellZ`, `xm`, `zm` and `sizeM`, because `buildCustomMoistureNodes` uses all of them.
+  - **scenes**, when present: a keyed record whose values are crown **lists** of records with a string `treeId`. **Decision:** when `scenes` is present, every loaded lane must have its list. `store.sceneOf` would fall back to `[]`, but that silently draws a lane with no crowns. The server always sends one list per loaded lane.
+  - **stage4**, when present: `areas` (list), `models` (`isStage4` reads `models.adultModelVersion`), `pendingPrunes`, `approvedPrunes` and `pruneLog` are required. Each Stage 4 lane needs:
+    - a string `areaId`;
+    - a `canopy` record, because `panels/inspector.js` and `store.deadwoodOfTree` read `canopy.fallenDeadwood` with no fallback;
+    - `canopy.fallenDeadwood` as a **list** whose records have the fields `buildDeadwoodNodes` reads: string `deadwoodId`, `treeId` and `cause`, and finite `u`, `v` and `deathYear`. An optional `life` needs `posture`, `stage` and `remainingVolumeM3`;
+    - `trees` as a **list** of records with a `treeId`;
+    - `ground` or `groundCompact`, because the overlays iterate `ground`. Expanded cells need `column`, `row`, `centreU`, `centreV` and polygon `u`/`v`. Compact rows must be numbers with at least 10 values plus whole `(u, v)` pairs, so the page's own expansion can never produce a cell with missing coordinates.
+
+    Optional `jayWindstorms` needs `fallenStemBearings`, with optional salvage lists. Optional `deadwoodLifecycle` needs `activeStages`, `areas[].summary`, `postureLabels` and `stageLabels`.
+  - **ecology**, when present: `areas` is a required **list** of records with `areaId`, because `store.ecoArea` calls `.find`. `cellsCompact` is a required list of number lists, because `compactCellsFor` iterates it. These are optional but must be well-formed when present:
+    - the lists `approvedClear`, `approvedPlanting`, `pendingClear`, `pendingPlanting`, `planted`, `shelters` and `patches`;
+    - the keyed records `pruneStatusByTreeId` (of records) and `speciesByTreeId` (of text);
+    - the record `models`;
+    - `scotsPine` and `birchAlder`. Each needs `site.mode`, `site.zones[]` (with class, label and finite bounds) and `recruits[]`.
+- **Deviation from the packet, stated:** the packet suggested checking `stage4.jayWindstorms.fallenStemBearings` as "an object of numeric arrays". In Core it is `IReadOnlyDictionary<int, float>` (`JayWindstormsReadout`), serialised as `{ "<year>": <bearing> }`, and the renderer reads `fallenStemBearings[deathYear]` as a number. The schema therefore checks a keyed record of **finite numbers**.
+- **Every publication boundary uses the schema:**
+  - **Compact decode staging:** `expandCompactLanePayload` checks the decoded staging object before `Object.assign(payload, decoded)` and before deleting `$strings`.
+  - **Plain frames:** a plain frame is checked against the same schema.
+  - **Refresh:** `fetchMultiStandCFence` returns the existing `{ kind: 'transport', unreadableLaneData: true, detail: 'Unreadable lane data: …' }`.
+  - **Composer:** `applyComposedStandFrame` returns `false` before assigning `state.standOverview` or publishing anything.
+  - **Direct path:** `applyPayload` (two-area reads and command replies, including callers outside this fence such as `woodland.js`, `saves.js` and `time-history.js`) now checks first. If the frame is malformed, it publishes nothing, shows the ordinary read-failure alert (new exported `showReadFailure`, the same "The local session process did not answer the read." wording Re-read uses) and returns `false`. Previously it returned nothing, and callers that ignore the return value are unaffected.
+  - **`run()`:** a `false` return now stops before `onCommitted`, so command callbacks never read a refused frame.
+  - **No second check:** after a frame has passed, the composed frame is published through an internal `publishPayload`, which never checks again.
+- All compact-table checks are unchanged: `$t` version, `$cols`, `$n`, `$data` arity, run descriptors, string indexes, dictionary keys, the 100,000-row table ceiling and the 1,000,000-row frame ceiling, all checked before allocation. The wire format, server and payload bytes are unchanged. No forestry, geometry, moisture, crown or light calculation was added, and no import was added.
+
+### What changed in `multi/commands.js`
+
+- A small `takeBusy(withPageClass)` helper sets `state.busy` (and optionally the `busy` page class) and returns a **release-once** function.
+- `reread()` now runs its whole body (`rereadBody`) inside `try/finally { release(); }`. The early releases at each return point are kept, so the timing is as before. Because release acts only once, the `finally` never clears the busy flag of a later command that started after this one handed busy back.
+- The same guard is applied to `onPlantQueue` (which also resets `state.queueRunning` in the `finally`), `onSpotQueue` and `onEconomyToggleConfirmed`. `run()` in `api.js` already had one and is unchanged apart from honouring `applyPayload`'s result.
+- The two-area Re-read path uses `applyPayload`'s result and `showReadFailure()`. Busy setters in files outside the fence (`saves.js`, `woodland.js`, `woodland-inspection.js`, `main.js`, `fell-draft.js`, `time-history.js`) were not edited. They already clear busy before calling `applyPayload`, and `applyPayload` no longer throws on a malformed frame.
+- This is defence in depth only. Malformed frames are refused before publication.
+
+### Tests
+
+**`tests/custom-woodland-ui/compact-frame.test.mjs`** (plain Linux node v26.13.1, built-in modules only):
+- All Cycle 2/3 checks (C0–C9) are kept with unchanged assertions. No check is skipped outside the documented negative control. The shared helpers `assertRefusedWithoutMutation` and `assertRereadFailsCleanly` gained only an optional `base` frame parameter, which defaults to the original compact fixture.
+- **Valid fixture.** The fixture is now shaped like a real custom-woodland lane read. It has every member the schema lists, at least one item in every list and one key in every keyed record, a Stage 4 lane with table-encoded deadwood, trees and `groundCompact`, scenes, moisture-cell tables, a dictionary-table `pruneStatusByTreeId`, jay/windstorm and deadwood-lifecycle sections, and Scots pine and birch/alder sites. A plain variant is built by an **independent test-side decoder**, never by the code under test, and adds expanded `ground`.
+- **Renderer stand-in.** The stand-in now makes the same collection reads as the real renderer, panels and store:
+  - `sceneOf(...).map` and `.slice().sort`;
+  - every moisture coordinate;
+  - `s4Area(...).canopy.fallenDeadwood.filter/map` and `ground` polygons;
+  - `deadwoodOfTree`, `s4Tree` and `groundCell`;
+  - `ecoArea`, `compactCellsFor` and `fallenStemBearings[year]`.
+
+  On the pre-fix code it reproduces the review's deadwood `TypeError`.
+- **The walker.** It enumerates every node of the exported `LANE_FRAME_SCHEMA` (158 non-`any` nodes), so the schema is the one source of truth. For each node it applies:
+  - `null`, when the node is required;
+  - removal of the member, when the node is a required record member;
+  - a plain object or dictionary, for list nodes;
+  - a list in place of a record or keyed record;
+  - a string and a number, or for leaves the wrong primitive and `{}`.
+
+  Each corruption runs against **both** a compact frame and a plain frame where it applies. In compact frames, a list table becomes a dictionary through distinct `$keys`, and a required row member is removed by dropping its column. **Every case must pass the following on every publication path:**
+  - `refreshMultiStandFrame` returns `kind 'transport'`, `unreadableLaneData true` and a detail starting `Unreadable lane data: `;
+  - `applyComposedStandFrame` returns `false`;
+  - the real `commands.reread` throws nothing, leaves `state.busy === false`, sets the blocking alert and announces the ordinary read-failure text;
+  - for plain frames, `applyPayload` returns `false` with the same alert;
+  - after each path, the five state objects are identical and the last good frame is byte-identical.
+
+  **CWB-R4-C11** asserts that every schema node ran at least one case, so the fixture and schema cannot drift apart.
+  - **Top-level `view` exception:** for `view` only, `null` and removal are not walker cases. A reply with no view never reaches the decoder: `fetchMultiStandCFence` treats it as an unanswered read, an ordinary transport failure without the unreadable flag. The wrong-kind corruptions of `view` are walked.
+- **Named cases** (CWB-R4-C12, 17 cases, each on every path):
+  - `stage4.areas[].canopy.fallenDeadwood = null`, compact and plain;
+  - `canopy = null` and `canopy` missing on a present Stage 4 area;
+  - Stage 4 `trees` as a dictionary (compact keyed table) and as a plain object;
+  - per-lane `scenes` as a dictionary (compact keyed table) and as a plain object, plus scenes missing a loaded lane's list;
+  - `ecology.areas` as a dictionary and as a plain object;
+  - a moisture record missing `cellX` and missing `xm` (compact columns dropped), and missing every coordinate (plain);
+  - a Stage 4 lane with neither ground form, and a short `groundCompact` row;
+  - `fallenStemBearings` as a list.
+- **CWB-R4-C13 valid frames are still accepted.** It covers plain and compact frames, frames with no scenes, Stage 4 or ecology, `null` Stage 4 and ecology, every optional member absent, optional members `null`, and empty lists. Each must pass through both `refreshMultiStandFrame` and `applyPayload`.
+- **CWB-R4-C14** makes the renderer throw once during a good Re-read. The exception reaches the caller, `state.busy` is cleared by the `finally`, and a later Re-read works.
+- **CWB-R4-C15** uses process-level `uncaughtException` and `unhandledRejection` recorders, installed before the walker. They must stay empty.
+
+**Negative control** (`CWB_NEGATIVE_CONTROL=1 CWB_MULTI_ROOT=<git archive of aa61ab57 src/Ui/multi>`): **10 pass, 4 FAIL, 1 skip.**
+- C0–C8 pass, and C9 is skipped as documented.
+- C10 fails because the old `api.js` exports no schema, so the walker cannot run against it.
+- **C12 fails on its first case, `fallenDeadwood = null`**, which the old code published.
+- C13 fails because the old `applyPayload` returns no boolean.
+- **C14 fails because busy stays true.**
+
+**Mutation check** (copies outside the repo; evidence `mutants.log`): the unchanged copy passes. All **8 of 8 weakened copies fail**:
+- `fallenDeadwood` optional: caught by C12;
+- `canopy` optional: caught by C12;
+- the list check accepting records: 43 checks fail;
+- moisture `cellX` dropped from the schema: caught by C12;
+- the scenes coverage rule off: caught by C12;
+- plain frames unchecked: 163 checks fail;
+- Re-read without `finally`: caught by C14;
+- `applyPayload` unchecked: 162 checks fail.
+
+**`tests/custom-woodland-ui/drive-custom.mjs`** (1920 × 1080):
+- **Linux sandbox flag.** `--no-sandbox` is passed only when the driver runs on Linux, which a Linux Chromium needs here.
+- **What each corrupt-reply control records.** It now records the real server reply before changing it: status, `tablesCompacted`, lane keys and body bytes. It tallies CDP console, runtime and network errors during that control alone, in addition to the whole-run tally. It reports where the map markup differs if it does. After the closing clean Re-read, it checks that the read-failure alert has cleared.
+- **Map pane pinned during each control.** The read-failure alert changes the alert strip's height. The `#map-pane` `ResizeObserver` then re-frames the map, which rescales the lane-label pills. That is layout, not publication. In the first run, all four controls differed only in lane-label pill `rect`/`text` sizes, with objects and frame bytes identical. Each control now pins `#map-pane` to its exact pixel size before the snapshot and restores it afterwards, so "unchanged map markup" means nothing was redrawn from data.
+- **(a) The original tree-dictionary control** (`nested-dictionary`) is kept on the live L-shaped five-lane woodland. That server did not compact its two-lane read, so the reply is re-encoded in the page, and the log says so.
+- **(b) The new native compact control** (`nativeCompactControl`):
+  - creates the review's heavy woodland out of band: Rectangle 120 × 120 m, `laneCount` 5, `deerBrowsing` Heavy, 2,083 stems/ha, `edgeSeedTreeCount` 0;
+  - advances one real year, so each lane has deadwood records;
+  - Re-reads, then selects lane C for a three-lane read;
+  - corrupts only a reply whose server body already had `tablesCompacted === true`, setting every `stage4.areas[].canopy.fallenDeadwood = null`. It is never re-encoded;
+  - asserts and logs that the reply was native, then applies the same control assertions.
+- `run-custom-edge.sh` is unchanged.
+
+### Verification commands and results
+
+```
+cd /home/jer/Development/CCF-HP-Worktrees/CCF-Multi-2D-CustomWoodland-UI-V3-20261130
+PATH=~/.local/share/vite-plus/bin:$PATH node Tools/MultiRackSitkaP1Lab/tests/custom-woodland-ui/compact-frame.test.mjs
+cd Tools/MultiRackSitkaP1Lab && /home/jer/.dotnet-8.0.133/dotnet build src/Ui/SitkaP1.Ui.csproj
+B=/home/jer/.ccf-orch/evidence/custom-woodland-part2-sol-20261130/browser-bin
+LD_LIBRARY_PATH=$B/local-libs/usr/lib/x86_64-linux-gnu CWB_VIEWPORTS="1920 1080 vp1920" NODE=$(command -v node) \
+  EDGE=$B/chrome-headless-shell-linux64/chrome-headless-shell \
+  bash tests/custom-woodland-ui/run-custom-edge.sh /home/jer/.ccf-orch/evidence/custom-woodland-part2-repair4-20261130/browser-1920
+```
+
+| Check | Result |
+|---|---|
+| `compact-frame.test.mjs`, Linux node v26.13.1 | **174 passed, 0 failed.** This is 10 kept Cycle 2/3 checks, C10, 158 walker node checks (one per schema node: 1,128 corruption cases, each on every publication path), C11 and C12 (17 named cases), C13, C14 and C15 |
+| Negative control against `aa61ab57` modules | 10 pass / **4 FAIL** (C10, C12, C13, C14) / 1 skip |
+| Mutation check | unchanged copy passes; **8/8** weakened copies fail |
+| Real captured frames through the new schema (`accept-real.log`) | **44/44 accepted.** The set has 20 frames captured this cycle on the candidate server and the review's 24 maximum-woodland lane reads (14 server-compacted). This cycle's frames cover MA-1 Year 0 and Year 1, MA-1 Mixed Year 0 and Year 1, MA-1 with Money On, and a custom woodland with jay acorns, nearby oak, windstorms and standing deadwood. That woodland has full views and 1-lane and 3-lane reads at Years 0, 1, 4 and 8. Each frame was checked twice, as the composer does |
+| UI server build (SDK 8.0.133) | 0 warnings / 0 errors |
+| Targeted browser, 1920 × 1080, Linux `chrome-headless-shell` 158.0.8127.88 driven by Linux node | **OVERALL PASS: 33 passed, 0 failed.** That is D020, `full` 27/27 and `restart-load` 5/5. **0 unexpected console/runtime/network errors** in each mode. **2** expected builder-preview HTTP 409s were counted separately |
+
+Control results, verbatim from `browser-1920/run.log`:
+
+```
+CORRUPT nested-dictionary {"settled":true,"applied":"lane MA-A trees is a valid version-1 table that decodes to a dictionary of 242 entries","server":{"status":200,"tablesCompacted":false,"lanes":["MA-A","MA-B"],"bytes":345605},"mapDiff":null,"sameObjects":true,"sameBytes":true,"sameMap":true,"busy":false,"alert":true,"newErrors":[],"cdpUnexpected":[],"cdpExpected409":0}
+NATIVE heavy woodland loaded {"lanes":["MA-B","MA-C","MA-D"],"deadwood":[51,52,52]}
+CORRUPT native-deadwood-null {"settled":true,"applied":"stage4.areas[].canopy.fallenDeadwood = null on 3 lanes of a server-compacted reply","server":{"status":200,"tablesCompacted":true,"lanes":["MA-B","MA-C","MA-D"],"bytes":440723},"mapDiff":null,"sameObjects":true,"sameBytes":true,"sameMap":true,"busy":false,"alert":true,"newErrors":[],"cdpUnexpected":[],"cdpExpected409":0}
+NATIVE native-deadwood-null yes: server reply status 200, tablesCompacted true, lanes ["MA-B","MA-C","MA-D"], body bytes 440723 (not re-encoded in the page)
+```
+
+The invalid-run and unknown-version controls and the valid-table positive control also passed. Each corrupt control was followed by a passing "a clean Re-read clears the read-failure alert" check. All servers used ephemeral ports (none of 33767 / 43649 / 46593) and stopped. No server or browser started by this cycle is left running. The pre-existing stale `sitkap1-ui` processes were not touched.
+
+Durable evidence: `/home/jer/.ccf-orch/evidence/custom-woodland-part2-repair4-20261130/`:
+- test logs: `compact-frame.log`, `compact-negative.log` (with `negative/`, the `aa61ab57` export) and `mutants.log`;
+- real-frame acceptance: `accept-real.log` and `captures/`, the 24 HTTP captures from this cycle;
+- browser: `browser-1920/` (`run.log`, screenshots, redacted server output) and `browser-1920.console.log`;
+- build: `ui-build.log`;
+- `tools/`: `capture.py`, `validate-captures.mjs`, `shape.mjs`, `mut.py` and `browser.sh`.
+
+The first browser run (29 pass, 4 fail on map markup only) was overwritten by the pinned rerun. Its `mapDiff` output, lane-label pill sizes only, is described above.
+
+### Finding C cases closed
+
+| Review case | Now |
+|---|---|
+| Real compact HTTP 200 reply with `fallenDeadwood = null` | Refused before publication. Browser native control and Node C12/walker pass |
+| Stage 4 `trees` dictionary | Refused (C12, walker `stage4.areas[].trees`) |
+| Per-lane `scenes` dictionary | Refused (C12, walker `scenes{}`) |
+| `ecology.areas` dictionary | Refused (C12, walker `ecology.areas`) |
+| Moisture record with no coordinates | Refused (C12, walker `view.areas[].moistureCells[].*`) |
+| Re-read stuck busy on an unexpected exception | `finally` backstop (C14) |
+
+### Fence
+
+`git diff --name-only aa61ab57..HEAD`:
+- `Tools/MultiRackSitkaP1Lab/src/Ui/multi/api.js`
+- `Tools/MultiRackSitkaP1Lab/src/Ui/multi/commands.js`
+- `Tools/MultiRackSitkaP1Lab/tests/custom-woodland-ui/compact-frame.test.mjs`
+- `Tools/MultiRackSitkaP1Lab/tests/custom-woodland-ui/drive-custom.mjs`
+- this handoff
+
+Not touched: all C# (`src/Core/**`, `src/Ui/*.cs`, `tests/Core.Tests/**`, `tests/Phase1.Save.Tests/**`), `Assets/**`, `Packages/**`, `ProjectSettings/**`, `src/Ui/wwwroot/**`, `Docs/Project/**`, `2D_Simulator_Strategic_Roadmap.md`, `build/**`, other tests, packages and dependencies.
+
+### Not verified and residual risk
+
+- As the brief directed, these were not run: Core.Tests, Phase1.Save.Tests, the Part 1 console suite, the 1280 × 720 run, `build/2d-gate/selftest.sh`, the full gate and Unity. No C# changed.
+- The S0c `module-graph.mjs` / `js-reconstruct.mjs` gate checks were not run. `api.js` gained three exports (`LANE_FRAME_SCHEMA`, `requireLaneFrame`, `showReadFailure`), and `commands.js` imports `showReadFailure`. An integrator should run those gates.
+- The schema covers what the page reads in the files listed above. It is not the server's full contract. A required member was taken only from a read with no fallback, and the stricter rules were checked against 44 real frames. Other woodland kinds may carry shapes not in that sample: presets with a `Whole` or two-zone site, an Economy On lane read, frames after real windthrow, or saved-game loads. If a real reply broke a rule, the page would show the read-failure alert and keep its last good frame. It would not fail open. The 1920 browser flow did load, save, reload and run controls with no false refusal.
+- `applyPayload` now shows an alert and returns `false` on a malformed frame. Callers outside the fence (`woodland.js`, `saves.js`, `time-history.js`, `fell-draft.js`, `interactive.js`, `main.js`) ignore the return value. They publish nothing, but some then continue with their own follow-up, such as an announcement, on the unchanged last good frame.
+- The pinned map pane in the browser controls removes a layout-only difference (alert-strip height → re-frame). Without pinning, the map markup differs in lane-label pill scale even though no frame was published.
+- Separate observation, not changed: in the final screenshot, the "Lane C (active)" and "Lane D" label pills overlap at the top of the map. This is renderer furniture outside this fence.
+
+**State: IMPLEMENTED ON TASK BRANCH — NOT INDEPENDENTLY REVIEWED — NOT INTEGRATED — NOT MERGED.** Next step: a fresh independent delta re-review of the Repair Cycle 4 HEAD, then the single integrator.
