@@ -679,14 +679,56 @@ The step copy below is the owner's verbatim copy (ruling B-2), generated from `l
 
 ### A.2 Controls path (`lessonId: "controls"`)
 
-| # | Step id (proposed) | Kind | Proposed binding | Copy |
-|---|---|---|---|---|
-| 1 | `select-rack-zoom` | `read` | — | U-02 |
-| 2 | `lenses-vs-tools` | `read` | — (explanation `lenses-tools`) | U-02 |
-| 3 | `crop-and-competitors` | `check` | `cropTreeCountIncreased` AND `pendingFellPresent` | U-02 |
-| 4 | `review-approve` | `check` | `planApproved` (`view.approved` non-null) | U-02 |
-| 5 | `execute` | `check` | `fellExecutedSinceBaseline` | U-02 |
-| 6 | `advance-history` | `check` | `yearAdvancedSinceBaseline` (`ecologicalYear` > baseline) | U-02 |
+Copy: owner-approved (ruling B-3), generated below from `lessons/controls.js` so the two are character-identical. "Rack" wording, no forestry teaching. The path runs on the current woodland and never replaces it (A-04).
+
+Menu title and blurb (implementer wording, not owner copy; the title reuses the owner's opening-modal label): title "Just show me the controls"; blurb "Six short steps through the main controls, on the woodland you already have open."
+
+| # | Step id | Kind | Binding (engine facts only) | Spotlight | Ring while selecting |
+|---|---|---|---|---|---|
+| 1 | `select-rack` | `read` | — (explicit Continue) | — | — |
+| 2 | `lenses-tools` | `read` | — (explicit Continue; explanation `lenses-tools`) | — | — |
+| 3 | `crop-and-competitors` | `action` | `cropTreeCountIncreased` AND `pendingFellPresent` | — | yes |
+| 4 | `review-approve` | `action` | `planApproved` (`view.approved` non-null) | `workplan` | — |
+| 5 | `execute` | `action` | `fellExecutedSinceBaseline` | `workplan` | — |
+| 6 | `advance-history` | `action` | `yearAdvancedSinceBaseline` (`ecologicalYear` > baseline) | — | — |
+
+#### A.2 step copy (verbatim, ruling B-3)
+
+**1. `select-rack`** (kind `read`)
+
+- prompt: Pick a rack and zoom in.
+- how: Click a rack in the map toolbar, then zoom with the controls or the scroll wheel.
+- why: One rack at a time keeps the map readable.
+
+**2. `lenses-tools`** (kind `read`)
+
+- prompt: Lenses change what you see; tools change what you do.
+- how: Use the lens bar above the map to switch between Woodland and Trees. The tool switch below it picks Select, Mark or Clear.
+- why: A lens never edits the woodland. Only a tool can.
+
+**3. `crop-and-competitors`** (kind `action`)
+
+- prompt: Mark a Crop Tree, then tick its competitors.
+- how: Click a tree on the map, choose Crop Tree in the Tree panel, then tick one to three numbered competitors and click Add to Work Plan.
+- why: Marking records intent. Nothing is cut yet.
+
+**4. `review-approve`** (kind `action`)
+
+- prompt: Review the quote, then approve.
+- how: Open Work Plan, read the listed trees and the quote, then click Approve.
+- why: Approval locks the plan so you can check it before any tree comes down.
+
+**5. `execute`** (kind `action`)
+
+- prompt: Execute the approved plan.
+- how: With the plan approved, click Execute and confirm.
+- why: Execution is the only step that fells a tree.
+
+**6. `advance-history`** (kind `action`)
+
+- prompt: Advance time, then check History.
+- how: Use Advance one year or Skip to review, then open History to see what changed.
+- why: The woodland responds over growing seasons, not immediately.
 
 ## Appendix B — Guardrail 7 audit seed (base commit `523e2e59`)
 
