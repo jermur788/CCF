@@ -1645,10 +1645,10 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
   click(byId('reread'));
   if (await waitF2(() => !byId('approved-box').hidden && !byId('readout-unavailable').hidden, 'the unpaired view with its approved plan')) {
     const disclosure = byId('disclosure').textContent + ' | ' + byId('flags').textContent;
-    checkF2(!/EDGE NEIGHBOURS EXCLUDED|Edge neighbours excluded/i.test(disclosure) && disclosure.includes('unavailable') && !disclosure.includes('CONNECTED WOODLAND'),
+    checkF2(!/EDGE NEIGHBOURS EXCLUDED|Edge neighbours excluded/i.test(disclosure) && disclosure.includes('Some readings did not arrive — choose Re-read.') && !disclosure.includes('CONNECTED WOODLAND'),
       'unavailable: the notice claims neither model 0 edge exclusion nor the Stage 4 model', disclosure);
     const details = byId('statements').textContent + ' | ' + byId('details-note').textContent;
-    checkF2(!details.includes('Edge neighbours excluded') && !details.includes('Light, seed') && details.includes('unavailable'),
+    checkF2(!details.includes('Edge neighbours excluded') && !details.includes('Light, seed') && details.includes('Some readings did not arrive — choose Re-read.'),
       'unavailable: the Details pane says so and makes no legacy "Light NOT MODELLED" or edge-exclusion claim', details);
     checkF2(byId('execute').disabled && byId('approve').disabled && byId('execute').textContent.includes('re-read needed') &&
       byId('area-cards').textContent.includes('Some readings did not arrive — choose Re-read.'),
@@ -2265,7 +2265,7 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   await waitS2(() => !byId('history-drawer').hidden && byId('history-year-list').querySelectorAll('[data-history-year]').length >= 2,
     'History drawer open and newest-first index loaded');
   checkS2(requests.slice(markS2).some((r) => r.method === 'GET' && r.path === 'api/multi/history/index?pageSize=10') &&
-    byId('history-prov-bar').textContent.includes('RECORDED') &&
+    byId('history-prov-bar').textContent.includes('Recorded at the time') &&
     byId('history-prov-bar').textContent.includes('Not recorded'),
     'History drawer loads GET api/multi/history/index?pageSize=10 on demand and displays provenance bar');
 

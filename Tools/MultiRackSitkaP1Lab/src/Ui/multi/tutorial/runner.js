@@ -71,6 +71,13 @@ function queueRender() {
   window.requestAnimationFrame(() => { if (hooks.renderAll) hooks.renderAll(); });
 }
 
+// A present-or-absent attribute. setAttribute/removeAttribute rather than toggleAttribute, because the DOM stand-in in
+// tests/ui-smoke-multiarea.sh implements only those; a throw here would abort renderAll for its callers.
+function setFlagAttribute(node, name, on) {
+  if (on) node.setAttribute(name, '');
+  else node.removeAttribute(name);
+}
+
 // ---- lesson control ------------------------------------------------------------------------------------------------
 
 function activateStep(lesson, entry, step, snapshot) {
@@ -369,7 +376,7 @@ function renderLearnTab() {
   const tab = document.querySelector('[data-pane-button="learn"]');
   if (!tab) return;
   if (byId('side').getAttribute('data-pane') === 'learn') ui.news = false;
-  tab.toggleAttribute('data-news', ui.news);
+  setFlagAttribute(tab, 'data-news', ui.news);
   tab.setAttribute('aria-label', ui.news ? CHROME.learnTabNews : CHROME.learnTab);
 }
 
@@ -478,7 +485,7 @@ export function tutorialAfterRender(st) {
   renderPrompt(step);
   renderLearnTab();
   const simplify = Boolean(lesson && lesson.simplify && entry && !entry.completed && !progress.simplifyOverride);
-  document.body.toggleAttribute('data-tutorial-simplify', simplify);
+  setFlagAttribute(document.body, 'data-tutorial-simplify', simplify);
   const halo = applySpotlight(lesson, entry, step);
   const ring = Boolean(step && step.ringWhileSelecting);
   const mapChanged = state.tutorialRingWhileSelecting !== ring || !sameHalo(state.tutorialHalo, halo);
