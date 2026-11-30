@@ -341,6 +341,9 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const chosen = inTreeMode && !currentJuvenile() && selectedId() ? items.get(selectedId()) : null;
     const lit = chosen && !state.lock ? (chosen.treeId === reference ? referenceMarks(chosen, mpp, true) : inspectMarks(chosen, mpp, true)) : [];
     byId('selection').replaceChildren(...lit);
+    const ringItem = inTreeMode && !currentJuvenile() && selectedId() && !state.lock ? itemOf(area.areaId, selectedId()) : null;
+    byId('spacing-ring').replaceChildren(...spacingRingNodes(area.areaId, ringItem, mpp));
+    drawRuler(polygonFrame(area.polygon, toU, toV), mpp, null);
 
     byId('map-desc').textContent = 'North-up map of ' + areaName(area.areaId) + ', ' + area.areaM2Exact + ' square metres. ' +
       'Ecological year ' + state.view.source.ecologicalYear + '. Living trees ' + area.stand.livingCount + '.';
@@ -392,6 +395,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
 
     // Draw lane borders and lane labels (active lane emphasized).
     const borderNodes = [];
+    const pillBoxes = [];
     for (const e of entries) {
       const isActive = e.area.areaId === state.areaId;
       const pts = e.area.polygon.map((p) => n3(p.xm) + ',' + n3(b.maxZ - p.zm)).join(' ');
@@ -405,6 +409,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       const pillW = (lbl.length * 6.4 + 14) * mpp;
       const pillH = 18 * mpp;
       const py = -14 * mpp;
+      pillBoxes.push({ x1: cx - pillW / 2 - 4 * mpp, x2: cx + pillW / 2 + 4 * mpp });
       const lg = svg('g', { class: 'lane-label-pill' + (isActive ? ' active' : ''), 'data-lane-label': e.area.areaId });
       lg.append(
         svg('rect', { x: n3(cx - pillW / 2), y: n3(py - pillH / 2), width: n3(pillW), height: n3(pillH), rx: n3(4 * mpp) }),
@@ -536,6 +541,16 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     } else {
       byId('selection').replaceChildren();
     }
+    const ringItem = chosen ? itemOf(activeArea.areaId, chosen.treeId) : null;
+    const ringNodes = activeEntry ? spacingRingNodes(activeArea.areaId, ringItem, mpp) : [];
+    if (ringNodes.length > 0) {
+      const rg = svg('g', { transform: 'translate(' + n3(activeEntry.offX) + ' ' + n3(activeEntry.offY) + ')' });
+      rg.append(...ringNodes);
+      byId('spacing-ring').replaceChildren(rg);
+    } else {
+      byId('spacing-ring').replaceChildren();
+    }
+    drawRuler(polygonFrame(visAreas.flatMap((a) => a.polygon), (x) => x, (z) => b.maxZ - z), mpp, pillBoxes);
 
     const visNames = visAreas.map((a) => a.label).join(', ');
     byId('map-desc').textContent = 'North-up multi-lane map showing ' + visNames + ' (active: ' + areaName(activeArea.areaId) + '). ' +
@@ -585,10 +600,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     }
     for (let z = Math.ceil((b.minZ - reach) / step) * step; z <= b.maxZ + reach; z += step) {
       const y = b.maxZ - z;
+      // West-edge z labels come from the tutorial border ruler (labelled "N m" ticks), so they are not repeated here.
       lines.push(svg('line', { class: 'grid-line', x1: n3(b.minX - reach), y1: n3(y), x2: n3(b.maxX + reach), y2: n3(y) }));
-      if (z >= b.minZ - 1e-9 && z <= b.maxZ + 1e-9) {
-        labels.push(svg('text', { class: 'grid-label', x: n3(b.minX - 7 * mpp), y: n3(y + 3.5 * mpp), 'text-anchor': 'end', 'font-size': font }, z));
-      }
     }
     labels.push(svg('text', { class: 'grid-label', x: n3((b.minX + b.maxX) / 2), y: n3(b.h + 30 * mpp), 'text-anchor': 'middle', 'font-size': font },
       'X metres east · Z metres north · Open grassland outside perimeter'));
@@ -1131,6 +1144,72 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       : [underline(item, 'ring-approved', mpp, 4), underline(item, 'ring-approved', mpp, 8), badge(item, TILE.status, '✓✂', 'approved', mpp)];
   }
 
+  // ---- tutorial map aids (TUT-P1-R15, R16) ---------------------------------------------------------------------------
+  // Presentation geometry only: ticks at a fixed 5 m spacing of engine world metres and one ring of fixed teaching radius,
+  // placed with this renderer's own projection. Neither is an engine rule, neither judges spacing, and neither takes clicks.
+  const RULER_STEP_M = 5;
+  const CROP_SPACING_RING_M = 10; // teaching display constant: the lower end of the owner's 10–12 m rule of thumb (spec A-05)
+
+  // frame: the woodland outline's world-metre bounds plus toU/toV projections. Ruler sits in the margin outside the outline,
+  // along the north (x) and west (z) borders, labelled with engine world coordinates. Sizes are in screen pixels (× mpp),
+  // so the ruler looks the same at every zoom. avoid: pixel boxes (world units) that north labels must not overlap.
+  function drawRuler(frame, mpp, avoid) {
+    const nodes = [];
+    const north = frame.toV(frame.maxZ);
+    const west = frame.toU(frame.minX);
+    const font = n3(10 * mpp);
+    const isMajor = (m) => Math.abs(Math.round(m)) % 10 === 0;
+    for (let x = Math.ceil(frame.minX / RULER_STEP_M - 1e-9) * RULER_STEP_M; x <= frame.maxX + 1e-6; x += RULER_STEP_M) {
+      const u = frame.toU(x);
+      const major = isMajor(x);
+      nodes.push(svg('line', { class: 'ruler-tick' + (major ? ' major' : ''), 'data-ruler-axis': 'x', 'data-ruler-m': Math.round(x),
+        x1: n3(u), y1: n3(north - 1.5 * mpp), x2: n3(u), y2: n3(north - (major ? 6 : 3.5) * mpp) }));
+      if (!major) continue;
+      const text = Math.round(x) + ' m';
+      const y = north - (avoid ? 14 : 10) * mpp;
+      const half = (text.length * 3.2 + 2) * mpp;
+      if (avoid && avoid.some((b) => u + half > b.x1 && u - half < b.x2)) continue;
+      nodes.push(svg('text', { class: 'ruler-label', 'data-ruler-label': 'x', x: n3(u), y: n3(y + 3.5 * mpp), 'text-anchor': 'middle',
+        'font-size': font }, text));
+    }
+    for (let z = Math.ceil(frame.minZ / RULER_STEP_M - 1e-9) * RULER_STEP_M; z <= frame.maxZ + 1e-6; z += RULER_STEP_M) {
+      const v = frame.toV(z);
+      const major = isMajor(z);
+      nodes.push(svg('line', { class: 'ruler-tick' + (major ? ' major' : ''), 'data-ruler-axis': 'z', 'data-ruler-m': Math.round(z),
+        x1: n3(west - 1.5 * mpp), y1: n3(v), x2: n3(west - (major ? 6 : 3.5) * mpp), y2: n3(v) }));
+      if (major) {
+        nodes.push(svg('text', { class: 'ruler-label', 'data-ruler-label': 'z', x: n3(west - 8 * mpp), y: n3(v + 3.5 * mpp),
+          'text-anchor': 'end', 'font-size': font }, Math.round(z) + ' m'));
+      }
+    }
+    byId('ruler').replaceChildren(...nodes);
+  }
+
+  function polygonFrame(polygon, toU, toV) {
+    const xs = polygon.map((p) => p.xm);
+    const zs = polygon.map((p) => p.zm);
+    return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs), toU, toV };
+  }
+
+  // The faint 10 m ring around the selected tree when it is a Crop Tree (engine flag), or while a tutorial Crop Tree
+  // selection step is active and the selected tree is living. Unclipped and non-interactive. Plus the focal Crop Tree halo.
+  function spacingRingNodes(areaId, item, mpp) {
+    const nodes = [];
+    if (item) {
+      const living = item.status === 'Living' || item.status === 'PendingFell' || item.status === 'ApprovedFell';
+      if (item.isCrop || (state.tutorialRingWhileSelecting && living)) {
+        nodes.push(svg('circle', { class: 'spacing-ring', 'data-spacing-ring': item.treeId, cx: n3(item.u), cy: n3(item.v), r: CROP_SPACING_RING_M }));
+      }
+    }
+    const halo = state.tutorialHalo;
+    if (halo && halo.areaId === areaId) {
+      const focal = itemOf(areaId, halo.treeId);
+      if (focal) nodes.push(svg('circle', { class: 'tutorial-halo', 'data-tutorial-halo': focal.treeId, cx: n3(focal.u), cy: n3(focal.v),
+        r: n3(focal.radiusM + 6 * mpp) }));
+    }
+    return nodes;
+  }
+
   // ---- grid and legend ------------------------------------------------------------------------------------------------
 
   function drawGrid(area, mpp, scale) {
@@ -1151,10 +1230,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     }
     for (let z = Math.ceil((minZ - reach) / step) * step; z <= minZ + side + reach; z += step) {
       const v = minZ + side - z;
+      // West-edge z labels now come from the tutorial border ruler (labelled "N m" ticks), so they are not repeated here.
       lines.push(svg('line', { class: 'grid-line', x1: -reach, y1: n3(v), x2: side + reach, y2: n3(v) }));
-      if (z >= minZ - 1e-9 && z <= minZ + side + 1e-9) {
-        labels.push(svg('text', { class: 'grid-label', x: n3(-7 * mpp), y: n3(v + 3.5 * mpp), 'text-anchor': 'end', 'font-size': font }, z));
-      }
     }
     labels.push(svg('text', { class: 'grid-label', x: n3(side / 2), y: n3(side + 30 * mpp), 'text-anchor': 'middle', 'font-size': font },
       'X metres east · Z metres north'));

@@ -24,6 +24,7 @@
       <h1 id="page-title">Two-area Stand Map</h1>
     </div>
   </div>
+  <p id="stand-chip" class="stand-chip" title="Whole woodland: average trunk diameter (DBH) of living trees and basal area per hectare">Avg DBH – · BA –</p>
   <div class="top-actions">
     <p class="year-chip"><span class="year-word">Year</span> <strong id="year-value">–</strong></p>
     <button type="button" id="economy-toggle" class="economy-toggle" aria-pressed="false" title="Launch-time Money On/Off opt-in (starts a fresh Year-0 session)">
@@ -615,8 +616,10 @@
         <g id="draft-preview" class="overlay"></g>
         <g id="ground-mark" class="overlay"></g>
         <g id="marks" class="overlay"></g>
+        <g id="spacing-ring" class="overlay"></g>
         <g id="selection" class="overlay"></g>
         <g id="furniture" class="overlay"></g>
+        <g id="ruler" class="overlay"></g>
       </svg>
       <!-- Competitor ranks 1-5 as real buttons over the map, keyed by exact engine tree ID (UX-02). -->
       <div id="rank-layer" class="rank-layer" role="group" aria-label="Competitor ranks on the map: each button adds or removes that tree in the local Fell draft" hidden></div>

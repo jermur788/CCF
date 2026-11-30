@@ -81,6 +81,7 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
     badgeEl.textContent = badgeText;
     badgeEl.setAttribute('title', badgeText);
     byId('year-value').textContent = String(view.source.ecologicalYear);
+    renderStandChip(view);
     const econOn = isEconomyEnabled();
     const econ = state.economy;
     const econToggle = byId('economy-toggle');
@@ -200,6 +201,20 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
     });
     byId('flags').replaceChildren(...chips);
     byId('session-note').replaceChildren(el('abbr', { title: label('MultiSessionOnly') }, label('MultiChipSessionOnly')));
+  }
+
+  // Whole-woodland Average DBH and Basal Area (TUT-P1-R17): formatted from the C# woodland summary only. When the summary is
+  // absent the chip shows a dash; the page never computes a fallback.
+  function renderStandChip(view) {
+    const chip = byId('stand-chip');
+    const summary = view.woodlandSummary;
+    const parts = summary
+      ? ['Avg DBH ', el('strong', null, fixed(summary.averageDbhCm, 1) + ' cm'), ' · BA ', el('strong', null, fixed(summary.basalAreaM2PerHa, 1) + ' m²/ha')]
+      : ['Avg DBH ', el('strong', null, '–'), ' · BA ', el('strong', null, '–')];
+    const text = parts.map((part) => (typeof part === 'string' ? part : part.textContent)).join('');
+    if (chip.getAttribute('data-text') === text) return;
+    chip.setAttribute('data-text', text);
+    chip.replaceChildren(...parts);
   }
 
   // Standing deadwood & decay: the area's Core standing and fallen counts; otherwise the existing deadwood-record count.

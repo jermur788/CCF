@@ -1031,3 +1031,16 @@ body[data-tutorial-simplify] #mode-spot:not([aria-pressed="true"]) { display: no
 @media (min-width: 1024px) and (max-width: 1599px) {
   .view-tab { padding: .14rem .16rem; }
 }
+/* Map aids (TUT-P1-R15, R16): constant on-screen size at every zoom, never interactive. */
+.ruler-tick { stroke: #a9bfd6; stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
+.ruler-tick.major { stroke: #d5e3f1; stroke-width: 1.5; }
+.ruler-label { fill: #c9d8e8; paint-order: stroke; stroke: var(--exterior-1); stroke-width: .25px; stroke-linejoin: round; pointer-events: none; }
+.spacing-ring { fill: none; stroke: #f5d57a; stroke-opacity: .55; stroke-width: 1.5; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; pointer-events: none; }
+.tutorial-halo { fill: none; stroke: var(--gold-edge); stroke-opacity: .9; stroke-width: 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+#ruler, #spacing-ring { pointer-events: none; }
+/* Whole-woodland numbers (TUT-P1-R17): one compact line, shown at all times. */
+.stand-chip { flex: 0 1 auto; min-width: 0; margin: 0 0 0 auto; padding: .1rem .5rem; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); color: var(--muted); font-size: .76rem; white-space: nowrap; }
+.stand-chip strong { color: var(--text); font-variant-numeric: tabular-nums; }
+@media (min-width: 1024px) and (max-width: 1599px) {
+  .stand-chip { padding: .05rem .4rem; font-size: .7rem; }
+}

@@ -278,6 +278,288 @@ async function groupGuidedSmoke(cdp, audit) {
   check(audit.consoleIssues.length === 0 && audit.badNetwork.length === 0, 'no console errors or failed requests', [audit.consoleIssues, audit.badNetwork]);
 }
 
+// ---- shared steps ------------------------------------------------------------------------------------------------------
+const OPENING_LABELS = ['Guide me through transforming a small woodland', 'Just show me the controls', 'Start without guidance'];
+const stepIdOf = (cdp) => evaluate(cdp, `document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') || null`);
+const selectedTree = (cdp) => textOf(cdp, '#insp-id');
+
+async function waitStep(cdp, stepId, timeoutMs = 30000) {
+  await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') === ${S(stepId)}`, 'tutorial step ' + stepId, timeoutMs);
+}
+
+async function openLearn(cdp) {
+  if ((await paneOf(cdp)) !== 'learn') await click(cdp, '[data-pane-button="learn"]');
+}
+
+async function continueStep(cdp, stepId) {
+  await openLearn(cdp);
+  await waitStep(cdp, stepId);
+  await click(cdp, '#tutorial-continue');
+}
+
+async function layoutMetrics(cdp) {
+  return evaluate(cdp, `(() => {
+    const tabs = [...document.querySelectorAll('.view-tabs .view-tab')].filter((t) => t.offsetParent !== null);
+    const tops = new Set(tabs.map((t) => Math.round(t.getBoundingClientRect().top)));
+    const tabBar = document.querySelector('.view-tabs').getBoundingClientRect();
+    const tabsFit = tabs.every((t) => { const r = t.getBoundingClientRect(); return r.left >= tabBar.left - 1 && r.right <= tabBar.right + 1; });
+    const header = document.querySelector('.topbar').getBoundingClientRect();
+    const notice = document.querySelector('.notice').getBoundingClientRect();
+    return { scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth, tabRows: tops.size, tabsFit,
+      headerH: Math.round(header.height), noticeH: Math.round(notice.height), noticeBottom: Math.round(notice.bottom) };
+  })()`);
+}
+
+// Picks living trees of an area near its middle from the engine view (test code may compute).
+async function pickTrees(cdp, areaId) {
+  const p = await viewOf(cdp);
+  const area = p.view.areas.find((a) => a.areaId === areaId);
+  const xs = area.polygon.map((q) => q.xm), zs = area.polygon.map((q) => q.zm);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+  return area.trees.filter((t) => t.isLiving)
+    .map((t) => ({ id: t.treeId, x: t.xm, z: t.zm, dbh: t.dbhCm, d: Math.hypot(t.xm - cx, t.zm - cz) }))
+    .sort((a, b) => a.d - b.d);
+}
+
+// Clicks the centre of a tree's crown on the map (a real map click: POST api/multi/hit picks the crown).
+async function clickCrown(cdp, treeId) {
+  await waitFor(cdp, "!document.documentElement.classList.contains('busy')", 'idle before crown click', 15000);
+  const r = await evaluate(cdp, `(() => { const g = document.querySelector('#crowns [data-tree-id=${S(treeId)}]'); if (!g) return null;
+    const c = g.querySelector('circle.crown').getBoundingClientRect(); return { x: c.x + c.width / 2, y: c.y + c.height / 2 }; })()`);
+  if (!r) throw new Error('crown not drawn: ' + treeId);
+  const base = { x: r.x, y: r.y, button: 'left', clickCount: 1, pointerType: 'mouse' };
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...base, button: 'none' });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...base });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base });
+  await waitFor(cdp, `document.getElementById('insp-id').textContent.trim() !== '' && !document.documentElement.classList.contains('busy')`, 'tree selected', 15000);
+  await sleep(250);
+  return selectedTree(cdp);
+}
+
+async function markCropAndAddCompetitors(cdp, treeId, howMany) {
+  const picked = await clickCrown(cdp, treeId);
+  await click(cdp, '#crop-button');
+  await waitFor(cdp, `(document.getElementById('crop-button').textContent || '').length > 0 && !document.documentElement.classList.contains('busy')`, 'crop marked');
+  await waitFor(cdp, `document.querySelectorAll('#competition-content input[data-draft]:not([disabled])').length > 0`, 'competitors listed', 20000);
+  const boxes = await evaluate(cdp, `[...document.querySelectorAll('#competition-content input[data-draft]:not([disabled])')].map((b) => b.getAttribute('data-draft'))`);
+  for (const id of boxes.slice(0, howMany)) await click(cdp, `#competition-content input[data-draft=${S(id)}]`);
+  await click(cdp, '#add-button');
+  await waitFor(cdp, `!document.documentElement.classList.contains('busy')`, 'add finished', 30000);
+  await sleep(300);
+  return picked;
+}
+
+async function approveAndExecute(cdp) {
+  await click(cdp, '[data-pane-button="plan"]');
+  await waitFor(cdp, `!document.getElementById('approve').hidden && !document.getElementById('approve').disabled`, 'Approve available', 20000);
+  await click(cdp, '#approve');
+  await waitFor(cdp, `!document.getElementById('execute').hidden && !document.getElementById('execute').disabled`, 'Execute available', 20000);
+  await click(cdp, '#execute');
+  await waitFor(cdp, `document.getElementById('execute-dialog').open`, 'execute dialog');
+  await click(cdp, '#execute-confirm');
+  await waitFor(cdp, `!document.getElementById('execute-dialog').open && !document.documentElement.classList.contains('busy')`, 'execute done', 30000);
+  await sleep(300);
+}
+
+// ---- group 1: opening, controls path, starter, fail-closed probe ------------------------------------------------------
+async function group1(cdp, audit) {
+  await waitFor(cdp, `document.getElementById('tutorial-opening').open`, 'opening modal');
+  const labels = await evaluate(cdp, `[...document.querySelectorAll('[data-tutorial-opening]')].map((b) => b.textContent.trim())`);
+  check(JSON.stringify(labels) === JSON.stringify(OPENING_LABELS), 'R08 opening shows the three exact choices', labels);
+  const dialogText = await textOf(cdp, '#tutorial-opening');
+  check(!/beginner|expert/i.test(dialogText), 'R08 no Beginner/Expert wording', dialogText);
+  await click(cdp, '[data-tutorial-opening="none"]');
+  check(!(await evaluate(cdp, `document.getElementById('tutorial-opening').open`)) && (await progressOf(cdp)).opening === 'none',
+    'R08 Start without guidance closes the modal and records it');
+  check((await progressOf(cdp)).activeLessonId === null, 'R08 Start without guidance starts nothing');
+  await reload(cdp);
+  await sleep(500);
+  check(!(await evaluate(cdp, `document.getElementById('tutorial-opening').open`)), 'R08 modal stays closed after reload');
+
+  await openLearn(cdp);
+  await click(cdp, '#tutorial-reset');
+  await click(cdp, '#tutorial-reset-do');
+  check((await evaluate(cdp, `localStorage.getItem('ccf.multi.tutorial.v1')`)) === null, 'R06 Reset removes the tutorial key');
+  await reload(cdp);
+  await waitFor(cdp, `document.getElementById('tutorial-opening').open`, 'opening modal after reset', 10000);
+  check(true, 'R08 Reset makes the opening reappear on the next load');
+
+  // Controls path on the default woodland.
+  const before = (await viewOf(cdp)).view;
+  await click(cdp, '[data-tutorial-opening="controls"]');
+  await continueStep(cdp, 'select-rack');
+  await continueStep(cdp, 'lenses-tools');
+  await waitStep(cdp, 'crop-and-competitors');
+  const trees = await pickTrees(cdp, before.areas[0].areaId);
+  await markCropAndAddCompetitors(cdp, trees[0].id, 1);
+  await waitStep(cdp, 'review-approve');
+  check(true, 'R21 controls step 3 completed by a real Crop mark and Add');
+  await click(cdp, '[data-pane-button="plan"]');
+  await waitFor(cdp, `!document.getElementById('approve').hidden && !document.getElementById('approve').disabled`, 'Approve available', 20000);
+  await click(cdp, '#approve');
+  await waitStep(cdp, 'execute');
+  await waitFor(cdp, `!document.getElementById('execute').hidden && !document.getElementById('execute').disabled`, 'Execute available', 20000);
+  await click(cdp, '#execute');
+  await waitFor(cdp, `document.getElementById('execute-dialog').open`, 'execute dialog');
+  await click(cdp, '#execute-confirm');
+  await waitStep(cdp, 'advance-history');
+  await click(cdp, '#advance');
+  await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-state="complete"]') !== null`, 'controls lesson complete', 30000);
+  const after = (await viewOf(cdp)).view;
+  check(after.sessionId === before.sessionId && after.experiment.experimentId === before.experiment.experimentId,
+    'R21 controls path completed on the default woodland without replacing it', [before.sessionId, after.sessionId]);
+  const prog = await progressOf(cdp);
+  check(prog.lessons.controls && prog.lessons.controls.completed === true && prog.lessons.controls.completedStepIds.length === 6,
+    'R06 controls lesson recorded complete (6 steps)', prog.lessons.controls);
+
+  // Guide me with unsaved progress: decline the discard, then accept it.
+  await openLearn(cdp);
+  await click(cdp, '#tutorial-reset');
+  await click(cdp, '#tutorial-reset-do');
+  await reload(cdp);
+  await waitFor(cdp, `document.getElementById('tutorial-opening').open`, 'opening modal');
+  await click(cdp, '[data-tutorial-opening="guided"]');
+  await waitFor(cdp, `document.getElementById('woodland-dialog').open && !document.getElementById('woodland-confirm-box').hidden`, 'discard confirmation', 20000);
+  check(true, 'R08 Guide me with unsaved progress shows the existing discard confirmation');
+  await click(cdp, '#woodland-confirm-cancel');
+  await click(cdp, '#woodland-cancel');
+  const declined = (await viewOf(cdp)).view;
+  check(declined.sessionId === after.sessionId && declined.source.ecologicalYear === after.source.ecologicalYear,
+    'R08 declining the discard leaves the active woodland untouched');
+  check((await progressOf(cdp)).activeLessonId === '01-reading-releasing', 'R08 the lesson waits (Chapter 1 active)');
+  await openLearn(cdp);
+  await waitFor(cdp, `document.getElementById('tutorial-create-starter') === null || true`, 'learn');
+  await continueStep(cdp, 'observe');
+  await continueStep(cdp, 'trees');
+  await waitStep(cdp, 'crop');
+  await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-check="starter"]') !== null`, 'starter needed status');
+  check(true, 'R20 Chapter 1 check blocked while the woodland is not the starter');
+  await click(cdp, '#tutorial-create-starter');
+  await waitFor(cdp, `document.getElementById('woodland-dialog').open && !document.getElementById('woodland-confirm-box').hidden`, 'discard confirmation 2', 20000);
+  await click(cdp, '#woodland-confirm-discard');
+  await waitIdle(cdp);
+  const p = await viewOf(cdp);
+  const v = p.view;
+  check(v.woodlandSummary && v.woodlandSummary.livingCount === 288, 'R18 engine reports 288 living trees', v.woodlandSummary);
+  check(v.areas.length === 2 && v.areas.every((a) => a.stand.livingCount === 144), 'R18 two racks of 144', v.areas.map((a) => a.stand.livingCount));
+  check(v.woodlandSummary.areaHa.toFixed(2) === '0.16', 'R18 0.16 ha', v.woodlandSummary.areaHa);
+  check(v.source.ecologicalYear === 0 && p.economyEnabled === true, 'R18 Year 0 and Money On', [v.source.ecologicalYear, p.economyEnabled]);
+  check(p.recipe && p.recipe.widthM === 40 && p.recipe.lengthM === 40 && p.recipe.laneCount === 2 && p.recipe.seed === 20261130 &&
+    p.recipe.speciesMix === 'PureSitka', 'R18 server echoes the starter recipe', p.recipe);
+  log('RECIPE ' + JSON.stringify(p.recipe));
+  const eco = p.stage4 && p.stage4.jayWindstorms ? p.stage4.jayWindstorms.options : null;
+  log('NATURAL ' + JSON.stringify(eco) + ' deadwood=' + JSON.stringify(Boolean(p.stage4 && p.stage4.deadwoodLifecycle)));
+  check(!p.stage4 || !p.stage4.deadwoodLifecycle, 'R18 standing deadwood off');
+
+  // Fail-closed probe: import the shipped checks module inside the page (test-only dynamic import).
+  const probe = await evaluate(cdp, `(async () => {
+    const m = await import(new URL('multi/tutorial/checks.js', document.baseURI).href);
+    const out = [];
+    for (const [spec, snap] of [[{ id: 'no-such-check' }, { view: {} }], [{}, { view: {} }], [{ id: 'cropTreeCountAtLeast' }, { view: null }],
+      [{ id: 'cropTreeCountAtLeast', params: { min: 1 } }, null], [{ all: [] }, { view: {} }]]) {
+      try { out.push(m.evaluateCheck(spec, snap, {})); } catch (e) { out.push('threw ' + e.message); }
+    }
+    return out; })()`);
+  check(JSON.stringify(probe) === '[false,false,false,false,false]', 'R04 unknown id, malformed spec and missing data all fail closed', probe);
+  await shot(cdp, 'group1-end');
+  audit.collect();
+  check(audit.consoleIssues.length === 0 && audit.badNetwork.length === 0, 'no console errors or failed requests', [audit.consoleIssues, audit.badNetwork]);
+}
+
+// ---- group 2: ruler, ring and numbers ---------------------------------------------------------------------------------
+async function rulerLabels(cdp, axis) {
+  return evaluate(cdp, `[...document.querySelectorAll('#ruler [data-ruler-label=${S(axis)}]')].map((t) => t.textContent)`);
+}
+
+async function group2(cdp, audit) {
+  await waitFor(cdp, `document.getElementById('tutorial-opening').open`, 'opening modal');
+  await click(cdp, '[data-tutorial-opening="guided"]');
+  await waitIdle(cdp);
+  await waitFor(cdp, `document.querySelectorAll('#ruler line').length > 0`, 'ruler drawn');
+  let p = await viewOf(cdp);
+  const [rack1, rack2] = p.view.areas;
+  const xs1 = await rulerLabels(cdp, 'x');
+  const minor1 = await evaluate(cdp, `[...document.querySelectorAll('#ruler line[data-ruler-axis="x"]:not(.major)')].map((l) => l.getAttribute('data-ruler-m'))`);
+  check(JSON.stringify(xs1) === '["0 m","10 m","20 m"]' && JSON.stringify(minor1) === '["5","15"]', 'R15 Rack 1 north ruler: 0/10/20 m labels, 5 and 15 m halfway ticks', [xs1, minor1]);
+  const outside = await evaluate(cdp, `(() => { const o = document.getElementById('area-outline').getBoundingClientRect();
+    const xt = [...document.querySelectorAll('#ruler line[data-ruler-axis="x"]')].every((l) => l.getBoundingClientRect().bottom <= o.top + 0.5);
+    const zt = [...document.querySelectorAll('#ruler line[data-ruler-axis="z"]')].every((l) => l.getBoundingClientRect().right <= o.left + 0.5);
+    return xt && zt; })()`);
+  check(outside, 'R15 ruler ticks sit in the margin outside the woodland outline');
+  const sizeAt = () => evaluate(cdp, `(() => { const t = document.querySelector('#ruler [data-ruler-label="x"]').getBoundingClientRect();
+    const l = document.querySelector('#ruler line.major'); return { h: Math.round(t.height * 10) / 10, ve: getComputedStyle(l).vectorEffect }; })()`);
+  const fitSize = await sizeAt();
+  for (let i = 0; i < 12; i++) {
+    if (await evaluate(cdp, `document.getElementById('zoom-in').disabled`)) break;
+    await click(cdp, '#zoom-in');
+  }
+  const zoomSize = await sizeAt();
+  check(Math.abs(fitSize.h - zoomSize.h) <= 1 && fitSize.ve === 'non-scaling-stroke', 'R15 ruler label and stroke keep their on-screen size at Fit and maximum zoom', [fitSize, zoomSize]);
+  await click(cdp, '#zoom-fit');
+  await click(cdp, `[data-area=${S(rack2.areaId)}]`);
+  await sleep(300);
+  const xs2 = await rulerLabels(cdp, 'x');
+  check(JSON.stringify(xs2) === '["20 m","30 m","40 m"]', 'R15 Rack 2 north ruler reads 20/30/40 m (world coordinates)', xs2);
+  await click(cdp, `[data-area=${S(rack1.areaId)}]`);
+  await sleep(300);
+
+  // Header numbers vs the engine summary and an independent oracle from the trees list.
+  const s = p.view.woodlandSummary;
+  const chip = await textOf(cdp, '#stand-chip');
+  const expected = 'Avg DBH ' + s.averageDbhCm.toFixed(1) + ' cm · BA ' + s.basalAreaM2PerHa.toFixed(1) + ' m²/ha';
+  check(chip === expected, 'R17 header chip equals the formatted woodlandSummary', [chip, expected]);
+  const living = p.view.areas.flatMap((a) => a.trees.filter((t) => t.isLiving));
+  const totalHa = p.view.areas.reduce((sum, a) => sum + a.areaHa, 0);
+  const oracleMean = living.reduce((sum, t) => sum + t.dbhCm, 0) / living.length;
+  const oracleBa = living.reduce((sum, t) => sum + t.dbhCm * t.dbhCm, 0) * Math.PI / 40000 / totalHa;
+  check(oracleMean.toFixed(1) === s.averageDbhCm.toFixed(1) && oracleBa.toFixed(1) === s.basalAreaM2PerHa.toFixed(1),
+    'R17 independent oracle matches within display rounding', [oracleMean, oracleBa, s]);
+  const chipBox = await rectOf(cdp, '#stand-chip');
+  check(chipBox && chipBox.visible && chipBox.right <= width && chipBox.top >= 0, 'R17 header chip visible', chipBox);
+
+  // Spacing ring.
+  const trees = await pickTrees(cdp, rack1.areaId);
+  const first = await clickCrown(cdp, trees[0].id);
+  const ringCount = () => evaluate(cdp, `document.querySelectorAll('#spacing-ring circle.spacing-ring').length`);
+  check((await ringCount()) === 0, 'R16 no ring for a non-Crop selection outside Crop selection steps');
+  await continueStep(cdp, 'observe');
+  await continueStep(cdp, 'trees');
+  await waitStep(cdp, 'crop');
+  await sleep(300);
+  check((await ringCount()) === 1, 'R16 ring present during a Crop Tree selection step');
+  const r = await evaluate(cdp, `document.querySelector('#spacing-ring circle.spacing-ring').getAttribute('r')`);
+  check(r === '10', 'R16 ring radius is 10 map metres', r);
+  const near = trees.find((t) => t.id !== first && Math.hypot(t.x - trees[0].x, t.z - trees[0].z) > 3 && Math.hypot(t.x - trees[0].x, t.z - trees[0].z) < 8);
+  const second = await clickCrown(cdp, near.id);
+  check(second !== first && second !== '', 'R16 a click inside the ring selects the clicked tree', [first, second, near.id]);
+  await click(cdp, '[data-pane-button="tree"]');
+  await click(cdp, '#crop-button');
+  await waitStep(cdp, 'competitors');
+  await sleep(300);
+  check((await ringCount()) === 1, 'R16 ring present for a selected Crop Tree');
+  const third = trees.find((t) => t.id !== second && t.id !== first && Math.hypot(t.x - near.x, t.z - near.z) > 9);
+  await clickCrown(cdp, third.id);
+  check((await ringCount()) === 0, 'R16 ring absent for a non-Crop selection outside Crop selection steps');
+  const m = await layoutMetrics(cdp);
+  check(m.scrollWidth <= m.innerWidth && m.tabRows === 1, 'R14 no horizontal scroll and one tab row', m);
+  await shot(cdp, 'group2-ring');
+
+  // 5-rack preset: the multi-lane renderer also draws the ruler.
+  await click(cdp, '#woodland-open');
+  await waitFor(cdp, `document.getElementById('woodland-dialog').open && document.querySelector('input[name="woodland-choice"]:checked') !== null`, 'dialog');
+  await click(cdp, 'input[name="woodland-choice"][value="preset:fm-064-sitka-edge-broadleaves-v1"]');
+  await waitFor(cdp, `!document.getElementById('woodland-create').disabled`, 'create enabled', 20000);
+  await click(cdp, '#woodland-create');
+  if (await evaluate(cdp, `!document.getElementById('woodland-confirm-box').hidden`)) await click(cdp, '#woodland-confirm-discard');
+  await waitIdle(cdp);
+  await waitFor(cdp, `document.querySelectorAll('#lane-borders [data-lane-border]').length >= 2`, 'multi-lane map', 30000);
+  const multi = await evaluate(cdp, `({ ticks: document.querySelectorAll('#ruler line').length, labels: [...document.querySelectorAll('#ruler text')].map((t) => t.textContent) })`);
+  check(multi.ticks > 0 && multi.labels.length > 0, 'R15 ruler present on a 5-rack preset (multi-lane renderer)', multi);
+  await shot(cdp, 'group2-multilane');
+  audit.collect();
+  check(audit.consoleIssues.length === 0 && audit.badNetwork.length === 0, 'no console errors or failed requests', [audit.consoleIssues, audit.badNetwork]);
+}
+
 async function main() {
   if (!url) throw new Error('--url is required');
   mkdirSync(out, { recursive: true });
@@ -288,6 +570,8 @@ async function main() {
     audit.collect(true);
     if (mode === 'smoke') await groupSmoke(cdp, audit);
     else if (mode === 'guided-smoke') await groupGuidedSmoke(cdp, audit);
+    else if (mode === 'group1') await group1(cdp, audit);
+    else if (mode === 'group2') await group2(cdp, audit);
     else throw new Error('unknown mode ' + mode);
   } catch (error) {
     failures++;
