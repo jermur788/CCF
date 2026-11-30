@@ -456,7 +456,7 @@ import { showPane } from './work-plan.js';
         outParts.push(el('div', { class: 'history-card-head' },
           el('h4', null, 'Planted juvenile accounts (Whole-woodland scope)'),
           el('div', { class: 'history-pills' }, provPill('RECORDED'), provPill('NOT RECORDED'))));
-        outParts.push(table('Whole-woodland planted accounts (per-area split NOT RECORDED)',
+        outParts.push(table('Planting totals for the whole woodland',
           ['Species', 'Scope', 'Start', 'Remaining', 'Promoted', 'Deaths (veg/light/browse)'],
           out.wholeWoodlandPlantedAccounts.map((p) => [
             speciesLabel(p.speciesId),
@@ -522,7 +522,7 @@ import { showPane } from './work-plan.js';
           el('div', { class: 'history-pills' }, provPill(cmp.currentProvenance || 'CURRENT'), provPill(cmp.deltaProvenance || 'DERIVED'))),
         el('p', { class: 'non-causal-box', 'data-non-causal': 'true' }, cmp.nonCausalStatement),
         table('Current stand vs Observed Year ' + d.observedYear,
-          ['Area', 'Current live (CURRENT)', 'Stem delta (DERIVED)', 'Current BA m²/ha', 'BA delta', 'Deadwood logs', 'Planted (act/prom/dead)'],
+          ['Area', 'Living trees now', 'Change in living trees', 'Current BA m²/ha', 'BA delta', 'Deadwood logs', 'Planted (act/prom/dead)'],
           (cmp.areas || []).map((a) => [
             areaShort(a.areaId),
             String(a.currentLiveStems),
@@ -578,7 +578,7 @@ import { showPane } from './work-plan.js';
         } else {
           finParts.push(el('p', { class: 'small-note' }, 'No financial settlements recorded in Year ' + eh.year + '.'));
         }
-        if (eh.disclosure) finParts.push(el('p', { class: 'small-note' }, eh.disclosure));
+        if (eh.disclosure) finParts.push(el('p', { class: 'small-note' }, 'Timber grades use stem size and recorded pruning. Prices are estimates in the simulator.'));
         cards.push(el('section', { class: 'history-card history-card-finance', 'data-history-section': 'financial-ledger' }, ...finParts));
       } else if (state.historyEconomyError) {
         cards.push(el('section', { class: 'history-card history-card-finance', 'data-history-section': 'financial-ledger' },

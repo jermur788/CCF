@@ -577,7 +577,9 @@ import { READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSal
       pair('Format', e.format + ' v' + e.schemaVersion), pair('Domain', e.domain),
       pair('Source class', e.sourceClass), pair('Manifest content hash', expandable(e.manifestContentHash)),
       pair('Generator', e.generatorId + ' v' + e.generatorVersion + ', seed ' + e.generatorSeed),
-      pair('Review status', e.reviewStatus), pair('Edge model', e.edgeModel, 'wide'), pair('Site', e.siteNote, 'wide'),
+      pair('Review status', e.reviewStatus), pair('Woodland boundary', readout === 'stage4' || readout === 'phase2'
+        ? 'Trees across rack and area boundaries compete for space. The outside edge borders open ground.'
+        : 'Area boundaries limit which neighbours are considered.', 'wide'), pair('Site', e.siteNote, 'wide'),
       ...allAreas().map((area) => {
         const loaded = areaView(area.areaId);
         const seedPart = loaded && loaded.simulationSeed !== undefined ? ' · seed ' + loaded.simulationSeed : '';

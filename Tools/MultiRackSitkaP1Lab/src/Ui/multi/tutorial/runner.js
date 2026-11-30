@@ -197,8 +197,9 @@ function newlyMarkedCrop(view, baseline) {
   return null;
 }
 
-function captureThenIfNeeded(st, entry, step) {
+function captureThenIfNeeded(st, lesson, entry, step, snapshot) {
   if (!step.capturesThen || entry.thenSnapshot) return false;
+  if (lesson.starter && !CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter })) return false;
   const baseline = entry.baselines[step.id];
   if (!baseline) return false;
   const focal = newlyMarkedCrop(st.view, baseline);
@@ -464,7 +465,7 @@ export function tutorialAfterRender(st) {
       if (!baseline.seen || typeof baseline.seen !== 'object') baseline.seen = {};
       if (baseline.seen[id] !== true && evaluateCheck({ id }, snapshot, null)) { baseline.seen[id] = true; dirty = true; }
     }
-    if (captureThenIfNeeded(st, entry, step)) dirty = true;
+    if (captureThenIfNeeded(st, lesson, entry, step, snapshot)) dirty = true;
     if (step.kind === 'action' && evaluateCheck(spec, snapshot, baseline)) {
       completeStep(lesson, entry, step, snapshot);
       step = currentStep(lesson, entry);

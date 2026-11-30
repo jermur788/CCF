@@ -4,7 +4,8 @@
 // tests/map-first-lenses-ui/drive-map-first-lenses.mjs.
 'use strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -371,7 +372,8 @@ async function group1(cdp, audit) {
   await click(cdp, '[data-tutorial-opening="none"]');
   check(!(await evaluate(cdp, `document.getElementById('tutorial-opening').open`)) && (await progressOf(cdp)).opening === 'none',
     'R08 Start without guidance closes the modal and records it');
-  check((await progressOf(cdp)).activeLessonId === null, 'R08 Start without guidance starts nothing');
+  check((await progressOf(cdp)).activeLessonId === null &&
+    !(await evaluate(cdp, "document.body.hasAttribute('data-tutorial-simplify')")), 'R08 Start without guidance starts nothing and keeps all controls');
   await reload(cdp);
   await sleep(500);
   check(!(await evaluate(cdp, `document.getElementById('tutorial-opening').open`)), 'R08 modal stays closed after reload');
@@ -387,7 +389,16 @@ async function group1(cdp, audit) {
   // Controls path on the default woodland.
   const before = (await viewOf(cdp)).view;
   await click(cdp, '[data-tutorial-opening="controls"]');
+  await click(cdp, '[data-area=' + S(before.areas[1].areaId) + ']');
+  await click(cdp, '#zoom-in');
+  check(await textOf(cdp, '#zoom-state') !== 'Fit' &&
+    !(await evaluate(cdp, "document.body.hasAttribute('data-tutorial-simplify')")), 'R21 rack navigation and zoom work with all controls available');
+  await click(cdp, '#zoom-fit');
+  await click(cdp, '[data-area=' + S(before.areas[0].areaId) + ']');
   await continueStep(cdp, 'select-rack');
+  await click(cdp, '[data-lens-btn="trees"]');
+  check(await visible(cdp, '[data-lens-btn="trees"][aria-pressed=true]') && await visible(cdp, '#mode-tree[aria-pressed=true]'),
+    'R21 Trees lens and Select Tree tool are separate controls');
   await continueStep(cdp, 'lenses-tools');
   await waitStep(cdp, 'crop-and-competitors');
   const trees = await pickTrees(cdp, before.areas[0].areaId);
@@ -428,7 +439,6 @@ async function group1(cdp, audit) {
     'R08 declining the discard leaves the active woodland untouched');
   check((await progressOf(cdp)).activeLessonId === '01-reading-releasing', 'R08 the lesson waits (Chapter 1 active)');
   await openLearn(cdp);
-  await waitFor(cdp, `document.getElementById('tutorial-create-starter') === null || true`, 'learn');
   await continueStep(cdp, 'observe');
   await continueStep(cdp, 'trees');
   await waitStep(cdp, 'crop');
@@ -445,11 +455,20 @@ async function group1(cdp, audit) {
   check(v.woodlandSummary.areaHa.toFixed(2) === '0.16', 'R18 0.16 ha', v.woodlandSummary.areaHa);
   check(v.source.ecologicalYear === 0 && p.economyEnabled === true, 'R18 Year 0 and Money On', [v.source.ecologicalYear, p.economyEnabled]);
   check(p.recipe && p.recipe.widthM === 40 && p.recipe.lengthM === 40 && p.recipe.laneCount === 2 && p.recipe.seed === 20261130 &&
+    p.recipe.startAgeYears === 25 && p.recipe.stemsPerHa === 1800 && p.recipe.oakPercent === 0 && p.recipe.beechPercent === 0 &&
     p.recipe.speciesMix === 'PureSitka', 'R18 server echoes the starter recipe', p.recipe);
   log('RECIPE ' + JSON.stringify(p.recipe));
   const eco = p.stage4 && p.stage4.jayWindstorms ? p.stage4.jayWindstorms.options : null;
   log('NATURAL ' + JSON.stringify(eco) + ' deadwood=' + JSON.stringify(Boolean(p.stage4 && p.stage4.deadwoodLifecycle)));
-  check(!p.stage4 || !p.stage4.deadwoodLifecycle, 'R18 standing deadwood off');
+  const creation = cdp.events.filter((event) => event.method === 'Network.requestWillBeSent' &&
+    event.params.request.url.endsWith('/api/multi/woodland/new')).at(-1)?.params.request.postData;
+  const request = creation ? JSON.parse(creation) : null;
+  check(request?.choice === 'custom' && request.economyEnabled === true && request.confirmDiscardUnsaved === true &&
+    request.jayAcornDispersal === false && request.nearbyOakWoodland === false && request.stormModel === 0 &&
+    request.standingDeadwood === false && request.siteMoisture === 'NeutralLegacy',
+    'R18 new woodland request uses Money On, NeutralLegacy and all natural process toggles off', request);
+  check(!eco && !p.stage4?.deadwoodLifecycle, 'R18 no storms, jay dispersal or standing deadwood are active');
+  if (request) log('STARTER REQUEST ' + JSON.stringify({ ...request, fence: undefined }));
 
   // Fail-closed probe: import the shipped checks module inside the page (test-only dynamic import).
   const probe = await evaluate(cdp, `(async () => {
@@ -531,11 +550,11 @@ async function group2(cdp, audit) {
   check(r === '10', 'R16 ring radius is 10 map metres', r);
   const near = trees.find((t) => t.id !== first && Math.hypot(t.x - trees[0].x, t.z - trees[0].z) > 3 && Math.hypot(t.x - trees[0].x, t.z - trees[0].z) < 8);
   const second = await clickCrown(cdp, near.id);
-  check(second !== first && second !== '', 'R16 a click inside the ring selects the clicked tree', [first, second, near.id]);
+  check(second === near.id && second !== first, 'R16 a click inside the ring selects the clicked tree', [first, second, near.id]);
   await click(cdp, '[data-pane-button="tree"]');
   await click(cdp, '#crop-button');
-  await waitStep(cdp, 'competitors');
-  await sleep(300);
+  await waitStep(cdp, 'mark');
+  check((await chapter(cdp)).completedStepIds.includes('competitors'), 'R20 competitor step completed from the real report');
   check((await ringCount()) === 1, 'R16 ring present for a selected Crop Tree');
   const third = trees.find((t) => t.id !== second && t.id !== first && Math.hypot(t.x - near.x, t.z - near.z) > 9);
   await clickCrown(cdp, third.id);
@@ -560,6 +579,541 @@ async function group2(cdp, audit) {
   check(audit.consoleIssues.length === 0 && audit.badNetwork.length === 0, 'no console errors or failed requests', [audit.consoleIssues, audit.badNetwork]);
 }
 
+const escapeLayers = (cdp) => evaluate(cdp, `({
+  dialog: document.querySelector('dialog[open]')?.id || null,
+  explanation: !document.getElementById('explain-popover').hidden,
+  spotlight: Boolean(document.querySelector('.tutorial-spotlight, .tutorial-halo')),
+  legend: !document.getElementById('legend-panel').hidden,
+  history: !document.getElementById('history-drawer').hidden,
+  focus: document.activeElement?.id || document.activeElement?.outerHTML.slice(0, 100),
+})`);
+
+const CHAPTER = '01-reading-releasing';
+const CHAPTER_STEPS = ['observe', 'trees', 'crop', 'competitors', 'mark', 'wave1', 'execute1',
+  'advance1', 'compare1', 'wave2', 'advance2', 'wave3', 'finalReview'];
+
+const chapter = (cdp) => progressOf(cdp).then((p) => p?.lessons?.[CHAPTER]);
+const storedStep = (cdp) => chapter(cdp).then((entry) => entry?.activeStepId);
+const visible = (cdp, selector) => evaluate(cdp, `Boolean(document.querySelector(${S(selector)})?.checkVisibility({ visibilityProperty: true }))`);
+const currentPlay = (cdp) => evaluate(cdp, `(async () => {
+  const { state, selectedId } = await import(new URL('multi/store.js', location.href));
+  return { sessionId: state.view.sessionId, source: state.view.source, areaId: state.areaId,
+    selection: selectedId(), pending: state.view.pending, approved: state.view.approved };
+})()`);
+
+async function showHow(cdp, stepId) {
+  await openLearn(cdp);
+  await waitStep(cdp, stepId);
+  const before = await currentPlay(cdp);
+  await click(cdp, '#tutorial-show-how');
+  const after = await currentPlay(cdp);
+  check(JSON.stringify(before) === JSON.stringify(after), 'R10 Show me how preserves engine and selection at ' + stepId, { before, after });
+  await flexFit(cdp, stepId);
+}
+
+async function flexFit(cdp, label) {
+  const layout = await layoutMetrics(cdp);
+  check(layout.scrollWidth <= layout.innerWidth && layout.tabRows === 1 && layout.tabsFit,
+    'R14 no horizontal scroll and one fitting tab row at ' + label, layout);
+  return layout;
+}
+
+async function treeFold(cdp) {
+  return evaluate(cdp, `(() => {
+    const pane = document.getElementById('pane-tree');
+    const vp = pane.getBoundingClientRect();
+    const crop = document.getElementById('crop-button');
+    const ranks = [...document.querySelectorAll('#competition-content .comp-row label')];
+    const add = document.getElementById('add-button');
+    const list = [crop, ...ranks, add];
+    const dock = document.getElementById('add-dock').getBoundingClientRect();
+    const rects = list.map((item) => { const r = item.getBoundingClientRect(); return [r.top, r.bottom]; });
+    const inFold = (item) => {
+      const r = item.getBoundingClientRect();
+      return item.checkVisibility() && r.height > 0 && r.top >= Math.max(0, vp.top) - 0.5 &&
+        r.bottom <= Math.min(innerHeight, vp.bottom, ranks.includes(item) ? dock.top : Infinity) + 0.5;
+    };
+    return { ok: ranks.length === 5 && pane.scrollTop === 0 && list.every(inFold), scroll: pane.scrollTop, rects, dock: dock.top };
+  })()`);
+}
+
+async function openGuided(cdp) {
+  await waitFor(cdp, "document.getElementById('tutorial-opening').open", 'opening modal');
+  await click(cdp, '[data-tutorial-opening="guided"]');
+  await waitIdle(cdp);
+  await waitStep(cdp, 'observe');
+}
+
+async function newWoodland(cdp, value) {
+  await click(cdp, '#woodland-open');
+  await waitFor(cdp, "document.getElementById('woodland-dialog').open && document.querySelector('input[name=woodland-choice]:checked')", 'woodland options');
+  const selector = 'input[name="woodland-choice"][value=' + S(value) + ']';
+  if (!(await evaluate(cdp, `document.querySelector(${S(selector)})?.checked`))) await click(cdp, selector);
+  await waitFor(cdp, "!document.getElementById('woodland-create').disabled", 'enabled woodland creation');
+  await click(cdp, '#woodland-create');
+  if (await visible(cdp, '#woodland-confirm-discard')) await click(cdp, '#woodland-confirm-discard');
+  await waitIdle(cdp);
+}
+
+async function chooseNear(cdp, areaId, x, z) {
+  const before = await currentPlay(cdp);
+  if (before.areaId !== areaId) await click(cdp, '[data-area=' + S(areaId) + ']');
+  const p = await viewOf(cdp);
+  const area = p.view.areas.find((rack) => rack.areaId === areaId);
+  const eligible = area.trees.filter((tree) => tree.isLiving && !area.cropTreeIds.includes(tree.treeId) &&
+    !p.view.pending.some((order) => order.treeId === tree.treeId));
+  eligible.sort((a, b) => Math.hypot(a.xm - x, a.zm - z) - Math.hypot(b.xm - x, b.zm - z));
+  for (const tree of eligible.slice(0, 10)) {
+    const picked = await clickCrown(cdp, tree.treeId);
+    if (eligible.some((candidate) => candidate.treeId === picked)) {
+      check((await paneOf(cdp)) === 'tree', 'R11 map click opens Tree for ' + picked);
+      await waitFor(cdp, "document.querySelectorAll('#competition-content .comp-row').length === 5", 'five real competitor ranks');
+      return picked;
+    }
+  }
+  throw new Error('No eligible tree could be picked near ' + JSON.stringify({ areaId, x, z }));
+}
+
+async function holdCompetition(cdp) {
+  await evaluate(cdp, `(() => {
+    const fetchNow = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await fetchNow(...args);
+      if (String(args[0]) === 'api/multi/competition') await new Promise((resolve) => {
+        window.releaseTutorialCompetition = () => { window.fetch = fetchNow; resolve(); };
+      });
+      return response;
+    };
+  })()`);
+}
+
+async function queueCompetitors(cdp, count) {
+  await waitFor(cdp, "document.querySelector('#competition-content input[data-draft]:not(:disabled)')", 'available competitors');
+  const ids = await evaluate(cdp, `[...document.querySelectorAll('#competition-content input[data-draft]:not(:disabled)')].map((n) => n.dataset.draft)`);
+  if (ids.length < count) throw new Error('Cannot add ' + count + ' competitors from ' + ids.length + ' eligible ranks');
+  for (const id of ids.slice(0, count)) await click(cdp, '#competition-content input[data-draft=' + S(id) + ']');
+  const before = (await viewOf(cdp)).view.pending.length;
+  await click(cdp, '#add-button');
+  const after = (await viewOf(cdp)).view.pending.length;
+  check(after === before + count, 'R20 Add queued ' + count + ' real Fell orders', { before, after });
+}
+
+async function executeWave(cdp, wave, lowerBound, nextStep) {
+  await click(cdp, '[data-pane-button="plan"]');
+  const before = await viewOf(cdp);
+  const quote = before.economy?.activeQuote;
+  const evidence = { wave, year: before.view.source.ecologicalYear, cropTrees: before.view.woodlandSummary.cropTreeCount,
+    orders: before.view.pending.length, cashBefore: before.economy?.cashBalanceCents,
+    minutesBefore: before.economy?.remainingLandownerMinutes, eligible: quote?.isEligible,
+    upfrontCashVerdict: quote?.upfrontCashVerdict, upfrontCashBlocked: quote?.upfrontCashBlocked };
+  check(before.economyEnabled === true && evidence.cropTrees >= lowerBound && evidence.orders > 0 && Boolean(quote),
+    'R20 wave ' + wave + ' has required Crop Trees, Fell orders and Money On quote', evidence);
+  try {
+    await approveAndExecute(cdp);
+  } catch (error) {
+    log('MONEY PATH ' + JSON.stringify(evidence));
+    throw error;
+  }
+  const after = await viewOf(cdp);
+  const event = after.view.events.find((item) => item.workRevision > before.view.source.workRevision &&
+    item.areas.some((area) => area.fells.length > 0));
+  const settlement = after.economy?.latestSettlement;
+  log('MONEY PATH ' + JSON.stringify({ ...evidence,
+    contractorCostCents: settlement?.harvestJob?.totalHarvestContractorCostCents,
+    timberSaleRevenueCents: settlement?.timberSaleRevenueCents,
+    floorApplied: settlement?.harvestJob?.minimumJobFloorApplied,
+    cashAfter: after.economy?.cashBalanceCents, minutesAfter: after.economy?.remainingLandownerMinutes,
+    eventWorkRevision: event?.workRevision }));
+  check(Boolean(event) && after.view.approved === null && after.view.pending.length === 0,
+    'R20 wave ' + wave + ' commits a Fell event and consumes the plan', { workRevision: after.view.source.workRevision, event });
+  await waitStep(cdp, nextStep);
+  check((await paneOf(cdp)) === 'plan', 'R11 the wave ' + wave + ' transition leaves Work Plan active');
+}
+
+async function advanceToReview(cdp, stepId, nextStep) {
+  await showHow(cdp, stepId);
+  await waitFor(cdp, `JSON.parse(localStorage.getItem('ccf.multi.tutorial.v1'))?.lessons[${S(CHAPTER)}]?.baselines[${S(stepId)}]?.reviewTargetYear > 0`, 'captured engine review target');
+  const target = (await chapter(cdp)).baselines[stepId].reviewTargetYear;
+  const pane = '[data-pane-button="history"]';
+  if (await visible(cdp, pane)) await click(cdp, pane);
+  // Advance one year remains available in the simplified workspace.
+  let current = (await viewOf(cdp)).view.source.ecologicalYear;
+  for (let n = 0; current < target && n < 6; n++) {
+    await click(cdp, '#advance');
+    await waitFor(cdp, `Number(document.getElementById('year-value').textContent) > ${current}`, 'next ecological year');
+    current = (await viewOf(cdp)).view.source.ecologicalYear;
+  }
+  check(current === target && (await paneOf(cdp)) === 'history', 'R11/R20 reached engine review Year ' + target + ' with Results active', { target, current });
+  if (nextStep) await waitStep(cdp, nextStep);
+}
+
+const saveRoot = opt('saves');
+function slotHashes(directory = saveRoot) {
+  const entries = readdirSync(directory, { withFileTypes: true });
+  return entries.flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return slotHashes(path);
+    if (!entry.name.endsWith('.ccf2d.json') && !entry.name.endsWith('.ccf2d.json.bak')) return [];
+    return [[entry.name, createHash('sha256').update(readFileSync(path)).digest('hex')]];
+  }).sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+async function saveAndReload(cdp, stepId) {
+  const slot = 'tutorial-mid-lesson';
+  await click(cdp, '#saves-open');
+  await typeInto(cdp, '#save-slot', slot);
+  await click(cdp, '#save-do');
+  await waitFor(cdp, `document.querySelector('[data-load="${slot}"]')`, 'mid-lesson save row');
+  const hashes = slotHashes();
+  check(hashes.some(([name]) => name === slot + '.ccf2d.json'), 'R07 named save file hashed before more progress', hashes);
+  log('SAVE HASHES ' + JSON.stringify(hashes));
+  await click(cdp, '#saves-close');
+  const progress = await chapter(cdp);
+  await reload(cdp);
+  await waitStep(cdp, stepId);
+  check(JSON.stringify(await chapter(cdp)) === JSON.stringify(progress), 'R06 reload resumes the current step and historical progress');
+  const before = (await viewOf(cdp)).view;
+  await click(cdp, '#saves-open');
+  await click(cdp, '[data-load=' + S(slot) + ']');
+  await click(cdp, '#load-do');
+  await waitFor(cdp, "!document.getElementById('saves-dialog').open", 'saved woodland loaded');
+  const after = (await viewOf(cdp)).view;
+  check(after.sessionId !== before.sessionId && after.source.ecologicalYear === before.source.ecologicalYear &&
+    after.experiment.manifestContentHash === before.experiment.manifestContentHash && (await storedStep(cdp)) === stepId,
+    'R07 loaded the mid-lesson save under a fresh session and kept the active step');
+  return hashes;
+}
+
+function treePicture(payload, areaId, treeId) {
+  const tree = payload.view.areas.find((area) => area.areaId === areaId).trees.find((item) => item.treeId === treeId);
+  const scene = payload.scenes[areaId].find((item) => item.treeId === treeId);
+  const amount = payload.view.woodlandSummary;
+  return { year: payload.view.source.ecologicalYear, tree: { status: scene.status, dbhCm: tree.dbhCm,
+    heightM: tree.heightM, crownRadiusM: tree.crownRadiusM }, summary: {
+    averageDbhCm: amount.averageDbhCm, basalAreaM2PerHa: amount.basalAreaM2PerHa,
+    livingCount: amount.livingCount, cropTreeCount: amount.cropTreeCount } };
+}
+
+async function compareThenNow(cdp, then, current) {
+  await openLearn(cdp);
+  const columns = await evaluate(cdp, `[...document.querySelectorAll('#learn-then-now tbody tr')].map((row) =>
+    [...row.querySelectorAll('td')].map((cell) => cell.textContent.trim()))`);
+  const statuses = { Living: 'Living', NaturalDead: 'Died naturally', Felled: 'Felled' };
+  const formatted = (picture) => [String(picture.year), statuses[picture.tree.status], picture.tree.dbhCm.toFixed(1) + ' cm',
+    picture.tree.heightM.toFixed(1) + ' m', picture.tree.crownRadiusM.toFixed(1) + ' m',
+    picture.summary.averageDbhCm.toFixed(1) + ' cm', picture.summary.basalAreaM2PerHa.toFixed(1) + ' m²/ha',
+    String(picture.summary.livingCount), String(picture.summary.cropTreeCount)];
+  const plain = await textOf(cdp, '#learn-then-now');
+  check(JSON.stringify(columns.map((row) => row[0])) === JSON.stringify(formatted(then)) &&
+    JSON.stringify(columns.map((row) => row[1])) === JSON.stringify(formatted(current)) &&
+    !/[→↑↓]|grew by|change of|\bdelta\b/i.test(plain), 'R22 Then and Now match both engine pictures with no delta text', columns);
+}
+
+async function group3(cdp, audit) {
+  await openGuided(cdp);
+  await openLearn(cdp);
+  await flexFit(cdp, 'opening Chapter 1');
+  const keep = ['#year-value', '#stand-chip', '#economy-strip', '#reread', '#woodland-open', '#saves-open', '#history-open', '#advance',
+    '#view-plan', '[data-pane-button=tree]', '[data-pane-button=plan]', '[data-pane-button=learn]', '[data-lens-btn=woodland]', '[data-lens-btn=trees]'];
+  const hide = ['#skip-review', '#inspect-open', '#mode-cell', '#mode-plant', '#mode-spot', '[data-pane-button=navigator]',
+    '[data-pane-button=trees]', '[data-pane-button=history]', '[data-pane-button=details]', '[data-lens-btn=regeneration]',
+    '[data-lens-btn=harvesting]', '[data-lens-btn=habitat]'];
+  check((await Promise.all(keep.map((selector) => visible(cdp, selector)))).every(Boolean) &&
+    !(await Promise.all(hide.map((selector) => visible(cdp, selector)))).some(Boolean), 'R12 Chapter 1 keeps the prescribed controls visible');
+  await pressKey(cdp, '3');
+  check(await visible(cdp, '[data-lens-btn=regeneration][aria-pressed=true]'), 'R12 an active lens selected by hotkey stays visible');
+  await pressKey(cdp, '1');
+  await click(cdp, '#tutorial-show-all');
+  await flexFit(cdp, 'all controls shown');
+  check((await progressOf(cdp)).simplifyOverride === true && await visible(cdp, '#skip-review') &&
+    await visible(cdp, '[data-pane-button=details]') && await visible(cdp, '[data-lens-btn=habitat]'), 'R12 Show all controls reveals the full workspace');
+  await click(cdp, '#tutorial-simplify-again');
+  check((await progressOf(cdp)).simplifyOverride === false && !(await visible(cdp, '#skip-review')), 'R12 Simplify again restores the focused workspace');
+  await click(cdp, '#tutorial-show-all');
+  const guided = await layoutMetrics(cdp);
+  await click(cdp, '#tutorial-pause');
+  const paused = await flexFit(cdp, 'paused');
+  check(Math.abs(guided.headerH - paused.headerH) <= 1 && Math.abs(guided.noticeH - paused.noticeH) <= 1 &&
+    !(await visible(cdp, '#tutorial-prompt')), 'R09 prompt changes neither header nor notice height', { guided, paused });
+  await click(cdp, '[data-tutorial-start=' + S(CHAPTER) + ']');
+  await click(cdp, '#tutorial-simplify-again');
+  await showHow(cdp, 'observe');
+  await continueStep(cdp, 'observe');
+  check((await paneOf(cdp)) === 'learn', 'R11 Continue leaves Learn active');
+  await showHow(cdp, 'trees');
+
+  await click(cdp, '#legend-toggle');
+  // Open the existing layers together without an outside click dismissing the popover.
+  await evaluate(cdp, `(async () => {
+    const { openExplain } = await import(new URL('multi/dom.js', location.href));
+    const trigger = document.querySelector('[data-explain="lenses-tools"]');
+    trigger.focus();
+    openExplain(trigger, true);
+    document.getElementById('saves-dialog').showModal();
+  })()`);
+  const afterOpen = await chapter(cdp);
+  const beforeEscape = await currentPlay(cdp);
+  await pressKey(cdp, 'Escape');
+  let layers = await escapeLayers(cdp);
+  check(!layers.dialog && layers.explanation, 'R14 Escape dismisses the dialog before an explanation', layers);
+  await pressKey(cdp, 'Escape');
+  layers = await escapeLayers(cdp);
+  check(!layers.explanation && layers.spotlight, 'R14 Escape dismisses the explanation before the spotlight', layers);
+  await pressKey(cdp, 'Escape');
+  layers = await escapeLayers(cdp);
+  check(!layers.spotlight && layers.legend, 'R14 Escape dismisses the spotlight before the full legend', layers);
+  await pressKey(cdp, 'Escape');
+  layers = await escapeLayers(cdp);
+  check(!layers.legend && JSON.stringify(afterOpen) === JSON.stringify(await chapter(cdp)) &&
+    JSON.stringify(beforeEscape) === JSON.stringify(await currentPlay(cdp)), 'R14 Escape leaves the tutorial and Work Plan unchanged', layers);
+  if (layers.explanation) await click(cdp, '#explain-close');
+  if (layers.legend) await click(cdp, '#legend-toggle');
+
+  await continueStep(cdp, 'trees');
+  await showHow(cdp, 'crop');
+  const starter = await viewOf(cdp);
+  const [rack1, rack2] = starter.view.areas.map((area) => area.areaId);
+  const focal = await chooseNear(cdp, rack1, 5, 7);
+  const fold = await treeFold(cdp);
+  check(fold.ok, 'R14 Crop action, ranks 1–5 and Add all fit without scrolling', fold);
+  await shot(cdp, 'tree-fold');
+  await click(cdp, '#history-open');
+  const historyLayers = await escapeLayers(cdp);
+  if (historyLayers.spotlight) await pressKey(cdp, 'Escape');
+  await pressKey(cdp, 'Escape');
+  layers = await escapeLayers(cdp);
+  check(!layers.history && await selectedTree(cdp) === focal, 'R14 Escape dismisses History before tree selection', { before: historyLayers, after: layers });
+  if (layers.history) await click(cdp, '#history-close');
+  await holdCompetition(cdp);
+  await click(cdp, '#crop-button');
+  await waitStep(cdp, 'competitors');
+  check((await paneOf(cdp)) === 'tree', 'R11 marking the first Crop Tree leaves Tree active');
+  const marked = await viewOf(cdp);
+  const then = treePicture(marked, rack1, focal);
+  const captured = (await chapter(cdp)).thenSnapshot;
+  check(captured?.treeId === focal && JSON.stringify(captured.then) === JSON.stringify(then), 'R22 Then copies the engine picture at the first Crop mark', captured);
+  await showHow(cdp, 'competitors');
+  await waitFor(cdp, "typeof window.releaseTutorialCompetition === 'function'", 'engine competition response is ready');
+  await evaluate(cdp, 'window.releaseTutorialCompetition()');
+  await waitStep(cdp, 'mark');
+  check((await paneOf(cdp)) === 'tree', 'R11 competitor read does not steal the pane');
+  await showHow(cdp, 'mark');
+  await queueCompetitors(cdp, 2);
+  await showHow(cdp, 'wave1');
+  const waves = [
+    [[rack2, 25, 7], [rack1, 15, 7], [rack2, 35, 7]],
+    [[rack1, 5, 19], [rack2, 25, 19], [rack1, 15, 19], [rack2, 35, 19]],
+    [[rack1, 5, 31], [rack2, 25, 31], [rack1, 15, 31], [rack2, 35, 31]],
+  ];
+  const chosenAt = [{ point: [rack1, 5, 7], id: focal }];
+  async function markAndRelease(point, count) {
+    const id = await chooseNear(cdp, ...point);
+    await click(cdp, '#crop-button');
+    await queueCompetitors(cdp, count);
+    chosenAt.push({ point, id });
+  }
+  for (const point of waves[0]) await markAndRelease(point, 2);
+  await showHow(cdp, 'execute1');
+  await executeWave(cdp, 1, 4, 'advance1');
+  await advanceToReview(cdp, 'advance1', 'compare1');
+  await showHow(cdp, 'compare1');
+  await compareThenNow(cdp, then, treePicture(await viewOf(cdp), rack1, focal));
+  await shot(cdp, 'then-now-review-one');
+  const hashes = await saveAndReload(cdp, 'compare1');
+  await compareThenNow(cdp, then, treePicture(await viewOf(cdp), rack1, focal));
+  await continueStep(cdp, 'compare1');
+  for (const wave of [2, 3]) {
+    await showHow(cdp, 'wave' + wave);
+    const count = wave === 2 ? 2 : 1;
+    const before = (await viewOf(cdp)).view;
+    const replacements = new Map();
+    for (const { point, id } of chosenAt) {
+      const area = before.areas.find((rack) => rack.areaId === point[0]);
+      replacements.set(JSON.stringify(point), { point, needed: !area.cropTreeIds.includes(id) });
+    }
+    for (const point of waves[wave - 1]) await markAndRelease(point, count);
+    for (const replacement of replacements.values()) {
+      if ((await viewOf(cdp)).view.woodlandSummary.cropTreeCount >= wave * 4) break;
+      if (replacement.needed) await markAndRelease(replacement.point, 1);
+    }
+    const next = wave === 2 ? 'advance2' : 'finalReview';
+    await executeWave(cdp, wave, wave * 4, next);
+    await flexFit(cdp, next);
+    await advanceToReview(cdp, next, wave === 2 ? 'wave3' : null);
+  }
+  const complete = await chapter(cdp);
+  check(complete.completed && JSON.stringify(complete.completedStepIds) === JSON.stringify(CHAPTER_STEPS),
+    'R20 completed Chapter 1 through all 13 engine-driven and explicit reading steps', complete.completedStepIds);
+  await click(cdp, '#history-open');
+  await waitFor(cdp, "document.querySelector('#history-year-list [data-history-year]')", 'recorded history');
+  const firstYear = '#history-year-list [data-history-year="0"]';
+  if (!(await visible(cdp, firstYear))) {
+    await click(cdp, '#history-load-older');
+    await waitFor(cdp, `document.querySelector(${S(firstYear)})`, 'older History page with Year 0');
+  }
+  await click(cdp, firstYear);
+  await waitFor(cdp, "document.querySelector('#history-detail-pane [data-history-section=work-executed]')", 'Year 0 history');
+  await shot(cdp, 'final-history');
+  await click(cdp, '#history-close');
+  await compareThenNow(cdp, then, treePicture(await viewOf(cdp), rack1, focal));
+
+  await newWoodland(cdp, 'ma-1');
+  await openLearn(cdp);
+  check(await visible(cdp, '[data-then-now=other]') && !(await visible(cdp, '[data-then-now=table]')),
+    'R22 a different woodland identity shows the mismatch message and no numbers');
+  await evaluate(cdp, "localStorage.setItem('test-tutorial-sentinel', 'keep')");
+  await click(cdp, '#tutorial-reset');
+  await click(cdp, '#tutorial-reset-do');
+  check(await progressOf(cdp) === null && await evaluate(cdp, "localStorage.getItem('test-tutorial-sentinel')") === 'keep',
+    'R06 Reset removes only the tutorial key');
+  const after = slotHashes();
+  check(JSON.stringify(hashes) === JSON.stringify(after), 'R07 every save slot SHA-256 is unchanged after progress, load and Reset', after);
+  await evaluate(cdp, "localStorage.setItem('ccf.multi.tutorial.v1', '{')");
+  const blocked = await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source:
+    "const writeStorage = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) { if (key === 'ccf.multi.tutorial.v1') throw new Error('blocked by Edge driver'); return writeStorage.call(this, key, value); };" });
+  await reload(cdp);
+  await waitFor(cdp, "document.getElementById('tutorial-opening').open", 'opening recovered from invalid storage');
+  await click(cdp, '[data-tutorial-opening="controls"]');
+  await continueStep(cdp, 'select-rack');
+  await waitStep(cdp, 'lenses-tools');
+  check(await visible(cdp, '#learn-storage-note'), 'R06 corrupt and blocked storage leave a working in-memory tutorial');
+  await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: blocked.identifier });
+  audit.collect();
+  check(audit.consoleIssues.length === 0 && audit.badNetwork.length === 0, 'no console errors or failed requests', [audit.consoleIssues, audit.badNetwork]);
+}
+
+const WORDING_RULE = /\b(?:gameplay calibration|engine read[ -]?out|Hegyi(?: competition(?: index)?| CI)|(?:not (?:calibrated )?PAR)|Part 2 (?:feature )?slots?|(?:Storm|Adult|Crown|Mortality|Regeneration)Model\s+[0-9]|model(?:s:?| tuple)\s+[0-9](?:\/[0-9])+|unity-k10a10(?:-decoupled-v1)?|WorkPlanOpen|StandCannotAdvance|ReachedReviewYear|InvalidTargetYear|CancelledBetweenYears|AnnualStepRefused)\b/i;
+const RAW_PROVENANCE = /\b(?:RECORDED|CURRENT|DERIVED|RECONSTRUCTED|SESSION-ONLY|NOT RECORDED)\b/;
+
+async function auditText(cdp, stage, isStarter) {
+  const values = await evaluate(cdp, `(() => {
+    const rows = [];
+    const live = (node) => !node.closest('script, style, template, [hidden], dialog:not([open])') &&
+      !node.closest('[data-history-section="not-recorded"] details') &&
+      node.checkVisibility({ checkVisibilityCSS: true });
+    const describe = (node) => node.id ? '#' + node.id : node.localName + (node.className.baseVal || typeof node.className === 'string' && node.className ? '.' + (node.className.baseVal || node.className) : '');
+    for (const node of document.querySelectorAll('body *')) {
+      const descriptiveSvg = (node.localName === 'title' || node.localName === 'desc') && Boolean(node.ownerSVGElement);
+      if (!live(descriptiveSvg ? node.parentElement : node)) continue;
+      for (const attr of ['title', 'aria-label']) if (node.hasAttribute(attr)) rows.push([describe(node) + '@' + attr, node.getAttribute(attr)]);
+      for (const child of node.childNodes) if (child.nodeType === Node.TEXT_NODE && child.data.trim()) rows.push([describe(node), child.data.trim()]);
+    }
+    return rows;
+  })()`);
+  const forbidden = values.filter(([, word]) => WORDING_RULE.test(word) || RAW_PROVENANCE.test(word) ||
+    (isStarter && /\bLane [AB]\b/.test(word)));
+  check(forbidden.length === 0, 'R23 clean text, title, aria-label and SVG wording in ' + stage, forbidden);
+  if (forbidden.length) log('WORDING ' + JSON.stringify({ stage, forbidden }));
+}
+
+async function auditExplanations(cdp, opened, stage, starter) {
+  const ids = await evaluate(cdp, `[...new Set([...document.querySelectorAll('[data-explain]')]
+    .filter((node) => node.checkVisibility() && !node.closest('details:not([open])')).map((node) => node.dataset.explain))]`);
+  for (const id of ids.filter((id) => !opened.has(id))) {
+    const found = await evaluate(cdp, `(() => {
+      const button = [...document.querySelectorAll('[data-explain]')].find((node) => node.dataset.explain === ${S(id)} &&
+        node.checkVisibility() && !node.closest('details:not([open])'));
+      if (!button) return false;
+      button.dataset.tutorialTestExplanation = 'yes';
+      return true;
+    })()`);
+    if (!found) throw new Error('No visible explanation trigger for ' + id);
+    await click(cdp, '[data-tutorial-test-explanation=yes]');
+    await waitFor(cdp, "!document.getElementById('explain-popover').hidden", 'explanation ' + id);
+    await auditText(cdp, stage + ' explanation ' + id, starter);
+    await pressKey(cdp, 'Escape');
+    await evaluate(cdp, `document.querySelector('[data-tutorial-test-explanation]')?.removeAttribute('data-tutorial-test-explanation')`);
+    opened.add(id);
+  }
+}
+
+async function auditWoodland(cdp, stage, starter) {
+  const opened = new Set();
+  await auditText(cdp, stage + ' initial map', starter);
+  const p = await viewOf(cdp);
+  const area = p.view.areas[0];
+  const trees = await pickTrees(cdp, area.areaId);
+  await clickCrown(cdp, trees[0].id);
+  await click(cdp, '#legend-toggle');
+  await auditText(cdp, stage + ' full legend and Tree pane', starter);
+  await pressKey(cdp, 'Escape');
+  if (await visible(cdp, '#legend-panel')) await click(cdp, '#legend-toggle');
+  for (const lens of ['woodland', 'trees', 'regeneration', 'harvesting', 'habitat']) {
+    await click(cdp, '[data-lens-btn=' + S(lens) + ']');
+    const slots = '#lens-slots-details';
+    if (await visible(cdp, slots) && !(await evaluate(cdp, `document.querySelector(${S(slots)}).open`))) {
+      await click(cdp, '#lens-slots-summary');
+    }
+    await auditText(cdp, stage + ' ' + lens + ' lens', starter);
+    await auditExplanations(cdp, opened, stage, starter);
+  }
+  for (const pane of ['navigator', 'trees', 'history', 'details', 'learn', 'plan']) {
+    await click(cdp, '[data-pane-button=' + S(pane) + ']');
+    if (pane === 'details') await waitFor(cdp, "document.getElementById('structure-content').textContent.includes('Whole woodland')", 'Details readings');
+    await auditText(cdp, stage + ' ' + pane + ' pane', starter);
+    await auditExplanations(cdp, opened, stage, starter);
+  }
+  await click(cdp, '#advance');
+  await waitFor(cdp, "document.getElementById('year-value').textContent === '1'", 'history event for wording scan');
+  await click(cdp, '#history-open');
+  await waitFor(cdp, "document.querySelector('[data-history-year=\"0\"]')", 'Year 0 History row');
+  await click(cdp, '[data-history-year="0"]');
+  await waitFor(cdp, "document.querySelector('[data-history-section=not-recorded]')", 'History disclosures');
+  await auditText(cdp, stage + ' History drawer and year detail', starter);
+  await click(cdp, '#history-close');
+  await click(cdp, '#woodland-open');
+  await waitFor(cdp, "document.querySelector('input[name=woodland-choice]:checked')", 'woodland options');
+  await auditText(cdp, stage + ' New Woodland presets', starter);
+  await click(cdp, '#wc-custom');
+  await waitFor(cdp, "document.querySelector('#woodland-preview .woodland-preview-title')", 'custom woodland preview');
+  await auditText(cdp, stage + ' New Woodland custom preview', starter);
+  await click(cdp, '#woodland-cancel');
+  const expected = ['lenses-tools', 'hegyi-ci', 'work-plan-gate', 'modelled-light', 'navigator-scope'];
+  if (starter) expected.push('harvest-floor', 'felling-choices');
+  check(expected.every((id) => opened.has(id)), 'R23 each available explanation opened in ' + stage, [...opened]);
+}
+
+async function group4(cdp, audit) {
+  await waitFor(cdp, "document.getElementById('tutorial-opening').open", 'opening modal');
+  await auditText(cdp, 'opening choices', false);
+  await click(cdp, '[data-tutorial-opening="none"]');
+  const served = await evaluate(cdp, `(async () => {
+    const root = new URL('multi/tutorial/', location.href);
+    const files = ['runner.js', 'checks.js', 'curriculum.js', 'persistence.js', 'lessons/controls.js',
+      'lessons/01-reading-releasing.js', 'lessons/02-next-generation.js', 'lessons/03-timber-habitat.js',
+      'lessons/04-whole-woodland.js'];
+    return await Promise.all(files.map(async (file) => {
+      const response = await fetch(new URL(file, root));
+      return [file, response.status, response.headers.get('content-type')];
+    }));
+  })()`);
+  check(served.every(([, status, type]) => status === 200 && type.startsWith('text/javascript')), 'R02 all nine files serve 200 text/javascript', served);
+  await auditWoodland(cdp, 'default woodland', false);
+  await openLearn(cdp);
+  await click(cdp, '#tutorial-reset');
+  await click(cdp, '#tutorial-reset-do');
+  await reload(cdp);
+  await click(cdp, '[data-tutorial-opening="guided"]');
+  await waitFor(cdp, "document.getElementById('woodland-dialog').open && !document.getElementById('woodland-confirm-box').hidden", 'guided discard');
+  await click(cdp, '#woodland-confirm-discard');
+  await waitIdle(cdp);
+  await openLearn(cdp);
+  await click(cdp, '#tutorial-show-all');
+  const labels = await evaluate(cdp, `[...document.querySelectorAll('[data-area] .area-name')].map((node) => node.textContent)`);
+  check(JSON.stringify(labels) === '["Rack 1","Rack 2"]', 'R19 starter area switch names Rack 1 and Rack 2', labels);
+  await auditWoodland(cdp, 'starter woodland', true);
+  await continueStep(cdp, 'observe');
+  await continueStep(cdp, 'trees');
+  await waitStep(cdp, 'crop');
+  await click(cdp, '#learn-step .tutorial-why summary');
+  const teaching = new Set();
+  await auditExplanations(cdp, teaching, 'Crop step', true);
+  check(teaching.has('crop-tree'), 'R23 Crop Tree explanation opened from Learn', [...teaching]);
+  await shot(cdp, 'wording-reviewed');
+  audit.collect();
+  check(audit.consoleIssues.length === 0 && audit.badNetwork.length === 0, 'no console errors or failed requests', [audit.consoleIssues, audit.badNetwork]);
+}
+
 async function main() {
   if (!url) throw new Error('--url is required');
   mkdirSync(out, { recursive: true });
@@ -572,6 +1126,8 @@ async function main() {
     else if (mode === 'guided-smoke') await groupGuidedSmoke(cdp, audit);
     else if (mode === 'group1') await group1(cdp, audit);
     else if (mode === 'group2') await group2(cdp, audit);
+    else if (mode === 'group3') await group3(cdp, audit);
+    else if (mode === 'group4') await group4(cdp, audit);
     else throw new Error('unknown mode ' + mode);
   } catch (error) {
     failures++;
