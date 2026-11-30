@@ -367,6 +367,39 @@ export async function onWoodlandConfirmDiscard() {
   await submitNewWoodland(true);
 }
 
+// Tutorial (TUT-P1-R18): fills this dialog with a lesson's starter recipe, exactly as a player could type it, and sends it
+// through the same create path — the same fence, the same unsaved-progress discard confirmation and the same refusal
+// display. The values are lesson constants; Core validates them (D-020: no bounds checks here). If Core's preview refuses
+// the recipe, the dialog stays open showing Core's message and nothing is sent.
+export async function createStarterWoodland(starter) {
+  if (!starter || !state.view || state.busy || state.batch || state.queueRunning) return;
+  await openWoodlandDialog();
+  const custom = document.querySelector('input[name="woodland-choice"][value="custom"]');
+  if (!state.woodlandOptions || !byId('woodland-dialog').open || !custom) return;
+  custom.checked = true;
+  byId('fm-width').value = String(starter.widthM);
+  byId('fm-length').value = String(starter.lengthM);
+  byId('fm-lanes').value = String(starter.laneCount);
+  byId('fm-age').value = String(starter.startAgeYears);
+  byId('fm-stems-ha').value = String(starter.stemsPerHa);
+  byId('fm-seed').value = String(starter.seed);
+  byId('fm-species-mix').value = starter.speciesMix;
+  byId('fm-oak-pct').value = String(starter.oakPercent);
+  byId('fm-beech-pct').value = String(starter.beechPercent);
+  byId('woodland-economy').checked = Boolean(starter.economyEnabled);
+  byId('woodland-jay').checked = Boolean(starter.jayAcornDispersal);
+  byId('woodland-nearby-oak').checked = false;
+  byId('woodland-storm').checked = starter.stormModel === 1;
+  byId('woodland-standing-deadwood').checked = Boolean(starter.standingDeadwood);
+  renderCustomVisibility();
+  const site = byId('woodland-site-moisture');
+  if (site && starter.siteMoisture && [...site.options].some((o) => o.value === starter.siteMoisture)) site.value = starter.siteMoisture;
+  renderSiteControls();
+  await requestWoodlandPreview();
+  if (byId('woodland-create').disabled) return;
+  await onWoodlandCreate();
+}
+
 export function onWoodlandCancelDiscard() {
   byId('woodland-confirm-box').hidden = true;
   pendingCreate = null;

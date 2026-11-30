@@ -7,13 +7,12 @@ import { CHECKS, LATCHED_CHECK_IDS, captureBaseline, checkIdsOf, evaluateCheck, 
 import { CHROME, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { el, explainTrigger, fixed } from '../dom.js';
+import { createStarterWoodland } from '../dialogs/woodland.js';
 import { setLens } from '../modes/interactive.js';
 import { showPane } from '../panels/work-plan.js';
 import { EXPLANATIONS, byId, hooks, state } from '../store.js';
 
 let progress = null;
-// Set by T-07 wiring: creates the lesson's starter woodland through the existing New Woodland dialog path.
-let starterHandler = null;
 const ui = {
   openingShown: false,
   spotlightHiddenFor: null, // step key whose spotlight Escape (or Show all controls) hid
@@ -301,10 +300,10 @@ function renderStepCard(lesson, entry, step, snapshot) {
       const status = stepStatus(lesson, step, snapshot);
       const text = status === 'starter' ? CHROME.starterNeeded : status === 'uncheckable' ? CHROME.cannotCheck : CHROME.waiting;
       card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': status, role: 'status' }, text));
-      if (status === 'starter' && lesson.starter && starterHandler) {
+      if (status === 'starter' && lesson.starter) {
         const create = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-create-starter',
           'data-focus-key': 'tutorial-create-starter' }, CHROME.createStarter);
-        create.addEventListener('click', () => starterHandler(lesson.starter));
+        create.addEventListener('click', () => createStarterWoodland(lesson.starter));
         card.append(el('p', { class: 'actions' }, create));
       }
     }
@@ -412,9 +411,9 @@ function onOpeningChoice(choice) {
   progress.opening = choice.key;
   persist();
   if (choice.lessonId) startLesson(choice.lessonId);
-  if (choice.createStarter && starterHandler) {
+  if (choice.createStarter) {
     const lesson = lessonById(choice.lessonId);
-    if (lesson && lesson.starter) starterHandler(lesson.starter);
+    if (lesson && lesson.starter) createStarterWoodland(lesson.starter);
   }
 }
 
