@@ -85,52 +85,111 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
   // Custom woodland lane reads may arrive as lossless column tables (server MultiLaneTableCompaction). This only reshapes
   // them back into the original objects: run lists are repeated, string indexes are looked up, a null entry is an absent
   // property. No value is calculated here.
-  function expandColumnTables(node, strings) {
-    if (Array.isArray(node)) {
-      for (let i = 0; i < node.length; i++) node[i] = expandColumnTables(node[i], strings);
-      return node;
+  //
+  // The whole frame is checked before anything is published. An unknown table version, a bad run descriptor or any
+  // other malformed table throws, and the caller reports an ordinary read failure while keeping the last good frame.
+  function unreadableLaneData(detail) {
+    const error = new Error('Unreadable lane data: ' + detail);
+    error.unreadableLaneData = true;
+    throw error;
+  }
+
+  const isIndex = (value, length) => Number.isInteger(value) && value >= 0 && value < length;
+
+  // Checks one column table in full and returns its plain column arrays, with string indexes already looked up.
+  function tableColumns(node, strings) {
+    if (node.$t !== 1) unreadableLaneData('unsupported table version ' + JSON.stringify(node.$t));
+    const names = node.$cols;
+    const rows = node.$n;
+    if (!Array.isArray(names) || !names.every((name) => typeof name === 'string')) unreadableLaneData('invalid table columns');
+    if (!Number.isInteger(rows) || rows < 0) unreadableLaneData('invalid table row count');
+    if (!Array.isArray(node.$data) || node.$data.length !== names.length) unreadableLaneData('table data does not match its columns');
+    const stringList = node.$s === undefined ? [] : node.$s;
+    if (!Array.isArray(stringList) || !stringList.every((c) => isIndex(c, names.length))) {
+      unreadableLaneData('invalid table string columns');
     }
-    if (!node || typeof node !== 'object') return node;
-    if (node.$t === 1 && Array.isArray(node.$cols) && Array.isArray(node.$data)) {
-      const stringColumns = new Set(Array.isArray(node.$s) ? node.$s : []);
-      const columns = node.$data.map((column, c) => {
-        let values = column;
-        if (!Array.isArray(column)) {
-          values = [];
-          const runs = column.r;
-          for (let i = 0; i < runs.length; i += 2) {
-            for (let k = 0; k < runs[i + 1]; k++) values.push(runs[i]);
+    if (node.$keys !== undefined &&
+        (!Array.isArray(node.$keys) || node.$keys.length !== rows || !node.$keys.every((k) => isIndex(k, strings.length)))) {
+      unreadableLaneData('invalid table dictionary keys');
+    }
+    const stringColumns = new Set(stringList);
+    return node.$data.map((column, c) => {
+      let values = column;
+      if (!Array.isArray(column)) {
+        const runs = column && typeof column === 'object' ? column.r : undefined;
+        if (!Array.isArray(runs) || runs.length % 2 !== 0) unreadableLaneData('invalid run descriptor in column ' + names[c]);
+        values = [];
+        for (let i = 0; i < runs.length; i += 2) {
+          const count = runs[i + 1];
+          if (!Number.isInteger(count) || count < 1 || values.length + count > rows) {
+            unreadableLaneData('invalid run length in column ' + names[c]);
           }
+          for (let k = 0; k < count; k++) values.push(runs[i]);
         }
-        return stringColumns.has(c) ? values.map((v) => (v === null ? null : strings[v])) : values;
+      }
+      if (values.length !== rows) unreadableLaneData('column ' + names[c] + ' does not have one value per row');
+      if (!stringColumns.has(c)) return values;
+      return values.map((v) => {
+        if (v === null) return null;
+        if (!isIndex(v, strings.length)) unreadableLaneData('string index out of range in column ' + names[c]);
+        return strings[v];
       });
+    });
+  }
+
+  // Returns a decoded copy; the input is only read, so a failure part-way leaves nothing half-decoded.
+  function expandColumnTables(node, strings) {
+    if (Array.isArray(node)) return node.map((item) => expandColumnTables(item, strings));
+    if (!node || typeof node !== 'object') return node;
+    if (Object.prototype.hasOwnProperty.call(node, '$t')) {
+      const columns = tableColumns(node, strings);
       const items = new Array(node.$n);
       for (let i = 0; i < node.$n; i++) {
-        const item = {};
+        const entries = [];
         for (let c = 0; c < node.$cols.length; c++) {
           const value = columns[c][i];
-          if (value !== null && value !== undefined) item[node.$cols[c]] = expandColumnTables(value, strings);
+          if (value !== null && value !== undefined) entries.push([node.$cols[c], expandColumnTables(value, strings)]);
         }
-        items[i] = item;
+        items[i] = Object.fromEntries(entries);
       }
-      if (Array.isArray(node.$keys)) {
-        const dictionary = {};
-        node.$keys.forEach((key, i) => { dictionary[strings[key]] = items[i]; });
-        return dictionary;
-      }
+      if (Array.isArray(node.$keys)) return Object.fromEntries(node.$keys.map((key, i) => [strings[key], items[i]]));
       return items;
     }
-    for (const key of Object.keys(node)) node[key] = expandColumnTables(node[key], strings);
-    return node;
+    return Object.fromEntries(Object.keys(node).map((key) => [key, expandColumnTables(node[key], strings)]));
+  }
+
+  const isRecord = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+  // The decoded lane frame the UI reads before it publishes anything: a view with a source and an areas list of lanes,
+  // and optional scenes, Stage 4 and ecology objects of the right kind.
+  function requireLaneFrame(payload) {
+    const view = payload && payload.view;
+    if (!isRecord(view)) unreadableLaneData('missing view');
+    if (!isRecord(view.source)) unreadableLaneData('missing view source');
+    if (!Array.isArray(view.areas) || !view.areas.every((area) => isRecord(area) && typeof area.areaId === 'string')) {
+      unreadableLaneData('malformed view areas');
+    }
+    if (payload.scenes != null && !isRecord(payload.scenes)) unreadableLaneData('malformed scenes');
+    if (payload.ecology != null && !isRecord(payload.ecology)) unreadableLaneData('malformed ecology');
+    if (payload.stage4 != null) {
+      if (!isRecord(payload.stage4)) unreadableLaneData('malformed Stage 4 data');
+      const areas = payload.stage4.areas;
+      if (areas !== undefined && (!Array.isArray(areas) || !areas.every(isRecord))) unreadableLaneData('malformed Stage 4 areas');
+    }
   }
 
   export function expandCompactLanePayload(payload) {
     if (!payload) return payload;
-    if (payload.tablesCompacted === true && Array.isArray(payload.$strings)) {
+    if (payload.tablesCompacted === true) {
       const strings = payload.$strings;
+      if (!Array.isArray(strings) || !strings.every((s) => typeof s === 'string')) unreadableLaneData('missing string table');
+      const decoded = {};
       for (const member of ['view', 'scenes', 'stage4', 'ecology']) {
-        if (payload[member]) payload[member] = expandColumnTables(payload[member], strings);
+        if (payload[member]) decoded[member] = expandColumnTables(payload[member], strings);
       }
+      requireLaneFrame({ ...payload, ...decoded });
+      // Only a fully decoded and checked frame replaces the compact members.
+      Object.assign(payload, decoded);
       delete payload.$strings;
       payload.tablesCompacted = false;
     }
@@ -249,7 +308,13 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
       }
       if (lnRes.status === 200 && lanesPayload && lanesPayload.fence && lanesPayload.view &&
           JSON.stringify(overview.fence) === JSON.stringify(lanesPayload.fence)) {
-        expandCompactLanePayload(lanesPayload);
+        // Malformed or unsupported lane data is an ordinary read failure: nothing has been published yet.
+        try {
+          expandCompactLanePayload(lanesPayload);
+          requireLaneFrame(lanesPayload);
+        } catch (err) {
+          return { kind: 'transport', detail: String((err && err.message) || err), unreadableLaneData: true };
+        }
         return { kind: 'ok', overview, lanesPayload, requestedLanes: lanesList };
       }
       // Fence moved concurrently between overview and lane read: discard both and retry cleanly.
@@ -261,7 +326,14 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
   export function applyComposedStandFrame(overview, lanesPayload, keepOverlap, preferredAreaId) {
     if (!overview || !overview.fence || !lanesPayload || !lanesPayload.fence || !lanesPayload.view) return false;
     if (JSON.stringify(overview.fence) !== JSON.stringify(lanesPayload.fence)) return false;
-    expandCompactLanePayload(lanesPayload);
+    // Check the whole frame before touching any state; a malformed frame keeps the last good one intact.
+    try {
+      expandCompactLanePayload(lanesPayload);
+      requireLaneFrame(lanesPayload);
+    } catch {
+      return false;
+    }
+    if (!Array.isArray(overview.areas)) return false;
     state.standOverview = overview;
     if (preferredAreaId && lanesPayload.view.areas && lanesPayload.view.areas.some((a) => a.areaId === preferredAreaId)) {
       state.areaId = preferredAreaId;
