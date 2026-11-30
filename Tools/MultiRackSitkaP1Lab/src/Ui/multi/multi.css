@@ -187,7 +187,7 @@ label { display: block; margin-bottom: .25rem; color: var(--muted); font-size: .
 .side { grid-area: side; display: flex; flex-direction: column; gap: .45rem; min-width: 0; }
 .pane { display: none; align-content: start; gap: var(--gap); min-width: 0; overscroll-behavior: contain; }
 .side[data-pane="tree"] #pane-tree, .side[data-pane="navigator"] #pane-navigator, .side[data-pane="plan"] #pane-plan, .side[data-pane="trees"] #pane-trees,
-.side[data-pane="history"] #pane-history, .side[data-pane="details"] #pane-details { display: grid; }
+.side[data-pane="history"] #pane-history, .side[data-pane="details"] #pane-details, .side[data-pane="learn"] #pane-learn { display: grid; }
 .panel { min-width: 0; padding: .9rem 1rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); }
 
 /* ---- per-lens map presentation accents (presentation only; never mutates simulation) ------------------------------- */
@@ -698,7 +698,7 @@ dialog .actions { justify-content: flex-end; margin-top: 1rem; }
   .side { display: flex; flex-direction: column; min-height: 0; }
   .pane { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
   .side[data-pane="tree"] #pane-tree, .side[data-pane="navigator"] #pane-navigator, .side[data-pane="plan"] #pane-plan, .side[data-pane="trees"] #pane-trees,
-  .side[data-pane="history"] #pane-history, .side[data-pane="details"] #pane-details { display: block; }
+  .side[data-pane="history"] #pane-history, .side[data-pane="details"] #pane-details, .side[data-pane="learn"] #pane-learn { display: block; }
   .pane > .panel + .panel { margin-top: var(--gap); }
   .overlap { max-height: 9rem; overflow-y: auto; }
   .add-dock.showing-result .add-form { display: none; }
@@ -986,4 +986,48 @@ button.link-like[aria-pressed="true"] { color: #ffffff; font-weight: 700; }
   .inspection-map-card { padding: .45rem .7rem; }
   .inspection-map-card h2 { font-size: .95rem; }
   .inspection-legend { font-size: .72rem; }
+}
+
+/* ---- Tutorial Part 1 (SPEC-multi-2d-tutorial-part1-v1): prompt line, Learn pane, opening, spotlights, simplification ---- */
+.tutorial-prompt { flex: 2 1 0; min-width: 0; margin: 0; overflow: hidden; color: var(--text); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.notice.has-tutorial-prompt .notice-line { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.view-tab[data-news]::after { content: "●"; margin-left: .15rem; color: var(--gold); font-size: .7em; }
+.learn-panel h3 { margin: .45rem 0 .25rem; }
+.tutorial-lesson-name { margin: 0; }
+.tutorial-intro > summary, .tutorial-why > summary { cursor: pointer; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.tutorial-step { margin: .35rem 0; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.tutorial-step-prompt { margin: 0 0 .25rem; font-size: 1rem; }
+.tutorial-step-note { color: var(--muted); }
+.tutorial-step .actions { display: flex; flex-wrap: wrap; gap: .4rem; margin: .35rem 0; }
+.tutorial-how { padding: .35rem .5rem; border-left: 3px solid var(--blue-edge); background: var(--panel-3); }
+.tutorial-check-status { margin-top: .3rem; }
+.tutorial-complete { color: var(--notice-text); font-weight: 600; }
+.tutorial-simplify-row, .tutorial-pause-row, .tutorial-reset-row { margin: .3rem 0; }
+.tutorial-lessons { margin: 0; padding: 0; list-style: none; }
+.tutorial-lesson { padding: .35rem 0; border-top: 1px solid var(--edge); }
+.tutorial-lesson-title { margin: 0; }
+.tutorial-lesson.outline { opacity: .8; }
+.tutorial-then-now { width: 100%; border-collapse: collapse; font-size: .82rem; font-variant-numeric: tabular-nums; }
+.tutorial-then-now th, .tutorial-then-now td { padding: .18rem .3rem; border-bottom: 1px solid var(--edge); text-align: left; }
+.tutorial-then-now td { text-align: right; }
+.tutorial-opening { max-width: 32rem; }
+.tutorial-opening-actions { display: grid; gap: .5rem; margin: .8rem 0; }
+.tutorial-opening-choice { width: 100%; text-align: left; }
+/* Spotlight: a highlight only — no backdrop, no pointer capture, no focus trap. */
+.tutorial-spotlight { outline: 3px solid var(--gold-edge) !important; outline-offset: 2px; box-shadow: 0 0 0 5px rgba(241, 213, 142, .25); }
+/* Progressive simplification (TUT-P1-R12): CSS only; hidden controls keep working; an active control is never hidden. */
+body[data-tutorial-simplify] [data-lens-btn="regeneration"]:not([aria-pressed="true"]),
+body[data-tutorial-simplify] [data-lens-btn="harvesting"]:not([aria-pressed="true"]),
+body[data-tutorial-simplify] [data-lens-btn="habitat"]:not([aria-pressed="true"]),
+body[data-tutorial-simplify] #skip-review,
+body[data-tutorial-simplify] #inspect-open,
+body[data-tutorial-simplify] [data-pane-button="navigator"]:not([aria-pressed="true"]),
+body[data-tutorial-simplify] [data-pane-button="trees"]:not([aria-pressed="true"]),
+body[data-tutorial-simplify] [data-pane-button="history"]:not([aria-pressed="true"]),
+body[data-tutorial-simplify] [data-pane-button="details"]:not([aria-pressed="true"]),
+body[data-tutorial-simplify] #mode-cell:not([aria-pressed="true"]),
+body[data-tutorial-simplify] #mode-plant:not([aria-pressed="true"]),
+body[data-tutorial-simplify] #mode-spot:not([aria-pressed="true"]) { display: none !important; }
+@media (min-width: 1024px) and (max-width: 1599px) {
+  .view-tab { padding: .14rem .16rem; }
 }

@@ -123,6 +123,7 @@
 <!-- Compact notice line (UX-04); full disclosure and caveats stay verbatim behind Details. -->
 <div class="notice" role="note" aria-label="About this experiment">
   <span class="notice-icon" aria-hidden="true">ⓘ</span>
+  <p id="tutorial-prompt" class="tutorial-prompt" role="status" hidden></p>
   <p id="notice-line" class="notice-line"></p>
   <details id="notice-details" class="notice-details">
     <summary>Details</summary>
@@ -682,6 +683,7 @@
       <button type="button" class="view-tab" data-pane-button="trees" aria-controls="pane-trees" aria-pressed="false">Trees</button>
       <button type="button" class="view-tab" data-pane-button="history" aria-controls="pane-history" aria-pressed="false">Results</button>
       <button type="button" class="view-tab" data-pane-button="details" aria-controls="pane-details" aria-pressed="false">Details</button>
+      <button type="button" class="view-tab" data-pane-button="learn" aria-controls="pane-learn" aria-pressed="false">Learn</button>
     </nav>
     <div id="pane-tree" class="pane">
       <!-- Inspect Cell mode: explicitly SWAPS the inspector body (never stacks above the tree panel). -->
@@ -1066,6 +1068,17 @@
         <p id="screen-note" class="small-note">Screen size: this page is laid out for desktop browser windows of at least 1280 × 720. There, a selected tree's reference, its ranks 1–5 and Add fit without scrolling. Smaller windows still work but may need scrolling.</p>
       </section>
     </div>
+
+    <!-- Tutorial (TUT-P1-R10): step card, Then vs. Now and the Curriculum Menu. Rendered by tutorial/runner.js. -->
+    <div id="pane-learn" class="pane">
+      <section class="panel learn-panel" aria-labelledby="learn-heading">
+        <h2 id="learn-heading" tabindex="-1">Learn</h2>
+        <div id="learn-step" class="learn-step"></div>
+        <div id="learn-then-now" class="learn-then-now" hidden></div>
+        <div id="learn-menu" class="learn-menu"></div>
+        <p id="learn-storage-note" class="small-note" hidden></p>
+      </section>
+    </div>
   </div>
 </main>
 
@@ -1262,6 +1275,13 @@
   <p id="explain-body" class="explain-body"></p>
   <p id="explain-hint" class="explain-hint"></p>
 </div>
+
+<!-- Tutorial opening (TUT-P1-R08): three equal choices; labels come from tutorial/curriculum.js. -->
+<dialog id="tutorial-opening" class="tutorial-opening" aria-labelledby="tutorial-opening-title" aria-describedby="tutorial-opening-note">
+  <h2 id="tutorial-opening-title"></h2>
+  <div id="tutorial-opening-actions" class="tutorial-opening-actions"></div>
+  <p id="tutorial-opening-note" class="small-note"></p>
+</dialog>
 
 <dialog id="shortcuts-dialog" class="shortcuts-dialog" aria-labelledby="shortcuts-title">
   <h2 id="shortcuts-title">Keyboard shortcuts</h2>

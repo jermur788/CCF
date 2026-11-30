@@ -15,8 +15,8 @@
   // Downy birch & Common alder Part 2 lens slots (existing slots only — no fourth column).
   export const BIRCH_ALDER_SLOT_IDS = Object.freeze(['birch-alder-profiles', 'birch-alder-planting']);
   export const ZOOMS = Array.from({ length: 11 }, (_, i) => Math.pow(4, i / 10));
-  export const PANES = ['tree', 'navigator', 'plan', 'trees', 'history', 'details'];
-  export const PANE_NAMES = { tree: 'Tree', navigator: 'Navigator', plan: 'Work Plan', trees: 'Trees', history: 'Results', details: 'Details' };
+  export const PANES = ['tree', 'navigator', 'plan', 'trees', 'history', 'details', 'learn'];
+  export const PANE_NAMES = { tree: 'Tree', navigator: 'Navigator', plan: 'Work Plan', trees: 'Trees', history: 'Results', details: 'Details', learn: 'Learn' };
   export const LENS_IDS = ['woodland', 'trees', 'regeneration', 'harvesting', 'habitat'];
   export const LENSES = Object.freeze({
     woodland: Object.freeze({
@@ -265,6 +265,9 @@
     // Downy birch & Common alder (Part 2): the same per-tree Core detail cache (POST api/multi/birch-alder/tree).
     birchAlderTree: null,
     birchAlderTreeRequest: 0,
+    // Tutorial (TUT-P1): presentation flags the runner sets and the map renderer reads (the renderer never imports it).
+    tutorialRingWhileSelecting: false,
+    tutorialHalo: null, // { areaId, treeId } of the focal Crop Tree while its spotlight shows, or null
   };
 
   // The Core Scots pine / site-moisture section of the ecology DTO (Forest Maker woodlands only), or null.
