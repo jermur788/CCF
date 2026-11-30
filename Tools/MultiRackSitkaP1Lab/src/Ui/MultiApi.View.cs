@@ -172,6 +172,7 @@ internal sealed partial class PlayerApi
         var fullScenes = ScenesOf(fullView);
         var projEco = ProjectEcologyForView(fullEcology, fullView);
         int ecoBytes = projEco is null ? 0 : JsonSerializer.SerializeToUtf8Bytes(projEco, ResponseJson).Length;
+        var extras = WoodlandExtrasOf(fullView);
 
         int minEvents = fullView.Events.Count > 0 ? 1 : 0;
         int minAnnual = fullView.AnnualHistory.Count > 0 ? 1 : 0;
@@ -217,7 +218,7 @@ internal sealed partial class PlayerApi
                 var tv = (keepEv >= fullView.Events.Count && keepAn >= fullView.AnnualHistory.Count)
                     ? fullView
                     : TailRaw(keepEv, keepAn);
-                return projectView ? ProjectViewForBudget(tv) : tv;
+                return projectView ? ProjectViewForBudget(tv, extras) : DecorateFullView(tv, extras);
             }
 
             foreach (int pruneCap in pruneCaps)
@@ -278,11 +279,12 @@ internal sealed partial class PlayerApi
         // Tier 0: full uncompacted view/scenes/stage4 with full history when within budget.
         if (ecoBytes <= maxEcoBytes)
         {
-            byte[] tier0Bytes = Serialize(fullView, fullScenes, fullStage4, histTrunc: false, projCompact: false, s4Compact: false, exceeded: false, pruneTrunc: false);
+            var tier0View = DecorateFullView(fullView, extras);
+            byte[] tier0Bytes = Serialize(tier0View, fullScenes, fullStage4, histTrunc: false, projCompact: false, s4Compact: false, exceeded: false, pruneTrunc: false);
             if (tier0Bytes.Length <= maxViewBytes)
             {
                 finalBytes = tier0Bytes;
-                return new BoundedMultiSnapshot(fullView, fullScenes, fullStage4, projEco,
+                return new BoundedMultiSnapshot(tier0View, fullScenes, fullStage4, projEco,
                     HistoryTruncated: false, TotalRecordedYears: totalRecordedYears,
                     ProjectionCompacted: false, Stage4Compacted: false, PayloadBudgetExceeded: false, PruneLogTruncated: false);
             }
@@ -312,7 +314,7 @@ internal sealed partial class PlayerApi
         // Tier 3: keep the smallest projection when the soft target cannot be met.
         object? fallbackStage4 = fullStage4 is null ? null
             : ProjectStage4ForBudget(fullStage4, hasEcology: projEco is not null, compactGround: true, pruneLogCap: 0);
-        var fallbackView = ProjectViewForBudget(TailRaw(minEvents, minAnnual));
+        var fallbackView = ProjectViewForBudget(TailRaw(minEvents, minAnnual), extras);
         bool historyTruncated = minEvents < fullView.Events.Count || minAnnual < fullView.AnnualHistory.Count;
         bool pruneLogTruncated = (fullStage4?.PruneLog.Count ?? 0) > 0;
         bool stage4Compacted = fullStage4 is not null;
@@ -328,11 +330,58 @@ internal sealed partial class PlayerApi
             historyTruncated, totalRecordedYears, ProjectionCompacted: true, stage4Compacted, exceeded, pruneLogTruncated);
     }
 
+    // TUT-P1-R17/R19: the whole-woodland header figures and the "Rack N" display labels. Both always come from the full
+    // session root, never from a lane-filtered slice. Display-only: nothing here is saved, hashed or read by the engine.
+    private sealed record WoodlandViewExtras(WoodlandStandSummary Summary, IReadOnlyDictionary<string, string>? DisplayLabels)
+    {
+        internal string? DisplayLabelFor(string areaId) =>
+            DisplayLabels is not null && DisplayLabels.TryGetValue(areaId, out var label) ? label : null;
+    }
+
+    private static WoodlandViewExtras WoodlandExtrasOf(MultiAreaSessionView root)
+    {
+        var areas = new (IEnumerable<AnnualTree> Trees, float AreaHa, int CropTreeCount)[root.Areas.Count];
+        for (int i = 0; i < root.Areas.Count; i++)
+        {
+            var area = root.Areas[i];
+            areas[i] = (area.Trees, area.AreaHa, area.CropTreeIds.Count);
+        }
+        // Forest Maker areas show as "Rack 1", "Rack 2", … in engine area order. The engine label ("Lane A") is unchanged
+        // because it is part of the generated area definition (manifest and save identity). Built-in MA-1 / MA-1-MIXED
+        // areas have no display label, so the page keeps their own label.
+        Dictionary<string, string>? labels = null;
+        if (string.Equals(root.Experiment.GeneratorId, ForestMakerBounds.GeneratorId, StringComparison.Ordinal))
+        {
+            labels = new Dictionary<string, string>(root.Areas.Count, StringComparer.Ordinal);
+            for (int i = 0; i < root.Areas.Count; i++)
+                labels[root.Areas[i].AreaId] = "Rack " + (i + 1).ToString(CultureInfo.InvariantCulture);
+        }
+        return new WoodlandViewExtras(WoodlandStandSummaries.Compute(areas), labels);
+    }
+
+    // The uncompacted (tier 0 / aux) view: the same fields, in the same order, as Core's MultiAreaSessionView and
+    // MultiAreaAreaView, plus the two trailing display fields above.
+    private static MultiFullSessionViewDto DecorateFullView(MultiAreaSessionView view, WoodlandViewExtras extras)
+    {
+        var areas = new MultiFullAreaViewDto[view.Areas.Count];
+        for (int a = 0; a < view.Areas.Count; a++)
+        {
+            var area = view.Areas[a];
+            areas[a] = new MultiFullAreaViewDto(area.AreaId, area.Label, area.StockingNote, area.Site, area.SimulationSeed,
+                area.AreaHa, area.AreaM2Exact, area.Polygon, area.Extent, area.Trees, area.Stand, area.CropTreeIds,
+                extras.DisplayLabelFor(area.AreaId));
+        }
+        return new MultiFullSessionViewDto(view.SessionId, view.PlanStateRevision, view.Source, view.Experiment,
+            Array.AsReadOnly(areas), view.Pending, view.Approved, view.Events, view.AnnualHistory, extras.Summary);
+    }
+
     // Honest projection of MultiAreaSessionView: keeps every area, living tree, stump and dead tree with exact field names;
     // omits "death": null on living trees and redundant death.treeId on dead trees; carries Core's exact LifeStates.Of(tr)
     // on dead trees so the inspector renders identical engine LifeState across tiers; rounds dead-tree display floats to 3 decimals.
-    private static MultiProjectedSessionViewDto ProjectViewForBudget(MultiAreaSessionView view)
+    // extras defaults to the view itself; pass the root's extras when the view is a lane-filtered slice.
+    private static MultiProjectedSessionViewDto ProjectViewForBudget(MultiAreaSessionView view, WoodlandViewExtras? extras = null)
     {
+        extras ??= WoodlandExtrasOf(view);
         var areas = new MultiProjectedAreaViewDto[view.Areas.Count];
         for (int a = 0; a < view.Areas.Count; a++)
         {
@@ -355,10 +404,11 @@ internal sealed partial class PlayerApi
                 }
             }
             areas[a] = new MultiProjectedAreaViewDto(area.AreaId, area.Label, area.StockingNote, area.Site, area.SimulationSeed,
-                area.AreaHa, area.AreaM2Exact, area.Polygon, area.Extent, Array.AsReadOnly(trees), area.Stand, area.CropTreeIds);
+                area.AreaHa, area.AreaM2Exact, area.Polygon, area.Extent, Array.AsReadOnly(trees), area.Stand, area.CropTreeIds,
+                extras.DisplayLabelFor(area.AreaId));
         }
         return new MultiProjectedSessionViewDto(view.SessionId, view.PlanStateRevision, view.Source, view.Experiment,
-            Array.AsReadOnly(areas), view.Pending, view.Approved, view.Events, view.AnnualHistory);
+            Array.AsReadOnly(areas), view.Pending, view.Approved, view.Events, view.AnnualHistory, extras.Summary);
     }
 
     // Honest projection of scenes: keeps every living tree, stump and dead tree with exact map position, radius, paint order,
@@ -480,7 +530,8 @@ internal sealed partial class PlayerApi
                 if (!tr.IsLiving) deadCount++;
             }
         }
-        return deadCount > 50 ? ProjectViewForBudget(trimmed) : trimmed;
+        var extras = WoodlandExtrasOf(view);
+        return deadCount > 50 ? ProjectViewForBudget(trimmed, extras) : DecorateFullView(trimmed, extras);
     }
 
     private static IReadOnlyList<T> TailOf<T>(IReadOnlyList<T> list, int maxCount)
@@ -1124,13 +1175,29 @@ internal sealed partial class PlayerApi
     private sealed record MultiProjectedAreaViewDto(
         string AreaId, string Label, string StockingNote, string Site, int SimulationSeed,
         float AreaHa, string AreaM2Exact, IReadOnlyList<MultiAreaVertex> Polygon, PlayerMapExtent Extent,
-        IReadOnlyList<MultiProjectedTreeDto> Trees, AnnualStand Stand, IReadOnlyList<string> CropTreeIds);
+        IReadOnlyList<MultiProjectedTreeDto> Trees, AnnualStand Stand, IReadOnlyList<string> CropTreeIds,
+        string? DisplayLabel);
 
     private sealed record MultiProjectedSessionViewDto(
         string SessionId, int PlanStateRevision, MultiAreaSourceToken Source,
         MultiAreaExperimentInfo Experiment, IReadOnlyList<MultiProjectedAreaViewDto> Areas,
         IReadOnlyList<MultiAreaWorkOrder> Pending, MultiAreaApprovedPlan? Approved,
-        IReadOnlyList<MultiAreaWorkEvent> Events, IReadOnlyList<MultiAreaYearRecord> AnnualHistory);
+        IReadOnlyList<MultiAreaWorkEvent> Events, IReadOnlyList<MultiAreaYearRecord> AnnualHistory,
+        WoodlandStandSummary WoodlandSummary);
+
+    // Field-for-field mirrors of Core's MultiAreaAreaView / MultiAreaSessionView, plus the trailing display fields.
+    private sealed record MultiFullAreaViewDto(
+        string AreaId, string Label, string StockingNote, string Site, int SimulationSeed,
+        float AreaHa, string AreaM2Exact, IReadOnlyList<MultiAreaVertex> Polygon, PlayerMapExtent Extent,
+        IReadOnlyList<AnnualTree> Trees, AnnualStand Stand, IReadOnlyList<string> CropTreeIds,
+        string? DisplayLabel);
+
+    private sealed record MultiFullSessionViewDto(
+        string SessionId, int PlanStateRevision, MultiAreaSourceToken Source,
+        MultiAreaExperimentInfo Experiment, IReadOnlyList<MultiFullAreaViewDto> Areas,
+        IReadOnlyList<MultiAreaWorkOrder> Pending, MultiAreaApprovedPlan? Approved,
+        IReadOnlyList<MultiAreaWorkEvent> Events, IReadOnlyList<MultiAreaYearRecord> AnnualHistory,
+        WoodlandStandSummary WoodlandSummary);
 
     private sealed record MultiProjectedMapItemDto(
         string TreeId,

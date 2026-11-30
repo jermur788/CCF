@@ -1,7 +1,7 @@
 # CCF Multi 2D — Playable Milestone 10, Part 1: Guided Tutorial — Implementation Plan
 
 - **Spec:** [SPEC-multi-2d-tutorial-part1-v1](spec.md)
-- **Status:** `DRAFT`. It follows the spec status. The plan implements the spec and creates no product requirement.
+- **Status:** `ACCEPTED FOR IMPLEMENTATION`. It follows the spec status (spec §12.1). The plan implements the spec and creates no product requirement.
 - **Context / implementation base:** `523e2e59cc329f661c723946ac05b4e056c3d5f5` (`origin/integration/2d-sim`)
 - **Implementation branch (to be admitted):** a new `feat/` branch named by the Manager at admission. This docs branch carries only the spec quartet.
 - **Run directory:** `Tools/MultiRackSitkaP1Lab` (all paths below are relative to it unless they start with `specs/` or `Docs/`)

@@ -2,7 +2,7 @@
 
 - **Spec ID:** `SPEC-multi-2d-tutorial-part1-v1`
 - **Feature ID:** `MULTI-2D-TUTORIAL-PART1-V1`
-- **Status:** `DRAFT`. It encodes the owner's locked decisions (§2.2) and is ready for Manager/owner approval. Under `specs/README.md`, a `DRAFT` spec does not authorise implementation. Implementation starts only after the owner approves this text and resolves the blocking items in §12.
+- **Status:** `ACCEPTED FOR IMPLEMENTATION` — owner delivery handoff 2026-11-30; B-1..B-4 resolved by the orchestrator under that authority (§12.1). It encodes the owner's locked decisions (§2.2). No requirement was weakened by the acceptance.
 - **Task class:** SPEC REQUIRED. This is a new player workflow and a substantial UX change across systems: browser UI, the C# view projection, the map renderer and live wording.
 - **Owner:** Project owner (product decisions). Spec author: Claude Opus 5.5 (design sub-agent, docs-only lane). Implementer: to be admitted separately.
 - **Created:** 2026-11-30
@@ -394,7 +394,7 @@ Each requirement is testable. The acceptance check ids map to `checklists/requir
 - **TUT-P1-R17 — Whole-woodland summary in C#.**
   - The view response gains a read-only `woodlandSummary` with `livingCount`, `areaHa`, `averageDbhCm`, `basalAreaM2PerHa` and `cropTreeCount`.
   - It is computed in C# over **all** areas of the authoritative session, not only visible lanes, using the same living-tree population as the per-area `stand`.
-  - `averageDbhCm` is the arithmetic mean DBH of living trees (DR-02).
+  - `averageDbhCm` is the arithmetic mean DBH of living trees (DR-02, resolved).
   - `basalAreaM2PerHa` is the sum of living-tree basal area divided by total area in hectares, consistent with `WorkRules.Summarize`.
   - It is present for every woodland kind and does not change save bytes, anchors or Core simulation.
   - The header shows "Avg DBH {x.x} cm · BA {y.y} m²/ha" at all times, including when the tutorial is off and controls are simplified.
@@ -503,10 +503,10 @@ Anchors 1–9, as listed in `specs/multi-2d-phase2a-forest-maker-v1/spec.md` §1
 | Id | Kind | Statement | Status |
 |---|---|---|---|
 | DR-01 | Decision (correction) | The starter maps to `widthM 40, lengthM 40, laneCount 2`, not `widthM 20` (F8, F9). | Spec author, evidence-based. Owner acknowledgement requested. Not blocking. |
-| DR-02 | Decision | "Average DBH" = arithmetic mean DBH of living trees, computed in C#, because the blurb says "average trunk width". The existing per-area `QuadraticMeanDbhCm` stays as is. The alternative (show QMD) would need no new math. | **Owner confirmation requested** (blocking for T-03). |
+| DR-02 | Decision | "Average DBH" = the **arithmetic mean DBH of living trees**, in cm, computed in C# over every living tree in every area of the authoritative session. Label "Avg DBH". Rationale: the owner's copy says "average trunk width". The per-area `QuadraticMeanDbhCm` stays unchanged and remains a separate engine figure; it is not reused or renamed. | **Resolved (B-1)**, §12.1. |
 | DR-03 | Decision | Rack naming is a C# view-projection display label. Engine "Lane X" labels stay, because they feed the manifest and save identity (F12). | Spec author resolution of locked decision E. Owner may narrow it to tutorial-only. |
 | DR-04 | Decision | Then vs. Now is captured in the browser from verbatim engine values. There is no new per-tree history endpoint. Deltas are not shown. | Spec author. A server-side endpoint is deferred. |
-| DR-05 | Decision | Guardrail 7 exemptions in Part 1, each listed in the audit table: the deliberate technical disclosure surfaces (`#pane-details`, the body of the `#notice-details` disclosure, the History provenance glossary) and server refusal messages shown verbatim by design (D-020). | **Owner confirmation requested.** |
+| DR-05 | Decision | Guardrail 7 scope (ruling B-4): clean **only player-facing surfaces** — visible text, `title`, `aria-label`, SVG `<title>`/`<desc>`, dialog copy, legend text, panes, explanation popovers, the History drawer and toasts. **Not cleaned:** API/JSON field values and codes, refusal codes, C# constants and comments, documentation, test-only text, `data-*` attribute values used as selectors, and any string the server returns as a machine code. Where a server string must stop being displayed, the replacement is keyed off a stable code or field, never by matching server prose. Each exemption used is listed in the audit table. | **Resolved (B-4)**, §12.1. |
 | DR-06 | Decision | Tutorial modules are not added to the gate's `LAYER` table (`build/2d-gate/**` is outside Part 1 scope). They follow §5.1.2. The integrator may add them. | Spec author. |
 | DR-07 | Decision | Wave checks enforce only the lower Crop Tree bound plus an executed Fell. Review timing uses the engine's own review target year (`reviewPreview.suggestedTargetYear`), so JavaScript does no year arithmetic. | Spec author, derived from locked decision E. |
 | A-01 | Assumption | The 2-rack starter renders in the single-area renderer (one rack at a time with the area switch), per F13. The controls path step "select rack/zoom" relies on this. | Verified by source reading. Rendered behaviour NOT VERIFIED. |
@@ -533,8 +533,8 @@ Anchors 1–9, as listed in `specs/multi-2d-phase2a-forest-maker-v1/spec.md` §1
 | Id | Item | Blocking? |
 |---|---|---|
 | U-00 | `CCF-2D-Tutorial-Part1-Design-Blueprint-20261130.md` unavailable (§2.1). | No. Spec grounded in the locked decisions. |
-| U-01 | Chapter 1 per-step `kind`/`prompt`/`note`/`how`/`why` verbatim copy is not available to the spec author. Appendix A has ids and proposed bindings only. | **Yes, for T-08.** |
-| U-02 | Controls-path step copy is not supplied verbatim. | **Yes, for T-09** (owner supplies or approves draft copy). |
+| U-01 | Chapter 1 per-step `kind`/`prompt`/`note`/`how`/`why` verbatim copy is not available to the spec author. Appendix A has ids and proposed bindings only. | **Resolved (B-2)**: copy pasted into Appendix A.1 (§12.1). |
+| U-02 | Controls-path step copy is not supplied verbatim. | **Resolved (B-3)**: copy in Appendix A.2 (§12.1). |
 | U-03 | Whether "apart-which" and "trees-there" were dashes in the original handoff. | No. Copy as given. |
 | U-04 | Rendered layout of the starter in Edge (A-01), the fold with a seventh tab and the prompt line height. | No. Verified by T-12. |
 | U-05 | Whether sending `siteMoisture: "NeutralLegacy"` and omitting it produce identical sessions. Implementer mirrors the existing dialog default and records it. | No. |
@@ -544,6 +544,19 @@ Anchors 1–9, as listed in `specs/multi-2d-phase2a-forest-maker-v1/spec.md` §1
 | U-09 | The state field that holds the economy quote result for check `quoteShown`. | No. Implementer records. |
 | U-10 | Whether the engine review target year always means a 4-year interval. The copy says 4–5 years. | No. The check uses the engine target. |
 | U-11 | All facts in §4 are verified by source reading only. No build, test or browser run was performed by the spec author. | — |
+
+### 12.1 Rulings recorded at acceptance (2026-11-30)
+
+Authority: owner delivery handoff 2026-11-30. The orchestrator resolved B-1..B-4 under that authority and relayed them to the implementation lane. No requirement in §6 is weakened by these rulings.
+
+| Blocking input | Ruling |
+|---|---|
+| **B-1 / DR-02** | Average DBH = arithmetic mean of living-tree DBH (cm), computed in C# over every living tree in every area of the authoritative session. Label stays "Avg DBH". The per-area `QuadraticMeanDbhCm` is not reused or renamed. Rationale: the owner's copy says "average trunk width". |
+| **B-2 / U-01** | The owner's verbatim Chapter 1 copy (title, blurb, intro with the owner's em dashes, and the 13 steps' `prompt`/`note`/`how`/`why`) is pasted into Appendix A.1 and used unchanged in `lessons/01-reading-releasing.js`. The implementer chooses `kind` per step (`read` for `observe`, `trees`, `compare1`; `action` for the others) and never changes the copy. |
+| **B-3 / U-02** | The controls-only fast path copy is supplied verbatim (six steps, ids `select-rack`, `lenses-tools`, `crop-and-competitors`, `review-approve`, `execute`, `advance-history`) in Appendix A.2. No forestry teaching in this path. |
+| **B-4 / DR-05** | Guardrail 7 scope as stated in DR-05: player-facing surfaces only; machine codes, API/JSON values, refusal codes, C# constants/comments, documentation, test-only text and `data-*` selector values are not cleaned; replacements are keyed by stable codes or fields. |
+
+Other decisions made at acceptance: the starter maps to `choice:"custom"`, `widthM 40`, `lengthM 40`, `laneCount 2`, `startAgeYears 25`, `stemsPerHa 1800`, `seed 20261130`, `speciesMix "PureSitka"`, `oakPercent 0`, `beechPercent 0`, `economyEnabled true`, `jayAcornDispersal false`, `stormModel 0`, `standingDeadwood false` (288 stems, 144/144; F8/F9). The implementation's resolution of U-03, U-05, U-06, U-08, U-09 and U-10 is recorded in the implementation handoff.
 
 ---
 

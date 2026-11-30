@@ -1,7 +1,7 @@
 # CCF Multi 2D — Playable Milestone 10, Part 1: Guided Tutorial — Tasks
 
 - **Spec:** `SPEC-multi-2d-tutorial-part1-v1` ([spec.md](spec.md), [plan.md](plan.md))
-- **Spec status:** `DRAFT`. These tasks may start only after owner approval and D-091 admission.
+- **Spec status:** `ACCEPTED FOR IMPLEMENTATION` (owner delivery handoff 2026-11-30; B-1..B-4 resolved, spec §12.1).
 - **Implementation base:** `523e2e59cc329f661c723946ac05b4e056c3d5f5`
 - **Created:** 2026-11-30
 
