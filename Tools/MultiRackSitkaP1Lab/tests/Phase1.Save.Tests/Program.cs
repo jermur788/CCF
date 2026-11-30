@@ -861,6 +861,8 @@ JayWindstormsSaveTests.Register();
 // ------------------------------------------------------------------ Standing deadwood & gradual decay Part 2 (Save v3 standingDeadwood block)
 StandingDeadwoodTests.Register(NewSlotDir);
 SenescenceSaveTests.Register();
+// ------------------------------------------------------------------ Custom woodland builder Part 2, Repair Cycle 1 (deer preset)
+CustomWoodlandSaveTests.Register(NewSlotDir);
 
 int exit;
 try

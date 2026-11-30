@@ -326,7 +326,7 @@ internal sealed partial class MultiAreaContinuation
             string.Equals(definition.ExperimentId, MultiAreaDemoExperiments.Ma1MixedExperimentId, StringComparison.Ordinal)
                 ? MultiAreaDemoExperiments.Ma1MixedBadge
                 : MultiAreaDemoExperiments.Ma1Badge);
-        areas = Array.AsReadOnly(definition.Areas.Select(InfoOf).ToArray());
+        areas = Array.AsReadOnly(definition.Areas.Select(area => InfoOf(area, definition.AllowSimplePolygons)).ToArray());
         areaIds = string.Join(",", definition.Areas.Select(area => area.AreaId));
         siteBounds = SiteMoistureField.BoundsOf(areas.Select(area => area.Polygon));
         customMoistureField = customMoisture;
@@ -954,7 +954,8 @@ internal sealed partial class MultiAreaContinuation
             generated.Experiment,
             selection,
             stage4: null,
-            stage5: null,
+            // A custom woodland restores with its own deer browsing pressure; every other save keeps the default (null).
+            stage5: ForestMakerGenerator.Stage5For(generated.Recipe, null),
             phase2: generated.Options,
             economy: restoredEconomyOptions,
             genesisRecipe: generated.Recipe,
@@ -1219,7 +1220,7 @@ internal sealed partial class MultiAreaContinuation
             var input = new CanopyArea[root.Areas.Count];
             for (int i = 0; i < input.Length; i++)
                 input[i] = new CanopyArea(areas[i].AreaId,
-                    Array.AsReadOnly(areas[i].Polygon.Select(v => new CanopyVertex(v.XM, v.ZM)).ToArray()), areas[i].AreaHa,
+                    SimpleLanePolygon.ToCanopy(areas[i].Polygon), areas[i].AreaHa,
                     root.Areas[i].State.Trees);
             var report = CanopyLightEvaluator.Evaluate(input, lightCellM, crownModel);
             canopyCache[lightCellM] = (root.AnnualRevision, root.WorkRevision, report);
@@ -1420,7 +1421,7 @@ internal sealed partial class MultiAreaContinuation
             var state = current.Areas[i];
             var trees = Array.AsReadOnly(state.State.Trees.ToArray());
             areaViews[i] = new MultiAreaAreaView(info.AreaId, info.Label, info.StockingNote, MultiAreaIdentity.Site, info.Seed,
-                info.AreaHa, info.AreaM2Exact, Array.AsReadOnly(info.Polygon.ToArray()), info.Extent, trees,
+                info.AreaHa, info.AreaM2Exact, SimpleLanePolygon.CopyOf(info.Polygon), info.Extent, trees,
                 WorkRules.Summarize(trees, info.AreaHa), Array.AsReadOnly(state.CropTreeIds.ToArray()))
             {
                 MoistureCells = customMoistureField?.CellsForLane(i),
@@ -1443,9 +1444,11 @@ internal sealed partial class MultiAreaContinuation
         return Array.AsReadOnly(copy);
     }
 
-    private static AreaInfo InfoOf(MultiAreaDefinition area)
+    // Only a custom woodland marks its metre polygons as simple lanes; every other stand keeps the strict convex rules.
+    private static AreaInfo InfoOf(MultiAreaDefinition area, bool simpleLanes)
     {
-        var polygon = Array.AsReadOnly(area.PolygonMm.Select(p => new MultiAreaVertex(p.XMm / 1000.0, p.YMm / 1000.0)).ToArray());
+        var polygon = SimpleLanePolygon.Wrap(area.PolygonMm.Select(p => new MultiAreaVertex(p.XMm / 1000.0, p.YMm / 1000.0)).ToArray(),
+            simpleLanes);
         var (minX, minY, maxX, maxY) = MultiAreaGeometry.Bounds(area.PolygonMm);
         // A square map around the polygon with a 1 m margin, in the single-area map convention (U east, V south).
         long side = Math.Max(maxX - minX, maxY - minY) + 2_000;

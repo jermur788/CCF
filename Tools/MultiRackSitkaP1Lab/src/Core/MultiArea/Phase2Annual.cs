@@ -627,7 +627,7 @@ internal static class Phase2Annual
     internal static IReadOnlyDictionary<string, IReadOnlyList<CanopyLightCell>> ModelLight(IReadOnlyList<Stage5AreaInput> areas, double gridCellM)
     {
         var canopyAreas = areas.Select(area => new CanopyArea(area.AreaId,
-            Array.AsReadOnly(area.Polygon.Select(v => new CanopyVertex(v.XM, v.ZM)).ToArray()), area.AreaHa, area.Trees)).ToArray();
+            SimpleLanePolygon.ToCanopy(area.Polygon), area.AreaHa, area.Trees)).ToArray();
         var fields = CanopyLightEvaluator.LightFields(canopyAreas, gridCellM);
         return areas.Select((area, i) => (area.AreaId, fields[i].Cells))
             .ToDictionary(pair => pair.AreaId, pair => pair.Cells, StringComparer.Ordinal);

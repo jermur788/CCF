@@ -327,7 +327,7 @@ internal static class MultiAreaUiReadouts
     internal static IReadOnlyList<MultiAreaGroundCell> GroundOf(MultiAreaAreaView area, CanopyAreaReport report,
         IReadOnlyList<AnnualTree> woodland)
     {
-        var polygon = area.Polygon.Select(p => new CanopyVertex(p.XM, p.ZM)).ToArray();
+        var polygon = SimpleLanePolygon.ToCanopy(area.Polygon);
         double cell = report.Light.CellM;
         var cells = new MultiAreaGroundCell[report.Light.Cells.Count];
         for (int i = 0; i < cells.Length; i++)

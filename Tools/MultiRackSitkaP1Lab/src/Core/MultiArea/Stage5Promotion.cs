@@ -127,10 +127,25 @@ internal static class Stage5Promotion
         string.Create(System.Globalization.CultureInfo.InvariantCulture, $"R{year}-{areaId}-{column}-{row}");
 
     /// <summary>
-    /// Strictly inside a simple counter-clockwise polygon in metres; a point on an edge or vertex is outside. The general
-    /// form also handles a clipped custom lane, whose boundary can be concave; a convex rectangle gives the same answer.
+    /// Strictly inside a strictly convex counter-clockwise polygon in metres; a point on an edge is outside. This is the
+    /// exact original half-plane rule for every legacy stand. Only a custom-builder lane (marked
+    /// <see cref="SimpleLanePolygon{T}"/>), whose clipped boundary can be concave, uses exact simple-polygon containment.
     /// </summary>
     public static bool StrictlyInside(IReadOnlyList<MultiAreaVertex> polygon, double x, double z)
+    {
+        if (SimpleLanePolygon.IsSimple(polygon))
+            return StrictlyInsideSimple(polygon, x, z);
+        for (int i = 0; i < polygon.Count; i++)
+        {
+            var a = polygon[i];
+            var b = polygon[(i + 1) % polygon.Count];
+            if ((b.XM - a.XM) * (z - a.ZM) - (b.ZM - a.ZM) * (x - a.XM) <= 0) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Strictly inside a simple counter-clockwise custom lane in metres; a point on an edge or vertex is outside.</summary>
+    internal static bool StrictlyInsideSimple(IReadOnlyList<MultiAreaVertex> polygon, double x, double z)
     {
         bool inside = false;
         for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)

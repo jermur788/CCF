@@ -242,7 +242,7 @@ internal static class ForestMakerGenerator
             generated.Experiment,
             selected,
             stage4,
-            stage5,
+            Stage5For(recipe, stage5),
             selected.IsPhase2 ? generated.Options : null,
             economy,
             genesisRecipe: generated.Recipe,
@@ -256,6 +256,21 @@ internal static class ForestMakerGenerator
                     ? NaturalProcesses.Senescence.SenescenceModelVersion.OldAgeV1
                     : NaturalProcesses.Senescence.SenescenceModelVersion.Disabled));
         return (generated, session);
+    }
+
+    /// <summary>
+    /// The Stage 5 options a woodland actually runs with. A custom woodland's deer browsing preset is authoritative: its
+    /// pressure (None 0.0, Low 0.1, Standard 0.2, Heavy 0.4) replaces the background browse pressure, both when the session
+    /// is created and when a Version 3 save is restored, so the saved and live values always agree. Every other woodland
+    /// (built-in, preset, no custom recipe) gets <paramref name="stage5"/> back unchanged, so it keeps exactly 0.2.
+    /// </summary>
+    internal static Stage5Options? Stage5For(ForestMakerRecipe recipe, Stage5Options? stage5)
+    {
+        ArgumentNullException.ThrowIfNull(recipe);
+        if (recipe.CustomWoodland is not { } custom)
+            return stage5;
+        float pressure = DeerBrowsePresets.Get(custom.DeerBrowsing).BackgroundBrowsePressure;
+        return (stage5 ?? Stage5Options.Default) with { BackgroundBrowsePressure = pressure };
     }
 
     // ---------------------------------------------------------------- custom builder Part 2

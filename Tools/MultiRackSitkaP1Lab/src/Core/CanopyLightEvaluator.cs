@@ -487,9 +487,35 @@ public static class CanopyLightEvaluator
 
     private static void RequireConvexCounterClockwise(IReadOnlyList<CanopyVertex> polygon, string areaId)
     {
-        // The name is kept for its call sites, but a clipped custom lane is simple rather than convex. Every existing
-        // convex fixture still passes; a bow-tie, clockwise or touching ring is still refused.
+        // Only a custom-builder lane (marked SimpleLanePolygon) may be simple rather than convex; every other polygon keeps
+        // the exact original strictly-convex rule.
+        if (polygon is not null && SimpleLanePolygon.IsSimple(polygon))
+        {
+            RequireSimpleCounterClockwise(polygon, areaId);
+            return;
+        }
         if (polygon is null || polygon.Count < 3)
+            throw new P1Refusal("PolygonInvalid", areaId + " polygon needs at least three vertices");
+        foreach (var p in polygon)
+            if (!double.IsFinite(p.XM) || !double.IsFinite(p.ZM))
+                throw new P1Refusal("PolygonInvalid", areaId + " polygon has a non-finite vertex");
+        for (int i = 0; i < polygon.Count; i++)
+        {
+            var a = polygon[i];
+            var b = polygon[(i + 1) % polygon.Count];
+            for (int k = 0; k < polygon.Count; k++)
+            {
+                if (k == i || k == (i + 1) % polygon.Count) continue;
+                if (Cross(a.XM, a.ZM, b.XM, b.ZM, polygon[k].XM, polygon[k].ZM) <= 0)
+                    throw new P1Refusal("PolygonInvalid", areaId + " polygon is not strictly convex counter-clockwise");
+            }
+        }
+    }
+
+    // A clipped custom lane is simple rather than convex: a bow-tie, clockwise or touching ring is still refused.
+    private static void RequireSimpleCounterClockwise(IReadOnlyList<CanopyVertex> polygon, string areaId)
+    {
+        if (polygon.Count < 3)
             throw new P1Refusal("PolygonInvalid", areaId + " polygon needs at least three vertices");
         foreach (var p in polygon)
             if (!double.IsFinite(p.XM) || !double.IsFinite(p.ZM))
@@ -547,8 +573,25 @@ public static class CanopyLightEvaluator
         p.XM >= Math.Min(a.XM, b.XM) - 1e-9 && p.XM <= Math.Max(a.XM, b.XM) + 1e-9 &&
         p.ZM >= Math.Min(a.ZM, b.ZM) - 1e-9 && p.ZM <= Math.Max(a.ZM, b.ZM) + 1e-9;
 
-    /// <summary>Strictly inside a simple counter-clockwise polygon; a point exactly on an edge is outside (in no area).</summary>
+    /// <summary>
+    /// Strictly inside a convex counter-clockwise polygon; a point exactly on an edge is outside (in no area). This is the
+    /// exact original half-plane rule for every legacy stand; only a marked custom lane uses simple-polygon containment.
+    /// </summary>
     private static bool StrictlyInside(IReadOnlyList<CanopyVertex> polygon, double x, double z)
+    {
+        if (SimpleLanePolygon.IsSimple(polygon))
+            return StrictlyInsideSimple(polygon, x, z);
+        for (int i = 0; i < polygon.Count; i++)
+        {
+            var a = polygon[i];
+            var b = polygon[(i + 1) % polygon.Count];
+            if (Cross(a.XM, a.ZM, b.XM, b.ZM, x, z) <= 0) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Strictly inside a simple counter-clockwise custom lane; a point exactly on an edge is outside (in no area).</summary>
+    private static bool StrictlyInsideSimple(IReadOnlyList<CanopyVertex> polygon, double x, double z)
     {
         bool inside = false;
         for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)
