@@ -130,14 +130,19 @@ Each server-backed replacement uses an existing code, known field or engine orde
 | `main.js` area cards and `panels/work-plan.js` Details | Model tuple badge, Light: not PAR, raw RNG and growth version rows, model boundary and evidence prose | Removed tuple and code rows. Boundary, connected crowding, deadwood and light displayed in plain words. Data and API remain intact. |
 | `main.js`, `api.js`, `multi.html`, `commands.js`, `dialogs/execute-confirm.js`, `panels/work-plan.js` | Engine or model read-out unavailable, including paired-view confirmation text | Some readings did not arrive — choose Re-read. Existing withdrawal of Approve and Execute remains visible. |
 | `main.js` `#disclosure` (repair F3) | Candidate `3c7eb63` replaced every branch with an unrequested generic sentence | **Restored** the base `523e2e59` branches verbatim: `view.experiment.disclosure` (MA-1-MIXED) or `MultiDisclosureStage4` for Stage 4 / Phase 2, `MultiDisclosure` for legacy. In the unavailable branch only the lead sentence "Model read-out unavailable for this view, so the model statements are not shown. Choose Re-read." is replaced by `READINGS_UNAVAILABLE` (row above); the four following statements (synthetic, not comparable, site unknown, no treatment transfer) are restored unchanged. Reason: the disclosure is an accepted scientific statement; no requirement asked for it to change, and none of the restored text contains a §5.6 forbidden string. |
-| `main.js`, `store.js`, `multi.html`, `map/renderer-svg.js`, `panels/work-plan.js` | Lane A/B, area cards, map and SVG descriptions, Navigator, work grouping, map controls, hover titles and shortcuts | Rack N via `displayLabel`, preserving Area A/B on built-ins. Navigator and scope copy say racks. |
+| `main.js`, `store.js`, `multi.html`, `map/renderer-svg.js`, `panels/work-plan.js` | Lane A/B, area cards, map and SVG descriptions, Navigator, work grouping, map controls, hover titles and shortcuts | Rack N via `displayLabel`, preserving Area A/B on built-ins. Navigator and scope copy say racks. *(Repair note: the multi-lane map subtitle was missed at `3c7eb63`; see the F1 rows below.)* |
 | `api.js`, overview and mini-map input | Mini-map consumed raw `area.label` for spoken names | UI copy of the overview supplies the display name to the existing renderer. The original response stays intact. |
 | `dialogs/woodland.js`, `multi.html`, `main.js` | Lanes in custom inputs, preview names and Forest Maker badge | Racks, Rack N from server order, and badge built from the recipe and authoritative area field. Site selector note uses plain words. |
 | `multi.html`, `panels/inspector.js` | Part 2 slots, internal feature placeholder and StormModel 1 | More readings for this lens, Coming later or Available, and no storm-felled trees are recorded. |
 | `panels/work-plan.js`, quote price notes | Raw economy and felling evidence strings, including GAMEPLAY CALIBRATION | About these prices explains that the simulator uses estimates and the quote shows this plan's cost. |
 | `multi.html`, `panels/time-history.js`, History and Structure | Capitalised provenance codes and tier IDs in pills, title, field keys, table captions and column labels | Plain source labels keyed by tier, and plain descriptions keyed by field. The on-demand technical glossary retains the codes by DR-05. |
 | `panels/time-history.js`, History financial ledger | Raw economy assortment disclosure including GAMEPLAY CALIBRATION | Plain statement about size, pruning and simulator price estimates. |
-| `map/minimap.js`, `dialogs/saves.js` | Aggregate “lanes” in the three-or-more-rack mini-map and load receipt, outside plan §8 | Residual generic wording under R19. These strings do not name a rack; the mini-map speaks Rack N. Neither appears on the two-rack starter. |
+| `map/minimap.js`, `dialogs/saves.js` (repair F1) | Aggregate “lanes” in the three-or-more-rack mini-map (title, `aria-label`, mode text “1 lane precision”), letters A–E in the mini-map pills, and “all N lanes” in the load receipt. Previously listed here as residual. | **Replaced:** “Woodland (N racks)”, “… (N racks; showing M); click or press Enter on a rack to switch”, “1 rack shown”, pills show the rack number of the C# display label, receipt “all N racks”. Both files are outside the plan §8 list; the repair brief named them as required F1 fixes. |
+| `map/renderer-svg.js` multi-lane `#map-subtitle` (repair F1) | Engine label `activeArea.label` (“Lane A · 2 racks visible · …”) in woodlands of three or more racks | `areaName(activeArea.areaId)`, the same display-label path as the two-rack subtitle: “Rack 1 · 2 racks visible · …”. |
+| `dialogs/woodland.js` new-woodland announcement and banner (repair F1) | Server `experimentBadge` “Forest maker — 0.64 ha, 5 lanes, …” | The header badge builder (`hooks.experimentBadgeText()`), which builds Forest Maker badges from the recipe with rack wording. The server badge is unchanged in the API. |
+| `dialogs/woodland.js` New Woodland preset list (repair F1) | Server preset titles “0.64 ha Sitka + edge broadleaves (5 lanes)” and “0.64 ha pure Sitka control (5 lanes)” | Display titles keyed by preset ID, with the rack count from the preset recipe: “… (5 racks)”. The other presets' titles have no lane wording and are shown as sent. The API title is unchanged. |
+| `dialogs/woodland.js` New Woodland preview disclosure (repair F1) | `ForestMakerBounds.Disclosure` “… USE ALL LANES; … STAY PER LANE …” | A display copy of that disclosure, word for word except “ALL RACKS” and “PER RACK”, shown on the Forest Maker preview path (the only path that renders it). Keyed by the preview path, never by matching server prose. The C# constant, manifest and API field are unchanged. |
+| `commands.js` Money Off confirmation `#economy-toggle-text` (repair F2) | “… with Economy disabled (financial history reads NOT RECORDED and Save v2 slots are available).” | “… with Economy disabled. This session will have no cash figures: cash, costs and timber income are not recorded. Save v2 slots are available.” The Money On direction had no forbidden token and is unchanged. History provenance values and the glossary are unchanged. |
 | Engine sources, API, tests and selectors | `Lane A/B`, `laneCount`, `lanes`, `data-lane-*`, model and provenance values, refusal strings and code fields | DR-05 exemption. Server refusal code and prose are retained where designed, including New Woodland refusals. The Skip-specific player copy is mapped because it is a player result, not a generic refusal display. |
 | Locked lesson copy, specifications and documentation | Author-supplied teaching phrases, technical labels and model context | Preserved as supplied. No new research claims or calibration. |
 
@@ -163,3 +168,70 @@ Existing test edits are limited to live strings in `tests/ui-smoke-multiarea.sh`
 **Not run.** Independent review (T-15), integration and roadmap v1.38 publication (integrator), owner playtest, Unity or 3D runs, Windows Player build, broader visual browser or screen-reader sweep, full 2D gate, `build/2d-gate/selftest.sh`, S0a asset identity, `js-reconstruct.mjs`, `tests/ui-smoke.sh`, the runtime of `tests/ui-smoke-multiarea.sh`, and the existing Phase 1 Time/History, Phase 2A, and other non-tutorial Edge drivers. The Part 1 verification diet names only the targeted browser suite and focused gates. Unrelated browser scenarios such as maximum-size payload saturation, the real-world inspection view and the larger woodland save receipt were outside the targeted matrix. No manual screen reader or physical display-size qualification was performed. Dashboard and Drive publication were not done in this writer lane.
 
 No protected file change, economy retune, failed frozen anchor, merge, or reviewer checklist tick occurred. There is no current blocking stop condition under the approved scope. The lesson pacing and spacing are owner-approved gameplay guidance.
+
+## Repair after independent review (2026-11-30)
+
+**Status: REPAIRED, NOT RE-REVIEWED.** This section answers `REVIEW-RESULT-PART1.md` (branch `review/multi-2d-tutorial-part1-v1` at `6027741`), which returned NEEDS CHANGES with four MAJOR findings. Nothing here is integrated or independently verified.
+
+| Item | Value |
+|---|---|
+| Repair writer | Claude Opus 5.5, single bounded repair writer |
+| Repair base | `3c7eb63ace737f88db7eda9d4893ddc77e4e4b94` (local branch `repair/tutorial-part1`, no tracking) |
+| Push target | `git push origin HEAD:refs/heads/feat/multi-2d-tutorial-part1-v1` after every commit; no amend, rebase, force-push or merge |
+| Toolchain | `~/.dotnet/dotnet` 8.0.134; Windows Node v26.13.1 (Edge driver, module graph); WSL Node v26.13.1 at `~/.local/share/vite-plus/bin/node` (smoke witness, `node --check`); Windows Edge |
+| Pinned Core reference | `.p0ref/SitkaLab.Core.dll` SHA-256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` (matches) |
+| Worktree | T3 Windows-mount worktree; git was driven from WSL with `GIT_DIR`/`GIT_WORK_TREE` set to the translated worktree gitdir. No git config was changed. |
+
+### Findings and fixes
+
+| Finding | Commit | Fix (file:line at the repair head) | Evidence |
+|---|---|---|---|
+| **F3** MAJOR: accepted `#disclosure` replaced by an invented sentence | `a0ebfb83` | `src/Ui/multi/main.js:197` restores the base `523e2e59` branches verbatim (`view.experiment.disclosure` / `MultiDisclosureStage4` / `MultiDisclosure`). In the unavailable branch only the lead sentence uses `READINGS_UNAVAILABLE`; the four statements are restored unchanged. Audit-table row added above. | Smoke J03, F2b and F2g pass. Group 4 wording scans pass with the restored text. |
+| **F4** MAJOR: `ui-smoke-multiarea.sh` 377/0 → 313/19 | `f2694320` | **Root cause of the J04–R3b/J99 cascade:** `tutorial/runner.js` called `Element.toggleAttribute`, which the smoke's DOM stand-in does not implement. The throw inside `tutorialAfterRender` aborted `renderAll()` and therefore `chooseTree()` before the competitor read (found by printing the witness's `pageErrors`: `TypeError: tab.toggleAttribute is not a function at renderLearnTab (runner.js:372)`). Fix: `runner.js:76` `setFlagAttribute` (set/remove), used at `:379` and `:488`. Same behaviour in a browser. Exact-text predicates updated to the candidate's own replacements, same element and strength: `tests/ui-smoke-multiarea.sh:1648` and `:1651` (F2b/F2c, "unavailable" → the full `READINGS_UNAVAILABLE` sentence), `:2268` (S2b, `RECORDED` pill → "Recorded at the time"; S2b had been hidden behind the cascade). | Smoke before **313/19** (reviewer; my reproduction 312/20, the extra M05 being Windows `node.exe` unable to open `/tmp` paths). After: **377 passed, 0 failed**, run twice (after F4 and on the final head). No assertion deleted, skipped or loosened. |
+| **F1** MAJOR: "Lane A" / "lanes" in woodlands of 3+ racks | `af6e01d4` | `map/renderer-svg.js:558` subtitle uses `areaName()`. `map/minimap.js:42,143,145` say racks, and `:102` pills show rack numbers. `dialogs/saves.js:203` "all N racks". `dialogs/woodland.js:345` announcement uses the header badge builder. `:16,27,234` preset titles keyed by preset ID. `:22,173` preview disclosure copy with RACKS / PER RACK only. `tests/map-first-lenses-ui/drive-map-first-lenses.mjs:512` exact-text `'1 lane'` → `'1 rack'`. Engine ids, labels, manifest, recipe hash, save bytes and API values are untouched; no C# file changed. | Group 4 5-rack scan passes at both viewports (see the new assertions below). |
+| **F2** MAJOR: `NOT RECORDED` in the Money Off dialog | `0f4972bc` | `commands.js:282`: plain wording, "This session will have no cash figures: cash, costs and timber income are not recorded." The Money On text had no forbidden token. | Group 4 scans both Money directions at both viewports. |
+| **F5** MINOR: multi-lane ruler drops all north labels | `1a8c84a0` (evidence only) | **Recorded as a known gap, not fixed.** The rack pills fill the north label row, and the multi-lane frame keeps only a 5.2 m top margin, so placing labels above the pills needs a map-frame layout change in every multi-lane view. That is not cheap or low-risk inside this repair. Group 2 now logs the axes without asserting (`drive-tutorial-part1.mjs:582`). | Both viewports: `{"xTicks":7,"xLabels":[],"zLabels":["0 m",…,"80 m"]}`. North ticks are drawn and west labels are present; north labels are absent. R15 stays half-met in the multi-lane view. |
+| Notes F7–F9 | `1a8c84a0` | F7: `main.js:700` Escape comment lists the spotlight as layer 3. F8: `tutorial/checks.js:62` `quoteShown` fails closed unless Money is On (no reachable change, because `woodlandIsStarter` already requires Money On). F9: `activeLessonId` kept, because resume and Pause depend on it; recorded as an accepted addition in `specs/multi-2d-tutorial-part1-v1/spec.md:296` (R06). | Groups 1 and 3 pass, including resume, Pause and the corrupt-storage cases. |
+
+### New Edge assertions (group 4, both viewports, +18 each)
+
+- A universal `/\blanes?\b/i` rule in every group 4 wording scan, with an empty allow-list (`drive-tutorial-part1.mjs:994,1012`). The old starter-only `Lane [AB]` clause is kept.
+- `auditFiveRacks` (`:1087`) runs on the 5-rack preset `fm-064-sitka-edge-broadleaves-v1`:
+  - preset titles say racks;
+  - the preview keeps the Forest Maker disclosure with rack wording;
+  - the announcement says "5 racks";
+  - the map subtitle names Rack 1 (outer rack) and Rack 3 (interior rack, reached through a mini-map click);
+  - the mini-map title, `aria-label` and pills `1`–`5` use racks;
+  - wording scans cover the map, Navigator, Work Plan, Details and Learn panes;
+  - a real save and load shows the receipt "all 5 racks restored".
+- `auditMoneyDialog` (`:1137`) checks the Money Off confirmation wording, scans it, confirms into a Money Off session, then checks and scans the Money On confirmation.
+- **Shown to catch the original defects.**
+  - With the five candidate product files from `3c7eb63` restored, group 4 at 1920×1080 failed 12 checks. The failures named "Lane A · 2 racks visible", "Woodland (5 lanes)", pills A–E, the "5 lanes" announcement, the "(5 lanes)" preset titles, the LANES disclosure, and the starter's "2 lanes" announcement, which the original scan had missed. Evidence: `%LOCALAPPDATA%\Temp\ccf-tutorial-part1-repair-mutation-old-product`.
+  - With only `commands.js` restored, 2 checks failed on `NOT RECORDED`. Evidence: `…-mutation-old-commands`.
+  - The files were restored to HEAD after each run.
+
+### Gates on the repair head
+
+| Gate | Result |
+|---|---|
+| Release builds (`--no-incremental`): solution, Phase1.Save.Tests, Ui, Core.Tests | each exit 0, 0 warnings, 0 errors |
+| Core | 360/360 passed, 0 failed (one run on the Windows-mount worktree with Linux `/tmp` scratch; the two Git/FIFO environment failures did not occur) |
+| Save | 99/99 passed, 0 failed, scratch removed |
+| Anchors | 7 (`776a68df…ce22d`) and 9 (`93e9abda…9251f`) present in Core stdout; 8 DLL SHA-256 matches. No C# or Core source changed in the repair, so source-pin anchors 1–6 are unchanged from the reviewed candidate. I did not re-run the G3 extractor. |
+| Module graph | `MODULE-GRAPH PASS: 26 modules, acyclic, all reachable from main.js, 1 module script tag` |
+| `node --check` on every JS/MJS changed since `523e2e59` | 27 checked, 0 failed; `bash -n` ok on both shell scripts |
+| `git diff --check 523e2e59..HEAD` | clean |
+| Protected paths since `523e2e59` | none; `wwwroot` tree `dabdbd7fa07cd01148af14464c45ceea02548378` |
+| `tests/ui-smoke-multiarea.sh` (Debug UI) | **377 passed, 0 failed** (base 377/0, candidate 313/19) |
+| Targeted Edge suite, `run-tutorial-part1-edge.sh`, groups 1–4 at both viewports | **OVERALL: PASS (436 passed, 0 failed)**. Per viewport: group 1 25/0, group 2 17/0, group 3 96/0, group 4 72/0 (was 54); 210/0 per viewport plus 16/16 server checks. The original 400 checks all still pass. Evidence: `%LOCALAPPDATA%\Temp\ccf-tutorial-part1-repair-20261130-final` |
+
+### File boundary note
+
+The repair touched `src/Ui/multi/map/minimap.js` and `src/Ui/multi/dialogs/saves.js`, which are not in the plan §8 list. The repair brief named both as required F1 fixes. `tests/map-first-lenses-ui/drive-map-first-lenses.mjs` changed only on an exact-text line (allowed by §8). Every other repair file is already in §8, except `specs/multi-2d-tutorial-part1-v1/spec.md` (the F9 record, which the repair brief allows).
+
+### Still open, not run
+
+- F5 north labels in the multi-lane renderer (known gap above).
+- R13 Tab order with and without the spotlight was not re-verified.
+- Outside-diet drivers not run, among them `drive-map-first-lenses.mjs` (one predicate edited), `drive-economy.mjs` and `drive-phase2b2b.mjs`. The last two assert History text containing `FinancialLedger` / `NOT RECORDED` that the original T-11 History wording change may affect. `tests/ui-smoke.sh`, `selftest.sh`, S0a and Unity were not run either.
+- Independent re-review (a new reviewer) and integration.
