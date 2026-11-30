@@ -205,6 +205,153 @@ async function fillBuilder(cdp, stocking = 1200, edgeTrees = 8) {
   await evaluate(cdp, setInput('cwb-mix-common-alder', 10));
 }
 
+// Repair Cycle 3, finding C: after a real HTTP 200 lane read, one reply at a time is corrupted in the page (keeping its
+// fence) and the normal Re-read button is clicked. The last good frame must stay byte-identical and the same objects,
+// the rendered map unchanged, the ordinary read-error alert shown and state.busy cleared, with no page error.
+const CORRUPT_INSTALL = `(() => {
+  if (window.__cwbFetchWrapped) return;
+  window.__cwbFetchWrapped = true;
+  window.__cwbCorrupt = null;
+  const original = window.fetch.bind(window);
+  // The server only switches to column tables under payload-budget pressure, so a small woodland's reply is plain.
+  // Re-encode the first lane's trees losslessly in the server's version-1 table format (explicit columns, string
+  // columns as $strings indexes) so the corruption below targets the real compact decoder.
+  const toTable = (body) => {
+    if (body.tablesCompacted === true) return true;
+    const areas = body.view && Array.isArray(body.view.areas) ? body.view.areas : [];
+    const area = areas.find((a) => a && Array.isArray(a.trees) && a.trees.length >= 8);
+    if (!area) return false;
+    const rows = area.trees;
+    const cols = [];
+    for (const row of rows) for (const key of Object.keys(row)) if (!cols.includes(key)) cols.push(key);
+    const strings = [];
+    const indexOf = (s) => { let i = strings.indexOf(s); if (i < 0) { i = strings.length; strings.push(s); } return i; };
+    const stringCols = cols.map((c, i) => (rows.every((r) => r[c] === undefined || typeof r[c] === 'string') ? i : -1)).filter((i) => i >= 0);
+    const data = cols.map((c, i) => rows.map((r) => (r[c] === undefined ? null : (stringCols.includes(i) ? indexOf(r[c]) : r[c]))));
+    area.trees = { $t: 1, $cols: cols, $n: rows.length, $s: stringCols, $data: data };
+    body.$strings = strings;
+    body.tablesCompacted = true;
+    return true;
+  };
+  const corrupt = (kind, body) => {
+    if (kind === 'unknown-version') {
+      body.view.areas = { $t: 2, $cols: ['areaId'], $n: 1, $data: [[0]] };
+      return 'view.areas replaced by a version-2 table';
+    }
+    const wasCompact = body.tablesCompacted === true;
+    if (!toTable(body)) return null;
+    const areas = body && body.view && Array.isArray(body.view.areas) ? body.view.areas : [];
+    const area = areas.find((a) => a && a.trees && typeof a.trees === 'object' && a.trees.$t === 1);
+    if (!area || !Array.isArray(body.$strings)) return null;
+    const table = area.trees;
+    if (kind === 'valid-table') {
+      return 'lane ' + area.areaId + ' trees as a valid version-1 table of ' + table.$n + ' rows' + (wasCompact ? ' (server-compacted)' : ' (re-encoded in page)');
+    }
+    if (kind === 'invalid-run') {
+      let c = table.$data.findIndex((column) => !Array.isArray(column));
+      if (c < 0) c = 0;
+      table.$data[c] = { x: [1, table.$n] };
+      return 'lane ' + area.areaId + ' trees column ' + table.$cols[c] + ' has an invalid run descriptor';
+    }
+    if (kind === 'nested-dictionary') {
+      table.$keys = Array.from({ length: table.$n }, (_, i) => i % body.$strings.length);
+      return 'lane ' + area.areaId + ' trees is a valid version-1 table that decodes to a dictionary of ' + table.$n + ' entries';
+    }
+    return null;
+  };
+  window.fetch = async (input, init) => {
+    const response = await original(input, init);
+    const target = typeof input === 'string' ? input : input.url;
+    if (!window.__cwbCorrupt || !target.includes('api/multi/stand?') || response.status !== 200) return response;
+    const body = await response.json();
+    window.__cwbCorruptApplied = corrupt(window.__cwbCorrupt, body);
+    window.__cwbCorruptCount = (window.__cwbCorruptCount || 0) + 1;
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+})()`;
+
+const FRAME_SNAPSHOT = `(async () => {
+  const s = window.__cwbStore || (window.__cwbStore = await import(new URL('multi/store.js', document.baseURI).href));
+  const st = s.state;
+  return { o: st.standOverview, v: st.view, sc: st.scenes, g: st.stage4, e: st.ecology,
+    json: JSON.stringify({ o: st.standOverview, v: st.view, sc: st.scenes, g: st.stage4, e: st.ecology, a: st.areaId }),
+    map: document.getElementById('map').innerHTML };
+})()`;
+
+// Positive control for the injection path: a valid reply re-encoded as a version-1 table is decoded and published.
+async function validTableControl(cdp) {
+  await evaluate(cdp, CORRUPT_INSTALL);
+  await evaluate(cdp, `(async () => { window.__cwbBefore = await ${FRAME_SNAPSHOT}; window.__cwbCorruptApplied = null;
+    window.__cwbCorruptCount = 0; window.__cwbErrorsBefore = window.__ccfErrors.length; window.__cwbCorrupt = 'valid-table'; })()`);
+  await click(cdp, '#reread');
+  let settled = true;
+  try {
+    await waitFor(cdp, `window.__cwbCorruptCount > 0 && window.__cwbStore.state.busy === false &&
+      window.__cwbStore.state.view !== window.__cwbBefore.v`, 'valid table frame published', 10000);
+  } catch { settled = false; }
+  await evaluate(cdp, `window.__cwbCorrupt = null`);
+  const r = await evaluate(cdp, `(() => { const st = window.__cwbStore.state; const b = window.__cwbBefore;
+    const sameTrees = JSON.stringify(st.view.areas.map((a) => a.trees.length)) === JSON.stringify(b.v.areas.map((a) => a.trees.length));
+    return { applied: window.__cwbCorruptApplied, busy: st.busy, sameTrees,
+      alert: document.getElementById('alert').textContent.includes('did not answer the read'),
+      newErrors: window.__ccfErrors.slice(window.__cwbErrorsBefore) }; })()`);
+  log('CONTROL valid-table ' + JSON.stringify({ settled, ...r }));
+  check(settled && Boolean(r.applied) && r.sameTrees && r.busy === false && !r.alert && r.newErrors.length === 0,
+    'a valid reply in the version-1 table format is decoded and published normally (' + (r.applied || 'not applied') + ')');
+}
+
+async function corruptReplyControl(cdp, kind, title) {
+  await evaluate(cdp, CORRUPT_INSTALL);
+  await evaluate(cdp, `(async () => { window.__cwbBefore = await ${FRAME_SNAPSHOT}; window.__cwbCorruptApplied = null;
+    window.__cwbCorruptCount = 0; window.__cwbErrorsBefore = window.__ccfErrors.length; window.__cwbCorrupt = ${JSON.stringify(kind)}; })()`);
+  await click(cdp, '#reread');
+  let settled = true;
+  try {
+    await waitFor(cdp, `window.__cwbCorruptCount > 0 && window.__cwbStore.state.busy === false &&
+      document.getElementById('alert').textContent.includes('did not answer the read')`, 'read-error alert after ' + kind, 10000);
+  } catch { settled = false; }
+  await evaluate(cdp, `window.__cwbCorrupt = null`);
+  const r = await evaluate(cdp, `(async () => {
+    const b = window.__cwbBefore; const a = await ${FRAME_SNAPSHOT}; const st = window.__cwbStore.state;
+    return { applied: window.__cwbCorruptApplied, sameObjects: a.o === b.o && a.v === b.v && a.sc === b.sc && a.g === b.g && a.e === b.e,
+      sameBytes: a.json === b.json, sameMap: a.map === b.map, busy: st.busy,
+      alert: document.getElementById('alert').classList.contains('shown') &&
+        document.getElementById('alert').textContent.includes('did not answer the read'),
+      newErrors: window.__ccfErrors.slice(window.__cwbErrorsBefore) };
+  })()`);
+  log('CORRUPT ' + kind + ' ' + JSON.stringify({ settled, ...r }));
+  check(settled && Boolean(r.applied) && r.sameObjects && r.sameBytes && r.sameMap && r.busy === false && r.alert &&
+    r.newErrors.length === 0, title + ' (' + (r.applied || 'corruption not applied') + ')');
+  // A clean Re-read restores the normal page before the next control.
+  await click(cdp, '#reread');
+  await waitFor(cdp, `window.__cwbStore.state.busy === false &&
+    !document.getElementById('alert').textContent.includes('did not answer the read')`, 'clean re-read after ' + kind, 15000);
+}
+
+// CDP-level console, runtime and network tally. Deliberate builder-preview validation refusals (HTTP 409 from
+// api/multi/woodland/preview) are expected and counted separately; Chrome's matching "Failed to load resource" network
+// log lines are covered by the network tally.
+function errorTally(cdp, pageErrors) {
+  const unexpected = [];
+  let expected409 = 0;
+  for (const e of cdp.events) {
+    if (e.method === 'Runtime.exceptionThrown') unexpected.push('exception: ' + (e.params.exceptionDetails.exception?.description || e.params.exceptionDetails.text));
+    else if (e.method === 'Runtime.consoleAPICalled' && (e.params.type === 'error' || e.params.type === 'assert')) {
+      unexpected.push('console.' + e.params.type + ': ' + e.params.args.map((x) => x.value ?? x.description).join(' '));
+    } else if (e.method === 'Log.entryAdded' && e.params.entry.level === 'error' && e.params.entry.source !== 'network') {
+      unexpected.push('log: ' + e.params.entry.text);
+    } else if (e.method === 'Network.responseReceived' && e.params.response.status >= 400) {
+      const r = e.params.response;
+      if (r.status === 409 && r.url.includes('api/multi/woodland/preview')) expected409++;
+      else unexpected.push('HTTP ' + r.status + ' ' + r.url.replace(/\/s\/[0-9a-f]{64}\//, '/s/<capability>/'));
+    } else if (e.method === 'Network.loadingFailed' && !e.params.canceled) {
+      unexpected.push('network failure: ' + e.params.errorText);
+    }
+  }
+  for (const p of pageErrors || []) unexpected.push(p);
+  return { unexpected, expected409 };
+}
+
 async function main() {
   if (!url) throw new Error('missing --url');
   const { cdp, child, profile } = await launch();
@@ -212,7 +359,14 @@ async function main() {
     await setViewport(cdp, width, height);
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
-    await cdp.send('Page.navigate', { url: url + (mode === 'restart-load' ? '' : '') });
+    await cdp.send('Log.enable');
+    await cdp.send('Network.enable');
+    // A Windows browser reaching a WSL loopback server can be refused for a moment after the port opens: retry.
+    for (let attempt = 0; attempt < 10; attempt++) {
+      await cdp.send('Page.navigate', { url });
+      try { await waitFor(cdp, `document.getElementById('woodland-open')`, 'page shell', 4000); break; } catch { /* retry */ }
+    }
+    cdp.events.length = 0;
     await waitFor(cdp, `document.getElementById('woodland-open') && !document.getElementById('woodland-open').disabled &&
       document.getElementById('experiment-badge') && document.getElementById('experiment-badge').textContent !== 'Loading experiment…' &&
       document.getElementById('map').childElementCount > 0`,
@@ -245,6 +399,7 @@ async function main() {
         'V3 reload restores five lanes and every 2.5 m cell list');
       check(v.areas.some(a => a.polygon.length > 4), 'V3 reload keeps at least one non-rectangular clipped lane');
       await shot(cdp, 'reloaded-custom');
+      reportErrors(cdp, await evaluate(cdp, 'window.__ccfErrors'));
       return;
     }
 
@@ -332,10 +487,32 @@ async function main() {
     check(saveStatus.startsWith('Saved') || saveStatus.includes('Saved and durably'),
       'the custom woodland is saved to a named slot');
     await shot(cdp, 'saved-custom');
+    await evaluate(cdp, `document.getElementById('saves-dialog').open && document.getElementById('saves-dialog').close()`);
+
+    // Finding C controls on the live five-lane custom woodland (a three-lane read at this width).
+    await validTableControl(cdp);
+    await corruptReplyControl(cdp, 'invalid-run', 'a corrupt run descriptor keeps the last good frame, shows the ordinary read error and clears busy');
+    await corruptReplyControl(cdp, 'unknown-version', 'an unknown table version keeps the last good frame, shows the ordinary read error and clears busy');
+    await corruptReplyControl(cdp, 'nested-dictionary', 'trees decoded as a dictionary keeps the last good frame, shows the ordinary read error and clears busy');
+    await shot(cdp, 'after-corrupt-controls');
+    reportErrors(cdp, await evaluate(cdp, 'window.__ccfErrors'));
   } finally {
     cdp.close();
-    try { child.kill('SIGKILL'); } catch { /* ignore */ }
+    // SIGTERM first so a launcher wrapper (EDGE=<relay script>) can stop its own Edge and delete its profile.
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = new Promise((resolve) => child.once('exit', resolve));
+      try { child.kill('SIGTERM'); } catch { /* ignore */ }
+      await Promise.race([exited, sleep(30000)]);
+      if (child.exitCode === null && child.signalCode === null) { try { child.kill('SIGKILL'); } catch { /* ignore */ } }
+    }
   }
+}
+
+function reportErrors(cdp, pageErrors) {
+  const { unexpected, expected409 } = errorTally(cdp, pageErrors);
+  log('ERRORS expected preview HTTP 409: ' + expected409 + '; unexpected: ' + unexpected.length);
+  for (const line of unexpected) log('  UNEXPECTED ' + line);
+  check(unexpected.length === 0, 'zero unexpected console, runtime or network errors (' + expected409 + ' expected preview HTTP 409 counted separately)');
 }
 
 main().then(() => {

@@ -13,15 +13,33 @@ fixture="$p1_root/fixtures/derived/p1d-30m-sitka-adult-v1.sitkap1fx.json"
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 evidence="${1:-/mnt/c/Users/$USER/AppData/Local/Temp/ccf-custom-woodland-edge-$stamp}"
 
+# NODE=<Linux node> runs the driver under Linux node instead of Windows node; it then needs EDGE=<launcher> that accepts
+# Chromium flags and exposes the CDP port on Linux 127.0.0.1 (for example an out-of-repo relay to Windows Edge).
+# CWB_VIEWPORTS limits the viewports, e.g. CWB_VIEWPORTS="1920 1080 vp1920" for a targeted 1920x1080 run.
+linux_node="${NODE:-}"
+viewports="${CWB_VIEWPORTS:-1920 1080 vp1920;1280 720 vp1280}"
+
 [[ -x "$dotnet_bin" ]] || { echo "STOP: $dotnet_bin is not executable (set DOTNET)" >&2; exit 2; }
-[[ -x "$node_win" ]] || { echo "STOP: Windows node not found at $node_win (set NODE_WIN)" >&2; exit 2; }
+if [[ -n "$linux_node" ]]; then
+  [[ -x "$linux_node" ]] || { echo "STOP: NODE=$linux_node is not executable" >&2; exit 2; }
+  [[ -n "${EDGE:-}" ]] || { echo "STOP: NODE needs EDGE=<launcher> for a Linux-side CDP port" >&2; exit 2; }
+else
+  [[ -x "$node_win" ]] || { echo "STOP: Windows node not found at $node_win (set NODE_WIN)" >&2; exit 2; }
+fi
 [[ -f "$ui_dll" ]] || { echo "STOP: build first: $dotnet_bin build $p1_root/src/Ui/SitkaP1.Ui.csproj" >&2; exit 2; }
 [[ -f "$fixture" ]] || { echo "STOP: fixture missing" >&2; exit 2; }
 
 mkdir -p -- "$evidence"
 case "$(cd "$evidence" && pwd -P)/" in "$repo"/*) echo "STOP: evidence dir is inside repository" >&2; exit 2 ;; esac
-evidence_win="$(wslpath -w "$evidence")"
-driver_win="$(wslpath -w "$p1_root/tests/custom-woodland-ui/drive-custom.mjs")"
+if [[ -n "$linux_node" ]]; then
+  node_run="$linux_node"
+  evidence_win="$evidence"
+  driver_win="$p1_root/tests/custom-woodland-ui/drive-custom.mjs"
+else
+  node_run="$node_win"
+  evidence_win="$(wslpath -w "$evidence")"
+  driver_win="$(wslpath -w "$p1_root/tests/custom-woodland-ui/drive-custom.mjs")"
+fi
 log="$evidence/run.log"
 : > "$log"
 say() { echo "$*" | tee -a "$log"; }
@@ -75,7 +93,7 @@ stop_server() {
 drive() {
   local mode="$1" tag="$2" w="$3" h="$4"
   say "DRIVE $tag ($mode, ${w}x${h})"
-  "$node_win" "$driver_win" --mode "$mode" --tag "$tag" --width "$w" --height "$h" \
+  "$node_run" "$driver_win" --mode "$mode" --tag "$tag" --width "$w" --height "$h" \
     --url "${server_url%/}/multi" --out "$evidence_win" 2>&1 \
     | sed -E 's#/s/[0-9a-f]{64}/#/s/<capability>/#g' | tee -a "$log"
   return "${PIPESTATUS[0]}"
@@ -88,7 +106,8 @@ else
   say "PASS D020 woodland.js contains zero hardcoded forestry bounds or stem calculations"
 fi
 
-for spec in "1920 1080 vp1920" "1280 720 vp1280"; do
+IFS=';' read -r -a viewport_specs <<< "$viewports"
+for spec in "${viewport_specs[@]}"; do
   set -- $spec
   w="$1"; h="$2"; tag="$3"
   xdg="$scratch/xdg-$tag"
