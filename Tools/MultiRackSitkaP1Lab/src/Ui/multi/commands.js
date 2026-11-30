@@ -279,7 +279,7 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
     byId('economy-toggle-title').textContent = targetEnabled ? 'Turn Money On (fresh Year-0 session)' : 'Turn Money Off (fresh Year-0 session)';
     byId('economy-toggle-text').textContent = targetEnabled
       ? 'Money is a launch-time opt-in. Starting with Money On opens a fresh Year-0 session of this stand with the engine\'s opening cash balance and annual landowner hour allowance.'
-      : 'Turning Money Off opens a fresh Year-0 session of this stand with Economy disabled (financial history reads NOT RECORDED and Save v2 slots are available).';
+      : 'Turning Money Off opens a fresh Year-0 session of this stand with Economy disabled. This session will have no cash figures: cash, costs and timber income are not recorded. Save v2 slots are available.';
     const warn = byId('economy-toggle-warning');
     warn.hidden = !dirty;
     warn.textContent = dirty
