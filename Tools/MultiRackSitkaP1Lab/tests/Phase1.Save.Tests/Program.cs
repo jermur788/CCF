@@ -863,6 +863,7 @@ StandingDeadwoodTests.Register(NewSlotDir);
 SenescenceSaveTests.Register();
 // ------------------------------------------------------------------ Custom woodland builder Part 2, Repair Cycle 1 (deer preset)
 CustomWoodlandSaveTests.Register(NewSlotDir);
+CustomWoodlandRepair2SaveTests.Register(NewSlotDir);
 
 int exit;
 try
