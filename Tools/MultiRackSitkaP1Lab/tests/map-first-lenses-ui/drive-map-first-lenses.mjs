@@ -509,7 +509,7 @@ async function runMainPhase(cdp) {
     modeText: document.querySelector('.minimap-mode')?.textContent.trim() || '',
     pressed: document.getElementById('lane-mode-toggle').getAttribute('aria-pressed'),
   })`);
-  check(oneLaneSync.rangeFrame === 'MA-C' && oneLaneSync.modeText.includes('1 lane') && oneLaneSync.pressed === 'true',
+  check(oneLaneSync.rangeFrame === 'MA-C' && oneLaneSync.modeText.includes('1 rack') && oneLaneSync.pressed === 'true',
     `MLUI-03 1-lane precision toggle (M) isolates MA-C and syncs mini-map (${JSON.stringify(oneLaneSync)})`);
   await click(cdp, '#lane-mode-toggle');
   await waitFor(cdp, `Array.from(document.querySelectorAll('[data-lane-border]')).map((n) => n.getAttribute('data-lane-border')).join(',') === ${JSON.stringify(expectedInterior)}`,

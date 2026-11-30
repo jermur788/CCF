@@ -10,6 +10,25 @@ let previewTimer = 0;
 let previewSeq = 0;
 let pendingCreate = null;
 
+// Rack terminology (TUT-P1-R19, DR-05). The server keeps its own strings unchanged in the API; the dialog displays these
+// instead, keyed by preset ID or by the preview path, never by matching server prose.
+// Two preset titles from api/multi/woodland/options end "(5 lanes)"; the rack count shown is the preset recipe's laneCount.
+const RACK_PRESET_TITLES = Object.freeze({
+  'fm-064-sitka-edge-broadleaves-v1': '0.64 ha Sitka + edge broadleaves',
+  'fm-064-pure-sitka-v1': '0.64 ha pure Sitka control',
+});
+// Every Forest Maker preview carries ForestMakerBounds.Disclosure (ForestMakerRecipe.cs). This is that statement word for
+// word, except that "LANES" and "PER LANE" read "RACKS" and "PER RACK".
+const FOREST_MAKER_DISCLOSURE =
+  'SYNTHETIC FOREST-MAKER STAND. NOT A SURVEYED IRISH FOREST. SITE UNKNOWN. STARTING SIZES ARE TRANSFERRED/CALIBRATED ' +
+  'GAMEPLAY VALUES, NOT A YIELD TABLE. CONNECTED WOODLAND: GROWTH, CROWNS AND SEED RAIN USE ALL RACKS; DENSITY MORTALITY, ' +
+  'WORK PLANS AND SUMMARIES STAY PER RACK. NOT UNITY NUMERICAL OR GEOMETRY PARITY.';
+
+function presetTitle(preset) {
+  const base = RACK_PRESET_TITLES[preset.presetId];
+  return base && preset.recipe ? base + ' (' + preset.recipe.laneCount + ' racks)' : preset.title;
+}
+
 function setWoodlandStatus(text, kind) {
   const box = byId('woodland-status');
   if (!box) return;
@@ -151,7 +170,7 @@ function renderPreviewBox(preview, refusal, builtIn) {
         ? ' · ' + preview.birchStems + ' Downy birch and ' + preview.alderStems + ' Common alder' : '')) : null,
     el('p', { class: 'small-note mono' }, 'ID: ' + preview.experimentId),
     el('p', { class: 'small-note' }, laneBits.join(' · ')),
-    el('p', { class: 'small-note' }, preview.disclosure));
+    el('p', { class: 'small-note' }, FOREST_MAKER_DISCLOSURE));
 }
 
 export async function requestWoodlandPreview() {
@@ -212,7 +231,7 @@ function populateOptionsUi(opts) {
   };
 
   for (const preset of (opts.presets || [])) {
-    addRadio('preset:' + preset.presetId, preset.title,
+    addRadio('preset:' + preset.presetId, presetTitle(preset),
       preset.totalStems + ' stems · ' + preset.cellCount + ' cells · ' + preset.experimentId,
       preset.presetId === 'fm-064-sitka-edge-broadleaves-v1');
   }
@@ -321,7 +340,9 @@ async function submitNewWoodland(confirmDiscardUnsaved) {
     } else {
       applyPayload(outcome.payload, false);
     }
-    announce('Started new woodland: ' + (outcome.payload.experimentBadge || state.experimentBadge || state.view.experiment.experimentId) + '.');
+    // The same badge the header shows: for Forest Maker woodlands main.js builds it from the recipe with rack wording,
+    // because the server badge says "lanes" (an API value that stays unchanged).
+    announce('Started new woodland: ' + (hooks.experimentBadgeText() || state.view.experiment.experimentId) + '.');
     hooks.refreshReviewPreview();
     if (state.historyOpen) hooks.loadHistoryIndex(null, false);
     if (byId('side').getAttribute('data-pane') === 'details') hooks.refreshStructure();

@@ -200,7 +200,7 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
       }
       const info = outcome.payload.restored;
       const draft = info && info.draftOrderCount > 0 ? fill(label('MultiSavesPendingDraft'), { n: info.draftOrderCount }) : null;
-      const areaScopeText = isMultiLaneStand() ? ('all ' + allAreas().length + ' lanes') : 'both areas';
+      const areaScopeText = isMultiLaneStand() ? ('all ' + allAreas().length + ' racks') : 'both areas';
       clearAlert();
       showAlert([
         el('p', { class: 'alert-title' }, 'Loaded "' + slot + '"'),

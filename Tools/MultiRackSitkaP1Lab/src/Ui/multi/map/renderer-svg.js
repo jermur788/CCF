@@ -555,7 +555,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const visNames = visAreas.map((a) => areaName(a.areaId)).join(', ');
     byId('map-desc').textContent = 'North-up map showing ' + visNames + ' (active: ' + areaName(activeArea.areaId) + '). ' +
       'Ecological year ' + state.view.source.ecologicalYear + '. Open grassland outside perimeter.';
-    byId('map-subtitle').textContent = activeArea.label + ' · ' + (visAreas.length > 1 ? visAreas.length + ' racks visible' : '1 rack') +
+    byId('map-subtitle').textContent = areaName(activeArea.areaId) + ' · ' + (visAreas.length > 1 ? visAreas.length + ' racks visible' : '1 rack') +
       ' · ' + fixed(activeArea.areaHa, 4) + ' ha';
     byId('map-note').textContent = visNames + ' · ' + (state.zoom === 1 ? 'Fit visible racks' :
       fixed(state.zoom, 2) + '× Fit · view ' + fixed(box.uw, 1) + ' × ' + fixed(box.uh, 1) + ' m');

@@ -984,6 +984,8 @@ async function group3(cdp, audit) {
 
 const WORDING_RULE = /\b(?:gameplay calibration|engine read[ -]?out|Hegyi(?: competition(?: index)?| CI)|(?:not (?:calibrated )?PAR)|Part 2 (?:feature )?slots?|(?:Storm|Adult|Crown|Mortality|Regeneration)Model\s+[0-9]|model(?:s:?| tuple)\s+[0-9](?:\/[0-9])+|unity-k10a10(?:-decoupled-v1)?|WorkPlanOpen|StandCannotAdvance|ReachedReviewYear|InvalidTargetYear|CancelledBetweenYears|AnnualStepRefused)\b/i;
 const RAW_PROVENANCE = /\b(?:RECORDED|CURRENT|DERIVED|RECONSTRUCTED|SESSION-ONLY|NOT RECORDED)\b/;
+// R19 (repair F1/F6): no live "lane"/"lanes" wording in any scanned stage, at any woodland size. Allow-list: none.
+const LANE_WORD = /\blanes?\b/i;
 
 async function auditText(cdp, stage, isStarter) {
   const values = await evaluate(cdp, `(() => {
@@ -1001,7 +1003,7 @@ async function auditText(cdp, stage, isStarter) {
     return rows;
   })()`);
   const forbidden = values.filter(([, word]) => WORDING_RULE.test(word) || RAW_PROVENANCE.test(word) ||
-    (isStarter && /\bLane [AB]\b/.test(word)));
+    (isStarter && /\bLane [AB]\b/.test(word)) || LANE_WORD.test(word));
   check(forbidden.length === 0, 'R23 clean text, title, aria-label and SVG wording in ' + stage, forbidden);
   if (forbidden.length) log('WORDING ' + JSON.stringify({ stage, forbidden }));
 }
@@ -1073,6 +1075,81 @@ async function auditWoodland(cdp, stage, starter) {
   check(expected.every((id) => opened.has(id)), 'R23 each available explanation opened in ' + stage, [...opened]);
 }
 
+// Repair F1/F6 (R19): a 5-rack Forest Maker woodland. Every surface that names racks says "Rack N"/"racks": the New
+// Woodland preset titles and preview, the map subtitle on an outer and an interior rack, the mini-map, the announcement
+// banner, the panes and the Saved-games load receipt.
+async function auditFiveRacks(cdp) {
+  await click(cdp, '#woodland-open');
+  await waitFor(cdp, "document.getElementById('woodland-dialog').open && document.querySelector('input[name=woodland-choice]:checked')", 'woodland options');
+  await click(cdp, 'input[name="woodland-choice"][value="preset:fm-064-sitka-edge-broadleaves-v1"]');
+  await waitFor(cdp, "document.querySelector('#woodland-preview .woodland-preview-title')?.textContent.includes('5 racks')", '5-rack preset preview');
+  const presetTitles = await evaluate(cdp, `[...document.querySelectorAll('#woodland-choices .woodland-choice strong')].map((n) => n.textContent)`);
+  check(presetTitles.includes('0.64 ha Sitka + edge broadleaves (5 racks)') && presetTitles.includes('0.64 ha pure Sitka control (5 racks)') &&
+    !presetTitles.some((t) => LANE_WORD.test(t)), 'R19 New Woodland preset titles say racks', presetTitles);
+  const preview = await textOf(cdp, '#woodland-preview');
+  check(preview.includes('USE ALL RACKS') && preview.includes('STAY PER RACK') && preview.includes('NOT A SURVEYED IRISH FOREST') &&
+    !LANE_WORD.test(preview), 'R19 5-rack preview keeps the Forest Maker disclosure with rack wording', preview);
+  await auditText(cdp, 'New Woodland 5-rack preset', false);
+  await click(cdp, '#woodland-create');
+  if (await visible(cdp, '#woodland-confirm-discard')) await click(cdp, '#woodland-confirm-discard');
+  await waitIdle(cdp);
+  await waitFor(cdp, `document.querySelectorAll('#lane-borders [data-lane-border]').length >= 2`, 'multi-lane map', 30000);
+  await waitFor(cdp, "(document.getElementById('announce').textContent || '').startsWith('Started new woodland')", 'new-woodland announcement');
+  const announced = await textOf(cdp, '#announce');
+  check(announced.includes('5 racks') && !LANE_WORD.test(announced), 'R19 new-woodland announcement says racks', announced);
+  const subtitle1 = await textOf(cdp, '#map-subtitle');
+  check(/^Rack 1 · [0-9] racks visible · /.test(subtitle1), 'R19 5-rack map subtitle names Rack 1 (outer rack)', subtitle1);
+  const mini = await evaluate(cdp, `({ title: document.querySelector('.minimap-title')?.textContent || '',
+    aria: document.querySelector('.minimap-svg')?.getAttribute('aria-label') || '',
+    pills: [...document.querySelectorAll('.minimap-label')].map((n) => n.textContent) })`);
+  check(mini.title === 'Woodland (5 racks)' && mini.aria.startsWith('Whole woodland mini-map (5 racks; showing ') &&
+    JSON.stringify(mini.pills) === '["1","2","3","4","5"]', 'R19 mini-map title, label and pills use racks', mini);
+  const third = (await viewOf(cdp)).view.areas[2].areaId;
+  await click(cdp, `[data-minimap-lane=${S(third)}]`);
+  await waitFor(cdp, `(document.getElementById('map-subtitle').textContent || '').startsWith('Rack 3 · ')`, 'Rack 3 subtitle', 30000);
+  const subtitle3 = await textOf(cdp, '#map-subtitle');
+  check(/^Rack 3 · [0-9] racks visible · /.test(subtitle3), 'R19 5-rack map subtitle names Rack 3 (interior rack)', subtitle3);
+  await auditText(cdp, '5-rack woodland map', false);
+  for (const pane of ['navigator', 'plan', 'details', 'learn']) {
+    await click(cdp, '[data-pane-button=' + S(pane) + ']');
+    await auditText(cdp, '5-rack woodland ' + pane + ' pane', false);
+  }
+  const slot = 'repair-five-racks';
+  await click(cdp, '#saves-open');
+  await typeInto(cdp, '#save-slot', slot);
+  await click(cdp, '#save-do');
+  await waitFor(cdp, `document.querySelector('[data-load="${slot}"]')`, '5-rack save row');
+  await click(cdp, '[data-load=' + S(slot) + ']');
+  await click(cdp, '#load-do');
+  await waitFor(cdp, "!document.getElementById('saves-dialog').open && document.getElementById('alert').textContent.includes('Loaded')", '5-rack woodland loaded', 30000);
+  const receipt = await textOf(cdp, '#alert');
+  check(receipt.includes('all 5 racks restored') && !LANE_WORD.test(receipt), 'R19 Saved-games load receipt says racks', receipt);
+  await auditText(cdp, '5-rack load receipt', false);
+}
+
+// Repair F2 (R23): both directions of the Money confirmation dialog show plain wording, with no provenance token.
+async function auditMoneyDialog(cdp) {
+  const readDialog = () => evaluate(cdp, `['economy-toggle-title', 'economy-toggle-text', 'economy-toggle-warning', 'economy-toggle-note', 'economy-toggle-confirm']
+    .map((id) => document.getElementById(id).textContent).join(' | ')`);
+  await waitFor(cdp, "document.getElementById('economy-toggle-label').textContent.trim() === 'Money: On'", 'Money On before the toggle');
+  await click(cdp, '#economy-toggle');
+  await waitFor(cdp, "document.getElementById('economy-toggle-dialog').open", 'Money Off confirmation');
+  const offText = await readDialog();
+  check(offText.includes('This session will have no cash figures: cash, costs and timber income are not recorded.') &&
+    !RAW_PROVENANCE.test(offText) && !WORDING_RULE.test(offText), 'R23 Money Off confirmation uses plain wording', offText);
+  await auditText(cdp, 'Money Off confirmation', false);
+  await click(cdp, '#economy-toggle-confirm');
+  await waitFor(cdp, "!document.documentElement.classList.contains('busy') && !document.getElementById('economy-toggle-dialog').open && document.getElementById('economy-toggle-label').textContent.trim() === 'Money: Off'", 'Money Off session', 30000);
+  await click(cdp, '#economy-toggle');
+  await waitFor(cdp, "document.getElementById('economy-toggle-dialog').open", 'Money On confirmation');
+  const onText = await readDialog();
+  check(onText.includes('Turn Money On') && !RAW_PROVENANCE.test(onText) && !WORDING_RULE.test(onText),
+    'R23 Money On confirmation uses plain wording', onText);
+  await auditText(cdp, 'Money On confirmation', false);
+  await click(cdp, '#economy-toggle-cancel');
+  await waitFor(cdp, "!document.getElementById('economy-toggle-dialog').open", 'Money dialog closed');
+}
+
 async function group4(cdp, audit) {
   await waitFor(cdp, "document.getElementById('tutorial-opening').open", 'opening modal');
   await auditText(cdp, 'opening choices', false);
@@ -1110,6 +1187,9 @@ async function group4(cdp, audit) {
   await auditExplanations(cdp, teaching, 'Crop step', true);
   check(teaching.has('crop-tree'), 'R23 Crop Tree explanation opened from Learn', [...teaching]);
   await shot(cdp, 'wording-reviewed');
+  await auditFiveRacks(cdp);
+  await shot(cdp, 'wording-five-racks');
+  await auditMoneyDialog(cdp);
   audit.collect();
   check(audit.consoleIssues.length === 0 && audit.badNetwork.length === 0, 'no console errors or failed requests', [audit.consoleIssues, audit.badNetwork]);
 }
