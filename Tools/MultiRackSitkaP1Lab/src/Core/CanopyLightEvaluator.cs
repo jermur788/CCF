@@ -12,7 +12,14 @@ namespace SitkaP1.Core;
 public sealed record CanopyVertex(double XM, double ZM);
 
 /// <summary>One area to evaluate: its strictly convex counter-clockwise polygon, engine hectares and its own trees (any state).</summary>
-public sealed record CanopyArea(string AreaId, IReadOnlyList<CanopyVertex> Polygon, float AreaHa, IReadOnlyList<AnnualTree> Trees);
+public sealed record CanopyArea(string AreaId, IReadOnlyList<CanopyVertex> Polygon, float AreaHa, IReadOnlyList<AnnualTree> Trees)
+{
+    /// <summary>
+    /// The stand origin, when the caller knows it: true for a custom-builder lane (its simple-lane marker is then required),
+    /// false for a legacy stand (always the exact original convex rules), null when unknown (the marker alone decides).
+    /// </summary>
+    public bool? CustomLane { get; init; }
+}
 
 /// <summary>Version identity, units and honesty text of every canopy/light read-out.</summary>
 public sealed record LightModelMetadata(
@@ -120,6 +127,7 @@ public static class CanopyLightEvaluator
     {
         RequireSupportedGrid(lightCellM);
         if (areas is null || areas.Count == 0) throw new P1Refusal("CanopyAreasRequired", "at least one area is required");
+        areas = ForOrigin(areas);
         var owner = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var area in areas)
         {
@@ -138,6 +146,7 @@ public static class CanopyLightEvaluator
         RequireSupportedGrid(lightCellM);
         CrownModel.RequireKnown(crownModel);
         if (areas is null || areas.Count == 0) throw new P1Refusal("CanopyAreasRequired", "at least one area is required");
+        areas = ForOrigin(areas);
 
         var owner = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var area in areas)
@@ -484,6 +493,15 @@ public static class CanopyLightEvaluator
     }
 
     // ------------------------------------------------------------------------------------------------ geometry (metres)
+
+    // Checks each lane against its known stand origin before any validation or containment, so a custom lane that lost its
+    // marker is refused rather than treated as legacy, and a legacy stand always keeps the exact original half-plane rule.
+    private static IReadOnlyList<CanopyArea> ForOrigin(IReadOnlyList<CanopyArea> areas)
+    {
+        if (areas.All(area => area?.CustomLane is null)) return areas;
+        return Array.AsReadOnly(areas.Select(area => area.CustomLane is null ? area
+            : area with { Polygon = SimpleLanePolygon.ForOrigin(area.Polygon, area.CustomLane, area.AreaId) }).ToArray());
+    }
 
     private static void RequireConvexCounterClockwise(IReadOnlyList<CanopyVertex> polygon, string areaId)
     {

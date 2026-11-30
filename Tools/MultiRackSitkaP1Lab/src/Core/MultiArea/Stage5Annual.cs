@@ -2,7 +2,14 @@ namespace SitkaP1.Core;
 
 /// <summary>One area's input to a Stage 5 step: identity, polygon, simulation seed and its roster after the adult step.</summary>
 internal sealed record Stage5AreaInput(string AreaId, int SimulationSeed, IReadOnlyList<MultiAreaVertex> Polygon, float AreaHa,
-    IReadOnlyList<AnnualTree> Trees);
+    IReadOnlyList<AnnualTree> Trees)
+{
+    /// <summary>
+    /// The stand origin from the woodland that built this input: true for a custom-builder lane (marker required), false for
+    /// a legacy stand (exact original convex rules), null when unknown (the marker alone decides).
+    /// </summary>
+    public bool? CustomLane { get; init; }
+}
 
 /// <summary>The outcome of one Stage 5 year: the next state, the new adults per area and the year's account.</summary>
 internal sealed record Stage5AnnualResult(MultiAreaStage5State Next,
@@ -221,7 +228,7 @@ internal static class Stage5Annual
             if (!existingIds.Add(treeId))
                 throw new P1Refusal("Stage5TreeIdNotUnique", "a promoted tree ID already exists: " + treeId);
             var (x, z, fallback) = Stage5Promotion.Place(input.Polygon, cell.CentreXM, cell.CentreZM, cellM, input.AreaId,
-                cell.Column, cell.Row, yearAfter, input.SimulationSeed);
+                cell.Column, cell.Row, yearAfter, input.SimulationSeed, input.CustomLane);
             var (tree, ci) = Stage5Promotion.NewAdult(treeId, x, z, yearAfter, band.EstablishYear, band.Height, woodland);
             // The winning band's abundance is exported to exactly one tree and the band is removed (Unity, not a stem count).
             bands.Remove(band);
@@ -276,7 +283,7 @@ internal static class Stage5Annual
         double gridCellM)
     {
         var canopyAreas = areas.Select(area => new CanopyArea(area.AreaId,
-            SimpleLanePolygon.ToCanopy(area.Polygon), area.AreaHa, area.Trees)).ToArray();
+            SimpleLanePolygon.ToCanopy(area.Polygon), area.AreaHa, area.Trees) { CustomLane = area.CustomLane }).ToArray();
         var fields = CanopyLightEvaluator.LightFields(canopyAreas, gridCellM);
         return areas.Select((area, i) => (area.AreaId, fields[i].Cells))
             .ToDictionary(pair => pair.AreaId, pair => pair.Cells, StringComparer.Ordinal);

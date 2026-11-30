@@ -92,8 +92,9 @@ internal static class Stage5Promotion
     /// inside the polygon; otherwise the cell centre.
     /// </summary>
     public static (float XM, float ZM, bool CentreFallback) Place(IReadOnlyList<MultiAreaVertex> polygon, float centreXM,
-        float centreZM, double cellM, string areaId, int column, int row, int year, int seed)
+        float centreZM, double cellM, string areaId, int column, int row, int year, int seed, bool? customLane = null)
     {
+        polygon = SimpleLanePolygon.ForOrigin(polygon, customLane, areaId);
         var stream = Stage5Random.Stream(Stage5Random.PromotionKey(areaId, column, row, year), seed, year);
         float cell = (float)cellM;
         for (int attempt = 0; attempt < Stage5Constants.PromotionPlacementAttempts; attempt++)
@@ -133,6 +134,17 @@ internal static class Stage5Promotion
     /// </summary>
     public static bool StrictlyInside(IReadOnlyList<MultiAreaVertex> polygon, double x, double z)
     {
+        return StrictlyInside(polygon, x, z, customLane: null, areaId: "area");
+    }
+
+    /// <summary>
+    /// The same containment, checked against the stand origin the caller knows: a custom-builder lane (true) must carry its
+    /// simple-lane marker or is refused with PolygonInvalid, and a legacy stand (false) always takes the exact original
+    /// half-plane rule. Null leaves the marker alone to decide.
+    /// </summary>
+    public static bool StrictlyInside(IReadOnlyList<MultiAreaVertex> polygon, double x, double z, bool? customLane, string areaId)
+    {
+        polygon = SimpleLanePolygon.ForOrigin(polygon, customLane, areaId);
         if (SimpleLanePolygon.IsSimple(polygon))
             return StrictlyInsideSimple(polygon, x, z);
         for (int i = 0; i < polygon.Count; i++)
