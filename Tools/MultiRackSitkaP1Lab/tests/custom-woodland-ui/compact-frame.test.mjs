@@ -29,9 +29,11 @@ class FakeNode {
   append(...items) { this.children.push(...items); }
   setAttribute(name, value) { this.attrs[name] = value; }
   getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; }
+  hasAttribute(name) { return name in this.attrs; }
   removeAttribute(name) { delete this.attrs[name]; }
   addEventListener() {}
   focus() {}
+  close() { this.open = false; }
   get classList() { return { add() {}, remove() {}, contains: () => false, toggle() {} }; }
 }
 globalThis.Node = FakeNode;
@@ -80,6 +82,29 @@ hooks.renderAll = () => {
   void store.pendingPrunes().length;
   void store.approvedPrunes().length;
   if (state.stage4 && state.stage4.jayWindstorms) void state.stage4.jayWindstorms.fallenStemBearings[1];
+  // Repair Cycle 5: the receipt / history reads of view.events (work-plan.js renderReceipt and renderHistory) and the
+  // birch / alder legend and inspector reads (renderer-svg.js birchAlderLegendEntries, inspector.js birchAlderSlotLines).
+  const events = state.view ? state.view.events : [];
+  if (events.length > 0) {
+    const event = events[events.length - 1];
+    void (event.executionKey.length + event.ecologicalYear + event.workRevision);
+    event.areas.map((change) => change.areaId.length + change.before.livingCount + change.after.livingCount +
+      change.before.basalAreaM2PerHa + change.after.basalAreaM2PerHa + change.fells.length);
+    if (state.stage4) state.stage4.pruneLog.filter((r) => r.executionKey === event.executionKey).map((r) => r.liftsAfter);
+  }
+  const ba = store.birchAlderEcology();
+  if (ba) {
+    void ba.species.find((s) => s.speciesId === 'downy-birch');
+    ba.species.map((s) => s.displayName.length + s.livingAdults + s.activePlanted + s.activeRecruits);
+    void ba.accounts.length;
+    void ba.site.wholeStandLabel.length;
+  }
+  const sp = store.scotsPineEcology();
+  if (sp) {
+    void (sp.recruits.length + sp.accounts.length + sp.livingPineAdults);
+    sp.site.modifiers.filter((m) => m.speciesId === 'scots-pine');
+    void sp.plant.note.length;
+  }
 };
 hooks.reread = commands.reread;
 
@@ -118,9 +143,23 @@ function compactLanes() {
       source: structuredClone(fence.source),
       planStateRevision: fence.planStateRevision,
       pending: [{ areaId: 'MA-B', treeId: 'T2' }],
-      events: [{ executionKey: 'E1' }],
+      // Shaped like Core MultiAreaWorkEvent: one lane's real stand before and after, and its Fells.
+      events: [{
+        executionKey: 'E1', planId: 'PLAN-1', ecologicalYear: 1, workRevision: 3,
+        areas: [{
+          areaId: 'MA-B',
+          before: { livingCount: 9, basalAreaM2PerHa: 31.5, stemsPerHa: 900 },
+          after: { livingCount: 8, basalAreaM2PerHa: 30.25, stemsPerHa: 800 },
+          fells: [{ areaId: 'MA-B', treeId: 'T9', cause: 'fell', mechanism: 'Fell', reason: 'Thin', workRevision: 3 }],
+        }],
+      }],
       approved: { orders: [{ areaId: 'MA-B', treeId: 'T3' }] },
-      annualHistory: [{ yearBefore: 0, yearAfter: 1, areas: [{ areaId: 'MA-B', naturalDeaths: [{ treeId: 'T8', cause: 'DensitySuppression' }] }] }],
+      annualHistory: [{ yearBefore: 0, yearAfter: 1, areas: [{
+        areaId: 'MA-B',
+        before: { livingCount: 9, basalAreaM2PerHa: 31.5 },
+        after: { livingCount: 9, basalAreaM2PerHa: 31.75 },
+        naturalDeaths: [{ treeId: 'T8', cause: 'DensitySuppression' }],
+      }] }],
       areas: [{
         areaId: 'MA-B',
         label: 'MA-B',
@@ -143,13 +182,23 @@ function compactLanes() {
       models: { adultModelVersion: 1 },
       pendingPrunes: [{ areaId: 'MA-B', treeId: 'T4' }],
       approvedPrunes: [{ areaId: 'MA-B', treeId: 'T5' }],
-      pruneLog: [{ executionKey: 'E1', treeId: 'T6' }],
-      jayWindstorms: { fallenStemBearings: { 1: 90 }, pendingSalvage: [{ deadwoodId: 'DW2' }], approvedSalvage: [{ deadwoodId: 'DW2' }] },
+      // Shaped like Core MultiAreaPruneRecord.
+      pruneLog: [{
+        areaId: 'MA-B', treeId: 'T6', targetCrownBaseHeightM: 2.5, ecologicalYear: 1, workRevision: 3, executionKey: 'E1',
+        planId: 'PLAN-1', crownRadiusBeforeM: 1.75, crownRadiusAfterM: 1.5, liftsAfter: 1,
+      }],
+      jayWindstorms: {
+        fallenStemBearings: { 1: 90 },
+        options: { jayAcornDispersal: false, nearbyOakWoodland: false, nearbyOakWoodlandEdge: 'North', stormModel: 'Off' },
+        pendingSalvage: [{ deadwoodId: 'DW2' }],
+        approvedSalvage: [{ deadwoodId: 'DW2' }],
+      },
       deadwoodLifecycle: {
         activeStages: ['Fresh', 'Early'],
         areas: [{ areaId: 'MA-B', summary: { standingCount: 1, fallenCount: 1 } }],
         postureLabels: { Fallen: 'Fallen deadwood', Standing: 'Standing deadwood' },
         stageLabels: { Fresh: 'Fresh', Early: 'Early decay' },
+        causeLabels: { DensitySuppression: 'Suppressed by neighbours', windthrow: 'Windthrow' },
       },
       areas: [{
         areaId: 'MA-B',
@@ -173,8 +222,31 @@ function compactLanes() {
       patches: [{ patchId: 'X1', areaId: 'MA-B', u: 1, v: 1, radiusM: 0.5 }],
       pruneStatusByTreeId: null,
       speciesByTreeId: { T1: 'sitka-spruce' },
-      scotsPine: { site: { mode: 'CustomGrid', zones: [{ ...zone }] }, recruits: [{ recruitId: 'R1', areaId: 'MA-B', u: 1, v: 1 }] },
-      birchAlder: { site: { mode: 'CustomGrid', zones: [{ ...zone }] }, recruits: [{ recruitId: 'R2', areaId: 'MA-B', u: 1, v: 1 }] },
+      // Shaped like the Core Scots pine and native broadleaf read-outs captured in the Cycle 4 valid-frame matrix.
+      scotsPine: {
+        site: {
+          mode: 'CustomGrid', wholeStandLabel: 'Custom moisture grid', zones: [{ ...zone }],
+          modifiers: [{ speciesId: 'scots-pine', moistureClass: 'FreshMoistMineral', establishment: 1, growth: 1 }],
+        },
+        recruits: [{ recruitId: 'R1', areaId: 'MA-B', u: 1, v: 1 }],
+        accounts: [{ yearBefore: 0, yearAfter: 1, recruited: 0, promoted: 0 }],
+        livingPineAdults: 2, activePlantedPine: 0, pineDeadwood: 0, nextYearIsGoodSeedYear: false,
+        plant: { speciesId: 'scots-pine', note: 'Scots pine sapling.' },
+        timber: { sawlogEurPerTonne: 60, smallRoundwoodEurPerTonne: 40, pulpChipEurPerTonne: 20, greenDensityTPerM3: 0.9, rule: 'Grade rule.' },
+      },
+      birchAlder: {
+        site: { mode: 'CustomGrid', wholeStandLabel: 'Custom moisture grid', zones: [{ ...zone }] },
+        recruits: [{ recruitId: 'R2', areaId: 'MA-B', speciesId: 'downy-birch', u: 1, v: 1 }],
+        accounts: [{ yearBefore: 0, yearAfter: 1, birchRecruited: 0, alderRecruited: 0 }],
+        species: [
+          { speciesId: 'downy-birch', displayName: 'Downy birch', livingAdults: 1, activePlanted: 0, activeRecruits: 1, deadwood: 0,
+            isGoodSeedYearNow: false, nextYearIsGoodSeedYear: true, qualityStemMinimumDbhCm: 20, saplingMaterialEurPerTree: 0.6,
+            bulkPriceEurPerTonne: 30, greenDensityTPerM3: 0.95 },
+          { speciesId: 'common-alder', displayName: 'Common alder', livingAdults: 0, activePlanted: 0, activeRecruits: 0, deadwood: 0,
+            isGoodSeedYearNow: false, nextYearIsGoodSeedYear: false, qualityStemMinimumDbhCm: 25, saplingMaterialEurPerTree: 0.7,
+            bulkPriceEurPerTonne: 30, greenDensityTPerM3: 0.85 },
+        ],
+      },
     },
   };
   const lane = body.view.areas[0];
@@ -190,6 +262,8 @@ function compactLanes() {
   ]);
   s4.trees = table(treeIds.map((treeId) => ({ treeId, lifeState: 'Living', pruningLifts: 0 })));
   body.ecology.pruneStatusByTreeId = table([{ speciesId: 'sitka-spruce', eligible: true }, { speciesId: 'sitka-spruce', eligible: false }], ['T1', 'T2']);
+  // The native broadleaf species list as a column table too, so its members are also exercised in compact form.
+  body.ecology.birchAlder.species = table(body.ecology.birchAlder.species);
   return body;
 }
 
@@ -234,7 +308,16 @@ function plainLanes() {
 }
 
 let laneBody = compactLanes;
-globalThis.fetch = async (url) => {
+// Repair Cycle 5: a command (POST) reply for the caller tests, and a log of every request the page sends.
+let commandReply = null;
+const fetchLog = [];
+globalThis.fetch = async (url, init) => {
+  fetchLog.push(((init && init.method) || 'GET') + ' ' + url);
+  if (init && init.method === 'POST') {
+    if (!commandReply) throw new Error('test: unexpected command ' + url);
+    const reply = commandReply(url);
+    return { status: reply.status, json: async () => JSON.parse(JSON.stringify(reply.body)) };
+  }
   const body = url.startsWith('api/multi/stand?') ? laneBody() : { fence, areas: overviewAreas, labels: {} };
   return { status: 200, json: async () => JSON.parse(JSON.stringify(body)) };
 };
@@ -582,6 +665,9 @@ function corruptionsFor(entry) {
   } else if (node.kind === 'number') {
     replace('text instead of a number', () => '7');
     replace('object instead of a number', () => ({}));
+  } else if (node.kind === 'boolean') {
+    replace('text instead of true/false', () => 'true');
+    replace('number instead of true/false', () => 1);
   }
   return out;
 }
@@ -709,13 +795,227 @@ await check('CWB-R4-C14 Re-read clears busy in its finally block even when the r
   assert.equal(state.manualAlert, null, 'and shows no alert');
 });
 
+// ---- Repair Cycle 5: the two residuals from the Cycle 4 delta review ---------------------------------------------
+
+// Residual 1: renderer-consumed nodes the Cycle 4 schema did not declare. Each case runs on a plain and a natively
+// compact frame through refresh, composer, Re-read and (plain) applyPayload.
+const ba = (b) => b.ecology.birchAlder;
+const sp = (b) => b.ecology.scotsPine;
+const asDictionary = (b, holder, key) => {
+  const value = holder[key];
+  if (isTable(value)) keyTable(b, value);
+  else holder[key] = Object.fromEntries(value.map((item, i) => ['k' + i, item]));
+};
+const RESIDUAL_CASES = {
+  'ecology.birchAlder.species = null': (b) => { ba(b).species = null; },
+  'ecology.birchAlder.species missing on a present section': (b) => { delete ba(b).species; },
+  'ecology.birchAlder.species as a dictionary': (b) => { asDictionary(b, ba(b), 'species'); },
+  'ecology.birchAlder.species entry null': (b) => { ba(b).species = [null]; },
+  'ecology.birchAlder.species entry a number': (b) => { ba(b).species = [1]; },
+  'ecology.birchAlder.species entry without speciesId': (b) => {
+    if (isTable(ba(b).species)) dropColumn(ba(b).species, 'speciesId'); else delete ba(b).species[0].speciesId;
+  },
+  'ecology.birchAlder.accounts = null': (b) => { ba(b).accounts = null; },
+  // Cycle 4 captures show ecology.scotsPine has no species collection; its equivalents are its consumed collections.
+  'ecology.scotsPine.recruits = null': (b) => { sp(b).recruits = null; },
+  'ecology.scotsPine.accounts as a dictionary': (b) => { asDictionary(b, sp(b), 'accounts'); },
+  'ecology.scotsPine.accounts entry null': (b) => { sp(b).accounts = [null]; },
+  'ecology.scotsPine.site.modifiers = null': (b) => { sp(b).site.modifiers = null; },
+  'view.events = [null]': (b) => { b.view.events = [null]; },
+  'view.events = [1]': (b) => { b.view.events = [1]; },
+  'view.events as a dictionary': (b) => { b.view.events = { E1: b.view.events[0] }; },
+  'view.events as one object instead of a list': (b) => { b.view.events = b.view.events[0]; },
+  'view.events entry missing executionKey': (b) => { delete b.view.events[0].executionKey; },
+  'view.events entry missing areas': (b) => { delete b.view.events[0].areas; },
+  'view.events entry area with before = null': (b) => { b.view.events[0].areas[0].before = null; },
+  'view.events entry area with fells as a dictionary': (b) => { b.view.events[0].areas[0].fells = { a: { treeId: 'T9' } }; },
+  'stage4.pruneLog entry missing liftsAfter': (b) => { delete b.stage4.pruneLog[0].liftsAfter; },
+  'ecology.planted present without shelters': (b) => { delete b.ecology.shelters; },
+};
+await check('CWB-R5-C16 renderer-consumed species, event and receipt nodes are refused before publication (plain and compact)', async () => {
+  for (const [what, malform] of Object.entries(RESIDUAL_CASES)) {
+    for (const [variant, base] of [['plain', plainLanes], ['compact', compactLanes]]) {
+      await assertRejectedEverywhere(what + ' (' + variant + ')', malform, base);
+      caseCounts.residual = (caseCounts.residual || 0) + 1;
+    }
+  }
+});
+
+// Residual 2: a command answered by the server whose replacement frame is then refused must not reset UI state,
+// announce success or send follow-up reads against the stale fence.
+const READ_FAILURE_TEXT = 'The local session process did not answer the read. Re-read current state';
+const followUps = { preview: 0, history: 0, structure: 0 };
+hooks.refreshReviewPreview = () => { followUps.preview++; };
+hooks.loadHistoryIndex = () => { followUps.history++; };
+hooks.refreshStructure = () => { followUps.structure++; };
+const deadwoodNull = (b) => { for (const a of b.stage4.areas) a.canopy.fallenDeadwood = null; };
+const noApproved = (base) => () => { const b = base(); b.view.approved = null; return b; };
+const corrupted = (base, malform) => () => { const b = base(); malform(b); return b; };
+const threeLaneReply = () => {
+  const b = noApproved(plainLanes)();
+  const lane = b.view.areas[0];
+  b.view.areas = [lane, { ...lane, areaId: 'MA-C' }, { ...lane, areaId: 'MA-D' }];
+  return b;
+};
+
+// Loads a good frame with no approved plan (so planting commands are allowed) and seeds local drafts and selections.
+async function loadCallerFrame(direct) {
+  laneBody = noApproved(compactLanes);
+  state.busy = false;
+  state.lock = null;
+  state.inspection = null;
+  state.batch = null;
+  state.queueRunning = false;
+  const outcome = await api.refreshMultiStandFrame('MA-B', false, 'test');
+  assert.equal(outcome.kind, 'ok', 'the caller-test frame loads');
+  if (direct) state.standOverview = null; // a one-lane view without the overview reads replies directly
+  assert.equal(store.isMultiLaneStand(), !direct, 'lane-read mode as intended');
+  state.drafts = { 'MA-B': ['T2'] };
+  state.selected = { 'MA-B': 'T1' };
+  state.plantDraft = { areaId: 'MA-B', xM: 1, zM: 1 };
+  state.spotDraft = { areaId: 'MA-B', xM: 2, zM: 2 };
+  state.plantResult = null;
+  state.spotResult = null;
+  state.economyEnabled = false;
+  state.manualAlert = null;
+  announceRegion.textContent = '';
+  followUps.preview = 0; followUps.history = 0; followUps.structure = 0;
+  fetchLog.length = 0;
+  return { frame: snapshot(), drafts: state.drafts, selected: state.selected, plantDraft: state.plantDraft, spotDraft: state.spotDraft,
+    json: JSON.stringify({ d: state.drafts, s: state.selected, p: state.plantDraft, q: state.spotDraft }) };
+}
+
+function assertCallerRefused(what, seeded) {
+  assert.equal(state.busy, false, what + ': state.busy is false');
+  assert.equal(state.queueRunning, false, what + ': the queue flag is released');
+  assert.ok(state.manualAlert && state.manualAlert.tier === 'blocking', what + ': the ordinary read-failure alert is shown');
+  assert.equal(announceRegion.textContent, READ_FAILURE_TEXT, what + ': only the read failure is announced (no success message)');
+  assertUnchanged(seeded.frame, what);
+  assert.ok(state.drafts === seeded.drafts && state.selected === seeded.selected && state.plantDraft === seeded.plantDraft &&
+    state.spotDraft === seeded.spotDraft, what + ': drafts and selections are the same objects (UI state not reset)');
+  assert.equal(JSON.stringify({ d: state.drafts, s: state.selected, p: state.plantDraft, q: state.spotDraft }), seeded.json,
+    what + ': drafts and selections unchanged');
+  assert.equal(state.plantResult, null, what + ': no planting result is reported');
+  assert.equal(state.spotResult, null, what + ': no Spot Clear result is reported');
+  assert.deepEqual(followUps, { preview: 0, history: 0, structure: 0 }, what + ': no follow-up read against the stale fence');
+}
+
+async function runCaller(what, direct, reply, lanes, invoke) {
+  const seeded = await loadCallerFrame(direct);
+  commandReply = () => ({ status: 200, body: reply() });
+  laneBody = lanes;
+  try {
+    await invoke();
+  } catch (err) {
+    assert.fail(what + ': the command threw ' + ((err && err.name) || '') + ': ' + err);
+  } finally {
+    commandReply = null;
+    laneBody = compactLanes;
+  }
+  return seeded;
+}
+
+const moneyOn = async () => { state.economyToggleTarget = true; state.historyOpen = true; await commands.onEconomyToggleConfirmed(); };
+await check('CWB-R5-C17 Money switch: a refused replacement frame keeps drafts, selections and the last good frame and announces nothing', async () => {
+  // Direct reply (fewer than three lanes): the reply itself is the replacement frame.
+  let seeded = await runCaller('Money direct', true, corrupted(noApproved(plainLanes), deadwoodNull), noApproved(compactLanes), moneyOn);
+  assertCallerRefused('Money switch, direct reply with fallenDeadwood = null', seeded);
+  assert.equal(state.economyEnabled, false, 'Money direct: the local Money state is not reset or switched');
+  // Lane-read branch (three or more lanes in the reply): the composed lane read is refused.
+  seeded = await runCaller('Money lane', false, threeLaneReply, corrupted(noApproved(compactLanes), deadwoodNull), moneyOn);
+  assertCallerRefused('Money switch, lane read with fallenDeadwood = null', seeded);
+  assert.ok(!fetchLog.some((line) => line.startsWith('POST') && !line.endsWith('api/multi/economy/session')),
+    'Money lane: no further command was sent');
+  // Positive control: the same switch with a valid replacement resets the session UI and announces the new state.
+  seeded = await runCaller('Money valid', true, noApproved(plainLanes), noApproved(compactLanes), moneyOn);
+  assert.equal(state.busy, false, 'Money valid: busy released');
+  assert.deepEqual(state.drafts, {}, 'Money valid: drafts reset for the fresh session');
+  assert.equal(state.plantDraft, null, 'Money valid: planting draft reset');
+  assert.ok(state.view !== seeded.frame.view, 'Money valid: the fresh frame was published');
+  assert.match(announceRegion.textContent, /^Started fresh Year-0 session with Money On/, 'Money valid: the new state is announced');
+  assert.equal(followUps.preview, 1, 'Money valid: the follow-up preview runs once');
+});
+
+await check('CWB-R5-C18 Queue planting: a refused replacement frame stops the queue, keeps the draft and reports nothing as queued', async () => {
+  const shelterTicked = new FakeNode('input');
+  shelterTicked.checked = true;
+  handles.set('plant-opt-shelter', shelterTicked);
+  try {
+    let seeded = await runCaller('Queue lane', false, noApproved(plainLanes), corrupted(noApproved(compactLanes), deadwoodNull), commands.onPlantQueue);
+    assertCallerRefused('Queue planting, lane read with fallenDeadwood = null', seeded);
+    assert.deepEqual(fetchLog.filter((line) => line.startsWith('POST')), ['POST api/multi/plant/add'],
+      'Queue lane: the Shelter step was not sent with the stale fence');
+    seeded = await runCaller('Queue direct', true, corrupted(noApproved(plainLanes), deadwoodNull), noApproved(compactLanes), commands.onPlantQueue);
+    assertCallerRefused('Queue planting, direct reply with fallenDeadwood = null', seeded);
+    assert.deepEqual(fetchLog.filter((line) => line.startsWith('POST')), ['POST api/multi/plant/add'],
+      'Queue direct: the Shelter step was not sent with the stale fence');
+    // Positive control: valid replies queue both steps and report them.
+    seeded = await runCaller('Queue valid', false, noApproved(plainLanes), noApproved(compactLanes), commands.onPlantQueue);
+    assert.equal(state.busy, false, 'Queue valid: busy released');
+    assert.equal(state.plantDraft, null, 'Queue valid: the draft is consumed');
+    assert.equal(state.plantResult.queued.length, 2, 'Queue valid: both steps reported');
+    assert.match(announceRegion.textContent, /^Queued as pending/, 'Queue valid: success announced');
+  } finally {
+    handles.delete('plant-opt-shelter');
+  }
+});
+
+await check('CWB-R5-C19 Spot Clear: a refused replacement frame keeps the Spot Clear draft and shows no placeholder success', async () => {
+  let seeded = await runCaller('Spot lane', false, noApproved(plainLanes), corrupted(noApproved(compactLanes), deadwoodNull), commands.onSpotQueue);
+  assertCallerRefused('Spot Clear, lane read with fallenDeadwood = null', seeded);
+  seeded = await runCaller('Spot direct', true, corrupted(noApproved(plainLanes), deadwoodNull), noApproved(compactLanes), commands.onSpotQueue);
+  assertCallerRefused('Spot Clear, direct reply with fallenDeadwood = null', seeded);
+  // Refused command whose refusal frame is also unreadable: the read failure is shown, not a stale refusal result.
+  seeded = await loadCallerFrame(true);
+  const refusedReply = corrupted(noApproved(plainLanes), deadwoodNull)();
+  refusedReply.refusal = { code: 'SpotClearOutsideLane', message: 'test refusal' };
+  commandReply = () => ({ status: 409, body: refusedReply });
+  try { await commands.onSpotQueue(); } finally { commandReply = null; }
+  assertCallerRefused('Spot Clear, refusal reply with fallenDeadwood = null', seeded);
+  // Positive control.
+  seeded = await runCaller('Spot valid', false, noApproved(plainLanes), noApproved(compactLanes), commands.onSpotQueue);
+  assert.equal(state.busy, false, 'Spot valid: busy released');
+  assert.equal(state.spotDraft, null, 'Spot valid: the draft is consumed');
+  assert.ok(state.spotResult && state.spotResult.order, 'Spot valid: the order is reported');
+});
+
+// The Cycle 4 reviewer's 270 captured valid frames (MA-1, MA-1 Mixed, custom 2-5 lanes, Money On/Off, Years 0-8, plain
+// and natively compact). Every one must still be accepted by the stricter schema; NOT RUN when the captures are absent.
+const matrixDir = process.env.CWB_MATRIX_DIR || '/home/jer/.ccf-orch/evidence/custom-woodland-part2-delta-review4-20261130';
+const { existsSync, readdirSync, readFileSync } = await import('node:fs');
+const matrixFiles = existsSync(matrixDir)
+  ? readdirSync(matrixDir).filter((file) => /^matrix-.*(-view|lanes-\d-\d)\.json$/.test(file)).sort() : [];
+if (matrixFiles.length === 0) {
+  skipped++;
+  console.log('NOT RUN CWB-R5-C20 matrix acceptance (no Cycle 4 captures at ' + matrixDir + ')');
+} else {
+  await check('CWB-R5-C20 matrix acceptance: every Cycle 4 captured valid frame is still accepted', async () => {
+    const refused = [];
+    let compact = 0;
+    for (const file of matrixFiles) {
+      const body = JSON.parse(readFileSync(matrixDir + '/' + file, 'utf8'));
+      if (body.tablesCompacted === true) compact++;
+      try {
+        api.expandCompactLanePayload(body);
+        api.expandCompactLanePayload(body);
+      } catch (err) {
+        refused.push(file + ': ' + err.message);
+      }
+    }
+    console.log('  matrix: ' + (matrixFiles.length - refused.length) + '/' + matrixFiles.length + ' accepted, ' + refused.length +
+      ' refused (' + compact + ' natively compact, ' + (matrixFiles.length - compact) + ' plain)');
+    assert.deepEqual(refused, [], 'false refusals of captured valid frames');
+    assert.equal(matrixFiles.length, 270, 'the full Cycle 4 matrix was found');
+  });
+}
+
 await check('CWB-R4-C15 zero uncaught exceptions or unhandled rejections escaped during the whole run', async () => {
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(escaped, [], 'escaped exceptions');
 });
 
 console.log('compact-frame: ' + passed + ' passed, ' + failures + ' failed' + (skipped ? ', ' + skipped + ' skipped' : '') +
-  '; walker corruption cases ' + caseCounts.walker + ', named cases ' + caseCounts.named);
+  '; walker corruption cases ' + caseCounts.walker + ', named cases ' + caseCounts.named + ', Cycle 5 residual cases ' + (caseCounts.residual || 0));
 console.log(failures === 0
   ? 'compact-frame: all checks passed' + (skipped ? ' (' + skipped + ' skipped)' : '')
   : 'compact-frame: ' + failures + ' check(s) failed' + (skipped ? ' (' + skipped + ' skipped)' : ''));

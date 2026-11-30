@@ -1,5 +1,5 @@
 // S0c provenance: commands.js [L4] — section(s) 16 from multi.js
-import { addAvailability, announce, applyPayload, call, clearAlert, currentFence, lockCommands, recoveryFor, refreshMultiStandFrame, refusedByLock, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showReadFailure, showRefusal } from './api.js';
+import { addAvailability, announce, applyPayload, call, clearAlert, currentFence, expandCompactLanePayload, lockCommands, recoveryFor, refreshMultiStandFrame, refusedByLock, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showReadFailure, showRefusal } from './api.js';
 import { confirmationOf, confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { el, fill, fixed, label, plural, technicalPlan } from './dom.js';
 import { addSequence, reasonToSend, refreshCompetition } from './panels/fell-draft.js';
@@ -7,6 +7,33 @@ import { pruneAvailability } from './panels/inspector.js';
 import { ecoOrderList, orderList, pruneList, renderReceipt, showPane } from './panels/work-plan.js';
 import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, resetSessionUiState, selectedId, state } from './store.js';
   // ---- Work Plan commands (Fell, Prune, ClearUndergrowth, Plant, Shelter, SpotClear, Crop, Approve, Cancel, Execute, Year +1) ----
+
+  // Reads the replacement frame after the server answered a command, and returns true only if it was published.
+  // Lane reads (>=3-lane stands) succeed only when refreshMultiStandFrame answers 'ok'; a direct reply only when its frame
+  // passes the schema check. On refusal the last good frame stays, the ordinary read-failure alert is shown (or the
+  // payload-budget alert, which the lane read shows itself), and the caller must stop: no UI reset, no success message
+  // and no follow-up read against the stale fence. options.beforePublish runs once the frame has passed its checks, just
+  // before it replaces the old one; options.areaId and options.singleLaneMode override the lane read's focus.
+  async function applyOrRefreshFrame(payload, useLaneReads, what, options) {
+    const opts = options || {};
+    if (useLaneReads) {
+      const areaId = 'areaId' in opts ? opts.areaId : state.areaId;
+      const singleLaneMode = 'singleLaneMode' in opts ? opts.singleLaneMode : state.singleLaneMode;
+      const frame = await refreshMultiStandFrame(areaId, singleLaneMode, what, { beforePublish: opts.beforePublish });
+      if (frame.kind === 'ok') return true;
+      // A superseded read is answered by the newer one; a budget refusal has already shown its own alert.
+      if (frame.kind !== 'superseded' && frame.kind !== 'budget') showReadFailure();
+      return false;
+    }
+    try {
+      expandCompactLanePayload(payload);
+    } catch {
+      showReadFailure();
+      return false;
+    }
+    if (opts.beforePublish) opts.beforePublish();
+    return applyPayload(payload, false);
+  }
 
   export function setSalvage(deadwoodId, choice) {
     if (!state.view || state.batch || state.queueRunning) return;
@@ -58,6 +85,7 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
     if (wantSpot) steps.push({ kind: 'SpotClear', path: 'api/multi/spot-clear/add', body: (fence) => ({ fence, areaId, xM, zM }) });
 
     const result = { areaId, speciesId, xM, zM, queued: [], refused: null, guard: null, unconfirmed: null, unattempted: [] };
+    let readFailed = false;
     state.queueRunning = true;
     const release = takeBusy(true);
     state.plantResult = null;
@@ -70,8 +98,12 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
         const outcome = await call(step.path, step.body(currentFence()));
         if (outcome.kind === 'ok') {
           clearAlert();
-          if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Queue ' + step.kind);
-          else applyPayload(outcome.payload, false);
+          if (!(await applyOrRefreshFrame(outcome.payload, isMultiLaneStand(), 'Queue ' + step.kind))) {
+            // The answered frame was refused: stop here rather than report this order, or send the next step, from the
+            // stale frame and fence.
+            readFailed = true;
+            break;
+          }
           const added = pendingPlantings().find((o) => !beforeIds.has(o.orderId));
           result.queued.push(added || { orderId: '(queued)', kind: step.kind, areaId, speciesId: step.kind === 'Plant' ? speciesId : null, xm: xM, zm: zM });
           continue;
@@ -79,8 +111,10 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
         result.unattempted = steps.slice(i + 1).map((s) => s.kind);
         if (outcome.kind === 'refused') {
           result.refused = { kind: step.kind, code: outcome.payload.refusal.code, message: outcome.payload.refusal.message };
-          if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Queue ' + step.kind);
-          else applyPayload(outcome.payload, false);
+          if (!(await applyOrRefreshFrame(outcome.payload, isMultiLaneStand(), 'Queue ' + step.kind))) {
+            readFailed = true;
+            break;
+          }
           showRefusal('Queue ' + step.kind, outcome.payload.refusal);
         } else if (outcome.kind === 'budget') {
           result.guard = { kind: step.kind, status: 503, code: 'MultiViewPayloadBudgetExceeded', message: 'response exceeded active payload budget' };
@@ -104,6 +138,12 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
       release();
     }
 
+    if (readFailed) {
+      // The last good frame and the planting draft stay on screen with the ordinary read-failure alert. Nothing is
+      // reported as queued and no preview is requested until a Re-read shows what the server now holds.
+      hooks.renderAll();
+      return;
+    }
     if (!result.refused && !result.guard && !result.unconfirmed) {
       state.plantDraft = null;
     }
@@ -147,9 +187,9 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
     }
     if (outcome.kind === 'ok') {
       clearAlert();
+      // A refused replacement frame keeps the last good frame and the Spot Clear draft, with the read-failure alert.
+      if (!(await applyOrRefreshFrame(outcome.payload, isMultiLaneStand(), 'Queue Spot Clear'))) return;
       state.spotDraft = null;
-      if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Queue Spot Clear');
-      else applyPayload(outcome.payload, false);
       const added = pendingPlantings().find((o) => !beforeIds.has(o.orderId));
       state.spotResult = { areaId, order: added || { orderId: '(queued)', kind: 'SpotClear', areaId, xm: xM, zm: zM }, refused: null };
       hooks.renderAll();
@@ -157,9 +197,8 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
       announce('Queued pending SpotClear ' + (added ? added.orderId : '') + ' (not executed).');
       hooks.refreshReviewPreview();
     } else if (outcome.kind === 'refused') {
+      if (!(await applyOrRefreshFrame(outcome.payload, isMultiLaneStand(), 'Queue Spot Clear'))) return;
       state.spotResult = { areaId, order: null, refused: outcome.payload.refusal };
-      if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Queue Spot Clear');
-      else applyPayload(outcome.payload, false);
       byId('pane-tree').scrollTop = 0;
       showRefusal('Queue Spot Clear', outcome.payload.refusal);
       announce('Refused SpotClear (' + outcome.payload.refusal.code + '). Nothing changed.');
@@ -319,10 +358,13 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
     }
     if (outcome.kind === 'ok') {
       clearAlert();
-      const useLaneReads = outcome.payload.view && outcome.payload.view.areas && outcome.payload.view.areas.length >= 3;
-      resetSessionUiState();
-      if (useLaneReads) await refreshMultiStandFrame(null, false, 'Switch Money mode');
-      else applyPayload(outcome.payload, false);
+      const useLaneReads = Boolean(outcome.payload.view && outcome.payload.view.areas && outcome.payload.view.areas.length >= 3);
+      // Local session state is reset only once the fresh Year-0 frame has passed its checks, just before it is published.
+      // If it is refused, the last good frame, drafts and selections stay with the ordinary read-failure alert, and
+      // nothing is announced or re-read against the old fence (the server may already have switched; Re-read shows it).
+      const published = await applyOrRefreshFrame(outcome.payload, useLaneReads, 'Switch Money mode',
+        { areaId: null, singleLaneMode: false, beforePublish: resetSessionUiState });
+      if (!published) return;
       announce(targetEnabled
         ? 'Started fresh Year-0 session with Money On (' + (state.economy ? state.economy.cashBalanceDisplay + ', ' + state.economy.landownerHoursDisplay : 'active') + ').'
         : 'Started fresh Year-0 session with Money Off.');
@@ -330,8 +372,7 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
       if (state.historyOpen) hooks.loadHistoryIndex(null, false);
       if (byId('side').getAttribute('data-pane') === 'details') hooks.refreshStructure();
     } else if (outcome.kind === 'refused') {
-      if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Switch Money mode');
-      else applyPayload(outcome.payload, false);
+      if (!(await applyOrRefreshFrame(outcome.payload, isMultiLaneStand(), 'Switch Money mode'))) return;
       showRefusal('Switch Money mode', outcome.payload.refusal);
       hooks.refreshReviewPreview();
     } else if (outcome.kind === 'budget') {

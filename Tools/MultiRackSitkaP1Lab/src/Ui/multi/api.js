@@ -189,11 +189,11 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
   //
   // A field is required (req) when the page reads it without a fallback, and optional (opt) when the page copes with it
   // being absent. An optional field may be absent or null; if it is there, it must have the declared shape.
-  // Node kinds: 'string', 'number' (finite), 'any', 'list' (array of item), 'dict' (keyed record of value),
+  // Node kinds: 'string', 'number' (finite), 'boolean', 'any', 'list' (array of item), 'dict' (keyed record of value),
   // 'record' (named fields; an optional 'check' adds a rule that spans fields).
   const TEXT = Object.freeze({ kind: 'string' });
   const NUMBER = Object.freeze({ kind: 'number' });
-  const ANY = Object.freeze({ kind: 'any' });
+  const BOOLEAN = Object.freeze({ kind: 'boolean' });
   const list = (item) => Object.freeze({ kind: 'list', item });
   const dict = (value) => Object.freeze({ kind: 'dict', value });
   const record = (fields, check) => Object.freeze({ kind: 'record', fields: Object.freeze(fields), check: check || null });
@@ -215,13 +215,44 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
     }))),
   });
 
+  // A real stand before or after a year or an executed plan (Core AnnualStand); the receipt and history tables read these two.
+  const STAND_COUNTS = record({ livingCount: req(NUMBER), basalAreaM2PerHa: req(NUMBER) });
+
+  // A Fell order (pending or approved): the inspector, consent dialog and plan lists match on its lane and tree.
+  const FELL_ORDER = record({ areaId: req(TEXT), treeId: req(TEXT) });
+
+  // view.events[]: one executed plan (Core MultiAreaWorkEvent). renderReceipt, the history table and the inspector's
+  // recorded-reason lookup read its key, year, revision and every lane's before/after counts and Fells.
+  const WORK_EVENT = record({
+    executionKey: req(TEXT),
+    planId: opt(TEXT),
+    ecologicalYear: req(NUMBER),
+    workRevision: req(NUMBER),
+    areas: req(list(record({
+      areaId: req(TEXT),
+      before: req(STAND_COUNTS),
+      after: req(STAND_COUNTS),
+      fells: req(list(record({ treeId: req(TEXT) }))),
+    }))),
+  });
+
+  // view.annualHistory[]: renderHistory reads every lane's before/after counts and its natural deaths.
+  const YEAR_RECORD = record({
+    areas: req(list(record({
+      areaId: req(TEXT),
+      before: req(STAND_COUNTS),
+      after: req(STAND_COUNTS),
+      naturalDeaths: req(list(record({}))),
+    }))),
+  });
+
   const VIEW = record({
     source: req(record({ ecologicalYear: req(NUMBER), annualRevision: req(NUMBER), workRevision: req(NUMBER) })),
     areas: req(list(VIEW_AREA)),
-    pending: req(list(record({}))),
-    events: req(list(ANY)),
-    approved: opt(record({ orders: req(list(record({}))) })),
-    annualHistory: opt(list(record({ areas: opt(list(record({ naturalDeaths: opt(list(record({}))) }))) }))),
+    pending: req(list(FELL_ORDER)),
+    events: req(list(WORK_EVENT)),
+    approved: opt(record({ orders: req(list(FELL_ORDER)) })),
+    annualHistory: opt(list(YEAR_RECORD)),
   });
 
   // scenes: one crown list per lane (store.sceneOf returns it; the renderer maps and sorts it).
@@ -270,28 +301,96 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
     models: req(record({})),
     pendingPrunes: req(list(record({}))),
     approvedPrunes: req(list(record({}))),
-    pruneLog: req(list(record({}))),
+    // Executed pruning lifts (Core MultiAreaPruneRecord): renderReceipt matches the execution key and prints the crown change.
+    pruneLog: req(list(record({
+      executionKey: req(TEXT),
+      areaId: req(TEXT),
+      treeId: req(TEXT),
+      crownRadiusBeforeM: req(NUMBER),
+      crownRadiusAfterM: req(NUMBER),
+      targetCrownBaseHeightM: req(NUMBER),
+      liftsAfter: req(NUMBER),
+    }))),
     // Year -> storm bearing in degrees (Core IReadOnlyDictionary<int, float>); the renderer indexes it by deathYear.
+    // The lens switcher and the inspector read options.jayAcornDispersal without a fallback.
     jayWindstorms: opt(record({
       fallenStemBearings: req(dict(NUMBER)),
+      options: req(record({})),
       pendingSalvage: opt(list(record({}))),
       approvedSalvage: opt(list(record({}))),
     })),
+    // The inspector looks up causeLabels[cause] for the selected dead stem without a fallback.
     deadwoodLifecycle: opt(record({
       activeStages: req(list(TEXT)),
       areas: req(list(record({ areaId: req(TEXT), summary: req(record({})) }))),
       postureLabels: req(record({})),
       stageLabels: req(record({})),
+      causeLabels: req(record({})),
     })),
   });
 
-  const MOISTURE_SITE = record({
+  const MOISTURE_ZONES = list(record({
+    moistureClass: req(TEXT), label: req(TEXT), minXM: req(NUMBER), maxXM: req(NUMBER), minZM: req(NUMBER), maxZM: req(NUMBER),
+  }));
+  const MOISTURE_SITE = record({ mode: req(TEXT), wholeStandLabel: req(TEXT), zones: req(MOISTURE_ZONES) });
+  // The Scots pine site also carries the per-species moisture modifiers the soil-moisture card filters and maps.
+  const PINE_SITE = record({
     mode: req(TEXT),
-    zones: req(list(record({
-      moistureClass: req(TEXT), label: req(TEXT), minXM: req(NUMBER), maxXM: req(NUMBER), minZM: req(NUMBER), maxZM: req(NUMBER),
-    }))),
+    wholeStandLabel: req(TEXT),
+    zones: req(MOISTURE_ZONES),
+    modifiers: req(list(record({ speciesId: req(TEXT), moistureClass: req(TEXT) }))),
   });
-  const SPECIES_SECTION = record({ site: req(MOISTURE_SITE), recruits: req(list(record({ areaId: req(TEXT) }))) });
+  const RECRUITS = list(record({ areaId: req(TEXT) }));
+  // Annual accounts: the cards read the last one and search them by year.
+  const ACCOUNTS = list(record({}));
+
+  // ecology.scotsPine: the legend, inspector cards, planting note and history card read these without a fallback.
+  const SCOTS_PINE_SECTION = record({
+    site: req(PINE_SITE),
+    recruits: req(RECRUITS),
+    accounts: req(ACCOUNTS),
+    livingPineAdults: req(NUMBER),
+    activePlantedPine: req(NUMBER),
+    pineDeadwood: req(NUMBER),
+    nextYearIsGoodSeedYear: req(BOOLEAN),
+    plant: req(record({ note: req(TEXT) })),
+    timber: req(record({
+      sawlogEurPerTonne: req(NUMBER), smallRoundwoodEurPerTonne: req(NUMBER), pulpChipEurPerTonne: req(NUMBER),
+      greenDensityTPerM3: req(NUMBER), rule: req(TEXT),
+    })),
+  });
+
+  // ecology.birchAlder.species[]: one record per native broadleaf. The legend finds 'downy-birch' and 'common-alder' by
+  // speciesId; the inspector cards and planting note map, filter and print every member listed here.
+  const NATIVE_SPECIES = record({
+    speciesId: req(TEXT),
+    displayName: req(TEXT),
+    livingAdults: req(NUMBER),
+    activePlanted: req(NUMBER),
+    activeRecruits: req(NUMBER),
+    deadwood: req(NUMBER),
+    isGoodSeedYearNow: req(BOOLEAN),
+    nextYearIsGoodSeedYear: req(BOOLEAN),
+    qualityStemMinimumDbhCm: req(NUMBER),
+    saplingMaterialEurPerTree: req(NUMBER),
+    bulkPriceEurPerTonne: req(NUMBER),
+    greenDensityTPerM3: req(NUMBER),
+  });
+  const BIRCH_ALDER_SECTION = record({
+    site: req(MOISTURE_SITE),
+    recruits: req(RECRUITS),
+    accounts: req(ACCOUNTS),
+    species: req(list(NATIVE_SPECIES)),
+  });
+
+  // renderReceipt reads planted, shelters and patches together once any one of them has an entry.
+  function phase2ObjectsTogether(ecology) {
+    const lists = [ecology.planted, ecology.shelters, ecology.patches];
+    if (lists.some((items) => items != null && items.length > 0) && lists.some((items) => items == null)) {
+      return 'has planted, shelters or patches without the other two lists';
+    }
+    return null;
+  }
 
   const ECOLOGY = record({
     areas: req(list(record({ areaId: req(TEXT) }))),
@@ -306,9 +405,9 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
     patches: opt(list(record({}))),
     pruneStatusByTreeId: opt(dict(record({}))),
     speciesByTreeId: opt(dict(TEXT)),
-    scotsPine: opt(SPECIES_SECTION),
-    birchAlder: opt(SPECIES_SECTION),
-  });
+    scotsPine: opt(SCOTS_PINE_SECTION),
+    birchAlder: opt(BIRCH_ALDER_SECTION),
+  }, phase2ObjectsTogether);
 
   // Every loaded lane must have its crown list when scenes are sent: an absent entry would silently draw an empty lane.
   function scenesCoverLoadedLanes(frame) {
@@ -335,6 +434,9 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
         return;
       case 'number':
         if (!isNumber(value)) unreadableLaneData(path + ' is not a finite number');
+        return;
+      case 'boolean':
+        if (typeof value !== 'boolean') unreadableLaneData(path + ' is not true or false');
         return;
       case 'list': {
         if (!Array.isArray(value)) unreadableLaneData(path + ' is not a list');
@@ -559,12 +661,14 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
   }
 
   // Fetches and applies a C-FENCE lane-filtered frame for >=3-area stands with monotonic request superseding.
+  // options.beforePublish runs only after the frame has passed every check, just before it replaces the last good one.
   export async function refreshMultiStandFrame(activeAreaId, singleLaneMode, what, options) {
     const opts = options || {};
     const req = ++state.laneRequest;
     const outcome = await fetchMultiStandCFence(activeAreaId, singleLaneMode);
     if (req !== state.laneRequest) return { kind: 'superseded' };
     if (outcome.kind === 'ok') {
+      if (opts.beforePublish) opts.beforePublish();
       const applied = applyComposedStandFrame(outcome.overview, outcome.lanesPayload, Boolean(opts.keepOverlap), activeAreaId);
       return applied ? outcome : { kind: 'transport', detail: 'C-FENCE frame fence mismatch' };
     }
@@ -689,7 +793,12 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
       } else if (outcome.kind === 'refused') {
         const useLaneReads = isMultiLaneStand() || (outcome.payload.view && outcome.payload.view.areas && outcome.payload.view.areas.length >= 3);
         if (useLaneReads) {
-          await refreshMultiStandFrame(state.areaId, state.singleLaneMode, what);
+          const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, what);
+          if (frame.kind !== 'ok') {
+            // The refusal itself changed nothing, but the re-read failed: show the read failure, not a stale refusal.
+            if (frame.kind !== 'budget' && frame.kind !== 'superseded') showReadFailure();
+            return;
+          }
         } else if (!applyPayload(outcome.payload, false)) {
           return;
         }

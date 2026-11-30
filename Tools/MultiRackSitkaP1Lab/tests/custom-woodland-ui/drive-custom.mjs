@@ -1,7 +1,8 @@
 // Full Custom Woodland Builder Part 2 — headless Edge acceptance driver (CDP).
 // Proves the New Woodland builder at 1920x1080 and 1280x720: four field shapes, corner inputs, moisture pattern and
 // 2.5 m paint, four plain-English deer presets, six-species preview/create, non-rectangular lane and moisture-cell
-// rendering, unsaved-work confirmation, Save v3 and a real server-restart Load.
+// rendering, unsaved-work confirmation, Save v3 and a real server-restart Load. Repair Cycles 3 to 5 add corrupt-reply
+// controls (the last good frame must survive) and a Money-switch caller-refusal control.
 'use strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -236,11 +237,29 @@ const CORRUPT_INSTALL = `(() => {
     return true;
   };
   const corrupt = (kind, body) => {
+    const compactWord = body.tablesCompacted === true ? 'server-compacted' : 'plain (not re-encoded)';
     if (kind === 'native-deadwood-null') {
       // Repair Cycle 4: only a reply the server itself compacted counts; it is never re-encoded in the page.
       if (body.tablesCompacted !== true || !body.stage4 || !Array.isArray(body.stage4.areas)) return null;
       for (const area of body.stage4.areas) area.canopy.fallenDeadwood = null;
       return 'stage4.areas[].canopy.fallenDeadwood = null on ' + body.stage4.areas.length + ' lanes of a server-compacted reply';
+    }
+    // Repair Cycle 5: the two renderer inputs the Cycle 4 schema omitted, applied to the server reply as received.
+    if (kind === 'birch-species-null') {
+      if (!body.ecology || !body.ecology.birchAlder || body.ecology.birchAlder.species == null) return null;
+      body.ecology.birchAlder.species = null;
+      return 'ecology.birchAlder.species = null on a ' + compactWord + ' reply';
+    }
+    if (kind === 'events-null') {
+      if (!body.view || body.view.events == null) return null;
+      body.view.events = [null];
+      return 'view.events = [null] on a ' + compactWord + ' reply';
+    }
+    // The Money switch's replacement lane read (a fresh Year-0 session): Stage 4 deadwood lists set to null.
+    if (kind === 'money-deadwood-null') {
+      if (!body.stage4 || !Array.isArray(body.stage4.areas) || body.stage4.areas.length === 0) return null;
+      for (const area of body.stage4.areas) area.canopy.fallenDeadwood = null;
+      return 'stage4.areas[].canopy.fallenDeadwood = null on ' + body.stage4.areas.length + ' lanes of the Money switch ' + compactWord + ' reply';
     }
     if (kind === 'unknown-version') {
       body.view.areas = { $t: 2, $cols: ['areaId'], $n: 1, $data: [[0]] };
@@ -407,6 +426,77 @@ async function nativeCompactControl(cdp) {
   await corruptReplyControl(cdp, 'native-deadwood-null',
     'a natively compacted reply with stage4.areas[].canopy.fallenDeadwood = null keeps the last good frame, shows the ordinary read error and clears busy',
     true);
+  // Repair Cycle 5: the same heavy woodland's natively compacted replies, with the two residual renderer inputs broken.
+  await corruptReplyControl(cdp, 'birch-species-null',
+    'a natively compacted reply with ecology.birchAlder.species = null keeps the last good frame, shows the ordinary read error and clears busy',
+    true);
+  await corruptReplyControl(cdp, 'events-null',
+    'a natively compacted reply with view.events = [null] keeps the last good frame, shows the ordinary read error and clears busy',
+    true);
+}
+
+// Repair Cycle 5, residual 2: the Money switch must not reset local state or announce success when its replacement
+// frame is refused. A local planting draft is seeded, Money is switched On through the real dialog and server, and the
+// replacement lane read (HTTP 200) has its Stage 4 deadwood lists set to null before the page decodes it.
+async function moneySwitchRefusalControl(cdp) {
+  await evaluate(cdp, CORRUPT_INSTALL);
+  await evaluate(cdp, PIN_MAP_PANE);
+  await sleep(400);
+  await evaluate(cdp, `(async () => {
+    const st = window.__cwbStore.state;
+    window.__cwbBefore = await ${FRAME_SNAPSHOT};
+    st.plantDraft = { areaId: st.areaId, xM: 12.5, zM: 12.5 };
+    window.__cwbDraft = st.plantDraft;
+    window.__cwbDraftJson = JSON.stringify(st.plantDraft);
+    window.__cwbMoneyBefore = { economyEnabled: st.economyEnabled, label: document.getElementById('economy-toggle-label').textContent };
+    window.__cwbAnnounced = [];
+    const region = document.getElementById('announce');
+    window.__cwbAnnounceObserver = new MutationObserver(() => { if (region.textContent) window.__cwbAnnounced.push(region.textContent); });
+    window.__cwbAnnounceObserver.observe(region, { childList: true, characterData: true, subtree: true });
+    window.__cwbCorruptApplied = null; window.__cwbServerReply = null; window.__cwbCorruptCount = 0;
+    window.__cwbErrorsBefore = window.__ccfErrors.length; window.__cwbCorrupt = 'money-deadwood-null'; })()`);
+  const eventsBefore = cdp.events.length;
+  await click(cdp, '#economy-toggle');
+  await waitFor(cdp, `document.getElementById('economy-toggle-dialog').open`, 'Money switch dialog');
+  await click(cdp, '#economy-toggle-confirm');
+  let settled = true;
+  try {
+    await waitFor(cdp, `window.__cwbCorruptCount > 0 && window.__cwbStore.state.busy === false &&
+      document.getElementById('alert').textContent.includes('did not answer the read')`, 'read-error alert after the Money switch', 15000);
+  } catch { settled = false; }
+  await sleep(300);
+  await evaluate(cdp, `window.__cwbCorrupt = null`);
+  const r = await evaluate(cdp, `(async () => {
+    const b = window.__cwbBefore; const a = await ${FRAME_SNAPSHOT}; const st = window.__cwbStore.state;
+    window.__cwbAnnounceObserver.disconnect();
+    return { applied: window.__cwbCorruptApplied, server: window.__cwbServerReply,
+      sameObjects: a.o === b.o && a.v === b.v && a.sc === b.sc && a.g === b.g && a.e === b.e,
+      sameBytes: a.json === b.json, sameMap: a.map === b.map, busy: st.busy,
+      draftKept: st.plantDraft === window.__cwbDraft && JSON.stringify(st.plantDraft) === window.__cwbDraftJson,
+      announced: window.__cwbAnnounced.slice(),
+      successAnnounced: window.__cwbAnnounced.some((t) => t.includes('Started fresh Year-0 session')),
+      moneyBefore: window.__cwbMoneyBefore,
+      moneyAfter: { economyEnabled: st.economyEnabled, label: document.getElementById('economy-toggle-label').textContent },
+      alert: document.getElementById('alert').classList.contains('shown') &&
+        document.getElementById('alert').textContent.includes('did not answer the read'),
+      newErrors: window.__ccfErrors.slice(window.__cwbErrorsBefore) };
+  })()`);
+  await evaluate(cdp, UNPIN_MAP_PANE);
+  const during = errorTally({ events: cdp.events.slice(eventsBefore) }, []);
+  log('MONEY caller-refusal ' + JSON.stringify({ settled, ...r, cdpUnexpected: during.unexpected, cdpExpected409: during.expected409 }));
+  check(settled && Boolean(r.applied) && r.server && r.server.status === 200 && r.draftKept && !r.successAnnounced &&
+    r.sameObjects && r.sameBytes && r.sameMap && r.busy === false && r.alert && r.newErrors.length === 0 && during.unexpected.length === 0,
+    'Money switch with a refused replacement frame keeps the planting draft and the last good frame, announces no success, ' +
+    'shows the ordinary read error and clears busy (' + (r.applied || 'corruption not applied') + ')');
+  // The server did switch: a clean Re-read now shows the fresh Money On session and clears the alert.
+  await click(cdp, '#reread');
+  let cleared = true;
+  try {
+    await waitFor(cdp, `window.__cwbStore.state.busy === false &&
+      !document.getElementById('alert').textContent.includes('did not answer the read') &&
+      window.__cwbStore.state.economyEnabled === true`, 'clean re-read after the Money switch', 15000);
+  } catch { cleared = false; }
+  check(cleared, "money-deadwood-null: a clean Re-read clears the alert and shows the server's Money On session");
 }
 
 // CDP-level console, runtime and network tally. Deliberate builder-preview validation refusals (HTTP 409 from
@@ -576,6 +666,7 @@ async function main() {
     await corruptReplyControl(cdp, 'unknown-version', 'an unknown table version keeps the last good frame, shows the ordinary read error and clears busy');
     await corruptReplyControl(cdp, 'nested-dictionary', 'trees decoded as a dictionary keeps the last good frame, shows the ordinary read error and clears busy');
     await nativeCompactControl(cdp);
+    await moneySwitchRefusalControl(cdp);
     await shot(cdp, 'after-corrupt-controls');
     reportErrors(cdp, await evaluate(cdp, 'window.__ccfErrors'));
   } finally {
