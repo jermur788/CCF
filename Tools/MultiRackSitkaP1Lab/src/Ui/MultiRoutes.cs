@@ -103,6 +103,9 @@ internal sealed partial class PlayerApi
     private MultiViewBudgetLimit ActiveLaneBudget(int totalAreaCount, int genesisStems) =>
         MultiViewBudget.ForLaneFiltered(totalAreaCount, genesisStems, testMaxViewBytesOverride);
 
+    private MultiViewBudgetLimit ActiveCustomLaneBudget() =>
+        MultiViewBudget.ForCustomLaneFiltered(testMaxViewBytesOverride);
+
     private void AddMultiAreaRoutes()
     {
         routes.Add("multi", new("GET", context => WriteAssetAsync(context, MultiPageHtml, "text/html; charset=utf-8")));

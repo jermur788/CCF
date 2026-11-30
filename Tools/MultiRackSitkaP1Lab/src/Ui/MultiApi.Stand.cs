@@ -180,6 +180,7 @@ internal sealed partial class PlayerApi
         MultiEconomySnapshotDto? economy;
         bool hasUnsavedProgress;
         MultiWoodlandRecipeDto? recipeDto;
+        bool customWoodland;
         Notice? refusal = null;
 
         lock (multiHost.SyncLock)
@@ -192,6 +193,7 @@ internal sealed partial class PlayerApi
             economy = TryBuildEconomySnapshot(active.Session, snap.View);
             hasUnsavedProgress = active.HasUnsavedProgress;
             recipeDto = active.Recipe is null ? null : ProjectRecipeDto(active.Recipe);
+            customWoodland = active.Recipe?.CustomWoodland is not null;
 
             // Fence check under the exact same snapshot lock (C-FENCE).
             if (fullFence is not null)
@@ -211,7 +213,8 @@ internal sealed partial class PlayerApi
             }
         }
 
-        var budget = ActiveLaneBudget(snap.View.Areas.Count, genesisStems);
+        // A custom woodland's lane read keeps the unscaled 512 KiB soft target and may use the lossless column tables.
+        var budget = customWoodland ? ActiveCustomLaneBudget() : ActiveLaneBudget(snap.View.Areas.Count, genesisStems);
         if (refusal is not null)
         {
             return WriteBoundedJsonAsync(context, StatusCodes.Status409Conflict,
@@ -236,7 +239,7 @@ internal sealed partial class PlayerApi
 
         var (bytes, exceeded) = SerializeBoundedLaneStand(
             FenceOf(snap.View), requestedLanes, filteredView, filteredStage4, filteredEcology,
-            totalRecordedYears, economyEnabled, economy, hasUnsavedProgress, recipeDto, budget);
+            totalRecordedYears, economyEnabled, economy, hasUnsavedProgress, recipeDto, budget, tableCompaction: customWoodland);
 
         return WriteBoundedBytesAsync(context, StatusCodes.Status200OK, bytes, budget, exceeded);
     }
@@ -355,7 +358,8 @@ internal sealed partial class PlayerApi
         MultiEconomySnapshotDto? economy,
         bool hasUnsavedProgress,
         MultiWoodlandRecipeDto? recipeDto,
-        MultiViewBudgetLimit budget)
+        MultiViewBudgetLimit budget,
+        bool tableCompaction = false)
     {
         var fullScenes = ScenesOf(filteredView);
         var projEco = ProjectEcologyForView(filteredEcology, filteredView);
@@ -365,12 +369,16 @@ internal sealed partial class PlayerApi
         int minAnnual = filteredView.AnnualHistory.Count > 0 ? 1 : 0;
         int maxHist = Math.Max(filteredView.Events.Count, filteredView.AnnualHistory.Count);
 
+        bool useTables = false;
         byte[] Build(object viewObj, object scenesObj, object s4Obj, object? ecoObj, IReadOnlyList<string>? reasons,
-            bool histTrunc, bool projCompact, bool s4Compact, bool pruneTrunc) =>
-            JsonSerializer.SerializeToUtf8Bytes(new MultiStandLanesPayload(
+            bool histTrunc, bool projCompact, bool s4Compact, bool pruneTrunc)
+        {
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new MultiStandLanesPayload(
                 fence, requestedLanes, viewObj, scenesObj, s4Obj, ecoObj, reasons,
                 histTrunc, totalRecordedYears, projCompact, s4Compact, economyEnabled, economy,
                 hasUnsavedProgress, recipeDto, pruneTrunc), ResponseJson);
+            return useTables ? MultiLaneTableCompaction.Compact(bytes) : bytes;
+        }
 
         MultiProjectedSessionViewDto MakeView(int keepEv, int keepAn) =>
             (keepEv >= filteredView.Events.Count && keepAn >= filteredView.AnnualHistory.Count)
@@ -382,6 +390,19 @@ internal sealed partial class PlayerApi
                 });
 
         var projScenes = ProjectScenesForBudget(fullScenes);
+        if (tableCompaction)
+        {
+            // Custom woodland only: when the full-history reply is over the soft target, every later attempt (and the final
+            // over-budget reply) uses the lossless column tables, so history or the prune log is trimmed only if the tables
+            // alone still do not fit. A reply that already fits is returned exactly as before.
+            var s4All = ProjectStage4CompactRows(filteredStage4, hasEcology: compactEco is not null,
+                pruneLogCap: filteredStage4.PruneLog.Count);
+            byte[] plain = Build(MakeView(filteredView.Events.Count, filteredView.AnnualHistory.Count), projScenes, s4All,
+                compactEco, reasonTable, histTrunc: false, projCompact: true, s4Compact: true, pruneTrunc: false);
+            if (plain.Length <= budget.MaxViewBytes)
+                return (plain, false);
+            useTables = true;
+        }
         int[] pruneCaps = filteredStage4.PruneLog.Count > 0 ? new[] { filteredStage4.PruneLog.Count, 10, 1, 0 } : new[] { 0 };
         foreach (int pCap in pruneCaps)
         {

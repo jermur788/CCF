@@ -47,6 +47,15 @@ internal static class MultiViewBudget
     internal static MultiViewBudgetLimit ForLaneFiltered(int totalAreaCount, int genesisStems, int? testMaxViewBytesOverride = null) =>
         ForStand(totalAreaCount, genesisStems, testMaxViewBytesOverride);
 
+    /// <summary>
+    /// A custom woodland's lane-filtered read keeps the unscaled 512 KiB soft target whatever its stem count (up to the
+    /// 3,000 living-tree cap), so its 1-, 2- and 3-lane replies reach the lossless column-table tier instead of being
+    /// waved through by a stand-scaled target. The 4 MiB defensive ceiling and the test override are unchanged.
+    /// Whole-stand reads, and every non-custom lane read, keep their existing budgets.
+    /// </summary>
+    internal static MultiViewBudgetLimit ForCustomLaneFiltered(int? testMaxViewBytesOverride = null) =>
+        ForStand(areaCount: 1, genesisStems: 1, testMaxViewBytesOverride);
+
     internal static int? ReadTestOverrideFromEnvironment()
     {
         string? raw = Environment.GetEnvironmentVariable(TestOverrideEnvVar);

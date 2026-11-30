@@ -82,8 +82,58 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
     return { kind: 'transport', detail: 'HTTP ' + response.status };
   }
 
+  // Custom woodland lane reads may arrive as lossless column tables (server MultiLaneTableCompaction). This only reshapes
+  // them back into the original objects: run lists are repeated, string indexes are looked up, a null entry is an absent
+  // property. No value is calculated here.
+  function expandColumnTables(node, strings) {
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) node[i] = expandColumnTables(node[i], strings);
+      return node;
+    }
+    if (!node || typeof node !== 'object') return node;
+    if (node.$t === 1 && Array.isArray(node.$cols) && Array.isArray(node.$data)) {
+      const stringColumns = new Set(Array.isArray(node.$s) ? node.$s : []);
+      const columns = node.$data.map((column, c) => {
+        let values = column;
+        if (!Array.isArray(column)) {
+          values = [];
+          const runs = column.r;
+          for (let i = 0; i < runs.length; i += 2) {
+            for (let k = 0; k < runs[i + 1]; k++) values.push(runs[i]);
+          }
+        }
+        return stringColumns.has(c) ? values.map((v) => (v === null ? null : strings[v])) : values;
+      });
+      const items = new Array(node.$n);
+      for (let i = 0; i < node.$n; i++) {
+        const item = {};
+        for (let c = 0; c < node.$cols.length; c++) {
+          const value = columns[c][i];
+          if (value !== null && value !== undefined) item[node.$cols[c]] = expandColumnTables(value, strings);
+        }
+        items[i] = item;
+      }
+      if (Array.isArray(node.$keys)) {
+        const dictionary = {};
+        node.$keys.forEach((key, i) => { dictionary[strings[key]] = items[i]; });
+        return dictionary;
+      }
+      return items;
+    }
+    for (const key of Object.keys(node)) node[key] = expandColumnTables(node[key], strings);
+    return node;
+  }
+
   export function expandCompactLanePayload(payload) {
     if (!payload) return payload;
+    if (payload.tablesCompacted === true && Array.isArray(payload.$strings)) {
+      const strings = payload.$strings;
+      for (const member of ['view', 'scenes', 'stage4', 'ecology']) {
+        if (payload[member]) payload[member] = expandColumnTables(payload[member], strings);
+      }
+      delete payload.$strings;
+      payload.tablesCompacted = false;
+    }
     if (payload.stage4 && Array.isArray(payload.stage4.areas)) {
       for (const area of payload.stage4.areas) {
         if (!area.ground && Array.isArray(area.groundCompact)) {
