@@ -16,6 +16,7 @@ import { clearCompetition, clearDraft, competitionTag, onBatchResultClick, recon
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { closeHistoryDrawer, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure } from './panels/time-history.js';
 import { navigatorSnapshot, panMap, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, workTotals, zoomMap } from './panels/work-plan.js';
+import { initTutorial, tutorialAfterRender, tutorialEscape } from './tutorial/runner.js';
 import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, byId, currentArea, currentJuvenile, currentLens, deadwoodLifecycle, draftOf, draftTotal, ecoArea, hooks, isEconomyEnabled, isMultiLaneStand, juvenileById, livingIn, maxAdjacentLanes, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, readoutState, s4Area, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, worldFromMap } from './store.js';
   // ---- rendering ------------------------------------------------------------------------------------------------------
 
@@ -53,6 +54,8 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
     renderCommandGate();
     renderMapControls();
     renderInspection();
+    // Tutorial (TUT-P1): observes the state just rendered; it never switches panes and never sends a forestry command.
+    tutorialAfterRender(state);
     if (focusKey) {
       const again = document.querySelector('[data-focus-key="' + CSS.escape(focusKey) + '"]');
       if (again && again !== document.activeElement) again.focus();
@@ -696,6 +699,11 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
         closeExplain(true);
         return;
       }
+      // Layer 3 (TUT-P1-R14): a tutorial spotlight hides; the step, progress and pane are unchanged.
+      if (tutorialEscape()) {
+        event.preventDefault();
+        return;
+      }
       if (state.legendExpanded) {
         event.preventDefault();
         setLegendExpanded(false, true);
@@ -1129,5 +1137,6 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
   renderCompactLegend();
   initExplainPopover();
   wire();
+  initTutorial();
   // Ask whether a survey inspection is open only after the boot read, so the stand/view boot order is unchanged.
   reread(false).then(restoreInspection);

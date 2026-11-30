@@ -50,6 +50,15 @@
     <EmbeddedResource Include="multi/panels/time-history.js" LogicalName="SitkaP1.Ui.multi.panels.time-history.js" />
     <EmbeddedResource Include="multi/panels/work-plan.js" LogicalName="SitkaP1.Ui.multi.panels.work-plan.js" />
     <EmbeddedResource Include="multi/store.js" LogicalName="SitkaP1.Ui.multi.store.js" />
+    <EmbeddedResource Include="multi/tutorial/checks.js" LogicalName="SitkaP1.Ui.multi.tutorial.checks.js" />
+    <EmbeddedResource Include="multi/tutorial/curriculum.js" LogicalName="SitkaP1.Ui.multi.tutorial.curriculum.js" />
+    <EmbeddedResource Include="multi/tutorial/lessons/01-reading-releasing.js" LogicalName="SitkaP1.Ui.multi.tutorial.lessons.01-reading-releasing.js" />
+    <EmbeddedResource Include="multi/tutorial/lessons/02-next-generation.js" LogicalName="SitkaP1.Ui.multi.tutorial.lessons.02-next-generation.js" />
+    <EmbeddedResource Include="multi/tutorial/lessons/03-timber-habitat.js" LogicalName="SitkaP1.Ui.multi.tutorial.lessons.03-timber-habitat.js" />
+    <EmbeddedResource Include="multi/tutorial/lessons/04-whole-woodland.js" LogicalName="SitkaP1.Ui.multi.tutorial.lessons.04-whole-woodland.js" />
+    <EmbeddedResource Include="multi/tutorial/lessons/controls.js" LogicalName="SitkaP1.Ui.multi.tutorial.lessons.controls.js" />
+    <EmbeddedResource Include="multi/tutorial/persistence.js" LogicalName="SitkaP1.Ui.multi.tutorial.persistence.js" />
+    <EmbeddedResource Include="multi/tutorial/runner.js" LogicalName="SitkaP1.Ui.multi.tutorial.runner.js" />
   </ItemGroup>
 
   <!--
