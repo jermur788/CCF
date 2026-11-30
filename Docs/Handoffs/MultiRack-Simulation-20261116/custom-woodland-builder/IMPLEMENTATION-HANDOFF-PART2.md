@@ -175,3 +175,116 @@ Ready for review: **Yes**, with the FR-10 polygon-helper deviation flagged for t
 ## Recommended next step
 
 Dispatch a fresh-thread independent review against `review/multi-2d-custom-woodland-builder-ui-v3-v1` (same SHA as the final feature HEAD). Focus it on the shared polygon-helper deviation, the custom payload budget and the G4 scanner repair. Then leave the branch to the single integrator; this worker does not merge.
+
+---
+
+## Repair Cycle 1 — 2026-11-30
+
+Scope: the three blocking findings from the independent review (`review/multi-2d-custom-woodland-builder-ui-v3-v1` @ `e024cc2d`, decision NEEDS CHANGES on `79e5ff66`). No other change. Base for comparison is still `origin/integration/2d-sim` = `523e2e59`; `origin/main` = `bdeb6a32` was not touched. The repair worker did not merge, rebase, force-push or start a review.
+
+**State: NOT independently reviewed; NOT integrated; NOT merged.**
+
+### (c) Commits
+
+| SHA | Content |
+|---|---|
+| `2e4fcb9d6271a5d794653398c86ca0581ce5c4f4` | Blockers 1 and 2 (Core) plus new Core.Tests and Phase1.Save.Tests cases |
+| `f2d40365398483b49fb2b88efc3605a4aa8a1920` | Blocker 3 (Ui server and `multi/api.js` decoder) |
+| next commit on the branch | This Repair Cycle 1 section only |
+
+### (a) What changed
+
+**Blocker 1 — Heavy deer preset now has a live effect.**
+- New `ForestMakerGenerator.Stage5For(recipe, stage5)`. For a recipe with a custom woodland it returns the Stage 5 options with `BackgroundBrowsePressure` set from the recipe's preset (None 0.0, Low 0.1, Standard 0.2, Heavy 0.4). For every other recipe it returns the caller's options unchanged (null stays null, so the default 0.2 applies).
+- `CreateSession` uses it when the session is created. `MultiAreaContinuation.RestoreFromV3` also uses it, because the existing `RequireSameOptions` check (which must stay strict) would otherwise refuse a correct Heavy save with `SaveOptionsMismatch`.
+- The four preset values in `DeerBrowsePresets.cs` are unchanged.
+- Consequence: a Heavy custom save written on `79e5ff66`, which recorded 0.2 against a Heavy recipe, now fails closed on load with `SaveOptionsMismatch`. Options are never substituted on load. These saves exist only on this unintegrated branch. Standard custom saves are unaffected (the pressure is still 0.2).
+
+**Blocker 2 — FR-10 geometry helpers are flag-gated.**
+- New `src/Core/MultiArea/SimpleLanePolygon.cs` holds a marker list type, `SimpleLanePolygon<T>`, and helpers `Wrap`, `CopyOf`, `ToCanopy` and `IsSimple`.
+- `MultiAreaContinuation.InfoOf` wraps a woodland's metre lane polygons only when `MultiAreaExperiment.AllowSimplePolygons` is set. Only the custom builder sets it.
+- The marker survives every existing hand-off:
+  - the view copy;
+  - the canopy conversions in `MultiAreaContinuation`, `Stage5Annual` and `Phase2Annual`;
+  - `MultiAreaUiReadout.GroundOf`;
+  - `Stage5AreaInput`, Phase 2 planting validation, `ScotsPineLive` and `BirchAlderLive`, which already passed the same list reference.
+- `CanopyLightEvaluator.RequireConvexCounterClockwise` / `StrictlyInside` and `Stage5Promotion.StrictlyInside` use the simple-polygon rules only for a marked lane. Every other caller gets the base `523e2e59` strict half-plane / strictly-convex code. A script compared the three legacy bodies against `523e2e59` and found them byte-identical once the one-line custom dispatch is removed.
+- If a future path drops the marker on a custom lane, it fails closed: a concave lane is refused with `PolygonInvalid`. It is never silently misclassified.
+
+**Blocker 3 — custom lane reads fit the 512 KiB soft target.**
+- New `MultiViewBudget.ForCustomLaneFiltered`: a custom woodland's `GET api/multi/stand?lanes=` uses the unscaled 524,288-byte soft target and keeps the 4,194,304-byte hard ceiling. The test override behaves as before.
+- Whole-stand reads, the overview and every non-custom lane read keep their existing budgets and their exact bytes.
+- In `SerializeBoundedLaneStand` (custom only), a reply that already fits is returned exactly as before. Otherwise every later attempt, including the existing history and prune-log trimming and the final over-budget reply, uses the new lossless column-table tier.
+- That tier is `src/Ui/MultiLaneTableCompaction.cs`. Only `view`, `scenes`, `stage4` and `ecology` are rewritten:
+  - Arrays of at least 8 objects, and per-tree dictionaries, become column tables.
+  - A column becomes run-length runs when that is shorter.
+  - String columns and dictionary keys index one shared `$strings` list.
+  - Numbers keep their exact JSON text, and nothing is rounded or dropped.
+  - Arrays or dictionaries that contain an explicit `null` are left alone.
+- **Format deviation, stated plainly.** The brief preferred reusing the existing tiers. Those tiers (projection, `groundCompact`, reason table, history/prune trimming) were already active on the lane read and could not reach the target: the measured floor was about 870 KB with tables alone, and the bytes are dominated by repeated keys and strings. I added this generic, lossless tier and followed the existing `groundCompact` / reason-table precedent: the server compacts, and `multi/api.js` expands.
+- `multi/api.js` gains `expandColumnTables`, called once at the top of `expandCompactLanePayload`. It only repeats runs, looks up string indexes and rebuilds objects. It does no lane clipping, moisture classification, crown, light or other forestry or geometry calculation. It is idempotent: it removes `$strings` and clears the flag after expanding.
+
+### (b) Measured payload at 3,000 living trees / 2,304 moisture cells
+
+Method: real running server (built feature, Linux .NET 8.0.133) on an ephemeral port, driven over HTTP by an out-of-repo probe that records raw UTF-8 HTTP response body bytes. Recipe: 120 × 120 m Rectangle, 5 lanes, 2,083 stems/ha, Heavy deer. The preview reported exactly 3,000 living trees and 2,304 cells (2,084 stems/ha is refused at 3,001). Every contiguous 1-, 2- and 3-lane selection was read at Year 0 and after one real advance (Year 1). The table shows the maximum per lane count. Soft target 524,288; hard ceiling 4,194,304.
+
+| Lane read | Before (`79e5ff66`) Y0 / Y1 | After Y0 / Y1 | Form after | % of soft (Y1) |
+|---|---|---|---|---|
+| One lane | 429,598 / 465,288 | **429,598 / 465,288** | plain (already fits, bytes unchanged) | 88.7 % |
+| Two lanes | 832,708 / 875,082 | **266,135 / 304,270** | column tables | 58.0 % |
+| Three lanes | 1,246,129 / 1,295,744 | **396,755 / 449,430** | column tables | 85.7 % |
+| Overview (unchanged budget) | 155,464 / 183,959 | 155,464 / 183,959 | unchanged | — |
+| Whole view (unchanged scaled budget) | 2,663,453 / 2,726,521 | 2,663,453 / 2,726,521 | unchanged | — |
+
+- All 24 lane reads returned HTTP 200. None set `payloadBudgetExceeded`, and all kept full history (`historyTruncated` false).
+- The largest lane reply is 449,430 bytes, 10.7 % of the hard ceiling.
+- Preview 241,443; create 2,663,592; advance 2,746,566. These replies are outside this repair and unchanged.
+- **Every tree and moisture cell is still delivered.** The five single-lane reads together deliver 3,000 / 2,745 living trees (Year 0 / Year 1) and all 2,304 cells.
+- **Lossless round trip.** The built server encoder was run on all 24 pre-repair plain lane bodies and decoded with the exact `expandCompactLanePayload` from `multi/api.js` under Linux node v26.13.1. All 24 decoded to deep-equal objects, and encoding was deterministic.
+- **Same check in the browser.** In headless Edge, the page's own `multi/api.js` module decoded every lane read. Trees, moisture cells and polygons were identical to the whole uncompacted view at Year 0 and Year 1.
+
+### (d) Builds and tests (on the committed tree)
+
+| Check | Result |
+|---|---|
+| Clean builds (`--no-incremental`, SDK 8.0.133): src/Core, src/Ui, tests/Core.Tests, tests/Phase1.Save.Tests, tests/Core/CustomWoodlandBuilder | 5 × **0 warnings / 0 errors** |
+| tests/Core.Tests | **363/363** passed (was 360). New: CWB-R1-01 (Heavy is live at 0.4 at creation and after a year; None/Low/Standard/Heavy = 0.0/0.1/0.2/0.4 bits), CWB-R1-02 (legacy presets exactly 0.2 / `3e4ccccd`), CWB-R1-03 (30 m CCW rectangle at x = 1e-12 m, z = 10 m accepted as on base by both helpers; exact edge outside; legacy concave refused; custom concave L uses exact containment; marker present on live custom lanes and absent on a legacy preset) |
+| G3 frozen anchors (the gate's own G3 script, run on this Core.Tests log) | **9/9 verified, exact, 0 drift** |
+| tests/Phase1.Save.Tests | **101/101** passed (was 99). New: CWB-R1-S1 (custom Heavy V3 save → new slot store (restart) → `RestoreFromV3`: saved and live `backgroundBrowsePressure` `3ecccccd`; lanes, polygons, the simple-lane marker, every tree, every 2.5 m cell and class, and all six species identical; a re-save still records 0.4) and CWB-R1-S2 (legacy preset saves and restores 0.2). The V2 golden and prior-V3 cases still pass. `src/Core/Phase1/**` and `src/Core/Saves/**` are untouched |
+| Part 1 CustomWoodlandBuilder console | **46/46** in each of two separate processes; stdout byte-identical (sha256 `1afe0fc38ada6c9b7f9a8f091879bac636fc4f8a151dab831b1ce1f7f495eeb8` both); digest **`86db0555aaf41405995b4213ecb3cbcadd9c0bab8fa36ac58bc37412dce8cbf5`** unchanged |
+| Targeted browser, 1920 × 1080 (headless Edge 158 on Windows, driven by **Linux** node v26.13.1 through the archived out-of-repo CDP relay; not Linux Chromium) | **58/58 PASS**: D020; committed `drive-custom.mjs` `full` 14/14 and `restart-load` 4/4 (builder preview and create, clipped lanes, moisture cells, V3 save, server restart and Load); out-of-repo max-size driver 39/39 (the page's own re-read used `api/multi/stand?lanes=MA-B,MA-C,MA-D` and received the column-table reply at Year 0 and Year 1; the map drew 3 lane borders, 1,798 trees and 1,344 moisture cells; **0 console errors / exceptions**) |
+
+Durable evidence: `/home/jer/.ccf-orch/evidence/custom-woodland-part2-repair1-20261130/` (`verify/`, `payload/`, `browser/`, `tools/`).
+
+### Fence
+
+Touched paths:
+- `src/Core/CanopyLightEvaluator.cs`
+- `src/Core/MultiArea/{ForestMaker/ForestMakerGenerator, MultiAreaContinuation, MultiAreaUiReadout, Phase2Annual, Stage5Annual, Stage5Promotion, SimpleLanePolygon (new)}.cs`
+- `src/Ui/{MultiApi.Stand, MultiRoutes, MultiViewBudget, MultiLaneTableCompaction (new)}.cs`
+- `src/Ui/multi/api.js`
+- `tests/Core.Tests/{Program, CustomWoodlandRepair1Tests (new)}.cs`
+- `tests/Phase1.Save.Tests/{Program, CustomWoodlandSaveTests (new)}.cs`
+- this handoff
+
+The path nearest the fence is `MultiAreaContinuation.RestoreFromV3`, which is save-restore logic but lives outside `src/Core/Phase1/**` and `src/Core/Saves/**`. Not touched:
+- `Assets/**`, `Packages/**`, `ProjectSettings/**`
+- `src/Core/Phase1/**`, `src/Core/Saves/**`, `src/Ui/wwwroot/**`
+- `Docs/Project/**`, `2D_Simulator_Strategic_Roadmap.md`
+- the G4 scanner and its fixture, the frozen baselines, and existing test expectations
+- packages and `.vscode`
+
+### (e) Not verified
+
+- `build/2d-gate.sh` was not run, in either the full or `--headless-only` form. As a result, G4, G5, G7, ui-smoke, ui-smoke-multiarea, cli-safety, build-output-safety and p0-isolation were not re-run after the repair. G3 was checked only by running the gate's own G3 script on this run's Core.Tests log. `selftest.sh`, gate tier B, 1280 × 720 and all Unity/3D checks were not run. The pre-existing 1280 × 720 top-action-bar overflow was neither checked nor touched.
+- Payload measurement covers one recipe, the maximum stem count, Year 0 and Year 1 only. Later years accumulate dead-tree records. If a lane read then outgrows the tables, the existing history and prune-log trimming applies first and the 4 MiB hard ceiling still holds. Other high-count shapes (L-shape, trapezoid, stream edge) were not measured.
+- The committed `drive-custom.mjs` stores page errors but never asserts on them. Zero console errors is asserted only for the out-of-repo max-size run. `run-custom-edge.sh` itself was not run, because it defaults to Windows `node.exe`. Its driver was run directly under Linux node instead.
+- The new tests were not executed against `79e5ff66` as a mutation check. They fail there by construction: `Stage5For` does not exist, and CWB-R1-03's first assertions repeat the reviewer's probe.
+- The `SimpleLanePolygon` capability travels with the list instance. Any future code that copies a custom lane polygon with a plain `ToArray()` loses it and fails closed with `PolygonInvalid`. Only the paths listed above were audited.
+
+### Decisions needed (Repair Cycle 1)
+
+1. Accept the new lossless column-table wire tier for custom lane reads (a format addition with a reshaping-only decoder), or ask for an alternative.
+2. Whether to add a custom-woodland payload case to G5 (not added here; the existing G5 checks and fixtures are unchanged).
+
+**State: NOT independently reviewed; NOT integrated; NOT merged.** Next step: a fresh independent re-review of the repaired HEAD, then the single integrator.
