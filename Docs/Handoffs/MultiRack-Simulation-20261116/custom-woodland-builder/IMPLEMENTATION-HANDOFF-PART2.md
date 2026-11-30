@@ -429,3 +429,101 @@ Not touched:
 - The browser's malformed-frame checks run in Node and through the page's composer. The full `refreshMultiStandFrame` UI alert path with a corrupted network reply was exercised only in Node with a stubbed `fetch`.
 
 **State: NOT independently reviewed; NOT integrated; NOT merged.** Next step: a fresh independent delta re-review of the Repair Cycle 2 HEAD, then the single integrator.
+
+## Repair Cycle 3 — 2026-11-30
+
+Scope: Finding C only, from `SOL-DELTA-REVIEW-PART2-REPAIR2-20261130.md` on `review/multi-2d-custom-woodland-builder-ui-v3-v1` (decision NEEDS CHANGES on `696f1ea5`). Findings A and B passed there and were not touched. This is a JavaScript-only repair: **no C# file changed**. Base for comparison is still `origin/integration/2d-sim` = `523e2e59`. `origin/main` = `bdeb6a32` and the review branch were not touched. The repair worker did not merge, rebase, force-push or start a review.
+
+**State: NOT independently reviewed; NOT integrated; NOT merged.**
+
+### Commits (on `696f1ea5`)
+
+| SHA | Content |
+|---|---|
+| `81f7972f7583260bdc5122cff4b8254cbb0b84bf` | `multi/api.js` nested-shape and row-count checks; `compact-frame.test.mjs` C5–C9 and negative-control switch; Edge driver controls; runner `NODE`/`EDGE`/`CWB_VIEWPORTS` options |
+| next commit on the branch | This Repair Cycle 3 section only |
+
+### The defect
+
+A syntactically valid version-1 table whose `$keys` turned `view.areas[].trees` into a dictionary passed `tableColumns`. `requireLaneFrame` checked only each area's object type and `areaId`, so the composer published the overview, `applyPayload` replaced the frame, and the renderer then threw `TypeError: area.trees is not iterable`. The page lost its last good frame, showed no ordinary error and stayed busy (`reread` sets `state.busy` and does not clear it on an exception). A second gap: run lengths were bounded by the advertised row count, but that count had no limit of its own.
+
+### What changed in `multi/api.js`
+
+- **Nested lane shape.** `requireLaneFrame` now checks every lane with a new `requireViewArea` before anything is published. A lane must have:
+  - a string `areaId`;
+  - a `polygon` array of `{ xm, zm }` finite numbers;
+  - an `extent` object with finite `minXM`, `minZM` and `sideM`;
+  - a `trees` array of objects with a string `treeId`;
+  - a `stand` object.
+
+  When present, `label` must be a string, `cropTreeIds` a string array and `moistureCells` an array of objects with a string `moistureClass`. These are exactly the fields the map renderer, minimap, lane strip and panels iterate or dereference. The server DTO `MultiProjectedAreaViewDto` always writes them. Optional fields are not over-constrained.
+- **Stage 4 lanes** (new `requireStage4Area`). When present, `ground` must be an array of cells that each have a `polygon` array. `groundCompact` must be an array of number arrays. `canopy` must be an object whose `fallenDeadwood`, if present, is an array of objects. `summary` must be an object.
+- A plain object, string, number or `null` where the renderer needs an array is refused. So is a missing required field. The check applies to compact and plain lane replies alike, because `fetchMultiStandCFence` and `applyComposedStandFrame` already call `requireLaneFrame` after decoding.
+- **Row counts are bounded on their own.** A table's `$n` must be an integer from 0 to 100,000 (`MAX_TABLE_ROWS`). Rows decoded across one frame must not exceed 1,000,000 (`MAX_FRAME_ROWS`). For comparison, a whole maximum 120 m stand has about 3,000 trees and 2,304 cells. Before any value is expanded, every column is checked: an explicit column must have exactly `$n` values, and run lengths must be integers ≥ 1 that never pass `$n` and add up to exactly `$n`. A zero-column table with a huge `$n` is caught by the same ceiling. The expansion loop runs only after this check, so a corrupt count is refused before allocation.
+- On any failure the existing ordinary path is unchanged. `fetchMultiStandCFence` returns `{ kind: 'transport', unreadableLaneData: true, detail: 'Unreadable lane data: …' }`. `applyComposedStandFrame` returns `false` before touching state. The callers show their normal read-failure alert and clear `state.busy` (verified below).
+- The wire format, server and payload bytes are unchanged. No forestry, geometry, lane clipping, moisture classification, crown or light calculation was added. The browser still only reshapes and checks server-authored data. `api.js` gained no import or export.
+
+### Tests
+
+**`tests/custom-woodland-ui/compact-frame.test.mjs`** runs under plain Linux node v26.13.1 with built-in modules only. It imports the real `api.js`, `store.js` and now `commands.js`. A minimal fake DOM lets the real `showAlert`/`announce` run. A renderer stand-in (`hooks.renderAll`) iterates each lane's `trees` and `polygon` and reads `extent`, matching the real renderer. It reproduces the reviewer's `TypeError` on the pre-fix code. The valid fixture now carries `label`, `extent` and `stand` like a real lane.
+
+| Group | What it proves |
+|---|---|
+| C0 | valid compact frame publishes; a good real `reread` leaves no alert and clears busy |
+| C1, C2, C3 | unchanged Cycle 2 cases: invalid run descriptor, unknown table version, 7 other malformed tables |
+| C4 | decoding is idempotent |
+| **C5** | a valid version-1 table that decodes `trees` to a dictionary (`$keys`): ordinary `transport` failure, no exception, all five state objects identical, last good frame byte-identical, composer refuses |
+| **C6** | the same frame through the **real `commands.reread`** (the Re-read button path): no throw, `state.busy === false`, the ordinary blocking alert set, and the announcement "The local session process did not answer the read." The last good frame is identical |
+| **C7** | 17 other wrong nested shapes, each with the C5 assertions. `trees` is a string, number, null, missing, a list of numbers, or rows without `treeId`. `polygon` is a dictionary or has a non-numeric vertex. `extent` is missing or its side is a string. `stand` is an array, `label` a number, `cropTreeIds` a dictionary, `moistureCells` a dictionary. Stage 4 `ground` is a dictionary, Stage 4 deadwood a string. A plain (uncompacted) frame has dictionary trees |
+| **C8** | 8 row-count cases, each with the C5 assertions, plus one through the real Re-read path. `$n` is larger than the columns, smaller than them, or fractional. A run overshoots part-way, or runs fall short. `$n` = 100,001 with matching runs. A zero-column table has 100,001 rows. A frame has 11 × 100,000 rows |
+| **C9** | `$n` = 2,000,000,000 with a matching run is refused in under 2 s, before any expansion |
+
+Result: **10/10 groups pass** (`compact-frame.log`).
+
+**Negative control.** The pre-fix `src/Ui/multi` tree from `696f1ea5` was exported with `git archive` and run with `CWB_MULTI_ROOT=<export> CWB_NEGATIVE_CONTROL=1`. **C0–C4 pass and C5, C6, C7 and C8 FAIL.** C5 and C6 fail with the reviewer's `TypeError: area.trees is not iterable`. C7 and C8 fail because the frame was published (`'ok' !== 'transport'`). C9 is skipped only in this control because the pre-fix decoder would try to allocate two billion values and exhaust memory instead of failing an assertion. Evidence: `compact-negative.log`.
+
+**Browser harness.** `drive-custom.mjs` changes:
+- After Save in `full` mode, the driver wraps the page's `fetch`. After a real HTTP 200 `api/multi/stand?lanes=` reply it changes that one reply, keeping its fence, and clicks the normal **Re-read** button.
+- The server only uses column tables under payload-budget pressure, so this small woodland's replies are plain. The driver re-encodes the first lane's trees, without loss, in the server's version-1 table format, then corrupts them.
+- **Positive control:** the valid re-encoded table is decoded and published with no alert.
+- **Three negative controls:** an invalid run descriptor, an unknown table version, and `trees` decoding to a dictionary.
+- Each negative control asserts five things. The five state objects are the same, and the frame JSON is byte-identical. The rendered `#map` markup is unchanged. `state.busy === false`. The ordinary "did not answer the read" alert is shown. There are no new page errors. A clean Re-read follows each control.
+- A CDP tally (Runtime exceptions, `console.error`, non-network Log errors, HTTP ≥ 400 and failed loads) must find zero unexpected errors. Builder-preview HTTP 409s are counted separately.
+
+`run-custom-edge.sh` gained `NODE=<Linux node>` with `EDGE=<launcher>` and `CWB_VIEWPORTS`. The driver now stops its launcher with SIGTERM and waits up to 30 s before SIGKILL, so a relay wrapper can stop its own Edge.
+
+### Results
+
+| Check | Result |
+|---|---|
+| `compact-frame.test.mjs`, Linux node v26.13.1 | **10/10 pass**; pre-fix `api.js` fails C5–C8 (4 groups) |
+| Targeted browser, 1920 × 1080, headless Windows Edge driven by Linux node through the out-of-repo CDP relay (not Linux Chromium) | **25/25 PASS** = D020 + `full` 19/19 + `restart-load` 5/5. `full` = the 14 existing checks + 1 valid-table control + 3 corrupt-reply controls (including the **nested-dictionary** one) + 1 error tally. `restart-load` = 4 existing + 1 error tally. **0 unexpected console/runtime/network errors**; **1** expected builder-preview HTTP 409, counted separately |
+| Payload bytes: the reviewer's maximum woodland (120 × 120 m, Heavy, 5 lanes, 2,083 stems/ha; 3,000 living / 2,304 cells at Year 0, 2,745 living at Year 1), all 24 contiguous 1/2/3-lane reads, HTTP 200 | **unchanged**: 1 lane 429,598 / 465,288; 2 lanes 266,135 / 304,270; 3 lanes 396,755 / 449,430 (Year 0 / Year 1) |
+| All 24 real maximum-woodland lane payloads (14 server-compacted) through the repaired `applyComposedStandFrame` | **24/24 accepted**: the stricter check does not refuse real data |
+| UI server build (`src/Ui`, SDK 8.0.133; needed because `multi/*.js` are embedded resources) | 0 warnings / 0 errors |
+
+Each 1920 × 1080 browser control ran its corruption on lane MA-A, a 242-tree table, in the live five-lane custom woodland. All servers used ephemeral ports (none of 33767 / 43649 / 46593) and stopped cleanly. The Edge relay removed its temporary profile.
+
+Durable evidence: `/home/jer/.ccf-orch/evidence/custom-woodland-part2-repair3-20261130/`. It holds `compact-frame.log`, `compact-negative.log`, `browser-1920-174638/run.log` with screenshots, `payload.log` with `payload/`, `accept-real.log`, `build-ui.log`, and `tools/` (`payload.py`, `accept-real.mjs`, the relay launcher). `browser-1920-174436/` is the first browser attempt (22 pass, 2 fail). Its two controls found no compact table to corrupt, which led to the in-page re-encoding.
+
+### Fence
+
+`git diff --name-only 696f1ea5..HEAD`, all JavaScript, shell or this handoff:
+- `Tools/MultiRackSitkaP1Lab/src/Ui/multi/api.js`
+- `Tools/MultiRackSitkaP1Lab/tests/custom-woodland-ui/compact-frame.test.mjs`
+- `Tools/MultiRackSitkaP1Lab/tests/custom-woodland-ui/drive-custom.mjs`
+- `Tools/MultiRackSitkaP1Lab/tests/custom-woodland-ui/run-custom-edge.sh`
+- this handoff
+
+Not touched: all C# (`src/Core/**`, `src/Ui/*.cs`, `tests/Core.Tests/**`, `tests/Phase1.Save.Tests/**`), `Assets/**`, `Packages/**`, `ProjectSettings/**`, `src/Ui/wwwroot/**`, `Docs/Project/**`, `2D_Simulator_Strategic_Roadmap.md`, `.vscode/`, `build/2d-gate*`, packages, npm and LFS.
+
+### Not verified
+
+- As the brief directed, these were not run: Core.Tests, Phase1.Save.Tests, the Part 1 console suite, 1280 × 720, `build/2d-gate.sh`, `selftest.sh`, the full gate and Unity. No C# changed, so their Cycle 2 results (367/367, 104/104 with the known NB1c intermittency, 46/46) are inherited but were not re-measured.
+- The S0c `module-graph.mjs` / `js-reconstruct.mjs` gate checks were not re-run. `api.js` gained no import or export, but `drive-custom.mjs` and `run-custom-edge.sh` grew.
+- In the browser, the corrupt replies are re-encoded in the page from plain server replies. The server did not compact them, because this woodland is not under budget pressure. The 14 real server-compacted maximum-woodland payloads were checked only in Node, through `applyComposedStandFrame` (accepted). They were not corrupted inside a browser.
+- The browser negative controls were not run against a pre-fix build. The pre-fix failure is shown by the Node negative control and by the Cycle 2 review's Chromium run.
+- `commands.reread` still has no `try/finally` around its lane refresh. Any future renderer exception that gets past validation would still leave `state.busy` true. Fixing that needs a change to `commands.js`, which is outside this repair's writable paths.
+- The 100,000 / 1,000,000 row ceilings are safety bounds chosen by the repair worker, well above measured real sizes. They are not a server contract.
+
+**State: NOT independently reviewed; NOT integrated; NOT merged.** Next step: a fresh independent delta re-review of the Repair Cycle 3 HEAD, then the single integrator.
