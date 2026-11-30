@@ -47,6 +47,11 @@ internal static class RngSalts
     /// </summary>
     internal const ulong ScotsPineGoodSeedYear = 0x1A96C03752AE8D4BUL;
 
+    // Natural old-age tree death Part 2 live wiring (SPEC-multi-2d-senescence-late-growth-v1): one keyed roll per living tree per
+    // year decides whether an old stem dies. The value stays owned by the Part 1 module (SenescenceStreams.OldAgeTreePrefix) and is
+    // registered here unchanged. No draw is made when the woodland does not record the old-age model (Disabled).
+    internal const string SenescenceOldAge = NaturalProcesses.Senescence.SenescenceStreams.OldAgeTreePrefix;
+
     // Standing deadwood & gradual decay Part 2 live wiring (SPEC-multi-2d-standing-snags-decay-v1): one keyed roll per standing
     // snag per year decides whether it falls. The value stays owned by the Part 1 module (SnagFallStreams.StandingPrefix) and is
     // registered here unchanged. No draw is made when the woodland was started without standing deadwood and decay (Disabled).
@@ -79,6 +84,7 @@ internal static class RngSalts
         ScotsPineEstablishment,
         BirchAlderRecruitment,
         BirchAlderEstablishment,
+        SenescenceOldAge,
         SnagFall,
         StormOccurs,
         StormSeverity,

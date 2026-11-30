@@ -46,7 +46,12 @@ internal sealed record BirchAlderTreeView(string TreeId, string AreaId, string S
     bool IsNativeBroadleaf, bool? WithinTeachingDomain, double? PotentialDbhIncrementCm, double? SiteAdjustedDbhIncrementCm,
     string? GrowthNote, int? PruningLifts, double? PrunedHeightM, double? NextLiftTargetM, string? TimberSortment,
     double? TimberPriceEurPerTonne, double? TimberVolumeM3, double? TimberGreenTonnes, double? TimberValueEur,
-    bool? QualityStemUnpriced, bool? HeartRotDowngrade, string? BuyerNote, string? TimberReason, string Evidence);
+    bool? QualityStemUnpriced, bool? HeartRotDowngrade, string? BuyerNote, string? TimberReason, string Evidence)
+{
+    /// <summary>True when the model's smooth late-life continuation is active for this tree (past the teaching window), so the page
+    /// shows <see cref="GrowthNote"/> instead of the in-window sentence. Computed by the engine; the page draws no growth maths.</summary>
+    public bool LateLifeContinuation { get; init; }
+}
 
 /// <summary>Builds the native broadleaf views (pure; the UI renders these strings and numbers and computes nothing).</summary>
 internal static class BirchAlderReadouts
@@ -120,7 +125,8 @@ internal static class BirchAlderReadouts
                 ?? BirchAlderEngine.AlderQualityStemMinimumDbhCm, BirchAlderLive.MatureAgeYears(speciesId), note);
     }
 
-    public static BirchAlderTreeView Tree(MultiAreaRoot root, SiteMoistureField field, string areaId, AnnualTree tree, float areaHa)
+    public static BirchAlderTreeView Tree(MultiAreaRoot root, SiteMoistureField field, string areaId, AnnualTree tree, float areaHa,
+        NaturalProcesses.Senescence.SenescenceModelVersion senescenceModel = NaturalProcesses.Senescence.SenescenceModelVersion.Disabled)
     {
         string species = root.Phase2?.SpeciesIdOf(tree.TreeId) ?? Phase2Species.SitkaId;
         var moisture = field.At(tree.XM, tree.ZM);
@@ -130,6 +136,7 @@ internal static class BirchAlderReadouts
         double? potential = null, adjusted = null, next = null, pruned = null, price = null, volume = null, tonnes = null, value = null;
         int? lifts = null;
         string? note = null, sortment = null, buyerNote = null, reason = null;
+        bool lateLife = false;
         if (isNative)
         {
             var area = root.Areas.First(a => a.AreaId == areaId);
@@ -137,20 +144,27 @@ internal static class BirchAlderReadouts
             var stand = WorkRules.Summarize(area.State.Trees, areaHa);
             double top = living.Length == 0 ? 0.0 : living.Max(t => (double)t.HeightM);
             // The same start-of-year rack request the next annual step will make for this stem.
-            var growth = BirchAlderAdult.Evaluate(tree, species, stand, top, field);
+            var growth = BirchAlderAdult.Evaluate(tree, species, stand, top, field, senescenceModel);
             var domain = BirchAlderEngine.GrowthDomain(species);
             inDomain = growth.IsWithinTeachingDomain;
             potential = growth.PotentialDbhIncrementCm;
             adjusted = growth.SiteAdjustedDbhIncrementCm;
-            note = inDomain == true
-                ? "Inside the declared growth window (age " + domain.AgeYears.Low + "-" + domain.AgeYears.High + ", stocking " +
-                  domain.StemsPerHectare.Low + "-" + domain.StemsPerHectare.High + " stems/ha, basal area " +
-                  domain.BasalAreaM2PerHa.Low + "-" + domain.BasalAreaM2PerHa.High + " m2/ha, top height >= " +
-                  domain.MinimumTopHeightM + " m)."
-                : "Outside the declared growth window: no DBH growth is modelled this year (age " + domain.AgeYears.Low + "-" +
-                  domain.AgeYears.High + ", stocking " + domain.StemsPerHectare.Low + "-" + domain.StemsPerHectare.High +
-                  " stems/ha, basal area " + domain.BasalAreaM2PerHa.Low + "-" + domain.BasalAreaM2PerHa.High + " m2/ha, top height >= " +
-                  domain.MinimumTopHeightM + " m).";
+            lateLife = senescenceModel != NaturalProcesses.Senescence.SenescenceModelVersion.Disabled &&
+                tree.AgeYears > NaturalProcesses.Senescence.LateLifeGrowth.CutoffAgeYears(species);            note = lateLife
+                ? inDomain == true
+                    ? "Mature " + BirchAlderLive.DisplayName(species) + " beyond the teaching age window: diameter growth continues at a " +
+                      "gently slowing rate (DBH +" + adjusted!.Value.ToString("0.###", CultureInfo.InvariantCulture) + " cm this year)."
+                    : "Mature " + BirchAlderLive.DisplayName(species) + " beyond the teaching age window: no diameter growth this year " +
+                      "because the stand's stocking, basal area or top height is outside the supported range."
+                : inDomain == true
+                    ? "Inside the declared growth window (age " + domain.AgeYears.Low + "-" + domain.AgeYears.High + ", stocking " +
+                      domain.StemsPerHectare.Low + "-" + domain.StemsPerHectare.High + " stems/ha, basal area " +
+                      domain.BasalAreaM2PerHa.Low + "-" + domain.BasalAreaM2PerHa.High + " m2/ha, top height >= " +
+                      domain.MinimumTopHeightM + " m)."
+                    : "Outside the declared growth window: no DBH growth is modelled this year (age " + domain.AgeYears.Low + "-" +
+                      domain.AgeYears.High + ", stocking " + domain.StemsPerHectare.Low + "-" + domain.StemsPerHectare.High +
+                      " stems/ha, basal area " + domain.BasalAreaM2PerHa.Low + "-" + domain.BasalAreaM2PerHa.High + " m2/ha, top height >= " +
+                      domain.MinimumTopHeightM + " m).";
             var pruning = root.Stage4?.PruningOf(tree.TreeId) ?? TreePruningState.Unpruned;
             lifts = pruning.Lifts;
             pruned = pruning.Lifts > 0 ? pruning.CrownBaseHeightM : 0.0;
@@ -175,7 +189,8 @@ internal static class BirchAlderReadouts
             SiteMoistureLabels.ClassLabel(moisture), cell.Response.EstablishmentMultiplier, cell.Response.GrowthMultiplier,
             moisture == SiteMoistureClass.NeutralLegacy, SpeciesMoistureTable.HabitatProtectionCaution(moisture), isNative, inDomain,
             potential, adjusted, note, lifts, pruned, next, sortment, price, volume, tonnes, value, qualityUnpriced, heartRot, buyerNote,
-            reason, isNative ? BirchAlderLive.Evidence : SiteMoistureLabels.Evidence);
+            reason, isNative ? BirchAlderLive.Evidence : SiteMoistureLabels.Evidence)
+        { LateLifeContinuation = lateLife };
     }
 }
 
@@ -204,7 +219,7 @@ internal sealed partial class MultiAreaContinuation
                 throw new P1Refusal("UnknownTreeId", "no tree of this area has that exact ID");
             }
             var field = SiteFieldOf(root);
-            return BirchAlderReadouts.Tree(root, field, areaId, tree, areas[index].AreaHa);
+            return BirchAlderReadouts.Tree(root, field, areaId, tree, areas[index].AreaHa, senescenceModel);
         }
     }
 }

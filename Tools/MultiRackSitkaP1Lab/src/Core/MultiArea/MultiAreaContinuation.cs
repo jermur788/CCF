@@ -85,6 +85,35 @@ internal static class DeadwoodLifecycleIdentity
     }
 }
 
+/// <summary>
+/// Area-model lineage token of natural old-age tree death, the same pattern as <see cref="DeadwoodLifecycleIdentity"/>: inert
+/// when Disabled, so every Disabled token, receipt and save header stays byte-identical. An enabled woodland appends
+/// <see cref="AreaModelSuffix"/> to its area-model version, which every source token and the Save v3 header's engine lineage
+/// carry. The opt-in is therefore recorded outside any removable save block, and a load refuses a save whose lineage does not
+/// record old-age deaths while its deadwood records contain one.
+/// The deadwood marker is composed AFTER this one so the existing <c>+snag-decay-v1</c> suffix stays last.
+/// </summary>
+internal static class SenescenceIdentity
+{
+    internal const string AreaModelSuffix = "+old-age-v1";
+
+    internal static string AreaModelVersion(string earlier, NaturalProcesses.Senescence.SenescenceModelVersion model) => model switch
+    {
+        NaturalProcesses.Senescence.SenescenceModelVersion.Disabled => earlier,
+        NaturalProcesses.Senescence.SenescenceModelVersion.OldAgeV1 => earlier + AreaModelSuffix,
+        _ => throw new P1Refusal("SenescenceModelUnsupported", "unknown natural old-age model version"),
+    };
+
+    /// <summary>The old-age model a save's engine lineage records; Disabled for every lineage without the marker.</summary>
+    internal static NaturalProcesses.Senescence.SenescenceModelVersion ModelOf(Phase1EngineLineage lineage)
+    {
+        ArgumentNullException.ThrowIfNull(lineage);
+        return lineage.AreaModelVersion.Contains(AreaModelSuffix, StringComparison.Ordinal)
+            ? NaturalProcesses.Senescence.SenescenceModelVersion.OldAgeV1
+            : NaturalProcesses.Senescence.SenescenceModelVersion.Disabled;
+    }
+}
+
 /// <summary>An executed key, kept so an identical retry is answered with its receipt instead of another Fell.</summary>
 internal sealed record MultiAreaExecutedWork(MultiAreaSourceToken Source, IReadOnlyList<MultiAreaWorkOrder> Orders,
     MultiAreaWorkEvent Event, EconomySettlementReceipt? Settlement = null);
@@ -182,6 +211,9 @@ internal sealed partial class MultiAreaContinuation
     private readonly ulong woodlandSeed;
     // Standing deadwood & gradual decay: chosen when the woodland is created, part of its area-model lineage, never changed.
     private readonly DeadwoodModelVersion deadwoodModel;
+    // Natural old-age tree death: chosen when the woodland is created, part of its area-model lineage, never changed. Disabled on
+    // every older session and save; ForestMakerGenerator.CreateSession follows the standing-deadwood opt-in when it is not given.
+    private readonly NaturalProcesses.Senescence.SenescenceModelVersion senescenceModel;
     private readonly ScotsPineGenesis? scotsPineGenesis;
     private readonly BirchAlderGenesis? birchAlderGenesis;
     // One random identity per in-memory session. It is never part of a token, report or manifest. A Load mints a NEW one,
@@ -221,7 +253,8 @@ internal sealed partial class MultiAreaContinuation
     internal MultiAreaContinuation(MultiAreaExperiment definition, MultiAreaModelSelection models, Stage4Options? stage4 = null,
         Stage5Options? stage5 = null, Phase2Options? phase2 = null, EconomyOptions? economy = null,
         ForestMakerRecipe? genesisRecipe = null, ScotsPineGenesis? scotsPine = null, BirchAlderGenesis? birchAlder = null,
-        SiteMoistureSetting? siteMoisture = null, DeadwoodModelVersion deadwoodModel = DeadwoodModelVersion.Disabled)
+        SiteMoistureSetting? siteMoisture = null, DeadwoodModelVersion deadwoodModel = DeadwoodModelVersion.Disabled,
+        NaturalProcesses.Senescence.SenescenceModelVersion senescenceModel = NaturalProcesses.Senescence.SenescenceModelVersion.Disabled)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(models);
@@ -229,6 +262,11 @@ internal sealed partial class MultiAreaContinuation
         // Standing deadwood & gradual decay is opt-in. Disabled (the default) keeps no state, so nothing is evaluated or drawn.
         if (!Enum.IsDefined(deadwoodModel))
             throw new P1Refusal("DeadwoodModelUnsupported", "unknown standing deadwood and decay model version");
+        if (!Enum.IsDefined(senescenceModel))
+            throw new P1Refusal("SenescenceModelUnsupported", "unknown natural old-age model version");
+        if (senescenceModel != NaturalProcesses.Senescence.SenescenceModelVersion.Disabled && (!models.IsPhase2 || genesisRecipe is null))
+            throw new P1Refusal("SenescenceRequiresForestMaker",
+                "natural old-age tree death needs a Forest Maker woodland on the 1/1/1/1/1 model selection (Save v3)");
         if (deadwoodModel != DeadwoodModelVersion.Disabled && (!models.IsPhase2 || genesisRecipe is null))
             throw new P1Refusal("DeadwoodRequiresForestMaker",
                 "standing deadwood and gradual decay need a Forest Maker woodland on the 1/1/1/1/1 model selection (Save v3)");
@@ -259,18 +297,21 @@ internal sealed partial class MultiAreaContinuation
                 "standing deadwood and gradual decay need the woodland its Forest Maker recipe generates; this woodland is not that recipe's");
         this.definition = definition;
         this.deadwoodModel = deadwoodModel;
+        this.senescenceModel = senescenceModel;
         this.models = models;
         this.stage4Options = models.IsStage4 ? (stage4 ?? Stage4Options.Default).RequireValid() : null;
         this.economyOptions = models.IsEconomyEnabled ? (economy ?? EconomyOptions.Default).RequireValid() : null;
         this.crownModel = crownModel;
         bool connected = crownModel != CrownModelVersion.LegacyFrozen;
-        // Phase 2, Phase 2B and standing deadwood append their versions ONLY when active, so every earlier token stays
-        // byte-identical.
-        areaModelVersion = DeadwoodLifecycleIdentity.AreaModelVersion(EconomyIdentity.AreaModelVersion(
-            Phase2Identity.AreaModelVersion(Stage5Identity.AreaModelVersion(models.IsStage4 ? MultiAreaIdentity.AreaModelVersionStage4
-                : connected ? MultiAreaIdentity.AreaModelVersionConnectedCrownC2 : MultiAreaIdentity.AreaModelVersion, models.Regeneration),
-                models.Species),
-            models.Economy), deadwoodModel);
+        // Phase 2, Phase 2B, old-age and standing deadwood append their versions ONLY when active, so every earlier token stays
+        // byte-identical. The deadwood marker is composed last so its existing suffix and loader check are unchanged.
+        areaModelVersion = DeadwoodLifecycleIdentity.AreaModelVersion(SenescenceIdentity.AreaModelVersion(
+            EconomyIdentity.AreaModelVersion(
+                Phase2Identity.AreaModelVersion(Stage5Identity.AreaModelVersion(models.IsStage4 ? MultiAreaIdentity.AreaModelVersionStage4
+                    : connected ? MultiAreaIdentity.AreaModelVersionConnectedCrownC2 : MultiAreaIdentity.AreaModelVersion, models.Regeneration),
+                    models.Species),
+                models.Economy),
+            senescenceModel), deadwoodModel);
         string contentHash = definition.ContentHash();
         experiment = new MultiAreaExperimentInfo(definition.ExperimentId, MultiAreaIdentity.Format, MultiAreaIdentity.SchemaVersion,
             MultiAreaIdentity.Domain, MultiAreaIdentity.SourceClass, contentHash, definition.GeneratorId,
@@ -405,6 +446,9 @@ internal sealed partial class MultiAreaContinuation
 
     /// <summary>The standing deadwood &amp; gradual decay model this woodland was created with (Disabled by default).</summary>
     internal DeadwoodModelVersion DeadwoodModel => deadwoodModel;
+
+    /// <summary>The natural old-age tree death model this woodland was created with (Disabled by default).</summary>
+    internal NaturalProcesses.Senescence.SenescenceModelVersion SenescenceModel => senescenceModel;
 
     // Phase 2 genesis crowns: every living Oak/Beech of one area gets its species' C2 equilibrium; Sitka is returned unchanged.
     private static IReadOnlyList<AnnualTree> Phase2GenesisCrowns(IReadOnlyList<AnnualTree> trees, AnnualTree[] woodland, Phase2Options options) =>
@@ -781,7 +825,7 @@ internal sealed partial class MultiAreaContinuation
             var areaSpecs = areas.Select(info => new AnnualAreaSpec(info.AreaId, info.Seed, info.AreaHa)).ToArray();
             var progress = new YearInProgress(root, hasWork, crownModel, stage4Options, areaSpecs, Stage5Inputs, afterArea,
                 root.SiteMoisture is not null || root.ScotsPine is not null || root.BirchAlder is not null ? SiteFieldOf(root) : null,
-                woodlandSeed);
+                woodlandSeed, senescenceModel);
             foreach (var step in AnnualPipeline.Steps)
                 step.Run(progress);
 
@@ -839,7 +883,7 @@ internal sealed partial class MultiAreaContinuation
             var vector = Phase1RootMapping.VectorOf(models);
             var header = new Phase1SaveHeader(label, Phase1SaveHeader.FormatUtc(DateTime.UtcNow), saveGeneration,
                 root.EcologicalYear, vector, Phase1RootMapping.GenesisOf(definition),
-                SaveV3Codec.LineageFor(vector, models.Economy, deadwoodModel));
+                SaveV3Codec.LineageFor(vector, models.Economy, deadwoodModel, senescenceModel));
             // A Scots pine or native broadleaf woodland's inner v2 payload is its projection without those species; the
             // scotsPine / birchAlder v3 blocks carry the rest.
             return new Phase1SaveEnvelope(header,
@@ -913,7 +957,8 @@ internal sealed partial class MultiAreaContinuation
             birchAlder: generated.BirchAlderGenesis(),
             siteMoisture: generated.ResolveSiteMoisture(null),
             // The header lineage records the opt-in (VerifyRecipeGenesis checked it against the standingDeadwood block).
-            deadwoodModel: DeadwoodLifecycleIdentity.ModelOf(decoded.Envelope.Header.Lineage));
+            deadwoodModel: DeadwoodLifecycleIdentity.ModelOf(decoded.Envelope.Header.Lineage),
+            senescenceModel: SenescenceIdentity.ModelOf(decoded.Envelope.Header.Lineage));
         var result = session.RestoreVerifiedV3IntoFreshSession(decoded, reg);
         return (session, generated.Experiment, result);
     }
@@ -1007,6 +1052,10 @@ internal sealed partial class MultiAreaContinuation
                 DeadwoodLifecycleIdentity.ModelOf(decoded.Envelope.Header.Lineage) != DeadwoodModelVersion.Disabled)
                 throw new P1Refusal("SaveCannotRepresentDeadwoodLifecycle",
                     "a Save v2 file cannot carry an enabled standing deadwood and gradual decay lifecycle; use Save v3");
+            if (senescenceModel != NaturalProcesses.Senescence.SenescenceModelVersion.Disabled ||
+                SenescenceIdentity.ModelOf(decoded.Envelope.Header.Lineage) != NaturalProcesses.Senescence.SenescenceModelVersion.Disabled)
+                throw new P1Refusal("SaveCannotRepresentSenescence",
+                    "a Save v2 file cannot carry an enabled natural old-age tree death model; use Save v3");
             if (models.IsEconomyEnabled || root.Economy is not null)
                 throw new P1Refusal("SaveEconomyRequiresV3",
                     "a Save v2 file cannot be restored into an Economy-enabled session; persistence requires Save v3 (C-V3, deferred to Phase 2A)");

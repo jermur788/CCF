@@ -206,7 +206,9 @@ internal static class ForestMakerGenerator
     /// Convenience entry helper to open a <see cref="MultiAreaContinuation"/> from a validated recipe. <paramref name="siteMoisture"/>
     /// is the New Woodland whole-woodland class; null or NeutralLegacy keeps every existing woodland exactly as before.
     /// <paramref name="deadwoodModel"/> is the New Woodland standing deadwood &amp; gradual decay opt-in; the default (Disabled)
-    /// keeps every existing woodland exactly as before.
+    /// keeps every existing woodland exactly as before. <paramref name="senescenceModel"/> null (the default) follows that
+    /// opt-in: a woodland that records standing deadwood also records natural old-age tree death, so the two Part 2 natural
+    /// processes share the same explicit, persisted New Woodland choice. Pass Disabled or OldAgeV1 to override it explicitly.
     /// </summary>
     internal static (ForestMakerResult Generated, MultiAreaContinuation Session) CreateSession(
         ForestMakerRecipe recipe,
@@ -215,7 +217,8 @@ internal static class ForestMakerGenerator
         Stage5Options? stage5 = null,
         EconomyOptions? economy = null,
         SiteMoistureSetting? siteMoisture = null,
-        NaturalProcesses.Deadwood.DeadwoodModelVersion deadwoodModel = NaturalProcesses.Deadwood.DeadwoodModelVersion.Disabled)
+        NaturalProcesses.Deadwood.DeadwoodModelVersion deadwoodModel = NaturalProcesses.Deadwood.DeadwoodModelVersion.Disabled,
+        NaturalProcesses.Senescence.SenescenceModelVersion? senescenceModel = null)
     {
         var generated = Generate(recipe);
         var selected = models ?? MultiAreaModelSelection.Phase2;
@@ -230,7 +233,11 @@ internal static class ForestMakerGenerator
             scotsPine: selected.IsPhase2 ? generated.ScotsPineGenesis() : null,
             birchAlder: selected.IsPhase2 ? generated.BirchAlderGenesis() : null,
             siteMoisture: selected.IsPhase2 ? generated.ResolveSiteMoisture(siteMoisture) : null,
-            deadwoodModel: deadwoodModel);
+            deadwoodModel: deadwoodModel,
+            senescenceModel: senescenceModel ??
+                (deadwoodModel == NaturalProcesses.Deadwood.DeadwoodModelVersion.SnagDecayV1
+                    ? NaturalProcesses.Senescence.SenescenceModelVersion.OldAgeV1
+                    : NaturalProcesses.Senescence.SenescenceModelVersion.Disabled));
         return (generated, session);
     }
 

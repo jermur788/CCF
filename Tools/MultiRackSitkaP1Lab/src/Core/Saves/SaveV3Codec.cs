@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using SitkaP1.Core;
 using SitkaP1.Core.NaturalProcesses.Deadwood;
+using SitkaP1.Core.NaturalProcesses.Senescence;
 using SitkaP1.Core.Phase1;
 
 namespace SitkaP1.Core.Saves;
@@ -18,20 +19,23 @@ namespace SitkaP1.Core.Saves;
 internal static class SaveV3Codec
 {
     /// <summary>
-    /// Header lineage of a Save v3 session. Economy On and standing deadwood append their area-model versions exactly as the
-    /// live session does (<see cref="MultiAreaContinuation"/>) without touching the frozen v2 path in <c>src/Core/Phase1/**</c>,
-    /// which the 2D gate keeps byte-identical to the base commit. Both are inert when off, so those lineages are unchanged.
+    /// Header lineage of a Save v3 session. Economy On, old-age and standing deadwood append their area-model versions exactly as
+    /// the live session does (<see cref="MultiAreaContinuation"/>) without touching the frozen v2 path in <c>src/Core/Phase1/**</c>,
+    /// which the 2D gate keeps byte-identical to the base commit. All are inert when off, so those lineages are unchanged.
+    /// The deadwood marker is composed last so its existing suffix stays last.
     /// </summary>
     internal static Phase1EngineLineage LineageFor(Phase1ModelVector models, EconomyModelVersion economy,
-        DeadwoodModelVersion deadwood = DeadwoodModelVersion.Disabled)
+        DeadwoodModelVersion deadwood = DeadwoodModelVersion.Disabled,
+        SenescenceModelVersion senescence = SenescenceModelVersion.Disabled)
     {
         var baseLineage = Phase1EngineLineage.Current(models);
-        if (economy == EconomyModelVersion.Off && deadwood == DeadwoodModelVersion.Disabled)
+        if (economy == EconomyModelVersion.Off && deadwood == DeadwoodModelVersion.Disabled &&
+            senescence == SenescenceModelVersion.Disabled)
             return baseLineage;
         return baseLineage with
         {
-            AreaModelVersion = DeadwoodLifecycleIdentity.AreaModelVersion(
-                EconomyIdentity.AreaModelVersion(baseLineage.AreaModelVersion, economy), deadwood),
+            AreaModelVersion = DeadwoodLifecycleIdentity.AreaModelVersion(SenescenceIdentity.AreaModelVersion(
+                EconomyIdentity.AreaModelVersion(baseLineage.AreaModelVersion, economy), senescence), deadwood),
         };
     }
 
@@ -340,6 +344,9 @@ internal static class SaveV3Codec
 
         // Standing deadwood & gradual decay: the opt-in lives in the header's engine lineage, outside the removable block.
         RequireDeadwoodBlockMatchesLineage(innerDecoded.Envelope.Header.Lineage, decodedBlocks);
+        // Natural old-age death: an old-age record is impossible under a lineage that does not record the model, and an enabled
+        // lineage must be able to carry one. Both directions fail closed before any block restores state.
+        RequireSenescenceMatchesLineage(innerDecoded.Envelope.Header.Lineage, innerDecoded.Envelope.State);
 
         if (requiredBlockKeys is not null)
         {
@@ -372,6 +379,25 @@ internal static class SaveV3Codec
         if (!recorded && hasBlock)
             throw new P1Refusal("SaveInconsistent",
                 "this v3 save has a 'standingDeadwood' block but its engine lineage does not record standing deadwood and gradual decay");
+    }
+
+    /// <summary>
+    /// Natural old-age death is stamped in the header lineage, outside any removable block. A save whose lineage does not record
+    /// it may not contain an old-age death (the engine could never have produced it), and a save whose lineage records it must be
+    /// a Stage 4 woodland, because every old-age death is a Stage 4 deadwood record first. A save from before the feature has
+    /// neither, so it still loads with old-age Disabled.
+    /// </summary>
+    private static void RequireSenescenceMatchesLineage(Phase1EngineLineage lineage, Phase1SaveState state)
+    {
+        bool recorded = SenescenceIdentity.ModelOf(lineage) != SenescenceModelVersion.Disabled;
+        bool hasOldAgeRecord = state.Stage4?.Deadwood.Any(record =>
+            string.Equals(record.Cause, SenescenceText.CauseOldAge, StringComparison.Ordinal)) == true;
+        if (!recorded && hasOldAgeRecord)
+            throw new P1Refusal("SaveInconsistent",
+                "this v3 save has an old-age death but its engine lineage does not record the natural old-age tree death model");
+        if (recorded && state.Stage4 is null)
+            throw new P1Refusal("SaveInconsistent",
+                "this v3 save records the natural old-age tree death model but has no Stage 4 deadwood records to carry a death");
     }
 
     // Rebuild the saved Phase 2 approvals in order before presenting them as a pending draft.
@@ -424,10 +450,12 @@ internal static class SaveV3Codec
 
         // The deadwood marker and the block were checked against each other by Decode; checked again here for any caller.
         RequireDeadwoodBlockMatchesLineage(header.Lineage, decoded.Envelope.Blocks);
+        RequireSenescenceMatchesLineage(header.Lineage, decoded.Envelope.State);
         var expectedLineage = LineageFor(
             Phase1ModelVector.Phase2,
             genesis.EconomyEnabled ? EconomyModelVersion.Enabled : EconomyModelVersion.Off,
-            DeadwoodLifecycleIdentity.ModelOf(header.Lineage));
+            DeadwoodLifecycleIdentity.ModelOf(header.Lineage),
+            SenescenceIdentity.ModelOf(header.Lineage));
         if (header.Lineage != expectedLineage)
             throw new P1Refusal("SaveLineageMismatch",
                 "this save was made by an engine with lineage [" + header.Lineage +

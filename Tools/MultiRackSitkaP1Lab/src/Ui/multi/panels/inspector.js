@@ -93,6 +93,16 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
     ].filter((line) => line !== null);
   }
 
+  // Plain player-facing death wording comes from Core's deadwood cause vocabulary (which carries "Died of old age"); the
+  // page never re-derives a cause or shows a raw machine tag when Core supplies a label.
+  function deathCauseText(cause) {
+    const modelLabels = (state.stage4 && state.stage4.models && state.stage4.models.deathCauseLabels) ||
+      (state.ecology && state.ecology.models && state.ecology.models.deathCauseLabels);
+    if (modelLabels && modelLabels[cause]) return modelLabels[cause];
+    const dl = deadwoodLifecycle();
+    return dl && dl.causeLabels && dl.causeLabels[cause] ? dl.causeLabels[cause] : cause;
+  }
+
   export function renderInspector() {
     const areaId = state.areaId;
     const id = selectedId();
@@ -129,17 +139,17 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
     ];
     if (tree.death) {
       facts.push(pair('Death year', tree.death.ecologicalYear));
-      facts.push(pair('Cause', tree.death.cause + ' (' + tree.death.mechanism + ')'));
+      facts.push(pair('Cause', deathCauseText(tree.death.cause)));
     }
     const s4 = s4Tree(areaId, tree.treeId);
     const ps = pruneStatusOf(areaId, tree.treeId);
     const dw = s4Area(areaId) ? s4Area(areaId).canopy.fallenDeadwood.find((d) => d.treeId === tree.treeId) : null;
     if (s4) {
-      facts.push(pair('Life state', s4.lifeState + (s4.deathCause ? ' · ' + s4.deathCause + ', year ' + s4.deathYear : '')));
+      facts.push(pair('Life state', s4.lifeState + (s4.deathCause ? ' · ' + deathCauseText(s4.deathCause) + ', year ' + s4.deathYear : '')));
     } else if (tree.death && state.stage4) {
       const lifeState = tree.death.lifeState || (item.status === 'Felled' ? 'FelledStump' : 'BiologicallyDead');
       facts.push(pair('Life state', lifeState === 'BiologicallyDead'
-        ? 'BiologicallyDead · ' + tree.death.cause + ', year ' + tree.death.ecologicalYear
+        ? 'BiologicallyDead · ' + deathCauseText(tree.death.cause) + ', year ' + tree.death.ecologicalYear
         : lifeState));
     }
     if (tree.isLiving && ps) {
@@ -274,7 +284,7 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
           ' (separate modifiers, [Calibration])', 'wide'),
     ];
     if (t.isScotsPine) {
-      rows.push(pair('GROWFOR growth', t.withinGrowthDomain
+      rows.push(pair('GROWFOR growth', t.lateLifeContinuation ? t.growthNote : t.withinGrowthDomain
         ? 'Inside the domain · DBH +' + fixed(t.siteAdjustedDbhIncrementCm, 3) + ' cm/yr (potential ' + fixed(t.potentialDbhIncrementCm, 3) + ' cm/yr)'
         : t.growthNote, 'wide'));
       rows.push(pair('Pine pruning', t.pruningLifts + ' / 2 lifts · pruned to ' + fixed(t.prunedHeightM, 1) + ' m' +
@@ -328,7 +338,7 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
     const t = detail.tree;
     if (!t.isNativeBroadleaf) return [];
     const rows = [];
-    rows.push(pair(t.displayName + ' growth', t.withinTeachingDomain
+    rows.push(pair(t.displayName + ' growth', t.lateLifeContinuation ? t.growthNote : t.withinTeachingDomain
       ? 'Inside the teaching window · DBH +' + fixed(t.siteAdjustedDbhIncrementCm, 3) + ' cm/yr (potential ' + fixed(t.potentialDbhIncrementCm, 3) + ' cm/yr)'
       : t.growthNote, 'wide'));
     rows.push(pair(t.displayName + ' pruning', t.pruningLifts + ' lifts · pruned to ' + fixed(t.prunedHeightM, 1) + ' m' +
@@ -367,7 +377,8 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
             ' · alder heart-rot inspection from age ' + ba.heartRotOnsetYears,
           ba.qualityStemNote,
           selected ? 'Selected ' + selected.treeId + ' (' + selected.displayName + '): ' +
-            (selected.withinTeachingDomain ? 'DBH +' + fixed(selected.siteAdjustedDbhIncrementCm, 3) + ' cm/yr' : 'outside the growth window this year') : null,
+            (selected.lateLifeContinuation ? selected.growthNote
+              : selected.withinTeachingDomain ? 'DBH +' + fixed(selected.siteAdjustedDbhIncrementCm, 3) + ' cm/yr' : 'outside the growth window this year') : null,
           ba.timberRule,
         ].filter((line) => line !== null);
       case 'birch-alder-planting':
@@ -394,7 +405,8 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
         if (last) lines.push('Year ' + last.yearBefore + '→' + last.yearAfter + ': ' + last.adultsGrowing + ' grew inside the GROWFOR domain, ' +
           last.adultsOutsideDomain + ' outside it (no DBH growth modelled)');
         lines.push('Pruning: 2 lifts — 2.5 m then 5.5 m (5–6 m clear-bole target), 5 years apart');
-        if (pine) lines.push('Selected ' + pine.treeId + ': ' + (pine.withinGrowthDomain ? 'DBH +' + fixed(pine.siteAdjustedDbhIncrementCm, 3) + ' cm/yr' : 'outside the growth domain'));
+        if (pine) lines.push('Selected ' + pine.treeId + ': ' + (pine.lateLifeContinuation ? pine.growthNote :
+          pine.withinGrowthDomain ? 'DBH +' + fixed(pine.siteAdjustedDbhIncrementCm, 3) + ' cm/yr' : 'outside the growth domain'));
         break;
       case 'soil-moisture-overlay': {
         const natives = birchAlderEcology();
