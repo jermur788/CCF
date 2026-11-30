@@ -1355,6 +1355,32 @@ v3_cfg = gate_cfg.get("saveV3")
 if not isinstance(v3_cfg, dict) or not isinstance(v3_cfg.get("enabled"), bool):
     sys.exit("gate-config.json missing boolean saveV3.enabled")
 
+# Codec declarations are parsed from code only. Comments are blanked first because the declaration regex's
+# [^;{]* span crosses newlines: prose such as "every deadwood record must have ..." in an XML doc comment would
+# otherwise parse as `record must` and swallow the real `class X : IFeatureBlockCodec` declaration below it.
+_CS_TOKEN = re.compile(
+    r'(@"(?:""|[^"])*"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')|//[^\n]*|/\*.*?\*/',
+    re.DOTALL,
+)
+_CODEC_DECL = re.compile(
+    r"\b(?:class|struct|record)\s+([A-Za-z_]\w*)\b[^;{]*:\s*(?:[\w.<>,\s]+,\s*)*IFeatureBlockCodec\b"
+)
+
+def cs_code_only(text):
+    return _CS_TOKEN.sub(lambda m: m.group(1) if m.group(1) is not None else " ", text)
+
+# Regression guard for the comment false positive (runs on every gate invocation).
+_fixture = (
+    "/// every deadwood record must have exactly one lifecycle record (a salvaged stem has none).\n"
+    "/* class Fake : IFeatureBlockCodec */\n"
+    "// struct AlsoFake : IFeatureBlockCodec\n"
+    "internal sealed class RealCodec : IFeatureBlockCodec\n"
+    "{ const string S = \"// not a comment\"; const char C = '\"'; }\n"
+)
+_fixture_found = _CODEC_DECL.findall(cs_code_only(_fixture))
+if _fixture_found != ["RealCodec"]:
+    sys.exit(f"G4 codec-declaration parser self-check failed: {_fixture_found} != ['RealCodec']")
+
 src_dir = os.path.join(p1_root, "src")
 codec_impls = []  # list of (rel_path, class_name, text)
 schema3_hits = []
@@ -1366,11 +1392,9 @@ for root, dirs, files in os.walk(src_dir):
         full = os.path.join(root, fn)
         rel = os.path.relpath(full, p1_root).replace(os.sep, "/")
         txt = open(full, "r", encoding="utf-8").read()
-        if re.search(r":\s*(?:[\w.]+,\s*)*IFeatureBlockCodec\b", txt):
-            decl_matches = re.findall(
-                r"\b(?:class|struct|record)\s+([A-Za-z_]\w*)\b[^;{]*:\s*(?:[\w.<>,\s]+,\s*)*IFeatureBlockCodec\b",
-                txt,
-            )
+        code = cs_code_only(txt)
+        if re.search(r":\s*(?:[\w.]+,\s*)*IFeatureBlockCodec\b", code):
+            decl_matches = _CODEC_DECL.findall(code)
             if not decl_matches:
                 sys.exit(f"Unable to parse IFeatureBlockCodec type declaration in {rel}")
             for cls in decl_matches:
