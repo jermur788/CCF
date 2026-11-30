@@ -49,7 +49,7 @@
     <button type="button" id="skip-review" class="skip-review">
       <span class="skip-icon" aria-hidden="true">⏭</span>
       <span class="skip-text"><span id="skip-review-label" class="btn-title">Skip → Yr 4 (Obs.)</span>
-        <span id="skip-review-sub" class="btn-sub">Quiet observation · GAMEPLAY CALIBRATION</span></span>
+        <span id="skip-review-sub" class="btn-sub">Quiet observation</span></span>
     </button>
     <button type="button" id="advance" class="advance">
       <span class="advance-icon" aria-hidden="true">▷</span>
@@ -213,7 +213,7 @@
           <option value="undergrowth">Overlay: Undergrowth</option>
           <option value="seedlings">Overlay: Natural Seedlings</option>
         </select>
-        <button type="button" id="lane-mode-toggle" class="mode-btn lane-mode-toggle" aria-pressed="false" title="Toggle between adjacent lanes (2–3 wide, 2 compact) and 1-lane precision view (M)" hidden>1 lane</button>
+        <button type="button" id="lane-mode-toggle" class="mode-btn lane-mode-toggle" aria-pressed="false" title="Switch between one rack and neighbouring racks (M)" hidden>1 rack</button>
         <p id="lens-active-desc" class="lens-active-desc"></p>
       </div>
     </div>
@@ -674,7 +674,7 @@
 
     <div class="map-foot">
       <p id="map-note" class="map-note"></p>
-      <p class="map-note map-note-end">Modelled light · not calibrated PAR <button type="button" class="explain-btn explain-btn-xs" data-explain="modelled-light" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain modelled light caveat">?</button> · Draft choices are not work orders</p>
+      <p class="map-note map-note-end">Simulated light <button type="button" class="explain-btn explain-btn-xs" data-explain="modelled-light" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain simulated light">?</button> · Draft choices are not work orders</p>
     </div>
   </section>
 
@@ -813,7 +813,7 @@
 
           <div id="salvage-inspector" class="field" hidden></div>
           <section id="competition-panel" class="competition" aria-labelledby="competition-heading">
-            <h3 id="competition-heading">Competitors for Fell <button type="button" class="explain-btn explain-btn-xs" data-explain="hegyi-ci" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain Hegyi Competition Index">?</button> <span id="competition-sub" class="comp-sub"></span></h3>
+            <h3 id="competition-heading">Competitors for Fell <button type="button" class="explain-btn explain-btn-xs" data-explain="hegyi-ci" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain crowding">?</button> <span id="competition-sub" class="comp-sub"></span></h3>
             <div id="competition-content"></div>
           </section>
 
@@ -869,7 +869,7 @@
             <p id="insp-threshold" class="small-note"></p>
           </details>
         </div>
-        <details id="lens-slots-details" class="more"><summary id="lens-slots-summary">Woodland lens · Part 2 slots (0)</summary>
+        <details id="lens-slots-details" class="more"><summary id="lens-slots-summary">More readings for this lens</summary>
           <ul id="lens-slots-list" class="list"></ul>
         </details>
         <div id="overlap" class="overlap" hidden>
@@ -893,12 +893,12 @@
 
         <details id="nav-sec-lanes" class="nav-section" open>
           <summary class="nav-summary">
-            <span class="nav-summary-title">Lanes / Areas <span id="nav-lanes-count" class="count">0</span></span>
+            <span class="nav-summary-title">Racks / Areas <span id="nav-lanes-count" class="count">0</span></span>
             <span class="tag nav-scope-tag" data-scope-kind="whole">Whole woodland</span>
           </summary>
           <div class="nav-cycle-row">
-            <button type="button" class="small secondary" data-nav-cycle="lanes" data-nav-dir="-1">← Prev lane [</button>
-            <button type="button" class="small secondary" data-nav-cycle="lanes" data-nav-dir="1">Next lane ] →</button>
+            <button type="button" class="small secondary" data-nav-cycle="lanes" data-nav-dir="-1">← Previous rack [</button>
+            <button type="button" class="small secondary" data-nav-cycle="lanes" data-nav-dir="1">Next rack ] →</button>
           </div>
           <div id="nav-lanes-body"></div>
         </details>
@@ -906,7 +906,7 @@
         <details id="nav-sec-crops" class="nav-section" open>
           <summary class="nav-summary">
             <span class="nav-summary-title">Marked Crop Trees <span id="nav-crops-count" class="count">0</span></span>
-            <span id="nav-crops-scope" class="tag nav-scope-tag" data-scope-kind="visible">Visible lanes</span>
+            <span id="nav-crops-scope" class="tag nav-scope-tag" data-scope-kind="visible">Visible racks</span>
           </summary>
           <div class="nav-cycle-row">
             <button type="button" class="small secondary" data-nav-cycle="crops" data-nav-dir="-1" disabled>← Prev crop</button>
@@ -930,15 +930,15 @@
         <details id="nav-sec-storm" class="nav-section" data-extension-slot="nav-storm-felled">
           <summary class="nav-summary">
             <span class="nav-summary-title">Storm-felled Stems <span class="count">0</span></span>
-            <span class="tag nav-scope-tag" data-scope-kind="slot">Part 2 slot</span>
+            <span class="tag nav-scope-tag" data-scope-kind="slot">Coming later</span>
           </summary>
-          <p class="small-note">No storm-felled stems in this woodland. Slot ready for 2D Windstorms (StormModel 1) without UI redesign.</p>
+          <p class="small-note">No storm-felled trees are recorded in this woodland.</p>
         </details>
 
         <details id="nav-sec-inspection" class="nav-section" data-extension-slot="nav-inspection-blockers">
           <summary class="nav-summary">
             <span class="nav-summary-title">Inspection Blockers <span class="count">0</span></span>
-            <span class="tag nav-scope-tag" data-scope-kind="slot">Part 2 slot</span>
+            <span class="tag nav-scope-tag" data-scope-kind="slot">Coming later</span>
           </summary>
           <p class="small-note">No inspection blockers in this woodland. Slot ready for Real-World Woodland Inspection checklists.</p>
         </details>
@@ -958,7 +958,7 @@
           <li id="step-execute">Execute</li>
         </ol>
         <div id="readout-unavailable" class="warning readout-unavailable" hidden>
-          <p>The engine read-out for this view could not be paired with it, so Prune orders cannot be shown and Approve and Execute are withdrawn until a re-read.</p>
+          <p>Some readings did not arrive — choose Re-read. Prune orders, Approve and Execute will be available when the readings return.</p>
           <p><button type="button" id="readout-reread" class="small">Re-read current state</button></p>
         </div>
         <div id="salvage-work-orders" hidden></div>
@@ -1097,13 +1097,13 @@
       <button type="button" id="history-close" class="secondary small" aria-keyshortcuts="Escape">× Close</button>
     </div>
   </div>
-  <div id="history-prov-bar" class="prov-bar" aria-label="Provenance tiers">
-    <span class="prov-pill prov-recorded" title="L1 Recorded historical fact — committed at work execution or annual close">RECORDED</span>
-    <span class="prov-pill prov-current" title="L2 Current observed state — read directly from current committed root">CURRENT</span>
-    <span class="prov-pill prov-derived" title="L3 Derived comparison — computed deterministically from recorded/current state">DERIVED</span>
-    <span class="prov-pill prov-reconstructed" title="L3 Reconstructed — cross-referenced from related committed records">RECONSTRUCTED</span>
-    <span class="prov-pill prov-session-only" title="L2 Session-only — ephemeral session read-out not archived per past year">SESSION-ONLY</span>
-    <span class="prov-pill prov-not-recorded" title="Absent — not stored by the 2D engine and never fabricated from current state">NOT RECORDED</span>
+  <div id="history-prov-bar" class="prov-bar" aria-label="Where these readings come from">
+    <span class="prov-pill prov-recorded" title="Stored when work was carried out or a year ended">Recorded at the time</span>
+    <span class="prov-pill prov-current" title="Read from the woodland as it is now">Current reading</span>
+    <span class="prov-pill prov-derived" title="Calculated from recorded or current readings">Calculated comparison</span>
+    <span class="prov-pill prov-reconstructed" title="Cross-checked against related records">Pieced together from records</span>
+    <span class="prov-pill prov-session-only" title="Available now and not archived by year">This session only</span>
+    <span class="prov-pill prov-not-recorded" title="No reading was stored">Not recorded</span>
   </div>
   <p id="history-drawer-status" class="small-note history-drawer-status" role="status" aria-live="polite"></p>
   <div class="history-drawer-body">
@@ -1205,7 +1205,7 @@
     <div class="woodland-grid">
       <div class="field"><label for="fm-width">Width (m)</label><input id="fm-width" type="number" step="1"></div>
       <div class="field"><label for="fm-length">Length (m)</label><input id="fm-length" type="number" step="1"></div>
-      <div class="field"><label for="fm-lanes">Lanes</label><input id="fm-lanes" type="number" step="1"></div>
+      <div class="field"><label for="fm-lanes">Racks</label><input id="fm-lanes" type="number" step="1"></div>
       <div class="field"><label for="fm-age">Start age (yr)</label><input id="fm-age" type="number" step="1"></div>
       <div class="field"><label for="fm-stems-ha">Stocking (trees/ha)</label><input id="fm-stems-ha" type="number" step="50"></div>
       <div class="field"><label for="fm-seed">Seed</label><input id="fm-seed" type="number" step="1"></div>

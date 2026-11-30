@@ -98,7 +98,7 @@ function renderSiteControls() {
     if (neutral) select.value = neutral.value;
   }
   const chosen = options.find((o) => o.value === select.value) || null;
-  byId('woodland-site-note').textContent = lock || (opts && opts.siteMoistureEvidence) || '';
+  byId('woodland-site-note').textContent = lock || (options.length ? 'This setting changes the simulated site moisture.' : '');
   const caution = byId('woodland-site-caution');
   caution.hidden = !(chosen && chosen.habitatCaution && !lock);
   caution.textContent = chosen && chosen.habitatCaution ? chosen.cautionText || '' : '';
@@ -133,8 +133,8 @@ function renderPreviewBox(preview, refusal, builtIn) {
     return;
   }
   box.className = 'woodland-preview ok';
-  const laneBits = (preview.lanes || []).map((l) =>
-    l.label + ': ' + l.totalStems + ' (' + l.sitkaCount + ' S' +
+  const laneBits = (preview.lanes || []).map((l, index) =>
+    'Rack ' + (index + 1) + ': ' + l.totalStems + ' (' + l.sitkaCount + ' S' +
     (l.oakCount > 0 ? ', ' + l.oakCount + ' O' : '') +
     (l.beechCount > 0 ? ', ' + l.beechCount + ' B' : '') +
     (l.scotsPineCount > 0 ? ', ' + l.scotsPineCount + ' P' : '') +
@@ -142,9 +142,9 @@ function renderPreviewBox(preview, refusal, builtIn) {
     (l.alderCount > 0 ? ', ' + l.alderCount + ' Al' : '') + ')');
   box.replaceChildren(
     el('p', { class: 'woodland-preview-title' },
-      fixed(preview.totalAreaHa, 2) + ' ha · ' + preview.laneCount + ' lanes · ' +
+      fixed(preview.totalAreaHa, 2) + ' ha · ' + preview.laneCount + ' racks · ' +
       preview.totalStems + ' living stems · ' + preview.cellCount + ' ground cells'),
-    el('p', { class: 'small-note' }, preview.badge),
+    el('p', { class: 'small-note' }, 'Simulated woodland'),
     preview.siteLabel ? el('p', { class: 'small-note', 'data-preview-site': 'true' },
       'Site: ' + preview.siteLabel + ' · ' + preview.scotsPineStems + ' Scots pine at Year 0' +
       (preview.birchStems > 0 || preview.alderStems > 0
@@ -219,7 +219,7 @@ function populateOptionsUi(opts) {
   for (const b of (opts.builtIns || [])) {
     addRadio(b.key, b.title, b.badge, false);
   }
-  addRadio('custom', 'Custom rectangle', 'Configure dimensions, lanes, age, stocking, seed and species mix (validated by Core)', false);
+  addRadio('custom', 'Custom rectangle', 'Choose dimensions, racks, age, stocking, seed and species mix', false);
   list.replaceChildren(...rows);
 
   // Populate display-only bounds from Core (D-020: zero hardcoded forestry bounds in JS).
@@ -240,7 +240,7 @@ function populateOptionsUi(opts) {
     setAttr('fm-stems-ha', b.minStemsPerHa, b.maxStemsPerHa, defaultRecipe ? defaultRecipe.stemsPerHa : undefined);
     if (!byId('fm-seed').value && defaultRecipe) byId('fm-seed').value = String(defaultRecipe.seed);
     byId('fm-bounds-hint').textContent =
-      'Core bounds: width/length ' + b.minWidthM + '–' + b.maxWidthM + ' m, lanes ' + b.minLaneCount + '–' + b.maxLaneCount +
+      'Allowed width and length: ' + b.minWidthM + '–' + b.maxWidthM + ' m, racks ' + b.minLaneCount + '–' + b.maxLaneCount +
       ', age ' + b.minStartAgeYears + '–' + b.maxStartAgeYears + ' yr, stocking ' + b.minStemsPerHa + '–' + b.maxStemsPerHa +
       ' trees/ha, hard cap ' + b.maxLivingStems + ' living stems.';
     const sel = byId('fm-species-mix');

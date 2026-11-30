@@ -567,8 +567,8 @@ async function runMa1Full(cdp) {
   // P1-UI-01: Year-0 observation skip label + GAMEPLAY CALIBRATION + WorkPlanOpen refusal without cancelling Pending or Approved work
   await viewport(cdp, 1280, 720);
   const skip0 = await evaluate(cdp, `({ label: document.getElementById('skip-review-label').textContent, sub: document.getElementById('skip-review-sub').textContent })`);
-  check(skip0.label === 'Skip → Yr 4 (Obs.)' && skip0.sub.includes('Quiet observation') && skip0.sub.includes('GAMEPLAY CALIBRATION'),
-    `MA-1 Year 0 Skip control shows Obs. + Quiet observation + GAMEPLAY CALIBRATION (${JSON.stringify(skip0)})`);
+  check(skip0.label === 'Skip → Yr 4 (Obs.)' && skip0.sub === 'Quiet observation',
+    `MA-1 Year 0 Skip control shows Obs. + Quiet observation (${JSON.stringify(skip0)})`);
 
   // Queue a Pending Fell -> click Skip -> inline WorkPlanOpen refusal, Pending intact; Approve -> click Skip -> WorkPlanOpen, Approved intact
   const v0 = await currentView(cdp);
@@ -578,7 +578,7 @@ async function runMa1Full(cdp) {
   await click(cdp, '#reread');
   await waitFor(cdp, "document.getElementById('skip-review-sub').textContent.includes('Work plan open')", 'Skip button blocked for Pending work');
   await click(cdp, '#skip-review');
-  await waitFor(cdp, "document.getElementById('alert').textContent.includes('WorkPlanOpen')", 'Skip WorkPlanOpen inline refusal (Pending)');
+  await waitFor(cdp, "document.getElementById('alert').textContent.includes('The Work Plan is still open.')", 'Skip WorkPlanOpen inline refusal (Pending)');
   check((await currentView(cdp)).pending.length === 1, 'Pending Fell preserved intact after Skip WorkPlanOpen refusal');
   await shot(cdp, 'ma1-skip-workplan-open', 1280, 720);
 
@@ -588,7 +588,7 @@ async function runMa1Full(cdp) {
   await click(cdp, '#approve');
   await waitFor(cdp, "!document.getElementById('approved-box').hidden", 'Approved box');
   await click(cdp, '#skip-review');
-  await waitFor(cdp, "document.getElementById('alert').textContent.includes('WorkPlanOpen')", 'Skip WorkPlanOpen inline refusal (Approved)');
+  await waitFor(cdp, "document.getElementById('alert').textContent.includes('The Work Plan is still open.')", 'Skip WorkPlanOpen inline refusal (Approved)');
   check((await currentView(cdp)).approved !== null, 'Approved plan preserved intact after Skip WorkPlanOpen refusal');
 
   // Cancel Approved plan -> perform real Year-0 observation Skip (Year 0 -> Year 4) via button click!
@@ -601,8 +601,8 @@ async function runMa1Full(cdp) {
   await waitFor(cdp, "document.getElementById('year-value').textContent.trim() === '4' && !document.getElementById('skip-summary').hidden",
     'Year-0 observation Skip to Year 4', 30000);
   const sum4 = await evaluate(cdp, "document.getElementById('skip-summary').textContent");
-  check(sum4.includes('Year 0 → Year 4') && sum4.includes('ReachedReviewYear') && !sum4.includes('null') && sum4.includes('Quiet observation') && sum4.includes('GAMEPLAY CALIBRATION'),
-    'Year-0 observation Skip summary displays stepped years, stopReason ReachedReviewYear, Quiet observation, and GAMEPLAY CALIBRATION');
+  check(sum4.includes('Year 0 → Year 4') && sum4.includes('The review year was reached.') && !sum4.includes('null') && sum4.includes('Quiet observation') && sum4.includes('The review interval is a game setting.'),
+    'Year-0 observation Skip summary displays stepped years, the reached review year, Quiet observation, and the interval note');
   await shot(cdp, 'ma1-skip-yr4-obs', 1280, 720);
 
   // Execute a Fell at Year 4 -> post-Fell anchor Skip button updates to Skip -> Yr 8 (NOT Obs.) -> advance 1 yr -> Year 5 budget
@@ -615,8 +615,8 @@ async function runMa1Full(cdp) {
   await click(cdp, '#reread');
   await waitFor(cdp, "document.getElementById('skip-review-label').textContent === 'Skip → Yr 8'", 'Skip label updated to anchored Yr 8');
   const skip8 = await evaluate(cdp, `({ label: document.getElementById('skip-review-label').textContent, sub: document.getElementById('skip-review-sub').textContent })`);
-  check(skip8.label === 'Skip → Yr 8' && skip8.sub.includes('Fell Yr 4') && skip8.sub.includes('GAMEPLAY CALIBRATION'),
-    `post-Fell anchor Skip shows Yr 8 (Fell Yr 4) + GAMEPLAY CALIBRATION (${JSON.stringify(skip8)})`);
+  check(skip8.label === 'Skip → Yr 8' && skip8.sub === 'Review (Fell Yr 4)',
+    `post-Fell anchor Skip shows Yr 8 (Fell Yr 4) (${JSON.stringify(skip8)})`);
 
   // Step to Year 5 and measure Year 5 budget
   await click(cdp, '#advance');
@@ -628,7 +628,7 @@ async function runMa1Full(cdp) {
   await waitFor(cdp, "document.getElementById('year-value').textContent.trim() === '8'", 'post-Fell Skip to Year 8', 30000);
   await waitFor(cdp, "document.getElementById('skip-review-label').textContent === 'Skip → Yr 12'", 'overdue fallback Yr 12');
   const skip12 = await evaluate(cdp, `({ label: document.getElementById('skip-review-label').textContent, sub: document.getElementById('skip-review-sub').textContent })`);
-  check(skip12.label === 'Skip → Yr 12' && skip12.sub.includes('overdue') && skip12.sub.includes('GAMEPLAY CALIBRATION'),
+  check(skip12.label === 'Skip → Yr 12' && skip12.sub === 'Review (overdue)',
     `overdue fallback at Year 8 (anchor 4) shows Skip -> Yr 12 (${JSON.stringify(skip12)})`);
 
   // Stale fence 409 check on preview-review and skip
@@ -846,14 +846,14 @@ async function runMixedPlaySave(cdp) {
       hasWorkYr0: Boolean(workSec && workSec.textContent.includes('Work Executed — Year 0') && workSec.textContent.includes('Planted juvenile follow-up')),
       hasOutcomeYr1: Boolean(outSec && outSec.textContent.includes('Observed Outcome — Year 0 → Year 1')),
       hasComparison: Boolean(cmpSec && cmpSec.textContent.includes('Later Observed Comparison')),
-      hasDisclosures: Boolean(discSec && discSec.textContent.includes('NOT RECORDED')),
+      hasDisclosures: Boolean(discSec && discSec.textContent.includes('Not recorded')),
       nonCausal,
       pills: [...new Set(pills)],
       hasWeather: /weather/i.test(text),
       hasEconomy: /€|\beuro\b|\brevenue\b|\bprice\b|\bcash\b|\bbudget\b/i.test(text),
     };
   })()`);
-  const requiredPills = ['RECORDED', 'CURRENT', 'DERIVED', 'RECONSTRUCTED', 'SESSION-ONLY', 'NOT RECORDED'];
+  const requiredPills = ['Recorded at the time', 'Current reading', 'Calculated comparison', 'Pieced together from records', 'This session only', 'Not recorded'];
   check(histAudit.separated && histAudit.hasWorkYr0 && histAudit.hasOutcomeYr1 && histAudit.hasComparison && histAudit.hasDisclosures &&
     histAudit.nonCausal === EXACT_NON_CAUSAL && !histAudit.hasWeather && !histAudit.hasEconomy &&
     requiredPills.every((p) => histAudit.pills.includes(p)),

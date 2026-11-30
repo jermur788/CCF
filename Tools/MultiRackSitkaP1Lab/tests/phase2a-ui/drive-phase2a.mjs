@@ -213,7 +213,7 @@ async function checkLayout(cdp, label, expectMulti) {
       minimapHidden, laneToggleHidden, advSub };
   })()`);
   const multiOk = expectMulti
-    ? (!geom.minimapHidden && !geom.laneToggleHidden && geom.advSub.includes('All lanes'))
+    ? (!geom.minimapHidden && !geom.laneToggleHidden && geom.advSub.includes('All racks'))
     : (geom.minimapHidden && geom.laneToggleHidden && geom.advSub.includes('Both areas'));
   check(geom.noHScroll && geom.maxTopDelta <= 10 && geom.allInWidth && geom.besideSaves && geom.badgeUnclipped && multiOk,
     `layout (${label}): zero h-scroll (${geom.scrollW}<=${geom.innerW}), single-row topbar (delta=${geom.maxTopDelta}px), New woodland beside Saved games, multi=${expectMulti} (${geom.advSub})`);

@@ -347,7 +347,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
 
     byId('map-desc').textContent = 'North-up map of ' + areaName(area.areaId) + ', ' + area.areaM2Exact + ' square metres. ' +
       'Ecological year ' + state.view.source.ecologicalYear + '. Living trees ' + area.stand.livingCount + '.';
-    byId('map-subtitle').textContent = area.label + ' · ' + fixed(area.areaHa, 4) + ' ha';
+    byId('map-subtitle').textContent = areaName(area.areaId) + ' · ' + fixed(area.areaHa, 4) + ' ha';
     byId('map-note').textContent = areaName(area.areaId) + ' · ' + (state.zoom === 1 ? 'Fit whole area' :
       fixed(state.zoom, 2) + '× Fit · view ' + fixed(box.uw, 1) + ' × ' + fixed(box.uh, 1) + ' m');
     byId('zoom-state').textContent = state.zoom === 1 ? 'Fit' : fixed(state.zoom, 2) + '×';
@@ -405,7 +405,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         points: pts,
       }));
       const cx = (e.minX + e.maxX) / 2;
-      const lbl = e.area.label + (isActive ? ' (active)' : '');
+      const lbl = areaName(e.area.areaId) + (isActive ? ' (active)' : '');
       const pillW = (lbl.length * 6.4 + 14) * mpp;
       const pillH = 18 * mpp;
       const py = -14 * mpp;
@@ -552,12 +552,12 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     }
     drawRuler(polygonFrame(visAreas.flatMap((a) => a.polygon), (x) => x, (z) => b.maxZ - z), mpp, pillBoxes);
 
-    const visNames = visAreas.map((a) => a.label).join(', ');
-    byId('map-desc').textContent = 'North-up multi-lane map showing ' + visNames + ' (active: ' + areaName(activeArea.areaId) + '). ' +
+    const visNames = visAreas.map((a) => areaName(a.areaId)).join(', ');
+    byId('map-desc').textContent = 'North-up map showing ' + visNames + ' (active: ' + areaName(activeArea.areaId) + '). ' +
       'Ecological year ' + state.view.source.ecologicalYear + '. Open grassland outside perimeter.';
-    byId('map-subtitle').textContent = activeArea.label + ' · ' + (visAreas.length > 1 ? visAreas.length + ' lanes visible' : '1 lane') +
+    byId('map-subtitle').textContent = activeArea.label + ' · ' + (visAreas.length > 1 ? visAreas.length + ' racks visible' : '1 rack') +
       ' · ' + fixed(activeArea.areaHa, 4) + ' ha';
-    byId('map-note').textContent = visNames + ' · ' + (state.zoom === 1 ? 'Fit visible lanes' :
+    byId('map-note').textContent = visNames + ' · ' + (state.zoom === 1 ? 'Fit visible racks' :
       fixed(state.zoom, 2) + '× Fit · view ' + fixed(box.uw, 1) + ' × ' + fixed(box.uh, 1) + ' m');
     byId('zoom-state').textContent = state.zoom === 1 ? 'Fit' : fixed(state.zoom, 2) + '×';
     renderScale(box.scale);
@@ -939,7 +939,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         el('span', { class: 'ramp-end', 'aria-hidden': 'true' }, 'Shaded'),
         ramp,
         el('span', { class: 'ramp-end', 'aria-hidden': 'true' }, 'Bright'),
-        el('p', { class: 'overlay-legend-note' }, 'Modelled light · not calibrated PAR'));
+        el('p', { class: 'overlay-legend-note' }, 'Simulated light'));
     } else if (state.overlay === 'undergrowth') {
       const swBramble = svg('svg', { class: 'overlay-swatch', viewBox: '0 0 4 2.5', 'aria-hidden': 'true' });
       swBramble.append(svg('rect', { width: 4, height: 2.5, fill: '#1b2430' }), svg('rect', { width: 4, height: 2.5, fill: 'url(#ccf-bramble-hatch)' }));

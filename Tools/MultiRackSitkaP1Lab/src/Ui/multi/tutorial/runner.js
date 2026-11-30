@@ -168,7 +168,9 @@ function findTree(view, areaId, treeId) {
 function treeStatusCode(st, areaId, tree) {
   const scene = st.scenes && st.scenes[areaId] ? st.scenes[areaId].find((item) => item.treeId === tree.treeId) : null;
   if (scene && typeof scene.status === 'string') return scene.status;
-  return tree.isLiving === false || tree.death ? 'NaturalDead' : 'Living';
+  if (tree.isLiving === true) return 'Living';
+  if (tree.death) return tree.death.cause === 'fell' ? 'Felled' : 'NaturalDead';
+  return null;
 }
 
 // Copies engine values verbatim for one tree and the whole woodland (no arithmetic).
@@ -201,12 +203,14 @@ function captureThenIfNeeded(st, entry, step) {
   if (!baseline) return false;
   const focal = newlyMarkedCrop(st.view, baseline);
   if (!focal) return false;
+  const then = pictureOf(st, focal.areaId, focal.treeId);
+  if (!then.tree || !then.summary) return false;
   entry.thenSnapshot = {
     identity: { experimentId: st.view.experiment.experimentId, manifestContentHash: st.view.experiment.manifestContentHash,
       sessionId: st.view.sessionId },
     areaId: focal.areaId,
     treeId: focal.treeId,
-    then: pictureOf(st, focal.areaId, focal.treeId),
+    then,
   };
   return true;
 }
@@ -223,12 +227,13 @@ function renderThenNow(lesson, entry) {
   const snap = entry ? entry.thenSnapshot : null;
   if (!snap) { box.replaceChildren(heading, el('p', { class: 'small-note' }, CHROME.thenNowEmpty)); return; }
   const view = state.view;
-  const sameWoodland = view && snap.identity.experimentId === view.experiment.experimentId &&
-    snap.identity.manifestContentHash === view.experiment.manifestContentHash;
+  const sameWoodland = view?.experiment && typeof snap.identity?.manifestContentHash === 'string' &&
+    snap.identity.experimentId === view.experiment.experimentId &&
+    snap.identity.manifestContentHash === view.experiment.manifestContentHash && snap.then?.tree && snap.then.summary;
   if (!sameWoodland) { box.replaceChildren(heading, el('p', { class: 'small-note', 'data-then-now': 'other' }, CHROME.thenNowOther)); return; }
   const now = pictureOf(state, snap.areaId, snap.treeId);
   const then = snap.then;
-  const statusWord = (picture) => (picture.tree ? CHROME.status[picture.tree.status] || CHROME.status.Living : CHROME.thenNowMissing);
+  const statusWord = (picture) => (picture.tree ? CHROME.status[picture.tree.status] || 'Status unavailable' : CHROME.thenNowMissing);
   const rows = [
     [CHROME.rowYear, String(then.year), String(now.year)],
     [CHROME.rowStatus, statusWord(then), statusWord(now)],
