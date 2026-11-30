@@ -508,4 +508,3 @@ export function tutorialEscape() {
   if (state.tutorialHalo !== null) { state.tutorialHalo = null; queueRender(); }
   return true;
 }
-
