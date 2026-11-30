@@ -192,8 +192,13 @@ import { approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVA
       drafts > 0 ? plural(drafts, 'draft choice', 'draft choices') : ''].filter(Boolean).join(' · ');
     byId('notice-line').textContent = badgeText + ' · Site unknown';
     const readout = readoutState();
-    byId('disclosure').textContent = readout === 'unavailable' ? READINGS_UNAVAILABLE :
-      'These trees are simulated. Results depend on the woodland and its settings.';
+    // The accepted experiment disclosure is shown verbatim. Only the unavailable branch's lead sentence uses the plain
+    // READINGS_UNAVAILABLE wording (Guardrail 7 audit); its four statements stay as they were.
+    byId('disclosure').textContent = readout === 'phase2' || readout === 'stage4'
+      ? (view.experiment.experimentId === 'mad-ma1-mixed-demo-v1' ? view.experiment.disclosure : label('MultiDisclosureStage4'))
+      : readout === 'legacy' ? label('MultiDisclosure') :
+      READINGS_UNAVAILABLE + ' ' +
+      [label('MultiSyntheticStatement'), label('MultiNotComparable'), label('MultiSiteUnknown'), label('MultiNoTransfer')].join('. ') + '.';
     const chips = [];
     const chipList = (readout === 'phase2' || readout === 'stage4')
       ? CHIPS.map((pair) => pair[0] === 'MultiChipEdgeExcluded' ? ['MultiChipConnectedWoodland', 'MultiConnectedWoodland'] : pair)
