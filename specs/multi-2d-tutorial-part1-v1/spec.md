@@ -203,11 +203,11 @@ The recipe lives in lesson data (`starter`). The browser does no bounds validati
 
 - **Title:** Transforming a Small Plantation (Three-Thinning Sequence)
 - **Blurb:** Build a full Crop Tree framework across a small Sitka plot over three thinnings while watching average trunk width and stand density.
-- **Intro:** This 0.16-hectare Sitka spruce plot has two racks and about 288 trees. A good rule of thumb for conifers is to space Crop Trees roughly 10 to 12 metres apart-which works out to about 12 to 16 Crop Trees here (6-8 per rack). Over three thinning cycles, you will work through your first release step by step, then build out the whole plot while watching Average DBH and Basal Area in the top bar. You choose the trees-there is no single right cut.
+- **Intro:** This 0.16-hectare Sitka spruce plot has two racks and about 288 trees. A good rule of thumb for conifers is to space Crop Trees roughly 10 to 12 metres apart—which works out to about 12 to 16 Crop Trees here (6–8 per rack). Over three thinning cycles, you will work through your first release step by step, then build out the whole plot while watching Average DBH and Basal Area in the top bar. You choose the trees—there is no single right cut.
 
-The copy is reproduced exactly as relayed, including the hyphens used as dashes in "apart-which" and "trees-there". Whether these were en/em dashes in the original handoff is UNKNOWN (U-03). The implementer copies the characters exactly as they appear here unless the owner supplies the original.
+The intro uses the owner's em dashes ("apart—which", "trees—there") and en dash ("6–8"), as supplied with ruling B-2 (U-03 resolved).
 
-The 13 steps and their order are `observe`, `trees`, `crop`, `competitors`, `mark`, `wave1`, `execute1`, `advance1`, `compare1`, `wave2`, `advance2`, `wave3`, `finalReview`. The per-step `kind`, `prompt`, `note`, `how` and `why` copy is **not available to the spec author** (U-01). Appendix A lists the step ids with **proposed** engine check bindings. The verbatim copy must be added to Appendix A from the owner handoff before task T-08.
+The 13 steps and their order are `observe`, `trees`, `crop`, `competitors`, `mark`, `wave1`, `execute1`, `advance1`, `compare1`, `wave2`, `advance2`, `wave3`, `finalReview`. The owner's verbatim per-step `prompt`, `note`, `how` and `why` copy is in Appendix A.1 (ruling B-2); the implementer chose each step's `kind`.
 
 #### 5.5.2 Pacing and voice
 
@@ -535,7 +535,7 @@ Anchors 1–9, as listed in `specs/multi-2d-phase2a-forest-maker-v1/spec.md` §1
 | U-00 | `CCF-2D-Tutorial-Part1-Design-Blueprint-20261130.md` unavailable (§2.1). | No. Spec grounded in the locked decisions. |
 | U-01 | Chapter 1 per-step `kind`/`prompt`/`note`/`how`/`why` verbatim copy is not available to the spec author. Appendix A has ids and proposed bindings only. | **Resolved (B-2)**: copy pasted into Appendix A.1 (§12.1). |
 | U-02 | Controls-path step copy is not supplied verbatim. | **Resolved (B-3)**: copy in Appendix A.2 (§12.1). |
-| U-03 | Whether "apart-which" and "trees-there" were dashes in the original handoff. | No. Copy as given. |
+| U-03 | Whether "apart-which" and "trees-there" were dashes in the original handoff. | **Resolved (B-2)**: the owner's em dashes are restored in §5.5.1. |
 | U-04 | Rendered layout of the starter in Edge (A-01), the fold with a seventh tab and the prompt line height. | No. Verified by T-12. |
 | U-05 | Whether sending `siteMoisture: "NeutralLegacy"` and omitting it produce identical sessions. Implementer mirrors the existing dialog default and records it. | No. |
 | U-06 | Exact view fields that identify a woodland for the Then snapshot guard (for example `view.experiment.experimentId` plus the recipe echo). | No. Implementer records. |
@@ -564,23 +564,116 @@ Other decisions made at acceptance: the starter maps to `choice:"custom"`, `widt
 
 ### A.1 Chapter 1 (`lessonId: "01-reading-releasing"`)
 
-The copy columns are **UNKNOWN (U-01)**. They must be filled verbatim from the owner handoff before T-08. The binding column is a **proposal** consistent with §5.1.4 and TUT-P1-R04. `baseline` values are engine values captured when the step becomes active, and are re-captured if `sessionId` changes.
+The step copy below is the owner's verbatim copy (ruling B-2), generated from `lessons/01-reading-releasing.js` so the two are character-identical. `kind` was chosen by the implementer under B-2 (`read` for `observe`, `trees`, `compare1`; `action` for the others). The bindings are engine facts only, consistent with §5.1.4 and TUT-P1-R04. `baseline` values are engine values captured when the step becomes active, and are re-captured if `sessionId` changes. Every `action` check also requires `woodlandIsStarter`.
 
-| # | Step id | Proposed kind | Proposed check binding (engine facts only) | Spotlight | prompt / note / how / why |
+| # | Step id | Kind | Check binding (engine facts only) | Spotlight | Ring while selecting |
 |---|---|---|---|---|---|
-| 1 | `observe` | `read` | — (explicit Continue) | — | UNKNOWN (U-01) |
-| 2 | `trees` | `read` | — (explicit Continue; the lens is UI state, so it cannot be a check) | `lens:trees` | UNKNOWN |
-| 3 | `crop` | `check` | `woodlandIsStarter` AND `cropTreeCountIncreased` (summary `cropTreeCount` > baseline). Captures the focal tree and the Then snapshot. | `lens:woodland` | UNKNOWN |
-| 4 | `competitors` | `check` | `competitionShownForCropTree`: engine competition report (`state.competition.report`) has a `targetTreeId` the engine lists as a Crop Tree | `focal-crop` | UNKNOWN |
-| 5 | `mark` | `check` | `pendingFellPresent`: the engine pending Work Plan has at least one Fell order | `workplan` | UNKNOWN |
-| 6 | `wave1` | `check` | `cropTreeCountAtLeast {min: 4}` | `focal-crop` | UNKNOWN |
-| 7 | `execute1` | `check` | `quoteShown` (U-09) was seen AND `fellExecutedSinceBaseline` (`view.source.workRevision` > baseline and an executed Fell event in `view.events`) | `workplan` | UNKNOWN |
-| 8 | `advance1` | `check` | `yearReachedReviewTarget` (`view.source.ecologicalYear` ≥ engine `reviewPreview.suggestedTargetYear` captured at activation; fails closed if absent) | — | UNKNOWN |
-| 9 | `compare1` | `read` | — (explicit Continue after Then vs. Now is shown) | — | UNKNOWN |
-| 10 | `wave2` | `check` | `cropTreeCountAtLeast {min: 8}` AND `fellExecutedSinceBaseline` | `focal-crop` | UNKNOWN |
-| 11 | `advance2` | `check` | `yearReachedReviewTarget` | — | UNKNOWN |
-| 12 | `wave3` | `check` | `cropTreeCountAtLeast {min: 12}` AND `fellExecutedSinceBaseline` | — | UNKNOWN |
-| 13 | `finalReview` | `check` | `yearReachedReviewTarget`. Opening History is encouraged by the copy but is not part of the check, because it is UI state. | — | UNKNOWN |
+| 1 | `observe` | `read` | — (explicit Continue) | — | — |
+| 2 | `trees` | `read` | — (explicit Continue; the lens is UI state, so it cannot be a check) | `lens:trees` | — |
+| 3 | `crop` | `action` | `cropTreeCountIncreased` (summary `cropTreeCount` > baseline). Captures the focal tree and the Then snapshot. | `lens:woodland` | yes |
+| 4 | `competitors` | `action` | `competitionShownForCropTree`: the engine competition report on screen has a `targetTreeId` the engine lists as a Crop Tree | `focal-crop` | — |
+| 5 | `mark` | `action` | `pendingFellPresent`: the engine pending Work Plan has at least one Fell order | `workplan` | — |
+| 6 | `wave1` | `action` | `cropTreeCountAtLeast {min: 4}` | `focal-crop` | yes |
+| 7 | `execute1` | `action` | `quoteShown` (latched once seen during the step; U-09) AND `fellExecutedSinceBaseline` (`view.source.workRevision` > baseline and a later work event in `view.events` with at least one Fell) | `workplan` | — |
+| 8 | `advance1` | `action` | `yearReachedReviewTarget` (`view.source.ecologicalYear` ≥ engine `reviewPreview.suggestedTargetYear` captured for the baseline year; fails closed if absent) | — | — |
+| 9 | `compare1` | `read` | — (explicit Continue; Then vs. Now is shown in the Learn pane) | — | — |
+| 10 | `wave2` | `action` | `cropTreeCountAtLeast {min: 8}` AND `fellExecutedSinceBaseline` | `focal-crop` | yes |
+| 11 | `advance2` | `action` | `yearReachedReviewTarget` | — | — |
+| 12 | `wave3` | `action` | `cropTreeCountAtLeast {min: 12}` AND `fellExecutedSinceBaseline` | — | yes |
+| 13 | `finalReview` | `action` | `yearReachedReviewTarget`. Opening History is encouraged by the copy but is not part of the check, because it is UI state. | — | — |
+
+#### A.1 step copy (verbatim, ruling B-2)
+
+**1. `observe`** (kind `read`)
+
+- prompt: Check the stand numbers and select a living tree.
+- note: Start by observing the woodland from above. Check the top bar for Average DBH (cm) and Basal Area (m²/ha), and use the 5 m / 10 m border ruler to judge distances across both racks.
+- how: In the Woodland lens, note Average DBH and Basal Area in the top bar. View both racks, then click any living tree on the map.
+- why: Average DBH shows average trunk thickness and Basal Area (m²/ha) shows how crowded the stand is. Reading both before cutting gives you a clear baseline across all three thinnings.
+
+**2. `trees`** (kind `read`)
+
+- prompt: Switch to Trees and inspect a vigorous tree.
+- note: Lenses only change what you see—they never alter the woodland. Switch to Trees to compare trunk diameters and heights.
+- how: Choose the Trees lens and click a few tall, healthy trees to read their diameter (DBH) and height in the right-hand panel.
+- why: Strong, well-formed dominant trees make the best long-term Crop Trees because their crowns respond best once given room.
+
+**3. `crop`** (kind `action`)
+
+- prompt: Mark your first Crop Tree to favour.
+- note: Continuous-cover forestry starts by choosing what to keep. Pick one strong tree in Rack 1 as the first anchor of your framework.
+- how: With a vigorous living tree selected, choose Crop Tree in the Tree panel. Notice the faint 10 m spacing ring showing roughly how far to leave before your next Crop Tree.
+- why: Spacing conifer Crop Trees roughly 10 to 12 metres apart works on any size of woodland—protecting your best stems and giving every thinning a clear purpose.
+
+**4. `competitors`** (kind `action`)
+
+- prompt: Inspect the neighbours pressing on its crown.
+- note: Look at the ranked neighbours crowding your Crop Tree. In a first crown thinning, removing 1 to 3 direct rivals usually gives a strong release without opening a wind-prone hole.
+- how: Keep your Crop Tree selected and read its ranked competitors in the panel. Check where each numbered neighbour stands on the map.
+- why: Crown thinning removes main-canopy rivals rather than small suppressed stems, freeing light directly around your best crowns.
+
+**5. `mark`** (kind `action`)
+
+- prompt: Add 1–3 competitors to the Work Plan.
+- note: Choose which direct competitors around this first Crop Tree should go. Nothing is cut yet—you are only drafting a Work Plan.
+- how: Tick your chosen competitors in the list (or use the numbered map buttons) and click Add to Work Plan.
+- why: Removing direct rivals lets your Crop Tree expand its crown while the surrounding stand keeps wind shelter intact. There is no single right tree.
+
+**6. `wave1`** (kind `action`)
+
+- prompt: Mark & release 4–6 Crop Trees across both racks.
+- note: One tree is just a start. Use the border ruler and 10 m spacing ring to pick your first wave of 4 to 6 well-spaced Crop Trees across Rack 1 and Rack 2, adding 1–2 main competitors around each to your Work Plan.
+- how: Repeat across both racks: mark a Crop Tree roughly 10–12 m from existing ones, check its top competitors, and add chosen removals to the Work Plan.
+- why: Releasing a first wave across both racks opens the canopy evenly and creates enough timber volume to justify a contractor visit, without over-thinning on the first pass.
+
+**7. `execute1`** (kind `action`)
+
+- prompt: Review the Work Plan quote, approve, and execute.
+- note: Open your Work Plan to check the listed trees, contractor quote, and timber value. When it looks right, approve and carry out Thinning 1.
+- how: Open Work Plan, review the quote, click Approve, then click Execute and confirm. Watch Average DBH and Basal Area update in the top bar.
+- why: Keeping planning, approval, and execution separate lets you check both the weight of the cut and the real harvesting cost before any tree comes down.
+
+**8. `advance1`** (kind `action`)
+
+- prompt: Advance 4–5 years to let the woodland respond.
+- note: Trees respond over growing seasons, not days. Step forward to your first review so your newly released Crop Trees can put on diameter and crown width.
+- how: Use Skip to review (or Advance one year) in the time controls to move forward 4–5 years.
+- why: Returning every 4–5 years lets crowns grow into the new space and shows how stand density recovers before the next thinning.
+
+**9. `compare1`** (kind `read`)
+
+- prompt: Check Then vs. Now and the stand's Average DBH.
+- note: Revisit one of your Year-0 Crop Trees and open Then vs. Now, then glance at the top bar to see how Average DBH (cm) and Basal Area (m²/ha) have shifted.
+- how: Click one of your original Crop Trees and open Then vs. Now in the Learn tab to compare earlier and current trunk diameter and competition.
+- why: Watching both individual Crop Trees and stand-wide Average DBH tells you whether your first thinning gave enough room—or if crowns are already closing back in.
+
+**10. `wave2`** (kind `action`)
+
+- prompt: Build up to 8–12 Crop Trees and run Thinning 2.
+- note: Bring more of the plot under active management. Using the 10 m spacing guide, mark another 4 to 6 Crop Trees in untouched pockets (8–12 total), add 1–2 competitors around them, and check whether any Wave-1 Crop Trees need a second release.
+- how: Mark new Crop Trees across both racks, add chosen competitors to Work Plan, review the quote, Approve, and Execute Thinning 2.
+- why: Staggering Crop Tree selection across thinnings keeps the stand stable against wind while steadily lifting Average DBH across the plot.
+
+**11. `advance2`** (kind `action`)
+
+- prompt: Advance another 4–5 years to Review 2.
+- note: Give the second thinning 4–5 growing seasons to take effect. Observe how the plot is breaking up from a uniform wall of trees into distinct crowns.
+- how: Use Skip to review (or Advance one year) to move forward another 4–5 years.
+- why: By the second review cycle, released Crop Trees pull noticeably ahead in trunk size and brighter patches begin appearing on the forest floor.
+
+**12. `wave3`** (kind `action`)
+
+- prompt: Complete 12–16 Crop Trees and run Thinning 3.
+- note: You are ready for Thinning 3. Fill in the remaining well-spaced gaps—aiming for roughly 12 to 16 Crop Trees across this 0.16 ha plot (6–8 per rack)—and give any crowded Crop Trees a lighter follow-up release (0–2 neighbours).
+- how: Inspect both racks, mark your final Crop Trees using the 10 m spacing guide, add only genuine competitors to Work Plan, review the quote, Approve, and Execute Thinning 3.
+- why: As Crop Trees grow larger and more dominant, they typically need fewer neighbours removed each cycle. Leaving uncrowded groups untouched is just as important as cutting.
+
+**13. `finalReview`** (kind `action`)
+
+- prompt: Advance to Review 3 and inspect your History.
+- note: Advance one more review cycle, then inspect History alongside Average DBH (cm) and Basal Area (m²/ha). You have guided an entire 0.16-hectare plantation through three full thinnings.
+- how: Advance 4–5 years, open History to compare Year 0 with today, and inspect your Crop Trees across both racks.
+- why: Across three thinnings, you should see thicker average trunks, healthier crowns on your Crop Trees, and an uneven canopy ready for the next generation.
 
 `woodlandIsStarter` compares the engine-echoed recipe fields for equality with the lesson `starter` constants. While it is false, no Chapter 1 check passes, and the Learn pane offers to create the starter (with discard confirmation).
 

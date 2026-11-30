@@ -252,6 +252,32 @@ async function groupSmoke(cdp, audit) {
   check(audit.consoleIssues.length === 0 && audit.badNetwork.length === 0, 'no console errors or failed requests', [audit.consoleIssues, audit.badNetwork]);
 }
 
+const viewOf = (cdp) => fetchJson(cdp, 'api/multi/view').then((r) => r.payload);
+
+async function waitIdle(cdp) {
+  await waitFor(cdp, "!document.documentElement.classList.contains('busy') && !document.getElementById('woodland-dialog').open", 'page idle', 30000);
+}
+
+// Guide me: starter woodland created through the real dialog path (T-07/T-08 check).
+async function groupGuidedSmoke(cdp, audit) {
+  await waitFor(cdp, `document.getElementById('tutorial-opening').open`, 'opening modal');
+  await click(cdp, '[data-tutorial-opening="guided"]');
+  await waitFor(cdp, `(() => { const v = window.__ccfLastView; return true; })() && document.getElementById('year-value').textContent === '0'`, 'year 0');
+  await waitFor(cdp, `document.getElementById('page-title').textContent !== '' && !document.getElementById('woodland-dialog').open`, 'dialog closed', 30000);
+  const p = await viewOf(cdp);
+  const v = p.view;
+  check(v.woodlandSummary && v.woodlandSummary.livingCount === 288, 'starter has 288 living trees', v.woodlandSummary);
+  check(v.areas.length === 2 && v.areas.every((a) => a.stand.livingCount === 144), 'two racks of 144', v.areas.map((a) => a.stand.livingCount));
+  check(p.economyEnabled === true && v.source.ecologicalYear === 0, 'Money On, Year 0', [p.economyEnabled, v.source.ecologicalYear]);
+  check(JSON.stringify(v.areas.map((a) => a.displayLabel)) === '["Rack 1","Rack 2"]', 'racks labelled Rack 1 / Rack 2', v.areas.map((a) => a.displayLabel));
+  log('RECIPE ' + JSON.stringify(p.recipe));
+  const prompt = await textOf(cdp, '#tutorial-prompt');
+  check(prompt === 'Check the stand numbers and select a living tree.', 'prompt line shows step 1', prompt);
+  await shot(cdp, 'guided-start');
+  audit.collect();
+  check(audit.consoleIssues.length === 0 && audit.badNetwork.length === 0, 'no console errors or failed requests', [audit.consoleIssues, audit.badNetwork]);
+}
+
 async function main() {
   if (!url) throw new Error('--url is required');
   mkdirSync(out, { recursive: true });
@@ -261,6 +287,7 @@ async function main() {
     const audit = makeAuditor(cdp);
     audit.collect(true);
     if (mode === 'smoke') await groupSmoke(cdp, audit);
+    else if (mode === 'guided-smoke') await groupGuidedSmoke(cdp, audit);
     else throw new Error('unknown mode ' + mode);
   } catch (error) {
     failures++;
