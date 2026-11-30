@@ -76,8 +76,10 @@ async function launch() {
   const port = await freePort();
   const profile = join(tmpdir(), 'ccf-cwb-edge-' + process.pid + '-' + Date.now());
   mkdirSync(profile, { recursive: true });
+  // A Linux Chromium (for example chrome-headless-shell under WSL) cannot use its setuid sandbox here.
+  const linuxSandbox = process.platform === 'linux' ? ['--no-sandbox'] : [];
   const child = spawn(EDGE, [
-    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+    '--headless=new', ...linuxSandbox, '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
     '--hide-scrollbars', '--force-device-scale-factor=1', `--window-size=${width},${height}`,
     '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank',
   ], { stdio: 'ignore' });
@@ -234,6 +236,12 @@ const CORRUPT_INSTALL = `(() => {
     return true;
   };
   const corrupt = (kind, body) => {
+    if (kind === 'native-deadwood-null') {
+      // Repair Cycle 4: only a reply the server itself compacted counts; it is never re-encoded in the page.
+      if (body.tablesCompacted !== true || !body.stage4 || !Array.isArray(body.stage4.areas)) return null;
+      for (const area of body.stage4.areas) area.canopy.fallenDeadwood = null;
+      return 'stage4.areas[].canopy.fallenDeadwood = null on ' + body.stage4.areas.length + ' lanes of a server-compacted reply';
+    }
     if (kind === 'unknown-version') {
       body.view.areas = { $t: 2, $cols: ['areaId'], $n: 1, $data: [[0]] };
       return 'view.areas replaced by a version-2 table';
@@ -263,7 +271,13 @@ const CORRUPT_INSTALL = `(() => {
     const response = await original(input, init);
     const target = typeof input === 'string' ? input : input.url;
     if (!window.__cwbCorrupt || !target.includes('api/multi/stand?') || response.status !== 200) return response;
-    const body = await response.json();
+    const raw = await response.text();
+    const body = JSON.parse(raw);
+    // What the real server sent, recorded before anything is changed.
+    window.__cwbServerReply = { status: response.status, tablesCompacted: body.tablesCompacted === true,
+      lanes: Array.isArray(body.requestedLanes) ? body.requestedLanes.slice()
+        : (body.view && Array.isArray(body.view.areas) ? body.view.areas.map((a) => a && a.areaId) : []),
+      bytes: new TextEncoder().encode(raw).length };
     window.__cwbCorruptApplied = corrupt(window.__cwbCorrupt, body);
     window.__cwbCorruptCount = (window.__cwbCorruptCount || 0) + 1;
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -300,10 +314,24 @@ async function validTableControl(cdp) {
     'a valid reply in the version-1 table format is decoded and published normally (' + (r.applied || 'not applied') + ')');
 }
 
-async function corruptReplyControl(cdp, kind, title) {
+// The read-failure alert changes the alert strip's height, and the #map-pane ResizeObserver then re-frames the map,
+// which rescales view furniture such as the lane label pills. That is layout, not publication. To make "unchanged map
+// markup" mean "nothing was re-drawn from data", each control pins the map pane to its exact current pixel size first
+// and restores it afterwards.
+const PIN_MAP_PANE = `(() => { const p = document.getElementById('map-pane'); const r = p.getBoundingClientRect();
+  window.__cwbPin = { height: p.style.height, width: p.style.width, flex: p.style.flex };
+  p.style.height = r.height + 'px'; p.style.width = r.width + 'px'; p.style.flex = 'none'; })()`;
+const UNPIN_MAP_PANE = `(() => { const p = document.getElementById('map-pane'); const s = window.__cwbPin || {};
+  p.style.height = s.height || ''; p.style.width = s.width || ''; p.style.flex = s.flex || ''; })()`;
+
+async function corruptReplyControl(cdp, kind, title, requireNative = false) {
   await evaluate(cdp, CORRUPT_INSTALL);
+  await evaluate(cdp, PIN_MAP_PANE);
+  await sleep(400);
   await evaluate(cdp, `(async () => { window.__cwbBefore = await ${FRAME_SNAPSHOT}; window.__cwbCorruptApplied = null;
+    window.__cwbServerReply = null;
     window.__cwbCorruptCount = 0; window.__cwbErrorsBefore = window.__ccfErrors.length; window.__cwbCorrupt = ${JSON.stringify(kind)}; })()`);
+  const eventsBefore = cdp.events.length;
   await click(cdp, '#reread');
   let settled = true;
   try {
@@ -313,19 +341,72 @@ async function corruptReplyControl(cdp, kind, title) {
   await evaluate(cdp, `window.__cwbCorrupt = null`);
   const r = await evaluate(cdp, `(async () => {
     const b = window.__cwbBefore; const a = await ${FRAME_SNAPSHOT}; const st = window.__cwbStore.state;
-    return { applied: window.__cwbCorruptApplied, sameObjects: a.o === b.o && a.v === b.v && a.sc === b.sc && a.g === b.g && a.e === b.e,
+    // When the map markup differs, report where, so a failure explains itself.
+    let mapDiff = null;
+    if (a.map !== b.map) {
+      let i = 0;
+      while (i < a.map.length && i < b.map.length && a.map[i] === b.map[i]) i++;
+      mapDiff = { at: i, beforeLength: b.map.length, afterLength: a.map.length,
+        before: b.map.slice(Math.max(0, i - 120), i + 120), after: a.map.slice(Math.max(0, i - 120), i + 120) };
+    }
+    return { applied: window.__cwbCorruptApplied, server: window.__cwbServerReply, mapDiff,
+      sameObjects: a.o === b.o && a.v === b.v && a.sc === b.sc && a.g === b.g && a.e === b.e,
       sameBytes: a.json === b.json, sameMap: a.map === b.map, busy: st.busy,
       alert: document.getElementById('alert').classList.contains('shown') &&
         document.getElementById('alert').textContent.includes('did not answer the read'),
       newErrors: window.__ccfErrors.slice(window.__cwbErrorsBefore) };
   })()`);
-  log('CORRUPT ' + kind + ' ' + JSON.stringify({ settled, ...r }));
+  await evaluate(cdp, UNPIN_MAP_PANE);
+  // Console, runtime and network errors recorded by CDP during this control only.
+  const during = errorTally({ events: cdp.events.slice(eventsBefore) }, []);
+  const native = Boolean(r.server && r.server.status === 200 && r.server.tablesCompacted);
+  log('CORRUPT ' + kind + ' ' + JSON.stringify({ settled, ...r, cdpUnexpected: during.unexpected, cdpExpected409: during.expected409 }));
+  if (requireNative) {
+    log('NATIVE ' + kind + ' ' + (native ? 'yes' : 'NO') + ': server reply status ' + (r.server && r.server.status) +
+      ', tablesCompacted ' + (r.server && r.server.tablesCompacted) + ', lanes ' + JSON.stringify(r.server && r.server.lanes) +
+      ', body bytes ' + (r.server && r.server.bytes) + ' (not re-encoded in the page)');
+    check(native, kind + ': the real HTTP 200 lane reply was compacted by the server itself (tablesCompacted true before corruption)');
+  }
   check(settled && Boolean(r.applied) && r.sameObjects && r.sameBytes && r.sameMap && r.busy === false && r.alert &&
-    r.newErrors.length === 0, title + ' (' + (r.applied || 'corruption not applied') + ')');
+    r.newErrors.length === 0 && during.unexpected.length === 0, title + ' (' + (r.applied || 'corruption not applied') + ')');
   // A clean Re-read restores the normal page before the next control.
   await click(cdp, '#reread');
-  await waitFor(cdp, `window.__cwbStore.state.busy === false &&
-    !document.getElementById('alert').textContent.includes('did not answer the read')`, 'clean re-read after ' + kind, 15000);
+  let cleared = true;
+  try {
+    await waitFor(cdp, `window.__cwbStore.state.busy === false &&
+      !document.getElementById('alert').textContent.includes('did not answer the read')`, 'clean re-read after ' + kind, 15000);
+  } catch { cleared = false; }
+  check(cleared, kind + ': a clean Re-read clears the read-failure alert');
+}
+
+// Repair Cycle 4 native compact control: a woodland heavy enough that the real server compacts its lane reads (the
+// review's recipe: 120 x 120 m rectangle, five lanes, Heavy deer, 2,083 stems/ha, no edge seed trees), advanced one
+// year so every lane has fallen-deadwood records, then a three-lane read around lane C.
+async function nativeCompactControl(cdp) {
+  const options = await fetchJson(cdp, 'api/multi/woodland/options');
+  const recipe = { ...options.payload.builder.defaultRecipe, template: 'Rectangle', widthM: 120, depthM: 120,
+    southWest: 0, southEast: 0, northWest: 0, northEast: 0, laneCount: 5, deerBrowsing: 'Heavy',
+    stockingStemsPerHectare: 2083, edgeSeedTreeCount: 0 };
+  const view = (await fetchJson(cdp, 'api/multi/view')).payload.view;
+  const fenceOf = (v) => ({ sessionId: v.sessionId, source: v.source, planStateRevision: v.planStateRevision });
+  const created = await fetchJson(cdp, 'api/multi/woodland/new', { choice: 'custom', economyEnabled: false, builder: recipe,
+    fence: fenceOf(view), confirmDiscardUnsaved: true });
+  check(created.status === 200, 'native control: the heavy five-lane custom woodland is created (HTTP ' + created.status + ')');
+  const fresh = (await fetchJson(cdp, 'api/multi/view')).payload.view;
+  const advanced = await fetchJson(cdp, 'api/multi/year/advance', { fence: fenceOf(fresh), consentToCancelWork: false });
+  check(advanced.status === 200, 'native control: one real year is advanced (HTTP ' + advanced.status + ')');
+  await click(cdp, '#reread');
+  await waitFor(cdp, `document.getElementById('year-value').textContent === '1' && window.__cwbStore &&
+    window.__cwbStore.state.busy === false && window.__cwbStore.state.view.areas.length >= 2`, 'heavy woodland Year 1 loaded', 30000);
+  await click(cdp, '[data-strip-lane="MA-C"]');
+  await waitFor(cdp, `window.__cwbStore.state.busy === false && window.__cwbStore.state.areaId === 'MA-C' &&
+    window.__cwbStore.state.view.areas.length === 3`, 'three-lane read around lane C', 30000);
+  const census = await evaluate(cdp, `(() => { const st = window.__cwbStore.state;
+    return { lanes: st.view.areas.map((a) => a.areaId), deadwood: st.stage4 ? st.stage4.areas.map((a) => a.canopy.fallenDeadwood.length) : null }; })()`);
+  log('NATIVE heavy woodland loaded ' + JSON.stringify(census));
+  await corruptReplyControl(cdp, 'native-deadwood-null',
+    'a natively compacted reply with stage4.areas[].canopy.fallenDeadwood = null keeps the last good frame, shows the ordinary read error and clears busy',
+    true);
 }
 
 // CDP-level console, runtime and network tally. Deliberate builder-preview validation refusals (HTTP 409 from
@@ -494,6 +575,7 @@ async function main() {
     await corruptReplyControl(cdp, 'invalid-run', 'a corrupt run descriptor keeps the last good frame, shows the ordinary read error and clears busy');
     await corruptReplyControl(cdp, 'unknown-version', 'an unknown table version keeps the last good frame, shows the ordinary read error and clears busy');
     await corruptReplyControl(cdp, 'nested-dictionary', 'trees decoded as a dictionary keeps the last good frame, shows the ordinary read error and clears busy');
+    await nativeCompactControl(cdp);
     await shot(cdp, 'after-corrupt-controls');
     reportErrors(cdp, await evaluate(cdp, 'window.__ccfErrors'));
   } finally {

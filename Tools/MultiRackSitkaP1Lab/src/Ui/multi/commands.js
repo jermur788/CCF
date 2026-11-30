@@ -1,5 +1,5 @@
 // S0c provenance: commands.js [L4] — section(s) 16 from multi.js
-import { addAvailability, announce, applyPayload, call, clearAlert, currentFence, lockCommands, recoveryFor, refreshMultiStandFrame, refusedByLock, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
+import { addAvailability, announce, applyPayload, call, clearAlert, currentFence, lockCommands, recoveryFor, refreshMultiStandFrame, refusedByLock, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showReadFailure, showRefusal } from './api.js';
 import { confirmationOf, confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { el, fill, fixed, label, plural, technicalPlan } from './dom.js';
 import { addSequence, reasonToSend, refreshCompetition } from './panels/fell-draft.js';
@@ -59,49 +59,51 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
 
     const result = { areaId, speciesId, xM, zM, queued: [], refused: null, guard: null, unconfirmed: null, unattempted: [] };
     state.queueRunning = true;
-    state.busy = true;
+    const release = takeBusy(true);
     state.plantResult = null;
-    document.documentElement.classList.add('busy');
     renderCommandGate();
 
-    for (let i = 0; i < steps.length; i++) {
-      const step = steps[i];
-      const beforeIds = new Set(pendingPlantings().map((o) => o.orderId));
-      const outcome = await call(step.path, step.body(currentFence()));
-      if (outcome.kind === 'ok') {
-        clearAlert();
-        if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Queue ' + step.kind);
-        else applyPayload(outcome.payload, false);
-        const added = pendingPlantings().find((o) => !beforeIds.has(o.orderId));
-        result.queued.push(added || { orderId: '(queued)', kind: step.kind, areaId, speciesId: step.kind === 'Plant' ? speciesId : null, xm: xM, zm: zM });
-        continue;
+    try {
+      for (let i = 0; i < steps.length; i++) {
+        const step = steps[i];
+        const beforeIds = new Set(pendingPlantings().map((o) => o.orderId));
+        const outcome = await call(step.path, step.body(currentFence()));
+        if (outcome.kind === 'ok') {
+          clearAlert();
+          if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Queue ' + step.kind);
+          else applyPayload(outcome.payload, false);
+          const added = pendingPlantings().find((o) => !beforeIds.has(o.orderId));
+          result.queued.push(added || { orderId: '(queued)', kind: step.kind, areaId, speciesId: step.kind === 'Plant' ? speciesId : null, xm: xM, zm: zM });
+          continue;
+        }
+        result.unattempted = steps.slice(i + 1).map((s) => s.kind);
+        if (outcome.kind === 'refused') {
+          result.refused = { kind: step.kind, code: outcome.payload.refusal.code, message: outcome.payload.refusal.message };
+          if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Queue ' + step.kind);
+          else applyPayload(outcome.payload, false);
+          showRefusal('Queue ' + step.kind, outcome.payload.refusal);
+        } else if (outcome.kind === 'budget') {
+          result.guard = { kind: step.kind, status: 503, code: 'MultiViewPayloadBudgetExceeded', message: 'response exceeded active payload budget' };
+          showBudgetExceeded('Queue ' + step.kind, outcome.budget);
+        } else if (outcome.kind === 'guard') {
+          result.guard = { kind: step.kind, status: outcome.status, code: outcome.error.code, message: outcome.error.message };
+          showGuardRefusal('Queue ' + step.kind, outcome.status, outcome.error);
+        } else if (outcome.kind === 'locked') {
+          result.unattempted = steps.slice(i).map((s) => s.kind);
+          showLockAlert('Not sent: Queue ' + step.kind + '.');
+        } else {
+          result.unconfirmed = { kind: step.kind, detail: outcome.kind === 'unconfirmed' ? outcome.error.message : outcome.detail };
+          lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
+            'Queue ' + step.kind + ': no confirmed result was received. Do not assume that it happened, or that it did not.');
+        }
+        break;
       }
-      result.unattempted = steps.slice(i + 1).map((s) => s.kind);
-      if (outcome.kind === 'refused') {
-        result.refused = { kind: step.kind, code: outcome.payload.refusal.code, message: outcome.payload.refusal.message };
-        if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Queue ' + step.kind);
-        else applyPayload(outcome.payload, false);
-        showRefusal('Queue ' + step.kind, outcome.payload.refusal);
-      } else if (outcome.kind === 'budget') {
-        result.guard = { kind: step.kind, status: 503, code: 'MultiViewPayloadBudgetExceeded', message: 'response exceeded active payload budget' };
-        showBudgetExceeded('Queue ' + step.kind, outcome.budget);
-      } else if (outcome.kind === 'guard') {
-        result.guard = { kind: step.kind, status: outcome.status, code: outcome.error.code, message: outcome.error.message };
-        showGuardRefusal('Queue ' + step.kind, outcome.status, outcome.error);
-      } else if (outcome.kind === 'locked') {
-        result.unattempted = steps.slice(i).map((s) => s.kind);
-        showLockAlert('Not sent: Queue ' + step.kind + '.');
-      } else {
-        result.unconfirmed = { kind: step.kind, detail: outcome.kind === 'unconfirmed' ? outcome.error.message : outcome.detail };
-        lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
-          'Queue ' + step.kind + ': no confirmed result was received. Do not assume that it happened, or that it did not.');
-      }
-      break;
+    } finally {
+      // Backstop: the queue flag and busy are always handed back, even if a step throws unexpectedly.
+      state.queueRunning = false;
+      release();
     }
 
-    state.queueRunning = false;
-    state.busy = false;
-    document.documentElement.classList.remove('busy');
     if (!result.refused && !result.guard && !result.unconfirmed) {
       state.plantDraft = null;
     }
@@ -135,12 +137,14 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
     }
     const { areaId, xM, zM } = state.spotDraft;
     const beforeIds = new Set(pendingPlantings().map((o) => o.orderId));
-    state.busy = true;
+    const release = takeBusy(true);
     state.spotResult = null;
-    document.documentElement.classList.add('busy');
-    const outcome = await call('api/multi/spot-clear/add', { fence: currentFence(), areaId, xM, zM });
-    state.busy = false;
-    document.documentElement.classList.remove('busy');
+    let outcome;
+    try {
+      outcome = await call('api/multi/spot-clear/add', { fence: currentFence(), areaId, xM, zM });
+    } finally {
+      release();
+    }
     if (outcome.kind === 'ok') {
       clearAlert();
       state.spotDraft = null;
@@ -302,15 +306,17 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
     byId('economy-toggle-dialog').close();
     if (targetEnabled === null || targetEnabled === undefined || !state.view || state.busy) return;
     if (refusedByLock('Switch Money mode')) return;
-    state.busy = true;
-    document.documentElement.classList.add('busy');
-    const outcome = await call('api/multi/economy/session', {
-      fence: currentFence(),
-      enabled: Boolean(targetEnabled),
-      confirmReset: true,
-    });
-    state.busy = false;
-    document.documentElement.classList.remove('busy');
+    const release = takeBusy(true);
+    let outcome;
+    try {
+      outcome = await call('api/multi/economy/session', {
+        fence: currentFence(),
+        enabled: Boolean(targetEnabled),
+        confirmReset: true,
+      });
+    } finally {
+      release();
+    }
     if (outcome.kind === 'ok') {
       clearAlert();
       const useLaneReads = outcome.payload.view && outcome.payload.view.areas && outcome.payload.view.areas.length >= 3;
@@ -524,74 +530,88 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
     openDialog(byId('consent-dialog'), byId('consent-keep'));
   }
 
+  // Takes the busy flag for one command and returns a release function. Each command calls release() where it used to
+  // clear busy by hand, and again in a finally block, so an unexpected exception can never leave the page stuck busy.
+  // Release only acts once: after a command has handed busy back (and, say, a later command has taken it), the finally
+  // block of the first command does not clear the later command's flag. Malformed frames are still refused before
+  // publication (api.js); this is only a backstop.
+  function takeBusy(withPageClass) {
+    let held = true;
+    state.busy = true;
+    if (withPageClass) document.documentElement.classList.add('busy');
+    return () => {
+      if (!held) return;
+      held = false;
+      state.busy = false;
+      document.documentElement.classList.remove('busy');
+    };
+  }
+
   export async function reread(announceIt) {
     if (state.busy) return;
     const lockCountAtStart = state.lockCount;
-    state.busy = true;
+    const release = takeBusy(false);
+    try {
+      await rereadBody(announceIt, lockCountAtStart, release);
+    } finally {
+      release();
+    }
+  }
+
+  function afterGoodReread(announceIt, lockCountAtStart) {
+    if (state.lock && state.lockCount === lockCountAtStart) {
+      state.lock = null;
+      hooks.renderAll();
+      if (state.competitionTarget && !state.competition) refreshCompetition();
+    }
+    if (announceIt && !state.lock) {
+      announce('Re-read: ecological year ' + state.view.source.ecologicalYear + ', work revision ' + state.view.source.workRevision +
+        ', plan-state revision ' + state.view.planStateRevision + '.');
+      hooks.refreshReviewPreview();
+      if (state.historyOpen) hooks.loadHistoryIndex(null, false);
+      if (byId('side').getAttribute('data-pane') === 'details') hooks.refreshStructure();
+    }
+  }
+
+  async function rereadBody(announceIt, lockCountAtStart, release) {
     // On bootstrap (state.view === null) and for >=3-area stands, attempt the C-FENCE overview + lane-filtered
     // GET api/multi/stand?lanes=... path first so >=3-area loads never fetch whole api/multi/view.
     // When the active stand has <=2 areas, refreshMultiStandFrame returns kind 'two-area' and we fall through to api/multi/view.
-    let outcome = null;
     if (!state.view || isMultiLaneStand()) {
       const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Re-read', { silentBudget: true });
       if (frame.kind === 'ok') {
-        state.busy = false;
+        release();
         clearAlert();
         state.lastWasReplay = false;
-        if (state.lock && state.lockCount === lockCountAtStart) {
-          state.lock = null;
-          hooks.renderAll();
-          if (state.competitionTarget && !state.competition) refreshCompetition();
-        }
-        if (announceIt && !state.lock) {
-          announce('Re-read: ecological year ' + state.view.source.ecologicalYear + ', work revision ' + state.view.source.workRevision +
-            ', plan-state revision ' + state.view.planStateRevision + '.');
-          hooks.refreshReviewPreview();
-          if (state.historyOpen) hooks.loadHistoryIndex(null, false);
-          if (byId('side').getAttribute('data-pane') === 'details') hooks.refreshStructure();
-        }
+        afterGoodReread(announceIt, lockCountAtStart);
         return;
       }
       if (frame.kind === 'budget') {
-        state.busy = false;
+        release();
         showBudgetExceeded('Re-read', frame.budget);
         return;
       }
-      if (frame.kind === 'superseded') {
-        state.busy = false;
-        return;
-      }
+      if (frame.kind === 'superseded') return;
       if (frame.kind !== 'two-area') {
-        state.busy = false;
-        if (state.lock) showLockAlert('The re-read got no answer from the local session process. Try again.');
-        else showAlert([el('p', { class: 'alert-title' }, 'The local session process did not answer the read.'), rereadButton()]);
+        release();
+        showReadFailure();
         return;
       }
     }
 
-    outcome = await call('api/multi/view');
-    state.busy = false;
+    const outcome = await call('api/multi/view');
+    release();
     if (outcome.kind === 'ok') {
       clearAlert();
       state.lastWasReplay = false;
       if (outcome.payload.view && outcome.payload.view.areas && outcome.payload.view.areas.length >= 3) {
         const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Re-read');
         if (frame.kind !== 'ok') return;
-      } else {
-        applyPayload(outcome.payload, false);
+      } else if (!applyPayload(outcome.payload, false)) {
+        // The view could not be read: nothing was published and the read-failure alert is shown.
+        return;
       }
-      if (state.lock && state.lockCount === lockCountAtStart) {
-        state.lock = null;
-        hooks.renderAll();
-        if (state.competitionTarget && !state.competition) refreshCompetition();
-      }
-      if (announceIt && !state.lock) {
-        announce('Re-read: ecological year ' + state.view.source.ecologicalYear + ', work revision ' + state.view.source.workRevision +
-          ', plan-state revision ' + state.view.planStateRevision + '.');
-        hooks.refreshReviewPreview();
-        if (state.historyOpen) hooks.loadHistoryIndex(null, false);
-        if (byId('side').getAttribute('data-pane') === 'details') hooks.refreshStructure();
-      }
+      afterGoodReread(announceIt, lockCountAtStart);
     } else if (outcome.kind === 'budget') {
       showBudgetExceeded('Re-read', outcome.budget);
     } else if (state.lock) {
@@ -600,7 +620,7 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
     } else if (outcome.kind === 'guard') {
       showGuardRefusal('Re-read', outcome.status, outcome.error);
     } else {
-      showAlert([el('p', { class: 'alert-title' }, 'The local session process did not answer the read.'), rereadButton()]);
+      showReadFailure();
     }
   }
 

@@ -180,66 +180,197 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
 
   const isRecord = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
   const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
-  const isListOf = (value, check) => Array.isArray(value) && value.every(check);
-  const isVertex = (p) => isRecord(p) && isNumber(p.xm) && isNumber(p.zm);
 
-  // One decoded lane in view.areas, checked for every field the map, lane strip, minimap and panels iterate or
-  // dereference. A table that decoded to a dictionary where the renderer expects a list is refused here.
-  function requireViewArea(area) {
-    if (!isRecord(area) || typeof area.areaId !== 'string') unreadableLaneData('malformed view areas');
-    const what = 'lane ' + area.areaId;
-    if (area.label !== undefined && typeof area.label !== 'string') unreadableLaneData(what + ' has a malformed label');
-    if (!isListOf(area.polygon, isVertex)) unreadableLaneData(what + ' has a malformed polygon');
-    const ext = area.extent;
-    if (!isRecord(ext) || !isNumber(ext.minXM) || !isNumber(ext.minZM) || !isNumber(ext.sideM)) {
-      unreadableLaneData(what + ' has a malformed extent');
-    }
-    if (!isListOf(area.trees, (t) => isRecord(t) && typeof t.treeId === 'string')) unreadableLaneData(what + ' has malformed trees');
-    if (!isRecord(area.stand)) unreadableLaneData(what + ' has a malformed stand summary');
-    if (area.cropTreeIds !== undefined && !isListOf(area.cropTreeIds, (id) => typeof id === 'string')) {
-      unreadableLaneData(what + ' has malformed crop tree ids');
-    }
-    if (area.moistureCells != null && !isListOf(area.moistureCells, (cell) => isRecord(cell) && typeof cell.moistureClass === 'string')) {
-      unreadableLaneData(what + ' has malformed moisture cells');
-    }
+  // ---- the declared lane-frame schema ---------------------------------------------------------------------------------
+  // One declaration of every part of a decoded frame that the map, minimap, lane strip, panels and store iterate or
+  // dereference. It is checked in full before any of the frame is published, so a frame the page cannot draw is an
+  // ordinary read failure and the last good frame stays on screen. The rules come from what the page reads, not from
+  // the server's full contract: members the page never touches are not listed.
+  //
+  // A field is required (req) when the page reads it without a fallback, and optional (opt) when the page copes with it
+  // being absent. An optional field may be absent or null; if it is there, it must have the declared shape.
+  // Node kinds: 'string', 'number' (finite), 'any', 'list' (array of item), 'dict' (keyed record of value),
+  // 'record' (named fields; an optional 'check' adds a rule that spans fields).
+  const TEXT = Object.freeze({ kind: 'string' });
+  const NUMBER = Object.freeze({ kind: 'number' });
+  const ANY = Object.freeze({ kind: 'any' });
+  const list = (item) => Object.freeze({ kind: 'list', item });
+  const dict = (value) => Object.freeze({ kind: 'dict', value });
+  const record = (fields, check) => Object.freeze({ kind: 'record', fields: Object.freeze(fields), check: check || null });
+  const req = (node) => Object.freeze({ required: true, node });
+  const opt = (node) => Object.freeze({ required: false, node });
+
+  // view.areas[]: the lane boundary, extent, trees and moisture cells the map, minimap and lane strip draw.
+  const VIEW_AREA = record({
+    areaId: req(TEXT),
+    label: opt(TEXT),
+    polygon: req(list(record({ xm: req(NUMBER), zm: req(NUMBER) }))),
+    extent: req(record({ minXM: req(NUMBER), minZM: req(NUMBER), sideM: req(NUMBER) })),
+    trees: req(list(record({ treeId: req(TEXT) }))),
+    stand: req(record({})),
+    cropTreeIds: opt(list(TEXT)),
+    // buildCustomMoistureNodes reads the class and every coordinate of each 2.5 m cell.
+    moistureCells: opt(list(record({
+      moistureClass: req(TEXT), cellX: req(NUMBER), cellZ: req(NUMBER), xm: req(NUMBER), zm: req(NUMBER), sizeM: req(NUMBER),
+    }))),
+  });
+
+  const VIEW = record({
+    source: req(record({ ecologicalYear: req(NUMBER), annualRevision: req(NUMBER), workRevision: req(NUMBER) })),
+    areas: req(list(VIEW_AREA)),
+    pending: req(list(record({}))),
+    events: req(list(ANY)),
+    approved: opt(record({ orders: req(list(record({}))) })),
+    annualHistory: opt(list(record({ areas: opt(list(record({ naturalDeaths: opt(list(record({}))) }))) }))),
+  });
+
+  // scenes: one crown list per lane (store.sceneOf returns it; the renderer maps and sorts it).
+  const SCENES = dict(list(record({ treeId: req(TEXT) })));
+
+  // stage4.areas[].canopy.fallenDeadwood[]: every field buildDeadwoodNodes and the inspector read.
+  const DEADWOOD = record({
+    deadwoodId: req(TEXT),
+    treeId: req(TEXT),
+    u: req(NUMBER),
+    v: req(NUMBER),
+    cause: req(TEXT),
+    deathYear: req(NUMBER),
+    life: opt(record({ posture: req(TEXT), stage: req(TEXT), remainingVolumeM3: req(NUMBER) })),
+  });
+
+  const GROUND_CELL = record({
+    column: req(NUMBER),
+    row: req(NUMBER),
+    centreU: req(NUMBER),
+    centreV: req(NUMBER),
+    polygon: req(list(record({ u: req(NUMBER), v: req(NUMBER) }))),
+  });
+
+  // A compact ground row is ten cell values followed by (u, v) vertex pairs; expandCompactLanePayload turns it into a
+  // GROUND_CELL, so a shorter or odd row is refused here rather than expanded into a cell with missing coordinates.
+  const isGroundRow = (row) => row.length >= 10 && (row.length - 10) % 2 === 0;
+
+  // A present Stage 4 lane needs its canopy (the inspector and store.deadwoodOfTree read canopy.fallenDeadwood without a
+  // fallback) and its ground cells, either expanded or as the compact numeric rows the page expands itself.
+  const STAGE4_AREA = record({
+    areaId: req(TEXT),
+    canopy: req(record({ fallenDeadwood: req(list(DEADWOOD)) })),
+    trees: req(list(record({ treeId: req(TEXT) }))),
+    ground: opt(list(GROUND_CELL)),
+    groundCompact: opt(list(list(NUMBER))),
+    summary: opt(record({})),
+  }, (area) => {
+    if (area.ground == null && area.groundCompact == null) return 'has neither ground nor groundCompact cells';
+    if (area.groundCompact != null && !area.groundCompact.every(isGroundRow)) return 'has a compact ground row of the wrong length';
+    return null;
+  });
+
+  const STAGE4 = record({
+    areas: req(list(STAGE4_AREA)),
+    models: req(record({})),
+    pendingPrunes: req(list(record({}))),
+    approvedPrunes: req(list(record({}))),
+    pruneLog: req(list(record({}))),
+    // Year -> storm bearing in degrees (Core IReadOnlyDictionary<int, float>); the renderer indexes it by deathYear.
+    jayWindstorms: opt(record({
+      fallenStemBearings: req(dict(NUMBER)),
+      pendingSalvage: opt(list(record({}))),
+      approvedSalvage: opt(list(record({}))),
+    })),
+    deadwoodLifecycle: opt(record({
+      activeStages: req(list(TEXT)),
+      areas: req(list(record({ areaId: req(TEXT), summary: req(record({})) }))),
+      postureLabels: req(record({})),
+      stageLabels: req(record({})),
+    })),
+  });
+
+  const MOISTURE_SITE = record({
+    mode: req(TEXT),
+    zones: req(list(record({
+      moistureClass: req(TEXT), label: req(TEXT), minXM: req(NUMBER), maxXM: req(NUMBER), minZM: req(NUMBER), maxZM: req(NUMBER),
+    }))),
+  });
+  const SPECIES_SECTION = record({ site: req(MOISTURE_SITE), recruits: req(list(record({ areaId: req(TEXT) }))) });
+
+  const ECOLOGY = record({
+    areas: req(list(record({ areaId: req(TEXT) }))),
+    cellsCompact: req(list(list(NUMBER))),
+    models: opt(record({})),
+    approvedClear: opt(list(record({}))),
+    approvedPlanting: opt(list(record({}))),
+    pendingClear: opt(list(record({}))),
+    pendingPlanting: opt(list(record({}))),
+    planted: opt(list(record({}))),
+    shelters: opt(list(record({}))),
+    patches: opt(list(record({}))),
+    pruneStatusByTreeId: opt(dict(record({}))),
+    speciesByTreeId: opt(dict(TEXT)),
+    scotsPine: opt(SPECIES_SECTION),
+    birchAlder: opt(SPECIES_SECTION),
+  });
+
+  // Every loaded lane must have its crown list when scenes are sent: an absent entry would silently draw an empty lane.
+  function scenesCoverLoadedLanes(frame) {
+    if (frame.scenes == null) return null;
+    const missing = frame.view.areas.find((area) => !Array.isArray(frame.scenes[area.areaId]));
+    return missing ? 'scenes has no crown list for lane ' + missing.areaId : null;
   }
 
-  // One Stage 4 lane: optional ground cells (each with a polygon), canopy deadwood list and summary.
-  function requireStage4Area(area) {
-    if (!isRecord(area)) unreadableLaneData('malformed Stage 4 areas');
-    const what = 'Stage 4 lane ' + area.areaId;
-    if (area.ground != null && !isListOf(area.ground, (cell) => isRecord(cell) && Array.isArray(cell.polygon))) {
-      unreadableLaneData(what + ' has malformed ground cells');
-    }
-    if (area.groundCompact != null && !isListOf(area.groundCompact, (row) => isListOf(row, isNumber))) {
-      unreadableLaneData(what + ' has malformed compact ground cells');
-    }
-    if (area.canopy != null) {
-      if (!isRecord(area.canopy)) unreadableLaneData(what + ' has a malformed canopy');
-      const deadwood = area.canopy.fallenDeadwood;
-      if (deadwood != null && !isListOf(deadwood, isRecord)) unreadableLaneData(what + ' has malformed deadwood');
-    }
-    if (area.summary != null && !isRecord(area.summary)) unreadableLaneData(what + ' has a malformed summary');
-  }
+  export const LANE_FRAME_SCHEMA = record({
+    view: req(VIEW),
+    scenes: opt(SCENES),
+    stage4: opt(STAGE4),
+    ecology: opt(ECOLOGY),
+  }, scenesCoverLoadedLanes);
 
-  // The decoded lane frame the UI reads before it publishes anything: a view with a source and an areas list of lanes,
-  // and optional scenes, Stage 4 and ecology objects of the right kind.
-  function requireLaneFrame(payload) {
-    const view = payload && payload.view;
-    if (!isRecord(view)) unreadableLaneData('missing view');
-    if (!isRecord(view.source)) unreadableLaneData('missing view source');
-    if (!Array.isArray(view.areas)) unreadableLaneData('malformed view areas');
-    view.areas.forEach(requireViewArea);
-    if (payload.scenes != null && !isRecord(payload.scenes)) unreadableLaneData('malformed scenes');
-    if (payload.ecology != null && !isRecord(payload.ecology)) unreadableLaneData('malformed ecology');
-    if (payload.stage4 != null) {
-      if (!isRecord(payload.stage4)) unreadableLaneData('malformed Stage 4 data');
-      const areas = payload.stage4.areas;
-      if (areas !== undefined) {
-        if (!Array.isArray(areas)) unreadableLaneData('malformed Stage 4 areas');
-        areas.forEach(requireStage4Area);
+  // Walks one value against one schema node and throws an ordinary read failure at the first mismatch. The path names
+  // the member ("[]" for any list item) so the failure explains itself without building a path for every element.
+  function checkNode(value, node, path) {
+    switch (node.kind) {
+      case 'any':
+        return;
+      case 'string':
+        if (typeof value !== 'string') unreadableLaneData(path + ' is not text');
+        return;
+      case 'number':
+        if (!isNumber(value)) unreadableLaneData(path + ' is not a finite number');
+        return;
+      case 'list': {
+        if (!Array.isArray(value)) unreadableLaneData(path + ' is not a list');
+        const itemPath = path + '[]';
+        for (const item of value) checkNode(item, node.item, itemPath);
+        return;
       }
+      case 'dict': {
+        if (!isRecord(value)) unreadableLaneData(path + ' is not a keyed record');
+        const valuePath = path + '{}';
+        for (const key of Object.keys(value)) checkNode(value[key], node.value, valuePath);
+        return;
+      }
+      case 'record': {
+        if (!isRecord(value)) unreadableLaneData(path + ' is not a record');
+        for (const name of Object.keys(node.fields)) {
+          const field = node.fields[name];
+          const member = value[name];
+          if (member === undefined || member === null) {
+            if (field.required) unreadableLaneData(path + '.' + name + ' is missing');
+            continue;
+          }
+          checkNode(member, field.node, path + '.' + name);
+        }
+        const problem = node.check ? node.check(value) : null;
+        if (problem) unreadableLaneData(path + ' ' + problem);
+        return;
+      }
+      default:
+        throw new Error('unknown schema node kind ' + node.kind);
     }
+  }
+
+  // Checks a whole decoded frame (an object with view and optional scenes, stage4 and ecology) against the schema.
+  export function requireLaneFrame(frame) {
+    checkNode(frame, LANE_FRAME_SCHEMA, 'frame');
   }
 
   export function expandCompactLanePayload(payload) {
@@ -252,11 +383,14 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
       for (const member of ['view', 'scenes', 'stage4', 'ecology']) {
         if (payload[member]) decoded[member] = expandColumnTables(payload[member], strings, budget);
       }
-      requireLaneFrame({ ...payload, ...decoded });
       // Only a fully decoded and checked frame replaces the compact members.
+      requireLaneFrame({ ...payload, ...decoded });
       Object.assign(payload, decoded);
       delete payload.$strings;
       payload.tablesCompacted = false;
+    } else {
+      // A plain frame (never compacted) is checked against the same schema.
+      requireLaneFrame(payload);
     }
     if (payload.stage4 && Array.isArray(payload.stage4.areas)) {
       for (const area of payload.stage4.areas) {
@@ -376,7 +510,6 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
         // Malformed or unsupported lane data is an ordinary read failure: nothing has been published yet.
         try {
           expandCompactLanePayload(lanesPayload);
-          requireLaneFrame(lanesPayload);
         } catch (err) {
           return { kind: 'transport', detail: String((err && err.message) || err), unreadableLaneData: true };
         }
@@ -391,10 +524,9 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
   export function applyComposedStandFrame(overview, lanesPayload, keepOverlap, preferredAreaId) {
     if (!overview || !overview.fence || !lanesPayload || !lanesPayload.fence || !lanesPayload.view) return false;
     if (JSON.stringify(overview.fence) !== JSON.stringify(lanesPayload.fence)) return false;
-    // Check the whole frame before touching any state; a malformed frame keeps the last good one intact.
+    // Check the whole frame against the schema before touching any state; a malformed frame keeps the last good one intact.
     try {
       expandCompactLanePayload(lanesPayload);
-      requireLaneFrame(lanesPayload);
     } catch {
       return false;
     }
@@ -421,7 +553,8 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
       experimentBadge: overview.experimentBadge || state.experimentBadge,
       recipe: 'recipe' in lanesPayload ? lanesPayload.recipe : overview.recipe,
     };
-    applyPayload(composed, keepOverlap);
+    // The composed frame reuses the lane members checked above, so it is published without a second check.
+    publishPayload(composed, keepOverlap);
     return true;
   }
 
@@ -452,8 +585,27 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
     ]);
   }
 
+  // The ordinary read-failure alert (also shown by Re-read): the last good view stays on screen.
+  export function showReadFailure() {
+    if (state.lock) showLockAlert('The re-read got no answer from the local session process. Try again.');
+    else showAlert([el('p', { class: 'alert-title' }, 'The local session process did not answer the read.'), rereadButton()]);
+  }
+
+  // Checks a whole frame from a direct (non lane-filtered) response against the schema and publishes it only when it
+  // passes. A malformed frame publishes nothing, shows the ordinary read-failure alert and returns false.
   export function applyPayload(payload, keepOverlap) {
-    expandCompactLanePayload(payload);
+    try {
+      expandCompactLanePayload(payload);
+    } catch {
+      showReadFailure();
+      return false;
+    }
+    publishPayload(payload, keepOverlap);
+    return true;
+  }
+
+  // Publishes a frame that has already passed the schema check.
+  function publishPayload(payload, keepOverlap) {
     const prevTreeTag = state.view ? (state.view.sessionId + ':' + state.view.source.annualRevision + ':' + state.view.source.workRevision) : null;
     state.view = payload.view;
     state.scenes = payload.scenes || {};
@@ -529,16 +681,17 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
             }
             return;
           }
-        } else {
-          applyPayload(outcome.payload, false);
+        } else if (!applyPayload(outcome.payload, false)) {
+          // The command was answered but its view could not be read: the read-failure alert is already shown.
+          return;
         }
         postAction = 'ok';
       } else if (outcome.kind === 'refused') {
         const useLaneReads = isMultiLaneStand() || (outcome.payload.view && outcome.payload.view.areas && outcome.payload.view.areas.length >= 3);
         if (useLaneReads) {
           await refreshMultiStandFrame(state.areaId, state.singleLaneMode, what);
-        } else {
-          applyPayload(outcome.payload, false);
+        } else if (!applyPayload(outcome.payload, false)) {
+          return;
         }
         postAction = 'refused';
       }
