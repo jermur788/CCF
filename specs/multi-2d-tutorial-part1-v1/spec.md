@@ -292,7 +292,8 @@ Each requirement is testable. The acceptance check ids map to `checklists/requir
   - **Accept:** the Edge group 1 fail-closed probe imports `checks.js` in the page and confirms that an unknown id, a malformed spec and missing engine data each return `false` without throwing. Nothing test-only is shipped. A code review confirms no `fetch` or `call(` and no state writes in `checks.js`.
 - **TUT-P1-R05 — Zero browser math.** §5.1.4 holds for all new and changed JavaScript. **Accept:** reviewer inspection of the diff, with evidence that every threshold reads a C# summary field. A grep for arithmetic on engine stand fields in tutorial modules finds none.
 - **TUT-P1-R06 — Browser-local persistence.**
-  - Key `ccf.multi.tutorial.v1` holds one JSON object: `{schemaVersion: 1, opening: null|'guided'|'controls'|'none', lessons: {<lessonId>: {completedStepIds: [], completed: bool, activeStepId, baselines: {}, thenSnapshot}}, simplifyOverride: bool}`.
+  - Key `ccf.multi.tutorial.v1` holds one JSON object: `{schemaVersion: 1, opening: null|'guided'|'controls'|'none', activeLessonId: null|<lessonId>, lessons: {<lessonId>: {completedStepIds: [], completed: bool, activeStepId, baselines: {}, thenSnapshot}}, simplifyOverride: bool}`.
+    - *Accepted addition (review F9, repair 2026-11-30):* `activeLessonId` records which lesson is running, so a reload resumes it and Pause clears it. It is optional on read (absent means `null`), must be `null` or a string, and an invalid value makes the stored object corrupt (empty tutorial, R06 storage rules). It never affects completion history.
   - Completion is **one-way historical**. Once recorded, a step or lesson stays complete even if the engine state later reverts (for example a Crop Tree is unmarked or a save is loaded).
   - **Reset Tutorial Progress** (with an in-pane confirm) deletes only this key.
   - No lesson is locked behind another. Any available lesson can be started from the menu at any time.

@@ -56,10 +56,10 @@ function pendingFellPresent(snapshot) {
   return Boolean(view) && Array.isArray(view.pending) && view.pending.length > 0;
 }
 
-// U-09: the engine has produced a contractor quote for the plan (or Money is off, so there is no quote to read).
+// U-09: the engine has produced a contractor quote for the plan. With Money Off there is no quote to read, so the check
+// fails closed (R04) like any other missing engine data.
 function quoteShown(snapshot) {
-  if (!snapshot) return false;
-  if (snapshot.economyEnabled === false) return true;
+  if (!snapshot || snapshot.economyEnabled !== true) return false;
   const economy = snapshot.economy;
   return Boolean(economy) && (Boolean(economy.activeQuote) || economy.approvedQuoteFrozen === true);
 }

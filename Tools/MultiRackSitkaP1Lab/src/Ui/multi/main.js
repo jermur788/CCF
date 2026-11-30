@@ -697,12 +697,13 @@ import { approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVA
   // Escape precedence (topmost layer first):
   // 1) open native <dialog open> closes itself;
   // 2) open shared explanation popover (#explain-popover) dismisses first;
-  // 3) expanded full-legend popover collapses to compact contextual legend;
-  // 4) open on-demand History drawer closes WITHOUT clearing drafts, selection, lens, map mode or overlay;
-  // 5) non-empty search box clears itself;
-  // 6) Plant / Spot Clear / Inspect Cell mode exits to Select Tree WITHOUT clearing draft Fell ticks or overlay;
-  // 7) PJ sapling inspection closes back to adult tree inspector WITHOUT clearing draft Fell ticks;
-  // 8) adult tree selection closes. Work Plan is NEVER mutated by Escape.
+  // 3) a tutorial spotlight hides (TUT-P1-R14); the step, tutorial progress and pane are unchanged;
+  // 4) expanded full-legend popover collapses to compact contextual legend;
+  // 5) open on-demand History drawer closes WITHOUT clearing drafts, selection, lens, map mode or overlay;
+  // 6) non-empty search box clears itself;
+  // 7) Plant / Spot Clear / Inspect Cell mode exits to Select Tree WITHOUT clearing draft Fell ticks or overlay;
+  // 8) PJ sapling inspection closes back to adult tree inspector WITHOUT clearing draft Fell ticks;
+  // 9) adult tree selection closes. Work Plan is NEVER mutated by Escape.
   // Safe hotkeys (1-5, [, ], H, W, M, ?) are strictly ignored in text-entry/input/select/textarea/contenteditable contexts
   // and whenever a modal dialog is open; zero unguarded shortcuts exist for Approve, Execute, or session reset.
   function onKeyDown(event) {

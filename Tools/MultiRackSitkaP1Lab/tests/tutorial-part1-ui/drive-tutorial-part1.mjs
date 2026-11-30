@@ -574,6 +574,12 @@ async function group2(cdp, audit) {
   await waitFor(cdp, `document.querySelectorAll('#lane-borders [data-lane-border]').length >= 2`, 'multi-lane map', 30000);
   const multi = await evaluate(cdp, `({ ticks: document.querySelectorAll('#ruler line').length, labels: [...document.querySelectorAll('#ruler text')].map((t) => t.textContent) })`);
   check(multi.ticks > 0 && multi.labels.length > 0, 'R15 ruler present on a 5-rack preset (multi-lane renderer)', multi);
+  // Known gap (review F5, recorded in the handoff): in the multi-lane renderer the rack pills fill the north label row, so
+  // drawRuler suppresses every north (x) label. Logged as evidence only; not an assertion.
+  const northAxis = await evaluate(cdp, `({ xTicks: document.querySelectorAll('#ruler line[data-ruler-axis="x"]').length,
+    xLabels: [...document.querySelectorAll('#ruler [data-ruler-label="x"]')].map((t) => t.textContent),
+    zLabels: [...document.querySelectorAll('#ruler [data-ruler-label="z"]')].map((t) => t.textContent) })`);
+  log('R15 KNOWN GAP F5 multi-lane ruler ' + JSON.stringify(northAxis));
   await shot(cdp, 'group2-multilane');
   audit.collect();
   check(audit.consoleIssues.length === 0 && audit.badNetwork.length === 0, 'no console errors or failed requests', [audit.consoleIssues, audit.badNetwork]);
