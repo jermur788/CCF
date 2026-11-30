@@ -288,3 +288,144 @@ The path nearest the fence is `MultiAreaContinuation.RestoreFromV3`, which is sa
 2. Whether to add a custom-woodland payload case to G5 (not added here; the existing G5 checks and fixtures are unchanged).
 
 **State: NOT independently reviewed; NOT integrated; NOT merged.** Next step: a fresh independent re-review of the repaired HEAD, then the single integrator.
+
+## Repair Cycle 2 — 2026-11-30
+
+Scope: the three blocking findings (A, B, C) from the Repair Cycle 1 delta review, `SOL-DELTA-REVIEW-PART2-REPAIR1-20261130.md` on `review/multi-2d-custom-woodland-builder-ui-v3-v1` @ `fc0bf6ee`, decision NEEDS CHANGES on `6e2b09bb`. No other change was made. Base for comparison is still `origin/integration/2d-sim` = `523e2e59`; `origin/main` = `bdeb6a32` and the review branch were not touched. The repair worker did not merge, rebase, force-push or start a review.
+
+**State: NOT independently reviewed; NOT integrated; NOT merged.**
+
+### Commits (on `6e2b09bb`)
+
+| SHA | Content |
+|---|---|
+| `ca3485ad9df5bc6e1df86a0a3d7302ffee71594f` | Finding B: stand-origin check for custom lanes, and Core.Tests CWB-R2-01..04 |
+| `9c23b5a829dcf1d3b3e46191d6db846d69d6dcc4` | Finding A: Phase1.Save.Tests CWB-R2-S1..S3 (tests only; restore behaviour unchanged) |
+| `e78e68f9fd420f6444bde61128ed61f156a4a629` | Finding C: whole-frame validation in `multi/api.js`, and the Node test `compact-frame.test.mjs` |
+| next commit on the branch | This Repair Cycle 2 section only |
+
+### Finding A — prior None, Low and Heavy custom saves
+
+**Manager ruling (authoritative, recorded as given):** This feature branch has never been merged to `integration/2d-sim` or shipped to players. The accepted policy is therefore fail-closed refusal with `SaveOptionsMismatch` for **all three** pre-fix custom-builder presets whose saved pressure disagrees with the recipe: **None, Low and Heavy**. Pre-feature Version 2 saves and non-custom Version 3 saves must keep loading with 100 % compatibility and zero silent migration. The current fail-closed restore behaviour is kept.
+
+The Repair Cycle 1 handoff named only Heavy. That was incomplete. The prior feature SHA `79e5ff66` ran and saved every custom woodland at the default 0.2 (`3e4ccccd`), whatever its deer preset was. After Repair Cycle 1, restore rebuilds the session at the recipe's preset, so a prior save is refused whenever 0.2 differs from that preset:
+
+| Prior (`79e5ff66`) custom save | Recipe preset now | Load result |
+|---|---|---|
+| None | 0.0 (`00000000`) | refused, `SaveOptionsMismatch`; slot bytes unchanged |
+| Low | 0.1 (`3dcccccd`) | refused, `SaveOptionsMismatch`; slot bytes unchanged |
+| Standard | 0.2 (`3e4ccccd`) | loads cleanly at 0.2, no migration |
+| Heavy | 0.4 (`3ecccccd`) | refused, `SaveOptionsMismatch`; slot bytes unchanged |
+
+No code changed for this finding. New tests pin the policy:
+- **CWB-R2-S1** reproduces a `79e5ff66` save: a custom session runs one year at the default 0.2 and is then saved. The test confirms the saved pressure is `3e4ccccd`, commits it to a slot, loads it through a new slot store and asserts `SaveOptionsMismatch` for None, Low and Heavy. Every slot file stays byte-identical.
+- **CWB-R2-S2** shows a prior Standard save loads at Year 1, runs at 0.2 and leaves its slot unchanged.
+- **CWB-R2-S3** saves new None, Low, Standard and Heavy woodlands after one year and loads them through a fresh slot store. The saved and live pressure is the preset's value, polygons and trees are identical, the custom-lane marker survives, and a re-save records the same value.
+
+Version 2 golden, prior-V3 and non-custom V3 save tests still pass unchanged. `src/Core/Phase1/**` and `src/Core/Saves/**` are untouched.
+
+### Finding B — a custom lane can no longer fail open into the legacy path
+
+The stand origin is checked at the boundary that knows it. `MultiAreaContinuation` stores `customLanes = definition.AllowSimplePolygons`, which only the custom generator sets. It passes the origin to every canopy and Stage 5 containment consumer:
+- `CanopyArea.CustomLane` (new init property) — set by `ReadCanopyLight`, and by the `ModelLight` helpers in `Stage5Annual` and `Phase2Annual`, which `WindstormStep` also uses;
+- `Stage5AreaInput.CustomLane` (new init property) — set in `Stage5Inputs`;
+- an explicit `customLane` argument to `Stage5Promotion.Place`, to a new `Stage5Promotion.StrictlyInside(polygon, x, z, customLane, areaId)` overload (used by `ScotsPineLive`, `BirchAlderLive` and `Phase2Planting.RequireValidBatch`), and to `MultiAreaUiReadouts.GroundOf`.
+
+One helper, `SimpleLanePolygon.ForOrigin`, applies the rule:
+
+| Origin known to the caller | Marker present | Marker absent |
+|---|---|---|
+| custom (`true`) | exact simple-polygon containment | **refused, `PolygonInvalid`** ("lost its simple-lane marker") |
+| legacy (`false`) | marker dropped; exact base `523e2e59` half-plane / strictly-convex rules | exact base rules |
+| unknown (`null`; direct callers and existing tests) | marker decides, as in Repair Cycle 1 | marker decides |
+
+`CanopyLightEvaluator.Evaluate` and `LightFields` apply it before any validation. When no area carries an origin, the input list is returned untouched, and a legacy plain array is never copied. Legacy containment bodies are unchanged.
+
+New Core.Tests:
+- **CWB-R2-01:** an unmarked convex custom lane is refused with `PolygonInvalid` by `Evaluate`, `LightFields`, `Stage5Promotion.StrictlyInside` and `Place`. With the marker it is evaluated normally.
+- **CWB-R2-02:** an unmarked concave L custom lane is refused by the same four entry points. The test first records the reviewer's probe: the origin-blind bare predicate does read the L arm as outside. The marked L keeps arm inside and notch and inner edge outside.
+- **CWB-R2-03:** a legacy origin accepts `(1e-12 m, 10 m)` in the 30 m CCW rectangle, with or without a marker, and excludes the edge and `-1e-12`. A marked concave L under a legacy origin is still refused by the strictly convex validation.
+- **CWB-R2-04:** a live legacy preset session records origin `false`, and a live custom session records `true`. All of the custom session's live lane markers are then stripped in place. `ReadCanopyLight` and `Advance` both refuse with `PolygonInvalid`, and the woodland stays at Year 0.
+
+Existing CWB-R1-03 (legacy rectangle, marked L) and the Heavy 0.4 tests pass unchanged.
+
+### Finding C — malformed compact tables no longer mutate UI state
+
+`multi/api.js` changes:
+- Every column table is validated in full before anything is published. That covers `$t === 1` (any other version is unsupported), column names, row count, `$data` length, string-column indexes, `$keys`, run descriptors and lengths (even list, integer counts ≥ 1, no overflow), one value per row, and string-index range.
+- The decoder now builds a copy instead of rewriting arrays in place, so a failure part-way leaves nothing half-decoded.
+- After decoding, `requireLaneFrame` checks the frame shape: view object, `view.source`, an `areas` array of lanes with string `areaId`, and object `scenes` / `ecology` / `stage4` (with an `areas` array).
+- `fetchMultiStandCFence` turns any decode or shape failure into the ordinary `{ kind: 'transport' }` read failure, with detail `Unreadable lane data: …`. Existing callers already show their normal "read failed / Re-read" alert for that outcome.
+- `applyComposedStandFrame` validates before it sets `state.standOverview` and returns `false` on a bad frame.
+- No forestry, geometry or numeric calculation was added. The browser still only reshapes server-authored columns, runs and strings. No new UI file, export, package or dependency was added.
+
+**Test:** `tests/custom-woodland-ui/compact-frame.test.mjs`. It imports the real `api.js` and `store.js` under plain Linux node with no packages, stubbing only `fetch` and the few DOM handles. It drives the real `refreshMultiStandFrame` and `applyComposedStandFrame`:
+- **C0:** a valid compact frame publishes.
+- **C1:** an invalid run descriptor.
+- **C2:** an unknown table version.
+- **C3:** run overflow, odd run list, zero-length run, string index out of range, short column, missing string table and nested unknown version.
+- **C4:** decoding is idempotent.
+
+For C1–C3, each case first loads a good frame. It then asserts:
+- an ordinary `transport` failure is reported and no exception escapes;
+- `state.standOverview`, `view`, `scenes`, `stage4` and `ecology` are the same objects as before, and the whole last good frame is byte-identical;
+- the composer refuses the same frame.
+
+**Mutation control:** the same test run against the pre-fix `api.js` from `6e2b09bb` fails C1, C2 and C3 with the reviewer's `TypeError`s (evidence `mutation-c.log`).
+
+### Payload (unchanged server; decoder re-checked)
+
+The server compaction code was not changed. Measured again in the real page (120 × 120 m, 5 lanes, Heavy, 2,083 stems/ha; 3,000 living trees and 2,304 cells at Year 0, 2,745 living at Year 1). Every read was HTTP 200, soft target 524,288, hard ceiling 4,194,304:
+
+| Lanes | Max Year 0 | Max Year 1 |
+|---|---|---|
+| 1 (plain) | 429,598 | 465,288 |
+| 2 (tables) | 266,135 | 304,270 |
+| 3 (tables) | 396,755 | 449,430 |
+
+All 24 reads were decoded by the page's own new `api.js`. Their trees, moisture cells and polygons are identical to the whole uncompacted view. The byte counts match Repair Cycle 1 and the delta review exactly.
+
+### Builds and tests
+
+| Check | Result |
+|---|---|
+| Clean builds (`--no-incremental`, SDK 8.0.133): src/Core, src/Ui, tests/Core.Tests, tests/Phase1.Save.Tests, tests/Core/CustomWoodlandBuilder | 5 × **0 warnings / 0 errors** |
+| tests/Core.Tests | **367/367** passed (was 363; +CWB-R2-01..04) |
+| G3 frozen anchors (the gate's own G3 script, extracted verbatim, on this Core.Tests log; P0 DLL sha256 `9a99f781…4b3`) | **9/9 verified, exact, 0 drift** |
+| tests/Phase1.Save.Tests | **104/104** (was 101; +CWB-R2-S1..S3) on the first WIP run and on two reruns at HEAD `e78e68f9`. One intermediate run was 103/104 because `NB1c` (slot-generation numbering, `expected 1, got 3`) failed. That is a known intermittent test in untouched `src/Core/Phase1` slot code, and it passed in the other three runs |
+| Part 1 CustomWoodlandBuilder console | **46/46**, digest `86db0555aaf41405995b4213ecb3cbcadd9c0bab8fa36ac58bc37412dce8cbf5` unchanged |
+| `compact-frame.test.mjs` (Linux node v26.13.1) | **5/5** checks pass; the pre-fix `api.js` fails 3/5 |
+| Targeted browser, 1920 × 1080 (headless Edge on Windows driven by Linux node through the archived out-of-repo CDP relay; not Linux Chromium) | **60/60 PASS**: D020; committed `drive-custom.mjs` `full` 14/14 and `restart-load` 4/4; max-size driver 41/41 |
+
+The max-size driver also included two **in-page negative controls**. A real compact lane reply was corrupted with an invalid run descriptor and, separately, an unknown table version, then handed to the live page's composer. Each returned `false` and threw nothing, and the live state objects and bytes were unchanged. The max-size run had **0 unexpected console errors / exceptions**. Expected HTTP 409 builder-preview responses were counted separately: there were 0. All three servers used ephemeral ports (none of 33767 / 43649 / 46593) and stopped on SIGINT.
+
+Durable evidence: `/home/jer/.ccf-orch/evidence/custom-woodland-part2-repair2-20261130/` (`verify-all.log`, `build-*.log`, `g2-core-tests.log`, `g2-save-tests*.log`, `g3.log`, `g3-anchors.json`, `part1.log`, `compact-frame.log`, `mutation-c.log`, `browser/`, `tools/`).
+
+### Fence
+
+Touched paths, all under `Tools/MultiRackSitkaP1Lab/` except this handoff:
+- `src/Core/CanopyLightEvaluator.cs`
+- `src/Core/MultiArea/{BirchAlder/BirchAlderLive, MultiAreaContinuation, MultiAreaUiReadout, Phase2Annual, Phase2Planting, ScotsPine/ScotsPineLive, SimpleLanePolygon, Stage5Annual, Stage5Promotion}.cs`
+- `src/Ui/multi/api.js`
+- `tests/Core.Tests/{Program, CustomWoodlandRepair2Tests (new)}.cs`
+- `tests/Phase1.Save.Tests/{Program, CustomWoodlandRepair2SaveTests (new)}.cs`
+- `tests/custom-woodland-ui/compact-frame.test.mjs` (new)
+- this handoff
+
+Not touched:
+- `Assets/**`, `Packages/**`, `ProjectSettings/**`
+- `src/Core/Phase1/**`, `src/Core/Saves/**`, `src/Ui/wwwroot/**`, any C# under `src/Ui`
+- `Docs/Project/**`, `2D_Simulator_Strategic_Roadmap.md`, `.vscode/settings.json`
+- `build/2d-gate*`, frozen baselines and protected stands
+- existing test expectations
+- packages, npm and LFS
+
+### Not verified
+
+- `build/2d-gate.sh` (full or `--headless-only`), `selftest.sh`, G4/G5/G7, gate tier B, 1280 × 720 and all Unity checks were not run, as the brief directed. G3 was checked only through the extracted G3 script. The pre-existing 1280 × 720 top action bar overflow was not touched.
+- The S0c `module-graph.mjs` / `js-reconstruct.mjs` gate checks were not re-run. `api.js` gained no import or export.
+- Prior-SHA saves in CWB-R2-S1/S2 are reproduced in-process by running the current custom session at the `79e5ff66` default options. They are not bytes written by a `79e5ff66` build. The delta review's real prior-build slots showed the same outcomes.
+- The origin check covers the consumers listed above. A future caller that builds a `CanopyArea` or `Stage5AreaInput` without setting the origin gets the marker-decides behaviour, as before.
+- The browser's malformed-frame checks run in Node and through the page's composer. The full `refreshMultiStandFrame` UI alert path with a corrupted network reply was exercised only in Node with a stubbed `fetch`.
+
+**State: NOT independently reviewed; NOT integrated; NOT merged.** Next step: a fresh independent delta re-review of the Repair Cycle 2 HEAD, then the single integrator.
