@@ -1,7 +1,7 @@
 # Multi-2D Functional Angled 2.5D Stand View Specification (First Playable Slice)
 
 - **Spec ID:** SPEC-multi-2d-functional-25d-v1-V1
-- **Status:** APPROVED
+- **Status:** VERIFYING
 - **Owner:** Product Owner / T3 Coordinator (`5031c575-3b02-4356-acae-62af131f5a8b`)
 - **Created:** 2026-12-01
 - **Last updated:** 2026-12-01
@@ -71,7 +71,7 @@ The overhead inline SVG map provides a clear planimetric view of crowns and rack
 - **FR-8 (Authoritative Procedural Tree Geometry & Silvicultural Markers):**
   - Living trunks: tapered cylinders scaled to `dbhCm` and trunk height.
   - Living crowns: conifer cones (`sitka-spruce`, `scots-pine`) and broadleaf ellipsoids (`sessile-oak`, `beech`, `downy-birch`, `common-alder`) scaled strictly from `radiusM`, `heightM`, and `crownBaseM` (or documented species ratio when absent), tinted to the 2D dark-woodland species palette.
-  - Standing deadwood (snags), cut stumps (`Felled`), and fallen logs (`deadwoodLogs` flat on the ground surface).
+  - Standing deadwood (snags), cut stumps (`Felled`), and fallen logs (`deadwoodLogs` flat on the ground surface, matching the 2D SVG `renderer-svg.js` orientation convention: `yaw = ((windBearing - 90) * π / 180)` when `windBearing` is finite so the east-aligned log points along the compass bearing in CCF's 1:1 `X=East, Z=North` frame, and `yaw = 0` east-west default with zero ID-hashing when `windBearing` is not finite).
   - Unmistakable 3D ground markers: selected-tree ring, retained Crop Tree double gold ring, Pending dashed/amber ring, and Approved solid pale-blue ring.
   - Zero decorative simulation RNG; never invent stem quality, taper defects, or branching not in engine data.
   - All WebGL geometries and materials MUST be disposed cleanly on scene update and `destroy()`.
@@ -83,7 +83,7 @@ The overhead inline SVG map provides a clear planimetric view of crowns and rack
 - **Accepted product intent:** Owner-approved 2026-12-01 dispatch (`5031c575-3b02-4356-acae-62af131f5a8b`), `Docs/Project/decision-log.md` (D-020, D-063), `Docs/Project/current-milestone.md`, `Docs/Project/game-brief.md`.
 - **Implementation facts:** Inspected worktree at base `468079ddfcac2b69c1db000d5dcf739bfdf11fae` (`origin/integration/2d-sim`), context commit `cbf3a6185754a33f4a75b96f8fe775d0041b72a1`.
 - **Supporting evidence:** `specs/multi-2d-renderer-seam-v1/spec.md`, `Tools/MultiRackSitkaP1Lab/build/2d-gate/module-graph.mjs`, `Tools/MultiRackSitkaP1Lab/src/Ui/MultiRoutes.cs`, `Tools/MultiRackSitkaP1Lab/src/Ui/PlayerApi.cs`.
-- **Spec authority:** `APPROVED` per owner-approved 2026-12-01 dispatch; governs this First Playable Slice subordinate to the project authority hierarchy.
+- **Spec authority:** Owner-approved 2026-12-01 dispatch; currently `VERIFYING` under independent review; governs this First Playable Slice subordinate to the project authority hierarchy.
 
 ## Evidence classification
 

@@ -16,17 +16,26 @@ EXTERNAL EVIDENCE ARCHIVE: /home/jer/Development/CCF-Multi-2D-ThreeJs25D-Evidenc
 
 ## WHAT CHANGED
 
-- Authored and committed approved specification artifacts (`SPEC-multi-2d-functional-25d-v1-V1`, status `APPROVED` -> `VERIFYING`) under `specs/multi-2d-functional-25d-v1/{spec.md,plan.md,tasks.md,checklists/requirements.md}` before any code edits.
+- Authored and committed specification artifacts (`SPEC-multi-2d-functional-25d-v1-V1`, status reconciled to `VERIFYING` across all four files while under independent review) under `specs/multi-2d-functional-25d-v1/{spec.md,plan.md,tasks.md,checklists/requirements.md}` before any code edits.
 - Vendored Three.js `0.180.0` (MIT) ES-module runtime (`three.core.min.js`, `three.module.min.js`) and `OrbitControls.js` (single-line relative import specifier patch `'three'` -> `'./three.module.min.js'` for importmap-free strict-CSP serving) with `LICENSE.txt` and `provenance.json` (version, license, byte sizes, SHA-256 hashes) under `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/vendor/`. Zero CDN, zero npm build step, zero outbound network.
-- Added isolated 2.5D procedural geometry builder (`map/view25d/geometry.js`) and 9-method `MapRenderer` adapter (`map/view25d/adapter.js`) implementing `mount`, `render`, `setSelection`, `focusArea`, `destroy`, `hitTestClientPoint`, `setCamera`, `getCameraState`, and `setLegendExpanded` with zero `store.js` / `api.js` imports and zero forestry/economy math:
+- Added isolated 2.5D procedural geometry builder (`map/view25d/geometry.js`) and 9-method `MapRenderer` adapter (`map/view25d/adapter.js`) implementing `mount`, `render`, `setSelection`, `focusArea`, `destroy`, `hitTestClientPoint`, `setCamera`, `getCameraState`, and `setLegendExpanded` — plus an additive read-only `getDiagnostics()` helper outside the 9-method `MapRenderer` contract (used by verification telemetry) — with zero `store.js` / `api.js` imports and zero forestry/economy math:
   - Angled orthographic management camera (`OrthographicCamera`, default 40° off vertical, 22° azimuth) preserving metric scale across racks, with `OrbitControls` orbit/rotate, ground-plane pan (`screenSpacePanning = false`), bounded zoom (`[0.45, 8.0]`), bounded polar angle (`0.08..0.44π`, never clips underground), and `focusArea` rack framing.
   - Exact 1:1 coordinate mapping (`xM -> X`, `zM -> Z`, `elevationOf(...) -> Y` up) onto a shared ground surface with rack dividers and 10 m metric grid reading authoritative `elevationM` (`0.0` default flat; verified with `CCF_TEST_SYNTHETIC_SLOPE`).
-  - Instanced procedural geometry (`THREE.InstancedMesh`) scaled strictly from authoritative engine dimensions (`dbhCm`, `heightM`, `crownBaseM` or documented species ratio, `radiusM`, `speciesId`, `lifeState`): tapered trunks, conifer cones (Sitka spruce, Scots pine), broadleaf ellipsoids (Sessile oak, European beech, Downy birch, Common alder) tinted to the 2D dark-woodland palette, standing deadwood snags, cut stumps with pale heartwood caps, fallen logs flat on the ground surface, planted saplings, and unmistakable 3D silvicultural markers (selected-tree white/sky-blue ring, retained Crop Tree double gold ring, Pending dashed amber ring, Approved solid pale-blue ring; paired ground + canopy-top rings + trunk collars so markers remain readable even in 98%-cover Sitka stands). Full WebGL geometry/material disposal on update and `destroy()`.
+  - Instanced procedural geometry (`THREE.InstancedMesh`) scaled from authoritative engine dimensions (`dbhCm`, `heightM`, `crownBaseM` or documented species ratio, `radiusM`, `speciesId`, `lifeState`): tapered trunks, conifer cones (Sitka spruce, Scots pine), broadleaf ellipsoids (Sessile oak, European beech, Downy birch, Common alder) tinted to the 2D dark-woodland palette, standing deadwood snags, cut stumps with pale heartwood caps, fallen logs flat on the ground surface (oriented via `fallenLogYawRad(windBearing)` to match `map/renderer-svg.js`'s `rotate(windBearing - 90)` convention, defaulting to `yaw = 0` east-west when `windBearing` is non-finite, with zero ID-hashing), planted saplings, and unmistakable 3D silvicultural markers (selected-tree white/sky-blue ring, retained Crop Tree double gold ring, Pending dashed amber ring, Approved solid pale-blue ring; paired ground + canopy-top rings + trunk collars so markers remain readable even in 98%-cover Sitka stands). Explicit WebGL geometry/material `dispose()` on scene update and `destroy()`.
   - 3D raycast picking for crowns/trunks (`select-tree`) and bare ground (`propose-ground-point`) with a `<= 5 px` drag-vs-click threshold so orbit/pan drags never select.
 - Added additive `MAP_INTENT_KINDS` (`SELECT_TREE`, `PROPOSE_GROUND_POINT`, `FOCUS_AREA`) in `map/contract.js` while keeping all 9 `MAP_RENDERER_METHODS` and all 4 existing SVG intent kinds unchanged.
-- Added minimal, conflict-hygienic hook-ups in `multi.html` (+6 lines), `multi.css` (+12/-1 lines appended at bottom), and `main.js` (+140/-2 lines): top-bar `[ 2D Map | 2.5D Stand ]` toggle, on-demand lazy `import('./map/view25d/adapter.js')` (zero WebGL/Three.js loaded on fresh 2D sessions), in-place renderer swap preserving selection/drafts/simulation state, and automatic WebGL2-unavailable fallback to overhead SVG with quiet inline notice (`#view25d-notice`).
-- Registered all 5 new `.js` modules in both `src/Ui/SitkaP1.Ui.csproj` (`SitkaP1.Ui.multi.map.view25d.*`) and `src/Ui/MultiRoutes.cs` (`MultiPageModules`), and extended `build/2d-gate/module-graph.mjs` to validate the bounded lazy-loaded `map/view25d/` subgraph and `map/view25d/vendor/` while keeping all forbidden dynamic-import tamper checks active.
-- Added real-Edge CDP verification suite under `Tools/MultiRackSitkaP1Lab/tests/view25d-slice/{drive-view25d-slice.mjs,run-view25d-slice-edge.sh}`.
+- Added minimal, conflict-hygienic hook-ups in `multi.html` (+6 lines), `multi.css` (+12/-1 lines appended at bottom; no BOM, no CR, no trailing LF matching trunk-gate convention), and `main.js` (+140/-2 lines): top-bar `[ 2D Map | 2.5D Stand ]` toggle, on-demand lazy `import('./map/view25d/adapter.js')` (zero WebGL/Three.js loaded on fresh 2D sessions), in-place renderer swap preserving selection/drafts/simulation state, and automatic WebGL2-unavailable fallback to overhead SVG with quiet inline notice (`#view25d-notice`).
+- Registered all 5 new `.js` modules in both `src/Ui/SitkaP1.Ui.csproj` (`SitkaP1.Ui.multi.map.view25d.*`) and `src/Ui/MultiRoutes.cs` (`MultiPageModules`), and extended `build/2d-gate/module-graph.mjs` to validate the bounded lazy-loaded `map/view25d/` subgraph and `map/view25d/vendor/` (including side-effect imports `import 'spec'`, bare/absolute/URL/data specifiers, vendor-containment, target existence, and route allow-list checks) while keeping all forbidden dynamic-import tamper checks active.
+- Added real-Edge CDP verification suite and deterministic fallen-log orientation unit test under `Tools/MultiRackSitkaP1Lab/tests/view25d-slice/{drive-view25d-slice.mjs,run-view25d-slice-edge.sh,test-log-orientation.mjs}`.
+
+### Presentation fallbacks (display-only, never simulation)
+
+All hard-coded fallbacks in `map/view25d/geometry.js` are strictly display-only presentation defaults used only when authoritative engine fields are absent (or for schematic 3D proportioning) — they never feed back into simulation, ecology, or save state:
+
+- Standing/felled tree fallbacks when engine fields are missing or non-positive: DBH `18 cm`, height `14 m`, crown radius `1.5 m`, species crown-base ratio `0.30–0.45 × H` (when `crownBaseM` is absent).
+- Standing snag height: `0.78 × H` (clamped `>= 1.8 m`).
+- Fallen log fallbacks & schematic proportions: log DBH `18 cm`, log height `10 m` (used only when `log.heightM` is absent; tree fallback height is `14 m`), log length `0.52 × H` (clamped `2.2–12.0 m`), log radius `0.48 × DBH` (clamped `>= 0.09 m`).
+- Planted sapling fallback when `heightM` is absent: `0.6 m`.
 
 ## FILES CHANGED
 
@@ -50,6 +59,7 @@ EXTERNAL EVIDENCE ARCHIVE: /home/jer/Development/CCF-Multi-2D-ThreeJs25D-Evidenc
 - `Tools/MultiRackSitkaP1Lab/build/2d-gate/module-graph.mjs` (modified — bounded lazy-load + vendor validation)
 - `Tools/MultiRackSitkaP1Lab/tests/view25d-slice/drive-view25d-slice.mjs` (new)
 - `Tools/MultiRackSitkaP1Lab/tests/view25d-slice/run-view25d-slice-edge.sh` (new)
+- `Tools/MultiRackSitkaP1Lab/tests/view25d-slice/test-log-orientation.mjs` (new)
 - `Docs/Handoffs/MultiRack-Simulation-20261201/view25d-slice/IMPLEMENTATION-HANDOFF.md` (new)
 
 ## SERIALIZED UNITY FILES TOUCHED
@@ -100,8 +110,8 @@ EXTERNAL EVIDENCE ARCHIVE: /home/jer/Development/CCF-Multi-2D-ThreeJs25D-Evidenc
   - Scenario 1 loop on 0.16 ha / 2-rack Sitka plot (256 living): orbit/pan/bounded zoom/rack focus, 3D raycast tree pick matching inspector (`MA-A-0127`, Sitka spruce, DBH 19.7 cm, Height 14.2 m), Crop Tree double gold ring, competitor (`MA-A-0120`) dashed amber Pending ring, Approve solid pale-blue ring, Execute cut stump (`stumps=1`), Advance 1 Year (`year=1`, `stumps=1`, `snags=7`, `logs=7`), switch back to 2D Map with identical state.
   - Ground-pick accuracy: flat `err=0.000 m, elev=0.000 m`; `CCF_TEST_SYNTHETIC_SLOPE` `xzErr=0.000 m, yErr=0.000 m` with bit-identical horizontal metrics.
   - WebGL2 fallback: clean fallback to 2D SVG with inline notice and preserved selection (`MA-A-001`).
-  - View-switch disposal: WebGL `memory.geometries` strictly constant `[15, 15, 15]` across 3 repeated 2D <-> 2.5D switches (zero leak).
-  - 0.64 ha / 1,344-tree (5-rack, 538 visible across active + neighbouring racks) telemetry:
+  - View-switch disposal: WebGL `memory.geometries` stayed constant (`[15, 15, 15]`) across 3 repeated 2D <-> 2.5D switches and scene rebuilds. Because each 2D -> 2.5D toggle creates a fresh `WebGLRenderer` instance after `destroy()`, this evidence establishes geometry-count stability alongside explicit `dispose()` code review (not object-identity reuse across toggles).
+  - 0.64 ha / 5-rack stand telemetry (the full stand contains **1,344 trees**, of which the 2.5D view rendered **538** across the active and neighbouring racks, matching the 2D multi-rack viewport contract; all browser runs used software WebGL via SwiftShader and no hardware-GPU profile was taken):
     - 1920×1080: render median `0.2 ms` (max `1.0 ms`), pick median `1.2 ms` (max `4.1 ms`), geometries `8`, draw calls `8`, triangles `28,808`.
     - 1280×720: render median `0.2 ms` (max `0.6 ms`), pick median `0.7 ms` (max `3.1 ms`), geometries `8`, draw calls `8`, triangles `28,808`.
 - External evidence artifacts:
@@ -126,8 +136,9 @@ EXTERNAL EVIDENCE ARCHIVE: /home/jer/Development/CCF-Multi-2D-ThreeJs25D-Evidenc
 
 - Analytical overlays (Light Guide, Undergrowth, Natural Seedlings, soil-moisture brush), high-poly 3D art, Custom Woodland polygon builder UI, and MapLibre 3D are explicitly out of scope for this First Playable Slice.
 - In 2.5D mode, `#rank-layer` 2D DOM competitor buttons are hidden (competitor selection and drafting continue cleanly in the side panel or via direct 3D tree picking).
-- Multi-rack stands of 5+ racks render the engine's focused rack plus its neighbouring racks (538 living stems of the 1,344 total stems on the 5-rack 0.64 ha stand), matching the 2D multi-lane viewport contract.
-- Automated Edge CDP tests ran under SwiftShader software WebGL2 (`--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`); hardware GPU interactive rendering is expected to be equal or faster but was not separately profiled here.
+- Multi-rack stands of 5+ racks contain 1,344 total stems on the 0.64 ha 5-rack stand, while the 2.5D view renders the engine's focused rack plus its neighbouring racks (538 stems visible), matching the 2D multi-lane viewport contract.
+- The adapter exposes an additive read-only `getDiagnostics()` helper on the returned renderer object outside the 9-method `MapRenderer` contract (used for telemetry and test diagnostics).
+- All automated Edge CDP browser runs used software WebGL (SwiftShader: `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`); no hardware-GPU profile was taken.
 
 ## UNRELATED WORK PRESERVED
 

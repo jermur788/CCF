@@ -207,11 +207,9 @@ for (const mod of modules) {
   if (isVendorModule(mod)) {
     if (/\bimport\s*\(/.test(stripped)) fail(`${mod}: dynamic import() is forbidden in vendor module`);
     const noComments = stripCommentsKeepStrings(text);
-    const vendorFromRe = /\b(?:import|export)\b[^;'"`]*?\bfrom\s*['"]([^'"]+)['"]/g;
     const seen = new Set();
-    for (const m of noComments.matchAll(vendorFromRe)) {
-      const spec = m[1];
-      if (!(spec.startsWith('./') || spec.startsWith('../')) || !spec.endsWith('.js')) {
+    const checkVendorSpecifier = (spec) => {
+      if (!(spec.startsWith('./') || spec.startsWith('../')) || !spec.endsWith('.js') || /[?#\\:]/.test(spec)) {
         fail(`${mod}: forbidden vendor specifier ${spec} (must be relative .js)`);
       }
       const modDir = posix.dirname(mod);
@@ -228,6 +226,15 @@ for (const mod of modules) {
       if (!seen.has(resolved)) {
         seen.add(resolved);
         deps.push(resolved);
+      }
+    };
+    const vendorFromRe = /\b(?:import|export)\b[^;'"`]*?\bfrom\s*['"]([^'"]*)['"]/g;
+    const vendorSideEffectRe = /\bimport\s*['"]([^'"]*)['"]/g;
+    for (const re of [vendorFromRe, vendorSideEffectRe]) {
+      for (const m of noComments.matchAll(re)) {
+        const kw = stripped.slice(m.index, m.index + 6);
+        if (kw !== 'import' && kw !== 'export') continue;
+        checkVendorSpecifier(m[1]);
       }
     }
     edges.set(mod, deps);

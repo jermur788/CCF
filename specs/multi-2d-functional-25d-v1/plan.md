@@ -1,7 +1,7 @@
 # Multi-2D Functional Angled 2.5D Stand View Implementation Plan
 
 - **Spec ID:** SPEC-multi-2d-functional-25d-v1-V1
-- **Spec status:** APPROVED
+- **Spec status:** VERIFYING
 - **Plan owner:** Implementation Sub-Agent (for Coordinator `5031c575-3b02-4356-acae-62af131f5a8b`)
 - **Created:** 2026-12-01
 - **Last updated:** 2026-12-01

@@ -27,15 +27,13 @@ function styleForSpecies(speciesId) {
   return SPECIES_STYLE[speciesId] || DEFAULT_SPECIES_STYLE;
 }
 
-// Deterministic hash from engine ID for schematic fallen-log azimuth only when windBearing is absent.
-function idHashAngleRad(id) {
-  let h = 2166136261;
-  const s = String(id || 'log');
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return ((h >>> 0) % 360) * (Math.PI / 180);
+// Map compass bearing (deg clockwise from North +Z toward East +X) to Three.js Y-axis yaw (rad)
+// for a log aligned along +X (East), matching map/renderer-svg.js rotate(windBearing - 90).
+// In CCF world coordinates (X=East, Z=North), Three.js rotateY(a) sends (+1, 0, 0) -> (cos a, 0, -sin a),
+// matching 2D SVG rotate(a) vector (cos a, sin a) in (u=East, v=South) mapped via worldXZFromMap.
+// When windBearing is not finite, return 0 (east-west default, matching renderer-svg.js with no rotation).
+export function fallenLogYawRad(windBearing) {
+  return Number.isFinite(windBearing) ? ((windBearing - 90) * Math.PI) / 180 : 0;
 }
 
 export function worldXZFromMap(area, u, v) {
@@ -195,7 +193,7 @@ export function createSharedPrimitives() {
   unitStumpCap.translate(0, 0.02, 0);
 
   const unitLog = new CylinderGeometry(0.86, 1.0, 1, 8, 1);
-  unitLog.rotateZ(Math.PI / 2);
+  unitLog.rotateZ(-Math.PI / 2);
 
   const unitSapling = new ConeGeometry(0.75, 1, 7, 1);
   unitSapling.translate(0, 0.5, 0);
@@ -642,9 +640,7 @@ export function buildStandScene(frame, primitives) {
       const groundY = sampler ? sampler.sampleY(world.xM, world.zM) : elevationOf(log);
       const logRadius = Math.max(0.09, ((Number.isFinite(log.dbhCm) && log.dbhCm > 0 ? log.dbhCm : 18) / 100) * 0.48);
       const logLength = Math.min(12.0, Math.max(2.2, (Number.isFinite(log.heightM) && log.heightM > 0 ? log.heightM : 10) * 0.52));
-      const yaw = Number.isFinite(log.windBearing)
-        ? (log.windBearing * Math.PI) / 180
-        : idHashAngleRad(log.deadwoodId);
+      const yaw = fallenLogYawRad(log.windBearing);
       const stage = log.decayStageIndex >= 0 ? Math.min(LOG_DECAY_HEX.length - 1, log.decayStageIndex) : 0;
       logs.push({
         x: world.xM,
