@@ -453,8 +453,12 @@ function sameHalo(a, b) {
 export function initTutorial() {
   progress = load();
   // The introduction body sits between the dialog's existing title and actions; multi.html itself is unchanged.
+  // replaceChildren (not insertBefore) because the ui-smoke-multiarea DOM stand-in implements only the former.
   const dialog = byId('tutorial-opening');
-  if (!byId('tutorial-intro-body')) dialog.insertBefore(el('div', { id: 'tutorial-intro-body' }), byId('tutorial-opening-actions'));
+  if (!byId('tutorial-intro-body')) {
+    dialog.replaceChildren(byId('tutorial-opening-title'), el('div', { id: 'tutorial-intro-body' }),
+      byId('tutorial-opening-actions'), byId('tutorial-opening-note'));
+  }
   renderIntroPage();
   byId('learn-storage-note').textContent = CHROME.storageNote;
   // Choosing Learn before the player has picked how to start (for example after closing the introduction with Escape)

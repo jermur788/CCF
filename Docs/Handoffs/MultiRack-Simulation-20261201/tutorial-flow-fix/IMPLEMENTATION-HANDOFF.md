@@ -126,7 +126,7 @@ Every server started by the driver stopped cleanly on SIGINT with empty stderr; 
 
 1. **The literal fence path `tests/tutorial-part1/**` does not exist.** The suite is `tests/tutorial-part1-ui/`. I did **not** edit it. Its Edge/WSL driver (`drive-tutorial-part1.mjs`) is now stale in these places and will fail until it is updated by an authorised owner:
    - It expects the three choices immediately on open with the old labels (`OPENING_LABELS`, `groupSmoke`, `group1`, `groupGuidedSmoke`, `openGuided`). Page 1 now shows first, and the choices are on page 3 with the new labels.
-   - Its `group3` should be unaffected: it adds 2 removals per tree, so 6 removals already exist at the 4th Crop mark and `wave1` still completes there. This was reasoned from the code, not run.
+   - Its `group3` **will also fail** (corrected in repair cycle 1, review F-03): `openGuided` (`drive-tutorial-part1.mjs:646-651`) clicks `[data-tutorial-opening="guided"]` straight away on page 1, without clicking `#tutorial-intro-next` twice, so the guided start is never reached. Once that is updated, its `wave1` removal count is fine: it adds 2 removals per tree, so 6 removals already exist at the 4th Crop mark and `wave1` still completes there (reasoned from the code, not run). The suite needs a follow-up update outside this task's fence.
    
    That suite was not run (it needs Windows Edge).
 2. **`specs/` is fenced**, so the `SPEC-multi-2d-tutorial-part1-v1` Appendix A.1 check mapping for `wave1` / `execute1` is now out of date. A spec follow-up is needed.
@@ -135,3 +135,40 @@ Every server started by the driver stopped cleanly on SIGINT with empty stderr; 
 5. **Opening labels changed** to the brief's wording ("Start Guided Tutorial" / "Just Show Me the Controls" / "Explore on My Own"). The stored keys are unchanged.
 6. **Learn re-shows the introduction automatically** only while no opening choice is recorded; after that it is opt-in via the Learn-menu entry. Starting a lesson from the Learn menu does not show the introduction first.
 7. **Not checked:** keyboard Tab order inside the dialog, beyond the initial focus on Next / the first choice; screen-reader announcement of the `aria-live` progress lines.
+
+## Repair cycle 1 (post-review)
+
+- **Reviewed:** candidate `db89557adb0a1d20dc35284ed8e583d1adc0be63`, review `INDEPENDENT-REVIEW.md` at review HEAD `bf40fd8d1d558f593ad09d7e04cdc44cdd6feec1` (NEEDS CHANGES: F-01 BLOCKER, F-02..F-04 MINOR; F-05..F-07 notes, no code change).
+- **Repair commit:** appended after `db89557a` on `feat/multi-2d-tutorial-intro-flow-fix-20261201-v1`. Nothing was amended, rebased or force-pushed. The SHA is in the delivery report; a commit cannot record its own SHA.
+- **Status: BLOCKED on the mandatory G2 gate, because of a failure that already exists on the base and is outside the fence.** See F-01.
+
+### Findings
+
+| Finding | Change | Where |
+|---|---|---|
+| F-01 BLOCKER | Replaced `dialog.insertBefore(...)` with `dialog.replaceChildren(title, <div id="tutorial-intro-body">, actions, note)` over the three static children of `multi.html`. The order stays title → body → actions → note. Nothing else changed. | `src/Ui/multi/tutorial/runner.js` `initTutorial` |
+| F-02 MINOR | Added an in-progress screenshot at 1920x1080: the `wave1` step card with its live progress lines at 3 of 4 Crop Trees and 3 of 4 trees chosen to fell. It is guarded by a check that the card is visible with those values. `crop-release-step-advanced-1920x1080.png` is kept unchanged. | `tests/tutorial-flow-fix/drive-tutorial-flow.mjs` `runSingle` |
+| F-03 MINOR | Corrected §7 item 1 in place. `group3` will fail because `openGuided` clicks the guided choice on page 1. | this file, §7 |
+| F-04 MINOR | (1) `checkWaveProgress` now checks the exact text of both progress lines, including the ✓ suffix at ≥ 4. (2) `runIntro` now also reopens the introduction from the top-bar `#learn-open` button. (3) New `alreadyStarterGuided`: after the single-batch advance, the driver reopens the introduction from Learn and chooses Start Guided Tutorial. It checks that `sessionId`, `workRevision`, ecological year, Crop Tree count and living count are unchanged, that the step stays `advance1`, and that the dialog closes. All three were small, so none was moved to a note. | `drive-tutorial-flow.mjs` |
+
+### Commands and exact results (feature worktree, after the repair)
+
+1. `cd Tools/MultiRackSitkaP1Lab && dotnet --version` → `8.0.133`. `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` → **0 Warning(s), 0 Error(s)**. A Debug build, `-v q`, also gave 0/0; the gate needs `bin/Debug`.
+2. `node build/2d-gate/module-graph.mjs` → **MODULE-GRAPH PASS: 26 modules, acyclic, all reachable from main.js, 1 module script tag**. No new `src/` `.js` module.
+3. `DOTNET=/usr/bin/dotnet bash tests/ui-smoke-multiarea.sh /home/jer/Development/CCF-Multi-2D-TutorialFlowFix-Evidence-20261201/repair-cycle-1` → **OVERALL: FAIL (300 passed, 1 failed)**, exit 1. The output is in `repair-cycle-1/ui-smoke-console.log`.
+   - The `insertBefore` TypeError is **gone**. The page witness now runs past `initTutorial`.
+   - **J99 still fails, later on:** `TypeError: Cannot read properties of null (reading 'querySelectorAll')` at `page-witness.mjs:438`, which is `check(byId('area-switch')...)` (script line 1634). `#area-switch` is no longer in `multi.html`. It was removed by the full-screen layout work (`7309c0ab`, merged in base `91ea2a66` as part of the full-screen layout merge). The witness also uses it at script lines 1968 and 1988.
+   - **The same failure occurs on the base:** `git archive 91ea2a66` of `Tools/MultiRackSitkaP1Lab` plus the two Core-linked `Assets/ForestPrototype` files, extracted to `/tmp/ccf-tutfix-base-91ea2a66`. That copy was put in a throwaway local `git init` repo because the gate calls `git rev-parse`, given a copy of `.p0ref`, and built Debug with SDK 8.0.133. The gate there gives **OVERALL: FAIL (300 passed, 1 failed)**, with the same J99 TypeError at `page-witness.mjs:438` on `area-switch`. Output: `/tmp/ccf-tutfix-base-smoke/console.log`.
+   - So the candidate now matches the base on this gate, and the failure this task introduced is fixed. Getting `OVERALL: PASS` needs a change to `tests/ui-smoke-multiarea.sh`, or `#area-switch` restored in `multi.html`. Both are forbidden by this task's fence, which is a stop condition, so nothing was changed. The parts of J99 after witness line 438 have not run on either the base or the candidate.
+4. `node tests/tutorial-flow-fix/drive-tutorial-flow.mjs /home/jer/Development/CCF-Multi-2D-TutorialFlowFix-Evidence-20261201` (headless Chromium 156.0.8078.79; Edge is absent) → **OVERALL: PASS (129 passed, 0 failed)**, exit 0. That is 1920x1080: 65 passed, 0 failed (62 viewport checks + 3 server-stop checks). 1280x720: 64 passed, 0 failed (61 + 3). All 6 `*-events.json` files are `[]`.
+5. `git diff --name-only 91ea2a666d112c2e9a568bbe40f6dc9aafcebf56..HEAD` → the same 7 paths as `db89557a`. All are inside the fence and there are 0 new `src/` `.js` modules. This cycle touched only `runner.js`, `drive-tutorial-flow.mjs` and this handoff.
+6. Screenshots, all viewed and confirmed as real 1920 x 1080 RGB PNG captures:
+   - `intro-page1-1920x1080.png`: Page 1 of 3 with Next focused.
+   - `crop-release-progress-1920x1080.png` (new): Step 6 of 13, "Mark & release 4–6 Crop Trees", with "Crop Trees marked: 3 of 4" and "Trees chosen to fell (in the Work Plan or already felled): 3 of 4", Work Plan 3.
+   - `crop-release-step-advanced-1920x1080.png`: Step 8 of 13, "Advance 4–5 years", Crop Trees 1 → 6, Living trees 288 → 280.
+
+### Still not verified
+
+- The mandatory G2 gate does not reach `OVERALL: PASS`. The cause is the failure already present on the base, described above. It needs an owner outside this fence, either for `tests/ui-smoke-multiarea.sh` or for `multi.html`.
+- `tests/tutorial-part1-ui` was not updated or run. It is outside the fence and needs Windows Edge.
+- The §7 items 2–7 above are unchanged.
