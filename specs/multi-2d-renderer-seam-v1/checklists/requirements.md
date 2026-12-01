@@ -3,7 +3,7 @@
 - **Spec ID:** SPEC-multi-2d-renderer-seam-v1-V1
 - **Spec status:** VERIFYING
 - **Checklist owner:** Primary Implementer
-- **Implementation under test:** `feat/multi-2d-renderer-seam-v1` (implementation HEAD `9f08ce6f`, base `901a8b3f525159fa78da5daa7f762c6a0a646944`)
+- **Implementation under test:** `feat/multi-2d-renderer-seam-f1f2-v1` (implementation HEAD `6a1c6b8f`, base `7ee308050517a7e0d546fbe0d32d3688a8e351b5`; extends `feat/multi-2d-renderer-seam-v1` from `901a8b3f525159fa78da5daa7f762c6a0a646944`)
 - **Date:** 2026-12-01
 
 Use this checklist against the finished implementation. A checked item needs evidence, not assertion. Unchecked items with a stated reason are honest; unexplained gaps are not.
@@ -21,9 +21,9 @@ Use this checklist against the finished implementation. A checked item needs evi
 - [x] FR-9: Zero new JS modules added under `src/Ui/multi/` (26 modules preserved) — evidence: `node build/2d-gate/module-graph.mjs` → `MODULE-GRAPH PASS: 26 modules, acyclic, all reachable from main.js, 1 module script tag`.
 - [x] FR-10: Read-only `elevationM` exposed on trees, map items, and ground vertices/cells defaulting to `0.0` (omitted when flat) — evidence: `AnnualEngine.cs`, `PlayerMapScene.cs`, `MultiAreaUiReadout.cs`, `MultiApi.View.cs`, `ElevationConventionTests.cs` (`elevation E-01` PASS), live HTTP flat `api/multi/view` check (`!flatText.includes('elevationM')` PASS).
 - [x] FR-11: Test-only synthetic linear-slope seam produces non-zero `elevationM` with bit-identical horizontal coords, area, spacing, ecology, and economy — evidence: `GroundElevation.cs`, `ElevationConventionTests.cs` (`elevation E-02`, `E-03` PASS), live HTTP `CCF_TEST_SYNTHETIC_SLOPE` check (`nonZeroTrees=244 nonZeroItems=244 nonZeroCells=383`, 0 horizontal/light/stand mismatches).
-- [ ] FR-12 (Follow-up F-1): `main.js` builds a complete, read-only, frozen `MapFrame` using existing `store.js` selectors and `svgRenderer.render(frame)` draws strictly from `frame` — evidence: pending T-06/T-07 verification.
-- [ ] FR-13 (Follow-up F-2): All `store.state` mutations removed from `map/renderer-svg.js`; `main.js` / `store.js` own shared state and renderer proposes camera updates via `camera-change` `MapIntent` — evidence: pending T-06/T-07 verification.
-- [ ] FR-14 (Follow-up F-1/F-2): `map/renderer-svg.js` imports nothing from `store.js` (or `api.js`), has zero `state.` reads/writes, and zero `hooks.` calls — evidence: pending T-06/T-07 verification.
+- [x] FR-12 (Follow-up F-1): `main.js` builds a complete, read-only, frozen `MapFrame` using existing `store.js` selectors and `svgRenderer.render(frame)` draws strictly from `frame` — evidence: `buildMapFrame()` + `buildAreaFrame()` + `buildLegendFrame()` in `src/Ui/multi/main.js`, `createMapFrame()` in `src/Ui/multi/map/contract.js`, `renderer-svg.js` consumes only `lastFrame` and internal DOM/camera state; verified by 377/377 `ui-smoke-multiarea.sh`, live Chromium fast-path check (`fillsDelta=0, stepsDelta=3, cameraAliasDelta=1`), and 102/102 byte-exact HTML parity vs `7ee30805`.
+- [x] FR-13 (Follow-up F-2): All `store.state` mutations removed from `map/renderer-svg.js`; `main.js` / `store.js` own shared state and renderer proposes camera updates via `camera-change` `MapIntent` — evidence: `commitFocusArea`, `setLegendExpandedState`, `chooseTree`/`chooseJuvenile`/`closeInspection`, and `handleMapIntent` (`CAMERA_CHANGE`) in `src/Ui/multi/main.js`; verified by runtime non-mutation invariant in `tests/ui-smoke-multiarea.sh` and live Chromium `stateUntouched=true`.
+- [x] FR-14 (Follow-up F-1/F-2): `map/renderer-svg.js` imports nothing from `store.js` (or `api.js`), has zero `state.` reads/writes, and zero `hooks.` calls — evidence: all three hard-gate greps + bonus `api`/`hooks.` grep return empty output on `src/Ui/multi/map/renderer-svg.js`; `node build/2d-gate/module-graph.mjs` PASS (26 modules, acyclic).
 
 ## Player / user workflow
 
@@ -54,9 +54,9 @@ Use this checklist against the finished implementation. A checked item needs evi
 - [x] AC-6: All 9 frozen simulation baselines/hashes unchanged (verbatim comparison) — evidence: 9/9 anchors + `v2Golden` + `wwwrootTreeId` (`dabdbd7fa07cd01148af14464c45ceea02548378`) MATCH verbatim.
 - [x] AC-7: Targeted browser checks at 1920×1080 and 1280×720 pass — evidence: `BROWSER-VERIFY SUMMARY: PASS (failures=0)` in `/tmp/ccf-renderer-seam-verify/evidence/`.
 - [x] AC-8: Forbidden paths have zero diff from `901a8b3f525159fa78da5daa7f762c6a0a646944` — evidence: `FORBIDDEN_VIOLATIONS: 0 []`.
-- [ ] AC-9 (Follow-up F-1/F-2): Three zero-coupling greps on `src/Ui/multi/map/renderer-svg.js` return empty output — evidence: pending T-06/T-07 verification.
-- [ ] AC-10 (Follow-up F-1/F-2): Zero derived forestry/ecology/economy selectors re-implemented in `renderer-svg.js`; all evaluated in `main.js` into `MapFrame` — evidence: pending T-06/T-07 verification.
-- [ ] AC-11 (Follow-up F-1/F-2): Headless Chromium DOM & pixel parity at 1920×1080 and 1280×720 against base `7ee30805` passes with zero visual/behavioural drift and zero `src/Core/**` diff — evidence: pending T-07 verification.
+- [x] AC-9 (Follow-up F-1/F-2): Three zero-coupling greps on `src/Ui/multi/map/renderer-svg.js` return empty output — evidence: `from '.*store` (0 matches), `state\.[A-Za-z_]` (0 matches, down from 107), `(^|[^A-Za-z0-9_])state\s*=` (0 matches).
+- [x] AC-10 (Follow-up F-1/F-2): Zero derived forestry/ecology/economy selectors re-implemented in `renderer-svg.js`; all evaluated in `main.js` into `MapFrame` — evidence: static audit of `renderer-svg.js` confirms zero selector definitions/imports; zero edits to `store.js`; pure geometry helper `worldFromMap` only.
+- [x] AC-11 (Follow-up F-1/F-2): Headless Chromium DOM & pixel parity at 1920×1080 and 1280×720 against base `7ee30805` passes with zero visual/behavioural drift and zero `src/Core/**` diff — evidence: 36/36 `drive-parity` HTML byte-identical (`IDENTICAL=36, DIFFERENT=0`), 66/66 `camera-drive` HTML byte-identical after normalizing random 12-hex `<dt>Session</dt>` prefix (`IDENTICAL=66, DIFFERENT=0`), PNG pixel diffs within Chromium self-noise floor (`0 px` on static states, `max base-vs-head=43 px <= self-noise=64 px` on `ma-1_1920x1080`), 0 console/page errors, 0 server stderr, `CORE_DIFF: 0 []`.
 
 ## Spec conformance
 

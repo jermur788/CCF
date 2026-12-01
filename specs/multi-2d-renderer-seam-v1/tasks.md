@@ -73,28 +73,28 @@
 ## T-06 — Close F-1 & F-2: complete `MapFrame`, remove `store.js` coupling & state writes from `renderer-svg.js`
 
 - **Task ID:** T-06
-- **Status:** IN PROGRESS
+- **Status:** DONE
 - **Goal:** Amend the spec quartet for F-1/F-2, build a complete read-only `MapFrame` in `main.js` using existing `store.js` selectors, remove all `store.state` mutations and all `store.js`/`api.js` imports from `map/renderer-svg.js`, and update targeted `ui-smoke-multiarea.sh` contract assertions.
 - **Scope:** `specs/multi-2d-renderer-seam-v1/**`, `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/contract.js`, `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/renderer-svg.js`, `Tools/MultiRackSitkaP1Lab/src/Ui/multi/main.js`, `Tools/MultiRackSitkaP1Lab/tests/ui-smoke-multiarea.sh`.
 - **Exclusions:** Zero edits under `src/Core/**`, `wwwroot/**`, `fixtures/**`, `Assets/**`, `Packages/**`, `ProjectSettings/**`, `Docs/Project/**`, `2D_Simulator_Strategic_Roadmap.md`; zero new JS modules (26 modules preserved).
 - **Owner / routing:** Primary Implementer (`feat/multi-2d-renderer-seam-f1f2-v1`, base `7ee30805`)
 - **Dependencies:** T-05 (`7ee30805`)
-- **Verification:** `dotnet build src/Ui/SitkaP1.Ui.csproj --nologo` (0W/0E), `node build/2d-gate/module-graph.mjs` (26 modules, acyclic), three zero-coupling greps empty, `tests/ui-smoke-multiarea.sh` PASS.
+- **Verification:** `dotnet build src/Ui/SitkaP1.Ui.csproj --nologo` (0W/0E), `node build/2d-gate/module-graph.mjs` (26 modules, acyclic), three zero-coupling greps empty, `tests/ui-smoke-multiarea.sh` PASS (377/377).
 - **Stop conditions:** Any need for a new JS module, `src/Core/**` edit, `store.js` semantic change, derived forestry logic in the renderer, or visible DOM/pixel/behavioural drift vs `7ee30805`.
-- **Completion state:** IN PROGRESS.
+- **Completion state:** DONE (`a6df74e0`, `6a1c6b8f`).
 
 ## T-07 — Run targeted F-1/F-2 parity verification, update checklist, publish follow-up handoff, and push branch
 
 - **Task ID:** T-07
-- **Status:** PENDING
+- **Status:** DONE
 - **Goal:** Verify headless Chromium DOM & pixel parity at 1920×1080 and 1280×720 against `7ee30805`, complete F-1/F-2 checklist items (`FR-12..FR-14`, `AC-9..AC-11`), publish `Docs/Handoffs/MultiRack-Simulation-20261201/renderer-seam-v1/FOLLOWUP-F1F2-HANDOFF.md`, and push `feat/multi-2d-renderer-seam-f1f2-v1`.
 - **Scope:** Verification runs (evidence outside repo), `specs/multi-2d-renderer-seam-v1/{tasks.md,checklists/requirements.md}`, `Docs/Handoffs/MultiRack-Simulation-20261201/renderer-seam-v1/FOLLOWUP-F1F2-HANDOFF.md`.
 - **Exclusions:** `selftest.sh`, Unity, Core/Save re-runs, `2d-gate.sh` on exFAT, Windows/Edge oracle, merges, PRs, tags, force-push.
 - **Owner / routing:** Primary Implementer
 - **Dependencies:** T-06
-- **Verification:** Parity PASS vs `7ee30805`, `git diff --stat 7ee30805..HEAD` zero Core diff, `git status --short` clean, branch pushed.
+- **Verification:** Parity PASS vs `7ee30805` (36/36 `drive-parity` HTML byte-exact + 66/66 `camera-drive` HTML byte-exact + PNG within self-noise floor + live F-1/F-2 fast-path/isolation check PASS), `git diff --stat 7ee30805..HEAD` zero Core diff, `git status --short` clean, branch pushed.
 - **Stop conditions:** Any DOM/pixel/behavioural regression vs `7ee30805`.
-- **Completion state:** PENDING.
+- **Completion state:** DONE (ready for independent review).
 
 ## Task summary
 
@@ -105,5 +105,5 @@
 | T-03 | DONE | Primary Implementer | T-02 |
 | T-04 | DONE | Primary Implementer | T-03 |
 | T-05 | DONE | Primary Implementer | T-04 |
-| T-06 | IN PROGRESS | Primary Implementer | T-05 |
-| T-07 | PENDING | Primary Implementer | T-06 |
+| T-06 | DONE | Primary Implementer | T-05 |
+| T-07 | DONE | Primary Implementer | T-06 |
