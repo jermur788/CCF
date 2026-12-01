@@ -144,3 +144,73 @@ INTEGRATION DECISION: NEEDS CHANGES
 Blocking findings to address before integration:
 1. **F1 (Medium — R3):** Fix `replaceChildren(..., null)` in writable `Tools/MultiRackSitkaP1Lab/src/Ui/multi/panels/inspector.js:184-186` (`#salvage-inspector`) and include `'inspection-tree'` in `NULL_TEXT_CONTAINERS` in `Tools/MultiRackSitkaP1Lab/src/Ui/multi/main.js:566` (to cover `dialogs/woodland-inspection.js:313-324` until fixed at source).
 2. **F2 (Medium — R1/R2 Learn flow):** Handle starting a starter-backed lesson (e.g. Lesson 1 `01-reading-releasing`) from `#learn-menu` while `!state.woodlandChosen` in `Tools/MultiRackSitkaP1Lab/src/Ui/multi/main.js` so the starter woodland is created instead of leaving the player on a blank canvas with hidden stand metrics, hidden Trees lens, and no `"Create the starter woodland"` button through Steps 1–2.
+
+---
+
+## Delta Re-Review (Repair 1)
+
+### Delta Metadata & Lineage
+
+| Field | Value |
+|---|---|
+| Repaired candidate branch | `feat/multi-2d-screen-polish-blankstart-20261201-v1` |
+| Repaired candidate HEAD SHA | `f43f2d953c317d3f9f7c77c2d081397590f802d7` (parent `9856afa3bd0ad3ee0e266a106070fdaaa8625395`) |
+| Pinned base SHA | `91ea2a666d112c2e9a568bbe40f6dc9aafcebf56` (`origin/integration/2d-sim`) |
+| Delta commits | `7072b2695c95e945093e2fc563ab459ab20c9a5a` (source + tests), `f43f2d953c317d3f9f7c77c2d081397590f802d7` (handoff repair section) |
+| Prior review HEAD SHA | `70ec837d68a6719fab7ca3a8d7061b2c419b842e` |
+| Review merge commit (tested tree) | `5559cd9fd8e4f975e3ee585bb119e0175a75c407` |
+| Delta review evidence dir | `/home/jer/Development/CCF-Multi-2D-ScreenPolish-Evidence-20261201/review-delta/` |
+| Reviewer model / harness (observable) | Gemini 4 Neon (T3 Code / Antigravity harness, independent new thread `eb69d089-5d88-4db0-956e-c2e23204643b`) |
+| Delta review timestamp (UTC) | `2026-12-01` |
+
+### Independent Delta Verification Commands & Exact Counts
+
+Host environment: native Linux, `node v26.14.0`, `.NET SDK 8.0.133` (pinned by `Tools/MultiRackSitkaP1Lab/global.json`), headless Chromium `/usr/bin/chromium` (`Chromium 156.0.8078.79 for Linux Mint`, CDP `Chrome/156.0.8078.79`). Verified `0` unredacted `/s/<64-hex>/` capability tokens in `/home/jer/Development/CCF-Multi-2D-ScreenPolish-Evidence-20261201/review-delta/`.
+
+| Check | Exact Command | Result & Exact Counts |
+|---|---|---|
+| Full-branch fence (`91ea2a66..f43f2d95`) | `git diff --name-status 91ea2a66..f43f2d95` and restricted forbidden-path diff | **PASS** — **10** changed files total, all strictly inside the writable set (`IMPLEMENTATION-HANDOFF.md`, `src/Ui/multi/{main.js,multi.css,multi.html,store.js}`, `src/Ui/multi/panels/{inspector.js,work-plan.js}`, `tests/screen-polish-ui/{drive-screen-polish.mjs,run-screen-polish.sh,run-fullscreen-regression-linux.sh}`). Delta (`9856afa3..f43f2d95`): **6** files. Forbidden-path diff (`src/Ui/multi/tutorial`, `src/Ui/multi/map`, `src/Core`, `src/Ui/wwwroot`, `Assets`, `Packages`, `ProjectSettings`, `fixtures`, `build/2d-gate`, `2D_Simulator_Strategic_Roadmap.md`): **EMPTY (0 files)**. |
+| P0 Core reference rebuild | `cd Tools/MultiRackSitkaP1Lab && ./build/build-p0-core-ref.sh && sha256sum .p0ref/SitkaLab.Core.dll` | **PASS** — rebuilt natively from source under SDK `8.0.133`; SHA-256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` (exact match to `P0CoreExpectedSha256` in `src/Core/SitkaP1.Core.csproj:7`). |
+| UI build | `cd Tools/MultiRackSitkaP1Lab && dotnet build src/Ui/SitkaP1.Ui.csproj -c Debug` | **PASS** — **0 Warning(s), 0 Error(s)** (SDK `8.0.133`, `MSBuild 17.8.60`). |
+| Static module-graph gate | `node Tools/MultiRackSitkaP1Lab/build/2d-gate/module-graph.mjs` | **PASS** — **26 modules, acyclic, all reachable from `main.js`, 1 module script tag**. |
+| Screen-polish suite (1920×1080) | `EDGE=/usr/bin/chromium TMPDIR=/tmp Tools/MultiRackSitkaP1Lab/tests/screen-polish-ui/run-screen-polish.sh /home/jer/Development/CCF-Multi-2D-ScreenPolish-Evidence-20261201/review-delta/screen-polish` | **PASS** — **5/5 PASS, 0 FAIL** (`main`: `G1–G3` **3/3 PASS**; `learn`: `G4–G5` **2/2 PASS**). `G1`: first paint `0/0/0`, settle 191 frames max `0/0/0`, reload 115 frames max `0/0/0`, `treeMutations=0`. `G2`: dock `307×384@1607,44`, `overMap=false`, 0 overlap across all controls, auto-expand `mark→wave1` PASS, Pause PASS. `G3`: null text nodes `0`, null-child DOM inserts `6` (**0 unguarded**, guarded in `woodland-preview,learn-then-now`), salvage box Money On/not approved `shown=true select=true null children=0 null inserts=0`, safety net **5/5** (`learn-step`, `learn-then-now`, `woodland-preview`, `inspection-tree`, `salvage-inspector`), pill `724×46@868` 6/6 items 0 overlaps/clipped/touches, quick-search `R3-215` / `MA-` 0 / typed `R1-138` selects, 0 console/CSP/404/5xx errors. `G5`: Learn open → collapsed (`side=false`, `blank=true`, `prompt=true`, `crowns=0`) → expanded again PASS. `G4`: pre-Start 282 frames max `0/0/0`, after Start `blank=null`, `crowns=288`, `rack parts=4`, `racks=2`, `starter=true`, `stand chip=true`, `lens bar=true`, `Trees lens=true`, `step=observe`, dock ok, tree click `R1-125` keeps dock visible with 0 control overlap, 0 errors. |
+| Screen-polish suite (1280×720) | (same runner invocation, fresh server per flow) | **PASS** — **5/5 PASS, 0 FAIL** (`main`: `G1–G3` **3/3 PASS**; `learn`: `G4–G5` **2/2 PASS**). `G1`: first paint `0/0/0`, settle 194 frames max `0/0/0`, reload 115 frames max `0/0/0`, `treeMutations=0`. `G2`: dock `277×302@997,44`, `overMap=false`, 0 overlap, auto-expand `mark→wave1` PASS, Pause PASS. `G3`: null text nodes `0`, null-child DOM inserts `6` (**0 unguarded**), salvage box `shown=true select=true null children=0 null inserts=0`, safety net **5/5**, pill `609×40@373` 6/6 items (`year:52px cash:80px hours:79px stand:216px alert:35px advance:126px`) 0 overlaps/clipped/touches, quick-search `R3-215` / `MA-` 0 / typed `R1-97` selects, 0 console/CSP/404/5xx errors. `G5`: Learn fold/unfold PASS. `G4`: pre-Start 274 frames max `0/0/0`, after Start `blank=null`, `crowns=288`, `rack parts=4`, `racks=2`, `starter=true`, `stand chip=true`, `lens bar=true`, `Trees lens=true`, `step=observe`, dock ok, tree click `R1-125` PASS, 0 errors. Combined screen-polish total: **10/10 PASS, 0 FAIL**. |
+| Fullscreen regression (Linux) | `EDGE=/usr/bin/chromium TMPDIR=/tmp Tools/MultiRackSitkaP1Lab/tests/screen-polish-ui/run-fullscreen-regression-linux.sh /home/jer/Development/CCF-Multi-2D-ScreenPolish-Evidence-20261201/review-delta/fullscreen-regression` | **PASS** — **17/17 PASS, 0 FAIL** (1920×1080: `G1–G8` **8/8 PASS**; 1280×720: `G1–G8` **8/8 PASS** + `M1` **1/1 PASS**; driver `OVERALL PASS (0 failed)`, exit `0`). |
+
+### Delta Diff & Screenshot Inspection
+
+- **Source diff inspection (`9856afa3..f43f2d95`):**
+  - `panels/inspector.js:184-187`: Fixed at source; optional note is spread conditionally (`...(note ? [note] : [])`), passing no `null` child to `salvagePanel.replaceChildren(...)`.
+  - `main.js:579`: `NULL_TEXT_CONTAINERS` expanded to `['learn-step', 'learn-then-now', 'woodland-preview', 'inspection-tree', 'salvage-inspector']`; all 5 IDs exist statically in `multi.html` (`lines 67, 652, 779, 1043, 1301`), so `watchNullText()` attaches to all 5 on boot.
+  - `drive-screen-polish.mjs`: G3's null-insert guard is non-tautological — `BLANK_PROBE` wraps `Element.prototype.{replaceChildren,append,prepend}` before page load, catches real out-of-fence null inserts (`woodland-preview`, `learn-then-now`) while enforcing `0` unguarded inserts, checks `salvage-inspector` **synchronously** right after `insp.renderInspector()` before any `MutationObserver` microtask can run (`nullChildren=0`, `inserts=0`), and verifies all `5/5` guarded containers actually drop a synthetically appended `null` node within 2 frames.
+  - `main.js:548-552, 1502-1505`: `startLessonWoodland(lessonId)` stays strictly in-fence, reuses existing `createStarterWoodland(lesson.starter)` from `dialogs/woodland.js` only when `lesson && lesson.starter && !state.woodlandChosen`, and falls back to `revealForLesson(lessonId)` otherwise; fresh-load blank start (`R1`/`G1`) is untouched.
+  - `multi.css:1249`: `.workspace[data-blank-start]:is(:has(.side[data-pane="learn"]), :has(.tutorial-dock[data-tutorial-active="true"])) .inspector-toggle { display: grid !important; }` is strictly scoped to `[data-blank-start]`, matches `.inspector-toggle`'s base `display: grid` (`multi.css:1201`), stays hidden on plain blank start, and cannot leak into loaded-woodland layout.
+- **Regenerated screenshot inspection (`/home/jer/Development/CCF-Multi-2D-ScreenPolish-Evidence-20261201/repair/screen-polish/`):**
+  - Inspected all 8 regenerated screenshots, including `learn-lesson1-start-1920x1080.png` and `learn-lesson1-start-1280x720.png`: both confirm the 2-rack Sitka starter woodland (`Rack 1`, `Rack 2`, 0–40 m ruler, minimap), Money-On status pill (`Year 0`, `€12,000.00`, `40 / 40 hrs`, `Avg DBH 20.2 cm · BA 58.6 m²/ha`, `Advance Year`), `Woodland` / `Trees` lens bar, floating prompt, gold-bordered `#tutorial-dock` showing Step 1 of 13 above the Learn pane (`Transforming a Small Plantation` marked `In progress`), visible `«` collapse toggle, and zero `"null"` text.
+  - `blank-start-1920x1080.png` / `blank-start-1280x720.png` confirm plain blank start remains completely clean (no crowns/metrics/collapse toggle, exact prompt, only `New`, `Saves`, `Learn`).
+  - `tutorial-visible-with-tree-inspector-{1920x1080,1280x720}.png` and `money-on-pill-{1920x1080,1280x720}.png` confirm R2/R3 intact and F4 (`#add-form` button overlap) untouched.
+
+### Finding Closure Status
+
+| Finding | Prior Severity | Closure Status | Basis |
+|---|---|---|---|
+| **F1** | Blocking (Medium — R3) | **CLOSED** | Fixed at source in `panels/inspector.js:184-187`; `#inspection-tree` and `#salvage-inspector` added to `NULL_TEXT_CONTAINERS` in `main.js:579`; independently reproduced via G3 synchronous salvage check (`0` null children, `0` null inserts), 5/5 observer safety-net check, and `0` unguarded DOM null-child inserts at both viewports. |
+| **F2** | Blocking (Medium — R1/R2) | **CLOSED** | Fixed in `main.js:548-552, 1502-1505` via `startLessonWoodland()` calling existing `createStarterWoodland(lesson.starter)` when blank; R1/G1 unchanged; independently reproduced via G4 at 1920×1080 and 1280×720 plus visual inspection of `learn-lesson1-start-{1920x1080,1280x720}.png`. |
+| **F3** | Non-blocking (Low) | **CLOSED** | Fixed via scoped CSS rule in `multi.css:1249`; does not leak into loaded woodland or plain blank start; independently reproduced via G5 at 1920×1080 and 1280×720. |
+| **F4** | Non-blocking (Info / Pre-existing) | **UNTOUCHED (out of scope)** | Pre-existing `#add-form` `"Add selected to Fell plan"` / `"Clear"` overlap from fullscreen layout lane remains unchanged. |
+
+### New Findings & Regression Audit
+
+- **New findings:** **None.**
+- **Regression / invariant audit:** No R1 regression (`G1` 2/2 viewports PASS; `G4` pre-Start 0/0/0 over 282 and 274 frames); no tutorial DOM/behaviour regression (0 edits under `src/Ui/multi/tutorial/**`; `G2` and `G4` PASS); no LSU or `MapRenderer` contract change (0 edits under `src/Ui/multi/map/**`, `module-graph.mjs` PASS); no forestry or financial arithmetic added in JS; fullscreen regression `17/17` PASS.
+
+### Not Tested (Delta Re-Review)
+
+- **Windows Edge / WSL runner (`tests/fullscreen-layout-ui/run-fullscreen-layout-edge.sh`)**: **NOT TESTED** — native Linux host has no WSL or Windows Edge (covered via `run-fullscreen-regression-linux.sh` on headless Chromium 156).
+- **Saves → Load explicit choice path** and **direct New Woodland dialog (`New → Create`)**: **NOT TESTED** independently in browser (both share `resetSessionUiState()` / `submitNewWoodland()`).
+- **End-to-end survey-inspection dialog rendering of `#inspection-tree`**: **NOT TESTED live** — `watchNullText()` coverage of `#inspection-tree` was verified in G3 via synthetic `null` insertion (`inspection-tree:true`), while out-of-fence `dialogs/woodland-inspection.js` (alongside `tutorial/runner.js` and `dialogs/woodland.js`) still retains its source `replaceChildren(..., null)` call for a later lane.
+- **Out-of-scope suites (`tests/tutorial-part1-ui`, `selftest.sh`, `ui-smoke-multiarea.sh`, Unity)** and **viewports other than 1920×1080 and 1280×720**: **NOT TESTED**.
+
+### Delta Re-Review Verdict
+
+INTEGRATION DECISION: APPROVE
