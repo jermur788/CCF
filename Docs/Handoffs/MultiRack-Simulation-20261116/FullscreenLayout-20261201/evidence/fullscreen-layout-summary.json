@@ -1,0 +1,562 @@
+{
+  "task": "CCF-2D-FULLSCREEN-20261201",
+  "preset": "fm-064-sitka-edge-broadleaves-v1",
+  "focusRack": "MA-C",
+  "startedUtc": "2026-12-01T13:00:37.970Z",
+  "viewports": {
+    "1920x1080": {
+      "G1": {
+        "name": "Map Height",
+        "pass": true,
+        "detail": "map top 0.0px; height 1080/1080 = 100.0%; page scroll 1920x1080 within 1920x1080; stacked bars removed=true",
+        "data": {
+          "top": 0,
+          "height": 1080,
+          "iw": 1920,
+          "ih": 1080,
+          "sw": 1920,
+          "sh": 1080,
+          "topbar": false,
+          "summaryInFlow": false
+        }
+      },
+      "G2": {
+        "name": "Map Width",
+        "pass": true,
+        "detail": "inspector open: map 1600/1920 = 83.3%, inspector 320px (max 320); collapsed: map 1920/1920 = 100.0%; Learn re-expands the collapsed inspector: true",
+        "data": {
+          "open": {
+            "map": 1600,
+            "side": 320,
+            "vw": 1920
+          },
+          "closed": {
+            "map": 1920,
+            "side": 0,
+            "vw": 1920
+          },
+          "learnExpands": true
+        }
+      },
+      "G3": {
+        "name": "Horizontal Rack & Unobstructed Ruler",
+        "pass": true,
+        "detail": "racks Rack 2 1444x289@y187, Rack 3 1444x289@y476, Rack 4 1444x289@y764 (w>h=true, stacked top-down=true); focused Rack 3; labels 0 m, 10 m, 20 m, 30 m, 40 m; rack-name pills 3, label/pill overlaps 0",
+        "data": {
+          "racks": [
+            {
+              "id": "MA-B",
+              "name": "Rack 2",
+              "l": 117.04821014404297,
+              "t": 186.83029174804688,
+              "w": 1443.9033203125,
+              "h": 288.7806396484375
+            },
+            {
+              "id": "MA-C",
+              "name": "Rack 3",
+              "l": 117.04821014404297,
+              "t": 475.6109313964844,
+              "w": 1443.9033203125,
+              "h": 288.7806701660156
+            },
+            {
+              "id": "MA-D",
+              "name": "Rack 4",
+              "l": 117.04821014404297,
+              "t": 764.3916015625,
+              "w": 1443.9033203125,
+              "h": 288.7806396484375
+            }
+          ],
+          "labelInfo": [
+            {
+              "t": "0 m",
+              "ok": true,
+              "inside": true,
+              "hitPills": [],
+              "hitOv": [],
+              "box": [
+                108,
+                452,
+                126,
+                466
+              ]
+            },
+            {
+              "t": "10 m",
+              "ok": true,
+              "inside": true,
+              "hitPills": [],
+              "hitOv": [],
+              "box": [
+                286,
+                452,
+                309,
+                466
+              ]
+            },
+            {
+              "t": "20 m",
+              "ok": true,
+              "inside": true,
+              "hitPills": [],
+              "hitOv": [],
+              "box": [
+                466,
+                452,
+                490,
+                466
+              ]
+            },
+            {
+              "t": "30 m",
+              "ok": true,
+              "inside": true,
+              "hitPills": [],
+              "hitOv": [],
+              "box": [
+                647,
+                452,
+                670,
+                466
+              ]
+            },
+            {
+              "t": "40 m",
+              "ok": true,
+              "inside": true,
+              "hitPills": [],
+              "hitOv": [],
+              "box": [
+                826,
+                452,
+                851,
+                466
+              ]
+            }
+          ],
+          "pills": [
+            {
+              "text": "Rack 2",
+              "l": 31.839855194091797,
+              "t": 320.2289123535156,
+              "r": 93.04328155517578,
+              "b": 342.2303771972656
+            },
+            {
+              "text": "Rack 3",
+              "l": 31.839855194091797,
+              "t": 609.009521484375,
+              "r": 93.04328155517578,
+              "b": 631.0110473632812
+            },
+            {
+              "text": "Rack 4",
+              "l": 31.839855194091797,
+              "t": 897.7901611328125,
+              "r": 93.04328155517578,
+              "b": 919.7916870117188
+            }
+          ]
+        }
+      },
+      "G4": {
+        "name": "Compact Floating Nav",
+        "pass": true,
+        "detail": "#map-nav 138x106px (max 160x110) at bottom-right=true, inside map=true; controls 7/7 (+ − fit NSEW); semi-transparent bg rgba(12, 23, 37, 0.8); old #map-dock present=false",
+        "data": {
+          "w": 138,
+          "h": 106,
+          "l": 1228,
+          "t": 966,
+          "r": 1366,
+          "b": 1072,
+          "inside": true,
+          "bottomRight": true,
+          "controls": [
+            "zoom-in",
+            "zoom-out",
+            "zoom-fit",
+            "pan-north",
+            "pan-south",
+            "pan-east",
+            "pan-west"
+          ],
+          "letters": "NSEW",
+          "bg": "rgba(12, 23, 37, 0.8)",
+          "oldDock": false
+        }
+      },
+      "G6": {
+        "name": "Minimal Species Hover",
+        "pass": true,
+        "detail": "hover tag \"Sitka spruce · R3-114\" (expected \"Sitka spruce · R3-114\", one line=true, height 27px); native title attrs over map 0, SVG <title> 0, \"north up\"/\"map of the focus\" texts 0",
+        "data": {
+          "text": "Sitka spruce · R3-114",
+          "visible": true,
+          "children": 0,
+          "h": 27.40625,
+          "lines": 1,
+          "titles": 0,
+          "titleList": [],
+          "svgTitles": 0,
+          "northUp": []
+        }
+      },
+      "G5": {
+        "name": "Short Tree Label",
+        "pass": true,
+        "detail": "raw MA-…-NNN visible: map 0, competitors 0, inspector header 0, Work Plan 0; short labels seen: map 1, competitors 5, Work Plan 2, header \"Rack 3 · Tree 114\"",
+        "data": {
+          "hits": {
+            "map": [],
+            "competitors": [],
+            "inspectorHeader": [],
+            "workPlan": []
+          },
+          "shortSeen": {
+            "map": 1,
+            "competitors": 5,
+            "workPlan": 2,
+            "header": "Rack 3 · Tree 114"
+          }
+        }
+      },
+      "G7": {
+        "name": "Core Interaction",
+        "pass": true,
+        "detail": "clicked R3-114 at (732, 586) → selected R3-114 (header \"Rack 3 · Tree 114\"); Crop Tree toggled on/off; Work Plan marked 2 (R3-106, R3-121) → Approve → Execute → 2 felled; console/page errors 0, CSP 0, 404/5xx/load failures 0",
+        "data": {
+          "selected": {
+            "id": "MA-C-0114",
+            "label": "R3-114",
+            "header": "Rack 3 · Tree 114"
+          },
+          "picked": {
+            "id": "MA-C-0114",
+            "x": 731.5553894042969,
+            "y": 586.4305419921875,
+            "d": 13.813895859495005,
+            "label": "R3-114",
+            "title": "Rack 3 · Tree 114",
+            "species": "Sitka spruce"
+          },
+          "felled": 2,
+          "issues": [],
+          "csp": [],
+          "bad": []
+        }
+      },
+      "G8": {
+        "name": "Zero Completed-Work Map Clutter",
+        "pass": true,
+        "detail": "after Execute: 0 COMPLETED/HISTORY LOG texts in the map; after Advance to Year 1: 0 visible + 0 SVG texts, 0 status pills; 2 felled stumps drawn as symbols only",
+        "data": {
+          "clutter": [],
+          "svgClutter": [],
+          "pills": 0,
+          "stumps": 2,
+          "year": 1
+        }
+      }
+    },
+    "1280x720": {
+      "G1": {
+        "name": "Map Height",
+        "pass": true,
+        "detail": "map top 0.0px; height 720/720 = 100.0%; page scroll 1280x720 within 1280x720; stacked bars removed=true",
+        "data": {
+          "top": 0,
+          "height": 720,
+          "iw": 1280,
+          "ih": 720,
+          "sw": 1280,
+          "sh": 720,
+          "topbar": false,
+          "summaryInFlow": false
+        }
+      },
+      "G2": {
+        "name": "Map Width",
+        "pass": true,
+        "detail": "inspector open: map 990/1280 = 77.3%, inspector 290px (max 290); collapsed: map 1280/1280 = 100.0%; Learn re-expands the collapsed inspector: true",
+        "data": {
+          "open": {
+            "map": 990,
+            "side": 290,
+            "vw": 1280
+          },
+          "closed": {
+            "map": 1280,
+            "side": 0,
+            "vw": 1280
+          },
+          "learnExpands": true
+        }
+      },
+      "G3": {
+        "name": "Horizontal Rack & Unobstructed Ruler",
+        "pass": true,
+        "detail": "racks Rack 2 859x172@y182, Rack 3 859x172@y354, Rack 4 859x172@y526 (w>h=true, stacked top-down=true); focused Rack 3; labels 0 m, 10 m, 20 m, 30 m, 40 m; rack-name pills 3, label/pill overlaps 0",
+        "data": {
+          "racks": [
+            {
+              "id": "MA-B",
+              "name": "Rack 2",
+              "l": 104.73182678222656,
+              "t": 182.4390869140625,
+              "w": 858.53662109375,
+              "h": 171.70733642578125
+            },
+            {
+              "id": "MA-C",
+              "name": "Rack 3",
+              "l": 104.73182678222656,
+              "t": 354.14642333984375,
+              "w": 858.53662109375,
+              "h": 171.707275390625
+            },
+            {
+              "id": "MA-D",
+              "name": "Rack 4",
+              "l": 104.73182678222656,
+              "t": 525.8536987304688,
+              "w": 858.53662109375,
+              "h": 171.70733642578125
+            }
+          ],
+          "labelInfo": [
+            {
+              "t": "0 m",
+              "ok": true,
+              "inside": true,
+              "hitPills": [],
+              "hitOv": [],
+              "box": [
+                96,
+                330,
+                114,
+                344
+              ]
+            },
+            {
+              "t": "10 m",
+              "ok": true,
+              "inside": true,
+              "hitPills": [],
+              "hitOv": [],
+              "box": [
+                200,
+                330,
+                224,
+                344
+              ]
+            },
+            {
+              "t": "20 m",
+              "ok": true,
+              "inside": true,
+              "hitPills": [],
+              "hitOv": [],
+              "box": [
+                308,
+                330,
+                331,
+                344
+              ]
+            },
+            {
+              "t": "30 m",
+              "ok": true,
+              "inside": true,
+              "hitPills": [],
+              "hitOv": [],
+              "box": [
+                415,
+                330,
+                438,
+                344
+              ]
+            },
+            {
+              "t": "40 m",
+              "ok": true,
+              "inside": true,
+              "hitPills": [],
+              "hitOv": [],
+              "box": [
+                521,
+                330,
+                546,
+                344
+              ]
+            }
+          ],
+          "pills": [
+            {
+              "text": "Rack 2",
+              "l": 19.53276824951172,
+              "t": 257.2927551269531,
+              "r": 80.73572540283203,
+              "b": 279.2927551269531
+            },
+            {
+              "text": "Rack 3",
+              "l": 19.53276824951172,
+              "t": 429.00006103515625,
+              "r": 80.73572540283203,
+              "b": 451.0000305175781
+            },
+            {
+              "text": "Rack 4",
+              "l": 19.53276824951172,
+              "t": 600.7073974609375,
+              "r": 80.73572540283203,
+              "b": 622.7073364257812
+            }
+          ]
+        }
+      },
+      "G4": {
+        "name": "Compact Floating Nav",
+        "pass": true,
+        "detail": "#map-nav 138x106px (max 160x110) at bottom-right=true, inside map=true; controls 7/7 (+ − fit NSEW); semi-transparent bg rgba(12, 23, 37, 0.8); old #map-dock present=false",
+        "data": {
+          "w": 138,
+          "h": 106,
+          "l": 618,
+          "t": 606,
+          "r": 756,
+          "b": 712,
+          "inside": true,
+          "bottomRight": true,
+          "controls": [
+            "zoom-in",
+            "zoom-out",
+            "zoom-fit",
+            "pan-north",
+            "pan-south",
+            "pan-east",
+            "pan-west"
+          ],
+          "letters": "NSEW",
+          "bg": "rgba(12, 23, 37, 0.8)",
+          "oldDock": false
+        }
+      },
+      "G6": {
+        "name": "Minimal Species Hover",
+        "pass": true,
+        "detail": "hover tag \"Sitka spruce · R3-108\" (expected \"Sitka spruce · R3-108\", one line=true, height 27px); native title attrs over map 0, SVG <title> 0, \"north up\"/\"map of the focus\" texts 0",
+        "data": {
+          "text": "Sitka spruce · R3-108",
+          "visible": true,
+          "children": 0,
+          "h": 27.40625,
+          "lines": 1,
+          "titles": 0,
+          "titleList": [],
+          "svgTitles": 0,
+          "northUp": []
+        }
+      },
+      "G5": {
+        "name": "Short Tree Label",
+        "pass": true,
+        "detail": "raw MA-…-NNN visible: map 0, competitors 0, inspector header 0, Work Plan 0; short labels seen: map 1, competitors 5, Work Plan 2, header \"Rack 3 · Tree 108\"",
+        "data": {
+          "hits": {
+            "map": [],
+            "competitors": [],
+            "inspectorHeader": [],
+            "workPlan": []
+          },
+          "shortSeen": {
+            "map": 1,
+            "competitors": 5,
+            "workPlan": 2,
+            "header": "Rack 3 · Tree 108"
+          }
+        }
+      },
+      "G7": {
+        "name": "Core Interaction",
+        "pass": true,
+        "detail": "clicked R3-108 at (448, 391) → selected R3-108 (header \"Rack 3 · Tree 108\"); Crop Tree toggled on/off; Work Plan marked 2 (R3-106, R3-116) → Approve → Execute → 2 felled; console/page errors 0, CSP 0, 404/5xx/load failures 0",
+        "data": {
+          "selected": {
+            "id": "MA-C-0108",
+            "label": "R3-108",
+            "header": "Rack 3 · Tree 108"
+          },
+          "picked": {
+            "id": "MA-C-0108",
+            "x": 447.7064666748047,
+            "y": 390.9990997314453,
+            "d": 5.4660313466952015,
+            "label": "R3-108",
+            "title": "Rack 3 · Tree 108",
+            "species": "Sitka spruce"
+          },
+          "felled": 2,
+          "issues": [],
+          "csp": [],
+          "bad": []
+        }
+      },
+      "G8": {
+        "name": "Zero Completed-Work Map Clutter",
+        "pass": true,
+        "detail": "after Execute: 0 COMPLETED/HISTORY LOG texts in the map; after Advance to Year 1: 0 visible + 0 SVG texts, 0 status pills; 2 felled stumps drawn as symbols only",
+        "data": {
+          "clutter": [],
+          "svgClutter": [],
+          "pills": 0,
+          "stumps": 2,
+          "year": 1
+        }
+      }
+    }
+  },
+  "screenshots": [
+    "1920x1080-panel-collapsed.png",
+    "1920x1080-tree-hover.png",
+    "1920x1080-panel-open.png",
+    "1280x720-panel-open.png"
+  ],
+  "treeClickExpandsInspector": true,
+  "singleRackFocus": {
+    "racks": 1,
+    "w": 1148.767333984375,
+    "h": 229.75344848632812,
+    "labels": [
+      "0 m",
+      "10 m",
+      "20 m",
+      "30 m",
+      "40 m",
+      "50 m",
+      "60 m",
+      "70 m",
+      "80 m"
+    ],
+    "names": [
+      "Rack 3"
+    ],
+    "pickId": "MA-C-0155",
+    "x": 764.310302734375,
+    "y": 403.15272521972656,
+    "pickLabel": "R3-155",
+    "selected": "R3-155",
+    "pageErrors": []
+  },
+  "moneyOn": {
+    "cash": "€12,000.00",
+    "hours": "40 / 40 hrs",
+    "pill": "Year 0 Cash €12,000.00 40 / 40 hrs Avg DBH 16.2 cm · BA 44.5 m²/ha Advance Year · Advance one ecological year (all racks) · does not execute work ⟳"
+  },
+  "finishedUtc": "2026-12-01T13:01:19.870Z",
+  "failures": 0,
+  "overall": "PASS"
+}

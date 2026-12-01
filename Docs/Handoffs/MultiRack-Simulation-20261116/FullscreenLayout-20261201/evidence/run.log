@@ -1,0 +1,33 @@
+SERVER started (capability URL withheld from logs)
+PASS [1920x1080] G1 Map Height: map top 0.0px; height 1080/1080 = 100.0%; page scroll 1920x1080 within 1920x1080; stacked bars removed=true
+SHOT 1920x1080-panel-collapsed.png
+PASS [1920x1080] G2 Map Width: inspector open: map 1600/1920 = 83.3%, inspector 320px (max 320); collapsed: map 1920/1920 = 100.0%; Learn re-expands the collapsed inspector: true
+PASS [1920x1080] G3 Horizontal Rack & Unobstructed Ruler: racks Rack 2 1444x289@y187, Rack 3 1444x289@y476, Rack 4 1444x289@y764 (w>h=true, stacked top-down=true); focused Rack 3; labels 0 m, 10 m, 20 m, 30 m, 40 m; rack-name pills 3, label/pill overlaps 0
+INFO [1920x1080] ruler labels under floating pills (not a gate condition): none
+PASS [1920x1080] G4 Compact Floating Nav: #map-nav 138x106px (max 160x110) at bottom-right=true, inside map=true; controls 7/7 (+ − fit NSEW); semi-transparent bg rgba(12, 23, 37, 0.8); old #map-dock present=false
+INFO [1920x1080] pan/zoom: zoom-in → 1.148698354997035×; N (right-hand pad button) moved the view centre V 40.00 → 35.24 m (north = smaller V: true), U unchanged: true; fit → 1× (centre reset: true)
+INFO [1920x1080] Woodland details dialog: opened=true ("Forest Maker · 0.64 ha · 5 racks · Sitka with edge broadleaves · Simulated woodland…"), closed again=true
+PASS [1920x1080] G6 Minimal Species Hover: hover tag "Sitka spruce · R3-114" (expected "Sitka spruce · R3-114", one line=true, height 27px); native title attrs over map 0, SVG <title> 0, "north up"/"map of the focus" texts 0
+SHOT 1920x1080-tree-hover.png
+SHOT 1920x1080-panel-open.png
+PASS [1920x1080] G5 Short Tree Label: raw MA-…-NNN visible: map 0, competitors 0, inspector header 0, Work Plan 0; short labels seen: map 1, competitors 5, Work Plan 2, header "Rack 3 · Tree 114"
+PASS [1920x1080] G7 Core Interaction: clicked R3-114 at (732, 586) → selected R3-114 (header "Rack 3 · Tree 114"); Crop Tree toggled on/off; Work Plan marked 2 (R3-106, R3-121) → Approve → Execute → 2 felled; console/page errors 0, CSP 0, 404/5xx/load failures 0
+PASS [1920x1080] G8 Zero Completed-Work Map Clutter: after Execute: 0 COMPLETED/HISTORY LOG texts in the map; after Advance to Year 1: 0 visible + 0 SVG texts, 0 status pills; 2 felled stumps drawn as symbols only
+PASS [1280x720] G1 Map Height: map top 0.0px; height 720/720 = 100.0%; page scroll 1280x720 within 1280x720; stacked bars removed=true
+PASS [1280x720] G2 Map Width: inspector open: map 990/1280 = 77.3%, inspector 290px (max 290); collapsed: map 1280/1280 = 100.0%; Learn re-expands the collapsed inspector: true
+PASS [1280x720] G3 Horizontal Rack & Unobstructed Ruler: racks Rack 2 859x172@y182, Rack 3 859x172@y354, Rack 4 859x172@y526 (w>h=true, stacked top-down=true); focused Rack 3; labels 0 m, 10 m, 20 m, 30 m, 40 m; rack-name pills 3, label/pill overlaps 0
+INFO [1280x720] ruler labels under floating pills (not a gate condition): none
+PASS [1280x720] G4 Compact Floating Nav: #map-nav 138x106px (max 160x110) at bottom-right=true, inside map=true; controls 7/7 (+ − fit NSEW); semi-transparent bg rgba(12, 23, 37, 0.8); old #map-dock present=false
+INFO [1280x720] pan/zoom: zoom-in → 1.148698354997035×; N (right-hand pad button) moved the view centre V 40.00 → 34.93 m (north = smaller V: true), U unchanged: true; fit → 1× (centre reset: true)
+INFO [1280x720] Woodland details dialog: opened=true ("Forest Maker · 0.64 ha · 5 racks · Sitka with edge broadleaves · Simulated woodland…"), closed again=true
+PASS [1280x720] G6 Minimal Species Hover: hover tag "Sitka spruce · R3-108" (expected "Sitka spruce · R3-108", one line=true, height 27px); native title attrs over map 0, SVG <title> 0, "north up"/"map of the focus" texts 0
+SHOT 1280x720-panel-open.png
+PASS [1280x720] G5 Short Tree Label: raw MA-…-NNN visible: map 0, competitors 0, inspector header 0, Work Plan 0; short labels seen: map 1, competitors 5, Work Plan 2, header "Rack 3 · Tree 108"
+PASS [1280x720] G7 Core Interaction: clicked R3-108 at (448, 391) → selected R3-108 (header "Rack 3 · Tree 108"); Crop Tree toggled on/off; Work Plan marked 2 (R3-106, R3-116) → Approve → Execute → 2 felled; console/page errors 0, CSP 0, 404/5xx/load failures 0
+PASS [1280x720] G8 Zero Completed-Work Map Clutter: after Execute: 0 COMPLETED/HISTORY LOG texts in the map; after Advance to Year 1: 0 visible + 0 SVG texts, 0 status pills; 2 felled stumps drawn as symbols only
+INFO [1280x720] single-rack focus: 1 rack drawn, border 1149x230px (w>h=true), rack names ["Rack 3"], ruler 0 m, 10 m, 20 m, 30 m, 40 m, 50 m, 60 m, 70 m, 80 m; with the inspector collapsed, clicked R3-155 → selected R3-155, inspector re-expanded: true; page errors 0
+INFO [1280x720] Money On status pill: "Year 0 Cash €12,000.00 40 / 40 hrs Avg DBH 16.2 cm · BA 44.5 m²/ha Advance Year · Advance one ecological year (all racks) · does not execute work ⟳" (cash shown: true, hours shown: true)
+OVERALL PASS (0 failed)
+ELAPSED 43 s
+GATES: 16 PASS, 0 FAIL
+OVERALL: PASS
