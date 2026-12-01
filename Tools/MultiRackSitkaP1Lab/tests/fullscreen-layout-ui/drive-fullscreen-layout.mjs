@@ -234,11 +234,17 @@ async function runViewport(cdp, audit, spec) {
   await setInspector(cdp, false);
   const closed = await widths();
   if (W === 1920) await shot(cdp, '1920x1080-panel-collapsed.png');
+  // R5: Learn (a floating pill on the map) must expand the collapsed inspector by itself.
+  await click(cdp, '#learn-open');
+  await sleep(400);
+  const learnExpands = await evaluate(cdp, `document.getElementById('workspace').getAttribute('data-inspector') === 'open' &&
+    document.getElementById('side').getAttribute('data-pane') === 'learn'`);
+  await click(cdp, '[data-pane-button="tree"]');
   await setInspector(cdp, true);
   const openPct = 100 * open.map / open.vw, closedPct = 100 * closed.map / closed.vw;
-  gate('G2', 'Map Width', openPct >= 75 && closedPct >= 95 && open.side > 0 && open.side <= spec.inspectorMax && closed.side === 0,
+  gate('G2', 'Map Width', openPct >= 75 && closedPct >= 95 && open.side > 0 && open.side <= spec.inspectorMax && closed.side === 0 && learnExpands,
     `inspector open: map ${open.map.toFixed(0)}/${open.vw} = ${openPct.toFixed(1)}%, inspector ${open.side.toFixed(0)}px (max ${spec.inspectorMax}); ` +
-    `collapsed: map ${closed.map.toFixed(0)}/${closed.vw} = ${closedPct.toFixed(1)}%`, { open, closed });
+    `collapsed: map ${closed.map.toFixed(0)}/${closed.vw} = ${closedPct.toFixed(1)}%; Learn re-expands the collapsed inspector: ${learnExpands}`, { open, closed, learnExpands });
 
   // ---- G3 Horizontal racks & unobstructed ruler -------------------------------------------------------------------------
   const g3 = await evaluate(cdp, `(async () => { const st = ${STORE};
@@ -466,6 +472,9 @@ async function main() {
       await click(cdp, '#lane-mode-toggle');
       await waitFor(cdp, `(async () => { const st = ${STORE}; return st.state.singleLaneMode && !st.state.busy; })()`, 'single-rack focus on');
       await waitReady(cdp, 'single-rack focus');
+      // R5: collapse the inspector first; the crown click below must expand it again.
+      await setInspector(cdp, false);
+      await waitReady(cdp, 'single-rack focus, inspector collapsed');
       const one = await evaluate(cdp, `(async () => { const st = ${STORE};
         const crowns = [...document.querySelectorAll('#crowns g[data-tree-id]')];
         let pickId = null, x = 0, y = 0;
@@ -481,11 +490,13 @@ async function main() {
         await waitFor(cdp, `(async () => { const st = ${STORE}; return st.selectedId() !== null && !st.state.busy; })()`, 'one-rack selection');
         selected = await evaluate(cdp, `(async () => { const st = ${STORE}; return st.treeLabel(st.selectedId()); })()`);
       }
+      const treeExpands = await evaluate(cdp, `document.getElementById('workspace').getAttribute('data-inspector') === 'open'`);
       await click(cdp, '#lane-mode-toggle');
       await waitFor(cdp, `(async () => { const st = ${STORE}; return !st.state.singleLaneMode && !st.state.busy; })()`, 'single-rack focus off');
       audit.collect();
       info(`single-rack focus: ${one.racks} rack drawn, border ${one.w.toFixed(0)}x${one.h.toFixed(0)}px (w>h=${one.w > one.h}), rack names ${JSON.stringify(one.names)}, ` +
-        `ruler ${one.labels.join(', ')}; clicked ${one.pickLabel} → selected ${selected}; page errors ${audit.issues.length}`);
+        `ruler ${one.labels.join(', ')}; with the inspector collapsed, clicked ${one.pickLabel} → selected ${selected}, inspector re-expanded: ${treeExpands}; page errors ${audit.issues.length}`);
+      summary.treeClickExpandsInspector = treeExpands;
       summary.singleRackFocus = { ...one, selected, pageErrors: audit.issues.slice(0, 3) };
     } catch (error) { info('single-rack focus check error: ' + error.message); }
     // Money On check (R2: Cash and Landowner hours appear only when Money is On). Reported, not one of the 8 gates.
