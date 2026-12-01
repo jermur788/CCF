@@ -513,10 +513,12 @@ import { treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approv
     const area = currentArea();
     if (!area) return;
     const query = byId('tree-search').value;
+    // Screen polish R3: the filter matches the short label shown on screen ("R3-215", any letter case) or the exact ID.
+    const labelQuery = query.trim().toUpperCase();
     const rows = [];
     for (const tree of area.trees) {
       const item = itemOf(area.areaId, tree.treeId);
-      if (!item || (query !== '' && !tree.treeId.includes(query))) continue;
+      if (!item || (query !== '' && !treeLabel(tree.treeId).includes(labelQuery) && !tree.treeId.includes(query))) continue;
       const selected = tree.treeId === selectedId();
       rows.push(el('tr', { class: selected ? 'current' : null, 'aria-current': selected ? 'true' : null },
         el('td', null, el('button', { type: 'button', class: 'small', 'data-select': tree.treeId, 'data-focus-key': 'select:' + tree.treeId,
@@ -531,7 +533,7 @@ import { treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approv
         el('td', null, fixed(tree.zm, 2))));
     }
     byId('tree-rows').replaceChildren(...rows);
-    byId('tree-caption').textContent = 'Every tree of ' + areaName(area.areaId) + ', with its exact ID and species';
+    byId('tree-caption').textContent = 'Every tree of ' + areaName(area.areaId) + ', with its tree label and species';
     byId('rows-shown').textContent = rows.length + ' rows shown for ' + rackName(area.areaId) + (query !== '' ? ' (filtered)' : '');
     const pjs = plantedIn(area.areaId);
     const pjSec = byId('planted-section');

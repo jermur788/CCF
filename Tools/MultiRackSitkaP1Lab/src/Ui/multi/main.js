@@ -7,7 +7,7 @@ import { setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApprov
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
-import { onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openWoodlandDialog } from './dialogs/woodland.js';
+import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openWoodlandDialog } from './dialogs/woodland.js';
 import { closeExplain, el, fill, fixed, initExplainPopover, isExplainOpen, label, pair, plural } from './dom.js';
 import { MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, assertMapRenderer, createMapFrame, createMapSelection, elevationOf } from './map/contract.js';
 import { renderMinimap } from './map/minimap.js';
@@ -17,6 +17,7 @@ import { clearCompetition, clearDraft, competitionTag, onBatchResultClick, recon
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { closeHistoryDrawer, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure } from './panels/time-history.js';
 import { navigatorSnapshot, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, workTotals } from './panels/work-plan.js';
+import { OPENING_CHOICES, lessonById } from './tutorial/curriculum.js';
 import { initTutorial, tutorialAfterRender, tutorialEscape } from './tutorial/runner.js';
 import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, maxAdjacentLanes, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
 
@@ -499,10 +500,108 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       : 'Full map legend collapsed to compact contextual key.');
   }
 
+  // ---- Screen polish R1: blank start ------------------------------------------------------------------------------------
+  // Until the player starts a tutorial woodland, creates a new woodland or loads a save, nothing of the server's start-up
+  // woodland is drawn: renderAll() leaves the map an empty canvas with a quiet prompt and the New / Saves / Learn buttons.
+  // The start-up read itself stays, because New, Load and the tutorial runner need its command fence and labels; its
+  // woodland is never composed into a MapFrame. state.woodlandChosen turns true in resetSessionUiState() (New / Load).
+
+  // A woodland the player chose before this page loaded (one built by New, or with unsaved progress or an advanced year)
+  // is resumed rather than hidden, so reloading the page never strands unsaved work behind the blank canvas.
+  let resumeChecked = false;
+  function updateWoodlandChosen() {
+    if (state.woodlandChosen) return;
+    if (state.inspection) { state.woodlandChosen = true; return; }
+    if (resumeChecked || !state.view) return;
+    resumeChecked = true;
+    if (state.recipe || state.hasUnsavedProgress === true || state.view.source.ecologicalYear > 0) state.woodlandChosen = true;
+  }
+
+  function setBlankStart(blank) {
+    const ws = byId('workspace');
+    if (blank) ws.setAttribute('data-blank-start', 'true');
+    else ws.removeAttribute('data-blank-start');
+  }
+
+  function renderBlankStart() {
+    setBlankStart(true);
+    document.title = 'Woodland Rack Map';
+    // The tutorial still runs: it opens the opening dialog and shows a running lesson's step (and its starter button).
+    tutorialAfterRender(state);
+    syncTutorialDock();
+  }
+
+  // Starting a lesson that has no starter woodland of its own (such as "Just show me the controls") is an explicit choice
+  // to use the woodland already open, so it is drawn. A lesson with a starter waits until its starter woodland is created.
+  function revealForLesson(lessonId) {
+    const lesson = lessonId ? lessonById(lessonId) : null;
+    if (!lesson || lesson.starter || state.woodlandChosen) return;
+    state.woodlandChosen = true;
+    renderAll();
+  }
+
+  // Starting a lesson from Learn while nothing is drawn yet: a lesson with its own starter woodland creates that starter at
+  // once, exactly as the opening dialog's "Guide me…" choice does (the runner's createStarterWoodland, same New Woodland
+  // path), so its first read-only steps ("check the stand numbers", "inspect a tree") have a woodland to read. Without
+  // this the runner only offers its "Create the starter woodland" button on the first action step, two steps later.
+  // Once a woodland is open the tutorial keeps its own behaviour (it offers the starter when its check needs one).
+  function startLessonWoodland(lessonId) {
+    const lesson = lessonId ? lessonById(lessonId) : null;
+    if (lesson && lesson.starter && !state.woodlandChosen) createStarterWoodland(lesson.starter);
+    else revealForLesson(lessonId);
+  }
+
+  // ---- Screen polish R2: the running tutorial step stays visible -------------------------------------------------------
+  // tutorial/runner.js renders the step card into #learn-step, which now sits in #tutorial-dock above the swapped panes.
+  // This only marks whether a lesson is running (CSS shows the dock then) and expands a collapsed inspector each time a
+  // new step starts. The runner's own "Pause this lesson" control still hides it, because the card then goes idle.
+  let lastTutorialStepKey = null;
+  function syncTutorialDock() {
+    const dock = byId('tutorial-dock');
+    const box = byId('learn-step');
+    if (!dock || !box) return;
+    const running = box.childElementCount > 0 && box.querySelector('[data-tutorial-state="idle"]') === null;
+    if (dock.getAttribute('data-tutorial-active') !== String(running)) dock.setAttribute('data-tutorial-active', String(running));
+    const stepNode = running ? box.querySelector('[data-tutorial-step]') : null;
+    const lessonName = box.querySelector('.tutorial-lesson-name');
+    const key = stepNode ? (lessonName ? lessonName.textContent : '') + '/' + stepNode.getAttribute('data-tutorial-step') : null;
+    if (key !== null && key !== lastTutorialStepKey) expandInspector();
+    lastTutorialStepKey = key;
+  }
+
+  // ---- Screen polish R3.1: no stray "null" text --------------------------------------------------------------------------
+  // Renderers outside this lane's files pass a child that can be null to replaceChildren(), which the DOM turns into a
+  // literal "null" text node: the tutorial Then vs. Now box (no caution line, tutorial/runner.js), the New Woodland
+  // preview (no site label, dialogs/woodland.js) and the survey-inspection tree card (no local-origin note,
+  // dialogs/woodland-inspection.js). Until those are fixed at source, a text node that is exactly "null" is removed from
+  // these containers as soon as it is added (observer callbacks run before the next paint). The windthrow salvage box is
+  // fixed at source (panels/inspector.js) and is watched as well, as a safety net.
+  const NULL_TEXT_CONTAINERS = ['learn-step', 'learn-then-now', 'woodland-preview', 'inspection-tree', 'salvage-inspector'];
+  function removeNullText(node) {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === Node.TEXT_NODE && child.nodeValue === 'null') child.remove();
+    }
+  }
+  function watchNullText() {
+    if (typeof MutationObserver !== 'function') return;
+    const observer = new MutationObserver((records) => {
+      for (const record of records) if (record.target.nodeType === Node.ELEMENT_NODE) removeNullText(record.target);
+    });
+    for (const id of NULL_TEXT_CONTAINERS) {
+      const node = byId(id);
+      if (!node) continue;
+      removeNullText(node);
+      observer.observe(node, { childList: true, subtree: true });
+    }
+  }
+
   // ---- rendering ------------------------------------------------------------------------------------------------------
 
   function renderAll() {
     if (!state.view || !state.labels) return;
+    updateWoodlandChosen();
+    if (!state.woodlandChosen) { renderBlankStart(); return; }
+    setBlankStart(false);
     const active = document.activeElement;
     const focusKey = active && active.getAttribute ? active.getAttribute('data-focus-key') : null;
     renderStatus();
@@ -536,6 +635,7 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
     renderInspection();
     // Tutorial (TUT-P1): observes the state just rendered; it never switches panes and never sends a forestry command.
     tutorialAfterRender(state);
+    syncTutorialDock();
     if (focusKey) {
       const again = document.querySelector('[data-focus-key="' + CSS.escape(focusKey) + '"]');
       if (again && again !== document.activeElement) again.focus();
@@ -984,7 +1084,7 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
   }
 
   async function handleMapIntent(intent) {
-    if (!intent) return;
+    if (!intent || !state.woodlandChosen) return;
     if (intent.kind === MAP_INTENT_KINDS.CAMERA_CHANGE) {
       state.zoom = intent.zoom;
       state.centre = intent.centre ? { u: intent.centre.u, v: intent.centre.v } : null;
@@ -1312,7 +1412,7 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (document.querySelector('dialog[open]')) return;
     if (isTypingContext(event.target)) return;
-    if (!state.view) return;
+    if (!state.view || !state.woodlandChosen) return;
 
     const key = event.key;
     if (key >= '1' && key <= '5') {
@@ -1392,6 +1492,17 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
   function wire() {
     // CCF-2D-FULLSCREEN: floating action row, inspector toggle, details dialog, alert badge and hover tag.
     byId('learn-open').addEventListener('click', () => { showPane('learn'); byId('learn-heading').focus(); });
+    // Screen polish R1: the tutorial runner handles these clicks first; a lesson without a starter woodland then reveals
+    // the open woodland. (The opening dialog's "Guide me…" choice creates its starter in the runner itself.)
+    byId('tutorial-opening-actions').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-tutorial-opening]');
+      const choice = button ? OPENING_CHOICES.find((c) => c.key === button.getAttribute('data-tutorial-opening')) : null;
+      if (choice) revealForLesson(choice.lessonId);
+    });
+    byId('learn-menu').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-tutorial-start]');
+      if (button) startLessonWoodland(button.getAttribute('data-tutorial-start'));
+    });
     byId('inspector-toggle').addEventListener('click', () => setInspectorCollapsed(!state.inspectorCollapsed));
     byId('details-open').addEventListener('click', () => openDialog(byId('details-dialog'), byId('details-close')));
     byId('details-close').addEventListener('click', () => { byId('details-dialog').close(); byId('details-open').focus(); });
@@ -1678,7 +1789,7 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       if (frame) return;
       frame = window.requestAnimationFrame(async () => {
         frame = 0;
-        if (!state.view || !state.labels) return;
+        if (!state.view || !state.labels || !state.woodlandChosen) return;
         const nextLaneCap = maxAdjacentLanes(window.innerWidth);
         if (nextLaneCap !== lastLaneCap) {
           lastLaneCap = nextLaneCap;
@@ -1725,6 +1836,7 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
   mapRenderer.mount(byId('map-pane'), { onIntent: handleMapIntent, initialFrame: buildMapFrame() });
   initExplainPopover();
   wire();
+  watchNullText();
   initTutorial();
   // Ask whether a survey inspection is open only after the boot read, so the stand/view boot order is unchanged.
   reread(false).then(restoreInspection);

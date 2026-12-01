@@ -291,6 +291,10 @@
     // Tutorial (TUT-P1): presentation flags the runner sets and the map renderer reads (the renderer never imports it).
     tutorialRingWhileSelecting: false,
     tutorialHalo: null, // { areaId, treeId } of the focal Crop Tree while its spotlight shows, or null
+    // Screen polish R1 (blank start): false until the player starts a tutorial woodland, creates a new woodland or loads a
+    // save. While false the page draws no woodland at all: the server's start-up session is read only for its command
+    // fence and labels, never drawn.
+    woodlandChosen: false,
   };
 
   // The Core Scots pine / site-moisture section of the ecology DTO (Forest Maker woodlands only), or null.
@@ -450,6 +454,9 @@
     // A successful New woodland or Load replaces the woodland, and the server ends any survey inspection in that same
     // commit, so the page drops its inspection screen too.
     state.inspection = null;
+    // Screen polish R1: a successful New woodland (including a tutorial starter woodland) or Load is the player's
+    // explicit choice, so the woodland is drawn from now on.
+    state.woodlandChosen = true;
     state.selected = {};
     state.selectedJuvenile = null;
     state.drafts = {};

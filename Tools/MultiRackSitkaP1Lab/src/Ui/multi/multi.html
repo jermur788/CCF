@@ -85,7 +85,7 @@
   </div>
 </section>
 
-<main id="workspace" class="workspace fullscreen" data-legend="compact" data-lens="woodland" data-inspector="open">
+<main id="workspace" class="workspace fullscreen" data-legend="compact" data-lens="woodland" data-inspector="open" data-blank-start="true">
   <!-- CCF-2D-FULLSCREEN (spec multi-2d-fullscreen-map-layout-v1): the map fills the window edge to edge. Every control floats
        over it in semi-transparent pills; the overlay wrappers take no pointer events, so the open map stays clickable. -->
   <section class="map-panel" aria-labelledby="map-heading">
@@ -529,6 +529,9 @@
       <div id="rank-layer" class="rank-layer" role="group" aria-label="Competitor ranks on the map: each button adds or removes that tree in the local Fell draft" hidden></div>
       <!-- R6: species-first hover tag ("Sitka spruce · R3-215"), never a native tooltip. -->
       <div id="map-hover-tag" class="map-hover-tag" aria-hidden="true" hidden></div>
+      <!-- Screen polish R1: until the player starts a tutorial woodland, creates one or loads a save, the map stays an empty
+           canvas with this quiet prompt (shown by CSS while #workspace has data-blank-start). -->
+      <p id="blank-start-prompt" class="blank-start-prompt">Create a new woodland, load a save, or open Learn to begin</p>
 
       <div class="map-overlay ov-top-left">
         <div class="ov-pill ov-actions" role="toolbar" aria-label="Game">
@@ -642,6 +645,12 @@
       <button type="button" class="view-tab" data-pane-button="details" aria-controls="pane-details" aria-pressed="false">Details</button>
       <button type="button" class="view-tab" data-pane-button="learn" aria-controls="pane-learn" aria-pressed="false">Learn</button>
     </nav>
+    <!-- Screen polish R2: the active tutorial step card (#learn-step, rendered by tutorial/runner.js) is mounted here, outside
+         the panes that showPane() swaps, so it stays pinned above the Tree / Work Plan content while a lesson runs. main.js
+         only marks whether a lesson step is showing; the runner decides the content. -->
+    <section id="tutorial-dock" class="tutorial-dock" aria-label="Current tutorial step" data-tutorial-active="false">
+      <div id="learn-step" class="learn-step"></div>
+    </section>
     <div id="pane-tree" class="pane">
       <!-- Inspect Cell mode: explicitly SWAPS the inspector body (never stacks above the tree panel). -->
       <section id="cell-panel" class="panel cell-panel" aria-labelledby="cell-heading" hidden>
@@ -748,7 +757,7 @@
       <section id="tree-panel" class="panel tree-panel" aria-labelledby="inspector-heading">
         <div id="inspector-empty" class="inspector-empty">
           <h2 class="eyebrow-heading">Reference tree</h2>
-          <p>No tree selected in this rack. Click a crown on the map, use the Trees tab, or type an exact tree ID below.</p>
+          <p>No tree selected in this rack. Click a crown on the map, use the Trees tab, or type a tree label such as R3-215 below.</p>
         </div>
         <div id="inspector-body" hidden>
           <div class="ref-card">
@@ -832,8 +841,8 @@
           <ul id="overlap-list" class="list"></ul>
         </div>
         <p class="field quick-id">
-          <label for="quick-id">Select by exact tree ID (case-sensitive; press Enter)</label>
-          <input id="quick-id" type="search" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <label for="quick-id">Find a tree by its label (press Enter)</label>
+          <input id="quick-id" type="search" placeholder="e.g. R3-215" autocomplete="off" autocapitalize="off" spellcheck="false">
         </p>
       </section>
     </div>
@@ -963,8 +972,8 @@
       <section class="panel" aria-labelledby="trees-heading">
         <h2 id="trees-heading" tabindex="-1">Trees</h2>
         <p class="field">
-          <label for="tree-search">Filter by exact tree ID text (case-sensitive; Enter selects an exact match)</label>
-          <input id="tree-search" type="search" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <label for="tree-search">Filter by tree label (Enter selects an exact match)</label>
+          <input id="tree-search" type="search" placeholder="e.g. R3-215" autocomplete="off" autocapitalize="off" spellcheck="false">
         </p>
         <p id="rows-shown" class="small-note"></p>
         <div class="table-wrap" role="region" aria-labelledby="trees-heading" tabindex="0">
@@ -1031,7 +1040,6 @@
     <div id="pane-learn" class="pane">
       <section class="panel learn-panel" aria-labelledby="learn-heading">
         <h2 id="learn-heading" tabindex="-1">Learn</h2>
-        <div id="learn-step" class="learn-step"></div>
         <div id="learn-then-now" class="learn-then-now" hidden></div>
         <div id="learn-menu" class="learn-menu"></div>
         <p id="learn-storage-note" class="small-note" hidden></p>
