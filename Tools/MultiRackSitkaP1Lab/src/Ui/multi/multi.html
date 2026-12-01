@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <meta name="referrer" content="no-referrer">
-<title>Two-area Stand Map</title>
+<title>Woodland Rack Map</title>
 <link rel="stylesheet" href="multi.css">
 <script type="module" src="multi/main.js"></script>
 </head>
@@ -21,7 +21,7 @@
       <path d="M15 1 6 13h5L3 25h10v9h4v-9h10l-8-12h5Z"></path>
     </svg>
     <div class="brand-text">
-      <h1 id="page-title">Two-area Stand Map</h1>
+      <h1 id="page-title">Woodland Rack Map</h1>
     </div>
   </div>
   <div class="top-actions">
@@ -53,7 +53,7 @@
     <button type="button" id="advance" class="advance">
       <span class="advance-icon" aria-hidden="true">▷</span>
       <span class="advance-text"><span id="advance-label" class="btn-title">Advance one ecological year</span>
-        <span id="advance-sub" class="btn-sub">Both areas · does not execute work</span></span>
+        <span id="advance-sub" class="btn-sub">All racks · does not execute work</span></span>
     </button>
     <button type="button" id="reread" class="reread" aria-label="Re-read current state" title="Re-read current state"><span aria-hidden="true">↻</span> Re-read</button>
   </div>
@@ -109,11 +109,11 @@
   <p id="economy-strip-note" class="economy-strip-note">Sell &amp; Extract · Keep for Own Use · Leave as Deadwood</p>
 </section>
 
-<section class="summary" aria-label="Areas and Work Plan at a glance">
+<section class="summary" aria-label="Racks and Work Plan at a glance">
   <div id="area-cards" class="area-cards"></div>
   <div class="card plan-card">
     <div class="plan-card-text">
-      <p id="plan-card-eyebrow" class="eyebrow">Shared Work Plan · both areas</p>
+      <p id="plan-card-eyebrow" class="eyebrow">Shared Work Plan · all racks</p>
       <p class="plan-card-main"><strong id="plan-summary">–</strong> <span id="plan-summary-sub" class="plan-card-sub"></span></p>
     </div>
     <button type="button" id="view-plan" class="link-button">View plan <span aria-hidden="true">→</span></button>
@@ -211,14 +211,14 @@
           <option value="undergrowth">Overlay: Undergrowth</option>
           <option value="seedlings">Overlay: Natural Seedlings</option>
         </select>
-        <button type="button" id="lane-mode-toggle" class="mode-btn lane-mode-toggle" aria-pressed="false" title="Toggle between adjacent lanes (2–3 wide, 2 compact) and 1-lane precision view (M)" hidden>1 lane</button>
+        <button type="button" id="lane-mode-toggle" class="mode-btn lane-mode-toggle" aria-pressed="false" title="Single-rack focus: show only the focused rack, or the focused rack with its neighbours (M)" hidden>Single-rack focus: Off</button>
         <p id="lens-active-desc" class="lens-active-desc"></p>
       </div>
     </div>
 
     <div id="map-pane" class="map-pane" data-lens="woodland">
       <svg id="map" viewBox="0 0 40 40" role="img" aria-labelledby="map-title map-desc">
-        <title id="map-title">Map of the selected management area, north up</title>
+        <title id="map-title">Map of the focused rack and its neighbours, north up</title>
         <desc id="map-desc">Loading the current view.</desc>
         <defs>
           <clipPath id="area-clip"><polygon id="area-clip-shape" points="0,0"></polygon></clipPath>
@@ -379,8 +379,29 @@
             <circle cx="0" cy="0" r="106" fill="none" stroke="#06111d" stroke-width="14" opacity="0.88"></circle>
             <circle cx="0" cy="0" r="110" fill="none" stroke="#f5d57a" stroke-width="4.5"></circle>
             <circle cx="0" cy="0" r="101" fill="none" stroke="#d4aa48" stroke-width="3.2"></circle>
-            <circle cx="0" cy="104" r="21" fill="#10202f" stroke="#f5d57a" stroke-width="4.5"></circle>
-            <text x="0" y="105" fill="#f5d57a" font-size="25" font-weight="800" text-anchor="middle" dominant-baseline="central">C</text>
+            <circle cx="0" cy="104" r="21" fill="#0b1620" stroke="#f5d57a" stroke-width="4.5"></circle>
+            <text x="0" y="105" fill="#ffffff" font-size="25" font-weight="800" text-anchor="middle" dominant-baseline="central">C</text>
+          </symbol>
+
+          <!-- Sheet v2 status markers (hand-authored so they stay crisp at map scale): Pending = dashed amber #edc774 + clock;
+               Approved = solid pale blue #88c5e8 + check; Completed = dark slate + clipboard (History Log). -->
+          <symbol id="ccf-status-pending" viewBox="-16 -16 32 32">
+            <circle cx="0" cy="0" r="14" fill="#231e11" stroke="#edc774" stroke-width="2.6" stroke-dasharray="4.2 2.6"></circle>
+            <circle cx="0" cy="0" r="7.6" fill="none" stroke="#edc774" stroke-width="2.2"></circle>
+            <path d="M0-4.6 V0 H3.6" fill="none" stroke="#edc774" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+          </symbol>
+          <symbol id="ccf-status-approved" viewBox="-16 -16 32 32">
+            <circle cx="0" cy="0" r="14" fill="#88c5e8" stroke="#dff2ff" stroke-width="2"></circle>
+            <circle cx="0" cy="0" r="8.6" fill="#0f3550"></circle>
+            <path d="M-4.2 0.2 L-1.2 3.4 L4.6-3.2" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>
+          </symbol>
+          <symbol id="ccf-status-completed" viewBox="-16 -16 32 32">
+            <circle cx="0" cy="0" r="14" fill="#26303b" stroke="#c9d3dd" stroke-width="2"></circle>
+            <rect x="-6" y="-7.5" width="12" height="15" rx="1.6" fill="none" stroke="#eef2f6" stroke-width="1.8"></rect>
+            <rect x="-3" y="-9.2" width="6" height="3.4" rx="1" fill="#eef2f6"></rect>
+            <path d="M-3.2-2 H3.2 M-3.2 1.4 H1" stroke="#eef2f6" stroke-width="1.4" stroke-linecap="round"></path>
+            <circle cx="4.6" cy="5" r="3.8" fill="#88c5e8" stroke="#26303b" stroke-width="1"></circle>
+            <path d="M2.9 5 L4.2 6.3 L6.3 3.9" fill="none" stroke="#0f3550" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"></path>
           </symbol>
 
           <!-- Sapling markers for exact planted juveniles (PJ) -->
@@ -631,10 +652,10 @@
         </div>
         <div class="zoom-row" role="group" aria-label="Zoom">
           <button type="button" id="zoom-out" class="icon" aria-label="Zoom out" title="Zoom out"><span aria-hidden="true">−</span></button>
-          <button type="button" id="zoom-fit" class="icon fit" aria-label="Fit whole area" title="Fit whole area">Fit</button>
+          <button type="button" id="zoom-fit" class="icon fit" aria-label="Fit the racks shown" title="Fit the racks shown">Fit</button>
           <button type="button" id="zoom-in" class="icon" aria-label="Zoom in" title="Zoom in"><span aria-hidden="true">+</span></button>
         </div>
-        <div id="area-switch" class="dock-areas" role="group" aria-label="Choose the area shown on the map and in the tree table (two separate management areas)"></div>
+        <div id="area-switch" class="dock-areas" role="group" aria-label="Focus a rack: it is centred on the map and listed in the tree table"></div>
       </div>
 
       <div class="map-orient">
@@ -647,7 +668,7 @@
       <!-- Floating full-legend popover (Option B): opens on demand without creating a permanent 3rd/4th layout column. -->
       <aside id="legend-panel" class="legend-panel" aria-labelledby="legend-heading" hidden>
         <div class="legend-head">
-          <h2 id="legend-heading">Full map legend (16 symbols)</h2>
+          <h2 id="legend-heading">Full map legend</h2>
           <button type="button" id="legend-hide" class="link-button small-link" aria-controls="legend-panel" aria-expanded="false">× Collapse</button>
         </div>
         <ul id="legend" class="legend"></ul>
@@ -788,7 +809,7 @@
       <section id="tree-panel" class="panel tree-panel" aria-labelledby="inspector-heading">
         <div id="inspector-empty" class="inspector-empty">
           <h2 class="eyebrow-heading">Reference tree</h2>
-          <p>No tree selected in this area. Click a crown on the map, use the Trees tab, or type an exact tree ID below.</p>
+          <p>No tree selected in this rack. Click a crown on the map, use the Trees tab, or type an exact tree ID below.</p>
         </div>
         <div id="inspector-body" hidden>
           <div class="ref-card">
@@ -888,12 +909,12 @@
 
         <details id="nav-sec-lanes" class="nav-section" open>
           <summary class="nav-summary">
-            <span class="nav-summary-title">Lanes / Areas <span id="nav-lanes-count" class="count">0</span></span>
+            <span class="nav-summary-title">Racks <span id="nav-lanes-count" class="count">0</span></span>
             <span class="tag nav-scope-tag" data-scope-kind="whole">Whole woodland</span>
           </summary>
           <div class="nav-cycle-row">
-            <button type="button" class="small secondary" data-nav-cycle="lanes" data-nav-dir="-1">← Prev lane [</button>
-            <button type="button" class="small secondary" data-nav-cycle="lanes" data-nav-dir="1">Next lane ] →</button>
+            <button type="button" class="small secondary" data-nav-cycle="lanes" data-nav-dir="-1">← Prev rack [</button>
+            <button type="button" class="small secondary" data-nav-cycle="lanes" data-nav-dir="1">Next rack ] →</button>
           </div>
           <div id="nav-lanes-body"></div>
         </details>
@@ -901,7 +922,7 @@
         <details id="nav-sec-crops" class="nav-section" open>
           <summary class="nav-summary">
             <span class="nav-summary-title">Marked Crop Trees <span id="nav-crops-count" class="count">0</span></span>
-            <span id="nav-crops-scope" class="tag nav-scope-tag" data-scope-kind="visible">Visible lanes</span>
+            <span id="nav-crops-scope" class="tag nav-scope-tag" data-scope-kind="visible">Racks shown</span>
           </summary>
           <div class="nav-cycle-row">
             <button type="button" class="small secondary" data-nav-cycle="crops" data-nav-dir="-1" disabled>← Prev crop</button>
@@ -942,7 +963,7 @@
 
     <div id="pane-plan" class="pane">
       <section class="panel" aria-labelledby="plan-heading">
-        <p class="ref-top"><span class="eyebrow">Work Plan</span> <span class="tag">Both areas</span></p>
+        <p class="ref-top"><span class="eyebrow">Work Plan</span> <span class="tag">All racks</span></p>
         <div class="heading-with-help">
           <h2 id="plan-heading" tabindex="-1">Work plan</h2>
           <button type="button" class="explain-btn explain-btn-xs" data-explain="work-plan-gate" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain Work Plan commitment gate">?</button>
@@ -987,14 +1008,14 @@
           <p class="plan-actions"><button type="button" id="execute" class="execute wide"></button></p>
           <p class="small-note">Opens an exact-ID confirmation. No automatic execution.</p>
           <div id="approved-areas"></div>
-          <p class="small-note">One shared plan. Each area’s tree IDs and outcomes remain separate.</p>
+          <p class="small-note">One shared plan. Each rack’s tree IDs and outcomes remain separate.</p>
           <p class="actions"><button type="button" id="cancel-approved" class="secondary"></button></p>
         </div>
         <p id="plan-scope" class="small-note"></p>
         <p class="advisory">Advancing a year is a separate action. If work remains unexecuted, explicit cancellation consent is required.</p>
       </section>
       <section class="panel" aria-labelledby="receipt-heading">
-        <div class="ref-top"><h2 id="receipt-heading" tabindex="-1">Latest receipt</h2><span class="wp-pill wp-completed">☑ Completed · History Log</span></div>
+        <div class="ref-top"><h2 id="receipt-heading" tabindex="-1">Latest receipt</h2><span class="wp-status wp-status-completed" data-status-chip="completed"><svg viewBox="0 0 32 32" width="14" height="14" aria-hidden="true" focusable="false"><use href="#ccf-status-completed" x="0" y="0" width="32" height="32"></use></svg>COMPLETED · HISTORY LOG</span></div>
         <div id="receipt"></div>
       </section>
     </div>
@@ -1009,7 +1030,7 @@
         <p id="rows-shown" class="small-note"></p>
         <div class="table-wrap" role="region" aria-labelledby="trees-heading" tabindex="0">
           <table id="tree-table">
-            <caption id="tree-caption">Every tree of the shown area, with its exact ID</caption>
+            <caption id="tree-caption">Every tree of the focused rack, with its exact ID</caption>
             <thead>
               <tr>
                 <th scope="col">Select</th>
@@ -1035,7 +1056,7 @@
 
     <div id="pane-history" class="pane">
       <section class="panel" aria-labelledby="year-heading">
-        <h2 id="year-heading" tabindex="-1">Year results per area</h2>
+        <h2 id="year-heading" tabindex="-1">Year results per rack</h2>
         <div id="skip-summary" class="skip-summary" hidden></div>
         <div id="year-latest"></div>
         <p id="history-truncated-note" class="small-note" hidden></p>
@@ -1181,14 +1202,14 @@
 
 <dialog id="woodland-dialog" class="woodland-dialog" aria-labelledby="woodland-title" aria-describedby="woodland-intro">
   <h2 id="woodland-title">New woodland</h2>
-  <p id="woodland-intro" class="note">Choose a built-in stand, a 0.64 ha forest-maker preset, or build a custom woodland from an Irish field shape. Every lane polygon, 2.5 m moisture cell, stem count, area and validation comes directly from the Core engine.</p>
+  <p id="woodland-intro" class="note">Choose a built-in stand, a 0.64 ha forest-maker preset, or build a custom woodland from an Irish field shape. Every rack polygon, 2.5 m moisture cell, stem count, size and validation comes directly from the Core engine.</p>
   <div id="woodland-choices" class="woodland-choices" role="radiogroup" aria-label="Woodland type"></div>
   <fieldset id="woodland-custom-fields" class="woodland-custom" hidden>
     <legend>Full custom woodland builder</legend>
     <p id="cwb-bounds-hint" class="small-note"></p>
     <div class="woodland-grid">
       <div class="field"><label for="cwb-template">Field shape</label><select id="cwb-template"></select></div>
-      <div class="field"><label for="cwb-lanes">Work lanes</label><input id="cwb-lanes" type="number" step="1"></div>
+      <div class="field"><label for="cwb-lanes">Racks</label><input id="cwb-lanes" type="number" step="1"></div>
       <div class="field"><label for="cwb-age">Starting age (yr)</label><input id="cwb-age" type="number" step="1"></div>
       <div class="field"><label for="cwb-stocking">Stocking (trees/ha)</label><input id="cwb-stocking" type="number" step="50"></div>
       <div class="field"><label for="cwb-edge">Mature edge seed trees</label><input id="cwb-edge" type="number" step="1"></div>

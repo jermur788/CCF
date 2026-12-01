@@ -1,5 +1,5 @@
 // S0c provenance: dom.js [L1] — section(s) 1 from multi.js
-import { EXPLANATIONS, SVG_NS, byId, state } from './store.js';
+import { EXPLANATIONS, SVG_NS, byId, rackText, state } from './store.js';
   // ---- small DOM helpers ----------------------------------------------------------------------------------------------
 
   export function setAttributes(node, attributes) {
@@ -35,8 +35,9 @@ import { EXPLANATIONS, SVG_NS, byId, state } from './store.js';
     return el('div', className ? { class: className } : null, el('dt', null, term), el('dd', null, value));
   }
 
+  // Fixed page text from Core, shown in the page's rack wording (see rackText in store.js).
   export function label(name) {
-    return state.labels && typeof state.labels[name] === 'string' ? state.labels[name] : '';
+    return state.labels && typeof state.labels[name] === 'string' ? rackText(state.labels[name]) : '';
   }
 
   export function fill(template, values) {

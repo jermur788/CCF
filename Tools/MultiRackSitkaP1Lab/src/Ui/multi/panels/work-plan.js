@@ -1,13 +1,18 @@
 // S0c provenance: panels/work-plan.js [L4] — section(s) 14 from multi.js
 import { el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
 import { svgRenderer, usableCentre, viewBox } from '../map/renderer-svg.js';
-import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
+import { rackName, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
+  // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
+  // Completed = dark slate + clipboard + "COMPLETED · HISTORY LOG". The action icon is the same symbol the map and legend use.
+  export function statusChip(kind) {
+    const word = kind === 'approved' ? 'APPROVED' : kind === 'completed' ? 'COMPLETED · HISTORY LOG' : 'PENDING';
+    return el('span', { class: 'wp-status wp-status-' + kind, 'data-status-chip': kind }, useIcon('ccf-status-' + kind, 14), word);
+  }
   function statePill(approved, actionIconId, actionWord) {
-    return el('span', { class: 'wp-pill ' + (approved ? 'wp-approved' : 'wp-pending') },
-      useIcon(actionIconId, 15),
-      approved ? ('✓ Approved ' + actionWord) : ('◷ Pending ' + actionWord));
+    return el('span', { class: 'wp-pill ' + (approved ? 'wp-approved' : 'wp-pending'), 'data-action-icon': actionIconId },
+      useIcon(actionIconId, 18), statusChip(approved ? 'approved' : 'pending'), el('span', { class: 'wp-verb' }, actionWord));
   }
 
   function executorForOrder(kind, areaId, targetKey) {
@@ -183,7 +188,7 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
     ].filter(Boolean).join(' · ');
   }
   function perAreaCounts(orders) {
-    return allAreas().map((area) => area.label + ' ' + ordersIn(orders, area.areaId).length).join(' · ');
+    return allAreas().map((area) => rackName(area.areaId) + ': ' + ordersIn(orders, area.areaId).length).join(' · ');
   }
 
   function renderEconomyQuote() {
@@ -331,7 +336,7 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
       const n = orders.length + prunes.length + clears.length + plants.length;
       return el('section', { class: 'plan-area', 'aria-label': 'Pending in ' + areaName(area.areaId) },
         el('h4', null, areaName(area.areaId) + ' · ' + plural(n, 'pending order', 'pending orders')),
-        n === 0 ? el('p', { class: 'small-note' }, 'No pending orders in this area.') : null,
+        n === 0 ? el('p', { class: 'small-note' }, 'No pending orders in this rack.') : null,
         orders.length === 0 ? null : orderList(orders, false, true),
         prunes.length === 0 ? null : pruneList(prunes, false, true),
         ecoOrderList(clears, plants, false, true));
@@ -379,9 +384,9 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
       if (state.lastWasReplay) parts.push(el('p', { class: 'warning' }, label('MultiAlreadyExecuted')));
       const seen = state.lastExecution;
       const revision = seen && seen.executionKey === event.executionKey ? seen.workRevisionBefore + ' → ' + seen.workRevisionAfter : String(event.workRevision);
-      parts.push(el('p', null, 'Completed · ecological year ' + event.ecologicalYear + ' · work revision ' + revision + ' · ' +
+      parts.push(el('p', null, statusChip('completed'), ' Ecological year ' + event.ecologicalYear + ' · work revision ' + revision + ' · ' +
         event.areas.reduce((sum, change) => sum + change.fells.length, 0) + ' trees felled'));
-      parts.push(table('Receipt per area (actual before → actual after)', ['Area', 'Living trees', 'Basal area (m²/ha)', 'Felled (recorded reason)'],
+      parts.push(table('Receipt per rack (actual before → actual after)', ['Rack', 'Living trees', 'Basal area (m²/ha)', 'Felled (recorded reason)'],
         event.areas.map((change) => [areaShort(change.areaId), change.before.livingCount + ' → ' + change.after.livingCount,
           fixed(change.before.basalAreaM2PerHa, 2) + ' → ' + fixed(change.after.basalAreaM2PerHa, 2),
           change.fells.length === 0 ? 'none' : change.fells.map((fell) => fell.treeId + ' (' + fell.cause + '; ' + fell.reason + ')').join('; ')])));
@@ -403,7 +408,7 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
         for (const p of (seen.plantings || [])) {
           ecoRows.push([p.kind, areaShort(p.areaId), p.orderId, (p.speciesId ? speciesLabel(p.speciesId) + ' · ' : '') + 'X ' + fixed(p.xm, 2) + ', Z ' + fixed(p.zm, 2)]);
         }
-        parts.push(table('Clearing and planting committed in this Execute', ['Action', 'Area', 'Order / Cell', 'Detail'], ecoRows));
+        parts.push(table('Clearing and planting committed in this Execute', ['Action', 'Rack', 'Order / Cell', 'Detail'], ecoRows));
       }
       if (state.ecology && ((state.ecology.planted && state.ecology.planted.length > 0) ||
           (state.ecology.shelters && state.ecology.shelters.length > 0) ||
@@ -482,25 +487,25 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
       const record = years[years.length - 1];
       latest.replaceChildren(
         el('p', null, 'Latest year ' + record.yearBefore + ' → ' + record.yearAfter + (record.cancelledUnexecutedWork ?
-          ' · unexecuted work in both areas was cancelled at zero Fell.' : '.')),
-        table('Year ' + record.yearBefore + ' → ' + record.yearAfter + ' per area', ['Area', 'Living trees', 'Basal area (m²/ha)', 'Natural deaths'],
+          ' · unexecuted work in every rack was cancelled at zero Fell.' : '.')),
+        table('Year ' + record.yearBefore + ' → ' + record.yearAfter + ' per rack', ['Rack', 'Living trees', 'Basal area (m²/ha)', 'Natural deaths'],
           record.areas.map((year) => [areaShort(year.areaId), year.before.livingCount + ' → ' + year.after.livingCount,
             fixed(year.before.basalAreaM2PerHa, 2) + ' → ' + fixed(year.after.basalAreaM2PerHa, 2),
             naturalDeathsText(year)])));
     }
     const history = [];
     if (years.length > 0) {
-      history.push(table('Every committed year, per area', ['Year', 'Area', 'Living trees', 'Basal area (m²/ha)', 'Natural deaths'],
+      history.push(table('Every committed year, per rack', ['Year', 'Rack', 'Living trees', 'Basal area (m²/ha)', 'Natural deaths'],
         years.flatMap((record) => record.areas.map((year) => [record.yearBefore + ' → ' + record.yearAfter, areaShort(year.areaId),
           year.before.livingCount + ' → ' + year.after.livingCount,
           fixed(year.before.basalAreaM2PerHa, 2) + ' → ' + fixed(year.after.basalAreaM2PerHa, 2),
           year.noLivingStems ? 'no living stems' : String(year.naturalDeaths.length)]))));
     }
     if (view.events.length > 0) {
-      history.push(el('p', null, el('span', { class: 'wp-pill wp-completed' }, '☑ Completed · History Log')));
-      history.push(table('Executed work events', ['Year', 'Work revision', 'Felled per area'],
+      history.push(el('p', null, statusChip('completed')));
+      history.push(table('Executed work events', ['Year', 'Work revision', 'Felled per rack'],
         view.events.map((event) => [String(event.ecologicalYear), String(event.workRevision),
-          event.areas.map((change) => change.areaId + ': ' + (change.fells.length === 0 ? 'none' : change.fells.map((fell) => fell.treeId).join(', '))).join(' · ')])));
+          event.areas.map((change) => rackName(change.areaId) + ': ' + (change.fells.length === 0 ? 'none' : change.fells.map((fell) => fell.treeId).join(', '))).join(' · ')])));
     }
     byId('history').replaceChildren(...history);
   }
@@ -528,7 +533,7 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
     }
     byId('tree-rows').replaceChildren(...rows);
     byId('tree-caption').textContent = 'Every tree of ' + areaName(area.areaId) + ', with its exact ID and species';
-    byId('rows-shown').textContent = rows.length + ' rows shown for ' + area.label + (query !== '' ? ' (filtered)' : '');
+    byId('rows-shown').textContent = rows.length + ' rows shown for ' + rackName(area.areaId) + (query !== '' ? ' (filtered)' : '');
     const pjs = plantedIn(area.areaId);
     const pjSec = byId('planted-section');
     pjSec.hidden = pjs.length === 0;
@@ -585,7 +590,7 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
         const loaded = areaView(area.areaId);
         const seedPart = loaded && loaded.simulationSeed !== undefined ? ' · seed ' + loaded.simulationSeed : '';
         const countPart = loaded && loaded.trees ? loaded.trees.length + ' tree records' : area.stand.livingCount + ' living trees';
-        return pair(area.label + ' (' + area.areaId + ')', area.areaM2Exact + ' m² (' + fixed(area.areaHa, 4) + ' ha)' + seedPart + ' · ' + countPart);
+        return pair(rackName(area.areaId) + ' (' + area.areaId + ')', area.areaM2Exact + ' m² (' + fixed(area.areaHa, 4) + ' ha)' + seedPart + ' · ' + countPart);
       }),
       pair('Models', 'RNG v' + s.rngModelVersion + ' · growth model v' + s.growthModelVersion + ' · rules ' + s.p1AlgorithmVersion +
         ' · ' + s.areaModelVersion, 'wide'),
@@ -613,7 +618,7 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
         ordersIn(pendingPl, area.areaId).length + ordersIn(approvedPl, area.areaId).length;
       return {
         areaId: area.areaId,
-        label: area.label,
+        label: rackName(area.areaId),
         livingCount: area.stand ? area.stand.livingCount : 0,
         isActive: area.areaId === state.areaId,
         isVisible: visibleSet.has(area.areaId),
@@ -628,7 +633,7 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
         const tree = (area.trees || []).find((t) => t.treeId === treeId);
         crops.push({
           areaId: area.areaId,
-          areaLabel: area.label,
+          areaLabel: rackName(area.areaId),
           treeId,
           species: speciesLabel(speciesOf(treeId)),
           dbhCm: tree ? tree.dbhCm : null,
@@ -640,7 +645,7 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
       kind: allLanesLoaded ? 'whole' : 'visible',
       label: allLanesLoaded
         ? 'Whole woodland'
-        : 'Visible lanes (' + loadedAreas.length + ' of ' + areas.length + ')',
+        : 'Racks shown (' + loadedAreas.length + ' of ' + areas.length + ')',
     };
 
     const work = [];
@@ -676,8 +681,8 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
     const scopeEl = byId('nav-scope-summary');
     if (scopeEl) {
       scopeEl.textContent = isMultiLaneStand()
-        ? 'Showing ' + snap.visibleCount + ' of ' + snap.totalLanes + ' lanes on map · Lanes & Work Plan are whole-woodland; Marked Crops reflect visible loaded lanes.'
-        : 'Whole woodland (' + snap.totalLanes + ' areas) loaded in view.';
+        ? 'Showing ' + snap.visibleCount + ' of ' + snap.totalLanes + ' racks on the map · Racks & Work Plan are whole-woodland; Marked Crops reflect the racks shown.'
+        : 'Whole woodland (' + snap.totalLanes + (snap.totalLanes === 1 ? ' rack' : ' racks') + ') loaded in view.';
     }
 
     const lanesCount = byId('nav-lanes-count');
@@ -713,7 +718,7 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
       if (snap.crops.length === 0) {
         cropsBody.replaceChildren(el('p', { class: 'small-note' },
           snap.cropScope.kind === 'visible'
-            ? 'No marked Crop Trees in currently visible lanes. Switch lanes to check off-screen lanes, or mark a living tree in Select Tree mode.'
+            ? 'No marked Crop Trees in the racks shown. Focus another rack to check it, or mark a living tree in Select Tree mode.'
             : 'No marked Crop Trees yet. Select any living tree to designate a retained Crop Tree (C).'));
       } else {
         cropsBody.replaceChildren(el('ul', { class: 'list nav-list' }, ...snap.crops.map((c) => {
@@ -754,7 +759,7 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
           },
           el('span', { class: 'nav-item-main' },
             el('span', { class: 'wp-pill ' + (w.approved ? 'wp-approved' : 'wp-pending') },
-              (w.approved ? '✓ Approved ' : '◷ Pending ') + w.kind),
+              (w.approved ? 'APPROVED ' : 'PENDING ') + w.kind),
             el('span', { class: 'mono' }, w.target)),
           el('span', { class: 'nav-item-sub' }, w.areaLabel))))));
       }

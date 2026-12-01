@@ -24,7 +24,7 @@
       key: '1',
       icon: '◈',
       label: 'Woodland',
-      shortDesc: 'Overview · canopy, living stems & lane orientation',
+      shortDesc: 'Overview · canopy, living stems & rack orientation',
       defaultOverlay: 'off',
       tools: ['tree', 'cell'],
       legendKeys: ['sitka', 'oak', 'beech', 'pine', 'birch', 'alder', 'moisture-zones', 'crop', 'pending', 'approved', 'boundary'],
@@ -38,7 +38,7 @@
       shortDesc: 'Dimensions, competition, crop-tree marking, pruning & timber quality',
       defaultOverlay: 'off',
       tools: ['tree'],
-      legendKeys: ['sitka', 'oak', 'beech', 'pine', 'birch', 'alder', 'crop', 'reference', 'pending', 'approved'],
+      legendKeys: ['sitka', 'oak', 'beech', 'pine', 'birch', 'alder', 'selected', 'crop', 'reference', 'prune', 'pending', 'approved'],
       extensionSlots: [
         { id: 'scots-pine-profile', feature: 'Scots Pine & Soil Moisture', label: 'Scots pine crown, growth & pruning eligibility' },
         { id: 'birch-alder-profiles', feature: 'Downy Birch & Common Alder', label: 'Downy birch & common alder crown/stem traits' },
@@ -53,7 +53,7 @@
       shortDesc: 'Light, soil moisture, seedlings, planting, shelters & undergrowth',
       defaultOverlay: 'light',
       tools: ['tree', 'cell', 'plant', 'spot'],
-      legendKeys: ['seedlings', 'pine-recruit', 'native-recruit', 'moisture-zones', 'shelter-active', 'shelter-expired', 'spot-clear', 'clear-undergrowth'],
+      legendKeys: ['seedlings', 'pine-recruit', 'native-recruit', 'moisture-zones', 'plant', 'shelter-active', 'shelter-expired', 'spot-clear', 'clear-undergrowth', 'browse'],
       extensionSlots: [
         { id: 'soil-moisture-overlay', feature: 'Woodland Soil Moisture', label: 'Ground moisture and species suitability' },
         { id: 'jay-acorn-dispersal', feature: 'Jay Acorn Dispersal & 2D Windstorms', label: 'Mast-year oak acorn landings & nearby oak edge' },
@@ -68,7 +68,7 @@
       shortDesc: 'Proposed felling, timber grades, 3-way destinations, quotes & salvage',
       defaultOverlay: 'off',
       tools: ['tree'],
-      legendKeys: ['pending', 'approved', 'felled', 'crop', 'reference'],
+      legendKeys: ['fell', 'pending', 'approved', 'felled', 'crop', 'reference'],
       extensionSlots: [
         { id: 'scots-pine-timber-grader', feature: 'Scots Pine & Soil Moisture', label: 'Scots pine Sawlog / SRW / Pulp timber grades' },
         { id: 'windstorm-salvage', feature: 'Jay Acorn Dispersal & 2D Windstorms', label: 'Fallen storm-stem salvage & windblow market note' },
@@ -82,7 +82,7 @@
       shortDesc: 'Deadwood, diversity, microhabitats, sensitive ground & resilience',
       defaultOverlay: 'undergrowth',
       tools: ['tree', 'cell'],
-      legendKeys: ['standing-dead', 'fallen-log', 'sitka', 'oak', 'beech', 'pine', 'birch', 'alder', 'moisture-zones', 'clear-undergrowth'],
+      legendKeys: ['standing-dead', 'fallen-log', 'undergrowth', 'sitka', 'oak', 'beech', 'pine', 'birch', 'alder', 'moisture-zones', 'clear-undergrowth'],
       extensionSlots: [
         { id: 'standing-deadwood', feature: 'Standing Deadwood & Gradual Decay', label: 'Standing and fallen deadwood, decay stages and return to the forest floor' },
         { id: 'real-woodland-microhabitats', feature: 'Real-World Woodland Inspection', label: 'TreMs microhabitats & survey provenance' },
@@ -135,17 +135,17 @@
       tag: 'MODEL CAVEAT',
     }),
     'navigator-scope': Object.freeze({
-      title: 'Visible lanes vs whole-woodland scope',
-      body: 'Multi-lane woodlands load 1–3 detailed lanes at a time for fast display. Lanes and Work Plan counts cover the whole woodland; Marked Crop Tree rows list trees in currently loaded visible lanes.',
+      title: 'Visible racks vs whole-woodland scope',
+      body: 'The map shows the focused rack and its neighbouring racks in detail for fast display. Rack and Work Plan counts cover the whole woodland; Marked Crop Tree rows list trees in the racks currently shown.',
       tag: 'COUNT SCOPE',
     }),
   });
   export const SHORTCUTS = Object.freeze([
     ['1 – 5', 'Switch presentation lens (Woodland, Trees, Regeneration, Harvesting, Habitat)'],
-    ['[ / ]', 'Switch to previous / next lane or area'],
+    ['[ / ]', 'Focus the previous / next rack'],
     ['H', 'Open or close the Woodland History drawer'],
     ['W', 'Open the Work Plan tab in the right-hand panel'],
-    ['M', 'Toggle 1-lane precision vs adjacent-lanes view (multi-lane stands)'],
+    ['M', 'Toggle single-rack focus vs focused rack with its neighbours'],
     ['?', 'Open or close this keyboard shortcuts guide'],
     ['Esc', 'Dismiss topmost layer (Dialog → Pinned explanation → Full legend → History → Tool → Selection)'],
   ]);
@@ -310,6 +310,43 @@
     return Boolean(state.view && state.view.source && Array.isArray(state.view.source.areaIds) && state.view.source.areaIds.length >= 3);
   }
 
+  // ---- racks: the single player-facing name for an engine area/lane (CCF-2D-CROWNUI-20261130) --------------------------
+  // The engine keeps its own area ids and labels ("Area A", "Lane 3"); the page names every one of them "Rack N", numbered
+  // 1..N in the engine's own area order, and uses that one name on the map, dock, tree table, inspector and Work Plan.
+  export function rackIndex(areaId) {
+    return allAreas().findIndex((area) => area.areaId === areaId);
+  }
+  export function rackName(areaId) {
+    const index = rackIndex(areaId);
+    return index >= 0 ? 'Rack ' + (index + 1) : String(areaId);
+  }
+  export function rackCount() { return allAreas().length; }
+
+  // Server prose (Core labels, woodland titles, refusal messages) still says "area"/"lane"; this presentation-only mapping
+  // shows it in rack wording. Exact engine area labels map to their rack names first; "basal area" is a forestry measure,
+  // not a place, so it is kept.
+  export function rackText(text) {
+    if (typeof text !== 'string' || text === '') return text;
+    let out = text;
+    const areas = allAreas();
+    const byLabel = areas.map((area, index) => [area.label, 'Rack ' + (index + 1)])
+      .filter(([lbl]) => typeof lbl === 'string' && lbl !== '')
+      .sort((a, b) => b[0].length - a[0].length);
+    for (const [lbl, name] of byLabel) out = out.split(lbl).join(name);
+    // Engine labels of woodlands that are not loaded (e.g. a New Woodland preview): "Area B" -> "Rack 2", "Lane 3" -> "Rack 3".
+    out = out.replace(/\bArea ([A-H])\b/g, (m, letter) => 'Rack ' + (letter.charCodeAt(0) - 64))
+      .replace(/\bLane (\d+)\b/g, 'Rack $1');
+    const kept = [];
+    out = out.replace(/\bbasal area\b/gi, (m) => { kept.push(m); return '\u0000'; });
+    out = out.replace(/\b(two|2)-area\b/gi, (m, n) => n + '-rack')
+      .replace(/\bmulti-(area|lane)\b/gi, 'multi-rack')
+      .replace(/\b(Area|Lane)s\b/g, 'Racks').replace(/\b(area|lane)s\b/g, 'racks')
+      .replace(/\b(AREA|LANE)S\b/g, 'RACKS').replace(/\b(AREA|LANE)\b/g, 'RACK')
+      .replace(/\b(Area|Lane)\b/g, 'Rack').replace(/\b(area|lane)\b/g, 'rack');
+    let next = 0;
+    return out.replace(/\u0000/g, () => kept[next++]);
+  }
+
   export function maxAdjacentLanes(viewportWidth) {
     const w = typeof viewportWidth === 'number' && viewportWidth > 0
       ? viewportWidth
@@ -320,7 +357,9 @@
   export function visibleLaneIds(areas, activeAreaId, singleLaneMode, viewportWidth) {
     if (!areas || areas.length === 0) return [];
     const active = areas.some((a) => a.areaId === activeAreaId) ? activeAreaId : areas[0].areaId;
-    if (areas.length <= 2 || singleLaneMode) return [active];
+    if (areas.length === 1 || singleLaneMode) return [active];
+    // Two racks: both are always shown side by side (the focused rack plus its only neighbour).
+    if (areas.length === 2) return areas.map((a) => a.areaId);
     const idx = areas.findIndex((a) => a.areaId === active);
     const maxLanes = maxAdjacentLanes(viewportWidth);
     if (maxLanes <= 2) {
@@ -438,8 +477,9 @@
   }
   export function sceneOf(areaId) { return (state.scenes && state.scenes[areaId]) || []; }
   export function itemOf(areaId, treeId) { return sceneOf(areaId).find((item) => item.treeId === treeId) || null; }
-  export function areaName(areaId) { const area = areaView(areaId) || overviewArea(areaId); return area ? area.label : String(areaId); }
-  export function areaShort(areaId) { const area = areaView(areaId) || overviewArea(areaId); return area ? area.label : String(areaId); }
+  // Player-facing name of an engine area: always its rack name ("Rack N").
+  export function areaName(areaId) { return rackName(areaId); }
+  export function areaShort(areaId) { return rackName(areaId); }
   export function selectedId() { return state.areaId ? state.selected[state.areaId] || null : null; }
   export function ordersIn(orders, areaId) { return orders.filter((order) => order.areaId === areaId); }
 
@@ -599,7 +639,7 @@
 
   export function blockedReason(areaId, treeId) {
     const item = itemOf(areaId, treeId);
-    if (!item) return 'Not in this area';
+    if (!item) return 'Not in this rack';
     if (item.isCrop) return 'Retained Crop — not offered for Fell';
     switch (item.status) {
       case 'PendingFell': return 'Already pending Fell';
@@ -616,7 +656,7 @@
 
   const SHORT_BLOCKED = {
     'Retained Crop — not offered for Fell': 'Retained Crop', 'Already pending Fell': 'Pending Fell',
-    'In the approved plan': 'Approved plan', 'In the Prune plan': 'Prune plan', 'Reference tree': 'Reference', 'Not in this area': 'Other area'
+    'In the approved plan': 'Approved plan', 'In the Prune plan': 'Prune plan', 'Reference tree': 'Reference', 'Not in this rack': 'Other rack'
   };
   export function shortBlockedReason(why) { return SHORT_BLOCKED[why] || why; }
 

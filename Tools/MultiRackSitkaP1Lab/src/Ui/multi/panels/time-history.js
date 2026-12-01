@@ -386,7 +386,7 @@ import { showPane } from './work-plan.js';
         }
       }
       if (workRows.length > 0) {
-        workParts.push(table('Work executed in Year ' + d.workYear, ['Area', 'Action', 'Count', 'Recorded IDs / cells'], workRows));
+        workParts.push(table('Work executed in Year ' + d.workYear, ['Rack', 'Action', 'Count', 'Recorded IDs / cells'], workRows));
       }
     }
     if (d.windthrowSalvage) {
@@ -397,7 +397,7 @@ import { showPane } from './work-plan.js';
       workParts.push(el('div', { class: 'history-card-head' },
         el('h4', null, 'Planted juvenile follow-up (planted in Year ' + d.workYear + ')'),
         provPill('RECONSTRUCTED')));
-      workParts.push(table('Reconstructed planted juvenile follow-up', ['Juvenile', 'Area', 'Species', 'Current status'],
+      workParts.push(table('Reconstructed planted juvenile follow-up', ['Juvenile', 'Rack', 'Species', 'Current status'],
         d.plantedWorkFollowUp.map((f) => [
           f.juvenileId,
           areaShort(f.areaId),
@@ -422,7 +422,7 @@ import { showPane } from './work-plan.js';
       outParts.push(el('p', { class: 'small-note' }, 'Annual revision ' + out.annualRevisionAfter + ' · work revision ' + out.workRevision +
         (out.cancelledUnexecutedWork ? ' · unexecuted work cancelled by consent at zero Fell.' : '.')));
       outParts.push(table('Observed ecological outcome (Year ' + out.yearBefore + ' → Year ' + out.yearAfter + ')',
-        ['Area', 'Living stems', 'Basal area (m²/ha)', 'Natural deaths', 'Old-age deaths', 'Mean bramble / bracken / light'],
+        ['Rack', 'Living stems', 'Basal area (m²/ha)', 'Natural deaths', 'Old-age deaths', 'Mean bramble / bracken / light'],
         (out.areas || []).map((a) => [
           areaShort(a.areaId),
           a.before.livingCount + ' → ' + a.after.livingCount,
@@ -447,13 +447,13 @@ import { showPane } from './work-plan.js';
         }
       }
       if (regenRows.length > 0) {
-        outParts.push(table('Natural regeneration accounts (Observed Year ' + out.yearAfter + ')', ['Area', 'Species', 'Occupancy', 'Promotions'], regenRows));
+        outParts.push(table('Natural regeneration accounts (Observed Year ' + out.yearAfter + ')', ['Rack', 'Species', 'Occupancy', 'Promotions'], regenRows));
       }
       if (out.wholeWoodlandPlantedAccounts && out.wholeWoodlandPlantedAccounts.length > 0) {
         outParts.push(el('div', { class: 'history-card-head' },
           el('h4', null, 'Planted juvenile accounts (Whole-woodland scope)'),
           el('div', { class: 'history-pills' }, provPill('RECORDED'), provPill('NOT RECORDED'))));
-        outParts.push(table('Whole-woodland planted accounts (per-area split NOT RECORDED)',
+        outParts.push(table('Whole-woodland planted accounts (per-rack split NOT RECORDED)',
           ['Species', 'Scope', 'Start', 'Remaining', 'Promoted', 'Deaths (veg/light/browse)'],
           out.wholeWoodlandPlantedAccounts.map((p) => [
             speciesLabel(p.speciesId),
@@ -470,7 +470,7 @@ import { showPane } from './work-plan.js';
       const endRec = d.annualRecordEndingInYear;
       outParts.push(el('details', { class: 'more' },
         el('summary', null, 'Earlier annual transition closing at Year ' + endRec.yearAfter + ' (' + endRec.yearBefore + ' → ' + endRec.yearAfter + ')'),
-        table('Annual transition ' + endRec.yearBefore + ' → ' + endRec.yearAfter, ['Area', 'Living stems', 'Basal area (m²/ha)', 'Natural deaths', 'Old-age deaths'],
+        table('Annual transition ' + endRec.yearBefore + ' → ' + endRec.yearAfter, ['Rack', 'Living stems', 'Basal area (m²/ha)', 'Natural deaths', 'Old-age deaths'],
           (endRec.areas || []).map((a) => [areaShort(a.areaId), a.before.livingCount + ' → ' + a.after.livingCount,
             fixed(a.before.basalAreaM2PerHa, 2) + ' → ' + fixed(a.after.basalAreaM2PerHa, 2), String(a.naturalDeathCount),
             a.noLivingStems ? '–' : String(a.oldAgeDeathCount || 0)]))));
@@ -519,7 +519,7 @@ import { showPane } from './work-plan.js';
           el('div', { class: 'history-pills' }, provPill(cmp.currentProvenance || 'CURRENT'), provPill(cmp.deltaProvenance || 'DERIVED'))),
         el('p', { class: 'non-causal-box', 'data-non-causal': 'true' }, cmp.nonCausalStatement),
         table('Current stand vs Observed Year ' + d.observedYear,
-          ['Area', 'Current live (CURRENT)', 'Stem delta (DERIVED)', 'Current BA m²/ha', 'BA delta', 'Deadwood logs', 'Planted (act/prom/dead)'],
+          ['Rack', 'Current live (CURRENT)', 'Stem delta (DERIVED)', 'Current BA m²/ha', 'BA delta', 'Deadwood logs', 'Planted (act/prom/dead)'],
           (cmp.areas || []).map((a) => [
             areaShort(a.areaId),
             String(a.currentLiveStems),
