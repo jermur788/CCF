@@ -22,6 +22,20 @@ export function isStartable(lesson) {
 export const CHROME = Object.freeze({
   openingTitle: 'How would you like to start?',
   openingNote: 'Every lesson is also in the Learn tab, whenever you want it.',
+  // Three-page introduction (pager chrome; the page copy is INTRO_PAGES below).
+  introPageOf: (n, total) => 'Page ' + n + ' of ' + total,
+  introBack: 'Back',
+  introNext: 'Next',
+  introNote: 'You can read this introduction again at any time from the Learn tab.',
+  introMenuText: 'New to continuous-cover forestry?',
+  introMenuOpen: 'Read the introduction',
+  // Live step progress (engine counts only). The engine does not link a felled tree to a particular Crop Tree, so the
+  // second line counts every tree chosen to fell rather than "Crop Trees with competitors".
+  progressCrops: (n, target) => 'Crop Trees marked: ' + n + ' of ' + target + (n >= target ? ' ✓' : ''),
+  progressFells: (n, target) => 'Trees chosen to fell (in the Work Plan or already felled): ' + n + ' of ' + target + (n >= target ? ' ✓' : ''),
+  progressReleaseNote: 'These counts update as you work. Aim for 1–2 trees to fell around each Crop Tree.',
+  progressWaiting: (n) => 'Trees still waiting in the Work Plan: ' + n,
+  progressExecuted: (done) => 'Work Plan carried out in this wave: ' + (done ? 'yes ✓' : 'not yet'),
   learnTab: 'Learn',
   learnTabNews: 'Learn (new step)',
   learnHeading: 'Learn',
@@ -81,11 +95,55 @@ export const CHROME = Object.freeze({
   }),
 });
 
-// The three equal opening choices (spec §5.2). No Beginner/Expert labels.
+// The three equal opening choices (spec §5.2), shown on page 3 of the introduction. No Beginner/Expert labels. The keys are
+// the values persistence.js stores in `opening`; they are unchanged so saved tutorial progress stays valid.
 export const OPENING_CHOICES = Object.freeze([
-  Object.freeze({ key: 'guided', label: 'Guide me through transforming a small woodland', lessonId: '01-reading-releasing', createStarter: true }),
-  Object.freeze({ key: 'controls', label: 'Just show me the controls', lessonId: 'controls', createStarter: false }),
-  Object.freeze({ key: 'none', label: 'Start without guidance', lessonId: null, createStarter: false }),
+  Object.freeze({ key: 'guided', label: 'Start Guided Tutorial', lessonId: '01-reading-releasing', createStarter: true }),
+  Object.freeze({ key: 'controls', label: 'Just Show Me the Controls', lessonId: 'controls', createStarter: false }),
+  Object.freeze({ key: 'none', label: 'Explore on My Own', lessonId: null, createStarter: false }),
+]);
+
+// The three-page opening introduction (MULTI-2D-TUTORIAL-INTRO-FLOW-FIX-20261201). Adapted for the 2D bird's-eye rack
+// simulator from the approved Scenario One onboarding copy (origin/main Assets/ForestPrototype/UI/ScenarioOneOnboardingCopy.cs
+// and specs/scenario-one-three-page-onboarding-v1), in plain everyday words. Player-facing text says "rack", never "lane".
+export const INTRO_PAGES = Object.freeze([
+  Object.freeze({
+    title: 'What is continuous-cover forestry?',
+    lead: 'Continuous-cover forestry keeps a woodland wooded the whole time it is managed. Instead of clear-felling every tree at once, you fell selected trees and let new trees grow up beneath and between the ones that stay.',
+    listHeading: 'Its main ideas:',
+    points: Object.freeze([
+      'Keep the woodland covered with trees.',
+      'Harvest selected trees, not the whole woodland.',
+      'Let young trees grow naturally from seed.',
+      'Build a mix of tree ages and sizes.',
+    ]),
+    footer: 'It is a long-term way of working: make a decision, watch how the woodland responds, and adjust.',
+  }),
+  Object.freeze({
+    title: 'How it works over time',
+    lead: 'Continuous-cover forestry is a repeating cycle. Each pass keeps the woodland covered while making a little more room for the next generation.',
+    listHeading: 'Each cycle:',
+    ordered: true,
+    points: Object.freeze([
+      'Observe — see how crowded the trees are and how big they have grown.',
+      'Choose Crop Trees — pick strong, well-spaced trees to keep and favour.',
+      'Make space — fell some of the neighbours crowding each Crop Tree.',
+      'Encourage young trees — more light can let seedlings start beneath and between the trees you keep.',
+      'Review and repeat — come back a few years later, see what changed, and decide again.',
+    ]),
+    footer: 'Change is gradual. One thinning does not transform a woodland; repeated, careful cycles do.',
+  }),
+  Object.freeze({
+    title: 'What happens in this woodland',
+    lead: 'The guided tutorial starts you in a small Sitka spruce plantation with two racks. Its trees were planted together and evenly spaced, so they are much the same age and size.',
+    listHeading: 'You will:',
+    points: Object.freeze([
+      'Look down on the woodland from above. The map shows every tree in both racks.',
+      'Mark Crop Trees and add the trees you want felled to the Work Plan. Nothing is cut until you approve and carry out the plan.',
+      'Guide the plantation through several thinnings, a few years apart, and watch how it responds.',
+    ]),
+    footer: null, // page 3 ends with CHROME.openingTitle and the three choices
+  }),
 ]);
 
 function lessonStatus(lesson, progress) {
@@ -96,7 +154,7 @@ function lessonStatus(lesson, progress) {
   return CHROME.statusAvailable;
 }
 
-// Pure DOM through dom.js el(). handlers: { onStart(lessonId), onAskReset(), onConfirmReset(), onCancelReset() }.
+// Pure DOM through dom.js el(). handlers: { onStart(lessonId), onOpenIntro(), onAskReset(), onConfirmReset(), onCancelReset() }.
 export function renderCurriculumMenu(container, progress, resetAsked, handlers) {
   const rows = LESSONS.map((lesson) => {
     const startable = isStartable(lesson);
@@ -115,7 +173,12 @@ export function renderCurriculumMenu(container, progress, resetAsked, handlers) 
       el('p', { class: 'small-note' }, startable ? lesson.blurb : lesson.outline),
       button);
   });
-  const parts = [el('h3', { class: 'tutorial-menu-heading' }, CHROME.menuHeading), el('ul', { class: 'tutorial-lessons' }, ...rows)];
+  const introButton = el('button', { type: 'button', class: 'link-button small-link', id: 'tutorial-intro-open',
+    'data-focus-key': 'tutorial-intro-open' }, CHROME.introMenuOpen);
+  introButton.addEventListener('click', handlers.onOpenIntro);
+  const parts = [el('h3', { class: 'tutorial-menu-heading' }, CHROME.menuHeading),
+    el('p', { class: 'small-note', 'data-tutorial-intro-entry': '' }, CHROME.introMenuText, ' ', introButton),
+    el('ul', { class: 'tutorial-lessons' }, ...rows)];
   if (resetAsked) {
     const doBtn = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-reset-do', 'data-focus-key': 'tutorial-reset-do' }, CHROME.resetDo);
     const cancelBtn = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-reset-cancel', 'data-focus-key': 'tutorial-reset-cancel' }, CHROME.resetCancel);
