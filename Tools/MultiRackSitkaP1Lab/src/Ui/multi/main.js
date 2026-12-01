@@ -30,8 +30,9 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, CHIPS, LENSES, LEN
     renderCompactLegend();
     renderOverlayLegend();
     renderAreaSwitch();
-    svgRenderer.render();
+    // The mini-map first: the map fit keeps the rack content out from under it (repair cycle 1, F2).
     renderMinimap(showArea);
+    svgRenderer.render();
     renderOverlap();
     renderCellInspector();
     renderPlantDrawer();
@@ -1084,7 +1085,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, CHIPS, LENSES, LEN
     byId('skip-trees').addEventListener('click', () => showPane('trees'));
     byId('zoom-in').addEventListener('click', () => zoomMap(1));
     byId('zoom-out').addEventListener('click', () => zoomMap(-1));
-    byId('zoom-fit').addEventListener('click', () => { state.zoom = ZOOMS[0]; state.centre = null; svgRenderer.render(); renderMapControls(); });
+    byId('zoom-fit').addEventListener('click', () => { state.zoom = ZOOMS[0]; state.centre = null; svgRenderer.camera(); renderMapControls(); });
     byId('pan-north').addEventListener('click', () => panMap(0, -1));
     byId('pan-south').addEventListener('click', () => panMap(0, 1));
     byId('pan-west').addEventListener('click', () => panMap(-1, 0));
@@ -1108,8 +1109,8 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, CHIPS, LENSES, LEN
             }
           }
         }
-        svgRenderer.render();
         renderMinimap(showArea);
+        svgRenderer.render();
         renderMapControls();
       });
     };

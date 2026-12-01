@@ -70,21 +70,29 @@ stop_server() {
 }
 
 drive() {
-  local mode="$1" url="$2"
-  say "DRIVE $mode"
-  "$node_win" "$driver_win" --mode "$mode" --slot crownui-v3 --url "$url" --out "$evidence_win" 2>&1 \
+  local mode="$1" url="$2" gpu="${3:-0}"
+  say "DRIVE $mode (gpu=$gpu)"
+  "$node_win" "$driver_win" --mode "$mode" --gpu "$gpu" --slot crownui-v3 --url "$url" --out "$evidence_win" 2>&1 \
     | sed -E 's#/s/[0-9a-f]{64}/#/s/<capability>/#g' | tee -a "$log"
   return "${PIPESTATUS[0]}"
 }
 
 fail=0
 started="$(date +%s)"
-start_server main
-drive main "${server_url%/}/multi" || fail=1
-stop_server main
-start_server load
-drive load "${server_url%/}/multi" || fail=1
-stop_server load
+# CROWNUI_RUN=perf: only the camera responsiveness run (software raster, then with the GPU allowed).
+if [[ "${CROWNUI_RUN:-full}" == "perf" ]]; then
+  start_server perf
+  drive perf "${server_url%/}/multi" 0 || fail=1
+  drive perf "${server_url%/}/multi" 1 || fail=1
+  stop_server perf
+else
+  start_server main
+  drive main "${server_url%/}/multi" || fail=1
+  stop_server main
+  start_server load
+  drive load "${server_url%/}/multi" || fail=1
+  stop_server load
+fi
 say "ELAPSED $(( $(date +%s) - started )) s"
 say "EVIDENCE $evidence"
 say "OVERALL: $([[ $fail == 0 ]] && echo PASS || echo FAIL) ($(grep -c '^PASS' "$log") passed, $(grep -c '^FAIL' "$log") failed)"

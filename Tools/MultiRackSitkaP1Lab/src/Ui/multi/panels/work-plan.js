@@ -1,5 +1,5 @@
 // S0c provenance: panels/work-plan.js [L4] — section(s) 14 from multi.js
-import { el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
+import { actionIcon, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
 import { svgRenderer, usableCentre, viewBox } from '../map/renderer-svg.js';
 import { rackName, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
@@ -125,7 +125,7 @@ import { rackName, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NA
       fellDispositionRow(order, approved),
       removable ? el('button', { type: 'button', class: 'small', 'data-remove': order.treeId, 'data-area': order.areaId,
         'data-focus-key': 'remove:' + order.treeId, 'aria-label': label('MultiRemoveFromPlan') + ': ' + order.treeId },
-      label('MultiRemoveFromPlan')) : null)));
+      actionIcon('ccf-action-fell'), label('MultiRemoveFromPlan')) : null)));
   }
 
   export function pruneList(orders, approved, removable) {
@@ -137,7 +137,7 @@ import { rackName, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NA
       nonHarvestExecutorRow('Prune', order.areaId, order.treeId, approved),
       removable ? el('button', { type: 'button', class: 'small', 'data-prune-remove': order.treeId, 'data-area': order.areaId,
         'data-focus-key': 'prune-remove:' + order.treeId, 'aria-label': 'Remove the pending Prune of ' + order.treeId },
-      label('MultiRemoveFromPlan')) : null)));
+      actionIcon('ccf-action-prune'), label('MultiRemoveFromPlan')) : null)));
   }
 
   // ClearUndergrowth / Plant / Shelter / SpotClear Work Plan rows, with targeted remove buttons before Approve.
@@ -154,7 +154,7 @@ import { rackName, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NA
           'data-clear-col': String(c.column), 'data-clear-row': String(c.row), 'data-area': c.areaId,
           'data-focus-key': 'clear-remove:' + c.areaId + ':' + c.column + ':' + c.row,
           'aria-label': 'Remove pending ClearUndergrowth for cell (' + c.column + ', ' + c.row + ')' },
-        label('MultiRemoveFromPlan')) : null));
+        actionIcon('ccf-action-clear'), label('MultiRemoveFromPlan')) : null));
     }
     for (const p of plantings) {
       const icon = p.kind === 'Plant' ? 'ccf-action-plant' : p.kind === 'Shelter' ? 'ccf-action-shelter' : 'ccf-action-spot';
@@ -167,7 +167,7 @@ import { rackName, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NA
         removable ? el('button', { type: 'button', class: 'small', 'data-planting-remove': p.orderId,
           'data-focus-key': 'planting-remove:' + p.orderId,
           'aria-label': 'Remove pending ' + p.kind + ' order ' + p.orderId },
-        label('MultiRemoveFromPlan')) : null));
+        actionIcon(icon), label('MultiRemoveFromPlan')) : null));
     }
     return el('ul', { class: 'list orders eco-orders' }, ...rows);
   }
@@ -825,7 +825,7 @@ import { rackName, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NA
     state.zoom = next;
     if (next === ZOOMS[0]) state.centre = null;
     else state.centre = usableCentre(viewBox(area));
-    svgRenderer.render();
+    svgRenderer.camera();
     renderMapControls();
   }
 
@@ -836,7 +836,7 @@ import { rackName, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NA
     const centre = usableCentre(box);
     state.centre = { u: centre.u + east * box.uw / 4, v: centre.v + south * box.uh / 4 };
     state.centre = usableCentre(viewBox(area));
-    svgRenderer.render();
+    svgRenderer.camera();
     renderMapControls();
   }
 

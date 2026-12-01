@@ -20,6 +20,7 @@ export function renderMinimap(onSelectLane) {
   if (areas.length < 1) {
     host.hidden = true;
     host.replaceChildren();
+    keepLegendAboveMinimap(host);
     return;
   }
   host.hidden = false;
@@ -143,4 +144,19 @@ export function renderMinimap(onSelectLane) {
     el('span', { class: 'minimap-mode', 'data-minimap-scope': visibleList.join(',') },
       rackName(state.areaId) + ' focused · ' + (state.singleLaneMode && areas.length > 1 ? 'single-rack focus' : visible.size + ' of ' + areas.length + ' shown')));
   host.replaceChildren(head, mapSvg);
+  // While the full legend is open the mini-map drops its heading and shortens, so the legend keeps a usable height above it.
+  host.classList.toggle('compact', Boolean(state.legendExpanded));
+  keepLegendAboveMinimap(host);
+}
+
+// Repair cycle 1 (F2): the open full legend ends just above the mini-map, so the legend never covers it and the mini-map stays
+// clickable and keyboard-reachable (the map fit keeps the racks out from under both).
+function keepLegendAboveMinimap(host) {
+  const pane = byId('map-pane');
+  if (!pane || !pane.style || typeof pane.style.setProperty !== 'function') return;
+  if (host.hidden || !Number.isFinite(host.offsetTop) || !(pane.clientHeight > 0)) {
+    pane.style.removeProperty('--legend-bottom');
+    return;
+  }
+  pane.style.setProperty('--legend-bottom', Math.max(12, Math.round(pane.clientHeight - host.offsetTop + 8)) + 'px');
 }

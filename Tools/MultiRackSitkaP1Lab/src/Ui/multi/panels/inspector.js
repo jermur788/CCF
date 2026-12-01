@@ -1,6 +1,6 @@
 // S0c provenance: panels/inspector.js [L4] — section(s) 12 from multi.js
 import { fetchBirchAlderTree, fetchScotsPineTree } from '../api.js';
-import { el, fill, fixed, label, pair } from '../dom.js';
+import { el, fill, fixed, label, pair, setIconLabel } from '../dom.js';
 import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, deadwoodIsActive, deadwoodLifecycle, hooks, itemOf, isNativeBroadleafSpecies, pruneStatusOf, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
   // ---- Tree inspector, Prune box (species-aware) and Competition ------------------------------------------------------
 
@@ -223,11 +223,11 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
       ? ' (next lift possible in year ' + ps.nextEligibleYear + ')' : '') + '.';
     byId('prune-status').textContent = status;
     const add = byId('prune-add');
-    add.textContent = label('MultiAddToPrunePlan');
+    setIconLabel(add, 'ccf-action-prune', label('MultiAddToPrunePlan'));
     add.hidden = Boolean(ps.planState);
     const remove = byId('prune-remove');
     remove.hidden = ps.planState !== 'PendingPrune';
-    remove.textContent = 'Remove Prune from Work Plan';
+    setIconLabel(remove, 'ccf-action-prune', 'Remove Prune from Work Plan');
     remove.setAttribute('aria-label', 'Remove the pending Prune of ' + tree.treeId);
     byId('prune-why').textContent = pruneAvailability(areaId, item, ps).why || label('MultiPrunePendingNote') + '.';
   }

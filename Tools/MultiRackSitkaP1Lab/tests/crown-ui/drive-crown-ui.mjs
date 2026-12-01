@@ -17,6 +17,7 @@ const mode = opt('mode', 'main');
 const slotName = opt('slot', 'crownui-v3');
 const url = opt('url');
 const out = opt('out', '.');
+const gpu = opt('gpu', '0') === '1';
 const EDGE = process.env.EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const expectedPath = join(out, 'crownui-expected.json');
 let vpLabel = '[1920x1080]';
@@ -28,7 +29,9 @@ function check(ok, title) {
 }
 
 class Cdp {
-  constructor(ws) { this.ws = ws; this.id = 0; this.pending = new Map(); this.events = []; }
+  constructor(ws) { this.ws = ws; this.id = 0; this.pending = new Map(); this.events = []; this.listeners = new Map(); }
+  on(method, fn) { this.listeners.set(method, fn); }
+  off(method) { this.listeners.delete(method); }
   static async connect(wsUrl) {
     const ws = new WebSocket(wsUrl);
     await new Promise((resolve, reject) => {
@@ -42,6 +45,8 @@ class Cdp {
         const { resolve, reject } = cdp.pending.get(message.id);
         cdp.pending.delete(message.id);
         if (message.error) reject(new Error(message.error.message)); else resolve(message.result);
+      } else if (message.method && cdp.listeners.has(message.method)) {
+        Promise.resolve(cdp.listeners.get(message.method)(message.params)).catch((error) => check(false, 'fixture handler: ' + error.message));
       } else if (message.method) cdp.events.push(message);
     });
     return cdp;
@@ -68,7 +73,7 @@ async function launch(width, height) {
   const port = await freePort();
   const profile = join(tmpdir(), 'ccf-crownui-edge-' + process.pid + '-' + Date.now());
   mkdirSync(profile, { recursive: true });
-  const child = spawn(EDGE, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+  const child = spawn(EDGE, ['--headless=new', ...(gpu ? [] : ['--disable-gpu']), '--no-first-run', '--no-default-browser-check',
     '--disable-extensions', '--hide-scrollbars', '--force-device-scale-factor=1', `--window-size=${width},${height}`,
     '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore', detached: false });
   let target = null;
@@ -89,7 +94,9 @@ async function evaluate(cdp, expression) {
 async function waitFor(cdp, expression, what, timeoutMs = 30000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (await evaluate(cdp, 'Boolean(' + expression + ')').catch(() => false)) return true;
+    // Await the expression first: an async condition is a Promise, and Boolean(Promise) is always true (repair cycle 1 fix:
+    // the earlier waits on async conditions returned at once).
+    if (await evaluate(cdp, '(async () => Boolean(await (' + expression + ')))()').catch(() => false)) return true;
     await sleep(100);
   }
   const alert = await evaluate(cdp, "document.getElementById('alert')?.textContent?.slice(0, 240) || ''").catch(() => '');
@@ -278,12 +285,19 @@ async function artChecks(cdp, audit) {
   return a;
 }
 
-async function crownGeometry(cdp, label) {
-  const g = await evaluate(cdp, `(() => {
-    const out = { n: 0, bad: [], hrefs: {}, variants: {} };
+// Every drawn crown (sprite and hit disc) is compared with the ENGINE-FED scene item for that tree (store.itemOf: centre u, v
+// and radiusM from the server scene), not with a sibling element built from the same object (repair cycle 1, F7).
+const CROWN_VS_SCENE = `(async () => { const st = ${STORE};
+    const out = { n: 0, bad: [], hrefs: {}, variants: {}, noScene: 0 };
+    const near = (p, q) => Math.abs(p - q) <= 0.0015;
     for (const grp of document.querySelectorAll('#crowns g[data-tree-id]')) {
       const c = grp.querySelector('circle.crown'); const u = grp.querySelector('use.crown-art');
       if (!c || !u) continue;
+      const lane = grp.closest('[data-lane-crowns]');
+      const aid = lane ? lane.getAttribute('data-lane-crowns') : st.state.areaId;
+      const id = grp.getAttribute('data-tree-id');
+      const item = st.itemOf(aid, id);
+      if (!item) { out.noScene++; continue; }
       out.n++;
       const cx = +c.getAttribute('cx'), cy = +c.getAttribute('cy'), r = +c.getAttribute('r');
       const x = +u.getAttribute('x'), y = +u.getAttribute('y'), w = +u.getAttribute('width'), h = +u.getAttribute('height');
@@ -291,15 +305,17 @@ async function crownGeometry(cdp, label) {
       const m = /^rotate\\((-?[\\d.]+) (-?[\\d.]+) (-?[\\d.]+)\\)$/.exec(t);
       const href = u.getAttribute('href');
       out.hrefs[href.replace(/-\\d$/, '')] = (out.hrefs[href.replace(/-\\d$/, '')] || 0) + 1;
-      out.variants[grp.getAttribute('data-tree-id')] = href;
-      const near = (p, q) => Math.abs(p - q) <= 0.0015;
-      if (!(near(x, cx - r) && near(y, cy - r) && near(w, 2 * r) && w === h && m && near(+m[2], cx) && near(+m[3], cy)) && !/standing-dead/.test(href)) {
-        if (out.bad.length < 5) out.bad.push({ id: grp.getAttribute('data-tree-id'), cx, cy, r, x, y, w, h, t });
-      }
+      out.variants[id] = href;
+      const E = { u: item.u, v: item.v, r: item.radiusM };
+      const ok = near(cx, E.u) && near(cy, E.v) && near(r, E.r) && near(x, E.u - E.r) && near(y, E.v - E.r) && near(w, 2 * E.r) && w === h &&
+        m && near(+m[2], E.u) && near(+m[3], E.v);
+      if (!ok && out.bad.length < 5) out.bad.push({ id, engine: E, hit: [cx, cy, r], sprite: [x, y, w, h], t });
     }
-    return out; })()`);
-  check(g.n > 0 && g.bad.length === 0,
-    `D2 ${label}: ${g.n} crowns drawn at x = u - r, y = v - r, width = height = 2r, rotated about (u, v); zero elliptical crowns (bad=${JSON.stringify(g.bad)})`);
+    return out; })()`;
+async function crownGeometry(cdp, label) {
+  const g = await evaluate(cdp, CROWN_VS_SCENE);
+  check(g.n > 0 && g.bad.length === 0 && g.noScene === 0,
+    `D2/F7 ${label}: ${g.n} crowns (sprite + hit disc) match the engine-fed scene item: centre (u, v), x = u - r, y = v - r, width = height = 2r, rotated about (u, v) (bad=${JSON.stringify(g.bad)}, not in scene=${g.noScene})`);
   return g;
 }
 
@@ -364,11 +380,17 @@ async function workPlanCycle(cdp) {
   check(Boolean(fellPill) && fellPill.text.includes('PENDING') && pend.ring && pend.action && pend.chip,
     `D1 Pending Fell: Work Plan row uses #ccf-action-fell + "PENDING" chip; map shows dashed amber ring + axe badge + clock chip (${JSON.stringify(fellPill)})`);
   check(!pend.glyphs, 'D1 no placeholder status glyphs (◷P / ✓A / ☑ / ✂) in the side panel, legend or map badges');
+  await statusPillCheck(cdp, 'pending', 'PENDING', tree.treeId);
+  await actionControlIcons(cdp, 'Work Plan remove controls (Fell, Clear Undergrowth)', [
+    [`[data-remove="${tree.treeId}"]`, 'ccf-action-fell'],
+    ...(clear.status === 200 ? [['[data-clear-remove]', 'ccf-action-clear']] : []),
+  ]);
   await shot(cdp, 'pending');
   await click(cdp, '#approve');
   await waitFor(cdp, "[...document.querySelectorAll('.wp-pill')].some((p) => p.textContent.includes('APPROVED'))", 'approved chips');
   const appr = await evaluate(cdp, `(() => ({ ring: Boolean(document.querySelector('#marks circle.ring-approved')), chip: Boolean(document.querySelector('#marks use.ib-approved')) }))()`);
   check(appr.ring && appr.chip, 'D1 Approved: "APPROVED" chips in the Work Plan; map shows the solid pale-blue ring + check chip');
+  await statusPillCheck(cdp, 'approved', 'APPROVED', tree.treeId);
   await shot(cdp, 'approved');
   await click(cdp, '#execute');
   await waitFor(cdp, "document.getElementById('execute-confirm') && !document.getElementById('execute-confirm').disabled && document.getElementById('execute-confirm').offsetParent !== null", 'execute dialog');
@@ -379,6 +401,8 @@ async function workPlanCycle(cdp) {
     badge: Boolean(document.querySelector('#marks use.ib-executed')) }))()`);
   check(done.chips.some((t) => t === 'COMPLETED · HISTORY LOG') && done.badge,
     `D1 Completed: "COMPLETED · HISTORY LOG" chip (${done.chips.length}) and the clipboard badge on the felled stump`);
+  await statusPillCheck(cdp, 'completed', 'COMPLETED · HISTORY LOG', tree.treeId);
+  await shot(cdp, 'completed');
 }
 
 // Clear Undergrowth on a 2.5 m cell that the engine reports as holding natural seedlings: the whole cell is marked and the
@@ -496,6 +520,101 @@ async function performance(cdp) {
   return { median, crowns: runs.crowns, times: runs.times, cold, zoom };
 }
 
+// Repair cycle 1 (F1): camera responsiveness with the player's own controls. A capture-phase click listener stamps each
+// zoom / pan click with its input-event time; the sample ends when the next frame has been presented (first task after the
+// next animation frame). The same steps assert that a camera step keeps every crown node attached: the probed crown group
+// and its rack group are the very same DOM nodes afterwards, and the renderer never re-filled a crown layer.
+const CAMERA_ACCEPT_MS = 100;
+async function cameraResponsiveness(cdp, label) {
+  await evaluate(cdp, `(() => { window.__camLat = [];
+    if (window.__camLatHooked) return; window.__camLatHooked = true;
+    document.addEventListener('click', (e) => {
+      const b = e.target && e.target.closest ? e.target.closest('#zoom-in,#zoom-out,#pan-north,#pan-south,#pan-east,#pan-west') : null;
+      if (!b) return;
+      const t0 = e.timeStamp, id = b.id;
+      requestAnimationFrame(() => { const ch = new MessageChannel(); ch.port1.onmessage = () => window.__camLat.push({ id, ms: performance.now() - t0 }); ch.port2.postMessage(0); });
+    }, true); })()`);
+  const js = await evaluate(cdp, `(async () => { const rd = ${RENDERER}; const full = [], cam = [];
+    for (let i = 0; i < 5; i++) { const t0 = performance.now(); rd.svgRenderer.render(); full.push(+(performance.now() - t0).toFixed(1)); }
+    for (let i = 0; i < 5; i++) { const t0 = performance.now(); rd.svgRenderer.camera(); cam.push(+(performance.now() - t0).toFixed(1)); }
+    return { full, cam }; })()`);
+  log(`INFO ${label}: synchronous renderer call (JavaScript + the style/layout it forces; no paint): full render() ${js.full.join(', ')} ms; camera() ${js.cam.join(', ')} ms`);
+  await click(cdp, '#zoom-fit');
+  const before = await evaluate(cdp, `(async () => { const rd = ${RENDERER};
+    window.__crownProbe = { node: document.querySelector('#crowns g[data-tree-id]'), lane: document.querySelector('#crowns > g[data-lane-crowns]'),
+      fills: rd.crownLayerStats.fills, cameraSteps: rd.crownLayerStats.cameraSteps, viewBox: document.getElementById('map').getAttribute('viewBox') };
+    window.__crownProbe.node.setAttribute('data-camera-probe', '1');
+    return { crowns: document.querySelectorAll('#crowns use.crown-art').length, fills: rd.crownLayerStats.fills, cameraSteps: rd.crownLayerStats.cameraSteps,
+      id: window.__crownProbe.node.getAttribute('data-tree-id') }; })()`);
+  const steps = ['zoom-in', 'zoom-in', 'zoom-in', 'pan-east', 'pan-east', 'pan-south', 'pan-south', 'pan-west', 'pan-west',
+    'pan-north', 'pan-north', 'zoom-out', 'zoom-out', 'zoom-in', 'pan-east', 'pan-south', 'zoom-out', 'zoom-out'];
+  const viewBoxes = new Set();
+  for (const id of steps) {
+    const enabled = await evaluate(cdp, `!document.getElementById('${id}').disabled`);
+    if (!enabled) continue;
+    await click(cdp, '#' + id);
+    await sleep(120);
+    viewBoxes.add(await evaluate(cdp, "document.getElementById('map').getAttribute('viewBox')"));
+  }
+  const after = await evaluate(cdp, `(async () => { const rd = ${RENDERER}; const p = window.__crownProbe;
+    const again = document.querySelector('#crowns g[data-tree-id="' + p.node.getAttribute('data-tree-id') + '"]');
+    return { lat: window.__camLat, fills: rd.crownLayerStats.fills, cameraSteps: rd.crownLayerStats.cameraSteps, connected: p.node.isConnected, same: again === p.node,
+      laneSame: document.querySelector('#crowns > g[data-lane-crowns]') === p.lane, flag: again ? again.getAttribute('data-camera-probe') : null,
+      crowns: document.querySelectorAll('#crowns use.crown-art').length }; })()`);
+  const med = (xs) => { const s = xs.slice().sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : NaN; };
+  const pan = after.lat.filter((s) => s.id.startsWith('pan-')).map((s) => s.ms);
+  const zoom = after.lat.filter((s) => s.id.startsWith('zoom-')).map((s) => s.ms);
+  const r = { label, crowns: before.crowns, pan: { n: pan.length, median: med(pan), max: Math.max(...pan), all: pan.map((x) => +x.toFixed(1)) },
+    zoom: { n: zoom.length, median: med(zoom), max: Math.max(...zoom), all: zoom.map((x) => +x.toFixed(1)) } };
+  log(`PERF ${label}: ${before.crowns} crowns, input-to-frame pan median ${r.pan.median.toFixed(1)} ms (n=${pan.length}, max ${r.pan.max.toFixed(1)}), ` +
+    `zoom median ${r.zoom.median.toFixed(1)} ms (n=${zoom.length}, max ${r.zoom.max.toFixed(1)})`);
+  const camSteps = after.cameraSteps - before.cameraSteps;
+  check(after.connected && after.same && after.laneSame && after.flag === '1' && after.fills === before.fills && viewBoxes.size >= 4 && after.crowns === before.crowns &&
+    camSteps === after.lat.length,
+    `F1 ${label}: ${pan.length} pan + ${zoom.length} zoom steps changed the viewBox ${viewBoxes.size} times and kept every crown node attached ` +
+    `(probe ${before.id} same node: ${after.same}, rack group same: ${after.laneSame}, crown-layer fills ${before.fills} -> ${after.fills}; camera-only redraws ${camSteps} of ${after.lat.length} steps)`);
+  return r;
+}
+
+async function gpuInfo(cdp) {
+  return evaluate(cdp, `(() => { try { const c = document.createElement('canvas'); const gl = c.getContext('webgl');
+    if (!gl) return 'no WebGL'; const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); } catch (e) { return 'error ' + e.message; } })()`);
+}
+
+async function perfPhase(cdp) {
+  const audit = makeAuditor(cdp);
+  await setViewport(cdp, 1920, 1080);
+  await navigate(cdp, 'perf initial load');
+  const renderer = await gpuInfo(cdp);
+  log(`INFO browser: ${gpu ? 'GPU allowed (no --disable-gpu)' : 'software (--disable-gpu)'}; WebGL renderer: ${renderer}`);
+  const options = (await fetchJson(cdp, 'api/multi/woodland/options')).payload;
+  const SP = options.builder.species.map((s) => s.value);
+  const results = [];
+  for (const stocking of [1300, 2700, 3000]) {
+    const builder = { ...options.builder.defaultRecipe, template: 'Rectangle', widthM: 100, depthM: 100,
+      southWest: 0, southEast: 0, northEast: 0, northWest: 0, laneCount: 2, moisturePattern: 'Uniform', uniformClass: 'FreshMoistMineral',
+      paintOverrides: [], deerBrowsing: 'Standard', speciesMix: SP.map((s, i) => ({ speciesId: s, percent: [17, 17, 17, 17, 16, 16][i] })),
+      startAgeYears: 30, stockingStemsPerHectare: stocking, edgeSeedTreeCount: 0, seed: 20261130 };
+    await newWoodland(cdp, { choice: 'custom', builder }, stocking + '-stem two-rack woodland');
+    for (const [w, h] of [[1920, 1080], [1280, 720]]) {
+      await setViewport(cdp, w, h);
+      await waitReady(cdp, 'perf resize');
+      results.push({ viewport: w + 'x' + h, gpu, renderer, ...(await cameraResponsiveness(cdp, stocking + '-stem ' + w + 'x' + h)) });
+    }
+    await setViewport(cdp, 1920, 1080);
+  }
+  const worst = results.reduce((m, r) => Math.max(m, r.pan.median, r.zoom.median), 0);
+  // The acceptance criterion is set on the reference configuration (headless Edge, software raster, as in the independent
+  // review). The GPU-allowed run is reported separately and is not pass/fail (headless GPU timing on this host is noisy).
+  if (gpu) log(`INFO F1 GPU-allowed run (report only): worst median input-to-frame ${worst.toFixed(1)} ms over 1,300 / 2,700 / 3,000 crowns at 1920x1080 and 1280x720`);
+  else check(worst <= CAMERA_ACCEPT_MS, `F1 responsiveness criterion: median input-to-frame for pan and for zoom <= ${CAMERA_ACCEPT_MS} ms at 1,300, 2,700 and 3,000 crowns, 1920x1080 and 1280x720 (worst median ${worst.toFixed(1)} ms; software raster)`);
+  writeFileSync(join(out, `crownui-camera-${gpu ? 'gpu' : 'software'}.json`), JSON.stringify(results, null, 2));
+  audit.collect();
+  check(audit.bad.length === 0 && audit.consoleIssues.length === 0 && audit.csp.length === 0,
+    `D4 perf run: zero 404/5xx/external, zero console errors, zero CSP violations (net=${JSON.stringify(audit.bad.slice(0, 5))}, console=${JSON.stringify(audit.consoleIssues.slice(0, 5))})`);
+}
+
 async function crownGallery(cdp, name) {
   // A test-only overlay showing all 18 crown symbols at one size, so colour and greyscale differences are easy to compare.
   await evaluate(cdp, `(() => { const NS = 'http://www.w3.org/2000/svg';
@@ -511,6 +630,412 @@ async function crownGallery(cdp, name) {
   await evaluate(cdp, "document.documentElement.style.filter = 'grayscale(1)'");
   await shot(cdp, name + '-greyscale');
   await evaluate(cdp, "document.documentElement.style.filter = ''; document.getElementById('crownui-gallery').remove()");
+}
+
+// ---- Repair cycle 1 checks ------------------------------------------------------------------------------------------------
+
+// F7: a real selected-tree competition report on MA-1. The tree is chosen through the exact tree-ID control; the selected tree
+// and its five competitors must be drawn at their engine centre and radius (no scaling, no displacement).
+async function competitionGeometry(cdp, treeId) {
+  await click(cdp, '#quick-id');
+  await evaluate(cdp, "document.getElementById('quick-id').value = ''");
+  await cdp.send('Input.insertText', { text: treeId });
+  await pressKey(cdp, 'Enter', 13);
+  await waitFor(cdp, `(async () => { const st = ${STORE}; const r = st.currentReport(); return r && r.targetTreeId === ${JSON.stringify(treeId)} && r.topFive.length === 5; })()`,
+    'competition report for ' + treeId);
+  await sleep(300);
+  const r = await evaluate(cdp, `(async () => { const st = ${STORE}; const rep = st.currentReport();
+    const aid = st.state.areaId; const ids = [rep.targetTreeId, ...rep.topFive.map((n) => n.treeId)];
+    const view = st.areaView(aid);
+    return ids.map((id) => { const item = st.itemOf(aid, id); const tree = view.trees.find((t) => t.treeId === id);
+      const grp = document.querySelector('#crowns g[data-tree-id="' + id + '"]'); const use = grp && grp.querySelector('use.crown-art');
+      const hit = grp && grp.querySelector('circle.crown');
+      const bb = use ? use.getBBox() : null;
+      return { id, engineRadius: tree ? tree.crownRadiusM : null, scene: item ? { u: item.u, v: item.v, r: item.radiusM } : null,
+        sprite: use ? { x: +use.getAttribute('x'), y: +use.getAttribute('y'), w: +use.getAttribute('width'), h: +use.getAttribute('height'), bbW: bb.width, bbH: bb.height } : null,
+        hit: hit ? { cx: +hit.getAttribute('cx'), cy: +hit.getAttribute('cy'), r: +hit.getAttribute('r') } : null,
+        focused: grp ? !grp.getAttribute('class').includes('dimmed') : false }; }); })()`);
+  const near = (p, q) => Math.abs(p - q) <= 0.0015;
+  const bad = r.filter((t) => !(t.scene && t.sprite && t.hit && near(t.sprite.w, 2 * t.scene.r) && near(t.sprite.h, 2 * t.scene.r) &&
+    near(t.sprite.bbW, 2 * t.scene.r) && near(t.sprite.x, t.scene.u - t.scene.r) && near(t.sprite.y, t.scene.v - t.scene.r) &&
+    near(t.hit.cx, t.scene.u) && near(t.hit.cy, t.scene.v) && near(t.hit.r, t.scene.r) && Math.abs(t.engineRadius - t.scene.r) <= 0.0006 && t.focused));
+  const sel = r[0];
+  log(`INFO F7 competition focus on ${sel.id}: engine crownRadiusM ${sel.engineRadius} (scene ${sel.scene && sel.scene.r}) -> expected diameter ` +
+    `${(2 * sel.engineRadius).toFixed(6)} m; rendered sprite ${sel.sprite && sel.sprite.w} x ${sel.sprite && sel.sprite.h} m (getBBox ${sel.sprite && sel.sprite.bbW.toFixed(3)} m) at ` +
+    `(${sel.sprite && sel.sprite.x}, ${sel.sprite && sel.sprite.y}); competitors ${r.slice(1).map((t) => t.id + ' r ' + t.scene.r + ' -> w ' + t.sprite.w).join(', ')}`);
+  check(r.length === 6 && bad.length === 0,
+    `F7 competition focus on ${sel.id} (real report, 5 competitors): every focused crown is drawn at its engine centre and radius, unscaled and unmoved ` +
+    `(${sel.id}: engine r ${sel.engineRadius} -> rendered ${sel.sprite && sel.sprite.w} x ${sel.sprite && sel.sprite.h} m; bad=${JSON.stringify(bad.slice(0, 2))})`);
+  await crownGeometry(cdp, 'MA-1 competition focus on ' + sel.id);
+  await shot(cdp, 'competition-focus-' + sel.id);
+}
+
+// F2: the racks stay clear of the mini-map (and of the open full legend), every rack point stays selectable, and the mini-map
+// stays clickable and keyboard-reachable, with the Work Plan alert open.
+const CLEARANCE = `(() => {
+    const map = document.getElementById('map'); const inv = map.getScreenCTM().inverse();
+    const mmEl = document.getElementById('woodland-minimap'); const lgEl = document.getElementById('legend-panel');
+    const rect = (e) => { if (!e || e.hidden) return null; const b = e.getBoundingClientRect(); return b.width > 0 ? b : null; };
+    const mm = rect(mmEl), lg = rect(lgEl);
+    const covers = [mm, lg].filter(Boolean);
+    const inside = (b, x, y) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+    let crownsUnder = 0, crowns = 0; const nearCorner = [];
+    for (const g of document.querySelectorAll('#crowns g[data-tree-id]')) {
+      const c = g.querySelector('circle.crown'); if (!c) continue; const b = c.getBoundingClientRect();
+      const x = b.left + b.width / 2, y = b.top + b.height / 2; crowns++;
+      if (covers.some((k) => inside(k, x, y))) crownsUnder++;
+      const lane = g.closest('[data-lane-crowns]');
+      nearCorner.push({ id: g.getAttribute('data-tree-id'), area: lane ? lane.getAttribute('data-lane-crowns') : null, x, y });
+    }
+    let rackPts = 0;
+    const polys = [...document.querySelectorAll('#lane-borders [data-lane-border]')];
+    for (const k of covers) for (let y = k.top + 1; y < k.bottom; y += 3) for (let x = k.left + 1; x < k.right; x += 3) {
+      const p = new DOMPoint(x, y).matrixTransform(inv);
+      if (polys.some((poly) => poly.isPointInFill(new DOMPoint(p.x, p.y)))) rackPts++;
+    }
+    const mmPoly = (id) => { const e = document.querySelector('#woodland-minimap [data-minimap-lane="' + id + '"] .minimap-poly'); const b = e.getBoundingClientRect();
+      const x = b.left + b.width / 2, y = b.top + b.height / 2; const hit = document.elementFromPoint(x, y);
+      return { x, y, hitMinimap: Boolean(hit && hit.closest('#woodland-minimap')) }; };
+    const pane = document.getElementById('map-pane').getBoundingClientRect();
+    const alertEl = document.getElementById('alert');
+    return { crowns, crownsUnder, rackPts, mm: mm && [mm.left, mm.top, mm.width, mm.height].map(Math.round), lg: lg && [lg.left, lg.top, lg.width, lg.height].map(Math.round),
+      pane: [pane.width, pane.height].map(Math.round), alert: Boolean(alertEl && alertEl.offsetHeight > 0 && alertEl.textContent.trim()), alertText: alertEl ? alertEl.textContent.trim().slice(0, 60) : '',
+      mmA: mmPoly('MA-A'), mmB: mmPoly('MA-B'), nearCorner }; })()`;
+
+async function clearanceChecks(cdp, label) {
+  // Start from no selection, so no competitor rank buttons sit on the map.
+  if (await evaluate(cdp, "Boolean(document.getElementById('inspect-close') && document.getElementById('inspect-close').offsetParent)")) {
+    await click(cdp, '#inspect-close');
+  }
+  const c = await evaluate(cdp, CLEARANCE);
+  const where = c.lg ? 'legend + alert open' : 'alert open';
+  check(c.alert && c.crowns > 0 && c.crownsUnder === 0 && c.rackPts === 0 && c.mmA.hitMinimap && c.mmB.hitMinimap,
+    `F2 ${label} (${where}): pane ${c.pane.join('x')}, mini-map ${JSON.stringify(c.mm)}${c.lg ? ', legend ' + JSON.stringify(c.lg) : ''}: ` +
+    `${c.crownsUnder} of ${c.crowns} crown centres and ${c.rackPts} rack points under them; mini-map hit-test reaches the mini-map for Rack 1 and Rack 2 (alert "${c.alertText}")`);
+  // The Rack 2 crown closest to the mini-map corner (where the mini-map used to sit over Rack 2) is selected with a real click.
+  const mm = c.mm || [0, 0, 0, 0];
+  const corner = [mm[0], mm[1] + mm[3]];
+  const rack2 = c.nearCorner.filter((t) => t.area === 'MA-B').sort((a, b) => Math.hypot(a.x - corner[0], a.y - corner[1]) - Math.hypot(b.x - corner[0], b.y - corner[1]));
+  const target = rack2[0];
+  const hit = await evaluate(cdp, `(() => { const e = document.elementFromPoint(${target.x}, ${target.y}); const g = e && e.closest('#crowns g[data-tree-id]');
+    return g ? g.getAttribute('data-tree-id') : (e ? e.tagName + '#' + e.id : null); })()`);
+  // The page ignores map clicks while a read is in flight (state.busy), as a player's click would be: wait for it to settle.
+  await waitFor(cdp, `(async () => !(${STORE}).state.busy && !document.documentElement.classList.contains('busy'))()`, 'idle before the Rack 2 click');
+  await sleep(300);
+  const base = { x: target.x, y: target.y, button: 'left', clickCount: 1, pointerType: 'mouse' };
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...base, button: 'none' });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...base });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base });
+  await waitFor(cdp, `(async () => { const st = ${STORE}; return st.state.areaId === 'MA-B' && st.selectedId() === ${JSON.stringify(hit)}; })()`, 'Rack 2 selection by click', 15000).catch(() => null);
+  const sel = await evaluate(cdp, `(async () => { const st = ${STORE}; return { area: st.state.areaId, id: st.selectedId(), insp: document.getElementById('insp-id')?.textContent || '',
+    said: document.getElementById('announce')?.textContent || '', alert: (document.getElementById('alert')?.textContent || '').slice(0, 120) }; })()`);
+  check(typeof hit === 'string' && hit.startsWith('MA-B-') && sel.area === 'MA-B' && sel.id === hit,
+    `F2 ${label} (${where}): a real click on the Rack 2 crown nearest the mini-map corner (${target.id} at ${Math.round(target.x)},${Math.round(target.y)}) selects ${sel.id} in ${sel.area} (hit-test there: ${hit}; page said "${sel.said}"; alert "${sel.alert}"; viewport ${JSON.stringify(await evaluate(cdp, '[innerWidth, innerHeight, scrollY]'))})`);
+  // Mini-map pointer click (Rack 1) and keyboard Enter (Rack 2) with the same overlays open.
+  await click(cdp, '#woodland-minimap [data-minimap-lane="MA-A"] .minimap-poly');
+  await waitFor(cdp, `(async () => (${STORE}).state.areaId === 'MA-A')()`, 'mini-map click to Rack 1', 15000).catch(() => null);
+  const a1 = await evaluate(cdp, `(async () => (${STORE}).state.areaId)()`);
+  await evaluate(cdp, "document.querySelector('#woodland-minimap [data-minimap-lane=\"MA-B\"]').focus()");
+  await pressKey(cdp, 'Enter', 13);
+  await waitFor(cdp, `(async () => (${STORE}).state.areaId === 'MA-B')()`, 'mini-map Enter to Rack 2', 15000).catch(() => null);
+  const a2 = await evaluate(cdp, `(async () => ({ area: (${STORE}).state.areaId, legendOpen: !document.getElementById('legend-panel').hidden }))()`);
+  check(a1 === 'MA-A' && a2.area === 'MA-B' && a2.legendOpen === Boolean(c.lg),
+    `F2 ${label} (${where}): mini-map pointer click focuses Rack 1 (${a1}) and keyboard Enter focuses Rack 2 (${a2.area}); legend still ${a2.legendOpen ? 'open' : 'closed'}`);
+}
+
+async function overlayLayout(cdp) {
+  // MA-1 with a Pending Fell so the Work Plan alert is open.
+  await newWoodland(cdp, { choice: 'ma-1' }, 'MA-1 for the overlay layout');
+  const view = await currentView(cdp);
+  const tree = view.areas[0].trees.find((t) => t.isLiving && !t.isCrop);
+  const add = await fetchJson(cdp, 'api/multi/pending/add', { fence: fenceOf(view), areaId: view.areas[0].areaId, treeId: tree.treeId, reason: 'CrownUI layout check' });
+  check(add.status === 200, `F2 setup: Pending Fell on ${tree.treeId} opens the Work Plan alert (HTTP ${add.status})`);
+  for (const [w, h] of [[1280, 720], [1920, 1080]]) {
+    await setViewport(cdp, w, h);
+    await reread(cdp, 'overlay layout ' + w);
+    await clearanceChecks(cdp, 'MA-1');
+    await shot(cdp, 'ma1-alert-open');
+    await click(cdp, '#legend-toggle');
+    await waitFor(cdp, "!document.getElementById('legend-panel').hidden", 'full legend open');
+    await sleep(300);
+    await clearanceChecks(cdp, 'MA-1');
+    await shot(cdp, 'ma1-legend-alert-open');
+    await click(cdp, '#legend-hide');
+  }
+  await setViewport(cdp, 1920, 1080);
+}
+
+// F6: Sheet v2 icons on the actual action controls (with visible text and an accessible name), not only in Work Plan rows.
+async function actionControlIcons(cdp, label, ids) {
+  const r = await evaluate(cdp, `(() => { const want = ${JSON.stringify(ids)}; const out = [];
+    for (const [sel, sym] of want) { const b = document.querySelector(sel);
+      if (!b) { out.push({ sel, missing: true }); continue; }
+      const icon = b.querySelector('svg.btn-icon'); const use = icon && icon.querySelector('use');
+      out.push({ sel, sym, href: use ? use.getAttribute('href') : null, hidden: icon ? icon.getAttribute('aria-hidden') : null,
+        text: b.textContent.trim(), aria: b.getAttribute('aria-label'), first: b.firstElementChild === icon,
+        art: (document.getElementById(sym) || {}).getAttribute ? document.getElementById(sym).getAttribute('data-art-state') : null }); }
+    return out; })()`);
+  const bad = r.filter((x) => x.missing || x.href !== '#' + x.sym || x.hidden !== 'true' || !x.first || !(x.text || x.aria) || x.art !== 'ready');
+  check(bad.length === 0, `F6 ${label}: Sheet v2 icons on ${r.length} action controls (${r.map((x) => x.sel + '=' + (x.href || '?') + ' "' + (x.text || x.aria || '') + '"').join('; ')}) bad=${JSON.stringify(bad)}`);
+}
+
+// F6: the live map status markers carry the exact words, placed below the crown, clear of the crown and of every rack label.
+async function statusPillCheck(cdp, kind, word, treeId) {
+  const r = await evaluate(cdp, `(() => { const p = document.querySelector('#marks [data-status-pill="${kind}"][data-tree-id="${treeId}"]');
+    if (!p) return null; const b = p.querySelector('rect').getBoundingClientRect();
+    const crown = document.querySelector('#crowns g[data-tree-id="${treeId}"] circle.crown').getBoundingClientRect();
+    const cx = crown.left + crown.width / 2, cy = crown.top + crown.height / 2, cr = crown.width / 2;
+    const nx = Math.max(b.left, Math.min(cx, b.right)), ny = Math.max(b.top, Math.min(cy, b.bottom));
+    const labels = [...document.querySelectorAll('#lane-borders .lane-label-pill rect')].map((e) => e.getBoundingClientRect());
+    const hitsLabel = labels.some((l) => !(l.right < b.left || l.left > b.right || l.bottom < b.top || l.top > b.bottom));
+    return { text: p.querySelector('text').textContent, icon: p.querySelector('use').getAttribute('href'), stroke: getComputedStyle(p.querySelector('rect')).stroke,
+      clearOfCrown: Math.hypot(nx - cx, ny - cy) >= cr - 0.5, hitsLabel, h: Math.round(b.height), w: Math.round(b.width) }; })()`);
+  const icon = { pending: '#ccf-status-pending', approved: '#ccf-status-approved', completed: '#ccf-status-completed' }[kind];
+  check(r && r.text === word && r.icon === icon && r.clearOfCrown && !r.hitsLabel,
+    `F6 live map status pill on ${treeId}: "${r && r.text}" + ${r && r.icon} (${r && r.w}x${r && r.h}px, stroke ${r && r.stroke}), clear of the crown: ${r && r.clearOfCrown}, clear of rack labels: ${r && !r.hitsLabel}`);
+}
+
+// F6: Expired Shelter as a clearly labelled, non-interactive state. A real engine record: plant + shelter on MA-1, approve,
+// execute, then nine real years until the 8-year shelter expires. The sapling is then selected in the page's own inspector.
+async function expiredShelterCheck(cdp) {
+  await newWoodland(cdp, { choice: 'ma-1' }, 'MA-1 for the expired shelter');
+  const aid = 'MA-A';
+  const queued = [];
+  for (const [x, z] of [[8, 9], [12, 6.5], [20, 12]]) {
+    const v = await currentView(cdp);
+    const p = await fetchJson(cdp, 'api/multi/plant/add', { fence: fenceOf(v), areaId: aid, speciesId: 'sessile-oak', xM: x, zM: z });
+    if (p.status !== 200) continue;
+    const v2 = await currentView(cdp);
+    const s = await fetchJson(cdp, 'api/multi/shelter/add', { fence: fenceOf(v2), areaId: aid, xM: x, zM: z });
+    queued.push([x, z, p.status, s.status]);
+  }
+  await reread(cdp, 'after queuing plant + shelter');
+  await actionControlIcons(cdp, 'Work Plan remove controls (Plant, Shelter)', [
+    ['[data-planting-remove]', 'ccf-action-plant'],
+  ]);
+  const v3 = await currentView(cdp);
+  const ap = await fetchJson(cdp, 'api/multi/plan/approve', { fence: fenceOf(v3) });
+  const v4 = await currentView(cdp);
+  const ex = await fetchJson(cdp, 'api/multi/plan/execute', { fence: fenceOf(v4), planId: ap.payload.view.approved.planId, executionKey: ap.payload.view.approved.executionKey });
+  let year = 0;
+  for (let i = 0; i < 9; i++) {
+    const v = await currentView(cdp);
+    const adv = await fetchJson(cdp, 'api/multi/year/advance', { fence: fenceOf(v), consentToCancelWork: false });
+    if (adv.status === 200) year = adv.payload.view.source.ecologicalYear;
+  }
+  await reread(cdp, 'after nine years');
+  const sh = await evaluate(cdp, `(async () => { const st = ${STORE}; const s = (st.state.ecology.shelters || []).find((x) => !x.isEffective);
+    if (!s) return null;
+    st.state.selectedJuvenile = { areaId: s.areaId, juvenileId: s.juvenileId };
+    st.hooks.renderAll();
+    const box = document.getElementById('pj-shelter-expired'); const mapMark = document.querySelector('#planted-layer [data-shelter-id="' + s.shelterId + '"]');
+    return { shelter: s.shelterId, juvenile: s.juvenileId, expiry: s.expiryYear, panel: !document.getElementById('juvenile-panel').hidden,
+      visible: Boolean(box && !box.hidden && box.offsetHeight > 0), text: box ? box.textContent.replace(/\\s+/g, ' ').trim() : '',
+      icon: box ? box.querySelector('use').getAttribute('href') : null, tag: box ? box.tagName : null,
+      interactive: box ? Boolean(box.querySelector('button, a, input, [tabindex], [role="button"]') || box.closest('button') || box.hasAttribute('tabindex')) : null,
+      addHidden: document.getElementById('pj-shelter-add').hidden, mapMark: mapMark ? mapMark.getAttribute('data-effective') : null,
+      mapUse: mapMark ? mapMark.querySelector('use').getAttribute('href') : null,
+      expiredAsAction: [...document.querySelectorAll('button')].some((b) => b.querySelector('use[href="#ccf-action-shelter-expired"]')) }; })()`);
+  check(queued.length > 0 && ap.status === 200 && ex.status === 200 && year >= 9 && sh && sh.panel && sh.visible && sh.text.startsWith('Expired Shelter') &&
+    sh.icon === '#ccf-action-shelter-expired' && sh.tag === 'P' && sh.interactive === false && !sh.expiredAsAction && sh.mapMark === 'false' && sh.mapUse === '#ccf-shelter-expired',
+    `F6 Expired Shelter is a labelled non-interactive state (real engine record after ${year} years: ${JSON.stringify(sh)}; queued ${JSON.stringify(queued)})`);
+  await shot(cdp, 'expired-shelter-state');
+}
+
+// F6: the actual standing snag on the map shows the Sheet v2 deadwood art (with its decay-stage cue). Advances real years in a
+// dense woodland until the engine reports a natural death that stands as a snag.
+async function snagArtCheck(cdp) {
+  let r = null;
+  for (let i = 0; i < 6 && !(r && r.n > 0); i++) {
+    r = await evaluate(cdp, `(() => { const uses = [...document.querySelectorAll('#crowns g.s-NaturalDead use.crown-art')];
+      const sym = document.getElementById('ccf-standing-dead'); const inner = sym ? sym.querySelector('use') : null;
+      return { n: uses.length, hrefs: [...new Set(uses.map((u) => u.getAttribute('href')))], stage: uses.map((u) => u.getAttribute('class')).find((c) => /dw-stage/.test(c)) || null,
+        symbolArt: inner ? inner.getAttribute('href') : null, symbolState: sym ? sym.getAttribute('data-art-state') : null,
+        logs: document.querySelectorAll('#deadwood .log use[href="#ccf-log"]').length }; })()`);
+    if (r.n > 0) break;
+    const v = await currentView(cdp);
+    await fetchJson(cdp, 'api/multi/year/advance', { fence: fenceOf(v), consentToCancelWork: false });
+    await reread(cdp, 'snag search year');
+  }
+  check(r && r.n > 0 && r.hrefs.length === 1 && r.hrefs[0] === '#ccf-standing-dead' && r.symbolArt === '#ccf-deadwood' && r.symbolState === 'ready',
+    `F6 standing snags on the map use the Sheet v2 deadwood art: ${JSON.stringify(r)}`);
+  if (r && r.n > 0) {
+    await evaluate(cdp, `(() => { const g = document.querySelector('#crowns g.s-NaturalDead'); const c = g.querySelector('circle.crown').getBoundingClientRect();
+      window.scrollTo(0, 0); return [c.left, c.top]; })()`);
+    for (let i = 0; i < 5; i++) await click(cdp, '#zoom-in');
+    await shot(cdp, 'snag-deadwood-art');
+    await click(cdp, '#zoom-fit');
+  }
+}
+
+// ---- F4: full-page 1- and 10-rack fixtures (test-only: the engine creates 2-8 racks; Core bounds unchanged). The real page runs
+// its own focus handler, map, dock chips, tree table and mini-map; CDP Fetch interception answers its stand reads with a payload
+// built from REAL engine payloads (10 racks = the live 8-rack woodland + 2 renamed, shifted copies of its last two racks; 1 rack =
+// MA-1 without Rack 2). No order is sent in a fixture.
+const clone = (x) => JSON.parse(JSON.stringify(x));
+async function realJson(path) { const r = await fetch(new URL(path, url)); return r.json(); }
+function renameLane(obj, from, to) {
+  let s = JSON.stringify(obj);
+  s = s.split('"' + from + '"').join('"' + to + '"').split(from + '-').join(to + '-').split('Lane ' + from.slice(-1) + '"').join('Lane ' + to.slice(-1) + '"');
+  return JSON.parse(s);
+}
+function shiftOverviewArea(a, dz) {
+  for (const p of a.polygon) p.zm += dz;
+  a.extent.minZM += dz;
+  for (const s of a.minimapStems || []) s.z += dz;
+}
+function shiftLanePayload(p, dz) {
+  for (const a of p.view.areas) {
+    for (const q of a.polygon) q.zm += dz;
+    a.extent.minZM += dz;
+    for (const t of a.trees || []) t.zm += dz;
+    for (const c of a.moistureCells || []) { c.zm += dz; c.cellZ += Math.round(dz / c.sizeM); }
+  }
+  for (const a of p.stage4.areas) for (const row of a.groundCompact || []) row[3] += dz;
+}
+function laneQuery(f, lanes) {
+  return 'api/multi/stand?lanes=' + encodeURIComponent(lanes.join(',')) + '&sessionId=' + encodeURIComponent(f.sessionId) +
+    '&planStateRevision=' + f.planStateRevision + '&ecologicalYear=' + f.source.ecologicalYear + '&annualRevision=' + f.source.annualRevision +
+    '&workRevision=' + f.source.workRevision;
+}
+function mergeLanes(parts, requested, fence) {
+  const t = clone(parts[0]);
+  t.fence = clone(fence);
+  t.requestedLanes = requested.slice();
+  t.view.areas = parts.flatMap((p) => p.view.areas);
+  t.scenes = Object.assign({}, ...parts.map((p) => p.scenes));
+  t.stage4.areas = parts.flatMap((p) => p.stage4.areas);
+  t.ecology.areas = parts.flatMap((p) => p.ecology.areas);
+  for (const k of ['speciesByTreeId', 'pruneStatusByTreeId']) t.ecology[k] = Object.assign({}, ...parts.map((p) => p.ecology[k] || {}));
+  t.ecology.cellsCompact = parts.flatMap((p, i) => (p.ecology.cellsCompact || []).map((row) => [i, ...row.slice(1)]));
+  t.view.source = clone(fence.source); t.stage4.source = clone(fence.source); t.ecology.source = clone(fence.source);
+  return t;
+}
+async function withFixture(cdp, plan, body) {
+  plan.served = [];
+  cdp.on('Fetch.requestPaused', async (p) => {
+    const u = new URL(p.request.url);
+    let payload = null;
+    try {
+      if (/\/api\/multi\/stand$/.test(u.pathname) && !u.search) payload = plan.overview;
+      else if (/\/api\/multi\/stand$/.test(u.pathname)) payload = await plan.lanes(u.searchParams.get('lanes').split(','));
+      else if (/\/api\/multi\/view$/.test(u.pathname) && plan.view) payload = plan.view;
+    } catch (error) { check(false, 'fixture build failed: ' + error.message); }
+    if (!payload) { await cdp.send('Fetch.continueRequest', { requestId: p.requestId }); return; }
+    plan.served.push(u.pathname.replace(/^.*\/api\//, 'api/') + (u.searchParams.get('lanes') ? '?lanes=' + u.searchParams.get('lanes') : ''));
+    await cdp.send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200,
+      responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }, { name: 'Cache-Control', value: 'no-store' }],
+      body: Buffer.from(JSON.stringify(payload)).toString('base64') });
+  });
+  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/multi/stand*' }, { urlPattern: '*/api/multi/view*' }] });
+  try {
+    await body();
+  } finally {
+    await cdp.send('Fetch.disable');
+    cdp.off('Fetch.requestPaused');
+  }
+}
+
+const SUMMARY_HEIGHTS = `(() => { const h = (sel) => { const e = document.querySelector(sel); return e ? Math.round(e.getBoundingClientRect().height) : null; };
+  return { summary: h('.summary'), card: h('.area-card'), pane: h('#map-pane'), cards: document.querySelectorAll('.area-card').length }; })()`;
+async function tenRackFixture(cdp) {
+  const realOv = await realJson('api/multi/stand');
+  const ids8 = realOv.areas.map((a) => a.areaId);
+  const extra = [{ id: 'MA-I', from: 'MA-G' }, { id: 'MA-J', from: 'MA-H' }];
+  const dz = 25;
+  const fence = clone(realOv.fence);
+  fence.source.areaIds = [...ids8, ...extra.map((e) => e.id)].join(',');
+  const overview = clone(realOv);
+  overview.fence = fence;
+  for (const e of extra) {
+    const a = renameLane(realOv.areas.find((x) => x.areaId === e.from), e.from, e.id);
+    shiftOverviewArea(a, dz);
+    overview.areas.push(a);
+  }
+  const cache = new Map();
+  const single = async (id) => {
+    if (!cache.has(id)) {
+      const e = extra.find((x) => x.id === id);
+      let p = await realJson(laneQuery(realOv.fence, [e ? e.from : id]));
+      if (p.tablesCompacted) throw new Error('compacted lane payload not supported by the fixture');
+      if (e) { p = renameLane(p, e.from, e.id); shiftLanePayload(p, dz); }
+      cache.set(id, p);
+    }
+    return clone(cache.get(id));
+  };
+  const plan = { overview, lanes: async (req) => mergeLanes(await Promise.all(req.map(single)), req, fence) };
+  await withFixture(cdp, plan, async () => {
+    await navigate(cdp, '10-rack fixture');
+    await rackLayout(cdp, 10, '10-rack fixture (full page)');
+    await crownGeometry(cdp, '10-rack fixture');
+    await minimapJump(cdp, 'MA-J', '10-rack fixture');
+    const l10 = await rackLayout(cdp, 10, '10-rack fixture after mini-map jump to Rack 10');
+    check(JSON.stringify(l10.vis) === '["MA-I","MA-J"]' && l10.focusedName === 'Rack 10' && l10.pills.includes('Rack 10 · focused'),
+      `F4 10-rack fixture: Rack 10 focused with its neighbour Rack 9 drawn (${JSON.stringify(l10.vis)}, pills ${JSON.stringify(l10.pills)})`);
+    await crownGeometry(cdp, '10-rack fixture Racks 9-10');
+    await shot(cdp, 'ten-rack-fixture-rack10');
+    await click(cdp, '#area-switch [data-area="MA-E"]');
+    await waitFor(cdp, `(async () => { const st = ${STORE}; return st.state.areaId === 'MA-E' && !st.state.busy; })()`, 'chip to Rack 5');
+    await waitReady(cdp, 'chip to Rack 5');
+    const l5 = await rackLayout(cdp, 10, '10-rack fixture after the Rack 5 chip');
+    const rows5 = await evaluate(cdp, "document.getElementById('rows-shown')?.textContent || ''");
+    check(JSON.stringify(l5.vis) === '["MA-D","MA-E","MA-F"]' && rows5.includes('Rack 5') && l5.subtitle.startsWith('Rack 5 focused'),
+      `F4 10-rack fixture: dock chip focuses Rack 5 with neighbours (${JSON.stringify(l5.vis)}), tree table "${rows5}", subtitle "${l5.subtitle}"`);
+    await evaluate(cdp, "document.querySelector('#woodland-minimap [data-minimap-lane=\"MA-I\"]').focus()");
+    await pressKey(cdp, 'Enter', 13);
+    await waitFor(cdp, `(async () => { const st = ${STORE}; return st.state.areaId === 'MA-I' && !st.state.busy; })()`, 'keyboard to Rack 9');
+    await waitReady(cdp, 'keyboard to Rack 9');
+    const l9 = await rackLayout(cdp, 10, '10-rack fixture after keyboard Enter on Rack 9');
+    check(JSON.stringify(l9.vis) === '["MA-H","MA-I","MA-J"]', `F4 10-rack fixture: keyboard Enter on mini-map R9 focuses Rack 9 with Racks 8 and 10 (${JSON.stringify(l9.vis)})`);
+    await shot(cdp, 'ten-rack-fixture-rack9');
+    await setViewport(cdp, 1280, 720);
+    await waitReady(cdp, '10-rack 1280');
+    await rackLayout(cdp, 10, '10-rack fixture at 1280x720');
+    const h10 = await evaluate(cdp, SUMMARY_HEIGHTS);
+    check(h10.summary <= 180 && h10.pane >= 250, `F4 10-rack fixture at 1280x720: rack strip stays compact (summary ${h10.summary}px, focused card ${h10.card}px) and the map keeps ${h10.pane}px`);
+    await shot(cdp, 'ten-rack-fixture-rack9');
+    await setViewport(cdp, 1920, 1080);
+    await waitReady(cdp, '10-rack 1920');
+  });
+  check(plan.served.some((s) => /MA-[IJ]/.test(s)), `F4 10-rack fixture served ${plan.served.length} stand reads, including the synthetic racks (${[...new Set(plan.served)].slice(0, 8).join(' | ')})`);
+  await navigate(cdp, 'restore after the 10-rack fixture');
+}
+
+async function oneRackFixture(cdp) {
+  const realOv = await realJson('api/multi/stand');
+  const realView = await realJson('api/multi/view');
+  const keep = realOv.areas[0].areaId;
+  const fence = clone(realOv.fence);
+  fence.source.areaIds = keep;
+  const overview = clone(realOv);
+  overview.fence = fence;
+  overview.areas = overview.areas.filter((a) => a.areaId === keep);
+  const view = clone(realView);
+  view.view.areas = view.view.areas.filter((a) => a.areaId === keep);
+  view.view.source = clone(fence.source);
+  view.scenes = { [keep]: view.scenes[keep] };
+  if (view.stage4) { view.stage4.areas = view.stage4.areas.filter((a) => a.areaId === keep); view.stage4.source = clone(fence.source); }
+  if (view.ecology) {
+    view.ecology.areas = view.ecology.areas.filter((a) => a.areaId === keep);
+    view.ecology.cellsCompact = (view.ecology.cellsCompact || []).filter((row) => row[0] === 0);
+    for (const k of ['speciesByTreeId', 'pruneStatusByTreeId']) {
+      view.ecology[k] = Object.fromEntries(Object.entries(view.ecology[k] || {}).filter(([id]) => id.startsWith(keep + '-')));
+    }
+    view.ecology.source = clone(fence.source);
+  }
+  const plan = { overview, view, lanes: async () => { throw new Error('a one-rack stand never asks for lanes'); } };
+  await withFixture(cdp, plan, async () => {
+    await navigate(cdp, '1-rack fixture');
+    const l1 = await rackLayout(cdp, 1, '1-rack fixture (full page)');
+    await crownGeometry(cdp, '1-rack fixture');
+    await minimapJump(cdp, keep, '1-rack fixture');
+    const rows = await evaluate(cdp, "document.getElementById('rows-shown')?.textContent || ''");
+    check(l1.minimapLabels.join() === 'R1' && !l1.toggleVisible && rows.includes('Rack 1') && l1.subtitle.startsWith('Rack 1 focused'),
+      `F4 1-rack fixture: mini-map R1, no single-rack toggle, tree table "${rows}", subtitle "${l1.subtitle}"`);
+    await shot(cdp, 'one-rack-fixture');
+  });
+  check(plan.served.length > 0 && plan.served.every((s) => !s.includes('?lanes=')), `F4 1-rack fixture served ${plan.served.length} reads (${[...new Set(plan.served)].join(' | ')})`);
+  await navigate(cdp, 'restore after the 1-rack fixture');
 }
 
 async function mainPhase(cdp) {
@@ -543,6 +1068,21 @@ async function mainPhase(cdp) {
   await pressKey(cdp, 'Enter', 13);
   await waitFor(cdp, `(async () => (${STORE}).state.areaId === 'MA-A')()`, 'keyboard mini-map jump');
   check(true, 'D3 keyboard: Enter on a focused mini-map rack focuses it (Rack 1)');
+  // F7: real selected-tree competition report; F6: icons on the actual action controls (toolbar, inspector, drawers).
+  await competitionGeometry(cdp, 'MA-A-001');
+  await actionControlIcons(cdp, 'toolbar + inspector + drawer action controls', [
+    ['#mode-plant', 'ccf-action-plant'], ['#mode-spot', 'ccf-action-spot'], ['#add-button', 'ccf-action-fell'],
+    ['#prune-add', 'ccf-action-prune'], ['#prune-remove', 'ccf-action-prune'], ['#cell-clear-add', 'ccf-action-clear'],
+    ['#cell-clear-remove', 'ccf-action-clear'], ['#plant-queue', 'ccf-action-plant'], ['#spot-queue', 'ccf-action-spot'],
+    ['#pj-shelter-add', 'ccf-action-shelter'], ['#pj-shelter-remove', 'ccf-action-shelter']]);
+  // Plant and Spot Clear are tools of the Regeneration lens.
+  await click(cdp, '[data-lens-btn="regeneration"]');
+  await shot(cdp, 'action-controls-toolbar');
+  await click(cdp, '#mode-plant');
+  await waitFor(cdp, "!document.getElementById('plant-queue').closest('[hidden]')", 'Plant drawer');
+  await shot(cdp, 'action-controls-plant-mode');
+  await pressKey(cdp, 'Escape', 27);
+  await click(cdp, '[data-lens-btn="woodland"]');
   await workPlanCycle(cdp);
   await navigate(cdp, 'reload MA-1');
   const variantsAfter = (await crownGeometry(cdp, 'MA-1 after reload')).variants;
@@ -597,11 +1137,21 @@ async function mainPhase(cdp) {
   await minimapJump(cdp, ids8[3], '8-rack custom');
   await rackLayout(cdp, 8, '8-rack custom after jump to Rack 4');
   await shot(cdp, 'eight-racks');
+  await setViewport(cdp, 1280, 720);
+  await waitReady(cdp, '8-rack 1280');
+  await rackLayout(cdp, 8, '8-rack custom at 1280x720');
+  const h8 = await evaluate(cdp, SUMMARY_HEIGHTS);
+  check(h8.summary <= 180 && h8.pane >= 250, `F4 8-rack custom at 1280x720: rack strip stays compact (summary ${h8.summary}px, focused card ${h8.card}px) and the map keeps ${h8.pane}px`);
+  await shot(cdp, 'eight-racks');
+  await setViewport(cdp, 1920, 1080);
+  await waitReady(cdp, '8-rack 1920');
   const words8 = await evaluate(cdp, WORDING_AUDIT);
   check(words8.length === 0, `D3 wording audit (8 racks): no player-facing "lane"/"area" (${JSON.stringify(words8.slice(0, 12))})`);
 
-  // ---- 1 and 10 racks: the engine creates 2-8 racks only, so the shared layout rule and mini-map are checked on synthetic lists.
+  // ---- 1 and 10 racks: the engine creates 2-8 racks only, so the shared layout rule and mini-map are checked on synthetic lists,
+  // and the whole page is driven on 1- and 10-rack fixtures built from real engine payloads (F4; live 1/10 engine flows NOT TESTED).
   await syntheticRackChecks(cdp);
+  await tenRackFixture(cdp);
 
   // ---- 2,700-stem, two-rack, six-species woodland: performance, colour and greyscale ----
   await newWoodland(cdp, { choice: 'custom', builder: builder(2, 2700) }, '2,700-stem six-species woodland');
@@ -609,6 +1159,7 @@ async function mainPhase(cdp) {
   const g = await crownGeometry(cdp, '2,700-stem custom');
   log('INFO 2,700-stem custom woodland crown sprites by species (engine species map): ' + JSON.stringify(g.hrefs));
   const perf = await performance(cdp);
+  perf.camera = await cameraResponsiveness(cdp, '2,700-stem 1920x1080 (main run)');
   await shot(cdp, 'six-species-fit');
   for (let i = 0; i < 4; i++) await click(cdp, '#zoom-in');
   await shot(cdp, 'six-species-zoom');
@@ -622,6 +1173,8 @@ async function mainPhase(cdp) {
   await crownGallery(cdp, 'gallery');
   await setViewport(cdp, 1920, 1080);
   writeFileSync(join(out, 'crownui-perf.json'), JSON.stringify(perf, null, 2));
+  await waitReady(cdp, '1920 six-species');
+  await snagArtCheck(cdp);
 
   // MA-1 at 1280x720 for the 2-rack screenshot pair.
   await newWoodland(cdp, { choice: 'ma-1' }, 'MA-1 again');
@@ -629,6 +1182,13 @@ async function mainPhase(cdp) {
   await waitReady(cdp, '1280 MA-1');
   await rackLayout(cdp, 2, 'MA-1 at 1280x720');
   await shot(cdp, 'ma1-two-racks');
+  await setViewport(cdp, 1920, 1080);
+  await waitReady(cdp, '1920 MA-1');
+  await oneRackFixture(cdp);
+  // F2: mini-map / legend clearance with the Work Plan alert open, at 1280x720 and 1920x1080.
+  await overlayLayout(cdp);
+  // F6: Expired Shelter state from a real engine record.
+  await expiredShelterCheck(cdp);
 
   audit.collect();
   check(audit.bad.length === 0 && audit.consoleIssues.length === 0 && audit.csp.length === 0,
@@ -665,7 +1225,7 @@ async function loadPhase(cdp) {
     await cdp.send('Log.enable');
     await cdp.send('Network.enable');
     await cdp.send('Page.enable');
-    if (mode === 'main') await mainPhase(cdp); else await loadPhase(cdp);
+    if (mode === 'main') await mainPhase(cdp); else if (mode === 'perf') await perfPhase(cdp); else await loadPhase(cdp);
   } catch (error) {
     check(false, 'driver error: ' + (error && error.stack ? error.stack.split('\n').slice(0, 3).join(' | ') : error));
   } finally {

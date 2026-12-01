@@ -201,8 +201,8 @@
         <div class="mode-switch" role="group" aria-label="Active map interaction tool (separate from lens)">
           <button type="button" id="mode-tree" class="mode-btn" data-map-mode="tree" aria-pressed="true">Select Tree</button>
           <button type="button" id="mode-cell" class="mode-btn" data-map-mode="cell" aria-pressed="false">Inspect Cell</button>
-          <button type="button" id="mode-plant" class="mode-btn" data-map-mode="plant" aria-pressed="false" hidden>Plant</button>
-          <button type="button" id="mode-spot" class="mode-btn" data-map-mode="spot" aria-pressed="false" hidden>Spot Clear</button>
+          <button type="button" id="mode-plant" class="mode-btn" data-map-mode="plant" aria-pressed="false" hidden><svg class="btn-icon" data-btn-icon="ccf-action-plant" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-plant" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Plant</span></button>
+          <button type="button" id="mode-spot" class="mode-btn" data-map-mode="spot" aria-pressed="false" hidden><svg class="btn-icon" data-btn-icon="ccf-action-spot" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-spot" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Spot Clear</span></button>
         </div>
         <label class="sr-only" for="overlay-select">Ground overlay</label>
         <select id="overlay-select" class="overlay-select" aria-label="Ground overlay">
@@ -715,8 +715,8 @@
         <div id="cell-actions" class="drawer-actions" hidden>
           <p id="cell-clear-status" class="small-note"></p>
           <p class="actions">
-            <button type="button" id="cell-clear-add" class="primary small">Clear undergrowth (spares seedlings)</button>
-            <button type="button" id="cell-clear-remove" class="secondary small" hidden>Remove pending clear</button>
+            <button type="button" id="cell-clear-add" class="primary small"><svg class="btn-icon" data-btn-icon="ccf-action-clear" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-clear" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Clear undergrowth (spares seedlings)</span></button>
+            <button type="button" id="cell-clear-remove" class="secondary small" hidden><svg class="btn-icon" data-btn-icon="ccf-action-clear" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-clear" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Remove pending clear</span></button>
           </p>
           <p id="cell-clear-note" class="small-note">Whole 2.5 m cell · spares seedlings · Queues Pending order only; Approve and Execute are separate.</p>
         </div>
@@ -755,7 +755,7 @@
           <label class="check-row"><input type="checkbox" id="plant-opt-spot"><span>Spot-clear ~1 m² (0.564 m ring preview)</span></label>
         </div>
         <p class="actions">
-          <button type="button" id="plant-queue" class="primary wide" disabled>Queue to Work Plan</button>
+          <button type="button" id="plant-queue" class="primary wide" disabled><svg class="btn-icon" data-btn-icon="ccf-action-plant" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-plant" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Queue to Work Plan</span></button>
         </p>
         <p class="drawer-sub-actions">
           <button type="button" id="plant-clear-draft" class="link-button small-link" hidden>Clear draft point</button>
@@ -773,7 +773,7 @@
         <div id="spot-result" class="drawer-result" tabindex="-1" hidden></div>
         <p id="spot-coords" class="drawer-coords">Click anywhere on the map to place a provisional seedling-free 0.564 m circular preview (snap OFF; zero order sent yet).</p>
         <p class="actions">
-          <button type="button" id="spot-queue" class="primary wide" disabled>Queue Spot Clear (~1 m²)</button>
+          <button type="button" id="spot-queue" class="primary wide" disabled><svg class="btn-icon" data-btn-icon="ccf-action-spot" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-spot" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Queue Spot Clear (~1 m²)</span></button>
         </p>
         <p class="drawer-sub-actions">
           <button type="button" id="spot-clear-draft" class="link-button small-link" hidden>Clear draft point</button>
@@ -797,9 +797,10 @@
         <div id="pj-shelter-box" class="prune-box">
           <p class="prune-head"><span class="eyebrow">Browse shelter</span> <strong id="pj-shelter-state"></strong></p>
           <p id="pj-shelter-detail" class="prune-status"></p>
+          <p id="pj-shelter-expired" class="shelter-state-expired" data-shelter-state="expired" hidden><svg class="btn-icon" data-btn-icon="ccf-action-shelter-expired" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-shelter-expired" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Expired Shelter</span> <span class="shelter-state-note">map state only · not an action</span></p>
           <p class="prune-actions">
-            <button type="button" id="pj-shelter-add" class="primary small" hidden>Queue 8-year Shelter</button>
-            <button type="button" id="pj-shelter-remove" class="secondary small" hidden>Remove pending shelter</button>
+            <button type="button" id="pj-shelter-add" class="primary small" hidden><svg class="btn-icon" data-btn-icon="ccf-action-shelter" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-shelter" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Queue 8-year Shelter</span></button>
+            <button type="button" id="pj-shelter-remove" class="secondary small" hidden><svg class="btn-icon" data-btn-icon="ccf-action-shelter" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-shelter" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Remove pending shelter</span></button>
           </p>
           <p id="pj-shelter-note" class="small-note"></p>
         </div>
@@ -837,7 +838,7 @@
             <div id="batch-result" class="batch-result" tabindex="-1" hidden></div>
             <form id="add-form" class="add-form" novalidate hidden>
               <p class="draft-line"><span id="draft-count" class="draft-count"></span></p>
-              <p class="add-row"><button type="submit" id="add-button" class="add-button"></button>
+              <p class="add-row"><button type="submit" id="add-button" class="add-button"><svg class="btn-icon" data-btn-icon="ccf-action-fell" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-fell" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label"></span></button>
                 <button type="button" id="draft-clear" class="link-button small-link" aria-label="Clear the Fell draft selection">Clear</button></p>
               <p id="add-caption" class="small-note">Queues proposals only. Approve and Execute are separate.</p>
             </form>
@@ -867,8 +868,8 @@
               <p class="prune-head"><span class="eyebrow">Pruning</span> <strong id="prune-lifts"></strong></p>
               <p id="prune-status" class="prune-status"></p>
               <p class="prune-actions">
-                <button type="button" id="prune-add" class="small prune-add" aria-describedby="prune-why"></button>
-                <button type="button" id="prune-remove" class="small secondary" hidden></button>
+                <button type="button" id="prune-add" class="small prune-add" aria-describedby="prune-why"><svg class="btn-icon" data-btn-icon="ccf-action-prune" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-prune" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label"></span></button>
+                <button type="button" id="prune-remove" class="small secondary" hidden><svg class="btn-icon" data-btn-icon="ccf-action-prune" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-prune" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label"></span></button>
               </p>
               <p id="prune-why" class="small-note prune-why"></p>
             </div>

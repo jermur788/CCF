@@ -399,6 +399,10 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
     const planLocked = Boolean(state.view && state.view.approved);
     const addBtn = byId('pj-shelter-add');
     const remBtn = byId('pj-shelter-remove');
+    // Expired Shelter is a labelled map state, never a queueable action (repair cycle 1, F6): shown whenever this sapling's
+    // recorded shelter is no longer effective, whatever else the shelter box offers.
+    const expiredState = byId('pj-shelter-expired');
+    if (expiredState) expiredState.hidden = !(shelter && !shelter.isEffective);
     if (hasActiveShelter) {
       byId('pj-shelter-state').textContent = 'Active · ' + shelter.shelterId;
       byId('pj-shelter-detail').textContent = 'Active 8-year shelter protecting ' + j.juvenileId + ' (installed year ' + shelter.installedYear + ', expires year ' + shelter.expiryYear + ').';

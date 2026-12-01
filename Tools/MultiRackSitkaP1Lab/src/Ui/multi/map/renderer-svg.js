@@ -25,13 +25,25 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     return { minX, maxX, minZ, maxZ, w: Math.max(1, maxX - minX), h: Math.max(1, maxZ - minZ) };
   }
 
+  function pointInPolygon(x, z, polygon) {
+    let inside = false;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      const a = polygon[i], b = polygon[j];
+      if ((a.zm > z) !== (b.zm > z) && x < (b.xm - a.xm) * (z - a.zm) / (b.zm - a.zm) + a.xm) inside = !inside;
+    }
+    return inside;
+  }
+
   export function resolveMapPoint(svgX, svgY) {
     if (!lastMultiFrame) {
       return { area: currentArea(), u: svgX, v: svgY };
     }
     const worldX = svgX;
     const worldZ = lastMultiFrame.maxZ - svgY;
-    const hit = lastMultiFrame.entries.find((e) =>
+    // The rack whose real polygon holds the point wins (repair cycle 1, F2): irregular racks have overlapping bounding boxes, so
+    // a bounding-box test alone could send a click on the right-hand rack to its neighbour. The box test stays as the fallback.
+    const hit = lastMultiFrame.entries.find((e) => pointInPolygon(worldX, worldZ, e.area.polygon || [])) ||
+      lastMultiFrame.entries.find((e) =>
       worldX >= e.minX - 1e-6 && worldX <= e.maxX + 1e-6 && worldZ >= e.minZ - 1e-6 && worldZ <= e.maxZ + 1e-6)
       || lastMultiFrame.entries.find((e) => e.area.areaId === state.areaId)
       || lastMultiFrame.entries[0];
@@ -48,6 +60,19 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     return { x: -3.4, y: -2.2, w: side + 6.0, h: side + 5.4 };
   }
 
+  // The right-hand strip of the map pane that the rack content must never sit under (repair cycle 1, F2): the mini-map in the
+  // bottom-right corner, and, while the full legend is open, the legend column above it. Returned as the space to keep free
+  // on the right ("beside") or along the bottom ("above"); null when nothing is shown there.
+  function rightStrip(pane, W, H) {
+    const mm = byId('woodland-minimap');
+    if (!mm || mm.hidden || !Number.isFinite(mm.offsetLeft) || !(mm.offsetWidth > 0)) return null;
+    const legend = state.legendExpanded ? byId('legend-panel') : null;
+    const legendLeft = legend && !legend.hidden && Number.isFinite(legend.offsetLeft) && legend.offsetWidth > 0 ? legend.offsetLeft : W;
+    const left = Math.min(mm.offsetLeft, legendLeft);
+    // With the legend open the strip runs the full height, so only "beside" applies.
+    return { right: W - left + 10, bottom: legendLeft < W ? H : H - mm.offsetTop + 10 };
+  }
+
   function mapFrame(area) {
     const full = fullBox(area);
     const pane = byId('map-pane');
@@ -56,11 +81,20 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const H = Math.max(pane.clientHeight, 1);
     const dockRight = dock.offsetLeft + dock.offsetWidth + 10;
     const dockBottom = dock.offsetTop + dock.offsetHeight + 10;
-    const besideScale = Math.min((W - dockRight) / full.w, H / full.h);
-    const belowScale = Math.min(W / full.w, (H - dockBottom) / full.h);
-    const beside = besideScale >= belowScale;
-    return { full, W, H, fit: Math.max(beside ? besideScale : belowScale, 1e-3),
-      reserveLeft: beside ? dockRight : 0, reserveTop: beside ? 0 : dockBottom };
+    const strip = rightStrip(pane, W, H);
+    // Try the dock beside / below the racks and the mini-map strip beside / above them; keep the largest fit.
+    const options = [];
+    for (const dockBeside of [true, false]) {
+      for (const stripBeside of strip ? [true, false] : [true]) {
+        const left = dockBeside ? dockRight : 0, top = dockBeside ? 0 : dockBottom;
+        const right = strip && stripBeside ? strip.right : 0, bottom = strip && !stripBeside ? strip.bottom : 0;
+        const fit = Math.min((W - left - right) / full.w, (H - top - bottom) / full.h);
+        options.push({ fit, left, top, right, bottom });
+      }
+    }
+    const best = options.reduce((a, b) => (b.fit > a.fit ? b : a));
+    return { full, W, H, fit: Math.max(best.fit, 1e-3),
+      reserveLeft: best.left, reserveTop: best.top, reserveRight: best.right, reserveBottom: best.bottom };
   }
 
   function viewAxis(centre, usable, reserve, start, length) {
@@ -77,7 +111,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const scale = frame.fit * state.zoom;
     const w = frame.W / scale, h = frame.H / scale;
     const rl = frame.reserveLeft / scale, rt = frame.reserveTop / scale;
-    const uw = w - rl, uh = h - rt;
+    const uw = Math.max(1e-3, w - rl - (frame.reserveRight || 0) / scale), uh = Math.max(1e-3, h - rt - (frame.reserveBottom || 0) / scale);
     const centre = state.centre || { u: full.x + full.w / 2, v: full.y + full.h / 2 };
     const ax = viewAxis(centre.u, uw, rl, full.x, full.w);
     const ay = viewAxis(centre.v, uh, rt, full.y, full.h);
@@ -87,50 +121,39 @@ import { MAP_RENDERER_METHODS } from './contract.js';
 
   export function usableCentre(box) { return { u: box.x + box.rl + box.uw / 2, v: box.y + box.rt + box.uh / 2 }; }
 
-  const FOCUS_SCALE = 2;
-  const FOCUS_GAP_PX = 0;
-  const FOCUS_TOUCH = .8;
-  function spreadFocus(areaId, report, mpp, box) {
-    const ids = [report.targetTreeId, ...report.topFive.map((n) => n.treeId)];
-    const base = ids.map((id) => itemOf(areaId, id)).filter(Boolean);
-    if (!base.length || base[0].treeId !== report.targetTreeId) return new Map();
-    const lo = { u: box.x + box.rl + 34 * mpp, v: box.y + box.rt + 34 * mpp };
-    const hi = { u: box.x + box.w - 34 * mpp, v: box.y + box.h - 48 * mpp };
-    const nodes = base.map((item) => ({ ...item, radiusM: item.radiusM * FOCUS_SCALE }));
-    const within = (x, a, b) => (a > b ? (a + b) / 2 : Math.min(Math.max(x, a), b));
-    for (let round = 0; round < 8; round++) {
-      separate(nodes, FOCUS_GAP_PX * mpp);
-      let held = false;
-      for (const n of nodes.slice(1)) {
-        const u = within(n.u, lo.u + n.radiusM, hi.u - n.radiusM), v = within(n.v, lo.v + n.radiusM, hi.v - n.radiusM);
-        if (u !== n.u || v !== n.v) { n.u = u; n.v = v; held = true; }
-      }
-      if (!held) break;
-    }
-    return new Map(nodes.map((node) => [node.treeId, node]));
-  }
-
-  function separate(nodes, pad) {
-    const anchor = nodes[0];
-    for (let pass = 0; pass < 80; pass++) {
-      let moved = false;
-      for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
-        const a = nodes[i], b = nodes[j];
-        let dx = b.u - a.u, dy = b.v - a.v, d = Math.hypot(dx, dy);
-        if (d < 1e-6) { dx = Math.cos(j * 2.399); dy = Math.sin(j * 2.399); d = 0; } else { dx /= d; dy /= d; }
-        const need = (a.radiusM + b.radiusM) * FOCUS_TOUCH + pad - d;
-        if (need <= 0) continue;
-        moved = true;
-        const shareA = a === anchor ? 0 : b === anchor ? 1 : .5;
-        a.u -= dx * need * shareA; a.v -= dy * need * shareA;
-        b.u += dx * need * (1 - shareA); b.v += dy * need * (1 - shareA);
-      }
-      if (!moved) break;
-    }
-    return nodes;
+  // Competition focus never scales or moves a crown (repair cycle 1, F7): the selected tree and its five competitors are
+  // drawn at their engine centre and radius like every other crown; the competition readout lives in the panel, and the
+  // map only highlights the six crowns (the others are dimmed) and adds rank buttons beside them.
+  function focusItems(items, report) {
+    return [report.targetTreeId, ...report.topFive.map((n) => n.treeId)].map((id) => items.get(id)).filter(Boolean);
   }
 
   const crownCache = new Map();
+  // Crown layer bookkeeping (repair cycle 1, F1): the per-rack crown groups are kept between renders and only re-filled
+  // when their crowns actually change, so camera-only steps (pan, zoom) leave every crown node attached.
+  const crownLaneGroups = new Map();
+  export const crownLayerStats = { fills: 0, cameraSteps: 0 };
+  function sameChildren(host, nodes) {
+    const kids = host.childNodes;
+    if (kids.length !== nodes.length) return false;
+    for (let i = 0; i < nodes.length; i++) if (kids[i] !== nodes[i]) return false;
+    return true;
+  }
+  // Everything other than the camera that the crown layer and its marks depend on. A camera step reuses the last scene only
+  // when every one of these is the very same value (same objects from the last read).
+  let lastSceneFrame = null;
+  function cameraSignature(visAreas) {
+    return [state.view, state.scenes, state.ecology, state.stage4, state.standOverview, state.areaId, state.mapMode, state.lens,
+      state.overlay, state.lock, currentReport(), selectedId(), referenceIn(state.areaId), draftOf(state.areaId).join(','),
+      visAreas.map((a) => a.areaId).join(','), deadwoodLifecycle()];
+  }
+  function sameSignature(a, b) { return a.length === b.length && a.every((value, i) => value === b[i]); }
+  function fillIfChanged(host, nodes) {
+    if (sameChildren(host, nodes)) return false;
+    host.replaceChildren(...nodes);
+    crownLayerStats.fills += 1;
+    return true;
+  }
 
   function canopyHash(a, b, salt) {
     let h = Math.imul(a ^ 0x9e3779b1, 0x85ebca77) ^ Math.imul(b ^ salt, 0xc2b2ae3d);
@@ -221,6 +244,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       artStatus.ready += 1;
       artStatus.files[file] = 'ready';
       if (symbol.id === 'ccf-young-tree') dressSaplings();
+      if (symbol.id === 'ccf-deadwood') dressSnag();
     } catch (error) {
       symbol.setAttribute('data-art-state', 'failed');
       artStatus.failed += 1;
@@ -240,6 +264,16 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         svg('circle', { cx: 16, cy: 16, r: 6.5, fill: SAPLING_DOT[speciesId] || '#9fb0c4', stroke: '#06111d', 'stroke-width': 2.2 }));
       symbol.setAttribute('data-art-state', 'ready');
     }
+  }
+
+  // Repair cycle 1 (F6): the actual standing snag on the map is the Sheet v2 deadwood / natural-dead picture, not the earlier
+  // schematic branch drawing; the hand-drawn snag stays only as the fallback if the picture never loads.
+  function dressSnag() {
+    const symbol = byId('ccf-standing-dead');
+    if (!symbol) return;
+    symbol.replaceChildren(svg('use', { href: '#ccf-deadwood', x: -100, y: -100, width: 200, height: 200 }));
+    symbol.setAttribute('data-art-state', 'ready');
+    symbol.setAttribute('data-art-source', 'ccf-deadwood');
   }
 
   function initArt(defs) {
@@ -315,6 +349,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const dead = item.status === 'NaturalDead';
     if (dead && !standsAsSnag(life)) return [];
     const variant = crownVariant(item.treeId);
+    // A standing snag keeps the #ccf-standing-dead identity, which shows the Sheet v2 deadwood / natural-dead picture once it
+    // has loaded (dressSnag); decay stages fade and grey it.
     const symbolId = dead ? 'ccf-standing-dead' : SPECIES_SYMBOL[sp] ? crownSymbolId(sp, variant) : 'ccf-sitka';
     const diam = n3(2 * r);
     // Decay cue: a recorded snag fades and greys stage by stage (CSS dw-stage-0..4).
@@ -338,7 +374,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     ];
   }
 
-  function renderMap() {
+  function renderMap(camera) {
     const area = currentArea();
     if (!area) return;
     const ws = byId('workspace');
@@ -348,10 +384,11 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     if (mapPane) mapPane.setAttribute('data-lens', state.lens);
     if (visAreas) {
       if (mapPane) mapPane.classList.add('multi-lane-exterior');
-      renderMultiLaneMap(area, visAreas);
+      renderMultiLaneMap(area, visAreas, camera === true);
       return;
     }
     lastMultiFrame = null;
+    lastSceneFrame = null;
     if (mapPane) mapPane.classList.remove('multi-lane-exterior');
     const laneBorders = byId('lane-borders');
     if (laneBorders) laneBorders.replaceChildren();
@@ -377,19 +414,10 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const focusCrowns = [];
     const marks = [];
     const ranks = [];
-    const spread = focusIds ? spreadFocus(area.areaId, report, mpp, box) : new Map();
-    const items = new Map(sceneOf(area.areaId).map((item) => [item.treeId, spread.get(item.treeId) || item]));
-    for (const [treeId, shown] of spread) {
-      const real = items.get(treeId) === shown ? itemOf(area.areaId, treeId) : null;
-      if (real && Math.hypot(shown.u - real.u, shown.v - real.v) > 2 * mpp) {
-        marks.push(svg('path', { class: 'spread-leader', d: 'M ' + n3(real.u) + ' ' + n3(real.v) + ' L ' + n3(shown.u) + ' ' + n3(shown.v) }),
-          svg('circle', { class: 'spread-origin', cx: n3(real.u), cy: n3(real.v), r: n3(2.5 * mpp) }));
-      }
-    }
-    for (const raw of sceneOf(area.areaId).slice().sort((a, b) => a.paintOrder - b.paintOrder)) {
-      const item = items.get(raw.treeId);
+    const items = new Map(sceneOf(area.areaId).map((item) => [item.treeId, item]));
+    for (const item of sceneOf(area.areaId).slice().sort((a, b) => a.paintOrder - b.paintOrder)) {
       const sp = speciesOf(item.treeId);
-      const focused = item !== raw;
+      const focused = Boolean(focusIds && focusIds.has(item.treeId));
       const dimmed = focusIds && !focused;
       const life = treeLife(area.areaId, item);
       const cacheKey = area.areaId + '|' + item.treeId;
@@ -410,7 +438,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     }
     if (report) {
       const taken = [];
-      const focus = [...spread.values()];
+      const focus = focusItems(items, report);
       for (const f of focus) {
         if (f.isCrop) taken.push(tileCentre(f, TILE.crop, mpp));
         if (f.status === 'PendingFell' || f.status === 'ApprovedFell') taken.push(tileCentre(f, TILE.status, mpp));
@@ -436,9 +464,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       });
     }
     crowns.push(...focusCrowns);
-    const host = byId('crowns');
-    const unchanged = host.childNodes.length === crowns.length && crowns.every((node, index) => host.childNodes[index] === node);
-    if (!unchanged) host.replaceChildren(...crowns);
+    crownLaneGroups.clear();
+    fillIfChanged(byId('crowns'), crowns);
 
     renderOverlayCells(area.areaId, mpp);
     renderClearCells(area.areaId);
@@ -467,7 +494,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   // Phase 2A-2 multi-lane view (>=3 lanes): renders active lane + visible neighbours (2 at outer edges, 3 in interior,
   // or 1 when singleLaneMode is active) in a unified world-metre SVG frame with drawn/labelled lane borders and open
   // grassland outside the woodland perimeter (zero fabricated outside trees).
-  function renderMultiLaneMap(activeArea, visAreas) {
+  function renderMultiLaneMap(activeArea, visAreas, camera) {
     const b = multiLaneBounds(visAreas);
     const box = viewBox(activeArea);
     const mpp = 1 / box.scale;
@@ -542,35 +569,31 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const ranks = [];
     let activeItems = null;
     let activeEntry = entries.find((e) => e.area.areaId === activeArea.areaId) || entries[0];
+    // Camera-only step (pan / zoom): when nothing but the camera changed since the last full render, the crown loop is skipped
+    // entirely; the crown groups stay as they are and only the few trees that carry marks are re-marked at the new scale.
+    const signature = cameraSignature(visAreas);
+    const reuse = camera && lastSceneFrame && sameSignature(lastSceneFrame.signature, signature) &&
+      entries.every((e) => lastSceneFrame.lanes.has(e.area.areaId) && crownLaneGroups.has(e.area.areaId));
+    if (reuse) crownLayerStats.cameraSteps += 1;
+    const lanesNow = new Map();
 
     for (const e of entries) {
       const aid = e.area.areaId;
       const isActive = aid === activeArea.areaId;
-      const spread = (isActive && focusIds) ? spreadFocus(aid, report, mpp, {
-        x: box.x - e.offX, y: box.y - e.offY, w: box.w, h: box.h, rl: box.rl, rt: box.rt,
-      }) : new Map();
-      const items = new Map(sceneOf(aid).map((item) => [item.treeId, spread.get(item.treeId) || item]));
+      const kept = reuse ? lastSceneFrame.lanes.get(aid) : null;
+      const items = kept ? kept.items : new Map(sceneOf(aid).map((item) => [item.treeId, item]));
       if (isActive) activeItems = items;
+      const marked = kept ? kept.marked : [];
+      lanesNow.set(aid, { items, marked });
 
       const laneCrowns = [];
       const laneFocusCrowns = [];
       const laneMarks = [];
 
-      if (isActive) {
-        for (const [treeId, shown] of spread) {
-          const real = items.get(treeId) === shown ? itemOf(aid, treeId) : null;
-          if (real && Math.hypot(shown.u - real.u, shown.v - real.v) > 2 * mpp) {
-            laneMarks.push(
-              svg('path', { class: 'spread-leader', d: 'M ' + n3(real.u) + ' ' + n3(real.v) + ' L ' + n3(shown.u) + ' ' + n3(shown.v) }),
-              svg('circle', { class: 'spread-origin', cx: n3(real.u), cy: n3(real.v), r: n3(2.5 * mpp) }));
-          }
-        }
-      }
-
-      for (const raw of sceneOf(aid).slice().sort((a, c) => a.paintOrder - c.paintOrder)) {
-        const item = items.get(raw.treeId);
+      if (kept) for (const { item, life } of kept.marked) laneMarks.push(...statusMarks(item, mpp, life), ...pruneMarks(aid, item, mpp));
+      for (const item of kept ? [] : sceneOf(aid).slice().sort((a, c) => a.paintOrder - c.paintOrder)) {
         const sp = speciesOf(item.treeId);
-        const focused = isActive && item !== raw;
+        const focused = Boolean(isActive && focusIds && focusIds.has(item.treeId));
         const dimmed = (isActive && focusIds && !focused) || (!isActive && focusIds !== null);
         const life = treeLife(aid, item);
         const cacheKey = aid + '|' + item.treeId;
@@ -586,12 +609,13 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         const className = 'tree s-' + item.status + (dimmed ? ' dimmed' : '') + (isActive ? '' : ' neighbour-tree');
         if (cached.node.getAttribute('class') !== className) cached.node.setAttribute('class', className);
         (focused ? laneFocusCrowns : laneCrowns).push(cached.node);
-        laneMarks.push(...statusMarks(item, mpp, life), ...pruneMarks(aid, item, mpp));
+        const treeMarks = [...statusMarks(item, mpp, life), ...pruneMarks(aid, item, mpp)];
+        if (treeMarks.length > 0) { laneMarks.push(...treeMarks); marked.push({ item, life }); }
       }
 
       if (isActive && report) {
         const taken = [];
-        const focus = [...spread.values()];
+        const focus = focusItems(items, report);
         for (const f of focus) {
           if (f.isCrop) taken.push(tileCentre(f, TILE.crop, mpp));
           if (f.status === 'PendingFell' || f.status === 'ApprovedFell') taken.push(tileCentre(f, TILE.status, mpp));
@@ -619,8 +643,13 @@ import { MAP_RENDERER_METHODS } from './contract.js';
 
       laneCrowns.push(...laneFocusCrowns);
       const tx = 'translate(' + n3(e.offX) + ' ' + n3(e.offY) + ')';
-      const cg = svg('g', { 'data-lane-crowns': aid, transform: tx });
-      cg.append(...laneCrowns);
+      let cg = crownLaneGroups.get(aid);
+      if (!cg) {
+        cg = svg('g', { 'data-lane-crowns': aid });
+        crownLaneGroups.set(aid, cg);
+      }
+      if (cg.getAttribute('transform') !== tx) cg.setAttribute('transform', tx);
+      if (!kept) fillIfChanged(cg, laneCrowns);
       crownGroups.push(cg);
 
       const mg = svg('g', { 'data-lane-marks': aid, transform: tx });
@@ -628,8 +657,9 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       marksGroups.push(mg);
     }
 
-    byId('crowns').replaceChildren(...crownGroups);
+    fillIfChanged(byId('crowns'), crownGroups);
     byId('marks').replaceChildren(...marksGroups);
+    lastSceneFrame = { signature, lanes: lanesNow };
 
     // Multi-lane translated ground/ecology layers (overlay, clears, spot patches, deadwood, planted, draft, ground mark).
     renderTranslatedLayer('overlay-cells', entries, (aid) => buildOverlayCellNodes(aid, mpp));
@@ -1201,10 +1231,29 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   function statusRing(item, cls, mpp) {
     return svg('circle', { class: 'ring ' + cls, cx: n3(item.u), cy: n3(item.v), r: n3(item.radiusM + 3 * mpp) });
   }
+  // Readable status pill on the live map (repair cycle 1, F6): the exact Sheet v2 words with their icon, at a constant screen
+  // size, centred just below the crown so it covers neither the crown nor the rack label (which sits above the rack).
+  const STATUS_PILL = {
+    pending: { symbol: 'ccf-status-pending', text: 'PENDING' },
+    approved: { symbol: 'ccf-status-approved', text: 'APPROVED' },
+    completed: { symbol: 'ccf-status-completed', text: 'COMPLETED · HISTORY LOG' },
+  };
+  function statusPill(item, kind, mpp) {
+    const spec = STATUS_PILL[kind];
+    const font = 9, icon = 12, padX = 5, gap = 3;
+    const w = (padX * 2 + icon + gap + spec.text.length * font * .62) * mpp, h = 16 * mpp;
+    const x = item.u - w / 2, y = item.v + item.radiusM + 4 * mpp;
+    const g = svg('g', { class: 'status-pill sp-' + kind, 'data-status-pill': kind, 'data-tree-id': item.treeId });
+    g.append(svg('rect', { x: n3(x), y: n3(y), width: n3(w), height: n3(h), rx: n3(h / 2) }),
+      svg('use', { href: '#' + spec.symbol, x: n3(x + padX * mpp), y: n3(y + (h - icon * mpp) / 2), width: n3(icon * mpp), height: n3(icon * mpp) }),
+      svg('text', { x: n3(x + (padX + icon + gap) * mpp), y: n3(y + h / 2 + .4 * mpp), 'font-size': n3(font * mpp) }, spec.text));
+    return g;
+  }
   function workMarks(item, mpp, actionSymbol, approved) {
     return [statusRing(item, approved ? 'ring-approved' : 'ring-pending', mpp),
       iconBadge(item, TILE.status, actionSymbol, 'action', mpp, 20),
-      iconBadge(item, TILE.status, approved ? 'ccf-status-approved' : 'ccf-status-pending', approved ? 'approved' : 'pending', mpp, 13, [10, 9])];
+      iconBadge(item, TILE.status, approved ? 'ccf-status-approved' : 'ccf-status-pending', approved ? 'approved' : 'pending', mpp, 13, [10, 9]),
+      statusPill(item, approved ? 'approved' : 'pending', mpp)];
   }
 
   function statusMarks(item, mpp, life) {
@@ -1219,14 +1268,13 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       marks.push(...workMarks(item, mpp, 'ccf-action-fell', false));
     } else if (item.status === 'ApprovedFell') {
       marks.push(...workMarks(item, mpp, 'ccf-action-fell', true));
-    } else if (item.status === 'NaturalDead') {
-      // A recorded stem that has fallen or decayed away no longer stands, so it carries no standing-dead badge.
-      if (standsAsSnag(life)) marks.push(iconBadge(item, TILE.status, 'ccf-deadwood', 'dead', mpp, 20));
     } else if (item.status === 'Felled') {
+      // A standing snag (NaturalDead) is drawn by its crown art itself (the Sheet v2 deadwood picture), so it needs no badge.
       const d = Math.min(item.radiusM * .45, 6 * mpp);
       marks.push(svg('path', { class: 'stump-x', d: 'M ' + n3(item.u - d) + ' ' + n3(item.v - d) + ' L ' + n3(item.u + d) + ' ' +
         n3(item.v + d) + ' M ' + n3(item.u - d) + ' ' + n3(item.v + d) + ' L ' + n3(item.u + d) + ' ' + n3(item.v - d) }),
-        iconBadge(item, TILE.status, 'ccf-status-completed', 'executed', mpp, 18));
+        iconBadge(item, TILE.status, 'ccf-status-completed', 'executed', mpp, 18),
+        statusPill(item, 'completed', mpp));
     }
     return marks;
   }
@@ -1520,6 +1568,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     }
     const hideBtn = byId('legend-hide');
     if (hideBtn) hideBtn.setAttribute('aria-expanded', String(state.legendExpanded));
+    // The open legend takes the right-hand column, so refit the racks beside it (repair cycle 1, F2).
+    if (state.view && typeof hooks.renderAll === 'function') hooks.renderAll();
     if (moveFocus) {
       const target = state.legendExpanded ? hideBtn : toggle;
       if (target && !target.hidden) target.focus();
@@ -1537,6 +1587,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   export const svgRenderer = Object.freeze({
     mount() { return initFloorDefs(); },
     render() { return renderMap(); },
+    // Camera-only redraw for pan / zoom (repair cycle 1, F1): same picture as render(), without the per-crown scene pass.
+    camera() { return renderMap(true); },
     setSelection() {},
     focusArea() {},
     destroy() {},

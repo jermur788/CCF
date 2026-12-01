@@ -1037,3 +1037,27 @@ button.link-like[aria-pressed="true"] { color: #ffffff; font-weight: 700; }
 .woodland-minimap .minimap-mode { flex-basis: 100%; }
 .minimap-lane.active .minimap-label { fill: #ffffff; font-weight: 800; }
 .legend li svg image, .legend-chip svg image { image-rendering: auto; }
+/* Repair cycle 1 (F2): the open full legend stops above the mini-map; the mini-map stays on top and clickable. */
+.legend-panel { bottom: var(--legend-bottom, 12px); }
+.woodland-minimap { z-index: 7; }
+.woodland-minimap.compact .minimap-head { display: none; }
+.woodland-minimap.compact .minimap-svg { height: 68px; }
+/* Repair cycle 1 (F6): Sheet v2 icons on the action controls; readable status pills on the map; Expired Shelter state. */
+.btn-icon { display: inline-block; flex: none; width: 1.3em; height: 1.3em; margin-right: .32em; vertical-align: -.32em; }
+.mode-btn .btn-icon { width: 1.2em; height: 1.2em; margin-right: .25em; }
+.status-pill { pointer-events: none; }
+.status-pill rect { fill: rgba(14, 24, 36, .94); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.status-pill text { font-family: inherit; font-weight: 800; letter-spacing: .03em; dominant-baseline: central; text-anchor: start; }
+.sp-pending rect { stroke: #edc774; stroke-dasharray: 4 2.5; }
+.sp-pending text { fill: #edc774; }
+.sp-approved rect { stroke: #88c5e8; }
+.sp-approved text { fill: #88c5e8; }
+.sp-completed rect { fill: #26303b; stroke: #c9d3dd; }
+.sp-completed text { fill: #eef2f6; }
+.shelter-state-expired { display: flex; align-items: center; flex-wrap: wrap; gap: .1rem .35rem; margin: .3rem 0; padding: .25rem .5rem; border: 1px dashed #8d99a6; border-radius: 6px; background: rgba(38, 48, 59, .7); color: #d6dde5; font-size: .8rem; font-weight: 700; cursor: default; }
+.shelter-state-expired[hidden] { display: none; }
+.shelter-state-expired .btn-icon { width: 1.6em; height: 1.6em; }
+.shelter-state-note { font-weight: 500; color: var(--muted); font-size: .74rem; }
+/* Repair cycle 1 (F4 evidence): with many racks the focused-rack card keeps a readable width, held at the right edge of the rack
+   strip, instead of being squeezed into a tall column that pushed the map down at 1280x720; the rack pills scroll beneath it. */
+.summary.multi-lane .area-cards > .area-card { flex: 0 0 auto; width: 15.5rem; position: sticky; right: 0; z-index: 1; }
