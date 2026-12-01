@@ -13,6 +13,18 @@ function minimapAreas() {
   return state.view ? state.view.areas : [];
 }
 
+export function renderAreaThumb(area) {
+  const xs = area.polygon.map((p) => p.xm);
+  const zs = area.polygon.map((p) => -p.zm);
+  const minX = Math.min(...xs), minZ = Math.min(...zs);
+  const w = Math.max(...xs) - minX || 1, h = Math.max(...zs) - minZ || 1;
+  const pad = Math.max(w, h) * .06;
+  const thumb = svg('svg', { class: 'area-thumb', viewBox: [minX - pad, minZ - pad, w + 2 * pad, h + 2 * pad].map(n3).join(' '),
+    'aria-hidden': 'true', focusable: 'false' });
+  thumb.append(svg('polygon', { points: area.polygon.map((p) => n3(p.xm) + ',' + n3(-p.zm)).join(' ') }));
+  return thumb;
+}
+
 export function renderMinimap(onSelectLane) {
   const host = byId('woodland-minimap');
   if (!host) return;

@@ -1550,14 +1550,15 @@ async function loadServedModule(specifier, parentUrl) {
 const entryModule = await loadServedModule('multi/main.js', null);
 await entryModule.link((specifier, referencingModule) => loadServedModule(specifier, referencingModule.identifier));
 await entryModule.evaluate();
-// Verify S0c map/contract.js assertMapRenderer(svgRenderer) against the served modules.
+// Verify map/contract.js (SPEC-multi-2d-renderer-seam-v1-V1) assertMapRenderer(svgRenderer) against the served modules.
 {
   const contractMod = await moduleCache.get(new URL('multi/map/contract.js', pageUrl).pathname);
   const rendererMod = await moduleCache.get(new URL('multi/map/renderer-svg.js', pageUrl).pathname);
   if (!contractMod || !rendererMod) throw new Error('missing served map/contract.js or map/renderer-svg.js in module graph');
-  const { assertMapRenderer, MAP_RENDERER_METHODS } = contractMod.namespace;
+  const { assertMapRenderer, assertMapIntent, createMapIntent, elevationOf, DEFAULT_ELEVATION_M, MAP_RENDERER_METHODS, MAP_INTENT_KINDS } = contractMod.namespace;
   const { svgRenderer } = rendererMod.namespace;
-  if (JSON.stringify(MAP_RENDERER_METHODS) !== JSON.stringify(['mount', 'render', 'setSelection', 'focusArea', 'destroy'])) {
+  const expectedMethods = ['mount', 'render', 'setSelection', 'focusArea', 'destroy', 'hitTestClientPoint', 'setCamera', 'getCameraState', 'setLegendExpanded'];
+  if (JSON.stringify(MAP_RENDERER_METHODS) !== JSON.stringify(expectedMethods)) {
     throw new Error('unexpected MAP_RENDERER_METHODS: ' + JSON.stringify(MAP_RENDERER_METHODS));
   }
   if (assertMapRenderer(svgRenderer) !== svgRenderer) {
@@ -1566,6 +1567,14 @@ await entryModule.evaluate();
   let threwOnBad = false;
   try { assertMapRenderer({}); } catch (err) { threwOnBad = Boolean(err && err.name === 'TypeError'); }
   if (!threwOnBad) throw new Error('assertMapRenderer({}) did not throw TypeError');
+  if (DEFAULT_ELEVATION_M !== 0 || elevationOf(null) !== 0 || elevationOf({}) !== 0 || elevationOf({ elevationM: 12.5 }) !== 12.5) {
+    throw new Error('elevationOf contract helper failed');
+  }
+  const intent = assertMapIntent(createMapIntent(MAP_INTENT_KINDS.POINT_CLICK, { areaId: 'MA-A', u: 1, v: 2, xM: 3, zM: 4 }));
+  if (intent.elevationM !== 0) throw new Error('default point-click intent elevationM must be 0');
+  for (const leaked of ['resolveMapPoint', 'viewBox', 'usableCentre', 'renderLegend', 'renderCompactLegend', 'renderOverlayLegend', 'onRankToggle', 'setLegendExpanded', 'setLegendHidden']) {
+    if (leaked in rendererMod.namespace) throw new Error('renderer-svg.js leaked internal helper export: ' + leaked);
+  }
 }
 
 const byId = (id) => document.getElementById(id);

@@ -1,8 +1,8 @@
 // S0c provenance: map/renderer-svg.js [L3] — section(s) 8, 9, 11 from multi.js
 import { announce } from '../api.js';
 import { el, fixed, label, n3, plural, setAttributes, svg } from '../dom.js';
-import { SAPLING_SYMBOL, SLATE, SPECIES_SYMBOL, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, groundCell, hooks, itemOf, lightPaint, opacityText, pendingPlantings, pruneStatusOf, rackName, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, visibleLaneIds } from '../store.js';
-import { MAP_RENDERER_METHODS } from './contract.js';
+import { SAPLING_SYMBOL, SLATE, SPECIES_SYMBOL, SPOT_PREVIEW_RADIUS_M, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, groundCell, hooks, itemOf, lightPaint, opacityText, pendingPlantings, pruneStatusOf, rackName, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, visibleLaneIds, worldFromMap } from '../store.js';
+import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from './contract.js';
   // ---- the map: 1 SVG user unit = 1 metre; U east, V south ------------------------------------------------------------
 
   let lastMultiFrame = null;
@@ -34,7 +34,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     return inside;
   }
 
-  export function resolveMapPoint(svgX, svgY) {
+  function resolveMapPoint(svgX, svgY) {
     if (!lastMultiFrame) {
       return { area: currentArea(), u: svgX, v: svgY };
     }
@@ -109,7 +109,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   // legend. The SVG (and the rank-button layer) is sized to that rectangle by applyViewport, so at Fit, at any zoom and after
   // any pan the map never paints under those overlays; anything outside the rectangle is clipped by the SVG viewport and is
   // brought into view with the pan controls (the pan limits still reach every edge of the racks shown).
-  export function viewBox(area) {
+  function viewBox(area) {
     const frame = mapFrame(area);
     const full = frame.full;
     const scale = frame.fit * state.zoom;
@@ -123,7 +123,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       west: ax.back, east: ax.forward, north: ay.back, south: ay.forward };
   }
 
-  export function usableCentre(box) { return { u: box.x + box.rl + box.uw / 2, v: box.y + box.rt + box.uh / 2 }; }
+  function usableCentre(box) { return { u: box.x + box.rl + box.uw / 2, v: box.y + box.rt + box.uh / 2 }; }
 
   // Places the map SVG and the rank-button layer on the viewport rectangle of the box (pane pixels). The DOM stand-in used by
   // the smoke tests has no style or layout, so nothing is changed there.
@@ -204,7 +204,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   // from data: URLs, so each PNG is fetched once and turned into a data: URL. Every picture lives inside one <symbol>, so
   // the map, the legend and the Work Plan all <use> the same symbol: one identity per verb. Until a picture arrives (or if
   // it never does) the symbol keeps its hand-drawn vector fallback.
-  export const CROWN_VARIANTS = 3;
+  const CROWN_VARIANTS = 3;
   const CROWN_SPECIES = Object.keys(SPECIES_SYMBOL);
   // [symbol id, art file, viewBox used when the page creates the symbol, image box inside that viewBox]
   const ICON_ART = [
@@ -226,11 +226,11 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     ['ccf-crop-tree', 'icons/crop-tree.png', '-24 -24 48 48', [-24, -24, 48, 48]],
     ['ccf-deadwood', 'icons/deadwood.png', '-24 -24 48 48', [-24, -24, 48, 48]],
   ];
-  export const artStatus = { requested: 0, ready: 0, failed: 0, files: {} };
+  const artStatus = { requested: 0, ready: 0, failed: 0, files: {} };
 
-  export function crownSymbolId(speciesId, variant) { return 'ccf-crown-' + speciesId + '-' + variant; }
+  function crownSymbolId(speciesId, variant) { return 'ccf-crown-' + speciesId + '-' + variant; }
   // Stable per tree id: the same tree always gets the same picture, across re-render and reload.
-  export function crownVariant(treeId) { return 1 + (canopyHash(canopySeed(treeId), 37, 5) % CROWN_VARIANTS); }
+  function crownVariant(treeId) { return 1 + (canopyHash(canopySeed(treeId), 37, 5) % CROWN_VARIANTS); }
 
   function ensureSymbol(defs, id, viewBox) {
     let symbol = document.getElementById(id);
@@ -1109,7 +1109,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   }
 
   const RAMP_SAMPLES = [0, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9, 1];
-  export function renderOverlayLegend() {
+  function renderOverlayLegend() {
     const box = byId('overlay-legend');
     if (state.overlay === 'off') { box.hidden = true; box.replaceChildren(); return; }
     box.hidden = false;
@@ -1548,7 +1548,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     }
   }
 
-  export function onRankToggle(event) {
+  function onRankToggle(event) {
     const button = event.target.closest('[data-rank-toggle]');
     if (!button) return;
     event.stopPropagation();
@@ -1805,7 +1805,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   }
 
   let legendSignature = null;
-  export function renderLegend() {
+  function renderLegend() {
     const entries = legendEntries();
     legendSignature = entries.map((e) => e.key + ':' + e.description).join('|');
     const items = entries.map((entry) => el('li', { 'data-legend-key': entry.key },
@@ -1816,7 +1816,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     if (heading) heading.textContent = 'Full map legend (' + entries.length + ' symbols)';
   }
 
-  export function renderCompactLegend() {
+  function renderCompactLegend() {
     const host = byId('legend-compact-items');
     if (!host) return;
     const lens = currentLens();
@@ -1852,7 +1852,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     if (panel) panel.hidden = !state.legendExpanded;
   }
 
-  export function setLegendExpanded(expanded, moveFocus) {
+  function setLegendExpanded(expanded, moveFocus) {
     state.legendExpanded = Boolean(expanded);
     state.legendHidden = !state.legendExpanded;
     const ws = byId('workspace');
@@ -1876,18 +1876,253 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       : 'Full map legend collapsed to compact contextual key.');
   }
 
-  export function setLegendHidden(hidden, moveFocus) {
-    setLegendExpanded(!hidden, moveFocus);
+  // ---- MapRenderer contract implementation (SPEC-multi-2d-renderer-seam-v1-V1) ----------------------------------------
+
+  let mounted = false;
+  let rendererDeps = null;
+  let mapClickHandler = null;
+  let rankClickHandler = null;
+
+  function sampleElevationAt(areaId, u, v) {
+    const s4 = s4Area(areaId);
+    if (s4 && Array.isArray(s4.ground) && s4.ground.length > 0) {
+      let best = null;
+      let bestDistSq = Infinity;
+      for (const cell of s4.ground) {
+        if (!cell || typeof cell.centreU !== 'number' || typeof cell.centreV !== 'number') continue;
+        const du = u - cell.centreU;
+        const dv = v - cell.centreV;
+        const d2 = du * du + dv * dv;
+        if (d2 < bestDistSq) {
+          bestDistSq = d2;
+          best = cell;
+        }
+      }
+      if (best) return elevationOf(best);
+    }
+    return DEFAULT_ELEVATION_M;
   }
 
+  function hitTestClientPoint(clientX, clientY, target) {
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return null;
+    const mapEl = byId('map');
+    const matrix = mapEl && typeof mapEl.getScreenCTM === 'function' ? mapEl.getScreenCTM() : null;
+    if (!matrix) return null;
+    const svgPoint = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
+    const resolved = resolveMapPoint(svgPoint.x, svgPoint.y);
+    if (!resolved || !resolved.area) return null;
+    const area = resolved.area;
+    const world = worldFromMap(area, resolved.u, resolved.v);
+    const pjEl = target && target.closest ? target.closest('[data-juvenile-id]') : null;
+    const juvenileId = pjEl ? pjEl.getAttribute('data-juvenile-id') : null;
+    const juvenileAreaId = pjEl ? (pjEl.getAttribute('data-area-id') || area.areaId) : null;
+    return Object.freeze({
+      areaId: area.areaId,
+      u: resolved.u,
+      v: resolved.v,
+      xM: world.xM,
+      zM: world.zM,
+      elevationM: sampleElevationAt(area.areaId, resolved.u, resolved.v),
+      juvenileId,
+      juvenileAreaId,
+    });
+  }
+
+  function emitIntent(intent) {
+    if (rendererDeps && typeof rendererDeps.onIntent === 'function') {
+      return rendererDeps.onIntent(intent);
+    }
+    return undefined;
+  }
+
+  function getCameraState() {
+    const area = currentArea();
+    const fit = state.zoom === ZOOMS[0];
+    if (!area) {
+      return Object.freeze({
+        zoom: state.zoom,
+        isFit: fit,
+        canZoomIn: false,
+        canZoomOut: false,
+        canPanNorth: false,
+        canPanSouth: false,
+        canPanWest: false,
+        canPanEast: false,
+      });
+    }
+    const box = viewBox(area);
+    return Object.freeze({
+      zoom: state.zoom,
+      isFit: fit,
+      canZoomIn: state.zoom !== ZOOMS[ZOOMS.length - 1],
+      canZoomOut: !fit,
+      canPanNorth: !fit && Boolean(box.north),
+      canPanSouth: !fit && Boolean(box.south),
+      canPanWest: !fit && Boolean(box.west),
+      canPanEast: !fit && Boolean(box.east),
+    });
+  }
+
+  function setCamera(command) {
+    const cmd = command && typeof command === 'object' ? command : { kind: MAP_CAMERA_COMMANDS.SYNC };
+    const area = currentArea();
+    if (cmd.kind === MAP_CAMERA_COMMANDS.FIT) {
+      state.zoom = ZOOMS[0];
+      state.centre = null;
+      if (area) renderMap(true);
+      return getCameraState();
+    }
+    if (cmd.kind === MAP_CAMERA_COMMANDS.ZOOM) {
+      if (!area) return getCameraState();
+      const step = Number(cmd.step) || 0;
+      const index = ZOOMS.indexOf(state.zoom);
+      const next = ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, index + step))];
+      if (next === state.zoom) return getCameraState();
+      if (state.zoom === ZOOMS[0]) {
+        const anchor = cmd.anchor !== undefined ? cmd.anchor : (selectedId() ? itemOf(area.areaId, selectedId()) : null);
+        state.centre = anchor ? { u: anchor.u, v: anchor.v } : null;
+      } else {
+        state.centre = usableCentre(viewBox(area));
+      }
+      state.zoom = next;
+      if (next === ZOOMS[0]) state.centre = null;
+      else state.centre = usableCentre(viewBox(area));
+      renderMap(true);
+      return getCameraState();
+    }
+    if (cmd.kind === MAP_CAMERA_COMMANDS.PAN) {
+      if (!area || state.zoom === ZOOMS[0]) return getCameraState();
+      const east = Number(cmd.east) || 0;
+      const south = Number(cmd.south) || 0;
+      const box = viewBox(area);
+      const centre = usableCentre(box);
+      state.centre = { u: centre.u + east * box.uw / 4, v: centre.v + south * box.uh / 4 };
+      state.centre = usableCentre(viewBox(area));
+      renderMap(true);
+      return getCameraState();
+    }
+    if (area) renderMap(true);
+    return getCameraState();
+  }
+
+  function mountRenderer(container, deps) {
+    if (deps && typeof deps === 'object') rendererDeps = deps;
+    initFloorDefs();
+    renderLegend();
+    renderCompactLegend();
+    if (mounted) return;
+    const mapEl = byId('map');
+    const rankEl = byId('rank-layer');
+    mapClickHandler = (event) => {
+      const hit = hitTestClientPoint(event.clientX, event.clientY, event.target);
+      if (!hit) return;
+      if (state.mapMode === 'tree' && hit.juvenileId) {
+        emitIntent(createMapIntent(MAP_INTENT_KINDS.JUVENILE_PICK, {
+          areaId: hit.juvenileAreaId || hit.areaId,
+          juvenileId: hit.juvenileId,
+        }));
+        return;
+      }
+      emitIntent(createMapIntent(MAP_INTENT_KINDS.POINT_CLICK, {
+        areaId: hit.areaId,
+        u: hit.u,
+        v: hit.v,
+        xM: hit.xM,
+        zM: hit.zM,
+        elevationM: hit.elevationM,
+      }));
+    };
+    rankClickHandler = (event) => {
+      const button = event.target && event.target.closest ? event.target.closest('[data-rank-toggle]') : null;
+      if (!button) return;
+      event.stopPropagation();
+      if (rendererDeps && typeof rendererDeps.onIntent === 'function') {
+        emitIntent(createMapIntent(MAP_INTENT_KINDS.RANK_TOGGLE, {
+          areaId: state.areaId,
+          treeId: button.getAttribute('data-rank-toggle'),
+          rank: Number(button.getAttribute('data-rank') || 0),
+          pressed: button.getAttribute('aria-pressed') === 'true',
+          disabled: button.getAttribute('aria-disabled') === 'true',
+        }));
+      } else {
+        onRankToggle(event);
+      }
+    };
+    if (mapEl && typeof mapEl.addEventListener === 'function') mapEl.addEventListener('click', mapClickHandler);
+    if (rankEl && typeof rankEl.addEventListener === 'function') rankEl.addEventListener('click', rankClickHandler);
+    mounted = true;
+  }
+
+  function renderFrame(frame) {
+    if (frame && !frame.mapOnly) {
+      renderCompactLegend();
+      renderOverlayLegend();
+    }
+    return renderMap(false);
+  }
+
+  function setSelection(selection, options) {
+    const sel = selection && typeof selection === 'object' ? selection : { kind: null, areaId: state.areaId, id: null };
+    if (sel.kind === 'tree' && sel.areaId && sel.id) {
+      state.selected[sel.areaId] = sel.id;
+      state.selectedJuvenile = null;
+    } else if (sel.kind === 'juvenile' && sel.areaId && sel.id) {
+      state.selectedJuvenile = { areaId: sel.areaId, juvenileId: sel.id };
+    } else if (sel.kind === null) {
+      const aid = sel.areaId || state.areaId;
+      if (aid) delete state.selected[aid];
+      state.selectedJuvenile = null;
+    }
+    if ((!options || options.redraw !== false) && currentArea()) {
+      renderMap(false);
+    }
+  }
+
+  function focusArea(areaId, options) {
+    if (!areaId) return false;
+    const known = areaView(areaId) || allAreas().find((a) => a.areaId === areaId);
+    if (!known) return false;
+    state.areaId = areaId;
+    state.zoom = ZOOMS[0];
+    state.centre = null;
+    if ((!options || options.redraw !== false) && currentArea()) {
+      renderMap(false);
+    }
+    return true;
+  }
+
+  function destroyRenderer() {
+    if (mounted) {
+      const mapEl = byId('map');
+      const rankEl = byId('rank-layer');
+      if (mapEl && mapClickHandler && typeof mapEl.removeEventListener === 'function') {
+        mapEl.removeEventListener('click', mapClickHandler);
+      }
+      if (rankEl && rankClickHandler && typeof rankEl.removeEventListener === 'function') {
+        rankEl.removeEventListener('click', rankClickHandler);
+      }
+    }
+    mounted = false;
+    rendererDeps = null;
+    mapClickHandler = null;
+    rankClickHandler = null;
+    lastMultiFrame = null;
+    lastSceneFrame = null;
+    crownLaneGroups.clear();
+    crownCache.clear();
+  }
 
   // S0c P5 svgRenderer adapter (conforms to MAP_RENDERER_METHODS in ./contract.js)
   export const svgRenderer = Object.freeze({
-    mount() { return initFloorDefs(); },
-    render() { return renderMap(); },
-    // Camera-only redraw for pan / zoom (repair cycle 1, F1): same picture as render(), without the per-crown scene pass.
-    camera() { return renderMap(true); },
-    setSelection() {},
-    focusArea() {},
-    destroy() {},
+    mount(container, deps) { return mountRenderer(container, deps); },
+    render(frame) { return renderFrame(frame); },
+    setSelection(selection, options) { return setSelection(selection, options); },
+    focusArea(areaId, options) { return focusArea(areaId, options); },
+    destroy() { return destroyRenderer(); },
+    hitTestClientPoint(clientX, clientY, target) { return hitTestClientPoint(clientX, clientY, target); },
+    setCamera(command) { return setCamera(command); },
+    getCameraState() { return getCameraState(); },
+    setLegendExpanded(expanded, moveFocus) { return setLegendExpanded(expanded, moveFocus); },
+    // Compatibility alias for crown-ui performance diagnostics (application modules call setCamera via contract).
+    camera() { return setCamera({ kind: MAP_CAMERA_COMMANDS.SYNC }); },
   });
