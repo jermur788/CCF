@@ -4,7 +4,7 @@
 
 | Item | Value |
 |---|---|
-| Worker | Codex, GPT-6.2 Sol, implementation writer |
+| Worker | Codex, GPT-6.2 Sol, implementation writer, as recorded by the implementer. Git author fields on every commit read `DeepSeek V4.1 Flash orchestrator`; see "Commit authorship (correction)" in the R2-1 section. |
 | Published branch | `feat/multi-2d-tutorial-part1-v1` |
 | Local worktree branch | `impl2/tutorial-part1` |
 | Implementation base and context | `523e2e59cc329f661c723946ac05b4e056c3d5f5` |
@@ -175,7 +175,7 @@ No protected file change, economy retune, failed frozen anchor, merge, or review
 
 | Item | Value |
 |---|---|
-| Repair writer | Claude Opus 5.5, single bounded repair writer |
+| Repair writer | Claude Opus 5.5, single bounded repair writer. The repair commits are authored `DeepSeek V4.1 Flash orchestrator` with a `Co-Authored-By: Claude Opus 5.5` trailer; see "Commit authorship (correction)". |
 | Repair base | `3c7eb63ace737f88db7eda9d4893ddc77e4e4b94` (local branch `repair/tutorial-part1`, no tracking) |
 | Push target | `git push origin HEAD:refs/heads/feat/multi-2d-tutorial-part1-v1` after every commit; no amend, rebase, force-push or merge |
 | Toolchain | `~/.dotnet/dotnet` 8.0.134; Windows Node v26.13.1 (Edge driver, module graph); WSL Node v26.13.1 at `~/.local/share/vite-plus/bin/node` (smoke witness, `node --check`); Windows Edge |
@@ -235,3 +235,119 @@ The repair touched `src/Ui/multi/map/minimap.js` and `src/Ui/multi/dialogs/saves
 - R13 Tab order with and without the spotlight was not re-verified.
 - Outside-diet drivers not run, among them `drive-map-first-lenses.mjs` (one predicate edited), `drive-economy.mjs` and `drive-phase2b2b.mjs`. The last two assert History text containing `FinancialLedger` / `NOT RECORDED` that the original T-11 History wording change may affect. `tests/ui-smoke.sh`, `selftest.sh`, S0a and Unity were not run either.
 - Independent re-review (a new reviewer) and integration.
+
+## R2-1 driver repair (2026-12-01)
+
+**Status: TEST-ONLY REPAIR, NOT RE-REVIEWED.** This answers finding R2-1 in `REVIEW-RESULT-PART1-R2.md` (branch `review/multi-2d-tutorial-part1-v1-r2` at `7c1c2f3c`). No product file, specification or protected path changed. Nothing here is integrated or independently verified.
+
+| Item | Value |
+|---|---|
+| Repair writer | Claude Opus 5.5, single test-only repair writer |
+| Base of this repair | `906c25846e12c84e665c67a38e60a670de339b45` (WSL worktree `CCF-TutorialP1-R2-1-Drivers-20261201`, local branch `tests/tutorial-part1-drivers`, no tracking) |
+| Baseline tree | `523e2e59` in a separate detached WSL worktree with the same pinned `.p0ref` |
+| Toolchain | `~/.dotnet/dotnet` 8.0.134; Windows Node (Edge drivers); WSL Node v26.14.0 at `~/.local/share/vite-plus/bin/node` (smoke, `node --check`); Windows Edge |
+| Files changed | `tests/shared/tutorial-opening.mjs` (new), 11 driver files under `tests/**`, this handoff |
+| Evidence | `%LOCALAPPDATA%\Temp\ccf-r2-1\{base,base-idle,head-before,head-after-1,head-after-2,head-after-3,gates}`. Each driver folder holds `console.txt` and `run.log`; each run folder has a `SUMMARY.txt`. |
+
+### Opening dialog: how the drivers avoid it
+
+- New module `tests/shared/tutorial-opening.mjs`.
+  - `seedTutorialOpeningNone(cdp)` registers one `Page.addScriptToEvaluateOnNewDocument` script before the first `Page.navigate`.
+    - The script writes `ccf.multi.tutorial.v1` = `{schemaVersion:1, opening:'none', activeLessonId:null, lessons:{}, simplifyOverride:false}`, the shape `tutorial/persistence.js` accepts.
+    - It writes only when the key is absent, so progress the page saves itself survives reloads.
+    - Storage errors on opaque origins (`about:blank`) are ignored.
+    - The result is the state of a returning player who chose "Start without guidance". `runner.js:434` shows the dialog only when `opening === null`.
+  - `assertTutorialOpeningClosed(cdp, where)` runs after the first `/multi` render.
+    - It throws, and the driver reports FATAL with the reason, when `#tutorial-opening` is open or the stored value is not `opening:'none'`.
+    - So a seed that silently stopped working fails loudly instead of as a blocked click.
+    - It adds no PASS line, so pass counts stay comparable with base.
+- The tutorial's own suite (`tests/tutorial-part1-ui`) does not import the module. It still opens a fresh profile and asserts the dialog, so a real regression in the opening dialog still fails there. The module header says so.
+- The fix is applied identically in all 11 drivers: seed before the first navigation, guard after the first render. The drivers are `birch-alder-part2-ui`, `scots-pine-part2-ui`, `map-first-lenses-ui`, `phase2b2a-economy-ui`, `phase2b2b-ui`, `phase2a-ui`, `phase1-save-ui`, `phase1-time-history-ui`, `s0c-parity`, `jay-windstorms-part2-ui` and `Ui/standing-deadwood-part2`.
+
+### Predicates updated to the new player-visible text
+
+Each new check asserts the exact replacement text on the same element. None of them can pass on the old text.
+
+| File:line | Old predicate | New predicate |
+|---|---|---|
+| `phase2b2a-economy-ui/drive-economy.mjs:248` | pane text includes `Not Recorded in 2D History` | `[data-history-section="not-recorded"] h3` text `=== 'What History does not record'` |
+| `phase2b2a-economy-ui/drive-economy.mjs:254-258` | pane text includes `FinancialLedger` and `NOT RECORDED` | the not-recorded row whose `strong` is `Financial records` has pill text `Not recorded` and description `Financial records are unavailable with Money Off.` |
+| `phase2b2a-economy-ui/drive-economy.mjs:500` | ledger text includes `RECORDED` | `.history-pills .prov-pill` text `=== 'Recorded at the time'` (Money On ledger) |
+| `phase2b2b-ui/drive-phase2b2b.mjs:227` | same heading as economy `:248` | same new heading predicate |
+| `phase2b2b-ui/drive-phase2b2b.mjs:234-238` | same as economy `:254` | same new row predicate |
+| `map-first-lenses-ui/drive-map-first-lenses.mjs:581-585` | `#alert` text includes `WorkPlanOpen` | blocking `.alert-custom-parts` children are exactly `Could not skip to review` and `The Work Plan is still open. Execute, cancel or remove pending or approved work before skipping ahead.` |
+| `map-first-lenses-ui/drive-map-first-lenses.mjs:618` (MLUI-05) | announcement includes `WorkPlanOpen` | announcement `=== 'Could not skip to review. The Work Plan is still open. Nothing changed.'` (`panels/time-history.js:135`) |
+
+The economy `:500` and lenses `:618` rows were not listed in R2-1. They are the same Guardrail 7 replacements, and the drivers only reach them once the first abort is fixed.
+
+### Driver matrix
+
+Every run used Windows Edge, the Debug UI and `DOTNET=~/.dotnet/dotnet`.
+
+- **Base** is `523e2e59`.
+- **Head before fix** is `906c2584` unchanged.
+- **Head after fix** is the final test files on `906c2584`'s product.
+
+| Driver | Base | Head before fix | Head after fix |
+|---|---|---|---|
+| `map-first-lenses-ui` | PASS 56/0 | FAIL 12/0, FATAL `Full legend expanded` | **PASS 56/0** |
+| `phase2b2a-economy-ui` | FAIL 71/3 (pre-existing `hasDisclaimer:false` ×3) | FAIL 21/0, FATAL `Advance to Year 1 while Off` | **FAIL 71/3** (same 3 pre-existing) |
+| `phase2b2b-ui` | PASS 66/0 (twice) | FAIL 10/0, FATAL `Advance to Year 1 while Off` | **PASS 66/0** (see the note on intermittency) |
+| `phase1-save-ui` | PASS 63/0 | FAIL 13/5 (`timed out waiting for the Approve control`) | **PASS 63/0** |
+| `phase1-time-history-ui` | FAIL 42/1 (twice) | FAIL 18/3 (`Trees pane`) | **FAIL 42/1** (same NB-2 `Phase2DuplicateOrder` timeout) |
+| `phase2a-ui` | FAIL 60/6 + FATAL (twice) | FAIL 31/1 + FATAL (`New Woodland dialog`) | **FAIL 60/6 + FATAL** (same: three topbar-delta layout checks, `SaveEconomyRequiresV3`, near-cap Lane C view timeout) |
+| `s0c-parity` (self-check) | PASS 36/36 outerHTML | FAIL, FATAL `Trees pane` | **PASS 36/36 outerHTML** |
+| `birch-alder-part2-ui` | PASS 69/0 | FAIL 15/4, FATAL `New Woodland lists the wet-valley preset` | **PASS 69/0** |
+| `scots-pine-part2-ui` | PASS 71/0 | FAIL 15/4, FATAL `New Woodland options` | **PASS 71/0** |
+| `jay-windstorms-part2-ui` | NOT RUN | NOT RUN | **NOT RUN** (fix applied, `node --check` only) |
+| `Ui/standing-deadwood-part2` | NOT RUN | NOT RUN | **NOT RUN** (fix applied, `node --check` only) |
+
+Notes:
+
+- **Every head-after result equals its base result.**
+  - The failures in `phase1-time-history-ui`, `phase2a-ui` and the economy quote panel already exist on base, so they are outside R2-1.
+  - I reproduced them on base twice: once while a head run was using the machine, and once on an idle machine.
+- **Intermittency in `phase2b2b-ui`.**
+  - In the first head-after run, the 1920×1080 save leg timed out at `Unsaved progress confirm shown`. The 1280×720 legs of the same run passed 29/0.
+  - The next head-after run passed 66/0 at both viewports.
+  - The step comes after the predicates I changed, and nothing in the product diff touches that confirmation.
+  - I record it as an unexplained single occurrence, not as fixed.
+- **Not run.**
+  - `jay-windstorms-part2-ui` and `Ui/standing-deadwood-part2` are not Edge drivers. They launch Linux `/usr/bin/chromium` with Linux node and `/usr/bin/dotnet`.
+  - Chromium is not installed in this WSL, and I added no package.
+  - Both received the same seed and guard, checked only by `node --check`. A grep found no Guardrail 7 replaced-text predicate in either.
+  - They still need one real run.
+
+### Gates on the repaired tree
+
+| Gate | Result |
+|---|---|
+| `tests/tutorial-part1-ui/run-tutorial-part1-edge.sh` (Release UI, groups 1–4, both viewports) | **OVERALL: PASS (436 passed, 0 failed)**; 1920x1080 210/0, 1280x720 210/0 (unchanged from the repair head) |
+| `bash tests/ui-smoke-multiarea.sh` | **OVERALL: PASS (377 passed, 0 failed)** |
+| Release builds (`--no-incremental`): solution, Phase1.Save.Tests, Ui | each 0 warnings, 0 errors |
+| Core | **360/360 passed, 0 failed** |
+| Save | **99/99 passed, 0 failed**, scratch removed |
+| `node --check` on the 12 changed or new `.mjs` files | all pass |
+| Non-test files changed | none apart from this handoff |
+
+### Commit authorship (correction)
+
+The R2 re-reviewer observed that commits name a different author from this handoff. What the history records:
+
+- **Author field.**
+  - Every commit on this branch from `ebc19010` to `906c2584` has author and committer `DeepSeek V4.1 Flash orchestrator <jermur788@users.noreply.github.com>`.
+  - That is the `user.name` configured in the shared local repository the workers commit from. It names the orchestrating identity, not the model that wrote each change.
+- **Co-author trailers.**
+  - `ebc19010` (specification) and T-01 to T-10 (`551c0d9f`…`066444e3`) carry `Co-Authored-By: Claude Opus 5.5`.
+  - T-11 to T-14 (`2464e2d1`, `3090d30b`, `151dea65`, `3c7eb63a`) carry no co-author trailer.
+  - The repair commits (`a0ebfb83`…`906c2584`) carry `Co-Authored-By: Claude Opus 5.5`.
+- **What git cannot settle.** The Worker row at the top of this file names Codex GPT-6.2 Sol as the implementation writer, resumed at `066444e3`. Git metadata can neither confirm nor refute which model wrote each commit. The facts above are what the history shows.
+- **This section and the repair section.** Claude Opus 5.5 wrote both. The R2-1 commits record author `Claude Opus 5.5 <jermur788@users.noreply.github.com>`, set with a per-command `git -c user.name=…` override. The committer stays the configured orchestrator identity. Each R2-1 commit also carries the `Co-Authored-By: Claude Opus 5.5` trailer.
+- **No history rewrite.** No commit was amended, rebased or re-authored, and no git config was changed.
+
+### Still open, not run
+
+- One real run of `jay-windstorms-part2-ui` and `Ui/standing-deadwood-part2` on a host with Linux Chromium.
+- The single `phase2b2b-ui` 1920×1080 timeout above.
+- `tests/ui-smoke.sh`, `build/2d-gate/selftest.sh`, S0a asset identity and Unity were not run.
+- Independent re-review and integration.
