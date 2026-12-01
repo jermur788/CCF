@@ -182,3 +182,82 @@ at the top of the right column; click trees, mark a Crop Tree, open Work Plan, C
   ID, which still exists, but its position moved from inside `#pane-learn` to the dock.
 - `selftest.sh`, Unity, Core/save sweeps and `ui-smoke-multiarea.sh` were skipped as instructed.
 - Viewports other than 1920×1080 and 1280×720 were not measured.
+
+## Repair 1 (after independent review NEEDS CHANGES, 2026-12-01)
+
+Review: `origin/review/multi-2d-screen-polish-blankstart-20261201-v1:Docs/Handoffs/MultiRack-Simulation-20261201/screen-polish/REVIEW.md`
+(on candidate `9856afa3`). Same author (Claude Opus 5.5) as the original candidate, so this repair also needs a non-author
+delta review. Source/test commit: `7072b2695c95e945093e2fc563ab459ab20c9a5a`. Base unchanged: `91ea2a66`.
+
+### Finding dispositions
+
+| Finding | Disposition | What changed |
+|---|---|---|
+| F1 (blocking, R3 literal "null") | **Fixed** | `panels/inspector.js`: the windthrow salvage note is passed only when present (Money On + not approved used to pass `null`). `main.js` `NULL_TEXT_CONTAINERS` now also covers `#inspection-tree` (`dialogs/woodland-inspection.js`, outside the fence, still passes `null` at source and needs a later fix) and `#salvage-inspector` (safety net). |
+| F2 (blocking, R1/R2 Learn → Lesson 1) | **Fixed** | `main.js`: the `#learn-menu` Start/Resume click goes through `startLessonWoodland()`. If the lesson has its own starter woodland and nothing is drawn yet (`!state.woodlandChosen`), it calls the existing `createStarterWoodland(lesson.starter)` from `dialogs/woodland.js` — the same call the runner makes for "Guide me…" — so steps 1–2 read the lesson's real starter woodland. Otherwise it keeps the previous `revealForLesson()` behaviour. No tutorial UI duplicated, no edit under `tutorial/**`. |
+| F3 (non-blocking, Learn cannot fold away while blank) | **Fixed (CSS only)** | `multi.css`: while blank, `.inspector-toggle` is shown whenever the right column can show (Learn pane open or a running step card), so Learn collapses back to the empty canvas and re-expands. It stays hidden on the plain blank start. |
+| F4 (pre-existing `#add-form` "Add selected to Fell plan" / "Clear" overlap) | **Not changed (out of scope)** | Recorded only; comes from the fullscreen layout lane. |
+
+Correction to the earlier "Tutorial compatibility" text above: before this repair, the runner did **not** show its "Create the
+starter woodland" button on Lesson 1 steps 1–2 on a blank start (it only renders it on non-read steps). That claim was wrong;
+F2 above replaces it.
+
+**Why F2 satisfies R1 and R2.** R1: nothing is created or drawn until the player clicks Start/Resume on a lesson that has a
+starter woodland — an explicit tutorial choice equal to "Guide me…". The fresh load, the reload and dismissing the opening dialog
+are untouched (G1 unchanged and passing; G4 also measures zero crowns, rack parts and stand metrics over every frame before the
+Start click). R2: the lesson's woodland is drawn while step 1 is shown, so the stand metrics, the Trees lens and the trees the step
+text refers to are visible, and the step card stays pinned in the dock (also after a tree click). When a woodland is already open the
+tutorial's own behaviour is unchanged (its step-3 "Create the starter woodland" check still applies).
+
+### Test changes (`tests/screen-polish-ui/`)
+
+- **G3 now covers the whole null-child class.** From document start, the probe records every `replaceChildren` / `append` /
+  `prepend` call given a `null`/`undefined` child and whether its target sits inside a watched container. G3 fails if any lands
+  outside one; if any watched container fails to drop a `null` text node handed to it (2 frames later); or if the salvage box,
+  rendered once with Money On / not approved (a test-only windthrown fallen stem under the selected tree, restored straight after),
+  gets a `null` child or holds a `"null"` text node when read synchronously — before the observer could tidy it.
+- **New learn flow** (`--flow learn`, on its own fresh server session; the runner now runs main + learn per viewport):
+  **G5** Learn folds away on the blank start (open Learn → collapse → empty canvas, prompt, 0 crowns → expand);
+  **G4** dismiss opening → Learn → Start "Transforming a Small Plantation": blank before the click, then the starter woodland is
+  drawn (288 crowns, 2 racks, stand chip, lens bar with Trees), the step card shows step 1 (`observe`) in the dock, and a tree
+  click keeps it visible.
+- Mutant check: with `main.js` and `panels/inspector.js` reset to `9856afa3` (CSS and tests kept), G3 FAILS at both viewports
+  (salvage null children 1 / null inserts 1, safety net 3/5 — `inspection-tree`, `salvage-inspector` not covered) and G4 FAILS at both
+  (blank attr still true, 0 crowns, stand chip and lens bar hidden, no tree to click) — exactly F1 and F2. G1, G2 and G5 pass.
+
+### Repair verification (native Linux, headless Chromium 156.0.8078.79, node v26.14.0, SDK 8.0.133)
+
+The evidence runs used a working tree byte-identical to `7072b269` (the runner's log header prints the HEAD at run time,
+`9856afa3`, because the repair was committed after the runs).
+
+| Check | Result |
+|---|---|
+| `./build/build-p0-core-ref.sh` (run inside `Tools/MultiRackSitkaP1Lab`, SDK 8.0.133) | Built natively; SHA-256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` = pin. Nothing borrowed this time (the earlier mismatch in deviation 7 came from running outside the `global.json` directory). |
+| `dotnet build src/Ui/SitkaP1.Ui.csproj -c Debug` | 0 warnings, 0 errors |
+| `node build/2d-gate/module-graph.mjs` | PASS — 26 modules, acyclic, all reachable from `main.js`, 1 module script tag |
+| `run-screen-polish.sh` 1920×1080 | main 3/3 (G1, G2, G3) + learn 2/2 (G4, G5) = **5/5 PASS** |
+| `run-screen-polish.sh` 1280×720 | main 3/3 + learn 2/2 = **5/5 PASS** (10/10 total) |
+| `run-fullscreen-regression-linux.sh` (driver unmodified) | **17/17 PASS** (1920×1080 G1–G8 8/8, 1280×720 G1–G8 8/8 + M1), `OVERALL PASS (0 failed)` |
+| Fence `git diff 91ea2a66..HEAD` | only writable paths; forbidden-path diff empty |
+
+G3 numbers (both viewports): null text nodes 0; null-child DOM inserts 6, unguarded 0 (all in `woodland-preview`,
+`learn-then-now` — the two out-of-fence producers); salvage box shown with its select, null children 0, null inserts 0; safety net
+5/5; console errors / CSP / 404-5xx 0.
+
+Evidence (outside the repository, capability tokens redacted, 0 raw tokens):
+`/home/jer/Development/CCF-Multi-2D-ScreenPolish-Evidence-20261201/repair/` — `dotnet-build.log`, `module-graph.log`,
+`screen-polish/` (run.log, four summaries incl. `-learn`, screenshots incl. new `learn-lesson1-start-<viewport>.png`),
+`fullscreen-regression/`. The original evidence files and `orchestration/` / `review/` were not touched. The three original
+screenshot kinds were regenerated under `repair/screen-polish/`; only the new Learn screenshot shows a visual change (no change to
+the blank start, the guided-tutorial dock or the Money On pill).
+
+### Still not verified after repair 1
+
+- No independent review of this repair yet (same author).
+- The salvage box was exercised with a test-only Stage 4 stand-in, not a real windthrow from a storm-model woodland.
+- `#inspection-tree`'s null is contained by the safety net only; `dialogs/woodland-inspection.js` (and `tutorial/runner.js`,
+  `dialogs/woodland.js`) still pass `null` at source and need a fix in a lane that owns them. The survey-inspection screen itself
+  was not driven live.
+- Resume of a half-done Lesson 1 from Learn on a blank start creates a fresh starter (by design, same as the step-3 button); not
+  driven by the suite. The Saves → Load and New → Create routes, Windows Edge/WSL and other viewports remain untested, as before.
+- `selftest.sh`, Unity, Core/save sweeps, `ui-smoke-multiarea.sh` and `tests/tutorial-part1-ui` were not run.
