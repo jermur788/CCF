@@ -99,7 +99,7 @@ import { treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approv
     }
     return el('span', { class: 'exec-row' },
       el('span', { class: 'small-note' }, 'Executor:'),
-      el('span', { class: 'exec-group', role: 'group', 'aria-label': 'Executor for ' + kind + ' ' + targetKey },
+      el('span', { class: 'exec-group', role: 'group', 'aria-label': 'Executor for ' + kind + ' ' + (kind === 'Prune' ? treeLabel(targetKey) : targetKey) },
         el('button', {
           type: 'button', class: 'exec-btn',
           'data-executor-kind': kind, 'data-executor-area': areaId, 'data-executor-target': targetKey,
@@ -265,7 +265,7 @@ import { treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approv
           'Felling dispositions (server-calculated)',
           ['Tree', 'Disposition', 'Retained', 'Income'],
           h.stemDispositions.map((d) => [
-            d.treeId,
+            treeLabel(d.treeId),
             d.dispositionLabel,
             d.disposition === 'KeepForUse' ? d.retainedTimberDisplay : (d.emitsDeadwoodIntent ? 'Deadwood' : '–'),
             d.creditedTimberRevenueDisplay]))));
@@ -287,7 +287,7 @@ import { treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approv
         'Non-harvest labour & on-demand materials',
         ['Order', 'Exec', 'Time', 'External'],
         q.nonHarvestLines.map((l) => [
-          l.kind + ' ' + l.targetKey + (l.materialCostCents > 0 ? ' · ' + l.materialLabel : ''),
+          l.kind + ' ' + (l.kind === 'Prune' ? treeLabel(l.targetKey) : l.targetKey) + (l.materialCostCents > 0 ? ' · ' + l.materialLabel : ''),
           l.executor, l.timeDisplay, l.totalExternalCostDisplay]))));
     }
 

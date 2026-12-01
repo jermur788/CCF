@@ -27,7 +27,8 @@ PASS [1280x720] G7 Core Interaction: clicked R3-108 at (448, 391) → selected R
 PASS [1280x720] G8 Zero Completed-Work Map Clutter: after Execute: 0 COMPLETED/HISTORY LOG texts in the map; after Advance to Year 1: 0 visible + 0 SVG texts, 0 status pills; 2 felled stumps drawn as symbols only
 INFO [1280x720] single-rack focus: 1 rack drawn, border 1149x230px (w>h=true), rack names ["Rack 3"], ruler 0 m, 10 m, 20 m, 30 m, 40 m, 50 m, 60 m, 70 m, 80 m; with the inspector collapsed, clicked R3-155 → selected R3-155, inspector re-expanded: true; page errors 0
 INFO [1280x720] Money On status pill: "Year 0 Cash €12,000.00 40 / 40 hrs Avg DBH 16.2 cm · BA 44.5 m²/ha Advance Year · Advance one ecological year (all racks) · does not execute work ⟳" (cash shown: true, hours shown: true)
+PASS [1280x720] M1 Money On Work Plan and History show no raw tree IDs: queued Prune yes + Fell yes; #pane-plan 100 visible texts, 0 raw IDs []; History drawer 0 raw IDs []
 OVERALL PASS (0 failed)
-ELAPSED 43 s
-GATES: 16 PASS, 0 FAIL
+ELAPSED 47 s
+GATES: 17 PASS, 0 FAIL
 OVERALL: PASS

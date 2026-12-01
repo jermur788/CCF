@@ -512,6 +512,39 @@ async function main() {
       info(`Money On status pill: "${money.pill}" (cash shown: ${Boolean(money.cash)}, hours shown: ${Boolean(money.hours)})`);
       summary.moneyOn = money;
     } catch (error) { info('Money On check skipped: ' + error.message); }
+    // Repair cycle 1 (S-2): with Money On, queue a Fell and a Prune, open the Work Plan and require zero raw engine tree IDs in its
+    // visible text (the felling-dispositions and non-harvest tables used to print them). The History drawer is scanned too.
+    try {
+      let v = (await fetchJson(cdp, 'api/multi/view')).payload.view;
+      const trees = v.areas.find((a) => a.areaId === FOCUS_RACK).trees.map((t) => t.treeId);
+      const queue = async (path, extra, skip) => {
+        for (const treeId of trees.slice(0, 60)) {
+          if (treeId === skip) continue;
+          const r = await fetchJson(cdp, path, { fence: fenceOf(v), areaId: FOCUS_RACK, treeId, ...extra });
+          v = (await fetchJson(cdp, 'api/multi/view')).payload.view;
+          if (r.status === 200) return treeId;
+        }
+        return null;
+      };
+      const pruned = await queue('api/multi/prune/add', {});
+      const felled = await queue('api/multi/pending/add', { reason: 'fullscreen-layout gate: Money On raw-ID check' }, pruned);
+      await cdp.send('Page.navigate', { url });
+      await sleep(500);
+      await waitReady(cdp, 'Money On woodland with a Fell and a Prune');
+      await click(cdp, '[data-pane-button="plan"]');
+      await waitFor(cdp, `(() => { const t = document.getElementById('pane-plan').innerText;
+        return /Felling dispositions/.test(t) && /Non-harvest labour/.test(t); })()`, 'Money On Work Plan quote tables');
+      const planTexts = await evaluate(cdp, VISIBLE_TEXTS(`document.getElementById('pane-plan')`));
+      const planLeaks = planTexts.filter((t) => ID_RE.test(t));
+      await click(cdp, '#history-open');
+      await waitFor(cdp, `!document.getElementById('history-drawer').hidden`, 'History drawer open');
+      await sleep(600);
+      const historyLeaks = (await evaluate(cdp, VISIBLE_TEXTS(`document.getElementById('history-drawer')`))).filter((t) => ID_RE.test(t));
+      await click(cdp, '#history-close');
+      gate('M1', 'Money On Work Plan and History show no raw tree IDs', Boolean(pruned && felled) && planLeaks.length === 0 && historyLeaks.length === 0,
+        `queued Prune ${pruned ? 'yes' : 'NO'} + Fell ${felled ? 'yes' : 'NO'}; #pane-plan ${planTexts.length} visible texts, ${planLeaks.length} raw IDs ` +
+        `${JSON.stringify(planLeaks.slice(0, 4))}; History drawer ${historyLeaks.length} raw IDs ${JSON.stringify(historyLeaks.slice(0, 4))}`);
+    } catch (error) { gate('M1', 'Money On Work Plan and History show no raw tree IDs', false, 'check error: ' + error.message); }
   } finally {
     try { await cdp.send('Browser.close'); } catch { /* ignore */ }
     cdp.close();

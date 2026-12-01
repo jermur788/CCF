@@ -214,3 +214,27 @@ To re-run the automated gates (evidence goes outside the repository):
 ```bash
 Tools/MultiRackSitkaP1Lab/tests/fullscreen-layout-ui/run-fullscreen-layout-edge.sh /home/jer/Development/CCF-Multi-2D-FullscreenLayout-Evidence-20261201/rerun
 ```
+
+## Cycle 1 (bounded repair, 2026-12-01)
+
+The review returned NEEDS CHANGES with three blockers, all raw engine tree IDs visible on screen:
+
+- B-1: `work-plan.js:268`, Felling dispositions table
+- B-2: `work-plan.js:290`, Non-harvest labour table
+- B-3: `tutorial/runner.js:257-258`, Then-vs-Now table
+
+Each now uses `treeLabel()`. The same rule was applied to the Prune executor `aria-label` (`work-plan.js:102`) and to Prune
+ledger references in History (`time-history.js:577-580`). Other fixes in this cycle:
+
+- the 290 px competitor header wraps instead of overlapping (`multi.css:1198-1199`, 290 px only);
+- the driver gained Money-On gate **M1** (Prune + Fell queued, 0 raw IDs in `#pane-plan` and History);
+- the runner script is committed as executable.
+
+M1 fails on the old code (`["MA-C-0002","Prune MA-C-0001"]`) and passes on the repaired code. Results after the repair:
+
+- build: 0 warnings, 0 errors;
+- module graph: PASS;
+- driver: 17 PASS, 0 FAIL at 1920×1080 and 1280×720.
+
+`evidence/` was refreshed. §7 item 6 (tight competitor header at 290 px) is resolved. Full record:
+[`REPAIR-CYCLE-1.md`](REPAIR-CYCLE-1.md).

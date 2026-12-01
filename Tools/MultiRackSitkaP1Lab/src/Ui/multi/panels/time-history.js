@@ -574,7 +574,10 @@ import { showPane } from './work-plan.js';
         if (Array.isArray(eh.ledger) && eh.ledger.length > 0) {
           finParts.push(table('Recorded ledger entries — Year ' + eh.year,
             ['Category', 'Reference', 'Cash delta', 'Work rev'],
-            eh.ledger.map((row) => [row.categoryLabel, row.referenceId, row.cashDeltaDisplay, String(row.workRevision)])));
+            eh.ledger.map((row) => [row.categoryLabel,
+              // Prune references embed the engine tree ID ("Prune:<treeId>"); show the player label instead.
+              String(row.referenceId).startsWith('Prune:') ? 'Prune ' + treeLabel(row.referenceId.slice(6)) : row.referenceId,
+              row.cashDeltaDisplay, String(row.workRevision)])));
         } else {
           finParts.push(el('p', { class: 'small-note' }, 'No financial settlements recorded in Year ' + eh.year + '.'));
         }

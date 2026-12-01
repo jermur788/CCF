@@ -2,7 +2,7 @@
   "task": "CCF-2D-FULLSCREEN-20261201",
   "preset": "fm-064-sitka-edge-broadleaves-v1",
   "focusRack": "MA-C",
-  "startedUtc": "2026-12-01T13:00:37.970Z",
+  "startedUtc": "2026-12-01T13:32:02.569Z",
   "viewports": {
     "1920x1080": {
       "G1": {
@@ -516,6 +516,11 @@
           "stumps": 2,
           "year": 1
         }
+      },
+      "M1": {
+        "name": "Money On Work Plan and History show no raw tree IDs",
+        "pass": true,
+        "detail": "queued Prune yes + Fell yes; #pane-plan 100 visible texts, 0 raw IDs []; History drawer 0 raw IDs []"
       }
     }
   },
@@ -556,7 +561,7 @@
     "hours": "40 / 40 hrs",
     "pill": "Year 0 Cash €12,000.00 40 / 40 hrs Avg DBH 16.2 cm · BA 44.5 m²/ha Advance Year · Advance one ecological year (all racks) · does not execute work ⟳"
   },
-  "finishedUtc": "2026-12-01T13:01:19.870Z",
+  "finishedUtc": "2026-12-01T13:32:49.201Z",
   "failures": 0,
   "overall": "PASS"
 }
