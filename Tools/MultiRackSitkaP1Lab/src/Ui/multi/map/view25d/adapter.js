@@ -5,7 +5,7 @@
 import { Color, DirectionalLight, HemisphereLight, OrthographicCamera, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
-import { buildStandScene, createSharedPrimitives, mapUVFromWorld } from './geometry.js';
+import { buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 
 const DEFAULT_POLAR_RAD = (40 * Math.PI) / 180; // ~40 deg off vertical (within 35-45 deg requirement)
 const DEFAULT_AZIMUTH_RAD = (22 * Math.PI) / 180;
@@ -121,11 +121,12 @@ export function createView25dRenderer() {
     }
   }
 
-  function sampleTargetGroundY(xM, zM) {
+  function sampleTargetGroundY(sceneX, sceneZ) {
     if (!currentBuild) return DEFAULT_ELEVATION_M;
+    const zM = worldZFromSceneZ(sceneZ);
     for (const ab of currentBuild.areaBounds.values()) {
-      if (xM >= ab.minX && xM <= ab.maxX && zM >= ab.minZ && zM <= ab.maxZ) {
-        return ab.sampler.sampleY(xM, zM);
+      if (sceneX >= ab.minX && sceneX <= ab.maxX && sceneZ >= ab.minZ && sceneZ <= ab.maxZ) {
+        return ab.sampler.sampleY(sceneX, zM);
       }
     }
     return currentBuild.bounds.cy;
@@ -289,7 +290,7 @@ export function createView25dRenderer() {
         const area = hit.object && hit.object.userData ? hit.object.userData.area : null;
         if (area) {
           const xM = hit.point.x;
-          const zM = hit.point.z;
+          const zM = worldZFromSceneZ(hit.point.z);
           const elevationM = Number.isFinite(hit.point.y) ? hit.point.y : DEFAULT_ELEVATION_M;
           const uv = mapUVFromWorld(area, xM, zM);
           result = Object.freeze({
@@ -356,7 +357,7 @@ export function createView25dRenderer() {
       const south = Number(cmd.south) || 0;
       const panStepM = Math.max(3, (baseHalfHeight * 0.45) / Math.max(camera.zoom, 0.5));
       const dx = east * panStepM;
-      const dz = -south * panStepM; // North is +Z, South is -Z
+      const dz = south * panStepM; // North is -Z, South is +Z
       controls.target.x += dx;
       controls.target.z += dz;
       camera.position.x += dx;
@@ -650,7 +651,7 @@ export function createView25dRenderer() {
       projectWorldToClient(xM, yM, zM) {
         if (!camera || !canvasEl) return null;
         const rect = canvasEl.getBoundingClientRect();
-        const v = new Vector3(xM, yM, zM).project(camera);
+        const v = new Vector3(xM, yM, sceneZFromWorldZ(zM)).project(camera);
         return {
           clientX: rect.left + (v.x + 1) * 0.5 * rect.width,
           clientY: rect.top + (1 - v.y) * 0.5 * rect.height,

@@ -27,13 +27,25 @@ function styleForSpecies(speciesId) {
   return SPECIES_STYLE[speciesId] || DEFAULT_SPECIES_STYLE;
 }
 
-// Map compass bearing (deg clockwise from North +Z toward East +X) to Three.js Y-axis yaw (rad)
-// for a log aligned along +X (East), matching map/renderer-svg.js rotate(windBearing - 90).
-// In CCF world coordinates (X=East, Z=North), Three.js rotateY(a) sends (+1, 0, 0) -> (cos a, 0, -sin a),
-// matching 2D SVG rotate(a) vector (cos a, sin a) in (u=East, v=South) mapped via worldXZFromMap.
+// Right-handed Three.js scene mapping (FR-7):
+// Engine xM (East) -> Three.js +X; Engine zM (North) -> Three.js -Z; Engine elevationM (Up) -> Three.js +Y.
+// Negating zM prevents north-south reflection relative to the 2D overhead map in right-handed Three.js.
+export function sceneZFromWorldZ(zM) {
+  return zM === 0 ? 0 : -zM;
+}
+
+export function worldZFromSceneZ(sceneZ) {
+  return sceneZ === 0 ? 0 : -sceneZ;
+}
+
+// Map compass bearing (deg clockwise from North -Z toward East +X) to Three.js Y-axis yaw (rad)
+// for a log whose narrow tip lies along +X (East) and wide butt along -X (West) via unitLog.rotateZ(-PI/2),
+// matching map/renderer-svg.js rotate(windBearing - 90) on east-pointing #ccf-log.
+// In Three.js (+X East, +Y Up, -Z North), rotateY(yaw) sends (+1, 0, 0) -> (cos yaw, 0, -sin yaw).
+// With yaw = (90 - B) deg, the narrow tip lands at (sin B, 0, -cos B) and the butt opposite.
 // When windBearing is not finite, return 0 (east-west default, matching renderer-svg.js with no rotation).
 export function fallenLogYawRad(windBearing) {
-  return Number.isFinite(windBearing) ? ((windBearing - 90) * Math.PI) / 180 : 0;
+  return Number.isFinite(windBearing) ? ((90 - windBearing) * Math.PI) / 180 : 0;
 }
 
 export function worldXZFromMap(area, u, v) {
@@ -48,6 +60,15 @@ export function mapUVFromWorld(area, xM, zM) {
     u: xM - area.extent.minXM,
     v: area.extent.minZM + area.extent.sideM - zM,
   };
+}
+
+export function sceneXZFromMap(area, u, v) {
+  const world = worldXZFromMap(area, u, v);
+  return { x: world.xM, z: sceneZFromWorldZ(world.zM) };
+}
+
+export function mapUVFromScene(area, sceneX, sceneZ) {
+  return mapUVFromWorld(area, sceneX, worldZFromSceneZ(sceneZ));
 }
 
 // Build a deterministic elevation + normal sampler strictly from the rack's authoritative groundElevations.
@@ -115,8 +136,10 @@ export function createAreaElevationSampler(area) {
     }
   }
 
+  // In Three.js scene space (X = xM, Z = -zM), Y(X, Z) = const + bx*X - bz*Z,
+  // so upward surface normal is T_Z x T_X = (-bx, 1, +bz).
   const normal = validPlane
-    ? new Vector3(-bx, 1, -bz).normalize()
+    ? new Vector3(-bx, 1, bz).normalize()
     : new Vector3(0, 1, 0);
 
   return {
@@ -192,6 +215,8 @@ export function createSharedPrimitives() {
   const unitStumpCap = new CylinderGeometry(0.46, 0.46, 0.04, 10, 1);
   unitStumpCap.translate(0, 0.02, 0);
 
+  // CylinderGeometry(radiusTop=0.86, radiusBottom=1.0) places narrow tip at +Y and wide butt at -Y.
+  // rotateZ(-PI/2) aligns narrow tip to +X (East) and wide butt to -X (West), matching #ccf-log.
   const unitLog = new CylinderGeometry(0.86, 1.0, 1, 8, 1);
   unitLog.rotateZ(-Math.PI / 2);
 
@@ -248,26 +273,29 @@ export function createSharedPrimitives() {
   };
 }
 
-// Triangulate a convex/simple ground polygon fan using exact 1:1 (xM, elevationM, zM) coordinates.
+// Triangulate a convex/simple ground polygon fan using 1:1 right-handed (xM, elevationM, -zM) scene coordinates.
 function pushPolygonTriangles(positions, vertices, sampleY) {
   if (!Array.isArray(vertices) || vertices.length < 3) return;
   const v0 = vertices[0];
   const x0 = v0.xm;
   const z0 = v0.zm;
+  const sz0 = sceneZFromWorldZ(z0);
   const y0 = Number.isFinite(v0.elevationM) ? v0.elevationM : sampleY(x0, z0);
   for (let i = 1; i < vertices.length - 1; i++) {
     const v1 = vertices[i];
     const v2 = vertices[i + 1];
     const x1 = v1.xm, z1 = v1.zm;
     const x2 = v2.xm, z2 = v2.zm;
+    const sz1 = sceneZFromWorldZ(z1);
+    const sz2 = sceneZFromWorldZ(z2);
     const y1 = Number.isFinite(v1.elevationM) ? v1.elevationM : sampleY(x1, z1);
     const y2 = Number.isFinite(v2.elevationM) ? v2.elevationM : sampleY(x2, z2);
     // Ensure upward-facing winding (+Y normal) in right-handed Three.js.
-    const crossY = (x1 - x0) * (z2 - z0) - (z1 - z0) * (x2 - x0);
+    const crossY = (x1 - x0) * (sz2 - sz0) - (sz1 - sz0) * (x2 - x0);
     if (crossY <= 0) {
-      positions.push(x0, y0, z0, x1, y1, z1, x2, y2, z2);
+      positions.push(x0, y0, sz0, x1, y1, sz1, x2, y2, sz2);
     } else {
-      positions.push(x0, y0, z0, x2, y2, z2, x1, y1, z1);
+      positions.push(x0, y0, sz0, x2, y2, sz2, x1, y1, sz1);
     }
   }
 }
@@ -326,7 +354,7 @@ export function buildStandScene(frame, primitives) {
   let minZ = Infinity, maxZ = -Infinity;
   let minY = Infinity, maxY = -Infinity;
 
-  // 1. Shared ground surfaces & rack dividers (1:1 xM->X, elevationM->Y, zM->Z).
+  // 1. Shared ground surfaces & rack dividers (1:1 right-handed xM->+X, elevationM->+Y, zM->-Z).
   for (const area of areas) {
     const sampler = createAreaElevationSampler(area);
     areaSamplers.set(area.areaId, sampler);
@@ -344,25 +372,27 @@ export function buildStandScene(frame, primitives) {
       pushPolygonTriangles(positions, area.polygon, sampler.sampleY);
     }
 
-    let aMinX = Infinity, aMaxX = -Infinity, aMinZ = Infinity, aMaxZ = -Infinity;
+    let aMinX = Infinity, aMaxX = -Infinity, eMinZ = Infinity, eMaxZ = -Infinity;
     let aMinY = Infinity, aMaxY = -Infinity;
     for (const v of (area.polygon || [])) {
       const y = sampler.sampleY(v.xm, v.zm);
       if (v.xm < aMinX) aMinX = v.xm;
       if (v.xm > aMaxX) aMaxX = v.xm;
-      if (v.zm < aMinZ) aMinZ = v.zm;
-      if (v.zm > aMaxZ) aMaxZ = v.zm;
+      if (v.zm < eMinZ) eMinZ = v.zm;
+      if (v.zm > eMaxZ) eMaxZ = v.zm;
       if (y < aMinY) aMinY = y;
       if (y > aMaxY) aMaxY = y;
     }
     if (!Number.isFinite(aMinX)) {
       aMinX = area.extent.minXM;
       aMaxX = area.extent.minXM + area.extent.sideM;
-      aMinZ = area.extent.minZM;
-      aMaxZ = area.extent.minZM + area.extent.sideM;
+      eMinZ = area.extent.minZM;
+      eMaxZ = area.extent.minZM + area.extent.sideM;
       aMinY = sampler.minY;
       aMaxY = sampler.maxY;
     }
+    const aMinZ = sceneZFromWorldZ(eMaxZ);
+    const aMaxZ = sceneZFromWorldZ(eMinZ);
     if (aMinX < minX) minX = aMinX;
     if (aMaxX > maxX) maxX = aMaxX;
     if (aMinZ < minZ) minZ = aMinZ;
@@ -375,7 +405,7 @@ export function buildStandScene(frame, primitives) {
     areaBounds.set(area.areaId, {
       minX: aMinX, maxX: aMaxX, minZ: aMinZ, maxZ: aMaxZ,
       minY: aMinY, maxY: aMaxY,
-      cx, cz, cy: sampler.sampleY(cx, cz),
+      cx, cz, cy: sampler.sampleY(cx, worldZFromSceneZ(cz)),
       spanX: Math.max(1, aMaxX - aMinX),
       spanZ: Math.max(1, aMaxZ - aMinZ),
       sampler,
@@ -406,7 +436,7 @@ export function buildStandScene(frame, primitives) {
     if (Array.isArray(area.polygon) && area.polygon.length >= 3) {
       const borderPts = [];
       for (const v of area.polygon) {
-        borderPts.push(v.xm, sampler.sampleY(v.xm, v.zm) + 0.05, v.zm);
+        borderPts.push(v.xm, sampler.sampleY(v.xm, v.zm) + 0.05, sceneZFromWorldZ(v.zm));
       }
       const borderGeo = new BufferGeometry();
       borderGeo.setAttribute('position', new Float32BufferAttribute(borderPts, 3));
@@ -419,26 +449,30 @@ export function buildStandScene(frame, primitives) {
       const gridPts = [];
       const step = 10;
       const gx0 = Math.ceil(aMinX / step) * step;
-      const gz0 = Math.ceil(aMinZ / step) * step;
+      const gz0 = Math.ceil(eMinZ / step) * step;
       for (let gx = gx0; gx < aMaxX; gx += step) {
         const samples = 12;
         for (let i = 0; i < samples; i++) {
-          const zA = aMinZ + ((aMaxZ - aMinZ) * i) / samples;
-          const zB = aMinZ + ((aMaxZ - aMinZ) * (i + 1)) / samples;
+          const zA = eMinZ + ((eMaxZ - eMinZ) * i) / samples;
+          const zB = eMinZ + ((eMaxZ - eMinZ) * (i + 1)) / samples;
           const zM = (zA + zB) * 0.5;
           if (pointInPolygonXZ(gx, zM, area.polygon)) {
-            gridPts.push(gx, sampler.sampleY(gx, zA) + 0.025, zA, gx, sampler.sampleY(gx, zB) + 0.025, zB);
+            gridPts.push(
+              gx, sampler.sampleY(gx, zA) + 0.025, sceneZFromWorldZ(zA),
+              gx, sampler.sampleY(gx, zB) + 0.025, sceneZFromWorldZ(zB)
+            );
           }
         }
       }
-      for (let gz = gz0; gz < aMaxZ; gz += step) {
+      for (let gz = gz0; gz < eMaxZ; gz += step) {
         const samples = 12;
+        const sz = sceneZFromWorldZ(gz);
         for (let i = 0; i < samples; i++) {
           const xA = aMinX + ((aMaxX - aMinX) * i) / samples;
           const xB = aMinX + ((aMaxX - aMinX) * (i + 1)) / samples;
           const xM = (xA + xB) * 0.5;
           if (pointInPolygonXZ(xM, gz, area.polygon)) {
-            gridPts.push(xA, sampler.sampleY(xA, gz) + 0.025, gz, xB, sampler.sampleY(xB, gz) + 0.025, gz);
+            gridPts.push(xA, sampler.sampleY(xA, gz) + 0.025, sz, xB, sampler.sampleY(xB, gz) + 0.025, sz);
           }
         }
       }
@@ -454,7 +488,7 @@ export function buildStandScene(frame, primitives) {
   }
 
   if (!Number.isFinite(minX)) {
-    minX = 0; maxX = 40; minZ = 0; maxZ = 40; minY = 0; maxY = 0;
+    minX = 0; maxX = 40; minZ = -40; maxZ = 0; minY = 0; maxY = 0;
   }
 
   // 2. Collect procedural trees, snags, stumps, fallen logs, planted saplings, and silvicultural markers.
@@ -486,6 +520,7 @@ export function buildStandScene(frame, primitives) {
       const world = Number.isFinite(item.xM) && Number.isFinite(item.zM)
         ? { xM: item.xM, zM: item.zM }
         : worldXZFromMap(area, item.u, item.v);
+      const sceneZ = sceneZFromWorldZ(world.zM);
       const groundY = Number.isFinite(item.elevationM) && item.elevationM !== 0
         ? item.elevationM
         : (sampler ? sampler.sampleY(world.xM, world.zM) : elevationOf(item));
@@ -512,8 +547,8 @@ export function buildStandScene(frame, primitives) {
       if (item.status === 'Felled') {
         const stumpH = 0.48;
         const stumpDia = Math.max(0.18, dbhM * 1.25);
-        stumpBodies.push({ x: world.xM, y: groundY, z: world.zM, d: stumpDia, h: stumpH, pick });
-        stumpCaps.push({ x: world.xM, y: groundY + stumpH, z: world.zM, d: stumpDia, pick });
+        stumpBodies.push({ x: world.xM, y: groundY, z: sceneZ, d: stumpDia, h: stumpH, pick });
+        stumpCaps.push({ x: world.xM, y: groundY + stumpH, z: sceneZ, d: stumpDia, pick });
       } else if (item.status === 'NaturalDead') {
         if (item.standsAsSnag) {
           const stage = item.decayStageIndex >= 0 ? Math.min(SNAG_DECAY_HEX.length - 1, item.decayStageIndex) : 0;
@@ -521,7 +556,7 @@ export function buildStandScene(frame, primitives) {
           snags.push({
             x: world.xM,
             y: groundY,
-            z: world.zM,
+            z: sceneZ,
             d: Math.max(0.12, dbhM * 1.1),
             h: snagH,
             colorHex: SNAG_DECAY_HEX[stage],
@@ -547,7 +582,7 @@ export function buildStandScene(frame, primitives) {
         trunks.push({
           x: world.xM,
           y: groundY,
-          z: world.zM,
+          z: sceneZ,
           d: Math.max(0.10, dbhM * 1.15),
           h: Math.max(0.8, trunkTopM),
           colorHex: spStyle.trunkHex,
@@ -559,7 +594,7 @@ export function buildStandScene(frame, primitives) {
           conifers.push({
             x: world.xM,
             y: groundY + crownBaseM,
-            z: world.zM,
+            z: sceneZ,
             r: crownRadiusM,
             h: crownHeightM,
             colorHex: crownHex,
@@ -570,7 +605,7 @@ export function buildStandScene(frame, primitives) {
           broadleaves.push({
             x: world.xM,
             y: groundY + crownBaseM + crownHeightM * 0.5,
-            z: world.zM,
+            z: sceneZ,
             r: crownRadiusM,
             ry: crownHeightM * 0.5,
             colorHex: crownHex,
@@ -592,43 +627,43 @@ export function buildStandScene(frame, primitives) {
 
       if (item.isCrop) {
         // Retained Crop Tree: unmistakable double gold ring (ground + canopy-top) + gold trunk collar.
-        solidRings.push({ x: world.xM, y: groundY + 0.08, z: world.zM, r: markerBaseR * 1.04, colorHex: 0xf5d57a, quat: slopeQuat });
-        innerRings.push({ x: world.xM, y: groundY + 0.085, z: world.zM, r: markerBaseR * 0.86, colorHex: 0xd4aa48, quat: slopeQuat });
+        solidRings.push({ x: world.xM, y: groundY + 0.08, z: sceneZ, r: markerBaseR * 1.04, colorHex: 0xf5d57a, quat: slopeQuat });
+        innerRings.push({ x: world.xM, y: groundY + 0.085, z: sceneZ, r: markerBaseR * 0.86, colorHex: 0xd4aa48, quat: slopeQuat });
         if (isStanding) {
-          solidRings.push({ x: world.xM, y: topY, z: world.zM, r: topR * 1.04, colorHex: 0xf5d57a, quat: flatQuat });
-          innerRings.push({ x: world.xM, y: topY + 0.02, z: world.zM, r: topR * 0.82, colorHex: 0xd4aa48, quat: flatQuat });
+          solidRings.push({ x: world.xM, y: topY, z: sceneZ, r: topR * 1.04, colorHex: 0xf5d57a, quat: flatQuat });
+          innerRings.push({ x: world.xM, y: topY + 0.02, z: sceneZ, r: topR * 0.82, colorHex: 0xd4aa48, quat: flatQuat });
         }
-        collars.push({ x: world.xM, y: collarY, z: world.zM, r: collarR, h: 1.0, colorHex: 0xf5d57a });
+        collars.push({ x: world.xM, y: collarY, z: sceneZ, r: collarR, h: 1.0, colorHex: 0xf5d57a });
       }
       if (item.status === 'PendingFell') {
         // Pending Work Plan: dashed amber ring (ground + canopy-top) + amber collar.
-        dashedRings.push({ x: world.xM, y: groundY + 0.10, z: world.zM, r: markerBaseR * 1.08, colorHex: 0xedc774, quat: slopeQuat });
+        dashedRings.push({ x: world.xM, y: groundY + 0.10, z: sceneZ, r: markerBaseR * 1.08, colorHex: 0xedc774, quat: slopeQuat });
         if (isStanding) {
-          dashedRings.push({ x: world.xM, y: topY + 0.05, z: world.zM, r: topR * 1.10, colorHex: 0xedc774, quat: flatQuat });
+          dashedRings.push({ x: world.xM, y: topY + 0.05, z: sceneZ, r: topR * 1.10, colorHex: 0xedc774, quat: flatQuat });
         }
-        collars.push({ x: world.xM, y: collarY + 0.45, z: world.zM, r: collarR * 1.05, h: 1.0, colorHex: 0xedc774 });
+        collars.push({ x: world.xM, y: collarY + 0.45, z: sceneZ, r: collarR * 1.05, h: 1.0, colorHex: 0xedc774 });
       } else if (item.status === 'ApprovedFell') {
         // Approved Work Plan: solid pale-blue ring (ground + canopy-top) + pale-blue collar.
-        solidRings.push({ x: world.xM, y: groundY + 0.10, z: world.zM, r: markerBaseR * 1.08, colorHex: 0x88c5e8, quat: slopeQuat });
+        solidRings.push({ x: world.xM, y: groundY + 0.10, z: sceneZ, r: markerBaseR * 1.08, colorHex: 0x88c5e8, quat: slopeQuat });
         if (isStanding) {
-          solidRings.push({ x: world.xM, y: topY + 0.05, z: world.zM, r: topR * 1.10, colorHex: 0x88c5e8, quat: flatQuat });
+          solidRings.push({ x: world.xM, y: topY + 0.05, z: sceneZ, r: topR * 1.10, colorHex: 0x88c5e8, quat: flatQuat });
         }
-        collars.push({ x: world.xM, y: collarY + 0.45, z: world.zM, r: collarR * 1.05, h: 1.0, colorHex: 0x88c5e8 });
+        collars.push({ x: world.xM, y: collarY + 0.45, z: sceneZ, r: collarR * 1.05, h: 1.0, colorHex: 0x88c5e8 });
       }
       if (isDraft) {
-        solidRings.push({ x: world.xM, y: groundY + 0.11, z: world.zM, r: markerBaseR * 1.14, colorHex: 0xf2ad76, quat: slopeQuat });
+        solidRings.push({ x: world.xM, y: groundY + 0.11, z: sceneZ, r: markerBaseR * 1.14, colorHex: 0xf2ad76, quat: slopeQuat });
         if (isStanding) {
-          solidRings.push({ x: world.xM, y: topY + 0.08, z: world.zM, r: topR * 1.16, colorHex: 0xf2ad76, quat: flatQuat });
+          solidRings.push({ x: world.xM, y: topY + 0.08, z: sceneZ, r: topR * 1.16, colorHex: 0xf2ad76, quat: flatQuat });
         }
       }
       if (isSelected) {
         // Selected tree: bright white outer ring + sky-blue inner ring (ground + canopy-top) + bright trunk beacon collar.
-        solidRings.push({ x: world.xM, y: groundY + 0.13, z: world.zM, r: markerBaseR * 1.22, colorHex: 0xffffff, quat: slopeQuat });
-        innerRings.push({ x: world.xM, y: groundY + 0.135, z: world.zM, r: markerBaseR * 1.06, colorHex: 0x91c6fa, quat: slopeQuat });
+        solidRings.push({ x: world.xM, y: groundY + 0.13, z: sceneZ, r: markerBaseR * 1.22, colorHex: 0xffffff, quat: slopeQuat });
+        innerRings.push({ x: world.xM, y: groundY + 0.135, z: sceneZ, r: markerBaseR * 1.06, colorHex: 0x91c6fa, quat: slopeQuat });
         if (isStanding) {
-          solidRings.push({ x: world.xM, y: topY + 0.12, z: world.zM, r: topR * 1.24, colorHex: 0xffffff, quat: flatQuat });
+          solidRings.push({ x: world.xM, y: topY + 0.12, z: sceneZ, r: topR * 1.24, colorHex: 0xffffff, quat: flatQuat });
         }
-        collars.push({ x: world.xM, y: collarY + 0.9, z: world.zM, r: collarR * 1.15, h: 1.2, colorHex: 0xffffff });
+        collars.push({ x: world.xM, y: collarY + 0.9, z: sceneZ, r: collarR * 1.15, h: 1.2, colorHex: 0xffffff });
       }
     }
 
@@ -645,7 +680,7 @@ export function buildStandScene(frame, primitives) {
       logs.push({
         x: world.xM,
         y: groundY + logRadius * 0.92,
-        z: world.zM,
+        z: sceneZFromWorldZ(world.zM),
         r: logRadius,
         len: logLength,
         yaw,
@@ -663,7 +698,7 @@ export function buildStandScene(frame, primitives) {
       saplings.push({
         x: world.xM,
         y: groundY,
-        z: world.zM,
+        z: sceneZFromWorldZ(world.zM),
         r: Math.max(0.28, h * 0.35),
         h,
         colorHex: st.crownHex,
@@ -683,7 +718,7 @@ export function buildStandScene(frame, primitives) {
     dashedRings.push({
       x: world.xM,
       y: groundY + 0.12,
-      z: world.zM,
+      z: sceneZFromWorldZ(world.zM),
       r: frame.spotPreviewRadiusM || 0.564,
       colorHex: 0x91c6fa,
       quat: slopeQuat,

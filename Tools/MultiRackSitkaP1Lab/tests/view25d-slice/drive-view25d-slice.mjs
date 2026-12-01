@@ -319,6 +319,41 @@ const telemetry = { viewport: `${vpW}x${vpH}` };
     check(Math.abs(plotInfo.areaHa - 0.16) < 0.005 && plotInfo.rackCount === 2 && audit.view25dReqs.length === 0,
       `A02 0.16 ha / 2-rack Sitka plot ready in 2D (areaHa=${plotInfo.areaHa}, racks=${plotInfo.rackCount}, living=${plotInfo.totalLiving}, view25dReqs=${audit.view25dReqs.length})`);
 
+    // Capture extreme N/S/E/W living tree IDs and their real rendered 2D SVG screen coordinates on the FLAT serve
+    // before switching to 2.5D so we can verify non-mirrored screen-space orientation on identical tree IDs.
+    const orient2D = await evaluate(cdp, `(async () => {
+      const st = ${STORE};
+      const allLiving = [];
+      for (const area of st.allAreas()) {
+        for (const tr of area.trees) {
+          if (tr.isLiving) allLiving.push({ areaId: area.areaId, treeId: tr.treeId, xm: tr.xm, zm: tr.zm, elev: tr.elevationM || 0 });
+        }
+      }
+      const north = allLiving.reduce((best, t) => (t.zm > best.zm ? t : best), allLiving[0]);
+      const south = allLiving.reduce((best, t) => (t.zm < best.zm ? t : best), allLiving[0]);
+      const east = allLiving.reduce((best, t) => (t.xm > best.xm ? t : best), allLiving[0]);
+      const west = allLiving.reduce((best, t) => (t.xm < best.xm ? t : best), allLiving[0]);
+      const svgPt = (t) => {
+        const el = document.querySelector('#crowns g[data-tree-id="' + t.treeId + '"] circle.crown')
+          || document.querySelector('#crowns g[data-tree-id="' + t.treeId + '"]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return {
+          treeId: t.treeId,
+          xm: Number(t.xm.toFixed(3)),
+          zm: Number(t.zm.toFixed(3)),
+          clientX: Number((r.left + r.width / 2).toFixed(2)),
+          clientY: Number((r.top + r.height / 2).toFixed(2)),
+        };
+      };
+      return {
+        north: svgPt(north),
+        south: svgPt(south),
+        east: svgPt(east),
+        west: svgPt(west),
+      };
+    })()`);
+
     // Switch to 2.5D Stand.
     await clickEl(cdp, '#view-mode-25d');
     await wait25DReady(cdp, '2.5D mount');
@@ -352,6 +387,41 @@ const telemetry = { viewport: `${vpW}x${vpH}` };
       diagInit.counts.living === plotInfo.totalLiving && diagInit.counts.groundAreas === 2 && diagInit.webglErrors === 0 &&
       audit.view25dReqs.length >= 4 && audit.bad.length === 0 && audit.csp.length === 0 && audit.consoleIssues.length === 0,
       `A03 2.5D WebGL2 mounted cleanly (ortho polar=${diagInit.polar} deg, living=${diagInit.counts.living}, racks=${diagInit.counts.groundAreas}, calls=${diagInit.renderInfo.calls}, nonBg=${diagInit.nonBg}, reqs=${audit.view25dReqs.length})`);
+
+    // Screen-space non-mirrored orientation assertion on FLAT server (FR-7 right-handed handedness):
+    // northmost tree must project HIGHER (smaller clientY) than southmost tree,
+    // eastmost tree must project FURTHER RIGHT (larger clientX) than westmost tree,
+    // and both relative orderings must match the 2D SVG map for the exact same tree IDs.
+    const orient25D = await evaluate(cdp, `(async () => {
+      const d = (${ADAPTER}).getActiveView25dDiagnostics();
+      const ids = ${JSON.stringify(orient2D)};
+      const projPt = (t) => {
+        const p = d.projectWorldToClient(t.xm, 0, t.zm);
+        return p ? {
+          treeId: t.treeId,
+          xm: t.xm,
+          zm: t.zm,
+          clientX: Number(p.clientX.toFixed(2)),
+          clientY: Number(p.clientY.toFixed(2)),
+        } : null;
+      };
+      return {
+        north: projPt(ids.north),
+        south: projPt(ids.south),
+        east: projPt(ids.east),
+        west: projPt(ids.west),
+      };
+    })()`);
+    const ok2DN = Boolean(orient2D.north && orient2D.south && orient2D.north.clientY < orient2D.south.clientY);
+    const ok2DE = Boolean(orient2D.east && orient2D.west && orient2D.east.clientX > orient2D.west.clientX);
+    const ok25DN = Boolean(orient25D.north && orient25D.south && orient25D.north.clientY < orient25D.south.clientY);
+    const ok25DE = Boolean(orient25D.east && orient25D.west && orient25D.east.clientX > orient25D.west.clientX);
+    telemetry.screenOrientation = { svg2D: orient2D, view25D: orient25D };
+    check(ok2DN && ok2DE && ok25DN && ok25DE,
+      `A03b flat screen-space orientation matches 2D (north-up/east-right, non-mirrored): ` +
+      `2.5D N(${orient25D.north?.treeId} z=${orient25D.north?.zm}) clientY=${orient25D.north?.clientY} < S(${orient25D.south?.treeId} z=${orient25D.south?.zm}) clientY=${orient25D.south?.clientY}, ` +
+      `E(${orient25D.east?.treeId} x=${orient25D.east?.xm}) clientX=${orient25D.east?.clientX} > W(${orient25D.west?.treeId} x=${orient25D.west?.xm}) clientX=${orient25D.west?.clientX} | ` +
+      `2D N clientY=${orient2D.north?.clientY} < S clientY=${orient2D.south?.clientY}, E clientX=${orient2D.east?.clientX} > W clientX=${orient2D.west?.clientX}`);
 
     if (saveShots) {
       await saveScreenshot(cdp, '25d-two-rack-overview.png');
@@ -417,7 +487,7 @@ const telemetry = { viewport: `${vpW}x${vpH}` };
       const rect = canvas.getBoundingClientRect();
       // Find a living tree near the south-facing front of Rack 1 whose projected upper crown raycasts cleanly to itself,
       // so the Crop Tree double gold ring, pending competitor ring, and resulting cut stump are clearly visible.
-      const candidates = area.trees.filter((tr) => tr.isLiving).sort((a, b) => (b.zm - a.zm) || (Math.abs(a.xm - 20) - Math.abs(b.xm - 20)));
+      const candidates = area.trees.filter((tr) => tr.isLiving).sort((a, b) => (a.zm - b.zm) || (Math.abs(a.xm - 20) - Math.abs(b.xm - 20)));
       for (const tr of candidates) {
         if (tr.xm < 10 || tr.xm > 30) continue;
         const yProbe = (tr.elevationM || 0) + tr.heightM * 0.72;
@@ -576,14 +646,18 @@ const telemetry = { viewport: `${vpW}x${vpH}` };
       const testZ = ext.minZM + 18.25;
       const proj = d.projectWorldToClient(testX, 0, testZ);
       const hit = d.hitTestClientPoint(proj.clientX, proj.clientY);
-      return { testX, testZ, proj, hit };
+      const roundTrip = hit ? d.projectWorldToClient(hit.xM, hit.elevationM, hit.zM) : null;
+      return { testX, testZ, proj, hit, roundTrip };
     })()`);
     await clickPoint(cdp, flatPickProbe.proj.clientX, flatPickProbe.proj.clientY);
     await waitFor(cdp, `(async () => Boolean((${STORE}).state.plantDraft))()`, 'flat plantDraft populated');
     const flatDraft = await evaluate(cdp, `(async () => ({ draft: (${STORE}).state.plantDraft, hitElev: ${flatPickProbe.hit ? flatPickProbe.hit.elevationM : 'null'} }))()`);
     const flatErr = Math.hypot(flatDraft.draft.xM - flatPickProbe.testX, flatDraft.draft.zM - flatPickProbe.testZ);
-    check(flatErr <= 0.25 && Math.abs(flatPickProbe.hit.elevationM) < 1e-4,
-      `B01 flat ground-pick accurate (want=(${flatPickProbe.testX.toFixed(2)},${flatPickProbe.testZ.toFixed(2)}), got=(${flatDraft.draft.xM.toFixed(2)},${flatDraft.draft.zM.toFixed(2)}), err=${flatErr.toFixed(3)} m, elev=${flatPickProbe.hit.elevationM.toFixed(3)} m)`);
+    const flatRtPx = flatPickProbe.roundTrip
+      ? Math.hypot(flatPickProbe.roundTrip.clientX - flatPickProbe.proj.clientX, flatPickProbe.roundTrip.clientY - flatPickProbe.proj.clientY)
+      : Infinity;
+    check(flatErr <= 0.25 && Math.abs(flatPickProbe.hit.elevationM) < 1e-4 && flatRtPx <= 0.5,
+      `B01 flat ground-pick accurate (want=(${flatPickProbe.testX.toFixed(2)},${flatPickProbe.testZ.toFixed(2)}), got=(${flatDraft.draft.xM.toFixed(2)},${flatDraft.draft.zM.toFixed(2)}), err=${flatErr.toFixed(3)} m, elev=${flatPickProbe.hit.elevationM.toFixed(3)} m, roundTrip=${flatRtPx.toFixed(3)} px)`);
 
     // Record flat MA-1 horizontal metrics for slope invariance comparison.
     await createPlot(cdp, flatUrl, { choice: 'ma-1' }, 'flat MA-1 metrics baseline');
@@ -631,15 +705,19 @@ const telemetry = { viewport: `${vpW}x${vpH}` };
       const expectedY = cell.elevationM;
       const proj = d.projectWorldToClient(testX, expectedY, testZ);
       const hit = d.hitTestClientPoint(proj.clientX, proj.clientY);
-      return { testX, testZ, expectedY, proj, hit };
+      const roundTrip = hit ? d.projectWorldToClient(hit.xM, hit.elevationM, hit.zM) : null;
+      return { testX, testZ, expectedY, proj, hit, roundTrip };
     })()`);
     await clickPoint(cdp, slopeProbe.proj.clientX, slopeProbe.proj.clientY);
     await waitFor(cdp, `(async () => Boolean((${STORE}).state.plantDraft))()`, 'sloped plantDraft populated');
     const slopeDraft = await evaluate(cdp, `(async () => (${STORE}).state.plantDraft)()`);
     const slopeXZErr = Math.hypot(slopeDraft.xM - slopeProbe.testX, slopeDraft.zM - slopeProbe.testZ);
     const slopeYErr = Math.abs(slopeProbe.hit.elevationM - slopeProbe.expectedY);
-    check(slopeXZErr <= 0.25 && slopeYErr <= 0.15 && slopeProbe.hit.elevationM > 5.0,
-      `B03 sloped ground-pick accurate (want=(${slopeProbe.testX.toFixed(2)},${slopeProbe.testZ.toFixed(2)}, y=${slopeProbe.expectedY.toFixed(2)}), got=(${slopeDraft.xM.toFixed(2)},${slopeDraft.zM.toFixed(2)}, y=${slopeProbe.hit.elevationM.toFixed(2)}), xzErr=${slopeXZErr.toFixed(3)} m, yErr=${slopeYErr.toFixed(3)} m)`);
+    const slopeRtPx = slopeProbe.roundTrip
+      ? Math.hypot(slopeProbe.roundTrip.clientX - slopeProbe.proj.clientX, slopeProbe.roundTrip.clientY - slopeProbe.proj.clientY)
+      : Infinity;
+    check(slopeXZErr <= 0.25 && slopeYErr <= 0.15 && slopeProbe.hit.elevationM > 5.0 && slopeRtPx <= 0.5,
+      `B03 sloped ground-pick accurate (want=(${slopeProbe.testX.toFixed(2)},${slopeProbe.testZ.toFixed(2)}, y=${slopeProbe.expectedY.toFixed(2)}), got=(${slopeDraft.xM.toFixed(2)},${slopeDraft.zM.toFixed(2)}, y=${slopeProbe.hit.elevationM.toFixed(2)}), xzErr=${slopeXZErr.toFixed(3)} m, yErr=${slopeYErr.toFixed(3)} m, roundTrip=${slopeRtPx.toFixed(3)} px)`);
 
     // ---- Phase C: Automatic fallback when WebGL2 context creation is unavailable ----
     await cdp.send('Page.navigate', { url: flatUrl });
