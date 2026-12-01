@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CCF Multi 2D — Screen & layout polish (CCF-2D-SCREENPOLISH-20261201): native-Linux runner for drive-screen-polish.mjs.
-# For each viewport (1920x1080, then 1280x720) it starts the built UI on a FRESH scratch copy of the fixture (so /multi opens on
-# a fresh session, which the blank-start gate needs), parses the capability launch URL from stdout, drives headless Chromium
+# For each viewport (1920x1080, then 1280x720) and each flow (main: G1-G3; learn: G4-G5, repair 1) it starts the built UI on a
+# FRESH scratch copy of the fixture (so /multi opens on a fresh session, which both flows need), parses the capability launch URL from stdout, drives headless Chromium
 # with native node, then kills the server and deletes the scratch copy. The capability URL is never printed.
 # Evidence (run.log, screen-polish-summary-<viewport>.json, screenshots) goes OUTSIDE the repository.
 # Usage: tests/screen-polish-ui/run-screen-polish.sh <evidence-dir outside the repository>
@@ -43,6 +43,7 @@ trap stop_server EXIT
 say "screen-polish run $(date -u +%Y-%m-%dT%H:%M:%SZ) · HEAD $(git -C "$repo" rev-parse HEAD) · node $(node --version) · $("$browser" --version 2> /dev/null)"
 overall=0
 for viewport in 1920x1080 1280x720; do
+for flow in main learn; do
   scratch="$(mktemp -d "${TMPDIR:-/tmp}/ccf-screen-polish.XXXXXXXX")"
   case "$(cd "$scratch" && pwd -P)/" in "$repo"/*) echo "STOP: TMPDIR inside the repository" >&2; exit 2 ;; esac
   cp -r -- "$p1_root/fixtures/derived" "$scratch/fixture"
@@ -56,14 +57,15 @@ for viewport in 1920x1080 1280x720; do
     [[ -n "$server_url" ]] && break
     sleep 0.2
   done
-  if [[ -z "$server_url" ]]; then say "FAIL [$viewport] server did not print its launch URL"; overall=1; stop_server; continue; fi
-  say "SERVER [$viewport] started pid $server_pid (capability URL withheld)"
-  EDGE="$browser" node "$driver" --url "${server_url%/}/multi" --out "$evidence" --viewport "$viewport" 2>&1 | redact | tee -a "$log"
+  if [[ -z "$server_url" ]]; then say "FAIL [$viewport/$flow] server did not print its launch URL"; overall=1; stop_server; continue; fi
+  say "SERVER [$viewport/$flow] started pid $server_pid (capability URL withheld)"
+  EDGE="$browser" node "$driver" --url "${server_url%/}/multi" --out "$evidence" --viewport "$viewport" --flow "$flow" 2>&1 | redact | tee -a "$log"
   status=${PIPESTATUS[0]}
   [[ $status -eq 0 ]] || overall=1
-  if [[ -s "$scratch/server.err" ]]; then say "WARN [$viewport] the server wrote to stderr:"; redact < "$scratch/server.err" | sed 's/^/    /' | tee -a "$log"; fi
+  if [[ -s "$scratch/server.err" ]]; then say "WARN [$viewport/$flow] the server wrote to stderr:"; redact < "$scratch/server.err" | sed 's/^/    /' | tee -a "$log"; fi
   stop_server
-  say "SERVER [$viewport] stopped, scratch removed"
+  say "SERVER [$viewport/$flow] stopped, scratch removed"
+done
 done
 say "OVERALL $([[ $overall -eq 0 ]] && echo PASS || echo FAIL)"
 exit $overall
