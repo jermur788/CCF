@@ -1060,4 +1060,4 @@ button.link-like[aria-pressed="true"] { color: #ffffff; font-weight: 700; }
 .shelter-state-note { font-weight: 500; color: var(--muted); font-size: .74rem; }
 /* Repair cycle 1 (F4 evidence): with many racks the focused-rack card keeps a readable width, held at the right edge of the rack
    strip, instead of being squeezed into a tall column that pushed the map down at 1280x720; the rack pills scroll beneath it. */
-.summary.multi-lane .area-cards > .area-card { flex: 0 0 auto; width: 15.5rem; position: sticky; right: 0; z-index: 1; }
+.summary.multi-lane .area-cards > .area-card { flex: 0 1 auto; min-width: 15.5rem; position: sticky; right: 0; z-index: 1; }
