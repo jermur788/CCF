@@ -224,18 +224,24 @@ async function runSavePhase(cdp) {
   await click(cdp, '#history-open');
   await waitFor(cdp, "document.querySelector('[data-history-year=\"0\"]') !== null", 'Year 0 in History (Off)');
   await click(cdp, '[data-history-year="0"]');
-  await waitFor(cdp, "document.getElementById('history-detail-pane').textContent.includes('Not Recorded in 2D History')", 'Year 0 detail (Off)');
+  await waitFor(cdp, "document.querySelector('#history-detail-pane [data-history-section=\"not-recorded\"] h3')?.textContent === 'What History does not record'", 'Year 0 detail (Off)');
   const offHist = await evaluate(cdp, `(() => {
     const p = document.getElementById('history-detail-pane');
     const txt = p.textContent;
     return {
       hasFinCard: Boolean(p.querySelector('[data-history-section="financial-ledger"]')),
-      hasNotRec: txt.includes('FinancialLedger') && txt.includes('NOT RECORDED'),
+      hasNotRec: (() => {
+        const finRow = Array.from(p.querySelectorAll('[data-history-section="not-recorded"] li'))
+          .find((li) => li.querySelector('strong')?.textContent === 'Financial records');
+        return Boolean(finRow) &&
+          finRow.querySelector('.prov-pill')?.textContent === 'Not recorded' &&
+          finRow.querySelector(':scope > span')?.textContent === 'Financial records are unavailable with Money Off.';
+      })(),
       hasEuro: txt.includes('€'),
     };
   })()`);
   check(!offHist.hasFinCard && offHist.hasNotRec && !offHist.hasEuro,
-    `Money Off History drawer keeps FinancialLedger NOT RECORDED and zero € (${JSON.stringify(offHist)})`);
+    `Money Off History drawer lists "Financial records" as Not recorded and zero € (${JSON.stringify(offHist)})`);
   await click(cdp, '#history-close');
   await waitFor(cdp, "document.getElementById('history-drawer').hidden", 'History drawer closed (Off)');
 

@@ -571,15 +571,19 @@ async function runMainPhase(cdp) {
     'Attention Required alert displayed for unfinished work');
 
   // Verify benign search miss is Information tier (ranks BELOW Attention Required), then trigger a REAL Blocking
-  // refusal via Skip to Review with unfinished work (WorkPlanOpen from untouched panels/time-history.js).
+  // refusal via Skip to Review with unfinished work (WorkPlanOpen, shown as plain text since Tutorial Part 1 Guardrail 7).
   await click(cdp, '[data-pane-button="tree"]');
   await typeInto(cdp, '#quick-id', 'NO-SUCH-TREE');
   await pressKey(cdp, 'Enter');
   await waitFor(cdp, "document.getElementById('alert').getAttribute('data-top-tier') === 'attention' && document.getElementById('alerts-expand') !== null",
     'Search miss ranked below Attention Required as info tier');
   await click(cdp, '#skip-review');
-  await waitFor(cdp, "document.getElementById('alert').getAttribute('data-top-tier') === 'blocking' && document.getElementById('alert').textContent.includes('WorkPlanOpen') && document.getElementById('alerts-expand') !== null",
-    'Blocking WorkPlanOpen refusal ranks above Attention Required with grouped alert expand button');
+  await waitFor(cdp, `document.getElementById('alert').getAttribute('data-top-tier') === 'blocking' && (() => {
+      const parts = document.querySelector('#alert [data-alert-tier="blocking"] .alert-custom-parts');
+      return Boolean(parts) && parts.children[0]?.textContent === 'Could not skip to review' &&
+        parts.children[1]?.textContent === 'The Work Plan is still open. Execute, cancel or remove pending or approved work before skipping ahead.';
+    })() && document.getElementById('alerts-expand') !== null`,
+    'Blocking Work Plan refusal ("Could not skip to review / The Work Plan is still open.") ranks above Attention Required with grouped alert expand button');
   await sleep(80);
   // Keyboard Enter on #alerts-expand must expand AND keep focus on #alerts-expand (never drop to <body>).
   await evaluate(cdp, "document.getElementById('alerts-expand').focus()");
@@ -611,7 +615,7 @@ async function runMainPhase(cdp) {
     'Attention Required direct Open Work Plan link opened Work Plan with 3-way felling controls');
   check(alertRankCheck.topTier === 'blocking' && alertRankCheck.tiersInOrder[0] === 'blocking' &&
     alertRankCheck.tiersInOrder.includes('attention') && alertRankCheck.blockingRole === 'alert' &&
-    alertRankCheck.announced.includes('WorkPlanOpen') && alertRankCheck.expandFocusId === 'alerts-expand' &&
+    alertRankCheck.announced === 'Could not skip to review. The Work Plan is still open. Nothing changed.' && alertRankCheck.expandFocusId === 'alerts-expand' &&
     !alertRankCheck.hasOpenModal && alertRankCheck.hasHistoryLink && !postDismissFocusTag.startsWith('BODY'),
     `MLUI-05 Priority-ranked alerts + live caller button + role=alert + focus preserved: order=[${alertRankCheck.tiersInOrder.join(' -> ')}], expandFocus=${alertRankCheck.expandFocusId}, dismissFocus=${postDismissFocusTag}`);
 

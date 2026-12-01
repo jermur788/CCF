@@ -245,18 +245,22 @@ async function runSuite(cdp) {
   await click(cdp, '#history-open');
   await waitFor(cdp, "document.querySelector('[data-history-year=\"0\"]') !== null", 'Year 0 in History index (Off)');
   await click(cdp, '[data-history-year="0"]');
-  await waitFor(cdp, "document.getElementById('history-detail-pane').textContent.includes('Not Recorded in 2D History')",
+  await waitFor(cdp, "document.querySelector('#history-detail-pane [data-history-section=\"not-recorded\"] h3')?.textContent === 'What History does not record'",
     'Year 0 detail loaded while Off');
   const offHistAudit = await evaluate(cdp, `(() => {
     const pane = document.getElementById('history-detail-pane');
     const txt = pane.textContent;
     const hasFinCard = Boolean(pane.querySelector('[data-history-section="financial-ledger"]'));
-    const hasFinNotRecorded = txt.includes('FinancialLedger') && txt.includes('NOT RECORDED');
+    const finRow = Array.from(pane.querySelectorAll('[data-history-section="not-recorded"] li'))
+      .find((li) => li.querySelector('strong')?.textContent === 'Financial records');
+    const hasFinNotRecorded = Boolean(finRow) &&
+      finRow.querySelector('.prov-pill')?.textContent === 'Not recorded' &&
+      finRow.querySelector(':scope > span')?.textContent === 'Financial records are unavailable with Money Off.';
     const hasEuroGlyph = txt.includes('€');
     return { hasFinCard, hasFinNotRecorded, hasEuroGlyph };
   })()`);
   check(!offHistAudit.hasFinCard && offHistAudit.hasFinNotRecorded && !offHistAudit.hasEuroGlyph,
-    `History drawer while Money Off keeps FinancialLedger NOT RECORDED with zero € glyph (${JSON.stringify(offHistAudit)})`);
+    `History drawer while Money Off lists "Financial records" as Not recorded with zero € glyph (${JSON.stringify(offHistAudit)})`);
   await click(cdp, '#history-close');
   await waitFor(cdp, "document.getElementById('history-drawer').hidden", 'History drawer closed');
 
@@ -493,7 +497,7 @@ async function runSuite(cdp) {
     const rows = fin ? fin.querySelectorAll('tbody tr').length : 0;
     return {
       hasTitle: txt.includes('Financial Ledger — Year 0'),
-      hasRecordedPill: txt.includes('RECORDED'),
+      hasRecordedPill: fin?.querySelector('.history-pills .prov-pill')?.textContent === 'Recorded at the time',
       hasFloorEntry: txt.includes('Minimum job floor'),
       hasCashDelta: txt.includes('€'),
       rowCount: rows,
