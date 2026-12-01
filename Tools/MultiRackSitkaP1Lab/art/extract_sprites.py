@@ -10,8 +10,11 @@ The source boards are NOT committed (owner concept art kept outside the repo); t
 crops.json and checked before anything is written. A mismatch stops the run.
 
 Three crop kinds:
-  crown  circular straight-down crown: alpha = max(foliage key, solid interior) inside a soft circular edge, so the dark
-         board background, drop shadow and panel border all become transparent while the crown interior stays dense.
+  crown  circular straight-down crown: alpha = foliage colour key x soft circular rim fade, with NO opaque interior fill.
+         The board is a dark teal (R ~ 0, G ~ B); foliage, branches and canopy shadow are warmer (R above the board, G
+         above B) or brighter. So the board, its drop shadow and the gaps between twigs become transparent everywhere,
+         while dark green foliage, bark and genuine canopy shadow stay. Partly keyed pixels have the board colour
+         removed (un-mixed), so no teal fringe shows on a light ground.
   disc   circular icon container (Work Plan action icons): a soft-edged disc, everything outside it transparent.
   keyed  free-standing sheet marker (ecology / state markers): alpha from the colour distance to the local sheet
          background, limited to the crop box, so no caption text or panel border is included.
@@ -82,17 +85,25 @@ def border_background(image):
     return median(rs), median(gs), median(bs)
 
 
+def crown_key(rgb, bg):
+    """How far a pixel is from the teal board, towards foliage: brighter than the board, or warmer (more red, or green
+    above blue). Board, its drop shadow and dark teal gaps score <= 0; dark green foliage and orange/white bark score high."""
+    r, g, b = rgb
+    brighter = luminance(r, g, b) - luminance(*bg)
+    warmer = max(0.0, r - bg[0]) + max(0.0, (g - b) - (bg[1] - bg[2]))
+    return max(brighter, warmer)
+
+
 def alpha_crown(image, params):
-    """Alpha for a straight-down crown cut out as a circle of radius R = width / 2."""
+    """Alpha for a straight-down crown cut out as a circle of radius R = width / 2 (no opaque interior fill)."""
     w = image.width
     cx = cy = w / 2.0
     radius = w / 2.0
     # The square's corners outside the circle are pure board background (the panel is uniformly dark there).
     bg = ring_background(image, cx, cy, radius * 1.02, radius * 1.42)
-    bg_l = luminance(*bg)
-    key_lo, key_hi = params.get("keyLo", 7.0), params.get("keyHi", 26.0)
-    solid = params.get("solidFraction", 0.70)
-    soft = params.get("solidSoftFraction", 0.93)
+    # Board pixels within colour distance 6 of the board median (its noise) score at most 10 on every board, so keyLo = 10
+    # keeps all of them transparent; dark green foliage such as (17, 34, 16) scores about 30 and stays opaque.
+    key_lo, key_hi = params.get("keyLo", 10.0), params.get("keyHi", 26.0)
     edge = params.get("edgeFraction", 0.955)
     alpha = [0.0] * (w * w)
     p = image.rgba
@@ -102,12 +113,23 @@ def alpha_crown(image, params):
             d = math.hypot(x + 0.5 - cx, y + 0.5 - cy) / radius
             if d >= 1.0:
                 continue
-            lum = luminance(p[i], p[i + 1], p[i + 2])
-            key = smoothstep(key_lo, key_hi, lum - bg_l)
-            interior = 1.0 - smoothstep(solid, soft, d)
-            outer = 1.0 - smoothstep(edge, 1.0, d)
-            alpha[y * w + x] = max(key, interior) * outer
-    return alpha
+            key = smoothstep(key_lo, key_hi, crown_key((p[i], p[i + 1], p[i + 2]), bg))
+            rim = 1.0 - smoothstep(edge, 1.0, d)
+            alpha[y * w + x] = key * rim
+    return alpha, bg
+
+
+def unmix_background(image, alpha, bg, floor):
+    """Remove the board colour from partly keyed pixels: observed = a * foreground + (1 - a) * board."""
+    p = image.rgba
+    for k, a in enumerate(alpha):
+        if a <= 0.0 or a >= 1.0:
+            continue
+        a_eff = max(a, floor)
+        for c in range(3):
+            v = (p[k * 4 + c] - (1.0 - a_eff) * bg[c]) / a_eff
+            p[k * 4 + c] = int(round(min(255.0, max(0.0, v))))
+    return image
 
 
 def alpha_disc(image, params):
@@ -216,7 +238,8 @@ def build(entry, sources):
     kind = entry["kind"]
     params = entry.get("params", {})
     if kind == "crown":
-        alpha = alpha_crown(piece, params)
+        alpha, bg = alpha_crown(piece, params)
+        piece = unmix_background(piece, alpha, bg, params.get("unmixFloor", 0.25))
     elif kind == "disc":
         alpha = alpha_disc(piece, params)
     elif kind == "keyed":

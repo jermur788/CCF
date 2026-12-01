@@ -34,10 +34,15 @@ Standard library only (`pngio.py` is a small PNG reader/writer). The output is d
 - **Crowns** (`kind: crown`): only the three large straight-down specimens in the top row of each board are used (the
   small top-right specimens are too small for 256 px, and the lower board area mixes sizes and partial overlaps). Each
   crop is a square centred on the specimen's foliage bounding box with radius `min(mean half-extent, distance to the
-  panel border - 4 px)`, so the gold panel border is never inside the circle. Alpha = `max(foliage key, solid
-  interior) x soft circular edge`: the foliage key is a smoothstep on luminance above the board background (taken from
-  the square's corners), so the dark board, the drop shadow and the border become transparent while the crown interior
-  stays dense. Sitka spruce and Scots pine use a smaller solid interior (0.58 R) so their star / tufted outline shows.
+  panel border - 4 px)`, so the gold panel border is never inside the circle.
+  **Matte (repair cycle 1, replaces the earlier `max(key, solid interior)` matte):** alpha = `foliage key x soft rim`,
+  with **no opaque interior fill**. The board is a dark teal (R ~ 0, G ~ B, median of the square's corners). The key
+  scores each pixel by `max(luminance above the board, (R above the board) + (G - B above the board's G - B))`, then
+  `smoothstep(10, 26, score)`. Board pixels (colour within distance 6 of the board median) score <= 10 on every board,
+  so the board, its drop shadow and the teal gaps between twigs become fully transparent, also deep inside the crown;
+  dark green foliage, orange/white bark and the shaded side of the canopy score far higher and stay opaque. The rim
+  fade is `1 - smoothstep(0.955 R, R)` only. Partly keyed pixels have the board colour un-mixed
+  (`(observed - (1 - a) x board) / max(a, 0.25)`), so no teal fringe shows on a light ground.
   Premultiplied area-average resampling to 256 x 256; no colour quantisation.
 - **Work Plan action icons** (`kind: disc`): the seven circular containers from the Sheet v2 "Work Plan action icons"
   row, cut as soft-edged discs that stop above each caption pill (no caption text).
@@ -49,29 +54,29 @@ Standard library only (`pngio.py` is a small PNG reader/writer). The output is d
 
 ## Outputs
 
-Crowns: 18 files, 2,467,050 bytes (each <= 146,240 B, 256 x 256). Icons: 17 files, 469,101 bytes.
-Total added image bytes: **2,936,151** (budget 4 MB; per-sprite budget 350 KB).
+Crowns: 18 files, 2,503,051 bytes (each <= 147,217 B, 256 x 256). Icons: 17 files, 469,101 bytes.
+Total added image bytes: **2,972,152** (budget 4 MB; per-sprite budget 350 KB).
 
 | Output | Source file | Source SHA-256 | Crop x,y,w,h (px) | Kind | Size | Bytes | Output SHA-256 |
 |---|---|---|---|---|---|---|---|
-| `crowns/sitka-spruce-1.png` | Sitka.png (Spruce Crown Assets board) | `1ce74faaaba24f176df59b41f3d0252e9cb095bce9bcc0577ea436e086dcfb26` | 39,117,356,356 | crown | 256x256 | 134158 | `756a5a386de04e6a6a798a5e8b40dcf87ff6cad9d37de3188a90dd4a53408432` |
-| `crowns/sitka-spruce-2.png` | Sitka.png (Spruce Crown Assets board) | `1ce74faaaba24f176df59b41f3d0252e9cb095bce9bcc0577ea436e086dcfb26` | 430,118,342,342 | crown | 256x256 | 134792 | `96f495a609d18b7d1cc5bc98bc65618780ce23cd93ef3fcc4e4eb97caa5a62b2` |
-| `crowns/sitka-spruce-3.png` | Sitka.png (Spruce Crown Assets board) | `1ce74faaaba24f176df59b41f3d0252e9cb095bce9bcc0577ea436e086dcfb26` | 796,151,290,290 | crown | 256x256 | 122159 | `93a53f8c23715f432236da65337c238a38d4be8cb09f10afc5ccfd3065edb208` |
-| `crowns/beech-1.png` | Beech Crown Assets board | `bd1cfcd6d2e9f167951e78cf33aafebf292ef18e3e277e9658c1f24c322937e2` | 38,114,328,328 | crown | 256x256 | 139146 | `7a50259b847c9ae9f70dad72f413a5b298f65f85c0511b8995ffcc5a919d02a0` |
-| `crowns/beech-2.png` | Beech Crown Assets board | `bd1cfcd6d2e9f167951e78cf33aafebf292ef18e3e277e9658c1f24c322937e2` | 415,114,338,338 | crown | 256x256 | 142337 | `6df4b0d93d2b0dc15728825cf7564021df9d05165cc299c7121322e83d3fff1e` |
-| `crowns/beech-3.png` | Beech Crown Assets board | `bd1cfcd6d2e9f167951e78cf33aafebf292ef18e3e277e9658c1f24c322937e2` | 788,141,286,286 | crown | 256x256 | 133240 | `8dcc5ec781b274bdb6a6a3eaf78d22934a519885c1d9fc6ea859bb4682d76fcf` |
-| `crowns/sessile-oak-1.png` | Oak Crown Assets board | `edc4237f1748c2a981b3772d8fbf42e3d4a67d8382acc162d56508138a39e787` | 37,124,338,338 | crown | 256x256 | 136452 | `1bc46a710ef074873093a7f188afc7fdff87e5db5751870eb8fc1493ba6b1ec0` |
-| `crowns/sessile-oak-2.png` | Oak Crown Assets board | `edc4237f1748c2a981b3772d8fbf42e3d4a67d8382acc162d56508138a39e787` | 403,118,344,344 | crown | 256x256 | 136232 | `c3caa41741dd2e46fa69686f666d676c1f3ec7180fc632a1632833dc2bbb1761` |
-| `crowns/sessile-oak-3.png` | Oak Crown Assets board | `edc4237f1748c2a981b3772d8fbf42e3d4a67d8382acc162d56508138a39e787` | 773,139,306,306 | crown | 256x256 | 134675 | `a039e5be8e6913acb192817918b3e05fcfc02b602810b804d212a0df2e6eb238` |
-| `crowns/scots-pine-1.png` | Scots Pine Crown Assets board | `4e7ef29ba019fe8b8ba9c210f788972d35e34295e93cfc0d4b5f4768de9cd877` | 36,122,316,316 | crown | 256x256 | 143167 | `766d330a162802d62e2900dfd565c768abae4cde29472cfc81f568de9cc49fc9` |
-| `crowns/scots-pine-2.png` | Scots Pine Crown Assets board | `4e7ef29ba019fe8b8ba9c210f788972d35e34295e93cfc0d4b5f4768de9cd877` | 396,112,332,332 | crown | 256x256 | 144909 | `499234e4a56ed341b9738ff6a87a1bb02296018a2e6c04ae124d0d2ee55c53b1` |
-| `crowns/scots-pine-3.png` | Scots Pine Crown Assets board | `4e7ef29ba019fe8b8ba9c210f788972d35e34295e93cfc0d4b5f4768de9cd877` | 761,132,304,304 | crown | 256x256 | 132160 | `c572e191b101d649f817fd0c832150a830a4896b4d395a43cc80ea914a3db857` |
-| `crowns/downy-birch-1.png` | Downy Birch Crown Assets board | `44ca450a1302f41adc23b2f1c0eb16de5da970ad4a4157e200359fe295558fa8` | 32,118,336,336 | crown | 256x256 | 141456 | `4e92f48e7efa246ee8e0c5e2fec6cbf5b6ce81ab91a2086a7482cfa80c1d2610` |
-| `crowns/downy-birch-2.png` | Downy Birch Crown Assets board | `44ca450a1302f41adc23b2f1c0eb16de5da970ad4a4157e200359fe295558fa8` | 407,113,340,340 | crown | 256x256 | 146240 | `9d90245aabcd87a3d2cedc786181db68c66d8fb7e278043ce563c7040620409d` |
-| `crowns/downy-birch-3.png` | Downy Birch Crown Assets board | `44ca450a1302f41adc23b2f1c0eb16de5da970ad4a4157e200359fe295558fa8` | 770,133,300,300 | crown | 256x256 | 135314 | `5dcccaa2bd4fa4852034cffebae566bb01add7b06057932dec417d3602a7f558` |
-| `crowns/common-alder-1.png` | Common Alder Crown Assets board | `74764fb0bd82ae91833030882768cd4acb209af88025521dbad79e295c35afef` | 35,119,330,330 | crown | 256x256 | 135303 | `b3b3a6156102c81724032f74e94f988373ff5aaf52aa57a71e0c88a99f15220c` |
-| `crowns/common-alder-2.png` | Common Alder Crown Assets board | `74764fb0bd82ae91833030882768cd4acb209af88025521dbad79e295c35afef` | 397,113,342,342 | crown | 256x256 | 140599 | `4ffed5e216d45699f8989e05fb82b0ae36de1c0a11ec1fb3f50d864d12e89810` |
-| `crowns/common-alder-3.png` | Common Alder Crown Assets board | `74764fb0bd82ae91833030882768cd4acb209af88025521dbad79e295c35afef` | 763,130,306,306 | crown | 256x256 | 134711 | `0211c5bba728fafaee801ba1be6ec57405aae4401cb2b4cad80eef8ed40fad84` |
+| `crowns/sitka-spruce-1.png` | Sitka.png (Spruce Crown Assets board) | `1ce74faaaba24f176df59b41f3d0252e9cb095bce9bcc0577ea436e086dcfb26` | 39,117,356,356 | crown | 256x256 | 136200 | `e5b2bfe33b4b3761507de9062d6080f949c9987970d2693c4abddd381cd38f16` |
+| `crowns/sitka-spruce-2.png` | Sitka.png (Spruce Crown Assets board) | `1ce74faaaba24f176df59b41f3d0252e9cb095bce9bcc0577ea436e086dcfb26` | 430,118,342,342 | crown | 256x256 | 136971 | `3c8b241ab0c2e07a58de88bb60f3aa8ff6ec811ff2d5c5011a1b0926bfecf31f` |
+| `crowns/sitka-spruce-3.png` | Sitka.png (Spruce Crown Assets board) | `1ce74faaaba24f176df59b41f3d0252e9cb095bce9bcc0577ea436e086dcfb26` | 796,151,290,290 | crown | 256x256 | 117937 | `2435ff54494d63301f13c53bff9ff03c2d7c7db202777a02cf52f0adefe83bd3` |
+| `crowns/beech-1.png` | Beech Crown Assets board | `bd1cfcd6d2e9f167951e78cf33aafebf292ef18e3e277e9658c1f24c322937e2` | 38,114,328,328 | crown | 256x256 | 143617 | `7cd5df5bb7a58bba5ef44fe1811f864a667afbba87fcf060970ccc7bc4564e65` |
+| `crowns/beech-2.png` | Beech Crown Assets board | `bd1cfcd6d2e9f167951e78cf33aafebf292ef18e3e277e9658c1f24c322937e2` | 415,114,338,338 | crown | 256x256 | 146768 | `dda69b3bb6df945b9609d52abba58cf0ce9dc3de8177b4a214f262c02e7fac70` |
+| `crowns/beech-3.png` | Beech Crown Assets board | `bd1cfcd6d2e9f167951e78cf33aafebf292ef18e3e277e9658c1f24c322937e2` | 788,141,286,286 | crown | 256x256 | 137058 | `a64f216a2926f0c0fd5f0db1795ba0451a162560aaa12248dc06a03a345a5cc1` |
+| `crowns/sessile-oak-1.png` | Oak Crown Assets board | `edc4237f1748c2a981b3772d8fbf42e3d4a67d8382acc162d56508138a39e787` | 37,124,338,338 | crown | 256x256 | 140503 | `88c5c480e7307cda9fbfad43efa5c099e21178637b6dffd0cb71ebdb9ebca301` |
+| `crowns/sessile-oak-2.png` | Oak Crown Assets board | `edc4237f1748c2a981b3772d8fbf42e3d4a67d8382acc162d56508138a39e787` | 403,118,344,344 | crown | 256x256 | 138979 | `f0b820e2de2da6b56080d7e4416531ea6fb9f4f0d42b16abfce325c61d713d3d` |
+| `crowns/sessile-oak-3.png` | Oak Crown Assets board | `edc4237f1748c2a981b3772d8fbf42e3d4a67d8382acc162d56508138a39e787` | 773,139,306,306 | crown | 256x256 | 137588 | `def33f6c514d5f627f4e7292ec7335cc6269c0a8b6b131845fc1af0ef832f95c` |
+| `crowns/scots-pine-1.png` | Scots Pine Crown Assets board | `4e7ef29ba019fe8b8ba9c210f788972d35e34295e93cfc0d4b5f4768de9cd877` | 36,122,316,316 | crown | 256x256 | 145139 | `cd2fb1bf52d35e456bae160252fad29781f055542878a8ef83a88984d984e836` |
+| `crowns/scots-pine-2.png` | Scots Pine Crown Assets board | `4e7ef29ba019fe8b8ba9c210f788972d35e34295e93cfc0d4b5f4768de9cd877` | 396,112,332,332 | crown | 256x256 | 145914 | `1ee6e7e9683d5ffebe13a4e855a785afd4037bbf3d0b521170d264a571fbdecf` |
+| `crowns/scots-pine-3.png` | Scots Pine Crown Assets board | `4e7ef29ba019fe8b8ba9c210f788972d35e34295e93cfc0d4b5f4768de9cd877` | 761,132,304,304 | crown | 256x256 | 128830 | `6bbe0b227c6f90e3d817fe51bff9f63270e6ea5cb750c71f1c648394cdd77123` |
+| `crowns/downy-birch-1.png` | Downy Birch Crown Assets board | `44ca450a1302f41adc23b2f1c0eb16de5da970ad4a4157e200359fe295558fa8` | 32,118,336,336 | crown | 256x256 | 140191 | `43a535d0a1da19c9020115a424d8e70e833351bbde37d804760ce792f0d59b4b` |
+| `crowns/downy-birch-2.png` | Downy Birch Crown Assets board | `44ca450a1302f41adc23b2f1c0eb16de5da970ad4a4157e200359fe295558fa8` | 407,113,340,340 | crown | 256x256 | 147217 | `f0205d6b35cd74e89b2ac84fab6599c8c3f7d1da75ed03401feae7712c245dc4` |
+| `crowns/downy-birch-3.png` | Downy Birch Crown Assets board | `44ca450a1302f41adc23b2f1c0eb16de5da970ad4a4157e200359fe295558fa8` | 770,133,300,300 | crown | 256x256 | 132696 | `5b656e4aea20d0e00ff584de9dffebe0ddfa95cadaff6ef5410af478536bb1e9` |
+| `crowns/common-alder-1.png` | Common Alder Crown Assets board | `74764fb0bd82ae91833030882768cd4acb209af88025521dbad79e295c35afef` | 35,119,330,330 | crown | 256x256 | 141088 | `85356ee36c5e64a8e2cd7613b07da7d5566eafb9b268c416f987201f9d1dc450` |
+| `crowns/common-alder-2.png` | Common Alder Crown Assets board | `74764fb0bd82ae91833030882768cd4acb209af88025521dbad79e295c35afef` | 397,113,342,342 | crown | 256x256 | 146183 | `e4174c4cc8dbeec0563ae05231e618c7304b5ca518525fc71652fd2bf36f6a10` |
+| `crowns/common-alder-3.png` | Common Alder Crown Assets board | `74764fb0bd82ae91833030882768cd4acb209af88025521dbad79e295c35afef` | 763,130,306,306 | crown | 256x256 | 140172 | `bbdbcaabe888b7b5de0bbe1afc9294ac9d5932d092d45b5ae19b2deff2be73e6` |
 | `icons/action-fell.png` | Standard SVG Asset Sheet v2.png | `35a44df40c88abeac58fe7d40469dbad2ddbcfbc017e404cd0872d4c34c0227f` | 47,490,146,146 | disc | 128x128 | 29014 | `d182adfd613ae0f8c493891e49d592e476ba10a76b46da9d2c3b6b13964c975c` |
 | `icons/action-prune.png` | Standard SVG Asset Sheet v2.png | `35a44df40c88abeac58fe7d40469dbad2ddbcfbc017e404cd0872d4c34c0227f` | 214,492,146,146 | disc | 128x128 | 26400 | `9c4513c38345a244555cbd40e76493a7ba08b6d332ff4a77d3e55dce5e6008e3` |
 | `icons/action-clear.png` | Standard SVG Asset Sheet v2.png | `35a44df40c88abeac58fe7d40469dbad2ddbcfbc017e404cd0872d4c34c0227f` | 386,491,146,146 | disc | 128x128 | 35015 | `439204b0a2ee56b889da83a29a0bed978c2f147080e9643d6f12ddb49c43f042` |
@@ -90,4 +95,4 @@ Total added image bytes: **2,936,151** (budget 4 MB; per-sprite budget 350 KB).
 | `icons/crop-tree.png` | Standard SVG Asset Sheet v2.png | `35a44df40c88abeac58fe7d40469dbad2ddbcfbc017e404cd0872d4c34c0227f` | 238,759,144,129 | keyed | 144x129 | 44598 | `baaec6b3a864494cf6fe5e65b13f9c6833841826123ab1b441c2f27dfc7b3374` |
 | `icons/deadwood.png` | Standard SVG Asset Sheet v2.png | `35a44df40c88abeac58fe7d40469dbad2ddbcfbc017e404cd0872d4c34c0227f` | 1050,738,164,140 | keyed | 164x140 | 43435 | `6378dd85020aecf6ba460feff4c6affcb9ace6bbe74fb88525bdff0d43e7403a` |
 
-Total: 2936151 bytes in 35 files.
+Total: 2972152 bytes in 35 files.
