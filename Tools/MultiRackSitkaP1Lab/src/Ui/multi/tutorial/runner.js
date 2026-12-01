@@ -3,8 +3,8 @@
 // step's read-only check, records one-way progress and draws the tutorial chrome. It contains no lesson prose and no lesson
 // ids, never sends a forestry command, never switches panes on its own (only "Show me how" or an explicit click does) and
 // never does forestry arithmetic: it only formats engine numbers for display.
-import { CHECKS, LATCHED_CHECK_IDS, captureBaseline, checkIdsOf, evaluateCheck, isCheckable, reviewTargetOf } from './checks.js';
-import { CHROME, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu } from './curriculum.js';
+import { CHECKS, LATCHED_CHECK_IDS, captureBaseline, checkIdsOf, evaluateCheck, isCheckable, progressFigures, reviewTargetOf } from './checks.js';
+import { CHROME, INTRO_PAGES, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { el, explainTrigger, fixed } from '../dom.js';
 import { createStarterWoodland } from '../dialogs/woodland.js';
@@ -21,6 +21,7 @@ const ui = {
   news: false,
   renderKey: null,
   promptKey: null,
+  introPage: 0, // 0-based page of the opening introduction (in memory only; never saved)
 };
 
 // ---- small helpers -------------------------------------------------------------------------------------------------
@@ -76,6 +77,26 @@ function queueRender() {
 function setFlagAttribute(node, name, on) {
   if (on) node.setAttribute(name, '');
   else node.removeAttribute(name);
+}
+
+// The baseline a step's check reads. A step with baselineFrom (execute1) reads the earlier step's baseline, so work the
+// player already approved and executed during that earlier step counts. It falls back to the step's own baseline when the
+// earlier one is missing or belongs to another session (new woodland, Load).
+function checkBaselineOf(entry, step, sessionId) {
+  const earlier = step.baselineFrom ? entry.baselines[step.baselineFrom] : null;
+  if (earlier && typeof earlier === 'object' && earlier.sessionId === sessionId) return earlier;
+  return entry.baselines[step.id];
+}
+
+// Records latched checks (LATCHED_CHECK_IDS) that are true now. Returns true when something new was recorded.
+function latchSeen(baseline, ids, snapshot) {
+  let changed = false;
+  for (const id of ids) {
+    if (!LATCHED_CHECK_IDS.includes(id)) continue;
+    if (!baseline.seen || typeof baseline.seen !== 'object') baseline.seen = {};
+    if (baseline.seen[id] !== true && evaluateCheck({ id }, snapshot, null)) { baseline.seen[id] = true; changed = true; }
+  }
+  return changed;
 }
 
 // ---- lesson control ------------------------------------------------------------------------------------------------
@@ -259,8 +280,9 @@ function renderThenNow(lesson, entry) {
       el('th', { scope: 'col' }, CHROME.thenCol), el('th', { scope: 'col' }, CHROME.nowCol))),
     el('tbody', null, ...rows.map(([name, a, b]) => el('tr', null, el('th', { scope: 'row' }, name),
       el('td', { 'data-then': name }, a), el('td', { 'data-now': name }, b)))));
-  const caution = view.sessionId !== snap.identity.sessionId ? el('p', { class: 'small-note' }, CHROME.thenNowCaution) : null;
-  box.replaceChildren(heading, table, caution);
+  // replaceChildren() would print a null argument as the text "null", so the caution is only passed when shown.
+  if (view.sessionId !== snap.identity.sessionId) box.replaceChildren(heading, table, el('p', { class: 'small-note' }, CHROME.thenNowCaution));
+  else box.replaceChildren(heading, table);
 }
 
 // ---- the Learn pane and chrome -------------------------------------------------------------------------------------
@@ -272,6 +294,26 @@ function stepStatus(lesson, step, snapshot) {
   if (usesStarter && !CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter || null })) return 'starter';
   if (!isCheckable(spec) || !snapshot.view || !snapshot.view.woodlandSummary) return 'uncheckable';
   return 'waiting';
+}
+
+// Live, non-blocking progress lines inside the step card. Every figure comes from progressFigures() (engine data only).
+function renderProgress(step, snapshot, baseline) {
+  const figures = progressFigures(step.progress.kind, snapshot, baseline, step.progress.params || null);
+  if (!figures) return null;
+  const line = (key, text, value, target) => el('li', { 'data-progress-key': key, 'data-value': String(value),
+    'data-target': target === undefined ? '' : String(target) }, text);
+  let items;
+  let note = null;
+  if (step.progress.kind === 'cropRelease') {
+    items = [line('crops', CHROME.progressCrops(figures.crops, figures.cropTarget), figures.crops, figures.cropTarget),
+      line('fells', CHROME.progressFells(figures.fells, figures.fellTarget), figures.fells, figures.fellTarget)];
+    note = CHROME.progressReleaseNote;
+  } else {
+    items = [line('waiting', CHROME.progressWaiting(figures.waiting), figures.waiting),
+      line('executed', CHROME.progressExecuted(figures.executed), figures.executed ? 1 : 0)];
+  }
+  return el('div', { class: 'small-note', 'data-tutorial-progress': step.progress.kind, 'aria-live': 'polite' },
+    el('ul', null, ...items), note ? el('p', { class: 'small-note' }, note) : null);
 }
 
 function renderStepCard(lesson, entry, step, snapshot) {
@@ -313,6 +355,10 @@ function renderStepCard(lesson, entry, step, snapshot) {
       const status = stepStatus(lesson, step, snapshot);
       const text = status === 'starter' ? CHROME.starterNeeded : status === 'uncheckable' ? CHROME.cannotCheck : CHROME.waiting;
       card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': status, role: 'status' }, text));
+      if (status === 'waiting' && step.progress) {
+        const progressBox = renderProgress(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
+        if (progressBox) card.append(progressBox);
+      }
       if (status === 'starter' && lesson.starter) {
         const create = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-create-starter',
           'data-focus-key': 'tutorial-create-starter' }, CHROME.createStarter);
@@ -344,6 +390,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
 function renderMenu() {
   renderCurriculumMenu(byId('learn-menu'), progress, ui.resetAsked, {
     onStart: startLesson,
+    onOpenIntro: openIntro,
     onAskReset: () => { ui.resetAsked = true; ui.renderKey = null; queueRender(); },
     onCancelReset: () => { ui.resetAsked = false; ui.renderKey = null; queueRender(); },
     onConfirmReset: () => {
@@ -405,15 +452,70 @@ function sameHalo(a, b) {
 
 export function initTutorial() {
   progress = load();
-  byId('tutorial-opening-title').textContent = CHROME.openingTitle;
-  byId('tutorial-opening-note').textContent = CHROME.openingNote;
-  const actions = byId('tutorial-opening-actions');
-  actions.replaceChildren(...OPENING_CHOICES.map((choice) => {
+  // The introduction body sits between the dialog's existing title and actions; multi.html itself is unchanged.
+  const dialog = byId('tutorial-opening');
+  if (!byId('tutorial-intro-body')) dialog.insertBefore(el('div', { id: 'tutorial-intro-body' }), byId('tutorial-opening-actions'));
+  renderIntroPage();
+  byId('learn-storage-note').textContent = CHROME.storageNote;
+  // Choosing Learn before the player has picked how to start (for example after closing the introduction with Escape)
+  // shows the introduction again. Once a choice is recorded, Learn only opens the Learn pane; the menu entry reopens it.
+  for (const trigger of document.querySelectorAll('#learn-open, [data-pane-button="learn"]')) {
+    trigger.addEventListener('click', () => { if (progress && progress.opening === null) openIntro(); });
+  }
+}
+
+// ---- three-page opening introduction -----------------------------------------------------------------------------------
+
+function introButton(id, className, text, onClick) {
+  const button = el('button', { type: 'button', class: className, id }, text);
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+function goToIntroPage(index) {
+  ui.introPage = Math.max(0, Math.min(INTRO_PAGES.length - 1, index));
+  renderIntroPage();
+  focusIntro();
+}
+
+function renderIntroPage() {
+  const index = ui.introPage;
+  const page = INTRO_PAGES[index];
+  const last = index === INTRO_PAGES.length - 1;
+  byId('tutorial-opening-title').textContent = page.title;
+  const list = el(page.ordered ? 'ol' : 'ul', null, ...page.points.map((point) => el('li', null, point)));
+  byId('tutorial-intro-body').replaceChildren(
+    el('p', { class: 'eyebrow', id: 'tutorial-intro-page', 'data-intro-page': String(index + 1) }, CHROME.introPageOf(index + 1, INTRO_PAGES.length)),
+    el('p', null, page.lead),
+    el('p', null, el('strong', null, page.listHeading)),
+    list,
+    el('p', { class: last ? null : 'small-note' }, last ? el('strong', null, CHROME.openingTitle) : page.footer));
+  const nav = el('p', { class: 'actions' });
+  if (index > 0) nav.append(introButton('tutorial-intro-back', 'secondary', CHROME.introBack, () => goToIntroPage(index - 1)));
+  if (!last) nav.append(introButton('tutorial-intro-next', 'primary', CHROME.introNext, () => goToIntroPage(index + 1)));
+  const choices = last ? OPENING_CHOICES.map((choice) => {
     const button = el('button', { type: 'button', class: 'secondary tutorial-opening-choice', 'data-tutorial-opening': choice.key }, choice.label);
     button.addEventListener('click', () => onOpeningChoice(choice));
     return button;
-  }));
-  byId('learn-storage-note').textContent = CHROME.storageNote;
+  }) : [];
+  byId('tutorial-opening-actions').replaceChildren(...choices, nav);
+  byId('tutorial-opening-note').textContent = last ? CHROME.openingNote : CHROME.introNote;
+}
+
+function focusIntro() {
+  const dialog = byId('tutorial-opening');
+  const target = dialog.querySelector('#tutorial-intro-next') || dialog.querySelector('[data-tutorial-opening]');
+  if (target) target.focus();
+}
+
+// Opens the introduction at page 1 (the Learn menu entry, or Learn before any choice). Never over another dialog.
+function openIntro() {
+  const dialog = byId('tutorial-opening');
+  if (dialog.open || document.querySelector('dialog[open]') || state.inspection) return;
+  ui.introPage = 0;
+  renderIntroPage();
+  dialog.showModal();
+  focusIntro();
 }
 
 function onOpeningChoice(choice) {
@@ -424,7 +526,9 @@ function onOpeningChoice(choice) {
   if (choice.lessonId) startLesson(choice.lessonId);
   if (choice.createStarter) {
     const lesson = lessonById(choice.lessonId);
-    if (lesson && lesson.starter) createStarterWoodland(lesson.starter);
+    // Reopened from Learn while already in the starter woodland: keep it rather than replacing the player's work.
+    const alreadyStarter = state.view && lesson && CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter || null });
+    if (lesson && lesson.starter && !alreadyStarter) createStarterWoodland(lesson.starter);
   }
 }
 
@@ -434,9 +538,12 @@ function maybeOpenOpening() {
   ui.openingShown = true;
   const dialog = byId('tutorial-opening');
   window.setTimeout(() => {
-    if (!dialog.open && !document.querySelector('dialog[open]')) dialog.showModal();
-    const first = dialog.querySelector('[data-tutorial-opening]');
-    if (first) first.focus();
+    if (!dialog.open && !document.querySelector('dialog[open]')) {
+      ui.introPage = 0;
+      renderIntroPage();
+      dialog.showModal();
+    }
+    focusIntro();
   }, 0);
 }
 
@@ -465,16 +572,18 @@ export function tutorialAfterRender(st) {
       if (target !== null) { baseline.reviewTargetYear = target; dirty = true; }
     }
     const spec = bindCheck(step.check, lesson);
-    for (const id of checkIdsOf(spec)) {
-      if (!LATCHED_CHECK_IDS.includes(id)) continue;
-      if (!baseline.seen || typeof baseline.seen !== 'object') baseline.seen = {};
-      if (baseline.seen[id] !== true && evaluateCheck({ id }, snapshot, null)) { baseline.seen[id] = true; dirty = true; }
-    }
+    const checkBase = checkBaselineOf(entry, step, st.view.sessionId);
+    if (latchSeen(checkBase, checkIdsOf(spec), snapshot)) dirty = true;
+    // Latch now, for a later step that carries this step's baseline (wave1 → execute1), what it will need to have seen.
+    const inherited = lesson.steps.filter((later) => later.baselineFrom === step.id).flatMap((later) => checkIdsOf(later.check));
+    if (latchSeen(baseline, inherited, snapshot)) dirty = true;
     if (captureThenIfNeeded(st, lesson, entry, step, snapshot)) dirty = true;
-    if (step.kind === 'action' && evaluateCheck(spec, snapshot, baseline)) {
+    if (step.kind === 'action' && evaluateCheck(spec, snapshot, checkBase)) {
       completeStep(lesson, entry, step, snapshot);
       step = currentStep(lesson, entry);
       dirty = true;
+      // Evaluate the new step against this same engine state on the next frame (its work may already be done).
+      queueRender();
     }
   }
   if (dirty) persist();

@@ -3,6 +3,9 @@
 // change the spec first. The 10–12 m spacing, 6–8 per rack, three waves and 4–5-year reviews are owner-provided teaching
 // guidance, not engine rules (spec A-05). Checks bind only to engine facts (Appendix A.1).
 const STARTER_CHECK = Object.freeze({ id: 'woodlandIsStarter' });
+// Wave 1 targets: the step's "4–6 Crop Trees" lower bound, and at least one chosen removal per Crop Tree (the note asks for
+// "1–2 main competitors around each"). A tutorial calibration taken from the owner's copy, not an engine rule.
+const WAVE1_TARGETS = Object.freeze({ minCrop: 4, minFells: 4 });
 
 export const LESSON = Object.freeze({
   lessonId: '01-reading-releasing',
@@ -85,7 +88,9 @@ export const LESSON = Object.freeze({
       note: 'One tree is just a start. Use the border ruler and 10 m spacing ring to pick your first wave of 4 to 6 well-spaced Crop Trees across Rack 1 and Rack 2, adding 1–2 main competitors around each to your Work Plan.',
       how: 'Repeat across both racks: mark a Crop Tree roughly 10–12 m from existing ones, check its top competitors, and add chosen removals to the Work Plan.',
       why: 'Releasing a first wave across both racks opens the canopy evenly and creates enough timber volume to justify a contractor visit, without over-thinning on the first pass.',
-      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'cropTreeCountAtLeast', params: Object.freeze({ min: 4 }) })]) }),
+      // Flow fix (MULTI-2D-TUTORIAL-INTRO-FLOW-FIX-20261201): marks AND releases, in any order, one or several plans.
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'cropTreesMarkedAndReleased', params: WAVE1_TARGETS })]) }),
+      progress: Object.freeze({ kind: 'cropRelease', params: WAVE1_TARGETS }),
       spotlight: 'focal-crop',
       showMe: Object.freeze({ pane: 'tree' }),
       ringWhileSelecting: true,
@@ -97,7 +102,12 @@ export const LESSON = Object.freeze({
       note: 'Open your Work Plan to check the listed trees, contractor quote, and timber value. When it looks right, approve and carry out Thinning 1.',
       how: 'Open Work Plan, review the quote, click Approve, then click Execute and confirm. Watch Average DBH and Basal Area update in the top bar.',
       why: 'Keeping planning, approval, and execution separate lets you check both the weight of the cut and the real harvesting cost before any tree comes down.',
-      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'quoteShown' }), Object.freeze({ id: 'fellExecutedSinceBaseline' })]) }),
+      // Flow fix: releases already approved and executed during wave1 count (baseline and quote latch carried from wave1),
+      // and the step waits until no chosen Fell is left unexecuted in the plan.
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'quoteShown' }), Object.freeze({ id: 'fellExecutedSinceBaseline' }),
+        Object.freeze({ id: 'workPlanEmpty' })]) }),
+      baselineFrom: 'wave1',
+      progress: Object.freeze({ kind: 'planExecution' }),
       spotlight: 'workplan',
       showMe: Object.freeze({ pane: 'plan' }),
       explainId: 'work-plan-gate',
