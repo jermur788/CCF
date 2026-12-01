@@ -1245,6 +1245,8 @@ button.nav-btn:disabled { border-style: solid; border-color: rgba(145, 198, 250,
 .workspace[data-blank-start] .side:not([data-pane="learn"]) .pane { display: none !important; }
 /* The right-hand column appears only for Learn or a running lesson (its step card and starter button). */
 .workspace.fullscreen[data-blank-start] .side:not([data-pane="learn"]):not(:has(.tutorial-dock[data-tutorial-active="true"])) { display: none; }
+/* The collapse toggle stays usable whenever that column can show, so Learn can be folded away back to the empty canvas. */
+.workspace[data-blank-start]:is(:has(.side[data-pane="learn"]), :has(.tutorial-dock[data-tutorial-active="true"])) .inspector-toggle { display: grid !important; }
 
 /* R2: the running lesson's step card is pinned above the swapped panes in the inspector column. It scrolls on its own and
    never covers the map or the Tree / Work Plan controls below it. Shown while a lesson runs, and always on the Learn pane. */

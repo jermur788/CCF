@@ -7,7 +7,7 @@ import { setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApprov
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
-import { onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openWoodlandDialog } from './dialogs/woodland.js';
+import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openWoodlandDialog } from './dialogs/woodland.js';
 import { closeExplain, el, fill, fixed, initExplainPopover, isExplainOpen, label, pair, plural } from './dom.js';
 import { MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, assertMapRenderer, createMapFrame, createMapSelection, elevationOf } from './map/contract.js';
 import { renderMinimap } from './map/minimap.js';
@@ -540,6 +540,17 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
     renderAll();
   }
 
+  // Starting a lesson from Learn while nothing is drawn yet: a lesson with its own starter woodland creates that starter at
+  // once, exactly as the opening dialog's "Guide me…" choice does (the runner's createStarterWoodland, same New Woodland
+  // path), so its first read-only steps ("check the stand numbers", "inspect a tree") have a woodland to read. Without
+  // this the runner only offers its "Create the starter woodland" button on the first action step, two steps later.
+  // Once a woodland is open the tutorial keeps its own behaviour (it offers the starter when its check needs one).
+  function startLessonWoodland(lessonId) {
+    const lesson = lessonId ? lessonById(lessonId) : null;
+    if (lesson && lesson.starter && !state.woodlandChosen) createStarterWoodland(lesson.starter);
+    else revealForLesson(lessonId);
+  }
+
   // ---- Screen polish R2: the running tutorial step stays visible -------------------------------------------------------
   // tutorial/runner.js renders the step card into #learn-step, which now sits in #tutorial-dock above the swapped panes.
   // This only marks whether a lesson is running (CSS shows the dock then) and expands a collapsed inspector each time a
@@ -559,11 +570,13 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
   }
 
   // ---- Screen polish R3.1: no stray "null" text --------------------------------------------------------------------------
-  // Two renderers outside this lane's files pass a child that can be null to replaceChildren(), which the DOM turns into a
-  // literal "null" text node: the tutorial Then vs. Now box (no caution line, tutorial/runner.js) and the New Woodland
-  // preview (no site label, dialogs/woodland.js). Until those are fixed at source, a text node that is exactly "null" is
-  // removed from these containers as soon as it is added (observer callbacks run before the next paint).
-  const NULL_TEXT_CONTAINERS = ['learn-step', 'learn-then-now', 'woodland-preview'];
+  // Renderers outside this lane's files pass a child that can be null to replaceChildren(), which the DOM turns into a
+  // literal "null" text node: the tutorial Then vs. Now box (no caution line, tutorial/runner.js), the New Woodland
+  // preview (no site label, dialogs/woodland.js) and the survey-inspection tree card (no local-origin note,
+  // dialogs/woodland-inspection.js). Until those are fixed at source, a text node that is exactly "null" is removed from
+  // these containers as soon as it is added (observer callbacks run before the next paint). The windthrow salvage box is
+  // fixed at source (panels/inspector.js) and is watched as well, as a safety net.
+  const NULL_TEXT_CONTAINERS = ['learn-step', 'learn-then-now', 'woodland-preview', 'inspection-tree', 'salvage-inspector'];
   function removeNullText(node) {
     for (const child of [...node.childNodes]) {
       if (child.nodeType === Node.TEXT_NODE && child.nodeValue === 'null') child.remove();
@@ -1480,7 +1493,7 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
     // CCF-2D-FULLSCREEN: floating action row, inspector toggle, details dialog, alert badge and hover tag.
     byId('learn-open').addEventListener('click', () => { showPane('learn'); byId('learn-heading').focus(); });
     // Screen polish R1: the tutorial runner handles these clicks first; a lesson without a starter woodland then reveals
-    // the open woodland.
+    // the open woodland. (The opening dialog's "Guide me…" choice creates its starter in the runner itself.)
     byId('tutorial-opening-actions').addEventListener('click', (event) => {
       const button = event.target.closest('[data-tutorial-opening]');
       const choice = button ? OPENING_CHOICES.find((c) => c.key === button.getAttribute('data-tutorial-opening')) : null;
@@ -1488,7 +1501,7 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
     });
     byId('learn-menu').addEventListener('click', (event) => {
       const button = event.target.closest('[data-tutorial-start]');
-      if (button) revealForLesson(button.getAttribute('data-tutorial-start'));
+      if (button) startLessonWoodland(button.getAttribute('data-tutorial-start'));
     });
     byId('inspector-toggle').addEventListener('click', () => setInspectorCollapsed(!state.inspectorCollapsed));
     byId('details-open').addEventListener('click', () => openDialog(byId('details-dialog'), byId('details-close')));

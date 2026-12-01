@@ -181,9 +181,10 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
           el('option', { value: '2' }, 'Keep for use'));
         select.value = selection;
         select.disabled = state.busy || Boolean(state.view.approved) || !state.economyEnabled;
-        salvagePanel.replaceChildren(el('label', { for: 'inspect-salvage-choice' }, 'Windthrow salvage'), select,
-          !state.economyEnabled ? el('p', { class: 'small-note' }, 'Turn Money on in New Woodland to use the grouped harvest settlement.') :
-            approved ? el('p', { class: 'small-note' }, 'Approved in Work Plan.') : null);
+        // The note is optional; a null child would become a literal "null" text node, so it is only passed when present.
+        const note = !state.economyEnabled ? el('p', { class: 'small-note' }, 'Turn Money on in New Woodland to use the grouped harvest settlement.') :
+          approved ? el('p', { class: 'small-note' }, 'Approved in Work Plan.') : null;
+        salvagePanel.replaceChildren(el('label', { for: 'inspect-salvage-choice' }, 'Windthrow salvage'), select, ...(note ? [note] : []));
         salvagePanel.hidden = false;
       }
     }
