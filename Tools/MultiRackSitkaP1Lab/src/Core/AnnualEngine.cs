@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
 
 [assembly: InternalsVisibleTo("SitkaP1.Core.Tests")]
 
@@ -10,6 +11,10 @@ public sealed record AnnualTree(string TreeId, float XM, float ZM, int AgeYears,
     float DbhCm, float HeightM, float CrownRadiusM, AnnualDeath? Death = null)
 {
     public bool IsLiving => Death is null;
+
+    /// <summary>Read-only ground elevation in metres above flat datum (0.0 on all production flat woodlands).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double ElevationM { get; init; }
 }
 
 public sealed record AnnualState(int EcologicalYear, IReadOnlyList<AnnualTree> Trees);
