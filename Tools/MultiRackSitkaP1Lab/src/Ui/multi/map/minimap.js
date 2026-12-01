@@ -39,7 +39,7 @@ export function renderMinimap(onSelectLane) {
     class: 'minimap-svg',
     viewBox: [minX - pad, -pad, w + 2 * pad, h + 2 * pad].map(n3).join(' '),
     role: 'group',
-    'aria-label': 'Whole woodland mini-map (' + areas.length + ' lanes; showing ' + visibleList.length + '); click or press Enter on a lane to switch',
+    'aria-label': 'Whole woodland mini-map (' + areas.length + ' racks; showing ' + visibleList.length + '); click or press Enter on a rack to switch',
   });
 
   // Open grassland surround outside the woodland perimeter (zero trees outside).
@@ -97,7 +97,10 @@ export function renderMinimap(onSelectLane) {
       }
     }
 
-    const shortLetter = area.areaId.startsWith('MA-') ? area.areaId.slice(3) : area.label;
+    // Forest Maker racks carry the C# display label "Rack N" in engine area order, so the pill shows that number; areas
+    // without a display label keep the previous short form.
+    const shortLetter = area.displayLabel ? String(areas.indexOf(area) + 1)
+      : area.areaId.startsWith('MA-') ? area.areaId.slice(3) : area.label;
     g.append(svg('text', {
       class: 'minimap-label',
       x: n3(cx),
@@ -137,8 +140,8 @@ export function renderMinimap(onSelectLane) {
   }
 
   const head = el('div', { class: 'minimap-head' },
-    el('span', { class: 'minimap-title' }, 'Woodland (' + areas.length + ' lanes)'),
+    el('span', { class: 'minimap-title' }, 'Woodland (' + areas.length + ' racks)'),
     el('span', { class: 'minimap-mode', 'data-minimap-scope': visibleList.join(',') },
-      state.singleLaneMode ? '1 lane precision' : visible.size + ' of ' + areas.length + ' shown'));
+      state.singleLaneMode ? '1 rack shown' : visible.size + ' of ' + areas.length + ' shown'));
   host.replaceChildren(head, mapSvg);
 }

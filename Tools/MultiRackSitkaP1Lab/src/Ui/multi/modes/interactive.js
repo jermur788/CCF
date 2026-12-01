@@ -70,7 +70,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
     if (!['off', 'light', 'undergrowth', 'seedlings'].includes(value)) return;
     state.overlay = value;
     hooks.renderAll();
-    const names = { off: 'Off', light: 'Light Guide (Modelled light · not calibrated PAR)',
+    const names = { off: 'Off', light: 'Light Guide (simulated light)',
       undergrowth: 'Undergrowth (bramble and bracken hatches)',
       seedlings: 'Natural Seedlings (cell-level presence only)' };
     announce('Ground overlay: ' + names[value] + '.');
@@ -204,7 +204,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
 
     summaryBox.replaceChildren(
       el('p', { class: 'ground-level' }, swatch, lightWord(c.lightIndex)),
-      el('p', { class: 'small-note' }, 'Modelled light · not calibrated PAR'),
+      el('p', { class: 'small-note' }, 'Simulated light'),
       el('dl', null,
         el('dt', null, 'Light index'), el('dd', null, lightIndexText(c.lightIndex) + ' (0–1 modelled)'),
         el('dt', null, 'Canopy cover'), el('dd', null, pct(c.geometricCoveredFraction)),
@@ -241,7 +241,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
       pair('Cell centre', 'X ' + fixed(c.centreXM, 2) + ' m east, Z ' + fixed(c.centreZM, 2) + ' m north'),
       pair('Cross-border trees', String(c.crossBorderTrees)),
       pair('Polygon vertices', String((c.polygon || []).length)));
-    byId('cell-caveat').textContent = 'Modelled light · not calibrated PAR. Inspecting changes nothing; ClearUndergrowth commits only on Execute.';
+    byId('cell-caveat').textContent = 'Simulated light. Inspecting changes nothing; ClearUndergrowth commits only on Execute.';
   }
 
   export function renderPlantDrawer() {

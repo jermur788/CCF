@@ -322,7 +322,7 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
     byId('economy-toggle-title').textContent = targetEnabled ? 'Turn Money On (fresh Year-0 session)' : 'Turn Money Off (fresh Year-0 session)';
     byId('economy-toggle-text').textContent = targetEnabled
       ? 'Money is a launch-time opt-in. Starting with Money On opens a fresh Year-0 session of this stand with the engine\'s opening cash balance and annual landowner hour allowance.'
-      : 'Turning Money Off opens a fresh Year-0 session of this stand with Economy disabled (financial history reads NOT RECORDED and Save v2 slots are available).';
+      : 'Turning Money Off opens a fresh Year-0 session of this stand with Economy disabled. This session will have no cash figures: cash, costs and timber income are not recorded. Save v2 slots are available.';
     const warn = byId('economy-toggle-warning');
     warn.hidden = !dirty;
     warn.textContent = dirty
@@ -416,7 +416,7 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
     if (!view || !view.approved || state.batch || state.queueRunning || refusedByLock(label('MultiExecute'))) return;
     if (readoutState() === 'unavailable') {
       showAlert([el('p', { class: 'alert-title' }, 'Execute needs a re-read'),
-        el('p', null, 'The engine read-out for this view could not be paired with it, so the approved plan cannot be confirmed exactly. Nothing was sent.'),
+        el('p', null, 'Some readings did not arrive — choose Re-read. The approved plan could not be confirmed, so nothing was sent.'),
         rereadButton()], null, { tier: 'blocking', id: 'readout-unavailable', dismissible: false });
       return;
     }
@@ -548,7 +548,7 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
     state.consentWork = work;
     byId('consent-title').textContent = label('MultiAdvanceYear');
     byId('consent-text').textContent = work ? 'The Work Plan has unexecuted work. Advancing the year needs your explicit choice; cancelling ' +
-      'removes ALL pending and approved orders in ' + (isMultiLaneStand() ? 'ALL lanes' : 'BOTH areas') + ' and executes nothing.' : 'The Work Plan has no unexecuted work. Advancing the year executes nothing.';
+      'removes ALL pending and approved orders in ' + (isMultiLaneStand() ? 'ALL racks' : 'BOTH areas') + ' and executes nothing.' : 'The Work Plan has no unexecuted work. Advancing the year executes nothing.';
     byId('consent-areas').replaceChildren(...(work ? allAreas().map((area) => {
       const pending = ordersIn(view.pending, area.areaId).map((order) => order.treeId)
         .concat(ordersIn(pendingPrunes(), area.areaId).map((order) => order.treeId + ' (Prune)'))

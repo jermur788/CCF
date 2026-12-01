@@ -1608,7 +1608,7 @@ const compDraftIds = byId('competition-content').querySelectorAll('[data-draft]'
 const rankToggleIds = byId('rank-layer').querySelectorAll('[data-rank-toggle]').map((el) => el.getAttribute('data-rank-toggle'));
 check(requests.some((r) => r.path === 'api/multi/competition' && r.body.areaId === 'MA-A' && r.body.treeId === aTree) &&
   byId('crop-button').textContent === 'Retain as Crop Tree' && byId('reason-release').disabled && byId('insp-chip').hidden &&
-  byId('competition-more').textContent.includes('Current total Hegyi CI') && compDraftIds.length === 5,
+  byId('competition-more').textContent.includes('Current total crowding') && compDraftIds.length === 5,
   'selecting a non-Crop living tree in A reads its ranked competitors at once (confirmed non-Crop)');
 check(rankToggleIds.length === compDraftIds.length && rankToggleIds.every((id, i) => id === compDraftIds[i]),
   'the map numbers the exact strongest competitors matching the ranked list');
@@ -1645,13 +1645,13 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
   click(byId('reread'));
   if (await waitF2(() => !byId('approved-box').hidden && !byId('readout-unavailable').hidden, 'the unpaired view with its approved plan')) {
     const disclosure = byId('disclosure').textContent + ' | ' + byId('flags').textContent;
-    checkF2(!/EDGE NEIGHBOURS EXCLUDED|Edge neighbours excluded/i.test(disclosure) && disclosure.includes('unavailable') && !disclosure.includes('CONNECTED WOODLAND'),
+    checkF2(!/EDGE NEIGHBOURS EXCLUDED|Edge neighbours excluded/i.test(disclosure) && disclosure.includes('Some readings did not arrive — choose Re-read.') && !disclosure.includes('CONNECTED WOODLAND'),
       'unavailable: the notice claims neither model 0 edge exclusion nor the Stage 4 model', disclosure);
     const details = byId('statements').textContent + ' | ' + byId('details-note').textContent;
-    checkF2(!details.includes('Edge neighbours excluded') && !details.includes('Light, seed') && details.includes('unavailable'),
+    checkF2(!details.includes('Edge neighbours excluded') && !details.includes('Light, seed') && details.includes('Some readings did not arrive — choose Re-read.'),
       'unavailable: the Details pane says so and makes no legacy "Light NOT MODELLED" or edge-exclusion claim', details);
     checkF2(byId('execute').disabled && byId('approve').disabled && byId('execute').textContent.includes('re-read needed') &&
-      byId('area-cards').textContent.includes('read-out unavailable'),
+      byId('area-cards').textContent.includes('Some readings did not arrive — choose Re-read.'),
       'unavailable: Execute and Approve are withdrawn and the rack cards say the read-out is unavailable', byId('execute').textContent);
     click(byId('execute'));
     await sleep(100);
@@ -1733,7 +1733,7 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
   click(byId('map'), { clientX: midCell.centreU, clientY: midCell.centreV });
   await waitR2(() => requests.slice(mark).some((r) => r.path === 'api/multi/cell') && byId('cell-heading').textContent.includes('cell (' + midCell.column + ', ' + midCell.row + ')'),
     'POST api/multi/cell to render cell detail');
-  checkR2(byId('cell-summary').textContent.includes('Modelled light · not calibrated PAR') && byId('cell-cohorts').textContent.includes('Natural regeneration cohorts'),
+  checkR2(byId('cell-summary').textContent.includes('Simulated light') && byId('cell-cohorts').textContent.includes('Natural regeneration cohorts'),
     'POST api/multi/cell renders light caveat, undergrowth and cohorts read-only');
   escape();
   await waitR2(() => byId('cell-panel').hidden && !byId('tree-panel').hidden, 'Escape exits Inspect Cell mode');
@@ -2265,8 +2265,8 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   await waitS2(() => !byId('history-drawer').hidden && byId('history-year-list').querySelectorAll('[data-history-year]').length >= 2,
     'History drawer open and newest-first index loaded');
   checkS2(requests.slice(markS2).some((r) => r.method === 'GET' && r.path === 'api/multi/history/index?pageSize=10') &&
-    byId('history-prov-bar').textContent.includes('RECORDED') &&
-    byId('history-prov-bar').textContent.includes('NOT RECORDED'),
+    byId('history-prov-bar').textContent.includes('Recorded at the time') &&
+    byId('history-prov-bar').textContent.includes('Not recorded'),
     'History drawer loads GET api/multi/history/index?pageSize=10 on demand and displays provenance bar');
 
   click(byId('history-year-list').querySelector('[data-history-year="0"]'));
@@ -2275,10 +2275,10 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
     'History drawer renders Year 0 Work Executed vs Observed Year 1 Outcome');
   const histText = byId('history-detail-pane').textContent;
   checkS2(histText.includes('not a single-cause effect') && !/weather/i.test(histText) &&
-    !/\u20ac|\beuro\b|\brevenue\b/i.test(histText) && histText.includes('NOT RECORDED') &&
-    histText.includes('CURRENT') && histText.includes('DERIVED') && histText.includes('SESSION-ONLY'),
+    !/\u20ac|\beuro\b|\brevenue\b/i.test(histText) && histText.includes('Not recorded') &&
+    histText.includes('Current reading') && histText.includes('Calculated comparison') && histText.includes('This session only'),
     'History Year 0 detail shows separate Work/Outcome cards, provenance pills, NOT RECORDED disclosures, non-causal note without weather, and zero economy',
-    { nonCausal: histText.includes('not a single-cause effect'), weather: /weather/i.test(histText), econ: /\u20ac|\beuro\b|\brevenue\b/i.test(histText), notRec: histText.includes('NOT RECORDED'), cur: histText.includes('CURRENT'), der: histText.includes('DERIVED'), sess: histText.includes('SESSION-ONLY'), sample: histText.slice(0, 400) });
+    { nonCausal: histText.includes('not a single-cause effect'), weather: /weather/i.test(histText), econ: /\u20ac|\beuro\b|\brevenue\b/i.test(histText), notRec: histText.includes('Not recorded'), cur: histText.includes('Current reading'), der: histText.includes('Calculated comparison'), sess: histText.includes('This session only'), sample: histText.slice(0, 400) });
 
   // Escape closes History drawer without clearing draft Fell ticks.
   escape();
@@ -2311,25 +2311,25 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   await waitS2(() => byId('skip-review-sub').textContent.includes('Work plan open'), 'Skip button refreshed to Work plan open');
   markS2 = requests.length;
   click(byId('skip-review'));
-  await waitS2(() => alertText().includes('WorkPlanOpen'), 'Skip inline WorkPlanOpen refusal');
+  await waitS2(() => alertText().includes('The Work Plan is still open.'), 'Skip inline WorkPlanOpen refusal');
   checkS2(!requests.slice(markS2).some((r) => r.path === 'api/multi/year/skip') &&
     byId('pending-areas').querySelectorAll('[data-remove]').length === 1 &&
-    alertText().includes('GAMEPLAY CALIBRATION'),
+    alertText().includes('The review interval is a game setting.'),
     'Skip refuses WorkPlanOpen via preview-review without sending skip or cancelling pending work');
 
   click(byId('pending-areas').querySelector('[data-remove]'));
   await waitS2(() => byId('pending-total').textContent === 'No pending orders' && !byId('skip-review').classList.contains('blocked'),
     'removing Pending Fell unblocks Skip');
-  checkS2(byId('skip-review-label').textContent === 'Skip → Yr 4' && byId('skip-review-sub').textContent.includes('GAMEPLAY CALIBRATION'),
-    'Skip label shows anchored target Yr 4 and GAMEPLAY CALIBRATION', [byId('skip-review-label').textContent, byId('skip-review-sub').textContent]);
+  checkS2(byId('skip-review-label').textContent === 'Skip → Yr 4' && byId('skip-review-sub').textContent.includes('Review (Fell Yr 0)'),
+    'Skip label shows anchored target Yr 4 and Review (Fell Yr 0)', [byId('skip-review-label').textContent, byId('skip-review-sub').textContent]);
 
   click(byId('skip-review'));
   await waitS2(() => byId('year-value').textContent.trim() === '4' && !byId('skip-summary').hidden, 'Skip to advance to Year 4');
   checkS2(byId('skip-summary').textContent.includes('Year 1 → Year 4') &&
-    byId('skip-summary').textContent.includes('ReachedReviewYear') &&
+    byId('skip-summary').textContent.includes('The review year was reached.') &&
     !byId('skip-summary').textContent.includes('null') &&
-    byId('skip-summary').textContent.includes('GAMEPLAY CALIBRATION'),
-    'Skip advances Year 1 -> Year 4 and displays stepped-years summary with stopReason and GAMEPLAY CALIBRATION', byId('skip-summary').textContent);
+    byId('skip-summary').textContent.includes('The review interval is a game setting.'),
+    'Skip advances Year 1 -> Year 4 and displays stepped-years summary with the reason and interval note', byId('skip-summary').textContent);
 
   // S2j (F-2): zero-history compact view must NOT say "No ecological year has been advanced in this session." — must point to History.
   arm('GET', 'api/multi/view', 'zero-history');

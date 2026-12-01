@@ -1,0 +1,161 @@
+// Tutorial checks (SPEC-multi-2d-tutorial-part1-v1 §5.1.4, TUT-P1-R04, R05).
+// Pure, read-only functions over a snapshot of engine-derived state that the runner builds after each render. They never
+// call the network, never write anything and never read the DOM or UI-only state (lens, pane, draft ticks, hover).
+// They only compare engine values with lesson constants or with engine values captured earlier, and test presence.
+// No arithmetic on forestry or stand quantities happens here: counts and averages come from the C# woodland summary.
+// Anything unknown, malformed or missing fails closed (false). No check names a tree or a cut as "correct".
+
+function isNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function summaryOf(snapshot) {
+  const view = snapshot && snapshot.view;
+  return view && view.woodlandSummary ? view.woodlandSummary : null;
+}
+
+function sourceOf(snapshot) {
+  const view = snapshot && snapshot.view;
+  return view && view.source ? view.source : null;
+}
+
+// The starter woodland: the server's recipe echo equals the lesson's starter constants, and Money matches.
+function woodlandIsStarter(snapshot, params) {
+  const starter = params && params.starter;
+  const recipe = snapshot && snapshot.recipe;
+  if (!starter || !recipe) return false;
+  const fields = ['widthM', 'lengthM', 'laneCount', 'startAgeYears', 'stemsPerHa', 'seed', 'speciesMix', 'oakPercent', 'beechPercent'];
+  return recipe.presetId === null &&
+    fields.every((field) => recipe[field] === starter[field]) &&
+    snapshot.economyEnabled === starter.economyEnabled;
+}
+
+function cropTreeCountIncreased(snapshot, params, baseline) {
+  const summary = summaryOf(snapshot);
+  return Boolean(summary) && isNumber(summary.cropTreeCount) && baseline !== null && typeof baseline === 'object' &&
+    isNumber(baseline.cropTreeCount) && summary.cropTreeCount > baseline.cropTreeCount;
+}
+
+function cropTreeCountAtLeast(snapshot, params) {
+  const summary = summaryOf(snapshot);
+  return Boolean(summary) && isNumber(summary.cropTreeCount) && Boolean(params) && isNumber(params.min) &&
+    summary.cropTreeCount >= params.min;
+}
+
+// The engine competition report on screen belongs to a tree the engine lists as a Crop Tree.
+function competitionShownForCropTree(snapshot) {
+  const competition = snapshot && snapshot.competition;
+  const view = snapshot && snapshot.view;
+  if (!competition || !competition.report || !view || !Array.isArray(view.areas)) return false;
+  const area = view.areas.find((a) => a.areaId === competition.areaId);
+  return Boolean(area) && Array.isArray(area.cropTreeIds) && area.cropTreeIds.includes(competition.report.targetTreeId);
+}
+
+function pendingFellPresent(snapshot) {
+  const view = snapshot && snapshot.view;
+  return Boolean(view) && Array.isArray(view.pending) && view.pending.length > 0;
+}
+
+// U-09: the engine has produced a contractor quote for the plan. With Money Off there is no quote to read, so the check
+// fails closed (R04) like any other missing engine data.
+function quoteShown(snapshot) {
+  if (!snapshot || snapshot.economyEnabled !== true) return false;
+  const economy = snapshot.economy;
+  return Boolean(economy) && (Boolean(economy.activeQuote) || economy.approvedQuoteFrozen === true);
+}
+
+function planApproved(snapshot) {
+  const view = snapshot && snapshot.view;
+  return Boolean(view) && view.approved !== null && view.approved !== undefined;
+}
+
+// A real execution since the step began: the work revision moved past the captured one, and the engine recorded a work
+// event after it that felled at least one tree.
+function fellExecutedSinceBaseline(snapshot, params, baseline) {
+  const source = sourceOf(snapshot);
+  const view = snapshot && snapshot.view;
+  if (!source || !view || !Array.isArray(view.events) || !baseline || !isNumber(baseline.workRevision)) return false;
+  if (!(source.workRevision > baseline.workRevision)) return false;
+  return view.events.some((event) => isNumber(event.workRevision) && event.workRevision > baseline.workRevision &&
+    Array.isArray(event.areas) && event.areas.some((area) => Array.isArray(area.fells) && area.fells.length > 0));
+}
+
+// The engine's own review year, captured when the step began (DR-07: no year arithmetic in the browser).
+function yearReachedReviewTarget(snapshot, params, baseline) {
+  const source = sourceOf(snapshot);
+  return Boolean(source) && Boolean(baseline) && isNumber(baseline.reviewTargetYear) &&
+    source.ecologicalYear >= baseline.reviewTargetYear;
+}
+
+function yearAdvancedSinceBaseline(snapshot, params, baseline) {
+  const source = sourceOf(snapshot);
+  return Boolean(source) && Boolean(baseline) && isNumber(baseline.year) && source.ecologicalYear > baseline.year;
+}
+
+export const CHECKS = Object.freeze({
+  woodlandIsStarter,
+  cropTreeCountIncreased,
+  cropTreeCountAtLeast,
+  competitionShownForCropTree,
+  pendingFellPresent,
+  quoteShown,
+  planApproved,
+  fellExecutedSinceBaseline,
+  yearReachedReviewTarget,
+  yearAdvancedSinceBaseline,
+});
+
+// Checks that stay satisfied once seen during a step (a quote disappears when its plan is executed). The runner records
+// what it has seen in the step baseline; the check itself stays pure.
+export const LATCHED_CHECK_IDS = Object.freeze(['quoteShown']);
+
+export function checkIdsOf(spec) {
+  if (!spec || typeof spec !== 'object') return [];
+  if (Array.isArray(spec.all)) return spec.all.flatMap(checkIdsOf);
+  return typeof spec.id === 'string' ? [spec.id] : [];
+}
+
+// spec is {id, params} or {all: [spec, …]}. Unknown ids, malformed specs or missing data return false, never throw.
+export function evaluateCheck(spec, snapshot, baseline) {
+  try {
+    if (!spec || typeof spec !== 'object') return false;
+    if (Array.isArray(spec.all)) {
+      return spec.all.length > 0 && spec.all.every((part) => evaluateCheck(part, snapshot, baseline));
+    }
+    if (typeof spec.id !== 'string' || !Object.hasOwn(CHECKS, spec.id)) return false;
+    const base = baseline && typeof baseline === 'object' ? baseline : null;
+    if (LATCHED_CHECK_IDS.includes(spec.id) && base && base.seen && base.seen[spec.id] === true) return true;
+    return CHECKS[spec.id](snapshot, spec.params || null, base) === true;
+  } catch {
+    return false;
+  }
+}
+
+// True when every check id in the spec is known; the Learn pane says "cannot be checked right now" otherwise.
+export function isCheckable(spec) {
+  const ids = checkIdsOf(spec);
+  return ids.length > 0 && ids.every((id) => Object.hasOwn(CHECKS, id));
+}
+
+// Copies engine values verbatim when a step becomes active. No arithmetic.
+export function captureBaseline(snapshot) {
+  const view = snapshot && snapshot.view;
+  const summary = summaryOf(snapshot);
+  const preview = snapshot && snapshot.reviewPreview;
+  const year = view && view.source ? view.source.ecologicalYear : null;
+  return {
+    sessionId: view ? view.sessionId : null,
+    workRevision: view && view.source ? view.source.workRevision : null,
+    year,
+    cropTreeCount: summary ? summary.cropTreeCount : null,
+    cropTreeIds: view && Array.isArray(view.areas) ? view.areas.map((a) => ({ areaId: a.areaId, ids: a.cropTreeIds.slice() })) : [],
+    reviewTargetYear: reviewTargetOf(preview, year),
+    seen: {},
+  };
+}
+
+// The engine review target, only when the preview was read for the current year (a stale preview is ignored).
+export function reviewTargetOf(preview, year) {
+  return preview && isNumber(preview.suggestedTargetYear) && preview.currentYear === year && preview.suggestedTargetYear > year
+    ? preview.suggestedTargetYear : null;
+}

@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -509,7 +510,7 @@ async function runMainPhase(cdp) {
     modeText: document.querySelector('.minimap-mode')?.textContent.trim() || '',
     pressed: document.getElementById('lane-mode-toggle').getAttribute('aria-pressed'),
   })`);
-  check(oneLaneSync.rangeFrame === 'MA-C' && oneLaneSync.modeText.includes('1 lane') && oneLaneSync.pressed === 'true',
+  check(oneLaneSync.rangeFrame === 'MA-C' && oneLaneSync.modeText.includes('1 rack') && oneLaneSync.pressed === 'true',
     `MLUI-03 1-lane precision toggle (M) isolates MA-C and syncs mini-map (${JSON.stringify(oneLaneSync)})`);
   await click(cdp, '#lane-mode-toggle');
   await waitFor(cdp, `Array.from(document.querySelectorAll('[data-lane-border]')).map((n) => n.getAttribute('data-lane-border')).join(',') === ${JSON.stringify(expectedInterior)}`,
@@ -570,15 +571,19 @@ async function runMainPhase(cdp) {
     'Attention Required alert displayed for unfinished work');
 
   // Verify benign search miss is Information tier (ranks BELOW Attention Required), then trigger a REAL Blocking
-  // refusal via Skip to Review with unfinished work (WorkPlanOpen from untouched panels/time-history.js).
+  // refusal via Skip to Review with unfinished work (WorkPlanOpen, shown as plain text since Tutorial Part 1 Guardrail 7).
   await click(cdp, '[data-pane-button="tree"]');
   await typeInto(cdp, '#quick-id', 'NO-SUCH-TREE');
   await pressKey(cdp, 'Enter');
   await waitFor(cdp, "document.getElementById('alert').getAttribute('data-top-tier') === 'attention' && document.getElementById('alerts-expand') !== null",
     'Search miss ranked below Attention Required as info tier');
   await click(cdp, '#skip-review');
-  await waitFor(cdp, "document.getElementById('alert').getAttribute('data-top-tier') === 'blocking' && document.getElementById('alert').textContent.includes('WorkPlanOpen') && document.getElementById('alerts-expand') !== null",
-    'Blocking WorkPlanOpen refusal ranks above Attention Required with grouped alert expand button');
+  await waitFor(cdp, `document.getElementById('alert').getAttribute('data-top-tier') === 'blocking' && (() => {
+      const parts = document.querySelector('#alert [data-alert-tier="blocking"] .alert-custom-parts');
+      return Boolean(parts) && parts.children[0]?.textContent === 'Could not skip to review' &&
+        parts.children[1]?.textContent === 'The Work Plan is still open. Execute, cancel or remove pending or approved work before skipping ahead.';
+    })() && document.getElementById('alerts-expand') !== null`,
+    'Blocking Work Plan refusal ("Could not skip to review / The Work Plan is still open.") ranks above Attention Required with grouped alert expand button');
   await sleep(80);
   // Keyboard Enter on #alerts-expand must expand AND keep focus on #alerts-expand (never drop to <body>).
   await evaluate(cdp, "document.getElementById('alerts-expand').focus()");
@@ -610,7 +615,7 @@ async function runMainPhase(cdp) {
     'Attention Required direct Open Work Plan link opened Work Plan with 3-way felling controls');
   check(alertRankCheck.topTier === 'blocking' && alertRankCheck.tiersInOrder[0] === 'blocking' &&
     alertRankCheck.tiersInOrder.includes('attention') && alertRankCheck.blockingRole === 'alert' &&
-    alertRankCheck.announced.includes('WorkPlanOpen') && alertRankCheck.expandFocusId === 'alerts-expand' &&
+    alertRankCheck.announced === 'Could not skip to review. The Work Plan is still open. Nothing changed.' && alertRankCheck.expandFocusId === 'alerts-expand' &&
     !alertRankCheck.hasOpenModal && alertRankCheck.hasHistoryLink && !postDismissFocusTag.startsWith('BODY'),
     `MLUI-05 Priority-ranked alerts + live caller button + role=alert + focus preserved: order=[${alertRankCheck.tiersInOrder.join(' -> ')}], expandFocus=${alertRankCheck.expandFocusId}, dismissFocus=${postDismissFocusTag}`);
 
@@ -713,11 +718,13 @@ async function main() {
     await cdp.send('Runtime.enable');
     await cdp.send('Log.enable');
     await cdp.send('Network.enable');
+    await seedTutorialOpeningNone(cdp);
     await setViewport(cdp, width, height);
     await cdp.send('Page.navigate', { url });
     await waitFor(cdp, "document.getElementById('year-value') && document.getElementById('year-value').textContent.trim() !== '–'",
       'the /multi page to render', 30000);
     await sleep(280);
+    await assertTutorialOpeningClosed(cdp, 'map-first-lenses first load');
     if (mode === 'load') await runLoadPhase(cdp);
     else await runMainPhase(cdp);
   } finally {

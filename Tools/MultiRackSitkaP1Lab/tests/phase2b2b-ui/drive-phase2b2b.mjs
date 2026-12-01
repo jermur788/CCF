@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -223,18 +224,24 @@ async function runSavePhase(cdp) {
   await click(cdp, '#history-open');
   await waitFor(cdp, "document.querySelector('[data-history-year=\"0\"]') !== null", 'Year 0 in History (Off)');
   await click(cdp, '[data-history-year="0"]');
-  await waitFor(cdp, "document.getElementById('history-detail-pane').textContent.includes('Not Recorded in 2D History')", 'Year 0 detail (Off)');
+  await waitFor(cdp, "document.querySelector('#history-detail-pane [data-history-section=\"not-recorded\"] h3')?.textContent === 'What History does not record'", 'Year 0 detail (Off)');
   const offHist = await evaluate(cdp, `(() => {
     const p = document.getElementById('history-detail-pane');
     const txt = p.textContent;
     return {
       hasFinCard: Boolean(p.querySelector('[data-history-section="financial-ledger"]')),
-      hasNotRec: txt.includes('FinancialLedger') && txt.includes('NOT RECORDED'),
+      hasNotRec: (() => {
+        const finRow = Array.from(p.querySelectorAll('[data-history-section="not-recorded"] li'))
+          .find((li) => li.querySelector('strong')?.textContent === 'Financial records');
+        return Boolean(finRow) &&
+          finRow.querySelector('.prov-pill')?.textContent === 'Not recorded' &&
+          finRow.querySelector(':scope > span')?.textContent === 'Financial records are unavailable with Money Off.';
+      })(),
       hasEuro: txt.includes('€'),
     };
   })()`);
   check(!offHist.hasFinCard && offHist.hasNotRec && !offHist.hasEuro,
-    `Money Off History drawer keeps FinancialLedger NOT RECORDED and zero € (${JSON.stringify(offHist)})`);
+    `Money Off History drawer lists "Financial records" as Not recorded and zero € (${JSON.stringify(offHist)})`);
   await click(cdp, '#history-close');
   await waitFor(cdp, "document.getElementById('history-drawer').hidden", 'History drawer closed (Off)');
 
@@ -550,11 +557,13 @@ async function main() {
     await cdp.send('Runtime.enable');
     await cdp.send('Log.enable');
     await cdp.send('Network.enable');
+    await seedTutorialOpeningNone(cdp);
     await setViewport(cdp, width, height);
     await cdp.send('Page.navigate', { url });
     await waitFor(cdp, "document.getElementById('year-value') && document.getElementById('year-value').textContent.trim() !== '–'",
       'the /multi page to render', 30000);
     await sleep(300);
+    await assertTutorialOpeningClosed(cdp, 'phase2b2b first load');
     if (mode === 'load') await runLoadPhase(cdp);
     else await runSavePhase(cdp);
   } finally {

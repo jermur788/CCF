@@ -1,7 +1,7 @@
 // S0c provenance: panels/work-plan.js [L4] — section(s) 14 from multi.js
 import { el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
 import { svgRenderer, usableCentre, viewBox } from '../map/renderer-svg.js';
-import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
+import { READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   function statePill(approved, actionIconId, actionWord) {
@@ -183,7 +183,7 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
     ].filter(Boolean).join(' · ');
   }
   function perAreaCounts(orders) {
-    return allAreas().map((area) => area.label + ' ' + ordersIn(orders, area.areaId).length).join(' · ');
+    return allAreas().map((area) => areaName(area.areaId) + ' ' + ordersIn(orders, area.areaId).length).join(' · ');
   }
 
   function renderEconomyQuote() {
@@ -288,8 +288,8 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
 
     if (Array.isArray(q.evidenceLabels) && q.evidenceLabels.length > 0) {
       parts.push(el('details', { class: 'more' },
-        el('summary', null, 'Calibration & evidence notes'),
-        el('ul', { class: 'list statements' }, ...q.evidenceLabels.map((txt) => el('li', null, txt)))));
+        el('summary', null, 'About these prices'),
+        el('p', { class: 'small-note' }, 'Prices and contractor fees are estimates used by the simulator. The quote shows what this Work Plan would cost in the game.')));
     }
     body.replaceChildren(...parts);
   }
@@ -528,7 +528,7 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
     }
     byId('tree-rows').replaceChildren(...rows);
     byId('tree-caption').textContent = 'Every tree of ' + areaName(area.areaId) + ', with its exact ID and species';
-    byId('rows-shown').textContent = rows.length + ' rows shown for ' + area.label + (query !== '' ? ' (filtered)' : '');
+    byId('rows-shown').textContent = rows.length + ' rows shown for ' + areaName(area.areaId) + (query !== '' ? ' (filtered)' : '');
     const pjs = plantedIn(area.areaId);
     const pjSec = byId('planted-section');
     pjSec.hidden = pjs.length === 0;
@@ -557,38 +557,35 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
       : readout === 'legacy' ? STATEMENTS : STATEMENTS.filter((name) => name !== 'MultiEdgeExcluded');
     byId('statements').replaceChildren(
       el('li', null, hooks.experimentBadgeText()),
-      el('li', null, e.disclosure),
-      ...(readout === 'unavailable' ? [el('li', null, 'Model read-out unavailable for this view. Choose Re-read.')] : []),
+      ...(readout === 'unavailable' ? [el('li', null, READINGS_UNAVAILABLE)] : []),
       ...statements.concat(['MultiReviewStatus', 'MultiEmptyAreaRule'])
-        .map((name) => label(name)).filter((text) => text !== '').map((text) => el('li', null, text)));
-    const m = state.stage4 ? state.stage4.models : null;
-    const em = state.ecology ? state.ecology.models : null;
-    const econStatements = isEconomyEnabled() && state.economy && Array.isArray(state.economy.evidenceLabels) ? state.economy.evidenceLabels : [];
-    byId('stage4-statements').replaceChildren(...(m ? [
-      'Models: ' + (em ? [em.adult, em.mortality, em.crown, em.regeneration, em.species].join('/') : [m.adultModelVersion, m.mortalityModelVersion, m.crownModelVersion].join('/')) +
-        ' · light ' + m.lightModelVersion + ' (' + fixed(m.lightCellM, 1) + ' m cells, shade buffer b = ' + fixed(m.shadeBufferM, 1) + ' m)',
-      'Modelled light · not calibrated PAR — ' + m.notCalibratedCaveat,
-      'Fallen deadwood: ' + label('MultiDeadwoodNote') +
-        (state.stage4.jayWindstorms?.exposure ? ' Windthrown stem icons follow the storm bearing.' : ' (schematic direction).'),
-    ].concat(m.evidenceLabels, m.lightUncertainties, econStatements) : []).map((text) => el('li', null, text)));
-    byId('details-note').textContent = readout === 'phase2' ? label('MultiNotModelledPhase2') :
-      readout === 'stage4' ? label('MultiNotModelledStage4') :
-        readout === 'legacy' ? 'Light, seed, regeneration, site and money: NOT MODELLED. Saving keeps this forest in named slots on this computer.' :
-          'Model read-out unavailable for this view; choose Re-read to see what the active engine models.';
+        .map((name) => name === 'MultiConnectedWoodland'
+          ? 'Growth and crowns reflect crowding across the woodland. Work Plans and stand figures are tracked by rack or area.'
+          : label(name))
+        .filter((text) => text !== '').map((text) => el('li', null, text)));
+    byId('stage4-statements').replaceChildren(...(state.stage4 ? [
+      el('li', null, SIMULATED_LIGHT_NOTE),
+      el('li', null, state.stage4.jayWindstorms?.exposure
+        ? 'Windthrown tree symbols follow the storm direction.'
+        : 'Fallen log symbols show where trees died. Their direction is illustrative.'),
+    ] : []));
+    byId('details-note').textContent = readout === 'unavailable' ? READINGS_UNAVAILABLE :
+      readout === 'legacy' ? 'Light, seed, regeneration, site and money are unavailable in this woodland.' :
+        'Saving keeps this woodland in a named slot on this computer.';
     byId('facts').replaceChildren(
       pair('Experiment', e.experimentId), pair('Badge', hooks.experimentBadgeText(), 'wide'),
       pair('Format', e.format + ' v' + e.schemaVersion), pair('Domain', e.domain),
       pair('Source class', e.sourceClass), pair('Manifest content hash', expandable(e.manifestContentHash)),
       pair('Generator', e.generatorId + ' v' + e.generatorVersion + ', seed ' + e.generatorSeed),
-      pair('Review status', e.reviewStatus), pair('Edge model', e.edgeModel, 'wide'), pair('Site', e.siteNote, 'wide'),
+      pair('Review status', e.reviewStatus), pair('Woodland boundary', readout === 'stage4' || readout === 'phase2'
+        ? 'Trees across rack and area boundaries compete for space. The outside edge borders open ground.'
+        : 'Area boundaries limit which neighbours are considered.', 'wide'), pair('Site', e.siteNote, 'wide'),
       ...allAreas().map((area) => {
         const loaded = areaView(area.areaId);
         const seedPart = loaded && loaded.simulationSeed !== undefined ? ' · seed ' + loaded.simulationSeed : '';
         const countPart = loaded && loaded.trees ? loaded.trees.length + ' tree records' : area.stand.livingCount + ' living trees';
-        return pair(area.label + ' (' + area.areaId + ')', area.areaM2Exact + ' m² (' + fixed(area.areaHa, 4) + ' ha)' + seedPart + ' · ' + countPart);
+        return pair(areaName(area.areaId) + ' (' + area.areaId + ')', area.areaM2Exact + ' m² (' + fixed(area.areaHa, 4) + ' ha)' + seedPart + ' · ' + countPart);
       }),
-      pair('Models', 'RNG v' + s.rngModelVersion + ' · growth model v' + s.growthModelVersion + ' · rules ' + s.p1AlgorithmVersion +
-        ' · ' + s.areaModelVersion, 'wide'),
       pair('Ecological year', s.ecologicalYear), pair('Annual revision', s.annualRevision),
       pair('Work revision', s.workRevision), pair('Plan-state revision', view.planStateRevision),
       pair('Session', expandable(view.sessionId)));
@@ -613,7 +610,7 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
         ordersIn(pendingPl, area.areaId).length + ordersIn(approvedPl, area.areaId).length;
       return {
         areaId: area.areaId,
-        label: area.label,
+        label: areaName(area.areaId),
         livingCount: area.stand ? area.stand.livingCount : 0,
         isActive: area.areaId === state.areaId,
         isVisible: visibleSet.has(area.areaId),
@@ -628,7 +625,7 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
         const tree = (area.trees || []).find((t) => t.treeId === treeId);
         crops.push({
           areaId: area.areaId,
-          areaLabel: area.label,
+          areaLabel: areaName(area.areaId),
           treeId,
           species: speciesLabel(speciesOf(treeId)),
           dbhCm: tree ? tree.dbhCm : null,
@@ -640,7 +637,7 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
       kind: allLanesLoaded ? 'whole' : 'visible',
       label: allLanesLoaded
         ? 'Whole woodland'
-        : 'Visible lanes (' + loadedAreas.length + ' of ' + areas.length + ')',
+        : 'Visible racks (' + loadedAreas.length + ' of ' + areas.length + ')',
     };
 
     const work = [];
@@ -676,7 +673,7 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
     const scopeEl = byId('nav-scope-summary');
     if (scopeEl) {
       scopeEl.textContent = isMultiLaneStand()
-        ? 'Showing ' + snap.visibleCount + ' of ' + snap.totalLanes + ' lanes on map · Lanes & Work Plan are whole-woodland; Marked Crops reflect visible loaded lanes.'
+        ? 'Showing ' + snap.visibleCount + ' of ' + snap.totalLanes + ' racks on the map. Racks and Work Plan cover the whole woodland. Marked Crop Trees lists the racks shown.'
         : 'Whole woodland (' + snap.totalLanes + ' areas) loaded in view.';
     }
 
@@ -713,7 +710,7 @@ import { approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATE
       if (snap.crops.length === 0) {
         cropsBody.replaceChildren(el('p', { class: 'small-note' },
           snap.cropScope.kind === 'visible'
-            ? 'No marked Crop Trees in currently visible lanes. Switch lanes to check off-screen lanes, or mark a living tree in Select Tree mode.'
+            ? 'No marked Crop Trees in the racks shown. Switch racks to check the rest of the woodland, or mark a living tree in Select Tree mode.'
             : 'No marked Crop Trees yet. Select any living tree to designate a retained Crop Tree (C).'));
       } else {
         cropsBody.replaceChildren(el('ul', { class: 'list nav-list' }, ...snap.crops.map((c) => {

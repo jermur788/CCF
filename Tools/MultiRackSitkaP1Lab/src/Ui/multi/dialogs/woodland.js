@@ -12,6 +12,11 @@ let previewTimer = 0;
 let previewSeq = 0;
 let pendingCreate = null;
 let builderOptions = null;
+// Tutorial starter woodland only (TUT-P1-R18): the legacy Forest Maker rectangle recipe sent through the 'custom' choice.
+// Custom Woodland Builder Part 2 replaced the rectangle form, but Core still accepts this recipe on the same create path.
+// Any player edit in the dialog, and every fresh open, clears it so the normal builder is used again.
+let starterRecipe = null;
+let starterSiteMoisture = null;
 const builderState = { overrides: [], shapeValues: {} };
 
 const SHAPE_LABELS = {
@@ -23,6 +28,25 @@ const SHAPE_LABELS = {
   northWidthM: 'North width (m)',
   streamSlantM: 'Stream slant (m)',
 };
+
+// Rack terminology (TUT-P1-R19, DR-05). The server keeps its own strings unchanged in the API; the dialog displays these
+// instead, keyed by preset ID or by the preview path, never by matching server prose.
+// Two preset titles from api/multi/woodland/options end "(5 lanes)"; the rack count shown is the preset recipe's laneCount.
+const RACK_PRESET_TITLES = Object.freeze({
+  'fm-064-sitka-edge-broadleaves-v1': '0.64 ha Sitka + edge broadleaves',
+  'fm-064-pure-sitka-v1': '0.64 ha pure Sitka control',
+});
+// Every Forest Maker preview carries ForestMakerBounds.Disclosure (ForestMakerRecipe.cs). This is that statement word for
+// word, except that "LANES" and "PER LANE" read "RACKS" and "PER RACK".
+const FOREST_MAKER_DISCLOSURE =
+  'SYNTHETIC FOREST-MAKER STAND. NOT A SURVEYED IRISH FOREST. SITE UNKNOWN. STARTING SIZES ARE TRANSFERRED/CALIBRATED ' +
+  'GAMEPLAY VALUES, NOT A YIELD TABLE. CONNECTED WOODLAND: GROWTH, CROWNS AND SEED RAIN USE ALL RACKS; DENSITY MORTALITY, ' +
+  'WORK PLANS AND SUMMARIES STAY PER RACK. NOT UNITY NUMERICAL OR GEOMETRY PARITY.';
+
+function presetTitle(preset) {
+  const base = RACK_PRESET_TITLES[preset.presetId];
+  return base && preset.recipe ? base + ' (' + preset.recipe.laneCount + ' racks)' : preset.title;
+}
 
 function setWoodlandStatus(text, kind) {
   const box = byId('woodland-status');
@@ -144,7 +168,7 @@ function renderPatternVisibility() {
 
 function renderCustomVisibility() {
   const { choice } = parseChoiceValue(selectedChoice());
-  byId('woodland-custom-fields').hidden = choice !== 'custom';
+  byId('woodland-custom-fields').hidden = choice !== 'custom' || starterRecipe !== null;
   byId('woodland-site').hidden = choice === 'custom';
   byId('woodland-confirm-box').hidden = true;
   pendingCreate = null;
@@ -183,13 +207,14 @@ function renderSiteControls() {
     if (neutral) select.value = neutral.value;
   }
   const chosen = options.find((o) => o.value === select.value) || null;
-  byId('woodland-site-note').textContent = lock || (opts && opts.siteMoistureEvidence) || '';
+  byId('woodland-site-note').textContent = lock || (options.length ? 'This setting changes the simulated site moisture.' : '');
   const caution = byId('woodland-site-caution');
   caution.hidden = !(chosen && chosen.habitatCaution && !lock);
   caution.textContent = chosen && chosen.habitatCaution ? chosen.cautionText || '' : '';
 }
 
 function selectedSiteMoisture() {
+  if (starterRecipe) return starterSiteMoisture;
   if (parseChoiceValue(selectedChoice()).choice === 'custom') return null;
   const select = byId('woodland-site-moisture');
   return select && !select.disabled && select.value ? select.value : null;
@@ -240,8 +265,8 @@ function renderPreviewBox(preview, refusal, builtIn) {
   }
 
   box.className = 'woodland-preview ok';
-  const laneBits = (preview.lanes || []).map((l) =>
-    l.label + ': ' + l.totalStems + ' (' + l.sitkaCount + ' S' +
+  const laneBits = (preview.lanes || []).map((l, index) =>
+    'Rack ' + (index + 1) + ': ' + l.totalStems + ' (' + l.sitkaCount + ' S' +
     (l.oakCount > 0 ? ', ' + l.oakCount + ' O' : '') +
     (l.beechCount > 0 ? ', ' + l.beechCount + ' B' : '') +
     (l.scotsPineCount > 0 ? ', ' + l.scotsPineCount + ' P' : '') +
@@ -249,16 +274,16 @@ function renderPreviewBox(preview, refusal, builtIn) {
     (l.alderCount > 0 ? ', ' + l.alderCount + ' Al' : '') + ')');
   box.replaceChildren(
     el('p', { class: 'woodland-preview-title' },
-      fixed(preview.totalAreaHa, 2) + ' ha · ' + preview.laneCount + ' lanes · ' +
+      fixed(preview.totalAreaHa, 2) + ' ha · ' + preview.laneCount + ' racks · ' +
       preview.totalStems + ' living stems · ' + preview.cellCount + ' ground cells'),
-    el('p', { class: 'small-note' }, preview.badge),
+    el('p', { class: 'small-note' }, 'Simulated woodland'),
     preview.siteLabel ? el('p', { class: 'small-note', 'data-preview-site': 'true' },
       'Site: ' + preview.siteLabel + ' · ' + preview.scotsPineStems + ' Scots pine at Year 0' +
       (preview.birchStems > 0 || preview.alderStems > 0
         ? ' · ' + preview.birchStems + ' Downy birch and ' + preview.alderStems + ' Common alder' : '')) : null,
     el('p', { class: 'small-note mono' }, 'ID: ' + preview.experimentId),
     el('p', { class: 'small-note' }, laneBits.join(' · ')),
-    el('p', { class: 'small-note' }, preview.disclosure));
+    el('p', { class: 'small-note' }, FOREST_MAKER_DISCLOSURE));
 }
 
 function drawBuilderMap(preview) {
@@ -336,7 +361,8 @@ export async function requestWoodlandPreview() {
   renderPreviewBox(null, null, null);
   let outcome;
   if (choice === 'custom') {
-    outcome = await jsonCall('api/multi/woodland/preview', 'POST', { builder: readCustomRecipeInput() });
+    outcome = await jsonCall('api/multi/woodland/preview', 'POST',
+      starterRecipe ? { recipe: starterRecipe } : { builder: readCustomRecipeInput() });
   } else {
     const preset = (opts.presets || []).find((p) => p.presetId === presetId);
     if (!preset) return;
@@ -355,6 +381,7 @@ export async function requestWoodlandPreview() {
 }
 
 export function onWoodlandFieldChanged() {
+  starterRecipe = null;
   builderState.shapeValues = Object.assign({}, builderState.shapeValues, readShapeValues());
   renderCustomVisibility();
   if (previewTimer) window.clearTimeout(previewTimer);
@@ -466,7 +493,7 @@ function populateOptionsUi(opts) {
   const rows = [];
 
   for (const preset of (opts.presets || [])) {
-    addRadio(rows, 'preset:' + preset.presetId, preset.title,
+    addRadio(rows, 'preset:' + preset.presetId, presetTitle(preset),
       preset.totalStems + ' stems · ' + preset.cellCount + ' cells · ' + preset.experimentId,
       preset.presetId === 'fm-064-sitka-edge-broadleaves-v1', 'woodland-choice');
   }
@@ -503,6 +530,7 @@ export async function openWoodlandDialog() {
   setWoodlandStatus('', null);
   byId('woodland-confirm-box').hidden = true;
   pendingCreate = null;
+  starterRecipe = null;
   openDialog(byId('woodland-dialog'), byId('woodland-cancel'));
   const outcome = await jsonCall('api/multi/woodland/options', 'GET');
   if (outcome.kind !== 'ok' || !outcome.payload) {
@@ -521,8 +549,8 @@ async function submitNewWoodland(confirmDiscardUnsaved) {
     fence: currentFence(),
     choice,
     presetId: choice === 'preset' ? parseChoiceValue(selectedChoice()).presetId : null,
-    recipe: null,
-    builder: choice === 'custom' ? readCustomRecipeInput() : null,
+    recipe: choice === 'custom' && starterRecipe ? starterRecipe : null,
+    builder: choice === 'custom' && !starterRecipe ? readCustomRecipeInput() : null,
     economyEnabled: Boolean(byId('woodland-economy').checked),
     confirmDiscardUnsaved: Boolean(confirmDiscardUnsaved),
   };
@@ -546,6 +574,7 @@ async function submitNewWoodland(confirmDiscardUnsaved) {
     const useLaneReads = outcome.payload.view.areas && outcome.payload.view.areas.length >= 3;
     resetSessionUiState();
     clearAlert();
+    starterRecipe = null;
     byId('woodland-dialog').close();
     if (useLaneReads) {
       const frame = await refreshMultiStandFrame(null, false, 'New woodland');
@@ -553,7 +582,9 @@ async function submitNewWoodland(confirmDiscardUnsaved) {
     } else {
       applyPayload(outcome.payload, false);
     }
-    announce('Started new woodland: ' + (outcome.payload.experimentBadge || state.experimentBadge || state.view.experiment.experimentId) + '.');
+    // The same badge the header shows: for Forest Maker woodlands main.js builds it from the recipe with rack wording,
+    // because the server badge says "lanes" (an API value that stays unchanged).
+    announce('Started new woodland: ' + (hooks.experimentBadgeText() || state.view.experiment.experimentId) + '.');
     hooks.refreshReviewPreview();
     if (state.historyOpen) hooks.loadHistoryIndex(null, false);
     if (byId('side').getAttribute('data-pane') === 'details') hooks.refreshStructure();
@@ -597,6 +628,38 @@ export async function onWoodlandConfirmDiscard() {
   byId('woodland-confirm-box').hidden = true;
   pendingCreate = null;
   await submitNewWoodland(true);
+}
+
+// Tutorial (TUT-P1-R18): opens this dialog with a lesson's starter recipe and sends it through the same create path — the
+// same fence, the same unsaved-progress discard confirmation and the same refusal display. Since Custom Woodland Builder
+// Part 2 the dialog no longer has rectangle fields, so the recipe goes to Core as the legacy Forest Maker rectangle recipe
+// on the 'custom' choice (the woodland is identical to the one the lesson was written for). The values are lesson
+// constants; Core validates them (D-020: no bounds checks here). If Core's preview refuses the recipe, the dialog stays
+// open showing Core's message and nothing is sent.
+export async function createStarterWoodland(starter) {
+  if (!starter || !state.view || state.busy || state.batch || state.queueRunning) return;
+  await openWoodlandDialog();
+  const custom = document.querySelector('input[name="woodland-choice"][value="custom"]');
+  if (!state.woodlandOptions || !byId('woodland-dialog').open || !custom) return;
+  custom.checked = true;
+  starterRecipe = {
+    widthM: starter.widthM, lengthM: starter.lengthM, laneCount: starter.laneCount, startAgeYears: starter.startAgeYears,
+    stemsPerHa: starter.stemsPerHa, seed: starter.seed, speciesMix: starter.speciesMix,
+    oakPercent: starter.oakPercent, beechPercent: starter.beechPercent,
+  };
+  starterSiteMoisture = starter.siteMoisture || null;
+  byId('woodland-economy').checked = Boolean(starter.economyEnabled);
+  byId('woodland-jay').checked = Boolean(starter.jayAcornDispersal);
+  byId('woodland-nearby-oak').checked = false;
+  byId('woodland-storm').checked = starter.stormModel === 1;
+  byId('woodland-standing-deadwood').checked = Boolean(starter.standingDeadwood);
+  renderCustomVisibility();
+  const site = byId('woodland-site-moisture');
+  if (site && starter.siteMoisture && [...site.options].some((o) => o.value === starter.siteMoisture)) site.value = starter.siteMoisture;
+  renderSiteControls();
+  await requestWoodlandPreview();
+  if (byId('woodland-create').disabled) return;
+  await onWoodlandCreate();
 }
 
 export function onWoodlandCancelDiscard() {

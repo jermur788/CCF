@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -213,7 +214,7 @@ async function checkLayout(cdp, label, expectMulti) {
       minimapHidden, laneToggleHidden, advSub };
   })()`);
   const multiOk = expectMulti
-    ? (!geom.minimapHidden && !geom.laneToggleHidden && geom.advSub.includes('All lanes'))
+    ? (!geom.minimapHidden && !geom.laneToggleHidden && geom.advSub.includes('All racks'))
     : (geom.minimapHidden && geom.laneToggleHidden && geom.advSub.includes('Both areas'));
   check(geom.noHScroll && geom.maxTopDelta <= 10 && geom.allInWidth && geom.besideSaves && geom.badgeUnclipped && multiOk,
     `layout (${label}): zero h-scroll (${geom.scrollW}<=${geom.innerW}), single-row topbar (delta=${geom.maxTopDelta}px), New woodland beside Saved games, multi=${expectMulti} (${geom.advSub})`);
@@ -788,11 +789,13 @@ async function main() {
     await cdp.send('Runtime.enable');
     await cdp.send('Log.enable');
     await cdp.send('Network.enable');
+    await seedTutorialOpeningNone(cdp);
     await setViewport(cdp, width, height);
     await cdp.send('Page.navigate', { url });
     await waitFor(cdp, "document.getElementById('year-value') && document.getElementById('year-value').textContent.trim() !== '–'",
       'the /multi page to render', 30000);
     await sleep(300);
+    await assertTutorialOpeningClosed(cdp, 'phase2a first load');
     if (mode === 'full') await runFull(cdp, collectEvents, auditErrors, netTracker);
     else if (mode === 'restart-load') await runRestartLoad(cdp, collectEvents, auditErrors, netTracker);
     else if (mode === 'overflow-503') await runOverflow503(cdp, collectEvents, auditErrors);

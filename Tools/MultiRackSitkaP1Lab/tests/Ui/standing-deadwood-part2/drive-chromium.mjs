@@ -13,6 +13,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../../shared/tutorial-opening.mjs';
 
 const lab = fileURLToPath(new URL('../../../', import.meta.url));
 const output = resolve(process.argv[2]);
@@ -127,6 +128,7 @@ async function withPage(width, height, tag, url, work) {
     const tabs = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
     cdp = await connect(tabs.find(tab => tab.type === 'page').webSocketDebuggerUrl);
     for (const domain of ['Page', 'Runtime', 'Log', 'Network']) await cdp.send(domain + '.enable');
+    await seedTutorialOpeningNone(cdp);
     await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await cdp.send('Page.navigate', { url });
     const js = async expression => {
@@ -162,6 +164,7 @@ async function withPage(width, height, tag, url, work) {
       await writeFile(join(output, tag + '-' + name + '.png'), Buffer.from(image.data, 'base64'));
     };
     await wait("document.querySelector('#year-value') && document.querySelector('#year-value').textContent === '0' && document.querySelector('#tree-caption').textContent.length > 0", 'initial woodland');
+    await assertTutorialOpeningClosed(cdp, 'standing-deadwood ' + tag);
     return await work({ js, wait, click, set, key, shot });
   } finally {
     const relevant = cdp?.events.filter(({ method, params }) =>

@@ -1,30 +1,36 @@
 // S0c provenance: panels/time-history.js [L4] — section(s) 17a from multi.js
-import { announce, applyPayload, call, clearAlert, currentFence, lockCommands, recoveryFor, refreshMultiStandFrame, refusedByLock, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
+import { announce, applyPayload, call, clearAlert, currentFence, lockCommands, refreshMultiStandFrame, refusedByLock, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
 import { reread } from '../commands.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { el, fixed, label, lightIndexText, plural, table } from '../dom.js';
-import { areaShort, byId, draftTotal, isEconomyEnabled, isMultiLaneStand, pct1, scotsPineEcology, speciesLabel, state } from '../store.js';
+import { areaShort, byId, draftTotal, isEconomyEnabled, isMultiLaneStand, pct1, reviewStopText, scotsPineEcology, speciesLabel, state } from '../store.js';
 import { showPane } from './work-plan.js';
   // ---- Phase 1 Step 2: Skip to Review, On-Demand History Drawer, and On-Demand Structure Panel -----------------------
 
   const PROV_META = {
-    Recorded: ['RECORDED', 'prov-recorded', 'L1 Recorded historical fact — committed when work executed or an annual step closed'],
-    Current: ['CURRENT', 'prov-current', 'L2 Current observed state — read directly from the current committed root'],
-    Derived: ['DERIVED', 'prov-derived', 'L3 Derived comparison — computed deterministically from recorded and/or current state'],
-    Reconstructed: ['RECONSTRUCTED', 'prov-reconstructed', 'L3 Reconstructed — cross-referenced from related committed records'],
-    SessionOnly: ['SESSION-ONLY', 'prov-session-only', 'L2 Session-only — ephemeral session read-out not archived per past year'],
-    NotRecorded: ['NOT RECORDED', 'prov-not-recorded', 'Absent — not stored by the 2D engine and never fabricated from current state'],
-    RECORDED: ['RECORDED', 'prov-recorded', 'L1 Recorded historical fact'],
-    CURRENT: ['CURRENT', 'prov-current', 'L2 Current observed state'],
-    DERIVED: ['DERIVED', 'prov-derived', 'L3 Derived comparison'],
-    RECONSTRUCTED: ['RECONSTRUCTED', 'prov-reconstructed', 'L3 Reconstructed'],
-    'SESSION-ONLY': ['SESSION-ONLY', 'prov-session-only', 'L2 Session-only'],
-    'NOT RECORDED': ['NOT RECORDED', 'prov-not-recorded', 'Absent (NOT RECORDED — never fabricated)'],
+    RECORDED: ['Recorded at the time', 'prov-recorded', 'Stored when work was carried out or a year ended'],
+    CURRENT: ['Current reading', 'prov-current', 'Read from the woodland as it is now'],
+    DERIVED: ['Calculated comparison', 'prov-derived', 'Calculated from recorded or current readings'],
+    RECONSTRUCTED: ['Pieced together from records', 'prov-reconstructed', 'Cross-checked against related records'],
+    'SESSION-ONLY': ['This session only', 'prov-session-only', 'Available now and not archived by year'],
+    'NOT RECORDED': ['Not recorded', 'prov-not-recorded', 'No reading was stored'],
   };
+  const PROV_CODES = {
+    Recorded: 'RECORDED', Current: 'CURRENT', Derived: 'DERIVED', Reconstructed: 'RECONSTRUCTED',
+    SessionOnly: 'SESSION-ONLY', NotRecorded: 'NOT RECORDED',
+  };
+  const HISTORY_DISCLOSURES = {
+    PastOverheadCanopyCover: ['Past canopy cover', 'The current canopy reading is available on the map. History does not store it by year.'],
+    PastTreeByTreeStructure: ['Past measurements of individual trees', 'History does not store diameter, height, crown and position for each tree.'],
+    PerAreaPlantedAccountSplits: ['Planting counts by rack or area', 'History records planting totals for the whole woodland.'],
+    FinancialLedger: ['Financial records', 'Financial records are unavailable with Money Off.'],
+  };
+  const REVIEW_INTERVAL_NOTE = 'The review interval is a game setting.';
 
-  function provPill(value, customTitle) {
-    const [text, cls, defTitle] = PROV_META[value] || [String(value || ''), 'prov-derived', ''];
-    return el('span', { class: 'prov-pill ' + cls, title: customTitle || defTitle }, text);
+  function provPill(value, glossary = false) {
+    const code = PROV_CODES[value] || value;
+    const [text, cls, title] = PROV_META[code] || ['Source unavailable', 'prov-derived', ''];
+    return el('span', { class: 'prov-pill ' + cls, title }, glossary ? value : text);
   }
 
   export function renderSkipControl() {
@@ -35,25 +41,25 @@ import { showPane } from './work-plan.js';
     const p = state.reviewPreview;
     if (!p) {
       lbl.textContent = 'Skip to review';
-      sub.textContent = 'GAMEPLAY CALIBRATION';
+      sub.textContent = 'Management review';
       btn.classList.remove('blocked');
       return;
     }
     const targetText = 'Skip → Yr ' + p.suggestedTargetYear + (p.isObservationPeriod ? ' (Obs.)' : '');
     lbl.textContent = targetText;
     if (!p.eligible && p.stopReason === 'WorkPlanOpen') {
-      sub.textContent = (p.isObservationPeriod ? 'Quiet obs. · ' : '') + 'Work plan open · GAMEPLAY CALIBRATION';
+      sub.textContent = (p.isObservationPeriod ? 'Quiet obs. · ' : '') + 'Work plan open';
     } else if (!p.eligible && p.stopReason === 'StandCannotAdvance') {
-      sub.textContent = 'Stand cannot advance · GAMEPLAY CALIBRATION';
+      sub.textContent = 'Stand cannot advance';
     } else if (p.isObservationPeriod) {
-      sub.textContent = 'Quiet observation · GAMEPLAY CALIBRATION';
+      sub.textContent = 'Quiet observation';
     } else if (p.anchorFellYear !== null && p.anchorFellYear !== undefined) {
-      sub.textContent = (p.isOverdue ? 'Review (overdue) · ' : 'Review (Fell Yr ' + p.anchorFellYear + ') · ') + 'GAMEPLAY CALIBRATION';
+      sub.textContent = p.isOverdue ? 'Review (overdue)' : 'Review (Fell Yr ' + p.anchorFellYear + ')';
     } else {
-      sub.textContent = 'GAMEPLAY CALIBRATION';
+      sub.textContent = 'Management review';
     }
     btn.classList.toggle('blocked', !p.eligible);
-    btn.setAttribute('title', (p.label ? p.label + ' ' : '') + (p.calibrationNote || ''));
+    btn.setAttribute('title', (p.eligible ? 'Advance to the suggested review year.' : reviewStopText(p.stopReason)) + ' ' + REVIEW_INTERVAL_NOTE);
   }
 
   export async function refreshReviewPreview() {
@@ -80,10 +86,9 @@ import { showPane } from './work-plan.js';
         ? 'Anchored to last recorded Fell in Year ' + s.anchorFellYear + '.'
         : 'Management review interval.');
     box.replaceChildren(...[
-      el('p', { class: 'alert-title' }, 'Skip summary: ' + stepText + ' · Stop reason: ', el('code', null, s.stopReason)),
-      s.stopDetail ? el('p', null, s.stopDetail) : null,
+      el('p', { class: 'alert-title' }, 'Skip summary: ' + stepText + ' · ' + reviewStopText(s.stopReason)),
       el('p', { class: 'small-note' }, periodNote),
-      el('p', { class: 'small-note' }, s.calibrationNote),
+      el('p', { class: 'small-note' }, REVIEW_INTERVAL_NOTE),
     ].filter(Boolean));
   }
 
@@ -119,15 +124,15 @@ import { showPane } from './work-plan.js';
       const viewPlanBtn = code === 'WorkPlanOpen' ? el('button', { type: 'button', class: 'secondary small' }, 'Open Work Plan') : null;
       if (viewPlanBtn) viewPlanBtn.addEventListener('click', () => { showPane('plan'); byId('plan-heading').focus(); });
       showAlert([
-        el('p', { class: 'alert-title' }, 'Refused: Skip to review (' + code + ')'),
-        el('p', null, el('code', null, code), ' — ' + (code === 'WorkPlanOpen'
-          ? 'Open Pending or Approved work must be executed, cancelled, or removed before skipping ahead. Skip never cancels open work.'
-          : (preview.label || recoveryFor(code)))),
-        el('p', { class: 'small-note' }, preview.calibrationNote),
+        el('p', { class: 'alert-title' }, 'Could not skip to review'),
+        el('p', null, reviewStopText(code) + (code === 'WorkPlanOpen'
+          ? ' Execute, cancel or remove pending or approved work before skipping ahead.'
+          : '')),
+        el('p', { class: 'small-note' }, REVIEW_INTERVAL_NOTE),
         el('p', null, label('MultiNothingChanged') + '. Current ecological year ' + state.view.source.ecologicalYear + '.'),
         viewPlanBtn,
       ]);
-      announce('Refused Skip to review (' + code + '). ' + (code === 'WorkPlanOpen' ? 'Resolve open Pending or Approved work first.' : '') + ' Nothing changed.');
+      announce('Could not skip to review. ' + reviewStopText(code) + ' Nothing changed.');
       return;
     }
 
@@ -153,10 +158,8 @@ import { showPane } from './work-plan.js';
         requestedTargetYear: p.requestedTargetYear,
         completedYearsCount: (p.completedYears || []).length,
         stopReason: p.stopReason,
-        stopDetail: p.stopDetail || null,
         isObservationPeriod: Boolean(p.isObservationPeriod),
         anchorFellYear: p.anchorFellYear,
-        calibrationNote: p.calibrationNote || preview.calibrationNote,
       };
       if (isMultiLaneStand() || (p.view && p.view.areas && p.view.areas.length >= 3)) {
         const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Skip to review');
@@ -167,7 +170,7 @@ import { showPane } from './work-plan.js';
       showPane('history');
       byId('year-heading').focus();
       announce('Skipped Year ' + p.startYear + ' → Year ' + p.destinationYear + ' (' +
-        plural((p.completedYears || []).length, 'year', 'years') + ', ' + p.stopReason + ').' +
+        plural((p.completedYears || []).length, 'year', 'years') + '). ' + reviewStopText(p.stopReason) +
         (drafts ? ' ' + plural(drafts, 'unsent draft choice was', 'unsent draft choices were') + ' cleared.' : ''));
       refreshReviewPreview();
       if (state.historyOpen) loadHistoryIndex(null, false);
@@ -453,7 +456,7 @@ import { showPane } from './work-plan.js';
         outParts.push(el('div', { class: 'history-card-head' },
           el('h4', null, 'Planted juvenile accounts (Whole-woodland scope)'),
           el('div', { class: 'history-pills' }, provPill('RECORDED'), provPill('NOT RECORDED'))));
-        outParts.push(table('Whole-woodland planted accounts (per-area split NOT RECORDED)',
+        outParts.push(table('Planting totals for the whole woodland',
           ['Species', 'Scope', 'Start', 'Remaining', 'Promoted', 'Deaths (veg/light/browse)'],
           out.wholeWoodlandPlantedAccounts.map((p) => [
             speciesLabel(p.speciesId),
@@ -463,7 +466,7 @@ import { showPane } from './work-plan.js';
             String(p.promoted),
             p.vegetationDeaths + ' / ' + p.lightDeaths + ' / ' + p.browseDeaths,
           ])));
-        outParts.push(el('p', { class: 'small-note' }, provPill('NOT RECORDED'), ' ', out.perAreaPlantedSplitNote));
+        outParts.push(el('p', { class: 'small-note' }, provPill('NOT RECORDED'), ' ', HISTORY_DISCLOSURES.PerAreaPlantedAccountSplits[1]));
       }
     }
     if (d.annualRecordEndingInYear) {
@@ -519,7 +522,7 @@ import { showPane } from './work-plan.js';
           el('div', { class: 'history-pills' }, provPill(cmp.currentProvenance || 'CURRENT'), provPill(cmp.deltaProvenance || 'DERIVED'))),
         el('p', { class: 'non-causal-box', 'data-non-causal': 'true' }, cmp.nonCausalStatement),
         table('Current stand vs Observed Year ' + d.observedYear,
-          ['Area', 'Current live (CURRENT)', 'Stem delta (DERIVED)', 'Current BA m²/ha', 'BA delta', 'Deadwood logs', 'Planted (act/prom/dead)'],
+          ['Area', 'Living trees now', 'Change in living trees', 'Current BA m²/ha', 'BA delta', 'Deadwood logs', 'Planted (act/prom/dead)'],
           (cmp.areas || []).map((a) => [
             areaShort(a.areaId),
             String(a.currentLiveStems),
@@ -532,7 +535,7 @@ import { showPane } from './work-plan.js';
             a.plantedJuvenilesAliveActive === null || a.plantedJuvenilesAliveActive === undefined ? '–'
               : a.plantedJuvenilesAliveActive + ' / ' + a.plantedJuvenilesPromoted + ' / ' + a.plantedJuvenilesDead,
           ])),
-        el('p', { class: 'small-note' }, provPill('SESSION-ONLY'), ' Current overhead canopy cover and modelled light are session-only live map read-outs and are never back-filled into past years.'),
+        el('p', { class: 'small-note' }, provPill('SESSION-ONLY'), ' Canopy cover and simulated light are available on the current map. History does not store them for past years.'),
       ];
       cards.push(el('section', { class: 'history-card history-card-current', 'data-history-section': 'later-comparison' }, ...cmpParts));
     }
@@ -575,7 +578,7 @@ import { showPane } from './work-plan.js';
         } else {
           finParts.push(el('p', { class: 'small-note' }, 'No financial settlements recorded in Year ' + eh.year + '.'));
         }
-        if (eh.disclosure) finParts.push(el('p', { class: 'small-note' }, eh.disclosure));
+        if (eh.disclosure) finParts.push(el('p', { class: 'small-note' }, 'Timber grades use stem size and recorded pruning. Prices are estimates in the simulator.'));
         cards.push(el('section', { class: 'history-card history-card-finance', 'data-history-section': 'financial-ledger' }, ...finParts));
       } else if (state.historyEconomyError) {
         cards.push(el('section', { class: 'history-card history-card-finance', 'data-history-section': 'financial-ledger' },
@@ -587,17 +590,20 @@ import { showPane } from './work-plan.js';
     // 4. Honest NOT RECORDED disclosures + Provenance Glossary
     const discParts = [
       el('div', { class: 'history-card-head' },
-        el('h3', null, 'Not Recorded in 2D History'),
+        el('h3', null, 'What History does not record'),
         provPill('NOT RECORDED')),
-      el('ul', { class: 'disclosure-list' }, ...(d.notRecordedDisclosures || []).map((item) => el('li', null,
-        el('div', null, provPill(item.provenanceLabel || 'NOT RECORDED'), ' ', el('strong', null, item.fieldKey)),
-        el('span', null, item.explanation)))),
+      el('ul', { class: 'disclosure-list' }, ...(d.notRecordedDisclosures || []).map((item) => {
+        const [title, description] = HISTORY_DISCLOSURES[item.fieldKey] || ['Other readings', 'History does not store these readings.'];
+        return el('li', null,
+          el('div', null, provPill(item.provenanceLabel || 'NOT RECORDED'), ' ', el('strong', null, title)),
+          el('span', null, description));
+      })),
     ];
     if (d.provenanceGlossary && d.provenanceGlossary.length > 0) {
       discParts.push(el('details', { class: 'more' },
         el('summary', null, 'Provenance tier definitions (all 6 tiers)'),
         el('ul', { class: 'disclosure-list' }, ...d.provenanceGlossary.map((g) => el('li', null,
-          el('div', null, provPill(g.label), ' ', el('strong', null, g.d073Tier)),
+          el('div', null, provPill(g.label, true), ' ', el('strong', null, g.d073Tier)),
           el('span', { class: 'small-note' }, g.description))))));
     }
     cards.push(el('section', { class: 'history-card history-card-disclosures', 'data-history-section': 'not-recorded' }, ...discParts));

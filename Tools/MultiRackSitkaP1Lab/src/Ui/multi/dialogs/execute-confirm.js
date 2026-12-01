@@ -80,9 +80,9 @@ import { approvedSalvage, approvedClears, approvedPlantings, approvedPrunes, byI
     const names = confirmation.orders.concat(confirmation.prunes).map((order) => order.treeId)
       .concat(confirmation.clears.map((c) => 'Cell(' + c.column + ',' + c.row + ')'))
       .concat(confirmation.plantings.map((p) => p.orderId), confirmation.salvage.map((order) => order.deadwoodId));
-    lockCommands(unpaired ? 'Confirmation withdrawn — the read-out of this view is unavailable' : 'Confirmation withdrawn — the approved plan changed',
+    lockCommands(unpaired ? 'Confirmation withdrawn — some readings did not arrive' : 'Confirmation withdrawn — the approved plan changed',
       'The Execute confirmation showed ' + (names.join(', ') || 'no orders') +
-      '. ' + (unpaired ? 'The view that has just arrived came without its engine read-out, so its orders cannot be checked'
+      '. ' + (unpaired ? 'Some readings did not arrive, so the orders cannot be checked'
         : 'The view that has just arrived no longer shows that plan with that fence') + ', so nothing was sent. Review the plan now ' +
       'shown, then choose Re-read; after a successful re-read you can choose Execute again.');
   }

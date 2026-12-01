@@ -16,7 +16,8 @@ import { clearCompetition, clearDraft, competitionTag, onBatchResultClick, recon
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { closeHistoryDrawer, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure } from './panels/time-history.js';
 import { navigatorSnapshot, panMap, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, workTotals, zoomMap } from './panels/work-plan.js';
-import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, byId, currentArea, currentJuvenile, currentLens, deadwoodLifecycle, draftOf, draftTotal, ecoArea, hooks, isEconomyEnabled, isMultiLaneStand, juvenileById, livingIn, maxAdjacentLanes, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, readoutState, s4Area, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, worldFromMap } from './store.js';
+import { initTutorial, tutorialAfterRender, tutorialEscape } from './tutorial/runner.js';
+import { approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, byId, currentArea, currentJuvenile, currentLens, deadwoodLifecycle, draftOf, draftTotal, ecoArea, hooks, isEconomyEnabled, isMultiLaneStand, juvenileById, livingIn, maxAdjacentLanes, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, readoutState, s4Area, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, worldFromMap } from './store.js';
   // ---- rendering ------------------------------------------------------------------------------------------------------
 
   function renderAll() {
@@ -53,6 +54,8 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
     renderCommandGate();
     renderMapControls();
     renderInspection();
+    // Tutorial (TUT-P1): observes the state just rendered; it never switches panes and never sends a forestry command.
+    tutorialAfterRender(state);
     if (focusKey) {
       const again = document.querySelector('[data-focus-key="' + CSS.escape(focusKey) + '"]');
       if (again && again !== document.activeElement) again.focus();
@@ -60,6 +63,13 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
   }
 
   function experimentBadgeText() {
+    const recipe = state.recipe;
+    const summary = state.view?.woodlandSummary;
+    // Custom Woodland Builder woodlands share the generator ID but keep the server's own badge.
+    if (recipe?.generatorId === 'ccf-2d-forest-maker' && recipe.speciesMix !== 'CustomWoodland' && summary) {
+      return ['Forest Maker', fixed(summary.areaHa, 2) + ' ha', plural(recipe.laneCount, 'rack', 'racks'),
+        FOREST_MAKER_MIX_NAMES[recipe.speciesMix], 'Simulated woodland'].filter(Boolean).join(' · ');
+    }
     if (state.experimentBadge) return state.experimentBadge;
     if (state.ecology && state.ecology.experimentBadge) return state.ecology.experimentBadge;
     return state.view && state.view.experiment.experimentId === 'mad-ma1-mixed-demo-v1'
@@ -78,6 +88,7 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
     badgeEl.textContent = badgeText;
     badgeEl.setAttribute('title', badgeText);
     byId('year-value').textContent = String(view.source.ecologicalYear);
+    renderStandChip(view);
     const econOn = isEconomyEnabled();
     const econ = state.economy;
     const econToggle = byId('economy-toggle');
@@ -103,7 +114,7 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
         }
         byId('economy-stage').textContent = econ
           ? (econ.nextHarvestStageLabel + ' · ' + econ.minimumHarvestFloorDisplay + ' floor')
-          : 'Economy read-out unavailable';
+          : 'Money readings unavailable — choose Re-read';
         const hoursWrap = byId('economy-hours-wrap');
         if (hoursWrap && econ && econ.landownerAllowanceTooltip) {
           hoursWrap.setAttribute('title', econ.landownerAllowanceTooltip);
@@ -117,17 +128,17 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
       }
     }
     byId('advance-label').textContent = isMulti
-      ? 'Advance one ecological year (all lanes)'
+      ? 'Advance one ecological year (all racks)'
       : label('MultiAdvanceYear');
     const advSub = byId('advance-sub');
-    if (advSub) advSub.textContent = isMulti ? 'All lanes · does not execute work' : 'Both areas · does not execute work';
+    if (advSub) advSub.textContent = isMulti ? 'All racks · does not execute work' : 'Both areas · does not execute work';
     const planEyebrow = byId('plan-card-eyebrow');
-    if (planEyebrow) planEyebrow.textContent = isMulti ? 'Shared Work Plan · all lanes' : 'Shared Work Plan · both areas';
+    if (planEyebrow) planEyebrow.textContent = isMulti ? 'Shared Work Plan · all racks' : 'Shared Work Plan · both areas';
     const laneToggle = byId('lane-mode-toggle');
     if (laneToggle) {
       laneToggle.hidden = !isMulti;
       laneToggle.setAttribute('aria-pressed', String(state.singleLaneMode));
-      laneToggle.textContent = state.singleLaneMode ? '1 lane (on)' : '1 lane';
+      laneToggle.textContent = state.singleLaneMode ? '1 rack (on)' : '1 rack';
     }
     const summaryEl = document.querySelector('.summary');
     if (summaryEl) summaryEl.classList.toggle('multi-lane', isMulti);
@@ -139,15 +150,15 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
         const cov = canopy ? pct(canopy.geometricCoverFraction) : '–';
         const rd = canopy ? fixed(canopy.relativeDensity, 2) : '–';
         const isCurrent = area.areaId === state.areaId;
-        const shortName = area.areaId.startsWith('MA-') ? area.areaId.slice(3) : area.label;
+        const name = areaName(area.areaId);
         return el('button', {
           type: 'button',
           class: 'lane-strip-pill' + (isCurrent ? ' current' : ''),
           'data-strip-lane': area.areaId,
           'aria-pressed': String(isCurrent),
-          title: area.label + ' · ' + area.stand.livingCount + ' living · Cover ' + cov + ' · RD ' + rd,
+          title: name + ' · ' + area.stand.livingCount + ' living · Cover ' + cov + ' · RD ' + rd,
         },
-        el('span', { class: 'lane-strip-name' }, 'Lane ' + shortName),
+        el('span', { class: 'lane-strip-name' }, name),
         el('span', { class: 'lane-strip-stat' }, String(area.stand.livingCount) + ' trees'),
         el('span', { class: 'lane-strip-sub' }, cov + ' · RD ' + rd));
       }));
@@ -156,7 +167,7 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
         class: 'card area-card' + (area.areaId === state.areaId ? ' current' : '') },
         el('span', { class: 'dot', 'aria-hidden': 'true' }),
         el('div', { class: 'area-card-main' },
-          el('p', { class: 'eyebrow' }, area.label + ' · living stand'),
+          el('p', { class: 'eyebrow' }, areaName(area.areaId) + ' · living stand'),
           el('p', { class: 'area-card-count' }, el('strong', null, String(area.stand.livingCount)), ' ', el('span', null, 'living trees'))),
         el('div', { class: 'area-card-side' },
           el('strong', null, fixed(area.stand.basalAreaM2PerHa, 1)),
@@ -180,12 +191,14 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
         : 'No queued work';
     byId('plan-summary-sub').textContent = [totalApproved > 0 ? 'nothing executed yet' : totalPending > 0 ? 'not approved' : '',
       drafts > 0 ? plural(drafts, 'draft choice', 'draft choices') : ''].filter(Boolean).join(' · ');
-    byId('notice-line').textContent = badgeText + ' · Site unknown · Modelled light · not calibrated PAR';
+    byId('notice-line').textContent = badgeText + ' · Site unknown';
     const readout = readoutState();
+    // The accepted experiment disclosure is shown verbatim. Only the unavailable branch's lead sentence uses the plain
+    // READINGS_UNAVAILABLE wording (Guardrail 7 audit); its four statements stay as they were.
     byId('disclosure').textContent = readout === 'phase2' || readout === 'stage4'
       ? (view.experiment.experimentId === 'mad-ma1-mixed-demo-v1' ? view.experiment.disclosure : label('MultiDisclosureStage4'))
       : readout === 'legacy' ? label('MultiDisclosure') :
-      'Model read-out unavailable for this view, so the model statements are not shown. Choose Re-read. ' +
+      READINGS_UNAVAILABLE + ' ' +
       [label('MultiSyntheticStatement'), label('MultiNotComparable'), label('MultiSiteUnknown'), label('MultiNoTransfer')].join('. ') + '.';
     const chips = [];
     const chipList = (readout === 'phase2' || readout === 'stage4')
@@ -193,10 +206,24 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
       : readout === 'legacy' ? CHIPS : CHIPS.filter((pair) => pair[0] !== 'MultiChipEdgeExcluded');
     chipList.forEach(([chip, full], index) => {
       if (index > 0) chips.push(' · ');
-      chips.push(el('abbr', { title: label(full) }, label(chip)));
+      chips.push(el('abbr', { title: full === 'MultiConnectedWoodland' ? 'Growth and crowns reflect crowding across the woodland.' : label(full) }, label(chip)));
     });
     byId('flags').replaceChildren(...chips);
     byId('session-note').replaceChildren(el('abbr', { title: label('MultiSessionOnly') }, label('MultiChipSessionOnly')));
+  }
+
+  // Whole-woodland Average DBH and Basal Area (TUT-P1-R17): formatted from the C# woodland summary only. When the summary is
+  // absent the chip shows a dash; the page never computes a fallback.
+  function renderStandChip(view) {
+    const chip = byId('stand-chip');
+    const summary = view.woodlandSummary;
+    const parts = summary
+      ? ['Avg DBH ', el('strong', null, fixed(summary.averageDbhCm, 1) + ' cm'), ' · BA ', el('strong', null, fixed(summary.basalAreaM2PerHa, 1) + ' m²/ha')]
+      : ['Avg DBH ', el('strong', null, '–'), ' · BA ', el('strong', null, '–')];
+    const text = parts.map((part) => (typeof part === 'string' ? part : part.textContent)).join('');
+    if (chip.getAttribute('data-text') === text) return;
+    chip.setAttribute('data-text', text);
+    chip.replaceChildren(...parts);
   }
 
   // Standing deadwood & decay: the area's Core standing and fallen counts; otherwise the existing deadwood-record count.
@@ -211,14 +238,10 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
     const s4 = s4Area(areaId);
     const readout = state.stage4;
     if (!s4 || !readout) {
-      return el('p', { class: 'area-readouts' }, 'Engine read-out unavailable for this view — choose Re-read.');
+      return el('p', { class: 'area-readouts' }, READINGS_UNAVAILABLE);
     }
     const c = s4.canopy;
-    const m = readout.models;
     const ea = ecoArea(areaId);
-    const em = state.ecology ? state.ecology.models : null;
-    const tuple = em ? [em.adult, em.mortality, em.crown, em.regeneration, em.species].join('/')
-      : [m.adultModelVersion, m.mortalityModelVersion, m.crownModelVersion].join('/');
     let speciesText = null;
     if (ea && ea.liveAdultsBySpecies) {
       const s = ea.liveAdultsBySpecies['sitka-spruce'] || 0;
@@ -232,10 +255,7 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
       el('div', null, el('dt', null, 'RD'), el('dd', null, fixed(c.relativeDensity, 2))),
       el('div', null, el('dt', null, 'Deaths'), el('dd', null, c.annualNaturalDeaths + '/yr', ' ',
         el('small', null, '· ' + deadwoodCountText(areaId, c)))),
-      speciesText ? el('div', null, el('dt', null, 'Species'), el('dd', null, speciesText)) : null,
-      el('div', { class: 'model-badge-extra' }, el('dt', { class: 'sr-only' }, 'Model'), el('dd', { class: 'model-badge' },
-        el('abbr', { title: 'Model tuple ' + tuple + ' · ' + m.lightModelVersion + ' (' + fixed(m.lightCellM, 1) + ' m cells)' }, 'Model ' + tuple),
-        el('abbr', { title: m.notCalibratedCaveat }, 'Light: not PAR'))));
+      speciesText ? el('div', null, el('dt', null, 'Species'), el('dd', null, speciesText)) : null);
   }
 
   function renderModeAndOverlayControls() {
@@ -290,7 +310,7 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
       return el('button', { type: 'button', class: 'area-tab', 'data-area': area.areaId, 'data-focus-key': 'area:' + area.areaId,
         'aria-pressed': String(area.areaId === state.areaId) },
         areaThumb(area),
-        el('span', { class: 'area-name' }, area.label),
+        el('span', { class: 'area-name' }, areaName(area.areaId)),
         inPlan > 0 ? el('span', { class: 'area-plan' }, inPlan + ' in plan') : null,
         el('span', { class: 'sr-only' }, ' · ' + area.stand.livingCount + ' living · ' + fixed(area.areaHa, 4) + ' ha'));
     }));
@@ -333,7 +353,7 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
         state.areaId = prevAreaId;
         renderAll();
         if (frame.kind !== 'budget') {
-          showAlert([el('p', { class: 'alert-title' }, 'Could not load lanes for ' + areaName(areaId) + '.'), rereadButton()]);
+          showAlert([el('p', { class: 'alert-title' }, 'Could not load racks for ' + areaName(areaId) + '.'), rereadButton()]);
         }
         return;
       }
@@ -517,7 +537,7 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
         state.overlap = candidates.length > 1 ? { areaId: area.areaId, candidates } : null;
         chooseTree(area.areaId, candidates[0].treeId, false);
         if (switchedLane || fenceMoved) {
-          await refreshMultiStandFrame(area.areaId, state.singleLaneMode, 'Focus lane ' + area.areaId, { keepOverlap: true });
+          await refreshMultiStandFrame(area.areaId, state.singleLaneMode, 'Focus ' + areaName(area.areaId), { keepOverlap: true });
         }
         if (candidates.length > 1) announce('Selected tree ' + candidates[0].treeId + '. ' + fill(label('CrownsOverlap'), { n: candidates.length }) + '.');
         return;
@@ -581,7 +601,7 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
   async function toggleSingleLaneMode() {
     if (!state.view || state.busy || state.batch || state.queueRunning) return;
     if (!isMultiLaneStand()) {
-      announce('1-lane precision toggle applies to multi-lane woodlands (3 or more lanes).');
+      announce('Single-rack view is available in woodlands with at least three racks.');
       return;
     }
     const prevSingle = state.singleLaneMode;
@@ -593,7 +613,7 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
     document.documentElement.classList.add('busy');
     let frame;
     try {
-      frame = await refreshMultiStandFrame(state.areaId, nextSingle, 'Toggle lane view');
+      frame = await refreshMultiStandFrame(state.areaId, nextSingle, 'Switch rack view');
     } finally {
       state.busy = false;
       document.documentElement.classList.remove('busy');
@@ -604,7 +624,7 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
       renderAll();
       return;
     }
-    announce(state.singleLaneMode ? '1-lane precision mode active.' : 'Adjacent-lanes view active.');
+    announce(state.singleLaneMode ? 'Showing one rack.' : 'Showing neighbouring racks.');
   }
 
   function cycleLane(delta) {
@@ -678,12 +698,13 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
   // Escape precedence (topmost layer first):
   // 1) open native <dialog open> closes itself;
   // 2) open shared explanation popover (#explain-popover) dismisses first;
-  // 3) expanded full-legend popover collapses to compact contextual legend;
-  // 4) open on-demand History drawer closes WITHOUT clearing drafts, selection, lens, map mode or overlay;
-  // 5) non-empty search box clears itself;
-  // 6) Plant / Spot Clear / Inspect Cell mode exits to Select Tree WITHOUT clearing draft Fell ticks or overlay;
-  // 7) PJ sapling inspection closes back to adult tree inspector WITHOUT clearing draft Fell ticks;
-  // 8) adult tree selection closes. Work Plan is NEVER mutated by Escape.
+  // 3) a tutorial spotlight hides (TUT-P1-R14); the step, tutorial progress and pane are unchanged;
+  // 4) expanded full-legend popover collapses to compact contextual legend;
+  // 5) open on-demand History drawer closes WITHOUT clearing drafts, selection, lens, map mode or overlay;
+  // 6) non-empty search box clears itself;
+  // 7) Plant / Spot Clear / Inspect Cell mode exits to Select Tree WITHOUT clearing draft Fell ticks or overlay;
+  // 8) PJ sapling inspection closes back to adult tree inspector WITHOUT clearing draft Fell ticks;
+  // 9) adult tree selection closes. Work Plan is NEVER mutated by Escape.
   // Safe hotkeys (1-5, [, ], H, W, M, ?) are strictly ignored in text-entry/input/select/textarea/contenteditable contexts
   // and whenever a modal dialog is open; zero unguarded shortcuts exist for Approve, Execute, or session reset.
   function onKeyDown(event) {
@@ -694,6 +715,11 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
       if (isExplainOpen()) {
         event.preventDefault();
         closeExplain(true);
+        return;
+      }
+      // Layer 3 (TUT-P1-R14): a tutorial spotlight hides; the step, progress and pane are unchanged.
+      if (tutorialEscape()) {
+        event.preventDefault();
         return;
       }
       if (state.legendExpanded) {
@@ -1089,7 +1115,7 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
             const wanted = visibleLaneIds(allAreas(), state.areaId, false, window.innerWidth);
             const missing = wanted.some((id) => !areaView(id));
             if (missing && !state.busy) {
-              await refreshMultiStandFrame(state.areaId, false, 'Resize lane window');
+              await refreshMultiStandFrame(state.areaId, false, 'Resize rack view');
               return;
             }
           }
@@ -1129,5 +1155,6 @@ import { approvedSalvage, pendingSalvage, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZO
   renderCompactLegend();
   initExplainPopover();
   wire();
+  initTutorial();
   // Ask whether a survey inspection is open only after the boot read, so the stand/view boot order is unchanged.
   reread(false).then(restoreInspection);

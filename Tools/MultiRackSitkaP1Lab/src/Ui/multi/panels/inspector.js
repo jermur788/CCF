@@ -490,17 +490,17 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
     // The Habitat deadwood card always reads Core (its counts, or "not recorded"), so it shows without a selected tree.
     const hasLiveNaturalSlot = slots.some((slot) => slot.id === 'standing-deadwood' || naturalSlotLines(slot.id));
     byId('lens-slots-details').hidden = byId('inspector-body').hidden && !hasLiveNaturalSlot;
-    summary.textContent = lens.label + ' lens · Part 2 slots (' + slots.length + ')';
+    summary.textContent = 'More readings for this lens (' + slots.length + ')';
     if (slots.length === 0) {
       const rows = [];
       if (sp) {
         rows.push(el('li', { 'data-site-moisture': sp.site.mode, 'data-extension-lens': lens.id },
-          el('div', { class: 'slot-row-head' }, el('strong', null, 'Site moisture'), el('span', { class: 'tag' }, 'Core')),
+          el('div', { class: 'slot-row-head' }, el('strong', null, 'Site moisture'), el('span', { class: 'tag' }, 'Available')),
           el('p', { class: 'small-note', 'data-site-label': 'true' }, sp.site.wholeStandLabel),
           sp.site.habitatCaution ? el('p', { class: 'warning slot-caution', role: 'note' }, sp.site.habitatCautionText) : null));
       }
       rows.push(el('li', { class: 'small-note' },
-        'Woodland overview combines active layers. Switch to Trees, Regeneration, Harvesting, or Habitat to see their Part 2 feature slots.'));
+        'Switch lenses to see readings for trees, regeneration, harvesting or habitat.'));
       host.replaceChildren(...rows);
       return;
     }
@@ -514,7 +514,7 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
         'data-deadwood-state': recorded },
         el('div', { class: 'slot-row-head' },
           el('strong', null, slot.feature),
-          el('span', { class: 'tag' }, recorded === 'not-recorded' ? 'Not recorded' : lines ? 'Live · Core' : 'Part 2 slot')),
+          el('span', { class: 'tag' }, recorded === 'not-recorded' ? 'Not recorded' : lines ? 'Available' : 'Coming later')),
         el('p', { class: 'small-note' }, slot.label),
         lines ? el('ul', { class: 'slot-live' }, ...lines.map((line, i) => el('li',
           i === 0 && slot.id === 'sensitive-wet-ground' && sp.site.habitatCaution ? { class: 'warning slot-caution', role: 'note' } : null, line))) : null);

@@ -1,6 +1,6 @@
 // S0c provenance: api.js [L2] — section(s) 3, 5 from multi.js
 import { el, label, plural } from './dom.js';
-import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentReport, draftOf, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, isPhase2, juvenileById, livingIn, pendingClears, pendingPlantings, pendingPrunes, readoutState, state, treeIn, visibleLaneIds } from './store.js';
+import { approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, naturalProcesses, ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentReport, draftOf, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, isPhase2, juvenileById, livingIn, pendingClears, pendingPlantings, pendingPrunes, readoutState, state, treeIn, visibleLaneIds } from './store.js';
   // ---- talking to the local session process ---------------------------------------------------------------------------
 
   export function currentFence() {
@@ -549,7 +549,11 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
       const overview = await response.json();
       if (!overview || !overview.fence || !state.view) return null;
       if (JSON.stringify(overview.fence) !== JSON.stringify(currentFence())) return null;
-      state.standOverview = overview;
+      // The mini-map reads overview labels directly. Keep the response intact and give the in-page overview display names.
+    state.standOverview = {
+      ...overview,
+      areas: overview.areas.map((area) => ({ ...area, label: area.displayLabel || area.label })),
+    };
       if (typeof overview.hasUnsavedProgress === 'boolean') state.hasUnsavedProgress = overview.hasUnsavedProgress;
       if (overview.experimentBadge) state.experimentBadge = overview.experimentBadge;
       hooks.renderAll();
@@ -633,7 +637,11 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
       return false;
     }
     if (!Array.isArray(overview.areas)) return false;
-    state.standOverview = overview;
+    // The mini-map reads overview labels directly. Keep the response intact and give the in-page overview display names.
+    state.standOverview = {
+      ...overview,
+      areas: overview.areas.map((area) => ({ ...area, label: area.displayLabel || area.label })),
+    };
     if (preferredAreaId && lanesPayload.view.areas && lanesPayload.view.areas.some((a) => a.areaId === preferredAreaId)) {
       state.areaId = preferredAreaId;
     }
@@ -673,7 +681,7 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
       return applied ? outcome : { kind: 'transport', detail: 'C-FENCE frame fence mismatch' };
     }
     if (outcome.kind === 'budget' && !opts.silentBudget) {
-      showBudgetExceeded(what || 'Read lanes', outcome.budget);
+      showBudgetExceeded(what || 'Read racks', outcome.budget);
     }
     return outcome;
   }
@@ -781,7 +789,7 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
           const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, what);
           if (frame.kind !== 'ok') {
             if (frame.kind !== 'budget' && frame.kind !== 'superseded') {
-              showAlert([el('p', { class: 'alert-title' }, 'Lane frame refresh failed after ' + what + '.'), rereadButton()]);
+              showAlert([el('p', { class: 'alert-title' }, 'Could not refresh the map after ' + what + '.'), rereadButton()]);
             }
             return;
           }
@@ -868,7 +876,7 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
       items.push({
         id: 'readout-unavailable',
         tier: 'blocking',
-        title: 'Engine read-out unavailable',
+        title: READINGS_UNAVAILABLE,
         text: 'Approve and Execute are withdrawn until a fresh re-read succeeds.',
         action: { label: 'Re-read current state', kind: 'reread' },
         dismissible: false,
@@ -968,7 +976,7 @@ import { approvedSalvage, pendingSalvage, naturalProcesses, ALERT_TIERS, COMMAND
           id: skipId,
           tier: 'info',
           title: 'Skipped Year ' + state.lastSkip.startYear + ' → ' + state.lastSkip.destinationYear,
-          text: (state.lastSkip.isObservationPeriod ? 'Quiet observation period' : 'Review interval') + ' (' + state.lastSkip.stopReason + ').',
+          text: (state.lastSkip.isObservationPeriod ? 'Quiet observation period. ' : 'Review interval. ') + reviewStopText(state.lastSkip.stopReason),
           action: { label: 'View History', kind: 'history' },
           dismissible: true,
         });

@@ -81,6 +81,15 @@ internal sealed partial class PlayerApi
         ("multi/panels/time-history.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.panels.time-history.js")),
         ("multi/panels/work-plan.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.panels.work-plan.js")),
         ("multi/store.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.store.js")),
+        ("multi/tutorial/checks.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.checks.js")),
+        ("multi/tutorial/curriculum.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.curriculum.js")),
+        ("multi/tutorial/lessons/01-reading-releasing.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.lessons.01-reading-releasing.js")),
+        ("multi/tutorial/lessons/02-next-generation.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.lessons.02-next-generation.js")),
+        ("multi/tutorial/lessons/03-timber-habitat.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.lessons.03-timber-habitat.js")),
+        ("multi/tutorial/lessons/04-whole-woodland.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.lessons.04-whole-woodland.js")),
+        ("multi/tutorial/lessons/controls.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.lessons.controls.js")),
+        ("multi/tutorial/persistence.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.persistence.js")),
+        ("multi/tutorial/runner.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.runner.js")),
     };
 
     // Fixed page text from Core only: the single-area status words and Crop labels, and the MA-1 / Pass 1 labels.

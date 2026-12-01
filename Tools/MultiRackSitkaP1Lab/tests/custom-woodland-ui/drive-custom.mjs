@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -532,6 +533,7 @@ async function main() {
     await cdp.send('Runtime.enable');
     await cdp.send('Log.enable');
     await cdp.send('Network.enable');
+    await seedTutorialOpeningNone(cdp);
     // A Windows browser reaching a WSL loopback server can be refused for a moment after the port opens: retry.
     for (let attempt = 0; attempt < 10; attempt++) {
       await cdp.send('Page.navigate', { url });
@@ -542,6 +544,7 @@ async function main() {
       document.getElementById('experiment-badge') && document.getElementById('experiment-badge').textContent !== 'Loading experiment…' &&
       document.getElementById('map').childElementCount > 0`,
       'page shell and initial view');
+    await assertTutorialOpeningClosed(cdp, 'custom-woodland page load');
     await evaluate(cdp, `(() => { window.__ccfErrors = [];
       window.addEventListener('error', (event) => window.__ccfErrors.push('error: ' + (event.error && event.error.stack || event.message || event.type)));
       window.addEventListener('unhandledrejection', (event) => window.__ccfErrors.push('rejection: ' + (event.reason && event.reason.stack || String(event.reason)))); })()`);

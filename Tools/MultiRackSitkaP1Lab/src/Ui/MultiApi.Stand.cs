@@ -113,6 +113,7 @@ internal sealed partial class PlayerApi
 
         var view = snap.View;
         var fence = FenceOf(view);
+        var extras = WoodlandExtrasOf(view);
         var speciesByTree = snap.Phase2?.TreeSpecies;
         var areaSummaries = new MultiStandOverviewAreaDto[view.Areas.Count];
         for (int i = 0; i < view.Areas.Count; i++)
@@ -137,7 +138,8 @@ internal sealed partial class PlayerApi
             }
             areaSummaries[i] = new MultiStandOverviewAreaDto(
                 area.AreaId, area.Label, area.StockingNote, area.AreaHa, area.AreaM2Exact,
-                area.Polygon, area.Extent, area.Stand, area.CropTreeIds, canopyLite, Array.AsReadOnly(stems));
+                area.Polygon, area.Extent, area.Stand, area.CropTreeIds, canopyLite, Array.AsReadOnly(stems),
+                extras.DisplayLabelFor(area.AreaId));
         }
 
         var payload = new MultiStandOverviewPayload(
@@ -157,7 +159,8 @@ internal sealed partial class PlayerApi
             totalRecordedYears,
             reviewPreview,
             economyEnabled,
-            economy);
+            economy,
+            extras.Summary);
 
         var budget = ActiveLaneBudget(view.Areas.Count, genesisStems);
         return WriteBoundedJsonAsync(context, StatusCodes.Status200OK, payload, budget);
@@ -239,7 +242,8 @@ internal sealed partial class PlayerApi
 
         var (bytes, exceeded) = SerializeBoundedLaneStand(
             FenceOf(snap.View), requestedLanes, filteredView, filteredStage4, filteredEcology,
-            totalRecordedYears, economyEnabled, economy, hasUnsavedProgress, recipeDto, budget, tableCompaction: customWoodland);
+            totalRecordedYears, economyEnabled, economy, hasUnsavedProgress, recipeDto, budget,
+            WoodlandExtrasOf(snap.View), tableCompaction: customWoodland);
 
         return WriteBoundedBytesAsync(context, StatusCodes.Status200OK, bytes, budget, exceeded);
     }
@@ -359,6 +363,7 @@ internal sealed partial class PlayerApi
         bool hasUnsavedProgress,
         MultiWoodlandRecipeDto? recipeDto,
         MultiViewBudgetLimit budget,
+        WoodlandViewExtras rootExtras,
         bool tableCompaction = false)
     {
         var fullScenes = ScenesOf(filteredView);
@@ -382,12 +387,12 @@ internal sealed partial class PlayerApi
 
         MultiProjectedSessionViewDto MakeView(int keepEv, int keepAn) =>
             (keepEv >= filteredView.Events.Count && keepAn >= filteredView.AnnualHistory.Count)
-                ? ProjectViewForBudget(filteredView)
+                ? ProjectViewForBudget(filteredView, rootExtras)
                 : ProjectViewForBudget(filteredView with
                 {
                     Events = TailOf(filteredView.Events, keepEv),
                     AnnualHistory = TailOf(filteredView.AnnualHistory, keepAn),
-                });
+                }, rootExtras);
 
         var projScenes = ProjectScenesForBudget(fullScenes);
         if (tableCompaction)
@@ -582,7 +587,8 @@ internal sealed partial class PlayerApi
         AnnualStand Stand,
         IReadOnlyList<string> CropTreeIds,
         MultiStandOverviewCanopyDto Canopy,
-        IReadOnlyList<MultiMinimapStemDto> MinimapStems);
+        IReadOnlyList<MultiMinimapStemDto> MinimapStems,
+        string? DisplayLabel);
 
     private sealed record MultiStandOverviewPayload(
         MultiAreaFence Fence,
@@ -601,7 +607,8 @@ internal sealed partial class PlayerApi
         int TotalRecordedYears,
         MultiReviewPreviewDto? ReviewPreview,
         bool EconomyEnabled,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiEconomySnapshotDto? Economy);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiEconomySnapshotDto? Economy,
+        WoodlandStandSummary WoodlandSummary);
 
     private sealed record MultiCompactPruneStatusDto(
         string SpeciesId,

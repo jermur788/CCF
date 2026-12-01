@@ -15,8 +15,8 @@
   // Downy birch & Common alder Part 2 lens slots (existing slots only — no fourth column).
   export const BIRCH_ALDER_SLOT_IDS = Object.freeze(['birch-alder-profiles', 'birch-alder-planting']);
   export const ZOOMS = Array.from({ length: 11 }, (_, i) => Math.pow(4, i / 10));
-  export const PANES = ['tree', 'navigator', 'plan', 'trees', 'history', 'details'];
-  export const PANE_NAMES = { tree: 'Tree', navigator: 'Navigator', plan: 'Work Plan', trees: 'Trees', history: 'Results', details: 'Details' };
+  export const PANES = ['tree', 'navigator', 'plan', 'trees', 'history', 'details', 'learn'];
+  export const PANE_NAMES = { tree: 'Tree', navigator: 'Navigator', plan: 'Work Plan', trees: 'Trees', history: 'Results', details: 'Details', learn: 'Learn' };
   export const LENS_IDS = ['woodland', 'trees', 'regeneration', 'harvesting', 'habitat'];
   export const LENSES = Object.freeze({
     woodland: Object.freeze({
@@ -24,7 +24,7 @@
       key: '1',
       icon: '◈',
       label: 'Woodland',
-      shortDesc: 'Overview · canopy, living stems & lane orientation',
+      shortDesc: 'Overview · canopy, living stems & rack orientation',
       defaultOverlay: 'off',
       tools: ['tree', 'cell'],
       legendKeys: ['sitka', 'oak', 'beech', 'pine', 'birch', 'alder', 'moisture-zones', 'crop', 'pending', 'approved', 'boundary'],
@@ -98,6 +98,28 @@
     info: Object.freeze({ rank: 4, icon: 'ⓘ', label: 'Information', badge: 'INFO' }),
     historical: Object.freeze({ rank: 5, icon: '◷', label: 'Historical', badge: 'HISTORY' }),
   });
+  export const FOREST_MAKER_MIX_NAMES = Object.freeze({
+    PureSitka: 'Pure Sitka',
+    SitkaPlusEdgeBroadleaves: 'Sitka with edge broadleaves',
+    CustomSplit: 'Custom species mix',
+    ScotsPineSitkaTwoZone: 'Scots pine and Sitka',
+    WetValleyBirchAlder: 'Downy birch, common alder and Sitka',
+  });
+  export const READINGS_UNAVAILABLE = 'Some readings did not arrive — choose Re-read.';
+  export const SIMULATED_LIGHT_NOTE = 'This estimate compares shade and openings in the simulator. It is not a field measurement.';
+  const REVIEW_STOP_TEXT = Object.freeze({
+    ReachedReviewYear: 'The review year was reached.',
+    WorkPlanOpen: 'The Work Plan is still open.',
+    InvalidTargetYear: 'The selected review year is out of range.',
+    StandCannotAdvance: 'The stand has no living trees or regeneration left to grow.',
+    CancelledBetweenYears: 'The advance was cancelled between years.',
+    AnnualStepRefused: 'The next year could not be completed.',
+  });
+
+  export function reviewStopText(code) {
+    return Object.hasOwn(REVIEW_STOP_TEXT, code) ? REVIEW_STOP_TEXT[code] : 'The advance stopped.';
+  }
+
   export const EXPLANATIONS = Object.freeze({
     'lenses-tools': Object.freeze({
       title: 'Lenses vs active tools',
@@ -105,9 +127,9 @@
       tag: 'SAFE PRESENTATION',
     }),
     'hegyi-ci': Object.freeze({
-      title: 'Hegyi Competition Index (CI)',
-      body: 'Server-computed local crowding score from living neighbours inside the 8 m cutoff, weighted by neighbour DBH and distance. Higher CI means stronger local competition on the reference tree.',
-      tag: 'ENGINE READOUT',
+      title: 'Crowding score',
+      body: 'This score uses the size and distance of living neighbours within 8 m. A higher score means more crowding around the selected tree.',
+      tag: 'Simulator reading',
     }),
     'crop-tree': Object.freeze({
       title: 'Retained Crop Tree (C)',
@@ -121,8 +143,8 @@
     }),
     'harvest-floor': Object.freeze({
       title: '€2,500 minimum contractor harvest floor',
-      body: 'Commercial contractor felling applies a calibrated €2,500 minimum job fee. Small cuts on small woods can net a loss when variable tonnage falls below the floor.',
-      tag: 'GAMEPLAY CALIBRATION',
+      body: 'Commercial contractor felling applies a €2,500 minimum job fee. Small cuts on small woods can net a loss when variable tonnage falls below the floor.',
+      tag: 'Game setting',
     }),
     'felling-choices': Object.freeze({
       title: '3-way felling destinations',
@@ -130,24 +152,24 @@
       tag: 'WORK PLAN',
     }),
     'modelled-light': Object.freeze({
-      title: 'Modelled light (not calibrated PAR)',
-      body: 'Relative 0–1 canopy-gap light estimate on 2.5 m ground cells computed by the engine. It compares shade and openings inside this simulator rather than measured field PAR.',
-      tag: 'MODEL CAVEAT',
+      title: 'Simulated light',
+      body: SIMULATED_LIGHT_NOTE,
+      tag: 'Simulated estimate',
     }),
     'navigator-scope': Object.freeze({
-      title: 'Visible lanes vs whole-woodland scope',
-      body: 'Multi-lane woodlands load 1–3 detailed lanes at a time for fast display. Lanes and Work Plan counts cover the whole woodland; Marked Crop Tree rows list trees in currently loaded visible lanes.',
+      title: 'Visible racks and whole-woodland counts',
+      body: 'In larger woodlands, the map shows details for one to three racks. Rack and Work Plan counts cover the whole woodland. The Crop Tree list covers the racks shown on the map.',
       tag: 'COUNT SCOPE',
     }),
   });
   export const SHORTCUTS = Object.freeze([
     ['1 – 5', 'Switch presentation lens (Woodland, Trees, Regeneration, Harvesting, Habitat)'],
-    ['[ / ]', 'Switch to previous / next lane or area'],
+    ['[ / ]', 'Switch to previous / next rack or area'],
     ['H', 'Open or close the Woodland History drawer'],
     ['W', 'Open the Work Plan tab in the right-hand panel'],
-    ['M', 'Toggle 1-lane precision vs adjacent-lanes view (multi-lane stands)'],
+    ['M', 'Switch between one rack and neighbouring racks'],
     ['?', 'Open or close this keyboard shortcuts guide'],
-    ['Esc', 'Dismiss topmost layer (Dialog → Pinned explanation → Full legend → History → Tool → Selection)'],
+    ['Esc', 'Dismiss topmost layer (Dialog → Pinned explanation → Tutorial highlight → Full legend → History → Tool → Selection)'],
   ]);
   export const COMMAND_IDS = ['crop-button', 'add-reference', 'insp-remove', 'approve', 'cancel-approved', 'execute',
     'execute-confirm', 'advance', 'skip-review', 'consent-advance', 'prune-add', 'prune-remove',
@@ -265,6 +287,9 @@
     // Downy birch & Common alder (Part 2): the same per-tree Core detail cache (POST api/multi/birch-alder/tree).
     birchAlderTree: null,
     birchAlderTreeRequest: 0,
+    // Tutorial (TUT-P1): presentation flags the runner sets and the map renderer reads (the renderer never imports it).
+    tutorialRingWhileSelecting: false,
+    tutorialHalo: null, // { areaId, treeId } of the focal Crop Tree while its spotlight shows, or null
   };
 
   // The Core Scots pine / site-moisture section of the ecology DTO (Forest Maker woodlands only), or null.
@@ -438,8 +463,8 @@
   }
   export function sceneOf(areaId) { return (state.scenes && state.scenes[areaId]) || []; }
   export function itemOf(areaId, treeId) { return sceneOf(areaId).find((item) => item.treeId === treeId) || null; }
-  export function areaName(areaId) { const area = areaView(areaId) || overviewArea(areaId); return area ? area.label : String(areaId); }
-  export function areaShort(areaId) { const area = areaView(areaId) || overviewArea(areaId); return area ? area.label : String(areaId); }
+  export function areaName(areaId) { const area = areaView(areaId) || overviewArea(areaId); return area?.displayLabel || area?.label || String(areaId); }
+  export function areaShort(areaId) { return areaName(areaId); }
   export function selectedId() { return state.areaId ? state.selected[state.areaId] || null : null; }
   export function ordersIn(orders, areaId) { return orders.filter((order) => order.areaId === areaId); }
 

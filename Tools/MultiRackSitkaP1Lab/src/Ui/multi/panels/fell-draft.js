@@ -71,7 +71,7 @@ import { DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId,
         parts.push(el('p', { class: 'comp-empty' }, 'No living competitor inside the ' + report.cutoffM + ' m cutoff.'));
       } else {
         parts.push(el('p', { class: 'comp-head', 'aria-hidden': 'true' }, el('span', null, ''), el('span', null, 'Tree · DBH · CI share'),
-          el('span', null, 'Distance'), el('span', null, 'Hegyi CI')));
+          el('span', null, 'Distance'), el('span', null, 'Crowding')));
         parts.push(el('ol', { class: 'comp-rows', 'aria-label': 'Five strongest competitors of ' + report.targetTreeId },
           ...report.topFive.map((n, index) => {
             const why = blockedReason(areaId, n.treeId);
@@ -93,7 +93,7 @@ import { DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId,
                   el('span', { class: 'comp-meta' }, meta))));
           })));
       }
-      more.push(el('p', { class: 'competition-totals' }, 'Current total Hegyi CI ' + fixed(report.currentTotal, 4) +
+      more.push(el('p', { class: 'competition-totals' }, 'Current total crowding ' + fixed(report.currentTotal, 4) +
         (report.targetPlannedForFell ? ' · This tree is planned for Fell: no release estimate.' :
           ' → ' + fixed(report.hypotheticalTotal, 4) + ' if its pending or approved neighbours were felled.')));
       more.push(el('p', { class: 'small-note' }, 'The planned figure counts only queued or approved orders, never unsent draft choices.'));
