@@ -2,7 +2,7 @@
 // Presentation authority (D-020): this script computes zero forestry, spacing, canopy, light, RD, DBH->radius or pruning rules.
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload. Pure inline SVG only; zero WebP.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
-import { announce, applyPayload, call, clearAlert, currentFence, dismissAlert, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
+import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, removePlanting, removePrune, reread, returnFocus, sendAdvance } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
@@ -10,14 +10,14 @@ import { renderInspection, restoreInspection, wireInspection } from './dialogs/w
 import { onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openWoodlandDialog } from './dialogs/woodland.js';
 import { closeExplain, el, fill, fixed, initExplainPopover, isExplainOpen, label, n3, pair, plural, svg } from './dom.js';
 import { renderMinimap } from './map/minimap.js';
-import { onRankToggle, renderCompactLegend, renderLegend, renderOverlayLegend, resolveMapPoint, setLegendExpanded, svgRenderer } from './map/renderer-svg.js';
+import { displayToWorld, onRankToggle, renderCompactLegend, renderLegend, renderOverlayLegend, resolveMapPoint, setLegendExpanded, svgRenderer } from './map/renderer-svg.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
 import { clearCompetition, clearDraft, competitionTag, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { closeHistoryDrawer, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure } from './panels/time-history.js';
 import { navigatorSnapshot, panMap, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, workTotals, zoomMap } from './panels/work-plan.js';
 import { initTutorial, tutorialAfterRender, tutorialEscape } from './tutorial/runner.js';
-import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, byId, currentArea, currentJuvenile, currentLens, deadwoodLifecycle, draftOf, draftTotal, ecoArea, hooks, isEconomyEnabled, isMultiLaneStand, juvenileById, livingIn, maxAdjacentLanes, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, readoutState, s4Area, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, worldFromMap } from './store.js';
+import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, byId, currentArea, currentJuvenile, currentLens, deadwoodLifecycle, draftOf, draftTotal, ecoArea, hooks, isEconomyEnabled, isMultiLaneStand, juvenileById, livingIn, maxAdjacentLanes, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, readoutState, s4Area, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, worldFromMap } from './store.js';
   // ---- rendering ------------------------------------------------------------------------------------------------------
 
   function renderAll() {
@@ -26,11 +26,11 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     const focusKey = active && active.getAttribute ? active.getAttribute('data-focus-key') : null;
     renderStatus();
     renderAlertStrip();
+    renderAlertBadge();
     renderSkipControl();
     renderModeAndOverlayControls();
     renderCompactLegend();
     renderOverlayLegend();
-    renderAreaSwitch();
     // The mini-map first: the map fit keeps the rack content out from under it (repair cycle 1, F2).
     renderMinimap(showArea);
     svgRenderer.render();
@@ -128,11 +128,25 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
         }
       }
     }
-    byId('advance-label').textContent = rackCountWord() === 'both racks'
-      ? label('MultiAdvanceYear')
-      : 'Advance one ecological year (all racks)';
+    // R2: the slim status pill (top right): Year, Cash and Landowner hours only while Money is On, Avg DBH, Basal Area,
+    // alert badge and Advance Year. The numbers are the server's own display strings; nothing is computed here.
+    const cashItem = byId('status-cash');
+    const hoursItem = byId('status-hours');
+    if (cashItem) {
+      cashItem.hidden = !econOn;
+      byId('status-cash-value').textContent = econOn ? (econ ? econ.cashBalanceDisplay : 'Cash unavailable') : '–';
+    }
+    if (hoursItem) {
+      hoursItem.hidden = !econOn;
+      byId('status-hours-value').textContent = econOn && econ ? econ.landownerHoursDisplay : '–';
+      hoursItem.setAttribute('aria-label', 'Landowner hours: ' + (econOn && econ ? econ.landownerHoursDisplay : 'unavailable'));
+    }
+    byId('advance-label').textContent = 'Advance Year';
     const advSub = byId('advance-sub');
-    if (advSub) advSub.textContent = 'All racks · does not execute work';
+    if (advSub) {
+      advSub.textContent = ' · ' + (rackCountWord() === 'both racks' ? label('MultiAdvanceYear') : 'Advance one ecological year (all racks)') +
+        ' · does not execute work';
+    }
     const planEyebrow = byId('plan-card-eyebrow');
     if (planEyebrow) planEyebrow.textContent = 'Shared Work Plan · all racks';
     const laneToggle = byId('lane-mode-toggle');
@@ -285,40 +299,70 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     byId('tree-panel').hidden = mode !== 'tree' || showPj;
   }
 
-  function areaThumb(area) {
-    const xs = area.polygon.map((p) => p.xm);
-    const zs = area.polygon.map((p) => -p.zm);
-    const minX = Math.min(...xs), minZ = Math.min(...zs);
-    const w = Math.max(...xs) - minX || 1, h = Math.max(...zs) - minZ || 1;
-    const pad = Math.max(w, h) * .06;
-    const thumb = svg('svg', { class: 'area-thumb', viewBox: [minX - pad, minZ - pad, w + 2 * pad, h + 2 * pad].map(n3).join(' '),
-      'aria-hidden': 'true', focusable: 'false' });
-    thumb.append(svg('polygon', { points: area.polygon.map((p) => n3(p.xm) + ',' + n3(-p.zm)).join(' ') }));
-    return thumb;
-  }
-
   function rackCountWord() {
     const n = allAreas().length;
     return n === 1 ? 'the rack' : n === 2 ? 'both racks' : 'all racks';
   }
 
-  function renderAreaSwitch() {
-    const view = state.view;
-    byId('area-switch').replaceChildren(...allAreas().map((area) => {
-      const inPlan = ordersIn(view.pending, area.areaId).length + (view.approved ? ordersIn(view.approved.orders, area.areaId).length : 0) +
-        ordersIn(pendingPrunes(), area.areaId).length + ordersIn(approvedPrunes(), area.areaId).length +
-        ordersIn(pendingClears(), area.areaId).length + ordersIn(approvedClears(), area.areaId).length +
-        ordersIn(pendingPlantings(), area.areaId).length + ordersIn(approvedPlantings(), area.areaId).length;
-      const focused = area.areaId === state.areaId;
-      return el('button', { type: 'button', class: 'area-tab' + (focused ? ' focused' : ''), 'data-area': area.areaId,
-        'data-focus-key': 'area:' + area.areaId, 'aria-pressed': String(focused),
-        title: rackName(area.areaId) + (focused ? ' (focused)' : ' · click to focus') },
-        areaThumb(area),
-        el('span', { class: 'area-name' }, rackName(area.areaId)),
-        inPlan > 0 ? el('span', { class: 'area-plan' }, inPlan + ' in plan') : null,
-        el('span', { class: 'sr-only' }, ' · ' + area.stand.livingCount + ' living · ' + fixed(area.areaHa, 4) + ' ha'));
-    }));
+  // ---- CCF-2D-FULLSCREEN: quiet alert badge, slim inspector, species hover tag --------------------------------------------
+
+  // R1/R2: alerts no longer push the map down. The status pill shows a compact badge whenever alerts exist; a newly raised
+  // alert (a refusal, a lock, a search miss) opens the floating toast at once, while passive notices wait behind the badge.
+  // Blocking and attention alerts always show (CSS). Clicking the badge shows or hides the toast.
+  let alertToastOpen = false;
+  let lastManualAlertSeq = null;
+  function renderAlertBadge() {
+    const badge = byId('alert-badge');
+    const box = byId('alert');
+    if (!badge || !box) return;
+    const items = state.view ? buildAlertItems() : [];
+    const manualSeq = state.manualAlert ? state.manualAlert.seq : null;
+    if (manualSeq !== null && manualSeq !== lastManualAlertSeq) alertToastOpen = true;
+    lastManualAlertSeq = manualSeq;
+    if (items.length === 0) alertToastOpen = false;
+    badge.hidden = items.length === 0;
+    byId('alert-badge-count').textContent = String(items.length);
+    if (items.length > 0) badge.setAttribute('data-tier', items[0].tier);
+    else badge.removeAttribute('data-tier');
+    box.setAttribute('data-open', String(alertToastOpen));
+    badge.setAttribute('aria-expanded', String(alertToastOpen));
+    badge.setAttribute('aria-label', plural(items.length, 'woodland alert', 'woodland alerts') + (alertToastOpen ? ' (shown; click to hide)' : ' (click to show)'));
   }
+
+  // R5: the slim right-hand inspector collapses with one click; choosing a tree, the Work Plan or Learn opens it again.
+  function setInspectorCollapsed(collapsed) {
+    state.inspectorCollapsed = Boolean(collapsed);
+    const ws = byId('workspace');
+    if (ws) ws.setAttribute('data-inspector', state.inspectorCollapsed ? 'collapsed' : 'open');
+    const toggle = byId('inspector-toggle');
+    if (toggle) {
+      toggle.textContent = state.inspectorCollapsed ? '»' : '«';
+      toggle.setAttribute('aria-expanded', String(!state.inspectorCollapsed));
+      toggle.setAttribute('aria-label', state.inspectorCollapsed ? 'Expand the inspector' : 'Collapse the inspector');
+    }
+  }
+  function expandInspector() { if (state.inspectorCollapsed) setInspectorCollapsed(false); }
+
+  // R6: hovering a crown shows only "<Species name> · R<n>-<num>" beside the cursor (no native tooltip, no extra stats).
+  function onMapHover(event) {
+    const tag = byId('map-hover-tag');
+    if (!tag) return;
+    const group = event.target && event.target.closest ? event.target.closest('g[data-tree-id]') : null;
+    const crowns = byId('crowns');
+    if (!group || !crowns || !crowns.contains(group) || !state.view) { tag.hidden = true; return; }
+    const treeId = group.getAttribute('data-tree-id');
+    const text = speciesLabel(speciesOf(treeId)) + ' · ' + treeLabel(treeId);
+    if (tag.textContent !== text) tag.textContent = text;
+    tag.setAttribute('data-tree-id', treeId);
+    tag.hidden = false;
+    const pane = byId('map-pane').getBoundingClientRect();
+    let x = event.clientX - pane.left + 14, y = event.clientY - pane.top + 16;
+    if (x + tag.offsetWidth > pane.width - 6) x = event.clientX - pane.left - tag.offsetWidth - 12;
+    if (y + tag.offsetHeight > pane.height - 6) y = event.clientY - pane.top - tag.offsetHeight - 12;
+    tag.style.left = Math.round(x) + 'px';
+    tag.style.top = Math.round(y) + 'px';
+  }
+  function hideMapHover() { const tag = byId('map-hover-tag'); if (tag) tag.hidden = true; }
 
   // ---- selection & Escape precedence ----------------------------------------------------------------------------------
 
@@ -410,11 +454,12 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       state.mapMode = 'tree';
     }
     if (areaId !== state.areaId) { state.areaId = areaId; state.zoom = ZOOMS[0]; state.centre = null; }
+    expandInspector();
     let cleared = '';
     const draft = state.drafts[areaId];
     if (draft && draft.ref !== treeId) {
       if (draft.ids.length > 0) cleared = ' Cleared ' + plural(draft.ids.length, 'unsent draft choice', 'unsent draft choices') +
-        ' for the previous reference ' + draft.ref + '.';
+        ' for the previous reference ' + treeLabel(draft.ref) + '.';
       delete state.drafts[areaId];
     }
     if (state.batchResult && state.batchResult.areaId === areaId && state.batchResult.ref !== treeId) state.batchResult = null;
@@ -427,7 +472,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     showPane('tree');
     renderAll();
     byId('pane-tree').scrollTop = 0;
-    announce('Selected tree ' + treeId + ' (' + speciesLabel(speciesOf(treeId)) + ') in ' + areaName(areaId) + '.' + cleared);
+    announce('Selected tree ' + treeLabel(treeId) + ' (' + speciesLabel(speciesOf(treeId)) + ') in ' + areaName(areaId) + '.' + cleared);
     if (state.competitionTarget) refreshCompetition();
   }
 
@@ -465,8 +510,10 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     if (!state.view || refusedByLock('Map selection') || state.busy) return;
     const matrix = byId('map').getScreenCTM();
     if (!matrix) return;
+    // The SVG viewBox is in rotated display units (R3); turn the click back into exact map units before resolving it.
     const svgPoint = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-    const resolved = resolveMapPoint(svgPoint.x, svgPoint.y);
+    const mapPoint = displayToWorld(svgPoint.x, svgPoint.y);
+    const resolved = resolveMapPoint(mapPoint.u, mapPoint.v);
     const area = resolved.area;
     if (!area) return;
     const localU = resolved.u;
@@ -543,7 +590,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
         if (switchedLane || fenceMoved) {
           await refreshMultiStandFrame(area.areaId, state.singleLaneMode, 'Focus ' + areaName(area.areaId), { keepOverlap: true });
         }
-        if (candidates.length > 1) announce('Selected tree ' + candidates[0].treeId + '. ' + fill(label('CrownsOverlap'), { n: candidates.length }) + '.');
+        if (candidates.length > 1) announce('Selected tree ' + treeLabel(candidates[0].treeId) + '. ' + fill(label('CrownsOverlap'), { n: candidates.length }) + '.');
         return;
       }
       if (candidates.length === 0) {
@@ -555,7 +602,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       state.overlap = candidates.length > 1 ? { areaId: area.areaId, candidates } : null;
       applyPayload(outcome.payload, true);
       chooseTree(area.areaId, candidates[0].treeId, false);
-      if (candidates.length > 1) announce('Selected tree ' + candidates[0].treeId + '. ' + fill(label('CrownsOverlap'), { n: candidates.length }) + '.');
+      if (candidates.length > 1) announce('Selected tree ' + treeLabel(candidates[0].treeId) + '. ' + fill(label('CrownsOverlap'), { n: candidates.length }) + '.');
     } else if (outcome.kind === 'refused') {
       if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Map selection');
       else applyPayload(outcome.payload, false);
@@ -588,7 +635,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     resetReasonPicker();
     renderAll();
     byId('map-heading').focus();
-    announce('Closed the inspection of ' + id + '.' + (drafts ? ' Cleared ' + plural(drafts, 'unsent draft choice', 'unsent draft choices') + '.' : ''));
+    announce('Closed the inspection of ' + treeLabel(id) + '.' + (drafts ? ' Cleared ' + plural(drafts, 'unsent draft choice', 'unsent draft choices') + '.' : ''));
     return true;
   }
 
@@ -679,7 +726,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       const item = snap.crops[nextIdx];
       chooseTree(item.areaId, item.treeId, true);
       showPane('navigator');
-      announce('Crop Tree ' + (nextIdx + 1) + ' of ' + snap.crops.length + ': ' + item.treeId + ' (' + item.areaLabel + ').');
+      announce('Crop Tree ' + (nextIdx + 1) + ' of ' + snap.crops.length + ': ' + treeLabel(item.treeId) + ' (' + item.areaLabel + ').');
       return;
     }
     if (kind === 'work') {
@@ -816,7 +863,8 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     return async (event) => {
       if (event.key !== 'Enter') return;
       event.preventDefault();
-      const typed = byId(inputId).value;
+      // The player may type the short label shown on screen ("R3-215") or the exact engine ID.
+      const typed = treeIdFromLabel(byId(inputId).value) || byId(inputId).value;
       let area = state.view ? areaOfTree(typed) : null;
       if (!area && state.view && isMultiLaneStand()) {
         const lane = allAreas().find((a) => typed.startsWith(a.areaId + '-'));
@@ -843,15 +891,27 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
         return;
       }
       showAlert([el('p', { class: 'alert-title' }, 'No exact match — the selection is unchanged'),
-        el('p', null, 'No tree or planted sapling in the woodland has the exact case-sensitive ID "' + typed + '".')], byId(inputId), { tier: 'info', id: 'search-no-match' });
+        el('p', null, 'No tree or planted sapling in the woodland has the label or exact ID "' + typed + '".')], byId(inputId), { tier: 'info', id: 'search-no-match' });
     };
   }
 
   function wire() {
-    byId('area-switch').addEventListener('click', (event) => {
-      const button = event.target.closest('[data-area]');
-      if (button) showArea(button.getAttribute('data-area'));
-    });
+    // CCF-2D-FULLSCREEN: floating action row, inspector toggle, details dialog, alert badge and hover tag.
+    byId('learn-open').addEventListener('click', () => { showPane('learn'); byId('learn-heading').focus(); });
+    byId('inspector-toggle').addEventListener('click', () => setInspectorCollapsed(!state.inspectorCollapsed));
+    byId('details-open').addEventListener('click', () => openDialog(byId('details-dialog'), byId('details-close')));
+    byId('details-close').addEventListener('click', () => { byId('details-dialog').close(); byId('details-open').focus(); });
+    // Any action chosen inside the details dialog closes it first, so the map, inspector or next dialog it opens is in front.
+    byId('details-dialog').addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (button && button.id !== 'details-close' && byId('details-dialog').open) byId('details-dialog').close();
+    }, true);
+    byId('alert-badge').addEventListener('click', () => { alertToastOpen = !alertToastOpen; renderAlertBadge(); });
+    if (typeof MutationObserver === 'function') {
+      new MutationObserver(() => renderAlertBadge()).observe(byId('alert'), { childList: true, attributes: true, attributeFilter: ['class'] });
+    }
+    byId('map').addEventListener('pointermove', onMapHover);
+    byId('map').addEventListener('pointerleave', hideMapHover);
     byId('area-cards').addEventListener('click', (event) => {
       const pill = event.target.closest('[data-strip-lane]');
       if (pill) showArea(pill.getAttribute('data-strip-lane'));
@@ -1165,6 +1225,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
   hooks.toggleDraft = toggleDraft;
   hooks.withdrawConfirmation = withdrawConfirmation;
   hooks.workTotals = workTotals;
+  hooks.expandInspector = expandInspector;
   svgRenderer.mount();
   renderLegend();
   renderCompactLegend();

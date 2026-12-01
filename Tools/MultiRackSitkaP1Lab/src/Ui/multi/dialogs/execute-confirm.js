@@ -1,6 +1,6 @@
 // S0c provenance: dialogs/execute-confirm.js [L4] — section(s) 6 from multi.js
 import { lockCommands } from '../api.js';
-import { approvedSalvage, approvedClears, approvedPlantings, approvedPrunes, byId, readoutState, state } from '../store.js';
+import { treeLabel, approvedSalvage, approvedClears, approvedPlantings, approvedPrunes, byId, readoutState, state } from '../store.js';
   // ---- Execute confirmation -------------------------------------------------------------------------------------------
 
   function frozen(value) {
@@ -77,7 +77,7 @@ import { approvedSalvage, approvedClears, approvedPlantings, approvedPrunes, byI
     const dialog = byId('execute-dialog');
     if (dialog.open) dialog.close();
     const unpaired = readoutState() === 'unavailable';
-    const names = confirmation.orders.concat(confirmation.prunes).map((order) => order.treeId)
+    const names = confirmation.orders.concat(confirmation.prunes).map((order) => treeLabel(order.treeId))
       .concat(confirmation.clears.map((c) => 'Cell(' + c.column + ',' + c.row + ')'))
       .concat(confirmation.plantings.map((p) => p.orderId), confirmation.salvage.map((order) => order.deadwoodId));
     lockCommands(unpaired ? 'Confirmation withdrawn — some readings did not arrive' : 'Confirmation withdrawn — the approved plan changed',

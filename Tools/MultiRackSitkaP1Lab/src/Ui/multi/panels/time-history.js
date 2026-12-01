@@ -3,7 +3,7 @@ import { announce, applyPayload, call, clearAlert, currentFence, lockCommands, r
 import { reread } from '../commands.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { el, fixed, label, lightIndexText, plural, table } from '../dom.js';
-import { areaShort, byId, draftTotal, isEconomyEnabled, isMultiLaneStand, pct1, reviewStopText, scotsPineEcology, speciesLabel, state } from '../store.js';
+import { treeLabel, areaShort, byId, draftTotal, isEconomyEnabled, isMultiLaneStand, pct1, reviewStopText, scotsPineEcology, speciesLabel, state } from '../store.js';
 import { showPane } from './work-plan.js';
   // ---- Phase 1 Step 2: Skip to Review, On-Demand History Drawer, and On-Demand Structure Panel -----------------------
 
@@ -379,7 +379,7 @@ import { showPane } from './work-plan.js';
       const workRows = [];
       for (const area of (d.workByArea || [])) {
         for (const grp of (area.actionGroups || [])) {
-          const ids = (grp.treeIds && grp.treeIds.length ? grp.treeIds : [])
+          const ids = (grp.treeIds && grp.treeIds.length ? grp.treeIds.map(treeLabel) : [])
             .concat((grp.cells || []).map((c) => '(' + c.column + ',' + c.row + ')'))
             .concat(grp.juvenileIds || [])
             .concat(grp.shelterIds || [])
@@ -565,7 +565,7 @@ import { showPane } from './work-plan.js';
           finParts.push(table('Felling dispositions — Year ' + eh.year,
             ['Tree', 'Species', 'Disposition', 'Retained', 'Income'],
             eh.stemDispositions.map((row) => [
-              row.treeId,
+              treeLabel(row.treeId),
               row.speciesLabel,
               row.dispositionLabel,
               row.disposition === 'KeepForUse' ? row.retainedTimberDisplay : (row.emitsDeadwoodIntent ? 'Deadwood' : '–'),

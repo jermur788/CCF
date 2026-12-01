@@ -1,7 +1,7 @@
 // S0c provenance: panels/inspector.js [L4] — section(s) 12 from multi.js
 import { fetchBirchAlderTree, fetchScotsPineTree } from '../api.js';
 import { el, fill, fixed, label, pair, setIconLabel } from '../dom.js';
-import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, deadwoodIsActive, deadwoodLifecycle, hooks, itemOf, isNativeBroadleafSpecies, pruneStatusOf, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
+import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, deadwoodIsActive, deadwoodLifecycle, hooks, itemOf, isNativeBroadleafSpecies, pruneStatusOf, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
   // ---- Tree inspector, Prune box (species-aware) and Competition ------------------------------------------------------
 
   export function renderOverlap() {
@@ -17,8 +17,8 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
     byId('overlap-list').replaceChildren(...overlap.candidates.map((candidate, index) => {
       const current = candidate.treeId === selectedId();
       return el('li', null, el('button', { type: 'button', class: 'small', 'data-pick': candidate.treeId,
-        'data-focus-key': 'pick:' + candidate.treeId, 'aria-label': (current ? 'Selected ' : 'Select ') + candidate.treeId },
-        current ? 'Selected' : 'Select'), ' ', el('span', { class: 'mono' }, candidate.treeId),
+        'data-focus-key': 'pick:' + candidate.treeId, 'aria-label': (current ? 'Selected ' : 'Select ') + treeLabel(candidate.treeId) },
+        current ? 'Selected' : 'Select'), ' ', el('span', { class: 'mono' }, treeLabel(candidate.treeId)),
         ' (' + speciesLabel(speciesOf(candidate.treeId)) + ') — ' + statusText(candidate) + (index === 0 ? ' (topmost)' : ''));
     }));
   }
@@ -116,7 +116,7 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
     const isReference = referenceIn(areaId) === id;
     byId('insp-role').textContent = (isReference ? 'Reference tree' : 'Selected tree') + ' · ' + spName;
     byId('insp-area').textContent = areaName(areaId);
-    byId('insp-id').textContent = tree.treeId;
+    byId('insp-id').textContent = treeTitle(tree.treeId);
     const chip = byId('insp-chip');
     chip.textContent = item.isCrop ? 'C · ' + label('CropRetained') : baseStatusText(item);
     chip.setAttribute('class', 'chip s-' + item.status + (item.isCrop ? ' crop' : ''));
@@ -127,7 +127,7 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
       keyFact('DBH', fixed(tree.dbhCm, 1), 'cm'),
       keyFact('Height', fixed(tree.heightM, 1), 'm'),
       keyFact('Crown r', fixed(tree.crownRadiusM, 2), 'm'));
-    byId('inspect-close').setAttribute('aria-label', 'Close inspection of ' + tree.treeId + ' (Escape)');
+    byId('inspect-close').setAttribute('aria-label', 'Close inspection of ' + treeLabel(tree.treeId) + ' (Escape)');
     byId('insp-pinned').textContent = isReference ? 'Reference stays pinned while choosing' : '';
     const facts = [
       pair('Species', spName + ' (' + sp + ')'),
@@ -201,7 +201,7 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
     const addSelf = item.status === 'Living' && !item.isCrop;
     byId('add-reference-wrap').hidden = !addSelf;
     byId('add-reference').textContent = 'Fell this tree instead';
-    byId('add-reference').setAttribute('aria-label', 'Add ' + tree.treeId + ' itself to the Fell plan');
+    byId('add-reference').setAttribute('aria-label', 'Add ' + treeLabel(tree.treeId) + ' itself to the Fell plan');
     byId('insp-remove-wrap').hidden = item.status !== 'PendingFell';
     byId('insp-remove').textContent = label('MultiRemoveFromPlan');
     byId('insp-approved-note').hidden = item.status !== 'ApprovedFell';
@@ -228,7 +228,7 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
     const remove = byId('prune-remove');
     remove.hidden = ps.planState !== 'PendingPrune';
     setIconLabel(remove, 'ccf-action-prune', 'Remove Prune from Work Plan');
-    remove.setAttribute('aria-label', 'Remove the pending Prune of ' + tree.treeId);
+    remove.setAttribute('aria-label', 'Remove the pending Prune of ' + treeLabel(tree.treeId));
     byId('prune-why').textContent = pruneAvailability(areaId, item, ps).why || label('MultiPrunePendingNote') + '.';
   }
 
@@ -376,7 +376,7 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
           'Quality-stem inspection: ' + ba.species.map((s) => s.displayName + ' from ' + fixed(s.qualityStemMinimumDbhCm, 0) + ' cm DBH').join('; ') +
             ' · alder heart-rot inspection from age ' + ba.heartRotOnsetYears,
           ba.qualityStemNote,
-          selected ? 'Selected ' + selected.treeId + ' (' + selected.displayName + '): ' +
+          selected ? 'Selected ' + treeLabel(selected.treeId) + ' (' + selected.displayName + '): ' +
             (selected.lateLifeContinuation ? selected.growthNote
               : selected.withinTeachingDomain ? 'DBH +' + fixed(selected.siteAdjustedDbhIncrementCm, 3) + ' cm/yr' : 'outside the growth window this year') : null,
           ba.timberRule,
@@ -405,7 +405,7 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
         if (last) lines.push('Year ' + last.yearBefore + '→' + last.yearAfter + ': ' + last.adultsGrowing + ' grew inside the GROWFOR domain, ' +
           last.adultsOutsideDomain + ' outside it (no DBH growth modelled)');
         lines.push('Pruning: 2 lifts — 2.5 m then 5.5 m (5–6 m clear-bole target), 5 years apart');
-        if (pine) lines.push('Selected ' + pine.treeId + ': ' + (pine.lateLifeContinuation ? pine.growthNote :
+        if (pine) lines.push('Selected ' + treeLabel(pine.treeId) + ': ' + (pine.lateLifeContinuation ? pine.growthNote :
           pine.withinGrowthDomain ? 'DBH +' + fixed(pine.siteAdjustedDbhIncrementCm, 3) + ' cm/yr' : 'outside the growth domain'));
         break;
       case 'soil-moisture-overlay': {
@@ -436,7 +436,7 @@ import { BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaN
         lines.push('Sawlog €' + fixed(sp.timber.sawlogEurPerTonne, 0) + '/t · Small roundwood €' + fixed(sp.timber.smallRoundwoodEurPerTonne, 0) +
           '/t · Pulp/chip €' + fixed(sp.timber.pulpChipEurPerTonne, 0) + '/t at ' + fixed(sp.timber.greenDensityTPerM3, 2) + ' green t/m³');
         lines.push(sp.timber.rule);
-        if (pine) lines.push('Selected ' + pine.treeId + ': ' + pine.timberSortment + ' · gross €' + fixed(pine.timberValueEur, 2));
+        if (pine) lines.push('Selected ' + treeLabel(pine.treeId) + ': ' + pine.timberSortment + ' · gross €' + fixed(pine.timberValueEur, 2));
         break;
       case 'sensitive-wet-ground':
         lines.push(site.habitatCaution ? site.habitatCautionText : 'No stagnant poor bog on this site — no habitat-protection caution.');

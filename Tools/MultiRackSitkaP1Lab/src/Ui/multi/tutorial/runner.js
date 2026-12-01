@@ -359,17 +359,15 @@ function renderMenu() {
   byId('learn-storage-note').hidden = isStorageAvailable();
 }
 
+// CCF-2D-FULLSCREEN: the prompt now floats over the map and wraps in full, so it needs no native tooltip.
 function renderPrompt(step) {
   const prompt = byId('tutorial-prompt');
-  const notice = prompt.closest('.notice');
   const text = step ? step.prompt : '';
   if (ui.promptKey !== text) {
     ui.promptKey = text;
     prompt.textContent = text;
-    prompt.title = text;
   }
   prompt.hidden = !step;
-  if (notice) notice.classList.toggle('has-tutorial-prompt', Boolean(step));
 }
 
 function renderLearnTab() {

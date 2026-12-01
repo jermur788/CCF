@@ -1,7 +1,7 @@
 // S0c provenance: map/renderer-svg.js [L3] — section(s) 8, 9, 11 from multi.js
 import { announce } from '../api.js';
 import { el, fixed, label, n3, plural, setAttributes, svg } from '../dom.js';
-import { SAPLING_SYMBOL, SLATE, SPECIES_SYMBOL, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, groundCell, hooks, itemOf, lightPaint, opacityText, pendingPlantings, pruneStatusOf, rackName, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, visibleLaneIds } from '../store.js';
+import { SAPLING_SYMBOL, SLATE, SPECIES_SYMBOL, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, groundCell, hooks, itemOf, lightPaint, opacityText, pendingPlantings, pruneStatusOf, rackName, referenceIn, treeLabel, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, visibleLaneIds } from '../store.js';
 import { MAP_RENDERER_METHODS } from './contract.js';
   // ---- the map: 1 SVG user unit = 1 metre; U east, V south ------------------------------------------------------------
 
@@ -50,51 +50,55 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     return { area: hit.area, u: svgX - hit.offX, v: svgY - hit.offY };
   }
 
+  // ---- CCF-2D-FULLSCREEN R3: display-only 90-degree clockwise rotation ----------------------------------------------------
+  // Every layer above is drawn in map units (U east, V south). #map-world carries transform="rotate(90)", which shows the map
+  // point (U, V) at the display point (X, Y) = (-V, U): racks run left to right, north points right, east points down. It is a
+  // pure rotation, so circles stay circles of the same radius and every distance is unchanged. The camera box stays in map
+  // units; only the screen axes swap (screen x runs along -V, screen y along U).
+  export function displayToWorld(x, y) { return { u: y, v: -x }; }
+  function displayViewBox(box) { return [-(box.y + box.h), box.x, box.h, box.w].map((n) => n.toFixed(4)).join(' '); }
+  // Display user units of a viewport pixel (for the upright layer #map-display).
+  function displayOf(box, sx, sy) { return { x: -(box.y + box.h) + sx / box.scale, y: box.x + sy / box.scale }; }
+  // A glyph that must read upright on the rotated map (letters, icons, side-view saplings) turns back by -90 degrees about its
+  // own centre. The legend draws the same marks unrotated, so its sample item is left alone.
+  const LEGEND_ITEM_ID = 'legend';
+  function upright(node, cx, cy, item) {
+    if (item && item.treeId === LEGEND_ITEM_ID) return node;
+    node.setAttribute('transform', 'rotate(-90 ' + n3(cx) + ' ' + n3(cy) + ')');
+    return node;
+  }
+
   function fullBox(area) {
     const vis = visibleAreasNow();
     if (vis) {
       const b = multiLaneBounds(vis);
-      return { x: b.minX - 3.6, y: -5.2, w: b.w + 7.2, h: b.h + 9.2 };
+      return { x: b.minX - 0.6, y: -0.6, w: b.w + 1.2, h: b.h + 1.2 };
     }
     const side = area.extent.sideM;
-    return { x: -3.4, y: -2.2, w: side + 6.0, h: side + 5.4 };
+    return { x: -0.6, y: -0.6, w: side + 1.2, h: side + 1.2 };
   }
 
-  // The right-hand strip of the map pane that the rack content must never sit under (repair cycle 1, F2): the mini-map in the
-  // bottom-right corner, and, while the full legend is open, the legend column above it. Returned as the space to keep free
-  // on the right ("beside") or along the bottom ("above"); null when nothing is shown there.
-  function rightStrip(pane, W, H) {
-    const mm = byId('woodland-minimap');
-    if (!mm || mm.hidden || !Number.isFinite(mm.offsetLeft) || !(mm.offsetWidth > 0)) return null;
-    const legend = state.legendExpanded ? byId('legend-panel') : null;
-    const legendLeft = legend && !legend.hidden && Number.isFinite(legend.offsetLeft) && legend.offsetWidth > 0 ? legend.offsetLeft : W;
-    const left = Math.min(mm.offsetLeft, legendLeft);
-    // With the legend open the strip runs the full height, so only "beside" applies.
-    return { right: W - left + 10, bottom: legendLeft < W ? H : H - mm.offsetTop + 10 };
+  // Fixed pixel gutters around the fitted racks (CCF-2D-FULLSCREEN). The SVG itself fills the whole map pane and the floating
+  // pills float over it, so the gutters only decide where the racks sit at Fit: room on the left for the rack names, room on
+  // top under the top-left pills (plus the ruler labels above the top rack), and a small margin elsewhere.
+  const GUTTER_LEFT = 96, GUTTER_RIGHT = 18, GUTTER_BOTTOM = 16, GUTTER_TOP_FALLBACK = 128;
+  function topGutter(pane) {
+    const tools = pane && pane.querySelector ? pane.querySelector('.ov-tools') : null;
+    if (!tools || typeof tools.getBoundingClientRect !== 'function' || typeof pane.getBoundingClientRect !== 'function') return GUTTER_TOP_FALLBACK;
+    const bottom = tools.getBoundingClientRect().bottom - pane.getBoundingClientRect().top;
+    return Number.isFinite(bottom) && bottom > 0 ? Math.round(bottom + 34) : GUTTER_TOP_FALLBACK;
   }
 
   function mapFrame(area) {
     const full = fullBox(area);
     const pane = byId('map-pane');
-    const dock = byId('map-dock');
     const W = Math.max(pane.clientWidth, 1);
     const H = Math.max(pane.clientHeight, 1);
-    const dockRight = dock.offsetLeft + dock.offsetWidth + 10;
-    const dockBottom = dock.offsetTop + dock.offsetHeight + 10;
-    const strip = rightStrip(pane, W, H);
-    // Try the dock beside / below the racks and the mini-map strip beside / above them; keep the largest fit.
-    const options = [];
-    for (const dockBeside of [true, false]) {
-      for (const stripBeside of strip ? [true, false] : [true]) {
-        const left = dockBeside ? dockRight : 0, top = dockBeside ? 0 : dockBottom;
-        const right = strip && stripBeside ? strip.right : 0, bottom = strip && !stripBeside ? strip.bottom : 0;
-        const fit = Math.min((W - left - right) / full.w, (H - top - bottom) / full.h);
-        options.push({ fit, left, top, right, bottom });
-      }
-    }
-    const best = options.reduce((a, b) => (b.fit > a.fit ? b : a));
-    return { full, W, H, fit: Math.max(best.fit, 1e-3),
-      reserveLeft: best.left, reserveTop: best.top, reserveRight: best.right, reserveBottom: best.bottom };
+    const top = Math.min(topGutter(pane), Math.max(0, H * 0.4));
+    // Rotated display: the racks' V extent runs across the screen width and their U extent down the screen height.
+    const fit = Math.min((W - GUTTER_LEFT - GUTTER_RIGHT) / full.h, (H - top - GUTTER_BOTTOM) / full.w);
+    return { full, W, H, fit: Math.max(fit, 1e-3),
+      reserveLeft: GUTTER_LEFT, reserveTop: top, reserveRight: GUTTER_RIGHT, reserveBottom: GUTTER_BOTTOM };
   }
 
   function viewAxis(centre, usable, reserve, start, length) {
@@ -105,36 +109,37 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     return { pos, back: pos > lo + 1e-6, forward: pos < hi - 1e-6 };
   }
 
-  // Repair cycle 2 (R2): the map viewport IS the free rectangle that mapFrame leaves beside the dock, the mini-map and the open
-  // legend. The SVG (and the rank-button layer) is sized to that rectangle by applyViewport, so at Fit, at any zoom and after
-  // any pan the map never paints under those overlays; anything outside the rectangle is clipped by the SVG viewport and is
-  // brought into view with the pan controls (the pan limits still reach every edge of the racks shown).
+  // The camera box in map units for the rotated full-pane display (CCF-2D-FULLSCREEN). x / w are the U start / extent shown
+  // (screen top to bottom), y / h the V start / extent shown (screen right to left: V grows southwards, north is on the right).
+  // uw / uh are the usable extents inside the gutters and rl / rt their offsets from x / y (top gutter in U, right gutter in V),
+  // so usableCentre and the pan limits keep working unchanged.
   export function viewBox(area) {
     const frame = mapFrame(area);
     const full = frame.full;
     const scale = frame.fit * state.zoom;
     const inset = { left: frame.reserveLeft, top: frame.reserveTop, right: frame.reserveRight, bottom: frame.reserveBottom };
-    const pxW = Math.max(1, frame.W - inset.left - inset.right), pxH = Math.max(1, frame.H - inset.top - inset.bottom);
-    const w = pxW / scale, h = pxH / scale;
+    const pxW = frame.W, pxH = frame.H;
+    const w = pxH / scale, h = pxW / scale;
+    const uw = Math.max(1, pxH - inset.top - inset.bottom) / scale, uh = Math.max(1, pxW - inset.left - inset.right) / scale;
+    const rl = inset.top / scale, rt = inset.right / scale;
     const centre = state.centre || { u: full.x + full.w / 2, v: full.y + full.h / 2 };
-    const ax = viewAxis(centre.u, w, 0, full.x, full.w);
-    const ay = viewAxis(centre.v, h, 0, full.y, full.h);
-    return { x: ax.pos, y: ay.pos, w, h, scale, uw: w, uh: h, rl: 0, rt: 0, inset, pxW, pxH,
+    const ax = viewAxis(centre.u, uw, rl, full.x, full.w);
+    const ay = viewAxis(centre.v, uh, rt, full.y, full.h);
+    return { x: ax.pos, y: ay.pos, w, h, scale, uw, uh, rl, rt, inset, pxW, pxH,
       west: ax.back, east: ax.forward, north: ay.back, south: ay.forward };
   }
 
   export function usableCentre(box) { return { u: box.x + box.rl + box.uw / 2, v: box.y + box.rt + box.uh / 2 }; }
 
-  // Places the map SVG and the rank-button layer on the viewport rectangle of the box (pane pixels). The DOM stand-in used by
-  // the smoke tests has no style or layout, so nothing is changed there.
+  // The map SVG and the rank-button layer fill the whole map pane (the floating pills float over the map). The DOM stand-in
+  // used by the smoke tests has no style or layout, so nothing is changed there.
   function applyViewport(box) {
-    const { left, top } = box.inset;
-    if (![left, top, box.pxW, box.pxH].every(Number.isFinite)) return;
+    if (![box.pxW, box.pxH].every(Number.isFinite)) return;
     for (const id of ['map', 'rank-layer']) {
       const node = byId(id);
       if (!node || !node.style) continue;
-      node.style.left = n3(left) + 'px';
-      node.style.top = n3(top) + 'px';
+      node.style.left = '0px';
+      node.style.top = '0px';
       node.style.width = n3(box.pxW) + 'px';
       node.style.height = n3(box.pxH) + 'px';
       node.style.right = 'auto';
@@ -417,7 +422,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const box = viewBox(area);
     const mpp = 1 / box.scale;
     applyViewport(box);
-    byId('map').setAttribute('viewBox', [box.x, box.y, box.w, box.h].map((n) => n.toFixed(4)).join(' '));
+    byId('map').setAttribute('viewBox', displayViewBox(box));
     setAttributes(byId('ground'), { x: 0, y: 0, width: side, height: side });
     const toU = (x) => x - area.extent.minXM;
     const toV = (z) => area.extent.minZM + side - z;
@@ -480,29 +485,31 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     renderDraftPreview(area.areaId, mpp);
     renderGroundMark(area.areaId);
     const chosen = inTreeMode && !currentJuvenile() && selectedId() ? items.get(selectedId()) : null;
-    const lit = chosen && !state.lock ? (chosen.treeId === reference ? referenceMarks(chosen, mpp, true) : inspectMarks(chosen, mpp, true)) : [];
+    const lit = chosen && !state.lock ? (chosen.treeId === reference ? referenceMarks(chosen, mpp) : inspectMarks(chosen, mpp)) : [];
     renderMapStatus(reference, draft.size);
+    const nameRects = drawRackNames(box, [rackBounds(area.areaId, area.polygon, toU, toV)]);
+    const rulerRects = drawRuler(polygonFrame(area.polygon, toU, toV), box);
+    const tagRects = drawSelectionTag(box, lit.length > 0 ? chosen : null, 0, 0);
     const callouts = layoutCallouts(box, mpp, {
       ranks: rankWanted,
       pills: pillWanted.map((p) => ({ ...p, offX: 0, offY: 0 })),
       focus: report ? focusItems(items, report).map((item) => ({ item, offX: 0, offY: 0 })) : [],
-      obstacles: [...axisLabelRects(box, 0, side, 0, side), ...paneOverlayRects(box),
-        ...(lit.length > 0 ? selectionRects(box, chosen, 0, 0, chosen.treeId === reference) : [])],
+      obstacles: [...nameRects, ...rulerRects, ...paneOverlayRects(box), ...tagRects,
+        ...(lit.length > 0 ? badgeRects(box, chosen, 0, 0) : [])],
     });
-    byId('marks').replaceChildren(...marks, callouts.group);
+    byId('marks').replaceChildren(...marks);
+    byId('callouts').replaceChildren(callouts.group);
     renderRankLayer(callouts.ranks, box);
 
     byId('selection').replaceChildren(...lit);
     const ringItem = inTreeMode && !currentJuvenile() && selectedId() && !state.lock ? itemOf(area.areaId, selectedId()) : null;
     byId('spacing-ring').replaceChildren(...spacingRingNodes(area.areaId, ringItem, mpp));
-    drawRuler(polygonFrame(area.polygon, toU, toV), mpp, null);
 
-    byId('map-desc').textContent = 'North-up map of ' + areaName(area.areaId) + ', ' + area.areaM2Exact + ' square metres. ' +
+    byId('map-desc').textContent = 'Map of ' + areaName(area.areaId) + ' (the rack runs left to right; north is to the right), ' + area.areaM2Exact + ' square metres. ' +
       'Ecological year ' + state.view.source.ecologicalYear + '. Living trees ' + area.stand.livingCount + '.';
     byId('map-subtitle').textContent = rackName(area.areaId) + ' focused · ' + fixed(area.areaHa, 4) + ' ha';
     byId('map-note').textContent = areaName(area.areaId) + ' · ' + (state.zoom === 1 ? 'Fit whole rack' :
-      fixed(state.zoom, 2) + '× Fit · view ' + fixed(box.uw, 1) + ' × ' + fixed(box.uh, 1) + ' m');
-    byId('zoom-state').textContent = state.zoom === 1 ? 'Fit' : fixed(state.zoom, 2) + '×';
+      fixed(state.zoom, 2) + '× Fit · view ' + fixed(box.uh, 1) + ' × ' + fixed(box.uw, 1) + ' m');
     renderScale(box.scale);
   }
 
@@ -514,7 +521,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const box = viewBox(activeArea);
     const mpp = 1 / box.scale;
     applyViewport(box);
-    byId('map').setAttribute('viewBox', [box.x, box.y, box.w, box.h].map((n) => n.toFixed(4)).join(' '));
+    byId('map').setAttribute('viewBox', displayViewBox(box));
 
     const entries = visAreas.map((a) => {
       const xs = a.polygon.map((p) => p.xm);
@@ -550,10 +557,9 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     // Draw open-grassland exterior surround + world-metre grid + axis labels.
     drawMultiLaneGrid(b, mpp, box.scale);
 
-    // Draw lane borders and lane labels (active lane emphasized).
+    // Rack borders (active rack emphasised) in the rotated world layer; the rack names are drawn upright to the left of each
+    // rack in the display layer (R3), clear of the ruler along the active rack's top edge.
     const borderNodes = [];
-    const pillBoxes = [];
-    const labelRects = [];
     for (const e of entries) {
       const isActive = e.area.areaId === state.areaId;
       const pts = e.area.polygon.map((p) => n3(p.xm) + ',' + n3(b.maxZ - p.zm)).join(' ');
@@ -562,22 +568,10 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         'data-lane-border': e.area.areaId,
         points: pts,
       }));
-      const cx = (e.minX + e.maxX) / 2;
-      const lbl = rackName(e.area.areaId) + (isActive ? ' · focused' : '');
-      const pillW = (lbl.length * 6.4 + 14) * mpp;
-      const pillH = 18 * mpp;
-      const py = -14 * mpp;
-      pillBoxes.push({ x1: cx - pillW / 2 - 4 * mpp, x2: cx + pillW / 2 + 4 * mpp });
-      const lg = svg('g', { class: 'lane-label-pill' + (isActive ? ' active' : ''), 'data-lane-label': e.area.areaId });
-      lg.append(
-        svg('rect', { x: n3(cx - pillW / 2), y: n3(py - pillH / 2), width: n3(pillW), height: n3(pillH), rx: n3(4 * mpp) }),
-        svg('text', { x: n3(cx), y: n3(py + 0.5 * mpp), 'font-size': n3(10.5 * mpp) }, lbl));
-      borderNodes.push(lg);
-      const at = screenOf(box, cx, py);
-      labelRects.push({ l: at.x - pillW * box.scale / 2, t: at.y - 9, r: at.x + pillW * box.scale / 2, b: at.y + 9 });
     }
     const laneBordersHost = byId('lane-borders');
     if (laneBordersHost) laneBordersHost.replaceChildren(...borderNodes);
+    const labelRects = drawRackNames(box, entries.map((e) => rackBounds(e.area.areaId, e.area.polygon, (x) => x, (z) => b.maxZ - z)));
 
     const inTreeMode = state.mapMode === 'tree';
     const report = inTreeMode ? currentReport() : null;
@@ -667,16 +661,21 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     fillIfChanged(byId('crowns'), crownGroups);
     const chosen = inTreeMode && !currentJuvenile() && selectedId() && activeItems ? activeItems.get(selectedId()) : null;
     const lit = chosen && !state.lock
-      ? (chosen.treeId === reference ? referenceMarks(chosen, mpp, true) : inspectMarks(chosen, mpp, true))
+      ? (chosen.treeId === reference ? referenceMarks(chosen, mpp) : inspectMarks(chosen, mpp))
       : [];
     renderMapStatus(reference, draft.size);
+    // The 5 m / 10 m ruler runs along the top edge of the ACTIVE rack (R3), in the same map units as its crowns.
+    const rulerRects = drawRuler(polygonFrame(activeEntry.area.polygon, (x) => x, (z) => b.maxZ - z), box);
+    const tagRects = drawSelectionTag(box, lit.length > 0 ? chosen : null, activeEntry.offX, activeEntry.offY);
     const callouts = layoutCallouts(box, mpp, {
       ranks: rankWanted,
       pills: pillWanted,
       focus: report && activeItems ? focusItems(activeItems, report).map((item) => ({ item, offX: activeEntry.offX, offY: activeEntry.offY })) : [],
-      obstacles: [...labelRects, ...axisLabelRects(box, b.minX, b.maxX, 0, b.h), ...paneOverlayRects(box), ...(lit.length > 0 ? selectionRects(box, chosen, activeEntry.offX, activeEntry.offY, chosen.treeId === reference) : [])],
+      obstacles: [...labelRects, ...rulerRects, ...paneOverlayRects(box), ...tagRects,
+        ...(lit.length > 0 ? badgeRects(box, chosen, activeEntry.offX, activeEntry.offY) : [])],
     });
-    byId('marks').replaceChildren(...marksGroups, callouts.group);
+    byId('marks').replaceChildren(...marksGroups);
+    byId('callouts').replaceChildren(callouts.group);
     lastSceneFrame = { signature, lanes: lanesNow };
 
     // Multi-lane translated ground/ecology layers (overlay, clears, spot patches, deadwood, planted, draft, ground mark).
@@ -706,17 +705,14 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     } else {
       byId('spacing-ring').replaceChildren();
     }
-    drawRuler(polygonFrame(visAreas.flatMap((a) => a.polygon), (x) => x, (z) => b.maxZ - z), mpp, pillBoxes);
-
     const visNames = visAreas.map((a) => rackName(a.areaId)).join(', ');
-    byId('map-desc').textContent = 'North-up map showing ' + visNames + ' (focused: ' + areaName(activeArea.areaId) + '). ' +
-      'Ecological year ' + state.view.source.ecologicalYear + '. Open grassland outside perimeter.';
+    byId('map-desc').textContent = 'Map showing ' + visNames + ' (focused: ' + areaName(activeArea.areaId) + '). Racks run left to right, ' +
+      'stacked top to bottom; north is to the right. Ecological year ' + state.view.source.ecologicalYear + '. Open grassland outside perimeter.';
     byId('map-subtitle').textContent = rackName(activeArea.areaId) + ' focused · ' +
       (visAreas.length > 1 ? visAreas.length + ' of ' + allAreas().length + ' racks shown' : 'single-rack focus') +
       ' · ' + fixed(activeArea.areaHa, 4) + ' ha';
     byId('map-note').textContent = visNames + ' · ' + (state.zoom === 1 ? 'Fit racks shown' :
-      fixed(state.zoom, 2) + '× Fit · view ' + fixed(box.uw, 1) + ' × ' + fixed(box.uh, 1) + ' m');
-    byId('zoom-state').textContent = state.zoom === 1 ? 'Fit' : fixed(state.zoom, 2) + '×';
+      fixed(state.zoom, 2) + '× Fit · view ' + fixed(box.uh, 1) + ' × ' + fixed(box.uw, 1) + ' m');
     renderScale(box.scale);
   }
 
@@ -739,7 +735,6 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const reach = 120;
     const lines = [];
     const labels = [];
-    const font = n3(10 * mpp);
     // Open grassland surround outside the outer stand perimeter (zero fabricated trees).
     lines.push(svg('rect', {
       class: 'grassland-exterior',
@@ -750,17 +745,12 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     }));
     for (let x = Math.ceil((b.minX - reach) / step) * step; x <= b.maxX + reach; x += step) {
       lines.push(svg('line', { class: 'grid-line', x1: n3(x), y1: -reach, x2: n3(x), y2: n3(b.h + reach) }));
-      if (x >= b.minX - 1e-9 && x <= b.maxX + 1e-9) {
-        labels.push(svg('text', { class: 'grid-label', x: n3(x), y: n3(b.h + 14 * mpp), 'text-anchor': 'middle', 'font-size': font }, x));
-      }
     }
     for (let z = Math.ceil((b.minZ - reach) / step) * step; z <= b.maxZ + reach; z += step) {
       const y = b.maxZ - z;
-      // West-edge z labels come from the tutorial border ruler (labelled "N m" ticks), so they are not repeated here.
+      // Distances are read from the 5 m / 10 m ruler on the active rack (R3); the grid itself carries no text.
       lines.push(svg('line', { class: 'grid-line', x1: n3(b.minX - reach), y1: n3(y), x2: n3(b.maxX + reach), y2: n3(y) }));
     }
-    labels.push(svg('text', { class: 'grid-label', x: n3((b.minX + b.maxX) / 2), y: n3(b.h + 30 * mpp), 'text-anchor': 'middle', 'font-size': font },
-      'X metres east · Z metres north · Open grassland outside perimeter'));
     byId('grid').replaceChildren(...lines);
     byId('grid-in').replaceChildren(...lines.slice(1).map((line) => line.cloneNode(false)));
     byId('furniture').replaceChildren(...labels);
@@ -806,11 +796,11 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         const gSize = Math.min(1.6, Math.max(0.9, 18 * mpp));
         nodes.push(svg('polygon', { fill: '#355c2b', 'fill-opacity': '0.32', stroke: '#7bc45c', 'stroke-opacity': '0.55',
           'stroke-width': n3(1 * mpp), points: cell.polygon.map((p) => n3(p.u) + ',' + n3(p.v)).join(' ') }));
-        nodes.push(svg('use', { href: '#ccf-natural-seedlings', x: n3(cell.centreU - gSize / 2), y: n3(cell.centreV - gSize * 0.6),
-          width: n3(gSize), height: n3(gSize) }));
+        nodes.push(upright(svg('use', { href: '#ccf-natural-seedlings', x: n3(cell.centreU - gSize / 2), y: n3(cell.centreV - gSize * 0.6),
+          width: n3(gSize), height: n3(gSize) }), cell.centreU, cell.centreV - gSize * 0.1));
         if (tags.length > 0) {
-          nodes.push(svg('text', { class: 'seedling-tag', x: n3(cell.centreU), y: n3(cell.centreV + gSize * 0.45),
-            'font-size': n3(Math.min(0.75, 9 * mpp)) }, tags.join('·')));
+          nodes.push(upright(svg('text', { class: 'seedling-tag', x: n3(cell.centreU), y: n3(cell.centreV + gSize * 0.45),
+            'font-size': n3(Math.min(0.75, 9 * mpp)) }, tags.join('·')), cell.centreU, cell.centreV + gSize * 0.45));
         }
       }
     }
@@ -837,7 +827,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         const row = compact.get(o.column + ':' + o.row);
         if (row && row[7] > 0) {
           g.setAttribute('data-spared-seedlings', 'true');
-          g.append(svg('use', { href: '#ccf-natural-seedlings', x: n3(cell.centreU - 0.7), y: n3(cell.centreV - 0.7), width: 1.4, height: 1.4 }));
+          g.append(upright(svg('use', { href: '#ccf-natural-seedlings', x: n3(cell.centreU - 0.7), y: n3(cell.centreV - 0.7), width: 1.4, height: 1.4 }),
+            cell.centreU, cell.centreV));
         }
         nodes.push(g);
       }
@@ -898,7 +889,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       const z0 = Math.max(minZ, zone.minZM), z1 = Math.min(maxZ, zone.maxZM);
       if (!(x1 > x0) || !(z1 > z0)) continue;
       const g = svg('g', { 'data-moisture-zone': zone.moistureClass, 'data-area-id': areaId });
-      g.append(svg('title', null, zone.label + ' (' + site.wholeStandLabel + ')'));
+      g.setAttribute('aria-label', zone.label + ' (' + site.wholeStandLabel + ')');
       g.append(svg('rect', { class: 'moisture-zone ' + (ZONE_TINT[zone.moistureClass] || ''), x: n3(toU(x0)), y: n3(toV(z1)),
         width: n3(x1 - x0), height: n3(z1 - z0) }));
       nodes.push(g);
@@ -931,7 +922,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         if (o.areaId !== areaId || o.kind !== 'SpotClear') continue;
         const r = SPOT_PREVIEW_RADIUS_M;
         const g = svg('g', { 'data-spot-order': o.orderId, 'data-order-state': stateTag });
-        g.append(svg('title', null, o.orderId + ' · ' + stateTag + ' SpotClear (~1 m², r ≈ 0.564 m, no seedling)'));
+        g.setAttribute('aria-label', stateTag + ' Spot Clear (~1 m², r ≈ 0.564 m, no seedling)');
         g.append(svg('circle', { class: cls, cx: n3(o.u), cy: n3(o.v), r: n3(r) }));
         nodes.push(g);
       }
@@ -967,10 +958,10 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         g.setAttribute('data-wind-bearing', String(bearing));
       }
       const direction = Number.isFinite(bearing) ? 'storm blew towards ' + (Math.round(bearing) % 360) + '°' : 'schematic direction';
-      g.append(svg('title', null, dl
-        ? record.deadwoodId + ' · ' + sp + ' · ' + dl.postureLabels.Fallen + ' · ' + dl.stageLabels[record.life.stage] + ' · ' +
+      g.setAttribute('aria-label', dl
+        ? sp + ' · ' + dl.postureLabels.Fallen + ' · ' + dl.stageLabels[record.life.stage] + ' · ' +
           fixed(record.life.remainingVolumeM3, 3) + ' m³ (' + direction + ')'
-        : record.deadwoodId + ' · ' + sp + ' fallen log (year ' + record.deathYear + ', ' + direction + ')'));
+        : sp + ' fallen log (year ' + record.deathYear + ', ' + direction + ')');
       g.append(svg('use', { href: '#ccf-log', x: n3(record.u - w / 2), y: n3(record.v - h / 2), width: n3(w), height: n3(h) }));
       return g;
     });
@@ -990,14 +981,14 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       if (j.areaId !== areaId || !j.isActive) continue;
       const sym = SAPLING_SYMBOL[j.speciesId] || 'ccf-sapling-oak';
       const g = svg('g', { class: 'planted-pj', 'data-juvenile-id': j.juvenileId, 'data-area-id': areaId, 'data-species': j.speciesId });
-      g.append(svg('title', null, j.juvenileId + ' · ' + speciesLabel(j.speciesId) + ' planted sapling, H ' + fixed(j.heightM, 2) + ' m (click to inspect)'));
+      g.setAttribute('aria-label', speciesLabel(j.speciesId) + ' planted sapling, H ' + fixed(j.heightM, 2) + ' m (click to inspect)');
       g.append(svg('circle', { class: 'pj-hit', cx: n3(j.u), cy: n3(j.v), r: n3(Math.max(0.45, sSize * 0.6)) }));
-      g.append(svg('use', { href: '#' + sym, x: n3(j.u - sSize / 2), y: n3(j.v - sSize / 2), width: n3(sSize), height: n3(sSize) }));
+      g.append(upright(svg('use', { href: '#' + sym, x: n3(j.u - sSize / 2), y: n3(j.v - sSize / 2), width: n3(sSize), height: n3(sSize) }), j.u, j.v));
       // Browse marker only where the engine reports this sapling as browsed in its last assessment.
       if (j.lastYearBrowsed === true) {
         g.setAttribute('data-browsed', 'true');
-        g.append(svg('use', { class: 'browse-mark', href: '#ccf-browse', x: n3(j.u + sSize * 0.1), y: n3(j.v - sSize * 0.85),
-          width: n3(sSize * 0.7), height: n3(sSize * 0.7) }));
+        g.append(upright(svg('use', { class: 'browse-mark', href: '#ccf-browse', x: n3(j.u + sSize * 0.1), y: n3(j.v - sSize * 0.85),
+          width: n3(sSize * 0.7), height: n3(sSize * 0.7) }), j.u, j.v));
       }
       if (selectedPj && selectedPj.juvenileId === j.juvenileId) {
         g.append(svg('circle', { class: 'pj-selected-ring', cx: n3(j.u), cy: n3(j.v), r: n3(sSize * 0.65) }));
@@ -1010,9 +1001,9 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     for (const r of (sp ? sp.recruits : [])) {
       if (r.areaId !== areaId) continue;
       const g = svg('g', { class: 'pine-recruit', 'data-recruit-id': r.recruitId, 'data-area-id': areaId, 'data-species': 'scots-pine' });
-      g.append(svg('title', null, r.recruitId + ' · Scots pine natural recruit (local seed, year ' + r.establishYear + '), H ' + fixed(r.heightM, 2) + ' m'));
+      g.setAttribute('aria-label', 'Scots pine natural recruit (local seed, year ' + r.establishYear + '), H ' + fixed(r.heightM, 2) + ' m');
       g.append(svg('circle', { class: 'pine-recruit-ring', cx: n3(r.u), cy: n3(r.v), r: n3(sSize * 0.62) }));
-      g.append(svg('use', { href: '#ccf-sapling-pine', x: n3(r.u - sSize * 0.4), y: n3(r.v - sSize * 0.4), width: n3(sSize * 0.8), height: n3(sSize * 0.8) }));
+      g.append(upright(svg('use', { href: '#ccf-sapling-pine', x: n3(r.u - sSize * 0.4), y: n3(r.v - sSize * 0.4), width: n3(sSize * 0.8), height: n3(sSize * 0.8) }), r.u, r.v));
       nodes.push(g);
     }
     const ba = birchAlderEcology();
@@ -1020,10 +1011,10 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       if (r.areaId !== areaId) continue;
       const sym = SAPLING_SYMBOL[r.speciesId] || 'ccf-sapling-birch';
       const g = svg('g', { class: 'native-recruit', 'data-recruit-id': r.recruitId, 'data-area-id': areaId, 'data-species': r.speciesId });
-      g.append(svg('title', null, r.recruitId + ' · ' + speciesLabel(r.speciesId) + ' natural recruit (local seed, year ' + r.establishYear + '), H ' +
-        fixed(r.heightM, 2) + ' m'));
+      g.setAttribute('aria-label', speciesLabel(r.speciesId) + ' natural recruit (local seed, year ' + r.establishYear + '), H ' +
+        fixed(r.heightM, 2) + ' m');
       g.append(svg('circle', { class: 'native-recruit-ring', cx: n3(r.u), cy: n3(r.v), r: n3(sSize * 0.62) }));
-      g.append(svg('use', { href: '#' + sym, x: n3(r.u - sSize * 0.4), y: n3(r.v - sSize * 0.4), width: n3(sSize * 0.8), height: n3(sSize * 0.8) }));
+      g.append(upright(svg('use', { href: '#' + sym, x: n3(r.u - sSize * 0.4), y: n3(r.v - sSize * 0.4), width: n3(sSize * 0.8), height: n3(sSize * 0.8) }), r.u, r.v));
       nodes.push(g);
     }
     const shSize = Math.max(0.95, 22 * mpp);
@@ -1032,8 +1023,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       const sym = sh.isEffective ? 'ccf-shelter-active' : 'ccf-shelter-expired';
       const g = svg('g', { class: 'shelter-mark', 'data-shelter-id': sh.shelterId, 'data-juvenile-target': sh.juvenileId,
         'data-effective': String(sh.isEffective) });
-      g.append(svg('title', null, sh.shelterId + ' (' + (sh.isEffective ? 'Active shelter · expires year ' + sh.expiryYear : 'Expired shelter · expired year ' + sh.expiryYear) + ')'));
-      g.append(svg('use', { href: '#' + sym, x: n3(sh.u - shSize / 2), y: n3(sh.v - shSize / 2), width: n3(shSize), height: n3(shSize) }));
+      g.setAttribute('aria-label', sh.isEffective ? 'Active shelter · expires year ' + sh.expiryYear : 'Expired shelter · expired year ' + sh.expiryYear);
+      g.append(upright(svg('use', { href: '#' + sym, x: n3(sh.u - shSize / 2), y: n3(sh.v - shSize / 2), width: n3(shSize), height: n3(shSize) }), sh.u, sh.v));
       nodes.push(g);
     }
     const qSize = Math.max(0.75, 18 * mpp);
@@ -1046,11 +1037,10 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         const iconId = o.kind === 'Plant' ? 'ccf-action-plant' : 'ccf-action-shelter';
         const dx = o.kind === 'Shelter' ? qSize * 0.42 : 0;
         const g = svg('g', { 'data-planting-order': o.orderId, 'data-order-kind': o.kind, 'data-order-state': stateWord });
-        g.append(svg('title', null, o.orderId + ' · ' + prefix + ' ' + o.kind +
-          (o.speciesId ? ' (' + speciesLabel(o.speciesId) + ')' : '')));
+        g.setAttribute('aria-label', prefix + ' ' + o.kind + (o.speciesId ? ' (' + speciesLabel(o.speciesId) + ')' : ''));
         g.append(svg('circle', { class: ringCls, cx: n3(o.u + dx), cy: n3(o.v), r: n3(qSize * 0.56) }));
-        g.append(svg('use', { href: '#' + iconId, x: n3(o.u + dx - qSize * 0.44), y: n3(o.v - qSize * 0.44),
-          width: n3(qSize * 0.88), height: n3(qSize * 0.88) }));
+        g.append(upright(svg('use', { href: '#' + iconId, x: n3(o.u + dx - qSize * 0.44), y: n3(o.v - qSize * 0.44),
+          width: n3(qSize * 0.88), height: n3(qSize * 0.88) }), o.u + dx, o.v));
         nodes.push(g);
       }
     };
@@ -1079,7 +1069,10 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       g.append(svg('path', { class: 'draft-cross', d: 'M ' + n3(d.u - arm) + ' ' + n3(d.v) + ' L ' + n3(d.u + arm) + ' ' + n3(d.v) +
         ' M ' + n3(d.u) + ' ' + n3(d.v - arm) + ' L ' + n3(d.u) + ' ' + n3(d.v + arm) }));
       const labelText = 'Draft Plant' + (wantShelter ? ' + Shelter' : '') + (wantSpot ? ' + Spot' : '');
-      g.append(svg('text', { class: 'draft-label', x: n3(d.u), y: n3(d.v - Math.max(0.75, 15 * mpp)), 'font-size': n3(Math.max(0.45, 10 * mpp)) }, labelText));
+      // Upright on the rotated map: the label sits above the point on screen (screen up = map -U).
+      const lift = Math.max(0.75, 15 * mpp);
+      g.append(upright(svg('text', { class: 'draft-label', x: n3(d.u), y: n3(d.v), 'font-size': n3(Math.max(0.45, 10 * mpp)),
+        dy: n3(-lift) }, labelText), d.u, d.v));
       nodes.push(g);
     } else if (state.mapMode === 'spot' && state.spotDraft && state.spotDraft.areaId === areaId) {
       const d = state.spotDraft;
@@ -1087,7 +1080,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       g.append(svg('circle', { class: 'draft-ring', 'data-draft-spot-ring': 'true', cx: n3(d.u), cy: n3(d.v), r: n3(SPOT_PREVIEW_RADIUS_M) }));
       g.append(svg('path', { class: 'draft-cross', d: 'M ' + n3(d.u - arm * 0.6) + ' ' + n3(d.v) + ' L ' + n3(d.u + arm * 0.6) + ' ' + n3(d.v) +
         ' M ' + n3(d.u) + ' ' + n3(d.v - arm * 0.6) + ' L ' + n3(d.u) + ' ' + n3(d.v + arm * 0.6) }));
-      g.append(svg('text', { class: 'draft-label', x: n3(d.u), y: n3(d.v - Math.max(0.75, 15 * mpp)), 'font-size': n3(Math.max(0.45, 10 * mpp)) }, 'Draft Spot Clear (~1 m²)'));
+      g.append(upright(svg('text', { class: 'draft-label', x: n3(d.u), y: n3(d.v), 'font-size': n3(Math.max(0.45, 10 * mpp)),
+        dy: n3(-Math.max(0.75, 15 * mpp)) }, 'Draft Spot Clear (~1 m²)'), d.u, d.v));
       nodes.push(g);
     }
     return nodes;
@@ -1175,7 +1169,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       text = summary + ' approved · nothing executed yet';
     }
     else if (currentJuvenile()) text = 'Sapling ' + currentJuvenile().juvenileId + ' · ' + speciesLabel(currentJuvenile().speciesId);
-    else if (reference) text = 'Reference ' + reference + ' · ' + plural(drafts, 'draft choice', 'draft choices');
+    else if (reference) text = 'Reference ' + treeLabel(reference) + ' · ' + plural(drafts, 'draft choice', 'draft choices');
     box.hidden = text === '';
     box.textContent = text;
   }
@@ -1220,15 +1214,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const g = svg('g', { class: 'badge b-' + kind + (extra ? ' ' + extra : '') });
     g.append(svg('rect', { class: 'badge-bg', x: n3(cx - 10 * mpp), y: n3(cy - 10 * mpp), width: n3(20 * mpp), height: n3(20 * mpp), rx: n3(2 * mpp) }),
       svg('text', { class: 'badge-text', x: n3(cx), y: n3(cy + .5 * mpp), 'font-size': n3(10.5 * mpp) }, text));
-    return g;
-  }
-
-  function tag(x, y, text, mpp) {
-    const width = (text.length * 6.4 + 14) * mpp, height = 19 * mpp;
-    const g = svg('g', { class: 'map-tag' });
-    g.append(svg('rect', { x: n3(x - width / 2), y: n3(y - height / 2), width: n3(width), height: n3(height), rx: n3(4 * mpp) }),
-      svg('text', { x: n3(x), y: n3(y + .5 * mpp), 'font-size': n3(11 * mpp) }, text));
-    return g;
+    return upright(g, cx, cy, item);
   }
 
   function tick(item, mpp, angle) {
@@ -1244,19 +1230,20 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const [tx, ty] = tileCentre(item, angleDeg, mpp);
     const cx = tx + (offset ? offset[0] * mpp : 0), cy = ty + (offset ? offset[1] * mpp : 0);
     const s = (sizePx || 20) * mpp;
-    return svg('use', { class: 'icon-badge ib-' + kind, 'data-badge': kind, href: '#' + symbolId,
-      x: n3(cx - s / 2), y: n3(cy - s / 2), width: n3(s), height: n3(s) });
+    return upright(svg('use', { class: 'icon-badge ib-' + kind, 'data-badge': kind, href: '#' + symbolId,
+      x: n3(cx - s / 2), y: n3(cy - s / 2), width: n3(s), height: n3(s) }), cx, cy, item);
   }
   // Pending = dashed amber ring around the crown + clock chip; Approved = solid pale-blue ring + check chip (Sheet v2).
   function statusRing(item, cls, mpp) {
     return svg('circle', { class: 'ring ' + cls, cx: n3(item.u), cy: n3(item.v), r: n3(item.radiusM + 3 * mpp) });
   }
   // Readable status pill on the live map (repair cycle 1, F6): the exact Sheet v2 words with their icon, at a constant screen
-  // size, centred just below the crown so it covers neither the crown nor the rack label (which sits above the rack).
+  // size, centred just below the crown so it covers neither the crown nor the rack label. CCF-2D-FULLSCREEN R7: only PENDING
+  // and APPROVED exist, and only while the order is in an open Work Plan; completed work keeps its stump symbol and no text
+  // box (its history is one click away on the stump or in the History drawer).
   const STATUS_PILL = {
     pending: { symbol: 'ccf-status-pending', text: 'PENDING' },
     approved: { symbol: 'ccf-status-approved', text: 'APPROVED' },
-    completed: { symbol: 'ccf-status-completed', text: 'COMPLETED · HISTORY LOG' },
   };
   // Pill size in screen pixels. The text allowance (.7 em per character) covers the bold, letter-spaced capitals, so the words
   // stay inside their own background.
@@ -1269,7 +1256,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   function statusPillAt(box, treeId, kind, rect, placement) {
     const spec = STATUS_PILL[kind];
     const mpp = 1 / box.scale;
-    const x = box.x + rect.l * mpp, y = box.y + rect.t * mpp, w = (rect.r - rect.l) * mpp, h = (rect.b - rect.t) * mpp;
+    const at = displayOf(box, rect.l, rect.t);
+    const x = at.x, y = at.y, w = (rect.r - rect.l) * mpp, h = (rect.b - rect.t) * mpp;
     const g = svg('g', { class: 'status-pill sp-' + kind, 'data-status-pill': kind, 'data-tree-id': treeId, 'data-placement': placement });
     g.append(svg('rect', { x: n3(x), y: n3(y), width: n3(w), height: n3(h), rx: n3(h / 2) }),
       svg('use', { href: '#' + spec.symbol, x: n3(x + PILL_PAD * mpp), y: n3(y + (h - PILL_ICON * mpp) / 2), width: n3(PILL_ICON * mpp), height: n3(PILL_ICON * mpp) }),
@@ -1291,7 +1279,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   // crowns themselves are never moved or scaled (F7).
   const RANK_HALF = 14, RANK_CHECK = 9, CALLOUT_GAP = 4;
 
-  function screenOf(box, u, v) { return { x: (u - box.x) * box.scale, y: (v - box.y) * box.scale }; }
+  // Viewport pixel of a map point on the rotated display: screen x runs along -V (north right), screen y along U (east down).
+  function screenOf(box, u, v) { return { x: (box.y + box.h - v) * box.scale, y: (u - box.x) * box.scale }; }
   function rectsOverlap(a, b) { return a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b; }
   function overlapArea(a, b) { return Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t)); }
   function grown(r, by) { return { l: r.l - by, t: r.t - by, r: r.r + by, b: r.b + by }; }
@@ -1307,40 +1296,86 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   // whether or not the tree is chosen, so adding or removing a tree never moves a button.
   function rankFootprint(x, y) { return { l: x - RANK_HALF, t: y - RANK_HALF - RANK_CHECK, r: x + RANK_HALF + RANK_CHECK, b: y + RANK_HALF }; }
 
-  // The tag and badge drawn for the selected tree (referenceMarks / inspectMarks), as viewport rectangles.
-  function selectionRects(box, item, offX, offY, isReference) {
+  // The selected tree's short-label tag (R6, e.g. "R3-215"), drawn upright in the display layer just above the crown on
+  // screen. Returns its viewport rectangle so callouts keep clear of it.
+  const SELECTION_TAG_GAP = 22;
+  function selectionTagRect(box, item, offX, offY) {
     const c = screenOf(box, item.u + offX, item.v + offY), r = item.radiusM * box.scale;
-    const text = isReference ? 'Reference' + (item.isCrop ? ' · Crop' : '') : 'Selected';
-    const tagW = text.length * 6.4 + 14;
-    const angle = TILE.reference * Math.PI / 180, d = r + 9;
-    const bx = c.x + Math.cos(angle) * d, by = c.y + Math.sin(angle) * d;
-    return [{ l: c.x - tagW / 2, t: c.y - r - 22 - 10, r: c.x + tagW / 2, b: c.y - r - 22 + 10 },
-      { l: bx - 10, t: by - 10, r: bx + 10, b: by + 10 }];
+    const text = treeLabel(item.treeId);
+    const w = text.length * 7 + 14, h = 19;
+    const cy = c.y - r - SELECTION_TAG_GAP;
+    return { text, rect: { l: c.x - w / 2, t: cy - h / 2, r: c.x + w / 2, b: cy + h / 2 } };
+  }
+  function drawSelectionTag(box, item, offX, offY) {
+    const host = byId('selection-tag');
+    if (!item) { if (host) host.replaceChildren(); return []; }
+    const { text, rect } = selectionTagRect(box, item, offX, offY);
+    const mpp = 1 / box.scale;
+    const at = displayOf(box, rect.l, rect.t);
+    const w = (rect.r - rect.l) * mpp, h = (rect.b - rect.t) * mpp;
+    const g = svg('g', { class: 'selection-tag', 'data-selection-tag': item.treeId });
+    g.append(svg('rect', { x: n3(at.x), y: n3(at.y), width: n3(w), height: n3(h), rx: n3(4 * mpp) }),
+      svg('text', { x: n3(at.x + w / 2), y: n3(at.y + h / 2), 'font-size': n3(11.5 * mpp) }, text));
+    if (host) host.replaceChildren(g);
+    return [rect];
+  }
+  // The R / I badge of the selected tree (world layer), as a viewport rectangle.
+  function badgeRects(box, item, offX, offY) {
+    const [bu, bv] = tileCentre(item, TILE.reference, 1 / box.scale);
+    const c = screenOf(box, bu + offX, bv + offY);
+    return [{ l: c.x - 10, t: c.y - 10, r: c.x + 10, b: c.y + 10 }];
   }
 
-  // The grid's axis labels (drawn above the marks by drawGrid / drawMultiLaneGrid): the metre row under the racks with its caption,
-  // and the metre column on their west side, as viewport rectangles.
-  function axisLabelRects(box, minU, maxU, topV, bottomV) {
-    const left = (minU - box.x) * box.scale, right = (maxU - box.x) * box.scale;
-    const top = (topV - box.y) * box.scale, bottom = (bottomV - box.y) * box.scale;
-    const centre = (left + right) / 2;
-    return [{ l: left - 14, t: bottom + 4, r: right + 14, b: bottom + 18 },
-      { l: centre - 170, t: bottom + 21, r: centre + 170, b: bottom + 34 },
-      { l: left - 26, t: top - 8, r: left - 4, b: bottom + 8 }];
-  }
-
-  // The map's own small overlays inside the viewport (status line, north arrow, scale bar), as viewport rectangles. They do
-  // not take clicks, but a callout under them would be hard to read.
-  function paneOverlayRects(box) {
+  // The floating pills over the map (and the inspector toggle), as viewport rectangles: callouts keep clear of them.
+  function paneOverlayRects() {
     const pane = byId('map-pane');
-    if (!pane || !box.inset) return [];
+    if (!pane || typeof pane.getBoundingClientRect !== 'function' || typeof pane.querySelectorAll !== 'function') return [];
+    const p = pane.getBoundingClientRect();
     const out = [];
-    for (const node of [byId('map-status'), pane.querySelector('.map-orient'), pane.querySelector('.scale')]) {
-      if (!node || node.hidden || !(node.offsetWidth > 0)) continue;
-      const l = node.offsetLeft - box.inset.left, t = node.offsetTop - box.inset.top;
-      out.push({ l, t, r: l + node.offsetWidth, b: t + node.offsetHeight });
+    let nodes = [];
+    try { nodes = [...pane.querySelectorAll('.ov-pill'), byId('woodland-minimap'), byId('inspector-toggle')]; } catch { return []; }
+    for (const node of nodes) {
+      if (!node || node.hidden || typeof node.getBoundingClientRect !== 'function') continue;
+      const r = node.getBoundingClientRect();
+      if (!(r.width > 0) || !(r.height > 0)) continue;
+      out.push({ l: r.left - p.left, t: r.top - p.top, r: r.right - p.left, b: r.bottom - p.top });
     }
     return out;
+  }
+
+  // Rack bounds in map units (for the rack names drawn left of each rack).
+  function rackBounds(areaId, polygon, toU, toV) {
+    const us = polygon.map((p) => toU(p.xm)), vs = polygon.map((p) => toV(p.zm));
+    return { areaId, minU: Math.min(...us), maxU: Math.max(...us), minV: Math.min(...vs), maxV: Math.max(...vs) };
+  }
+  // R3: "Rack N" upright to the LEFT of each rack (in the left gutter at Fit), vertically centred on the rack. Its right edge
+  // stays RACK_NAME_CLEAR px left of the rack's left end, which is more than half the width of the "0 m" ruler label, so a
+  // rack name can never overlap a ruler label. While zoomed in, a name whose rack starts off-screen sticks to the left edge.
+  const RACK_NAME_CLEAR = 24;
+  function drawRackNames(box, racks) {
+    const host = byId('lane-labels');
+    const mpp = 1 / box.scale;
+    const nodes = [];
+    const rects = [];
+    for (const rk of racks) {
+      const isActive = rk.areaId === state.areaId;
+      const text = rackName(rk.areaId);
+      const w = text.length * 7.2 + 18, h = 22;
+      const leftEdge = screenOf(box, rk.minU, rk.maxV).x;
+      const top = screenOf(box, rk.minU, rk.maxV).y, bottom = screenOf(box, rk.maxU, rk.maxV).y;
+      if (bottom < 0 || top > box.pxH) continue;
+      const right = Math.max(8 + w, leftEdge - RACK_NAME_CLEAR);
+      const cy = Math.min(Math.max((Math.max(top, 0) + Math.min(bottom, box.pxH)) / 2, h / 2 + 4), box.pxH - h / 2 - 4);
+      const rect = { l: right - w, t: cy - h / 2, r: right, b: cy + h / 2 };
+      const at = displayOf(box, rect.l, rect.t);
+      const g = svg('g', { class: 'rack-name-pill' + (isActive ? ' active' : ''), 'data-rack-label': rk.areaId });
+      g.append(svg('rect', { x: n3(at.x), y: n3(at.y), width: n3(w * mpp), height: n3(h * mpp), rx: n3(6 * mpp) }),
+        svg('text', { x: n3(at.x + w * mpp / 2), y: n3(at.y + h * mpp / 2), 'font-size': n3(12 * mpp) }, text));
+      nodes.push(g);
+      rects.push(rect);
+    }
+    if (host) host.replaceChildren(...nodes);
+    return rects;
   }
 
   // A leader from the crown edge towards the callout, ending at the callout's edge; null when the gap is at most minGap pixels.
@@ -1355,10 +1390,11 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   }
   function leaderNodes(box, line, kind, treeId) {
     const mpp = 1 / box.scale;
-    const d = 'M ' + n3(box.x + line.x1 * mpp) + ' ' + n3(box.y + line.y1 * mpp) + ' L ' + n3(box.x + line.x2 * mpp) + ' ' + n3(box.y + line.y2 * mpp);
+    const a = displayOf(box, line.x1, line.y1), b = displayOf(box, line.x2, line.y2);
+    const d = 'M ' + n3(a.x) + ' ' + n3(a.y) + ' L ' + n3(b.x) + ' ' + n3(b.y);
     return [svg('path', { class: 'callout-leader callout-halo', d }),
       svg('path', { class: 'callout-leader cl-' + kind, d, 'data-leader-for': treeId }),
-      svg('circle', { class: 'callout-anchor cl-' + kind, cx: n3(box.x + line.x1 * mpp), cy: n3(box.y + line.y1 * mpp), r: n3(2.4 * mpp) })];
+      svg('circle', { class: 'callout-anchor cl-' + kind, cx: n3(a.x), cy: n3(a.y), r: n3(2.4 * mpp) })];
   }
 
   // Picks the first candidate that is free; when none is, the one with the least overlap (so a crowded map still shows every
@@ -1424,7 +1460,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         const line = leaderOf(c, { x, y }, RANK_HALF, RANK_HALF, 0);
         if (line) nodes.push(...leaderNodes(box, line, 'rank', want.treeId));
       }
-      ranks.push({ treeId: want.treeId, rank: want.rank, chosen: want.chosen, x: box.x + x * mpp, y: box.y + y * mpp,
+      ranks.push({ treeId: want.treeId, rank: want.rank, chosen: want.chosen, px: x, py: y,
         placement: spot && spot.crowded ? 'crowded' : 'clear' });
     }
 
@@ -1494,8 +1530,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     // Rule 5: Retained crop tree framed by double gold ring + white C on a dark disc (#ccf-crop-ring), never sawn lumber.
     if (item.isCrop) {
       const span = Math.max(item.radiusM * 1.22, item.radiusM + 5 * mpp);
-      marks.push(svg('use', { class: 'deco crop-ring', href: '#ccf-crop-ring',
-        x: n3(item.u - span), y: n3(item.v - span), width: n3(2 * span), height: n3(2 * span) }));
+      marks.push(upright(svg('use', { class: 'deco crop-ring', href: '#ccf-crop-ring',
+        x: n3(item.u - span), y: n3(item.v - span), width: n3(2 * span), height: n3(2 * span) }), item.u, item.v, item));
     }
     if (item.status === 'PendingFell') {
       marks.push(...workMarks(item, mpp, 'ccf-action-fell', false, pills));
@@ -1503,11 +1539,10 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       marks.push(...workMarks(item, mpp, 'ccf-action-fell', true, pills));
     } else if (item.status === 'Felled') {
       // A standing snag (NaturalDead) is drawn by its crown art itself (the Sheet v2 deadwood picture), so it needs no badge.
+      // R7: a felled tree shows its clean stump symbol only: no completed badge and no "COMPLETED · HISTORY LOG" text box.
       const d = Math.min(item.radiusM * .45, 6 * mpp);
       marks.push(svg('path', { class: 'stump-x', d: 'M ' + n3(item.u - d) + ' ' + n3(item.v - d) + ' L ' + n3(item.u + d) + ' ' +
-        n3(item.v + d) + ' M ' + n3(item.u - d) + ' ' + n3(item.v + d) + ' L ' + n3(item.u + d) + ' ' + n3(item.v - d) }),
-        iconBadge(item, TILE.status, 'ccf-status-completed', 'executed', mpp, 18));
-      if (pills) pills.push({ item, kind: 'completed' });
+        n3(item.v + d) + ' M ' + n3(item.u - d) + ' ' + n3(item.v + d) + ' L ' + n3(item.u + d) + ' ' + n3(item.v - d) }));
     }
     return marks;
   }
@@ -1528,15 +1563,16 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const buttons = ranks.map((r) => {
       const why = blockedReason(state.areaId, r.treeId) ||
         (planLocked ? 'The plan is approved, so editing is locked' : frozenNow ? 'Please wait' : null);
+      // R6: no native tooltip over the map; the short label is read out instead of the engine ID.
       const button = el('button', { type: 'button', class: 'rank-toggle', 'data-rank-toggle': r.treeId, 'data-rank': r.rank,
         'data-rank-placement': r.placement || null,
         'data-focus-key': 'rank:' + r.treeId, 'aria-pressed': String(r.chosen && !why), 'aria-disabled': why ? 'true' : null,
-        'aria-label': 'Competitor ' + r.rank + ', tree ' + r.treeId + ', Fell draft' + (why ? ' (' + why + ')' : ''),
-        title: 'Competitor ' + r.rank + ' · ' + r.treeId + (why ? ' · ' + why : r.chosen ? ' · in the Fell draft (click to remove)' : ' · click to add to the Fell draft') },
+        'aria-label': 'Competitor ' + r.rank + ', tree ' + treeLabel(r.treeId) + ', Fell draft' +
+          (why ? ' (' + why + ')' : r.chosen ? ' (in the Fell draft; click to remove)' : ' (click to add to the Fell draft)') },
       String(r.rank));
       if (button.style) {
-        button.style.left = n3((r.x - box.x) * box.scale) + 'px';
-        button.style.top = n3((r.y - box.y) * box.scale) + 'px';
+        button.style.left = n3(r.px) + 'px';
+        button.style.top = n3(r.py) + 'px';
       }
       return button;
     });
@@ -1554,25 +1590,22 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     event.stopPropagation();
     const treeId = button.getAttribute('data-rank-toggle');
     if (button.getAttribute('aria-disabled') === 'true') {
-      announce('Competitor ' + button.getAttribute('data-rank') + ', ' + treeId + ', cannot be chosen: ' +
+      announce('Competitor ' + button.getAttribute('data-rank') + ', ' + treeLabel(treeId) + ', cannot be chosen: ' +
         (blockedReason(state.areaId, treeId) || (state.view.approved ? 'the plan is approved, so editing is locked' : 'please wait')) + '.');
       return;
     }
     hooks.toggleDraft(treeId, button.getAttribute('aria-pressed') !== 'true');
   }
 
-  function referenceMarks(item, mpp, withTag) {
-    const marks = [cornerFrame(item, 'ring-halo', mpp), cornerFrame(item, 'ring-reference', mpp),
+  // The selected tree's short-label tag is drawn upright in the display layer (drawSelectionTag), not here.
+  function referenceMarks(item, mpp) {
+    return [cornerFrame(item, 'ring-halo', mpp), cornerFrame(item, 'ring-reference', mpp),
       badge(item, TILE.reference, 'R', 'reference', mpp)];
-    if (withTag) marks.push(tag(item.u, item.v - item.radiusM - 22 * mpp, 'Reference' + (item.isCrop ? ' · Crop' : ''), mpp));
-    return marks;
   }
 
-  function inspectMarks(item, mpp, withTag) {
-    const marks = [sideBrackets(item, 'ring-halo', mpp), sideBrackets(item, 'ring-inspect', mpp),
+  function inspectMarks(item, mpp) {
+    return [sideBrackets(item, 'ring-halo', mpp), sideBrackets(item, 'ring-inspect', mpp),
       badge(item, TILE.reference, 'I', 'inspect', mpp)];
-    if (withTag) marks.push(tag(item.u, item.v - item.radiusM - 22 * mpp, 'Selected', mpp));
-    return marks;
   }
 
   function pruneMarks(areaId, item, mpp, pills) {
@@ -1587,39 +1620,38 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   const RULER_STEP_M = 5;
   const CROP_SPACING_RING_M = 10; // teaching display constant: the lower end of the owner's 10–12 m rule of thumb (spec A-05)
 
-  // frame: the woodland outline's world-metre bounds plus toU/toV projections. Ruler sits in the margin outside the outline,
-  // along the north (x) and west (z) borders, labelled with engine world coordinates. Sizes are in screen pixels (× mpp),
-  // so the ruler looks the same at every zoom. avoid: pixel boxes (world units) that north labels must not overlap.
-  function drawRuler(frame, mpp, avoid) {
+  // frame: the ACTIVE rack's world-metre bounds plus toU/toV projections (CCF-2D-FULLSCREEN R3, fixing the R15 multi-rack
+  // label collision). On the rotated display the rack's long axis (engine z) runs left to right, so the ruler sits along the
+  // rack's top edge (its west border, U = toU(minX)): a tick every 5 m of engine z, a longer tick and a label chip every 10 m,
+  // labelled with engine world metres. Drawn upright in the display layer at a constant pixel size; every 10 m label is drawn
+  // (no label is ever dropped), and rack names sit left of the racks, so nothing covers a label. Returns the label rectangles.
+  const RULER_LABEL_LIFT = 17;
+  function drawRuler(frame, box) {
     const nodes = [];
-    const north = frame.toV(frame.maxZ);
-    const west = frame.toU(frame.minX);
-    const font = n3(10 * mpp);
+    const rects = [];
+    const mpp = 1 / box.scale;
+    const topU = frame.toU(frame.minX);
     const isMajor = (m) => Math.abs(Math.round(m)) % 10 === 0;
-    for (let x = Math.ceil(frame.minX / RULER_STEP_M - 1e-9) * RULER_STEP_M; x <= frame.maxX + 1e-6; x += RULER_STEP_M) {
-      const u = frame.toU(x);
-      const major = isMajor(x);
-      nodes.push(svg('line', { class: 'ruler-tick' + (major ? ' major' : ''), 'data-ruler-axis': 'x', 'data-ruler-m': Math.round(x),
-        x1: n3(u), y1: n3(north - 1.5 * mpp), x2: n3(u), y2: n3(north - (major ? 6 : 3.5) * mpp) }));
-      if (!major) continue;
-      const text = Math.round(x) + ' m';
-      const y = north - (avoid ? 14 : 10) * mpp;
-      const half = (text.length * 3.2 + 2) * mpp;
-      if (avoid && avoid.some((b) => u + half > b.x1 && u - half < b.x2)) continue;
-      nodes.push(svg('text', { class: 'ruler-label', 'data-ruler-label': 'x', x: n3(u), y: n3(y + 3.5 * mpp), 'text-anchor': 'middle',
-        'font-size': font }, text));
-    }
     for (let z = Math.ceil(frame.minZ / RULER_STEP_M - 1e-9) * RULER_STEP_M; z <= frame.maxZ + 1e-6; z += RULER_STEP_M) {
-      const v = frame.toV(z);
       const major = isMajor(z);
+      const s = screenOf(box, topU, frame.toV(z));
+      const a = displayOf(box, s.x, s.y), b = displayOf(box, s.x, s.y - (major ? 8 : 4.5));
       nodes.push(svg('line', { class: 'ruler-tick' + (major ? ' major' : ''), 'data-ruler-axis': 'z', 'data-ruler-m': Math.round(z),
-        x1: n3(west - 1.5 * mpp), y1: n3(v), x2: n3(west - (major ? 6 : 3.5) * mpp), y2: n3(v) }));
-      if (major) {
-        nodes.push(svg('text', { class: 'ruler-label', 'data-ruler-label': 'z', x: n3(west - 8 * mpp), y: n3(v + 3.5 * mpp),
-          'text-anchor': 'end', 'font-size': font }, Math.round(z) + ' m'));
-      }
+        x1: n3(a.x), y1: n3(a.y), x2: n3(b.x), y2: n3(b.y) }));
+      if (!major) continue;
+      const text = Math.round(z) + ' m';
+      const w = text.length * 6.4 + 10, h = 15;
+      const rect = { l: s.x - w / 2, t: s.y - RULER_LABEL_LIFT - h / 2, r: s.x + w / 2, b: s.y - RULER_LABEL_LIFT + h / 2 };
+      const at = displayOf(box, rect.l, rect.t);
+      const g = svg('g', { class: 'ruler-mark', 'data-ruler-label': 'z', 'data-ruler-m': Math.round(z) });
+      g.append(svg('rect', { class: 'ruler-chip', x: n3(at.x), y: n3(at.y), width: n3(w * mpp), height: n3(h * mpp), rx: n3(3 * mpp) }),
+        svg('text', { class: 'ruler-label', 'data-ruler-label': 'z', x: n3(at.x + w * mpp / 2), y: n3(at.y + h * mpp / 2),
+          'text-anchor': 'middle', 'font-size': n3(10.5 * mpp) }, text));
+      nodes.push(g);
+      rects.push(rect);
     }
     byId('ruler').replaceChildren(...nodes);
+    return rects;
   }
 
   function polygonFrame(polygon, toU, toV) {
@@ -1657,21 +1689,15 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const reach = 80;
     const lines = [];
     const labels = [];
-    const font = n3(10 * mpp);
     for (let x = Math.ceil((minX - reach) / step) * step; x <= minX + side + reach; x += step) {
       const u = x - minX;
       lines.push(svg('line', { class: 'grid-line', x1: n3(u), y1: -reach, x2: n3(u), y2: side + reach }));
-      if (x >= minX - 1e-9 && x <= minX + side + 1e-9) {
-        labels.push(svg('text', { class: 'grid-label', x: n3(u), y: n3(side + 14 * mpp), 'text-anchor': 'middle', 'font-size': font }, x));
-      }
     }
     for (let z = Math.ceil((minZ - reach) / step) * step; z <= minZ + side + reach; z += step) {
       const v = minZ + side - z;
-      // West-edge z labels now come from the tutorial border ruler (labelled "N m" ticks), so they are not repeated here.
+      // Distances are read from the 5 m / 10 m ruler on the rack (R3); the grid itself carries no text.
       lines.push(svg('line', { class: 'grid-line', x1: -reach, y1: n3(v), x2: side + reach, y2: n3(v) }));
     }
-    labels.push(svg('text', { class: 'grid-label', x: n3(side / 2), y: n3(side + 30 * mpp), 'text-anchor': 'middle', 'font-size': font },
-      'X metres east · Z metres north'));
     byId('grid').replaceChildren(...lines);
     byId('grid-in').replaceChildren(...lines.map((line) => line.cloneNode(false)));
     byId('furniture').replaceChildren(...labels);
@@ -1680,7 +1706,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   function legendIcon(draw) {
     const icon = svg('svg', { viewBox: '-1.9 -1.9 3.8 3.8', 'aria-hidden': 'true', focusable: 'false' });
     const mpp = .075;
-    const item = { u: 0, v: 0, radiusM: 1, treeId: 'legend', status: 'Living', isCrop: false };
+    const item = { u: 0, v: 0, radiusM: 1, treeId: LEGEND_ITEM_ID, status: 'Living', isCrop: false };
     icon.append(svg('circle', { class: 'swatch-ground', cx: 0, cy: 0, r: 1.85 }));
     icon.append(...draw(item, mpp));
     return icon;
@@ -1775,12 +1801,14 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       { key: 'beech', name: 'European beech', short: 'Beech', description: 'Dense rounded broadleaf', draw: () => legendCrown('beech') },
       { key: 'selected', name: 'Selected tree', short: 'Selected', description: 'Bright corner reticle around the crown', draw: () => legendUse('ccf-selected-tree', 1.6) },
       { key: 'crop', name: 'Retained Crop Tree · C', short: 'Crop · C', description: 'Double gold ring + white C on a dark disc', draw: () => legendUse('ccf-crop-tree', 1.6) },
-      { key: 'reference', name: 'Reference · R / Comp. 1–5', short: 'Ref · R', description: 'Pinned reference & top 5', draw: (item, mpp) => [...legendCrown('sitka-spruce', 1.0), ...referenceMarks(item, mpp, false)] },
+      { key: 'reference', name: 'Reference · R / Comp. 1–5', short: 'Ref · R', description: 'Pinned reference & top 5', draw: (item, mpp) => [...legendCrown('sitka-spruce', 1.0), ...referenceMarks(item, mpp)] },
       { key: 'fell', name: 'Fell', short: 'Fell', description: 'Work Plan action: fell this tree', draw: () => legendUse('ccf-action-fell', 1.5) },
       { key: 'prune', name: 'Prune', short: 'Prune', description: 'Work Plan action: one pruning lift', draw: () => legendUse('ccf-action-prune', 1.5) },
       { key: 'pending', name: 'PENDING', short: 'PENDING', description: 'Dashed amber ring + clock · queued, not approved', draw: () => legendUse('ccf-status-pending', 1.5) },
       { key: 'approved', name: 'APPROVED', short: 'APPROVED', description: 'Solid pale-blue ring + check · awaiting Execute', draw: () => legendUse('ccf-status-approved', 1.5) },
-      { key: 'felled', name: 'COMPLETED · HISTORY LOG', short: 'COMPLETED', description: 'Executed work, kept in the History Log (stump)', draw: () => legendUse('ccf-status-completed', 1.5) },
+      // R7: executed felling is shown by its stump alone; the record lives in History (click the stump or open History).
+      { key: 'felled', name: 'Felled stump', short: 'Stump', description: 'Executed felling · click the stump or open History for the record',
+        draw: (item, mpp) => { const stump = { ...item, status: 'Felled' }; return [...crownDecoration(stump, 'sitka-spruce', null), ...statusMarks(stump, mpp, null, null)]; } },
       { key: 'standing-dead', name: dl ? dl.postureLabels.Standing : 'Deadwood · natural dead', short: dl ? 'Snag' : 'Deadwood',
         description: dl ? 'Bare snag · fades and greys as it decays' : 'Bare natural-mortality snag', draw: () => legendUse('ccf-deadwood', 1.6) },
       { key: 'fallen-log', name: dl ? dl.postureLabels.Fallen : 'Fallen log (schematic)', short: 'Fallen log',
@@ -1836,9 +1864,11 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const chips = keys.map((key) => {
       const entry = byKey.get(key);
       if (!entry) return null;
-      return el('span', { class: 'legend-chip', 'data-legend-chip': key, title: entry.name + ' — ' + entry.description },
+      // R6: the key floats over the map, so it carries no native tooltip; the full name is screen-reader text.
+      return el('span', { class: 'legend-chip', 'data-legend-chip': key },
         entry.draw ? legendIcon(entry.draw) : boundarySwatch(),
-        el('span', { class: 'legend-chip-label' }, entry.short));
+        el('span', { class: 'legend-chip-label' }, entry.short),
+        el('span', { class: 'sr-only' }, ' — ' + entry.name + ': ' + entry.description));
     }).filter(Boolean);
     host.replaceChildren(...chips);
     const ctx = byId('legend-context-label');

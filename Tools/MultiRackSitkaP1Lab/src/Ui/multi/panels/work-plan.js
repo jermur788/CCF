@@ -1,7 +1,7 @@
 // S0c provenance: panels/work-plan.js [L4] — section(s) 14 from multi.js
 import { actionIcon, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
 import { svgRenderer, usableCentre, viewBox } from '../map/renderer-svg.js';
-import { rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
+import { treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -78,7 +78,7 @@ import { rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, 
         metaText ? el('span', { class: 'disp-meta' }, metaText) : null);
     }
     return el('span', { class: 'disp-row', 'data-disposition-row': order.treeId },
-      el('span', { class: 'disp-group', role: 'group', 'aria-label': 'Felling disposition for ' + order.treeId },
+      el('span', { class: 'disp-group', role: 'group', 'aria-label': 'Felling disposition for ' + treeLabel(order.treeId) },
         ...DISPOSITION_OPTIONS.map(([val, text]) => el('button', {
           type: 'button',
           class: 'disp-btn',
@@ -119,24 +119,24 @@ import { rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, 
   export function orderList(orders, approved, removable) {
     return el('ul', { class: 'list orders ' + (approved ? 'approved-orders' : 'pending-orders') }, ...orders.map((order) => el('li', null,
       el('span', { class: 'order-head' }, statePill(approved, 'ccf-action-fell', 'Fell'),
-        el('span', { class: 'mono' }, order.treeId)),
+        el('span', { class: 'mono' }, treeLabel(order.treeId))),
       el('span', { class: 'order-reason' }, order.reason),
       fellExecutorRow(),
       fellDispositionRow(order, approved),
       removable ? el('button', { type: 'button', class: 'small', 'data-remove': order.treeId, 'data-area': order.areaId,
-        'data-focus-key': 'remove:' + order.treeId, 'aria-label': label('MultiRemoveFromPlan') + ': ' + order.treeId },
+        'data-focus-key': 'remove:' + order.treeId, 'aria-label': label('MultiRemoveFromPlan') + ': ' + treeLabel(order.treeId) },
       actionIcon('ccf-action-fell'), label('MultiRemoveFromPlan')) : null)));
   }
 
   export function pruneList(orders, approved, removable) {
     return el('ul', { class: 'list orders prune-orders' }, ...orders.map((order) => el('li', null,
       el('span', { class: 'order-head' }, statePill(approved, 'ccf-action-prune', 'Prune'),
-        el('span', { class: 'mono' }, order.treeId)),
+        el('span', { class: 'mono' }, treeLabel(order.treeId))),
       el('span', { class: 'order-reason' }, 'one lift · crown base to ' + fixed(order.targetCrownBaseHeightM, 1) + ' m' +
         (approved ? ' · cut on Execute' : ' · not cut')),
       nonHarvestExecutorRow('Prune', order.areaId, order.treeId, approved),
       removable ? el('button', { type: 'button', class: 'small', 'data-prune-remove': order.treeId, 'data-area': order.areaId,
-        'data-focus-key': 'prune-remove:' + order.treeId, 'aria-label': 'Remove the pending Prune of ' + order.treeId },
+        'data-focus-key': 'prune-remove:' + order.treeId, 'aria-label': 'Remove the pending Prune of ' + treeLabel(order.treeId) },
       actionIcon('ccf-action-prune'), label('MultiRemoveFromPlan')) : null)));
   }
 
@@ -389,14 +389,14 @@ import { rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, 
       parts.push(table('Receipt per rack (actual before → actual after)', ['Rack', 'Living trees', 'Basal area (m²/ha)', 'Felled (recorded reason)'],
         event.areas.map((change) => [areaShort(change.areaId), change.before.livingCount + ' → ' + change.after.livingCount,
           fixed(change.before.basalAreaM2PerHa, 2) + ' → ' + fixed(change.after.basalAreaM2PerHa, 2),
-          change.fells.length === 0 ? 'none' : change.fells.map((fell) => fell.treeId + ' (' + fell.cause + '; ' + fell.reason + ')').join('; ')])));
+          change.fells.length === 0 ? 'none' : change.fells.map((fell) => treeLabel(fell.treeId) + ' (' + fell.cause + '; ' + fell.reason + ')').join('; ')])));
       const pruned = state.stage4 ? state.stage4.pruneLog.filter((record) => record.executionKey === event.executionKey) : [];
       if (pruned.length > 0) {
         parts.push(table('Pruned in this Execute (engine record)', ['Tree', 'Species', 'Crown radius (m)', 'Crown base', 'Lifts'],
           pruned.map((record) => {
             const ps = pruneStatusOf(record.areaId, record.treeId);
             const maxLifts = ps ? ps.maxLifts : 3;
-            return [record.treeId, speciesLabel(speciesOf(record.treeId)), fixed(record.crownRadiusBeforeM, 3) + ' → ' + fixed(record.crownRadiusAfterM, 3),
+            return [treeLabel(record.treeId), speciesLabel(speciesOf(record.treeId)), fixed(record.crownRadiusBeforeM, 3) + ' → ' + fixed(record.crownRadiusAfterM, 3),
               fixed(record.targetCrownBaseHeightM, 1) + ' m', record.liftsAfter + ' / ' + maxLifts];
           })));
       }
@@ -446,7 +446,7 @@ import { rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, 
     if (!deaths.length) return label('MultiNoNaturalDeaths');
     const windthrown = deaths.filter(death => death.cause === 'windthrow').length;
     const other = deaths.filter(death => death.cause !== 'windthrow')
-      .map(death => death.treeId + ' (' + speciesLabel(speciesOf(death.treeId)) + ', ' + death.mechanism + ')');
+      .map(death => treeLabel(death.treeId) + ' (' + speciesLabel(speciesOf(death.treeId)) + ', ' + death.mechanism + ')');
     if (windthrown) other.unshift(plural(windthrown, 'windthrown stem', 'windthrown stems'));
     return other.join('; ');
   }
@@ -521,8 +521,8 @@ import { rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, 
       const selected = tree.treeId === selectedId();
       rows.push(el('tr', { class: selected ? 'current' : null, 'aria-current': selected ? 'true' : null },
         el('td', null, el('button', { type: 'button', class: 'small', 'data-select': tree.treeId, 'data-focus-key': 'select:' + tree.treeId,
-          'aria-label': (selected ? 'Selected ' : 'Select ') + tree.treeId }, selected ? 'Selected' : 'Select')),
-        el('th', { scope: 'row', class: 'mono' }, tree.treeId),
+          'aria-label': (selected ? 'Selected ' : 'Select ') + treeLabel(tree.treeId) }, selected ? 'Selected' : 'Select')),
+        el('th', { scope: 'row', class: 'mono' }, treeLabel(tree.treeId)),
         el('td', null, speciesLabel(speciesOf(tree.treeId))),
         el('td', null, statusText(item)),
         el('td', null, fixed(tree.dbhCm, 1)),
@@ -728,7 +728,7 @@ import { rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, 
             'aria-pressed': String(isSel),
           },
           el('span', { class: 'nav-item-main' },
-            el('span', { class: 'mono' }, c.treeId),
+            el('span', { class: 'mono' }, treeLabel(c.treeId)),
             el('span', { class: 'chip crop' }, 'C · ' + c.areaLabel)),
           el('span', { class: 'nav-item-sub' },
             c.species + (c.dbhCm !== null ? ' · DBH ' + fixed(c.dbhCm, 1) + ' cm' : ''))));
@@ -757,7 +757,7 @@ import { rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, 
           el('span', { class: 'nav-item-main' },
             el('span', { class: 'wp-pill ' + (w.approved ? 'wp-approved' : 'wp-pending') },
               (w.approved ? 'APPROVED ' : 'PENDING ') + w.kind),
-            el('span', { class: 'mono' }, w.target)),
+            el('span', { class: 'mono' }, w.treeId ? treeLabel(w.treeId) : w.target)),
           el('span', { class: 'nav-item-sub' }, w.areaLabel))))));
       }
     }
@@ -785,6 +785,8 @@ import { rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, 
 
   export function showPane(name) {
     if (!PANES.includes(name)) return;
+    // CCF-2D-FULLSCREEN R5: opening any inspector view (tree, Work Plan, Learn, …) expands a collapsed inspector.
+    if (typeof hooks.expandInspector === 'function') hooks.expandInspector();
     byId('side').setAttribute('data-pane', name);
     for (const button of document.querySelectorAll('[data-pane-button]')) {
       button.setAttribute('aria-pressed', String(button.getAttribute('data-pane-button') === name));
