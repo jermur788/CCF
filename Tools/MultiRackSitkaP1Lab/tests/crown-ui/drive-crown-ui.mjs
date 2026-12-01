@@ -1103,13 +1103,15 @@ const PILL_SCAN = `(() => {
     const leader = document.querySelector('#marks path.callout-leader.cl-' + kind + '[data-leader-for="' + id + '"]');
     const crown = document.querySelector('#crowns g[data-tree-id="' + id + '"] circle.crown');
     const cb = crown ? crown.getBoundingClientRect() : null;
-    let lead = null;
-    if (leader && cb) { const p0 = leader.getPointAtLength(0).matrixTransform(ctm); lead = Math.abs(Math.hypot(p0.x - (cb.left + cb.width / 2), p0.y - (cb.top + cb.height / 2)) - cb.width / 2); }
+    let lead = null, leadStart = null;
+    if (leader && cb) { const p0 = leader.getPointAtLength(0).matrixTransform(ctm); leadStart = [p0.x, p0.y]; lead = Math.abs(Math.hypot(p0.x - (cb.left + cb.width / 2), p0.y - (cb.top + cb.height / 2)) - cb.width / 2); }
     const rect = r(g.querySelector('rect'));
     return { id, kind, word: g.querySelector('text').textContent, placement: g.getAttribute('data-placement'), rect, text: r(g.querySelector('text')),
-      leader: Boolean(leader), lead, touching: cb && rect ? Math.hypot(Math.max(rect[0], Math.min(cb.left + cb.width / 2, rect[2])) - (cb.left + cb.width / 2),
+      leader: Boolean(leader), lead, leadStart, crownC: cb ? [cb.left + cb.width / 2, cb.top + cb.height / 2] : null,
+      touching: cb && rect ? Math.hypot(Math.max(rect[0], Math.min(cb.left + cb.width / 2, rect[2])) - (cb.left + cb.width / 2),
         Math.max(rect[1], Math.min(cb.top + cb.height / 2, rect[3])) - (cb.top + cb.height / 2)) - cb.width / 2 : null }; });
-  return { pills, map: r(mapEl), dock: r(document.getElementById('map-dock')), minimap: r(document.getElementById('woodland-minimap')), legend: r(document.getElementById('legend-panel')),
+  const callouts = document.querySelector('#marks .map-callouts');
+  return { pills, map: r(mapEl), pillsOffMap: callouts ? +callouts.getAttribute('data-pills-off-map') : null, zoom: document.getElementById('zoom-state').textContent, dock: r(document.getElementById('map-dock')), minimap: r(document.getElementById('woodland-minimap')), legend: r(document.getElementById('legend-panel')),
     status: r(document.getElementById('map-status')),
     ranks: [...document.querySelectorAll('#rank-layer [data-rank-toggle]')].map(r).filter(Boolean),
     labels: [...document.querySelectorAll('#lane-borders .lane-label-pill rect')].map(r).filter(Boolean),
@@ -1151,6 +1153,237 @@ async function selectByQuickId(cdp, treeId) {
   await sleep(300);
 }
 
+// ---- Boundary fixes after the final re-review (R1, R3): callouts at the edge of the painted map at any zoom and pan ------------
+async function setLegend(cdp, open) {
+  const isOpen = await evaluate(cdp, "!document.getElementById('legend-panel').hidden");
+  if (open && !isOpen) {
+    await click(cdp, '#legend-toggle');
+    await waitFor(cdp, "!document.getElementById('legend-panel').hidden", 'full legend open');
+  } else if (!open && isOpen) {
+    await click(cdp, '#legend-hide');
+    await waitFor(cdp, "document.getElementById('legend-panel').hidden", 'full legend closed');
+  }
+  await sleep(300);
+}
+async function panIfEnabled(cdp, dir) {
+  if (await evaluate(cdp, `document.getElementById('pan-${dir}').disabled`)) return false;
+  await cameraClick(cdp, '#pan-' + dir);
+  return true;
+}
+
+// R1 boundary: for every rank button that is rendered, its own crown centre is inside the painted map, its leader starts on that
+// crown's edge inside the map and ends on the button, and the button is inside the map and wins its own centre hit-test. A
+// top-five competitor whose crown centre is outside the painted map must have no map button at all.
+const RANK_BOUNDARY_SCAN = `(async () => { const st = ${STORE}; const rep = st.currentReport();
+  const mapEl = document.getElementById('map'); const m = mapEl.getBoundingClientRect(); const ctm = mapEl.getScreenCTM();
+  const inMap = (x, y) => x >= m.left - 0.5 && x <= m.right + 0.5 && y >= m.top - 0.5 && y <= m.bottom + 0.5;
+  const crownOf = (id) => { const c = document.querySelector('#crowns g[data-tree-id="' + id + '"] circle.crown'); if (!c) return null;
+    const b = c.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, r: b.width / 2 }; };
+  const expected = rep ? rep.topFive.map((n) => n.treeId) : [];
+  const crowns = Object.fromEntries(expected.map((id) => [id, crownOf(id)]));
+  const buttons = [...document.querySelectorAll('#rank-layer [data-rank-toggle]')].map((b) => {
+    const r = b.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const id = b.getAttribute('data-rank-toggle'); const c = crowns[id] || crownOf(id);
+    const hit = document.elementFromPoint(x, y); const hb = hit && hit.closest('[data-rank-toggle]');
+    const leader = document.querySelector('#marks path.callout-leader.cl-rank[data-leader-for="' + id + '"]');
+    let lead = null;
+    if (leader && c) {
+      const p0 = leader.getPointAtLength(0).matrixTransform(ctm), p1 = leader.getPointAtLength(leader.getTotalLength()).matrixTransform(ctm);
+      const nx = Math.max(r.left, Math.min(p1.x, r.right)), ny = Math.max(r.top, Math.min(p1.y, r.bottom));
+      lead = { startOffEdge: Math.abs(Math.hypot(p0.x - c.x, p0.y - c.y) - c.r), endOffButton: Math.hypot(nx - p1.x, ny - p1.y),
+        visible: inMap(p0.x, p0.y) && inMap(p1.x, p1.y), anchorX: p0.x };
+    }
+    return { id, rank: +b.getAttribute('data-rank'), x, y, crown: c, crownIn: Boolean(c && inMap(c.x, c.y)),
+      boxIn: r.left >= m.left - 0.5 && r.top >= m.top - 0.5 && r.right <= m.right + 0.5 && r.bottom <= m.bottom + 0.5,
+      hit: hb ? hb.getAttribute('data-rank-toggle') : null, lead }; });
+  const callouts = document.querySelector('#marks .map-callouts');
+  return { buttons, expected, offView: expected.filter((id) => crowns[id] && !inMap(crowns[id].x, crowns[id].y)),
+    crowns, suppressed: callouts ? +callouts.getAttribute('data-ranks-off-map') : null,
+    map: [m.left, m.top, m.right, m.bottom].map((v) => Math.round(v * 10) / 10), zoom: document.getElementById('zoom-state').textContent }; })()`;
+
+function rankBoundaryBad(s) {
+  const bad = s.buttons.filter((b) => !(b.crownIn && b.boxIn && b.hit === b.id && b.lead && b.lead.visible && b.lead.startOffEdge <= 1.5 &&
+    b.lead.endOffButton <= 1.5 && s.expected.includes(b.id))).map((b) => b.id);
+  const orphans = s.offView.filter((id) => s.buttons.some((b) => b.id === id));
+  const dupes = s.buttons.length - new Set(s.buttons.map((b) => b.id)).size;
+  return { bad, orphans, dupes, ok: bad.length === 0 && orphans.length === 0 && dupes === 0 && s.suppressed === s.expected.length - s.buttons.length };
+}
+function rankBoundaryText(s) {
+  return `${s.buttons.length} rank buttons rendered [${s.buttons.map((b) => b.rank + ':' + b.id + '@' + Math.round(b.x) + ',' + Math.round(b.y) +
+    ' crown ' + (b.crown ? Math.round(b.crown.x) + ',' + Math.round(b.crown.y) : '?') + (b.crownIn ? '' : ' OUT') + ' hit ' + b.hit +
+    ' leader ' + (b.lead ? b.lead.startOffEdge.toFixed(2) + '/' + b.lead.endOffButton.toFixed(2) + (b.lead.visible ? '' : ' CLIPPED') : 'none')).join('; ')}]; ` +
+    `${s.suppressed} suppressed (crowns outside the map: ${JSON.stringify(s.offView)}); map ${JSON.stringify(s.map)}`;
+}
+async function draftNow(cdp) { return evaluate(cdp, `(async () => { const st = ${STORE}; return st.draftOf(st.state.areaId).slice(); })()`); }
+
+// Toggles one rendered rank button by a real pointer click at its centre or by keyboard Enter on it, then restores the draft.
+async function rankToggleOnce(cdp, btn, how) {
+  const press = async () => {
+    await idle(cdp, 'before rank ' + how);
+    if (how === 'pointer') await mouseAt(cdp, btn.x, btn.y);
+    else {
+      await evaluate(cdp, `document.querySelector('#rank-layer [data-rank-toggle="${btn.id}"]')?.focus()`);
+      await pressKey(cdp, 'Enter', 13);
+    }
+  };
+  const before = await draftNow(cdp);
+  await press();
+  await waitFor(cdp, `(async () => { const st = ${STORE}; return st.draftOf(st.state.areaId).length !== ${before.length}; })()`, 'draft change after ' + how + ' ' + btn.id, 8000).catch(() => null);
+  const after = await draftNow(cdp);
+  const added = after.filter((x) => !before.includes(x)), removed = before.filter((x) => !after.includes(x));
+  await press();
+  await waitFor(cdp, `(async () => { const st = ${STORE}; return st.draftOf(st.state.areaId).length === ${before.length}; })()`, 'draft restore after ' + how + ' ' + btn.id, 8000).catch(() => null);
+  const restored = await draftNow(cdp);
+  const ok = added.length === 1 && added[0] === btn.id && removed.length === 0 && JSON.stringify(restored.slice().sort()) === JSON.stringify(before.slice().sort());
+  return { id: btn.id, rank: btn.rank, added, removed, ok };
+}
+
+async function rankBoundaryClicks(cdp, s, label) {
+  const pointer = [], keyboard = [];
+  for (const b of s.buttons) pointer.push(await rankToggleOnce(cdp, b, 'pointer'));
+  for (const b of s.buttons) keyboard.push(await rankToggleOnce(cdp, b, 'enter'));
+  const fmt = (list) => list.map((r) => r.rank + ':' + r.id + '->+' + JSON.stringify(r.added) + (r.removed.length ? ' -' + JSON.stringify(r.removed) : '') + (r.ok ? '' : ' BAD')).join('; ');
+  check(s.buttons.length > 0 && pointer.every((r) => r.ok), `R1 boundary ${label}: a real pointer click at each of the ${s.buttons.length} rendered rank buttons toggles exactly its own tree, a second click restores the draft (${fmt(pointer)})`);
+  // Keyboard: Tab from the first rank button walks only the rendered (crown-visible) buttons; Enter on each toggles its own tree.
+  let walked = [];
+  if (s.buttons.length > 0) {
+    await evaluate(cdp, `document.querySelector('#rank-layer [data-rank-toggle="${s.buttons[0].id}"]')?.focus()`);
+    for (let i = 0; i <= s.buttons.length; i++) {
+      const id = await evaluate(cdp, "document.activeElement && document.activeElement.closest('#rank-layer') ? document.activeElement.getAttribute('data-rank-toggle') : null");
+      if (!id) break;
+      walked.push(id);
+      await pressKey(cdp, 'Tab', 9);
+    }
+    await evaluate(cdp, 'document.activeElement && document.activeElement.blur()');
+  }
+  const rendered = s.buttons.map((b) => b.id);
+  const walkOk = walked.length === rendered.length && walked.every((id) => rendered.includes(id)) && s.offView.every((id) => !walked.includes(id));
+  check(s.buttons.length > 0 && keyboard.every((r) => r.ok) && walkOk,
+    `R1 boundary ${label}: keyboard Tab reaches only the ${rendered.length} rendered buttons ${JSON.stringify(walked)} (never an off-map crown ${JSON.stringify(s.offView)}); Enter on each toggles exactly its own tree and Enter again restores it (${fmt(keyboard)})`);
+}
+
+// R1 boundary repro: MA-A-001 selected as Reference, legend closed; Fit, then Zoom In x3 (1.52x), then a walk of pans. At every
+// camera state each rendered rank button is crown-visible, led and hit-testable; at 1.52x and after a pan every rendered button
+// is clicked and Entered. At 1280x720 1.52x the reviewer's orphan position (210.8, 596.0) must no longer add MA-A-016.
+async function rankBoundarySuite(cdp, w, h, target) {
+  await setLegend(cdp, false);
+  if (!(await evaluate(cdp, "document.getElementById('zoom-out').disabled"))) await cameraClick(cdp, '#zoom-fit');
+  const states = [];
+  const scan = async (name) => { await mapIntoView(cdp); await idle(cdp, 'rank boundary ' + name); const s = await evaluate(cdp, RANK_BOUNDARY_SCAN); states.push([name, s]); return s; };
+  // Every rendered button is really clicked and Entered at each zoomed state that shows some buttons while it suppresses others
+  // (the clip boundary), at 1.52x when it shows any, and at the first panned state that shows any.
+  let clickStates = 0;
+  const clickHere = async (s, why) => { clickStates++; await rankBoundaryClicks(cdp, s, `${target} at ${s.zoom} ${why}, ${s.buttons.length} rendered / ${s.suppressed} off-map, ${w}x${h}`); };
+  await scan('Fit');
+  for (let i = 1; i <= 3; i++) {
+    await cameraClick(cdp, '#zoom-in');
+    const s = await scan('Zoom In x' + i);
+    if (i < 3 && s.buttons.length > 0 && s.suppressed > 0) { await shot(cdp, 'boundary-rank-zoom' + i + '-edge-' + target); await clickHere(s, 'after Zoom In x' + i); }
+  }
+  const at152 = states[states.length - 1][1];
+  await shot(cdp, 'boundary-rank-zoom152-' + target);
+  if (at152.buttons.length > 0) await clickHere(at152, 'after Zoom In x3');
+  // The reviewer's orphan point at 1280x720.
+  if (w === 1280) {
+    const orphan = 'MA-A-016';
+    const c = at152.crowns[orphan];
+    const rendered = at152.buttons.find((b) => b.id === orphan);
+    const owner = await evaluate(cdp, `(() => { const e = document.elementFromPoint(210.8, 596.0); const b = e && e.closest('#rank-layer [data-rank-toggle]'); return b ? b.getAttribute('data-rank-toggle') : null; })()`);
+    const before = await draftNow(cdp);
+    await idle(cdp, 'before orphan click');
+    await mouseAt(cdp, 210.8, 596.0);
+    await sleep(600);
+    await idle(cdp, 'after orphan click');
+    const after = await draftNow(cdp);
+    const added = after.filter((x) => !before.includes(x)), removed = before.filter((x) => !after.includes(x));
+    // Whatever (if anything) took the click must be the button actually drawn there, and it must not be MA-A-016.
+    if (added.length + removed.length > 0) { await mouseAt(cdp, 210.8, 596.0); await sleep(600); await idle(cdp, 'orphan restore'); }
+    const crownOut = Boolean(c) && c.x < at152.map[0];
+    check(at152.zoom === '1.52×' && crownOut && !rendered && !added.includes(orphan) && (added.length === 0 || (added.length === 1 && added[0] === owner)) && removed.length === 0,
+      `R1 boundary 1280x720 repro (${target} Reference, legend closed, Zoom In x3 = ${at152.zoom}): ${orphan} crown centre ${c ? Math.round(c.x * 10) / 10 + ',' + Math.round(c.y * 10) / 10 : '?'} ` +
+      `vs map left ${at152.map[0]} (outside: ${crownOut}): no map button for it (${rendered ? 'RENDERED' : 'none'}); a real click at the old orphan position (210.8, 596.0) hits ${owner || 'no rank button'} and changes the draft by +${JSON.stringify(added)} -${JSON.stringify(removed)}`);
+    // The click may have landed on a map crown; put the Reference and the 1.52x camera back before the pan walk.
+    const sel = await evaluate(cdp, `(async () => { const st = ${STORE}; const r = st.currentReport(); return { ref: r ? r.targetTreeId : null, zoom: document.getElementById('zoom-state').textContent }; })()`);
+    log(`INFO R1 boundary orphan click left Reference ${sel.ref} at ${sel.zoom}`);
+    if (sel.ref !== target || sel.zoom !== '1.52×') {
+      if (await evaluate(cdp, "Boolean(document.getElementById('inspect-close') && document.getElementById('inspect-close').offsetParent)")) await click(cdp, '#inspect-close');
+      await selectByQuickId(cdp, target);
+      await cameraClick(cdp, '#zoom-fit');
+      for (let i = 0; i < 3; i++) await cameraClick(cdp, '#zoom-in');
+    }
+  }
+  const walk = [['west', 1], ['west', 1], ['south', 1], ['east', 1], ['east', 1], ['east', 1], ['south', 1], ['north', 1], ['north', 1]];
+  let clickedPan = false;
+  for (const [dir] of walk) {
+    if (!(await panIfEnabled(cdp, dir))) continue;
+    const s = await scan('1.52x after pan ' + dir + ' #' + states.length);
+    if (!clickedPan && s.buttons.length > 0) {
+      clickedPan = true;
+      await shot(cdp, 'boundary-rank-pan-' + target);
+      await clickHere(s, 'after pan ' + dir);
+    }
+  }
+  check(clickedPan && clickStates >= 2, `R1 boundary ${target}, ${w}x${h}: real pointer and Enter toggles ran at ${clickStates} zoomed or panned camera states (at least one panned)`);
+  for (const [name, s] of states) {
+    const r = rankBoundaryBad(s);
+    check(r.ok, `R1 boundary ${target} ${name} (${s.zoom}), ${w}x${h}, legend closed: every rendered rank button's crown is inside the painted map with a visible leader and its own hit area; ` +
+      `${rankBoundaryText(s)}; bad=${JSON.stringify(r.bad)} orphans=${JSON.stringify(r.orphans)} duplicates=${r.dupes}`);
+  }
+  const suppressedTotal = states.reduce((n, [, s]) => n + s.suppressed, 0);
+  log(`INFO R1 boundary ${w}x${h}: ${states.length} camera states, ${suppressedTotal} rank buttons suppressed in total because their crown was outside the painted map`);
+  await cameraClick(cdp, '#zoom-fit');
+}
+
+// R3 boundary: every rendered pill of the completed cluster is wholly inside the painted map with its full word inside its own
+// background, intersects no other pill's text and no blocker, and its crown centre is inside the map, touching the pill or led
+// from a crown-edge anchor that is inside the map. Pills whose crown cannot be shown are counted as suppressed.
+async function pillBoundaryCheck(cdp, kind, word, ids, label) {
+  await mapIntoView(cdp);
+  await idle(cdp, 'before pill boundary scan');
+  await sleep(200);
+  const s = await evaluate(cdp, PILL_SCAN);
+  const inMap = (p) => p && p[0] >= s.map[0] - 0.5 && p[0] <= s.map[2] + 0.5 && p[1] >= s.map[1] - 0.5 && p[1] <= s.map[3] + 0.5;
+  const mine = s.pills.filter((p) => p.kind === kind && ids.includes(p.id));
+  let bgOverText = 0;
+  for (const a of s.pills) for (const b of s.pills) if (a !== b && overlapPx(a.rect, b.text) > 0) bgOverText++;
+  const clipped = mine.filter((p) => !(p.rect[0] >= s.map[0] - 0.5 && p.rect[1] >= s.map[1] - 0.5 && p.rect[2] <= s.map[2] + 0.5 && p.rect[3] <= s.map[3] + 0.5)).map((p) => p.id);
+  const partial = mine.filter((p) => !(p.word === word && p.text[0] >= p.rect[0] - 0.5 && p.text[2] <= p.rect[2] + 0.5 && p.text[1] >= p.rect[1] - 0.5 && p.text[3] <= p.rect[3] + 0.5)).map((p) => p.id);
+  const unlinked = mine.filter((p) => !(inMap(p.crownC) && ((p.touching !== null && p.touching <= 8) || (p.leader && p.lead <= 1.5 && inMap(p.leadStart))))).map((p) => p.id);
+  const blockers = [s.dock, s.minimap, s.legend, s.status, ...s.ranks, ...s.labels, ...s.tags, ...s.axis].filter(Boolean);
+  const blocked = mine.filter((p) => blockers.some((k) => overlapPx(p.rect, k) > 0)).map((p) => p.id);
+  const suppressed = ids.filter((id) => !mine.some((p) => p.id === id));
+  check(clipped.length === 0 && partial.length === 0 && bgOverText === 0 && unlinked.length === 0 && blocked.length === 0 && s.pillsOffMap === suppressed.length,
+    `R3 boundary ${label} (${s.zoom}): ${mine.length} ${word} pills rendered, ${suppressed.length} suppressed ${JSON.stringify(suppressed)} (renderer count ${s.pillsOffMap}); ` +
+    `clipped by the map edge ${JSON.stringify(clipped)}; partial or wrong words ${JSON.stringify(partial)}; ${bgOverText} directed pill-to-text intersections; ` +
+    `not tied to a visible crown ${JSON.stringify(unlinked)}; under dock/mini-map/legend/status/rank/label/tag/axis ${JSON.stringify(blocked)}; placements ${JSON.stringify(mine.map((p) => p.id + ':' + p.placement))}`);
+  return suppressed.length;
+}
+
+async function pillBoundarySuite(cdp, w, h, ids) {
+  let suppressedTotal = 0, states = 0;
+  for (const legendOpen of [false, true]) {
+    await setLegend(cdp, legendOpen);
+    const where = `${w}x${h}, legend ${legendOpen ? 'open' : 'closed'}`;
+    const tag = legendOpen ? 'legend-open' : 'legend-closed';
+    if (!(await evaluate(cdp, "document.getElementById('zoom-out').disabled"))) await cameraClick(cdp, '#zoom-fit');
+    const run = async (name) => { states++; suppressedTotal += await pillBoundaryCheck(cdp, 'completed', 'COMPLETED · HISTORY LOG', ids, `${name}, ${where}`); };
+    await run('Completed cluster at Fit');
+    await cameraClick(cdp, '#zoom-in');
+    await run('Completed cluster at Zoom In x1');
+    await shot(cdp, 'boundary-pills-zoom115-' + tag);
+    if (await panIfEnabled(cdp, 'east')) { await run('Completed cluster at Zoom In x1 after Pan East'); await shot(cdp, 'boundary-pills-zoom115-east-' + tag); }
+    if (await panIfEnabled(cdp, 'east')) await run('Completed cluster at Zoom In x1 after Pan East x2');
+    if (await panIfEnabled(cdp, 'south')) await run('Completed cluster at Zoom In x1 after Pan East x2, South');
+    await cameraClick(cdp, '#zoom-fit');
+    await cameraClick(cdp, '#zoom-in'); await cameraClick(cdp, '#zoom-in'); await cameraClick(cdp, '#zoom-in');
+    await run('Completed cluster at Zoom In x3');
+    if (await panIfEnabled(cdp, 'west')) await run('Completed cluster at Zoom In x3 after Pan West');
+    await cameraClick(cdp, '#zoom-fit');
+  }
+  await setLegend(cdp, false);
+  log(`INFO R3 boundary ${w}x${h}: ${states} camera states checked; ${suppressedTotal} pill placements suppressed in total because their crown or leader anchor was outside the painted map`);
+}
+
 async function rankAndClusterSuite(cdp) {
   await newWoodland(cdp, { choice: 'ma-1' }, 'MA-1 for R1/R3');
   const target = 'MA-A-001';
@@ -1162,6 +1395,8 @@ async function rankAndClusterSuite(cdp) {
     await competitionGeometry(cdp, target);
     await rankControlChecks(cdp, `MA-1 ${target} at Fit`, true);
     await shot(cdp, 'rank-controls-' + target);
+    // Boundary fix R1: the same Reference through Zoom In x3 and a pan walk.
+    await rankBoundarySuite(cdp, w, h, target);
   }
   // R3: Fell orders on the reference tree and its three nearest-ranked competitors (the reviewer's MA-A-001 cluster).
   const rep = await evaluate(cdp, `(async () => (${STORE}).currentReport().topFive.map((n) => n.treeId))()`);
@@ -1204,6 +1439,8 @@ async function rankAndClusterSuite(cdp) {
     await waitReady(cdp, 'R3 completed ' + w);
     await clusterPillCheck(cdp, 'completed', 'COMPLETED · HISTORY LOG', ids, 'Completed cluster at Fit');
     await shot(cdp, 'cluster-completed');
+    // Boundary fix R3: the same four completed orders at Zoom In x1, through pans and at Zoom In x3, legend closed and open.
+    await pillBoundarySuite(cdp, w, h, ids);
   }
   await crownGeometry(cdp, 'MA-1 after the R3 cluster');
   await setViewport(cdp, 1920, 1080);

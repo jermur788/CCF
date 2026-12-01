@@ -1284,7 +1284,12 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   function grown(r, by) { return { l: r.l - by, t: r.t - by, r: r.r + by, b: r.b + by }; }
   function holds(r, p) { return p.x >= r.l && p.x <= r.r && p.y >= r.t && p.y <= r.b; }
   function insideViewport(box, r) { return r.l >= 2 && r.t >= 2 && r.r <= box.pxW - 2 && r.b <= box.pxH - 2; }
-  function discOnScreen(box, c) { return c.x >= 0 && c.y >= 0 && c.x <= box.pxW && c.y <= box.pxH; }
+  // Boundary rule (R1/R3 boundary fixes): a callout is drawn only while its own crown can be identified in the painted map
+  // viewport, which means the crown centre is inside it and so is the leader's start on the crown edge. Otherwise the callout is
+  // left off the map: no button or word may float beside a crown the player cannot see. The inspector's competitor rows and the
+  // Work Plan still list the tree, and panning the crown back into view brings its callout back.
+  function pointInView(box, p) { return p.x >= 2 && p.y >= 2 && p.x <= box.pxW - 2 && p.y <= box.pxH - 2; }
+  function anchorInView(box, line) { return !line || pointInView(box, { x: line.x1, y: line.y1 }); }
   // The whole hit area of a rank button, including the ✓ badge a chosen button shows at its top-right corner. It is reserved
   // whether or not the tree is chosen, so adding or removing a tree never moves a button.
   function rankFootprint(x, y) { return { l: x - RANK_HALF, t: y - RANK_HALF - RANK_CHECK, r: x + RANK_HALF + RANK_CHECK, b: y + RANK_HALF }; }
@@ -1349,8 +1354,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     let fallback = null, fallbackCost = Infinity;
     for (const cand of candidates) {
       const rect = rectOf(cand);
-      if (free(rect)) return { cand, rect, crowded: false };
-      const cost = penalty(rect);
+      if (free(rect, cand)) return { cand, rect, crowded: false };
+      const cost = penalty(rect, cand);
       if (cost < fallbackCost) { fallback = { cand, rect, crowded: true }; fallbackCost = cost; }
     }
     return fallback;
@@ -1370,8 +1375,11 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const hub = focusDiscs.length > 0
       ? { x: focusDiscs.reduce((s, c) => s + c.x, 0) / focusDiscs.length, y: focusDiscs.reduce((s, c) => s + c.y, 0) / focusDiscs.length }
       : { x: 0, y: 0 };
+    let ranksOffMap = 0, pillsOffMap = 0;
     for (const want of request.ranks) {
       const c = discOf(want.item, want.offX, want.offY);
+      // Boundary rule: no map button for a competitor whose crown centre is outside the painted viewport.
+      if (ready && !pointInView(box, c)) { ranksOffMap++; continue; }
       let spot = null;
       if (ready) {
         const out = Math.atan2(c.y - hub.y, c.x - hub.x);
@@ -1386,13 +1394,16 @@ import { MAP_RENDERER_METHODS } from './contract.js';
             candidates.push({ x: c.x + Math.cos(a) * (c.r + ring), y: c.y + Math.sin(a) * (c.r + ring) });
           }
         }
-        const onScreen = discOnScreen(box, c);
+        // The button and the start of its leader on the crown edge must both be inside the viewport (the viewport is a
+        // rectangle, so the whole leader between them is then visible too).
+        const shown = (rect, p) => insideViewport(box, rect) && anchorInView(box, leaderOf(c, p, RANK_HALF, RANK_HALF, 0));
         const coversCentre = (rect) => focusDiscs.some((f) => holds(grown(rect, 3), f));
-        const free = (rect) => (!onScreen || insideViewport(box, rect)) && !coversCentre(rect) &&
-          !placed.some((p) => rectsOverlap(grown(rect, CALLOUT_GAP), p)) && !blockers.some((o) => rectsOverlap(grown(rect, 2), o));
-        const penalty = (rect) => (onScreen && !insideViewport(box, rect) ? 1e6 : 0) + (coversCentre(rect) ? 1e5 : 0) +
-          placed.reduce((s, p) => s + 100 * overlapArea(rect, p), 0) + blockers.reduce((s, o) => s + overlapArea(rect, o), 0);
+        const free = (rect, p) => shown(rect, p) && !coversCentre(rect) &&
+          !placed.some((q) => rectsOverlap(grown(rect, CALLOUT_GAP), q)) && !blockers.some((o) => rectsOverlap(grown(rect, 2), o));
+        const penalty = (rect, p) => (shown(rect, p) ? 0 : 1e6) + (coversCentre(rect) ? 1e5 : 0) +
+          placed.reduce((s, q) => s + 100 * overlapArea(rect, q), 0) + blockers.reduce((s, o) => s + overlapArea(rect, o), 0);
         spot = pickSpot(candidates, (p) => rankFootprint(p.x, p.y), free, penalty);
+        if (!spot || !shown(spot.rect, spot.cand)) { ranksOffMap++; continue; }
       }
       const x = spot ? spot.cand.x : c.x, y = spot ? spot.cand.y : c.y;
       if (spot) {
@@ -1411,8 +1422,10 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       const want = request.pills[i], c = pillDiscs[i];
       const { w, h } = pillSize(want.kind);
       const below = { l: c.x - w / 2, t: c.y + c.r + 4 };
+      // Boundary rule: no map pill for an order whose crown centre is outside the painted viewport.
+      if (ready && !pointInView(box, c)) { pillsOffMap++; continue; }
       let spot = null;
-      if (ready && discOnScreen(box, c)) {
+      if (ready) {
         const step = h + 5;
         const candidates = [];
         for (let k = 0; k <= 7; k++) {
@@ -1440,11 +1453,15 @@ import { MAP_RENDERER_METHODS } from './contract.js';
           return true;
         }).sort((a, b) => reach(a) - reach(b));
         const coversCentre = (rect) => pillDiscs.some((d) => holds(grown(rect, 2), d)) || focusDiscs.some((d) => holds(grown(rect, 2), d));
-        const free = (rect) => insideViewport(box, rect) && !coversCentre(rect) &&
+        // The whole pill, and the start of its leader on the crown edge when it needs one, must be inside the viewport.
+        const shown = (rect) => insideViewport(box, rect) &&
+          anchorInView(box, leaderOf(c, { x: (rect.l + rect.r) / 2, y: (rect.t + rect.b) / 2 }, w / 2, h / 2, 7));
+        const free = (rect) => shown(rect) && !coversCentre(rect) &&
           !placed.some((p) => rectsOverlap(grown(rect, 3), p)) && !blockers.some((o) => rectsOverlap(grown(rect, 2), o));
-        const penalty = (rect) => placed.reduce((s, p) => s + 100 * overlapArea(rect, p), 0) +
+        const penalty = (rect) => (shown(rect) ? 0 : 1e6) + placed.reduce((s, p) => s + 100 * overlapArea(rect, p), 0) +
           blockers.reduce((s, o) => s + overlapArea(rect, o), 0) + (coversCentre(rect) ? 50 : 0);
         spot = pickSpot(list, (cand) => ({ l: cand.l, t: cand.t, r: cand.l + w, b: cand.t + h }), free, penalty);
+        if (!spot || !shown(spot.rect)) { pillsOffMap++; continue; }
       }
       const rect = spot ? spot.rect : { l: below.l, t: below.t, r: below.l + w, b: below.t + h };
       placed.push(rect);
@@ -1453,7 +1470,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       const placement = spot && spot.crowded ? 'crowded' : Math.abs(rect.l - below.l) < .5 && Math.abs(rect.t - below.t) < .5 ? 'below' : 'moved';
       pillNodes.push(statusPillAt(box, want.item.treeId, want.kind, rect, placement));
     }
-    const group = svg('g', { class: 'map-callouts', 'data-map-callouts': String(ranks.length + pillNodes.length) });
+    const group = svg('g', { class: 'map-callouts', 'data-map-callouts': String(ranks.length + pillNodes.length),
+      'data-ranks-off-map': String(ranksOffMap), 'data-pills-off-map': String(pillsOffMap) });
     group.append(...nodes, ...pillNodes);
     return { group, ranks };
   }
