@@ -83,6 +83,46 @@ internal sealed partial class PlayerApi
         ("multi/store.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.store.js")),
     };
 
+    // CCF-2D-CROWNUI-20261130: crown sprites and Sheet v2 icons (image/png), each on its own explicit route.
+    private static readonly (string Route, byte[] Asset)[] MultiArtAssets =
+    {
+        ("multi/art/crowns/beech-1.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.beech-1.png")),
+        ("multi/art/crowns/beech-2.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.beech-2.png")),
+        ("multi/art/crowns/beech-3.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.beech-3.png")),
+        ("multi/art/crowns/common-alder-1.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.common-alder-1.png")),
+        ("multi/art/crowns/common-alder-2.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.common-alder-2.png")),
+        ("multi/art/crowns/common-alder-3.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.common-alder-3.png")),
+        ("multi/art/crowns/downy-birch-1.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.downy-birch-1.png")),
+        ("multi/art/crowns/downy-birch-2.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.downy-birch-2.png")),
+        ("multi/art/crowns/downy-birch-3.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.downy-birch-3.png")),
+        ("multi/art/crowns/scots-pine-1.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.scots-pine-1.png")),
+        ("multi/art/crowns/scots-pine-2.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.scots-pine-2.png")),
+        ("multi/art/crowns/scots-pine-3.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.scots-pine-3.png")),
+        ("multi/art/crowns/sessile-oak-1.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.sessile-oak-1.png")),
+        ("multi/art/crowns/sessile-oak-2.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.sessile-oak-2.png")),
+        ("multi/art/crowns/sessile-oak-3.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.sessile-oak-3.png")),
+        ("multi/art/crowns/sitka-spruce-1.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.sitka-spruce-1.png")),
+        ("multi/art/crowns/sitka-spruce-2.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.sitka-spruce-2.png")),
+        ("multi/art/crowns/sitka-spruce-3.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.crowns.sitka-spruce-3.png")),
+        ("multi/art/icons/action-clear.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.action-clear.png")),
+        ("multi/art/icons/action-fell.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.action-fell.png")),
+        ("multi/art/icons/action-plant.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.action-plant.png")),
+        ("multi/art/icons/action-prune.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.action-prune.png")),
+        ("multi/art/icons/action-shelter-expired.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.action-shelter-expired.png")),
+        ("multi/art/icons/action-shelter.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.action-shelter.png")),
+        ("multi/art/icons/action-spot.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.action-spot.png")),
+        ("multi/art/icons/browse.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.browse.png")),
+        ("multi/art/icons/crop-tree.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.crop-tree.png")),
+        ("multi/art/icons/deadwood.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.deadwood.png")),
+        ("multi/art/icons/regen-cohort.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.regen-cohort.png")),
+        ("multi/art/icons/selected-tree.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.selected-tree.png")),
+        ("multi/art/icons/shelter-active.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.shelter-active.png")),
+        ("multi/art/icons/shelter-expired.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.shelter-expired.png")),
+        ("multi/art/icons/spot-patch.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.spot-patch.png")),
+        ("multi/art/icons/undergrowth.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.undergrowth.png")),
+        ("multi/art/icons/young-tree.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.young-tree.png")),
+    };
+
     // Fixed page text from Core only: the single-area status words and Crop labels, and the MA-1 / Pass 1 labels.
     private static readonly IReadOnlyDictionary<string, string> MultiLabels = new[] { typeof(PlayerLabels), typeof(CropLabels), typeof(MultiAreaLabels) }
         .SelectMany(type => type.GetFields(BindingFlags.Public | BindingFlags.Static))
@@ -112,6 +152,8 @@ internal sealed partial class PlayerApi
         routes.Add("multi.css", new("GET", context => WriteAssetAsync(context, MultiPageCss, "text/css; charset=utf-8")));
         foreach (var (route, asset) in MultiPageModules)
             routes.Add(route, new("GET", context => WriteAssetAsync(context, asset, "text/javascript; charset=utf-8")));
+        foreach (var (route, asset) in MultiArtAssets)
+            routes.Add(route, new("GET", context => WriteAssetAsync(context, asset, "image/png")));
         routes.Add("api/multi/view", new("GET", ReadMultiViewAsync));
         routes.Add("api/multi/manifest", new("GET", WriteMultiManifestAsync));
         // Phase 1 Save/Load: server-managed named slots only (no path, upload or download). Save captures under the engine
