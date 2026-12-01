@@ -196,6 +196,8 @@ async function main() {
     if (ev.method === 'Network.requestWillBeSent') {
       const { requestId, request, type } = ev.params;
       if (request.url === 'about:blank') return;
+      // CCF-2D-CROWNUI-20261130: in-document data: images (the crown / icon sprites) are not network requests.
+      if (request.url.startsWith('data:')) return;
       inFlight.add(requestId);
       const entry = {
         method: request.method,
@@ -379,7 +381,7 @@ async function main() {
     await click(cdp, '#execute-confirm');
     await waitFor(cdp,
       "!document.getElementById('execute-dialog').open && " +
-      "document.getElementById('receipt').textContent.includes('Completed') && " +
+      "document.getElementById('receipt').textContent.toLowerCase().includes('completed') && " +
       "document.getElementById('skip-review-label').textContent === 'Skip → Yr 4'",
       'executed plan receipt + anchored review');
     await captureState('05-after-execute');
