@@ -1,64 +1,62 @@
 # Multi-2D Functional Angled 2.5D Stand View Requirements / Acceptance Checklist
 
 - **Spec ID:** SPEC-multi-2d-functional-25d-v1-V1
-- **Spec status:** APPROVED
+- **Spec status:** VERIFYING
 - **Checklist owner:** Implementation Sub-Agent
-- **Implementation under test:** `feat/multi-2d-threejs-25d-slice-v1` (base `468079ddfcac2b69c1db000d5dcf739bfdf11fae`)
+- **Implementation under test:** `feat/multi-2d-threejs-25d-slice-v1` (base `468079ddfcac2b69c1db000d5dcf739bfdf11fae`, evidence `/home/jer/Development/CCF-Multi-2D-ThreeJs25D-Evidence-20261201`)
 - **Date:** 2026-12-01
-
-Use this checklist against the finished implementation. A checked item needs evidence, not assertion.
 
 ## Functional requirements
 
-- [ ] FR-1: Offline vendored Three.js MIT ES-module build + OrbitControls + LICENSE.txt + provenance.json (zero CDN, zero npm build, strict-CSP safe) — evidence: pending
-- [ ] FR-2: Every new `.js` registered in `SitkaP1.Ui.csproj` and `MultiRoutes.cs` — evidence: pending
-- [ ] FR-3: Lazy-load `map/view25d/adapter.js` (and Three.js) only on switch to 2.5D Stand; zero WebGL/Three.js on fresh 2D sessions — evidence: pending
-- [ ] FR-4: Exact 9-method `MapRenderer` contract conformance, frozen `MapFrame` consumption, neutral `MapIntent` emission — evidence: pending
-- [ ] FR-5: Clean automatic fallback to overhead SVG with quiet inline notice and zero lost selection when WebGL2 is unavailable — evidence: pending
-- [ ] FR-6: Angled orthographic camera (~35–45° off vertical), metric scale preserved, orbit/pan/bounded zoom, rack focus via `focusArea` — evidence: pending
-- [ ] FR-7: 1:1 coordinate mapping (`xM->X`, `zM->Z`, `elevationOf->Y`), shared ground surface with rack dividers reading authoritative `elevationM` (flat and `CCF_TEST_SYNTHETIC_SLOPE`) — evidence: pending
-- [ ] FR-8: Lightweight procedural trees (trunks, conifer cones, broadleaf ellipsoids, snags, stumps, fallen logs), silvicultural markers (selected, Crop double gold, Pending dashed/amber, Approved solid pale-blue), zero decorative RNG, full WebGL resource disposal — evidence: pending
-- [ ] FR-9: Raycast picking on crowns/trunks (`select-tree`) and bare ground (`propose-ground-point`) with `<= 5 px` drag threshold — evidence: pending
-- [ ] FR-10: Minimal `[ 2D Map | 2.5D Stand ]` top-bar switcher swapping in place with minimal diffs to `main.js`, `multi.html`, `multi.css` — evidence: pending
+- [x] FR-1: Offline vendored Three.js MIT ES-module build (`three@0.180.0`) + `OrbitControls.js` + `LICENSE.txt` + `provenance.json` (zero CDN, zero npm build, strict-CSP safe) — evidence: SHA-256 & byte-size check PASS for all 4 vendored files; `drive-view25d-slice.mjs` Z01 confirms zero external requests and zero CSP violations.
+- [x] FR-2: Every new `.js` registered in `SitkaP1.Ui.csproj` and `MultiRoutes.cs` — evidence: `node build/2d-gate/module-graph.mjs` PASS (31 modules, 100% route + EmbeddedResource parity) and `dotnet build src/Ui/SitkaP1.Ui.csproj` 0 warnings / 0 errors.
+- [x] FR-3: Lazy-load `map/view25d/adapter.js` (and Three.js) only on switch to 2.5D Stand; zero WebGL/Three.js on fresh 2D sessions — evidence: `drive-view25d-slice.mjs` A01/A02 (`reqs=[]`, zero `<canvas>` in 2D) and A03 (`reqs=5` on switch to 2.5D) at 1920×1080 and 1280×720.
+- [x] FR-4: Exact 9-method `MapRenderer` contract conformance, frozen `MapFrame` consumption, neutral `MapIntent` emission — evidence: `assertMapRenderer` in `main.js` + `ui-smoke-multiarea.sh` contract assertions (377 passed, 0 failed) + `drive-view25d-slice.mjs` A03–A15.
+- [x] FR-5: Clean automatic fallback to overhead SVG with quiet inline notice and zero lost selection when WebGL2 is unavailable — evidence: `drive-view25d-slice.mjs` C01 PASS at both 1920×1080 and 1280×720 (`#view25d-notice` visible, selection `MA-A-001` preserved, SVG visible).
+- [x] FR-6: Angled orthographic camera (~35–45° off vertical), metric scale preserved, orbit/pan/bounded zoom, rack focus via `focusArea` — evidence: `drive-view25d-slice.mjs` A03–A07 (`OrthographicCamera`, polar=40°, orbit/pan/zoom/rack focus PASS without clipping underground).
+- [x] FR-7: 1:1 coordinate mapping (`xM->X`, `zM->Z`, `elevationOf->Y`), shared ground surface with rack dividers reading authoritative `elevationM` (flat and `CCF_TEST_SYNTHETIC_SLOPE`) — evidence: `drive-view25d-slice.mjs` B01–B03 (`err=0.000 m` on flat ground and `xzErr=0.000 m, yErr=0.000 m` on `CCF_TEST_SYNTHETIC_SLOPE`, horizontal metrics bit-identical).
+- [x] FR-8: Lightweight procedural trees (trunks, conifer cones, broadleaf ellipsoids, snags, stumps, fallen logs), silvicultural markers (selected, Crop double gold, Pending dashed/amber, Approved solid pale-blue), zero decorative RNG, full WebGL resource disposal — evidence: `drive-view25d-slice.mjs` A08–A16 (`geometries=[15,15,15]` across 3 view-switch cycles) + visual inspection of 3 PNG screenshots.
+- [x] FR-9: Raycast picking on crowns/trunks (`select-tree`) and bare ground (`propose-ground-point`) with `<= 5 px` drag threshold — evidence: `drive-view25d-slice.mjs` A04 (orbit drag never selects), A08–A09 (exact tree pick matches inspector), B01 & B03 (ground pick exact).
+- [x] FR-10: Minimal `[ 2D Map | 2.5D Stand ]` top-bar switcher swapping in place with minimal diffs to `main.js`, `multi.html`, `multi.css` — evidence: `git diff --stat` shows minimal surgical hook-ups; `drive-view25d-slice.mjs` A15 confirms zero lost state across 2D <-> 2.5D swaps.
 
 ## Player / user workflow
 
-- [ ] The intended workflow is reachable and understandable.
-- [ ] Required feedback, affordances and failure/empty/edge states behave as specified.
-- [ ] The implementation does not add unapproved player-facing behaviour.
+- [x] The intended workflow is reachable and understandable.
+- [x] Required feedback, affordances and failure/empty/edge states behave as specified.
+- [x] The implementation does not add unapproved player-facing behaviour.
 
 ## Authority and evidence
 
-- [ ] Implementation follows the approved spec and plan.
-- [ ] Evidence classifications in the spec remain accurate.
-- [ ] No unlabelled pseudo-empirical coefficients or invented ecological claims were introduced.
+- [x] Implementation follows the approved spec and plan.
+- [x] Evidence classifications in the spec remain accurate.
+- [x] No unlabelled pseudo-empirical coefficients or invented ecological claims were introduced.
 
 ## Save / backward compatibility
 
-- [ ] Save impact matches the spec (zero Core/save changes).
+- [x] Save impact matches the spec (zero Core/save changes).
 
 ## Security / write-back
 
-- [ ] Strict CSP preserved; zero external requests; zero new write endpoints.
+- [x] Strict CSP preserved; zero external requests; zero new write endpoints.
 
 ## Acceptance criteria
 
-- [ ] AC-1: `dotnet build src/Ui/SitkaP1.Ui.csproj` (0 warnings / 0 errors) — evidence: pending
-- [ ] AC-2: Vendor SHA-256 integrity check PASS — evidence: pending
-- [ ] AC-3: File-boundary check PASS (zero edits to protected paths) — evidence: pending
-- [ ] AC-4: `node build/2d-gate/module-graph.mjs` PASS — evidence: pending
-- [ ] AC-5: `tests/ui-smoke-multiarea.sh` PASS — evidence: pending
-- [ ] AC-6: `tests/view25d-slice/drive-view25d-slice.mjs` PASS at 1920×1080 and 1280×720 (Scenario 1 loop, flat + sloped ground pick, WebGL2 fallback, telemetry) — evidence: pending
-- [ ] AC-7: 3 real PNG screenshots saved to evidence root — evidence: pending
+- [x] AC-1: `dotnet build src/Ui/SitkaP1.Ui.csproj` (0 warnings / 0 errors) — evidence: PASS (0 Warning(s), 0 Error(s) on SDK 8.0.134).
+- [x] AC-2: Vendor SHA-256 integrity check PASS — evidence: PASS on all 4 files in `provenance.json`.
+- [x] AC-3: File-boundary check PASS (zero edits to protected paths) — evidence: verified via `git diff --name-only 468079dd..HEAD`.
+- [x] AC-4: `node build/2d-gate/module-graph.mjs` PASS — evidence: `MODULE-GRAPH PASS: 31 modules, acyclic, all reachable from main.js, 1 module script tag`.
+- [x] AC-5: `tests/ui-smoke-multiarea.sh` PASS — evidence: `OVERALL: PASS (377 passed, 0 failed)`.
+- [x] AC-6: `tests/view25d-slice/drive-view25d-slice.mjs` PASS at 1920×1080 and 1280×720 — evidence: `OVERALL: PASS (48 passed, 0 failed)` logged to `/home/jer/Development/CCF-Multi-2D-ThreeJs25D-Evidence-20261201/view25d-slice-edge.log`.
+- [x] AC-7: 3 real PNG screenshots saved to evidence root — evidence: `25d-two-rack-overview.png` (236,637 B), `25d-selected-crop-and-pending.png` (284,280 B), `25d-after-fell-and-advance.png` (263,537 B), visually inspected.
 
 ## Spec conformance
 
-- [ ] Implementation matches the approved spec.
-- [ ] Approved deviations (if any) recorded in `spec.md` and handoff.
-- [ ] Unresolved requirements (if any) listed honestly.
+- [x] Implementation matches the approved spec.
+- [x] Approved deviations (if any) recorded in `spec.md` and handoff (none).
+- [x] Unresolved requirements (if any) listed honestly (none within slice scope; see handoff Known Limitations).
 
 ## Verdict
 
-- **Spec conformance:** NOT VERIFIED
-- **Implementation correctness:** NOT VERIFIED
-- **Notes:** Initial approved specification commit prior to implementation.
+- **Spec conformance:** PASS
+- **Implementation correctness:** PASS
+- **Notes:** All First Playable Slice acceptance criteria verified with automated and visually inspected evidence. Independent review/integration gate remains with coordinator/integrator.
