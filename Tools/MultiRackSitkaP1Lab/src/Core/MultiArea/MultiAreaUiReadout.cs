@@ -233,7 +233,8 @@ internal sealed record MultiAreaCanopySummary(
     IReadOnlyList<MultiAreaUiDeadwood> FallenDeadwood);
 
 /// <summary>A vertex of a drawn ground cell, in engine metres and in the area's map metres.</summary>
-internal sealed record MultiAreaGroundVertex(double XM, double ZM, double U, double V);
+internal sealed record MultiAreaGroundVertex(double XM, double ZM, double U, double V,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] double ElevationM = 0.0);
 
 /// <summary>
 /// One 2.5 m modelled light cell of one rack: the polygon-clipped cell shape, its light index (Unity k10a10 proxy — not
@@ -251,7 +252,8 @@ internal sealed record MultiAreaGroundCell(
     float LightIndex,
     double GeometricCoveredFraction,
     int CrossBorderTrees,
-    IReadOnlyList<string> ContributingTreeIds);
+    IReadOnlyList<string> ContributingTreeIds,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] double ElevationM = 0.0);
 
 internal sealed record MultiAreaUiArea(string AreaId, MultiAreaCanopySummary Canopy, IReadOnlyList<MultiAreaUiTree> Trees,
     IReadOnlyList<MultiAreaGroundCell> Ground);
@@ -343,6 +345,43 @@ internal static class MultiAreaUiReadouts
                 CanopyLightEvaluator.ContributorsAt(light.CentreXM, light.CentreZM, woodland));
         }
         return Array.AsReadOnly(cells);
+    }
+
+    /// <summary>Projects read-only ground elevation onto ground cells and vertices without altering horizontal geometry or light.</summary>
+    internal static IReadOnlyList<MultiAreaGroundCell> ApplyElevation(IReadOnlyList<MultiAreaGroundCell> ground,
+        GroundElevationProfile? elevation)
+    {
+        if (elevation is null || elevation.IsFlat) return ground;
+        var elevated = new MultiAreaGroundCell[ground.Count];
+        for (int i = 0; i < ground.Count; i++)
+        {
+            var cell = ground[i];
+            var poly = new MultiAreaGroundVertex[cell.Polygon.Count];
+            for (int p = 0; p < cell.Polygon.Count; p++)
+            {
+                var v = cell.Polygon[p];
+                poly[p] = v with { ElevationM = elevation.SampleM(v.XM, v.ZM) };
+            }
+            elevated[i] = cell with
+            {
+                Polygon = Array.AsReadOnly(poly),
+                ElevationM = elevation.SampleM(cell.CentreXM, cell.CentreZM),
+            };
+        }
+        return Array.AsReadOnly(elevated);
+    }
+
+    /// <summary>Projects read-only ground elevation onto every area's ground cells in a read-out; no-op when flat.</summary>
+    internal static MultiAreaUiReadout ApplyElevation(MultiAreaUiReadout readout, GroundElevationProfile? elevation)
+    {
+        if (elevation is null || elevation.IsFlat) return readout;
+        var areas = new MultiAreaUiArea[readout.Areas.Count];
+        for (int i = 0; i < readout.Areas.Count; i++)
+        {
+            var area = readout.Areas[i];
+            areas[i] = area with { Ground = ApplyElevation(area.Ground, elevation) };
+        }
+        return readout with { Areas = Array.AsReadOnly(areas) };
     }
 
     // The area's map metres, in the same convention as the single-area map scene: U east from the extent's west edge, V south

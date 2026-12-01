@@ -242,8 +242,12 @@ internal sealed partial class PlayerApi
         }
     }
 
-    private static IReadOnlyDictionary<string, IReadOnlyList<PlayerMapItem>> ScenesOf(MultiAreaSessionView view) =>
-        view.Areas.ToDictionary(area => area.AreaId, area => MultiAreaProjection.Scene(view, area), StringComparer.Ordinal);
+    private static IReadOnlyDictionary<string, IReadOnlyList<PlayerMapItem>> ScenesOf(MultiAreaSessionView view)
+    {
+        var elevation = GroundElevationProfile.FromEnvironment();
+        return view.Areas.ToDictionary(area => area.AreaId, area => MultiAreaProjection.Scene(view, area, elevation),
+            StringComparer.Ordinal);
+    }
 
     private static async Task<T?> ReadMultiRequestAsync<T>(HttpContext context, IReadOnlyList<string> required) where T : class
     {

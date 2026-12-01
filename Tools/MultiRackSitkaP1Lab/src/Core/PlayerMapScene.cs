@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace SitkaP1.Core;
 
 /// <summary>How a tree is drawn and listed (spec MULTI-STANDMAP-PLAYABLE-2D-V1 §4.4). The page gives each a non-colour cue.</summary>
@@ -19,6 +21,10 @@ public sealed record PlayerMapItem(string TreeId, int PaintOrder, double U, doub
     float DbhCm, PlayerMapStatus Status, int? DeathYear, string? DeathCause)
 {
     public bool IsCrop { get; init; }
+
+    /// <summary>Read-only ground elevation in metres above flat datum (0.0 on all production flat woodlands).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double ElevationM { get; init; }
 }
 
 /// <summary>

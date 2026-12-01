@@ -31,7 +31,22 @@ internal static class MultiAreaProjection
         { CropTreeIds = area.CropTreeIds };
     }
 
-    /// <summary>The area's map items, built by the unchanged single-area map scene.</summary>
-    internal static IReadOnlyList<PlayerMapItem> Scene(MultiAreaSessionView view, MultiAreaAreaView area) =>
-        PlayerMapScene.Build(Of(view, area));
+    /// <summary>The area's map items, built by the unchanged single-area map scene, with optional read-only ground elevation.</summary>
+    internal static IReadOnlyList<PlayerMapItem> Scene(MultiAreaSessionView view, MultiAreaAreaView area,
+        GroundElevationProfile? elevation = null)
+    {
+        var items = PlayerMapScene.Build(Of(view, area));
+        if (elevation is null || elevation.IsFlat) return items;
+        var coords = area.Trees.ToDictionary(tree => tree.TreeId, tree => (tree.XM, tree.ZM), StringComparer.Ordinal);
+        var elevated = new PlayerMapItem[items.Count];
+        for (int i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            double zElev = coords.TryGetValue(item.TreeId, out var pos)
+                ? elevation.SampleM(pos.XM, pos.ZM)
+                : GroundElevationProfile.DefaultFlatElevationM;
+            elevated[i] = item with { ElevationM = zElev };
+        }
+        return Array.AsReadOnly(elevated);
+    }
 }

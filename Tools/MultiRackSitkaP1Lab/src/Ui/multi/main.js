@@ -8,16 +8,494 @@ import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
 import { onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openWoodlandDialog } from './dialogs/woodland.js';
-import { closeExplain, el, fill, fixed, initExplainPopover, isExplainOpen, label, n3, pair, plural, svg } from './dom.js';
-import { renderMinimap } from './map/minimap.js';
-import { onRankToggle, renderCompactLegend, renderLegend, renderOverlayLegend, resolveMapPoint, setLegendExpanded, svgRenderer } from './map/renderer-svg.js';
+import { closeExplain, el, fill, fixed, initExplainPopover, isExplainOpen, label, pair, plural } from './dom.js';
+import { MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, assertMapRenderer, createMapFrame, createMapSelection, elevationOf } from './map/contract.js';
+import { renderAreaThumb, renderMinimap } from './map/minimap.js';
+import { svgRenderer } from './map/renderer-svg.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
 import { clearCompetition, clearDraft, competitionTag, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { closeHistoryDrawer, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure } from './panels/time-history.js';
-import { navigatorSnapshot, panMap, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, workTotals, zoomMap } from './panels/work-plan.js';
+import { navigatorSnapshot, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, workTotals } from './panels/work-plan.js';
 import { initTutorial, tutorialAfterRender, tutorialEscape } from './tutorial/runner.js';
-import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, byId, currentArea, currentJuvenile, currentLens, deadwoodLifecycle, draftOf, draftTotal, ecoArea, hooks, isEconomyEnabled, isMultiLaneStand, juvenileById, livingIn, maxAdjacentLanes, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, readoutState, s4Area, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, worldFromMap } from './store.js';
+import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, maxAdjacentLanes, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
+
+  const mapRenderer = assertMapRenderer(svgRenderer);
+
+  // ---- MapFrame assembly (SPEC-multi-2d-renderer-seam-v1-V1 F-1/F-2) --------------------------------------------------
+  // main.js owns all store reads/writes and pre-computes every selector output into a frozen MapFrame value.
+  // The renderer draws strictly from MapFrame without importing store.js or mutating shared application state.
+  const LIGHT_RAMP_SAMPLES = [0, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9, 1];
+  const LIGHT_RAMP_STOPS = Object.freeze(LIGHT_RAMP_SAMPLES.map((value) => {
+    const paint = lightPaint(value);
+    return Object.freeze({
+      value,
+      colour: paint ? paint.colour : '#7f3b4a',
+      opacity: paint ? paint.opacity : 0,
+    });
+  }));
+  const NO_STEM_LIFE = Object.freeze({ posture: 'None', stage: 'None' });
+  let mapSceneRevision = 0;
+  let lastMapSceneDeps = null;
+
+  function nextMapSceneRevision(deps) {
+    if (!lastMapSceneDeps || lastMapSceneDeps.length !== deps.length || deps.some((v, i) => v !== lastMapSceneDeps[i])) {
+      mapSceneRevision += 1;
+      lastMapSceneDeps = deps;
+    }
+    return mapSceneRevision;
+  }
+
+  function currentMoistureSite() {
+    const sp = scotsPineEcology();
+    const ba = birchAlderEcology();
+    if (sp && sp.site.mode === 'CustomGrid') return null;
+    if (ba && ba.site.mode === 'CustomGrid') return null;
+    return sp && sp.site.mode !== 'Whole' ? sp.site : ba && ba.site.mode !== 'Whole' ? ba.site : null;
+  }
+
+  function buildLegendFrame() {
+    const lens = currentLens();
+    const dl = deadwoodLifecycle();
+    const sp = scotsPineEcology();
+    const ba = birchAlderEcology();
+    const birch = ba ? ba.species.find((s) => s.speciesId === 'downy-birch') : null;
+    const alder = ba ? ba.species.find((s) => s.speciesId === 'common-alder') : null;
+    const keys = lens.legendKeys.slice();
+    if (lens.id === 'harvesting' && state.stage4?.jayWindstorms?.exposure) keys.push('fallen-log');
+    if (dl && (lens.id === 'trees' || lens.id === 'harvesting')) {
+      for (const key of ['standing-dead', 'fallen-log']) if (!keys.includes(key)) keys.push(key);
+    }
+    if (state.overlay === 'seedlings' && !keys.includes('seedlings')) keys.unshift('seedlings');
+    if (state.overlay === 'undergrowth' && !keys.includes('clear-undergrowth')) keys.push('clear-undergrowth');
+    if (state.overlay === 'undergrowth' && !keys.includes('undergrowth')) keys.unshift('undergrowth');
+    const customMoistureClasses = [...new Set((allAreas() || []).flatMap((a) => a.moistureCells || []).map((c) => c.moistureClass))];
+    return Object.freeze({
+      lensId: lens.id,
+      lensLabel: lens.label,
+      compactKeys: Object.freeze(keys),
+      deadwood: dl ? Object.freeze({ standingLabel: dl.postureLabels.Standing, fallenLabel: dl.postureLabels.Fallen }) : null,
+      hasPine: Boolean(sp && (sp.livingPineAdults > 0 || sp.activePlantedPine > 0 || sp.recruits.length > 0)),
+      hasPineRecruits: Boolean(sp && sp.recruits.length > 0),
+      dryRidgeMoistSlopeLabel: sp && sp.site.mode === 'DryRidgeMoistSlope' ? sp.site.wholeStandLabel : null,
+      hasBirch: Boolean(birch && (birch.livingAdults > 0 || birch.activePlanted > 0 || birch.activeRecruits > 0)),
+      hasAlder: Boolean(alder && (alder.livingAdults > 0 || alder.activePlanted > 0 || alder.activeRecruits > 0)),
+      hasNativeRecruits: Boolean((birch && birch.activeRecruits > 0) || (alder && alder.activeRecruits > 0)),
+      wetValleySlopeLabel: ba && ba.site.mode === 'WetValleyAndSlope' ? ba.site.wholeStandLabel : null,
+      customMoistureClasses: Object.freeze(customMoistureClasses),
+    });
+  }
+
+  function buildMapStatusText(reference, draftCount) {
+    const view = state.view;
+    if (!view) return '';
+    if (state.mapMode === 'cell') return 'Inspect Cell mode: click any 2.5 m cell inside the rack · Esc returns to Select Tree (draft Fell ticks kept)';
+    if (state.mapMode === 'plant') return 'Plant mode (snap OFF): click map for provisional Draft preview · Esc returns to Select Tree (draft Fell ticks kept)';
+    if (state.mapMode === 'spot') return 'Spot Clear mode (snap OFF): click map for seedling-free 0.564 m Draft preview · Esc returns to Select Tree (draft Fell ticks kept)';
+    if (state.batch) return 'Adding ' + (state.batch.confirmed.length + 1) + ' of ' + state.batch.ids.length + ' to the Fell plan…';
+    if (state.queueRunning) return 'Queueing planting Work Plan orders in sequence…';
+    if (view.approved) {
+      const summary = workTotals(view.approved.orders.length, approvedPrunes().length, approvedClears().length, approvedPlantings());
+      return summary + ' approved · nothing executed yet';
+    }
+    const pj = currentJuvenile();
+    if (pj) return 'Sapling ' + pj.juvenileId + ' · ' + speciesLabel(pj.speciesId);
+    if (reference) return 'Reference ' + reference + ' · ' + plural(draftCount, 'draft choice', 'draft choices');
+    return '';
+  }
+
+  function buildAreaFrame(area, ctx) {
+    const aid = area.areaId;
+    const s4 = s4Area(aid);
+    const dl = ctx.dl;
+    const compact = (s4 && (state.overlay === 'undergrowth' || state.overlay === 'seedlings' || state.ecology))
+      ? compactCellsFor(aid)
+      : null;
+
+    const items = Object.freeze(sceneOf(aid).map((item) => {
+      const sp = speciesOf(item.treeId);
+      const ps = pruneStatusOf(aid, item.treeId);
+      let life = null;
+      if (item.status === 'NaturalDead' && dl) {
+        const record = deadwoodOfTree(aid, item.treeId);
+        life = record && record.life ? record.life : NO_STEM_LIFE;
+      }
+      const standsAsSnag = !life || (life.posture === 'Standing' && deadwoodIsActive(life));
+      const lifeKey = life ? life.posture + ':' + life.stage : '';
+      const decayStageIndex = item.status === 'NaturalDead' && life ? deadwoodStageIndex(life) : -1;
+      return Object.freeze({
+        treeId: item.treeId,
+        u: item.u,
+        v: item.v,
+        radiusM: item.radiusM,
+        status: item.status,
+        isCrop: Boolean(item.isCrop),
+        paintOrder: item.paintOrder,
+        speciesId: sp,
+        prunePlanState: ps && ps.planState ? ps.planState : null,
+        standsAsSnag,
+        lifeKey,
+        decayStageIndex,
+        decayStage: decayStageIndex >= 0 ? life.stage : null,
+      });
+    }));
+
+    const groundElevations = s4 && Array.isArray(s4.ground)
+      ? Object.freeze(s4.ground.map((cell) => Object.freeze({
+        centreU: cell.centreU,
+        centreV: cell.centreV,
+        elevationM: elevationOf(cell),
+      })))
+      : Object.freeze([]);
+
+    const overlayCells = [];
+    if (s4 && state.overlay === 'light') {
+      for (const cell of s4.ground) {
+        const paint = lightPaint(cell.lightIndex);
+        if (!paint) continue;
+        overlayCells.push(Object.freeze({
+          column: cell.column,
+          row: cell.row,
+          lightIndex: cell.lightIndex,
+          colour: paint.colour,
+          opacity: paint.opacity,
+          polygon: cell.polygon,
+        }));
+      }
+    } else if (s4 && state.overlay === 'undergrowth') {
+      for (const cell of s4.ground) {
+        const row = compact.get(cell.column + ':' + cell.row);
+        if (!row) continue;
+        const bramble = row[4], bracken = row[5];
+        if (!(bramble > 0 || bracken > 0)) continue;
+        overlayCells.push(Object.freeze({
+          polygon: cell.polygon,
+          brambleOpacity: bramble > 0 ? opacityText(Math.min(0.95, 0.2 + 0.75 * bramble)) : null,
+          brackenOpacity: bracken > 0 ? opacityText(Math.min(0.95, 0.2 + 0.75 * bracken)) : null,
+        }));
+      }
+    } else if (s4 && state.overlay === 'seedlings') {
+      for (const cell of s4.ground) {
+        const row = compact.get(cell.column + ':' + cell.row);
+        if (!row || row[7] <= 0) continue;
+        const mask = row[6];
+        const tags = [];
+        if (mask & 1) tags.push('S');
+        if (mask & 2) tags.push('O');
+        if (mask & 4) tags.push('B');
+        overlayCells.push(Object.freeze({
+          polygon: cell.polygon,
+          centreU: cell.centreU,
+          centreV: cell.centreV,
+          tagsText: tags.join('·'),
+        }));
+      }
+    }
+
+    const clearCells = [];
+    if (state.ecology && s4) {
+      const collectClears = (orders, cls) => {
+        for (const o of orders) {
+          if (o.areaId !== aid) continue;
+          const cell = groundCell(aid, o.column, o.row);
+          if (!cell) continue;
+          const row = compact.get(o.column + ':' + o.row);
+          clearCells.push(Object.freeze({
+            column: o.column,
+            row: o.row,
+            cls,
+            polygon: cell.polygon,
+            centreU: cell.centreU,
+            centreV: cell.centreV,
+            hasSparedSeedlings: Boolean(row && row[7] > 0),
+          }));
+        }
+      };
+      collectClears(state.ecology.pendingClear || [], 'clear-cell-pending');
+      collectClears(state.ecology.approvedClear || [], 'clear-cell-approved');
+    }
+
+    const showMoisture = ['woodland', 'regeneration', 'habitat'].includes(state.lens);
+    const customMoistureCells = showMoisture && Array.isArray(area.moistureCells) && area.moistureCells.length > 0
+      ? Object.freeze(area.moistureCells.slice())
+      : Object.freeze([]);
+    const moistureSite = showMoisture && state.ecology ? ctx.moistureSite : null;
+
+    const spotPatches = [];
+    const spotOrders = [];
+    if (state.ecology) {
+      for (const p of (state.ecology.patches || [])) {
+        if (p.areaId !== aid) continue;
+        spotPatches.push(Object.freeze({ patchId: p.patchId, u: p.u, v: p.v, radiusM: p.radiusM }));
+      }
+      const collectSpots = (orders, cls, stateTag) => {
+        for (const o of orders) {
+          if (o.areaId !== aid || o.kind !== 'SpotClear') continue;
+          spotOrders.push(Object.freeze({ orderId: o.orderId, u: o.u, v: o.v, cls, stateTag }));
+        }
+      };
+      collectSpots(ctx.pendingPlantingsList, 'spot-order-pending', 'Pending');
+      collectSpots(ctx.approvedPlantingsList, 'spot-order-approved', 'Approved');
+    }
+
+    const deadwoodLogs = [];
+    if (s4) {
+      const records = dl
+        ? s4.canopy.fallenDeadwood.filter((record) => record.life && record.life.posture === 'Fallen' && deadwoodIsActive(record.life))
+        : s4.canopy.fallenDeadwood;
+      for (const record of records) {
+        const spId = speciesOf(record.treeId);
+        const spLbl = speciesLabel(spId);
+        const stage = dl ? deadwoodStageIndex(record.life) : -1;
+        const rawBearing = record.cause === 'windthrow'
+          ? state.stage4?.jayWindstorms?.fallenStemBearings[record.deathYear]
+          : null;
+        const windBearing = Number.isFinite(rawBearing) ? rawBearing : null;
+        const direction = windBearing !== null ? 'storm blew towards ' + (Math.round(windBearing) % 360) + '°' : 'schematic direction';
+        const title = dl
+          ? record.deadwoodId + ' · ' + spLbl + ' · ' + dl.postureLabels.Fallen + ' · ' + dl.stageLabels[record.life.stage] + ' · ' +
+            fixed(record.life.remainingVolumeM3, 3) + ' m³ (' + direction + ')'
+          : record.deadwoodId + ' · ' + spLbl + ' fallen log (year ' + record.deathYear + ', ' + direction + ')';
+        deadwoodLogs.push(Object.freeze({
+          deadwoodId: record.deadwoodId,
+          u: record.u,
+          v: record.v,
+          speciesId: spId,
+          decayStageIndex: stage,
+          decayStage: stage >= 0 ? record.life.stage : null,
+          windBearing,
+          title,
+        }));
+      }
+    }
+
+    const planted = [];
+    const pineRecruits = [];
+    const nativeRecruits = [];
+    const shelters = [];
+    const plantingOrders = [];
+    if (state.ecology) {
+      const selectedPj = ctx.selectedPj;
+      for (const j of (state.ecology.planted || [])) {
+        if (j.areaId !== aid || !j.isActive) continue;
+        planted.push(Object.freeze({
+          juvenileId: j.juvenileId,
+          speciesId: j.speciesId,
+          speciesLabel: speciesLabel(j.speciesId),
+          u: j.u,
+          v: j.v,
+          heightM: j.heightM,
+          lastYearBrowsed: j.lastYearBrowsed === true,
+          isSelected: Boolean(selectedPj && selectedPj.juvenileId === j.juvenileId),
+        }));
+      }
+      for (const r of (ctx.spEco ? ctx.spEco.recruits : [])) {
+        if (r.areaId !== aid) continue;
+        pineRecruits.push(Object.freeze({
+          recruitId: r.recruitId,
+          u: r.u,
+          v: r.v,
+          establishYear: r.establishYear,
+          heightM: r.heightM,
+        }));
+      }
+      for (const r of (ctx.baEco ? ctx.baEco.recruits : [])) {
+        if (r.areaId !== aid) continue;
+        nativeRecruits.push(Object.freeze({
+          recruitId: r.recruitId,
+          speciesId: r.speciesId,
+          speciesLabel: speciesLabel(r.speciesId),
+          u: r.u,
+          v: r.v,
+          establishYear: r.establishYear,
+          heightM: r.heightM,
+        }));
+      }
+      for (const sh of (state.ecology.shelters || [])) {
+        if (sh.areaId !== aid) continue;
+        shelters.push(Object.freeze({
+          shelterId: sh.shelterId,
+          juvenileId: sh.juvenileId,
+          u: sh.u,
+          v: sh.v,
+          isEffective: Boolean(sh.isEffective),
+          expiryYear: sh.expiryYear,
+        }));
+      }
+      const collectPlanting = (orders, approved) => {
+        for (const o of orders) {
+          if (o.areaId !== aid || o.kind === 'SpotClear') continue;
+          plantingOrders.push(Object.freeze({
+            orderId: o.orderId,
+            kind: o.kind,
+            speciesId: o.speciesId || null,
+            speciesLabel: o.speciesId ? speciesLabel(o.speciesId) : null,
+            u: o.u,
+            v: o.v,
+            approved,
+          }));
+        }
+      };
+      collectPlanting(ctx.pendingPlantingsList, false);
+      collectPlanting(ctx.approvedPlantingsList, true);
+    }
+
+    return Object.freeze({
+      areaId: aid,
+      name: areaName(aid),
+      rackName: rackName(aid),
+      areaM2Exact: area.areaM2Exact,
+      areaHa: area.areaHa,
+      livingCount: area.stand.livingCount,
+      extent: Object.freeze({ minXM: area.extent.minXM, minZM: area.extent.minZM, sideM: area.extent.sideM }),
+      polygon: Object.freeze(area.polygon.slice()),
+      items,
+      groundElevations,
+      overlayCells: Object.freeze(overlayCells),
+      clearCells: Object.freeze(clearCells),
+      customMoistureCells,
+      moistureSite,
+      spotPatches: Object.freeze(spotPatches),
+      spotOrders: Object.freeze(spotOrders),
+      deadwoodLogs: Object.freeze(deadwoodLogs),
+      planted: Object.freeze(planted),
+      pineRecruits: Object.freeze(pineRecruits),
+      nativeRecruits: Object.freeze(nativeRecruits),
+      shelters: Object.freeze(shelters),
+      plantingOrders: Object.freeze(plantingOrders),
+    });
+  }
+
+  function buildMapFrame(options) {
+    const areasAll = allAreas();
+    const areaId = state.areaId || null;
+    const activeRaw = currentArea();
+    const isMultiArea = Boolean(state.view && areasAll.length >= 2);
+    const visRaw = isMultiArea
+      ? visibleLaneIds(areasAll, areaId, state.singleLaneMode, window.innerWidth).map((id) => areaView(id)).filter(Boolean)
+      : (activeRaw ? [activeRaw] : []);
+    const useMultiLaneLayout = isMultiArea && visRaw.length > 0;
+    const dl = deadwoodLifecycle();
+    const report = currentReport();
+    const selectedTree = selectedId();
+    const selectedPj = currentJuvenile();
+    const reference = areaId ? referenceIn(areaId) : null;
+    const draftIds = areaId ? draftOf(areaId).slice() : [];
+    const sceneRevision = nextMapSceneRevision([
+      state.view, state.scenes, state.ecology, state.stage4, state.standOverview,
+      areaId, state.mapMode, state.lens, state.overlay, state.lock,
+      report, selectedTree, reference, draftIds.join(','), visRaw.map((a) => a.areaId).join(','), dl,
+    ]);
+
+    const ctx = {
+      dl,
+      selectedPj,
+      spEco: scotsPineEcology(),
+      baEco: birchAlderEcology(),
+      moistureSite: currentMoistureSite(),
+      pendingPlantingsList: pendingPlantings(),
+      approvedPlantingsList: approvedPlantings(),
+    };
+    const visibleAreas = visRaw.map((a) => buildAreaFrame(a, ctx));
+    const activeArea = activeRaw
+      ? (visibleAreas.find((a) => a.areaId === activeRaw.areaId) || buildAreaFrame(activeRaw, ctx))
+      : null;
+
+    const selection = selectedPj
+      ? createMapSelection('juvenile', selectedPj.areaId, selectedPj.juvenileId)
+      : selectedTree
+        ? createMapSelection('tree', areaId, selectedTree)
+        : createMapSelection(null, areaId, null);
+
+    const planLocked = Boolean(state.view && state.view.approved !== null);
+    const frozenNow = state.lock !== null || state.batch !== null;
+    const competition = report
+      ? Object.freeze({
+        targetTreeId: report.targetTreeId,
+        topFive: Object.freeze(report.topFive.map((entry) => Object.freeze({
+          treeId: entry.treeId,
+          blockedReason: blockedReason(areaId, entry.treeId) ||
+            (planLocked ? 'The plan is approved, so editing is locked' : frozenNow ? 'Please wait' : null),
+        }))),
+      })
+      : null;
+
+    const anchorItem = areaId && selectedTree ? itemOf(areaId, selectedTree) : null;
+    const plantDraft = state.plantDraft
+      ? {
+        areaId: state.plantDraft.areaId,
+        u: state.plantDraft.u,
+        v: state.plantDraft.v,
+        wantSpot: Boolean(byId('plant-opt-spot') && byId('plant-opt-spot').checked),
+        wantShelter: Boolean(byId('plant-opt-shelter') && byId('plant-opt-shelter').checked),
+      }
+      : null;
+    const spotDraft = state.spotDraft
+      ? { areaId: state.spotDraft.areaId, u: state.spotDraft.u, v: state.spotDraft.v }
+      : null;
+    const cellDetail = state.cellDetail && !state.cellDetail.missing
+      ? { areaId: state.cellDetail.areaId, polygon: state.cellDetail.polygon }
+      : null;
+
+    return createMapFrame({
+      sceneRevision,
+      ecologicalYear: state.view && state.view.source ? state.view.source.ecologicalYear : null,
+      totalAreaCount: areasAll.length,
+      knownAreaIds: areasAll.map((a) => a.areaId),
+      useMultiLaneLayout,
+      areaId,
+      activeArea,
+      visibleAreas,
+      singleLaneMode: Boolean(state.singleLaneMode),
+      mapMode: state.mapMode,
+      lens: state.lens,
+      overlay: state.overlay,
+      selection,
+      competition,
+      draftIds,
+      referenceId: reference,
+      locked: Boolean(state.lock),
+      camera: {
+        zoom: state.zoom,
+        centre: state.centre ? { u: state.centre.u, v: state.centre.v } : null,
+        zoomSteps: ZOOMS,
+      },
+      cameraAnchor: anchorItem ? { u: anchorItem.u, v: anchorItem.v } : null,
+      legendExpanded: Boolean(state.legendExpanded),
+      legend: buildLegendFrame(),
+      lightRamp: LIGHT_RAMP_STOPS,
+      seedlingsOverlayNote: label('MultiNaturalSeedlingsNote') || 'Cell-level presence only — Density is abstract occupancy, not a literal stem count',
+      mapStatusText: buildMapStatusText(reference, draftIds.length),
+      spotPreviewRadiusM: SPOT_PREVIEW_RADIUS_M,
+      plantDraft,
+      spotDraft,
+      cellDetail,
+      tutorialRingWhileSelecting: Boolean(state.tutorialRingWhileSelecting),
+      tutorialHalo: state.tutorialHalo ? { areaId: state.tutorialHalo.areaId, treeId: state.tutorialHalo.treeId } : null,
+    }, options);
+  }
+
+  function commitFocusArea(areaId) {
+    state.areaId = areaId;
+    state.zoom = ZOOMS[0];
+    state.centre = null;
+    return mapRenderer.focusArea(areaId, { redraw: false });
+  }
+
+  function setLegendExpandedState(expanded, moveFocus) {
+    const next = Boolean(expanded);
+    state.legendExpanded = next;
+    state.legendHidden = !next;
+    const symbolCount = mapRenderer.setLegendExpanded(next, false);
+    if (state.view) renderAll();
+    if (moveFocus) {
+      const target = next ? byId('legend-hide') : byId('legend-toggle');
+      if (target && !target.hidden) target.focus();
+    }
+    announce(next ? 'Full map legend expanded (' + symbolCount + ' symbols). Press Escape to collapse.'
+      : 'Full map legend collapsed to compact contextual key.');
+  }
+
   // ---- rendering ------------------------------------------------------------------------------------------------------
 
   function renderAll() {
@@ -28,12 +506,10 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     renderAlertStrip();
     renderSkipControl();
     renderModeAndOverlayControls();
-    renderCompactLegend();
-    renderOverlayLegend();
     renderAreaSwitch();
     // The mini-map first: the map fit keeps the rack content out from under it (repair cycle 1, F2).
     renderMinimap(showArea);
-    svgRenderer.render();
+    mapRenderer.render(buildMapFrame());
     renderOverlap();
     renderCellInspector();
     renderPlantDrawer();
@@ -53,7 +529,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     if (state.historyOpen) renderHistoryDrawer();
     renderPaneButtons();
     renderCommandGate();
-    renderMapControls();
+    renderMapControls(mapRenderer.getCameraState());
     renderInspection();
     // Tutorial (TUT-P1): observes the state just rendered; it never switches panes and never sends a forestry command.
     tutorialAfterRender(state);
@@ -285,18 +761,6 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     byId('tree-panel').hidden = mode !== 'tree' || showPj;
   }
 
-  function areaThumb(area) {
-    const xs = area.polygon.map((p) => p.xm);
-    const zs = area.polygon.map((p) => -p.zm);
-    const minX = Math.min(...xs), minZ = Math.min(...zs);
-    const w = Math.max(...xs) - minX || 1, h = Math.max(...zs) - minZ || 1;
-    const pad = Math.max(w, h) * .06;
-    const thumb = svg('svg', { class: 'area-thumb', viewBox: [minX - pad, minZ - pad, w + 2 * pad, h + 2 * pad].map(n3).join(' '),
-      'aria-hidden': 'true', focusable: 'false' });
-    thumb.append(svg('polygon', { points: area.polygon.map((p) => n3(p.xm) + ',' + n3(-p.zm)).join(' ') }));
-    return thumb;
-  }
-
   function rackCountWord() {
     const n = allAreas().length;
     return n === 1 ? 'the rack' : n === 2 ? 'both racks' : 'all racks';
@@ -313,7 +777,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       return el('button', { type: 'button', class: 'area-tab' + (focused ? ' focused' : ''), 'data-area': area.areaId,
         'data-focus-key': 'area:' + area.areaId, 'aria-pressed': String(focused),
         title: rackName(area.areaId) + (focused ? ' (focused)' : ' · click to focus') },
-        areaThumb(area),
+        renderAreaThumb(area),
         el('span', { class: 'area-name' }, rackName(area.areaId)),
         inPlan > 0 ? el('span', { class: 'area-plan' }, inPlan + ' in plan') : null,
         el('span', { class: 'sr-only' }, ' · ' + area.stand.livingCount + ' living · ' + fixed(area.areaHa, 4) + ' ha'));
@@ -332,9 +796,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       const prevAreaId = state.areaId;
       state.mapPick += 1;
       state.cellPick += 1;
-      state.areaId = areaId;
-      state.zoom = ZOOMS[0];
-      state.centre = null;
+      commitFocusArea(areaId);
       state.overlap = null;
       state.selectedJuvenile = null;
       state.cellDetail = null;
@@ -375,9 +837,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
 
     state.mapPick += 1;
     state.cellPick += 1;
-    state.areaId = areaId;
-    state.zoom = ZOOMS[0];
-    state.centre = null;
+    commitFocusArea(areaId);
     state.overlap = null;
     state.selectedJuvenile = null;
     state.cellDetail = null;
@@ -409,7 +869,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       state.spotDraft = null;
       state.mapMode = 'tree';
     }
-    if (areaId !== state.areaId) { state.areaId = areaId; state.zoom = ZOOMS[0]; state.centre = null; }
+    if (areaId !== state.areaId) commitFocusArea(areaId);
     let cleared = '';
     const draft = state.drafts[areaId];
     if (draft && draft.ref !== treeId) {
@@ -420,6 +880,8 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     if (state.batchResult && state.batchResult.areaId === areaId && state.batchResult.ref !== treeId) state.batchResult = null;
     state.draftNotice = cleared ? { areaId, text: cleared.trim() } : null;
     state.selected[areaId] = treeId;
+    state.selectedJuvenile = null;
+    mapRenderer.setSelection(createMapSelection('tree', areaId, treeId), { redraw: false });
     if (fromList) state.overlap = null;
     resetReasonPicker();
     if (livingIn(areaId, treeId)) state.competitionTarget = { areaId, treeId };
@@ -441,8 +903,9 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       state.spotDraft = null;
       state.mapMode = 'tree';
     }
-    if (j.areaId !== state.areaId) { state.areaId = j.areaId; state.zoom = ZOOMS[0]; state.centre = null; }
+    if (j.areaId !== state.areaId) commitFocusArea(j.areaId);
     state.selectedJuvenile = { areaId: j.areaId, juvenileId: j.juvenileId };
+    mapRenderer.setSelection(createMapSelection('juvenile', j.areaId, j.juvenileId), { redraw: false });
     showPane('tree');
     renderAll();
     byId('pane-tree').scrollTop = 0;
@@ -460,61 +923,77 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     return true;
   }
 
-  async function onMapClick(event) {
+  async function handleMapIntent(intent) {
+    if (!intent) return;
+    if (intent.kind === MAP_INTENT_KINDS.CAMERA_CHANGE) {
+      state.zoom = intent.zoom;
+      state.centre = intent.centre ? { u: intent.centre.u, v: intent.centre.v } : null;
+      const cam = mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.SET, zoom: state.zoom, centre: state.centre });
+      renderMapControls(cam);
+      return;
+    }
+    if (intent.kind === MAP_INTENT_KINDS.RANK_TOGGLE) {
+      const aid = intent.areaId || state.areaId;
+      if (intent.disabled) {
+        announce('Competitor ' + intent.rank + ', ' + intent.treeId + ', cannot be chosen: ' +
+          (blockedReason(aid, intent.treeId) || (state.view && state.view.approved ? 'the plan is approved, so editing is locked' : 'please wait')) + '.');
+        return;
+      }
+      toggleDraft(intent.treeId, !intent.pressed);
+      return;
+    }
+
     if (state.batch || state.queueRunning) { waitForBatch(); return; }
     if (!state.view || refusedByLock('Map selection') || state.busy) return;
-    const matrix = byId('map').getScreenCTM();
-    if (!matrix) return;
-    const svgPoint = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-    const resolved = resolveMapPoint(svgPoint.x, svgPoint.y);
-    const area = resolved.area;
-    if (!area) return;
-    const localU = resolved.u;
-    const localV = resolved.v;
+
+    if (intent.kind === MAP_INTENT_KINDS.JUVENILE_PICK) {
+      chooseJuvenile(intent.areaId, intent.juvenileId);
+      return;
+    }
+
+    if (intent.kind !== MAP_INTENT_KINDS.POINT_CLICK) return;
+    const areaId = intent.areaId;
+    const localU = intent.u;
+    const localV = intent.v;
+    const xM = intent.xM;
+    const zM = intent.zM;
+    if (!areaId) return;
 
     // Inspect Cell mode: click queries POST api/multi/cell cleanly without altering selection or Fell draft.
     if (state.mapMode === 'cell') {
-      if (area.areaId !== state.areaId) { state.areaId = area.areaId; }
-      await inspectCellAtPoint(area.areaId, localU, localV);
+      if (areaId !== state.areaId) { state.areaId = areaId; }
+      await inspectCellAtPoint(areaId, localU, localV);
       return;
     }
 
     // Plant mode: click places a provisional local Draft preview only (dashed slate, snap OFF, zero engine order).
     if (state.mapMode === 'plant') {
-      if (area.areaId !== state.areaId) { state.areaId = area.areaId; }
-      const world = worldFromMap(area, localU, localV);
-      state.plantDraft = { areaId: area.areaId, u: localU, v: localV, xM: world.xM, zM: world.zM };
+      if (areaId !== state.areaId) { state.areaId = areaId; }
+      state.plantDraft = { areaId, u: localU, v: localV, xM, zM };
       state.plantResult = null;
       showPane('tree');
       renderAll();
       byId('plant-heading').focus();
-      announce('Provisional Draft planting point in ' + areaName(area.areaId) + ' at X ' + fixed(world.xM, 2) + ' m, Z ' + fixed(world.zM, 2) + ' m (snap OFF; zero order queued).');
+      announce('Provisional Draft planting point in ' + areaName(areaId) + ' at X ' + fixed(xM, 2) + ' m, Z ' + fixed(zM, 2) + ' m (snap OFF; zero order queued).');
       return;
     }
 
     // Spot Clear mode: click places a provisional seedling-free 0.564 m circular preview at exact (X, Z) (snap OFF).
     if (state.mapMode === 'spot') {
-      if (area.areaId !== state.areaId) { state.areaId = area.areaId; }
-      const world = worldFromMap(area, localU, localV);
-      state.spotDraft = { areaId: area.areaId, u: localU, v: localV, xM: world.xM, zM: world.zM };
+      if (areaId !== state.areaId) { state.areaId = areaId; }
+      state.spotDraft = { areaId, u: localU, v: localV, xM, zM };
       state.spotResult = null;
       showPane('tree');
       renderAll();
       byId('spot-heading').focus();
-      announce('Provisional Draft Spot Clear (~1 m², 0.564 m ring) in ' + areaName(area.areaId) + ' at X ' + fixed(world.xM, 2) + ' m, Z ' + fixed(world.zM, 2) + ' m (snap OFF; zero order queued).');
+      announce('Provisional Draft Spot Clear (~1 m², 0.564 m ring) in ' + areaName(areaId) + ' at X ' + fixed(xM, 2) + ' m, Z ' + fixed(zM, 2) + ' m (snap OFF; zero order queued).');
       return;
     }
 
-    // Select Tree mode (default): clicking a rendered PJ sapling inspects it (preserving adult Fell drafts); otherwise crown clicks win via POST api/multi/hit.
-    const pjEl = event.target && event.target.closest ? event.target.closest('[data-juvenile-id]') : null;
-    if (pjEl) {
-      chooseJuvenile(pjEl.getAttribute('data-area-id') || area.areaId, pjEl.getAttribute('data-juvenile-id'));
-      return;
-    }
-
+    // Select Tree mode (default): crown clicks resolve via POST api/multi/hit.
     const pick = ++state.mapPick;
     state.busy = true;
-    const outcome = await call('api/multi/hit', { fence: currentFence(), areaId: area.areaId, u: localU, v: localV });
+    const outcome = await call('api/multi/hit', { fence: currentFence(), areaId, u: localU, v: localV });
     state.busy = false;
     if (pick !== state.mapPick) {
       if (state.competitionTarget && !state.competition && !state.lock && !state.batch) refreshCompetition();
@@ -537,11 +1016,11 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
           announce('No crown at this point — the selection is unchanged.');
           return;
         }
-        const switchedLane = area.areaId !== state.areaId;
-        state.overlap = candidates.length > 1 ? { areaId: area.areaId, candidates } : null;
-        chooseTree(area.areaId, candidates[0].treeId, false);
+        const switchedLane = areaId !== state.areaId;
+        state.overlap = candidates.length > 1 ? { areaId, candidates } : null;
+        chooseTree(areaId, candidates[0].treeId, false);
         if (switchedLane || fenceMoved) {
-          await refreshMultiStandFrame(area.areaId, state.singleLaneMode, 'Focus ' + areaName(area.areaId), { keepOverlap: true });
+          await refreshMultiStandFrame(areaId, state.singleLaneMode, 'Focus ' + areaName(areaId), { keepOverlap: true });
         }
         if (candidates.length > 1) announce('Selected tree ' + candidates[0].treeId + '. ' + fill(label('CrownsOverlap'), { n: candidates.length }) + '.');
         return;
@@ -552,9 +1031,9 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
         announce('No crown at this point — the selection is unchanged.');
         return;
       }
-      state.overlap = candidates.length > 1 ? { areaId: area.areaId, candidates } : null;
+      state.overlap = candidates.length > 1 ? { areaId, candidates } : null;
       applyPayload(outcome.payload, true);
-      chooseTree(area.areaId, candidates[0].treeId, false);
+      chooseTree(areaId, candidates[0].treeId, false);
       if (candidates.length > 1) announce('Selected tree ' + candidates[0].treeId + '. ' + fill(label('CrownsOverlap'), { n: candidates.length }) + '.');
     } else if (outcome.kind === 'refused') {
       if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Map selection');
@@ -580,6 +1059,8 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     if (state.batch || state.queueRunning) { waitForBatch(); return true; }
     const drafts = draftOf(areaId).length;
     delete state.selected[areaId];
+    state.selectedJuvenile = null;
+    mapRenderer.setSelection(createMapSelection(null, areaId, null), { redraw: false });
     delete state.drafts[areaId];
     if (state.batchResult && state.batchResult.areaId === areaId) state.batchResult = null;
     state.draftNotice = null;
@@ -739,7 +1220,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       }
       if (state.legendExpanded) {
         event.preventDefault();
-        setLegendExpanded(false, true);
+        setLegendExpandedState(false, true);
         return;
       }
       if (state.historyOpen) {
@@ -921,7 +1402,6 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     byId('woodland-confirm-cancel').addEventListener('click', onWoodlandCancelDiscard);
     wireInspection();
     byId('inspect-dialog').addEventListener('close', returnFocus);
-    byId('map').addEventListener('click', onMapClick);
     byId('mode-tree').addEventListener('click', () => setMapMode('tree', true));
     byId('mode-cell').addEventListener('click', () => setMapMode('cell', true));
     byId('mode-plant').addEventListener('click', () => setMapMode('plant', true));
@@ -935,9 +1415,9 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       const c = state.cellDetail;
       if (c && !c.missing) removeClear(c.areaId, c.column, c.row);
     });
-    byId('plant-opt-shelter').addEventListener('change', () => svgRenderer.render());
+    byId('plant-opt-shelter').addEventListener('change', () => mapRenderer.render(buildMapFrame({ mapOnly: true })));
     byId('plant-species').addEventListener('change', () => renderPlantDrawer());
-    byId('plant-opt-spot').addEventListener('change', () => svgRenderer.render());
+    byId('plant-opt-spot').addEventListener('change', () => mapRenderer.render(buildMapFrame({ mapOnly: true })));
     byId('plant-queue').addEventListener('click', onPlantQueue);
     byId('plant-clear-draft').addEventListener('click', () => { state.plantDraft = null; renderAll(); });
     byId('plant-result').addEventListener('click', (event) => {
@@ -1022,12 +1502,11 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     byId('load-do').addEventListener('click', onLoadConfirmed);
     byId('view-plan').addEventListener('click', () => { showPane('plan'); byId('plan-heading').focus(); });
     byId('notice-provenance').addEventListener('click', () => { showPane('details'); byId('details-heading').focus(); });
-    byId('rank-layer').addEventListener('click', onRankToggle);
     byId('inspect-close').addEventListener('click', closeInspection);
     byId('readout-reread').addEventListener('click', () => reread(true));
     document.documentElement.addEventListener('keydown', onKeyDown);
-    byId('legend-hide').addEventListener('click', () => setLegendExpanded(false, true));
-    byId('legend-toggle').addEventListener('click', () => setLegendExpanded(!state.legendExpanded, true));
+    byId('legend-hide').addEventListener('click', () => setLegendExpandedState(false, true));
+    byId('legend-toggle').addEventListener('click', () => setLegendExpandedState(!state.legendExpanded, true));
     for (const id of ['side', 'legend-panel', 'history-drawer', 'explain-popover']) {
       const node = byId(id);
       if (node) {
@@ -1109,13 +1588,17 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       if (button) showPane(button.getAttribute('data-pane-button'));
     });
     byId('skip-trees').addEventListener('click', () => showPane('trees'));
-    byId('zoom-in').addEventListener('click', () => zoomMap(1));
-    byId('zoom-out').addEventListener('click', () => zoomMap(-1));
-    byId('zoom-fit').addEventListener('click', () => { state.zoom = ZOOMS[0]; state.centre = null; svgRenderer.camera(); renderMapControls(); });
-    byId('pan-north').addEventListener('click', () => panMap(0, -1));
-    byId('pan-south').addEventListener('click', () => panMap(0, 1));
-    byId('pan-west').addEventListener('click', () => panMap(-1, 0));
-    byId('pan-east').addEventListener('click', () => panMap(1, 0));
+    byId('zoom-in').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.ZOOM, step: 1 })));
+    byId('zoom-out').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.ZOOM, step: -1 })));
+    byId('zoom-fit').addEventListener('click', () => {
+      state.zoom = ZOOMS[0];
+      state.centre = null;
+      renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.SET, zoom: state.zoom, centre: null }));
+    });
+    byId('pan-north').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.PAN, east: 0, south: -1 })));
+    byId('pan-south').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.PAN, east: 0, south: 1 })));
+    byId('pan-west').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.PAN, east: -1, south: 0 })));
+    byId('pan-east').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.PAN, east: 1, south: 0 })));
     let frame = 0;
     let lastLaneCap = maxAdjacentLanes(window.innerWidth);
     const reframe = () => {
@@ -1136,8 +1619,8 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
           }
         }
         renderMinimap(showArea);
-        svgRenderer.render();
-        renderMapControls();
+        mapRenderer.render(buildMapFrame({ mapOnly: true }));
+        renderMapControls(mapRenderer.getCameraState());
       });
     };
     if (typeof ResizeObserver === 'function') new ResizeObserver(reframe).observe(byId('map-pane'));
@@ -1165,9 +1648,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
   hooks.toggleDraft = toggleDraft;
   hooks.withdrawConfirmation = withdrawConfirmation;
   hooks.workTotals = workTotals;
-  svgRenderer.mount();
-  renderLegend();
-  renderCompactLegend();
+  mapRenderer.mount(byId('map-pane'), { onIntent: handleMapIntent, initialFrame: buildMapFrame() });
   initExplainPopover();
   wire();
   initTutorial();

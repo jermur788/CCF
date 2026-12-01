@@ -1,8 +1,15 @@
 {
-  "schemaVersion": 1,
-  "sourceBaseCommit": "5648813d9ccbe8d38e9fbe5df38d62c810af4a22",
-  "sourcePath": "Tools/MultiRackSitkaP1Lab/src/Ui/multi/multi.js",
-  "sourceSha256": "fbc7c8179dbd42605a55d620fbc903b0f4ccbad2805f33270f28fa7eec9de520",
+  "schemaVersion": 2,
+  "specId": "SPEC-multi-2d-renderer-seam-v1-V1",
+  "previousBaseline": {
+    "sourceBaseCommit": "5648813d9ccbe8d38e9fbe5df38d62c810af4a22",
+    "sourcePath": "Tools/MultiRackSitkaP1Lab/src/Ui/multi/multi.js",
+    "sourceSha256": "fbc7c8179dbd42605a55d620fbc903b0f4ccbad2805f33270f28fa7eec9de520",
+    "rewrittenCount": 8,
+    "directHelperCount": 14,
+    "totalExternalCallSites": 22
+  },
+  "refactorBaseCommit": "901a8b3f525159fa78da5daa7f762c6a0a646944",
   "contractModule": "map/contract.js",
   "rendererModule": "map/renderer-svg.js",
   "contractMethods": [
@@ -10,268 +17,269 @@
     "render",
     "setSelection",
     "focusArea",
-    "destroy"
+    "destroy",
+    "hitTestClientPoint",
+    "setCamera",
+    "getCameraState",
+    "setLegendExpanded"
   ],
   "methodMapping": {
-    "mount": "initFloorDefs",
-    "render": "renderMap",
-    "setSelection": "no-op in S0c (selection reflected via render() from store.state; never called by S0c)",
-    "focusArea": "no-op in S0c (area framing driven by state.areaId/zoom/centre inside render(); never called by S0c)",
-    "destroy": "idempotent no-op in S0c (inline SVG lives for page lifetime; never called by S0c)"
+    "mount": "mountRenderer (initFloorDefs + initial legend + renderer-owned #map/#rank-layer click listeners emitting normalised MapIntent)",
+    "render": "renderFrame (contextual & overlay legend sync + renderMap)",
+    "setSelection": "setSelection (updates active tree/juvenile/clear selection and redraws selection/spacing/focus marks)",
+    "focusArea": "focusArea (sets active area, resets zoom to Fit and pan centre to null, redraws viewport)",
+    "destroy": "destroyRenderer (detaches #map/#rank-layer listeners when supported, clears frame/crown caches; idempotent)",
+    "hitTestClientPoint": "hitTestClientPoint (SVG getScreenCTM + DOMPoint + resolveMapPoint + worldFromMap + read-only elevationM)",
+    "setCamera": "setCamera (fit / zoom / pan / sync camera-only redraw returning MapCameraState)",
+    "getCameraState": "getCameraState (returns renderer-neutral zoom/pan capability flags)",
+    "setLegendExpanded": "setLegendExpanded (expands/collapses full legend, refits viewport, moves focus, announces)"
   },
-  "rewrittenCount": 8,
-  "directHelperCount": 14,
-  "totalExternalCallSites": 22,
+  "rewrittenCount": 24,
+  "directHelperCount": 0,
+  "totalExternalCallSites": 24,
+  "externalModulesImportingRenderer": [
+    "main.js"
+  ],
   "callSites": [
     {
-      "originalFunction": "renderOverlayLegend",
-      "contractMethod": null,
-      "rewritten": false,
-      "fromModule": "main.js",
-      "fromLayer": 5,
-      "toModule": "map/renderer-svg.js",
-      "originalLine": 997,
-      "column": 5,
-      "note": "direct downward L3 helper import (outside 5-method MapRenderer contract)"
-    },
-    {
-      "originalFunction": "renderMap",
       "contractMethod": "render",
       "rewritten": true,
       "fromModule": "main.js",
       "fromLayer": 5,
       "toModule": "map/renderer-svg.js",
-      "originalLine": 999,
-      "column": 5,
-      "before": "renderMap()",
-      "after": "svgRenderer.render()"
+      "line": 38,
+      "call": "mapRenderer.render(createMapFrame(state))",
+      "note": "full frame render (replaces renderCompactLegend + renderOverlayLegend + svgRenderer.render)"
     },
     {
-      "originalFunction": "viewBox",
-      "contractMethod": null,
-      "rewritten": false,
-      "fromModule": "panels/work-plan.js",
-      "fromLayer": 4,
-      "toModule": "map/renderer-svg.js",
-      "originalLine": 3180,
-      "column": 17,
-      "note": "direct downward L3 helper import (outside 5-method MapRenderer contract)"
-    },
-    {
-      "originalFunction": "usableCentre",
-      "contractMethod": null,
-      "rewritten": false,
-      "fromModule": "panels/work-plan.js",
-      "fromLayer": 4,
-      "toModule": "map/renderer-svg.js",
-      "originalLine": 3199,
-      "column": 22,
-      "note": "direct downward L3 helper import (outside 5-method MapRenderer contract)"
-    },
-    {
-      "originalFunction": "viewBox",
-      "contractMethod": null,
-      "rewritten": false,
-      "fromModule": "panels/work-plan.js",
-      "fromLayer": 4,
-      "toModule": "map/renderer-svg.js",
-      "originalLine": 3199,
-      "column": 35,
-      "note": "direct downward L3 helper import (outside 5-method MapRenderer contract)"
-    },
-    {
-      "originalFunction": "usableCentre",
-      "contractMethod": null,
-      "rewritten": false,
-      "fromModule": "panels/work-plan.js",
-      "fromLayer": 4,
-      "toModule": "map/renderer-svg.js",
-      "originalLine": 3203,
-      "column": 25,
-      "note": "direct downward L3 helper import (outside 5-method MapRenderer contract)"
-    },
-    {
-      "originalFunction": "viewBox",
-      "contractMethod": null,
-      "rewritten": false,
-      "fromModule": "panels/work-plan.js",
-      "fromLayer": 4,
-      "toModule": "map/renderer-svg.js",
-      "originalLine": 3203,
-      "column": 38,
-      "note": "direct downward L3 helper import (outside 5-method MapRenderer contract)"
-    },
-    {
-      "originalFunction": "renderMap",
-      "contractMethod": "render",
+      "contractMethod": "getCameraState",
       "rewritten": true,
-      "fromModule": "panels/work-plan.js",
-      "fromLayer": 4,
+      "fromModule": "main.js",
+      "fromLayer": 5,
       "toModule": "map/renderer-svg.js",
-      "originalLine": 3204,
-      "column": 5,
-      "before": "renderMap()",
-      "after": "svgRenderer.render()"
+      "line": 58,
+      "call": "mapRenderer.getCameraState()",
+      "note": "passes neutral camera capabilities to panels/work-plan.js renderMapControls (eliminates viewBox import)"
     },
     {
-      "originalFunction": "viewBox",
-      "contractMethod": null,
-      "rewritten": false,
-      "fromModule": "panels/work-plan.js",
-      "fromLayer": 4,
-      "toModule": "map/renderer-svg.js",
-      "originalLine": 3211,
-      "column": 17,
-      "note": "direct downward L3 helper import (outside 5-method MapRenderer contract)"
-    },
-    {
-      "originalFunction": "usableCentre",
-      "contractMethod": null,
-      "rewritten": false,
-      "fromModule": "panels/work-plan.js",
-      "fromLayer": 4,
-      "toModule": "map/renderer-svg.js",
-      "originalLine": 3212,
-      "column": 20,
-      "note": "direct downward L3 helper import (outside 5-method MapRenderer contract)"
-    },
-    {
-      "originalFunction": "usableCentre",
-      "contractMethod": null,
-      "rewritten": false,
-      "fromModule": "panels/work-plan.js",
-      "fromLayer": 4,
-      "toModule": "map/renderer-svg.js",
-      "originalLine": 3214,
-      "column": 20,
-      "note": "direct downward L3 helper import (outside 5-method MapRenderer contract)"
-    },
-    {
-      "originalFunction": "viewBox",
-      "contractMethod": null,
-      "rewritten": false,
-      "fromModule": "panels/work-plan.js",
-      "fromLayer": 4,
-      "toModule": "map/renderer-svg.js",
-      "originalLine": 3214,
-      "column": 33,
-      "note": "direct downward L3 helper import (outside 5-method MapRenderer contract)"
-    },
-    {
-      "originalFunction": "renderMap",
-      "contractMethod": "render",
+      "contractMethod": "focusArea",
       "rewritten": true,
-      "fromModule": "panels/work-plan.js",
-      "fromLayer": 4,
+      "fromModule": "main.js",
+      "fromLayer": 5,
       "toModule": "map/renderer-svg.js",
-      "originalLine": 3215,
-      "column": 5,
-      "before": "renderMap()",
-      "after": "svgRenderer.render()"
+      "line": 325,
+      "call": "mapRenderer.focusArea(areaId, { redraw: false })",
+      "note": "multi-lane showArea framing via contract"
     },
     {
-      "originalFunction": "renderMap",
+      "contractMethod": "focusArea",
+      "rewritten": true,
+      "fromModule": "main.js",
+      "fromLayer": 5,
+      "toModule": "map/renderer-svg.js",
+      "line": 366,
+      "call": "mapRenderer.focusArea(areaId, { redraw: false })",
+      "note": "two-area/single-area showArea framing via contract"
+    },
+    {
+      "contractMethod": "focusArea",
+      "rewritten": true,
+      "fromModule": "main.js",
+      "fromLayer": 5,
+      "toModule": "map/renderer-svg.js",
+      "line": 398,
+      "call": "mapRenderer.focusArea(areaId, { redraw: false })",
+      "note": "chooseTree cross-area framing via contract"
+    },
+    {
+      "contractMethod": "setSelection",
+      "rewritten": true,
+      "fromModule": "main.js",
+      "fromLayer": 5,
+      "toModule": "map/renderer-svg.js",
+      "line": 408,
+      "call": "mapRenderer.setSelection(createMapSelection('tree', areaId, treeId), { redraw: false })",
+      "note": "tree selection update via contract"
+    },
+    {
+      "contractMethod": "focusArea",
+      "rewritten": true,
+      "fromModule": "main.js",
+      "fromLayer": 5,
+      "toModule": "map/renderer-svg.js",
+      "line": 430,
+      "call": "mapRenderer.focusArea(j.areaId, { redraw: false })",
+      "note": "chooseJuvenile cross-area framing via contract"
+    },
+    {
+      "contractMethod": "setSelection",
+      "rewritten": true,
+      "fromModule": "main.js",
+      "fromLayer": 5,
+      "toModule": "map/renderer-svg.js",
+      "line": 431,
+      "call": "mapRenderer.setSelection(createMapSelection('juvenile', j.areaId, j.juvenileId), { redraw: false })",
+      "note": "juvenile selection update via contract"
+    },
+    {
+      "contractMethod": "setSelection",
+      "rewritten": true,
+      "fromModule": "main.js",
+      "fromLayer": 5,
+      "toModule": "map/renderer-svg.js",
+      "line": 577,
+      "call": "mapRenderer.setSelection(createMapSelection(null, areaId, null), { redraw: false })",
+      "note": "clear selection on closeInspection via contract"
+    },
+    {
+      "contractMethod": "setLegendExpanded",
+      "rewritten": true,
+      "fromModule": "main.js",
+      "fromLayer": 5,
+      "toModule": "map/renderer-svg.js",
+      "line": 737,
+      "call": "mapRenderer.setLegendExpanded(false, true)",
+      "note": "Escape layer 4 legend collapse via contract"
+    },
+    {
       "contractMethod": "render",
       "rewritten": true,
       "fromModule": "main.js",
       "fromLayer": 5,
       "toModule": "map/renderer-svg.js",
-      "originalLine": 4455,
-      "column": 64,
-      "before": "renderMap()",
-      "after": "svgRenderer.render()"
+      "line": 932,
+      "call": "mapRenderer.render(createMapFrame(state, { mapOnly: true }))",
+      "note": "plant-opt-shelter toggle redraw via contract"
     },
     {
-      "originalFunction": "renderMap",
       "contractMethod": "render",
       "rewritten": true,
       "fromModule": "main.js",
       "fromLayer": 5,
       "toModule": "map/renderer-svg.js",
-      "originalLine": 4456,
-      "column": 61,
-      "before": "renderMap()",
-      "after": "svgRenderer.render()"
+      "line": 934,
+      "call": "mapRenderer.render(createMapFrame(state, { mapOnly: true }))",
+      "note": "plant-opt-spot toggle redraw via contract"
     },
     {
-      "originalFunction": "onRankToggle",
-      "contractMethod": null,
-      "rewritten": false,
+      "contractMethod": "setLegendExpanded",
+      "rewritten": true,
       "fromModule": "main.js",
       "fromLayer": 5,
       "toModule": "map/renderer-svg.js",
-      "originalLine": 4533,
-      "column": 50,
-      "note": "direct downward L3 helper import (outside 5-method MapRenderer contract)"
+      "line": 1022,
+      "call": "mapRenderer.setLegendExpanded(false, true)",
+      "note": "legend-hide button via contract"
     },
     {
-      "originalFunction": "setLegendHidden",
-      "contractMethod": null,
-      "rewritten": false,
+      "contractMethod": "setLegendExpanded",
+      "rewritten": true,
       "fromModule": "main.js",
       "fromLayer": 5,
       "toModule": "map/renderer-svg.js",
-      "originalLine": 4537,
-      "column": 57,
-      "note": "direct downward L3 helper import (outside 5-method MapRenderer contract)"
+      "line": 1023,
+      "call": "mapRenderer.setLegendExpanded(!state.legendExpanded, true)",
+      "note": "legend-toggle button via contract"
     },
     {
-      "originalFunction": "setLegendHidden",
-      "contractMethod": null,
-      "rewritten": false,
+      "contractMethod": "setCamera",
+      "rewritten": true,
       "fromModule": "main.js",
       "fromLayer": 5,
       "toModule": "map/renderer-svg.js",
-      "originalLine": 4538,
-      "column": 57,
-      "note": "direct downward L3 helper import (outside 5-method MapRenderer contract)"
+      "line": 1105,
+      "call": "mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.ZOOM, step: 1 })",
+      "note": "zoom-in button via contract (replaces panels/work-plan.js zoomMap + viewBox/usableCentre)"
     },
     {
-      "originalFunction": "renderMap",
+      "contractMethod": "setCamera",
+      "rewritten": true,
+      "fromModule": "main.js",
+      "fromLayer": 5,
+      "toModule": "map/renderer-svg.js",
+      "line": 1106,
+      "call": "mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.ZOOM, step: -1 })",
+      "note": "zoom-out button via contract"
+    },
+    {
+      "contractMethod": "setCamera",
+      "rewritten": true,
+      "fromModule": "main.js",
+      "fromLayer": 5,
+      "toModule": "map/renderer-svg.js",
+      "line": 1107,
+      "call": "mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.FIT })",
+      "note": "zoom-fit button via contract (replaces non-contract svgRenderer.camera())"
+    },
+    {
+      "contractMethod": "setCamera",
+      "rewritten": true,
+      "fromModule": "main.js",
+      "fromLayer": 5,
+      "toModule": "map/renderer-svg.js",
+      "line": 1108,
+      "call": "mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.PAN, east: 0, south: -1 })",
+      "note": "pan-north button via contract (replaces panels/work-plan.js panMap + viewBox/usableCentre)"
+    },
+    {
+      "contractMethod": "setCamera",
+      "rewritten": true,
+      "fromModule": "main.js",
+      "fromLayer": 5,
+      "toModule": "map/renderer-svg.js",
+      "line": 1109,
+      "call": "mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.PAN, east: 0, south: 1 })",
+      "note": "pan-south button via contract"
+    },
+    {
+      "contractMethod": "setCamera",
+      "rewritten": true,
+      "fromModule": "main.js",
+      "fromLayer": 5,
+      "toModule": "map/renderer-svg.js",
+      "line": 1110,
+      "call": "mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.PAN, east: -1, south: 0 })",
+      "note": "pan-west button via contract"
+    },
+    {
+      "contractMethod": "setCamera",
+      "rewritten": true,
+      "fromModule": "main.js",
+      "fromLayer": 5,
+      "toModule": "map/renderer-svg.js",
+      "line": 1111,
+      "call": "mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.PAN, east: 1, south: 0 })",
+      "note": "pan-east button via contract"
+    },
+    {
       "contractMethod": "render",
       "rewritten": true,
       "fromModule": "main.js",
       "fromLayer": 5,
       "toModule": "map/renderer-svg.js",
-      "originalLine": 4599,
-      "column": 100,
-      "before": "renderMap()",
-      "after": "svgRenderer.render()"
+      "line": 1132,
+      "call": "mapRenderer.render(createMapFrame(state, { mapOnly: true }))",
+      "note": "resize reframe redraw via contract"
     },
     {
-      "originalFunction": "renderMap",
-      "contractMethod": "render",
+      "contractMethod": "getCameraState",
       "rewritten": true,
       "fromModule": "main.js",
       "fromLayer": 5,
       "toModule": "map/renderer-svg.js",
-      "originalLine": 4607,
-      "column": 97,
-      "before": "renderMap()",
-      "after": "svgRenderer.render()"
+      "line": 1133,
+      "call": "mapRenderer.getCameraState()",
+      "note": "resize reframe camera control update via contract"
     },
     {
-      "originalFunction": "initFloorDefs",
       "contractMethod": "mount",
       "rewritten": true,
       "fromModule": "main.js",
       "fromLayer": 5,
       "toModule": "map/renderer-svg.js",
-      "originalLine": 4613,
-      "column": 3,
-      "before": "initFloorDefs()",
-      "after": "svgRenderer.mount()"
-    },
-    {
-      "originalFunction": "renderLegend",
-      "contractMethod": null,
-      "rewritten": false,
-      "fromModule": "main.js",
-      "fromLayer": 5,
-      "toModule": "map/renderer-svg.js",
-      "originalLine": 4614,
-      "column": 3,
-      "note": "direct downward L3 helper import (outside 5-method MapRenderer contract)"
+      "line": 1161,
+      "call": "mapRenderer.mount(byId('map-pane'), { onIntent: handleMapIntent })",
+      "note": "composition root mounts renderer (owns initFloorDefs, initial legend, #map/#rank-layer intent listeners)"
     }
   ]
 }

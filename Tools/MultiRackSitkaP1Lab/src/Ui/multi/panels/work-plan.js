@@ -1,7 +1,6 @@
 // S0c provenance: panels/work-plan.js [L4] — section(s) 14 from multi.js
 import { actionIcon, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
-import { svgRenderer, usableCentre, viewBox } from '../map/renderer-svg.js';
-import { rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
+import { rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -794,46 +793,13 @@ import { rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, 
     }
   }
 
-  export function renderMapControls() {
-    const area = currentArea();
-    if (!area) return;
-    const fit = state.zoom === ZOOMS[0];
-    const box = viewBox(area);
-    byId('zoom-in').disabled = state.zoom === ZOOMS[ZOOMS.length - 1];
-    byId('zoom-out').disabled = fit;
-    byId('pan-north').disabled = fit || !box.north;
-    byId('pan-south').disabled = fit || !box.south;
-    byId('pan-west').disabled = fit || !box.west;
-    byId('pan-east').disabled = fit || !box.east;
-  }
-
-  export function zoomMap(step) {
-    const area = currentArea();
-    if (!area) return;
-    const index = ZOOMS.indexOf(state.zoom);
-    const next = ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, index + step))];
-    if (next === state.zoom) return;
-    if (state.zoom === ZOOMS[0]) {
-      const item = selectedId() ? itemOf(area.areaId, selectedId()) : null;
-      state.centre = item ? { u: item.u, v: item.v } : null;
-    } else {
-      state.centre = usableCentre(viewBox(area));
-    }
-    state.zoom = next;
-    if (next === ZOOMS[0]) state.centre = null;
-    else state.centre = usableCentre(viewBox(area));
-    svgRenderer.camera();
-    renderMapControls();
-  }
-
-  export function panMap(east, south) {
-    const area = currentArea();
-    if (!area || state.zoom === ZOOMS[0]) return;
-    const box = viewBox(area);
-    const centre = usableCentre(box);
-    state.centre = { u: centre.u + east * box.uw / 4, v: centre.v + south * box.uh / 4 };
-    state.centre = usableCentre(viewBox(area));
-    svgRenderer.camera();
-    renderMapControls();
+  export function renderMapControls(cameraState) {
+    if (!cameraState) return;
+    byId('zoom-in').disabled = !cameraState.canZoomIn;
+    byId('zoom-out').disabled = !cameraState.canZoomOut;
+    byId('pan-north').disabled = !cameraState.canPanNorth;
+    byId('pan-south').disabled = !cameraState.canPanSouth;
+    byId('pan-west').disabled = !cameraState.canPanWest;
+    byId('pan-east').disabled = !cameraState.canPanEast;
   }
 
