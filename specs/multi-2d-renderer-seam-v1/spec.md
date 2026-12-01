@@ -1,7 +1,7 @@
 # Multi-2D Renderer Seam & Read-Only Elevation Convention Specification
 
 - **Spec ID:** SPEC-multi-2d-renderer-seam-v1-V1
-- **Status:** APPROVED
+- **Status:** VERIFYING
 - **Owner:** Product Owner / T3 orchestrator (`f8eeda89-a056-4b06-ac89-f14cb7974334`)
 - **Created:** 2026-12-01
 - **Last updated:** 2026-12-01

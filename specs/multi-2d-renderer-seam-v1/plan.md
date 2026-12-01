@@ -1,7 +1,7 @@
 # Multi-2D Renderer Seam & Read-Only Elevation Convention Implementation Plan
 
 - **Spec ID:** SPEC-multi-2d-renderer-seam-v1-V1
-- **Spec status:** APPROVED
+- **Spec status:** VERIFYING
 - **Plan owner:** Primary Implementer (T3 / Antigravity)
 - **Created:** 2026-12-01
 - **Last updated:** 2026-12-01
