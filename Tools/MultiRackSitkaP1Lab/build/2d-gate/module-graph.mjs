@@ -48,6 +48,8 @@ const LAYER = {
   'map/contract.js': 3,
   'map/minimap.js': 3,
   'map/renderer-svg.js': 3,
+  'map/view25d/geometry.js': 3,
+  'map/view25d/adapter.js': 3,
   'dialogs/execute-confirm.js': 4,
   'dialogs/saves.js': 4,
   'dialogs/woodland.js': 4,
@@ -60,6 +62,16 @@ const LAYER = {
   'commands.js': 4,
   'main.js': 5,
 };
+
+// Bounded lazy-load allow-list (SPEC-multi-2d-functional-25d-v1-V1): main.js may lazy-import only the 2.5D adapter so
+// fresh 2D sessions load zero WebGL/Three.js. Every other dynamic import() stays strictly forbidden.
+const ALLOWED_LAZY_IMPORTS = new Map([
+  ['main.js', new Set(['map/view25d/adapter.js'])],
+]);
+
+function isVendorModule(mod) {
+  return mod.startsWith('map/view25d/vendor/');
+}
 
 function fail(msg) {
   console.error('MODULE-GRAPH FAIL: ' + msg);
@@ -100,6 +112,36 @@ function stripCommentsAndStrings(src) {
       out += '  '; i += 2;
     } else if (c === "'" || c === '"' || c === '`') {
       str = c; out += ' '; i += 1;
+    } else {
+      out += c; i += 1;
+    }
+  }
+  return out;
+}
+
+function stripCommentsKeepStrings(src) {
+  let out = '';
+  let i = 0;
+  const n = src.length;
+  let str = null;
+  while (i < n) {
+    const c = src[i];
+    const nxt = i + 1 < n ? src[i + 1] : '';
+    if (str) {
+      if (c === '\\') { out += c + nxt; i += 2; }
+      else if (c === str) { out += c; str = null; i += 1; }
+      else { out += c; i += 1; }
+    } else if (c === '/' && nxt === '/') {
+      while (i < n && src[i] !== '\n') { out += ' '; i += 1; }
+    } else if (c === '/' && nxt === '*') {
+      out += '  '; i += 2;
+      while (i < n - 1 && !(src[i] === '*' && src[i + 1] === '/')) {
+        out += src[i] === '\n' ? '\n' : ' ';
+        i += 1;
+      }
+      out += '  '; i += 2;
+    } else if (c === "'" || c === '"' || c === '`') {
+      str = c; out += c; i += 1;
     } else {
       out += c; i += 1;
     }
@@ -161,10 +203,65 @@ for (const mod of modules) {
   const lines = text.split('\n');
   const stripped = stripCommentsAndStrings(text);
 
-  if (/\bimport\s*\(/.test(stripped)) fail(`${mod}: dynamic import() is forbidden`);
+  const deps = [];
+  if (isVendorModule(mod)) {
+    if (/\bimport\s*\(/.test(stripped)) fail(`${mod}: dynamic import() is forbidden in vendor module`);
+    const noComments = stripCommentsKeepStrings(text);
+    const vendorFromRe = /\b(?:import|export)\b[^;'"`]*?\bfrom\s*['"]([^'"]+)['"]/g;
+    const seen = new Set();
+    for (const m of noComments.matchAll(vendorFromRe)) {
+      const spec = m[1];
+      if (!(spec.startsWith('./') || spec.startsWith('../')) || !spec.endsWith('.js')) {
+        fail(`${mod}: forbidden vendor specifier ${spec} (must be relative .js)`);
+      }
+      const modDir = posix.dirname(mod);
+      const resolved = posix.normalize(posix.join(modDir, spec));
+      if (!isVendorModule(resolved)) {
+        fail(`${mod}: vendor specifier ${spec} escapes vendor/ (${resolved})`);
+      }
+      if (!existsSync(join(modulesDir, resolved))) {
+        fail(`${mod}: vendor imported target does not exist: ${resolved}`);
+      }
+      if (!allowedRoutes.has('multi/' + resolved)) {
+        fail(`${mod}: vendor imported target lacks allow-listed route: multi/${resolved}`);
+      }
+      if (!seen.has(resolved)) {
+        seen.add(resolved);
+        deps.push(resolved);
+      }
+    }
+    edges.set(mod, deps);
+    continue;
+  }
+
+  // Dynamic import() check: forbidden everywhere except explicit literal entries in ALLOWED_LAZY_IMPORTS.
+  const dynRe = /\bimport\s*\(/g;
+  let dynMatch;
+  while ((dynMatch = dynRe.exec(stripped)) !== null) {
+    const allowedSet = ALLOWED_LAZY_IMPORTS.get(mod);
+    if (!allowedSet) fail(`${mod}: dynamic import() is forbidden`);
+    const slice = text.slice(dynMatch.index, dynMatch.index + 160);
+    const lit = /^import\s*\(\s*'([^']+)'\s*\)/.exec(slice);
+    if (!lit) fail(`${mod}: dynamic import() must use a single-quoted static relative literal`);
+    const spec = lit[1];
+    if (!(spec.startsWith('./') || spec.startsWith('../')) || !spec.endsWith('.js')) {
+      fail(`${mod}: forbidden lazy specifier ${spec}`);
+    }
+    const modDir = posix.dirname(mod);
+    const resolved = posix.normalize(modDir === '.' ? spec : posix.join(modDir, spec));
+    if (!allowedSet.has(resolved)) {
+      fail(`${mod}: dynamic import(${spec}) is not in ALLOWED_LAZY_IMPORTS`);
+    }
+    if (!existsSync(join(modulesDir, resolved))) {
+      fail(`${mod}: lazy imported target does not exist: ${resolved}`);
+    }
+    if (!allowedRoutes.has('multi/' + resolved)) {
+      fail(`${mod}: lazy imported target lacks allow-listed route: multi/${resolved}`);
+    }
+    if (!deps.includes(resolved)) deps.push(resolved);
+  }
   if (/\bexport\s+(?:\*|\{[^}]*\})\s+from\b/.test(stripped)) fail(`${mod}: re-export is forbidden`);
 
-  const deps = [];
   let inHeader = true;
   let inBlockComment = false;
   for (let idx = 0; idx < lines.length; idx++) {

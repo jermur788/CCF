@@ -151,6 +151,9 @@ export const MAP_INTENT_KINDS = Object.freeze({
   JUVENILE_PICK: 'juvenile-pick',
   RANK_TOGGLE: 'rank-toggle',
   CAMERA_CHANGE: 'camera-change',
+  SELECT_TREE: 'select-tree',
+  PROPOSE_GROUND_POINT: 'propose-ground-point',
+  FOCUS_AREA: 'focus-area',
 });
 
 const VALID_INTENT_KINDS = new Set(Object.values(MAP_INTENT_KINDS));
@@ -256,7 +259,7 @@ export function createMapIntent(kind, payload) {
     throw new TypeError('Unknown MapIntent kind: ' + String(kind));
   }
   const p = payload || {};
-  if (kind === MAP_INTENT_KINDS.POINT_CLICK) {
+  if (kind === MAP_INTENT_KINDS.POINT_CLICK || kind === MAP_INTENT_KINDS.PROPOSE_GROUND_POINT) {
     return Object.freeze({
       kind,
       areaId: String(p.areaId || ''),
@@ -265,6 +268,24 @@ export function createMapIntent(kind, payload) {
       xM: Number(p.xM),
       zM: Number(p.zM),
       elevationM: elevationOf(p),
+    });
+  }
+  if (kind === MAP_INTENT_KINDS.SELECT_TREE) {
+    return Object.freeze({
+      kind,
+      areaId: String(p.areaId || ''),
+      treeId: String(p.treeId || ''),
+      u: Number(p.u),
+      v: Number(p.v),
+      xM: Number(p.xM),
+      zM: Number(p.zM),
+      elevationM: elevationOf(p),
+    });
+  }
+  if (kind === MAP_INTENT_KINDS.FOCUS_AREA) {
+    return Object.freeze({
+      kind,
+      areaId: String(p.areaId || ''),
     });
   }
   if (kind === MAP_INTENT_KINDS.JUVENILE_PICK) {
@@ -299,10 +320,19 @@ export function assertMapIntent(intent) {
   if (!intent || typeof intent !== 'object' || !VALID_INTENT_KINDS.has(intent.kind)) {
     throw new TypeError('MapIntent must be an object with a known kind');
   }
-  if (intent.kind === MAP_INTENT_KINDS.POINT_CLICK) {
+  if (intent.kind === MAP_INTENT_KINDS.POINT_CLICK || intent.kind === MAP_INTENT_KINDS.PROPOSE_GROUND_POINT) {
     if (!intent.areaId || !Number.isFinite(intent.u) || !Number.isFinite(intent.v) ||
       !Number.isFinite(intent.xM) || !Number.isFinite(intent.zM) || !Number.isFinite(intent.elevationM)) {
-      throw new TypeError('point-click MapIntent requires areaId and finite u, v, xM, zM, elevationM');
+      throw new TypeError(intent.kind + ' MapIntent requires areaId and finite u, v, xM, zM, elevationM');
+    }
+  } else if (intent.kind === MAP_INTENT_KINDS.SELECT_TREE) {
+    if (!intent.areaId || !intent.treeId || !Number.isFinite(intent.u) || !Number.isFinite(intent.v) ||
+      !Number.isFinite(intent.xM) || !Number.isFinite(intent.zM) || !Number.isFinite(intent.elevationM)) {
+      throw new TypeError('select-tree MapIntent requires areaId, treeId, and finite u, v, xM, zM, elevationM');
+    }
+  } else if (intent.kind === MAP_INTENT_KINDS.FOCUS_AREA) {
+    if (!intent.areaId) {
+      throw new TypeError('focus-area MapIntent requires areaId');
     }
   } else if (intent.kind === MAP_INTENT_KINDS.JUVENILE_PICK) {
     if (!intent.areaId || !intent.juvenileId) {

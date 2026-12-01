@@ -26,6 +26,10 @@
   </div>
   <p id="stand-chip" class="stand-chip" title="Whole woodland: average trunk diameter (DBH) of living trees and basal area per hectare">Avg DBH – · BA –</p>
   <div class="top-actions">
+    <div id="view-switch" class="view-switch" role="group" aria-label="Stand view mode">
+      <button type="button" id="view-mode-2d" class="view-switch-btn" data-view-mode="2d" aria-pressed="true">2D Map</button>
+      <button type="button" id="view-mode-25d" class="view-switch-btn" data-view-mode="25d" aria-pressed="false">2.5D Stand</button>
+    </div>
     <p class="year-chip"><span class="year-word">Year</span> <strong id="year-value">–</strong></p>
     <button type="button" id="economy-toggle" class="economy-toggle" aria-pressed="false" title="Launch-time Money On/Off opt-in (starts a fresh Year-0 session)">
       <span id="economy-toggle-label" class="btn-title">Money: Off</span>
@@ -642,6 +646,8 @@
         <g id="furniture" class="overlay"></g>
         <g id="ruler" class="overlay"></g>
       </svg>
+      <div id="view25d-host" class="view25d-host" aria-label="Angled 2.5D stand view" hidden></div>
+      <p id="view25d-notice" class="view25d-notice" role="status" hidden></p>
       <!-- Competitor ranks 1-5 as real buttons over the map, keyed by exact engine tree ID (UX-02). -->
       <div id="rank-layer" class="rank-layer" role="group" aria-label="Competitor ranks on the map: each button adds or removes that tree in the local Fell draft" hidden></div>
 

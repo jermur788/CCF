@@ -20,7 +20,94 @@ import { navigatorSnapshot, renderDetails, renderHistory, renderMapControls, ren
 import { initTutorial, tutorialAfterRender, tutorialEscape } from './tutorial/runner.js';
 import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, maxAdjacentLanes, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
 
-  const mapRenderer = assertMapRenderer(svgRenderer);
+  let mapRenderer = assertMapRenderer(svgRenderer);
+  let activeViewMode = '2d';
+  let view25dModulePromise = null;
+  let viewSwitchBusy = false;
+
+  function showView25dNotice(message) {
+    const notice = byId('view25d-notice');
+    if (!notice) return;
+    notice.textContent = message || '';
+    notice.hidden = !message;
+  }
+
+  function updateViewSwitchButtons() {
+    const btn2d = byId('view-mode-2d');
+    const btn25d = byId('view-mode-25d');
+    if (btn2d) btn2d.setAttribute('aria-pressed', String(activeViewMode === '2d'));
+    if (btn25d) btn25d.setAttribute('aria-pressed', String(activeViewMode === '25d'));
+    const pane = byId('map-pane');
+    if (pane) pane.setAttribute('data-view-mode', activeViewMode);
+    const host = byId('view25d-host');
+    if (host) host.hidden = activeViewMode !== '25d';
+  }
+
+  async function switchViewMode(nextMode) {
+    if ((nextMode !== '2d' && nextMode !== '25d') || nextMode === activeViewMode || viewSwitchBusy) return;
+    viewSwitchBusy = true;
+    try {
+      if (nextMode === '25d') {
+        showView25dNotice('');
+        let mod;
+        try {
+          if (!view25dModulePromise) view25dModulePromise = import('./map/view25d/adapter.js');
+          mod = await view25dModulePromise;
+        } catch {
+          view25dModulePromise = null;
+          showView25dNotice('2.5D Stand view could not be loaded — staying in 2D Map.');
+          announce('2.5D Stand view could not be loaded — staying in 2D Map.');
+          updateViewSwitchButtons();
+          return;
+        }
+        const candidate = assertMapRenderer(mod.createView25dRenderer());
+        const host = byId('view25d-host');
+        if (host) host.hidden = false;
+        const pane = byId('map-pane');
+        if (pane) pane.setAttribute('data-view-mode', '25d');
+        try {
+          candidate.mount(host, {
+            onIntent: handleMapIntent,
+            initialFrame: buildMapFrame(),
+            onContextLost: () => {
+              switchViewMode('2d').then(() => {
+                showView25dNotice('WebGL2 context lost — returned automatically to 2D Map.');
+                announce('WebGL2 context lost — returned automatically to 2D Map.');
+              });
+            },
+          });
+        } catch {
+          candidate.destroy();
+          activeViewMode = '2d';
+          updateViewSwitchButtons();
+          showView25dNotice('2.5D Stand view unavailable (WebGL2 unavailable) — staying in 2D Map.');
+          announce('2.5D Stand view unavailable — staying in 2D Map.');
+          return;
+        }
+        svgRenderer.destroy();
+        mapRenderer = candidate;
+        activeViewMode = '25d';
+        updateViewSwitchButtons();
+        if (state.view && state.labels) {
+          mapRenderer.render(buildMapFrame());
+          renderMapControls(mapRenderer.getCameraState());
+        }
+        announce('Switched to 2.5D Stand view.');
+        return;
+      }
+
+      mapRenderer.destroy();
+      mapRenderer = assertMapRenderer(svgRenderer);
+      activeViewMode = '2d';
+      showView25dNotice('');
+      updateViewSwitchButtons();
+      mapRenderer.mount(byId('map-pane'), { onIntent: handleMapIntent, initialFrame: buildMapFrame() });
+      if (state.view && state.labels) renderAll();
+      announce('Switched to 2D Map view.');
+    } finally {
+      viewSwitchBusy = false;
+    }
+  }
 
   // ---- MapFrame assembly (SPEC-multi-2d-renderer-seam-v1-V1 F-1/F-2) --------------------------------------------------
   // main.js owns all store reads/writes and pre-computes every selector output into a frozen MapFrame value.
@@ -112,9 +199,13 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       ? compactCellsFor(aid)
       : null;
 
+    const treeById = new Map((area.trees || []).map((t) => [t.treeId, t]));
+    const s4TreeById = new Map((s4 && Array.isArray(s4.trees) ? s4.trees : []).map((t) => [t.treeId, t]));
     const items = Object.freeze(sceneOf(aid).map((item) => {
       const sp = speciesOf(item.treeId);
       const ps = pruneStatusOf(aid, item.treeId);
+      const tr = treeById.get(item.treeId) || null;
+      const st = s4TreeById.get(item.treeId) || null;
       let life = null;
       if (item.status === 'NaturalDead' && dl) {
         const record = deadwoodOfTree(aid, item.treeId);
@@ -127,6 +218,13 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
         treeId: item.treeId,
         u: item.u,
         v: item.v,
+        xM: tr && Number.isFinite(tr.xm) ? tr.xm : (area.extent.minXM + item.u),
+        zM: tr && Number.isFinite(tr.zm) ? tr.zm : (area.extent.minZM + area.extent.sideM - item.v),
+        elevationM: elevationOf(item) || elevationOf(tr),
+        dbhCm: tr && Number.isFinite(tr.dbhCm) ? tr.dbhCm : null,
+        heightM: tr && Number.isFinite(tr.heightM) ? tr.heightM : null,
+        crownBaseM: st && Number.isFinite(st.crownBaseHeightM) && st.crownBaseHeightM > 0 ? st.crownBaseHeightM : null,
+        lifeState: st && st.lifeState ? st.lifeState : (tr && tr.isLiving ? 'Living' : item.status),
         radiusM: item.radiusM,
         status: item.status,
         isCrop: Boolean(item.isCrop),
@@ -144,7 +242,10 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       ? Object.freeze(s4.ground.map((cell) => Object.freeze({
         centreU: cell.centreU,
         centreV: cell.centreV,
+        xM: cell.centreXM,
+        zM: cell.centreZM,
         elevationM: elevationOf(cell),
+        polygon: cell.polygon,
       })))
       : Object.freeze([]);
 
@@ -258,8 +359,14 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
           : record.deadwoodId + ' · ' + spLbl + ' fallen log (year ' + record.deathYear + ', ' + direction + ')';
         deadwoodLogs.push(Object.freeze({
           deadwoodId: record.deadwoodId,
+          treeId: record.treeId,
           u: record.u,
           v: record.v,
+          xM: record.xm,
+          zM: record.zm,
+          dbhCm: record.dbhCm,
+          heightM: record.heightM,
+          elevationM: elevationOf(record),
           speciesId: spId,
           decayStageIndex: stage,
           decayStage: stage >= 0 ? record.life.stage : null,
@@ -951,7 +1058,25 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       return;
     }
 
-    if (intent.kind !== MAP_INTENT_KINDS.POINT_CLICK) return;
+    if (intent.kind === MAP_INTENT_KINDS.FOCUS_AREA) {
+      if (intent.areaId) await showArea(intent.areaId);
+      return;
+    }
+
+    if (intent.kind === MAP_INTENT_KINDS.SELECT_TREE) {
+      if (!intent.areaId || !intent.treeId) return;
+      state.overlap = null;
+      if (isMultiLaneStand() && intent.areaId !== state.areaId) {
+        if (!areaView(intent.areaId)) await showArea(intent.areaId);
+        chooseTree(intent.areaId, intent.treeId, false);
+        await refreshMultiStandFrame(intent.areaId, state.singleLaneMode, 'Focus ' + areaName(intent.areaId));
+        return;
+      }
+      chooseTree(intent.areaId, intent.treeId, false);
+      return;
+    }
+
+    if (intent.kind !== MAP_INTENT_KINDS.POINT_CLICK && intent.kind !== MAP_INTENT_KINDS.PROPOSE_GROUND_POINT) return;
     const areaId = intent.areaId;
     const localU = intent.u;
     const localV = intent.v;
@@ -987,6 +1112,11 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       renderAll();
       byId('spot-heading').focus();
       announce('Provisional Draft Spot Clear (~1 m², 0.564 m ring) in ' + areaName(areaId) + ' at X ' + fixed(xM, 2) + ' m, Z ' + fixed(zM, 2) + ' m (snap OFF; zero order queued).');
+      return;
+    }
+
+    if (intent.kind === MAP_INTENT_KINDS.PROPOSE_GROUND_POINT) {
+      announce('No tree at this point — the selection is unchanged.');
       return;
     }
 
@@ -1338,6 +1468,13 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       if (pill) showArea(pill.getAttribute('data-strip-lane'));
     });
     byId('lane-mode-toggle').addEventListener('click', toggleSingleLaneMode);
+    const viewSwitch = byId('view-switch');
+    if (viewSwitch) {
+      viewSwitch.addEventListener('click', (event) => {
+        const btn = event.target.closest('[data-view-mode]');
+        if (btn) switchViewMode(btn.getAttribute('data-view-mode'));
+      });
+    }
     byId('lens-bar').addEventListener('click', (event) => {
       const btn = event.target.closest('[data-lens-btn]');
       if (btn) setLens(btn.getAttribute('data-lens-btn'), true);
