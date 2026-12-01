@@ -10,7 +10,7 @@ import { el, explainTrigger, fixed } from '../dom.js';
 import { createStarterWoodland } from '../dialogs/woodland.js';
 import { setLens } from '../modes/interactive.js';
 import { showPane } from '../panels/work-plan.js';
-import { EXPLANATIONS, byId, hooks, state } from '../store.js';
+import { EXPLANATIONS, byId, hooks, state, treeLabel } from '../store.js';
 
 let progress = null;
 const ui = {
@@ -254,8 +254,8 @@ function renderThenNow(lesson, entry) {
     [CHROME.rowCrops, then.summary ? String(then.summary.cropTreeCount) : '–', now.summary ? String(now.summary.cropTreeCount) : '–'],
   ];
   const table = el('table', { class: 'tutorial-then-now', 'data-then-now': 'table' },
-    el('caption', { class: 'sr-only' }, CHROME.thenNowHeading + ' · ' + CHROME.rowTree + ' ' + snap.treeId),
-    el('thead', null, el('tr', null, el('th', { scope: 'col' }, CHROME.rowTree + ' ' + snap.treeId),
+    el('caption', { class: 'sr-only' }, CHROME.thenNowHeading + ' · ' + CHROME.rowTree + ' ' + treeLabel(snap.treeId)),
+    el('thead', null, el('tr', null, el('th', { scope: 'col' }, CHROME.rowTree + ' ' + treeLabel(snap.treeId)),
       el('th', { scope: 'col' }, CHROME.thenCol), el('th', { scope: 'col' }, CHROME.nowCol))),
     el('tbody', null, ...rows.map(([name, a, b]) => el('tr', null, el('th', { scope: 'row' }, name),
       el('td', { 'data-then': name }, a), el('td', { 'data-now': name }, b)))));
@@ -359,17 +359,15 @@ function renderMenu() {
   byId('learn-storage-note').hidden = isStorageAvailable();
 }
 
+// CCF-2D-FULLSCREEN: the prompt now floats over the map and wraps in full, so it needs no native tooltip.
 function renderPrompt(step) {
   const prompt = byId('tutorial-prompt');
-  const notice = prompt.closest('.notice');
   const text = step ? step.prompt : '';
   if (ui.promptKey !== text) {
     ui.promptKey = text;
     prompt.textContent = text;
-    prompt.title = text;
   }
   prompt.hidden = !step;
-  if (notice) notice.classList.toggle('has-tutorial-prompt', Boolean(step));
 }
 
 function renderLearnTab() {
