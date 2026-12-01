@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "task": "CCF-2D-CROWNUI-20261130",
+  "note": "Crop boxes are [x, y, width, height] in source-board pixels (origin top-left). Crown boxes are squares centred on the specimen's foliage bounding-box centre with radius min(mean half-extent, distance to the panel border minus 4 px), taken only from the top row of each board (straight-down specimens). Icon boxes stop above every caption.",
+  "sources": {
+    "sheet": { "file": "sheet-v2.png", "originalName": "Standard SVG Asset Sheet v2.png", "sha256": "35a44df40c88abeac58fe7d40469dbad2ddbcfbc017e404cd0872d4c34c0227f" },
+    "sitka": { "file": "board-sitka.png", "originalName": "Sitka.png (Spruce Crown Assets board)", "sha256": "1ce74faaaba24f176df59b41f3d0252e9cb095bce9bcc0577ea436e086dcfb26" },
+    "beech": { "file": "board-beech.png", "originalName": "Beech Crown Assets board", "sha256": "bd1cfcd6d2e9f167951e78cf33aafebf292ef18e3e277e9658c1f24c322937e2" },
+    "oak": { "file": "board-oak.png", "originalName": "Oak Crown Assets board", "sha256": "edc4237f1748c2a981b3772d8fbf42e3d4a67d8382acc162d56508138a39e787" },
+    "pine": { "file": "board-scotspine.png", "originalName": "Scots Pine Crown Assets board", "sha256": "4e7ef29ba019fe8b8ba9c210f788972d35e34295e93cfc0d4b5f4768de9cd877" },
+    "birch": { "file": "board-birch.png", "originalName": "Downy Birch Crown Assets board", "sha256": "44ca450a1302f41adc23b2f1c0eb16de5da970ad4a4157e200359fe295558fa8" },
+    "alder": { "file": "board-alder.png", "originalName": "Common Alder Crown Assets board", "sha256": "74764fb0bd82ae91833030882768cd4acb209af88025521dbad79e295c35afef" }
+  },
+  "sprites": [
+    { "name": "crowns/sitka-spruce-1.png", "source": "sitka", "kind": "crown", "box": [39, 117, 356, 356], "size": [256, 256] },
+    { "name": "crowns/sitka-spruce-2.png", "source": "sitka", "kind": "crown", "box": [430, 118, 342, 342], "size": [256, 256] },
+    { "name": "crowns/sitka-spruce-3.png", "source": "sitka", "kind": "crown", "box": [796, 151, 290, 290], "size": [256, 256] },
+    { "name": "crowns/beech-1.png", "source": "beech", "kind": "crown", "box": [38, 114, 328, 328], "size": [256, 256] },
+    { "name": "crowns/beech-2.png", "source": "beech", "kind": "crown", "box": [415, 114, 338, 338], "size": [256, 256] },
+    { "name": "crowns/beech-3.png", "source": "beech", "kind": "crown", "box": [788, 141, 286, 286], "size": [256, 256] },
+    { "name": "crowns/sessile-oak-1.png", "source": "oak", "kind": "crown", "box": [37, 124, 338, 338], "size": [256, 256] },
+    { "name": "crowns/sessile-oak-2.png", "source": "oak", "kind": "crown", "box": [403, 118, 344, 344], "size": [256, 256] },
+    { "name": "crowns/sessile-oak-3.png", "source": "oak", "kind": "crown", "box": [773, 139, 306, 306], "size": [256, 256] },
+    { "name": "crowns/scots-pine-1.png", "source": "pine", "kind": "crown", "box": [36, 122, 316, 316], "size": [256, 256] },
+    { "name": "crowns/scots-pine-2.png", "source": "pine", "kind": "crown", "box": [396, 112, 332, 332], "size": [256, 256] },
+    { "name": "crowns/scots-pine-3.png", "source": "pine", "kind": "crown", "box": [761, 132, 304, 304], "size": [256, 256] },
+    { "name": "crowns/downy-birch-1.png", "source": "birch", "kind": "crown", "box": [32, 118, 336, 336], "size": [256, 256] },
+    { "name": "crowns/downy-birch-2.png", "source": "birch", "kind": "crown", "box": [407, 113, 340, 340], "size": [256, 256] },
+    { "name": "crowns/downy-birch-3.png", "source": "birch", "kind": "crown", "box": [770, 133, 300, 300], "size": [256, 256] },
+    { "name": "crowns/common-alder-1.png", "source": "alder", "kind": "crown", "box": [35, 119, 330, 330], "size": [256, 256] },
+    { "name": "crowns/common-alder-2.png", "source": "alder", "kind": "crown", "box": [397, 113, 342, 342], "size": [256, 256] },
+    { "name": "crowns/common-alder-3.png", "source": "alder", "kind": "crown", "box": [763, 130, 306, 306], "size": [256, 256] },
+
+    { "name": "icons/action-fell.png", "source": "sheet", "kind": "disc", "box": [47, 490, 146, 146], "size": [128, 128] },
+    { "name": "icons/action-prune.png", "source": "sheet", "kind": "disc", "box": [214, 492, 146, 146], "size": [128, 128] },
+    { "name": "icons/action-clear.png", "source": "sheet", "kind": "disc", "box": [386, 491, 146, 146], "size": [128, 128] },
+    { "name": "icons/action-plant.png", "source": "sheet", "kind": "disc", "box": [554, 491, 146, 146], "size": [128, 128] },
+    { "name": "icons/action-shelter.png", "source": "sheet", "kind": "disc", "box": [722, 491, 146, 146], "size": [128, 128] },
+    { "name": "icons/action-shelter-expired.png", "source": "sheet", "kind": "disc", "box": [887, 491, 146, 146], "size": [128, 128] },
+    { "name": "icons/action-spot.png", "source": "sheet", "kind": "disc", "box": [1059, 491, 146, 146], "size": [128, 128] },
+
+    { "name": "icons/young-tree.png", "source": "sheet", "kind": "keyed", "box": [686, 151, 104, 80], "size": [104, 80] },
+    { "name": "icons/regen-cohort.png", "source": "sheet", "kind": "keyed", "box": [804, 151, 106, 80], "size": [106, 80] },
+    { "name": "icons/browse.png", "source": "sheet", "kind": "keyed", "box": [946, 151, 106, 80], "size": [106, 80] },
+    { "name": "icons/undergrowth.png", "source": "sheet", "kind": "keyed", "box": [1080, 151, 144, 80], "size": [144, 80] },
+    { "name": "icons/spot-patch.png", "source": "sheet", "kind": "keyed", "box": [728, 282, 98, 80], "size": [98, 80] },
+    { "name": "icons/shelter-active.png", "source": "sheet", "kind": "keyed", "box": [902, 266, 92, 104], "size": [92, 104] },
+    { "name": "icons/shelter-expired.png", "source": "sheet", "kind": "keyed", "box": [1066, 266, 98, 104], "size": [98, 104] },
+    { "name": "icons/selected-tree.png", "source": "sheet", "kind": "keyed", "box": [60, 762, 148, 124], "size": [148, 124] },
+    { "name": "icons/crop-tree.png", "source": "sheet", "kind": "keyed", "box": [238, 759, 144, 129], "size": [144, 129] },
+    { "name": "icons/deadwood.png", "source": "sheet", "kind": "keyed", "box": [1050, 738, 164, 140], "size": [164, 140] }
+  ]
+}

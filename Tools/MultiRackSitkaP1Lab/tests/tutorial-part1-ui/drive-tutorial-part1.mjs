@@ -1105,17 +1105,18 @@ async function auditFiveRacks(cdp) {
   const announced = await textOf(cdp, '#announce');
   check(announced.includes('5 racks') && !LANE_WORD.test(announced), 'R19 new-woodland announcement says racks', announced);
   const subtitle1 = await textOf(cdp, '#map-subtitle');
-  check(/^Rack 1 · [0-9] racks visible · /.test(subtitle1), 'R19 5-rack map subtitle names Rack 1 (outer rack)', subtitle1);
+  // Unified rack screen (CCF-2D-CROWNUI) subtitle: "Rack N focused · K of M racks shown · …".
+  check(/^Rack 1 focused · [0-9] of 5 racks shown · /.test(subtitle1), 'R19 5-rack map subtitle names Rack 1 (outer rack)', subtitle1);
   const mini = await evaluate(cdp, `({ title: document.querySelector('.minimap-title')?.textContent || '',
     aria: document.querySelector('.minimap-svg')?.getAttribute('aria-label') || '',
     pills: [...document.querySelectorAll('.minimap-label')].map((n) => n.textContent) })`);
   check(mini.title === 'Woodland (5 racks)' && mini.aria.startsWith('Whole woodland mini-map (5 racks; showing ') &&
-    JSON.stringify(mini.pills) === '["1","2","3","4","5"]', 'R19 mini-map title, label and pills use racks', mini);
+    JSON.stringify(mini.pills) === '["R1","R2","R3","R4","R5"]', 'R19 mini-map title, label and pills use racks', mini);
   const third = (await viewOf(cdp)).view.areas[2].areaId;
   await click(cdp, `[data-minimap-lane=${S(third)}]`);
-  await waitFor(cdp, `(document.getElementById('map-subtitle').textContent || '').startsWith('Rack 3 · ')`, 'Rack 3 subtitle', 30000);
+  await waitFor(cdp, `(document.getElementById('map-subtitle').textContent || '').startsWith('Rack 3 focused · ')`, 'Rack 3 subtitle', 30000);
   const subtitle3 = await textOf(cdp, '#map-subtitle');
-  check(/^Rack 3 · [0-9] racks visible · /.test(subtitle3), 'R19 5-rack map subtitle names Rack 3 (interior rack)', subtitle3);
+  check(/^Rack 3 focused · [0-9] of 5 racks shown · /.test(subtitle3), 'R19 5-rack map subtitle names Rack 3 (interior rack)', subtitle3);
   await auditText(cdp, '5-rack woodland map', false);
   for (const pane of ['navigator', 'plan', 'details', 'learn']) {
     await click(cdp, '[data-pane-button=' + S(pane) + ']');

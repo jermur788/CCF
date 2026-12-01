@@ -62,6 +62,50 @@
   </ItemGroup>
 
   <!--
+    CCF-2D-CROWNUI-20261130: crown sprites (six species, three straight-down variants each) and Sheet v2 icons, cut from
+    the owner concept boards by art/extract_sprites.py (provenance in art/PROVENANCE.md). Served from memory by explicit
+    routes in MultiRoutes.cs; the page turns each one into a data: URL, so the page policy (img-src data:) is unchanged.
+  -->
+  <ItemGroup>
+    <None Remove="multi/art/**" />
+    <EmbeddedResource Include="multi/art/crowns/beech-1.png" LogicalName="SitkaP1.Ui.multi.art.crowns.beech-1.png" />
+    <EmbeddedResource Include="multi/art/crowns/beech-2.png" LogicalName="SitkaP1.Ui.multi.art.crowns.beech-2.png" />
+    <EmbeddedResource Include="multi/art/crowns/beech-3.png" LogicalName="SitkaP1.Ui.multi.art.crowns.beech-3.png" />
+    <EmbeddedResource Include="multi/art/crowns/common-alder-1.png" LogicalName="SitkaP1.Ui.multi.art.crowns.common-alder-1.png" />
+    <EmbeddedResource Include="multi/art/crowns/common-alder-2.png" LogicalName="SitkaP1.Ui.multi.art.crowns.common-alder-2.png" />
+    <EmbeddedResource Include="multi/art/crowns/common-alder-3.png" LogicalName="SitkaP1.Ui.multi.art.crowns.common-alder-3.png" />
+    <EmbeddedResource Include="multi/art/crowns/downy-birch-1.png" LogicalName="SitkaP1.Ui.multi.art.crowns.downy-birch-1.png" />
+    <EmbeddedResource Include="multi/art/crowns/downy-birch-2.png" LogicalName="SitkaP1.Ui.multi.art.crowns.downy-birch-2.png" />
+    <EmbeddedResource Include="multi/art/crowns/downy-birch-3.png" LogicalName="SitkaP1.Ui.multi.art.crowns.downy-birch-3.png" />
+    <EmbeddedResource Include="multi/art/crowns/scots-pine-1.png" LogicalName="SitkaP1.Ui.multi.art.crowns.scots-pine-1.png" />
+    <EmbeddedResource Include="multi/art/crowns/scots-pine-2.png" LogicalName="SitkaP1.Ui.multi.art.crowns.scots-pine-2.png" />
+    <EmbeddedResource Include="multi/art/crowns/scots-pine-3.png" LogicalName="SitkaP1.Ui.multi.art.crowns.scots-pine-3.png" />
+    <EmbeddedResource Include="multi/art/crowns/sessile-oak-1.png" LogicalName="SitkaP1.Ui.multi.art.crowns.sessile-oak-1.png" />
+    <EmbeddedResource Include="multi/art/crowns/sessile-oak-2.png" LogicalName="SitkaP1.Ui.multi.art.crowns.sessile-oak-2.png" />
+    <EmbeddedResource Include="multi/art/crowns/sessile-oak-3.png" LogicalName="SitkaP1.Ui.multi.art.crowns.sessile-oak-3.png" />
+    <EmbeddedResource Include="multi/art/crowns/sitka-spruce-1.png" LogicalName="SitkaP1.Ui.multi.art.crowns.sitka-spruce-1.png" />
+    <EmbeddedResource Include="multi/art/crowns/sitka-spruce-2.png" LogicalName="SitkaP1.Ui.multi.art.crowns.sitka-spruce-2.png" />
+    <EmbeddedResource Include="multi/art/crowns/sitka-spruce-3.png" LogicalName="SitkaP1.Ui.multi.art.crowns.sitka-spruce-3.png" />
+    <EmbeddedResource Include="multi/art/icons/action-clear.png" LogicalName="SitkaP1.Ui.multi.art.icons.action-clear.png" />
+    <EmbeddedResource Include="multi/art/icons/action-fell.png" LogicalName="SitkaP1.Ui.multi.art.icons.action-fell.png" />
+    <EmbeddedResource Include="multi/art/icons/action-plant.png" LogicalName="SitkaP1.Ui.multi.art.icons.action-plant.png" />
+    <EmbeddedResource Include="multi/art/icons/action-prune.png" LogicalName="SitkaP1.Ui.multi.art.icons.action-prune.png" />
+    <EmbeddedResource Include="multi/art/icons/action-shelter-expired.png" LogicalName="SitkaP1.Ui.multi.art.icons.action-shelter-expired.png" />
+    <EmbeddedResource Include="multi/art/icons/action-shelter.png" LogicalName="SitkaP1.Ui.multi.art.icons.action-shelter.png" />
+    <EmbeddedResource Include="multi/art/icons/action-spot.png" LogicalName="SitkaP1.Ui.multi.art.icons.action-spot.png" />
+    <EmbeddedResource Include="multi/art/icons/browse.png" LogicalName="SitkaP1.Ui.multi.art.icons.browse.png" />
+    <EmbeddedResource Include="multi/art/icons/crop-tree.png" LogicalName="SitkaP1.Ui.multi.art.icons.crop-tree.png" />
+    <EmbeddedResource Include="multi/art/icons/deadwood.png" LogicalName="SitkaP1.Ui.multi.art.icons.deadwood.png" />
+    <EmbeddedResource Include="multi/art/icons/regen-cohort.png" LogicalName="SitkaP1.Ui.multi.art.icons.regen-cohort.png" />
+    <EmbeddedResource Include="multi/art/icons/selected-tree.png" LogicalName="SitkaP1.Ui.multi.art.icons.selected-tree.png" />
+    <EmbeddedResource Include="multi/art/icons/shelter-active.png" LogicalName="SitkaP1.Ui.multi.art.icons.shelter-active.png" />
+    <EmbeddedResource Include="multi/art/icons/shelter-expired.png" LogicalName="SitkaP1.Ui.multi.art.icons.shelter-expired.png" />
+    <EmbeddedResource Include="multi/art/icons/spot-patch.png" LogicalName="SitkaP1.Ui.multi.art.icons.spot-patch.png" />
+    <EmbeddedResource Include="multi/art/icons/undergrowth.png" LogicalName="SitkaP1.Ui.multi.art.icons.undergrowth.png" />
+    <EmbeddedResource Include="multi/art/icons/young-tree.png" LogicalName="SitkaP1.Ui.multi.art.icons.young-tree.png" />
+  </ItemGroup>
+
+  <!--
     Woodland Inspection Part 2: the built-in real-woodland catalogue is read from the qualified Importer V1 fixtures,
     embedded byte-for-byte from the test folder (never copied or edited), so /multi needs no upload, path or network.
     MultiWoodlandInspection.cs reads them by these logical names; the importer re-checks each ZIP's pinned SHA-256.

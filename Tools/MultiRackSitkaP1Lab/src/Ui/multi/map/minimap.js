@@ -1,7 +1,8 @@
-// Phase 2A-2: Whole-woodland interactive mini-map (spec §7.3; visible only when areas >= 3).
-// Presentation only (D-020): draws lane polygons and low-detail stems verbatim from server payloads; zero geometry invention.
+// Phase 2A-2: Whole-woodland interactive mini-map (spec §7.3). CCF-2D-CROWNUI-20261130: always available, for every rack
+// count, so the player can jump to any rack at once.
+// Presentation only (D-020): draws rack polygons and low-detail stems verbatim from server payloads; zero geometry invention.
 import { el, n3, svg } from '../dom.js';
-import { byId, state, visibleLaneIds } from '../store.js';
+import { byId, rackName, state, visibleLaneIds } from '../store.js';
 
 const STEM_COLOUR = ['#5ea878', '#8ec24f', '#b5a84e', '#c98a4b', '#9fc7d8', '#4f7a86']; // Sitka, Oak, Beech, Scots pine, Downy birch, Common alder
 
@@ -16,9 +17,10 @@ export function renderMinimap(onSelectLane) {
   const host = byId('woodland-minimap');
   if (!host) return;
   const areas = minimapAreas();
-  if (areas.length < 3) {
+  if (areas.length < 1) {
     host.hidden = true;
     host.replaceChildren();
+    keepLegendAboveMinimap(host);
     return;
   }
   host.hidden = false;
@@ -39,7 +41,8 @@ export function renderMinimap(onSelectLane) {
     class: 'minimap-svg',
     viewBox: [minX - pad, -pad, w + 2 * pad, h + 2 * pad].map(n3).join(' '),
     role: 'group',
-    'aria-label': 'Whole woodland mini-map (' + areas.length + ' racks; showing ' + visibleList.length + '); click or press Enter on a rack to switch',
+    'aria-label': 'Whole woodland mini-map (' + areas.length + (areas.length === 1 ? ' rack' : ' racks') + '; showing ' + visibleList.length +
+      '); click or press Enter on a rack to focus it',
   });
 
   // Open grassland surround outside the woodland perimeter (zero trees outside).
@@ -66,7 +69,7 @@ export function renderMinimap(onSelectLane) {
       role: 'button',
       tabindex: '0',
       'aria-pressed': String(isActive),
-      'aria-label': area.label + (isActive ? ' (active)' : isVis ? ' (visible neighbour)' : '') +
+      'aria-label': rackName(area.areaId) + (isActive ? ' (focused)' : isVis ? ' (shown as neighbour)' : '') +
         ', ' + (area.stand ? area.stand.livingCount + ' living trees' : ''),
     });
     g.append(svg('polygon', { class: 'minimap-poly', points: pts }));
@@ -97,10 +100,7 @@ export function renderMinimap(onSelectLane) {
       }
     }
 
-    // Forest Maker racks carry the C# display label "Rack N" in engine area order, so the pill shows that number; areas
-    // without a display label keep the previous short form.
-    const shortLetter = area.displayLabel ? String(areas.indexOf(area) + 1)
-      : area.areaId.startsWith('MA-') ? area.areaId.slice(3) : area.label;
+    const shortLetter = rackName(area.areaId).replace('Rack ', 'R');
     g.append(svg('text', {
       class: 'minimap-label',
       x: n3(cx),
@@ -140,8 +140,23 @@ export function renderMinimap(onSelectLane) {
   }
 
   const head = el('div', { class: 'minimap-head' },
-    el('span', { class: 'minimap-title' }, 'Woodland (' + areas.length + ' racks)'),
+    el('span', { class: 'minimap-title' }, 'Woodland (' + areas.length + (areas.length === 1 ? ' rack)' : ' racks)')),
     el('span', { class: 'minimap-mode', 'data-minimap-scope': visibleList.join(',') },
-      state.singleLaneMode ? '1 rack shown' : visible.size + ' of ' + areas.length + ' shown'));
+      rackName(state.areaId) + ' focused · ' + (state.singleLaneMode && areas.length > 1 ? 'single-rack focus' : visible.size + ' of ' + areas.length + ' shown')));
   host.replaceChildren(head, mapSvg);
+  // While the full legend is open the mini-map drops its heading and shortens, so the legend keeps a usable height above it.
+  host.classList.toggle('compact', Boolean(state.legendExpanded));
+  keepLegendAboveMinimap(host);
+}
+
+// Repair cycle 1 (F2): the open full legend ends just above the mini-map, so the legend never covers it and the mini-map stays
+// clickable and keyboard-reachable (the map fit keeps the racks out from under both).
+function keepLegendAboveMinimap(host) {
+  const pane = byId('map-pane');
+  if (!pane || !pane.style || typeof pane.style.setProperty !== 'function') return;
+  if (host.hidden || !Number.isFinite(host.offsetTop) || !(pane.clientHeight > 0)) {
+    pane.style.removeProperty('--legend-bottom');
+    return;
+  }
+  pane.style.setProperty('--legend-bottom', Math.max(12, Math.round(pane.clientHeight - host.offsetTop + 8)) + 'px');
 }

@@ -1,6 +1,6 @@
 // S0c provenance: api.js [L2] — section(s) 3, 5 from multi.js
 import { el, label, plural } from './dom.js';
-import { approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, naturalProcesses, ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentReport, draftOf, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, isPhase2, juvenileById, livingIn, pendingClears, pendingPlantings, pendingPrunes, readoutState, state, treeIn, visibleLaneIds } from './store.js';
+import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, naturalProcesses, ALERT_TIERS, COMMAND_IDS, INSPECTION_LOCKED_IDS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentReport, draftOf, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, isPhase2, juvenileById, livingIn, pendingClears, pendingPlantings, pendingPrunes, readoutState, state, treeIn, visibleLaneIds } from './store.js';
   // ---- talking to the local session process ---------------------------------------------------------------------------
 
   export function currentFence() {
@@ -89,7 +89,7 @@ import { approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, 
   // The whole frame is checked before anything is published. An unknown table version, a bad run descriptor or any
   // other malformed table throws, and the caller reports an ordinary read failure while keeping the last good frame.
   function unreadableLaneData(detail) {
-    const error = new Error('Unreadable lane data: ' + detail);
+    const error = new Error('Unreadable rack data: ' + detail);
     error.unreadableLaneData = true;
     throw error;
   }
@@ -789,7 +789,7 @@ import { approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, 
           const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, what);
           if (frame.kind !== 'ok') {
             if (frame.kind !== 'budget' && frame.kind !== 'superseded') {
-              showAlert([el('p', { class: 'alert-title' }, 'Could not refresh the map after ' + what + '.'), rereadButton()]);
+              showAlert([el('p', { class: 'alert-title' }, 'Rack refresh failed after ' + what + '.'), rereadButton()]);
             }
             return;
           }
@@ -956,7 +956,7 @@ import { approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, 
           items.push({
             id: evId,
             tier: 'event',
-            title: 'Year ' + latest.yearBefore + ' → ' + latest.yearAfter + ': ' + plural(totalDeaths, 'natural death', 'natural deaths') + ' across ' + plural(affected.length, 'area', 'areas'),
+            title: 'Year ' + latest.yearBefore + ' → ' + latest.yearAfter + ': ' + plural(totalDeaths, 'natural death', 'natural deaths') + ' across ' + plural(affected.length, 'rack', 'racks'),
             text: 'Grouped annual mortality notice (' + affected.map((a) => areaName(a.areaId) + ': ' + a.naturalDeaths.length).join(', ') + ').',
             action: { label: 'Focus ' + areaName(affected[0].areaId), kind: 'focus-area', areaId: affected[0].areaId },
             dismissible: true,
@@ -1207,24 +1207,24 @@ import { approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, 
       case 'InvalidTargetYear':
         return 'Skip to Review advances between 1 and 5 ecological years per press. Re-read the preview target and try again.';
       case 'StandCannotAdvance':
-        return 'Every area has no living stems and no juvenile regeneration remaining.';
+        return 'Every rack has no living stems and no juvenile regeneration remaining.';
       case 'HistoryYearInvalid':
       case 'HistoryYearNotRecorded':
         return 'Select a recorded ecological year from the History index.';
       case 'WorkWouldLeaveNoLivingStems':
         return label('MultiLastLivingRefused') + '. Cancel the approved plan and approve a smaller one.';
       case 'MultiAreaWrongArea':
-        return 'That target belongs to another area. Switch to its area and try again.';
+        return 'That target belongs to another rack. Focus its rack and try again.';
       case 'CropTreeRetained':
         return label('MultiCropFellRefused') + '.';
       case 'ContinuationNoLivingStems':
-        return 'Every area has no living tree, so there is no year to advance.';
+        return 'Every rack has no living tree, so there is no year to advance.';
       case 'Phase2CoordinatesInvalid':
-        return 'Choose a finite map point inside the area polygon and try again.';
+        return 'Choose a finite map point inside the rack and try again.';
       case 'Phase2PointOutsideArea':
-        return 'Pick a point strictly inside the active area boundary and try again.';
+        return 'Pick a point strictly inside the focused rack boundary and try again.';
       case 'Phase2PointWithoutGroundCell':
-        return 'That edge sliver has no modelled 2.5 m ground cell. Choose a point further inside the area.';
+        return 'That edge sliver has no modelled 2.5 m ground cell. Choose a point further inside the rack.';
       case 'Phase2DuplicateOrder':
         return 'An order of this kind is already queued at that exact point. Remove the existing order or pick a different point.';
       case 'Phase2SpeciesUnknown':
@@ -1238,7 +1238,7 @@ import { approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, 
       case 'ShelterAlreadyPresent':
         return 'An active or queued shelter already protects that point.';
       case 'ClearCellNotInArea':
-        return 'Choose an in-polygon 2.5 m ground cell of the active area.';
+        return 'Choose a 2.5 m ground cell inside the focused rack.';
       case 'ClearDuplicateCell':
         return 'That ground cell is already queued for ClearUndergrowth.';
       case 'UnknownWorkOrder':
@@ -1278,7 +1278,7 @@ import { approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, 
   export function showRefusal(what, refusal) {
     showAlert([
       el('p', { class: 'alert-title' }, 'Refused: ' + what),
-      el('p', null, el('code', null, refusal.code), ' — ' + refusal.message),
+      el('p', null, el('code', null, refusal.code), ' — ' + rackText(refusal.message)),
       el('p', null, label('MultiNothingChanged') + '. Current ecological year ' + state.view.source.ecologicalYear + '.'),
       el('p', null, recoveryFor(refusal.code)),
     ]);
@@ -1287,7 +1287,7 @@ import { approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, reviewStopText, 
   export function showGuardRefusal(what, status, error) {
     showAlert([
       el('p', { class: 'alert-title' }, 'Refused by the local page server: ' + what),
-      el('p', null, el('code', null, error.code), ' (HTTP ' + status + ') — ' + error.message),
+      el('p', null, el('code', null, error.code), ' (HTTP ' + status + ') — ' + rackText(error.message)),
       el('p', null, 'The request did not reach the engine.'),
       rereadButton(),
     ]);

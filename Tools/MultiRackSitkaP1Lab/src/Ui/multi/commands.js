@@ -474,7 +474,7 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
       const plants = confirmation.plantings.filter((order) => order.areaId === area.areaId);
       const total = orders.length + prunes.length + clears.length + plants.length;
       return el('section', { class: 'plan-area' }, el('h3', null, areaName(area.areaId) + ' — ' + total),
-        total === 0 ? el('p', { class: 'note' }, 'No orders in this area.') : null,
+        total === 0 ? el('p', { class: 'note' }, 'No orders in this rack.') : null,
         orders.length === 0 ? null : orderList(orders, true, false),
         prunes.length === 0 ? null : pruneList(prunes, true, false),
         ecoOrderList(clears, plants, true, false));
@@ -548,7 +548,7 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
     state.consentWork = work;
     byId('consent-title').textContent = label('MultiAdvanceYear');
     byId('consent-text').textContent = work ? 'The Work Plan has unexecuted work. Advancing the year needs your explicit choice; cancelling ' +
-      'removes ALL pending and approved orders in ' + (isMultiLaneStand() ? 'ALL racks' : 'BOTH areas') + ' and executes nothing.' : 'The Work Plan has no unexecuted work. Advancing the year executes nothing.';
+      'removes ALL pending and approved orders in ' + (allAreas().length === 2 ? 'BOTH racks' : 'ALL racks') + ' and executes nothing.' : 'The Work Plan has no unexecuted work. Advancing the year executes nothing.';
     byId('consent-areas').replaceChildren(...(work ? allAreas().map((area) => {
       const pending = ordersIn(view.pending, area.areaId).map((order) => order.treeId)
         .concat(ordersIn(pendingPrunes(), area.areaId).map((order) => order.treeId + ' (Prune)'))

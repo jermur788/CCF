@@ -1,6 +1,6 @@
 // S0c provenance: panels/fell-draft.js [L4] — section(s) 13 from multi.js
 import { addAvailability, announce, applyPayload, call, currentFence, lockCommands, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
-import { el, fixed, label, listIds, plural } from '../dom.js';
+import { el, fixed, label, listIds, plural, setIconLabel } from '../dom.js';
 import { DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, referenceIn, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
   // ---- Competition and Fell draft -------------------------------------------------------------------------------------
 
@@ -124,9 +124,9 @@ import { DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId,
     const availability = addAvailability();
     byId('draft-count').textContent = state.batch ? 'Adding — please wait' : plural(count, 'selected', 'selected') + ' · draft only';
     const notice = state.draftNotice && state.draftNotice.areaId === areaId ? state.draftNotice.text : '';
-    byId('add-button').textContent = state.batch
+    setIconLabel(byId('add-button'), 'ccf-action-fell', state.batch
       ? 'Adding ' + Math.min(state.batch.confirmed.length + 1, state.batch.ids.length) + ' of ' + state.batch.ids.length + '…'
-      : count > 0 ? 'Add selected ' + count + ' to Fell plan' : 'Add selected to Fell plan';
+      : count > 0 ? 'Add selected ' + count + ' to Fell plan' : 'Add selected to Fell plan');
     byId('add-caption').textContent = notice || (availability.ok || count === 0 && !state.view.approved && !state.lock
       ? 'Queues proposals only. Approve and Execute are separate.' : availability.why);
     renderReasonPicker();

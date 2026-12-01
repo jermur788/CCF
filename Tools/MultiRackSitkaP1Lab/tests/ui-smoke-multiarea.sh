@@ -1570,6 +1570,13 @@ await entryModule.evaluate();
 
 const byId = (id) => document.getElementById(id);
 const click = (element, init) => element.dispatchEvent(new FakeEvent('click', init));
+// CCF-2D-CROWNUI-20261130: every rack of a 2+ rack woodland is drawn in one shared world-metre frame, each rack's layer
+// translated by its own offset; a rack-local (u, v) point is therefore at (u + offX, v + offY) in map units.
+const mapPoint = (areaId, u, v) => {
+  const group = byId('crowns').querySelector('[data-lane-crowns="' + areaId + '"]');
+  const m = group ? /translate\(([-\d.]+) ([-\d.]+)\)/.exec(group.getAttribute('transform')) : null;
+  return { clientX: u + (m ? Number(m[1]) : 0), clientY: v + (m ? Number(m[2]) : 0) };
+};
 const alertText = () => byId('alert').textContent;
 const rowIds = () => byId('tree-rows').querySelectorAll('th').map((th) => th.textContent);
 const pendingIds = () => byId('pending-areas').querySelectorAll('.mono').map((node) => node.textContent);
@@ -1593,7 +1600,7 @@ check(byId('area-switch').querySelectorAll('[data-area]').length === 2 && byId('
   'two area buttons; Area A is shown first');
 // /multi runs Stage 4 (1/1/1) by default (owner decision 2026-11-23, spec multi-stage4-ui-catchup-v1): growth and crowns
 // use the connected woodland, so the page states that instead of the model 0 "edge neighbours excluded" statement.
-check(['NOT A SURVEYED IRISH FOREST', 'AREAS NOT ASSESSED COMPARABLE', 'SITE UNKNOWN', 'CONNECTED WOODLAND', 'NO TREATMENT TRANSFER']
+check(['NOT A SURVEYED IRISH FOREST', 'RACKS NOT ASSESSED COMPARABLE', 'SITE UNKNOWN', 'CONNECTED WOODLAND', 'NO TREATMENT TRANSFER']
   .every((phrase) => byId('disclosure').textContent.includes(phrase)) && byId('flags').textContent.includes('Site UNKNOWN') &&
   byId('flags').textContent.includes('Connected woodland') && byId('flags').textContent.includes('No treatment transfer') &&
   !byId('disclosure').textContent.includes('EDGE NEIGHBOURS EXCLUDED') &&
@@ -1730,7 +1737,7 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
     [document.activeElement && document.activeElement.id, pane.scrollTop]);
   const midCell = v.stage4.areas.find((a) => a.areaId === 'MA-A').ground[Math.floor(v.stage4.areas.find((a) => a.areaId === 'MA-A').ground.length / 2)];
   mark = requests.length;
-  click(byId('map'), { clientX: midCell.centreU, clientY: midCell.centreV });
+  click(byId('map'), mapPoint('MA-A', midCell.centreU, midCell.centreV));
   await waitR2(() => requests.slice(mark).some((r) => r.path === 'api/multi/cell') && byId('cell-heading').textContent.includes('cell (' + midCell.column + ', ' + midCell.row + ')'),
     'POST api/multi/cell to render cell detail');
   checkR2(byId('cell-summary').textContent.includes('Simulated light') && byId('cell-cohorts').textContent.includes('Natural regeneration cohorts'),
@@ -1929,11 +1936,11 @@ check(rowIds().every((id) => id.startsWith('MA-B-')) && byId('inspector-body').h
 const bScene = (await send('GET', 'api/multi/view')).json.scenes['MA-B'];
 const bItem = bScene.find((item) => item.treeId === areaOf(start, 'MA-B').trees[20].treeId);
 let mark = requests.length;
-click(byId('crowns').querySelector('[data-tree-id="' + bItem.treeId + '"]').childNodes[0], { clientX: bItem.u, clientY: bItem.v });
+click(byId('crowns').querySelector('[data-tree-id="' + bItem.treeId + '"]').childNodes[0], mapPoint('MA-B', bItem.u, bItem.v));
 await until(() => !byId('inspector-body').hidden && byId('insp-id').textContent.startsWith('MA-B-'), 'a B tree selected by map click');
 const hit = requests.slice(mark).find((r) => r.path === 'api/multi/hit');
 const bTree = byId('insp-id').textContent;
-check(hit && hit.body.areaId === 'MA-B' && hit.body.u === bItem.u && hit.body.v === bItem.v && byId('insp-area').textContent.includes('Area B'),
+check(hit && hit.body.areaId === 'MA-B' && Math.abs(hit.body.u - bItem.u) < 1e-9 && Math.abs(hit.body.v - bItem.v) < 1e-9 && byId('insp-area').textContent.includes('Rack 2'),
   'the map click was hit-tested by the server in Area B and selected ' + bTree);
 await until(() => competitorButtons().length > 0, 'competitors of the B tree');
 check(byId('competition-content').querySelectorAll('[data-draft]').every((i) => i.getAttribute('data-draft').startsWith('MA-B-')), 'the B competitors are reported for Area B');
@@ -1959,7 +1966,7 @@ check(byId('reason-preview').textContent === 'Recorded reason for each tree adde
   'reason preview matches the exact Crop Tree release reason text', byId('reason-preview').textContent);
 byId('add-form').dispatchEvent(new FakeEvent('submit'));
 await until(() => pendingIds().includes(competitorId), 'the A order in the combined plan');
-check(byId('pending-total').textContent === '2 pending Fell · not felled (Area A 1 · Area B 1)', 'one Work Plan lists both area sections and the counts',
+check(byId('pending-total').textContent === '2 pending Fell · not felled (Rack 1: 1 · Rack 2: 1)', 'one Work Plan lists both area sections and the counts',
   byId('pending-total').textContent);
 server = await serverView();
 check(server.pending.map((o) => o.areaId + ':' + o.treeId).join() === 'MA-B:' + bTree + ',MA-A:' + competitorId &&
@@ -1973,7 +1980,7 @@ server = await serverView();
 check(server.areas.map((a) => a.stand.livingCount).join() === '171,73' && server.events.length === 0, 'Approve felled nothing');
 click(byId('execute'));
 await until(() => byId('execute-dialog').open, 'the Execute confirmation');
-check(byId('execute-text').textContent === 'Fells exactly 2 named trees across 2 areas in Year 0, or refuses all.' &&
+check(byId('execute-text').textContent === 'Fells exactly 2 named trees across 2 racks in Year 0, or refuses all.' &&
   byId('execute-areas').textContent.includes(competitorId) && byId('execute-areas').textContent.includes(bTree),
   'the confirmation names both areas\' trees and the exact count', byId('execute-text').textContent);
 check(document.activeElement === byId('execute-back'), 'focus starts on Back, so a repeated key never confirms');
@@ -2003,7 +2010,7 @@ check(!living(server, 'MA-A', competitorId) && !living(server, 'MA-B', bTree) &&
 click(byId('advance'));
 await until(() => byId('year-latest').textContent.includes('Latest year 0 → 1'), 'the Year+1 results');
 server = await serverView();
-check(server.source.ecologicalYear === 1 && byId('year-latest').textContent.includes('Area A') && byId('year-latest').textContent.includes('Area B') &&
+check(server.source.ecologicalYear === 1 && byId('year-latest').textContent.includes('Rack 1') && byId('year-latest').textContent.includes('Rack 2') &&
   byId('year-latest').textContent.includes('170 →') && byId('year-latest').textContent.includes('72 →'), 'Year+1 shows each area\'s own result');
 
 // Fail closed: an Add whose answer is lost locks every command until a re-read.
@@ -2096,7 +2103,7 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   checkP2(!byId('plant-panel').hidden && byId('tree-panel').hidden &&
     document.activeElement === byId('mode-plant') && byId('pane-tree').scrollTop === 0,
     'Plant mode swaps drawer, keeps focus on mode-plant and does not scroll', [document.activeElement && document.activeElement.id, byId('pane-tree').scrollTop]);
-  click(byId('map'), { clientX: pt1.u, clientY: pt1.v });
+  click(byId('map'), mapPoint('MA-A', pt1.u, pt1.v));
   byId('plant-opt-shelter').checked = true;
   byId('plant-opt-shelter').dispatchEvent(new FakeEvent('change'));
   byId('plant-opt-spot').checked = true;
@@ -2118,7 +2125,7 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   checkP2(!byId('spot-panel').hidden && byId('tree-panel').hidden &&
     document.activeElement === byId('mode-spot') && byId('pane-tree').scrollTop === 0,
     'Spot Clear mode swaps drawer, keeps focus on mode-spot and does not scroll');
-  click(byId('map'), { clientX: pt1.u, clientY: pt1.v });
+  click(byId('map'), mapPoint('MA-A', pt1.u, pt1.v));
   const spotPreview = byId('draft-spot-preview');
   const spotPreviewRing = spotPreview && spotPreview.querySelector('[data-draft-spot-ring]');
   checkP2(Boolean(spotPreview) && Boolean(spotPreviewRing) && spotPreviewRing.getAttribute('r') === '0.564' &&
@@ -2133,7 +2140,7 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   // Sequential fence-chained Plant -> Shelter -> SpotClear hitting step-3 409 Phase2DuplicateOrder:
   // stops immediately, discloses both earlier queued orders with one-click remove buttons, and zero ecology mutates.
   click(byId('mode-plant'));
-  click(byId('map'), { clientX: pt1.u, clientY: pt1.v });
+  click(byId('map'), mapPoint('MA-A', pt1.u, pt1.v));
   byId('plant-species').value = 'sessile-oak';
   byId('plant-opt-shelter').checked = true;
   byId('plant-opt-spot').checked = true;
@@ -2156,7 +2163,7 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
 
   // Full mixed Pass 2 workflow: Inspect Cell ClearUndergrowth + Plant (Oak) + Shelter + SpotClear -> Approve -> Execute -> live SVG DOM.
   click(byId('mode-cell'));
-  click(byId('map'), { clientX: pt1.u, clientY: pt1.v });
+  click(byId('map'), mapPoint('MA-A', pt1.u, pt1.v));
   await waitP2(() => !byId('cell-actions').hidden &&
     byId('cell-heading').textContent.includes('cell (' + pt1.cell.column + ', ' + pt1.cell.row + ')') &&
     !byId('cell-clear-add').hidden && !byId('cell-clear-add').disabled, 'Inspect Cell ClearUndergrowth button');
@@ -2164,7 +2171,7 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   await waitP2(() => byId('clear-cells').querySelectorAll('[data-clear-cell]').length === 1 && !byId('cell-clear-remove').hidden,
     'ClearUndergrowth queued from Inspect Cell');
   click(byId('mode-plant'));
-  click(byId('map'), { clientX: pt1.u, clientY: pt1.v });
+  click(byId('map'), mapPoint('MA-A', pt1.u, pt1.v));
   byId('plant-species').value = 'sessile-oak';
   byId('plant-opt-shelter').checked = true;
   byId('plant-opt-spot').checked = true;
@@ -2208,7 +2215,7 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
 
   // Unsheltered Beech PJ sapling -> Select Tree PJ click -> Queue 8-year Shelter -> Remove pending shelter -> Escape preserves Fell draft.
   click(byId('mode-plant'));
-  click(byId('map'), { clientX: pt2.u, clientY: pt2.v });
+  click(byId('map'), mapPoint('MA-A', pt2.u, pt2.v));
   byId('plant-species').value = 'beech';
   byId('plant-opt-shelter').checked = false;
   byId('plant-opt-spot').checked = false;

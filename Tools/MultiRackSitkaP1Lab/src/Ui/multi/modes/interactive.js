@@ -59,7 +59,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
     }
     const msgs = {
       tree: 'Select Tree mode active: clicking a crown or planted sapling inspects it. Draft Fell ticks preserved.',
-      cell: 'Inspect Cell mode active: click any 2.5 m cell inside the area to inspect or queue ClearUndergrowth. Draft Fell ticks preserved; press Escape to return.',
+      cell: 'Inspect Cell mode active: click any 2.5 m cell inside the rack to inspect or queue ClearUndergrowth. Draft Fell ticks preserved; press Escape to return.',
       plant: 'Plant mode active (snap OFF): click any point on the map for a provisional Draft preview, then Queue to Work Plan. Draft Fell ticks preserved; press Escape to return.',
       spot: 'Spot Clear mode active (snap OFF): click any point on the map for a provisional seedling-free 0.564 m preview, then Queue Spot Clear. Draft Fell ticks preserved; press Escape to return.',
     };
@@ -237,7 +237,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
     byId('cell-facts').replaceChildren(
       pair('Modelled light index', fixed(c.lightIndex, 4) + ' (0–1)'),
       pair('Overhead cover fraction', fixed(c.geometricCoveredFraction, 4)),
-      pair('Clipped cell area', fixed(c.clippedAreaM2, 2) + ' m²'),
+      pair('Clipped cell size', fixed(c.clippedAreaM2, 2) + ' m²'),
       pair('Cell centre', 'X ' + fixed(c.centreXM, 2) + ' m east, Z ' + fixed(c.centreZM, 2) + ' m north'),
       pair('Cross-border trees', String(c.crossBorderTrees)),
       pair('Polygon vertices', String((c.polygon || []).length)));
@@ -399,6 +399,10 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
     const planLocked = Boolean(state.view && state.view.approved);
     const addBtn = byId('pj-shelter-add');
     const remBtn = byId('pj-shelter-remove');
+    // Expired Shelter is a labelled map state, never a queueable action (repair cycle 1, F6): shown whenever this sapling's
+    // recorded shelter is no longer effective, whatever else the shelter box offers.
+    const expiredState = byId('pj-shelter-expired');
+    if (expiredState) expiredState.hidden = !(shelter && !shelter.isEffective);
     if (hasActiveShelter) {
       byId('pj-shelter-state').textContent = 'Active · ' + shelter.shelterId;
       byId('pj-shelter-detail').textContent = 'Active 8-year shelter protecting ' + j.juvenileId + ' (installed year ' + shelter.installedYear + ', expires year ' + shelter.expiryYear + ').';

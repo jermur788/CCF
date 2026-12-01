@@ -1,5 +1,5 @@
 // S0c provenance: dom.js [L1] — section(s) 1 from multi.js
-import { EXPLANATIONS, SVG_NS, byId, state } from './store.js';
+import { EXPLANATIONS, SVG_NS, byId, rackText, state } from './store.js';
   // ---- small DOM helpers ----------------------------------------------------------------------------------------------
 
   export function setAttributes(node, attributes) {
@@ -31,12 +31,32 @@ import { EXPLANATIONS, SVG_NS, byId, state } from './store.js';
     return box;
   }
 
+  // Sheet v2 action icon at the start of an action control (repair cycle 1, F6). The icon is decorative (aria-hidden): the
+  // visible text stays the control's accessible name, and textContent is unchanged.
+  export function actionIcon(id) {
+    const icon = useIcon(id, 18);
+    icon.setAttribute('class', 'btn-icon');
+    icon.setAttribute('data-btn-icon', id);
+    return icon;
+  }
+
+  // Set an action control's label while keeping its icon: [icon][text]. Only the text node changes when the icon is already there.
+  export function setIconLabel(button, id, text) {
+    const kids = button.childNodes;
+    if (kids.length === 2 && kids[0].nodeType === 1 && kids[0].getAttribute('data-btn-icon') === id && kids[1].nodeType === 1) {
+      if (kids[1].textContent !== text) kids[1].textContent = text;
+      return;
+    }
+    button.replaceChildren(actionIcon(id), el('span', { class: 'btn-label' }, text));
+  }
+
   export function pair(term, value, className) {
     return el('div', className ? { class: className } : null, el('dt', null, term), el('dd', null, value));
   }
 
+  // Fixed page text from Core, shown in the page's rack wording (see rackText in store.js).
   export function label(name) {
-    return state.labels && typeof state.labels[name] === 'string' ? state.labels[name] : '';
+    return state.labels && typeof state.labels[name] === 'string' ? rackText(state.labels[name]) : '';
   }
 
   export function fill(template, values) {

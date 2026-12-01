@@ -1,14 +1,16 @@
 // S0c provenance: map/renderer-svg.js [L3] — section(s) 8, 9, 11 from multi.js
 import { announce } from '../api.js';
 import { el, fixed, label, n3, plural, setAttributes, svg } from '../dom.js';
-import { SAPLING_SYMBOL, SLATE, SPECIES_SYMBOL, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, groundCell, hooks, isMultiLaneStand, itemOf, lightPaint, opacityText, pendingPlantings, pruneStatusOf, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, visibleLaneIds } from '../store.js';
+import { SAPLING_SYMBOL, SLATE, SPECIES_SYMBOL, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, groundCell, hooks, itemOf, lightPaint, opacityText, pendingPlantings, pruneStatusOf, rackName, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, visibleLaneIds } from '../store.js';
 import { MAP_RENDERER_METHODS } from './contract.js';
   // ---- the map: 1 SVG user unit = 1 metre; U east, V south ------------------------------------------------------------
 
   let lastMultiFrame = null;
 
+  // Every woodland with two or more racks uses the same focused-rack-plus-neighbours frame; a one-rack woodland is the
+  // focused rack on its own.
   function visibleAreasNow() {
-    if (!state.view || !isMultiLaneStand()) return null;
+    if (!state.view || allAreas().length < 2) return null;
     const ids = visibleLaneIds(allAreas(), state.areaId, state.singleLaneMode, window.innerWidth);
     const list = ids.map((id) => areaView(id)).filter(Boolean);
     return list.length > 0 ? list : null;
@@ -23,13 +25,25 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     return { minX, maxX, minZ, maxZ, w: Math.max(1, maxX - minX), h: Math.max(1, maxZ - minZ) };
   }
 
+  function pointInPolygon(x, z, polygon) {
+    let inside = false;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      const a = polygon[i], b = polygon[j];
+      if ((a.zm > z) !== (b.zm > z) && x < (b.xm - a.xm) * (z - a.zm) / (b.zm - a.zm) + a.xm) inside = !inside;
+    }
+    return inside;
+  }
+
   export function resolveMapPoint(svgX, svgY) {
     if (!lastMultiFrame) {
       return { area: currentArea(), u: svgX, v: svgY };
     }
     const worldX = svgX;
     const worldZ = lastMultiFrame.maxZ - svgY;
-    const hit = lastMultiFrame.entries.find((e) =>
+    // The rack whose real polygon holds the point wins (repair cycle 1, F2): irregular racks have overlapping bounding boxes, so
+    // a bounding-box test alone could send a click on the right-hand rack to its neighbour. The box test stays as the fallback.
+    const hit = lastMultiFrame.entries.find((e) => pointInPolygon(worldX, worldZ, e.area.polygon || [])) ||
+      lastMultiFrame.entries.find((e) =>
       worldX >= e.minX - 1e-6 && worldX <= e.maxX + 1e-6 && worldZ >= e.minZ - 1e-6 && worldZ <= e.maxZ + 1e-6)
       || lastMultiFrame.entries.find((e) => e.area.areaId === state.areaId)
       || lastMultiFrame.entries[0];
@@ -46,6 +60,19 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     return { x: -3.4, y: -2.2, w: side + 6.0, h: side + 5.4 };
   }
 
+  // The right-hand strip of the map pane that the rack content must never sit under (repair cycle 1, F2): the mini-map in the
+  // bottom-right corner, and, while the full legend is open, the legend column above it. Returned as the space to keep free
+  // on the right ("beside") or along the bottom ("above"); null when nothing is shown there.
+  function rightStrip(pane, W, H) {
+    const mm = byId('woodland-minimap');
+    if (!mm || mm.hidden || !Number.isFinite(mm.offsetLeft) || !(mm.offsetWidth > 0)) return null;
+    const legend = state.legendExpanded ? byId('legend-panel') : null;
+    const legendLeft = legend && !legend.hidden && Number.isFinite(legend.offsetLeft) && legend.offsetWidth > 0 ? legend.offsetLeft : W;
+    const left = Math.min(mm.offsetLeft, legendLeft);
+    // With the legend open the strip runs the full height, so only "beside" applies.
+    return { right: W - left + 10, bottom: legendLeft < W ? H : H - mm.offsetTop + 10 };
+  }
+
   function mapFrame(area) {
     const full = fullBox(area);
     const pane = byId('map-pane');
@@ -54,11 +81,20 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const H = Math.max(pane.clientHeight, 1);
     const dockRight = dock.offsetLeft + dock.offsetWidth + 10;
     const dockBottom = dock.offsetTop + dock.offsetHeight + 10;
-    const besideScale = Math.min((W - dockRight) / full.w, H / full.h);
-    const belowScale = Math.min(W / full.w, (H - dockBottom) / full.h);
-    const beside = besideScale >= belowScale;
-    return { full, W, H, fit: Math.max(beside ? besideScale : belowScale, 1e-3),
-      reserveLeft: beside ? dockRight : 0, reserveTop: beside ? 0 : dockBottom };
+    const strip = rightStrip(pane, W, H);
+    // Try the dock beside / below the racks and the mini-map strip beside / above them; keep the largest fit.
+    const options = [];
+    for (const dockBeside of [true, false]) {
+      for (const stripBeside of strip ? [true, false] : [true]) {
+        const left = dockBeside ? dockRight : 0, top = dockBeside ? 0 : dockBottom;
+        const right = strip && stripBeside ? strip.right : 0, bottom = strip && !stripBeside ? strip.bottom : 0;
+        const fit = Math.min((W - left - right) / full.w, (H - top - bottom) / full.h);
+        options.push({ fit, left, top, right, bottom });
+      }
+    }
+    const best = options.reduce((a, b) => (b.fit > a.fit ? b : a));
+    return { full, W, H, fit: Math.max(best.fit, 1e-3),
+      reserveLeft: best.left, reserveTop: best.top, reserveRight: best.right, reserveBottom: best.bottom };
   }
 
   function viewAxis(centre, usable, reserve, start, length) {
@@ -69,66 +105,76 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     return { pos, back: pos > lo + 1e-6, forward: pos < hi - 1e-6 };
   }
 
+  // Repair cycle 2 (R2): the map viewport IS the free rectangle that mapFrame leaves beside the dock, the mini-map and the open
+  // legend. The SVG (and the rank-button layer) is sized to that rectangle by applyViewport, so at Fit, at any zoom and after
+  // any pan the map never paints under those overlays; anything outside the rectangle is clipped by the SVG viewport and is
+  // brought into view with the pan controls (the pan limits still reach every edge of the racks shown).
   export function viewBox(area) {
     const frame = mapFrame(area);
     const full = frame.full;
     const scale = frame.fit * state.zoom;
-    const w = frame.W / scale, h = frame.H / scale;
-    const rl = frame.reserveLeft / scale, rt = frame.reserveTop / scale;
-    const uw = w - rl, uh = h - rt;
+    const inset = { left: frame.reserveLeft, top: frame.reserveTop, right: frame.reserveRight, bottom: frame.reserveBottom };
+    const pxW = Math.max(1, frame.W - inset.left - inset.right), pxH = Math.max(1, frame.H - inset.top - inset.bottom);
+    const w = pxW / scale, h = pxH / scale;
     const centre = state.centre || { u: full.x + full.w / 2, v: full.y + full.h / 2 };
-    const ax = viewAxis(centre.u, uw, rl, full.x, full.w);
-    const ay = viewAxis(centre.v, uh, rt, full.y, full.h);
-    return { x: ax.pos, y: ay.pos, w, h, scale, uw, uh, rl, rt,
+    const ax = viewAxis(centre.u, w, 0, full.x, full.w);
+    const ay = viewAxis(centre.v, h, 0, full.y, full.h);
+    return { x: ax.pos, y: ay.pos, w, h, scale, uw: w, uh: h, rl: 0, rt: 0, inset, pxW, pxH,
       west: ax.back, east: ax.forward, north: ay.back, south: ay.forward };
   }
 
   export function usableCentre(box) { return { u: box.x + box.rl + box.uw / 2, v: box.y + box.rt + box.uh / 2 }; }
 
-  const FOCUS_SCALE = 2;
-  const FOCUS_GAP_PX = 0;
-  const FOCUS_TOUCH = .8;
-  function spreadFocus(areaId, report, mpp, box) {
-    const ids = [report.targetTreeId, ...report.topFive.map((n) => n.treeId)];
-    const base = ids.map((id) => itemOf(areaId, id)).filter(Boolean);
-    if (!base.length || base[0].treeId !== report.targetTreeId) return new Map();
-    const lo = { u: box.x + box.rl + 34 * mpp, v: box.y + box.rt + 34 * mpp };
-    const hi = { u: box.x + box.w - 34 * mpp, v: box.y + box.h - 48 * mpp };
-    const nodes = base.map((item) => ({ ...item, radiusM: item.radiusM * FOCUS_SCALE }));
-    const within = (x, a, b) => (a > b ? (a + b) / 2 : Math.min(Math.max(x, a), b));
-    for (let round = 0; round < 8; round++) {
-      separate(nodes, FOCUS_GAP_PX * mpp);
-      let held = false;
-      for (const n of nodes.slice(1)) {
-        const u = within(n.u, lo.u + n.radiusM, hi.u - n.radiusM), v = within(n.v, lo.v + n.radiusM, hi.v - n.radiusM);
-        if (u !== n.u || v !== n.v) { n.u = u; n.v = v; held = true; }
-      }
-      if (!held) break;
+  // Places the map SVG and the rank-button layer on the viewport rectangle of the box (pane pixels). The DOM stand-in used by
+  // the smoke tests has no style or layout, so nothing is changed there.
+  function applyViewport(box) {
+    const { left, top } = box.inset;
+    if (![left, top, box.pxW, box.pxH].every(Number.isFinite)) return;
+    for (const id of ['map', 'rank-layer']) {
+      const node = byId(id);
+      if (!node || !node.style) continue;
+      node.style.left = n3(left) + 'px';
+      node.style.top = n3(top) + 'px';
+      node.style.width = n3(box.pxW) + 'px';
+      node.style.height = n3(box.pxH) + 'px';
+      node.style.right = 'auto';
+      node.style.bottom = 'auto';
     }
-    return new Map(nodes.map((node) => [node.treeId, node]));
   }
 
-  function separate(nodes, pad) {
-    const anchor = nodes[0];
-    for (let pass = 0; pass < 80; pass++) {
-      let moved = false;
-      for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
-        const a = nodes[i], b = nodes[j];
-        let dx = b.u - a.u, dy = b.v - a.v, d = Math.hypot(dx, dy);
-        if (d < 1e-6) { dx = Math.cos(j * 2.399); dy = Math.sin(j * 2.399); d = 0; } else { dx /= d; dy /= d; }
-        const need = (a.radiusM + b.radiusM) * FOCUS_TOUCH + pad - d;
-        if (need <= 0) continue;
-        moved = true;
-        const shareA = a === anchor ? 0 : b === anchor ? 1 : .5;
-        a.u -= dx * need * shareA; a.v -= dy * need * shareA;
-        b.u += dx * need * (1 - shareA); b.v += dy * need * (1 - shareA);
-      }
-      if (!moved) break;
-    }
-    return nodes;
+  // Competition focus never scales or moves a crown (repair cycle 1, F7): the selected tree and its five competitors are
+  // drawn at their engine centre and radius like every other crown; the competition readout lives in the panel, and the
+  // map only highlights the six crowns (the others are dimmed) and adds rank buttons beside them.
+  function focusItems(items, report) {
+    return [report.targetTreeId, ...report.topFive.map((n) => n.treeId)].map((id) => items.get(id)).filter(Boolean);
   }
 
   const crownCache = new Map();
+  // Crown layer bookkeeping (repair cycle 1, F1): the per-rack crown groups are kept between renders and only re-filled
+  // when their crowns actually change, so camera-only steps (pan, zoom) leave every crown node attached.
+  const crownLaneGroups = new Map();
+  export const crownLayerStats = { fills: 0, cameraSteps: 0 };
+  function sameChildren(host, nodes) {
+    const kids = host.childNodes;
+    if (kids.length !== nodes.length) return false;
+    for (let i = 0; i < nodes.length; i++) if (kids[i] !== nodes[i]) return false;
+    return true;
+  }
+  // Everything other than the camera that the crown layer and its marks depend on. A camera step reuses the last scene only
+  // when every one of these is the very same value (same objects from the last read).
+  let lastSceneFrame = null;
+  function cameraSignature(visAreas) {
+    return [state.view, state.scenes, state.ecology, state.stage4, state.standOverview, state.areaId, state.mapMode, state.lens,
+      state.overlay, state.lock, currentReport(), selectedId(), referenceIn(state.areaId), draftOf(state.areaId).join(','),
+      visAreas.map((a) => a.areaId).join(','), deadwoodLifecycle()];
+  }
+  function sameSignature(a, b) { return a.length === b.length && a.every((value, i) => value === b[i]); }
+  function fillIfChanged(host, nodes) {
+    if (sameChildren(host, nodes)) return false;
+    host.replaceChildren(...nodes);
+    crownLayerStats.fills += 1;
+    return true;
+  }
 
   function canopyHash(a, b, salt) {
     let h = Math.imul(a ^ 0x9e3779b1, 0x85ebca77) ^ Math.imul(b ^ salt, 0xc2b2ae3d);
@@ -153,8 +199,126 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     return lerp(lerp(at(ix, iy), at(ix + 1, iy), tx), lerp(at(ix, iy + 1), at(ix + 1, iy + 1), tx), ty);
   }
 
+  // ---- art: crown sprites and Sheet v2 icons (CCF-2D-CROWNUI-20261130) --------------------------------------------------
+  // The PNGs are embedded in the server and served on explicit routes under multi/art/. The page policy allows images only
+  // from data: URLs, so each PNG is fetched once and turned into a data: URL. Every picture lives inside one <symbol>, so
+  // the map, the legend and the Work Plan all <use> the same symbol: one identity per verb. Until a picture arrives (or if
+  // it never does) the symbol keeps its hand-drawn vector fallback.
+  export const CROWN_VARIANTS = 3;
+  const CROWN_SPECIES = Object.keys(SPECIES_SYMBOL);
+  // [symbol id, art file, viewBox used when the page creates the symbol, image box inside that viewBox]
+  const ICON_ART = [
+    ['ccf-action-fell', 'icons/action-fell.png', '0 0 32 32', [0, 0, 32, 32]],
+    ['ccf-action-prune', 'icons/action-prune.png', '0 0 32 32', [0, 0, 32, 32]],
+    ['ccf-action-clear', 'icons/action-clear.png', '0 0 32 32', [0, 0, 32, 32]],
+    ['ccf-action-plant', 'icons/action-plant.png', '0 0 32 32', [0, 0, 32, 32]],
+    ['ccf-action-shelter', 'icons/action-shelter.png', '0 0 32 32', [0, 0, 32, 32]],
+    ['ccf-action-shelter-expired', 'icons/action-shelter-expired.png', '0 0 32 32', [0, 0, 32, 32]],
+    ['ccf-action-spot', 'icons/action-spot.png', '0 0 32 32', [0, 0, 32, 32]],
+    ['ccf-shelter-active', 'icons/shelter-active.png', '-28 -28 56 56', [-28, -28, 56, 56]],
+    ['ccf-shelter-expired', 'icons/shelter-expired.png', '-28 -28 56 56', [-28, -28, 56, 56]],
+    ['ccf-natural-seedlings', 'icons/regen-cohort.png', '-24 -24 48 48', [-24, -24, 48, 48]],
+    ['ccf-young-tree', 'icons/young-tree.png', '-24 -24 48 48', [-24, -24, 48, 48]],
+    ['ccf-browse', 'icons/browse.png', '-24 -24 48 48', [-24, -24, 48, 48]],
+    ['ccf-undergrowth', 'icons/undergrowth.png', '-24 -24 48 48', [-24, -24, 48, 48]],
+    ['ccf-spot-patch', 'icons/spot-patch.png', '-24 -24 48 48', [-24, -24, 48, 48]],
+    ['ccf-selected-tree', 'icons/selected-tree.png', '-24 -24 48 48', [-24, -24, 48, 48]],
+    ['ccf-crop-tree', 'icons/crop-tree.png', '-24 -24 48 48', [-24, -24, 48, 48]],
+    ['ccf-deadwood', 'icons/deadwood.png', '-24 -24 48 48', [-24, -24, 48, 48]],
+  ];
+  export const artStatus = { requested: 0, ready: 0, failed: 0, files: {} };
+
+  export function crownSymbolId(speciesId, variant) { return 'ccf-crown-' + speciesId + '-' + variant; }
+  // Stable per tree id: the same tree always gets the same picture, across re-render and reload.
+  export function crownVariant(treeId) { return 1 + (canopyHash(canopySeed(treeId), 37, 5) % CROWN_VARIANTS); }
+
+  function ensureSymbol(defs, id, viewBox) {
+    let symbol = document.getElementById(id);
+    if (!symbol) {
+      symbol = svg('symbol', { id, viewBox });
+      defs.append(symbol);
+    }
+    return symbol;
+  }
+
+  function dataUrlOf(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error || new Error('read failed'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function loadArtInto(symbol, file, box) {
+    artStatus.requested += 1;
+    symbol.setAttribute('data-art', file);
+    symbol.setAttribute('data-art-state', 'loading');
+    try {
+      const response = await fetch('multi/art/' + file, { credentials: 'same-origin' });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const url = await dataUrlOf(await response.blob());
+      if (!url.startsWith('data:image/png')) throw new Error('not a PNG');
+      symbol.replaceChildren(svg('image', { href: url, x: box[0], y: box[1], width: box[2], height: box[3],
+        preserveAspectRatio: 'xMidYMid meet' }));
+      symbol.setAttribute('data-art-state', 'ready');
+      artStatus.ready += 1;
+      artStatus.files[file] = 'ready';
+      if (symbol.id === 'ccf-young-tree') dressSaplings();
+      if (symbol.id === 'ccf-deadwood') dressSnag();
+    } catch (error) {
+      symbol.setAttribute('data-art-state', 'failed');
+      artStatus.failed += 1;
+      artStatus.files[file] = 'failed: ' + (error && error.message ? error.message : error);
+    }
+  }
+
+  // Planted saplings keep one symbol per species (#ccf-sapling-oak, ...). Once the Sheet v2 young-tree picture has arrived,
+  // each of them shows that picture with a small species-coloured dot, so the species is still readable on the map.
+  const SAPLING_DOT = { 'sitka-spruce': '#5ea878', 'sessile-oak': '#8ec24f', beech: '#b5a84e', 'scots-pine': '#c98a4b',
+    'downy-birch': '#e6e2d4', 'common-alder': '#4f7a86' };
+  function dressSaplings() {
+    for (const [speciesId, symbolId] of Object.entries(SAPLING_SYMBOL)) {
+      const symbol = byId(symbolId);
+      if (!symbol) continue;
+      symbol.replaceChildren(svg('use', { href: '#ccf-young-tree', x: -24, y: -24, width: 48, height: 48 }),
+        svg('circle', { cx: 16, cy: 16, r: 6.5, fill: SAPLING_DOT[speciesId] || '#9fb0c4', stroke: '#06111d', 'stroke-width': 2.2 }));
+      symbol.setAttribute('data-art-state', 'ready');
+    }
+  }
+
+  // Repair cycle 1 (F6): the actual standing snag on the map is the Sheet v2 deadwood / natural-dead picture, not the earlier
+  // schematic branch drawing; the hand-drawn snag stays only as the fallback if the picture never loads.
+  function dressSnag() {
+    const symbol = byId('ccf-standing-dead');
+    if (!symbol) return;
+    symbol.replaceChildren(svg('use', { href: '#ccf-deadwood', x: -100, y: -100, width: 200, height: 200 }));
+    symbol.setAttribute('data-art-state', 'ready');
+    symbol.setAttribute('data-art-source', 'ccf-deadwood');
+  }
+
+  function initArt(defs) {
+    if (byId('ccf-crown-sitka-spruce-1')) return;
+    for (const speciesId of CROWN_SPECIES) {
+      for (let n = 1; n <= CROWN_VARIANTS; n++) {
+        const symbol = ensureSymbol(defs, crownSymbolId(speciesId, n), '-100 -100 200 200');
+        symbol.replaceChildren(svg('use', { href: '#' + SPECIES_SYMBOL[speciesId], x: -100, y: -100, width: 200, height: 200 }));
+      }
+    }
+    for (const [id, , viewBox] of ICON_ART) ensureSymbol(defs, id, viewBox);
+    // The DOM stand-in used by the smoke tests has no FileReader: keep the vector fallbacks there.
+    if (typeof FileReader === 'undefined' || typeof fetch !== 'function') return;
+    for (const speciesId of CROWN_SPECIES) {
+      for (let n = 1; n <= CROWN_VARIANTS; n++) {
+        loadArtInto(byId(crownSymbolId(speciesId, n)), 'crowns/' + speciesId + '-' + n + '.png', [-100, -100, 200, 200]);
+      }
+    }
+    for (const [id, file, , box] of ICON_ART) loadArtInto(byId(id), file, box);
+  }
+
   function initFloorDefs() {
     const defs = byId('map').querySelector('defs');
+    initArt(defs);
     if (byId('slate-ground')) return;
     [12.8, 9.7].forEach((period, index) => {
       const tile = svg('pattern', { id: 'slate-' + index, patternUnits: 'userSpaceOnUse', width: period, height: period });
@@ -205,7 +369,10 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const turn = Math.round(canopyRandom(seed, 21) * 360);
     const dead = item.status === 'NaturalDead';
     if (dead && !standsAsSnag(life)) return [];
-    const symbolId = dead ? 'ccf-standing-dead' : (SPECIES_SYMBOL[sp] || 'ccf-sitka');
+    const variant = crownVariant(item.treeId);
+    // A standing snag keeps the #ccf-standing-dead identity, which shows the Sheet v2 deadwood / natural-dead picture once it
+    // has loaded (dressSnag); decay stages fade and grey it.
+    const symbolId = dead ? 'ccf-standing-dead' : SPECIES_SYMBOL[sp] ? crownSymbolId(sp, variant) : 'ccf-sitka';
     const diam = n3(2 * r);
     // Decay cue: a recorded snag fades and greys stage by stage (CSS dw-stage-0..4).
     const stage = dead && life ? deadwoodStageIndex(life) : -1;
@@ -222,12 +389,13 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         transform: 'rotate(' + turn + ' ' + n3(u) + ' ' + n3(v) + ')',
         'data-radius-m': n3(r),
         'data-species': sp,
+        'data-crown-variant': dead ? null : variant,
         'data-decay-stage': stage >= 0 ? life.stage : null,
       }),
     ];
   }
 
-  function renderMap() {
+  function renderMap(camera) {
     const area = currentArea();
     if (!area) return;
     const ws = byId('workspace');
@@ -237,16 +405,18 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     if (mapPane) mapPane.setAttribute('data-lens', state.lens);
     if (visAreas) {
       if (mapPane) mapPane.classList.add('multi-lane-exterior');
-      renderMultiLaneMap(area, visAreas);
+      renderMultiLaneMap(area, visAreas, camera === true);
       return;
     }
     lastMultiFrame = null;
+    lastSceneFrame = null;
     if (mapPane) mapPane.classList.remove('multi-lane-exterior');
     const laneBorders = byId('lane-borders');
     if (laneBorders) laneBorders.replaceChildren();
     const side = area.extent.sideM;
     const box = viewBox(area);
     const mpp = 1 / box.scale;
+    applyViewport(box);
     byId('map').setAttribute('viewBox', [box.x, box.y, box.w, box.h].map((n) => n.toFixed(4)).join(' '));
     setAttributes(byId('ground'), { x: 0, y: 0, width: side, height: side });
     const toU = (x) => x - area.extent.minXM;
@@ -254,6 +424,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const outline = area.polygon.map((p) => toU(p.xm) + ',' + toV(p.zm)).join(' ');
     byId('area-outline').setAttribute('points', outline);
     byId('area-clip-shape').setAttribute('points', outline);
+    byId('area-clip').replaceChildren(byId('area-clip-shape'));
     drawGrid(area, mpp, box.scale);
 
     const inTreeMode = state.mapMode === 'tree';
@@ -264,20 +435,12 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const crowns = [];
     const focusCrowns = [];
     const marks = [];
-    const ranks = [];
-    const spread = focusIds ? spreadFocus(area.areaId, report, mpp, box) : new Map();
-    const items = new Map(sceneOf(area.areaId).map((item) => [item.treeId, spread.get(item.treeId) || item]));
-    for (const [treeId, shown] of spread) {
-      const real = items.get(treeId) === shown ? itemOf(area.areaId, treeId) : null;
-      if (real && Math.hypot(shown.u - real.u, shown.v - real.v) > 2 * mpp) {
-        marks.push(svg('path', { class: 'spread-leader', d: 'M ' + n3(real.u) + ' ' + n3(real.v) + ' L ' + n3(shown.u) + ' ' + n3(shown.v) }),
-          svg('circle', { class: 'spread-origin', cx: n3(real.u), cy: n3(real.v), r: n3(2.5 * mpp) }));
-      }
-    }
-    for (const raw of sceneOf(area.areaId).slice().sort((a, b) => a.paintOrder - b.paintOrder)) {
-      const item = items.get(raw.treeId);
+    const rankWanted = [];
+    const pillWanted = [];
+    const items = new Map(sceneOf(area.areaId).map((item) => [item.treeId, item]));
+    for (const item of sceneOf(area.areaId).slice().sort((a, b) => a.paintOrder - b.paintOrder)) {
       const sp = speciesOf(item.treeId);
-      const focused = item !== raw;
+      const focused = Boolean(focusIds && focusIds.has(item.treeId));
       const dimmed = focusIds && !focused;
       const life = treeLife(area.areaId, item);
       const cacheKey = area.areaId + '|' + item.treeId;
@@ -294,39 +457,20 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       const className = 'tree s-' + item.status + (dimmed ? ' dimmed' : '');
       if (cached.node.getAttribute('class') !== className) cached.node.setAttribute('class', className);
       (focused ? focusCrowns : crowns).push(cached.node);
-      marks.push(...statusMarks(item, mpp, life), ...pruneMarks(area.areaId, item, mpp));
+      marks.push(...statusMarks(item, mpp, life, pillWanted), ...pruneMarks(area.areaId, item, mpp, pillWanted));
     }
     if (report) {
-      const taken = [];
-      const focus = [...spread.values()];
-      for (const f of focus) {
-        if (f.isCrop) taken.push(tileCentre(f, TILE.crop, mpp));
-        if (f.status === 'PendingFell' || f.status === 'ApprovedFell') taken.push(tileCentre(f, TILE.status, mpp));
-      }
-      const target = items.get(report.targetTreeId);
-      if (target) {
-        taken.push(tileCentre(target, TILE.reference, mpp));
-        for (const dx of [-30, -10, 10, 30]) taken.push([target.u + dx * mpp, target.v - target.radiusM - 22 * mpp]);
-      }
-      const free = (x, y) => taken.every(([tx, ty]) => Math.hypot(tx - x, ty - y) >= 34 * mpp) &&
-        focus.every((f) => Math.hypot(f.u - x, f.v - y) >= f.radiusM * .55);
       report.topFive.forEach((entry, rank) => {
         const item = items.get(entry.treeId);
         if (!item) return;
         const chosen = draft.has(entry.treeId);
-        const fits = (a) => { const [x, y] = tileCentre(item, a, mpp); return free(x, y) && (!chosen || free(x - 23 * mpp, y)); };
-        const angle = RANK_ANGLES.find(fits) ?? TILE.rank;
-        const [x, y] = tileCentre(item, angle, mpp);
-        taken.push([x, y]);
-        if (chosen) taken.push([x - 23 * mpp, y]);
         marks.push(underline(item, chosen ? 'ring-draft' : 'ring-competitor', mpp, 0));
-        ranks.push({ treeId: entry.treeId, rank: rank + 1, x, y, chosen });
+        rankWanted.push({ treeId: entry.treeId, rank: rank + 1, chosen, item, offX: 0, offY: 0 });
       });
     }
     crowns.push(...focusCrowns);
-    const host = byId('crowns');
-    const unchanged = host.childNodes.length === crowns.length && crowns.every((node, index) => host.childNodes[index] === node);
-    if (!unchanged) host.replaceChildren(...crowns);
+    crownLaneGroups.clear();
+    fillIfChanged(byId('crowns'), crowns);
 
     renderOverlayCells(area.areaId, mpp);
     renderClearCells(area.areaId);
@@ -335,11 +479,19 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     renderPlantedLayer(area.areaId, mpp);
     renderDraftPreview(area.areaId, mpp);
     renderGroundMark(area.areaId);
-    byId('marks').replaceChildren(...marks);
-    renderRankLayer(ranks, box);
-
     const chosen = inTreeMode && !currentJuvenile() && selectedId() ? items.get(selectedId()) : null;
     const lit = chosen && !state.lock ? (chosen.treeId === reference ? referenceMarks(chosen, mpp, true) : inspectMarks(chosen, mpp, true)) : [];
+    renderMapStatus(reference, draft.size);
+    const callouts = layoutCallouts(box, mpp, {
+      ranks: rankWanted,
+      pills: pillWanted.map((p) => ({ ...p, offX: 0, offY: 0 })),
+      focus: report ? focusItems(items, report).map((item) => ({ item, offX: 0, offY: 0 })) : [],
+      obstacles: [...axisLabelRects(box, 0, side, 0, side), ...paneOverlayRects(box),
+        ...(lit.length > 0 ? selectionRects(box, chosen, 0, 0, chosen.treeId === reference) : [])],
+    });
+    byId('marks').replaceChildren(...marks, callouts.group);
+    renderRankLayer(callouts.ranks, box);
+
     byId('selection').replaceChildren(...lit);
     const ringItem = inTreeMode && !currentJuvenile() && selectedId() && !state.lock ? itemOf(area.areaId, selectedId()) : null;
     byId('spacing-ring').replaceChildren(...spacingRingNodes(area.areaId, ringItem, mpp));
@@ -347,21 +499,21 @@ import { MAP_RENDERER_METHODS } from './contract.js';
 
     byId('map-desc').textContent = 'North-up map of ' + areaName(area.areaId) + ', ' + area.areaM2Exact + ' square metres. ' +
       'Ecological year ' + state.view.source.ecologicalYear + '. Living trees ' + area.stand.livingCount + '.';
-    byId('map-subtitle').textContent = areaName(area.areaId) + ' · ' + fixed(area.areaHa, 4) + ' ha';
-    byId('map-note').textContent = areaName(area.areaId) + ' · ' + (state.zoom === 1 ? 'Fit whole area' :
+    byId('map-subtitle').textContent = rackName(area.areaId) + ' focused · ' + fixed(area.areaHa, 4) + ' ha';
+    byId('map-note').textContent = areaName(area.areaId) + ' · ' + (state.zoom === 1 ? 'Fit whole rack' :
       fixed(state.zoom, 2) + '× Fit · view ' + fixed(box.uw, 1) + ' × ' + fixed(box.uh, 1) + ' m');
     byId('zoom-state').textContent = state.zoom === 1 ? 'Fit' : fixed(state.zoom, 2) + '×';
     renderScale(box.scale);
-    renderMapStatus(reference, draft.size);
   }
 
   // Phase 2A-2 multi-lane view (>=3 lanes): renders active lane + visible neighbours (2 at outer edges, 3 in interior,
   // or 1 when singleLaneMode is active) in a unified world-metre SVG frame with drawn/labelled lane borders and open
   // grassland outside the woodland perimeter (zero fabricated outside trees).
-  function renderMultiLaneMap(activeArea, visAreas) {
+  function renderMultiLaneMap(activeArea, visAreas, camera) {
     const b = multiLaneBounds(visAreas);
     const box = viewBox(activeArea);
     const mpp = 1 / box.scale;
+    applyViewport(box);
     byId('map').setAttribute('viewBox', [box.x, box.y, box.w, box.h].map((n) => n.toFixed(4)).join(' '));
 
     const entries = visAreas.map((a) => {
@@ -388,7 +540,12 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     ].join(' ');
     setAttributes(byId('ground'), { x: n3(b.minX), y: 0, width: n3(b.w), height: n3(b.h) });
     byId('area-outline').setAttribute('points', unionPts);
-    byId('area-clip-shape').setAttribute('points', unionPts);
+    // Ground and overlays are clipped to the real rack polygons (not their bounding box), so the open ground between
+    // irregular racks stays grassland: the first visible rack uses the existing clip polygon, the others are added beside it.
+    const rackPoints = entries.map((e) => e.area.polygon.map((p) => n3(p.xm) + ',' + n3(b.maxZ - p.zm)).join(' '));
+    const clipShape = byId('area-clip-shape');
+    clipShape.setAttribute('points', rackPoints[0] || unionPts);
+    byId('area-clip').replaceChildren(clipShape, ...rackPoints.slice(1).map((pts) => svg('polygon', { class: 'area-clip-extra', points: pts })));
 
     // Draw open-grassland exterior surround + world-metre grid + axis labels.
     drawMultiLaneGrid(b, mpp, box.scale);
@@ -396,6 +553,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     // Draw lane borders and lane labels (active lane emphasized).
     const borderNodes = [];
     const pillBoxes = [];
+    const labelRects = [];
     for (const e of entries) {
       const isActive = e.area.areaId === state.areaId;
       const pts = e.area.polygon.map((p) => n3(p.xm) + ',' + n3(b.maxZ - p.zm)).join(' ');
@@ -405,7 +563,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         points: pts,
       }));
       const cx = (e.minX + e.maxX) / 2;
-      const lbl = areaName(e.area.areaId) + (isActive ? ' (active)' : '');
+      const lbl = rackName(e.area.areaId) + (isActive ? ' · focused' : '');
       const pillW = (lbl.length * 6.4 + 14) * mpp;
       const pillH = 18 * mpp;
       const py = -14 * mpp;
@@ -415,6 +573,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         svg('rect', { x: n3(cx - pillW / 2), y: n3(py - pillH / 2), width: n3(pillW), height: n3(pillH), rx: n3(4 * mpp) }),
         svg('text', { x: n3(cx), y: n3(py + 0.5 * mpp), 'font-size': n3(10.5 * mpp) }, lbl));
       borderNodes.push(lg);
+      const at = screenOf(box, cx, py);
+      labelRects.push({ l: at.x - pillW * box.scale / 2, t: at.y - 9, r: at.x + pillW * box.scale / 2, b: at.y + 9 });
     }
     const laneBordersHost = byId('lane-borders');
     if (laneBordersHost) laneBordersHost.replaceChildren(...borderNodes);
@@ -427,38 +587,36 @@ import { MAP_RENDERER_METHODS } from './contract.js';
 
     const crownGroups = [];
     const marksGroups = [];
-    const ranks = [];
+    const rankWanted = [];
+    const pillWanted = [];
     let activeItems = null;
     let activeEntry = entries.find((e) => e.area.areaId === activeArea.areaId) || entries[0];
+    // Camera-only step (pan / zoom): when nothing but the camera changed since the last full render, the crown loop is skipped
+    // entirely; the crown groups stay as they are and only the few trees that carry marks are re-marked at the new scale.
+    const signature = cameraSignature(visAreas);
+    const reuse = camera && lastSceneFrame && sameSignature(lastSceneFrame.signature, signature) &&
+      entries.every((e) => lastSceneFrame.lanes.has(e.area.areaId) && crownLaneGroups.has(e.area.areaId));
+    if (reuse) crownLayerStats.cameraSteps += 1;
+    const lanesNow = new Map();
 
     for (const e of entries) {
       const aid = e.area.areaId;
       const isActive = aid === activeArea.areaId;
-      const spread = (isActive && focusIds) ? spreadFocus(aid, report, mpp, {
-        x: box.x - e.offX, y: box.y - e.offY, w: box.w, h: box.h, rl: box.rl, rt: box.rt,
-      }) : new Map();
-      const items = new Map(sceneOf(aid).map((item) => [item.treeId, spread.get(item.treeId) || item]));
+      const kept = reuse ? lastSceneFrame.lanes.get(aid) : null;
+      const items = kept ? kept.items : new Map(sceneOf(aid).map((item) => [item.treeId, item]));
       if (isActive) activeItems = items;
+      const marked = kept ? kept.marked : [];
+      lanesNow.set(aid, { items, marked });
 
       const laneCrowns = [];
       const laneFocusCrowns = [];
       const laneMarks = [];
+      const lanePills = [];
 
-      if (isActive) {
-        for (const [treeId, shown] of spread) {
-          const real = items.get(treeId) === shown ? itemOf(aid, treeId) : null;
-          if (real && Math.hypot(shown.u - real.u, shown.v - real.v) > 2 * mpp) {
-            laneMarks.push(
-              svg('path', { class: 'spread-leader', d: 'M ' + n3(real.u) + ' ' + n3(real.v) + ' L ' + n3(shown.u) + ' ' + n3(shown.v) }),
-              svg('circle', { class: 'spread-origin', cx: n3(real.u), cy: n3(real.v), r: n3(2.5 * mpp) }));
-          }
-        }
-      }
-
-      for (const raw of sceneOf(aid).slice().sort((a, c) => a.paintOrder - c.paintOrder)) {
-        const item = items.get(raw.treeId);
+      if (kept) for (const { item, life } of kept.marked) laneMarks.push(...statusMarks(item, mpp, life, lanePills), ...pruneMarks(aid, item, mpp, lanePills));
+      for (const item of kept ? [] : sceneOf(aid).slice().sort((a, c) => a.paintOrder - c.paintOrder)) {
         const sp = speciesOf(item.treeId);
-        const focused = isActive && item !== raw;
+        const focused = Boolean(isActive && focusIds && focusIds.has(item.treeId));
         const dimmed = (isActive && focusIds && !focused) || (!isActive && focusIds !== null);
         const life = treeLife(aid, item);
         const cacheKey = aid + '|' + item.treeId;
@@ -474,41 +632,31 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         const className = 'tree s-' + item.status + (dimmed ? ' dimmed' : '') + (isActive ? '' : ' neighbour-tree');
         if (cached.node.getAttribute('class') !== className) cached.node.setAttribute('class', className);
         (focused ? laneFocusCrowns : laneCrowns).push(cached.node);
-        laneMarks.push(...statusMarks(item, mpp, life), ...pruneMarks(aid, item, mpp));
+        const pillsBefore = lanePills.length;
+        const treeMarks = [...statusMarks(item, mpp, life, lanePills), ...pruneMarks(aid, item, mpp, lanePills)];
+        if (treeMarks.length > 0 || lanePills.length > pillsBefore) { laneMarks.push(...treeMarks); marked.push({ item, life }); }
       }
+      for (const p of lanePills) pillWanted.push({ ...p, offX: e.offX, offY: e.offY });
 
       if (isActive && report) {
-        const taken = [];
-        const focus = [...spread.values()];
-        for (const f of focus) {
-          if (f.isCrop) taken.push(tileCentre(f, TILE.crop, mpp));
-          if (f.status === 'PendingFell' || f.status === 'ApprovedFell') taken.push(tileCentre(f, TILE.status, mpp));
-        }
-        const target = items.get(report.targetTreeId);
-        if (target) {
-          taken.push(tileCentre(target, TILE.reference, mpp));
-          for (const dx of [-30, -10, 10, 30]) taken.push([target.u + dx * mpp, target.v - target.radiusM - 22 * mpp]);
-        }
-        const free = (x, y) => taken.every(([tx, ty]) => Math.hypot(tx - x, ty - y) >= 34 * mpp) &&
-          focus.every((f) => Math.hypot(f.u - x, f.v - y) >= f.radiusM * 0.55);
         report.topFive.forEach((entry, rank) => {
           const item = items.get(entry.treeId);
           if (!item) return;
           const chosen = draft.has(entry.treeId);
-          const fits = (a) => { const [x, y] = tileCentre(item, a, mpp); return free(x, y) && (!chosen || free(x - 23 * mpp, y)); };
-          const angle = RANK_ANGLES.find(fits) ?? TILE.rank;
-          const [x, y] = tileCentre(item, angle, mpp);
-          taken.push([x, y]);
-          if (chosen) taken.push([x - 23 * mpp, y]);
           laneMarks.push(underline(item, chosen ? 'ring-draft' : 'ring-competitor', mpp, 0));
-          ranks.push({ treeId: entry.treeId, rank: rank + 1, x: x + e.offX, y: y + e.offY, chosen });
+          rankWanted.push({ treeId: entry.treeId, rank: rank + 1, chosen, item, offX: e.offX, offY: e.offY });
         });
       }
 
       laneCrowns.push(...laneFocusCrowns);
       const tx = 'translate(' + n3(e.offX) + ' ' + n3(e.offY) + ')';
-      const cg = svg('g', { 'data-lane-crowns': aid, transform: tx });
-      cg.append(...laneCrowns);
+      let cg = crownLaneGroups.get(aid);
+      if (!cg) {
+        cg = svg('g', { 'data-lane-crowns': aid });
+        crownLaneGroups.set(aid, cg);
+      }
+      if (cg.getAttribute('transform') !== tx) cg.setAttribute('transform', tx);
+      if (!kept) fillIfChanged(cg, laneCrowns);
       crownGroups.push(cg);
 
       const mg = svg('g', { 'data-lane-marks': aid, transform: tx });
@@ -516,8 +664,20 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       marksGroups.push(mg);
     }
 
-    byId('crowns').replaceChildren(...crownGroups);
-    byId('marks').replaceChildren(...marksGroups);
+    fillIfChanged(byId('crowns'), crownGroups);
+    const chosen = inTreeMode && !currentJuvenile() && selectedId() && activeItems ? activeItems.get(selectedId()) : null;
+    const lit = chosen && !state.lock
+      ? (chosen.treeId === reference ? referenceMarks(chosen, mpp, true) : inspectMarks(chosen, mpp, true))
+      : [];
+    renderMapStatus(reference, draft.size);
+    const callouts = layoutCallouts(box, mpp, {
+      ranks: rankWanted,
+      pills: pillWanted,
+      focus: report && activeItems ? focusItems(activeItems, report).map((item) => ({ item, offX: activeEntry.offX, offY: activeEntry.offY })) : [],
+      obstacles: [...labelRects, ...axisLabelRects(box, b.minX, b.maxX, 0, b.h), ...paneOverlayRects(box), ...(lit.length > 0 ? selectionRects(box, chosen, activeEntry.offX, activeEntry.offY, chosen.treeId === reference) : [])],
+    });
+    byId('marks').replaceChildren(...marksGroups, callouts.group);
+    lastSceneFrame = { signature, lanes: lanesNow };
 
     // Multi-lane translated ground/ecology layers (overlay, clears, spot patches, deadwood, planted, draft, ground mark).
     renderTranslatedLayer('overlay-cells', entries, (aid) => buildOverlayCellNodes(aid, mpp));
@@ -528,12 +688,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     renderTranslatedLayer('draft-preview', entries, (aid) => buildDraftPreviewNodes(aid, mpp));
     renderTranslatedLayer('ground-mark', entries, (aid) => buildGroundMarkNodes(aid));
 
-    renderRankLayer(ranks, box);
+    renderRankLayer(callouts.ranks, box);
 
-    const chosen = inTreeMode && !currentJuvenile() && selectedId() && activeItems ? activeItems.get(selectedId()) : null;
-    const lit = chosen && !state.lock
-      ? (chosen.treeId === reference ? referenceMarks(chosen, mpp, true) : inspectMarks(chosen, mpp, true))
-      : [];
     if (lit.length > 0 && activeEntry) {
       const sg = svg('g', { transform: 'translate(' + n3(activeEntry.offX) + ' ' + n3(activeEntry.offY) + ')' });
       sg.append(...lit);
@@ -552,16 +708,16 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     }
     drawRuler(polygonFrame(visAreas.flatMap((a) => a.polygon), (x) => x, (z) => b.maxZ - z), mpp, pillBoxes);
 
-    const visNames = visAreas.map((a) => areaName(a.areaId)).join(', ');
-    byId('map-desc').textContent = 'North-up map showing ' + visNames + ' (active: ' + areaName(activeArea.areaId) + '). ' +
+    const visNames = visAreas.map((a) => rackName(a.areaId)).join(', ');
+    byId('map-desc').textContent = 'North-up map showing ' + visNames + ' (focused: ' + areaName(activeArea.areaId) + '). ' +
       'Ecological year ' + state.view.source.ecologicalYear + '. Open grassland outside perimeter.';
-    byId('map-subtitle').textContent = areaName(activeArea.areaId) + ' · ' + (visAreas.length > 1 ? visAreas.length + ' racks visible' : '1 rack') +
+    byId('map-subtitle').textContent = rackName(activeArea.areaId) + ' focused · ' +
+      (visAreas.length > 1 ? visAreas.length + ' of ' + allAreas().length + ' racks shown' : 'single-rack focus') +
       ' · ' + fixed(activeArea.areaHa, 4) + ' ha';
-    byId('map-note').textContent = visNames + ' · ' + (state.zoom === 1 ? 'Fit visible racks' :
+    byId('map-note').textContent = visNames + ' · ' + (state.zoom === 1 ? 'Fit racks shown' :
       fixed(state.zoom, 2) + '× Fit · view ' + fixed(box.uw, 1) + ' × ' + fixed(box.uh, 1) + ' m');
     byId('zoom-state').textContent = state.zoom === 1 ? 'Fit' : fixed(state.zoom, 2) + '×';
     renderScale(box.scale);
-    renderMapStatus(reference, draft.size);
   }
 
   function renderTranslatedLayer(hostId, entries, buildFn) {
@@ -665,17 +821,25 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     byId('overlay-cells').replaceChildren(...buildOverlayCellNodes(areaId, mpp));
   }
 
-  // Rule 1: ClearUndergrowth highlights the whole 2.5 m cell (sparing seedlings inside), never a tree-crown badge.
+  // Rule 1: ClearUndergrowth highlights the whole 2.5 m cell (sparing seedlings inside), never a tree-crown badge. When the
+  // engine reports natural seedlings in that cell, the cohort marker is drawn inside the cleared cell to show they are kept.
   function buildClearCellNodes(areaId) {
     if (!state.ecology || !s4Area(areaId)) return [];
     const nodes = [];
+    const compact = compactCellsFor(areaId);
     const drawClear = (orders, cls) => {
       for (const o of orders) {
         if (o.areaId !== areaId) continue;
         const cell = groundCell(areaId, o.column, o.row);
         if (!cell) continue;
-        nodes.push(svg('polygon', { class: cls, 'data-clear-cell': o.column + ':' + o.row,
-          points: cell.polygon.map((p) => n3(p.u) + ',' + n3(p.v)).join(' ') }));
+        const g = svg('g', { class: 'clear-cell-mark', 'data-clear-cell': o.column + ':' + o.row });
+        g.append(svg('polygon', { class: cls, points: cell.polygon.map((p) => n3(p.u) + ',' + n3(p.v)).join(' ') }));
+        const row = compact.get(o.column + ':' + o.row);
+        if (row && row[7] > 0) {
+          g.setAttribute('data-spared-seedlings', 'true');
+          g.append(svg('use', { href: '#ccf-natural-seedlings', x: n3(cell.centreU - 0.7), y: n3(cell.centreV - 0.7), width: 1.4, height: 1.4 }));
+        }
+        nodes.push(g);
       }
     };
     drawClear(state.ecology.pendingClear || [], 'clear-cell-pending');
@@ -829,6 +993,12 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       g.append(svg('title', null, j.juvenileId + ' · ' + speciesLabel(j.speciesId) + ' planted sapling, H ' + fixed(j.heightM, 2) + ' m (click to inspect)'));
       g.append(svg('circle', { class: 'pj-hit', cx: n3(j.u), cy: n3(j.v), r: n3(Math.max(0.45, sSize * 0.6)) }));
       g.append(svg('use', { href: '#' + sym, x: n3(j.u - sSize / 2), y: n3(j.v - sSize / 2), width: n3(sSize), height: n3(sSize) }));
+      // Browse marker only where the engine reports this sapling as browsed in its last assessment.
+      if (j.lastYearBrowsed === true) {
+        g.setAttribute('data-browsed', 'true');
+        g.append(svg('use', { class: 'browse-mark', href: '#ccf-browse', x: n3(j.u + sSize * 0.1), y: n3(j.v - sSize * 0.85),
+          width: n3(sSize * 0.7), height: n3(sSize * 0.7) }));
+      }
       if (selectedPj && selectedPj.juvenileId === j.juvenileId) {
         g.append(svg('circle', { class: 'pj-selected-ring', cx: n3(j.u), cy: n3(j.v), r: n3(sSize * 0.65) }));
       }
@@ -869,14 +1039,14 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const qSize = Math.max(0.75, 18 * mpp);
     const drawQueuedPlanting = (orders, approved) => {
       const ringCls = approved ? 'plant-order-ring-approved' : 'plant-order-ring-pending';
-      const prefix = approved ? '✓' : '◷';
+      const prefix = approved ? 'APPROVED' : 'PENDING';
       const stateWord = approved ? 'Approved' : 'Pending';
       for (const o of orders) {
         if (o.areaId !== areaId || o.kind === 'SpotClear') continue;
         const iconId = o.kind === 'Plant' ? 'ccf-action-plant' : 'ccf-action-shelter';
         const dx = o.kind === 'Shelter' ? qSize * 0.42 : 0;
         const g = svg('g', { 'data-planting-order': o.orderId, 'data-order-kind': o.kind, 'data-order-state': stateWord });
-        g.append(svg('title', null, o.orderId + ' · ' + prefix + ' ' + stateWord + ' ' + o.kind +
+        g.append(svg('title', null, o.orderId + ' · ' + prefix + ' ' + o.kind +
           (o.speciesId ? ' (' + speciesLabel(o.speciesId) + ')' : '')));
         g.append(svg('circle', { class: ringCls, cx: n3(o.u + dx), cy: n3(o.v), r: n3(qSize * 0.56) }));
         g.append(svg('use', { href: '#' + iconId, x: n3(o.u + dx - qSize * 0.44), y: n3(o.v - qSize * 0.44),
@@ -995,7 +1165,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const box = byId('map-status');
     const view = state.view;
     let text = '';
-    if (state.mapMode === 'cell') text = 'Inspect Cell mode: click any 2.5 m cell inside the area · Esc returns to Select Tree (draft Fell ticks kept)';
+    if (state.mapMode === 'cell') text = 'Inspect Cell mode: click any 2.5 m cell inside the rack · Esc returns to Select Tree (draft Fell ticks kept)';
     else if (state.mapMode === 'plant') text = 'Plant mode (snap OFF): click map for provisional Draft preview · Esc returns to Select Tree (draft Fell ticks kept)';
     else if (state.mapMode === 'spot') text = 'Spot Clear mode (snap OFF): click map for seedling-free 0.564 m Draft preview · Esc returns to Select Tree (draft Fell ticks kept)';
     else if (state.batch) text = 'Adding ' + (state.batch.confirmed.length + 1) + ' of ' + state.batch.ids.length + ' to the Fell plan…';
@@ -1039,7 +1209,6 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   }
 
   const TILE = { rank: -45, status: 45, crop: 135, reference: -135 };
-  const RANK_ANGLES = [-45, 45, -135, 135, 0, 180, -90, 90];
 
   function tileCentre(item, angleDeg, mpp) {
     const angle = angleDeg * Math.PI / 180, distance = item.radiusM + 9 * mpp;
@@ -1070,28 +1239,275 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       svg('path', { class: 'tick', d: 'M ' + p(-3, 0) + ' L ' + p(-1, 2.5) + ' L ' + p(3.5, -3) })];
   }
 
-  function statusMarks(item, mpp, life) {
+  // Sheet v2 map badges: a symbol (action icon, status chip or marker) centred on a tile next to the crown.
+  function iconBadge(item, angleDeg, symbolId, kind, mpp, sizePx, offset) {
+    const [tx, ty] = tileCentre(item, angleDeg, mpp);
+    const cx = tx + (offset ? offset[0] * mpp : 0), cy = ty + (offset ? offset[1] * mpp : 0);
+    const s = (sizePx || 20) * mpp;
+    return svg('use', { class: 'icon-badge ib-' + kind, 'data-badge': kind, href: '#' + symbolId,
+      x: n3(cx - s / 2), y: n3(cy - s / 2), width: n3(s), height: n3(s) });
+  }
+  // Pending = dashed amber ring around the crown + clock chip; Approved = solid pale-blue ring + check chip (Sheet v2).
+  function statusRing(item, cls, mpp) {
+    return svg('circle', { class: 'ring ' + cls, cx: n3(item.u), cy: n3(item.v), r: n3(item.radiusM + 3 * mpp) });
+  }
+  // Readable status pill on the live map (repair cycle 1, F6): the exact Sheet v2 words with their icon, at a constant screen
+  // size, centred just below the crown so it covers neither the crown nor the rack label (which sits above the rack).
+  const STATUS_PILL = {
+    pending: { symbol: 'ccf-status-pending', text: 'PENDING' },
+    approved: { symbol: 'ccf-status-approved', text: 'APPROVED' },
+    completed: { symbol: 'ccf-status-completed', text: 'COMPLETED · HISTORY LOG' },
+  };
+  // Pill size in screen pixels. The text allowance (.7 em per character) covers the bold, letter-spaced capitals, so the words
+  // stay inside their own background.
+  const PILL_FONT = 9, PILL_ICON = 12, PILL_PAD = 6, PILL_GAP = 3, PILL_H = 16;
+  function pillSize(kind) {
+    return { w: Math.ceil(PILL_PAD * 2 + PILL_ICON + PILL_GAP + STATUS_PILL[kind].text.length * PILL_FONT * .7), h: PILL_H };
+  }
+  // One pill at a pixel rectangle of the viewport (repair cycle 2, R3: its place is chosen by layoutCallouts, not fixed below
+  // the crown, so nearby orders never cover each other's words).
+  function statusPillAt(box, treeId, kind, rect, placement) {
+    const spec = STATUS_PILL[kind];
+    const mpp = 1 / box.scale;
+    const x = box.x + rect.l * mpp, y = box.y + rect.t * mpp, w = (rect.r - rect.l) * mpp, h = (rect.b - rect.t) * mpp;
+    const g = svg('g', { class: 'status-pill sp-' + kind, 'data-status-pill': kind, 'data-tree-id': treeId, 'data-placement': placement });
+    g.append(svg('rect', { x: n3(x), y: n3(y), width: n3(w), height: n3(h), rx: n3(h / 2) }),
+      svg('use', { href: '#' + spec.symbol, x: n3(x + PILL_PAD * mpp), y: n3(y + (h - PILL_ICON * mpp) / 2), width: n3(PILL_ICON * mpp), height: n3(PILL_ICON * mpp) }),
+      svg('text', { x: n3(x + (PILL_PAD + PILL_ICON + PILL_GAP) * mpp), y: n3(y + h / 2 + .4 * mpp), 'font-size': n3(PILL_FONT * mpp) }, spec.text));
+    return g;
+  }
+  function workMarks(item, mpp, actionSymbol, approved, pills) {
+    if (pills) pills.push({ item, kind: approved ? 'approved' : 'pending' });
+    return [statusRing(item, approved ? 'ring-approved' : 'ring-pending', mpp),
+      iconBadge(item, TILE.status, actionSymbol, 'action', mpp, 20),
+      iconBadge(item, TILE.status, approved ? 'ccf-status-approved' : 'ccf-status-pending', approved ? 'approved' : 'pending', mpp, 13, [10, 9])];
+  }
+
+  // ---- map callouts: competitor rank buttons and status pills (repair cycle 2, R1 + R3) --------------------------------------
+  // Both are laid out in viewport pixels, so they keep one size at every zoom. The rank buttons (the interactive controls) are
+  // placed first, then the status pills. A callout never overlaps another callout, a rack label or the selection tag, never
+  // covers the centre of a crown it could be confused with, and stays inside the map viewport. Each callout that does not sit
+  // right against its crown gets a short leader line back to that crown, so every button and every word names one tree. The
+  // crowns themselves are never moved or scaled (F7).
+  const RANK_HALF = 14, RANK_CHECK = 9, CALLOUT_GAP = 4;
+
+  function screenOf(box, u, v) { return { x: (u - box.x) * box.scale, y: (v - box.y) * box.scale }; }
+  function rectsOverlap(a, b) { return a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b; }
+  function overlapArea(a, b) { return Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t)); }
+  function grown(r, by) { return { l: r.l - by, t: r.t - by, r: r.r + by, b: r.b + by }; }
+  function holds(r, p) { return p.x >= r.l && p.x <= r.r && p.y >= r.t && p.y <= r.b; }
+  function insideViewport(box, r) { return r.l >= 2 && r.t >= 2 && r.r <= box.pxW - 2 && r.b <= box.pxH - 2; }
+  // Boundary rule (R1/R3 boundary fixes): a callout is drawn only while its own crown can be identified in the painted map
+  // viewport, which means the crown centre is inside it and so is the leader's start on the crown edge. Otherwise the callout is
+  // left off the map: no button or word may float beside a crown the player cannot see. The inspector's competitor rows and the
+  // Work Plan still list the tree, and panning the crown back into view brings its callout back.
+  function pointInView(box, p) { return p.x >= 2 && p.y >= 2 && p.x <= box.pxW - 2 && p.y <= box.pxH - 2; }
+  function anchorInView(box, line) { return !line || pointInView(box, { x: line.x1, y: line.y1 }); }
+  // The whole hit area of a rank button, including the ✓ badge a chosen button shows at its top-right corner. It is reserved
+  // whether or not the tree is chosen, so adding or removing a tree never moves a button.
+  function rankFootprint(x, y) { return { l: x - RANK_HALF, t: y - RANK_HALF - RANK_CHECK, r: x + RANK_HALF + RANK_CHECK, b: y + RANK_HALF }; }
+
+  // The tag and badge drawn for the selected tree (referenceMarks / inspectMarks), as viewport rectangles.
+  function selectionRects(box, item, offX, offY, isReference) {
+    const c = screenOf(box, item.u + offX, item.v + offY), r = item.radiusM * box.scale;
+    const text = isReference ? 'Reference' + (item.isCrop ? ' · Crop' : '') : 'Selected';
+    const tagW = text.length * 6.4 + 14;
+    const angle = TILE.reference * Math.PI / 180, d = r + 9;
+    const bx = c.x + Math.cos(angle) * d, by = c.y + Math.sin(angle) * d;
+    return [{ l: c.x - tagW / 2, t: c.y - r - 22 - 10, r: c.x + tagW / 2, b: c.y - r - 22 + 10 },
+      { l: bx - 10, t: by - 10, r: bx + 10, b: by + 10 }];
+  }
+
+  // The grid's axis labels (drawn above the marks by drawGrid / drawMultiLaneGrid): the metre row under the racks with its caption,
+  // and the metre column on their west side, as viewport rectangles.
+  function axisLabelRects(box, minU, maxU, topV, bottomV) {
+    const left = (minU - box.x) * box.scale, right = (maxU - box.x) * box.scale;
+    const top = (topV - box.y) * box.scale, bottom = (bottomV - box.y) * box.scale;
+    const centre = (left + right) / 2;
+    return [{ l: left - 14, t: bottom + 4, r: right + 14, b: bottom + 18 },
+      { l: centre - 170, t: bottom + 21, r: centre + 170, b: bottom + 34 },
+      { l: left - 26, t: top - 8, r: left - 4, b: bottom + 8 }];
+  }
+
+  // The map's own small overlays inside the viewport (status line, north arrow, scale bar), as viewport rectangles. They do
+  // not take clicks, but a callout under them would be hard to read.
+  function paneOverlayRects(box) {
+    const pane = byId('map-pane');
+    if (!pane || !box.inset) return [];
+    const out = [];
+    for (const node of [byId('map-status'), pane.querySelector('.map-orient'), pane.querySelector('.scale')]) {
+      if (!node || node.hidden || !(node.offsetWidth > 0)) continue;
+      const l = node.offsetLeft - box.inset.left, t = node.offsetTop - box.inset.top;
+      out.push({ l, t, r: l + node.offsetWidth, b: t + node.offsetHeight });
+    }
+    return out;
+  }
+
+  // A leader from the crown edge towards the callout, ending at the callout's edge; null when the gap is at most minGap pixels.
+  // Rank buttons always get one (minGap 0); a status pill sitting right against its crown does not need one.
+  function leaderOf(c, centre, halfW, halfH, minGap) {
+    const dx = centre.x - c.x, dy = centre.y - c.y, len = Math.hypot(dx, dy);
+    if (len < 1e-6) return null;
+    const ux = dx / len, uy = dy / len;
+    const toEdge = Math.min(Math.abs(ux) > 1e-9 ? halfW / Math.abs(ux) : Infinity, Math.abs(uy) > 1e-9 ? halfH / Math.abs(uy) : Infinity);
+    if (len - c.r - toEdge <= minGap) return null;
+    return { x1: c.x + ux * c.r, y1: c.y + uy * c.r, x2: centre.x - ux * toEdge, y2: centre.y - uy * toEdge };
+  }
+  function leaderNodes(box, line, kind, treeId) {
+    const mpp = 1 / box.scale;
+    const d = 'M ' + n3(box.x + line.x1 * mpp) + ' ' + n3(box.y + line.y1 * mpp) + ' L ' + n3(box.x + line.x2 * mpp) + ' ' + n3(box.y + line.y2 * mpp);
+    return [svg('path', { class: 'callout-leader callout-halo', d }),
+      svg('path', { class: 'callout-leader cl-' + kind, d, 'data-leader-for': treeId }),
+      svg('circle', { class: 'callout-anchor cl-' + kind, cx: n3(box.x + line.x1 * mpp), cy: n3(box.y + line.y1 * mpp), r: n3(2.4 * mpp) })];
+  }
+
+  // Picks the first candidate that is free; when none is, the one with the least overlap (so a crowded map still shows every
+  // callout, recorded as data-placement="crowded").
+  function pickSpot(candidates, rectOf, free, penalty) {
+    let fallback = null, fallbackCost = Infinity;
+    for (const cand of candidates) {
+      const rect = rectOf(cand);
+      if (free(rect, cand)) return { cand, rect, crowded: false };
+      const cost = penalty(rect, cand);
+      if (cost < fallbackCost) { fallback = { cand, rect, crowded: true }; fallbackCost = cost; }
+    }
+    return fallback;
+  }
+
+  function layoutCallouts(box, mpp, request) {
+    const discOf = (item, offX, offY) => { const s = screenOf(box, item.u + offX, item.v + offY); return { x: s.x, y: s.y, r: item.radiusM * box.scale }; };
+    const blockers = request.obstacles.filter((r) => [r.l, r.t, r.r, r.b].every(Number.isFinite));
+    const focusDiscs = request.focus.map((f) => discOf(f.item, f.offX, f.offY));
+    const pillDiscs = request.pills.map((p) => discOf(p.item, p.offX, p.offY));
+    const nodes = [];
+    const ranks = [];
+    const placed = [];
+    const ready = Number.isFinite(box.scale) && Number.isFinite(box.pxW) && Number.isFinite(box.pxH);
+
+    // Rank buttons radiate away from the centre of the focused cluster, nearest free ring first.
+    const hub = focusDiscs.length > 0
+      ? { x: focusDiscs.reduce((s, c) => s + c.x, 0) / focusDiscs.length, y: focusDiscs.reduce((s, c) => s + c.y, 0) / focusDiscs.length }
+      : { x: 0, y: 0 };
+    let ranksOffMap = 0, pillsOffMap = 0;
+    for (const want of request.ranks) {
+      const c = discOf(want.item, want.offX, want.offY);
+      // Boundary rule: no map button for a competitor whose crown centre is outside the painted viewport.
+      if (ready && !pointInView(box, c)) { ranksOffMap++; continue; }
+      let spot = null;
+      if (ready) {
+        const out = Math.atan2(c.y - hub.y, c.x - hub.x);
+        const outward = Math.hypot(c.x - hub.x, c.y - hub.y) > 1 ? out : -Math.PI / 4;
+        const candidates = [];
+        for (const ring of [20, 36, 54, 74, 96, 120, 146]) {
+          const steps = [];
+          for (let k = 0; k < 24; k++) steps.push(k * Math.PI / 12);
+          steps.sort((a, b) => (1 - Math.cos(a)) - (1 - Math.cos(b)));
+          for (const turn of steps) for (const sign of turn === 0 || turn === Math.PI ? [1] : [1, -1]) {
+            const a = outward + sign * turn;
+            candidates.push({ x: c.x + Math.cos(a) * (c.r + ring), y: c.y + Math.sin(a) * (c.r + ring) });
+          }
+        }
+        // The button and the start of its leader on the crown edge must both be inside the viewport (the viewport is a
+        // rectangle, so the whole leader between them is then visible too).
+        const shown = (rect, p) => insideViewport(box, rect) && anchorInView(box, leaderOf(c, p, RANK_HALF, RANK_HALF, 0));
+        const coversCentre = (rect) => focusDiscs.some((f) => holds(grown(rect, 3), f));
+        const free = (rect, p) => shown(rect, p) && !coversCentre(rect) &&
+          !placed.some((q) => rectsOverlap(grown(rect, CALLOUT_GAP), q)) && !blockers.some((o) => rectsOverlap(grown(rect, 2), o));
+        const penalty = (rect, p) => (shown(rect, p) ? 0 : 1e6) + (coversCentre(rect) ? 1e5 : 0) +
+          placed.reduce((s, q) => s + 100 * overlapArea(rect, q), 0) + blockers.reduce((s, o) => s + overlapArea(rect, o), 0);
+        spot = pickSpot(candidates, (p) => rankFootprint(p.x, p.y), free, penalty);
+        if (!spot || !shown(spot.rect, spot.cand)) { ranksOffMap++; continue; }
+      }
+      const x = spot ? spot.cand.x : c.x, y = spot ? spot.cand.y : c.y;
+      if (spot) {
+        placed.push(spot.rect);
+        const line = leaderOf(c, { x, y }, RANK_HALF, RANK_HALF, 0);
+        if (line) nodes.push(...leaderNodes(box, line, 'rank', want.treeId));
+      }
+      ranks.push({ treeId: want.treeId, rank: want.rank, chosen: want.chosen, x: box.x + x * mpp, y: box.y + y * mpp,
+        placement: spot && spot.crowded ? 'crowded' : 'clear' });
+    }
+
+    // Status pills, in tree-id order so a cluster keeps the same arrangement from one frame to the next.
+    const order = request.pills.map((p, i) => i).sort((a, b) => String(request.pills[a].item.treeId).localeCompare(String(request.pills[b].item.treeId)));
+    const pillNodes = [];
+    for (const i of order) {
+      const want = request.pills[i], c = pillDiscs[i];
+      const { w, h } = pillSize(want.kind);
+      const below = { l: c.x - w / 2, t: c.y + c.r + 4 };
+      // Boundary rule: no map pill for an order whose crown centre is outside the painted viewport.
+      if (ready && !pointInView(box, c)) { pillsOffMap++; continue; }
+      let spot = null;
+      if (ready) {
+        const step = h + 5;
+        const candidates = [];
+        for (let k = 0; k <= 7; k++) {
+          for (const dx of [0, -(w / 2 + 8), w / 2 + 8, -(w + 14), w + 14]) {
+            candidates.push({ l: c.x - w / 2 + dx, t: c.y + c.r + 4 + k * step });
+            candidates.push({ l: c.x - w / 2 + dx, t: c.y - c.r - 4 - h - k * step });
+          }
+        }
+        for (let k = -4; k <= 4; k++) {
+          candidates.push({ l: c.x + c.r + 8, t: c.y - h / 2 + k * step });
+          candidates.push({ l: c.x - c.r - 8 - w, t: c.y - h / 2 + k * step });
+        }
+        // Keep each candidate inside the viewport, then try the closest to the crown first (the default spot, just below the
+        // crown, wins whenever it is free).
+        const clamp = (cand) => ({ l: Math.min(Math.max(cand.l, 3), box.pxW - w - 3), t: Math.min(Math.max(cand.t, 3), box.pxH - h - 3) });
+        const reach = (cand) => {
+          const nx = Math.max(cand.l, Math.min(c.x, cand.l + w)), ny = Math.max(cand.t, Math.min(c.y, cand.t + h));
+          return Math.hypot(nx - c.x, ny - c.y) + (cand.t < c.y ? 1 : 0) + Math.abs(cand.l + w / 2 - c.x) * .02;
+        };
+        const seen = new Set();
+        const list = candidates.map(clamp).filter((cand) => {
+          const key = Math.round(cand.l) + ',' + Math.round(cand.t);
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        }).sort((a, b) => reach(a) - reach(b));
+        const coversCentre = (rect) => pillDiscs.some((d) => holds(grown(rect, 2), d)) || focusDiscs.some((d) => holds(grown(rect, 2), d));
+        // The whole pill, and the start of its leader on the crown edge when it needs one, must be inside the viewport.
+        const shown = (rect) => insideViewport(box, rect) &&
+          anchorInView(box, leaderOf(c, { x: (rect.l + rect.r) / 2, y: (rect.t + rect.b) / 2 }, w / 2, h / 2, 7));
+        const free = (rect) => shown(rect) && !coversCentre(rect) &&
+          !placed.some((p) => rectsOverlap(grown(rect, 3), p)) && !blockers.some((o) => rectsOverlap(grown(rect, 2), o));
+        const penalty = (rect) => (shown(rect) ? 0 : 1e6) + placed.reduce((s, p) => s + 100 * overlapArea(rect, p), 0) +
+          blockers.reduce((s, o) => s + overlapArea(rect, o), 0) + (coversCentre(rect) ? 50 : 0);
+        spot = pickSpot(list, (cand) => ({ l: cand.l, t: cand.t, r: cand.l + w, b: cand.t + h }), free, penalty);
+        if (!spot || !shown(spot.rect)) { pillsOffMap++; continue; }
+      }
+      const rect = spot ? spot.rect : { l: below.l, t: below.t, r: below.l + w, b: below.t + h };
+      placed.push(rect);
+      const line = leaderOf(c, { x: (rect.l + rect.r) / 2, y: (rect.t + rect.b) / 2 }, w / 2, h / 2, 7);
+      if (line) nodes.push(...leaderNodes(box, line, want.kind, want.item.treeId));
+      const placement = spot && spot.crowded ? 'crowded' : Math.abs(rect.l - below.l) < .5 && Math.abs(rect.t - below.t) < .5 ? 'below' : 'moved';
+      pillNodes.push(statusPillAt(box, want.item.treeId, want.kind, rect, placement));
+    }
+    const group = svg('g', { class: 'map-callouts', 'data-map-callouts': String(ranks.length + pillNodes.length),
+      'data-ranks-off-map': String(ranksOffMap), 'data-pills-off-map': String(pillsOffMap) });
+    group.append(...nodes, ...pillNodes);
+    return { group, ranks };
+  }
+
+  function statusMarks(item, mpp, life, pills) {
     const marks = [];
-    // Rule 5: Retained crop tree framed by double gold ring + small C badge (#ccf-crop-ring), never sawn lumber.
+    // Rule 5: Retained crop tree framed by double gold ring + white C on a dark disc (#ccf-crop-ring), never sawn lumber.
     if (item.isCrop) {
       const span = Math.max(item.radiusM * 1.22, item.radiusM + 5 * mpp);
       marks.push(svg('use', { class: 'deco crop-ring', href: '#ccf-crop-ring',
         x: n3(item.u - span), y: n3(item.v - span), width: n3(2 * span), height: n3(2 * span) }));
     }
-    // Rule 3: Pending = dashed gold outline + clock/P; Approved = solid pale-blue badge + check/A.
     if (item.status === 'PendingFell') {
-      marks.push(underline(item, 'ring-pending', mpp, 4), badge(item, TILE.status, '◷P', 'pending', mpp));
+      marks.push(...workMarks(item, mpp, 'ccf-action-fell', false, pills));
     } else if (item.status === 'ApprovedFell') {
-      marks.push(underline(item, 'ring-approved', mpp, 4), underline(item, 'ring-approved', mpp, 8),
-        badge(item, TILE.status, '✓A', 'approved', mpp));
-    } else if (item.status === 'NaturalDead') {
-      // A recorded stem that has fallen or decayed away no longer stands, so it carries no standing-dead badge.
-      if (standsAsSnag(life)) marks.push(badge(item, TILE.status, 'D', 'dead', mpp));
+      marks.push(...workMarks(item, mpp, 'ccf-action-fell', true, pills));
     } else if (item.status === 'Felled') {
+      // A standing snag (NaturalDead) is drawn by its crown art itself (the Sheet v2 deadwood picture), so it needs no badge.
       const d = Math.min(item.radiusM * .45, 6 * mpp);
       marks.push(svg('path', { class: 'stump-x', d: 'M ' + n3(item.u - d) + ' ' + n3(item.v - d) + ' L ' + n3(item.u + d) + ' ' +
         n3(item.v + d) + ' M ' + n3(item.u - d) + ' ' + n3(item.v + d) + ' L ' + n3(item.u + d) + ' ' + n3(item.v - d) }),
-        badge(item, TILE.status, 'X', 'executed', mpp));
+        iconBadge(item, TILE.status, 'ccf-status-completed', 'executed', mpp, 18));
+      if (pills) pills.push({ item, kind: 'completed' });
     }
     return marks;
   }
@@ -1113,6 +1529,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       const why = blockedReason(state.areaId, r.treeId) ||
         (planLocked ? 'The plan is approved, so editing is locked' : frozenNow ? 'Please wait' : null);
       const button = el('button', { type: 'button', class: 'rank-toggle', 'data-rank-toggle': r.treeId, 'data-rank': r.rank,
+        'data-rank-placement': r.placement || null,
         'data-focus-key': 'rank:' + r.treeId, 'aria-pressed': String(r.chosen && !why), 'aria-disabled': why ? 'true' : null,
         'aria-label': 'Competitor ' + r.rank + ', tree ' + r.treeId + ', Fell draft' + (why ? ' (' + why + ')' : ''),
         title: 'Competitor ' + r.rank + ' · ' + r.treeId + (why ? ' · ' + why : r.chosen ? ' · in the Fell draft (click to remove)' : ' · click to add to the Fell draft') },
@@ -1158,12 +1575,10 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     return marks;
   }
 
-  function pruneMarks(areaId, item, mpp) {
+  function pruneMarks(areaId, item, mpp, pills) {
     const ps = pruneStatusOf(areaId, item.treeId);
     if (!ps || !ps.planState) return [];
-    return ps.planState === 'PendingPrune'
-      ? [underline(item, 'ring-pending', mpp, 4), badge(item, TILE.status, '◷✂', 'pending', mpp)]
-      : [underline(item, 'ring-approved', mpp, 4), underline(item, 'ring-approved', mpp, 8), badge(item, TILE.status, '✓✂', 'approved', mpp)];
+    return workMarks(item, mpp, 'ccf-action-prune', ps.planState !== 'PendingPrune', pills);
   }
 
   // ---- tutorial map aids (TUT-P1-R15, R16) ---------------------------------------------------------------------------
@@ -1275,6 +1690,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const s = span || 1.35;
     return [svg('use', { href: '#' + symbolId, x: -s, y: -s, width: 2 * s, height: 2 * s })];
   }
+  // Legend crowns show the same sprite symbol the map uses (variant 1 of the species).
+  function legendCrown(speciesId, span) { return legendUse(crownSymbolId(speciesId, 1), span || 1.25); }
 
   // Scots pine & site-moisture legend entries appear only when the woodland actually carries them (the default 16-symbol
   // legend of every other woodland is unchanged).
@@ -1283,7 +1700,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     if (!sp) return [];
     const out = [];
     if (sp.livingPineAdults > 0 || sp.activePlantedPine > 0 || sp.recruits.length > 0) {
-      out.push({ key: 'pine', name: 'Scots pine', short: 'Pine', description: 'Open tufted conifer crown, straight-down view', draw: () => legendUse('ccf-pine', 1.25) });
+      out.push({ key: 'pine', name: 'Scots pine', short: 'Pine', description: 'Open tufted conifer crown, straight-down view', draw: () => legendCrown('scots-pine') });
     }
     if (sp.recruits.length > 0) {
       out.push({ key: 'pine-recruit', name: 'Scots pine recruit', short: 'Pine recruit', description: 'Natural local-seed juvenile (dashed ring)', draw: () => [
@@ -1328,10 +1745,10 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const birch = ba.species.find((s) => s.speciesId === 'downy-birch');
     const alder = ba.species.find((s) => s.speciesId === 'common-alder');
     if (birch && (birch.livingAdults > 0 || birch.activePlanted > 0 || birch.activeRecruits > 0)) {
-      out.push({ key: 'birch', name: 'Downy birch', short: 'Birch', description: 'Light, loose broadleaf crown, straight-down view', draw: () => legendUse('ccf-birch', 1.25) });
+      out.push({ key: 'birch', name: 'Downy birch', short: 'Birch', description: 'Light, loose broadleaf crown, straight-down view', draw: () => legendCrown('downy-birch') });
     }
     if (alder && (alder.livingAdults > 0 || alder.activePlanted > 0 || alder.activeRecruits > 0)) {
-      out.push({ key: 'alder', name: 'Common alder', short: 'Alder', description: 'Rounder wet-site broadleaf crown', draw: () => legendUse('ccf-alder', 1.25) });
+      out.push({ key: 'alder', name: 'Common alder', short: 'Alder', description: 'Rounder wet-site broadleaf crown', draw: () => legendCrown('common-alder') });
     }
     if ((birch && birch.activeRecruits > 0) || (alder && alder.activeRecruits > 0)) {
       out.push({ key: 'native-recruit', name: 'Birch / alder recruit', short: 'Recruit', description: 'Natural local-seed juvenile (dashed ring)',
@@ -1353,29 +1770,30 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   function baseLegendEntries() {
     const dl = deadwoodLifecycle();
     return [
-      { key: 'sitka', name: 'Sitka spruce', short: 'Sitka', description: 'Radial conifer crown', draw: () => legendUse('ccf-sitka', 1.25) },
-      { key: 'oak', name: 'Sessile oak', short: 'Oak', description: 'Lobed broadleaf crown', draw: () => legendUse('ccf-oak', 1.25) },
-      { key: 'beech', name: 'European beech', short: 'Beech', description: 'Dense rounded broadleaf', draw: () => legendUse('ccf-beech', 1.25) },
-      { key: 'crop', name: 'Retained Crop · C', short: 'Crop · C', description: 'Double gold ring + C badge', draw: (item, mpp) => [...legendUse('ccf-sitka', 1.05),
-        ...statusMarks(Object.assign({}, item, { isCrop: true }), mpp)] },
-      { key: 'reference', name: 'Reference · R / Comp. 1–5', short: 'Ref · R', description: 'Pinned reference & top 5', draw: (item, mpp) => [...legendUse('ccf-sitka', 1.0), ...referenceMarks(item, mpp, false)] },
-      { key: 'pending', name: 'Pending · ◷', short: 'Pending · ◷', description: 'Dashed gold outline; queued', draw: (item, mpp) => [...legendUse('ccf-sitka', 1.0),
-        ...statusMarks(Object.assign({}, item, { status: 'PendingFell' }), mpp)] },
-      { key: 'approved', name: 'Approved · ✓', short: 'Approved · ✓', description: 'Solid pale-blue; awaiting Execute', draw: (item, mpp) => [...legendUse('ccf-sitka', 1.0),
-        ...statusMarks(Object.assign({}, item, { status: 'ApprovedFell' }), mpp)] },
-      { key: 'felled', name: 'Felled stump · X', short: 'Stump · X', description: 'Executed work (History Log)', draw: (item, mpp) => [...crownDecoration(Object.assign({}, item, { status: 'Felled' }), 'sitka-spruce'),
-        ...statusMarks(Object.assign({}, item, { status: 'Felled' }), mpp)] },
-      { key: 'standing-dead', name: dl ? dl.postureLabels.Standing + ' · D' : 'Standing dead · D', short: dl ? 'Snag · D' : 'Dead · D',
-        description: dl ? 'Snag · fades and greys as it decays' : 'Natural mortality crown', draw: (item, mpp) => [...legendUse('ccf-standing-dead', 1.15),
-        ...statusMarks(Object.assign({}, item, { status: 'NaturalDead' }), mpp)] },
+      { key: 'sitka', name: 'Sitka spruce', short: 'Sitka', description: 'Radial conifer crown', draw: () => legendCrown('sitka-spruce') },
+      { key: 'oak', name: 'Sessile oak', short: 'Oak', description: 'Lobed broadleaf crown', draw: () => legendCrown('sessile-oak') },
+      { key: 'beech', name: 'European beech', short: 'Beech', description: 'Dense rounded broadleaf', draw: () => legendCrown('beech') },
+      { key: 'selected', name: 'Selected tree', short: 'Selected', description: 'Bright corner reticle around the crown', draw: () => legendUse('ccf-selected-tree', 1.6) },
+      { key: 'crop', name: 'Retained Crop Tree · C', short: 'Crop · C', description: 'Double gold ring + white C on a dark disc', draw: () => legendUse('ccf-crop-tree', 1.6) },
+      { key: 'reference', name: 'Reference · R / Comp. 1–5', short: 'Ref · R', description: 'Pinned reference & top 5', draw: (item, mpp) => [...legendCrown('sitka-spruce', 1.0), ...referenceMarks(item, mpp, false)] },
+      { key: 'fell', name: 'Fell', short: 'Fell', description: 'Work Plan action: fell this tree', draw: () => legendUse('ccf-action-fell', 1.5) },
+      { key: 'prune', name: 'Prune', short: 'Prune', description: 'Work Plan action: one pruning lift', draw: () => legendUse('ccf-action-prune', 1.5) },
+      { key: 'pending', name: 'PENDING', short: 'PENDING', description: 'Dashed amber ring + clock · queued, not approved', draw: () => legendUse('ccf-status-pending', 1.5) },
+      { key: 'approved', name: 'APPROVED', short: 'APPROVED', description: 'Solid pale-blue ring + check · awaiting Execute', draw: () => legendUse('ccf-status-approved', 1.5) },
+      { key: 'felled', name: 'COMPLETED · HISTORY LOG', short: 'COMPLETED', description: 'Executed work, kept in the History Log (stump)', draw: () => legendUse('ccf-status-completed', 1.5) },
+      { key: 'standing-dead', name: dl ? dl.postureLabels.Standing : 'Deadwood · natural dead', short: dl ? 'Snag' : 'Deadwood',
+        description: dl ? 'Bare snag · fades and greys as it decays' : 'Bare natural-mortality snag', draw: () => legendUse('ccf-deadwood', 1.6) },
       { key: 'fallen-log', name: dl ? dl.postureLabels.Fallen : 'Fallen log (schematic)', short: 'Fallen log',
         description: dl ? 'Log · fades and greys as it decays' : 'Direction schematic, not simulated', draw: () => [svg('use', { href: '#ccf-log', x: -1.45, y: -0.55, width: 2.9, height: 1.1 })] },
-      { key: 'shelter-active', name: 'Active shelter (< 8 yr)', short: 'Shelter <8yr', description: 'Cyan mesh tube protecting PJ', draw: () => legendUse('ccf-shelter-active', 1.35) },
-      { key: 'shelter-expired', name: 'Expired shelter (8+ yr)', short: 'Expired ×', description: 'Dashed grey + X · map state only', draw: () => legendUse('ccf-shelter-expired', 1.35) },
-      { key: 'spot-clear', name: 'SpotClear (~1 m²)', short: 'SpotClear', description: 'Cleared soil + twigs, no seedling', draw: () => legendUse('ccf-spot-clear', 1.25) },
-      { key: 'clear-undergrowth', name: 'ClearUndergrowth', short: 'Clear cell', description: 'Whole 2.5 m cell · spares seedlings', draw: () => legendUse('ccf-action-clear', 1.35) },
-      { key: 'seedlings', name: 'Natural seedlings', short: 'Seedlings', description: 'Cell-level presence glyph only', draw: () => legendUse('ccf-natural-seedlings', 1.35) },
-      { key: 'boundary', name: 'Area boundary', short: 'Boundary', description: 'Actual management extent', draw: null },
+      { key: 'plant', name: 'Plant · young tree', short: 'Plant', description: 'Planted sapling (species dot on the map)', draw: () => legendUse('ccf-action-plant', 1.5) },
+      { key: 'shelter-active', name: 'Active Shelter (< 8 yr)', short: 'Shelter', description: 'Cyan mesh tube protecting a planted sapling', draw: () => legendUse('ccf-action-shelter', 1.5) },
+      { key: 'shelter-expired', name: 'Expired Shelter (8+ yr)', short: 'Expired', description: 'Weathered broken mesh + X · map state only', draw: () => legendUse('ccf-action-shelter-expired', 1.5) },
+      { key: 'spot-clear', name: 'Spot Clear (~1 m²)', short: 'Spot Clear', description: 'Dashed soil ring r 0.564 m · no seedling inside', draw: () => legendUse('ccf-action-spot', 1.5) },
+      { key: 'clear-undergrowth', name: 'Clear Undergrowth', short: 'Clear cell', description: 'Whole 2.5 m cell · spares seedlings', draw: () => legendUse('ccf-action-clear', 1.5) },
+      { key: 'seedlings', name: 'Natural regeneration cohort', short: 'Regen', description: 'Cell-level seedling presence only', draw: () => legendUse('ccf-natural-seedlings', 1.5) },
+      { key: 'undergrowth', name: 'Bramble / bracken', short: 'Undergrowth', description: 'Undergrowth overlay: thorny bramble vs feathered bracken hatch', draw: () => legendUse('ccf-undergrowth', 1.6) },
+      { key: 'browse', name: 'Browse marker', short: 'Browsed', description: 'Planted sapling browsed in its last assessment', draw: () => legendUse('ccf-browse', 1.5) },
+      { key: 'boundary', name: 'Rack boundary', short: 'Boundary', description: 'Actual rack extent', draw: null },
     ];
   }
 
@@ -1394,6 +1812,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       entry.draw ? legendIcon(entry.draw) : boundarySwatch(),
       el('span', null, el('span', { class: 'legend-name' }, entry.name), el('span', { class: 'legend-desc' }, entry.description))));
     byId('legend').replaceChildren(...items);
+    const heading = byId('legend-heading');
+    if (heading) heading.textContent = 'Full map legend (' + entries.length + ' symbols)';
   }
 
   export function renderCompactLegend() {
@@ -1412,6 +1832,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     }
     if (state.overlay === 'seedlings' && !keys.includes('seedlings')) keys.unshift('seedlings');
     if (state.overlay === 'undergrowth' && !keys.includes('clear-undergrowth')) keys.push('clear-undergrowth');
+    if (state.overlay === 'undergrowth' && !keys.includes('undergrowth')) keys.unshift('undergrowth');
     const chips = keys.map((key) => {
       const entry = byKey.get(key);
       if (!entry) return null;
@@ -1445,6 +1866,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     }
     const hideBtn = byId('legend-hide');
     if (hideBtn) hideBtn.setAttribute('aria-expanded', String(state.legendExpanded));
+    // The open legend takes the right-hand column, so refit the racks beside it (repair cycle 1, F2).
+    if (state.view && typeof hooks.renderAll === 'function') hooks.renderAll();
     if (moveFocus) {
       const target = state.legendExpanded ? hideBtn : toggle;
       if (target && !target.hidden) target.focus();
@@ -1462,6 +1885,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   export const svgRenderer = Object.freeze({
     mount() { return initFloorDefs(); },
     render() { return renderMap(); },
+    // Camera-only redraw for pan / zoom (repair cycle 1, F1): same picture as render(), without the per-crown scene pass.
+    camera() { return renderMap(true); },
     setSelection() {},
     focusArea() {},
     destroy() {},

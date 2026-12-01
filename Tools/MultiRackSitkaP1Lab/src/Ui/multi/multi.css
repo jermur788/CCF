@@ -1071,3 +1071,66 @@ body[data-tutorial-simplify] #mode-spot:not([aria-pressed="true"]) { display: no
 @media (min-width: 1024px) and (max-width: 1599px) {
   .stand-chip { padding: .05rem .4rem; font-size: .7rem; }
 }
+/* CCF-2D-CROWNUI-20261130: Sheet v2 status chips, map icon badges, selection reticle and rack focus. */
+.wp-pill.wp-pending, .wp-pill.wp-approved { gap: .35rem; padding: 0; border: 0; background: transparent; color: var(--text); }
+.wp-pill > svg { width: 18px; height: 18px; }
+.wp-status { display: inline-flex; align-items: center; gap: .25rem; padding: .08rem .45rem; border-radius: 999px; font-size: .66rem; font-weight: 800; letter-spacing: .05em; white-space: nowrap; vertical-align: middle; }
+.wp-status svg { width: 14px; height: 14px; flex: none; }
+.wp-status-pending { border: 1.5px dashed var(--pending); background: #241f12; color: var(--pending); }
+.wp-status-approved { border: 1.5px solid #bfe0f5; background: var(--approved); color: #071928; }
+.wp-status-completed { border: 1px solid #637991; background: #26303b; color: #e6edf4; }
+.wp-verb { font-weight: 700; }
+.icon-badge { pointer-events: none; }
+.ring-reference { stroke: #f3d36b; stroke-width: 3.2; }
+.ring-inspect { stroke: #f3d36b; }
+.b-reference .badge-bg, .b-inspect .badge-bg { stroke: #f3d36b; }
+.b-reference .badge-text, .b-inspect .badge-text { fill: #f3d36b; }
+.browse-mark { pointer-events: none; }
+.area-tab.focused { box-shadow: inset 0 0 0 2px #91c6fa; }
+.area-tab.focused .area-name::after { content: " \2022 focused"; color: #cfe6fb; font-size: .62rem; }
+.lane-strip-pill.current { box-shadow: inset 0 0 0 2px #91c6fa; }
+.lane-mode-toggle[aria-pressed="true"]::before { content: "\25C9\00a0"; }
+.lane-mode-toggle[aria-pressed="false"]::before { content: "\25CB\00a0"; }
+.woodland-minimap .minimap-head { flex-wrap: wrap; row-gap: .1rem; }
+.woodland-minimap .minimap-mode { flex-basis: 100%; }
+.minimap-lane.active .minimap-label { fill: #ffffff; font-weight: 800; }
+.legend li svg image, .legend-chip svg image { image-rendering: auto; }
+/* Repair cycle 1 (F2): the open full legend stops above the mini-map; the mini-map stays on top and clickable. */
+.legend-panel { bottom: var(--legend-bottom, 12px); }
+.woodland-minimap { z-index: 7; }
+.woodland-minimap.compact .minimap-head { display: none; }
+.woodland-minimap.compact .minimap-svg { height: 68px; }
+/* Repair cycle 1 (F6): Sheet v2 icons on the action controls; readable status pills on the map; Expired Shelter state. */
+.btn-icon { display: inline-block; flex: none; width: 1.3em; height: 1.3em; margin-right: .32em; vertical-align: -.32em; }
+.mode-btn .btn-icon { width: 1.2em; height: 1.2em; margin-right: .25em; }
+.status-pill { pointer-events: none; }
+.status-pill rect { fill: rgba(14, 24, 36, .94); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.status-pill text { font-family: inherit; font-weight: 800; letter-spacing: .03em; dominant-baseline: central; text-anchor: start; }
+.sp-pending rect { stroke: #edc774; stroke-dasharray: 4 2.5; }
+.sp-pending text { fill: #edc774; }
+.sp-approved rect { stroke: #88c5e8; }
+.sp-approved text { fill: #88c5e8; }
+.sp-completed rect { fill: #26303b; stroke: #c9d3dd; }
+.sp-completed text { fill: #eef2f6; }
+/* Repair cycle 2 (R1, R2, R3): rank buttons and status pills are laid out clear of each other with a leader line to their crown;
+   the rank layer is clipped to the map viewport, which the renderer sizes to the space left by the dock, mini-map and legend. */
+.rank-layer { overflow: clip; }
+.map-callouts { pointer-events: none; }
+.callout-leader { fill: none; stroke-width: 1.6; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.callout-leader.callout-halo { stroke: rgba(4, 10, 18, .82); stroke-width: 3.8; }
+.callout-anchor { stroke: rgba(4, 10, 18, .82); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.callout-leader.cl-rank { stroke: #e3d3a4; }
+.callout-anchor.cl-rank { fill: #e3d3a4; }
+.callout-leader.cl-pending { stroke: #edc774; stroke-dasharray: 4 2.5; }
+.callout-anchor.cl-pending { fill: #edc774; }
+.callout-leader.cl-approved { stroke: #88c5e8; }
+.callout-anchor.cl-approved { fill: #88c5e8; }
+.callout-leader.cl-completed { stroke: #c9d3dd; }
+.callout-anchor.cl-completed { fill: #c9d3dd; }
+.shelter-state-expired { display: flex; align-items: center; flex-wrap: wrap; gap: .1rem .35rem; margin: .3rem 0; padding: .25rem .5rem; border: 1px dashed #8d99a6; border-radius: 6px; background: rgba(38, 48, 59, .7); color: #d6dde5; font-size: .8rem; font-weight: 700; cursor: default; }
+.shelter-state-expired[hidden] { display: none; }
+.shelter-state-expired .btn-icon { width: 1.6em; height: 1.6em; }
+.shelter-state-note { font-weight: 500; color: var(--muted); font-size: .74rem; }
+/* Repair cycle 1 (F4 evidence): with many racks the focused-rack card keeps a readable width, held at the right edge of the rack
+   strip, instead of being squeezed into a tall column that pushed the map down at 1280x720; the rack pills scroll beneath it. */
+.summary.multi-lane .area-cards > .area-card { flex: 0 1 auto; min-width: 15.5rem; position: sticky; right: 0; z-index: 1; }

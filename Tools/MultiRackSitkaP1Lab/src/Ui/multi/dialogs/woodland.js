@@ -5,7 +5,7 @@
 import { announce, applyPayload, clearAlert, currentFence, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
 import { openDialog } from '../commands.js';
 import { el, fixed } from '../dom.js';
-import { byId, hooks, isMultiLaneStand, resetSessionUiState, state } from '../store.js';
+import { byId, hooks, isMultiLaneStand, rackText, resetSessionUiState, state } from '../store.js';
 import { jsonCall, noticeOf } from './saves.js';
 
 let previewTimer = 0;
@@ -226,9 +226,9 @@ function renderPreviewBox(preview, refusal, builtIn) {
   if (builtIn) {
     box.className = 'woodland-preview ok';
     box.replaceChildren(
-      el('p', { class: 'woodland-preview-title' }, builtIn.title),
-      el('p', { class: 'small-note' }, builtIn.badge),
-      el('p', { class: 'small-note' }, 'Built-in 2-area stand. Saves use frozen Save v2 when Money is Off.'));
+      el('p', { class: 'woodland-preview-title' }, rackText(builtIn.title)),
+      el('p', { class: 'small-note' }, rackText(builtIn.badge)),
+      el('p', { class: 'small-note' }, 'Built-in 2-rack stand. Saves use frozen Save v2 when Money is Off.'));
     return;
   }
   if (refusal) {
@@ -248,7 +248,7 @@ function renderPreviewBox(preview, refusal, builtIn) {
     box.className = 'woodland-preview ok';
     box.replaceChildren(
       el('p', { class: 'woodland-preview-title' },
-        fixed(preview.totalAreaHa, 2) + ' ha · ' + preview.laneCount + ' lanes · ' +
+        fixed(preview.totalAreaHa, 2) + ' ha · ' + preview.laneCount + ' racks · ' +
         preview.livingStems + ' living stems · ' + preview.cellCount + ' ground cells'),
       el('p', { class: 'small-note' },
         'Planted ' + preview.plantedStems + ' · edge seed ' + preview.edgeSeedTrees +
@@ -439,7 +439,7 @@ function populateBuilderUi(builder) {
 
   const defaults = builder.defaultRecipe || {};
   byId('cwb-bounds-hint').textContent =
-    'Core bounds: ' + builder.minSideM + '–' + builder.maxSideM + ' m sides, lanes ' + builder.minLaneCount +
+    'Core bounds: ' + builder.minSideM + '–' + builder.maxSideM + ' m sides, racks ' + builder.minLaneCount +
     '–' + builder.maxLaneCount + ', age ' + builder.minStartAgeYears + '–' + builder.maxStartAgeYears +
     ' yr, stocking ' + builder.minStemsPerHa + '–' + builder.maxStemsPerHa + ' trees/ha, living-tree cap ' +
     builder.livingTreeCap + '. ' + (builder.capNote || '');
@@ -493,15 +493,15 @@ function populateOptionsUi(opts) {
   const rows = [];
 
   for (const preset of (opts.presets || [])) {
-    addRadio(rows, 'preset:' + preset.presetId, presetTitle(preset),
+    addRadio(rows, 'preset:' + preset.presetId, rackText(presetTitle(preset)),
       preset.totalStems + ' stems · ' + preset.cellCount + ' cells · ' + preset.experimentId,
       preset.presetId === 'fm-064-sitka-edge-broadleaves-v1', 'woodland-choice');
   }
   for (const b of (opts.builtIns || [])) {
-    addRadio(rows, b.key, b.title, b.badge, false, 'woodland-choice');
+    addRadio(rows, b.key, rackText(b.title), rackText(b.badge), false, 'woodland-choice');
   }
   addRadio(rows, 'custom', 'Custom woodland',
-    'Choose an Irish field shape, lanes, moisture pattern and paint, deer browsing, and a six-species mix (validated by Core)',
+    'Choose an Irish field shape, racks, moisture pattern and paint, deer browsing, and a six-species mix (validated by Core)',
     false, 'woodland-choice');
   list.replaceChildren(...rows);
 
