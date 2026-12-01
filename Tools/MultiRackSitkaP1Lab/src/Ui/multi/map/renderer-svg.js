@@ -105,21 +105,42 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     return { pos, back: pos > lo + 1e-6, forward: pos < hi - 1e-6 };
   }
 
+  // Repair cycle 2 (R2): the map viewport IS the free rectangle that mapFrame leaves beside the dock, the mini-map and the open
+  // legend. The SVG (and the rank-button layer) is sized to that rectangle by applyViewport, so at Fit, at any zoom and after
+  // any pan the map never paints under those overlays; anything outside the rectangle is clipped by the SVG viewport and is
+  // brought into view with the pan controls (the pan limits still reach every edge of the racks shown).
   export function viewBox(area) {
     const frame = mapFrame(area);
     const full = frame.full;
     const scale = frame.fit * state.zoom;
-    const w = frame.W / scale, h = frame.H / scale;
-    const rl = frame.reserveLeft / scale, rt = frame.reserveTop / scale;
-    const uw = Math.max(1e-3, w - rl - (frame.reserveRight || 0) / scale), uh = Math.max(1e-3, h - rt - (frame.reserveBottom || 0) / scale);
+    const inset = { left: frame.reserveLeft, top: frame.reserveTop, right: frame.reserveRight, bottom: frame.reserveBottom };
+    const pxW = Math.max(1, frame.W - inset.left - inset.right), pxH = Math.max(1, frame.H - inset.top - inset.bottom);
+    const w = pxW / scale, h = pxH / scale;
     const centre = state.centre || { u: full.x + full.w / 2, v: full.y + full.h / 2 };
-    const ax = viewAxis(centre.u, uw, rl, full.x, full.w);
-    const ay = viewAxis(centre.v, uh, rt, full.y, full.h);
-    return { x: ax.pos, y: ay.pos, w, h, scale, uw, uh, rl, rt,
+    const ax = viewAxis(centre.u, w, 0, full.x, full.w);
+    const ay = viewAxis(centre.v, h, 0, full.y, full.h);
+    return { x: ax.pos, y: ay.pos, w, h, scale, uw: w, uh: h, rl: 0, rt: 0, inset, pxW, pxH,
       west: ax.back, east: ax.forward, north: ay.back, south: ay.forward };
   }
 
   export function usableCentre(box) { return { u: box.x + box.rl + box.uw / 2, v: box.y + box.rt + box.uh / 2 }; }
+
+  // Places the map SVG and the rank-button layer on the viewport rectangle of the box (pane pixels). The DOM stand-in used by
+  // the smoke tests has no style or layout, so nothing is changed there.
+  function applyViewport(box) {
+    const { left, top } = box.inset;
+    if (![left, top, box.pxW, box.pxH].every(Number.isFinite)) return;
+    for (const id of ['map', 'rank-layer']) {
+      const node = byId(id);
+      if (!node || !node.style) continue;
+      node.style.left = n3(left) + 'px';
+      node.style.top = n3(top) + 'px';
+      node.style.width = n3(box.pxW) + 'px';
+      node.style.height = n3(box.pxH) + 'px';
+      node.style.right = 'auto';
+      node.style.bottom = 'auto';
+    }
+  }
 
   // Competition focus never scales or moves a crown (repair cycle 1, F7): the selected tree and its five competitors are
   // drawn at their engine centre and radius like every other crown; the competition readout lives in the panel, and the
@@ -395,6 +416,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const side = area.extent.sideM;
     const box = viewBox(area);
     const mpp = 1 / box.scale;
+    applyViewport(box);
     byId('map').setAttribute('viewBox', [box.x, box.y, box.w, box.h].map((n) => n.toFixed(4)).join(' '));
     setAttributes(byId('ground'), { x: 0, y: 0, width: side, height: side });
     const toU = (x) => x - area.extent.minXM;
@@ -413,7 +435,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const crowns = [];
     const focusCrowns = [];
     const marks = [];
-    const ranks = [];
+    const rankWanted = [];
+    const pillWanted = [];
     const items = new Map(sceneOf(area.areaId).map((item) => [item.treeId, item]));
     for (const item of sceneOf(area.areaId).slice().sort((a, b) => a.paintOrder - b.paintOrder)) {
       const sp = speciesOf(item.treeId);
@@ -434,33 +457,15 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       const className = 'tree s-' + item.status + (dimmed ? ' dimmed' : '');
       if (cached.node.getAttribute('class') !== className) cached.node.setAttribute('class', className);
       (focused ? focusCrowns : crowns).push(cached.node);
-      marks.push(...statusMarks(item, mpp, life), ...pruneMarks(area.areaId, item, mpp));
+      marks.push(...statusMarks(item, mpp, life, pillWanted), ...pruneMarks(area.areaId, item, mpp, pillWanted));
     }
     if (report) {
-      const taken = [];
-      const focus = focusItems(items, report);
-      for (const f of focus) {
-        if (f.isCrop) taken.push(tileCentre(f, TILE.crop, mpp));
-        if (f.status === 'PendingFell' || f.status === 'ApprovedFell') taken.push(tileCentre(f, TILE.status, mpp));
-      }
-      const target = items.get(report.targetTreeId);
-      if (target) {
-        taken.push(tileCentre(target, TILE.reference, mpp));
-        for (const dx of [-30, -10, 10, 30]) taken.push([target.u + dx * mpp, target.v - target.radiusM - 22 * mpp]);
-      }
-      const free = (x, y) => taken.every(([tx, ty]) => Math.hypot(tx - x, ty - y) >= 34 * mpp) &&
-        focus.every((f) => Math.hypot(f.u - x, f.v - y) >= f.radiusM * .55);
       report.topFive.forEach((entry, rank) => {
         const item = items.get(entry.treeId);
         if (!item) return;
         const chosen = draft.has(entry.treeId);
-        const fits = (a) => { const [x, y] = tileCentre(item, a, mpp); return free(x, y) && (!chosen || free(x - 23 * mpp, y)); };
-        const angle = RANK_ANGLES.find(fits) ?? TILE.rank;
-        const [x, y] = tileCentre(item, angle, mpp);
-        taken.push([x, y]);
-        if (chosen) taken.push([x - 23 * mpp, y]);
         marks.push(underline(item, chosen ? 'ring-draft' : 'ring-competitor', mpp, 0));
-        ranks.push({ treeId: entry.treeId, rank: rank + 1, x, y, chosen });
+        rankWanted.push({ treeId: entry.treeId, rank: rank + 1, chosen, item, offX: 0, offY: 0 });
       });
     }
     crowns.push(...focusCrowns);
@@ -474,11 +479,19 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     renderPlantedLayer(area.areaId, mpp);
     renderDraftPreview(area.areaId, mpp);
     renderGroundMark(area.areaId);
-    byId('marks').replaceChildren(...marks);
-    renderRankLayer(ranks, box);
-
     const chosen = inTreeMode && !currentJuvenile() && selectedId() ? items.get(selectedId()) : null;
     const lit = chosen && !state.lock ? (chosen.treeId === reference ? referenceMarks(chosen, mpp, true) : inspectMarks(chosen, mpp, true)) : [];
+    renderMapStatus(reference, draft.size);
+    const callouts = layoutCallouts(box, mpp, {
+      ranks: rankWanted,
+      pills: pillWanted.map((p) => ({ ...p, offX: 0, offY: 0 })),
+      focus: report ? focusItems(items, report).map((item) => ({ item, offX: 0, offY: 0 })) : [],
+      obstacles: [...axisLabelRects(box, 0, side, 0, side), ...paneOverlayRects(box),
+        ...(lit.length > 0 ? selectionRects(box, chosen, 0, 0, chosen.treeId === reference) : [])],
+    });
+    byId('marks').replaceChildren(...marks, callouts.group);
+    renderRankLayer(callouts.ranks, box);
+
     byId('selection').replaceChildren(...lit);
 
     byId('map-desc').textContent = 'North-up map of ' + areaName(area.areaId) + ', ' + area.areaM2Exact + ' square metres. ' +
@@ -488,7 +501,6 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       fixed(state.zoom, 2) + '× Fit · view ' + fixed(box.uw, 1) + ' × ' + fixed(box.uh, 1) + ' m');
     byId('zoom-state').textContent = state.zoom === 1 ? 'Fit' : fixed(state.zoom, 2) + '×';
     renderScale(box.scale);
-    renderMapStatus(reference, draft.size);
   }
 
   // Phase 2A-2 multi-lane view (>=3 lanes): renders active lane + visible neighbours (2 at outer edges, 3 in interior,
@@ -498,6 +510,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     const b = multiLaneBounds(visAreas);
     const box = viewBox(activeArea);
     const mpp = 1 / box.scale;
+    applyViewport(box);
     byId('map').setAttribute('viewBox', [box.x, box.y, box.w, box.h].map((n) => n.toFixed(4)).join(' '));
 
     const entries = visAreas.map((a) => {
@@ -536,6 +549,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
 
     // Draw lane borders and lane labels (active lane emphasized).
     const borderNodes = [];
+    const labelRects = [];
     for (const e of entries) {
       const isActive = e.area.areaId === state.areaId;
       const pts = e.area.polygon.map((p) => n3(p.xm) + ',' + n3(b.maxZ - p.zm)).join(' ');
@@ -554,6 +568,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         svg('rect', { x: n3(cx - pillW / 2), y: n3(py - pillH / 2), width: n3(pillW), height: n3(pillH), rx: n3(4 * mpp) }),
         svg('text', { x: n3(cx), y: n3(py + 0.5 * mpp), 'font-size': n3(10.5 * mpp) }, lbl));
       borderNodes.push(lg);
+      const at = screenOf(box, cx, py);
+      labelRects.push({ l: at.x - pillW * box.scale / 2, t: at.y - 9, r: at.x + pillW * box.scale / 2, b: at.y + 9 });
     }
     const laneBordersHost = byId('lane-borders');
     if (laneBordersHost) laneBordersHost.replaceChildren(...borderNodes);
@@ -566,7 +582,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
 
     const crownGroups = [];
     const marksGroups = [];
-    const ranks = [];
+    const rankWanted = [];
+    const pillWanted = [];
     let activeItems = null;
     let activeEntry = entries.find((e) => e.area.areaId === activeArea.areaId) || entries[0];
     // Camera-only step (pan / zoom): when nothing but the camera changed since the last full render, the crown loop is skipped
@@ -589,8 +606,9 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       const laneCrowns = [];
       const laneFocusCrowns = [];
       const laneMarks = [];
+      const lanePills = [];
 
-      if (kept) for (const { item, life } of kept.marked) laneMarks.push(...statusMarks(item, mpp, life), ...pruneMarks(aid, item, mpp));
+      if (kept) for (const { item, life } of kept.marked) laneMarks.push(...statusMarks(item, mpp, life, lanePills), ...pruneMarks(aid, item, mpp, lanePills));
       for (const item of kept ? [] : sceneOf(aid).slice().sort((a, c) => a.paintOrder - c.paintOrder)) {
         const sp = speciesOf(item.treeId);
         const focused = Boolean(isActive && focusIds && focusIds.has(item.treeId));
@@ -609,35 +627,19 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         const className = 'tree s-' + item.status + (dimmed ? ' dimmed' : '') + (isActive ? '' : ' neighbour-tree');
         if (cached.node.getAttribute('class') !== className) cached.node.setAttribute('class', className);
         (focused ? laneFocusCrowns : laneCrowns).push(cached.node);
-        const treeMarks = [...statusMarks(item, mpp, life), ...pruneMarks(aid, item, mpp)];
-        if (treeMarks.length > 0) { laneMarks.push(...treeMarks); marked.push({ item, life }); }
+        const pillsBefore = lanePills.length;
+        const treeMarks = [...statusMarks(item, mpp, life, lanePills), ...pruneMarks(aid, item, mpp, lanePills)];
+        if (treeMarks.length > 0 || lanePills.length > pillsBefore) { laneMarks.push(...treeMarks); marked.push({ item, life }); }
       }
+      for (const p of lanePills) pillWanted.push({ ...p, offX: e.offX, offY: e.offY });
 
       if (isActive && report) {
-        const taken = [];
-        const focus = focusItems(items, report);
-        for (const f of focus) {
-          if (f.isCrop) taken.push(tileCentre(f, TILE.crop, mpp));
-          if (f.status === 'PendingFell' || f.status === 'ApprovedFell') taken.push(tileCentre(f, TILE.status, mpp));
-        }
-        const target = items.get(report.targetTreeId);
-        if (target) {
-          taken.push(tileCentre(target, TILE.reference, mpp));
-          for (const dx of [-30, -10, 10, 30]) taken.push([target.u + dx * mpp, target.v - target.radiusM - 22 * mpp]);
-        }
-        const free = (x, y) => taken.every(([tx, ty]) => Math.hypot(tx - x, ty - y) >= 34 * mpp) &&
-          focus.every((f) => Math.hypot(f.u - x, f.v - y) >= f.radiusM * 0.55);
         report.topFive.forEach((entry, rank) => {
           const item = items.get(entry.treeId);
           if (!item) return;
           const chosen = draft.has(entry.treeId);
-          const fits = (a) => { const [x, y] = tileCentre(item, a, mpp); return free(x, y) && (!chosen || free(x - 23 * mpp, y)); };
-          const angle = RANK_ANGLES.find(fits) ?? TILE.rank;
-          const [x, y] = tileCentre(item, angle, mpp);
-          taken.push([x, y]);
-          if (chosen) taken.push([x - 23 * mpp, y]);
           laneMarks.push(underline(item, chosen ? 'ring-draft' : 'ring-competitor', mpp, 0));
-          ranks.push({ treeId: entry.treeId, rank: rank + 1, x: x + e.offX, y: y + e.offY, chosen });
+          rankWanted.push({ treeId: entry.treeId, rank: rank + 1, chosen, item, offX: e.offX, offY: e.offY });
         });
       }
 
@@ -658,7 +660,18 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     }
 
     fillIfChanged(byId('crowns'), crownGroups);
-    byId('marks').replaceChildren(...marksGroups);
+    const chosen = inTreeMode && !currentJuvenile() && selectedId() && activeItems ? activeItems.get(selectedId()) : null;
+    const lit = chosen && !state.lock
+      ? (chosen.treeId === reference ? referenceMarks(chosen, mpp, true) : inspectMarks(chosen, mpp, true))
+      : [];
+    renderMapStatus(reference, draft.size);
+    const callouts = layoutCallouts(box, mpp, {
+      ranks: rankWanted,
+      pills: pillWanted,
+      focus: report && activeItems ? focusItems(activeItems, report).map((item) => ({ item, offX: activeEntry.offX, offY: activeEntry.offY })) : [],
+      obstacles: [...labelRects, ...axisLabelRects(box, b.minX, b.maxX, 0, b.h), ...paneOverlayRects(box), ...(lit.length > 0 ? selectionRects(box, chosen, activeEntry.offX, activeEntry.offY, chosen.treeId === reference) : [])],
+    });
+    byId('marks').replaceChildren(...marksGroups, callouts.group);
     lastSceneFrame = { signature, lanes: lanesNow };
 
     // Multi-lane translated ground/ecology layers (overlay, clears, spot patches, deadwood, planted, draft, ground mark).
@@ -670,12 +683,8 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     renderTranslatedLayer('draft-preview', entries, (aid) => buildDraftPreviewNodes(aid, mpp));
     renderTranslatedLayer('ground-mark', entries, (aid) => buildGroundMarkNodes(aid));
 
-    renderRankLayer(ranks, box);
+    renderRankLayer(callouts.ranks, box);
 
-    const chosen = inTreeMode && !currentJuvenile() && selectedId() && activeItems ? activeItems.get(selectedId()) : null;
-    const lit = chosen && !state.lock
-      ? (chosen.treeId === reference ? referenceMarks(chosen, mpp, true) : inspectMarks(chosen, mpp, true))
-      : [];
     if (lit.length > 0 && activeEntry) {
       const sg = svg('g', { transform: 'translate(' + n3(activeEntry.offX) + ' ' + n3(activeEntry.offY) + ')' });
       sg.append(...lit);
@@ -694,7 +703,6 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       fixed(state.zoom, 2) + '× Fit · view ' + fixed(box.uw, 1) + ' × ' + fixed(box.uh, 1) + ' m');
     byId('zoom-state').textContent = state.zoom === 1 ? 'Fit' : fixed(state.zoom, 2) + '×';
     renderScale(box.scale);
-    renderMapStatus(reference, draft.size);
   }
 
   function renderTranslatedLayer(hostId, entries, buildFn) {
@@ -1188,7 +1196,6 @@ import { MAP_RENDERER_METHODS } from './contract.js';
   }
 
   const TILE = { rank: -45, status: 45, crop: 135, reference: -135 };
-  const RANK_ANGLES = [-45, 45, -135, 135, 0, 180, -90, 90];
 
   function tileCentre(item, angleDeg, mpp) {
     const angle = angleDeg * Math.PI / 180, distance = item.radiusM + 9 * mpp;
@@ -1238,25 +1245,220 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     approved: { symbol: 'ccf-status-approved', text: 'APPROVED' },
     completed: { symbol: 'ccf-status-completed', text: 'COMPLETED · HISTORY LOG' },
   };
-  function statusPill(item, kind, mpp) {
+  // Pill size in screen pixels. The text allowance (.7 em per character) covers the bold, letter-spaced capitals, so the words
+  // stay inside their own background.
+  const PILL_FONT = 9, PILL_ICON = 12, PILL_PAD = 6, PILL_GAP = 3, PILL_H = 16;
+  function pillSize(kind) {
+    return { w: Math.ceil(PILL_PAD * 2 + PILL_ICON + PILL_GAP + STATUS_PILL[kind].text.length * PILL_FONT * .7), h: PILL_H };
+  }
+  // One pill at a pixel rectangle of the viewport (repair cycle 2, R3: its place is chosen by layoutCallouts, not fixed below
+  // the crown, so nearby orders never cover each other's words).
+  function statusPillAt(box, treeId, kind, rect, placement) {
     const spec = STATUS_PILL[kind];
-    const font = 9, icon = 12, padX = 5, gap = 3;
-    const w = (padX * 2 + icon + gap + spec.text.length * font * .62) * mpp, h = 16 * mpp;
-    const x = item.u - w / 2, y = item.v + item.radiusM + 4 * mpp;
-    const g = svg('g', { class: 'status-pill sp-' + kind, 'data-status-pill': kind, 'data-tree-id': item.treeId });
+    const mpp = 1 / box.scale;
+    const x = box.x + rect.l * mpp, y = box.y + rect.t * mpp, w = (rect.r - rect.l) * mpp, h = (rect.b - rect.t) * mpp;
+    const g = svg('g', { class: 'status-pill sp-' + kind, 'data-status-pill': kind, 'data-tree-id': treeId, 'data-placement': placement });
     g.append(svg('rect', { x: n3(x), y: n3(y), width: n3(w), height: n3(h), rx: n3(h / 2) }),
-      svg('use', { href: '#' + spec.symbol, x: n3(x + padX * mpp), y: n3(y + (h - icon * mpp) / 2), width: n3(icon * mpp), height: n3(icon * mpp) }),
-      svg('text', { x: n3(x + (padX + icon + gap) * mpp), y: n3(y + h / 2 + .4 * mpp), 'font-size': n3(font * mpp) }, spec.text));
+      svg('use', { href: '#' + spec.symbol, x: n3(x + PILL_PAD * mpp), y: n3(y + (h - PILL_ICON * mpp) / 2), width: n3(PILL_ICON * mpp), height: n3(PILL_ICON * mpp) }),
+      svg('text', { x: n3(x + (PILL_PAD + PILL_ICON + PILL_GAP) * mpp), y: n3(y + h / 2 + .4 * mpp), 'font-size': n3(PILL_FONT * mpp) }, spec.text));
     return g;
   }
-  function workMarks(item, mpp, actionSymbol, approved) {
+  function workMarks(item, mpp, actionSymbol, approved, pills) {
+    if (pills) pills.push({ item, kind: approved ? 'approved' : 'pending' });
     return [statusRing(item, approved ? 'ring-approved' : 'ring-pending', mpp),
       iconBadge(item, TILE.status, actionSymbol, 'action', mpp, 20),
-      iconBadge(item, TILE.status, approved ? 'ccf-status-approved' : 'ccf-status-pending', approved ? 'approved' : 'pending', mpp, 13, [10, 9]),
-      statusPill(item, approved ? 'approved' : 'pending', mpp)];
+      iconBadge(item, TILE.status, approved ? 'ccf-status-approved' : 'ccf-status-pending', approved ? 'approved' : 'pending', mpp, 13, [10, 9])];
   }
 
-  function statusMarks(item, mpp, life) {
+  // ---- map callouts: competitor rank buttons and status pills (repair cycle 2, R1 + R3) --------------------------------------
+  // Both are laid out in viewport pixels, so they keep one size at every zoom. The rank buttons (the interactive controls) are
+  // placed first, then the status pills. A callout never overlaps another callout, a rack label or the selection tag, never
+  // covers the centre of a crown it could be confused with, and stays inside the map viewport. Each callout that does not sit
+  // right against its crown gets a short leader line back to that crown, so every button and every word names one tree. The
+  // crowns themselves are never moved or scaled (F7).
+  const RANK_HALF = 14, RANK_CHECK = 9, CALLOUT_GAP = 4;
+
+  function screenOf(box, u, v) { return { x: (u - box.x) * box.scale, y: (v - box.y) * box.scale }; }
+  function rectsOverlap(a, b) { return a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b; }
+  function overlapArea(a, b) { return Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t)); }
+  function grown(r, by) { return { l: r.l - by, t: r.t - by, r: r.r + by, b: r.b + by }; }
+  function holds(r, p) { return p.x >= r.l && p.x <= r.r && p.y >= r.t && p.y <= r.b; }
+  function insideViewport(box, r) { return r.l >= 2 && r.t >= 2 && r.r <= box.pxW - 2 && r.b <= box.pxH - 2; }
+  function discOnScreen(box, c) { return c.x >= 0 && c.y >= 0 && c.x <= box.pxW && c.y <= box.pxH; }
+  // The whole hit area of a rank button, including the ✓ badge a chosen button shows at its top-right corner. It is reserved
+  // whether or not the tree is chosen, so adding or removing a tree never moves a button.
+  function rankFootprint(x, y) { return { l: x - RANK_HALF, t: y - RANK_HALF - RANK_CHECK, r: x + RANK_HALF + RANK_CHECK, b: y + RANK_HALF }; }
+
+  // The tag and badge drawn for the selected tree (referenceMarks / inspectMarks), as viewport rectangles.
+  function selectionRects(box, item, offX, offY, isReference) {
+    const c = screenOf(box, item.u + offX, item.v + offY), r = item.radiusM * box.scale;
+    const text = isReference ? 'Reference' + (item.isCrop ? ' · Crop' : '') : 'Selected';
+    const tagW = text.length * 6.4 + 14;
+    const angle = TILE.reference * Math.PI / 180, d = r + 9;
+    const bx = c.x + Math.cos(angle) * d, by = c.y + Math.sin(angle) * d;
+    return [{ l: c.x - tagW / 2, t: c.y - r - 22 - 10, r: c.x + tagW / 2, b: c.y - r - 22 + 10 },
+      { l: bx - 10, t: by - 10, r: bx + 10, b: by + 10 }];
+  }
+
+  // The grid's axis labels (drawn above the marks by drawGrid / drawMultiLaneGrid): the metre row under the racks with its caption,
+  // and the metre column on their west side, as viewport rectangles.
+  function axisLabelRects(box, minU, maxU, topV, bottomV) {
+    const left = (minU - box.x) * box.scale, right = (maxU - box.x) * box.scale;
+    const top = (topV - box.y) * box.scale, bottom = (bottomV - box.y) * box.scale;
+    const centre = (left + right) / 2;
+    return [{ l: left - 14, t: bottom + 4, r: right + 14, b: bottom + 18 },
+      { l: centre - 170, t: bottom + 21, r: centre + 170, b: bottom + 34 },
+      { l: left - 26, t: top - 8, r: left - 4, b: bottom + 8 }];
+  }
+
+  // The map's own small overlays inside the viewport (status line, north arrow, scale bar), as viewport rectangles. They do
+  // not take clicks, but a callout under them would be hard to read.
+  function paneOverlayRects(box) {
+    const pane = byId('map-pane');
+    if (!pane || !box.inset) return [];
+    const out = [];
+    for (const node of [byId('map-status'), pane.querySelector('.map-orient'), pane.querySelector('.scale')]) {
+      if (!node || node.hidden || !(node.offsetWidth > 0)) continue;
+      const l = node.offsetLeft - box.inset.left, t = node.offsetTop - box.inset.top;
+      out.push({ l, t, r: l + node.offsetWidth, b: t + node.offsetHeight });
+    }
+    return out;
+  }
+
+  // A leader from the crown edge towards the callout, ending at the callout's edge; null when the gap is at most minGap pixels.
+  // Rank buttons always get one (minGap 0); a status pill sitting right against its crown does not need one.
+  function leaderOf(c, centre, halfW, halfH, minGap) {
+    const dx = centre.x - c.x, dy = centre.y - c.y, len = Math.hypot(dx, dy);
+    if (len < 1e-6) return null;
+    const ux = dx / len, uy = dy / len;
+    const toEdge = Math.min(Math.abs(ux) > 1e-9 ? halfW / Math.abs(ux) : Infinity, Math.abs(uy) > 1e-9 ? halfH / Math.abs(uy) : Infinity);
+    if (len - c.r - toEdge <= minGap) return null;
+    return { x1: c.x + ux * c.r, y1: c.y + uy * c.r, x2: centre.x - ux * toEdge, y2: centre.y - uy * toEdge };
+  }
+  function leaderNodes(box, line, kind, treeId) {
+    const mpp = 1 / box.scale;
+    const d = 'M ' + n3(box.x + line.x1 * mpp) + ' ' + n3(box.y + line.y1 * mpp) + ' L ' + n3(box.x + line.x2 * mpp) + ' ' + n3(box.y + line.y2 * mpp);
+    return [svg('path', { class: 'callout-leader callout-halo', d }),
+      svg('path', { class: 'callout-leader cl-' + kind, d, 'data-leader-for': treeId }),
+      svg('circle', { class: 'callout-anchor cl-' + kind, cx: n3(box.x + line.x1 * mpp), cy: n3(box.y + line.y1 * mpp), r: n3(2.4 * mpp) })];
+  }
+
+  // Picks the first candidate that is free; when none is, the one with the least overlap (so a crowded map still shows every
+  // callout, recorded as data-placement="crowded").
+  function pickSpot(candidates, rectOf, free, penalty) {
+    let fallback = null, fallbackCost = Infinity;
+    for (const cand of candidates) {
+      const rect = rectOf(cand);
+      if (free(rect)) return { cand, rect, crowded: false };
+      const cost = penalty(rect);
+      if (cost < fallbackCost) { fallback = { cand, rect, crowded: true }; fallbackCost = cost; }
+    }
+    return fallback;
+  }
+
+  function layoutCallouts(box, mpp, request) {
+    const discOf = (item, offX, offY) => { const s = screenOf(box, item.u + offX, item.v + offY); return { x: s.x, y: s.y, r: item.radiusM * box.scale }; };
+    const blockers = request.obstacles.filter((r) => [r.l, r.t, r.r, r.b].every(Number.isFinite));
+    const focusDiscs = request.focus.map((f) => discOf(f.item, f.offX, f.offY));
+    const pillDiscs = request.pills.map((p) => discOf(p.item, p.offX, p.offY));
+    const nodes = [];
+    const ranks = [];
+    const placed = [];
+    const ready = Number.isFinite(box.scale) && Number.isFinite(box.pxW) && Number.isFinite(box.pxH);
+
+    // Rank buttons radiate away from the centre of the focused cluster, nearest free ring first.
+    const hub = focusDiscs.length > 0
+      ? { x: focusDiscs.reduce((s, c) => s + c.x, 0) / focusDiscs.length, y: focusDiscs.reduce((s, c) => s + c.y, 0) / focusDiscs.length }
+      : { x: 0, y: 0 };
+    for (const want of request.ranks) {
+      const c = discOf(want.item, want.offX, want.offY);
+      let spot = null;
+      if (ready) {
+        const out = Math.atan2(c.y - hub.y, c.x - hub.x);
+        const outward = Math.hypot(c.x - hub.x, c.y - hub.y) > 1 ? out : -Math.PI / 4;
+        const candidates = [];
+        for (const ring of [20, 36, 54, 74, 96, 120, 146]) {
+          const steps = [];
+          for (let k = 0; k < 24; k++) steps.push(k * Math.PI / 12);
+          steps.sort((a, b) => (1 - Math.cos(a)) - (1 - Math.cos(b)));
+          for (const turn of steps) for (const sign of turn === 0 || turn === Math.PI ? [1] : [1, -1]) {
+            const a = outward + sign * turn;
+            candidates.push({ x: c.x + Math.cos(a) * (c.r + ring), y: c.y + Math.sin(a) * (c.r + ring) });
+          }
+        }
+        const onScreen = discOnScreen(box, c);
+        const coversCentre = (rect) => focusDiscs.some((f) => holds(grown(rect, 3), f));
+        const free = (rect) => (!onScreen || insideViewport(box, rect)) && !coversCentre(rect) &&
+          !placed.some((p) => rectsOverlap(grown(rect, CALLOUT_GAP), p)) && !blockers.some((o) => rectsOverlap(grown(rect, 2), o));
+        const penalty = (rect) => (onScreen && !insideViewport(box, rect) ? 1e6 : 0) + (coversCentre(rect) ? 1e5 : 0) +
+          placed.reduce((s, p) => s + 100 * overlapArea(rect, p), 0) + blockers.reduce((s, o) => s + overlapArea(rect, o), 0);
+        spot = pickSpot(candidates, (p) => rankFootprint(p.x, p.y), free, penalty);
+      }
+      const x = spot ? spot.cand.x : c.x, y = spot ? spot.cand.y : c.y;
+      if (spot) {
+        placed.push(spot.rect);
+        const line = leaderOf(c, { x, y }, RANK_HALF, RANK_HALF, 0);
+        if (line) nodes.push(...leaderNodes(box, line, 'rank', want.treeId));
+      }
+      ranks.push({ treeId: want.treeId, rank: want.rank, chosen: want.chosen, x: box.x + x * mpp, y: box.y + y * mpp,
+        placement: spot && spot.crowded ? 'crowded' : 'clear' });
+    }
+
+    // Status pills, in tree-id order so a cluster keeps the same arrangement from one frame to the next.
+    const order = request.pills.map((p, i) => i).sort((a, b) => String(request.pills[a].item.treeId).localeCompare(String(request.pills[b].item.treeId)));
+    const pillNodes = [];
+    for (const i of order) {
+      const want = request.pills[i], c = pillDiscs[i];
+      const { w, h } = pillSize(want.kind);
+      const below = { l: c.x - w / 2, t: c.y + c.r + 4 };
+      let spot = null;
+      if (ready && discOnScreen(box, c)) {
+        const step = h + 5;
+        const candidates = [];
+        for (let k = 0; k <= 7; k++) {
+          for (const dx of [0, -(w / 2 + 8), w / 2 + 8, -(w + 14), w + 14]) {
+            candidates.push({ l: c.x - w / 2 + dx, t: c.y + c.r + 4 + k * step });
+            candidates.push({ l: c.x - w / 2 + dx, t: c.y - c.r - 4 - h - k * step });
+          }
+        }
+        for (let k = -4; k <= 4; k++) {
+          candidates.push({ l: c.x + c.r + 8, t: c.y - h / 2 + k * step });
+          candidates.push({ l: c.x - c.r - 8 - w, t: c.y - h / 2 + k * step });
+        }
+        // Keep each candidate inside the viewport, then try the closest to the crown first (the default spot, just below the
+        // crown, wins whenever it is free).
+        const clamp = (cand) => ({ l: Math.min(Math.max(cand.l, 3), box.pxW - w - 3), t: Math.min(Math.max(cand.t, 3), box.pxH - h - 3) });
+        const reach = (cand) => {
+          const nx = Math.max(cand.l, Math.min(c.x, cand.l + w)), ny = Math.max(cand.t, Math.min(c.y, cand.t + h));
+          return Math.hypot(nx - c.x, ny - c.y) + (cand.t < c.y ? 1 : 0) + Math.abs(cand.l + w / 2 - c.x) * .02;
+        };
+        const seen = new Set();
+        const list = candidates.map(clamp).filter((cand) => {
+          const key = Math.round(cand.l) + ',' + Math.round(cand.t);
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        }).sort((a, b) => reach(a) - reach(b));
+        const coversCentre = (rect) => pillDiscs.some((d) => holds(grown(rect, 2), d)) || focusDiscs.some((d) => holds(grown(rect, 2), d));
+        const free = (rect) => insideViewport(box, rect) && !coversCentre(rect) &&
+          !placed.some((p) => rectsOverlap(grown(rect, 3), p)) && !blockers.some((o) => rectsOverlap(grown(rect, 2), o));
+        const penalty = (rect) => placed.reduce((s, p) => s + 100 * overlapArea(rect, p), 0) +
+          blockers.reduce((s, o) => s + overlapArea(rect, o), 0) + (coversCentre(rect) ? 50 : 0);
+        spot = pickSpot(list, (cand) => ({ l: cand.l, t: cand.t, r: cand.l + w, b: cand.t + h }), free, penalty);
+      }
+      const rect = spot ? spot.rect : { l: below.l, t: below.t, r: below.l + w, b: below.t + h };
+      placed.push(rect);
+      const line = leaderOf(c, { x: (rect.l + rect.r) / 2, y: (rect.t + rect.b) / 2 }, w / 2, h / 2, 7);
+      if (line) nodes.push(...leaderNodes(box, line, want.kind, want.item.treeId));
+      const placement = spot && spot.crowded ? 'crowded' : Math.abs(rect.l - below.l) < .5 && Math.abs(rect.t - below.t) < .5 ? 'below' : 'moved';
+      pillNodes.push(statusPillAt(box, want.item.treeId, want.kind, rect, placement));
+    }
+    const group = svg('g', { class: 'map-callouts', 'data-map-callouts': String(ranks.length + pillNodes.length) });
+    group.append(...nodes, ...pillNodes);
+    return { group, ranks };
+  }
+
+  function statusMarks(item, mpp, life, pills) {
     const marks = [];
     // Rule 5: Retained crop tree framed by double gold ring + white C on a dark disc (#ccf-crop-ring), never sawn lumber.
     if (item.isCrop) {
@@ -1265,16 +1467,16 @@ import { MAP_RENDERER_METHODS } from './contract.js';
         x: n3(item.u - span), y: n3(item.v - span), width: n3(2 * span), height: n3(2 * span) }));
     }
     if (item.status === 'PendingFell') {
-      marks.push(...workMarks(item, mpp, 'ccf-action-fell', false));
+      marks.push(...workMarks(item, mpp, 'ccf-action-fell', false, pills));
     } else if (item.status === 'ApprovedFell') {
-      marks.push(...workMarks(item, mpp, 'ccf-action-fell', true));
+      marks.push(...workMarks(item, mpp, 'ccf-action-fell', true, pills));
     } else if (item.status === 'Felled') {
       // A standing snag (NaturalDead) is drawn by its crown art itself (the Sheet v2 deadwood picture), so it needs no badge.
       const d = Math.min(item.radiusM * .45, 6 * mpp);
       marks.push(svg('path', { class: 'stump-x', d: 'M ' + n3(item.u - d) + ' ' + n3(item.v - d) + ' L ' + n3(item.u + d) + ' ' +
         n3(item.v + d) + ' M ' + n3(item.u - d) + ' ' + n3(item.v + d) + ' L ' + n3(item.u + d) + ' ' + n3(item.v - d) }),
-        iconBadge(item, TILE.status, 'ccf-status-completed', 'executed', mpp, 18),
-        statusPill(item, 'completed', mpp));
+        iconBadge(item, TILE.status, 'ccf-status-completed', 'executed', mpp, 18));
+      if (pills) pills.push({ item, kind: 'completed' });
     }
     return marks;
   }
@@ -1296,6 +1498,7 @@ import { MAP_RENDERER_METHODS } from './contract.js';
       const why = blockedReason(state.areaId, r.treeId) ||
         (planLocked ? 'The plan is approved, so editing is locked' : frozenNow ? 'Please wait' : null);
       const button = el('button', { type: 'button', class: 'rank-toggle', 'data-rank-toggle': r.treeId, 'data-rank': r.rank,
+        'data-rank-placement': r.placement || null,
         'data-focus-key': 'rank:' + r.treeId, 'aria-pressed': String(r.chosen && !why), 'aria-disabled': why ? 'true' : null,
         'aria-label': 'Competitor ' + r.rank + ', tree ' + r.treeId + ', Fell draft' + (why ? ' (' + why + ')' : ''),
         title: 'Competitor ' + r.rank + ' · ' + r.treeId + (why ? ' · ' + why : r.chosen ? ' · in the Fell draft (click to remove)' : ' · click to add to the Fell draft') },
@@ -1341,10 +1544,10 @@ import { MAP_RENDERER_METHODS } from './contract.js';
     return marks;
   }
 
-  function pruneMarks(areaId, item, mpp) {
+  function pruneMarks(areaId, item, mpp, pills) {
     const ps = pruneStatusOf(areaId, item.treeId);
     if (!ps || !ps.planState) return [];
-    return workMarks(item, mpp, 'ccf-action-prune', ps.planState !== 'PendingPrune');
+    return workMarks(item, mpp, 'ccf-action-prune', ps.planState !== 'PendingPrune', pills);
   }
 
   // ---- grid and legend ------------------------------------------------------------------------------------------------

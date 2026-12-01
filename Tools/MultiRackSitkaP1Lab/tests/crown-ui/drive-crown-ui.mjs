@@ -1,5 +1,6 @@
 // CCF Multi 2D — Crown sprites, Sheet v2 icons and unified rack UI (CCF-2D-CROWNUI-20261130), real Edge over CDP.
-// Modes: 'main' (art, icon identity, 1/2/5/8/10-rack navigation, mini-map jump, Pending -> Approve -> Execute pills,
+// Modes: 'repair2' (only the repair cycle 2 checks: R1 rank controls, R2 overlay clearance at zoom and pan, R3 clustered status
+// pills), 'perf' (camera responsiveness) and 'main' (art, icon identity, 1/2/5/8/10-rack navigation, mini-map jump, Pending -> Approve -> Execute pills,
 // 2,700-stem performance, colour + greyscale screenshots at 1920x1080 and 1280x720, Save v3) and 'load' (after a server
 // restart: Load the Save v3 slot and check the woodland and rack names come back).
 'use strict';
@@ -18,6 +19,10 @@ const slotName = opt('slot', 'crownui-v3');
 const url = opt('url');
 const out = opt('out', '.');
 const gpu = opt('gpu', '0') === '1';
+// CROWNUI_HEADED=1 (repair cycle 2, F1 evidence): a normal headed Edge window instead of headless. It asks for an off-screen
+// position (CROWNUI_WINDOW_POS, default -2600,0; Edge may clamp it back onto a display) with occlusion throttling off so the
+// window keeps presenting frames. The run logs the window's real position and visibility. Used with --gpu 1.
+const headed = process.env.CROWNUI_HEADED === '1';
 const EDGE = process.env.EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const expectedPath = join(out, 'crownui-expected.json');
 let vpLabel = '[1920x1080]';
@@ -73,7 +78,11 @@ async function launch(width, height) {
   const port = await freePort();
   const profile = join(tmpdir(), 'ccf-crownui-edge-' + process.pid + '-' + Date.now());
   mkdirSync(profile, { recursive: true });
-  const child = spawn(EDGE, ['--headless=new', ...(gpu ? [] : ['--disable-gpu']), '--no-first-run', '--no-default-browser-check',
+  const modeArgs = headed
+    ? ['--window-position=' + (process.env.CROWNUI_WINDOW_POS || '-2600,0'), '--disable-features=CalculateNativeWinOcclusion',
+      '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding']
+    : ['--headless=new'];
+  const child = spawn(EDGE, [...modeArgs, ...(gpu ? [] : ['--disable-gpu']), '--no-first-run', '--no-default-browser-check',
     '--disable-extensions', '--hide-scrollbars', '--force-device-scale-factor=1', `--window-size=${width},${height}`,
     '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore', detached: false });
   let target = null;
@@ -587,7 +596,9 @@ async function perfPhase(cdp) {
   await setViewport(cdp, 1920, 1080);
   await navigate(cdp, 'perf initial load');
   const renderer = await gpuInfo(cdp);
-  log(`INFO browser: ${gpu ? 'GPU allowed (no --disable-gpu)' : 'software (--disable-gpu)'}; WebGL renderer: ${renderer}`);
+  log(`INFO browser: ${headed ? 'HEADED window' : 'headless'}, ${gpu ? 'GPU allowed (no --disable-gpu)' : 'software (--disable-gpu)'}; WebGL renderer: ${renderer}`);
+  const env = await evaluate(cdp, `({ ua: navigator.userAgent, vis: document.visibilityState, focus: document.hasFocus(), screenX, screenY, outer: [outerWidth, outerHeight] })`);
+  log(`INFO browser window: ${JSON.stringify(env)}`);
   const options = (await fetchJson(cdp, 'api/multi/woodland/options')).payload;
   const SP = options.builder.species.map((s) => s.value);
   const results = [];
@@ -607,9 +618,9 @@ async function perfPhase(cdp) {
   const worst = results.reduce((m, r) => Math.max(m, r.pan.median, r.zoom.median), 0);
   // The acceptance criterion is set on the reference configuration (headless Edge, software raster, as in the independent
   // review). The GPU-allowed run is reported separately and is not pass/fail (headless GPU timing on this host is noisy).
-  if (gpu) log(`INFO F1 GPU-allowed run (report only): worst median input-to-frame ${worst.toFixed(1)} ms over 1,300 / 2,700 / 3,000 crowns at 1920x1080 and 1280x720`);
+  if (gpu) log(`INFO F1 ${headed ? 'HEADED ' : ''}GPU-allowed run (report only): worst median input-to-frame ${worst.toFixed(1)} ms over 1,300 / 2,700 / 3,000 crowns at 1920x1080 and 1280x720`);
   else check(worst <= CAMERA_ACCEPT_MS, `F1 responsiveness criterion: median input-to-frame for pan and for zoom <= ${CAMERA_ACCEPT_MS} ms at 1,300, 2,700 and 3,000 crowns, 1920x1080 and 1280x720 (worst median ${worst.toFixed(1)} ms; software raster)`);
-  writeFileSync(join(out, `crownui-camera-${gpu ? 'gpu' : 'software'}.json`), JSON.stringify(results, null, 2));
+  writeFileSync(join(out, `crownui-camera-${headed ? 'headed-' : ''}${gpu ? 'gpu' : 'software'}.json`), JSON.stringify(results, null, 2));
   audit.collect();
   check(audit.bad.length === 0 && audit.consoleIssues.length === 0 && audit.csp.length === 0,
     `D4 perf run: zero 404/5xx/external, zero console errors, zero CSP violations (net=${JSON.stringify(audit.bad.slice(0, 5))}, console=${JSON.stringify(audit.consoleIssues.slice(0, 5))})`);
@@ -866,6 +877,347 @@ async function snagArtCheck(cdp) {
     await shot(cdp, 'snag-deadwood-art');
     await click(cdp, '#zoom-fit');
   }
+}
+
+// ---- Repair cycle 2 checks -------------------------------------------------------------------------------------------------
+// A real mouse click at viewport pixel (x, y), with no scrollIntoView (that could scroll an inner layer and move the target).
+async function mouseAt(cdp, x, y) {
+  const base = { x, y, button: 'left', clickCount: 1, pointerType: 'mouse' };
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...base, button: 'none' });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...base });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base });
+}
+async function idle(cdp, what) {
+  await waitFor(cdp, `(async () => !(${STORE}).state.busy && !document.documentElement.classList.contains('busy'))()`, 'idle ' + what, 20000);
+}
+async function mapIntoView(cdp) {
+  await evaluate(cdp, "document.getElementById('map-pane').scrollIntoView({ block: 'nearest', inline: 'nearest' })");
+  await sleep(150);
+}
+const overlapPx = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+
+// R1: every rank button, its leader line, its hit-test and its footprint (the ✓ badge of a chosen button included).
+const RANK_SCAN = `(async () => { const st = ${STORE}; const rep = st.currentReport();
+  const mapEl = document.getElementById('map'); const m = mapEl.getBoundingClientRect(); const ctm = mapEl.getScreenCTM();
+  const buttons = [...document.querySelectorAll('#rank-layer [data-rank-toggle]')].map((b) => {
+    const r = b.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const hit = document.elementFromPoint(x, y); const hb = hit && hit.closest('[data-rank-toggle]');
+    const id = b.getAttribute('data-rank-toggle');
+    const leader = document.querySelector('#marks path.callout-leader.cl-rank[data-leader-for="' + id + '"]');
+    const crown = document.querySelector('#crowns g[data-tree-id="' + id + '"] circle.crown');
+    let lead = null;
+    if (leader && crown) {
+      const p0 = leader.getPointAtLength(0).matrixTransform(ctm), p1 = leader.getPointAtLength(leader.getTotalLength()).matrixTransform(ctm);
+      const cb = crown.getBoundingClientRect(); const cx = cb.left + cb.width / 2, cy = cb.top + cb.height / 2;
+      const nx = Math.max(r.left, Math.min(p1.x, r.right)), ny = Math.max(r.top, Math.min(p1.y, r.bottom));
+      lead = { startOffEdge: Math.abs(Math.hypot(p0.x - cx, p0.y - cy) - cb.width / 2), endOffButton: Math.hypot(nx - p1.x, ny - p1.y) };
+    }
+    return { id, rank: +b.getAttribute('data-rank'), text: b.textContent.trim(), x, y, box: [r.left, r.top, r.right, r.bottom],
+      foot: [r.left, r.top - 9, r.right + 9, r.bottom], hit: hb ? hb.getAttribute('data-rank-toggle') : (hit ? hit.tagName + '#' + hit.id : null),
+      placement: b.getAttribute('data-rank-placement'), pressed: b.getAttribute('aria-pressed'), leader: Boolean(leader), lead }; });
+  return { buttons, expected: rep ? rep.topFive.map((n) => n.treeId) : [], map: [m.left, m.top, m.right, m.bottom] }; })()`;
+
+async function rankControlChecks(cdp, label, withClicks) {
+  await mapIntoView(cdp);
+  await idle(cdp, 'before rank scan');
+  const s = await evaluate(cdp, RANK_SCAN);
+  const b = s.buttons;
+  let pairs = 0;
+  for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) if (overlapPx(b[i].foot, b[j].foot) > 0) pairs++;
+  const ids = b.map((x) => x.id);
+  const inside = b.every((x) => x.box[0] >= s.map[0] - 0.5 && x.box[1] >= s.map[1] - 0.5 && x.box[2] <= s.map[2] + 0.5 && x.box[3] <= s.map[3] + 0.5);
+  const hits = b.filter((x) => x.hit === x.id).length;
+  const leadersOk = b.every((x) => x.leader && x.lead && x.lead.startOffEdge <= 1.5 && x.lead.endOffButton <= 1.5);
+  check(b.length === 5 && JSON.stringify(ids) === JSON.stringify(s.expected) && b.every((x, i) => x.rank === i + 1 && x.text === String(i + 1)) &&
+    pairs === 0 && hits === 5 && inside && b.every((x) => x.placement === 'clear'),
+    `R1 ${label}: 5 rank controls carry their own tree ids ${JSON.stringify(ids)}; ${pairs} overlapping hit-area pairs (✓ badge included); ` +
+    `centre hit-test reaches the intended button ${hits}/5 (${b.map((x) => x.rank + '@' + Math.round(x.x) + ',' + Math.round(x.y) + '->' + x.hit).join(' ')}); all inside the map viewport: ${inside}`);
+  check(leadersOk, `R1 ${label}: every rank control has a leader line from its own crown edge to the button (${b.map((x) => x.id + ':' + (x.lead ? x.lead.startOffEdge.toFixed(2) + '/' + x.lead.endOffButton.toFixed(2) : 'none')).join(' ')})`);
+  if (!withClicks) return s;
+  // A real pointer click at the centre of each button toggles exactly that tree in the local Fell draft; a second click restores it.
+  const results = [];
+  for (const btn of b) {
+    const before = await evaluate(cdp, `(async () => { const st = ${STORE}; return st.draftOf(st.state.areaId).slice(); })()`);
+    await idle(cdp, 'before rank click');
+    await mouseAt(cdp, btn.x, btn.y);
+    await waitFor(cdp, `(async () => { const st = ${STORE}; return st.draftOf(st.state.areaId).length !== ${before.length}; })()`, 'draft change after rank ' + btn.rank, 8000).catch(() => null);
+    const after = await evaluate(cdp, `(async () => { const st = ${STORE}; return st.draftOf(st.state.areaId).slice(); })()`);
+    const added = after.filter((x) => !before.includes(x)), removed = before.filter((x) => !after.includes(x));
+    // The button must not have moved after the toggle (its footprint reserves the ✓ badge).
+    const moved = await evaluate(cdp, `(() => { const e = document.querySelector('#rank-layer [data-rank-toggle="${btn.id}"]'); if (!e) return 'gone';
+      const r = e.getBoundingClientRect(); return Math.hypot(r.left + r.width / 2 - ${btn.x}, r.top + r.height / 2 - ${btn.y}); })()`);
+    await idle(cdp, 'before rank restore');
+    await mouseAt(cdp, btn.x, btn.y);
+    await waitFor(cdp, `(async () => { const st = ${STORE}; return st.draftOf(st.state.areaId).length === ${before.length}; })()`, 'draft restore after rank ' + btn.rank, 8000).catch(() => null);
+    const restored = await evaluate(cdp, `(async () => { const st = ${STORE}; return st.draftOf(st.state.areaId).slice(); })()`);
+    results.push({ rank: btn.rank, id: btn.id, added, removed, moved, restored: JSON.stringify(restored.slice().sort()) === JSON.stringify(before.slice().sort()) });
+  }
+  const good = results.filter((r) => r.added.length === 1 && r.added[0] === r.id && r.removed.length === 0 && r.moved !== 'gone' && r.moved < 0.5 && r.restored);
+  check(good.length === 5, `R1 ${label}: a real pointer click at each rank centre toggles exactly that tree (and a second click restores the draft): ` +
+    results.map((r) => r.rank + ':' + r.id + '->+' + JSON.stringify(r.added) + (r.removed.length ? ' -' + JSON.stringify(r.removed) : '') + (r.moved > 0.5 ? ' MOVED' : '') + (r.restored ? '' : ' NOT-RESTORED')).join('; '));
+  return s;
+}
+
+// R2: overlay clearance at any camera. The SVG viewport and the overlays must be disjoint; on a 5 px grid inside each overlay no
+// painted rack point and no hit-testable map element may appear, and no crown centre inside the painted viewport lies under one.
+const ZOOM_SCAN = `(() => {
+  const r = (e) => { if (!e || e.hidden) return null; const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 ? [b.left, b.top, b.right, b.bottom] : null; };
+  const mapEl = document.getElementById('map'); const map = r(mapEl); const inv = mapEl.getScreenCTM().inverse();
+  const overlays = { minimap: r(document.getElementById('woodland-minimap')), legend: r(document.getElementById('legend-panel')), dock: r(document.getElementById('map-dock')) };
+  const inRect = (k, x, y) => k && x >= k[0] && x <= k[2] && y >= k[1] && y <= k[3];
+  const area = (a, b) => (a && b) ? Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1])) : 0;
+  const out = { map, overlays, mapOverlap: {}, crownsUnder: {}, clippedUnder: {}, rackPts: {}, mapHits: {}, samples: {}, crownsVisible: 0 };
+  const crowns = [...document.querySelectorAll('#crowns g[data-tree-id] circle.crown')].map((c) => { const b = c.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+  out.crownsVisible = crowns.filter((c) => inRect(map, c.x, c.y)).length;
+  const polys = [...document.querySelectorAll('#lane-borders [data-lane-border]')];
+  for (const [name, k] of Object.entries(overlays)) {
+    if (!k) continue;
+    out.mapOverlap[name] = Math.round(area(map, k));
+    out.crownsUnder[name] = crowns.filter((c) => inRect(k, c.x, c.y) && inRect(map, c.x, c.y)).length;
+    out.clippedUnder[name] = crowns.filter((c) => inRect(k, c.x, c.y) && !inRect(map, c.x, c.y)).length;
+    let pts = 0, hits = 0, n = 0;
+    for (let y = k[1] + 1; y < k[3]; y += 5) for (let x = k[0] + 1; x < k[2]; x += 5) {
+      n++;
+      const p = new DOMPoint(x, y).matrixTransform(inv);
+      if (inRect(map, x, y) && polys.some((poly) => poly.isPointInFill(new DOMPoint(p.x, p.y)))) pts++;
+      const e = document.elementFromPoint(x, y);
+      if (e && (e.closest('#map') || e.closest('#rank-layer [data-rank-toggle]'))) hits++;
+    }
+    out.rackPts[name] = pts; out.mapHits[name] = hits; out.samples[name] = n;
+  }
+  out.zoom = document.getElementById('zoom-state').textContent; out.viewBox = mapEl.getAttribute('viewBox');
+  return out; })()`;
+
+function zoomScanOk(z) {
+  const names = ['minimap', 'legend'].filter((n) => z.overlays[n]);
+  return z.map && z.overlays.minimap && names.every((n) => z.mapOverlap[n] === 0 && z.crownsUnder[n] === 0 && z.rackPts[n] === 0 && z.mapHits[n] === 0) &&
+    (!z.overlays.dock || (z.mapOverlap.dock === 0 && z.crownsUnder.dock === 0 && z.mapHits.dock === 0)) && z.crownsVisible > 0;
+}
+function zoomScanText(z) {
+  return ['minimap', 'legend', 'dock'].filter((n) => z.overlays[n]).map((n) => `${n}: overlap ${z.mapOverlap[n]}px², ${z.crownsUnder[n]} painted crown centres, ` +
+    `${z.rackPts[n]}/${z.samples[n]} rack samples, ${z.mapHits[n]} map hits (${z.clippedUnder[n]} clipped beyond the viewport)`).join('; ') +
+    `; ${z.crownsVisible} crowns in view; map ${JSON.stringify(z.map.map(Math.round))}`;
+}
+
+async function cameraClick(cdp, id) {
+  await idle(cdp, 'before ' + id);
+  await click(cdp, id);
+  await idle(cdp, 'after ' + id);
+  await sleep(150);
+}
+
+async function overlayZoomChecks(cdp, w, h, legendOpen) {
+  const where = `${legendOpen ? 'legend + alert open' : 'alert open'}`;
+  await mapIntoView(cdp);
+  // Focus Rack 2 from the dock, Fit, then Zoom In three times (1.52x).
+  await cameraClick(cdp, '#area-switch [data-area="MA-B"]');
+  await waitFor(cdp, `(async () => (${STORE}).state.areaId === 'MA-B')()`, 'Rack 2 focused');
+  if (!(await evaluate(cdp, "document.getElementById('zoom-out').disabled"))) await cameraClick(cdp, '#zoom-fit');
+  const fit = await evaluate(cdp, ZOOM_SCAN);
+  for (let i = 0; i < 3; i++) await cameraClick(cdp, '#zoom-in');
+  await mapIntoView(cdp);
+  const states = [['Fit', fit], ['1.52x', await evaluate(cdp, ZOOM_SCAN)]];
+  await shot(cdp, 'zoom152-' + (legendOpen ? 'legend-open' : 'legend-closed'));
+  for (const [dir, n] of [['east', 1], ['west', 2], ['south', 1], ['north', 1]]) {
+    for (let i = 0; i < n; i++) if (!(await evaluate(cdp, `document.getElementById('pan-${dir}').disabled`))) await cameraClick(cdp, '#pan-' + dir);
+    await mapIntoView(cdp);
+    states.push(['1.52x after pan ' + dir + (n > 1 ? ' x' + n : ''), await evaluate(cdp, ZOOM_SCAN)]);
+    if (dir === 'west') await shot(cdp, 'zoom152-pan-west-' + (legendOpen ? 'legend-open' : 'legend-closed'));
+  }
+  for (const [name, z] of states) {
+    check(zoomScanOk(z) && (name === 'Fit' ? z.zoom === 'Fit' : z.zoom === '1.52×'),
+      `R2 MA-1 Rack 2 at ${name} (${where}, ${w}x${h}, zoom ${z.zoom}): ${zoomScanText(z)}`);
+  }
+  // Every part of Rack 2 can be brought into the viewport: pan to the east and south limits, then the rack's south-east-most
+  // corner is inside the painted map.
+  for (const dir of ['east', 'south']) {
+    for (let i = 0; i < 12 && !(await evaluate(cdp, `document.getElementById('pan-${dir}').disabled`)); i++) await cameraClick(cdp, '#pan-' + dir);
+  }
+  const reach = await evaluate(cdp, `(() => { const map = document.getElementById('map'); const m = map.getBoundingClientRect(); const ctm = map.getScreenCTM();
+    const poly = document.querySelector('#lane-borders [data-lane-border="MA-B"]'); const pts = [...poly.points].map((p) => new DOMPoint(p.x, p.y).matrixTransform(ctm));
+    const far = pts.reduce((a, p) => (p.x + p.y > a.x + a.y ? p : a)); return { far: [far.x, far.y].map(Math.round), m: [m.left, m.top, m.right, m.bottom].map(Math.round),
+      inside: far.x >= m.left - 1 && far.x <= m.right + 1 && far.y >= m.top - 1 && far.y <= m.bottom + 1 }; })()`);
+  const zs = await evaluate(cdp, ZOOM_SCAN);
+  check(reach.inside && zoomScanOk(zs), `R2 ${where}, ${w}x${h}: panning to the east and south limits brings Rack 2's far corner ${JSON.stringify(reach.far)} into the map viewport ${JSON.stringify(reach.m)} with the overlays still clear (${zoomScanText(zs)})`);
+  await shot(cdp, 'zoom152-pan-south-east-' + (legendOpen ? 'legend-open' : 'legend-closed'));
+  // At this zoom: a real click on the Rack 2 crown nearest the mini-map (a visible, hit-testable one), then mini-map pointer click
+  // (Rack 1) and keyboard Enter (Rack 2).
+  const target = await evaluate(cdp, `(() => { const map = document.getElementById('map').getBoundingClientRect(); const mm = document.getElementById('woodland-minimap').getBoundingClientRect();
+    const list = [...document.querySelectorAll('#crowns [data-lane-crowns="MA-B"] g[data-tree-id]')].map((g) => { const b = g.querySelector('circle.crown').getBoundingClientRect();
+      const x = b.left + b.width / 2, y = b.top + b.height / 2; const e = document.elementFromPoint(x, y); const hit = e && e.closest('#crowns g[data-tree-id]');
+      return { id: g.getAttribute('data-tree-id'), x, y, ok: x > map.left && x < map.right && y > map.top && y < map.bottom && hit === g }; }).filter((t) => t.ok);
+    list.sort((a, b) => Math.hypot(a.x - mm.left, a.y - mm.bottom) - Math.hypot(b.x - mm.left, b.y - mm.bottom)); return list[0] || null; })()`);
+  if (target) {
+    await idle(cdp, 'before Rack 2 crown click');
+    await sleep(200);
+    await mouseAt(cdp, target.x, target.y);
+    await waitFor(cdp, `(async () => { const st = ${STORE}; return st.state.areaId === 'MA-B' && st.selectedId() === ${JSON.stringify(target.id)}; })()`, 'Rack 2 crown click at zoom', 15000).catch(() => null);
+  }
+  const sel = await evaluate(cdp, `(async () => { const st = ${STORE}; return { area: st.state.areaId, id: st.selectedId(), zoom: document.getElementById('zoom-state').textContent }; })()`);
+  check(Boolean(target) && sel.area === 'MA-B' && sel.id === target.id,
+    `R2 ${where}, ${w}x${h} at ${sel.zoom}: a real click on the Rack 2 crown nearest the mini-map (${target && target.id} at ${target && Math.round(target.x)},${target && Math.round(target.y)}) selects ${sel.id} in ${sel.area}`);
+  if (await evaluate(cdp, "Boolean(document.getElementById('inspect-close') && document.getElementById('inspect-close').offsetParent)")) await click(cdp, '#inspect-close');
+  await mapIntoView(cdp);
+  await click(cdp, '#woodland-minimap [data-minimap-lane="MA-A"] .minimap-poly');
+  await waitFor(cdp, `(async () => (${STORE}).state.areaId === 'MA-A')()`, 'mini-map click to Rack 1 at zoom', 15000).catch(() => null);
+  const a1 = await evaluate(cdp, `(async () => ({ area: (${STORE}).state.areaId, zoom: document.getElementById('zoom-state').textContent }))()`);
+  await evaluate(cdp, "document.querySelector('#woodland-minimap [data-minimap-lane=\"MA-B\"]').focus()");
+  await pressKey(cdp, 'Enter', 13);
+  await waitFor(cdp, `(async () => (${STORE}).state.areaId === 'MA-B')()`, 'mini-map Enter to Rack 2 at zoom', 15000).catch(() => null);
+  const a2 = await evaluate(cdp, `(async () => ({ area: (${STORE}).state.areaId, zoom: document.getElementById('zoom-state').textContent, legendOpen: !document.getElementById('legend-panel').hidden }))()`);
+  check(a1.area === 'MA-A' && a2.area === 'MA-B' && a2.legendOpen === legendOpen,
+    `R2 ${where}, ${w}x${h}: at zoom ${sel.zoom}, a mini-map pointer click focuses Rack 1 (${a1.area}, now ${a1.zoom}) and keyboard Enter focuses Rack 2 (${a2.area}, now ${a2.zoom}); legend still ${a2.legendOpen ? 'open' : 'closed'}`);
+}
+
+async function overlayZoomSuite(cdp) {
+  // MA-1 with a Pending Fell so the Work Plan alert is open (the reviewer's R2 set-up).
+  await newWoodland(cdp, { choice: 'ma-1' }, 'MA-1 for R2 zoom/pan clearance');
+  const view = await currentView(cdp);
+  const tree = view.areas[0].trees.find((t) => t.isLiving && !t.isCrop);
+  const add = await fetchJson(cdp, 'api/multi/pending/add', { fence: fenceOf(view), areaId: view.areas[0].areaId, treeId: tree.treeId, reason: 'CrownUI R2 check' });
+  check(add.status === 200, `R2 setup: Pending Fell on ${tree.treeId} opens the Work Plan alert (HTTP ${add.status})`);
+  for (const [w, h] of [[1280, 720], [1920, 1080]]) {
+    await setViewport(cdp, w, h);
+    await reread(cdp, 'R2 ' + w);
+    if (await evaluate(cdp, "Boolean(document.getElementById('inspect-close') && document.getElementById('inspect-close').offsetParent)")) await click(cdp, '#inspect-close');
+    await overlayZoomChecks(cdp, w, h, false);
+    await click(cdp, '#legend-toggle');
+    await waitFor(cdp, "!document.getElementById('legend-panel').hidden", 'full legend open');
+    await sleep(300);
+    const entries = await evaluate(cdp, "document.querySelectorAll('#legend li').length");
+    log(`INFO R2 ${w}x${h}: full legend open with ${entries} entries`);
+    await overlayZoomChecks(cdp, w, h, true);
+    await click(cdp, '#legend-hide');
+    await cameraClick(cdp, '#zoom-fit');
+  }
+  await setViewport(cdp, 1920, 1080);
+}
+
+// R3: clustered status pills. Every pill's word sits inside its own background, no pill background covers another pill's text,
+// and no pill sits under a rank button, a rack label, the dock, the mini-map, the legend or outside the painted map.
+const PILL_SCAN = `(() => {
+  const r = (e) => { if (!e || e.hidden) return null; const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 ? [b.left, b.top, b.right, b.bottom] : null; };
+  const mapEl = document.getElementById('map'); const ctm = mapEl.getScreenCTM();
+  const pills = [...document.querySelectorAll('#marks [data-status-pill]')].map((g) => {
+    const id = g.getAttribute('data-tree-id'), kind = g.getAttribute('data-status-pill');
+    const leader = document.querySelector('#marks path.callout-leader.cl-' + kind + '[data-leader-for="' + id + '"]');
+    const crown = document.querySelector('#crowns g[data-tree-id="' + id + '"] circle.crown');
+    const cb = crown ? crown.getBoundingClientRect() : null;
+    let lead = null;
+    if (leader && cb) { const p0 = leader.getPointAtLength(0).matrixTransform(ctm); lead = Math.abs(Math.hypot(p0.x - (cb.left + cb.width / 2), p0.y - (cb.top + cb.height / 2)) - cb.width / 2); }
+    const rect = r(g.querySelector('rect'));
+    return { id, kind, word: g.querySelector('text').textContent, placement: g.getAttribute('data-placement'), rect, text: r(g.querySelector('text')),
+      leader: Boolean(leader), lead, touching: cb && rect ? Math.hypot(Math.max(rect[0], Math.min(cb.left + cb.width / 2, rect[2])) - (cb.left + cb.width / 2),
+        Math.max(rect[1], Math.min(cb.top + cb.height / 2, rect[3])) - (cb.top + cb.height / 2)) - cb.width / 2 : null }; });
+  return { pills, map: r(mapEl), dock: r(document.getElementById('map-dock')), minimap: r(document.getElementById('woodland-minimap')), legend: r(document.getElementById('legend-panel')),
+    status: r(document.getElementById('map-status')),
+    ranks: [...document.querySelectorAll('#rank-layer [data-rank-toggle]')].map(r).filter(Boolean),
+    labels: [...document.querySelectorAll('#lane-borders .lane-label-pill rect')].map(r).filter(Boolean),
+    tags: [...document.querySelectorAll('#selection .map-tag rect')].map(r).filter(Boolean),
+    axis: [...document.querySelectorAll('#furniture text.grid-label')].map(r).filter(Boolean) }; })()`;
+
+async function clusterPillCheck(cdp, kind, word, ids, label) {
+  await mapIntoView(cdp);
+  await idle(cdp, 'before pill scan');
+  await sleep(200);
+  const s = await evaluate(cdp, PILL_SCAN);
+  const mine = s.pills.filter((p) => p.kind === kind && ids.includes(p.id));
+  let bgOverText = 0, bgOverBg = 0;
+  for (const a of s.pills) for (const b of s.pills) {
+    if (a === b) continue;
+    if (overlapPx(a.rect, b.text) > 0) bgOverText++;
+    if (a.id < b.id && overlapPx(a.rect, b.rect) > 0) bgOverBg++;
+  }
+  const words = mine.filter((p) => p.word === word && p.text[0] >= p.rect[0] - 0.5 && p.text[2] <= p.rect[2] + 0.5 && p.text[1] >= p.rect[1] - 0.5 && p.text[3] <= p.rect[3] + 0.5).length;
+  const visible = mine.filter((p) => p.rect[0] >= s.map[0] - 0.5 && p.rect[1] >= s.map[1] - 0.5 && p.rect[2] <= s.map[2] + 0.5 && p.rect[3] <= s.map[3] + 0.5).length;
+  const blockers = [s.dock, s.minimap, s.legend, s.status, ...s.ranks, ...s.labels, ...s.tags, ...s.axis].filter(Boolean);
+  const blocked = mine.filter((p) => blockers.some((k) => overlapPx(p.rect, k) > 0)).map((p) => p.id);
+  // A pill that does not touch its crown must have a leader starting at that crown's edge.
+  const linked = mine.filter((p) => (p.touching !== null && p.touching <= 8) || (p.leader && p.lead <= 1.5)).length;
+  const crowded = mine.filter((p) => p.placement === 'crowded').length;
+  check(mine.length === ids.length && words === ids.length && visible === ids.length && bgOverText === 0 && bgOverBg === 0 && blocked.length === 0 && linked === ids.length && crowded === 0,
+    `R3 ${label}: ${mine.length} ${word} pills for ${ids.length} clustered orders; exact word inside its own pill ${words}/${ids.length}; fully inside the painted map ${visible}/${ids.length}; ` +
+    `${bgOverText} directed background-to-text intersections, ${bgOverBg} overlapping pill pairs; under dock/mini-map/legend/status/rank/label/tag/axis label: ${JSON.stringify(blocked)}; ` +
+    `tied to their crown (touching or leader from the crown edge) ${linked}/${ids.length}; placements ${JSON.stringify(mine.map((p) => p.id + ':' + p.placement))}`);
+}
+
+async function selectByQuickId(cdp, treeId) {
+  await click(cdp, '#quick-id');
+  await evaluate(cdp, "document.getElementById('quick-id').value = ''");
+  await cdp.send('Input.insertText', { text: treeId });
+  await pressKey(cdp, 'Enter', 13);
+  await waitFor(cdp, `(async () => { const st = ${STORE}; const r = st.currentReport(); return r && r.targetTreeId === ${JSON.stringify(treeId)} && r.topFive.length === 5; })()`,
+    'competition report for ' + treeId);
+  await sleep(300);
+}
+
+async function rankAndClusterSuite(cdp) {
+  await newWoodland(cdp, { choice: 'ma-1' }, 'MA-1 for R1/R3');
+  const target = 'MA-A-001';
+  // R1 at Fit in both sizes: exact crown geometry (F7) is re-checked, then every rank control is hit-tested and really clicked.
+  for (const [w, h] of [[1280, 720], [1920, 1080]]) {
+    await setViewport(cdp, w, h);
+    await waitReady(cdp, 'R1 ' + w);
+    if (await evaluate(cdp, "!document.getElementById('zoom-out').disabled")) await cameraClick(cdp, '#zoom-fit');
+    await competitionGeometry(cdp, target);
+    await rankControlChecks(cdp, `MA-1 ${target} at Fit`, true);
+    await shot(cdp, 'rank-controls-' + target);
+  }
+  // R3: Fell orders on the reference tree and its three nearest-ranked competitors (the reviewer's MA-A-001 cluster).
+  const rep = await evaluate(cdp, `(async () => (${STORE}).currentReport().topFive.map((n) => n.treeId))()`);
+  const ids = [target, ...rep.slice(0, 3)];
+  for (const id of ids) {
+    const v = await currentView(cdp);
+    const add = await fetchJson(cdp, 'api/multi/pending/add', { fence: fenceOf(v), areaId: 'MA-A', treeId: id, reason: 'CrownUI R3 cluster' });
+    if (add.status !== 200) check(false, `R3 setup: Pending Fell on ${id} (HTTP ${add.status})`);
+  }
+  log('INFO R3 clustered Fell orders on ' + ids.join(', '));
+  await reread(cdp, 'R3 after queuing the cluster');
+  for (const [w, h] of [[1280, 720], [1920, 1080]]) {
+    await setViewport(cdp, w, h);
+    await waitReady(cdp, 'R3 pending ' + w);
+    await selectByQuickId(cdp, target);
+    await clusterPillCheck(cdp, 'pending', 'PENDING', ids, `Pending cluster at Fit with ${target}'s rank controls shown`);
+    await rankControlChecks(cdp, `MA-1 ${target} at Fit with 4 Pending orders`, false);
+    await shot(cdp, 'cluster-pending');
+  }
+  await setViewport(cdp, 1280, 720);
+  await waitReady(cdp, 'R3 approve');
+  await click(cdp, '#view-plan');
+  await sleep(300);
+  await click(cdp, '#approve');
+  await waitFor(cdp, "[...document.querySelectorAll('.wp-pill')].some((p) => p.textContent.includes('APPROVED'))", 'approved chips');
+  for (const [w, h] of [[1280, 720], [1920, 1080]]) {
+    await setViewport(cdp, w, h);
+    await waitReady(cdp, 'R3 approved ' + w);
+    await clusterPillCheck(cdp, 'approved', 'APPROVED', ids, 'Approved cluster at Fit');
+    await shot(cdp, 'cluster-approved');
+  }
+  await setViewport(cdp, 1280, 720);
+  await waitReady(cdp, 'R3 execute');
+  await click(cdp, '#execute');
+  await waitFor(cdp, "document.getElementById('execute-confirm') && !document.getElementById('execute-confirm').disabled && document.getElementById('execute-confirm').offsetParent !== null", 'execute dialog');
+  await click(cdp, '#execute-confirm');
+  await waitFor(cdp, `${JSON.stringify(ids)}.every((id) => document.querySelector('#crowns g[data-tree-id="' + id + '"]')?.getAttribute('class')?.includes('s-Felled'))`, 'cluster felled');
+  for (const [w, h] of [[1280, 720], [1920, 1080]]) {
+    await setViewport(cdp, w, h);
+    await waitReady(cdp, 'R3 completed ' + w);
+    await clusterPillCheck(cdp, 'completed', 'COMPLETED · HISTORY LOG', ids, 'Completed cluster at Fit');
+    await shot(cdp, 'cluster-completed');
+  }
+  await crownGeometry(cdp, 'MA-1 after the R3 cluster');
+  await setViewport(cdp, 1920, 1080);
+}
+
+async function repair2Phase(cdp) {
+  const audit = makeAuditor(cdp);
+  await setViewport(cdp, 1920, 1080);
+  await navigate(cdp, 'MA-1 initial load (repair 2)');
+  await rankAndClusterSuite(cdp);
+  await overlayZoomSuite(cdp);
+  audit.collect();
+  check(audit.bad.length === 0 && audit.consoleIssues.length === 0 && audit.csp.length === 0,
+    `D4 repair-2 run: zero 404/5xx/external, zero console errors, zero CSP violations (net=${JSON.stringify(audit.bad.slice(0, 5))}, console=${JSON.stringify(audit.consoleIssues.slice(0, 5))}, csp=${audit.csp.length})`);
 }
 
 // ---- F4: full-page 1- and 10-rack fixtures (test-only: the engine creates 2-8 racks; Core bounds unchanged). The real page runs
@@ -1187,6 +1539,9 @@ async function mainPhase(cdp) {
   await oneRackFixture(cdp);
   // F2: mini-map / legend clearance with the Work Plan alert open, at 1280x720 and 1920x1080.
   await overlayLayout(cdp);
+  // Repair cycle 2: R1 rank controls and R3 clustered status pills, then R2 overlay clearance through zoom and pan.
+  await rankAndClusterSuite(cdp);
+  await overlayZoomSuite(cdp);
   // F6: Expired Shelter state from a real engine record.
   await expiredShelterCheck(cdp);
 
@@ -1225,7 +1580,8 @@ async function loadPhase(cdp) {
     await cdp.send('Log.enable');
     await cdp.send('Network.enable');
     await cdp.send('Page.enable');
-    if (mode === 'main') await mainPhase(cdp); else if (mode === 'perf') await perfPhase(cdp); else await loadPhase(cdp);
+    if (mode === 'main') await mainPhase(cdp); else if (mode === 'perf') await perfPhase(cdp);
+    else if (mode === 'repair2') await repair2Phase(cdp); else await loadPhase(cdp);
   } catch (error) {
     check(false, 'driver error: ' + (error && error.stack ? error.stack.split('\n').slice(0, 3).join(' | ') : error));
   } finally {

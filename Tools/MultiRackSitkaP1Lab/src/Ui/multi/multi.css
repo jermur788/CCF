@@ -1054,6 +1054,21 @@ button.link-like[aria-pressed="true"] { color: #ffffff; font-weight: 700; }
 .sp-approved text { fill: #88c5e8; }
 .sp-completed rect { fill: #26303b; stroke: #c9d3dd; }
 .sp-completed text { fill: #eef2f6; }
+/* Repair cycle 2 (R1, R2, R3): rank buttons and status pills are laid out clear of each other with a leader line to their crown;
+   the rank layer is clipped to the map viewport, which the renderer sizes to the space left by the dock, mini-map and legend. */
+.rank-layer { overflow: clip; }
+.map-callouts { pointer-events: none; }
+.callout-leader { fill: none; stroke-width: 1.6; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.callout-leader.callout-halo { stroke: rgba(4, 10, 18, .82); stroke-width: 3.8; }
+.callout-anchor { stroke: rgba(4, 10, 18, .82); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.callout-leader.cl-rank { stroke: #e3d3a4; }
+.callout-anchor.cl-rank { fill: #e3d3a4; }
+.callout-leader.cl-pending { stroke: #edc774; stroke-dasharray: 4 2.5; }
+.callout-anchor.cl-pending { fill: #edc774; }
+.callout-leader.cl-approved { stroke: #88c5e8; }
+.callout-anchor.cl-approved { fill: #88c5e8; }
+.callout-leader.cl-completed { stroke: #c9d3dd; }
+.callout-anchor.cl-completed { fill: #c9d3dd; }
 .shelter-state-expired { display: flex; align-items: center; flex-wrap: wrap; gap: .1rem .35rem; margin: .3rem 0; padding: .25rem .5rem; border: 1px dashed #8d99a6; border-radius: 6px; background: rgba(38, 48, 59, .7); color: #d6dde5; font-size: .8rem; font-weight: 700; cursor: default; }
 .shelter-state-expired[hidden] { display: none; }
 .shelter-state-expired .btn-icon { width: 1.6em; height: 1.6em; }
