@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -713,11 +714,13 @@ async function main() {
     await cdp.send('Runtime.enable');
     await cdp.send('Log.enable');
     await cdp.send('Network.enable');
+    await seedTutorialOpeningNone(cdp);
     await setViewport(cdp, width, height);
     await cdp.send('Page.navigate', { url });
     await waitFor(cdp, "document.getElementById('year-value') && document.getElementById('year-value').textContent.trim() !== '–'",
       'the /multi page to render', 30000);
     await sleep(280);
+    await assertTutorialOpeningClosed(cdp, 'map-first-lenses first load');
     if (mode === 'load') await runLoadPhase(cdp);
     else await runMainPhase(cdp);
   } finally {

@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -311,6 +312,7 @@ async function main() {
     await cdp.send('Runtime.enable');
     await cdp.send('Log.enable');
     await cdp.send('Network.enable');
+    await seedTutorialOpeningNone(cdp);
     await viewport(cdp, width, height);
     await cdp.send('Page.navigate', { url });
 
@@ -320,6 +322,7 @@ async function main() {
       "document.getElementById('skip-review-label') && document.getElementById('skip-review-label').textContent.includes('Yr 4')",
       'initial /multi render + review preview', 30000);
     await waitNetworkQuiet(280, 15000);
+    await assertTutorialOpeningClosed(cdp, 's0c-parity first load');
 
     sessionId = await evaluate(cdp, `(() => {
       const dts = Array.from(document.querySelectorAll('#facts dt'));
