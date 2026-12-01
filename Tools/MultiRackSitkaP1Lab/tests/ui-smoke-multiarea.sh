@@ -1554,9 +1554,11 @@ await entryModule.evaluate();
 {
   const contractMod = await moduleCache.get(new URL('multi/map/contract.js', pageUrl).pathname);
   const rendererMod = await moduleCache.get(new URL('multi/map/renderer-svg.js', pageUrl).pathname);
-  if (!contractMod || !rendererMod) throw new Error('missing served map/contract.js or map/renderer-svg.js in module graph');
-  const { assertMapRenderer, assertMapIntent, createMapIntent, elevationOf, DEFAULT_ELEVATION_M, MAP_RENDERER_METHODS, MAP_INTENT_KINDS } = contractMod.namespace;
+  const storeMod = await moduleCache.get(new URL('multi/store.js', pageUrl).pathname);
+  if (!contractMod || !rendererMod || !storeMod) throw new Error('missing served map/contract.js, map/renderer-svg.js, or store.js in module graph');
+  const { assertMapRenderer, assertMapIntent, createMapFrame, createMapIntent, createMapSelection, elevationOf, DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_RENDERER_METHODS, MAP_INTENT_KINDS } = contractMod.namespace;
   const { svgRenderer } = rendererMod.namespace;
+  const storeState = storeMod.namespace.state;
   const expectedMethods = ['mount', 'render', 'setSelection', 'focusArea', 'destroy', 'hitTestClientPoint', 'setCamera', 'getCameraState', 'setLegendExpanded'];
   if (JSON.stringify(MAP_RENDERER_METHODS) !== JSON.stringify(expectedMethods)) {
     throw new Error('unexpected MAP_RENDERER_METHODS: ' + JSON.stringify(MAP_RENDERER_METHODS));
@@ -1572,6 +1574,30 @@ await entryModule.evaluate();
   }
   const intent = assertMapIntent(createMapIntent(MAP_INTENT_KINDS.POINT_CLICK, { areaId: 'MA-A', u: 1, v: 2, xM: 3, zM: 4 }));
   if (intent.elevationM !== 0) throw new Error('default point-click intent elevationM must be 0');
+  if (MAP_INTENT_KINDS.CAMERA_CHANGE !== 'camera-change' || MAP_CAMERA_COMMANDS.SET !== 'set') {
+    throw new Error('missing F-2 CAMERA_CHANGE intent or SET camera command');
+  }
+  const camIntent = assertMapIntent(createMapIntent(MAP_INTENT_KINDS.CAMERA_CHANGE, { zoom: 1.5, centre: { u: 10, v: 20 } }));
+  if (camIntent.zoom !== 1.5 || camIntent.centre.u !== 10 || camIntent.centre.v !== 20) {
+    throw new Error('camera-change intent payload mismatch');
+  }
+  const emptyFrame = createMapFrame({});
+  if (!Object.isFrozen(emptyFrame) || !Array.isArray(emptyFrame.visibleAreas) || emptyFrame.elevationConvention.defaultM !== 0) {
+    throw new Error('createMapFrame({}) did not return a frozen read-only MapFrame');
+  }
+  // F-2 runtime invariant: calling renderer contract methods directly must not mutate store.state.
+  const prevLegend = storeState.legendExpanded;
+  const prevZoom = storeState.zoom;
+  const prevAreaId = storeState.areaId;
+  const prevSelSnap = JSON.stringify(storeState.selected);
+  svgRenderer.setLegendExpanded(!prevLegend, false);
+  svgRenderer.setLegendExpanded(prevLegend, false);
+  svgRenderer.setSelection(createMapSelection('tree', 'MA-FAKE', 'FAKE-1'), { redraw: false });
+  svgRenderer.focusArea('MA-FAKE', { redraw: false });
+  svgRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.SET, zoom: prevZoom, centre: null });
+  if (storeState.legendExpanded !== prevLegend || storeState.zoom !== prevZoom || storeState.areaId !== prevAreaId || JSON.stringify(storeState.selected) !== prevSelSnap) {
+    throw new Error('F-2 violation: svgRenderer contract method mutated store.state directly');
+  }
   for (const leaked of ['resolveMapPoint', 'viewBox', 'usableCentre', 'renderLegend', 'renderCompactLegend', 'renderOverlayLegend', 'onRankToggle', 'setLegendExpanded', 'setLegendHidden']) {
     if (leaked in rendererMod.namespace) throw new Error('renderer-svg.js leaked internal helper export: ' + leaked);
   }

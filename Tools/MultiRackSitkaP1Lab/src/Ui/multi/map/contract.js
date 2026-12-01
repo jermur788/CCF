@@ -1,32 +1,94 @@
 // S0c provenance: map/contract.js [L3] — map renderer contract (SPEC-multi-2d-s0-seam-extraction-V1 §7.3, extended by SPEC-multi-2d-renderer-seam-v1-V1)
 /**
- * Renderer-neutral map contract. Renderers draw the frame they are given and emit normalised intents;
- * they compute zero forestry, ecology, spacing, canopy, light or economy values (D-020).
+ * Renderer-neutral map contract. Renderers draw strictly from the read-only MapFrame they are given
+ * and emit normalised intents; they never import store.js, never mutate shared state, and compute
+ * zero forestry, ecology, spacing, canopy, light or economy values (D-020).
  *
  * @typedef {{defaultM: number, readOnly: true}} MapElevationConvention
  * @typedef {{kind: 'tree'|'juvenile'|'cell'|null, areaId: string|null, id: string|null}} MapSelection
- * @typedef {{zoom: number, centre: {u: number, v: number}|null}} MapCameraSnapshot
+ * @typedef {{zoom: number, centre: {u: number, v: number}|null, zoomSteps: ReadonlyArray<number>}} MapCameraSnapshot
  * @typedef {{
- *   view: object|null,
- *   scenes: Record<string, Array<object>>,
- *   stage4: object|null,
- *   ecology: object|null,
- *   standOverview: object|null,
+ *   treeId: string,
+ *   u: number,
+ *   v: number,
+ *   radiusM: number,
+ *   status: string,
+ *   isCrop: boolean,
+ *   paintOrder: number,
+ *   speciesId: string,
+ *   prunePlanState: string|null,
+ *   standsAsSnag: boolean,
+ *   lifeKey: string,
+ *   decayStageIndex: number,
+ *   decayStage: string|null
+ * }} MapTreeItemFrame
+ * @typedef {{
+ *   areaId: string,
+ *   name: string,
+ *   rackName: string,
+ *   areaM2Exact: number,
+ *   areaHa: number,
+ *   livingCount: number,
+ *   extent: {minXM: number, minZM: number, sideM: number},
+ *   polygon: ReadonlyArray<{xm: number, zm: number}>,
+ *   items: ReadonlyArray<MapTreeItemFrame>,
+ *   groundElevations: ReadonlyArray<{centreU: number, centreV: number, elevationM: number}>,
+ *   overlayCells: ReadonlyArray<object>,
+ *   clearCells: ReadonlyArray<object>,
+ *   customMoistureCells: ReadonlyArray<object>,
+ *   moistureSite: object|null,
+ *   spotPatches: ReadonlyArray<object>,
+ *   spotOrders: ReadonlyArray<object>,
+ *   deadwoodLogs: ReadonlyArray<object>,
+ *   planted: ReadonlyArray<object>,
+ *   pineRecruits: ReadonlyArray<object>,
+ *   nativeRecruits: ReadonlyArray<object>,
+ *   shelters: ReadonlyArray<object>,
+ *   plantingOrders: ReadonlyArray<object>
+ * }} MapAreaFrame
+ * @typedef {{
+ *   lensId: string,
+ *   lensLabel: string,
+ *   compactKeys: ReadonlyArray<string>,
+ *   deadwood: {standingLabel: string, fallenLabel: string}|null,
+ *   hasPine: boolean,
+ *   hasPineRecruits: boolean,
+ *   dryRidgeMoistSlopeLabel: string|null,
+ *   hasBirch: boolean,
+ *   hasAlder: boolean,
+ *   hasNativeRecruits: boolean,
+ *   wetValleySlopeLabel: string|null,
+ *   customMoistureClasses: ReadonlyArray<string>
+ * }} MapLegendFrame
+ * @typedef {{
+ *   sceneRevision: number,
+ *   ecologicalYear: number|null,
+ *   totalAreaCount: number,
+ *   knownAreaIds: ReadonlyArray<string>,
+ *   useMultiLaneLayout: boolean,
  *   areaId: string|null,
+ *   activeArea: MapAreaFrame|null,
+ *   visibleAreas: ReadonlyArray<MapAreaFrame>,
  *   singleLaneMode: boolean,
  *   mapMode: 'tree'|'cell'|'plant'|'spot',
  *   lens: string,
  *   overlay: 'off'|'light'|'undergrowth'|'seedlings',
  *   selection: MapSelection,
- *   competition: object|null,
- *   draftIds: Array<string>,
+ *   competition: {targetTreeId: string, topFive: ReadonlyArray<{treeId: string, blockedReason: string|null}>}|null,
+ *   draftIds: ReadonlyArray<string>,
  *   referenceId: string|null,
- *   lock: object|null,
+ *   locked: boolean,
  *   camera: MapCameraSnapshot,
+ *   cameraAnchor: {u: number, v: number}|null,
  *   legendExpanded: boolean,
- *   plantDraft: object|null,
- *   spotDraft: object|null,
- *   cellDetail: object|null,
+ *   legend: MapLegendFrame|null,
+ *   lightRamp: ReadonlyArray<{value: number, colour: string, opacity: string|number}>,
+ *   seedlingsOverlayNote: string,
+ *   mapStatusText: string,
+ *   spotPreviewRadiusM: number,
+ *   plantDraft: {areaId: string, u: number, v: number, wantSpot: boolean, wantShelter: boolean}|null,
+ *   spotDraft: {areaId: string, u: number, v: number}|null,
+ *   cellDetail: {areaId: string, polygon: ReadonlyArray<{u: number, v: number}>}|null,
  *   tutorialRingWhileSelecting: boolean,
  *   tutorialHalo: {areaId: string, treeId: string}|null,
  *   elevationConvention: MapElevationConvention,
@@ -45,10 +107,12 @@
  * @typedef {{kind: 'point-click', areaId: string, u: number, v: number, xM: number, zM: number, elevationM: number}} MapPointClickIntent
  * @typedef {{kind: 'juvenile-pick', areaId: string, juvenileId: string}} MapJuvenilePickIntent
  * @typedef {{kind: 'rank-toggle', areaId: string|null, treeId: string, rank: number, pressed: boolean, disabled: boolean}} MapRankToggleIntent
- * @typedef {MapPointClickIntent|MapJuvenilePickIntent|MapRankToggleIntent} MapIntent
- * @typedef {{kind: 'fit'}|{kind: 'zoom', step: number, anchor?: {u: number, v: number}|null}|{kind: 'pan', east: number, south: number}|{kind: 'sync'}} MapCameraCommand
+ * @typedef {{kind: 'camera-change', zoom: number, centre: {u: number, v: number}|null}} MapCameraChangeIntent
+ * @typedef {MapPointClickIntent|MapJuvenilePickIntent|MapRankToggleIntent|MapCameraChangeIntent} MapIntent
+ * @typedef {{kind: 'fit'}|{kind: 'zoom', step: number, anchor?: {u: number, v: number}|null}|{kind: 'pan', east: number, south: number}|{kind: 'sync'}|{kind: 'set', zoom: number, centre: {u: number, v: number}|null}} MapCameraCommand
  * @typedef {{
  *   zoom: number,
+ *   centre: {u: number, v: number}|null,
  *   isFit: boolean,
  *   canZoomIn: boolean,
  *   canZoomOut: boolean,
@@ -57,7 +121,7 @@
  *   canPanWest: boolean,
  *   canPanEast: boolean
  * }} MapCameraState
- * @typedef {{onIntent?: (intent: MapIntent) => void}} MapRendererDeps
+ * @typedef {{onIntent?: (intent: MapIntent) => void, initialFrame?: MapFrame}} MapRendererDeps
  * @typedef {object} MapRenderer
  * @property {(container?: Element|null, deps?: MapRendererDeps) => void} mount
  * @property {(frame?: MapFrame) => void} render
@@ -67,7 +131,7 @@
  * @property {(clientX: number, clientY: number, target?: Element|null) => MapHitPoint|null} hitTestClientPoint
  * @property {(command: MapCameraCommand) => MapCameraState} setCamera
  * @property {() => MapCameraState} getCameraState
- * @property {(expanded: boolean, moveFocus?: boolean) => void} setLegendExpanded
+ * @property {(expanded: boolean, moveFocus?: boolean) => number} setLegendExpanded
  */
 
 export const MAP_RENDERER_METHODS = Object.freeze([
@@ -86,6 +150,7 @@ export const MAP_INTENT_KINDS = Object.freeze({
   POINT_CLICK: 'point-click',
   JUVENILE_PICK: 'juvenile-pick',
   RANK_TOGGLE: 'rank-toggle',
+  CAMERA_CHANGE: 'camera-change',
 });
 
 const VALID_INTENT_KINDS = new Set(Object.values(MAP_INTENT_KINDS));
@@ -95,6 +160,7 @@ export const MAP_CAMERA_COMMANDS = Object.freeze({
   ZOOM: 'zoom',
   PAN: 'pan',
   SYNC: 'sync',
+  SET: 'set',
 });
 
 export const DEFAULT_ELEVATION_M = 0;
@@ -121,45 +187,66 @@ export function createMapSelection(kind, areaId, id) {
 }
 
 /** @returns {MapFrame} */
-export function createMapFrame(stateSlice, options) {
-  const s = stateSlice || {};
-  const areaId = s.areaId || null;
-  const juvenile = s.selectedJuvenile && s.selectedJuvenile.areaId === areaId ? s.selectedJuvenile : null;
-  const selectedTreeId = areaId && s.selected ? s.selected[areaId] || null : null;
-  const selection = juvenile
-    ? createMapSelection('juvenile', juvenile.areaId, juvenile.juvenileId)
-    : selectedTreeId
-      ? createMapSelection('tree', areaId, selectedTreeId)
-      : createMapSelection(null, areaId, null);
-  const draft = areaId && s.drafts && s.drafts[areaId] ? s.drafts[areaId] : null;
+export function createMapFrame(frameData, options) {
+  const f = frameData || {};
+  const areaId = f.areaId || null;
+  const rawSelection = f.selection && typeof f.selection === 'object'
+    ? f.selection
+    : createMapSelection(null, areaId, null);
+  const selection = createMapSelection(rawSelection.kind, rawSelection.areaId || areaId, rawSelection.id);
+  const visibleAreas = Array.isArray(f.visibleAreas) ? Object.freeze(f.visibleAreas.slice()) : Object.freeze([]);
+  const activeArea = f.activeArea || (areaId ? visibleAreas.find((a) => a.areaId === areaId) || null : null);
+  const rawCamera = f.camera && typeof f.camera === 'object' ? f.camera : {};
+  const zoomSteps = Array.isArray(rawCamera.zoomSteps) && rawCamera.zoomSteps.length > 0
+    ? Object.freeze(rawCamera.zoomSteps.slice())
+    : Object.freeze([1]);
+  const centre = rawCamera.centre && Number.isFinite(rawCamera.centre.u) && Number.isFinite(rawCamera.centre.v)
+    ? Object.freeze({ u: Number(rawCamera.centre.u), v: Number(rawCamera.centre.v) })
+    : null;
+  const cameraAnchor = f.cameraAnchor && Number.isFinite(f.cameraAnchor.u) && Number.isFinite(f.cameraAnchor.v)
+    ? Object.freeze({ u: Number(f.cameraAnchor.u), v: Number(f.cameraAnchor.v) })
+    : null;
   return Object.freeze({
-    view: s.view || null,
-    scenes: s.scenes || {},
-    stage4: s.stage4 || null,
-    ecology: s.ecology || null,
-    standOverview: s.standOverview || null,
+    sceneRevision: Number.isFinite(f.sceneRevision) ? f.sceneRevision : 0,
+    ecologicalYear: f.ecologicalYear ?? null,
+    totalAreaCount: Number.isFinite(f.totalAreaCount) ? f.totalAreaCount : visibleAreas.length,
+    knownAreaIds: Array.isArray(f.knownAreaIds)
+      ? Object.freeze(f.knownAreaIds.slice())
+      : Object.freeze(visibleAreas.map((a) => a.areaId)),
+    useMultiLaneLayout: Boolean(f.useMultiLaneLayout),
     areaId,
-    singleLaneMode: Boolean(s.singleLaneMode),
-    mapMode: s.mapMode || 'tree',
-    lens: s.lens || 'woodland',
-    overlay: s.overlay || 'off',
+    activeArea,
+    visibleAreas,
+    singleLaneMode: Boolean(f.singleLaneMode),
+    mapMode: f.mapMode || 'tree',
+    lens: f.lens || 'woodland',
+    overlay: f.overlay || 'off',
     selection,
-    competition: s.competition || null,
-    draftIds: draft && Array.isArray(draft.ids) ? draft.ids.slice() : [],
-    referenceId: draft && draft.ref ? draft.ref : null,
-    lock: s.lock || null,
+    competition: f.competition || null,
+    draftIds: Array.isArray(f.draftIds) ? Object.freeze(f.draftIds.slice()) : Object.freeze([]),
+    referenceId: f.referenceId || null,
+    locked: Boolean(f.locked),
     camera: Object.freeze({
-      zoom: typeof s.zoom === 'number' ? s.zoom : 1,
-      centre: s.centre ? Object.freeze({ u: s.centre.u, v: s.centre.v }) : null,
+      zoom: typeof rawCamera.zoom === 'number' && Number.isFinite(rawCamera.zoom) ? rawCamera.zoom : zoomSteps[0],
+      centre,
+      zoomSteps,
     }),
-    legendExpanded: Boolean(s.legendExpanded),
-    plantDraft: s.plantDraft || null,
-    spotDraft: s.spotDraft || null,
-    cellDetail: s.cellDetail || null,
-    tutorialRingWhileSelecting: Boolean(s.tutorialRingWhileSelecting),
-    tutorialHalo: s.tutorialHalo || null,
+    cameraAnchor,
+    legendExpanded: Boolean(f.legendExpanded),
+    legend: f.legend || null,
+    lightRamp: Array.isArray(f.lightRamp) ? Object.freeze(f.lightRamp.slice()) : Object.freeze([]),
+    seedlingsOverlayNote: typeof f.seedlingsOverlayNote === 'string' ? f.seedlingsOverlayNote : '',
+    mapStatusText: typeof f.mapStatusText === 'string' ? f.mapStatusText : '',
+    spotPreviewRadiusM: typeof f.spotPreviewRadiusM === 'number' && Number.isFinite(f.spotPreviewRadiusM)
+      ? f.spotPreviewRadiusM
+      : Math.sqrt(1 / Math.PI),
+    plantDraft: f.plantDraft ? Object.freeze({ ...f.plantDraft }) : null,
+    spotDraft: f.spotDraft ? Object.freeze({ ...f.spotDraft }) : null,
+    cellDetail: f.cellDetail ? Object.freeze({ ...f.cellDetail }) : null,
+    tutorialRingWhileSelecting: Boolean(f.tutorialRingWhileSelecting),
+    tutorialHalo: f.tutorialHalo ? Object.freeze({ areaId: f.tutorialHalo.areaId, treeId: f.tutorialHalo.treeId }) : null,
     elevationConvention: ELEVATION_CONVENTION,
-    mapOnly: Boolean(options && options.mapOnly),
+    mapOnly: Boolean((options && options.mapOnly) || f.mapOnly),
   });
 }
 
@@ -187,6 +274,16 @@ export function createMapIntent(kind, payload) {
       juvenileId: String(p.juvenileId || ''),
     });
   }
+  if (kind === MAP_INTENT_KINDS.CAMERA_CHANGE) {
+    const c = p.centre && typeof p.centre === 'object'
+      ? Object.freeze({ u: Number(p.centre.u), v: Number(p.centre.v) })
+      : null;
+    return Object.freeze({
+      kind,
+      zoom: Number(p.zoom),
+      centre: c,
+    });
+  }
   return Object.freeze({
     kind,
     areaId: p.areaId ? String(p.areaId) : null,
@@ -210,6 +307,11 @@ export function assertMapIntent(intent) {
   } else if (intent.kind === MAP_INTENT_KINDS.JUVENILE_PICK) {
     if (!intent.areaId || !intent.juvenileId) {
       throw new TypeError('juvenile-pick MapIntent requires areaId and juvenileId');
+    }
+  } else if (intent.kind === MAP_INTENT_KINDS.CAMERA_CHANGE) {
+    if (!Number.isFinite(intent.zoom) || intent.zoom <= 0 ||
+      (intent.centre !== null && (!intent.centre || !Number.isFinite(intent.centre.u) || !Number.isFinite(intent.centre.v)))) {
+      throw new TypeError('camera-change MapIntent requires positive finite zoom and null or finite { u, v } centre');
     }
   } else if (intent.kind === MAP_INTENT_KINDS.RANK_TOGGLE) {
     if (!intent.treeId) {
