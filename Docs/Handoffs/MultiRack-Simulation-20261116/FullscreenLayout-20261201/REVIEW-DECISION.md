@@ -134,3 +134,132 @@ Opened and directly inspected `specs/multi-2d-fullscreen-map-layout-v1/assets/ap
 - **Legacy browser drivers** (`ui-smoke-multiarea.sh`, `crown-ui`, `tutorial-part1-ui`, `phase1-time-history-ui`, `phase2a-ui`, `phase2b2a-economy-ui`, `phase2b2b-ui`, `map-first-lenses-ui`) were not run and are expected to need updates for removed hooks (`#map-dock`, `#area-switch`, `#zoom-state`, `map-title`, `.topbar`), as transparently documented in `IMPLEMENTATION-HANDOFF.md` §7.
 - **Single-area woodland path** (`renderSingle` in `renderer-svg.js`) was code-reviewed and uses the same `displayViewBox`/`drawRackNames`/`drawRuler`/`drawSelectionTag` helpers, but could not be exercised live because the builder requires `>= 2` racks (single-rack *focus* was exercised live and passed).
 - **Non-headless GPU rendering, keyboard-only tab traversal, screen-reader announcement pass, and viewports below 1024 px** were not tested in this review pass.
+
+
+---
+
+## RE-REVIEW (Cycle 1)
+
+### INTEGRATION DECISION: APPROVED
+
+### 1. Re-Review Identity & Provenance
+
+| Item | Value |
+|---|---|
+| Task | `CCF-2D-FULLSCREEN-20261201` — Full-Screen Map-First Layout & Floating Controls Pass (Final Narrow Re-Review) |
+| Final Integration Decision | **INTEGRATION DECISION: APPROVED** |
+| Feature branch | `feat/multi-2d-fullscreen-map-layout-20261201-v1` |
+| Reviewed feature HEAD SHA | `e5e01132303f9c8b4cd8fe7450f1909ddb5d12e1` (confirmed via `git ls-remote origin`) |
+| Previous reviewed HEAD SHA | `2bc5876370fa431c584d498c26c0f245600b5527` (`NEEDS CHANGES`) |
+| Pinned base (`origin/integration/2d-sim`) | `901a8b3f525159fa78da5daa7f762c6a0a646944` (confirmed via `git ls-remote origin`) |
+| Untouched `origin/main` SHA | `bdeb6a324acaf4129c10fb0846faac8b64974360` (confirmed via `git ls-remote origin`) |
+| Review branch (prior tip) | `review/multi-2d-fullscreen-map-layout-20261201-v1` @ `beb66ac0bc5130fe42c8ef5c27460ebf76954f5a` |
+| Independent scratch checkout | `/home/jer/Development/CCF-Multi-2D-FullscreenLayout-Evidence-20261201/review-checkout` (detached at `e5e01132303f9c8b4cd8fe7450f1909ddb5d12e1`) |
+| Re-review evidence directory | `/home/jer/Development/CCF-Multi-2D-FullscreenLayout-Evidence-20261201/rereview/` (`after/`, `before/`, `build.log`, `module-graph.log`, `probe-b3-s1.mjs`, `probe-b3.mjs`, `s1-history-prune-ledger.png`, `b3-tutorial-then-now.png`) |
+| Reviewer provenance (Cycle 1) | **Requested:** `antigravity_2/gemini-4-neon`, `thought_level high`. **Observed inside child:** runtime reports Gemini 4 Neon (High) running in T3 Code through the Antigravity harness; underlying provider/API execution telemetry is not independently queryable from inside the child (coordinator may record authoritative dispatch/execution metadata). |
+
+### 2. Per-Blocker & Should-Fix Verdicts (Independently Verified)
+
+#### Blockers
+
+| ID | Target | Verdict | Independently Observed Evidence |
+|---|---|---|---|
+| **B-1** | `Tools/MultiRackSitkaP1Lab/src/Ui/multi/panels/work-plan.js:268` | **FIXED — LIVE VERIFIED** | Felling dispositions table now renders `treeLabel(d.treeId)`. Independently verified with repaired gate **M1** in our checkout: **before** (`src/` at `2bc58763`) FAILS with `"MA-C-0002"` in `#pane-plan`; **after** (`e5e01132`) PASSES (`#pane-plan 100 visible texts, 0 raw IDs []`). |
+| **B-2** | `Tools/MultiRackSitkaP1Lab/src/Ui/multi/panels/work-plan.js:290` (and `:102`) | **FIXED — LIVE VERIFIED** | Non-harvest table now renders `l.kind === 'Prune' ? treeLabel(l.targetKey) : l.targetKey` (and Prune executor `aria-label` at `:102` verified live as `"Executor for Prune R3-1"`). Independently verified with **M1**: **before** (`2bc58763`) FAILS with `"Prune MA-C-0001"`; **after** (`e5e01132`) PASSES (`0 raw IDs []`). |
+| **B-3** | `Tools/MultiRackSitkaP1Lab/src/Ui/multi/tutorial/runner.js:257-258` | **FIXED — LIVE VERIFIED IN BROWSER** | Imports `treeLabel` from `../store.js` (`runner.js:13`) and renders `treeLabel(snap.treeId)` in both `<caption class="sr-only">` and `<thead><th>`. **Reached live in headless Edge** (`rereview/probe-b3.mjs`, `rereview/b3-tutorial-then-now.png`): started Lesson 1 (`01-reading-releasing`) on its fresh 2-rack starter woodland, completed Steps 1–2, clicked hit-tested crown `MA-A-0125` on the map, clicked `#crop-button`, opened Learn pane, and observed `[data-then-now="table"]` with `caption = "Then vs. Now · Crop Tree R1-125"`, `headers = ["Crop Tree R1-125", "Then", "Now"]`, `0` raw `MA-` IDs across `65` visible texts in `#pane-learn`, `0` page errors. |
+
+#### Independent Old-vs-New M1 Comparison (Verified in Reviewer Checkout)
+
+Running the repaired `e5e01132` driver (`run-fullscreen-layout-edge.sh`) in `/home/jer/Development/CCF-Multi-2D-FullscreenLayout-Evidence-20261201/review-checkout`:
+
+- **Before (`src/Ui/multi/` checked out at `2bc58763`, cleanly rebuilt, output in `rereview/before/`):**
+  ```
+  FAIL [1280x720] M1 Money On Work Plan and History show no raw tree IDs: queued Prune yes + Fell yes; #pane-plan 100 visible texts, 2 raw IDs ["MA-C-0002","Prune MA-C-0001"]; History drawer 0 raw IDs []
+  GATES: 16 PASS, 1 FAIL
+  OVERALL: FAIL
+  ```
+- **After (`e5e01132`, cleanly rebuilt, output in `rereview/after/`):**
+  ```
+  PASS [1280x720] M1 Money On Work Plan and History show no raw tree IDs: queued Prune yes + Fell yes; #pane-plan 100 visible texts, 0 raw IDs []; History drawer 0 raw IDs []
+  GATES: 17 PASS, 0 FAIL
+  OVERALL: PASS
+  ```
+
+#### Explicit Ruling on B-3 and S-1 Browser Reachability
+
+The implementer honestly reported that **B-3** (Tutorial Then-vs-Now table) and **S-1** (executed Money-On Contractor Prune ledger row in History) were verified only by code inspection, build, and module-graph checks. **Both views proved reachable in real headless Edge** without modifying repository code:
+
+- **B-3** was reached cleanly via the normal player opening flow (`"Guide me through transforming a small woodland"` → Lesson 1 starter woodland → Continue ×2 → hit-tested crown click on `MA-A-0125` → `#crop-button` → Learn pane) and visually confirmed in `rereview/b3-tutorial-then-now.png`.
+- **S-1** was reached cleanly via a Money-On 5-rack woodland → queue Prune (`MA-C-0001`) + Fell (`MA-C-0002`) → switch Prune executor to `Contractor` → `#approve` → `#execute` → `#execute-confirm` → `#history-open` → Year 0 → Financial Ledger, and visually confirmed in `rereview/s1-history-prune-ledger.png`.
+
+Accordingly, **neither B-3 nor S-1 relies on code-reading alone** — both are directly browser-verified and visually confirmed with zero raw `MA-` IDs.
+
+#### Should-Fix Items
+
+| ID | Target | Verdict | Independently Observed Evidence |
+|---|---|---|---|
+| **S-1** | `Tools/MultiRackSitkaP1Lab/src/Ui/multi/panels/time-history.js:577-580` | **FIXED — LIVE VERIFIED IN BROWSER** | Executed Money-On Contractor Prune (`MA-C-0001`) + Fell (`MA-C-0002`) in `rereview/probe-b3-s1.mjs`; inspected `Recorded ledger entries — Year 0` in `#history-drawer` (`rereview/s1-history-prune-ledger.png`): `["Contractor labour (€45.00/hr)", "Prune R3-1", "-€3.00", "1"]`, while `harvest-variable`, `harvest-minimum-floor`, and `sitka-spruce:Stake` remained unchanged; `Felling dispositions — Year 0` showed `R3-2`; `167` visible texts in `#history-drawer`, `0` raw `MA-` IDs. |
+| **S-2** | `Tools/MultiRackSitkaP1Lab/tests/fullscreen-layout-ui/drive-fullscreen-layout.mjs:515-547` | **FIXED — VERIFIED** | Gate **M1** genuinely exercises the Money-On `#pane-plan` path (waits for both *Felling dispositions* and *Non-harvest labour* tables, fails if Prune or Fell cannot be queued, scans `100` visible texts, catches `2bc58763` and passes `e5e01132`). Note: M1 scans `#history-drawer` before any year is executed, so post-execution ledger formatting (S-1) is covered by our independent `probe-b3-s1.mjs` rather than M1 itself. |
+| **S-3** | `Tools/MultiRackSitkaP1Lab/src/Ui/multi/multi.css:1198-1199` | **FIXED — VISUALLY VERIFIED** | Prior review mis-cited `:1631` (file has 1222 lines); the real rule at `:1194-1196` was fixed under `@media (max-width: 1599px)` (`align-items: end; line-height: 1.15; white-space: normal;`). Visually verified in `1280x720-panel-open.png`: `Tree · DBH · CI` / `share`, `Distance`, `Crowding` wrap cleanly with zero collision; `1920x1080-panel-open.png` (320 px inspector) is visually unchanged. |
+| **S-4** | `Tools/MultiRackSitkaP1Lab/tests/fullscreen-layout-ui/run-fullscreen-layout-edge.sh` | **FIXED — VERIFIED** | `git ls-tree e5e01132` confirms mode `100755`, and direct execution `./Tools/MultiRackSitkaP1Lab/tests/fullscreen-layout-ui/run-fullscreen-layout-edge.sh ...` ran cleanly without invoking `bash`. |
+
+### 3. Regression Sweep: Build, Module Graph, Boundary & Hygiene
+
+- **Clean Build (`$HOME/.dotnet/dotnet` `8.0.134`, `--no-incremental`, `.p0ref/SitkaLab.Core.dll` SHA-256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3`):**
+  ```
+    SitkaP1.Core -> /home/jer/Development/CCF-Multi-2D-FullscreenLayout-Evidence-20261201/review-checkout/Tools/MultiRackSitkaP1Lab/src/Core/bin/Debug/net8.0/SitkaP1.Core.dll
+    SitkaP1.Ui -> /home/jer/Development/CCF-Multi-2D-FullscreenLayout-Evidence-20261201/review-checkout/Tools/MultiRackSitkaP1Lab/src/Ui/bin/Debug/net8.0/sitkap1-ui.dll
+
+  Build succeeded.
+      0 Warning(s)
+      0 Error(s)
+
+  Time Elapsed 00:00:09.65
+  ```
+- **Module Graph (`node Tools/MultiRackSitkaP1Lab/build/2d-gate/module-graph.mjs`):**
+  ```
+  MODULE-GRAPH PASS: 26 modules, acyclic, all reachable from main.js, 1 module script tag
+  ```
+- **Boundary diff (`git diff --name-status 901a8b3f525159fa78da5daa7f762c6a0a646944..e5e01132303f9c8b4cd8fe7450f1909ddb5d12e1`):** **PASS — BOUNDARY CLEAN.** All 30 added/modified files stay strictly inside:
+  - `Tools/MultiRackSitkaP1Lab/src/Ui/multi/**` (14 modified)
+  - `Tools/MultiRackSitkaP1Lab/tests/fullscreen-layout-ui/**` (2 added)
+  - `specs/multi-2d-fullscreen-map-layout-v1/**` (5 added)
+  - `Docs/Handoffs/MultiRack-Simulation-20261116/FullscreenLayout-20261201/**` (9 added)
+  Zero edits to `Assets/**`, `Packages/**`, `ProjectSettings/**`, `src/Core/**`, `**/wwwroot/**`, `2D_Simulator_Strategic_Roadmap.md`, `SitkaP1.Ui.csproj`, or `main`; zero JS forestry/financial maths; zero API or save-schema changes.
+- **2d-gate asset byte rules:** `multi.css` tail bytes `74 65 78 74 29 3b 20 7d` (`text); }`, no trailing LF); `multi.html` tail bytes `0a 3c 2f 68 74 6d 6c 3e` (`\n</html>`, no trailing LF).
+- **Capability/secret leak check:** Grep across all committed handoff, spec, and test files found zero live ports, capability URLs, or tokens (only `<port>`/`<token>`/`<capability>` placeholders and redaction `sed` regex).
+
+### 4. Full Gate Table (Reproduced at `e5e01132` in `rereview/after/`, 46 s)
+
+| Gate | 1920×1080 | 1280×720 | Verdict |
+|---|---|---|---|
+| **G1 Map Height** | `map top 0.0px`; `1080/1080 = 100.0%`; scroll `1920x1080`; stacked bars removed=`true` | `map top 0.0px`; `720/720 = 100.0%`; scroll `1280x720`; stacked bars removed=`true` | **PASS** |
+| **G2 Map Width** | open `1600/1920 = 83.3%`, inspector `320px`; collapsed `100.0%`; Learn re-expands=`true` | open `990/1280 = 77.3%`, inspector `290px`; collapsed `100.0%`; Learn re-expands=`true` | **PASS** |
+| **G3 Horizontal Rack & Ruler** | `Rack 2 1444x289@y187`, `Rack 3 1444x289@y476`, `Rack 4 1444x289@y764` (`w>h`, stacked); `0–40 m` visible; `3` pills, `0` overlaps | `Rack 2 859x172@y182`, `Rack 3 859x172@y354`, `Rack 4 859x172@y526` (`w>h`, stacked); `0–40 m` visible; `3` pills, `0` overlaps | **PASS** |
+| **G4 Compact Floating Nav** | `#map-nav 138x106px`, bottom-right, inside map, `7/7` controls, `rgba(12, 23, 37, 0.8)`, `#map-dock=false` | `#map-nav 138x106px`, bottom-right, inside map, `7/7` controls, `rgba(12, 23, 37, 0.8)`, `#map-dock=false` | **PASS** |
+| **G5 Short Tree Label** | `0` raw `MA-` (map/competitors/header/Work Plan); header `"Rack 3 · Tree 114"` | `0` raw `MA-` (map/competitors/header/Work Plan); header `"Rack 3 · Tree 108"` | **PASS** |
+| **G6 Minimal Species Hover** | `"Sitka spruce · R3-114"` (1 line, `27px`); `0` native/SVG titles, `0` banned texts | `"Sitka spruce · R3-108"` (1 line, `27px`); `0` native/SVG titles, `0` banned texts | **PASS** |
+| **G7 Core Interaction** | Click `R3-114` `(732, 586)` → Crop toggle → Mark 2 (`R3-106, R3-121`) → Approve → Execute → `2` felled; `0` errors/CSP/404 | Click `R3-108` `(448, 391)` → Crop toggle → Mark 2 (`R3-106, R3-116`) → Approve → Execute → `2` felled; `0` errors/CSP/404 | **PASS** |
+| **G8 Zero Completed Clutter** | `0` `COMPLETED`/`HISTORY LOG` after Execute & Year 1; `0` pills; `2` stumps as symbols | `0` `COMPLETED`/`HISTORY LOG` after Execute & Year 1; `0` pills; `2` stumps as symbols | **PASS** |
+| **M1 Money-On Raw IDs** | *(runs once at final viewport)* | Prune + Fell queued; `#pane-plan` `100` visible texts, `0` raw IDs `[]`; History `0` raw IDs `[]` | **PASS** |
+
+Additional INFO checks reproduced cleanly (`17 PASS, 0 FAIL, OVERALL: PASS`, zero console/CSP/404/5xx errors): Pan/Zoom (`1.1487×`, `N` pans `V 40.00 → 35.24 / 34.93 m`, `U` unchanged, Fit resets), single-rack focus (`1149x230px`, crown click re-expands collapsed inspector), and Money-On status pill (`Cash €12,000.00`, `40 / 40 hrs`).
+
+### 5. Screenshot Re-Inspection & Authenticity Check
+
+Opened and inspected `specs/multi-2d-fullscreen-map-layout-v1/assets/approved-fullscreen-layout-mockup.png` alongside all four refreshed PNGs committed at `e5e01132` (`1920x1080-panel-open.png`, `1920x1080-panel-collapsed.png`, `1920x1080-tree-hover.png`, `1280x720-panel-open.png`):
+
+- **Exact authenticity match:** All four committed PNGs are **100% byte-for-byte SHA-256 identical** to our independent `rereview/after/` headless Edge captures:
+  - `1280x720-panel-open.png`: `6a687d237835d0aabc110f60b1ade444d3b6757669af2b36b975c352e59aa4e8` (updated from `2bc58763`; visually confirms S-3 clean header wrap `Tree · DBH · CI` / `share` · `Distance` · `Crowding`).
+  - `1920x1080-panel-open.png`: `6779d3f91df8ad13f7521b85326a2e7f7a3fcfba2c6c82114a9866b9170c010b` (320 px inspector appearance unchanged).
+  - `1920x1080-panel-collapsed.png`: `4af69b77ea3a989538ccec2ff4ffe98e054656fdb3ff1dc04763c8ce9041e56d` (byte-identical to `2bc58763` because nothing in the collapsed 1920×1080 view changed; confirmed fresh by matching our independent capture).
+  - `1920x1080-tree-hover.png`: `9b5abe3972088de72113401d5f50388ef60f3d01c485fdb149e51aa5070d3a99` (byte-identical to `2bc58763` because nothing in the hover view changed; confirmed fresh by matching our independent capture).
+
+### 6. Residual Risks, Non-Blocking Observations & Untested Areas
+
+- **Non-blocking observations noticed during extra B-3 / S-1 browser probes (pre-existing or outside Cycle 1 scope):**
+  1. In `rereview/b3-tutorial-then-now.png`, a literal `"null"` text node renders below the Then-vs-Now table when `view.sessionId === snap.identity.sessionId`. This is pre-existing on base `901a8b3f` (`tutorial/runner.js:262-263` passing `null` to `box.replaceChildren(heading, table, caution)`), not introduced by this task; recommended for a small follow-up fix.
+  2. At `1280×720` with **Money On** and the `290 px` inspector open (map pane `990 px` wide), the expanded top-right status pill (`Year 0 | €12,000.00 | 40 / 40 hrs | Avg DBH … | Advance Year`) slightly overlaps the right end of the top-left action pill (`Learn` / `⋯`). Does not occur at 1920×1080 or with Money Off; worth a follow-up polish pass for compact 720p Money-On spacing.
+  3. The minor nit from the initial review (`multi.html` quick-search hint still says `"Select by exact tree ID (case-sensitive; press Enter)"` even though short labels work) was appropriately left untouched in this narrow repair cycle.
+- **M1 scope note:** Automated gate M1 runs once (at 1280×720) and checks `#history-drawer` without executing a year first; post-execution Money-On Prune ledger formatting (S-1) was verified by our standalone probe (`rereview/probe-b3-s1.mjs`), not by M1 itself.
+- **Untested areas (unchanged from initial review):** Legacy browser drivers (`ui-smoke-multiarea.sh`, `crown-ui`, `tutorial-part1-ui`, etc., expected to need hook updates); single-area woodland builder path (builder requires `>= 2` racks; single-rack focus was verified live); non-headless GPU rendering, keyboard-only tab traversal, screen-reader announcement pass, and viewports below `1024 px`.
