@@ -103,3 +103,17 @@ None. No save schema change, no migration, no changes to `src/Core/Phase1/**`.
 3. **T-03:** Refactor `panels/work-plan.js` and `main.js` onto the contract seam, update `build/2d-gate/s0c-renderer-callsite-map.json` and `tests/ui-smoke-multiarea.sh`.
 4. **T-04:** Implement the read-only `elevationM` convention, synthetic-slope test seam, and `ElevationConventionTests.cs`.
 5. **T-05:** Run all required verification gates + 1920×1080 & 1280×720 browser checks, update spec status/checklist, write handoff, commit, and push branch.
+
+## Follow-up amendment: Closing F-1 & F-2 (`feat/multi-2d-renderer-seam-f1f2-v1`, base `7ee30805`)
+
+1. **Extend `map/contract.js` in place (26 modules unchanged):**
+   - Expand `createMapFrame(frameData, options)` into a complete, frozen, read-only `MapFrame` schema carrying pre-computed per-area view models, scene revision counter, competition/rank block reasons, legend spec, pre-computed light ramp stops, map status text, draft previews, and camera snapshot/anchor.
+   - Add `MAP_INTENT_KINDS.CAMERA_CHANGE` (`'camera-change'`) and `MAP_CAMERA_COMMANDS.SET` (`'set'`), and expose `centre` in `MapCameraState`.
+2. **Pre-compute frame in `main.js` and commit all shared state mutations in `main.js`:**
+   - Add `buildMapFrame(options)` in `main.js` using existing `store.js` selectors (zero `store.js` edits, zero forestry derivation in the renderer).
+   - Move all four removed `store.state` write groups into `main.js` (`commitFocusArea`, `chooseTree`/`chooseJuvenile`/`closeInspection`, `setLegendExpandedState`, and `handleMapIntent` `CAMERA_CHANGE` handler).
+3. **Remove all `store.js` / `api.js` / `state.` / `hooks.` coupling from `map/renderer-svg.js`:**
+   - Delete `import ... from '../store.js'` and `import ... from '../api.js'`.
+   - Render strictly from `lastFrame` (plus renderer-local camera/selection/legend/DOM state and pure coordinate/viewBox math).
+   - Emit `CAMERA_CHANGE` intent for viewport-clamped zoom/pan proposals; apply controller-committed camera via `setCamera({ kind: 'set', zoom, centre })`.
+4. **Verify:** `dotnet build src/Ui/SitkaP1.Ui.csproj --nologo`, `node build/2d-gate/module-graph.mjs`, the three zero-coupling greps, `tests/ui-smoke-multiarea.sh`, and headless Chromium DOM/pixel parity at 1920×1080 and 1280×720 against base `7ee30805`. Zero `src/Core/**` diff.

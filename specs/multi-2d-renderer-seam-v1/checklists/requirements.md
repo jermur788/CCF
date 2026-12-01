@@ -21,6 +21,9 @@ Use this checklist against the finished implementation. A checked item needs evi
 - [x] FR-9: Zero new JS modules added under `src/Ui/multi/` (26 modules preserved) — evidence: `node build/2d-gate/module-graph.mjs` → `MODULE-GRAPH PASS: 26 modules, acyclic, all reachable from main.js, 1 module script tag`.
 - [x] FR-10: Read-only `elevationM` exposed on trees, map items, and ground vertices/cells defaulting to `0.0` (omitted when flat) — evidence: `AnnualEngine.cs`, `PlayerMapScene.cs`, `MultiAreaUiReadout.cs`, `MultiApi.View.cs`, `ElevationConventionTests.cs` (`elevation E-01` PASS), live HTTP flat `api/multi/view` check (`!flatText.includes('elevationM')` PASS).
 - [x] FR-11: Test-only synthetic linear-slope seam produces non-zero `elevationM` with bit-identical horizontal coords, area, spacing, ecology, and economy — evidence: `GroundElevation.cs`, `ElevationConventionTests.cs` (`elevation E-02`, `E-03` PASS), live HTTP `CCF_TEST_SYNTHETIC_SLOPE` check (`nonZeroTrees=244 nonZeroItems=244 nonZeroCells=383`, 0 horizontal/light/stand mismatches).
+- [ ] FR-12 (Follow-up F-1): `main.js` builds a complete, read-only, frozen `MapFrame` using existing `store.js` selectors and `svgRenderer.render(frame)` draws strictly from `frame` — evidence: pending T-06/T-07 verification.
+- [ ] FR-13 (Follow-up F-2): All `store.state` mutations removed from `map/renderer-svg.js`; `main.js` / `store.js` own shared state and renderer proposes camera updates via `camera-change` `MapIntent` — evidence: pending T-06/T-07 verification.
+- [ ] FR-14 (Follow-up F-1/F-2): `map/renderer-svg.js` imports nothing from `store.js` (or `api.js`), has zero `state.` reads/writes, and zero `hooks.` calls — evidence: pending T-06/T-07 verification.
 
 ## Player / user workflow
 
@@ -51,6 +54,9 @@ Use this checklist against the finished implementation. A checked item needs evi
 - [x] AC-6: All 9 frozen simulation baselines/hashes unchanged (verbatim comparison) — evidence: 9/9 anchors + `v2Golden` + `wwwrootTreeId` (`dabdbd7fa07cd01148af14464c45ceea02548378`) MATCH verbatim.
 - [x] AC-7: Targeted browser checks at 1920×1080 and 1280×720 pass — evidence: `BROWSER-VERIFY SUMMARY: PASS (failures=0)` in `/tmp/ccf-renderer-seam-verify/evidence/`.
 - [x] AC-8: Forbidden paths have zero diff from `901a8b3f525159fa78da5daa7f762c6a0a646944` — evidence: `FORBIDDEN_VIOLATIONS: 0 []`.
+- [ ] AC-9 (Follow-up F-1/F-2): Three zero-coupling greps on `src/Ui/multi/map/renderer-svg.js` return empty output — evidence: pending T-06/T-07 verification.
+- [ ] AC-10 (Follow-up F-1/F-2): Zero derived forestry/ecology/economy selectors re-implemented in `renderer-svg.js`; all evaluated in `main.js` into `MapFrame` — evidence: pending T-06/T-07 verification.
+- [ ] AC-11 (Follow-up F-1/F-2): Headless Chromium DOM & pixel parity at 1920×1080 and 1280×720 against base `7ee30805` passes with zero visual/behavioural drift and zero `src/Core/**` diff — evidence: pending T-07 verification.
 
 ## Spec conformance
 

@@ -7,7 +7,7 @@
 - **Last updated:** 2026-12-01
 - **Decision log references:** D-020 (presentation authority — renderers compute zero forestry/ecology/economy), D-063 (selective SDD)
 - **Milestone:** Multi-2D Simulator — Renderer Seam Prerequisite (zero new visuals)
-- **Related evidence:** `/media/jer/Files/CCF/Orchestration/Multi-2D-RendererSeam-20261201/packet-IMPLEMENTER.md`, `Tools/MultiRackSitkaP1Lab/build/2d-gate/s0c-renderer-callsite-map.json`
+- **Related evidence:** `/media/jer/Files/CCF/Orchestration/Multi-2D-RendererSeam-20261201/packet-IMPLEMENTER.md`, `/media/jer/Files/CCF/Orchestration/Multi-2D-RendererSeam-F1F2-20261201/packet-IMPLEMENTER.md`, `Tools/MultiRackSitkaP1Lab/build/2d-gate/s0c-renderer-callsite-map.json`
 - **Supersedes / superseded by:** None (extends the S0c seam introduced by `SPEC-multi-2d-s0-seam-extraction-V1`)
 
 ## Product intent
@@ -76,28 +76,62 @@ export const MAP_RENDERER_METHODS = Object.freeze([
 
 | Method | Signature | Behaviour |
 |---|---|---|
-| `mount` | `(container?: Element, deps?: MapRendererDeps) => void` | Attaches renderer-owned DOM listeners (`#map` click, `#rank-layer` click), initializes renderer resources/defs and initial legend. Idempotent while mounted. |
-| `render` | `(frame?: MapFrame) => void` | Renders the normalised read-only `MapFrame` (including contextual & overlay legend sync). Falls back to current store snapshot when called with no argument for legacy test callers. |
-| `setSelection` | `(selection: MapSelection, options?: { redraw?: boolean }) => void` | Real behaviour (not a no-op): applies selection (`kind: 'tree' \| 'juvenile' \| 'cell' \| null`) and updates selection reticle, spacing ring, and crown focus/dimming when `redraw !== false`. |
-| `focusArea` | `(areaId: string, options?: { redraw?: boolean }) => void` | Real behaviour (not a no-op): frames the named area (sets active area, resets zoom to Fit and pan centre to `null`, redraws viewport when `redraw !== false`). Changes zero forestry data. |
-| `destroy` | `() => void` | Real behaviour (not a no-op): detaches all listeners attached in `mount()`, clears renderer frame/layer caches, resets mounted flag. Idempotent. |
-| `hitTestClientPoint` | `(clientX: number, clientY: number, target?: Element \| null) => MapHitPoint \| null` | Renderer-owned coordinate conversion and hit resolution. Returns `{ areaId, u, v, xM, zM, elevationM, juvenileId, juvenileAreaId }` or `null`. |
-| `setCamera` | `(command: MapCameraCommand) => MapCameraState` | Executes `{ kind: 'fit' }`, `{ kind: 'zoom', step, anchor? }`, `{ kind: 'pan', east, south }`, or `{ kind: 'sync' }` via camera-only redraw (preserving crown layer nodes) and returns updated `MapCameraState`. |
-| `getCameraState` | `() => MapCameraState` | Returns `{ zoom, isFit, canZoomIn, canZoomOut, canPanNorth, canPanSouth, canPanWest, canPanEast }`. |
-| `setLegendExpanded` | `(expanded: boolean, moveFocus?: boolean) => void` | Expands or collapses the full legend, refits the viewport, moves focus when requested, and announces status. |
+| `mount` | `(container?: Element, deps?: MapRendererDeps) => void` | Attaches renderer-owned DOM listeners (`#map` click, `#rank-layer` click), initializes renderer resources/defs and initial legend (from `deps.initialFrame` when provided). Idempotent while mounted. |
+| `render` | `(frame?: MapFrame) => void` | Renders strictly from the normalised read-only `MapFrame` (including contextual & overlay legend sync when `!frame.mapOnly`), plus internal mount/DOM state. Never reads `store.state`. When called with no argument (legacy `crown-ui` diagnostic benchmark), re-renders the last received `MapFrame`. |
+| `setSelection` | `(selection: MapSelection, options?: { redraw?: boolean }) => void` | Real behaviour (not a no-op), **zero store writes**: updates renderer-local selection projection on the last frame and redraws selection reticle, spacing ring, and crown focus/dimming when `redraw !== false`. The controller (`main.js`) owns `store.state.selected` / `store.state.selectedJuvenile`. |
+| `focusArea` | `(areaId: string, options?: { redraw?: boolean }) => boolean` | Real behaviour (not a no-op), **zero store writes**: validates `areaId` against `frame.knownAreaIds` / `frame.visibleAreas`, resets renderer-local camera to Fit, and redraws when `redraw !== false` and area data is loaded. The controller (`main.js`) owns `store.state.areaId` / `store.state.zoom` / `store.state.centre`. |
+| `destroy` | `() => void` | Real behaviour (not a no-op): detaches all listeners attached in `mount()`, clears renderer frame/layer caches and camera/selection caches, resets mounted flag. Idempotent. |
+| `hitTestClientPoint` | `(clientX: number, clientY: number, target?: Element \| null) => MapHitPoint \| null` | Renderer-owned coordinate conversion and hit resolution strictly from the last `MapFrame` (pure geometry transform + `area.groundElevations` lookup). Returns `{ areaId, u, v, xM, zM, elevationM, juvenileId, juvenileAreaId }` or `null`. |
+| `setCamera` | `(command: MapCameraCommand) => MapCameraState` | **Zero store writes.** `{ kind: 'set', zoom, centre }` applies controller-committed camera state via camera-only redraw; `{ kind: 'sync' }` redraws with current camera; `{ kind: 'fit' \| 'zoom' \| 'pan' }` computes viewport-clamped camera proposals and emits a `camera-change` `MapIntent` for the controller to commit (falling back to local camera update only when unmounted/without `onIntent`). Returns updated `MapCameraState`. |
+| `getCameraState` | `() => MapCameraState` | Returns `{ zoom, centre, isFit, canZoomIn, canZoomOut, canPanNorth, canPanSouth, canPanWest, canPanEast }` derived strictly from renderer camera state and the last `MapFrame`. |
+| `setLegendExpanded` | `(expanded: boolean, moveFocus?: boolean) => number` | **Zero store writes, zero `hooks.renderAll()`, zero `announce()`.** Updates renderer-local legend state and DOM visibility/ARIA attributes, moves focus if requested, and returns the legend symbol count. The controller (`main.js`) commits `store.state.legendExpanded`/`legendHidden`, triggers `renderAll()`, and announces status. |
 
 Note: `svgRenderer` MAY retain a compatibility alias `camera()` delegating to `setCamera({ kind: 'sync' })` solely for existing `tests/crown-ui/drive-crown-ui.mjs` diagnostics; `main.js` and all application modules MUST call only methods in `MAP_RENDERER_METHODS`.
 
-### Normalised data types in `src/Ui/multi/map/contract.js`
+### Normalised data types in `src/Ui/multi/map/contract.js` (F-1 / F-2 amended)
 
-- **`MapFrame`** (built via `createMapFrame(stateSlice)`): read-only snapshot holding `view`, `scenes`, `stage4`, `ecology`, `standOverview`, `areaId`, `singleLaneMode`, `mapMode`, `lens`, `overlay`, `selection`, `competition`, `draftIds`, `referenceId`, `lock`, `camera` (`{ zoom, centre }`), `legendExpanded`, `plantDraft`, `spotDraft`, `cellDetail`, `tutorialRingWhileSelecting`, `tutorialHalo`, and `elevationConvention: { defaultM: 0, readOnly: true }`.
+- **`MapFrame`** (built via `createMapFrame(frameData, options)` in `main.js`): complete, read-only, frozen value snapshot sufficient to draw the entire map without accessing `store.js` or `store.state`. Final top-level fields:
+  - `sceneRevision` (`number` — monotonic revision from 16 scene identity deps for camera-only crown reuse)
+  - `ecologicalYear` (`number | null`)
+  - `totalAreaCount` (`number`)
+  - `knownAreaIds` (`ReadonlyArray<string>`)
+  - `useMultiLaneLayout` (`boolean`)
+  - `areaId` (`string | null`)
+  - `activeArea` (`MapAreaFrame | null`)
+  - `visibleAreas` (`ReadonlyArray<MapAreaFrame>` — each carrying pre-computed `areaId`, `name`, `rackName`, `areaM2Exact`, `areaHa`, `livingCount`, `extent`, `polygon`, `items` [with pre-computed `speciesId`, `prunePlanState`, `standsAsSnag`, `lifeKey`, `decayStageIndex`, `decayStage`], `groundElevations`, `overlayCells`, `clearCells`, `customMoistureCells`, `moistureSite`, `spotPatches`, `spotOrders`, `deadwoodLogs`, `planted`, `pineRecruits`, `nativeRecruits`, `shelters`, `plantingOrders`)
+  - `singleLaneMode` (`boolean`)
+  - `mapMode` (`'tree' | 'cell' | 'plant' | 'spot'`)
+  - `lens` (`string`)
+  - `overlay` (`'off' | 'light' | 'undergrowth' | 'seedlings'`)
+  - `selection` (`MapSelection`)
+  - `competition` (`{ targetTreeId: string, topFive: ReadonlyArray<{ treeId: string, blockedReason: string | null }> } | null`)
+  - `draftIds` (`ReadonlyArray<string>`)
+  - `referenceId` (`string | null`)
+  - `locked` (`boolean`)
+  - `camera` (`{ zoom: number, centre: { u: number, v: number } | null, zoomSteps: ReadonlyArray<number> }`)
+  - `cameraAnchor` (`{ u: number, v: number } | null`)
+  - `legendExpanded` (`boolean`)
+  - `legend` (`{ lensId, lensLabel, compactKeys, deadwood, hasPine, hasPineRecruits, dryRidgeMoistSlopeLabel, hasBirch, hasAlder, hasNativeRecruits, wetValleySlopeLabel, customMoistureClasses }`)
+  - `lightRamp` (`ReadonlyArray<{ value: number, colour: string, opacity: string | number }>`)
+  - `seedlingsOverlayNote` (`string`)
+  - `mapStatusText` (`string`)
+  - `spotPreviewRadiusM` (`number`)
+  - `plantDraft` (`{ areaId, u, v, wantSpot, wantShelter } | null`)
+  - `spotDraft` (`{ areaId, u, v } | null`)
+  - `cellDetail` (`{ areaId, polygon } | null`)
+  - `tutorialRingWhileSelecting` (`boolean`)
+  - `tutorialHalo` (`{ areaId: string, treeId: string } | null`)
+  - `elevationConvention` (`{ defaultM: 0, readOnly: true }`)
+  - `mapOnly` (`boolean`)
 - **`MapSelection`** (built via `createMapSelection(kind, areaId, id)`): `{ kind: 'tree' | 'juvenile' | 'cell' | null, areaId: string | null, id: string | null }`.
 - **`MapHitPoint`**: `{ areaId: string, u: number, v: number, xM: number, zM: number, elevationM: number, juvenileId: string | null, juvenileAreaId: string | null }`.
 - **`MapIntent`** (built via `createMapIntent(kind, payload)` and checked via `assertMapIntent(intent)`):
   - `{ kind: 'point-click', areaId, u, v, xM, zM, elevationM }`
   - `{ kind: 'juvenile-pick', areaId, juvenileId }`
   - `{ kind: 'rank-toggle', areaId, treeId, rank, pressed, disabled }`
-- **`MapCameraState`**: `{ zoom: number, isFit: boolean, canZoomIn: boolean, canZoomOut: boolean, canPanNorth: boolean, canPanSouth: boolean, canPanWest: boolean, canPanEast: boolean }`.
+  - `{ kind: 'camera-change', zoom, centre }` (propose-only camera intent emitted by renderer; controller commits `state.zoom` / `state.centre` and pushes `setCamera({ kind: 'set', zoom, centre })`)
+- **`MapCameraCommand`**: `{ kind: 'fit' } | { kind: 'zoom', step, anchor? } | { kind: 'pan', east, south } | { kind: 'sync' } | { kind: 'set', zoom, centre }`.
+- **`MapCameraState`**: `{ zoom: number, centre: { u: number, v: number } | null, isFit: boolean, canZoomIn: boolean, canZoomOut: boolean, canPanNorth: boolean, canPanSouth: boolean, canPanWest: boolean, canPanEast: boolean }`.
 - **`DEFAULT_ELEVATION_M = 0`** and **`elevationOf(record)`**: returns `record.elevationM` when finite number, else `0`.
 
 ## Frozen `elevationM` convention
@@ -130,6 +164,9 @@ Note: `svgRenderer` MAY retain a compatibility alias `camera()` delegating to `s
 - **FR-9:** No new JS module MAY be added under `src/Ui/multi/` (module count stays 26, zero changes to `MultiRoutes.cs` embedded JS routes or `SitkaP1.Ui.csproj` embedded JS resources).
 - **FR-10:** Read-only `elevationM` MUST be exposed on the Core/UI view & scene & ground DTOs per the Frozen `elevationM` convention above, defaulting to `0.0` (omitted when default) on all flat stands.
 - **FR-11:** A test-only synthetic linear-slope seam (`GroundElevationProfile.SyntheticLinearSlope` and `CCF_TEST_SYNTHETIC_SLOPE`) MUST produce non-zero `elevationM` values while keeping `XM`, `ZM`, `U`, `V`, spacing, polygon area, canopy cover, light, ecology, and economy bit-identical.
+- **FR-12 (Follow-up F-1 — Complete read-only `MapFrame`):** `main.js` MUST assemble a complete, read-only, frozen `MapFrame` containing every piece of state and pre-computed selector output needed to draw the map (using existing `store.js` selectors — zero forestry/economy derivation re-implemented inside the renderer). `svgRenderer.render(frame)` MUST draw strictly from `frame` and its own internal mount/DOM state.
+- **FR-13 (Follow-up F-2 — Controller owns shared state):** Every `store.state` write MUST be removed from `map/renderer-svg.js` (`setLegendExpanded`, `setCamera`, `setSelection`, `focusArea`). `main.js` / `store.js` own all shared application state (`selected`, `selectedJuvenile`, `areaId`, `zoom`, `centre`, `legendExpanded`, `legendHidden`); renderer camera proposals emit a neutral `camera-change` `MapIntent` committed by `main.js`.
+- **FR-14 (Follow-up F-1/F-2 — Zero store coupling):** `src/Ui/multi/map/renderer-svg.js` MUST import nothing from `store.js` (and nothing from `api.js`), contain zero `state.` reads or writes, and contain zero `hooks.` calls. Pure coordinate/geometry transforms (such as `worldFromMap` and `viewBox` arithmetic) may reside in the renderer.
 
 ## Authority / source of truth
 
@@ -159,7 +196,10 @@ No new write endpoints, no external network dependencies, and no changes to requ
 - **AC-5:** Static audit confirms: zero imports from `map/renderer-svg.js` in `store.js`, `panels/*`, `modes/*`, `dialogs/*`; `main.js` imports only `{ svgRenderer }` from `./map/renderer-svg.js` and has zero `getScreenCTM`, `DOMPoint`, `createElementNS`, `viewBox`, or `SVG_NS`; `s0c-renderer-callsite-map.json` records `directHelperCount: 0`.
 - **AC-6:** All 9 frozen simulation baselines/hashes in `build/2d-gate/frozen-anchors.json` and the v2 golden save hash are unchanged.
 - **AC-7:** Targeted browser checks at **1920×1080** and **1280×720** verify tree selection, tree inspection, Work Plan flow (draft → commit/execute), and one annual advance with zero console/page errors and zero visual regressions.
-- **AC-8:** Forbidden paths (`Assets/**`, `Packages/**`, `ProjectSettings/**`, `src/Core/Phase1/**`, `Docs/Project/**`, `src/Ui/wwwroot/**`, `fixtures/**`, `2D_Simulator_Strategic_Roadmap.md`) have zero diff from `901a8b3f525159fa78da5daa7f762c6a0a646944`.
+- **AC-8:** Forbidden paths (`Assets/**`, `Packages/**`, `ProjectSettings/**`, `src/Core/Phase1/**`, `Docs/Project/**`, `src/Ui/wwwroot/**`, `fixtures/**`, `2D_Simulator_Strategic_Roadmap.md`) have zero diff from `901a8b3f525159fa78da5daa7f762c6a0a646944`, and follow-up F-1/F-2 has zero diff under `src/Core/**` from `7ee308050517a7e0d546fbe0d32d3688a8e351b5`.
+- **AC-9 (Follow-up F-1/F-2 zero-coupling gate):** All three static greps on `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/renderer-svg.js` return empty output: `from '.*store`, `state\.[A-Za-z_]`, and `(^|[^A-Za-z0-9_])state\s*=`.
+- **AC-10 (Follow-up F-1/F-2 zero derived forestry in renderer):** Every forestry/ecology/economy selector (`deadwoodLifecycle`, `lightPaint`, `opacityText`, `compactCellsFor`, `blockedReason`, `approvedClears/Plantings/Prunes`, `pendingPlantings`, `visibleLaneIds`, `sceneOf`, `s4Area`, `referenceIn`, `areaName`, `speciesLabel`, `pruneStatusOf`, `scotsPineEcology`, `birchAlderEcology`) remains in `store.js` and is evaluated by `main.js` into `MapFrame`; none is re-implemented inside `renderer-svg.js`.
+- **AC-11 (Follow-up F-1/F-2 parity vs `7ee30805`):** Headless Chromium DOM & pixel parity at 1920×1080 and 1280×720 against base `7ee30805` covers selection, inspection, Work Plan flow (draft→approve→execute), annual advance, zoom/pan/fit, legend expand/Escape, rank toggle, and area switch with zero console/page errors and zero visual/behavioural drift.
 
 ## Stop conditions
 
