@@ -1,14 +1,22 @@
 // CCF Multi 2D — tutorial content, three-page intro and smooth start (TUTORIAL-POLISH-20261202): headless-Chromium check
 // for one viewport. Gates (each printed PASS/FAIL with measured numbers; a JSON summary goes to --out, outside the repository):
 //   G1 Intro pages — each of the 3 pages shows a visible, bounded SVG illustration (above a minimum size, many drawn shapes,
-//      aria-hidden with a visible caption) beside or below its text, with zero overflow of the dialog and of the page; the
-//      counter reads Page 1/2/3 of 3; Next (keyboard Enter and mouse) and Back work; focus stays inside the dialog.
+//      aria-hidden with a visible caption) BESIDE its text (side-by-side is required at 1920x1080 and 1280x720; a stacked
+//      layout fails), inside the dialog on all four edges, with zero overflow of the dialog and of the page; the counter
+//      reads Page 1/2/3 of 3; Next (keyboard Enter and mouse) and Back work; focus stays inside the dialog.
 //   G2 Smooth start — from page 3, "Start Guided Tutorial" (a real hit-tested click): sampled on every animation frame (and on
 //      every change of its open attribute) until the starter woodland is drawn, #woodland-dialog is never open-and-visible; the
-//      step card appears, the woodland has crowns, and there are zero console errors / CSP violations / 404 / 5xx responses.
+//      step card appears, the woodland has crowns, it IS the lesson's starter woodland (2 racks, seed 20261130), the Step 1
+//      card offers no retry, and there are zero console errors / CSP violations / 404 / 5xx responses.
 //   G3 Copy — Step 1 read from the rendered step card; Steps 5 and 9 read from the served lesson module (dynamic import).
-// Needs a FRESH server session (the runner starts one per viewport). The capability URL is never printed.
-// Usage: EDGE=/usr/bin/chromium node drive-tutorial-polish.mjs --url <capability>/multi --out <dir> --viewport 1280x720
+// --phase recovery (Repair 1) runs instead:
+//   G4 Start failure recovery — CDP Fetch interception of api/multi/woodland/new: (a) "Start Guided Tutorial" answered by an
+//      injected page-server guard refusal (HTTP 409) leaves the alert, Step 1 (a read step) offers "Create the starter
+//      woodland" and no New Woodland dialog appears; (b) that retry answered by a dropped connection shows the in-card
+//      transport status, is NOT re-sent automatically and opens no dialog; (c) the retry with the server reachable creates the
+//      starter woodland and the retry/status disappear.
+// Each phase needs a FRESH server session (the runner starts one per viewport and phase). The capability URL is never printed.
+// Usage: EDGE=/usr/bin/chromium node drive-tutorial-polish.mjs --url <capability>/multi --out <dir> --viewport 1280x720 [--phase recovery]
 'use strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -26,7 +34,10 @@ const [VW, VH] = opt('viewport', '1920x1080').split('x').map(Number);
 const BROWSER = process.env.EDGE || '/usr/bin/chromium';
 // Optional reviewer captures (page 3 and the first tutorial screen) into <out>/review/; off by default.
 const REVIEW_SHOTS = args.includes('--review-shots');
+const PHASE = opt('phase', 'main');
 const vp = `${VW}x${VH}`;
+const STARTER_RACKS = 2;
+const STARTER_SEED = 20261130;
 const STEP1_PROMPT = 'Check the stand numbers and select a tree.';
 const MIN_ART_W = 240;
 const MIN_ART_H = 120;
@@ -34,7 +45,7 @@ const MIN_SHAPES = 15;
 const MAX_START_MS = 8000;
 
 let failures = 0;
-const summary = { task: 'TUTORIAL-POLISH-20261202', viewport: vp, browser: BROWSER, startedUtc: new Date().toISOString(), gates: {}, info: {} };
+const summary = { task: 'TUTORIAL-POLISH-20261202', phase: PHASE, viewport: vp, browser: BROWSER, startedUtc: new Date().toISOString(), gates: {}, info: {} };
 const log = (line) => console.log(line);
 function gate(id, name, ok, detail, data) {
   log(`${ok ? 'PASS' : 'FAIL'} [${vp}] ${id} ${name}: ${detail}`);
@@ -45,7 +56,7 @@ const info = (key, line, data) => { log(`INFO [${vp}] ${line}`); summary.info[ke
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class Cdp {
-  constructor(ws) { this.ws = ws; this.id = 0; this.pending = new Map(); this.events = []; }
+  constructor(ws) { this.ws = ws; this.id = 0; this.pending = new Map(); this.events = []; this.listeners = []; }
   static async connect(wsUrl) {
     const ws = new WebSocket(wsUrl);
     await new Promise((resolve, reject) => {
@@ -59,7 +70,7 @@ class Cdp {
         const { resolve, reject } = cdp.pending.get(message.id);
         cdp.pending.delete(message.id);
         if (message.error) reject(new Error(message.error.message)); else resolve(message.result);
-      } else if (message.method) cdp.events.push(message);
+      } else if (message.method) { cdp.events.push(message); for (const listener of cdp.listeners) listener(message); }
     });
     return cdp;
   }
@@ -229,7 +240,7 @@ async function introPage(cdp) {
       shapes: art ? art.querySelectorAll('rect, polygon, ellipse, circle, path, line').length : 0,
       ariaHidden: art ? art.getAttribute('aria-hidden') : null, caption: caption ? caption.textContent.trim() : '',
       captionShown: shown(caption), layout: sideBySide ? 'side-by-side' : stacked ? 'stacked' : 'other',
-      figInside: Boolean(f && f.x >= db.x && f.r <= db.r && f.b <= db.b + 1),
+      figInside: Boolean(f && f.x >= db.x && f.y >= db.y - 1 && f.r <= db.r && f.b <= db.b + 1),
       dialogInViewport: db.x >= 0 && db.y >= 0 && db.r <= innerWidth && db.b <= innerHeight,
       dlg: { sw: d.scrollWidth, cw: d.clientWidth, sh: d.scrollHeight, ch: d.clientHeight },
       doc: { sw: se.scrollWidth, cw: se.clientWidth, sh: se.scrollHeight, ch: se.clientHeight },
@@ -242,7 +253,7 @@ async function introPage(cdp) {
   })()`);
 }
 const pageOk = (p, n) => p.open && p.counter === `Page ${n} of 3` && p.artShown && p.artBox && p.artBox.w >= MIN_ART_W && p.artBox.h >= MIN_ART_H &&
-  p.shapes >= MIN_SHAPES && p.ariaHidden === 'true' && p.caption.length > 20 && p.captionShown && p.layout !== 'other' && p.figInside &&
+  p.shapes >= MIN_SHAPES && p.ariaHidden === 'true' && p.caption.length > 20 && p.captionShown && p.layout === 'side-by-side' && p.figInside &&
   p.dialogInViewport && p.dlg.sw <= p.dlg.cw + 1 && p.dlg.sh <= p.dlg.ch + 1 && p.doc.sw <= p.doc.cw + 1 && p.doc.sh <= p.doc.ch + 1 &&
   p.body.sw <= p.body.cw + 1 && p.body.sh <= p.body.ch + 1 && p.focusInside;
 const pageText = (p) => `"${p.counter}" ${p.art} ${p.artShown ? `${p.artBox.w}x${p.artBox.h}` : 'NOT shown'} shapes=${p.shapes} aria-hidden=${p.ariaHidden} ` +
@@ -254,6 +265,103 @@ function jaccard(a, b) {
   const A = words(a), B = words(b);
   const inter = [...A].filter((w) => B.has(w)).length;
   return inter / Math.max(1, new Set([...A, ...B]).size);
+}
+
+// Step-card and page state used by the recovery phase.
+const recoveryState = `(async () => {
+  const shown = (el) => { if (!el || !el.isConnected) return false; const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false;
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false; }
+    return true; };
+  const store = await import(new URL('multi/store.js', location.href).href);
+  const v = store.state.view;
+  const card = document.querySelector('#learn-step [data-tutorial-step]');
+  const retry = document.getElementById('tutorial-create-starter');
+  const err = document.querySelector('[data-tutorial-starter-error]');
+  return { step: card ? card.getAttribute('data-tutorial-step') : null, kind: card ? card.getAttribute('data-tutorial-kind') : null,
+    retry: Boolean(retry), retryInCard: Boolean(retry && card && card.contains(retry)), retryText: retry ? retry.textContent.trim() : '',
+    transportNote: err ? err.getAttribute('data-tutorial-starter-error') : null, transportNoteShown: shown(err),
+    woodlandDialogOpen: document.getElementById('woodland-dialog').open,
+    alert: document.getElementById('alert')?.textContent?.trim().slice(0, 200) || '',
+    crowns: [...document.querySelectorAll('#crowns g[data-tree-id]')].filter(shown).length,
+    racks: v ? v.areas.length : 0, seed: store.state.recipe ? store.state.recipe.seed : null,
+    busy: document.documentElement.classList.contains('busy') };
+})()`;
+
+// Repair 1: exercise the silent-start failure branches with injected answers to api/multi/woodland/new.
+async function recoveryPhase(cdp, audit) {
+  const intercepted = [];
+  let mode = 'guard';
+  cdp.listeners.push((message) => {
+    if (message.method !== 'Fetch.requestPaused') return;
+    const { requestId, request } = message.params;
+    if (request.method !== 'POST') { cdp.send('Fetch.continueRequest', { requestId }).catch(() => {}); return; }
+    intercepted.push(mode);
+    if (mode === 'guard') {
+      const body = JSON.stringify({ error: { code: 'InjectedGuardRefusal', message: 'injected by the tutorial-polish recovery test' } });
+      cdp.send('Fetch.fulfillRequest', { requestId, responseCode: 409, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+        body: Buffer.from(body).toString('base64') }).catch(() => {});
+    } else if (mode === 'transport') {
+      cdp.send('Fetch.failRequest', { requestId, errorReason: 'ConnectionRefused' }).catch(() => {});
+    } else {
+      cdp.send('Fetch.continueRequest', { requestId }).catch(() => {});
+    }
+  });
+  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*api/multi/woodland/new*', requestStage: 'Request' }] });
+  await click(cdp, '#tutorial-intro-next');
+  await click(cdp, '#tutorial-intro-next');
+  audit.collect();
+  await evaluate(cdp, 'window.__ccfArm()');
+
+  // (a) guard refusal on the first, quiet create from page 3
+  await click(cdp, '[data-tutorial-opening="guided"]', 0);
+  await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step="observe"]') && document.getElementById('tutorial-create-starter') &&
+    !document.documentElement.classList.contains('busy')`, 'Step 1 retry after an injected guard refusal', 20000);
+  await sleep(800);
+  const a = await evaluate(cdp, recoveryState);
+  const aRequests = intercepted.length;
+  if (REVIEW_SHOTS) { mkdirSync(join(out, 'review'), { recursive: true }); await shot(cdp, join('review', `recovery-guard-refusal-${vp}.png`)); }
+  const aOk = aRequests === 1 && a.step === 'observe' && a.kind === 'read' && a.retryInCard && a.retryText === 'Create the starter woodland' &&
+    /Refused by the local page server/.test(a.alert) && /InjectedGuardRefusal/.test(a.alert) && !a.woodlandDialogOpen && a.seed !== STARTER_SEED;
+
+  // (b) the in-card retry answered by a dropped connection: status shown, no automatic re-send, no dialog
+  mode = 'transport';
+  await click(cdp, '#tutorial-create-starter', 0);
+  await waitFor(cdp, `document.querySelector('[data-tutorial-starter-error="transport"]') && document.getElementById('tutorial-create-starter') &&
+    !document.documentElement.classList.contains('busy')`, 'transport status after a dropped connection', 20000);
+  await sleep(2000); // long enough for any automatic retry (the old fallback re-opened the dialog and re-posted) to show up
+  const b = await evaluate(cdp, recoveryState);
+  const bRequests = intercepted.length;
+  if (REVIEW_SHOTS) await shot(cdp, join('review', `recovery-transport-${vp}.png`));
+  const bOk = bRequests === 2 && b.step === 'observe' && b.retryInCard && b.transportNote === 'transport' && b.transportNoteShown &&
+    !b.woodlandDialogOpen && b.seed !== STARTER_SEED;
+
+  // (c) the retry with the server reachable creates the starter woodland quietly
+  mode = 'pass';
+  await click(cdp, '#tutorial-create-starter', 0);
+  await waitFor(cdp, `document.querySelectorAll('#crowns g[data-tree-id]').length > 0 && !document.getElementById('tutorial-create-starter') &&
+    !document.documentElement.classList.contains('busy')`, 'starter woodland after the retry', 60000);
+  await sleep(600);
+  await evaluate(cdp, 'window.__ccfStop()');
+  const c = await evaluate(cdp, recoveryState);
+  const rec = await evaluate(cdp, '({ ...window.__ccfStart })');
+  await cdp.send('Fetch.disable');
+  audit.collect();
+  // The dropped connection itself is logged by Chromium as a failed load; anything else is a real error.
+  const injected = (t) => /ERR_CONNECTION_REFUSED/.test(t);
+  const issues = audit.issues.filter((t) => !injected(t));
+  const bad = audit.bad.filter((t) => !injected(t));
+  const cOk = intercepted.length === 3 && c.step === 'observe' && !c.retry && c.transportNote === null && c.crowns > 0 &&
+    c.racks === STARTER_RACKS && c.seed === STARTER_SEED && !c.woodlandDialogOpen;
+  const ok = aOk && bOk && cOk && rec.frames > 0 && rec.openFrames === 0 && rec.openMutations === 0 && issues.length === 0 &&
+    audit.csp.length === 0 && bad.length === 0;
+  gate('G4', 'Start failure recovery (injected answers)', ok,
+    `(a) guard 409 on Start: requests=${aRequests}, step=${a.step}/${a.kind}, in-card retry="${a.retryText}", alert guard=${/Refused by the local page server/.test(a.alert)}, ` +
+    `dialog open=${a.woodlandDialogOpen}, seed=${a.seed} -> ${aOk ? 'ok' : 'NO'} | (b) dropped connection on retry: requests after 2 s=${bRequests} (no auto re-send), ` +
+    `transport note=${b.transportNote} shown=${b.transportNoteShown}, retry=${b.retryInCard}, dialog open=${b.woodlandDialogOpen} -> ${bOk ? 'ok' : 'NO'} | ` +
+    `(c) retry reachable: requests=${intercepted.length}, crowns=${c.crowns}, racks=${c.racks}, seed=${c.seed}, retry=${c.retry}, note=${c.transportNote} -> ${cOk ? 'ok' : 'NO'} | ` +
+    `woodland-dialog open frames=${rec.openFrames}/${rec.frames}, open changes=${rec.openMutations}; errors=${issues.length} (injected ${audit.issues.length - issues.length} ignored), ` +
+    `CSP=${audit.csp.length}, 404/5xx=${bad.length} (injected ${audit.bad.length - bad.length} ignored)`,
+    { a, b, c, rec, intercepted, issues, csp: audit.csp, bad, ignoredInjected: { issues: audit.issues.filter(injected), bad: audit.bad.filter(injected) } });
 }
 
 async function main() {
@@ -271,6 +379,9 @@ async function main() {
     await cdp.send('Page.navigate', { url });
     await waitFor(cdp, `document.getElementById('tutorial-opening')?.open === true && document.querySelector('[data-intro-figure]')`, 'introduction dialog', 30000);
     await sleep(1500); // settle: start-up read and follow-up renders
+
+    phases: { // a labelled block, so the recovery phase still reaches the summary write after finally
+    if (PHASE === 'recovery') { await recoveryPhase(cdp, audit); break phases; }
 
     // ---- G1: the three introduction pages --------------------------------------------------------------------------
     const pages = [];
@@ -326,6 +437,7 @@ async function main() {
         woodlandDialogOpen: document.getElementById('woodland-dialog').open, anyDialogOpen: Boolean(document.querySelector('dialog[open]')),
         blank: document.getElementById('workspace').getAttribute('data-blank-start'),
         racks: v ? v.areas.length : 0, recipe: store.state.recipe || null,
+        retry: Boolean(document.getElementById('tutorial-create-starter')),
         averageDbhCm: sum ? sum.averageDbhCm : null, basalAreaM2PerHa: sum ? sum.basalAreaM2PerHa : null, livingCount: sum ? sum.livingCount : null,
         alert: document.getElementById('alert')?.textContent?.trim().slice(0, 200) || '',
         prompt: card ? card.querySelector('.tutorial-step-prompt')?.textContent.trim() : '',
@@ -336,11 +448,13 @@ async function main() {
     audit.collect();
     const g2ok = rec.frames > 0 && rec.openVisibleFrames === 0 && rec.openVisibleMutations === 0 && rec.firstCrownFrame !== null &&
       rec.firstCrownMs <= MAX_START_MS && after.crowns > 0 && after.step === 'observe' && after.cardShown && !after.anyDialogOpen && after.blank === null &&
+      after.racks === STARTER_RACKS && after.recipe?.seed === STARTER_SEED && !after.retry &&
       audit.issues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0;
     gate('G2', 'Smooth start (no Woodland Builder frame)', g2ok,
       `sampled ${rec.frames} frames from click to settle: woodland-dialog open frames=${rec.openFrames}, open AND visible frames=${rec.openVisibleFrames}, ` +
       `open-attribute changes while open=${rec.openMutations} (visible ${rec.openVisibleMutations}); first crown at frame ${rec.firstCrownFrame} (${rec.firstCrownMs} ms after the click, limit ${MAX_START_MS}); ` +
-      `loading note seen on ${rec.loadingSeenFrames} frames; after: crowns=${after.crowns}, racks=${after.racks}, step card=${after.step} shown=${after.cardShown}, ` +
+      `loading note seen on ${rec.loadingSeenFrames} frames; after: crowns=${after.crowns}, racks=${after.racks} (want ${STARTER_RACKS}), recipe seed=${after.recipe?.seed} ` +
+      `(want ${STARTER_SEED}), retry offered=${after.retry}, step card=${after.step} shown=${after.cardShown}, ` +
       `any dialog open=${after.anyDialogOpen}, blank attr=${after.blank}; console/page errors=${audit.issues.length}, CSP=${audit.csp.length}, 404/5xx=${audit.bad.length}` +
       (after.alert ? `; alert="${after.alert}"` : ''),
       { rec, after: { ...after, note: undefined, how: undefined, why: undefined }, issues: audit.issues, csp: audit.csp, bad: audit.bad });
@@ -374,7 +488,7 @@ async function main() {
     const c9 = {
       differ: c9s.prompt !== c9s.how && !c9s.how.includes(c9s.prompt) && !c9s.prompt.includes(c9s.how),
       notNearDuplicate: sim < 0.35,
-      noLearnTab: ![c9s.prompt, c9s.note, c9s.how].some((t) => /learn tab/i.test(t)),
+      noLearnTab: ![c9s.prompt, c9s.note, c9s.how, c9s.why].some((t) => /learn tab/i.test(t)),
       thenNowKept: /then vs\. now/i.test(c9s.how),
     };
     const lessonObserveMatchesCard = lesson.observe.prompt === after.prompt;
@@ -384,6 +498,7 @@ async function main() {
       `Step 1 (rendered card) prompt="${after.prompt}"; ${flags(c1)} | Step 5 (module) ${flags(c5)} | Step 9 (module) prompt="${c9s.prompt}" ` +
       `how/prompt word overlap=${sim.toFixed(2)} (limit 0.35); ${flags(c9)}; module observe prompt matches card=${lessonObserveMatchesCard}`,
       { step1: { prompt: after.prompt, note: after.note, how: after.how, why: after.why }, step5: m, step9: c9s, c1, c5, c9, sim });
+    } // phases
   } catch (error) {
     gate('RUN', 'driver completed', false, String(error && error.message || error));
   } finally {
@@ -394,8 +509,8 @@ async function main() {
   }
   summary.finishedUtc = new Date().toISOString();
   summary.failures = failures;
-  writeFileSync(join(out, `tutorial-polish-summary-${vp}.json`), JSON.stringify(summary, null, 2));
-  log(`${failures === 0 ? 'PASS' : 'FAIL'} [${vp}] tutorial polish: ${Object.values(summary.gates).filter((g) => g.pass).length}/${Object.keys(summary.gates).length} gates`);
+  writeFileSync(join(out, PHASE === 'main' ? `tutorial-polish-summary-${vp}.json` : `tutorial-polish-${PHASE}-${vp}.json`), JSON.stringify(summary, null, 2));
+  log(`${failures === 0 ? 'PASS' : 'FAIL'} [${vp}] tutorial polish (${PHASE}): ${Object.values(summary.gates).filter((g) => g.pass).length}/${Object.keys(summary.gates).length} gates`);
   process.exit(failures === 0 ? 0 : 1);
 }
 
