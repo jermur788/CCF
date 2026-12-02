@@ -748,6 +748,20 @@ export function createView25dRenderer() {
         position: [Number(camera.position.x.toFixed(2)), Number(camera.position.y.toFixed(2)), Number(camera.position.z.toFixed(2))],
         target: [Number(controls.target.x.toFixed(2)), Number(controls.target.y.toFixed(2)), Number(controls.target.z.toFixed(2))],
       } : null,
+      // Read-only viewport check for the full-screen layout: host CSS size, drawing-buffer size and camera aspect must
+      // agree after the right-hand panel collapses or expands (no stretch, no clipping).
+      viewport: renderer && camera ? (() => {
+        const { w, h } = containerSize();
+        const buffer = renderer.getDrawingBufferSize(new Vector2());
+        return {
+          containerW: w,
+          containerH: h,
+          pixelRatio: renderer.getPixelRatio(),
+          bufferW: buffer.x,
+          bufferH: buffer.y,
+          cameraAspect: (camera.right - camera.left) / (camera.top - camera.bottom),
+        };
+      })() : null,
       counts: currentBuild ? currentBuild.counts : null,
       species: currentBuild ? currentBuild.species : null,
       meshes: currentBuild ? currentBuild.meshes : null,
