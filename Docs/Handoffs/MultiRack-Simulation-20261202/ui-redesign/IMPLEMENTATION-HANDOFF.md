@@ -57,6 +57,106 @@ Evidence folder (outside the repository): `/home/jer/.ccf-orch/tasks/CCF-2D-UI-R
 - Legacy browser suites, `selftest.sh`, full `2d-gate.sh`, Unity, Core.Tests, Phase1.Save.Tests, runtime anchors 7/9: NOT RUN (as before).
 - Owner visual acceptance of the redrawn snag and the overlay; a fresh independent re-review of `526a7196` is pending.
 
+## Amendment — authentic intro art (scope amendment after Round-2 approval)
+
+Status: IMPLEMENTED · VERIFIED FOR FEATURE SCOPE (builder-run checks only) · **NOT INTEGRATED · OWNER ACCEPTANCE PENDING**. This
+change was made after the Round-2 review of `fa37f50f`; it is **not covered by that review**. Commit `95d97b2b`.
+
+**Authorisation:** for this change only, the coordinator made `src/Ui/multi/tutorial/curriculum.js` writable and authorised image
+EmbeddedResources and image routes. It also authorised the G1 update in `tests/tutorial-playtest-polish/drive-tutorial-polish.mjs`.
+Everything else stayed protected; `PlayerApi.cs` and `build/2d-gate/**` are unchanged.
+
+**Asset source.** The runtime onboarding images from `origin/main:Assets/ForestPrototype/UI/Resources/Onboarding/page-N.png`, copied
+byte-for-byte to `Tools/MultiRackSitkaP1Lab/src/Ui/multi/tutorial/assets/intro/page-N.png`. The Git blob IDs are identical to
+`origin/main`.
+
+| File | Bytes | Size | SHA-256 | Git blob |
+|---|---|---|---|---|
+| page-1.png (progression) | 1,100,061 | 1672×941 PNG | `b775eb9515dbb4a8e0916359e3f15f3ecb36701e70ddc33e832a2fece21b01ec` | `a0b6fdf6…` |
+| page-2.png (cycle) | 1,052,980 | 1672×941 PNG | `95ccacdf87039b48a4e2cf8705e7da9d26c72a82ad0a1ee193b0cf286022c8ee` | `a44e5f4a…` |
+| page-3.png (transformation) | 869,128 | 1672×941 PNG | `83596a3d02b4a15f88e73d18587dea95cd5e39c86e4906c73502b8db7c488168` | `5660933c…` |
+
+About 3.0 MB in total, committed as normal Git objects (no LFS).
+
+**Serving.** Three `EmbeddedResource` items in `SitkaP1.Ui.csproj` (logical names `SitkaP1.Ui.multi.tutorial.assets.intro.page-N.png`).
+Three explicit entries were added to the existing `MultiArtAssets` table in `MultiRoutes.cs` (`multi/tutorial/assets/intro/page-N.png`),
+served as `image/png` by the existing `WriteAssetAsync`. Checked with curl against a disposable server: each returns `200`,
+`Content-Type: image/png`, byte-identical (same SHA-256). The directory path and an unknown `page-4.png` return 404. There is no
+static-file middleware, directory route, wwwroot change or new JS module (module graph still 26 modules).
+
+**CSP constraint (why data URLs).** The page policy in `PlayerApi.cs` is `img-src data:` only, and that string is pinned three times in
+the protected `build/2d-gate/s0a-multi-asset-identity.json`. A first attempt with `<img src="multi/tutorial/...">` was blocked in
+Chromium (`naturalWidth` 0; 6 CSP violations per viewport in the main phase; evidence `.../evidence/amend-csp-probe/`). The coordinator
+chose Option A: data URLs created at runtime, the same pattern the map's crown and icon art already uses. The policy was not widened.
+
+**SVG removal and loader** (`src/Ui/multi/tutorial/curriculum.js`):
+- The entire programmatic illustration generator is deleted: the ART palette, the tree/seedling/stump/ground/arrow/arc builders, the
+  cycle diagram and the panel compositions. The `svg` import is removed. `applyStyle`, `INTRO_PAGES`, `OPENING_CHOICES`, the lesson
+  helpers and the menu are kept.
+- `renderIntroIllustration(page)` returns the same `figure[data-intro-figure]` with
+  `<img data-intro-art="progression|cycle|transformation" alt="" aria-hidden="true" decoding="async" width="1672" height="941">`
+  and the unchanged figcaption. Titles and captions are unchanged.
+- Each picture is fetched at most once per page session (`fetch` → `FileReader.readAsDataURL`, which must yield
+  `data:image/png;base64,…`) and cached. All three are requested when the first intro page renders, so Next and Back never re-fetch.
+  The `<img>` never has an http(s) `src`, and no image bytes are in source.
+- While loading, the width/height attributes reserve the box (neutral `--panel-3` background, no `src`, so no broken-image icon and no
+  layout jump). A failed fetch hides the image and shows the caption plus a truthful "Illustration unavailable" note; nothing synthetic
+  is substituted. A DOM without `fetch`/`FileReader` (the smoke-test stand-in) keeps the loading box.
+
+**Layout.** The two columns stay side by side (existing `.tutorial-intro-columns` flex). Image CSS via CSSOM: `width 100%`,
+`height auto`, `max-width 100%`, `max-height min(38vh, 26rem)` (was 44vh), `object-fit contain`. The figure's flex share changed from
+`1 1 22rem` to `0.7 1 18rem` so the text column (page 2's five-step list is the tallest content) fits. At 1280×720 the first attempt
+overflowed the dialog on page 2 (scrollHeight 556 vs clientHeight 543); it is now zero on every page at both viewports (for example,
+1280×720 page 2: 464/464).
+
+**Test change** (`tests/tutorial-playtest-polish/drive-tutorial-polish.mjs`, G1 only). The `svg[data-intro-art]` / shape-count check is
+replaced. G1 now:
+- waits, bounded to 15 s, until `img[data-intro-art]` is complete with natural size ≥ 1000×500 (or an unavailable note appears, which
+  fails);
+- requires `src` to start with `data:image/png;base64,`, with a decoded byte count equal to that page's PNG (1,100,061 / 1,052,980 /
+  869,128);
+- requires the matching `page-N.png` route to be fetched exactly once with HTTP 200 (Resource Timing `responseStatus`), computed
+  `object-fit: contain`, `data-intro-state="ready"`, and zero `svg`/`rect`/`polygon`/`path`/`canvas` in the figure;
+- fails on any console/page error, CSP violation, or 404/5xx/failed load during the intro.
+
+All existing checks are kept: rendered size, aria-hidden, caption length and visibility, side-by-side layout, figure inside the dialog,
+dialog inside the viewport, no dialog/document/body overflow, focus inside, navigation, choices, titles and the counter. G2–G4 are
+unchanged.
+
+**Results (on `95d97b2b`):**
+
+| Check | Command | Result |
+|---|---|---|
+| Build | `export DOTNET_ROOT="$HOME/.dotnet"; ~/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Debug --no-incremental` (SDK 8.0.134) | PASS, 0 warnings / 0 errors |
+| Module graph | `node build/2d-gate/module-graph.mjs` (node v26.14.0) | PASS, 26 modules, acyclic; `build/` unchanged |
+| Tutorial-polish suite | `REVIEW_SHOTS=1 EDGE=~/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome DOTNET=~/.dotnet/dotnet tests/tutorial-playtest-polish/run-tutorial-polish.sh /home/jer/Development/CCF-Onboarding-Art-Preview/repaired-screens` | **PASS at 1920×1080 and 1280×720**: G1, G2, G3 (main) and G4 (recovery). Intro: 0 console errors, 0 CSP, 0 404/5xx. Each page-N.png fetched once, HTTP 200, per viewport |
+| ui-redesign suite (intro pages changed) | `tests/ui-redesign/run-ui-redesign.sh <evidence>` | **122 PASS / 0 FAIL**, no regression; P4 three-page intro intact; CONSOLE/NETWORK 0 unexpected. Evidence `/home/jer/.ccf-orch/tasks/CCF-2D-UI-REDESIGN-20261202/evidence/amend-intro-art-95d97b2b/` |
+| Protected paths | `protected-paths.txt` rules; wwwroot tree; frozen-anchor source pins | PASS; anchors unchanged |
+| File fence | `git diff --name-status 19a35db0` | 26 files: the earlier 20 plus the 6 amendment files (csproj, curriculum.js, 3 PNGs, tutorial-polish driver), all authorised by the amendment. No protected or still-read-only path |
+
+**Screenshots** (outside the repository): `/home/jer/Development/CCF-Onboarding-Art-Preview/repaired-screens/` contains
+`page1-1920x1080.png`, `page2-1920x1080.png`, `page3-1920x1080.png`, `page3-1280x720.png`. These are copies of the suite's own
+`intro-page1/2-with-illustration-1920x1080.png` and `review/intro-page3-*.png`, which are kept along with the suite's run.log, JSON
+summaries and review captures.
+
+**Deviations:**
+1. The preview folder `/home/jer/Development/CCF-Onboarding-Art-Preview/` did not exist (coordinator-reported). The images were taken
+   from `origin/main` instead, and sizes and SHA-256 match the owner's quoted values. The `repaired-screens` evidence folder was created
+   for this run.
+2. The **runtime** images were used, not `specs/.../references/*-approved.png` (those are Unity Editor screenshots with editor chrome
+   and baked UI text).
+3. The page-3 title is kept from the repository copy, "What happens in this woodland", as instructed.
+4. Data URLs are used for the CSP reason above.
+
+**Not verified / for the owner:**
+- The runtime images contain large empty dark panels where Unity draws its UI text at runtime (most visible on pages 1 and 2). In the
+  web dialog the text sits beside the picture instead, so the panels appear empty. This is the authentic asset, unmodified; whether to
+  crop or use different art is an owner decision.
+- Screen readers: not tested.
+- The "Illustration unavailable" failure path was not exercised in a browser run (code-checked).
+- Older suites, `selftest.sh`, full 2d-gate and Unity: not run.
+- No independent review of this amendment yet.
+
 ## Changed files (20 against `19a35db0`)
 
 | # | Path | Kind |
