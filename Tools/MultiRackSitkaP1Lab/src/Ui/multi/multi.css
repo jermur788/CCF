@@ -1231,7 +1231,7 @@ button.nav-btn:disabled { border-style: solid; border-color: rgba(145, 198, 250,
 .blank-start-prompt { display: none; }
 .workspace[data-blank-start] .blank-start-prompt { position: absolute; left: 50%; top: 50%; z-index: 4; display: block; max-width: min(34rem, calc(100% - 32px)); margin: 0; padding: .65rem 1.1rem; border: 1px solid var(--ov-edge); border-radius: 10px; background: var(--ov-bg); color: var(--muted); font-size: .95rem; text-align: center; transform: translate(-50%, -50%); pointer-events: none; }
 .workspace[data-blank-start] #map { visibility: hidden; }
-.workspace[data-blank-start] .ov-top-left > :not(.ov-actions),
+.workspace[data-blank-start] .ov-top-left > :not(.ov-actions):not(.tutorial-dock),
 .workspace[data-blank-start] .ov-top-right,
 .workspace[data-blank-start] .ov-bottom-left,
 .workspace[data-blank-start] .ov-bottom-right,
@@ -1243,19 +1243,60 @@ button.nav-btn:disabled { border-style: solid; border-color: rgba(145, 198, 250,
 .workspace[data-blank-start] .inspector-toggle,
 .workspace[data-blank-start] .view-tab:not([data-pane-button="learn"]),
 .workspace[data-blank-start] .side:not([data-pane="learn"]) .pane { display: none !important; }
-/* The right-hand column appears only for Learn or a running lesson (its step card and starter button). */
-.workspace.fullscreen[data-blank-start] .side:not([data-pane="learn"]):not(:has(.tutorial-dock[data-tutorial-active="true"])) { display: none; }
+/* The right-hand column appears only for Learn. A running lesson's step card (and its starter button) floats over the map
+   instead (Floating tutorial R1), so it stays visible on the blank canvas without opening the column. */
+.workspace.fullscreen[data-blank-start] .side:not([data-pane="learn"]) { display: none; }
 /* The collapse toggle stays usable whenever that column can show, so Learn can be folded away back to the empty canvas. */
-.workspace[data-blank-start]:is(:has(.side[data-pane="learn"]), :has(.tutorial-dock[data-tutorial-active="true"])) .inspector-toggle { display: grid !important; }
+.workspace[data-blank-start]:has(.side[data-pane="learn"]) .inspector-toggle { display: grid !important; }
 
-/* R2: the running lesson's step card is pinned above the swapped panes in the inspector column. It scrolls on its own and
-   never covers the map or the Tree / Work Plan controls below it. Shown while a lesson runs, and always on the Learn pane. */
-.tutorial-dock { flex: 0 0 auto; min-height: 0; max-height: min(42vh, 24rem); margin: 0; padding: .3rem .55rem; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--gold); border-radius: 8px; background: var(--panel-2); }
+/* Floating tutorial R1 (supersedes screen polish R2's pinned dock): the running lesson's step card floats over the map,
+   top-left below the action bar, instead of stacking above the swapped panes, so #pane-tree / #pane-plan keep the full
+   inspector height. Only the card takes pointer events (its .map-overlay wrapper takes none), so the rest of the map stays
+   clickable. It scrolls on its own, stops above the bottom-left legend, and is shown only while a lesson runs. */
+:root { --tut-w: 360px; }
+@media (max-width: 1599px) { :root { --tut-w: 340px; } }
+.ov-top-left { max-height: calc(100% - 96px); }
+.tutorial-dock { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--gold); border-radius: 10px; background: rgba(15, 30, 24, .95); box-shadow: 0 8px 22px rgba(2, 8, 16, .55); backdrop-filter: blur(3px); }
+/* Width: ~360 px at 1920 and 340 px below 1600, but never under the collapse-inspector toggle at the map's right edge. */
+.ov-top-left > .tutorial-dock { width: min(var(--tut-w), calc(100vw - var(--insp-w) - 64px)); max-width: 100%; pointer-events: auto; }
+.workspace[data-inspector="collapsed"] .ov-top-left > .tutorial-dock { width: min(var(--tut-w), calc(100vw - 64px)); }
 .tutorial-dock[data-tutorial-active="false"] { display: none; }
-.side[data-pane="learn"] .tutorial-dock { display: block; }
+.tutorial-dock-bar { display: flex; flex: none; align-items: center; gap: .45rem; padding: .25rem .35rem .25rem .7rem; border-bottom: 1px solid rgba(217, 184, 102, .35); }
+.tutorial-dock-title { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; color: var(--gold-edge); font-size: .76rem; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
+button.tutorial-dock-toggle { flex: none; min-width: 0; min-height: 26px; padding: .05rem .55rem; border-color: rgba(217, 184, 102, .55); background: transparent; color: var(--gold-edge); font-size: .74rem; }
+.tutorial-dock > .learn-step { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: .2rem .7rem .45rem; }
+.tutorial-dock[data-collapsed="true"] > .learn-step { display: none; }
+.tutorial-dock[data-collapsed="true"] .tutorial-dock-bar { border-bottom: 0; }
 .tutorial-dock .tutorial-step { margin: .25rem 0; padding: .4rem .55rem; }
 .tutorial-dock .tutorial-step-prompt { font-size: .92rem; }
 .tutorial-dock p { margin: .2rem 0; }
+
+/* Floating tutorial R2: one reusable yellow-gold "next action" highlight, moved by main.js from the active tutorial step.
+   A gold ring, a warm fill and a gentle glow, plus a small "Next" tag so the cue is not colour alone (the element also gets
+   data-next-action and aria-describedby="next-action-cue"). While it shows, the runner's own outline spotlight is muted
+   so only one highlight competes for attention. */
+/* :where() keeps position: relative at zero specificity, so an already-positioned control (the inspector toggle) keeps its own. */
+:where([data-next-action]) { position: relative; }
+[data-next-action] { outline: 3px solid var(--gold-edge) !important; outline-offset: 2px; background-color: rgba(217, 184, 102, .22) !important; box-shadow: 0 0 0 6px rgba(241, 213, 142, .28), 0 0 18px rgba(241, 213, 142, .45) !important; }
+/* Two classes' worth of specificity so a control's own ::after marker (the Learn tab's news dot) gives way to the tag. */
+.next-action[data-next-action]::after { content: "Next"; position: absolute; top: -9px; right: -7px; z-index: 3; margin: 0; padding: 0 .32rem; border: 1px solid var(--gold-edge); border-radius: 999px; background: var(--gold); color: var(--gold-text); font-size: .6rem; font-weight: 800; font-style: normal; line-height: 1.35; letter-spacing: .02em; text-transform: uppercase; pointer-events: none; }
+#add-button[data-next-action], #approve[data-next-action], #execute[data-next-action], #execute-confirm[data-next-action] { background-color: var(--gold) !important; color: var(--gold-text); }
+body:has([data-next-action]) .tutorial-spotlight:not([data-next-action]) { outline: none !important; box-shadow: none !important; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-next-action] { animation: next-action-pulse 1.8s ease-in-out infinite; }
+}
+@keyframes next-action-pulse {
+  0%, 100% { box-shadow: 0 0 0 4px rgba(241, 213, 142, .22), 0 0 10px rgba(241, 213, 142, .3); }
+  50% { box-shadow: 0 0 0 8px rgba(241, 213, 142, .34), 0 0 22px rgba(241, 213, 142, .55); }
+}
+
+/* Floating tutorial R3: the competitor list is locked until the inspected tree is a Crop Tree; the separate "Fell this
+   tree" button proposes one tree on its own (one pending order, through the normal Work Plan gate). */
+.comp-gate-note { margin: .3rem 0 .4rem; padding: .35rem .55rem; border: 1px dashed var(--gold); border-radius: 6px; background: #221f15; color: var(--notice-text); font-size: .82rem; }
+.comp-rows.crop-gated .comp-row label { border-style: dashed; cursor: not-allowed; opacity: .72; }
+.fell-self-row { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; margin: .45rem 0 0; }
+button.fell-self-button { display: inline-flex; align-items: center; gap: .35rem; min-height: 32px; padding: .15rem .7rem; font-size: .84rem; font-weight: 650; }
+.fell-self-note { flex: 1 1 10rem; min-width: 0; margin: 0; }
 /* The floating step prompt over the map sits in a column flex box; its old row-flex basis (flex: 2 1 0) squashed it to a sliver. */
 .ov-top-centre .tutorial-prompt { flex: none; }
 

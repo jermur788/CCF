@@ -40,6 +40,20 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     }
   }
 
+  // ---- Crop Tree gate for competitor felling ----------------------------------------------------------------------------
+  // Competitors are chosen to release a retained Crop Tree, so their ticks and the competitor Add button stay locked until
+  // the inspected living tree is marked as a Crop Tree. The moment it is marked, the next render unlocks them. A single tree
+  // can still be proposed on its own with the separate "Fell this tree" button (#add-reference).
+  export const CROP_GATE_TEXT = 'Mark this tree as a Crop Tree first to select and fell its competitors.';
+
+  // True while the competition reading for the inspected tree is shown and that tree is not (yet) a Crop Tree.
+  export function competitorCropGateActive() {
+    const report = currentReport();
+    if (!report) return false;
+    const area = areaView(state.areaId);
+    return !(area && area.cropTreeIds.includes(report.targetTreeId));
+  }
+
   function inspectedCrop() {
     const comp = state.competition;
     if (!comp || state.lock) return null;
@@ -62,6 +76,10 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     const more = [];
     let sub = '';
     if (report) {
+      const cropGate = competitorCropGateActive();
+      // Ticks made before the Crop designation was removed must not be added while the list is locked, so they are dropped
+      // (draft choices are page-only; nothing has been sent).
+      if (cropGate && draftOf(areaId).length > 0) state.drafts[areaId] = { ref: referenceIn(areaId), ids: [] };
       const chosen = new Set(draftOf(areaId));
       const planLocked = state.view.approved !== null;
       const frozenNow = state.lock !== null || state.batch !== null;
@@ -70,13 +88,15 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
       if (report.topFive.length === 0) {
         parts.push(el('p', { class: 'comp-empty' }, 'No living competitor inside the ' + report.cutoffM + ' m cutoff.'));
       } else {
+        if (cropGate) parts.push(el('p', { id: 'competitor-crop-gate', class: 'note comp-gate-note', 'data-crop-gate': 'locked' }, CROP_GATE_TEXT));
         parts.push(el('p', { class: 'comp-head', 'aria-hidden': 'true' }, el('span', null, ''), el('span', null, 'Tree · DBH · CI share'),
           el('span', null, 'Distance'), el('span', null, 'Crowding')));
-        parts.push(el('ol', { class: 'comp-rows', 'aria-label': 'Five strongest competitors of ' + treeLabel(report.targetTreeId) },
+        parts.push(el('ol', { class: 'comp-rows' + (cropGate ? ' crop-gated' : ''), 'aria-label': 'Five strongest competitors of ' + treeLabel(report.targetTreeId),
+          'aria-describedby': cropGate ? 'competitor-crop-gate' : null },
           ...report.topFive.map((n, index) => {
             const why = blockedReason(areaId, n.treeId);
             const ticked = chosen.has(n.treeId) && !why;
-            const disabled = Boolean(why) || planLocked || frozenNow;
+            const disabled = Boolean(why) || planLocked || frozenNow || cropGate;
             const input = el('input', { type: 'checkbox', 'data-draft': n.treeId, 'data-focus-key': 'draft:' + n.treeId,
               checked: ticked, disabled });
             const spTag = SPECIES_SHORT[speciesOf(n.treeId)] || 'S';
@@ -122,13 +142,17 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     if (form.hidden) return;
     const count = draftOf(areaId).filter((id) => !blockedReason(areaId, id)).length;
     const availability = addAvailability();
+    const cropGate = competitorCropGateActive();
+    form.setAttribute('data-crop-gate', cropGate ? 'locked' : 'open');
     byId('draft-count').textContent = state.batch ? 'Adding — please wait' : plural(count, 'selected', 'selected') + ' · draft only';
     const notice = state.draftNotice && state.draftNotice.areaId === areaId ? state.draftNotice.text : '';
     setIconLabel(byId('add-button'), 'ccf-action-fell', state.batch
       ? 'Adding ' + Math.min(state.batch.confirmed.length + 1, state.batch.ids.length) + ' of ' + state.batch.ids.length + '…'
       : count > 0 ? 'Add selected ' + count + ' to Fell plan' : 'Add selected to Fell plan');
-    byId('add-caption').textContent = notice || (availability.ok || count === 0 && !state.view.approved && !state.lock
-      ? 'Queues proposals only. Approve and Execute are separate.' : availability.why);
+    // While the Crop Tree gate is shut the draft is empty, so renderCommandGate (api.js) keeps #add-button disabled.
+    byId('add-caption').textContent = cropGate ? 'Locked until this tree is a Crop Tree.' :
+      notice || (availability.ok || count === 0 && !state.view.approved && !state.lock
+        ? 'Queues proposals only. Approve and Execute are separate.' : availability.why);
     renderReasonPicker();
   }
 
@@ -195,6 +219,8 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     const ref = referenceIn(areaId);
     if (!ref || state.batch || state.lock || state.view.approved) return;
     if (on && blockedReason(areaId, treeId)) return;
+    // The numbered map buttons reach here too: no competitor can be ticked until the inspected tree is a Crop Tree.
+    if (on && competitorCropGateActive()) { announce(CROP_GATE_TEXT); return; }
     if (state.batchResult) dismissBatchResult(false);
     const draft = state.drafts[areaId] && state.drafts[areaId].ref === ref ? state.drafts[areaId] : { ref, ids: [] };
     const had = draft.ids.includes(treeId);
