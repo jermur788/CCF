@@ -11,7 +11,7 @@
 **PREFLIGHT COMPLETE — NOT READY — `BLOCKED, NOT DISPATCHED`.**
 No worker was launched. No source, spec, coordination or protected file was written. No merge, integration or acceptance is claimed.
 
-Two independent authority blockers and one reservation blocker prevent production:
+Two authority blockers and one approval/reservation blocker prevent production:
 
 | # | Gate | Blocker | Owner |
 |---|---|---|---|
@@ -99,7 +99,7 @@ Lane E (`fa37f50f`) makes the choice time-sensitive: it is approved and unmerged
    - **(c)** another exact base you name.
    Also say **who owns the sync merge** (it is integration work, not part of MG implementation) and whether the sync branch may be created as `feat/multi-2d-view25d-fullscreen-sync-20261202-v1`.
 3. **Ordering.** Does Lane E land on trunk before this base is cut? (Recommended: yes, to avoid a double re-sync.)
-4. **Sole source reservation.** Grant exclusive write ownership of `…/map/view25d/geometry.js`, `…/map/view25d/adapter.js`, narrowly necessary `multi.html` / `multi.css`, and new `tests/view25d-management-graphics/**`; allocate a claim issue ID. `main.js`, `contract.js`, `renderer-svg.js`, `main.js`, csproj and `MultiRoutes.cs` stay read-only (any need is a scope stop).
+4. **Sole source reservation.** Grant exclusive write ownership of `…/map/view25d/geometry.js`, `…/map/view25d/adapter.js`, narrowly necessary `multi.html` / `multi.css`, and new `tests/view25d-management-graphics/**`; allocate a claim issue ID. `main.js`, `contract.js`, `renderer-svg.js`, csproj and `MultiRoutes.cs` stay read-only (any need is a scope stop).
 5. **Context repin.** Confirm or replace the observed context stamp `62e39ec`.
 6. **Worktree roots.** Confirm `/media/jer/ZX20/ccf-2d-lanes/CCF-Multi-2D-View25dGraphics-20261202` (writer) and `…-Review-20261202` (read-only reviewer). `/media/jer/Files` has 9.0G free, so worktrees go on ZX20 and durable evidence on Files stays small.
 7. **Prototype (optional, not blocking).** Attach `CCF-angled-map-visual-review.html` if you want the implementer to consult it; the spec remains the authority and the file is never a runtime dependency.
