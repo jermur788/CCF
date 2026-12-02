@@ -642,7 +642,7 @@ svg.chart text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans
           <div class="tvn">
             <div class="tvn-tree">
               <p class="eyebrow">Tutorial step 9 · Crop Tree Inspection</p>
-              <svg viewBox="-60 -60 120 120" role="img" aria-label="Crown of crop tree R1-52, beech, with a gold crop-tree ring">
+              <svg viewBox="-60 -60 120 120" role="img" aria-label="Crown of crop tree R1-63, beech, with a gold crop-tree ring">
                 <use href="#c-beech" x="-40" y="-40" width="80" height="80"/>
                 <circle r="46" fill="none" stroke="#06111d" stroke-width="5" opacity=".5"/>
                 <circle r="46" fill="none" stroke="#f5d57a" stroke-width="2.2" opacity=".9"/>
@@ -650,7 +650,7 @@ svg.chart text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans
                 <circle cy="48" r="8.5" fill="#0b1620" stroke="#f5d57a" stroke-width="1.8"/>
                 <text y="48.5" fill="#ffffff" font-size="10" font-weight="800" text-anchor="middle" dominant-baseline="central">C</text>
               </svg>
-              <strong class="mono">R1-52</strong>
+              <strong class="mono">R1-63</strong>
               <span>Beech</span>
               <span class="crop-chip">Crop tree</span>
             </div>
@@ -699,7 +699,7 @@ svg.chart text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans
               </svg>
             </div>
 
-            <p class="tvn-teach"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M8 7.2V11.5M8 4.6v.1"/></svg>Thinning its neighbours gave R1-52 more light: the stem thickened while competition fell.</p>
+            <p class="tvn-teach"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M8 7.2V11.5M8 4.6v.1"/></svg>Thinning its neighbours gave R1-63 more light: the stem thickened while competition fell.</p>
           </div>
         </div>
       </div>
@@ -1120,7 +1120,7 @@ svg.chart text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans
     qs('#hv-tvn-view').hidden = v !== 'tvn';
     qs('#yearstrip').hidden = v === 'tvn';
     qs('#h-latest').hidden = v === 'tvn';
-    qs('#h-title').textContent = v === 'tvn' ? 'Then vs. Now · crop tree R1-52' : v === 'year' ? 'Single year' : 'Whole scenario';
+    qs('#h-title').textContent = v === 'tvn' ? 'Then vs. Now · crop tree R1-63' : v === 'year' ? 'Single year' : 'Whole scenario';
     qsa('.yb').forEach(function (b) { b.setAttribute('aria-current', v === 'year' && +b.getAttribute('data-year') === history.year ? 'true' : 'false'); });
   }
   function openYear(i) {

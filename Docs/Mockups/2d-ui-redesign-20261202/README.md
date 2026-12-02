@@ -18,7 +18,7 @@ the page resets everything.
 2. **History** — four hand-drawn SVG charts covering Year 0 → 16 (basal area, average DBH, living
    stems and seedlings, cumulative timber and deadwood), with the thinning years (Y4, Y9, Y14)
    marked. Clicking a year opens a single-year view built from small charts. The **Then vs. Now**
-   toggle shows a visual card for crop tree R1-52 (Beech).
+   toggle shows a visual card for crop tree R1-63 (Beech).
 3. **Deadwood Icons** — a sample canopy strip with gold crop-tree rings, plus five candidate
    deadwood icon styles (A–E) drawn side by side. Each option has a standing snag, a fallen log and
    a felled stump. **Today** shows the current icons for comparison.
