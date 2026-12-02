@@ -592,6 +592,8 @@ def build_payload(pack):
                 cut_r = max(math.hypot(cut[i] - 0.012, cut[i + 2]) for i in range(0, len(cut), 3))
                 ref = {'cutHeightM': top, 'cutDiameterM': 2 * cut_r}
             tri = sum(len(p['idx']) for p in prims) // 3
+            if tri != entry['triangles']:
+                die('%s triangle count %d != manifest %d' % (rel, tri, entry['triangles']))
             key = '%s:%s' % (sp, kind)
             models[key] = {'kind': kind, 'speciesId': sp, 'source': rel, 'sourceSha256': entry['sha256'],
                            'reference': {k: (round(v, 6) if isinstance(v, float) else v) for k, v in ref.items()},
@@ -757,10 +759,14 @@ def main():
 
     if args.check:
         ok = new == old
-        prov_ok = os.path.exists(prov_path) and json.loads(open(prov_path).read())['output'] == provenance['output']
+        # Everything except the runtime-dependent python/zlib version strings must match the committed provenance.
+        prov_ok = False
+        if os.path.exists(prov_path):
+            committed = json.loads(open(prov_path).read())
+            prov_ok = all(committed.get(k) == provenance[k] for k in provenance if k not in ('python', 'zlib'))
         man_ok = os.path.exists(manifest_copy) and sha256(open(manifest_copy, 'rb').read()) == pack.manifest_sha
         print('CHECK geometry.js generated block reproducible: %s' % ('PASS' if ok else 'FAIL'))
-        print('CHECK provenance.json output section matches: %s' % ('PASS' if prov_ok else 'FAIL'))
+        print('CHECK provenance.json matches (output, source, embeddedModels, embeddedTextures, materialMapping, notEmbedded, ...; python/zlib ignored): %s' % ('PASS' if prov_ok else 'FAIL'))
         print('CHECK retained asset-manifest.json matches archive manifest: %s' % ('PASS' if man_ok else 'FAIL'))
         print('generated block sha256 %s (%d bytes)' % (provenance['output']['generatedBlockSha256'], provenance['output']['generatedBlockBytes']))
         sys.exit(0 if (ok and prov_ok and man_ok) else 1)
