@@ -1,6 +1,8 @@
 // Chapter 1 lesson data (SPEC-multi-2d-tutorial-part1-v1 §5.4, §5.5.1, Appendix A.1). Data only: this module imports nothing.
 // Title, blurb, intro and every step's prompt/note/how/why are the owner's verbatim copy (ruling B-2). Do not edit them here;
-// change the spec first. The 10–12 m spacing, 6–8 per rack, three waves and 4–5-year reviews are owner-provided teaching
+// change the spec first. Exception: the 'observe', 'mark' and 'compare1' copy was revised under the owner's explicit
+// TUTORIAL-POLISH-20261202 instruction (Docs/Handoffs/MultiRack-Simulation-20261202/tutorial-polish/); the spec's Appendix A.1
+// still carries the earlier wording until it is brought in line. The 10–12 m spacing, 6–8 per rack, three waves and 4–5-year reviews are owner-provided teaching
 // guidance, not engine rules (spec A-05). Checks bind only to engine facts (Appendix A.1).
 const STARTER_CHECK = Object.freeze({ id: 'woodlandIsStarter' });
 // Wave 1 targets: the step's "4–6 Crop Trees" lower bound, and at least one chosen removal per Crop Tree (the note asks for
@@ -26,10 +28,10 @@ export const LESSON = Object.freeze({
     Object.freeze({
       id: 'observe',
       kind: 'read',
-      prompt: 'Check the stand numbers and select a living tree.',
-      note: 'Start by observing the woodland from above. Check the top bar for Average DBH (cm) and Basal Area (m²/ha), and use the 5 m / 10 m border ruler to judge distances across both racks.',
-      how: 'In the Woodland lens, note Average DBH and Basal Area in the top bar. View both racks, then click any living tree on the map.',
-      why: 'Average DBH shows average trunk thickness and Basal Area (m²/ha) shows how crowded the stand is. Reading both before cutting gives you a clear baseline across all three thinnings.',
+      prompt: 'Check the stand numbers and select a tree.',
+      note: 'Start by observing the woodland from above. In the top bar, Average DBH (cm) is the average trunk width at chest height (about 1.3 m up), and Basal Area (m²/ha) is how tightly packed the stand is: the trunk cross-sections in one hectare added together. Use the 5 m / 10 m border ruler to judge distances across both racks.',
+      how: 'In the Woodland lens, note Average DBH and Basal Area in the top bar. View both racks, then click any tree on the map.',
+      why: 'Reading both numbers before cutting gives you a clear baseline across all three thinnings. Average DBH climbs as released trees grow. An unthinned Sitka plantation often starts high, around 40–55 m²/ha or even higher; Basal Area then steps down safely at each thinning (taking it down gradually keeps the stand stable) and creeps back up as the trees grow.',
       showMe: Object.freeze({ lens: 'woodland', focusId: 'stand-chip' }),
     }),
     Object.freeze({
@@ -73,9 +75,9 @@ export const LESSON = Object.freeze({
       id: 'mark',
       kind: 'action',
       prompt: 'Add 1–3 competitors to the Work Plan.',
-      note: 'Choose which direct competitors around this first Crop Tree should go. Nothing is cut yet—you are only drafting a Work Plan.',
-      how: 'Tick your chosen competitors in the list (or use the numbered map buttons) and click Add to Work Plan.',
-      why: 'Removing direct rivals lets your Crop Tree expand its crown while the surrounding stand keeps wind shelter intact. There is no single right tree.',
+      note: 'Choose which direct competitors around this first Crop Tree should go. Look first at the larger, closer main-canopy trees pressing into its upper crown, not the small suppressed understorey stems beneath it, which take little of its light. Nothing is cut yet—you are only drafting a Work Plan.',
+      how: 'Read the crowding share (the CI share % beside each neighbour) as a helpful clue: it combines how big a neighbour is and how close it stands, but it is not an order to cut #1. Tick your chosen competitors in the list (or use the numbered map buttons) and click Add to Work Plan.',
+      why: 'Removing direct rivals lets your Crop Tree expand its crown. Balance that against wind shelter: avoid opening every side of it at once. Keep valuable neighbours too, such as strong straight stems, rare species and habitat trees. There is no single right tree.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'pendingFellPresent' })]) }),
       spotlight: 'workplan',
       showMe: Object.freeze({ pane: 'tree', focusId: 'add-form' }),
@@ -125,9 +127,9 @@ export const LESSON = Object.freeze({
     Object.freeze({
       id: 'compare1',
       kind: 'read',
-      prompt: 'Check Then vs. Now and the stand\'s Average DBH.',
-      note: 'Revisit one of your Year-0 Crop Trees and open Then vs. Now, then glance at the top bar to see how Average DBH (cm) and Basal Area (m²/ha) have shifted.',
-      how: 'Click one of your original Crop Trees and open Then vs. Now in the Learn tab to compare earlier and current trunk diameter and competition.',
+      prompt: 'Judge whether Thinning 1 gave your Crop Trees enough room.',
+      note: 'Look for a Crop Tree whose trunk and crown have grown since you released it, and see how Average DBH (cm) and Basal Area (m²/ha) in the top bar have shifted since Thinning 1.',
+      how: 'Click one of your original Crop Trees on the map, then read the Then vs. Now table, which sets its earlier trunk diameter, height and crown radius beside today\'s.',
       why: 'Watching both individual Crop Trees and stand-wide Average DBH tells you whether your first thinning gave enough room—or if crowns are already closing back in.',
       showMe: Object.freeze({ pane: 'learn', focusId: 'learn-then-now' }),
     }),
