@@ -130,6 +130,10 @@ internal sealed partial class PlayerApi
         ("multi/art/icons/spot-patch.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.spot-patch.png")),
         ("multi/art/icons/undergrowth.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.undergrowth.png")),
         ("multi/art/icons/young-tree.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.young-tree.png")),
+        // Tutorial introduction pictures (authentic onboarding art from Assets/ForestPrototype/UI/Resources/Onboarding).
+        ("multi/tutorial/assets/intro/page-1.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.assets.intro.page-1.png")),
+        ("multi/tutorial/assets/intro/page-2.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.assets.intro.page-2.png")),
+        ("multi/tutorial/assets/intro/page-3.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.assets.intro.page-3.png")),
     };
 
     // Fixed page text from Core only: the single-area status words and Crop labels, and the MA-1 / Pass 1 labels.
