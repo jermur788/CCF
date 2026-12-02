@@ -4,10 +4,14 @@
 // point (Plant / Shelter / Spot Clear / Clear undergrowth), followed by the page's own Re-read. Assertions compare what the
 // 2.5D renderer drew (getDiagnostics().management / .overlay / .hover / .crownOpacity) with the authoritative store values.
 // MG-13 (dense performance) is measured separately by perf-mg.mjs.
+// Canopy-height marks (owner Option 1, CCF-2D-25D-CANOPY-20261202): MGC-01..MGC-06 check that every tree-level mark floats
+// above the authoritative crown apex (elevation + heightM), the 10 m ring floats above the local canopy, marks are visible
+// over opaque crowns (pixel readback), they never intercept picking, and nothing leaks on year advance.
 // Usage: node drive-mg.mjs --url <flat /multi URL> --slope-url <slope /multi URL> --out <dir outside repo> --viewport WxH
-//        [--save-screenshots 1] [--chrome <path>]
+//        [--save-screenshots 1] [--chrome <path>] [--canopy-out <dir for the four canopy-*.png captures>]
 'use strict';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 import {
@@ -23,17 +27,20 @@ const outDir = opt('out', '.');
 const [vpW, vpH] = opt('viewport', '1920x1080').split('x').map(Number);
 const saveShots = opt('save-screenshots', '1') === '1';
 const CHROME = opt('chrome', process.env.CHROME || (process.env.HOME + '/.cache/ms-playwright/chromium-1223/chrome-linux64/chrome'));
+const canopyOut = opt('canopy-out', outDir);
 if (!flatUrl || !slopeUrl || !Number.isFinite(vpW) || !Number.isFinite(vpH)) {
   console.error('Usage: node drive-mg.mjs --url <flatUrl> --slope-url <slopeUrl> --out <dir> --viewport <WxH>');
   process.exit(2);
 }
 mkdirSync(outDir, { recursive: true });
+mkdirSync(canopyOut, { recursive: true });
 
 let failures = 0;
 let passes = 0;
 const vp = `${vpW}x${vpH}`;
 const log = (msg) => console.log(msg);
-const telemetry = { viewport: vp, gates: [], screenshots: {} };
+const telemetry = { viewport: vp, gates: [], screenshots: {}, canopyScreenshots: {} };
+const canopyCaptures = {}; // raw PNG (base64) of the real Pending / Approved renders for the stitched pair
 function check(ok, id, title, data) {
   log(`${ok ? 'PASS' : 'FAIL'} [${vp}] ${id} ${title}`);
   telemetry.gates.push({ id, ok: Boolean(ok), title, data: data === undefined ? null : data });
@@ -54,6 +61,34 @@ async function greyShot(cdp, name) {
   await evaluate(cdp, "(() => { document.getElementById('map-pane').style.filter = ''; return true; })()");
   return s;
 }
+// The four canopy evidence captures (crowns opaque), named exactly as the task requires.
+function writeCanopyPng(name, b64) {
+  const buf = Buffer.from(b64, 'base64');
+  const path = join(canopyOut, `${name}-${vp}.png`);
+  writeFileSync(path, buf);
+  const s = { path, size: statSync(path).size, sha256: createHash('sha256').update(buf).digest('hex'), width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+  telemetry.canopyScreenshots[name] = s;
+  log(`CANOPY-SHOT ${path.split('/').pop()} ${s.width}x${s.height} ${s.size} bytes sha256=${s.sha256}`);
+  return s;
+}
+async function canopyShot(cdp, name) {
+  if (!saveShots) return null;
+  const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  return writeCanopyPng(name, data);
+}
+async function captureB64(cdp) { return (await cdp.send('Page.captureScreenshot', { format: 'png' })).data; }
+// Authoritative crown apex of every tree from the store: elevation + heightM (never a renderer value).
+const storeTops = (cdp) => evaluate(cdp, `(async () => { const st = ${STORE}; const out = {};
+  for (const a of st.state.view.areas) for (const t of a.trees) out[a.areaId + '|' + t.treeId] = { top: (t.elevationM || 0) + t.heightM, h: t.heightM, living: Boolean(t.isLiving), xm: t.xm, zm: t.zm };
+  return out; })()`);
+const topOf = (tops, areaId, treeId) => { const t = tops[areaId + '|' + treeId]; return t && Number.isFinite(t.top) ? t.top : NaN; };
+// maxLocalTopY recomputed from the store: highest living apex whose stem is within 10 m of the focal tree (all racks).
+function expectedLocalTop(tops, xm, zm) {
+  let max = -Infinity, n = 0;
+  for (const t of Object.values(tops)) if (t.living && Math.hypot(t.xm - xm, t.zm - zm) <= 10) { n += 1; max = Math.max(max, t.top); }
+  return { max, n };
+}
+const lum = (px) => (px ? 0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2] : NaN);
 const diag = (cdp, expr) => evaluate(cdp, `(async () => { const d = ${DIAG}; return ${expr}; })()`);
 const mgOf = (cdp) => diag(cdp, 'd ? d.management : null');
 async function frame(cdp, xM, yM, zM, zoom, extra = {}) {
@@ -189,7 +224,7 @@ async function run(cdp, audit) {
   const nonCrop = await mgOf(cdp);
   check(nonCrop.brackets && nonCrop.brackets.treeId === cand.otherId && nonCrop.brackets.areaId === cand.areaId && nonCrop.spacingRing === null &&
     nonCrop.competitorLinks.length === 0 && nonCrop.crop.length === 0, 'MG04-01',
-    `selected non-crop tree: white ground brackets on ${cand.areaId}/${cand.otherId} only; no 10 m ring and no competitor links (those belong to a selected Crop Tree)`);
+    `selected non-crop tree: white canopy-height brackets on ${cand.areaId}/${cand.otherId} only; no 10 m ring and no competitor links (those belong to a selected Crop Tree)`);
 
   // ---- MG01 / MG02 / MG03: mark the Crop Tree in the real inspector ------------------------------------------------------
   await selectByLabel(cdp, cand.treeId);
@@ -203,19 +238,73 @@ async function run(cdp, audit) {
   const c1 = m1.crop.find((c) => c.treeId === cand.treeId && c.areaId === cand.areaId);
   check(c1 && c1.selected && c1.ringOpacity === 1 && Math.abs(c1.ringRadiusM - Math.max(cand.r * 1.02, 1.05)) < 1e-6 && Math.abs(c1.xM - cand.xm) < 1e-9 && Math.abs(c1.zM - cand.zm) < 1e-9 &&
     meshes1.includes('crop-halo') && meshes1.includes('mg-crop-ring-selected') && !meshes1.some((n) => /collar/.test(n)), 'MG01-01',
-    `Crop Tree ${cand.treeId}: soft gold ground halo + gold ring at the authoritative centre (${c1 && c1.xM}, ${c1 && c1.zM}) sized from crown radius ${cand.r} m; ring stroke 1.0 while selected; no trunk collar or canopy-label meshes`, { crop: c1, meshes: meshes1.filter((n) => /crop|mg-|collar/.test(n)) });
+    `Crop Tree ${cand.treeId}: soft gold overhead halo + gold ring at the authoritative centre (${c1 && c1.xM}, ${c1 && c1.zM}) sized from crown radius ${cand.r} m; ring stroke 1.0 while selected; no trunk collar or canopy-label meshes`, { crop: c1, meshes: meshes1.filter((n) => /crop|mg-|collar/.test(n)) });
   const sr = m1.spacingRing;
   const radErr = sr ? Math.max(...sr.samples.map(([x, , z]) => Math.abs(Math.hypot(x - cand.xm, z - cand.zm) - 10))) : 99;
-  check(sr && sr.treeId === cand.treeId && sr.radiusM === 10 && radErr < 1e-3 && sr.samples.every((s) => Math.abs(s[1] - 0.06) < 1e-6), 'MG02-01',
-    `faint 10 m RADIUS ground circle around the selected Crop Tree: 8 sampled points at horizontal distance 10 m (max error ${radErr.toExponential(2)} m) from the engine centre, on the flat ground (+0.06 m)`, sr);
+  const tops1 = await storeTops(cdp);
+  const local1 = expectedLocalTop(tops1, cand.xm, cand.zm);
+  check(sr && sr.treeId === cand.treeId && sr.radiusM === 10 && radErr < 1e-3 && Math.abs(sr.maxLocalTopY - local1.max) < 1e-6 && sr.localTreeCount === local1.n &&
+    Math.abs(sr.ringY - (local1.max + 0.65)) < 1e-6 && sr.ringY >= sr.maxLocalTopY && sr.samples.every((q) => Math.abs(q[1] - sr.ringY) < 1e-4), 'MG02-01',
+    `faint 10 m RADIUS circle around the selected Crop Tree floated above the local canopy: 8 sampled points at horizontal distance 10 m (max error ${radErr.toExponential(2)} m) from the engine centre, all at Y ${sr && sr.ringY.toFixed(3)} = maxLocalTopY ${local1.max.toFixed(3)} (store: highest of ${local1.n} living apexes within 10 m) + 0.65 m`, { ...sr, expected: local1 });
   const links1 = m1.competitorLinks.map((l) => l.treeId);
   check(engine.target === cand.treeId && engine.top.length > 0 && JSON.stringify(links1) === JSON.stringify(engine.top) &&
     m1.competitorLinks.every((l) => l.state === 'competitor' && l.areaId === cand.areaId && l.targetTreeId === cand.treeId), 'MG03-01',
-    `competitor links = the engine report's list exactly (${links1.join(',')}), same order, same rack, all "competitor" (dotted neutral ring + thin neutral line); nothing searched or ranked in JS`, { engine, links: m1.competitorLinks });
+    `competitor links = the engine report's list exactly (${links1.join(',')}), same order, same rack, all "competitor" (dotted neutral ring + thin neutral canopy-height arc); nothing searched or ranked in JS`, { engine, links: m1.competitorLinks });
+
+  // ---- MGC-01 canopy-height marks vs the authoritative crown apex (store elevation + heightM) -----------------------------
+  const candTop = topOf(tops1, cand.areaId, cand.treeId);
+  const compTopsOk = m1.competitors.length === engine.top.length && m1.competitors.every((c) => c.overheadY > topOf(tops1, c.areaId, c.treeId));
+  const linksOk = m1.competitorLinks.every((l) => l.y0 > candTop && l.y1 > topOf(tops1, l.areaId, l.treeId) && (l.minCrownClearanceM === null || l.minCrownClearanceM >= 0.5 - 1e-9));
+  check(Number.isFinite(candTop) && c1.overheadY > candTop && c1.ringY > candTop && Math.abs(c1.topY - candTop) < 1e-6 && m1.brackets.overheadY > candTop && compTopsOk && linksOk &&
+    Math.abs(sr.haloY - (candTop + 0.5)) < 1e-6 && sr.stem[0] === sr.ringY && sr.stem[1] === sr.haloY && m1.canopy.missingHeight.length === 0, 'MGC-01',
+    `canopy marks above the apex (store elevation + heightM ${candTop.toFixed(3)} m): Crop halo ${c1.overheadY.toFixed(3)}, ring ${c1.ringY.toFixed(3)}, reticle ${m1.brackets.overheadY.toFixed(3)}; ${m1.competitors.length} competitor rings and ${m1.competitorLinks.length} arcs above their own apexes (arc clearance over crowns beneath >= 0.5 m: ${m1.competitorLinks.map((l) => l.minCrownClearanceM === null ? 'n/a' : l.minCrownClearanceM.toFixed(2)).join(', ')}); centre stem ${sr.ringY.toFixed(2)} -> halo ${sr.haloY.toFixed(2)}; 0 trees without heightM`,
+    { crop: c1, brackets: m1.brackets, competitors: m1.competitors, links: m1.competitorLinks, canopy: m1.canopy });
+
+  // ---- MGC-02 visible over OPAQUE crowns: pixel readback where a crown is under the pixel; greyscale luminance contrast -------
+  await toggleInspector(cdp);
+  await frame(cdp, cand.xm, c1.overheadY - 2, cand.zm, 2.3);
+  const vis = await evaluate(cdp, `(async () => {
+    const d = ${DIAG}; const canvas = ${CANVAS}; const st = ${STORE}; const m = d.management; const br = m.brackets; const sr = m.spacingRing;
+    const pts = [];
+    const r = br.halfSideM * 0.985; // inside both arms of each corner bracket (arm thickness 0.075 x half side)
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) pts.push({ kind: 'bracket', x: br.xM + sx * r, y: br.overheadY, z: br.zM - sz * r });
+    for (let k = 0; k < 40; k++) { const a = ((4 * k + 0.5) / 160) * Math.PI * 2; pts.push({ kind: 'ring', x: sr.xM + Math.cos(a) * 10, y: sr.ringY, z: sr.zM + Math.sin(a) * 10 }); }
+    // Unmarked crowns for the luminance baseline: apexes of living trees well away from every mark.
+    const a = st.state.view.areas.find((x) => x.areaId === st.state.areaId);
+    for (const t of a.trees.filter((q) => q.isLiving && Math.hypot(q.xm - br.xM, q.zm - br.zM) > 13).slice(0, 60)) pts.push({ kind: 'crown', x: t.xm, y: (t.elevationM || 0) + t.heightM * 0.85, z: t.zm });
+    const rect = canvas.getBoundingClientRect();
+    const use = [];
+    for (const p of pts) {
+      const c = d.projectWorldToClient(p.x, p.y, p.z);
+      if (!c || c.clientX < rect.left + 2 || c.clientX > rect.right - 2 || c.clientY < rect.top + 2 || c.clientY > rect.bottom - 2) continue;
+      if (document.elementFromPoint(c.clientX, c.clientY) !== canvas) continue;
+      const h = d.hitTestClientPoint(c.clientX, c.clientY);
+      use.push({ kind: p.kind, clientX: c.clientX, clientY: c.clientY, overCrown: Boolean(h && h.hitKind === 'tree') });
+    }
+    const px = d.readCanvasPixels(use);
+    return use.map((u, i) => ({ ...u, px: px[i] }));
+  })()`);
+  const isWhite = (q) => q.px && Math.min(q.px[0], q.px[1], q.px[2]) >= 200;
+  const isGold = (q) => q.px && q.px[0] >= 130 && q.px[0] - q.px[2] >= 45;
+  const brk = vis.filter((q) => q.kind === 'bracket'), ring = vis.filter((q) => q.kind === 'ring'), crowns = vis.filter((q) => q.kind === 'crown' && q.overCrown);
+  const med = (arr) => { const v = arr.filter(Number.isFinite).sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : NaN; };
+  const crownLum = med(crowns.map((q) => lum(q.px)));
+  const ringLum = med(ring.filter(isGold).map((q) => lum(q.px)));
+  const brkLum = Math.min(...brk.filter(isWhite).map((q) => lum(q.px)));
+  const visData = { brackets: brk.map((q) => [q.overCrown, q.px]), ringGold: ring.filter(isGold).length, ring: ring.length, ringGoldOverCrown: ring.filter((q) => isGold(q) && q.overCrown).length,
+    ringOverCrown: ring.filter((q) => q.overCrown).length, crownSamples: crowns.length, crownLum, ringLum, brkLum };
+  telemetry.visibility = visData;
+  check(brk.filter(isWhite).length >= 3 && brk.some((q) => isWhite(q) && q.overCrown) && ring.length >= 16 && ring.filter(isGold).length >= 0.8 * ring.length &&
+    ring.filter((q) => isGold(q) && q.overCrown).length >= 4 && crowns.length >= 8, 'MGC-02',
+    `opaque crowns (crown opacity OFF): ${brk.filter(isWhite).length}/4 reticle corners read white, ${brk.filter((q) => isWhite(q) && q.overCrown).length} of them on pixels where the pick ray hits a crown; 10 m ring gold on ${ring.filter(isGold).length}/${ring.length} sampled dashes (${visData.ringGoldOverCrown} over crowns)`, visData);
+  check(brkLum >= crownLum + 60 && ringLum >= crownLum + 30, 'MGC-03',
+    `greyscale readability by luminance: reticle >= ${brkLum.toFixed(0)}, 10 m ring median ${ringLum.toFixed(0)}, unmarked crowns median ${crownLum.toFixed(0)} (${crowns.length} samples); marks also keep their shape grammar (C, brackets, dotted / dashed / solid, clock / check words)`, visData);
+  await canopyShot(cdp, 'canopy-crop-selected-10m-ring-opaque');
+  await toggleInspector(cdp);
 
   if (saveShots) {
     await toggleInspector(cdp);
-    await frame(cdp, cand.xm, 1, cand.zm, 2.3);
+    await frame(cdp, cand.xm, c1.overheadY - 2, cand.zm, 2.3);
     await shot(cdp, '01-crop-selected-opaque');
     await setCrownsReduced(cdp, true);
     await shot(cdp, '02-crop-selected-reduced');
@@ -249,8 +338,46 @@ async function run(cdp, audit) {
     m3.workRings.some((w) => w.treeId === cand.treeId && w.action === 'prune' && w.state === 'pending') && pendTiles.has('prune:pending|' + cand.treeId), 'MG05-01',
     `Pending Fell (${ticks.join(',')}) and Pending Prune (${cand.treeId}): dashed amber ring + clock symbol, words "Fell" / "Prune"; the Crop designation coexists with Prune`, m3.workRings);
   check((await stateDigest(cdp)) === digestBeforePlan, 'MG05-02', 'adding Pending Fell / Prune leaves every tree position, DBH, height and life state unchanged');
+  const tops3 = await storeTops(cdp);
+  const pendOver = m3.workRings.filter((w) => w.state === 'pending');
+  check(pendOver.length === ticks.length + 1 && pendOver.every((w) => w.overheadY > topOf(tops3, w.areaId, w.treeId)) &&
+    ov3.items.filter((i) => i.treeId && /^(fell|prune|crop):/.test(i.tile + ':')).every((i) => i.overhead && i.anchorY > topOf(tops3, i.areaId, i.treeId)), 'MGC-04',
+    `real Pending state: ${pendOver.length} dashed amber rings (Fell ${ticks.join(',')}, Prune ${cand.treeId}) and their badges float above their own apexes (${pendOver.map((w) => (w.overheadY - topOf(tops3, w.areaId, w.treeId)).toFixed(2)).join(', ')} m)`, pendOver);
+  if (saveShots && vpW === 1920) {
+    await toggleInspector(cdp);
+    await frame(cdp, cand.xm, c1.overheadY - 2, cand.zm, 2.3);
+    canopyCaptures.pending = await captureB64(cdp);
+    await toggleInspector(cdp);
+  }
 
   // ---- MG04 hover pill and native picking ---------------------------------------------------------------------------------
+  await clearSelection(cdp);
+  // MGC-06: a real click through the (unselected) Crop Tree's overhead halo selects the tree under the pointer. The ray is
+  // shown to cross the halo geometrically (stock Three.js raycast) while the halo's own raycast returns nothing.
+  await frame(cdp, cand.xm, c1.overheadY - 2, cand.zm, 2.3);
+  const through = await evaluate(cdp, `(async () => {
+    const d = ${DIAG}; const canvas = ${CANVAS}; const c = d.management.crop.find((q) => q.areaId === ${JSON.stringify(cand.areaId)} && q.treeId === ${JSON.stringify(cand.treeId)});
+    for (const f of [0.85, 0.75, 0.95, 0.68, 1.05]) for (let k = 0; k < 48; k++) {
+      const a = (k / 48) * Math.PI * 2, r = c.haloRadiusM * f;
+      const p = d.projectWorldToClient(c.xM + Math.cos(a) * r, c.overheadY, c.zM + Math.sin(a) * r);
+      if (!p || document.elementFromPoint(p.clientX, p.clientY) !== canvas) continue;
+      const h = d.hitTestClientPoint(p.clientX, p.clientY);
+      if (!h || h.hitKind !== 'tree') continue;
+      const o = d.overheadRaycastAt(p.clientX, p.clientY);
+      if (!o.geometricHits.includes('crop-halo')) continue;
+      return { x: p.clientX, y: p.clientY, treeId: h.treeId, selectedBefore: (${STORE}).selectedId(), o, crop: { selected: c.selected } };
+    }
+    return null;
+  })()`);
+  if (through) {
+    await clickPoint(cdp, through.x, through.y);
+    await waitFor(cdp, `(async () => (${STORE}).selectedId() === ${JSON.stringify(through.treeId)})()`, 'click through halo selects', 8000).catch(() => false);
+    await sleep(300);
+  }
+  const selThrough = await evaluate(cdp, `(async () => (${STORE}).selectedId())()`);
+  check(through && through.selectedBefore === null && !through.crop.selected && through.o.objects > 0 && through.o.hits === 0 && through.o.inPickLists === 0 &&
+    through.o.geometricHits.includes('crop-halo') && selThrough === through.treeId, 'MGC-06',
+    `click through the overhead Crop halo at (${through && through.x.toFixed(0)}, ${through && through.y.toFixed(0)}): the ray crosses ${through && JSON.stringify(through.o.geometricHits)} geometrically, yet 0 of ${through && through.o.objects} overhead objects intercept it (none in the pick lists) and the click selects ${selThrough} beneath`, through);
   await clearSelection(cdp);
   await evaluate(cdp, `(async () => ${DIAG}.setCamera({ kind: 'fit' }))()`);
   await sleep(400);
@@ -335,10 +462,26 @@ async function run(cdp, audit) {
     appTiles.has('prune:approved|' + cand.treeId) && !m4.workRings.some((w) => w.state === 'pending'), 'MG05-03',
     `Approve: solid pale-blue ring + check symbol for Fell (${ticks.join(',')}) and Prune (${cand.treeId}); no pending marks remain`, m4.workRings);
   check((await stateDigest(cdp)) === digestBeforeApprove, 'MG05-04', 'Approve mutates nothing: tree positions, DBH, heights and life states identical before/after');
+  const tops4 = await storeTops(cdp);
+  const appOver = m4.workRings.filter((w) => w.state === 'approved');
+  check(appOver.length === ticks.length + 1 && appOver.every((w) => w.overheadY > topOf(tops4, w.areaId, w.treeId)) &&
+    ov4.items.filter((i) => i.treeId && /^(fell|prune):/.test(i.tile)).every((i) => i.overhead && i.anchorY > topOf(tops4, i.areaId, i.treeId)), 'MGC-05',
+    `real Pending -> Approved transition: ${appOver.length} solid pale-blue rings + check badges above their own apexes (${appOver.map((w) => (w.overheadY - topOf(tops4, w.areaId, w.treeId)).toFixed(2)).join(', ')} m)`, appOver);
   if (saveShots) {
     await selectByLabel(cdp, cand.treeId);
     await toggleInspector(cdp);
-    await frame(cdp, cand.xm, 1, cand.zm, 2.3);
+    await frame(cdp, cand.xm, c1.overheadY - 2, cand.zm, 2.3);
+    if (vpW === 1920) {
+      canopyCaptures.approved = await captureB64(cdp);
+      // Whole-stand overview with opaque crowns, rendered in greyscale (map pane filter, as in MG-11).
+      await evaluate(cdp, `(async () => { const d = ${DIAG}; d.setCamera({ kind: 'fit' }); d.setCamera({ kind: 'set', zoom: 1.45 }); return true; })()`);
+      await sleep(400);
+      await evaluate(cdp, "(() => { document.getElementById('map-pane').style.filter = 'grayscale(1)'; return true; })()");
+      await sleep(200);
+      await canopyShot(cdp, 'canopy-overview-greyscale-opaque');
+      await evaluate(cdp, "(() => { document.getElementById('map-pane').style.filter = ''; return true; })()");
+      await frame(cdp, cand.xm, c1.overheadY - 2, cand.zm, 2.3);
+    }
     await setCrownsReduced(cdp, true);
     await shot(cdp, '03-approved-reduced');
     await greyShot(cdp, '04-approved-reduced-greyscale');
@@ -350,8 +493,10 @@ async function run(cdp, audit) {
     const ovO = await diag(cdp, 'd.overlay');
     await shot(cdp, '05-approved-opaque');
     await greyShot(cdp, '06-approved-opaque-greyscale');
-    check(ovO.occlusionTested && ovO.occluded + ovO.suppressed >= 0 && !ovG.occlusionTested, 'MG06-02',
-      `whole-symbol occlusion: opaque crowns hide ${ovO.occluded} symbol(s) behind crowns (tested ${ovO.occlusionTested}); with see-through crowns occlusion is off and ${ovG.placed} symbols show`, { opaque: { placed: ovO.placed, occluded: ovO.occluded, suppressed: ovO.suppressed }, reduced: { placed: ovG.placed } });
+    const treeSymO = ovO.items.filter((i) => i.treeId && i.onScreen);
+    check(ovO.occlusionTested && !ovG.occlusionTested && treeSymO.length >= 3 && treeSymO.every((i) => i.overhead && !i.occluded) && treeSymO.filter((i) => i.visible).length >= 2, 'MG06-02',
+      `canopy-height symbols are never hidden by opaque crowns: ${treeSymO.filter((i) => i.visible).length}/${treeSymO.length} on-screen tree symbols placed, 0 occluded (ground symbols still occlusion-tested: ${ovO.occlusionTested}); see-through crowns: ${ovG.placed} placed`,
+      { opaque: { placed: ovO.placed, occluded: ovO.occluded, suppressed: ovO.suppressed, tree: treeSymO.map((i) => [i.tile, i.visible, i.occluded]) }, reduced: { placed: ovG.placed } });
     await toggleInspector(cdp);
     await clearSelection(cdp);
   }
@@ -390,6 +535,28 @@ async function run(cdp, audit) {
   await selectByLabel(cdp, cand.treeId);
   await waitFor(cdp, `(async () => { const d = ${DIAG}; return d.management.spacingRing !== null && d.management.competitorLinks.length > 0; })()`, 'spacing ring + links', 10000).catch(() => false);
   const ms1 = await mgOf(cdp);
+  // MGC-07 no WebGL leaks: every LOD uploaded once, then rebuilds with the same mark set (Crop Tree selected: halo, rings,
+  // reticle, 10 m ring, stem, arcs) must keep the GPU geometry / texture counts; checked over deselect/reselect cycles and
+  // two real year advances.
+  await diag(cdp, '[0, 1, 2].map((l) => d.forceAssetLod(l))');
+  await diag(cdp, 'd.forceAssetLod(null)');
+  const memSnap = async (tag) => { await sleep(300); return diag(cdp, `({ tag: ${JSON.stringify(tag)}, g: d.memory.geometries, t: d.memory.textures, names: d.meshes.map((m) => m.name).sort().join('|'), overhead: d.counts.overheadObjects, links: d.management.competitorLinks.length })`); };
+  const leak = [await memSnap('selected')];
+  for (let i = 0; i < 2; i++) {
+    await clearSelection(cdp);
+    await selectByLabel(cdp, cand.treeId);
+    await waitFor(cdp, `(async () => { const d = ${DIAG}; return d.management.spacingRing !== null && d.management.competitorLinks.length > 0; })()`, 'reselect', 10000).catch(() => false);
+    leak.push(await memSnap('reselect ' + (i + 1)));
+  }
+  for (const y of [2, 3]) {
+    await advanceOneYear(cdp, y);
+    await waitFor(cdp, `(async () => { const d = ${DIAG}; return d.management.spacingRing !== null; })()`, 'ring after advance', 10000).catch(() => false);
+    leak.push(await memSnap('year ' + y));
+  }
+  const sameShape = leak.filter((x) => x.names === leak[0].names);
+  check(leak.slice(0, 3).every((x) => x.names === leak[0].names && x.g === leak[0].g && x.t === leak[0].t) && sameShape.every((x) => x.g === leak[0].g && x.t === leak[0].t) &&
+    leak.every((x) => x.t === leak[0].t && x.overhead > 0), 'MGC-07',
+    `GPU memory steady across rebuilds: geometries/textures ${leak.map((x) => x.tag + ' ' + x.g + '/' + x.t).join(', ')} (${sameShape.length}/${leak.length} snapshots with an identical mesh set are identical; any difference follows a changed mark set)`, leak.map((x) => ({ ...x, names: undefined })));
   await clickEl(cdp, '#mode-cell');
   await sleep(600);
   const mode = await evaluate(cdp, `(async () => (${STORE}).state.mapMode)()`);
@@ -610,14 +777,19 @@ async function run(cdp, audit) {
   const P = sc.plane;
   const planeY = (x, z) => P.my + P.bx * (x - P.mx) + P.bz * (z - P.mz);
   const slopeRadErr = Math.max(...ms.spacingRing.samples.map(([x, , z]) => Math.abs(Math.hypot(x - sc.xm, z - sc.zm) - 10)));
-  const slopeYErr = Math.max(...ms.spacingRing.samples.map(([x, y, z]) => Math.abs(y - 0.06 - planeY(x, z))));
   const yRange = Math.max(...ms.spacingRing.samples.map((s) => s[1])) - Math.min(...ms.spacingRing.samples.map((s) => s[1]));
   const cropS = ms.crop.find((c) => c.treeId === sc.treeId);
-  check(slopeRadErr < 1e-3 && slopeYErr < 0.02 && yRange > 1 && cropS && Math.abs(cropS.groundY - sc.el) < 1e-6, 'MG12-04',
-    `synthetic slope: the 10 m ring stays a true 10 m horizontal radius (max error ${slopeRadErr.toExponential(2)} m) draped on the authoritative ground (height error vs the elevation plane ${slopeYErr.toFixed(4)} m, ring spans ${yRange.toFixed(2)} m of height); Crop marks at the tree's elevation ${sc.el.toFixed(2)} m`, { slopeRadErr, slopeYErr, yRange });
+  const topsS = await storeTops(cdp);
+  const localS = expectedLocalTop(topsS, sc.xm, sc.zm);
+  const apexS = topOf(topsS, ms.spacingRing.areaId, sc.treeId);
+  // Ground under the ring on this slope (authoritative elevation plane) vs the ring height: the ring clears it everywhere.
+  const minAboveGround = Math.min(...ms.spacingRing.samples.map(([x, y, z]) => y - planeY(x, z)));
+  check(slopeRadErr < 1e-3 && yRange < 1e-3 && Math.abs(ms.spacingRing.ringY - (localS.max + 0.65)) < 1e-6 && cropS && Math.abs(cropS.groundY - sc.el) < 1e-6 &&
+    cropS.overheadY > apexS && Math.abs(cropS.topY - apexS) < 1e-6 && ms.brackets.overheadY > apexS && minAboveGround > 1, 'MG12-04',
+    `synthetic slope: the 10 m ring stays a true 10 m horizontal radius (max error ${slopeRadErr.toExponential(2)} m) in ONE horizontal plane (height spread ${yRange.toExponential(1)} m) at maxLocalTopY ${localS.max.toFixed(2)} + 0.65 m (store elevation + heightM over ${localS.n} trees), >= ${minAboveGround.toFixed(2)} m above the slope everywhere; Crop marks ${cropS && (cropS.overheadY - apexS).toFixed(2)} m above the apex at elevation ${sc.el.toFixed(2)} + ${(apexS - sc.el).toFixed(2)} m`, { slopeRadErr, yRange, local: localS, apexS, minAboveGround });
   if (saveShots) {
     await toggleInspector(cdp);
-    await frame(cdp, sc.xm, sc.el + 1, sc.zm, 2.2);
+    await frame(cdp, sc.xm, cropS.overheadY - 2, sc.zm, 2.2);
     await setCrownsReduced(cdp, true);
     await shot(cdp, '13-slope-spacing-ring-reduced');
     await setCrownsReduced(cdp, false);
@@ -635,6 +807,35 @@ async function run(cdp, audit) {
   const webglErrors = await diag(cdp, 'd.webglErrors');
   check(glErr === 0 && webglErrors === 0 && audit.consoleIssues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0, 'MG12-05',
     `console/page errors ${audit.consoleIssues.length} ${JSON.stringify(audit.consoleIssues.slice(0, 3))}, CSP ${audit.csp.length}, 404/5xx/failed/external requests ${audit.bad.length} ${JSON.stringify(audit.bad.slice(0, 3))}, gl.getError ${glErr}, context losses ${webglErrors}`);
+}
+
+// The engine refuses a new Pending order while a Work Plan is Approved (HTTP 409), so Pending and Approved rings can never
+// be on screen in one real frame. The pending/approved canopy capture is therefore a labelled side-by-side pair of two real
+// renders from the same camera (centre half of each), stitched on a blank page in a separate browser (no app page touched).
+async function stitchPendingApproved() {
+  if (!canopyCaptures.pending || !canopyCaptures.approved) return null;
+  const b = await launchChrome(CHROME, 'nowebgl', vpW, vpH);
+  try {
+    const { cdp } = b;
+    await cdp.send('Runtime.enable');
+    const data = await evaluate(cdp, `(async () => {
+      const load = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+      const a = await load('data:image/png;base64,${canopyCaptures.pending}'), b = await load('data:image/png;base64,${canopyCaptures.approved}');
+      const W = a.naturalWidth, H = a.naturalHeight, half = W / 2;
+      const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+      g.drawImage(a, W / 4, 0, half, H, 0, 0, half, H);
+      g.drawImage(b, W / 4, 0, half, H, half, 0, half, H);
+      g.fillStyle = '#ffffff'; g.fillRect(half - 2, 0, 4, H);
+      g.font = '600 22px system-ui, "Segoe UI", Roboto, Arial, sans-serif'; g.textBaseline = 'middle';
+      for (const [x, t] of [[16, 'PENDING (real render, before Approve)'], [half + 16, 'APPROVED (real render, same camera, after Approve)']]) {
+        const w = g.measureText(t).width + 24; g.fillStyle = 'rgba(12,18,24,0.86)'; g.fillRect(x, H - 64, w, 40); g.fillStyle = '#f2f5f7'; g.fillText(t, x + 12, H - 44);
+      }
+      return c.toDataURL('image/png').split(',')[1];
+    })()`);
+    return writeCanopyPng('canopy-competitors-pending-approved-opaque', data);
+  } finally {
+    await b.close();
+  }
 }
 
 async function fallbackRun() {
@@ -676,6 +877,12 @@ async function fallbackRun() {
     check(false, 'DRIVER', 'driver error: ' + (err && err.stack ? err.stack.split('\n').slice(0, 4).join(' | ') : String(err)));
   } finally {
     await b.close();
+  }
+  if (saveShots && vpW === 1920) {
+    try {
+      const st = await stitchPendingApproved();
+      check(Boolean(st && st.width === vpW && st.height === vpH), 'MGC-08', `Pending | Approved canopy pair written from two real renders (${st ? st.path.split('/').pop() : 'missing'})`);
+    } catch (err) { check(false, 'MGC-08', 'stitch error: ' + String(err && err.message ? err.message : err)); }
   }
   try { await fallbackRun(); } catch (err) { check(false, 'MG12-06', 'fallback driver error: ' + String(err && err.message ? err.message : err)); }
   writeFileSync(join(outDir, `mg-telemetry-${vp}.json`), JSON.stringify(telemetry, null, 2) + '\n');

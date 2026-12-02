@@ -6,7 +6,8 @@
 #   2. the MG driver (drive-mg.mjs) at 1920x1080 and 1280x720 (screenshots into the evidence dir);
 #   3. optional MG-13 performance comparison (perf-mg.mjs) of a baseline build vs this build, same fixture and camera.
 # Usage: bash tests/view25d-management-graphics/run-mg-linux.sh <evidence dir outside the repository>
-# Env:   CHROME, NODE, DOTNET, VIEWPORTS ("1920x1080 1280x720"), SKIP_DRIVE=1,
+# Env:   CHROME, NODE, DOTNET, VIEWPORTS ("1920x1080 1280x720"), SKIP_DRIVE=1, CANOPY_OUT (dir for the four canopy-*.png
+#        captures, default <evidence>/canopy; must be outside the repository),
 #        BASELINE_DLL=<sitkap1-ui.dll built from the baseline commit> (enables perf), PERF_LABEL_BASELINE / PERF_LABEL_CANDIDATE
 set -uo pipefail
 
@@ -18,6 +19,7 @@ chrome="${CHROME:-$HOME/.cache/ms-playwright/chromium-1223/chrome-linux64/chrome
 ui_dll="$p1_root/src/Ui/bin/Debug/net8.0/sitkap1-ui.dll"
 evidence="${1:-}"
 viewports="${VIEWPORTS:-1920x1080 1280x720}"
+canopy_out="${CANOPY_OUT:-${1:-}/canopy}"
 
 [[ -n "$evidence" ]] || { echo "STOP: pass an external evidence directory as arg 1" >&2; exit 2; }
 [[ -x "$dotnet_bin" ]] || { echo "STOP: dotnet not found (set DOTNET)" >&2; exit 2; }
@@ -26,6 +28,8 @@ viewports="${VIEWPORTS:-1920x1080 1280x720}"
 [[ -f "$ui_dll" ]] || { echo "STOP: build first: dotnet build $p1_root/src/Ui/SitkaP1.Ui.csproj -c Debug" >&2; exit 2; }
 mkdir -p -- "$evidence"
 case "$(cd "$evidence" && pwd -P)/" in "$repo"/*) echo "STOP: evidence dir is inside the repository" >&2; exit 2 ;; esac
+mkdir -p -- "$canopy_out"
+case "$(cd "$canopy_out" && pwd -P)/" in "$repo"/*) echo "STOP: canopy capture dir is inside the repository" >&2; exit 2 ;; esac
 
 log="$evidence/view25d-management-graphics.log"
 : > "$log"
@@ -97,7 +101,7 @@ if [[ "${SKIP_DRIVE:-0}" != 1 ]]; then
   start_server slope "slopeX=0.15,slopeZ=0.05,base=10" "$ui_dll" slope_url slope_pid
   for vp in $viewports; do
     drive "MG DRIVE $vp" "$node_bin" "$p1_root/tests/view25d-management-graphics/drive-mg.mjs" --url "$flat_url" --slope-url "$slope_url" \
-      --out "$evidence" --viewport "$vp" --save-screenshots 1 --chrome "$chrome"
+      --out "$evidence" --viewport "$vp" --save-screenshots 1 --chrome "$chrome" --canopy-out "$canopy_out"
   done
   stop_server flat "$flat_pid"
   stop_server slope "$slope_pid"

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const view25d = join(here, '../../src/Ui/multi/map/view25d');
 const g = await import(join(view25d, 'geometry.js'));
-const { Matrix4, Vector3 } = await import(join(view25d, 'vendor/three.module.min.js'));
+const { Matrix4, Raycaster, Vector3 } = await import(join(view25d, 'vendor/three.module.min.js'));
 
 let n = 0;
 let failed = 0;
@@ -31,6 +31,9 @@ const block = geoSrc.slice(begin, end + endMarker.length) + '\n';
 ok(begin > 0 && end > begin, 'generated asset block markers present');
 ok(createHash('sha256').update(block).digest('hex') === 'a6cc013cd73d69545c36d3a3c3ade6278a2940203a1cc798d6cec3d4d66384b0',
   'generated asset payload block byte-identical to the base (sha256 a6cc013c...)');
+const payloadSuffix = readFileSync(join(view25d, 'geometry.js')).subarray(Buffer.from(geoSrc.slice(0, geoSrc.indexOf('const ASSET_PAYLOAD_META')), 'utf8').length);
+ok(createHash('sha256').update(payloadSuffix).digest('hex') === '7fbb3c6ef00ca04295e71588ebecc106fff41314178bfc0b452288a53ad07017',
+  'embedded asset payload suffix (const ASSET_PAYLOAD_META .. end of file) byte-identical (sha256 7fbb3c6e...)');
 const handwritten = geoSrc.slice(0, begin) + adapterSrc;
 ok(!/from ['"][^'"]*(store|api|commands)\.js['"]/.test(handwritten), 'geometry.js / adapter.js import nothing from store.js, api.js or commands.js');
 ok(!/ecologicalYear/.test(handwritten), 'no ecologicalYear arithmetic in the 2.5D renderer');
@@ -120,6 +123,192 @@ ok(r.mg.moisture.customCells === 1, 'MG-08 moisture classes outside the supplied
 ok(r.mg.undergrowth.bramble === 0 && r.mg.undergrowth.bracken === 0, 'MG-08 undergrowth drawn only with the Undergrowth overlay');
 r = build(baseFrame([eco], { overlay: 'undergrowth' }));
 ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.undergrowth.cells[0].bramble === 0.42, 'MG-08 undergrowth cell alpha = supplied cover');
+
+// ---- Canopy-height marks (owner Option 1, CCF-2D-25D-CANOPY-20261202) -----------------------------------------------------
+// Expected heights are computed here independently from the frame's authoritative fields: topY = ground + heightM.
+{
+  const canopyItems = (elev) => [
+    tree('C-01', 20, 20, { isCrop: true, heightM: 18, radiusM: 2.4, prunePlanState: 'PendingPrune' }), // focal Crop Tree
+    tree('C-02', 23, 21, { heightM: 22, radiusM: 2.8 }), // taller competitor, crowns overlap
+    tree('C-03', 17, 24, { status: 'PendingFell', heightM: 16 }),
+    tree('C-04', 15, 17, { status: 'ApprovedFell', heightM: 19 }),
+    tree('C-05', 27, 26, { heightM: 26.5, radiusM: 3 }), // tallest stem within 10 m (9.22 m away)
+    tree('C-06', 31, 20, { heightM: 33 }), // 11 m away: outside the 10 m ring's local canopy
+    tree('C-07', 9.5, 20, { heightM: 15, prunePlanState: 'ApprovedPrune' }), // 10.5 m away
+    tree('C-08', 20, 27, { heightM: 24, radiusM: 3.5 }),
+    tree('C-09', 25, 12, { status: 'Felled' }),
+    tree('C-10', 28, 14, { status: 'NaturalDead', standsAsSnag: true, heightM: 40 }), // snag: not a living crown
+    tree('C-11', 18.5, 22, { heightM: 25, radiusM: 2 }), // tall crown right under the C-01 -> C-03 link
+    tree('C-12', 34, 34, { isCrop: true, heightM: 12, radiusM: 0.6 }), // young narrow Crop Tree (radius minimum)
+  ].map((t) => (elev ? { ...t, elevationM: elev(t.xM, t.zM) } : t));
+  const comp = { targetTreeId: 'C-01', topFive: [{ treeId: 'C-02' }, { treeId: 'C-03' }, { treeId: 'C-04' }, { treeId: 'C-08' }] };
+  const csel = { kind: 'tree', areaId: 'A', id: 'C-01' };
+  const living = (t) => ['Living', 'PendingFell', 'ApprovedFell'].includes(t.status);
+  const tmpM = new Matrix4(), tmpP = new Vector3();
+  for (const [label, elev] of [['flat', null], ['slope', (x, z) => 10 + 0.15 * x + 0.05 * z]]) {
+    const its = canopyItems(elev);
+    const groundOf = (t) => (elev ? t.elevationM : 0);
+    const topOf = (t) => groundOf(t) + t.heightM;
+    const b = g.buildStandScene(baseFrame([area('A', 0, its)], { selection: csel, competition: comp, draftIds: ['C-02'] }), prim);
+    const mgc = b.management;
+    const byXZ = (x, sz) => its.find((t) => Math.abs(t.xM - x) < 1e-4 && Math.abs(g.sceneZFromWorldZ(t.zM) - sz) < 1e-4);
+    // 1. Every instance of every overhead ring / halo / bracket mesh sits above its own tree's authoritative apex.
+    const perMesh = {};
+    let worst = Infinity, orphan = 0;
+    for (const o of b.overheadObjects) {
+      if (!o.isInstancedMesh) continue;
+      for (let i = 0; i < o.count; i++) {
+        o.getMatrixAt(i, tmpM);
+        tmpP.setFromMatrixPosition(tmpM);
+        const t = byXZ(tmpP.x, tmpP.z);
+        if (!t) { orphan += 1; continue; }
+        worst = Math.min(worst, tmpP.y - topOf(t));
+        perMesh[o.name] = (perMesh[o.name] || 0) + 1;
+      }
+    }
+    ok(orphan === 0 && worst >= 0.5 - 1e-5, `[${label}] every overhead instance is >= 0.50 m above its tree's apex groundElevation + heightM (min gap ${worst.toFixed(4)} m)`);
+    ok(perMesh['crop-halo'] === 2 && perMesh['mg-crop-ring-selected'] === 1 && perMesh['mg-crop-ring-soft'] === 1 && perMesh['mg-overhead-brackets'] === 1 &&
+      perMesh['mg-overhead-marker-dotted'] === 1 && perMesh['mg-overhead-marker-dashed'] === 3 && perMesh['mg-overhead-marker-solid'] === 2,
+      `[${label}] overhead batches: Crop halos / rings, selection brackets, competitor dotted ring, Pending (Fell, Prune, draft) dashed, Approved (Fell, Prune) solid ${JSON.stringify(perMesh)}`);
+    const T = (id) => its.find((t) => t.treeId === id);
+    ok(mgc.crop.every((c) => c.overheadY > topOf(T(c.treeId)) && c.ringY > topOf(T(c.treeId))) && mgc.brackets.overheadY > topOf(T('C-01')) &&
+      mgc.workRings.length === 5 && mgc.workRings.every((w) => w.overheadY > topOf(T(w.treeId))) &&
+      mgc.competitors.length === 4 && mgc.competitors.every((c) => c.overheadY > topOf(T(c.treeId))),
+      `[${label}] diagnostics: Crop halo/ring, reticle, Pending/Approved Fell/Prune rings and competitor rings all report overhead Y > ground + heightM`);
+    ok(near(mgc.crop.find((c) => c.treeId === 'C-12').ringRadiusM, 1.05) && near(mgc.crop.find((c) => c.treeId === 'C-01').ringRadiusM, 2.4 * 1.02),
+      `[${label}] ring radius follows the crown radius (1.02 x) with the 1.05 m minimum for a narrow young crown`);
+    // 2. 10 m spacing ring: maxLocalTopY over living stems within 10 m (snag and C-06 / C-07 excluded), + 0.65 m.
+    const local = its.filter((t) => living(t) && Math.hypot(t.xM - 20, t.zM - 20) <= 10);
+    const expMax = Math.max(...local.map(topOf));
+    const sr = mgc.spacingRing;
+    const ringMesh = b.rootGroup.children.find((o) => o.name === 'mg-spacing-ring');
+    const pa = ringMesh.geometry.getAttribute('position');
+    let yErr = 0, rMin = Infinity, rMax = -Infinity, centreErr = 0;
+    for (let i = 0; i < pa.count; i++) {
+      yErr = Math.max(yErr, Math.abs(pa.getY(i) - (expMax + 0.65)));
+      const r = Math.hypot(pa.getX(i) - 20, pa.getZ(i) - g.sceneZFromWorldZ(20));
+      rMin = Math.min(rMin, r); rMax = Math.max(rMax, r);
+    }
+    for (let i = 0; i < pa.count; i += 6) { // each quad: i0, o0 share one angle -> mean radius is the centre line
+      const ri = Math.hypot(pa.getX(i) - 20, pa.getZ(i) + 20), ro = Math.hypot(pa.getX(i + 1) - 20, pa.getZ(i + 1) + 20);
+      centreErr = Math.max(centreErr, Math.abs((ri + ro) / 2 - 10));
+    }
+    ok(local.length === 7 && near(sr.maxLocalTopY, expMax, 1e-9) && near(sr.ringY, expMax + 0.65, 1e-9) && sr.ringY >= sr.maxLocalTopY && sr.localTreeCount === 7 &&
+      sr.samples.every((s) => near(s[1], Number((expMax + 0.65).toFixed(4)), 1e-9)),
+      `[${label}] 10 m ring Y = maxLocalTopY ${expMax} + 0.65 (7 living stems within 10 m; the 40 m snag, the 33 m tree 11 m away and the tree 10.5 m away are excluded)`);
+    ok(yErr < 1e-4 && centreErr < 1e-4 && rMin > 10 - 0.07 - 1e-4 && rMax < 10 + 0.07 + 1e-4 && sr.radiusM === 10 &&
+      sr.samples.every(([x, , z]) => near(Math.hypot(x - 20, z - 20), 10, 1e-3)),
+      `[${label}] 10 m ring geometry: horizontal plane (max Y error ${yErr.toExponential(1)}), centre line exactly 10.0 m (max error ${centreErr.toExponential(1)} m), band ${rMin.toFixed(3)}..${rMax.toFixed(3)} m`);
+    const stem = b.rootGroup.children.find((o) => o.name === 'mg-spacing-stem');
+    const sp = stem.geometry.getAttribute('position');
+    ok(near(sp.getY(0), sr.ringY, 1e-4) && near(sp.getY(1), topOf(T('C-01')) + 0.5, 1e-4) && near(sp.getX(0), 20, 1e-5) && near(sp.getX(1), 20, 1e-5) && near(sr.haloY, topOf(T('C-01')) + 0.5, 1e-9),
+      `[${label}] centre stem drops from the ring plane (${sr.ringY.toFixed(2)}) to the focal tree's overhead halo (${sr.haloY.toFixed(2)}) at the engine centre`);
+    // 3. Connector arcs: endpoints on the two overhead rings, every vertex clears every living crown apex it passes over.
+    const needAt = (x, z) => Math.max(-Infinity, ...its.filter((t) => living(t) && Math.hypot(t.xM - x, t.zM - z) <= t.radiusM).map((t) => topOf(t) + 0.5));
+    let linkWorst = Infinity, linkVerts = 0;
+    for (const name of ['mg-link-competitor', 'mg-link-marked', 'mg-link-approved']) {
+      const ln = b.rootGroup.children.find((o) => o.name === name);
+      if (!ln) continue;
+      const lp = ln.geometry.getAttribute('position');
+      for (let i = 0; i < lp.count; i++) {
+        const segStart = i % (2 * 24) === 0, segEnd = i % (2 * 24) === 2 * 24 - 1;
+        if (segStart || segEnd) continue; // arc endpoints sit on the rings themselves (checked via y0 / y1 below)
+        const need = needAt(lp.getX(i), -lp.getZ(i));
+        if (Number.isFinite(need)) linkWorst = Math.min(linkWorst, lp.getY(i) - need);
+        linkVerts += 1;
+      }
+    }
+    const lk = (id) => mgc.competitorLinks.find((l) => l.treeId === id);
+    ok(JSON.stringify(mgc.competitorLinks.map((l) => l.treeId + ':' + l.state)) === JSON.stringify(['C-02:draft', 'C-03:pending', 'C-04:approved', 'C-08:competitor']) &&
+      linkVerts > 0 && linkWorst >= -1e-4 && mgc.competitorLinks.every((l) => near(l.y0, topOf(T('C-01')) + 0.52, 1e-9) && l.y1 > topOf(T(l.treeId)) && l.minCrownClearanceM >= 0.5 - 1e-9) &&
+      lk('C-03').apexY >= topOf(T('C-11')) + 0.5,
+      `[${label}] competitor arcs (engine list only) run ring-to-ring above the canopy: min clearance over crowns beneath ${linkWorst.toFixed(3)} m beyond the 0.5 m margin; the arc to C-03 rises over the 25 m crown in between (apex ${lk('C-03').apexY.toFixed(2)})`);
+    // 4. Non-blocking picking: rays through an overhead ring cross it geometrically but never hit it; the tree is hit.
+    const pickable = new Set(b.pickableTreeMeshes);
+    const haloR = 1.2 * 2.4 * 1.02 * 0.9; // inside the halo band, beyond the C-01 crown edge -> over a neighbouring crown
+    const ang = Math.atan2(1, 3); // towards the overlapping C-02 crown
+    const ringPt = new Vector3(20 + haloR * Math.cos(ang), topOf(T('C-01')) + 0.5, g.sceneZFromWorldZ(20 + haloR * Math.sin(ang)));
+    const rays = [new Vector3(0, -1, 0), new Vector3(-Math.sin(0.7) * Math.sin(0.38), -Math.cos(0.7), -Math.sin(0.7) * Math.cos(0.38)).normalize()];
+    let blocked = 0, crossed = 0, treeFirst = 0;
+    for (const dir of rays) {
+      const rc = new Raycaster(ringPt.clone().addScaledVector(dir, -60), dir);
+      const hits = rc.intersectObject(b.rootGroup, true);
+      blocked += hits.filter((h) => b.overheadObjects.includes(h.object)).length;
+      const stockHits = [];
+      for (const o of b.overheadObjects) Object.getPrototypeOf(o).raycast.call(o, rc, stockHits);
+      if (stockHits.some((h) => h.object.name === 'crop-halo')) crossed += 1;
+      const firstPickable = hits.find((h) => pickable.has(h.object) || b.pickableGroundMeshes.includes(h.object));
+      if (firstPickable && pickable.has(firstPickable.object)) treeFirst += 1;
+    }
+    // A ray through the floating 10 m ring (dash centre) and one along the competitor arcs' path: crossed, never hit.
+    const ringA = (0.5 / 160) * Math.PI * 2;
+    const ringRay = new Raycaster(new Vector3(20 + 10 * Math.cos(ringA), sr.ringY + 40, g.sceneZFromWorldZ(20 + 10 * Math.sin(ringA))), new Vector3(0, -1, 0));
+    const ringStock = [];
+    for (const o of b.overheadObjects) Object.getPrototypeOf(o).raycast.call(o, ringRay, ringStock);
+    const ringBlocked = ringRay.intersectObject(b.rootGroup, true).filter((h) => b.overheadObjects.includes(h.object)).length;
+    const everyNoop = b.overheadObjects.every((o) => o.raycast !== Object.getPrototypeOf(o).raycast);
+    ok(b.overheadObjects.length >= 9 && b.overheadObjects.every((o) => !pickable.has(o) && !b.pickableGroundMeshes.includes(o)) && crossed === 2 && blocked === 0 && treeFirst === 2 &&
+      ringStock.some((h) => h.object.name === 'mg-spacing-ring') && ringBlocked === 0 && everyNoop,
+      `[${label}] raycast: ${b.overheadObjects.length} overhead objects outside the pick lists, each with a no-op raycast; vertical and 40 deg rays cross the Crop halo geometrically (${crossed}/2) yet intersect no overhead object (${blocked}) and reach a tree first (${treeFirst}/2); a ray through the 10 m ring crosses it and is not intercepted (${ringBlocked})`);
+    // 5. Overhead materials skip the depth test (readable over opaque crowns); ground marks keep it.
+    const mats = b.overheadObjects.map((o) => o.material);
+    ok(mats.every((m) => m.depthTest === false && m.depthWrite === false) && b.overheadObjects.every((o) => o.renderOrder >= 30 && o.renderOrder < 40) &&
+      ['markerSolid', 'markerDashed', 'markerDotted', 'brackets', 'cropHalo', 'soilRim', 'xMark'].every((k) => prim.materials[k].depthTest === true),
+      `[${label}] overhead materials depthTest off, render order 30..36 (below badges at 40); ground ring materials still depth-tested`);
+    b.dispose();
+  }
+
+  // Crown apex truth: the drawn crowns end exactly at groundY + heightM, so a 0.5 m clearance is a real gap.
+  const pine = g.buildStandScene(baseFrame([area('A', 0, ['scots-pine', 'downy-birch', 'common-alder'].map((sp, k) => tree('P-0' + k, 10 + 10 * k, 20, { speciesId: sp, heightM: 17, radiusM: 2.2, isCrop: true })))]), prim);
+  let crownTop = -Infinity;
+  for (const o of pine.rootGroup.children) {
+    if (!o.isInstancedMesh || !/^crown:/.test(o.name)) continue;
+    o.geometry.computeBoundingBox();
+    for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, tmpM); crownTop = Math.max(crownTop, o.geometry.boundingBox.max.clone().applyMatrix4(tmpM).y); }
+  }
+  ok(near(crownTop, 17, 1e-5) && pine.management.crop.length === 3 && pine.management.crop.every((c) => c.overheadY - crownTop >= 0.5 - 1e-5),
+    `procedural crown apex (pine, birch, alder fallback species) = groundY + heightM (${crownTop.toFixed(5)} m); Crop halo ${(pine.management.crop[0].overheadY - crownTop).toFixed(3)} m above it`);
+  pine.dispose();
+  let assetWorst = 0, assetModels = 0;
+  if (prim.assets && prim.assets.ready) {
+    for (const sp of g.ASSET_SPECIES) {
+      for (const v of g.ASSET_TREE_VARIANTS) {
+        for (const lod of [0, 1, 2]) {
+          const mdl = prim.assets.modelFor(sp, v, lod);
+          const tr = g.assetTreeTransforms(mdl.reference, 23, 0.35, 2.6, 9);
+          for (const p of mdl.primitives.filter((q) => q.node === 'Crown')) {
+            p.geometry.computeBoundingBox();
+            assetWorst = Math.max(assetWorst, tr.crownYOffset + p.geometry.boundingBox.max.y * tr.crownScale[1] - 23);
+          }
+          assetModels += 1;
+        }
+      }
+    }
+  }
+  ok(assetModels === 27 && assetWorst < 1e-4, `asset crowns (3 species x 3 variants x 3 LODs) never rise above H (worst ${assetWorst.toExponential(1)} m)`);
+
+  // Missing authoritative height is reported, never silently trusted.
+  const miss = g.buildStandScene(baseFrame([area('A', 0, [tree('M-01', 10, 10, { heightM: null }), tree('M-02', 20, 20)])]), prim);
+  ok(miss.management.canopy.missingHeight.length === 1 && miss.management.canopy.missingHeight[0].treeId === 'M-01', 'a living tree without heightM is listed in canopy.missingHeight');
+  miss.dispose();
+
+  // Ground-level items stay on the forest floor: Spot Clear orders, placement previews, a selected sapling's brackets,
+  // the expired-shelter X, the ruler.
+  const gnd = g.buildStandScene(baseFrame([{ ...eco, planted: eco.planted.map((p) => ({ ...p, isSelected: p.juvenileId === 'PJ2' })) }],
+    { plantDraft: { areaId: 'A', u: 15, v: 15 } }), prim);
+  const maxInstY = (name) => {
+    const o = gnd.rootGroup.children.find((x) => x.name === name);
+    if (!o) return null;
+    let y = -Infinity;
+    for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, tmpM); y = Math.max(y, tmpP.setFromMatrixPosition(tmpM).y); }
+    return y;
+  };
+  const rulerY = (() => { const o = gnd.rootGroup.children.find((x) => x.name === 'mg-ruler-ticks'); const p = o.geometry.getAttribute('position'); let y = -Infinity; for (let i = 0; i < p.count; i++) y = Math.max(y, p.getY(i)); return y; })();
+  ok(maxInstY('marker-dashed') < 0.2 && maxInstY('marker-solid') < 0.2 && maxInstY('mg-brackets') < 0.2 && maxInstY('mg-shelter-expired-x') < 0.2 && maxInstY('mg-spot-soil') < 0.2 &&
+    rulerY < 0.2 && gnd.management.brackets.kind === 'juvenile' && !gnd.overheadObjects.some((o) => ['marker-dashed', 'marker-solid', 'mg-brackets', 'mg-ruler-ticks'].includes(o.name)),
+    'ground-level items (Spot Clear rings, Plant preview, sapling brackets, expired-shelter X, soil disk, ruler) stay on the forest floor');
+  gnd.dispose();
+}
 
 prim.dispose();
 console.log(failed === 0 ? `MG-UNITS PASS: ${n} assertions` : `MG-UNITS FAIL: ${failed} of ${n} assertions failed`);

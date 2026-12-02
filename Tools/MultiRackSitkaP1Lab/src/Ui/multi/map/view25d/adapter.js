@@ -1039,6 +1039,42 @@ export function createView25dRenderer() {
           ndcY: v.y,
         };
       },
+      // Test hook: renders one frame and reads back the drawn RGBA at each client point (same task, so no preserved buffer
+      // is needed). Used to prove a canopy mark is actually visible over an opaque crown.
+      readCanvasPixels(points) {
+        if (!renderer || !canvasEl || !Array.isArray(points)) return null;
+        drawNow();
+        const gl = renderer.getContext();
+        const rect = canvasEl.getBoundingClientRect();
+        const sx = gl.drawingBufferWidth / Math.max(1, rect.width), sy = gl.drawingBufferHeight / Math.max(1, rect.height);
+        const px = new Uint8Array(4);
+        return points.map((p) => {
+          const x = Math.floor((p.clientX - rect.left) * sx), y = Math.floor(gl.drawingBufferHeight - (p.clientY - rect.top) * sy);
+          if (x < 0 || y < 0 || x >= gl.drawingBufferWidth || y >= gl.drawingBufferHeight) return null;
+          gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          return [px[0], px[1], px[2], px[3]];
+        });
+      },
+      // Test hook: the canopy-height marks under a client point. `hits` uses each object's own raycast (a no-op, so always
+      // 0); `geometricHits` raycasts the same objects with Three's stock routine, proving the ray really crosses a mark.
+      overheadRaycastAt(clientX, clientY) {
+        if (!camera || !canvasEl || !currentBuild) return null;
+        const objs = currentBuild.overheadObjects || [];
+        const rect = canvasEl.getBoundingClientRect();
+        ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(ndc, camera);
+        const hits = raycaster.intersectObjects(objs, false).length;
+        const geometric = [];
+        for (const o of objs) {
+          const stock = Object.getPrototypeOf(o).raycast;
+          const out = [];
+          if (typeof stock === 'function') stock.call(o, raycaster, out);
+          if (out.length > 0) geometric.push(o.name);
+        }
+        const pickable = new Set([...currentBuild.pickableTreeMeshes, ...currentBuild.pickableGroundMeshes]);
+        return { objects: objs.length, hits, geometricHits: geometric, inPickLists: objs.filter((o) => pickable.has(o)).length };
+      },
       hitTestClientPoint,
       focusArea,
       setCamera,

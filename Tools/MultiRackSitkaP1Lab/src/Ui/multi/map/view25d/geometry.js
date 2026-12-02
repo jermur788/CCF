@@ -1168,6 +1168,14 @@ export const CROP_SPACING_RING_M = 10;
 export const RULER_STEP_M = 5;
 // MG-06: presentation alpha of crowns while "Reduce crown opacity" is on (inspection aid, not a gameplay value).
 export const CROWN_INSPECT_OPACITY = 0.36;
+// Canopy-height marks (owner Option 1, CCF-2D-25D-CANOPY-20261202): every tree-level management mark floats this far above
+// its tree's authoritative crown apex, groundY + heightM (the drawn crowns, procedural and asset, end exactly there), so
+// opaque crowns never hide it. The 10 m Crop Tree spacing ring floats SPACING_RING_CLEARANCE_M above the highest living
+// apex whose stem is within 10 m of the focal tree. Presentation offsets only; no tree, sapling or simulation value changes.
+export const OVERHEAD_CLEARANCE_M = 0.5;
+export const SPACING_RING_CLEARANCE_M = 0.65;
+// Competitor connector arcs: polyline samples per link (the arc clears every living crown apex it passes over).
+const LINK_ARC_SAMPLES = 24;
 // MG-10: drawn size of a tree shelter tube (presentation; the engine supplies position and active/expired state only).
 const SHELTER_TUBE_RADIUS_M = 0.1;
 const SHELTER_TUBE_HEIGHT_M = 1.2;
@@ -1749,6 +1757,23 @@ export function createSharedPrimitives() {
     collar: new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide }),
   };
   for (const [name, m] of Object.entries(materials)) if (!m.name) m.name = name;
+  // Canopy-height variants of the tree-level marks: same look, but drawn without a depth test so an opaque crown (even a
+  // taller neighbour between the mark and the camera) never hides them. They float above the crowns and sit in the ordered
+  // transparent pass below the badges. Ground-level marks keep the depth-tested materials above.
+  const overhead = (m, name) => {
+    const c = m.clone();
+    c.depthTest = false;
+    c.depthWrite = false;
+    c.name = name;
+    return c;
+  };
+  materials.cropHaloTop = overhead(materials.cropHalo, 'mg-overhead-crop-halo');
+  materials.cropRingSoftTop = overhead(materials.cropRingSoft, 'mg-overhead-crop-ring-soft');
+  materials.cropRingSelectedTop = overhead(materials.cropRingSelected, 'mg-overhead-crop-ring-selected');
+  materials.markerSolidTop = overhead(materials.markerSolid, 'mg-overhead-marker-solid');
+  materials.markerDashedTop = overhead(materials.markerDashed, 'mg-overhead-marker-dashed');
+  materials.markerDottedTop = overhead(materials.markerDotted, 'mg-overhead-marker-dotted');
+  materials.bracketsTop = overhead(materials.brackets, 'mg-overhead-brackets');
 
   // MG-01 / MG-05 / MG-07 billboards and MG-08 undergrowth patterns (browser only; null in Node tests).
   const badgeAtlas = createBadgeAtlas();
@@ -2554,7 +2579,9 @@ function placeBillboards(layer, view) {
     const r = records[i];
     let chosen = null;
     let hidden = false;
-    if (onScreen[i] && testOcclusion && !r.fixed && pointOccluded(r.x, r.y, r.z, r.anchorKey, occluders, dir)) hidden = true;
+    // Canopy-height symbols (overhead) float above the crowns and are never hidden by them; ground symbols still are.
+    const occlusionApplies = testOcclusion && !r.fixed && !r.overhead;
+    if (onScreen[i] && occlusionApplies && pointOccluded(r.x, r.y, r.z, r.anchorKey, occluders, dir)) hidden = true;
     if (onScreen[i] && !hidden) {
       const fx = r.footprintM * view.pxPerM;
       const fy = fx * cosPolar;
@@ -2577,7 +2604,7 @@ function placeBillboards(layer, view) {
             if ((ax >= rc.l - 2 && ax <= rc.r + 2 && ay >= rc.t - 2 && ay <= rc.b + 2) || Math.hypot(cx - ax, cy - ay) < own) { ambiguous = true; break; }
           }
           if (ambiguous) continue;
-          if (testOcclusion) {
+          if (occlusionApplies) {
             const g = groundUnder(r, dx, dy);
             if (pointOccluded(g[0], g[1], g[2], r.anchorKey, occluders, dir)) continue;
           }
@@ -2601,6 +2628,7 @@ function placeBillboards(layer, view) {
       else if (hidden) { summary.occluded += 1; occludedCount += 1; } else summary.suppressed += 1;
     }
     summary.items.push({ tile: r.tile, areaId: r.areaId, treeId: r.treeId, shelterId: r.shelterId, kind: r.kind, visible: Boolean(chosen), onScreen: Boolean(onScreen[i]), occluded: hidden,
+      overhead: Boolean(r.overhead), anchorY: Number(r.y.toFixed(3)),
       anchorPx: [Number(sx[i].toFixed(1)), Number(sy[i].toFixed(1))],
       rect: chosen ? [Number(chosen.rc.l.toFixed(1)), Number(chosen.rc.t.toFixed(1)), Number(chosen.rc.r.toFixed(1)), Number(chosen.rc.b.toFixed(1))] : null });
   }
@@ -2915,9 +2943,17 @@ export function buildStandScene(frame, primitives) {
   const cropRingsSelected = [];
   const dottedRings = [];
   const brackets = [];
+  // Canopy-height (overhead) tree-level rings and brackets: horizontal, above the crown apex, never depth-tested or picked.
+  const solidRingsTop = [];
+  const dashedRingsTop = [];
+  const dottedRingsTop = [];
+  const bracketsTop = [];
+  // Every standing living tree's authoritative crown apex (groundY + heightM): the canopy the overhead marks must clear.
+  const livingTops = [];
   const billboards = [];
   const mg = {
-    crop: [], workRings: [], brackets: null, spacingRing: null, competitorLinks: [], ruler: null,
+    crop: [], workRings: [], brackets: null, spacingRing: null, competitorLinks: [], competitors: [], ruler: null,
+    canopy: { clearanceM: OVERHEAD_CLEARANCE_M, spacingRingClearanceM: SPACING_RING_CLEARANCE_M, missingHeight: [] },
     undergrowth: { bramble: 0, bracken: 0, cells: [] }, moisture: { customCells: 0, zones: 0 }, clearCells: [],
     spot: { patches: [], orders: [], draft: null, seedlingConflicts: [] }, shelters: [], recruits: 0, planted: 0,
   };
@@ -3147,6 +3183,9 @@ export function buildStandScene(frame, primitives) {
         occluders.push({ key: aid + '\u0000' + item.treeId, x: world.xM, z: sceneZ, r: crownRadiusM * 0.8,
           y0: groundY + crownBaseM, y1: groundY + crownBaseM + 0.8 * (heightM - crownBaseM) });
         maxTreeTopY = Math.max(maxTreeTopY, groundY + heightM);
+        livingTops.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, topY: groundY + heightM, crownRadiusM });
+        // The canopy marks need the authoritative height; the 14 m drawing fallback is reported, never silently trusted.
+        if (!(Number.isFinite(item.heightM) && item.heightM > 0)) mg.canopy.missingHeight.push({ areaId: aid, treeId: item.treeId });
 
         const sid = canonicalSpeciesId(item.speciesId);
         let summary = speciesSummary.get(sid);
@@ -3175,70 +3214,80 @@ export function buildStandScene(frame, primitives) {
         summary.variantsUsed.add(variant);
       }
 
-      // Management graphics on the ground (MG-01, MG-03, MG-04, MG-05). Every ring is projected vertically onto the rack's
-      // ground fit at the authoritative tree centre; radii scale from the authoritative crown radius only. Symbols are
-      // screen-facing billboards beside the projected footprint (no floating canopy labels, no trunk collars). Keys are
-      // rack + tree ID throughout, so equal tree IDs in different racks never share a mark.
+      // Tree-level management graphics at canopy height (MG-01, MG-03, MG-04, MG-05; owner Option 1). Each ring, bracket
+      // frame and symbol floats OVERHEAD_CLEARANCE_M above the tree's drawn top (pick.topY: groundY + heightM for a standing
+      // tree), horizontal and centred on the authoritative tree position; radii scale from the authoritative crown radius
+      // only, with a 1.05 m minimum for narrow or young crowns. Small vertical steps keep one tree's stacked marks in a fixed
+      // order. Keys are rack + tree ID throughout, so equal tree IDs in different racks never share a mark.
       const markerBaseR = Math.max(crownRadiusM * 1.02, 1.05);
-      const shear = areaShears.get(aid);
       const anchorKey = aid + '\u0000' + item.treeId;
       const isStandingLiving = item.status === 'Living' || item.status === 'PendingFell' || item.status === 'ApprovedFell';
+      const topY = pick.topY;
+      const overheadY = topY + OVERHEAD_CLEARANCE_M;
+      const yCropRing = overheadY + 0.02;
+      const yCompetitor = overheadY + 0.03;
+      const yFellRing = overheadY + 0.04;
+      const yPruneRing = overheadY + 0.05;
+      const yBrackets = overheadY + 0.06;
       const symbol = (tile, kind, priority) => billboards.push({ tile, kind, priority: isSelected ? priority + 30 : priority, areaId: aid,
-        treeId: item.treeId, anchorKey, x: world.xM, y: groundY + 0.15, z: sceneZ, footprintM: markerBaseR * 1.12 });
+        treeId: item.treeId, anchorKey, x: world.xM, y: overheadY + 0.08, z: sceneZ, footprintM: markerBaseR * 1.12, overhead: true });
+      const workRing = (list, y, r, colorHex, action, state) => {
+        list.push({ x: world.xM, y, z: sceneZ, r, colorHex, shear: null });
+        mg.workRings.push({ areaId: aid, treeId: item.treeId, action, state, topY, overheadY: y, radiusM: r });
+      };
 
       if (item.isCrop) {
-        // MG-01 retained Crop Tree: soft gold ground halo, gold ring at 0.46 (1.0 when selected) and a compact C.
-        cropHalos.push({ x: world.xM, y: groundY + 0.05, z: sceneZ, r: markerBaseR * 1.2, shear });
-        (isSelected ? cropRingsSelected : cropRingsSoft).push({ x: world.xM, y: groundY + 0.07, z: sceneZ, r: markerBaseR, shear });
+        // MG-01 retained Crop Tree: soft gold halo, gold ring at 0.46 (1.0 when selected) and a compact C, above the crown.
+        cropHalos.push({ x: world.xM, y: overheadY, z: sceneZ, r: markerBaseR * 1.2, shear: null });
+        (isSelected ? cropRingsSelected : cropRingsSoft).push({ x: world.xM, y: yCropRing, z: sceneZ, r: markerBaseR, shear: null });
         symbol('crop', 'crop', 50);
-        mg.crop.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, groundY, ringRadiusM: markerBaseR,
+        mg.crop.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, groundY, topY, overheadY, ringY: yCropRing, ringRadiusM: markerBaseR,
           haloRadiusM: markerBaseR * 1.2, ringOpacity: isSelected ? CROP_RING_SELECTED_OPACITY : CROP_RING_SOFT_OPACITY, selected: isSelected });
       }
       // MG-05 Work Plan state from the authoritative status / prune plan state only. Pending = dashed amber + clock,
       // approved = solid pale blue + check; the badge word names the action. Executed work has no such status, so its
       // badge disappears with the order (stump / retained tree are drawn from the authoritative state).
       if (item.status === 'PendingFell') {
-        dashedRings.push({ x: world.xM, y: groundY + 0.10, z: sceneZ, r: markerBaseR * 1.1, colorHex: MG_COLOURS.pendingAmber, shear });
+        workRing(dashedRingsTop, yFellRing, markerBaseR * 1.1, MG_COLOURS.pendingAmber, 'fell', 'pending');
         symbol('fell:pending', 'fell-pending', 70);
-        mg.workRings.push({ areaId: aid, treeId: item.treeId, action: 'fell', state: 'pending' });
       } else if (item.status === 'ApprovedFell') {
-        solidRings.push({ x: world.xM, y: groundY + 0.10, z: sceneZ, r: markerBaseR * 1.1, colorHex: MG_COLOURS.approvedBlue, shear });
+        workRing(solidRingsTop, yFellRing, markerBaseR * 1.1, MG_COLOURS.approvedBlue, 'fell', 'approved');
         symbol('fell:approved', 'fell-approved', 80);
-        mg.workRings.push({ areaId: aid, treeId: item.treeId, action: 'fell', state: 'approved' });
       } else if (isDraft && item.status === 'Living') {
         // Local Fell draft (not in the Work Plan yet): dashed ring + "+ Fell".
-        dashedRings.push({ x: world.xM, y: groundY + 0.11, z: sceneZ, r: markerBaseR * 1.16, colorHex: MG_COLOURS.draftOrange, shear });
+        workRing(dashedRingsTop, yFellRing + 0.005, markerBaseR * 1.16, MG_COLOURS.draftOrange, 'fell', 'draft');
         symbol('fell:draft', 'fell-draft', 60);
-        mg.workRings.push({ areaId: aid, treeId: item.treeId, action: 'fell', state: 'draft' });
       }
       if (item.prunePlanState === 'PendingPrune' && isStandingLiving) {
-        dashedRings.push({ x: world.xM, y: groundY + 0.115, z: sceneZ, r: markerBaseR * 1.24, colorHex: MG_COLOURS.pendingAmber, shear });
+        workRing(dashedRingsTop, yPruneRing, markerBaseR * 1.24, MG_COLOURS.pendingAmber, 'prune', 'pending');
         symbol('prune:pending', 'prune-pending', 68);
-        mg.workRings.push({ areaId: aid, treeId: item.treeId, action: 'prune', state: 'pending' });
       } else if (item.prunePlanState === 'ApprovedPrune' && isStandingLiving) {
-        solidRings.push({ x: world.xM, y: groundY + 0.115, z: sceneZ, r: markerBaseR * 1.24, colorHex: MG_COLOURS.approvedBlue, shear });
+        workRing(solidRingsTop, yPruneRing, markerBaseR * 1.24, MG_COLOURS.approvedBlue, 'prune', 'approved');
         symbol('prune:approved', 'prune-approved', 78);
-        mg.workRings.push({ areaId: aid, treeId: item.treeId, action: 'prune', state: 'approved' });
       }
       // MG-03 engine-listed competitor of the selected Crop Tree (same rack only).
       if (competitorIds && aid === activeAreaId && competitorIds.has(item.treeId) && isStandingLiving) {
         const state = item.status === 'ApprovedFell' ? 'approved' : item.status === 'PendingFell' ? 'pending' : isDraft ? 'draft' : 'competitor';
         if (state === 'competitor') {
-          dottedRings.push({ x: world.xM, y: groundY + 0.09, z: sceneZ, r: markerBaseR * 1.06, colorHex: MG_COLOURS.neutral, shear });
+          dottedRingsTop.push({ x: world.xM, y: yCompetitor, z: sceneZ, r: markerBaseR * 1.06, colorHex: MG_COLOURS.neutral, shear: null });
         }
-        competitorPoints.set(item.treeId, { x: world.xM, y: groundY, z: sceneZ, state });
+        // The connector ends on this competitor's overhead ring (its Fell ring once marked, else the dotted ring).
+        const endY = state === 'competitor' ? yCompetitor : yFellRing;
+        competitorPoints.set(item.treeId, { x: world.xM, zM: world.zM, y: endY, z: sceneZ, state, topY });
+        mg.competitors.push({ areaId: aid, treeId: item.treeId, state, topY, overheadY: endY, radiusM: state === 'competitor' ? markerBaseR * 1.06 : null });
       }
       if (competition && aid === activeAreaId && item.treeId === competition.targetTreeId) {
-        targetPoint = { x: world.xM, y: groundY, z: sceneZ };
+        targetPoint = { x: world.xM, zM: world.zM, y: yCropRing, z: sceneZ, topY };
       }
       if (isSelected) {
-        // MG-04 inspected tree: white ground corner brackets (a frame, not a ring, so it never reads as a work state).
-        brackets.push({ x: world.xM, y: groundY + 0.12, z: sceneZ, r: markerBaseR * 1.3, shear });
-        mg.brackets = { areaId: aid, treeId: item.treeId, kind: 'tree', xM: world.xM, zM: world.zM, halfSideM: markerBaseR * 1.3 };
+        // MG-04 inspected tree: white corner brackets framing the crown from above (a frame, not a ring, so it never reads as
+        // a work state).
+        bracketsTop.push({ x: world.xM, y: yBrackets, z: sceneZ, r: markerBaseR * 1.3, shear: null });
+        mg.brackets = { areaId: aid, treeId: item.treeId, kind: 'tree', xM: world.xM, zM: world.zM, halfSideM: markerBaseR * 1.3, topY, overheadY: yBrackets };
         // MG-02 faint true 10 m radius around the selected Crop Tree (or while a tutorial Crop Tree step asks for it), only
         // in Select Tree mode. Guidance only: nothing is measured or judged.
         if (frame.mapMode === 'tree' && isStandingLiving && (item.isCrop || frame.tutorialRingWhileSelecting)) {
-          spacingFocus = { areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, sampler };
+          spacingFocus = { areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, topY, haloY: overheadY };
         }
       }
     }
@@ -3525,22 +3574,32 @@ export function buildStandScene(frame, primitives) {
     }
   }
 
-  // MG-02 the faint true 10 m radius: a dashed ribbon whose every vertex is the horizontal 10 m circle point projected
-  // vertically onto the rack ground (so it is exact on slopes too), centred on the engine tree position.
+  // MG-02 the faint true 10 m radius, floated above the surrounding canopy (owner Option 1): a horizontal dashed ribbon at
+  // one height, maxLocalTopY + SPACING_RING_CLEARANCE_M, where maxLocalTopY is the highest authoritative crown apex
+  // (groundY + heightM) of the standing living trees whose stems lie within 10 m of the focal tree (the focal tree
+  // included). The ring's centre line is exactly 10 m from the engine tree position in the horizontal plane. A thin
+  // vertical stem drops from the ring centre to the focal tree's overhead halo so the anchor tree reads at any orbit angle.
   let spacingGeo = null;
+  const spacingStemPts = [];
   if (spacingFocus) {
+    let maxLocalTopY = -Infinity;
+    const localTrees = [];
+    for (const t of livingTops) {
+      if (Math.hypot(t.xM - spacingFocus.xM, t.zM - spacingFocus.zM) > CROP_SPACING_RING_M) continue;
+      localTrees.push(t.areaId + '\u0000' + t.treeId);
+      if (t.topY > maxLocalTopY) maxLocalTopY = t.topY;
+    }
+    if (!Number.isFinite(maxLocalTopY)) maxLocalTopY = spacingFocus.topY;
+    const ringY = maxLocalTopY + SPACING_RING_CLEARANCE_M;
     const segs = 160;
     const half = 0.07;
-    const sY = spacingFocus.sampler ? spacingFocus.sampler.sampleY : () => DEFAULT_ELEVATION_M;
     const pts = [];
     const samples = [];
+    const sceneZc = sceneZFromWorldZ(spacingFocus.zM);
     for (let s = 0; s < segs; s++) {
       if (s % 2 === 1) continue; // dash on, dash off (~0.4 m each)
       const a0 = (s / segs) * TWO_PI, a1 = ((s + 1) / segs) * TWO_PI;
-      const corner = (a, r) => {
-        const xM = spacingFocus.xM + Math.cos(a) * r, zM = spacingFocus.zM + Math.sin(a) * r;
-        return [xM, sY(xM, zM) + 0.06, sceneZFromWorldZ(zM)];
-      };
+      const corner = (a, r) => [spacingFocus.xM + Math.cos(a) * r, ringY, sceneZFromWorldZ(spacingFocus.zM + Math.sin(a) * r)];
       const i0 = corner(a0, CROP_SPACING_RING_M - half), o0 = corner(a0, CROP_SPACING_RING_M + half);
       const i1 = corner(a1, CROP_SPACING_RING_M - half), o1 = corner(a1, CROP_SPACING_RING_M + half);
       pts.push(...i0, ...o0, ...o1, ...i0, ...o1, ...i1);
@@ -3548,25 +3607,61 @@ export function buildStandScene(frame, primitives) {
     for (let k = 0; k < 8; k++) {
       const a = (k / 8) * TWO_PI;
       const xM = spacingFocus.xM + Math.cos(a) * CROP_SPACING_RING_M, zM = spacingFocus.zM + Math.sin(a) * CROP_SPACING_RING_M;
-      samples.push([Number(xM.toFixed(4)), Number((sY(xM, zM) + 0.06).toFixed(4)), Number(zM.toFixed(4))]);
+      samples.push([Number(xM.toFixed(4)), Number(ringY.toFixed(4)), Number(zM.toFixed(4))]);
     }
     spacingGeo = new BufferGeometry();
     spacingGeo.setAttribute('position', new Float32BufferAttribute(pts, 3));
     spacingGeo.computeBoundingSphere();
     dynamicGeometries.push(spacingGeo);
+    // Centre stem (ring plane -> focal halo) and a small centre cross on the ring plane.
+    const cross = 0.6;
+    spacingStemPts.push(spacingFocus.xM, ringY, sceneZc, spacingFocus.xM, spacingFocus.haloY, sceneZc,
+      spacingFocus.xM - cross, ringY, sceneZc, spacingFocus.xM + cross, ringY, sceneZc,
+      spacingFocus.xM, ringY, sceneZc - cross, spacingFocus.xM, ringY, sceneZc + cross);
     mg.spacingRing = { areaId: spacingFocus.areaId, treeId: spacingFocus.treeId, xM: spacingFocus.xM, zM: spacingFocus.zM,
-      radiusM: CROP_SPACING_RING_M, samples };
+      radiusM: CROP_SPACING_RING_M, ringY, maxLocalTopY, focalTopY: spacingFocus.topY, haloY: spacingFocus.haloY,
+      localTreeCount: localTrees.length, stem: [ringY, spacingFocus.haloY], samples };
   }
 
-  // MG-03 thin straight ground connections from the selected Crop Tree to each engine-listed competitor.
+  // MG-03 canopy-height connector arcs from the selected Crop Tree's overhead ring to each engine-listed competitor's
+  // overhead ring. Along the way the arc rises over every standing living crown it passes above (any tree whose crown
+  // radius covers the sample point must be cleared by OVERHEAD_CLEARANCE_M at its apex): presentation geometry only.
   const linkPts = { competitor: [], marked: [], approved: [] };
   if (targetPoint && competition) {
+    const needAt = (xM, zM) => {
+      let need = -Infinity;
+      for (const t of livingTops) {
+        if (Math.hypot(t.xM - xM, t.zM - zM) <= t.crownRadiusM && t.topY + OVERHEAD_CLEARANCE_M > need) need = t.topY + OVERHEAD_CLEARANCE_M;
+      }
+      return need;
+    };
     for (const entry of (competition.topFive || [])) {
       const c = competitorPoints.get(entry.treeId);
       if (!c) continue;
       const bucket = c.state === 'approved' ? 'approved' : c.state === 'competitor' ? 'competitor' : 'marked';
-      linkPts[bucket].push(targetPoint.x, targetPoint.y + 0.1, targetPoint.z, c.x, c.y + 0.1, c.z);
-      mg.competitorLinks.push({ areaId: activeAreaId, targetTreeId: competition.targetTreeId, treeId: entry.treeId, state: c.state });
+      const n = LINK_ARC_SAMPLES;
+      const ts = [], bases = [], needs = [];
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        ts.push(t);
+        bases.push(targetPoint.y + (c.y - targetPoint.y) * t);
+        needs.push(needAt(targetPoint.x + (c.x - targetPoint.x) * t, targetPoint.zM + (c.zM - targetPoint.zM) * t));
+      }
+      // One smooth lift h * sin(pi t) sized for the interior samples, plus a per-sample floor as a guarantee near the ends.
+      let lift = 0.6;
+      for (let i = 1; i < n; i++) {
+        if (needs[i] > bases[i]) lift = Math.max(lift, (needs[i] - bases[i]) / Math.max(0.25, Math.sin(Math.PI * ts[i])));
+      }
+      const ys = ts.map((t, i) => (i === 0 ? targetPoint.y : i === n ? c.y : Math.max(bases[i] + lift * Math.sin(Math.PI * t), needs[i])));
+      let minClearance = Infinity;
+      for (let i = 1; i < n; i++) if (Number.isFinite(needs[i])) minClearance = Math.min(minClearance, ys[i] - needs[i] + OVERHEAD_CLEARANCE_M);
+      for (let i = 0; i < n; i++) {
+        const xa = targetPoint.x + (c.x - targetPoint.x) * ts[i], za = targetPoint.z + (c.z - targetPoint.z) * ts[i];
+        const xb = targetPoint.x + (c.x - targetPoint.x) * ts[i + 1], zb = targetPoint.z + (c.z - targetPoint.z) * ts[i + 1];
+        linkPts[bucket].push(xa, ys[i], za, xb, ys[i + 1], zb);
+      }
+      mg.competitorLinks.push({ areaId: activeAreaId, targetTreeId: competition.targetTreeId, treeId: entry.treeId, state: c.state,
+        y0: targetPoint.y, y1: c.y, apexY: Math.max(...ys), minCrownClearanceM: Number.isFinite(minClearance) ? minClearance : null, samples: n + 1 });
     }
   }
 
@@ -3717,13 +3812,31 @@ export function buildStandScene(frame, primitives) {
   }), 'contact-shadow', null);
 
   // 4. Management graphics meshes (MG-01..MG-10). Ground layers are drawn in a fixed order above the floor (render order
-  // 1..9, all depth-tested, no depth writes), then shelters, then the billboard symbols (40).
+  // 1..9, all depth-tested, no depth writes), then shelters. The canopy-height layers (tree-level rings, brackets, the 10 m
+  // ring, its stem and the competitor arcs) follow at render order 30..36 without a depth test, then the billboard symbols
+  // (40). Every management object is excluded from raycasting, so a click through a mark still reaches the tree or ground
+  // beneath (picking itself only ever tests the tree and ground meshes).
+  const overheadObjects = [];
+  const noRaycast = () => {};
+  const markOverhead = (obj) => {
+    if (!obj) return obj;
+    obj.raycast = noRaycast;
+    obj.userData = { ...(obj.userData || {}), role: 'management-overhead' };
+    overheadObjects.push(obj);
+    const entry = meshCatalog[meshCatalog.length - 1];
+    if (entry && entry.name === obj.name) entry.role = 'management-overhead';
+    return obj;
+  };
   const groundMarker = (r, m) => composeGroundMarker(m, r.x, r.y, r.z, r.r, r.shear);
   const addGround = (geometry, material, records, name, renderOrder) => {
     const mesh = addMesh(makeInstanced(geometry, material, records, groundMarker), name, null);
-    if (mesh) mesh.renderOrder = renderOrder;
+    if (mesh) {
+      mesh.renderOrder = renderOrder;
+      mesh.raycast = noRaycast;
+    }
     return mesh;
   };
+  const addOverhead = (geometry, material, records, name, renderOrder) => markOverhead(addGround(geometry, material, records, name, renderOrder));
   const addDraped = (out, material, name, renderOrder) => {
     const mesh = drapedMesh(out, material, name, renderOrder, dynamicGeometries);
     if (mesh) addMesh(mesh, name, null);
@@ -3740,14 +3853,16 @@ export function buildStandScene(frame, primitives) {
     lines.name = name;
     lines.renderOrder = renderOrder;
     lines.frustumCulled = false;
+    lines.raycast = noRaycast;
     rootGroup.add(lines);
     meshCatalog.push({ name, count: pts.length / 6, material: material.name || null, role: 'management' });
     return lines;
   };
-  const lineMat = (hex, opacity, dashed, name) => {
+  const lineMat = (hex, opacity, dashed, name, overheadLayer) => {
     const m = dashed
       ? new LineDashedMaterial({ color: hex, transparent: true, opacity, depthWrite: false, dashSize: 0.45, gapSize: 0.3 })
       : new LineBasicMaterial({ color: hex, transparent: true, opacity, depthWrite: false });
+    if (overheadLayer) m.depthTest = false;
     m.name = name;
     return m;
   };
@@ -3759,26 +3874,34 @@ export function buildStandScene(frame, primitives) {
   addLines(clearApprovedPts, lineMat(MG_COLOURS.approvedBlue, 0.95, false, 'mg-clear-approved'), 'mg-clear-cell-approved', 3, false);
   addGround(primitives.geometries.unitSoilDisk, primitives.materials.soilDisk, soilDisks, 'mg-spot-soil', 4);
   addGround(primitives.geometries.unitThinRing, primitives.materials.soilRim, soilRims, 'mg-spot-rim', 5);
-  addGround(primitives.geometries.unitHalo, primitives.materials.cropHalo, cropHalos, 'crop-halo', 6);
-  if (spacingGeo) {
-    const spacingMat = new MeshBasicMaterial({ color: MG_COLOURS.cropGold, transparent: true, opacity: 0.55, depthWrite: false, side: DoubleSide });
-    spacingMat.name = 'mg-spacing-ring';
-    dynamicMaterials.push(spacingMat);
-    const ring = new Mesh(spacingGeo, spacingMat);
-    ring.renderOrder = 6;
-    addMesh(ring, 'mg-spacing-ring', null);
-  }
-  addGround(primitives.geometries.unitThinRing, primitives.materials.cropRingSoft, cropRingsSoft, 'mg-crop-ring-soft', 7);
-  addGround(primitives.geometries.unitThinRing, primitives.materials.cropRingSelected, cropRingsSelected, 'mg-crop-ring-selected', 7);
+  // Ground rings that stay on the forest floor: Spot Clear orders and the Plant / Spot Clear placement previews.
   addGround(primitives.geometries.unitRing, primitives.materials.markerSolid, solidRings, 'marker-solid', 7);
   addGround(primitives.geometries.unitDashedRing, primitives.materials.markerDashed, dashedRings, 'marker-dashed', 7);
   addGround(primitives.geometries.unitDottedRing, primitives.materials.markerDotted, dottedRings, 'mg-marker-dotted', 7);
-  addLines(linkPts.competitor, lineMat(MG_COLOURS.neutral, 0.85, false, 'mg-link-competitor'), 'mg-link-competitor', 8, false);
-  addLines(linkPts.marked, lineMat(MG_COLOURS.pendingAmber, 0.95, true, 'mg-link-marked'), 'mg-link-marked', 8, true);
-  addLines(linkPts.approved, lineMat(MG_COLOURS.approvedBlue, 0.95, false, 'mg-link-approved'), 'mg-link-approved', 8, false);
   addLines(rulerPts, lineMat(0xe3ebf1, 0.8, false, 'mg-ruler'), 'mg-ruler-ticks', 8, false);
-  addGround(primitives.geometries.unitBrackets, primitives.materials.brackets, brackets, 'mg-brackets', 9);
+  addGround(primitives.geometries.unitBrackets, primitives.materials.brackets, brackets, 'mg-brackets', 9); // selected sapling
   addGround(primitives.geometries.unitX, primitives.materials.xMark, xMarks, 'mg-shelter-expired-x', 9);
+
+  // Canopy-height layers.
+  if (spacingGeo) {
+    const spacingMat = new MeshBasicMaterial({ color: MG_COLOURS.cropGold, transparent: true, opacity: 0.62, depthWrite: false, depthTest: false, side: DoubleSide });
+    spacingMat.name = 'mg-spacing-ring';
+    dynamicMaterials.push(spacingMat);
+    const ring = new Mesh(spacingGeo, spacingMat);
+    ring.renderOrder = 30;
+    markOverhead(addMesh(ring, 'mg-spacing-ring', null));
+    markOverhead(addLines(spacingStemPts, lineMat(MG_COLOURS.cropGold, 0.8, false, 'mg-spacing-stem', true), 'mg-spacing-stem', 30, false));
+  }
+  addOverhead(primitives.geometries.unitHalo, primitives.materials.cropHaloTop, cropHalos, 'crop-halo', 31);
+  addOverhead(primitives.geometries.unitThinRing, primitives.materials.cropRingSoftTop, cropRingsSoft, 'mg-crop-ring-soft', 32);
+  addOverhead(primitives.geometries.unitThinRing, primitives.materials.cropRingSelectedTop, cropRingsSelected, 'mg-crop-ring-selected', 32);
+  addOverhead(primitives.geometries.unitDottedRing, primitives.materials.markerDottedTop, dottedRingsTop, 'mg-overhead-marker-dotted', 33);
+  addOverhead(primitives.geometries.unitRing, primitives.materials.markerSolidTop, solidRingsTop, 'mg-overhead-marker-solid', 34);
+  addOverhead(primitives.geometries.unitDashedRing, primitives.materials.markerDashedTop, dashedRingsTop, 'mg-overhead-marker-dashed', 34);
+  markOverhead(addLines(linkPts.competitor, lineMat(MG_COLOURS.neutral, 0.9, false, 'mg-link-competitor', true), 'mg-link-competitor', 35, false));
+  markOverhead(addLines(linkPts.marked, lineMat(MG_COLOURS.pendingAmber, 0.95, true, 'mg-link-marked', true), 'mg-link-marked', 35, true));
+  markOverhead(addLines(linkPts.approved, lineMat(MG_COLOURS.approvedBlue, 0.95, false, 'mg-link-approved', true), 'mg-link-approved', 35, false));
+  addOverhead(primitives.geometries.unitBrackets, primitives.materials.bracketsTop, bracketsTop, 'mg-overhead-brackets', 36);
 
   const uprightTilted = (r, m) => {
     pos.set(r.x, r.y, r.z);
@@ -3822,13 +3945,15 @@ export function buildStandScene(frame, primitives) {
     assetSnags: assetSnags.length,
     assetLogs: assetLogs.length,
     saplings: saplings.length,
-    solidRings: solidRings.length,
-    dashedRings: dashedRings.length,
+    solidRings: solidRings.length + solidRingsTop.length,
+    dashedRings: dashedRings.length + dashedRingsTop.length,
     collars: collars.length,
     cropHalos: cropHalos.length,
     cropRings: cropRingsSoft.length + cropRingsSelected.length,
-    dottedRings: dottedRings.length,
-    brackets: brackets.length,
+    dottedRings: dottedRings.length + dottedRingsTop.length,
+    brackets: brackets.length + bracketsTop.length,
+    // Canopy-height management objects (meshes / line sets), all non-pickable.
+    overheadObjects: overheadObjects.length,
     billboards: billboardLayer ? billboardLayer.count : 0,
     shelters: shelterTubes.length + brokenTubes.length,
     spotPatches: soilDisks.length,
@@ -3882,6 +4007,8 @@ export function buildStandScene(frame, primitives) {
     assetLayer,
     // MG diagnostics (read-only copies of what was drawn and from which authoritative record).
     management: mg,
+    // Canopy-height management objects (read-only; their raycast is a no-op so they never intercept picking).
+    overheadObjects: Object.freeze(overheadObjects.slice()),
     // MG-01/05/07 symbol placement for the current camera (CPU pass; writes per-instance pixel offsets only).
     placeOverlay(view) {
       return billboardLayer ? billboardLayer.place(view) : null;
