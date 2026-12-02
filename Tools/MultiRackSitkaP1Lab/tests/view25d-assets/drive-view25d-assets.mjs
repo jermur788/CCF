@@ -516,7 +516,9 @@ async function run(cdp, audit) {
   await waitFor(cdp, "document.querySelectorAll('#competition-content [data-draft]').length > 0", 'competitor checkboxes');
   const compIds = await evaluate(cdp, "[...document.querySelectorAll('#competition-content [data-draft]')].slice(0, 5).map((e) => e.getAttribute('data-draft'))");
   const markers = async () => evaluate(cdp, `(async () => { const d = ${DIAG}; return { solid: d.counts.solidRings, dashed: d.counts.dashedRings, collars: d.counts.collars, halos: d.counts.cropHalos,
-    stumps: d.counts.stumps, assetStumps: d.counts.assetStumps, living: d.counts.living, assetTrees: d.counts.assetTrees, path: d.renderPath }; })()`);
+    stumps: d.counts.stumps, assetStumps: d.counts.assetStumps, living: d.counts.living, assetTrees: d.counts.assetTrees, path: d.renderPath,
+    assetSnags: d.counts.assetSnags, assetLogs: d.counts.assetLogs, deadwoodBranches: d.counts.deadwoodBranches, webglErrors: d.webglErrors,
+    liveMeshes: d.meshes.filter((m) => m.count > 0).map((m) => m.name) }; })()`);
   const mCrop = await markers();
   for (const cid of compIds) await clickEl(cdp, `#competition-content [data-draft="${cid}"]`);
   await waitFor(cdp, "!document.getElementById('add-form').hidden", 'Add to Fell plan button');
@@ -541,6 +543,12 @@ async function run(cdp, audit) {
   check(mCrop.halos >= 1 && mPending.dashed >= compIds.length && mApproved.dashed === 0 && mApproved.solid >= mPending.solid + compIds.length &&
     mExec.assetStumps >= mCrop.assetStumps + compIds.length && mExec.living === mCrop.living - compIds.length && mExec.assetTrees === mExec.living && mExec.path === 'asset',
     `V12 Crop Tree halo, pending amber dashed (${mPending.dashed}), approved pale-blue solid (${mApproved.solid}), Execute -> ${compIds.length} competitors become asset stumps (${mCrop.assetStumps} -> ${mExec.assetStumps}), living ${mCrop.living} -> ${mExec.living}`);
+  // Asset-derived equivalent of legacy E07 (whose procedural-stub sub-condition deadwoodBranches >= 1 cannot hold once the
+  // headline snags/logs are assets with modelled branches; see test-asset-geometry.mjs section 7b).
+  const live = (prefix) => mExec.liveMeshes.filter((n) => n.startsWith(prefix));
+  check(mExec.halos >= 1 && mExec.assetSnags >= 1 && mExec.assetLogs >= 1 && mExec.assetStumps >= compIds.length && mExec.deadwoodBranches === 0 &&
+    mExec.webglErrors === 0 && live('stump-fresh:').length > 0 && live('snag:').length > 0 && live('fallen-log:').length > 0,
+    `V12b after Execute (E07 equivalent): crop halos ${mExec.halos}, asset stumps ${mExec.assetStumps} (>= ${compIds.length}), asset snags ${mExec.assetSnags}, asset logs ${mExec.assetLogs}, procedural branch stubs ${mExec.deadwoodBranches} (asset deadwood models its own branches), webglErrors ${mExec.webglErrors}, live meshes ${JSON.stringify([...live('stump-fresh:'), ...live('snag:'), ...live('fallen-log:')])}`);
 
   if (saveShots) {
     await evaluate(cdp, "(() => { document.querySelectorAll('[data-alert-action=\"dismiss\"]').forEach((b) => b.click()); if (document.activeElement) document.activeElement.blur(); })()");
@@ -558,9 +566,10 @@ async function run(cdp, audit) {
       const near = (list, maxD) => list.map((p) => ({ ...p, dist: Math.hypot(p.xM - crop.xm, p.zM - crop.zm) })).filter((p) => p.dist <= maxD).sort((a, b) => a.dist - b.dist)[0] || null;
       const targetLogId = ${JSON.stringify(cropPick.targetLog ? cropPick.targetLog.id : null)};
       const log = (dw.logs || []).find((l) => targetLogId !== null && l.id === targetLogId) || near(dw.logs || [], 14);
-      const snag = near(dw.snags || [], 12);
-      const snagRec = snag ? st.state.view.areas.flatMap((a) => a.trees || []).find((t) => t.treeId === snag.id) : null;
-      const snagH = snagRec && snagRec.heightM > 0 ? snagRec.heightM : 6;
+      // Up to three nearby snags are tried as the snag subject; the framing keeps the one that is actually visible.
+      const snagCands = (dw.snags || []).map((p) => ({ ...p, dist: Math.hypot(p.xM - crop.xm, p.zM - crop.zm) })).filter((p) => p.dist <= 14).sort((a, b) => a.dist - b.dist).slice(0, 3);
+      let snag = null, snagH = 6;
+      const setSnag = (s) => { snag = s; const rec = s ? st.state.view.areas.flatMap((a) => a.trees || []).find((t) => t.treeId === s.id) : null; snagH = rec && rec.heightM > 0 ? rec.heightM : 6; };
       const stumpIds = new Set(${JSON.stringify(compIds)});
       const stumps = (dw.stumps || []).filter((s) => stumpIds.has(s.id));
       const logPts = log ? [-0.38, -0.19, 0, 0.19, 0.38].map((f) => ({ x: log.xM + Math.cos(log.yawRad) * f * log.lengthM, z: log.zM + Math.sin(log.yawRad) * f * log.lengthM, y: log.elevationM + log.radiusM * 1.8 })) : [];
@@ -574,21 +583,28 @@ async function run(cdp, audit) {
           stumps: stumps.filter((s) => visibleAt(s.xM, s.elevationM + 0.35, s.zM, s.id)).length,
           groundRing: [0, 1, 2, 3, 4, 5].filter((k) => visibleAt(crop.xm + Math.cos(k * Math.PI / 3) * ringR, ground + 0.1, crop.zm + Math.sin(k * Math.PI / 3) * ringR, crop.treeId)).length,
           canopyHaloInFrame: Boolean(onCanvas(top) && top.ndcY < 0.92),
-          snagPoints: snag ? [0.3, 0.5, 0.7].filter((f) => visibleAt(snag.xM, snag.elevationM + snagH * f, snag.zM, snag.id)).length : 0,
+          snagPoints: snag ? [0.12, 0.25, 0.4, 0.55].filter((f) => visibleAt(snag.xM, snag.elevationM + snagH * f, snag.zM, snag.id)).length : 0,
         };
-        r.score = r.logPoints * 3 + r.stumps * 2 + r.groundRing + (r.canopyHaloInFrame ? 5 : 0) + r.snagPoints * 2;
+        r.score = r.logPoints * 3 + r.stumps * 2 + r.groundRing + (r.canopyHaloInFrame ? 5 : 0) + r.snagPoints * 2 - (snag && r.snagPoints === 0 ? 8 : 0);
         return r;
       };
-      const pts = [{ xM: crop.xm, zM: crop.zm }, ...stumps]; if (log) pts.push(log); if (snag) pts.push(snag);
-      const tx = pts.reduce((a, q) => a + q.xM, 0) / pts.length, tz = pts.reduce((a, q) => a + q.zM, 0) / pts.length, ty = ground + crop.heightM * 0.3;
+      const ty = ground + crop.heightM * 0.3;
+      const centroid = () => { const pts = [{ xM: crop.xm, zM: crop.zm }, ...stumps]; if (log) pts.push(log); if (snag) pts.push(snag);
+        return [pts.reduce((a, q) => a + q.xM, 0) / pts.length, pts.reduce((a, q) => a + q.zM, 0) / pts.length]; };
       let best = null;
-      for (const polarDeg of [40, 36, 44, 32, 28, 22, 16]) for (let azimuthDeg = 22; azimuthDeg < 382; azimuthDeg += 30) {
-        d.frameWorldPoint(tx, ty, tz, { zoom: 3.2, polarDeg, azimuthDeg, render: false });
-        const r = evalFrame();
-        const outsideBand = Math.max(0, 35 - polarDeg, polarDeg - 45);
-        const pref = r.score - outsideBand * 0.4 - Math.abs(polarDeg - 40) * 0.01 - Math.min(Math.abs(azimuthDeg - 22), 360 - Math.abs(azimuthDeg - 22)) * 0.001;
-        if (!best || pref > best.pref) best = { polarDeg, azimuthDeg, zoom: 3.2, pref, eval: r };
+      for (const cand of (snagCands.length ? snagCands : [null])) {
+        setSnag(cand);
+        const [cx, cz] = centroid();
+        for (const polarDeg of [40, 36, 44, 32, 28, 22, 16]) for (let azimuthDeg = 22; azimuthDeg < 382; azimuthDeg += 30) {
+          d.frameWorldPoint(cx, ty, cz, { zoom: 3.2, polarDeg, azimuthDeg, render: false });
+          const r = evalFrame();
+          const outsideBand = Math.max(0, 35 - polarDeg, polarDeg - 45);
+          const pref = r.score - outsideBand * 0.4 - Math.abs(polarDeg - 40) * 0.01 - Math.min(Math.abs(azimuthDeg - 22), 360 - Math.abs(azimuthDeg - 22)) * 0.001;
+          if (!best || pref > best.pref) best = { polarDeg, azimuthDeg, zoom: 3.2, pref, eval: r, snag: cand, cx, cz };
+        }
       }
+      setSnag(best.snag);
+      const tx = best.cx, tz = best.cz;
       const base = best.eval;
       const keeps = (r) => r.logPoints >= Math.min(3, base.logPoints) && r.stumps >= Math.min(2, base.stumps) && r.groundRing >= Math.min(2, base.groundRing) && r.snagPoints >= Math.min(1, base.snagPoints) && r.canopyHaloInFrame === base.canopyHaloInFrame;
       const keyPts = [...logPts, ...stumps.map((s) => ({ x: s.xM, y: s.elevationM + 0.4, z: s.zM })),
@@ -616,6 +632,7 @@ async function run(cdp, audit) {
     await frameWorldPoint(cdp, shot.target.xM, shot.target.y, shot.target.zM, { zoom: shot.zoom, polarDeg: shot.polarDeg, azimuthDeg: shot.azimuthDeg });
     telemetry.screenshots.deadwood = { ...(await saveScreenshot(cdp, 'stumps-deadwood-and-crop-ring-1920x1080.png')), framing: shot, lod: await lodSnapshot(cdp) };
     log(`SHOTINFO deadwood ${JSON.stringify({ sha256: telemetry.screenshots.deadwood.sha256, framing: shot, lod: telemetry.screenshots.deadwood.lod.lod.lodCounts })}`);
+    log(`INFO ${vpTag} deadwood capture visibility: snagPoints=${shot.visibility.snagPoints}/4 (snag ${shot.snagId}), logPoints=${shot.visibility.logPoints}/5, stumps=${shot.visibility.stumps}, groundRing=${shot.visibility.groundRing}/6, canopyHalo=${shot.visibility.canopyHaloInFrame}`);
     const shots = Object.values(telemetry.screenshots);
     check(shots.length === 4 && shots.every((s) => s.width === 1920 && s.height === 1080 && s.size > 100000),
       `V13 four genuine 1920x1080 browser screenshots captured (${shots.map((s) => s.path.split('/').pop() + ' ' + s.sha256.slice(0, 12)).join('; ')})`);

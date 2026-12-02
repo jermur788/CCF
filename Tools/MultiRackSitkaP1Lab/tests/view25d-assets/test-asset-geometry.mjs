@@ -329,6 +329,33 @@ const again = buildStandScene(frame, primitives);
 const sig = (b) => b.assetLayer.records.map((r) => r.treeId + ':' + r.variant + ':' + Array.from(r.trunkMatrix).concat(Array.from(r.crownMatrix)).reduce((a, x) => a + x, 0).toFixed(6)).join('|');
 ok(sig(built) === sig(again), 'rebuilding the same frame gives identical asset variants and instance transforms');
 
+// ---- 7b. Asset-derived equivalent of legacy E07 `deadwoodBranches >= 1` ----
+// The headline snag / fallen-log assets carry their own lateral branch geometry (so no procedural stubs are added and
+// the procedural stub count is 0 for them), while fallback-species snags still emit procedural branch stubs.
+const lateral = [];
+for (const sp of ASSET_SPECIES) {
+  const snag = primitives.assets.deadwoodFor(sp, 'snag');
+  const sp0 = snag.primitives.find((p) => p.role === 'bark').geometry.getAttribute('position');
+  let snagR = 0;
+  for (let i = 0; i < sp0.count; i++) snagR = Math.max(snagR, Math.hypot(sp0.getX(i), sp0.getZ(i)));
+  const log = primitives.assets.deadwoodFor(sp, 'fallen-log');
+  const lp = log.primitives.find((p) => p.role === 'bark').geometry.getAttribute('position');
+  let logR = 0;
+  for (let i = 0; i < lp.count; i++) logR = Math.max(logR, Math.hypot(lp.getY(i), lp.getZ(i)));
+  lateral.push({ sp, snagR, snagStemR: snag.reference.dbhM / 2, logR, buttR: log.reference.buttRadiusM });
+}
+ok(lateral.every((l) => l.snagR > 3 * l.snagStemR && l.logR > 2 * l.buttR),
+  `headline snag / fallen-log assets model their own branches beyond the stem (${lateral.map((l) => `${l.sp}: snag ${l.snagR.toFixed(2)} m vs stem r ${l.snagStemR.toFixed(2)}, log ${l.logR.toFixed(2)} m vs butt r ${l.buttR.toFixed(2)}`).join('; ')})`);
+ok(built.counts.assetSnags === 1 && built.counts.deadwoodBranches === 0,
+  `asset snags add no procedural branch stubs (assetSnags=${built.counts.assetSnags}, deadwoodBranches=${built.counts.deadwoodBranches})`);
+const fbSnagArea = { ...area, areaId: 'MA-C', deadwoodLogs: [], items: [
+  { treeId: 'MA-C-0001', u: 10, v: 10, xM: 10, zM: 10, dbhCm: 26, heightM: 18, radiusM: 2, status: 'NaturalDead', standsAsSnag: true, decayStageIndex: 1, speciesId: 'scots-pine', isCrop: false },
+] };
+const fbSnagBuilt = buildStandScene({ areaId: 'MA-C', visibleAreas: [fbSnagArea], selection: null, draftIds: [] }, primitives);
+ok(fbSnagBuilt.counts.snags === 1 && fbSnagBuilt.counts.assetSnags === 0 && fbSnagBuilt.counts.deadwoodBranches >= 1,
+  `fallback-species (Scots pine) snag stays procedural and still emits procedural branch stubs (deadwoodBranches=${fbSnagBuilt.counts.deadwoodBranches})`);
+fbSnagBuilt.dispose();
+
 // ---- 8. Disposal ----
 let instanceDisposals = 0;
 built.rootGroup.traverse((o) => { if (o.isInstancedMesh) o.addEventListener('dispose', () => { instanceDisposals += 1; }); });
