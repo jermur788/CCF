@@ -1,6 +1,6 @@
 # CCF 2D UI redesign — Lane E visual review
 
-**Status:** standalone design mockup only; owner visual acceptance pending. Not production implementation or approved mechanics.
+**Status:** standalone design mockup; owner visual design accepted 2026-12-02. Not production implementation or approved mechanics.
 
 Open `index.html` in a desktop browser. It contains all styling, vector graphics and interactions; no server, libraries, network access or other files are needed. Compare at 1920 × 1080 and 1280 × 720 (browser zoom 100%).
 
@@ -17,4 +17,18 @@ All figures are authored examples; the mockup uses illustrative arithmetic (0.40
 - Chromium/Playwright offline `set_content` of exact HTML: both viewport sizes passed the 14-row layout, destination edit, removal, disabled execute before approval, approval lock, return-to-draft, execute receipt, reset, all 16 individual-year views, overview return, five galleries, all three zooms and visible bounds of key panels. Zero console errors, page errors or external requests. Representative 1280×720 screenshots visually inspected. Direct `file://` navigation was blocked by the hosted browser administrator policy; local file opening on the owner's machine remains to be confirmed. No claim of production runtime, Unity, integrated feature or owner acceptance.
 - Intended diff fence: `Docs/Mockups/2d-ui-redesign-20261202/index.html` and `README.md` only; no source, tests, assets, saves, integration or main writes. Remote comparison should be verified before reporting publication complete.
 
-**Owner review:** sign off each layout and choose the preferred icon option (or request revisions). This mockup alone does not authorise production edits.
+## Owner visual decision — 2026-12-02, 09:46 UTC
+
+**Status: OWNER ACCEPTED — VISUAL DESIGN ONLY. Production implementation expressly NOT AUTHORISED.**
+
+Reviewed candidate: [`3d009e2b60b687acdb1605529bbfa92f22734625`](https://github.com/jermur788/CCF/blob/3d009e2b60b687acdb1605529bbfa92f22734625/Docs/Mockups/2d-ui-redesign-20261202/index.html) (unchanged HTML blob `93d6f7aee23a5a2e4e9514aae76c2d137bd0e769`).
+
+| Design | Owner decision |
+|---|---|
+| Spacious Work Plan | APPROVED — spacious overlay, grouped rack tables, compact summary and separate Approve Plan → Execute Plan gate. |
+| Graphical History and Then vs. Now | APPROVED — whole-scenario charts, selectable annual breakdown and visual crop-tree comparison. |
+| Dead-tree and felled-tree map icons | SELECTED OPTION E — hybrid natural bark-and-lichen miniature snag and subtle weathered log/cut-stump treatment. Options A–D remain comparison concepts, not selected designs. |
+
+Additional feedback: None. Owner instruction: “Record design decisions only; do not begin production implementation.”
+
+Acceptance is limited to the visual direction demonstrated in this candidate. Illustrative values, example calculations, icon dimensions and mock state transitions are not approved production mechanics or calibration. Any later implementation requires separate owner authorisation, approved substantial-UX specification and scoped lane grant. No source, tests, HTML, integration or main changes; no implementation dispatch or merge. This is the durable Lane E decision record within the previously authorised file fence; canonical Decision Log promotion is not part of this write.
