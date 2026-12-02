@@ -10,14 +10,52 @@ No merge was performed. No PR, review branch or other ref was created. Independe
 | Worktree | `/home/jer/Development/CCF-HP-Worktrees/CCF-Multi-2D-UIRedesign-20261202` |
 | Branch | `feat/multi-2d-ui-redesign-20261202-v1` (only ref pushed) |
 | Base | `19a35db0d4acf830c0ec58fff3fb0bd59aa8a901` (`origin/integration/2d-sim`) |
-| Commits | `27e07940` lane admission · `f4a692cc` spec quartet · `ac028d76` implementation + targeted tests · this handoff commit (its SHA is reported to the coordinator; a file cannot contain its own commit SHA) |
-| Verified source commit | `ac028d76` (the handoff commit adds only this file and the executable bit of `run-ui-redesign.sh`) |
+| Commits | `27e07940` lane admission · `f4a692cc` spec quartet · `ac028d76` implementation + targeted tests · `00a34c33` first handoff (reviewed: NEEDS CHANGES) · `526a7196` Repair 1 (findings F-001..F-006) · the Repair 1 handoff commit (its SHA is reported to the coordinator; a file cannot contain its own commit SHA) |
+| Verified source commit | `526a7196` after Repair 1 (see the Repair 1 section; the original sections below describe `ac028d76`) |
 | Specification | `specs/multi-2d-ui-redesign-v1/` (spec, plan, tasks, checklists/requirements) |
 | Approval recorded | "Owner-approved via orchestration dispatch 2026-12-02; approval covers R1–R15 as dispatched. Not a signature." |
 
 Approval note: packet §4 says the builder must not mark the quartet APPROVED on the owner's behalf. The dispatch prompt recorded an
 explicit owner approval and authorised the APPROVED marking on that basis. The spec says so in its header. It is not an owner signature,
 and owner acceptance of this implementation is still pending.
+
+## Repair 1 — review findings (independent review of `00a34c33`, Gemini 4 Neon, NEEDS CHANGES)
+
+Status after Repair 1: IMPLEMENTED · VERIFIED FOR FEATURE SCOPE (builder-run checks only) · **NOT INTEGRATED · OWNER ACCEPTANCE
+PENDING**. No merge, PR or review-branch edit. The review branch was only read. Repair commit `526a7196`. The changed-file set is still
+the same 20 files against `19a35db0` (this handoff included); no protected or read-only path; spec requirements unchanged.
+
+| Finding | What changed | Where (at `526a7196`) | New assertion | Re-run result |
+|---|---|---|---|---|
+| F-001 MAJOR — 1280×720 rack tables overflowed their cards by 33 px | Shorter headers: "DBH cm", and the Remove column header is a screen-reader-only "Remove" (visible header empty). Each Remove button keeps its full accessible name "Remove from Work Plan: R1-113" (`aria-label`, unchanged). Overlay width unchanged (82 %). | `src/Ui/multi/panels/work-plan.js:121-125` | Gate **F001**: for every rack card, card `scrollWidth ≤ clientWidth`, table `scrollWidth ≤` card `clientWidth`, every header cell and every `[data-remove]` fully inside the card rect, all 7 Remove labels match the full name (`drive-ui-redesign.mjs:154-168`). | PASS at both viewports: 1280×720 cards 484/484 (scroll/client), 1920×1080 746/746. |
+| F-002 MAJOR — no initial focus on tab click; Tab escaped the aria-modal overlay (to `#advance`, …) | Opening the overlay from any control focuses `#plan-heading`. While open, every Tab/Shift+Tab is handled explicitly: focus cycles (and wraps) through the visible focusable controls of `#pane-plan`, plus the floating tutorial card when a lesson runs and an open explanation popover. Nothing behind the backdrop is reachable. Escape precedence and "never mutate" unchanged; focus returns to the opener on close. Tutorial highlighting on the real `#approve`/`#execute` is untouched. | `work-plan.js:963-1023` (`planFocusables`, `trapPlanFocus`, `focusPlanHeading`, `showPane`); `main.js:1546-1547` | Gate **F002**: tab click → focus `#plan-heading` inside the overlay; 70 Tab + 25 Shift+Tab never leave it; reaches Close and Approve; Escape closes, plan snapshot unchanged, focus back on the tab (`:246-272`). Gate **F002-tut**: with lesson 1 running, 60 Tabs stay in overlay + card, the card is reached, Approve keeps the gold highlight (`:604-614`). | PASS at both viewports. |
+| F-003 MAJOR — R8-d never raced; CONSOLE filtered 409s | Harness only (production guard unchanged). R8-d: on a fresh page (no cached series), request A (Year 16) is answered by the server at once (HTTP 200) but delivered 3 s late. Meanwhile the year really advances and the page re-reads, so request B (Year 17) arrives first; A arrives last and must be discarded. Console/network: every entry is recorded verbatim with its timestamp. Deliberate probes run inside named windows (kind `409` for R3-c/R8-b, kind `abort` for the F-005 tests). Entries are classified EXPECTED (409 or test abort) or UNEXPECTED; only unexpected entries fail. `queueFells` no longer re-proposes already planned trees: the old 409 filter had been hiding that kind of harness refusal. | `drive-ui-redesign.mjs:18-29, 36-41, 460-499, 816-830` | **R8-d**: ≥ 2 requests, resolve order puts A last, A is HTTP 200 with `endYear` 16, the drawer still shows "Year 0 to Year 17" and the stored series ends at 17. **CONSOLE/NETWORK**: unexpected = 0, with expected counts reported by kind. | PASS at both viewports: resolve order `[2,1]`, stale A = HTTP 200, endYear 16, heading Year 0–17. Each viewport: console total 4 = EXPECTED 409 ×2 (R3-c stale projection fence, R8-b foreign timeline fence) + EXPECTED test-abort ×2 (F005-a, F005-b), UNEXPECTED 0; network total 4, all expected, UNEXPECTED 0. |
+| F-004 MINOR — snag read as a regular 6-spoke asterisk | `#ccf-standing-dead` redrawn: 5 kinked limbs at unequal angles (gaps 55°/81°/65°/95°/65°), clearly unequal lengths (92/48/78/35/62 viewBox units), uneven thickness (4.5–8), 3 short broken stubs, twigs, sparse lichen. `#ccf-snag-stem` kept. Reach still ≤ 100 units in the same viewBox, so the map footprint (stem + min(0.75 m, 0.6 × crown)) is unchanged and remains smaller than the former crown. | `src/Ui/multi/multi.html:222-252` | Gate **F004**: 3–6 limbs, ≥ 2 stubs, angular-gap spread ≥ 25°, max/min limb length ≥ 1.8, max length ≤ 100 (`:717-728`); R14-a (snag reach < crown radius) still passes. | PASS (gap spread 40°, length ratio 2.6). Zoom crops: `1920x1080-deadwood-snag-detail.png` (86 px footprint), `1280x720-deadwood-snag-detail.png` (51 px). |
+| F-005 MINOR — failed projection/timeline read stuck until state changed | On failure the cached key is cleared, so a reopen retries. A per-key failure mark stops automatic re-requests on later renders (the first repair attempt showed that clearing alone caused a re-render retry storm: ~1,300 aborted timeline requests). Reopening the plan / History clears the mark. The stale/revision discard guard is unchanged. | `work-plan.js:155-176, 1006-1008`; `time-history.js:219-241, 199-201`; `store.js` (two fields + reset) | Gates **F005-a** (projection) and **F005-b** (timeline): the read is aborted → "Projection unavailable" / "Charts unavailable"; close + reopen with no state change → current again; at most 2 aborted requests (no storm) (`:273-293, 500-519`). | PASS at both viewports: 1 aborted request each, retried successfully on reopen. |
+| F-006 NIT — unused deadwood picture fetched; legacy `#ccf-log` fallback | `icons/deadwood.png` removed from the renderer's art list (the server route and embedded file are untouched). The `#ccf-log` symbol was removed. The unavailable-dimensions fallback now draws a schematic Option E stem (`fallenStemNodes`) at the earlier ~26 × 7 px screen footprint, still marked `data-stem-dims="unavailable"`. Real records are unchanged (they never used `#ccf-log`). | `renderer-svg.js` art list and `buildDeadwoodNodes` fallback; `multi.html` (symbol removed) | Gate **F006**: 0 requests for `icons/deadwood.png`, no `#ccf-log` element or reference, no `#ccf-deadwood` symbol (`:729-734`). | PASS at both viewports. 0 unavailable-dims fallbacks occurred, so the fallback drawing is verified by inspection only. |
+
+### Repair 1 re-run evidence (all on `526a7196`)
+
+| Gate | Command / method | Result |
+|---|---|---|
+| Release build (clean) | `build.sh Release clean` → `~/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release --nologo --disable-build-servers --no-incremental` after removing `src/Ui/bin/Release` and `src/Ui/obj/Release` (SDK 8.0.134) | PASS, 0 warnings / 0 errors |
+| Debug build (clean) | same with `-c Debug` | PASS, 0 warnings / 0 errors |
+| Module graph | `node build/2d-gate/module-graph.mjs <out>` from the lab root (node v26.14.0); `build/` unchanged vs base | PASS (26 modules, acyclic) |
+| File fence | `git diff --name-status 19a35db0` classified against packet §5 | PASS — the same 20 files, all in fence; no protected or read-only path; no untracked files |
+| Protected paths / wwwroot | `protected-paths.txt` rules; wwwroot tree `dabdbd7f…` | PASS |
+| Frozen anchors | `frozen-anchors.json` source pins at HEAD = base = pinned | PASS for anchors 1–6 and 8; anchors 7 and 9 (runtime) not re-run, no Core change |
+| Browser matrix | `tests/ui-redesign/run-ui-redesign.sh <evidence>` with Playwright 1.65.2 + Chrome for Testing 159.0.8154.6, all four phases, 1920×1080 and 1280×720 | **122 PASS / 0 FAIL** = the 108 previous gate lines (all still passing; R8-d rewritten in place as a genuine race, CONSOLE/NETWORK now classified) + 14 new lines (7 new gates × 2 viewports: F001, F002, F002-tut, F004, F005-a, F005-b, F006) |
+
+Evidence folder (outside the repository): `/home/jer/.ccf-orch/tasks/CCF-2D-UI-REDESIGN-20261202/evidence/repair1-526a7196/`
+(`run.log`, `summary-1920x1080.json`, `summary-1280x720.json`, 30 PNG files including `1280x720-plan-overlay-14-pending.png` and
+`{1920x1080,1280x720}-deadwood-snag-detail.png`).
+
+### Still not verified after Repair 1
+
+- Screen readers and real assistive technology (the focus trap is checked with keyboard events in Chromium only).
+- The F-006 unavailable-dimensions fallback drawing (0 occurrences); `CompleteBreakdown` deadwood at runtime (0 occurrences by Year 20).
+- Legacy browser suites, `selftest.sh`, full `2d-gate.sh`, Unity, Core.Tests, Phase1.Save.Tests, runtime anchors 7/9: NOT RUN (as before).
+- Owner visual acceptance of the redrawn snag and the overlay; a fresh independent re-review of `526a7196` is pending.
 
 ## Changed files (20 against `19a35db0`)
 
@@ -132,17 +170,14 @@ shown; windthrow in Year 20).
 
 ## Unresolved issues and limitations
 
-1. **No Tab focus trap** in the Work Plan overlay: the backdrop blocks pointer input, focus moves to the heading on open and returns on
-   close, but Tab can reach controls behind the overlay. Recommended small follow-up.
-2. **R8-d request count:** the delayed-route check logged 1 delayed timeline request, not 2. The pass is based on the end state (the
-   drawer shows Year 0–17 and the stored series ends at Year 17 after an Advance during the delay); the discard path is also visible by
-   inspection (`req`/key re-check after every await). A reviewer may want a stricter probe.
+1. ~~No Tab focus trap~~ — fixed in Repair 1 (F-002).
+2. ~~R8-d request count~~ — the original gate never raced (review F-003); replaced in Repair 1 by a genuine out-of-order race.
 3. **Fully decayed deadwood** (`CompleteBreakdown`) did not occur by Year 20 in the scenario, so the "no ghost after full decay" path is
    verified by inspection only (unchanged filters in `main.js`).
 4. **Fallen stems at true length are visually prominent** (15–29 m lines across racks). This follows the owner's physical-size rule
    with the height proxy; owner may want to review the look.
 5. **Stumps are tiny at fit zoom** (≈3–6 px). Correct at physical size; visible when zoomed.
-6. The unused `icons/deadwood.png` is still fetched by the existing art loader (it no longer replaces the snag).
+6. ~~The unused `icons/deadwood.png` is still fetched~~ — removed in Repair 1 (F-006).
 7. The two new API routes are JSON routes in `MultiRoutes.cs`; the hard rule against adding a "route" was read as the static
    module/asset route that a new JS module would need (packet §5). The packet explicitly requests `POST api/multi/history/timeline`.
 8. Their 409 refusals return `{fence, refusal}` without a view (lighter than the existing history refusals); the page never applies them.
