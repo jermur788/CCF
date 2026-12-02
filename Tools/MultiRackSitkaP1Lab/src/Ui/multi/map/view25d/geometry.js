@@ -309,13 +309,14 @@ function mergeParts(parts, name, recomputeNormals) {
   const pos = new Float32Array(n);
   const nor = new Float32Array(n);
   const col = new Float32Array(n);
-  const smoothFlags = new Uint8Array(n / 3);
+  // One flag per VERTEX (n counts floats, 3 per vertex): 1 where the vertex belongs to a smooth-shaded part.
+  const vertexSmoothFlags = new Uint8Array(n / 3);
   let o = 0;
   for (const p of parts) {
     pos.set(p.position, o);
     nor.set(p.normal, o);
     col.set(p.color, o);
-    if (p.smooth) smoothFlags.fill(1, o / 3, (o + p.position.length) / 3);
+    if (p.smooth) vertexSmoothFlags.fill(1, o / 3, (o + p.position.length) / 3);
     o += p.position.length;
   }
   const geo = new BufferGeometry();
@@ -326,7 +327,7 @@ function mergeParts(parts, name, recomputeNormals) {
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
   geo.name = name;
-  geo.userData.smoothFlags = smoothFlags;
+  geo.userData.vertexSmoothFlags = vertexSmoothFlags;
   return geo;
 }
 
@@ -336,7 +337,7 @@ function mergeParts(parts, name, recomputeNormals) {
 function normalizeEnvelope(geo, yMin, yMax) {
   const pos = geo.getAttribute('position');
   const nrm = geo.getAttribute('normal');
-  const flags = geo.userData.smoothFlags || null;
+  const vertexFlags = geo.userData.vertexSmoothFlags || null;
   let maxR = 0, lo = Infinity, hi = -Infinity;
   for (let i = 0; i < pos.count; i++) {
     maxR = Math.max(maxR, Math.hypot(pos.getX(i), pos.getZ(i)));
@@ -351,8 +352,9 @@ function normalizeEnvelope(geo, yMin, yMax) {
   }
   pos.needsUpdate = true;
   const a = new Vector3(), b = new Vector3(), c = new Vector3(), nv = new Vector3();
+  // t is the index of the triangle's first VERTEX; parts hold whole triangles, so its flag covers all three vertices.
   for (let t = 0; t < pos.count; t += 3) {
-    if (flags && flags[t / 3]) {
+    if (vertexFlags && vertexFlags[t]) {
       for (let k = t; k < t + 3; k++) {
         nv.set(nrm.getX(k) / sR, nrm.getY(k) / sY, nrm.getZ(k) / sR).normalize();
         nrm.setXYZ(k, nv.x, nv.y, nv.z);
@@ -366,7 +368,7 @@ function normalizeEnvelope(geo, yMin, yMax) {
     }
   }
   nrm.needsUpdate = true;
-  delete geo.userData.smoothFlags;
+  delete geo.userData.vertexSmoothFlags;
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
   return geo;
@@ -477,65 +479,86 @@ export function buildSitkaCrownGeometry(variant) {
   return normalizeEnvelope(mergeParts(parts, 'crown-sitka-v' + variant, false), 0, 1);
 }
 
+// Broadleaf crowns are authored in a design space whose half-height is BROADLEAF_DESIGN_ASPECT crown radii, i.e. in
+// roughly the proportions of a 40-year closed-stand broadleaf (crown depth about 2.4x the crown diameter). Parts look
+// round in that space, so after normalizeEnvelope maps the span to [-1, 1] and the instance stretches it back to the
+// authoritative crown depth, lobes and cushions keep natural proportions instead of turning into tall pods. Exact
+// envelope fidelity (radius = crownRadiusM, span = crownBaseM..heightM) is still enforced by normalizeEnvelope.
+const BROADLEAF_DESIGN_ASPECT = 2.4;
+
 const OAK_PALETTE = Object.freeze({
   clusters: Object.freeze([0x56702a, 0x4a6326, 0x627630, 0x6b7a2f]),
   shade: 0x283916, light: 0x95a04a, limb: 0x473c31,
 });
 
-// Sessile oak: broad, irregular, flat-topped crown of separated, deeply lobed clusters (gaps show the limbs)
-// over sturdy forked limbs. Faceted shading keeps the rough, broken oak texture.
+// Sessile oak: broad, irregular, rather flat-topped crown of separated, lobed foliage clusters spread across the upper
+// crown and out along long lateral limbs, over a short trunk that forks into 3-4 sturdy, kinked primaries. Gaps between
+// clusters show the limbs; there is no single tall central mass. Faceted shading keeps the rough, broken oak texture.
 export function buildOakCrownGeometry(variant) {
+  const A = BROADLEAF_DESIGN_ASPECT;
   const seed = 301 + variant * 31;
   const shade = linearColor(OAK_PALETTE.shade);
   const light = linearColor(OAK_PALETTE.light);
   const limb = linearColor(OAK_PALETTE.limb);
   const parts = [];
-  const spin = hashUnit(variant, 1, 2, seed) * TWO_PI;
-  const clusters = [];
-  const ring = 6 + (variant % 2);
-  for (let k = 0; k < ring; k++) {
-    const a = spin + (k / ring) * TWO_PI + (hashUnit(k, variant, 3, seed) - 0.5) * 0.7;
-    const d = 0.56 + 0.20 * hashUnit(k, variant, 4, seed);
-    clusters.push({
-      x: Math.cos(a) * d,
-      y: -0.20 + 0.34 * hashUnit(k, variant, 5, seed),
-      z: Math.sin(a) * d,
-      r: 0.30 + 0.13 * hashUnit(k, variant, 6, seed),
-    });
-  }
-  const inner = 3;
-  for (let k = 0; k < inner; k++) {
-    const a = spin + 0.9 + (k / inner) * TWO_PI + (hashUnit(k, variant, 8, seed) - 0.5) * 0.8;
-    const d = 0.18 + 0.18 * hashUnit(k, variant, 9, seed);
-    clusters.push({ x: Math.cos(a) * d, y: 0.30 + 0.18 * hashUnit(k, variant, 10, seed), z: Math.sin(a) * d, r: 0.30 + 0.07 * hashUnit(k, 3, 11, seed) });
+  const h = (a, b) => hashUnit(a, variant, b, seed);
+  const spin = h(1, 2) * TWO_PI;
+  const limbColor = (k) => (x, y, z, nx, ny, nz, out) => out.copy(limb).multiplyScalar(0.74 + 0.32 * valueNoise3(x * 14, y * 5, z * 14, seed + k));
+
+  // Fork: the trunk continues a short way into the crown, then splits into kinked primaries reaching out and up.
+  const fork = { x: (h(2, 3) - 0.5) * 0.10, y: -A + 0.62, z: (h(2, 4) - 0.5) * 0.10 };
+  parts.push(finishPart(limbBetween(0, -A - 0.05, 0, fork.x, fork.y, fork.z, 0.13, 0.11, 7), limbColor(0), false));
+  const primaries = 3 + (variant % 2);
+  const ends = [];
+  for (let p = 0; p < primaries; p++) {
+    const a = spin + (p / primaries) * TWO_PI + (h(p, 5) - 0.5) * 0.6;
+    const reach = 0.58 + 0.16 * h(p, 6);
+    const end = { x: Math.cos(a) * reach, y: -1.05 + 0.75 * h(p, 7), z: Math.sin(a) * reach };
+    // A sideways kink half-way gives a crooked oak limb instead of a straight V-stick.
+    const kinkA = a + (h(p, 8) - 0.5) * 1.1;
+    const mid = { x: fork.x + Math.cos(kinkA) * reach * 0.45, y: fork.y + (end.y - fork.y) * 0.42, z: fork.z + Math.sin(kinkA) * reach * 0.45 };
+    parts.push(finishPart(limbBetween(fork.x, fork.y, fork.z, mid.x, mid.y, mid.z, 0.095, 0.075, 6), limbColor(p + 1), false));
+    parts.push(finishPart(limbBetween(mid.x, mid.y, mid.z, end.x, end.y, end.z, 0.075, 0.05, 6), limbColor(p + 11), false));
+    ends.push(end);
   }
 
-  // Forked limbs: the trunk continuation splits into 2-3 sturdy primaries, each feeding the outer clusters.
-  const primaries = 2 + (variant % 2);
-  const primaryEnds = [];
-  for (let p = 0; p < primaries; p++) {
-    const a = spin + (p / primaries) * TWO_PI + 0.4;
-    const end = { x: Math.cos(a) * 0.34, y: -0.28, z: Math.sin(a) * 0.34 };
-    primaryEnds.push(end);
-    parts.push(finishPart(limbBetween(0, -1.05, 0, end.x, end.y, end.z, 0.10, 0.065, 6),
-      (x, y, z, nx, ny, nz, out) => out.copy(limb).multiplyScalar(0.8 + 0.3 * valueNoise3(x * 14, y * 14, z * 14, seed)), false));
+  // Foliage clusters: a broad upper canopy (flat-ish top ring + mid ring) and a few low lateral clusters at limb tips.
+  const clusters = [];
+  const topRing = 5 + (variant % 2);
+  for (let k = 0; k < topRing; k++) {
+    const a = spin + 0.3 + (k / topRing) * TWO_PI + (h(k, 9) - 0.5) * 0.8;
+    const d = 0.36 + 0.34 * h(k, 10);
+    clusters.push({ x: Math.cos(a) * d, y: A - 0.62 + (h(k, 11) - 0.5) * 0.45, z: Math.sin(a) * d, r: 0.36 + 0.12 * h(k, 12) });
   }
+  const midRing = 5;
+  for (let k = 0; k < midRing; k++) {
+    const a = spin + 1.1 + (k / midRing) * TWO_PI + (h(k, 13) - 0.5) * 0.9;
+    const d = 0.52 + 0.26 * h(k, 14);
+    clusters.push({ x: Math.cos(a) * d, y: 0.35 + (h(k, 15) - 0.5) * 0.9, z: Math.sin(a) * d, r: 0.32 + 0.12 * h(k, 16) });
+  }
+  ends.forEach((e, p) => {
+    if (p % 2 === 1 && p !== ends.length - 1) return; // not every primary ends in a low cluster: keeps limbs visible
+    clusters.push({ x: e.x * 1.12, y: e.y + 0.18, z: e.z * 1.12, r: 0.30 + 0.08 * h(p, 17) });
+  });
+  clusters.push({ x: (h(3, 18) - 0.5) * 0.3, y: A - 0.42, z: (h(3, 19) - 0.5) * 0.3, r: 0.34 });
+
+  // Secondary limbs from the nearest primary tip up to the underside of each higher cluster.
   for (const c of clusters) {
-    let best = primaryEnds[0];
+    let best = ends[0];
     let bestD = Infinity;
-    for (const e of primaryEnds) {
-      const d = Math.hypot(c.x - e.x, c.z - e.z);
+    for (const e of ends) {
+      const d = Math.hypot(c.x - e.x, c.z - e.z) + Math.abs(c.y - e.y) * 0.3;
       if (d < bestD) { bestD = d; best = e; }
     }
-    parts.push(finishPart(limbBetween(best.x, best.y, best.z, c.x * 0.85, c.y - c.r * 0.35, c.z * 0.85, 0.055, 0.026, 5),
-      (x, y, z, nx, ny, nz, out) => out.copy(limb).multiplyScalar(0.75 + 0.3 * valueNoise3(x * 14, y * 14, z * 14, seed + 1)), false));
+    if (c.y - best.y < 0.15) continue;
+    parts.push(finishPart(limbBetween(best.x, best.y, best.z, c.x * 0.85, c.y - c.r * 0.4, c.z * 0.85, 0.05, 0.024, 5), limbColor(31), false));
   }
 
   clusters.forEach((c, idx) => {
     const base = linearColor(OAK_PALETTE.clusters[(idx + variant) % OAK_PALETTE.clusters.length]);
-    const geo = lumpyBlob(c.x, c.y, c.z, c.r, 1, 0.30, 3.6, seed + idx * 13, 0.62, 0.78);
+    const geo = lumpyBlob(c.x, c.y, c.z, c.r, 1, 0.30, 3.6, seed + idx * 13, 0.6, 0.72);
     parts.push(finishPart(geo, (x, y, z, nx, ny, nz, out) => {
-      const dy = (y - c.y) / c.r;
+      const dy = (y - c.y) / (c.r * 0.72);
       out.copy(base);
       if (dy > 0.15) lerpColorInto(out, out, light, (dy - 0.15) * 0.6);
       if (dy < -0.1) lerpColorInto(out, out, shade, Math.min(1, (-dy - 0.1) * 1.2));
@@ -549,50 +572,73 @@ const BEECH_PALETTE = Object.freeze({
   shade: 0x557f28, base: 0x86b53c, light: 0xbce26a, branch: 0x85847c,
 });
 
-// European beech: dense, smooth, rounded dome built from layered shelves over fine ascending branches, in fresh
-// luminous green. Smooth (rounded) shading separates it from the rough, faceted oak.
+// European beech: one cohesive, dense, rounded dome made of stacked flattened cushion layers of varying width (widest
+// in the middle / upper middle, a rounded cap on top) around a continuous inner core, over fine ascending branches,
+// in fresh luminous green. Smooth (rounded) shading separates it from the rough, faceted oak.
 export function buildBeechCrownGeometry(variant) {
+  const A = BROADLEAF_DESIGN_ASPECT;
   const seed = 501 + variant * 23;
   const shade = linearColor(BEECH_PALETTE.shade);
   const base = linearColor(BEECH_PALETTE.base);
   const light = linearColor(BEECH_PALETTE.light);
   const branch = linearColor(BEECH_PALETTE.branch);
   const parts = [];
-  const spin = hashUnit(variant, 2, 3, seed) * TWO_PI;
+  const h = (a, b) => hashUnit(a, variant, b, seed);
+  const spin = h(2, 3) * TWO_PI;
 
-  // Fine ascending branches (mostly hidden; visible below the canopy edge).
+  // Fine ascending branches (mostly hidden; visible below the lowest cushion layer).
   const nBranch = 6;
   for (let k = 0; k < nBranch; k++) {
     const a = spin + (k / nBranch) * TWO_PI;
-    const mx = Math.cos(a) * 0.30, mz = Math.sin(a) * 0.30;
-    parts.push(finishPart(limbBetween(0, -1.0, 0, mx, -0.30, mz, 0.040, 0.022, 5),
+    const mx = Math.cos(a) * 0.28, mz = Math.sin(a) * 0.28;
+    parts.push(finishPart(limbBetween(0, -A, 0, mx, -A + 0.95, mz, 0.045, 0.024, 5),
       (x, y, z, nx, ny, nz, out) => out.copy(branch), false));
-    parts.push(finishPart(limbBetween(mx, -0.30, mz, mx * 1.5, 0.10, mz * 1.5, 0.022, 0.010, 4),
+    parts.push(finishPart(limbBetween(mx, -A + 0.95, mz, mx * 1.9, -A + 1.75, mz * 1.9, 0.024, 0.011, 4),
       (x, y, z, nx, ny, nz, out) => out.copy(branch).multiplyScalar(0.92), false));
   }
 
-  // Central dome plus two shelves of flattened cushions: the layered, rounded beech canopy.
-  const blobs = [{ x: 0, y: 0.10, z: 0, r: 0.70, detail: 2, layer: 1, yScale: 0.90 }];
-  const skirt = 7;
-  for (let k = 0; k < skirt; k++) {
-    const a = spin + (k / skirt) * TWO_PI + (hashUnit(k, variant, 4, seed) - 0.5) * 0.35;
-    blobs.push({ x: Math.cos(a) * 0.60, y: -0.36, z: Math.sin(a) * 0.60, r: 0.42, detail: 1, layer: 0, yScale: 0.52 });
+  const blobs = [];
+  // Continuous inner core so the layers read as one crown rather than a stack of separate plates.
+  blobs.push({ x: 0, y: 0.15, z: 0, r: 0.55, detail: 1, yScale: (A * 0.72) / 0.55, layer: 0.5, amp: 0.07 });
+  const layers = 5 + (variant === 2 ? 1 : 0);
+  const yLow = -A + 0.8;
+  const yHigh = A - 0.55;
+  const step = (yHigh - yLow) / (layers - 1);
+  for (let i = 0; i < layers; i++) {
+    const t = i / (layers - 1);
+    // Width profile: narrower lowest shelf, widest in the middle / upper middle, tapering into the cap.
+    const w = 0.58 + 0.42 * Math.max(0, 1 - Math.pow((t - 0.58) / 0.62, 2)) + (h(i, 4) - 0.5) * 0.08;
+    const y = yLow + t * (yHigh - yLow) + (h(i, 5) - 0.5) * 0.1;
+    // Each layer is one wide, flattened, softly lumpy disc whose thickness slightly exceeds the layer spacing, so
+    // neighbouring shelves overlap into one crown while their darker undersides still show the layering.
+    const thick = step * 0.72;
+    // Discs are nudged off-centre so the stack reads as an irregular dome rather than concentric rings.
+    const off = 0.10 * w;
+    const offA = spin + i * 1.7 + h(i, 11) * 2.0;
+    blobs.push({ x: Math.cos(offA) * off, y, z: Math.sin(offA) * off, r: 0.86 * w, detail: 2, yScale: thick / (0.86 * w), layer: t, amp: 0.12 });
+    // Two or three smaller offset cushions break the disc rim so the edge is irregular rather than a perfect plate.
+    const extra = 2 + ((i + variant) % 2);
+    const turn = spin + i * 2.39996; // golden-angle offset per layer so the cushions do not line up in columns
+    for (let k = 0; k < extra; k++) {
+      const a = turn + (k / extra) * TWO_PI + (h(i * 7 + k, 6) - 0.5) * 0.7;
+      const d = 0.55 * w;
+      const r = 0.42 * w;
+      blobs.push({ x: Math.cos(a) * d, y: y + (h(i * 7 + k, 8) - 0.2) * step * 0.35, z: Math.sin(a) * d, r, detail: 1, yScale: (thick * 0.8) / r, layer: t, amp: 0.08 });
+    }
   }
-  const upper = 5;
-  for (let k = 0; k < upper; k++) {
-    const a = spin + 0.45 + (k / upper) * TWO_PI;
-    blobs.push({ x: Math.cos(a) * 0.42, y: 0.20, z: Math.sin(a) * 0.42, r: 0.38, detail: 1, layer: 2, yScale: 0.60 });
-  }
+  // Rounded cap.
+  blobs.push({ x: (h(9, 9) - 0.5) * 0.12, y: A - 0.4, z: (h(9, 10) - 0.5) * 0.12, r: 0.52, detail: 2, yScale: 0.7, layer: 1, amp: 0.08 });
+
   blobs.forEach((b, idx) => {
-    const geo = lumpyBlob(b.x, b.y, b.z, b.r, b.detail, 0.07, 2.4, seed + idx * 7, 0.5, b.yScale);
-    const layerLift = 0.90 + 0.07 * b.layer;
+    const geo = lumpyBlob(b.x, b.y, b.z, b.r, b.detail, b.amp, 2.4, seed + idx * 7, 0.55, b.yScale);
+    const layerLift = 0.90 + 0.12 * b.layer;
     parts.push(finishPart(geo, (x, y, z, nx, ny, nz, out) => {
       const dy = (y - b.y) / (b.r * b.yScale);
       out.copy(base);
-      if (dy > 0) lerpColorInto(out, out, light, dy * 0.85);
-      // Darker undersides on each shelf make the layered tiers read at an angle.
-      if (dy < -0.05) lerpColorInto(out, out, shade, Math.min(1, (-dy - 0.05) * 1.8));
-      out.multiplyScalar(layerLift * (0.94 + 0.12 * fbm3(x * 5, y * 5, z * 5, seed + idx)));
+      if (dy > 0) lerpColorInto(out, out, light, dy * 0.7);
+      // Softly darker undersides on each shelf let the layering read at an angle without hard bands.
+      if (dy < -0.15) lerpColorInto(out, out, shade, Math.min(0.7, (-dy - 0.15) * 1.0));
+      out.multiplyScalar(layerLift * (0.94 + 0.12 * fbm3(x * 5, y * 2, z * 5, seed + idx)));
     }, false, true));
   });
   return normalizeEnvelope(mergeParts(parts, 'crown-beech-v' + variant, false), -1, 1);
@@ -1697,7 +1743,7 @@ export function buildStandScene(frame, primitives) {
         colorHex: LOG_DECAY_HEX[stage],
       };
       logs.push(rec);
-      deadwoodPositions.logs.push({ id: log.deadwoodId || null, areaId: aid, xM: world.xM, zM: world.zM, elevationM: groundY });
+      deadwoodPositions.logs.push({ id: log.deadwoodId || null, areaId: aid, xM: world.xM, zM: world.zM, elevationM: groundY, lengthM: logLength, radiusM: logRadius, yawRad: yaw });
 
       const lh = visualHash(log.deadwoodId !== undefined && log.deadwoodId !== null ? log.deadwoodId : `${aid}:${world.xM}:${world.zM}`);
       const logQuat = new Quaternion().copy(slopeQuat).multiply(new Quaternion().setFromAxisAngle(UP, yaw));
@@ -1714,8 +1760,8 @@ export function buildStandScene(frame, primitives) {
           y: rec.y + offset.y,
           z: rec.z + offset.z,
           quat: new Quaternion().setFromUnitVectors(UP, dir),
-          rad: Math.max(0.03, logRadius * 0.26),
-          len: Math.min(0.9, Math.max(0.15, logRadius * (1.6 + 2.2 * hashUnit(lh, k, 4, 19)))),
+          rad: Math.max(0.035, logRadius * 0.3),
+          len: Math.min(1.1, Math.max(0.25, logRadius * (2.4 + 2.6 * hashUnit(lh, k, 4, 19)))),
           colorHex: LOG_DECAY_HEX[stage],
         });
       }

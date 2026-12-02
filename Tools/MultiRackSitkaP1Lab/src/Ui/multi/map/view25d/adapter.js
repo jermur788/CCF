@@ -70,6 +70,8 @@ export function createView25dRenderer() {
   let onPointerCancel = null;
   let onContextLost = null;
   let onControlsChange = null;
+  let honourFramedTargetY = false; // screenshot hook only: see frameWorldPoint
+  let skipChangeDraw = false; // screenshot hook only: see frameWorldPoint
 
   const raycaster = new Raycaster();
   const ndc = new Vector2();
@@ -148,7 +150,8 @@ export function createView25dRenderer() {
     const prevZ = controls.target.z;
     const nx = Math.min(b.maxX + padX, Math.max(b.minX - padX, prevX));
     const nz = Math.min(b.maxZ + padZ, Math.max(b.minZ - padZ, prevZ));
-    const ny = sampleTargetGroundY(nx, nz);
+    // frameWorldPoint may aim at a point above the ground (e.g. canopy level); keep that height for its own update.
+    const ny = honourFramedTargetY ? prevY : sampleTargetGroundY(nx, nz);
     const dx = nx - prevX;
     const dy = ny - prevY;
     const dz = nz - prevZ;
@@ -258,6 +261,7 @@ export function createView25dRenderer() {
     currentBuild = buildStandScene(frame, primitives);
     scene.add(currentBuild.rootGroup);
     fitSunToBounds(currentBuild.bounds);
+    if (renderer) renderer.shadowMap.needsUpdate = true;
 
     if (pendingFocusAreaId && currentBuild.areaBounds.has(pendingFocusAreaId)) {
       frameBounds(currentBuild.areaBounds.get(pendingFocusAreaId), false);
@@ -447,6 +451,9 @@ export function createView25dRenderer() {
     // Soft directional shadows (percentage-closer filtering with a small blur radius).
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
+    // The sun and the stand only change when the scene is rebuilt, so the shadow map is re-rendered then (see
+    // rebuildSceneIfNeeded) instead of on every orbit / pan / zoom frame.
+    renderer.shadowMap.autoUpdate = false;
 
     scene = new Scene();
     scene.background = new Color(0x0b1523);
@@ -483,7 +490,7 @@ export function createView25dRenderer() {
 
     onControlsChange = () => {
       clampControlsTarget();
-      drawNow();
+      if (!skipChangeDraw) drawNow();
     };
     controls.addEventListener('change', onControlsChange);
 
@@ -711,8 +718,20 @@ export function createView25dRenderer() {
         camera.position.copy(controls.target).add(tmpOffset);
         if (Number.isFinite(o.zoom) && o.zoom > 0) camera.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, o.zoom));
         camera.updateProjectionMatrix();
-        controls.update();
-        drawNow();
+        // controls.update() fires 'change' -> clampControlsTarget(); honour the requested height for this update only.
+        // X/Z are still clamped, and the next user orbit/pan/zoom snaps the target back to the ground as usual.
+        // opts.render === false only moves the camera (for cheap candidate scoring with projections / hit tests).
+        const draw = o.render !== false;
+        honourFramedTargetY = true;
+        skipChangeDraw = !draw;
+        try {
+          controls.update();
+        } finally {
+          honourFramedTargetY = false;
+          skipChangeDraw = false;
+        }
+        camera.updateMatrixWorld();
+        if (draw) drawNow();
         return { zoom: camera.zoom, target: controls.target.toArray() };
       },
       // Renders n frames, forcing GPU completion with a 1-pixel readback, and returns per-frame wall times (ms).

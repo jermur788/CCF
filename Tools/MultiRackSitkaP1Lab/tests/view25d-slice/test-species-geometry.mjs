@@ -71,6 +71,31 @@ for (const [kind, list] of Object.entries(primitives.crownGeometries)) {
   });
 }
 
+// 2b. Shading regression (review F-01): European beech foliage keeps its smooth (rounded) normals after the envelope
+// rescale; only the thin branch cylinders are faceted. A triangle counts as flat when all three vertex normals equal
+// its face normal. Before the fix about 48% of beech triangles (the dome and half the cushions) were flat.
+function countFlatTriangles(g) {
+  const p = g.getAttribute('position');
+  const nr = g.getAttribute('normal');
+  const a = new Vector3(), b = new Vector3(), c = new Vector3(), f = new Vector3(), m = new Vector3();
+  let flat = 0;
+  for (let t = 0; t < p.count; t += 3) {
+    a.fromBufferAttribute(p, t);
+    b.fromBufferAttribute(p, t + 1).sub(a);
+    c.fromBufferAttribute(p, t + 2).sub(a);
+    f.crossVectors(b, c).normalize();
+    let same = true;
+    for (let k = t; k < t + 3; k++) if (m.fromBufferAttribute(nr, k).dot(f) < 0.99999) same = false;
+    if (same) flat += 1;
+  }
+  return { flat, total: p.count / 3 };
+}
+primitives.crownGeometries.beech.forEach((g, v) => {
+  const { flat, total } = countFlatTriangles(g);
+  ok(flat > 0 && flat / total < 0.15,
+    `beech v${v} foliage is smooth-shaded: ${flat}/${total} flat triangles (branch cylinders only, < 15%)`);
+});
+
 // 3. Mixed synthetic stand: authoritative dimensions reproduced exactly; all fallback species build.
 const area = {
   areaId: 'MA-A',

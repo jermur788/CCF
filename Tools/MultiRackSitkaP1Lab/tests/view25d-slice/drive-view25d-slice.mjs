@@ -443,65 +443,94 @@ async function runMixedSpeciesPhase(cdp, audit) {
     `synced frame median ${telemetry.mixedStand.perf.syncedFrameMedianMs} ms on software SwiftShader WebGL, calls=${mixedPerf.renderInfo.calls}, tris=${mixedPerf.renderInfo.triangles})`);
 
   if (saveShots) {
-    await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().setCamera({ kind: 'set', zoom: 1.3 }))()`);
+    await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().setCamera({ kind: 'set', zoom: 1.15 }))()`);
     await saveScreenshot(cdp, 'mixed-sitka-oak-beech-overview-1920x1080.png');
-    // Close-up targets are chosen from the rendered visible racks, away from the outer stand edges, with a southern
-    // (camera-side) bias so the framed trees are in front rather than buried behind the canopy.
-    const spotFinder = (mode) => `(async () => {
+    // Close-up framing: score candidate camera targets by what is actually visible there. Each candidate is framed
+    // without rendering, then a grid of real raycast picks over the canvas records whose crowns are frontmost, so
+    // foreground trees that would hide the subject count against a candidate. Screenshot framing only.
+    const closeupSearch = (mode, zoom) => `(async () => {
       const st = ${STORE};
+      const d = (${ADAPTER}).getActiveView25dDiagnostics();
+      const canvas = document.querySelector('#view25d-host canvas.view25d-canvas');
+      const rect = canvas.getBoundingClientRect();
       const visible = st.state.view.areas.filter((a) => Array.isArray(a.trees));
       const living = visible.flatMap((a) => a.trees.filter((t) => t.isLiving));
-      const sp = (t) => st.speciesOf(t.treeId);
+      const sp = (id) => st.speciesOf(id);
       const xs = living.map((t) => t.xm), zs = living.map((t) => t.zm);
       const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
-      const inner = (t) => t.xm > minX + 7 && t.xm < maxX - 7 && t.zm > minZ + 7 && t.zm < maxZ - 7;
-      const southBias = (t) => (t.zm - minZ) / Math.max(1, maxZ - minZ);
-      let best = null, bestScore = -Infinity;
-      if (${JSON.stringify(mode)} === 'sitka') {
-        // Sitka group in the camera-side half: most Sitka within 7 m, broadleaf crowns within 9 m penalised by size.
-        for (const t of living) {
-          if (sp(t) !== 'sitka-spruce' || !inner(t) || southBias(t) > 0.5) continue;
-          let score = -southBias(t) * 4;
-          for (const o of living) {
-            if (o === t) continue;
-            const dd = Math.hypot(o.xm - t.xm, o.zm - t.zm);
-            if (sp(o) === 'sitka-spruce' && dd < 7) score += 2;
-            else if (sp(o) !== 'sitka-spruce' && dd < 9) score -= 2 + (o.crownRadiusM || 2);
+      const inner = (x, z) => x > minX + 5 && x < maxX - 5 && z > minZ + 4 && z < maxZ - 5;
+      const sample = (inset, cols, rows) => {
+        const counts = {};
+        let total = 0;
+        for (let i = 0; i < cols; i++) {
+          for (let j = 0; j < rows; j++) {
+            const x = rect.left + rect.width * (inset + (1 - 2 * inset) * (i + 0.5) / cols);
+            const y = rect.top + rect.height * (inset + (1 - 2 * inset) * (j + 0.5) / rows);
+            if (document.elementFromPoint(x, y) !== canvas) continue;
+            const hit = d.hitTestClientPoint(x, y);
+            if (!hit || hit.hitKind !== 'tree' || !hit.treeId) continue;
+            const s = sp(hit.treeId);
+            counts[s] = (counts[s] || 0) + 1;
+            total += 1;
           }
-          if (score > bestScore) { bestScore = score; best = { xm: t.xm, zm: t.zm, y: (t.elevationM || 0) + t.heightM * 0.3, id: t.treeId, score }; }
+        }
+        return { counts, total, share: (s) => (total ? (counts[s] || 0) / total : 0) };
+      };
+      const cands = [];
+      if (${JSON.stringify(mode)} === 'sitka') {
+        for (const t of living) {
+          // Any Sitka; candidates near an edge can be seen from that side (the stand then fills the background).
+          if (sp(t.treeId) === 'sitka-spruce') cands.push({ xm: t.xm, zm: t.zm, y: (t.elevationM || 0) + t.heightM * 0.5, id: t.treeId });
         }
       } else {
-        const oaks = living.filter((t) => sp(t) === 'sessile-oak' && inner(t));
-        const beeches = living.filter((t) => sp(t) === 'beech' && inner(t));
+        const oaks = living.filter((t) => sp(t.treeId) === 'sessile-oak' && inner(t.xm, t.zm));
+        const beeches = living.filter((t) => sp(t.treeId) === 'beech' && inner(t.xm, t.zm));
         for (const o of oaks) {
           for (const b of beeches) {
-            const d = Math.hypot(o.xm - b.xm, o.zm - b.zm);
-            if (d < 3.5 || d > 11) continue;
-            const others = living.filter((t) => t !== o && t !== b && Math.hypot(t.xm - (o.xm + b.xm) / 2, t.zm - (o.zm + b.zm) / 2) < 7 && sp(t) === 'sitka-spruce').length;
-            const score = -Math.abs(d - 6) - others * 0.5 - southBias(o) * 3;
-            if (score > bestScore) {
-              bestScore = score;
-              best = { xm: (o.xm + b.xm) / 2, zm: (o.zm + b.zm) / 2, y: (o.elevationM || 0) + Math.min(o.heightM, b.heightM) * 0.3, oak: o.treeId, beech: b.treeId };
-            }
+            const dd = Math.hypot(o.xm - b.xm, o.zm - b.zm);
+            if (dd < 3 || dd > 10) continue;
+            cands.push({ xm: (o.xm + b.xm) / 2, zm: (o.zm + b.zm) / 2, y: (o.elevationM || 0) + Math.min(o.heightM, b.heightM) * 0.42, oak: o.treeId, beech: b.treeId });
           }
         }
       }
-      return best;
+      let best = null;
+      const azimuths = ${JSON.stringify(mode)} === 'sitka' ? [22, 112, 202, 292] : [22];
+      for (const c of cands) {
+        for (const azimuthDeg of azimuths) {
+          d.frameWorldPoint(c.xm, c.y, c.zm, { zoom: ${zoom}, polarDeg: 42, azimuthDeg, render: false });
+          const centre = sample(0.3, 8, 5);
+          const whole = sample(0.08, 10, 6);
+          if (centre.total < 20) continue;
+          // coverage penalises frames that run off the stand edge into empty background.
+          const coverage = whole.total / 60;
+          const score = ${JSON.stringify(mode)} === 'sitka'
+            ? centre.share('sitka-spruce') * 2 + whole.share('sitka-spruce') + coverage * 0.5 - whole.share('beech') * 1.5 - (azimuthDeg === 22 ? 0 : 0.05)
+            : Math.min(centre.share('sessile-oak'), centre.share('beech')) * 3 - centre.share('sitka-spruce') * 0.5 +
+              Math.min(whole.share('sessile-oak'), whole.share('beech')) + coverage;
+          if (!best || score > best.score) best = { ...c, azimuthDeg, score: Number(score.toFixed(3)), centre: centre.counts, whole: whole.counts };
+        }
+      }
+      return best ? { ...best, candidates: cands.length } : null;
     })()`;
-    const sitkaSpot = await evaluate(cdp, spotFinder('sitka'));
-    if (sitkaSpot) await frameWorldPoint(cdp, sitkaSpot.xm, sitkaSpot.y, sitkaSpot.zm, { zoom: 3.6, polarDeg: 44, azimuthDeg: 22 });
+    const closeZoom = 4.6;
+    const sitkaZoom = 6; // tighter: about 30 m across, so a Sitka group fills the frame without the stand edge
+    const sitkaSpot = await evaluate(cdp, closeupSearch('sitka', sitkaZoom));
+    if (sitkaSpot) await frameWorldPoint(cdp, sitkaSpot.xm, sitkaSpot.y, sitkaSpot.zm, { zoom: sitkaZoom, polarDeg: 42, azimuthDeg: sitkaSpot.azimuthDeg });
     await saveScreenshot(cdp, 'sitka-spruce-closeup-1920x1080.png');
-    const pairSpot = await evaluate(cdp, spotFinder('oak-beech'));
-    if (pairSpot) await frameWorldPoint(cdp, pairSpot.xm, pairSpot.y, pairSpot.zm, { zoom: 3.0, polarDeg: 44, azimuthDeg: 22 });
+    console.log(`SHOTINFO sitka-spruce-closeup ${JSON.stringify(sitkaSpot)}`);
+    const pairSpot = await evaluate(cdp, closeupSearch('oak-beech', closeZoom));
+    if (pairSpot) await frameWorldPoint(cdp, pairSpot.xm, pairSpot.y, pairSpot.zm, { zoom: closeZoom, polarDeg: 42, azimuthDeg: 22 });
     telemetry.mixedStand.closeups = { sitkaSpot, pairSpot };
     await saveScreenshot(cdp, 'oak-and-beech-closeup-1920x1080.png');
+    console.log(`SHOTINFO oak-and-beech-closeup ${JSON.stringify(pairSpot)}`);
     await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().setCamera({ kind: 'fit' }))()`);
   }
 
-  // Advance 6 years with standing deadwood on; WebGL geometry/texture counts must not grow when the scene contents
-  // (kinds of objects) stay the same, i.e. year-advance rebuilds dispose everything they create.
+  // Advance 12 years with standing deadwood on; WebGL geometry/texture counts must not grow when the scene contents
+  // (kinds of objects) stay the same, i.e. year-advance rebuilds dispose everything they create. 12 years (not 6) so
+  // several snags have fallen into logs, some near the stand edge where the deadwood screenshot can see them.
   const yearMem = [];
-  for (let year = 1; year <= 6; year++) {
+  for (let year = 1; year <= 12; year++) {
     await clickEl(cdp, '#advance');
     await waitFor(cdp, `document.getElementById('year-value')?.textContent?.trim() === '${year}'`, 'mixed stand advance to Year ' + year, 60000);
     await sleep(300);
@@ -533,20 +562,41 @@ async function runMixedSpeciesPhase(cdp, audit) {
     const all = visible.flatMap((a) => a.trees.filter((t) => t.isLiving).map((t) => ({ t, areaId: a.areaId })));
     const xs = all.map((e) => e.t.xm), zs = all.map((e) => e.t.zm);
     const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
-    // Crop tree in the camera-side (southern) front rows with real natural deadwood (snag or log) a few metres away, so
-    // the crop halo, the felled-competitor stumps and the snag/log are not hidden behind the whole canopy.
+    // Ground-level deadwood under a closed canopy is only visible near the stand edge (seen from outside, under the
+    // edge crowns). So when fallen logs exist, take the log lying closest to an edge and a crop tree 2.5-6 m from it
+    // (clear of the log itself); felling its competitors also opens the canopy there. Otherwise: a crop tree in the
+    // camera-side (southern) front rows with natural deadwood (snag or log) a few metres away.
+    const logs = d.deadwood.logs || [];
+    const logPoint = (p, f) => ({ x: p.xM + Math.cos(p.yawRad || 0) * f * (p.lengthM || 0), z: p.zM + Math.sin(p.yawRad || 0) * f * (p.lengthM || 0) });
+    const edgeDist = (x, z) => Math.min(x - minX, maxX - x, z - minZ, maxZ - z);
+    const logEdge = (p) => Math.min(...[-0.4, -0.2, 0, 0.2, 0.4].map((f) => { const q = logPoint(p, f); return edgeDist(q.x, q.z); }));
+    const logDist = (t, p) => {
+      const half = (p.lengthM || 0) / 2;
+      const ux = Math.cos(p.yawRad || 0), uz = Math.sin(p.yawRad || 0);
+      const s = Math.max(-half, Math.min(half, (t.xm - p.xM) * ux + (t.zm - p.zM) * uz));
+      return Math.hypot(t.xm - (p.xM + ux * s), t.zm - (p.zM + uz * s));
+    };
+    const targetLog = logs.length ? logs.slice().sort((a, b) => logEdge(a) - logEdge(b))[0] : null;
     let best = null, bestScore = Infinity;
     for (const e of all) {
       const t = e.t;
-      if (t.xm < minX + 4 || t.xm > maxX - 4) continue;
-      const south = (t.zm - minZ) / Math.max(1, maxZ - minZ);
-      if (south > 0.3) continue;
-      const near = dw.length ? Math.min(...dw.map((p) => Math.hypot(p.xM - t.xm, p.zM - t.zm))) : 99;
-      const score = Math.abs(near - 5) * 2 + south * 10;
+      let score;
+      if (targetLog) {
+        const nearLog = logDist(t, targetLog);
+        if (nearLog < 2.5 || nearLog > 6) continue;
+        score = Math.abs(nearLog - 4) + Math.max(0, edgeDist(t.xm, t.zm)) * 0.5;
+      } else {
+        if (t.xm < minX + 4 || t.xm > maxX - 4) continue;
+        const south = (t.zm - minZ) / Math.max(1, maxZ - minZ);
+        if (south > 0.3) continue;
+        const near = dw.length ? Math.min(...dw.map((p) => Math.hypot(p.xM - t.xm, p.zM - t.zm))) : 99;
+        score = Math.abs(near - 5) * 2 + south * 10;
+      }
       if (score < bestScore) { bestScore = score; best = e; }
     }
     return best ? { treeId: best.t.treeId, areaId: best.areaId, xm: best.t.xm, zm: best.t.zm, heightM: best.t.heightM,
-      y: (best.t.elevationM || 0) + best.t.heightM * 0.38, deadwoodVisible: dw.length } : null;
+      y: (best.t.elevationM || 0) + best.t.heightM * 0.38, deadwoodVisible: dw.length,
+      targetLog: targetLog ? { id: targetLog.id, xM: targetLog.xM, zM: targetLog.zM, edgeDistM: Number(logEdge(targetLog).toFixed(2)) } : null } : null;
   })()`);
   await evaluate(cdp, `(() => {
     const el = document.getElementById('quick-id');
@@ -557,7 +607,8 @@ async function runMixedSpeciesPhase(cdp, audit) {
   await clickEl(cdp, '#crop-button');
   await waitFor(cdp, `(async () => (${STORE}).state.view.areas.find((a) => a.areaId === ${JSON.stringify(cropPick.areaId)}).cropTreeIds.includes(${JSON.stringify(cropPick.treeId)}))()`, 'mixed Crop Tree marked');
   await waitFor(cdp, "document.querySelectorAll('#competition-content [data-draft]').length > 0", 'mixed competitor checkboxes');
-  const compIds = await evaluate(cdp, "[...document.querySelectorAll('#competition-content [data-draft]')].slice(0, 3).map((e) => e.getAttribute('data-draft'))");
+  // Up to 5 nearest competitors: a heavier crown thinning opens a gap in the closed canopy onto the nearby deadwood.
+  const compIds = await evaluate(cdp, "[...document.querySelectorAll('#competition-content [data-draft]')].slice(0, 5).map((e) => e.getAttribute('data-draft'))");
   for (const cid of compIds) await clickEl(cdp, `#competition-content [data-draft="${cid}"]`);
   await waitFor(cdp, "!document.getElementById('add-form').hidden", 'mixed Add to Fell plan button');
   await clickEl(cdp, '#add-button');
@@ -584,14 +635,125 @@ async function runMixedSpeciesPhase(cdp, audit) {
     `E07 Crop Tree halo + ${compIds.length} felled competitors as cut stumps + natural deadwood in the mixed stand ` +
     `(crop=${cropPick.treeId}, stumps=${dwDiag.counts.stumps}, snags=${dwDiag.counts.snags}, logs=${dwDiag.counts.fallenLogs}, deadwoodBranches=${dwDiag.counts.deadwoodBranches}, cropHalos=${dwDiag.counts.cropHalos}, selectionCleared=${selectionCleared}, nearestDeadwood=${nearbyDw ? nearbyDw.dist.toFixed(1) + ' m' : 'none'})`);
   if (saveShots) {
-    // Centre on the crop tree, its felled-competitor stumps and the nearest snag/log; aim at 30% of the crop height so
-    // the canopy-top halo and the ground ring both stay in frame.
-    const framePts = [{ xM: cropPick.xm, zM: cropPick.zm }, ...dwDiag.deadwood.stumps];
-    if (nearbyDw && nearbyDw.dist < 10) framePts.push(nearbyDw);
-    const tx = framePts.reduce((a, q) => a + q.xM, 0) / framePts.length;
-    const tz = framePts.reduce((a, q) => a + q.zM, 0) / framePts.length;
-    await frameWorldPoint(cdp, tx, cropPick.y - cropPick.heightM * 0.08, tz, { zoom: 4.0, polarDeg: 40, azimuthDeg: 22 });
+    // Search camera angles (polar 36-44 deg, any azimuth) around the crop tree, its felled-competitor stumps, the
+    // nearest fallen log and the nearest snag; keep the view where most of them are actually unoccluded (real raycast
+    // picks at their projected points), then zoom in as far as that still holds. Screenshot framing only.
+    // Dismiss the year-event notice first so the map canvas has its full height.
+    await evaluate(cdp, "(() => { document.querySelectorAll('[data-alert-action=\"dismiss\"]').forEach((b) => b.click()); if (document.activeElement) document.activeElement.blur(); })()");
+    await sleep(500);
+    const shot = await evaluate(cdp, `(async () => {
+      const st = ${STORE};
+      const d = (${ADAPTER}).getActiveView25dDiagnostics();
+      const canvas = document.querySelector('#view25d-host canvas.view25d-canvas');
+      const rect = canvas.getBoundingClientRect();
+      const area = st.state.view.areas.find((a) => a.areaId === ${JSON.stringify(cropPick.areaId)});
+      const crop = area.trees.find((t) => t.treeId === ${JSON.stringify(cropPick.treeId)});
+      const ground = crop.elevationM || 0;
+      const dw = d.deadwood;
+      const near = (list, maxD) => list.map((p) => ({ ...p, dist: Math.hypot(p.xM - crop.xm, p.zM - crop.zm) }))
+        .filter((p) => p.dist <= maxD).sort((a, b) => a.dist - b.dist)[0] || null;
+      const targetLogId = ${JSON.stringify(cropPick.targetLog ? cropPick.targetLog.id : null)};
+      const log = (dw.logs || []).find((l) => targetLogId !== null && l.id === targetLogId) || near(dw.logs || [], 14);
+      const snag = near(dw.snags || [], 12);
+      const snagRec = snag ? st.state.view.areas.flatMap((a) => a.trees || []).find((t) => t.treeId === snag.id) : null;
+      const snagH = snagRec && snagRec.heightM > 0 ? snagRec.heightM : 6;
+      const stumpIds = new Set(${JSON.stringify(compIds)});
+      const stumps = (dw.stumps || []).filter((s) => stumpIds.has(s.id));
+      const logPts = log ? [-0.38, -0.19, 0, 0.19, 0.38].map((f) => ({
+        x: log.xM + Math.cos(log.yawRad) * f * log.lengthM,
+        z: log.zM + Math.sin(log.yawRad) * f * log.lengthM,
+        y: log.elevationM + log.radiusM * 1.8,
+      })) : [];
+      const ringR = Math.max((crop.crownRadiusM || 2) * 1.02, 1.05) * 1.02;
+      const onCanvas = (p) => p && p.clientX > rect.left + 4 && p.clientX < rect.right - 4 && p.clientY > rect.top + 4 && p.clientY < rect.bottom - 4 &&
+        document.elementFromPoint(p.clientX, p.clientY) === canvas;
+      // A point is visible when it is on the canvas (not under a HUD panel) and no other tree is hit in front of it.
+      const visibleAt = (x, y, z, ownId) => {
+        const p = d.projectWorldToClient(x, y, z);
+        if (!onCanvas(p)) return false;
+        const hit = d.hitTestClientPoint(p.clientX, p.clientY);
+        return !hit || hit.hitKind !== 'tree' || hit.treeId === ownId;
+      };
+      const evalFrame = () => {
+        const top = d.projectWorldToClient(crop.xm, ground + crop.heightM + 0.35, crop.zm);
+        const r = {
+          logPoints: logPts.filter((q) => visibleAt(q.x, q.y, q.z, null)).length,
+          stumps: stumps.filter((s) => visibleAt(s.xM, s.elevationM + 0.35, s.zM, s.id)).length,
+          groundRing: [0, 1, 2, 3, 4, 5].filter((k) => visibleAt(crop.xm + Math.cos(k * Math.PI / 3) * ringR, ground + 0.1, crop.zm + Math.sin(k * Math.PI / 3) * ringR, crop.treeId)).length,
+          canopyHaloInFrame: Boolean(onCanvas(top) && top.ndcY < 0.92),
+          canopyHaloNdcY: top ? Number(top.ndcY.toFixed(3)) : null,
+          snagPoints: snag ? [0.3, 0.5, 0.7].filter((f) => visibleAt(snag.xM, snag.elevationM + snagH * f, snag.zM, snag.id)).length : 0,
+        };
+        r.score = r.logPoints * 3 + r.stumps * 2 + r.groundRing + (r.canopyHaloInFrame ? 5 : 0) + r.snagPoints * 2;
+        return r;
+      };
+      const pts = [{ xM: crop.xm, zM: crop.zm }, ...stumps];
+      if (log) pts.push(log);
+      if (snag) pts.push(snag);
+      const tx = pts.reduce((a, q) => a + q.xM, 0) / pts.length;
+      const tz = pts.reduce((a, q) => a + q.zM, 0) / pts.length;
+      const ty = ground + crop.heightM * 0.3;
+      let best = null;
+      // 35-45 deg is the default viewing band; steeper 28-32 deg views (reachable by orbiting) are allowed but penalised
+      // so they only win when the closed canopy hides the deadwood from every 35-45 deg view.
+      for (const polarDeg of [40, 36, 44, 32, 28, 22, 16]) {
+        for (let azimuthDeg = 22; azimuthDeg < 382; azimuthDeg += 30) {
+          d.frameWorldPoint(tx, ty, tz, { zoom: 3.2, polarDeg, azimuthDeg, render: false });
+          const r = evalFrame();
+          const outsideBand = Math.max(0, 35 - polarDeg, polarDeg - 45);
+          const pref = r.score - outsideBand * 0.4 - Math.abs(polarDeg - 40) * 0.01 - Math.min(Math.abs(azimuthDeg - 22), 360 - Math.abs(azimuthDeg - 22)) * 0.001;
+          if (!best || pref > best.pref) best = { polarDeg, azimuthDeg, zoom: 3.2, pref, eval: r };
+        }
+      }
+      // Re-centre on the screen bounding box of the key features and zoom it to fill the HUD-free part of the canvas,
+      // so thin ground-level deadwood is large enough to read; keep that only while every feature stays visible.
+      const base = best.eval;
+      const keeps = (r) => r.logPoints >= Math.min(3, base.logPoints) && r.stumps >= Math.min(2, base.stumps) &&
+        r.groundRing >= Math.min(2, base.groundRing) && r.snagPoints >= Math.min(1, base.snagPoints) && r.canopyHaloInFrame === base.canopyHaloInFrame;
+      // Bounding-box points: the log's middle stretch, the stumps, the ground ring, the canopy-top halo and the snag's
+      // middle (the full snag height and log tips may run off-frame; visibility is still checked by keeps()).
+      const keyPts = [
+        ...logPts,
+        ...stumps.map((s) => ({ x: s.xM, y: s.elevationM + 0.4, z: s.zM })),
+        ...[0, 1, 2, 3, 4, 5].map((k) => ({ x: crop.xm + Math.cos(k * Math.PI / 3) * ringR, y: ground, z: crop.zm + Math.sin(k * Math.PI / 3) * ringR })),
+        { x: crop.xm, y: ground + crop.heightM + 1.2, z: crop.zm },
+        ...(snag ? [{ x: snag.xM, y: snag.elevationM + snagH * 0.5, z: snag.zM }] : []),
+      ];
+      const safe = { left: rect.left + 210, right: rect.right - 40, top: rect.top + 50, bottom: rect.bottom - 30 };
+      // Pass 0 picks the zoom that fits the bounding box (its size scales linearly with zoom); every pass re-centres it
+      // at the current zoom, because an orthographic zoom scales about the canvas centre, not the safe-area centre.
+      let fx = tx, fz = tz, zoomFit = best.zoom;
+      for (let pass = 0; pass < 3; pass++) {
+        d.frameWorldPoint(fx, ty, fz, { zoom: zoomFit, polarDeg: best.polarDeg, azimuthDeg: best.azimuthDeg, render: false });
+        const sp = keyPts.map((q) => d.projectWorldToClient(q.x, q.y, q.z));
+        const bx0 = Math.min(...sp.map((p) => p.clientX)), bx1 = Math.max(...sp.map((p) => p.clientX));
+        const by0 = Math.min(...sp.map((p) => p.clientY)), by1 = Math.max(...sp.map((p) => p.clientY));
+        // Screen Jacobian of a ground-plane target shift (moving the target by +1 m moves points by -J px).
+        const o = d.projectWorldToClient(fx, ty, fz), ex = d.projectWorldToClient(fx + 1, ty, fz), ez = d.projectWorldToClient(fx, ty, fz + 1);
+        const j11 = ex.clientX - o.clientX, j12 = ez.clientX - o.clientX, j21 = ex.clientY - o.clientY, j22 = ez.clientY - o.clientY;
+        const det = j11 * j22 - j12 * j21;
+        if (Math.abs(det) < 1e-6) break;
+        const wantX = (bx0 + bx1) / 2 - (safe.left + safe.right) / 2;
+        const wantY = (by0 + by1) / 2 - (safe.top + safe.bottom) / 2;
+        fx += (j22 * wantX - j12 * wantY) / det;
+        fz += (-j21 * wantX + j11 * wantY) / det;
+        if (pass === 0) {
+          const fit = Math.min((safe.right - safe.left) / Math.max(1, bx1 - bx0), (safe.bottom - safe.top) / Math.max(1, by1 - by0));
+          zoomFit = Math.min(8, zoomFit * fit * 0.94);
+        }
+      }
+      d.frameWorldPoint(fx, ty, fz, { zoom: zoomFit, polarDeg: best.polarDeg, azimuthDeg: best.azimuthDeg, render: false });
+      const fitted = evalFrame();
+      if (keeps(fitted)) best = { ...best, zoom: Number(zoomFit.toFixed(3)), eval: fitted, tx: fx, tz: fz };
+      const finalX = best.tx !== undefined ? best.tx : tx;
+      const finalZ = best.tz !== undefined ? best.tz : tz;
+      return { target: { xM: finalX, y: ty, zM: finalZ }, polarDeg: best.polarDeg, azimuthDeg: best.azimuthDeg, zoom: best.zoom, visibility: best.eval,
+        logId: log ? log.id : null, snagId: snag ? snag.id : null, stumpIds: stumps.map((s) => s.id), logPointsTotal: logPts.length };
+    })()`);
+    await frameWorldPoint(cdp, shot.target.xM, shot.target.y, shot.target.zM, { zoom: shot.zoom, polarDeg: shot.polarDeg, azimuthDeg: shot.azimuthDeg });
     await saveScreenshot(cdp, 'stumps-deadwood-and-crop-ring-1920x1080.png');
+    console.log(`SHOTINFO stumps-deadwood-and-crop-ring ${JSON.stringify(shot)}`);
+    telemetry.mixedStand.deadwoodShot = shot;
     telemetry.mixedStand.deadwoodScene_screen = await evaluate(cdp, `(async () => {
       const st = ${STORE};
       const d = (${ADAPTER}).getActiveView25dDiagnostics();
@@ -603,7 +765,7 @@ async function runMixedSpeciesPhase(cdp, audit) {
       return { heightM: tr.heightM, top, base, hitTop: hitTop ? hitTop.treeId : null, camera: d.camera };
     })()`);
   }
-  telemetry.mixedStand.deadwoodScene = { cropPick, compIds, counts: dwDiag.counts, nearestDeadwood: nearbyDw };
+  telemetry.mixedStand.deadwoodScene = { cropPick, compIds, counts: dwDiag.counts, nearestDeadwood: nearbyDw, positions: dwDiag.deadwood };
 
   // Fallback silhouettes: Scots pine (Dry Ridge preset) and Downy birch + Common alder (Wet Valley preset) render
   // without errors through the existing preset create API.
@@ -1208,6 +1370,9 @@ async function runMixedSpeciesPhase(cdp, audit) {
     try { child.kill('SIGKILL'); } catch { /* ignore */ }
     try { rmSync(profile, { recursive: true, force: true }); } catch { /* ignore */ }
   }
-  log(`DRIVER ${vpTag}: ${failures === 0 ? 'PASS' : 'FAIL'} (${failures} failed)`);
-  process.exit(failures === 0 ? 0 : 1);
+  // Exit only after the summary line has been flushed: on a Windows pipe stdout writes are asynchronous, and an
+  // immediate process.exit() could drop it (the PASS/FAIL lines and the exit code were never affected).
+  const code = failures === 0 ? 0 : 1;
+  process.stdout.write(`DRIVER ${vpTag}: ${code === 0 ? 'PASS' : 'FAIL'} (${failures} failed)\n`, () => process.exit(code));
+  setTimeout(() => process.exit(code), 5000).unref();
 })();
