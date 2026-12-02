@@ -37,6 +37,24 @@ internal static class TestRunner
         }
     }
 
+    /// <summary>Passes only when <paramref name="action"/> throws exactly <typeparamref name="TException"/> (not a subclass).</summary>
+    public static void Throws<TException>(Action action, string message) where TException : Exception
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception ex)
+        {
+            if (ex.GetType() != typeof(TException))
+            {
+                throw new InvalidOperationException($"Assertion failed ({message}): expected {typeof(TException).Name}, got {ex.GetType().Name}.");
+            }
+            return;
+        }
+        throw new InvalidOperationException($"Assertion failed ({message}): expected {typeof(TException).Name}, nothing was thrown.");
+    }
+
     public static void ApproxEq(double expected, double actual, double tolerance, string message)
     {
         if (!double.IsFinite(actual) || Math.Abs(expected - actual) > tolerance)

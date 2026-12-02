@@ -133,7 +133,8 @@ public sealed class Year0RackLayoutResult
 /// boundary's extent. Each line is clipped to the boundary; a concave boundary can split one line into several
 /// racks. At each rack mouth the centreline is extended outward by half-width x cot(crossing angle) (capped at
 /// <see cref="MaxMouthExtensionHalfWidths"/> half-widths) so that the full rack width reaches an oblique boundary
-/// instead of leaving a planted wedge beside the rack mouth. Mouths that would overlap on the same line are merged.
+/// instead of leaving a planted wedge beside the rack mouth; boundary edges parallel to the rack, or running back
+/// beside it, never extend a mouth. Intervals that would overlap on the same line are merged to their exact union.
 /// </para>
 /// </summary>
 public static class Year0RackLayoutGenerator
@@ -147,6 +148,9 @@ public static class Year0RackLayoutGenerator
 
     /// <summary>Tolerance used only to find which boundary edge a clipped rack end lies on.</summary>
     private const double EdgeMatchToleranceM = 1e-6;
+
+    /// <summary>A boundary half-edge whose sine against the rack direction is at most this runs alongside the rack.</summary>
+    private const double ParallelSinTolerance = 1e-9;
 
     public static Year0RackLayoutResult Generate(Year0RackLayoutRequest request)
     {
@@ -205,17 +209,20 @@ public static class Year0RackLayoutGenerator
                 {
                     continue; // a line that only touches the boundary yields no rack
                 }
-                double extendStart = MouthExtension(first, along, halfWidth, boundary);
+                double extendStart = MouthExtension(first, (-along.X, -along.Z), halfWidth, boundary);
                 double extendEnd = MouthExtension(last, along, halfWidth, boundary);
                 intervals.Add((t0 - extendStart, t1 + extendEnd));
             }
 
+            // A mouth extension can reach back past an earlier piece's start, so sort by (Lo, Hi) before the
+            // sweep-line merge; overlapping intervals then merge to their exact union [min Lo, max Hi].
+            intervals.Sort((x, y) => x.Lo != y.Lo ? x.Lo.CompareTo(y.Lo) : x.Hi.CompareTo(y.Hi));
             var merged = new List<(double Lo, double Hi)>();
             foreach ((double lo, double hi) in intervals)
             {
                 if (merged.Count > 0 && lo <= merged[^1].Hi + CorridorTolerances.GeometryEpsilonM)
                 {
-                    merged[^1] = (merged[^1].Lo, Math.Max(merged[^1].Hi, hi));
+                    merged[^1] = (Math.Min(merged[^1].Lo, lo), Math.Max(merged[^1].Hi, hi));
                 }
                 else
                 {
@@ -295,10 +302,18 @@ public static class Year0RackLayoutGenerator
     }
 
     /// <summary>
-    /// How far to extend a rack end beyond the boundary crossing so the whole rack width reaches the boundary:
-    /// half-width x |cot(crossing angle)| against the boundary edge(s) at that end, capped.
+    /// How far to extend a rack end beyond the boundary crossing so the whole rack width reaches the boundary.
+    /// <para>
+    /// Each boundary edge through the end point is split into its half-edges leaving that point (one half-edge
+    /// when the end sits on a vertex of the edge, two when it sits inside the edge). Only a half-edge that runs
+    /// ACROSS the rack and FORWARD (outward, away from the rack) bounds the mouth; it needs
+    /// half-width x forward / across = half-width x |cot(crossing angle)|, capped. A half-edge parallel to the rack
+    /// runs alongside it, not across its mouth, and a half-edge running back beside the rack needs no extension;
+    /// both contribute nothing. So a perpendicular exit, including one at a vertex shared with an edge the rack runs
+    /// along, is never extended.
+    /// </para>
     /// </summary>
-    private static double MouthExtension(CorridorPoint2D end, (double X, double Z) along, double halfWidth, CorridorBoundaryPolygon boundary)
+    private static double MouthExtension(CorridorPoint2D end, (double X, double Z) outward, double halfWidth, CorridorBoundaryPolygon boundary)
     {
         double cap = MaxMouthExtensionHalfWidths * halfWidth;
         double best = 0.0;
@@ -314,11 +329,27 @@ public static class Year0RackLayoutGenerator
             double length = CorridorMath.Distance(a, b);
             double tx = (b.X - a.X) / length;
             double tz = (b.Z - a.Z) / length;
-            double sinAngle = Math.Abs(along.X * tz - along.Z * tx);
-            double cosAngle = Math.Abs(along.X * tx + along.Z * tz);
-            double extension = sinAngle <= 1e-12 ? cap : Math.Min(cap, halfWidth * cosAngle / sinAngle);
-            best = Math.Max(best, extension);
+            if (CorridorMath.Distance(end, b) > EdgeMatchToleranceM)
+            {
+                best = Math.Max(best, HalfEdgeExtension(tx, tz, outward, halfWidth, cap)); // half-edge towards b
+            }
+            if (CorridorMath.Distance(end, a) > EdgeMatchToleranceM)
+            {
+                best = Math.Max(best, HalfEdgeExtension(-tx, -tz, outward, halfWidth, cap)); // half-edge towards a
+            }
         }
         return best;
+    }
+
+    /// <summary>Extension demanded by one half-edge leaving the rack end in unit direction (dx, dz).</summary>
+    private static double HalfEdgeExtension(double dx, double dz, (double X, double Z) outward, double halfWidth, double cap)
+    {
+        double across = Math.Abs(dx * outward.Z - dz * outward.X);
+        double forward = dx * outward.X + dz * outward.Z;
+        if (across <= ParallelSinTolerance || forward <= 0.0)
+        {
+            return 0.0;
+        }
+        return Math.Min(cap, halfWidth * forward / across);
     }
 }

@@ -226,13 +226,15 @@ public sealed class ExtractionRackPlan
     public IReadOnlyList<RackIntersectionPreview> PreviewIntersections()
     {
         var previews = new List<RackIntersectionPreview>();
+        // Plan-wide, like AssignStemOwners: a stem felled through any rack is gone from every rack's preview.
+        HashSet<string> executed = ExecutedTreeIds();
         foreach (RackEntry entry in entries)
         {
             if (entry.Record.Status == CorridorStatus.Cancelled)
             {
                 continue;
             }
-            LivingStem[] inside = StemsInside(entry.Record.Geometry, entry.Executed);
+            LivingStem[] inside = StemsInside(entry.Record.Geometry, executed);
             string[] cropWarnings = inside.Where(s => s.IsCropTree).Select(s => s.TreeId).ToArray();
             previews.Add(new RackIntersectionPreview(entry.Record.Id, Array.AsReadOnly(inside), Array.AsReadOnly(cropWarnings)));
         }
@@ -247,6 +249,12 @@ public sealed class ExtractionRackPlan
     /// i.e. it is centreline-based, not edge-to-edge. A pair is rejected as overlapping when
     /// minClearance &lt; (WidthA + WidthB) / 2 (which equals widthM when both widths match); exactly equal is
     /// accepted (the strips touch but do not overlap). A rack whose in-stand centreline length is zero is rejected.
+    /// </para>
+    /// <para>
+    /// Spacing advice is reported for every adjacent pair. Racks A and B are adjacent unless a third rack C is
+    /// closer to both of them than they are to each other: minClearance(A, C) and minClearance(C, B) both below
+    /// minClearance(A, B) - <see cref="CorridorTolerances.GeometryEpsilonM"/> (a relative-neighbourhood rule). The
+    /// rule reads only the symmetric distance table, so it does not depend on rack order, and near-ties keep the pair.
     /// </para>
     /// </summary>
     public RackPlanValidation Validate()
@@ -286,29 +294,29 @@ public sealed class ExtractionRackPlan
             }
         }
 
-        // Spacing advice: each rack against its nearest neighbour (ties go to the lower sequence number).
+        // Spacing advice: every adjacent pair (no third rack clearly closer to both), each reported once.
         var readings = new List<RackSpacingReading>();
-        var seenPairs = new HashSet<(int, int)>();
-        for (int i = 0; i < active.Length; i++)
+        for (int a = 0; a < active.Length; a++)
         {
-            int nearest = -1;
-            for (int j = 0; j < active.Length; j++)
+            for (int b = a + 1; b < active.Length; b++)
             {
-                if (j != i && !double.IsPositiveInfinity(distances[i, j]) && (nearest < 0 || distances[i, j] < distances[i, nearest]))
+                double spacing = distances[a, b];
+                if (double.IsPositiveInfinity(spacing))
                 {
-                    nearest = j;
+                    continue;
                 }
-            }
-            if (nearest < 0)
-            {
-                continue;
-            }
-            int a = Math.Min(i, nearest);
-            int b = Math.Max(i, nearest);
-            if (seenPairs.Add((a, b)))
-            {
-                readings.Add(new RackSpacingReading(
-                    active[a].Record.Id, active[b].Record.Id, distances[a, b], RecommendedRackSpacing.Classify(distances[a, b])));
+                bool hiddenByThirdRack = false;
+                for (int c = 0; c < active.Length && !hiddenByThirdRack; c++)
+                {
+                    hiddenByThirdRack = c != a && c != b
+                        && distances[a, c] < spacing - eps
+                        && distances[c, b] < spacing - eps;
+                }
+                if (!hiddenByThirdRack)
+                {
+                    readings.Add(new RackSpacingReading(
+                        active[a].Record.Id, active[b].Record.Id, spacing, RecommendedRackSpacing.Classify(spacing)));
+                }
             }
         }
         readings.Sort((x, y) =>
@@ -327,6 +335,10 @@ public sealed class ExtractionRackPlan
     /// </summary>
     public RackConfirmResult ConfirmPlan(int year)
     {
+        if (year < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(year), year, "Confirmation year must not be negative.");
+        }
         if (entries.Any(e => e.Record.Status == CorridorStatus.Draft && year < e.Record.CreatedYear))
         {
             throw new ArgumentOutOfRangeException(nameof(year), year, "Confirmation year is earlier than a draft rack's creation year.");
@@ -338,6 +350,7 @@ public sealed class ExtractionRackPlan
         }
 
         Dictionary<string, int> owner = AssignStemOwners();
+        HashSet<string> executed = ExecutedTreeIds();
         var updated = new RackEntry[entries.Length];
         var deltas = new List<CorridorWorkOrderDelta>();
         for (int i = 0; i < entries.Length; i++)
@@ -353,7 +366,7 @@ public sealed class ExtractionRackPlan
             string[] approvedToCancel = entry.ApprovedUnexecuted.Intersect(toRemove, StringComparer.Ordinal).ToArray();
             string[] cropConflicts = cancelled
                 ? NoIds
-                : StemsInside(entry.Record.Geometry, entry.Executed).Where(s => s.IsCropTree).Select(s => s.TreeId).ToArray();
+                : StemsInside(entry.Record.Geometry, executed).Where(s => s.IsCropTree).Select(s => s.TreeId).ToArray();
 
             if (!cancelled || entry.ConfirmedPending.Length > 0)
             {
@@ -500,7 +513,7 @@ public sealed class ExtractionRackPlan
 
         // Approved work that the new geometry would no longer cover would be cancelled at the next confirmation.
         var stillCovered = new HashSet<string>(
-            StemsInside(geometry.Geometry, entry.Executed).Where(s => !s.IsCropTree).Select(s => s.TreeId), StringComparer.Ordinal);
+            StemsInside(geometry.Geometry, ExecutedTreeIds()).Where(s => !s.IsCropTree).Select(s => s.TreeId), StringComparer.Ordinal);
         string[] lost = entry.ApprovedUnexecuted.Where(id => !stillCovered.Contains(id)).ToArray();
         if (lost.Length > 0 && !consent)
         {
@@ -536,7 +549,7 @@ public sealed class ExtractionRackPlan
         {
             covering[s] = new List<int>();
         }
-        var executed = new HashSet<string>(entries.SelectMany(e => e.Executed), StringComparer.Ordinal);
+        HashSet<string> executed = ExecutedTreeIds();
         for (int i = 0; i < entries.Length; i++)
         {
             if (entries[i].Record.Status == CorridorStatus.Cancelled)
@@ -567,8 +580,12 @@ public sealed class ExtractionRackPlan
         return owner;
     }
 
-    private LivingStem[] StemsInside(CorridorGeometry geometry, string[] executed) =>
-        stems.Where(s => !executed.Contains(s.TreeId, StringComparer.Ordinal) && IsInside(geometry, s)).ToArray();
+    /// <summary>Every tree id executed (felled) through any rack in the plan.</summary>
+    private HashSet<string> ExecutedTreeIds() =>
+        new(entries.SelectMany(e => e.Executed), StringComparer.Ordinal);
+
+    private LivingStem[] StemsInside(CorridorGeometry geometry, HashSet<string> executed) =>
+        stems.Where(s => !executed.Contains(s.TreeId) && IsInside(geometry, s)).ToArray();
 
     private bool IsInside(CorridorGeometry geometry, LivingStem stem) =>
         geometry.ContainsPoint(stem.Position) && Boundary.Contains(stem.Position);

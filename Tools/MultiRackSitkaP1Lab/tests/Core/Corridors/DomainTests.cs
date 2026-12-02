@@ -17,6 +17,7 @@ internal static class DomainTests
     private const string Overlap = "s09-overlap-zero-length";
     private const string Ids = "s10-id-sequence";
     private const string Determinism = "s11-determinism";
+    private const string Repairs = "s12-review-repairs";
 
     private const double Tight = 1e-9;
 
@@ -33,6 +34,7 @@ internal static class DomainTests
         RegisterOverlap();
         RegisterIds();
         RegisterDeterminism();
+        ReviewRepairTests.Register(Repairs);
     }
 
     // ------------------------------------------------------------------
@@ -154,7 +156,7 @@ internal static class DomainTests
             TestRunner.ApproxEq(80.0, bent.ClippedLengthM(stand), Tight, "30 + 50 m inside");
         });
 
-        TestRunner.Add(LengthSpacing, "parallel set spacing 18 m measured centreline-to-centreline, nearest neighbours only", () =>
+        TestRunner.Add(LengthSpacing, "parallel set spacing 18 m measured centreline-to-centreline, adjacent pairs only", () =>
         {
             RackPlanValidation v = ThreeRackDraftPlan().Validate();
             TestRunner.True(v.IsValid, "valid");

@@ -2,7 +2,7 @@
 
 - **Spec ID:** `SPEC-multi-2d-corridor-extraction-racks-V1`
 - **Feature ID:** `multi-2d-corridor-extraction-racks-v1`
-- **Status:** `DRAFT — Part 1 (isolated pure-.NET engine) IMPLEMENTED on the feature branch, pending independent review`. The settled decisions in §2 are the owner-approved locked architecture from the Part 1 task packet; they are stated as settled, not as open questions.
+- **Status:** `DRAFT — Part 1 (isolated pure-.NET engine) IMPLEMENTED on the feature branch; independent review returned NEEDS CHANGES (F-001..F-007); repair pass applied, pending re-review`. The settled decisions in §2 are the owner-approved locked architecture from the Part 1 task packet; they are stated as settled, not as open questions.
 - **Owner:** Overall Manager (coordinator: DeepSeek V4.1 Flash). Part 1 author: Claude Opus 5.5 (Primary Builder).
 - **Created:** 2026-12-02
 - **Last updated:** 2026-12-02
@@ -51,14 +51,15 @@ All coordinates are `double` metres on a flat plane, +X east, +Z north. The shar
 - Concave (irregular) rings are supported.
 - **Canonical order:** stored counter-clockwise, starting at the vertex with the smallest X (then the smallest Z). Any rotation or reversal of the same ring yields bit-identical results.
 - `FootprintM2` is the exact shoelace value.
-- `Contains(p)` is **edge-inclusive**: within 1e-9 m of any edge counts as inside; otherwise the even-odd crossing rule decides.
+- `Contains(p)` is **edge-inclusive**: within 1e-9 m of any edge counts as inside; otherwise the even-odd crossing rule decides. A non-finite point (NaN or infinite coordinate) is never inside (fail closed).
 - **Why a separate type:** the corridor module must compile alone (its test project compiles only `src/Core/Corridors/**`), and the importer's type carries import provenance and issue reporting that corridor maths does not need. Part 2 adapts a `WoodlandBoundary` by passing its vertices.
 
 ### 4.2 Corridor geometry (`CorridorGeometry`)
 
 - Built through `TryCreate(centreline, widthM)`. Refused with `CorridorGeometryReason`: fewer than 2 points, non-finite coordinate, width not finite or ≤ 0, a segment ≤ 1e-9 m long, a bend sharper than 90° (`BendTooSharp`), a segment too short for its mitre joins (`SegmentTooShortForBend`), or footprint pieces that overlap each other (`SelfOverlappingFootprint`). Width *range* checks belong to the corridor kind (§4.4), not to geometry.
 - **Footprint:** every centreline segment owns one convex piece of half-width W/2. Corridor ends are flat (perpendicular "butt" ends). At a bend, neighbouring pieces meet on the bend bisector (mitre join), so they share one edge and never overlap. The footprint of a valid mitred strip equals width × centreline length exactly.
-- **Point-in-corridor (`ContainsPoint`):** exact convex-piece test with an **inclusive edge policy**. A point within 1e-9 m of the footprint edge, including the flat ends and the mitre corners, is inside. A point 1e-6 m beyond is outside.
+- **Point-in-corridor (`ContainsPoint`):** exact convex-piece test with an **inclusive edge policy**. A point within 1e-9 m of the footprint edge, including the flat ends and the mitre corners, is inside. A point 1e-6 m beyond is outside. A non-finite point is never inside (fail closed).
+- `ClipCentreline`, `ClippedLengthM` and `FootprintWithinM2` throw `ArgumentNullException` for a null boundary.
 - **Length:** `LengthM` is the full centreline length. `ClippedLengthM(boundary)` is the length inside the boundary.
 - **Boundary clipping:** `ClipCentreline(boundary)` cuts each segment wherever it meets a boundary edge (including collinear overlaps), keeps each sub-interval whose midpoint is inside the boundary (edge-inclusive) and joins pieces that continue across a vertex. A concave boundary can yield several pieces. A centreline lying on a boundary edge counts as inside.
 - **Footprint within the boundary (`FootprintWithinM2`):** each convex piece is intersected with the boundary ring by Sutherland–Hodgman clipping (subject = boundary, clip = convex piece), and the shoelace values are summed. This is exact for concave boundaries. Pieces never overlap, so the sum is the true footprint inside the stand.
@@ -67,8 +68,8 @@ All coordinates are `double` metres on a flat plane, +X east, +Z north. The shar
 ### 4.3 Spacing and clearance definitions
 
 - **Centreline spacing / minClearance(A, B)** is the minimum Euclidean distance between the **in-stand (clipped) centrelines** of A and B, computed exactly as segment-to-segment distance (0 when they cross). It is **centreline-based, not edge-to-edge**.
-- **Overlap rejection:** a pair is rejected when `minClearance < (WidthA + WidthB) / 2 − 1e-9`. When both widths are equal this threshold is exactly `widthM`, as the task packet specifies. Exactly equal is **accepted**: the strips touch but do not overlap. Edge-to-edge clearance can be derived as `minClearance − (WidthA + WidthB) / 2`.
-- **Spacing advice** uses the same distance, classified against the recommended band (§6). Each rack is compared with its nearest neighbour (ties go to the lower sequence number), and pairs are reported once.
+- **Overlap rejection:** a pair is rejected when `minClearance < (WidthA + WidthB) / 2 − 1e-9`. When both widths are equal this threshold is exactly `widthM`, as the task packet specifies. Exactly equal is **accepted**: the strips touch but do not overlap. Edge-to-edge clearance can be derived as `minClearance − (WidthA + WidthB) / 2`. This centreline test is exact for straight strips and for parallel strips. It does not bound the outer corner of a mitred bend, which sits `halfWidth / cos(turn / 2)` from the bend vertex (`halfWidth × √2` at a 90° bend), so two non-parallel racks where one bends can pass the clearance test while their outer mitre corners still overlap slightly (simplified simulation rule).
+- **Spacing advice (adjacent pairs)** uses the same distance, classified against the recommended band (§6). Two non-cancelled racks A and B form an **adjacent pair** unless some third non-cancelled rack C is closer to both of them than they are to each other, i.e. unless `minClearance(A, C) < minClearance(A, B) − 1e-9` **and** `minClearance(C, B) < minClearance(A, B) − 1e-9` (a relative-neighbourhood-graph rule on the minClearance table). Every adjacent pair is reported once, ordered by the sequence number of A, then of B. The rule reads only the symmetric distance table, so the reported pairs do not depend on the order in which racks were created or listed. Near-ties within 1e-9 m keep a pair rather than hiding it, so floating-point rounding cannot drop an adjacent pair. Pairs with no in-stand centreline (infinite distance) are not reported. Limitation (simplified rule): a short third rack lying between two long racks can still hide their pair.
 
 ### 4.4 Records, kinds and ids
 
@@ -105,7 +106,7 @@ All coordinates are `double` metres on a flat plane, +X east, +Z north. The shar
 
 **Layout:** with `along = (sin θ, cos θ)` and `across = (cos θ, −sin θ)`, rack k sits at `across` offset `min_across + edgeOffset + k × spacing` for k = 0, 1, … while the offset is strictly below `max_across`. Each line spans the boundary's full `along` extent and is clipped to the boundary. A concave boundary can split one line into several racks. A line that only touches the boundary produces no rack.
 
-**Rack mouths:** where a rack crosses the boundary obliquely, a flat end would leave a planted wedge beside the mouth. Each end is therefore extended outward by `halfWidth × |cot φ|` (φ = crossing angle against the boundary edge at that end), capped at 3 half-widths. Extended intervals that meet on the same line merge into one rack. The record centreline includes the extension. `ClippedLengthM` still reports only the in-stand length, and footprint is always clipped to the boundary.
+**Rack mouths:** where a rack crosses the boundary obliquely, a flat end would leave a planted wedge beside the mouth. Each end is therefore extended outward by `halfWidth × |cot φ|` (φ = crossing angle against the boundary edge at that end), capped at 3 half-widths. Only boundary edges that run **across** the rack and **forward** (outward, away from the rack) from the end point bound the mouth. When the end sits on a boundary vertex, only the half of each incident edge that leaves that vertex counts. An edge parallel to the rack runs alongside it, not across its mouth, and an edge running back beside the rack needs no extension; neither extends the mouth. So a perpendicular exit is never extended, including one at a vertex shared with an edge the rack runs along. Extended intervals on the same line are sorted by `(start, end)` and those that meet are merged to their exact union (smallest start, largest end) into one rack. The record centreline includes the extension. `ClippedLengthM` still reports only the in-stand length, and footprint is always clipped to the boundary.
 
 **Ids and order:** `ER-001` upward, ordered by line index k, then along the line.
 
@@ -123,12 +124,12 @@ An immutable plan built from a boundary and a snapshot of `LivingStem(TreeId, X,
 
 **Edit:** `Move`, `Rotate` (clockwise about the midpoint of the first and last points), `Resize` (3.0–5.0 m), `Delete`, `Reopen`. Any geometry edit of a `Planned` rack returns it to `Draft`.
 
-**Intersection preview:** `PreviewIntersections()` lists, per non-cancelled rack, the exact stems whose **position (stem centre)** is inside both the rack footprint and the stand boundary (edge-inclusive). Crop Trees caught inside are listed in `CropTreeWarningTreeIds`. **The planner never unmarks or reclassifies a Crop Tree, and never puts one in a pending set.**
+**Intersection preview:** `PreviewIntersections()` lists, per non-cancelled rack, the exact stems whose **position (stem centre)** is inside both the rack footprint and the stand boundary (edge-inclusive), excluding every stem already executed through **any** rack in the plan (the same plan-wide exclusion confirmation uses). Crop Trees caught inside are listed in `CropTreeWarningTreeIds`. **The planner never unmarks or reclassifies a Crop Tree, and never puts one in a pending set.**
 
 **Validation (`Validate`):** over all non-cancelled racks, including harvested ones (they still physically exist):
 - `ZeroClippedLength`: in-stand centreline length ≤ 1e-9 m. Hard.
 - `OverlappingRacks`: as defined in §4.3. Hard.
-- Spacing readings with an advisory per nearest-neighbour pair. Never blocking.
+- Spacing readings with an advisory per adjacent pair (§4.3). Never blocking.
 
 **Confirm (`ConfirmPlan(year)`):** **atomic.** If any hard issue exists, nothing changes and the delta is empty. Otherwise `Draft` → `Planned` (`ConfirmedYear = year`) and pending removals for every rack are reconciled into a `RackWorkOrderDelta`:
 - Each eligible stem has exactly **one owning rack**. Eligible means inside the stand, inside at least one non-cancelled rack, not a Crop Tree, and not executed. A rack that already holds the stem as pending keeps it while it still covers it. Otherwise the lowest sequence number wins. **No tree is ever pending twice.**
@@ -164,11 +165,11 @@ No save impact. Part 1 writes no files and touches no schema. `CorridorStatus`, 
 
 ## 11. Security / write-back
 
-No I/O, network, reflection or unsafe code. All player-shaped input (geometry, widths, spacing, ids, reports) is validated and refused with explicit reason codes. Programmer-contract violations (duplicate stem ids, null arguments, a confirmation year earlier than a draft's creation year, a negative clearance margin) throw `ArgumentException` or `ArgumentOutOfRangeException`. Destructive operations (delete, edits that cancel approved work) are gated as in §8. Nothing in this module can approve or execute felling.
+No I/O, network, reflection or unsafe code. All player-shaped input (geometry, widths, spacing, ids, reports) is validated and refused with explicit reason codes. Programmer-contract violations (duplicate stem ids, null arguments, a negative confirmation year or one earlier than a draft's creation year, a negative clearance margin, a non-finite spacing passed to `RecommendedRackSpacing.Classify`) throw `ArgumentException` (including `ArgumentNullException`) or `ArgumentOutOfRangeException`. Non-finite query points are never inside a corridor or boundary (fail closed, never fail open). Destructive operations (delete, edits that cancel approved work) are gated as in §8. Nothing in this module can approve or execute felling.
 
 ## 12. Determinism
 
-Same inputs on the same runtime and platform give bit-identical outputs. All maths is IEEE `double` in a fixed evaluation order. There is no randomness, wall clock, hashing-order dependence, or culture-dependent formatting. Tie-breaks: corridors by sequence number, tree ids by ordinal string order, Year-0 racks by line index then along-line position, and boundary vertices canonicalised (§4.1). Multiples of 90° use exact sine and cosine. Cross-platform bit-identity of `Math.Sin`/`Math.Cos` for non-axis angles is **not** claimed.
+Same inputs on the same runtime and platform give bit-identical outputs. All maths is IEEE `double` in a fixed evaluation order. There is no randomness, wall clock, hashing-order dependence, or culture-dependent formatting. Tie-breaks: corridors by sequence number, tree ids by ordinal string order, Year-0 racks by line index then along-line position, adjacent spacing pairs by the order-independent rule of §4.3, and boundary vertices canonicalised (§4.1). Multiples of 90° use exact sine and cosine. Cross-platform bit-identity of `Math.Sin`/`Math.Cos` for non-axis angles is **not** claimed.
 
 ## 13. Acceptance criteria
 

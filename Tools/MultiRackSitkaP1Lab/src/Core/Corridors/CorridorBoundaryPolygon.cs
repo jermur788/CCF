@@ -118,10 +118,14 @@ public sealed class CorridorBoundaryPolygon
 
     /// <summary>
     /// Edge-inclusive containment: a point within <see cref="CorridorTolerances.GeometryEpsilonM"/> of any boundary
-    /// edge counts as inside; otherwise the even-odd crossing rule decides.
+    /// edge counts as inside; otherwise the even-odd crossing rule decides. A non-finite point is never inside.
     /// </summary>
     public bool Contains(CorridorPoint2D p)
     {
+        if (!p.IsFinite)
+        {
+            return false;
+        }
         const double eps = CorridorTolerances.GeometryEpsilonM;
         if (p.X < MinX - eps || p.X > MaxX + eps || p.Z < MinZ - eps || p.Z > MaxZ + eps)
         {

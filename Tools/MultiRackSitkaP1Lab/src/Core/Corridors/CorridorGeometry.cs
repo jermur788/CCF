@@ -160,9 +160,14 @@ public sealed class CorridorGeometry
     /// <summary>
     /// Exact point-in-corridor test against the full (unclipped) footprint. Edge policy: a point within
     /// <see cref="CorridorTolerances.GeometryEpsilonM"/> of the footprint edge, including the flat ends, is inside.
+    /// A non-finite point is never inside (every comparison against NaN is false, so it must fail closed here).
     /// </summary>
     public bool ContainsPoint(CorridorPoint2D p)
     {
+        if (!p.IsFinite)
+        {
+            return false;
+        }
         const double eps = CorridorTolerances.GeometryEpsilonM;
         if (p.X < minX - eps || p.X > maxX + eps || p.Z < minZ - eps || p.Z > maxZ + eps)
         {
@@ -190,11 +195,18 @@ public sealed class CorridorGeometry
     }
 
     /// <summary>The parts of the centreline inside the boundary (edge-inclusive), in centreline order.</summary>
-    public IReadOnlyList<IReadOnlyList<CorridorPoint2D>> ClipCentreline(CorridorBoundaryPolygon boundary) =>
-        CorridorClipper.ClipPolyline(centreline, boundary);
+    public IReadOnlyList<IReadOnlyList<CorridorPoint2D>> ClipCentreline(CorridorBoundaryPolygon boundary)
+    {
+        ArgumentNullException.ThrowIfNull(boundary);
+        return CorridorClipper.ClipPolyline(centreline, boundary);
+    }
 
     /// <summary>Length in metres of the centreline inside the boundary.</summary>
-    public double ClippedLengthM(CorridorBoundaryPolygon boundary) => CorridorClipper.PolylinesLengthM(ClipCentreline(boundary));
+    public double ClippedLengthM(CorridorBoundaryPolygon boundary)
+    {
+        ArgumentNullException.ThrowIfNull(boundary);
+        return CorridorClipper.PolylinesLengthM(ClipCentreline(boundary));
+    }
 
     /// <summary>
     /// Footprint inside the boundary, in square metres: each convex piece is intersected with the boundary ring
@@ -202,6 +214,7 @@ public sealed class CorridorGeometry
     /// </summary>
     public double FootprintWithinM2(CorridorBoundaryPolygon boundary)
     {
+        ArgumentNullException.ThrowIfNull(boundary);
         double total = 0.0;
         foreach (CorridorPoint2D[] piece in pieces)
         {

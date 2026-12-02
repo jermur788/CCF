@@ -6,7 +6,7 @@
 - **Implementation under test:** branch `feat/multi-2d-corridor-extraction-racks-engine-20261202-v1` (see the handoff for the exact SHA); base `19a35db0d4acf830c0ec58fff3fb0bd59aa8a901`
 - **Date:** 2026-12-02
 
-A ticked item names the check(s) in `tests/Core/Corridors/DomainTests.cs` that prove it. Those checks were run: 60/60 passed in two separate processes with byte-identical output. Unticked items state why.
+A ticked item names the check(s) in `tests/Core/Corridors/DomainTests.cs` (and, after the review repair pass, `tests/Core/Corridors/ReviewRepairTests.cs`, suite s12) that prove it. Original build: 60/60 passed. After the repair pass: 75/75 passed in two separate processes with byte-identical output. Unticked items state why.
 
 ## Functional requirements (spec §4–§8)
 
@@ -44,6 +44,16 @@ A ticked item names the check(s) in `tests/Core/Corridors/DomainTests.cs` that p
 - [x] Zero clipped length rejected — evidence: s09 "rack entirely outside the stand …"
 - [x] Ids ER-001, ER-002, … deterministic, never reused, independent of input order — evidence: s10 all checks
 - [x] Determinism in-process — evidence: s11 both checks
+
+### Independent review repairs (F-001..F-007)
+
+- [x] Year-0 mouths: parallel boundary edges and edges running back beside the rack never extend a mouth; edge-aligned and vertex exits keep exact endpoints; no spurious merge across a gap — evidence: s12 "F-001a …", "F-001b …", "F-001c …", "F-001d …"
+- [x] Planner spacing advice reports every adjacent pair (order-independent, no rounding-dependent drops) — evidence: s12 "F-002a …", "F-002b …", "F-002c …"
+- [x] Non-finite query points are outside every corridor and boundary; non-finite spacing throws — evidence: s12 "F-003a …", "F-003b …"
+- [x] Intersection preview excludes stems executed through any rack — evidence: s12 "F-004 …"
+- [x] Overlapping extended Year-0 intervals merge to their exact union — evidence: s12 "F-005 …"
+- [x] Negative confirmation year and null boundary arguments are rejected with argument exceptions — evidence: s12 "F-006a …", "F-006b …"
+- [x] Adjacent folded-back boundary edges refused; Year-0 spacing exactly equal to the width accepted — evidence: s12 "F-007a …", "F-007b …"
 
 ## Player / user workflow
 
@@ -91,5 +101,5 @@ A ticked item names the check(s) in `tests/Core/Corridors/DomainTests.cs` that p
 ## Verdict
 
 - **Spec conformance:** NOT VERIFIED (independently) — the builder's self-check passes; the verdict belongs to the reviewer.
-- **Implementation correctness:** NOT VERIFIED (independently) — 60/60 builder checks pass.
+- **Implementation correctness:** NOT VERIFIED (independently). The original review returned NEEDS CHANGES (F-001..F-007). After the repair pass, 75/75 builder checks pass; re-review pending.
 - **Notes:** no Unity, browser, integration or save verification applies to Part 1.

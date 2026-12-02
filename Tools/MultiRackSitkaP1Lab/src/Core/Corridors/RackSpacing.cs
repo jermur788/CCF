@@ -21,9 +21,16 @@ public static class RecommendedRackSpacing
     public const double MaxM = 20.0;
     public const double DefaultTargetM = 18.0;
 
-    /// <summary>Classifies a centreline-to-centreline spacing. Both band ends are inclusive (within the shared tolerance).</summary>
+    /// <summary>
+    /// Classifies a centreline-to-centreline spacing. Both band ends are inclusive (within the shared tolerance).
+    /// A non-finite spacing is a caller error and throws, rather than silently reading as inside the band.
+    /// </summary>
     public static SpacingAdvisory Classify(double spacingM)
     {
+        if (!double.IsFinite(spacingM))
+        {
+            throw new ArgumentOutOfRangeException(nameof(spacingM), spacingM, "Spacing must be a finite number of metres.");
+        }
         if (spacingM < MinM - CorridorTolerances.GeometryEpsilonM)
         {
             return SpacingAdvisory.BelowRecommendedBand;
