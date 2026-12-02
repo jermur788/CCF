@@ -23,6 +23,12 @@ internal enum SiteMoistureMode
 
     /// <summary>A custom builder's authoritative 2.5 m grid, including every per-cell paint override.</summary>
     CustomGrid = 3,
+
+    /// <summary>
+    /// Scenario 2 dry ridge strip: x below the first quarter of the stand width is dry free-draining, the quarter line and above
+    /// is fresh moist mineral (25 % / 75 %). The 50/50 <see cref="DryRidgeMoistSlope"/> map is unchanged.
+    /// </summary>
+    DryRidgeQuarterMoistSlope = 4,
 }
 
 /// <summary>
@@ -35,13 +41,16 @@ internal sealed record SiteMoistureSetting(SiteMoistureMode Mode, SiteMoistureCl
     public static readonly SiteMoistureSetting DryRidgeMoistSlope = new(SiteMoistureMode.DryRidgeMoistSlope, SiteMoistureClass.NeutralLegacy);
     public static readonly SiteMoistureSetting WetValleyAndSlope = new(SiteMoistureMode.WetValleyAndSlope, SiteMoistureClass.NeutralLegacy);
     public static readonly SiteMoistureSetting CustomGrid = new(SiteMoistureMode.CustomGrid, SiteMoistureClass.NeutralLegacy);
+    public static readonly SiteMoistureSetting DryRidgeQuarterMoistSlope =
+        new(SiteMoistureMode.DryRidgeQuarterMoistSlope, SiteMoistureClass.NeutralLegacy);
 
     public static SiteMoistureSetting Whole(SiteMoistureClass moisture) => new(SiteMoistureMode.Whole, moisture);
 
     public bool IsNeutral => Mode == SiteMoistureMode.Whole && WholeClass == SiteMoistureClass.NeutralLegacy;
 
-    /// <summary>True for the two two-zone layouts (either midpoint split).</summary>
-    public bool IsTwoZone => Mode is SiteMoistureMode.DryRidgeMoistSlope or SiteMoistureMode.WetValleyAndSlope;
+    /// <summary>True for the two-zone layouts (either midpoint split, or the Scenario 2 quarter split).</summary>
+    public bool IsTwoZone => Mode is SiteMoistureMode.DryRidgeMoistSlope or SiteMoistureMode.WetValleyAndSlope
+        or SiteMoistureMode.DryRidgeQuarterMoistSlope;
 
     internal SiteMoistureSetting RequireValid()
     {
@@ -58,6 +67,7 @@ internal sealed record SiteMoistureSetting(SiteMoistureMode Mode, SiteMoistureCl
         SiteMoistureMode.DryRidgeMoistSlope => "DryRidgeMoistSlope",
         SiteMoistureMode.WetValleyAndSlope => "WetValleyAndSlope",
         SiteMoistureMode.CustomGrid => "CustomGrid",
+        SiteMoistureMode.DryRidgeQuarterMoistSlope => "DryRidgeQuarterMoistSlope",
         _ => throw new P1Refusal("SiteMoistureInvalid", "unknown site-moisture mode"),
     };
 
@@ -67,6 +77,7 @@ internal sealed record SiteMoistureSetting(SiteMoistureMode Mode, SiteMoistureCl
         "DryRidgeMoistSlope" => SiteMoistureMode.DryRidgeMoistSlope,
         "WetValleyAndSlope" => SiteMoistureMode.WetValleyAndSlope,
         "CustomGrid" => SiteMoistureMode.CustomGrid,
+        "DryRidgeQuarterMoistSlope" => SiteMoistureMode.DryRidgeQuarterMoistSlope,
         _ => throw new P1Refusal("SiteMoistureInvalid", "unknown site-moisture mode: " + value),
     };
 
@@ -89,12 +100,14 @@ internal sealed class SiteMoistureField
 {
     private readonly DryRidgeAndMoistSlopeMap? map;
     private readonly WetValleyAndSlopeMap? valley;
+    private readonly double? quarterBoundaryX;
 
     public SiteMoistureField(SiteMoistureSetting setting, StandBounds bounds, CustomMoistureField? custom = null)
     {
         Setting = setting.RequireValid();
         Bounds = bounds;
         Custom = custom;
+        quarterBoundaryX = setting.Mode == SiteMoistureMode.DryRidgeQuarterMoistSlope ? DryRidgeQuarterBoundaryX(bounds) : null;
         map = setting.Mode == SiteMoistureMode.DryRidgeMoistSlope ? SiteMoistureEngine.CreateDryRidgeAndMoistSlope(bounds) : null;
         valley = setting.Mode == SiteMoistureMode.WetValleyAndSlope
             ? new WetValleyAndSlopeMap(new WetValleyBounds(bounds.MinX, bounds.MinY, bounds.MaxX, bounds.MaxY),
@@ -109,11 +122,21 @@ internal sealed class SiteMoistureField
     public CustomMoistureField? Custom { get; }
     public bool IsNeutral => Setting.IsNeutral;
 
+    /// <summary>
+    /// The dry/moist boundary of the Scenario 2 quarter split: the first 25 % of the stand width (15 m on the 60 m stand).
+    /// The boundary line itself belongs to FreshMoistMineral, the same rule as the Part 1 midpoint map.
+    /// </summary>
+    public static double DryRidgeQuarterBoundaryX(StandBounds bounds) => bounds.MinX + (bounds.MaxX - bounds.MinX) / 4.0;
+
     /// <summary>The class at a point (map coordinates x east, z south). Points on the closed bounds belong to the stand.</summary>
     public SiteMoistureClass At(double xM, double zM)
     {
         if (Setting.Mode == SiteMoistureMode.CustomGrid)
             return Custom!.At(xM, zM);
+        if (quarterBoundaryX is double quarter)
+            return Math.Clamp(xM, Bounds.MinX, Bounds.MaxX) < quarter
+                ? SiteMoistureClass.DryFreeDraining
+                : SiteMoistureClass.FreshMoistMineral;
         if (map is null && valley is null) return Setting.WholeClass;
         double x = Math.Clamp(xM, Bounds.MinX, Bounds.MaxX);
         double z = Math.Clamp(zM, Bounds.MinY, Bounds.MaxY);
@@ -136,6 +159,16 @@ internal sealed class SiteMoistureField
         if (Setting.Mode == SiteMoistureMode.CustomGrid)
             return Custom!.ZoneAreas();
         decimal width = (decimal)(Bounds.MaxX - Bounds.MinX), length = (decimal)(Bounds.MaxY - Bounds.MinY);
+        if (quarterBoundaryX is double quarter)
+        {
+            // Scenario 2: the dry ridge strip is the first quarter of the width, the moist slope the rest.
+            decimal dryStrip = (decimal)(quarter - Bounds.MinX);
+            return Array.AsReadOnly(new[]
+            {
+                new MoistureArea(SiteMoistureClass.DryFreeDraining, dryStrip * length),
+                new MoistureArea(SiteMoistureClass.FreshMoistMineral, (width - dryStrip) * length),
+            });
+        }
         if (valley is not null)
         {
             // Wet valley & slope: the low half of every lane is the moving-water valley, the upper half is the moist slope.
@@ -252,6 +285,9 @@ internal static class SiteMoistureLabels
     /// <summary>The locked whole-stand label of the wet-valley two-zone woodland (Downy birch &amp; Common alder Part 2).</summary>
     public const string WetValleyTwoZoneLabel = "Two-Zone (Wet Valley & Slope)";
 
+    /// <summary>The locked whole-stand label of the Scenario 2 quarter split; it states the unequal shares truthfully.</summary>
+    public const string DryRidgeQuarterTwoZoneLabel = "Two-Zone (Dry Ridge 25% & Moist Slope 75%)";
+
     /// <summary>The custom builder's per-cell site label. It never collapses a painted grid to one class.</summary>
     public const string CustomGridLabel = "Custom site (2.5 m painted grid)";
 
@@ -283,6 +319,7 @@ internal static class SiteMoistureLabels
         SiteMoistureMode.DryRidgeMoistSlope => TwoZoneLabel,
         SiteMoistureMode.WetValleyAndSlope => WetValleyTwoZoneLabel,
         SiteMoistureMode.CustomGrid => CustomGridLabel,
+        SiteMoistureMode.DryRidgeQuarterMoistSlope => DryRidgeQuarterTwoZoneLabel,
         _ => ClassLabel(setting.WholeClass),
     };
 

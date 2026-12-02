@@ -41,7 +41,11 @@ internal sealed record ForestMakerResult(
     /// <summary>True for a recipe whose site is the Wet Valley &amp; Slope two-zone map (Downy birch / Common alder Part 2).</summary>
     internal bool IsWetValley => Recipe.SpeciesMix == ForestMakerSpeciesMix.WetValleyBirchAlder;
 
-    internal ScotsPineGenesis? ScotsPineGenesis() => IsTwoZone
+    /// <summary>True for the Scenario 2 working mixed forest (Sitka matrix, pine/oak/beech pockets, 25/75 dry-ridge site).</summary>
+    internal bool IsWorkingMixedForest => Recipe.SpeciesMix == ForestMakerSpeciesMix.WorkingMixedForest;
+
+    // The working mixed forest lists its genesis Scots pine too; without them the engine would treat those stems as Sitka.
+    internal ScotsPineGenesis? ScotsPineGenesis() => IsTwoZone || IsWorkingMixedForest
         ? new ScotsPineGenesis(ScotsPineTreeIds ?? Array.Empty<string>())
         : null;
 
@@ -74,6 +78,7 @@ internal sealed record ForestMakerResult(
     {
         ForestMakerSpeciesMix.ScotsPineSitkaTwoZone => SiteMoistureSetting.DryRidgeMoistSlope,
         ForestMakerSpeciesMix.WetValleyBirchAlder => SiteMoistureSetting.WetValleyAndSlope,
+        ForestMakerSpeciesMix.WorkingMixedForest => SiteMoistureSetting.DryRidgeQuarterMoistSlope,
         _ => null,
     };
 }
@@ -267,6 +272,9 @@ internal static class ForestMakerGenerator
     internal static Stage5Options? Stage5For(ForestMakerRecipe recipe, Stage5Options? stage5)
     {
         ArgumentNullException.ThrowIfNull(recipe);
+        // Scenario 2 fixes its own browse pressure the same way, so a restored save always agrees with the live session.
+        if (string.Equals(recipe.PresetId, WorkingMixedForestPreset.PresetId, StringComparison.Ordinal))
+            return (stage5 ?? Stage5Options.Default) with { BackgroundBrowsePressure = WorkingMixedForestPreset.BackgroundBrowsePressure };
         if (recipe.CustomWoodland is not { } custom)
             return stage5;
         float pressure = DeerBrowsePresets.Get(custom.DeerBrowsing).BackgroundBrowsePressure;
@@ -608,6 +616,9 @@ internal static class ForestMakerGenerator
 
     private static string PickCohortSpecies(ForestMakerRecipe recipe, int laneIndex, int cellIndex, long xMm, long yMm)
     {
+        // Scenario 2: the species of the stand-wide pocket patch under the stem (WorkingMixedForestPockets).
+        if (recipe.SpeciesMix == ForestMakerSpeciesMix.WorkingMixedForest)
+            return WorkingMixedForestPockets.SpeciesAt(recipe, xMm, yMm);
         if (recipe.SpeciesMix == ForestMakerSpeciesMix.ScotsPineSitkaTwoZone)
         {
             // Same midpoint rule as the Part 1 Dry Ridge & Moist Slope map: x below W/2 is dry, the midpoint and above is moist.
@@ -750,7 +761,7 @@ internal static class ForestMakerGenerator
         string.Create(CultureInfo.InvariantCulture,
             $"forest-maker v{recipe.GeneratorVersion} lane {lane.AreaId} ({lane.WidthMm}x{lane.LengthMm} mm): " +
             $"target {recipe.StemsPerHa}/ha, age {recipe.StartAgeYears}, {sitka} sitka, {oak} oak, {beech} beech") +
-        (recipe.SpeciesMix == ForestMakerSpeciesMix.ScotsPineSitkaTwoZone
+        (recipe.SpeciesMix is ForestMakerSpeciesMix.ScotsPineSitkaTwoZone or ForestMakerSpeciesMix.WorkingMixedForest
             ? string.Create(CultureInfo.InvariantCulture, $", {pine} scots pine")
             : recipe.SpeciesMix == ForestMakerSpeciesMix.WetValleyBirchAlder
                 ? string.Create(CultureInfo.InvariantCulture, $", {birch} downy birch, {alder} common alder")
