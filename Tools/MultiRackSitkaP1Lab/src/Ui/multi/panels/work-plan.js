@@ -1,6 +1,7 @@
 // S0c provenance: panels/work-plan.js [L4] — section(s) 14 from multi.js
+import { currentFence, readOnlyPost } from '../api.js';
 import { actionIcon, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
-import { treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
+import { treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -88,6 +89,124 @@ import { treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approv
           'aria-pressed': String(info.disposition === val),
         }, text))),
       metaText ? el('span', { class: 'disp-meta', 'data-disposition-readout': order.treeId }, metaText) : null);
+  }
+
+  // ---- CCF-2D-UI-REDESIGN R4: compact grouped Fell rows ------------------------------------------------------------------
+  // One row per Fell order: label, species, DBH (engine reading, or "–" when the rack is not loaded), disposition, executor
+  // and Remove. The disposition buttons and the Remove button carry the same data attributes as before, so the existing
+  // delegated listener on #pending-areas sends the same server commands. Visible disposition words are short; each button's
+  // accessible name and tooltip carry the full option name.
+  const DISPOSITION_SHORT = { SellAndExtract: 'Sell', KeepForUse: 'Keep', LeaveAsDeadwood: 'Deadwood' };
+
+  function dispositionCell(order, approved) {
+    const info = stemDispositionInfo(order.areaId, order.treeId);
+    if (approved) return el('span', { class: 'disp-pill', 'data-disposition-row': order.treeId }, info.label);
+    return el('span', { class: 'disp-group disp-compact', role: 'group', 'data-disposition-row': order.treeId,
+      'aria-label': 'Felling disposition for ' + treeLabel(order.treeId) },
+    ...DISPOSITION_OPTIONS.map(([val, text]) => el('button', {
+      type: 'button',
+      class: 'disp-btn',
+      'data-disposition-area': order.areaId,
+      'data-disposition-tree': order.treeId,
+      'data-disposition-value': val,
+      'data-focus-key': 'disp:' + order.areaId + ':' + order.treeId + ':' + val,
+      'aria-pressed': String(info.disposition === val),
+      'aria-label': text + ' — ' + treeLabel(order.treeId),
+      title: text,
+    }, DISPOSITION_SHORT[val])));
+  }
+
+  export function fellTable(areaId, orders, approved, removable) {
+    const econ = isEconomyEnabled();
+    // Repair 1 (F-001): short headers so both rack tables fit their cards at 1280×720. The Remove column header keeps its
+    // name for assistive technology only; each Remove button carries its own full accessible label.
+    const head = ['Tree', 'Species', 'DBH cm'];
+    if (econ) head.push('Disposition', 'Executor');
+    if (removable) head.push(el('span', { class: 'sr-only' }, 'Remove'));
+    const tip = (state.economy && state.economy.fellContractorTooltip) ||
+      'Commercial production felling is contractor-only — not ordinary owner DIY.';
+    return el('table', { class: 'plan-table', 'data-plan-table': approved ? 'approved' : 'pending', 'data-area': areaId },
+      el('caption', { class: 'sr-only' }, (approved ? 'Approved' : 'Pending') + ' Fell orders in ' + areaName(areaId)),
+      el('thead', null, el('tr', null, ...head.map((name) => el('th', { scope: 'col' }, name)))),
+      el('tbody', null, ...orders.map((order) => {
+        const tree = treeIn(order.areaId, order.treeId);
+        return el('tr', { 'data-plan-row': order.treeId, 'data-area': order.areaId },
+          el('th', { scope: 'row', class: 'mono plan-tree', title: order.reason },
+            el('span', { class: 'plan-fell-icon ' + (approved ? 'wp-approved' : 'wp-pending'), 'data-action-icon': 'ccf-action-fell' },
+              useIcon('ccf-action-fell', 16)), treeLabel(order.treeId)),
+          el('td', null, speciesLabel(speciesOf(order.treeId))),
+          el('td', { class: 'num' }, tree && typeof tree.dbhCm === 'number' ? fixed(tree.dbhCm, 1) : '–'),
+          econ ? el('td', null, dispositionCell(order, approved)) : null,
+          econ ? el('td', null, el('span', { class: 'exec-pill exec-locked', title: tip, 'aria-label': 'Contractor only' }, 'Contractor')) : null,
+          removable ? el('td', null, el('button', { type: 'button', class: 'small plan-remove', 'data-remove': order.treeId,
+            'data-area': order.areaId, 'data-focus-key': 'remove:' + order.treeId,
+            'aria-label': label('MultiRemoveFromPlan') + ': ' + treeLabel(order.treeId), title: label('MultiRemoveFromPlan') },
+          el('span', { 'aria-hidden': 'true' }, '×'), el('span', { class: 'plan-remove-word' }, 'Remove'))) : null);
+      })));
+  }
+
+  // ---- CCF-2D-UI-REDESIGN R2/R3: compact summary and the server basal-area projection ------------------------------------
+  function projectionKey() {
+    const v = state.view;
+    return v ? [v.sessionId, v.planStateRevision, v.source.ecologicalYear, v.source.annualRevision, v.source.workRevision].join('|') : null;
+  }
+
+  // Read-only: asks the server for the whole-woodland basal area with and without the current plan's Fell set. A result is
+  // shown only while it still belongs to the same session, source and plan-state revision.
+  export async function refreshPlanProjection() {
+    const key = projectionKey();
+    // A read that failed for this exact key is not repeated on every render; reopening the plan clears the mark (F-005).
+    if (!key || state.lock || state.inspection || state.planProjectionKey === key || state.planProjectionFailedKey === key) return;
+    const req = ++state.planProjectionRequest;
+    state.planProjectionKey = key;
+    state.planProjection = null;
+    state.planProjectionError = null;
+    renderPlanMetrics();
+    const outcome = await readOnlyPost('api/multi/plan/projection', { fence: currentFence() });
+    if (req !== state.planProjectionRequest || projectionKey() !== key) return;
+    const p = outcome.kind === 'ok' ? outcome.payload : null;
+    if (p && p.before && p.after && p.sessionId === state.view.sessionId && p.planStateRevision === state.view.planStateRevision) {
+      state.planProjection = p;
+    } else {
+      state.planProjectionError = outcome.kind === 'refused' || outcome.kind === 'guard' ? outcome.refusal.code : 'Transport';
+      // Repair 1 (F-005): forget the key so closing and reopening the plan retries the same reading.
+      state.planProjectionKey = null;
+      state.planProjectionFailedKey = key;
+    }
+    renderPlanMetrics();
+  }
+
+  function metric(name, value, note, attrs) {
+    return el('div', Object.assign({ class: 'plan-metric' }, attrs || {}),
+      el('dt', null, name), el('dd', { class: 'plan-metric-value' }, value), note ? el('dd', { class: 'plan-metric-note' }, note) : null);
+  }
+
+  export function renderPlanMetrics() {
+    const box = byId('plan-metrics');
+    if (!box || !state.view) return;
+    const view = state.view;
+    const plan = view.approved;
+    const fells = plan ? plan.orders.length : view.pending.length;
+    const econOn = isEconomyEnabled();
+    const econ = state.economy;
+    const q = econOn && econ ? econ.activeQuote : null;
+    const h = q ? q.harvestJob : null;
+    const notQuoted = !econOn ? 'Not quoted' : !econ ? 'Re-read needed' : 'No quote yet';
+    const offNote = !econOn ? 'Money Off' : '';
+    const p = state.planProjection && state.planProjectionKey === projectionKey() ? state.planProjection : null;
+    const baValue = p ? fixed(p.before.basalAreaM2PerHa, 1) + ' → ' + fixed(p.after.basalAreaM2PerHa, 1) : 'Projection unavailable';
+    const baNote = p ? 'm²/ha · whole woodland · ' + (p.fellSet === 'None' ? 'no Fell planned' : p.fellSet.toLowerCase() + ' Fell set')
+      : state.planProjectionError ? 'Not current (' + state.planProjectionError + ')' : 'Reading the server projection…';
+    const floorNote = h ? (h.minimumJobFloorApplied ? 'Minimum fee applied (' + econ.minimumHarvestFloorDisplay + ')' : 'Minimum fee not applied') : offNote;
+    box.replaceChildren(
+      metric('Trees marked for Fell', String(fells), plan ? 'approved plan' : 'pending', { 'data-metric': 'fells' }),
+      metric('Estimated timber volume', h ? h.totalStemVolumeDisplay : q ? 'No Fell quoted' : notQuoted, h ? 'engine-graded stem volume' : offNote, { 'data-metric': 'volume' }),
+      metric('Contractor cost', q ? q.contractorHarvestCostDisplay : notQuoted, floorNote,
+        { 'data-metric': 'contractor', title: h ? h.minimumJobFloorHighlight : null, 'data-floor-applied': h ? String(Boolean(h.minimumJobFloorApplied)) : null }),
+      metric('Expected timber income', q ? q.timberSaleRevenueDisplay : notQuoted, offNote, { 'data-metric': 'income' }),
+      metric('Net cash impact', q ? q.netCashDeltaDisplay : notQuoted, offNote,
+        { 'data-metric': 'net', class: 'plan-metric' + (q ? (q.netCashIsLoss ? ' econ-loss' : ' econ-gain') : '') }),
+      metric('Basal area before → after', baValue, baNote, { 'data-metric': 'basal', 'data-projection': p ? 'current' : 'unavailable' }));
   }
 
   function nonHarvestExecutorRow(kind, areaId, targetKey, approved) {
@@ -193,6 +312,8 @@ import { treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approv
   function renderEconomyQuote() {
     const panel = byId('economy-quote-panel');
     if (!panel) return;
+    const details = byId('plan-quote-details');
+    if (details) details.hidden = !isEconomyEnabled();
     if (!isEconomyEnabled()) {
       panel.hidden = true;
       return;
@@ -327,25 +448,44 @@ import { treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approv
       pendingP.length === 0 && pendingC.length === 0 && pendingPl.length === 0
         ? view.pending.length + ' pending Fell · not felled (' + perAreaCounts(view.pending) + ')'
         : workTotals(view.pending.length, pendingP.length, pendingC.length, pendingPl) + ' pending · nothing executed yet';
-    byId('pending-areas').replaceChildren(...allAreas().map((area) => {
+    // R4: racks with work get a compact section; racks without work are listed on one line instead of one block each.
+    const pendingEmpty = [];
+    const pendingSections = [];
+    for (const area of allAreas()) {
       const orders = ordersIn(view.pending, area.areaId);
       const prunes = ordersIn(pendingP, area.areaId);
       const clears = ordersIn(pendingC, area.areaId);
       const plants = ordersIn(pendingPl, area.areaId);
       const n = orders.length + prunes.length + clears.length + plants.length;
-      return el('section', { class: 'plan-area', 'aria-label': 'Pending in ' + areaName(area.areaId) },
+      if (n === 0) { pendingEmpty.push(areaName(area.areaId)); continue; }
+      pendingSections.push(el('section', { class: 'plan-area', 'aria-label': 'Pending in ' + areaName(area.areaId) },
         el('h4', null, areaName(area.areaId) + ' · ' + plural(n, 'pending order', 'pending orders')),
-        n === 0 ? el('p', { class: 'small-note' }, 'No pending orders in this rack.') : null,
-        orders.length === 0 ? null : orderList(orders, false, true),
+        orders.length === 0 ? null : fellTable(area.areaId, orders, false, true),
         prunes.length === 0 ? null : pruneList(prunes, false, true),
-        ecoOrderList(clears, plants, false, true));
-    }));
+        ecoOrderList(clears, plants, false, true)));
+    }
+    if (pendingEmpty.length > 0 && pendingCount > 0) {
+      pendingSections.push(el('p', { class: 'small-note plan-empty-racks' }, 'No pending orders in ' + pendingEmpty.join(', ') + '.'));
+    }
+    byId('pending-areas').replaceChildren(...pendingSections);
     const approve = byId('approve');
     approve.textContent = label('MultiApprove') + ' · ' + plural(pendingCount, 'order', 'orders');
     approve.hidden = pendingCount === 0 || plan !== null;
-    byId('approved-empty').hidden = plan !== null;
+    byId('approved-empty').hidden = plan !== null || pendingCount > 0;
     byId('approved-box').hidden = plan === null;
+    byId('execute').hidden = plan === null;
+    byId('cancel-approved').hidden = plan === null;
+    renderPlanMetrics();
+    syncPlanOverlay();
+    if (isPlanOverlayOpen()) refreshPlanProjection();
+    const statusBox = byId('plan-commit-status');
+    const q = isEconomyEnabled() && state.economy ? state.economy.activeQuote : null;
+    const verdict = q && !q.isEligible && q.upfrontCashVerdict ? ' · ' + q.upfrontCashVerdict : '';
     if (plan === null) {
+      statusBox.textContent = (pendingCount === 0
+        ? 'No pending orders · mark trees on the map to propose work'
+        : 'Draft · ' + plural(pendingCount, 'pending order', 'pending orders') + ' · editing open · Approve locks editing; Execute comes after approval') + verdict;
+      statusBox.setAttribute('data-plan-state', pendingCount === 0 ? 'empty' : 'draft');
       byId('approved-areas').replaceChildren();
       byId('approved-total').textContent = '';
       return;
@@ -356,18 +496,26 @@ import { treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approv
       ? plan.orders.length + ' approved · still standing'
       : workTotals(plan.orders.length, approvedP.length, approvedC.length, approvedPl) + ' approved · nothing executed yet';
     byId('approved-sub').textContent = 'Execution has not happened. Year remains ' + view.source.ecologicalYear + ' · approved in year ' + plan.source.ecologicalYear + '.';
-    byId('approved-areas').replaceChildren(...allAreas().map((area) => {
+    statusBox.textContent = 'Approved · ' + plural(approvedCount, 'order', 'orders') + ' · quote frozen · approved in Year ' +
+      plan.source.ecologicalYear + ' · Execute keeps the year at ' + view.source.ecologicalYear + verdict;
+    statusBox.setAttribute('data-plan-state', 'approved');
+    const approvedEmpty = [];
+    const approvedSections = [];
+    for (const area of allAreas()) {
       const orders = ordersIn(plan.orders, area.areaId);
       const prunes = ordersIn(approvedP, area.areaId);
       const clears = ordersIn(approvedC, area.areaId);
       const plants = ordersIn(approvedPl, area.areaId);
       const n = orders.length + prunes.length + clears.length + plants.length;
-      return el('section', { class: 'plan-area', 'aria-label': 'Approved in ' + areaName(area.areaId) },
-        el('h4', null, areaName(area.areaId) + ' · ' + (n === 0 ? 'no orders' : plural(n, 'order', 'orders'))),
-        orders.length === 0 ? null : orderList(orders, true, false),
+      if (n === 0) { approvedEmpty.push(areaName(area.areaId)); continue; }
+      approvedSections.push(el('section', { class: 'plan-area', 'aria-label': 'Approved in ' + areaName(area.areaId) },
+        el('h4', null, areaName(area.areaId) + ' · ' + plural(n, 'order', 'orders')),
+        orders.length === 0 ? null : fellTable(area.areaId, orders, true, false),
         prunes.length === 0 ? null : pruneList(prunes, true, false),
-        ecoOrderList(clears, plants, true, false));
-    }), technicalPlan(plan.planId, plan.executionKey));
+        ecoOrderList(clears, plants, true, false)));
+    }
+    if (approvedEmpty.length > 0) approvedSections.push(el('p', { class: 'small-note plan-empty-racks' }, 'No approved orders in ' + approvedEmpty.join(', ') + '.'));
+    byId('approved-areas').replaceChildren(...approvedSections, technicalPlan(plan.planId, plan.executionKey));
     byId('cancel-approved').textContent = label('MultiCancelApproved');
     byId('execute').textContent = readoutState() === 'unavailable' ? label('MultiExecute') + ' · re-read needed' :
       label('MultiExecute') + ' · ' + plural(approvedCount, 'order', 'orders');
@@ -789,11 +937,90 @@ import { treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approv
   let paneChangeListener = null;
   export function onPaneChange(listener) { paneChangeListener = typeof listener === 'function' ? listener : null; }
 
+  // ---- CCF-2D-UI-REDESIGN R1/R6: the Work Plan pane shown as a spacious overlay --------------------------------------------
+  // The overlay is the existing #pane-plan (never a second plan). It is open while the plan pane is the inspector's pane, the
+  // inspector is expanded and a woodland is on screen. Opening or closing it changes presentation only.
+  let paneBeforePlan = 'tree';
+  let planOpener = null;
+  export function isPlanOverlayOpen() { return document.body.getAttribute('data-plan-overlay') === 'open'; }
+  export function syncPlanOverlay() {
+    const side = byId('side');
+    const open = Boolean(side && side.getAttribute('data-pane') === 'plan' && !state.inspectorCollapsed && state.woodlandChosen);
+    const wanted = open ? 'open' : 'closed';
+    if (document.body.getAttribute('data-plan-overlay') !== wanted) document.body.setAttribute('data-plan-overlay', wanted);
+  }
+  // Close returns to the pane that was open before and gives focus back to the control that opened the plan.
+  export function closePlanOverlay(restoreFocus) {
+    if (!isPlanOverlayOpen()) return false;
+    showPane(paneBeforePlan && paneBeforePlan !== 'plan' ? paneBeforePlan : 'tree');
+    const opener = planOpener;
+    planOpener = null;
+    if (restoreFocus && opener && opener.isConnected && !opener.closest('#pane-plan') && !opener.closest('[hidden]') &&
+      typeof opener.focus === 'function') opener.focus();
+    return true;
+  }
+
+  // Repair 1 (F-002): keyboard focus stays inside the open overlay (aria-modal). The floating tutorial card, which sits above
+  // the dimming, and an open explanation popover stay reachable; everything behind the backdrop is skipped.
+  const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+  function planFocusables() {
+    const roots = [byId('pane-plan')];
+    const dock = byId('tutorial-dock');
+    if (dock && dock.getAttribute('data-tutorial-active') === 'true') roots.push(dock);
+    const pop = byId('explain-popover');
+    if (pop && !pop.hidden) roots.push(pop);
+    const out = [];
+    for (const root of roots) {
+      for (const node of root.querySelectorAll(FOCUSABLE)) {
+        if (node.closest('[hidden]') || node.closest('details:not([open]) > :not(summary)')) continue;
+        const rects = node.getClientRects();
+        if (rects.length === 0 || getComputedStyle(node).visibility === 'hidden') continue;
+        out.push(node);
+      }
+    }
+    return out;
+  }
+  function insidePlanScope(node) {
+    if (!node) return false;
+    return Boolean(node.closest('#pane-plan') || node.closest('#explain-popover') ||
+      (node.closest('#tutorial-dock') && byId('tutorial-dock').getAttribute('data-tutorial-active') === 'true'));
+  }
+  // Called by main.js for every Tab key press. Returns true when it moved focus itself.
+  export function trapPlanFocus(event) {
+    if (event.key !== 'Tab' || !isPlanOverlayOpen() || document.querySelector('dialog[open]')) return false;
+    const items = planFocusables();
+    if (items.length === 0) return false;
+    // Focus always moves explicitly through this list (wrapping at both ends), so the browser's own Tab order can never step
+    // from the overlay to a control behind the backdrop.
+    const index = items.indexOf(document.activeElement);
+    const next = index < 0 ? (event.shiftKey ? items[items.length - 1] : items[0])
+      : items[(index + (event.shiftKey ? -1 : 1) + items.length) % items.length];
+    event.preventDefault();
+    next.focus();
+    return true;
+  }
+  export function focusPlanHeading() {
+    const heading = byId('plan-heading');
+    if (heading && isPlanOverlayOpen() && !insidePlanScope(document.activeElement)) heading.focus();
+  }
+
   export function showPane(name) {
     if (!PANES.includes(name)) return;
     // CCF-2D-FULLSCREEN R5: opening any inspector view (tree, Work Plan, Learn, …) expands a collapsed inspector.
     if (typeof hooks.expandInspector === 'function') hooks.expandInspector();
+    const previous = byId('side').getAttribute('data-pane');
+    const opening = name === 'plan' && previous !== 'plan';
+    if (opening) {
+      state.planProjectionFailedKey = null;
+      paneBeforePlan = previous || 'tree';
+      const active = document.activeElement;
+      planOpener = active && active !== document.body ? active : null;
+    }
     byId('side').setAttribute('data-pane', name);
+    syncPlanOverlay();
+    if (name === 'plan' && isPlanOverlayOpen()) refreshPlanProjection();
+    // Repair 1 (F-002): opening the overlay moves focus into it (the heading), whichever control opened it.
+    if (opening) focusPlanHeading();
     for (const button of document.querySelectorAll('[data-pane-button]')) {
       button.setAttribute('aria-pressed', String(button.getAttribute('data-pane-button') === name));
     }

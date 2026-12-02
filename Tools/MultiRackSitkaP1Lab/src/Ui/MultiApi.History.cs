@@ -303,6 +303,337 @@ internal sealed partial class PlayerApi
             summary.Areas, summary.ProvenanceLabel, summary.ProvenanceLabel, summary.HonestyLabel));
     }
 
+    // ---- CCF-2D-UI-REDESIGN (spec multi-2d-ui-redesign-v1) read-only presentation projections ---------------------------
+
+    private const int DefaultTimelineMaxYears = 120;
+    private const int MaxTimelineMaxYears = 200;
+
+    // R3: read-only projected whole-woodland basal area before -> after the exact Fell set of the current plan (the approved
+    // plan when one exists, otherwise the pending Fell orders). It only calls the existing pure summary helpers on the
+    // committed roster and on the same roster without those trees: no execution, work event, time advance or RNG.
+    private async Task ReadMultiPlanProjectionAsync(HttpContext context)
+    {
+        var request = await ReadMultiRequestAsync<MultiFenceRequest>(context, MultiFenceMembers);
+        if (request is null) return;
+        int status;
+        object payload;
+        lock (multiHost.SyncLock)
+        {
+            var view = multiHost.Current.Adapter.Read();
+            Notice? refusal = ValidateFenceNotice(request.Fence!, view);
+            if (refusal is not null)
+            {
+                status = StatusCodes.Status409Conflict;
+                payload = new MultiReadOnlyRefusalPayload(FenceOf(view), refusal);
+            }
+            else
+            {
+                status = StatusCodes.Status200OK;
+                payload = BuildPlanProjection(view);
+            }
+        }
+        await WriteJsonAsync(context, status, payload);
+    }
+
+    private static MultiPlanProjectionPayload BuildPlanProjection(MultiAreaSessionView view)
+    {
+        bool approved = view.Approved is not null;
+        var orders = approved ? view.Approved!.Orders : view.Pending;
+        var felled = new HashSet<(string AreaId, string TreeId)>();
+        foreach (var order in orders)
+            if (order.Action == WorkAction.Fell) felled.Add((order.AreaId, order.TreeId));
+
+        var before = new (IEnumerable<AnnualTree> Trees, float AreaHa, int CropTreeCount)[view.Areas.Count];
+        var after = new (IEnumerable<AnnualTree> Trees, float AreaHa, int CropTreeCount)[view.Areas.Count];
+        var areas = new MultiPlanProjectionAreaDto[view.Areas.Count];
+        for (int i = 0; i < view.Areas.Count; i++)
+        {
+            var area = view.Areas[i];
+            var retained = area.Trees.Where(tree => !felled.Contains((area.AreaId, tree.TreeId))).ToArray();
+            before[i] = (area.Trees, area.AreaHa, area.CropTreeIds.Count);
+            after[i] = (retained, area.AreaHa, area.CropTreeIds.Count);
+            var standBefore = WorkRules.Summarize(area.Trees, area.AreaHa);
+            var standAfter = WorkRules.Summarize(retained, area.AreaHa);
+            areas[i] = new MultiPlanProjectionAreaDto(area.AreaId, felled.Count(key => key.AreaId == area.AreaId),
+                standBefore.LivingCount, standAfter.LivingCount, standBefore.BasalAreaM2PerHa, standAfter.BasalAreaM2PerHa);
+        }
+        var wholeBefore = WoodlandStandSummaries.Compute(before);
+        var wholeAfter = WoodlandStandSummaries.Compute(after);
+        return new MultiPlanProjectionPayload(
+            view.SessionId, view.PlanStateRevision, view.Source,
+            FellSet: felled.Count == 0 ? "None" : approved ? "Approved" : "Pending",
+            FellCount: felled.Count,
+            Before: new MultiPlanProjectionStandDto(wholeBefore.LivingCount, wholeBefore.AreaHa, wholeBefore.BasalAreaM2PerHa),
+            After: new MultiPlanProjectionStandDto(wholeAfter.LivingCount, wholeAfter.AreaHa, wholeAfter.BasalAreaM2PerHa),
+            Areas: Array.AsReadOnly(areas),
+            Provenance: HistoryProvenanceCatalog.LabelOf(HistoryProvenance.Derived),
+            Note: "Projection only: living-tree basal area over the whole woodland area, with and without the planned Fell set. " +
+                "Nothing is executed and no year passes.");
+    }
+
+    // R8/R9: one bounded, read-only chart series over the recorded years, taken from ONE committed snapshot (the caller's
+    // fence is checked and every read happens under the session lock). Whole-woodland figures are display aggregates of the
+    // recorded per-rack values: area-weighted basal area and the pooled quadratic mean DBH (sqrt of the stem-weighted mean of
+    // squared per-rack QMD). Anything the engine did not record is null with a NOT RECORDED provenance label.
+    private async Task ReadMultiHistoryTimelineAsync(HttpContext context)
+    {
+        var request = await ReadMultiRequestAsync<MultiTimelineRequest>(context, MultiFenceMembers);
+        if (request is null) return;
+        if ((request.StartYear is int s && s < 0) || (request.MaxYears is int m && m < 1))
+        {
+            await WriteErrorAsync(context, StatusCodes.Status400BadRequest, "BadRequest",
+                "startYear must be non-negative and maxYears at least 1; nothing changed");
+            return;
+        }
+        int status;
+        object payload;
+        lock (multiHost.SyncLock)
+        {
+            var active = multiHost.Current;
+            var view = active.Adapter.Read();
+            Notice? refusal = ValidateFenceNotice(request.Fence!, view);
+            if (refusal is not null)
+            {
+                status = StatusCodes.Status409Conflict;
+                payload = new MultiReadOnlyRefusalPayload(FenceOf(view), refusal);
+            }
+            else
+            {
+                status = StatusCodes.Status200OK;
+                payload = BuildTimeline(active, view, request.StartYear ?? 0,
+                    Math.Min(request.MaxYears ?? DefaultTimelineMaxYears, MaxTimelineMaxYears));
+            }
+        }
+        await WriteJsonAsync(context, status, payload);
+    }
+
+    private static MultiTimelinePayload BuildTimeline(MultiSessionState active, MultiAreaSessionView view, int startYear, int maxYears)
+    {
+        string recorded = HistoryProvenanceCatalog.LabelOf(HistoryProvenance.Recorded);
+        string current = HistoryProvenanceCatalog.LabelOf(HistoryProvenance.Current);
+        string notRecorded = HistoryProvenanceCatalog.LabelOf(HistoryProvenance.NotRecorded);
+        int currentYear = view.Source.EcologicalYear;
+        int first = Math.Min(startYear, currentYear);
+        int last = Math.Min(currentYear, first + maxYears - 1);
+        var areaHa = view.Areas.ToDictionary(a => a.AreaId, a => (double)a.AreaHa, StringComparer.Ordinal);
+
+        var annualByAfter = new Dictionary<int, MultiAreaYearRecord>();
+        var annualByBefore = new Dictionary<int, MultiAreaYearRecord>();
+        foreach (var record in view.AnnualHistory)
+        {
+            annualByAfter[record.YearAfter] = record;
+            annualByBefore[record.YearBefore] = record;
+        }
+        var eventsByYear = view.Events.GroupBy(e => e.EcologicalYear).ToDictionary(g => g.Key, g => g.ToArray());
+        var index = active.Session.ReadHistoryIndex(pageSize: Math.Max(1, currentYear + 2));
+        var countsByYear = index.Items.ToDictionary(item => item.Year, item => item.ExecutedActionCounts);
+        bool economyActive = active.Session.SelectedModels.IsEconomyEnabled;
+
+        // Natural regeneration: the recorded per-area annual accounts of each annual transition (start and end abundance).
+        var regenEnd = new Dictionary<int, double?>();
+        double? regenStartYear0 = null;
+        foreach (var record in view.AnnualHistory)
+        {
+            if (record.YearAfter > last) continue;
+            var outcome = active.Session.ReadHistoryYear(record.YearBefore).AnnualOutcomeNextYear;
+            if (outcome is null) continue;
+            var accounts = outcome.Areas.SelectMany(a => a.NaturalRegeneration).ToArray();
+            if (accounts.Length == 0) continue;
+            regenEnd[record.YearAfter] = accounts.Sum(r => r.EndingAbundance);
+            if (record.YearBefore == 0) regenStartYear0 = accounts.Sum(r => r.StartingAbundance);
+        }
+
+        var years = new List<MultiTimelineYearDto>();
+        int cumulativeFells = 0;
+        int cumulativeDeaths = 0;
+        long cumRevenue = 0, cumSold = 0, cumDeadwood = 0, cumFelledVolume = 0;
+        for (int y = 0; y <= last; y++)
+        {
+            var counts = countsByYear.TryGetValue(y, out var c) ? c : ExecutedActionCounts.Zero;
+            cumulativeFells += counts.Fell;
+            eventsByYear.TryGetValue(y, out var yearEvents);
+
+            MultiTimelineStandDto? start = null;
+            if (y > 0 && annualByAfter.TryGetValue(y, out var ending))
+                start = AggregateStand(ending.Areas.Select(a => (a.AreaId, a.After)).ToArray(), areaHa, recorded,
+                    "Recorded at the end of the annual step " + (y - 1) + " → " + y);
+            else if (y == 0 && yearEvents is { Length: > 0 })
+                start = AggregateStand(yearEvents[0].Areas.Select(a => (a.AreaId, a.Before)).ToArray(), areaHa, recorded,
+                    "Recorded on the first work receipt of Year 0, before that work");
+            else if (y == 0 && annualByBefore.TryGetValue(0, out var firstStep))
+                start = AggregateStand(firstStep.Areas.Select(a => (a.AreaId, a.Before)).ToArray(), areaHa, recorded,
+                    "Recorded at the start of the annual step 0 → 1");
+            else if (y == currentYear)
+                start = AggregateStand(view.Areas.Select(a => (a.AreaId, a.Stand)).ToArray(), areaHa, current,
+                    "Current reading of the woodland (no annual step has recorded this year)");
+
+            MultiTimelineStandDto? afterWork = null;
+            if (counts.Fell > 0 && yearEvents is { Length: > 0 })
+                afterWork = AggregateStand(yearEvents[^1].Areas.Select(a => (a.AreaId, a.After)).ToArray(), areaHa, recorded,
+                    "Recorded on the last work receipt of Year " + y + ", after that work");
+
+            int? deaths = null;
+            if (y > 0 && annualByAfter.TryGetValue(y, out var step))
+            {
+                deaths = step.Areas.Sum(a => a.NaturalDeaths.Count);
+                cumulativeDeaths += deaths.Value;
+            }
+
+            double? regen = y == 0 ? regenStartYear0 : regenEnd.TryGetValue(y, out var r) ? r : null;
+
+            MultiTimelineEconomyDto? economy = null;
+            if (economyActive)
+            {
+                var eh = active.Session.ReadEconomyHistoryYear(y);
+                if (eh.EconomyActive)
+                {
+                    long sold = 0, deadwood = 0, felledVolume = 0;
+                    foreach (var settlement in eh.Settlements)
+                    {
+                        if (settlement.HarvestJob is not { } job) continue;
+                        sold += job.SaleVolumeCm3;
+                        deadwood += job.DeadwoodStemVolumeCm3;
+                        felledVolume += job.TotalStemVolumeCm3;
+                    }
+                    long revenue = eh.TotalTimberRevenueCents ?? 0L;
+                    cumRevenue += revenue;
+                    cumSold += sold;
+                    cumDeadwood += deadwood;
+                    cumFelledVolume += felledVolume;
+                    economy = new MultiTimelineEconomyDto(
+                        revenue, cumRevenue, eh.NetCashDeltaCents, eh.ClosingCashCents,
+                        felledVolume, cumFelledVolume, sold, cumSold, deadwood, cumDeadwood,
+                        cumFelledVolume / 1_000_000.0, cumSold / 1_000_000.0, cumDeadwood / 1_000_000.0,
+                        EconomyDefaults.FormatEuros(cumRevenue), FormatVolumeM3(cumFelledVolume), FormatVolumeM3(cumSold),
+                        FormatVolumeM3(cumDeadwood), eh.ClosingCashCents is long closing ? EconomyDefaults.FormatEuros(closing) : null,
+                        recorded);
+                }
+            }
+
+            if (y < first) continue;
+            years.Add(new MultiTimelineYearDto(y, start, afterWork, counts.Fell > 0, counts, cumulativeFells,
+                deaths, y == 0 || deaths is not null ? cumulativeDeaths : null,
+                regen, regen is null ? notRecorded : recorded, economy));
+        }
+
+        MultiTimelineCurrentDeadwoodDto? deadwoodNow = null;
+        var comparison = active.Session.ReadHistoryYear(currentYear).LaterObservedComparison;
+        if (comparison.TotalCurrentDeadwoodCount is int count)
+            deadwoodNow = new MultiTimelineCurrentDeadwoodDto(currentYear, count, comparison.TotalCurrentDeadwoodVolumeM3, current);
+
+        bool complete = last >= currentYear;
+        return new MultiTimelinePayload(
+            view.SessionId, FenceOf(view), currentYear, first, last, complete, complete ? null : last + 1,
+            economyActive, areaHa.Values.Sum(), Array.AsReadOnly(years.ToArray()), deadwoodNow,
+            DiameterMetric: "QuadraticMeanDbhCm",
+            DiameterMetricLabel: "Quadratic mean DBH",
+            DiameterMetricNote: "Quadratic mean DBH is the diameter of the tree of average basal area. The annual record stores " +
+                "it per rack; arithmetic average DBH is not recorded by year.",
+            RegenerationLabel: "Natural regeneration abundance (engine occupancy index, not a seedling count)",
+            WholeWoodlandNote: "Whole-woodland values combine the recorded per-rack values: basal area weighted by rack area, " +
+                "quadratic mean DBH pooled by living stems.",
+            DeadwoodNote: "Deadwood returned to the forest floor is not recorded by year. Current deadwood is a reading of today " +
+                "only. Felled stems left as deadwood are recorded with Money On.");
+    }
+
+    private static MultiTimelineStandDto? AggregateStand(IReadOnlyList<(string AreaId, AnnualStand Stand)> areas,
+        IReadOnlyDictionary<string, double> areaHa, string provenance, string source)
+    {
+        if (areas.Count != areaHa.Count) return null;
+        int living = 0;
+        double weightedBasal = 0.0, totalHa = 0.0, squaredQmdSum = 0.0;
+        foreach (var (areaId, stand) in areas)
+        {
+            if (!areaHa.TryGetValue(areaId, out double ha)) return null;
+            living += stand.LivingCount;
+            totalHa += ha;
+            weightedBasal += stand.BasalAreaM2PerHa * ha;
+            squaredQmdSum += stand.LivingCount * stand.QuadraticMeanDbhCm * stand.QuadraticMeanDbhCm;
+        }
+        if (totalHa <= 0.0) return null;
+        double? qmd = living > 0 ? Math.Sqrt(squaredQmdSum / living) : null;
+        return new MultiTimelineStandDto(living, weightedBasal / totalHa, qmd, provenance, source);
+    }
+
+    private sealed record MultiTimelineRequest(MultiAreaFence? Fence, int? StartYear, int? MaxYears);
+
+    private sealed record MultiReadOnlyRefusalPayload(MultiAreaFence Fence, Notice Refusal);
+
+    private sealed record MultiPlanProjectionStandDto(int LivingCount, double AreaHa, double BasalAreaM2PerHa);
+
+    private sealed record MultiPlanProjectionAreaDto(string AreaId, int FellCount, int LivingBefore, int LivingAfter,
+        double BasalAreaBeforeM2PerHa, double BasalAreaAfterM2PerHa);
+
+    private sealed record MultiPlanProjectionPayload(
+        string SessionId,
+        int PlanStateRevision,
+        MultiAreaSourceToken Source,
+        string FellSet,
+        int FellCount,
+        MultiPlanProjectionStandDto Before,
+        MultiPlanProjectionStandDto After,
+        IReadOnlyList<MultiPlanProjectionAreaDto> Areas,
+        string Provenance,
+        string Note);
+
+    private sealed record MultiTimelineStandDto(int LivingCount, double BasalAreaM2PerHa, double? QuadraticMeanDbhCm,
+        string Provenance, string Source);
+
+    private sealed record MultiTimelineEconomyDto(
+        long TimberRevenueCents,
+        long CumulativeTimberRevenueCents,
+        long? NetCashDeltaCents,
+        long? ClosingCashCents,
+        long FelledVolumeCm3,
+        long CumulativeFelledVolumeCm3,
+        long SoldVolumeCm3,
+        long CumulativeSoldVolumeCm3,
+        long DeadwoodVolumeCm3,
+        long CumulativeDeadwoodVolumeCm3,
+        double CumulativeFelledVolumeM3,
+        double CumulativeSoldVolumeM3,
+        double CumulativeDeadwoodVolumeM3,
+        string CumulativeTimberRevenueDisplay,
+        string CumulativeFelledVolumeDisplay,
+        string CumulativeSoldVolumeDisplay,
+        string CumulativeDeadwoodVolumeDisplay,
+        string? ClosingCashDisplay,
+        string Provenance);
+
+    private sealed record MultiTimelineYearDto(
+        int Year,
+        MultiTimelineStandDto? Start,
+        MultiTimelineStandDto? AfterWork,
+        bool ExecutedThinning,
+        ExecutedActionCounts ExecutedActions,
+        int CumulativeFelledStems,
+        int? NaturalDeaths,
+        int? CumulativeNaturalDeaths,
+        double? RegenerationAbundance,
+        string RegenerationProvenance,
+        MultiTimelineEconomyDto? Economy);
+
+    private sealed record MultiTimelineCurrentDeadwoodDto(int AsOfYear, int Count, double? VolumeM3, string Provenance);
+
+    private sealed record MultiTimelinePayload(
+        string SessionId,
+        MultiAreaFence Fence,
+        int CurrentYear,
+        int StartYear,
+        int EndYear,
+        bool Complete,
+        int? NextStartYear,
+        bool EconomyActive,
+        double TotalAreaHa,
+        IReadOnlyList<MultiTimelineYearDto> Years,
+        MultiTimelineCurrentDeadwoodDto? CurrentDeadwood,
+        string DiameterMetric,
+        string DiameterMetricLabel,
+        string DiameterMetricNote,
+        string RegenerationLabel,
+        string WholeWoodlandNote,
+        string DeadwoodNote);
+
     private static MultiAreaFence FenceOf(MultiAreaSessionView view) =>
         new(view.SessionId, view.Source, view.PlanStateRevision);
 

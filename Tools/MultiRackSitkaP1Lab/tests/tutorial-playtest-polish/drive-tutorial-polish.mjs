@@ -1,7 +1,10 @@
 // CCF Multi 2D — tutorial content, three-page intro and smooth start (TUTORIAL-POLISH-20261202): headless-Chromium check
 // for one viewport. Gates (each printed PASS/FAIL with measured numbers; a JSON summary goes to --out, outside the repository):
-//   G1 Intro pages — each of the 3 pages shows a visible, bounded SVG illustration (above a minimum size, many drawn shapes,
-//      aria-hidden with a visible caption) BESIDE its text (side-by-side is required at 1920x1080 and 1280x720; a stacked
+//   G1 Intro pages — each of the 3 pages shows its authentic onboarding picture: a loaded <img data-intro-art> (natural size at
+//      least 1000 x 500, object-fit: contain, src a data:image/png;base64 URL whose decoded size equals that page's PNG, the
+//      expected page-N.png route fetched with HTTP 200, no inline SVG/canvas shapes in the figure, zero console errors / CSP
+//      violations / 404 / 5xx during the intro), above a minimum rendered size,
+//      aria-hidden with a visible caption, BESIDE its text (side-by-side is required at 1920x1080 and 1280x720; a stacked
 //      layout fails), inside the dialog on all four edges, with zero overflow of the dialog and of the page; the counter
 //      reads Page 1/2/3 of 3; Next (keyboard Enter and mouse) and Back work; focus stays inside the dialog.
 //   G2 Smooth start — from page 3, "Start Guided Tutorial" (a real hit-tested click): sampled on every animation frame (and on
@@ -41,7 +44,14 @@ const STARTER_SEED = 20261130;
 const STEP1_PROMPT = 'Check the stand numbers and select a tree.';
 const MIN_ART_W = 240;
 const MIN_ART_H = 120;
-const MIN_SHAPES = 15;
+// CCF-2D-UI-REDESIGN amendment: authentic intro pictures replaced the drawn SVG; the shape count gave way to image checks.
+const MIN_NATURAL_W = 1000;
+const MIN_NATURAL_H = 500;
+const INTRO_SRC = { progression: 'page-1.png', cycle: 'page-2.png', transformation: 'page-3.png' };
+// Byte sizes of the authentic runtime PNGs (origin/main Assets/ForestPrototype/UI/Resources/Onboarding/page-N.png). The page
+// shows each picture as a data: URL (the CSP allows only img-src data:); its decoded size identifies which file it is.
+const INTRO_BYTES = { progression: 1100061, cycle: 1052980, transformation: 869128 };
+const ART_WAIT_MS = 15000;
 const MAX_START_MS = 8000;
 
 let failures = 0;
@@ -217,16 +227,32 @@ const START_PROBE = `(() => {
   if (!watch()) document.addEventListener('DOMContentLoaded', watch, { once: true });
 })();`;
 
-// One introduction page: illustration, layout, overflow, counter and focus.
+// One introduction page: illustration, layout, overflow, counter and focus. Waits (bounded) for the picture to finish loading.
 async function introPage(cdp) {
-  return evaluate(cdp, `(() => {
+  return evaluate(cdp, `(async () => {
+    // Bounded wait for the data: URL picture to be decoded at its natural size (or for a failure note to appear).
+    const deadline = performance.now() + ${ART_WAIT_MS};
+    for (;;) {
+      const im = document.querySelector('#tutorial-opening [data-intro-figure] img[data-intro-art]');
+      const failed = document.querySelector('#tutorial-opening [data-intro-unavailable]');
+      if (failed || (im && im.complete && im.naturalWidth >= ${MIN_NATURAL_W} && im.naturalHeight >= ${MIN_NATURAL_H}) || performance.now() > deadline) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const shown = (el) => { if (!el || !el.isConnected) return false; const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false;
       for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false; }
       return true; };
     const box = (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), r: Math.round(r.right), b: Math.round(r.bottom) }; };
     const d = document.getElementById('tutorial-opening');
     const fig = d.querySelector('[data-intro-figure]');
-    const art = fig ? fig.querySelector('svg[data-intro-art]') : null;
+    const art = fig ? fig.querySelector('img[data-intro-art]') : null;
+    const src = art ? art.getAttribute('src') || '' : '';
+    const kind = art ? art.getAttribute('data-intro-art') : null;
+    const file = { progression: 'page-1.png', cycle: 'page-2.png', transformation: 'page-3.png' }[kind] || '';
+    const routeEntries = file ? performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/multi/tutorial/assets/intro/' + file)) : [];
+    const route = routeEntries.slice(-1)[0] || null;
+    const b64 = src.startsWith('data:image/png;base64,') ? src.slice('data:image/png;base64,'.length) : '';
+    const decodedBytes = b64 ? Math.floor(b64.length * 3 / 4) - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0) : 0;
     const text = d.querySelector('[data-intro-text]');
     const caption = fig ? fig.querySelector('figcaption') : null;
     const se = document.scrollingElement;
@@ -237,7 +263,12 @@ async function introPage(cdp) {
       open: d.open, title: document.getElementById('tutorial-opening-title').textContent,
       counter: document.getElementById('tutorial-intro-page')?.textContent || '',
       art: art ? art.getAttribute('data-intro-art') : null, artShown: shown(art), artBox: a, figBox: f, textBox: t, dialogBox: db,
-      shapes: art ? art.querySelectorAll('rect, polygon, ellipse, circle, path, line').length : 0,
+      img: art ? { complete: art.complete, naturalWidth: art.naturalWidth, naturalHeight: art.naturalHeight, objectFit: getComputedStyle(art).objectFit,
+        dataUrl: src.startsWith('data:image/png;base64,'), srcHead: src.slice(0, 30), decodedBytes, state: art.getAttribute('data-intro-state'),
+        routeFetches: routeEntries.length, routeStatus: route && typeof route.responseStatus === 'number' ? route.responseStatus : null,
+        routeInitiator: route ? route.initiatorType : null } : null,
+      unavailable: Boolean(fig && fig.querySelector('[data-intro-unavailable]')),
+      figureShapes: fig ? fig.querySelectorAll('svg, rect, polygon, path, canvas').length : -1,
       ariaHidden: art ? art.getAttribute('aria-hidden') : null, caption: caption ? caption.textContent.trim() : '',
       captionShown: shown(caption), layout: sideBySide ? 'side-by-side' : stacked ? 'stacked' : 'other',
       figInside: Boolean(f && f.x >= db.x && f.y >= db.y - 1 && f.r <= db.r && f.b <= db.b + 1),
@@ -252,11 +283,18 @@ async function introPage(cdp) {
     };
   })()`);
 }
+const imgOk = (p) => Boolean(p.img && p.img.complete && p.img.naturalWidth >= MIN_NATURAL_W && p.img.naturalHeight >= MIN_NATURAL_H &&
+  p.img.objectFit === 'contain' && p.img.dataUrl && INTRO_BYTES[p.art] && p.img.decodedBytes === INTRO_BYTES[p.art] &&
+  p.img.routeFetches === 1 && p.img.routeStatus === 200 && p.img.state === 'ready') && !p.unavailable && p.figureShapes === 0;
 const pageOk = (p, n) => p.open && p.counter === `Page ${n} of 3` && p.artShown && p.artBox && p.artBox.w >= MIN_ART_W && p.artBox.h >= MIN_ART_H &&
-  p.shapes >= MIN_SHAPES && p.ariaHidden === 'true' && p.caption.length > 20 && p.captionShown && p.layout === 'side-by-side' && p.figInside &&
+  imgOk(p) && p.ariaHidden === 'true' && p.caption.length > 20 && p.captionShown && p.layout === 'side-by-side' && p.figInside &&
   p.dialogInViewport && p.dlg.sw <= p.dlg.cw + 1 && p.dlg.sh <= p.dlg.ch + 1 && p.doc.sw <= p.doc.cw + 1 && p.doc.sh <= p.doc.ch + 1 &&
   p.body.sw <= p.body.cw + 1 && p.body.sh <= p.body.ch + 1 && p.focusInside;
-const pageText = (p) => `"${p.counter}" ${p.art} ${p.artShown ? `${p.artBox.w}x${p.artBox.h}` : 'NOT shown'} shapes=${p.shapes} aria-hidden=${p.ariaHidden} ` +
+const pageText = (p) => `"${p.counter}" ${p.art} ${p.artShown ? `${p.artBox.w}x${p.artBox.h}` : 'NOT shown'} ` +
+  `img=${p.img ? `${p.img.srcHead}… ${p.img.decodedBytes}B (want ${INTRO_BYTES[p.art]}) ${p.img.naturalWidth}x${p.img.naturalHeight} complete=${p.img.complete} ` +
+    `fit=${p.img.objectFit} state=${p.img.state} route ${INTRO_SRC[p.art]} fetched ${p.img.routeFetches}x HTTP ${p.img.routeStatus} (${p.img.routeInitiator})` : 'NONE'} ` +
+  `unavailable=${p.unavailable} ` +
+  `figure svg/shape/canvas=${p.figureShapes} aria-hidden=${p.ariaHidden} ` +
   `caption=${p.caption.length}ch layout=${p.layout} dialog ${p.dialogBox.w}x${p.dialogBox.h} scroll ${p.dlg.sw}/${p.dlg.cw}x${p.dlg.sh}/${p.dlg.ch} ` +
   `doc ${p.doc.sw}/${p.doc.cw}x${p.doc.sh}/${p.doc.ch} body ${p.body.sw}/${p.body.cw}x${p.body.sh}/${p.body.ch} focus=${p.focusId}`;
 
@@ -404,11 +442,16 @@ async function main() {
       p3.choices.length === 3 && p3.choices.every((c) => c.shown) && p3.choices.some((c) => c.key === 'guided' && c.text === 'Start Guided Tutorial');
     const titles = pages.map((p) => p.title);
     const artKinds = pages.map((p) => p.art).join(',');
-    const g1ok = pageOk(p1, 1) && pageOk(p2, 2) && pageOk(p3, 3) && pageOk(p3again, 3) && navOk && artKinds === 'progression,cycle,transformation';
-    gate('G1', 'Intro pages with illustrations', g1ok,
+    // The intro pictures must load cleanly: no console/page error, CSP violation, 404/5xx or failed load so far.
+    audit.collect();
+    const introAudit = { issues: audit.issues.slice(), csp: audit.csp.slice(), bad: audit.bad.slice() };
+    const introClean = introAudit.issues.length === 0 && introAudit.csp.length === 0 && introAudit.bad.length === 0;
+    const g1ok = pageOk(p1, 1) && pageOk(p2, 2) && pageOk(p3, 3) && pageOk(p3again, 3) && navOk && artKinds === 'progression,cycle,transformation' && introClean;
+    gate('G1', 'Intro pages with authentic illustrations', g1ok,
       pages.map((p, i) => `P${i + 1} ${pageText(p)}`).join(' | ') + ` | nav: Enter 1->2, click 2->3, Back -> "${back.counter}", Next -> "${p3again.counter}"; ` +
-      `choices ${p3.choices.map((c) => c.key + (c.shown ? '' : '(hidden)')).join('/')}; titles ${JSON.stringify(titles)}`,
-      { pages, back, p3again });
+      `choices ${p3.choices.map((c) => c.key + (c.shown ? '' : '(hidden)')).join('/')}; titles ${JSON.stringify(titles)}; ` +
+      `intro console/page errors=${introAudit.issues.length}, CSP=${introAudit.csp.length}, 404/5xx/failed=${introAudit.bad.length}`,
+      { pages, back, p3again, introAudit });
 
     // ---- G3 part 1: Steps 5 and 9 from the served lesson module -----------------------------------------------------
     const lesson = await evaluate(cdp, `(async () => { const m = await import(new URL('multi/tutorial/lessons/01-reading-releasing.js', location.href).href);

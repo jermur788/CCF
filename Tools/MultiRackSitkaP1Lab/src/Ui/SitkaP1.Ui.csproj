@@ -103,6 +103,9 @@
     <EmbeddedResource Include="multi/art/icons/spot-patch.png" LogicalName="SitkaP1.Ui.multi.art.icons.spot-patch.png" />
     <EmbeddedResource Include="multi/art/icons/undergrowth.png" LogicalName="SitkaP1.Ui.multi.art.icons.undergrowth.png" />
     <EmbeddedResource Include="multi/art/icons/young-tree.png" LogicalName="SitkaP1.Ui.multi.art.icons.young-tree.png" />
+    <EmbeddedResource Include="multi/tutorial/assets/intro/page-1.png" LogicalName="SitkaP1.Ui.multi.tutorial.assets.intro.page-1.png" />
+    <EmbeddedResource Include="multi/tutorial/assets/intro/page-2.png" LogicalName="SitkaP1.Ui.multi.tutorial.assets.intro.page-2.png" />
+    <EmbeddedResource Include="multi/tutorial/assets/intro/page-3.png" LogicalName="SitkaP1.Ui.multi.tutorial.assets.intro.page-3.png" />
   </ItemGroup>
 
   <!--

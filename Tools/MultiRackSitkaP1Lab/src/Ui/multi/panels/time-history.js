@@ -1,10 +1,10 @@
 // S0c provenance: panels/time-history.js [L4] — section(s) 17a from multi.js
-import { announce, applyPayload, call, clearAlert, currentFence, lockCommands, refreshMultiStandFrame, refusedByLock, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
+import { announce, applyPayload, call, clearAlert, currentFence, lockCommands, readOnlyPost, refreshMultiStandFrame, refusedByLock, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
 import { reread } from '../commands.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { el, fixed, label, lightIndexText, plural, table } from '../dom.js';
 import { treeLabel, areaShort, byId, draftTotal, isEconomyEnabled, isMultiLaneStand, pct1, reviewStopText, scotsPineEcology, speciesLabel, state } from '../store.js';
-import { showPane } from './work-plan.js';
+import { closePlanOverlay, showPane } from './work-plan.js';
   // ---- Phase 1 Step 2: Skip to Review, On-Demand History Drawer, and On-Demand Structure Panel -----------------------
 
   const PROV_META = {
@@ -194,12 +194,272 @@ import { showPane } from './work-plan.js';
 
   export function openHistoryDrawer() {
     if (!state.view) return;
+    closePlanOverlay(false);
     state.historyOpen = true;
+    state.historyTimelineFailedKey = null;
+    // CCF-2D-UI-REDESIGN R7: History always opens on the whole-scenario overview.
+    state.historyMode = 'overview';
     byId('history-backdrop').hidden = false;
     byId('history-drawer').hidden = false;
     byId('history-open').setAttribute('aria-expanded', 'true');
     byId('history-drawer-title').focus();
     loadHistoryIndex(null, false);
+    loadHistoryTimeline();
+  }
+
+  // ---- CCF-2D-UI-REDESIGN R7–R10: graphical History ----------------------------------------------------------------------
+  // The chart series comes from one read-only server response (POST api/multi/history/timeline) for the current session and
+  // fence. Every number is a recorded value or a server-side aggregate of recorded values; this file only scales them into
+  // pixels. A response is dropped if New, Load, Execute, Advance or any plan change happened while it was in flight.
+  function timelineKey() {
+    const v = state.view;
+    return v ? [v.sessionId, v.planStateRevision, v.source.ecologicalYear, v.source.annualRevision, v.source.workRevision].join('|') : null;
+  }
+
+  export async function loadHistoryTimeline() {
+    const key = timelineKey();
+    // A read that failed for this exact key is not repeated on every render; reopening History clears the mark (F-005).
+    if (!key || state.lock || state.historyTimelineKey === key || state.historyTimelineFailedKey === key) return;
+    const req = ++state.historyTimelineRequest;
+    state.historyTimelineKey = key;
+    state.historyTimeline = null;
+    state.historyTimelineError = null;
+    state.historyTimelineLoading = true;
+    renderHistoryDrawer();
+    let first = null;
+    let years = [];
+    let startYear = 0;
+    for (let page = 0; page < 50; page++) {
+      const outcome = await readOnlyPost('api/multi/history/timeline', { fence: currentFence(), startYear, maxYears: 120 });
+      if (req !== state.historyTimelineRequest || timelineKey() !== key) return;
+      const p = outcome.kind === 'ok' ? outcome.payload : null;
+      if (!p || !Array.isArray(p.years) || p.sessionId !== state.view.sessionId) {
+        state.historyTimelineError = 'Charts unavailable (' + (outcome.refusal ? outcome.refusal.code : outcome.detail || 'no answer') + ').';
+        // Repair 1 (F-005): forget the key so closing and reopening History retries the same reading.
+        state.historyTimelineKey = null;
+        state.historyTimelineFailedKey = key;
+        break;
+      }
+      first = first || p;
+      years = years.concat(p.years);
+      if (p.complete || p.nextStartYear === null || p.nextStartYear === undefined) {
+        state.historyTimeline = Object.assign({}, first, { years, endYear: p.endYear, complete: true });
+        break;
+      }
+      startYear = p.nextStartYear;
+    }
+    state.historyTimelineLoading = false;
+    renderHistoryDrawer();
+  }
+
+  export function showHistoryOverview() {
+    state.historyMode = 'overview';
+    renderHistoryDrawer();
+    const pane = byId('history-detail-pane');
+    if (pane) pane.focus();
+  }
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  function svgEl(name, attrs, ...children) {
+    const node = document.createElementNS(SVG_NS, name);
+    for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) node.setAttribute(k, String(v));
+    for (const child of children) if (child !== null && child !== undefined) node.append(child);
+    return node;
+  }
+  const r1 = (n) => Math.round(n * 10) / 10;
+
+  // "Nice" axis maximum and step for a value range starting at zero (presentation scaling only).
+  function niceScale(max) {
+    if (!(max > 0)) return { max: 1, step: 0.5 };
+    const raw = max / 4;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) || 10 * mag;
+    return { max: Math.ceil(max / step) * step, step };
+  }
+
+  // One small inline-SVG line chart over recorded years. series: [{ label, cls, points: [{ year, value }] }], where a point
+  // list may hold two points for one year (start of year, then after work) and null values leave a gap.
+  function lineChart(spec) {
+    const W = 340, H = 150, L = 40, R = 8, T = 10, B = 24;
+    const t = state.historyTimeline;
+    const y0 = t.startYear, y1 = Math.max(t.endYear, y0 + 1);
+    const values = spec.series.flatMap((s) => s.points.map((p) => p.value)).filter((v) => typeof v === 'number');
+    const scale = niceScale(values.length ? Math.max(...values) : 0);
+    const x = (year) => L + (W - L - R) * (year - y0) / (y1 - y0);
+    const y = (value) => T + (H - T - B) * (1 - value / scale.max);
+    const nodes = [];
+    for (let v = 0; v <= scale.max + 1e-9; v += scale.step) {
+      nodes.push(svgEl('line', { class: 'tl-grid', x1: L, x2: W - R, y1: r1(y(v)), y2: r1(y(v)) }),
+        svgEl('text', { class: 'tl-tick', x: L - 4, y: r1(y(v)) + 3, 'text-anchor': 'end' }, fixed(v, scale.step < 1 ? 1 : 0)));
+    }
+    const span = y1 - y0;
+    const tickStep = span <= 10 ? 1 : span <= 20 ? 2 : span <= 50 ? 5 : 10;
+    for (let yr = y0; yr <= y1; yr += tickStep) {
+      nodes.push(svgEl('text', { class: 'tl-tick', x: r1(x(yr)), y: H - 8, 'text-anchor': 'middle' }, String(yr)));
+    }
+    const colW = (W - L - R) / Math.max(1, span);
+    for (const year of t.years) {
+      if (year.executedThinning) {
+        nodes.push(svgEl('rect', { class: 'tl-thin', x: r1(x(year.year) - Math.min(colW, 10) / 2), y: T, width: r1(Math.min(colW, 10)),
+          height: H - T - B }, svgEl('title', null, 'Thinning executed in Year ' + year.year)));
+      }
+    }
+    if (state.historySelectedYear !== null && state.historyMode === 'year') {
+      nodes.push(svgEl('line', { class: 'tl-sel', x1: r1(x(state.historySelectedYear)), x2: r1(x(state.historySelectedYear)), y1: T, y2: H - B }));
+    }
+    nodes.push(svgEl('line', { class: 'tl-axis', x1: L, x2: W - R, y1: H - B, y2: H - B }));
+    for (const s of spec.series) {
+      let d = '';
+      let pen = false;
+      for (const p of s.points) {
+        if (typeof p.value !== 'number') { pen = false; continue; }
+        d += (pen ? ' L ' : ' M ') + r1(x(p.year)) + ' ' + r1(y(p.value));
+        pen = true;
+      }
+      if (d) nodes.push(svgEl('path', { class: 'tl-line ' + s.cls, d: d.trim() }));
+      for (const p of s.points) {
+        if (typeof p.value === 'number' && p.dot) nodes.push(svgEl('circle', { class: 'tl-dot ' + s.cls, cx: r1(x(p.year)), cy: r1(y(p.value)), r: 2.6 }));
+      }
+    }
+    for (const year of t.years) {
+      nodes.push(svgEl('rect', { class: 'tl-hit', x: r1(x(year.year) - colW / 2), y: T, width: r1(colW), height: H - T - B,
+        'data-history-year': String(year.year) }, svgEl('title', null, 'Year ' + year.year + ' — open the year breakdown')));
+    }
+    const svgNode = svgEl('svg', { class: 'tl-svg', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': spec.title + ' by recorded year' }, ...nodes);
+    return el('figure', { class: 'tl-chart', 'data-chart': spec.key },
+      el('figcaption', null, el('strong', null, spec.title), spec.unit ? el('span', { class: 'tl-unit' }, ' · ' + spec.unit) : null),
+      svgNode,
+      el('div', { class: 'tl-legend' }, ...spec.series.map((s) => el('span', { class: 'tl-key ' + s.cls }, s.label)),
+        t.years.some((yr) => yr.executedThinning) ? el('span', { class: 'tl-key tl-key-thin' }, 'Thinning executed') : null),
+      spec.note ? el('p', { class: 'small-note tl-note' }, spec.note) : null);
+  }
+
+  // Start-of-year value, then (in a year with executed Fell work) the recorded value right after that work.
+  function sawtooth(field) {
+    const points = [];
+    for (const yr of state.historyTimeline.years) {
+      points.push({ year: yr.year, value: yr.start ? yr.start[field] : null, dot: true });
+      if (yr.afterWork) points.push({ year: yr.year, value: yr.afterWork[field], dot: true });
+    }
+    return points;
+  }
+
+  function renderOverviewNodes() {
+    const t = state.historyTimeline;
+    if (!t) {
+      return [el('p', { class: 'small-note', 'data-history-overview': 'loading' }, state.historyTimelineError ||
+        (state.historyTimelineLoading ? 'Reading the recorded years for the charts…' : 'Charts unavailable.'))];
+    }
+    const nodes = [el('div', { class: 'history-card-head' },
+      el('h3', null, 'Whole woodland · Year ' + t.startYear + ' to Year ' + t.endYear),
+      el('div', { class: 'history-pills' }, provPill('RECORDED'), provPill('DERIVED')))];
+    if (t.years.length <= 1 && !t.years.some((yr) => yr.executedThinning)) {
+      nodes.push(el('p', { class: 'small-note', 'data-history-empty': 'true' },
+        'Only the starting year is recorded so far. Execute a Work Plan or advance a year to build the history.'));
+    }
+    const charts = [
+      lineChart({ key: 'basal', title: 'Basal area', unit: 'm²/ha (whole woodland)', series: [{ label: 'Recorded basal area', cls: 's1', points: sawtooth('basalAreaM2PerHa') }] }),
+      lineChart({ key: 'qmd', title: t.diameterMetricLabel || 'Quadratic mean DBH', unit: 'cm', series: [{ label: 'Recorded quadratic mean DBH', cls: 's2', points: sawtooth('quadraticMeanDbhCm') }],
+        note: t.diameterMetricNote }),
+      lineChart({ key: 'living', title: 'Living stems', unit: 'trees', series: [{ label: 'Recorded living stems', cls: 's3', points: sawtooth('livingCount') }] }),
+    ];
+    if (t.years.some((yr) => typeof yr.regenerationAbundance === 'number')) {
+      charts.push(lineChart({ key: 'regen', title: 'Natural regeneration', unit: 'abundance index', note: t.regenerationLabel,
+        series: [{ label: 'Recorded abundance', cls: 's4', points: t.years.map((yr) => ({ year: yr.year, value: yr.regenerationAbundance, dot: true })) }] }));
+    } else {
+      charts.push(el('figure', { class: 'tl-chart tl-chart-empty', 'data-chart': 'regen' },
+        el('figcaption', null, el('strong', null, 'Natural regeneration')), provPill('NOT RECORDED'),
+        el('p', { class: 'small-note' }, 'This woodland records no natural regeneration accounts.')));
+    }
+    charts.push(lineChart({ key: 'removals', title: 'Felled stems and natural deaths', unit: 'cumulative count', series: [
+      { label: 'Felled (recorded work)', cls: 's5', points: t.years.map((yr) => ({ year: yr.year, value: yr.cumulativeFelledStems })) },
+      { label: 'Natural deaths (recorded)', cls: 's6', points: t.years.map((yr) => ({ year: yr.year, value: yr.cumulativeNaturalDeaths })) },
+    ] }));
+    if (t.economyActive) {
+      const last = [...t.years].reverse().find((yr) => yr.economy);
+      charts.push(lineChart({ key: 'timber', title: 'Timber from felling', unit: 'm³, cumulative (recorded settlements)', series: [
+        { label: 'Sold', cls: 's1', points: t.years.map((yr) => ({ year: yr.year, value: yr.economy ? yr.economy.cumulativeSoldVolumeM3 : null })) },
+        { label: 'Left as deadwood', cls: 's6', points: t.years.map((yr) => ({ year: yr.year, value: yr.economy ? yr.economy.cumulativeDeadwoodVolumeM3 : null })) },
+      ], note: last ? 'Recorded timber income to date: ' + last.economy.cumulativeTimberRevenueDisplay +
+        (last.economy.closingCashDisplay ? ' · cash at Year ' + last.year + ': ' + last.economy.closingCashDisplay : '') : null }));
+    } else {
+      charts.push(el('figure', { class: 'tl-chart tl-chart-empty', 'data-chart': 'timber' },
+        el('figcaption', null, el('strong', null, 'Timber and money')), provPill('NOT RECORDED'),
+        el('p', { class: 'small-note' }, 'Money is Off: timber sales, income and cash are not recorded (never shown as €0).')));
+    }
+    nodes.push(el('div', { class: 'tl-overview' }, ...charts));
+    const deadwood = t.currentDeadwood;
+    nodes.push(el('p', { class: 'small-note tl-foot' },
+      deadwood ? el('span', null, provPill(deadwood.provenance || 'CURRENT'), ' Deadwood now (Year ' + deadwood.asOfYear + '): ' +
+        plural(deadwood.count, 'record', 'records') + (typeof deadwood.volumeM3 === 'number' ? ' · ' + fixed(deadwood.volumeM3, 2) + ' m³' : '') + '. ') : null,
+      t.deadwoodNote + ' ' + t.wholeWoodlandNote));
+    nodes.push(el('p', { class: 'small-note' }, 'Select a year in the list or click a chart to see that year. Thinning marks show executed Fell work only, not pending or approved plans.'));
+    return nodes;
+  }
+
+  // R10: horizontal paired bars for one metric. bars: [{ label, value, cls }]; a null value is drawn as "Not recorded".
+  // The page CSP (style-src 'self') refuses style attributes, so bar widths are set through the CSSOM.
+  function barNode(cls, percent) {
+    const node = el('span', { class: 'yr-bar ' + cls });
+    node.style.width = percent + '%';
+    return node;
+  }
+  function pairedBars(title, unit, bars, digits) {
+    const max = Math.max(0, ...bars.map((b) => (typeof b.value === 'number' ? b.value : 0)));
+    return el('div', { class: 'yr-bars' }, el('h4', null, title + (unit ? ' (' + unit + ')' : '')),
+      ...bars.map((b) => el('div', { class: 'yr-bar-row' },
+        el('span', { class: 'yr-bar-label' }, b.label),
+        el('span', { class: 'yr-bar-track' }, typeof b.value === 'number' ? barNode(b.cls, max > 0 ? r1(100 * b.value / max) : 0) : null),
+        el('span', { class: 'yr-bar-value' }, typeof b.value === 'number' ? fixed(b.value, digits) : 'Not recorded'))));
+  }
+
+  function renderYearBreakdown(d) {
+    const t = state.historyTimeline;
+    const Y = d.workYear;
+    const yr = t ? t.years.find((row) => row.year === Y) : null;
+    const next = t ? t.years.find((row) => row.year === Y + 1) : null;
+    const parts = [el('div', { class: 'history-card-head' },
+      el('h3', null, 'Year ' + Y + ' at a glance'),
+      el('div', { class: 'history-pills' }, provPill('RECORDED'), provPill('DERIVED')))];
+    if (!yr) {
+      parts.push(el('p', { class: 'small-note' }, state.historyTimelineError || 'Chart values for this year are still loading.'));
+      return el('section', { class: 'history-card history-year-graph', 'data-history-section': 'year-graph' }, ...parts);
+    }
+    const bar = (field) => [
+      { label: 'Start of Year ' + Y, value: yr.start ? yr.start[field] : null, cls: 'b-start' },
+      ...(yr.afterWork ? [{ label: 'After work, Year ' + Y, value: yr.afterWork[field], cls: 'b-work' }] : []),
+      { label: 'Observed Year ' + (Y + 1), value: next && next.start ? next.start[field] : null, cls: 'b-obs' },
+    ];
+    parts.push(el('p', { class: 'small-note' }, 'Work Executed in Year ' + Y + ' is recorded when Execute runs; the ecological outcome is observed in Year ' +
+      (Y + 1) + ', after the annual step.' + (yr.executedThinning ? '' : ' No Fell work was executed in Year ' + Y + '.')));
+    if (!next) parts.push(el('p', { class: 'warning', 'data-observed-missing': 'true' }, 'Observed Year ' + (Y + 1) + ' has not happened yet — advance the year to record it.'));
+    parts.push(el('div', { class: 'yr-grid' },
+      pairedBars('Basal area', 'm²/ha', bar('basalAreaM2PerHa'), 2),
+      pairedBars('Living stems', 'trees', bar('livingCount'), 0),
+      pairedBars(t.diameterMetricLabel || 'Quadratic mean DBH', 'cm', bar('quadraticMeanDbhCm'), 1)));
+    const counts = yr.executedActions || {};
+    const facts = [
+      ['Work executed in Year ' + Y, formatActionSummary(counts)],
+      ['Natural deaths, Year ' + Y + ' → ' + (Y + 1), next && typeof next.naturalDeaths === 'number' ? String(next.naturalDeaths) : 'Not recorded yet'],
+    ];
+    if (t.economyActive) {
+      const eh = state.historyEconomyDetail;
+      facts.push(['Timber income credited, Year ' + Y, eh && eh.year === Y ? eh.totalTimberRevenueDisplay : 'Loading…']);
+      facts.push(['Net cash, Year ' + Y, eh && eh.year === Y ? eh.netCashDeltaDisplay : 'Loading…']);
+    } else {
+      facts.push(['Timber and cash', 'Not recorded (Money Off)']);
+    }
+    parts.push(el('dl', { class: 'yr-facts' }, ...facts.map(([k, v]) => el('div', null, el('dt', null, k), el('dd', null, v)))));
+    const out = d.annualOutcomeNextYear;
+    if (out && Array.isArray(out.areas) && out.areas.length > 1) {
+      parts.push(el('div', { class: 'yr-grid yr-racks' }, ...out.areas.map((a) => pairedBars(areaShort(a.areaId) + ' basal area', 'm²/ha', [
+        { label: 'Before the annual step', value: a.before.basalAreaM2PerHa, cls: 'b-work' },
+        { label: 'Observed Year ' + out.yearAfter, value: a.after.basalAreaM2PerHa, cls: 'b-obs' },
+      ], 2))));
+    }
+    parts.push(el('p', { class: 'non-causal-box small-note' }, (d.laterObservedComparison && d.laterObservedComparison.nonCausalStatement) ||
+      'Observed changes reflect natural growth, competition and mortality alongside recorded management — not a single cause.'));
+    return el('section', { class: 'history-card history-year-graph', 'data-history-section': 'year-graph' }, ...parts);
   }
 
   export function closeHistoryDrawer(returnToOpener) {
@@ -258,6 +518,7 @@ import { showPane } from './work-plan.js';
 
   export async function loadHistoryYear(year) {
     if (!state.view || state.lock) return;
+    state.historyMode = 'year';
     const req = ++state.historyDetailRequest;
     const reqSession = state.view.sessionId;
     state.historySelectedYear = year;
@@ -346,18 +607,32 @@ import { showPane } from './work-plan.js';
     loadOlder.hidden = state.historyNextCursor === null || state.historyNextCursor === undefined;
     loadOlder.disabled = state.historyLoading;
 
+    // R8: a view change while History is open (Execute, Advance, plan edits) re-reads the chart series for the new state.
+    if (state.historyTimelineKey !== timelineKey()) loadHistoryTimeline();
+    const overviewBtn = byId('history-overview-btn');
+    if (overviewBtn) overviewBtn.setAttribute('aria-pressed', String(state.historyMode !== 'year'));
     const detailPane = byId('history-detail-pane');
+    detailPane.setAttribute('data-history-mode', state.historyMode === 'year' ? 'year' : 'overview');
+    if (state.historyMode !== 'year') {
+      detailPane.replaceChildren(...renderOverviewNodes());
+      return;
+    }
+    const back = el('p', { class: 'history-back-row' }, el('button', { type: 'button', class: 'secondary small history-back',
+      'data-history-overview': 'true' }, '← Overview'));
     if (state.historyDetailLoading) {
-      detailPane.replaceChildren(el('p', { class: 'small-note' }, 'Loading Decision → Outcome detail for Year ' + state.historySelectedYear + '…'));
+      detailPane.replaceChildren(back, el('p', { class: 'small-note' }, 'Loading Decision → Outcome detail for Year ' + state.historySelectedYear + '…'));
       return;
     }
     if (!state.historyDetail) {
-      detailPane.replaceChildren(el('p', { class: 'small-note' }, state.historyError
+      detailPane.replaceChildren(back, el('p', { class: 'small-note' }, state.historyError
         ? state.historyError
         : 'Select a recorded year on the left to inspect Work Executed (Year Y) vs Observed Outcome (Year Y+1).'));
       return;
     }
-    detailPane.replaceChildren(...renderHistoryDetailNodes(state.historyDetail));
+    detailPane.replaceChildren(back, renderYearBreakdown(state.historyDetail),
+      el('details', { class: 'more history-full-detail' },
+        el('summary', null, 'Detailed records, action lists and provenance for Year ' + state.historyDetail.workYear),
+        ...renderHistoryDetailNodes(state.historyDetail)));
   }
 
   function renderHistoryDetailNodes(d) {

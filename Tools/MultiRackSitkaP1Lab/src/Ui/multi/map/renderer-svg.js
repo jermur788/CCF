@@ -262,7 +262,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     ['ccf-spot-patch', 'icons/spot-patch.png', '-24 -24 48 48', [-24, -24, 48, 48]],
     ['ccf-selected-tree', 'icons/selected-tree.png', '-24 -24 48 48', [-24, -24, 48, 48]],
     ['ccf-crop-tree', 'icons/crop-tree.png', '-24 -24 48 48', [-24, -24, 48, 48]],
-    ['ccf-deadwood', 'icons/deadwood.png', '-24 -24 48 48', [-24, -24, 48, 48]],
+
   ];
   const artStatus = { requested: 0, ready: 0, failed: 0, files: {} };
 
@@ -303,7 +303,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
       artStatus.ready += 1;
       artStatus.files[file] = 'ready';
       if (symbol.id === 'ccf-young-tree') dressSaplings();
-      if (symbol.id === 'ccf-deadwood') dressSnag();
+      // CCF-2D-UI-REDESIGN R14: the deadwood picture no longer replaces the Option E snag (#ccf-standing-dead stays vector).
     } catch (error) {
       symbol.setAttribute('data-art-state', 'failed');
       artStatus.failed += 1;
@@ -325,14 +325,111 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     }
   }
 
-  // Repair cycle 1 (F6): the actual standing snag on the map is the Sheet v2 deadwood / natural-dead picture, not the earlier
-  // schematic branch drawing; the hand-drawn snag stays only as the fallback if the picture never loads.
-  function dressSnag() {
-    const symbol = byId('ccf-standing-dead');
-    if (!symbol) return;
-    symbol.replaceChildren(svg('use', { href: '#ccf-deadwood', x: -100, y: -100, width: 200, height: 200 }));
-    symbol.setAttribute('data-art-state', 'ready');
-    symbol.setAttribute('data-art-source', 'ccf-deadwood');
+  // ---- CCF-2D-UI-REDESIGN R13/R14: natural Option E deadwood at physical size ---------------------------------------------
+  // Every visible deadwood shape is drawn in world metres, so it scales with the map like the crowns do. Sizes come from the
+  // read-only MapFrame: stemDiameterM is the recorded DBH in metres, lengthM is the recorded pre-fall height (a disclosed
+  // proxy for log length: no log length is recorded). The snag's branch reach is symbology, not a measured crown.
+  const SNAG_BRANCH_ALLOWANCE_M = 0.75; // symbology: short broken branches around the stem
+  const SNAG_BRANCH_CROWN_CAP = 0.6; // symbology cap for small trees: never wider than 60 % of the former crown radius
+  const STEM_FALLBACK_RADIUS_M = 0.15; // only when no stem reading reached the frame (marked data-stem-dims="unavailable")
+
+  function stemRadiusOf(item) {
+    return Number.isFinite(item.stemDiameterM) && item.stemDiameterM > 0 ? item.stemDiameterM / 2 : null;
+  }
+  function stageClass(stage) { return stage >= 0 ? ' dw-stage-' + stage : ''; }
+
+  // An irregular closed outline around (u, v): radius r with a small seeded wobble per vertex.
+  function wobblyOutline(u, v, r, seed, channel, points, amount) {
+    let d = '';
+    for (let i = 0; i < points; i++) {
+      const a = (i / points) * Math.PI * 2;
+      const rr = r * (1 - amount / 2 + amount * canopyRandom(seed, channel + i));
+      d += (i === 0 ? 'M ' : ' L ') + n3(u + rr * Math.cos(a)) + ' ' + n3(v + rr * Math.sin(a));
+    }
+    return d + ' Z';
+  }
+
+  // Felled stump: the cut stem, at the recorded stem diameter, with restrained growth rings (no cross, no crown-sized disc).
+  function stumpNodes(item) {
+    const known = stemRadiusOf(item);
+    const r = known || Math.min(item.radiusM, STEM_FALLBACK_RADIUS_M);
+    const seed = canopySeed(item.treeId);
+    return [
+      svg('path', { class: 'deco dw-stump-cut', d: wobblyOutline(item.u, item.v, r, seed, 61, 11, 0.14),
+        'data-stem-diameter-m': n3(2 * r), 'data-stem-dims': known ? 'recorded' : 'unavailable' }),
+      svg('circle', { class: 'deco dw-stump-ring', cx: n3(item.u), cy: n3(item.v), r: n3(r * 0.62) }),
+      svg('circle', { class: 'deco dw-stump-ring', cx: n3(item.u), cy: n3(item.v), r: n3(r * 0.3) }),
+    ];
+  }
+
+  // Standing snag: a stem-sized bark centre plus a modest, irregular branch footprint. No crown radius, no crown shadow.
+  function snagNodes(item, override) {
+    const known = stemRadiusOf(item);
+    const stemR = override ? override.stemR : known || STEM_FALLBACK_RADIUS_M;
+    const allowance = override ? override.allowance : Math.min(SNAG_BRANCH_ALLOWANCE_M, SNAG_BRANCH_CROWN_CAP * item.radiusM);
+    const reach = stemR + Math.max(0, allowance);
+    const seed = canopySeed(item.treeId);
+    const turn = Math.round(canopyRandom(seed, 21) * 360);
+    const stage = item.decayStageIndex;
+    return [
+      svg('use', {
+        class: 'deco crown-art snag-branches' + stageClass(stage),
+        href: '#ccf-standing-dead',
+        x: n3(item.u - reach), y: n3(item.v - reach), width: n3(2 * reach), height: n3(2 * reach),
+        transform: 'rotate(' + turn + ' ' + n3(item.u) + ' ' + n3(item.v) + ')',
+        'data-snag-reach-m': n3(reach), 'data-crown-radius-m': n3(item.radiusM), 'data-species': item.speciesId,
+        'data-decay-stage': item.decayStage,
+      }),
+      svg('use', {
+        class: 'deco crown-art snag-stem' + stageClass(stage),
+        href: '#ccf-snag-stem',
+        x: n3(item.u - stemR), y: n3(item.v - stemR), width: n3(2 * stemR), height: n3(2 * stemR),
+        transform: 'rotate(' + turn + ' ' + n3(item.u) + ' ' + n3(item.v) + ')',
+        'data-stem-diameter-m': n3(2 * stemR), 'data-stem-dims': override || known ? 'recorded' : 'unavailable',
+      }),
+    ];
+  }
+
+  // Fallen stem lying east from its base at (u, v) (the caller rotates it to the recorded wind bearing): a narrow bark-toned
+  // stem tapering from the recorded stem diameter, with irregular ends, a few broken branch stubs and lichen.
+  function fallenStemNodes(id, u, v, length, diameter) {
+    const seed = canopySeed(id);
+    const half = diameter / 2;
+    const n = 9;
+    const top = [];
+    const bottom = [];
+    for (let i = 0; i <= n; i++) {
+      const f = i / n;
+      const hw = half * (1 - 0.72 * Math.pow(f, 0.9)) * (0.94 + 0.12 * canopyRandom(seed, 70 + i));
+      const bend = diameter * 0.18 * (canopyRandom(seed, 90 + i) - 0.5);
+      top.push([u + f * length, v - hw + bend]);
+      bottom.push([u + f * length, v + hw + bend]);
+    }
+    const tip = [u + length + half * 0.6, v + diameter * 0.15 * (canopyRandom(seed, 99) - 0.5)];
+    const base = [[u - half * 0.25, v - half * 0.45], [u - half * 0.05, v], [u - half * 0.3, v + half * 0.5]];
+    const pts = [...top, tip, ...bottom.reverse(), ...base];
+    const d = pts.map((p, i) => (i === 0 ? 'M ' : ' L ') + n3(p[0]) + ' ' + n3(p[1])).join('') + ' Z';
+    const nodes = [svg('path', { class: 'dw-log-stem', d })];
+    const stubs = 3 + Math.floor(canopyRandom(seed, 40) * 3);
+    for (let i = 0; i < stubs; i++) {
+      const f = 0.22 + 0.62 * canopyRandom(seed, 41 + i);
+      const side = i % 2 === 0 ? -1 : 1;
+      const hw = half * (1 - 0.72 * Math.pow(f, 0.9));
+      const len = Math.min(0.6, diameter * (1.1 + canopyRandom(seed, 51 + i)));
+      const x0 = u + f * length;
+      const y0 = v + side * hw * 0.8;
+      nodes.push(svg('line', { class: 'dw-log-stub', x1: n3(x0), y1: n3(y0), x2: n3(x0 + len * 0.55), y2: n3(y0 + side * len),
+        'stroke-width': n3(Math.max(0.02, diameter * 0.16)) }));
+    }
+    nodes.push(svg('line', { class: 'dw-log-grain', x1: n3(u + length * 0.08), y1: n3(v), x2: n3(u + length * 0.86), y2: n3(v),
+      'stroke-width': n3(Math.max(0.01, diameter * 0.07)) }));
+    for (let i = 0; i < 4; i++) {
+      const f = 0.1 + 0.75 * canopyRandom(seed, 80 + i);
+      const hw = half * (1 - 0.72 * Math.pow(f, 0.9));
+      nodes.push(svg('circle', { class: 'dw-log-lichen', cx: n3(u + f * length), cy: n3(v + (canopyRandom(seed, 85 + i) - 0.5) * hw),
+        r: n3(Math.max(0.015, diameter * 0.12)) }));
+    }
+    return nodes;
   }
 
   function initArt(defs) {
@@ -381,29 +478,21 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
   // Zero elliptical stretch; zero DBH->radius maths in JS. Deterministic seeded rotation around (u, v) is allowed.
   function crownDecoration(item) {
     const u = item.u, v = item.v, r = item.radiusM, sp = item.speciesId;
-    if (item.status === 'Felled') {
-      return [
-        svg('circle', { class: 'stump-disc deco', cx: n3(u), cy: n3(v), r: n3(r) }),
-        svg('circle', { class: 'stump-ring deco', cx: n3(u), cy: n3(v), r: n3(r * .65) }),
-        svg('circle', { class: 'stump-ring deco', cx: n3(u), cy: n3(v), r: n3(r * .32) }),
-      ];
-    }
-    const seed = canopySeed(item.treeId);
-    const turn = Math.round(canopyRandom(seed, 21) * 360);
+    if (item.status === 'Felled') return stumpNodes(item);
     const dead = item.status === 'NaturalDead';
     if (dead && !item.standsAsSnag) return [];
+    // R14: a standing snag is drawn at stem size with a modest branch allowance, never at the former crown radius.
+    if (dead) return snagNodes(item);
+    const seed = canopySeed(item.treeId);
+    const turn = Math.round(canopyRandom(seed, 21) * 360);
     const variant = crownVariant(item.treeId);
-    // A standing snag keeps the #ccf-standing-dead identity, which shows the Sheet v2 deadwood / natural-dead picture once it
-    // has loaded (dressSnag); decay stages fade and grey it.
-    const symbolId = dead ? 'ccf-standing-dead' : SPECIES_SYMBOL[sp] ? crownSymbolId(sp, variant) : 'ccf-sitka';
+    const symbolId = SPECIES_SYMBOL[sp] ? crownSymbolId(sp, variant) : 'ccf-sitka';
     const diam = n3(2 * r);
-    // Decay cue: a recorded snag fades and greys stage by stage (CSS dw-stage-0..4).
-    const stage = item.decayStageIndex;
     return [
       svg('circle', { class: 'deco', cx: n3(u + r * .16), cy: n3(v + r * .18), r: n3(r * 1.08),
-        fill: 'url(#canopy-shadow)', opacity: dead ? .4 : .85 }),
+        fill: 'url(#canopy-shadow)', opacity: .85 }),
       svg('use', {
-        class: 'deco crown-art' + (stage >= 0 ? ' dw-stage-' + stage : ''),
+        class: 'deco crown-art',
         href: '#' + symbolId,
         x: n3(u - r),
         y: n3(v - r),
@@ -412,8 +501,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
         transform: 'rotate(' + turn + ' ' + n3(u) + ' ' + n3(v) + ')',
         'data-radius-m': n3(r),
         'data-species': sp,
-        'data-crown-variant': dead ? null : variant,
-        'data-decay-stage': item.decayStage,
+        'data-crown-variant': variant,
       }),
     ];
   }
@@ -468,7 +556,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
       const focused = Boolean(focusIds && focusIds.has(item.treeId));
       const dimmed = focusIds && !focused;
       const cacheKey = area.areaId + '|' + item.treeId;
-      const drawKey = [item.status, sp, n3(item.u), n3(item.v), n3(item.radiusM), item.lifeKey].join('|');
+      const drawKey = [item.status, sp, n3(item.u), n3(item.v), n3(item.radiusM), item.lifeKey, item.stemDiameterM, item.decayStageIndex].join('|');
       let cached = crownCache.get(cacheKey);
       if (!cached || cached.drawKey !== drawKey) {
         const group = svg('g', { 'data-tree-id': item.treeId, 'data-species': sp });
@@ -635,7 +723,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
         const focused = Boolean(isActive && focusIds && focusIds.has(item.treeId));
         const dimmed = (isActive && focusIds && !focused) || (!isActive && focusIds !== null);
         const cacheKey = aid + '|' + item.treeId;
-        const drawKey = [item.status, sp, n3(item.u), n3(item.v), n3(item.radiusM), item.lifeKey].join('|');
+        const drawKey = [item.status, sp, n3(item.u), n3(item.v), n3(item.radiusM), item.lifeKey, item.stemDiameterM, item.decayStageIndex].join('|');
         let cached = crownCache.get(cacheKey);
         if (!cached || cached.drawKey !== drawKey) {
           const group = svg('g', { 'data-tree-id': item.treeId, 'data-area-id': aid, 'data-species': sp });
@@ -919,18 +1007,29 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
 
   function buildDeadwoodNodes(area, mpp) {
     if (!area || !area.deadwoodLogs || area.deadwoodLogs.length === 0) return [];
-    const w = 26 * mpp, h = 10 * mpp;
     return area.deadwoodLogs.map((record) => {
       const stage = record.decayStageIndex;
       const g = svg('g', { class: 'log' + (stage >= 0 ? ' dw-stage-' + stage : ''), 'data-deadwood-id': record.deadwoodId,
         'data-species': record.speciesId, 'data-decay-stage': record.decayStage });
       if (Number.isFinite(record.windBearing)) {
-        // The log symbol points east. SVG angles increase clockwise from east.
+        // The stem lies east of its base before rotation. SVG angles increase clockwise from east.
         g.setAttribute('transform', 'rotate(' + (record.windBearing - 90) + ' ' + n3(record.u) + ' ' + n3(record.v) + ')');
         g.setAttribute('data-wind-bearing', String(record.windBearing));
       }
       g.setAttribute('aria-label', record.title);
-      g.append(svg('use', { href: '#ccf-log', x: n3(record.u - w / 2), y: n3(record.v - h / 2), width: n3(w), height: n3(h) }));
+      if (Number.isFinite(record.stemDiameterM) && record.stemDiameterM > 0 && Number.isFinite(record.lengthM) && record.lengthM > 0) {
+        // R14: recorded stem diameter by recorded pre-fall height (length proxy), in world metres: it scales with the zoom.
+        g.setAttribute('data-stem-diameter-m', n3(record.stemDiameterM));
+        g.setAttribute('data-length-m', n3(record.lengthM));
+        g.setAttribute('data-length-source', record.lengthSource || 'height-proxy');
+        g.append(...fallenStemNodes(record.deadwoodId, record.u, record.v, record.lengthM, record.stemDiameterM));
+      } else {
+        // No stem reading reached the frame (tree not loaded): a small schematic Option E stem at the earlier screen-size
+        // footprint (about 26 × 7 px, centred on the record), marked as such; no world size is claimed.
+        const w = 26 * mpp, d = 7 * mpp;
+        g.setAttribute('data-stem-dims', 'unavailable');
+        g.append(...fallenStemNodes(record.deadwoodId, record.u - w / 2, record.v, w, d));
+      }
       return g;
     });
   }
@@ -1481,13 +1580,8 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
       marks.push(...workMarks(item, mpp, 'ccf-action-fell', false, pills));
     } else if (item.status === 'ApprovedFell') {
       marks.push(...workMarks(item, mpp, 'ccf-action-fell', true, pills));
-    } else if (item.status === 'Felled') {
-      // A standing snag (NaturalDead) is drawn by its crown art itself (the Sheet v2 deadwood picture), so it needs no badge.
-      // R7: a felled tree shows its clean stump symbol only: no completed badge and no "COMPLETED · HISTORY LOG" text box.
-      const d = Math.min(item.radiusM * .45, 6 * mpp);
-      marks.push(svg('path', { class: 'stump-x', d: 'M ' + n3(item.u - d) + ' ' + n3(item.v - d) + ' L ' + n3(item.u + d) + ' ' +
-        n3(item.v + d) + ' M ' + n3(item.u - d) + ' ' + n3(item.v + d) + ' L ' + n3(item.u + d) + ' ' + n3(item.v - d) }));
     }
+    // A felled tree shows its cut-stem stump only (CCF-2D-UI-REDESIGN R13: no cross); a standing snag needs no badge either.
     return marks;
   }
 
@@ -1732,11 +1826,14 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
       { key: 'approved', name: 'APPROVED', short: 'APPROVED', description: 'Solid pale-blue ring + check · awaiting Execute', draw: () => legendUse('ccf-status-approved', 1.5) },
       // R7: executed felling is shown by its stump alone; the record lives in History (click the stump or open History).
       { key: 'felled', name: 'Felled stump', short: 'Stump', description: 'Executed felling · click the stump or open History for the record',
-        draw: (item, mpp) => { const stump = { ...item, status: 'Felled', speciesId: 'sitka-spruce' }; return [...crownDecoration(stump), ...statusMarks(stump, mpp, null)]; } },
+        // Legend samples are enlarged so the shapes read at legend size; on the map they use recorded stem sizes.
+        draw: () => stumpNodes({ treeId: 'legend-stump', u: 0, v: 0, radiusM: 1, stemDiameterM: 2.2 }) },
       { key: 'standing-dead', name: dl ? dl.standingLabel : 'Deadwood · natural dead', short: dl ? 'Snag' : 'Deadwood',
-        description: dl ? 'Bare snag · fades and greys as it decays' : 'Bare natural-mortality snag', draw: () => legendUse('ccf-deadwood', 1.6) },
-      { key: 'fallen-log', name: dl ? dl.fallenLabel : 'Fallen log (schematic)', short: 'Fallen log',
-        description: dl ? 'Log · fades and greys as it decays' : 'Direction schematic, not simulated', draw: () => [svg('use', { href: '#ccf-log', x: -1.45, y: -0.55, width: 2.9, height: 1.1 })] },
+        description: dl ? 'Bare snag · stem-sized, fades and greys as it decays' : 'Bare natural-mortality snag (stem-sized)',
+        draw: () => snagNodes({ treeId: 'legend-snag', u: 0, v: 0, radiusM: 2, decayStageIndex: -1 }, { stemR: 0.45, allowance: 1.2 }) },
+      { key: 'fallen-log', name: dl ? dl.fallenLabel : 'Fallen log', short: 'Fallen log',
+        description: dl ? 'Fallen stem · length from recorded height · fades as it decays' : 'Fallen stem · length from recorded height',
+        draw: () => fallenStemNodes('legend-log', -1.6, 0, 3.0, 0.55) },
       { key: 'plant', name: 'Plant · young tree', short: 'Plant', description: 'Planted sapling (species dot on the map)', draw: () => legendUse('ccf-action-plant', 1.5) },
       { key: 'shelter-active', name: 'Active Shelter (< 8 yr)', short: 'Shelter', description: 'Cyan mesh tube protecting a planted sapling', draw: () => legendUse('ccf-action-shelter', 1.5) },
       { key: 'shelter-expired', name: 'Expired Shelter (8+ yr)', short: 'Expired', description: 'Weathered broken mesh + X · map state only', draw: () => legendUse('ccf-action-shelter-expired', 1.5) },

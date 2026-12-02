@@ -130,6 +130,10 @@ internal sealed partial class PlayerApi
         ("multi/art/icons/spot-patch.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.spot-patch.png")),
         ("multi/art/icons/undergrowth.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.undergrowth.png")),
         ("multi/art/icons/young-tree.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.art.icons.young-tree.png")),
+        // Tutorial introduction pictures (authentic onboarding art from Assets/ForestPrototype/UI/Resources/Onboarding).
+        ("multi/tutorial/assets/intro/page-1.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.assets.intro.page-1.png")),
+        ("multi/tutorial/assets/intro/page-2.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.assets.intro.page-2.png")),
+        ("multi/tutorial/assets/intro/page-3.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.assets.intro.page-3.png")),
     };
 
     // Fixed page text from Core only: the single-area status words and Crop labels, and the MA-1 / Pass 1 labels.
@@ -198,6 +202,9 @@ internal sealed partial class PlayerApi
         routes.Add("api/multi/history/index", new("GET", ReadMultiHistoryIndexAsync));
         routes.Add("api/multi/history/year", new("POST", ReadMultiHistoryYearAsync));
         routes.Add("api/multi/structure", new("GET", ReadMultiStructureAsync));
+        // CCF-2D-UI-REDESIGN: read-only presentation projections (POST only because they carry the caller's fence).
+        routes.Add("api/multi/plan/projection", new("POST", ReadMultiPlanProjectionAsync));
+        routes.Add("api/multi/history/timeline", new("POST", ReadMultiHistoryTimelineAsync));
         routes.Add("api/multi/salvage/set", new("POST", context => MultiCommandAsync<MultiSalvageRequest>(context, MultiSalvageMembers,
             (pair, request) => RefusableMulti(pair, () => pair.Session.SetSalvage(request.Fence!, request.DeadwoodId!, request.Choice!.Value)))));
         routes.Add("api/multi/prune/add", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,

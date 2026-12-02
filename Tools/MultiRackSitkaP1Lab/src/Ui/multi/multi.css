@@ -1316,3 +1316,154 @@ button.fell-self-button { display: inline-flex; align-items: center; gap: .35rem
   .ov-status .advance .btn-title { font-size: .82rem; }
   .ov-status .advance-icon { font-size: .9rem; }
 }
+
+/* ==== CCF-2D-UI-REDESIGN (spec multi-2d-ui-redesign-v1) ============================================================== */
+/* R1: the existing #pane-plan becomes a centred overlay (~82 vw) over a dimmed, non-interactive map while it is open. #side has
+   no transform, so position: fixed resolves to the window. Native dialogs (Execute confirmation) stay above in the top layer. */
+.plan-backdrop { display: none; }
+body[data-plan-overlay="open"] .plan-backdrop { position: fixed; inset: 0; z-index: 38; display: block; background: rgba(3, 9, 17, .66); }
+.plan-close { display: none; }
+body[data-plan-overlay="open"] .side[data-pane="plan"] #pane-plan { position: fixed; z-index: 40; top: 2.5vh; bottom: 2.5vh; left: 9vw; right: 9vw; display: flex !important; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; border: 1px solid var(--ov-edge); border-radius: 12px; background: rgba(13, 25, 40, .985); box-shadow: 0 18px 48px rgba(0, 0, 0, .62); }
+/* A running tutorial card keeps its place over the map: the overlay starts to its right and the card is raised above the dimming. */
+body[data-plan-overlay="open"]:has(.tutorial-dock[data-tutorial-active="true"]) .side[data-pane="plan"] #pane-plan { left: calc(var(--tut-w) + 26px); right: 2vw; }
+body[data-plan-overlay="open"] .ov-top-left { z-index: 42; }
+body[data-plan-overlay="open"] .ov-top-left > :not(.tutorial-dock) { visibility: hidden; }
+body[data-plan-overlay="open"] .plan-close { display: inline-flex; }
+body[data-plan-overlay="open"] .plan-sheet { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+body[data-plan-overlay="open"] .plan-sheet-head { display: flex; flex: none; align-items: center; gap: .5rem 1.2rem; padding: .55rem 1rem .45rem; border-bottom: 1px solid var(--edge); background: var(--top); }
+body[data-plan-overlay="open"] .plan-sheet-title { flex: 0 1 auto; min-width: 0; }
+body[data-plan-overlay="open"] .plan-sheet-title .ref-top { margin: 0; }
+body[data-plan-overlay="open"] .plan-sheet-title h2 { margin: 0; font-size: 1.2rem; }
+body[data-plan-overlay="open"] .plan-sheet-head .stepper { flex: 1 1 auto; margin: 0; }
+body[data-plan-overlay="open"] .plan-close { flex: none; min-height: 32px; margin-left: auto; }
+body[data-plan-overlay="open"] .readout-unavailable { flex: none; margin: .4rem 1rem 0; }
+.plan-metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .4rem; margin: 0; }
+body[data-plan-overlay="open"] .plan-metrics { flex: none; padding: .55rem 1rem; border-bottom: 1px solid var(--edge); }
+.plan-metric { min-width: 0; margin: 0; padding: .35rem .55rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); }
+.plan-metric dt { color: var(--muted); font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.plan-metric dd { margin: 0; }
+.plan-metric-value { color: var(--text); font-size: 1.05rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plan-metric-note { color: var(--faint); font-size: .7rem; line-height: 1.25; }
+.plan-metric[data-floor-applied="true"] { border-color: var(--gold); }
+.plan-metric.econ-loss .plan-metric-value { color: #ffb4a8; }
+.plan-metric.econ-gain .plan-metric-value { color: #a9e5b9; }
+.plan-metric[data-projection="unavailable"] .plan-metric-value { color: var(--faint); font-size: .9rem; }
+body[data-plan-overlay="open"] .plan-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: .5rem 1rem .7rem; }
+.plan-racks { display: grid; grid-template-columns: repeat(auto-fit, minmax(25rem, 1fr)); gap: .5rem .8rem; align-items: start; }
+.plan-racks > .plan-empty-racks, .plan-racks > details, .plan-racks > section.plan-area:only-of-type { grid-column: 1 / -1; }
+.plan-area { min-width: 0; overflow-x: auto; }
+.plan-area h4 { margin: .15rem 0 .2rem; font-size: .84rem; }
+.plan-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+.plan-table caption { caption-side: top; }
+.plan-table th, .plan-table td { padding: .12rem .35rem; border-bottom: 1px solid rgba(61, 84, 109, .55); text-align: left; vertical-align: middle; white-space: nowrap; }
+.plan-table thead th { color: var(--muted); font-size: .66rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+.plan-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.plan-tree { font-weight: 700; }
+.plan-fell-icon { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: .3rem; padding: 0; border-radius: 5px; vertical-align: middle; }
+.plan-fell-icon.wp-pending { border: 1.5px dashed var(--pending); background: transparent; }
+.disp-compact { display: inline-flex; flex-wrap: nowrap; gap: 2px; }
+body[data-plan-overlay="open"] .plan-state { margin: 0 0 .35rem; padding: .25rem .6rem; }
+body[data-plan-overlay="open"] .plan-state .plan-total { font-size: .9rem; }
+body[data-plan-overlay="open"] .plan-state .small-note { margin: 0; font-size: .72rem; }
+.disp-compact .disp-btn { min-width: 0; min-height: 24px; padding: .05rem .4rem; font-size: .72rem; }
+.plan-table .exec-pill { padding: .02rem .4rem; font-size: .68rem; }
+button.plan-remove { display: inline-flex; align-items: center; gap: .25rem; min-width: 0; min-height: 24px; padding: .05rem .45rem; font-size: .72rem; }
+.plan-receipt { margin-top: .6rem; }
+.plan-quote-details { margin: .5rem 0; }
+.plan-commit-bar { display: none; }
+body[data-plan-overlay="open"] .plan-commit-bar { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .2rem 1rem; padding: .5rem 1rem .55rem; border-top: 1px solid var(--edge); background: var(--top); }
+.plan-commit-status { margin: 0; color: var(--text); font-size: .86rem; font-weight: 600; }
+.plan-commit-status[data-plan-state="approved"] { color: var(--approved); }
+.plan-commit-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .45rem; }
+.plan-commit-actions button { min-height: 38px; }
+.plan-commit-note { grid-column: 1 / -1; margin: 0; }
+/* Outside the overlay (collapsed inspector, narrow fallback) the commitment controls still sit in normal flow. */
+body:not([data-plan-overlay="open"]) .plan-commit-bar { display: block; margin-top: .5rem; }
+@media (max-width: 1599px) {
+  .plan-metric-value { font-size: .95rem; }
+  /* Two racks side by side only when each keeps its full compact row; narrower (tutorial card beside it) they stack. */
+  .plan-racks { grid-template-columns: repeat(auto-fit, minmax(30rem, 1fr)); }
+  body[data-plan-overlay="open"] .plan-sheet-head .stepper { display: none; }
+  .plan-remove-word { display: none; }
+  .plan-table th, .plan-table td { padding: .1rem .2rem; }
+  .plan-table { font-size: .76rem; }
+  .disp-compact .disp-btn { padding: .02rem .28rem; font-size: .68rem; }
+  .plan-table .exec-pill { padding: 0 .3rem; font-size: .64rem; }
+  button.plan-remove { padding: .02rem .35rem; }
+  .plan-fell-icon { width: 17px; height: 17px; margin-right: .2rem; }
+  .plan-fell-icon svg { width: 13px; height: 13px; }
+}
+
+/* R7: History opens wide (comparable to an overlay) with an Overview of small SVG charts. */
+.history-drawer { left: max(.75rem, calc(50vw - 56rem)); right: max(.75rem, calc(50vw - 56rem)); width: auto; }
+.history-drawer-body { grid-template-columns: 13.5rem minmax(0, 1fr); }
+.history-overview-btn[aria-pressed="true"] { border-color: var(--blue-edge); background: var(--blue); }
+.tl-overview { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: .55rem; }
+.tl-chart { margin: 0; padding: .4rem .5rem .35rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel-2); }
+.tl-chart figcaption { font-size: .8rem; }
+.tl-unit { color: var(--muted); font-size: .72rem; }
+.tl-svg { display: block; width: 100%; height: auto; }
+.tl-grid { stroke: rgba(145, 198, 250, .12); stroke-width: 1; }
+.tl-axis { stroke: rgba(182, 198, 216, .55); stroke-width: 1; }
+.tl-tick { fill: var(--faint); font-size: 9px; }
+.tl-thin { fill: rgba(217, 184, 102, .22); }
+.tl-sel { stroke: var(--blue-edge); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.tl-line { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.tl-hit { fill: transparent; cursor: pointer; }
+.tl-hit:hover { fill: rgba(145, 198, 250, .08); }
+.tl-line.s1, .tl-dot.s1 { stroke: #8fd0a8; } .tl-dot.s1 { fill: #8fd0a8; }
+.tl-line.s2, .tl-dot.s2 { stroke: #f1d58e; } .tl-dot.s2 { fill: #f1d58e; }
+.tl-line.s3, .tl-dot.s3 { stroke: #91c6fa; } .tl-dot.s3 { fill: #91c6fa; }
+.tl-line.s4, .tl-dot.s4 { stroke: #b7e07a; } .tl-dot.s4 { fill: #b7e07a; }
+.tl-line.s5 { stroke: #f2ad76; }
+.tl-line.s6 { stroke: #c4b39a; stroke-dasharray: 4 2; }
+.tl-dot { stroke: none; }
+.tl-legend { display: flex; flex-wrap: wrap; gap: .1rem .7rem; font-size: .7rem; color: var(--muted); }
+.tl-key::before { content: ""; display: inline-block; width: .9rem; height: .2rem; margin-right: .3rem; vertical-align: middle; border-radius: 2px; background: currentColor; }
+.tl-key.s1 { color: #8fd0a8; } .tl-key.s2 { color: #f1d58e; } .tl-key.s3 { color: #91c6fa; } .tl-key.s4 { color: #b7e07a; }
+.tl-key.s5 { color: #f2ad76; } .tl-key.s6 { color: #c4b39a; } .tl-key-thin { color: rgba(217, 184, 102, .8); }
+.tl-note { margin: .2rem 0 0; }
+.tl-chart-empty p { margin: .3rem 0 0; }
+.tl-foot { margin-top: .4rem; }
+.history-back-row { margin: 0; }
+.yr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: .5rem .8rem; }
+.yr-bars h4 { margin: .2rem 0; font-size: .8rem; }
+.yr-bar-row { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr) 4.6rem; align-items: center; gap: .4rem; margin: .12rem 0; font-size: .76rem; }
+.yr-bar-label { color: var(--muted); }
+.yr-bar-track { position: relative; height: .7rem; border-radius: 3px; background: rgba(145, 198, 250, .08); }
+.yr-bar { display: block; height: 100%; border-radius: 3px; }
+.yr-bar.b-start { background: #6f8fae; }
+.yr-bar.b-work { background: #d9b866; }
+.yr-bar.b-obs { background: #8fd0a8; }
+.yr-bar-value { text-align: right; font-variant-numeric: tabular-nums; }
+.yr-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .2rem .8rem; margin: .45rem 0; font-size: .78rem; }
+.yr-facts dt { color: var(--muted); font-size: .7rem; }
+.yr-facts dd { margin: 0; font-weight: 650; }
+.history-full-detail > summary { font-weight: 650; }
+
+/* R11: Then vs. Now bars in the Learn pane. */
+.tn-grid { display: grid; gap: .35rem; margin: .3rem 0; }
+.tn-head { margin: 0; font-size: .8rem; }
+.tn-card { padding: .3rem .45rem; border: 1px solid var(--edge); border-radius: 7px; background: var(--panel-2); }
+.tn-title { margin: 0 0 .15rem; font-size: .74rem; font-weight: 700; }
+.tn-row { display: grid; grid-template-columns: 5.6rem minmax(0, 1fr) 5.4rem; align-items: center; gap: .3rem; font-size: .72rem; }
+.tn-label { color: var(--muted); }
+.tn-track { height: .6rem; border-radius: 3px; background: rgba(145, 198, 250, .08); }
+.tn-bar { display: block; height: 100%; border-radius: 3px; }
+.tn-bar.tn-then { background: #7f97b0; }
+.tn-bar.tn-now { background: var(--gold); }
+.tn-value { text-align: right; font-variant-numeric: tabular-nums; }
+.tn-note { margin: .15rem 0 0; }
+.tn-details { margin-top: .3rem; }
+
+/* R13/R14: Option E deadwood drawn in world metres. Outlines use non-scaling strokes so they stay crisp at every zoom. */
+.dw-stump-cut { fill: #c9ad7f; stroke: #4a3720; stroke-width: 1.1; vector-effect: non-scaling-stroke; }
+.dw-stump-ring { fill: none; stroke: #8a6d45; stroke-width: .6; vector-effect: non-scaling-stroke; }
+.dw-log-stem { fill: #7d6a52; stroke: #2a2017; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.dw-log-stub { stroke: #6a5946; stroke-linecap: round; }
+.dw-log-grain { stroke: #5b4b39; stroke-linecap: round; opacity: .8; }
+.dw-log-lichen { fill: #a3b483; opacity: .75; }
+.log.dw-stage-1 > path, .log.dw-stage-1 > line, .log.dw-stage-1 > circle { opacity: .86; }
+.log.dw-stage-2 > path, .log.dw-stage-2 > line, .log.dw-stage-2 > circle { opacity: .72; filter: saturate(.7); }
+.log.dw-stage-3 > path, .log.dw-stage-3 > line, .log.dw-stage-3 > circle { opacity: .58; filter: saturate(.45) brightness(.92); }
+.log.dw-stage-4 > path, .log.dw-stage-4 > line, .log.dw-stage-4 > circle { opacity: .44; filter: saturate(.2) brightness(.85); }

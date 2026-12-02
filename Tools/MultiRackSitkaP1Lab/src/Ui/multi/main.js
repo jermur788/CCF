@@ -15,8 +15,8 @@ import { svgRenderer } from './map/renderer-svg.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
-import { closeHistoryDrawer, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure } from './panels/time-history.js';
-import { navigatorSnapshot, onPaneChange, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, workTotals } from './panels/work-plan.js';
+import { closeHistoryDrawer, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
+import { closePlanOverlay, isPlanOverlayOpen, trapPlanFocus, navigatorSnapshot, onPaneChange, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { OPENING_CHOICES, lessonById } from './tutorial/curriculum.js';
 import { initTutorial, tutorialAfterRender, tutorialEscape } from './tutorial/runner.js';
 import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, maxAdjacentLanes, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
@@ -113,8 +113,20 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       ? compactCellsFor(aid)
       : null;
 
+    // CCF-2D-UI-REDESIGN R14: recorded stem readings for deadwood geometry (felled stumps, snags, fallen stems). dbhCm / 100 is
+    // a display unit conversion to metres; no forestry rule is applied. Only dead trees need them, so the lookup is built lazily.
+    let treesById = null;
+    const recordedTree = (treeId) => {
+      if (!treesById) {
+        const loaded = areaView(aid);
+        treesById = new Map(loaded && Array.isArray(loaded.trees) ? loaded.trees.map((t) => [t.treeId, t]) : []);
+      }
+      return treesById.get(treeId) || null;
+    };
+    const stemDiameterOf = (tree) => (tree && typeof tree.dbhCm === 'number' && tree.dbhCm > 0 ? tree.dbhCm / 100 : null);
     const items = Object.freeze(sceneOf(aid).map((item) => {
       const sp = speciesOf(item.treeId);
+      const deadTree = item.status === 'Felled' || item.status === 'NaturalDead' ? recordedTree(item.treeId) : null;
       const ps = pruneStatusOf(aid, item.treeId);
       let life = null;
       if (item.status === 'NaturalDead' && dl) {
@@ -141,6 +153,8 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
         lifeKey,
         decayStageIndex,
         decayStage: decayStageIndex >= 0 ? life.stage : null,
+        stemDiameterM: stemDiameterOf(deadTree),
+        heightM: deadTree && typeof deadTree.heightM === 'number' ? deadTree.heightM : null,
       });
     }));
 
@@ -260,10 +274,15 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
           ? spLbl + ' · ' + dl.postureLabels.Fallen + ' · ' + dl.stageLabels[record.life.stage] + ' · ' +
             fixed(record.life.remainingVolumeM3, 3) + ' m³ (' + direction + ')'
           : spLbl + ' fallen log (year ' + record.deathYear + ', ' + direction + ')';
+        const stemTree = recordedTree(record.treeId);
         deadwoodLogs.push(Object.freeze({
           deadwoodId: record.deadwoodId,
           u: record.u,
           v: record.v,
+          // R14: recorded stem diameter (m) and recorded pre-fall height used as a disclosed length proxy (no log length is recorded).
+          stemDiameterM: stemDiameterOf(stemTree),
+          lengthM: stemTree && typeof stemTree.heightM === 'number' && stemTree.heightM > 0 ? stemTree.heightM : null,
+          lengthSource: 'height-proxy',
           speciesId: spId,
           decayStageIndex: stage,
           decayStage: stage >= 0 ? record.life.stage : null,
@@ -523,6 +542,7 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
     const ws = byId('workspace');
     if (blank) ws.setAttribute('data-blank-start', 'true');
     else ws.removeAttribute('data-blank-start');
+    syncPlanOverlay();
   }
 
   function renderBlankStart() {
@@ -1073,6 +1093,7 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       toggle.setAttribute('aria-expanded', String(!state.inspectorCollapsed));
       toggle.setAttribute('aria-label', state.inspectorCollapsed ? 'Expand the inspector' : 'Collapse the inspector');
     }
+    syncPlanOverlay();
     refreshNextAction();
   }
   function expandInspector() { if (state.inspectorCollapsed) setInspectorCollapsed(false); }
@@ -1522,6 +1543,8 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
   function onKeyDown(event) {
     // The stand map is hidden during survey inspection, so its hotkeys and Escape layers do nothing there.
     if (state.inspection && !document.querySelector('dialog[open]')) return;
+    // Repair 1 (F-002): Tab and Shift+Tab stay inside the open Work Plan overlay.
+    if (event.key === 'Tab') { trapPlanFocus(event); return; }
     if (event.key === 'Escape') {
       if (document.querySelector('dialog[open]')) return;
       if (isExplainOpen()) {
@@ -1542,6 +1565,12 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       if (state.historyOpen) {
         event.preventDefault();
         closeHistoryDrawer(true);
+        return;
+      }
+      // CCF-2D-UI-REDESIGN R6: the Work Plan overlay closes (presentation only; the plan itself is never changed).
+      if (isPlanOverlayOpen()) {
+        event.preventDefault();
+        closePlanOverlay(true);
         return;
       }
       state.mapPick += 1;
@@ -1806,6 +1835,13 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       const btn = event.target.closest('[data-history-year]');
       if (btn) loadHistoryYear(Number(btn.getAttribute('data-history-year')));
     });
+    // CCF-2D-UI-REDESIGN R7/R10: a chart column opens that year; "← Overview" (and the header button) return in one action.
+    byId('history-overview-btn').addEventListener('click', showHistoryOverview);
+    byId('history-detail-pane').addEventListener('click', (event) => {
+      if (event.target.closest('[data-history-overview]')) { showHistoryOverview(); return; }
+      const hit = event.target.closest('[data-history-year]');
+      if (hit) loadHistoryYear(Number(hit.getAttribute('data-history-year')));
+    });
     byId('structure-refresh').addEventListener('click', refreshStructure);
     byId('notice-structure').addEventListener('click', () => {
       showPane('details');
@@ -1843,6 +1879,8 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
     });
     byId('load-do').addEventListener('click', onLoadConfirmed);
     byId('view-plan').addEventListener('click', () => { showPane('plan'); byId('plan-heading').focus(); });
+    byId('plan-close').addEventListener('click', () => closePlanOverlay(true));
+    byId('plan-backdrop').addEventListener('click', () => closePlanOverlay(true));
     byId('notice-provenance').addEventListener('click', () => { showPane('details'); byId('details-heading').focus(); });
     byId('inspect-close').addEventListener('click', closeInspection);
     byId('readout-reread').addEventListener('click', () => reread(true));

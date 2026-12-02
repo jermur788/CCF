@@ -238,6 +238,11 @@ function captureThenIfNeeded(st, lesson, entry, step, snapshot) {
   if (!focal) return false;
   const then = pictureOf(st, focal.areaId, focal.treeId);
   if (!then.tree || !then.summary) return false;
+  // CCF-2D-UI-REDESIGN R12: the committed stand this picture belongs to, and (only when genuinely available for the same
+  // tree right now) its current competition reading. Both are optional additions to the existing plain-object snapshot.
+  then.stand = standIdentity(st.view);
+  const competition = genuineCompetition(st, focal.areaId, focal.treeId);
+  if (competition) then.competition = competition;
   entry.thenSnapshot = {
     identity: { experimentId: st.view.experiment.experimentId, manifestContentHash: st.view.experiment.manifestContentHash,
       sessionId: st.view.sessionId },
@@ -250,6 +255,53 @@ function captureThenIfNeeded(st, lesson, entry, step, snapshot) {
 
 function fmt(value, digits, unit) {
   return typeof value === 'number' ? fixed(value, digits) + (unit ? ' ' + unit : '') : '–';
+}
+
+// ---- CCF-2D-UI-REDESIGN R11/R12: graphical Then vs. Now ----------------------------------------------------------------
+function standIdentity(view) {
+  return { sessionId: view.sessionId, ecologicalYear: view.source.ecologicalYear, annualRevision: view.source.annualRevision,
+    workRevision: view.source.workRevision };
+}
+function sameStand(a, b) {
+  return Boolean(a && b) && a.sessionId === b.sessionId && a.ecologicalYear === b.ecologicalYear &&
+    a.annualRevision === b.annualRevision && a.workRevision === b.workRevision;
+}
+// The engine's CURRENT competition total for exactly this rack and tree, read for the current fence; never the hypothetical
+// "if planned neighbours were felled" total. Null whenever that reading is not on screen for this tree right now.
+function genuineCompetition(st, areaId, treeId) {
+  const comp = st.competition;
+  const report = comp && comp.report;
+  if (!report || comp.areaId !== areaId || report.targetTreeId !== treeId || typeof report.currentTotal !== 'number') return null;
+  if (!st.view || st.competitionTag !== JSON.stringify([currentFence(), st.competitionTarget])) return null;
+  return { currentTotal: report.currentTotal, year: st.view.source.ecologicalYear };
+}
+// A Then picture taken before the competition reading arrived may take it later only while the committed stand is still
+// exactly the one the picture was taken from (same session, year and revisions). Returns true when it recorded one.
+function fillThenCompetition(st, entry) {
+  const snap = entry ? entry.thenSnapshot : null;
+  if (!snap || !snap.then || snap.then.competition || !snap.then.stand || !st.view) return false;
+  if (!sameStand(snap.then.stand, standIdentity(st.view))) return false;
+  const competition = genuineCompetition(st, snap.areaId, snap.treeId);
+  if (!competition) return false;
+  snap.then.competition = competition;
+  return true;
+}
+
+function tnBar(cls, value, max) {
+  const node = el('span', { class: 'tn-bar ' + cls });
+  node.style.width = (max > 0 && typeof value === 'number' ? Math.round(1000 * value / max) / 10 : 0) + '%';
+  return node;
+}
+function tnCard(key, title, unit, digits, thenValue, nowValue, thenLabel, nowLabel, note) {
+  const max = Math.max(typeof thenValue === 'number' ? thenValue : 0, typeof nowValue === 'number' ? nowValue : 0);
+  const row = (label, value, cls) => el('div', { class: 'tn-row' },
+    el('span', { class: 'tn-label' }, label),
+    el('span', { class: 'tn-track' }, typeof value === 'number' ? tnBar(cls, value, max) : null),
+    el('span', { class: 'tn-value', 'data-tn-value': cls }, typeof value === 'number' ? fixed(value, digits) + (unit ? ' ' + unit : '') : '–'));
+  return el('div', { class: 'tn-card', 'data-tn-metric': key },
+    el('p', { class: 'tn-title' }, title),
+    row(thenLabel, thenValue, 'tn-then'), row(nowLabel, nowValue, 'tn-now'),
+    note ? el('p', { class: 'small-note tn-note' }, note) : null);
 }
 
 function renderThenNow(lesson, entry) {
@@ -284,9 +336,30 @@ function renderThenNow(lesson, entry) {
       el('th', { scope: 'col' }, CHROME.thenCol), el('th', { scope: 'col' }, CHROME.nowCol))),
     el('tbody', null, ...rows.map(([name, a, b]) => el('tr', null, el('th', { scope: 'row' }, name),
       el('td', { 'data-then': name }, a), el('td', { 'data-now': name }, b)))));
+  // R11: side-by-side bars first (actual engine values and the actual captured years); every reading stays in the table.
+  const thenLabel = CHROME.thenCol + ' · Yr ' + then.year;
+  const nowLabel = CHROME.nowCol + ' · Yr ' + now.year;
+  const nowCompetition = genuineCompetition(state, snap.areaId, snap.treeId);
+  const thenCompetition = then.competition && typeof then.competition.currentTotal === 'number' ? then.competition : null;
+  const competitionCard = thenCompetition && nowCompetition
+    ? tnCard('competition', 'Competition (crowding index)', '', 3, thenCompetition.currentTotal, nowCompetition.currentTotal,
+      thenLabel, nowLabel, 'Lower means less crowding by neighbours. Both are current readings taken at the time.')
+    : el('div', { class: 'tn-card tn-card-missing', 'data-tn-metric': 'competition' },
+      el('p', { class: 'tn-title' }, 'Competition (crowding index)'),
+      el('p', { class: 'small-note', 'data-tn-missing': thenCompetition ? 'now' : 'then' }, thenCompetition
+        ? 'Select ' + treeLabel(snap.treeId) + ' on the map to read its competition now (earlier: ' + fixed(thenCompetition.currentTotal, 3) + ').'
+        : 'Earlier competition not recorded.'));
+  const graphs = el('div', { class: 'tn-grid', 'data-then-now': 'graph' },
+    el('p', { class: 'tn-head' }, el('strong', null, CHROME.rowTree + ' ' + treeLabel(snap.treeId)),
+      ' · ' + statusWord(then) + ' → ' + statusWord(now)),
+    tnCard('dbh', CHROME.rowDbh, 'cm', 1, then.tree && then.tree.dbhCm, now.tree && now.tree.dbhCm, thenLabel, nowLabel),
+    competitionCard,
+    tnCard('basal', CHROME.rowBasal, 'm²/ha', 1, then.summary && then.summary.basalAreaM2PerHa, now.summary && now.summary.basalAreaM2PerHa,
+      thenLabel, nowLabel, 'Two recorded readings, not a trend line.'));
+  const details = el('details', { class: 'more tn-details' }, el('summary', null, 'All readings (height, crown, living trees, Crop Trees)'), table);
   // replaceChildren() would print a null argument as the text "null", so the caution is only passed when shown.
-  if (view.sessionId !== snap.identity.sessionId) box.replaceChildren(heading, table, el('p', { class: 'small-note' }, CHROME.thenNowCaution));
-  else box.replaceChildren(heading, table);
+  if (view.sessionId !== snap.identity.sessionId) box.replaceChildren(heading, graphs, details, el('p', { class: 'small-note' }, CHROME.thenNowCaution));
+  else box.replaceChildren(heading, graphs, details);
 }
 
 // ---- the Learn pane and chrome -------------------------------------------------------------------------------------
@@ -713,6 +786,7 @@ export function tutorialAfterRender(st) {
     const inherited = lesson.steps.filter((later) => later.baselineFrom === step.id).flatMap((later) => checkIdsOf(later.check));
     if (latchSeen(baseline, inherited, snapshot)) dirty = true;
     if (captureThenIfNeeded(st, lesson, entry, step, snapshot)) dirty = true;
+    if (fillThenCompetition(st, entry)) dirty = true;
     if (step.kind === 'action' && evaluateCheck(spec, snapshot, checkBase)) {
       completeStep(lesson, entry, step, snapshot);
       step = currentStep(lesson, entry);
