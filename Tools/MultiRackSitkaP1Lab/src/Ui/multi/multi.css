@@ -1340,3 +1340,7 @@ button.fell-self-button { display: inline-flex; align-items: center; gap: .35rem
 .view25d-hover[hidden] { display: none; }
 .view25d-tools.ov-pill { display: flex; flex-wrap: nowrap; gap: 2px; padding: 3px; }
 .view25d-tools[hidden], .map-pane:not([data-view-mode="25d"]) .view25d-tools { display: none; }
+/* The view switcher and the 2.5D crown toggle sit side by side (one row, not two) so the top-left stack stays short at
+   1280x720; the row itself takes no pointer events, like the overlay wrappers. */
+.ov-view-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; pointer-events: none; }
+.ov-view-row > * { pointer-events: auto; }

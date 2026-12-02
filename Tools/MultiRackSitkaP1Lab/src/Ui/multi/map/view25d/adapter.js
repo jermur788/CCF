@@ -488,6 +488,8 @@ export function createView25dRenderer() {
     const p = hoverPending;
     hoverPending = null;
     if (!p || !mounted) return;
+    // Hover names a tree only where a click would pick one: hitTestClientPoint ignores trees outside Select Tree mode.
+    if (!lastFrame || lastFrame.mapMode !== 'tree') { hideHover('mode'); return; }
     const pick = treePickAt(p.x, p.y);
     if (!pick) { hideHover('ground'); return; }
     if (hoverInfo.visible && hoverInfo.areaId === pick.areaId && hoverInfo.treeId === pick.treeId) return; // stays put per tree
@@ -765,6 +767,7 @@ export function createView25dRenderer() {
     if (frame) {
       lastFrame = frame;
       legendExpanded = Boolean(frame.legendExpanded);
+      if (frame.mapMode !== 'tree' && hoverInfo.visible) hideHover('mode');
     }
     if (!mounted || !lastFrame) return;
     updateFrustum();

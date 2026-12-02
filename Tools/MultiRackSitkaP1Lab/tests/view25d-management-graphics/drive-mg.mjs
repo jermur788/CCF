@@ -110,7 +110,8 @@ const stateDigest = (cdp) => evaluate(cdp, `(async () => {
   const st = ${STORE}; const v = st.state.view;
   return JSON.stringify(v.areas.map((a) => (a.trees || []).map((t) => [t.treeId, t.xm, t.zm, t.dbhCm, t.heightM, t.isLiving, t.elevationM || 0]).join(';')));
 })()`);
-// Visible badge rectangles never overlap, and each tree symbol sits nearer its own tree's anchor than any other marked tree.
+// Visible badge rectangles never overlap, and each tree (or expired-shelter) symbol sits nearer its own anchor than any other
+// marked tree or shelter.
 function overlayIntegrity(ov) {
   const items = (ov && ov.items) || [];
   const vis = items.filter((i) => i.visible && i.rect);
@@ -122,12 +123,13 @@ function overlayIntegrity(ov) {
     }
   }
   const anchors = new Map();
-  for (const i of items) if (i.treeId && i.onScreen) anchors.set(i.areaId + '|' + i.treeId, i.anchorPx);
+  const ownerOf = (i) => (i.treeId ? i.areaId + '|' + i.treeId : i.shelterId ? i.areaId + '|shelter:' + i.shelterId : null);
+  for (const i of items) if (ownerOf(i) && i.onScreen) anchors.set(ownerOf(i), i.anchorPx);
   for (const i of vis) {
-    if (!i.treeId) continue;
+    if (!ownerOf(i)) continue;
     const cx = (i.rect[0] + i.rect[2]) / 2, cy = (i.rect[1] + i.rect[3]) / 2;
     const own = Math.hypot(cx - i.anchorPx[0], cy - i.anchorPx[1]);
-    for (const [k, a] of anchors) if (k !== i.areaId + '|' + i.treeId && Math.hypot(cx - a[0], cy - a[1]) < own) { misattributed += 1; break; }
+    for (const [k, a] of anchors) if (k !== ownerOf(i) && Math.hypot(cx - a[0], cy - a[1]) < own) { misattributed += 1; break; }
   }
   return { visible: vis.length, overlaps, misattributed, sizes: [...new Set(vis.map((i) => Math.round(i.rect[3] - i.rect[1])))] };
 }
@@ -303,6 +305,24 @@ async function run(cdp, audit) {
   const hExit = await diag(cdp, 'd.hover');
   check(selClick === pick2.treeId && mClick.brackets && mClick.brackets.treeId === pick2.treeId && !hExit.visible && hExit.lastHideReason === 'exit', 'MG04-04',
     `a real click on a crown selects ${pick2.treeId} through native raycast picking (brackets follow the selection); moving off the canvas clears the pill (${hExit.lastHideReason})`);
+  // Hover agrees with click targeting: no tree pill outside Select Tree mode (a click there never picks a tree), and the
+  // pill returns as soon as Select Tree is back.
+  const hoverAt = async () => { await mouseMove(cdp, pick2.x + 2, pick2.y + 1); await sleep(150); await mouseMove(cdp, pick2.x, pick2.y); await sleep(300);
+    return evaluate(cdp, `(async () => ({ d: ${DIAG}.hover, dom: [...document.querySelectorAll('.view25d-hover')].filter((e) => !e.hidden && e.getBoundingClientRect().width > 0).length,
+      mode: (${STORE}).state.mapMode }))()`); };
+  const hTreeBefore = await hoverAt();
+  await clickEl(cdp, '#mode-cell');
+  await sleep(300);
+  const hCellOnSwitch = await diag(cdp, 'd.hover');
+  const hCell = await hoverAt();
+  if (saveShots) await shot(cdp, '16-hover-inspect-cell');
+  await clickEl(cdp, '#mode-tree');
+  await sleep(300);
+  const hTreeAfter = await hoverAt();
+  check(hTreeBefore.d.visible && hTreeBefore.dom === 1 && hTreeBefore.mode === 'tree' && !hCellOnSwitch.visible && hCell.mode === 'cell' && !hCell.d.visible && hCell.dom === 0 &&
+    hCell.d.lastHideReason === 'mode' && hTreeAfter.mode === 'tree' && hTreeAfter.d.visible && hTreeAfter.dom === 1, 'MG04-05',
+    `hover pill follows click targeting: shown in Select Tree, cleared on switching to Inspect Cell and absent while hovering a crown there (${hCell.d.lastHideReason}), shown again back in Select Tree`,
+    { hTreeBefore, hCellOnSwitch, hCell, hTreeAfter });
   await clearSelection(cdp);
 
   // ---- MG05 Approve (no mutation), then Execute ---------------------------------------------------------------------------
@@ -513,6 +533,7 @@ async function run(cdp, audit) {
   check(m12.shelters.length === 2 && m12.shelters.every((s) => s.effective) && shOk(m12) &&
     m12.shelters.every((s) => [pA, pB].some((p) => Math.abs(p.x - s.xM) < 0.01 && Math.abs(p.z - s.zM) < 0.01)), 'MG10-01',
     `2 active shelters drawn as intact pale tubes + stakes at the planted positions, state = engine isEffective (${JSON.stringify(sheltersStore)})`);
+  const activeSymbols = await diag(cdp, "({ m: d.management.shelters.map((s) => s.symbol), ov: ((d.overlay && d.overlay.items) || []).filter((i) => i.kind === 'shelter-expired').length })");
   if (saveShots) {
     await setCrownsReduced(cdp, true);
     await frame(cdp, pA.x, 0.4, pA.z, 7, { polarDeg: 30 });
@@ -534,13 +555,23 @@ async function run(cdp, audit) {
   }
   check(years.every((x) => x.agree) && lastActive !== null && firstExpired !== null && firstExpired === lastActive + 1, 'MG10-02',
     `Years 1-9: drawn shelter state equals the engine's isEffective every year (expiryYear ${years[0].store[0] && years[0].store[0][2]}); last active Year ${lastActive}, first expired Year ${firstExpired} (torn tube + ground X); JS never computes expiry`, years);
+  // Expired-shelter symbol: only on expired shelters (from isEffective), whole, beside its own shelter and never nearer
+  // another marked tree or shelter; the active shelters above had none.
+  await setCrownsReduced(cdp, true);
+  await frame(cdp, pA.x, 0.4, pA.z, 7, { polarDeg: 30 });
+  const exp = await diag(cdp, "({ m: d.management.shelters.map((s) => ({ id: s.shelterId, eff: s.effective, symbol: s.symbol, h: s.saplingHeightM })), ov: d.overlay })");
+  const expItems = ((exp.ov && exp.ov.items) || []).filter((i) => i.kind === 'shelter-expired');
+  const expInteg = overlayIntegrity(exp.ov);
+  check(activeSymbols.m.every((x) => x === null) && activeSymbols.ov === 0 && exp.m.length === 2 && exp.m.every((s) => !s.eff && s.symbol === 'shelter:expired') &&
+    expItems.length === 2 && expItems.every((i) => exp.m.some((s) => s.id === i.shelterId)) && expItems.filter((i) => i.onScreen).length >= 1 &&
+    expItems.filter((i) => i.onScreen).every((i) => i.visible) && expInteg.overlaps === 0 && expInteg.misattributed === 0, 'MG10-03',
+    `Year 9: each expired shelter (sapling ${exp.m.map((s) => s.h).join(' / ')} m) carries one whole "X Expired" symbol beside its own footprint (${expItems.filter((i) => i.visible).length} visible on screen), 0 overlaps, 0 misattributed; active shelters had none`,
+    { activeSymbols, shelters: exp.m, items: expItems, integrity: expInteg });
   if (saveShots) {
-    await setCrownsReduced(cdp, true);
-    await frame(cdp, pA.x, 0.4, pA.z, 7, { polarDeg: 30 });
     await shot(cdp, '11-shelter-expired-reduced');
     await greyShot(cdp, '12-shelter-expired-reduced-greyscale');
-    await setCrownsReduced(cdp, false);
   }
+  await setCrownsReduced(cdp, false);
 
   // ---- MG01 same tree ID in two racks (synthetic frame through the real geometry module) ----------------------------------
   const same = await evaluate(cdp, `(async () => {

@@ -1306,7 +1306,7 @@ function buildUnitTubeGeometry(broken) {
   return geo;
 }
 
-// Billboard symbols (MG-01 C, MG-05 Fell/Prune state pills, MG-07 ruler labels): one shared canvas atlas per mount, drawn at
+// Billboard symbols (MG-01 C, MG-05 Fell/Prune state pills, MG-07 ruler labels, MG-10 expired shelter tag): one shared canvas atlas per mount, drawn at
 // 2x for crisp text. Symbols are screen-facing and keep a constant CSS-pixel size at every zoom and viewport.
 const BADGE_ATLAS_SIZE = 1024;
 const BADGE_SCALE = 2;
@@ -1349,9 +1349,10 @@ function drawPlusGlyph(ctx, cx, cy, r, colour) {
   ctx.stroke();
 }
 
-// Tile recipes. Keys: 'crop', 'fell:pending|approved|draft', 'prune:pending|approved', 'ruler:<text>'.
+// Tile recipes. Keys: 'crop', 'fell:pending|approved|draft', 'prune:pending|approved', 'ruler:<text>', 'shelter:expired'.
 function badgeTileSpec(key) {
   if (key === 'crop') return { kind: 'crop', w: 22, h: 22 };
+  if (key === 'shelter:expired') return { kind: 'shelter', word: 'Expired', w: 24 + Math.ceil(7 * 7.2) + 8, h: 20 };
   if (key.startsWith('ruler:')) {
     const text = key.slice(6);
     return { kind: 'ruler', text, w: Math.ceil(text.length * 6.4 + 10), h: 15 };
@@ -1390,6 +1391,31 @@ function drawBadgeTile(ctx, x, y, spec) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(spec.text, w / 2, h / 2 + 0.5 * S);
+  } else if (spec.kind === 'shelter') {
+    // MG-10 expired tree shelter: square-cornered tag (work-plan pills are rounded) with a bold white X; shape and the
+    // word carry the state, so it reads without colour.
+    ctx.fillStyle = 'rgba(22, 22, 22, 0.94)';
+    ctx.beginPath();
+    ctx.roundRect(1 * S, 1 * S, w - 2 * S, h - 2 * S, 2 * S);
+    ctx.fill();
+    ctx.strokeStyle = '#d6d1c8';
+    ctx.lineWidth = 1.6 * S;
+    ctx.stroke();
+    const gx = 12 * S, gy = h / 2, gr = 4.6 * S;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.6 * S;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(gx - gr, gy - gr);
+    ctx.lineTo(gx + gr, gy + gr);
+    ctx.moveTo(gx + gr, gy - gr);
+    ctx.lineTo(gx - gr, gy + gr);
+    ctx.stroke();
+    ctx.fillStyle = '#f2f0ea';
+    ctx.font = '650 ' + 11.5 * S + 'px ' + BADGE_FONT;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(spec.word, 21 * S, h / 2 + 0.5 * S);
   } else {
     // State pill: dark body, border and glyph carry the state without colour (dashed + clock = pending, solid + check =
     // approved, dotted + plus = local draft); the word names the action (Fell / Prune).
@@ -1714,9 +1740,11 @@ export function createSharedPrimitives() {
     xMark: new MeshBasicMaterial({ color: 0x1e2124, side: DoubleSide, transparent: true, opacity: 0.88, depthWrite: false }),
     soilDisk: new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide }),
     soilRim: new MeshBasicMaterial({ color: 0xcdb98e, transparent: true, opacity: 0.9, depthWrite: false, side: DoubleSide }),
-    // MG-10: active tube pale and see-through (high luminance), expired tube dark grey and opaque (low luminance).
+    // MG-10: active tube pale, see-through and upright; expired tube opaque weathered grey-beige, fallen and torn. It is kept
+    // light so it still stands out from the ground under see-through crowns; state is told by shape (upright vs fallen, the
+    // ground X and the "X Expired" symbol), not by tube colour.
     shelterActive: new MeshLambertMaterial({ color: 0xdcefe8, transparent: true, opacity: 0.6, depthWrite: false, side: DoubleSide }),
-    shelterExpired: new MeshLambertMaterial({ color: 0x5f5b55, side: DoubleSide }),
+    shelterExpired: new MeshLambertMaterial({ color: 0xbdb5a6, side: DoubleSide }),
     stake: new MeshLambertMaterial({ color: 0x6b5034 }),
     collar: new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide }),
   };
@@ -2572,7 +2600,7 @@ function placeBillboards(layer, view) {
       if (!onScreen[i]) summary.offscreen += 1;
       else if (hidden) { summary.occluded += 1; occludedCount += 1; } else summary.suppressed += 1;
     }
-    summary.items.push({ tile: r.tile, areaId: r.areaId, treeId: r.treeId, kind: r.kind, visible: Boolean(chosen), onScreen: Boolean(onScreen[i]), occluded: hidden,
+    summary.items.push({ tile: r.tile, areaId: r.areaId, treeId: r.treeId, shelterId: r.shelterId, kind: r.kind, visible: Boolean(chosen), onScreen: Boolean(onScreen[i]), occluded: hidden,
       anchorPx: [Number(sx[i].toFixed(1)), Number(sy[i].toFixed(1))],
       rect: chosen ? [Number(chosen.rc.l.toFixed(1)), Number(chosen.rc.t.toFixed(1)), Number(chosen.rc.r.toFixed(1)), Number(chosen.rc.b.toFixed(1))] : null });
   }
@@ -3338,16 +3366,31 @@ export function buildStandScene(frame, primitives) {
         shelterTubes.push({ x: world.xM, y: groundY, z: sz, r: tubeR, h: SHELTER_TUBE_HEIGHT_M, tilt: 0, yaw: 0 });
         stakes.push({ x: world.xM + Math.max(tubeR, coneBase) + 0.06, y: groundY, z: sz, r: 0.022, h: SHELTER_TUBE_HEIGHT_M + 0.12, tilt: 0, yaw: 0 });
       } else {
-        // Expired: torn, weathered tube slumped against the stem, a leaning stake and a dark ground X that reaches beyond the
-        // sapling (readable in greyscale; the active tube is pale and upright).
-        const yaw = (hv % 360) * (Math.PI / 180);
-        const tubeR = Math.max(SHELTER_TUBE_RADIUS_M * 1.05, coneRadiusAt(SHELTER_BROKEN_HEIGHT_M) * 1.1);
-        brokenTubes.push({ x: world.xM, y: groundY, z: sz, r: tubeR, h: SHELTER_BROKEN_HEIGHT_M, tilt: 0.42, yaw });
-        stakes.push({ x: world.xM + Math.max(tubeR, coneBase) + 0.08, y: groundY, z: sz, r: 0.022, h: SHELTER_TUBE_HEIGHT_M, tilt: 0.3, yaw: yaw + 0.6 });
-        xMarks.push({ x: world.xM, y: groundY + 0.05, z: sz, r: Math.max(0.5, coneBase * 1.45), shear });
+        // Expired: by then the sapling has outgrown the tube, so nothing of the shelter is drawn inside its cone. The torn,
+        // weathered tube has fallen outward and lies on the ground just outside the cone base, between two arms of a dark
+        // ground X that reaches well beyond the cone. It falls toward scene +Z (the near side in the default view, where a
+        // tall cone cannot hide it; display jitter only) and the stake leans out sideways (+X). A crisp screen-facing
+        // "X Expired" symbol beside the footprint (MG-11 placement, keyed to this shelter) carries the state by shape, so it
+        // reads in greyscale and next to a fully grown sapling (the active tube is pale, upright and has no symbol).
+        const yaw = ((hv % 21) - 10) * 0.02;
+        const tubeR = SHELTER_TUBE_RADIUS_M * 1.05;
+        const tilt = 1.25; // fallen, propped a little off the ground by its torn rim
+        const out = coneBase + 0.06 + tubeR;
+        const tubeX = world.xM + out * Math.sin(yaw);
+        const tubeWorldZ = world.zM - out * Math.cos(yaw); // scene z = -world z
+        brokenTubes.push({ x: tubeX, y: sampleY(tubeX, tubeWorldZ) + tubeR * Math.sin(tilt), z: sceneZFromWorldZ(tubeWorldZ), r: tubeR,
+          h: SHELTER_BROKEN_HEIGHT_M, tilt, yaw });
+        const stakeOut = coneBase + 0.1;
+        const stakeX = world.xM + stakeOut * Math.cos(yaw);
+        const stakeWorldZ = world.zM + stakeOut * Math.sin(yaw);
+        stakes.push({ x: stakeX, y: sampleY(stakeX, stakeWorldZ), z: sceneZFromWorldZ(stakeWorldZ), r: 0.022, h: SHELTER_TUBE_HEIGHT_M, tilt: 0.35, yaw: yaw + Math.PI / 2 });
+        const xR = Math.max(0.6, coneBase * 2.2);
+        xMarks.push({ x: world.xM, y: groundY + 0.05, z: sz, r: xR, shear });
+        billboards.push({ tile: 'shelter:expired', kind: 'shelter-expired', priority: 60, areaId: aid, treeId: null, shelterId: sh.shelterId,
+          anchorKey: aid + '\u0000shelter:' + (sh.shelterId || hv), x: world.xM, y: groundY + 0.15, z: sz, footprintM: xR });
       }
       mg.shelters.push({ shelterId: sh.shelterId, juvenileId: sh.juvenileId, effective, expiryYear: sh.expiryYear, xM: world.xM, zM: world.zM,
-        groundY, saplingHeightM: pj && Number.isFinite(pj.heightM) ? pj.heightM : null });
+        groundY, saplingHeightM: pj && Number.isFinite(pj.heightM) ? pj.heightM : null, symbol: effective ? null : 'shelter:expired' });
     }
 
     // MG-09 Spot Clear. Executed patches: bare-soil disk at the supplied centre and radius. Orders: supplied centre with the
@@ -3746,7 +3789,7 @@ export function buildStandScene(frame, primitives) {
   };
   const tubeMesh = addMesh(makeInstanced(primitives.geometries.unitTube, primitives.materials.shelterActive, shelterTubes, uprightTilted), 'mg-shelter-active', { cast: false, receive: false });
   if (tubeMesh) tubeMesh.renderOrder = 10;
-  addMesh(makeInstanced(primitives.geometries.unitBrokenTube, primitives.materials.shelterExpired, brokenTubes, uprightTilted), 'mg-shelter-expired', { cast: true, receive: true });
+  addMesh(makeInstanced(primitives.geometries.unitBrokenTube, primitives.materials.shelterExpired, brokenTubes, uprightTilted), 'mg-shelter-expired', { cast: true, receive: false });
   addMesh(makeInstanced(primitives.geometries.unitStake, primitives.materials.stake, stakes, uprightTilted), 'mg-shelter-stake', { cast: true, receive: false });
 
   const billboardLayer = createBillboardLayer(billboards, occluders, primitives, rootGroup, meshCatalog, dynamicGeometries);
