@@ -1334,3 +1334,9 @@ button.fell-self-button { display: inline-flex; align-items: center; gap: .35rem
 @media (max-width: 1599px) {
   .view-switch-btn { min-height: 30px; padding: .1rem .55rem; font-size: .82rem; }
 }
+/* MG-04 / MG-06 (spec multi-2d-view25d-management-graphics-v1): the 2.5D hover pill (one reusable node, styled like the 2D
+   species-first hover tag) and the display-only "Reduce crown opacity" toggle, which exists only while 2.5D is mounted. */
+.view25d-hover { position: absolute; z-index: 2; margin: 0; padding: .2rem .55rem; border: 1px solid rgba(241, 213, 142, .55); border-radius: 6px; background: rgba(8, 16, 26, .92); color: #f4ecd2; font-size: .82rem; font-weight: 650; white-space: nowrap; pointer-events: none; }
+.view25d-hover[hidden] { display: none; }
+.view25d-tools.ov-pill { display: flex; flex-wrap: nowrap; gap: 2px; padding: 3px; }
+.view25d-tools[hidden], .map-pane:not([data-view-mode="25d"]) .view25d-tools { display: none; }

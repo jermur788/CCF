@@ -547,6 +547,10 @@
           <button type="button" id="view-mode-2d" class="view-switch-btn" data-view-mode="2d" aria-pressed="true">2D Map</button>
           <button type="button" id="view-mode-25d" class="view-switch-btn" data-view-mode="25d" aria-pressed="false">2.5D Stand</button>
         </div>
+        <!-- MG-06: display-only inspection aid of the 2.5D Stand view (shown by the 2.5D renderer only; opaque by default). -->
+        <div id="view25d-tools" class="ov-pill view25d-tools" role="group" aria-label="2.5D Stand view display" hidden>
+          <button type="button" id="view25d-crown-opacity" class="view-switch-btn" aria-pressed="false" title="See the ground under dense crowns (display only)">Reduce crown opacity</button>
+        </div>
         <div id="lens-bar" class="ov-pill lens-bar" role="group" aria-label="Presentation lenses (view only — separate from tools)">
           <button type="button" class="lens-btn" data-lens-btn="woodland" aria-pressed="true"><span class="lens-key" aria-hidden="true">1</span><span class="lens-icon" aria-hidden="true">◈</span> Woodland</button>
           <button type="button" class="lens-btn" data-lens-btn="trees" aria-pressed="false"><span class="lens-key" aria-hidden="true">2</span><span class="lens-icon" aria-hidden="true">◎</span> Trees</button>

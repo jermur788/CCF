@@ -220,6 +220,9 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
         // CCF-2D-FULLSCREEN R6: the on-screen short label ("R3-215"), formatted here by the store helper so the renderer
         // shows it without importing store.js.
         label: treeLabel(item.treeId),
+        // MG-04: species display name from the shared store helper, so the 2.5D hover pill reads "<Species> · R3-215"
+        // without importing store.js.
+        speciesLabel: speciesLabel(sp),
         u: item.u,
         v: item.v,
         xM: tr && Number.isFinite(tr.xm) ? tr.xm : (area.extent.minXM + item.u),

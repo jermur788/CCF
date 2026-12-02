@@ -73,6 +73,18 @@ export function createView25dRenderer() {
   let lodRebuckets = 0;
   let lodOverride = null; // test hook only (forceAssetLod)
   const viewProjection = new Matrix4();
+  let lastOverlay = null;
+  let lastOverlayMs = 0;
+  // MG-04: one reusable hover pill (species-first short label), owned by this renderer and removed with it.
+  let hoverEl = null;
+  let hoverPending = null;
+  let hoverRaf = 0;
+  let hoverInfo = { visible: false, text: '', areaId: null, treeId: null, lastHideReason: 'init', rect: null, apexPx: null };
+  let onPointerMove = null;
+  let onPointerLeave = null;
+  // MG-06: display-only crown opacity (opaque by default; reset on every mount).
+  let crownOpacityReduced = false;
+  let onCrownToggle = null;
 
   let onPointerDown = null;
   let onPointerUp = null;
@@ -192,10 +204,37 @@ export function createView25dRenderer() {
     }
   }
 
+  // MG-01/05/07: place the screen-facing symbols beside their trees for the current camera (CPU pass over the few marked
+  // trees only; it writes per-instance pixel offsets and never changes geometry or state).
+  function updateOverlayPlacement() {
+    if (!currentBuild || typeof currentBuild.placeOverlay !== 'function' || !camera || !controls) return;
+    const { w, h } = containerSize();
+    camera.updateMatrixWorld();
+    viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const worldHeight = (camera.top - camera.bottom) / Math.max(camera.zoom, 1e-4);
+    tmpOffset.copy(camera.position).sub(controls.target);
+    const len = tmpOffset.length();
+    const t0 = performance.now();
+    const m = camera.matrixWorld.elements; // columns: camera right, up, and back (towards the viewer)
+    lastOverlay = currentBuild.placeOverlay({
+      viewProjection,
+      pxPerM: h / Math.max(worldHeight, 1e-4),
+      viewportWidthPx: w,
+      viewportHeightPx: h,
+      cosPolar: len > 1e-6 ? tmpOffset.y / len : 0.77,
+      cameraRight: { x: m[0], y: m[1], z: m[2] },
+      cameraUp: { x: m[4], y: m[5], z: m[6] },
+      cameraDir: { x: m[8], y: m[9], z: m[10] },
+      crownsSeeThrough: crownOpacityReduced,
+    });
+    lastOverlayMs = performance.now() - t0;
+  }
+
   function drawNow() {
     if (!mounted || !renderer || !scene || !camera) return;
     const t0 = performance.now();
     updateAssetLod();
+    updateOverlayPlacement();
     renderer.render(scene, camera);
     lastRenderMs = performance.now() - t0;
     renderCount += 1;
@@ -243,7 +282,12 @@ export function createView25dRenderer() {
     const draftKey = (frame.draftIds || []).join(',');
     const plantKey = frame.plantDraft ? frame.plantDraft.areaId + ':' + frame.plantDraft.u + ':' + frame.plantDraft.v : '';
     const spotKey = frame.spotDraft ? frame.spotDraft.areaId + ':' + frame.spotDraft.u + ':' + frame.spotDraft.v : '';
+    // Management graphics inputs that are not covered by sceneRevision (tutorial spacing aid, engine competitor list).
+    const comp = frame.competition;
+    const compKey = comp ? comp.targetTreeId + '>' + (comp.topFive || []).map((e) => e.treeId).join(',') : '';
     return [
+      frame.tutorialRingWhileSelecting ? 'tut-ring' : '',
+      compKey,
       frame.sceneRevision,
       frame.areaId || '',
       areaIds,
@@ -283,6 +327,7 @@ export function createView25dRenderer() {
     const key = sceneCacheKey(frame);
     if (!force && key === lastSceneKey && currentBuild) return;
     lastSceneKey = key;
+    hideHover('invalidated'); // the hovered record may no longer exist after a rebuild
 
     if (currentBuild) {
       scene.remove(currentBuild.rootGroup);
@@ -374,6 +419,89 @@ export function createView25dRenderer() {
     lastPickMs = performance.now() - t0;
     pickCount += 1;
     return result;
+  }
+
+  // ---- MG-04 hover pill --------------------------------------------------------------------------------------------------
+  // Tree under the pointer for the hover pill only (same raycast as picking, but it never counts as a pick).
+  function treePickAt(clientX, clientY) {
+    if (!mounted || !canvasEl || !camera || !currentBuild || currentBuild.pickableTreeMeshes.length === 0) return null;
+    const rect = canvasEl.getBoundingClientRect();
+    if (!(rect.width > 0 && rect.height > 0)) return null;
+    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return null;
+    ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(currentBuild.pickableTreeMeshes, false);
+    if (hits.length === 0) return null;
+    const hit = hits[0];
+    const lookup = hit.object && hit.object.userData ? hit.object.userData.lookup : null;
+    return lookup && hit.instanceId !== undefined ? lookup[hit.instanceId] || null : null;
+  }
+
+  function hideHover(reason) {
+    if (hoverEl && !hoverEl.hidden) hoverEl.hidden = true;
+    if (hoverInfo.visible || reason) hoverInfo = { ...hoverInfo, visible: false, lastHideReason: reason || hoverInfo.lastHideReason, rect: null };
+  }
+
+  // Place the pill beside the crown (right, else left, else above the tip, else below the base), clamped to the view and
+  // never over the crown's tip. Text: "<Species> · R<n>-<num>" from the frame (no raw engine ID, no extra stats).
+  function showHoverFor(pick) {
+    if (!hoverEl || !containerEl || !camera || !pick || !pick.label) { hideHover('no-label'); return; }
+    const text = (pick.speciesLabel ? pick.speciesLabel + ' · ' : '') + pick.label;
+    if (hoverEl.textContent !== text) hoverEl.textContent = text;
+    hoverEl.hidden = false;
+    const host = containerEl.getBoundingClientRect();
+    const { h: viewH } = containerSize();
+    const worldHeight = (camera.top - camera.bottom) / Math.max(camera.zoom, 1e-4);
+    const pxPerM = viewH / Math.max(worldHeight, 1e-4);
+    const toLocal = (x, y, z) => {
+      const v = new Vector3(x, y, sceneZFromWorldZ(z)).project(camera);
+      return { x: (v.x + 1) * 0.5 * host.width, y: (1 - v.y) * 0.5 * host.height };
+    };
+    const apex = toLocal(pick.xM, pick.topY, pick.zM);
+    const base = toLocal(pick.xM, pick.elevationM, pick.zM);
+    const rPx = Math.max(6, (pick.crownRadiusM || 1) * pxPerM);
+    const w = hoverEl.offsetWidth || 120, h = hoverEl.offsetHeight || 24;
+    const m = 6;
+    const fits = (l, t) => l >= m && t >= m && l + w <= host.width - m && t + h <= host.height - m;
+    const coversTip = (l, t) => apex.x > l - 10 && apex.x < l + w + 10 && apex.y > t - 10 && apex.y < t + h + 10;
+    const cands = [
+      [apex.x + rPx + 10, apex.y + 2],
+      [apex.x - rPx - 10 - w, apex.y + 2],
+      [apex.x - w / 2, apex.y - h - 12],
+      [base.x - w / 2, base.y + 10],
+    ];
+    let spot = cands.find(([l, t]) => fits(l, t) && !coversTip(l, t));
+    if (!spot) {
+      const clamp = ([l, t]) => [Math.min(host.width - m - w, Math.max(m, l)), Math.min(host.height - m - h, Math.max(m, t))];
+      spot = cands.map(clamp).find(([l, t]) => !coversTip(l, t)) || clamp(cands[3]);
+    }
+    hoverEl.style.left = Math.round(spot[0]) + 'px';
+    hoverEl.style.top = Math.round(spot[1]) + 'px';
+    hoverInfo = { visible: true, text, areaId: pick.areaId, treeId: pick.treeId, lastHideReason: hoverInfo.lastHideReason,
+      rect: [Math.round(spot[0]), Math.round(spot[1]), Math.round(spot[0] + w), Math.round(spot[1] + h)],
+      apexPx: [Math.round(apex.x), Math.round(apex.y)] };
+  }
+
+  function runHover() {
+    hoverRaf = 0;
+    const p = hoverPending;
+    hoverPending = null;
+    if (!p || !mounted) return;
+    const pick = treePickAt(p.x, p.y);
+    if (!pick) { hideHover('ground'); return; }
+    if (hoverInfo.visible && hoverInfo.areaId === pick.areaId && hoverInfo.treeId === pick.treeId) return; // stays put per tree
+    showHoverFor(pick);
+  }
+
+  // ---- MG-06 crown opacity ---------------------------------------------------------------------------------------------
+  function setCrownOpacityReduced(reduced) {
+    if (!primitives || typeof primitives.setCrownOpacity !== 'function') return false;
+    crownOpacityReduced = primitives.setCrownOpacity(Boolean(reduced));
+    const btn = byId('view25d-crown-opacity');
+    if (btn) btn.setAttribute('aria-pressed', String(crownOpacityReduced));
+    drawNow();
+    return crownOpacityReduced;
   }
 
   function getCameraState() {
@@ -471,6 +599,11 @@ export function createView25dRenderer() {
     }
 
     containerEl.replaceChildren(canvasEl);
+    hoverEl = document.createElement('div');
+    hoverEl.className = 'view25d-hover';
+    hoverEl.setAttribute('aria-hidden', 'true');
+    hoverEl.hidden = true;
+    containerEl.appendChild(hoverEl);
 
     renderer = new WebGLRenderer({
       canvas: canvasEl,
@@ -542,14 +675,39 @@ export function createView25dRenderer() {
 
     onControlsChange = () => {
       clampControlsTarget();
+      hideHover('camera'); // the pill is anchored to a crown that just moved on screen
       if (!skipChangeDraw) drawNow();
     };
     controls.addEventListener('change', onControlsChange);
 
     onPointerDown = (event) => {
+      hideHover('pointerdown');
       if (event.button !== 0) return;
       pointerDown = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
     };
+    onPointerMove = (event) => {
+      // Any held button means a drag (orbit / pan) or a click in progress: no hover pill while it lasts.
+      if (event.buttons !== 0) { hideHover('drag'); return; }
+      hoverPending = { x: event.clientX, y: event.clientY };
+      if (!hoverRaf) hoverRaf = requestAnimationFrame(runHover);
+    };
+    onPointerLeave = () => {
+      hoverPending = null;
+      hideHover('exit');
+    };
+    canvasEl.addEventListener('pointermove', onPointerMove);
+    canvasEl.addEventListener('pointerleave', onPointerLeave);
+
+    // MG-06 control in the page (shown only while this renderer is mounted). Always starts opaque.
+    crownOpacityReduced = false;
+    const crownBtn = byId('view25d-crown-opacity');
+    const crownTools = byId('view25d-tools');
+    if (crownTools) crownTools.hidden = false;
+    if (crownBtn) {
+      crownBtn.setAttribute('aria-pressed', 'false');
+      onCrownToggle = () => setCrownOpacityReduced(!crownOpacityReduced);
+      crownBtn.addEventListener('click', onCrownToggle);
+    }
     onPointerUp = (event) => {
       if (!pointerDown || event.button !== 0) return;
       const dx = event.clientX - pointerDown.x;
@@ -681,7 +839,26 @@ export function createView25dRenderer() {
       if (onPointerUp) canvasEl.removeEventListener('pointerup', onPointerUp);
       if (onPointerCancel) canvasEl.removeEventListener('pointercancel', onPointerCancel);
       if (onContextLost) canvasEl.removeEventListener('webglcontextlost', onContextLost);
+      if (onPointerMove) canvasEl.removeEventListener('pointermove', onPointerMove);
+      if (onPointerLeave) canvasEl.removeEventListener('pointerleave', onPointerLeave);
     }
+    if (hoverRaf) cancelAnimationFrame(hoverRaf);
+    hoverRaf = 0;
+    hoverPending = null;
+    hideHover('destroyed');
+    hoverEl = null; // removed with the host's children below
+    const crownBtn = byId('view25d-crown-opacity');
+    if (crownBtn) {
+      if (onCrownToggle) crownBtn.removeEventListener('click', onCrownToggle);
+      crownBtn.setAttribute('aria-pressed', 'false');
+    }
+    const crownTools = byId('view25d-tools');
+    if (crownTools) crownTools.hidden = true;
+    onCrownToggle = null;
+    crownOpacityReduced = false;
+    onPointerMove = null;
+    onPointerLeave = null;
+    lastOverlay = null;
     if (currentBuild) {
       if (scene) scene.remove(currentBuild.rootGroup);
       currentBuild.dispose();
@@ -749,6 +926,17 @@ export function createView25dRenderer() {
         target: [Number(controls.target.x.toFixed(2)), Number(controls.target.y.toFixed(2)), Number(controls.target.z.toFixed(2))],
       } : null,
       counts: currentBuild ? currentBuild.counts : null,
+      // MG-01..MG-13 read-only evidence: what each management graphic was drawn from, the current symbol placement, the
+      // hover pill and the crown opacity aid.
+      management: currentBuild ? currentBuild.management : null,
+      overlay: lastOverlay ? { ...lastOverlay, placeMs: Number(lastOverlayMs.toFixed(3)) } : null,
+      hover: { ...hoverInfo, domNodes: containerEl ? containerEl.querySelectorAll('.view25d-hover').length : 0 },
+      crownOpacity: primitives ? {
+        reduced: crownOpacityReduced,
+        crownMaterials: Object.values(primitives.crownMaterials).map((m) => ({ name: m.name, opacity: m.opacity, transparent: m.transparent, depthWrite: m.depthWrite })),
+        foliageMaterials: (primitives.assets && primitives.assets.foliageMaterials ? primitives.assets.foliageMaterials : [])
+          .map((m) => ({ name: m.name, opacity: m.opacity, transparent: m.transparent, depthWrite: m.depthWrite, alphaTest: m.alphaTest })),
+      } : null,
       species: currentBuild ? currentBuild.species : null,
       meshes: currentBuild ? currentBuild.meshes : null,
       deadwood: currentBuild ? currentBuild.deadwood : null,
