@@ -1,8 +1,11 @@
 # IMPLEMENTATION HANDOFF — Angled 2.5D Stand View: realistic woodland assets V3
 
-**Status: IMPLEMENTED.** The gates listed below were actually run. Not REVIEWED, VERIFIED, INTEGRATED or ACCEPTED.
-One legacy procedural-specific assertion fails by design (E07 `deadwoodBranches >= 1`, see Gate 7b). The mixed-stand
-mid-zoom frame time regresses against R2 (see Performance).
+**Status: IMPLEMENTED (repair round 1 applied).** The gates listed below were actually run. Not REVIEWED, VERIFIED,
+INTEGRATED or ACCEPTED.
+
+* Legacy E07 `deadwoodBranches >= 1` is procedural-specific and is **superseded, not weakened**. It still fails, at both
+  viewports, by design; its asset-derived equivalent is unit section 7b + driver V12b (see "Repair round 1").
+* The mixed-stand mid-zoom frame-time regression against R2 is **reduced but not eliminated** (see Performance).
 
 ## Identity
 
@@ -10,7 +13,8 @@ mid-zoom frame time regresses against R2 (see Performance).
 |---|---|
 | Task / decision / attempt | `Multi2D-View25D-RealisticAssetsV3` / `ord-v25d-v3-20261202-01` / `att-v25d-v3-A1` |
 | Base SHA | `a1f7f7961e8762fd5bf80fb1498359192d1c5f3a` (`feat/multi-2d-threejs-25d-assets-v2`) |
-| Implementation commit | `7bcadaba` (code, tests, asset artifacts); this handoff is the following docs-only commit on the same branch |
+| Implementation commit | `7bcadaba` (code, tests, asset artifacts) |
+| Repair round 1 commits | `178dd616` (F2 LOD retune), `dfdb67ed` (M1 packer guards), `27a9b5e3` (F1 E07 equivalent + M2 deadwood framing); this handoff update is the following docs-only commit |
 | Branch | `feat/multi-2d-threejs-25d-realistic-assets-v3` — https://github.com/jermur788/CCF/tree/feat/multi-2d-threejs-25d-realistic-assets-v3 |
 | Implementation commit URL | https://github.com/jermur788/CCF/commit/7bcadaba |
 | Builder | Claude Opus 5.5 (`claude-opus-5-5`), Claude Code harness inside T3 Code, delegated by the coordinator thread `28d4d924-9f36-459a-a762-7f4c184d3f84`. Own thread/run id: `UNKNOWN`. Commit author name "Claude Opus 5.5 (builder)": the repository's configured `user.name` belongs to the orchestrator, so it was overridden per commit. |
@@ -25,6 +29,15 @@ mid-zoom frame time regresses against R2 (see Performance).
   `/home/jer/ccf-worktrees/multi-2d-view25d-realistic-assets-v3`.
 * Preflight (read-only): `git show origin/main:Docs/Project/coordination/active-tasks.md | grep -i -E 'view25d|realistic-assets'`
   returned nothing. The base-lane worktree `CCF-Multi-2D-ThreeJs25D-Assets-D091-20261202` was clean at `a1f7f796`.
+
+## Repair round 1 (review of `287b1075`: 0 blocking, 2 major, 2 minor)
+
+| Item | Resolution |
+|---|---|
+| **F2** mid-zoom regression | `ASSET_LOD_RULES`: LOD1 enter/exit 110/90 → **160/132 px**, `lod1Budget` 64 → **28**. When a budget is exceeded, trees are demoted by priority = projected size × (1 − 0.6 × normalised distance from the viewport centre), with a ×1.15 bonus for trees already at that detail; ties break by index. This is deterministic. No per-frame instance sorting was added, and pointer movement still never rewrites instance data (V08 re-bucket count unchanged). Preserved: overview all-LOD2 (screenshot byte-identical to before), close-ups promote (Sitka close-up LOD0/1 present, oak+beech LOD1), 1280×720 zoom 7.45 promotes to LOD1 [0,28,97], hysteresis unit test. **Target (D3D12 mixed mid-zoom ≤ 25–28 ms) not reliably reached:** 34.3 ms in the matched run (27.4 and 35.8 ms in two same-build probes) vs R2 18.3 ms. See Performance for the trade-off. |
+| **F1** E07 equivalent | `test-asset-geometry.mjs` §7b asserts three things. (1) The headline snag and fallen-log bark primitives extend beyond the stem/butt radius: snag 1.34 m vs stem r 0.18 m; log 0.61 m vs butt r 0.21 m. So the model carries its own branch geometry. (2) Asset snags add 0 procedural stubs. (3) A fallback-species (Scots pine) snag still emits procedural `deadwoodBranches >= 1` (5). Driver **V12b** asserts, after Execute: halos ≥ 1, assetSnags ≥ 1, assetLogs ≥ 1, assetStumps ≥ compIds, deadwoodBranches === 0, webglErrors 0, and that live `stump-fresh:*`, `snag:*` and `fallen-log:*` meshes are present. It passes at both viewports. Legacy E07 is left unedited and recorded as procedural-specific. |
+| **M1** packer guards | The deadwood loop now has the manifest triangle check. `--check` compares every provenance section (output, source, embeddedModels, embeddedTextures, materialMapping, notEmbedded, glbImagesMatchTexturePngs, unusedTextures, command, generator) and ignores only `python`/`zlib`. PASS. The block is unchanged: 3,359,718 bytes, `a6cc013c…`. |
+| **M2** deadwood over-claim | The previous capture had `snagPoints: 0` for snag MA-A-0048, so the earlier "snags are readable" wording was wrong. The framing now tries up to three snags within 14 m, samples lower stem points (12/25/40/55 %) and penalises hidden-snag frames. New capture: snag **MA-A-0043 4/4 points unoccluded**, log 5/5, stumps 5, ground ring 6/6, canopy halo in frame. |
 
 ## Changed files (all inside the fence)
 
@@ -146,12 +159,12 @@ Toolchain: WSL Ubuntu, .NET SDK 8.0.134, native node v26.14.0, Chrome for Testin
 | 1 | Clean Debug build | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Debug` (bin/obj removed first) | **PASS** 0 warnings, 0 errors |
 | 2 | Clean Release build | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | **PASS** 0 warnings, 0 errors |
 | 3 | Module graph | `node build/2d-gate/module-graph.mjs` | **PASS** (31 modules, acyclic) |
-| 4 | File fence vs base | staged, unstaged, untracked and committed paths vs `a1f7f796` (script in evidence notes) | **PASS** (12 paths, all in the 3 allowed roots); LF-only, no BOM |
+| 4 | File fence vs base | staged, unstaged, untracked and committed paths vs `a1f7f796` (incl. repair commits) | **PASS** (12 paths, all in the 3 allowed roots); LF-only, no BOM |
 | 5 | Vendor hashes | `git hash-object` vs base blobs for `view25d/vendor/*` | **PASS** byte-identical |
-| 5b | Payload reproducibility | `pack-assets.py --zip … --check` | **PASS** (block, provenance output and retained manifest identical) |
-| 6 | Node unit tests | `node tests/view25d-assets/test-asset-geometry.mjs`; `node tests/view25d-assets/test-asset-log-orientation.mjs` | **PASS** 35 and 7 assertions |
+| 5b | Payload reproducibility | `pack-assets.py --zip … --check` | **PASS** with the M1 full-provenance comparison; block 3,359,718 bytes, `a6cc013c…` (unchanged) |
+| 6 | Node unit tests | `node tests/view25d-assets/test-asset-geometry.mjs`; `node tests/view25d-assets/test-asset-log-orientation.mjs` | **PASS** 38 (was 35) and 7 assertions |
 | 6b | Legacy unit tests, unchanged | `node tests/view25d-slice/test-species-geometry.mjs`; `node tests/view25d-slice/test-log-orientation.mjs` | **PASS** 31 assertions; 8 bearings + 5 non-finite + slope |
-| 7 | Asset browser suite, 1920×1080 and 1280×720, flat + `CCF_TEST_SYNTHETIC_SLOPE` | `PERF_GPU_MODES="swiftshader d3d12" R2_P1_ROOT=… tests/view25d-assets/run-view25d-assets-linux.sh <evidence>` → `drive-view25d-assets.mjs` V01–V16 | **PASS** 16/16 at 1920×1080, 15/15 at 1280×720 (no screenshots at 720) |
+| 7 | Asset browser suite, 1920×1080 and 1280×720, flat + `CCF_TEST_SYNTHETIC_SLOPE` | `PERF_GPU_MODES="swiftshader d3d12" R2_P1_ROOT=… tests/view25d-assets/run-view25d-assets-linux.sh <evidence>` → `drive-view25d-assets.mjs` V01–V16 + V12b | **PASS** 17/17 at 1920×1080, 16/16 at 1280×720 (no screenshots at 720) |
 | 7b | Legacy driver `tests/view25d-slice/drive-view25d-slice.mjs`, **unchanged**, same runner (Chromium via an `EDGE` wrapper), both viewports | as above | **FAIL** — 1 check per viewport: E07 sub-condition `deadwoodBranches >= 1` (0, by design: procedural stub count). All other A/B/C/D/E/Z checks PASS (A01–A16, B01–B03, C01, D01, E01–E06, E08, E09, Z01). |
 | 8 | Servers | Z01/Z02 for the flat, slope and r2 servers | **PASS** (clean SIGINT, empty stderr) |
 | 9 | Large-stand perf + disposal | `perf-view25d-assets.mjs` (via runner) for V3 and R2 on SwiftShader and D3D12 | run; numbers below |
@@ -183,34 +196,65 @@ GPU backends identified via `WEBGL_debug_renderer_info`:
 * **SwiftShader:** `ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)`. Software; headless.
 * **Integrated GPU:** `ANGLE (Microsoft Corporation, D3D12 (Intel(R) UHD Graphics 630), OpenGL 4.1)`.
   This is headful Chromium on WSLg X11, ANGLE→GL over Mesa's d3d12 Gallium driver: the real Intel UHD 630 through a WSL
-  translation layer. It is not native Windows Chrome. Headless Chromium only gets SwiftShader or llvmpipe.
+  translation layer. It is not native Windows Chrome.
 
-Synced frame time = `benchmarkFrames(30)`: render plus a 1-pixel `readPixels`. Medians are shown; p90 in parentheses.
+Synced frame time = `benchmarkFrames(30)`: render plus a 1-pixel `readPixels`, after 3 warm-up frames.
+Cells show median / p90 / max ms; draw calls; triangles; LOD [0,1,2].
 
-| Fixture / view | Backend | R2 (a1f7f796) | V3 |
+* "R2" and "V3 repaired" come from the same matched run (`perf-*.json` in the evidence directory).
+* "V3 prev" (287b1075) comes from the previous matched run (`prev-287b1075/perf-V3-*.json`).
+* The R2 cells of that previous run were 16.9 / 15.2 / 13.1 / 22.6 ms (D3D12) and 254.7 / 372.5 / 181.0 / 360.6 ms
+  (SwiftShader) for the same four rows.
+
+### D3D12 Intel UHD 630
+
+| Fixture / view | R2 (a1f7f796) | V3 prev (287b1075) | V3 repaired |
 |---|---|---|---|
-| 0.64 ha pure Sitka, 538 visible, fit | D3D12 UHD 630 | 16.9 ms (21.3); 11 calls; 255,760 tris | **13.6 ms (15.5)**; 13 calls; 191,284 tris; LOD [0,0,538] |
-| same, zoom 3.8 | D3D12 | 15.2 ms (17.3) | 15.6 ms (18.7); LOD [0,0,538] |
-| mixed recipe, 125 visible, fit | D3D12 | 13.1 ms (15.1); 19 calls; 145,146 tris | 16.4 ms (24.9); 25 calls; 51,558 tris |
-| same, zoom 3.8 | D3D12 | 22.6 ms (26.3) | **42.6 ms (49.4)**; 52 calls; 115,274 tris; LOD [0,64,61] — regression |
-| 0.64 ha pure Sitka, fit | SwiftShader | 254.7 ms | 219.3 ms |
-| same, zoom 3.8 | SwiftShader | 372.5 ms | 454.5 ms |
-| mixed recipe, fit | SwiftShader | 181.0 ms | 157.6 ms |
-| same, zoom 3.8 | SwiftShader | 360.6 ms | **911.8 ms** — regression |
+| 0.64 ha pure Sitka (538 visible), fit | 13.4 / 14.6 / 17.9; 11; 255,760 | 13.6 / 15.5 / 15.6; 13; 191,284; [0,0,538] | 17.9 / 20.3 / 28.3; 13; 191,284; [0,0,538] |
+| same, zoom 3.815 | 16.3 / 16.6 / 17.4; 11; 255,760 | 15.6 / 18.7 / 19.5; 13; 191,284; [0,0,538] | 15.0 / 15.6 / 16.3; 13; 191,284; [0,0,538] |
+| mixed recipe (125 visible), fit | 11.4 / 12.0 / 22.6; 19; 145,146 | 16.4 / 24.9 / 30.7; 25; 51,558; [0,0,125] | 11.2 / 14.6 / 21.0; 25; 51,558; [0,0,125] |
+| same, zoom 3.815 | 18.3 / 18.8 / 19.0; 19; 145,146 | 42.6 / 49.4 / 75.2; 52; 115,274; [0,64,61] | **34.3 / 39.7 / 41.1; 52; 78,690; [0,28,97]** |
 
-Other measurements:
-* Raycast median 0.1–0.5 ms, max ≤ 3.3 ms, both builds.
-* WebGL errors: 0.
-* Payload decode ~16 ms. Textures ready 0.24–0.82 s after mount. Switch-to-assets 1.5–5.4 s on SwiftShader (shader compiles).
-* GPU resources per mount are constant across 4 switch cycles: pure stand 17 geometries / 6 textures (R2: 11/2);
-  mixed stand 37–64 geometries / 12 textures (R2: 19/2).
-* Run-to-run variance on this shared machine is noticeable: the same V3 mixed zoom measured 31–44 ms on D3D12 across runs.
+### SwiftShader
 
-Tuning done: foliage `receiveShadow` off (D3D12 mixed fit 13.9 → 9.7 ms, zoom 39 → 32 ms in an A/B), stricter LOD
-thresholds and budgets. A forced-LOD sweep at the mixed zoom view (D3D12) gave LOD2 16–18 ms, LOD1 28 ms, LOD0 43–52 ms.
-The remaining cost is alpha-tested foliage-card fill, not triangles. Remaining levers, not applied:
-* a lower `lod1Budget` or a higher `lod1EnterPx` in `ASSET_LOD_RULES` (one-line tunables; trades away mid-zoom detail);
-* front-to-back instance sorting.
+| Fixture / view | R2 (a1f7f796) | V3 prev (287b1075) | V3 repaired |
+|---|---|---|---|
+| 0.64 ha pure Sitka, fit | 209.1 / 227.7 / 236.8; 11; 255,760 | 219.3 / 268.2 / 395.3; 13; 191,284; [0,0,538] | 231.9 / 270.2 / 312.9; 13; 191,284; [0,0,538] |
+| same, zoom 3.815 | 318.7 / 417.5 / 456.2; 11; 255,760 | 454.5 / 574.9 / 853.8; 13; 191,284; [0,0,538] | 671.0 / 879.3 / 884.9; 13; 191,284; [0,0,538] |
+| mixed recipe, fit | 203.8 / 268.0 / 298.7; 19; 145,146 | 157.6 / 189.6 / 237.4; 25; 51,558; [0,0,125] | 216.0 / 276.0 / 348.3; 25; 51,558; [0,0,125] |
+| same, zoom 3.815 | 526.0 / 706.4 / 828.4; 19; 145,146 | 911.8 / 982.6 / 1114.1; 52; 115,274; [0,64,61] | **979.4 / 1257.5 / 1412.5; 52; 78,690; [0,28,97]** |
+
+Both builds: raycast median 0.2–0.4 ms; gl.getError 0. Resources per mount are constant over 4 switch cycles
+(V3: 13 geometries / 5 textures for the pure stand, 25 / 11 for the mixed stand; R2: 11/2 and 19/2).
+
+**Variance.** The pure-Sitka V3 rows did not change between builds (identical LOD [0,0,538], calls and triangles), yet
+they moved by ±30–50 % between runs: for example D3D12 fit 13.6 → 17.9 ms and SwiftShader zoom 454 → 671 ms. Absolute
+cells on this shared machine are therefore only indicative.
+
+**Same-session D3D12 sweep at the mixed zoom-3.815 view** (repaired build, `perf-view25d-assets.mjs --lod-sweep 1`):
+
+| Assignment | Median |
+|---|---|
+| auto [0,28,97] | 27.4 ms |
+| all-LOD1 | 23.7 ms |
+| all-LOD2 | 15.1 ms |
+| all-LOD0 | 37.8 ms |
+
+Three same-build D3D12 samples of the auto case: 35.8, 27.4 and 34.3 ms.
+
+**F2 trade-off (honest).**
+* The budget cut LOD1 trees from 64 to 28 and triangles from 115k to 79k, and lowered the median (previous 42.6 ms).
+* The auto (mixed-LOD) state still costs more than all-LOD1. With LOD1 and LOD2 both live, every species/variant draws
+  two batch sets: 52 draw calls vs ~25. Under this WSL GL→D3D12 translation layer, draw-call overhead dominates more than
+  fill does.
+* The thresholds cannot remove that without breaking an acceptance case. At zoom 3.8 the crowns project to about
+  160–260 px, the same range as the zoom 4.6–6.0 close-up hero trees that must still promote. So a threshold that keeps
+  mid-zoom all-LOD2 (about 15 ms, at R2 parity) would also stop the close-ups promoting.
+* Achieved: about 27–36 ms vs R2 about 18 ms on D3D12; about 1.9× R2 on SwiftShader.
+* Remaining options, not applied (they need an owner decision or broader change):
+  * accept LOD2 at close-up zooms;
+  * merge variants into fewer batches;
+  * profile on native Windows, where per-draw overhead is far lower.
 
 The 60 FPS target is not claimed.
 
@@ -222,10 +266,12 @@ Approve → Execute. The framing searches use real raycast visibility, carried o
 
 | File | SHA-256 | LOD counts |
 |---|---|---|
-| `mixed-sitka-oak-beech-overview-1920x1080.png` | `b5df5f9e0bc56bde7e1b8db186656c0477bc0d585113020a1bfd146720861ec8` | mostly LOD2 |
-| `sitka-spruce-closeup-1920x1080.png` | `50ad7278b3c613f7671141a23b0590bfd7c4b4fefd4638afe09930f158647eb6` | LOD0/1 near the centre |
-| `oak-and-beech-closeup-1920x1080.png` | `9d4842418bfb4a864d0bda45444e126fc9098fe2aade46571eabd3d89e4da348` | mixed LOD |
-| `stumps-deadwood-and-crop-ring-1920x1080.png` | `b8c9744546d308d4fe558b0e9fb4d2a112c3487702036a2fc70c8788c0439b30` | Year 12, after Execute |
+| `mixed-sitka-oak-beech-overview-1920x1080.png` | `b5df5f9e0bc56bde7e1b8db186656c0477bc0d585113020a1bfd146720861ec8` | all LOD2 (byte-identical to the previous capture) |
+| `sitka-spruce-closeup-1920x1080.png` | `2ba5ddac8c2371c3e4b89c23c33908e961bfba96497a479a38f7df4d71344f7e` | LOD0/1 near the centre |
+| `oak-and-beech-closeup-1920x1080.png` | `cbc398ff57acb76cccd056d2763b4350e2a2674d6b91829ec73caa634ebb0e61` | LOD1 within budget, rest LOD2 |
+| `stumps-deadwood-and-crop-ring-1920x1080.png` | `48a0402e09566feddfcca2c3c456d3bcf680d8ea322cb61a1219941ca33c2a4e` | Year 12, after Execute; snag MA-A-0043 4/4 visible |
+
+All four were re-captured after the repair; the previous captures are kept in `prev-287b1075/`.
 
 Honest assessment:
 * Polygonality is clearly reduced. The trees read as textured, branching crowns with visible tapered trunks, bark, shadows
@@ -233,15 +279,15 @@ Honest assessment:
 * The three species are distinguishable mainly by tone and foliage texture: Sitka blue-green, oak darker olive, beech
   brighter. In a closed canopy seen from above, oak vs beech architecture is hard to read.
 * Sitka boughs read as dense needle cards rather than distinctly layered whorls.
-* Stumps, the crop halo and ring, and the snags are readable. Fallen logs are thin at the framing zoom.
+* In the deadwood capture, stumps (5/5), the crop halo and ground ring (6/6), fallen-log points (5/5) and snag MA-A-0043
+  (4/4 stem points unoccluded per telemetry) are visible. Fallen logs remain thin at the framing zoom.
 * This is stylised procedural art, **not photorealism**.
 
 ## Limitations and deferred work
 
-* Legacy E07 `deadwoodBranches >= 1`: procedural branch stubs are not added on top of asset snags/logs, which model their
-  own branches. To make the legacy check pass, the coordinator must either accept it as procedural-specific or authorise
-  re-adding the procedural stubs (that would double the branches).
-* The mixed-stand mid-zoom frame-time regression is described under Performance.
+* Legacy E07 `deadwoodBranches >= 1` keeps failing at both viewports by design. It is superseded by unit §7b and driver
+  V12b (repair round 1); the legacy test is unedited.
+* The mixed-stand mid-zoom frame-time regression is reduced but open (F2 trade-off under Performance).
 * Deferred, with no existing state to drive them:
   * juvenile assets — planted saplings have a height only;
   * decayed stumps — there is no stump decay signal;
@@ -264,7 +310,8 @@ Honest assessment:
 | Base SHA | `a1f7f7961e8762fd5bf80fb1498359192d1c5f3a` |
 | Lane / branch | `feat/multi-2d-threejs-25d-realistic-assets-v3` (pushed; no merge, rebase, force-push or PR; no write to main or integration/2d-sim) |
 | Worktree | `/home/jer/ccf-worktrees/multi-2d-view25d-realistic-assets-v3` (harness worktree untouched) |
-| Fence result | PASS: 12 changed paths, all in the 3 allowed roots; vendor byte-identical; LF-only |
+| Fence result | PASS: 12 changed paths, all in the 3 allowed roots; vendor byte-identical; LF-only (re-checked after repair round 1) |
+| Repair round | 1: F2/F1/M1/M2 from the independent review of `287b1075` |
 | External evidence | `/home/jer/.ccf-orch/evidence/view25d-realistic-assets-v3/` (logs, telemetry, perf JSON, legacy/, PNGs) |
 | R2 baseline build | `git archive a1f7f796` → `/home/jer/.ccf-orch/staging/r2-base-a1f7f796/` (outside the repo) |
 
