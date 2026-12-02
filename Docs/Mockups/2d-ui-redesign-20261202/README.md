@@ -32,3 +32,7 @@ Reviewed candidate: [`3d009e2b60b687acdb1605529bbfa92f22734625`](https://github.
 Additional feedback: None. Owner instruction: “Record design decisions only; do not begin production implementation.”
 
 Acceptance is limited to the visual direction demonstrated in this candidate. Illustrative values, example calculations, icon dimensions and mock state transitions are not approved production mechanics or calibration. Any later implementation requires separate owner authorisation, approved substantial-UX specification and scoped lane grant. No source, tests, HTML, integration or main changes; no implementation dispatch or merge. This is the durable Lane E decision record within the previously authorised file fence; canonical Decision Log promotion is not part of this write.
+
+## Owner-requested snag refinement — 2026-12-02, 09:47 UTC
+
+Owner retains the approved Work Plan, History and Option E direction, but requests a more lifelike, less geometric standing-dead snag. Only Option E's standing-dead SVG was changed: asymmetric curved branches, broken/tapered twigs, irregular bark centre and small muted lichen accents. Other symbols, views and mock arithmetic are unchanged. Targeted offline Chromium checks at 1280×720 and 1920×1080 passed gallery rendering and all three zoom controls with zero console/page errors; 1280×720 Option E inspected visually. Direct file navigation remains unverified. Revised HTML blob `e22f3fa9c2a358525a51122a3ad9931ad960f1b9`. Snag refinement awaits owner visual confirmation; no production implementation authorised.
