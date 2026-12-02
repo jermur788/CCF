@@ -132,3 +132,95 @@ Open the printed `http://127.0.0.1:<port>/s/<capability>/` URL + `multi`, create
 ## Hard limits confirmed
 
 No merge/push to `main` or `integration/2d-sim`, no PR, no force-push, no history rewrite, no forbidden-path edits, generated payload unchanged, no new packages/CDNs, no JS forestry/money/expiry maths.
+
+---
+
+## Repair 1 (T5 bounded repair after Neon NEEDS CHANGES on `8f89f7f3`)
+
+Review: `fc045158:Docs/Handoffs/MultiRack-Simulation-20261202/view25d-management-graphics/NEON-INDEPENDENT-QUALIFICATION.md` (0 blocker / 1 major / 3 minor). Same sole writer (Claude Opus 5.5). Only findings **1, 3 and 4** touched; finding 2 (`tests/view25d-slice/test-species-geometry.mjs:134`, out of allowlist) left untouched and still fails the same way (`cropHalos=1`).
+
+| Item | SHA |
+| --- | --- |
+| Repair code commit | `b553fb2e85aab4b21df8c5f734c4596ca79cad43` |
+| Previous HEAD under review | `8f89f7f33ed1756930725f107cc5a2b189cab22e` |
+| Sync merge (unchanged) | `cadeff6aa18e81812a6c1619d46a73af1a6b306c` |
+| Final HEAD | the commit adding this section (reported in the reply) |
+
+### Diff (`git diff --numstat 8f89f7f3 b553fb2e`)
+
+```
+3   0   Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/adapter.js
+57  14  Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js
+5   1   Tools/MultiRackSitkaP1Lab/src/Ui/multi/multi.css
+3   1   Tools/MultiRackSitkaP1Lab/src/Ui/multi/multi.html
+38  7   Tools/MultiRackSitkaP1Lab/tests/view25d-management-graphics/drive-mg.mjs
+```
+
+All five files were already in the released allowlist. `geometry.js` hunks are all in handwritten code above `ASSET_PAYLOAD_META`; payload suffix SHA-256 still `7fbb3c6ef00ca04295e71588ebecc106fff41314178bfc0b452288a53ad07017`. `unitSapling`, the sapling records, tree/trunk/crown meshes, LODs, pick proxies, `renderer-svg.js`, `contract.js`, `store.js`, `panels/**`, `assets/**`, `vendor/**`, `MultiRoutes.cs`, the csproj and `Docs/Project/**` are untouched.
+
+### Per-finding fix
+
+**F-1 (MAJOR, MG-10 expired shelter at Year 9)**: `geometry.js`, expired branch of the shelter loop, the badge tile recipe/drawer and the `shelterExpired` material.
+- Nothing of the expired shelter is drawn inside the sapling cone any more. The torn tube (still `0.72 m`, radius `0.105 m`) has fallen outward. It lies just outside the cone base (`coneBase + 0.06 m + r` from the stem), toward scene +Z (the near side in the default view, so a tall cone cannot hide it; ±0.2 rad display jitter from the shelter ID hash), and sits between two arms of the X. The stake leans out sideways (+X), outside the cone base.
+- The ground X radius is now `max(0.6, 2.2 × coneBase)`, up from `1.45 ×`, so all four arms reach well past the cone at any sapling height.
+- New `shelter:expired` tile in the existing `badgeAtlas` billboard pipeline: a square-cornered dark tag with a bold white X and the word "Expired". Work-plan pills are rounded, so the shape differs. It is placed by the existing `placeBillboards` pass beside the footprint (`footprintM` = X radius). Its anchor key is `areaId + shelter:<shelterId>`, so the MG-11 rules apply: no overlap, never nearer another marked tree or shelter, whole-symbol occlusion while crowns are opaque. No new DOM overlay, mesh family or module.
+- The expired tube material changed from dark `0x5f5b55` to a weathered `0xbdb5a6`, and it no longer receives shadows. A live probe showed the dark tube merging with the ground under see-through crowns and canopy shadow. State is now told by shape: upright pale see-through tube with no symbol (active) versus fallen torn tube, ground X and the "X Expired" tag (expired). That reads in greyscale without relying on colour.
+- State still comes only from `sh.isEffective === true`. There is no JS expiry or age maths. `management.shelters[].symbol` (`'shelter:expired'` or `null`) and overlay items' `shelterId` were added for diagnostics only.
+
+**F-3 (MINOR, hover in non-tree modes)**: `adapter.js`. `runHover` returns `hideHover('mode')` unless `lastFrame.mapMode === 'tree'`, which matches `hitTestClientPoint`. `render(frame)` also clears a visible pill when the new frame's mode is not `tree`.
+
+**F-4 (MINOR, top-left stack)**: `multi.html` wraps `#view-switch` and `#view25d-tools` in `<div class="ov-view-row">`. `multi.css` makes that a one-row flex (`gap 6px`, `flex-wrap: wrap`, wrapper `pointer-events: none`, children `auto`). In 2D only the switcher shows, so it looks the same as before. Blank start still hides the row through the existing `.ov-top-left > :not(.ov-actions):not(.tutorial-dock)` rule. The 1280×720 2.5D stack drops from 5 rows to 4, and the `40 m` ruler label is now clear (`07-overview-fit-1280x720.png`).
+
+**Tests** (`drive-mg.mjs`, same driver):
+- `MG04-05`: hover pill shown in Select Tree, cleared on switching to Inspect Cell, absent while hovering a crown there (`lastHideReason 'mode'`, 0 visible DOM pills), and back in Select Tree.
+- `MG10-03`: at Year 9 each expired shelter has `symbol 'shelter:expired'` and one overlay item keyed to it. On-screen items are visible, with 0 overlaps and 0 misattributed. The active shelters at Year 0 had no symbol.
+- `overlayIntegrity` now also attributes shelter symbols. This is stricter and applies to every existing call.
+
+### Commands and results (from `Tools/MultiRackSitkaP1Lab`, .NET SDK 8.0.133, node 26.13.1, Chromium 148 / SwiftShader)
+
+| Command | Result |
+| --- | --- |
+| `TMPDIR=/tmp bash build/build-p0-core-ref.sh` | PASS (`SitkaLab.Core.dll` `9a99f781…34b3`) |
+| `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release --no-incremental` / `-c Debug --no-incremental` | 0 Warning(s), 0 Error(s) each |
+| `node build/2d-gate/module-graph.mjs` | PASS: 31 modules, acyclic, 1 script tag |
+| `node tests/view25d-management-graphics/test-mg-units.mjs` | PASS 30 |
+| `node tests/view25d-assets/test-asset-geometry.mjs` / `test-asset-log-orientation.mjs` | PASS 38 / PASS 7 |
+| `node tests/view25d-slice/test-log-orientation.mjs` | PASS |
+| `node tests/view25d-slice/test-species-geometry.mjs` | FAIL, pre-existing finding 2 (`cropHalos=1`), untouched by instruction |
+| `BASELINE_DLL=/tmp/ccf-mg-baseline-bin/sitkap1-ui.dll TMPDIR=/tmp bash tests/view25d-management-graphics/run-mg-linux.sh <evidence>/repair1/mg-run` | **OVERALL PASS 89/0**: U01 1 + driver 39/39 at 1920×1080 + 39/39 at 1280×720 + server Z01/Z02 8 + perf 2. This is the previous 85 plus MG04-05 and MG10-03 at each viewport |
+| `CHROME=… node tests/floating-tutorial-ux/drive-floating-tutorial.mjs <evidence>/repair1/floating-tutorial 1920x1080 1280x720` | PASS 82/0 |
+| `EDGE=… VIEWPORT=1920x1080 / 1280x720 bash tests/map-ring-polish/run-crop-ring.sh <evidence>/repair1/crop-ring-<vp> after` | PASS 5/5 each |
+
+The MG run was executed on the working tree whose five files are byte-identical to `b553fb2e`. The runner's ENV line prints `HEAD 8f89f7f3` because the commit was made after the run. No source changed between the run and the commit.
+
+MG-13 (same fixture, state and camera as before, SwiftShader): candidate unselected 33 calls / 606,434 tris / median 2148.1 ms versus baseline 30 / 610,320 / 2135.2 ms. Selected: 42 / 607,386 / 2138.4 ms versus 31 / 610,516 / 2133.7 ms. Host DOM is 19,120 / 2: +1 versus `8f89f7f3`, from the `.ov-view-row` wrapper. Still within noise; no real-GPU number exists.
+
+### Screenshots
+
+Evidence root: `/media/jer/Files/CCF/Verification/View25dManagementGraphics-20261202/repair1/`. All 32 `mg-run/*.png` are hashed in `SHA256SUMS-repair1-screenshots.txt`. Key captures:
+
+| Path (under `repair1/`) | SHA-256 |
+| --- | --- |
+| `mg-run/11-shelter-expired-reduced-1920x1080.png` | `684c2aa6095265787ca87ae2a66ec045acd1c3ff72cf64ef1c45d999a2c7f503` |
+| `mg-run/11-shelter-expired-reduced-1280x720.png` | `7d0f9b348761240964b8c5ab8b1cbfadb9de0cc2a0bd27d0b1cf26b2e0682ec2` |
+| `mg-run/12-shelter-expired-reduced-greyscale-1920x1080.png` | `caf2f01cd08d7c2f7d04b3698084b79ae3d79dada24f13d7e2abd72f70c22ee1` |
+| `mg-run/12-shelter-expired-reduced-greyscale-1280x720.png` | `fb9b95a73520fbb0cfaf37635c9396b7b5b88da220e6ee715ec1a4c5da1b4d18` |
+| `mg-run/09-shelter-active-reduced-1920x1080.png` (no regression) | `a9d295f55139ecd2f0c90e6024848c2f8ecc1a542bb2525f31635c3c54bdaa12` |
+| `mg-run/09-shelter-active-reduced-1280x720.png` (no regression) | `791f4351fb88ad3c07bd209a38475b0f8c9f84b3967ee9f6101a836b85ff6429` |
+| `mg-run/07-overview-fit-1280x720.png` (one-row top-left stack) | `90057f7b892f39ca004bf3256d2a2bb1370ba48aafb6a43f3ba2904b672db393` |
+| `mg-run/07-overview-fit-1920x1080.png` | `4c7f78e105d45df610dc529153dd9a394a2125f4f2739fb4173ab419ca06fe5c` |
+| `mg-run/16-hover-inspect-cell-1920x1080.png` (no pill in Inspect Cell) | `dadd32d15d2b6029b0d5c56c59681b87cc74a6206de04db3824830470b66e49b` |
+| `mg-run/16-hover-inspect-cell-1280x720.png` (no pill in Inspect Cell) | `0ebcf2a971cdcddb950eab7c5a9d107e21749a4645f81f5ba08f615f58f45df5` |
+| `mg-run/14-hover-pill-1280x720.png` (pill still in Select Tree) | `2e449ea84a3b4f8b81b29839bd36f35b99688ebc7145be2519a5a3e27b994284` |
+
+`repair1/mg-run-superseded-1/` is an intermediate run before the tube colour change, stopped during perf. It is kept for traceability and is not evidence for `b553fb2e`.
+
+What I saw in the captures: at Year 9 the four X arms stand clearly past the grown cone (sapling 2.98 m / 2.61 m in this fixture), and the "X Expired" tag sits beside the footprint in colour and greyscale at both viewports. The active Year 0 tube is unchanged and has no tag.
+
+### Residuals / NOT TESTED (Repair 1)
+
+- **Fallen tube contrast under see-through crowns.** In the qualification camera (zoom 7, polar 30°, azimuth 22°, reduced crowns) the pale fallen tube is drawn outside the cone. Its contrast is still low where several see-through neighbour crowns overlap the ground in front of the sapling. A live probe at azimuth 200° showed it clearly. Readability of the expired state rests on the X arms and the tag. The tube is supporting detail.
+- The X centre remains under the opaque sapling cone. The sapling geometry is out of scope by instruction.
+- With crowns opaque, the tag follows the MG-06 whole-symbol occlusion rule and is hidden under overhead crowns, the same as every other symbol.
+- Real GPU, Edge, Windows, HiDPI and owner visual review: not run. SwiftShader only.
+- `test-species-geometry.mjs:134` (finding 2) and the legacy blank-start drivers: not touched by instruction.
