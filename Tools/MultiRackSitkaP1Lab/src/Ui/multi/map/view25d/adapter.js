@@ -2,7 +2,7 @@
 // Implements the exact 9-method MapRenderer contract in ../contract.js, consumes frozen MapFrame,
 // emits neutral MapIntent (select-tree, propose-ground-point, focus-area, camera-change), and imports
 // nothing from store.js or api.js.
-import { Color, DirectionalLight, HemisphereLight, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
+import { Color, DirectionalLight, HemisphereLight, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
 import { buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
@@ -64,6 +64,15 @@ export function createView25dRenderer() {
   let lastPickMs = 0;
   let pickCount = 0;
   let webglErrors = 0;
+  // Incremented on every mount and destroy so a texture decode that finishes after destroy (or after a remount) can
+  // never rebuild or draw into a disposed scene.
+  let mountGeneration = 0;
+  let mountStartedMs = 0;
+  let assetsReadyAfterMs = null;
+  let assetRebuilds = 0;
+  let lodRebuckets = 0;
+  let lodOverride = null; // test hook only (forceAssetLod)
+  const viewProjection = new Matrix4();
 
   let onPointerDown = null;
   let onPointerUp = null;
@@ -163,9 +172,30 @@ export function createView25dRenderer() {
     }
   }
 
+  // Asset LOD from projected crown size. Orthographic: pixels per metre depend on zoom and viewport height only, so orbit
+  // and pan never change a tree's LOD except when it moves on/off screen. Hysteresis lives in geometry.js.
+  function updateAssetLod() {
+    if (!currentBuild || typeof currentBuild.updateLod !== 'function' || !camera || lodOverride !== null) return;
+    const { w, h } = containerSize();
+    camera.updateMatrixWorld();
+    viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const worldHeight = (camera.top - camera.bottom) / Math.max(camera.zoom, 1e-4);
+    const changed = currentBuild.updateLod({
+      viewProjection,
+      pxPerM: h / Math.max(worldHeight, 1e-4),
+      viewportWidthPx: w,
+      viewportHeightPx: h,
+    });
+    if (changed) {
+      lodRebuckets += 1;
+      if (renderer) renderer.shadowMap.needsUpdate = true; // shadows follow the newly selected geometry
+    }
+  }
+
   function drawNow() {
     if (!mounted || !renderer || !scene || !camera) return;
     const t0 = performance.now();
+    updateAssetLod();
     renderer.render(scene, camera);
     lastRenderMs = performance.now() - t0;
     renderCount += 1;
@@ -224,6 +254,8 @@ export function createView25dRenderer() {
       plantKey,
       spotKey,
       frame.mapMode || '',
+      // Asset readiness: the first build after the embedded textures finish decoding switches procedural -> asset.
+      primitives && primitives.assets && primitives.assets.ready ? 'assets' : 'procedural',
     ].join('|');
   }
 
@@ -486,7 +518,27 @@ export function createView25dRenderer() {
     controls.minZoom = MIN_ZOOM;
     controls.maxZoom = MAX_ZOOM;
 
+    mountGeneration += 1;
+    mountStartedMs = performance.now();
+    assetsReadyAfterMs = null;
     primitives = createSharedPrimitives();
+    const assetGeneration = mountGeneration;
+    const mountPrimitives = primitives;
+    if (primitives.assets && primitives.assets.ready) {
+      assetsReadyAfterMs = Number((performance.now() - mountStartedMs).toFixed(3));
+    } else if (primitives.assets && primitives.assets.whenReady) {
+      // Textures decode asynchronously; meanwhile the stand renders on the procedural path. When decoding finishes,
+      // rebuild from the LATEST frame (lastFrame is updated by every render()), unless this mount has gone away.
+      primitives.assets.whenReady.then((ok) => {
+        if (!ok || assetGeneration !== mountGeneration || !mounted || primitives !== mountPrimitives || mountPrimitives.disposed) return;
+        assetsReadyAfterMs = Number((performance.now() - mountStartedMs).toFixed(3));
+        assetRebuilds += 1;
+        if (lastFrame) {
+          rebuildSceneIfNeeded(lastFrame, false);
+          drawNow();
+        }
+      });
+    }
 
     onControlsChange = () => {
       clampControlsTarget();
@@ -618,6 +670,7 @@ export function createView25dRenderer() {
   }
 
   function destroy() {
+    mountGeneration += 1; // invalidates any pending asset-ready callback
     if (controls) {
       if (onControlsChange) controls.removeEventListener('change', onControlsChange);
       controls.dispose();
@@ -665,6 +718,7 @@ export function createView25dRenderer() {
     mounted = false;
     hasInitialCameraFit = false;
     pendingFocusAreaId = null;
+    lodOverride = null;
     if (activeInstance === api) activeInstance = null;
   }
 
@@ -698,13 +752,48 @@ export function createView25dRenderer() {
       species: currentBuild ? currentBuild.species : null,
       meshes: currentBuild ? currentBuild.meshes : null,
       deadwood: currentBuild ? currentBuild.deadwood : null,
+      // Procedural catalogs: drawn for fallback species; for asset species they are invisible pick proxies only.
       crownCatalog: primitives ? primitives.crownCatalog : null,
       trunkCatalog: primitives ? primitives.trunkCatalog : null,
+      proceduralCatalogRole: 'fallback species render path + invisible raycast proxies for asset species',
+      renderPath: currentBuild ? currentBuild.renderPath : null,
+      assets: primitives && primitives.assets && typeof primitives.assets.diagnostics === 'function' ? {
+        ...primitives.assets.diagnostics(),
+        readyAfterMountMs: assetsReadyAfterMs,
+        assetRebuilds,
+        lodRebuckets,
+        lod: currentBuild && currentBuild.assetLayer ? currentBuild.assetLayer.stats() : null,
+      } : null,
       shadows: renderer && sun ? {
         enabled: renderer.shadowMap.enabled,
         mapSize: sun.shadow.mapSize.x,
         groundTexture: Boolean(primitives && primitives.groundTexture),
+        groundTextureSource: primitives ? primitives.groundTextureSource : null,
       } : null,
+      // Test hook: LOD of one asset tree in the current build (null for procedural / unknown trees).
+      assetLodOf(treeId) {
+        return currentBuild && currentBuild.assetLayer ? currentBuild.assetLayer.lodOf(treeId) : null;
+      },
+      // Test hook: read-only sample of asset tree records (instance translation + the authoritative dimensions used).
+      assetTreeSample(limit) {
+        if (!currentBuild || !currentBuild.assetLayer) return [];
+        return currentBuild.assetLayer.records.slice(0, Math.max(0, limit | 0)).map((r) => ({
+          treeId: r.treeId,
+          areaId: r.areaId,
+          speciesId: r.speciesId,
+          variant: r.variant,
+          trunkTranslation: [r.trunkMatrix[12], r.trunkMatrix[13], r.trunkMatrix[14]],
+          dims: { ...r.dims },
+        }));
+      },
+      // Test hook: pin every asset tree to one LOD (0/1/2) until called with null; renders once.
+      forceAssetLod(lod) {
+        if (!currentBuild || !currentBuild.assetLayer) return null;
+        lodOverride = lod === null || lod === undefined ? null : Math.max(0, Math.min(2, lod | 0));
+        if (lodOverride !== null) currentBuild.assetLayer.setUniformLod(lodOverride);
+        drawNow();
+        return currentBuild.assetLayer.stats().lodCounts;
+      },
       // Test/screenshot hook: aim the camera at an authoritative world point (xM, elevation, zM).
       frameWorldPoint(xM, yM, zM, opts) {
         if (!camera || !controls) return null;

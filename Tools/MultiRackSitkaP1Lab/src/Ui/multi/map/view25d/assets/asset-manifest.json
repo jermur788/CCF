@@ -1,0 +1,824 @@
+{
+  "version": "2.0-candidate",
+  "status": "standalone, not integrated",
+  "format": "glTF 2.0 GLB, +Y up, meters, right-handed",
+  "source": "original deterministic procedural generator, no external textures",
+  "livingTreeScaling": "Trunk scale X/Z by targetDbhM/referenceDbhM and Y by targetHeightM/referenceHeightM. Crown independent transform: X/Z targetRadius/referenceRadius; Y (targetHeight-targetCrownBase)/(referenceHeight-referenceCrownBase); translate Y targetCrownBase - referenceCrownBase*scaleY. Crown mesh coordinates already include reference base. Apply before world transform. Preserve existing ID/picking and crown proxy.",
+  "textures": [
+    {
+      "file": "textures/beech-bark-normal.png",
+      "sha256": "e4c38983ae18fdda60198a35832273d818ecc7a8d9a377a7ad9eec354d27565f"
+    },
+    {
+      "file": "textures/beech-bark.png",
+      "sha256": "9d26fd88ea4d53ee891f355ffd046e3a7bccdf64ce4eff174833e59aafa8ba65"
+    },
+    {
+      "file": "textures/beech-foliage.png",
+      "sha256": "22286ee73370475c6b23cbc0649903e39ccee1c58035db3cfece50f16f9a2578"
+    },
+    {
+      "file": "textures/bracken.png",
+      "sha256": "ae6dbaa24530296ba612c6c41ffca4c7a1cb99746820d4f388f36c40c534c20d"
+    },
+    {
+      "file": "textures/bramble.png",
+      "sha256": "f3b3bc7a602519ae73fbf6d442966956286df606f352901585f1d49ec0e4684d"
+    },
+    {
+      "file": "textures/cut-end-decayed.png",
+      "sha256": "74bba8416418ce540f496b69435c903c2357a129de53c020d71f8eda09070d85"
+    },
+    {
+      "file": "textures/cut-end.png",
+      "sha256": "0f9c5bfe444b18b3a962558a657d81ce6b6e0b0fb9ae9dcffb96c1c4985f00bf"
+    },
+    {
+      "file": "textures/exposed-soil.png",
+      "sha256": "1b73779f86c2bced0c08d30c0cd2fa855de68ca279d39699fc717e90ae1b3d0b"
+    },
+    {
+      "file": "textures/fern.png",
+      "sha256": "87c6781ed8d95d5b934f2eb870872673cd01f834064a649ae5a0ecf1de0bb309"
+    },
+    {
+      "file": "textures/leaf-litter.png",
+      "sha256": "d03ef54c1768f5667a0bdb69a77bf1203dc53c5f4937f7f30645000647a470a1"
+    },
+    {
+      "file": "textures/moss.png",
+      "sha256": "292072f5c5032458587e3910a096e13c07e18fa637eee40d6fbe2287e69058c8"
+    },
+    {
+      "file": "textures/needle-litter.png",
+      "sha256": "044f5a9e62b6e989e849483ff69fd7590ba519b900c9ed36352737d2ac084a01"
+    },
+    {
+      "file": "textures/sessile-oak-bark-normal.png",
+      "sha256": "a20b9a1388936559e1fb345b806e5613cdddaf241dc5df98d1a4707bd657efa2"
+    },
+    {
+      "file": "textures/sessile-oak-bark.png",
+      "sha256": "9b2fa0870686a95c37447870e25108995ea824c15ebc918eeb9b8fba8ba76c40"
+    },
+    {
+      "file": "textures/sessile-oak-foliage.png",
+      "sha256": "51072981533b9ed497e166dc919156c39aef3a7b3b40cc295cd67cf9805ac91d"
+    },
+    {
+      "file": "textures/sitka-spruce-bark-normal.png",
+      "sha256": "fe6f091868846582d5bd68f72415ce1a6653840da28a25fc14790d8de4586185"
+    },
+    {
+      "file": "textures/sitka-spruce-bark.png",
+      "sha256": "6c36aba51ecbce2f7295da6844de224f601d06be62b1a96b7bf777f6ff972278"
+    },
+    {
+      "file": "textures/sitka-spruce-foliage.png",
+      "sha256": "208532cd184c8e6c9075ee546a70de5003959dd7156977c06cb391a6ec2d4a0c"
+    }
+  ],
+  "assets": [
+    {
+      "file": "models/sitka-spruce-mature-lod0.glb",
+      "kind": "living-tree",
+      "speciesId": "sitka-spruce",
+      "variant": "mature",
+      "lod": 0,
+      "triangles": 11522,
+      "referenceHeightM": 22,
+      "referenceDbhM": 0.34,
+      "referenceCrownRadiusM": 2.8,
+      "referenceCrownBaseM": 8,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "5f16f0d69cfe94857ec8b7e9d786800c46eb01c4cff839748b579e593a951c8d"
+    },
+    {
+      "file": "models/sitka-spruce-mature-lod1.glb",
+      "kind": "living-tree",
+      "speciesId": "sitka-spruce",
+      "variant": "mature",
+      "lod": 1,
+      "triangles": 1494,
+      "referenceHeightM": 22,
+      "referenceDbhM": 0.34,
+      "referenceCrownRadiusM": 2.8,
+      "referenceCrownBaseM": 8,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "429b9020537f4f50d0d5b18b9f11d31deee1331ba7b4c11c44a28f17003cdab0"
+    },
+    {
+      "file": "models/sitka-spruce-mature-lod2.glb",
+      "kind": "living-tree",
+      "speciesId": "sitka-spruce",
+      "variant": "mature",
+      "lod": 2,
+      "triangles": 234,
+      "referenceHeightM": 22,
+      "referenceDbhM": 0.34,
+      "referenceCrownRadiusM": 2.8,
+      "referenceCrownBaseM": 8,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "e001d5f8799f6c9b95fce7d92e304828ca5321ebf7ccaf005cd70ad336ba6ae0"
+    },
+    {
+      "file": "models/sitka-spruce-dominant-lod0.glb",
+      "kind": "living-tree",
+      "speciesId": "sitka-spruce",
+      "variant": "dominant",
+      "lod": 0,
+      "triangles": 11522,
+      "referenceHeightM": 24.86,
+      "referenceDbhM": 0.425,
+      "referenceCrownRadiusM": 3.248,
+      "referenceCrownBaseM": 6.8,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "643343a8ebbc623476a17cd4813b44459509ec92a95c878ccce457528104dce5"
+    },
+    {
+      "file": "models/sitka-spruce-dominant-lod1.glb",
+      "kind": "living-tree",
+      "speciesId": "sitka-spruce",
+      "variant": "dominant",
+      "lod": 1,
+      "triangles": 1494,
+      "referenceHeightM": 24.86,
+      "referenceDbhM": 0.425,
+      "referenceCrownRadiusM": 3.248,
+      "referenceCrownBaseM": 6.8,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "6d9fd41c90af4fc6ef5afac310db75d26db05ce458add6f074b4c6f619386374"
+    },
+    {
+      "file": "models/sitka-spruce-dominant-lod2.glb",
+      "kind": "living-tree",
+      "speciesId": "sitka-spruce",
+      "variant": "dominant",
+      "lod": 2,
+      "triangles": 234,
+      "referenceHeightM": 24.86,
+      "referenceDbhM": 0.425,
+      "referenceCrownRadiusM": 3.248,
+      "referenceCrownBaseM": 6.8,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "251ad69653fa30de94a1bc073fb520bd4b85b078b87bcfdae39b729755cf1841"
+    },
+    {
+      "file": "models/sitka-spruce-suppressed-lod0.glb",
+      "kind": "living-tree",
+      "speciesId": "sitka-spruce",
+      "variant": "suppressed",
+      "lod": 0,
+      "triangles": 11522,
+      "referenceHeightM": 17.38,
+      "referenceDbhM": 0.221,
+      "referenceCrownRadiusM": 1.624,
+      "referenceCrownBaseM": 9.44,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "5aaab4bdfb28af56149ca27b1cda4610178b1806d008e693cb24b7c5217c8425"
+    },
+    {
+      "file": "models/sitka-spruce-suppressed-lod1.glb",
+      "kind": "living-tree",
+      "speciesId": "sitka-spruce",
+      "variant": "suppressed",
+      "lod": 1,
+      "triangles": 1494,
+      "referenceHeightM": 17.38,
+      "referenceDbhM": 0.221,
+      "referenceCrownRadiusM": 1.624,
+      "referenceCrownBaseM": 9.44,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "69243d4b8ae72f2ae8ece4a053cb5dd6b8b88f190b16338b13890581a7837b69"
+    },
+    {
+      "file": "models/sitka-spruce-suppressed-lod2.glb",
+      "kind": "living-tree",
+      "speciesId": "sitka-spruce",
+      "variant": "suppressed",
+      "lod": 2,
+      "triangles": 234,
+      "referenceHeightM": 17.38,
+      "referenceDbhM": 0.221,
+      "referenceCrownRadiusM": 1.624,
+      "referenceCrownBaseM": 9.44,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "d826352999c79f37dfa87ae4bd4c350476fb71944d02ed0c58af56a7f2a97208"
+    },
+    {
+      "file": "models/sitka-spruce-juvenile-lod0.glb",
+      "kind": "living-tree",
+      "speciesId": "sitka-spruce",
+      "variant": "juvenile",
+      "lod": 0,
+      "triangles": 6418,
+      "referenceHeightM": 3.74,
+      "referenceDbhM": 0.0442,
+      "referenceCrownRadiusM": 0.672,
+      "referenceCrownBaseM": 2.0,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "b24d34bc4ecc00aa121a469791609578496cc1fb298d528c4f4a301b89545f2f"
+    },
+    {
+      "file": "models/sitka-spruce-juvenile-lod1.glb",
+      "kind": "living-tree",
+      "speciesId": "sitka-spruce",
+      "variant": "juvenile",
+      "lod": 1,
+      "triangles": 866,
+      "referenceHeightM": 3.74,
+      "referenceDbhM": 0.0442,
+      "referenceCrownRadiusM": 0.672,
+      "referenceCrownBaseM": 2.0,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "e643244aa4bed7cebc165203e14c43c3c8011ad54b979a0ef1012a8c531bd5ec"
+    },
+    {
+      "file": "models/sitka-spruce-juvenile-lod2.glb",
+      "kind": "living-tree",
+      "speciesId": "sitka-spruce",
+      "variant": "juvenile",
+      "lod": 2,
+      "triangles": 168,
+      "referenceHeightM": 3.74,
+      "referenceDbhM": 0.0442,
+      "referenceCrownRadiusM": 0.672,
+      "referenceCrownBaseM": 2.0,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "c15e0d798797a1a1b4c4b15487240c9f28514c6e8b9628fec6a107c62d49acc9"
+    },
+    {
+      "file": "models/sessile-oak-mature-lod0.glb",
+      "kind": "living-tree",
+      "speciesId": "sessile-oak",
+      "variant": "mature",
+      "lod": 0,
+      "triangles": 6370,
+      "referenceHeightM": 20,
+      "referenceDbhM": 0.43,
+      "referenceCrownRadiusM": 4.7,
+      "referenceCrownBaseM": 7.0,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "205cce21a264c69ff5bbcfbdf5a086a339c2bc97ed9a3b4aada852489fd44dbb"
+    },
+    {
+      "file": "models/sessile-oak-mature-lod1.glb",
+      "kind": "living-tree",
+      "speciesId": "sessile-oak",
+      "variant": "mature",
+      "lod": 1,
+      "triangles": 984,
+      "referenceHeightM": 20,
+      "referenceDbhM": 0.43,
+      "referenceCrownRadiusM": 4.7,
+      "referenceCrownBaseM": 7.0,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "a05a537b3afd4574b7fda5330abcbee31a0fb38285bc709bf970155760e61c78"
+    },
+    {
+      "file": "models/sessile-oak-mature-lod2.glb",
+      "kind": "living-tree",
+      "speciesId": "sessile-oak",
+      "variant": "mature",
+      "lod": 2,
+      "triangles": 352,
+      "referenceHeightM": 20,
+      "referenceDbhM": 0.43,
+      "referenceCrownRadiusM": 4.7,
+      "referenceCrownBaseM": 7.0,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "3a51afe6dc0a39a906059112d2a90a1b7b1ae8133f023e2948d7e9c3650d9558"
+    },
+    {
+      "file": "models/sessile-oak-dominant-lod0.glb",
+      "kind": "living-tree",
+      "speciesId": "sessile-oak",
+      "variant": "dominant",
+      "lod": 0,
+      "triangles": 6370,
+      "referenceHeightM": 22.6,
+      "referenceDbhM": 0.5375,
+      "referenceCrownRadiusM": 5.452,
+      "referenceCrownBaseM": 5.95,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "bd66e359dd27bf7937cb6123ffc6add5413d4965bbb5eb87262ae7692c150bd9"
+    },
+    {
+      "file": "models/sessile-oak-dominant-lod1.glb",
+      "kind": "living-tree",
+      "speciesId": "sessile-oak",
+      "variant": "dominant",
+      "lod": 1,
+      "triangles": 984,
+      "referenceHeightM": 22.6,
+      "referenceDbhM": 0.5375,
+      "referenceCrownRadiusM": 5.452,
+      "referenceCrownBaseM": 5.95,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "76a194d04ac10360a6564373d8432a64f65e0d89a0f8a077ddddd5f70f898866"
+    },
+    {
+      "file": "models/sessile-oak-dominant-lod2.glb",
+      "kind": "living-tree",
+      "speciesId": "sessile-oak",
+      "variant": "dominant",
+      "lod": 2,
+      "triangles": 352,
+      "referenceHeightM": 22.6,
+      "referenceDbhM": 0.5375,
+      "referenceCrownRadiusM": 5.452,
+      "referenceCrownBaseM": 5.95,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "62449fb68d3217bc769e1c9722e683d15dfaacabd27e80e0552311818ef6134f"
+    },
+    {
+      "file": "models/sessile-oak-suppressed-lod0.glb",
+      "kind": "living-tree",
+      "speciesId": "sessile-oak",
+      "variant": "suppressed",
+      "lod": 0,
+      "triangles": 6370,
+      "referenceHeightM": 15.8,
+      "referenceDbhM": 0.2795,
+      "referenceCrownRadiusM": 2.726,
+      "referenceCrownBaseM": 8.26,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "5eb1484a1b983af75e4e5f20d0d8375fa6e663505708b15b8ba62dfa6c974715"
+    },
+    {
+      "file": "models/sessile-oak-suppressed-lod1.glb",
+      "kind": "living-tree",
+      "speciesId": "sessile-oak",
+      "variant": "suppressed",
+      "lod": 1,
+      "triangles": 984,
+      "referenceHeightM": 15.8,
+      "referenceDbhM": 0.2795,
+      "referenceCrownRadiusM": 2.726,
+      "referenceCrownBaseM": 8.26,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "b98f9aba950af31363d39a2a23b08a51ecf190d16f6ecb8e12e362e7502e8a57"
+    },
+    {
+      "file": "models/sessile-oak-suppressed-lod2.glb",
+      "kind": "living-tree",
+      "speciesId": "sessile-oak",
+      "variant": "suppressed",
+      "lod": 2,
+      "triangles": 352,
+      "referenceHeightM": 15.8,
+      "referenceDbhM": 0.2795,
+      "referenceCrownRadiusM": 2.726,
+      "referenceCrownBaseM": 8.26,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "45dc6e6ef75511ab2660fcd64c22ba19a57ef1f383aa19e1f2d2290bcd21d09f"
+    },
+    {
+      "file": "models/sessile-oak-juvenile-lod0.glb",
+      "kind": "living-tree",
+      "speciesId": "sessile-oak",
+      "variant": "juvenile",
+      "lod": 0,
+      "triangles": 6370,
+      "referenceHeightM": 3.4,
+      "referenceDbhM": 0.0559,
+      "referenceCrownRadiusM": 1.128,
+      "referenceCrownBaseM": 1.75,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "43e175695ef7ffa39e636c569c518f8810c83a8aac0bb8328366bd387b4a02cf"
+    },
+    {
+      "file": "models/sessile-oak-juvenile-lod1.glb",
+      "kind": "living-tree",
+      "speciesId": "sessile-oak",
+      "variant": "juvenile",
+      "lod": 1,
+      "triangles": 984,
+      "referenceHeightM": 3.4,
+      "referenceDbhM": 0.0559,
+      "referenceCrownRadiusM": 1.128,
+      "referenceCrownBaseM": 1.75,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "6e3b78be4e3e236920b682fb46e52d56c4353ec5a03c6910a55a3821c67184be"
+    },
+    {
+      "file": "models/sessile-oak-juvenile-lod2.glb",
+      "kind": "living-tree",
+      "speciesId": "sessile-oak",
+      "variant": "juvenile",
+      "lod": 2,
+      "triangles": 352,
+      "referenceHeightM": 3.4,
+      "referenceDbhM": 0.0559,
+      "referenceCrownRadiusM": 1.128,
+      "referenceCrownBaseM": 1.75,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "909b1db636db38ad8fa5ea3dfdded9eba779884dc9a7a39c9c3e1a40afd9ea91"
+    },
+    {
+      "file": "models/beech-mature-lod0.glb",
+      "kind": "living-tree",
+      "speciesId": "beech",
+      "variant": "mature",
+      "lod": 0,
+      "triangles": 7298,
+      "referenceHeightM": 23,
+      "referenceDbhM": 0.4,
+      "referenceCrownRadiusM": 4.1,
+      "referenceCrownBaseM": 8.0,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "6f6d7beb16fa024c60565fbf76055580da244302f14247c8cf8ea0c133560006"
+    },
+    {
+      "file": "models/beech-mature-lod1.glb",
+      "kind": "living-tree",
+      "speciesId": "beech",
+      "variant": "mature",
+      "lod": 1,
+      "triangles": 1116,
+      "referenceHeightM": 23,
+      "referenceDbhM": 0.4,
+      "referenceCrownRadiusM": 4.1,
+      "referenceCrownBaseM": 8.0,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "37571b8a011dcf381caf816ff243095055b2947d363d79dc8914ed64b604d1b1"
+    },
+    {
+      "file": "models/beech-mature-lod2.glb",
+      "kind": "living-tree",
+      "speciesId": "beech",
+      "variant": "mature",
+      "lod": 2,
+      "triangles": 392,
+      "referenceHeightM": 23,
+      "referenceDbhM": 0.4,
+      "referenceCrownRadiusM": 4.1,
+      "referenceCrownBaseM": 8.0,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "823510de00bfd40f9c41ba7d4a5d4620b7fd44e4808b3c2cfc3a87093597e23b"
+    },
+    {
+      "file": "models/beech-dominant-lod0.glb",
+      "kind": "living-tree",
+      "speciesId": "beech",
+      "variant": "dominant",
+      "lod": 0,
+      "triangles": 7298,
+      "referenceHeightM": 25.99,
+      "referenceDbhM": 0.5,
+      "referenceCrownRadiusM": 4.756,
+      "referenceCrownBaseM": 6.8,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "5c6cc3e025d3295842eae2c6ae89b249b20aae1aeceacf9a3d81bedfbdecbb78"
+    },
+    {
+      "file": "models/beech-dominant-lod1.glb",
+      "kind": "living-tree",
+      "speciesId": "beech",
+      "variant": "dominant",
+      "lod": 1,
+      "triangles": 1116,
+      "referenceHeightM": 25.99,
+      "referenceDbhM": 0.5,
+      "referenceCrownRadiusM": 4.756,
+      "referenceCrownBaseM": 6.8,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "76c4f526ab1b4f103795d41d6c29c181c9e3c3bd017c125f801187ebedf2d013"
+    },
+    {
+      "file": "models/beech-dominant-lod2.glb",
+      "kind": "living-tree",
+      "speciesId": "beech",
+      "variant": "dominant",
+      "lod": 2,
+      "triangles": 392,
+      "referenceHeightM": 25.99,
+      "referenceDbhM": 0.5,
+      "referenceCrownRadiusM": 4.756,
+      "referenceCrownBaseM": 6.8,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "89964c731ab5dc3629ff394e9d7398136233a792d34366c217e113251e9396ea"
+    },
+    {
+      "file": "models/beech-suppressed-lod0.glb",
+      "kind": "living-tree",
+      "speciesId": "beech",
+      "variant": "suppressed",
+      "lod": 0,
+      "triangles": 7298,
+      "referenceHeightM": 18.17,
+      "referenceDbhM": 0.26,
+      "referenceCrownRadiusM": 2.378,
+      "referenceCrownBaseM": 9.44,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "7c498194436fb330f691668cfdcd0a2fec3cbbb82181c27082a110ced2bd43ee"
+    },
+    {
+      "file": "models/beech-suppressed-lod1.glb",
+      "kind": "living-tree",
+      "speciesId": "beech",
+      "variant": "suppressed",
+      "lod": 1,
+      "triangles": 1116,
+      "referenceHeightM": 18.17,
+      "referenceDbhM": 0.26,
+      "referenceCrownRadiusM": 2.378,
+      "referenceCrownBaseM": 9.44,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "53d59e804fe027262fe150bea997a2bf44a04573ddb19960bb66044a021e95f3"
+    },
+    {
+      "file": "models/beech-suppressed-lod2.glb",
+      "kind": "living-tree",
+      "speciesId": "beech",
+      "variant": "suppressed",
+      "lod": 2,
+      "triangles": 392,
+      "referenceHeightM": 18.17,
+      "referenceDbhM": 0.26,
+      "referenceCrownRadiusM": 2.378,
+      "referenceCrownBaseM": 9.44,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "f68c150d5e5cffc1b4f00e7b7ce8038c6f117c93b208aca9f0d2ffd3ff7e6e36"
+    },
+    {
+      "file": "models/beech-juvenile-lod0.glb",
+      "kind": "living-tree",
+      "speciesId": "beech",
+      "variant": "juvenile",
+      "lod": 0,
+      "triangles": 7298,
+      "referenceHeightM": 3.91,
+      "referenceDbhM": 0.052,
+      "referenceCrownRadiusM": 0.984,
+      "referenceCrownBaseM": 2.0,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "e039ac692a3039f7c5d33e1cd09d5f341f40218cc3dd41d302878d8199869ff7"
+    },
+    {
+      "file": "models/beech-juvenile-lod1.glb",
+      "kind": "living-tree",
+      "speciesId": "beech",
+      "variant": "juvenile",
+      "lod": 1,
+      "triangles": 1116,
+      "referenceHeightM": 3.91,
+      "referenceDbhM": 0.052,
+      "referenceCrownRadiusM": 0.984,
+      "referenceCrownBaseM": 2.0,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "f4e934abf76c6ff7bc542b92fb3024ba42fbb0198ec65e1942082d84eb3fd985"
+    },
+    {
+      "file": "models/beech-juvenile-lod2.glb",
+      "kind": "living-tree",
+      "speciesId": "beech",
+      "variant": "juvenile",
+      "lod": 2,
+      "triangles": 392,
+      "referenceHeightM": 3.91,
+      "referenceDbhM": 0.052,
+      "referenceCrownRadiusM": 0.984,
+      "referenceCrownBaseM": 2.0,
+      "nodes": [
+        "Trunk",
+        "Crown"
+      ],
+      "sha256": "854d2edfd59ff35e10c85d0b2603aa6d949b936d1e9bd33c0a7bdb315a0fc7e5"
+    },
+    {
+      "file": "models/sitka-spruce-stump-fresh.glb",
+      "kind": "stump-fresh",
+      "speciesId": "sitka-spruce",
+      "triangles": 212,
+      "notes": "Reference geometry; scale to authoritative deadwood dimensions. Decayed stump is shorter with weathered cut-end texture; advanced decay geometry is not modelled.",
+      "axis": "+Y, ground origin",
+      "sha256": "52a20ed1d03af5f4db4ec0967a2922e3003d41610335ea86c2b5562b02bf07eb"
+    },
+    {
+      "file": "models/sitka-spruce-stump-decayed.glb",
+      "kind": "stump-decayed",
+      "speciesId": "sitka-spruce",
+      "triangles": 212,
+      "notes": "Reference geometry; scale to authoritative deadwood dimensions. Decayed stump is shorter with weathered cut-end texture; advanced decay geometry is not modelled.",
+      "axis": "+Y, ground origin",
+      "sha256": "a4ae9d171b92174f5cccdee4eed1b44ba02b706f915f251ceb37fe7d70f55e85"
+    },
+    {
+      "file": "models/sitka-spruce-snag.glb",
+      "kind": "snag",
+      "speciesId": "sitka-spruce",
+      "triangles": 234,
+      "notes": "Reference geometry; scale to authoritative deadwood dimensions. Decayed stump is shorter with weathered cut-end texture; advanced decay geometry is not modelled.",
+      "axis": "+Y, ground origin",
+      "sha256": "571d91356f5982d550f47be3b48a3438a69c611b2d80c2fb818f911e952962c2"
+    },
+    {
+      "file": "models/sitka-spruce-fallen-log.glb",
+      "kind": "fallen-log",
+      "speciesId": "sitka-spruce",
+      "triangles": 178,
+      "notes": "Reference geometry; scale to authoritative deadwood dimensions. Decayed stump is shorter with weathered cut-end texture; advanced decay geometry is not modelled.",
+      "axis": "+X narrow tip, midpoint at origin",
+      "sha256": "3f21aa7de569e093c7898ca9e61e1646aa00f43b5ecab1ce486057bf20cbd7ca"
+    },
+    {
+      "file": "models/sessile-oak-stump-fresh.glb",
+      "kind": "stump-fresh",
+      "speciesId": "sessile-oak",
+      "triangles": 212,
+      "notes": "Reference geometry; scale to authoritative deadwood dimensions. Decayed stump is shorter with weathered cut-end texture; advanced decay geometry is not modelled.",
+      "axis": "+Y, ground origin",
+      "sha256": "aa57d8962df13c26f1767b70cc7375ffaad74bdf8bfe7d00f741b744bb565c38"
+    },
+    {
+      "file": "models/sessile-oak-stump-decayed.glb",
+      "kind": "stump-decayed",
+      "speciesId": "sessile-oak",
+      "triangles": 212,
+      "notes": "Reference geometry; scale to authoritative deadwood dimensions. Decayed stump is shorter with weathered cut-end texture; advanced decay geometry is not modelled.",
+      "axis": "+Y, ground origin",
+      "sha256": "1c29d6d7063d2108a2db36288b28a172b0517fe528305d3709141e1811b8330e"
+    },
+    {
+      "file": "models/sessile-oak-snag.glb",
+      "kind": "snag",
+      "speciesId": "sessile-oak",
+      "triangles": 234,
+      "notes": "Reference geometry; scale to authoritative deadwood dimensions. Decayed stump is shorter with weathered cut-end texture; advanced decay geometry is not modelled.",
+      "axis": "+Y, ground origin",
+      "sha256": "9915fd58e4758d64315c2d15d33cfafff34c1d70acacdab50873f3e5d4ec86b5"
+    },
+    {
+      "file": "models/sessile-oak-fallen-log.glb",
+      "kind": "fallen-log",
+      "speciesId": "sessile-oak",
+      "triangles": 178,
+      "notes": "Reference geometry; scale to authoritative deadwood dimensions. Decayed stump is shorter with weathered cut-end texture; advanced decay geometry is not modelled.",
+      "axis": "+X narrow tip, midpoint at origin",
+      "sha256": "5d0dd1e8fb27c455151c198b859f7d4682630f2ea31891ac36fbafc0d14526b3"
+    },
+    {
+      "file": "models/beech-stump-fresh.glb",
+      "kind": "stump-fresh",
+      "speciesId": "beech",
+      "triangles": 212,
+      "notes": "Reference geometry; scale to authoritative deadwood dimensions. Decayed stump is shorter with weathered cut-end texture; advanced decay geometry is not modelled.",
+      "axis": "+Y, ground origin",
+      "sha256": "20c859a8fb757164c7f7cb051e95cb9d8fc8295005d343ab858412f5f1358e4b"
+    },
+    {
+      "file": "models/beech-stump-decayed.glb",
+      "kind": "stump-decayed",
+      "speciesId": "beech",
+      "triangles": 212,
+      "notes": "Reference geometry; scale to authoritative deadwood dimensions. Decayed stump is shorter with weathered cut-end texture; advanced decay geometry is not modelled.",
+      "axis": "+Y, ground origin",
+      "sha256": "2e21441eda9b0bd085cfe1cd9c410cca4cb74c8b1f34da5f0640dbdcabec46bb"
+    },
+    {
+      "file": "models/beech-snag.glb",
+      "kind": "snag",
+      "speciesId": "beech",
+      "triangles": 234,
+      "notes": "Reference geometry; scale to authoritative deadwood dimensions. Decayed stump is shorter with weathered cut-end texture; advanced decay geometry is not modelled.",
+      "axis": "+Y, ground origin",
+      "sha256": "87a809212d1574561c7982ac1dbe4b48c7ba9ec2b1b39a9d582394e9a3f92da8"
+    },
+    {
+      "file": "models/beech-fallen-log.glb",
+      "kind": "fallen-log",
+      "speciesId": "beech",
+      "triangles": 178,
+      "notes": "Reference geometry; scale to authoritative deadwood dimensions. Decayed stump is shorter with weathered cut-end texture; advanced decay geometry is not modelled.",
+      "axis": "+X narrow tip, midpoint at origin",
+      "sha256": "0da24fa3026f7e0d4e05cf2064bc730077f380377d8080838a05fd6f355a9a03"
+    },
+    {
+      "file": "models/fern.glb",
+      "kind": "understorey",
+      "triangles": 64,
+      "notes": "Decorative candidate; only place from existing authoritative cover or explicitly cosmetic ground layer.",
+      "sha256": "e6dac0aa0bb9e27ecedab0d19a1713aa3990d16e0d2cad79348e206b16e4caef"
+    },
+    {
+      "file": "models/bracken.glb",
+      "kind": "understorey",
+      "triangles": 64,
+      "notes": "Decorative candidate; only place from existing authoritative cover or explicitly cosmetic ground layer.",
+      "sha256": "89b0f78025d8a51895359368fc1e1a267e847a5dd849b90b3b30436d85c938da"
+    },
+    {
+      "file": "models/bramble.glb",
+      "kind": "understorey",
+      "triangles": 64,
+      "notes": "Decorative candidate; only place from existing authoritative cover or explicitly cosmetic ground layer.",
+      "sha256": "a0807c5ecb2da557824da238c2d87c8a405d2afb2c2002463fe0cca8568d9452"
+    }
+  ]
+}
