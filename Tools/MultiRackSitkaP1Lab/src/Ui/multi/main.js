@@ -2,23 +2,24 @@
 // Presentation authority (D-020): this script computes zero forestry, spacing, canopy, light, RD, DBH->radius or pruning rules.
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload. Pure inline SVG only; zero WebP.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
-import { announce, applyPayload, call, clearAlert, currentFence, dismissAlert, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
+import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, removePlanting, removePrune, reread, returnFocus, sendAdvance } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
-import { onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openWoodlandDialog } from './dialogs/woodland.js';
+import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openWoodlandDialog } from './dialogs/woodland.js';
 import { closeExplain, el, fill, fixed, initExplainPopover, isExplainOpen, label, pair, plural } from './dom.js';
 import { MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, assertMapRenderer, createMapFrame, createMapSelection, elevationOf } from './map/contract.js';
-import { renderAreaThumb, renderMinimap } from './map/minimap.js';
+import { renderMinimap } from './map/minimap.js';
 import { svgRenderer } from './map/renderer-svg.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
-import { clearCompetition, clearDraft, competitionTag, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
+import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { closeHistoryDrawer, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure } from './panels/time-history.js';
-import { navigatorSnapshot, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, workTotals } from './panels/work-plan.js';
+import { navigatorSnapshot, onPaneChange, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, workTotals } from './panels/work-plan.js';
+import { OPENING_CHOICES, lessonById } from './tutorial/curriculum.js';
 import { initTutorial, tutorialAfterRender, tutorialEscape } from './tutorial/runner.js';
-import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, maxAdjacentLanes, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
+import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, maxAdjacentLanes, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
 
   let mapRenderer = assertMapRenderer(svgRenderer);
   let activeViewMode = '2d';
@@ -187,7 +188,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     }
     const pj = currentJuvenile();
     if (pj) return 'Sapling ' + pj.juvenileId + ' · ' + speciesLabel(pj.speciesId);
-    if (reference) return 'Reference ' + reference + ' · ' + plural(draftCount, 'draft choice', 'draft choices');
+    if (reference) return 'Reference ' + treeLabel(reference) + ' · ' + plural(draftCount, 'draft choice', 'draft choices');
     return '';
   }
 
@@ -216,6 +217,9 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       const decayStageIndex = item.status === 'NaturalDead' && life ? deadwoodStageIndex(life) : -1;
       return Object.freeze({
         treeId: item.treeId,
+        // CCF-2D-FULLSCREEN R6: the on-screen short label ("R3-215"), formatted here by the store helper so the renderer
+        // shows it without importing store.js.
+        label: treeLabel(item.treeId),
         u: item.u,
         v: item.v,
         xM: tr && Number.isFinite(tr.xm) ? tr.xm : (area.extent.minXM + item.u),
@@ -354,9 +358,9 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
         const windBearing = Number.isFinite(rawBearing) ? rawBearing : null;
         const direction = windBearing !== null ? 'storm blew towards ' + (Math.round(windBearing) % 360) + '°' : 'schematic direction';
         const title = dl
-          ? record.deadwoodId + ' · ' + spLbl + ' · ' + dl.postureLabels.Fallen + ' · ' + dl.stageLabels[record.life.stage] + ' · ' +
+          ? spLbl + ' · ' + dl.postureLabels.Fallen + ' · ' + dl.stageLabels[record.life.stage] + ' · ' +
             fixed(record.life.remainingVolumeM3, 3) + ' m³ (' + direction + ')'
-          : record.deadwoodId + ' · ' + spLbl + ' fallen log (year ' + record.deathYear + ', ' + direction + ')';
+          : spLbl + ' fallen log (year ' + record.deathYear + ', ' + direction + ')';
         deadwoodLogs.push(Object.freeze({
           deadwoodId: record.deadwoodId,
           treeId: record.treeId,
@@ -516,13 +520,15 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
 
     const planLocked = Boolean(state.view && state.view.approved !== null);
     const frozenNow = state.lock !== null || state.batch !== null;
+    const cropGate = competitorCropGateActive();
     const competition = report
       ? Object.freeze({
         targetTreeId: report.targetTreeId,
         topFive: Object.freeze(report.topFive.map((entry) => Object.freeze({
           treeId: entry.treeId,
           blockedReason: blockedReason(areaId, entry.treeId) ||
-            (planLocked ? 'The plan is approved, so editing is locked' : frozenNow ? 'Please wait' : null),
+            (planLocked ? 'The plan is approved, so editing is locked' : frozenNow ? 'Please wait' :
+              cropGate ? 'Mark the selected tree as a Crop Tree first' : null),
         }))),
       })
       : null;
@@ -603,17 +609,267 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       : 'Full map legend collapsed to compact contextual key.');
   }
 
+  // ---- Screen polish R1: blank start ------------------------------------------------------------------------------------
+  // Until the player starts a tutorial woodland, creates a new woodland or loads a save, nothing of the server's start-up
+  // woodland is drawn: renderAll() leaves the map an empty canvas with a quiet prompt and the New / Saves / Learn buttons.
+  // The start-up read itself stays, because New, Load and the tutorial runner need its command fence and labels; its
+  // woodland is never composed into a MapFrame. state.woodlandChosen turns true in resetSessionUiState() (New / Load).
+
+  // A woodland the player chose before this page loaded (one built by New, or with unsaved progress or an advanced year)
+  // is resumed rather than hidden, so reloading the page never strands unsaved work behind the blank canvas.
+  let resumeChecked = false;
+  function updateWoodlandChosen() {
+    if (state.woodlandChosen) return;
+    if (state.inspection) { state.woodlandChosen = true; return; }
+    if (resumeChecked || !state.view) return;
+    resumeChecked = true;
+    if (state.recipe || state.hasUnsavedProgress === true || state.view.source.ecologicalYear > 0) state.woodlandChosen = true;
+  }
+
+  function setBlankStart(blank) {
+    const ws = byId('workspace');
+    if (blank) ws.setAttribute('data-blank-start', 'true');
+    else ws.removeAttribute('data-blank-start');
+  }
+
+  function renderBlankStart() {
+    setBlankStart(true);
+    document.title = 'Woodland Rack Map';
+    // The tutorial still runs: it opens the opening dialog and shows a running lesson's step (and its starter button).
+    tutorialAfterRender(state);
+    syncTutorialDock();
+  }
+
+  // Starting a lesson that has no starter woodland of its own (such as "Just show me the controls") is an explicit choice
+  // to use the woodland already open, so it is drawn. A lesson with a starter waits until its starter woodland is created.
+  function revealForLesson(lessonId) {
+    const lesson = lessonId ? lessonById(lessonId) : null;
+    if (!lesson || lesson.starter || state.woodlandChosen) return;
+    state.woodlandChosen = true;
+    renderAll();
+  }
+
+  // Starting a lesson from Learn while nothing is drawn yet: a lesson with its own starter woodland creates that starter at
+  // once, exactly as the opening dialog's "Guide me…" choice does (the runner's createStarterWoodland, same New Woodland
+  // path), so its first read-only steps ("check the stand numbers", "inspect a tree") have a woodland to read. Without
+  // this the runner only offers its "Create the starter woodland" button on the first action step, two steps later.
+  // Once a woodland is open the tutorial keeps its own behaviour (it offers the starter when its check needs one).
+  function startLessonWoodland(lessonId) {
+    const lesson = lessonId ? lessonById(lessonId) : null;
+    if (lesson && lesson.starter && !state.woodlandChosen) createStarterWoodland(lesson.starter);
+    else revealForLesson(lessonId);
+  }
+
+  // ---- Screen polish R2 + Floating tutorial R1: the running tutorial step stays visible --------------------------------
+  // tutorial/runner.js renders the step card into #learn-step, inside #tutorial-dock, which floats over the map below the
+  // action bar (so the inspector keeps its full height). This only marks whether a lesson is running (CSS shows the card
+  // then), keeps the player's minimise choice and the short title, expands a collapsed inspector each time a new step
+  // starts, and moves the yellow-gold next-action highlight. The runner's own "Pause this lesson" control still hides the
+  // card, because the card then goes idle. Everything here is read from the rendered card; nothing in tutorial/ is changed.
+  let lastTutorialStepKey = null;
+  function tutorialStepOnScreen() {
+    const box = byId('learn-step');
+    const dock = byId('tutorial-dock');
+    if (!box || !dock || dock.getAttribute('data-tutorial-active') !== 'true') return null;
+    const stepNode = box.querySelector('[data-tutorial-step]');
+    return stepNode ? stepNode.getAttribute('data-tutorial-step') : null;
+  }
+  function syncTutorialDock() {
+    const dock = byId('tutorial-dock');
+    const box = byId('learn-step');
+    if (!dock || !box) return;
+    const running = box.childElementCount > 0 && box.querySelector('[data-tutorial-state="idle"]') === null;
+    if (dock.getAttribute('data-tutorial-active') !== String(running)) dock.setAttribute('data-tutorial-active', String(running));
+    const stepNode = running ? box.querySelector('[data-tutorial-step]') : null;
+    const lessonName = box.querySelector('.tutorial-lesson-name');
+    const key = stepNode ? (lessonName ? lessonName.textContent : '') + '/' + stepNode.getAttribute('data-tutorial-step') : null;
+    if (key !== null && key !== lastTutorialStepKey) expandInspector();
+    lastTutorialStepKey = key;
+    renderDockBar(dock, box);
+    refreshNextAction();
+  }
+
+  // R1.4: a minimise toggle. The choice is kept for this browser tab only (sessionStorage, never simulation state); when
+  // minimised the bar still shows the current step's prompt so the lesson stays visible.
+  const DOCK_COLLAPSED_KEY = 'ccf.multi.tutorialDockCollapsed';
+  let dockCollapsed = readDockCollapsed();
+  function readDockCollapsed() {
+    try { return window.sessionStorage.getItem(DOCK_COLLAPSED_KEY) === 'true'; } catch { return false; }
+  }
+  function setDockCollapsed(collapsed) {
+    dockCollapsed = Boolean(collapsed);
+    try { window.sessionStorage.setItem(DOCK_COLLAPSED_KEY, String(dockCollapsed)); } catch { /* storage unavailable: keep it in memory */ }
+    syncTutorialDock();
+  }
+  function renderDockBar(dock, box) {
+    const collapsed = String(dockCollapsed);
+    if (dock.getAttribute('data-collapsed') !== collapsed) dock.setAttribute('data-collapsed', collapsed);
+    const toggle = byId('tutorial-dock-toggle');
+    toggle.setAttribute('aria-expanded', String(!dockCollapsed));
+    const toggleText = dockCollapsed ? 'Show' : 'Minimise';
+    if (toggle.textContent !== toggleText) toggle.textContent = toggleText;
+    toggle.setAttribute('aria-label', dockCollapsed ? 'Show the tutorial step' : 'Minimise the tutorial step');
+    const prompt = box.querySelector('.tutorial-step-prompt') || box.querySelector('.tutorial-complete');
+    const progress = box.querySelector('.tutorial-progress');
+    const title = dockCollapsed && prompt ? (progress ? progress.textContent.trim() + ' · ' : '') + prompt.textContent.trim()
+      : progress ? 'Tutorial · ' + progress.textContent.trim() : 'Tutorial';
+    const titleNode = byId('tutorial-dock-title');
+    if (titleNode.textContent !== title) titleNode.textContent = title;
+  }
+
+  // ---- Floating tutorial R2: one yellow-gold next-action highlight ---------------------------------------------------
+  // The active step id is read from the rendered card (#learn-step [data-tutorial-step]) and mapped to the control the
+  // player needs next. A step whose control lives in a side pane that is not open highlights that pane's tab first; once
+  // the tab is open, the control itself takes the highlight. Exactly one element is highlighted at a time. An unknown step
+  // id (for example, one renamed in a later lesson) simply highlights nothing. The cue is not colour-only: the element
+  // gets data-next-action, a visible "Next" tag (CSS) and aria-describedby pointing at #next-action-cue.
+  const NEXT_ACTION_CUE = 'next-action-cue';
+  const inDom = (node) => Boolean(node && node.isConnected && !node.hidden && !node.closest('[hidden]'));
+  const onScreen = (node) => inDom(node) && (typeof node.checkVisibility !== 'function' || node.checkVisibility());
+
+  function inspectedLivingTree() {
+    const id = selectedId();
+    return id && livingIn(state.areaId, id) ? id : null;
+  }
+  // The open side pane, or the tab (or the collapsed-inspector toggle) that opens it.
+  function viaPane(pane, control) {
+    if (!control) return null;
+    if (state.inspectorCollapsed) return { node: byId('inspector-toggle'), role: 'tab' };
+    if (byId('side').getAttribute('data-pane') !== pane) return { node: document.querySelector('[data-pane-button="' + pane + '"]'), role: 'tab' };
+    return inDom(control) ? { node: control, role: 'action' } : null;
+  }
+  // With no living tree inspected, the next thing to do is choose one on the map, so the Tree panel's "No tree selected"
+  // prompt (which says how) takes the highlight; the map itself is never marked.
+  function chooseTreePrompt() {
+    return !inspectedLivingTree() && !selectedId() && inDom(byId('inspector-empty')) ? byId('inspector-empty') : null;
+  }
+  // Crop Tree first, then its competitors' Add to Work Plan (R3: the competitor list is locked until the tree is a Crop Tree).
+  function treeReleaseControl() {
+    const id = inspectedLivingTree();
+    const crop = byId('crop-button');
+    if (!id || !inDom(crop)) return chooseTreePrompt();
+    const area = areaView(state.areaId);
+    if (!(area && area.cropTreeIds.includes(id))) return crop;
+    const form = byId('add-form');
+    if (!inDom(form)) return null;
+    // Right after an Add, the result note stands in for the Add form at desktop widths (CSS); its Dismiss button brings the
+    // form back, so it is the visible next control until the player picks another tree.
+    const dismiss = document.querySelector('#batch-result [data-batch="dismiss"]');
+    if (getComputedStyle(form).display === 'none' && inDom(dismiss)) return dismiss;
+    return byId('add-button');
+  }
+  function cropControl() {
+    const id = inspectedLivingTree();
+    const area = areaView(state.areaId);
+    if (!id) return chooseTreePrompt();
+    return !(area && area.cropTreeIds.includes(id)) && inDom(byId('crop-button')) ? byId('crop-button') : null;
+  }
+  // Work Plan: Approve while orders are pending, then Execute (and its confirmation) once approved.
+  function planControl() {
+    const dialog = byId('execute-dialog');
+    if (dialog && dialog.open) return { node: byId('execute-confirm'), role: 'action' };
+    if (state.view && state.view.approved) return viaPane('plan', byId('execute'));
+    return viaPane('plan', inDom(byId('approve')) ? byId('approve') : null);
+  }
+  // A release wave: an approved plan goes to Execute; otherwise the inspected tree's Crop / Add, else Approve.
+  function releaseWaveControl() {
+    if (state.view && state.view.approved) return planControl();
+    const pane = byId('side').getAttribute('data-pane');
+    const treeControl = treeReleaseControl();
+    if (pane === 'plan' && !state.inspectorCollapsed && inDom(byId('approve'))) return { node: byId('approve'), role: 'action' };
+    if (treeControl) return viaPane('tree', treeControl);
+    return state.view && state.view.pending.length > 0 ? planControl() : null;
+  }
+  function advanceControl() {
+    const skip = byId('skip-review');
+    return { node: onScreen(skip) ? skip : byId('advance'), role: 'action' };
+  }
+  const action = (node) => (node ? { node, role: 'action' } : null);
+  // Tutorial 1 (01-reading-releasing) and the controls fast path. Keyed by step id only, observed from the card.
+  const NEXT_ACTION_BY_STEP = Object.freeze({
+    observe: () => action(byId('stand-chip')),
+    trees: () => action(document.querySelector('[data-lens-btn="trees"]')),
+    crop: () => viaPane('tree', cropControl()),
+    competitors: () => viaPane('tree', cropControl() || (inspectedLivingTree() ? byId('competition-content') : null)),
+    mark: () => viaPane('tree', treeReleaseControl()),
+    wave1: releaseWaveControl,
+    execute1: planControl,
+    advance1: advanceControl,
+    compare1: () => viaPane('learn', byId('learn-then-now')),
+    wave2: releaseWaveControl,
+    advance2: advanceControl,
+    wave3: releaseWaveControl,
+    finalReview: advanceControl,
+    'select-rack': () => action(byId('woodland-minimap')),
+    'lenses-tools': () => action(byId('lens-bar')),
+    'crop-and-competitors': releaseWaveControl,
+    'review-approve': planControl,
+    execute: planControl,
+    'advance-history': advanceControl,
+  });
+
+  function clearNextAction(node) {
+    node.classList.remove('next-action');
+    node.removeAttribute('data-next-action');
+    const rest = (node.getAttribute('aria-describedby') || '').split(/\s+/).filter((id) => id && id !== NEXT_ACTION_CUE);
+    if (rest.length) node.setAttribute('aria-describedby', rest.join(' '));
+    else node.removeAttribute('aria-describedby');
+  }
+  function markNextAction(node, role) {
+    node.classList.add('next-action');
+    if (node.getAttribute('data-next-action') !== role) node.setAttribute('data-next-action', role);
+    const ids = (node.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+    if (!ids.includes(NEXT_ACTION_CUE)) node.setAttribute('aria-describedby', ids.concat(NEXT_ACTION_CUE).join(' '));
+  }
+  function refreshNextAction() {
+    const stepId = tutorialStepOnScreen();
+    const resolve = stepId && Object.prototype.hasOwnProperty.call(NEXT_ACTION_BY_STEP, stepId) ? NEXT_ACTION_BY_STEP[stepId] : null;
+    const target = resolve && state.view ? resolve() : null;
+    const node = target && target.node && target.node.isConnected ? target.node : null;
+    for (const old of document.querySelectorAll('[data-next-action], .next-action')) if (old !== node) clearNextAction(old);
+    if (node) markNextAction(node, target.role);
+  }
+
+  // ---- Screen polish R3.1: no stray "null" text --------------------------------------------------------------------------
+  // Renderers outside this lane's files pass a child that can be null to replaceChildren(), which the DOM turns into a
+  // literal "null" text node: the tutorial Then vs. Now box (no caution line, tutorial/runner.js), the New Woodland
+  // preview (no site label, dialogs/woodland.js) and the survey-inspection tree card (no local-origin note,
+  // dialogs/woodland-inspection.js). Until those are fixed at source, a text node that is exactly "null" is removed from
+  // these containers as soon as it is added (observer callbacks run before the next paint). The windthrow salvage box is
+  // fixed at source (panels/inspector.js) and is watched as well, as a safety net.
+  const NULL_TEXT_CONTAINERS = ['learn-step', 'learn-then-now', 'woodland-preview', 'inspection-tree', 'salvage-inspector'];
+  function removeNullText(node) {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === Node.TEXT_NODE && child.nodeValue === 'null') child.remove();
+    }
+  }
+  function watchNullText() {
+    if (typeof MutationObserver !== 'function') return;
+    const observer = new MutationObserver((records) => {
+      for (const record of records) if (record.target.nodeType === Node.ELEMENT_NODE) removeNullText(record.target);
+    });
+    for (const id of NULL_TEXT_CONTAINERS) {
+      const node = byId(id);
+      if (!node) continue;
+      removeNullText(node);
+      observer.observe(node, { childList: true, subtree: true });
+    }
+  }
+
   // ---- rendering ------------------------------------------------------------------------------------------------------
 
   function renderAll() {
     if (!state.view || !state.labels) return;
+    updateWoodlandChosen();
+    if (!state.woodlandChosen) { renderBlankStart(); return; }
+    setBlankStart(false);
     const active = document.activeElement;
     const focusKey = active && active.getAttribute ? active.getAttribute('data-focus-key') : null;
     renderStatus();
     renderAlertStrip();
+    renderAlertBadge();
     renderSkipControl();
     renderModeAndOverlayControls();
-    renderAreaSwitch();
     // The mini-map first: the map fit keeps the rack content out from under it (repair cycle 1, F2).
     renderMinimap(showArea);
     mapRenderer.render(buildMapFrame());
@@ -640,6 +896,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     renderInspection();
     // Tutorial (TUT-P1): observes the state just rendered; it never switches panes and never sends a forestry command.
     tutorialAfterRender(state);
+    syncTutorialDock();
     if (focusKey) {
       const again = document.querySelector('[data-focus-key="' + CSS.escape(focusKey) + '"]');
       if (again && again !== document.activeElement) again.focus();
@@ -711,11 +968,25 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
         }
       }
     }
-    byId('advance-label').textContent = rackCountWord() === 'both racks'
-      ? label('MultiAdvanceYear')
-      : 'Advance one ecological year (all racks)';
+    // R2: the slim status pill (top right): Year, Cash and Landowner hours only while Money is On, Avg DBH, Basal Area,
+    // alert badge and Advance Year. The numbers are the server's own display strings; nothing is computed here.
+    const cashItem = byId('status-cash');
+    const hoursItem = byId('status-hours');
+    if (cashItem) {
+      cashItem.hidden = !econOn;
+      byId('status-cash-value').textContent = econOn ? (econ ? econ.cashBalanceDisplay : 'Cash unavailable') : '–';
+    }
+    if (hoursItem) {
+      hoursItem.hidden = !econOn;
+      byId('status-hours-value').textContent = econOn && econ ? econ.landownerHoursDisplay : '–';
+      hoursItem.setAttribute('aria-label', 'Landowner hours: ' + (econOn && econ ? econ.landownerHoursDisplay : 'unavailable'));
+    }
+    byId('advance-label').textContent = 'Advance Year';
     const advSub = byId('advance-sub');
-    if (advSub) advSub.textContent = 'All racks · does not execute work';
+    if (advSub) {
+      advSub.textContent = ' · ' + (rackCountWord() === 'both racks' ? label('MultiAdvanceYear') : 'Advance one ecological year (all racks)') +
+        ' · does not execute work';
+    }
     const planEyebrow = byId('plan-card-eyebrow');
     if (planEyebrow) planEyebrow.textContent = 'Shared Work Plan · all racks';
     const laneToggle = byId('lane-mode-toggle');
@@ -873,23 +1144,66 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     return n === 1 ? 'the rack' : n === 2 ? 'both racks' : 'all racks';
   }
 
-  function renderAreaSwitch() {
-    const view = state.view;
-    byId('area-switch').replaceChildren(...allAreas().map((area) => {
-      const inPlan = ordersIn(view.pending, area.areaId).length + (view.approved ? ordersIn(view.approved.orders, area.areaId).length : 0) +
-        ordersIn(pendingPrunes(), area.areaId).length + ordersIn(approvedPrunes(), area.areaId).length +
-        ordersIn(pendingClears(), area.areaId).length + ordersIn(approvedClears(), area.areaId).length +
-        ordersIn(pendingPlantings(), area.areaId).length + ordersIn(approvedPlantings(), area.areaId).length;
-      const focused = area.areaId === state.areaId;
-      return el('button', { type: 'button', class: 'area-tab' + (focused ? ' focused' : ''), 'data-area': area.areaId,
-        'data-focus-key': 'area:' + area.areaId, 'aria-pressed': String(focused),
-        title: rackName(area.areaId) + (focused ? ' (focused)' : ' · click to focus') },
-        renderAreaThumb(area),
-        el('span', { class: 'area-name' }, rackName(area.areaId)),
-        inPlan > 0 ? el('span', { class: 'area-plan' }, inPlan + ' in plan') : null,
-        el('span', { class: 'sr-only' }, ' · ' + area.stand.livingCount + ' living · ' + fixed(area.areaHa, 4) + ' ha'));
-    }));
+  // ---- CCF-2D-FULLSCREEN: quiet alert badge, slim inspector, species hover tag --------------------------------------------
+
+  // R1/R2: alerts no longer push the map down. The status pill shows a compact badge whenever alerts exist; a newly raised
+  // alert (a refusal, a lock, a search miss) opens the floating toast at once, while passive notices wait behind the badge.
+  // Blocking and attention alerts always show (CSS). Clicking the badge shows or hides the toast.
+  let alertToastOpen = false;
+  let lastManualAlertSeq = null;
+  function renderAlertBadge() {
+    const badge = byId('alert-badge');
+    const box = byId('alert');
+    if (!badge || !box) return;
+    const items = state.view ? buildAlertItems() : [];
+    const manualSeq = state.manualAlert ? state.manualAlert.seq : null;
+    if (manualSeq !== null && manualSeq !== lastManualAlertSeq) alertToastOpen = true;
+    lastManualAlertSeq = manualSeq;
+    if (items.length === 0) alertToastOpen = false;
+    badge.hidden = items.length === 0;
+    byId('alert-badge-count').textContent = String(items.length);
+    if (items.length > 0) badge.setAttribute('data-tier', items[0].tier);
+    else badge.removeAttribute('data-tier');
+    box.setAttribute('data-open', String(alertToastOpen));
+    badge.setAttribute('aria-expanded', String(alertToastOpen));
+    badge.setAttribute('aria-label', plural(items.length, 'woodland alert', 'woodland alerts') + (alertToastOpen ? ' (shown; click to hide)' : ' (click to show)'));
   }
+
+  // R5: the slim right-hand inspector collapses with one click; choosing a tree, the Work Plan or Learn opens it again.
+  function setInspectorCollapsed(collapsed) {
+    state.inspectorCollapsed = Boolean(collapsed);
+    const ws = byId('workspace');
+    if (ws) ws.setAttribute('data-inspector', state.inspectorCollapsed ? 'collapsed' : 'open');
+    const toggle = byId('inspector-toggle');
+    if (toggle) {
+      toggle.textContent = state.inspectorCollapsed ? '»' : '«';
+      toggle.setAttribute('aria-expanded', String(!state.inspectorCollapsed));
+      toggle.setAttribute('aria-label', state.inspectorCollapsed ? 'Expand the inspector' : 'Collapse the inspector');
+    }
+    refreshNextAction();
+  }
+  function expandInspector() { if (state.inspectorCollapsed) setInspectorCollapsed(false); }
+
+  // R6: hovering a crown shows only "<Species name> · R<n>-<num>" beside the cursor (no native tooltip, no extra stats).
+  function onMapHover(event) {
+    const tag = byId('map-hover-tag');
+    if (!tag) return;
+    const group = event.target && event.target.closest ? event.target.closest('g[data-tree-id]') : null;
+    const crowns = byId('crowns');
+    if (!group || !crowns || !crowns.contains(group) || !state.view) { tag.hidden = true; return; }
+    const treeId = group.getAttribute('data-tree-id');
+    const text = speciesLabel(speciesOf(treeId)) + ' · ' + treeLabel(treeId);
+    if (tag.textContent !== text) tag.textContent = text;
+    tag.setAttribute('data-tree-id', treeId);
+    tag.hidden = false;
+    const pane = byId('map-pane').getBoundingClientRect();
+    let x = event.clientX - pane.left + 14, y = event.clientY - pane.top + 16;
+    if (x + tag.offsetWidth > pane.width - 6) x = event.clientX - pane.left - tag.offsetWidth - 12;
+    if (y + tag.offsetHeight > pane.height - 6) y = event.clientY - pane.top - tag.offsetHeight - 12;
+    tag.style.left = Math.round(x) + 'px';
+    tag.style.top = Math.round(y) + 'px';
+  }
+  function hideMapHover() { const tag = byId('map-hover-tag'); if (tag) tag.hidden = true; }
 
   // ---- selection & Escape precedence ----------------------------------------------------------------------------------
 
@@ -977,11 +1291,12 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       state.mapMode = 'tree';
     }
     if (areaId !== state.areaId) commitFocusArea(areaId);
+    expandInspector();
     let cleared = '';
     const draft = state.drafts[areaId];
     if (draft && draft.ref !== treeId) {
       if (draft.ids.length > 0) cleared = ' Cleared ' + plural(draft.ids.length, 'unsent draft choice', 'unsent draft choices') +
-        ' for the previous reference ' + draft.ref + '.';
+        ' for the previous reference ' + treeLabel(draft.ref) + '.';
       delete state.drafts[areaId];
     }
     if (state.batchResult && state.batchResult.areaId === areaId && state.batchResult.ref !== treeId) state.batchResult = null;
@@ -996,7 +1311,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     showPane('tree');
     renderAll();
     byId('pane-tree').scrollTop = 0;
-    announce('Selected tree ' + treeId + ' (' + speciesLabel(speciesOf(treeId)) + ') in ' + areaName(areaId) + '.' + cleared);
+    announce('Selected tree ' + treeLabel(treeId) + ' (' + speciesLabel(speciesOf(treeId)) + ') in ' + areaName(areaId) + '.' + cleared);
     if (state.competitionTarget) refreshCompetition();
   }
 
@@ -1031,7 +1346,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
   }
 
   async function handleMapIntent(intent) {
-    if (!intent) return;
+    if (!intent || !state.woodlandChosen) return;
     if (intent.kind === MAP_INTENT_KINDS.CAMERA_CHANGE) {
       state.zoom = intent.zoom;
       state.centre = intent.centre ? { u: intent.centre.u, v: intent.centre.v } : null;
@@ -1042,7 +1357,8 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     if (intent.kind === MAP_INTENT_KINDS.RANK_TOGGLE) {
       const aid = intent.areaId || state.areaId;
       if (intent.disabled) {
-        announce('Competitor ' + intent.rank + ', ' + intent.treeId + ', cannot be chosen: ' +
+        if (!blockedReason(aid, intent.treeId) && competitorCropGateActive()) { announce(CROP_GATE_TEXT); return; }
+        announce('Competitor ' + intent.rank + ', ' + treeLabel(intent.treeId) + ', cannot be chosen: ' +
           (blockedReason(aid, intent.treeId) || (state.view && state.view.approved ? 'the plan is approved, so editing is locked' : 'please wait')) + '.');
         return;
       }
@@ -1152,7 +1468,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
         if (switchedLane || fenceMoved) {
           await refreshMultiStandFrame(areaId, state.singleLaneMode, 'Focus ' + areaName(areaId), { keepOverlap: true });
         }
-        if (candidates.length > 1) announce('Selected tree ' + candidates[0].treeId + '. ' + fill(label('CrownsOverlap'), { n: candidates.length }) + '.');
+        if (candidates.length > 1) announce('Selected tree ' + treeLabel(candidates[0].treeId) + '. ' + fill(label('CrownsOverlap'), { n: candidates.length }) + '.');
         return;
       }
       if (candidates.length === 0) {
@@ -1164,7 +1480,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       state.overlap = candidates.length > 1 ? { areaId, candidates } : null;
       applyPayload(outcome.payload, true);
       chooseTree(areaId, candidates[0].treeId, false);
-      if (candidates.length > 1) announce('Selected tree ' + candidates[0].treeId + '. ' + fill(label('CrownsOverlap'), { n: candidates.length }) + '.');
+      if (candidates.length > 1) announce('Selected tree ' + treeLabel(candidates[0].treeId) + '. ' + fill(label('CrownsOverlap'), { n: candidates.length }) + '.');
     } else if (outcome.kind === 'refused') {
       if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Map selection');
       else applyPayload(outcome.payload, false);
@@ -1199,7 +1515,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     resetReasonPicker();
     renderAll();
     byId('map-heading').focus();
-    announce('Closed the inspection of ' + id + '.' + (drafts ? ' Cleared ' + plural(drafts, 'unsent draft choice', 'unsent draft choices') + '.' : ''));
+    announce('Closed the inspection of ' + treeLabel(id) + '.' + (drafts ? ' Cleared ' + plural(drafts, 'unsent draft choice', 'unsent draft choices') + '.' : ''));
     return true;
   }
 
@@ -1290,7 +1606,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       const item = snap.crops[nextIdx];
       chooseTree(item.areaId, item.treeId, true);
       showPane('navigator');
-      announce('Crop Tree ' + (nextIdx + 1) + ' of ' + snap.crops.length + ': ' + item.treeId + ' (' + item.areaLabel + ').');
+      announce('Crop Tree ' + (nextIdx + 1) + ' of ' + snap.crops.length + ': ' + treeLabel(item.treeId) + ' (' + item.areaLabel + ').');
       return;
     }
     if (kind === 'work') {
@@ -1382,7 +1698,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (document.querySelector('dialog[open]')) return;
     if (isTypingContext(event.target)) return;
-    if (!state.view) return;
+    if (!state.view || !state.woodlandChosen) return;
 
     const key = event.key;
     if (key >= '1' && key <= '5') {
@@ -1427,7 +1743,8 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
     return async (event) => {
       if (event.key !== 'Enter') return;
       event.preventDefault();
-      const typed = byId(inputId).value;
+      // The player may type the short label shown on screen ("R3-215") or the exact engine ID.
+      const typed = treeIdFromLabel(byId(inputId).value) || byId(inputId).value;
       let area = state.view ? areaOfTree(typed) : null;
       if (!area && state.view && isMultiLaneStand()) {
         const lane = allAreas().find((a) => typed.startsWith(a.areaId + '-'));
@@ -1454,15 +1771,40 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
         return;
       }
       showAlert([el('p', { class: 'alert-title' }, 'No exact match — the selection is unchanged'),
-        el('p', null, 'No tree or planted sapling in the woodland has the exact case-sensitive ID "' + typed + '".')], byId(inputId), { tier: 'info', id: 'search-no-match' });
+        el('p', null, 'No tree or planted sapling in the woodland has the label or exact ID "' + typed + '".')], byId(inputId), { tier: 'info', id: 'search-no-match' });
     };
   }
 
   function wire() {
-    byId('area-switch').addEventListener('click', (event) => {
-      const button = event.target.closest('[data-area]');
-      if (button) showArea(button.getAttribute('data-area'));
+    // CCF-2D-FULLSCREEN: floating action row, inspector toggle, details dialog, alert badge and hover tag.
+    byId('learn-open').addEventListener('click', () => { showPane('learn'); byId('learn-heading').focus(); });
+    // Screen polish R1: the tutorial runner handles these clicks first; a lesson without a starter woodland then reveals
+    // the open woodland. (The opening dialog's "Guide me…" choice creates its starter in the runner itself.)
+    byId('tutorial-opening-actions').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-tutorial-opening]');
+      const choice = button ? OPENING_CHOICES.find((c) => c.key === button.getAttribute('data-tutorial-opening')) : null;
+      if (choice) revealForLesson(choice.lessonId);
     });
+    byId('learn-menu').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-tutorial-start]');
+      if (button) startLessonWoodland(button.getAttribute('data-tutorial-start'));
+    });
+    byId('inspector-toggle').addEventListener('click', () => setInspectorCollapsed(!state.inspectorCollapsed));
+    byId('tutorial-dock-toggle').addEventListener('click', () => setDockCollapsed(!dockCollapsed));
+    onPaneChange(() => refreshNextAction());
+    byId('details-open').addEventListener('click', () => openDialog(byId('details-dialog'), byId('details-close')));
+    byId('details-close').addEventListener('click', () => { byId('details-dialog').close(); byId('details-open').focus(); });
+    // Any action chosen inside the details dialog closes it first, so the map, inspector or next dialog it opens is in front.
+    byId('details-dialog').addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (button && button.id !== 'details-close' && byId('details-dialog').open) byId('details-dialog').close();
+    }, true);
+    byId('alert-badge').addEventListener('click', () => { alertToastOpen = !alertToastOpen; renderAlertBadge(); });
+    if (typeof MutationObserver === 'function') {
+      new MutationObserver(() => renderAlertBadge()).observe(byId('alert'), { childList: true, attributes: true, attributeFilter: ['class'] });
+    }
+    byId('map').addEventListener('pointermove', onMapHover);
+    byId('map').addEventListener('pointerleave', hideMapHover);
     byId('area-cards').addEventListener('click', (event) => {
       const pill = event.target.closest('[data-strip-lane]');
       if (pill) showArea(pill.getAttribute('data-strip-lane'));
@@ -1655,7 +1997,8 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       if (box) toggleDraft(box.getAttribute('data-draft'), box.checked);
     });
     byId('draft-clear').addEventListener('click', clearDraft);
-    byId('batch-result').addEventListener('click', onBatchResultClick);
+    // Dismissing the Add result re-renders only that box, so the next-action highlight is moved here as well.
+    byId('batch-result').addEventListener('click', (event) => { onBatchResultClick(event); refreshNextAction(); });
     byId('add-reference').addEventListener('click', onAddReference);
     byId('overlap-list').addEventListener('click', (event) => {
       const button = event.target.closest('[data-pick]');
@@ -1742,7 +2085,7 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
       if (frame) return;
       frame = window.requestAnimationFrame(async () => {
         frame = 0;
-        if (!state.view || !state.labels) return;
+        if (!state.view || !state.labels || !state.woodlandChosen) return;
         const nextLaneCap = maxAdjacentLanes(window.innerWidth);
         if (nextLaneCap !== lastLaneCap) {
           lastLaneCap = nextLaneCap;
@@ -1785,9 +2128,11 @@ import { rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_N
   hooks.toggleDraft = toggleDraft;
   hooks.withdrawConfirmation = withdrawConfirmation;
   hooks.workTotals = workTotals;
+  hooks.expandInspector = expandInspector;
   mapRenderer.mount(byId('map-pane'), { onIntent: handleMapIntent, initialFrame: buildMapFrame() });
   initExplainPopover();
   wire();
+  watchNullText();
   initTutorial();
   // Ask whether a survey inspection is open only after the boot read, so the stand/view boot order is unchanged.
   reread(false).then(restoreInspection);

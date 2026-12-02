@@ -3,6 +3,7 @@
 // call the network, never write anything and never read the DOM or UI-only state (lens, pane, draft ticks, hover).
 // They only compare engine values with lesson constants or with engine values captured earlier, and test presence.
 // No arithmetic on forestry or stand quantities happens here: counts and averages come from the C# woodland summary.
+// (The only counting is the size of a set of engine tree IDs — how many distinct trees are in the plan or were felled.)
 // Anything unknown, malformed or missing fails closed (false). No check names a tree or a cut as "correct".
 
 function isNumber(value) {
@@ -80,6 +81,43 @@ function fellExecutedSinceBaseline(snapshot, params, baseline) {
     Array.isArray(event.areas) && event.areas.some((area) => Array.isArray(area.fells) && area.fells.length > 0));
 }
 
+// The trees the player has chosen to fell, as engine identities: every pending Fell order, every order in the approved
+// plan, and every tree the engine recorded as felled by a work event after the baseline. Keys are "areaId/treeId" so the
+// same tree is counted once however many of those lists it appears in. Display labels (R1-12) are never read here.
+// MultiAreaWorkOrder carries no Crop Tree reference, so this cannot (and does not) say which Crop Tree a removal frees.
+function chosenFellIds(snapshot, baseline) {
+  const view = snapshot && snapshot.view;
+  if (!view || !Array.isArray(view.pending) || !Array.isArray(view.events) || !baseline || !isNumber(baseline.workRevision)) return null;
+  const ids = new Set();
+  const addOrder = (order) => {
+    if (order && typeof order.areaId === 'string' && typeof order.treeId === 'string') ids.add(order.areaId + '/' + order.treeId);
+  };
+  view.pending.forEach(addOrder);
+  if (view.approved && Array.isArray(view.approved.orders)) view.approved.orders.forEach(addOrder);
+  for (const event of view.events) {
+    if (!isNumber(event.workRevision) || !(event.workRevision > baseline.workRevision) || !Array.isArray(event.areas)) continue;
+    for (const area of event.areas) if (Array.isArray(area.fells)) area.fells.forEach(addOrder);
+  }
+  return ids;
+}
+
+// "Mark & release": at least params.minCrop Crop Trees in the engine's woodland summary, and at least params.minFells
+// trees chosen to fell (pending, approved, or felled since the step began). Order-independent: Crop marks may come before
+// or after the releases, and the releases may be executed in one Work Plan or several.
+function cropTreesMarkedAndReleased(snapshot, params, baseline) {
+  const summary = summaryOf(snapshot);
+  const fells = chosenFellIds(snapshot, baseline);
+  return Boolean(summary) && isNumber(summary.cropTreeCount) && Boolean(params) && isNumber(params.minCrop) &&
+    isNumber(params.minFells) && fells !== null && summary.cropTreeCount >= params.minCrop && fells.size >= params.minFells;
+}
+
+// Every chosen Fell has been carried out: no pending Fell order and no approved, unexecuted plan.
+function workPlanEmpty(snapshot) {
+  const view = snapshot && snapshot.view;
+  return Boolean(view) && Array.isArray(view.pending) && view.pending.length === 0 &&
+    (view.approved === null || view.approved === undefined);
+}
+
 // The engine's own review year, captured when the step began (DR-07: no year arithmetic in the browser).
 function yearReachedReviewTarget(snapshot, params, baseline) {
   const source = sourceOf(snapshot);
@@ -101,9 +139,34 @@ export const CHECKS = Object.freeze({
   quoteShown,
   planApproved,
   fellExecutedSinceBaseline,
+  cropTreesMarkedAndReleased,
+  workPlanEmpty,
   yearReachedReviewTarget,
   yearAdvancedSinceBaseline,
 });
+
+// Live progress figures for the step card, read from the same engine data as the checks (counts of engine IDs only; the
+// Crop Tree count is the C# woodland summary's). Returns null when the data is missing, so nothing misleading is shown.
+export function progressFigures(kind, snapshot, baseline, params) {
+  try {
+    const summary = summaryOf(snapshot);
+    const view = snapshot && snapshot.view;
+    if (!summary || !view) return null;
+    if (kind === 'cropRelease') {
+      const fells = chosenFellIds(snapshot, baseline);
+      if (fells === null || !isNumber(summary.cropTreeCount) || !params) return null;
+      return { crops: summary.cropTreeCount, cropTarget: params.minCrop, fells: fells.size, fellTarget: params.minFells };
+    }
+    if (kind === 'planExecution') {
+      if (!Array.isArray(view.pending)) return null;
+      const approved = view.approved && Array.isArray(view.approved.orders) ? view.approved.orders.length : 0;
+      return { waiting: view.pending.length + approved, executed: fellExecutedSinceBaseline(snapshot, null, baseline) };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 // Checks that stay satisfied once seen during a step (a quote disappears when its plan is executed). The runner records
 // what it has seen in the step baseline; the check itself stays pure.
