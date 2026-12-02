@@ -1280,17 +1280,20 @@ const ASSET_DECAY_SHADE = Object.freeze([1.0, 0.92, 0.84, 0.76, 0.68]);
 
 // Projected-crown-size LOD policy (orthographic camera, so on-screen size depends on zoom and crown radius, not distance).
 // Enter/exit thresholds differ (hysteresis) so a tree does not flicker between LODs at a boundary; budgets cap how many
-// trees may use the expensive LODs at once (the largest projected crowns keep the detail). Thresholds were tuned on the
-// R2 comparison fixtures: foliage-card fill, not triangle count, dominates frame time, so LOD1/LOD0 are reserved for
-// genuinely large on-screen crowns (mixed stand at zoom 3.8 on an Intel UHD 630: all-LOD2 16-18 ms, all-LOD1 28 ms,
-// all-LOD0 43-52 ms).
+// trees may use the expensive LODs at once. When a budget is exceeded the trees kept are those with the largest projected
+// crowns nearest the viewport centre (trees already at that detail get a small bonus so the choice does not churn).
+// Thresholds were tuned on the R2 comparison fixtures: foliage-card fill, not triangle count, dominates frame time
+// (mixed stand at zoom 3.8 on an Intel UHD 630: all-LOD2 16-18 ms, all-LOD1 28 ms, all-LOD0 43-52 ms), so LOD1 is kept
+// for crowns >= 160 px and capped at 28 trees, LOD0 for crowns >= 280 px and capped at 48 trees.
 export const ASSET_LOD_RULES = Object.freeze({
   lod0EnterPx: 280,
   lod0ExitPx: 240,
-  lod1EnterPx: 110,
-  lod1ExitPx: 90,
+  lod1EnterPx: 160,
+  lod1ExitPx: 132,
   lod0Budget: 48,
-  lod1Budget: 64,
+  lod1Budget: 28,
+  centreWeight: 0.6,
+  incumbentBonus: 1.15,
   offscreenLod: 2,
 });
 
@@ -1651,6 +1654,7 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
   const lods = new Int8Array(records.length).fill(-1);
   const desired = new Int8Array(records.length);
   const projected = new Float32Array(records.length);
+  const centreDist = new Float32Array(records.length);
   let updates = 0;
   let lastView = null;
 
@@ -1716,6 +1720,7 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
       const mx = (2 * (rec.crownRadiusM + 1) * view.pxPerM) / Math.max(1, view.viewportWidthPx);
       const my = (2 * (rec.crownHalfHeightM + rec.crownRadiusM + 1) * view.pxPerM) / Math.max(1, view.viewportHeightPx);
       const onScreen = Math.abs(nx) <= 1 + mx && Math.abs(ny) <= 1 + my;
+      centreDist[i] = Math.min(1, Math.hypot(nx, ny) / Math.SQRT2);
       const cur = lods[i];
       let lod;
       if (!onScreen) lod = R.offscreenLod;
@@ -1726,12 +1731,19 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
       if (lod === 0) n0 += 1;
       else if (lod === 1) n1 += 1;
     }
-    // Budgets: demote the smallest projected crowns first (index order breaks ties, so the result is deterministic).
+    // Budgets: demote the lowest-priority trees first. Priority = projected size weighted towards the viewport centre,
+    // with a bonus for trees already at this detail (stability); index order breaks ties, so the result is deterministic.
+    const priority = new Float32Array(records.length);
     const demote = (fromLod, toLod, excess) => {
       if (excess <= 0) return;
       const idx = [];
-      for (let i = 0; i < records.length; i++) if (desired[i] === fromLod) idx.push(i);
-      idx.sort((a, b) => (projected[a] - projected[b]) || (a - b));
+      for (let i = 0; i < records.length; i++) {
+        if (desired[i] !== fromLod) continue;
+        idx.push(i);
+        const incumbent = lods[i] >= 0 && lods[i] <= fromLod ? R.incumbentBonus : 1;
+        priority[i] = projected[i] * (1 - R.centreWeight * centreDist[i]) * incumbent;
+      }
+      idx.sort((a, b) => (priority[a] - priority[b]) || (a - b));
       for (let k = 0; k < excess; k++) desired[idx[k]] = toLod;
     };
     demote(0, 1, n0 - R.lod0Budget);
