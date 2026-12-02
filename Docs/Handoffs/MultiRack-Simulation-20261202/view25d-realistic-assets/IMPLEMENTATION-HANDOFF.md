@@ -1,7 +1,9 @@
 # IMPLEMENTATION HANDOFF — Angled 2.5D Stand View: realistic woodland assets V3
 
-**Status: IMPLEMENTED (repair round 1 applied).** The gates listed below were actually run. Not REVIEWED, VERIFIED,
-INTEGRATED or ACCEPTED.
+**Status: IMPLEMENTED, REVIEWED — independent delta re-review APPROVED on `91ea9a59` (0 blocking, 0 major, 1 minor).**
+The gates listed below were actually run; nothing beyond them is VERIFIED. Not INTEGRATED and not ACCEPTED.
+The one minor finding (N1: stale size/LOD numbers in this handoff) is corrected in this docs-only commit. No code
+changed, so the approved code tree is still exactly `91ea9a59`.
 
 * Legacy E07 `deadwoodBranches >= 1` is procedural-specific and is **superseded, not weakened**. It still fails, at both
   viewports, by design; its asset-derived equivalent is unit section 7b + driver V12b (see "Repair round 1").
@@ -74,8 +76,9 @@ Core, wwwroot, csproj, `MultiRoutes.cs`, `tests/view25d-slice/`, `build/`, Unity
 * Generated block in geometry.js: **3,359,718 bytes**, SHA-256 `a6cc013cd73d69545c36d3a3c3ade6278a2940203a1cc798d6cec3d4d66384b0`.
   * Binary blob: 1,305,348 bytes before base64. De-duplication removed 616,125 bytes over 139 views.
   * Embedded textures: 1,169,956 PNG bytes, 1,560,190 bytes as base64 `data:` URIs.
-  * geometry.js grows from 86,798 to 3,479,360 bytes; final file SHA-256 `7cd3013e98b73d470eb77cea3673bdb6d33f65ca74f5118205208054d6b4ab64`.
-  * Measured transfer on first 2.5D switch: 3,479,660 bytes. Fresh 2D sessions load none of it.
+  * geometry.js grows from 86,798 to 3,480,110 bytes; final file SHA-256 `3df4650396ac1e13c90ff0165fc99a65e91d7458eff376c83a3c1d8acad2cf91`.
+  * That module body is what the browser fetches on the first 2.5D switch: it is the registered route itself, with no
+    separate asset request. Fresh 2D sessions load none of it.
 * Embedded content:
   * 27 living-tree models: 3 species × `mature`/`dominant`/`suppressed` × LOD 0/1/2.
   * 9 deadwood models: `stump-fresh`, `snag`, `fallen-log` per species.
@@ -109,8 +112,9 @@ version recorded in provenance.json (Python 3, zlib 1.3).
 * **Batching.** One `InstancedMesh` per species/variant/LOD/primitive, with shared geometry, materials and textures.
   Each batch's capacity covers every tree of its species/variant, so an LOD change only rewrites instance data.
 * **LOD.** Chosen from the projected crown diameter in pixels (orthographic camera, so zoom × radius, not distance).
-  * Hysteresis: LOD0 from 280 px (kept until below 240 px); LOD1 from 110 px (kept until below 90 px).
-  * Budgets: at most 48 trees at LOD0 and 64 at LOD1. Off-screen trees use LOD2.
+  * Hysteresis: LOD0 from 280 px (kept until below 240 px); LOD1 from 160 px (kept until below 132 px).
+  * Budgets: at most 48 trees at LOD0 and 28 at LOD1. When a budget is exceeded, trees are demoted by projected size
+    weighted towards the viewport centre (×1.15 for trees already at that detail; index breaks ties). Off-screen trees use LOD2.
   * The evaluation runs per draw and costs O(n). Instance data is rewritten only when an assignment changes.
   * A changed assignment refreshes the shadow map once.
 * **Materials.**
@@ -312,6 +316,9 @@ Honest assessment:
 | Worktree | `/home/jer/ccf-worktrees/multi-2d-view25d-realistic-assets-v3` (harness worktree untouched) |
 | Fence result | PASS: 12 changed paths, all in the 3 allowed roots; vendor byte-identical; LF-only (re-checked after repair round 1) |
 | Repair round | 1: F2/F1/M1/M2 from the independent review of `287b1075` |
+| Independent review 1 | `287b1075` → **NEEDS CHANGES** (0 blocking / 2 major / 2 minor); reviewer `antigravity_2 / gemini-4-neon`, fresh read-only thread |
+| Independent review 2 (delta) | `91ea9a59` → **APPROVED** (0 blocking / 0 major / 1 minor = N1, corrected here); same reviewer route, fresh read-only thread |
+| Final code SHA | `91ea9a5956a5de3c046fa19f0ddaafe1dd1c9831`; this handoff update is docs-only on top of it |
 | External evidence | `/home/jer/.ccf-orch/evidence/view25d-realistic-assets-v3/` (logs, telemetry, perf JSON, legacy/, PNGs) |
 | R2 baseline build | `git archive a1f7f796` → `/home/jer/.ccf-orch/staging/r2-base-a1f7f796/` (outside the repo) |
 
