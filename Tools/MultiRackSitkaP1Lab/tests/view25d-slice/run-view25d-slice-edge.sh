@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # CCF Multi-2D — Angled 2.5D Stand View (Three.js) First Playable Slice targeted Edge CDP runner.
 # Runs drive-view25d-slice.mjs at both 1920x1080 and 1280x720 against both a flat server and a CCF_TEST_SYNTHETIC_SLOPE server.
+# Asset pass v2: also runs the two deterministic Node unit tests (species geometry, log orientation) first, and the
+# 1920x1080 drive saves the 4 mixed-species screenshots (Phase E). Unit-test detail lines are prefixed "UNIT " so the
+# summary PASS/FAIL count holds one line per unit-test file (U01, U02) plus the driver and server checks.
 # Usage: tests/view25d-slice/run-view25d-slice-edge.sh <evidence-dir outside the repository>
 set -uo pipefail
 
@@ -78,6 +81,23 @@ stop_server() {
 fail=0
 flat_url=""
 slope_url=""
+
+# Unit tests import the vendored ES modules, which Windows node cannot resolve from a \\wsl.localhost path
+# (package-scope lookup fails), so they run on the Linux node in PATH (set NODE_UNIT to override).
+node_unit="${NODE_UNIT:-$(command -v node || true)}"
+[[ -n "$node_unit" && -x "$node_unit" ]] || { echo "STOP: Linux node not found for unit tests (set NODE_UNIT)" >&2; exit 2; }
+
+run_unit() {
+  local id="$1" file="$2" out rc
+  out="$("$node_unit" "$p1_root/tests/view25d-slice/$file" 2>&1)"
+  rc=$?
+  printf '%s\n' "$out" | sed 's/^/UNIT /' | tee -a "$log" > /dev/null
+  if [[ "$rc" == 0 ]]; then say "PASS $id $file ($(printf '%s\n' "$out" | tail -1))"; else say "FAIL $id $file exit $rc"; fail=1; fi
+}
+say "=== UNIT (Node, deterministic) ==="
+run_unit U01 test-species-geometry.mjs
+run_unit U02 test-log-orientation.mjs
+
 start_server flat "" flat_pid flat_url
 start_server slope "slopeX=0.15,slopeZ=0.05,base=10" slope_pid slope_url
 

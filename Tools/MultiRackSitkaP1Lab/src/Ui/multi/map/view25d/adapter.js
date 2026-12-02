@@ -2,7 +2,7 @@
 // Implements the exact 9-method MapRenderer contract in ../contract.js, consumes frozen MapFrame,
 // emits neutral MapIntent (select-tree, propose-ground-point, focus-area, camera-change), and imports
 // nothing from store.js or api.js.
-import { Color, DirectionalLight, HemisphereLight, OrthographicCamera, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
+import { Color, DirectionalLight, HemisphereLight, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
 import { buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
@@ -14,6 +14,11 @@ const MAX_POLAR_RAD = Math.PI * 0.44; // ~79 deg off vertical; never clips under
 const MIN_ZOOM = 0.45;
 const MAX_ZOOM = 8.0;
 const DRAG_THRESHOLD_PX = 5;
+
+// Soft late-morning sun from the west-south-west so crowns show form and shadows fall east-north-east.
+// (Scene axes: +X East, -Z North, +Y Up.) Presentation only.
+const SUN_DIRECTION = new Vector3(-0.62, 1.0, 0.38).normalize();
+const SHADOW_MAP_SIZE = 2048;
 
 const byId = (id) => document.getElementById(id);
 
@@ -43,6 +48,7 @@ export function createView25dRenderer() {
   let camera = null;
   let controls = null;
   let primitives = null;
+  let sun = null;
   let currentBuild = null;
   let deps = null;
   let lastFrame = null;
@@ -218,6 +224,25 @@ export function createView25dRenderer() {
     ].join('|');
   }
 
+  // Keep the directional shadow camera tight around the visible racks so the 2048 px shadow map stays crisp.
+  function fitSunToBounds(b) {
+    if (!sun || !b) return;
+    const reach = Math.hypot(b.spanX, b.spanZ) * 0.5 + 18;
+    const lift = Math.max(25, (b.maxTreeTopY || b.maxY) - b.minY + 10);
+    sun.target.position.set(b.cx, b.cy, b.cz);
+    sun.position.set(b.cx + SUN_DIRECTION.x * 200, b.cy + SUN_DIRECTION.y * 200, b.cz + SUN_DIRECTION.z * 200);
+    const cam = sun.shadow.camera;
+    cam.left = -reach;
+    cam.right = reach;
+    cam.top = reach;
+    cam.bottom = -reach;
+    cam.near = 200 - reach - lift;
+    cam.far = 200 + reach + lift;
+    cam.updateProjectionMatrix();
+    sun.target.updateMatrixWorld();
+    sun.updateMatrixWorld();
+  }
+
   function rebuildSceneIfNeeded(frame, force) {
     if (!scene || !primitives || !frame) return;
     const key = sceneCacheKey(frame);
@@ -232,6 +257,7 @@ export function createView25dRenderer() {
 
     currentBuild = buildStandScene(frame, primitives);
     scene.add(currentBuild.rootGroup);
+    fitSunToBounds(currentBuild.bounds);
 
     if (pendingFocusAreaId && currentBuild.areaBounds.has(pendingFocusAreaId)) {
       frameBounds(currentBuild.areaBounds.get(pendingFocusAreaId), false);
@@ -418,17 +444,27 @@ export function createView25dRenderer() {
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setClearColor(new Color(0x0b1523), 1);
+    // Soft directional shadows (percentage-closer filtering with a small blur radius).
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = PCFShadowMap;
 
     scene = new Scene();
     scene.background = new Color(0x0b1523);
 
-    const hemi = new HemisphereLight(0xcbe0f5, 0x1b2634, 1.05);
+    // Sky/ground ambient keeps shaded crowns readable; the warm sun casts the soft shadows.
+    const hemi = new HemisphereLight(0xdfeaf2, 0x3b3424, 1.35);
     scene.add(hemi);
-    const sun = new DirectionalLight(0xfff4df, 1.15);
-    sun.position.set(60, 110, 45);
+    sun = new DirectionalLight(0xfff0d6, 2.1);
+    sun.position.copy(SUN_DIRECTION).multiplyScalar(200);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.04;
+    sun.shadow.radius = 2.5;
     scene.add(sun);
-    const fill = new DirectionalLight(0x7ca7d6, 0.35);
-    fill.position.set(-55, 50, -40);
+    scene.add(sun.target);
+    const fill = new DirectionalLight(0x9db8d8, 0.3);
+    fill.position.set(55, 40, -45);
     scene.add(fill);
 
     camera = new OrthographicCamera(-30, 30, 20, -20, -400, 1600);
@@ -595,6 +631,10 @@ export function createView25dRenderer() {
       primitives.dispose();
       primitives = null;
     }
+    if (sun) {
+      if (sun.shadow && typeof sun.shadow.dispose === 'function') sun.shadow.dispose();
+      sun = null;
+    }
     if (renderer) {
       renderer.dispose();
       renderer = null;
@@ -648,6 +688,47 @@ export function createView25dRenderer() {
         target: [Number(controls.target.x.toFixed(2)), Number(controls.target.y.toFixed(2)), Number(controls.target.z.toFixed(2))],
       } : null,
       counts: currentBuild ? currentBuild.counts : null,
+      species: currentBuild ? currentBuild.species : null,
+      meshes: currentBuild ? currentBuild.meshes : null,
+      deadwood: currentBuild ? currentBuild.deadwood : null,
+      crownCatalog: primitives ? primitives.crownCatalog : null,
+      trunkCatalog: primitives ? primitives.trunkCatalog : null,
+      shadows: renderer && sun ? {
+        enabled: renderer.shadowMap.enabled,
+        mapSize: sun.shadow.mapSize.x,
+        groundTexture: Boolean(primitives && primitives.groundTexture),
+      } : null,
+      // Test/screenshot hook: aim the camera at an authoritative world point (xM, elevation, zM).
+      frameWorldPoint(xM, yM, zM, opts) {
+        if (!camera || !controls) return null;
+        const o = opts || {};
+        const polar = Math.min(MAX_POLAR_RAD, Math.max(MIN_POLAR_RAD, Number.isFinite(o.polarDeg) ? (o.polarDeg * Math.PI) / 180 : DEFAULT_POLAR_RAD));
+        const azimuth = Number.isFinite(o.azimuthDeg) ? (o.azimuthDeg * Math.PI) / 180 : DEFAULT_AZIMUTH_RAD;
+        const dist = camera.position.distanceTo(controls.target) || 140;
+        controls.target.set(xM, yM, sceneZFromWorldZ(zM));
+        tmpSpherical.set(dist, polar, azimuth);
+        tmpOffset.setFromSpherical(tmpSpherical);
+        camera.position.copy(controls.target).add(tmpOffset);
+        if (Number.isFinite(o.zoom) && o.zoom > 0) camera.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, o.zoom));
+        camera.updateProjectionMatrix();
+        controls.update();
+        drawNow();
+        return { zoom: camera.zoom, target: controls.target.toArray() };
+      },
+      // Renders n frames, forcing GPU completion with a 1-pixel readback, and returns per-frame wall times (ms).
+      benchmarkFrames(n) {
+        if (!renderer || !scene || !camera) return null;
+        const gl = renderer.getContext();
+        const px = new Uint8Array(4);
+        const times = [];
+        for (let i = 0; i < Math.max(1, n | 0); i++) {
+          const t0 = performance.now();
+          renderer.render(scene, camera);
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          times.push(performance.now() - t0);
+        }
+        return times;
+      },
       projectWorldToClient(xM, yM, zM) {
         if (!camera || !canvasEl) return null;
         const rect = canvasEl.getBoundingClientRect();

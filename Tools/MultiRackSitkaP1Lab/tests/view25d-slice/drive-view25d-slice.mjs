@@ -1,7 +1,10 @@
 // CCF Multi-2D — Angled 2.5D Stand View (Three.js) First Playable Slice verifier over real Windows Edge CDP.
 // Proves: lazy-load, Scenario 1 loop on 0.16 ha / 2-rack Sitka plot, orbit/pan/zoom/rack focus, raycast picking,
 // flat + CCF_TEST_SYNTHETIC_SLOPE ground-pick accuracy, WebGL2 fallback, WebGL disposal across switches,
-// 0.64 ha / ~1,344-tree telemetry, and 3 real PNG screenshots.
+// 0.64 ha / ~1,344-tree telemetry, and (asset pass v2, Phase E) a real mixed Sitka spruce + Sessile oak + European beech
+// stand with distinct per-species geometry/materials, species-correct picking, deadwood, year-advance leak checks,
+// fallback species, and 4 real 1920x1080 PNG screenshots (--save-screenshots 1). The 3 first-slice screenshots are
+// still available with --save-legacy-screenshots 1. --only-mixed 1 runs Phase E alone (development use only).
 'use strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, statSync, writeFileSync, rmSync } from 'node:fs';
@@ -20,6 +23,8 @@ const slopeUrl = opt('slope-url');
 const outDir = opt('out', '.');
 const vpArg = opt('viewport', '1920x1080');
 const saveShots = opt('save-screenshots', '0') === '1';
+const saveLegacyShots = opt('save-legacy-screenshots', '0') === '1';
+const onlyMixed = opt('only-mixed', '0') === '1';
 const [vpW, vpH] = vpArg.split('x').map(Number);
 const EDGE = process.env.EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 
@@ -265,6 +270,375 @@ async function createPlot(cdp, targetUrl, body, label) {
 
 const telemetry = { viewport: `${vpW}x${vpH}` };
 
+// ---- Phase E helpers (asset pass v2) ----
+// Like createPlot, but also fails on an HTTP-200 refusal so a refused recipe can never silently leave the old stand.
+async function createPlotStrict(cdp, targetUrl, body, label) {
+  const v = (await fetchJson(cdp, 'api/multi/view')).payload.view;
+  const fence = { sessionId: v.sessionId, source: v.source, planStateRevision: v.planStateRevision };
+  const made = await fetchJson(cdp, 'api/multi/woodland/new', { ...body, economyEnabled: false, fence, confirmDiscardUnsaved: true });
+  const refusal = made.payload && (made.payload.refusal || made.payload.notice);
+  if (made.status !== 200 || (refusal && refusal.code)) {
+    throw new Error(label + ' woodland/new HTTP ' + made.status + ' ' + JSON.stringify(made.payload).slice(0, 400));
+  }
+  await cdp.send('Page.navigate', { url: targetUrl });
+  await sleep(300);
+  await wait2DReady(cdp, label);
+}
+
+const median =(arr) => { const s = arr.slice().sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+
+// Finds a living tree of one species in the focused rack whose projected crown raycasts back to itself.
+async function findPickableTree(cdp, speciesId) {
+  return evaluate(cdp, `(async () => {
+    const st = ${STORE};
+    const d = (${ADAPTER}).getActiveView25dDiagnostics();
+    const area = (st.state.view.areas.find((a) => a.areaId === st.state.areaId) || st.areaView(st.state.areaId));
+    const rect = document.querySelector('#view25d-host canvas.view25d-canvas').getBoundingClientRect();
+    const living = area.trees.filter((tr) => tr.isLiving);
+    const cx = living.reduce((a, t) => a + t.xm, 0) / Math.max(1, living.length);
+    const cz = living.reduce((a, t) => a + t.zm, 0) / Math.max(1, living.length);
+    const cands = living.filter((tr) => st.speciesOf(tr.treeId) === ${JSON.stringify(speciesId)})
+      .sort((a, b) => Math.hypot(a.xm - cx, a.zm - cz) - Math.hypot(b.xm - cx, b.zm - cz));
+    for (const tr of cands) {
+      for (const frac of [0.78, 0.66, 0.9]) {
+        const p = d.projectWorldToClient(tr.xm, (tr.elevationM || 0) + tr.heightM * frac, tr.zm);
+        if (!p || p.clientX < rect.left + 60 || p.clientX > rect.right - 60 || p.clientY < rect.top + 60 || p.clientY > rect.bottom - 60) continue;
+        const hit = d.hitTestClientPoint(p.clientX, p.clientY);
+        if (hit && hit.hitKind === 'tree' && hit.treeId === tr.treeId) {
+          return { areaId: area.areaId, treeId: tr.treeId, species: st.speciesLabel(${JSON.stringify(speciesId)}), clientX: p.clientX, clientY: p.clientY };
+        }
+      }
+    }
+    return null;
+  })()`);
+}
+
+async function clearTreeSelection(cdp) {
+  for (let i = 0; i < 4; i++) {
+    const sel = await evaluate(cdp, `(async () => (${STORE}).selectedId())()`);
+    if (sel === null) return true;
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await sleep(250);
+  }
+  return (await evaluate(cdp, `(async () => (${STORE}).selectedId())()`)) === null;
+}
+
+async function frameWorldPoint(cdp, xM, yM, zM, opts) {
+  await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().frameWorldPoint(${xM}, ${yM}, ${zM}, ${JSON.stringify(opts)}))()`);
+  await sleep(250);
+}
+
+async function runMixedSpeciesPhase(cdp, audit) {
+  // ---- Phase E: real mixed Sitka spruce + Sessile oak + European beech stand (Forest Maker CustomSplit; no Core edits) ----
+  await cdp.send('Page.navigate', { url: flatUrl });
+  await sleep(300);
+  await wait2DReady(cdp, 'fresh page before mixed-species stand');
+  const mixedRecipe = {
+    generatorId: 'ccf-2d-forest-maker',
+    generatorVersion: 1,
+    presetId: null,
+    widthM: 60,
+    lengthM: 48,
+    laneCount: 3,
+    startAgeYears: 40,
+    stemsPerHa: 650,
+    seed: 20261202,
+    speciesMix: 'CustomSplit',
+    oakPercent: 20,
+    beechPercent: 20,
+  };
+  await createPlotStrict(cdp, flatUrl, { choice: 'custom', recipe: mixedRecipe, standingDeadwood: true }, 'mixed Sitka/oak/beech CustomSplit stand');
+  const mixedInfo = await evaluate(cdp, `(async () => {
+    const st = ${STORE};
+    const bySpecies = {};
+    for (const area of st.state.view.areas) {
+      for (const tr of (area.trees || [])) {
+        if (!tr.isLiving) continue;
+        const sp = st.speciesOf(tr.treeId);
+        bySpecies[sp] = (bySpecies[sp] || 0) + 1;
+      }
+    }
+    return {
+      areaHa: Number(st.state.view.woodlandSummary.areaHa.toFixed(4)),
+      racks: st.allAreas().length,
+      areasWithTrees: st.state.view.areas.filter((a) => Array.isArray(a.trees)).length,
+      totalLiving: st.state.view.woodlandSummary.livingCount,
+      bySpecies,
+    };
+  })()`);
+  telemetry.mixedStand = { recipe: mixedRecipe, engine: mixedInfo };
+
+  await clickEl(cdp, '#view-mode-25d');
+  await wait25DReady(cdp, 'mixed-species 2.5D mount');
+  const mixedDiag = await evaluate(cdp, `(async () => {
+    const d = (${ADAPTER}).getActiveView25dDiagnostics();
+    return { counts: d.counts, species: d.species, meshes: d.meshes, crownCatalog: d.crownCatalog, trunkCatalog: d.trunkCatalog,
+      shadows: d.shadows, webglErrors: d.webglErrors, renderInfo: d.renderInfo, memory: d.memory };
+  })()`);
+  telemetry.mixedStand.view25d = mixedDiag;
+  const eng = mixedInfo.bySpecies;
+  const vis = mixedDiag.counts.bySpecies || {};
+  check((eng['sitka-spruce'] || 0) > 0 && (eng['sessile-oak'] || 0) > 0 && (eng.beech || 0) > 0 &&
+    (vis['sitka-spruce'] || 0) > 0 && (vis['sessile-oak'] || 0) > 0 && (vis.beech || 0) > 0 && mixedDiag.webglErrors === 0,
+    `E01 real mixed stand (${mixedInfo.areaHa} ha, ${mixedInfo.racks} racks, ${mixedInfo.totalLiving} living) renders all three species ` +
+    `(engine ${JSON.stringify(eng)}; 2.5D visible ${JSON.stringify(vis)})`);
+
+  const pickSp = (id) => (mixedDiag.species || []).find((s) => s.speciesId === id) || null;
+  const trio = [pickSp('sitka-spruce'), pickSp('sessile-oak'), pickSp('beech')];
+  const allThree = trio.every(Boolean);
+  const distinct = (key) => allThree && new Set(trio.map((s) => s[key])).size === 3;
+  check(allThree && distinct('crownBuilder') && distinct('trunkBuilder') && distinct('foliageHex') && distinct('barkHex') && distinct('crownMeanColorHex'),
+    `E02 distinct per-species crown/trunk builders and colours: ` +
+    trio.map((s) => s ? `${s.speciesId}{crown=${s.crownBuilder}, trunk=${s.trunkBuilder}, foliage=${s.foliageHex}, bark=${s.barkHex}, bakedCrown=${s.crownMeanColorHex}, variants=${JSON.stringify(s.variantsUsed)}}` : 'missing').join('; '));
+
+  const meshNames = (mixedDiag.meshes || []).map((m) => m.name);
+  const crownMats = new Set((mixedDiag.meshes || []).filter((m) => m.name.startsWith('crown:')).map((m) => m.material));
+  const hasMesh = (prefix) => meshNames.some((n) => n.startsWith(prefix));
+  check(hasMesh('crown:sitka:') && hasMesh('crown:oak:') && hasMesh('crown:beech:') && hasMesh('trunk:spruce') && hasMesh('trunk:oak') && hasMesh('trunk:beech') &&
+    crownMats.has('crown-sitka') && crownMats.has('crown-oak') && crownMats.has('crown-beech') &&
+    mixedDiag.shadows && mixedDiag.shadows.enabled && mixedDiag.shadows.groundTexture,
+    `E03 separate instanced per-species meshes + materials, soft shadows and procedural floor texture (meshes=${JSON.stringify(meshNames)}, crownMaterials=${JSON.stringify([...crownMats])}, shadows=${JSON.stringify(mixedDiag.shadows)}, calls=${mixedDiag.renderInfo.calls}, tris=${mixedDiag.renderInfo.triangles})`);
+
+  // Species-correct 3D picking: click a real oak crown and a real beech crown.
+  const picked = [];
+  for (const sp of ['sessile-oak', 'beech']) {
+    const target = await findPickableTree(cdp, sp);
+    if (!target) { picked.push({ sp, ok: false, why: 'no unoccluded crown' }); continue; }
+    await clickPoint(cdp, target.clientX, target.clientY);
+    await waitFor(cdp, `document.getElementById('insp-id')?.textContent === ${JSON.stringify(target.treeId)}`, 'inspector shows ' + sp, 15000).catch(() => false);
+    const role = await evaluate(cdp, "document.getElementById('insp-role')?.textContent || ''");
+    const id = await evaluate(cdp, "document.getElementById('insp-id')?.textContent || ''");
+    picked.push({ sp, treeId: target.treeId, id, role, ok: id === target.treeId && role.includes(target.species) });
+  }
+  check(picked.length === 2 && picked.every((p) => p.ok),
+    `E04 real 3D clicks on an oak crown and a beech crown select the matching species in the inspector (${JSON.stringify(picked)})`);
+  await clearTreeSelection(cdp);
+
+  // Picking and synced frame-time telemetry on the mixed stand.
+  await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().setCamera({ kind: 'fit' }))()`);
+  const mixedPerf = await evaluate(cdp, `(async () => {
+    const d = (${ADAPTER}).getActiveView25dDiagnostics();
+    const rect = document.querySelector('#view25d-host canvas.view25d-canvas').getBoundingClientRect();
+    const picks = [];
+    for (let i = 0; i < 20; i++) {
+      const x = rect.left + rect.width * (0.2 + 0.03 * i);
+      const y = rect.top + rect.height * (0.25 + 0.025 * i);
+      const t0 = performance.now();
+      d.hitTestClientPoint(x, y);
+      picks.push(performance.now() - t0);
+    }
+    const frames = d.benchmarkFrames(6);
+    return { picks, frames, renderInfo: (${ADAPTER}).getActiveView25dDiagnostics().renderInfo };
+  })()`);
+  telemetry.mixedStand.perf = {
+    pickMedianMs: Number(median(mixedPerf.picks).toFixed(3)),
+    pickMaxMs: Number(Math.max(...mixedPerf.picks).toFixed(3)),
+    syncedFrameMedianMs: Number(median(mixedPerf.frames).toFixed(2)),
+    syncedFrameMaxMs: Number(Math.max(...mixedPerf.frames).toFixed(2)),
+    renderInfo: mixedPerf.renderInfo,
+  };
+  check(telemetry.mixedStand.perf.pickMaxMs < 50,
+    `E05 mixed-stand raycast picking < 50 ms (median ${telemetry.mixedStand.perf.pickMedianMs} ms, max ${telemetry.mixedStand.perf.pickMaxMs} ms over 20 picks; ` +
+    `synced frame median ${telemetry.mixedStand.perf.syncedFrameMedianMs} ms on software SwiftShader WebGL, calls=${mixedPerf.renderInfo.calls}, tris=${mixedPerf.renderInfo.triangles})`);
+
+  if (saveShots) {
+    await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().setCamera({ kind: 'set', zoom: 1.3 }))()`);
+    await saveScreenshot(cdp, 'mixed-sitka-oak-beech-overview-1920x1080.png');
+    // Close-up targets are chosen from the rendered visible racks, away from the outer stand edges, with a southern
+    // (camera-side) bias so the framed trees are in front rather than buried behind the canopy.
+    const spotFinder = (mode) => `(async () => {
+      const st = ${STORE};
+      const visible = st.state.view.areas.filter((a) => Array.isArray(a.trees));
+      const living = visible.flatMap((a) => a.trees.filter((t) => t.isLiving));
+      const sp = (t) => st.speciesOf(t.treeId);
+      const xs = living.map((t) => t.xm), zs = living.map((t) => t.zm);
+      const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
+      const inner = (t) => t.xm > minX + 7 && t.xm < maxX - 7 && t.zm > minZ + 7 && t.zm < maxZ - 7;
+      const southBias = (t) => (t.zm - minZ) / Math.max(1, maxZ - minZ);
+      let best = null, bestScore = -Infinity;
+      if (${JSON.stringify(mode)} === 'sitka') {
+        // Sitka group in the camera-side half: most Sitka within 7 m, broadleaf crowns within 9 m penalised by size.
+        for (const t of living) {
+          if (sp(t) !== 'sitka-spruce' || !inner(t) || southBias(t) > 0.5) continue;
+          let score = -southBias(t) * 4;
+          for (const o of living) {
+            if (o === t) continue;
+            const dd = Math.hypot(o.xm - t.xm, o.zm - t.zm);
+            if (sp(o) === 'sitka-spruce' && dd < 7) score += 2;
+            else if (sp(o) !== 'sitka-spruce' && dd < 9) score -= 2 + (o.crownRadiusM || 2);
+          }
+          if (score > bestScore) { bestScore = score; best = { xm: t.xm, zm: t.zm, y: (t.elevationM || 0) + t.heightM * 0.3, id: t.treeId, score }; }
+        }
+      } else {
+        const oaks = living.filter((t) => sp(t) === 'sessile-oak' && inner(t));
+        const beeches = living.filter((t) => sp(t) === 'beech' && inner(t));
+        for (const o of oaks) {
+          for (const b of beeches) {
+            const d = Math.hypot(o.xm - b.xm, o.zm - b.zm);
+            if (d < 3.5 || d > 11) continue;
+            const others = living.filter((t) => t !== o && t !== b && Math.hypot(t.xm - (o.xm + b.xm) / 2, t.zm - (o.zm + b.zm) / 2) < 7 && sp(t) === 'sitka-spruce').length;
+            const score = -Math.abs(d - 6) - others * 0.5 - southBias(o) * 3;
+            if (score > bestScore) {
+              bestScore = score;
+              best = { xm: (o.xm + b.xm) / 2, zm: (o.zm + b.zm) / 2, y: (o.elevationM || 0) + Math.min(o.heightM, b.heightM) * 0.3, oak: o.treeId, beech: b.treeId };
+            }
+          }
+        }
+      }
+      return best;
+    })()`;
+    const sitkaSpot = await evaluate(cdp, spotFinder('sitka'));
+    if (sitkaSpot) await frameWorldPoint(cdp, sitkaSpot.xm, sitkaSpot.y, sitkaSpot.zm, { zoom: 3.6, polarDeg: 44, azimuthDeg: 22 });
+    await saveScreenshot(cdp, 'sitka-spruce-closeup-1920x1080.png');
+    const pairSpot = await evaluate(cdp, spotFinder('oak-beech'));
+    if (pairSpot) await frameWorldPoint(cdp, pairSpot.xm, pairSpot.y, pairSpot.zm, { zoom: 3.0, polarDeg: 44, azimuthDeg: 22 });
+    telemetry.mixedStand.closeups = { sitkaSpot, pairSpot };
+    await saveScreenshot(cdp, 'oak-and-beech-closeup-1920x1080.png');
+    await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().setCamera({ kind: 'fit' }))()`);
+  }
+
+  // Advance 6 years with standing deadwood on; WebGL geometry/texture counts must not grow when the scene contents
+  // (kinds of objects) stay the same, i.e. year-advance rebuilds dispose everything they create.
+  const yearMem = [];
+  for (let year = 1; year <= 6; year++) {
+    await clickEl(cdp, '#advance');
+    await waitFor(cdp, `document.getElementById('year-value')?.textContent?.trim() === '${year}'`, 'mixed stand advance to Year ' + year, 60000);
+    await sleep(300);
+    yearMem.push(await evaluate(cdp, `(async () => {
+      const d = (${ADAPTER}).getActiveView25dDiagnostics();
+      const kinds = d.meshes.map((m) => m.name).sort().join(',');
+      return { year: ${year}, geometries: d.memory.geometries, textures: d.memory.textures, kinds, counts: d.counts, webglErrors: d.webglErrors };
+    })()`));
+  }
+  telemetry.mixedStand.yearAdvance = yearMem.map((m) => ({ year: m.year, geometries: m.geometries, textures: m.textures, kinds: m.kinds,
+    snags: m.counts.snags, logs: m.counts.fallenLogs, living: m.counts.living }));
+  let comparedPairs = 0;
+  let stablePairs = 0;
+  for (let i = 1; i < yearMem.length; i++) {
+    if (yearMem[i].kinds !== yearMem[i - 1].kinds) continue;
+    comparedPairs += 1;
+    if (yearMem[i].geometries === yearMem[i - 1].geometries && yearMem[i].textures === yearMem[i - 1].textures) stablePairs += 1;
+  }
+  const texturesConstant = yearMem.every((m) => m.textures === yearMem[0].textures);
+  check(comparedPairs >= 1 && stablePairs === comparedPairs && texturesConstant && yearMem.every((m) => m.webglErrors === 0),
+    `E06 year-advance rebuilds leak no WebGL geometries/textures (${JSON.stringify(yearMem.map((m) => ({ y: m.year, g: m.geometries, t: m.textures, snags: m.counts.snags, logs: m.counts.fallenLogs })))}; ${stablePairs}/${comparedPairs} same-content year pairs identical)`);
+
+  // Crop Tree + felled competitors next to natural deadwood, then the deadwood / crop-ring screenshot.
+  const cropPick = await evaluate(cdp, `(async () => {
+    const st = ${STORE};
+    const d = (${ADAPTER}).getActiveView25dDiagnostics();
+    const dw = [...d.deadwood.snags, ...d.deadwood.logs];
+    const visible = st.state.view.areas.filter((a) => Array.isArray(a.trees));
+    const all = visible.flatMap((a) => a.trees.filter((t) => t.isLiving).map((t) => ({ t, areaId: a.areaId })));
+    const xs = all.map((e) => e.t.xm), zs = all.map((e) => e.t.zm);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
+    // Crop tree in the camera-side (southern) front rows with real natural deadwood (snag or log) a few metres away, so
+    // the crop halo, the felled-competitor stumps and the snag/log are not hidden behind the whole canopy.
+    let best = null, bestScore = Infinity;
+    for (const e of all) {
+      const t = e.t;
+      if (t.xm < minX + 4 || t.xm > maxX - 4) continue;
+      const south = (t.zm - minZ) / Math.max(1, maxZ - minZ);
+      if (south > 0.3) continue;
+      const near = dw.length ? Math.min(...dw.map((p) => Math.hypot(p.xM - t.xm, p.zM - t.zm))) : 99;
+      const score = Math.abs(near - 5) * 2 + south * 10;
+      if (score < bestScore) { bestScore = score; best = e; }
+    }
+    return best ? { treeId: best.t.treeId, areaId: best.areaId, xm: best.t.xm, zm: best.t.zm, heightM: best.t.heightM,
+      y: (best.t.elevationM || 0) + best.t.heightM * 0.38, deadwoodVisible: dw.length } : null;
+  })()`);
+  await evaluate(cdp, `(() => {
+    const el = document.getElementById('quick-id');
+    el.value = ${JSON.stringify(cropPick.treeId)};
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  })()`);
+  await waitFor(cdp, `document.getElementById('insp-id')?.textContent === ${JSON.stringify(cropPick.treeId)}`, 'crop candidate selected');
+  await clickEl(cdp, '#crop-button');
+  await waitFor(cdp, `(async () => (${STORE}).state.view.areas.find((a) => a.areaId === ${JSON.stringify(cropPick.areaId)}).cropTreeIds.includes(${JSON.stringify(cropPick.treeId)}))()`, 'mixed Crop Tree marked');
+  await waitFor(cdp, "document.querySelectorAll('#competition-content [data-draft]').length > 0", 'mixed competitor checkboxes');
+  const compIds = await evaluate(cdp, "[...document.querySelectorAll('#competition-content [data-draft]')].slice(0, 3).map((e) => e.getAttribute('data-draft'))");
+  for (const cid of compIds) await clickEl(cdp, `#competition-content [data-draft="${cid}"]`);
+  await waitFor(cdp, "!document.getElementById('add-form').hidden", 'mixed Add to Fell plan button');
+  await clickEl(cdp, '#add-button');
+  await waitFor(cdp, `(async () => (${STORE}).state.view.pending.length >= ${compIds.length})()`, 'mixed Pending Fell queued');
+  await clickEl(cdp, '[data-pane-button="plan"]');
+  await waitFor(cdp, "!document.getElementById('approve').disabled", 'mixed Approve enabled');
+  await clickEl(cdp, '#approve');
+  await waitFor(cdp, "!document.getElementById('execute').disabled", 'mixed Execute enabled');
+  await clickEl(cdp, '#execute');
+  await waitFor(cdp, "document.getElementById('execute-dialog')?.open === true", 'mixed Execute confirm dialog');
+  await clickEl(cdp, '#execute-confirm');
+  await waitFor(cdp, `(async () => !(${STORE}).state.view.approved && (${STORE}).state.view.pending.length === 0)()`, 'mixed Work Plan executed');
+  await sleep(300);
+  const selectionCleared = await clearTreeSelection(cdp);
+  const dwDiag = await evaluate(cdp, `(async () => {
+    const d = (${ADAPTER}).getActiveView25dDiagnostics();
+    return { counts: d.counts, deadwood: d.deadwood, webglErrors: d.webglErrors };
+  })()`);
+  const nearbyDw = [...dwDiag.deadwood.snags, ...dwDiag.deadwood.logs]
+    .map((p) => ({ ...p, dist: Math.hypot(p.xM - cropPick.xm, p.zM - cropPick.zm) }))
+    .sort((a, b) => a.dist - b.dist)[0] || null;
+  check(dwDiag.counts.stumps >= compIds.length && compIds.length >= 1 && dwDiag.counts.cropHalos >= 1 &&
+    (dwDiag.counts.snags + dwDiag.counts.fallenLogs) >= 1 && dwDiag.counts.deadwoodBranches >= 1 && dwDiag.webglErrors === 0,
+    `E07 Crop Tree halo + ${compIds.length} felled competitors as cut stumps + natural deadwood in the mixed stand ` +
+    `(crop=${cropPick.treeId}, stumps=${dwDiag.counts.stumps}, snags=${dwDiag.counts.snags}, logs=${dwDiag.counts.fallenLogs}, deadwoodBranches=${dwDiag.counts.deadwoodBranches}, cropHalos=${dwDiag.counts.cropHalos}, selectionCleared=${selectionCleared}, nearestDeadwood=${nearbyDw ? nearbyDw.dist.toFixed(1) + ' m' : 'none'})`);
+  if (saveShots) {
+    // Centre on the crop tree, its felled-competitor stumps and the nearest snag/log; aim at 30% of the crop height so
+    // the canopy-top halo and the ground ring both stay in frame.
+    const framePts = [{ xM: cropPick.xm, zM: cropPick.zm }, ...dwDiag.deadwood.stumps];
+    if (nearbyDw && nearbyDw.dist < 10) framePts.push(nearbyDw);
+    const tx = framePts.reduce((a, q) => a + q.xM, 0) / framePts.length;
+    const tz = framePts.reduce((a, q) => a + q.zM, 0) / framePts.length;
+    await frameWorldPoint(cdp, tx, cropPick.y - cropPick.heightM * 0.08, tz, { zoom: 4.0, polarDeg: 40, azimuthDeg: 22 });
+    await saveScreenshot(cdp, 'stumps-deadwood-and-crop-ring-1920x1080.png');
+    telemetry.mixedStand.deadwoodScene_screen = await evaluate(cdp, `(async () => {
+      const st = ${STORE};
+      const d = (${ADAPTER}).getActiveView25dDiagnostics();
+      const area = st.state.view.areas.find((a) => a.areaId === ${JSON.stringify(cropPick.areaId)});
+      const tr = area.trees.find((t) => t.treeId === ${JSON.stringify(cropPick.treeId)});
+      const top = d.projectWorldToClient(tr.xm, (tr.elevationM || 0) + tr.heightM + 0.35, tr.zm);
+      const base = d.projectWorldToClient(tr.xm, (tr.elevationM || 0), tr.zm);
+      const hitTop = d.hitTestClientPoint(top.clientX, top.clientY + 6);
+      return { heightM: tr.heightM, top, base, hitTop: hitTop ? hitTop.treeId : null, camera: d.camera };
+    })()`);
+  }
+  telemetry.mixedStand.deadwoodScene = { cropPick, compIds, counts: dwDiag.counts, nearestDeadwood: nearbyDw };
+
+  // Fallback silhouettes: Scots pine (Dry Ridge preset) and Downy birch + Common alder (Wet Valley preset) render
+  // without errors through the existing preset create API.
+  const fb = {};
+  const fbSpecies = [];
+  let fbWebglErrors = 0;
+  for (const presetId of ['fm-064-scots-pine-sitka-two-zone-v1', 'fm-064-wet-valley-birch-alder-v1']) {
+    await clickEl(cdp, '#view-mode-2d');
+    await wait2DReady(cdp, 'back to 2D before ' + presetId);
+    await createPlotStrict(cdp, flatUrl, { choice: 'preset', presetId }, presetId);
+    await clickEl(cdp, '#view-mode-25d');
+    await wait25DReady(cdp, presetId + ' 2.5D mount');
+    const fbDiag = await evaluate(cdp, `(async () => {
+      const d = (${ADAPTER}).getActiveView25dDiagnostics();
+      return { bySpecies: d.counts.bySpecies, species: d.species.map((s) => s.speciesId + ':' + s.crownBuilder), webglErrors: d.webglErrors };
+    })()`);
+    for (const [k, v] of Object.entries(fbDiag.bySpecies || {})) fb[k] = (fb[k] || 0) + v;
+    fbSpecies.push(...fbDiag.species);
+    fbWebglErrors += fbDiag.webglErrors;
+  }
+  check((fb['scots-pine'] || 0) > 0 && (fb['downy-birch'] || 0) > 0 && (fb['common-alder'] || 0) > 0 && fbWebglErrors === 0,
+    `E08 fallback silhouettes render for Scots pine, Downy birch and Common alder with zero WebGL errors (${JSON.stringify(fb)}; ${JSON.stringify([...new Set(fbSpecies)])})`);
+
+  // Mixed-phase hygiene: zero WebGL errors from the context itself, zero console/CSP errors, zero external requests.
+  audit.collect();
+  const glErr = await evaluate(cdp, `(() => {
+    const c = document.querySelector('#view25d-host canvas.view25d-canvas');
+    const gl = c ? c.getContext('webgl2') : null;
+    return gl ? gl.getError() : -1;
+  })()`);
+  const external = audit.bad.filter((b) => /EXTERNAL/.test(b));
+  check(glErr === 0 && audit.consoleIssues.length === 0 && audit.csp.length === 0 && external.length === 0,
+    `E09 Phase E: gl.getError()=${glErr} (0 = NO_ERROR), console errors=${audit.consoleIssues.length}, CSP=${audit.csp.length}, external requests=${external.length}`);
+}
+
 (async () => {
   const { cdp, child, profile } = await launchEdge(vpW, vpH);
   try {
@@ -276,6 +650,8 @@ const telemetry = { viewport: `${vpW}x${vpH}` };
     await seedTutorialOpeningNone(cdp);
     const audit = makeAuditor(cdp);
 
+    // Phases A-D (first playable slice checks) run unless --only-mixed 1 is passed for Phase E development.
+    if (!onlyMixed) {
     // ---- Phase A: Fresh 2D lazy-load check & 0.16 ha / 2-rack Sitka Scenario 1 loop ----
     await cdp.send('Page.navigate', { url: flatUrl });
     await sleep(300);
@@ -423,7 +799,7 @@ const telemetry = { viewport: `${vpW}x${vpH}` };
       `E(${orient25D.east?.treeId} x=${orient25D.east?.xm}) clientX=${orient25D.east?.clientX} > W(${orient25D.west?.treeId} x=${orient25D.west?.xm}) clientX=${orient25D.west?.clientX} | ` +
       `2D N clientY=${orient2D.north?.clientY} < S clientY=${orient2D.south?.clientY}, E clientX=${orient2D.east?.clientX} > W clientX=${orient2D.west?.clientX}`);
 
-    if (saveShots) {
+    if (saveLegacyShots) {
       await saveScreenshot(cdp, '25d-two-rack-overview.png');
     }
 
@@ -541,7 +917,7 @@ const telemetry = { viewport: `${vpW}x${vpH}` };
     check(afterPending.dashedRings >= 1,
       `A11 competitor ${compId} queued to Work Plan shows dashed amber Pending ring in 3D (dashedRings=${afterPending.dashedRings})`);
 
-    if (saveShots) {
+    if (saveLegacyShots) {
       await saveScreenshot(cdp, '25d-selected-crop-and-pending.png');
     }
 
@@ -586,7 +962,7 @@ const telemetry = { viewport: `${vpW}x${vpH}` };
     check(afterAdvance.year === 1 && afterAdvance.counts.stumps >= 1 && afterAdvance.webglErrors === 0,
       `A14 Advance 1 Year updates 3D stand cleanly (year=${afterAdvance.year}, living=${afterAdvance.livingCount}, stumps=${afterAdvance.counts.stumps}, snags=${afterAdvance.counts.snags}, logs=${afterAdvance.counts.fallenLogs}, webglErrors=${afterAdvance.webglErrors})`);
 
-    if (saveShots) {
+    if (saveLegacyShots) {
       await saveScreenshot(cdp, '25d-after-fell-and-advance.png');
     }
 
@@ -806,6 +1182,16 @@ const telemetry = { viewport: `${vpW}x${vpH}` };
     telemetry.largeStand = { ...bigInfo, ...bigTel };
     check(Math.abs(bigInfo.areaHa - 0.64) < 0.01 && bigInfo.totalLiving >= 1200 && bigTel.webglErrors === 0 && bigTel.renderInfo.calls < 40,
       `D01 0.64 ha / ${bigInfo.totalLiving}-tree (${bigInfo.racks}-rack) telemetry: visibleLiving=${bigTel.counts.living}, renderMedian=${bigTel.renderMedianMs} ms (max ${bigTel.renderMaxMs} ms), pickMedian=${bigTel.pickMedianMs} ms (max ${bigTel.pickMaxMs} ms), geos=${bigTel.memory.geometries}, calls=${bigTel.renderInfo.calls}, tris=${bigTel.renderInfo.triangles}`);
+    // GPU-synchronised frame time on the large stand (software SwiftShader WebGL here; not a hardware-GPU profile).
+    telemetry.largeStand.syncedFrameMs = await evaluate(cdp, `(async () => {
+      const t = (${ADAPTER}).getActiveView25dDiagnostics().benchmarkFrames(6);
+      const s = t.slice().sort((a, b) => a - b);
+      return { median: Number(s[Math.floor(s.length / 2)].toFixed(2)), max: Number(s[s.length - 1].toFixed(2)), samples: t.map((x) => Number(x.toFixed(2))) };
+    })()`);
+    log(`INFO ${vpTag} D01 synced frame time (SwiftShader software WebGL) median=${telemetry.largeStand.syncedFrameMs.median} ms max=${telemetry.largeStand.syncedFrameMs.max} ms`);
+    }
+
+    await runMixedSpeciesPhase(cdp, audit);
 
     // Final clean audit check.
     audit.collect();
