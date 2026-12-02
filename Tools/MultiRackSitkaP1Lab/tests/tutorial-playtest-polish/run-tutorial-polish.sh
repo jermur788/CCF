@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # CCF Multi 2D — tutorial content, three-page intro and smooth start (TUTORIAL-POLISH-20261202): native-Linux runner for
-# drive-tutorial-polish.mjs. For each viewport (1920x1080, then 1280x720) it starts the built UI on a FRESH scratch copy of
+# drive-tutorial-polish.mjs. For each viewport (1920x1080, then 1280x720) and each phase (main: G1-G3; recovery: G4, the
+# injected start-failure checks added in Repair 1) it starts the built UI on a FRESH scratch copy of
 # fixtures/derived with an isolated XDG_DATA_HOME (so /multi opens on a fresh session and no real save is touched), parses the
 # capability launch URL from stdout, drives headless Chromium with native node, then kills the server and deletes the scratch
 # copy. The capability URL is never printed.
-# Evidence (run.log, tutorial-polish-summary-<viewport>.json, screenshots) goes OUTSIDE the repository.
+# Evidence (run.log, tutorial-polish-summary-<viewport>.json, tutorial-polish-recovery-<viewport>.json, screenshots) goes
+# OUTSIDE the repository.
 # Usage: tests/tutorial-playtest-polish/run-tutorial-polish.sh <evidence-dir outside the repository>
 #        (EDGE=<browser binary> overrides /usr/bin/chromium; DOTNET overrides `dotnet` on PATH; REVIEW_SHOTS=1 adds
 #        reviewer captures of page 3 and the first tutorial screen under <evidence>/review/)
@@ -45,6 +47,7 @@ trap stop_server EXIT
 say "tutorial-polish run $(date -u +%Y-%m-%dT%H:%M:%SZ) · HEAD $(git -C "$repo" rev-parse HEAD) · node $(node --version) · $("$browser" --version 2> /dev/null)"
 overall=0
 for viewport in 1920x1080 1280x720; do
+for phase in main recovery; do
   scratch="$(mktemp -d "${TMPDIR:-/tmp}/ccf-tutorial-polish.XXXXXXXX")"
   case "$(cd "$scratch" && pwd -P)/" in "$repo"/*) echo "STOP: TMPDIR inside the repository" >&2; exit 2 ;; esac
   cp -r -- "$p1_root/fixtures/derived" "$scratch/fixture"
@@ -58,14 +61,15 @@ for viewport in 1920x1080 1280x720; do
     [[ -n "$server_url" ]] && break
     sleep 0.2
   done
-  if [[ -z "$server_url" ]]; then say "FAIL [$viewport] server did not print its launch URL"; overall=1; stop_server; continue; fi
-  say "SERVER [$viewport] started pid $server_pid (capability URL withheld)"
-  EDGE="$browser" node "$driver" --url "${server_url%/}/multi" --out "$evidence" --viewport "$viewport" ${REVIEW_SHOTS:+--review-shots} 2>&1 | redact | tee -a "$log"
+  if [[ -z "$server_url" ]]; then say "FAIL [$viewport/$phase] server did not print its launch URL"; overall=1; stop_server; continue; fi
+  say "SERVER [$viewport/$phase] started pid $server_pid (capability URL withheld)"
+  EDGE="$browser" node "$driver" --url "${server_url%/}/multi" --out "$evidence" --viewport "$viewport" --phase "$phase" ${REVIEW_SHOTS:+--review-shots} 2>&1 | redact | tee -a "$log"
   status=${PIPESTATUS[0]}
   [[ $status -eq 0 ]] || overall=1
-  if [[ -s "$scratch/server.err" ]]; then say "WARN [$viewport] the server wrote to stderr:"; redact < "$scratch/server.err" | sed 's/^/    /' | tee -a "$log"; fi
+  if [[ -s "$scratch/server.err" ]]; then say "WARN [$viewport/$phase] the server wrote to stderr:"; redact < "$scratch/server.err" | sed 's/^/    /' | tee -a "$log"; fi
   stop_server
-  say "SERVER [$viewport] stopped, scratch removed"
+  say "SERVER [$viewport/$phase] stopped, scratch removed"
+done
 done
 say "OVERALL $([[ $overall -eq 0 ]] && echo PASS || echo FAIL)"
 exit $overall
