@@ -1,0 +1,1378 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CCF 2D UI Redesign Mockup</title>
+<style>
+/* CCF 2D Simulator - UI redesign design mockup (Lane E, 2026-12-02).
+   Self-contained: inline CSS, inline SVG, vanilla JS. Tokens copied from the live multi.css :root. */
+:root {
+  color-scheme: dark;
+  --page:#0b1523; --top:#101d2e; --panel:#152438; --panel-2:#1a2c43; --panel-3:#20354f;
+  --edge:#33475e; --line:#3d546d;
+  --text:#e2ecf7; --muted:#b6c6d8; --faint:#8fa4ba;
+  --blue:#2c4f70; --blue-edge:#91c6fa; --blue-hover:#355d82; --focus:#a8d4ff;
+  --gold:#d9b866; --gold-edge:#f1d58e; --gold-text:#1c1708;
+  --exec:#704c36; --exec-edge:#c99673; --exec-text:#fbf2e6;
+  --danger:#6e3a35; --danger-edge:#e0a097;
+  --alert-bg:#3a1f22; --alert-line:#e0a097;
+  --notice-bg:#262a26; --notice-line:#5c5639; --notice-text:#f0d690;
+  --exterior-1:#14263a; --exterior-2:#0f1c2b; --exterior-ink:#b6c6d8; --interior:#1b2430;
+  --crop:#f5d57a; --reference:#ffffff; --draft:#f2ad76; --pending:#edc774; --approved:#88c5e8;
+  --dead:#c4c9c6; --stump:#cbb48c; --stump-mark:#3a2a17;
+  /* Mockup-only helpers (restrained, derived from the product palette). */
+  --good:#8fcf9e; --sage:#a9cf8c; --seed:#79c08f; --topbar-h:58px;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--page); color: var(--text); overflow-x: hidden;
+  font: 0.95rem/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Arial, sans-serif; }
+[hidden] { display: none !important; }
+h1, h2, h3, h4, p { margin: 0; }
+:focus { outline: none; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.num { font-variant-numeric: tabular-nums; }
+.eyebrow { color: var(--muted); font-size: .7rem; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+svg.defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+button { font: inherit; color: var(--text); min-width: 44px; min-height: 44px; padding: .45rem .95rem;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); font-weight: 600; cursor: pointer; }
+button:hover { background: var(--panel-3); }
+button.primary { border-color: var(--blue-edge); background: var(--blue); }
+button.primary:hover { background: var(--blue-hover); }
+button.execute { border-color: var(--exec-edge); background: var(--exec); color: var(--exec-text); }
+button.execute:hover { background: #845a40; }
+button.small { min-height: 36px; padding: .25rem .65rem; font-size: .86rem; }
+button:disabled, button:disabled:hover { border-style: dashed; border-color: var(--line); background: var(--panel); color: var(--faint); cursor: not-allowed; }
+button svg { pointer-events: none; }
+
+/* ---------- top bar + tabs ---------- */
+.topbar { height: var(--topbar-h); display: flex; align-items: center; gap: 1.2rem; padding: 0 20px;
+  border-bottom: 1px solid var(--edge); background: var(--top); position: relative; z-index: 5; }
+.brand { display: flex; align-items: center; gap: .65rem; min-width: 0; }
+.brand-mark { width: 24px; height: 30px; fill: #9cc8ee; flex: none; }
+.brand h1 { font-size: 1.02rem; font-weight: 650; line-height: 1.15; white-space: nowrap; }
+.tablist { display: flex; gap: 6px; margin-left: auto; }
+.tab { min-height: 40px; padding: .35rem 1.05rem; border-radius: 8px; background: transparent; border-color: transparent; color: var(--muted); }
+.tab:hover { background: var(--panel-2); color: var(--text); }
+.tab[aria-selected="true"] { background: var(--panel-3); border-color: var(--blue-edge); color: var(--text); box-shadow: inset 0 -3px 0 var(--blue-edge); }
+.mock-flag { margin-left: .4rem; padding: .15rem .55rem; border: 1px dashed var(--notice-line); border-radius: 999px; color: var(--notice-text); font-size: .72rem; white-space: nowrap; }
+main { position: relative; }
+.panel { min-height: calc(100vh - var(--topbar-h)); }
+
+/* ---------- TAB 1: Work Plan overlay ---------- */
+.panel-plan { position: relative; height: calc(100vh - var(--topbar-h)); min-height: 600px; overflow: hidden; }
+.map-backdrop { position: absolute; inset: 0; pointer-events: none; }
+.plan-map { width: 100%; height: 100%; display: block; filter: blur(1.6px) saturate(.75); transition: filter .2s; }
+.scrim { position: absolute; inset: 0; background: rgba(5, 11, 19, .7); pointer-events: auto; }
+.panel-plan.closed .plan-map { filter: none; }
+.panel-plan.closed .scrim { background: rgba(5, 11, 19, .25); }
+.reopen { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 1rem 1.2rem; text-align: center;
+  background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; display: grid; gap: .6rem; }
+.reopen p { color: var(--muted); font-size: .85rem; }
+.overlay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(1440px, max(82vw, 1160px), calc(100vw - 24px)); max-height: min(calc(100% - 26px), 900px);
+  display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--edge); border-radius: 10px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .55), 0 0 0 1px rgba(145, 198, 250, .06); overflow: hidden; }
+.ov-head { display: flex; align-items: center; gap: 1rem; padding: 9px 14px 8px 18px; border-bottom: 1px solid var(--edge); background: var(--top); }
+.title-row { display: flex; align-items: center; gap: .6rem; }
+.title-row h2 { font-size: 1.3rem; font-weight: 650; line-height: 1.1; }
+.state-chip { display: inline-flex; align-items: center; gap: .3rem; padding: .08rem .55rem; border-radius: 999px; font-size: .74rem; font-weight: 700; }
+.state-chip svg { width: 12px; height: 12px; }
+.state-chip.draft { border: 1.5px dashed var(--draft); color: var(--draft); background: #2a1e14; }
+.state-chip.approved { border: 1.5px solid #bfe0f5; background: var(--approved); color: #071928; }
+.state-chip.executed { border: 1px solid #637991; background: #233345; color: #d8e5f2; }
+.ov-note { margin-left: auto; color: var(--muted); font-size: .8rem; display: flex; align-items: center; gap: .4rem; }
+.ov-note svg { width: 14px; height: 14px; stroke: var(--faint); fill: none; stroke-width: 1.6; }
+.icon-btn { width: 40px; height: 40px; min-width: 40px; min-height: 40px; padding: 0; display: grid; place-items: center; background: transparent; }
+.icon-btn svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+
+.quote { padding: 8px 18px 10px; border-bottom: 1px solid var(--edge); }
+.quote-label { margin-bottom: 5px; }
+.summary { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.cell { padding: 6px 10px 7px; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel-2); min-width: 0; display: flex; flex-direction: column; }
+.c-label { color: var(--muted); font-size: .72rem; font-weight: 600; white-space: nowrap; }
+.c-val { font-size: 1.22rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.c-val small { font-size: .74rem; font-weight: 600; color: var(--muted); }
+.c-sub { color: var(--faint); font-size: .72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.cell.cost { border-color: var(--notice-line); background: var(--notice-bg); }
+.floor-badge { display: inline-flex; align-items: center; gap: .25rem; color: var(--notice-text); font-size: .72rem; font-weight: 700; white-space: nowrap; }
+.floor-badge svg { width: 11px; height: 11px; flex: none; }
+.c-val s.calc { color: var(--faint); font-size: .72rem; font-weight: 500; }
+.cell.net .c-val.pos { color: var(--good); }
+.cell.net .c-val.neg { color: var(--danger-edge); }
+.ba-arrow { color: var(--faint); font-weight: 500; }
+
+.plan-body { flex: 0 1 auto; min-height: 0; overflow: auto; padding: 10px 18px; }
+.racks { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.rack { border: 1px solid var(--edge); border-radius: 8px; background: var(--panel-2); overflow: hidden; }
+.rack-head { display: flex; align-items: center; gap: .5rem; padding: 6px 10px; background: var(--panel-3); border-bottom: 1px solid var(--edge); }
+.rack-head h3 { font-size: .95rem; font-weight: 650; }
+.rack-sub { color: var(--muted); font-size: .84rem; font-variant-numeric: tabular-nums; }
+.rack-mix { margin-left: auto; display: flex; gap: 3px; align-items: center; }
+.mix-seg { height: 8px; border-radius: 2px; }
+.mix-seg.sell { background: var(--blue-edge); }
+.mix-seg.keep { background: transparent; border: 1.5px solid var(--gold); }
+.mix-seg.dead { background: transparent; border: 1.5px dashed var(--dead); }
+.rows { list-style: none; margin: 0; padding: 0; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 50px auto 34px; align-items: center; gap: 8px; min-height: 40px; padding: 2px 6px 2px 10px; }
+.row + .row { border-top: 1px solid rgba(61, 84, 109, .5); }
+.tree { display: flex; flex-direction: column; line-height: 1.12; min-width: 0; }
+.tid { font-weight: 700; font-size: .86rem; letter-spacing: .01em; }
+.tsp { color: var(--muted); font-size: .73rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vol { text-align: right; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.vol b { font-weight: 650; font-size: .88rem; }
+.vol b small { display: inline; color: var(--muted); font-size: .66rem; font-weight: 500; }
+.vol .dbh { display: block; color: var(--faint); font-size: .7rem; white-space: nowrap; }
+.acts { display: flex; gap: 4px; }
+.pill { min-width: 0; min-height: 30px; padding: 0 .55rem; display: inline-flex; align-items: center; gap: .28rem; white-space: nowrap;
+  font-size: .72rem; font-weight: 700; background: transparent; color: var(--faint); border-radius: 999px; }
+.pill svg { width: 11px; height: 11px; display: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.pill[aria-pressed="true"] svg { display: block; }
+.pill:hover { background: var(--panel-3); color: var(--text); }
+.p-sell { border: 1px solid var(--line); }
+.p-sell[aria-pressed="true"], .p-sell[aria-pressed="true"]:hover { background: var(--blue); border-color: var(--blue-edge); color: #eef6ff; }
+.p-keep { border: 1px solid rgba(217, 184, 102, .32); border-radius: 6px; }
+.p-keep[aria-pressed="true"], .p-keep[aria-pressed="true"]:hover { border: 2px solid var(--gold); color: var(--gold-edge); background: rgba(217, 184, 102, .09); padding: 0 calc(.55rem - 1px); }
+.p-dead { border: 1.5px dashed var(--line); }
+.p-dead[aria-pressed="true"], .p-dead[aria-pressed="true"]:hover { border-color: var(--dead); color: var(--dead); background: rgba(196, 201, 198, .08); }
+.pill:disabled, .pill:disabled:hover { background: transparent; cursor: not-allowed; opacity: .55; }
+.p-sell:disabled, .p-keep:disabled { border-style: solid; }
+.p-dead:disabled { border-style: dashed; }
+.pill[aria-pressed="true"]:disabled { opacity: .9; }
+.p-sell[aria-pressed="true"]:disabled { background: var(--blue); border-style: solid; border-color: var(--blue-edge); color: #eef6ff; }
+.p-keep[aria-pressed="true"]:disabled { border-style: solid; border-color: var(--gold); color: var(--gold-edge); }
+.p-dead[aria-pressed="true"]:disabled { border-color: var(--dead); color: var(--dead); }
+.rm { width: 34px; height: 34px; min-width: 34px; min-height: 34px; padding: 0; display: grid; place-items: center; background: transparent; border-color: transparent; color: var(--faint); }
+.rm svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.rm:hover { border-color: var(--danger-edge); color: var(--danger-edge); background: var(--alert-bg); }
+.rm:disabled, .rm:disabled:hover { border-color: transparent; background: transparent; color: var(--faint); opacity: .35; }
+.removed-note { display: none; color: var(--faint); font-size: .76rem; font-style: italic; }
+.row.removed .tree, .row.removed .vol { opacity: .45; text-decoration: line-through; }
+.row.removed .acts { display: none; }
+.row.removed .removed-note { display: block; }
+.row.removed .rm { width: auto; padding: 0 .6rem; border-color: var(--line); font-size: .78rem; color: var(--text); }
+.row.removed .rm:hover { background: var(--panel-3); }
+
+.commit { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 18px;
+  padding: 9px 18px; border-top: 1px solid var(--edge); background: var(--top); }
+.commit[data-state="approved"] { border-top: 2px solid var(--approved); background: #11263a; }
+.commit[data-state="executed"] { border-top: 2px solid #637991; }
+.cb-left { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.cb-sum { font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cb-sum .pos { color: var(--good); }
+.cb-floor { display: flex; align-items: center; gap: .4rem; color: var(--notice-text); font-size: .76rem; }
+.cb-floor b { padding: 0 .4rem; border: 1px solid var(--notice-line); border-radius: 4px; background: var(--notice-bg); font-weight: 700; }
+.cb-mock { color: var(--faint); font-size: .72rem; font-style: italic; }
+.stepper { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.step { display: inline-flex; align-items: center; gap: .35rem; height: 32px; padding: 0 .75rem; border-radius: 999px; font-size: .8rem; font-weight: 700; white-space: nowrap; }
+.step svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.step .n { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid currentColor; font-size: .68rem; }
+.step.todo { border: 1.5px solid var(--blue-edge); color: var(--text); }
+.step.locked { border: 1.5px dashed var(--line); color: var(--faint); }
+.step.done { border: 1.5px solid #bfe0f5; background: var(--approved); color: #071928; }
+.step.ready { border: 1.5px solid var(--exec-edge); color: var(--exec-text); background: rgba(112, 76, 54, .35); }
+.step.executed { border: 1px solid #637991; background: #233345; color: #d8e5f2; }
+.step-arrow { color: var(--faint); display: grid; }
+.step-arrow svg { width: 18px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.cb-actions { display: flex; gap: 8px; }
+.cb-toast { position: absolute; right: 18px; bottom: calc(100% + 8px); padding: .4rem .75rem; border: 1px solid var(--pending); border-radius: 6px;
+  background: #2b2718; color: var(--notice-text); font-size: .8rem; font-weight: 600; box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+
+dialog { width: min(460px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--exec-edge); border-radius: 10px; background: var(--panel); color: var(--text); }
+dialog::backdrop { background: rgba(3, 8, 14, .66); }
+.dlg-body { padding: 18px 20px 14px; display: grid; gap: .7rem; }
+.dlg-body h2 { font-size: 1.15rem; }
+.dlg-mix { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.dlg-mix div { padding: 6px 8px; border-radius: 6px; background: var(--panel-2); font-size: .74rem; color: var(--muted); }
+.dlg-mix b { display: block; color: var(--text); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.dlg-mix .sell { border: 1px solid var(--blue-edge); }
+.dlg-mix .keep { border: 2px solid var(--gold); border-radius: 6px; }
+.dlg-mix .dead { border: 1.5px dashed var(--dead); }
+.dlg-note { color: var(--faint); font-size: .8rem; }
+.dlg-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--edge); background: var(--top); }
+
+/* ---------- TAB 2: History ---------- */
+.panel-history, .panel-icons { padding: 12px 20px 16px; }
+.wrap { max-width: 1600px; margin: 0 auto; }
+.h-head { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 8px; }
+.h-head h2 { font-size: 1.2rem; font-weight: 650; }
+.h-head .eyebrow { margin-bottom: 1px; }
+.seg { display: inline-flex; padding: 3px; gap: 3px; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); }
+.seg button { min-height: 34px; padding: .2rem .8rem; border-color: transparent; background: transparent; color: var(--muted); font-size: .85rem; }
+.seg button:hover { background: var(--panel-2); color: var(--text); }
+.seg button[aria-pressed="true"] { background: var(--panel-3); border-color: var(--blue-edge); color: var(--text); }
+.h-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.yearstrip { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-bottom: 10px; }
+.yearstrip .ys-label { color: var(--muted); font-size: .78rem; margin-right: 6px; }
+.yb { min-width: 44px; min-height: 36px; padding: 0 .3rem; font-size: .8rem; font-variant-numeric: tabular-nums; color: var(--muted); background: var(--panel); border-color: var(--edge); }
+.yb.thin { border-color: var(--exec-edge); color: var(--exec-text); background: rgba(112, 76, 54, .28); }
+.yb[aria-current="true"] { background: var(--panel-3); border-color: var(--focus); color: var(--text); box-shadow: inset 0 -3px 0 var(--focus); }
+.ys-key { margin-left: auto; display: flex; gap: 12px; color: var(--faint); font-size: .74rem; }
+.ys-key span { display: inline-flex; align-items: center; gap: 5px; }
+.key-thin { width: 12px; height: 12px; border: 1px solid var(--exec-edge); border-radius: 3px; background: rgba(112, 76, 54, .45); }
+.deck { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.chart-card { padding: 8px 12px 4px; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); min-width: 0; }
+.chart-head { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+.chart-head h3 { font-size: .95rem; font-weight: 650; }
+.unit { color: var(--faint); font-size: .74rem; }
+.now-val { margin-left: auto; font-size: .82rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.now-val small { color: var(--faint); font-weight: 500; }
+.legend { display: inline-flex; gap: 10px; color: var(--muted); font-size: .72rem; }
+.legend span { display: inline-flex; align-items: center; gap: 4px; }
+.legend svg { width: 22px; height: 10px; overflow: visible; }
+svg.chart { display: block; width: 100%; height: auto; }
+svg.chart text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.chart .grid { stroke: #2c4436; stroke-width: 1; }
+.chart .axis { stroke: var(--line); stroke-width: 1; }
+.chart .tick { fill: var(--faint); font-size: 10px; }
+.chart .thin-t { fill: var(--exec-edge); font-weight: 700; }
+.chart .thin-line { stroke: var(--exec-edge); stroke-width: 1; stroke-dasharray: 4 3; opacity: .8; }
+.chart .thin-lab { fill: var(--exec-edge); font-size: 9.5px; font-weight: 700; }
+.chart .band { fill: rgba(136, 197, 232, .07); }
+.chart .band-edge { stroke: rgba(136, 197, 232, .28); stroke-dasharray: 2 3; }
+.chart .band-lab { fill: var(--faint); font-size: 9.5px; }
+.chart .ba-area { fill: rgba(136, 197, 232, .16); }
+.chart .ba-line { fill: none; stroke: var(--approved); stroke-width: 2.2; stroke-linejoin: round; }
+.chart .drop { stroke: var(--exec-edge); stroke-width: 3.2; stroke-linecap: round; }
+.chart .pt { fill: var(--panel); stroke: var(--approved); stroke-width: 1.5; }
+.chart .pt-thin { fill: var(--exec-edge); stroke: var(--panel); stroke-width: 1.2; }
+.chart .dbh-line { fill: none; stroke: var(--sage); stroke-width: 2.2; stroke-linejoin: round; }
+.chart .dbh-pt { fill: var(--panel); stroke: var(--sage); stroke-width: 1.5; }
+.chart .stem-line { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; }
+.chart .stem-pt { fill: var(--muted); }
+.chart .seed-line { fill: none; stroke: var(--seed); stroke-width: 2; stroke-dasharray: 6 4; }
+.chart .seed-pt { fill: var(--panel); stroke: var(--seed); stroke-width: 1.4; }
+.chart .bar-t { fill: var(--stump); }
+.chart .bar-d { fill: url(#hatch); stroke: var(--dead); stroke-width: .8; }
+.chart .note { fill: var(--faint); font-size: 10px; font-style: italic; }
+.chart .hit { fill: transparent; cursor: pointer; }
+.chart .hit:hover { fill: rgba(168, 212, 255, .08); }
+.chart .sel-line { stroke: var(--focus); stroke-width: 1.2; }
+.chart .sel-pt { fill: var(--focus); stroke: var(--panel); stroke-width: 1.5; }
+
+.yv-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; flex-wrap: wrap; }
+.yv-title { font-size: 1.35rem; font-weight: 700; }
+.yv-kind { padding: .1rem .55rem; border-radius: 999px; font-size: .74rem; font-weight: 700; }
+.yv-kind.thin { border: 1px solid var(--exec-edge); background: rgba(112, 76, 54, .35); color: var(--exec-text); }
+.yv-kind.grow { border: 1px dashed var(--line); color: var(--muted); }
+.yv-nav { margin-left: auto; display: flex; gap: 8px; }
+.yv-sentence { margin-bottom: 10px; padding: 8px 12px; border-left: 3px solid var(--line); background: var(--panel); border-radius: 0 6px 6px 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.yv-sentence.thin { border-left-color: var(--exec-edge); }
+.yv-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.mini { padding: 8px 12px 6px; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); min-width: 0; }
+.mini-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.mini-head h4 { font-size: .85rem; font-weight: 650; }
+.delta { font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); }
+.delta.up { color: var(--good); }
+.delta.cut { color: var(--exec-edge); }
+.delta.dead { color: var(--dead); }
+.mini svg { display: block; width: 100%; height: auto; margin-top: 4px; }
+.mini svg text { font-size: 11px; font-variant-numeric: tabular-nums; }
+.yv-lower { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px; }
+.cash { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
+.cash-tile { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel-2); min-width: 0; }
+.cash-tile svg { width: 28px; height: 28px; flex: none; }
+.cash-tile b { display: block; font-size: 1.05rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cash-tile span { color: var(--muted); font-size: .72rem; }
+.cash-tile.pos b { color: var(--good); }
+.no-work { display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); }
+.no-work b { color: var(--text); }
+
+.tvn { display: grid; grid-template-columns: 210px repeat(3, minmax(0, 1fr)); gap: 12px; padding: 14px; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); }
+.tvn-tree { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding-right: 12px; border-right: 1px solid var(--edge); }
+.tvn-tree svg { width: 150px; height: 150px; }
+.tvn-tree strong { font-size: 1.05rem; }
+.crop-chip { display: inline-flex; align-items: center; gap: .3rem; padding: .05rem .5rem; border: 1px solid var(--crop); border-radius: 4px; color: var(--crop); font-size: .74rem; font-weight: 700; }
+.tvn-tile { padding: 10px 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel-2); min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.tvn-big { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tvn-big .arr { color: var(--faint); font-weight: 500; }
+.tvn-delta { display: inline-flex; align-items: center; gap: .3rem; align-self: flex-start; padding: .08rem .5rem; border-radius: 999px; font-size: .78rem; font-weight: 700; }
+.tvn-delta svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tvn-delta.good { border: 1px solid var(--good); color: var(--good); background: rgba(143, 207, 158, .08); }
+.tvn-delta.flat { border: 1px solid var(--line); color: var(--muted); }
+.tvn-tile svg.tv { width: 100%; height: auto; display: block; margin-top: auto; }
+.tvn-tile svg.tv text { font-size: 11px; font-variant-numeric: tabular-nums; }
+.tvn-teach { grid-column: 2 / -1; color: var(--muted); font-size: .88rem; display: flex; align-items: center; gap: .5rem; }
+.tvn-teach svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--faint); stroke-width: 1.6; }
+
+/* ---------- TAB 3: Deadwood icons ---------- */
+.i-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; }
+.i-head h2 { font-size: 1.2rem; font-weight: 650; }
+.i-tools { margin-left: auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tool-label { color: var(--muted); font-size: .76rem; margin-right: 4px; }
+.strip-card { border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); padding: 8px 10px 8px; margin-bottom: 10px; }
+.strip-top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+.sem { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: .76rem; margin-left: auto; }
+.sem span { display: inline-flex; align-items: center; gap: 5px; }
+.sem svg { width: 26px; height: 22px; }
+.sem i { font-style: normal; color: var(--faint); }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.frame { position: relative; overflow: hidden; border-radius: 6px; border: 1px solid var(--edge); background: var(--exterior-2); }
+.frame svg { display: block; position: absolute; left: 0; top: 0; }
+.frame.big { height: 172px; }
+.frame.mini { height: 112px; }
+.scalebar { position: absolute; left: 8px; bottom: 6px; display: flex; align-items: center; gap: 6px; padding: 2px 6px; border-radius: 4px;
+  background: rgba(8, 16, 26, .78); color: var(--exterior-ink); font-size: .7rem; font-variant-numeric: tabular-nums; pointer-events: none; }
+.scalebar .bar { display: inline-block; height: 6px; border: 1.5px solid var(--exterior-ink); border-top: 0; }
+.zoom-tag { position: absolute; right: 8px; top: 6px; padding: 1px 6px; border-radius: 4px; background: rgba(8, 16, 26, .78); color: var(--exterior-ink); font-size: .7rem; pointer-events: none; }
+.opts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+.opt { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 10px; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); min-width: 0; }
+.opt.on { border-color: var(--blue-edge); box-shadow: 0 0 0 1px var(--blue-edge) inset; }
+.opt-name { min-height: 34px; padding: .2rem .5rem; justify-content: flex-start; display: flex; align-items: center; gap: .45rem; text-align: left; font-size: .86rem; background: transparent; border-color: transparent; }
+.opt-name .letter { display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-3); font-size: .78rem; }
+.opt-name[aria-pressed="true"] .letter { border-color: var(--blue-edge); background: var(--blue); }
+.opt-why { color: var(--muted); font-size: .76rem; line-height: 1.3; min-height: 2.6em; }
+.spec { display: flex; align-items: flex-end; justify-content: space-around; gap: 6px; padding: 6px 4px 4px; border-radius: 6px; background: var(--exterior-1); }
+.spec figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.spec figcaption { color: var(--faint); font-size: .66rem; }
+.spec svg { display: block; }
+.decay { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; background: var(--exterior-1); }
+.decay > span { color: var(--faint); font-size: .66rem; }
+.decay figure { margin: 0; display: flex; flex-direction: column; align-items: center; }
+.decay figcaption { color: var(--faint); font-size: .62rem; }
+.dw-stage-1 { opacity: .86; }
+.dw-stage-2 { opacity: .72; filter: saturate(.7); }
+.dw-stage-3 { opacity: .58; filter: saturate(.45) brightness(.92); }
+.dw-stage-4 { opacity: .44; filter: saturate(.2) brightness(.85); }
+.fp { font-size: .74rem; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1.3; }
+.fp em { display: block; font-style: normal; color: var(--faint); }
+.i-foot { margin-top: 8px; color: var(--faint); font-size: .74rem; }
+
+@media (max-width: 1400px) {
+  .c-val { font-size: 1.1rem; }
+  .floor-badge { font-size: .68rem; }
+}
+@media (min-width: 1600px) and (min-height: 950px) {
+  .row { min-height: 46px; }
+  .pill { min-height: 32px; font-size: .76rem; padding: 0 .7rem; }
+  .p-keep[aria-pressed="true"], .p-keep[aria-pressed="true"]:hover { padding: 0 calc(.7rem - 1px); }
+  .tid { font-size: .92rem; }
+  .tsp { font-size: .78rem; }
+}
+@media (min-height: 950px) {
+  .frame.big { height: 220px; }
+  .frame.mini { height: 140px; }
+}
+/* Compact vertical rhythm for 1280x720-class viewports. */
+@media (max-height: 760px) {
+  .panel-icons { padding-top: 8px; }
+  .i-head { margin-bottom: 4px; }
+  .frame.big { height: 128px; }
+  .frame.mini { height: 86px; }
+  .strip-card { margin-bottom: 8px; padding: 6px 10px; }
+  .opt { gap: 4px; padding: 6px 9px 8px; }
+  .opt-why { min-height: 0; }
+  .i-foot { display: none; }
+}
+</style>
+</head>
+<body>
+
+<!-- Shared inline SVG library: crowns, deadwood icon options, patterns. Referenced with <use href="#id">. -->
+<svg class="defs" aria-hidden="true" focusable="false">
+  <defs>
+    <pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="4" height="4" fill="#262d33"/><line x1="0" y1="0" x2="0" y2="4" stroke="#c4c9c6" stroke-width="1.5"/>
+    </pattern>
+
+    <!-- Crowns (top-down), palette after the live symbols. -->
+    <symbol id="c-sitka" viewBox="-100 -100 200 200">
+      <path d="M0-96 14-36 68-68 36-14 96 0 36 14 68 68 14 36 0 96-14 36-68 68-36 14-96 0-36-14-68-68-14-36Z" fill="#0e2c22"/>
+      <path d="M0-94 12-40 48-78 28-24 88-38 38-6 94 14 36 18 76 62 22 30 34 88 2 38-22 92-18 34-70 70-32 16-94 22-38-4-86-42-26-22-56-76-12-34Z" fill="#184333"/>
+      <path d="M-4-74 6-26 42-46 22-8 66 2 20 12 44 46 8 22-2 66-12 20-48 44-22 8-68-4-22-14-48-48-10-22Z" fill="#2e6f4a"/>
+      <path d="M-6-62 4-18 32-38 14-6 46-4 12 8 24 32 2 14-14 44-10 12-40 24-16 2-56-12-16-14-42-46-12-18Z" fill="#5ea878"/>
+      <circle cx="-3" cy="-4" r="9" fill="#92c465"/>
+    </symbol>
+    <symbol id="c-oak" viewBox="-100 -100 200 200">
+      <g fill="#1c3b19"><circle cx="-36" cy="-44" r="44"/><circle cx="28" cy="-48" r="42"/><circle cx="54" cy="4" r="40"/><circle cx="24" cy="52" r="42"/><circle cx="-34" cy="48" r="42"/><circle cx="-56" cy="2" r="39"/><circle r="46"/></g>
+      <g fill="#2f5a22"><circle cx="-46" cy="-34" r="30"/><circle cx="-10" cy="-62" r="28"/><circle cx="44" cy="-36" r="30"/><circle cx="62" cy="14" r="28"/><circle cx="32" cy="58" r="29"/><circle cx="-20" cy="60" r="28"/><circle cx="-62" cy="14" r="27"/><circle cx="6" cy="4" r="34"/></g>
+      <g fill="#4f7e2d"><circle cx="-54" cy="-24" r="19"/><circle cx="-28" cy="-58" r="21"/><circle cx="14" cy="-58" r="19"/><circle cx="52" cy="-22" r="20"/><circle cx="56" cy="24" r="19"/><circle cx="16" cy="56" r="19"/><circle cx="-36" cy="50" r="19"/><circle cx="-14" cy="-14" r="22"/></g>
+      <g fill="#8ec24f"><circle cx="-44" cy="-36" r="11"/><circle cx="-18" cy="-52" r="12"/><circle cx="-22" cy="-18" r="12"/><circle cx="10" cy="-40" r="9"/><circle cx="-52" cy="-6" r="8"/></g>
+    </symbol>
+    <symbol id="c-beech" viewBox="-100 -100 200 200">
+      <ellipse rx="94" ry="91" fill="#18381d"/>
+      <g fill="#295424"><ellipse cx="-38" cy="-42" rx="42" ry="36"/><ellipse cx="38" cy="-38" rx="40" ry="34"/><ellipse cx="48" cy="22" rx="38" ry="36"/><ellipse cx="-2" cy="54" rx="44" ry="34"/><ellipse cx="-48" cy="24" rx="38" ry="36"/><circle r="56"/></g>
+      <g fill="#45752e"><ellipse cx="-52" cy="-18" rx="24" ry="18"/><ellipse cx="-24" cy="-56" rx="25" ry="18"/><ellipse cx="26" cy="-52" rx="24" ry="18"/><ellipse cx="58" cy="-8" rx="22" ry="18"/><ellipse cx="46" cy="40" rx="24" ry="17"/><ellipse cx="-4" cy="60" rx="26" ry="17"/><ellipse cx="-14" cy="-12" rx="30" ry="24"/><ellipse cx="22" cy="14" rx="28" ry="22"/></g>
+      <g fill="#b5a84e"><ellipse cx="-38" cy="-38" rx="12" ry="8"/><ellipse cx="-14" cy="-46" rx="13" ry="8"/><ellipse cx="-24" cy="-18" rx="14" ry="9"/><ellipse cx="6" cy="-28" rx="11" ry="7"/><ellipse cx="-44" cy="-4" rx="11" ry="7"/></g>
+    </symbol>
+    <symbol id="c-pine" viewBox="-100 -100 200 200">
+      <g fill="#1d3527"><circle cx="-30" cy="-30" r="48"/><circle cx="34" cy="-26" r="46"/><circle cx="30" cy="34" r="48"/><circle cx="-34" cy="32" r="46"/><circle r="50"/></g>
+      <g fill="#365e3f"><circle cx="-34" cy="-34" r="26"/><circle cx="36" cy="-30" r="24"/><circle cx="32" cy="36" r="26"/><circle cx="-36" cy="34" r="24"/><circle r="28"/></g>
+      <g fill="#5f8a5a"><circle cx="-40" cy="-40" r="12"/><circle cx="30" cy="-38" r="11"/><circle cx="26" cy="28" r="12"/><circle cx="-42" cy="26" r="11"/><circle cx="-6" cy="-8" r="13"/></g>
+      <g fill="#c98a4b"><circle cx="-10" cy="-14" r="6"/><circle cx="20" cy="6" r="5"/><circle cx="-22" cy="16" r="5"/></g>
+    </symbol>
+
+    <!-- TODAY (reference): simplified copies of the current loud snag and 32x12 log. -->
+    <symbol id="T-snag" viewBox="-100 -100 200 200">
+      <g fill="none" stroke="#2c2620" stroke-width="10" stroke-linecap="round" opacity=".65"><path d="M0 0-12-78M0 0 52-66M0 0 84-6M0 0 54 62M0 0-8 82M0 0-62 56M0 0-82-12M0 0-58-62"/></g>
+      <g fill="none" stroke="#8f8472" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"><path d="M0 0-8-44-26-76M-8-44 10-80M0 0 34-34 66-58M34-34 48-74M0 0 46-4 84-16M46-4 78 18M0 0 32 36 62 64M32 36 22 76M0 0-10 46-30 80M-10 46 8 78M0 0-44 28-76 48M-44 28-68 62M0 0-48-10-84-26M-48-10-80 12M0 0-36-38-66-62M-36-38-44-74"/></g>
+      <g fill="none" stroke="#c8bfb0" stroke-width="2.6" stroke-linecap="round"><path d="M-2-2-8-42-24-72M0 0 32-32 62-54M0 0 44-4 78-14M0 0-44-10-78-24M0 0-34-36-62-58"/></g>
+      <circle r="10" fill="#a89e8c" stroke="#4f463a" stroke-width="2.5"/>
+    </symbol>
+    <symbol id="T-log" viewBox="-16 -6 32 12">
+      <path d="M-13-4H10A4 4 0 0 1 10 4H-13Z" fill="#06111d" stroke="#06111d" stroke-width="2.2"/>
+      <path d="M-13-3.6H10A3.6 3.6 0 0 1 10 3.6H-13Z" fill="#8b6b45" stroke="#2c1e10" stroke-width=".9"/>
+      <line x1="-8" y1="-1.5" x2="8" y2="-1.5" stroke="#61472a" stroke-width=".7"/><line x1="-6" y1="1.3" x2="10" y2="1.3" stroke="#61472a" stroke-width=".7"/>
+      <ellipse cx="-13" rx="2.7" ry="3.6" fill="#d9bf8c" stroke="#2c1e10" stroke-width=".9"/>
+    </symbol>
+
+    <!-- OPTION A: weathered silhouette -->
+    <symbol id="A-snag" viewBox="-13 -13 26 26">
+      <path d="M0 0-2-10M0 0 8-7M0 0 10 3M0 0 3 10M0 0-7 7M0 0-10-3" fill="none" stroke="#06111d" stroke-width="3.2" stroke-linecap="round" opacity=".5"/>
+      <path d="M0 0-1-5-2-10.5M-1-5 2.2-9M0 0 4-3.5 8.2-7.2M0 0 5 1.5 10.5 3M5 1.5 8 6M0 0 1.5 5 3 10.5M0 0-3.5 3.5-7.4 7.4M0 0-5-1.5-10.5-3M-5-1.5-8.2-6" fill="none" stroke="#c4c9c6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle r="1.8" fill="#9ea39f" stroke="#262b2c" stroke-width=".6"/>
+    </symbol>
+    <symbol id="A-log" viewBox="-15 -4 30 8">
+      <path d="M-12.6-1.9H12.4A1.9 1.9 0 0 1 12.4 1.9H-12.6A1.9 1.9 0 0 1-12.6-1.9Z" fill="#76624c" stroke="#06111d" stroke-width=".9" stroke-opacity=".6"/>
+      <path d="M-9-.5H8" stroke="#c4c9c6" stroke-width=".5" opacity=".5"/>
+      <path d="M-5-1.9-7-3.6M3 1.9 5 3.6M8.4-1.9 9.8-3.5" stroke="#a1917a" stroke-width=".9" stroke-linecap="round"/>
+      <ellipse cx="12.6" rx=".9" ry="1.6" fill="#cbb48c"/>
+    </symbol>
+    <symbol id="A-stump" viewBox="-4.5 -4.5 9 9">
+      <circle r="3.8" fill="#b29e7e" stroke="#3a2a17" stroke-width=".7"/><circle r="1.9" fill="none" stroke="#3a2a17" stroke-width=".5" opacity=".7"/>
+    </symbol>
+
+    <!-- OPTION B: minimalist botanical -->
+    <symbol id="B-snag" viewBox="-11 -11 22 22">
+      <circle r="9.4" fill="#0b1523" fill-opacity=".35" stroke="#8f9893" stroke-width="1"/>
+      <path d="M-6-6 6 6M6-6-6 6M-3.4-3.4-3.4-6.6M-3.4-3.4-6.6-3.4M3.4 3.4 3.4 6.6M3.4 3.4 6.6 3.4M3.4-3.4 6.2-4.7M-3.4 3.4-4.7 6.2" fill="none" stroke="#d3d7d4" stroke-width="1.2" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="B-log" viewBox="-13.5 -2 27 4">
+      <line x1="-12" x2="12" stroke="#06111d" stroke-width="3.6" stroke-linecap="round" opacity=".5"/>
+      <line x1="-12" x2="12" stroke="#8d7a62" stroke-width="2.4" stroke-linecap="round"/>
+      <line x1="-10" x2="10" y1="-.4" y2="-.4" stroke="#c4c9c6" stroke-width=".5" opacity=".55"/>
+    </symbol>
+    <symbol id="B-stump" viewBox="-5 -5 10 10">
+      <circle r="4.3" fill="#cbb48c" stroke="#3a2a17" stroke-width=".8"/><circle r="2.2" fill="none" stroke="#3a2a17" stroke-width=".55" opacity=".7"/><circle r=".6" fill="#3a2a17"/>
+    </symbol>
+
+    <!-- OPTION C: soft ghost (translucent, desaturated) -->
+    <symbol id="C-snag" viewBox="-12 -12 24 24">
+      <g opacity=".58">
+        <path d="M0 0-1-6-3-11M-1-6 2-10M0 0 4-4 8-8M4-4 5-9M0 0 5 0 10.5-2M5 0 9 3M0 0 3 4 7 8.5M0 0-1 5-3 10.5M-1 5 2 9M0 0-4 3-9 6.5M0 0-5-1-10.5-3M0 0-4-4-7.5-8.5" fill="none" stroke="#b8bcba" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle r="1.6" fill="#c4c9c6"/>
+      </g>
+    </symbol>
+    <symbol id="C-log" viewBox="-15 -3 30 6">
+      <path d="M-12.8-2.3H12.3A2.3 2.3 0 0 1 12.3 2.3H-12.8A2.3 2.3 0 0 1-12.8-2.3Z" fill="#a07c56" opacity=".8"/>
+      <path d="M-9-.6H-2M2 .7H9" stroke="#6f5538" stroke-width=".6" opacity=".7"/>
+      <ellipse cx="12.6" rx="1.1" ry="2" fill="#d9bf8c" opacity=".75"/>
+    </symbol>
+    <symbol id="C-stump" viewBox="-4.5 -4.5 9 9">
+      <circle r="3.8" fill="#cbb48c" fill-opacity=".62" stroke="#3a2a17" stroke-width=".6" stroke-opacity=".6"/>
+    </symbol>
+
+    <!-- OPTION D: compact geometric -->
+    <symbol id="D-snag" viewBox="-9 -9 18 18">
+      <path d="M0-3.2V-8.2M2.8-1.6 7.1-4.1M2.8 1.6 7.1 4.1M0 3.2V8.2M-2.8 1.6-7.1 4.1M-2.8-1.6-7.1-4.1" stroke="#c4c9c6" stroke-width=".9" stroke-linecap="round"/>
+      <circle r="3" fill="#8e9592" stroke="#1c2224" stroke-width=".8"/>
+    </symbol>
+    <symbol id="D-log" viewBox="-12.5 -2 25 4">
+      <path d="M-11-1.6H10.6A1.6 1.6 0 0 1 10.6 1.6H-11A1.6 1.6 0 0 1-11-1.6Z" fill="#8f8170" stroke="#1c2224" stroke-width=".6"/>
+      <circle cx="10.6" r="1.1" fill="#c4c9c6"/>
+    </symbol>
+    <symbol id="D-stump" viewBox="-5 -5 10 10">
+      <circle r="4.5" fill="#cbb48c" stroke="#3a2a17" stroke-width=".8"/>
+      <circle r="3" fill="none" stroke="#3a2a17" stroke-width=".45" opacity=".65"/><circle r="1.5" fill="none" stroke="#3a2a17" stroke-width=".45" opacity=".65"/>
+      <path d="M-3.9-2.25A4.5 4.5 0 0 1 2.25-3.9L1.85-3.2A3.7 3.7 0 0 0-3.2-1.85Z" fill="#f0dfb8"/>
+    </symbol>
+
+    <!-- OPTION E: hybrid bark & lichen; log drawn at true stem width (~36 cm DBH = 3.6 px @ 1 px = 0.1 m) -->
+    <symbol id="E-snag" viewBox="-10 -10 20 20">
+      <path d="M0 0-1.5-8.2M0 0 7.2-4.6M0 0 6.2 5.8M0 0-6.8 4.2" stroke="#06111d" stroke-width="2.6" stroke-linecap="round" opacity=".45"/>
+      <path d="M0 0-1.5-8.2M-1-5 1.6-7.6M0 0 7.2-4.6M0 0 6.2 5.8M0 0-6.8 4.2M-4.2 2.6-5.6 6.2" fill="none" stroke="#a69c8b" stroke-width="1.4" stroke-linecap="round"/>
+      <circle r="3.1" fill="#6b5e4e" stroke="#2a221a" stroke-width=".6"/>
+      <path d="M-1.9-1.1A2 2 0 0 1 .8-1.9M-1.4 1.4A2 2 0 0 0 1.1 1.7" stroke="#3b3127" stroke-width=".55" fill="none"/>
+      <circle cx="5.3" cy="-3.4" r="1.1" fill="#b6c98a"/><circle cx="1" cy=".9" r=".7" fill="#b6c98a" opacity=".9"/>
+    </symbol>
+    <symbol id="E-log" viewBox="-17 -2.5 34 5">
+      <path d="M-15.5-1.8Q-8-2.1 0-1.7T15-1.6Q16 0 15 1.6Q7 2 0 1.8T-15.5 1.7Q-16.4 0-15.5-1.8Z" fill="#6c5843" stroke="#1d1712" stroke-width=".55"/>
+      <path d="M-11-.6H-7M-2 .5H3M7-.7H11" stroke="#47392b" stroke-width=".6" stroke-linecap="round"/>
+      <ellipse cx="4" cy="-.3" rx="1.5" ry=".8" fill="#9db37a"/><circle cx="-8" cy=".6" r=".6" fill="#c4c9c6" opacity=".75"/>
+    </symbol>
+    <symbol id="E-stump" viewBox="-4 -4 8 8">
+      <circle r="3.4" fill="#a8916c" stroke="#3a2a17" stroke-width=".6"/><path d="M1.2-3.1A3.4 3.4 0 0 1 3.2-1L1.8-.6Z" fill="#3a2a17" opacity=".55"/><circle cx="-1.4" cy="1.2" r=".75" fill="#b6c98a"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 28 34" aria-hidden="true"><path d="M14 1 22 12H18L25 21H19L27 30H16V34H12V30H1L9 21H3L10 12H6Z"/></svg>
+      <div><p class="eyebrow">CCF 2D Simulator · design mockup</p><h1>UI redesign — owner sign-off</h1></div>
+    </div>
+    <div class="tablist" role="tablist" aria-label="Mockup sections">
+      <button type="button" class="tab" role="tab" id="tab-plan" aria-controls="panel-plan" aria-selected="true" tabindex="0">Work Plan</button>
+      <button type="button" class="tab" role="tab" id="tab-history" aria-controls="panel-history" aria-selected="false" tabindex="-1">History</button>
+      <button type="button" class="tab" role="tab" id="tab-icons" aria-controls="panel-icons" aria-selected="false" tabindex="-1">Deadwood Icons</button>
+    </div>
+    <span class="mock-flag">Static mockup · nothing is saved</span>
+  </header>
+
+  <main>
+    <!-- ================= TAB 1: WORK PLAN ================= -->
+    <section id="panel-plan" class="panel panel-plan" role="tabpanel" aria-labelledby="tab-plan">
+      <div class="map-backdrop" aria-hidden="true"><svg id="plan-map" class="plan-map" viewBox="-800 -450 1600 900" preserveAspectRatio="xMidYMid slice"></svg></div>
+      <div class="scrim" aria-hidden="true"></div>
+      <div class="reopen" id="reopen" hidden>
+        <p>The map stays read-only in this mockup.</p>
+        <button type="button" class="primary" id="reopen-btn">Reopen Work Plan</button>
+      </div>
+
+      <div class="overlay" id="wp-overlay" role="region" aria-labelledby="wp-title">
+        <header class="ov-head">
+          <div>
+            <p class="eyebrow">Shared Work Plan · all racks</p>
+            <div class="title-row"><h2 id="wp-title">Work Plan</h2><span id="wp-chip" class="state-chip draft">Draft</span></div>
+          </div>
+          <p class="ov-note"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M8 4.5V8l2.5 1.5"/></svg>Advancing a year is a separate action.</p>
+          <button type="button" class="icon-btn" id="wp-close" aria-label="Close Work Plan"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg></button>
+        </header>
+
+        <div class="quote">
+          <p class="eyebrow quote-label">Work Plan Quote</p>
+          <div class="summary">
+            <div class="cell"><span class="c-label">Trees marked</span><strong class="c-val" id="s-trees">14</strong><span class="c-sub" id="s-trees-sub">2 racks</span></div>
+            <div class="cell"><span class="c-label">Estimated timber</span><strong class="c-val"><span id="s-vol">31.1</span> <small>m³</small></strong><span class="c-sub">standing volume</span></div>
+            <div class="cell cost"><span class="c-label">Contractor cost</span><strong class="c-val"><span id="s-cost">€2,500</span> <s class="calc" title="Calculated contractor cost before the minimum fee"><span id="s-calc">€1,880</span> calc.</s></strong>
+              <span class="floor-badge" id="s-floor"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1 11 10H1Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6 4.6v2.4M6 8.4v.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>minimum fee applied</span></div>
+            <div class="cell"><span class="c-label">Timber income</span><strong class="c-val" id="s-income">€2,900</strong><span class="c-sub" id="s-income-sub">9 trees · Sell &amp; Extract</span></div>
+            <div class="cell net"><span class="c-label">Net cash impact</span><strong class="c-val pos" id="s-net">+€400</strong><span class="c-sub">income − contractor cost</span></div>
+            <div class="cell"><span class="c-label">Projected basal area</span><strong class="c-val">31.4 <span class="ba-arrow">→</span> <span id="s-ba">25.9</span> <small>m²/ha</small></strong><span class="c-sub" id="s-ba-sub">−5.5 m²/ha after this plan</span></div>
+          </div>
+        </div>
+
+        <div class="plan-body" id="plan-body">
+          <div class="racks" id="racks">
+            <article class="rack" aria-labelledby="rack1-h">
+              <header class="rack-head"><h3 id="rack1-h">Rack 1</h3><span class="rack-sub" id="r1-sub">· 8 trees · 17.4 m³</span><span class="rack-mix" id="r1-mix" aria-hidden="true"></span></header>
+              <ul class="rows" id="rows-1"></ul>
+            </article>
+            <article class="rack" aria-labelledby="rack2-h">
+              <header class="rack-head"><h3 id="rack2-h">Rack 2</h3><span class="rack-sub" id="r2-sub">· 6 trees · 13.7 m³</span><span class="rack-mix" id="r2-mix" aria-hidden="true"></span></header>
+              <ul class="rows" id="rows-2"></ul>
+            </article>
+          </div>
+        </div>
+
+        <footer class="commit" id="commit" data-state="draft">
+          <div class="cb-left">
+            <span class="cb-sum" id="cb-sum">14 trees · 31.1 m³ · net <span class="pos">+€400</span></span>
+            <span class="cb-floor" id="cb-floor"><b>€2,500 floor</b>€2,500 minimum contractor harvest floor applied</span>
+            <span class="cb-mock">Mockup only — no engine order, no save, no ecology change.</span>
+          </div>
+          <ol class="stepper" aria-label="Commitment steps">
+            <li class="step todo" id="st-1"><span class="n">1</span>Approve</li>
+            <li class="step-arrow" aria-hidden="true"><svg viewBox="0 0 18 12"><path d="M1 6h15M11 1.5 16 6l-5 4.5"/></svg></li>
+            <li class="step locked" id="st-2"><svg viewBox="0 0 14 14" aria-hidden="true"><rect x="2.5" y="6" width="9" height="6.5" rx="1.2"/><path d="M4.5 6V4.4a2.5 2.5 0 0 1 5 0V6"/></svg>Execute</li>
+          </ol>
+          <div class="cb-actions">
+            <button type="button" id="btn-cancel" hidden>Cancel approved plan</button>
+            <button type="button" id="btn-approve" class="primary">Approve Work Plan</button>
+            <button type="button" id="btn-execute" class="execute" disabled title="Approve the Work Plan first">Execute Work Plan</button>
+            <button type="button" id="btn-reset" hidden>Reset mockup</button>
+          </div>
+          <p class="cb-toast" id="cb-toast" role="status" aria-live="polite" hidden></p>
+        </footer>
+      </div>
+    </section>
+
+    <!-- ================= TAB 2: HISTORY ================= -->
+    <section id="panel-history" class="panel panel-history" role="tabpanel" aria-labelledby="tab-history" hidden>
+      <div class="wrap">
+        <div class="h-head">
+          <div><p class="eyebrow">Scenario history · Year 0 → 16</p><h2 id="h-title">Whole scenario</h2></div>
+          <div class="seg" role="group" aria-label="History view">
+            <button type="button" id="hv-overview" aria-pressed="true">Whole scenario</button>
+            <button type="button" id="hv-tvn" aria-pressed="false">Then vs. Now</button>
+          </div>
+          <div class="h-actions"><button type="button" class="small" id="h-latest">Open latest work year · Year 14</button></div>
+        </div>
+
+        <div class="yearstrip" id="yearstrip" role="group" aria-label="Open a single year">
+          <span class="ys-label">Open a year</span>
+          <span class="ys-key"><span><i class="key-thin"></i>thinning year</span><span>or click any chart column</span></span>
+        </div>
+
+        <div id="hv-deck">
+          <div class="deck">
+            <article class="chart-card">
+              <div class="chart-head"><h3>Basal area</h3><span class="unit">m²/ha</span><span class="now-val">27.9 <small>m²/ha · Year 16</small></span></div>
+              <svg class="chart" id="ch-ba" viewBox="0 0 560 190" role="img" aria-label="Basal area by year: saw-tooth drops at thinning years 4, 9 and 14, from 34.2 to 27.9 square metres per hectare."></svg>
+            </article>
+            <article class="chart-card">
+              <div class="chart-head"><h3>Average DBH</h3><span class="unit">cm</span><span class="now-val">34.1 <small>cm · Year 16</small></span></div>
+              <svg class="chart" id="ch-dbh" viewBox="0 0 560 190" role="img" aria-label="Average DBH rising from 24.1 to 34.1 centimetres over 16 years."></svg>
+            </article>
+            <article class="chart-card">
+              <div class="chart-head"><h3>Living stems &amp; natural seedlings</h3><span class="unit">count</span>
+                <span class="legend"><span><svg viewBox="0 0 22 10" aria-hidden="true"><line x1="0" y1="5" x2="22" y2="5" stroke="#b6c6d8" stroke-width="2"/><circle cx="11" cy="5" r="2.6" fill="#b6c6d8"/></svg>Living stems</span><span><svg viewBox="0 0 22 10" aria-hidden="true"><line x1="0" y1="5" x2="22" y2="5" stroke="#79c08f" stroke-width="2" stroke-dasharray="5 3"/><rect x="8.5" y="2.5" width="5" height="5" fill="#152438" stroke="#79c08f" stroke-width="1.4"/></svg>Seedlings</span></span>
+                <span class="now-val">424 <small>stems ·</small> 1,470 <small>seedlings</small></span></div>
+              <svg class="chart" id="ch-stems" viewBox="0 0 560 190" role="img" aria-label="Living stems fall from 612 to 424 while natural seedlings rise from 0 to 1,470."></svg>
+            </article>
+            <article class="chart-card">
+              <div class="chart-head"><h3>Cumulative timber &amp; deadwood</h3><span class="unit">m³</span>
+                <span class="legend"><span><svg viewBox="0 0 22 10" aria-hidden="true"><rect x="6" y="0" width="10" height="10" fill="#cbb48c"/></svg>Timber</span><span><svg viewBox="0 0 22 10" aria-hidden="true"><rect x="6.4" y=".4" width="9.2" height="9.2" fill="url(#hatch)" stroke="#c4c9c6" stroke-width=".8"/></svg>Deadwood</span></span>
+                <span class="now-val">151.8 <small>timber ·</small> 32.0 <small>deadwood</small></span></div>
+              <svg class="chart" id="ch-wood" viewBox="0 0 560 190" role="img" aria-label="Cumulative timber steps up at years 4, 9 and 14 to 151.8 cubic metres; deadwood grows steadily to 32.0."></svg>
+            </article>
+          </div>
+        </div>
+
+        <div id="hv-year" hidden>
+          <div class="yv-head">
+            <button type="button" id="yv-back">← Back to whole scenario</button>
+            <h3 class="yv-title" id="yv-title">Year 14</h3><span class="yv-kind thin" id="yv-kind">thinning</span>
+            <div class="yv-nav"><button type="button" class="small" id="yv-prev">← Year 13</button><button type="button" class="small" id="yv-next">Year 15 →</button></div>
+          </div>
+          <p class="yv-sentence" id="yv-sentence"></p>
+          <div class="yv-grid" id="yv-grid"></div>
+          <div class="yv-lower">
+            <article class="mini" id="yv-cash"></article>
+            <article class="mini" id="yv-pos"></article>
+          </div>
+        </div>
+
+        <div id="hv-tvn-view" hidden>
+          <div class="tvn">
+            <div class="tvn-tree">
+              <p class="eyebrow">Tutorial step 9 · Crop Tree Inspection</p>
+              <svg viewBox="-60 -60 120 120" role="img" aria-label="Crown of crop tree R1-52, beech, with a gold crop-tree ring">
+                <use href="#c-beech" x="-40" y="-40" width="80" height="80"/>
+                <circle r="46" fill="none" stroke="#06111d" stroke-width="5" opacity=".5"/>
+                <circle r="46" fill="none" stroke="#f5d57a" stroke-width="2.2" opacity=".9"/>
+                <circle r="50.5" fill="none" stroke="#d4aa48" stroke-width="1.4" opacity=".8"/>
+                <circle cy="48" r="8.5" fill="#0b1620" stroke="#f5d57a" stroke-width="1.8"/>
+                <text y="48.5" fill="#ffffff" font-size="10" font-weight="800" text-anchor="middle" dominant-baseline="central">C</text>
+              </svg>
+              <strong class="mono">R1-52</strong>
+              <span>Beech</span>
+              <span class="crop-chip">Crop tree</span>
+            </div>
+
+            <div class="tvn-tile">
+              <p class="eyebrow">DBH</p>
+              <p class="tvn-big">38.0 <span class="arr">→</span> 41.6 cm</p>
+              <span class="tvn-delta good"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 10V2M2.5 5.5 6 2l3.5 3.5"/></svg>+3.6 cm</span>
+              <svg class="tv" viewBox="0 0 300 74" aria-hidden="true">
+                <text x="0" y="22" fill="#b6c6d8">Then</text><text x="0" y="56" fill="#b6c6d8">Now</text>
+                <rect x="44" y="10" width="167.2" height="17" rx="3" fill="#8fa4ba" opacity=".45"/>
+                <rect x="44" y="44" width="167.2" height="17" rx="3" fill="#88c5e8" opacity=".85"/>
+                <rect x="211.2" y="44" width="15.8" height="17" rx="2" fill="#8fcf9e"/>
+                <line x1="211.2" x2="211.2" y1="6" y2="66" stroke="#8fa4ba" stroke-dasharray="2 2"/>
+                <text x="218" y="23" fill="#e2ecf7">38.0</text><text x="233" y="57" fill="#e2ecf7" font-weight="700">41.6</text>
+              </svg>
+            </div>
+
+            <div class="tvn-tile">
+              <p class="eyebrow">Competition index</p>
+              <p class="tvn-big">3.1 <span class="arr">→</span> 1.4</p>
+              <span class="tvn-delta good"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2v8M2.5 6.5 6 10l3.5-3.5"/></svg>−1.7 · less competition</span>
+              <svg class="tv" viewBox="0 0 300 74" aria-hidden="true">
+                <text x="0" y="22" fill="#b6c6d8">Then</text><text x="0" y="56" fill="#b6c6d8">Now</text>
+                <rect x="44" y="10" width="170.5" height="17" rx="3" fill="#c98a7c" opacity=".55"/>
+                <rect x="44" y="44" width="170.5" height="17" rx="3" fill="none" stroke="#8fa4ba" stroke-dasharray="3 3"/>
+                <rect x="44" y="44" width="77" height="17" rx="3" fill="#8fcf9e" opacity=".85"/>
+                <path d="M128 52.5h70M134 48l-6 4.5 6 4.5" fill="none" stroke="#8fcf9e" stroke-width="1.5"/>
+                <text x="221" y="23" fill="#e2ecf7">3.1</text><text x="221" y="57" fill="#e2ecf7" font-weight="700">1.4</text>
+              </svg>
+            </div>
+
+            <div class="tvn-tile">
+              <p class="eyebrow">Stand basal area</p>
+              <p class="tvn-big">31.4 <span class="arr">→</span> 30.2 m²/ha</p>
+              <span class="tvn-delta flat"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8M6.5 2.5 10 6l-3.5 3.5"/></svg>−1.2 · thinned, regrowing</span>
+              <svg class="tv" viewBox="0 0 300 74" aria-hidden="true">
+                <rect x="20" y="8" width="270" height="52" fill="rgba(136,197,232,.06)"/>
+                <line x1="150" x2="150" y1="6" y2="62" stroke="#c99673" stroke-dasharray="3 3"/>
+                <text x="156" y="68" fill="#c99673" font-size="10">thinning</text>
+                <path d="M30 24.8C70 22 95 19 110 19L150 50.5C190 44 230 36 270 32.5" fill="none" stroke="#88c5e8" stroke-width="2.2"/>
+                <circle cx="30" cy="24.8" r="4" fill="#8fa4ba" stroke="#152438" stroke-width="1.5"/>
+                <circle cx="270" cy="32.5" r="4.5" fill="#88c5e8" stroke="#152438" stroke-width="1.5"/>
+                <text x="30" y="14" fill="#b6c6d8" text-anchor="middle">31.4</text><text x="270" y="22" fill="#e2ecf7" text-anchor="middle" font-weight="700">30.2</text>
+                <text x="30" y="72" fill="#8fa4ba" text-anchor="middle" font-size="10">Then</text><text x="270" y="72" fill="#8fa4ba" text-anchor="middle" font-size="10">Now</text>
+              </svg>
+            </div>
+
+            <p class="tvn-teach"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M8 7.2V11.5M8 4.6v.1"/></svg>Thinning its neighbours gave R1-52 more light: the stem thickened while competition fell.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 3: DEADWOOD ICONS ================= -->
+    <section id="panel-icons" class="panel panel-icons" role="tabpanel" aria-labelledby="tab-icons" hidden>
+      <div class="wrap">
+        <div class="i-head">
+          <div><p class="eyebrow">Map icon gallery · standing dead &amp; fallen / felled</p><h2>Deadwood icons — five quieter options</h2></div>
+          <div class="i-tools">
+            <span class="tool-label" id="zoom-label">Sample zoom</span>
+            <div class="seg" role="group" aria-labelledby="zoom-label" id="zoom-seg">
+              <button type="button" data-zoom="0.6" aria-pressed="false">60%</button>
+              <button type="button" data-zoom="1" aria-pressed="true">100%</button>
+              <button type="button" data-zoom="1.5" aria-pressed="false">150%</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="strip-card">
+          <div class="strip-top">
+            <span class="tool-label" id="show-label">Show on sample canopy</span>
+            <div class="seg" role="group" aria-labelledby="show-label" id="show-seg">
+              <button type="button" data-opt="today" aria-pressed="false">Today</button>
+              <button type="button" data-opt="A" aria-pressed="true">A</button>
+              <button type="button" data-opt="B" aria-pressed="false">B</button>
+              <button type="button" data-opt="C" aria-pressed="false">C</button>
+              <button type="button" data-opt="D" aria-pressed="false">D</button>
+              <button type="button" data-opt="E" aria-pressed="false">E</button>
+            </div>
+            <div class="sem" id="sem"></div>
+          </div>
+          <div class="frame big" id="strip-frame">
+            <svg id="strip-svg" role="img" aria-label="Sample woodland canopy with crop-tree rings and the selected deadwood icons"></svg>
+            <span class="scalebar"><span class="bar" data-bar></span><span data-scale-text>5 m · 1 px ≈ 0.1 m at 100%</span></span>
+            <span class="zoom-tag" data-zoom-tag>100%</span>
+          </div>
+        </div>
+
+        <div class="opts" id="opts"></div>
+        <p class="i-foot">Every panel uses the same canopy excerpt at the same scale. Gold double rings are Crop Trees: deadwood should never out-shout them. Footprints are the drawn mark at 100% (1 px ≈ 0.1 m).</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="exec-dialog" aria-labelledby="dlg-title">
+  <div class="dlg-body">
+    <p class="eyebrow">Step 2 of 2</p>
+    <h2 id="dlg-title">Execute Work Plan?</h2>
+    <p id="dlg-sum" class="num">14 trees · 31.1 m³ · net +€400</p>
+    <div class="dlg-mix" id="dlg-mix"></div>
+    <p class="dlg-note">In the real simulator the contractor fells the marked trees now. This mockup changes nothing: no engine order, no save, no ecology change.</p>
+  </div>
+  <div class="dlg-actions">
+    <button type="button" id="dlg-back" autofocus>Go back</button>
+    <button type="button" id="dlg-confirm" class="execute">Execute Work Plan (mock)</button>
+  </div>
+</dialog>
+
+<script>
+(function () {
+  'use strict';
+
+  var qs = function (s, r) { return (r || document).querySelector(s); };
+  var qsa = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var f1 = function (v) { return (Math.round(v * 10) / 10).toFixed(1); };
+  var MINUS = '−';
+  var eur = function (n) { return '€' + Math.round(Math.abs(n)).toLocaleString('en-GB'); };
+  var signedEur = function (n) { return (n >= 0 ? '+' : MINUS) + eur(n); };
+  var sum = function (a) { return a.reduce(function (s, v) { return s + v; }, 0); };
+
+  /* ------------------------------------------------------------------ tabs */
+  var tabs = qsa('[role="tab"]');
+  function selectTab(tab, focus) {
+    tabs.forEach(function (t) {
+      var on = t === tab;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.tabIndex = on ? 0 : -1;
+      qs('#' + t.getAttribute('aria-controls')).hidden = !on;
+    });
+    if (focus) tab.focus();
+    if (tab.id === 'tab-icons') layoutAllSamples();
+  }
+  tabs.forEach(function (t, i) {
+    t.addEventListener('click', function () { selectTab(t, false); });
+    t.addEventListener('keydown', function (e) {
+      var j = null;
+      if (e.key === 'ArrowRight') j = (i + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') j = (i - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') j = 0;
+      else if (e.key === 'End') j = tabs.length - 1;
+      if (j !== null) { e.preventDefault(); selectTab(tabs[j], true); }
+    });
+  });
+
+  /* ------------------------------------------------------- shared canopy art */
+  function rng(seed) {
+    return function () {
+      seed = (seed + 0x6D2B79F5) | 0;
+      var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function pickSpecies(v) { return v < 0.5 ? 'sitka' : v < 0.7 ? 'oak' : v < 0.9 ? 'beech' : 'pine'; }
+  // Rejection-sampled crowns: deterministic (seeded), slight overlap, kept clear of deadwood "gaps".
+  function canopy(o) {
+    var R = rng(o.seed), out = (o.fixed || []).slice(), keep = o.keep || [];
+    for (var t = 0; t < o.tries; t++) {
+      var r = o.rmin + R() * (o.rmax - o.rmin);
+      var x = o.x0 + R() * (o.x1 - o.x0), y = o.y0 + R() * (o.y1 - o.y0);
+      var sp = pickSpecies(R()), rot = Math.floor(R() * 360), ok = true, k;
+      for (k = 0; k < keep.length && ok; k++) if (Math.hypot(x - keep[k].x, y - keep[k].y) < r + keep[k].r) ok = false;
+      for (k = 0; k < out.length && ok; k++) if (Math.hypot(x - out[k].x, y - out[k].y) < (r + out[k].r) * o.overlap) ok = false;
+      if (ok) out.push({ x: x, y: y, r: r, sp: sp, rot: rot });
+    }
+    return out;
+  }
+  var n1 = function (v) { return Math.round(v * 10) / 10; };
+  function crownsSvg(list) {
+    var sh = '', cr = '';
+    list.forEach(function (c) {
+      sh += '<circle cx="' + n1(c.x + 3) + '" cy="' + n1(c.y + 4) + '" r="' + n1(c.r * 0.96) + '"/>';
+      cr += '<use href="#c-' + c.sp + '" x="' + n1(c.x - c.r) + '" y="' + n1(c.y - c.r) + '" width="' + n1(2 * c.r) + '" height="' + n1(2 * c.r) +
+        '" transform="rotate(' + (c.rot || 0) + ' ' + n1(c.x) + ' ' + n1(c.y) + ')"/>';
+    });
+    return '<g fill="#040a12" opacity=".5">' + sh + '</g><g>' + cr + '</g>';
+  }
+  function cropRing(c) {
+    return '<g><circle cx="' + n1(c.x) + '" cy="' + n1(c.y) + '" r="' + n1(c.r + 4) + '" fill="none" stroke="#06111d" stroke-width="3" opacity=".35"/>' +
+      '<circle cx="' + n1(c.x) + '" cy="' + n1(c.y) + '" r="' + n1(c.r + 4) + '" fill="none" stroke="#f5d57a" stroke-width="1.4" opacity=".5"/>' +
+      '<circle cx="' + n1(c.x) + '" cy="' + n1(c.y) + '" r="' + n1(c.r + 7) + '" fill="none" stroke="#f5d57a" stroke-width=".9" opacity=".38"/></g>';
+  }
+
+  /* --------------------------------------------------- TAB 1: Work Plan */
+  var TREES = [
+    ['R1-07', 1, 'Sitka spruce', 46, 3.1, 'sell'], ['R1-14', 1, 'Sitka spruce', 41, 2.4, 'sell'],
+    ['R1-19', 1, 'Sitka spruce', 52, 4.0, 'sell'], ['R1-23', 1, 'Sessile oak', 34, 1.4, 'keep'],
+    ['R1-31', 1, 'Sitka spruce', 31, 1.2, 'sell'], ['R1-44', 1, 'Sitka spruce', 24, 0.6, 'dead'],
+    ['R1-52', 1, 'Beech', 38, 1.9, 'keep'], ['R1-60', 1, 'Sitka spruce', 44, 2.8, 'sell'],
+    ['R2-05', 2, 'Sitka spruce', 48, 3.3, 'sell'], ['R2-11', 2, 'Sitka spruce', 27, 0.9, 'dead'],
+    ['R2-18', 2, 'Sessile oak', 41, 2.2, 'keep'], ['R2-27', 2, 'Sitka spruce', 55, 4.6, 'sell'],
+    ['R2-33', 2, 'Sitka spruce', 29, 1.0, 'sell'], ['R2-41', 2, 'Beech', 36, 1.7, 'sell']
+  ].map(function (a) { return { id: a[0], rack: a[1], sp: a[2], dbh: a[3], vol: a[4], act: a[5], removed: false }; });
+  var INITIAL = TREES.map(function (t) { return t.act; });
+  var ACT_LABEL = { sell: 'Sell &amp; Extract', keep: 'Keep for Own Use', dead: 'Leave as Deadwood' };
+  // Mock quote rates, back-solved so the brief's numbers are exact for the initial plan.
+  var CONTRACT_RATE = 1880 / 31.1, PRICE = 2900 / 24.1, FLOOR = 2500, BA_BEFORE = 31.4, BA_PER_DBH2 = 5.5 / 22450;
+  var CHECK = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.3 5 8.7 9.7 3.5"/></svg>';
+  var XICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+  var plan = { state: 'draft', toastTimer: 0 };
+
+  function rowHtml(t) {
+    return '<li class="row" data-id="' + t.id + '">' +
+      '<div class="tree"><span class="tid mono">' + t.id + '</span><span class="tsp">' + t.sp + '</span></div>' +
+      '<div class="vol"><b>' + f1(t.vol) + ' <small>m³</small></b><span class="dbh" title="Diameter at breast height">Ø ' + t.dbh + ' cm</span></div>' +
+      '<div class="acts" role="group" aria-label="Action for ' + t.id + '">' +
+      ['sell', 'keep', 'dead'].map(function (a) {
+        return '<button type="button" class="pill p-' + a + '" data-act="' + a + '" aria-pressed="' + (t.act === a) + '">' + CHECK + '<span>' + ACT_LABEL[a] + '</span></button>';
+      }).join('') + '</div>' +
+      '<span class="removed-note">Removed from plan</span>' +
+      '<button type="button" class="rm" aria-label="Remove ' + t.id + ' from the Work Plan" title="Remove from plan">' + XICON + '</button></li>';
+  }
+  function renderRows() {
+    [1, 2].forEach(function (rack) {
+      qs('#rows-' + rack).innerHTML = TREES.filter(function (t) { return t.rack === rack; }).map(rowHtml).join('');
+    });
+  }
+  function totals() {
+    var live = TREES.filter(function (t) { return !t.removed; });
+    var vol = sum(live.map(function (t) { return t.vol; }));
+    var sellLive = live.filter(function (t) { return t.act === 'sell'; });
+    var sellVol = sum(sellLive.map(function (t) { return t.vol; }));
+    var calc = Math.round(vol * CONTRACT_RATE / 10) * 10;
+    var cost = live.length ? Math.max(calc, FLOOR) : 0;
+    var income = Math.round(sellVol * PRICE / 10) * 10;
+    var baRemoved = sum(live.map(function (t) { return t.dbh * t.dbh; })) * BA_PER_DBH2;
+    return {
+      n: live.length, vol: vol, calc: calc, cost: cost, income: income, net: income - cost, floor: live.length > 0 && calc < FLOOR,
+      ba: BA_BEFORE - baRemoved, baRemoved: baRemoved, sellN: sellLive.length,
+      keepN: live.filter(function (t) { return t.act === 'keep'; }).length, deadN: live.filter(function (t) { return t.act === 'dead'; }).length
+    };
+  }
+  function rackMix(rack) {
+    var live = TREES.filter(function (t) { return t.rack === rack && !t.removed; });
+    return ['sell', 'keep', 'dead'].map(function (a) {
+      var c = live.filter(function (t) { return t.act === a; }).length;
+      return c ? '<span class="mix-seg ' + a + '" style="width:' + (c * 9) + 'px"></span>' : '';
+    }).join('');
+  }
+  function renderPlan() {
+    var T = totals(), executed = plan.state === 'executed';
+    qs('#s-trees').textContent = T.n;
+    qs('#s-trees-sub').textContent = T.sellN + ' sell · ' + T.keepN + ' keep · ' + T.deadN + ' deadwood';
+    qs('#s-vol').textContent = f1(T.vol);
+    qs('#s-cost').textContent = eur(T.cost);
+    qs('#s-calc').textContent = eur(T.calc);
+    qs('#s-floor').hidden = !T.floor;
+    qs('.c-val s.calc').hidden = !T.floor;
+    qs('#s-income').textContent = eur(T.income);
+    qs('#s-income-sub').innerHTML = T.sellN + ' trees · Sell &amp; Extract';
+    var net = qs('#s-net');
+    net.textContent = signedEur(T.net);
+    net.className = 'c-val ' + (T.net >= 0 ? 'pos' : 'neg');
+    qs('#s-ba').textContent = f1(T.ba);
+    qs('#s-ba-sub').textContent = MINUS + f1(T.baRemoved) + ' m²/ha after this plan';
+    [1, 2].forEach(function (rack) {
+      var live = TREES.filter(function (t) { return t.rack === rack && !t.removed; });
+      qs('#r' + rack + '-sub').textContent = '· ' + live.length + ' trees · ' + f1(sum(live.map(function (t) { return t.vol; }))) + ' m³';
+      qs('#r' + rack + '-mix').innerHTML = rackMix(rack);
+    });
+    TREES.forEach(function (t) {
+      var row = qs('.row[data-id="' + t.id + '"]');
+      row.classList.toggle('removed', t.removed);
+      qsa('.pill', row).forEach(function (p) {
+        p.setAttribute('aria-pressed', p.getAttribute('data-act') === t.act ? 'true' : 'false');
+        p.disabled = executed;
+      });
+      var rm = qs('.rm', row);
+      rm.disabled = executed;
+      if (t.removed) { rm.textContent = 'Restore'; rm.setAttribute('aria-label', 'Restore ' + t.id + ' to the Work Plan'); rm.title = ''; }
+      else { rm.innerHTML = XICON; rm.setAttribute('aria-label', 'Remove ' + t.id + ' from the Work Plan'); rm.title = 'Remove from plan'; }
+    });
+    var netHtml = '<span class="' + (T.net >= 0 ? 'pos' : '') + '">' + signedEur(T.net) + '</span>';
+    var sumTxt = T.n + ' trees · ' + f1(T.vol) + ' m³ · net ' + netHtml;
+    qs('#cb-sum').innerHTML = executed ? 'Executed (mock receipt) · ' + sumTxt : sumTxt;
+    qs('#cb-floor').hidden = !T.floor;
+    renderCommit(T);
+  }
+  function renderCommit(T) {
+    var s = plan.state, st1 = qs('#st-1'), st2 = qs('#st-2'), chip = qs('#wp-chip');
+    var tick = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7.4 5.8 10 11 4.2"/></svg>';
+    var lock = '<svg viewBox="0 0 14 14" aria-hidden="true"><rect x="2.5" y="6" width="9" height="6.5" rx="1.2"/><path d="M4.5 6V4.4a2.5 2.5 0 0 1 5 0V6"/></svg>';
+    qs('#commit').setAttribute('data-state', s);
+    if (s === 'draft') {
+      st1.className = 'step todo'; st1.innerHTML = '<span class="n">1</span>Approve';
+      st2.className = 'step locked'; st2.innerHTML = lock + 'Execute';
+      chip.className = 'state-chip draft'; chip.textContent = 'Draft';
+    } else if (s === 'approved') {
+      st1.className = 'step done'; st1.innerHTML = tick + 'Approved';
+      st2.className = 'step ready'; st2.innerHTML = '<span class="n">2</span>Execute';
+      chip.className = 'state-chip approved'; chip.innerHTML = tick + 'Approved';
+    } else {
+      st1.className = 'step done'; st1.innerHTML = tick + 'Approved';
+      st2.className = 'step executed'; st2.innerHTML = tick + 'Executed';
+      chip.className = 'state-chip executed'; chip.innerHTML = tick + 'Executed';
+    }
+    var approve = qs('#btn-approve'), execute = qs('#btn-execute');
+    approve.hidden = s !== 'draft';
+    approve.disabled = T.n === 0;
+    execute.hidden = s === 'executed';
+    execute.disabled = s !== 'approved';            // Execute is unreachable until Approve has happened.
+    execute.title = s === 'approved' ? '' : 'Approve the Work Plan first';
+    qs('#btn-cancel').hidden = s !== 'approved';
+    qs('#btn-reset').hidden = s !== 'executed';
+  }
+  function toast(msg) {
+    var el = qs('#cb-toast');
+    el.textContent = msg; el.hidden = false;
+    clearTimeout(plan.toastTimer);
+    plan.toastTimer = setTimeout(function () { el.hidden = true; }, 3800);
+  }
+  function editPlan(fn) {
+    if (plan.state === 'executed') return;
+    fn();
+    if (plan.state === 'approved') { plan.state = 'draft'; toast('Plan changed — approval withdrawn. Approve again before executing.'); }
+    renderPlan();
+  }
+  qs('#racks').addEventListener('click', function (e) {
+    var btn = e.target.closest('button');
+    if (!btn) return;
+    var row = btn.closest('.row'), t = TREES.filter(function (x) { return x.id === row.getAttribute('data-id'); })[0];
+    if (btn.classList.contains('pill')) {
+      var act = btn.getAttribute('data-act');
+      if (act !== t.act) editPlan(function () { t.act = act; });
+    } else if (btn.classList.contains('rm')) {
+      var restoring = t.removed;
+      editPlan(function () { t.removed = !t.removed; });
+      var again = qs('.row[data-id="' + t.id + '"] ' + (restoring ? '.pill[aria-pressed="true"]' : '.rm'));
+      if (again) again.focus();
+    }
+  });
+  qs('#btn-approve').addEventListener('click', function () { plan.state = 'approved'; renderPlan(); qs('#btn-execute').focus(); });
+  qs('#btn-cancel').addEventListener('click', function () { plan.state = 'draft'; renderPlan(); toast('Approval cancelled — the plan is a draft again.'); qs('#btn-approve').focus(); });
+  var dlg = qs('#exec-dialog');
+  qs('#btn-execute').addEventListener('click', function () {
+    if (plan.state !== 'approved') return;
+    var T = totals();
+    qs('#dlg-sum').innerHTML = T.n + ' trees · ' + f1(T.vol) + ' m³ · net ' + signedEur(T.net) + (T.floor ? ' · €2,500 floor applied' : '');
+    qs('#dlg-mix').innerHTML = '<div class="sell"><b>' + T.sellN + '</b>Sell &amp; Extract</div><div class="keep"><b>' + T.keepN + '</b>Keep for Own Use</div><div class="dead"><b>' + T.deadN + '</b>Leave as Deadwood</div>';
+    dlg.showModal();
+  });
+  qs('#dlg-back').addEventListener('click', function () { dlg.close(); });
+  qs('#dlg-confirm').addEventListener('click', function () {
+    dlg.close();
+    if (plan.state !== 'approved') return;
+    plan.state = 'executed'; renderPlan(); toast('Executed (mock) — nothing was sent to the engine.'); qs('#btn-reset').focus();
+  });
+  qs('#btn-reset').addEventListener('click', function () {
+    TREES.forEach(function (t, i) { t.act = INITIAL[i]; t.removed = false; });
+    plan.state = 'draft'; renderPlan(); qs('#btn-approve').focus();
+  });
+  qs('#wp-close').addEventListener('click', function () {
+    qs('#wp-overlay').hidden = true; qs('#reopen').hidden = false; qs('#panel-plan').classList.add('closed'); qs('#reopen-btn').focus();
+  });
+  qs('#reopen-btn').addEventListener('click', function () {
+    qs('#wp-overlay').hidden = false; qs('#reopen').hidden = true; qs('#panel-plan').classList.remove('closed'); qs('#wp-close').focus();
+  });
+
+  function drawPlanMap() {
+    var crowns = canopy({ seed: 11, x0: -830, x1: 830, y0: -480, y1: 480, rmin: 20, rmax: 38, tries: 4200, overlap: 0.8 });
+    var s = '<rect x="-900" y="-520" width="1800" height="1040" fill="#0f1c2b"/>' +
+      '<rect x="-760" y="-400" width="730" height="800" rx="8" fill="#14263a" stroke="#3d546d" stroke-width="2"/>' +
+      '<rect x="30" y="-400" width="730" height="800" rx="8" fill="#14263a" stroke="#3d546d" stroke-width="2"/>' +
+      crownsSvg(crowns);
+    // Dashed amber rings on 7 + 7 crowns: the queued (pending) marks the player is reviewing.
+    var marked = { 1: 0, 2: 0 };
+    crowns.forEach(function (c) {
+      var rack = c.x > -740 && c.x < -50 && Math.abs(c.y) < 380 ? 1 : c.x > 50 && c.x < 740 && Math.abs(c.y) < 380 ? 2 : 0;
+      if (rack && marked[rack] < 7 && c.r > 27 && (Math.abs(c.x * 7 + c.y * 3) % 5) < 1.4) {
+        marked[rack]++;
+        s += '<circle cx="' + n1(c.x) + '" cy="' + n1(c.y) + '" r="' + n1(c.r + 4) + '" fill="none" stroke="#edc774" stroke-width="3" stroke-dasharray="7 5"/>';
+      }
+    });
+    s += '<g fill="#b6c6d8" font-size="26" font-weight="700" opacity=".8"><text x="-740" y="-412">Rack 1</text><text x="50" y="-412">Rack 2</text></g>';
+    qs('#plan-map').innerHTML = s;
+  }
+
+  /* --------------------------------------------------- TAB 2: History */
+  var BA = [34.2, 33.9, 33.7, 33.5, 30.1, 30.6, 31.0, 31.4, 32.0, 27.3, 28.1, 28.9, 29.6, 30.2, 26.4, 27.0, 27.9];
+  var DBH = [24.1, 24.5, 24.9, 25.3, 25.8, 26.4, 27.0, 27.5, 28.1, 28.9, 29.7, 30.4, 31.1, 31.8, 32.6, 33.4, 34.1];
+  var STEMS = [612, 610, 608, 606, 561, 559, 556, 553, 549, 498, 495, 491, 487, 482, 431, 428, 424];
+  var SEED = [0, 0, 120, 240, 410, 520, 660, 760, 900, 1010, 1090, 1170, 1240, 1300, 1360, 1420, 1470];
+  var TIMBER = [0, 0, 0, 0, 42.6, 42.6, 42.6, 42.6, 42.6, 96.1, 96.1, 96.1, 96.1, 96.1, 151.8, 151.8, 151.8];
+  var DEAD = [0, 1.2, 2.4, 3.6, 3.6, 6.0, 8.4, 10.8, 13.2, 13.2, 16.2, 19.2, 22.2, 25.2, 25.2, 28.6, 32.0];
+  // Harvest per thinning = step in cumulative timber; cash at the same ~€114/m³ net across thinnings.
+  var THIN = { 4: { harv: 42.6, cash: 4870, ret: 2.4 }, 9: { harv: 53.5, cash: 6120, ret: 2.9 }, 14: { harv: 55.7, cash: 6370, ret: 3.1 } };
+  var CW = 560, CH = 190, CL = 40, CR = 12, CT = 18, CB = 24, SLOT = (CW - CL - CR) / 16;
+  var px = function (i) { return CL + i * SLOT; };
+  var mkY = function (min, max) { return function (v) { return CT + (1 - (v - min) / (max - min)) * (CH - CT - CB); }; };
+  var history = { view: 'overview', year: null };
+
+  function frame(y, ticks, fmt) {
+    var s = '';
+    ticks.forEach(function (t) {
+      var yy = n1(y(t));
+      s += '<line class="grid" x1="' + CL + '" x2="' + (CW - CR) + '" y1="' + yy + '" y2="' + yy + '"/>' +
+        '<text class="tick" x="' + (CL - 6) + '" y="' + yy + '" text-anchor="end" dominant-baseline="middle">' + (fmt ? fmt(t) : t) + '</text>';
+    });
+    for (var i = 0; i <= 16; i++) s += '<text class="tick' + (THIN[i] ? ' thin-t' : '') + '" x="' + n1(px(i)) + '" y="' + (CH - 8) + '" text-anchor="middle">' + i + '</text>';
+    s += '<line class="axis" x1="' + CL + '" x2="' + (CW - CR) + '" y1="' + (CH - CB) + '" y2="' + (CH - CB) + '"/>';
+    [4, 9, 14].forEach(function (i) {
+      var x = n1(px(i));
+      s += '<line class="thin-line" x1="' + x + '" x2="' + x + '" y1="' + (CT - 4) + '" y2="' + (CH - CB) + '"/>' +
+        '<text class="thin-lab" x="' + x + '" y="' + (CT - 7) + '" text-anchor="middle">Y' + i + '</text>';
+    });
+    return s;
+  }
+  function hits() {
+    var s = '';
+    for (var i = 0; i <= 16; i++) s += '<rect class="hit" data-year="' + i + '" x="' + n1(px(i) - SLOT / 2) + '" y="' + CT + '" width="' + n1(SLOT) + '" height="' + (CH - CT - CB) + '"><title>Open Year ' + i + '</title></rect>';
+    return s;
+  }
+  function linePath(vals, y) { return vals.map(function (v, i) { return (i ? 'L' : 'M') + n1(px(i)) + ' ' + n1(y(v)); }).join(''); }
+
+  function chartBA() {
+    var y = mkY(18, 36), d = linePath(BA, y);
+    var s = '<rect class="band" x="' + CL + '" y="' + n1(y(35)) + '" width="' + (CW - CL - CR) + '" height="' + n1(y(20) - y(35)) + '"/>' +
+      '<line class="band-edge" x1="' + CL + '" x2="' + (CW - CR) + '" y1="' + n1(y(35)) + '" y2="' + n1(y(35)) + '"/>' +
+      '<line class="band-edge" x1="' + CL + '" x2="' + (CW - CR) + '" y1="' + n1(y(20)) + '" y2="' + n1(y(20)) + '"/>' +
+      frame(y, [20, 25, 30, 35]) +
+      '<text class="band-lab" x="' + (CW - CR - 6) + '" y="' + n1(y(35) + 12) + '" text-anchor="end">working range 20–35 m²/ha</text>' +
+      '<path class="ba-area" d="' + d + 'L' + n1(px(16)) + ' ' + (CH - CB) + 'L' + n1(px(0)) + ' ' + (CH - CB) + 'Z"/>' +
+      '<path class="ba-line" d="' + d + '"/>';
+    [4, 9, 14].forEach(function (i) { s += '<path class="drop" d="M' + n1(px(i - 1)) + ' ' + n1(y(BA[i - 1])) + 'L' + n1(px(i)) + ' ' + n1(y(BA[i])) + '"/>'; });
+    BA.forEach(function (v, i) { s += '<circle class="' + (THIN[i] ? 'pt-thin' : 'pt') + '" cx="' + n1(px(i)) + '" cy="' + n1(y(v)) + '" r="' + (THIN[i] ? 3.6 : 2.4) + '"/>'; });
+    return s + hits();
+  }
+  function chartDBH() {
+    var y = mkY(20, 36), s = frame(y, [20, 24, 28, 32, 36]) + '<path class="dbh-line" d="' + linePath(DBH, y) + '"/>';
+    DBH.forEach(function (v, i) { s += '<circle class="dbh-pt" cx="' + n1(px(i)) + '" cy="' + n1(y(v)) + '" r="2.4"/>'; });
+    s += '<path d="M' + n1(px(16) + 0) + ' ' + n1(y(24.1)) + 'v' + n1(y(34.1) - y(24.1)) + '" stroke="#8fa4ba" stroke-width="1" stroke-dasharray="2 2" opacity=".6"/>' +
+      '<text class="note" x="' + n1(px(16) - 8) + '" y="' + n1(y(22.4)) + '" text-anchor="end">+10.0 cm over 16 years</text>';
+    return s + hits();
+  }
+  function chartStems() {
+    var y = mkY(0, 1600), s = frame(y, [0, 400, 800, 1200, 1600], function (t) { return t ? (t / 1000).toFixed(1).replace('.0', '') + 'k' : '0'; });
+    s += '<path class="stem-line" d="' + linePath(STEMS, y) + '"/><path class="seed-line" d="' + linePath(SEED, y) + '"/>';
+    STEMS.forEach(function (v, i) { s += '<circle class="stem-pt" cx="' + n1(px(i)) + '" cy="' + n1(y(v)) + '" r="2.4"/>'; });
+    SEED.forEach(function (v, i) { s += '<rect class="seed-pt" x="' + n1(px(i) - 2.4) + '" y="' + n1(y(v) - 2.4) + '" width="4.8" height="4.8"/>'; });
+    return s + hits();
+  }
+  function chartWood() {
+    var y = mkY(0, 160), base = CH - CB, s = frame(y, [0, 40, 80, 120, 160]);
+    for (var i = 0; i <= 16; i++) {
+      var x = px(i);
+      if (TIMBER[i] > 0) s += '<rect class="bar-t" x="' + n1(x - 10) + '" y="' + n1(y(TIMBER[i])) + '" width="9.5" height="' + n1(base - y(TIMBER[i])) + '" rx="1"/>';
+      if (DEAD[i] > 0) s += '<rect class="bar-d" x="' + n1(x + 0.5) + '" y="' + n1(y(DEAD[i])) + '" width="9" height="' + n1(base - y(DEAD[i])) + '"/>';
+    }
+    return s + hits();
+  }
+
+  function buildYearStrip() {
+    var strip = qs('#yearstrip'), key = qs('.ys-key', strip), html = '';
+    for (var i = 0; i <= 16; i++) {
+      html += '<button type="button" class="yb' + (THIN[i] ? ' thin' : '') + '" data-year="' + i + '" aria-label="Year ' + i + (THIN[i] ? ', thinning' : '') + '">Y' + i + '</button>';
+    }
+    key.insertAdjacentHTML('beforebegin', html);
+  }
+  function setHistoryView(v) {
+    history.view = v;
+    qs('#hv-overview').setAttribute('aria-pressed', v !== 'tvn' ? 'true' : 'false');
+    qs('#hv-tvn').setAttribute('aria-pressed', v === 'tvn' ? 'true' : 'false');
+    qs('#hv-deck').hidden = v !== 'overview';
+    qs('#hv-year').hidden = v !== 'year';
+    qs('#hv-tvn-view').hidden = v !== 'tvn';
+    qs('#yearstrip').hidden = v === 'tvn';
+    qs('#h-latest').hidden = v === 'tvn';
+    qs('#h-title').textContent = v === 'tvn' ? 'Then vs. Now · crop tree R1-52' : v === 'year' ? 'Single year' : 'Whole scenario';
+    qsa('.yb').forEach(function (b) { b.setAttribute('aria-current', v === 'year' && +b.getAttribute('data-year') === history.year ? 'true' : 'false'); });
+  }
+  function openYear(i) {
+    history.year = i;
+    renderYear(i);
+    setHistoryView('year');
+  }
+
+  function pairBars(before, after, max, fmt, afterColour) {
+    var w = 150, x0 = 50, bw = function (v) { return Math.max(2, v / max * w); };
+    return '<svg viewBox="0 0 250 66" aria-hidden="true">' +
+      '<text x="0" y="20" fill="#8fa4ba">Before</text><text x="0" y="52" fill="#8fa4ba">After</text>' +
+      '<rect x="' + x0 + '" y="8" width="' + n1(bw(before)) + '" height="16" rx="3" fill="#8fa4ba" opacity=".45"/>' +
+      '<rect x="' + x0 + '" y="40" width="' + n1(bw(after)) + '" height="16" rx="3" fill="' + afterColour + '"/>' +
+      '<text x="' + n1(x0 + bw(before) + 6) + '" y="21" fill="#b6c6d8">' + fmt(before) + '</text>' +
+      '<text x="' + n1(x0 + bw(after) + 6) + '" y="53" fill="#e2ecf7" font-weight="700">' + fmt(after) + '</text></svg>';
+  }
+  function stackBars(start, end, seg, segColour, segPattern) {
+    var w = 150, x0 = 50, max = 620, sw = function (v) { return v / max * w; };
+    var segW = seg > 0 ? Math.max(3, sw(seg)) : 0, keepW = sw(start) - segW;
+    return '<svg viewBox="0 0 250 66" aria-hidden="true">' +
+      '<text x="0" y="20" fill="#8fa4ba">Before</text><text x="0" y="52" fill="#8fa4ba">After</text>' +
+      '<rect x="' + x0 + '" y="8" width="' + n1(keepW) + '" height="16" rx="3" fill="#8fa4ba" opacity=".45"/>' +
+      (seg > 0 ? '<rect x="' + n1(x0 + keepW) + '" y="8" width="' + n1(segW) + '" height="16" fill="' + (segPattern || segColour) + '" stroke="' + segColour + '" stroke-width="1"/>' : '') +
+      '<rect x="' + x0 + '" y="40" width="' + n1(sw(end)) + '" height="16" rx="3" fill="#b6c6d8" opacity=".75"/>' +
+      '<text x="' + n1(x0 + sw(start) + 6) + '" y="21" fill="#b6c6d8">' + start + '</text>' +
+      '<text x="' + n1(x0 + sw(end) + 6) + '" y="53" fill="#e2ecf7" font-weight="700">' + end + '</text></svg>';
+  }
+  function miniCard(title, deltaTxt, deltaCls, svg) {
+    return '<article class="mini"><div class="mini-head"><h4>' + title + '</h4><span class="delta ' + deltaCls + '">' + deltaTxt + '</span></div>' + svg + '</article>';
+  }
+  var sgn = function (v, d) { return (v > 0 ? '+' : v < 0 ? MINUS : '±') + Math.abs(v).toFixed(d); };
+
+  function renderYear(i) {
+    var p = i > 0 ? i - 1 : 0, t = THIN[i];
+    var removed = t ? STEMS[p] - STEMS[i] : 0, died = t ? 0 : STEMS[p] - STEMS[i];
+    qs('#yv-title').textContent = 'Year ' + i;
+    var kind = qs('#yv-kind');
+    kind.className = 'yv-kind ' + (t ? 'thin' : 'grow');
+    kind.textContent = t ? 'thinning' : i === 0 ? 'starting stand' : 'growth only';
+    var prev = qs('#yv-prev'), next = qs('#yv-next');
+    prev.disabled = i === 0; next.disabled = i === 16;
+    prev.textContent = '← Year ' + Math.max(0, i - 1); next.textContent = 'Year ' + Math.min(16, i + 1) + ' →';
+    var sent = qs('#yv-sentence');
+    sent.className = 'yv-sentence' + (t ? ' thin' : '');
+    sent.textContent = i === 0 ? 'Year 0 · starting stand · ' + STEMS[0] + ' living stems · BA ' + f1(BA[0]) + ' m²/ha'
+      : t ? 'Year ' + i + ' · thinning · ' + removed + ' stems removed · BA ' + f1(BA[p]) + ' → ' + f1(BA[i]) + ' m²/ha'
+      : 'Year ' + i + ' · growth only · ' + died + ' stems died · BA ' + f1(BA[p]) + ' → ' + f1(BA[i]) + ' m²/ha';
+
+    var dBA = BA[i] - BA[p], dD = DBH[i] - DBH[p];
+    qs('#yv-grid').innerHTML =
+      miniCard('Basal area <span class="unit">m²/ha</span>', sgn(dBA, 1), dBA < 0 ? 'cut' : dBA > 0 ? 'up' : '', pairBars(BA[p], BA[i], 36, f1, dBA < 0 ? '#c99673' : '#88c5e8')) +
+      miniCard('Average DBH <span class="unit">cm</span>', sgn(dD, 1) + ' cm', dD > 0 ? 'up' : '', pairBars(DBH[p], DBH[i], 36, f1, '#a9cf8c')) +
+      miniCard('Stems removed', removed ? removed + ' removed' : 'none', removed ? 'cut' : '', stackBars(STEMS[p], removed ? STEMS[i] : STEMS[p], removed, '#c99673')) +
+      miniCard('Stems died', died ? died + ' died' : 'none', died ? 'dead' : '', stackBars(STEMS[p], STEMS[p] - died, died, '#c4c9c6', 'url(#hatch)'));
+
+    var cash = '<div class="mini-head"><h4>Cash &amp; timber</h4><span class="delta">cumulative timber ' + f1(TIMBER[p]) + ' → ' + f1(TIMBER[i]) + ' m³</span></div>';
+    if (t) {
+      cash += '<div class="cash">' +
+        '<div class="cash-tile"><svg viewBox="0 0 28 28" aria-hidden="true"><g fill="#cbb48c" stroke="#3a2a17" stroke-width="1"><circle cx="8" cy="19" r="5"/><circle cx="19" cy="19" r="5"/><circle cx="13.5" cy="10" r="5"/></g><g fill="none" stroke="#3a2a17" stroke-width=".8"><circle cx="8" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><circle cx="13.5" cy="10" r="2"/></g></svg><div><b>' + f1(t.harv) + ' m³</b><span>Timber harvested</span></div></div>' +
+        '<div class="cash-tile pos"><svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="10" fill="none" stroke="#8fcf9e" stroke-width="2"/><path d="M17.5 9.5a5 5 0 1 0 0 9M8 12.5h7M8 15.5h7" fill="none" stroke="#8fcf9e" stroke-width="1.8" stroke-linecap="round"/></svg><div><b>+' + eur(t.cash) + '</b><span>Cash</span></div></div>' +
+        '<div class="cash-tile"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="4" y="8" width="20" height="14" rx="3" fill="none" stroke="#d9b866" stroke-width="2"/><path d="M8 14h12" stroke="#d9b866" stroke-width="1.6"/></svg><div><b>' + f1(t.ret) + ' m³</b><span>Retained · Keep for Own Use</span></div></div>' +
+        '</div>' + harvestCompare(i);
+    } else {
+      cash += '<div class="no-work"><svg viewBox="0 0 28 28" width="26" height="26" aria-hidden="true"><path d="M14 24V12M14 15c-4 0-6-3-6-6 4 0 6 2 6 6Zm0 2c4 0 6-3 6-6-4 0-6 2-6 6Z" fill="none" stroke="#a9cf8c" stroke-width="1.6" stroke-linejoin="round"/></svg><div><b>No work executed</b> · growth only. Cumulative timber stays flat.</div></div>' +
+        pairBars(TIMBER[p], TIMBER[i], 160, function (v) { return f1(v) + ' m³'; }, '#cbb48c');
+    }
+    qs('#yv-cash').innerHTML = cash;
+    qs('#yv-pos').innerHTML = '<div class="mini-head"><h4>Where Year ' + i + ' sits</h4><span class="delta">basal area, Year 0 → 16</span></div>' + positionSpark(i);
+  }
+  function harvestCompare(sel) {
+    var s = '<svg viewBox="0 0 600 30" aria-hidden="true" style="margin-top:8px">', x = 0;
+    [4, 9, 14].forEach(function (y) {
+      var w = THIN[y].harv / 60 * 90, on = y === sel;
+      s += '<text x="' + x + '" y="19" fill="' + (on ? '#e2ecf7' : '#8fa4ba') + '" font-weight="' + (on ? 700 : 400) + '">Y' + y + '</text>' +
+        '<rect x="' + (x + 30) + '" y="8" width="' + n1(w) + '" height="14" rx="2" fill="#cbb48c" opacity="' + (on ? 1 : 0.35) + '"/>' +
+        '<text x="' + n1(x + 36 + w) + '' + '" y="19" fill="' + (on ? '#e2ecf7' : '#8fa4ba') + '">' + f1(THIN[y].harv) + ' m³</text>';
+      x += 200;
+    });
+    return s + '</svg>';
+  }
+  function positionSpark(sel) {
+    var W = 520, H = 120, L = 10, R = 10, T = 14, B = 20, sx = function (i) { return L + i * (W - L - R) / 16; };
+    var sy = function (v) { return T + (1 - (v - 24) / (36 - 24)) * (H - T - B); };
+    var d = BA.map(function (v, i) { return (i ? 'L' : 'M') + n1(sx(i)) + ' ' + n1(sy(v)); }).join('');
+    var s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true" style="max-height:150px">';
+    [4, 9, 14].forEach(function (i) { s += '<line class="thin-line" x1="' + n1(sx(i)) + '" x2="' + n1(sx(i)) + '" y1="' + T + '" y2="' + (H - B) + '"/>'; });
+    s += '<path class="ba-line" d="' + d + '"/>' +
+      '<line class="sel-line" x1="' + n1(sx(sel)) + '" x2="' + n1(sx(sel)) + '" y1="' + (T - 6) + '" y2="' + (H - B) + '"/>' +
+      '<circle class="sel-pt" cx="' + n1(sx(sel)) + '" cy="' + n1(sy(BA[sel])) + '" r="4.5"/>' +
+      '<text class="tick" x="' + L + '" y="' + (H - 3) + '">Y0</text><text class="tick" x="' + (W - R) + '" y="' + (H - 3) + '" text-anchor="end">Y16</text>' +
+      '<text class="tick" x="' + n1(Math.min(W - 40, Math.max(30, sx(sel)))) + '" y="' + (H - 3) + '" text-anchor="middle" style="fill:#a8d4ff;font-weight:700">Y' + sel + ' · ' + f1(BA[sel]) + '</text></svg>';
+    return s;
+  }
+
+  function initHistory() {
+    qs('#ch-ba').innerHTML = chartBA();
+    qs('#ch-dbh').innerHTML = chartDBH();
+    qs('#ch-stems').innerHTML = chartStems();
+    qs('#ch-wood').innerHTML = chartWood();
+    buildYearStrip();
+    qs('#yearstrip').addEventListener('click', function (e) { var b = e.target.closest('.yb'); if (b) openYear(+b.getAttribute('data-year')); });
+    qs('#hv-deck').addEventListener('click', function (e) {
+      var h = e.target.closest('.hit');
+      if (h) openYear(+h.getAttribute('data-year'));
+    });
+    qs('#h-latest').addEventListener('click', function () { openYear(14); });
+    qs('#yv-back').addEventListener('click', function () { setHistoryView('overview'); qs('#hv-overview').focus(); });
+    qs('#yv-prev').addEventListener('click', function () { if (history.year > 0) openYear(history.year - 1); });
+    qs('#yv-next').addEventListener('click', function () { if (history.year < 16) openYear(history.year + 1); });
+    qs('#hv-overview').addEventListener('click', function () { setHistoryView('overview'); });
+    qs('#hv-tvn').addEventListener('click', function () { setHistoryView('tvn'); });
+    history.year = 14;   // default single-year selection = latest year with work; the tab still opens on the overview
+    renderYear(14);
+    setHistoryView('overview');
+  }
+
+  /* --------------------------------------------------- TAB 3: Deadwood icons */
+  var OPTS = {
+    today: { letter: 'T', name: 'Today (reference)', snag: ['T-snag', 52, 52], log: ['T-log', 32, 12], stump: null },
+    A: { letter: 'A', name: 'Weathered silhouette', snag: ['A-snag', 26, 26], log: ['A-log', 30, 8], stump: ['A-stump', 9, 9],
+      fp: [['snag', 26], ['log', '30×4'], ['stump', 8]], why: 'Pale bare-limb silhouette, far lighter than today’s skeleton.' },
+    B: { letter: 'B', name: 'Minimalist botanical', snag: ['B-snag', 22, 22], log: ['B-log', 27, 4], stump: ['B-stump', 10, 10],
+      fp: [['snag', 20], ['log', '26×3'], ['stump', 9]], why: 'Ringed twig cross + clean stump ring. Lowest visual noise.' },
+    C: { letter: 'C', name: 'Soft ghost', snag: ['C-snag', 24, 24], log: ['C-log', 30, 6], stump: ['C-stump', 9, 9],
+      fp: [['snag', 24], ['log', '30×5'], ['stump', 8]], why: 'Translucent, fading skeleton; maps onto decay stages 1–4.' },
+    D: { letter: 'D', name: 'Compact geometric', snag: ['D-snag', 18, 18], log: ['D-log', 25, 4], stump: ['D-stump', 10, 10],
+      fp: [['snag', 17], ['log', '24×3'], ['stump', 9]], why: 'Smallest mark: grey stem dot, fine spokes, cut-stump rings.' },
+    E: { letter: 'E', name: 'Hybrid bark & lichen', snag: ['E-snag', 20, 20], log: ['E-log', 34, 5], stump: ['E-stump', 8, 8],
+      fp: [['snag', 19], ['log', '33×4'], ['stump', 7]], why: 'Bark & lichen hints; log drawn at true stem width (≈ DBH).' }
+  };
+  var icons = { zoom: 1, show: 'A' };
+  function place(def, x, y, rot, cls) {
+    if (!def) return '';
+    return '<g transform="translate(' + x + ' ' + y + ') rotate(' + (rot || 0) + ')"' + (cls ? ' class="' + cls + '"' : '') + '><use href="#' + def[0] + '" x="' + (-def[1] / 2) + '" y="' + (-def[2] / 2) +
+      '" width="' + def[1] + '" height="' + def[2] + '"/></g>';
+  }
+  function gridLines(x0, x1, y0, y1, step) {
+    var s = '<g stroke="#b6c6d8" stroke-opacity=".06" stroke-width="1">';
+    for (var x = Math.ceil(x0 / step) * step; x <= x1; x += step) s += '<line x1="' + x + '" x2="' + x + '" y1="' + y0 + '" y2="' + y1 + '"/>';
+    for (var y = Math.ceil(y0 / step) * step; y <= y1; y += step) s += '<line x1="' + x0 + '" x2="' + x1 + '" y1="' + y + '" y2="' + y + '"/>';
+    return s + '</g>';
+  }
+
+  // Main sample strip: ~40 crowns in the 100% view (coords centred on 0,0; 1 unit = 1 px at 100%).
+  var STRIP = {
+    snags: [[-470, -28], [-60, 42], [380, -34]], logs: [[-250, 44, 18], [190, 34, -28]], stumps: [[-372, 42], [64, -46], [474, -48]],
+    crops: [{ x: -170, y: -18, r: 42, sp: 'beech', rot: 20 }, { x: 290, y: 24, r: 40, sp: 'oak', rot: 140 }, { x: -585, y: 26, r: 38, sp: 'sitka', rot: 60 }]
+  };
+  var stripBase = (function () {
+    var keep = [];
+    STRIP.snags.forEach(function (p) { keep.push({ x: p[0], y: p[1], r: 13 }); });
+    STRIP.logs.forEach(function (p) { keep.push({ x: p[0], y: p[1], r: 17 }); });
+    STRIP.stumps.forEach(function (p) { keep.push({ x: p[0], y: p[1], r: 7 }); });
+    var crowns = canopy({ seed: 2026, x0: -1400, x1: 1400, y0: -210, y1: 210, rmin: 24, rmax: 44, tries: 2600, overlap: 0.86, fixed: STRIP.crops, keep: keep });
+    return '<rect x="-1500" y="-300" width="3000" height="600" fill="#14263a"/>' + gridLines(-1500, 1500, -300, 300, 50) + crownsSvg(crowns) + STRIP.crops.map(cropRing).join('');
+  })();
+  function stripIcons(o) {
+    var s = '';
+    STRIP.logs.forEach(function (p) { s += place(o.log, p[0], p[1], p[2]); });
+    STRIP.stumps.forEach(function (p) { s += place(o.stump, p[0], p[1], 0); });
+    STRIP.snags.forEach(function (p) { s += place(o.snag, p[0], p[1], 0); });
+    return s;
+  }
+  function renderStrip() {
+    var o = OPTS[icons.show];
+    qs('#strip-svg').innerHTML = stripBase + stripIcons(o);
+    qsa('#show-seg button').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-opt') === icons.show ? 'true' : 'false'); });
+    qsa('.opt').forEach(function (c) { var on = c.getAttribute('data-opt') === icons.show; c.classList.toggle('on', on); qs('.opt-name', c).setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    var leg = function (def, w, h) { return def ? '<svg viewBox="' + (-w / 2) + ' ' + (-h / 2) + ' ' + w + ' ' + h + '" aria-hidden="true">' + place(def, 0, 0, 0) + '</svg>' : ''; };
+    qs('#sem').innerHTML =
+      '<span>' + leg(o.snag, Math.max(26, o.snag[1]), Math.max(22, o.snag[2])) + 'Snag = standing dead <i>· pale grey <span class="sw" style="background:#c4c9c6"></span></i></span>' +
+      '<span>' + leg(o.log, 36, 22) + 'Log = fallen deadwood</span>' +
+      (o.stump ? '<span>' + leg(o.stump, 22, 22) + 'Stump = felled / removed stem <i>· tan <span class="sw" style="background:#cbb48c"></span></i></span>' : '<span><i>Today has no stump mark</i></span>');
+  }
+
+  // Option excerpts: identical canopy (same seed + layout) so only the icons differ.
+  var EX = { snag: [-62, -20], log: [-52, 34, 14], stump: [80, -30], crop: { x: 22, y: 12, r: 30, sp: 'beech', rot: 30 } };
+  var exBase = (function () {
+    var keep = [{ x: EX.snag[0], y: EX.snag[1], r: 12 }, { x: EX.log[0], y: EX.log[1], r: 17 }, { x: EX.stump[0], y: EX.stump[1], r: 6 }];
+    var crowns = canopy({ seed: 77, x0: -330, x1: 330, y0: -150, y1: 150, rmin: 22, rmax: 40, tries: 900, overlap: 0.86, fixed: [EX.crop], keep: keep });
+    return '<rect x="-400" y="-200" width="800" height="400" fill="#14263a"/>' + gridLines(-400, 400, -200, 200, 50) + crownsSvg(crowns) + cropRing(EX.crop);
+  })();
+  function optCard(key) {
+    var o = OPTS[key], k = 2;
+    var spec = function (def, label) {
+      if (!def) return '';
+      var w = def[1] * k, h = def[2] * k;
+      return '<figure><svg width="' + n1(w) + '" height="' + n1(Math.max(h, 10)) + '" viewBox="' + (-def[1] / 2) + ' ' + (-Math.max(def[2], 4) / 2) + ' ' + def[1] + ' ' + Math.max(def[2], 4) + '" aria-hidden="true">' +
+        place(def, 0, 0, 0) + '</svg><figcaption>' + label + '</figcaption></figure>';
+    };
+    var decay = key === 'C' ? '<div class="decay"><span>Decay stages</span>' + [1, 2, 3, 4].map(function (n) {
+      return '<figure><svg width="26" height="26" viewBox="-12 -12 24 24" aria-hidden="true"><g class="dw-stage-' + n + '"><use href="#C-snag" x="-12" y="-12" width="24" height="24"/></g></svg><figcaption>' + n + '</figcaption></figure>';
+    }).join('') + '</div>' : '';
+    var fp = o.fp.map(function (f) { return f[0] + ' ' + f[1] + ' px'; }).join(' · ');
+    return '<article class="opt" data-opt="' + key + '">' +
+      '<button type="button" class="opt-name" aria-pressed="false"><span class="letter">' + o.letter + '</span>' + o.name.replace('&', '&amp;') + '</button>' +
+      '<div class="frame mini"><svg data-mini="' + key + '" role="img" aria-label="Option ' + key + ' on a sample canopy excerpt">' +
+      exBase + place(o.log, EX.log[0], EX.log[1], EX.log[2]) + place(o.stump, EX.stump[0], EX.stump[1], 0) + place(o.snag, EX.snag[0], EX.snag[1], 0) + '</svg></div>' +
+      '<p class="opt-why">' + o.why + '</p>' +
+      '<div class="spec" title="Detail at 2×">' + spec(o.snag, 'Snag') + spec(o.log, 'Log') + spec(o.stump, 'Stump') + '</div>' + decay +
+      '<p class="fp"><b>Footprint @ 100%:</b> ' + fp + '<em data-fp-live="' + key + '"></em></p></article>';
+  }
+  function layoutSample(svg) {
+    var box = svg.parentElement, w = box.clientWidth, h = box.clientHeight, z = icons.zoom;
+    if (!w || !h) return;
+    svg.setAttribute('width', w); svg.setAttribute('height', h);
+    svg.setAttribute('viewBox', n1(-w / 2 / z) + ' ' + n1(-h / 2 / z) + ' ' + n1(w / z) + ' ' + n1(h / z));
+  }
+  function layoutAllSamples() {
+    qsa('#panel-icons .frame > svg').forEach(layoutSample);
+  }
+  function applyZoom() {
+    var z = icons.zoom;
+    qsa('#zoom-seg button').forEach(function (b) { b.setAttribute('aria-pressed', +b.getAttribute('data-zoom') === z ? 'true' : 'false'); });
+    qsa('[data-bar]').forEach(function (b) { b.style.width = n1(50 * z) + 'px'; });
+    qsa('[data-scale-text]').forEach(function (t) { t.textContent = '5 m · 1 px ≈ ' + (0.1 / z).toFixed(2).replace(/0$/, '') + ' m at ' + Math.round(z * 100) + '%'; });
+    qsa('[data-zoom-tag]').forEach(function (t) { t.textContent = Math.round(z * 100) + '%'; });
+    qsa('[data-fp-live]').forEach(function (el) {
+      var o = OPTS[el.getAttribute('data-fp-live')];
+      el.textContent = z === 1 ? '' : 'At ' + Math.round(z * 100) + '%: snag ≈ ' + Math.round(o.fp[0][1] * z) + ' px on screen.';
+    });
+    layoutAllSamples();
+  }
+  function initIcons() {
+    qs('#opts').innerHTML = ['A', 'B', 'C', 'D', 'E'].map(optCard).join('');
+    qs('#opts').addEventListener('click', function (e) {
+      var b = e.target.closest('.opt-name');
+      if (b) { icons.show = b.closest('.opt').getAttribute('data-opt'); renderStrip(); }
+    });
+    qs('#show-seg').addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (b) { icons.show = b.getAttribute('data-opt'); renderStrip(); }
+    });
+    qs('#zoom-seg').addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (b) { icons.zoom = +b.getAttribute('data-zoom'); applyZoom(); }
+    });
+    renderStrip();
+    applyZoom();
+  }
+
+  /* --------------------------------------------------------------- boot */
+  drawPlanMap();
+  renderRows();
+  renderPlan();
+  initHistory();
+  initIcons();
+  window.addEventListener('resize', function () { if (!qs('#panel-icons').hidden) layoutAllSamples(); });
+  var start = { '#history': 'tab-history', '#icons': 'tab-icons', '#plan': 'tab-plan' }[location.hash];
+  if (start) selectTab(qs('#' + start), false);
+})();
+</script>
+</body>
+</html>
