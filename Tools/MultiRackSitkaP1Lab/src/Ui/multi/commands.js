@@ -5,7 +5,7 @@ import { el, fill, fixed, label, plural, technicalPlan } from './dom.js';
 import { addSequence, reasonToSend, refreshCompetition } from './panels/fell-draft.js';
 import { pruneAvailability } from './panels/inspector.js';
 import { ecoOrderList, orderList, pruneList, renderReceipt, showPane } from './panels/work-plan.js';
-import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, resetSessionUiState, selectedId, state } from './store.js';
+import { treeLabel, pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, resetSessionUiState, selectedId, state } from './store.js';
   // ---- Work Plan commands (Fell, Prune, ClearUndergrowth, Plant, Shelter, SpotClear, Crop, Approve, Cancel, Execute, Year +1) ----
 
   // Reads the replacement frame after the server answered a command, and returns true only if it was published.
@@ -230,8 +230,8 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
     if (!treeId || !state.view || state.batch) return;
     const marked = areaView(areaId).cropTreeIds.includes(treeId);
     run(marked ? 'api/multi/crop/unmark' : 'api/multi/crop/mark', { fence: currentFence(), areaId, treeId },
-      label(marked ? 'MultiUnmarkCrop' : 'MultiMarkCrop') + ' (' + treeId + ')',
-      () => announce((marked ? 'Removed Crop designation: ' : 'Retained Crop Tree: ') + treeId + ' in ' + areaName(areaId) + '.'));
+      label(marked ? 'MultiUnmarkCrop' : 'MultiMarkCrop') + ' (' + treeLabel(treeId) + ')',
+      () => announce((marked ? 'Removed Crop designation: ' : 'Retained Crop Tree: ') + treeLabel(treeId) + ' in ' + areaName(areaId) + '.'));
   }
 
   export function onAdd(event) {
@@ -253,7 +253,7 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
     const treeId = selectedId();
     const item = treeId ? itemOf(areaId, treeId) : null;
     if (!state.view || state.busy || state.batch || !item || item.status !== 'Living' || item.isCrop) return;
-    if (refusedByLock('Add ' + treeId + ' to the Work Plan')) return;
+    if (refusedByLock('Add ' + treeLabel(treeId) + ' to the Work Plan')) return;
     if (state.view.approved) {
       showAlert([el('p', { class: 'alert-title' }, 'The plan is approved'), el('p', null, recoveryFor('WorkPlanAlreadyApproved'))]);
       return;
@@ -263,8 +263,8 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
 
   export function removePending(areaId, treeId) {
     if (!areaId || !treeId || state.batch) return;
-    run('api/multi/pending/remove', { fence: currentFence(), areaId, treeId }, 'Remove ' + treeId + ' from the Work Plan',
-      () => announce('Done: ' + label('MultiRemoveFromPlan') + ' (' + treeId + ').'), 'plan-heading');
+    run('api/multi/pending/remove', { fence: currentFence(), areaId, treeId }, 'Remove ' + treeLabel(treeId) + ' from the Work Plan',
+      () => announce('Done: ' + label('MultiRemoveFromPlan') + ' (' + treeLabel(treeId) + ').'), 'plan-heading');
   }
 
   export function onPruneAdd() {
@@ -272,19 +272,19 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
     const treeId = selectedId();
     const ps = pruneStatusOf(areaId, treeId);
     if (!state.view || state.busy || state.batch || !treeId || !ps) return;
-    if (refusedByLock('Add ' + treeId + ' to the Prune plan')) return;
+    if (refusedByLock('Add ' + treeLabel(treeId) + ' to the Prune plan')) return;
     if (!pruneAvailability(areaId, itemOf(areaId, treeId), ps).ok) return;
-    run('api/multi/prune/add', { fence: currentFence(), areaId, treeId }, 'Add ' + treeId + ' to the Prune plan', (payload) => {
+    run('api/multi/prune/add', { fence: currentFence(), areaId, treeId }, 'Add ' + treeLabel(treeId) + ' to the Prune plan', (payload) => {
       const order = payload.stage4 ? payload.stage4.pendingPrunes.find((o) => o.treeId === treeId) : null;
-      announce('Done: ' + treeId + ' added as a pending Prune' + (order ? ' (crown base to ' + fixed(order.targetCrownBaseHeightM, 1) + ' m)' : '') +
+      announce('Done: ' + treeLabel(treeId) + ' added as a pending Prune' + (order ? ' (crown base to ' + fixed(order.targetCrownBaseHeightM, 1) + ' m)' : '') +
         '. No crown was cut; Approve and Execute are separate.');
     }, 'prune-remove');
   }
 
   export function removePrune(areaId, treeId) {
     if (!areaId || !treeId || state.batch) return;
-    run('api/multi/prune/remove', { fence: currentFence(), areaId, treeId }, 'Remove the pending Prune of ' + treeId,
-      () => announce('Done: pending Prune of ' + treeId + ' removed. Nothing was cut.'), 'plan-heading');
+    run('api/multi/prune/remove', { fence: currentFence(), areaId, treeId }, 'Remove the pending Prune of ' + treeLabel(treeId),
+      () => announce('Done: pending Prune of ' + treeLabel(treeId) + ' removed. Nothing was cut.'), 'plan-heading');
   }
 
   export function onSetOrderExecutor(kind, areaId, targetKey, executor) {
@@ -298,8 +298,8 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
   export function onSetFellingDisposition(areaId, treeId, disposition) {
     if (!areaId || !treeId || !disposition || !state.view || state.batch || state.queueRunning) return;
     run('api/multi/economy/disposition', { fence: currentFence(), areaId, treeId, disposition },
-      'Set felling disposition for ' + treeId + ' to ' + disposition,
-      () => announce('Updated felling disposition for ' + treeId + '. Fresh server quote loaded.'),
+      'Set felling disposition for ' + treeLabel(treeId) + ' to ' + disposition,
+      () => announce('Updated felling disposition for ' + treeLabel(treeId) + '. Fresh server quote loaded.'),
       'plan-heading');
   }
 
@@ -389,11 +389,11 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
 
   export function onApprove() {
     run('api/multi/plan/approve', { fence: currentFence() }, label('MultiApprove'), (payload) => {
-      const prunes = payload.stage4 ? payload.stage4.approvedPrunes.map((o) => o.treeId) : [];
+      const prunes = payload.stage4 ? payload.stage4.approvedPrunes.map((o) => treeLabel(o.treeId)) : [];
       const clears = payload.ecology ? (payload.ecology.approvedClear || []).map((c) => 'Cell(' + c.column + ',' + c.row + ')') : [];
       const plants = payload.ecology ? (payload.ecology.approvedPlanting || []).map((p) => p.orderId) : [];
       announce('Done: ' + label('MultiApprove') + '. Approved: ' +
-        payload.view.approved.orders.map((o) => o.treeId).concat(prunes, clears, plants).join(', ') +
+        payload.view.approved.orders.map((o) => treeLabel(o.treeId)).concat(prunes, clears, plants).join(', ') +
         '. Zero ecology changed.');
     }, 'plan-heading');
   }
@@ -550,12 +550,12 @@ import { pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantin
     byId('consent-text').textContent = work ? 'The Work Plan has unexecuted work. Advancing the year needs your explicit choice; cancelling ' +
       'removes ALL pending and approved orders in ' + (allAreas().length === 2 ? 'BOTH racks' : 'ALL racks') + ' and executes nothing.' : 'The Work Plan has no unexecuted work. Advancing the year executes nothing.';
     byId('consent-areas').replaceChildren(...(work ? allAreas().map((area) => {
-      const pending = ordersIn(view.pending, area.areaId).map((order) => order.treeId)
-        .concat(ordersIn(pendingPrunes(), area.areaId).map((order) => order.treeId + ' (Prune)'))
+      const pending = ordersIn(view.pending, area.areaId).map((order) => treeLabel(order.treeId))
+        .concat(ordersIn(pendingPrunes(), area.areaId).map((order) => treeLabel(order.treeId) + ' (Prune)'))
         .concat(ordersIn(pendingClears(), area.areaId).map((c) => 'Cell(' + c.column + ',' + c.row + ') (Clear)'))
         .concat(ordersIn(pendingPlantings(), area.areaId).map((p) => p.orderId + ' (' + p.kind + ')'));
-      const approved = (view.approved ? ordersIn(view.approved.orders, area.areaId).map((order) => order.treeId) : [])
-        .concat(ordersIn(approvedPrunes(), area.areaId).map((order) => order.treeId + ' (Prune)'))
+      const approved = (view.approved ? ordersIn(view.approved.orders, area.areaId).map((order) => treeLabel(order.treeId)) : [])
+        .concat(ordersIn(approvedPrunes(), area.areaId).map((order) => treeLabel(order.treeId) + ' (Prune)'))
         .concat(ordersIn(approvedClears(), area.areaId).map((c) => 'Cell(' + c.column + ',' + c.row + ') (Clear)'))
         .concat(ordersIn(approvedPlantings(), area.areaId).map((p) => p.orderId + ' (' + p.kind + ')'));
       return el('p', null, areaName(area.areaId) + ': ' + (pending.length ? 'pending ' + pending.join(', ') : 'no pending orders') + '; ' +

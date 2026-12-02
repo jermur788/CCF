@@ -13,9 +13,10 @@ export const LESSON = Object.freeze({
       id: 'select-rack',
       kind: 'read',
       prompt: 'Pick a rack and zoom in.',
-      how: 'Click a rack in the map toolbar, then zoom with the controls or the scroll wheel.',
+      how: 'Click a rack in the mini-map (bottom right), then zoom with the + and − controls beside it.',
       why: 'One rack at a time keeps the map readable.',
-      showMe: Object.freeze({ focusId: 'area-switch' }),
+      // CCF-2D-FULLSCREEN R4: the old rack chips in the navigation dock are gone; the mini-map is where racks are picked.
+      showMe: Object.freeze({ focusId: 'woodland-minimap' }),
     }),
     Object.freeze({
       id: 'lenses-tools',

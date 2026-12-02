@@ -1,8 +1,13 @@
 // Chapter 1 lesson data (SPEC-multi-2d-tutorial-part1-v1 §5.4, §5.5.1, Appendix A.1). Data only: this module imports nothing.
 // Title, blurb, intro and every step's prompt/note/how/why are the owner's verbatim copy (ruling B-2). Do not edit them here;
-// change the spec first. The 10–12 m spacing, 6–8 per rack, three waves and 4–5-year reviews are owner-provided teaching
+// change the spec first. Exception: the 'observe', 'mark' and 'compare1' copy was revised under the owner's explicit
+// TUTORIAL-POLISH-20261202 instruction (Docs/Handoffs/MultiRack-Simulation-20261202/tutorial-polish/); the spec's Appendix A.1
+// still carries the earlier wording until it is brought in line. The 10–12 m spacing, 6–8 per rack, three waves and 4–5-year reviews are owner-provided teaching
 // guidance, not engine rules (spec A-05). Checks bind only to engine facts (Appendix A.1).
 const STARTER_CHECK = Object.freeze({ id: 'woodlandIsStarter' });
+// Wave 1 targets: the step's "4–6 Crop Trees" lower bound, and at least one chosen removal per Crop Tree (the note asks for
+// "1–2 main competitors around each"). A tutorial calibration taken from the owner's copy, not an engine rule.
+const WAVE1_TARGETS = Object.freeze({ minCrop: 4, minFells: 4 });
 
 export const LESSON = Object.freeze({
   lessonId: '01-reading-releasing',
@@ -23,10 +28,10 @@ export const LESSON = Object.freeze({
     Object.freeze({
       id: 'observe',
       kind: 'read',
-      prompt: 'Check the stand numbers and select a living tree.',
-      note: 'Start by observing the woodland from above. Check the top bar for Average DBH (cm) and Basal Area (m²/ha), and use the 5 m / 10 m border ruler to judge distances across both racks.',
-      how: 'In the Woodland lens, note Average DBH and Basal Area in the top bar. View both racks, then click any living tree on the map.',
-      why: 'Average DBH shows average trunk thickness and Basal Area (m²/ha) shows how crowded the stand is. Reading both before cutting gives you a clear baseline across all three thinnings.',
+      prompt: 'Check the stand numbers and select a tree.',
+      note: 'Start by observing the woodland from above. In the top bar, Average DBH (cm) is the average trunk width at chest height (about 1.3 m up), and Basal Area (m²/ha) is how tightly packed the stand is: the trunk cross-sections in one hectare added together. Use the 5 m / 10 m border ruler to judge distances across both racks.',
+      how: 'In the Woodland lens, note Average DBH and Basal Area in the top bar. View both racks, then click any tree on the map.',
+      why: 'Reading both numbers before cutting gives you a clear baseline across all three thinnings. Average DBH climbs as released trees grow. An unthinned Sitka plantation often starts high, around 40–55 m²/ha or even higher; Basal Area then steps down safely at each thinning (taking it down gradually keeps the stand stable) and creeps back up as the trees grow.',
       showMe: Object.freeze({ lens: 'woodland', focusId: 'stand-chip' }),
     }),
     Object.freeze({
@@ -70,9 +75,9 @@ export const LESSON = Object.freeze({
       id: 'mark',
       kind: 'action',
       prompt: 'Add 1–3 competitors to the Work Plan.',
-      note: 'Choose which direct competitors around this first Crop Tree should go. Nothing is cut yet—you are only drafting a Work Plan.',
-      how: 'Tick your chosen competitors in the list (or use the numbered map buttons) and click Add to Work Plan.',
-      why: 'Removing direct rivals lets your Crop Tree expand its crown while the surrounding stand keeps wind shelter intact. There is no single right tree.',
+      note: 'Choose which direct competitors around this first Crop Tree should go. Look first at the larger, closer main-canopy trees pressing into its upper crown, not the small suppressed understorey stems beneath it, which take little of its light. Nothing is cut yet—you are only drafting a Work Plan.',
+      how: 'Read the crowding share (the CI share % beside each neighbour) as a helpful clue: it combines how big a neighbour is and how close it stands, but it is not an order to cut #1. Tick your chosen competitors in the list (or use the numbered map buttons) and click Add to Work Plan.',
+      why: 'Removing direct rivals lets your Crop Tree expand its crown. Balance that against wind shelter: avoid opening every side of it at once. Keep valuable neighbours too, such as strong straight stems, rare species and habitat trees. There is no single right tree.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'pendingFellPresent' })]) }),
       spotlight: 'workplan',
       showMe: Object.freeze({ pane: 'tree', focusId: 'add-form' }),
@@ -85,7 +90,9 @@ export const LESSON = Object.freeze({
       note: 'One tree is just a start. Use the border ruler and 10 m spacing ring to pick your first wave of 4 to 6 well-spaced Crop Trees across Rack 1 and Rack 2, adding 1–2 main competitors around each to your Work Plan.',
       how: 'Repeat across both racks: mark a Crop Tree roughly 10–12 m from existing ones, check its top competitors, and add chosen removals to the Work Plan.',
       why: 'Releasing a first wave across both racks opens the canopy evenly and creates enough timber volume to justify a contractor visit, without over-thinning on the first pass.',
-      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'cropTreeCountAtLeast', params: Object.freeze({ min: 4 }) })]) }),
+      // Flow fix (MULTI-2D-TUTORIAL-INTRO-FLOW-FIX-20261201): marks AND releases, in any order, one or several plans.
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'cropTreesMarkedAndReleased', params: WAVE1_TARGETS })]) }),
+      progress: Object.freeze({ kind: 'cropRelease', params: WAVE1_TARGETS }),
       spotlight: 'focal-crop',
       showMe: Object.freeze({ pane: 'tree' }),
       ringWhileSelecting: true,
@@ -97,7 +104,12 @@ export const LESSON = Object.freeze({
       note: 'Open your Work Plan to check the listed trees, contractor quote, and timber value. When it looks right, approve and carry out Thinning 1.',
       how: 'Open Work Plan, review the quote, click Approve, then click Execute and confirm. Watch Average DBH and Basal Area update in the top bar.',
       why: 'Keeping planning, approval, and execution separate lets you check both the weight of the cut and the real harvesting cost before any tree comes down.',
-      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'quoteShown' }), Object.freeze({ id: 'fellExecutedSinceBaseline' })]) }),
+      // Flow fix: releases already approved and executed during wave1 count (baseline and quote latch carried from wave1),
+      // and the step waits until no chosen Fell is left unexecuted in the plan.
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'quoteShown' }), Object.freeze({ id: 'fellExecutedSinceBaseline' }),
+        Object.freeze({ id: 'workPlanEmpty' })]) }),
+      baselineFrom: 'wave1',
+      progress: Object.freeze({ kind: 'planExecution' }),
       spotlight: 'workplan',
       showMe: Object.freeze({ pane: 'plan' }),
       explainId: 'work-plan-gate',
@@ -115,9 +127,9 @@ export const LESSON = Object.freeze({
     Object.freeze({
       id: 'compare1',
       kind: 'read',
-      prompt: 'Check Then vs. Now and the stand\'s Average DBH.',
-      note: 'Revisit one of your Year-0 Crop Trees and open Then vs. Now, then glance at the top bar to see how Average DBH (cm) and Basal Area (m²/ha) have shifted.',
-      how: 'Click one of your original Crop Trees and open Then vs. Now in the Learn tab to compare earlier and current trunk diameter and competition.',
+      prompt: 'Judge whether Thinning 1 gave your Crop Trees enough room.',
+      note: 'Look for a Crop Tree whose trunk and crown have grown since you released it, and see how Average DBH (cm) and Basal Area (m²/ha) in the top bar have shifted since Thinning 1.',
+      how: 'Click one of your original Crop Trees on the map, then read the Then vs. Now table, which sets its earlier trunk diameter, height and crown radius beside today\'s.',
       why: 'Watching both individual Crop Trees and stand-wide Average DBH tells you whether your first thinning gave enough room—or if crowns are already closing back in.',
       showMe: Object.freeze({ pane: 'learn', focusId: 'learn-then-now' }),
     }),

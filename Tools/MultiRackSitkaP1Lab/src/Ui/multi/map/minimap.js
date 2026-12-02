@@ -37,21 +37,23 @@ export function renderMinimap(onSelectLane) {
   }
   host.hidden = false;
 
+  // CCF-2D-FULLSCREEN R3: the mini-map uses the same orientation as the rotated main map (north to the right, east down), so
+  // each rack is drawn horizontally: display x = engine z, display y = engine x (a 90-degree rotation plus a shift).
   const allPts = areas.flatMap((a) => a.polygon || []);
   if (allPts.length === 0) { host.replaceChildren(); return; }
   const minX = Math.min(...allPts.map((p) => p.xm));
   const maxX = Math.max(...allPts.map((p) => p.xm));
   const minZ = Math.min(...allPts.map((p) => p.zm));
   const maxZ = Math.max(...allPts.map((p) => p.zm));
-  const w = Math.max(1, maxX - minX);
-  const h = Math.max(1, maxZ - minZ);
-  const pad = Math.max(w, h) * 0.08;
+  const w = Math.max(1, maxZ - minZ);
+  const h = Math.max(1, maxX - minX);
+  const pad = Math.max(w, h) * 0.06;
 
   const visibleList = visibleLaneIds(areas, state.areaId, state.singleLaneMode, window.innerWidth);
   const visible = new Set(visibleList);
   const mapSvg = svg('svg', {
     class: 'minimap-svg',
-    viewBox: [minX - pad, -pad, w + 2 * pad, h + 2 * pad].map(n3).join(' '),
+    viewBox: [minZ - pad, minX - pad, w + 2 * pad, h + 2 * pad].map(n3).join(' '),
     role: 'group',
     'aria-label': 'Whole woodland mini-map (' + areas.length + (areas.length === 1 ? ' rack' : ' racks') + '; showing ' + visibleList.length +
       '); click or press Enter on a rack to focus it',
@@ -60,8 +62,8 @@ export function renderMinimap(onSelectLane) {
   // Open grassland surround outside the woodland perimeter (zero trees outside).
   mapSvg.append(svg('rect', {
     class: 'minimap-grassland',
-    x: n3(minX - pad),
-    y: n3(-pad),
+    x: n3(minZ - pad),
+    y: n3(minX - pad),
     width: n3(w + 2 * pad),
     height: n3(h + 2 * pad),
   }));
@@ -69,11 +71,12 @@ export function renderMinimap(onSelectLane) {
   for (const area of areas) {
     const isActive = area.areaId === state.areaId;
     const isVis = visible.has(area.areaId);
-    const pts = area.polygon.map((p) => n3(p.xm) + ',' + n3(maxZ - p.zm)).join(' ');
+    const pts = area.polygon.map((p) => n3(p.zm) + ',' + n3(p.xm)).join(' ');
     const laneXs = area.polygon.map((p) => p.xm);
-    const laneZs = area.polygon.map((p) => maxZ - p.zm);
-    const cx = (Math.min(...laneXs) + Math.max(...laneXs)) / 2;
-    const cy = Math.min(...laneZs) + (Math.max(...laneZs) - Math.min(...laneZs)) * 0.14;
+    const laneZs = area.polygon.map((p) => p.zm);
+    const rackH = Math.max(...laneXs) - Math.min(...laneXs);
+    const cx = Math.min(...laneZs) + Math.max(rackH * 0.55, w * 0.045);
+    const cy = (Math.min(...laneXs) + Math.max(...laneXs)) / 2;
 
     const g = svg('g', {
       class: 'minimap-lane' + (isActive ? ' active' : isVis ? ' neighbour' : ''),
@@ -93,8 +96,8 @@ export function renderMinimap(onSelectLane) {
         if (!st.l) continue;
         g.append(svg('circle', {
           class: 'minimap-stem',
-          cx: n3(st.x),
-          cy: n3(maxZ - st.z),
+          cx: n3(st.z),
+          cy: n3(st.x),
           r: n3(Math.max(0.75, st.r * 0.72)),
           fill: STEM_COLOUR[st.s] || STEM_COLOUR[0],
         }));
@@ -104,8 +107,8 @@ export function renderMinimap(onSelectLane) {
         if (!tr.isLiving) continue;
         g.append(svg('circle', {
           class: 'minimap-stem',
-          cx: n3(tr.xm),
-          cy: n3(maxZ - tr.zm),
+          cx: n3(tr.zm),
+          cy: n3(tr.xm),
           r: n3(Math.max(0.75, tr.crownRadiusM * 0.72)),
           fill: STEM_COLOUR[0],
         }));
@@ -117,7 +120,7 @@ export function renderMinimap(onSelectLane) {
       class: 'minimap-label',
       x: n3(cx),
       y: n3(cy),
-      'font-size': n3(Math.max(3.6, w * 0.065)),
+      'font-size': n3(Math.max(3.6, Math.min(rackH * 0.7, w * 0.07))),
     }, shortLetter));
 
     g.addEventListener('click', (event) => {
@@ -139,15 +142,15 @@ export function renderMinimap(onSelectLane) {
   if (visPolys.length > 0) {
     const vMinX = Math.min(...visPolys.map((p) => p.xm));
     const vMaxX = Math.max(...visPolys.map((p) => p.xm));
-    const vMinY = Math.min(...visPolys.map((p) => maxZ - p.zm));
-    const vMaxY = Math.max(...visPolys.map((p) => maxZ - p.zm));
+    const vMinZ = Math.min(...visPolys.map((p) => p.zm));
+    const vMaxZ = Math.max(...visPolys.map((p) => p.zm));
     mapSvg.append(svg('rect', {
       class: 'minimap-range-frame',
       'data-visible-range': visibleList.join(','),
-      x: n3(vMinX),
-      y: n3(vMinY),
-      width: n3(Math.max(1, vMaxX - vMinX)),
-      height: n3(Math.max(1, vMaxY - vMinY)),
+      x: n3(vMinZ),
+      y: n3(vMinX),
+      width: n3(Math.max(1, vMaxZ - vMinZ)),
+      height: n3(Math.max(1, vMaxX - vMinX)),
     }));
   }
 
@@ -163,12 +166,16 @@ export function renderMinimap(onSelectLane) {
 
 // Repair cycle 1 (F2): the open full legend ends just above the mini-map, so the legend never covers it and the mini-map stays
 // clickable and keyboard-reachable (the map fit keeps the racks out from under both).
+// The mini-map now floats in the bottom-right overlay, so its top is measured against the map pane's own box.
 function keepLegendAboveMinimap(host) {
   const pane = byId('map-pane');
   if (!pane || !pane.style || typeof pane.style.setProperty !== 'function') return;
-  if (host.hidden || !Number.isFinite(host.offsetTop) || !(pane.clientHeight > 0)) {
+  if (host.hidden || typeof host.getBoundingClientRect !== 'function' || typeof pane.getBoundingClientRect !== 'function' ||
+      !(pane.clientHeight > 0)) {
     pane.style.removeProperty('--legend-bottom');
     return;
   }
-  pane.style.setProperty('--legend-bottom', Math.max(12, Math.round(pane.clientHeight - host.offsetTop + 8)) + 'px');
+  const top = host.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  if (!Number.isFinite(top)) { pane.style.removeProperty('--legend-bottom'); return; }
+  pane.style.setProperty('--legend-bottom', Math.max(12, Math.round(pane.clientHeight - top + 8)) + 'px');
 }

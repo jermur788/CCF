@@ -15,55 +15,7 @@
      viewport: 1280 x 720 CSS px (ranks 1-5 and Add remain above the fold without scrolling, including blocked rows). -->
 <a class="skip-link" id="skip-trees" href="#trees-heading">Skip to the tree table</a>
 
-<header class="topbar" aria-labelledby="page-title">
-  <div class="brand">
-    <svg class="brand-mark" viewBox="0 0 30 36" aria-hidden="true" focusable="false">
-      <path d="M15 1 6 13h5L3 25h10v9h4v-9h10l-8-12h5Z"></path>
-    </svg>
-    <div class="brand-text">
-      <h1 id="page-title">Woodland Rack Map</h1>
-    </div>
-  </div>
-  <p id="stand-chip" class="stand-chip" title="Whole woodland: average trunk diameter (DBH) of living trees and basal area per hectare">Avg DBH – · BA –</p>
-  <div class="top-actions">
-    <div id="view-switch" class="view-switch" role="group" aria-label="Stand view mode">
-      <button type="button" id="view-mode-2d" class="view-switch-btn" data-view-mode="2d" aria-pressed="true">2D Map</button>
-      <button type="button" id="view-mode-25d" class="view-switch-btn" data-view-mode="25d" aria-pressed="false">2.5D Stand</button>
-    </div>
-    <p class="year-chip"><span class="year-word">Year</span> <strong id="year-value">–</strong></p>
-    <button type="button" id="economy-toggle" class="economy-toggle" aria-pressed="false" title="Launch-time Money On/Off opt-in (starts a fresh Year-0 session)">
-      <span id="economy-toggle-label" class="btn-title">Money: Off</span>
-    </button>
-    <button type="button" id="history-open" class="history-open" aria-controls="history-drawer" aria-expanded="false">
-      <span aria-hidden="true">◷</span>
-      <span class="btn-title">History</span>
-    </button>
-    <button type="button" id="woodland-open" class="woodland-open" aria-haspopup="dialog">
-      <span aria-hidden="true">✦</span>
-      <span class="btn-title">New woodland</span>
-    </button>
-    <button type="button" id="inspect-open" class="woodland-open inspect-open" aria-haspopup="dialog">
-      <span aria-hidden="true">⌖</span>
-      <span class="btn-title">Inspect real woodland</span>
-    </button>
-    <button type="button" id="saves-open" class="saves-open" aria-haspopup="dialog">
-      <span aria-hidden="true">▤</span>
-      <span class="btn-title">Saved games</span>
-    </button>
-    <button type="button" id="skip-review" class="skip-review">
-      <span class="skip-icon" aria-hidden="true">⏭</span>
-      <span class="skip-text"><span id="skip-review-label" class="btn-title">Skip → Yr 4 (Obs.)</span>
-        <span id="skip-review-sub" class="btn-sub">Quiet observation</span></span>
-    </button>
-    <button type="button" id="advance" class="advance">
-      <span class="advance-icon" aria-hidden="true">▷</span>
-      <span class="advance-text"><span id="advance-label" class="btn-title">Advance one ecological year</span>
-        <span id="advance-sub" class="btn-sub">All racks · does not execute work</span></span>
-    </button>
-    <button type="button" id="reread" class="reread" aria-label="Re-read current state" title="Re-read current state"><span aria-hidden="true">↻</span> Re-read</button>
-  </div>
-  <p id="experiment-badge" class="subtitle">Loading experiment…</p>
-</header>
+<h1 id="page-title" class="sr-only">Woodland Rack Map</h1>
 
 <!-- Woodland Inspection Part 2: persistent read-only banner while a real Year-0 survey is shown. Every word about the plot,
      its readiness and its blockers comes from the server; the page decides nothing about whether time can advance. -->
@@ -94,60 +46,9 @@
   <p id="inspection-attribution-line" class="inspection-attribution-line"></p>
 </section>
 
-<section id="economy-strip" class="economy-strip" aria-label="Woodland cash, landowner hours, and retained timber" hidden>
-  <div class="economy-strip-item">
-    <span class="economy-strip-label">Cash</span>
-    <strong id="economy-cash" class="economy-strip-val">–</strong>
-  </div>
-  <div id="economy-hours-wrap" class="economy-strip-item" title="Remaining annual landowner hours (resets on Advance 1 Year)">
-    <span class="economy-strip-label">Landowner</span>
-    <strong id="economy-hours" class="economy-strip-val">–</strong>
-  </div>
-  <div id="economy-retained-wrap" class="economy-strip-item" title="Cumulative retained timber kept for own use (physical, non-cash)">
-    <span class="economy-strip-label">Retained</span>
-    <strong id="economy-retained" class="economy-strip-val">–</strong>
-  </div>
-  <div class="economy-strip-item economy-strip-stage">
-    <span class="economy-strip-label">Harvest stage</span>
-    <span id="economy-stage" class="economy-strip-text">–</span>
-  </div>
-  <p id="economy-strip-note" class="economy-strip-note">Sell &amp; Extract · Keep for Own Use · Leave as Deadwood</p>
-</section>
 
-<section class="summary" aria-label="Racks and Work Plan at a glance">
-  <div id="area-cards" class="area-cards"></div>
-  <div class="card plan-card">
-    <div class="plan-card-text">
-      <p id="plan-card-eyebrow" class="eyebrow">Shared Work Plan · all racks</p>
-      <p class="plan-card-main"><strong id="plan-summary">–</strong> <span id="plan-summary-sub" class="plan-card-sub"></span></p>
-    </div>
-    <button type="button" id="view-plan" class="link-button">View plan <span aria-hidden="true">→</span></button>
-  </div>
-</section>
 
-<!-- Compact notice line (UX-04); full disclosure and caveats stay verbatim behind Details. -->
-<div class="notice" role="note" aria-label="About this experiment">
-  <span class="notice-icon" aria-hidden="true">ⓘ</span>
-  <p id="tutorial-prompt" class="tutorial-prompt" role="status" hidden></p>
-  <p id="notice-line" class="notice-line"></p>
-  <details id="notice-details" class="notice-details">
-    <summary>Details</summary>
-    <div class="notice-body">
-      <p class="notice-text"><strong id="disclosure" class="notice-lead"></strong></p>
-      <p id="flags" class="flags"></p>
-      <p id="session-note" class="session-note"></p>
-      <p class="notice-links">
-        <button type="button" id="notice-provenance" class="link-button small-link">All experiment and model provenance</button>
-        <span aria-hidden="true"> · </span>
-        <button type="button" id="notice-structure" class="link-button small-link">Woodland structure (M_i, T_i)</button>
-      </p>
-    </div>
-  </details>
-</div>
 
-<div class="messages">
-  <div id="alert" class="alert" role="region" aria-label="Priority-ranked woodland alerts" tabindex="-1"></div>
-</div>
 
 <!-- Woodland Inspection Part 2: the inspected survey replaces the stand map workspace (same two columns, never a third). -->
 <section id="inspection-view" class="inspection-view" aria-label="Real woodland survey at Year 0" hidden>
@@ -184,47 +85,15 @@
   </div>
 </section>
 
-<main id="workspace" class="workspace" data-legend="compact" data-lens="woodland">
+<main id="workspace" class="workspace fullscreen" data-legend="compact" data-lens="woodland" data-inspector="open" data-blank-start="true">
+  <!-- CCF-2D-FULLSCREEN (spec multi-2d-fullscreen-map-layout-v1): the map fills the window edge to edge. Every control floats
+       over it in semi-transparent pills; the overlay wrappers take no pointer events, so the open map stays clickable. -->
   <section class="map-panel" aria-labelledby="map-heading">
-    <div class="map-toolbar">
-      <div class="map-toolbar-row map-toolbar-lenses">
-        <div class="map-title-group">
-          <h2 id="map-heading" tabindex="-1">Stand map</h2>
-          <p id="map-subtitle" class="map-subtitle"></p>
-        </div>
-        <div id="lens-bar" class="lens-bar" role="group" aria-label="Presentation lenses (view only — separate from tools)">
-          <button type="button" class="lens-btn" data-lens-btn="woodland" aria-pressed="true"><span class="lens-key" aria-hidden="true">1</span><span class="lens-icon" aria-hidden="true">◈</span> Woodland</button>
-          <button type="button" class="lens-btn" data-lens-btn="trees" aria-pressed="false"><span class="lens-key" aria-hidden="true">2</span><span class="lens-icon" aria-hidden="true">◎</span> Trees</button>
-          <button type="button" class="lens-btn" data-lens-btn="regeneration" aria-pressed="false"><span class="lens-key" aria-hidden="true">3</span><span class="lens-icon" aria-hidden="true">❖</span> Regeneration</button>
-          <button type="button" class="lens-btn" data-lens-btn="harvesting" aria-pressed="false"><span class="lens-key" aria-hidden="true">4</span><span class="lens-icon" aria-hidden="true">◧</span> Harvesting</button>
-          <button type="button" class="lens-btn" data-lens-btn="habitat" aria-pressed="false"><span class="lens-key" aria-hidden="true">5</span><span class="lens-icon" aria-hidden="true">◐</span> Habitat</button>
-        </div>
-        <button type="button" class="explain-btn" data-explain="lenses-tools" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain lenses versus active tools" title="Lenses vs active tools">?</button>
-        <p id="announce" class="announce" role="status" aria-live="polite" aria-atomic="true"></p>
-      </div>
-      <div class="map-toolbar-row map-toolbar-tools">
-        <span class="toolbar-label" aria-hidden="true">Tools</span>
-        <div class="mode-switch" role="group" aria-label="Active map interaction tool (separate from lens)">
-          <button type="button" id="mode-tree" class="mode-btn" data-map-mode="tree" aria-pressed="true">Select Tree</button>
-          <button type="button" id="mode-cell" class="mode-btn" data-map-mode="cell" aria-pressed="false">Inspect Cell</button>
-          <button type="button" id="mode-plant" class="mode-btn" data-map-mode="plant" aria-pressed="false" hidden><svg class="btn-icon" data-btn-icon="ccf-action-plant" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-plant" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Plant</span></button>
-          <button type="button" id="mode-spot" class="mode-btn" data-map-mode="spot" aria-pressed="false" hidden><svg class="btn-icon" data-btn-icon="ccf-action-spot" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-spot" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Spot Clear</span></button>
-        </div>
-        <label class="sr-only" for="overlay-select">Ground overlay</label>
-        <select id="overlay-select" class="overlay-select" aria-label="Ground overlay">
-          <option value="off">Overlay: Off</option>
-          <option value="light">Overlay: Light Guide</option>
-          <option value="undergrowth">Overlay: Undergrowth</option>
-          <option value="seedlings">Overlay: Natural Seedlings</option>
-        </select>
-        <button type="button" id="lane-mode-toggle" class="mode-btn lane-mode-toggle" aria-pressed="false" title="Single-rack focus: show only the focused rack, or the focused rack with its neighbours (M)" hidden>Single-rack focus: Off</button>
-        <p id="lens-active-desc" class="lens-active-desc"></p>
-      </div>
-    </div>
-
+    <h2 id="map-heading" class="sr-only" tabindex="-1">Stand map</h2>
+    <p id="map-subtitle" class="sr-only"></p>
+    <p id="announce" class="announce sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
     <div id="map-pane" class="map-pane" data-lens="woodland">
-      <svg id="map" viewBox="0 0 40 40" role="img" aria-labelledby="map-title map-desc">
-        <title id="map-title">Map of the focused rack and its neighbours, north up</title>
+      <svg id="map" viewBox="0 0 40 40" role="img" aria-label="Stand map. Racks run left to right; north is to the right." aria-describedby="map-desc">
         <desc id="map-desc">Loading the current view.</desc>
         <defs>
           <clipPath id="area-clip"><polygon id="area-clip-shape" points="0,0"></polygon></clipPath>
@@ -627,53 +496,150 @@
             <line x1="13" y1="19" x2="20" y2="17" stroke="#b39268" stroke-width="1.3" stroke-linecap="round"></line>
           </symbol>
         </defs>
-        <g id="grid" class="overlay"></g>
-        <rect id="ground" class="ground" x="0" y="0" width="40" height="40" clip-path="url(#area-clip)"></rect>
-        <g id="grid-in" class="overlay" clip-path="url(#area-clip)"></g>
-        <g id="overlay-cells" class="overlay" clip-path="url(#area-clip)" shape-rendering="crispEdges"></g>
-        <g id="clear-cells" class="overlay" clip-path="url(#area-clip)"></g>
-        <g id="spot-patches" class="overlay" clip-path="url(#area-clip)"></g>
-        <polygon id="area-outline" class="area-outline" points="0,0"></polygon>
-        <g id="lane-borders" class="overlay"></g>
-        <g id="crowns"></g>
-        <g id="deadwood" class="overlay"></g>
-        <g id="planted-layer" class="planted-layer"></g>
-        <g id="draft-preview" class="overlay"></g>
-        <g id="ground-mark" class="overlay"></g>
-        <g id="marks" class="overlay"></g>
-        <g id="spacing-ring" class="overlay"></g>
-        <g id="selection" class="overlay"></g>
-        <g id="furniture" class="overlay"></g>
-        <g id="ruler" class="overlay"></g>
+        <!-- R3: display-only 90-degree clockwise rotation. Map units (U, V) become display (X, Y) = (-V, U): racks run left
+             to right, north points right, circles and distances are unchanged and every screen point maps back exactly. -->
+        <g id="map-world" transform="rotate(90)">
+          <g id="grid" class="overlay"></g>
+          <rect id="ground" class="ground" x="0" y="0" width="40" height="40" clip-path="url(#area-clip)"></rect>
+          <g id="grid-in" class="overlay" clip-path="url(#area-clip)"></g>
+          <g id="overlay-cells" class="overlay" clip-path="url(#area-clip)" shape-rendering="crispEdges"></g>
+          <g id="clear-cells" class="overlay" clip-path="url(#area-clip)"></g>
+          <g id="spot-patches" class="overlay" clip-path="url(#area-clip)"></g>
+          <polygon id="area-outline" class="area-outline" points="0,0"></polygon>
+          <g id="lane-borders" class="overlay"></g>
+          <g id="crowns"></g>
+          <g id="deadwood" class="overlay"></g>
+          <g id="planted-layer" class="planted-layer"></g>
+          <g id="draft-preview" class="overlay"></g>
+          <g id="ground-mark" class="overlay"></g>
+          <g id="marks" class="overlay"></g>
+          <g id="spacing-ring" class="overlay"></g>
+          <g id="selection" class="overlay"></g>
+          <g id="furniture" class="overlay"></g>
+        </g>
+        <!-- Unrotated display layer: rack names, the 5 m / 10 m ruler, callouts and the selection tag stay upright. -->
+        <g id="map-display">
+          <g id="lane-labels" class="overlay"></g>
+          <g id="ruler" class="overlay"></g>
+          <g id="callouts" class="overlay"></g>
+          <g id="selection-tag" class="overlay"></g>
+        </g>
       </svg>
       <div id="view25d-host" class="view25d-host" aria-label="Angled 2.5D stand view" hidden></div>
-      <p id="view25d-notice" class="view25d-notice" role="status" hidden></p>
       <!-- Competitor ranks 1-5 as real buttons over the map, keyed by exact engine tree ID (UX-02). -->
       <div id="rank-layer" class="rank-layer" role="group" aria-label="Competitor ranks on the map: each button adds or removes that tree in the local Fell draft" hidden></div>
+      <!-- R6: species-first hover tag ("Sitka spruce · R3-215"), never a native tooltip. -->
+      <div id="map-hover-tag" class="map-hover-tag" aria-hidden="true" hidden></div>
+      <!-- Screen polish R1: until the player starts a tutorial woodland, creates one or loads a save, the map stays an empty
+           canvas with this quiet prompt (shown by CSS while #workspace has data-blank-start). -->
+      <p id="blank-start-prompt" class="blank-start-prompt">Create a new woodland, load a save, or open Learn to begin</p>
 
-      <!-- Narrow dock (UX-05): Compass N/W/E/S, − Fit +, Area A | Area B. -->
-      <div id="map-dock" class="map-dock" role="group" aria-labelledby="dock-title">
-        <p class="dock-head"><span id="dock-title">Map navigation</span> <span id="zoom-state" class="zoom-state">Fit</span></p>
-        <div class="compass" role="group" aria-label="Pan the map (north up)">
-          <button type="button" id="pan-north" class="icon" aria-label="Pan north" title="Pan north"><span class="cmp cmp-n" aria-hidden="true"><span class="arr">↑</span><span>N</span></span></button>
-          <button type="button" id="pan-west" class="icon" aria-label="Pan west" title="Pan west"><span class="cmp cmp-w" aria-hidden="true"><span class="arr">←</span><span>W</span></span></button>
-          <button type="button" id="pan-east" class="icon" aria-label="Pan east" title="Pan east"><span class="cmp cmp-e" aria-hidden="true"><span>E</span><span class="arr">→</span></span></button>
-          <button type="button" id="pan-south" class="icon" aria-label="Pan south" title="Pan south"><span class="cmp cmp-s" aria-hidden="true"><span>S</span><span class="arr">↓</span></span></button>
+      <div class="map-overlay ov-top-left">
+        <div class="ov-pill ov-actions" role="toolbar" aria-label="Game">
+          <button type="button" id="woodland-open" class="ov-btn woodland-open" aria-haspopup="dialog"><span class="ov-ico" aria-hidden="true">🗋</span><span class="btn-title">New</span></button>
+          <button type="button" id="saves-open" class="ov-btn saves-open" aria-haspopup="dialog"><span class="ov-ico" aria-hidden="true">▤</span><span class="btn-title">Saves</span></button>
+          <button type="button" id="history-open" class="ov-btn history-open" aria-controls="history-drawer" aria-expanded="false"><span class="ov-ico" aria-hidden="true">◷</span><span class="btn-title">History</span></button>
+          <button type="button" id="learn-open" class="ov-btn ov-learn" aria-controls="pane-learn"><span class="ov-ico" aria-hidden="true">🎓</span><span class="btn-title">Learn</span></button>
+          <button type="button" id="details-open" class="ov-btn ov-more" aria-haspopup="dialog" aria-label="Woodland details and more">⋯</button>
         </div>
-        <div class="zoom-row" role="group" aria-label="Zoom">
-          <button type="button" id="zoom-out" class="icon" aria-label="Zoom out" title="Zoom out"><span aria-hidden="true">−</span></button>
-          <button type="button" id="zoom-fit" class="icon fit" aria-label="Fit the racks shown" title="Fit the racks shown">Fit</button>
-          <button type="button" id="zoom-in" class="icon" aria-label="Zoom in" title="Zoom in"><span aria-hidden="true">+</span></button>
+        <!-- Angled 2.5D Stand View: the compact view switcher is its own floating pill next to the game actions. -->
+        <div id="view-switch" class="ov-pill view-switch" role="group" aria-label="Stand view mode">
+          <button type="button" id="view-mode-2d" class="view-switch-btn" data-view-mode="2d" aria-pressed="true">2D Map</button>
+          <button type="button" id="view-mode-25d" class="view-switch-btn" data-view-mode="25d" aria-pressed="false">2.5D Stand</button>
         </div>
-        <div id="area-switch" class="dock-areas" role="group" aria-label="Focus a rack: it is centred on the map and listed in the tree table"></div>
+        <div id="lens-bar" class="ov-pill lens-bar" role="group" aria-label="Presentation lenses (view only — separate from tools)">
+          <button type="button" class="lens-btn" data-lens-btn="woodland" aria-pressed="true"><span class="lens-key" aria-hidden="true">1</span><span class="lens-icon" aria-hidden="true">◈</span> Woodland</button>
+          <button type="button" class="lens-btn" data-lens-btn="trees" aria-pressed="false"><span class="lens-key" aria-hidden="true">2</span><span class="lens-icon" aria-hidden="true">◎</span> Trees</button>
+          <button type="button" class="lens-btn" data-lens-btn="regeneration" aria-pressed="false"><span class="lens-key" aria-hidden="true">3</span><span class="lens-icon" aria-hidden="true">❖</span> Regeneration</button>
+          <button type="button" class="lens-btn" data-lens-btn="harvesting" aria-pressed="false"><span class="lens-key" aria-hidden="true">4</span><span class="lens-icon" aria-hidden="true">◧</span> Harvesting</button>
+          <button type="button" class="lens-btn" data-lens-btn="habitat" aria-pressed="false"><span class="lens-key" aria-hidden="true">5</span><span class="lens-icon" aria-hidden="true">◐</span> Habitat</button>
+        </div>
+        <div class="ov-pill ov-tools" role="group" aria-label="Map tools (separate from lenses)">
+        <div class="mode-switch" role="group" aria-label="Active map interaction tool (separate from lens)">
+          <button type="button" id="mode-tree" class="mode-btn" data-map-mode="tree" aria-pressed="true">Select Tree</button>
+          <button type="button" id="mode-cell" class="mode-btn" data-map-mode="cell" aria-pressed="false">Inspect Cell</button>
+          <button type="button" id="mode-plant" class="mode-btn" data-map-mode="plant" aria-pressed="false" hidden><svg class="btn-icon" data-btn-icon="ccf-action-plant" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-plant" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Plant</span></button>
+          <button type="button" id="mode-spot" class="mode-btn" data-map-mode="spot" aria-pressed="false" hidden><svg class="btn-icon" data-btn-icon="ccf-action-spot" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-spot" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Spot Clear</span></button>
+        </div>
+        <label class="sr-only" for="overlay-select">Ground overlay</label>
+        <select id="overlay-select" class="overlay-select" aria-label="Ground overlay">
+          <option value="off">Overlay: Off</option>
+          <option value="light">Overlay: Light Guide</option>
+          <option value="undergrowth">Overlay: Undergrowth</option>
+          <option value="seedlings">Overlay: Natural Seedlings</option>
+        </select>
+        <button type="button" id="lane-mode-toggle" class="mode-btn lane-mode-toggle" aria-pressed="false" aria-keyshortcuts="M" hidden>Single-rack focus: Off</button>
+          <button type="button" class="explain-btn" data-explain="lenses-tools" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain lenses versus active tools">?</button>
+        </div>
+        <p id="lens-active-desc" class="sr-only"></p>
+        <p id="map-status" class="map-status ov-pill" hidden></p>
+        <!-- Floating tutorial (MULTI-2D Floating Tutorial UX): the running step card (#learn-step, rendered by
+             tutorial/runner.js) floats over the map below the action bar, so the right-hand inspector keeps its full height.
+             The overlay wrapper takes no pointer events; only this card does. main.js marks whether a lesson step is showing
+             (data-tutorial-active) and whether the player has minimised the card (data-collapsed); the runner decides the content. -->
+        <section id="tutorial-dock" class="tutorial-dock" aria-label="Current tutorial step" data-tutorial-active="false" data-collapsed="false">
+          <div class="tutorial-dock-bar">
+            <p id="tutorial-dock-title" class="tutorial-dock-title">Tutorial</p>
+            <button type="button" id="tutorial-dock-toggle" class="tutorial-dock-toggle" aria-controls="learn-step" aria-expanded="true">Minimise</button>
+          </div>
+          <div id="learn-step" class="learn-step"></div>
+        </section>
+        <span id="next-action-cue" class="sr-only">Next tutorial action</span>
       </div>
 
-      <div class="map-orient">
-        <p class="north" aria-hidden="true"><span>N</span><svg viewBox="0 0 12 16" focusable="false"><path d="M6 0 12 16 6 12 0 16Z"></path></svg></p>
+      <div class="map-overlay ov-top-right">
+        <div class="ov-pill ov-status" role="group" aria-label="Woodland status">
+          <p class="st-item year-chip"><span class="year-word">Year</span> <strong id="year-value">–</strong></p>
+          <p id="status-cash" class="st-item" hidden><span class="sr-only">Cash </span><strong id="status-cash-value">–</strong></p>
+          <p id="status-hours" class="st-item" hidden><strong id="status-hours-value">–</strong></p>
+          <p id="stand-chip" class="st-item stand-chip">Avg DBH – · BA –</p>
+          <button type="button" id="alert-badge" class="st-alert" aria-controls="alert" aria-expanded="false" hidden><span aria-hidden="true">⚠</span> <span id="alert-badge-count">0</span></button>
+          <button type="button" id="advance" class="advance">
+            <span class="advance-text"><span id="advance-label" class="btn-title">Advance Year</span><span id="advance-sub" class="sr-only">All racks · does not execute work</span></span>
+            <span class="advance-icon" aria-hidden="true">⟳</span>
+          </button>
+        </div>
       </div>
-      <p class="scale" aria-hidden="true"><svg id="scale-bar" class="scale-bar" width="80" height="9" viewBox="0 0 80 9" focusable="false"><path id="scale-path" d="M 1 1 V 8 H 79 V 1"></path></svg> <span id="scale-text"></span></p>
-      <div id="woodland-minimap" class="woodland-minimap" role="region" aria-label="Whole woodland mini-map" hidden></div>
-      <p id="map-status" class="map-status" hidden></p>
+
+      <div class="map-overlay ov-top-centre">
+        <p id="tutorial-prompt" class="ov-pill tutorial-prompt" role="status" hidden></p>
+        <p id="view25d-notice" class="ov-pill view25d-notice" role="status" hidden></p>
+        <div id="alert" class="alert ov-alert" role="region" aria-label="Priority-ranked woodland alerts" tabindex="-1"></div>
+      </div>
+
+      <div class="map-overlay ov-bottom-left">
+        <div id="legend-bar" class="ov-pill legend-bar" role="region" aria-label="Contextual map legend">
+          <span id="legend-context-label" class="legend-context-label">Woodland key:</span>
+          <div id="legend-compact-items" class="legend-compact-items"></div>
+          <div class="legend-bar-actions">
+            <button type="button" id="legend-toggle" class="link-button small-link legend-toggle" aria-controls="legend-panel" aria-expanded="false">Full legend ▾</button>
+            <button type="button" id="shortcuts-open" class="link-button small-link shortcuts-open" aria-haspopup="dialog" aria-keyshortcuts="?">? Keys</button>
+          </div>
+        </div>
+        <div id="overlay-legend" class="ov-pill overlay-legend" hidden></div>
+        <p class="scale ov-pill" aria-hidden="true"><svg id="scale-bar" class="scale-bar" width="80" height="9" viewBox="0 0 80 9" focusable="false"><path id="scale-path" d="M 1 1 V 8 H 79 V 1"></path></svg> <span id="scale-text"></span><span class="north-mark">N →</span></p>
+      </div>
+
+      <!-- R4: pocket-sized floating navigation (the old navigation dock is gone). The pad buttons sit by screen direction and
+           carry the true compass direction on that side of the rotated map: west up, north right, east down, south left. -->
+      <div class="map-overlay ov-bottom-right">
+        <div id="map-nav" class="ov-pill map-nav" role="group" aria-label="Map navigation">
+          <div class="nav-zoom" role="group" aria-label="Zoom">
+            <button type="button" id="zoom-in" class="nav-btn" aria-label="Zoom in"><span aria-hidden="true">+</span></button>
+            <button type="button" id="zoom-out" class="nav-btn" aria-label="Zoom out"><span aria-hidden="true">−</span></button>
+            <button type="button" id="zoom-fit" class="nav-btn nav-fit" aria-label="Fit the racks shown (reset view)"><span aria-hidden="true">⤢</span></button>
+          </div>
+          <div class="nav-pad" role="group" aria-label="Pan the map">
+            <button type="button" id="pan-west" class="nav-btn pad-up" aria-label="Pan west (up)">W</button>
+            <button type="button" id="pan-south" class="nav-btn pad-left" aria-label="Pan south (left)">S</button>
+            <span class="pad-hub" aria-hidden="true"></span>
+            <button type="button" id="pan-north" class="nav-btn pad-right" aria-label="Pan north (right)">N</button>
+            <button type="button" id="pan-east" class="nav-btn pad-down" aria-label="Pan east (down)">E</button>
+          </div>
+        </div>
+        <div id="woodland-minimap" class="woodland-minimap" role="region" aria-label="Whole woodland mini-map" hidden></div>
+      </div>
+      <p id="map-note" class="sr-only"></p>
 
       <!-- Floating full-legend popover (Option B): opens on demand without creating a permanent 3rd/4th layout column. -->
       <aside id="legend-panel" class="legend-panel" aria-labelledby="legend-heading" hidden>
@@ -685,26 +651,9 @@
         <p class="legend-foot">Letters, rings and shapes carry status. Fallen logs: direction schematic, not simulated. Expired shelter: map state only.</p>
       </aside>
     </div>
-
-    <!-- Compact contextual legend bar (Option B): shows symbols for active lens + overlay with Full legend expand toggle. -->
-    <div id="legend-bar" class="legend-bar" role="region" aria-label="Contextual map legend">
-      <span id="legend-context-label" class="legend-context-label">Woodland key:</span>
-      <div id="legend-compact-items" class="legend-compact-items"></div>
-      <div class="legend-bar-actions">
-        <button type="button" id="legend-toggle" class="link-button small-link legend-toggle" aria-controls="legend-panel" aria-expanded="false">Full legend ▾</button>
-        <button type="button" id="shortcuts-open" class="link-button small-link shortcuts-open" aria-haspopup="dialog" title="Keyboard shortcuts guide (?)">? Keys</button>
-      </div>
-    </div>
-
-    <!-- Active ground overlay legend strip (shown only when an overlay is selected). -->
-    <div id="overlay-legend" class="overlay-legend" hidden></div>
-
-    <div class="map-foot">
-      <p id="map-note" class="map-note"></p>
-      <p class="map-note map-note-end">Simulated light <button type="button" class="explain-btn explain-btn-xs" data-explain="modelled-light" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain simulated light">?</button> · Draft choices are not work orders</p>
-    </div>
   </section>
 
+  <button type="button" id="inspector-toggle" class="inspector-toggle" aria-controls="side" aria-expanded="true" aria-label="Collapse the inspector">«</button>
   <div id="side" class="side" data-pane="tree">
     <nav class="view-tabs" aria-label="Contextual side panel views">
       <button type="button" class="view-tab" data-pane-button="tree" aria-controls="pane-tree" aria-pressed="true">Tree</button>
@@ -821,7 +770,7 @@
       <section id="tree-panel" class="panel tree-panel" aria-labelledby="inspector-heading">
         <div id="inspector-empty" class="inspector-empty">
           <h2 class="eyebrow-heading">Reference tree</h2>
-          <p>No tree selected in this rack. Click a crown on the map, use the Trees tab, or type an exact tree ID below.</p>
+          <p>No tree selected in this rack. Click a crown on the map, use the Trees tab, or type a tree label such as R3-215 below.</p>
         </div>
         <div id="inspector-body" hidden>
           <div class="ref-card">
@@ -838,6 +787,10 @@
             <p id="insp-summary" class="ref-sub"></p>
             <dl id="insp-key" class="key-facts"></dl>
             <button type="button" id="crop-button" class="link-button small-link crop-action"></button>
+            <!-- A single tree can still be proposed for felling on its own, without the Crop Tree release workflow. It only
+                 queues one pending Fell order; Approve and Execute in the Work Plan stay separate. -->
+            <p id="add-reference-wrap" class="fell-self-row" hidden><button type="button" id="add-reference" class="secondary fell-self-button"><svg class="btn-icon" data-btn-icon="ccf-action-fell" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-fell" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Fell this tree</span></button>
+              <span class="small-note fell-self-note">Adds one pending order; nothing is cut until you approve and execute.</span></p>
           </div>
 
           <div id="salvage-inspector" class="field" hidden></div>
@@ -870,9 +823,6 @@
             </details>
             <div class="ref-actions">
               <p id="insp-pinned" class="small-note"></p>
-              <p class="ref-links">
-                <span id="add-reference-wrap" hidden><button type="button" id="add-reference" class="link-button small-link"></button></span>
-              </p>
             </div>
             <p id="crop-note" class="small-note crop-note"></p>
             <div id="prune-box" class="prune-box" hidden>
@@ -905,8 +855,8 @@
           <ul id="overlap-list" class="list"></ul>
         </div>
         <p class="field quick-id">
-          <label for="quick-id">Select by exact tree ID (case-sensitive; press Enter)</label>
-          <input id="quick-id" type="search" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <label for="quick-id">Find a tree by its label (press Enter)</label>
+          <input id="quick-id" type="search" placeholder="e.g. R3-215" autocomplete="off" autocapitalize="off" spellcheck="false">
         </p>
       </section>
     </div>
@@ -1036,8 +986,8 @@
       <section class="panel" aria-labelledby="trees-heading">
         <h2 id="trees-heading" tabindex="-1">Trees</h2>
         <p class="field">
-          <label for="tree-search">Filter by exact tree ID text (case-sensitive; Enter selects an exact match)</label>
-          <input id="tree-search" type="search" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <label for="tree-search">Filter by tree label (Enter selects an exact match)</label>
+          <input id="tree-search" type="search" placeholder="e.g. R3-215" autocomplete="off" autocapitalize="off" spellcheck="false">
         </p>
         <p id="rows-shown" class="small-note"></p>
         <div class="table-wrap" role="region" aria-labelledby="trees-heading" tabindex="0">
@@ -1104,7 +1054,6 @@
     <div id="pane-learn" class="pane">
       <section class="panel learn-panel" aria-labelledby="learn-heading">
         <h2 id="learn-heading" tabindex="-1">Learn</h2>
-        <div id="learn-step" class="learn-step"></div>
         <div id="learn-then-now" class="learn-then-now" hidden></div>
         <div id="learn-menu" class="learn-menu"></div>
         <p id="learn-storage-note" class="small-note" hidden></p>
@@ -1147,6 +1096,77 @@
     </section>
   </div>
 </aside>
+
+<!-- CCF-2D-FULLSCREEN R1: the long woodland details and secondary actions that used to sit in stacked bars above the map. -->
+<dialog id="details-dialog" class="details-dialog" aria-labelledby="details-dialog-title">
+  <div class="details-head">
+    <h2 id="details-dialog-title">Woodland details</h2>
+    <button type="button" id="details-close" class="secondary small">× Close</button>
+  </div>
+  <p id="experiment-badge" class="subtitle">Loading experiment…</p>
+  <div class="details-actions">
+    <button type="button" id="economy-toggle" class="economy-toggle" aria-pressed="false">
+      <span id="economy-toggle-label" class="btn-title">Money: Off</span>
+    </button>
+    <button type="button" id="inspect-open" class="woodland-open inspect-open" aria-haspopup="dialog">
+      <span aria-hidden="true">⌖</span>
+      <span class="btn-title">Inspect real woodland</span>
+    </button>
+    <button type="button" id="skip-review" class="skip-review">
+      <span class="skip-icon" aria-hidden="true">⏭</span>
+      <span class="skip-text"><span id="skip-review-label" class="btn-title">Skip → Yr 4 (Obs.)</span>
+        <span id="skip-review-sub" class="btn-sub">Quiet observation</span></span>
+    </button>
+    <button type="button" id="reread" class="reread" aria-label="Re-read current state"><span aria-hidden="true">↻</span> Re-read</button>
+  </div>
+  <section id="economy-strip" class="economy-strip" aria-label="Woodland cash, landowner hours, and retained timber" hidden>
+    <div class="economy-strip-item">
+      <span class="economy-strip-label">Cash</span>
+      <strong id="economy-cash" class="economy-strip-val">–</strong>
+    </div>
+    <div id="economy-hours-wrap" class="economy-strip-item" title="Remaining annual landowner hours (resets on Advance 1 Year)">
+      <span class="economy-strip-label">Landowner</span>
+      <strong id="economy-hours" class="economy-strip-val">–</strong>
+    </div>
+    <div id="economy-retained-wrap" class="economy-strip-item" title="Cumulative retained timber kept for own use (physical, non-cash)">
+      <span class="economy-strip-label">Retained</span>
+      <strong id="economy-retained" class="economy-strip-val">–</strong>
+    </div>
+    <div class="economy-strip-item economy-strip-stage">
+      <span class="economy-strip-label">Harvest stage</span>
+      <span id="economy-stage" class="economy-strip-text">–</span>
+    </div>
+    <p id="economy-strip-note" class="economy-strip-note">Sell &amp; Extract · Keep for Own Use · Leave as Deadwood</p>
+  </section>
+  <section class="summary" aria-label="Racks and Work Plan at a glance">
+    <div id="area-cards" class="area-cards"></div>
+    <div class="card plan-card">
+      <div class="plan-card-text">
+        <p id="plan-card-eyebrow" class="eyebrow">Shared Work Plan · all racks</p>
+        <p class="plan-card-main"><strong id="plan-summary">–</strong> <span id="plan-summary-sub" class="plan-card-sub"></span></p>
+      </div>
+      <button type="button" id="view-plan" class="link-button">View plan <span aria-hidden="true">→</span></button>
+    </div>
+  </section>
+  <!-- Compact notice line (UX-04); full disclosure and caveats stay verbatim behind Details. -->
+  <div class="notice" role="note" aria-label="About this experiment">
+    <span class="notice-icon" aria-hidden="true">ⓘ</span>
+    <p id="notice-line" class="notice-line"></p>
+    <details id="notice-details" class="notice-details">
+      <summary>Details</summary>
+      <div class="notice-body">
+        <p class="notice-text"><strong id="disclosure" class="notice-lead"></strong></p>
+        <p id="flags" class="flags"></p>
+        <p id="session-note" class="session-note"></p>
+        <p class="notice-links">
+          <button type="button" id="notice-provenance" class="link-button small-link">All experiment and model provenance</button>
+          <span aria-hidden="true"> · </span>
+          <button type="button" id="notice-structure" class="link-button small-link">Woodland structure (M_i, T_i)</button>
+        </p>
+      </div>
+    </details>
+  </div>
+</dialog>
 
 <dialog id="execute-dialog" aria-labelledby="execute-title" aria-describedby="execute-text">
   <h2 id="execute-title"></h2>

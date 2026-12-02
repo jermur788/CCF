@@ -1,7 +1,7 @@
 // S0c provenance: panels/fell-draft.js [L4] — section(s) 13 from multi.js
 import { addAvailability, announce, applyPayload, call, currentFence, lockCommands, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
 import { el, fixed, label, listIds, plural, setIconLabel } from '../dom.js';
-import { DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, referenceIn, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
+import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, referenceIn, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
   // ---- Competition and Fell draft -------------------------------------------------------------------------------------
 
   export function competitionTag() { return JSON.stringify([state.view ? currentFence() : null, state.competitionTarget]); }
@@ -40,6 +40,20 @@ import { DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId,
     }
   }
 
+  // ---- Crop Tree gate for competitor felling ----------------------------------------------------------------------------
+  // Competitors are chosen to release a retained Crop Tree, so their ticks and the competitor Add button stay locked until
+  // the inspected living tree is marked as a Crop Tree. The moment it is marked, the next render unlocks them. A single tree
+  // can still be proposed on its own with the separate "Fell this tree" button (#add-reference).
+  export const CROP_GATE_TEXT = 'Mark this tree as a Crop Tree first to select and fell its competitors.';
+
+  // True while the competition reading for the inspected tree is shown and that tree is not (yet) a Crop Tree.
+  export function competitorCropGateActive() {
+    const report = currentReport();
+    if (!report) return false;
+    const area = areaView(state.areaId);
+    return !(area && area.cropTreeIds.includes(report.targetTreeId));
+  }
+
   function inspectedCrop() {
     const comp = state.competition;
     if (!comp || state.lock) return null;
@@ -50,7 +64,7 @@ import { DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId,
   function releaseReason() {
     const comp = inspectedCrop();
     return comp && comp.areaId === state.areaId && comp.report.targetTreeId === referenceIn(state.areaId)
-      ? 'Competition release for retained Crop Tree ' + comp.report.targetTreeId + ' (operator intent)' : '';
+      ? 'Competition release for retained Crop Tree ' + treeLabel(comp.report.targetTreeId) + ' (operator intent)' : '';
   }
 
   export function renderCompetition() {
@@ -62,6 +76,10 @@ import { DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId,
     const more = [];
     let sub = '';
     if (report) {
+      const cropGate = competitorCropGateActive();
+      // Ticks made before the Crop designation was removed must not be added while the list is locked, so they are dropped
+      // (draft choices are page-only; nothing has been sent).
+      if (cropGate && draftOf(areaId).length > 0) state.drafts[areaId] = { ref: referenceIn(areaId), ids: [] };
       const chosen = new Set(draftOf(areaId));
       const planLocked = state.view.approved !== null;
       const frozenNow = state.lock !== null || state.batch !== null;
@@ -70,20 +88,22 @@ import { DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId,
       if (report.topFive.length === 0) {
         parts.push(el('p', { class: 'comp-empty' }, 'No living competitor inside the ' + report.cutoffM + ' m cutoff.'));
       } else {
+        if (cropGate) parts.push(el('p', { id: 'competitor-crop-gate', class: 'note comp-gate-note', 'data-crop-gate': 'locked' }, CROP_GATE_TEXT));
         parts.push(el('p', { class: 'comp-head', 'aria-hidden': 'true' }, el('span', null, ''), el('span', null, 'Tree · DBH · CI share'),
           el('span', null, 'Distance'), el('span', null, 'Crowding')));
-        parts.push(el('ol', { class: 'comp-rows', 'aria-label': 'Five strongest competitors of ' + report.targetTreeId },
+        parts.push(el('ol', { class: 'comp-rows' + (cropGate ? ' crop-gated' : ''), 'aria-label': 'Five strongest competitors of ' + treeLabel(report.targetTreeId),
+          'aria-describedby': cropGate ? 'competitor-crop-gate' : null },
           ...report.topFive.map((n, index) => {
             const why = blockedReason(areaId, n.treeId);
             const ticked = chosen.has(n.treeId) && !why;
-            const disabled = Boolean(why) || planLocked || frozenNow;
+            const disabled = Boolean(why) || planLocked || frozenNow || cropGate;
             const input = el('input', { type: 'checkbox', 'data-draft': n.treeId, 'data-focus-key': 'draft:' + n.treeId,
               checked: ticked, disabled });
             const spTag = SPECIES_SHORT[speciesOf(n.treeId)] || 'S';
             const meta = spTag + ' · ' + fixed(n.dbhCm, 1) + ' cm · ' + fixed(n.sharePercent, 1) + '%';
             return el('li', { class: 'comp-row' + (ticked ? ' chosen' : '') + (why ? ' blocked' : '') },
-              el('label', why ? { title: 'Competitor ' + (index + 1) + ' · ' + n.treeId + ' · ' + why + ' · ' + meta } : null, input,
-                el('span', { class: 'comp-id' }, el('span', { class: 'rank' }, String(index + 1)), el('span', { class: 'mono' }, n.treeId)),
+              el('label', why ? { title: 'Competitor ' + (index + 1) + ' · ' + treeLabel(n.treeId) + ' · ' + why + ' · ' + meta } : null, input,
+                el('span', { class: 'comp-id' }, el('span', { class: 'rank' }, String(index + 1)), el('span', { class: 'mono' }, treeLabel(n.treeId))),
                 el('span', { class: 'comp-num comp-dist' }, fixed(n.distanceM, 2) + ' m'),
                 el('span', { class: 'comp-num comp-ci' }, fixed(n.contribution, 4), el('span', { class: 'comp-strength' }, n.strength)),
                 el('span', { class: 'comp-line' },
@@ -122,13 +142,17 @@ import { DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId,
     if (form.hidden) return;
     const count = draftOf(areaId).filter((id) => !blockedReason(areaId, id)).length;
     const availability = addAvailability();
+    const cropGate = competitorCropGateActive();
+    form.setAttribute('data-crop-gate', cropGate ? 'locked' : 'open');
     byId('draft-count').textContent = state.batch ? 'Adding — please wait' : plural(count, 'selected', 'selected') + ' · draft only';
     const notice = state.draftNotice && state.draftNotice.areaId === areaId ? state.draftNotice.text : '';
     setIconLabel(byId('add-button'), 'ccf-action-fell', state.batch
       ? 'Adding ' + Math.min(state.batch.confirmed.length + 1, state.batch.ids.length) + ' of ' + state.batch.ids.length + '…'
       : count > 0 ? 'Add selected ' + count + ' to Fell plan' : 'Add selected to Fell plan');
-    byId('add-caption').textContent = notice || (availability.ok || count === 0 && !state.view.approved && !state.lock
-      ? 'Queues proposals only. Approve and Execute are separate.' : availability.why);
+    // While the Crop Tree gate is shut the draft is empty, so renderCommandGate (api.js) keeps #add-button disabled.
+    byId('add-caption').textContent = cropGate ? 'Locked until this tree is a Crop Tree.' :
+      notice || (availability.ok || count === 0 && !state.view.approved && !state.lock
+        ? 'Queues proposals only. Approve and Execute are separate.' : availability.why);
     renderReasonPicker();
   }
 
@@ -144,7 +168,7 @@ import { DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId,
     if (release === '') checkbox.checked = false;
     byId('release-wrap').hidden = release === '';
     byId('release-label').textContent = release === '' ? '' :
-      'Record this as competition release for retained Crop Tree ' + state.competition.report.targetTreeId;
+      'Record this as competition release for retained Crop Tree ' + treeLabel(state.competition.report.targetTreeId);
     byId('reason').disabled = state.batch !== null;
     const reason = reasonToSend(false);
     const summary = reason.length > 42 ? reason.slice(0, 40) + '…' : reason;
@@ -195,6 +219,8 @@ import { DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId,
     const ref = referenceIn(areaId);
     if (!ref || state.batch || state.lock || state.view.approved) return;
     if (on && blockedReason(areaId, treeId)) return;
+    // The numbered map buttons reach here too: no competitor can be ticked until the inspected tree is a Crop Tree.
+    if (on && competitorCropGateActive()) { announce(CROP_GATE_TEXT); return; }
     if (state.batchResult) dismissBatchResult(false);
     const draft = state.drafts[areaId] && state.drafts[areaId].ref === ref ? state.drafts[areaId] : { ref, ids: [] };
     const had = draft.ids.includes(treeId);
@@ -203,7 +229,7 @@ import { DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId,
     state.drafts[areaId] = draft;
     state.draftNotice = null;
     hooks.renderAll();
-    announce((on ? 'Added ' : 'Removed ') + treeId + (on ? ' to' : ' from') + ' the Fell draft (' + draft.ids.length + ' selected; not yet queued).');
+    announce((on ? 'Added ' : 'Removed ') + treeLabel(treeId) + (on ? ' to' : ' from') + ' the Fell draft (' + draft.ids.length + ' selected; not yet queued).');
   }
 
   export function clearDraft() {
@@ -264,7 +290,7 @@ import { DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId,
     if (result.confirmed.length === result.ids.length) resetReasonPicker();
     if (result.unconfirmed) {
       lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
-        'Adding ' + result.unconfirmed.treeId + ' to the Work Plan: no confirmed result was received.');
+        'Adding ' + treeLabel(result.unconfirmed.treeId) + ' to the Work Plan: no confirmed result was received.');
     } else {
       hooks.renderAll();
     }
@@ -282,11 +308,11 @@ import { DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId,
   function batchSummary(result) {
     const n = result.ids.length;
     if (result.confirmed.length === n) {
-      return 'Added ' + plural(n, 'tree', 'trees') + ' to the Fell plan as pending orders (not felled): ' + listIds(result.confirmed) +
+      return 'Added ' + plural(n, 'tree', 'trees') + ' to the Fell plan as pending orders (not felled): ' + listIds(result.confirmed.map(treeLabel)) +
         '. Total pending ' + state.view.pending.length + '.';
     }
-    const stopped = result.refused ? 'refused ' + result.refused.treeId : result.guard ? 'refused ' + result.guard.treeId :
-      result.unconfirmed ? 'no confirmed result for ' + result.unconfirmed.treeId : 'not sent';
+    const stopped = result.refused ? 'refused ' + treeLabel(result.refused.treeId) : result.guard ? 'refused ' + treeLabel(result.guard.treeId) :
+      result.unconfirmed ? 'no confirmed result for ' + treeLabel(result.unconfirmed.treeId) : 'not sent';
     return 'Stopped after ' + result.confirmed.length + ' of ' + n + ': ' + stopped + '.';
   }
 
@@ -301,27 +327,27 @@ import { DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId,
     const complete = result.confirmed.length === n;
     box.setAttribute('class', 'batch-result' + (complete ? '' : result.confirmed.length > 0 ? ' partial' : ' failed') +
       (state.batchResultOpen ? ' open' : ''));
-    const stopped = result.refused ? ' · refused ' + result.refused.treeId : result.guard ? ' · refused ' + result.guard.treeId :
-      result.unconfirmed ? ' · unconfirmed ' + result.unconfirmed.treeId : '';
+    const stopped = result.refused ? ' · refused ' + treeLabel(result.refused.treeId) : result.guard ? ' · refused ' + treeLabel(result.guard.treeId) :
+      result.unconfirmed ? ' · unconfirmed ' + treeLabel(result.unconfirmed.treeId) : '';
     const title = complete ? 'Added ' + plural(n, 'tree', 'trees') + ' to the Fell plan' : 'Stopped after ' + result.confirmed.length + ' of ' + n + stopped;
     const head = el('div', { class: 'batch-head' }, el('p', { class: 'alert-title', title }, title),
       el('button', { type: 'button', class: 'link-button batch-more', 'data-batch': 'more', 'aria-expanded': String(Boolean(state.batchResultOpen)),
         'aria-controls': 'batch-body' }, state.batchResultOpen ? 'Hide details' : 'Details'),
       el('button', { type: 'button', class: 'link-button', 'data-batch': 'dismiss', 'aria-label': 'Dismiss the Add result' }, '× Dismiss'));
-    const parts = [el('p', null, 'Added as pending (not felled): ', el('span', { class: 'mono' }, listIds(result.confirmed)))];
+    const parts = [el('p', null, 'Added as pending (not felled): ', el('span', { class: 'mono' }, listIds(result.confirmed.map(treeLabel))))];
     if (result.refused) {
-      parts.push(el('p', null, 'Refused: ', el('span', { class: 'mono' }, result.refused.treeId), ' — ',
+      parts.push(el('p', null, 'Refused: ', el('span', { class: 'mono' }, treeLabel(result.refused.treeId)), ' — ',
         el('code', null, result.refused.code), ' ' + result.refused.message));
     }
     if (result.guard) {
-      parts.push(el('p', null, 'Refused by server: ', el('span', { class: 'mono' }, result.guard.treeId), ' — ',
+      parts.push(el('p', null, 'Refused by server: ', el('span', { class: 'mono' }, treeLabel(result.guard.treeId)), ' — ',
         el('code', null, result.guard.code), ' (HTTP ' + result.guard.status + ') ' + result.guard.message));
     }
     if (result.unconfirmed) {
-      parts.push(el('p', null, 'Unconfirmed: ', el('span', { class: 'mono' }, result.unconfirmed.treeId)));
+      parts.push(el('p', null, 'Unconfirmed: ', el('span', { class: 'mono' }, treeLabel(result.unconfirmed.treeId))));
     }
     if (result.unattempted.length > 0) {
-      parts.push(el('p', null, 'Not attempted: ', el('span', { class: 'mono' }, listIds(result.unattempted))));
+      parts.push(el('p', null, 'Not attempted: ', el('span', { class: 'mono' }, listIds(result.unattempted.map(treeLabel)))));
     }
     box.replaceChildren(head, el('div', { id: 'batch-body', class: 'batch-body' }, ...parts));
   }

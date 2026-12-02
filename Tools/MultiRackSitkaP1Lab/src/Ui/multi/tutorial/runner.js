@@ -3,14 +3,16 @@
 // step's read-only check, records one-way progress and draws the tutorial chrome. It contains no lesson prose and no lesson
 // ids, never sends a forestry command, never switches panes on its own (only "Show me how" or an explicit click does) and
 // never does forestry arithmetic: it only formats engine numbers for display.
-import { CHECKS, LATCHED_CHECK_IDS, captureBaseline, checkIdsOf, evaluateCheck, isCheckable, reviewTargetOf } from './checks.js';
-import { CHROME, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu } from './curriculum.js';
+import { CHECKS, LATCHED_CHECK_IDS, captureBaseline, checkIdsOf, evaluateCheck, isCheckable, progressFigures, reviewTargetOf } from './checks.js';
+import { CHROME, INTRO_PAGES, OPENING_CHOICES, applyStyle, isStartable, lessonById, renderCurriculumMenu, renderIntroIllustration } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
+import { announce, applyPayload, clearAlert, currentFence, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
 import { el, explainTrigger, fixed } from '../dom.js';
+import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { createStarterWoodland } from '../dialogs/woodland.js';
 import { setLens } from '../modes/interactive.js';
 import { showPane } from '../panels/work-plan.js';
-import { EXPLANATIONS, byId, hooks, state } from '../store.js';
+import { EXPLANATIONS, byId, hooks, isMultiLaneStand, resetSessionUiState, state, treeLabel } from '../store.js';
 
 let progress = null;
 const ui = {
@@ -21,6 +23,9 @@ const ui = {
   news: false,
   renderKey: null,
   promptKey: null,
+  introPage: 0, // 0-based page of the opening introduction (in memory only; never saved)
+  starterLoading: false, // a quiet starter-woodland create is waiting for the server
+  starterTransportLost: false, // the last quiet starter-woodland create got no answer from the page server
 };
 
 // ---- small helpers -------------------------------------------------------------------------------------------------
@@ -76,6 +81,26 @@ function queueRender() {
 function setFlagAttribute(node, name, on) {
   if (on) node.setAttribute(name, '');
   else node.removeAttribute(name);
+}
+
+// The baseline a step's check reads. A step with baselineFrom (execute1) reads the earlier step's baseline, so work the
+// player already approved and executed during that earlier step counts. It falls back to the step's own baseline when the
+// earlier one is missing or belongs to another session (new woodland, Load).
+function checkBaselineOf(entry, step, sessionId) {
+  const earlier = step.baselineFrom ? entry.baselines[step.baselineFrom] : null;
+  if (earlier && typeof earlier === 'object' && earlier.sessionId === sessionId) return earlier;
+  return entry.baselines[step.id];
+}
+
+// Records latched checks (LATCHED_CHECK_IDS) that are true now. Returns true when something new was recorded.
+function latchSeen(baseline, ids, snapshot) {
+  let changed = false;
+  for (const id of ids) {
+    if (!LATCHED_CHECK_IDS.includes(id)) continue;
+    if (!baseline.seen || typeof baseline.seen !== 'object') baseline.seen = {};
+    if (baseline.seen[id] !== true && evaluateCheck({ id }, snapshot, null)) { baseline.seen[id] = true; changed = true; }
+  }
+  return changed;
 }
 
 // ---- lesson control ------------------------------------------------------------------------------------------------
@@ -254,13 +279,14 @@ function renderThenNow(lesson, entry) {
     [CHROME.rowCrops, then.summary ? String(then.summary.cropTreeCount) : '–', now.summary ? String(now.summary.cropTreeCount) : '–'],
   ];
   const table = el('table', { class: 'tutorial-then-now', 'data-then-now': 'table' },
-    el('caption', { class: 'sr-only' }, CHROME.thenNowHeading + ' · ' + CHROME.rowTree + ' ' + snap.treeId),
-    el('thead', null, el('tr', null, el('th', { scope: 'col' }, CHROME.rowTree + ' ' + snap.treeId),
+    el('caption', { class: 'sr-only' }, CHROME.thenNowHeading + ' · ' + CHROME.rowTree + ' ' + treeLabel(snap.treeId)),
+    el('thead', null, el('tr', null, el('th', { scope: 'col' }, CHROME.rowTree + ' ' + treeLabel(snap.treeId)),
       el('th', { scope: 'col' }, CHROME.thenCol), el('th', { scope: 'col' }, CHROME.nowCol))),
     el('tbody', null, ...rows.map(([name, a, b]) => el('tr', null, el('th', { scope: 'row' }, name),
       el('td', { 'data-then': name }, a), el('td', { 'data-now': name }, b)))));
-  const caution = view.sessionId !== snap.identity.sessionId ? el('p', { class: 'small-note' }, CHROME.thenNowCaution) : null;
-  box.replaceChildren(heading, table, caution);
+  // replaceChildren() would print a null argument as the text "null", so the caution is only passed when shown.
+  if (view.sessionId !== snap.identity.sessionId) box.replaceChildren(heading, table, el('p', { class: 'small-note' }, CHROME.thenNowCaution));
+  else box.replaceChildren(heading, table);
 }
 
 // ---- the Learn pane and chrome -------------------------------------------------------------------------------------
@@ -272,6 +298,33 @@ function stepStatus(lesson, step, snapshot) {
   if (usesStarter && !CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter || null })) return 'starter';
   if (!isCheckable(spec) || !snapshot.view || !snapshot.view.woodlandSummary) return 'uncheckable';
   return 'waiting';
+}
+
+// Live, non-blocking progress lines inside the step card. Every figure comes from progressFigures() (engine data only).
+function renderProgress(step, snapshot, baseline) {
+  const figures = progressFigures(step.progress.kind, snapshot, baseline, step.progress.params || null);
+  if (!figures) return null;
+  const line = (key, text, value, target) => el('li', { 'data-progress-key': key, 'data-value': String(value),
+    'data-target': target === undefined ? '' : String(target) }, text);
+  let items;
+  let note = null;
+  if (step.progress.kind === 'cropRelease') {
+    items = [line('crops', CHROME.progressCrops(figures.crops, figures.cropTarget), figures.crops, figures.cropTarget),
+      line('fells', CHROME.progressFells(figures.fells, figures.fellTarget), figures.fells, figures.fellTarget)];
+    note = CHROME.progressReleaseNote;
+  } else {
+    items = [line('waiting', CHROME.progressWaiting(figures.waiting), figures.waiting),
+      line('executed', CHROME.progressExecuted(figures.executed), figures.executed ? 1 : 0)];
+  }
+  return el('div', { class: 'small-note', 'data-tutorial-progress': step.progress.kind, 'aria-live': 'polite' },
+    el('ul', null, ...items), note ? el('p', { class: 'small-note' }, note) : null);
+}
+
+function starterButton(lesson) {
+  const create = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-create-starter',
+    'data-focus-key': 'tutorial-create-starter' }, CHROME.createStarter);
+  create.addEventListener('click', () => createStarterQuietly(lesson.starter));
+  return create;
 }
 
 function renderStepCard(lesson, entry, step, snapshot) {
@@ -305,20 +358,40 @@ function renderStepCard(lesson, entry, step, snapshot) {
       el('p', null, step.why));
     if (step.explainId && EXPLANATIONS[step.explainId]) why.append(el('p', null, explainTrigger(step.explainId, CHROME.explainMore)));
     card.append(why);
+    // TUTORIAL-POLISH-20261202 (Repair 1): the starter woodland is now created quietly as Step 1 (a read step) opens, so a
+    // failed create must leave a retry right here; read steps used to offer only Continue.
+    const needsStarter = Boolean(lesson.starter) && !ui.starterLoading && !CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter });
+    // Placed just above the retry button, so it is in view when the dock scrolls to that button.
+    let transportNote = needsStarter && ui.starterTransportLost
+      ? el('p', { class: 'small-note', role: 'alert', 'data-tutorial-starter-error': 'transport' }, CHROME.starterTransport) : null;
     if (step.kind === 'read') {
       const cont = el('button', { type: 'button', class: 'primary small', id: 'tutorial-continue', 'data-focus-key': 'tutorial-continue' }, CHROME.continue);
       cont.addEventListener('click', () => onContinue(lesson.lessonId, step.id));
-      card.append(el('p', { class: 'actions' }, cont));
+      if (needsStarter) {
+        card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': 'starter', role: 'status' }, CHROME.starterNeeded));
+        if (transportNote) card.append(transportNote);
+        transportNote = null;
+        card.append(el('p', { class: 'actions' }, starterButton(lesson), ' ', cont));
+      } else {
+        card.append(el('p', { class: 'actions' }, cont));
+      }
     } else {
       const status = stepStatus(lesson, step, snapshot);
       const text = status === 'starter' ? CHROME.starterNeeded : status === 'uncheckable' ? CHROME.cannotCheck : CHROME.waiting;
       card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': status, role: 'status' }, text));
-      if (status === 'starter' && lesson.starter) {
-        const create = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-create-starter',
-          'data-focus-key': 'tutorial-create-starter' }, CHROME.createStarter);
-        create.addEventListener('click', () => createStarterWoodland(lesson.starter));
-        card.append(el('p', { class: 'actions' }, create));
+      if (status === 'waiting' && step.progress) {
+        const progressBox = renderProgress(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
+        if (progressBox) card.append(progressBox);
       }
+      if (status === 'starter' && needsStarter) {
+        if (transportNote) card.append(transportNote);
+        transportNote = null;
+        card.append(el('p', { class: 'actions' }, starterButton(lesson)));
+      }
+    }
+    if (transportNote) card.append(transportNote);
+    if (ui.starterLoading) {
+      card.append(el('p', { class: 'small-note', role: 'status', 'data-tutorial-starter-loading': '' }, CHROME.starterLoading));
     }
     parts.push(card);
   }
@@ -344,6 +417,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
 function renderMenu() {
   renderCurriculumMenu(byId('learn-menu'), progress, ui.resetAsked, {
     onStart: startLesson,
+    onOpenIntro: openIntro,
     onAskReset: () => { ui.resetAsked = true; ui.renderKey = null; queueRender(); },
     onCancelReset: () => { ui.resetAsked = false; ui.renderKey = null; queueRender(); },
     onConfirmReset: () => {
@@ -359,17 +433,15 @@ function renderMenu() {
   byId('learn-storage-note').hidden = isStorageAvailable();
 }
 
+// CCF-2D-FULLSCREEN: the prompt now floats over the map and wraps in full, so it needs no native tooltip.
 function renderPrompt(step) {
   const prompt = byId('tutorial-prompt');
-  const notice = prompt.closest('.notice');
   const text = step ? step.prompt : '';
   if (ui.promptKey !== text) {
     ui.promptKey = text;
     prompt.textContent = text;
-    prompt.title = text;
   }
   prompt.hidden = !step;
-  if (notice) notice.classList.toggle('has-tutorial-prompt', Boolean(step));
 }
 
 function renderLearnTab() {
@@ -403,19 +475,182 @@ function sameHalo(a, b) {
   return (a === null && b === null) || (a !== null && b !== null && a.areaId === b.areaId && a.treeId === b.treeId);
 }
 
+// ---- the lesson's starter woodland, without the New Woodland dialog ------------------------------------------------------
+// TUTORIAL-POLISH-20261202: dialogs/woodland.js createStarterWoodland() opens the visible New Woodland dialog, fills in the
+// recipe, waits for the options and preview round trips and only then submits, so the Woodland Builder flashed on screen
+// after "Start Guided Tutorial". This posts the very same api/multi/woodland/new body that submitNewWoodland() builds for a
+// starter recipe (choice 'custom', the lesson's recipe, the command fence, Money and the natural-process switches) and mirrors
+// its success branch, without showing the dialog. The recipe values are lesson constants; Core validates them (D-020) and
+// this function does no forestry arithmetic. Unsaved progress still goes through the dialog, because only the dialog has the
+// explicit discard confirmation. Every other failure keeps the current woodland and leaves "Create the starter woodland" in
+// the step card (on read steps too, so Step 1 offers it straight away): a Core or page-server refusal or a payload-budget
+// error is shown in the page's usual alert; an answer that never arrived is reported in the step card and is NOT retried
+// automatically. If that lost request did reach Core, a retry carries the old command fence, Core refuses it as stale and
+// the refusal re-reads the current woodland, so a retry can never create the woodland twice.
+async function createStarterQuietly(starter) {
+  if (!starter || !state.view || state.busy || state.batch || state.queueRunning) return;
+  if (state.hasUnsavedProgress === true) {
+    await createStarterWoodland(starter);
+    return;
+  }
+  const body = {
+    fence: currentFence(),
+    choice: 'custom',
+    presetId: null,
+    recipe: {
+      widthM: starter.widthM, lengthM: starter.lengthM, laneCount: starter.laneCount, startAgeYears: starter.startAgeYears,
+      stemsPerHa: starter.stemsPerHa, seed: starter.seed, speciesMix: starter.speciesMix,
+      oakPercent: starter.oakPercent, beechPercent: starter.beechPercent,
+    },
+    builder: null,
+    economyEnabled: Boolean(starter.economyEnabled),
+    confirmDiscardUnsaved: false,
+    jayAcornDispersal: Boolean(starter.jayAcornDispersal),
+    nearbyOakWoodland: false,
+    stormModel: starter.stormModel === 1 ? 1 : 0,
+    standingDeadwood: Boolean(starter.standingDeadwood),
+  };
+  if (starter.siteMoisture) body.siteMoisture = starter.siteMoisture;
+
+  ui.starterLoading = true;
+  ui.starterTransportLost = false;
+  ui.renderKey = null;
+  state.busy = true;
+  document.documentElement.classList.add('busy');
+  queueRender();
+  const outcome = await jsonCall('api/multi/woodland/new', 'POST', body);
+  state.busy = false;
+  document.documentElement.classList.remove('busy');
+  ui.starterLoading = false;
+  ui.renderKey = null;
+
+  if (outcome.kind === 'ok' && outcome.payload && outcome.payload.view) {
+    const useLaneReads = outcome.payload.view.areas && outcome.payload.view.areas.length >= 3;
+    resetSessionUiState();
+    clearAlert();
+    if (useLaneReads) {
+      const frame = await refreshMultiStandFrame(null, false, 'New woodland');
+      if (frame.kind !== 'ok') { queueRender(); return; }
+    } else {
+      applyPayload(outcome.payload, false);
+    }
+    announce('Started new woodland: ' + (hooks.experimentBadgeText() || state.view.experiment.experimentId) + '.');
+    hooks.refreshReviewPreview();
+    if (state.historyOpen) hooks.loadHistoryIndex(null, false);
+    if (byId('side').getAttribute('data-pane') === 'details') hooks.refreshStructure();
+    return;
+  }
+  if (outcome.kind === 'budget') {
+    showBudgetExceeded('New woodland', outcome.budget);
+    queueRender();
+    return;
+  }
+  if (outcome.kind === 'transport') {
+    ui.starterTransportLost = true;
+    queueRender();
+    return;
+  }
+  const notice = noticeOf(outcome);
+  if (notice.code === 'WoodlandUnsavedProgress') {
+    await createStarterWoodland(starter);
+    queueRender();
+    return;
+  }
+  if (outcome.kind === 'refused' && outcome.payload && outcome.payload.view) {
+    if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'New woodland');
+    else applyPayload(outcome.payload, false);
+    showRefusal(CHROME.starterWhat, notice);
+  } else {
+    showGuardRefusal(CHROME.starterWhat, outcome.status, notice);
+  }
+  queueRender();
+}
+
 // ---- public entry points (main.js) ------------------------------------------------------------------------------------
 
 export function initTutorial() {
   progress = load();
-  byId('tutorial-opening-title').textContent = CHROME.openingTitle;
-  byId('tutorial-opening-note').textContent = CHROME.openingNote;
-  const actions = byId('tutorial-opening-actions');
-  actions.replaceChildren(...OPENING_CHOICES.map((choice) => {
+  // The introduction body sits between the dialog's existing title and actions; multi.html itself is unchanged.
+  // replaceChildren (not insertBefore) because the ui-smoke-multiarea DOM stand-in implements only the former.
+  const dialog = byId('tutorial-opening');
+  if (!byId('tutorial-intro-body')) {
+    dialog.replaceChildren(byId('tutorial-opening-title'), el('div', { id: 'tutorial-intro-body' }),
+      byId('tutorial-opening-actions'), byId('tutorial-opening-note'));
+  }
+  // Wide enough for text beside an illustration (multi.css caps .tutorial-opening at 32rem and is not changed here). The
+  // global dialog rule keeps max-height: calc(100vh - 2rem), so a short window scrolls inside the dialog rather than the page.
+  applyStyle(dialog, { width: 'min(72rem, calc(100vw - 2rem))', maxWidth: 'none' });
+  renderIntroPage();
+  byId('learn-storage-note').textContent = CHROME.storageNote;
+  // Choosing Learn before the player has picked how to start (for example after closing the introduction with Escape)
+  // shows the introduction again. Once a choice is recorded, Learn only opens the Learn pane; the menu entry reopens it.
+  for (const trigger of document.querySelectorAll('#learn-open, [data-pane-button="learn"]')) {
+    trigger.addEventListener('click', () => { if (progress && progress.opening === null) openIntro(); });
+  }
+}
+
+// ---- three-page opening introduction -----------------------------------------------------------------------------------
+
+function introButton(id, className, text, onClick) {
+  const button = el('button', { type: 'button', class: className, id }, text);
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+function goToIntroPage(index) {
+  ui.introPage = Math.max(0, Math.min(INTRO_PAGES.length - 1, index));
+  renderIntroPage();
+  focusIntro();
+}
+
+function renderIntroPage() {
+  const index = ui.introPage;
+  const page = INTRO_PAGES[index];
+  const last = index === INTRO_PAGES.length - 1;
+  byId('tutorial-opening-title').textContent = page.title;
+  const list = el(page.ordered ? 'ol' : 'ul', null, ...page.points.map((point) => el('li', null, point)));
+  // Text and illustration side by side; flex-wrap stacks them when the dialog is too narrow for both (no media query needed).
+  const text = applyStyle(el('div', { class: 'tutorial-intro-text', 'data-intro-text': '' },
+    el('p', null, page.lead),
+    el('p', null, el('strong', null, page.listHeading)),
+    list,
+    el('p', { class: last ? null : 'small-note' }, last ? el('strong', null, CHROME.openingTitle) : page.footer)),
+  { flex: '1 1 20rem', minWidth: '0' });
+  const figure = renderIntroIllustration(page);
+  const columns = applyStyle(el('div', { class: 'tutorial-intro-columns', 'data-intro-columns': '' }, text, figure),
+    { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '1rem 1.5rem' });
+  byId('tutorial-intro-body').replaceChildren(
+    el('p', { class: 'eyebrow', id: 'tutorial-intro-page', 'data-intro-page': String(index + 1) }, CHROME.introPageOf(index + 1, INTRO_PAGES.length)),
+    columns);
+  const nav = applyStyle(el('p', { class: 'actions' }), { gridColumn: '1 / -1', margin: '0' });
+  if (index > 0) nav.append(introButton('tutorial-intro-back', 'secondary', CHROME.introBack, () => goToIntroPage(index - 1)));
+  if (!last) nav.append(introButton('tutorial-intro-next', 'primary', CHROME.introNext, () => goToIntroPage(index + 1)));
+  const choices = last ? OPENING_CHOICES.map((choice) => {
     const button = el('button', { type: 'button', class: 'secondary tutorial-opening-choice', 'data-tutorial-opening': choice.key }, choice.label);
     button.addEventListener('click', () => onOpeningChoice(choice));
     return button;
-  }));
-  byId('learn-storage-note').textContent = CHROME.storageNote;
+  }) : [];
+  const actions = byId('tutorial-opening-actions');
+  // The three opening choices sit in one row when there is room, so page 3 fits a 720 px tall window without scrolling.
+  applyStyle(actions, { gridTemplateColumns: last ? 'repeat(auto-fit, minmax(14rem, 1fr))' : '' });
+  actions.replaceChildren(...choices, nav);
+  byId('tutorial-opening-note').textContent = last ? CHROME.openingNote : CHROME.introNote;
+}
+
+function focusIntro() {
+  const dialog = byId('tutorial-opening');
+  const target = dialog.querySelector('#tutorial-intro-next') || dialog.querySelector('[data-tutorial-opening]');
+  if (target) target.focus();
+}
+
+// Opens the introduction at page 1 (the Learn menu entry, or Learn before any choice). Never over another dialog.
+function openIntro() {
+  const dialog = byId('tutorial-opening');
+  if (dialog.open || document.querySelector('dialog[open]') || state.inspection) return;
+  ui.introPage = 0;
+  renderIntroPage();
+  dialog.showModal();
+  focusIntro();
 }
 
 function onOpeningChoice(choice) {
@@ -426,7 +661,9 @@ function onOpeningChoice(choice) {
   if (choice.lessonId) startLesson(choice.lessonId);
   if (choice.createStarter) {
     const lesson = lessonById(choice.lessonId);
-    if (lesson && lesson.starter) createStarterWoodland(lesson.starter);
+    // Reopened from Learn while already in the starter woodland: keep it rather than replacing the player's work.
+    const alreadyStarter = state.view && lesson && CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter || null });
+    if (lesson && lesson.starter && !alreadyStarter) createStarterQuietly(lesson.starter);
   }
 }
 
@@ -436,9 +673,12 @@ function maybeOpenOpening() {
   ui.openingShown = true;
   const dialog = byId('tutorial-opening');
   window.setTimeout(() => {
-    if (!dialog.open && !document.querySelector('dialog[open]')) dialog.showModal();
-    const first = dialog.querySelector('[data-tutorial-opening]');
-    if (first) first.focus();
+    if (!dialog.open && !document.querySelector('dialog[open]')) {
+      ui.introPage = 0;
+      renderIntroPage();
+      dialog.showModal();
+    }
+    focusIntro();
   }, 0);
 }
 
@@ -467,16 +707,18 @@ export function tutorialAfterRender(st) {
       if (target !== null) { baseline.reviewTargetYear = target; dirty = true; }
     }
     const spec = bindCheck(step.check, lesson);
-    for (const id of checkIdsOf(spec)) {
-      if (!LATCHED_CHECK_IDS.includes(id)) continue;
-      if (!baseline.seen || typeof baseline.seen !== 'object') baseline.seen = {};
-      if (baseline.seen[id] !== true && evaluateCheck({ id }, snapshot, null)) { baseline.seen[id] = true; dirty = true; }
-    }
+    const checkBase = checkBaselineOf(entry, step, st.view.sessionId);
+    if (latchSeen(checkBase, checkIdsOf(spec), snapshot)) dirty = true;
+    // Latch now, for a later step that carries this step's baseline (wave1 → execute1), what it will need to have seen.
+    const inherited = lesson.steps.filter((later) => later.baselineFrom === step.id).flatMap((later) => checkIdsOf(later.check));
+    if (latchSeen(baseline, inherited, snapshot)) dirty = true;
     if (captureThenIfNeeded(st, lesson, entry, step, snapshot)) dirty = true;
-    if (step.kind === 'action' && evaluateCheck(spec, snapshot, baseline)) {
+    if (step.kind === 'action' && evaluateCheck(spec, snapshot, checkBase)) {
       completeStep(lesson, entry, step, snapshot);
       step = currentStep(lesson, entry);
       dirty = true;
+      // Evaluate the new step against this same engine state on the next frame (its work may already be done).
+      queueRender();
     }
   }
   if (dirty) persist();
@@ -491,7 +733,7 @@ export function tutorialAfterRender(st) {
   const mapChanged = state.tutorialRingWhileSelecting !== ring || !sameHalo(state.tutorialHalo, halo);
   state.tutorialRingWhileSelecting = ring;
   state.tutorialHalo = halo;
-  const key = JSON.stringify([progress, ui.howOpenFor, ui.resetAsked, st.view.sessionId, st.view.source, st.view.planStateRevision,
+  const key = JSON.stringify([progress, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, st.view.sessionId, st.view.source, st.view.planStateRevision,
     st.view.woodlandSummary, st.recipe, st.economyEnabled, Boolean(st.economy && st.economy.activeQuote), st.competition && st.competition.report ? st.competition.report.targetTreeId : null]);
   if (key !== ui.renderKey) {
     ui.renderKey = key;

@@ -275,6 +275,7 @@
     // Map-First Menu & Lenses UI state (strictly presentation/navigation only; zero forestry math).
     lens: 'woodland',
     legendExpanded: false,
+    inspectorCollapsed: false, // CCF-2D-FULLSCREEN R5: UI-only « / » state of the slim right-hand inspector
     alertsExpanded: false,
     dismissedAlerts: {},
     manualAlert: null,
@@ -290,6 +291,10 @@
     // Tutorial (TUT-P1): presentation flags the runner sets and the map renderer reads (the renderer never imports it).
     tutorialRingWhileSelecting: false,
     tutorialHalo: null, // { areaId, treeId } of the focal Crop Tree while its spotlight shows, or null
+    // Screen polish R1 (blank start): false until the player starts a tutorial woodland, creates a new woodland or loads a
+    // save. While false the page draws no woodland at all: the server's start-up session is read only for its command
+    // fence and labels, never drawn.
+    woodlandChosen: false,
   };
 
   // The Core Scots pine / site-moisture section of the ecology DTO (Forest Maker woodlands only), or null.
@@ -347,6 +352,47 @@
   }
   export function rackCount() { return allAreas().length; }
 
+  // CCF-2D-FULLSCREEN R6: the ONE display helper for tree names on screen. Engine IDs (e.g. "MA-C-0215") stay in payloads and
+  // data-* attributes; the player sees "R3-215" (map, lists, hover tag) or "Rack 3 · Tree 215" (inspector header). The rack
+  // number is the page's own rack order (the same one rackName uses); the tree number is the trailing digit group of the ID
+  // with leading zeros dropped. A promoted planted sapling ("PL-…") keeps a "P" so it never shares a number with an original
+  // tree. Pure string formatting: nothing is computed from the woodland.
+  function treeParts(treeId) {
+    const id = String(treeId ?? '');
+    const areas = allAreas();
+    let index = -1, best = 0;
+    for (let i = 0; i < areas.length; i++) {
+      const prefix = areas[i].areaId + '-';
+      if (id.startsWith(prefix) && prefix.length > best) { index = i; best = prefix.length; }
+    }
+    if (index < 0) {
+      const holder = areaOfTree(id);
+      index = holder ? rackIndex(holder.areaId) : -1;
+    }
+    const digits = /(\d+)\D*$/.exec(id);
+    const number = digits ? String(Number(digits[1])) : '?';
+    return { rack: index >= 0 ? String(index + 1) : '?', tree: (id.startsWith('PL-') ? 'P' : '') + number };
+  }
+  export function treeLabel(treeId) {
+    const p = treeParts(treeId);
+    return 'R' + p.rack + '-' + p.tree;
+  }
+  export function treeTitle(treeId) {
+    const p = treeParts(treeId);
+    return 'Rack ' + p.rack + ' · Tree ' + p.tree;
+  }
+  // The exact engine ID for a short label typed by the player ("R3-215" or "r3-215"), or null.
+  export function treeIdFromLabel(text) {
+    const m = /^\s*R(\d+)-(P?)(\d+)\s*$/i.exec(String(text ?? ''));
+    if (!m || !state.view) return null;
+    const area = allAreas()[Number(m[1]) - 1];
+    if (!area) return null;
+    const wanted = (m[2] ? 'P' : '') + String(Number(m[3]));
+    const live = state.view.areas.find((a) => a.areaId === area.areaId);
+    const hit = live ? live.trees.find((t) => treeParts(t.treeId).tree === wanted) : null;
+    return hit ? hit.treeId : null;
+  }
+
   // Server prose (Core labels, woodland titles, refusal messages) still says "area"/"lane"; this presentation-only mapping
   // shows it in rack wording. Exact engine area labels map to their rack names first; "basal area" is a forestry measure,
   // not a place, so it is kept.
@@ -376,7 +422,9 @@
     const w = typeof viewportWidth === 'number' && viewportWidth > 0
       ? viewportWidth
       : (typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1920);
-    return w >= 1440 ? 3 : 2;
+    // CCF-2D-FULLSCREEN R3: racks now run left to right and stack vertically, so three racks (focused rack + both neighbours)
+    // fit on every desktop width; only narrow windows drop to two.
+    return w >= 1024 ? 3 : 2;
   }
 
   export function visibleLaneIds(areas, activeAreaId, singleLaneMode, viewportWidth) {
@@ -406,6 +454,9 @@
     // A successful New woodland or Load replaces the woodland, and the server ends any survey inspection in that same
     // commit, so the page drops its inspection screen too.
     state.inspection = null;
+    // Screen polish R1: a successful New woodland (including a tutorial starter woodland) or Load is the player's
+    // explicit choice, so the woodland is drawn from now on.
+    state.woodlandChosen = true;
     state.selected = {};
     state.selectedJuvenile = null;
     state.drafts = {};
@@ -691,6 +742,7 @@
     clearCompetition: null,
     competitionTag: null,
     confirmationStillShown: null,
+    expandInspector: null, // CCF-2D-FULLSCREEN R5: main.js opens a collapsed inspector when a pane is shown
     experimentBadgeText: null,
     fill: null,
     fixed: null,
