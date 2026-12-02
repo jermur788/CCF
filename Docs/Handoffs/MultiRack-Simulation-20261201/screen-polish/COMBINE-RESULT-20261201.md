@@ -1,5 +1,12 @@
 # Multi-2D Screen & Layout Polish — Single-Integrator Combine Result (BLOCKED, NOT PUSHED)
 
+> **Addendum 2026-12-02 — OWNER ACCEPTED AND PROMOTED.** The owner ruled the two cross-feature driver failures below to be
+> test-driver assumptions from parallel lanes (not product regressions) and authorised promotion without re-runs. The merge was
+> fast-forward pushed unchanged: `origin/integration/2d-sim` = **`e2fcc76812f2f82737c10a3c2844a719eaa9ec64`**
+> (`e247a22a..e2fcc768`), `origin/main` untouched at `bdeb6a32`. The canonical integration worktree
+> `CCF-Multi-2D-Integration-20261125` was fast-forwarded from `91ea2a66` to `e2fcc768` (clean). The driver-compat notes in §4
+> are retained as follow-up backlog only; no test, source or spec text was changed by the promotion.
+
 | Field | Value |
 |---|---|
 | Task | CCF-2D-SCREENPOLISH-20261201 single-integrator combine (owner GO-AHEAD 2026-12-01) |
