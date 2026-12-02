@@ -245,7 +245,9 @@ async function runViewport(scratch, width, height) {
       if (d.b + 24 < m.b - 130) probes.push({ name: 'below card', x: d.x + d.w / 2, y: d.b + 24 });
       if (w.r > d.r + 12) probes.push({ name: 'inside overlay wrapper, beside card', x: d.r + 6, y: d.b - 12 });
       const hits = probes.map((pt) => { const e = document.elementFromPoint(pt.x, pt.y);
-        return { ...pt, hit: e ? (e.id || e.getAttribute('class') || e.localName) : null, onMap: Boolean(e && (e.closest('#map') || e.closest('#rank-layer'))), inDock: Boolean(e && dock.contains(e)) }; });
+        return { ...pt, hit: e ? (e.id || e.getAttribute('class') || e.localName) : null, onMap: Boolean(e && (e.closest('#map') || e.closest('#rank-layer'))), inDock: Boolean(e && dock.contains(e)),
+          // Another overlay control (legend bar, action bar, side panel) legitimately sits at this point; it is not map content.
+          otherUi: Boolean(e && !dock.contains(e) && !e.closest('#map') && !e.closest('#rank-layer') && e.closest('.ov-pill, #side')) }; });
       const inside = document.elementFromPoint(d.x + d.w / 2, d.y + Math.min(d.h / 2, 30));
       const wrapperPE = getComputedStyle(wrapper).pointerEvents, cardPE = getComputedStyle(dock).pointerEvents;
       return { dock: d, side: s, map: m, tabs: t, paneTree: pt, treePanel: tp, inspectorBody: ib, available, padTop, padBottom, gap,
@@ -270,8 +272,10 @@ async function runViewport(scratch, width, height) {
       `card ${layout.dock.w.toFixed(0)}x${layout.dock.h.toFixed(0)} at ${layout.dock.x.toFixed(0)},${layout.dock.y.toFixed(0)}: top-left below the action bar, width in ${wantW.join('–')} px, inside the viewport`, layout);
     check('G1', Math.abs(layout.paneTree.h - layout.available) <= 2 && layout.paneTree.h > layout.available - layout.oldSplitDockHeight + 40,
       `Tree pane height ${layout.paneTree.h.toFixed(0)} px = full panel height ${layout.available.toFixed(0)} px (the old split dock would have taken up to ${layout.oldSplitDockHeight.toFixed(0)} px of it)`, layout);
-    check('G1', layout.wrapperPE === 'none' && layout.cardPE === 'auto' && layout.insideHit && layout.hits.every((x) => x.onMap && !x.inDock),
-      `click-through: overlay wrapper pointer-events ${layout.wrapperPE}, card ${layout.cardPE}; elementFromPoint outside the card hits the map at ${layout.hits.length} probes (${layout.hits.map((x) => x.name + '→' + x.hit).join(', ')})`, layout.hits);
+    // Probes that land on other legitimate UI (e.g. a wrapped legend bar at narrow widths) are skipped; the rest must hit the map, and none may hit the card.
+    const mapProbes = layout.hits.filter((x) => !x.otherUi);
+    check('G1', layout.wrapperPE === 'none' && layout.cardPE === 'auto' && layout.insideHit && mapProbes.length >= 2 && mapProbes.every((x) => x.onMap) && layout.hits.every((x) => !x.inDock),
+      `click-through: overlay wrapper pointer-events ${layout.wrapperPE}, card ${layout.cardPE}; elementFromPoint outside the card hits the map at ${mapProbes.length} probes (${mapProbes.map((x) => x.name + '→' + x.hit).join(', ')}), ${layout.hits.length - mapProbes.length} skipped over other UI`, layout.hits);
     check('G1', layout.toggle.reachable && layout.toggle.overlapCard === 0, 'the collapse-inspector toggle stays reachable and is not covered by the card', layout.toggle);
     // A real click on a crown outside the card selects that tree (the card does not block the map).
     const outside = await js(`(() => { const d = document.getElementById('tutorial-dock').getBoundingClientRect();
