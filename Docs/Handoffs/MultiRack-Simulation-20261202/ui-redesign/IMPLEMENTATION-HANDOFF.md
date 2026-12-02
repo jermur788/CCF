@@ -157,6 +157,135 @@ summaries and review captures.
 - Older suites, `selftest.sh`, full 2d-gate and Unity: not run.
 - No independent review of this amendment yet.
 
+## Amendment 2 — original panel composition (owner correction)
+
+Status: IMPLEMENTED · VERIFIED FOR FEATURE SCOPE (builder-run checks only) · **NOT INTEGRATED · OWNER ACCEPTANCE PENDING**. Code
+commit `77da0a0b6aa36420334676d37ff0f42a202f08f8` (on top of `9647bb47`). Not covered by any independent review. Builder: Claude Opus
+5.5, a fresh session (not the builder of the earlier work).
+
+**Error corrected.** Amendment 1 put the onboarding PNG in a right-hand column with the text in a left column. That was wrong. The
+original Unity design is a **full-panel composition**: the picture is the panel, and the title, lead, per-plot captions, icon rows
+and footer sit on the empty dark bands the picture leaves for them. (Amendment 1 had already noted these bands showing as "empty
+panels".) The owner directed a reproduction of the original composition, icons included. **The two-column layout of Amendment 1
+("Layout" paragraph, `max-height min(38vh, 26rem)`, figure flex share) is superseded** by the owner's direct correction.
+
+**What changed** (4 files; all already in the lane's authorised set after Amendment 1; no new file, module, route or resource):
+
+| File | Change |
+|---|---|
+| `src/Ui/multi/multi.css` | The `.tutorial-opening` dialog is now `width: min(96vw, (100vh - 2rem) * 1672/941)`, `height = width * 941/1672`, `aspect-ratio: 1672/941`, `padding 0`, `overflow hidden`, `container-type: inline-size`. The image is `width/height 100%`, `object-fit: fill` (the box has the image's exact ratio, so there is no crop and no distortion). The overlay classes are new. Fonts use `cqw` (1% of dialog width) with base `max(10.5px, 1.02cqw)`, so the composition scales as one piece. The old `.tutorial-opening` 32rem cap and the grid actions rules are replaced. No trailing LF (gate rule kept) |
+| `src/Ui/multi/tutorial/curriculum.js` | `INTRO_LAYOUT`: measured bands per picture. `introIcon()`: the line-glyph set. `renderIntroIllustration()`: full-bleed `<img>` plus one invisible `data-band="art"` marker per art box. `renderIntroOverlay()` builds the text blocks. `introNavStyle` / `introChoicesStyle` place the buttons. `INTRO_PAGES` copy is unchanged; only structural fields were added (`eyebrow`, `plots`, `between`, `icons`) |
+| `src/Ui/multi/tutorial/runner.js` | `initTutorial` builds two layers: the overlay layer `#tutorial-intro-body[data-intro-text]` (picture and text) and `#tutorial-opening-actions` (buttons). The fixed inline dialog width was removed. `renderIntroPage` moves the existing `#tutorial-opening-title` into the head block and `#tutorial-opening-note` into the footer. It also builds the footer nav: Back, `#tutorial-intro-page` (dots + "Page n of 3"), Next. On page 3 it builds the three choice cards |
+| `tests/tutorial-playtest-polish/drive-tutorial-polish.mjs` | G1 rewritten (below) |
+
+The images are byte-identical (SHA-256 `b775eb95…` / `95ccacdf…` / `83596a3d…`). The routes are the same, the fetch → `data:` URL loader
+is the same, and the CSP (`img-src data:`) is the same. `PlayerApi.cs`, `MultiRoutes.cs`, `SitkaP1.Ui.csproj` and `build/2d-gate/**`
+are unchanged since `9647bb47`.
+
+**Measured bands.** The bands come from the PNG pixels. A pure-Python decoder (no PIL on this host) found the dark panel by walking
+outward from its centre at panel colour RGB(21,28,30) ±4. It then found rows and columns inside the panel whose pixels differ from
+that colour by more than 22. The scripts are outside the repo:
+`~/.ccf-orch/tasks/CCF-2D-UI-REDESIGN-20261202/scripts/measure-intro-bands.py` and `measure-plot-splits.py`. Values are percentages of
+image width (x) or height (y). Text bands are the chosen overlay positions, all inside the panel and clear of the art.
+
+| Page | Dark panel | Art (marked `data-band="art"`) | Text bands (y %) |
+|---|---|---|---|
+| 1 `page-1.png` progression | x 3.77–96.17, y 6.70–94.79 | one strip x 5.14–94.86, y 28.91–63.12. Plots x 5.14–32.48 / 36.54–63.04 / 66.39–94.86, with arrows at 34.21–36.30 and 63.52–65.67 | head 8.2–27.9 · below 63.9–86.4 (captions in columns 5.14–33.6 / 35.2–64.6 / 65.6–94.86) · foot 87.0–94.7 |
+| 2 `page-2.png` cycle | x 3.77–96.17, y 6.70–94.79 | five photos y 38.89–71.94 at x 5.14–22.79 / 23.92–40.97 / 42.05–58.79 / 59.99–76.44 / 77.57–94.86 | head 8.2–29.6 · numbered cards 30.2–86.4 (one per photo column: number and title above the photo, explanation and icon below it) · foot 87.0–94.7 |
+| 3 `page-3.png` transformation | x 3.77–**94.20**, y 6.70–**96.39** | two islands y 24.65–62.59 at x 5.08–39.47 / 57.48–92.88 (no centre arrow in the PNG) | head 8.2–23.9 · centre label x 39.9–57.0, y 28.5–60.5 · below 62.9–81.4 · choices 81.8–88.6 · foot 89.2–96.0 |
+
+Text x-margins follow the art edges: 5.14–94.86 on pages 1–2 and 5.08–92.88 on page 3. The footer nav uses x ≥ 58.
+
+**Icon inventory.** All icons are inline SVG in the overlay, 24×24 viewBox, `stroke="currentColor"` (teal `#8fcbbb`), stroke width
+1.5, no fill, and `aria-hidden`. They are redrawn as minimal glyphs, not copied from the original artwork.
+- **Head mark:** conifer pair.
+- **Footer:** book.
+- **Page 1 cards:** leaf, cycle, conifer cluster, sprout.
+- **Page 2 cards:** binoculars, conifer with check, logs, sprout, growth chart.
+- **Page 3 centre:** arrow, cycle, arrow.
+- **Page 3 info cards:** tree rings, logs, growth chart.
+
+The illustration figure contains no SVG, canvas or shape (asserted).
+
+**Copy mapping** (approved 2D `INTRO_PAGES` copy kept; no Unity Scenario One text imported):
+- **Page 1:**
+  - Eyebrow "Introduction"; title and lead unchanged.
+  - The original headings sit under each plot, over the matching caption clause:
+    - BEFORE / "An even-aged Sitka plantation"
+    - SELECTIVE TRANSFORMATION / "Selective thinning that keeps the best trees and opens gaps where young trees start"
+    - DEVELOPED CCF STRUCTURE / "A developed continuous-cover woodland with trees of many ages and sizes, including broadleaves"
+  - The **full caption** is shown verbatim as a line under the three captions.
+  - "Its main ideas:" plus the four bullets, word for word, as four icon cards.
+  - Footer: book, the footer line and the intro note.
+- **Page 2:**
+  - Eyebrow, title and lead.
+  - "Each cycle:" plus the full caption as one line.
+  - Five numbered cards in one `<ol>`. Each point splits at " — ": the title goes above the photo (Observe / Choose Crop Trees / Make space / Encourage young trees / Review and repeat), and the rest goes below it with one icon. CSS `::first-letter` capitalises the first letter on screen; the DOM text is unchanged.
+- **Page 3:**
+  - Eyebrow "Scenario One" (as the owner's composition spec says), then title and lead.
+  - INITIAL STATE / "The even-aged Sitka plantation you start with" and LONG-TERM GOAL / "The long-term goal of Sitka, oak and beech growing together under continuous cover", both under the islands.
+  - Between the islands: arrow-cycle-arrow, "Repeated selective management" and "over many years". With the two island captions, this is the whole caption clause by clause; the "From left to right:" prefix is not shown.
+  - "You will:" plus the three bullets as three icon cards.
+  - "How would you like to start?" plus the three existing choice buttons as cards (real `<button>`s with the same labels and keys).
+  - Footer: book and the opening note. Back and the counter sit in the footer.
+
+**Functional contract kept:** `#tutorial-opening`, `#tutorial-opening-title` (still `aria-labelledby`), `#tutorial-opening-note`
+(still `aria-describedby`), `#tutorial-intro-body`, `#tutorial-intro-page` ("Page n of 3"; the dots are `aria-hidden`), `#tutorial-intro-next`
+/ `#tutorial-intro-back`, `[data-intro-text]`, `[data-intro-figure]`, `[data-intro-art]`, the three `[data-tutorial-opening]` buttons
+inside `#tutorial-opening-actions` (main.js delegation unchanged), focus on open, Escape, and order-independent progression. The image
+keeps `alt=""` and `aria-hidden`.
+
+**Test changes (G1, kept strict).** The side-by-side / figcaption / `object-fit: contain` assertions are replaced. On every page view
+(p1, p2 by keyboard, p3, Back to p2, Next to p3), G1 now requires all of the following:
+- The image decodes at least 1000×500 from a `data:image/png;base64` URL whose decoded size equals that page's PNG.
+- The `page-N.png` route was fetched once with HTTP 200, `object-fit` is fill or cover, `alt=""` and `aria-hidden="true"` are set, and the image box equals the dialog box (±1 px).
+- The dialog ratio is 1672:941 (±0.01), its width equals `min(0.96·innerWidth, (innerHeight − 32)·1672/941)` (±2 px), and it is inside the viewport.
+- The `data-band="art"` count is 1/5/2.
+- Text lines (Range rects of every overlay text node), icons and buttons:
+  - none intersects an art band;
+  - none falls outside the dialog;
+  - none overlaps text, icons or buttons from another block;
+  - no block overflows its band.
+- The smallest overlay font is at least 10 px.
+- All approved copy is present: title, lead, list heading, every point (both halves on page 2), footer, the caption on pages 1–2 and its three clauses on page 3, and the page-3 question. It is read from the served `curriculum.js`.
+- Page 1 has exactly 4 `[data-intro-card]`, page 2 exactly 5 `[data-intro-step]` and page 3 exactly 3 choice `<button>`s, with one icon per card.
+- The overlay has SVG icons and the figure has zero `svg/rect/polygon/path/canvas`.
+- There is zero dialog, document and body scroll, the counter text is right, nav is right, and focus is inside.
+
+G2–G4, G3 copy, the console/CSP/404/5xx audit and everything else are unchanged. With `--review-shots`, the driver also saves pages 1
+and 2 at each viewport. **Strictness check:** I moved page 1's lower band to y 50 (over the art). G1 then FAILED at both viewports with
+`on-art=8`. The change was reverted byte-identically before the commit (evidence `.../evidence/amend2-mutant/`).
+
+**Viewport note.** In this headless Chromium, `--window-size=1280,720` gives an inner viewport of **1280×577**, and 1920×1080 gives
+**1920×937**. The dialog is therefore 968×545 and 1608×905, not the ~1223×688 estimated in the brief for a full 1280×720 viewport. The
+968 px case is the hardest one and passes. Above about 1030 px dialog width the 10.5 px floor is inactive, so a full 1280×720 viewport
+(1223×688) uses exactly the proportions verified at 1608×905.
+
+**Gates (all on `77da0a0b`, clean worktree):**
+
+| Check | Command | Result |
+|---|---|---|
+| Release build | `export DOTNET_ROOT="$HOME/.dotnet"; ~/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release --no-incremental` (SDK 8.0.134) | PASS, 0 warnings / 0 errors |
+| Debug build | same with `-c Debug` | PASS, 0 warnings / 0 errors |
+| Module graph | `node build/2d-gate/module-graph.mjs` (node v26.14.0) | PASS, 26 modules, acyclic; gate files unchanged |
+| Tutorial-polish | `REVIEW_SHOTS=1 EDGE=~/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome DOTNET=~/.dotnet/dotnet tests/tutorial-playtest-polish/run-tutorial-polish.sh /home/jer/Development/CCF-Onboarding-Art-Preview/repaired-screens` | **OVERALL PASS**: G1, G2, G3 (main) and G4 (recovery) at 1920×1080 and 1280×720. Intro: 0 console errors, 0 CSP, 0 404/5xx. Every page: on-art 0, outside 0, clashes 0, block overflow 0, missing copy 0. Min font 15.7 px (1608 dialog) / 10.08 px (968 dialog) |
+| ui-redesign | `NODE=… PLAYWRIGHT_MODULE=…/playwright/index.mjs CHROMIUM=… tests/ui-redesign/run-ui-redesign.sh <evidence>` | **122 PASS / 0 FAIL**, unchanged count; P4 "Page 1 of 3\|Page 2 of 3\|Page 3 of 3" at both viewports |
+| Fence | `git diff --name-status 19a35db0 HEAD` and `9647bb47 HEAD` | 26 files vs base (same set as after Amendment 1); this amendment touches only the 4 files above. No protected path, no `PlayerApi.cs`, no `build/2d-gate/**`, images unchanged (same SHA-256), no mode change, no CR, `multi.css` without trailing LF |
+
+Evidence (outside the repo): `/home/jer/.ccf-orch/tasks/CCF-2D-UI-REDESIGN-20261202/evidence/amend2-final-77da0a0b/` (build logs,
+module graph, tutorial-polish and ui-redesign output and summaries).
+
+**Screenshots** (outside the repo, overwritten with the new composition): `/home/jer/Development/CCF-Onboarding-Art-Preview/repaired-screens/`
+`page1-1920x1080.png`, `page2-1920x1080.png`, `page3-1920x1080.png`, `page3-1280x720.png`. The same folder's `review/` holds
+`intro-page{1,2,3}-{1920x1080,1280x720}.png`.
+
+**Not verified / for the owner:**
+- Owner visual acceptance of the composition, the redrawn icons and the "Scenario One" eyebrow on page 3 (that eyebrow came from the composition spec; the 2D page title is unchanged).
+- The original panel's green Next button is not copied. Buttons use the simulator's existing primary and secondary styles.
+- Screen readers: not tested. The "Illustration unavailable" failure path was not exercised in a browser (code-checked; the note is now placed in the art region).
+- The DOM stand-in `ui-smoke-multiarea`, the legacy browser suites that reference the intro (for example `tutorial-part1-ui`, `tutorial-flow-fix`), `selftest.sh`, the full 2d-gate and Unity were not run.
+- No independent review of Amendment 1 or Amendment 2 yet.
+
 ## Changed files (20 against `19a35db0`)
 
 | # | Path | Kind |
