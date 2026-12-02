@@ -8,6 +8,24 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
     return { sessionId: view.sessionId, source: view.source, planStateRevision: view.planStateRevision };
   }
 
+  // CCF-2D-UI-REDESIGN: a read-only POST (projection / timeline) that carries the caller's fence but never returns a view.
+  // It never locks the page: a refusal only means the reading is stale or unavailable.
+  export async function readOnlyPost(path, body) {
+    let response;
+    try {
+      response = await fetch(path, { method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    } catch (failure) {
+      return { kind: 'transport', detail: String((failure && failure.message) || failure) };
+    }
+    let payload = null;
+    try { payload = await response.json(); } catch { payload = null; }
+    if (response.status === 200 && payload) return { kind: 'ok', payload };
+    if (response.status === 409 && payload && payload.refusal) return { kind: 'refused', refusal: payload.refusal };
+    if (payload && payload.error) return { kind: 'guard', refusal: payload.error };
+    return { kind: 'transport', detail: 'HTTP ' + response.status };
+  }
+
   export async function call(path, body) {
     if (body !== undefined && state.lock) return { kind: 'locked' };
     // Survey inspection is read-only: no simulation command is even sent while a survey that cannot advance is shown.

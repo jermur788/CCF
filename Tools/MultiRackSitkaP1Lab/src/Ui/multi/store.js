@@ -264,6 +264,18 @@
     economyToggleTarget: null,
     historyEconomyDetail: null,
     historyEconomyError: null,
+    // CCF-2D-UI-REDESIGN (presentation only; every number comes from the server): the Work Plan basal-area projection and the
+    // History chart timeline, each tagged with the session/fence key it was read for so a stale answer is never shown.
+    planProjection: null,
+    planProjectionKey: null,
+    planProjectionRequest: 0,
+    planProjectionError: null,
+    historyMode: 'overview', // 'overview' | 'year'
+    historyTimeline: null,
+    historyTimelineKey: null,
+    historyTimelineRequest: 0,
+    historyTimelineLoading: false,
+    historyTimelineError: null,
     // Phase 2A-2 Forest Maker & Multi-Lane UI state (presentation only; all forestry data from Core).
     singleLaneMode: false,
     standOverview: null,
@@ -501,6 +513,16 @@
     state.historyError = null;
     state.historyEconomyDetail = null;
     state.historyEconomyError = null;
+    state.planProjection = null;
+    state.planProjectionKey = null;
+    state.planProjectionRequest += 1;
+    state.planProjectionError = null;
+    state.historyMode = 'overview';
+    state.historyTimeline = null;
+    state.historyTimelineKey = null;
+    state.historyTimelineRequest += 1;
+    state.historyTimelineLoading = false;
+    state.historyTimelineError = null;
     state.historyLoading = false;
     state.historyDetailLoading = false;
     state.historyRequest += 1;

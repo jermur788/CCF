@@ -20,8 +20,31 @@
  *   standsAsSnag: boolean,
  *   lifeKey: string,
  *   decayStageIndex: number,
- *   decayStage: string|null
+ *   decayStage: string|null,
+ *   stemDiameterM: number|null,
+ *   heightM: number|null
  * }} MapTreeItemFrame
+ *
+ * CCF-2D-UI-REDESIGN (spec multi-2d-ui-redesign-v1 R14/R15), read-only dimensional fields:
+ *   stemDiameterM  recorded DBH of a felled or naturally dead tree in metres (dbhCm / 100, display unit conversion only);
+ *                  null for living trees or when the tree's record is not loaded. Felled stumps and standing snags are drawn
+ *                  at this stem size; a snag's branch footprint is renderer symbology, never the former crown radius.
+ *   heightM        recorded height of that dead tree in metres, or null.
+ * @typedef {{
+ *   deadwoodId: string,
+ *   u: number,
+ *   v: number,
+ *   stemDiameterM: number|null,
+ *   lengthM: number|null,
+ *   lengthSource: 'height-proxy',
+ *   speciesId: string,
+ *   decayStageIndex: number,
+ *   decayStage: string|null,
+ *   windBearing: number|null,
+ *   title: string
+ * }} MapDeadwoodLogFrame
+ *   lengthM is the recorded pre-fall height used as a disclosed proxy for the fallen stem's length (no log length is
+ *   recorded); lengthSource says so. Logs without both values fall back to the schematic log symbol.
  * @typedef {{
  *   areaId: string,
  *   name: string,
@@ -39,7 +62,7 @@
  *   moistureSite: object|null,
  *   spotPatches: ReadonlyArray<object>,
  *   spotOrders: ReadonlyArray<object>,
- *   deadwoodLogs: ReadonlyArray<object>,
+ *   deadwoodLogs: ReadonlyArray<MapDeadwoodLogFrame>,
  *   planted: ReadonlyArray<object>,
  *   pineRecruits: ReadonlyArray<object>,
  *   nativeRecruits: ReadonlyArray<object>,

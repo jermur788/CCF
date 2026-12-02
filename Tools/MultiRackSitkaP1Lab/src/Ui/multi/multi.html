@@ -218,25 +218,34 @@
             </g>
           </symbol>
 
-          <!-- #ccf-standing-dead: Bare skeletal deadwood crown, weathered grey-tan branches, zero foliage -->
+          <!-- #ccf-standing-dead (CCF-2D-UI-REDESIGN Option E): the snag's short, uneven broken branches, fine twigs and a little
+               lichen in muted weathered grey-brown. No foliage, no regular spokes. Its drawn size is symbology around the stem
+               (renderer-svg.js); the stem itself is #ccf-snag-stem, drawn at the recorded stem diameter. -->
           <symbol id="ccf-standing-dead" viewBox="-100 -100 200 200">
-            <g fill="none" stroke="#2c2620" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" opacity="0.65">
-              <path d="M0 0 L-12-78 M0 0 L52-66 M0 0 L84-6 M0 0 L54 62 M0 0 L-8 82 M0 0 L-62 56 M0 0 L-82-12 M0 0 L-58-62"></path>
+            <g fill="none" stroke="#2f2820" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" opacity="0.5">
+              <path d="M0 0 C-5-20 -12-38 -20-68 M0 0 C16-12 32-24 54-44 M0 0 C22 3 44-2 80 7 M0 0 C12 20 24 38 30 64 M0 0 C-10 18 -28 32 -50 54 M0 0 C-20-5 -42-14 -74-22 M0 0 L10-26 M0 0 L-24 12"></path>
             </g>
-            <g fill="none" stroke="#8f8472" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M0 0 L-8-44 L-26-76 M-8-44 L10-80"></path>
-              <path d="M0 0 L34-34 L66-58 M34-34 L48-74"></path>
-              <path d="M0 0 L46-4 L84-16 M46-4 L78 18"></path>
-              <path d="M0 0 L32 36 L62 64 M32 36 L22 76"></path>
-              <path d="M0 0 L-10 46 L-30 80 M-10 46 L8 78"></path>
-              <path d="M0 0 L-44 28 L-76 48 M-44 28 L-68 62"></path>
-              <path d="M0 0 L-48-10 L-84-26 M-48-10 L-80 12"></path>
-              <path d="M0 0 L-36-38 L-66-62 M-36-38 L-44-74"></path>
+            <g fill="none" stroke="#857865" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M0 0 C-5-20 -12-38 -20-68 M0 0 C16-12 32-24 54-44 M0 0 C22 3 44-2 80 7 M0 0 C12 20 24 38 30 64 M0 0 C-10 18 -28 32 -50 54 M0 0 C-20-5 -42-14 -74-22 M0 0 L10-26 M0 0 L-24 12"></path>
             </g>
-            <g fill="none" stroke="#c8bfb0" stroke-width="2.6" stroke-linecap="round">
-              <path d="M-2-2 L-8-42 L-24-72 M0 0 L32-32 L62-54 M0 0 L44-4 L78-14 M0 0 L-44-10 L-78-24 M0 0 L-34-36 L-62-58"></path>
+            <g fill="none" stroke="#a3967f" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M-12-40 L-28-55 M-17-56 L-7-80 M33-25 L39-58 M45-35 L70-44 M45 0 L57-20 M62 2 L88-5 M21 37 L43 49 M26 52 L17 78 M-29 33 L-35 58 M-41 45 L-68 43 M-43-12 L-55 5 M-59-16 L-81-34"></path>
             </g>
-            <circle cx="0" cy="0" r="10" fill="#a89e8c" stroke="#4f463a" stroke-width="2.5"></circle>
+            <g fill="none" stroke="#c6bba8" stroke-width="1.6" stroke-linecap="round">
+              <path d="M-25-66 l-6-8 M52-43 l9-3 M77 6 l8 6 M29 61 l7 4 M-48 53 l-4 9 M-71-21 l-7 6 M-7-79 l5-7 M39-57 l-2-9 M-66 43 l-8-3 M86-5 l6-6"></path>
+            </g>
+            <g fill="#9fb07f" opacity="0.72">
+              <circle cx="-17" cy="-49" r="4"></circle><circle cx="39" cy="-29" r="3.4"></circle><circle cx="58" cy="-3" r="3"></circle>
+              <circle cx="20" cy="45" r="3.4"></circle><circle cx="-37" cy="40" r="3"></circle><circle cx="-51" cy="-15" r="3.4"></circle>
+            </g>
+          </symbol>
+
+          <!-- #ccf-snag-stem (CCF-2D-UI-REDESIGN Option E): the snag's irregular bark centre, drawn at the recorded stem diameter. -->
+          <symbol id="ccf-snag-stem" viewBox="-10 -10 20 20">
+            <path d="M0-9.6 C3.4-9.4 6.9-7.8 8.7-5 C10.1-2.4 9.9 1.6 8.6 4.6 C7 7.6 3.6 9.6 0.2 9.5 C-3.6 9.7 -7.2 7.9 -8.9 4.8 C-10.1 1.8 -9.8-2.6 -8.2-5.4 C-6.4-8.3 -3.4-9.7 0-9.6 Z" fill="#776a57" stroke="#2f281f" stroke-width="1.3"></path>
+            <path d="M-5.6-3.8 C-3-6 2.6-6.2 5.2-3.4 M-6 2.2 C-3.2 5.6 3.4 5.8 6.1 2.4 M-1.8-1.6 C-0.4-2.6 1.6-2.2 2.2-0.6" fill="none" stroke="#5a4f40" stroke-width="0.9" stroke-linecap="round"></path>
+            <circle cx="4.6" cy="-5.2" r="1.5" fill="#a3b483" opacity="0.8"></circle>
+            <circle cx="-5.4" cy="4.4" r="1.1" fill="#a3b483" opacity="0.7"></circle>
           </symbol>
 
           <!-- #ccf-log: Fallen deadwood log (direction schematic, not simulated) -->
@@ -916,62 +925,80 @@
       </section>
     </div>
 
-    <div id="pane-plan" class="pane">
-      <section class="panel" aria-labelledby="plan-heading">
-        <p class="ref-top"><span class="eyebrow">Work Plan</span> <span class="tag">All racks</span></p>
-        <div class="heading-with-help">
-          <h2 id="plan-heading" tabindex="-1">Work plan</h2>
-          <button type="button" class="explain-btn explain-btn-xs" data-explain="work-plan-gate" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain Work Plan commitment gate">?</button>
-        </div>
-        <ol class="stepper" aria-label="Work Plan steps">
-          <li id="step-pending">Pending</li>
-          <li id="step-approved">Approved</li>
-          <li id="step-execute">Execute</li>
-        </ol>
+    <!-- CCF-2D-UI-REDESIGN R1: the same Work Plan nodes, shown as a spacious overlay over the dimmed map while this pane is
+         open (body[data-plan-overlay="open"]). Head and commitment bar stay on screen; only .plan-sheet-body scrolls. -->
+    <div id="pane-plan" class="pane plan-overlay" role="dialog" aria-modal="true" aria-labelledby="plan-heading">
+      <section class="panel plan-sheet" aria-labelledby="plan-heading">
+        <header class="plan-sheet-head">
+          <div class="plan-sheet-title">
+            <p class="ref-top"><span class="eyebrow">Work Plan</span> <span class="tag">All racks</span></p>
+            <div class="heading-with-help">
+              <h2 id="plan-heading" tabindex="-1">Work plan</h2>
+              <button type="button" class="explain-btn explain-btn-xs" data-explain="work-plan-gate" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain Work Plan commitment gate">?</button>
+            </div>
+          </div>
+          <ol class="stepper" aria-label="Work Plan steps">
+            <li id="step-pending">Pending</li>
+            <li id="step-approved">Approved</li>
+            <li id="step-execute">Execute</li>
+          </ol>
+          <button type="button" id="plan-close" class="secondary small plan-close" aria-keyshortcuts="Escape" aria-label="Close the Work Plan (nothing changes)">× Close</button>
+        </header>
         <div id="readout-unavailable" class="warning readout-unavailable" hidden>
           <p>Some readings did not arrive — choose Re-read. Prune orders, Approve and Execute will be available when the readings return.</p>
           <p><button type="button" id="readout-reread" class="small">Re-read current state</button></p>
         </div>
-        <div id="salvage-work-orders" hidden></div>
-        <section id="economy-quote-panel" class="economy-quote" aria-labelledby="economy-quote-heading" hidden>
-          <div class="ref-top">
-            <div class="heading-with-help">
-              <h3 id="economy-quote-heading">Work Plan Quote</h3>
-              <button type="button" class="explain-btn explain-btn-xs" data-explain="harvest-floor" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain €2,500 minimum contractor harvest floor">?</button>
-              <button type="button" class="explain-btn explain-btn-xs" data-explain="felling-choices" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain 3-way felling destinations">?</button>
+        <dl id="plan-metrics" class="plan-metrics" aria-label="Work Plan summary"></dl>
+        <div id="plan-sheet-body" class="plan-sheet-body">
+          <div id="salvage-work-orders" hidden></div>
+          <div id="pending-box">
+            <div class="plan-state pending-state">
+              <p id="pending-total" class="plan-total"></p>
+              <p class="small-note">Pending orders change zero ecology. Approving changes zero ecology and locks editing.</p>
             </div>
-            <span id="economy-quote-badge" class="tag">Money On</span>
+            <div id="pending-areas" class="plan-racks"></div>
           </div>
-          <div id="economy-verdict" class="econ-verdict" role="status" aria-live="polite" hidden></div>
-          <div id="economy-quote-body"></div>
-          <p id="economy-disclaimer" class="small-note econ-disclaimer"></p>
-        </section>
-        <div id="pending-box">
-          <div class="plan-state pending-state">
-            <p id="pending-total" class="plan-total"></p>
-            <p class="small-note">Pending orders change zero ecology. Approving changes zero ecology and locks editing.</p>
+          <p id="approved-empty" class="note small-note">No approved plan.</p>
+          <div id="approved-box" hidden>
+            <div class="plan-state approved-state">
+              <p id="approved-total" class="plan-total"></p>
+              <p id="approved-sub" class="small-note"></p>
+            </div>
+            <div id="approved-areas" class="plan-racks"></div>
+            <p class="small-note">One shared plan. Each rack’s tree IDs and outcomes remain separate.</p>
           </div>
-          <p class="plan-actions"><button type="button" id="approve" class="primary wide" hidden></button></p>
-          <div id="pending-areas"></div>
+          <details id="plan-quote-details" class="more plan-quote-details" hidden>
+            <summary>Quote details · labour, materials, retained timber and timber grades</summary>
+            <section id="economy-quote-panel" class="economy-quote" aria-labelledby="economy-quote-heading" hidden>
+              <div class="ref-top">
+                <div class="heading-with-help">
+                  <h3 id="economy-quote-heading">Work Plan Quote</h3>
+                  <button type="button" class="explain-btn explain-btn-xs" data-explain="harvest-floor" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain €2,500 minimum contractor harvest floor">?</button>
+                  <button type="button" class="explain-btn explain-btn-xs" data-explain="felling-choices" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain 3-way felling destinations">?</button>
+                </div>
+                <span id="economy-quote-badge" class="tag">Money On</span>
+              </div>
+              <div id="economy-verdict" class="econ-verdict" role="status" aria-live="polite" hidden></div>
+              <div id="economy-quote-body"></div>
+              <p id="economy-disclaimer" class="small-note econ-disclaimer"></p>
+            </section>
+          </details>
+          <p id="plan-scope" class="small-note"></p>
+          <p class="advisory">Advancing a year is a separate action. If work remains unexecuted, explicit cancellation consent is required.</p>
+          <section class="panel plan-receipt" aria-labelledby="receipt-heading">
+            <div class="ref-top"><h2 id="receipt-heading" tabindex="-1">Latest receipt</h2><span class="wp-status wp-status-completed" data-status-chip="completed"><svg viewBox="0 0 32 32" width="14" height="14" aria-hidden="true" focusable="false"><use href="#ccf-status-completed" x="0" y="0" width="32" height="32"></use></svg>COMPLETED · HISTORY LOG</span></div>
+            <div id="receipt"></div>
+          </section>
         </div>
-        <p id="approved-empty" class="note small-note">No approved plan.</p>
-        <div id="approved-box" hidden>
-          <div class="plan-state approved-state">
-            <p id="approved-total" class="plan-total"></p>
-            <p id="approved-sub" class="small-note"></p>
+        <footer class="plan-commit-bar" aria-label="Plan commitment">
+          <p id="plan-commit-status" class="plan-commit-status" role="status" aria-live="polite"></p>
+          <div class="plan-commit-actions">
+            <button type="button" id="cancel-approved" class="secondary" hidden></button>
+            <button type="button" id="approve" class="primary" hidden></button>
+            <button type="button" id="execute" class="execute" hidden aria-describedby="execute-note"></button>
           </div>
-          <p class="plan-actions"><button type="button" id="execute" class="execute wide"></button></p>
-          <p class="small-note">Opens an exact-ID confirmation. No automatic execution.</p>
-          <div id="approved-areas"></div>
-          <p class="small-note">One shared plan. Each rack’s tree IDs and outcomes remain separate.</p>
-          <p class="actions"><button type="button" id="cancel-approved" class="secondary"></button></p>
-        </div>
-        <p id="plan-scope" class="small-note"></p>
-        <p class="advisory">Advancing a year is a separate action. If work remains unexecuted, explicit cancellation consent is required.</p>
-      </section>
-      <section class="panel" aria-labelledby="receipt-heading">
-        <div class="ref-top"><h2 id="receipt-heading" tabindex="-1">Latest receipt</h2><span class="wp-status wp-status-completed" data-status-chip="completed"><svg viewBox="0 0 32 32" width="14" height="14" aria-hidden="true" focusable="false"><use href="#ccf-status-completed" x="0" y="0" width="32" height="32"></use></svg>COMPLETED · HISTORY LOG</span></div>
-        <div id="receipt"></div>
+          <p id="execute-note" class="small-note plan-commit-note">Execute opens an exact-ID confirmation. No automatic execution; the year does not change.</p>
+        </footer>
       </section>
     </div>
 
@@ -1055,6 +1082,7 @@
   </div>
 </main>
 
+<div id="plan-backdrop" class="plan-backdrop" aria-hidden="true"></div>
 <div id="history-backdrop" class="drawer-backdrop" hidden></div>
 <aside id="history-drawer" class="history-drawer" role="dialog" aria-modal="false" aria-labelledby="history-drawer-title" hidden>
   <div class="history-drawer-head">
@@ -1063,6 +1091,7 @@
       <h2 id="history-drawer-title" tabindex="-1">Woodland History</h2>
     </div>
     <div class="history-drawer-head-right">
+      <button type="button" id="history-overview-btn" class="secondary small history-overview-btn" aria-pressed="true" aria-controls="history-detail-pane">Overview charts</button>
       <span id="history-drawer-count" class="tag">0 recorded years</span>
       <button type="button" id="history-close" class="secondary small" aria-keyshortcuts="Escape">× Close</button>
     </div>
@@ -1085,7 +1114,7 @@
       </p>
     </section>
     <section id="history-detail-pane" class="history-detail-pane" aria-label="Selected year detail" tabindex="-1">
-      <p class="small-note">Select a recorded year on the left to inspect Work Executed (Year Y) vs Observed Outcome (Year Y+1).</p>
+      <p class="small-note">Reading the recorded years for the charts…</p>
     </section>
   </div>
 </aside>

@@ -198,6 +198,9 @@ internal sealed partial class PlayerApi
         routes.Add("api/multi/history/index", new("GET", ReadMultiHistoryIndexAsync));
         routes.Add("api/multi/history/year", new("POST", ReadMultiHistoryYearAsync));
         routes.Add("api/multi/structure", new("GET", ReadMultiStructureAsync));
+        // CCF-2D-UI-REDESIGN: read-only presentation projections (POST only because they carry the caller's fence).
+        routes.Add("api/multi/plan/projection", new("POST", ReadMultiPlanProjectionAsync));
+        routes.Add("api/multi/history/timeline", new("POST", ReadMultiHistoryTimelineAsync));
         routes.Add("api/multi/salvage/set", new("POST", context => MultiCommandAsync<MultiSalvageRequest>(context, MultiSalvageMembers,
             (pair, request) => RefusableMulti(pair, () => pair.Session.SetSalvage(request.Fence!, request.DeadwoodId!, request.Choice!.Value)))));
         routes.Add("api/multi/prune/add", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
