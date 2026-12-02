@@ -1004,9 +1004,73 @@ button.link-like[aria-pressed="true"] { color: #ffffff; font-weight: 700; }
 .tutorial-then-now { width: 100%; border-collapse: collapse; font-size: .82rem; font-variant-numeric: tabular-nums; }
 .tutorial-then-now th, .tutorial-then-now td { padding: .18rem .3rem; border-bottom: 1px solid var(--edge); text-align: left; }
 .tutorial-then-now td { text-align: right; }
-.tutorial-opening { max-width: 32rem; }
-.tutorial-opening-actions { display: grid; gap: .5rem; margin: .8rem 0; }
-.tutorial-opening-choice { width: 100%; text-align: left; }
+/* Three-page introduction as the original full-panel composition (CCF-2D-UI-REDESIGN amendment 2). The dialog has the panel
+   picture's exact 1672:941 aspect ratio and is as large as the window allows; the picture fills it edge to edge and every text
+   block sits at the measured percentages in curriculum.js INTRO_LAYOUT. Font sizes use container units (1cqw = 1% of the
+   dialog width), so the whole composition scales as one piece and wraps the same way at 1280x720 and 1920x1080. */
+.tutorial-opening { --intro-w: min(96vw, calc((100vh - 2rem) * 1672 / 941)); --intro-teal: #8fcbbb; --intro-rule: rgba(143, 203, 187, .24); --intro-ink: #eef3f1; width: var(--intro-w); height: calc(var(--intro-w) * 941 / 1672); aspect-ratio: 1672 / 941; max-width: none; max-height: none; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: #151c1e; container-type: inline-size; box-shadow: 0 18px 60px rgba(0, 0, 0, .55); }
+#tutorial-intro-body, .tutorial-opening-actions { position: absolute; inset: 0; margin: 0; font-size: max(10.5px, 1.02cqw); line-height: 1.25; }
+#tutorial-intro-body { z-index: 1; pointer-events: none; }
+.tutorial-opening-actions { display: block; z-index: 2; pointer-events: none; }
+.tutorial-opening-actions > * { pointer-events: auto; }
+.tutorial-intro-figure { position: absolute; inset: 0; z-index: 0; margin: 0; }
+.tutorial-intro-art { display: block; width: 100%; height: 100%; object-fit: fill; }
+.tutorial-intro-band { position: absolute; }
+.tutorial-intro-figure [data-intro-unavailable] { position: absolute; left: 6%; top: 42%; margin: 0; }
+.tutorial-intro-block { position: absolute; z-index: 1; box-sizing: border-box; margin: 0; }
+.tutorial-intro-block p { margin: 0; }
+.intro-icon { flex: none; width: 1.6em; height: 1.6em; color: var(--intro-teal); }
+.intro-head { display: flex; flex-direction: column; justify-content: center; gap: .6em; }
+[data-intro-layout="cycle"] .intro-head { justify-content: flex-end; }
+.intro-head-top { display: flex; align-items: center; gap: 1em; }
+.intro-mark { width: 3.6em; height: 3.6em; }
+.intro-eyebrow { color: var(--intro-teal); font-size: .96em; letter-spacing: .06em; text-transform: uppercase; }
+.tutorial-opening #tutorial-opening-title { margin: .1em 0 0; color: #f3f6f4; font: 400 2.3em/1.12 Georgia, "Times New Roman", serif; }
+.intro-lead { color: var(--intro-ink); font-size: 1.12em; line-height: 1.3; }
+.intro-caption { color: var(--muted); font-size: .96em; }
+.intro-caption strong { color: var(--text); }
+.intro-below { display: flex; flex-direction: column; justify-content: space-between; gap: .35em; }
+.intro-plot-captions { display: grid; }
+.intro-plot-caption { padding: 0 .4em; text-align: center; }
+.intro-cap-heading { color: var(--intro-teal); font-size: .96em; letter-spacing: .05em; text-transform: uppercase; }
+.intro-cap-text { color: var(--intro-ink); font-size: .98em; }
+.intro-ideas { display: flex; flex-direction: column; gap: .3em; padding-top: .4em; border-top: 1px solid var(--intro-rule); }
+.intro-list-heading { color: var(--faint); font-size: .96em; }
+.intro-cards { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; margin: 0; padding: 0; list-style: none; }
+.intro-card { display: flex; align-items: center; gap: .7em; padding: 0 1em; border-left: 1px solid var(--intro-rule); color: var(--intro-ink); font-size: 1.12em; }
+.intro-card:first-child { padding-left: 0; border-left: 0; }
+[data-intro-layout="transformation"] .intro-card { font-size: .96em; }
+.intro-icon-ring { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 2.6em; height: 2.6em; border: 1.5px solid var(--intro-teal); border-radius: 50%; }
+.intro-icon-ring .intro-icon { width: 1.5em; height: 1.5em; }
+.intro-steps { display: grid; height: 100%; margin: 0; padding: 0; list-style: none; }
+.intro-step { display: grid; min-width: 0; height: 100%; box-sizing: border-box; border: 1px solid var(--intro-rule); border-radius: 6px; }
+.intro-step-head { display: flex; align-items: center; gap: .6em; padding: 0 .55em; }
+.intro-step-num { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 2.1em; height: 2.1em; border: 1.5px solid var(--intro-teal); border-radius: 50%; color: var(--intro-teal); font-size: 1.05em; }
+.intro-step-title { color: #f3f6f4; font-size: 1.12em; font-weight: 500; line-height: 1.15; }
+.intro-step-body { display: flex; align-items: flex-start; gap: .6em; padding: .55em .6em 0; }
+.intro-step-body .intro-icon { width: 2.2em; height: 2.2em; }
+.intro-step-text { color: var(--intro-ink); font-size: .96em; }
+.intro-step-text::first-letter { text-transform: uppercase; }
+.intro-between { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3em; text-align: center; }
+.intro-between-arrows { display: flex; align-items: center; gap: .6em; }
+.intro-between-cycle { width: 4.6em; height: 4.6em; }
+.intro-between .intro-cap-heading { max-width: 11em; font-size: 1.05em; line-height: 1.2; }
+.intro-foot { display: flex; align-items: center; gap: 1em; padding-top: .25em; border-top: 1px solid var(--intro-rule); }
+.intro-foot-mark { display: inline-flex; flex: none; align-items: center; padding-right: 1em; border-right: 1px solid var(--intro-rule); }
+.intro-foot-mark .intro-icon { width: 2.3em; height: 2.3em; }
+.intro-foot-text { display: flex; flex-direction: column; gap: .15em; max-width: 52%; }
+.intro-footer { color: var(--intro-ink); font-size: .96em; }
+.tutorial-opening #tutorial-opening-note { color: var(--faint); font-size: .96em; }
+.tutorial-opening .intro-nav { position: absolute; display: flex; align-items: center; justify-content: flex-end; gap: 1.1em; box-sizing: border-box; margin: 0; padding-top: .3em; }
+.tutorial-opening .intro-nav button, .tutorial-opening .intro-choices button { min-width: 0; min-height: 0; height: 2.9em; padding: 0 1.5em; font-size: 1.05em; }
+.intro-counter { display: flex; align-items: center; gap: .6em; margin: 0; color: var(--faint); font-size: .96em; }
+.intro-dots { display: inline-flex; gap: .55em; }
+.intro-dot { box-sizing: border-box; width: .8em; height: .8em; border: 1.5px solid var(--intro-teal); border-radius: 50%; }
+.intro-dot.current { background: var(--intro-teal); }
+.tutorial-opening .intro-choices { position: absolute; display: grid; grid-template-columns: auto repeat(3, 1fr); align-items: center; gap: .9em; box-sizing: border-box; }
+.intro-choices-title { max-width: 9em; margin: 0; color: #f3f6f4; font-size: 1.05em; }
+.tutorial-opening .tutorial-opening-choice { width: 100%; height: 3.2em; border-color: rgba(143, 203, 187, .45); background: rgba(21, 36, 40, .9); text-align: center; }
+.tutorial-opening .tutorial-opening-choice:hover { background: var(--panel-3); }
 /* Spotlight: a highlight only — no backdrop, no pointer capture, no focus trap. */
 .tutorial-spotlight { outline: 3px solid var(--gold-edge) !important; outline-offset: 2px; box-shadow: 0 0 0 5px rgba(241, 213, 142, .25); }
 /* Progressive simplification (TUT-P1-R12): CSS only; hidden controls keep working; an active control is never hidden. */

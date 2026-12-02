@@ -4,7 +4,7 @@
 // ids, never sends a forestry command, never switches panes on its own (only "Show me how" or an explicit click does) and
 // never does forestry arithmetic: it only formats engine numbers for display.
 import { CHECKS, LATCHED_CHECK_IDS, captureBaseline, checkIdsOf, evaluateCheck, isCheckable, progressFigures, reviewTargetOf } from './checks.js';
-import { CHROME, INTRO_PAGES, OPENING_CHOICES, applyStyle, isStartable, lessonById, renderCurriculumMenu, renderIntroIllustration } from './curriculum.js';
+import { CHROME, INTRO_PAGES, OPENING_CHOICES, applyStyle, introChoicesStyle, introNavStyle, isStartable, lessonById, renderCurriculumMenu, renderIntroOverlay } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
 import { el, explainTrigger, fixed } from '../dom.js';
@@ -643,16 +643,15 @@ async function createStarterQuietly(starter) {
 
 export function initTutorial() {
   progress = load();
-  // The introduction body sits between the dialog's existing title and actions; multi.html itself is unchanged.
-  // replaceChildren (not insertBefore) because the ui-smoke-multiarea DOM stand-in implements only the former.
+  // The introduction is a full-panel picture with the text laid over it (CCF-2D-UI-REDESIGN amendment 2). The overlay layer
+  // #tutorial-intro-body holds the picture and every text block (renderIntroPage moves the existing title and note into it);
+  // #tutorial-opening-actions above it holds the buttons. multi.html itself is unchanged; multi.css sizes the dialog to the
+  // picture's aspect ratio. replaceChildren (not insertBefore) because the ui-smoke-multiarea DOM stand-in implements only that.
   const dialog = byId('tutorial-opening');
   if (!byId('tutorial-intro-body')) {
-    dialog.replaceChildren(byId('tutorial-opening-title'), el('div', { id: 'tutorial-intro-body' }),
-      byId('tutorial-opening-actions'), byId('tutorial-opening-note'));
+    dialog.replaceChildren(el('div', { id: 'tutorial-intro-body', 'data-intro-text': '' }, byId('tutorial-opening-title'),
+      byId('tutorial-opening-note')), byId('tutorial-opening-actions'));
   }
-  // Wide enough for text beside an illustration (multi.css caps .tutorial-opening at 32rem and is not changed here). The
-  // global dialog rule keeps max-height: calc(100vh - 2rem), so a short window scrolls inside the dialog rather than the page.
-  applyStyle(dialog, { width: 'min(72rem, calc(100vw - 2rem))', maxWidth: 'none' });
   renderIntroPage();
   byId('learn-storage-note').textContent = CHROME.storageNote;
   // Choosing Learn before the player has picked how to start (for example after closing the introduction with Escape)
@@ -680,34 +679,33 @@ function renderIntroPage() {
   const index = ui.introPage;
   const page = INTRO_PAGES[index];
   const last = index === INTRO_PAGES.length - 1;
-  byId('tutorial-opening-title').textContent = page.title;
-  const list = el(page.ordered ? 'ol' : 'ul', null, ...page.points.map((point) => el('li', null, point)));
-  // Text and illustration side by side; flex-wrap stacks them when the dialog is too narrow for both (no media query needed).
-  const text = applyStyle(el('div', { class: 'tutorial-intro-text', 'data-intro-text': '' },
-    el('p', null, page.lead),
-    el('p', null, el('strong', null, page.listHeading)),
-    list,
-    el('p', { class: last ? null : 'small-note' }, last ? el('strong', null, CHROME.openingTitle) : page.footer)),
-  { flex: '1 1 20rem', minWidth: '0' });
-  const figure = renderIntroIllustration(page);
-  const columns = applyStyle(el('div', { class: 'tutorial-intro-columns', 'data-intro-columns': '' }, text, figure),
-    { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '1rem 1.5rem' });
-  byId('tutorial-intro-body').replaceChildren(
-    el('p', { class: 'eyebrow', id: 'tutorial-intro-page', 'data-intro-page': String(index + 1) }, CHROME.introPageOf(index + 1, INTRO_PAGES.length)),
-    columns);
-  const nav = applyStyle(el('p', { class: 'actions' }), { gridColumn: '1 / -1', margin: '0' });
+  const title = byId('tutorial-opening-title');
+  const note = byId('tutorial-opening-note');
+  title.textContent = page.title;
+  note.textContent = last ? CHROME.openingNote : CHROME.introNote;
+  byId('tutorial-opening').setAttribute('data-intro-layout', page.illustration);
+  // The picture, head (eyebrow, title, lead), captions, cards and footer, each placed in the band the picture leaves for it.
+  byId('tutorial-intro-body').replaceChildren(...renderIntroOverlay(page, title, note));
+  // Footer navigation: Back, the page counter (dots plus "Page n of 3") and Next, at the right of the footer band.
+  const dots = el('span', { class: 'intro-dots', 'aria-hidden': 'true' },
+    ...INTRO_PAGES.map((_, i) => el('span', { class: 'intro-dot' + (i === index ? ' current' : '') })));
+  const counter = el('span', { class: 'intro-counter-text' }, CHROME.introPageOf(index + 1, INTRO_PAGES.length));
+  const nav = applyStyle(el('div', { class: 'actions intro-nav' }), introNavStyle(page));
   if (index > 0) nav.append(introButton('tutorial-intro-back', 'secondary', CHROME.introBack, () => goToIntroPage(index - 1)));
+  nav.append(el('p', { class: 'intro-counter', id: 'tutorial-intro-page', 'data-intro-page': String(index + 1) }, dots, counter));
   if (!last) nav.append(introButton('tutorial-intro-next', 'primary', CHROME.introNext, () => goToIntroPage(index + 1)));
-  const choices = last ? OPENING_CHOICES.map((choice) => {
-    const button = el('button', { type: 'button', class: 'secondary tutorial-opening-choice', 'data-tutorial-opening': choice.key }, choice.label);
-    button.addEventListener('click', () => onOpeningChoice(choice));
-    return button;
-  }) : [];
-  const actions = byId('tutorial-opening-actions');
-  // The three opening choices sit in one row when there is room, so page 3 fits a 720 px tall window without scrolling.
-  applyStyle(actions, { gridTemplateColumns: last ? 'repeat(auto-fit, minmax(14rem, 1fr))' : '' });
-  actions.replaceChildren(...choices, nav);
-  byId('tutorial-opening-note').textContent = last ? CHROME.openingNote : CHROME.introNote;
+  const parts = [nav];
+  if (last) {
+    // Page 3: "How would you like to start?" and the three equal choices as cards in the band above the footer.
+    const choices = OPENING_CHOICES.map((choice) => {
+      const button = el('button', { type: 'button', class: 'secondary tutorial-opening-choice', 'data-tutorial-opening': choice.key }, choice.label);
+      button.addEventListener('click', () => onOpeningChoice(choice));
+      return button;
+    });
+    parts.unshift(applyStyle(el('div', { class: 'intro-choices', role: 'group', 'aria-label': CHROME.openingTitle },
+      el('p', { class: 'intro-choices-title' }, el('strong', null, CHROME.openingTitle)), ...choices), introChoicesStyle(page)));
+  }
+  byId('tutorial-opening-actions').replaceChildren(...parts);
 }
 
 function focusIntro() {

@@ -1,12 +1,16 @@
 // CCF Multi 2D — tutorial content, three-page intro and smooth start (TUTORIAL-POLISH-20261202): headless-Chromium check
 // for one viewport. Gates (each printed PASS/FAIL with measured numbers; a JSON summary goes to --out, outside the repository):
-//   G1 Intro pages — each of the 3 pages shows its authentic onboarding picture: a loaded <img data-intro-art> (natural size at
-//      least 1000 x 500, object-fit: contain, src a data:image/png;base64 URL whose decoded size equals that page's PNG, the
-//      expected page-N.png route fetched with HTTP 200, no inline SVG/canvas shapes in the figure, zero console errors / CSP
-//      violations / 404 / 5xx during the intro), above a minimum rendered size,
-//      aria-hidden with a visible caption, BESIDE its text (side-by-side is required at 1920x1080 and 1280x720; a stacked
-//      layout fails), inside the dialog on all four edges, with zero overflow of the dialog and of the page; the counter
-//      reads Page 1/2/3 of 3; Next (keyboard Enter and mouse) and Back work; focus stays inside the dialog.
+//   G1 Intro pages — each of the 3 pages is the original FULL-PANEL composition (CCF-2D-UI-REDESIGN amendment 2): the authentic
+//      onboarding picture is the dialog background (a loaded <img data-intro-art>, natural size at least 1000 x 500, src a
+//      data:image/png;base64 URL whose decoded size equals that page's PNG, the expected page-N.png route fetched once with HTTP
+//      200, object-fit fill/cover, aria-hidden, filling the dialog box exactly), and the dialog keeps the picture's 1672:941
+//      aspect ratio at min(96vw, (100vh - 2rem) * 1672/941) inside the viewport. Every overlay text line, icon and button is
+//      visible, inside the dialog, clear of every [data-band="art"] box and of every other block's text; no overlay block
+//      overflows its band; the smallest overlay font is at least 10 px; all approved INTRO_PAGES copy (read from the served
+//      module) is present; page 1 has exactly 4 icon cards, page 2 exactly 5 numbered cards, page 3 exactly 3 choice cards;
+//      the overlay has line icons (svg) while the illustration figure has no svg/canvas/shape at all; zero dialog/page
+//      scrolling; zero console errors / CSP violations / 404 / 5xx during the intro; the counter reads Page 1/2/3 of 3; Next
+//      (keyboard Enter and mouse) and Back work; focus stays inside the dialog.
 //   G2 Smooth start — from page 3, "Start Guided Tutorial" (a real hit-tested click): sampled on every animation frame (and on
 //      every change of its open attribute) until the starter woodland is drawn, #woodland-dialog is never open-and-visible; the
 //      step card appears, the woodland has crowns, it IS the lesson's starter woodland (2 racks, seed 20261130), the Step 1
@@ -42,9 +46,12 @@ const vp = `${VW}x${VH}`;
 const STARTER_RACKS = 2;
 const STARTER_SEED = 20261130;
 const STEP1_PROMPT = 'Check the stand numbers and select a tree.';
-const MIN_ART_W = 240;
-const MIN_ART_H = 120;
 // CCF-2D-UI-REDESIGN amendment: authentic intro pictures replaced the drawn SVG; the shape count gave way to image checks.
+// Amendment 2: the picture is the whole panel and the text is laid over it.
+const ART_RATIO = 1672 / 941;
+const MIN_FONT_PX = 10;
+// Per page: art boxes marked data-band="art", icon cards, numbered cards and choice cards the composition must show.
+const EXPECT = [{ bands: 1, cards: 4, steps: 0, choices: 0 }, { bands: 5, cards: 0, steps: 5, choices: 0 }, { bands: 2, cards: 3, steps: 0, choices: 3 }];
 const MIN_NATURAL_W = 1000;
 const MIN_NATURAL_H = 500;
 const INTRO_SRC = { progression: 'page-1.png', cycle: 'page-2.png', transformation: 'page-3.png' };
@@ -227,7 +234,7 @@ const START_PROBE = `(() => {
   if (!watch()) document.addEventListener('DOMContentLoaded', watch, { once: true });
 })();`;
 
-// One introduction page: illustration, layout, overflow, counter and focus. Waits (bounded) for the picture to finish loading.
+// One introduction page: panel picture, composition, overflow, copy, counter and focus. Waits (bounded) for the picture to load.
 async function introPage(cdp) {
   return evaluate(cdp, `(async () => {
     // Bounded wait for the data: URL picture to be decoded at its natural size (or for a failure note to appear).
@@ -243,6 +250,8 @@ async function introPage(cdp) {
       for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false; }
       return true; };
     const box = (el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), r: Math.round(r.right), b: Math.round(r.bottom) }; };
+    const raw = (r) => ({ x: r.left, y: r.top, r: r.right, b: r.bottom });
+    const overlap = (a, b, tol) => Math.min(a.r, b.r) - Math.max(a.x, b.x) > tol && Math.min(a.b, b.b) - Math.max(a.y, b.y) > tol;
     const d = document.getElementById('tutorial-opening');
     const fig = d.querySelector('[data-intro-figure]');
     const art = fig ? fig.querySelector('img[data-intro-art]') : null;
@@ -253,25 +262,70 @@ async function introPage(cdp) {
     const route = routeEntries.slice(-1)[0] || null;
     const b64 = src.startsWith('data:image/png;base64,') ? src.slice('data:image/png;base64,'.length) : '';
     const decodedBytes = b64 ? Math.floor(b64.length * 3 / 4) - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0) : 0;
-    const text = d.querySelector('[data-intro-text]');
-    const caption = fig ? fig.querySelector('figcaption') : null;
     const se = document.scrollingElement;
-    const a = art ? box(art) : null, t = text ? box(text) : null, f = fig ? box(fig) : null, db = box(d);
-    const sideBySide = Boolean(a && t && f.x >= t.r - 1 && Math.min(f.b, t.b) > Math.max(f.y, t.y));
-    const stacked = Boolean(a && t && f.y >= t.b - 1);
+    const dr = d.getBoundingClientRect();
+    const a = art ? box(art) : null, db = box(d);
+
+    // Every overlay text line (Range rects per text node), icon and button outside the figure, tagged with its block.
+    const bands = fig ? [...fig.querySelectorAll('[data-band="art"]')].map((n) => raw(n.getBoundingClientRect())) : [];
+    const blockOf = (n) => { const b = n.closest('[data-intro-block]'); return b ? b.getAttribute('data-intro-block') : (n.closest('.intro-choices') ? 'choices' : n.closest('.intro-nav') ? 'nav' : 'other'); };
+    const items = [];
+    const walker = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      const host = t.parentElement;
+      if (!t.textContent.trim() || (fig && fig.contains(t)) || !shown(host)) continue;
+      const range = document.createRange(); range.selectNodeContents(t);
+      for (const r of range.getClientRects()) if (r.width > 0.5 && r.height > 0.5) items.push({ kind: 'text', block: blockOf(host), text: t.textContent.trim().slice(0, 40), rect: raw(r), font: parseFloat(getComputedStyle(host).fontSize) });
+    }
+    const icons = [...d.querySelectorAll('svg')].filter((s) => !(fig && fig.contains(s)));
+    for (const s of icons) if (shown(s)) items.push({ kind: 'icon', block: blockOf(s), text: s.getAttribute('data-intro-icon') || 'svg', rect: raw(s.getBoundingClientRect()) });
+    for (const b of d.querySelectorAll('button')) if (shown(b)) items.push({ kind: 'button', block: blockOf(b), text: b.textContent.trim(), rect: raw(b.getBoundingClientRect()) });
+    const onArt = items.filter((it) => bands.some((band) => overlap(it.rect, band, 0.5))).map((it) => it.kind + ':' + it.text);
+    const outside = items.filter((it) => it.rect.x < dr.left - 0.5 || it.rect.y < dr.top - 0.5 || it.rect.r > dr.right + 0.5 || it.rect.b > dr.bottom + 0.5).map((it) => it.kind + ':' + it.text);
+    // Text or controls of two different blocks overlapping (for example footer text running under the buttons).
+    const clashes = [];
+    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+      const p = items[i], q = items[j];
+      if (p.block !== q.block && overlap(p.rect, q.rect, 1)) clashes.push(p.kind + ':' + p.text + ' x ' + q.kind + ':' + q.text);
+    }
+    const overflowingBlocks = [...d.querySelectorAll('[data-intro-block], .intro-nav, .intro-choices')].filter((n) => n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1)
+      .map((n) => (n.getAttribute('data-intro-block') || n.className) + ' ' + n.scrollWidth + '/' + n.clientWidth + 'x' + n.scrollHeight + '/' + n.clientHeight);
+    const fonts = items.filter((it) => it.kind === 'text').map((it) => it.font);
+
+    // Approved copy (served module) that must be present on this page.
+    const m = await import(new URL('multi/tutorial/curriculum.js', location.href).href);
+    const page = m.INTRO_PAGES[[...m.INTRO_PAGES].findIndex((pg) => pg.illustration === kind)];
+    const required = page ? [page.title, page.lead, page.listHeading, ...page.points.flatMap((pt) => pt.includes(' — ') ? pt.split(' — ') : [pt])]
+      .concat(page.footer ? [page.footer] : [])
+      .concat(kind === 'transformation' ? page.caption.replace(/^From left to right: /, '').replace(/\\.$/, '').split('; ').map((c) => c.replace(/^and /, '')) : [page.caption])
+      .concat(kind === 'transformation' ? [m.CHROME.openingTitle] : []) : [];
+    // Whitespace-free comparison: adjacent elements (for example a heading and its line) join without a space in textContent.
+    const norm = (s) => s.toLowerCase().replace(/\\s+/g, '');
+    const allText = norm(d.textContent);
+    const missingCopy = required.filter((s) => !allText.includes(norm(s)));
+    const captionEl = d.querySelector('[data-intro-caption]');
+
     return {
       open: d.open, title: document.getElementById('tutorial-opening-title').textContent,
+      titleShown: shown(document.getElementById('tutorial-opening-title')),
       counter: document.getElementById('tutorial-intro-page')?.textContent || '',
-      art: art ? art.getAttribute('data-intro-art') : null, artShown: shown(art), artBox: a, figBox: f, textBox: t, dialogBox: db,
+      art: kind, artShown: shown(art), artBox: a, dialogBox: db,
       img: art ? { complete: art.complete, naturalWidth: art.naturalWidth, naturalHeight: art.naturalHeight, objectFit: getComputedStyle(art).objectFit,
         dataUrl: src.startsWith('data:image/png;base64,'), srcHead: src.slice(0, 30), decodedBytes, state: art.getAttribute('data-intro-state'),
         routeFetches: routeEntries.length, routeStatus: route && typeof route.responseStatus === 'number' ? route.responseStatus : null,
         routeInitiator: route ? route.initiatorType : null } : null,
+      fillsDialog: Boolean(a && Math.abs(a.x - db.x) <= 1 && Math.abs(a.y - db.y) <= 1 && Math.abs(a.w - db.w) <= 1 && Math.abs(a.h - db.h) <= 1),
+      ratio: dr.width / dr.height, expectedW: Math.min(innerWidth * 0.96, (innerHeight - 32) * ${ART_RATIO}),
       unavailable: Boolean(fig && fig.querySelector('[data-intro-unavailable]')),
       figureShapes: fig ? fig.querySelectorAll('svg, rect, polygon, path, canvas').length : -1,
-      ariaHidden: art ? art.getAttribute('aria-hidden') : null, caption: caption ? caption.textContent.trim() : '',
-      captionShown: shown(caption), layout: sideBySide ? 'side-by-side' : stacked ? 'stacked' : 'other',
-      figInside: Boolean(f && f.x >= db.x && f.y >= db.y - 1 && f.r <= db.r && f.b <= db.b + 1),
+      ariaHidden: art ? art.getAttribute('aria-hidden') : null, alt: art ? art.getAttribute('alt') : null,
+      bands: bands.length, items: items.length, textLines: fonts.length, overlayIcons: icons.filter(shown).length, iconsTotal: icons.length,
+      onArt, outside, clashes: clashes.slice(0, 12), clashCount: clashes.length, overflowingBlocks,
+      minFont: fonts.length ? Math.min(...fonts) : 0, missingCopy,
+      caption: captionEl ? captionEl.textContent.trim() : '', captionShown: shown(captionEl),
+      cards: d.querySelectorAll('[data-intro-card]').length, cardsShown: [...d.querySelectorAll('[data-intro-card]')].every(shown),
+      cardIcons: [...d.querySelectorAll('[data-intro-card] svg, [data-intro-step] svg')].filter(shown).length,
+      steps: d.querySelectorAll('[data-intro-step]').length, stepsShown: [...d.querySelectorAll('[data-intro-step]')].every(shown),
       dialogInViewport: db.x >= 0 && db.y >= 0 && db.r <= innerWidth && db.b <= innerHeight,
       dlg: { sw: d.scrollWidth, cw: d.clientWidth, sh: d.scrollHeight, ch: d.clientHeight },
       doc: { sw: se.scrollWidth, cw: se.clientWidth, sh: se.scrollHeight, ch: se.clientHeight },
@@ -279,23 +333,35 @@ async function introPage(cdp) {
       focusInside: Boolean(document.activeElement && d.contains(document.activeElement)),
       focusId: document.activeElement ? (document.activeElement.id || document.activeElement.getAttribute('data-tutorial-opening') || document.activeElement.tagName) : null,
       back: Boolean(document.getElementById('tutorial-intro-back')), next: Boolean(document.getElementById('tutorial-intro-next')),
-      choices: [...d.querySelectorAll('[data-tutorial-opening]')].map((b) => ({ key: b.getAttribute('data-tutorial-opening'), shown: shown(b), text: b.textContent.trim() })),
+      choices: [...d.querySelectorAll('[data-tutorial-opening]')].map((b) => ({ key: b.getAttribute('data-tutorial-opening'), shown: shown(b), text: b.textContent.trim(), tag: b.tagName })),
     };
   })()`);
 }
 const imgOk = (p) => Boolean(p.img && p.img.complete && p.img.naturalWidth >= MIN_NATURAL_W && p.img.naturalHeight >= MIN_NATURAL_H &&
-  p.img.objectFit === 'contain' && p.img.dataUrl && INTRO_BYTES[p.art] && p.img.decodedBytes === INTRO_BYTES[p.art] &&
+  (p.img.objectFit === 'fill' || p.img.objectFit === 'cover') && p.img.dataUrl && INTRO_BYTES[p.art] && p.img.decodedBytes === INTRO_BYTES[p.art] &&
   p.img.routeFetches === 1 && p.img.routeStatus === 200 && p.img.state === 'ready') && !p.unavailable && p.figureShapes === 0;
-const pageOk = (p, n) => p.open && p.counter === `Page ${n} of 3` && p.artShown && p.artBox && p.artBox.w >= MIN_ART_W && p.artBox.h >= MIN_ART_H &&
-  imgOk(p) && p.ariaHidden === 'true' && p.caption.length > 20 && p.captionShown && p.layout === 'side-by-side' && p.figInside &&
-  p.dialogInViewport && p.dlg.sw <= p.dlg.cw + 1 && p.dlg.sh <= p.dlg.ch + 1 && p.doc.sw <= p.doc.cw + 1 && p.doc.sh <= p.doc.ch + 1 &&
-  p.body.sw <= p.body.cw + 1 && p.body.sh <= p.body.ch + 1 && p.focusInside;
-const pageText = (p) => `"${p.counter}" ${p.art} ${p.artShown ? `${p.artBox.w}x${p.artBox.h}` : 'NOT shown'} ` +
+const compositionOk = (p, n) => {
+  const e = EXPECT[n - 1];
+  return p.fillsDialog && Math.abs(p.ratio - ART_RATIO) < 0.01 && Math.abs(p.dialogBox.w - p.expectedW) <= 2 && p.bands === e.bands &&
+    p.textLines > 10 && p.onArt.length === 0 && p.outside.length === 0 && p.clashCount === 0 && p.overflowingBlocks.length === 0 &&
+    p.minFont >= MIN_FONT_PX && p.missingCopy.length === 0 && p.overlayIcons > 0 && p.overlayIcons === p.iconsTotal &&
+    p.cards === e.cards && p.cardsShown && p.steps === e.steps && p.stepsShown && p.cardIcons === e.cards + e.steps &&
+    p.choices.length === e.choices && p.choices.every((c) => c.shown && c.tag === 'BUTTON') && (n === 3 || (p.caption.length > 20 && p.captionShown));
+};
+const pageOk = (p, n) => p.open && p.titleShown && p.counter === `Page ${n} of 3` && p.artShown && imgOk(p) && p.ariaHidden === 'true' && p.alt === '' &&
+  compositionOk(p, n) && p.dialogInViewport && p.dlg.sw <= p.dlg.cw + 1 && p.dlg.sh <= p.dlg.ch + 1 && p.doc.sw <= p.doc.cw + 1 &&
+  p.doc.sh <= p.doc.ch + 1 && p.body.sw <= p.body.cw + 1 && p.body.sh <= p.body.ch + 1 && p.focusInside;
+const pageText = (p) => `"${p.counter}" ${p.art} ` +
   `img=${p.img ? `${p.img.srcHead}… ${p.img.decodedBytes}B (want ${INTRO_BYTES[p.art]}) ${p.img.naturalWidth}x${p.img.naturalHeight} complete=${p.img.complete} ` +
     `fit=${p.img.objectFit} state=${p.img.state} route ${INTRO_SRC[p.art]} fetched ${p.img.routeFetches}x HTTP ${p.img.routeStatus} (${p.img.routeInitiator})` : 'NONE'} ` +
-  `unavailable=${p.unavailable} ` +
-  `figure svg/shape/canvas=${p.figureShapes} aria-hidden=${p.ariaHidden} ` +
-  `caption=${p.caption.length}ch layout=${p.layout} dialog ${p.dialogBox.w}x${p.dialogBox.h} scroll ${p.dlg.sw}/${p.dlg.cw}x${p.dlg.sh}/${p.dlg.ch} ` +
+  `unavailable=${p.unavailable} figure svg/shape/canvas=${p.figureShapes} aria-hidden=${p.ariaHidden} ` +
+  `dialog ${p.dialogBox.w}x${p.dialogBox.h} (ratio ${p.ratio.toFixed(4)}, want ${ART_RATIO.toFixed(4)}; width want ${p.expectedW.toFixed(1)}) img fills dialog=${p.fillsDialog} ` +
+  `art bands=${p.bands} lines=${p.textLines} items=${p.items} on-art=${p.onArt.length}${p.onArt.length ? ' ' + JSON.stringify(p.onArt.slice(0, 6)) : ''} ` +
+  `outside=${p.outside.length}${p.outside.length ? ' ' + JSON.stringify(p.outside.slice(0, 6)) : ''} clashes=${p.clashCount}${p.clashCount ? ' ' + JSON.stringify(p.clashes) : ''} ` +
+  `block overflow=${p.overflowingBlocks.length}${p.overflowingBlocks.length ? ' ' + JSON.stringify(p.overflowingBlocks) : ''} min font=${p.minFont}px ` +
+  `missing copy=${p.missingCopy.length}${p.missingCopy.length ? ' ' + JSON.stringify(p.missingCopy) : ''} overlay icons=${p.overlayIcons}/${p.iconsTotal} ` +
+  `cards=${p.cards} steps=${p.steps} card icons=${p.cardIcons} choices=${p.choices.length} caption=${p.caption.length}ch ` +
+  `scroll ${p.dlg.sw}/${p.dlg.cw}x${p.dlg.sh}/${p.dlg.ch} ` +
   `doc ${p.doc.sw}/${p.doc.cw}x${p.doc.sh}/${p.doc.ch} body ${p.body.sw}/${p.body.cw}x${p.body.sh}/${p.body.ch} focus=${p.focusId}`;
 
 const words = (s) => new Set(s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2));
@@ -426,14 +492,16 @@ async function main() {
     const p1 = await introPage(cdp);
     pages.push(p1);
     if (vp === '1920x1080') await shot(cdp, 'intro-page1-with-illustration-1920x1080.png');
+    if (REVIEW_SHOTS) { mkdirSync(join(out, 'review'), { recursive: true }); await shot(cdp, join('review', `intro-page1-${vp}.png`)); }
     await pressEnter(cdp); // focus starts on Next: keyboard navigation to page 2
     const p2 = await introPage(cdp);
     pages.push(p2);
     if (vp === '1920x1080') await shot(cdp, 'intro-page2-with-illustration-1920x1080.png');
+    if (REVIEW_SHOTS) await shot(cdp, join('review', `intro-page2-${vp}.png`));
     await click(cdp, '#tutorial-intro-next');
     const p3 = await introPage(cdp);
     pages.push(p3);
-    if (REVIEW_SHOTS) { mkdirSync(join(out, 'review'), { recursive: true }); await shot(cdp, join('review', `intro-page3-${vp}.png`)); }
+    if (REVIEW_SHOTS) await shot(cdp, join('review', `intro-page3-${vp}.png`));
     await click(cdp, '#tutorial-intro-back');
     const back = await introPage(cdp);
     await click(cdp, '#tutorial-intro-next');
@@ -446,8 +514,8 @@ async function main() {
     audit.collect();
     const introAudit = { issues: audit.issues.slice(), csp: audit.csp.slice(), bad: audit.bad.slice() };
     const introClean = introAudit.issues.length === 0 && introAudit.csp.length === 0 && introAudit.bad.length === 0;
-    const g1ok = pageOk(p1, 1) && pageOk(p2, 2) && pageOk(p3, 3) && pageOk(p3again, 3) && navOk && artKinds === 'progression,cycle,transformation' && introClean;
-    gate('G1', 'Intro pages with authentic illustrations', g1ok,
+    const g1ok = pageOk(p1, 1) && pageOk(p2, 2) && pageOk(p3, 3) && pageOk(back, 2) && pageOk(p3again, 3) && navOk && artKinds === 'progression,cycle,transformation' && introClean;
+    gate('G1', 'Intro pages as full-panel compositions', g1ok,
       pages.map((p, i) => `P${i + 1} ${pageText(p)}`).join(' | ') + ` | nav: Enter 1->2, click 2->3, Back -> "${back.counter}", Next -> "${p3again.counter}"; ` +
       `choices ${p3.choices.map((c) => c.key + (c.shown ? '' : '(hidden)')).join('/')}; titles ${JSON.stringify(titles)}; ` +
       `intro console/page errors=${introAudit.issues.length}, CSP=${introAudit.csp.length}, 404/5xx/failed=${introAudit.bad.length}`,

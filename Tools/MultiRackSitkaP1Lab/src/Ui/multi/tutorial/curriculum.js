@@ -1,7 +1,7 @@
 // Tutorial lesson registry, opening choices, Curriculum Menu and chrome strings (SPEC-multi-2d-tutorial-part1-v1 §5.1).
 // Adding a lesson = one data module under lessons/, one import line and one LESSONS entry here (plus route/resource
 // registration). Every tutorial string that is not lesson copy lives in CHROME, so a later language pack can replace it.
-import { el } from '../dom.js';
+import { el, svg } from '../dom.js';
 import { LESSON as LESSON_CONTROLS } from './lessons/controls.js';
 import { LESSON as LESSON_01 } from './lessons/01-reading-releasing.js';
 import { LESSON as LESSON_02 } from './lessons/02-next-generation.js';
@@ -124,6 +124,14 @@ export const INTRO_PAGES = Object.freeze([
     footer: 'It is a long-term way of working: make a decision, watch how the woodland responds, and adjust.',
     illustration: 'progression',
     caption: 'From left to right: an even-aged Sitka plantation; selective thinning that keeps the best trees and opens gaps where young trees start; and a developed continuous-cover woodland with trees of many ages and sizes, including broadleaves.',
+    // Panel composition (CCF-2D-UI-REDESIGN amendment 2): the original panel's headings, each over one clause of the caption.
+    eyebrow: 'Introduction',
+    plots: Object.freeze([
+      Object.freeze({ heading: 'Before', text: 'An even-aged Sitka plantation' }),
+      Object.freeze({ heading: 'Selective transformation', text: 'Selective thinning that keeps the best trees and opens gaps where young trees start' }),
+      Object.freeze({ heading: 'Developed CCF structure', text: 'A developed continuous-cover woodland with trees of many ages and sizes, including broadleaves' }),
+    ]),
+    icons: Object.freeze(['leaf', 'cycle', 'coniferCluster', 'sprout']),
   }),
   Object.freeze({
     title: 'How it works over time',
@@ -140,6 +148,9 @@ export const INTRO_PAGES = Object.freeze([
     footer: 'Change is gradual. One thinning does not transform a woodland; repeated, careful cycles do.',
     illustration: 'cycle',
     caption: 'The five-stage cycle: observe the stand, retain and select, create space and light, regenerate and establish, then review and repeat.',
+    // Each point is "Title — explanation": the title goes above its photo, the explanation below it.
+    eyebrow: 'Introduction',
+    icons: Object.freeze(['binoculars', 'coniferCheck', 'logs', 'sprout', 'growthChart']),
   }),
   Object.freeze({
     title: 'What happens in this woodland',
@@ -153,16 +164,25 @@ export const INTRO_PAGES = Object.freeze([
     footer: null, // page 3 ends with CHROME.openingTitle and the three choices
     illustration: 'transformation',
     caption: 'From left to right: the even-aged Sitka plantation you start with; repeated selective management over many years; and the long-term goal of Sitka, oak and beech growing together under continuous cover.',
+    // The three clauses of the caption: left island, the arrow between the islands, right island.
+    eyebrow: 'Scenario One',
+    plots: Object.freeze([
+      Object.freeze({ heading: 'Initial state', text: 'The even-aged Sitka plantation you start with' }),
+      Object.freeze({ heading: 'Long-term goal', text: 'The long-term goal of Sitka, oak and beech growing together under continuous cover' }),
+    ]),
+    between: Object.freeze({ heading: 'Repeated selective management', text: 'over many years' }),
+    icons: Object.freeze(['treeRings', 'logs', 'growthChart']),
   }),
 ]);
 
-// ---- introduction illustrations (TUTORIAL-POLISH-20261202; authentic art since CCF-2D-UI-REDESIGN amendment) -------------
-// Each page shows the authentic Scenario One onboarding picture (the Unity runtime images from
-// Assets/ForestPrototype/UI/Resources/Onboarding/page-1..3.png, embedded byte-for-byte and served on their own explicit routes)
-// beside its text: page 1 the progression, page 2 the cycle, page 3 the transformation. They are teaching pictures, not engine
-// output. Each image is decorative (aria-hidden, empty alt); the visible figcaption next to it carries the same meaning for
-// screen readers. The page's style-src 'self' policy allows CSSOM property assignment (element.style.*) but not style=""
-// attributes, so sizing is set through applyStyle().
+// ---- introduction panels (TUTORIAL-POLISH-20261202; authentic art and panel composition since CCF-2D-UI-REDESIGN) -------
+// Each page IS the authentic Scenario One onboarding panel (the Unity runtime images from
+// Assets/ForestPrototype/UI/Resources/Onboarding/page-1..3.png, embedded byte-for-byte and served on their own explicit routes):
+// page 1 the progression, page 2 the cycle, page 3 the transformation. The picture fills the whole dialog, and the page text,
+// captions, icons, counter and buttons are real page elements laid over the empty dark areas the picture leaves for them, as in
+// the original Unity panel. The pictures are teaching pictures, not engine output, and decorative (aria-hidden, empty alt): the
+// visible overlay text carries the meaning. The page's style-src 'self' policy allows CSSOM property assignment
+// (element.style.*) but not style="" attributes, so measured positions are set through applyStyle().
 // The page's Content-Security-Policy allows images only as data: URLs (img-src data:), exactly as for the map's crown and icon
 // art. So each picture is fetched once from its route, turned into a data: URL in the browser and cached for the session; the
 // <img> never points at an http(s) route, and no image bytes live in this source file.
@@ -178,8 +198,8 @@ const INTRO_ART = Object.freeze({
   cycle: 'multi/tutorial/assets/intro/page-2.png',
   transformation: 'multi/tutorial/assets/intro/page-3.png',
 });
-// Intrinsic size of the three runtime images (1672 x 941). Given as width/height attributes so the browser reserves the right
-// aspect ratio before the picture arrives; CSS then scales it down without distortion (object-fit: contain).
+// Intrinsic size of the three runtime images (1672 x 941). multi.css gives the dialog exactly this aspect ratio, so the picture
+// fills it edge to edge without cropping or distortion, and the percentages in INTRO_LAYOUT hold at every window size.
 const INTRO_ART_WIDTH = 1672;
 const INTRO_ART_HEIGHT = 941;
 const INTRO_ART_UNAVAILABLE = 'Illustration unavailable';
@@ -212,7 +232,7 @@ function showIntroArt(img, entry) {
     return;
   }
   if (entry.state === 'failed' && img.parentNode && !img.parentNode.querySelector('[data-intro-unavailable]')) {
-    // Truthful failure: the caption stays, a short note says the picture could not be loaded; no substitute art is drawn.
+    // Truthful failure: the overlay text stays, a short note says the picture could not be loaded; no substitute art is drawn.
     applyStyle(img, { display: 'none' });
     img.parentNode.insertBefore(el('p', { class: 'small-note', 'data-intro-unavailable': entry.error || 'error' }, INTRO_ART_UNAVAILABLE), img);
   }
@@ -234,25 +254,211 @@ function loadIntroArt(kind) {
     .finally(() => applyIntroArt(kind));
 }
 
-// One bounded illustration box for an introduction page: the decorative picture and its visible caption. All three pictures
-// are requested the first time any page is shown, so Next and Back show them without waiting.
+// ---- measured panel geometry -------------------------------------------------------------------------------------------
+// Where each picture has art and where it leaves empty dark panel, measured from the PNG pixels (the measurement and its
+// results are recorded in the ui-redesign IMPLEMENTATION-HANDOFF, Amendment 2). Every number is a percentage of the picture's
+// width (x) or height (y). Boxes are [left, top, right, bottom]; bands are [top, bottom]; columns are [left, right].
+//   content  the text margins (the left/right edges of the art)
+//   art      the art itself; the overlay never puts text over these boxes (each is marked data-band="art")
+//   head     eyebrow, title and lead, above the art
+//   below    captions and cards under the art; foot: the footer row on the panel's bottom edge
+const INTRO_LAYOUT = Object.freeze({
+  // page-1.png: dark panel x 3.77-96.17, y 6.70-94.79; one three-plot strip y 28.91-63.12.
+  progression: Object.freeze({
+    content: [5.14, 94.86],
+    art: [[5.14, 28.91, 94.86, 63.12]],
+    head: [8.2, 27.9],
+    below: [63.9, 86.4],
+    foot: [87.0, 94.7],
+    // Plots 5.14-32.48, 36.54-63.04 and 66.39-94.86 (the arrows sit between them); captions may use the arrow gaps.
+    columns: [[5.14, 33.6], [35.2, 64.6], [65.6, 94.86]],
+  }),
+  // page-2.png: dark panel x 3.77-96.17, y 6.70-94.79; five photos y 38.89-71.94.
+  cycle: Object.freeze({
+    content: [5.14, 94.86],
+    art: [[5.14, 38.89, 22.79, 71.94], [23.92, 38.89, 40.97, 71.94], [42.05, 38.89, 58.79, 71.94],
+      [59.99, 38.89, 76.44, 71.94], [77.57, 38.89, 94.86, 71.94]],
+    head: [8.2, 29.6],
+    // One numbered card per photo, from just above it (number and title) to just below it (explanation and icon).
+    steps: [30.2, 86.4],
+    foot: [87.0, 94.7],
+    columns: [[5.14, 22.79], [23.92, 40.97], [42.05, 58.79], [59.99, 76.44], [77.57, 94.86]],
+  }),
+  // page-3.png: dark panel x 3.77-94.20, y 6.70-96.39 (narrower and taller); two islands y 24.65-62.59.
+  transformation: Object.freeze({
+    content: [5.08, 92.88],
+    art: [[5.08, 24.65, 39.47, 62.59], [57.48, 24.65, 92.88, 62.59]],
+    head: [8.2, 23.9],
+    between: [39.9, 28.5, 57.0, 60.5],
+    below: [62.9, 81.4],
+    choices: [81.8, 88.6],
+    foot: [89.2, 96.0],
+    columns: [[5.08, 39.47], [57.48, 92.88]],
+  }),
+});
+
+// Absolute position of one overlay band, as percentages of the dialog (= picture) box.
+function bandStyle(x, y) {
+  return { left: x[0] + '%', width: (x[1] - x[0]) + '%', top: y[0] + '%', height: (y[1] - y[0]) + '%' };
+}
+
+// A grid track list that puts each column exactly over its measured range inside a band spanning `span`; the columns go in
+// tracks 2, 4, 6… (helper columnOf), with the gaps and margins as the odd tracks.
+function columnTemplate(columns, span) {
+  const width = span[1] - span[0];
+  const pct = (v) => (Math.max(0, v) / width * 100).toFixed(3) + '%';
+  const tracks = [pct(columns[0][0] - span[0])];
+  columns.forEach((column, i) => {
+    tracks.push(pct(column[1] - column[0]));
+    tracks.push(pct((i + 1 < columns.length ? columns[i + 1][0] : span[1]) - column[1]));
+  });
+  return tracks.join(' ');
+}
+const columnOf = (i) => String(2 * i + 2);
+
+// Where runner.js puts the footer navigation and the page-3 choices (they live in #tutorial-opening-actions, not the overlay).
+// The navigation uses the footer band right of INTRO_NAV_LEFT (%); multi.css caps the footer text short of it.
+const INTRO_NAV_LEFT = 58;
+export function introNavStyle(page) {
+  const layout = INTRO_LAYOUT[page.illustration];
+  return layout ? bandStyle([INTRO_NAV_LEFT, layout.content[1]], layout.foot) : null;
+}
+export function introChoicesStyle(page) {
+  const layout = INTRO_LAYOUT[page.illustration];
+  return layout && layout.choices ? bandStyle(layout.content, layout.choices) : null;
+}
+
+// ---- line icons ----------------------------------------------------------------------------------------------------------
+// Small single-colour UI glyphs redrawn after the original panel's icons (24 x 24, stroked in currentColor by multi.css).
+// They belong to the text overlay, never to the illustration figure.
+const ring = (r) => 'M' + (12 - r) + ' 12a' + r + ' ' + r + ' 0 1 0 ' + (2 * r) + ' 0a' + r + ' ' + r + ' 0 1 0 ' + (-2 * r) + ' 0';
+const disc = (x, y, r) => 'M' + (x - r) + ' ' + y + 'a' + r + ' ' + r + ' 0 1 0 ' + (2 * r) + ' 0a' + r + ' ' + r + ' 0 1 0 ' + (-2 * r) + ' 0';
+const INTRO_ICONS = Object.freeze({
+  book: ['M3 5.5c3-1.2 6-1 9 1v13c-3-2-6-2.2-9-1z', 'M21 5.5c-3-1.2-6-1-9 1v13c3-2 6-2.2 9-1z'],
+  coniferPair: ['M8 2.5 4.5 9H7l-3 6.5h8L9 9h2.5z', 'M8 15.5V21', 'M16 2.5 12.5 9H15l-3 6.5h8L17 9h2.5z', 'M16 15.5V21'],
+  leaf: ['M5 19C5 11 10 5.5 19 5c0 9-5.5 14-14 14z', 'M5 19l9-9'],
+  cycle: ['M19.5 10.5A8 8 0 0 0 6 6.3', 'M6 3v3.5h3.5', 'M4.5 13.5A8 8 0 0 0 18 17.7', 'M18 21v-3.5h-3.5'],
+  coniferCluster: ['M12 3 8.5 10h2l-3 6h9l-3-6h2z', 'M12 16v4.5', 'M6 8.5 3.5 13H5l-2 4h5', 'M6 17v3.5', 'M18 8.5l2.5 4.5H19l2 4h-5', 'M18 17v3.5'],
+  sprout: ['M12 21v-8', 'M12 13c0-4.5-3-7-7.5-7 0 4.5 3 7 7.5 7z', 'M12 11c0-3.5 2.5-6 6.5-6 0 3.5-2.5 6-6.5 6z', 'M8 21h8'],
+  treeRings: [ring(9), ring(6), ring(3), 'M12 12l6.5-5'],
+  logs: [disc(7, 16.5, 3.5), disc(15.5, 16.5, 3.5), disc(11.25, 9.5, 3.5), disc(7, 16.5, 1), disc(15.5, 16.5, 1), disc(11.25, 9.5, 1)],
+  growthChart: ['M4 20.5h16', 'M6 20.5V17', 'M10 20.5v-5', 'M14 20.5v-4', 'M18 20.5v-8', 'M5 12.5l4-3.5 3.5 2.5L19 5', 'M15.5 5H19v3.5'],
+  binoculars: [disc(6.5, 15.5, 3.5), disc(17.5, 15.5, 3.5), 'M10 15h4', 'M3.5 14 6 6h3l1 8', 'M20.5 14 18 6h-3l-1 8'],
+  coniferCheck: ['M10 3 6 10h2.5L5 16.5h10L11.5 10H14z', 'M10 16.5V21', 'M14.5 18.5l2.5 2.5 4.5-5'],
+  arrow: ['M4 12h15', 'M14 7l5 5-5 5'],
+});
+
+export function introIcon(name, className) {
+  const box = svg('svg', { class: 'intro-icon' + (className ? ' ' + className : ''), viewBox: '0 0 24 24', fill: 'none',
+    stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+    'aria-hidden': 'true', focusable: 'false', 'data-intro-icon': name });
+  for (const d of INTRO_ICONS[name] || []) box.append(svg('path', { d }));
+  return box;
+}
+
+// ---- the panel picture -------------------------------------------------------------------------------------------------
+// The full-panel picture plus one invisible data-band="art" marker over each piece of art (used by the layout test to prove no
+// text covers the art). All three pictures are requested the first time any page is shown, so Next and Back show them without
+// waiting.
 export function renderIntroIllustration(page) {
   if (!INTRO_ART[page.illustration]) return null;
   for (const kind of Object.keys(INTRO_ART)) loadIntroArt(kind);
-  // No src until the data: URL is ready: the width/height attributes reserve the box (no layout jump, no broken-image icon).
-  const art = el('img', { 'data-intro-art': page.illustration, 'data-intro-state': 'loading', alt: '', 'aria-hidden': 'true',
-    decoding: 'async', width: String(INTRO_ART_WIDTH), height: String(INTRO_ART_HEIGHT) });
-  // The 38vh / 26rem cap keeps the dialog free of vertical scrolling at 1280 x 720; width follows the column.
-  applyStyle(art, { display: 'block', width: '100%', height: 'auto', maxWidth: '100%', maxHeight: 'min(38vh, 26rem)',
-    objectFit: 'contain', borderRadius: '6px', background: 'var(--panel-3)' });
-  const figure = el('figure', { class: 'tutorial-intro-figure', 'data-intro-figure': page.illustration }, art,
-    el('figcaption', { class: 'small-note' }, page.caption));
+  // No src until the data: URL is ready: the dialog's own panel colour shows meanwhile (no layout jump, no broken-image icon).
+  const art = el('img', { class: 'tutorial-intro-art', 'data-intro-art': page.illustration, 'data-intro-state': 'loading', alt: '',
+    'aria-hidden': 'true', decoding: 'async', width: String(INTRO_ART_WIDTH), height: String(INTRO_ART_HEIGHT) });
+  const layout = INTRO_LAYOUT[page.illustration];
+  const bands = layout.art.map((box) => applyStyle(el('div', { class: 'tutorial-intro-band', 'data-band': 'art', 'aria-hidden': 'true' }),
+    bandStyle([box[0], box[2]], [box[1], box[3]])));
+  const figure = el('figure', { class: 'tutorial-intro-figure', 'data-intro-figure': page.illustration, 'aria-hidden': 'true' }, art, ...bands);
   const entry = introArtCache.get(page.illustration);
   if (entry && entry.state !== 'loading') showIntroArt(art, entry);
-  // A slightly smaller share than the text column (whose page 2 list is the tallest content), so the dialog fits 1280 x 720
-  // without scrolling while the two columns stay side by side.
-  return applyStyle(figure, { flex: '0.7 1 18rem', minWidth: '0', maxWidth: '100%', margin: '0', padding: '.75rem',
-    border: '1px solid var(--edge)', borderRadius: '10px', background: 'var(--panel-2)' });
+  return figure;
+}
+
+// ---- the text overlay --------------------------------------------------------------------------------------------------
+
+function band(className, x, y, block, ...children) {
+  return applyStyle(el('div', { class: 'tutorial-intro-block ' + className, 'data-intro-block': block }, ...children), bandStyle(x, y));
+}
+
+function headBlock(page, layout, title, extra) {
+  return band('intro-head', layout.content, layout.head, 'head',
+    el('div', { class: 'intro-head-top' }, introIcon('coniferPair', 'intro-mark'),
+      el('div', null, el('p', { class: 'intro-eyebrow' }, page.eyebrow), title)),
+    el('p', { class: 'intro-lead' }, page.lead),
+    ...(extra || []));
+}
+
+// Captions centred under each plot: the original heading over the matching clause of the approved caption.
+function plotCaptions(page, layout, span) {
+  const row = el('div', { class: 'intro-plot-captions' }, ...page.plots.map((plot, i) => applyStyle(
+    el('div', { class: 'intro-plot-caption', 'data-intro-plot': String(i + 1) },
+      el('p', { class: 'intro-cap-heading' }, plot.heading), el('p', { class: 'intro-cap-text' }, plot.text)),
+    { gridColumn: columnOf(i) })));
+  return applyStyle(row, { gridTemplateColumns: columnTemplate(layout.columns, span) });
+}
+
+// The list items as icon cards (page 1: the four main ideas; page 3: the three "You will" points). Text unchanged.
+function iconCards(page) {
+  return el('div', { class: 'intro-ideas' },
+    el('p', { class: 'intro-list-heading' }, page.listHeading),
+    el('ul', { class: 'intro-cards', 'data-intro-cards': String(page.points.length) }, ...page.points.map((point, i) =>
+      el('li', { class: 'intro-card', 'data-intro-card': String(i + 1) },
+        el('span', { class: 'intro-icon-ring' }, introIcon(page.icons[i])), el('span', { class: 'intro-card-text' }, point)))));
+}
+
+// Page 2: one numbered card per photo. Each point is "Title — explanation"; the title sits above the photo and the explanation
+// (with its icon) below it. One <ol>, so the five steps stay an ordered list for assistive technology.
+function stepCards(page, layout) {
+  const span = layout.content;
+  const height = layout.steps[1] - layout.steps[0];
+  const art = layout.art[0];
+  // Rows: number and title down to just above the photo; the photo itself; the explanation below it (all in % of the band).
+  const headRow = ((art[1] - 0.4 - layout.steps[0]) / height * 100).toFixed(3) + '%';
+  const photoRow = ((art[3] - art[1] + 0.8) / height * 100).toFixed(3) + '%';
+  const list = el('ol', { class: 'intro-steps', 'data-intro-steps': String(page.points.length) }, ...page.points.map((point, i) => {
+    const cut = point.indexOf(' — ');
+    const title = cut > 0 ? point.slice(0, cut) : point;
+    const rest = cut > 0 ? point.slice(cut + 3) : '';
+    return applyStyle(el('li', { class: 'intro-step', 'data-intro-step': String(i + 1) },
+      el('div', { class: 'intro-step-head' }, el('span', { class: 'intro-step-num', 'aria-hidden': 'true' }, String(i + 1)),
+        el('strong', { class: 'intro-step-title' }, title)),
+      el('div', { class: 'intro-step-photo', 'aria-hidden': 'true' }),
+      el('div', { class: 'intro-step-body' }, introIcon(page.icons[i]), el('p', { class: 'intro-step-text' }, rest))),
+    { gridColumn: columnOf(i), gridTemplateRows: headRow + ' ' + photoRow + ' 1fr' });
+  }));
+  applyStyle(list, { gridTemplateColumns: columnTemplate(layout.columns, span) });
+  return band('intro-steps-band', span, layout.steps, 'steps', list);
+}
+
+// Builds every overlay element of one page. title and note are the dialog's existing #tutorial-opening-title and
+// #tutorial-opening-note elements (moved into the head and footer); the navigation and page-3 choices are added by runner.js.
+export function renderIntroOverlay(page, title, note) {
+  const layout = INTRO_LAYOUT[page.illustration];
+  const parts = [renderIntroIllustration(page)];
+  if (page.illustration === 'progression') {
+    parts.push(headBlock(page, layout, title));
+    parts.push(band('intro-below', layout.content, layout.below, 'below',
+      plotCaptions(page, layout, layout.content),
+      el('p', { class: 'intro-caption', 'data-intro-caption': '' }, page.caption),
+      iconCards(page)));
+  } else if (page.illustration === 'cycle') {
+    parts.push(headBlock(page, layout, title, [
+      el('p', { class: 'intro-caption', 'data-intro-caption': '' }, el('strong', null, page.listHeading), ' ', page.caption)]));
+    parts.push(stepCards(page, layout));
+  } else {
+    parts.push(headBlock(page, layout, title));
+    const b = layout.between;
+    parts.push(band('intro-between', [b[0], b[2]], [b[1], b[3]], 'between',
+      el('div', { class: 'intro-between-arrows' }, introIcon('arrow'), introIcon('cycle', 'intro-between-cycle'), introIcon('arrow')),
+      el('p', { class: 'intro-cap-heading' }, page.between.heading),
+      el('p', { class: 'intro-cap-text' }, page.between.text)));
+    parts.push(band('intro-below', layout.content, layout.below, 'below', plotCaptions(page, layout, layout.content), iconCards(page)));
+  }
+  // The footer spans the panel (its divider line runs under the buttons too); multi.css keeps its text clear of the buttons.
+  parts.push(band('intro-foot', layout.content, layout.foot, 'foot', el('span', { class: 'intro-foot-mark' }, introIcon('book')),
+    el('div', { class: 'intro-foot-text' }, page.footer ? el('p', { class: 'intro-footer' }, page.footer) : null, note)));
+  return parts;
 }
 
 function lessonStatus(lesson, progress) {
