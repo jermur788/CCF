@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # CCF Multi 2D — Softer Crop-Tree gold ring (map-ring-polish, 2026-12-02): native-Linux runner for drive-crop-ring.mjs.
 # Starts the built UI on a FRESH scratch copy of fixtures/derived, parses the capability launch URL from stdout, drives headless
-# Chromium at 1920x1080 with native node, then kills the server and deletes the scratch copy (also on error, via the EXIT trap).
+# Chromium at 1920x1080 (or $VIEWPORT) with native node, then kills the server and deletes the scratch copy (also on error, via the EXIT trap).
 # The capability URL is never printed or stored. Evidence (run.log, crop-ring-summary*.json, screenshots) goes OUTSIDE the repository.
 # Usage: tests/map-ring-polish/run-crop-ring.sh <evidence-dir outside the repository> [after|baseline]
 #        baseline = record the pre-change values (truncates run.log); after = gate the change (appends to run.log).
-#        (EDGE=<browser binary> overrides /usr/bin/chromium; DOTNET overrides `dotnet` on PATH)
+#        (EDGE=<browser binary> overrides /usr/bin/chromium; DOTNET overrides `dotnet` on PATH;
+#         VIEWPORT=WxH overrides 1920x1080, e.g. VIEWPORT=1280x720 for the minimum supported desktop viewport)
 set -uo pipefail
 
 p1_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
@@ -16,7 +17,8 @@ ui_dll="$p1_root/src/Ui/bin/Debug/net8.0/sitkap1-ui.dll"
 driver="$p1_root/tests/map-ring-polish/drive-crop-ring.mjs"
 evidence="${1:?usage: run-crop-ring.sh <evidence-dir outside the repository> [after|baseline]}"
 phase="${2:-after}"
-viewport="1920x1080"
+viewport="${VIEWPORT:-1920x1080}"
+[[ "$viewport" =~ ^[0-9]+x[0-9]+$ ]] || { echo "STOP: VIEWPORT must be WxH" >&2; exit 2; }
 case "$phase" in after|baseline) ;; *) echo "STOP: phase must be after or baseline" >&2; exit 2 ;; esac
 
 [[ -n "$dotnet_bin" && -x "$dotnet_bin" ]] || { echo "STOP: dotnet not found (set DOTNET)" >&2; exit 2; }
