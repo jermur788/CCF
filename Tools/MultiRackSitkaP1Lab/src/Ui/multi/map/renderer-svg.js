@@ -92,6 +92,17 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     node.setAttribute('transform', 'rotate(-90 ' + n3(cx) + ' ' + n3(cy) + ')');
     return node;
   }
+  // Crop-Tree ring strength. The strokes inside the #ccf-crop-ring symbol set no stroke-opacity of their own, so the value set
+  // on the <use> is inherited by the gold rings, the dark backing halo and the C badge outline (fills, so the badge disc and the
+  // white C, are unaffected). Marked Crop Trees sit softly over the canopy; the actively selected one keeps full strength.
+  const CROP_RING_SOFT_OPACITY = '0.46';
+  const CROP_RING_SELECTED_OPACITY = '1';
+  // 'areaId|treeId' of the tree whose selection ring is drawn (Select Tree mode, map not locked), or null. Keyed by rack so a
+  // selected tree never brightens a Crop Tree with the same number in another rack. Recomputed from the frame on every render.
+  function selectedTreeKey(frame) {
+    const sel = frame.selection;
+    return frame.mapMode === 'tree' && !frame.locked && sel && sel.kind === 'tree' && sel.id ? sel.areaId + '|' + sel.id : null;
+  }
 
   function fullBox(frame, area) {
     const vis = visibleAreasOf(frame);
@@ -451,6 +462,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     const rankWanted = [];
     const pillWanted = [];
     const items = new Map(area.items.map((item) => [item.treeId, item]));
+    const selectedKey = selectedTreeKey(frame);
     for (const item of area.items.slice().sort((a, b) => a.paintOrder - b.paintOrder)) {
       const sp = item.speciesId;
       const focused = Boolean(focusIds && focusIds.has(item.treeId));
@@ -469,7 +481,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
       const className = 'tree s-' + item.status + (dimmed ? ' dimmed' : '');
       if (cached.node.getAttribute('class') !== className) cached.node.setAttribute('class', className);
       (focused ? focusCrowns : crowns).push(cached.node);
-      marks.push(...statusMarks(item, mpp, pillWanted), ...pruneMarks(item, mpp, pillWanted));
+      marks.push(...statusMarks(item, mpp, pillWanted, selectedKey === area.areaId + '|' + item.treeId), ...pruneMarks(item, mpp, pillWanted));
     }
     if (report) {
       report.topFive.forEach((entry, rank) => {
@@ -586,6 +598,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     const reference = frame.referenceId;
     const draft = new Set(frame.draftIds);
     const focusIds = report ? new Set([report.targetTreeId, ...report.topFive.map((n) => n.treeId)]) : null;
+    const selectedKey = selectedTreeKey(frame);
 
     const crownGroups = [];
     const marksGroups = [];
@@ -615,7 +628,8 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
       const laneMarks = [];
       const lanePills = [];
 
-      if (kept) for (const item of kept.marked) laneMarks.push(...statusMarks(item, mpp, lanePills), ...pruneMarks(item, mpp, lanePills));
+      // Marks are rebuilt on every frame (camera-only steps too), so the Crop-Tree ring strength always follows the current selection.
+      if (kept) for (const item of kept.marked) laneMarks.push(...statusMarks(item, mpp, lanePills, selectedKey === aid + '|' + item.treeId), ...pruneMarks(item, mpp, lanePills));
       for (const item of kept ? [] : e.area.items.slice().sort((a, c) => a.paintOrder - c.paintOrder)) {
         const sp = item.speciesId;
         const focused = Boolean(isActive && focusIds && focusIds.has(item.treeId));
@@ -634,7 +648,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
         if (cached.node.getAttribute('class') !== className) cached.node.setAttribute('class', className);
         (focused ? laneFocusCrowns : laneCrowns).push(cached.node);
         const pillsBefore = lanePills.length;
-        const treeMarks = [...statusMarks(item, mpp, lanePills), ...pruneMarks(item, mpp, lanePills)];
+        const treeMarks = [...statusMarks(item, mpp, lanePills, selectedKey === aid + '|' + item.treeId), ...pruneMarks(item, mpp, lanePills)];
         if (treeMarks.length > 0 || lanePills.length > pillsBefore) { laneMarks.push(...treeMarks); marked.push(item); }
       }
       for (const p of lanePills) pillWanted.push({ ...p, offX: e.offX, offY: e.offY });
@@ -1454,13 +1468,14 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     return { group, ranks };
   }
 
-  function statusMarks(item, mpp, pills) {
+  function statusMarks(item, mpp, pills, selected = false) {
     const marks = [];
     // Rule 5: Retained crop tree framed by double gold ring + white C on a dark disc (#ccf-crop-ring), never sawn lumber.
     if (item.isCrop) {
       const span = Math.max(item.radiusM * 1.22, item.radiusM + 5 * mpp);
       marks.push(upright(svg('use', { class: 'deco crop-ring', href: '#ccf-crop-ring',
-        x: n3(item.u - span), y: n3(item.v - span), width: n3(2 * span), height: n3(2 * span) }), item.u, item.v, item));
+        x: n3(item.u - span), y: n3(item.v - span), width: n3(2 * span), height: n3(2 * span),
+        'stroke-opacity': selected ? CROP_RING_SELECTED_OPACITY : CROP_RING_SOFT_OPACITY }), item.u, item.v, item));
     }
     if (item.status === 'PendingFell') {
       marks.push(...workMarks(item, mpp, 'ccf-action-fell', false, pills));
