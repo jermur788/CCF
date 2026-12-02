@@ -567,6 +567,18 @@
         </div>
         <p id="lens-active-desc" class="sr-only"></p>
         <p id="map-status" class="map-status ov-pill" hidden></p>
+        <!-- Floating tutorial (MULTI-2D Floating Tutorial UX): the running step card (#learn-step, rendered by
+             tutorial/runner.js) floats over the map below the action bar, so the right-hand inspector keeps its full height.
+             The overlay wrapper takes no pointer events; only this card does. main.js marks whether a lesson step is showing
+             (data-tutorial-active) and whether the player has minimised the card (data-collapsed); the runner decides the content. -->
+        <section id="tutorial-dock" class="tutorial-dock" aria-label="Current tutorial step" data-tutorial-active="false" data-collapsed="false">
+          <div class="tutorial-dock-bar">
+            <p id="tutorial-dock-title" class="tutorial-dock-title">Tutorial</p>
+            <button type="button" id="tutorial-dock-toggle" class="tutorial-dock-toggle" aria-controls="learn-step" aria-expanded="true">Minimise</button>
+          </div>
+          <div id="learn-step" class="learn-step"></div>
+        </section>
+        <span id="next-action-cue" class="sr-only">Next tutorial action</span>
       </div>
 
       <div class="map-overlay ov-top-right">
@@ -645,12 +657,6 @@
       <button type="button" class="view-tab" data-pane-button="details" aria-controls="pane-details" aria-pressed="false">Details</button>
       <button type="button" class="view-tab" data-pane-button="learn" aria-controls="pane-learn" aria-pressed="false">Learn</button>
     </nav>
-    <!-- Screen polish R2: the active tutorial step card (#learn-step, rendered by tutorial/runner.js) is mounted here, outside
-         the panes that showPane() swaps, so it stays pinned above the Tree / Work Plan content while a lesson runs. main.js
-         only marks whether a lesson step is showing; the runner decides the content. -->
-    <section id="tutorial-dock" class="tutorial-dock" aria-label="Current tutorial step" data-tutorial-active="false">
-      <div id="learn-step" class="learn-step"></div>
-    </section>
     <div id="pane-tree" class="pane">
       <!-- Inspect Cell mode: explicitly SWAPS the inspector body (never stacks above the tree panel). -->
       <section id="cell-panel" class="panel cell-panel" aria-labelledby="cell-heading" hidden>
@@ -774,6 +780,10 @@
             <p id="insp-summary" class="ref-sub"></p>
             <dl id="insp-key" class="key-facts"></dl>
             <button type="button" id="crop-button" class="link-button small-link crop-action"></button>
+            <!-- A single tree can still be proposed for felling on its own, without the Crop Tree release workflow. It only
+                 queues one pending Fell order; Approve and Execute in the Work Plan stay separate. -->
+            <p id="add-reference-wrap" class="fell-self-row" hidden><button type="button" id="add-reference" class="secondary fell-self-button"><svg class="btn-icon" data-btn-icon="ccf-action-fell" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-fell" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Fell this tree</span></button>
+              <span class="small-note fell-self-note">Adds one pending order; nothing is cut until you approve and execute.</span></p>
           </div>
 
           <div id="salvage-inspector" class="field" hidden></div>
@@ -806,9 +816,6 @@
             </details>
             <div class="ref-actions">
               <p id="insp-pinned" class="small-note"></p>
-              <p class="ref-links">
-                <span id="add-reference-wrap" hidden><button type="button" id="add-reference" class="link-button small-link"></button></span>
-              </p>
             </div>
             <p id="crop-note" class="small-note crop-note"></p>
             <div id="prune-box" class="prune-box" hidden>

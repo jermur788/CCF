@@ -199,10 +199,13 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     byId('crop-note').textContent = item.isCrop ? label('MultiCropFellRefused') + '.' :
       item.status === 'PendingFell' || item.status === 'ApprovedFell' ? 'Remove the pending Fell or cancel its approved plan before designating Crop.' :
         tree.isLiving ? label('MultiCropSeparate') + '.' : 'Dead trees cannot retain a Crop designation.';
+    // "Fell this tree": any living tree that is not a retained Crop Tree (the engine refuses to fell a Crop Tree) can be
+    // proposed on its own. onAddReference queues exactly one pending Fell order through the normal Work Plan gate.
     const addSelf = item.status === 'Living' && !item.isCrop;
+    const fellSelf = byId('add-reference');
     byId('add-reference-wrap').hidden = !addSelf;
-    byId('add-reference').textContent = 'Fell this tree instead';
-    byId('add-reference').setAttribute('aria-label', 'Add ' + treeLabel(tree.treeId) + ' itself to the Fell plan');
+    setIconLabel(fellSelf, 'ccf-action-fell', 'Fell this tree');
+    fellSelf.setAttribute('aria-label', 'Fell this tree: add ' + treeLabel(tree.treeId) + ' on its own to the Work Plan as one pending Fell order');
     byId('insp-remove-wrap').hidden = item.status !== 'PendingFell';
     byId('insp-remove').textContent = label('MultiRemoveFromPlan');
     byId('insp-approved-note').hidden = item.status !== 'ApprovedFell';

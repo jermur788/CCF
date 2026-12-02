@@ -784,6 +784,11 @@ import { treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approv
     }
   }
 
+  // Floating tutorial: main.js registers one listener so the next-action highlight follows a pane switch (a pane switch
+  // does not always re-render). Presentation only.
+  let paneChangeListener = null;
+  export function onPaneChange(listener) { paneChangeListener = typeof listener === 'function' ? listener : null; }
+
   export function showPane(name) {
     if (!PANES.includes(name)) return;
     // CCF-2D-FULLSCREEN R5: opening any inspector view (tree, Work Plan, Learn, …) expands a collapsed inspector.
@@ -795,6 +800,7 @@ import { treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approv
     if (name === 'details' && state.view && !state.structure && !state.structureLoading && !state.lock) {
       hooks.refreshStructure();
     }
+    if (paneChangeListener) paneChangeListener(name);
   }
 
   export function renderMapControls(cameraState) {

@@ -13,10 +13,10 @@ import { MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, assertMapRenderer, createMapFram
 import { renderMinimap } from './map/minimap.js';
 import { svgRenderer } from './map/renderer-svg.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
-import { clearCompetition, clearDraft, competitionTag, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
+import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { closeHistoryDrawer, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure } from './panels/time-history.js';
-import { navigatorSnapshot, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, workTotals } from './panels/work-plan.js';
+import { navigatorSnapshot, onPaneChange, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, workTotals } from './panels/work-plan.js';
 import { OPENING_CHOICES, lessonById } from './tutorial/curriculum.js';
 import { initTutorial, tutorialAfterRender, tutorialEscape } from './tutorial/runner.js';
 import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, maxAdjacentLanes, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
@@ -413,13 +413,15 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
 
     const planLocked = Boolean(state.view && state.view.approved !== null);
     const frozenNow = state.lock !== null || state.batch !== null;
+    const cropGate = competitorCropGateActive();
     const competition = report
       ? Object.freeze({
         targetTreeId: report.targetTreeId,
         topFive: Object.freeze(report.topFive.map((entry) => Object.freeze({
           treeId: entry.treeId,
           blockedReason: blockedReason(areaId, entry.treeId) ||
-            (planLocked ? 'The plan is approved, so editing is locked' : frozenNow ? 'Please wait' : null),
+            (planLocked ? 'The plan is approved, so editing is locked' : frozenNow ? 'Please wait' :
+              cropGate ? 'Mark the selected tree as a Crop Tree first' : null),
         }))),
       })
       : null;
@@ -551,11 +553,20 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
     else revealForLesson(lessonId);
   }
 
-  // ---- Screen polish R2: the running tutorial step stays visible -------------------------------------------------------
-  // tutorial/runner.js renders the step card into #learn-step, which now sits in #tutorial-dock above the swapped panes.
-  // This only marks whether a lesson is running (CSS shows the dock then) and expands a collapsed inspector each time a
-  // new step starts. The runner's own "Pause this lesson" control still hides it, because the card then goes idle.
+  // ---- Screen polish R2 + Floating tutorial R1: the running tutorial step stays visible --------------------------------
+  // tutorial/runner.js renders the step card into #learn-step, inside #tutorial-dock, which floats over the map below the
+  // action bar (so the inspector keeps its full height). This only marks whether a lesson is running (CSS shows the card
+  // then), keeps the player's minimise choice and the short title, expands a collapsed inspector each time a new step
+  // starts, and moves the yellow-gold next-action highlight. The runner's own "Pause this lesson" control still hides the
+  // card, because the card then goes idle. Everything here is read from the rendered card; nothing in tutorial/ is changed.
   let lastTutorialStepKey = null;
+  function tutorialStepOnScreen() {
+    const box = byId('learn-step');
+    const dock = byId('tutorial-dock');
+    if (!box || !dock || dock.getAttribute('data-tutorial-active') !== 'true') return null;
+    const stepNode = box.querySelector('[data-tutorial-step]');
+    return stepNode ? stepNode.getAttribute('data-tutorial-step') : null;
+  }
   function syncTutorialDock() {
     const dock = byId('tutorial-dock');
     const box = byId('learn-step');
@@ -567,6 +578,149 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
     const key = stepNode ? (lessonName ? lessonName.textContent : '') + '/' + stepNode.getAttribute('data-tutorial-step') : null;
     if (key !== null && key !== lastTutorialStepKey) expandInspector();
     lastTutorialStepKey = key;
+    renderDockBar(dock, box);
+    refreshNextAction();
+  }
+
+  // R1.4: a minimise toggle. The choice is kept for this browser tab only (sessionStorage, never simulation state); when
+  // minimised the bar still shows the current step's prompt so the lesson stays visible.
+  const DOCK_COLLAPSED_KEY = 'ccf.multi.tutorialDockCollapsed';
+  let dockCollapsed = readDockCollapsed();
+  function readDockCollapsed() {
+    try { return window.sessionStorage.getItem(DOCK_COLLAPSED_KEY) === 'true'; } catch { return false; }
+  }
+  function setDockCollapsed(collapsed) {
+    dockCollapsed = Boolean(collapsed);
+    try { window.sessionStorage.setItem(DOCK_COLLAPSED_KEY, String(dockCollapsed)); } catch { /* storage unavailable: keep it in memory */ }
+    syncTutorialDock();
+  }
+  function renderDockBar(dock, box) {
+    const collapsed = String(dockCollapsed);
+    if (dock.getAttribute('data-collapsed') !== collapsed) dock.setAttribute('data-collapsed', collapsed);
+    const toggle = byId('tutorial-dock-toggle');
+    toggle.setAttribute('aria-expanded', String(!dockCollapsed));
+    const toggleText = dockCollapsed ? 'Show' : 'Minimise';
+    if (toggle.textContent !== toggleText) toggle.textContent = toggleText;
+    toggle.setAttribute('aria-label', dockCollapsed ? 'Show the tutorial step' : 'Minimise the tutorial step');
+    const prompt = box.querySelector('.tutorial-step-prompt') || box.querySelector('.tutorial-complete');
+    const progress = box.querySelector('.tutorial-progress');
+    const title = dockCollapsed && prompt ? (progress ? progress.textContent.trim() + ' · ' : '') + prompt.textContent.trim()
+      : progress ? 'Tutorial · ' + progress.textContent.trim() : 'Tutorial';
+    const titleNode = byId('tutorial-dock-title');
+    if (titleNode.textContent !== title) titleNode.textContent = title;
+  }
+
+  // ---- Floating tutorial R2: one yellow-gold next-action highlight ---------------------------------------------------
+  // The active step id is read from the rendered card (#learn-step [data-tutorial-step]) and mapped to the control the
+  // player needs next. A step whose control lives in a side pane that is not open highlights that pane's tab first; once
+  // the tab is open, the control itself takes the highlight. Exactly one element is highlighted at a time. An unknown step
+  // id (for example, one renamed in a later lesson) simply highlights nothing. The cue is not colour-only: the element
+  // gets data-next-action, a visible "Next" tag (CSS) and aria-describedby pointing at #next-action-cue.
+  const NEXT_ACTION_CUE = 'next-action-cue';
+  const inDom = (node) => Boolean(node && node.isConnected && !node.hidden && !node.closest('[hidden]'));
+  const onScreen = (node) => inDom(node) && (typeof node.checkVisibility !== 'function' || node.checkVisibility());
+
+  function inspectedLivingTree() {
+    const id = selectedId();
+    return id && livingIn(state.areaId, id) ? id : null;
+  }
+  // The open side pane, or the tab (or the collapsed-inspector toggle) that opens it.
+  function viaPane(pane, control) {
+    if (!control) return null;
+    if (state.inspectorCollapsed) return { node: byId('inspector-toggle'), role: 'tab' };
+    if (byId('side').getAttribute('data-pane') !== pane) return { node: document.querySelector('[data-pane-button="' + pane + '"]'), role: 'tab' };
+    return inDom(control) ? { node: control, role: 'action' } : null;
+  }
+  // With no living tree inspected, the next thing to do is choose one on the map, so the Tree panel's "No tree selected"
+  // prompt (which says how) takes the highlight; the map itself is never marked.
+  function chooseTreePrompt() {
+    return !inspectedLivingTree() && !selectedId() && inDom(byId('inspector-empty')) ? byId('inspector-empty') : null;
+  }
+  // Crop Tree first, then its competitors' Add to Work Plan (R3: the competitor list is locked until the tree is a Crop Tree).
+  function treeReleaseControl() {
+    const id = inspectedLivingTree();
+    const crop = byId('crop-button');
+    if (!id || !inDom(crop)) return chooseTreePrompt();
+    const area = areaView(state.areaId);
+    if (!(area && area.cropTreeIds.includes(id))) return crop;
+    const form = byId('add-form');
+    if (!inDom(form)) return null;
+    // Right after an Add, the result note stands in for the Add form at desktop widths (CSS); its Dismiss button brings the
+    // form back, so it is the visible next control until the player picks another tree.
+    const dismiss = document.querySelector('#batch-result [data-batch="dismiss"]');
+    if (getComputedStyle(form).display === 'none' && inDom(dismiss)) return dismiss;
+    return byId('add-button');
+  }
+  function cropControl() {
+    const id = inspectedLivingTree();
+    const area = areaView(state.areaId);
+    if (!id) return chooseTreePrompt();
+    return !(area && area.cropTreeIds.includes(id)) && inDom(byId('crop-button')) ? byId('crop-button') : null;
+  }
+  // Work Plan: Approve while orders are pending, then Execute (and its confirmation) once approved.
+  function planControl() {
+    const dialog = byId('execute-dialog');
+    if (dialog && dialog.open) return { node: byId('execute-confirm'), role: 'action' };
+    if (state.view && state.view.approved) return viaPane('plan', byId('execute'));
+    return viaPane('plan', inDom(byId('approve')) ? byId('approve') : null);
+  }
+  // A release wave: an approved plan goes to Execute; otherwise the inspected tree's Crop / Add, else Approve.
+  function releaseWaveControl() {
+    if (state.view && state.view.approved) return planControl();
+    const pane = byId('side').getAttribute('data-pane');
+    const treeControl = treeReleaseControl();
+    if (pane === 'plan' && !state.inspectorCollapsed && inDom(byId('approve'))) return { node: byId('approve'), role: 'action' };
+    if (treeControl) return viaPane('tree', treeControl);
+    return state.view && state.view.pending.length > 0 ? planControl() : null;
+  }
+  function advanceControl() {
+    const skip = byId('skip-review');
+    return { node: onScreen(skip) ? skip : byId('advance'), role: 'action' };
+  }
+  const action = (node) => (node ? { node, role: 'action' } : null);
+  // Tutorial 1 (01-reading-releasing) and the controls fast path. Keyed by step id only, observed from the card.
+  const NEXT_ACTION_BY_STEP = Object.freeze({
+    observe: () => action(byId('stand-chip')),
+    trees: () => action(document.querySelector('[data-lens-btn="trees"]')),
+    crop: () => viaPane('tree', cropControl()),
+    competitors: () => viaPane('tree', cropControl() || (inspectedLivingTree() ? byId('competition-content') : null)),
+    mark: () => viaPane('tree', treeReleaseControl()),
+    wave1: releaseWaveControl,
+    execute1: planControl,
+    advance1: advanceControl,
+    compare1: () => viaPane('learn', byId('learn-then-now')),
+    wave2: releaseWaveControl,
+    advance2: advanceControl,
+    wave3: releaseWaveControl,
+    finalReview: advanceControl,
+    'select-rack': () => action(byId('woodland-minimap')),
+    'lenses-tools': () => action(byId('lens-bar')),
+    'crop-and-competitors': releaseWaveControl,
+    'review-approve': planControl,
+    execute: planControl,
+    'advance-history': advanceControl,
+  });
+
+  function clearNextAction(node) {
+    node.classList.remove('next-action');
+    node.removeAttribute('data-next-action');
+    const rest = (node.getAttribute('aria-describedby') || '').split(/\s+/).filter((id) => id && id !== NEXT_ACTION_CUE);
+    if (rest.length) node.setAttribute('aria-describedby', rest.join(' '));
+    else node.removeAttribute('aria-describedby');
+  }
+  function markNextAction(node, role) {
+    node.classList.add('next-action');
+    if (node.getAttribute('data-next-action') !== role) node.setAttribute('data-next-action', role);
+    const ids = (node.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+    if (!ids.includes(NEXT_ACTION_CUE)) node.setAttribute('aria-describedby', ids.concat(NEXT_ACTION_CUE).join(' '));
+  }
+  function refreshNextAction() {
+    const stepId = tutorialStepOnScreen();
+    const resolve = stepId && Object.prototype.hasOwnProperty.call(NEXT_ACTION_BY_STEP, stepId) ? NEXT_ACTION_BY_STEP[stepId] : null;
+    const target = resolve && state.view ? resolve() : null;
+    const node = target && target.node && target.node.isConnected ? target.node : null;
+    for (const old of document.querySelectorAll('[data-next-action], .next-action')) if (old !== node) clearNextAction(old);
+    if (node) markNextAction(node, target.role);
   }
 
   // ---- Screen polish R3.1: no stray "null" text --------------------------------------------------------------------------
@@ -919,6 +1073,7 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       toggle.setAttribute('aria-expanded', String(!state.inspectorCollapsed));
       toggle.setAttribute('aria-label', state.inspectorCollapsed ? 'Expand the inspector' : 'Collapse the inspector');
     }
+    refreshNextAction();
   }
   function expandInspector() { if (state.inspectorCollapsed) setInspectorCollapsed(false); }
 
@@ -1095,6 +1250,7 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
     if (intent.kind === MAP_INTENT_KINDS.RANK_TOGGLE) {
       const aid = intent.areaId || state.areaId;
       if (intent.disabled) {
+        if (!blockedReason(aid, intent.treeId) && competitorCropGateActive()) { announce(CROP_GATE_TEXT); return; }
         announce('Competitor ' + intent.rank + ', ' + treeLabel(intent.treeId) + ', cannot be chosen: ' +
           (blockedReason(aid, intent.treeId) || (state.view && state.view.approved ? 'the plan is approved, so editing is locked' : 'please wait')) + '.');
         return;
@@ -1504,6 +1660,8 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       if (button) startLessonWoodland(button.getAttribute('data-tutorial-start'));
     });
     byId('inspector-toggle').addEventListener('click', () => setInspectorCollapsed(!state.inspectorCollapsed));
+    byId('tutorial-dock-toggle').addEventListener('click', () => setDockCollapsed(!dockCollapsed));
+    onPaneChange(() => refreshNextAction());
     byId('details-open').addEventListener('click', () => openDialog(byId('details-dialog'), byId('details-close')));
     byId('details-close').addEventListener('click', () => { byId('details-dialog').close(); byId('details-open').focus(); });
     // Any action chosen inside the details dialog closes it first, so the map, inspector or next dialog it opens is in front.
@@ -1702,7 +1860,8 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       if (box) toggleDraft(box.getAttribute('data-draft'), box.checked);
     });
     byId('draft-clear').addEventListener('click', clearDraft);
-    byId('batch-result').addEventListener('click', onBatchResultClick);
+    // Dismissing the Add result re-renders only that box, so the next-action highlight is moved here as well.
+    byId('batch-result').addEventListener('click', (event) => { onBatchResultClick(event); refreshNextAction(); });
     byId('add-reference').addEventListener('click', onAddReference);
     byId('overlap-list').addEventListener('click', (event) => {
       const button = event.target.closest('[data-pick]');
