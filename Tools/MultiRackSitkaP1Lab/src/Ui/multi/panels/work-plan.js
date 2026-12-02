@@ -118,9 +118,11 @@ import { treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE
 
   export function fellTable(areaId, orders, approved, removable) {
     const econ = isEconomyEnabled();
-    const head = ['Tree', 'Species', 'DBH (cm)'];
+    // Repair 1 (F-001): short headers so both rack tables fit their cards at 1280×720. The Remove column header keeps its
+    // name for assistive technology only; each Remove button carries its own full accessible label.
+    const head = ['Tree', 'Species', 'DBH cm'];
     if (econ) head.push('Disposition', 'Executor');
-    if (removable) head.push('Remove');
+    if (removable) head.push(el('span', { class: 'sr-only' }, 'Remove'));
     const tip = (state.economy && state.economy.fellContractorTooltip) ||
       'Commercial production felling is contractor-only — not ordinary owner DIY.';
     return el('table', { class: 'plan-table', 'data-plan-table': approved ? 'approved' : 'pending', 'data-area': areaId },
@@ -153,7 +155,8 @@ import { treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE
   // shown only while it still belongs to the same session, source and plan-state revision.
   export async function refreshPlanProjection() {
     const key = projectionKey();
-    if (!key || state.lock || state.inspection || state.planProjectionKey === key) return;
+    // A read that failed for this exact key is not repeated on every render; reopening the plan clears the mark (F-005).
+    if (!key || state.lock || state.inspection || state.planProjectionKey === key || state.planProjectionFailedKey === key) return;
     const req = ++state.planProjectionRequest;
     state.planProjectionKey = key;
     state.planProjection = null;
@@ -166,6 +169,9 @@ import { treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE
       state.planProjection = p;
     } else {
       state.planProjectionError = outcome.kind === 'refused' || outcome.kind === 'guard' ? outcome.refusal.code : 'Transport';
+      // Repair 1 (F-005): forget the key so closing and reopening the plan retries the same reading.
+      state.planProjectionKey = null;
+      state.planProjectionFailedKey = key;
     }
     renderPlanMetrics();
   }
@@ -954,12 +960,58 @@ import { treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE
     return true;
   }
 
+  // Repair 1 (F-002): keyboard focus stays inside the open overlay (aria-modal). The floating tutorial card, which sits above
+  // the dimming, and an open explanation popover stay reachable; everything behind the backdrop is skipped.
+  const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+  function planFocusables() {
+    const roots = [byId('pane-plan')];
+    const dock = byId('tutorial-dock');
+    if (dock && dock.getAttribute('data-tutorial-active') === 'true') roots.push(dock);
+    const pop = byId('explain-popover');
+    if (pop && !pop.hidden) roots.push(pop);
+    const out = [];
+    for (const root of roots) {
+      for (const node of root.querySelectorAll(FOCUSABLE)) {
+        if (node.closest('[hidden]') || node.closest('details:not([open]) > :not(summary)')) continue;
+        const rects = node.getClientRects();
+        if (rects.length === 0 || getComputedStyle(node).visibility === 'hidden') continue;
+        out.push(node);
+      }
+    }
+    return out;
+  }
+  function insidePlanScope(node) {
+    if (!node) return false;
+    return Boolean(node.closest('#pane-plan') || node.closest('#explain-popover') ||
+      (node.closest('#tutorial-dock') && byId('tutorial-dock').getAttribute('data-tutorial-active') === 'true'));
+  }
+  // Called by main.js for every Tab key press. Returns true when it moved focus itself.
+  export function trapPlanFocus(event) {
+    if (event.key !== 'Tab' || !isPlanOverlayOpen() || document.querySelector('dialog[open]')) return false;
+    const items = planFocusables();
+    if (items.length === 0) return false;
+    // Focus always moves explicitly through this list (wrapping at both ends), so the browser's own Tab order can never step
+    // from the overlay to a control behind the backdrop.
+    const index = items.indexOf(document.activeElement);
+    const next = index < 0 ? (event.shiftKey ? items[items.length - 1] : items[0])
+      : items[(index + (event.shiftKey ? -1 : 1) + items.length) % items.length];
+    event.preventDefault();
+    next.focus();
+    return true;
+  }
+  export function focusPlanHeading() {
+    const heading = byId('plan-heading');
+    if (heading && isPlanOverlayOpen() && !insidePlanScope(document.activeElement)) heading.focus();
+  }
+
   export function showPane(name) {
     if (!PANES.includes(name)) return;
     // CCF-2D-FULLSCREEN R5: opening any inspector view (tree, Work Plan, Learn, …) expands a collapsed inspector.
     if (typeof hooks.expandInspector === 'function') hooks.expandInspector();
     const previous = byId('side').getAttribute('data-pane');
-    if (name === 'plan' && previous !== 'plan') {
+    const opening = name === 'plan' && previous !== 'plan';
+    if (opening) {
+      state.planProjectionFailedKey = null;
       paneBeforePlan = previous || 'tree';
       const active = document.activeElement;
       planOpener = active && active !== document.body ? active : null;
@@ -967,6 +1019,8 @@ import { treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE
     byId('side').setAttribute('data-pane', name);
     syncPlanOverlay();
     if (name === 'plan' && isPlanOverlayOpen()) refreshPlanProjection();
+    // Repair 1 (F-002): opening the overlay moves focus into it (the heading), whichever control opened it.
+    if (opening) focusPlanHeading();
     for (const button of document.querySelectorAll('[data-pane-button]')) {
       button.setAttribute('aria-pressed', String(button.getAttribute('data-pane-button') === name));
     }

@@ -196,6 +196,7 @@ import { closePlanOverlay, showPane } from './work-plan.js';
     if (!state.view) return;
     closePlanOverlay(false);
     state.historyOpen = true;
+    state.historyTimelineFailedKey = null;
     // CCF-2D-UI-REDESIGN R7: History always opens on the whole-scenario overview.
     state.historyMode = 'overview';
     byId('history-backdrop').hidden = false;
@@ -217,7 +218,8 @@ import { closePlanOverlay, showPane } from './work-plan.js';
 
   export async function loadHistoryTimeline() {
     const key = timelineKey();
-    if (!key || state.lock || state.historyTimelineKey === key) return;
+    // A read that failed for this exact key is not repeated on every render; reopening History clears the mark (F-005).
+    if (!key || state.lock || state.historyTimelineKey === key || state.historyTimelineFailedKey === key) return;
     const req = ++state.historyTimelineRequest;
     state.historyTimelineKey = key;
     state.historyTimeline = null;
@@ -233,6 +235,9 @@ import { closePlanOverlay, showPane } from './work-plan.js';
       const p = outcome.kind === 'ok' ? outcome.payload : null;
       if (!p || !Array.isArray(p.years) || p.sessionId !== state.view.sessionId) {
         state.historyTimelineError = 'Charts unavailable (' + (outcome.refusal ? outcome.refusal.code : outcome.detail || 'no answer') + ').';
+        // Repair 1 (F-005): forget the key so closing and reopening History retries the same reading.
+        state.historyTimelineKey = null;
+        state.historyTimelineFailedKey = key;
         break;
       }
       first = first || p;

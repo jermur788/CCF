@@ -15,7 +15,19 @@ if (!url || !out) { console.error('usage: --url <multi url> --out <dir>'); proce
 mkdirSync(out, { recursive: true });
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE);
 const tag = W + 'x' + H;
-const summary = { viewport: tag, startedUtc: new Date().toISOString(), gates: [], notes: [], console: [], network: [], screenshots: [] };
+// Repair 1 (F-003): every console entry and every HTTP error is recorded verbatim with its time. Deliberate negative probes
+// (stale / foreign fences) open an "expected 409" window; only a 409 inside such a window is classified EXPECTED.
+const summary = { viewport: tag, startedUtc: new Date().toISOString(), gates: [], notes: [], console: [], network: [], screenshots: [], expected409Windows: [], requests: [] };
+const expectWindows = summary.expected409Windows;
+// kind '409': a deliberate stale/foreign-fence refusal; kind 'abort': a request the harness aborts on purpose (F-005 retry tests).
+async function expectedWindow(name, kind, fn) {
+  const w = { name, kind, start: Date.now(), end: null };
+  expectWindows.push(w);
+  try { return await fn(); } finally { await new Promise((r) => setTimeout(r, 400)); w.end = Date.now(); }
+}
+const expected409 = (name, fn) => expectedWindow(name, '409', fn);
+const inWindow = (t) => expectWindows.find((w) => t >= w.start && t <= (w.end || Date.now()) + 600) || null;
+const consoleExpected = (w, text) => Boolean(w) && (w.kind === '409' ? /status of 409/.test(text) : /net::ERR_FAILED/.test(text));
 let failures = 0;
 const gate = (id, name, ok, detail) => {
   summary.gates.push({ id, name, ok: Boolean(ok), detail });
@@ -32,10 +44,12 @@ async function newPage(seedNone) {
   const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   if (seedNone) await context.addInitScript(SEED_NONE);
   const page = await context.newPage();
-  page.on('console', (m) => { if (m.type() === 'error') summary.console.push({ text: m.text(), at: page.url().replace(/\/s\/[0-9a-f]{64}\//, '/s/<cap>/') }); });
-  page.on('pageerror', (e) => summary.console.push({ text: 'pageerror: ' + e.message }));
-  page.on('requestfailed', (r) => summary.network.push({ url: r.url().replace(/\/s\/[0-9a-f]{64}\//, '/s/<cap>/'), failure: r.failure() && r.failure().errorText }));
-  page.on('response', (r) => { if (r.status() >= 400 && r.status() !== 409) summary.network.push({ url: r.url().replace(/\/s\/[0-9a-f]{64}\//, '/s/<cap>/'), status: r.status() }); });
+  const red = (u) => u.replace(/\/s\/[0-9a-f]{64}\//, '/s/<cap>/');
+  page.on('console', (m) => { if (m.type() === 'error') { const t = Date.now(); const w = inWindow(t); summary.console.push({ t, text: m.text(), at: red(page.url()), window: consoleExpected(w, m.text()) ? w.name : null }); } });
+  page.on('pageerror', (e) => summary.console.push({ t: Date.now(), text: 'pageerror: ' + e.message, window: null }));
+  page.on('request', (r) => summary.requests.push(red(r.url())));
+  page.on('requestfailed', (r) => { const t = Date.now(); const w = inWindow(t); summary.network.push({ t, url: red(r.url()), failure: r.failure() && r.failure().errorText, window: w && w.kind === 'abort' ? w.name : null }); });
+  page.on('response', (r) => { if (r.status() >= 400) { const t = Date.now(); const w = inWindow(t); summary.network.push({ t, url: red(r.url()), status: r.status(), window: w && w.kind === '409' && r.status() === 409 ? w.name : null }); } });
   return { context, page };
 }
 const shot = async (page, name) => {
@@ -73,7 +87,9 @@ async function queueFells(page, perArea, reason) {
   const queued = [];
   for (const area of v.areas) {
     const crops = new Set(area.cropTreeIds || []);
-    const candidates = area.trees.filter((t) => t.isLiving && !crops.has(t.treeId)).sort((a, b) => b.dbhCm - a.dbhCm);
+    // Never re-propose a tree that is already pending or approved (that would be a deliberate refusal, not setup).
+    const planned = new Set([...v.pending, ...(v.approved ? v.approved.orders : [])].map((o) => o.areaId + '/' + o.treeId));
+    const candidates = area.trees.filter((t) => t.isLiving && !crops.has(t.treeId) && !planned.has(area.areaId + '/' + t.treeId)).sort((a, b) => b.dbhCm - a.dbhCm);
     let n = 0;
     for (const t of candidates) {
       if (n >= perArea) break;
@@ -135,6 +151,21 @@ async function phasePlan() {
       'width ' + (widthRatio * 100).toFixed(1) + '%, left ' + geo.pane.x.toFixed(0) + ', backdrop ' + geo.backdrop);
     const clipped = await page.evaluate(() => [...document.querySelectorAll('#pending-areas tr[data-plan-row] button[data-remove]')].filter((b) => {
       const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !(hit && b.contains(hit)); }).length);
+    // Repair 1 (F-001): no horizontal overflow in any rack card, every header cell and every Remove button fully inside its
+    // card, and every Remove button keeps a full accessible name.
+    const fit = await page.evaluate(() => [...document.querySelectorAll('#pending-areas .plan-area')].map((area) => {
+      const a = area.getBoundingClientRect();
+      const table = area.querySelector('table.plan-table');
+      const inside = (n) => { const r = n.getBoundingClientRect(); return r.left >= a.left - 0.5 && r.right <= a.right + 0.5; };
+      const removes = [...area.querySelectorAll('[data-remove]')];
+      return { rack: area.getAttribute('aria-label'), clientWidth: area.clientWidth, scrollWidth: area.scrollWidth,
+        tableScroll: table ? table.scrollWidth : 0, tableClient: table ? table.clientWidth : 0,
+        headersInside: [...area.querySelectorAll('thead th')].every(inside), removesInside: removes.every(inside), removes: removes.length,
+        names: removes.every((b) => /^Remove from Work Plan: R\d+-\d+$/.test(b.getAttribute('aria-label') || '')) };
+    }));
+    gate('F001', 'Rack tables fit their cards: no horizontal overflow, headers and Remove inside, Remove names intact',
+      fit.length === 2 && fit.every((f) => f.scrollWidth <= f.clientWidth && f.tableScroll <= f.clientWidth && f.headersInside && f.removesInside && f.removes === 7 && f.names),
+      JSON.stringify(fit));
     gate('R1-b', '14 Fell rows across 2 racks visible without scrolling the tree list (every Remove reachable)', geo.rows === 14 && geo.rowsInView === 14 && geo.racks === 2 && clipped === 0,
       geo.rows + ' rows, ' + geo.rowsInView + ' inside the body box, covered Remove buttons ' + clipped + ', rack sections ' + geo.racks +
       (geo.bodyScrolls ? ' (body scrolls only for notes/receipt below the tables)' : ', body does not scroll'));
@@ -164,7 +195,7 @@ async function phasePlan() {
       'page "' + m.basal + '" vs api "' + expectBa + '" (fellCount ' + (proj.payload && proj.payload.fellCount) + ')');
     const v1b = await view(page);
     gate('R3-b', 'Projection read changes nothing', v1b.planStateRevision === v1.planStateRevision && JSON.stringify(v1b.source) === JSON.stringify(v1.source), '');
-    const stale = await api(page, 'api/multi/plan/projection', { fence: { ...fenceOf(v1), planStateRevision: v1.planStateRevision - 1 } });
+    const stale = await expected409('R3-c stale projection fence', () => api(page, 'api/multi/plan/projection', { fence: { ...fenceOf(v1), planStateRevision: v1.planStateRevision - 1 } }));
     gate('R3-c', 'Stale fence refused (409)', stale.status === 409 && stale.payload.refusal && stale.payload.refusal.code === 'PlayerPlanStateStale', 'HTTP ' + stale.status);
     // R4: disposition change refreshes the quote from the server.
     const firstRow = await page.$eval('#pending-areas tr[data-plan-row]', (r) => ({ tree: r.getAttribute('data-plan-row'), area: r.getAttribute('data-area') }));
@@ -212,6 +243,53 @@ async function phasePlan() {
     gate('R6-a', 'Close button / Escape / backdrop close the overlay without changing the plan', closed1 === 'closed' && closed2.overlay === 'closed' && closed3 === 'closed' && s0 === s1,
       'states ' + [closed1, closed2.overlay, closed3].join(',') + '; plan unchanged ' + (s0 === s1) + '; focus after Escape on tab: ' + closed2.focus);
     gate('R6-b', 'Focus returns to the opener after Escape', closed2.focus === 'plan', 'focused tab ' + closed2.focus);
+    // Repair 1 (F-002): a tab click moves focus into the overlay, and Tab / Shift+Tab never leave it (dimmed controls such as
+    // Advance Year are unreachable); Escape still closes without changing the plan and returns focus to the opener.
+    const sTrap = await planSnapshot(page);
+    await page.click('[data-pane-button="plan"]');
+    await page.waitForFunction(() => document.body.getAttribute('data-plan-overlay') === 'open', null, { timeout: 5000 });
+    const firstFocus = await page.evaluate(() => ({ id: document.activeElement && document.activeElement.id, inside: Boolean(document.activeElement && document.activeElement.closest('#pane-plan')) }));
+    const walk = async (key, n) => {
+      const seen = [];
+      for (let i = 0; i < n; i++) {
+        await page.keyboard.press(key);
+        seen.push(await page.evaluate(() => { const a = document.activeElement; return { id: a ? a.id || a.getAttribute('data-focus-key') || a.tagName : null,
+          inside: Boolean(a && (a.closest('#pane-plan') || a.closest('#explain-popover'))), advance: a && a.id === 'advance' }; }));
+      }
+      return seen;
+    };
+    const fwd = await walk('Tab', 70);
+    const back = await walk('Shift+Tab', 25);
+    const escapedTo = [...fwd, ...back].filter((s) => !s.inside).map((s) => s.id);
+    const reachedClose = fwd.some((s) => s.id === 'plan-close');
+    const reachedApprove = fwd.some((s) => s.id === 'approve');
+    await page.keyboard.press('Escape');
+    const afterTrap = await page.evaluate(() => ({ overlay: document.body.getAttribute('data-plan-overlay'), focus: document.activeElement && document.activeElement.getAttribute('data-pane-button') }));
+    const sTrap2 = await planSnapshot(page);
+    gate('F002', 'Tab click focuses the overlay; Tab/Shift+Tab stay inside (wrap); Escape closes, plan unchanged, focus restored',
+      firstFocus.inside && firstFocus.id === 'plan-heading' && escapedTo.length === 0 && reachedClose && reachedApprove && afterTrap.overlay === 'closed' && afterTrap.focus === 'plan' && sTrap === sTrap2,
+      'first focus ' + JSON.stringify(firstFocus) + '; 70 Tab + 25 Shift+Tab, outside focus ' + JSON.stringify(escapedTo.slice(0, 5)) +
+      '; reached close ' + reachedClose + ', approve ' + reachedApprove + '; after Escape ' + JSON.stringify(afterTrap) + '; plan unchanged ' + (sTrap === sTrap2));
+    // Repair 1 (F-005): a failed projection read is retried when the overlay is closed and reopened (no state change needed).
+    const failedText = await expectedWindow('F005-a aborted projection', 'abort', async () => {
+      // A new plan revision (one more pending Fell, added out of band and re-read) needs a new projection; that read fails.
+      await page.route('**/api/multi/plan/projection', (route) => route.abort());
+      await queueFells(page, 1, 'ui-redesign check: projection retry');
+      await storeEval(page, 'await st.hooks.reread(false); return true;');
+      await page.click('[data-pane-button="plan"]');
+      await page.waitForFunction(() => /Not current/.test(document.querySelector('#plan-metrics [data-metric="basal"]').textContent), null, { timeout: 8000 }).catch(() => {});
+      const text = await page.$eval('#plan-metrics [data-metric="basal"]', (n) => n.textContent);
+      await page.keyboard.press('Escape');
+      await page.unroute('**/api/multi/plan/projection');
+      return text;
+    });
+    await page.click('[data-pane-button="plan"]');
+    await page.waitForFunction(() => document.querySelector('#plan-metrics [data-metric="basal"]').getAttribute('data-projection') === 'current', null, { timeout: 8000 }).catch(() => {});
+    const retried = await page.$eval('#plan-metrics [data-metric="basal"]', (n) => n.getAttribute('data-projection'));
+    await page.keyboard.press('Escape');
+    const abortedProjection = summary.network.filter((n) => n.window === 'F005-a aborted projection').length;
+    gate('F005-a', 'Failed projection read retries on close/reopen (once, no retry storm)', /Projection unavailable/.test(failedText) && retried === 'current' && abortedProjection <= 2,
+      'after abort "' + failedText.replace(/\s+/g, ' ') + '"; aborted requests ' + abortedProjection + '; after reopen ' + retried);
     note('initial 14-order plan snapshot ' + (before.length > 0 ? 'captured' : 'missing') + '; open/close compared per action in R6-a');
     // Keyboard shortcut W opens; R5 approve.
     await page.keyboard.press('w');
@@ -223,7 +301,7 @@ async function phasePlan() {
       execute: !document.getElementById('execute').hidden, cancel: !document.getElementById('cancel-approved').hidden, approveHidden: document.getElementById('approve').hidden,
       status: document.getElementById('plan-commit-status').textContent, rows: document.querySelectorAll('#approved-areas tr[data-plan-row]').length }));
     const v3 = await view(page);
-    gate('R5-b', 'Approve locks editing; Execute and Cancel appear; quote frozen', v3.approved && ap.removes === 0 && ap.dispButtons === 0 && ap.execute && ap.cancel && ap.approveHidden && ap.rows === 13 && /frozen/.test(ap.status),
+    gate('R5-b', 'Approve locks editing; Execute and Cancel appear; quote frozen', v3.approved && ap.removes === 0 && ap.dispButtons === 0 && ap.execute && ap.cancel && ap.approveHidden && ap.rows === v3.approved.orders.length && /frozen/.test(ap.status),
       JSON.stringify(ap));
     await shot(page, 'plan-overlay-approved');
     // R5: Execute opens the existing confirmation dialog; Back leaves everything unchanged; Confirm executes without a year change.
@@ -348,7 +426,8 @@ async function phaseHistory() {
     const workOk = !ev0 || (y0.afterWork && y0.afterWork.livingCount === ev0.areas.reduce((s, a) => s + a.after.livingCount, 0) && y0.start.livingCount === ev0.areas.reduce((s, a) => s + a.before.livingCount, 0));
     gate('R8-a', 'Timeline equals recorded engine values (living stems, area-weighted BA) and Year 0 work receipt', checks.every((c) => c.living === c.tlLiving && c.ba === c.tlBa && c.prov === 'RECORDED') && workOk,
       JSON.stringify(checks) + ' work0 ' + workOk);
-    const staleTl = await api(page, 'api/multi/history/timeline', { fence: { ...fenceOf(await view(page)), sessionId: '0'.repeat(32) } });
+    const foreignFence = { ...fenceOf(await view(page)), sessionId: '0'.repeat(32) };
+    const staleTl = await expected409('R8-b foreign timeline fence', () => api(page, 'api/multi/history/timeline', { fence: foreignFence }));
     gate('R8-b', 'Timeline refuses a foreign session fence (409)', staleTl.status === 409, 'HTTP ' + staleTl.status);
     gate('R9-b', 'Money series come from recorded settlements; regeneration labelled as abundance', tl.payload.economyActive && years.some((r) => r.economy && r.economy.cumulativeSoldVolumeM3 >= 0) && /abundance/i.test(tl.payload.regenerationLabel),
       'economyActive ' + tl.payload.economyActive + ', regen "' + ov.regen.replace(/\s+/g, ' ').slice(0, 80) + '"');
@@ -378,21 +457,65 @@ async function phaseHistory() {
     gate('R10-d', 'Overview is one action away', back === 'overview', back);
     const after = JSON.stringify([(await view(page)).source, (await view(page)).planStateRevision]);
     gate('R8-c', 'History never mutates the session', before === after, '');
-    // Stale discard: delay timeline responses, advance meanwhile, the old series must never show.
+    // Repair 1 (F-003): a genuine out-of-order race. A fresh page has no cached series, so opening History sends request A
+    // (Year 16), which the route holds for 3 s. Meanwhile the year really advances and the page re-reads, sending request B
+    // (Year 17), which is not held. B resolves first; A resolves last. The stale A must be discarded.
     await page.click('#history-close');
-    let delayed = 0;
-    await page.route('**/api/multi/history/timeline', async (route) => { delayed++; await sleep(1500); await route.continue(); });
+    await page.goto(url);
+    await waitReady(page, 'fresh page for the stale race');
+    const raceLog = [];
+    let raceIndex = 0;
+    await page.route('**/api/multi/history/timeline', async (route) => {
+      const i = ++raceIndex;
+      const body = JSON.parse(route.request().postData() || '{}');
+      const year = body.fence && body.fence.source ? body.fence.source.ecologicalYear : null;
+      raceLog.push({ i, year, phase: 'sent', t: Date.now() });
+      // The server answers at once (a genuine HTTP 200 for the fence of that moment); only the delivery of A is held back.
+      const response = await route.fetch();
+      const json = await response.json();
+      if (i === 1) await sleep(3000);
+      raceLog.push({ i, year, phase: 'resolved', status: response.status(), endYear: json.endYear, t: Date.now() });
+      await route.fulfill({ response, json });
+    });
     await page.click('#history-open');
-    await sleep(200);
-    const vNow = await view(page);
-    await api(page, 'api/multi/year/advance', { fence: fenceOf(vNow), consentToCancelWork: true });
+    await page.waitForFunction(() => true);
+    for (let i = 0; i < 40 && raceLog.length === 0; i++) await sleep(50);
+    const vRace = await view(page);
+    await api(page, 'api/multi/year/advance', { fence: fenceOf(vRace), consentToCancelWork: true });
     await storeEval(page, 'await st.hooks.reread(false); return true;');
     await page.waitForFunction(() => { const h = document.querySelector('#history-detail-pane .history-card-head h3'); return h && /Year 17/.test(h.textContent); }, null, { timeout: 20000 }).catch(() => {});
+    for (let i = 0; i < 100 && raceLog.filter((r) => r.phase === 'resolved').length < 2; i++) await sleep(100);
+    await sleep(600);
     const shown = await page.evaluate(() => (document.querySelector('#history-detail-pane .history-card-head h3') || {}).textContent);
-    const stateKey = await storeEval(page, 'return { key: st.state.historyTimelineKey, end: st.state.historyTimeline && st.state.historyTimeline.endYear, year: st.state.view.source.ecologicalYear };');
+    const stateKey = await storeEval(page, 'return { end: st.state.historyTimeline && st.state.historyTimeline.endYear, year: st.state.view.source.ecologicalYear };');
     await page.unroute('**/api/multi/history/timeline');
-    gate('R8-d', 'In-flight timeline discarded after Advance; shown series matches the new state', /Year 17/.test(shown || '') && stateKey.end === 17 && stateKey.year === 17,
-      'delayed requests ' + delayed + '; heading "' + shown + '"; state ' + JSON.stringify(stateKey).slice(0, 160));
+    const resolved = raceLog.filter((r) => r.phase === 'resolved');
+    const order = resolved.map((r) => r.i);
+    const stale = resolved.find((r) => r.i === 1);
+    gate('R8-d', 'Genuine out-of-order race: older timeline response resolves last and is discarded',
+      raceIndex >= 2 && resolved.length >= 2 && order[0] !== 1 && order[order.length - 1] === 1 && stale && stale.status === 200 && stale.endYear === 16 &&
+      /Year 0 to Year 17/.test(shown || '') && stateKey.end === 17 && stateKey.year === 17,
+      'requests ' + raceIndex + ', resolve order ' + JSON.stringify(order) + ', stale response HTTP ' + (stale && stale.status) + ' endYear ' + (stale && stale.endYear) +
+      '; heading after stale arrival "' + shown + '"; state ' + JSON.stringify(stateKey));
+    // Repair 1 (F-005): a failed timeline read is retried on close/reopen without any state change.
+    await page.click('#history-close');
+    await page.goto(url);
+    await waitReady(page, 'fresh page for the timeline retry');
+    const tlFail = await expectedWindow('F005-b aborted timeline', 'abort', async () => {
+      await page.route('**/api/multi/history/timeline', (route) => route.abort());
+      await page.click('#history-open');
+      await page.waitForFunction(() => /Charts unavailable/.test(document.getElementById('history-detail-pane').textContent), null, { timeout: 8000 }).catch(() => {});
+      const text = await page.evaluate(() => document.getElementById('history-detail-pane').textContent.slice(0, 80));
+      await page.click('#history-close');
+      await page.unroute('**/api/multi/history/timeline');
+      return text;
+    });
+    await page.click('#history-open');
+    await page.waitForFunction(() => document.querySelectorAll('#history-detail-pane .tl-chart').length >= 5, null, { timeout: 15000 }).catch(() => {});
+    const tlRetry = await page.evaluate(() => document.querySelectorAll('#history-detail-pane .tl-chart').length);
+    const abortedTimeline = summary.network.filter((n) => n.window === 'F005-b aborted timeline').length;
+    gate('F005-b', 'Failed timeline read retries on close/reopen (once, no retry storm)', /Charts unavailable/.test(tlFail) && tlRetry >= 5 && abortedTimeline <= 2,
+      'after abort "' + tlFail.replace(/\s+/g, ' ') + '"; aborted requests ' + abortedTimeline + '; charts after reopen ' + tlRetry);
   } finally { await context.close(); }
 }
 
@@ -478,6 +601,16 @@ async function phaseTutorial() {
         cardOnTop: Boolean(hit && hit.closest('#tutorial-dock')), overlap: dock.right > pane.left, paneLeft: Math.round(pane.left), dockRight: Math.round(dock.right) };
     });
     gate('R6-c', 'Tutorial: overlay beside the floating card; gold highlight on the real Approve', tut.approveHighlighted && tut.cardOnTop && !tut.overlap, JSON.stringify(tut));
+    // Repair 1 (F-002): with a lesson running, Tab cycles the overlay and the floating card only; the highlight stays on Approve.
+    const tutWalk = [];
+    for (let i = 0; i < 60; i++) {
+      await page.keyboard.press('Tab');
+      tutWalk.push(await page.evaluate(() => { const a = document.activeElement; return { id: a ? a.id || a.tagName : null,
+        ok: Boolean(a && (a.closest('#pane-plan') || a.closest('#tutorial-dock') || a.closest('#explain-popover'))) }; }));
+    }
+    const tutHighlight = await page.evaluate(() => document.getElementById('approve').hasAttribute('data-next-action'));
+    gate('F002-tut', 'Tutorial running: Tab stays in overlay + card; Approve keeps the highlight', tutWalk.every((s) => s.ok) && tutHighlight && tutWalk.some((s) => s.id === 'approve'),
+      'outside ' + JSON.stringify(tutWalk.filter((s) => !s.ok).map((s) => s.id).slice(0, 5)) + ', card reached ' + tutWalk.some((s) => s.id === 'tutorial-dock-toggle') + ', highlight ' + tutHighlight);
     await shot(page, 'tutorial-plan-overlay');
     await page.keyboard.press('Escape');
     v = await view(page);
@@ -581,6 +714,23 @@ async function phaseDeadwood() {
       return { felled, standing: dead.filter((x) => x.startsWith('Standing')).length, fallen: dead.filter((x) => x.startsWith('Fallen')).length, broken: dead.filter((x) => x.endsWith('CompleteBreakdown')).length };`);
     note('engine deadwood in focused rack: ' + JSON.stringify(st4));
     gate('R13-a', 'Option E snag stays vector after async art load (no deadwood picture substitution)', !d.symbolHasImage && d.artSource === null && d.snags > 0, 'snags ' + d.snags + ', image in symbol ' + d.symbolHasImage);
+    // Repair 1 (F-004): the snag silhouette is measurably irregular (no near-equal angular spacing or limb lengths).
+    const limbs = await page.evaluate(() => [...document.querySelectorAll('#ccf-standing-dead path.snag-limb')].map((p) => {
+      const nums = p.getAttribute('d').match(/-?\d+(\.\d+)?/g).map(Number); const x = nums[nums.length - 2], y = nums[nums.length - 1];
+      return { angle: Math.atan2(y, x) * 180 / Math.PI, length: Math.hypot(x, y) }; }));
+    const stubs = await page.evaluate(() => document.querySelectorAll('#ccf-standing-dead path.snag-stub').length);
+    const angles = limbs.map((l) => l.angle).sort((a, b) => a - b);
+    const gaps = angles.map((a, i) => (i === angles.length - 1 ? angles[0] + 360 - a : angles[i + 1] - a));
+    const lens = limbs.map((l) => l.length);
+    const irregular = limbs.length >= 3 && limbs.length <= 6 && stubs >= 2 && Math.max(...gaps) - Math.min(...gaps) >= 25 &&
+      Math.max(...lens) / Math.min(...lens) >= 1.8 && Math.max(...lens) <= 100;
+    gate('F004', 'Snag branches irregular: unequal gaps (spread ≥ 25°) and lengths (max/min ≥ 1.8), broken stubs, compact', irregular,
+      'limbs ' + limbs.length + ', gaps ' + JSON.stringify(gaps.map((g) => Math.round(g))) + ', lengths ' + JSON.stringify(lens.map((l) => Math.round(l))) + ', stubs ' + stubs);
+    // Repair 1 (F-006): the unused deadwood picture is no longer fetched and no legacy #ccf-log reference remains.
+    const legacy = await page.evaluate(() => ({ ccfLog: Boolean(document.getElementById('ccf-log')) || document.querySelectorAll('use[href="#ccf-log"]').length,
+      deadwoodSymbol: Boolean(document.getElementById('ccf-deadwood')) }));
+    const pngFetches = summary.requests.filter((u) => /icons\/deadwood\.png/.test(u)).length;
+    gate('F006', 'No icons/deadwood.png fetch and no #ccf-log reference', pngFetches === 0 && !legacy.ccfLog && !legacy.deadwoodSymbol, 'deadwood.png requests ' + pngFetches + ', ' + JSON.stringify(legacy));
     gate('R14-a', 'Snag footprint smaller than the former crown, no snag shadow, no stump cross', d.snagSmaller && d.deadShadows === 0 && d.crossMarks === 0, 'reach/crown ' + JSON.stringify(d.reach) + ', shadows ' + d.deadShadows + ', crosses ' + d.crossMarks);
     const stumpOk = st4.felled.length > 0 && d.stumps >= st4.felled.length && d.stumpD.length > 0;
     const sample = st4.felled.length ? (st4.felled[0][1] / 100).toFixed(3) : null;
@@ -620,6 +770,21 @@ async function phaseDeadwood() {
     // Zoomed inspection screenshot centred on a snag.
     await page.evaluate(() => { const s = document.querySelector('#crowns use.snag-stem'); if (s) s.scrollIntoView(); });
     await shot(page, 'deadwood-map-zoomed');
+    // Repair 1 (F-004 evidence): maximum zoom, then a 260 × 260 px crop centred on an on-screen snag.
+    for (let i = 0; i < 6; i++) { await page.click('#zoom-in').catch(() => {}); await sleep(200); }
+    const snagBox = await page.evaluate(() => {
+      for (const s of document.querySelectorAll('#crowns use.snag-branches')) {
+        const r = s.getBoundingClientRect(); const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+        if (cx > 150 && cy > 200 && cx < innerWidth - 450 && cy < innerHeight - 200) return { cx, cy, w: r.width };
+      }
+      return null;
+    });
+    if (snagBox) {
+      const file = join(out, tag + '-deadwood-snag-detail.png');
+      await page.screenshot({ path: file, clip: { x: Math.max(0, snagBox.cx - 130), y: Math.max(0, snagBox.cy - 130), width: 260, height: 260 } });
+      summary.screenshots.push(file);
+      note('snag detail crop: branch footprint ' + snagBox.w.toFixed(0) + ' px wide at maximum zoom');
+    } else note('snag detail crop: no snag fully on screen at maximum zoom');
     // Habitat lens still works.
     await page.click('[data-lens-btn="habitat"]');
     await sleep(500);
@@ -648,9 +813,21 @@ for (const p of phases) {
   try { await PHASES[p](); } catch (error) { gate(p + '-FATAL', 'phase ' + p + ' completed', false, String(error && error.stack || error).split('\n').slice(0, 3).join(' | ')); }
 }
 await browser.close();
-const consoleErrors = summary.console.filter((c) => !/409 \(Conflict\)/.test(c.text));
-gate('CONSOLE', 'No console/page errors', consoleErrors.length === 0, JSON.stringify(consoleErrors.slice(0, 5)));
-gate('NETWORK', 'No failed requests or unexpected HTTP errors', summary.network.length === 0, JSON.stringify(summary.network.slice(0, 5)));
+// Repair 1 (F-003): nothing is filtered away. Entries are classified; only unexpected ones fail the gate.
+const expectedConsole = summary.console.filter((c) => c.window);
+const unexpectedConsole = summary.console.filter((c) => !c.window);
+const expectedNet = summary.network.filter((n) => n.window);
+const unexpectedNet = summary.network.filter((n) => !n.window);
+const kindOf = (name) => (expectWindows.find((w) => w.name === name) || {}).kind;
+const exp409 = expectedConsole.filter((c) => kindOf(c.window) === '409').length;
+const expAbort = expectedConsole.filter((c) => kindOf(c.window) === 'abort').length;
+summary.consoleClassification = { total: summary.console.length, expected409: exp409, expectedTestAbort: expAbort, unexpected: unexpectedConsole.length };
+gate('CONSOLE', 'No unexpected console/page errors (deliberate stale/foreign-fence 409s and test aborts reported separately)', unexpectedConsole.length === 0,
+  'total ' + summary.console.length + ' · EXPECTED 409 ' + exp409 + ' · EXPECTED test-abort ' + expAbort + ' ' + JSON.stringify(expectedConsole.map((c) => c.window + ': ' + c.text)) +
+  ' · UNEXPECTED ' + unexpectedConsole.length + ' ' + JSON.stringify(unexpectedConsole.map((c) => c.text).slice(0, 5)));
+gate('NETWORK', 'No unexpected failed requests or HTTP errors (deliberate 409s / test aborts reported separately)', unexpectedNet.length === 0,
+  'total ' + summary.network.length + ' · EXPECTED ' + expectedNet.length + ' ' + JSON.stringify(expectedNet.map((n) => n.window + ': ' + (n.status || n.failure))) +
+  ' · UNEXPECTED ' + unexpectedNet.length + ' ' + JSON.stringify(unexpectedNet.slice(0, 5)));
 summary.finishedUtc = new Date().toISOString();
 summary.failures = failures;
 summary.overall = failures === 0 ? 'PASS' : 'FAIL';

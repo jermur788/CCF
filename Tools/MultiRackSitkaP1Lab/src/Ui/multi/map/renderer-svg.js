@@ -262,7 +262,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     ['ccf-spot-patch', 'icons/spot-patch.png', '-24 -24 48 48', [-24, -24, 48, 48]],
     ['ccf-selected-tree', 'icons/selected-tree.png', '-24 -24 48 48', [-24, -24, 48, 48]],
     ['ccf-crop-tree', 'icons/crop-tree.png', '-24 -24 48 48', [-24, -24, 48, 48]],
-    ['ccf-deadwood', 'icons/deadwood.png', '-24 -24 48 48', [-24, -24, 48, 48]],
+
   ];
   const artStatus = { requested: 0, ready: 0, failed: 0, files: {} };
 
@@ -1024,10 +1024,11 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
         g.setAttribute('data-length-source', record.lengthSource || 'height-proxy');
         g.append(...fallenStemNodes(record.deadwoodId, record.u, record.v, record.lengthM, record.stemDiameterM));
       } else {
-        // No stem reading reached the frame (tree not loaded): the schematic log at its earlier screen size, marked as such.
-        const w = 26 * mpp, h = 10 * mpp;
+        // No stem reading reached the frame (tree not loaded): a small schematic Option E stem at the earlier screen-size
+        // footprint (about 26 × 7 px, centred on the record), marked as such; no world size is claimed.
+        const w = 26 * mpp, d = 7 * mpp;
         g.setAttribute('data-stem-dims', 'unavailable');
-        g.append(svg('use', { href: '#ccf-log', x: n3(record.u - w / 2), y: n3(record.v - h / 2), width: n3(w), height: n3(h) }));
+        g.append(...fallenStemNodes(record.deadwoodId, record.u - w / 2, record.v, w, d));
       }
       return g;
     });
