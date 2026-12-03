@@ -147,6 +147,8 @@ internal sealed partial class MultiAreaContinuation
                     "a selected ID is not a living exact-case tree of its area in the current source");
                 if (root.Areas[index].CropTreeIds.Contains(order.TreeId, StringComparer.Ordinal))
                     throw new P1Refusal("CropTreeRetained", "a retained Crop Tree cannot be felled");
+                if (root.Records.IsHabitat(order.AreaId, order.TreeId))
+                    throw new P1Refusal("HabitatTreeRetained", "a retained Habitat Tree cannot be felled");
                 if (string.IsNullOrWhiteSpace(order.Reason))
                     throw new P1Refusal("WorkReasonRequired", "every order needs its recorded reason");
                 if (!ordersByArea.TryGetValue(order.AreaId, out var inArea))
@@ -163,6 +165,8 @@ internal sealed partial class MultiAreaContinuation
                 RequireLivingInArea(index, order.TreeId, unknownCode: "PruneTreeNotLiving", deadCode: "PruneTreeNotLiving",
                     "a pruned ID is not a living exact-case tree of its area in the current source");
                 RequirePrunable(FindTree(index, order.TreeId)!, root.Stage4!.PruningOf(order.TreeId), order.TargetCrownBaseHeightM);
+                if (root.Records.IsHabitat(order.AreaId, order.TreeId))
+                    throw new P1Refusal("HabitatTreePruneExcluded", "a retained Habitat Tree is not pruned for timber");
                 if (!prunesByArea.TryGetValue(order.AreaId, out var inArea))
                     prunesByArea[order.AreaId] = inArea = new Dictionary<string, MultiAreaPruneOrder>(StringComparer.Ordinal);
                 inArea[order.TreeId] = order;
@@ -287,6 +291,12 @@ internal sealed partial class MultiAreaContinuation
                 };
             }
 
+            // R5 (session-only): an executed thinning (any Fell order) records the whole-woodland baseline and every living
+            // tree's DBH/height from the root BEFORE it. Published with the same single root assignment; never saved or hashed.
+            var nextRecords = plan.Orders.Count == 0 ? root.Records
+                : root.Records.WithThinning(root, areas.Select(info => info.AreaHa).ToArray(), workRevision, plan.PlanId,
+                    executionKey, plan.Orders.Count);
+
             // Test-only fault seam: rosters, event, settlement and revisions are complete, but nothing has been published.
             beforePublish?.Invoke();
 
@@ -308,6 +318,7 @@ internal sealed partial class MultiAreaContinuation
                 Phase2 = nextPhase2,
                 Economy = nextEconomy,
                 JayWindstorms = nextNatural,
+                StandRecords = root.StandRecords is null && plan.Orders.Count == 0 ? null : nextRecords,
             };
             return WithView(new MultiAreaExecutionResult(executionKey, year, workRevision, committed, Replayed: false, settlement), null);
         }

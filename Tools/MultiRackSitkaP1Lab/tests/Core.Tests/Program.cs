@@ -481,6 +481,7 @@ CustomWoodlandRepair1Tests.Register();
 CustomWoodlandRepair2Tests.Register();
 WoodlandSummaryTests.Register();
 ElevationConventionTests.Register();
+EngineFoundationTests.Register();
 int result = T.RunAll();
 Directory.Delete(scratch, recursive: true);
 return result;

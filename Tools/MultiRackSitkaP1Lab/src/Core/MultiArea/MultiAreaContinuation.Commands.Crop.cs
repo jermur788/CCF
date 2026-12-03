@@ -21,9 +21,14 @@ internal sealed partial class MultiAreaContinuation
             if (area.CropTreeIds.Contains(treeId, StringComparer.Ordinal))
                 throw new P1Refusal("CropAlreadyMarked", "this tree is already retained as Crop");
             var crops = area.CropTreeIds.Append(treeId).Order(StringComparer.Ordinal).ToArray();
+            // R2: Crop and Habitat are mutually exclusive; retaining as Crop clears a Habitat mark in the same publish.
+            var records = root.Records;
+            var habitat = records.HabitatOf(areaId);
             root = root with
             {
                 Areas = Replace(root.Areas, index, area with { CropTreeIds = Array.AsReadOnly(crops) }),
+                StandRecords = habitat.Contains(treeId, StringComparer.Ordinal)
+                    ? records.WithHabitat(areaId, habitat.Where(id => id != treeId)) : root.StandRecords,
                 PlanStateRevision = checked(root.PlanStateRevision + 1),
             };
             return WithView(null, null);

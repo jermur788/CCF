@@ -90,6 +90,13 @@ internal sealed record MultiAreaAreaView(string AreaId, string Label, string Sto
     /// <summary>Custom-builder 2.5 m cells of this lane; null (and omitted) on every other woodland.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<MultiAreaMoistureCell>? MoistureCells { get; init; }
+
+    /// <summary>
+    /// This area's session-only Habitat Tree set, ordinal (MULTI-2D-ENGINE-FOUNDATION-V1 R2; mirrors <see cref="CropTreeIds"/>).
+    /// Not part of this record's own JSON shape; the /multi DTOs map it explicitly.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> HabitatTreeIds { get; init; } = Array.Empty<string>();
 }
 
 /// <summary>The fixed provenance of the experiment, shown on the page.</summary>
@@ -102,7 +109,15 @@ internal sealed record MultiAreaExperimentInfo(string ExperimentId, string Forma
 /// </summary>
 internal sealed record MultiAreaSessionView(string SessionId, int PlanStateRevision, MultiAreaSourceToken Source,
     MultiAreaExperimentInfo Experiment, IReadOnlyList<MultiAreaAreaView> Areas, IReadOnlyList<MultiAreaWorkOrder> Pending,
-    MultiAreaApprovedPlan? Approved, IReadOnlyList<MultiAreaWorkEvent> Events, IReadOnlyList<MultiAreaYearRecord> AnnualHistory);
+    MultiAreaApprovedPlan? Approved, IReadOnlyList<MultiAreaWorkEvent> Events, IReadOnlyList<MultiAreaYearRecord> AnnualHistory)
+{
+    /// <summary>
+    /// The same root's session-only stand records (thinning baselines and growth checkpoints; MULTI-2D-ENGINE-FOUNDATION-V1
+    /// R5), or null on a view built without them. Immutable; not part of this record's own JSON shape.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public MultiAreaStandRecordsState? StandRecords { get; init; }
+}
 
 /// <summary>
 /// The outcome of one command. With <see cref="RefusalCode"/> set, nothing changed and <see cref="View"/> is a fresh

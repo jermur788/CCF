@@ -145,8 +145,12 @@ internal sealed record MultiAreaRoot(
     MultiAreaBirchAlderState? BirchAlder = null,
     SiteMoistureSetting? SiteMoisture = null,
     bool WriteLegacyPineBlock = false,
-    MultiAreaDeadwoodLifecycleState? DeadwoodLifecycle = null) // standing deadwood & decay (opt-in); null is the Disabled default
+    MultiAreaDeadwoodLifecycleState? DeadwoodLifecycle = null, // standing deadwood & decay (opt-in); null is the Disabled default
+    MultiAreaStandRecordsState? StandRecords = null) // session-only habitat marks, thinning baselines, growth checkpoints; never saved
 {
+    /// <summary>The session-only stand records, or the empty set on a root built without them (tests, raw restores).</summary>
+    internal MultiAreaStandRecordsState Records => StandRecords ?? MultiAreaStandRecordsState.Empty;
+
     /// <summary>True when any Fell, Prune, ClearUndergrowth, planting or Economy-approved order is pending or approved and not yet executed.</summary>
     internal bool HasUnexecutedWork => Pending.Count > 0 || Approved is not null || (Stage4?.PendingPrunes.Count ?? 0) > 0 ||
         (JayWindstorms?.PendingSalvage.Count ?? 0) > 0 || (Stage5?.PendingClears.Count ?? 0) > 0 || (Phase2?.PendingOrders.Count ?? 0) > 0 || Economy?.ApprovedQuote is not null;
@@ -439,6 +443,7 @@ internal sealed partial class MultiAreaContinuation
             birchAlder is null ? null : MultiAreaBirchAlderState.Create(),
             siteMoisture?.RequireValid(),
             DeadwoodLifecycle: deadwoodModel == DeadwoodModelVersion.Disabled ? null : MultiAreaDeadwoodLifecycleState.Create(deadwoodModel));
+        root = root with { StandRecords = MultiAreaStandRecordsState.Start(root) };
     }
 
     /// <summary>The shared site field, with an implicit neutral site for woodlands that never chose a class.</summary>
@@ -842,6 +847,9 @@ internal sealed partial class MultiAreaContinuation
             beforeCommit?.Invoke();
 
             var stage4 = progress.Stage4;
+            // Habitat marks, like Crop marks, are plan state on living trees: a mark on a tree that died this year is cleared
+            // in the same publish (session-only; with no habitat marks nothing here changes).
+            var (nextRecords, lostHabitat) = root.Records.KeepLivingHabitat(progress.NextAreas);
             root = root with
             {
                 EcologicalYear = checked(year + 1),
@@ -850,7 +858,7 @@ internal sealed partial class MultiAreaContinuation
                 AnnualHistory = Array.AsReadOnly(root.AnnualHistory.Append(progress.YearRecord!).ToArray()),
                 Pending = hasWork ? Array.Empty<MultiAreaWorkOrder>() : root.Pending,
                 Approved = hasWork ? null : root.Approved,
-                PlanStateRevision = checked(root.PlanStateRevision + (hasWork || progress.LostCrop ? 1 : 0)),
+                PlanStateRevision = checked(root.PlanStateRevision + (hasWork || progress.LostCrop || lostHabitat ? 1 : 0)),
                 // Stage 4: consented cancellation clears Prune orders with the Fells; deadwood is appended, never rewritten.
                 Stage4 = stage4 is null ? null : stage4 with
                 {
@@ -868,6 +876,7 @@ internal sealed partial class MultiAreaContinuation
                     ? natural with { PendingSalvage = Array.Empty<WindthrowSalvageOrder>() } : progress.JayWindstorms,
                 // Standing deadwood & decay: the stepped lifecycle, or null (Disabled) exactly as before.
                 DeadwoodLifecycle = progress.NextDeadwoodLifecycle ?? root.DeadwoodLifecycle,
+                StandRecords = root.StandRecords is null ? null : nextRecords,
             };
             return WithView(null, new MultiAreaAnnualResult(year, checked(year + 1), Array.AsReadOnly(progress.Reports)));
         }
@@ -1018,7 +1027,8 @@ internal sealed partial class MultiAreaContinuation
             }
             var candidate = WithSavedApprovalAsDraft(candidateRoot, savedApproval);
             RequireLegalRestoredOrders(candidate);
-            root = candidate;
+            // Session-only stand records are never saved: the loaded forest starts a fresh set (its own start checkpoint).
+            root = candidate with { StandRecords = MultiAreaStandRecordsState.Start(candidate) };
             sessionId = NewSessionId();
             canopyCache.Clear();
             groundCache = null;
@@ -1077,7 +1087,8 @@ internal sealed partial class MultiAreaContinuation
             // Work Plan will actually hold — orders that were approved in the file included (independent review finding 1).
             var candidate = WithSavedApprovalAsDraft(restored.Root, restored.SavedApproval);
             RequireLegalRestoredOrders(candidate);
-            root = candidate;
+            // Session-only stand records are never saved: the loaded forest starts a fresh set (its own start checkpoint).
+            root = candidate with { StandRecords = MultiAreaStandRecordsState.Start(candidate) };
             sessionId = NewSessionId();
             // The canopy and ground read-outs are cached per (AnnualRevision, WorkRevision) only, and the restored forest can
             // carry the same pair as the replaced one: dropping them here is what keeps a loaded map from showing the old trees.
@@ -1433,6 +1444,7 @@ internal sealed partial class MultiAreaContinuation
                 WorkRules.Summarize(trees, info.AreaHa), Array.AsReadOnly(state.CropTreeIds.ToArray()))
             {
                 MoistureCells = customMoistureField?.CellsForLane(i),
+                HabitatTreeIds = Array.AsReadOnly(current.Records.HabitatOf(info.AreaId).ToArray()),
             };
         }
         var approved = current.Approved is null ? null : current.Approved with
@@ -1441,7 +1453,10 @@ internal sealed partial class MultiAreaContinuation
         };
         return new MultiAreaSessionView(sessionId, current.PlanStateRevision, Token(current), experiment,
             Array.AsReadOnly(areaViews), Array.AsReadOnly(current.Pending.ToArray()), approved,
-            Array.AsReadOnly(current.Events.ToArray()), Array.AsReadOnly(current.AnnualHistory.ToArray()));
+            Array.AsReadOnly(current.Events.ToArray()), Array.AsReadOnly(current.AnnualHistory.ToArray()))
+        {
+            StandRecords = current.StandRecords,
+        };
     }
 
     private static IReadOnlyList<MultiAreaAreaState> Replace(IReadOnlyList<MultiAreaAreaState> list, int index,
