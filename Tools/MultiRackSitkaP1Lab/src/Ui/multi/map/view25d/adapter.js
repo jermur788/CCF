@@ -1098,6 +1098,7 @@ export function createView25dRenderer() {
       trunkCatalog: primitives ? primitives.trunkCatalog : null,
       proceduralCatalogRole: 'fallback species render path + invisible raycast proxies for asset species',
       renderPath: currentBuild ? currentBuild.renderPath : null,
+      floor: currentBuild ? currentBuild.floor : null,
       assets: primitives && primitives.assets && typeof primitives.assets.diagnostics === 'function' ? {
         ...primitives.assets.diagnostics(),
         readyAfterMountMs: assetsReadyAfterMs,

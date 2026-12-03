@@ -1,0 +1,113 @@
+{
+  "command": "python3 -I Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-floor.py --exports <Sitka-Ground-Litter-20261203/exports>",
+  "embeddedProps": {
+    "sitka_branch_dead_a": {
+      "densityPerM2": 0.03,
+      "description": "Weathered snapped dead spruce branch with a crook, knot swell, uneven taper and two broken stubs, sunk 2 cm",
+      "dimensionsM": {
+        "height_y_gltf": 0.0761,
+        "length_x": 0.979,
+        "width_z_gltf": 0.2397
+      },
+      "triangles": 82
+    },
+    "sitka_hummock_moss": {
+      "densityPerM2": 0.018,
+      "description": "Broad low asymmetric mossy root-mound, flattened off-centre crest, rim skirted 2.5 cm below ground",
+      "dimensionsM": {
+        "height_y_gltf": 0.1699,
+        "length_x": 0.8695,
+        "width_z_gltf": 0.7089
+      },
+      "triangles": 88
+    },
+    "sitka_litter_clump_a": {
+      "densityPerM2": 0.04,
+      "description": "Low matted clump of dead twigs, bark flakes and needles with twig ends projecting past the rim, rim skirted 2 cm below ground",
+      "dimensionsM": {
+        "height_y_gltf": 0.0588,
+        "length_x": 0.6837,
+        "width_z_gltf": 0.5481
+      },
+      "triangles": 62
+    },
+    "sitka_moss_a": {
+      "densityPerM2": 0.035,
+      "description": "Low rounded moss cushion",
+      "dimensionsM": {
+        "height_y_gltf": 0.0616,
+        "length_x": 0.306,
+        "width_z_gltf": 0.2971
+      },
+      "triangles": 56
+    },
+    "sitka_moss_b": {
+      "densityPerM2": 0.035,
+      "description": "Low elongated moss mound",
+      "dimensionsM": {
+        "height_y_gltf": 0.0433,
+        "length_x": 0.4306,
+        "width_z_gltf": 0.281
+      },
+      "triangles": 56
+    }
+  },
+  "embeddedTextures": [
+    {
+      "channels": 3,
+      "downsample": 2,
+      "key": "sitka-floor",
+      "pngBytes": 571879,
+      "role": "color",
+      "sha256": "0adfc5358ab701fbde8be18bad88f3933faaaf05fe2459da2f8ba66ed3c7dc94",
+      "size": "512x512",
+      "source": {
+        "file": "textures/sitka_needle_litter/sitka_needle_litter_1024_albedo.png",
+        "sha256": "030b8fac4df0085fdb7cd4f16f5d93ded1e6e98fe3204bd938e8dc6518d6012a"
+      }
+    },
+    {
+      "channels": 4,
+      "downsample": 4,
+      "key": "sitka-floor-scatter",
+      "pngBytes": 106256,
+      "role": "cutout",
+      "sha256": "40b70efd1ad3d8b6202bf450149be62d12730bb77d0d4fd3d7725a0d61c081cd",
+      "size": "256x256",
+      "source": {
+        "file": "textures/sitka_floor_scatter_atlas/sitka_floor_scatter_atlas_1024_albedo.png",
+        "sha256": "3412fc87faa9a1299081248d6f3c7f42617c3e6b1dc23491eb26b7dc4b6af028"
+      }
+    }
+  ],
+  "generator": "view25d/assets/pack-floor.py",
+  "materialMapping": {
+    "ground (Sitka-dominated racks)": "MeshLambertMaterial map=sitka-floor (sRGB), one tile per 4 m, existing per-vertex tone",
+    "scatter props": "MeshLambertMaterial map=sitka-floor-scatter (sRGB), alphaTest 0.5, DoubleSide, instanced, not pickable"
+  },
+  "notEmbedded": {
+    "cones-and-twigs": "sitka_cone_a/b/c and sitka_twig_a/b/c are 5-38 cm long: sub-pixel at the angled stand view and about 1.5 cones/m2 would double the scene triangle count; the needle-litter texture already shows twig fragments.",
+    "normal-roughness-height-microrelief": "the ground is a MeshLambertMaterial (diffuse only) and is shaped by the engine elevations; the 29 cm micro-relief would contradict the authoritative ground and is not applied.",
+    "sitka_needle_moss": "moss-variant ground tile: blending it inside one 4 m tile would repeat every 4 m; moss is shown by the scatter cushions and hummocks instead."
+  },
+  "output": {
+    "binaryBlobBytes": 5276,
+    "embeddedTextureBytesPng": 678135,
+    "file": "Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js (generated FLOOR block only)",
+    "generatedBlockBytes": 917553,
+    "generatedBlockSha256": "95ac495e8aceb3311d7f01b40971a5f9917317237a64e53f6be492467190a974"
+  },
+  "python": "3.14.4",
+  "scatterCalibration": "Per-prop densities are visual calibration from workshop render 01u (not measured, not simulated).",
+  "source": {
+    "inputs": {
+      "asset-manifest.json": "a519b16da4b05b965fce086b2b8b61d2baf4066f431e63cd640ba424b16809eb",
+      "glb/sitka_floor_scatter_pack.glb": "1823f4410b25ad53ea0df6beafb3e4eaec651a45d9fb19698458753df299b65d",
+      "textures/sitka_floor_scatter_atlas/sitka_floor_scatter_atlas_1024_albedo.png": "3412fc87faa9a1299081248d6f3c7f42617c3e6b1dc23491eb26b7dc4b6af028",
+      "textures/sitka_needle_litter/sitka_needle_litter_1024_albedo.png": "030b8fac4df0085fdb7cd4f16f5d93ded1e6e98fe3204bd938e8dc6518d6012a"
+    },
+    "licenceNote": "Original procedural work generated in Blender 4.5.17 LTS + numpy by the workshop scripts; no third-party textures, models, HDRIs or scans (workshop reports/PROVENANCE-AND-LICENCES.md). The owner reference photo used only for mean-colour calibration is NOT included here.",
+    "pack": "Sitka-Ground-Litter-20261203 (owner asset workshop, Polish Pass 2, 2026-12-03)"
+  },
+  "zlib": "1.3.1"
+}

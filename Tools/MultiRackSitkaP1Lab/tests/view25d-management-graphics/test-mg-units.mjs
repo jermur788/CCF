@@ -31,9 +31,21 @@ const block = geoSrc.slice(begin, end + endMarker.length) + '\n';
 ok(begin > 0 && end > begin, 'generated asset block markers present');
 ok(createHash('sha256').update(block).digest('hex') === 'a6cc013cd73d69545c36d3a3c3ade6278a2940203a1cc798d6cec3d4d66384b0',
   'generated asset payload block byte-identical to the base (sha256 a6cc013c...)');
-const payloadSuffix = readFileSync(join(view25d, 'geometry.js')).subarray(Buffer.from(geoSrc.slice(0, geoSrc.indexOf('const ASSET_PAYLOAD_META')), 'utf8').length);
+// The V2 tree payload (const ASSET_PAYLOAD_META .. its END marker + newline) stays byte-identical: 7fbb3c6e... is the hash it
+// had when it was the end of the file. The Sitka floor pack is a separate generated block appended after it (pack-floor.py).
+const v2Start = geoSrc.indexOf('const ASSET_PAYLOAD_META');
+const v2End = geoSrc.indexOf(endMarker) + endMarker.length + 1;
+const payloadSuffix = Buffer.from(geoSrc.slice(v2Start, v2End), 'utf8');
 ok(createHash('sha256').update(payloadSuffix).digest('hex') === '7fbb3c6ef00ca04295e71588ebecc106fff41314178bfc0b452288a53ad07017',
-  'embedded asset payload suffix (const ASSET_PAYLOAD_META .. end of file) byte-identical (sha256 7fbb3c6e...)');
+  'embedded V2 asset payload (const ASSET_PAYLOAD_META .. END marker) byte-identical (sha256 7fbb3c6e...)');
+const floorBegin = geoSrc.indexOf('// ==== BEGIN GENERATED FLOOR PAYLOAD');
+const floorEndMarker = '// ==== END GENERATED FLOOR PAYLOAD ==== //';
+const floorEnd = geoSrc.indexOf(floorEndMarker);
+const floorBlock = geoSrc.slice(floorBegin, floorEnd + floorEndMarker.length) + '\n';
+const floorProv = JSON.parse(readFileSync(join(view25d, 'assets/floor-provenance.json'), 'utf8'));
+ok(floorBegin > v2End - 2 && floorEnd > floorBegin && geoSrc.endsWith(floorEndMarker + '\n') &&
+  createHash('sha256').update(floorBlock).digest('hex') === floorProv.output.generatedBlockSha256,
+  `FL-U01 Sitka floor block follows the V2 block, ends the file and matches floor-provenance.json (sha256 ${floorProv.output.generatedBlockSha256.slice(0, 8)}...)`);
 const handwritten = geoSrc.slice(0, begin) + adapterSrc;
 ok(!/from ['"][^'"]*(store|api|commands)\.js['"]/.test(handwritten), 'geometry.js / adapter.js import nothing from store.js, api.js or commands.js');
 ok(!/ecologicalYear/.test(handwritten), 'no ecologicalYear arithmetic in the 2.5D renderer');
@@ -526,6 +538,61 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   const qm2 = mainSrc2.slice(mainSrc2.indexOf('function handleQuickMark'), mainSrc2.indexOf('async function handleMapIntent'));
   ok(/if \(state\.busy\) \{ notSent\(/.test(qm2) && /if \(!livingIn\(areaId, treeId\)\) \{ notSent\(/.test(qm2) && /tier: 'info'/.test(qm2) && !/if \(state\.busy\) return;/.test(qm2),
     'QM-U11 main.js: a quick mark on the selected tree while busy or on a non-living tree shows a non-blocking "Not sent" note instead of doing nothing');
+}
+
+{
+  // ---- Sitka closed-canopy forest floor (owner floor pack; presentation only) -----------------------------------------
+  const fd = g.decodeFloorPayload();
+  const propKeys = Object.keys(fd.props).sort();
+  ok(fd.format === 'ccf-view25d-floor/1' && fd.groundTileM === 4 && JSON.stringify(fd.textureKeys) === JSON.stringify(['sitka-floor', 'sitka-floor-scatter']) &&
+    JSON.stringify(propKeys) === JSON.stringify(Object.keys(floorProv.embeddedProps).sort()) && propKeys.length === 5 &&
+    propKeys.every((k) => fd.props[k].triangles === floorProv.embeddedProps[k].triangles && fd.props[k].index.length === fd.props[k].triangles * 3),
+    `FL-U02 floor payload decodes: 4 m ground tile, 2 textures, ${propKeys.length} props with the provenance triangle counts`);
+  const sitkaItems = [[8, 8], [20, 10], [32, 12], [10, 30], [22, 22], [30, 32]].map(([x, z], k) => tree('F-0' + k, x, z));
+  const floorBuild = (its) => {
+    const b = g.buildStandScene(baseFrame([area('F', 0, its)]), prim);
+    const scatterMeshes = b.rootGroup.children.filter((o) => o.userData && o.userData.role === 'floor-scatter');
+    const out = { floor: b.floor, scatterMeshes: scatterMeshes.map((o) => ({ name: o.name, count: o.count, cast: o.castShadow, receive: o.receiveShadow,
+      picked: b.pickableTreeMeshes.includes(o) || b.pickableGroundMeshes.includes(o) })) };
+    b.dispose();
+    return out;
+  };
+  const fs1 = floorBuild(sitkaItems);
+  const expected = Object.fromEntries(propKeys.map((k) => [k, Math.round(fd.props[k].densityPerM2 * 1600)]));
+  ok(fs1.floor.available && fs1.floor.areas.length === 1 && fs1.floor.areas[0].surface === 'sitka-floor' && fs1.floor.areas[0].tileM === 4 && fs1.floor.areas[0].sitkaShare === 1 &&
+    JSON.stringify(fs1.floor.scatter) === JSON.stringify(expected),
+    `FL-U03 all-Sitka rack: Sitka floor on a 4 m tile and the calibrated scatter on 1,600 m2 (${JSON.stringify(fs1.floor.scatter)})`);
+  ok(fs1.scatterMeshes.length === 5 && fs1.scatterMeshes.every((m) => !m.cast && m.receive && !m.picked) &&
+    fs1.floor.scatterTriangles === propKeys.reduce((s, k) => s + expected[k] * fd.props[k].triangles, 0),
+    `FL-U04 scatter: 5 instanced batches, receive but cast no shadow, never in the pick lists (${fs1.floor.scatterTriangles} triangles)`);
+  const mixed = sitkaItems.map((t, k) => (k < 3 ? { ...t, speciesId: k === 0 ? 'sessile-oak' : 'beech', speciesLabel: 'Broadleaf' } : t));
+  const fs2 = floorBuild(mixed);
+  ok(fs2.floor.areas[0].surface !== 'sitka-floor' && fs2.floor.areas[0].tileM === 8 && fs2.floor.areas[0].sitkaShare === 0.5 && fs2.scatterMeshes.length === 0 &&
+    Object.keys(fs2.floor.scatter).length === 0,
+    `FL-U05 mixed rack (50 % Sitka): keeps the V2 / procedural floor on its 8 m tile and gets no Sitka scatter (${fs2.floor.areas[0].surface})`);
+  const share = (its) => g.sitkaFloorShare({ items: its });
+  const t4 = (sp, status = 'Living') => ({ speciesId: sp, status });
+  ok(share([t4('sitka-spruce'), t4('sitka-spruce'), t4('sitka-spruce'), t4('beech')]) === 0.75 &&
+    floorBuild(sitkaItems.map((t, k) => (k < 2 ? { ...t, speciesId: 'beech' } : t))).floor.areas[0].surface !== 'sitka-floor' &&
+    floorBuild(sitkaItems.map((t, k) => (k < 1 ? { ...t, speciesId: 'beech' } : t))).floor.areas[0].surface === 'sitka-floor' &&
+    share([t4('sitka-spruce'), t4('beech', 'Felled'), t4('beech', 'NaturalDead')]) === 1 && share([]) === 0,
+    'FL-U06 Sitka share counts standing stems only (felled / naturally dead excluded); a rack needs >= 75 % Sitka for the Sitka floor');
+  const sampler = g.createAreaElevationSampler(area('F', 0, sitkaItems));
+  const propsForRecs = Object.fromEntries(propKeys.map((k) => [k, { densityPerM2: fd.props[k].densityPerM2, footprintRadiusM: fd.props[k].footprintRadiusM }]));
+  const recA = g.floorScatterRecords(area('F', 0, sitkaItems), sampler, propsForRecs);
+  const recB = g.floorScatterRecords(area('F', 0, sitkaItems), sampler, propsForRecs);
+  const recOther = g.floorScatterRecords(area('G', 0, sitkaItems), sampler, propsForRecs);
+  let minClear = Infinity, outside = 0;
+  for (const k of propKeys) {
+    for (const rr of recA[k]) {
+      if (!(rr.xM >= 0 && rr.xM <= 40 && rr.zM >= 0 && rr.zM <= 40)) outside += 1;
+      for (const t of sitkaItems) minClear = Math.min(minClear, Math.hypot(rr.xM - t.xM, rr.zM - t.zM) - t.dbhCm / 200 - (fd.props[k].footprintRadiusM + 0.3) * rr.s);
+    }
+  }
+  ok(JSON.stringify(recA) === JSON.stringify(recB) && JSON.stringify(recA) !== JSON.stringify(recOther) && outside === 0 && minClear >= 0,
+    `FL-U07 scatter is deterministic per rack id, inside the rack polygon and clear of every stem (min spare ${minClear.toFixed(3)} m)`);
+  ok(!/forest-floor pack[^\n]*(year|age|ecologicalYear)/i.test(geoSrc.slice(0, begin)) && /visual calibration/.test(geoSrc.slice(0, begin)),
+    'FL-U08 the floor scatter reads no time / age state and is documented as visual calibration');
 }
 
 prim.dispose();
