@@ -1,0 +1,2 @@
+$ node --check Tools/MultiRackSitkaP1Lab/src/Ui/multi/tutorial/lessons/01-reading-releasing.js
+exit=0

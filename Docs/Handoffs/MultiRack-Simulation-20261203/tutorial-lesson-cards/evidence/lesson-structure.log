@@ -1,0 +1,15 @@
+schemaVersion 1 | steps 12 | order matches true
+deep frozen true
+observe        read    -                                                                      ok     
+trees          read    -                                                                      ok spot=lens:trees    
+crop           action  woodlandIsStarter+cropTreeCountIncreased                               ok spot=lens:woodland  capturesThen ring 
+habitat        read    -                                                                      ok     
+competitors    action  woodlandIsStarter+competitionShownForCropTree                          ok spot=focal-crop    buttonHighlight
+mark           action  woodlandIsStarter+pendingFellPresent                                   ok     
+wave1          action  woodlandIsStarter+cropTreesMarkedAndReleased                           ok spot=focal-crop   ring 
+reviewPlan     read    -                                                                      ok spot=workplan    
+execute1       action  woodlandIsStarter+quoteShown+fellExecutedSinceBaseline+workPlanEmpty   ok spot=workplan baselineFrom=wave1(exists)   
+advance1       action  woodlandIsStarter+yearReachedReviewTarget                              ok     
+compare1       read    -                                                                      ok     
+historyFinale  read    -                                                                      ok     
+contains anchor/framework in crop: false
