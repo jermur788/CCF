@@ -68,7 +68,9 @@ export async function launchChrome(chrome, gpu, w, h) {
   return {
     cdp, child, profile,
     async close() {
-      try { await cdp.send('Browser.close'); } catch { /* ignore */ }
+      // Bounded: if Chromium drops the socket before replying, the send never settles; with no other handle left Node
+      // would then exit 0 silently and skip whatever the caller does after close() (e.g. writing its JSON).
+      try { await Promise.race([cdp.send('Browser.close'), sleep(2000)]); } catch { /* ignore */ }
       cdp.close();
       await sleep(400);
       try { child.kill('SIGKILL'); } catch { /* ignore */ }
