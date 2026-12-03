@@ -26,6 +26,9 @@ internal sealed partial class MultiAreaContinuation
                 "only a living exact tree ID of this area can be proposed for Fell");
             if (root.Areas[index].CropTreeIds.Contains(treeId, StringComparer.Ordinal))
                 throw new P1Refusal("CropTreeRetained", "unmark this retained Crop Tree before proposing it for Fell");
+            // R2: a retained Habitat Tree is refused for Fell with a stable code (the CropTreeRetained precedent).
+            if (root.Records.IsHabitat(areaId, treeId))
+                throw new P1Refusal("HabitatTreeRetained", "unmark this retained Habitat Tree before proposing it for Fell");
             var pending = root.Pending.Append(new MultiAreaWorkOrder(areaId, treeId, WorkAction.Fell, reason)).ToArray();
             root = root with { Pending = Array.AsReadOnly(pending), PlanStateRevision = checked(root.PlanStateRevision + 1) };
             return WithView(null, null);

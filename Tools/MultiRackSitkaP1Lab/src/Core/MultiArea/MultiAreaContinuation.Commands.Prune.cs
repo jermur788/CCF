@@ -25,6 +25,9 @@ internal sealed partial class MultiAreaContinuation
                 throw new P1Refusal("WorkDuplicateTreeId", "the tree ID is already in the pending Work Plan");
             RequireLivingInArea(index, treeId, unknownCode: "UnknownTreeId", deadCode: "PruneTreeNotLiving",
                 "only a living exact tree ID of this area can be pruned");
+            // R2: a retained Habitat Tree is excluded from every commercial (timber) pruning.
+            if (root.Records.IsHabitat(areaId, treeId))
+                throw new P1Refusal("HabitatTreePruneExcluded", "a retained Habitat Tree is not pruned for timber; unmark it first");
             RequirePrunable(FindTree(index, treeId)!, stage4.PruningOf(treeId), targetCrownBaseHeightM);
             var pending = stage4.PendingPrunes.Append(new MultiAreaPruneOrder(areaId, treeId, targetCrownBaseHeightM)).ToArray();
             root = root with
@@ -46,14 +49,21 @@ internal sealed partial class MultiAreaContinuation
         lock (sync)
         {
             int lifts = (root.Stage4 ?? MultiAreaStage4State.Empty).PruningOf(treeId ?? string.Empty).Lifts;
-            float target = root.Phase2 is { } pinePhase2 && ScotsPineLive.IsPine(pinePhase2.SpeciesIdOf(treeId ?? string.Empty))
-                ? ScotsPinePruning.NextLiftTargetM(lifts)
-                : root.Phase2 is { } phase2
-                    ? Phase2Pruning.NextLiftTargetM(lifts, phase2.BroadleafOf(treeId ?? string.Empty))
-                    : PruningRules.NextLiftTargetM(lifts);
-            return AddPrune(fence, areaId, treeId!, target);
+            return AddPrune(fence, areaId, treeId!, ScheduledLiftTargetM(root, treeId ?? string.Empty, lifts));
         }
     }
+
+    /// <summary>
+    /// The engine's next scheduled lift target for one tree after <paramref name="lifts"/> lifts: the Scots pine schedule for
+    /// a pine, the Phase 2 schedule for any other tree of a Phase 2 woodland (broadleaf, or Sitka through
+    /// <see cref="PruningRules"/>), and the Unity Sitka schedule otherwise. NaN when no further lift is scheduled.
+    /// </summary>
+    private static float ScheduledLiftTargetM(MultiAreaRoot at, string treeId, int lifts) =>
+        at.Phase2 is { } pinePhase2 && ScotsPineLive.IsPine(pinePhase2.SpeciesIdOf(treeId))
+            ? ScotsPinePruning.NextLiftTargetM(lifts)
+            : at.Phase2 is { } phase2
+                ? Phase2Pruning.NextLiftTargetM(lifts, phase2.BroadleafOf(treeId))
+                : PruningRules.NextLiftTargetM(lifts);
 
     /// <summary>Stage 4: remove one pending Prune order before approval. Never touches biology.</summary>
     internal MultiAreaCommandResult RemovePrune(MultiAreaFence fence, string areaId, string treeId)

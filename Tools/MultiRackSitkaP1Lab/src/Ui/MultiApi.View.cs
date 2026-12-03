@@ -334,20 +334,20 @@ internal sealed partial class PlayerApi
 
     // TUT-P1-R17/R19: the whole-woodland header figures and the "Rack N" display labels. Both always come from the full
     // session root, never from a lane-filtered slice. Display-only: nothing here is saved, hashed or read by the engine.
-    private sealed record WoodlandViewExtras(WoodlandStandSummary Summary, IReadOnlyDictionary<string, string>? DisplayLabels)
+    // MULTI-2D-ENGINE-FOUNDATION-V1: the summary also carries the Habitat count and the pre-thinning deltas, and the
+    // marteloscope assessment (quality, defect, vigor, candidates) is computed once over the WHOLE root so a lane-filtered
+    // slice shows each tree's stand-relative classification. Pure and display-only.
+    private sealed record WoodlandViewExtras(WoodlandStandSummary Summary, IReadOnlyDictionary<string, string>? DisplayLabels,
+        MarteloscopeStandAssessment? Marteloscope = null)
     {
         internal string? DisplayLabelFor(string areaId) =>
             DisplayLabels is not null && DisplayLabels.TryGetValue(areaId, out var label) ? label : null;
+
+        internal MarteloscopeTreeAssessment? AssessmentFor(string treeId) => Marteloscope?.Find(treeId);
     }
 
     private static WoodlandViewExtras WoodlandExtrasOf(MultiAreaSessionView root)
     {
-        var areas = new (IEnumerable<AnnualTree> Trees, float AreaHa, int CropTreeCount)[root.Areas.Count];
-        for (int i = 0; i < root.Areas.Count; i++)
-        {
-            var area = root.Areas[i];
-            areas[i] = (area.Trees, area.AreaHa, area.CropTreeIds.Count);
-        }
         // Forest Maker areas show as "Rack 1", "Rack 2", … in engine area order. The engine label ("Lane A") is unchanged
         // because it is part of the generated area definition (manifest and save identity). Built-in MA-1 / MA-1-MIXED
         // areas have no display label, so the page keeps their own label.
@@ -358,7 +358,21 @@ internal sealed partial class PlayerApi
             for (int i = 0; i < root.Areas.Count; i++)
                 labels[root.Areas[i].AreaId] = "Rack " + (i + 1).ToString(CultureInfo.InvariantCulture);
         }
-        return new WoodlandViewExtras(WoodlandStandSummaries.Compute(areas), labels);
+        return new WoodlandViewExtras(MultiAreaContinuation.StandSummaryOf(root), labels,
+            MarteloscopeRules.Assess(MultiAreaContinuation.MarteloscopeInputsOf(root)));
+    }
+
+    // Habitat flag of one tree of one area view (the area's own session-only Habitat set).
+    private static bool IsHabitatIn(MultiAreaAreaView area, string treeId) =>
+        area.HabitatTreeIds.Contains(treeId, StringComparer.Ordinal);
+
+    // Field-for-field mirror of Core's AnnualTree JSON (same names, order and omission), plus the trailing marteloscope fields.
+    private static MultiFullTreeDto FullTreeDto(AnnualTree tr, MultiAreaAreaView area, WoodlandViewExtras extras)
+    {
+        var a = tr.IsLiving ? extras.AssessmentFor(tr.TreeId) : null;
+        return new MultiFullTreeDto(tr.TreeId, tr.XM, tr.ZM, tr.AgeYears, tr.DbhCm, tr.HeightM, tr.CrownRadiusM, tr.Death,
+            tr.IsLiving, tr.ElevationM, a?.Quality, a?.DefectNote, a?.Vigor, tr.IsLiving && IsHabitatIn(area, tr.TreeId),
+            a?.IsCropCandidate ?? false, a?.IsHabitatCandidate ?? false);
     }
 
     // The uncompacted (tier 0 / aux) view: the same fields, in the same order, as Core's MultiAreaSessionView and
@@ -371,20 +385,15 @@ internal sealed partial class PlayerApi
         for (int a = 0; a < view.Areas.Count; a++)
         {
             var area = view.Areas[a];
-            IReadOnlyList<AnnualTree> trees = area.Trees;
-            if (!elevation.IsFlat)
+            var trees = new MultiFullTreeDto[area.Trees.Count];
+            for (int t = 0; t < area.Trees.Count; t++)
             {
-                var elevated = new AnnualTree[area.Trees.Count];
-                for (int t = 0; t < area.Trees.Count; t++)
-                {
-                    var tr = area.Trees[t];
-                    elevated[t] = tr with { ElevationM = elevation.SampleM(tr.XM, tr.ZM) };
-                }
-                trees = Array.AsReadOnly(elevated);
+                var tr = area.Trees[t];
+                trees[t] = FullTreeDto(elevation.IsFlat ? tr : tr with { ElevationM = elevation.SampleM(tr.XM, tr.ZM) }, area, extras);
             }
             areas[a] = new MultiFullAreaViewDto(area.AreaId, area.Label, area.StockingNote, area.Site, area.SimulationSeed,
-                area.AreaHa, area.AreaM2Exact, area.Polygon, area.Extent, trees, area.Stand, area.CropTreeIds,
-                area.MoistureCells, extras.DisplayLabelFor(area.AreaId));
+                area.AreaHa, area.AreaM2Exact, area.Polygon, area.Extent, Array.AsReadOnly(trees), area.Stand, area.CropTreeIds,
+                area.MoistureCells, extras.DisplayLabelFor(area.AreaId), area.HabitatTreeIds);
         }
         return new MultiFullSessionViewDto(view.SessionId, view.PlanStateRevision, view.Source, view.Experiment,
             Array.AsReadOnly(areas), view.Pending, view.Approved, view.Events, view.AnnualHistory, extras.Summary);
@@ -410,8 +419,12 @@ internal sealed partial class PlayerApi
                 double elevM = elevation.IsFlat ? 0.0 : R3(elevation.SampleM(tr.XM, tr.ZM));
                 if (tr.IsLiving)
                 {
+                    var assessment = extras.AssessmentFor(tr.TreeId);
                     trees[t] = new MultiProjectedTreeDto(tr.TreeId, tr.XM, tr.ZM, tr.AgeYears, tr.DbhCm, tr.HeightM,
-                        tr.CrownRadiusM, IsLiving: true, Death: null, ElevationM: elevM);
+                        tr.CrownRadiusM, IsLiving: true, Death: null, ElevationM: elevM,
+                        TimberQualityClass: assessment?.Quality, DefectNote: assessment?.DefectNote, CrownVigor: assessment?.Vigor,
+                        IsHabitatTree: IsHabitatIn(area, tr.TreeId), IsCropCandidate: assessment?.IsCropCandidate ?? false,
+                        IsHabitatCandidate: assessment?.IsHabitatCandidate ?? false);
                 }
                 else
                 {
@@ -425,7 +438,7 @@ internal sealed partial class PlayerApi
             areas[a] = new MultiProjectedAreaViewDto(area.AreaId, area.Label, area.StockingNote, area.Site, area.SimulationSeed,
                 area.AreaHa, area.AreaM2Exact, area.Polygon, area.Extent, Array.AsReadOnly(trees), area.Stand, area.CropTreeIds,
                 area.MoistureCells,
-                extras.DisplayLabelFor(area.AreaId));
+                extras.DisplayLabelFor(area.AreaId), area.HabitatTreeIds);
         }
         return new MultiProjectedSessionViewDto(view.SessionId, view.PlanStateRevision, view.Source, view.Experiment,
             Array.AsReadOnly(areas), view.Pending, view.Approved, view.Events, view.AnnualHistory, extras.Summary);
@@ -1195,14 +1208,40 @@ internal sealed partial class PlayerApi
         float CrownRadiusM,
         bool IsLiving,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiProjectedDeathDto? Death,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double ElevationM = 0.0);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double ElevationM = 0.0,
+        // MULTI-2D-ENGINE-FOUNDATION-V1 (living trees only; omitted on dead trees and when false).
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TimberQualityClass? TimberQualityClass = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DefectNote = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CrownVigor? CrownVigor = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsHabitatTree = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsCropCandidate = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsHabitatCandidate = false);
+
+    // The full (tier 0 / aux) tree: Core AnnualTree's exact JSON fields and omissions, then the same trailing fields as above.
+    private sealed record MultiFullTreeDto(
+        string TreeId,
+        float XM,
+        float ZM,
+        int AgeYears,
+        float DbhCm,
+        float HeightM,
+        float CrownRadiusM,
+        AnnualDeath? Death,
+        bool IsLiving,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double ElevationM,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TimberQualityClass? TimberQualityClass,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DefectNote,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CrownVigor? CrownVigor,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsHabitatTree,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsCropCandidate,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsHabitatCandidate);
 
     private sealed record MultiProjectedAreaViewDto(
         string AreaId, string Label, string StockingNote, string Site, int SimulationSeed,
         float AreaHa, string AreaM2Exact, IReadOnlyList<MultiAreaVertex> Polygon, PlayerMapExtent Extent,
         IReadOnlyList<MultiProjectedTreeDto> Trees, AnnualStand Stand, IReadOnlyList<string> CropTreeIds,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<MultiAreaMoistureCell>? MoistureCells,
-        string? DisplayLabel);
+        string? DisplayLabel, IReadOnlyList<string> HabitatTreeIds);
 
     private sealed record MultiProjectedSessionViewDto(
         string SessionId, int PlanStateRevision, MultiAreaSourceToken Source,
@@ -1216,9 +1255,9 @@ internal sealed partial class PlayerApi
     private sealed record MultiFullAreaViewDto(
         string AreaId, string Label, string StockingNote, string Site, int SimulationSeed,
         float AreaHa, string AreaM2Exact, IReadOnlyList<MultiAreaVertex> Polygon, PlayerMapExtent Extent,
-        IReadOnlyList<AnnualTree> Trees, AnnualStand Stand, IReadOnlyList<string> CropTreeIds,
+        IReadOnlyList<MultiFullTreeDto> Trees, AnnualStand Stand, IReadOnlyList<string> CropTreeIds,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<MultiAreaMoistureCell>? MoistureCells,
-        string? DisplayLabel);
+        string? DisplayLabel, IReadOnlyList<string> HabitatTreeIds);
 
     private sealed record MultiFullSessionViewDto(
         string SessionId, int PlanStateRevision, MultiAreaSourceToken Source,

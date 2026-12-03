@@ -139,7 +139,7 @@ internal sealed partial class PlayerApi
             areaSummaries[i] = new MultiStandOverviewAreaDto(
                 area.AreaId, area.Label, area.StockingNote, area.AreaHa, area.AreaM2Exact,
                 area.Polygon, area.Extent, area.Stand, area.CropTreeIds, canopyLite, Array.AsReadOnly(stems),
-                extras.DisplayLabelFor(area.AreaId));
+                extras.DisplayLabelFor(area.AreaId), area.HabitatTreeIds);
         }
 
         var payload = new MultiStandOverviewPayload(
@@ -588,7 +588,8 @@ internal sealed partial class PlayerApi
         IReadOnlyList<string> CropTreeIds,
         MultiStandOverviewCanopyDto Canopy,
         IReadOnlyList<MultiMinimapStemDto> MinimapStems,
-        string? DisplayLabel);
+        string? DisplayLabel,
+        IReadOnlyList<string> HabitatTreeIds);
 
     private sealed record MultiStandOverviewPayload(
         MultiAreaFence Fence,
