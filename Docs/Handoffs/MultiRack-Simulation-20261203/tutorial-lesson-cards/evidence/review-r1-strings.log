@@ -1,0 +1,14 @@
+# Review R1 repair string checks (throwaway script outside the repo; previous = lesson at 61923fa7, current = 7d20a300)
+BOM false | CR bytes 0
+PASS F-01 mark.how real label
+PASS F-02 advance1.how leads with Advance Year
+PASS F-02 advance1.note keeps 5-year button disclosure
+PASS F-05 trees.how pending stem-form note
+PASS F-05 habitat.how pending Class C + stand-in
+PASS F-09 historyFinale.how Quadratic mean DBH
+only the five how fields changed vs previous commit: true
+prompt unchanged crop true
+prompt unchanged habitat true
+prompt unchanged reviewPlan true
+prompt unchanged advance1 true
+prompt unchanged compare1 true

@@ -7,8 +7,11 @@
 | Base | `origin/integration/2d-sim` @ `4aa74016c134e4527628982646f6cdea01eb7f5d` |
 | Branch | `feat/multi-2d-tutorial-lesson-cards-v1` |
 | Lesson commit | `1895470a47ff6187c1b1fbdd6137cd2dcfb48f5c` |
-| Handoff commit | the commit that adds this file (reported back to the coordinator with its SHA) |
-| Status | **Implemented; static gates PASS; NOT browser-verified and NOT Unity-verified** |
+| Handoff commit | `61923fa7edef17e5d75ffe125e0be2ebc63dc33e` |
+| Review R1 | Gemini 4 Neon, `review/multi-2d-tutorial-lesson-cards-v1` @ `c32da02934c6031bd6603bc75cd22b603d827164`: **CHANGES REQUIRED** (0 BLOCKER, 4 MAJOR, 4 MINOR, 1 NIT) |
+| Repair commit (lesson) | `7d20a30085c0a05331ac16c871e57ff71009649e` (F-01, F-02, F-05, F-09) |
+| Repair commit (handoff) | the commit that updates this file (reported back to the coordinator with its SHA) |
+| Status | **Repaired after independent review R1; static gates PASS; NOT re-reviewed, NOT browser-verified and NOT Unity-verified** |
 | origin/main | **Not touched.** `origin/integration/2d-sim` not touched. No merge, no PR. |
 
 ## 1. Files changed
@@ -20,6 +23,7 @@
 | `Docs/Handoffs/MultiRack-Simulation-20261203/tutorial-lesson-cards/evidence/module-graph.log` | gate 1 captured output |
 | `Docs/Handoffs/MultiRack-Simulation-20261203/tutorial-lesson-cards/evidence/node-check.log` | gate 2 captured output |
 | `Docs/Handoffs/MultiRack-Simulation-20261203/tutorial-lesson-cards/evidence/lesson-structure.log` | step/check structure check output |
+| `Docs/Handoffs/MultiRack-Simulation-20261203/tutorial-lesson-cards/evidence/review-r1-strings.log` | review R1 repair string checks (added in the repair round) |
 
 Nothing else was edited: not `checks.js`, `runner.js`, `curriculum.js`, `main.js`, any panel, any C#, `Assets/**`, `Packages/**`, `ProjectSettings/**`, `Docs/Project/**` or `specs/**`. No `.meta` created.
 
@@ -47,7 +51,7 @@ Old order (13): `observe, trees, crop, competitors, mark, wave1, execute1, advan
 
 - Verbatim owner prompts (from the dispatch): `crop`, `habitat`, `reviewPlan`, `advance1`, `compare1`.
 - Owner-specified content for notes/whys (dispatch): crop spacing/stocking, habitat ecology and exemption, 15–25% basal-area reduction, pruning for knot-free sawlogs, 5-year review cycle, delta example "Avg DBH: 24.3 cm (+1.8 cm since Thinning 1)".
-- Retained from the previous file (TUTORIAL-POLISH-20261202 / Appendix A.1): most `observe`, `trees`, `competitors`, `mark`, `wave1`, `execute1`, `compare1` wording, edited only where the new flow required it (e.g. "across all three thinnings" → "for judging Thinning 1"; `mark` 1–3 → 1–2; "Crop Tree" → real label "Retain as Crop Tree"; "Add to Work Plan" → real label "Add Fell to Work Plan").
+- Retained from the previous file (TUTORIAL-POLISH-20261202 / Appendix A.1): most `observe`, `trees`, `competitors`, `mark`, `wave1`, `execute1`, `compare1` wording, edited only where the new flow required it (e.g. "across all three thinnings" → "for judging Thinning 1"; `mark` 1–3 → 1–2; "Crop Tree" → real label "Retain as Crop Tree"; "Add to Work Plan" → real label "Add selected to Fell plan", corrected in the R1 repair).
 - Implementer-written (owner review recommended): prompts for `observe`, `trees`, `competitors`, `mark`, `wave1`, `execute1`, `historyFinale` (shortened from the dispatch step titles) and the `historyFinale` note/how/why.
 - Ecology boundary: 10–12 m spacing, 70–100 Crop Trees/ha, 15–25% basal-area reduction and the 5-year review are **owner teaching guidance, not engine rules** (recorded in the header comment, spec A-05). Arithmetic consistency only: square spacing of 10 m ≈ 100 trees/ha, 12 m ≈ 69 trees/ha; 0.16 ha × 70–100/ha ≈ 11–16 Crop Trees, consistent with the retained "12 to 16 … once the stand is mature" intro line.
 
@@ -77,7 +81,25 @@ None of these exist at base `4aa74016`. No `how` tells the player to click them;
 | Next-action highlight for `habitat`, `reviewPlan`, `historyFinale` | `main.js` `NEXT_ACTION_BY_STEP` has no entry | those steps | no highlight appears on these steps (harmless); entries for `wave2`/`advance2`/`wave3`/`finalReview` are now dead |
 | Consumer for `buttonHighlight` | missing | `competitors` | metadata only |
 
-Real controls named in `how` (verified in source at base): Woodland/Trees lens buttons; top-bar `#stand-chip` ("Avg DBH … · BA …"); Tree panel **Retain as Crop Tree** (`MultiMarkCrop`); ranked competitor list with CI share and **Add Fell to Work Plan** (`MultiAddToPlan`); Pruning box **Add to Prune plan** (`MultiAddToPrunePlan`) with eligibility text; Work Plan pane with order remove buttons, **Approve**, **Execute** and the execute confirmation dialog; time controls **Skip to review** (`#skip-review`, label may read "Skip → Yr N") and **Advance Year** (`#advance`); Learn **Then vs. Now** (`#learn-then-now`); map-toolbar **History** (`#history-open`) opening "Woodland History" with **Overview charts**: Basal area, the DBH chart (labelled by the engine's diameter metric, default "Quadratic mean DBH"), Living stems, Felled stems and natural deaths, and **Timber from felling** (cumulative sold / left as deadwood; Money On).
+Real controls named in `how` (verified in source at base): Woodland/Trees lens buttons; top-bar `#stand-chip` ("Avg DBH … · BA …"); Tree panel **Retain as Crop Tree** (`MultiMarkCrop`); ranked competitor list with CI share, tick boxes and the add-form button **Add selected to Fell plan** / **Add selected N to Fell plan** (`#add-button`, `panels/fell-draft.js:149-151`; `MultiAddToPlan` is not used by `src/Ui/multi`); Pruning box **Add to Prune plan** (`MultiAddToPrunePlan`) with eligibility text; Work Plan pane with order remove buttons, **Approve**, **Execute** and the execute confirmation dialog; top-right time controls **Advance Year** (`#advance`, the only time control visible in Chapter 1); **Skip to review** (`#skip-review`, label may read "Skip → Yr N") sits in the Woodland details (⋯) dialog and is hidden by `body[data-tutorial-simplify] #skip-review` (`multi.css:1016`) until the player chooses **Show all controls**; Learn **Then vs. Now** (`#learn-then-now`); map-toolbar **History** (`#history-open`) opening "Woodland History" with **Overview charts**: Basal area, the DBH chart (titled by the engine's diameter metric, default "Quadratic mean DBH", `panels/time-history.js:362`; the lesson names it "Quadratic mean DBH line"), Living stems, Felled stems and natural deaths, and **Timber from felling** (cumulative sold / left as deadwood; Money On).
+
+Stem form / Class C (`trees`, `habitat`): the prototype shows no stem-form grade or Class C; both `how` texts now say so and call it a pending follow-up (R1 F-05).
+
+## 5a. Review R1 disposition
+
+| Finding | Severity | Disposition |
+|---|---|---|
+| F-01 `mark.how` named "Add Fell to Work Plan" | MAJOR | **FIXED** in `7d20a300`: "Add selected to Fell plan (the button shows how many you have ticked)"; §5 controls list corrected |
+| F-02 `advance1.how` led with hidden Skip to review | MAJOR | **FIXED** in `7d20a300`: leads with Advance Year in the top-right time controls; Skip to review mentioned only inside the details (⋯) dialog after Show all controls. Owner prompt and the planned 5-year button note unchanged |
+| F-05 stem form / Class C presented as inspectable | MINOR | **FIXED** in `7d20a300`: pending-follow-up parentheticals in `trees.how` and `habitat.how`; habitat says any non-Crop living tree that looks coarse can stand in |
+| F-09 "mean DBH line" | NIT | **FIXED** in `7d20a300`: "Quadratic mean DBH line" |
+| F-03 `buttonHighlight` / `NEXT_ACTION_BY_STEP` highlight | MAJOR | OUT OF FENCE follow-up (runner/main.js); not fixed here |
+| F-04 six browser harnesses still walk the old flow | MAJOR | OUT OF FENCE follow-up (`tests/**`); not fixed here (see §8) |
+| F-06 engine suggested review gap is 4 years, copy says 5 | MINOR | OUT OF FENCE follow-up (engine/checks); not fixed here |
+| F-07 localStorage step migration | MINOR | OUT OF FENCE follow-up (runner/persistence); not fixed here |
+| F-08 stale `main.js` entries, `curriculum.js:151` "several thinnings", spec lag | MINOR | OUT OF FENCE follow-up; not fixed here |
+
+The repair changed only five `how` strings (`trees`, `habitat`, `mark`, `advance1`, `historyFinale`); `evidence/review-r1-strings.log` confirms every other field, all five owner prompts, step order, ids, checks, `baselineFrom`, `capturesThen` and `ringWhileSelecting` are byte-identical to `61923fa7`.
 
 ## 6. Non-step copy changed (owner-review items)
 
@@ -117,6 +139,8 @@ contains anchor/framework in crop: false
 ```
 Every action step's check ids are in `CHECKS`; no action step lacks a check. BOM check: file starts `//`; CR count 0.
 
+**R1 repair re-run (on `7d20a300`):** gates 1, 2 and 5 re-run; `module-graph.log`, `node-check.log` and `lesson-structure.log` output is identical, so they are unchanged. New `evidence/review-r1-strings.log`: BOM false, CR 0, all six F-01/F-02/F-05/F-09 string checks PASS, only the five `how` fields changed, five owner prompts unchanged.
+
 **Gate 3 — fence** (after the lesson commit, before this handoff commit):
 ```
 $ git diff --name-only origin/integration/2d-sim..HEAD
@@ -137,7 +161,7 @@ After the handoff commit the list adds only `Docs/Handoffs/MultiRack-Simulation-
   - `tests/tutorial-playtest-polish/drive-tutorial-polish.mjs` (reads `observe`/`mark`/`compare1` copy; any phrase assertions will see new text)
   - `tests/screen-polish-ui/drive-screen-polish.mjs`, `tests/ui-redesign/drive-ui-redesign.mjs` (step walks; impact unchecked)
 - **Saved progress** (localStorage) from the old lesson: the runner falls back to the first uncompleted step when `activeStepId` no longer exists, so a player mid-way may land on `habitat`; reasoned from `runner.js`, not observed.
-- **"Advance 5 years":** `yearReachedReviewTarget` completes at the engine's own suggested review year, which may not be exactly 5 years after Thinning 1; the copy says 5 years per owner instruction. Not checked against a live engine preview.
+- **"Advance 5 years":** `yearReachedReviewTarget` completes at the engine's own suggested review year, which review R1 (F-06) reports as 4 years, not 5; the copy says 5 years per owner instruction. Not checked against a live engine preview.
 
 ## 9. Residual items for the coordinator / owner
 
