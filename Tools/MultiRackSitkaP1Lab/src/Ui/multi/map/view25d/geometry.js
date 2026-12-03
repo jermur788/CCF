@@ -1174,8 +1174,33 @@ export const CROWN_INSPECT_OPACITY = 0.36;
 // apex whose stem is within 10 m of the focal tree. Presentation offsets only; no tree, sapling or simulation value changes.
 export const OVERHEAD_CLEARANCE_M = 0.5;
 export const SPACING_RING_CLEARANCE_M = 0.65;
-// Competitor connector arcs: polyline samples per link (the arc clears every living crown apex it passes over).
+// Competitor connector arcs: polyline samples per link (the arc clears every living crown apex it passes over), and the
+// small arch added on top of the local crown envelope so a link over level canopy still reads as an arc.
 const LINK_ARC_SAMPLES = 24;
+export const LINK_ARC_RISE_M = 0.6;
+
+// Upper concave hull of the points (xs[i], ys[i]) (xs ascending), evaluated back at every xs[i]. The result is >= ys[i] at
+// every sample, concave (arch-shaped) and never higher than max(ys): a bounded envelope for the competitor arcs.
+export function upperConcaveHull(xs, ys) {
+  const hull = [];
+  for (let i = 0; i < xs.length; i++) {
+    // Drop the last hull point while it lies on or below the chord from the one before it to the new point.
+    while (hull.length >= 2) {
+      const a = hull[hull.length - 2], b = hull[hull.length - 1];
+      const cross = (xs[b] - xs[a]) * (ys[i] - ys[a]) - (ys[b] - ys[a]) * (xs[i] - xs[a]);
+      if (cross >= 0) hull.pop();
+      else break;
+    }
+    hull.push(i);
+  }
+  const out = new Array(xs.length);
+  for (let k = 0; k + 1 < hull.length; k++) {
+    const a = hull[k], b = hull[k + 1];
+    for (let i = a; i <= b; i++) out[i] = b === a ? ys[a] : ys[a] + (ys[b] - ys[a]) * ((xs[i] - xs[a]) / (xs[b] - xs[a]));
+  }
+  if (hull.length === 1) out[0] = ys[0];
+  return out;
+}
 // MG-10: drawn size of a tree shelter tube (presentation; the engine supplies position and active/expired state only).
 const SHELTER_TUBE_RADIUS_M = 0.1;
 const SHELTER_TUBE_HEIGHT_M = 1.2;
@@ -1757,12 +1782,13 @@ export function createSharedPrimitives() {
     collar: new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide }),
   };
   for (const [name, m] of Object.entries(materials)) if (!m.name) m.name = name;
-  // Canopy-height variants of the tree-level marks: same look, but drawn without a depth test so an opaque crown (even a
-  // taller neighbour between the mark and the camera) never hides them. They float above the crowns and sit in the ordered
-  // transparent pass below the badges. Ground-level marks keep the depth-tested materials above.
+  // Canopy-height variants of the tree-level marks: same look, floated above the crowns in the ordered transparent pass
+  // below the badges. They stay depth-tested (no depth writes) so solid terrain and nearer crowns still hide them: a mark
+  // never draws through a hillside or onto a foreground tree in another rack. Their clearance above the crown apex keeps
+  // them readable over their own and neighbouring crowns at the default view.
   const overhead = (m, name) => {
     const c = m.clone();
-    c.depthTest = false;
+    c.depthTest = true;
     c.depthWrite = false;
     c.name = name;
     return c;
@@ -2579,8 +2605,9 @@ function placeBillboards(layer, view) {
     const r = records[i];
     let chosen = null;
     let hidden = false;
-    // Canopy-height symbols (overhead) float above the crowns and are never hidden by them; ground symbols still are.
-    const occlusionApplies = testOcclusion && !r.fixed && !r.overhead;
+    // Whole-symbol occlusion applies to canopy-height symbols too: one floats above its own crown, so only a taller crown
+    // between it and the camera (another tree, often in a nearer rack) can hide it, and then the whole symbol is hidden.
+    const occlusionApplies = testOcclusion && !r.fixed;
     if (onScreen[i] && occlusionApplies && pointOccluded(r.x, r.y, r.z, r.anchorKey, occluders, dir)) hidden = true;
     if (onScreen[i] && !hidden) {
       const fx = r.footprintM * view.pxPerM;
@@ -2943,7 +2970,7 @@ export function buildStandScene(frame, primitives) {
   const cropRingsSelected = [];
   const dottedRings = [];
   const brackets = [];
-  // Canopy-height (overhead) tree-level rings and brackets: horizontal, above the crown apex, never depth-tested or picked.
+  // Canopy-height (overhead) tree-level rings and brackets: horizontal, above the crown apex, depth-tested (no depth writes), never picked.
   const solidRingsTop = [];
   const dashedRingsTop = [];
   const dottedRingsTop = [];
@@ -3018,7 +3045,11 @@ export function buildStandScene(frame, primitives) {
         // top and crown radius so the pill can sit beside the crown instead of over its tip.
         label: typeof item.label === 'string' ? item.label : null,
         speciesLabel: typeof item.speciesLabel === 'string' ? item.speciesLabel : null,
-        topY: groundY + (item.status === 'Felled' ? 0.5 : item.status === 'NaturalDead' ? Math.max(1.8, heightM * 0.78) : heightM),
+        // Drawn top: a stump, a standing snag (existing 0.78 x H convention), a fallen dead tree (nothing stands; its log
+        // lies on the ground, so ground level like a stump) or the living crown apex.
+        topY: groundY + (item.status === 'Felled' ? 0.5
+          : item.status === 'NaturalDead' ? (item.standsAsSnag ? Math.max(1.8, heightM * 0.78) : 0.5)
+          : heightM),
         crownRadiusM: item.status === 'Felled' ? Math.max(0.3, dbhM) : crownRadiusM,
       });
 
@@ -3647,12 +3678,12 @@ export function buildStandScene(frame, primitives) {
         bases.push(targetPoint.y + (c.y - targetPoint.y) * t);
         needs.push(needAt(targetPoint.x + (c.x - targetPoint.x) * t, targetPoint.zM + (c.zM - targetPoint.zM) * t));
       }
-      // One smooth lift h * sin(pi t) sized for the interior samples, plus a per-sample floor as a guarantee near the ends.
-      let lift = 0.6;
-      for (let i = 1; i < n; i++) {
-        if (needs[i] > bases[i]) lift = Math.max(lift, (needs[i] - bases[i]) / Math.max(0.25, Math.sin(Math.PI * ts[i])));
-      }
-      const ys = ts.map((t, i) => (i === 0 ? targetPoint.y : i === n ? c.y : Math.max(bases[i] + lift * Math.sin(Math.PI * t), needs[i])));
+      // Bounded arch over the local crown envelope: the upper concave hull of the endpoints and every interior sample's
+      // height floor (the crown it passes over + clearance, or the straight ring-to-ring line), plus a small sin(pi t) rise.
+      // The hull never exceeds its highest point, so apexY <= max(y0, y1, highest local need) + LINK_ARC_RISE_M (no spires).
+      const floors = ts.map((t, i) => (i === 0 ? targetPoint.y : i === n ? c.y : Math.max(bases[i], needs[i])));
+      const hull = upperConcaveHull(ts, floors);
+      const ys = ts.map((t, i) => (i === 0 ? targetPoint.y : i === n ? c.y : hull[i] + LINK_ARC_RISE_M * Math.sin(Math.PI * t)));
       let minClearance = Infinity;
       for (let i = 1; i < n; i++) if (Number.isFinite(needs[i])) minClearance = Math.min(minClearance, ys[i] - needs[i] + OVERHEAD_CLEARANCE_M);
       for (let i = 0; i < n; i++) {
@@ -3813,7 +3844,8 @@ export function buildStandScene(frame, primitives) {
 
   // 4. Management graphics meshes (MG-01..MG-10). Ground layers are drawn in a fixed order above the floor (render order
   // 1..9, all depth-tested, no depth writes), then shelters. The canopy-height layers (tree-level rings, brackets, the 10 m
-  // ring, its stem and the competitor arcs) follow at render order 30..36 without a depth test, then the billboard symbols
+  // ring, its stem and the competitor arcs) follow at render order 30..36, also depth-tested without depth writes (so
+  // terrain and nearer crowns hide them), then the billboard symbols
   // (40). Every management object is excluded from raycasting, so a click through a mark still reaches the tree or ground
   // beneath (picking itself only ever tests the tree and ground meshes).
   const overheadObjects = [];
@@ -3858,11 +3890,10 @@ export function buildStandScene(frame, primitives) {
     meshCatalog.push({ name, count: pts.length / 6, material: material.name || null, role: 'management' });
     return lines;
   };
-  const lineMat = (hex, opacity, dashed, name, overheadLayer) => {
+  const lineMat = (hex, opacity, dashed, name) => {
     const m = dashed
       ? new LineDashedMaterial({ color: hex, transparent: true, opacity, depthWrite: false, dashSize: 0.45, gapSize: 0.3 })
       : new LineBasicMaterial({ color: hex, transparent: true, opacity, depthWrite: false });
-    if (overheadLayer) m.depthTest = false;
     m.name = name;
     return m;
   };
@@ -3884,13 +3915,13 @@ export function buildStandScene(frame, primitives) {
 
   // Canopy-height layers.
   if (spacingGeo) {
-    const spacingMat = new MeshBasicMaterial({ color: MG_COLOURS.cropGold, transparent: true, opacity: 0.62, depthWrite: false, depthTest: false, side: DoubleSide });
+    const spacingMat = new MeshBasicMaterial({ color: MG_COLOURS.cropGold, transparent: true, opacity: 0.62, depthWrite: false, side: DoubleSide });
     spacingMat.name = 'mg-spacing-ring';
     dynamicMaterials.push(spacingMat);
     const ring = new Mesh(spacingGeo, spacingMat);
     ring.renderOrder = 30;
     markOverhead(addMesh(ring, 'mg-spacing-ring', null));
-    markOverhead(addLines(spacingStemPts, lineMat(MG_COLOURS.cropGold, 0.8, false, 'mg-spacing-stem', true), 'mg-spacing-stem', 30, false));
+    markOverhead(addLines(spacingStemPts, lineMat(MG_COLOURS.cropGold, 0.8, false, 'mg-spacing-stem'), 'mg-spacing-stem', 30, false));
   }
   addOverhead(primitives.geometries.unitHalo, primitives.materials.cropHaloTop, cropHalos, 'crop-halo', 31);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.cropRingSoftTop, cropRingsSoft, 'mg-crop-ring-soft', 32);
@@ -3898,9 +3929,9 @@ export function buildStandScene(frame, primitives) {
   addOverhead(primitives.geometries.unitDottedRing, primitives.materials.markerDottedTop, dottedRingsTop, 'mg-overhead-marker-dotted', 33);
   addOverhead(primitives.geometries.unitRing, primitives.materials.markerSolidTop, solidRingsTop, 'mg-overhead-marker-solid', 34);
   addOverhead(primitives.geometries.unitDashedRing, primitives.materials.markerDashedTop, dashedRingsTop, 'mg-overhead-marker-dashed', 34);
-  markOverhead(addLines(linkPts.competitor, lineMat(MG_COLOURS.neutral, 0.9, false, 'mg-link-competitor', true), 'mg-link-competitor', 35, false));
-  markOverhead(addLines(linkPts.marked, lineMat(MG_COLOURS.pendingAmber, 0.95, true, 'mg-link-marked', true), 'mg-link-marked', 35, true));
-  markOverhead(addLines(linkPts.approved, lineMat(MG_COLOURS.approvedBlue, 0.95, false, 'mg-link-approved', true), 'mg-link-approved', 35, false));
+  markOverhead(addLines(linkPts.competitor, lineMat(MG_COLOURS.neutral, 0.9, false, 'mg-link-competitor'), 'mg-link-competitor', 35, false));
+  markOverhead(addLines(linkPts.marked, lineMat(MG_COLOURS.pendingAmber, 0.95, true, 'mg-link-marked'), 'mg-link-marked', 35, true));
+  markOverhead(addLines(linkPts.approved, lineMat(MG_COLOURS.approvedBlue, 0.95, false, 'mg-link-approved'), 'mg-link-approved', 35, false));
   addOverhead(primitives.geometries.unitBrackets, primitives.materials.bracketsTop, bracketsTop, 'mg-overhead-brackets', 36);
 
   const uprightTilted = (r, m) => {

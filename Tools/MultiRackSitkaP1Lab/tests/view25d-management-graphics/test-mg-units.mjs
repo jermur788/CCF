@@ -252,10 +252,64 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
       `[${label}] raycast: ${b.overheadObjects.length} overhead objects outside the pick lists, each with a no-op raycast; vertical and 40 deg rays cross the Crop halo geometrically (${crossed}/2) yet intersect no overhead object (${blocked}) and reach a tree first (${treeFirst}/2); a ray through the 10 m ring crosses it and is not intercepted (${ringBlocked})`);
     // 5. Overhead materials skip the depth test (readable over opaque crowns); ground marks keep it.
     const mats = b.overheadObjects.map((o) => o.material);
-    ok(mats.every((m) => m.depthTest === false && m.depthWrite === false) && b.overheadObjects.every((o) => o.renderOrder >= 30 && o.renderOrder < 40) &&
+    ok(mats.length >= 9 && mats.every((m) => m.depthTest === true && m.depthWrite === false) && b.overheadObjects.every((o) => o.renderOrder >= 30 && o.renderOrder < 40) &&
       ['markerSolid', 'markerDashed', 'markerDotted', 'brackets', 'cropHalo', 'soilRim', 'xMark'].every((k) => prim.materials[k].depthTest === true),
-      `[${label}] overhead materials depthTest off, render order 30..36 (below badges at 40); ground ring materials still depth-tested`);
+      `[${label}] overhead materials (${mats.length}) depth-tested with no depth writes (terrain and nearer crowns hide them), render order 30..36 (below badges at 40); ground ring materials still depth-tested`);
     b.dispose();
+  }
+
+  // Repair 1 (review Finding 1): a taller competitor whose crown overlaps the link near its endpoint must not throw the arc
+  // into a spire. Reviewer case: 18 m Crop Tree -> 26 m competitor 2.8 m away (crown radius 3.5 m), plus a 20 m crown in
+  // between. The old lift / max(0.25, sin(pi t)) formula gave apexY ~53 m here.
+  {
+    const spItems = [
+      tree('K-01', 20, 20, { isCrop: true, heightM: 18, radiusM: 2.4 }),
+      tree('K-02', 22.8, 20, { heightM: 26, radiusM: 3.5 }),
+      tree('K-03', 21.2, 20.4, { heightM: 20, radiusM: 1.0 }),
+    ];
+    const kb = g.buildStandScene(baseFrame([area('A', 0, spItems)], { selection: { kind: 'tree', areaId: 'A', id: 'K-01' },
+      competition: { targetTreeId: 'K-01', topFive: [{ treeId: 'K-02' }] } }), prim);
+    const link = kb.management.competitorLinks[0];
+    const ln = kb.rootGroup.children.find((o) => o.name === 'mg-link-competitor');
+    const lp = ln.geometry.getAttribute('position');
+    const needK = (x, z) => Math.max(-Infinity, ...spItems.filter((t) => Math.hypot(t.xM - x, t.zM - z) <= t.radiusM).map((t) => t.heightM + 0.5));
+    let worstK = Infinity, maxVertY = -Infinity;
+    for (let i = 0; i < lp.count; i++) {
+      maxVertY = Math.max(maxVertY, lp.getY(i));
+      if (i === 0 || i === lp.count - 1) continue; // endpoints sit on the two rings
+      const need = needK(lp.getX(i), -lp.getZ(i));
+      if (Number.isFinite(need)) worstK = Math.min(worstK, lp.getY(i) - need);
+    }
+    const bound = Math.max(link.y0, link.y1) + 3.0;
+    ok(Boolean(link) && near(link.y0, 18.52, 1e-9) && near(link.y1, 26.53, 1e-9) && link.apexY <= bound && maxVertY <= bound + 1e-9 &&
+      worstK >= -1e-4 && link.minCrownClearanceM >= 0.5 - 1e-9,
+      `overlapping taller competitor: arc apex ${link && link.apexY.toFixed(2)} m <= max(y0 ${link && link.y0.toFixed(2)}, y1 ${link && link.y1.toFixed(2)}) + 3.0 m, and every interior vertex still clears the crowns beneath by >= 0.5 m (worst ${worstK.toFixed(3)} m beyond)`);
+    kb.dispose();
+    // The envelope itself: concave, never below a sample, never above the highest sample.
+    const hx = [0, 0.1, 0.2, 0.5, 0.9, 1], hy = [10, 30, 12, 11, 25, 9];
+    const hu = g.upperConcaveHull(hx, hy);
+    let concave = true;
+    for (let i = 1; i + 1 < hx.length; i++) {
+      const chord = hu[i - 1] + (hu[i + 1] - hu[i - 1]) * ((hx[i] - hx[i - 1]) / (hx[i + 1] - hx[i - 1]));
+      if (hu[i] < chord - 1e-9) concave = false;
+    }
+    ok(hu.every((y, i) => y >= hy[i] - 1e-9 && y <= 30 + 1e-9) && concave && hu[0] === 10 && hu[5] === 9 && near(hu[1], 30) && near(hu[4], 25),
+      `upperConcaveHull: >= every sample, <= the highest sample, concave, passes through the extreme points ${JSON.stringify(hu.map((y) => Number(y.toFixed(3))))}`);
+  }
+
+  // Repair 1 (review Finding 3): a dead tree's drawn top follows standsAsSnag (snag 0.78 x H, fallen at ground level).
+  {
+    const dItems = [tree('D-01', 10, 10, { status: 'NaturalDead', standsAsSnag: true, heightM: 20 }), tree('D-02', 20, 10, { status: 'NaturalDead', standsAsSnag: false, heightM: 20 })];
+    const bracketsFor = (id) => {
+      const db = g.buildStandScene(baseFrame([area('A', 0, dItems)], { selection: { kind: 'tree', areaId: 'A', id } }), prim);
+      const br = db.management.brackets;
+      db.dispose();
+      return br;
+    };
+    const snagBr = bracketsFor('D-01'), fallenBr = bracketsFor('D-02');
+    ok(snagBr && fallenBr && near(snagBr.topY, 20 * 0.78, 1e-9) && near(snagBr.overheadY, 20 * 0.78 + 0.56, 1e-9) &&
+      near(fallenBr.topY, 0.5, 1e-9) && near(fallenBr.overheadY, 0.5 + 0.56, 1e-9),
+      `dead-tree selection brackets: standing snag top 0.78 x H (${snagBr && snagBr.topY.toFixed(2)} m), fallen dead tree at ground level (${fallenBr && fallenBr.topY.toFixed(2)} m), not floating at snag height`);
   }
 
   // Crown apex truth: the drawn crowns end exactly at groundY + heightM, so a 0.5 m clearance is a real gap.

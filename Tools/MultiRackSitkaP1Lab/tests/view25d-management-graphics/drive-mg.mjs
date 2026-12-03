@@ -494,8 +494,11 @@ async function run(cdp, audit) {
     await shot(cdp, '05-approved-opaque');
     await greyShot(cdp, '06-approved-opaque-greyscale');
     const treeSymO = ovO.items.filter((i) => i.treeId && i.onScreen);
-    check(ovO.occlusionTested && !ovG.occlusionTested && treeSymO.length >= 3 && treeSymO.every((i) => i.overhead && !i.occluded) && treeSymO.filter((i) => i.visible).length >= 2, 'MG06-02',
-      `canopy-height symbols are never hidden by opaque crowns: ${treeSymO.filter((i) => i.visible).length}/${treeSymO.length} on-screen tree symbols placed, 0 occluded (ground symbols still occlusion-tested: ${ovO.occlusionTested}); see-through crowns: ${ovG.placed} placed`,
+    // Repair 1: canopy-height symbols are whole-symbol occlusion-tested again (only a taller crown between the symbol and the
+    // camera can hide one); at the default view most must still read over the opaque canopy.
+    const symVisO = treeSymO.filter((i) => i.visible).length, symOccO = treeSymO.filter((i) => i.occluded).length;
+    check(ovO.occlusionTested && !ovG.occlusionTested && treeSymO.length >= 3 && treeSymO.every((i) => i.overhead) && symVisO >= 2 && symOccO < treeSymO.length / 2, 'MG06-02',
+      `canopy-height symbols over opaque crowns at the default view: ${symVisO}/${treeSymO.length} on-screen tree symbols placed, ${symOccO} hidden whole by a taller crown in front (occlusion-tested: ${ovO.occlusionTested}); see-through crowns: ${ovG.placed} placed, occlusion off`,
       { opaque: { placed: ovO.placed, occluded: ovO.occluded, suppressed: ovO.suppressed, tree: treeSymO.map((i) => [i.tile, i.visible, i.occluded]) }, reduced: { placed: ovG.placed } });
     await toggleInspector(cdp);
     await clearSelection(cdp);
