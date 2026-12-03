@@ -524,6 +524,11 @@ async function run(cdp, audit) {
   const h0 = await treeFacts(cdp, T.areaId, T.treeId);
   const hq0 = await quickNow(cdp);
   await hoverSettled(cdp, pp.x, pp.y);
+  // Diagnostics only (the pass condition below is unchanged): if SP-24 ever fails, these show whether the camera moved or
+  // the tree is no longer under the point, as opposed to a press left behind (heldButton) keeping the cursor on grab.
+  const pickAt = () => diag(cdp, `(() => { const h = d.hitTestClientPoint(${pp.x}, ${pp.y}); return h ? { kind: h.hitKind, areaId: h.areaId || null, treeId: h.treeId || null } : null; })()`);
+  const hcam0 = await cameraNow(cdp);
+  const hcur0 = await cursorNow(cdp);
   await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pp.x, y: pp.y, button: 'left', buttons: 1, clickCount: 1, pointerType: 'mouse' });
   await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pp.x, y: pp.y, button: 'right', buttons: 3, clickCount: 1, pointerType: 'mouse' });
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pp.x, y: pp.y, button: 'left', buttons: 2, clickCount: 1, pointerType: 'mouse' });
@@ -533,8 +538,13 @@ async function run(cdp, audit) {
   await idle(cdp);
   const h1 = await treeFacts(cdp, T.areaId, T.treeId);
   const hq1 = await quickNow(cdp);
+  const hcam1 = await cameraNow(cdp);
+  const hpick1 = await pickAt();
+  const camMoved = JSON.stringify(hcam0.target) !== JSON.stringify(hcam1.target) || hcam0.zoom !== hcam1.zoom || hcam0.az !== hcam1.az;
   check(hc && hc.onTree && hc.computed === 'pointer' && hc.heldButton === null && h1.crop === h0.crop && h1.status === h0.status && hq1.dispatched === hq0.dispatched, 'SP-24',
-    `reversed-release chord on the selected tree: the press ends (held button ${hc && hc.heldButton}) and the cursor over the tree returns to "${hc && hc.computed}" instead of staying on grab; nothing toggled`, { hc, h0, h1 });
+    `reversed-release chord on the selected tree: the press ends (held button ${hc && hc.heldButton}) and the cursor over the tree returns to "${hc && hc.computed}" instead of staying on grab; nothing toggled` +
+    ` [diag: cursor before chord "${hcur0 && hcur0.computed}", camera ${camMoved ? 'MOVED' : 'unchanged'}, pick after ${hpick1 ? hpick1.kind + ' ' + (hpick1.treeId || '') : 'none'}]`,
+    { hc, h0, h1, hcur0, hcam0, hcam1, camMoved, hpick1 });
 
   // ---- SP-15..17 focal vs competitor shading (pre-Crop) and the two required captures ------------------------------------
   await clearSelection(cdp);

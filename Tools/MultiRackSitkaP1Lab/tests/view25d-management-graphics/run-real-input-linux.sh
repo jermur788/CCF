@@ -71,7 +71,7 @@ for _ in $(seq 1 300); do
   sleep 0.1
 done
 [[ -n "$url" ]] || { say "FAIL S01 server printed no launch URL"; exit 1; }
-say "SERVER started; HEAD $(git -C "$repo" rev-parse HEAD); browser $browser: $([[ $browser == firefox ]] && "$firefox" --version 2> /dev/null || "$chrome" --version 2> /dev/null); xdotool $(xdotool version | head -1)"
+say "SERVER started; HEAD $(git -C "$repo" rev-parse HEAD) (harness); UI_DLL sha256 $(sha256sum "$ui_dll" | cut -c1-16) (build under test); browser $browser: $([[ $browser == firefox ]] && "$firefox" --version 2> /dev/null || "$chrome" --version 2> /dev/null); xdotool $(xdotool version | head -1)"
 
 # 3. Real-input driver.
 "$node_bin" "$p1_root/tests/view25d-management-graphics/real-input-xdotool.mjs" --url "${url%/}/multi" --display "$xdisplay" \
