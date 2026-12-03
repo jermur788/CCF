@@ -1,21 +1,26 @@
 // Chapter 1 lesson data (SPEC-multi-2d-tutorial-part1-v1 §5.4, §5.5.1, Appendix A.1). Data only: this module imports nothing.
-// Title, blurb, intro and every step's prompt/note/how/why are the owner's verbatim copy (ruling B-2). Do not edit them here;
-// change the spec first. Exception: the 'observe', 'mark' and 'compare1' copy was revised under the owner's explicit
-// TUTORIAL-POLISH-20261202 instruction (Docs/Handoffs/MultiRack-Simulation-20261202/tutorial-polish/); the spec's Appendix A.1
-// still carries the earlier wording until it is brought in line. The 10–12 m spacing, 6–8 per rack, three waves and 4–5-year reviews are owner-provided teaching
-// guidance, not engine rules (spec A-05). Checks bind only to engine facts (Appendix A.1).
+// Lesson-card lane MULTI-2D-TUTORIAL-LESSON-CARDS-20261203 (Docs/Handoffs/MultiRack-Simulation-20261203/tutorial-lesson-cards/)
+// supersedes the earlier Appendix A.1 wording and the TUTORIAL-POLISH-20261202 revisions: this file now holds the owner-approved
+// 12-step sequence (one thinning, a 5-year review and a History finale). specs/multi-2d-tutorial-part1-v1/spec.md §5.5.1 and
+// Appendix A.1 still describe the earlier 13-step, three-thinning lesson and now lag this file; they need a separate,
+// authorised spec sync (the spec is outside this lane's file fence). Every `how` names only controls that exist at this base;
+// copy that anticipates a not-yet-built control ("Designate as Habitat Tree", "Prune All Eligible Crop Trees",
+// "Advance 5 Years (Review Cycle)", top-bar deltas, an inspector growth line) says plainly that it is a pending follow-up.
+// The 10–12 m spacing, 70–100 Crop Trees/ha, 15–25% basal-area reduction and 5-year review are owner-provided teaching
+// guidance, not engine rules (spec A-05). Checks bind only to engine facts (checks.js); steps with no engine check are reads.
+// `buttonHighlight` (competitors step) is forward-compatible metadata: the runner ignores unknown fields and nothing reads it yet.
 const STARTER_CHECK = Object.freeze({ id: 'woodlandIsStarter' });
 // Wave 1 targets: the step's "4–6 Crop Trees" lower bound, and at least one chosen removal per Crop Tree (the note asks for
-// "1–2 main competitors around each"). A tutorial calibration taken from the owner's copy, not an engine rule.
+// "1–2 competitors around each"). A tutorial calibration taken from the owner's copy, not an engine rule.
 const WAVE1_TARGETS = Object.freeze({ minCrop: 4, minFells: 4 });
 
 export const LESSON = Object.freeze({
   lessonId: '01-reading-releasing',
   schemaVersion: 1,
   availability: 'available',
-  title: 'Transforming a Small Plantation (Three-Thinning Sequence)',
-  blurb: 'Build a full Crop Tree framework across a small Sitka plot over three thinnings while watching average trunk width and stand density.',
-  intro: 'This 0.16-hectare Sitka spruce plot has two racks and about 288 trees. A good rule of thumb for conifers is to space Crop Trees roughly 10 to 12 metres apart—which works out to about 12 to 16 Crop Trees here (6–8 per rack). Over three thinning cycles, you will work through your first release step by step, then build out the whole plot while watching Average DBH and Basal Area in the top bar. You choose the trees—there is no single right cut.',
+  title: 'Transforming a Small Plantation (First Thinning & Review)',
+  blurb: 'Choose your first Crop Trees and a Habitat Tree across a small Sitka plot, carry out one thinning, and watch average trunk width and stand density respond over a 5-year review.',
+  intro: 'This 0.16-hectare Sitka spruce plot has two racks and about 288 trees. A good rule of thumb for conifers is to space Crop Trees roughly 10 to 12 metres apart—which works out to about 12 to 16 Crop Trees here (6–8 per rack) once the stand is mature. In this lesson you will work through your first release step by step, extend Thinning 1 across both racks, then advance one 5-year review and read the response in the top bar and History. You choose the trees—there is no single right cut.',
   // Created through the existing New Woodland dialog (custom rectangle). siteMoisture mirrors the dialog's default option
   // (U-05: absent and NeutralLegacy build identical woodlands).
   starter: Object.freeze({
@@ -28,19 +33,19 @@ export const LESSON = Object.freeze({
     Object.freeze({
       id: 'observe',
       kind: 'read',
-      prompt: 'Check the stand numbers and select a tree.',
+      prompt: 'Walk the plot and read the stand numbers.',
       note: 'Start by observing the woodland from above. In the top bar, Average DBH (cm) is the average trunk width at chest height (about 1.3 m up), and Basal Area (m²/ha) is how tightly packed the stand is: the trunk cross-sections in one hectare added together. Use the 5 m / 10 m border ruler to judge distances across both racks.',
-      how: 'In the Woodland lens, note Average DBH and Basal Area in the top bar. View both racks, then click any tree on the map.',
-      why: 'Reading both numbers before cutting gives you a clear baseline across all three thinnings. Average DBH climbs as released trees grow. An unthinned Sitka plantation often starts high, around 40–55 m²/ha or even higher; Basal Area then steps down safely at each thinning (taking it down gradually keeps the stand stable) and creeps back up as the trees grow.',
+      how: 'In the Woodland lens, note Average DBH and Basal Area in the top bar (Avg DBH … · BA …). View both racks, then click any tree on the map.',
+      why: 'Reading both numbers before cutting gives you a clear baseline for judging Thinning 1. Average DBH climbs as released trees grow. An unthinned Sitka plantation often starts high, around 40–55 m²/ha or even higher; Basal Area steps down at a thinning (taking it down gradually keeps the stand stable) and creeps back up as the trees grow.',
       showMe: Object.freeze({ lens: 'woodland', focusId: 'stand-chip' }),
     }),
     Object.freeze({
       id: 'trees',
       kind: 'read',
-      prompt: 'Switch to Trees and inspect a vigorous tree.',
-      note: 'Lenses only change what you see—they never alter the woodland. Switch to Trees to compare trunk diameters and heights.',
-      how: 'Choose the Trees lens and click a few tall, healthy trees to read their diameter (DBH) and height in the right-hand panel.',
-      why: 'Strong, well-formed dominant trees make the best long-term Crop Trees because their crowns respond best once given room.',
+      prompt: 'Inspect a tree up close.',
+      note: 'Lenses only change what you see—they never alter the woodland. Switch to Trees to compare trunk diameters, heights and stem form.',
+      how: 'Choose the Trees lens and click a few tall, healthy trees. Read each one\'s diameter (DBH) and height in the right-hand panel, and look at its stem form: straight and single-stemmed, or forked and heavy-branched (the prototype does not show a stem-form grade yet; that is a pending follow-up, so judge it by eye).',
+      why: 'Strong, straight, well-formed dominant trees make the best long-term Crop Trees because their crowns respond best once given room.',
       spotlight: 'lens:trees',
       showMe: Object.freeze({ lens: 'trees' }),
       explainId: 'lenses-tools',
@@ -48,10 +53,10 @@ export const LESSON = Object.freeze({
     Object.freeze({
       id: 'crop',
       kind: 'action',
-      prompt: 'Mark your first Crop Tree to favour.',
-      note: 'Continuous-cover forestry starts by choosing what to keep. Pick one strong tree in Rack 1 as the first anchor of your framework.',
-      how: 'With a vigorous living tree selected, choose Crop Tree in the Tree panel. Notice the faint 10 m spacing ring showing roughly how far to leave before your next Crop Tree.',
-      why: 'Spacing conifer Crop Trees roughly 10 to 12 metres apart works on any size of woodland—protecting your best stems and giving every thinning a clear purpose.',
+      prompt: 'Pick one strong, healthy tree in Rack 1 as your first Crop Tree.',
+      note: 'Continuous-cover forestry starts by choosing what to keep. Spacing Crop Trees roughly 10–12 m apart sets up the final mature stocking of about 70–100 Crop Trees per hectare. Today you only need to fell the 1–2 neighbours pressing directly into this tree\'s crown, not clear the whole gap to the next Crop Tree.',
+      how: 'With a vigorous living tree selected, choose Retain as Crop Tree in the Tree panel. Notice the faint 10 m spacing ring showing roughly how far to leave before your next Crop Tree.',
+      why: 'Spacing conifer Crop Trees roughly 10 to 12 metres apart works on any size of woodland: it leads to about 70–100 well-grown Crop Trees per hectare at maturity, protects your best stems and gives every thinning a clear purpose. Releasing only the 1–2 immediate crown competitors now keeps the stand sheltered while the Crop Tree responds.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'cropTreeCountIncreased' })]) }),
       spotlight: 'lens:woodland',
       showMe: Object.freeze({ pane: 'tree', focusId: 'crop-button' }),
@@ -60,36 +65,46 @@ export const LESSON = Object.freeze({
       capturesThen: true,
     }),
     Object.freeze({
+      id: 'habitat',
+      kind: 'read',
+      prompt: 'Designate one tree as a permanent Habitat Tree.',
+      note: 'Continuous-cover forestry balances commercial timber with living ecology. Stems with forks, heavy branches or trunk scars will not make prime sawlogs, but they provide essential shelter for wildlife, nesting birds, bats and lichens.',
+      how: 'Look for a coarse, forked or heavy-branched tree (a Class C stem) that would never make a good sawlog, and click it to check it in the Tree panel. Stem-form classes, including Class C, are not shown in the prototype yet (a pending follow-up), so for now any living tree that is not a Crop Tree and looks coarse can stand in. A "Designate as Habitat Tree" control is a pending follow-up and does not exist yet, so for now simply remember this tree and keep it out of the Work Plan: do not add a Fell or Prune order for it, and if you already have, remove that order in the Work Plan before you approve.',
+      why: 'Habitat trees are permanently exempt from commercial felling and timber pruning. Keeping them maintains structural diversity in the stand and provides future standing deadwood.',
+      showMe: Object.freeze({ pane: 'tree' }),
+    }),
+    Object.freeze({
       id: 'competitors',
       kind: 'action',
-      prompt: 'Inspect the neighbours pressing on its crown.',
-      note: 'Look at the ranked neighbours crowding your Crop Tree. In a first crown thinning, removing 1 to 3 direct rivals usually gives a strong release without opening a wind-prone hole.',
+      prompt: 'Read the neighbours competing with your Crop Tree.',
+      note: 'Look at the ranked neighbours crowding your timber Crop Tree. In a first crown thinning, removing 1 to 2 direct crown rivals usually gives a strong release without opening a wind-prone hole.',
       how: 'Keep your Crop Tree selected and read its ranked competitors in the panel. Check where each numbered neighbour stands on the map.',
       why: 'Crown thinning removes main-canopy rivals rather than small suppressed stems, freeing light directly around your best crowns.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'competitionShownForCropTree' })]) }),
       spotlight: 'focal-crop',
       showMe: Object.freeze({ pane: 'tree', focusId: 'competition-content' }),
       explainId: 'hegyi-ci',
+      // Scaffolded action-button highlight for this step only (forward-compatible metadata; not yet read by the runner).
+      buttonHighlight: true,
     }),
     Object.freeze({
       id: 'mark',
       kind: 'action',
-      prompt: 'Add 1–3 competitors to the Work Plan.',
-      note: 'Choose which direct competitors around this first Crop Tree should go. Look first at the larger, closer main-canopy trees pressing into its upper crown, not the small suppressed understorey stems beneath it, which take little of its light. Nothing is cut yet—you are only drafting a Work Plan.',
-      how: 'Read the crowding share (the CI share % beside each neighbour) as a helpful clue: it combines how big a neighbour is and how close it stands, but it is not an order to cut #1. Tick your chosen competitors in the list (or use the numbered map buttons) and click Add to Work Plan.',
-      why: 'Removing direct rivals lets your Crop Tree expand its crown. Balance that against wind shelter: avoid opening every side of it at once. Keep valuable neighbours too, such as strong straight stems, rare species and habitat trees. There is no single right tree.',
+      prompt: 'Propose your first release: add 1–2 competitors to the Work Plan.',
+      note: 'Choose which direct crown competitors around this first Crop Tree should go. Look first at the larger, closer main-canopy trees pressing into its upper crown, not the small suppressed understorey stems beneath it, which take little of its light. Nothing is cut yet—you are only drafting a Work Plan.',
+      how: 'Read the crowding share (the CI share % beside each neighbour) as a helpful clue: it combines how big a neighbour is and how close it stands, but it is not an order to cut #1. Tick 1–2 chosen competitors in the list (or use the numbered map buttons) and click Add selected to Fell plan (the button shows how many you have ticked).',
+      why: 'Removing direct rivals lets your Crop Tree expand its crown. Balance that against wind shelter: avoid opening every side of it at once. Keep valuable neighbours too, such as strong straight stems, rare species and your Habitat Tree. There is no single right tree.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'pendingFellPresent' })]) }),
-      spotlight: 'workplan',
       showMe: Object.freeze({ pane: 'tree', focusId: 'add-form' }),
       explainId: 'work-plan-gate',
     }),
     Object.freeze({
       id: 'wave1',
       kind: 'action',
-      prompt: 'Mark & release 4–6 Crop Trees across both racks.',
-      note: 'One tree is just a start. Use the border ruler and 10 m spacing ring to pick your first wave of 4 to 6 well-spaced Crop Trees across Rack 1 and Rack 2, adding 1–2 main competitors around each to your Work Plan.',
-      how: 'Repeat across both racks: mark a Crop Tree roughly 10–12 m from existing ones, check its top competitors, and add chosen removals to the Work Plan.',
-      why: 'Releasing a first wave across both racks opens the canopy evenly and creates enough timber volume to justify a contractor visit, without over-thinning on the first pass.',
+      prompt: 'Expand Thinning 1 across both racks: mark 4–6 Crop Trees.',
+      note: 'One tree is just a start. Use the border ruler and 10 m spacing ring to pick 4 to 6 well-spaced Crop Trees across Rack 1 and Rack 2, and select 1–2 direct crown competitors around each for your Work Plan.',
+      how: 'Repeat across both racks: mark a Crop Tree roughly 10–12 m from existing ones, check its top competitors, and add 1–2 chosen removals to the Work Plan.',
+      why: 'Releasing Crop Trees across both racks opens the canopy evenly and creates enough timber volume to justify a contractor visit, without over-thinning on the first pass.',
       // Flow fix (MULTI-2D-TUTORIAL-INTRO-FLOW-FIX-20261201): marks AND releases, in any order, one or several plans.
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'cropTreesMarkedAndReleased', params: WAVE1_TARGETS })]) }),
       progress: Object.freeze({ kind: 'cropRelease', params: WAVE1_TARGETS }),
@@ -98,10 +113,20 @@ export const LESSON = Object.freeze({
       ringWhileSelecting: true,
     }),
     Object.freeze({
+      id: 'reviewPlan',
+      kind: 'read',
+      prompt: 'Review your Work Plan, prune crop trees, and check the quote.',
+      note: 'Before anything is cut, check that the thinning is balanced. A good first thinning usually aims to reduce basal area by about 15–25%: enough to let light in around your Crop Trees without destabilising the stand.',
+      how: 'Open the Work Plan and read the listed trees and the contractor quote. The intended "Prune All Eligible Crop Trees" batch toggle—one click that queues every eligible timber Crop Tree and automatically skips Habitat Trees—is a pending follow-up and does not exist yet. Today, prune one tree at a time: select a Crop Tree and, if its Pruning box says it is eligible, click Add to Prune plan. Leave your Habitat Tree unpruned.',
+      why: 'Pruning removes the lower branches of a Crop Tree so the wood it grows from now on is knot-free, producing higher-value sawlogs. Checking the plan as a whole lets you judge the weight of the cut before you commit to it.',
+      spotlight: 'workplan',
+      showMe: Object.freeze({ pane: 'plan' }),
+    }),
+    Object.freeze({
       id: 'execute1',
       kind: 'action',
-      prompt: 'Review the Work Plan quote, approve, and execute.',
-      note: 'Open your Work Plan to check the listed trees, contractor quote, and timber value. When it looks right, approve and carry out Thinning 1.',
+      prompt: 'Approve and execute the felling in your Work Plan.',
+      note: 'In the Work Plan, check the listed trees, contractor quote, and timber value one last time. When it looks right, approve the plan and execute it to carry out Thinning 1.',
       how: 'Open Work Plan, review the quote, click Approve, then click Execute and confirm. Watch Average DBH and Basal Area update in the top bar.',
       why: 'Keeping planning, approval, and execution separate lets you check both the weight of the cut and the real harvesting cost before any tree comes down.',
       // Flow fix: releases already approved and executed during wave1 count (baseline and quote latch carried from wave1),
@@ -117,65 +142,29 @@ export const LESSON = Object.freeze({
     Object.freeze({
       id: 'advance1',
       kind: 'action',
-      prompt: 'Advance 4–5 years to let the woodland respond.',
-      note: 'Trees respond over growing seasons, not days. Step forward to your first review so your newly released Crop Trees can put on diameter and crown width.',
-      how: 'Use Skip to review (or Advance one year) in the time controls to move forward 4–5 years.',
-      why: 'Returning every 4–5 years lets crowns grow into the new space and shows how stand density recovers before the next thinning.',
+      prompt: 'Advance 5 years to let the woodland respond.',
+      note: 'Trees respond over growing seasons, not days. Woodlands like this are reviewed on a 5-year cycle, so step forward to your first review and give your newly released Crop Trees time to put on diameter and crown width. A single "Advance 5 Years (Review Cycle)" button is planned as a follow-up.',
+      how: 'Click Advance Year in the top-right time controls, once for each year, until you reach the review year. Skip to review is also available inside the Woodland details (⋯) dialog after you choose Show all controls.',
+      why: 'Returning on a regular review cycle lets crowns grow into the new space and shows how stand density recovers before the next thinning.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'yearReachedReviewTarget' })]) }),
       showMe: Object.freeze({ focusId: 'advance' }),
     }),
     Object.freeze({
       id: 'compare1',
       kind: 'read',
-      prompt: 'Judge whether Thinning 1 gave your Crop Trees enough room.',
-      note: 'Look for a Crop Tree whose trunk and crown have grown since you released it, and see how Average DBH (cm) and Basal Area (m²/ha) in the top bar have shifted since Thinning 1.',
-      how: 'Click one of your original Crop Trees on the map, then read the Then vs. Now table, which sets its earlier trunk diameter, height and crown radius beside today\'s.',
+      prompt: 'Inspect your Crop Tree\'s growth curve and top-bar deltas.',
+      note: 'Look at how Average DBH (cm) and Basal Area (m²/ha) in the top bar have shifted since Thinning 1. A change display such as "Avg DBH: 24.3 cm (+1.8 cm since Thinning 1)" is planned; for now the top bar shows the current values only, so compare them with the baseline you read at the start.',
+      how: 'Click your original Crop Tree on the map, then read the Then vs. Now panel in Learn, which sets its earlier trunk diameter, height and crown radius beside today\'s. A growth line for the selected tree in the side inspector is a pending follow-up.',
       why: 'Watching both individual Crop Trees and stand-wide Average DBH tells you whether your first thinning gave enough room—or if crowns are already closing back in.',
       showMe: Object.freeze({ pane: 'learn', focusId: 'learn-then-now' }),
     }),
     Object.freeze({
-      id: 'wave2',
-      kind: 'action',
-      prompt: 'Build up to 8–12 Crop Trees and run Thinning 2.',
-      note: 'Bring more of the plot under active management. Using the 10 m spacing guide, mark another 4 to 6 Crop Trees in untouched pockets (8–12 total), add 1–2 competitors around them, and check whether any Wave-1 Crop Trees need a second release.',
-      how: 'Mark new Crop Trees across both racks, add chosen competitors to Work Plan, review the quote, Approve, and Execute Thinning 2.',
-      why: 'Staggering Crop Tree selection across thinnings keeps the stand stable against wind while steadily lifting Average DBH across the plot.',
-      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'cropTreeCountAtLeast', params: Object.freeze({ min: 8 }) }),
-        Object.freeze({ id: 'fellExecutedSinceBaseline' })]) }),
-      spotlight: 'focal-crop',
-      showMe: Object.freeze({ pane: 'plan' }),
-      ringWhileSelecting: true,
-    }),
-    Object.freeze({
-      id: 'advance2',
-      kind: 'action',
-      prompt: 'Advance another 4–5 years to Review 2.',
-      note: 'Give the second thinning 4–5 growing seasons to take effect. Observe how the plot is breaking up from a uniform wall of trees into distinct crowns.',
-      how: 'Use Skip to review (or Advance one year) to move forward another 4–5 years.',
-      why: 'By the second review cycle, released Crop Trees pull noticeably ahead in trunk size and brighter patches begin appearing on the forest floor.',
-      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'yearReachedReviewTarget' })]) }),
-      showMe: Object.freeze({ focusId: 'advance' }),
-    }),
-    Object.freeze({
-      id: 'wave3',
-      kind: 'action',
-      prompt: 'Complete 12–16 Crop Trees and run Thinning 3.',
-      note: 'You are ready for Thinning 3. Fill in the remaining well-spaced gaps—aiming for roughly 12 to 16 Crop Trees across this 0.16 ha plot (6–8 per rack)—and give any crowded Crop Trees a lighter follow-up release (0–2 neighbours).',
-      how: 'Inspect both racks, mark your final Crop Trees using the 10 m spacing guide, add only genuine competitors to Work Plan, review the quote, Approve, and Execute Thinning 3.',
-      why: 'As Crop Trees grow larger and more dominant, they typically need fewer neighbours removed each cycle. Leaving uncrowded groups untouched is just as important as cutting.',
-      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'cropTreeCountAtLeast', params: Object.freeze({ min: 12 }) }),
-        Object.freeze({ id: 'fellExecutedSinceBaseline' })]) }),
-      showMe: Object.freeze({ pane: 'plan' }),
-      ringWhileSelecting: true,
-    }),
-    Object.freeze({
-      id: 'finalReview',
-      kind: 'action',
-      prompt: 'Advance to Review 3 and inspect your History.',
-      note: 'Advance one more review cycle, then inspect History alongside Average DBH (cm) and Basal Area (m²/ha). You have guided an entire 0.16-hectare plantation through three full thinnings.',
-      how: 'Advance 4–5 years, open History to compare Year 0 with today, and inspect your Crop Trees across both racks.',
-      why: 'Across three thinnings, you should see thicker average trunks, healthier crowns on your Crop Trees, and an uneven canopy ready for the next generation.',
-      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'yearReachedReviewTarget' })]) }),
+      id: 'historyFinale',
+      kind: 'read',
+      prompt: 'Open History and read the long view.',
+      note: 'History records every year of your woodland. Use it to see the whole story so far: how trunk diameter has grown, how basal area dropped at Thinning 1 and is recovering, and how much timber the thinning produced.',
+      how: 'Click History on the map toolbar to open Woodland History. In Overview charts, read the Quadratic mean DBH line, the Basal area line (a step down at the thinning, then regrowth) and Timber from felling (cumulative volume sold or left as deadwood). Pick a recorded year in the list to compare it with today.',
+      why: 'One review is only the first chapter. Reading DBH, basal area and timber over many years shows whether your thinnings are building a stable, steadily growing stand rather than a short-term harvest.',
       showMe: Object.freeze({ focusId: 'history-open' }),
     }),
   ]),
