@@ -14,9 +14,51 @@ const MIN_POLAR_RAD = 0.08;
 const MAX_POLAR_RAD = Math.PI * 0.44; // ~79 deg off vertical; never clips underground
 const MIN_ZOOM = 0.45;
 const MAX_ZOOM = 8.0;
-const DRAG_THRESHOLD_PX = 5;
+const DRAG_THRESHOLD_PX = 5; // left button: a press that ends further than this from where it started is an orbit, not a pick
 // Quick marks on the selected tree: right button (2) toggles Crop Tree, middle button (1) toggles Pending Fell.
 const QUICK_MARK_ACTIONS = Object.freeze({ 1: 'fell', 2: 'crop' });
+// Right / middle presses get a wider click allowance than the left button. A physical right or middle press (the middle
+// button is the wheel, which needs a firm push) usually drifts a few pixels; at 5 px real clicks were read as pan / dolly
+// drags and silently did nothing. Travel is the furthest excursion from the press point, so a 12 px+ drag is never a click.
+export const QUICK_MARK_TRAVEL_PX = 10;
+
+// Canvas press bookkeeping, kept free of DOM and Three.js so Node tests can replay real browser event sequences.
+// down() starts a press for the left / middle / right button (others are ignored), move() records the furthest travel,
+// up() ends it and says what it was, cancel() forgets it. Only the press's own button can finish it as a click or drag;
+// the last button of a chord coming up (event.buttons === 0) still ends the press, with kind 'released' and no action,
+// so a reversed-release chord cannot leave a stale press behind (which kept the cursor on grab).
+export function createPressTracker() {
+  let press = null;
+  return {
+    get active() { return press; },
+    down(event, pick = null) {
+      if (event.button !== 0 && !QUICK_MARK_ACTIONS[event.button]) return null;
+      press = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, button: event.button, maxTravelPx: 0, pick };
+      return press;
+    },
+    move(event) {
+      if (press && event.pointerId === press.pointerId) {
+        press.maxTravelPx = Math.max(press.maxTravelPx, Math.hypot(event.clientX - press.x, event.clientY - press.y));
+      }
+    },
+    up(event) {
+      if (!press) return { kind: 'none' };
+      if (event.button !== press.button) {
+        if (event.buttons !== 0) return { kind: 'none' };
+        press = null;
+        return { kind: 'released' };
+      }
+      const p = press;
+      press = null;
+      const endPx = Math.hypot(event.clientX - p.x, event.clientY - p.y);
+      // Left keeps its original rule (end offset vs 5 px); right / middle use the furthest excursion vs 10 px.
+      const travelPx = p.button === 0 ? endPx : Math.max(p.maxTravelPx, endPx);
+      const limit = p.button === 0 ? DRAG_THRESHOLD_PX : QUICK_MARK_TRAVEL_PX;
+      return { kind: travelPx > limit ? 'drag' : 'click', button: p.button, travelPx, pick: p.pick };
+    },
+    cancel() { press = null; },
+  };
+}
 
 // Soft late-morning sun from the west-south-west so crowns show form and shadows fall east-north-east.
 // (Scene axes: +X East, -Z North, +Y Up.) Presentation only.
@@ -60,7 +102,7 @@ export function createView25dRenderer() {
   let baseHalfHeight = 28;
   let hasInitialCameraFit = false;
   let pendingFocusAreaId = null;
-  let pointerDown = null;
+  const presses = createPressTracker(); // the button currently held on the canvas, if any
 
   let lastRenderMs = 0;
   let renderCount = 0;
@@ -92,8 +134,9 @@ export function createView25dRenderer() {
   let onContextMenu = null;
   let onMouseDownAux = null;
   let onAuxClick = null;
+  let onWheelDuringPress = null;
   // Read-only evidence of the last right / middle click (why it was or was not sent as a quick mark).
-  let quickMarkInfo = { lastButton: null, lastOutcome: 'none', lastTravelPx: null, dispatched: 0, lastRequest: null };
+  let quickMarkInfo = { lastButton: null, lastOutcome: 'none', lastTravelPx: null, pickedAt: null, dispatched: 0, lastRequest: null };
   // MG-06: display-only crown opacity (opaque by default; reset on every mount).
   let crownOpacityReduced = false;
   let onCrownToggle = null;
@@ -508,7 +551,7 @@ export function createView25dRenderer() {
   }
 
   function treeCursorAllowed() {
-    return mounted && Boolean(lastPointer) && !pointerDown && Boolean(lastFrame) && lastFrame.mapMode === 'tree';
+    return mounted && Boolean(lastPointer) && !presses.active && Boolean(lastFrame) && lastFrame.mapMode === 'tree';
   }
 
   function runCursor() {
@@ -529,7 +572,7 @@ export function createView25dRenderer() {
     // Hover names a tree only where a click would pick one: hitTestClientPoint ignores trees outside Select Tree mode.
     if (!lastFrame || lastFrame.mapMode !== 'tree') { hideHover('mode'); setTreeCursor(false); return; }
     const pick = treePickAt(p.x, p.y);
-    setTreeCursor(Boolean(pick) && !pointerDown);
+    setTreeCursor(Boolean(pick) && !presses.active);
     if (!pick) { hideHover('ground'); return; }
     if (hoverInfo.visible && hoverInfo.areaId === pick.areaId && hoverInfo.treeId === pick.treeId) return; // stays put per tree
     showHoverFor(pick);
@@ -546,27 +589,39 @@ export function createView25dRenderer() {
   }
 
   // ---- Quick marks: stationary right / middle click on the already-selected tree ---------------------------------------
-  // Strict gate: Select Tree mode, a tree already selected in the frame, travel <= DRAG_THRESHOLD_PX (so right-drag pan
+  // Strict gate: Select Tree mode, a tree already selected in the frame, travel <= QUICK_MARK_TRAVEL_PX (so right-drag pan
   // and middle-drag dolly never mark), and the click must pick that exact selected tree. Anything else does nothing. The
   // page's onQuickMark runs the side panel's own command, so eligibility, refusals and plan state stay with the engine.
-  function tryQuickMark(button, clientX, clientY, travelPx) {
+  // pressPick is the tree under the pointer when the button went down. OrbitControls pans (right) or dollies (middle) on
+  // every pixel of drift while the button is held, so by release the crown may have slid off the release point; the press
+  // pick is what the player actually clicked. The release point is still tried when the press was not on the selected tree.
+  function tryQuickMark(button, clientX, clientY, travelPx, pressPick) {
     const action = QUICK_MARK_ACTIONS[button] || null;
-    const outcome = (why, request) => {
-      quickMarkInfo = { lastButton: button, lastOutcome: why, lastTravelPx: Number(travelPx.toFixed(2)),
+    const outcome = (why, request, pickedAt = null) => {
+      quickMarkInfo = { lastButton: button, lastOutcome: why, lastTravelPx: Number(travelPx.toFixed(2)), pickedAt,
         dispatched: quickMarkInfo.dispatched + (request ? 1 : 0), lastRequest: request || null };
       return why;
     };
     if (!action) return outcome('button');
-    if (travelPx > DRAG_THRESHOLD_PX) return outcome('drag');
+    if (travelPx > QUICK_MARK_TRAVEL_PX) return outcome('drag');
     if (!lastFrame || lastFrame.mapMode !== 'tree') return outcome('mode');
     const sel = lastFrame.selection;
     if (!sel || sel.kind !== 'tree' || !sel.id) return outcome('no-selection');
-    const hit = hitTestClientPoint(clientX, clientY);
-    if (!hit || hit.hitKind !== 'tree' || !hit.treeId) return outcome('no-tree');
-    if (hit.treeId !== sel.id || hit.areaId !== sel.areaId) return outcome('not-selected-tree');
+    const isSelected = (t) => Boolean(t) && t.treeId === sel.id && t.areaId === sel.areaId;
+    let hit = null;
+    let pickedAt = null;
+    if (isSelected(pressPick)) {
+      hit = pressPick;
+      pickedAt = 'press';
+    } else {
+      const h = hitTestClientPoint(clientX, clientY);
+      if (h && h.hitKind === 'tree' && h.treeId) { hit = h; pickedAt = 'release'; }
+    }
+    if (!hit) return outcome(pressPick ? 'not-selected-tree' : 'no-tree');
+    if (!isSelected(hit)) return outcome('not-selected-tree');
     if (!deps || typeof deps.onQuickMark !== 'function') return outcome('no-handler');
     const request = Object.freeze({ action, areaId: hit.areaId, treeId: hit.treeId });
-    outcome('dispatched', request);
+    outcome('dispatched', request, pickedAt);
     deps.onQuickMark(request);
     return 'dispatched';
   }
@@ -743,7 +798,7 @@ export function createView25dRenderer() {
     onControlsChange = () => {
       clampControlsTarget();
       hideHover('camera'); // the pill is anchored to a crown that just moved on screen
-      if (pointerDown) setTreeCursor(false); // orbit / pan / dolly drag in progress: the stylesheet's grabbing cursor
+      if (presses.active) setTreeCursor(false); // orbit / pan / dolly drag in progress: the stylesheet's grabbing cursor
       else refreshCursorSoon(); // wheel zoom or a programmatic move under a still pointer
       if (!skipChangeDraw) drawNow();
     };
@@ -752,15 +807,13 @@ export function createView25dRenderer() {
     onPointerDown = (event) => {
       hideHover('pointerdown');
       setTreeCursor(false); // let the stylesheet show grabbing while a button is held
-      if (event.button !== 0 && !QUICK_MARK_ACTIONS[event.button]) return;
-      // maxTravelPx: furthest the pointer strays from the press point, so a drag that returns to its start is still a drag.
-      pointerDown = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, button: event.button, maxTravelPx: 0 };
+      // Right / middle: remember the tree under the pointer now, before OrbitControls starts panning / dollying the camera.
+      const pick = QUICK_MARK_ACTIONS[event.button] ? treePickAt(event.clientX, event.clientY) : null;
+      presses.down(event, pick);
     };
     onPointerMove = (event) => {
       lastPointer = { x: event.clientX, y: event.clientY };
-      if (pointerDown && event.pointerId === pointerDown.pointerId) {
-        pointerDown.maxTravelPx = Math.max(pointerDown.maxTravelPx, Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y));
-      }
+      presses.move(event);
       // Any held button means a drag (orbit / pan) or a click in progress: no hover pill while it lasts.
       if (event.buttons !== 0) { hideHover('drag'); setTreeCursor(false); return; }
       hoverPending = { x: event.clientX, y: event.clientY };
@@ -778,9 +831,14 @@ export function createView25dRenderer() {
     onContextMenu = (event) => { event.preventDefault(); };
     onMouseDownAux = (event) => { if (event.button === 1) event.preventDefault(); };
     onAuxClick = (event) => { if (event.button === 1) event.preventDefault(); };
+    // The middle button is the wheel: pressing it often rolls a notch. OrbitControls already ignores the wheel while a
+    // button is held but returns before preventDefault, so the notch would scroll the page instead. Swallow it during a
+    // middle press only; it never zooms, never counts as travel and never cancels the click.
+    onWheelDuringPress = (event) => { if (presses.active && presses.active.button === 1) event.preventDefault(); };
     canvasEl.addEventListener('contextmenu', onContextMenu);
     canvasEl.addEventListener('mousedown', onMouseDownAux);
     canvasEl.addEventListener('auxclick', onAuxClick);
+    canvasEl.addEventListener('wheel', onWheelDuringPress, { passive: false });
     canvasEl.addEventListener('pointermove', onPointerMove);
     canvasEl.addEventListener('pointerleave', onPointerLeave);
 
@@ -795,18 +853,16 @@ export function createView25dRenderer() {
       crownBtn.addEventListener('click', onCrownToggle);
     }
     onPointerUp = (event) => {
-      if (!pointerDown || event.button !== pointerDown.button) return;
-      const down = pointerDown;
-      const dx = event.clientX - down.x;
-      const dy = event.clientY - down.y;
-      pointerDown = null;
+      const press = presses.up(event);
+      if (press.kind === 'none') return;
       lastPointer = { x: event.clientX, y: event.clientY };
-      refreshCursorSoon();
-      if (down.button !== 0) {
-        tryQuickMark(down.button, event.clientX, event.clientY, Math.max(down.maxTravelPx, Math.hypot(dx, dy)));
+      refreshCursorSoon(); // also after a 'released' chord, so the cursor does not stay on grab
+      if (press.kind === 'released') return;
+      if (press.button !== 0) {
+        tryQuickMark(press.button, event.clientX, event.clientY, press.travelPx, press.pick);
         return;
       }
-      if (Math.hypot(dx, dy) > DRAG_THRESHOLD_PX) return;
+      if (press.kind === 'drag') return;
       const hit = hitTestClientPoint(event.clientX, event.clientY);
       if (!hit) return;
       const mapMode = lastFrame ? lastFrame.mapMode : 'tree';
@@ -831,7 +887,7 @@ export function createView25dRenderer() {
         }));
       }
     };
-    onPointerCancel = () => { pointerDown = null; setTreeCursor(false); };
+    onPointerCancel = () => { presses.cancel(); setTreeCursor(false); };
     onContextLost = (event) => {
       event.preventDefault();
       webglErrors += 1;
@@ -939,6 +995,7 @@ export function createView25dRenderer() {
       if (onContextMenu) canvasEl.removeEventListener('contextmenu', onContextMenu);
       if (onMouseDownAux) canvasEl.removeEventListener('mousedown', onMouseDownAux);
       if (onAuxClick) canvasEl.removeEventListener('auxclick', onAuxClick);
+      if (onWheelDuringPress) canvasEl.removeEventListener('wheel', onWheelDuringPress);
       canvasEl.style.cursor = '';
     }
     if (hoverRaf) cancelAnimationFrame(hoverRaf);
@@ -950,7 +1007,8 @@ export function createView25dRenderer() {
     onContextMenu = null;
     onMouseDownAux = null;
     onAuxClick = null;
-    quickMarkInfo = { lastButton: null, lastOutcome: 'none', lastTravelPx: null, dispatched: 0, lastRequest: null };
+    onWheelDuringPress = null;
+    quickMarkInfo = { lastButton: null, lastOutcome: 'none', lastTravelPx: null, pickedAt: null, dispatched: 0, lastRequest: null };
     hoverPending = null;
     hideHover('destroyed');
     hoverEl = null; // removed with the host's children below
@@ -993,7 +1051,7 @@ export function createView25dRenderer() {
     deps = null;
     lastFrame = null;
     lastSceneKey = null;
-    pointerDown = null;
+    presses.cancel();
     onPointerDown = null;
     onPointerUp = null;
     onPointerCancel = null;
@@ -1039,7 +1097,7 @@ export function createView25dRenderer() {
       overlay: lastOverlay ? { ...lastOverlay, placeMs: Number(lastOverlayMs.toFixed(3)) } : null,
       hover: { ...hoverInfo, domNodes: containerEl ? containerEl.querySelectorAll('.view25d-hover').length : 0 },
       // Selection polish: the canvas cursor actually applied (computed style) and the last right / middle click outcome.
-      cursor: canvasEl ? { onTree: cursorOnTree, inline: canvasEl.style.cursor, computed: getComputedStyle(canvasEl).cursor } : null,
+      cursor: canvasEl ? { onTree: cursorOnTree, inline: canvasEl.style.cursor, computed: getComputedStyle(canvasEl).cursor, heldButton: presses.active ? presses.active.button : null } : null,
       quickMark: { ...quickMarkInfo, lastRequest: quickMarkInfo.lastRequest ? { ...quickMarkInfo.lastRequest } : null },
       crownOpacity: primitives ? {
         reduced: crownOpacityReduced,

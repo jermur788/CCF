@@ -1357,10 +1357,15 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
   function handleQuickMark(request) {
     if (!request || !state.woodlandChosen || state.inspection || !state.view || state.mapMode !== 'tree' || state.selectedJuvenile) return;
     if (state.batch || state.queueRunning) { waitForBatch(); return; }
-    if (state.busy) return;
     const areaId = state.areaId;
     const treeId = selectedId();
-    if (!treeId || request.treeId !== treeId || request.areaId !== areaId || !livingIn(areaId, treeId)) return;
+    if (!treeId || request.treeId !== treeId || request.areaId !== areaId) return;
+    // A real click on the selected tree is never dropped without a word: a click while the previous command is still
+    // being sent, or on a selected tree that is no longer living, says so (non-blocking info) instead of doing nothing.
+    const notSent = (why) => showAlert([el('p', { class: 'alert-title' }, 'Not sent: ' + (request.action === 'crop' ? 'Crop Tree ' : 'Fell ') + treeLabel(treeId)),
+      el('p', null, why)], null, { tier: 'info', id: 'quick-mark-not-sent' });
+    if (state.busy) { notSent('The previous change is still being sent. Click again in a moment.'); return; }
+    if (!livingIn(areaId, treeId)) { notSent('Only living trees can be marked.'); return; }
     if (request.action === 'crop') { onCrop(); return; }
     if (request.action !== 'fell') return;
     const item = itemOf(areaId, treeId);

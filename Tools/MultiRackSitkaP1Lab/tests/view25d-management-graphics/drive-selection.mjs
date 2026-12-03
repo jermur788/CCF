@@ -8,6 +8,10 @@
 //                 mutual exclusion surfaces the existing feedback;
 //   SP-15..SP-17  focal vs competitor crown shading read back from the GL buffer (luminance = the greyscale value) and the
 //                 two required 1920x1080 opaque captures (colour + CSS greyscale), written outside the repository.
+//   SP-20..SP-24  physical-mouse quick marks (CCF-2D-25D-QUICKMARK-20261202): right / middle clicks that drift 6-9 px while
+//                 held still toggle; a wheel notch during a middle press is swallowed; 20 px+ drags never toggle; Linux
+//                 contextmenu-on-mousedown / auxclick ordering gives exactly one toggle per click; a reversed-release chord
+//                 restores the pointer cursor. (CDP input; the same gestures under real X11 input: real-input-xdotool.mjs.)
 // Usage: node drive-selection.mjs --url <flat /multi URL> --viewport WxH [--shot-out <dir outside repo>] [--chrome <path>]
 //        [--out <dir for the telemetry JSON>]
 'use strict';
@@ -420,6 +424,117 @@ async function run(cdp, audit) {
   await sleep(300);
   check(z0.mode === 'cell' && qz.lastOutcome === 'mode' && z1.crop === z0.crop && z1.status === z0.status && z1.planRev === z0.planRev, 'SP-14b',
     `Inspect Cell mode: right / middle clicks on the tree are ignored by the quick-mark gate ("${qz.lastOutcome}"), nothing changes`, { z0, z1, qz });
+
+  // ---- SP-20..24 physical-mouse quick marks (CCF-2D-25D-QUICKMARK-20261202) ---------------------------------------------
+  // Real hands drift a few pixels while a right / middle button is held; at the old 5 px allowance those clicks were read as
+  // pan / dolly drags and did nothing. Framed at the tree's base (ground level, as in play) so a drift pan cannot snap a
+  // canopy-height test target to the ground and jump the scene. Real X11 input is covered by real-input-xdotool.mjs.
+  await dismissAlert(cdp);
+  const pm = async () => {
+    await evaluate(cdp, `(async () => { const st = ${STORE}; const a = st.state.view.areas.find((x) => x.areaId === ${JSON.stringify(T.areaId)});
+      const t = a.trees.find((x) => x.treeId === ${JSON.stringify(T.treeId)});
+      return ${DIAG}.frameWorldPoint(t.xm, t.elevationM || 0, t.zm, { zoom: 2.0, polarDeg: 40, azimuthDeg: 22 }); })()`);
+    await sleep(300);
+    const p = await pointFor(cdp, T.areaId, T.treeId, [0.62, 0.55, 0.7, 0.75, 0.5]);
+    if (!p) throw new Error('no ground-framed click point for ' + T.treeId);
+    return p;
+  };
+  // Press, drift through `path` (offsets from the press point) while held, optionally roll the wheel, release at the last offset.
+  async function pressWithDrift(x, y, button, path, wheelAt = -1) {
+    await hover(cdp, x, y);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, buttons: BUTTON_MASK[button], clickCount: 1, pointerType: 'mouse' });
+    for (let i = 0; i < path.length; i++) {
+      const [dx, dy] = path[i];
+      await sleep(16);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + dx, y: y + dy, button, buttons: BUTTON_MASK[button], pointerType: 'mouse' });
+      if (i === wheelAt) await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: x + dx, y: y + dy, deltaX: 0, deltaY: 100, buttons: BUTTON_MASK[button], pointerType: 'mouse' });
+    }
+    const [ex, ey] = path.length ? path[path.length - 1] : [0, 0];
+    await sleep(16);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + ex, y: y + ey, button, buttons: 0, clickCount: 1, pointerType: 'mouse' });
+    await sleep(300);
+    await idle(cdp);
+  }
+  await evaluate(cdp, `(() => { window.__spWheel = []; ${CANVAS}.addEventListener('wheel', (e) => { setTimeout(() => window.__spWheel.push({ prevented: e.defaultPrevented, buttons: e.buttons }), 0); }); return true; })()`);
+  if ((await treeFacts(cdp, T.areaId, T.treeId)).selected !== T.treeId) { await pm(); await selectByClick(cdp, T.areaId, T.treeId); }
+  const d0 = await treeFacts(cdp, T.areaId, T.treeId);
+  let pp = await pm();
+  await pressWithDrift(pp.x, pp.y, 'right', [[3, 1], [6, 3], [7, 4], [6, 4]]);
+  const dOn = await treeFacts(cdp, T.areaId, T.treeId);
+  const qdOn = await quickNow(cdp);
+  pp = await pm();
+  await pressWithDrift(pp.x, pp.y, 'right', [[-2, 3], [-5, 6], [-4, 6]]);
+  const dOff = await treeFacts(cdp, T.areaId, T.treeId);
+  const qdOff = await quickNow(cdp);
+  check(!d0.crop && dOn.crop && !dOff.crop && [qdOn, qdOff].every((q) => q.lastButton === 2 && q.lastOutcome === 'dispatched' && q.lastTravelPx > 5 && q.lastTravelPx <= 10) &&
+    dOn.status === 'Living' && dOff.pendingCount === d0.pendingCount && !dOff.approved, 'SP-20',
+    `right-clicks that drift ${qdOn.lastTravelPx} px and ${qdOff.lastTravelPx} px while held still toggle Crop Tree on and off on the selected tree (picked at ${qdOn.pickedAt} / ${qdOff.pickedAt})`, { d0, dOn, dOff, qdOn, qdOff });
+  pp = await pm();
+  await pressWithDrift(pp.x, pp.y, 'middle', [[2, 2], [5, 4], [6, 4]]);
+  const fOn = await treeFacts(cdp, T.areaId, T.treeId);
+  const qfOn = await quickNow(cdp);
+  pp = await pm();
+  const zoomW0 = (await cameraNow(cdp)).zoom;
+  await evaluate(cdp, '(() => { window.__spWheel.length = 0; return true; })()');
+  await pressWithDrift(pp.x, pp.y, 'middle', [[4, 3], [6, 5], [7, 5]], 0);
+  const fOff = await treeFacts(cdp, T.areaId, T.treeId);
+  const qfOff = await quickNow(cdp);
+  const zoomW1 = (await cameraNow(cdp)).zoom;
+  const wheels = await evaluate(cdp, '(() => window.__spWheel.slice())()');
+  check(fOn.status === 'PendingFell' && fOff.status === 'Living' && [qfOn, qfOff].every((q) => q.lastButton === 1 && q.lastOutcome === 'dispatched' && q.lastTravelPx > 5 && q.lastTravelPx <= 10) &&
+    !fOn.approved && fOn.year === d0.year && fOff.pendingCount === d0.pendingCount, 'SP-21',
+    `middle-clicks that drift ${qfOn.lastTravelPx} px and ${qfOff.lastTravelPx} px (the second with a wheel notch mid-press) add then remove Pending Fell; never approved`, { fOn, fOff, qfOn, qfOff });
+  check(wheels.length >= 1 && wheels.every((w) => w.prevented && w.buttons === 4) && Math.abs(zoomW1 - zoomW0) / zoomW0 < 0.01, 'SP-21w',
+    `a wheel notch during a middle press is swallowed on the canvas (${wheels.length} wheel event(s), prevented): no wheel zoom (${zoomW0} -> ${zoomW1})`, { wheels, zoomW0, zoomW1 });
+  // Genuine drags of 20 px or more still pan / dolly and never toggle.
+  pp = await pm();
+  const g0 = await treeFacts(cdp, T.areaId, T.treeId);
+  const camG0 = await cameraNow(cdp);
+  await pressWithDrift(pp.x, pp.y, 'right', Array.from({ length: 10 }, (_, i) => [2 * (i + 1), 1.3 * (i + 1)]));
+  const qG1 = await quickNow(cdp);
+  const camG1 = await cameraNow(cdp);
+  pp = await pm();
+  const camG2 = await cameraNow(cdp);
+  await pressWithDrift(pp.x, pp.y, 'middle', Array.from({ length: 10 }, (_, i) => [0.4 * (i + 1), 2.2 * (i + 1)]));
+  const qG2 = await quickNow(cdp);
+  const camG3 = await cameraNow(cdp);
+  const g1 = await treeFacts(cdp, T.areaId, T.treeId);
+  check(qG1.lastOutcome === 'drag' && qG1.lastTravelPx >= 20 && qG2.lastOutcome === 'drag' && qG2.lastTravelPx >= 20 && qG2.dispatched === qfOff.dispatched &&
+    JSON.stringify(camG1.target) !== JSON.stringify(camG0.target) && camG3.zoom !== camG2.zoom && g1.crop === g0.crop && g1.status === g0.status && g1.planRev === g0.planRev, 'SP-22',
+    `right-drag ${qG1.lastTravelPx} px pans and middle-drag ${qG2.lastTravelPx} px dollies (zoom ${camG2.zoom} -> ${camG3.zoom}); neither toggles (dispatch count unchanged)`, { qG1, qG2, camG0, camG1, camG2, camG3 });
+  // Linux ordering: contextmenu fires on mousedown (before the release) and auxclick after the release. Exactly one toggle each.
+  pp = await pm();
+  await evaluate(cdp, '(() => { window.__spEvents.length = 0; return true; })()');
+  const l0 = await quickNow(cdp);
+  await clickButton(cdp, pp.x, pp.y, 'right');
+  await idle(cdp);
+  const lOn = await treeFacts(cdp, T.areaId, T.treeId);
+  const evR = await evaluate(cdp, '(() => window.__spEvents.slice())()');
+  pp = await pm();
+  await clickButton(cdp, pp.x, pp.y, 'right');
+  await idle(cdp);
+  const lOff = await treeFacts(cdp, T.areaId, T.treeId);
+  const l1 = await quickNow(cdp);
+  const ctxR = evR.filter((e) => e.type === 'contextmenu'), auxR = evR.filter((e) => e.type === 'auxclick' && e.button === 2);
+  const ctxBeforeAux = evR.findIndex((e) => e.type === 'contextmenu') < evR.findIndex((e) => e.type === 'auxclick');
+  check(lOn.crop && !lOff.crop && l1.dispatched === l0.dispatched + 2 && ctxR.length === 1 && ctxR[0].prevented && auxR.length === 1 && ctxBeforeAux, 'SP-23',
+    `contextmenu (prevented) before the release and auxclick after it neither cancel nor repeat the toggle: 2 right-clicks = exactly 2 dispatches (${l0.dispatched} -> ${l1.dispatched}), Crop on then off`, { evR, l0, l1 });
+  // Reversed-release chord: left down, right down, left up, right up. The press must end and the pointer cursor come back.
+  pp = await pm();
+  const h0 = await treeFacts(cdp, T.areaId, T.treeId);
+  const hq0 = await quickNow(cdp);
+  await hoverSettled(cdp, pp.x, pp.y);
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pp.x, y: pp.y, button: 'left', buttons: 1, clickCount: 1, pointerType: 'mouse' });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pp.x, y: pp.y, button: 'right', buttons: 3, clickCount: 1, pointerType: 'mouse' });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pp.x, y: pp.y, button: 'left', buttons: 2, clickCount: 1, pointerType: 'mouse' });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pp.x, y: pp.y, button: 'right', buttons: 0, clickCount: 1, pointerType: 'mouse' });
+  let hc = null;
+  for (let i = 0; i < 40; i++) { await sleep(50); hc = await cursorNow(cdp); if (hc && hc.computed === 'pointer') break; }
+  await idle(cdp);
+  const h1 = await treeFacts(cdp, T.areaId, T.treeId);
+  const hq1 = await quickNow(cdp);
+  check(hc && hc.onTree && hc.computed === 'pointer' && hc.heldButton === null && h1.crop === h0.crop && h1.status === h0.status && hq1.dispatched === hq0.dispatched, 'SP-24',
+    `reversed-release chord on the selected tree: the press ends (held button ${hc && hc.heldButton}) and the cursor over the tree returns to "${hc && hc.computed}" instead of staying on grab; nothing toggled`, { hc, h0, h1 });
 
   // ---- SP-15..17 focal vs competitor shading (pre-Crop) and the two required captures ------------------------------------
   await clearSelection(cdp);

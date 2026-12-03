@@ -419,9 +419,10 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
 }
 {
   // Static guards for the adapter's pointer handling (the live behaviour is checked in Chromium by drive-selection.mjs).
-  ok(/QUICK_MARK_ACTIONS = Object\.freeze\(\{ 1: 'fell', 2: 'crop' \}\)/.test(adapterSrc) && /travelPx > DRAG_THRESHOLD_PX\) return outcome\('drag'\)/.test(adapterSrc) &&
-    /hit\.treeId !== sel\.id \|\| hit\.areaId !== sel\.areaId\) return outcome\('not-selected-tree'\)/.test(adapterSrc),
-    'SP-U12 adapter: right = crop, middle = fell, gated on travel <= 5 px and a hit on the exact selected tree');
+  // CCF-2D-25D-QUICKMARK-20261202: the right / middle travel gate is now QUICK_MARK_TRAVEL_PX (10 px); left keeps 5 px.
+  ok(/QUICK_MARK_ACTIONS = Object\.freeze\(\{ 1: 'fell', 2: 'crop' \}\)/.test(adapterSrc) && /travelPx > QUICK_MARK_TRAVEL_PX\) return outcome\('drag'\)/.test(adapterSrc) &&
+    /t\.treeId === sel\.id && t\.areaId === sel\.areaId/.test(adapterSrc) && /if \(!isSelected\(hit\)\) return outcome\('not-selected-tree'\)/.test(adapterSrc),
+    'SP-U12 adapter: right = crop, middle = fell, gated on travel <= 10 px and a pick of the exact selected tree');
   ok(/addEventListener\('contextmenu', onContextMenu\)/.test(adapterSrc) && /addEventListener\('auxclick', onAuxClick\)/.test(adapterSrc) &&
     /removeEventListener\('contextmenu', onContextMenu\)/.test(adapterSrc) && /canvasEl\.addEventListener\('mousedown', onMouseDownAux\)/.test(adapterSrc),
     'SP-U13 context menu / middle autoscroll suppressed on the canvas only, and the listeners are removed on destroy');
@@ -430,6 +431,99 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   ok(qm.length > 200 && /onCrop\(\)/.test(qm) && /onAddReference\(\)/.test(qm) && /removePending\(areaId, treeId\)/.test(qm) && !/call\(|api\/multi|onApprove|openExecuteDialog|onExecute/.test(qm) &&
     /state\.inspection/.test(qm) && /onQuickMark: handleQuickMark/.test(mainSrc),
     'SP-U14 main.js quick marks reuse onCrop / onAddReference / removePending only (no direct API call, never Approve or Execute) and are off in survey inspection');
+}
+
+{
+  // ---- Physical-mouse quick marks (CCF-2D-25D-QUICKMARK-20261202) ------------------------------------------------------
+  // The adapter's press bookkeeping (createPressTracker) is replayed with event sequences recorded from headed Chromium
+  // 148 and Firefox 159 driven by real X11 input (xdotool, see real-input-xdotool.mjs). Routing mirrors the adapter:
+  // pointerdown / pointermove / pointerup / pointercancel reach the tracker; contextmenu, mousedown, auxclick, click and
+  // wheel only ever call preventDefault there (QM-U08 guards that), so the replay skips them.
+  const { createPressTracker, QUICK_MARK_TRAVEL_PX } = await import(join(view25d, 'adapter.js'));
+  const E = (type, button, buttons, x, y, pointerId = 1) => ({ type, button, buttons, clientX: x, clientY: y, pointerId });
+  function replay(seq, tracker = createPressTracker(), pick = null) {
+    const decisions = [];
+    for (const e of seq) {
+      if (e.type === 'pointerdown') tracker.down(e, pick);
+      else if (e.type === 'pointermove') tracker.move(e);
+      else if (e.type === 'pointerup') { const r = tracker.up(e); if (r.kind !== 'none') decisions.push(r); }
+      else if (e.type === 'pointercancel') tracker.cancel();
+    }
+    return { decisions, idle: tracker.active === null, tracker };
+  }
+  const one = (r, kind, button) => r.decisions.length === 1 && r.decisions[0].kind === kind && r.decisions[0].button === button && r.idle;
+  // Chromium (pointerId 1): contextmenu fires straight after mousedown on Linux, auxclick after pointerup.
+  const chromeRight = [E('pointerdown', 2, 2, 800, 471), E('mousedown', 2, 2, 800, 471), E('contextmenu', 2, 2, 800, 471), E('gotpointercapture', 2, 0, 800, 471),
+    E('pointerup', 2, 0, 800, 471), E('mouseup', 2, 0, 800, 471), E('lostpointercapture', 2, 0, 800, 471), E('auxclick', 2, 0, 800, 471)];
+  const chromeMiddle = [E('pointerdown', 1, 4, 800, 471), E('mousedown', 1, 4, 800, 471), E('gotpointercapture', 1, 0, 800, 471), E('pointerup', 1, 0, 800, 471),
+    E('mouseup', 1, 0, 800, 471), E('lostpointercapture', 1, 0, 800, 471), E('auxclick', 1, 0, 800, 471)];
+  // Firefox (pointerId 0): same order except mouseup after lostpointercapture.
+  const ffRight = [E('pointerdown', 2, 2, 800, 497, 0), E('mousedown', 2, 2, 800, 497, 0), E('contextmenu', 2, 2, 800, 497, 0), E('pointerup', 2, 0, 800, 497, 0),
+    E('lostpointercapture', 2, 0, 800, 497, 0), E('mouseup', 2, 0, 800, 497, 0), E('auxclick', 2, 0, 800, 497, 0)];
+  const ffMiddle = [E('pointerdown', 1, 4, 800, 497, 0), E('mousedown', 1, 4, 800, 497, 0), E('pointerup', 1, 0, 800, 497, 0), E('lostpointercapture', 1, 0, 800, 497, 0),
+    E('mouseup', 1, 0, 800, 497, 0), E('auxclick', 1, 0, 800, 497, 0)];
+  ok(QUICK_MARK_TRAVEL_PX === 10, 'QM-U00 right / middle quick-mark travel allowance is 10 px (separate from the 5 px left-click rule)');
+  ok([[chromeRight, 2], [chromeMiddle, 1], [ffRight, 2], [ffMiddle, 1]].every(([s, b]) => { const r = replay(s); return one(r, 'click', b) && r.decisions[0].travelPx === 0; }),
+    'QM-U01 recorded stationary right / middle sequences (Chromium + Firefox, real X11 input) each end in exactly one click of that button');
+  // Real hand drift while the button is held (6-9 px), as recorded with xdotool paths.
+  const jitter = (button, mask, path, end) => [E('pointerdown', button, mask, 800, 471), E('mousedown', button, mask, 800, 471),
+    ...(button === 2 ? [E('contextmenu', 2, 2, 800, 471)] : []), ...path.map(([dx, dy]) => E('pointermove', -1, mask, 800 + dx, 471 + dy)),
+    E('pointerup', button, 0, 800 + end[0], 471 + end[1]), E('auxclick', button, 0, 800 + end[0], 471 + end[1])];
+  const jit = [jitter(2, 2, [[3, 1], [6, 3], [7, 4], [6, 4]], [6, 4]), jitter(2, 2, [[-2, 3], [-5, 6], [-4, 6]], [-4, 6]), jitter(1, 4, [[2, 2], [5, 4], [6, 4]], [6, 4]),
+    jitter(1, 4, [[4, 3], [7, 5]], [7, 5]), jitter(2, 2, [[0, 6]], [0, 6]), jitter(1, 4, [[9, 0]], [9, 0])];
+  const jr = jit.map((s) => replay(s));
+  ok(jr.every((r, k) => one(r, 'click', k === 2 || k === 3 || k === 5 ? 1 : 2) && r.decisions[0].travelPx > 5 && r.decisions[0].travelPx <= 10),
+    `QM-U02 right / middle clicks with 6-9 px of real drift still count as clicks (travel ${jr.map((r) => r.decisions[0] && r.decisions[0].travelPx.toFixed(2)).join(', ')} px)`);
+  const drag = (button, mask, dx, dy, steps = 12) => [E('pointerdown', button, mask, 800, 471), ...(button === 2 ? [E('contextmenu', 2, 2, 800, 471)] : []),
+    ...Array.from({ length: steps }, (_, i) => E('pointermove', -1, mask, 800 + (dx * (i + 1)) / steps, 471 + (dy * (i + 1)) / steps)), E('pointerup', button, 0, 800 + dx, 471 + dy)];
+  const dr = [replay(drag(2, 2, 20, 13)), replay(drag(1, 4, 4, 22)), replay(drag(2, 2, 12, 0, 3)), replay(drag(1, 4, 0, -15, 4)),
+    replay([E('pointerdown', 2, 2, 800, 471), E('pointermove', -1, 2, 806, 471), E('pointermove', -1, 2, 812, 471), E('pointermove', -1, 2, 806, 471), E('pointerup', 2, 0, 800, 471)])];
+  ok(dr.every((r, k) => one(r, 'drag', k === 1 || k === 3 ? 1 : 2) && r.decisions[0].travelPx >= 12),
+    `QM-U03 genuine right / middle drags (24, 22, 12, 15 px, and 12 px out-and-back) stay drags and never become clicks (travel ${dr.map((r) => r.decisions[0].travelPx.toFixed(1)).join(', ')})`);
+  const at = (button, mask, dx, dy) => replay([E('pointerdown', button, mask, 0, 0), E('pointermove', -1, mask, dx, dy), E('pointerup', button, 0, dx, dy)]).decisions[0].kind;
+  const leftOut = replay([E('pointerdown', 0, 1, 0, 0), E('pointermove', -1, 1, 8, 0), E('pointerup', 0, 0, 2, 0)]).decisions[0].kind;
+  ok(at(2, 2, 6, 8) === 'click' && at(2, 2, 6, 8.01) === 'drag' && at(1, 4, 10, 0) === 'click' && at(1, 4, 10.01, 0) === 'drag' &&
+    at(0, 1, 3, 4) === 'click' && at(0, 1, 3, 4.1) === 'drag' && at(0, 1, 6, 0) === 'drag' && leftOut === 'click',
+    'QM-U04 boundaries: right / middle click up to exactly 10 px of travel; left keeps its original rule (end offset <= 5 px, so 6 px is an orbit)');
+  // Linux ordering: contextmenu on mousedown (before any release), auxclick after pointerup, plus a duplicate contextmenu / auxclick
+  // and a wheel notch during a middle press. None of them cancels or repeats the decision.
+  const noisy = [E('pointerdown', 2, 2, 800, 471), E('contextmenu', 2, 2, 800, 471), E('contextmenu', 2, 2, 800, 471), E('pointerup', 2, 0, 800, 471),
+    E('auxclick', 2, 0, 800, 471), E('auxclick', 2, 0, 800, 471), E('click', 0, 0, 800, 471)];
+  const wheelMid = [E('pointerdown', 1, 4, 800, 471), E('mousedown', 1, 4, 800, 471), E('wheel', 0, 4, 800, 471), E('pointermove', -1, 4, 803, 473),
+    E('wheel', 0, 4, 803, 473), E('pointerup', 1, 0, 804, 474), E('auxclick', 1, 0, 804, 474)];
+  const rn = replay(noisy), rw = replay(wheelMid);
+  ok(one(rn, 'click', 2) && one(rw, 'click', 1) && Math.abs(rw.decisions[0].travelPx - Math.hypot(4, 3)) < 1e-9,
+    'QM-U05 contextmenu-on-mousedown, repeated contextmenu / auxclick and wheel notches during a middle press neither cancel nor double-fire the single click');
+  // Reversed-release chord as recorded in Chromium: left down, right down (pointermove), left up (pointermove), right up (pointerup b=2).
+  const chord = [E('pointerdown', 0, 1, 800, 471), E('mousedown', 0, 1, 800, 471), E('pointermove', 2, 3, 800, 471), E('mousedown', 2, 3, 800, 471),
+    E('contextmenu', 2, 3, 800, 471), E('pointermove', 0, 2, 800, 471), E('mouseup', 0, 2, 800, 471), E('click', 0, 2, 800, 471), E('pointerup', 2, 0, 800, 471)];
+  const rc = replay(chord);
+  const after = replay(chromeRight, rc.tracker);
+  ok(rc.decisions.length === 1 && rc.decisions[0].kind === 'released' && rc.idle && one(after, 'click', 2),
+    'QM-U06 reversed-release chord: the final pointerup (buttons 0, a different button) ends the press with no action, so nothing stays held and the next right click works');
+  const partial = replay([E('pointerdown', 0, 1, 800, 471), E('pointermove', 2, 3, 800, 471), E('pointerup', 2, 2, 800, 471)]);
+  ok(partial.decisions.length === 0 && partial.tracker.active && partial.tracker.active.button === 0, 'QM-U06b a different button released while another is still down leaves the original press alone');
+  const rcan = replay([E('pointerdown', 2, 2, 800, 471), E('contextmenu', 2, 2, 800, 471), E('pointercancel', 2, 0, 800, 471), E('pointerup', 2, 0, 800, 471)]);
+  ok(rcan.decisions.length === 0 && rcan.idle, 'QM-U07 a pointercancel before pointerup ends the press with no click');
+  const pk = { areaId: 'A', treeId: 'T-1' };
+  const rp = replay(jit[0], createPressTracker(), pk);
+  ok(rp.decisions[0].pick === pk && replay([E('pointerdown', 7, 0, 0, 0), E('pointerup', 7, 0, 0, 0)]).decisions.length === 0,
+    'QM-U09 the press-time pick is carried to the release decision; buttons other than left / middle / right are ignored');
+  const body = (name) => { const i = adapterSrc.indexOf('    ' + name + ' = (event) =>'); return i < 0 ? '' : adapterSrc.slice(i, adapterSrc.indexOf('\n', i)); };
+  const auxBodies = ['onContextMenu', 'onMouseDownAux', 'onAuxClick', 'onWheelDuringPress'].map(body);
+  ok(auxBodies.every((b) => b.length > 0 && /preventDefault\(\)/.test(b) && !/tryQuickMark|presses\.(down|up|cancel|move)|emitIntent|onQuickMark/.test(b)) &&
+    /canvasEl\.addEventListener\('wheel', onWheelDuringPress, \{ passive: false \}\)/.test(adapterSrc) && /removeEventListener\('wheel', onWheelDuringPress\)/.test(adapterSrc) &&
+    /presses\.active && presses\.active\.button === 1\) event\.preventDefault\(\)/.test(adapterSrc),
+    'QM-U08 contextmenu / middle mousedown / auxclick / wheel handlers only preventDefault (the wheel only during a middle press) and never touch the press or dispatch');
+  const up = adapterSrc.slice(adapterSrc.indexOf('onPointerUp = (event) =>'), adapterSrc.indexOf('onPointerCancel = () =>'));
+  ok(/const press = presses\.up\(event\)/.test(up) && up.indexOf('refreshCursorSoon()') < up.indexOf("press.kind === 'released') return") &&
+    /tryQuickMark\(press\.button, event\.clientX, event\.clientY, press\.travelPx, press\.pick\)/.test(up) && /const DRAG_THRESHOLD_PX = 5;/.test(adapterSrc) &&
+    /QUICK_MARK_ACTIONS\[event\.button\] \? treePickAt\(event\.clientX, event\.clientY\) : null/.test(adapterSrc),
+    'QM-U10 adapter wiring: pointerup refreshes the cursor before returning on a released chord, quick marks use the press-time pick, left keeps DRAG_THRESHOLD_PX = 5');
+  const mainSrc2 = readFileSync(join(here, '../../src/Ui/multi/main.js'), 'utf8');
+  const qm2 = mainSrc2.slice(mainSrc2.indexOf('function handleQuickMark'), mainSrc2.indexOf('async function handleMapIntent'));
+  ok(/if \(state\.busy\) \{ notSent\(/.test(qm2) && /if \(!livingIn\(areaId, treeId\)\) \{ notSent\(/.test(qm2) && /tier: 'info'/.test(qm2) && !/if \(state\.busy\) return;/.test(qm2),
+    'QM-U11 main.js: a quick mark on the selected tree while busy or on a non-living tree shows a non-blocking "Not sent" note instead of doing nothing');
 }
 
 prim.dispose();

@@ -6,12 +6,15 @@
 #   2. the MG driver (drive-mg.mjs) at 1920x1080 and 1280x720 (screenshots into the evidence dir);
 #   3. the selection-polish driver (drive-selection.mjs, CCF-2D-25D-SELECTION-20261202) at each viewport: hover cursor,
 #      right / middle quick marks, focal vs competitor shading and its two 1920x1080 captures;
-#   4. optional MG-13 performance comparison (perf-mg.mjs) of a baseline build vs this build, same fixture and camera.
+#   4. optional MG-13 performance comparison (perf-mg.mjs) of a baseline build vs this build, same fixture and camera;
+#   5. optional real X11 mouse input (CCF-2D-25D-QUICKMARK-20261202): run-real-input-linux.sh per browser in REAL_INPUT
+#      (headed browser on a private X display, clicks sent with xdotool), results under <evidence>/real-input.
 # Usage: bash tests/view25d-management-graphics/run-mg-linux.sh <evidence dir outside the repository>
 # Env:   CHROME, NODE, DOTNET, VIEWPORTS ("1920x1080 1280x720"), SKIP_DRIVE=1, CANOPY_OUT (dir for the four canopy-*.png
 #        captures, default <evidence>/canopy; must be outside the repository), SKIP_MG_DRIVE=1, SKIP_SELECTION=1,
 #        SELECTION_OUT (dir for the two selection-pre-crop-*.png captures, default <evidence>/selection; outside the repo),
-#        BASELINE_DLL=<sitkap1-ui.dll built from the baseline commit> (enables perf), PERF_LABEL_BASELINE / PERF_LABEL_CANDIDATE
+#        BASELINE_DLL=<sitkap1-ui.dll built from the baseline commit> (enables perf), PERF_LABEL_BASELINE / PERF_LABEL_CANDIDATE,
+#        REAL_INPUT="chromium firefox" (enables step 5; needs xdotool and Xvfb, or Xephyr plus a host DISPLAY)
 set -uo pipefail
 
 p1_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
@@ -128,6 +131,16 @@ if [[ -n "${BASELINE_DLL:-}" ]]; then
     start_server "perf-$side" "" "$dll" purl ppid
     drive "MG-13 PERF $label" "$node_bin" "$p1_root/tests/view25d-management-graphics/perf-mg.mjs" --url "$purl" --label "$label" --out "$evidence" --chrome "$chrome"
     stop_server "perf-$side" "$ppid"
+  done
+fi
+
+if [[ -n "${REAL_INPUT:-}" ]]; then
+  for browser in $REAL_INPUT; do
+    say "=== REAL X11 INPUT $browser ==="
+    ri_out="$(BROWSER="$browser" CHROME="$chrome" NODE="$node_bin" DOTNET="$dotnet_bin" bash "$p1_root/tests/view25d-management-graphics/run-real-input-linux.sh" "$evidence/real-input" verify 2>&1)"; ri_rc=$?
+    printf '%s\n' "$ri_out" | grep -E '^(PASS|FAIL) ' | tee -a "$log"
+    printf '%s\n' "$ri_out" | grep -E 'REAL-INPUT (SUMMARY|OVERALL)' | sed 's/^/INFO /' | tee -a "$log"
+    [[ "$ri_rc" == 0 ]] || fail=1
   done
 fi
 
