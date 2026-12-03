@@ -4,10 +4,13 @@
 # CCF_TEST_SYNTHETIC_SLOPE servers, native node + Playwright Chromium (SwiftShader WebGL2). Runs:
 #   1. Node unit checks (test-mg-units.mjs);
 #   2. the MG driver (drive-mg.mjs) at 1920x1080 and 1280x720 (screenshots into the evidence dir);
-#   3. optional MG-13 performance comparison (perf-mg.mjs) of a baseline build vs this build, same fixture and camera.
+#   3. the selection-polish driver (drive-selection.mjs, CCF-2D-25D-SELECTION-20261202) at each viewport: hover cursor,
+#      right / middle quick marks, focal vs competitor shading and its two 1920x1080 captures;
+#   4. optional MG-13 performance comparison (perf-mg.mjs) of a baseline build vs this build, same fixture and camera.
 # Usage: bash tests/view25d-management-graphics/run-mg-linux.sh <evidence dir outside the repository>
 # Env:   CHROME, NODE, DOTNET, VIEWPORTS ("1920x1080 1280x720"), SKIP_DRIVE=1, CANOPY_OUT (dir for the four canopy-*.png
-#        captures, default <evidence>/canopy; must be outside the repository),
+#        captures, default <evidence>/canopy; must be outside the repository), SKIP_MG_DRIVE=1, SKIP_SELECTION=1,
+#        SELECTION_OUT (dir for the two selection-pre-crop-*.png captures, default <evidence>/selection; outside the repo),
 #        BASELINE_DLL=<sitkap1-ui.dll built from the baseline commit> (enables perf), PERF_LABEL_BASELINE / PERF_LABEL_CANDIDATE
 set -uo pipefail
 
@@ -20,6 +23,7 @@ ui_dll="$p1_root/src/Ui/bin/Debug/net8.0/sitkap1-ui.dll"
 evidence="${1:-}"
 viewports="${VIEWPORTS:-1920x1080 1280x720}"
 canopy_out="${CANOPY_OUT:-${1:-}/canopy}"
+selection_out="${SELECTION_OUT:-${1:-}/selection}"
 
 [[ -n "$evidence" ]] || { echo "STOP: pass an external evidence directory as arg 1" >&2; exit 2; }
 [[ -x "$dotnet_bin" ]] || { echo "STOP: dotnet not found (set DOTNET)" >&2; exit 2; }
@@ -30,6 +34,8 @@ mkdir -p -- "$evidence"
 case "$(cd "$evidence" && pwd -P)/" in "$repo"/*) echo "STOP: evidence dir is inside the repository" >&2; exit 2 ;; esac
 mkdir -p -- "$canopy_out"
 case "$(cd "$canopy_out" && pwd -P)/" in "$repo"/*) echo "STOP: canopy capture dir is inside the repository" >&2; exit 2 ;; esac
+mkdir -p -- "$selection_out"
+case "$(cd "$selection_out" && pwd -P)/" in "$repo"/*) echo "STOP: selection capture dir is inside the repository" >&2; exit 2 ;; esac
 
 log="$evidence/view25d-management-graphics.log"
 : > "$log"
@@ -100,8 +106,14 @@ if [[ "${SKIP_DRIVE:-0}" != 1 ]]; then
   start_server flat "" "$ui_dll" flat_url flat_pid
   start_server slope "slopeX=0.15,slopeZ=0.05,base=10" "$ui_dll" slope_url slope_pid
   for vp in $viewports; do
-    drive "MG DRIVE $vp" "$node_bin" "$p1_root/tests/view25d-management-graphics/drive-mg.mjs" --url "$flat_url" --slope-url "$slope_url" \
-      --out "$evidence" --viewport "$vp" --save-screenshots 1 --chrome "$chrome" --canopy-out "$canopy_out"
+    if [[ "${SKIP_MG_DRIVE:-0}" != 1 ]]; then
+      drive "MG DRIVE $vp" "$node_bin" "$p1_root/tests/view25d-management-graphics/drive-mg.mjs" --url "$flat_url" --slope-url "$slope_url" \
+        --out "$evidence" --viewport "$vp" --save-screenshots 1 --chrome "$chrome" --canopy-out "$canopy_out"
+    fi
+    if [[ "${SKIP_SELECTION:-0}" != 1 ]]; then
+      drive "SELECTION DRIVE $vp" "$node_bin" "$p1_root/tests/view25d-management-graphics/drive-selection.mjs" --url "$flat_url" \
+        --out "$evidence" --viewport "$vp" --shot-out "$selection_out" --chrome "$chrome"
+    fi
   done
   stop_server flat "$flat_pid"
   stop_server slope "$slope_pid"

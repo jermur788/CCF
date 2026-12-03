@@ -1178,6 +1178,15 @@ export const SPACING_RING_CLEARANCE_M = 0.65;
 // small arch added on top of the local crown envelope so a link over level canopy still reads as an arc.
 const LINK_ARC_SAMPLES = 24;
 export const LINK_ARC_RISE_M = 0.6;
+// Selection shading tiers (CCF-2D-25D-SELECTION-20261202). Display-only instance-colour multipliers for standing living
+// crowns and trunks: the clicked (focal) tree is lifted well above its base shade as soon as it is selected, Crop Tree or
+// not; the engine-listed competitors of the current competition reading get a softer warm-muted tint that steps down from
+// the focal tree; every other tree in the active rack keeps the existing 0.52 dim while a reading is shown (1.0 otherwise).
+// The luminance order focal > competitor > other also holds in greyscale. No tree, plan or simulation value changes.
+export const SELECTION_FOCAL_SHADE = 2.0;
+export const SELECTION_COMPETITOR_SHADE = 0.78;
+export const SELECTION_COMPETITOR_WARMTH = Object.freeze([1.0, 0.9, 0.7]);
+export const SELECTION_OTHER_DIM = 0.52;
 
 // Upper concave hull of the points (xs[i], ys[i]) (xs ascending), evaluated back at every xs[i]. The result is >= ys[i] at
 // every sample, concave (arch-shaped) and never higher than max(ys): a bounded envelope for the competitor arcs.
@@ -2731,7 +2740,8 @@ function makeInstanced(geometry, material, records, applyTransform, lookupOut) {
     if (rec.colorHex !== undefined || rec.tint !== undefined) {
       if (rec.tint !== undefined) color.setRGB(rec.tint[0], rec.tint[1], rec.tint[2]);
       else color.setHex(rec.colorHex);
-      if (rec.dimFactor !== undefined && rec.dimFactor < 1) {
+      // dimFactor < 1 dims a tree; > 1 is the focal selection lift (SELECTION_FOCAL_SHADE).
+      if (rec.dimFactor !== undefined && rec.dimFactor !== 1) {
         color.multiplyScalar(rec.dimFactor);
       }
       mesh.setColorAt(i, color);
@@ -2960,6 +2970,8 @@ export function buildStandScene(frame, primitives) {
   const focusIds = frame && frame.competition
     ? new Set([frame.competition.targetTreeId, ...(frame.competition.topFive || []).map((n) => n.treeId)])
     : null;
+  // Selection shading: the engine's competitor list only (the reading's target is the focal tree, shaded by selection).
+  const competitorShadeIds = frame && frame.competition ? new Set((frame.competition.topFive || []).map((n) => n.treeId)) : null;
   const draftSet = new Set(frame && Array.isArray(frame.draftIds) ? frame.draftIds : []);
   const sel = frame && frame.selection ? frame.selection : null;
   const branchDir = new Vector3();
@@ -2980,6 +2992,8 @@ export function buildStandScene(frame, primitives) {
   const billboards = [];
   const mg = {
     crop: [], workRings: [], brackets: null, spacingRing: null, competitorLinks: [], competitors: [], ruler: null,
+    selectionShade: { focal: null, competitors: [], dimmedOthers: 0, focalShade: SELECTION_FOCAL_SHADE, competitorShade: SELECTION_COMPETITOR_SHADE,
+      competitorWarmth: SELECTION_COMPETITOR_WARMTH, otherDim: SELECTION_OTHER_DIM },
     canopy: { clearanceM: OVERHEAD_CLEARANCE_M, spacingRingClearanceM: SPACING_RING_CLEARANCE_M, missingHeight: [] },
     undergrowth: { bramble: 0, bracken: 0, cells: [] }, moisture: { customCells: 0, zones: 0 }, clearCells: [],
     spot: { patches: [], orders: [], draft: null, seedlingConflicts: [] }, shelters: [], recruits: 0, planted: 0,
@@ -3055,7 +3069,7 @@ export function buildStandScene(frame, primitives) {
 
       const isSelected = Boolean(sel && sel.kind === 'tree' && sel.areaId === aid && sel.id === item.treeId);
       const isDraft = Boolean(frame && aid === frame.areaId && draftSet.has(item.treeId));
-      const dimFactor = focusIds && aid === frame.areaId && !focusIds.has(item.treeId) ? 0.52 : 1.0;
+      const dimFactor = focusIds && aid === frame.areaId && !focusIds.has(item.treeId) ? SELECTION_OTHER_DIM : 1.0;
 
       if (item.status === 'Felled') {
         const stumpH = 0.48;
@@ -3149,6 +3163,14 @@ export function buildStandScene(frame, primitives) {
         // Pending / approved fell: shift crown shade while keeping the species form identifiable.
         if (item.status === 'PendingFell') tint = [1.32, 1.08, 0.52];
         else if (item.status === 'ApprovedFell') tint = [0.70, 0.92, 1.35];
+        // Selection tiers (see SELECTION_FOCAL_SHADE): focal lift, warm-muted competitor, or the unchanged base / dim shade.
+        const shadeTier = isSelected ? 'focal'
+          : competitorShadeIds && aid === activeAreaId && competitorShadeIds.has(item.treeId) ? 'competitor' : 'other';
+        const crownShade = shadeTier === 'focal' ? SELECTION_FOCAL_SHADE : shadeTier === 'competitor' ? SELECTION_COMPETITOR_SHADE : dimFactor;
+        if (shadeTier === 'competitor') tint = tint.map((c, k) => c * SELECTION_COMPETITOR_WARMTH[k]);
+        if (shadeTier === 'focal') mg.selectionShade.focal = { areaId: aid, treeId: item.treeId, shade: crownShade, tint: tint.slice() };
+        else if (shadeTier === 'competitor') mg.selectionShade.competitors.push({ areaId: aid, treeId: item.treeId, shade: crownShade, tint: tint.slice() });
+        else if (crownShade !== 1) mg.selectionShade.dimmedOthers += 1;
 
         livingCount += 1;
         // Asset species: the procedural trunk/crown below become invisible pick proxies (same transforms as before), and
@@ -3163,7 +3185,7 @@ export function buildStandScene(frame, primitives) {
           h: Math.max(0.8, trunkTopM),
           yaw,
           colorHex: spStyle.trunkHex,
-          dimFactor,
+          dimFactor: crownShade,
           pick,
         });
 
@@ -3171,12 +3193,12 @@ export function buildStandScene(frame, primitives) {
         if (kindSpec.form === 'conifer') {
           coniferCount += 1;
           pushGroup(crownGroups, crownKey, {
-            x: world.xM, y: groundY + crownBaseM, z: sceneZ, r: crownRadiusM, sy: crownHeightM, yaw, tint, dimFactor, pick,
+            x: world.xM, y: groundY + crownBaseM, z: sceneZ, r: crownRadiusM, sy: crownHeightM, yaw, tint, dimFactor: crownShade, pick,
           });
         } else {
           broadleafCount += 1;
           pushGroup(crownGroups, crownKey, {
-            x: world.xM, y: groundY + crownBaseM + crownHeightM * 0.5, z: sceneZ, r: crownRadiusM, sy: crownHeightM * 0.5, yaw, tint, dimFactor, pick,
+            x: world.xM, y: groundY + crownBaseM + crownHeightM * 0.5, z: sceneZ, r: crownRadiusM, sy: crownHeightM * 0.5, yaw, tint, dimFactor: crownShade, pick,
           });
         }
         if (assetTree) {
@@ -3200,8 +3222,8 @@ export function buildStandScene(frame, primitives) {
             variant: assetVariant,
             trunkMatrix,
             crownMatrix,
-            barkColor: [dimFactor, dimFactor, dimFactor],
-            foliageColor: [tint[0] * dimFactor, tint[1] * dimFactor, tint[2] * dimFactor],
+            barkColor: [crownShade, crownShade, crownShade],
+            foliageColor: [tint[0] * crownShade, tint[1] * crownShade, tint[2] * crownShade],
             cx: world.xM,
             cy: groundY + (crownBaseM + heightM) * 0.5,
             cz: sceneZ,

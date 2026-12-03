@@ -1,7 +1,8 @@
 // Angled 2.5D Stand View adapter (Three.js WebGL2, SPEC-multi-2d-functional-25d-v1-V1).
 // Implements the exact 9-method MapRenderer contract in ../contract.js, consumes frozen MapFrame,
 // emits neutral MapIntent (select-tree, propose-ground-point, focus-area, camera-change), and imports
-// nothing from store.js or api.js.
+// nothing from store.js or api.js. Optional mount option onQuickMark({ action: 'crop'|'fell', areaId, treeId }) receives a
+// stationary right (crop) / middle (fell) click on the already-selected tree; the page decides and runs the real command.
 import { Color, DirectionalLight, HemisphereLight, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
@@ -14,6 +15,8 @@ const MAX_POLAR_RAD = Math.PI * 0.44; // ~79 deg off vertical; never clips under
 const MIN_ZOOM = 0.45;
 const MAX_ZOOM = 8.0;
 const DRAG_THRESHOLD_PX = 5;
+// Quick marks on the selected tree: right button (2) toggles Crop Tree, middle button (1) toggles Pending Fell.
+const QUICK_MARK_ACTIONS = Object.freeze({ 1: 'fell', 2: 'crop' });
 
 // Soft late-morning sun from the west-south-west so crowns show form and shadows fall east-north-east.
 // (Scene axes: +X East, -Z North, +Y Up.) Presentation only.
@@ -82,6 +85,15 @@ export function createView25dRenderer() {
   let hoverInfo = { visible: false, text: '', areaId: null, treeId: null, lastHideReason: 'init', rect: null, apexPx: null };
   let onPointerMove = null;
   let onPointerLeave = null;
+  // Pointer cursor over a selectable tree (same raycast as hitTestClientPoint), Select Tree mode only.
+  let lastPointer = null; // last hover position over the canvas, or null once the pointer has left it
+  let cursorOnTree = false;
+  let cursorRaf = 0;
+  let onContextMenu = null;
+  let onMouseDownAux = null;
+  let onAuxClick = null;
+  // Read-only evidence of the last right / middle click (why it was or was not sent as a quick mark).
+  let quickMarkInfo = { lastButton: null, lastOutcome: 'none', lastTravelPx: null, dispatched: 0, lastRequest: null };
   // MG-06: display-only crown opacity (opaque by default; reset on every mount).
   let crownOpacityReduced = false;
   let onCrownToggle = null;
@@ -328,6 +340,7 @@ export function createView25dRenderer() {
     if (!force && key === lastSceneKey && currentBuild) return;
     lastSceneKey = key;
     hideHover('invalidated'); // the hovered record may no longer exist after a rebuild
+    refreshCursorSoon(); // the tree under a still pointer may have changed (or gone)
 
     if (currentBuild) {
       scene.remove(currentBuild.rootGroup);
@@ -483,14 +496,40 @@ export function createView25dRenderer() {
       apexPx: [Math.round(apex.x), Math.round(apex.y)] };
   }
 
+  // ---- Pointer cursor over a selectable tree ---------------------------------------------------------------------------
+  // An inline cursor style overrides the stylesheet's grab / :active grabbing, so it is set only while the pointer rests
+  // on a pickable tree in Select Tree mode and cleared ('' = back to the stylesheet) for ground, drags, other modes and exit.
+  function setTreeCursor(onTree) {
+    cursorOnTree = Boolean(onTree);
+    if (canvasEl) {
+      const want = cursorOnTree ? 'pointer' : '';
+      if (canvasEl.style.cursor !== want) canvasEl.style.cursor = want;
+    }
+  }
+
+  function treeCursorAllowed() {
+    return mounted && Boolean(lastPointer) && !pointerDown && Boolean(lastFrame) && lastFrame.mapMode === 'tree';
+  }
+
+  function runCursor() {
+    cursorRaf = 0;
+    setTreeCursor(treeCursorAllowed() && Boolean(treePickAt(lastPointer.x, lastPointer.y)));
+  }
+
+  function refreshCursorSoon() {
+    if (!treeCursorAllowed()) { setTreeCursor(false); return; }
+    if (!cursorRaf && typeof requestAnimationFrame === 'function') cursorRaf = requestAnimationFrame(runCursor);
+  }
+
   function runHover() {
     hoverRaf = 0;
     const p = hoverPending;
     hoverPending = null;
     if (!p || !mounted) return;
     // Hover names a tree only where a click would pick one: hitTestClientPoint ignores trees outside Select Tree mode.
-    if (!lastFrame || lastFrame.mapMode !== 'tree') { hideHover('mode'); return; }
+    if (!lastFrame || lastFrame.mapMode !== 'tree') { hideHover('mode'); setTreeCursor(false); return; }
     const pick = treePickAt(p.x, p.y);
+    setTreeCursor(Boolean(pick) && !pointerDown);
     if (!pick) { hideHover('ground'); return; }
     if (hoverInfo.visible && hoverInfo.areaId === pick.areaId && hoverInfo.treeId === pick.treeId) return; // stays put per tree
     showHoverFor(pick);
@@ -504,6 +543,32 @@ export function createView25dRenderer() {
     if (btn) btn.setAttribute('aria-pressed', String(crownOpacityReduced));
     drawNow();
     return crownOpacityReduced;
+  }
+
+  // ---- Quick marks: stationary right / middle click on the already-selected tree ---------------------------------------
+  // Strict gate: Select Tree mode, a tree already selected in the frame, travel <= DRAG_THRESHOLD_PX (so right-drag pan
+  // and middle-drag dolly never mark), and the click must pick that exact selected tree. Anything else does nothing. The
+  // page's onQuickMark runs the side panel's own command, so eligibility, refusals and plan state stay with the engine.
+  function tryQuickMark(button, clientX, clientY, travelPx) {
+    const action = QUICK_MARK_ACTIONS[button] || null;
+    const outcome = (why, request) => {
+      quickMarkInfo = { lastButton: button, lastOutcome: why, lastTravelPx: Number(travelPx.toFixed(2)),
+        dispatched: quickMarkInfo.dispatched + (request ? 1 : 0), lastRequest: request || null };
+      return why;
+    };
+    if (!action) return outcome('button');
+    if (travelPx > DRAG_THRESHOLD_PX) return outcome('drag');
+    if (!lastFrame || lastFrame.mapMode !== 'tree') return outcome('mode');
+    const sel = lastFrame.selection;
+    if (!sel || sel.kind !== 'tree' || !sel.id) return outcome('no-selection');
+    const hit = hitTestClientPoint(clientX, clientY);
+    if (!hit || hit.hitKind !== 'tree' || !hit.treeId) return outcome('no-tree');
+    if (hit.treeId !== sel.id || hit.areaId !== sel.areaId) return outcome('not-selected-tree');
+    if (!deps || typeof deps.onQuickMark !== 'function') return outcome('no-handler');
+    const request = Object.freeze({ action, areaId: hit.areaId, treeId: hit.treeId });
+    outcome('dispatched', request);
+    deps.onQuickMark(request);
+    return 'dispatched';
   }
 
   function getCameraState() {
@@ -678,25 +743,44 @@ export function createView25dRenderer() {
     onControlsChange = () => {
       clampControlsTarget();
       hideHover('camera'); // the pill is anchored to a crown that just moved on screen
+      if (pointerDown) setTreeCursor(false); // orbit / pan / dolly drag in progress: the stylesheet's grabbing cursor
+      else refreshCursorSoon(); // wheel zoom or a programmatic move under a still pointer
       if (!skipChangeDraw) drawNow();
     };
     controls.addEventListener('change', onControlsChange);
 
     onPointerDown = (event) => {
       hideHover('pointerdown');
-      if (event.button !== 0) return;
-      pointerDown = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+      setTreeCursor(false); // let the stylesheet show grabbing while a button is held
+      if (event.button !== 0 && !QUICK_MARK_ACTIONS[event.button]) return;
+      // maxTravelPx: furthest the pointer strays from the press point, so a drag that returns to its start is still a drag.
+      pointerDown = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, button: event.button, maxTravelPx: 0 };
     };
     onPointerMove = (event) => {
+      lastPointer = { x: event.clientX, y: event.clientY };
+      if (pointerDown && event.pointerId === pointerDown.pointerId) {
+        pointerDown.maxTravelPx = Math.max(pointerDown.maxTravelPx, Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y));
+      }
       // Any held button means a drag (orbit / pan) or a click in progress: no hover pill while it lasts.
-      if (event.buttons !== 0) { hideHover('drag'); return; }
+      if (event.buttons !== 0) { hideHover('drag'); setTreeCursor(false); return; }
       hoverPending = { x: event.clientX, y: event.clientY };
       if (!hoverRaf) hoverRaf = requestAnimationFrame(runHover);
     };
     onPointerLeave = () => {
       hoverPending = null;
+      lastPointer = null;
       hideHover('exit');
+      setTreeCursor(false);
     };
+    // The canvas owns right and middle clicks: no browser context menu and no middle-button autoscroll over the 2.5D view
+    // (OrbitControls already swallows contextmenu while enabled; this keeps it true regardless). Elsewhere on the page the
+    // browser behaves normally because these listeners sit on the canvas only.
+    onContextMenu = (event) => { event.preventDefault(); };
+    onMouseDownAux = (event) => { if (event.button === 1) event.preventDefault(); };
+    onAuxClick = (event) => { if (event.button === 1) event.preventDefault(); };
+    canvasEl.addEventListener('contextmenu', onContextMenu);
+    canvasEl.addEventListener('mousedown', onMouseDownAux);
+    canvasEl.addEventListener('auxclick', onAuxClick);
     canvasEl.addEventListener('pointermove', onPointerMove);
     canvasEl.addEventListener('pointerleave', onPointerLeave);
 
@@ -711,10 +795,17 @@ export function createView25dRenderer() {
       crownBtn.addEventListener('click', onCrownToggle);
     }
     onPointerUp = (event) => {
-      if (!pointerDown || event.button !== 0) return;
-      const dx = event.clientX - pointerDown.x;
-      const dy = event.clientY - pointerDown.y;
+      if (!pointerDown || event.button !== pointerDown.button) return;
+      const down = pointerDown;
+      const dx = event.clientX - down.x;
+      const dy = event.clientY - down.y;
       pointerDown = null;
+      lastPointer = { x: event.clientX, y: event.clientY };
+      refreshCursorSoon();
+      if (down.button !== 0) {
+        tryQuickMark(down.button, event.clientX, event.clientY, Math.max(down.maxTravelPx, Math.hypot(dx, dy)));
+        return;
+      }
       if (Math.hypot(dx, dy) > DRAG_THRESHOLD_PX) return;
       const hit = hitTestClientPoint(event.clientX, event.clientY);
       if (!hit) return;
@@ -740,7 +831,7 @@ export function createView25dRenderer() {
         }));
       }
     };
-    onPointerCancel = () => { pointerDown = null; };
+    onPointerCancel = () => { pointerDown = null; setTreeCursor(false); };
     onContextLost = (event) => {
       event.preventDefault();
       webglErrors += 1;
@@ -768,6 +859,7 @@ export function createView25dRenderer() {
       lastFrame = frame;
       legendExpanded = Boolean(frame.legendExpanded);
       if (frame.mapMode !== 'tree' && hoverInfo.visible) hideHover('mode');
+      if (frame.mapMode !== 'tree') setTreeCursor(false);
     }
     if (!mounted || !lastFrame) return;
     updateFrustum();
@@ -844,9 +936,21 @@ export function createView25dRenderer() {
       if (onContextLost) canvasEl.removeEventListener('webglcontextlost', onContextLost);
       if (onPointerMove) canvasEl.removeEventListener('pointermove', onPointerMove);
       if (onPointerLeave) canvasEl.removeEventListener('pointerleave', onPointerLeave);
+      if (onContextMenu) canvasEl.removeEventListener('contextmenu', onContextMenu);
+      if (onMouseDownAux) canvasEl.removeEventListener('mousedown', onMouseDownAux);
+      if (onAuxClick) canvasEl.removeEventListener('auxclick', onAuxClick);
+      canvasEl.style.cursor = '';
     }
     if (hoverRaf) cancelAnimationFrame(hoverRaf);
     hoverRaf = 0;
+    if (cursorRaf) cancelAnimationFrame(cursorRaf);
+    cursorRaf = 0;
+    cursorOnTree = false;
+    lastPointer = null;
+    onContextMenu = null;
+    onMouseDownAux = null;
+    onAuxClick = null;
+    quickMarkInfo = { lastButton: null, lastOutcome: 'none', lastTravelPx: null, dispatched: 0, lastRequest: null };
     hoverPending = null;
     hideHover('destroyed');
     hoverEl = null; // removed with the host's children below
@@ -934,6 +1038,9 @@ export function createView25dRenderer() {
       management: currentBuild ? currentBuild.management : null,
       overlay: lastOverlay ? { ...lastOverlay, placeMs: Number(lastOverlayMs.toFixed(3)) } : null,
       hover: { ...hoverInfo, domNodes: containerEl ? containerEl.querySelectorAll('.view25d-hover').length : 0 },
+      // Selection polish: the canvas cursor actually applied (computed style) and the last right / middle click outcome.
+      cursor: canvasEl ? { onTree: cursorOnTree, inline: canvasEl.style.cursor, computed: getComputedStyle(canvasEl).cursor } : null,
+      quickMark: { ...quickMarkInfo, lastRequest: quickMarkInfo.lastRequest ? { ...quickMarkInfo.lastRequest } : null },
       crownOpacity: primitives ? {
         reduced: crownOpacityReduced,
         crownMaterials: Object.values(primitives.crownMaterials).map((m) => ({ name: m.name, opacity: m.opacity, transparent: m.transparent, depthWrite: m.depthWrite })),

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const view25d = join(here, '../../src/Ui/multi/map/view25d');
 const g = await import(join(view25d, 'geometry.js'));
-const { Matrix4, Raycaster, Vector3 } = await import(join(view25d, 'vendor/three.module.min.js'));
+const { Color, Matrix4, Raycaster, Vector3 } = await import(join(view25d, 'vendor/three.module.min.js'));
 
 let n = 0;
 let failed = 0;
@@ -362,6 +362,74 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
     rulerY < 0.2 && gnd.management.brackets.kind === 'juvenile' && !gnd.overheadObjects.some((o) => ['marker-dashed', 'marker-solid', 'mg-brackets', 'mg-ruler-ticks'].includes(o.name)),
     'ground-level items (Spot Clear rings, Plant preview, sapling brackets, expired-shelter X, soil disk, ruler) stay on the forest floor');
   gnd.dispose();
+}
+
+// ---- Selection polish: focal vs competitor crown shading (CCF-2D-25D-SELECTION-20261202) -----------------------------------
+// Reads the instance colours the renderer actually wrote for the crowns (procedural path in Node) and compares them in
+// colour and in greyscale (Rec. 709 luminance), for a clicked tree that is NOT a Crop Tree yet.
+{
+  const spItems = [tree('S-01', 20, 20), tree('S-02', 23, 20), tree('S-03', 20, 24), tree('S-04', 16, 19), tree('S-05', 32, 32), tree('S-06', 6, 34),
+    tree('S-07', 30, 8, { status: 'PendingFell' })];
+  const spSel = { kind: 'tree', areaId: 'S', id: 'S-01' };
+  const spComp = { targetTreeId: 'S-01', topFive: [{ treeId: 'S-02' }, { treeId: 'S-03' }, { treeId: 'S-04' }] };
+  const crownColours = (frame) => {
+    const b = g.buildStandScene(frame, prim);
+    const out = {};
+    const c = new Color();
+    for (const mesh of b.pickableTreeMeshes) {
+      if (!mesh.instanceColor || !/crown/i.test(mesh.name || '') || !mesh.userData || !mesh.userData.lookup) continue;
+      mesh.userData.lookup.forEach((pick, i) => { mesh.getColorAt(i, c); out[pick.treeId] = [c.r, c.g, c.b]; });
+    }
+    const mg = b.management;
+    b.dispose();
+    return { out, mg };
+  };
+  const lumOf = (rgb) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  const grey = (rgb) => { const y = lumOf(rgb); return [y, y, y]; };
+  const base = crownColours(baseFrame([area('S', 0, spItems)]));
+  const pre = crownColours(baseFrame([area('S', 0, spItems)], { selection: spSel, competition: spComp }));
+  const ratio = (a, b2) => lumOf(a) / lumOf(b2);
+  const f = pre.out['S-01'], comps = ['S-02', 'S-03', 'S-04'].map((id) => pre.out[id]), others = ['S-05', 'S-06'].map((id) => pre.out[id]);
+  ok(Object.keys(base.out).length === spItems.length && f && comps.every(Boolean) && others.every(Boolean), 'SP-U01 every standing crown has an instance colour (procedural path)');
+  ok(pre.mg.selectionShade.focal && pre.mg.selectionShade.focal.treeId === 'S-01' && pre.mg.selectionShade.focal.shade === g.SELECTION_FOCAL_SHADE &&
+    JSON.stringify(pre.mg.selectionShade.competitors.map((x) => x.treeId)) === JSON.stringify(['S-02', 'S-03', 'S-04']) &&
+    pre.mg.selectionShade.competitors.every((x) => x.shade === g.SELECTION_COMPETITOR_SHADE) && pre.mg.selectionShade.dimmedOthers === 3,
+    'SP-U02 pre-Crop click: diagnostics name the focal tree, the engine competitors (same order) and 3 dimmed others');
+  ok(comps.every((c) => ratio(f, c) >= 1.6) && comps.every((c) => ratio(f, base.out['S-01']) >= 1.5 && lumOf(c) < lumOf(f)),
+    `SP-U03 focal crown luminance >= 1.6 x every competitor (${comps.map((c) => ratio(f, c).toFixed(2)).join(', ')}) and >= 1.5 x its own base shade`);
+  ok(comps.every((c) => others.every((o) => ratio(c, o) >= 1.3)), `SP-U04 competitors step down from the focal tree but stay above the other dimmed crowns (${ratio(comps[0], others[0]).toFixed(2)} x)`);
+  ok(comps.every((c) => grey(f)[0] - grey(c)[0] >= 0.35), `SP-U05 greyscale: focal grey ${grey(f)[0].toFixed(3)} vs competitor grey ${grey(comps[0])[0].toFixed(3)} (difference >= 0.35 linear)`);
+  const warmth = (rgb) => rgb[0] / rgb[2];
+  ok(comps.every((c, k) => warmth(c) > warmth(base.out[['S-02', 'S-03', 'S-04'][k]]) * 1.3), 'SP-U06 colour: competitor tint is warm-muted (red/blue ratio raised >= 1.3 x over its base), distinct in hue as well as value');
+  ok(others.every((o, k) => { const b0 = base.out[['S-05', 'S-06'][k]]; return o.every((v, j) => near(v, b0[j] * g.SELECTION_OTHER_DIM, 1e-6)); }),
+    'SP-U07 non-selected, non-competitor crowns keep the existing behaviour (base x 0.52 while a competition reading is shown)');
+  const noComp = crownColours(baseFrame([area('S', 0, spItems)], { selection: spSel }));
+  ok(ratio(noComp.out['S-01'], base.out['S-01']) >= 1.5 && ['S-02', 'S-05', 'S-07'].every((id) => noComp.out[id].every((v, j) => near(v, base.out[id][j], 1e-6))) &&
+    noComp.mg.selectionShade.competitors.length === 0 && noComp.mg.selectionShade.dimmedOthers === 0,
+    'SP-U08 focal highlight applies on click before any competition reading arrives; every other crown is exactly its base shade');
+  const none = crownColours(baseFrame([area('S', 0, spItems)]));
+  ok(none.mg.selectionShade.focal === null && Object.keys(none.out).every((id) => none.out[id].every((v, j) => near(v, base.out[id][j], 1e-9))), 'SP-U09 no selection: no focal tier, all crowns at base');
+  const pendFocal = crownColours(baseFrame([area('S', 0, spItems)], { selection: { kind: 'tree', areaId: 'S', id: 'S-07' } }));
+  ok(ratio(pendFocal.out['S-07'], base.out['S-07']) >= 1.5 && pendFocal.out['S-07'][0] > pendFocal.out['S-07'][2] * 2, 'SP-U10 a selected Pending Fell tree keeps its amber hue under the focal lift');
+  // Marks are unchanged by the shading: same canopy marks / ring / links as without the shading tiers for a selected Crop Tree.
+  const cropItems = spItems.map((t) => (t.treeId === 'S-01' ? { ...t, isCrop: true } : t));
+  const cr = crownColours(baseFrame([area('S', 0, cropItems)], { selection: spSel, competition: spComp }));
+  ok(cr.mg.spacingRing && cr.mg.spacingRing.radiusM === 10 && cr.mg.competitorLinks.length === 3 && cr.mg.brackets && cr.mg.brackets.treeId === 'S-01' &&
+    cr.mg.selectionShade.focal.treeId === 'S-01' && ratio(cr.out['S-01'], cr.out['S-02']) >= 1.6, 'SP-U11 Crop Tree selected: 10 m ring, 3 links and brackets still drawn alongside the focal / competitor tiers');
+}
+{
+  // Static guards for the adapter's pointer handling (the live behaviour is checked in Chromium by drive-selection.mjs).
+  ok(/QUICK_MARK_ACTIONS = Object\.freeze\(\{ 1: 'fell', 2: 'crop' \}\)/.test(adapterSrc) && /travelPx > DRAG_THRESHOLD_PX\) return outcome\('drag'\)/.test(adapterSrc) &&
+    /hit\.treeId !== sel\.id \|\| hit\.areaId !== sel\.areaId\) return outcome\('not-selected-tree'\)/.test(adapterSrc),
+    'SP-U12 adapter: right = crop, middle = fell, gated on travel <= 5 px and a hit on the exact selected tree');
+  ok(/addEventListener\('contextmenu', onContextMenu\)/.test(adapterSrc) && /addEventListener\('auxclick', onAuxClick\)/.test(adapterSrc) &&
+    /removeEventListener\('contextmenu', onContextMenu\)/.test(adapterSrc) && /canvasEl\.addEventListener\('mousedown', onMouseDownAux\)/.test(adapterSrc),
+    'SP-U13 context menu / middle autoscroll suppressed on the canvas only, and the listeners are removed on destroy');
+  const mainSrc = readFileSync(join(here, '../../src/Ui/multi/main.js'), 'utf8');
+  const qm = mainSrc.slice(mainSrc.indexOf('function handleQuickMark'), mainSrc.indexOf('async function handleMapIntent'));
+  ok(qm.length > 200 && /onCrop\(\)/.test(qm) && /onAddReference\(\)/.test(qm) && /removePending\(areaId, treeId\)/.test(qm) && !/call\(|api\/multi|onApprove|openExecuteDialog|onExecute/.test(qm) &&
+    /state\.inspection/.test(qm) && /onQuickMark: handleQuickMark/.test(mainSrc),
+    'SP-U14 main.js quick marks reuse onCrop / onAddReference / removePending only (no direct API call, never Approve or Execute) and are off in survey inspection');
 }
 
 prim.dispose();

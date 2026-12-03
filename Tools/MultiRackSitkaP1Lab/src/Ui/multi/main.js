@@ -2,7 +2,7 @@
 // Presentation authority (D-020): this script computes zero forestry, spacing, canopy, light, RD, DBH->radius or pruning rules.
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload. Pure inline SVG only; zero WebP.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
-import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
+import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, removePlanting, removePrune, reread, returnFocus, sendAdvance } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
@@ -69,6 +69,7 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
         try {
           candidate.mount(host, {
             onIntent: handleMapIntent,
+            onQuickMark: handleQuickMark,
             initialFrame: buildMapFrame(),
             onContextLost: () => {
               switchViewMode('2d').then(() => {
@@ -1346,6 +1347,37 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
     if (moveFocus) byId('mode-tree').focus();
     announce('Closed inspection of planted sapling ' + id + '. Draft Fell ticks preserved.');
     return true;
+  }
+
+  // 2.5D quick marks (CCF-2D-25D-SELECTION-20261202): the renderer reports a stationary right (crop) / middle (fell) click
+  // on the tree that is already selected; this runs exactly the side panel's own controls for that tree. Crop toggles via
+  // onCrop (the Crop Tree button); Fell adds via onAddReference (Fell this tree) or removes a Pending Fell via removePending
+  // (Remove from Work Plan). Nothing is approved or executed, and eligibility and refusals stay with those commands and the
+  // engine. Read-only survey inspection, other map tools, a busy page or a different tree do nothing.
+  function handleQuickMark(request) {
+    if (!request || !state.woodlandChosen || state.inspection || !state.view || state.mapMode !== 'tree' || state.selectedJuvenile) return;
+    if (state.batch || state.queueRunning) { waitForBatch(); return; }
+    if (state.busy) return;
+    const areaId = state.areaId;
+    const treeId = selectedId();
+    if (!treeId || request.treeId !== treeId || request.areaId !== areaId || !livingIn(areaId, treeId)) return;
+    if (request.action === 'crop') { onCrop(); return; }
+    if (request.action !== 'fell') return;
+    const item = itemOf(areaId, treeId);
+    if (!item) return;
+    if (item.status === 'PendingFell') { removePending(areaId, treeId); return; }
+    // onAddReference returns without a word for these two cases (the side panel hides Fell this tree for them), so show
+    // the recovery text the engine refusal would carry instead of failing silently. Everything else, including a Living
+    // tree under an approved plan (onAddReference's own alert), goes through onAddReference unchanged.
+    if (item.status === 'ApprovedFell') {
+      showAlert([el('p', { class: 'alert-title' }, 'Not sent: Fell ' + treeLabel(treeId)), el('p', null, recoveryFor('WorkPlanAlreadyApproved'))]);
+      return;
+    }
+    if (item.isCrop) {
+      showAlert([el('p', { class: 'alert-title' }, 'Not sent: Fell ' + treeLabel(treeId)), el('p', null, recoveryFor('CropTreeRetained'))]);
+      return;
+    }
+    onAddReference();
   }
 
   async function handleMapIntent(intent) {
