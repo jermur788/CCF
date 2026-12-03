@@ -421,8 +421,8 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   // Static guards for the adapter's pointer handling (the live behaviour is checked in Chromium by drive-selection.mjs).
   // CCF-2D-25D-QUICKMARK-20261202: the right / middle travel gate is now QUICK_MARK_TRAVEL_PX (10 px); left keeps 5 px.
   ok(/QUICK_MARK_ACTIONS = Object\.freeze\(\{ 1: 'fell', 2: 'crop' \}\)/.test(adapterSrc) && /travelPx > QUICK_MARK_TRAVEL_PX\) return outcome\('drag'\)/.test(adapterSrc) &&
-    /t\.treeId === sel\.id && t\.areaId === sel\.areaId/.test(adapterSrc) && /if \(!isSelected\(hit\)\) return outcome\('not-selected-tree'\)/.test(adapterSrc),
-    'SP-U12 adapter: right = crop, middle = fell, gated on travel <= 10 px and a pick of the exact selected tree');
+    /if \(!sel \|\| sel\.kind !== 'tree' \|\| !sel\.id\) return outcome\('no-selection'\)/.test(adapterSrc),
+    'SP-U12 adapter: right = crop, middle = fell, gated on travel <= 10 px and on a tree being selected');
   ok(/addEventListener\('contextmenu', onContextMenu\)/.test(adapterSrc) && /addEventListener\('auxclick', onAuxClick\)/.test(adapterSrc) &&
     /removeEventListener\('contextmenu', onContextMenu\)/.test(adapterSrc) && /canvasEl\.addEventListener\('mousedown', onMouseDownAux\)/.test(adapterSrc),
     'SP-U13 context menu / middle autoscroll suppressed on the canvas only, and the listeners are removed on destroy');
@@ -441,10 +441,10 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   // wheel only ever call preventDefault there (QM-U08 guards that), so the replay skips them.
   const { createPressTracker, QUICK_MARK_TRAVEL_PX } = await import(join(view25d, 'adapter.js'));
   const E = (type, button, buttons, x, y, pointerId = 1) => ({ type, button, buttons, clientX: x, clientY: y, pointerId });
-  function replay(seq, tracker = createPressTracker(), pick = null) {
+  function replay(seq, tracker = createPressTracker()) {
     const decisions = [];
     for (const e of seq) {
-      if (e.type === 'pointerdown') tracker.down(e, pick);
+      if (e.type === 'pointerdown') tracker.down(e);
       else if (e.type === 'pointermove') tracker.move(e);
       else if (e.type === 'pointerup') { const r = tracker.up(e); if (r.kind !== 'none') decisions.push(r); }
       else if (e.type === 'pointercancel') tracker.cancel();
@@ -505,10 +505,8 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   ok(partial.decisions.length === 0 && partial.tracker.active && partial.tracker.active.button === 0, 'QM-U06b a different button released while another is still down leaves the original press alone');
   const rcan = replay([E('pointerdown', 2, 2, 800, 471), E('contextmenu', 2, 2, 800, 471), E('pointercancel', 2, 0, 800, 471), E('pointerup', 2, 0, 800, 471)]);
   ok(rcan.decisions.length === 0 && rcan.idle, 'QM-U07 a pointercancel before pointerup ends the press with no click');
-  const pk = { areaId: 'A', treeId: 'T-1' };
-  const rp = replay(jit[0], createPressTracker(), pk);
-  ok(rp.decisions[0].pick === pk && replay([E('pointerdown', 7, 0, 0, 0), E('pointerup', 7, 0, 0, 0)]).decisions.length === 0,
-    'QM-U09 the press-time pick is carried to the release decision; buttons other than left / middle / right are ignored');
+  ok(replay([E('pointerdown', 7, 0, 0, 0), E('pointerup', 7, 0, 0, 0)]).decisions.length === 0 && replay([E('pointerdown', 3, 8, 0, 0), E('pointerup', 3, 0, 0, 0)]).decisions.length === 0,
+    'QM-U09 buttons other than left / middle / right (back / forward / pen eraser) are ignored');
   const body = (name) => { const i = adapterSrc.indexOf('    ' + name + ' = (event) =>'); return i < 0 ? '' : adapterSrc.slice(i, adapterSrc.indexOf('\n', i)); };
   const auxBodies = ['onContextMenu', 'onMouseDownAux', 'onAuxClick', 'onWheelDuringPress'].map(body);
   ok(auxBodies.every((b) => b.length > 0 && /preventDefault\(\)/.test(b) && !/tryQuickMark|presses\.(down|up|cancel|move)|emitIntent|onQuickMark/.test(b)) &&
@@ -517,9 +515,13 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
     'QM-U08 contextmenu / middle mousedown / auxclick / wheel handlers only preventDefault (the wheel only during a middle press) and never touch the press or dispatch');
   const up = adapterSrc.slice(adapterSrc.indexOf('onPointerUp = (event) =>'), adapterSrc.indexOf('onPointerCancel = () =>'));
   ok(/const press = presses\.up\(event\)/.test(up) && up.indexOf('refreshCursorSoon()') < up.indexOf("press.kind === 'released') return") &&
-    /tryQuickMark\(press\.button, event\.clientX, event\.clientY, press\.travelPx, press\.pick\)/.test(up) && /const DRAG_THRESHOLD_PX = 5;/.test(adapterSrc) &&
-    /QUICK_MARK_ACTIONS\[event\.button\] \? treePickAt\(event\.clientX, event\.clientY\) : null/.test(adapterSrc),
-    'QM-U10 adapter wiring: pointerup refreshes the cursor before returning on a released chord, quick marks use the press-time pick, left keeps DRAG_THRESHOLD_PX = 5');
+    /tryQuickMark\(press\.button, press\.travelPx\)/.test(up) && /const DRAG_THRESHOLD_PX = 5;/.test(adapterSrc),
+    'QM-U10 adapter wiring: pointerup refreshes the cursor before returning on a released chord, quick marks take only the button and travel (no pointer position), left keeps DRAG_THRESHOLD_PX = 5');
+  // Owner decision 2026-12-03: a right / middle click anywhere on the canvas acts on the selected tree; the pointer is not hit-tested.
+  const tq = adapterSrc.slice(adapterSrc.indexOf('function tryQuickMark('), adapterSrc.indexOf('\n  }\n', adapterSrc.indexOf('function tryQuickMark(')));
+  ok(tq.length > 200 && !/hitTestClientPoint|treePickAt|clientX|clientY/.test(tq) && /areaId: sel\.areaId, treeId: sel\.id/.test(tq) &&
+    tq.indexOf("outcome('drag')") < tq.indexOf("outcome('no-selection')") && tq.indexOf("outcome('mode')") < tq.indexOf('deps.onQuickMark(request)'),
+    'QM-U12 tryQuickMark never reads the pointer position: it targets the selection (areaId / id), after the drag, Select Tree mode and no-selection gates');
   const mainSrc2 = readFileSync(join(here, '../../src/Ui/multi/main.js'), 'utf8');
   const qm2 = mainSrc2.slice(mainSrc2.indexOf('function handleQuickMark'), mainSrc2.indexOf('async function handleMapIntent'));
   ok(/if \(state\.busy\) \{ notSent\(/.test(qm2) && /if \(!livingIn\(areaId, treeId\)\) \{ notSent\(/.test(qm2) && /tier: 'info'/.test(qm2) && !/if \(state\.busy\) return;/.test(qm2),

@@ -31,9 +31,9 @@ export function createPressTracker() {
   let press = null;
   return {
     get active() { return press; },
-    down(event, pick = null) {
+    down(event) {
       if (event.button !== 0 && !QUICK_MARK_ACTIONS[event.button]) return null;
-      press = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, button: event.button, maxTravelPx: 0, pick };
+      press = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, button: event.button, maxTravelPx: 0 };
       return press;
     },
     move(event) {
@@ -54,7 +54,7 @@ export function createPressTracker() {
       // Left keeps its original rule (end offset vs 5 px); right / middle use the furthest excursion vs 10 px.
       const travelPx = p.button === 0 ? endPx : Math.max(p.maxTravelPx, endPx);
       const limit = p.button === 0 ? DRAG_THRESHOLD_PX : QUICK_MARK_TRAVEL_PX;
-      return { kind: travelPx > limit ? 'drag' : 'click', button: p.button, travelPx, pick: p.pick };
+      return { kind: travelPx > limit ? 'drag' : 'click', button: p.button, travelPx };
     },
     cancel() { press = null; },
   };
@@ -588,17 +588,16 @@ export function createView25dRenderer() {
     return crownOpacityReduced;
   }
 
-  // ---- Quick marks: stationary right / middle click on the already-selected tree ---------------------------------------
-  // Strict gate: Select Tree mode, a tree already selected in the frame, travel <= QUICK_MARK_TRAVEL_PX (so right-drag pan
-  // and middle-drag dolly never mark), and the click must pick that exact selected tree. Anything else does nothing. The
-  // page's onQuickMark runs the side panel's own command, so eligibility, refusals and plan state stay with the engine.
-  // pressPick is the tree under the pointer when the button went down. OrbitControls pans (right) or dollies (middle) on
-  // every pixel of drift while the button is held, so by release the crown may have slid off the release point; the press
-  // pick is what the player actually clicked. The release point is still tried when the press was not on the selected tree.
-  function tryQuickMark(button, clientX, clientY, travelPx, pressPick) {
+  // ---- Quick marks: right / middle click acts on the already-selected tree ---------------------------------------------
+  // Owner decision (2026-12-03): once a tree is selected, a right or middle click ANYWHERE on the 2.5D canvas acts on that
+  // selected tree, wherever the pointer is (over another tree, bare ground or empty sky). The pointer position is not
+  // hit-tested. Gate: Select Tree mode, a tree selected in the frame, and travel <= QUICK_MARK_TRAVEL_PX, so a right-drag
+  // pan or middle-drag dolly never marks. With no tree selected nothing happens. The page's onQuickMark runs the side
+  // panel's own command and re-checks the selection, so eligibility, refusals and plan state stay with the engine.
+  function tryQuickMark(button, travelPx) {
     const action = QUICK_MARK_ACTIONS[button] || null;
-    const outcome = (why, request, pickedAt = null) => {
-      quickMarkInfo = { lastButton: button, lastOutcome: why, lastTravelPx: Number(travelPx.toFixed(2)), pickedAt,
+    const outcome = (why, request) => {
+      quickMarkInfo = { lastButton: button, lastOutcome: why, lastTravelPx: Number(travelPx.toFixed(2)), pickedAt: request ? 'selection' : null,
         dispatched: quickMarkInfo.dispatched + (request ? 1 : 0), lastRequest: request || null };
       return why;
     };
@@ -607,21 +606,9 @@ export function createView25dRenderer() {
     if (!lastFrame || lastFrame.mapMode !== 'tree') return outcome('mode');
     const sel = lastFrame.selection;
     if (!sel || sel.kind !== 'tree' || !sel.id) return outcome('no-selection');
-    const isSelected = (t) => Boolean(t) && t.treeId === sel.id && t.areaId === sel.areaId;
-    let hit = null;
-    let pickedAt = null;
-    if (isSelected(pressPick)) {
-      hit = pressPick;
-      pickedAt = 'press';
-    } else {
-      const h = hitTestClientPoint(clientX, clientY);
-      if (h && h.hitKind === 'tree' && h.treeId) { hit = h; pickedAt = 'release'; }
-    }
-    if (!hit) return outcome(pressPick ? 'not-selected-tree' : 'no-tree');
-    if (!isSelected(hit)) return outcome('not-selected-tree');
     if (!deps || typeof deps.onQuickMark !== 'function') return outcome('no-handler');
-    const request = Object.freeze({ action, areaId: hit.areaId, treeId: hit.treeId });
-    outcome('dispatched', request, pickedAt);
+    const request = Object.freeze({ action, areaId: sel.areaId, treeId: sel.id });
+    outcome('dispatched', request);
     deps.onQuickMark(request);
     return 'dispatched';
   }
@@ -807,9 +794,7 @@ export function createView25dRenderer() {
     onPointerDown = (event) => {
       hideHover('pointerdown');
       setTreeCursor(false); // let the stylesheet show grabbing while a button is held
-      // Right / middle: remember the tree under the pointer now, before OrbitControls starts panning / dollying the camera.
-      const pick = QUICK_MARK_ACTIONS[event.button] ? treePickAt(event.clientX, event.clientY) : null;
-      presses.down(event, pick);
+      presses.down(event);
     };
     onPointerMove = (event) => {
       lastPointer = { x: event.clientX, y: event.clientY };
@@ -859,7 +844,7 @@ export function createView25dRenderer() {
       refreshCursorSoon(); // also after a 'released' chord, so the cursor does not stay on grab
       if (press.kind === 'released') return;
       if (press.button !== 0) {
-        tryQuickMark(press.button, event.clientX, event.clientY, press.travelPx, press.pick);
+        tryQuickMark(press.button, press.travelPx);
         return;
       }
       if (press.kind === 'drag') return;

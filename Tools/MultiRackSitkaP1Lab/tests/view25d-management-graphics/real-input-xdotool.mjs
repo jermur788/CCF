@@ -8,7 +8,7 @@
 //   --phase diagnose  only logs the sequences and outcomes (no PASS / FAIL), for the root-cause audit;
 //   --phase verify    RI-00..RI-11 gates: stationary and 6-9 px jittered right / middle clicks toggle Crop Tree / Pending
 //                     Fell on the selected tree; a wheel notch during a middle press is swallowed; >= 20 px right / middle
-//                     drags never toggle; nothing on an unselected tree; engine refusals are shown; the browser context menu
+//                     drags never toggle; clicks away from the selected tree (over another tree or bare ground) act on the selected tree; engine refusals are shown; the browser context menu
 //                     and middle autoscroll stay suppressed; a reversed chord restores the pointer cursor; no pointercancel;
 //   --phase chord     debug only: one reversed chord with cursor / held-button samples every 100 ms.
 // --browser chromium (headed Chrome for Testing, CDP for setup) or firefox (system Firefox, WebDriver BiDi via bidi-shim.mjs).
@@ -380,18 +380,37 @@ async function verify(cdp, T) {
   check(rp.before.status === 'PendingFell' && rp.after.status === 'PendingFell' && !rp.after.crop && rp.quickMark.lastOutcome === 'dispatched' && rp.after.alert.length > 0 && rpOff.after.status === 'Living',
     'RI-11', `right-click on a Pending Fell tree is visibly refused by the engine ("${rp.after.alert.slice(0, 120)}"); no Crop; middle-click then removes the Pending Fell`, { q: rp.quickMark, alert: rp.after.alert });
 
-  // RI-08 unselected tree: nothing.
+  // RI-08 owner decision 2026-12-03: with T selected, real right / middle clicks ANYWHERE on the canvas act on T, wherever
+  // the pointer is: over another tree S and over bare ground. S and the selection never change.
   await fresh(cdp, T);
   let S = null;
   for (const id of T.others) { const q = await pointFor(cdp, T.areaId, id); if (q && q.robust) { S = { id, p: q }; break; } }
   if (!S) throw new Error('no robust click point on any other tree');
+  const G = await evaluate(cdp, `(async () => { const d = ${DIAG}; const canvas = ${CANVAS}; const rect = canvas.getBoundingClientRect();
+    const ground = (x, y) => { const h = d.hitTestClientPoint(x, y); return h && h.hitKind === 'ground'; };
+    for (let gy = 0.15; gy <= 0.9; gy += 0.05) for (let gx = 0.1; gx <= 0.9; gx += 0.04) {
+      const x = Math.round(rect.left + rect.width * gx), y = Math.round(rect.top + rect.height * gy);
+      if (document.elementFromPoint(x, y) !== canvas || !ground(x, y)) continue;
+      if ([[9, 0], [-9, 0], [0, 9], [0, -9]].every(([ox, oy]) => ground(x + ox, y + oy))) return { x, y };
+    }
+    return null; })()`);
+  if (!G) throw new Error('no robust bare-ground click point');
+  console.log(`INFO RI-08 other tree ${S.id} at ${S.p.x},${S.p.y}; bare ground at ${G.x},${G.y}`);
   await dismissAlert(cdp);
-  const before8 = await treeFacts(cdp, T.areaId, S.id);
-  const u1 = await capture(cdp, 'RI-08a-right-unselected', () => xClick(S.p.x, S.p.y, 'right'), T.areaId, S.id);
-  await fresh(cdp, T);
-  const u2 = await capture(cdp, 'RI-08b-middle-unselected', () => xClick(S.p.x, S.p.y, 'middle'), T.areaId, S.id);
-  check(u1.quickMark.lastOutcome === 'not-selected-tree' && u2.quickMark.lastOutcome === 'not-selected-tree' && !u2.after.crop && u2.after.status === before8.status &&
-    u2.after.selected === T.treeId && u2.after.planRev === before8.planRev, 'RI-08', `real right / middle clicks on an unselected tree change nothing (selection stays ${T.treeId})`, { u1: u1.quickMark, u2: u2.quickMark });
+  const sBefore = await treeFacts(cdp, T.areaId, S.id);
+  const awayFn = (pt, button) => async () => { await frameOn(cdp, T.areaId, T.treeId, 2.0); await xClick(pt.x, pt.y, button); };
+  const a1 = await capture(cdp, 'RI-08a-right-over-other-tree', awayFn(S.p, 'right'), T.areaId, T.treeId);
+  const a2 = await capture(cdp, 'RI-08b-right-over-ground', awayFn(G, 'right'), T.areaId, T.treeId);
+  const a3 = await capture(cdp, 'RI-08c-middle-over-other-tree', awayFn(S.p, 'middle'), T.areaId, T.treeId);
+  const a4 = await capture(cdp, 'RI-08d-middle-over-ground', awayFn(G, 'middle'), T.areaId, T.treeId);
+  const sAfter = await treeFacts(cdp, T.areaId, S.id);
+  const away = [a1, a2, a3, a4];
+  check(!a1.before.crop && a1.after.crop && !a2.after.crop && a3.after.status === 'PendingFell' && a4.after.status === 'Living' &&
+    away.every((q) => q.quickMark.lastOutcome === 'dispatched' && q.quickMark.lastRequest && q.quickMark.lastRequest.treeId === T.treeId && q.after.selected === T.treeId) &&
+    !a3.after.approved && a4.after.pendingCount === a1.before.pendingCount &&
+    sAfter.crop === sBefore.crop && sAfter.status === sBefore.status, 'RI-08',
+    `with ${T.label} selected, real right / middle clicks away from it act on ${T.label}: over tree ${S.id} Crop on, over bare ground Crop off, over ${S.id} Pending Fell added, over ground removed; ${S.id} and the selection unchanged`,
+    { a: away.map((q) => ({ q: q.quickMark, crop: q.after.crop, status: q.after.status })), sBefore, sAfter });
 
   // RI-09 reversed chord (left down, right down, left up, right up) leaves the pointer cursor over the tree, not grab.
   let settle = null;

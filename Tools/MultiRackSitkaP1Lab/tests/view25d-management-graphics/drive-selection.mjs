@@ -1,8 +1,9 @@
 // CCF Multi-2D — Angled 2.5D selection polish (CCF-2D-25D-SELECTION-20261202) verifier over native-Linux Playwright
 // Chromium (CDP, SwiftShader WebGL2). Real pointer input on the real page:
 //   SP-01..SP-04  pointer cursor over a selectable tree; reset over ground, during a drag and in Inspect Cell mode;
-//   SP-05..SP-09  stationary right-click quick mark: nothing on an unselected tree / ground; left-click then right-click
-//                 toggles Crop Tree through the side panel's own command; right-drag pans without toggling;
+//   SP-05..SP-09  stationary right-click quick mark: nothing with no tree selected; with a tree selected a right-click
+//                 anywhere on the canvas (over another tree or bare ground) toggles Crop Tree on the SELECTED tree through
+//                 the side panel's own command (owner decision 2026-12-03); right-drag pans without toggling;
 //   SP-10..SP-14  stationary middle-click quick mark: nothing on an unselected tree; left-click then middle-click adds and
 //                 removes Pending Fell (never approved, never executed); middle-drag never toggles; Crop Tree / Pending Fell
 //                 mutual exclusion surfaces the existing feedback;
@@ -261,7 +262,9 @@ async function run(cdp, audit) {
   check(f1.selected === null && f1.crop === f0.crop && f1.crop === false && f1.planRev === f0.planRev && f1.workRev === f0.workRev && q1.lastButton === 2 && q1.lastOutcome === 'no-selection' &&
     q1.dispatched === 0 && ctx1.length >= 1 && ctx1.every((e) => e.prevented && e.onCanvas), 'SP-05',
     `right-click on UNSELECTED tree ${T.label}: nothing happens (no selection, no Crop, plan revision ${f0.planRev} -> ${f1.planRev}; outcome "${q1.lastOutcome}"); the browser context menu is suppressed on the canvas`, { f0, f1, q1, ctx1 });
-  // Another tree selected: a right-click on T (not the selected tree) and on bare ground still does nothing.
+  // Owner decision 2026-12-03: with another tree S selected, a right-click anywhere on the canvas acts on S, wherever the
+  // pointer is. A right-click over T (a different tree) marks S as a Crop Tree; one over bare ground removes it again. T and
+  // the selection never change.
   const other = await evaluate(cdp, `(async () => { const st = ${STORE}; const a = st.state.view.areas.find((x) => x.areaId === ${JSON.stringify(T.areaId)});
     const t0 = a.trees.find((t) => t.treeId === ${JSON.stringify(T.treeId)}); const d = ${DIAG};
     const c = a.trees.filter((t) => t.isLiving && t.treeId !== t0.treeId && st.itemOf(a.areaId, t.treeId).status === 'Living' && !a.cropTreeIds.includes(t.treeId))
@@ -272,18 +275,25 @@ async function run(cdp, audit) {
   await selectByClick(cdp, T.areaId, S);
   const pT4 = await pointFor(cdp, T.areaId, T.treeId);
   const fS0 = await treeFacts(cdp, T.areaId, S);
+  const pG2 = await groundPoint(cdp); // found before any toggle so both clicks use the same camera
+  const pickT4 = await diag(cdp, `(() => { const h = d.hitTestClientPoint(${pT4.x}, ${pT4.y}); return h ? h.treeId : null; })()`);
   await clickButton(cdp, pT4.x, pT4.y, 'right');
+  await waitFor(cdp, `(async () => (${STORE}).state.view.areas.find((a) => a.areaId === ${JSON.stringify(T.areaId)}).cropTreeIds.includes(${JSON.stringify(S)}))()`, 'Crop on selected tree by right-click over another tree', 15000).catch(() => false);
   await idle(cdp);
   const qOther = await quickNow(cdp);
-  const pG2 = await groundPoint(cdp);
+  const fSOn = await treeFacts(cdp, T.areaId, S);
+  const fTOn = await treeFacts(cdp, T.areaId, T.treeId);
   await clickButton(cdp, pG2.x, pG2.y, 'right');
+  await waitFor(cdp, `(async () => !(${STORE}).state.view.areas.find((a) => a.areaId === ${JSON.stringify(T.areaId)}).cropTreeIds.includes(${JSON.stringify(S)}))()`, 'Crop off selected tree by right-click over ground', 15000).catch(() => false);
   await idle(cdp);
   const qGround = await quickNow(cdp);
   const fS1 = await treeFacts(cdp, T.areaId, S);
   const fT1 = await treeFacts(cdp, T.areaId, T.treeId);
-  check(qOther.lastOutcome === 'not-selected-tree' && qGround.lastOutcome === 'no-tree' && qGround.dispatched === 0 && fS1.selected === S && !fS1.crop && !fT1.crop &&
-    fS1.planRev === fS0.planRev && fS1.workRev === fS0.workRev, 'SP-06',
-    `with ${S} selected, right-click on a different tree ("${qOther.lastOutcome}") and on bare ground ("${qGround.lastOutcome}") change nothing: selection kept, no Crop on either tree, plan revision unchanged`, { qOther, qGround, fS0, fS1 });
+  check(pickT4 === T.treeId && qOther.lastOutcome === 'dispatched' && qOther.lastRequest && qOther.lastRequest.action === 'crop' && qOther.lastRequest.treeId === S &&
+    qGround.lastOutcome === 'dispatched' && qGround.lastRequest && qGround.lastRequest.treeId === S && qGround.dispatched === qOther.dispatched + 1 &&
+    !fS0.crop && fSOn.crop && !fS1.crop && !fTOn.crop && !fT1.crop && fSOn.selected === S && fS1.selected === S && fS1.pendingCount === fS0.pendingCount && !fS1.approved, 'SP-06',
+    `with ${S} selected, a right-click over a different tree (${T.label}) marks ${S} as a Crop Tree and a right-click over bare ground removes it: the pointer position does not matter; ${T.label} and the selection never change`,
+    { pickT4, qOther, qGround, fS0, fSOn, fS1, fTOn, fT1 });
   // Left-click T, then stationary right-click on T: Crop on; again: Crop off. Same command as the side-panel button.
   const pSel = await selectByClick(cdp, T.areaId, T.treeId);
   const before = await treeFacts(cdp, T.areaId, T.treeId);
