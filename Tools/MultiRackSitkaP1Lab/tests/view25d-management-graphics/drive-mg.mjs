@@ -126,12 +126,23 @@ async function advanceOneYear(cdp, year) {
   await waitFor(cdp, `document.getElementById('year-value')?.textContent?.trim() === '${year}'`, 'advance to Year ' + year, 90000);
   await sleep(300);
 }
+// Trunk's UI redesign (spec multi-2d-ui-redesign-v1 R1) opens the Work Plan as a centred overlay over the map. While it is
+// open the top-left map controls (including the 2.5D "Reduce crown opacity" toggle) are hidden by design, so close it with
+// its own Close button after Approve / Execute, as a player would, before touching the map again. Close never changes the plan.
+async function closePlanOverlay(cdp) {
+  if (await evaluate(cdp, "document.body.getAttribute('data-plan-overlay') === 'open'")) {
+    await clickEl(cdp, '#plan-close');
+    await waitFor(cdp, "document.body.getAttribute('data-plan-overlay') !== 'open'", 'Work Plan overlay closed');
+    await sleep(200);
+  }
+}
 async function approve(cdp) {
   await clickEl(cdp, '[data-pane-button="plan"]');
   await waitFor(cdp, "!document.getElementById('approve').disabled", 'Approve enabled');
   await clickEl(cdp, '#approve');
   await waitFor(cdp, "!document.getElementById('execute').disabled", 'Execute enabled');
   await sleep(300);
+  await closePlanOverlay(cdp);
 }
 async function execute(cdp) {
   await clickEl(cdp, '[data-pane-button="plan"]');
@@ -140,6 +151,7 @@ async function execute(cdp) {
   await clickEl(cdp, '#execute-confirm');
   await waitFor(cdp, `(async () => !(${STORE}).state.view.approved)()`, 'Work Plan executed', 60000);
   await sleep(500);
+  await closePlanOverlay(cdp);
 }
 const stateDigest = (cdp) => evaluate(cdp, `(async () => {
   const st = ${STORE}; const v = st.state.view;
