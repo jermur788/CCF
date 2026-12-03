@@ -3,6 +3,41 @@
 **Role:** sole implementation writer (Claude Opus 5.5, `claudeAgent/claude-opus-5-5`). I took over on a second machine from the interrupted 2026-12-03 session. This is not a self-review, and it claims no acceptance. Next step: Gemini 4 Neon reviews the exact pushed candidate on a fresh thread and on the review branch `review/multi-2d-view25d-quickmark-mouse-fix-20261202-v1`.
 **Status:** implemented and verified on native Linux (WSL2 Ubuntu, Xvfb + xdotool XTEST for real X11 input; Playwright Chrome for Testing 159 with SwiftShader WebGL2). Pushed, **not merged**, owner acceptance **not** claimed. **Unity NOT RUN** (out of scope: browser lab only).
 
+## Amendment 1: click anywhere acts on the selected tree (owner decision, 2026-12-03)
+
+After the first review, the owner played the build on the desktop and asked for a different rule: once a tree is selected, a right or middle click must take effect wherever the pointer is. The click still marks only the selected tree. Commit `3cfb3d7ff9614969931e6f6f479a863d6c16c047` implements this rule. Everything below this section describes the earlier rule at `684c896c` and remains valid history.
+
+**The rule now:**
+- In Select Tree mode, with a tree selected, a right click (Crop Tree) or middle click (Pending Fell) anywhere on the 2.5D canvas acts on that selected tree. "Anywhere" means over another tree, bare ground or sky.
+- `tryQuickMark(button, travelPx)` no longer reads the pointer position. The request is built from `lastFrame.selection` (`areaId`, `id`).
+- **Unchanged:**
+  - Nothing happens with no tree selected (`no-selection`).
+  - The gate is still Select Tree mode only.
+  - Presses that travel more than `QUICK_MARK_TRAVEL_PX` (10 px) stay right-drag pan / middle-drag dolly.
+  - `main.js` (not changed in this amendment) still re-checks that the request matches the selection, survey inspection, busy, batch and living state.
+  - Engine refusals still show.
+- The press-time pick (one raycast per press) is removed as dead code from `createPressTracker` and `onPointerDown`.
+- As a consequence, an earlier requirement no longer holds: "unselected trees and bare ground do nothing". A right or middle click over an unselected tree now marks the selected tree, not the tree under the pointer. Review finding F-01 (release-point fallback) is moot.
+
+**Files (`684c896c..3cfb3d7f`):**
+- `src/Ui/multi/map/view25d/adapter.js`: the rule above.
+- `tests/.../drive-selection.mjs`: SP-06 now asserts that with S selected, a right click over a different tree turns Crop on for S, a right click over bare ground turns it off, and the other tree and the selection stay unchanged.
+- `tests/.../real-input-xdotool.mjs`: RI-08 does the same with real X11 right and middle clicks, over another tree and over bare ground.
+- `tests/.../test-mg-units.mjs`: QM-U09 and QM-U10 updated; new QM-U12 guards that `tryQuickMark` never reads `hitTestClientPoint`, `treePickAt` or the client coordinates. 86 assertions.
+
+**Results at `3cfb3d7f`** (evidence `/home/jer/Development/CCF-Multi-2D-View25dQuickmarkFix-Evidence-20261203/`; Debug DLL sha256 `ea6359e96e7a6ce290e8cba3cb39c6c52ea08d1e860cc928bb79d79dba9b10eb`):
+
+| Check | Result |
+|---|---|
+| `BASELINE_DLL=<base> REAL_INPUT=chromium run-mg-linux.sh full-fix-3cfb3d7f` (16:27–16:50Z) | **OVERALL PASS (168 passed, 0 failed)**: U01 86 assertions; both viewports; perf PASS (identical calls / tris / instances to base); real input 13/0 |
+| `run-real-input-linux.sh anywhere-ri-1` (fix DLL) | 13/0; RI-08: R1-31 selected, real right / middle clicks over tree MA-A-0030 and over bare ground act on R1-31, MA-A-0030 unchanged |
+| The same new drivers against the **base** DLL (discrimination) | selection driver: SP-06, SP-20, SP-21, SP-21w, SP-24 FAIL; real input 9/4 (RI-05, RI-05w, RI-08, RI-09 FAIL) |
+| `node build/2d-gate/module-graph.mjs` | PASS (31 modules, acyclic) |
+
+The independent APPROVED verdict on `review/multi-2d-view25d-quickmark-mouse-fix-20261202-v1` (`e384de51`) covers `78857058`, **not** this amendment, so the amendment needs a fresh review. The owner has not accepted it yet.
+
+**Correction to row 3 of "Commands and results" (review finding F-03).** The base RI-05w failure is that the wheel event during the middle press was not `preventDefault()`ed, so the page could scroll. The 2 → 1.995 zoom change is the press's own ~0.25 % drift dolly. It occurs on base and fix alike and is within the gate's allowance.
+
 ## SHAs
 
 | Item | SHA |
