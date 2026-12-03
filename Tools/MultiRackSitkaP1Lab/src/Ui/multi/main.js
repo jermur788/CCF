@@ -2,7 +2,7 @@
 // Presentation authority (D-020): this script computes zero forestry, spacing, canopy, light, RD, DBH->radius or pruning rules.
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload. Pure inline SVG only; zero WebP.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
-import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
+import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, removePlanting, removePrune, reread, returnFocus, sendAdvance } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
@@ -21,7 +21,95 @@ import { OPENING_CHOICES, lessonById } from './tutorial/curriculum.js';
 import { initTutorial, tutorialAfterRender, tutorialEscape } from './tutorial/runner.js';
 import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, maxAdjacentLanes, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
 
-  const mapRenderer = assertMapRenderer(svgRenderer);
+  let mapRenderer = assertMapRenderer(svgRenderer);
+  let activeViewMode = '2d';
+  let view25dModulePromise = null;
+  let viewSwitchBusy = false;
+
+  function showView25dNotice(message) {
+    const notice = byId('view25d-notice');
+    if (!notice) return;
+    notice.textContent = message || '';
+    notice.hidden = !message;
+  }
+
+  function updateViewSwitchButtons() {
+    const btn2d = byId('view-mode-2d');
+    const btn25d = byId('view-mode-25d');
+    if (btn2d) btn2d.setAttribute('aria-pressed', String(activeViewMode === '2d'));
+    if (btn25d) btn25d.setAttribute('aria-pressed', String(activeViewMode === '25d'));
+    const pane = byId('map-pane');
+    if (pane) pane.setAttribute('data-view-mode', activeViewMode);
+    const host = byId('view25d-host');
+    if (host) host.hidden = activeViewMode !== '25d';
+  }
+
+  async function switchViewMode(nextMode) {
+    if ((nextMode !== '2d' && nextMode !== '25d') || nextMode === activeViewMode || viewSwitchBusy) return;
+    viewSwitchBusy = true;
+    try {
+      if (nextMode === '25d') {
+        showView25dNotice('');
+        let mod;
+        try {
+          if (!view25dModulePromise) view25dModulePromise = import('./map/view25d/adapter.js');
+          mod = await view25dModulePromise;
+        } catch {
+          view25dModulePromise = null;
+          showView25dNotice('2.5D Stand view could not be loaded — staying in 2D Map.');
+          announce('2.5D Stand view could not be loaded — staying in 2D Map.');
+          updateViewSwitchButtons();
+          return;
+        }
+        const candidate = assertMapRenderer(mod.createView25dRenderer());
+        const host = byId('view25d-host');
+        if (host) host.hidden = false;
+        const pane = byId('map-pane');
+        if (pane) pane.setAttribute('data-view-mode', '25d');
+        try {
+          candidate.mount(host, {
+            onIntent: handleMapIntent,
+            onQuickMark: handleQuickMark,
+            initialFrame: buildMapFrame(),
+            onContextLost: () => {
+              switchViewMode('2d').then(() => {
+                showView25dNotice('WebGL2 context lost — returned automatically to 2D Map.');
+                announce('WebGL2 context lost — returned automatically to 2D Map.');
+              });
+            },
+          });
+        } catch {
+          candidate.destroy();
+          activeViewMode = '2d';
+          updateViewSwitchButtons();
+          showView25dNotice('2.5D Stand view unavailable (WebGL2 unavailable) — staying in 2D Map.');
+          announce('2.5D Stand view unavailable — staying in 2D Map.');
+          return;
+        }
+        svgRenderer.destroy();
+        mapRenderer = candidate;
+        activeViewMode = '25d';
+        updateViewSwitchButtons();
+        if (state.view && state.labels) {
+          mapRenderer.render(buildMapFrame());
+          renderMapControls(mapRenderer.getCameraState());
+        }
+        announce('Switched to 2.5D Stand view.');
+        return;
+      }
+
+      mapRenderer.destroy();
+      mapRenderer = assertMapRenderer(svgRenderer);
+      activeViewMode = '2d';
+      showView25dNotice('');
+      updateViewSwitchButtons();
+      mapRenderer.mount(byId('map-pane'), { onIntent: handleMapIntent, initialFrame: buildMapFrame() });
+      if (state.view && state.labels) renderAll();
+      announce('Switched to 2D Map view.');
+    } finally {
+      viewSwitchBusy = false;
+    }
+  }
 
   // ---- MapFrame assembly (SPEC-multi-2d-renderer-seam-v1-V1 F-1/F-2) --------------------------------------------------
   // main.js owns all store reads/writes and pre-computes every selector output into a frozen MapFrame value.
@@ -124,10 +212,15 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       return treesById.get(treeId) || null;
     };
     const stemDiameterOf = (tree) => (tree && typeof tree.dbhCm === 'number' && tree.dbhCm > 0 ? tree.dbhCm / 100 : null);
+    // 2.5D Stand View: world position, size and crown base of every tree (living or dead) for the angled renderer.
+    const treeById = new Map((area.trees || []).map((t) => [t.treeId, t]));
+    const s4TreeById = new Map((s4 && Array.isArray(s4.trees) ? s4.trees : []).map((t) => [t.treeId, t]));
     const items = Object.freeze(sceneOf(aid).map((item) => {
       const sp = speciesOf(item.treeId);
       const deadTree = item.status === 'Felled' || item.status === 'NaturalDead' ? recordedTree(item.treeId) : null;
       const ps = pruneStatusOf(aid, item.treeId);
+      const tr = treeById.get(item.treeId) || null;
+      const st = s4TreeById.get(item.treeId) || null;
       let life = null;
       if (item.status === 'NaturalDead' && dl) {
         const record = deadwoodOfTree(aid, item.treeId);
@@ -141,8 +234,21 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
         // CCF-2D-FULLSCREEN R6: the on-screen short label ("R3-215"), formatted here by the store helper so the renderer
         // shows it without importing store.js.
         label: treeLabel(item.treeId),
+        // MG-04: species display name from the shared store helper, so the 2.5D hover pill reads "<Species> · R3-215"
+        // without importing store.js.
+        speciesLabel: speciesLabel(sp),
         u: item.u,
         v: item.v,
+        xM: tr && Number.isFinite(tr.xm) ? tr.xm : (area.extent.minXM + item.u),
+        zM: tr && Number.isFinite(tr.zm) ? tr.zm : (area.extent.minZM + area.extent.sideM - item.v),
+        elevationM: elevationOf(item) || elevationOf(tr),
+        dbhCm: tr && Number.isFinite(tr.dbhCm) ? tr.dbhCm : null,
+        // One heightM for both renderers: the 2.5D view needs every tree's recorded height; the SVG renderer only uses
+        // stemDiameterM. A dead tree missing from area.trees falls back to the R14 recorded-tree lookup.
+        heightM: tr && Number.isFinite(tr.heightM) ? tr.heightM
+          : (deadTree && typeof deadTree.heightM === 'number' ? deadTree.heightM : null),
+        crownBaseM: st && Number.isFinite(st.crownBaseHeightM) && st.crownBaseHeightM > 0 ? st.crownBaseHeightM : null,
+        lifeState: st && st.lifeState ? st.lifeState : (tr && tr.isLiving ? 'Living' : item.status),
         radiusM: item.radiusM,
         status: item.status,
         isCrop: Boolean(item.isCrop),
@@ -154,7 +260,6 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
         decayStageIndex,
         decayStage: decayStageIndex >= 0 ? life.stage : null,
         stemDiameterM: stemDiameterOf(deadTree),
-        heightM: deadTree && typeof deadTree.heightM === 'number' ? deadTree.heightM : null,
       });
     }));
 
@@ -162,7 +267,10 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       ? Object.freeze(s4.ground.map((cell) => Object.freeze({
         centreU: cell.centreU,
         centreV: cell.centreV,
+        xM: cell.centreXM,
+        zM: cell.centreZM,
         elevationM: elevationOf(cell),
+        polygon: cell.polygon,
       })))
       : Object.freeze([]);
 
@@ -277,12 +385,19 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
         const stemTree = recordedTree(record.treeId);
         deadwoodLogs.push(Object.freeze({
           deadwoodId: record.deadwoodId,
+          treeId: record.treeId,
           u: record.u,
           v: record.v,
           // R14: recorded stem diameter (m) and recorded pre-fall height used as a disclosed length proxy (no log length is recorded).
           stemDiameterM: stemDiameterOf(stemTree),
           lengthM: stemTree && typeof stemTree.heightM === 'number' && stemTree.heightM > 0 ? stemTree.heightM : null,
           lengthSource: 'height-proxy',
+          // 2.5D Stand View: world position and recorded size of the fallen stem.
+          xM: record.xm,
+          zM: record.zm,
+          dbhCm: record.dbhCm,
+          heightM: record.heightM,
+          elevationM: elevationOf(record),
           speciesId: spId,
           decayStageIndex: stage,
           decayStage: stage >= 0 ? record.life.stage : null,
@@ -1259,6 +1374,42 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
     return true;
   }
 
+  // 2.5D quick marks (CCF-2D-25D-SELECTION-20261202): the renderer reports a stationary right (crop) / middle (fell) click
+  // on the tree that is already selected; this runs exactly the side panel's own controls for that tree. Crop toggles via
+  // onCrop (the Crop Tree button); Fell adds via onAddReference (Fell this tree) or removes a Pending Fell via removePending
+  // (Remove from Work Plan). Nothing is approved or executed, and eligibility and refusals stay with those commands and the
+  // engine. Read-only survey inspection, other map tools, a busy page or a different tree do nothing.
+  function handleQuickMark(request) {
+    if (!request || !state.woodlandChosen || state.inspection || !state.view || state.mapMode !== 'tree' || state.selectedJuvenile) return;
+    if (state.batch || state.queueRunning) { waitForBatch(); return; }
+    const areaId = state.areaId;
+    const treeId = selectedId();
+    if (!treeId || request.treeId !== treeId || request.areaId !== areaId) return;
+    // A real click on the selected tree is never dropped without a word: a click while the previous command is still
+    // being sent, or on a selected tree that is no longer living, says so (non-blocking info) instead of doing nothing.
+    const notSent = (why) => showAlert([el('p', { class: 'alert-title' }, 'Not sent: ' + (request.action === 'crop' ? 'Crop Tree ' : 'Fell ') + treeLabel(treeId)),
+      el('p', null, why)], null, { tier: 'info', id: 'quick-mark-not-sent' });
+    if (state.busy) { notSent('The previous change is still being sent. Click again in a moment.'); return; }
+    if (!livingIn(areaId, treeId)) { notSent('Only living trees can be marked.'); return; }
+    if (request.action === 'crop') { onCrop(); return; }
+    if (request.action !== 'fell') return;
+    const item = itemOf(areaId, treeId);
+    if (!item) return;
+    if (item.status === 'PendingFell') { removePending(areaId, treeId); return; }
+    // onAddReference returns without a word for these two cases (the side panel hides Fell this tree for them), so show
+    // the recovery text the engine refusal would carry instead of failing silently. Everything else, including a Living
+    // tree under an approved plan (onAddReference's own alert), goes through onAddReference unchanged.
+    if (item.status === 'ApprovedFell') {
+      showAlert([el('p', { class: 'alert-title' }, 'Not sent: Fell ' + treeLabel(treeId)), el('p', null, recoveryFor('WorkPlanAlreadyApproved'))]);
+      return;
+    }
+    if (item.isCrop) {
+      showAlert([el('p', { class: 'alert-title' }, 'Not sent: Fell ' + treeLabel(treeId)), el('p', null, recoveryFor('CropTreeRetained'))]);
+      return;
+    }
+    onAddReference();
+  }
+
   async function handleMapIntent(intent) {
     if (!intent || !state.woodlandChosen) return;
     if (intent.kind === MAP_INTENT_KINDS.CAMERA_CHANGE) {
@@ -1288,7 +1439,25 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       return;
     }
 
-    if (intent.kind !== MAP_INTENT_KINDS.POINT_CLICK) return;
+    if (intent.kind === MAP_INTENT_KINDS.FOCUS_AREA) {
+      if (intent.areaId) await showArea(intent.areaId);
+      return;
+    }
+
+    if (intent.kind === MAP_INTENT_KINDS.SELECT_TREE) {
+      if (!intent.areaId || !intent.treeId) return;
+      state.overlap = null;
+      if (isMultiLaneStand() && intent.areaId !== state.areaId) {
+        if (!areaView(intent.areaId)) await showArea(intent.areaId);
+        chooseTree(intent.areaId, intent.treeId, false);
+        await refreshMultiStandFrame(intent.areaId, state.singleLaneMode, 'Focus ' + areaName(intent.areaId));
+        return;
+      }
+      chooseTree(intent.areaId, intent.treeId, false);
+      return;
+    }
+
+    if (intent.kind !== MAP_INTENT_KINDS.POINT_CLICK && intent.kind !== MAP_INTENT_KINDS.PROPOSE_GROUND_POINT) return;
     const areaId = intent.areaId;
     const localU = intent.u;
     const localV = intent.v;
@@ -1324,6 +1493,11 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       renderAll();
       byId('spot-heading').focus();
       announce('Provisional Draft Spot Clear (~1 m², 0.564 m ring) in ' + areaName(areaId) + ' at X ' + fixed(xM, 2) + ' m, Z ' + fixed(zM, 2) + ' m (snap OFF; zero order queued).');
+      return;
+    }
+
+    if (intent.kind === MAP_INTENT_KINDS.PROPOSE_GROUND_POINT) {
+      announce('No tree at this point — the selection is unchanged.');
       return;
     }
 
@@ -1709,6 +1883,13 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       if (pill) showArea(pill.getAttribute('data-strip-lane'));
     });
     byId('lane-mode-toggle').addEventListener('click', toggleSingleLaneMode);
+    const viewSwitch = byId('view-switch');
+    if (viewSwitch) {
+      viewSwitch.addEventListener('click', (event) => {
+        const btn = event.target.closest('[data-view-mode]');
+        if (btn) switchViewMode(btn.getAttribute('data-view-mode'));
+      });
+    }
     byId('lens-bar').addEventListener('click', (event) => {
       const btn = event.target.closest('[data-lens-btn]');
       if (btn) setLens(btn.getAttribute('data-lens-btn'), true);

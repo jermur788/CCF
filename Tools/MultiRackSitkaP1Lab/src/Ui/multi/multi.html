@@ -535,6 +535,7 @@
           <g id="selection-tag" class="overlay"></g>
         </g>
       </svg>
+      <div id="view25d-host" class="view25d-host" aria-label="Angled 2.5D stand view" hidden></div>
       <!-- Competitor ranks 1-5 as real buttons over the map, keyed by exact engine tree ID (UX-02). -->
       <div id="rank-layer" class="rank-layer" role="group" aria-label="Competitor ranks on the map: each button adds or removes that tree in the local Fell draft" hidden></div>
       <!-- R6: species-first hover tag ("Sitka spruce · R3-215"), never a native tooltip. -->
@@ -550,6 +551,17 @@
           <button type="button" id="history-open" class="ov-btn history-open" aria-controls="history-drawer" aria-expanded="false"><span class="ov-ico" aria-hidden="true">◷</span><span class="btn-title">History</span></button>
           <button type="button" id="learn-open" class="ov-btn ov-learn" aria-controls="pane-learn"><span class="ov-ico" aria-hidden="true">🎓</span><span class="btn-title">Learn</span></button>
           <button type="button" id="details-open" class="ov-btn ov-more" aria-haspopup="dialog" aria-label="Woodland details and more">⋯</button>
+        </div>
+        <!-- Angled 2.5D Stand View: the compact view switcher and the 2.5D display toggle share one row of floating pills. -->
+        <div class="ov-view-row">
+        <div id="view-switch" class="ov-pill view-switch" role="group" aria-label="Stand view mode">
+          <button type="button" id="view-mode-2d" class="view-switch-btn" data-view-mode="2d" aria-pressed="true">2D Map</button>
+          <button type="button" id="view-mode-25d" class="view-switch-btn" data-view-mode="25d" aria-pressed="false">2.5D Stand</button>
+        </div>
+        <!-- MG-06: display-only inspection aid of the 2.5D Stand view (shown by the 2.5D renderer only; opaque by default). -->
+        <div id="view25d-tools" class="ov-pill view25d-tools" role="group" aria-label="2.5D Stand view display" hidden>
+          <button type="button" id="view25d-crown-opacity" class="view-switch-btn" aria-pressed="false" title="See the ground under dense crowns (display only)">Reduce crown opacity</button>
+        </div>
         </div>
         <div id="lens-bar" class="ov-pill lens-bar" role="group" aria-label="Presentation lenses (view only — separate from tools)">
           <button type="button" class="lens-btn" data-lens-btn="woodland" aria-pressed="true"><span class="lens-key" aria-hidden="true">1</span><span class="lens-icon" aria-hidden="true">◈</span> Woodland</button>
@@ -607,6 +619,7 @@
 
       <div class="map-overlay ov-top-centre">
         <p id="tutorial-prompt" class="ov-pill tutorial-prompt" role="status" hidden></p>
+        <p id="view25d-notice" class="ov-pill view25d-notice" role="status" hidden></p>
         <div id="alert" class="alert ov-alert" role="region" aria-label="Priority-ranked woodland alerts" tabindex="-1"></div>
       </div>
 

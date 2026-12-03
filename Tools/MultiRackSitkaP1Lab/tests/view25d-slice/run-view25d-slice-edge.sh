@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# CCF Multi-2D — Angled 2.5D Stand View (Three.js) First Playable Slice targeted Edge CDP runner.
+# Runs drive-view25d-slice.mjs at both 1920x1080 and 1280x720 against both a flat server and a CCF_TEST_SYNTHETIC_SLOPE server.
+# Asset pass v2: also runs the two deterministic Node unit tests (species geometry, log orientation) first, and the
+# 1920x1080 drive saves the 4 mixed-species screenshots (Phase E). Unit-test detail lines are prefixed "UNIT " so the
+# summary PASS/FAIL count holds one line per unit-test file (U01, U02) plus the driver and server checks.
+# Usage: tests/view25d-slice/run-view25d-slice-edge.sh <evidence-dir outside the repository>
+set -uo pipefail
+
+p1_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+repo="$(git -C "$p1_root" rev-parse --show-toplevel)"
+dotnet_bin="${DOTNET:-$HOME/.dotnet/dotnet}"
+node_win="${NODE_WIN:-/mnt/c/Program Files/nodejs/node.exe}"
+ui_dll="$p1_root/src/Ui/bin/Debug/net8.0/sitkap1-ui.dll"
+evidence="${1:-}"
+
+[[ -n "$evidence" ]] || { echo "STOP: pass an external evidence directory as arg 1" >&2; exit 2; }
+[[ -x "$dotnet_bin" ]] || { echo "STOP: $dotnet_bin is not executable (set DOTNET)" >&2; exit 2; }
+[[ -x "$node_win" ]] || { echo "STOP: Windows node not found at $node_win (set NODE_WIN)" >&2; exit 2; }
+[[ -f "$ui_dll" ]] || { echo "STOP: build first: $dotnet_bin build $p1_root/src/Ui/SitkaP1.Ui.csproj" >&2; exit 2; }
+
+mkdir -p -- "$evidence"
+case "$(cd "$evidence" && pwd -P)/" in "$repo"/*) echo "STOP: evidence dir is inside repository" >&2; exit 2 ;; esac
+
+evidence_win="$(wslpath -w "$evidence")"
+driver_win="$(wslpath -w "$p1_root/tests/view25d-slice/drive-view25d-slice.mjs")"
+log="$evidence/view25d-slice-edge.log"
+: > "$log"
+say() { echo "$*" | tee -a "$log"; }
+
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/ccf-view25d-edge.XXXXXXXX")"
+case "$(cd "$scratch" && pwd -P)/" in "$repo"/*) echo "STOP: TMPDIR inside repository" >&2; rm -rf -- "$scratch"; exit 2 ;; esac
+cp -r -- "$p1_root/fixtures/derived" "$scratch/fixture"
+
+flat_pid=""
+slope_pid=""
+cleanup() {
+  for p in "$flat_pid" "$slope_pid"; do
+    if [[ -n "$p" ]] && kill -0 "$p" 2> /dev/null; then kill -KILL "$p" 2> /dev/null || true; fi
+  done
+  rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+
+start_server() {
+  local name="$1" slope_env="${2:-}" pid_var="$3" url_var="$4"
+  mkdir -p "$scratch/xdg-$name"
+  set -m
+  if [[ -n "$slope_env" ]]; then
+    ( cd "$scratch" && exec env XDG_DATA_HOME="$scratch/xdg-$name" CCF_TEST_SYNTHETIC_SLOPE="$slope_env" \
+        "$dotnet_bin" "$ui_dll" "$scratch/fixture" ) > "$scratch/server-$name.out" 2> "$scratch/server-$name.err" &
+  else
+    ( cd "$scratch" && exec env XDG_DATA_HOME="$scratch/xdg-$name" \
+        "$dotnet_bin" "$ui_dll" "$scratch/fixture" ) > "$scratch/server-$name.out" 2> "$scratch/server-$name.err" &
+  fi
+  local pid=$!
+  set +m
+  local url=""
+  for _ in $(seq 1 300); do
+    url="$(grep -oE 'http://127\.0\.0\.1:[0-9]+/s/[0-9a-f]{64}/' "$scratch/server-$name.out" | head -1 || true)"
+    [[ -n "$url" ]] && break
+    kill -0 "$pid" 2> /dev/null || break
+    sleep 0.1
+  done
+  [[ -n "$url" ]] || { say "FAIL S01-$name server printed no launch URL"; exit 1; }
+  printf -v "$pid_var" '%s' "$pid"
+  printf -v "$url_var" '%s' "${url%/}/multi"
+  say "SERVER $name started"
+}
+
+stop_server() {
+  local name="$1" pid="$2" rc=0
+  kill -INT "$pid" 2> /dev/null || true
+  for _ in $(seq 1 150); do kill -0 "$pid" 2> /dev/null || break; sleep 0.1; done
+  if kill -0 "$pid" 2> /dev/null; then kill -KILL "$pid" 2> /dev/null || true; fail=1; say "FAIL Z01-$name did not stop on SIGINT"; fi
+  wait "$pid" 2> /dev/null || rc=$?
+  if [[ "$rc" == 0 ]]; then say "PASS Z01-$name stopped cleanly on SIGINT"; else say "FAIL Z01-$name exit $rc"; fail=1; fi
+  if [[ -s "$scratch/server-$name.err" ]]; then say "FAIL Z02-$name stderr non-empty"; sed 's/^/  /' "$scratch/server-$name.err" | tee -a "$log"; fail=1; else say "PASS Z02-$name stderr empty"; fi
+}
+
+fail=0
+flat_url=""
+slope_url=""
+
+# Unit tests import the vendored ES modules, which Windows node cannot resolve from a \\wsl.localhost path
+# (package-scope lookup fails), so they run on the Linux node in PATH (set NODE_UNIT to override).
+node_unit="${NODE_UNIT:-$(command -v node || true)}"
+[[ -n "$node_unit" && -x "$node_unit" ]] || { echo "STOP: Linux node not found for unit tests (set NODE_UNIT)" >&2; exit 2; }
+
+run_unit() {
+  local id="$1" file="$2" out rc
+  out="$("$node_unit" "$p1_root/tests/view25d-slice/$file" 2>&1)"
+  rc=$?
+  printf '%s\n' "$out" | sed 's/^/UNIT /' | tee -a "$log" > /dev/null
+  if [[ "$rc" == 0 ]]; then say "PASS $id $file ($(printf '%s\n' "$out" | tail -1))"; else say "FAIL $id $file exit $rc"; fail=1; fi
+}
+say "=== UNIT (Node, deterministic) ==="
+run_unit U01 test-species-geometry.mjs
+run_unit U02 test-log-orientation.mjs
+
+start_server flat "" flat_pid flat_url
+start_server slope "slopeX=0.15,slopeZ=0.05,base=10" slope_pid slope_url
+
+say "=== DRIVE 1920x1080 (with screenshots) ==="
+"$node_win" "$driver_win" --url "$flat_url" --slope-url "$slope_url" --out "$evidence_win" --viewport 1920x1080 --save-screenshots 1 2>&1 \
+  | sed -E 's#/s/[0-9a-f]{64}/#/s/<capability>/#g' | tee -a "$log" || fail=1
+
+say "=== DRIVE 1280x720 ==="
+"$node_win" "$driver_win" --url "$flat_url" --slope-url "$slope_url" --out "$evidence_win" --viewport 1280x720 --save-screenshots 0 2>&1 \
+  | sed -E 's#/s/[0-9a-f]{64}/#/s/<capability>/#g' | tee -a "$log" || fail=1
+
+stop_server flat "$flat_pid"; flat_pid=""
+stop_server slope "$slope_pid"; slope_pid=""
+
+say "OVERALL: $([[ $fail == 0 ]] && echo PASS || echo FAIL) ($(grep -c '^PASS' "$log") passed, $(grep -c '^FAIL' "$log") failed)"
+exit "$fail"

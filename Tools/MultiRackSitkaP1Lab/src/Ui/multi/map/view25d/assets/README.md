@@ -1,0 +1,77 @@
+# view25d realistic assets (V3) — offline conversion
+
+The Angled 2.5D Stand View draws Sitka spruce, sessile oak and European beech (living trees, fresh stumps, snags and
+fallen logs) from geometry and textures converted **offline** from the owner-supplied `CCF_Woodland_Asset_Pack_V2`.
+
+Nothing in this folder is loaded at runtime. The UI host serves only explicitly registered modules
+(`SitkaP1.Ui.csproj` embedded resources + the `MultiRoutes.cs` allow-list), so copying GLB/PNG files here would do
+nothing. Instead `pack-assets.py` writes a generated block at the end of `../geometry.js`:
+
+```
+// ==== BEGIN GENERATED ASSET PAYLOAD (...) ==== //
+const ASSET_PAYLOAD_META = {...};             // models, primitives, reference dimensions, buffer views
+const ASSET_PAYLOAD_BLOB_BASE64 = [...].join('');   // one packed binary (uint16 positions/uvs, int8 normals, uint16 indices)
+const ASSET_PAYLOAD_TEXTURES = {...};         // data:image/png;base64 URIs for the textures the renderer samples
+// ==== END GENERATED ASSET PAYLOAD ==== //
+```
+
+`geometry.js` decodes the blob once per page with `atob` (no `fetch`, no object URLs, no new imports or routes) and
+decodes each texture from its `data:` URI with an `Image`. Never edit the generated block by hand.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `pack-assets.py` | Offline converter, Python 3 standard library only. Verifies the archive, parses GLB, quantises, de-duplicates, downsamples PNG, writes the block. |
+| `asset-manifest.json` | Byte-identical retained copy of the pack's manifest (SHA-256 `e755ea9e494674a555377bcef1c80d7e714c2f8f2d186682a645faac1cdf2b9c`). |
+| `provenance.json` | Conversion command, source hashes, output hash and size, material mapping, per-model vertex/triangle counts, embedded texture list, what is not embedded and why. |
+| `README.md` | This file. |
+
+The 83 MB pack itself, its reference/concept images and the staged copies stay **outside** the repository
+(archive: `CCF_Woodland_Asset_Pack_V2.zip`, 83,371,440 bytes, SHA-256
+`652f108c6744117670db1ba4ee777e93a5e6a36103559561738c1aa0c80a1e24`).
+
+## Regenerate / verify
+
+From a WSL or Linux shell (any working directory):
+
+```bash
+python3 -I Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-assets.py --zip /path/to/CCF_Woodland_Asset_Pack_V2.zip
+# verify the committed block is reproducible (writes nothing, exit 0 = identical):
+python3 -I Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-assets.py --zip /path/to/CCF_Woodland_Asset_Pack_V2.zip --check
+# optionally stage the pack's models/textures to an external folder for inspection:
+python3 -I .../pack-assets.py --zip ... --stage-out /home/jer/.ccf-orch/staging/ccf-woodland-v2
+```
+
+The script stops with `PACK-ASSETS FAIL` if the archive size/hash, the manifest hash, any of the 69 per-file hashes,
+the 51 GLB / 18 PNG inventory, a living-tree crown envelope (base/top/radius vs manifest reference dimensions) or a
+triangle count does not match. Output bytes depend on the zlib version recorded in `provenance.json`.
+
+## What is embedded
+
+* 27 living-tree models: 3 species × 3 stable visual variants (`mature`, `dominant`, `suppressed` — art labels only,
+  never ecological classes) × LOD 0/1/2. Each keeps its `Trunk` node and its `Crown` node primitives (crown bark +
+  alpha-cut-out foliage) with separate materials.
+* 9 deadwood models: 3 species × `stump-fresh`, `snag`, `fallen-log`.
+* 11 textures: 3 bark colour (256 px, sRGB), 3 bark normal (128 px, linear), 3 foliage cut-out (512 px, edge-dilated),
+  `cut-end` (128 px), and `forest-floor`, a seamless 512 px composite made from the four supplied ground textures
+  (needle litter base with moss / leaf-litter / exposed-soil patches).
+
+Positions and UVs are quantised to 16 bits against each primitive's own range (sub-millimetre error); identical buffers
+(index buffers and foliage UVs shared by the variants, deadwood geometry shared by species) are stored once.
+
+## Not embedded (and why)
+
+* **Juvenile** models: existing frames give planted saplings a height only (no DBH, crown radius or crown base), so the
+  independent trunk/crown transform cannot be driven from existing state. The existing sapling markers are kept.
+* **Decayed stumps** (`stump-decayed`, `cut-end-decayed`): felled items expose no stump age/decay signal; all stumps use
+  the fresh asset. Snags and logs keep their existing decay stages as a shade step.
+* **Understorey** (`fern`, `bracken`, `bramble`): existing frames carry understorey only as overlay-cell cover fractions;
+  turning cover into plant instances would be a new presentation rule, so it is deferred.
+* Reference/concept PNGs and the pack previews are AI/CPU visual targets, not runtime art.
+
+## Licence / provenance note
+
+The pack README states the GLB geometry and PNG textures were generated procedurally from its included Python source
+with no downloaded model, library texture or third-party image, and makes no representation about exclusive copyright
+or a signed licence disposition. Public publication and production licensing acceptance are separate owner gates.

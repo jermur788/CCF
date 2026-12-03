@@ -44,6 +44,11 @@
     <EmbeddedResource Include="multi/map/contract.js" LogicalName="SitkaP1.Ui.multi.map.contract.js" />
     <EmbeddedResource Include="multi/map/minimap.js" LogicalName="SitkaP1.Ui.multi.map.minimap.js" />
     <EmbeddedResource Include="multi/map/renderer-svg.js" LogicalName="SitkaP1.Ui.multi.map.renderer-svg.js" />
+    <EmbeddedResource Include="multi/map/view25d/adapter.js" LogicalName="SitkaP1.Ui.multi.map.view25d.adapter.js" />
+    <EmbeddedResource Include="multi/map/view25d/geometry.js" LogicalName="SitkaP1.Ui.multi.map.view25d.geometry.js" />
+    <EmbeddedResource Include="multi/map/view25d/vendor/OrbitControls.js" LogicalName="SitkaP1.Ui.multi.map.view25d.vendor.OrbitControls.js" />
+    <EmbeddedResource Include="multi/map/view25d/vendor/three.core.min.js" LogicalName="SitkaP1.Ui.multi.map.view25d.vendor.three.core.min.js" />
+    <EmbeddedResource Include="multi/map/view25d/vendor/three.module.min.js" LogicalName="SitkaP1.Ui.multi.map.view25d.vendor.three.module.min.js" />
     <EmbeddedResource Include="multi/modes/interactive.js" LogicalName="SitkaP1.Ui.multi.modes.interactive.js" />
     <EmbeddedResource Include="multi/panels/fell-draft.js" LogicalName="SitkaP1.Ui.multi.panels.fell-draft.js" />
     <EmbeddedResource Include="multi/panels/inspector.js" LogicalName="SitkaP1.Ui.multi.panels.inspector.js" />

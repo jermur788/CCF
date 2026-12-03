@@ -1467,3 +1467,30 @@ body:not([data-plan-overlay="open"]) .plan-commit-bar { display: block; margin-t
 .log.dw-stage-2 > path, .log.dw-stage-2 > line, .log.dw-stage-2 > circle { opacity: .72; filter: saturate(.7); }
 .log.dw-stage-3 > path, .log.dw-stage-3 > line, .log.dw-stage-3 > circle { opacity: .58; filter: saturate(.45) brightness(.92); }
 .log.dw-stage-4 > path, .log.dw-stage-4 > line, .log.dw-stage-4 > circle { opacity: .44; filter: saturate(.2) brightness(.85); }
+/* ==== Angled 2.5D Stand View inside the full-screen layout (SPEC-multi-2d-functional-25d-v1-V1) ======================= */
+/* The [ 2D Map | 2.5D Stand ] switcher is its own floating pill in the top-left cluster, styled like the lens pill. */
+.view-switch.ov-pill { display: flex; flex-wrap: nowrap; gap: 2px; padding: 3px; }
+.view-switch-btn { min-width: 0; min-height: 32px; padding: .15rem .75rem; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: .9rem; font-weight: 650; white-space: nowrap; }
+.view-switch-btn:hover { background: rgba(145, 198, 250, .14); color: var(--text); }
+.view-switch-btn[aria-pressed="true"] { background: var(--blue); color: #fff; }
+/* The WebGL canvas fills the full-screen map pane edge to edge, under every floating pill (z-index 5) and the inspector
+   toggle (9). The canvas CSS box always tracks the pane; the adapter sets the drawing buffer and camera aspect on render(),
+   which main.js calls from its #map-pane ResizeObserver whenever the right-hand panel collapses or expands. */
+.view25d-host { position: absolute; inset: 0; z-index: 1; overflow: hidden; background: #0b1523; }
+.view25d-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.view25d-canvas:active { cursor: grabbing; }
+.map-pane[data-view-mode="25d"] #map, .map-pane[data-view-mode="25d"] #rank-layer, .map-pane[data-view-mode="25d"] #map-hover-tag { display: none; }
+.view25d-notice.ov-pill { max-width: 100%; padding: .3rem .75rem; border-color: var(--pending); color: var(--notice-text); font-size: .8rem; font-weight: 600; white-space: normal; }
+@media (max-width: 1599px) {
+  .view-switch-btn { min-height: 30px; padding: .1rem .55rem; font-size: .82rem; }
+}
+/* MG-04 / MG-06 (spec multi-2d-view25d-management-graphics-v1): the 2.5D hover pill (one reusable node, styled like the 2D
+   species-first hover tag) and the display-only "Reduce crown opacity" toggle, which exists only while 2.5D is mounted. */
+.view25d-hover { position: absolute; z-index: 2; margin: 0; padding: .2rem .55rem; border: 1px solid rgba(241, 213, 142, .55); border-radius: 6px; background: rgba(8, 16, 26, .92); color: #f4ecd2; font-size: .82rem; font-weight: 650; white-space: nowrap; pointer-events: none; }
+.view25d-hover[hidden] { display: none; }
+.view25d-tools.ov-pill { display: flex; flex-wrap: nowrap; gap: 2px; padding: 3px; }
+.view25d-tools[hidden], .map-pane:not([data-view-mode="25d"]) .view25d-tools { display: none; }
+/* The view switcher and the 2.5D crown toggle sit side by side (one row, not two) so the top-left stack stays short at
+   1280x720; the row itself takes no pointer events, like the overlay wrappers. */
+.ov-view-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; pointer-events: none; }
+.ov-view-row > * { pointer-events: auto; }
