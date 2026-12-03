@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>SitkaP1.Corridors.Tests</AssemblyName>
+    <RootNamespace>SitkaP1.Core.Corridors.Tests</RootNamespace>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!--
+    Compiles only the isolated corridor module plus this folder's own files. Pure BCL: no ProjectReference,
+    PackageReference, P0 binary, Unity, UI or other Core source.
+  -->
+  <ItemGroup>
+    <Compile Include="../../../src/Core/Corridors/**/*.cs" />
+  </ItemGroup>
+</Project>
