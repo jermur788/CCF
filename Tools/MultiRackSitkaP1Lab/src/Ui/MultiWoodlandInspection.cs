@@ -46,6 +46,12 @@ internal sealed partial class PlayerApi
         "api/multi/economy/quote",
         "api/multi/economy/history/year",
         "api/multi/stand",
+        // MULTI-2D UI & map controls: the inspector's marteloscope candidates, one tree's growth history and the batch-prune
+        // quote. Each takes the host lock, checks the fence and reads the committed root; none writes (MultiApi.Habitat.cs).
+        // Their mutating neighbours (habitat/mark, habitat/unmark, prune/batch/queue) stay refused.
+        "api/multi/candidates",
+        "api/multi/tree/history",
+        "api/multi/prune/batch/quote",
         "api/hit",
         "api/competition",
     };

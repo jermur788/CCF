@@ -178,16 +178,18 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
 
   // ---- "Prune All Eligible Crop Trees" (engine batch quote; read only while the Work Plan is open) -------------------------
   // Every figure is the engine's quote (POST api/multi/prune/batch/quote) with server-formatted money and time; the page
-  // decides nothing about eligibility, cost or hours. Shown only for sessions with pruning (Stage 4).
+  // decides nothing about eligibility, cost or hours. Shown only for sessions with pruning (Stage 4). The DBH window and the
+  // minimum height in the two window reasons come with the quote (display.dbhWindowDisplay / minHeightDisplay, from the
+  // engine's BatchPruneRules), so no rule value is written in this file.
   const BATCH_EXCLUSION_WORDS = Object.freeze({
-    HabitatTreePruneExcluded: 'Habitat Tree',
-    PruneTreeNotLiving: 'not living',
-    BatchPruneClassC: 'Class C stem',
-    BatchPruneDbhOutOfRange: 'DBH outside 12–22 cm',
-    BatchPruneTooShort: 'under 6 m tall',
-    WorkDuplicateTreeId: 'already in the Work Plan',
-    PruneMaxLiftsReached: 'all lifts done',
-    BatchPruneAtScheduledLift: 'already at its scheduled lift',
+    HabitatTreePruneExcluded: () => 'Habitat Tree',
+    PruneTreeNotLiving: () => 'not living',
+    BatchPruneClassC: () => 'Class C stem',
+    BatchPruneDbhOutOfRange: (d) => 'DBH outside ' + d.dbhWindowDisplay,
+    BatchPruneTooShort: (d) => 'under ' + d.minHeightDisplay + ' tall',
+    WorkDuplicateTreeId: () => 'already in the Work Plan',
+    PruneMaxLiftsReached: () => 'all lifts done',
+    BatchPruneAtScheduledLift: () => 'already at its scheduled lift',
   });
 
   async function refreshBatchPruneQuote(key) {
@@ -236,7 +238,7 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
       ' · landowner ', el('strong', { 'data-batch-hours': d.landownerTimeDisplay }, d.landownerTimeDisplay),
       ' (' + plural(q.landownerEligibleCount, 'tree', 'trees') + ' within landowner reach)');
     excluded.textContent = d.excludedByReason.length === 0 ? 'No Crop Tree is left out.'
-      : 'Left out: ' + d.excludedByReason.map((r) => r.count + ' ' + (BATCH_EXCLUSION_WORDS[r.reasonCode] || r.reasonCode)).join(' · ') + '.';
+      : 'Left out: ' + d.excludedByReason.map((r) => r.count + ' ' + (BATCH_EXCLUSION_WORDS[r.reasonCode] ? BATCH_EXCLUSION_WORDS[r.reasonCode](d) : r.reasonCode)).join(' · ') + '.';
     why.textContent = q.blockedCode === 'WorkPlanAlreadyApproved' ? 'The plan is approved, so editing is locked. Cancel the approved plan to change it.'
       : q.blockedCode === 'BatchPruneNothingEligible' ? 'No retained Crop Tree is eligible for a pruning lift now.'
         : 'One click adds every eligible tree as a pending Prune order. Nothing is cut until you approve and execute.';

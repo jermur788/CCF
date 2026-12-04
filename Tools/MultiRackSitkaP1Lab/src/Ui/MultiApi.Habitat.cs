@@ -184,13 +184,20 @@ internal sealed partial class PlayerApi
         EconomyDefaults.FormatEuros(quote.ContractorHourlyRateCents) + "/h",
         FormatMinutesAndHours(quote.TotalPersonMinutes),
         FormatMinutesAndHours(quote.LandownerMinutes),
+        // The R4 eligibility window, from the engine's own constants, so the page never repeats a rule value.
+        FormatWindowNumber(BatchPruneRules.MinDbhCm) + "–" + FormatWindowNumber(BatchPruneRules.MaxDbhCm) + " cm",
+        FormatWindowNumber(BatchPruneRules.MinHeightM) + " m",
         Array.AsReadOnly(quote.Excluded.GroupBy(e => e.ReasonCode, StringComparer.Ordinal)
             .Select(g => new MultiBatchPruneExclusionCountDto(g.Key, g.Count())).ToArray()));
+
+    private static string FormatWindowNumber(float value) =>
+        value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
 
     private sealed record MultiBatchPruneExclusionCountDto(string ReasonCode, int Count);
 
     private sealed record MultiBatchPruneDisplayDto(string ContractorCostDisplay, string ContractorCostPerTreeDisplay,
         string ContractorRateDisplay, string TotalPersonTimeDisplay, string LandownerTimeDisplay,
+        string DbhWindowDisplay, string MinHeightDisplay,
         IReadOnlyList<MultiBatchPruneExclusionCountDto> ExcludedByReason);
 
     private sealed record MultiBatchPruneQuotePayload(MultiAreaFence Fence, BatchPruneQuote Quote, MultiBatchPruneDisplayDto Display);
