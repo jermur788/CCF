@@ -18,6 +18,13 @@
 //          queued, with an alert that the racks could not be re-read (never unmarked with no Fell);
 //   UC-07g (R3-2) as UC-07f, but a second client moves the fence first so the Fell is refused (PlayerPlanStateStale): the
 //          designation is restored with the refusal reply's fence of the same woodland;
+//   UC-07h (R4-1) after the unmark a second client marks the SAME tree as a Crop Tree with the post-unmark fence, rack reads
+//          fail and the Fell is refused (PlayerPlanStateStale): the recovery reads the tree's state from a fresh GET
+//          api/multi/view, sends no habitat/mark, the Crop mark survives and the notice names the Crop conflict;
+//   UC-07h2 (R4-1) as UC-07h but the view read fails too: the state comes from the Fell refusal reply's own view and fence;
+//   UC-07i (R4-2) the Fell commits but its reply is replaced by the host's 503 MultiViewPayloadBudgetExceeded envelope: no
+//          habitat/mark, the committed Fell stays pending, and a fresh read confirms it (never "no Fell queued");
+//   UC-07i2 (R4-2) as UC-07i but every read after the unmark fails: commands lock with an honest uncertain-outcome notice;
 //   UC-07e (R3-1) a same-recipe, same-seed replacement woodland is started before the first rack read after the unmark
 //          answers: the page sends no Fell and no mark, and the replacement equals its creation response;
 //   UC-07c (T2) another client starts a new woodland (same recipe and seed, same tree IDs) between the unmark and the Fell:
@@ -29,7 +36,7 @@
 //          its inspection card;
 //   UC-10  the Work Plan shows the engine batch quote (count, contractor cost, landowner hours) and one click queues exactly
 //          the quoted stems as pending Prune orders;
-//   UC-11  T snaps the 2.5D camera to ~90 degrees and back to ~40 degrees with the same selected tree, the same Work Plan
+//   UC-11  T snaps the 2.5D camera to ~90 degrees (each sample waits for the snap's documented end, snap.animating false) and back to ~40 degrees with the same selected tree, the same Work Plan
 //          marks, the same camera target and no page reload or view re-read; T does nothing while typing or in a modal;
 //   UC-11c with the pointer still over a tree whose pixel shows a different tree overhead, the hover pill names the same
 //          tree before, during and after both snaps; real pointer movement resumes hit-based hover;
@@ -107,6 +114,17 @@ const facts = (cdp, areaId, treeId) => evaluate(cdp, `(async () => {
 
 // The whole alert region text (facts() keeps only its first 300 characters).
 const alertText = (cdp) => evaluate(cdp, `(document.getElementById('alert')?.textContent || '').replace(/\\s+/g, ' ').trim()`);
+
+// Press T and wait for that snap to reach its documented end state (d.camera.snap.animating === false after the snap count
+// moved on), bounded; returns the milliseconds it took, or null if it did not complete in time. The sample afterwards is the end state, not whatever a fixed sleep happened to catch.
+async function snapT(cdp, timeoutMs = 5000) {
+  const before = await diag(cdp, 'd.camera.snap ? d.camera.snap.snaps : 0');
+  const started = Date.now();
+  await key(cdp, 't', 'KeyT');
+  const completed = await waitFor(cdp, `(async () => { const d = ${DIAG}; return d.camera.snap && d.camera.snap.snaps > ${before} && d.camera.snap.animating === false; })()`,
+    'T snap completion', timeoutMs).catch(() => false);
+  return completed ? Date.now() - started : null;
+}
 
 async function run(cdp, audit) {
   await cdp.send('Page.navigate', { url });
@@ -367,22 +385,20 @@ async function run(cdp, audit) {
   const viewReads = () => evaluate(cdp, `performance.getEntriesByType('resource').filter((e) => /api\\/multi\\/(view|stand)/.test(e.name)).length`);
   const reads0 = await viewReads();
   const cam0 = await diag(cdp, '({ el: d.camera.elevationDeg, polar: d.camera.polarAngleDeg, target: d.camera.target, rings: d.management.workRings.length, overhead: d.camera.overhead })');
-  await key(cdp, 't', 'KeyT');
-  await sleep(800);
+  const snapMs1 = await snapT(cdp);
   const cam1 = await diag(cdp, '({ el: d.camera.elevationDeg, polar: d.camera.polarAngleDeg, target: d.camera.target, rings: d.management.workRings.length, overhead: d.camera.overhead, snap: d.camera.snap })');
   const sel1 = await evaluate(cdp, `(async () => (${STORE}).selectedId())()`);
   const pressed1 = await evaluate(cdp, `document.getElementById('view25d-overhead').getAttribute('aria-pressed')`);
   if (outDir) telemetry.overheadShot = await saveScreenshot(cdp, outDir, `uc-overhead-${vp}.png`);
-  await key(cdp, 't', 'KeyT');
-  await sleep(800);
+  const snapMs2 = await snapT(cdp);
   const cam2 = await diag(cdp, '({ el: d.camera.elevationDeg, polar: d.camera.polarAngleDeg, target: d.camera.target, rings: d.management.workRings.length, overhead: d.camera.overhead })');
   const sel2 = await evaluate(cdp, `(async () => (${STORE}).selectedId())()`);
   const reads1 = await viewReads();
   const noReload = await evaluate(cdp, 'window.__ucNoReload === 1');
   const sameTarget = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.05);
-  check(cam1.el >= 89.9 && cam1.overhead && pressed1 === 'true' && Math.abs(cam2.polar - 40) < 0.5 && !cam2.overhead && sel1 === S.treeId && sel2 === S.treeId &&
+  check(snapMs1 !== null && snapMs2 !== null && cam1.el >= 89.9 && cam1.overhead && pressed1 === 'true' && Math.abs(cam2.polar - 40) < 0.5 && !cam2.overhead && sel1 === S.treeId && sel2 === S.treeId &&
     cam1.rings === cam0.rings && cam2.rings === cam0.rings && sameTarget(cam1.target, cam0.target) && sameTarget(cam2.target, cam0.target) && reads1 === reads0 && noReload,
-    'UC-11', `T snaps to overhead (elevation ${cam0.el} -> ${cam1.el} deg) and back (polar ${cam2.polar} deg) with ${S.treeId} still selected, ${cam0.rings} Work Plan rings kept, camera target unchanged, ${reads1 - reads0} view re-reads, no reload`, { cam0, cam1, cam2, sel1, sel2, reads0, reads1 });
+    'UC-11', `T snaps to overhead (elevation ${cam0.el} -> ${cam1.el} deg) and back (polar ${cam2.polar} deg) with ${S.treeId} still selected, ${cam0.rings} Work Plan rings kept, camera target unchanged, ${reads1 - reads0} view re-reads, no reload`, { cam0, cam1, cam2, sel1, sel2, reads0, reads1, snapMs1, snapMs2 });
   // T is ignored while typing and while the Work Plan overlay (a modal) is open.
   await evaluate(cdp, `(() => { const i = document.getElementById('quick-id'); i.focus(); return true; })()`);
   await key(cdp, 't', 'KeyT');
@@ -407,11 +423,9 @@ async function run(cdp, audit) {
       if (document.elementFromPoint(x, y) !== canvas) continue;
       const h = d.hitTestClientPoint(x, y); if (h && h.hitKind === 'tree') out.push({ x, y, treeId: h.treeId }); }
     return out; })()`);
-  await key(cdp, 't', 'KeyT');
-  await sleep(800);
+  await snapT(cdp);
   const overIds = await evaluate(cdp, `(async () => { const d = ${DIAG}; return ${J(hoverPts)}.map((p) => { const h = d.hitTestClientPoint(p.x, p.y); return h && h.hitKind === 'tree' ? h.treeId : null; }); })()`);
-  await key(cdp, 't', 'KeyT');
-  await sleep(800);
+  await snapT(cdp);
   const hp = hoverPts.find((p, i) => overIds[i] !== p.treeId) || null;
   let hb = null, ho = null, ha = null, hm = null;
   if (hp) {
@@ -420,20 +434,21 @@ async function run(cdp, audit) {
     await mouseMove(cdp, hp.x, hp.y);
     await waitFor(cdp, `(async () => { const d = ${DIAG}; return d.hover.visible && d.hover.treeId === ${J(hp.treeId)}; })()`, 'hover before snap', 5000).catch(() => {});
     hb = await diag(cdp, 'd.hover');
+    const snapsBefore = await diag(cdp, 'd.camera.snap ? d.camera.snap.snaps : 0');
     await key(cdp, 't', 'KeyT');
     await sleep(350);
     const mid = await diag(cdp, '({ hover: d.hover, animating: d.camera.snap && d.camera.snap.animating })');
-    await sleep(600);
+    const overheadDone = await waitFor(cdp, `(async () => { const d = ${DIAG}; return d.camera.snap && d.camera.snap.snaps > ${snapsBefore} && d.camera.snap.animating === false; })()`, 'overhead snap completion', 5000).catch(() => false);
     ho = await diag(cdp, '({ hover: d.hover, el: d.camera.elevationDeg, under: (() => { const h = d.hitTestClientPoint(' + hp.x + ', ' + hp.y + '); return h && h.hitKind === "tree" ? h.treeId : null; })() })');
     ho.mid = mid;
-    await key(cdp, 't', 'KeyT');
-    await sleep(900);
+    ho.completed = overheadDone;
+    ho.returnMs = await snapT(cdp);
     ha = await diag(cdp, '({ hover: d.hover, polar: d.camera.polarAngleDeg })');
     await mouseMove(cdp, hp.x + 3, hp.y + 3);
     await sleep(350);
     hm = await diag(cdp, 'd.hover');
   }
-  check(hp !== null && hb.visible && hb.treeId === hp.treeId && ho.hover.visible && ho.hover.treeId === hp.treeId && ho.hover.held && ho.el >= 89.9 &&
+  check(hp !== null && ho.completed === true && ho.returnMs !== null && hb.visible && hb.treeId === hp.treeId && ho.hover.visible && ho.hover.treeId === hp.treeId && ho.hover.held && ho.el >= 89.9 &&
     ho.under !== hp.treeId && ho.mid.hover.treeId === hp.treeId && ha.hover.visible && ha.hover.treeId === hp.treeId && Math.abs(ha.polar - 40) < 0.5 && !hm.held,
     'UC-11c', `pointer fixed at (${hp && hp.x}, ${hp && hp.y}): hovered ${hb && hb.treeId} before T, ${ho && ho.hover.treeId} overhead (the pixel now shows ${ho && ho.under}), ${ha && ha.hover.treeId} back at 40 deg; a real pointer move ends the hold (held=${hm && hm.held})`,
     { hp, hb, ho, ha, hm });
@@ -582,6 +597,153 @@ async function run(cdp, audit) {
   if (otherG) await apiCommand(cdp, 'api/multi/pending/remove', otherG);
   if (rg.enginePendingFell) await apiCommand(cdp, 'api/multi/pending/remove', G);
   if (rg.engineHabitat) await apiCommand(cdp, 'api/multi/habitat/unmark', G);
+  await reread(cdp);
+
+  // ---- UC-07h / UC-07h2 (R4-1) a second client designates the SAME tree a Crop Tree after the unmark -----------------------
+  // The page's unmark is real; every GET api/multi/stand after it fails (504). On the page's Fell request a second client
+  // marks the SAME tree as a Crop Tree with the fence that Fell carries (the post-unmark fence), so the Fell is refused
+  // PlayerPlanStateStale. The recovery must read the tree's state from one authoritative view, see the Crop designation and
+  // send NO habitat/mark (the engine's Habitat mark would erase the Crop mark). UC-07h: the page's GET api/multi/view works,
+  // so the state comes from that fresh read. UC-07h2: that read fails too (504), so the state comes from the Fell refusal
+  // reply's own view and fence.
+  const installCropConflict = (T, failView) => evaluate(cdp, `(() => { const real = window.__ucRealFetch || window.fetch; window.__ucRealFetch = real;
+    window.__ucFail = false; window.__ucStandFailed = 0; window.__ucViewFailed = 0; window.__ucSeq = []; window.__ucCropClient = null; window.__ucCropOnce = true;
+    window.fetch = async (input, init) => {
+      const u = String(input && input.url ? input.url : input);
+      if (/api\\/multi\\/(habitat|pending|crop)\\//.test(u)) window.__ucSeq.push(u.replace(/^.*api\\/multi\\//, ''));
+      if (window.__ucFail && u.includes('api/multi/stand')) { window.__ucStandFailed++; return new Response('{}', { status: 504, headers: { 'Content-Type': 'application/json' } }); }
+      if (window.__ucFail && ${J(Boolean(failView))} && /api\\/multi\\/view(\\?|$)/.test(u)) { window.__ucViewFailed++; return new Response('{}', { status: 504, headers: { 'Content-Type': 'application/json' } }); }
+      if (window.__ucCropOnce && u.includes('api/multi/pending/add')) {
+        window.__ucCropOnce = false;
+        const body = JSON.parse(init.body);
+        const r = await real('api/multi/crop/mark', { method: 'POST', cache: 'no-store', credentials: 'omit', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fence: body.fence, areaId: ${J(T.areaId)}, treeId: ${J(T.treeId)} }) });
+        let p = null; try { p = await r.json(); } catch { p = null; }
+        window.__ucCropClient = { status: r.status, fenceRev: body.fence && body.fence.planStateRevision, newRev: p && p.view ? p.view.planStateRevision : null };
+      }
+      const res = await real(input, init);
+      if (u.includes('api/multi/habitat/unmark')) window.__ucFail = true;
+      return res;
+    }; return true; })()`);
+  const runCropConflict = async (T, failView, tag) => {
+    await apiCommand(cdp, 'api/multi/habitat/mark', T);
+    await reread(cdp);
+    await selectByLabel(cdp, T.treeId);
+    const before = await facts(cdp, T.areaId, T.treeId);
+    await installCropConflict(T, failView);
+    await clickEl(cdp, '#add-reference');
+    await sleep(300);
+    await clickEl(cdp, '#habitat-fell-confirm');
+    await waitFor(cdp, `(async () => (${STORE}).state.habitatFellOutcome !== null)()`, tag + ' habitat fell outcome', 20000).catch(() => {});
+    await idle(cdp);
+    await sleep(300);
+    const outcome = await evaluate(cdp, `(async () => (${STORE}).state.habitatFellOutcome)()`);
+    const locked = await evaluate(cdp, `(async () => Boolean((${STORE}).state.lock))()`);
+    const seq = await evaluate(cdp, `({ seq: window.__ucSeq, standFailed: window.__ucStandFailed, viewFailed: window.__ucViewFailed, crop: window.__ucCropClient })`);
+    await evaluate(cdp, `(() => { window.fetch = window.__ucRealFetch; return true; })()`);
+    const alert = await alertText(cdp);
+    const v = (await fetchJson(cdp, 'api/multi/view')).payload.view;
+    const a = v.areas.find((x) => x.areaId === T.areaId);
+    return { before, outcome, locked, seq, alert, engineCrop: a.cropTreeIds.includes(T.treeId), engineHabitat: a.habitatTreeIds.includes(T.treeId),
+      enginePendingFell: v.pending.some((p) => p.areaId === T.areaId && p.treeId === T.treeId) };
+  };
+  const cropConflictOk = (r, source) => r.before.habitat && r.seq.crop && r.seq.crop.status === 200 && r.seq.standFailed >= 2 &&
+    JSON.stringify(r.seq.seq) === '["habitat/unmark","pending/add"]' && r.outcome && r.outcome.fellQueued === false &&
+    r.outcome.fellCode === 'PlayerPlanStateStale' && r.outcome.markCode === 'NotSent' && r.outcome.restored === false && r.outcome.conflict === 'Crop' &&
+    r.outcome.stateSource === source && !r.locked && r.engineCrop && !r.engineHabitat && !r.enginePendingFell &&
+    /Crop Tree/.test(r.alert) && /was not restored/.test(r.alert) && /Check the Work Plan/.test(r.alert) &&
+    !/restored in this woodland/.test(r.alert) && !/made no other change/i.test(r.alert) && !/Nothing else changed/i.test(r.alert);
+  const cropConflictText = (r, what) => `(R4-1) unmark committed, ${r.seq.standFailed} rack reads failed${r.seq.viewFailed ? ` and ${r.seq.viewFailed} view read(s) failed` : ''}; a second client marked the same tree Crop with the post-unmark fence (HTTP ${r.seq.crop && r.seq.crop.status}, revision ${r.seq.crop && r.seq.crop.fenceRev} -> ${r.seq.crop && r.seq.crop.newRev}); Fell ${r.outcome && r.outcome.fellCode}; state from ${what} (${r.outcome && r.outcome.stateSource}); page requests ${r.seq.seq.join(' -> ')} — ${r.seq.seq.includes('habitat/mark') ? 'habitat/mark WAS sent' : 'no habitat/mark sent'}; engine: crop=${r.engineCrop}, habitat=${r.engineHabitat}, pending Fell=${r.enginePendingFell}; "${r.alert.slice(0, 220)}"`;
+  const cleanCrop = async (T, r) => {
+    if (r.enginePendingFell) await apiCommand(cdp, 'api/multi/pending/remove', T);
+    if (r.engineCrop) await apiCommand(cdp, 'api/multi/crop/unmark', T);
+    if (r.engineHabitat) await apiCommand(cdp, 'api/multi/habitat/unmark', T);
+    await reread(cdp);
+  };
+  const Hc = await pickPlain();
+  const rh = await runCropConflict(Hc, false, 'UC-07h');
+  check(cropConflictOk(rh, 'view'), 'UC-07h', cropConflictText(rh, 'a fresh GET api/multi/view'), rh);
+  await cleanCrop(Hc, rh);
+  const Hc2 = await pickPlain();
+  const rh2 = await runCropConflict(Hc2, true, 'UC-07h2');
+  check(cropConflictOk(rh2, 'reply') && rh2.seq.viewFailed >= 1, 'UC-07h2', cropConflictText(rh2, "the Fell refusal reply's own view (the view read failed too)"), rh2);
+  await cleanCrop(Hc2, rh2);
+
+  // ---- UC-07i / UC-07i2 (R4-2) the Fell COMMITS but its reply is the host's 503 payload-budget envelope -------------------
+  // The page's unmark and Fell reach the real engine; the Fell commits (HTTP 200) and its reply is then replaced at the browser
+  // boundary by the envelope the host writes when a reply exceeds the payload budget (HTTP 503 {code, bytes, budget}), which
+  // the host does only after the command ran. The page must treat it as an unknown outcome: no habitat/mark, the committed
+  // Fell stays pending, and no claim that no Fell was queued. UC-07i: reads work, so a fresh read confirms the pending Fell.
+  // UC-07i2: every rack and view read after the unmark fails, so the outcome cannot be confirmed: commands lock with an honest
+  // uncertain-outcome notice.
+  const installFellBudget = (failReads) => evaluate(cdp, `(() => { const real = window.__ucRealFetch || window.fetch; window.__ucRealFetch = real;
+    window.__ucFail = false; window.__ucReadsFailed = 0; window.__ucSeq = []; window.__ucSubst = null;
+    window.fetch = async (input, init) => {
+      const u = String(input && input.url ? input.url : input);
+      if (/api\\/multi\\/(habitat|pending|crop)\\//.test(u)) window.__ucSeq.push(u.replace(/^.*api\\/multi\\//, ''));
+      if (window.__ucFail && ${J(Boolean(failReads))} && /api\\/multi\\/(stand|view)(\\?|$)/.test(u)) { window.__ucReadsFailed++; return new Response('{}', { status: 504, headers: { 'Content-Type': 'application/json' } }); }
+      const res = await real(input, init);
+      if (u.includes('api/multi/habitat/unmark')) window.__ucFail = true;
+      if (u.includes('api/multi/pending/add') && window.__ucSubst === null) {
+        const raw = await res.text();
+        window.__ucSubst = { realStatus: res.status, realBytes: raw.length };
+        if (res.status === 200) {
+          return new Response(JSON.stringify({ code: 'MultiViewPayloadBudgetExceeded', bytes: raw.length, budget: Math.max(1, raw.length - 1) }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response(raw, { status: res.status, headers: { 'Content-Type': 'application/json' } });
+      }
+      return res;
+    }; return true; })()`);
+  const runFellBudget = async (T, failReads, tag) => {
+    await apiCommand(cdp, 'api/multi/habitat/mark', T);
+    await reread(cdp);
+    await selectByLabel(cdp, T.treeId);
+    const before = await facts(cdp, T.areaId, T.treeId);
+    await installFellBudget(failReads);
+    await clickEl(cdp, '#add-reference');
+    await sleep(300);
+    await clickEl(cdp, '#habitat-fell-confirm');
+    await waitFor(cdp, `(async () => (${STORE}).state.habitatFellOutcome !== null)()`, tag + ' habitat fell outcome', 20000).catch(() => {});
+    await idle(cdp);
+    await sleep(300);
+    const outcome = await evaluate(cdp, `(async () => (${STORE}).state.habitatFellOutcome)()`);
+    const page = await evaluate(cdp, `(async () => { const st = ${STORE}; const b = st.state.batchResult;
+      return { locked: Boolean(st.state.lock), lock: st.state.lock, batch: b ? { confirmed: b.confirmed, guard: b.guard, unconfirmed: b.unconfirmed, byReread: Boolean(b.confirmedByReread) } : null,
+        batchText: (document.getElementById('batch-result')?.textContent || '').replace(/\\s+/g, ' ').trim() }; })()`);
+    const seq = await evaluate(cdp, `({ seq: window.__ucSeq, readsFailed: window.__ucReadsFailed, subst: window.__ucSubst })`);
+    await evaluate(cdp, `(() => { window.fetch = window.__ucRealFetch; return true; })()`);
+    const alert = await alertText(cdp);
+    const v = (await fetchJson(cdp, 'api/multi/view')).payload.view;
+    const a = v.areas.find((x) => x.areaId === T.areaId);
+    return { before, outcome, page, seq, alert, engineHabitat: a.habitatTreeIds.includes(T.treeId),
+      enginePendingFell: v.pending.some((p) => p.areaId === T.areaId && p.treeId === T.treeId) };
+  };
+  // Never a claim that the Fell was not added / not queued, and never the read-only "last good view is kept" message.
+  const NO_FELL_CLAIM = /Fell order not queued|did not add the Fell|no Fell order|Fell was not added|not added to the Fell|last good view is kept|could not be restored/i;
+  const budgetCommon = (r) => r.before.habitat && r.seq.subst && r.seq.subst.realStatus === 200 &&
+    JSON.stringify(r.seq.seq) === '["habitat/unmark","pending/add"]' && r.enginePendingFell && !r.engineHabitat &&
+    !NO_FELL_CLAIM.test(r.alert) && !NO_FELL_CLAIM.test(r.page.batchText) && !(r.page.batch && r.page.batch.guard);
+  const Ib = await pickPlain();
+  const ri = await runFellBudget(Ib, false, 'UC-07i');
+  check(budgetCommon(ri) && ri.outcome && ri.outcome.fellQueued === true && ri.outcome.confirmedByReread === true && ri.outcome.restored === null &&
+    !ri.page.locked && ri.page.batch && ri.page.batch.byReread && JSON.stringify(ri.page.batch.confirmed) === J([Ib.treeId]) &&
+    /Added to the Fell Plan/.test(ri.alert) && /payload budget/.test(ri.alert) && /confirms/.test(ri.alert), 'UC-07i',
+    `(R4-2) the engine committed the Fell (HTTP ${ri.seq.subst && ri.seq.subst.realStatus}, ${ri.seq.subst && ri.seq.subst.realBytes} B) and its reply was replaced by the host's 503 MultiViewPayloadBudgetExceeded envelope; page requests ${ri.seq.seq.join(' -> ')} (${ri.seq.seq.includes('habitat/mark') ? 'habitat/mark WAS sent' : 'no habitat/mark'}); fellQueued=${ri.outcome && ri.outcome.fellQueued} (confirmed by a fresh read=${ri.outcome && ri.outcome.confirmedByReread}); engine: pending Fell=${ri.enginePendingFell}, habitat=${ri.engineHabitat}; "${ri.alert.slice(0, 220)}"`,
+    ri);
+  if (ri.enginePendingFell) await apiCommand(cdp, 'api/multi/pending/remove', Ib);
+  if (ri.engineHabitat) await apiCommand(cdp, 'api/multi/habitat/unmark', Ib);
+  await reread(cdp);
+  const Ib2 = await pickPlain();
+  const ri2 = await runFellBudget(Ib2, true, 'UC-07i2');
+  check(budgetCommon(ri2) && ri2.seq.readsFailed >= 1 && ri2.outcome && ri2.outcome.fellQueued === null && ri2.outcome.restored === false &&
+    ri2.outcome.markCode === 'NotSent' && ri2.page.locked && ri2.page.batch && ri2.page.batch.unconfirmed && ri2.page.batch.unconfirmed.budget &&
+    /may or may not have been added/.test(ri2.alert) && /Work Plan/.test(ri2.alert) && /until a re-read/.test(ri2.alert), 'UC-07i2',
+    `(R4-2, state unavailable) the Fell committed, its reply became the 503 budget envelope and ${ri2.seq.readsFailed} read(s) after the unmark failed; page requests ${ri2.seq.seq.join(' -> ')}; commands locked=${ri2.page.locked}; fellQueued=${ri2.outcome && ri2.outcome.fellQueued}; engine: pending Fell=${ri2.enginePendingFell}, habitat=${ri2.engineHabitat}; "${ri2.alert.slice(0, 220)}"`,
+    ri2);
+  await reread(cdp);
+  if (ri2.enginePendingFell) await apiCommand(cdp, 'api/multi/pending/remove', Ib2);
+  if (ri2.engineHabitat) await apiCommand(cdp, 'api/multi/habitat/unmark', Ib2);
   await reread(cdp);
 
   // ---- UC-07e (R3-1) a replacement woodland answers the FIRST rack read after the unmark -----------------------------------
