@@ -372,8 +372,10 @@ export function createView25dRenderer() {
       plantKey,
       spotKey,
       frame.mapMode || '',
-      // Asset readiness: the first build after the embedded textures finish decoding switches procedural -> asset.
+      // Asset readiness: the first build after the embedded textures finish decoding switches procedural -> asset. Scots
+      // pine has its own readiness group (hidden while pending/failed), so its state is part of the key too.
       primitives && primitives.assets && primitives.assets.ready ? 'assets' : 'procedural',
+      primitives && primitives.assets && primitives.assets.pineState ? 'pine-' + primitives.assets.pineState : '',
     ].join('|');
   }
 
@@ -878,11 +880,14 @@ export function createView25dRenderer() {
     primitives = createSharedPrimitives();
     const assetGeneration = mountGeneration;
     const mountPrimitives = primitives;
-    if (primitives.assets && primitives.assets.ready) {
+    // `settled`: every texture readiness group (V2 + ground, Scots pine) has finished; older asset objects lack it.
+    const assetsSettled = primitives.assets && (primitives.assets.settled === undefined ? primitives.assets.ready : primitives.assets.settled);
+    if (primitives.assets && primitives.assets.ready && assetsSettled) {
       assetsReadyAfterMs = Number((performance.now() - mountStartedMs).toFixed(3));
     } else if (primitives.assets && primitives.assets.whenReady) {
-      // Textures decode asynchronously; meanwhile the stand renders on the procedural path. When decoding finishes,
-      // rebuild from the LATEST frame (lastFrame is updated by every render()), unless this mount has gone away.
+      // Textures decode asynchronously; meanwhile V2 species render on the procedural path and Scots pine is hidden. When
+      // every group has settled, rebuild once from the LATEST frame (lastFrame is updated by every render()), unless this
+      // mount has gone away. whenReady is true when any group became ready (V2 + ground, or pine alone).
       primitives.assets.whenReady.then((ok) => {
         if (!ok || assetGeneration !== mountGeneration || !mounted || primitives !== mountPrimitives || mountPrimitives.disposed) return;
         assetsReadyAfterMs = Number((performance.now() - mountStartedMs).toFixed(3));

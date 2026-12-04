@@ -2151,8 +2151,13 @@ function failedAssetPrimitives(message) {
     models: Object.freeze({}),
     whenReady: Promise.resolve(false),
     groundTexture: null,
+    settled: true,
+    pineState: 'unavailable',
+    species: Object.freeze([]),
+    hasSpecies() { return false; },
+    speciesReady() { return false; },
     diagnostics() {
-      return { ready: false, failed: true, error: message };
+      return { ready: false, failed: true, error: message, pine: { state: 'unavailable', error: message } };
     },
     dispose() {},
   });
@@ -2308,50 +2313,80 @@ export function createAssetPrimitives() {
     });
   }
   // Asset species whose every art variant x LOD resolves; createAssetTreeLayer needs all of them. Scots pine is absent
-  // here only if its payload failed to decode, in which case it keeps the procedural render path.
+  // here only if its payload failed to decode, in which case the stand hides pine (pick proxies only).
   const completeSpecies = new Set(ASSET_SPECIES.filter((sp) => ASSET_TREE_VARIANTS.every((v) => [0, 1, 2].every((lod) => models[sp + ':' + v + ':' + lod]))));
 
+  // Two independent texture readiness groups (repair of review finding 2):
+  //   CORE = V2 tree + ground textures. Unchanged semantics: `ready` / `failed` / `error`, and the V2 species and ground
+  //          keep their procedural fallback until CORE is ready.
+  //   PINE = the six Scots pine textures. `pineState` is 'pending' | 'ready' | 'failed' | 'unavailable' (payload decode
+  //          failed). A pine failure never blocks CORE and a CORE failure never blocks pine. Until pine is 'ready' the
+  //          stand hides pine (invisible pick proxies only); it is never drawn with the generic procedural cone.
+  // `whenReady` resolves once BOTH groups have settled (true if either became ready), so the adapter rebuilds once.
   let disposed = false;
   let ready = !canDecodeImages; // Node/headless without an Image decoder: geometry only, untextured materials.
   let failed = false;
   let error = null;
   let readyAtMs = null;
+  let pineState = !pineData ? 'unavailable' : (canDecodeImages ? 'pending' : 'ready');
+  let pineTextureError = null;
+  let coreSettled = !canDecodeImages;
+  let pineSettled = !canDecodeImages || !pineData;
   const startedMs = nowMs();
-  const attachImages = () => {
-    for (const key of textureKeys) {
+  const coreKeys = textureKeys.filter((key) => !pineData || !pineData.textureKeys.includes(key));
+  const attachImages = (keys) => {
+    for (const key of keys) {
       const entry = assetImageCache.get(key);
       textures[key].image = entry.image;
       textures[key].needsUpdate = true;
     }
-    ready = true;
-    readyAtMs = nowMs();
   };
-  let whenReady;
-  if (ready) {
-    whenReady = Promise.resolve(true);
-  } else {
-    const entries = textureKeys.map((key) => loadAssetImage(key));
+  // Loads one group. Never rejects: resolves true once its textures are attached, false on a decode failure or after
+  // disposal (a stale decode never touches released textures). Images already decoded by an earlier mount attach at once.
+  const loadGroup = (keys, onReady, onFail) => {
+    const entries = keys.map((key) => loadAssetImage(key));
     if (entries.every((e) => e.image)) {
-      attachImages(); // images already decoded by an earlier mount: ready synchronously
-      whenReady = Promise.resolve(true);
-    } else {
-      whenReady = Promise.all(entries.map((e) => e.promise)).then(() => {
-        if (disposed) return false; // never touch released textures from a stale decode
-        attachImages();
-        return true;
-      }, (err) => {
-        if (disposed) return false;
-        failed = true;
-        error = String(err && err.message ? err.message : err);
-        return false;
-      });
+      attachImages(keys);
+      onReady();
+      return Promise.resolve(true);
+    }
+    return Promise.all(entries.map((e) => e.promise)).then(() => {
+      if (disposed) return false;
+      attachImages(keys);
+      onReady();
+      return true;
+    }, (err) => {
+      if (disposed) return false;
+      onFail(String(err && err.message ? err.message : err));
+      return false;
+    });
+  };
+  let coreWhen = Promise.resolve(true);
+  let pineWhen = Promise.resolve(Boolean(pineData));
+  if (canDecodeImages) {
+    coreWhen = loadGroup(coreKeys,
+      () => { ready = true; readyAtMs = nowMs(); coreSettled = true; },
+      (msg) => { failed = true; error = msg; coreSettled = true; });
+    if (pineData) {
+      pineWhen = loadGroup(pineData.textureKeys,
+        () => { pineState = 'ready'; pineSettled = true; },
+        (msg) => { pineState = 'failed'; pineTextureError = msg; pineSettled = true; });
     }
   }
+  const whenReady = Promise.all([coreWhen, pineWhen]).then(([coreOk, pineOk]) => !disposed && (coreOk || pineOk));
 
   const api = {
     get ready() { return ready && !failed && !disposed; },
     get failed() { return failed; },
     get error() { return error; },
+    // True once every readiness group has settled (ready or failed); the adapter waits on whenReady until then.
+    get settled() { return (coreSettled && pineSettled) || disposed; },
+    get pineState() { return pineState; },
+    // Whether the supplied models of one species may be drawn now: Scots pine follows its own group, the V2 species CORE.
+    speciesReady(speciesId) {
+      if (disposed || !completeSpecies.has(speciesId)) return false;
+      return speciesId === PINE_SPECIES_ID ? pineState === 'ready' : ready && !failed;
+    },
     textured: canDecodeImages,
     models: Object.freeze(models),
     // MG-06: the per-species foliage materials shared by every asset LOD (crown opacity inspection aid only).
@@ -2404,7 +2439,9 @@ export function createAssetPrimitives() {
           decodeMs: pineData.decodeMs,
           textures: pineData.textureKeys.map((k) => ({ key: k, ...pineData.textureMeta[k], decoded: Boolean(textures[k] && textures[k].image) })),
           materials: [...pineMaterials, foliageMaterials[PINE_SPECIES_ID]].map((m) => m.name),
-        } : { error: pineError },
+          state: pineState,
+          error: pineTextureError,
+        } : { state: 'unavailable', error: pineError },
         ground: groundData ? {
           format: groundData.format,
           source: groundData.source,
@@ -2444,6 +2481,12 @@ export function assetTreeTransforms(ref, H, D, R, B) {
   };
 }
 
+// Species whose opaque asset bark batches are also tree pick targets. The Scots pine Pass 3 branches reach beyond the
+// procedural pine crown proxy, so a ray could hit visible bark and miss every proxy (review finding 1). Pine bark batches
+// (lower trunk, upper trunk, crown branches; never the alpha-tested foliage cards) therefore carry a lookup kept aligned
+// with their instances. The V2 species keep picking through their proxies only, exactly as before.
+const PICKABLE_ASSET_BARK_SPECIES = new Set([PINE_SPECIES_ID]);
+
 // Instance batches for the asset living trees: one InstancedMesh per species / variant / LOD / primitive, all sharing the
 // primitives' geometry + materials. Each batch has capacity for every tree of its species/variant so LOD changes only
 // rewrite instance data (no geometry, material or texture copies, no scene rebuild).
@@ -2459,6 +2502,7 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
     g.members.push(i);
   });
   const meshes = [];
+  const pickMeshes = [];
   for (const g of groups.values()) {
     const cap = g.members.length;
     for (const lod of [0, 1, 2]) {
@@ -2467,7 +2511,8 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
       const crownMatrix = new InstancedBufferAttribute(new Float32Array(cap * 16), 16);
       const barkColor = new InstancedBufferAttribute(new Float32Array(cap * 3), 3);
       const foliageColor = new InstancedBufferAttribute(new Float32Array(cap * 3), 3);
-      const bucket = { lod, model, count: 0, trunkMatrix, crownMatrix, barkColor, foliageColor, meshes: [] };
+      // lookup[i] = pick record of the tree drawn at instance i (rewritten with the instances on every LOD change).
+      const bucket = { lod, model, count: 0, trunkMatrix, crownMatrix, barkColor, foliageColor, meshes: [], lookup: [], pickMeshes: [] };
       for (const p of model.primitives) {
         const mesh = new InstancedMesh(p.geometry, p.material, cap);
         mesh.instanceMatrix = p.node === 'Trunk' ? trunkMatrix : crownMatrix;
@@ -2479,6 +2524,13 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
         mesh.receiveShadow = p.role !== 'foliage';
         mesh.name = 'asset-tree:' + g.speciesId + ':' + g.variant + ':lod' + lod + ':p' + p.index + ':' + p.node + '/' + p.texture;
         mesh.userData = { role: 'asset', speciesId: g.speciesId, variant: g.variant, lod, node: p.node, primitiveRole: p.role, trianglesPerInstance: p.triangles };
+        if (p.role === 'bark' && PICKABLE_ASSET_BARK_SPECIES.has(g.speciesId)) {
+          // Same hit contract as the procedural tree batches: userData.hitKind 'tree' + lookup[hit.instanceId].
+          mesh.userData.hitKind = 'tree';
+          mesh.userData.lookup = bucket.lookup;
+          bucket.pickMeshes.push(mesh);
+          pickMeshes.push(mesh);
+        }
         rootGroup.add(mesh);
         meshCatalog.push({ name: mesh.name, count: cap, material: p.material.name, role: 'asset', lod });
         bucket.meshes.push(mesh);
@@ -2497,11 +2549,15 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
 
   function writeBuckets() {
     for (const g of groups.values()) {
-      for (const b of g.buckets) b.count = 0;
+      for (const b of g.buckets) {
+        b.count = 0;
+        b.lookup.length = 0;
+      }
       for (const idx of g.members) {
         const rec = records[idx];
         const b = g.buckets[lods[idx]];
         const n = b.count;
+        b.lookup.push(rec.pick);
         b.trunkMatrix.array.set(rec.trunkMatrix, n * 16);
         b.crownMatrix.array.set(rec.crownMatrix, n * 16);
         b.barkColor.array.set(rec.barkColor, n * 3);
@@ -2517,6 +2573,11 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
         for (const mesh of b.meshes) {
           mesh.count = b.count;
           mesh.visible = b.count > 0;
+        }
+        // InstancedMesh.raycast caches its instance bounding volume: recompute it lazily after the instances change.
+        for (const mesh of b.pickMeshes) {
+          mesh.boundingSphere = null;
+          mesh.boundingBox = null;
         }
       }
     }
@@ -2608,11 +2669,23 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
         if (b.count > 0) drawnBatches[b.lod] += b.meshes.length;
       }
     }
+    // Per species: asset trees, visible (drawn) batches and bark batches that are pick targets (diagnostics / Edge driver).
+    const bySpecies = {};
+    for (const g of groups.values()) {
+      const s = bySpecies[g.speciesId] || (bySpecies[g.speciesId] = { trees: 0, drawnBatches: 0, pickBatches: 0, variants: [] });
+      s.trees += g.members.length;
+      if (!s.variants.includes(g.variant)) s.variants.push(g.variant);
+      for (const b of g.buckets) {
+        if (b.count > 0) s.drawnBatches += b.meshes.filter((m) => m.visible).length;
+        s.pickBatches += b.pickMeshes.length;
+      }
+    }
     return {
       trees: records.length,
       lodCounts,
       trianglesByLod,
       drawnBatches,
+      bySpecies,
       batchMeshes: meshes.length,
       updates,
       lastView,
@@ -2625,7 +2698,7 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
     return null;
   }
 
-  return { updateLod, setUniformLod, stats, lodOf, meshes, records };
+  return { updateLod, setUniformLod, stats, lodOf, meshes, pickMeshes, records };
 }
 
 // Triangulate a convex/simple ground polygon fan using 1:1 right-handed (xM, elevationM, -zM) scene coordinates.
@@ -3692,11 +3765,23 @@ export function buildStandScene(frame, primitives) {
   // Read-only positions of deadwood features (diagnostics / screenshot framing only).
   const deadwoodPositions = { stumps: [], snags: [], logs: [] };
   // Supplied-asset records (Sitka spruce, sessile oak, European beech, Scots pine) once the embedded assets are ready.
-  const assets = primitives && primitives.assets && primitives.assets.ready ? primitives.assets : null;
-  const usesAssets = (speciesId) => Boolean(assets) && ASSET_SPECIES_SET.has(canonicalSpeciesId(speciesId)) &&
-    assets.hasSpecies(canonicalSpeciesId(speciesId));
+  // `assets` is the V2 + ground (CORE) readiness, unchanged; Scots pine follows its own readiness group (review finding 2).
+  const assetApi = primitives && primitives.assets ? primitives.assets : null;
+  const assets = assetApi && assetApi.ready ? assetApi : null;
+  const pineReady = Boolean(assetApi && typeof assetApi.speciesReady === 'function' && assetApi.speciesReady(PINE_SPECIES_ID));
+  const pineAssetState = assetApi && assetApi.pineState ? assetApi.pineState : 'unavailable';
+  const treeAssets = assets || (pineReady ? assetApi : null);
+  const usesAssets = (speciesId) => {
+    const sid = canonicalSpeciesId(speciesId);
+    if (!ASSET_SPECIES_SET.has(sid)) return false;
+    if (sid === PINE_SPECIES_ID) return pineReady;
+    return Boolean(assets) && assets.hasSpecies(sid);
+  };
+  // Scots pine is supplied-asset only: while its assets are pending, failed or unavailable a standing pine is hidden (its
+  // invisible pick proxies stay, so it can still be picked), never drawn with the generic procedural pine cone.
+  const hiddenUntilAssets = (speciesId) => canonicalSpeciesId(speciesId) === PINE_SPECIES_ID && !pineReady;
   // Deadwood assets exist only for the V2 species; Scots pine stumps / snags / logs keep the procedural path.
-  const usesDeadwoodAsset = (speciesId, kind) => usesAssets(speciesId) && Boolean(assets.deadwoodFor(canonicalSpeciesId(speciesId), kind));
+  const usesDeadwoodAsset = (speciesId, kind) => Boolean(assets) && usesAssets(speciesId) && Boolean(assets.deadwoodFor(canonicalSpeciesId(speciesId), kind));
   const assetTrees = [];
   const assetStumps = [];
   const assetSnags = [];
@@ -3929,7 +4014,8 @@ export function buildStandScene(frame, primitives) {
         // Asset species: the procedural trunk/crown below become invisible pick proxies (same transforms as before), and
         // the visible tree is the supplied asset with trunk and crown scaled independently from authoritative H/D/R/B.
         const assetTree = usesAssets(item.speciesId);
-        const proxySuffix = assetTree ? ':pick-proxy' : '';
+        const hiddenTree = !assetTree && hiddenUntilAssets(item.speciesId);
+        const proxySuffix = assetTree || hiddenTree ? ':pick-proxy' : '';
         pushGroup(trunkGroups, spStyle.trunkKind + proxySuffix, {
           x: world.xM,
           y: groundY,
@@ -3963,7 +4049,7 @@ export function buildStandScene(frame, primitives) {
         if (assetTree) {
           const sid = canonicalSpeciesId(item.speciesId);
           const assetVariant = ASSET_TREE_VARIANTS[assetVariantIndex];
-          const ref = assets.modelFor(sid, assetVariant, 0).reference;
+          const ref = treeAssets.modelFor(sid, assetVariant, 0).reference;
           const t = assetTreeTransforms(ref, heightM, dbhM, crownRadiusM, crownBaseM);
           assetQuat.setFromAxisAngle(UP, yaw);
           assetPos.set(world.xM, groundY, sceneZ);
@@ -3981,6 +4067,7 @@ export function buildStandScene(frame, primitives) {
             variant: assetVariant,
             trunkMatrix,
             crownMatrix,
+            pick,
             barkColor: [crownShade, crownShade, crownShade],
             foliageColor: [tint[0] * crownShade, tint[1] * crownShade, tint[2] * crownShade],
             cx: world.xM,
@@ -3991,9 +4078,12 @@ export function buildStandScene(frame, primitives) {
             dims: Object.freeze({ heightM, dbhM, crownRadiusM, crownBaseM, groundY, yaw }),
           });
         }
-        contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.9, crownRadiusM * 1.05), quat: slopeQuat });
-        occluders.push({ key: aid + '\u0000' + item.treeId, x: world.xM, z: sceneZ, r: crownRadiusM * 0.8,
-          y0: groundY + crownBaseM, y1: groundY + crownBaseM + 0.8 * (heightM - crownBaseM) });
+        // A hidden (assets pending) pine draws nothing, so it casts no contact shadow and occludes no overlay symbol.
+        if (!hiddenTree) {
+          contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.9, crownRadiusM * 1.05), quat: slopeQuat });
+          occluders.push({ key: aid + '\u0000' + item.treeId, x: world.xM, z: sceneZ, r: crownRadiusM * 0.8,
+            y0: groundY + crownBaseM, y1: groundY + crownBaseM + 0.8 * (heightM - crownBaseM) });
+        }
         maxTreeTopY = Math.max(maxTreeTopY, groundY + heightM);
         livingTops.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, topY: groundY + heightM, crownRadiusM });
         // The canopy marks need the authoritative height; the 14 m drawing fallback is reported, never silently trusted.
@@ -4008,11 +4098,12 @@ export function buildStandScene(frame, primitives) {
             crownKind: spStyle.crownKind,
             // Asset species report the supplied-asset nodes that are actually drawn; the procedural builders that
             // remain as their invisible pick proxies are reported separately.
-            crownBuilder: assetTree ? 'asset:' + sid + ':Crown' : kindSpec.builder.name,
-            trunkBuilder: assetTree ? 'asset:' + sid + ':Trunk' : TRUNK_KINDS[spStyle.trunkKind].name,
-            renderPath: assetTree ? 'asset' : 'procedural',
-            pickProxyCrownBuilder: assetTree ? kindSpec.builder.name : null,
-            pickProxyTrunkBuilder: assetTree ? TRUNK_KINDS[spStyle.trunkKind].name : null,
+            // A hidden pine (assets pending / failed / unavailable) draws no crown or trunk: renderPath 'hidden'.
+            crownBuilder: assetTree ? 'asset:' + sid + ':Crown' : (hiddenTree ? null : kindSpec.builder.name),
+            trunkBuilder: assetTree ? 'asset:' + sid + ':Trunk' : (hiddenTree ? null : TRUNK_KINDS[spStyle.trunkKind].name),
+            renderPath: assetTree ? 'asset' : (hiddenTree ? 'hidden' : 'procedural'),
+            pickProxyCrownBuilder: assetTree || hiddenTree ? kindSpec.builder.name : null,
+            pickProxyTrunkBuilder: assetTree || hiddenTree ? TRUNK_KINDS[spStyle.trunkKind].name : null,
             foliageHex: '#' + spStyle.crownHex.toString(16).padStart(6, '0'),
             barkHex: '#' + spStyle.trunkHex.toString(16).padStart(6, '0'),
             // Mean texture colours are diagnostics only; the pine JPEG bark has no offline mean (null), so guard every read.
@@ -4593,7 +4684,9 @@ export function buildStandScene(frame, primitives) {
     addAssetDeadwood(assetSnags, 'snag', true);
     addAssetDeadwood(assetLogs, 'fallen-log', false);
   }
-  const assetLayer = assets && assetTrees.length > 0 ? createAssetTreeLayer(assetTrees, assets, rootGroup, meshCatalog) : null;
+  const assetLayer = treeAssets && assetTrees.length > 0 ? createAssetTreeLayer(assetTrees, treeAssets, rootGroup, meshCatalog) : null;
+  // Opaque Scots pine bark batches join the tree pick list (same hit contract; click and hover both raycast this list).
+  if (assetLayer) for (const mesh of assetLayer.pickMeshes) pickableTreeMeshes.push(mesh);
 
   const snagLookup = [];
   addTreeBatch(makeInstanced(primitives.geometries.unitSnag, primitives.materials.snag, snags, (r, m) => {
@@ -4876,6 +4969,8 @@ export function buildStandScene(frame, primitives) {
     variantsUsed: [...s.variantsUsed].sort(),
     // The asset art variants actually drawn (for the V2 species these equal the procedural crown variants, as before).
     assetVariantsUsed: s.renderPath === 'asset' ? [...s.assetVariantIndices].sort().map((v) => ASSET_TREE_VARIANTS[v]) : null,
+    // Scots pine only: its own asset readiness ('ready' | 'pending' | 'failed' | 'unavailable').
+    ...(s.speciesId === PINE_SPECIES_ID ? { assetState: pineAssetState } : {}),
   })));
 
   function dispose() {

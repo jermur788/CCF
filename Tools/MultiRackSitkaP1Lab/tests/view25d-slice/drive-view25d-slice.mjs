@@ -5,6 +5,9 @@
 // stand with distinct per-species geometry/materials, species-correct picking, deadwood, year-advance leak checks,
 // fallback species, and 4 real 1920x1080 PNG screenshots (--save-screenshots 1). The 3 first-slice screenshots are
 // still available with --save-legacy-screenshots 1. --only-mixed 1 runs Phase E alone (development use only).
+// Scots pine (task mrk-multi-2d-scots-pine-25d-v1): on the Scots pine + Sitka preset the driver waits until the pine
+// asset group is ready and asserts the supplied-asset pine path before E10-E14 (asset path, picking, per-LOD visuals and
+// frame time, orbit + view-toggle leak checks with pine present); E08 fails if pine is hidden or procedural.
 'use strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, statSync, writeFileSync, rmSync } from 'node:fs';
@@ -322,6 +325,147 @@ async function clearTreeSelection(cdp) {
     await sleep(250);
   }
   return (await evaluate(cdp, `(async () => (${STORE}).selectedId())()`)) === null;
+}
+
+// ---- Scots pine supplied-asset helpers (repair of review finding 3) ----
+// wait25DReady only proves the canvas mounted; textures decode afterwards and Scots pine stays hidden until its own
+// readiness group is ready. This waits until every asset group has settled AND the current build reflects it
+// (readyAfterMountMs is set just before the settle rebuild), then fails fast with the recorded pine state if pine did not
+// become ready, so no later phase can run against a hidden or procedural pine.
+async function waitPineAssetsReady(cdp, label, timeoutMs = 30000) {
+  await waitFor(cdp, `(async () => {
+    const d = (${ADAPTER}).getActiveView25dDiagnostics();
+    // Settled = pine no longer pending AND (the settle rebuild ran, or pine failed so there is nothing to wait for).
+    return Boolean(d && d.assets && d.assets.pine && d.assets.pine.state !== 'pending' &&
+      (d.assets.readyAfterMountMs !== null || d.assets.pine.state !== 'ready'));
+  })()`, label + ' (asset groups settled)', timeoutMs);
+  await sleep(300);
+  const st = await pineAssetState(cdp);
+  if (!st || st.state !== 'ready' || !st.species || st.species.renderPath !== 'asset') {
+    throw new Error(label + ': Scots pine supplied assets not drawn: ' + JSON.stringify(st));
+  }
+  return st;
+}
+
+// Read-only pine render state from the live adapter: asset group state, the pine species summary, and the per-species
+// asset layer stats (visible drawn batches, bark pick batches, trees on the asset path).
+async function pineAssetState(cdp) {
+  return evaluate(cdp, `(async () => {
+    const d = (${ADAPTER}).getActiveView25dDiagnostics();
+    if (!d || !d.assets) return null;
+    const species = (d.species || []).find((s) => s.speciesId === 'scots-pine') || null;
+    const lod = d.assets.lod;
+    return {
+      state: d.assets.pine ? d.assets.pine.state : null,
+      error: d.assets.pine ? d.assets.pine.error : null,
+      texturesDecoded: d.assets.pine && d.assets.pine.textures ? d.assets.pine.textures.every((t) => t.decoded) : false,
+      coreReady: d.assets.ready,
+      species,
+      standing: d.counts && d.counts.bySpecies ? d.counts.bySpecies['scots-pine'] || 0 : 0,
+      layer: lod && lod.bySpecies ? lod.bySpecies['scots-pine'] || null : null,
+      lodCounts: lod ? lod.lodCounts : null,
+      pineAssetMeshes: (d.meshes || []).filter((m) => m.name.startsWith('asset-tree:scots-pine:')).length,
+      proceduralPineCrownMeshes: (d.meshes || []).filter((m) => m.name.startsWith('crown:pine') && m.role !== 'pick-proxy').length,
+      webglErrors: d.webglErrors,
+      memory: d.memory,
+    };
+  })()`);
+}
+
+// Scots pine phase (E10-E14) on the Scots pine + Sitka preset: asset path, picking, visuals, frame time and leak checks,
+// all with verified supplied-asset pine present.
+async function runPinePhase(cdp, presetId) {
+  const pre = await waitPineAssetsReady(cdp, presetId + ' pine assets');
+  telemetry.scotsPine = { presetId, initial: pre };
+  check(pre.species.renderPath === 'asset' && pre.species.crownBuilder === 'asset:scots-pine:Crown' &&
+    pre.species.trunkBuilder === 'asset:scots-pine:Trunk' && pre.state === 'ready' && pre.texturesDecoded &&
+    pre.layer && pre.layer.trees === pre.standing && pre.standing > 0 && pre.layer.drawnBatches > 0 &&
+    pre.pineAssetMeshes > 0 && pre.proceduralPineCrownMeshes === 0 && pre.webglErrors === 0 &&
+    (pre.standing < 12 || (pre.species.assetVariantsUsed || []).length === 3),
+    `E10 Scots pine draws from the supplied Pass 3 assets (renderPath=${pre.species.renderPath}, crown=${pre.species.crownBuilder}, ` +
+    `trunk=${pre.species.trunkBuilder}, ${pre.layer ? pre.layer.trees : 0}/${pre.standing} standing pines on the asset path, ` +
+    `${pre.layer ? pre.layer.drawnBatches : 0} visible asset-tree:scots-pine batches, variants=${JSON.stringify(pre.species.assetVariantsUsed)}, ` +
+    `procedural pine crown batches=${pre.proceduralPineCrownMeshes}, textures decoded=${pre.texturesDecoded})`);
+
+  // Picking: opaque pine bark batches are in the pick list, and a real click on a pine crown selects that pine.
+  await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().setCamera({ kind: 'fit' }))()`);
+  await sleep(250);
+  const target = await findPickableTree(cdp, 'scots-pine');
+  let pinePick = { ok: false, why: 'no unoccluded pine crown' };
+  if (target) {
+    await clickPoint(cdp, target.clientX, target.clientY);
+    await waitFor(cdp, `document.getElementById('insp-id')?.textContent === ${JSON.stringify(target.treeId)}`, 'inspector shows Scots pine', 15000).catch(() => false);
+    const role = await evaluate(cdp, "document.getElementById('insp-role')?.textContent || ''");
+    const id = await evaluate(cdp, "document.getElementById('insp-id')?.textContent || ''");
+    pinePick = { treeId: target.treeId, id, role, ok: id === target.treeId && role.includes(target.species) };
+  }
+  const pickBatches = pre.layer ? pre.layer.pickBatches : 0;
+  check(pinePick.ok && pickBatches > 0,
+    `E11 real 3D click on a supplied-asset pine crown selects it in the inspector (${JSON.stringify(pinePick)}); ${pickBatches} opaque pine bark batches in the pick list`);
+  await clearTreeSelection(cdp);
+
+  // Visual + frame time per LOD with pine framed (SwiftShader timings are telemetry only; the gate is LOD-ordered
+  // triangles and zero WebGL errors). Screenshots are kept for the owner's visual review.
+  const focus = target || (await findPickableTree(cdp, 'scots-pine'));
+  // World point to frame / orbit: the picked pine's mid-crown, else the centre of the focused rack's living pines.
+  const focusPt = await evaluate(cdp, `(async () => {
+    const st = ${STORE};
+    const areaId = ${JSON.stringify(focus ? focus.areaId : null)} || st.state.areaId;
+    const a = st.state.view.areas.find((x) => x.areaId === areaId) || st.areaView(areaId);
+    const pines = a.trees.filter((x) => x.isLiving && st.speciesOf(x.treeId) === 'scots-pine');
+    const t = pines.find((x) => x.treeId === ${JSON.stringify(focus ? focus.treeId : null)});
+    if (t) return { x: t.xm, y: (t.elevationM || 0) + t.heightM * 0.6, z: t.zm };
+    const n = Math.max(1, pines.length);
+    return { x: pines.reduce((s, x) => s + x.xm, 0) / n, y: 8, z: pines.reduce((s, x) => s + x.zm, 0) / n };
+  })()`);
+  const perLod = [];
+  for (const lod of [0, 1, 2]) {
+    await frameWorldPoint(cdp, focusPt.x, focusPt.y, focusPt.z, { zoom: 3.2, polarDeg: 52 });
+    const r = await evaluate(cdp, `(async () => {
+      const d = (${ADAPTER}).getActiveView25dDiagnostics();
+      const lodCounts = d.forceAssetLod(${lod});
+      const frames = d.benchmarkFrames(6);
+      const after = (${ADAPTER}).getActiveView25dDiagnostics();
+      return { lod: ${lod}, lodCounts, frames, renderInfo: after.renderInfo, webglErrors: after.webglErrors };
+    })()`);
+    perLod.push({ lod, lodCounts: r.lodCounts, frameMedianMs: Number(median(r.frames).toFixed(2)), frameMaxMs: Number(Math.max(...r.frames).toFixed(2)),
+      triangles: r.renderInfo.triangles, calls: r.renderInfo.calls, webglErrors: r.webglErrors });
+    if (saveShots) await saveScreenshot(cdp, `scots-pine-lod${lod}-closeup-${vpW}x${vpH}.png`);
+  }
+  await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().forceAssetLod(null))()`);
+  telemetry.scotsPine.perLod = perLod;
+  check(perLod.length === 3 && perLod.every((p) => p.webglErrors === 0 && Number.isFinite(p.frameMedianMs)) &&
+    perLod[0].triangles > perLod[1].triangles && perLod[1].triangles > perLod[2].triangles,
+    `E12 pine stand renders at forced LOD 0/1/2 with zero WebGL errors; frame time telemetry ${JSON.stringify(perLod.map((p) => ({ lod: p.lod, medianMs: p.frameMedianMs, tris: p.triangles, calls: p.calls })))}`);
+  if (saveShots) {
+    await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().setCamera({ kind: 'fit' }))()`);
+    await saveScreenshot(cdp, `scots-pine-sitka-overview-${vpW}x${vpH}.png`);
+  }
+
+  // Leak: camera orbit + three 2D <-> 2.5D toggles with pine present. The WebGL geometry/texture counters must stay
+  // constant and every remount must draw pine from the supplied assets again (images are cached after the first mount).
+  const cycles = [];
+  for (let i = 0; i < 3; i++) {
+    for (const az of [30, 120, 210, 300]) {
+      await frameWorldPoint(cdp, focusPt.x, focusPt.y, focusPt.z, { azimuthDeg: az, zoom: 2.4 });
+    }
+    await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().setCamera({ kind: 'fit' }))()`);
+    await clickEl(cdp, '#view-mode-2d');
+    await wait2DReady(cdp, 'pine leak cycle ' + i + ' to 2D');
+    await clickEl(cdp, '#view-mode-25d');
+    await wait25DReady(cdp, 'pine leak cycle ' + i + ' to 2.5D');
+    const st = await waitPineAssetsReady(cdp, 'pine leak cycle ' + i);
+    cycles.push({ geometries: st.memory.geometries, textures: st.memory.textures, renderPath: st.species.renderPath, drawnBatches: st.layer.drawnBatches, webglErrors: st.webglErrors });
+  }
+  telemetry.scotsPine.leakCycles = cycles;
+  check(cycles.every((c) => c.geometries === cycles[0].geometries && c.textures === cycles[0].textures && c.renderPath === 'asset' &&
+    c.drawnBatches > 0 && c.webglErrors === 0) && cycles[0].geometries > 0,
+    `E13 pine stand: WebGL geometries/textures constant across orbit + 3 view toggles, pine on the asset path after every remount (${JSON.stringify(cycles)})`);
+
+  // Remount after the cycles: pine is ready synchronously from the page image cache (no procedural pine frame).
+  const final = await pineAssetState(cdp);
+  check(final && final.species && final.species.renderPath === 'asset' && final.proceduralPineCrownMeshes === 0 && final.state === 'ready',
+    `E14 Scots pine stays on the supplied-asset path with no procedural pine crown batch after remounts (state=${final && final.state}, renderPath=${final && final.species && final.species.renderPath})`);
 }
 
 async function frameWorldPoint(cdp, xM, yM, zM, opts) {
@@ -767,27 +911,40 @@ async function runMixedSpeciesPhase(cdp, audit) {
   }
   telemetry.mixedStand.deadwoodScene = { cropPick, compIds, counts: dwDiag.counts, nearestDeadwood: nearbyDw, positions: dwDiag.deadwood };
 
-  // Fallback silhouettes: Scots pine (Dry Ridge preset) and Downy birch + Common alder (Wet Valley preset) render
-  // without errors through the existing preset create API.
+  // Scots pine (Scots pine + Sitka preset) renders from its supplied Pass 3 assets; Downy birch + Common alder (Wet Valley
+  // preset) keep their procedural fallback silhouettes. Both through the existing preset create API. The pine preset waits
+  // for pine asset readiness and runs the Scots pine phase (E10-E14) before moving on.
   const fb = {};
   const fbSpecies = [];
   let fbWebglErrors = 0;
+  let pineRenderPath = null;
+  let pineCrownBuilder = null;
   for (const presetId of ['fm-064-scots-pine-sitka-two-zone-v1', 'fm-064-wet-valley-birch-alder-v1']) {
     await clickEl(cdp, '#view-mode-2d');
     await wait2DReady(cdp, 'back to 2D before ' + presetId);
     await createPlotStrict(cdp, flatUrl, { choice: 'preset', presetId }, presetId);
     await clickEl(cdp, '#view-mode-25d');
     await wait25DReady(cdp, presetId + ' 2.5D mount');
+    const isPinePreset = presetId === 'fm-064-scots-pine-sitka-two-zone-v1';
+    if (isPinePreset) await waitPineAssetsReady(cdp, presetId);
     const fbDiag = await evaluate(cdp, `(async () => {
       const d = (${ADAPTER}).getActiveView25dDiagnostics();
-      return { bySpecies: d.counts.bySpecies, species: d.species.map((s) => s.speciesId + ':' + s.crownBuilder), webglErrors: d.webglErrors };
+      const pine = d.species.find((s) => s.speciesId === 'scots-pine') || null;
+      return { bySpecies: d.counts.bySpecies, species: d.species.map((s) => s.speciesId + ':' + s.renderPath + ':' + s.crownBuilder), webglErrors: d.webglErrors,
+        pineRenderPath: pine ? pine.renderPath : null, pineCrownBuilder: pine ? pine.crownBuilder : null };
     })()`);
     for (const [k, v] of Object.entries(fbDiag.bySpecies || {})) fb[k] = (fb[k] || 0) + v;
     fbSpecies.push(...fbDiag.species);
     fbWebglErrors += fbDiag.webglErrors;
+    if (isPinePreset) {
+      pineRenderPath = fbDiag.pineRenderPath;
+      pineCrownBuilder = fbDiag.pineCrownBuilder;
+      await runPinePhase(cdp, presetId);
+    }
   }
-  check((fb['scots-pine'] || 0) > 0 && (fb['downy-birch'] || 0) > 0 && (fb['common-alder'] || 0) > 0 && fbWebglErrors === 0,
-    `E08 fallback silhouettes render for Scots pine, Downy birch and Common alder with zero WebGL errors (${JSON.stringify(fb)}; ${JSON.stringify([...new Set(fbSpecies)])})`);
+  check((fb['scots-pine'] || 0) > 0 && pineRenderPath === 'asset' && pineCrownBuilder === 'asset:scots-pine:Crown' &&
+    (fb['downy-birch'] || 0) > 0 && (fb['common-alder'] || 0) > 0 && fbWebglErrors === 0,
+    `E08 Scots pine renders from supplied assets (${pineRenderPath}, ${pineCrownBuilder}); Downy birch and Common alder fallback silhouettes render; zero WebGL errors (${JSON.stringify(fb)}; ${JSON.stringify([...new Set(fbSpecies)])})`);
 
   // Mixed-phase hygiene: zero WebGL errors from the context itself, zero console/CSP errors, zero external requests.
   audit.collect();
