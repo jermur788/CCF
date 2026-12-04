@@ -3,10 +3,10 @@
 // step's read-only check, records one-way progress and draws the tutorial chrome. It contains no lesson prose and no lesson
 // ids, never sends a forestry command, never switches panes on its own (only "Show me how" or an explicit click does) and
 // never does forestry arithmetic: it only formats engine numbers for display.
-import { CHECKS, LATCHED_CHECK_IDS, captureBaseline, checkIdsOf, evaluateCheck, isCheckable, progressFigures, reviewTargetOf } from './checks.js';
+import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reviewTargetOf } from './checks.js';
 import { CHROME, INTRO_PAGES, OPENING_CHOICES, applyStyle, isStartable, lessonById, renderCurriculumMenu, renderIntroIllustration } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
-import { announce, applyPayload, clearAlert, currentFence, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
+import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
 import { el, explainTrigger, fixed } from '../dom.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { createStarterWoodland } from '../dialogs/woodland.js';
@@ -57,7 +57,171 @@ function snapshotOf(st) {
     economyEnabled: st.economyEnabled,
     economy: st.economy,
     recipe: st.recipe,
+    // Phase 2 planting readouts (Chapter 2): the displayed racks' orders, saplings, shelters and spot patches. Read-only
+    // engine data. On a stand of three or more racks this is only the racks on display, so the planted-sapling checks do
+    // NOT read its planted list; they read wholeWoodland below.
+    ecology: st.ecology,
+    // Whole-woodland planted saplings (every rack), read through the fenced lane service for exactly this frame's woodland
+    // state, or null while that read is missing, in flight or failed. Never inferred from the displayed racks.
+    wholeWoodland: wholeEvidenceOf(st.view),
+    // The engine's record of executed Plant work (years from the baseline to now), read only when the pre-work saplings are
+    // unknown and planting work has finished; null while missing, in flight, failed or for another woodland state.
+    plantingWork: plantingLogOf(st.view),
   };
+}
+
+// ---- whole-woodland planting evidence (Chapter 2) ---------------------------------------------------------------------------
+// The displayed frame holds only the focused rack and its neighbours on a stand of three or more racks, and the server filters
+// ecology.planted to them. So the runner reads EVERY rack with the page's own fenced lane read (GET api/multi/stand?lanes=ID),
+// one rack per request so no single reply can hit the payload budget, and keeps the combined planted list for the woodland
+// state it was read at (session, year, annual and work revision). The request carries those four fence members but NOT the
+// plan-state revision: the server checks each member it is given on its own (MultiApi.Stand.cs WriteStandLanesAsync), and
+// queuing, approving or cancelling Work Plan orders never changes which saplings stand, so a routine plan edit must neither
+// refuse the read (409) nor throw away evidence already acquired. Any change of session, year or either work revision still
+// refuses a late read, so a reply can never describe another woodland state. A rack that cannot be read, a reply from another
+// state or an incomplete answer discards the whole attempt: the checks then see null, never an empty list. Failed attempts
+// retry on a short back-off; a new attempt always reads the current frame's state. It only runs while a step of the active
+// lesson still needs it.
+const EVIDENCE_RETRY_MS = Object.freeze([400, 1000, 2500, 5000]);
+const EVIDENCE_PAUSE_MS = 30000;
+// One slot per kind of fenced read (rack evidence, executed-planting record): the finished record, the key being read, a token
+// that lets a newer woodland state supersede an older in-flight attempt, and the failure/back-off bookkeeping.
+function newReadSlot() {
+  return { record: null, inFlightKey: null, token: 0, failedKey: null, failures: 0, retryAt: 0 };
+}
+const wholeEvidence = newReadSlot();
+const plantingLog = newReadSlot();
+
+function evidenceKeyOf(view) {
+  const racks = rackIdsOf(view);
+  const source = view && view.source;
+  return racks && source ? JSON.stringify([view.sessionId, source.ecologicalYear, source.annualRevision, source.workRevision, racks]) : null;
+}
+
+function wholeEvidenceOf(view) {
+  return wholeEvidence.record && evidenceMatchesView(wholeEvidence.record, view) ? wholeEvidence.record : null;
+}
+
+async function readRackEvidence(laneId, view) {
+  const source = view.source;
+  const query = 'lanes=' + encodeURIComponent(laneId) +
+    '&sessionId=' + encodeURIComponent(view.sessionId) +
+    '&ecologicalYear=' + encodeURIComponent(String(source.ecologicalYear)) +
+    '&annualRevision=' + encodeURIComponent(String(source.annualRevision)) +
+    '&workRevision=' + encodeURIComponent(String(source.workRevision));
+  let response;
+  try {
+    response = await fetch('api/multi/stand?' + query, { method: 'GET', cache: 'no-store', credentials: 'omit', redirect: 'error' });
+  } catch {
+    return null;
+  }
+  let payload = null;
+  try { payload = await response.json(); } catch { payload = null; }
+  if (response.status !== 200 || !payload || !payload.fence || !payload.view) return null;
+  // A custom woodland's reply may arrive as column tables; decode it with the page's own decoder (which also checks it).
+  if (payload.tablesCompacted === true) {
+    try { expandCompactLanePayload(payload); } catch { return null; }
+  }
+  return payload;
+}
+
+function noteReadFailure(slot, key) {
+  slot.inFlightKey = null;
+  slot.failedKey = key;
+  slot.failures += 1;
+  // Every branch schedules a render for the moment a new attempt may start. (A pause that only set retryAt would wait for an
+  // unrelated render, which may never come: the player has nothing else to do while the step card says "waiting".)
+  let delay = EVIDENCE_PAUSE_MS;
+  if (slot.failures <= EVIDENCE_RETRY_MS.length) delay = EVIDENCE_RETRY_MS[slot.failures - 1];
+  slot.retryAt = Date.now() + delay;
+  window.setTimeout(queueRender, delay);
+}
+
+function noteReadSuccess(slot, record) {
+  slot.record = record;
+  slot.inFlightKey = null;
+  slot.failedKey = null;
+  slot.failures = 0;
+  queueRender();
+}
+
+// Decides whether a read for `key` may start now and, if so, claims the slot and returns its token (else null). A read for the
+// same key is not started twice, and one that failed waits out its back-off; a different key (a newer woodland state) starts
+// at once and supersedes any older in-flight attempt, which then drops its own answer (token check).
+function beginRead(slot, key) {
+  if (key === null || slot.inFlightKey === key) return null;
+  if (slot.failedKey === key) {
+    if (Date.now() < slot.retryAt) return null;
+    if (slot.failures > EVIDENCE_RETRY_MS.length) slot.failures = 0; // the pause is over: a fresh round of quick retries
+  } else {
+    slot.failedKey = null;
+    slot.failures = 0;
+  }
+  slot.inFlightKey = key;
+  return ++slot.token;
+}
+
+async function loadWholeEvidence(view, key, token) {
+  const racks = rackIdsOf(view);
+  const reads = [];
+  for (const laneId of racks) {
+    const payload = await readRackEvidence(laneId, view);
+    if (token !== wholeEvidence.token) return; // a newer woodland state superseded this attempt
+    if (!payload) { noteReadFailure(wholeEvidence, key); return; }
+    reads.push({ laneId, payload });
+  }
+  const record = buildWholeWoodlandEvidence(racks, reads);
+  if (!record || !evidenceMatchesView(record, view)) { noteReadFailure(wholeEvidence, key); return; }
+  noteReadSuccess(wholeEvidence, record);
+}
+
+function ensureWholeEvidence(view) {
+  if (wholeEvidenceOf(view)) return;
+  const key = evidenceKeyOf(view);
+  const token = beginRead(wholeEvidence, key);
+  if (token !== null) void loadWholeEvidence(view, key, token);
+}
+
+// ---- the engine's record of executed planting (Chapter 2) ----------------------------------------------------------------
+// Only read when the pre-work saplings could not be captured (baseline.plantedIds is null) and planting work has finished
+// since (plantingLogWanted). POST api/multi/history/year is read-only, never locks the page and takes the page's normal full
+// fence, so a stale one (a Work Plan edit, another execution) is refused 409 and the next attempt simply uses the current
+// frame. One request per ecological year from the baseline year to now (usually exactly one). Any refusal, budget error,
+// transport failure or malformed year discards the attempt; the check then stays false.
+function plantingLogKeyOf(view, baseline) {
+  const source = view && view.source;
+  return source ? JSON.stringify([view.sessionId, baseline.year, source.ecologicalYear, source.workRevision]) : null;
+}
+
+function plantingLogOf(view) {
+  return plantingLog.record && plantingLogMatchesView(plantingLog.record, view) ? plantingLog.record : null;
+}
+
+async function loadPlantingLog(view, baseline, key, token) {
+  const fence = fenceOfView(view);
+  const payloads = [];
+  for (let year = baseline.year; year <= view.source.ecologicalYear; year++) {
+    const outcome = await readOnlyPost('api/multi/history/year', { fence, year });
+    if (token !== plantingLog.token) return; // a newer woodland state superseded this attempt
+    if (outcome.kind !== 'ok') { noteReadFailure(plantingLog, key); return; }
+    payloads.push(outcome.payload);
+  }
+  const record = buildPlantingWorkLog(view.sessionId, baseline.year, view.source.ecologicalYear, view.source.workRevision, payloads);
+  if (!record) { noteReadFailure(plantingLog, key); return; }
+  noteReadSuccess(plantingLog, record);
+}
+
+function ensurePlantingLog(view, baseline) {
+  if (plantingLogOf(view) && plantingLog.record.fromYear === baseline.year) return;
+  const key = plantingLogKeyOf(view, baseline);
+  const token = beginRead(plantingLog, key);
+  if (token !== null) void loadPlantingLog(view, baseline, key, token);
+}
+
+// Read from the active step on, so the evidence is usually already there when the planting step's baseline is captured.
+function lessonNeedsWholeEvidence(lesson, entry, step) {
+  return lesson.steps.slice(lesson.steps.indexOf(step)).some((later) => !entry.completedStepIds.includes(later.id) &&
+    checkIdsOf(later.check).some((id) => WHOLE_WOODLAND_CHECK_IDS.includes(id)));
 }
 
 // Inject the lesson's starter constants into the woodlandIsStarter check, so lesson data need not repeat them.
@@ -112,6 +276,37 @@ function activateStep(lesson, entry, step, snapshot) {
     return;
   }
   if (snapshot && snapshot.view) entry.baselines[step.id] = captureBaseline(snapshot);
+}
+
+// ---- stored planting baselines of an older shape (Chapter 2) -------------------------------------------------------------
+// A baseline saved by the first Chapter 2 build recorded planted IDs from the racks on display only (no annualRevision), so it
+// cannot say which saplings already stood on the other racks and an older sapling there would later look "new". It cannot be
+// repaired: the pre-work state it should describe is gone. It is rejected explicitly. The earliest step whose baseline the
+// current step reads is restarted with a fresh capture taken now; steps completed before it keep their completion, and the
+// step cards for the restarted steps simply appear again. A baseline of another session is not touched here (the ordinary
+// re-capture below handles it). Baselines that carry the whole-woodland provenance are never touched.
+function usesWholeEvidence(step) {
+  return checkIdsOf(step.check).some((id) => WHOLE_WOODLAND_CHECK_IDS.includes(id));
+}
+
+function untrustedBaselineStep(lesson, entry, step, sessionId) {
+  const watched = new Set(lesson.steps.flatMap((s) => (usesWholeEvidence(s) ? [s.id].concat(s.baselineFrom ? [s.baselineFrom] : []) : [])));
+  const readIds = [];
+  if (watched.has(step.id)) readIds.push(step.id);
+  if (usesWholeEvidence(step) && step.baselineFrom) readIds.push(step.baselineFrom);
+  const untrusted = lesson.steps.filter((owner) => readIds.includes(owner.id) && lesson.steps.indexOf(owner) <= lesson.steps.indexOf(step) &&
+    entry.baselines[owner.id] && entry.baselines[owner.id].sessionId === sessionId && !hasWholeWoodlandProvenance(entry.baselines[owner.id]));
+  return untrusted.length > 0 ? untrusted[0] : null;
+}
+
+function restartFromStep(lesson, entry, owner, snapshot) {
+  const index = lesson.steps.indexOf(owner);
+  entry.completedStepIds = entry.completedStepIds.filter((id) => lesson.steps.findIndex((s) => s.id === id) < index);
+  // Later steps' stored baselines need no clearing: every route into a step (activateStep) captures a fresh one.
+  activateStep(lesson, entry, owner, snapshot);
+  ui.howOpenFor = null;
+  ui.spotlightHiddenFor = null;
+  ui.renderKey = null;
 }
 
 function startLesson(lessonId) {
@@ -385,6 +580,9 @@ function renderProgress(step, snapshot, baseline) {
     items = [line('crops', CHROME.progressCrops(figures.crops, figures.cropTarget), figures.crops, figures.cropTarget),
       line('fells', CHROME.progressFells(figures.fells, figures.fellTarget), figures.fells, figures.fellTarget)];
     note = CHROME.progressReleaseNote;
+  } else if (step.progress.kind === 'plantExecution') {
+    items = [line('waiting', CHROME.progressPlantWaiting(figures.waiting), figures.waiting),
+      line('executed', CHROME.progressExecuted(figures.executed), figures.executed ? 1 : 0)];
   } else {
     items = [line('waiting', CHROME.progressWaiting(figures.waiting), figures.waiting),
       line('executed', CHROME.progressExecuted(figures.executed), figures.executed ? 1 : 0)];
@@ -776,6 +974,13 @@ export function tutorialAfterRender(st) {
     dirty = true;
   }
   if (step) {
+    if (lessonNeedsWholeEvidence(lesson, entry, step)) ensureWholeEvidence(st.view);
+    const untrusted = untrustedBaselineStep(lesson, entry, step, st.view.sessionId);
+    if (untrusted) {
+      restartFromStep(lesson, entry, untrusted, snapshot);
+      step = currentStep(lesson, entry);
+      dirty = true;
+    }
     let baseline = entry.baselines[step.id];
     if (!baseline || baseline.sessionId !== st.view.sessionId) {
       // A different session (new woodland, Load): re-capture the baseline; nothing is completed by the switch itself.
@@ -788,6 +993,13 @@ export function tutorialAfterRender(st) {
     }
     const spec = bindCheck(step.check, lesson);
     const checkBase = checkBaselineOf(entry, step, st.view.sessionId);
+    // A baseline taken before the whole-woodland read arrived is completed from evidence for that same woodland state only.
+    for (const pending of new Set([baseline, checkBase])) {
+      const planted = completedPlantedBaseline(pending, snapshot);
+      if (planted !== null) { pending.plantedIds = planted; dirty = true; }
+    }
+    // Pre-work saplings unknown and planting work finished since: ask the engine which saplings that work planted.
+    if (usesWholeEvidence(step) && plantingLogWanted(snapshot, checkBase)) ensurePlantingLog(st.view, checkBase);
     if (latchSeen(checkBase, checkIdsOf(spec), snapshot)) dirty = true;
     // Latch now, for a later step that carries this step's baseline (wave1 → execute1), what it will need to have seen.
     const inherited = lesson.steps.filter((later) => later.baselineFrom === step.id).flatMap((later) => checkIdsOf(later.check));
@@ -814,7 +1026,7 @@ export function tutorialAfterRender(st) {
   const mapChanged = state.tutorialRingWhileSelecting !== ring || !sameHalo(state.tutorialHalo, halo);
   state.tutorialRingWhileSelecting = ring;
   state.tutorialHalo = halo;
-  const key = JSON.stringify([progress, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, st.view.sessionId, st.view.source, st.view.planStateRevision,
+  const key = JSON.stringify([progress, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
     st.view.woodlandSummary, st.recipe, st.economyEnabled, Boolean(st.economy && st.economy.activeQuote), st.competition && st.competition.report ? st.competition.report.targetTreeId : null]);
   if (key !== ui.renderKey) {
     ui.renderKey = key;

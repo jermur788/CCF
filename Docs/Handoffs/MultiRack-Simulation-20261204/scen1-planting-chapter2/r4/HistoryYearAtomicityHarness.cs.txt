@@ -1,0 +1,309 @@
+// R4 witness harness for POST api/multi/history/year. NOT part of the product and NOT compiled by any project in the repo
+// (the .txt suffix is deliberate). r4/replay-csharp-witness.sh copies it, as src/Ui/R4Harness.cs, into a SCRATCH copy of
+// Tools/MultiRackSitkaP1Lab (replacing only Program.cs), builds that copy with the pinned SDK and the pinned Core DLL, and runs it.
+// The same file is built twice: once against the fixed MultiApi.History.cs, once against the R3 parent's.
+//
+// It drives the REAL PlayerApi.HandleAsync (production Host/capability/route/Origin/body guards, the real handler, the real
+// serializer) over an in-memory HttpContext, against a REAL MultiAreaContinuation. Not a socket, so it is not "live HTTP".
+//
+//   contract : a matrix of request shapes -> status + normalised body hash (diff the old and new build outputs).
+//   gate     : holds multiHost.SyncLock, posts a valid history request, performs a Save v2 Restore under that same lock (exactly
+//              what MultiLoadAsync does), releases. Reports whether the handler waited and what it returned.
+//   race     : a restorer thread repeatedly Restores (under multiHost.SyncLock) alternating between a Plant branch and a
+//              Spot-Clear-only branch of the same woodland, while a client thread reads a root snapshot, then posts a history
+//              request carrying that snapshot's own fence. A 200 whose history describes the OTHER branch is a mismatch.
+using System.Diagnostics;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Http;
+using SitkaP1.Core;
+using SitkaP1.Core.Phase1;
+using SitkaP1.Core.Saves;
+using SitkaP1.Ui;
+
+internal static class R4Harness
+{
+    private const string Cap = "r4cap";
+    private const int Port = 4242;
+    private const string Area = "MA-B";
+    private static readonly JsonSerializerOptions ReqJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+    private static PlayerApi api = null!;
+    private static MultiSessionHost host = null!;
+    private static MultiAreaContinuation session = null!;
+    private static MultiAreaWorkPlanAdapter adapter = null!;
+    private static Phase1DecodedSave fresh = null!;
+    private static Phase1DecodedSave branchPlant = null!;
+    private static Phase1DecodedSave branchSpotOnly = null!;
+
+    private static async Task<int> Main(string[] args)
+    {
+        string mode = args.Length > 0 ? args[0] : "contract";
+        int seconds = args.Length > 1 ? int.Parse(args[1]) : 20;
+        int maxPauseMs = args.Length > 2 ? int.Parse(args[2]) : 4;
+        Setup();
+        return mode switch
+        {
+            "contract" => await Contract(),
+            "gate" => await Gate(),
+            "race" => await Race(seconds, maxPauseMs),
+            _ => Usage(),
+        };
+    }
+
+    private static int Usage() { Console.Error.WriteLine("usage: contract | gate | race [seconds] [maxPauseMs]"); return 64; }
+
+    private static MultiAreaFence FenceOf(MultiAreaSessionView v) => new(v.SessionId, v.Source, v.PlanStateRevision);
+
+    // ---- scenario: one woodland, two divergent year-0 branches with the same year and the same work revision -------------------
+    private static void Setup()
+    {
+        var (experiment, options, badge) = MultiAreaDemoExperiments.CreateMixedDemo();
+        session = new MultiAreaContinuation(experiment, MultiAreaModelSelection.Phase2, null, null, options);
+        adapter = new MultiAreaWorkPlanAdapter(session, experiment, MultiAreaDemoExperiments.Ma1MixedKey, badge);
+        string dir = Path.Combine(Path.GetTempPath(), "r4-slots-" + Guid.NewGuid().ToString("N"));
+        api = new PlayerApi(null!, adapter, session, Phase1SaveSlots.OpenOrCreate(dir), Cap);
+        api.AdmitRequestsFor(Port);
+        host = (MultiSessionHost)typeof(PlayerApi).GetField("multiHost", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(api)!;
+
+        fresh = Capture("fresh", 1);
+        var point = FindPlantPoint();                      // leaves one pending oak order at `point`
+        Execute();                                         // branch A: oak planted at the point (juvenile PJ0001, one Plant row)
+        branchPlant = Capture("plant", 2);
+        session.Restore(FenceOf(session.ReadView()), fresh);   // rewind to the untouched woodland (fresh session id)
+        session.AddSpotClear(FenceOf(session.ReadView()), Area, point.X, point.Z);
+        Execute();                                         // branch B: Spot Clear alone at the same point (no sapling)
+        branchSpotOnly = Capture("spot", 3);
+        Require(PlantedCount() == 0, "spot-only branch must have no sapling");
+        Require(Kinds(Hist(session.ReadHistoryYear(0))).SequenceEqual(new[] { "SpotClear" }), "spot-only branch history must be one SpotClear row");
+        session.Restore(FenceOf(session.ReadView()), branchPlant);
+        Require(PlantedCount() == 1, "plant branch must have one sapling");
+        Require(Kinds(Hist(session.ReadHistoryYear(0))).SequenceEqual(new[] { "Plant" }), "plant branch history must be one Plant row");
+        session.Restore(FenceOf(session.ReadView()), branchSpotOnly);   // the "original" root of the scenarios below
+    }
+
+    private static Phase1DecodedSave Capture(string label, long generation)
+    {
+        var (_, bytes) = session.CaptureSaveBytes(FenceOf(session.ReadView()), label, generation);
+        return SaveV3Codec.DecodeAny(bytes, session.SaveExpectation()).V2!;
+    }
+
+    private static (float X, float Z) FindPlantPoint()
+    {
+        var area = session.ReadView().Areas.Single(a => a.AreaId == Area);
+        double minX = area.Polygon.Min(p => p.XM), maxX = area.Polygon.Max(p => p.XM);
+        double minZ = area.Polygon.Min(p => p.ZM), maxZ = area.Polygon.Max(p => p.ZM);
+        for (double z = Math.Ceiling(minZ) + 0.125; z < maxZ; z += 0.25)
+            for (double x = Math.Ceiling(minX) + 0.125; x < maxX; x += 0.25)
+            {
+                try
+                {
+                    session.AddPlant(FenceOf(session.ReadView()), Area, "sessile-oak", (float)x, (float)z);
+                    return ((float)x, (float)z);
+                }
+                catch (P1Refusal) { }
+            }
+        throw new InvalidOperationException("no planting point found");
+    }
+
+    private static void Execute()
+    {
+        var view = session.Approve(FenceOf(session.ReadView())).View;
+        Require(view.Approved is not null, "approved plan expected");
+        session.Execute(FenceOf(view), view.Approved!.PlanId, view.Approved.ExecutionKey);
+    }
+
+    private static int PlantedCount() => adapter.ReadCompositeUiSnapshot().Ecology!.Planted.Count;
+
+    private static void Require(bool ok, string what) { if (!ok) throw new InvalidOperationException("scenario setup failed: " + what); }
+
+    // ---- the route under test ---------------------------------------------------------------------------------------------------
+    private static async Task<(int Status, string Body)> Post(string route, string json)
+    {
+        byte[] body = Encoding.UTF8.GetBytes(json);
+        var context = new DefaultHttpContext();
+        context.Request.Method = "POST";
+        context.Request.Path = "/s/" + Cap + "/" + route;
+        context.Request.Headers.Host = "127.0.0.1:" + Port;
+        context.Request.Headers.Origin = "http://127.0.0.1:" + Port;
+        context.Request.ContentType = "application/json";
+        context.Request.ContentLength = body.Length;
+        context.Request.Body = new MemoryStream(body);
+        var response = new MemoryStream();
+        context.Response.Body = response;
+        await api.HandleAsync(context);
+        return (context.Response.StatusCode, Encoding.UTF8.GetString(response.ToArray()));
+    }
+
+    private static Task<(int Status, string Body)> History(MultiAreaFence fence, int year) =>
+        Post("api/multi/history/year", JsonSerializer.Serialize(new { fence, year }, ReqJson));
+
+    private static object Hist(HistoryYearDetail detail) => JsonSerializer.SerializeToElement(detail,
+        new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } });
+
+    // The kinds of planting-work rows in a history-year body (the rows the tutorial's executed-planting log reads).
+    private static string[] Kinds(object bodyOrElement)
+    {
+        var root = bodyOrElement is JsonElement e ? e : JsonDocument.Parse((string)bodyOrElement).RootElement;
+        var kinds = new List<string>();
+        if (root.TryGetProperty("workByArea", out var areas))
+            foreach (var area in areas.EnumerateArray())
+                if (area.TryGetProperty("plantingWork", out var rows))
+                    foreach (var row in rows.EnumerateArray())
+                        kinds.Add(row.GetProperty("kind").GetString() ?? "?");
+        return kinds.ToArray();
+    }
+
+    // ---- mode: contract ---------------------------------------------------------------------------------------------------------
+    private static async Task<int> Contract()
+    {
+        var view = session.ReadView();
+        var fence = FenceOf(view);
+        string Fn(MultiAreaFence f) => JsonSerializer.Serialize(f, ReqJson);
+        string other = fence.SessionId.Replace(fence.SessionId[0], fence.SessionId[0] == 'a' ? 'b' : 'a');
+        var cases = new (string Name, string Route, string Json)[]
+        {
+            ("200 valid fence year 0", "api/multi/history/year", "{\"fence\":" + Fn(fence) + ",\"year\":0}"),
+            ("409 plan-state stale", "api/multi/history/year", "{\"fence\":" + Fn(fence with { PlanStateRevision = fence.PlanStateRevision + 1 }) + ",\"year\":0}"),
+            ("409 source stale (work revision)", "api/multi/history/year", "{\"fence\":" + Fn(fence with { Source = fence.Source with { WorkRevision = fence.Source.WorkRevision + 1 } }) + ",\"year\":0}"),
+            ("409 other session id", "api/multi/history/year", "{\"fence\":" + Fn(fence with { SessionId = other }) + ",\"year\":0}"),
+            ("409 negative year", "api/multi/history/year", "{\"fence\":" + Fn(fence) + ",\"year\":-1}"),
+            ("409 year beyond current", "api/multi/history/year", "{\"fence\":" + Fn(fence) + ",\"year\":5}"),
+            ("400 missing year member", "api/multi/history/year", "{\"fence\":" + Fn(fence) + "}"),
+            ("400 missing fence member", "api/multi/history/year", "{\"year\":0}"),
+            ("400 unknown extra member", "api/multi/history/year", "{\"fence\":" + Fn(fence) + ",\"year\":0,\"extra\":1}"),
+            ("400 duplicate member", "api/multi/history/year", "{\"fence\":" + Fn(fence) + ",\"year\":0,\"year\":0}"),
+            ("economy history year still 200/409 as before", "api/multi/economy/history/year", "{\"fence\":" + Fn(fence) + ",\"year\":0}"),
+        };
+        foreach (var (name, route, json) in cases)
+        {
+            var (status, body) = await Post(route, json);
+            Console.WriteLine($"{name} | {status} | {Hash(body)} | {Kinds0(body)}");
+        }
+        // A woodland whose year 0 has no recorded work: the "no recorded work or annual outcome" 409 branch.
+        session.Restore(fence, fresh);
+        var freshFence = FenceOf(session.ReadView());
+        var (s2, b2) = await History(freshFence, 0);
+        Console.WriteLine($"409 recorded-year-less woodland | {s2} | {Hash(b2)} | {Kinds0(b2)}");
+        return 0;
+    }
+
+    private static string Kinds0(string body)
+    {
+        try { return string.Join(",", Kinds(body)); } catch { return "-"; }
+    }
+
+    // Session ids and other 32-hex tokens are random per run; everything else must be byte-identical between builds.
+    private static string Hash(string body)
+    {
+        string normalised = Regex.Replace(body, "\\b[0-9a-f]{32}\\b", "<ID>");
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalised)))[..16].ToLowerInvariant() + "(" + normalised.Length + "B)";
+    }
+
+    // ---- mode: gate -------------------------------------------------------------------------------------------------------------
+    private static async Task<int> Gate()
+    {
+        var original = FenceOf(session.ReadView());   // the original (spot-clear-only) root's fence
+        Task<(int Status, string Body)> request;
+        bool waited;
+        Monitor.Enter(host.SyncLock);   // no await between Enter and Exit: a Monitor must be released by the thread that took it
+        try
+        {
+            request = Task.Run(() => History(original, 0));
+            Thread.Sleep(750);
+            waited = !request.IsCompleted;
+            // What Save v2 load does under the host lock: replace this very session object's root, new session id.
+            host.Current.Session.Restore(original, branchPlant);
+            Console.WriteLine($"restored under host lock; sapling count now {PlantedCount()}");
+        }
+        finally { Monitor.Exit(host.SyncLock); }
+        var (status, body) = await request;
+        string kinds = Kinds0(body);
+        Console.WriteLine($"handler waited for the host lock: {waited}");
+        Console.WriteLine($"response: status={status} planting-work kinds=[{kinds}] {(status == 409 ? Notice(body) : "")}");
+        bool creditsReplacement = status == 200 && kinds.Contains("Plant");
+        Console.WriteLine(creditsReplacement
+            ? "RESULT: replacement-root Plant evidence returned for the original root's fence"
+            : "RESULT: no replacement-root evidence returned");
+        return 0;
+    }
+
+    private static string Notice(string body)
+    {
+        try { return JsonDocument.Parse(body).RootElement.GetProperty("refusal").GetProperty("code").GetString() ?? ""; } catch { return ""; }
+    }
+
+    // ---- mode: race -------------------------------------------------------------------------------------------------------------
+    // maxPauseMs: the restorer sleeps a random 0..maxPauseMs ms between Restores. Without any pause it re-takes the host lock so
+    // fast that no client snapshot is ever still current, and a handler that DOES serialise correctly would answer 409 to
+    // everything (a vacuous pass). The pause gives the client windows in which its fence is valid, so a correct handler's 200s
+    // are exercised and counted.
+    private static async Task<int> Race(int seconds, int maxPauseMs)
+    {
+        // The restorer knows exactly which branch each new session id holds, so the client needs no heavy snapshot of its own
+        // (a composite snapshot is slower than the restorer's pause and every fence would be stale before it arrived).
+        var plantBranchOf = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
+        plantBranchOf[session.ReadView().SessionId] = false;       // the starting root is the Spot-Clear-only branch
+        var stop = new CancellationTokenSource();
+        long restores = 0;
+        var restorer = new Thread(() =>
+        {
+            var rng = new Random(7);
+            int k = 0;
+            while (!stop.IsCancellationRequested)
+            {
+                bool plant = k++ % 2 == 0;
+                lock (host.SyncLock)
+                {
+                    var s = host.Current.Session;
+                    var restored = s.Restore(FenceOf(s.ReadView()), plant ? branchPlant : branchSpotOnly);   // as MultiLoadAsync
+                    plantBranchOf[restored.View.SessionId] = plant;
+                }
+                Interlocked.Increment(ref restores);
+                if (maxPauseMs > 0) Thread.Sleep(rng.Next(0, maxPauseMs + 1));
+            }
+        }) { IsBackground = true };
+        var answered = new List<(string SessionId, string[] Kinds)>();
+        long ok = 0, conflicts = 0, mismatches = 0, other = 0;
+        var firstMismatch = "";
+        var codes = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var clock = Stopwatch.StartNew();
+        restorer.Start();
+        while (clock.Elapsed.TotalSeconds < seconds)
+        {
+            var view = adapter.Read();                                   // one atomic root snapshot (its own fence)
+            var (status, body) = await History(FenceOf(view), 0);
+            if (status == 200)
+            {
+                ok++;
+                answered.Add((view.SessionId, Kinds(body)));
+            }
+            else if (status == 409)
+            {
+                conflicts++;
+                string code = Notice(body);
+                codes[code] = codes.TryGetValue(code, out int n) ? n + 1 : 1;
+            }
+            else other++;
+        }
+        stop.Cancel();
+        restorer.Join();
+        foreach (var (sessionId, kinds) in answered)
+        {
+            bool fenceRootIsPlant = plantBranchOf[sessionId];
+            bool bodyIsPlant = kinds.Contains("Plant");
+            if (bodyIsPlant == fenceRootIsPlant) continue;
+            mismatches++;
+            if (firstMismatch.Length == 0)
+                firstMismatch = $"fence belonged to the {(fenceRootIsPlant ? "PLANT" : "SPOT-CLEAR-ONLY")} root, the 200 body held [{string.Join(",", kinds)}]";
+        }
+        Console.WriteLine($"seconds={seconds} maxPauseMs={maxPauseMs} restores={Interlocked.Read(ref restores)} requests={ok + conflicts + other} 200={ok} 409={conflicts} other={other}");
+        Console.WriteLine("409 refusal codes: " + string.Join(", ", codes.Select(kv => kv.Key + "=" + kv.Value)));
+        Console.WriteLine($"MISMATCHES (200 history of the other root than the validated fence) = {mismatches}");
+        if (mismatches > 0) Console.WriteLine("first: " + firstMismatch);
+        return 0;
+    }
+}
