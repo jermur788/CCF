@@ -13,6 +13,9 @@
 //   CHAPTER2_R3_ONLY=1           runs only the two R3 regression cases (stale R1 baseline; slow first read refused, then an
 //                                immediate approve and execute). It needs no export added by R3, so it runs unchanged on the R2
 //                                candidate e62a9232 and must fail there at the behaviour assertions.
+//   CHAPTER2_R4_ONLY=1           runs only the R4 cases (history fallback across a woodland replacement). The two C# source-contract
+//                                cases read src/Ui/*.cs next to this file, so pointing the file at the R3 candidate 5ecbc320's
+//                                MultiApi.History.cs makes the first of them fail (see the R4 handoff for the replay).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
@@ -28,6 +31,7 @@ const { buildPlantingWorkLog, hasWholeWoodlandProvenance, plantingLogWanted } = 
 
 const REGRESSIONS_ONLY = process.env.CHAPTER2_REGRESSIONS_ONLY === '1';
 const R3_ONLY = process.env.CHAPTER2_R3_ONLY === '1';
+const R4_ONLY = process.env.CHAPTER2_R4_ONLY === '1';
 let n = 0;
 const ok = (name) => { n++; console.log('ok - ' + name); };
 
@@ -435,6 +439,16 @@ function makeWorld() {
     workLog: [{ orderId: 'O0', kind: 'Plant', areaId: 'MA-A', speciesId: 'sessile-oak', juvenileId: 'PJ0001', workRevision: 2, ecologicalYear: 40 }],
     historyAvailable: false,
     historyRequests: [], // {year, workRevision}
+    // R4: how the history route reads its two inputs. 'atomic' (default; what the repaired MultiApi.History.cs does, one host-lock
+    // acquisition covers the fence check and the history read) validates the fence and builds the answer in one synchronous step,
+    // so a concurrent Save v2 restore lands wholly before or wholly after it. 'split' models the R3 candidate's route: the fence is
+    // checked against one root snapshot and the history read from a second one taken later, with the restore able to land between.
+    historyModel: 'atomic',
+    historyResults: [], // HTTP status of every history answer, in order
+    restoreBeforeHistory: null, // one-shot: a Save v2 restore (second tab) that lands before the request is handled
+    restoreBetweenCheckAndRead: null, // one-shot, 'split' model only: lands between the fence check and the history read
+    restoreAfterHistory: null, // one-shot: lands after the request was answered
+    failNextHistory: false, // one-shot: the next history request is answered 503 (a transient transport or budget failure)
   };
   world.source = () => ({ ecologicalYear: world.year, annualRevision: world.annualRevision, workRevision: world.workRevision, areaIds: RACKS.join(',') });
   world.fence = () => ({ sessionId: world.sessionId, source: world.source(), planStateRevision: world.planStateRevision });
@@ -468,6 +482,19 @@ function makeWorld() {
     world.workRevision = revision;
     world.planStateRevision++;
   };
+  // A second tab's Save v2 load (MultiAreaContinuation.Restore): the SAME session object gets a different root and a freshly minted
+  // session id. This branch has the same year and the same work revision as the original, and one Plant row for an oak named
+  // PJ0001 on rack A at work revision 4 (juvenile ids are one counter per woodland history, so a divergent branch reuses them).
+  world.restoreDivergentBranch = () => {
+    world.sessionId = 'session-restored';
+    world.workLog = [{ orderId: 'R1', kind: 'Plant', areaId: 'MA-A', speciesId: 'sessile-oak', juvenileId: 'PJ0001', workRevision: 4, ecologicalYear: 40 }];
+    world.planted = [{ juvenileId: 'PJ0001', areaId: 'MA-A', speciesId: 'sessile-oak', isActive: true }];
+    world.pending = [];
+    world.approved = [];
+    world.workRevision = 4;
+    world.planStateRevision = 0;
+    world.nextJuvenile = 2;
+  };
   // The server's own checks for a fence it was handed, in its own order (MultiApi.Stand.cs WriteStandLanesAsync): each member is
   // compared only when the request carries it.
   const staleStandRefusal = (query) => {
@@ -482,31 +509,80 @@ function makeWorld() {
   };
   // POST api/multi/history/year: the page's normal full fence, then HistoryYearDetail (camelCase) with the per-rack plantingWork
   // rows copied from the Phase 2 work log of that WorkYear.
-  const historyYear = (body) => {
-    if (!world.historyAvailable) return { status: 404, json: async () => ({ error: { code: 'NotFound', message: 'no such route' } }) };
-    const fence = world.fence();
+  const notFound = () => ({ status: 404, json: async () => ({ error: { code: 'NotFound', message: 'no such route' } }) });
+  const noteHistoryRequest = (body) => {
     const sent = body && body.fence;
     world.historyRequests.push({ year: body ? body.year : null, workRevision: sent && sent.source ? sent.source.workRevision : null });
-    let refusal = null;
-    if (!sent || sent.sessionId !== fence.sessionId) refusal = { code: 'PlayerSessionMismatch' };
-    else if (JSON.stringify(sent.source) !== JSON.stringify(fence.source)) refusal = { code: 'PlayerSourceStale' };
-    else if (sent.planStateRevision !== fence.planStateRevision) refusal = { code: 'PlayerPlanStateStale' };
-    else if (!Number.isInteger(body.year) || body.year > world.year) refusal = { code: 'HistoryYearNotRecorded' };
-    if (refusal) return { status: 409, json: async () => ({ fence, refusal: { ...refusal, message: refusal.code } }) };
-    const year = body.year;
-    const detail = { workYear: year, observedYear: year + 1, currentEcologicalYear: world.year, hasRecordedData: true,
-      workByArea: RACKS.map((areaId) => ({ areaId, workYear: year,
-        plantingWork: world.workLog.filter((row) => row.areaId === areaId && row.ecologicalYear === year).map((row) => ({
-          orderId: row.orderId, kind: row.kind, xM: 1, zM: 1, speciesId: row.speciesId, juvenileId: row.juvenileId, shelterId: null,
-          patchId: null, workRevision: row.workRevision, planId: 'PLAN-' + row.workRevision, executionKey: 'EXEC-' + row.workRevision })) })) };
+  };
+  // The route's fence validation (ValidateFenceNotice, then the year checks), against the root as it stands NOW.
+  const historyRefusal = (body) => {
+    const fence = world.fence();
+    const sent = body && body.fence;
+    if (!sent || sent.sessionId !== fence.sessionId) return { code: 'PlayerSessionMismatch' };
+    if (JSON.stringify(sent.source) !== JSON.stringify(fence.source)) return { code: 'PlayerSourceStale' };
+    if (sent.planStateRevision !== fence.planStateRevision) return { code: 'PlayerPlanStateStale' };
+    if (!Number.isInteger(body.year) || body.year > world.year) return { code: 'HistoryYearNotRecorded' };
+    return null;
+  };
+  const refusedAnswer = (refusal) => {
+    const fence = world.fence();
+    world.historyResults.push(409);
+    return { status: 409, json: async () => ({ fence, refusal: { ...refusal, message: refusal.code } }) };
+  };
+  // ReadHistoryYear(year): HistoryYearDetail (camelCase) read from the root as it stands NOW.
+  const historyDetail = (year) => ({ workYear: year, observedYear: year + 1, currentEcologicalYear: world.year, hasRecordedData: true,
+    workByArea: RACKS.map((areaId) => ({ areaId, workYear: year,
+      plantingWork: world.workLog.filter((row) => row.areaId === areaId && row.ecologicalYear === year).map((row) => ({
+        orderId: row.orderId, kind: row.kind, xM: 1, zM: 1, speciesId: row.speciesId, juvenileId: row.juvenileId, shelterId: null,
+        patchId: null, workRevision: row.workRevision, planId: 'PLAN-' + row.workRevision, executionKey: 'EXEC-' + row.workRevision })) })) });
+  const okAnswer = (year) => {
+    const detail = historyDetail(year);
+    world.historyResults.push(200);
     return { status: 200, json: async () => detail };
   };
+  // 'atomic': the check and the read happen in this one synchronous step. Nothing can run between them, exactly as the repaired
+  // route's single host-lock acquisition guarantees against Restore, Execute, Advance and the woodland swaps.
+  const historyYear = (body) => {
+    if (!world.historyAvailable) return notFound();
+    noteHistoryRequest(body);
+    const refusal = historyRefusal(body);
+    return refusal ? refusedAnswer(refusal) : okAnswer(body.year);
+  };
+  // 'split' (the R3 candidate): the fence is validated against one snapshot; the history is read from another, afterwards.
+  const splitHistoryYear = async (body) => {
+    if (!world.historyAvailable) return notFound();
+    noteHistoryRequest(body);
+    const refusal = historyRefusal(body);
+    if (refusal) return refusedAnswer(refusal);
+    const gap = world.restoreBetweenCheckAndRead; // a second tab's Save v2 load, between ReadView() and ReadHistoryYear()
+    world.restoreBetweenCheckAndRead = null;
+    if (gap) gap();
+    await Promise.resolve();
+    return okAnswer(body.year);
+  };
+  const runOnce = (name) => { const hook = world[name]; world[name] = null; if (hook) hook(); };
   world.fetch = async (url, init) => {
     if (init && init.method === 'POST' && String(url) === 'api/multi/history/year') {
       world.inFlight++;
       try {
         await Promise.resolve();
-        return historyYear(JSON.parse(init.body));
+        const body = JSON.parse(init.body);
+        if (world.failNextHistory && world.historyAvailable) {
+          world.failNextHistory = false;
+          noteHistoryRequest(body);
+          world.historyResults.push(503);
+          return { status: 503, json: async () => ({ code: 'MultiViewPayloadBudgetExceeded' }) };
+        }
+        if (world.historyModel === 'split') {
+          runOnce('restoreBeforeHistory');
+          const answered = await splitHistoryYear(body);
+          runOnce('restoreAfterHistory');
+          return answered;
+        }
+        runOnce('restoreBeforeHistory');
+        const answered = historyYear(body);
+        runOnce('restoreAfterHistory');
+        return answered;
       } finally {
         world.inFlight--;
       }
@@ -554,7 +630,9 @@ async function startCase(label, lessons = {}) {
   const runner = await import('../../src/Ui/multi/tutorial/runner.js?case=' + encodeURIComponent(label));
   Object.assign(state, { economyEnabled: true, economy: null, recipe: null, reviewPreview: null, competition: null, scenes: {}, standOverview: null });
   const ctx = { world, browser, runner, shown: ['MA-A'] };
-  const publish = () => { const frame = world.frame(ctx.shown); state.view = frame.view; state.ecology = frame.ecology; };
+  // ctx.pinned: a tab that has not re-read the woodland keeps publishing the frame it holds (R4: the original tab while a second tab
+  // loads a save into the same session). Unset (default) the page always shows the current world, as every earlier case assumes.
+  const publish = () => { const frame = ctx.pinned || world.frame(ctx.shown); state.view = frame.view; state.ecology = frame.ecology; };
   ctx.render = () => { publish(); runner.tutorialAfterRender(state); };
   hooks.renderAll = ctx.render;
   // Lets queued renders and in-flight reads finish, the way the page's event loop would. Timers wait for runTimers().
@@ -905,7 +983,312 @@ async function r3ExtraCases() {
   });
 }
 
-if (R3_ONLY) {
+// ---- 7. R4: the history fallback must not mix the fence's root with another root --------------------------------------------
+// The R3 review's High blocker: ReadMultiHistoryYearAsync checked the caller's fence against Adapter.Read() and, separately, took
+// ReadHistoryYear(year). A Save v2 load restores the SAME session object in place (new root, new session id) under
+// multiHost.SyncLock, so it could land between the two, and the runner would credit the replacement root's Plant row to the
+// original frame. R4 puts the fence check and the history read in ONE host-lock acquisition (no Core change needed: every path
+// that can replace the root already runs under that lock). The C# cannot be executed from Node, so this section does three things:
+//   1. the runner cases below drive the REAL runner against a fake route in two models, 'split' (the R3 route) and 'atomic' (the
+//      repaired route), to show what the runner does with each answer. The split-model case is a CONTROL: it reproduces the R3
+//      failure and so proves the atomic cases have the power to catch it. It is not a claim about the C#.
+//   2. a source contract on the real C#: the fence check, the history read and every use of the active woodland are inside one
+//      host-lock span with no await, and the replacement paths (Restore, SwapLocked, AtomicReplace, AdvanceYears, the command
+//      routes) are covered by that same lock.
+//   3. mutation witnesses for that contract: the R3 candidate's exact handler (embedded below, byte for byte from 5ecbc320) and
+//      three mutants of the repaired handler (lock removed, lock on another object, a second history read outside the lock)
+//      must each be reported as violating it.
+// The production handler itself is exercised by r4/replay-csharp-witness.sh (see the R4 handoff); that harness is not run here.
+
+const uiSource = (name) => readFileSync(new URL('../../src/Ui/' + name, import.meta.url), 'utf8');
+
+// Replaces the inside of comments and string literals with spaces (length and newlines kept) so braces and keywords in text
+// cannot confuse the span finder. Handles //, /* */, "..." (with escapes, interpolated or not) and 'c'.
+function blankCSharp(source) {
+  const out = source.split('');
+  let i = 0;
+  const blank = (from, to) => { for (let k = from; k < to; k++) if (out[k] !== '\n') out[k] = ' '; };
+  while (i < source.length) {
+    const c = source[i];
+    const next = source[i + 1];
+    if (c === '/' && next === '/') { let j = source.indexOf('\n', i); if (j < 0) j = source.length; blank(i, j); i = j; continue; }
+    if (c === '/' && next === '*') { let j = source.indexOf('*/', i + 2); j = j < 0 ? source.length : j + 2; blank(i, j); i = j; continue; }
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < source.length && source[j] !== c) j += source[j] === '\\' ? 2 : 1;
+      blank(i + 1, j);
+      i = j + 1;
+      continue;
+    }
+    i++;
+  }
+  return out.join('');
+}
+
+function matchBrace(code, openIndex) {
+  let depth = 0;
+  for (let i = openIndex; i < code.length; i++) {
+    if (code[i] === '{') depth++;
+    else if (code[i] === '}' && --depth === 0) return i;
+  }
+  throw new Error('unbalanced braces');
+}
+
+function lockSpans(code, lockExpression = /lock\s*\(\s*multiHost\.SyncLock\s*\)\s*\{/g) {
+  return [...code.matchAll(lockExpression)].map((match) => {
+    const open = match.index + match[0].length - 1;
+    return { start: match.index, open, close: matchBrace(code, open) };
+  });
+}
+
+const insideAnyLock = (spans, index) => spans.some((span) => index > span.open && index < span.close);
+
+// What the history-year route must look like. Returns the list of violations (empty = the contract holds).
+function historyHandlerViolations(source) {
+  const code = blankCSharp(source);
+  const head = /\bTask ReadMultiHistoryYearAsync\s*\(\s*HttpContext context\s*\)\s*\{/.exec(code);
+  if (!head) return ['the ReadMultiHistoryYearAsync handler was not found'];
+  const open = head.index + head[0].length - 1;
+  const body = code.slice(open, matchBrace(code, open) + 1);
+  const locks = lockSpans(body);
+  if (locks.length !== 1) return ['expected exactly one host-lock acquisition in the handler, found ' + locks.length];
+  const [span] = locks;
+  const before = body.slice(0, span.start);
+  const inside = body.slice(span.open, span.close + 1);
+  const after = body.slice(span.close + 1);
+  const violations = [];
+  // Every read of the woodland (and the capture of the active instance) belongs to the one locked step.
+  for (const needle of ['multiHost.Current', 'Adapter.Read()', 'ValidateFenceNotice(', 'ReadHistoryYear(', 'GenesisStemCount']) {
+    if (!inside.includes(needle)) violations.push(needle + ' is not inside the lock');
+    if (before.includes(needle) || after.includes(needle)) violations.push(needle + ' is used outside the lock');
+  }
+  if (body.split('ReadHistoryYear(').length - 1 !== 1) violations.push('ReadHistoryYear must be called exactly once');
+  if (/\bawait\b/.test(inside)) violations.push('an await inside the lock');
+  if (!before.includes('ReadMultiRequestAsync')) violations.push('the request body must be read before the lock is taken');
+  return violations;
+}
+
+// Every path that can change the root, the session id or the active woodland instance runs under the same host lock.
+function replacementPathViolations() {
+  const violations = [];
+  const requireLocked = (file, needle, label) => {
+    const code = blankCSharp(uiSource(file));
+    const spans = lockSpans(code);
+    const hits = [...code.matchAll(new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))];
+    if (hits.length === 0) violations.push(label + ': not found in ' + file);
+    for (const hit of hits) if (!insideAnyLock(spans, hit.index)) violations.push(label + ' is outside multiHost.SyncLock in ' + file);
+  };
+  requireLocked('MultiApi.Saves.cs', 'Session.Restore(', 'Save v2 Restore (in-place root replacement, new session id)');
+  requireLocked('MultiApi.Saves.cs', 'multiHost.SwapLocked(', 'Save v3 woodland swap');
+  requireLocked('MultiApi.Commands.cs', 'multiHost.SwapLocked(', 'Money-mode woodland swap');
+  requireLocked('MultiApi.Commands.cs', 'command(active, request)', 'every command route (Execute, Advance, plan and planting edits)');
+  requireLocked('MultiApi.History.cs', 'Session.AdvanceYears(', 'multi-year skip');
+  // AtomicReplace (new-woodland) takes the host's own lock for the check, the build and the swap together.
+  const host = blankCSharp(uiSource('MultiSessionHost.cs'));
+  const atomic = /AtomicReplace\s*\([^)]*\)\s*\{/s.exec(host);
+  if (!atomic) violations.push('AtomicReplace not found');
+  else {
+    const open = atomic.index + atomic[0].length - 1;
+    const method = host.slice(open, matchBrace(host, open) + 1);
+    const inner = lockSpans(method, /lock\s*\(\s*sync\s*\)\s*\{/g)[0];
+    if (!inner || !method.slice(inner.open, inner.close).includes('Volatile.Write(ref current')) violations.push('AtomicReplace swaps outside the host lock');
+  }
+  return violations;
+}
+
+// The R3 candidate's handler, byte for byte from 5ecbc320 (Tools/MultiRackSitkaP1Lab/src/Ui/MultiApi.History.cs lines 181-237).
+const R3_CANDIDATE_HANDLER = `    private async Task ReadMultiHistoryYearAsync(HttpContext context)
+    {
+        var request = await ReadMultiRequestAsync<MultiHistoryYearRequest>(context, MultiHistoryYearMembers);
+        if (request is null) return;
+        var active = multiHost.Current;
+        var currentView = active.Adapter.Read();
+        var budget = ActiveStandBudget(currentView.Areas.Count, active.Session.GenesisStemCount);
+        Notice? fenceRefusal = ValidateFenceNotice(request.Fence!, currentView);
+        if (fenceRefusal is not null)
+        {
+            await WriteBoundedJsonAsync(context, StatusCodes.Status409Conflict,
+                new MultiHistoryYearRefusalPayload(FenceOf(currentView), BoundSessionViewForAux(currentView), fenceRefusal), budget);
+            return;
+        }
+
+        int year = request.Year!.Value;
+        if (year < 0)
+        {
+            await WriteBoundedJsonAsync(context, StatusCodes.Status409Conflict,
+                new MultiHistoryYearRefusalPayload(FenceOf(currentView), BoundSessionViewForAux(currentView),
+                    new Notice("HistoryYearInvalid", "history year must be non-negative")), budget);
+            return;
+        }
+        if (year > currentView.Source.EcologicalYear)
+        {
+            await WriteBoundedJsonAsync(context, StatusCodes.Status409Conflict,
+                new MultiHistoryYearRefusalPayload(FenceOf(currentView), BoundSessionViewForAux(currentView),
+                    new Notice("HistoryYearNotRecorded",
+                        FormattableString.Invariant($"year {year} exceeds the current ecological year ({currentView.Source.EcologicalYear}) and has no recorded data"))), budget);
+            return;
+        }
+
+        HistoryYearDetail detail;
+        try
+        {
+            detail = active.Session.ReadHistoryYear(year);
+        }
+        catch (P1Refusal refusal)
+        {
+            var fresh = active.Adapter.Read();
+            await WriteBoundedJsonAsync(context, StatusCodes.Status409Conflict,
+                new MultiHistoryYearRefusalPayload(FenceOf(fresh), BoundSessionViewForAux(fresh),
+                    new Notice(refusal.Code, refusal.Message)), budget);
+            return;
+        }
+
+        if (!detail.HasRecordedData)
+        {
+            await WriteBoundedJsonAsync(context, StatusCodes.Status409Conflict,
+                new MultiHistoryYearRefusalPayload(FenceOf(currentView), BoundSessionViewForAux(currentView),
+                    new Notice("HistoryYearNotRecorded",
+                        FormattableString.Invariant($"year {year} has no recorded work or annual outcome in this session"))), budget);
+            return;
+        }
+
+        await WriteBoundedJsonAsync(context, StatusCodes.Status200OK, detail, budget);
+    }`;
+
+// The reviewed scenario: a Chapter 2 player whose pre-work saplings are unknown executes a Spot Clear-only plan (nothing is
+// planted), this tab holds that frame, and a second tab loads a save into the same session. `hook` names the world's one-shot
+// restore hook to arm, i.e. when the load lands relative to the history route. Returns after the runner's reads have run.
+async function spotClearOnlyThenRestore(label, model, hook) {
+  const ctx = await startCase(label);
+  const { world } = ctx;
+  world.historyAvailable = true;
+  world.historyModel = model;
+  const release = world.hold('MA-A'); // the first whole-woodland read is slow: the pre-work saplings stay unknown
+  await ctx.show(['MA-B']); // the older oak PJ0001 stands on rack A; the display is rack B
+  await ctx.continue();
+  await ctx.continue();
+  world.queue('Plant', 'MA-B', 'beech');
+  await ctx.show(['MA-B']);
+  assert.equal(ctx.step(), 'review-plant-plan');
+  release();
+  world.cancel();
+  world.queue('SpotClear', 'MA-B');
+  world.approve();
+  world.execute(); // work revision 4: a SpotClear row only; nothing was planted
+  ctx.pinned = world.frame(['MA-B']); // this tab holds the original root's frame; it has not re-read
+  // The runner asks for the rack evidence and the executed-planting record in the same render. Here the first history attempt
+  // fails transiently, so the evidence of the ORIGINAL root (all three racks, at revision 4) is in the runner's hands before
+  // the retry, as in the reviewed witness ("its revision-4 rack replies and frame still describe tab A's original root").
+  world.failNextHistory = true;
+  await ctx.show(['MA-B']);
+  assert.deepEqual(world.historyResults, [503], 'the first history attempt failed transiently');
+  assert.deepEqual([...new Set(world.reads.filter((read) => read.workRevision === 4).map((read) => read.lane))].sort(), RACKS,
+    'the original root\'s rack evidence is in hand');
+  assert.equal(ctx.step(), 'review-plant-plan');
+  world[hook] = () => world.restoreDivergentBranch(); // the second tab's load lands relative to the retry as armed
+  await ctx.runTimers(400); // the retry back-off elapses; the history request is sent
+  return ctx;
+}
+
+async function r4Cases() {
+  // (2) the source contract on the real C#, (3) its mutation witnesses ------------------------------------------------------------
+  await regressionCase('Chapter 2 R4: the history-year route takes its fence check and its history read in one host-lock step, and every woodland-replacing path holds that lock', async () => {
+    assert.deepEqual(historyHandlerViolations(uiSource('MultiApi.History.cs')), []);
+    assert.deepEqual(replacementPathViolations(), []);
+  });
+
+  await regressionCase('Chapter 2 R4: the contract rejects the R3 candidate\'s split-snapshot handler and three mutants of the repaired one', async () => {
+    const legacy = historyHandlerViolations(R3_CANDIDATE_HANDLER);
+    assert.ok(legacy.length > 0, 'the R3 handler must violate the contract');
+    assert.ok(legacy.some((message) => /exactly one host-lock acquisition/.test(message)), 'it takes no host lock at all: ' + legacy.join('; '));
+    const repaired = uiSource('MultiApi.History.cs');
+    const handlerStart = repaired.indexOf('private async Task ReadMultiHistoryYearAsync');
+    assert.ok(handlerStart > 0);
+    const mutate = (from, to) => {
+      const at = repaired.indexOf(from, handlerStart);
+      assert.ok(at > 0, 'mutation anchor present: ' + from);
+      return repaired.slice(0, at) + to + repaired.slice(at + from.length);
+    };
+    // Mutant A: the lock is removed (the block stays), which is exactly the R3 shape.
+    assert.ok(historyHandlerViolations(mutate('lock (multiHost.SyncLock)', '')).length > 0, 'lock removed');
+    // Mutant B: the lock is taken on something other than the host lock, so Restore can still interleave.
+    const other = historyHandlerViolations(mutate('lock (multiHost.SyncLock)', 'lock (new object())'));
+    assert.ok(other.some((message) => /exactly one host-lock acquisition/.test(message)), 'a different lock object: ' + other.join('; '));
+    // Mutant C: the history read is moved out of the locked step (a second, later snapshot).
+    const moved = mutate('var read = active.Session.ReadHistoryYear(year);', 'var read = multiHost.Current.Session.ReadHistoryYear(year);')
+      .replace('        if (detail is not null)', '        var late = multiHost.Current.Session.ReadHistoryYear(0);\n        if (detail is not null)');
+    assert.ok(historyHandlerViolations(moved).length > 0, 'a second history read outside the lock');
+  });
+
+  // (1) the runner against the fake route ---------------------------------------------------------------------------------------
+  // CONTROL. The R3 route (split snapshot) with a Save v2 load landing between its two snapshots hands the original frame the
+  // replacement root's Plant row, and the runner credits it. This reproduces the review's witness, so a pass of the cases below
+  // is meaningful. The runner cannot tell: it trusts a 200 as belonging to the fence it sent, which is only true if the route is
+  // atomic. That is the C# contract above.
+  await regressionCase('Chapter 2 R4 control: the R3 split-snapshot route credits a replacement root\'s planting to a Spot Clear-only original action (the defect, reproduced)', async () => {
+    const ctx = await spotClearOnlyThenRestore('r4-control-split', 'split', 'restoreBetweenCheckAndRead');
+    const { world } = ctx;
+    assert.deepEqual(world.historyResults, [503, 200], 'the retry was answered 200 although its fence belonged to the original root');
+    assert.equal(world.sessionId, 'session-restored', 'the restore landed between the fence check and the read');
+    assert.equal(ctx.step(), 'advance-regen', 'the replacement root\'s Plant row was credited to the original frame');
+  });
+
+  // The repaired route: the same restore can only land before the request is handled or after it was answered.
+  await regressionCase('Chapter 2 R4: restore lands before the history request is handled, the route refuses it 409 and the Spot Clear-only action stays uncredited', async () => {
+    const ctx = await spotClearOnlyThenRestore('r4-atomic-before', 'atomic', 'restoreBeforeHistory');
+    const { world } = ctx;
+    assert.equal(world.sessionId, 'session-restored');
+    assert.deepEqual(world.historyResults, [503, 409], 'the retry met the replaced root and was refused: ' + world.historyResults);
+    assert.equal(ctx.step(), 'review-plant-plan', 'no completion from a replaced root');
+    for (const wait of [1000, 2500, 5000]) await ctx.runTimers(wait); // the remaining quick retries meet the same refusal
+    assert.ok(world.historyResults.length >= 3 && world.historyResults.slice(1).every((status) => status === 409), 'refused every time: ' + world.historyResults);
+    assert.equal(ctx.step(), 'review-plant-plan', 'retries never turn the replacement root into credit');
+    assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['regen-lens', 'inspect-gap', 'choose-planting']);
+  });
+
+  await regressionCase('Chapter 2 R4: restore lands after the history request was answered, the answer describes the original root and the Spot Clear-only action stays uncredited', async () => {
+    const ctx = await spotClearOnlyThenRestore('r4-atomic-after', 'atomic', 'restoreAfterHistory');
+    const { world } = ctx;
+    assert.equal(world.sessionId, 'session-restored', 'the restore landed after the answer');
+    assert.deepEqual(world.historyResults.slice(0, 2), [503, 200], 'the retry was answered 200 with the original root\'s record (its fence was valid at the time)');
+    assert.equal(ctx.step(), 'review-plant-plan', 'the original root\'s record holds a SpotClear row and an older Plant row, neither is new planting');
+    assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['regen-lens', 'inspect-gap', 'choose-planting']);
+  });
+
+  // Genuine planting on the same root, with the pre-work saplings unknown, through the real fallback and the atomic route, for
+  // both broadleaf species the chapter accepts: it must advance, exactly once, and stay advanced.
+  for (const species of ['sessile-oak', 'beech']) {
+    await regressionCase('Chapter 2 R4: genuine same-root ' + species + ' planting advances cleanly through the history fallback', async () => {
+      const ctx = await startCase('r4-genuine-' + species);
+      const { world } = ctx;
+      world.historyAvailable = true;
+      assert.equal(world.historyModel, 'atomic');
+      const release = world.hold('MA-A'); // the pre-work read is slow and will be refused after the work moved on
+      await ctx.show(['MA-B']);
+      await ctx.continue();
+      await ctx.continue();
+      assert.equal(ctx.step(), 'choose-planting');
+      world.queue('Plant', 'MA-A', species);
+      await ctx.show(['MA-B']);
+      assert.equal(ctx.step(), 'review-plant-plan');
+      assert.equal(baselineOf(ctx, 'choose-planting').plantedIds, null, 'no pre-work evidence has been acquired');
+      release();
+      world.approve();
+      world.execute(); // PJ0002 stands on hidden rack A
+      await ctx.show(['MA-B']);
+      assert.equal(ctx.step(), 'advance-regen', 'the engine\'s execution record credits the genuine sapling');
+      assert.ok(world.historyResults.length >= 1 && world.historyResults.every((status) => status === 200), 'production-shaped success: ' + world.historyResults);
+      assert.deepEqual(ctx.progress().lessons[LESSON.lessonId].completedStepIds, ['regen-lens', 'inspect-gap', 'choose-planting', 'review-plant-plan']);
+      await ctx.show(['MA-A']);
+      await ctx.show(['MA-C']);
+      assert.equal(ctx.step(), 'advance-regen', 'and it stays on the next step');
+    });
+  }
+}
+
+if (R4_ONLY) {
+  await r4Cases();
+} else if (R3_ONLY) {
   await r3Regressions();
 } else {
   if (!REGRESSIONS_ONLY) staticSuite();
@@ -914,6 +1297,7 @@ if (R3_ONLY) {
     await evidenceTimingCases();
     await r3Regressions();
     await r3ExtraCases();
+    await r4Cases();
   }
 }
 

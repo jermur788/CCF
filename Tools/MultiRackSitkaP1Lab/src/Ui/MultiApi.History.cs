@@ -178,62 +178,77 @@ internal sealed partial class PlayerApi
 
     // Read-only full Decision -> Outcome detail for WorkYear = year and ObservedYear = year + 1.
     // Validates the caller's fence read-only against the current view before querying ReadHistoryYear(year).
+    //
+    // The fence check and the history read are ONE host-lock acquisition. Core locks its own session object separately for
+    // Adapter.Read() and for ReadHistoryYear(), so each is atomic but a pair of them is not. Every route that can replace the
+    // woodland (Save v2 Restore, which swaps the root of this very session object and mints a new session ID; a Save v3 or
+    // new-woodland swap; Execute, Advance and skip) also runs under multiHost.SyncLock. Holding it here means a 200 carries
+    // history of exactly the root the fence was checked against (a later reader, such as the Chapter 2 tutorial, credits the
+    // response to that fence without any further check). Only the immutable result is serialised after the lock is released.
     private async Task ReadMultiHistoryYearAsync(HttpContext context)
     {
         var request = await ReadMultiRequestAsync<MultiHistoryYearRequest>(context, MultiHistoryYearMembers);
         if (request is null) return;
-        var active = multiHost.Current;
-        var currentView = active.Adapter.Read();
-        var budget = ActiveStandBudget(currentView.Areas.Count, active.Session.GenesisStemCount);
-        Notice? fenceRefusal = ValidateFenceNotice(request.Fence!, currentView);
-        if (fenceRefusal is not null)
+
+        int status;
+        MultiViewBudgetLimit budget;
+        MultiAreaSessionView? refusalView = null; // the view the 409 body reports
+        Notice? refusalNotice = null;
+        HistoryYearDetail? detail = null;
+        lock (multiHost.SyncLock)
         {
-            await WriteBoundedJsonAsync(context, StatusCodes.Status409Conflict,
-                new MultiHistoryYearRefusalPayload(FenceOf(currentView), BoundSessionViewForAux(currentView), fenceRefusal), budget);
-            return;
+            var active = multiHost.Current;
+            var currentView = active.Adapter.Read();
+            budget = ActiveStandBudget(currentView.Areas.Count, active.Session.GenesisStemCount);
+            int year = request.Year!.Value;
+            Notice? fenceRefusal = ValidateFenceNotice(request.Fence!, currentView);
+            status = StatusCodes.Status409Conflict;
+            refusalView = currentView;
+            if (fenceRefusal is not null)
+            {
+                refusalNotice = fenceRefusal;
+            }
+            else if (year < 0)
+            {
+                refusalNotice = new Notice("HistoryYearInvalid", "history year must be non-negative");
+            }
+            else if (year > currentView.Source.EcologicalYear)
+            {
+                refusalNotice = new Notice("HistoryYearNotRecorded",
+                    FormattableString.Invariant($"year {year} exceeds the current ecological year ({currentView.Source.EcologicalYear}) and has no recorded data"));
+            }
+            else
+            {
+                try
+                {
+                    var read = active.Session.ReadHistoryYear(year);
+                    if (!read.HasRecordedData)
+                    {
+                        refusalNotice = new Notice("HistoryYearNotRecorded",
+                            FormattableString.Invariant($"year {year} has no recorded work or annual outcome in this session"));
+                    }
+                    else
+                    {
+                        status = StatusCodes.Status200OK;
+                        refusalView = null;
+                        detail = read;
+                    }
+                }
+                catch (P1Refusal refusal)
+                {
+                    refusalView = active.Adapter.Read();
+                    refusalNotice = new Notice(refusal.Code, refusal.Message);
+                }
+            }
         }
 
-        int year = request.Year!.Value;
-        if (year < 0)
+        if (detail is not null)
         {
-            await WriteBoundedJsonAsync(context, StatusCodes.Status409Conflict,
-                new MultiHistoryYearRefusalPayload(FenceOf(currentView), BoundSessionViewForAux(currentView),
-                    new Notice("HistoryYearInvalid", "history year must be non-negative")), budget);
+            await WriteBoundedJsonAsync(context, status, detail, budget);
             return;
         }
-        if (year > currentView.Source.EcologicalYear)
-        {
-            await WriteBoundedJsonAsync(context, StatusCodes.Status409Conflict,
-                new MultiHistoryYearRefusalPayload(FenceOf(currentView), BoundSessionViewForAux(currentView),
-                    new Notice("HistoryYearNotRecorded",
-                        FormattableString.Invariant($"year {year} exceeds the current ecological year ({currentView.Source.EcologicalYear}) and has no recorded data"))), budget);
-            return;
-        }
-
-        HistoryYearDetail detail;
-        try
-        {
-            detail = active.Session.ReadHistoryYear(year);
-        }
-        catch (P1Refusal refusal)
-        {
-            var fresh = active.Adapter.Read();
-            await WriteBoundedJsonAsync(context, StatusCodes.Status409Conflict,
-                new MultiHistoryYearRefusalPayload(FenceOf(fresh), BoundSessionViewForAux(fresh),
-                    new Notice(refusal.Code, refusal.Message)), budget);
-            return;
-        }
-
-        if (!detail.HasRecordedData)
-        {
-            await WriteBoundedJsonAsync(context, StatusCodes.Status409Conflict,
-                new MultiHistoryYearRefusalPayload(FenceOf(currentView), BoundSessionViewForAux(currentView),
-                    new Notice("HistoryYearNotRecorded",
-                        FormattableString.Invariant($"year {year} has no recorded work or annual outcome in this session"))), budget);
-            return;
-        }
-
-        await WriteBoundedJsonAsync(context, StatusCodes.Status200OK, detail, budget);
+        await WriteBoundedJsonAsync(context, status,
+            new MultiHistoryYearRefusalPayload(FenceOf(refusalView!), BoundSessionViewForAux(refusalView!), refusalNotice!), budget);
     }
 
     // Read-only per-year Economy financial history (POST api/multi/economy/history/year).
