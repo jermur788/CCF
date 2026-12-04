@@ -78,12 +78,13 @@ function identityOf(sessionId, source) {
 }
 
 // Combines one decoded lane read per rack into the evidence record, or returns null when anything is missing or disagrees:
-// a rack not read, a rack read twice, a reply whose fence differs from the others, no ecology block (species model off), a
-// planted list that is not a list, or a juvenile that does not belong to the rack it was read from.
+// a rack not read, a rack read twice, a reply whose woodland state (session, year, annual and work revision) differs from the
+// others, no ecology block (species model off), a planted list that is not a list, or a juvenile that does not belong to the
+// rack it was read from. The plan-state revision is deliberately NOT compared: queuing, approving or cancelling Work Plan
+// orders never changes which saplings stand, so a plan-only edit between two rack reads must not discard the evidence.
 export function buildWholeWoodlandEvidence(rackIds, reads) {
   if (!Array.isArray(rackIds) || rackIds.length === 0 || !Array.isArray(reads) || reads.length !== rackIds.length) return null;
   let identity = null;
-  let planStateRevision = null;
   const planted = [];
   const seen = new Set();
   for (const read of reads) {
@@ -97,8 +98,8 @@ export function buildWholeWoodlandEvidence(rackIds, reads) {
     if (!own || !isCount(fence.planStateRevision)) return null;
     // The reply's own source token must describe the same rack list the frame names.
     if (!sameList(rackIdsOf({ source: fence.source }), rackIds)) return null;
-    if (identity === null) { identity = own; planStateRevision = fence.planStateRevision; }
-    else if (JSON.stringify(identity) !== JSON.stringify(own) || planStateRevision !== fence.planStateRevision) return null;
+    if (identity === null) identity = own;
+    else if (JSON.stringify(identity) !== JSON.stringify(own)) return null;
     const ecology = payload.ecology;
     if (!ecology || !Array.isArray(ecology.planted)) return null;
     for (const row of ecology.planted) {
@@ -128,33 +129,114 @@ function wholeLivingBroadleafIds(snapshot) {
   return evidence.planted.filter(isLivingBroadleaf).map((juvenile) => juvenile.juvenileId);
 }
 
-// Planting work is carried out: the work revision moved past the one this chapter's planting step captured, no planting
-// order is still pending or approved, and a living broadleaf sapling exists ANYWHERE in the woodland whose ID was not there
-// when the step began. The Phase 2 work log is not part of the UI view, so the new sapling identity is the engine's evidence
-// of execution (IDs only, no counting or forestry arithmetic). A removed order, or work that plants nothing (Spot Clear
-// alone), leaves no new sapling and does not pass. Both the baseline IDs and the IDs now come from whole-woodland evidence;
-// if either is missing or incomplete the answer is false, never "nothing was there".
-function plantingCompletedSinceBaseline(snapshot, params, baseline) {
+// ---- baseline provenance ---------------------------------------------------------------------------------------------------
+// The R1 capture stored plantedIds read from the racks ON DISPLAY (and no annualRevision), so on a stand of three or more racks
+// it can omit every sapling on a hidden rack. Every capture since the whole-woodland repair stores annualRevision together with
+// plantedIds taken from whole-woodland evidence (or null while that evidence has not arrived). A baseline that does not look
+// like that is never trusted: a stored R1 baseline would otherwise let an older sapling on another rack count as new planting.
+// The runner restarts the planting steps from a fresh capture instead (see restartFromStep in runner.js).
+export function hasWholeWoodlandProvenance(baseline) {
+  if (!baseline || typeof baseline !== 'object' || Array.isArray(baseline) || typeof baseline.sessionId !== 'string') return false;
+  if (!isCount(baseline.workRevision) || !isCount(baseline.annualRevision) || !isCount(baseline.year)) return false;
+  return baseline.plantedIds === null ||
+    (Array.isArray(baseline.plantedIds) && baseline.plantedIds.every((id) => typeof id === 'string'));
+}
+
+// ---- the engine's own record of executed planting ---------------------------------------------------------------------------
+// The pre-work saplings cannot always be read: a Work Plan can be queued, approved and executed while the pre-work read is
+// still in flight or has been refused (the work revision moves, so a late read is a different woodland state). A planted row
+// carries no work revision and juvenile IDs are one running counter, so a post-work read alone cannot say which saplings are
+// new. The engine does say: POST api/multi/history/year (read-only, full fence) returns, per rack, plantingWork rows copied from
+// the Phase 2 work log, each Plant row naming the juvenile it created and the work revision that created it. The runner reads
+// the years from the baseline year to the current one and hands the answers to buildPlantingWorkLog.
+export const PLANTING_LOG_MAX_YEARS = 6;
+
+// Returns the frozen record of every Plant row, or null unless every requested year came back as a well-formed history year.
+// payloads[i] is the decoded reply for year fromYear + i. Rows of other kinds (Shelter, SpotClear) are checked to be objects and
+// ignored. Nothing is inferred from a missing list.
+export function buildPlantingWorkLog(sessionId, fromYear, toYear, workRevision, payloads) {
+  if (typeof sessionId !== 'string' || !isCount(fromYear) || !isCount(toYear) || !isCount(workRevision)) return null;
+  if (toYear < fromYear || toYear - fromYear >= PLANTING_LOG_MAX_YEARS) return null;
+  if (!Array.isArray(payloads) || payloads.length !== toYear - fromYear + 1) return null;
+  const plantings = [];
+  for (let index = 0; index < payloads.length; index++) {
+    const payload = payloads[index];
+    if (!payload || typeof payload !== 'object' || payload.workYear !== fromYear + index || !Array.isArray(payload.workByArea)) return null;
+    for (const area of payload.workByArea) {
+      if (!area || typeof area.areaId !== 'string' || !Array.isArray(area.plantingWork)) return null;
+      for (const row of area.plantingWork) {
+        if (!row || typeof row !== 'object' || typeof row.kind !== 'string') return null;
+        if (row.kind !== 'Plant') continue;
+        if (typeof row.juvenileId !== 'string' || row.juvenileId.length === 0 || typeof row.speciesId !== 'string' || !isCount(row.workRevision)) return null;
+        plantings.push({ juvenileId: row.juvenileId, speciesId: row.speciesId, areaId: area.areaId, workRevision: row.workRevision });
+      }
+    }
+  }
+  return Object.freeze({ sessionId, fromYear, toYear, workRevision, plantings });
+}
+
+// True when a work-log record was read for exactly this frame's session, current year and work revision: any later execution
+// would have changed the work revision, so a matching record contains every Plant row the engine has recorded so far.
+export function plantingLogMatchesView(log, view) {
+  const own = view ? identityOf(view.sessionId, view.source) : null;
+  return Boolean(log) && Array.isArray(log.plantings) && Boolean(own) && log.sessionId === own.sessionId &&
+    log.toYear === own.ecologicalYear && log.workRevision === own.workRevision;
+}
+
+// IDs of saplings the engine recorded as planted by work AFTER the step's baseline revision, or null when no usable record.
+function executedPlantingIds(snapshot, baseline) {
+  const log = snapshot ? snapshot.plantingWork : null;
+  if (!plantingLogMatchesView(log, snapshot && snapshot.view) || log.fromYear !== baseline.year) return null;
+  return new Set(log.plantings.filter((planting) => planting.workRevision > baseline.workRevision).map((planting) => planting.juvenileId));
+}
+
+// The planting guards shared by the check and by the runner's decision to read the work log: whole-stand planting order lists
+// present AND empty (a missing list is not an empty one), the same session as the baseline, and a work revision that has moved
+// past the baseline's.
+function plantingWorkFinished(snapshot, baseline) {
   const ecology = ecologyOf(snapshot);
   const source = sourceOf(snapshot);
   if (!ecology || !source || !baseline || !isNumber(baseline.workRevision) || !isNumber(source.workRevision)) return false;
-  if (!(source.workRevision > baseline.workRevision)) return false;
-  if (baseline.sessionId !== snapshot.view.sessionId || !Array.isArray(baseline.plantedIds)) return false;
-  // The order lists are whole-stand (the server does not filter them by rack), but a missing list is not an empty one.
+  if (!(source.workRevision > baseline.workRevision) || baseline.sessionId !== snapshot.view.sessionId) return false;
   if (!Array.isArray(ecology.pendingPlanting) || !Array.isArray(ecology.approvedPlanting)) return false;
-  if (ecology.pendingPlanting.length > 0 || ecology.approvedPlanting.length > 0) return false;
+  return ecology.pendingPlanting.length === 0 && ecology.approvedPlanting.length === 0;
+}
+
+// True when the runner should read the engine's executed-planting record now: a trusted baseline whose pre-work saplings are
+// unknown (null), planting work finished since it, and a span of years the log reader can cover.
+export function plantingLogWanted(snapshot, baseline) {
+  if (!hasWholeWoodlandProvenance(baseline) || baseline.plantedIds !== null || !plantingWorkFinished(snapshot, baseline)) return false;
+  const year = snapshot.view.source.ecologicalYear;
+  return isCount(year) && year >= baseline.year && year - baseline.year < PLANTING_LOG_MAX_YEARS;
+}
+
+// Planting work is carried out: a trusted baseline, the work revision moved past the one this chapter's planting step
+// captured, no planting order is still pending or approved, and a living broadleaf sapling exists ANYWHERE in the woodland
+// (whole-woodland evidence for exactly this frame) that is genuinely new:
+//   - baseline.plantedIds is an array (the pre-work saplings of the WHOLE woodland): the sapling's ID was not in it; or
+//   - baseline.plantedIds is null (the pre-work read never arrived): the engine's work log records that sapling as planted by
+//     work after the baseline revision. A later ID is never reclassified as pre-work, and a revision, a queued plan or a stale
+//     view is never enough by itself.
+// A removed order, or work that plants nothing (Spot Clear alone), leaves no new sapling and does not pass. Any missing,
+// stale or incomplete input makes the answer false, never "nothing was there". Engine IDs only; no forestry arithmetic.
+function plantingCompletedSinceBaseline(snapshot, params, baseline) {
+  if (!plantingWorkFinished(snapshot, baseline) || !hasWholeWoodlandProvenance(baseline)) return false;
   const now = wholeLivingBroadleafIds(snapshot);
   if (now === null) return false;
-  const known = new Set(baseline.plantedIds);
-  return now.some((id) => !known.has(id));
+  if (Array.isArray(baseline.plantedIds)) {
+    const known = new Set(baseline.plantedIds);
+    return now.some((id) => !known.has(id));
+  }
+  const executed = executedPlantingIds(snapshot, baseline);
+  return executed !== null && now.some((id) => executed.has(id));
 }
 
 // A baseline captured before the whole-woodland read arrived holds plantedIds: null. It can be completed later only from
 // evidence read for the very same woodland state (session, year, both revisions), i.e. before any work was executed after the
 // baseline was taken. Returns the IDs to store, or null when nothing can be completed (already complete, no evidence yet, or
-// the woodland has moved on, in which case the baseline stays incomplete and the check keeps failing closed).
+// the woodland has moved on, in which case the baseline stays incomplete and the check relies on the engine's work log).
 export function completedPlantedBaseline(baseline, snapshot) {
-  if (!baseline || typeof baseline !== 'object' || Array.isArray(baseline.plantedIds)) return null;
+  if (!hasWholeWoodlandProvenance(baseline) || Array.isArray(baseline.plantedIds)) return null;
   const ids = wholeLivingBroadleafIds(snapshot);
   if (ids === null) return null;
   const evidence = snapshot.wholeWoodland;
