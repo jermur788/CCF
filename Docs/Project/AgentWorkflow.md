@@ -227,10 +227,29 @@ Use the least costly capable route for the task, considering actual tools, conte
 - **FREE HERE:** planning, clarification, interpretation, coordination, GitHub-native repository inspection, live-lock management, canonical documentation/spec maintenance, handoff publication, and small reviewable text/source edits the current chat can safely complete without local Unity/build verification.
 - **DEEP RESEARCH:** substantial evidence collection and synthesis; keep research recommendations distinct from accepted mechanics.
 - **SOL/CODEX:** repository/Unity implementation, local worktree changes, tooling, integration, debugging or verification requiring compiler/Editor/runtime access.
-- **REGULAR CLAUDE VALUE:** suitable independent review/reasoning; default direction is Sonnet 5.5 xhigh.
+- **REGULAR CLAUDE VALUE:** suitable independent review/reasoning; start at `medium` or `high` effort (see Effort cap and escalation).
 - **CLAUDE CLOUD VALUE:** substantial repository/implementation work; default preference is Ultra Code where it is capable.
 
-Reserve Opus for unusually large, difficult or high-stakes tasks where additional capability materially justifies the cost. These are routing preferences, not claims that a model or tool is available. Verify actual capability before dispatch. Worker-cost policy belongs in workflow/role instructions, not the gameplay Decision Log.
+Opus 5.5 is permitted for complex engineering and as the default primary builder where the packet assigns it; otherwise reserve it for large, difficult or high-stakes tasks where the extra capability justifies the cost. These are routing preferences, not claims that a model or tool is available. Verify actual capability before dispatch. Worker-cost policy belongs in workflow/role instructions, not the gameplay Decision Log.
+
+### Effort cap and escalation
+
+- Start tasks at `medium` or `high` effort; never `xhigh` by default.
+- To get more capability, escalate to a stronger model rather than pushing a lighter model to `xhigh`.
+- Opus 5.5 and Neon never start above `high`; step above `high` only if `high` has failed.
+
+### Routing guardrails
+
+- **Ordered fallbacks:** every packet declares an ordered fallback list per role.
+- **Stop on off-list write fallback:** if all listed routes fail for a write role (builder or integrator), STOP and ask the owner. Never self-select an unlisted model to write or push.
+- **Full-lineage family separation:** an independent G2 reviewer must come from a different model family than every author in the candidate's lineage. If that is impossible, label the review `SAME-FAMILY — not G2-independent` and never claim G2 independence.
+
+### Provenance, ledger and close-out
+
+- **Required fields:** every `DISPATCHED` and `RETURNED` ledger record carries `requested{provider,model,effort}`, `executed{provider,model,effort}` (or `UNKNOWN` plus reason), `thread_id`, and UTC `at` read from the system clock, never estimated.
+- **Durable hand-back:** commit the final task `routing-ledger.jsonl` (or a one-line-per-decision summary) into the task's `Docs/Handoffs/…/` folder at hand-back.
+- **Integration close-out:** whoever integrates appends one `INTEGRATED` record with the merge SHA to the originating ledger and updates the `State` line in `HANDOFF.md`.
+- **Commit identity:** coordinators never set a lane-wide Git `user.name` that masks worker commits. Every worker commit includes an `Executed-By: <provider/model/effort>` trailer.
 
 ## Multi-agent safety
 
@@ -262,7 +281,7 @@ For GitHub-native Manager writes, inspect the authoritative branch/path and curr
 
 - **Primary:** implements bounded authorised scope; for SPEC REQUIRED work, works from the approved spec, plan and assigned task and reports spec deviations; reports readiness for review, not its own integration approval.
 - **Reviewer:** checks against accepted specification/context/evidence and the review gates below; for SPEC REQUIRED work, checks spec conformance as well as implementation correctness; independent of the implementing thread for the reviewed change; no competing implementation unless requested. Prefer an independent reviewer for high-risk simulation/save/reference work. A provider-native helper or child of the implementing worker does not count as an independent reviewer for that parent task.
-- **Integrator:** deliberately integrates approved work and runs post-integration gates; for SPEC REQUIRED work, confirms the spec is approved and conformance was reported; only one active integrator per integration worktree.
+- **Integrator (writes integration branch only):** deliberately integrates approved work and runs post-integration gates; for SPEC REQUIRED work, confirms the spec is approved and conformance was reported; only one active integrator per integration worktree.
 - **Self-integration:** only with explicit Manager permission for small reversible low-risk tasks. Not default for save migrations, determinism/reference, large serialized changes, major refactors or dependencies.
 
 ## Review gates
