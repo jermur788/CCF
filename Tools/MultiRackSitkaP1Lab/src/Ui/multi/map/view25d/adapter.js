@@ -880,22 +880,52 @@ export function createView25dRenderer() {
     primitives = createSharedPrimitives();
     const assetGeneration = mountGeneration;
     const mountPrimitives = primitives;
-    // `settled`: every texture readiness group (V2 + ground, Scots pine) has finished; older asset objects lack it.
-    const assetsSettled = primitives.assets && (primitives.assets.settled === undefined ? primitives.assets.ready : primitives.assets.settled);
-    if (primitives.assets && primitives.assets.ready && assetsSettled) {
-      assetsReadyAfterMs = Number((performance.now() - mountStartedMs).toFixed(3));
-    } else if (primitives.assets && primitives.assets.whenReady) {
-      // Textures decode asynchronously; meanwhile V2 species render on the procedural path and Scots pine is hidden. When
-      // every group has settled, rebuild once from the LATEST frame (lastFrame is updated by every render()), unless this
-      // mount has gone away. whenReady is true when any group became ready (V2 + ground, or pine alone).
-      primitives.assets.whenReady.then((ok) => {
-        if (!ok || assetGeneration !== mountGeneration || !mounted || primitives !== mountPrimitives || mountPrimitives.disposed) return;
+    // Textures decode asynchronously in two independent groups (repair 2): CORE (V2 trees + ground) and Scots pine.
+    // Meanwhile V2 species render on the procedural path and Scots pine is hidden. Each group triggers its own rebuild
+    // from the LATEST frame (lastFrame is updated by every render()), so a slow or stalled pine never delays the V2 +
+    // ground switch: CORE ready -> rebuild V2 + ground; pine settled (ready, failed or unavailable) -> rebuild that adds or
+    // keeps hiding pine. Every callback is dropped once this mount has gone away; a rebuild only happens when the scene
+    // key (which includes both readiness states) changed, so there is no rebuild loop.
+    const mountAssets = primitives.assets;
+    const mountLive = () => assetGeneration === mountGeneration && mounted && primitives === mountPrimitives && !mountPrimitives.disposed;
+    const settledNow = () => (mountAssets.settled === undefined ? mountAssets.ready : mountAssets.settled);
+    // readyAfterMountMs: set once every group has settled and at least one drew from supplied assets (diagnostics).
+    const markSettled = () => {
+      if (assetsReadyAfterMs === null && settledNow() && (mountAssets.ready || mountAssets.pineState === 'ready')) {
         assetsReadyAfterMs = Number((performance.now() - mountStartedMs).toFixed(3));
-        assetRebuilds += 1;
-        if (lastFrame) {
-          rebuildSceneIfNeeded(lastFrame, false);
-          drawNow();
-        }
+      }
+    };
+    const rebuildForReadiness = () => {
+      assetRebuilds += 1;
+      if (lastFrame) {
+        rebuildSceneIfNeeded(lastFrame, false);
+        drawNow();
+      }
+    };
+    if (mountAssets && mountAssets.ready && settledNow()) {
+      assetsReadyAfterMs = Number((performance.now() - mountStartedMs).toFixed(3));
+    } else if (mountAssets && mountAssets.whenCoreReady && mountAssets.whenPineReady) {
+      if (!mountAssets.ready && !mountAssets.failed) {
+        mountAssets.whenCoreReady.then((ok) => {
+          if (!mountLive()) return;
+          if (ok) rebuildForReadiness(); // a CORE failure keeps the existing procedural fallback: nothing to rebuild
+          markSettled();
+        });
+      }
+      if (mountAssets.pineState === 'pending') {
+        mountAssets.whenPineReady.then(() => {
+          if (!mountLive()) return;
+          rebuildForReadiness(); // ready -> pine drawn from assets; failed -> stays hidden with its recorded state
+          markSettled();
+        });
+      }
+      markSettled();
+    } else if (mountAssets && mountAssets.whenReady) {
+      // Asset objects without per-group signals (failed payload stub): one settle promise, as before.
+      mountAssets.whenReady.then((ok) => {
+        if (!ok || !mountLive()) return;
+        assetsReadyAfterMs = Number((performance.now() - mountStartedMs).toFixed(3));
+        rebuildForReadiness();
       });
     }
 

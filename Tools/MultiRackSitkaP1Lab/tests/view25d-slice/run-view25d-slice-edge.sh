@@ -3,10 +3,12 @@
 # Runs drive-view25d-slice.mjs at both 1920x1080 and 1280x720 against both a flat server and a CCF_TEST_SYNTHETIC_SLOPE server.
 # Asset pass v2: also runs the two deterministic Node unit tests (species geometry, log orientation) first, and the
 # 1920x1080 drive saves the 4 mixed-species screenshots (Phase E). Unit-test detail lines are prefixed "UNIT " so the
-# summary PASS/FAIL count holds one line per unit-test file (U01-U05) plus the driver and server checks.
+# summary PASS/FAIL count holds one line per unit-test file (U01-U07) plus the driver and server checks.
 # Scots pine plug-in: U03 (test-scots-pine-assets.mjs) covers the Pass 3 pine payload, asset render path, exact transforms,
 # two-tone bark materials, pick proxies and exactly-once disposal; U04 (test-scots-pine-picking.mjs) raycasts opaque pine
-# bark against the pick list; U05 (test-scots-pine-readiness.mjs) covers pending / pine-failure readiness (mock Image).
+# bark against the pick list; U05 (test-scots-pine-readiness.mjs) covers pending / pine-failure readiness (mock Image);
+# U06 (test-scots-pine-adapter-readiness.mjs) mounts the real adapter and releases CORE / pine images separately;
+# U07 (test-scots-pine-driver-guard.mjs) runs the driver's pine helpers against mocked diagnostics (hard preconditions).
 # Usage: tests/view25d-slice/run-view25d-slice-edge.sh <evidence-dir outside the repository>
 set -uo pipefail
 
@@ -103,6 +105,8 @@ run_unit U02 test-log-orientation.mjs
 run_unit U03 test-scots-pine-assets.mjs
 run_unit U04 test-scots-pine-picking.mjs
 run_unit U05 test-scots-pine-readiness.mjs
+run_unit U06 test-scots-pine-adapter-readiness.mjs
+run_unit U07 test-scots-pine-driver-guard.mjs
 
 start_server flat "" flat_pid flat_url
 start_server slope "slopeX=0.15,slopeZ=0.05,base=10" slope_pid slope_url

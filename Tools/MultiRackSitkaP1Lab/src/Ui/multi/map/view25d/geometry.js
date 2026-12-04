@@ -2150,6 +2150,8 @@ function failedAssetPrimitives(message) {
     textured: false,
     models: Object.freeze({}),
     whenReady: Promise.resolve(false),
+    whenCoreReady: Promise.resolve(false),
+    whenPineReady: Promise.resolve(false),
     groundTexture: null,
     settled: true,
     pineState: 'unavailable',
@@ -2182,7 +2184,8 @@ export function createAssetPrimitives() {
   } catch (err) {
     groundError = 'ground payload decode failed: ' + String(err && err.message ? err.message : err);
   }
-  // Scots pine block: optional in the same way. A decode failure leaves pine on its procedural fallback (see hasSpecies).
+  // Scots pine block: optional in the same way. A decode failure only makes pine unavailable (pineState 'unavailable',
+  // hasSpecies false): standing pines are then hidden with their invisible pick proxies, never drawn procedurally.
   let pineData = null;
   let pineError = null;
   try {
@@ -2322,7 +2325,9 @@ export function createAssetPrimitives() {
   //   PINE = the six Scots pine textures. `pineState` is 'pending' | 'ready' | 'failed' | 'unavailable' (payload decode
   //          failed). A pine failure never blocks CORE and a CORE failure never blocks pine. Until pine is 'ready' the
   //          stand hides pine (invisible pick proxies only); it is never drawn with the generic procedural cone.
-  // `whenReady` resolves once BOTH groups have settled (true if either became ready), so the adapter rebuilds once.
+  // `whenCoreReady` / `whenPineReady` settle independently (true = that group's textures attached, false = failed or
+  // disposed; never reject), so the adapter can rebuild V2 + ground as soon as CORE is ready even while pine is pending,
+  // and again when pine settles. `whenReady` resolves once BOTH have settled (true if either became ready; diagnostics).
   let disposed = false;
   let ready = !canDecodeImages; // Node/headless without an Image decoder: geometry only, untextured materials.
   let failed = false;
@@ -2392,6 +2397,9 @@ export function createAssetPrimitives() {
     // MG-06: the per-species foliage materials shared by every asset LOD (crown opacity inspection aid only).
     foliageMaterials: Object.freeze(Object.values(foliageMaterials)),
     whenReady,
+    // Per-group readiness (repair 2): CORE = V2 + ground textures, PINE = Scots pine textures.
+    whenCoreReady: coreWhen,
+    whenPineReady: pineWhen,
     get groundTexture() { return textures['forest-floor'] || null; },
     // Sitka floor + extraction rack pack (null when absent): ground tiles, scatter props, relief maps and rack strip.
     ground: ground ? ground.api : null,
