@@ -22,9 +22,17 @@
 //          fail and the Fell is refused (PlayerPlanStateStale): the recovery reads the tree's state from a fresh GET
 //          api/multi/view, sends no habitat/mark, the Crop mark survives and the notice names the Crop conflict;
 //   UC-07h2 (R4-1) as UC-07h but the view read fails too: the state comes from the Fell refusal reply's own view and fence;
-//   UC-07i (R4-2) the Fell commits but its reply is replaced by the host's 503 MultiViewPayloadBudgetExceeded envelope: no
-//          habitat/mark, the committed Fell stays pending, and a fresh read confirms it (never "no Fell queued");
+//   UC-07i (R4-2/R5-1) the Fell commits but its reply is replaced by the host's 503 MultiViewPayloadBudgetExceeded envelope: no
+//          habitat/mark, the committed Fell stays pending, and the page reports the pending Fell as the Work Plan's current
+//          state without claiming its own request added it (never "no Fell queued", never "Added to the Fell Plan");
 //   UC-07i2 (R4-2) as UC-07i but every read after the unmark fails: commands lock with an honest uncertain-outcome notice;
+//   UC-07j (R5-1 A) the Fell commits, a second client approves the plan, then the 503: no mark, the approved Fell reported;
+//   UC-07k (R5-1 B) the Fell commits, a second client removes it, then the 503: no mark, an unconfirmed outcome, lock;
+//   UC-07l (R5-1 C) a second client queues the same tree first, the page's Fell is refused (409) and the reply becomes the
+//          503: no mark, no claim that the page added the Fell, the other pending Fell reported;
+//   UC-07n (R5-3 E) after a 503 Fell the fresh view omits the tree's row: no mark, lock, "state unavailable" (never dead);
+//   UC-07m (R5-2 D) a Crop mark lands between the recovery read and the restore: the restore gets 409, Crop survives, no
+//          second mark, the alert says Crop was preserved (never "unmarked");
 //   UC-07e (R3-1) a same-recipe, same-seed replacement woodland is started before the first rack read after the unmark
 //          answers: the page sends no Fell and no mark, and the replacement equals its creation response;
 //   UC-07c (T2) another client starts a new woodland (same recipe and seed, same tree IDs) between the unmark and the Fell:
@@ -669,25 +677,50 @@ async function run(cdp, audit) {
   check(cropConflictOk(rh2, 'reply') && rh2.seq.viewFailed >= 1, 'UC-07h2', cropConflictText(rh2, "the Fell refusal reply's own view (the view read failed too)"), rh2);
   await cleanCrop(Hc2, rh2);
 
-  // ---- UC-07i / UC-07i2 (R4-2) the Fell COMMITS but its reply is the host's 503 payload-budget envelope -------------------
-  // The page's unmark and Fell reach the real engine; the Fell commits (HTTP 200) and its reply is then replaced at the browser
-  // boundary by the envelope the host writes when a reply exceeds the payload budget (HTTP 503 {code, bytes, budget}), which
-  // the host does only after the command ran. The page must treat it as an unknown outcome: no habitat/mark, the committed
-  // Fell stays pending, and no claim that no Fell was queued. UC-07i: reads work, so a fresh read confirms the pending Fell.
-  // UC-07i2: every rack and view read after the unmark fails, so the outcome cannot be confirmed: commands lock with an honest
-  // uncertain-outcome notice.
-  const installFellBudget = (failReads) => evaluate(cdp, `(() => { const real = window.__ucRealFetch || window.fetch; window.__ucRealFetch = real;
-    window.__ucFail = false; window.__ucReadsFailed = 0; window.__ucSeq = []; window.__ucSubst = null;
+  // ---- UC-07i / UC-07i2 / UC-07j..UC-07n (R4-2, R5-1, R5-3) the Fell's reply is the host's 503 payload-budget envelope ----
+  // The page's unmark and Fell reach the real engine; the Fell's real reply (HTTP 200 commit, or a real 409 refusal) is then
+  // replaced at the browser boundary by the envelope the host writes when a reply exceeds the payload budget (HTTP 503
+  // {code, bytes, budget}), which the host does only after the command ran. A later view cannot attribute an order to this
+  // request (R5-1), so the page never claims "Added to the Fell Plan" or "no Fell queued" after it. Every case asserts the
+  // exact page mutation trace and engine truth.
+  // UC-07i:  the Fell commits, reads work: no mark, the pending Fell is reported as the current state, attribution unconfirmed;
+  //          the reason picker gets the ordinary completion cleanup.
+  // UC-07i2: as UC-07i but every read after the unmark fails: commands lock with an honest uncertain-outcome notice.
+  // UC-07j (A, approval): the Fell commits, a second client approves the plan, then the 503: no mark, the approved Fell reported.
+  // UC-07k (B, removal): the Fell commits, a second client removes it, then the 503: no mark, unconfirmed outcome (never
+  //          "not added"), commands lock, the custom reason stays.
+  // UC-07l (C, second-client add): a second client queues the same tree first, the page's Fell gets a real 409, replaced by
+  //          the 503: the page never claims it added the Fell; no mark; the other pending Fell is reported honestly.
+  // UC-07n (E, missing row): the Fell commits, the 503, and every GET api/multi/view after the unmark omits the tree's row:
+  //          no mark, commands lock, the notice says the state is unavailable, never that the tree is dead.
+  const CUSTOM_REASON = 'UC-07 custom reason (R5)';
+  const installFellBudget = (T, mode) => evaluate(cdp, `(() => { const real = window.__ucRealFetch || window.fetch; window.__ucRealFetch = real;
+    const mode = ${J(mode)}; const T = ${J(T)};
+    window.__ucFail = false; window.__ucReadsFailed = 0; window.__ucRowsDropped = 0; window.__ucSeq = []; window.__ucSubst = null; window.__ucOther = [];
+    const post = async (path, body) => { const r = await real(path, { method: 'POST', cache: 'no-store', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      let p = null; try { p = await r.json(); } catch { p = null; } return { path, status: r.status, code: p && p.refusal ? p.refusal.code : null, rev: p && p.view ? p.view.planStateRevision : null }; };
+    const freshFence = async () => { const v = (await (await real('api/multi/view', { cache: 'no-store', credentials: 'omit' })).json()).view;
+      return { sessionId: v.sessionId, source: v.source, planStateRevision: v.planStateRevision }; };
     window.fetch = async (input, init) => {
       const u = String(input && input.url ? input.url : input);
-      if (/api\\/multi\\/(habitat|pending|crop)\\//.test(u)) window.__ucSeq.push(u.replace(/^.*api\\/multi\\//, ''));
-      if (window.__ucFail && ${J(Boolean(failReads))} && /api\\/multi\\/(stand|view)(\\?|$)/.test(u)) { window.__ucReadsFailed++; return new Response('{}', { status: 504, headers: { 'Content-Type': 'application/json' } }); }
+      if (/api\\/multi\\/(habitat|pending|crop|plan)\\//.test(u)) window.__ucSeq.push(u.replace(/^.*api\\/multi\\//, ''));
+      if (window.__ucFail && mode.failReads && /api\\/multi\\/(stand|view)(\\?|$)/.test(u)) { window.__ucReadsFailed++; return new Response('{}', { status: 504, headers: { 'Content-Type': 'application/json' } }); }
+      if (u.includes('api/multi/pending/add') && window.__ucSubst === null && mode.queueSameFirst) {
+        window.__ucOther.push(await post('api/multi/pending/add', { fence: await freshFence(), areaId: T.areaId, treeId: T.treeId, reason: 'UC-07l second client' }));
+      }
       const res = await real(input, init);
       if (u.includes('api/multi/habitat/unmark')) window.__ucFail = true;
+      if (window.__ucFail && mode.dropRow && /api\\/multi\\/view(\\?|$)/.test(u) && res.status === 200) {
+        const p = await res.json();
+        for (const a of (p.view && p.view.areas) || []) if (a.areaId === T.areaId && Array.isArray(a.trees)) { const n = a.trees.length; a.trees = a.trees.filter((t) => t.treeId !== T.treeId); window.__ucRowsDropped += n - a.trees.length; }
+        return new Response(JSON.stringify(p), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
       if (u.includes('api/multi/pending/add') && window.__ucSubst === null) {
         const raw = await res.text();
-        window.__ucSubst = { realStatus: res.status, realBytes: raw.length };
-        if (res.status === 200) {
+        window.__ucSubst = { realStatus: res.status, realBytes: raw.length, realCode: (() => { try { const p = JSON.parse(raw); return p.refusal ? p.refusal.code : null; } catch { return null; } })() };
+        if (mode.after === 'approve') window.__ucOther.push(await post('api/multi/plan/approve', { fence: await freshFence() }));
+        if (mode.after === 'remove') window.__ucOther.push(await post('api/multi/pending/remove', { fence: await freshFence(), areaId: T.areaId, treeId: T.treeId }));
+        if ((mode.substStatuses || [200]).includes(res.status)) {
           return new Response(JSON.stringify({ code: 'MultiViewPayloadBudgetExceeded', bytes: raw.length, budget: Math.max(1, raw.length - 1) }),
             { status: 503, headers: { 'Content-Type': 'application/json' } });
         }
@@ -695,12 +728,22 @@ async function run(cdp, audit) {
       }
       return res;
     }; return true; })()`);
-  const runFellBudget = async (T, failReads, tag) => {
+  const engineTree = async (T) => {
+    const v = (await fetchJson(cdp, 'api/multi/view')).payload.view;
+    const a = v.areas.find((x) => x.areaId === T.areaId);
+    const t = a.trees.find((x) => x.treeId === T.treeId);
+    const ofT = (p) => p.areaId === T.areaId && p.treeId === T.treeId;
+    return { engineHabitat: a.habitatTreeIds.includes(T.treeId), engineCrop: a.cropTreeIds.includes(T.treeId), engineLiving: Boolean(t && t.isLiving),
+      enginePendingFell: v.pending.some(ofT), enginePendingReasons: v.pending.filter(ofT).map((p) => p.reason ?? null),
+      engineApprovedFell: Boolean(v.approved && v.approved.orders && v.approved.orders.some(ofT)), engineApproved: Boolean(v.approved) };
+  };
+  const runFellBudget = async (T, mode, tag) => {
     await apiCommand(cdp, 'api/multi/habitat/mark', T);
     await reread(cdp);
     await selectByLabel(cdp, T.treeId);
     const before = await facts(cdp, T.areaId, T.treeId);
-    await installFellBudget(failReads);
+    await evaluate(cdp, `(() => { document.getElementById('reason').value = ${J(CUSTOM_REASON)}; return true; })()`);
+    await installFellBudget(T, mode);
     await clickEl(cdp, '#add-reference');
     await sleep(300);
     await clickEl(cdp, '#habitat-fell-confirm');
@@ -709,42 +752,146 @@ async function run(cdp, audit) {
     await sleep(300);
     const outcome = await evaluate(cdp, `(async () => (${STORE}).state.habitatFellOutcome)()`);
     const page = await evaluate(cdp, `(async () => { const st = ${STORE}; const b = st.state.batchResult;
-      return { locked: Boolean(st.state.lock), lock: st.state.lock, batch: b ? { confirmed: b.confirmed, guard: b.guard, unconfirmed: b.unconfirmed, byReread: Boolean(b.confirmedByReread) } : null,
+      return { locked: Boolean(st.state.lock), lock: st.state.lock, reason: document.getElementById('reason').value,
+        batch: b ? { confirmed: b.confirmed, guard: b.guard, unconfirmed: b.unconfirmed, byReread: Boolean(b.confirmedByReread), currentState: b.currentState || null } : null,
         batchText: (document.getElementById('batch-result')?.textContent || '').replace(/\\s+/g, ' ').trim() }; })()`);
-    const seq = await evaluate(cdp, `({ seq: window.__ucSeq, readsFailed: window.__ucReadsFailed, subst: window.__ucSubst })`);
+    const seq = await evaluate(cdp, `({ seq: window.__ucSeq, readsFailed: window.__ucReadsFailed, rowsDropped: window.__ucRowsDropped, subst: window.__ucSubst, other: window.__ucOther })`);
     await evaluate(cdp, `(() => { window.fetch = window.__ucRealFetch; return true; })()`);
     const alert = await alertText(cdp);
-    const v = (await fetchJson(cdp, 'api/multi/view')).payload.view;
-    const a = v.areas.find((x) => x.areaId === T.areaId);
-    return { before, outcome, page, seq, alert, engineHabitat: a.habitatTreeIds.includes(T.treeId),
-      enginePendingFell: v.pending.some((p) => p.areaId === T.areaId && p.treeId === T.treeId) };
+    const lockText = page.lock ? page.lock.title + ' ' + page.lock.detail : '';
+    return { before, outcome, page, seq, alert, lockText, ...(await engineTree(T)) };
+  };
+  const cleanBudget = async (T, r) => {
+    await reread(cdp);
+    if (r.engineApproved) await apiCommand(cdp, 'api/multi/plan/cancel', {});
+    const after = await engineTree(T);
+    if (after.enginePendingFell) await apiCommand(cdp, 'api/multi/pending/remove', T);
+    if (after.engineHabitat) await apiCommand(cdp, 'api/multi/habitat/unmark', T);
+    if (after.engineCrop) await apiCommand(cdp, 'api/multi/crop/unmark', T);
+    await evaluate(cdp, `(() => { document.getElementById('reason').value = ''; return true; })()`);
+    await reread(cdp);
   };
   // Never a claim that the Fell was not added / not queued, and never the read-only "last good view is kept" message.
   const NO_FELL_CLAIM = /Fell order not queued|did not add the Fell|no Fell order|Fell was not added|not added to the Fell|last good view is kept|could not be restored/i;
-  const budgetCommon = (r) => r.before.habitat && r.seq.subst && r.seq.subst.realStatus === 200 &&
-    JSON.stringify(r.seq.seq) === '["habitat/unmark","pending/add"]' && r.enginePendingFell && !r.engineHabitat &&
-    !NO_FELL_CLAIM.test(r.alert) && !NO_FELL_CLAIM.test(r.page.batchText) && !(r.page.batch && r.page.batch.guard);
+  // Never this page's own success claimed from a later view (R5-1), and never an order attributed to another client.
+  const OWN_SUCCESS_CLAIM = /Added to the Fell Plan|Added 1 tree|confirms that the Fell|not added by this page|from another window or player|another change/i;
+  const TRACE = '["habitat/unmark","pending/add"]';
+  const budgetHonest = (r) => r.before.habitat && r.seq.subst && JSON.stringify(r.seq.seq) === TRACE && !r.engineHabitat &&
+    !NO_FELL_CLAIM.test(r.alert) && !NO_FELL_CLAIM.test(r.page.batchText) && !OWN_SUCCESS_CLAIM.test(r.alert) && !OWN_SUCCESS_CLAIM.test(r.page.batchText) &&
+    !(r.page.batch && r.page.batch.guard) && r.page.batch && r.page.batch.confirmed.length === 0 && !r.page.batch.byReread &&
+    r.outcome && r.outcome.markCode === 'NotSent' && r.outcome.restored === false && r.outcome.fellQueued === null;
+  const budgetText = (r, what) => `${what}; real Fell reply HTTP ${r.seq.subst && r.seq.subst.realStatus}${r.seq.subst && r.seq.subst.realCode ? ' ' + r.seq.subst.realCode : ''} replaced by the 503 budget envelope; second client ${J((r.seq.other || []).map((o) => o.path.replace('api/multi/', '') + ' ' + o.status + (o.code ? ' ' + o.code : '')))}; page requests ${r.seq.seq.join(' -> ')} (${r.seq.seq.includes('habitat/mark') ? 'habitat/mark WAS sent' : 'no habitat/mark'}); locked=${r.page.locked}; reason="${r.page.reason}"; engine: pending Fell=${r.enginePendingFell}, approved Fell=${r.engineApprovedFell}, habitat=${r.engineHabitat}, crop=${r.engineCrop}; "${(r.page.locked ? r.lockText : r.alert).slice(0, 260)}"`;
+
   const Ib = await pickPlain();
-  const ri = await runFellBudget(Ib, false, 'UC-07i');
-  check(budgetCommon(ri) && ri.outcome && ri.outcome.fellQueued === true && ri.outcome.confirmedByReread === true && ri.outcome.restored === null &&
-    !ri.page.locked && ri.page.batch && ri.page.batch.byReread && JSON.stringify(ri.page.batch.confirmed) === J([Ib.treeId]) &&
-    /Added to the Fell Plan/.test(ri.alert) && /payload budget/.test(ri.alert) && /confirms/.test(ri.alert), 'UC-07i',
-    `(R4-2) the engine committed the Fell (HTTP ${ri.seq.subst && ri.seq.subst.realStatus}, ${ri.seq.subst && ri.seq.subst.realBytes} B) and its reply was replaced by the host's 503 MultiViewPayloadBudgetExceeded envelope; page requests ${ri.seq.seq.join(' -> ')} (${ri.seq.seq.includes('habitat/mark') ? 'habitat/mark WAS sent' : 'no habitat/mark'}); fellQueued=${ri.outcome && ri.outcome.fellQueued} (confirmed by a fresh read=${ri.outcome && ri.outcome.confirmedByReread}); engine: pending Fell=${ri.enginePendingFell}, habitat=${ri.engineHabitat}; "${ri.alert.slice(0, 220)}"`,
-    ri);
-  if (ri.enginePendingFell) await apiCommand(cdp, 'api/multi/pending/remove', Ib);
-  if (ri.engineHabitat) await apiCommand(cdp, 'api/multi/habitat/unmark', Ib);
-  await reread(cdp);
+  const ri = await runFellBudget(Ib, {}, 'UC-07i');
+  check(budgetHonest(ri) && ri.seq.subst.realStatus === 200 && ri.enginePendingFell && !ri.engineApprovedFell && JSON.stringify(ri.enginePendingReasons) === J([CUSTOM_REASON]) &&
+    ri.outcome.fellPresent === 'Pending' && ri.outcome.attribution === 'Unconfirmed' && !ri.page.locked && ri.page.reason === '' &&
+    /pending in the Work Plan/.test(ri.alert) && /payload budget/.test(ri.alert) && /cannot confirm whether its own request added/.test(ri.alert) && /Check the Work Plan/.test(ri.alert) &&
+    /cannot confirm/.test(ri.page.batchText), 'UC-07i',
+    budgetText(ri, '(R4-2/R5-1) the engine committed the Fell; a fresh read shows it pending, reported without attribution, reason picker reset'), ri);
+  await cleanBudget(Ib, ri);
+
   const Ib2 = await pickPlain();
-  const ri2 = await runFellBudget(Ib2, true, 'UC-07i2');
-  check(budgetCommon(ri2) && ri2.seq.readsFailed >= 1 && ri2.outcome && ri2.outcome.fellQueued === null && ri2.outcome.restored === false &&
-    ri2.outcome.markCode === 'NotSent' && ri2.page.locked && ri2.page.batch && ri2.page.batch.unconfirmed && ri2.page.batch.unconfirmed.budget &&
+  const ri2 = await runFellBudget(Ib2, { failReads: true }, 'UC-07i2');
+  check(budgetHonest(ri2) && ri2.seq.subst.realStatus === 200 && ri2.enginePendingFell && ri2.seq.readsFailed >= 1 && ri2.outcome.stateUnavailable === true &&
+    ri2.page.locked && ri2.page.batch.unconfirmed && ri2.page.batch.unconfirmed.budget && ri2.page.reason === CUSTOM_REASON &&
     /may or may not have been added/.test(ri2.alert) && /Work Plan/.test(ri2.alert) && /until a re-read/.test(ri2.alert), 'UC-07i2',
-    `(R4-2, state unavailable) the Fell committed, its reply became the 503 budget envelope and ${ri2.seq.readsFailed} read(s) after the unmark failed; page requests ${ri2.seq.seq.join(' -> ')}; commands locked=${ri2.page.locked}; fellQueued=${ri2.outcome && ri2.outcome.fellQueued}; engine: pending Fell=${ri2.enginePendingFell}, habitat=${ri2.engineHabitat}; "${ri2.alert.slice(0, 220)}"`,
-    ri2);
+    budgetText(ri2, `(R4-2, state unavailable) the Fell committed and ${ri2.seq.readsFailed} read(s) after the unmark failed`), ri2);
+  await cleanBudget(Ib2, ri2);
+
+  const Ja = await pickPlain();
+  const rj = await runFellBudget(Ja, { after: 'approve' }, 'UC-07j');
+  check(budgetHonest(rj) && rj.seq.subst.realStatus === 200 && rj.seq.other.length === 1 && rj.seq.other[0].status === 200 && rj.engineApprovedFell &&
+    rj.outcome.fellPresent === 'Approved' && rj.outcome.attribution === 'Unconfirmed' && !rj.page.locked &&
+    /in the approved Work Plan/.test(rj.alert) && /cannot confirm whether its own request added/.test(rj.alert) && /Check the Work Plan/.test(rj.alert), 'UC-07j',
+    budgetText(rj, '(R5-1 A, approval) the Fell committed and a second client approved the plan before the 503'), rj);
+  await cleanBudget(Ja, rj);
+
+  const Kb = await pickPlain();
+  const rk = await runFellBudget(Kb, { after: 'remove' }, 'UC-07k');
+  check(budgetHonest(rk) && rk.seq.subst.realStatus === 200 && rk.seq.other.length === 1 && rk.seq.other[0].status === 200 && !rk.enginePendingFell && !rk.engineApprovedFell &&
+    !rk.engineCrop && rk.engineLiving && rk.outcome.outcomeUnconfirmed === true && rk.page.locked && rk.page.reason === CUSTOM_REASON &&
+    /woodland changed after the request was sent/.test(rk.lockText) && /cannot tell what happened to its own request/.test(rk.lockText) &&
+    /was not restored/.test(rk.lockText) && !NO_FELL_CLAIM.test(rk.lockText) && !/restored in this woodland|made no other change/i.test(rk.alert), 'UC-07k',
+    budgetText(rk, '(R5-1 B, removal) the Fell committed and a second client removed it before the 503'), rk);
+  await cleanBudget(Kb, rk);
+
+  const Lc = await pickPlain();
+  const rl = await runFellBudget(Lc, { queueSameFirst: true, substStatuses: [200, 409] }, 'UC-07l');
+  check(budgetHonest(rl) && rl.seq.subst.realStatus === 409 && rl.seq.other.length === 1 && rl.seq.other[0].status === 200 && rl.enginePendingFell &&
+    JSON.stringify(rl.enginePendingReasons) === J(['UC-07l second client']) && rl.outcome.fellPresent === 'Pending' && rl.outcome.attribution === 'Unconfirmed' &&
+    !rl.page.locked && /pending in the Work Plan/.test(rl.alert) && /cannot confirm whether its own request added/.test(rl.alert), 'UC-07l',
+    budgetText(rl, '(R5-1 C, second-client add) a second client queued the same tree first and the page\'s Fell was refused for real before the 503'), rl);
+  await cleanBudget(Lc, rl);
+
+  const En = await pickPlain();
+  const rn = await runFellBudget(En, { dropRow: true }, 'UC-07n');
+  check(budgetHonest(rn) && rn.seq.subst.realStatus === 200 && rn.seq.rowsDropped >= 1 && rn.enginePendingFell && rn.engineLiving && rn.outcome.stateUnavailable === true &&
+    rn.page.locked && /could not read the tree's current state/.test(rn.lockText) && /may or may not have been added/.test(rn.lockText) &&
+    !/no longer a living tree|dead/i.test(rn.alert) && !/no longer a living tree|dead/i.test(rn.lockText), 'UC-07n',
+    budgetText(rn, `(R5-3 E, missing row) the Fell committed and ${rn.seq.rowsDropped} fresh view(s) omitted the tree's row`), rn);
+  await cleanBudget(En, rn);
+
+  // ---- UC-07m (R5-2 D, Crop race) a Crop mark lands between the recovery read and the restore -----------------------------
+  // Reads work. On the page's Fell a second client queues another tree with the Fell's own fence, so the Fell is refused for
+  // real (PlayerPlanStateStale). The recovery reads the plain tree and sends habitat/mark with that read's fence; just before
+  // it is forwarded a second client marks the SAME tree Crop with that fence (HTTP 200), so the restore is refused (409). The
+  // Crop mark must survive, no second mark may be sent, and the alert must say Crop was preserved (never "unmarked").
+  const installCropRace = (T, otherTree) => evaluate(cdp, `(() => { const real = window.__ucRealFetch || window.fetch; window.__ucRealFetch = real;
+    window.__ucSeq = []; window.__ucOther = []; window.__ucMarkStatus = [];
+    const post = async (path, body) => { const r = await real(path, { method: 'POST', cache: 'no-store', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      let p = null; try { p = await r.json(); } catch { p = null; } return { path, status: r.status, code: p && p.refusal ? p.refusal.code : null }; };
+    let otherOnce = true; let cropOnce = true;
+    window.fetch = async (input, init) => {
+      const u = String(input && input.url ? input.url : input);
+      if (/api\\/multi\\/(habitat|pending|crop)\\//.test(u)) window.__ucSeq.push(u.replace(/^.*api\\/multi\\//, ''));
+      if (otherOnce && u.includes('api/multi/pending/add')) {
+        otherOnce = false;
+        window.__ucOther.push(await post('api/multi/pending/add', { fence: JSON.parse(init.body).fence, areaId: ${J(otherTree && otherTree.areaId)}, treeId: ${J(otherTree && otherTree.treeId)}, reason: 'UC-07m second client' }));
+      }
+      if (cropOnce && u.includes('api/multi/habitat/mark')) {
+        cropOnce = false;
+        window.__ucOther.push(await post('api/multi/crop/mark', { fence: JSON.parse(init.body).fence, areaId: ${J(T.areaId)}, treeId: ${J(T.treeId)} }));
+      }
+      const res = await real(input, init);
+      if (u.includes('api/multi/habitat/mark')) window.__ucMarkStatus.push(res.status);
+      return res;
+    }; return true; })()`);
+  const Md = await pickPlain();
+  const otherM = await evaluate(cdp, `(async () => { const st = ${STORE}; const a = st.state.view.areas.find((x) => x.areaId === ${J(Md.areaId)});
+    const pend = new Set(st.state.view.pending.map((p) => p.areaId + ':' + p.treeId));
+    const t = a.trees.find((t) => t.isLiving && t.treeId !== ${J(Md.treeId)} && !a.cropTreeIds.includes(t.treeId) && !a.habitatTreeIds.includes(t.treeId) && !pend.has(a.areaId + ':' + t.treeId));
+    return t ? { areaId: a.areaId, treeId: t.treeId } : null; })()`);
+  await apiCommand(cdp, 'api/multi/habitat/mark', Md);
   await reread(cdp);
-  if (ri2.enginePendingFell) await apiCommand(cdp, 'api/multi/pending/remove', Ib2);
-  if (ri2.engineHabitat) await apiCommand(cdp, 'api/multi/habitat/unmark', Ib2);
-  await reread(cdp);
+  await selectByLabel(cdp, Md.treeId);
+  const beforeM = await facts(cdp, Md.areaId, Md.treeId);
+  await installCropRace(Md, otherM);
+  await clickEl(cdp, '#add-reference');
+  await sleep(300);
+  await clickEl(cdp, '#habitat-fell-confirm');
+  await waitFor(cdp, `(async () => (${STORE}).state.habitatFellOutcome !== null)()`, 'UC-07m habitat fell outcome', 20000).catch(() => {});
+  await idle(cdp);
+  await sleep(300);
+  const outcomeM = await evaluate(cdp, `(async () => (${STORE}).state.habitatFellOutcome)()`);
+  const lockedM = await evaluate(cdp, `(async () => Boolean((${STORE}).state.lock))()`);
+  const seqM = await evaluate(cdp, `({ seq: window.__ucSeq, other: window.__ucOther, mark: window.__ucMarkStatus })`);
+  await evaluate(cdp, `(() => { window.fetch = window.__ucRealFetch; return true; })()`);
+  const alertM = await alertText(cdp);
+  const engM = await engineTree(Md);
+  const otherPendingM = Boolean(otherM) && (await fetchJson(cdp, 'api/multi/view')).payload.view.pending.some((p) => p.areaId === otherM.areaId && p.treeId === otherM.treeId);
+  const rm = { before: beforeM, outcome: outcomeM, locked: lockedM, seq: seqM, alert: alertM, otherPending: otherPendingM, ...engM };
+  check(beforeM.habitat && otherM !== null && seqM.other.length === 2 && seqM.other[0].status === 200 && seqM.other[1].status === 200 &&
+    JSON.stringify(seqM.seq) === '["habitat/unmark","pending/add","habitat/mark"]' && JSON.stringify(seqM.mark) === '[409]' &&
+    outcomeM && outcomeM.fellCode === 'PlayerPlanStateStale' && outcomeM.restored === false && outcomeM.markCode === 'PlayerPlanStateStale' &&
+    outcomeM.afterState && outcomeM.afterState.crop === true && outcomeM.afterState.habitat === false && !lockedM &&
+    engM.engineCrop && !engM.engineHabitat && !engM.enginePendingFell && otherPendingM &&
+    /restore did not apply/.test(alertM) && /Crop Tree designation was preserved/.test(alertM) && !/unmarked/i.test(alertM) &&
+    !/restored in this woodland|made no other change/i.test(alertM), 'UC-07m',
+    `(R5-2 D, Crop race) Fell refused for real (${outcomeM && outcomeM.fellCode}); second client ${J(seqM.other.map((o) => o.path.replace('api/multi/', '') + ' ' + o.status))}; page requests ${seqM.seq.join(' -> ')}, restore HTTP ${J(seqM.mark)} (${outcomeM && outcomeM.markCode}); state after from ${outcomeM && outcomeM.afterState && outcomeM.afterState.source}; engine: crop=${engM.engineCrop}, habitat=${engM.engineHabitat}, pending Fell=${engM.enginePendingFell}; "${alertM.slice(0, 260)}"`,
+    rm);
+  if (otherM) await apiCommand(cdp, 'api/multi/pending/remove', otherM);
+  await cleanBudget(Md, rm);
 
   // ---- UC-07e (R3-1) a replacement woodland answers the FIRST rack read after the unmark -----------------------------------
   // Session A: E is a Habitat Tree; the page unmarks it for real. On the first GET api/multi/stand after the unmark replied, a
