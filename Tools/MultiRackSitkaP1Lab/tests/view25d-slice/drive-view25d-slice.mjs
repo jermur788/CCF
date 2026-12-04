@@ -480,7 +480,20 @@ async function runPinePhase(cdp, presetId) {
     return { label, geometries: st.memory.geometries, textures: st.memory.textures, renderPath: st.species.renderPath,
       drawnBatches: st.layer.drawnBatches, webglErrors: st.webglErrors };
   };
-  const samples = [await sample('baseline before orbit')];
+  // Warm-up: WebGL registers geometry lazily on first visible draw, so a renderer that has drawn LOD0/1/2 reports more
+  // geometries than a fresh remount at the fit view. Baseline and every post-remount sample therefore first run the SAME
+  // deterministic sequence (fit camera, draw each forced LOD, release the force, fit camera) so counts are comparable.
+  const warmThenSample = async (label) => {
+    await evaluate(cdp, `(async () => {
+      const d = (${ADAPTER}).getActiveView25dDiagnostics();
+      d.setCamera({ kind: 'fit' });
+      for (const lod of [0, 1, 2]) d.forceAssetLod(lod);
+      d.forceAssetLod(null);
+      d.setCamera({ kind: 'fit' });
+    })()`);
+    return sample(label);
+  };
+  const samples = [await warmThenSample('baseline before orbit')];
   for (let i = 0; i < 3; i++) {
     for (const az of [30, 120, 210, 300]) {
       await frameWorldPoint(cdp, focusPt.x, focusPt.y, focusPt.z, { azimuthDeg: az, zoom: 2.4 });
@@ -492,7 +505,7 @@ async function runPinePhase(cdp, presetId) {
     await clickEl(cdp, '#view-mode-25d');
     await wait25DReady(cdp, 'pine leak cycle ' + i + ' to 2.5D');
     await waitPineAssetsReady(cdp, 'pine leak cycle ' + i + ' remount'); // hard preconditions after every remount
-    samples.push(await sample('cycle ' + i + ' after remount'));
+    samples.push(await warmThenSample('cycle ' + i + ' after remount'));
   }
   telemetry.scotsPine.leakSamples = samples;
   const base = samples[0];
@@ -505,6 +518,8 @@ async function runPinePhase(cdp, presetId) {
   const finalProblems = pineGateProblems(final);
   check(finalProblems.length === 0,
     `E14 Scots pine stays on the supplied-asset path with visible pine batches and no procedural pine crown after remounts (state=${final && final.state}, renderPath=${final && final.species && final.species.renderPath})${finalProblems.length ? ' problems: ' + finalProblems.join('; ') : ''}`);
+  // Propagate to the caller so E08 also fails on a failed final hard gate.
+  if (finalProblems.length > 0) throw new Error('E14 final pine gate failed: ' + finalProblems.join('; '));
 }
 
 async function frameWorldPoint(cdp, xM, yM, zM, opts) {
@@ -959,6 +974,8 @@ async function runMixedSpeciesPhase(cdp, audit) {
   let pineRenderPath = null;
   let pineCrownBuilder = null;
   let pineGatePassed = false;
+  // First hard-gate failure of any stage (initial gate, E10 abort, second gate, remount, E14). Must stay null for E08.
+  let pineGateFailure = null;
   for (const presetId of ['fm-064-scots-pine-sitka-two-zone-v1', 'fm-064-wet-valley-birch-alder-v1']) {
     await clickEl(cdp, '#view-mode-2d');
     await wait2DReady(cdp, 'back to 2D before ' + presetId);
@@ -975,6 +992,7 @@ async function runMixedSpeciesPhase(cdp, audit) {
         pineGateOk = true;
         pineGatePassed = true;
       } catch (err) {
+        if (!pineGateFailure) pineGateFailure = 'initial gate: ' + (err && err.message ? err.message : err);
         check(false, `E10 Scots pine supplied-asset precondition failed; E11-E14 not run: ${err && err.message ? err.message : err}`);
       }
     }
@@ -994,15 +1012,17 @@ async function runMixedSpeciesPhase(cdp, audit) {
         try {
           await runPinePhase(cdp, presetId);
         } catch (err) {
-          // runPinePhase throws on a failed E10 or a failed precondition after a remount: no further pine evidence.
+          // runPinePhase throws on a failed E10, second gate, remount precondition or final gate: no further pine evidence,
+          // and the failing stage is carried into the E08 verdict.
+          if (!pineGateFailure) pineGateFailure = 'pine phase: ' + (err && err.message ? err.message : err);
           check(false, `Scots pine phase aborted, remaining E1x pine checks not run: ${err && err.message ? err.message : err}`);
         }
       }
     }
   }
-  check((fb['scots-pine'] || 0) > 0 && pineGatePassed && pineRenderPath === 'asset' && pineCrownBuilder === 'asset:scots-pine:Crown' &&
+  check((fb['scots-pine'] || 0) > 0 && pineGatePassed && pineGateFailure === null && pineRenderPath === 'asset' && pineCrownBuilder === 'asset:scots-pine:Crown' &&
     (fb['downy-birch'] || 0) > 0 && (fb['common-alder'] || 0) > 0 && fbWebglErrors === 0,
-    `E08 Scots pine renders from supplied assets (hard precondition ${pineGatePassed ? 'met' : 'NOT met'}; ${pineRenderPath}, ${pineCrownBuilder}); Downy birch and Common alder fallback silhouettes render; zero WebGL errors (${JSON.stringify(fb)}; ${JSON.stringify([...new Set(fbSpecies)])})`);
+    `E08 Scots pine renders from supplied assets (hard precondition ${pineGatePassed && pineGateFailure === null ? 'met' : 'NOT met'}${pineGateFailure ? ', failed stage = ' + pineGateFailure : ''};${pineRenderPath}, ${pineCrownBuilder}); Downy birch and Common alder fallback silhouettes render; zero WebGL errors (${JSON.stringify(fb)}; ${JSON.stringify([...new Set(fbSpecies)])})`);
 
   // Mixed-phase hygiene: zero WebGL errors from the context itself, zero console/CSP errors, zero external requests.
   audit.collect();
