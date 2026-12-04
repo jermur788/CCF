@@ -3,7 +3,9 @@
 # Runs drive-view25d-slice.mjs at both 1920x1080 and 1280x720 against both a flat server and a CCF_TEST_SYNTHETIC_SLOPE server.
 # Asset pass v2: also runs the two deterministic Node unit tests (species geometry, log orientation) first, and the
 # 1920x1080 drive saves the 4 mixed-species screenshots (Phase E). Unit-test detail lines are prefixed "UNIT " so the
-# summary PASS/FAIL count holds one line per unit-test file (U01, U02) plus the driver and server checks.
+# summary PASS/FAIL count holds one line per unit-test file (U01, U02, U03) plus the driver and server checks.
+# Scots pine plug-in: U03 (test-scots-pine-assets.mjs) covers the Pass 3 pine payload, asset render path, exact transforms,
+# two-tone bark materials, pick proxies and exactly-once disposal.
 # Usage: tests/view25d-slice/run-view25d-slice-edge.sh <evidence-dir outside the repository>
 set -uo pipefail
 
@@ -97,6 +99,7 @@ run_unit() {
 say "=== UNIT (Node, deterministic) ==="
 run_unit U01 test-species-geometry.mjs
 run_unit U02 test-log-orientation.mjs
+run_unit U03 test-scots-pine-assets.mjs
 
 start_server flat "" flat_pid flat_url
 start_server slope "slopeX=0.15,slopeZ=0.05,base=10" slope_pid slope_url

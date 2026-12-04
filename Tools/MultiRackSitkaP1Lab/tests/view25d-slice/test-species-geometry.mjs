@@ -130,8 +130,10 @@ const bySp = built.counts.bySpecies;
 ok(bySp['sitka-spruce'] === 4 && bySp['sessile-oak'] === 4 && bySp.beech === 4 && bySp['scots-pine'] === 4 &&
   bySp['downy-birch'] === 4 && bySp['common-alder'] === 4,
   `per-species standing counts ${JSON.stringify(bySp)}`);
+// cropHalos: the fixture has exactly one living isCrop tree (MA-A sessile oak k=0; the felled MA-A-9001 is isCrop:false).
+// MG-01 (05c4356a) retired the second, floating canopy halo, so one crop tree draws one halo; the old "=== 2" was stale.
 ok(built.counts.living === speciesIds.length * 4 && built.counts.stumps === 1 && built.counts.snags === 1 && built.counts.fallenLogs === 1 &&
-  built.counts.deadwoodBranches > 0 && built.counts.cropHalos === 2,
+  built.counts.deadwoodBranches > 0 && built.counts.cropHalos === 1,
   `deadwood + crop markers built (stumps=${built.counts.stumps}, snags=${built.counts.snags}, logs=${built.counts.fallenLogs}, branches=${built.counts.deadwoodBranches}, cropHalos=${built.counts.cropHalos})`);
 const unknown = built.species.find((s) => s.speciesId === 'mystery-species');
 ok(unknown && unknown.crownBuilder === cat.sitka.builder && bySp['mystery-species'] === 4,
