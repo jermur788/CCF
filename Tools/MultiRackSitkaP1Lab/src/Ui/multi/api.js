@@ -4,7 +4,13 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
   // ---- talking to the local session process ---------------------------------------------------------------------------
 
   export function currentFence() {
-    const view = state.view;
+    return fenceOfView(state.view);
+  }
+
+  // The fence a view carries. For a command reply's view this is the engine's own answer: current for the woodland that
+  // answered at that moment, whether or not the page managed to read the racks afterwards. null without a usable view.
+  export function fenceOfView(view) {
+    if (!view || !view.source) return null;
     return { sessionId: view.sessionId, source: view.source, planStateRevision: view.planStateRevision };
   }
 
@@ -791,12 +797,21 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
     }
   }
 
-  export async function run(path, body, what, onCommitted, focusAfter) {
+  // options.onUnconfirmed(kind): called after the page has locked commands because the command's outcome is unknown (no
+  // confirmed reply, or a 503 payload-budget reply that may follow a committed command); options.unconfirmedNote is added
+  // to that lock's text.
+  // options.onRefreshFailed(payload, kind): for a caller that must still act when the command COMMITTED but the frame read
+  // after it failed (kind: the refresh outcome kind, or 'read' for a malformed direct frame). With it, run() shows no
+  // "Rack refresh failed" alert and calls it instead of onCommitted; without it, behaviour is unchanged.
+  export async function run(path, body, what, onCommitted, focusAfter, options) {
     if (!state.view || refusedByLock(what) || state.busy) return;
+    const onRefreshFailed = options && options.onRefreshFailed;
+    const unconfirmedNote = options && options.unconfirmedNote ? ' ' + options.unconfirmedNote : '';
     state.busy = true;
     document.documentElement.classList.add('busy');
     let outcome;
     let postAction = null;
+    let refreshFailure = null;
     try {
       outcome = await call(path, body);
       if (outcome.kind === 'ok') {
@@ -806,16 +821,21 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
         if (useLaneReads) {
           const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, what);
           if (frame.kind !== 'ok') {
-            if (frame.kind !== 'budget' && frame.kind !== 'superseded') {
-              showAlert([el('p', { class: 'alert-title' }, 'Rack refresh failed after ' + what + '.'), rereadButton()]);
+            if (onRefreshFailed) {
+              refreshFailure = frame.kind;
+            } else {
+              if (frame.kind !== 'budget' && frame.kind !== 'superseded') {
+                showAlert([el('p', { class: 'alert-title' }, 'Rack refresh failed after ' + what + '.'), rereadButton()]);
+              }
+              return;
             }
-            return;
           }
         } else if (!applyPayload(outcome.payload, false)) {
           // The command was answered but its view could not be read: the read-failure alert is already shown.
-          return;
+          if (onRefreshFailed) refreshFailure = 'read';
+          else return;
         }
-        postAction = 'ok';
+        postAction = refreshFailure ? 'refreshFailed' : 'ok';
       } else if (outcome.kind === 'refused') {
         const useLaneReads = isMultiLaneStand() || (outcome.payload.view && outcome.payload.view.areas && outcome.payload.view.areas.length >= 3);
         if (useLaneReads) {
@@ -834,7 +854,10 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
       state.busy = false;
       document.documentElement.classList.remove('busy');
     }
-    if (postAction === 'ok') {
+    if (postAction === 'refreshFailed') {
+      // Committed, but the page could not read the result: the caller decides what to do and what to tell the player.
+      onRefreshFailed(outcome.payload, refreshFailure);
+    } else if (postAction === 'ok') {
       if (onCommitted) onCommitted(outcome.payload);
       if (focusAfter) keepFocusOr(focusAfter);
       hooks.refreshReviewPreview();
@@ -844,15 +867,26 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
       else showRefusal(what, outcome.payload.refusal);
       hooks.refreshReviewPreview();
     } else if (outcome.kind === 'budget') {
-      showBudgetExceeded(what, outcome.budget);
+      // The host runs a command before it applies the response size limit, so this 503 can replace the reply of a command
+      // that DID commit. It is an unknown outcome (never the read-only "last good view is kept" case): lock until a re-read.
+      lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state', mutationBudgetDetail(what) + unconfirmedNote);
+      if (options && options.onUnconfirmed) options.onUnconfirmed('budget');
     } else if (outcome.kind === 'guard') {
       showGuardRefusal(what, outcome.status, outcome.error);
     } else if (outcome.kind === 'locked') {
       showLockAlert('Not sent: ' + what + '.');
     } else {
       lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
-        what + ': no confirmed result was received. Do not assume that it happened, or that it did not.');
+        what + ': no confirmed result was received. Do not assume that it happened, or that it did not.' + unconfirmedNote);
+      if (options && options.onUnconfirmed) options.onUnconfirmed(outcome.kind);
     }
+  }
+
+  // The lock text after a command whose reply was replaced by HTTP 503 MultiViewPayloadBudgetExceeded: the engine may have
+  // applied the command before the host found the reply too large, so nothing about its outcome is claimed.
+  export function mutationBudgetDetail(what) {
+    return what + ': the engine\'s reply was larger than the active payload budget (MultiViewPayloadBudgetExceeded, HTTP 503), and the ' +
+      'command may already have been applied before the reply was refused. Do not assume that it happened, or that it did not.';
   }
 
   // ---- priority-ranked grouped non-blocking alerts, announcements and the re-read lock --------------------------------
@@ -1235,6 +1269,15 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
         return 'That target belongs to another rack. Focus its rack and try again.';
       case 'CropTreeRetained':
         return label('MultiCropFellRefused') + '.';
+      case 'HabitatTreeRetained':
+        return 'This is a retained Habitat Tree. Use Fell this tree on its card to confirm removing the designation first.';
+      case 'HabitatTreePruneExcluded':
+        return 'A retained Habitat Tree is not pruned for timber. Remove its Habitat designation first if you really mean to prune it.';
+      case 'HabitatAlreadyPlannedForFell':
+      case 'HabitatAlreadyPlannedForPrune':
+        return 'Remove this tree from the Work Plan (or cancel the approved plan) before designating it as a Habitat Tree.';
+      case 'BatchPruneNothingEligible':
+        return 'No retained Crop Tree is eligible for a scheduled pruning lift now (see the reasons listed in the Work Plan).';
       case 'ContinuationNoLivingStems':
         return 'Every rack has no living tree, so there is no year to advance.';
       case 'Phase2CoordinatesInvalid':

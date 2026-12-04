@@ -3,9 +3,10 @@
 // supersedes the earlier Appendix A.1 wording and the TUTORIAL-POLISH-20261202 revisions: this file now holds the owner-approved
 // 12-step sequence (one thinning, a 5-year review and a History finale). specs/multi-2d-tutorial-part1-v1/spec.md §5.5.1 and
 // Appendix A.1 still describe the earlier 13-step, three-thinning lesson and now lag this file; they need a separate,
-// authorised spec sync (the spec is outside this lane's file fence). Every `how` names only controls that exist at this base;
-// copy that anticipates a not-yet-built control ("Designate as Habitat Tree", "Prune All Eligible Crop Trees",
-// "Advance 5 Years (Review Cycle)", top-bar deltas, an inspector growth line) says plainly that it is a pending follow-up.
+// authorised spec sync (the spec is outside this lane's file fence). Every `how` names only controls that exist at this base.
+// The UI & map controls lane (feat/multi-2d-ui-controls-and-floor-assets-v1) added "Designate as Habitat Tree", the stem-form
+// class, "Prune All Eligible Crop Trees", the top-bar delta and the inspector growth record, and this copy now names them;
+// "Advance 5 Years (Review Cycle)" still does not exist, and the copy says plainly that it is a pending follow-up.
 // The 10–12 m spacing, 70–100 Crop Trees/ha, 15–25% basal-area reduction and 5-year review are owner-provided teaching
 // guidance, not engine rules (spec A-05). Checks bind only to engine facts (checks.js); steps with no engine check are reads.
 // `buttonHighlight` (competitors step) is forward-compatible metadata: the runner ignores unknown fields and nothing reads it yet.
@@ -44,7 +45,7 @@ export const LESSON = Object.freeze({
       kind: 'read',
       prompt: 'Inspect a tree up close.',
       note: 'Lenses only change what you see—they never alter the woodland. Switch to Trees to compare trunk diameters, heights and stem form.',
-      how: 'Choose the Trees lens and click a few tall, healthy trees. Read each one\'s diameter (DBH) and height in the right-hand panel, and look at its stem form: straight and single-stemmed, or forked and heavy-branched (the prototype does not show a stem-form grade yet; that is a pending follow-up, so judge it by eye).',
+      how: 'Choose the Trees lens and click a few tall, healthy trees. Read each one\'s diameter (DBH) and height in the right-hand panel, and look at its stem form: the Tree panel shows the engine\'s stem-form class (Class A straight and clean, Class B minor sweep or branching, Class C forked, coarse or damaged), its crown position and its defect note.',
       why: 'Strong, straight, well-formed dominant trees make the best long-term Crop Trees because their crowns respond best once given room.',
       spotlight: 'lens:trees',
       showMe: Object.freeze({ lens: 'trees' }),
@@ -69,7 +70,7 @@ export const LESSON = Object.freeze({
       kind: 'read',
       prompt: 'Designate one tree as a permanent Habitat Tree.',
       note: 'Continuous-cover forestry balances commercial timber with living ecology. Stems with forks, heavy branches or trunk scars will not make prime sawlogs, but they provide essential shelter for wildlife, nesting birds, bats and lichens.',
-      how: 'Look for a coarse, forked or heavy-branched tree (a Class C stem) that would never make a good sawlog, and click it to check it in the Tree panel. Stem-form classes, including Class C, are not shown in the prototype yet (a pending follow-up), so for now any living tree that is not a Crop Tree and looks coarse can stand in. A "Designate as Habitat Tree" control is a pending follow-up and does not exist yet, so for now simply remember this tree and keep it out of the Work Plan: do not add a Fell or Prune order for it, and if you already have, remove that order in the Work Plan before you approve.',
+      how: 'Turn on Show Habitat Candidates above the map: forest-green halos mark the trees the engine suggests (coarse, forked or damaged stems). Use Next > to step through them, check the stem-form class in the Tree panel (Class C stems never make good sawlogs), then click Designate as Habitat Tree. A Habitat Tree cannot also be a Crop Tree, and a tree that already has a Fell or Prune order must be removed from the Work Plan first.',
       why: 'Habitat trees are permanently exempt from commercial felling and timber pruning. Keeping them maintains structural diversity in the stand and provides future standing deadwood.',
       showMe: Object.freeze({ pane: 'tree' }),
     }),
@@ -117,7 +118,7 @@ export const LESSON = Object.freeze({
       kind: 'read',
       prompt: 'Review your Work Plan, prune crop trees, and check the quote.',
       note: 'Before anything is cut, check that the thinning is balanced. A good first thinning usually aims to reduce basal area by about 15–25%: enough to let light in around your Crop Trees without destabilising the stand.',
-      how: 'Open the Work Plan and read the listed trees and the contractor quote. The intended "Prune All Eligible Crop Trees" batch toggle—one click that queues every eligible timber Crop Tree and automatically skips Habitat Trees—is a pending follow-up and does not exist yet. Today, prune one tree at a time: select a Crop Tree and, if its Pruning box says it is eligible, click Add to Prune plan. Leave your Habitat Tree unpruned.',
+      how: 'Open the Work Plan and read the listed trees and the contractor quote. Prune All Eligible Crop Trees shows how many of your Crop Trees the engine would prune now, the contractor cost and the landowner hours; one click queues all of them and leaves out Habitat Trees, Class C stems and trees outside the size window. You can still prune a single tree from its Pruning box with Add to Prune plan.',
       why: 'Pruning removes the lower branches of a Crop Tree so the wood it grows from now on is knot-free, producing higher-value sawlogs. Checking the plan as a whole lets you judge the weight of the cut before you commit to it.',
       spotlight: 'workplan',
       showMe: Object.freeze({ pane: 'plan' }),
@@ -153,8 +154,8 @@ export const LESSON = Object.freeze({
       id: 'compare1',
       kind: 'read',
       prompt: 'Inspect your Crop Tree\'s growth curve and top-bar deltas.',
-      note: 'Look at how Average DBH (cm) and Basal Area (m²/ha) in the top bar have shifted since Thinning 1. A change display such as "Avg DBH: 24.3 cm (+1.8 cm since Thinning 1)" is planned; for now the top bar shows the current values only, so compare them with the baseline you read at the start.',
-      how: 'Click your original Crop Tree on the map, then read the Then vs. Now panel in Learn, which sets its earlier trunk diameter, height and crown radius beside today\'s. A growth line for the selected tree in the side inspector is a pending follow-up.',
+      note: 'Look at how Average DBH (cm) and Basal Area (m²/ha) in the top bar have shifted since Thinning 1. The top bar now shows the change since that thinning beside Average DBH, for example "Avg DBH 24.3 cm (+1.8 cm since Thinning 1)".',
+      how: 'Click your original Crop Tree on the map and read Diameter growth in its Tree panel (its DBH at the start, at the thinning and now), then read the Then vs. Now panel in Learn, which sets its earlier trunk diameter, height and crown radius beside today\'s.',
       why: 'Watching both individual Crop Trees and stand-wide Average DBH tells you whether your first thinning gave enough room—or if crowns are already closing back in.',
       showMe: Object.freeze({ pane: 'learn', focusId: 'learn-then-now' }),
     }),

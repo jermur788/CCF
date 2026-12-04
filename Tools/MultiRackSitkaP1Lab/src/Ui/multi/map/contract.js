@@ -117,6 +117,7 @@
  *   cellDetail: {areaId: string, polygon: ReadonlyArray<{u: number, v: number}>}|null,
  *   tutorialRingWhileSelecting: boolean,
  *   tutorialHalo: {areaId: string, treeId: string}|null,
+ *   candidateHalos: {crop: ReadonlyArray<{areaId: string, treeId: string}>, habitat: ReadonlyArray<{areaId: string, treeId: string}>},
  *   elevationConvention: MapElevationConvention,
  *   mapOnly: boolean
  * }} MapFrame
@@ -190,7 +191,19 @@ export const MAP_CAMERA_COMMANDS = Object.freeze({
   PAN: 'pan',
   SYNC: 'sync',
   SET: 'set',
+  // UI & map controls. focus: {kind, areaId, u, v, xM, zM, elevationM} centres the view on one recorded tree position
+  // without changing the view angle. overhead: {kind, on} tilts a 3D view between its angled default and straight down
+  // (a top-down renderer has nothing to tilt and only reports its state). Both are camera-only: no selection or state.
+  FOCUS: 'focus',
+  OVERHEAD: 'overhead',
 });
+
+// Halo entries of one candidate list, frozen for the renderers (engine candidates, never re-derived by a renderer).
+function freezeHaloList(list) {
+  return Object.freeze((Array.isArray(list) ? list : [])
+    .filter((c) => c && c.areaId && c.treeId)
+    .map((c) => Object.freeze({ areaId: String(c.areaId), treeId: String(c.treeId) })));
+}
 
 export const DEFAULT_ELEVATION_M = 0;
 
@@ -274,6 +287,10 @@ export function createMapFrame(frameData, options) {
     cellDetail: f.cellDetail ? Object.freeze({ ...f.cellDetail }) : null,
     tutorialRingWhileSelecting: Boolean(f.tutorialRingWhileSelecting),
     tutorialHalo: f.tutorialHalo ? Object.freeze({ areaId: f.tutorialHalo.areaId, treeId: f.tutorialHalo.treeId }) : null,
+    candidateHalos: Object.freeze({
+      crop: freezeHaloList(f.candidateHalos && f.candidateHalos.crop),
+      habitat: freezeHaloList(f.candidateHalos && f.candidateHalos.habitat),
+    }),
     elevationConvention: ELEVATION_CONVENTION,
     mapOnly: Boolean((options && options.mapOnly) || f.mapOnly),
   });

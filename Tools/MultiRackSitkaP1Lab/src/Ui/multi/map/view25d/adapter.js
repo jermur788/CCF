@@ -11,6 +11,10 @@ import { buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorl
 const DEFAULT_POLAR_RAD = (40 * Math.PI) / 180; // ~40 deg off vertical (within 35-45 deg requirement)
 const DEFAULT_AZIMUTH_RAD = (22 * Math.PI) / 180;
 const MIN_POLAR_RAD = 0.08;
+// Overhead snap (T): OrbitControls gimbal-locks at a polar angle of exactly 0, so "straight down" is this tiny angle off
+// vertical (0.006 deg). The azimuth is kept, so the screen orientation (camera up projected on the ground) does not flip.
+const OVERHEAD_POLAR_RAD = 1e-4;
+const SNAP_DURATION_MS = 420;
 const MAX_POLAR_RAD = Math.PI * 0.44; // ~79 deg off vertical; never clips underground
 const MIN_ZOOM = 0.45;
 const MAX_ZOOM = 8.0;
@@ -125,6 +129,11 @@ export function createView25dRenderer() {
   let hoverPending = null;
   let hoverRaf = 0;
   let hoverInfo = { visible: false, text: '', areaId: null, treeId: null, lastHideReason: 'init', rect: null, apexPx: null };
+  let hoverPick = null; // the frame record the pill currently names
+  // A camera snap (T) keeps the tree that was hovered when it started: the pill follows that crown while the camera tilts and
+  // stays on it afterwards. The pointer has not moved, so the tree now under it is not the player's choice; hit-based hover
+  // resumes only when the pointer really moves (or on leave, press, rebuild, mode change or any other camera move).
+  let hoverHold = null; // { pick, x, y } while held
   let onPointerMove = null;
   let onPointerLeave = null;
   // Pointer cursor over a selectable tree (same raycast as hitTestClientPoint), Select Tree mode only.
@@ -147,6 +156,12 @@ export function createView25dRenderer() {
   let onContextLost = null;
   let onControlsChange = null;
   let honourFramedTargetY = false; // screenshot hook only: see frameWorldPoint
+  // Overhead snap state: overhead is the requested end state; snapRaf animates the polar angle towards it and snapTimer
+  // guarantees the end state by the animation deadline.
+  let overhead = false;
+  let snapRaf = 0;
+  let snapTimer = 0; // completion deadline: the snap reaches its end state even when animation frames are slow or absent
+  let snapInfo = { snaps: 0, lastFromDeg: null, lastToDeg: null, animating: false };
   let skipChangeDraw = false; // screenshot hook only: see frameWorldPoint
 
   const raycaster = new Raycaster();
@@ -308,13 +323,13 @@ export function createView25dRenderer() {
     baseHalfHeight = Math.max(halfHForZ, span * 0.42) + 7.5;
 
     const dist = Math.max(span * 2.4, 140);
-    let polar = DEFAULT_POLAR_RAD;
+    let polar = overhead ? OVERHEAD_POLAR_RAD : DEFAULT_POLAR_RAD;
     let azimuth = DEFAULT_AZIMUTH_RAD;
     if (!resetAngles) {
       tmpOffset.copy(camera.position).sub(controls.target);
       if (tmpOffset.lengthSq() > 1e-4) {
         tmpSpherical.setFromVector3(tmpOffset);
-        polar = Math.min(MAX_POLAR_RAD, Math.max(MIN_POLAR_RAD, tmpSpherical.phi));
+        polar = Math.min(MAX_POLAR_RAD, Math.max(controls.minPolarAngle, tmpSpherical.phi));
         azimuth = tmpSpherical.theta;
       }
     }
@@ -340,7 +355,11 @@ export function createView25dRenderer() {
     // Management graphics inputs that are not covered by sceneRevision (tutorial spacing aid, engine competitor list).
     const comp = frame.competition;
     const compKey = comp ? comp.targetTreeId + '>' + (comp.topFive || []).map((e) => e.treeId).join(',') : '';
+    // Candidate filter halos are not covered by sceneRevision either (they follow the page's toggles).
+    const halos = frame.candidateHalos || { crop: [], habitat: [] };
+    const haloKey = halos.crop.map((c) => c.areaId + ':' + c.treeId).join(',') + '/' + halos.habitat.map((c) => c.areaId + ':' + c.treeId).join(',');
     return [
+      haloKey,
       frame.tutorialRingWhileSelecting ? 'tut-ring' : '',
       compKey,
       frame.sceneRevision,
@@ -382,6 +401,7 @@ export function createView25dRenderer() {
     const key = sceneCacheKey(frame);
     if (!force && key === lastSceneKey && currentBuild) return;
     lastSceneKey = key;
+    hoverHold = null;
     hideHover('invalidated'); // the hovered record may no longer exist after a rebuild
     refreshCursorSoon(); // the tree under a still pointer may have changed (or gone)
 
@@ -534,6 +554,7 @@ export function createView25dRenderer() {
     }
     hoverEl.style.left = Math.round(spot[0]) + 'px';
     hoverEl.style.top = Math.round(spot[1]) + 'px';
+    hoverPick = pick;
     hoverInfo = { visible: true, text, areaId: pick.areaId, treeId: pick.treeId, lastHideReason: hoverInfo.lastHideReason,
       rect: [Math.round(spot[0]), Math.round(spot[1]), Math.round(spot[0] + w), Math.round(spot[1] + h)],
       apexPx: [Math.round(apex.x), Math.round(apex.y)] };
@@ -568,7 +589,7 @@ export function createView25dRenderer() {
     hoverRaf = 0;
     const p = hoverPending;
     hoverPending = null;
-    if (!p || !mounted) return;
+    if (!p || !mounted || hoverHold) return;
     // Hover names a tree only where a click would pick one: hitTestClientPoint ignores trees outside Select Tree mode.
     if (!lastFrame || lastFrame.mapMode !== 'tree') { hideHover('mode'); setTreeCursor(false); return; }
     const pick = treePickAt(p.x, p.y);
@@ -629,7 +650,87 @@ export function createView25dRenderer() {
       canPanSouth: true,
       canPanWest: true,
       canPanEast: true,
+      overhead,
     });
+  }
+
+  // ---- Overhead snap and focus (camera only: selection, hover target, Work Plan marks and the scene are untouched) -------
+  function polarNow() {
+    tmpOffset.copy(camera.position).sub(controls.target);
+    tmpSpherical.setFromVector3(tmpOffset);
+    return tmpSpherical;
+  }
+
+  function setPolar(phi) {
+    const s = polarNow();
+    s.phi = phi;
+    tmpOffset.setFromSpherical(s);
+    camera.position.copy(controls.target).add(tmpOffset);
+    controls.update(); // fires 'change' -> clamp + draw
+  }
+
+  // Stops a running snap animation and its completion timer (a new snap or unmount).
+  function cancelSnap() {
+    if (snapRaf) cancelAnimationFrame(snapRaf);
+    snapRaf = 0;
+    if (snapTimer) clearTimeout(snapTimer);
+    snapTimer = 0;
+  }
+
+  // Smoothly tilt between the angled default and straight overhead, keeping the target, azimuth, distance and zoom.
+  // The animation runs on requestAnimationFrame, but its end state never depends on frame cadence: a large software-rendered
+  // canvas (e.g. SwiftShader at 1920x1080) can take longer than the whole animation per frame, or frames can stop entirely
+  // (hidden tab). A completion timer at the animation's duration therefore applies the final angle and ends the snap if the
+  // frames have not done so by then; whichever finishes first wins and cancels the other.
+  function snapOverhead(on) {
+    if (!camera || !controls) return;
+    overhead = Boolean(on);
+    cancelSnap();
+    const from = polarNow().phi;
+    const to = overhead ? OVERHEAD_POLAR_RAD : DEFAULT_POLAR_RAD;
+    // Widen the orbit limit first so the controls never clamp the animation; narrow it again once back at 40 degrees.
+    controls.minPolarAngle = OVERHEAD_POLAR_RAD;
+    // Keep the hovered tree (if any) for the whole snap; a hover pick queued before the snap must not replace it.
+    if (!hoverHold && hoverInfo.visible && hoverPick && lastPointer) hoverHold = { pick: hoverPick, x: lastPointer.x, y: lastPointer.y };
+    hoverPending = null;
+    snapInfo = { snaps: snapInfo.snaps + 1, lastFromDeg: Number(((from * 180) / Math.PI).toFixed(2)),
+      lastToDeg: Number(((to * 180) / Math.PI).toFixed(2)), animating: true };
+    const started = performance.now();
+    const generation = mountGeneration;
+    const alive = () => mounted && generation === mountGeneration && camera && controls;
+    const finish = () => {
+      cancelSnap();
+      if (!alive()) return;
+      setPolar(to);
+      if (!overhead) controls.minPolarAngle = MIN_POLAR_RAD;
+      snapInfo = { ...snapInfo, animating: false };
+      // The pointer did not move: the pill stays on the tree hovered before the snap (re-placed beside its crown), and no
+      // new tree is named from the still pointer until it moves.
+      if (hoverHold) showHoverFor(hoverHold.pick);
+    };
+    const step = (now) => {
+      snapRaf = 0;
+      if (!alive()) { cancelSnap(); return; }
+      const t = Math.min(1, (Math.max(now, performance.now()) - started) / SNAP_DURATION_MS);
+      if (t >= 1) { finish(); return; }
+      const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      setPolar(from + (to - from) * eased);
+      snapRaf = requestAnimationFrame(step);
+    };
+    snapRaf = requestAnimationFrame(step);
+    snapTimer = setTimeout(() => { snapTimer = 0; finish(); }, SNAP_DURATION_MS);
+  }
+
+  // Centre the view on one recorded tree position (engine world metres), keeping the angle and zoom.
+  function focusPoint(cmd) {
+    if (!camera || !controls || !Number.isFinite(cmd.xM) || !Number.isFinite(cmd.zM)) return;
+    const y = Number.isFinite(cmd.elevationM) ? cmd.elevationM : controls.target.y;
+    const dx = cmd.xM - controls.target.x;
+    const dy = y - controls.target.y;
+    const dz = sceneZFromWorldZ(cmd.zM) - controls.target.z;
+    controls.target.set(controls.target.x + dx, controls.target.y + dy, controls.target.z + dz);
+    camera.position.set(camera.position.x + dx, camera.position.y + dy, camera.position.z + dz);
+    controls.update();
   }
 
   function setCamera(command) {
@@ -663,6 +764,17 @@ export function createView25dRenderer() {
       camera.position.z += dz;
       clampControlsTarget();
       controls.update();
+      drawNow();
+      return getCameraState();
+    }
+
+    if (cmd.kind === MAP_CAMERA_COMMANDS.OVERHEAD) {
+      snapOverhead(Boolean(cmd.on));
+      return getCameraState();
+    }
+
+    if (cmd.kind === MAP_CAMERA_COMMANDS.FOCUS) {
+      focusPoint(cmd);
       drawNow();
       return getCameraState();
     }
@@ -784,7 +896,10 @@ export function createView25dRenderer() {
 
     onControlsChange = () => {
       clampControlsTarget();
-      hideHover('camera'); // the pill is anchored to a crown that just moved on screen
+      // During a T snap the held tree's pill follows its crown; any other camera move hides the pill (anchored to a crown
+      // that just moved on screen) and ends the hold.
+      if (hoverHold && snapInfo.animating) showHoverFor(hoverHold.pick);
+      else { hoverHold = null; hideHover('camera'); }
       if (presses.active) setTreeCursor(false); // orbit / pan / dolly drag in progress: the stylesheet's grabbing cursor
       else refreshCursorSoon(); // wheel zoom or a programmatic move under a still pointer
       if (!skipChangeDraw) drawNow();
@@ -792,12 +907,16 @@ export function createView25dRenderer() {
     controls.addEventListener('change', onControlsChange);
 
     onPointerDown = (event) => {
+      hoverHold = null;
       hideHover('pointerdown');
       setTreeCursor(false); // let the stylesheet show grabbing while a button is held
       presses.down(event);
     };
     onPointerMove = (event) => {
       lastPointer = { x: event.clientX, y: event.clientY };
+      // A pointermove at the held position (browsers may send one after layout or camera changes) is not real movement.
+      if (hoverHold && event.buttons === 0 && event.clientX === hoverHold.x && event.clientY === hoverHold.y) return;
+      hoverHold = null;
       presses.move(event);
       // Any held button means a drag (orbit / pan) or a click in progress: no hover pill while it lasts.
       if (event.buttons !== 0) { hideHover('drag'); setTreeCursor(false); return; }
@@ -806,6 +925,7 @@ export function createView25dRenderer() {
     };
     onPointerLeave = () => {
       hoverPending = null;
+      hoverHold = null;
       lastPointer = null;
       hideHover('exit');
       setTreeCursor(false);
@@ -899,6 +1019,7 @@ export function createView25dRenderer() {
     if (frame) {
       lastFrame = frame;
       legendExpanded = Boolean(frame.legendExpanded);
+      if (frame.mapMode !== 'tree') hoverHold = null;
       if (frame.mapMode !== 'tree' && hoverInfo.visible) hideHover('mode');
       if (frame.mapMode !== 'tree') setTreeCursor(false);
     }
@@ -985,6 +1106,9 @@ export function createView25dRenderer() {
     }
     if (hoverRaf) cancelAnimationFrame(hoverRaf);
     hoverRaf = 0;
+    cancelSnap();
+    snapInfo = { ...snapInfo, animating: false };
+    overhead = false;
     if (cursorRaf) cancelAnimationFrame(cursorRaf);
     cursorRaf = 0;
     cursorOnTree = false;
@@ -995,6 +1119,8 @@ export function createView25dRenderer() {
     onWheelDuringPress = null;
     quickMarkInfo = { lastButton: null, lastOutcome: 'none', lastTravelPx: null, pickedAt: null, dispatched: 0, lastRequest: null };
     hoverPending = null;
+    hoverHold = null;
+    hoverPick = null;
     hideHover('destroyed');
     hoverEl = null; // removed with the host's children below
     const crownBtn = byId('view25d-crown-opacity');
@@ -1071,6 +1197,10 @@ export function createView25dRenderer() {
         type: camera.type,
         zoom: Number(camera.zoom.toFixed(3)),
         polarAngleDeg,
+        // Camera elevation above the horizon: 50 at the angled default, ~90 when snapped overhead.
+        elevationDeg: polarAngleDeg === null ? null : Number((90 - polarAngleDeg).toFixed(2)),
+        overhead,
+        snap: { ...snapInfo },
         azimuthAngleDeg,
         position: [Number(camera.position.x.toFixed(2)), Number(camera.position.y.toFixed(2)), Number(camera.position.z.toFixed(2))],
         target: [Number(controls.target.x.toFixed(2)), Number(controls.target.y.toFixed(2)), Number(controls.target.z.toFixed(2))],
@@ -1080,7 +1210,7 @@ export function createView25dRenderer() {
       // hover pill and the crown opacity aid.
       management: currentBuild ? currentBuild.management : null,
       overlay: lastOverlay ? { ...lastOverlay, placeMs: Number(lastOverlayMs.toFixed(3)) } : null,
-      hover: { ...hoverInfo, domNodes: containerEl ? containerEl.querySelectorAll('.view25d-hover').length : 0 },
+      hover: { ...hoverInfo, held: Boolean(hoverHold), domNodes: containerEl ? containerEl.querySelectorAll('.view25d-hover').length : 0 },
       // Selection polish: the canvas cursor actually applied (computed style) and the last right / middle click outcome.
       cursor: canvasEl ? { onTree: cursorOnTree, inline: canvasEl.style.cursor, computed: getComputedStyle(canvasEl).cursor, heldButton: presses.active ? presses.active.button : null } : null,
       quickMark: { ...quickMarkInfo, lastRequest: quickMarkInfo.lastRequest ? { ...quickMarkInfo.lastRequest } : null },
@@ -1098,6 +1228,8 @@ export function createView25dRenderer() {
       trunkCatalog: primitives ? primitives.trunkCatalog : null,
       proceduralCatalogRole: 'fallback species render path + invisible raycast proxies for asset species',
       renderPath: currentBuild ? currentBuild.renderPath : null,
+      // Sitka floor pack: per-rack surface / relief / scatter and the Rack 1 / Rack 2 corridor with its drawn strip modules.
+      ground: currentBuild ? currentBuild.ground : null,
       assets: primitives && primitives.assets && typeof primitives.assets.diagnostics === 'function' ? {
         ...primitives.assets.diagnostics(),
         readyAfterMountMs: assetsReadyAfterMs,

@@ -1,5 +1,5 @@
 // S0c provenance: panels/fell-draft.js [L4] — section(s) 13 from multi.js
-import { addAvailability, announce, applyPayload, call, currentFence, lockCommands, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
+import { addAvailability, announce, applyPayload, call, currentFence, fenceOfView, lockCommands, mutationBudgetDetail, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
 import { el, fixed, label, listIds, plural, setIconLabel } from '../dom.js';
 import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, referenceIn, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
   // ---- Competition and Fell draft -------------------------------------------------------------------------------------
@@ -244,35 +244,51 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     announce('Cleared ' + plural(count, 'draft choice', 'draft choices') + ' for ' + ref + '.');
   }
 
-  export async function addSequence(areaId, ref, ids, reason, kind) {
-    const result = { areaId, ref, kind, ids: ids.slice(), reason, confirmed: [], refused: null, guard: null, unconfirmed: null, unattempted: [] };
+  // options.fence: the fence the FIRST request carries instead of the shown frame's (the Habitat Tree Fell binds its Fell to
+  // the woodland the player confirmed). The result also records replyFence (the fence of the last engine reply's view, ok
+  // or refused), replyPayload (that reply itself, for a caller that must inspect the state the engine answered with) and
+  // frameCurrent (true only when the frame after that reply was read and published).
+  // A 503 MultiViewPayloadBudgetExceeded reply is an UNKNOWN outcome (result.unconfirmed with budget: true): the host runs
+  // the command before it applies the response size limit, so the order may have been added. Commands are locked until a
+  // re-read, unless options.deferBudgetLock is set: then the caller must settle the outcome (re-read or lock) itself.
+  export async function addSequence(areaId, ref, ids, reason, kind, options) {
+    const opts = options || {};
+    const result = { areaId, ref, kind, ids: ids.slice(), reason, confirmed: [], refused: null, guard: null, unconfirmed: null, unattempted: [],
+      replyFence: null, replyPayload: null, frameCurrent: false };
     state.batch = result;
     state.batchResult = null;
     state.batchResultOpen = false;
     state.busy = true;
     document.documentElement.classList.add('busy');
     hooks.renderAll();
+    // Publishes the frame after an engine reply; true only when it was read and published.
+    const publishAfterReply = async (payload) => {
+      result.replyFence = fenceOfView(payload.view);
+      result.replyPayload = payload;
+      if (isMultiLaneStand()) result.frameCurrent = (await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Add to Fell plan')).kind === 'ok';
+      else result.frameCurrent = applyPayload(payload, false);
+    };
     let firstNotSent = ids.length;
     for (let index = 0; index < ids.length; index++) {
       const treeId = ids[index];
-      const outcome = await call('api/multi/pending/add', { fence: currentFence(), areaId, treeId, reason });
+      const fence = index === 0 && opts.fence ? opts.fence : currentFence();
+      result.frameCurrent = false;
+      const outcome = await call('api/multi/pending/add', { fence, areaId, treeId, reason });
       if (outcome.kind === 'ok') {
         result.confirmed.push(treeId);
         if (state.drafts[areaId] && state.drafts[areaId].ref === ref) {
           state.drafts[areaId].ids = state.drafts[areaId].ids.filter((id) => id !== treeId);
         }
-        if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Add to Fell plan');
-        else applyPayload(outcome.payload, false);
+        await publishAfterReply(outcome.payload);
         continue;
       }
       firstNotSent = index + 1;
       if (outcome.kind === 'refused') {
         result.refused = { treeId, code: outcome.payload.refusal.code, message: outcome.payload.refusal.message };
-        if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Add to Fell plan');
-        else applyPayload(outcome.payload, false);
+        await publishAfterReply(outcome.payload);
       } else if (outcome.kind === 'budget') {
-        result.guard = { treeId, status: 503, code: 'MultiViewPayloadBudgetExceeded', message: 'response exceeded active payload budget' };
-        showBudgetExceeded('Add to Fell plan', outcome.budget);
+        result.unconfirmed = { treeId, budget: true, detail: 'the reply exceeded the active payload budget (MultiViewPayloadBudgetExceeded, HTTP 503) ' +
+          'after the request reached the engine; the order may have been added' };
       } else if (outcome.kind === 'guard') {
         result.guard = { treeId, status: outcome.status, code: outcome.error.code, message: outcome.error.message };
       } else if (outcome.kind === 'locked') {
@@ -288,9 +304,11 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     document.documentElement.classList.remove('busy');
     state.batchResult = result;
     if (result.confirmed.length === result.ids.length) resetReasonPicker();
-    if (result.unconfirmed) {
-      lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
-        'Adding ' + treeLabel(result.unconfirmed.treeId) + ' to the Work Plan: no confirmed result was received.');
+    const deferLock = Boolean(result.unconfirmed && result.unconfirmed.budget && opts.deferBudgetLock);
+    if (result.unconfirmed && !deferLock) {
+      lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state', result.unconfirmed.budget
+        ? mutationBudgetDetail('Adding ' + treeLabel(result.unconfirmed.treeId) + ' to the Work Plan') + ' Check the Work Plan after the re-read.'
+        : 'Adding ' + treeLabel(result.unconfirmed.treeId) + ' to the Work Plan: no confirmed result was received.');
     } else {
       hooks.renderAll();
     }
@@ -312,7 +330,8 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
         '. Total pending ' + state.view.pending.length + '.';
     }
     const stopped = result.refused ? 'refused ' + treeLabel(result.refused.treeId) : result.guard ? 'refused ' + treeLabel(result.guard.treeId) :
-      result.unconfirmed ? 'no confirmed result for ' + treeLabel(result.unconfirmed.treeId) : 'not sent';
+      result.unconfirmed ? 'no confirmed result for ' + treeLabel(result.unconfirmed.treeId) :
+      result.notCommitted ? 'not added ' + treeLabel(result.notCommitted.treeId) + ' (Work Plan unchanged)' : 'not sent';
     return 'Stopped after ' + result.confirmed.length + ' of ' + n + ': ' + stopped + '.';
   }
 
@@ -328,7 +347,8 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     box.setAttribute('class', 'batch-result' + (complete ? '' : result.confirmed.length > 0 ? ' partial' : ' failed') +
       (state.batchResultOpen ? ' open' : ''));
     const stopped = result.refused ? ' · refused ' + treeLabel(result.refused.treeId) : result.guard ? ' · refused ' + treeLabel(result.guard.treeId) :
-      result.unconfirmed ? ' · unconfirmed ' + treeLabel(result.unconfirmed.treeId) : '';
+      result.unconfirmed ? ' · unconfirmed ' + treeLabel(result.unconfirmed.treeId) :
+      result.notCommitted ? ' · not added ' + treeLabel(result.notCommitted.treeId) + ' (Work Plan unchanged)' : '';
     const title = complete ? 'Added ' + plural(n, 'tree', 'trees') + ' to the Fell plan' : 'Stopped after ' + result.confirmed.length + ' of ' + n + stopped;
     const head = el('div', { class: 'batch-head' }, el('p', { class: 'alert-title', title }, title),
       el('button', { type: 'button', class: 'link-button batch-more', 'data-batch': 'more', 'aria-expanded': String(Boolean(state.batchResultOpen)),
@@ -345,6 +365,14 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     }
     if (result.unconfirmed) {
       parts.push(el('p', null, 'Unconfirmed: ', el('span', { class: 'mono' }, treeLabel(result.unconfirmed.treeId))));
+    }
+    if (result.notCommitted) {
+      // Set by the Habitat Tree recovery after a 503 reply when a fresh read carries the same full fence and no Fell.
+      parts.push(el('p', null, 'Not added: ', el('span', { class: 'mono' }, treeLabel(result.notCommitted.treeId)), ' — ' + result.notCommitted.detail + '.'));
+    }
+    if (result.currentState) {
+      // Set by the Habitat Tree recovery after a 503 reply: what a fresh read shows now, never attributed to this request.
+      parts.push(el('p', null, 'Current Work Plan: ' + result.currentState + '.'));
     }
     if (result.unattempted.length > 0) {
       parts.push(el('p', null, 'Not attempted: ', el('span', { class: 'mono' }, listIds(result.unattempted.map(treeLabel)))));

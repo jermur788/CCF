@@ -1,7 +1,7 @@
 // S0c provenance: panels/work-plan.js [L4] — section(s) 14 from multi.js
 import { currentFence, readOnlyPost } from '../api.js';
 import { actionIcon, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
-import { treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
+import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -174,6 +174,75 @@ import { treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE
       state.planProjectionFailedKey = key;
     }
     renderPlanMetrics();
+  }
+
+  // ---- "Prune All Eligible Crop Trees" (engine batch quote; read only while the Work Plan is open) -------------------------
+  // Every figure is the engine's quote (POST api/multi/prune/batch/quote) with server-formatted money and time; the page
+  // decides nothing about eligibility, cost or hours. Shown only for sessions with pruning (Stage 4). The DBH window and the
+  // minimum height in the two window reasons come with the quote (display.dbhWindowDisplay / minHeightDisplay, from the
+  // engine's BatchPruneRules), so no rule value is written in this file.
+  const BATCH_EXCLUSION_WORDS = Object.freeze({
+    HabitatTreePruneExcluded: () => 'Habitat Tree',
+    PruneTreeNotLiving: () => 'not living',
+    BatchPruneClassC: () => 'Class C stem',
+    BatchPruneDbhOutOfRange: (d) => 'DBH outside ' + d.dbhWindowDisplay,
+    BatchPruneTooShort: (d) => 'under ' + d.minHeightDisplay + ' tall',
+    WorkDuplicateTreeId: () => 'already in the Work Plan',
+    PruneMaxLiftsReached: () => 'all lifts done',
+    BatchPruneAtScheduledLift: () => 'already at its scheduled lift',
+  });
+
+  async function refreshBatchPruneQuote(key) {
+    const req = ++state.batchPruneQuoteRequest;
+    state.batchPruneQuote = { pending: key };
+    const outcome = await readOnlyPost('api/multi/prune/batch/quote', { fence: currentFence() });
+    if (req !== state.batchPruneQuoteRequest) return;
+    state.batchPruneQuote = outcome.kind === 'ok' ? { key, quote: outcome.payload.quote, display: outcome.payload.display }
+      : { key, refusal: outcome.refusal || { code: 'Transport', message: outcome.detail || 'no reply' } };
+    if (hooks.renderAll) hooks.renderAll();
+  }
+
+  function renderBatchPrune() {
+    const box = byId('batch-prune');
+    if (!box) return;
+    // Pruning exists only in Stage 4 sessions; elsewhere the section stays hidden and no quote is read.
+    if (!state.stage4) { box.hidden = true; return; }
+    const key = rootKey();
+    const cached = state.batchPruneQuote;
+    if (isPlanOverlayOpen() && !state.lock && !state.inspection && (!cached || (cached.key !== key && cached.pending !== key))) {
+      refreshBatchPruneQuote(key);
+    }
+    const current = cached && cached.key === key ? cached : null;
+    const metrics = byId('batch-prune-metrics');
+    const excluded = byId('batch-prune-excluded');
+    const why = byId('batch-prune-why');
+    const button = byId('batch-prune-queue');
+    box.hidden = Boolean(current && current.refusal && current.refusal.code === 'Stage4ModelRequired');
+    // Not state.busy: a render during a command is not repeated when it ends (onBatchPruneQueue ignores a busy page itself).
+    const busy = state.lock !== null || state.batch !== null || state.queueRunning;
+    if (!current || !current.quote) {
+      metrics.textContent = current && current.refusal ? 'Quote unavailable (' + current.refusal.code + ').' : 'Reading the engine quote…';
+      excluded.textContent = '';
+      why.textContent = '';
+      button.disabled = true;
+      box.removeAttribute('data-eligible');
+      return;
+    }
+    const q = current.quote;
+    const d = current.display;
+    box.setAttribute('data-eligible', String(q.eligibleCount));
+    metrics.replaceChildren(
+      el('strong', { 'data-batch-count': String(q.eligibleCount) }, plural(q.eligibleCount, 'eligible Crop Tree', 'eligible Crop Trees')),
+      ' · contractor ', el('strong', { 'data-batch-cost': d.contractorCostDisplay }, d.contractorCostDisplay),
+      ' (' + d.contractorCostPerTreeDisplay + ' per tree at ' + d.contractorRateDisplay + ')',
+      ' · landowner ', el('strong', { 'data-batch-hours': d.landownerTimeDisplay }, d.landownerTimeDisplay),
+      ' (' + plural(q.landownerEligibleCount, 'tree', 'trees') + ' within landowner reach)');
+    excluded.textContent = d.excludedByReason.length === 0 ? 'No Crop Tree is left out.'
+      : 'Left out: ' + d.excludedByReason.map((r) => r.count + ' ' + (BATCH_EXCLUSION_WORDS[r.reasonCode] ? BATCH_EXCLUSION_WORDS[r.reasonCode](d) : r.reasonCode)).join(' · ') + '.';
+    why.textContent = q.blockedCode === 'WorkPlanAlreadyApproved' ? 'The plan is approved, so editing is locked. Cancel the approved plan to change it.'
+      : q.blockedCode === 'BatchPruneNothingEligible' ? 'No retained Crop Tree is eligible for a pruning lift now.'
+        : 'One click adds every eligible tree as a pending Prune order. Nothing is cut until you approve and execute.';
+    button.disabled = busy || q.blockedCode !== null && q.blockedCode !== undefined;
   }
 
   function metric(name, value, note, attrs) {
@@ -478,6 +547,7 @@ import { treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE
     renderPlanMetrics();
     syncPlanOverlay();
     if (isPlanOverlayOpen()) refreshPlanProjection();
+    renderBatchPrune();
     const statusBox = byId('plan-commit-status');
     const q = isEconomyEnabled() && state.economy ? state.economy.activeQuote : null;
     const verdict = q && !q.isEligible && q.upfrontCashVerdict ? ' · ' + q.upfrontCashVerdict : '';
@@ -1019,6 +1089,8 @@ import { treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE
     byId('side').setAttribute('data-pane', name);
     syncPlanOverlay();
     if (name === 'plan' && isPlanOverlayOpen()) refreshPlanProjection();
+    // Opening the Work Plan does not re-render the page, so the batch-prune quote is requested here too.
+    if (name === 'plan' && isPlanOverlayOpen() && state.view) renderBatchPrune();
     // Repair 1 (F-002): opening the overlay moves focus into it (the heading), whichever control opened it.
     if (opening) focusPlanHeading();
     for (const button of document.querySelectorAll('[data-pane-button]')) {

@@ -523,6 +523,7 @@
           <g id="draft-preview" class="overlay"></g>
           <g id="ground-mark" class="overlay"></g>
           <g id="marks" class="overlay"></g>
+          <g id="candidate-halos" class="overlay"></g>
           <g id="spacing-ring" class="overlay"></g>
           <g id="selection" class="overlay"></g>
           <g id="furniture" class="overlay"></g>
@@ -561,6 +562,17 @@
         <!-- MG-06: display-only inspection aid of the 2.5D Stand view (shown by the 2.5D renderer only; opaque by default). -->
         <div id="view25d-tools" class="ov-pill view25d-tools" role="group" aria-label="2.5D Stand view display" hidden>
           <button type="button" id="view25d-crown-opacity" class="view-switch-btn" aria-pressed="false" title="See the ground under dense crowns (display only)">Reduce crown opacity</button>
+          <button type="button" id="view25d-overhead" class="view-switch-btn" aria-pressed="false" aria-keyshortcuts="T" title="Tilt between the angled view and straight overhead (T)">Overhead (T)</button>
+        </div>
+        <!-- Candidate filters: engine Crop / Habitat candidates as map halos, and a location-blind stepper through them. -->
+        <div id="candidate-tools" class="ov-pill candidate-tools" role="group" aria-label="Candidate trees">
+          <button type="button" id="cand-crop-toggle" class="view-switch-btn cand-toggle cand-crop" aria-pressed="false">Show Crop Candidates</button>
+          <button type="button" id="cand-habitat-toggle" class="view-switch-btn cand-toggle cand-habitat" aria-pressed="false">Show Habitat Candidates</button>
+          <span id="cand-stepper" class="cand-stepper" role="group" aria-label="Step through candidates" hidden>
+            <button type="button" id="cand-prev" class="view-switch-btn cand-step" aria-label="Previous candidate">&lt; Prev</button>
+            <span id="cand-pos" class="cand-pos" aria-live="polite"></span>
+            <button type="button" id="cand-next" class="view-switch-btn cand-step" aria-label="Next candidate">Next &gt;</button>
+          </span>
         </div>
         </div>
         <div id="lens-bar" class="ov-pill lens-bar" role="group" aria-label="Presentation lenses (view only — separate from tools)">
@@ -802,7 +814,10 @@
             </div>
             <p id="insp-summary" class="ref-sub"></p>
             <dl id="insp-key" class="key-facts"></dl>
-            <button type="button" id="crop-button" class="link-button small-link crop-action"></button>
+            <!-- Engine marteloscope reading of the selected living tree: stem form class, crown position and defect note. -->
+            <p id="insp-form" class="insp-form" hidden></p>
+            <p class="mark-actions"><button type="button" id="crop-button" class="link-button small-link crop-action"></button>
+              <button type="button" id="habitat-button" class="link-button small-link habitat-action" aria-pressed="false" hidden></button></p>
             <!-- A single tree can still be proposed for felling on its own, without the Crop Tree release workflow. It only
                  queues one pending Fell order; Approve and Execute in the Work Plan stay separate. -->
             <p id="add-reference-wrap" class="fell-self-row" hidden><button type="button" id="add-reference" class="secondary fell-self-button"><svg class="btn-icon" data-btn-icon="ccf-action-fell" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-fell" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Fell this tree</span></button>
@@ -841,6 +856,7 @@
               <p id="insp-pinned" class="small-note"></p>
             </div>
             <p id="crop-note" class="small-note crop-note"></p>
+            <p id="habitat-note" class="small-note habitat-note" hidden></p>
             <div id="prune-box" class="prune-box" hidden>
               <p class="prune-head"><span class="eyebrow">Pruning</span> <strong id="prune-lifts"></strong></p>
               <p id="prune-status" class="prune-status"></p>
@@ -850,6 +866,12 @@
               </p>
               <p id="prune-why" class="small-note prune-why"></p>
             </div>
+            <!-- The engine's recorded DBH checkpoints of this tree: simulation start, each thinning, now. -->
+            <section id="insp-growth" class="insp-growth" aria-labelledby="insp-growth-heading" hidden>
+              <h3 id="insp-growth-heading" class="eyebrow">Diameter growth</h3>
+              <ol id="insp-growth-list" class="growth-list"></ol>
+              <p id="insp-growth-note" class="small-note"></p>
+            </section>
             <p id="insp-remove-wrap" class="ref-extra" hidden><button type="button" id="insp-remove" class="secondary"></button></p>
             <p id="insp-approved-note" class="note small-note" hidden>This tree is in the approved plan. Cancel the approved plan to change it.</p>
           </section>
@@ -965,6 +987,14 @@
         <dl id="plan-metrics" class="plan-metrics" aria-label="Work Plan summary"></dl>
         <div id="plan-sheet-body" class="plan-sheet-body">
           <div id="salvage-work-orders" hidden></div>
+          <!-- "Prune All Eligible Crop Trees": the engine's batch quote (count, contractor cost, landowner hours) and ONE queue. -->
+          <section id="batch-prune" class="batch-prune" aria-labelledby="batch-prune-heading" hidden>
+            <h3 id="batch-prune-heading">Prune All Eligible Crop Trees</h3>
+            <p id="batch-prune-metrics" class="batch-prune-metrics" aria-live="polite"></p>
+            <p id="batch-prune-excluded" class="small-note"></p>
+            <p class="batch-prune-actions"><button type="button" id="batch-prune-queue" class="small prune-add"><svg class="btn-icon" data-btn-icon="ccf-action-prune" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-prune" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Prune All Eligible Crop Trees</span></button></p>
+            <p id="batch-prune-why" class="small-note"></p>
+          </section>
           <div id="pending-box">
             <div class="plan-state pending-state">
               <p id="pending-total" class="plan-total"></p>
@@ -1276,6 +1306,17 @@
   <p class="actions">
     <button type="button" id="economy-toggle-cancel" class="secondary">Cancel</button>
     <button type="button" id="economy-toggle-confirm" class="primary">Start fresh Year-0 session</button>
+  </p>
+</dialog>
+
+<!-- A retained Habitat Tree is never felled by accident: Fell this tree asks first, then removes the designation and adds the Fell. -->
+<dialog id="habitat-fell-dialog" aria-labelledby="habitat-fell-title" aria-describedby="habitat-fell-text">
+  <h2 id="habitat-fell-title">Fell a Habitat Tree?</h2>
+  <p id="habitat-fell-text"></p>
+  <p class="warning">Old and defective trees take decades to replace. Felling it removes cavities, deadwood and shelter that woodland wildlife uses now.</p>
+  <p class="actions">
+    <button type="button" id="habitat-fell-cancel" class="secondary">Keep it as a Habitat Tree</button>
+    <button type="button" id="habitat-fell-confirm" class="primary">Remove designation and add to Fell Plan</button>
   </p>
 </dialog>
 

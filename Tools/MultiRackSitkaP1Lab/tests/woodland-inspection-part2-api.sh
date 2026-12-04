@@ -7,7 +7,9 @@
 #     fields (crown radius, age), no Simulated value, no inferred boundary, all four species categories, TreMs records,
 #     full attribution and disclosures;
 #   - R: while inspecting, Advance, Skip, Work Plan approve/execute/cancel, Save, Money switch and Work Plan edits are
-#     refused with HTTP 409 WoodlandInspectionReadOnly and nothing changes; read-only routes still answer;
+#     refused with HTTP 409 WoodlandInspectionReadOnly and nothing changes; read-only routes still answer, including the
+#     inspector's candidates, tree growth history and batch-prune quote, while Habitat mark/unmark and the batch-prune
+#     queue stay refused;
 #   - X: Return to normal woodland clears the inspection and Advance works again; New woodland and Load save both clear
 #     any inspection; exit is idempotent; malformed and unknown plot requests are refused;
 #   - K: commands admitted before a survey opens (request body held back on a raw socket until after the survey opened)
@@ -299,6 +301,12 @@ refuse crop crop/mark "{\"fence\":$f,\"areaId\":\"A\",\"treeId\":\"A-001\"}"
 refuse prune prune/add "{\"fence\":$f,\"areaId\":\"A\",\"treeId\":\"A-001\"}"
 refuse plant plant/add "{\"fence\":$f,\"areaId\":\"A\",\"speciesId\":\"sitka-spruce\",\"xM\":1,\"zM\":1}"
 refuse malformed-advance year/advance 'not json'
+# MULTI-2D UI & map controls: the Habitat marks and the batch-prune queue are mutations and stay refused (review A2-01).
+first_tree="$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["view"]; a=v["areas"][0]; t=next(t for t in a["trees"] if t.get("isLiving")); print(json.dumps({"areaId": a["areaId"], "treeId": t["treeId"]}))' "$scratch/view0.json")"
+tree_body="$(python3 -c 'import json,sys; t=json.loads(sys.argv[2]); t["fence"]=json.loads(sys.argv[1]); print(json.dumps(t))' "$f" "$first_tree")"
+refuse habitat-mark habitat/mark "$tree_body"
+refuse habitat-unmark habitat/unmark "$tree_body"
+refuse batch-queue prune/batch/queue "{\"fence\":$f}"
 code="$(get view1 view)"
 check "R01 the playable woodland is untouched: same year, session and revisions" bash -c \
   'test "$1" == 200 && python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"view\"]; b=json.load(open(sys.argv[2]))[\"view\"]; sys.exit(0 if (a[\"sessionId\"],a[\"source\"],a[\"planStateRevision\"])==(b[\"sessionId\"],b[\"source\"],b[\"planStateRevision\"]) else 1)" "$2" "$3"' \
@@ -308,6 +316,30 @@ check "R02 a read-only POST (review preview) still answers while inspecting (not
   'test "$1" == 200 && ! grep -q WoodlandInspectionReadOnly "$2"' _ "$code" "$scratch/preview.json"
 code="$(get saves0 saves)"
 check "R03 GET saves still answers while inspecting (reads are never blocked)" test "$code" == 200
+# The inspector's read-only reads (review A2-01): admitted by the survey policy, answered from the committed root.
+not_inspection_refusal() { python3 - "$scratch/$1.json" << 'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding='utf-8'))
+sys.exit(0 if 'WoodlandInspectionReadOnly' not in json.dumps(d) else 1)
+PY
+}
+code="$(post r-candidates candidates "{\"fence\":$f}")"
+check "R10 candidates (read-only) answers while inspecting: 200" test "$code" == 200
+check "R10b candidates reply carries the engine's Crop and Habitat lists, not the inspection refusal" py r-candidates \
+  "isinstance(d['crop'], list) and isinstance(d['habitat'], list) and 'refusal' not in d"
+code="$(post r-history tree/history "$tree_body")"
+check "R11 tree/history (read-only) answers while inspecting: 200" test "$code" == 200
+check "R11b history reply carries the tree's recorded checkpoints, not the inspection refusal" py r-history \
+  "d['treeId'] == json.loads('''$first_tree''')['treeId'] and isinstance(d['checkpoints'], list) and len(d['checkpoints']) >= 1"
+code="$(post r-quote prune/batch/quote "{\"fence\":$f}")"
+say "R12 batch quote during the survey: HTTP $code $(head -c 160 "$scratch/r-quote.json")"
+check "R12 prune/batch/quote (read-only) is admitted while inspecting: the engine's quote (200) or the engine's own refusal (409 Stage4ModelRequired), never the inspection refusal" \
+  bash -c '{ test "$1" == 200 || { test "$1" == 409 && grep -q "\"code\":\"Stage4ModelRequired\"" "$2"; }; }' _ "$code" "$scratch/r-quote.json"
+check "R12b the quote reply is not the inspection refusal" not_inspection_refusal r-quote
+code="$(get view2 view)"
+check "R13 the admitted reads changed nothing: same session, source and plan revision as before the survey" bash -c \
+  'test "$1" == 200 && python3 -c "import json,sys; a=json.load(open(sys.argv[1]))[\"view\"]; b=json.load(open(sys.argv[2]))[\"view\"]; sys.exit(0 if (a[\"sessionId\"],a[\"source\"],a[\"planStateRevision\"])==(b[\"sessionId\"],b[\"source\"],b[\"planStateRevision\"]) else 1)" "$2" "$3"' \
+  _ "$code" "$scratch/view0.json" "$scratch/view2.json"
 
 # ---- L (Mersch) and request validation -------------------------------------------------------------------------------
 code="$(post mer woodland/inspection/load '{"plotId":"IPlus_Mersch"}')"

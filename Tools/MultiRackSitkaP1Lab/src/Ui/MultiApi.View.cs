@@ -166,6 +166,9 @@ internal sealed partial class PlayerApi
         MultiWoodlandRecipeDto? recipe = null,
         Func<BoundedMultiFrame, byte[]>? envelopeSerializer = null)
     {
+        // N-1: a retained Habitat Tree is never projected as prunable, in any tier (MultiApi.Habitat.cs).
+        fullStage4 = WithHabitatPruneTruth(fullStage4, fullView);
+        fullEcology = WithHabitatPruneTruth(fullEcology, fullView);
         int maxViewBytes = budgetOverride?.MaxViewBytes ?? MaxViewPayloadBytes;
         int maxEcoBytes = budgetOverride?.MaxEcologyBytes ?? MaxEcologyPayloadBytes;
         int hardMaxViewBytes = budgetOverride?.HardMaxViewBytes ?? MultiViewBudget.DefensiveHardCeilingBytes;
@@ -337,8 +340,10 @@ internal sealed partial class PlayerApi
     // MULTI-2D-ENGINE-FOUNDATION-V1: the summary also carries the Habitat count and the pre-thinning deltas, and the
     // marteloscope assessment (quality, defect, vigor, candidates) is computed once over the WHOLE root so a lane-filtered
     // slice shows each tree's stand-relative classification. Pure and display-only.
+    // ThinningCount (how many pre-thinning baselines the session recorded) lets the header name the thinning the deltas are
+    // measured from ("since Thinning 2"); it is a count of engine records, not a computed figure.
     private sealed record WoodlandViewExtras(WoodlandStandSummary Summary, IReadOnlyDictionary<string, string>? DisplayLabels,
-        MarteloscopeStandAssessment? Marteloscope = null)
+        MarteloscopeStandAssessment? Marteloscope = null, int ThinningCount = 0)
     {
         internal string? DisplayLabelFor(string areaId) =>
             DisplayLabels is not null && DisplayLabels.TryGetValue(areaId, out var label) ? label : null;
@@ -359,7 +364,8 @@ internal sealed partial class PlayerApi
                 labels[root.Areas[i].AreaId] = "Rack " + (i + 1).ToString(CultureInfo.InvariantCulture);
         }
         return new WoodlandViewExtras(MultiAreaContinuation.StandSummaryOf(root), labels,
-            MarteloscopeRules.Assess(MultiAreaContinuation.MarteloscopeInputsOf(root)));
+            MarteloscopeRules.Assess(MultiAreaContinuation.MarteloscopeInputsOf(root)),
+            root.StandRecords?.ThinningBaselines.Count ?? 0);
     }
 
     // Habitat flag of one tree of one area view (the area's own session-only Habitat set).
@@ -396,7 +402,8 @@ internal sealed partial class PlayerApi
                 area.MoistureCells, extras.DisplayLabelFor(area.AreaId), area.HabitatTreeIds);
         }
         return new MultiFullSessionViewDto(view.SessionId, view.PlanStateRevision, view.Source, view.Experiment,
-            Array.AsReadOnly(areas), view.Pending, view.Approved, view.Events, view.AnnualHistory, extras.Summary);
+            Array.AsReadOnly(areas), view.Pending, view.Approved, view.Events, view.AnnualHistory, extras.Summary,
+            extras.ThinningCount);
     }
 
     // Honest projection of MultiAreaSessionView: keeps every area, living tree, stump and dead tree with exact field names;
@@ -441,7 +448,8 @@ internal sealed partial class PlayerApi
                 extras.DisplayLabelFor(area.AreaId), area.HabitatTreeIds);
         }
         return new MultiProjectedSessionViewDto(view.SessionId, view.PlanStateRevision, view.Source, view.Experiment,
-            Array.AsReadOnly(areas), view.Pending, view.Approved, view.Events, view.AnnualHistory, extras.Summary);
+            Array.AsReadOnly(areas), view.Pending, view.Approved, view.Events, view.AnnualHistory, extras.Summary,
+            extras.ThinningCount);
     }
 
     // Honest projection of scenes: keeps every living tree, stump and dead tree with exact map position, radius, paint order,
@@ -1248,7 +1256,8 @@ internal sealed partial class PlayerApi
         MultiAreaExperimentInfo Experiment, IReadOnlyList<MultiProjectedAreaViewDto> Areas,
         IReadOnlyList<MultiAreaWorkOrder> Pending, MultiAreaApprovedPlan? Approved,
         IReadOnlyList<MultiAreaWorkEvent> Events, IReadOnlyList<MultiAreaYearRecord> AnnualHistory,
-        WoodlandStandSummary WoodlandSummary);
+        WoodlandStandSummary WoodlandSummary,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ThinningCount = 0);
 
     // Field-for-field mirrors of Core's MultiAreaAreaView / MultiAreaSessionView, plus the trailing display fields.
     // MoistureCells mirrors Core's custom-builder 2.5 m cells (null and omitted on every other woodland).
@@ -1264,7 +1273,8 @@ internal sealed partial class PlayerApi
         MultiAreaExperimentInfo Experiment, IReadOnlyList<MultiFullAreaViewDto> Areas,
         IReadOnlyList<MultiAreaWorkOrder> Pending, MultiAreaApprovedPlan? Approved,
         IReadOnlyList<MultiAreaWorkEvent> Events, IReadOnlyList<MultiAreaYearRecord> AnnualHistory,
-        WoodlandStandSummary WoodlandSummary);
+        WoodlandStandSummary WoodlandSummary,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int ThinningCount = 0);
 
     private sealed record MultiProjectedMapItemDto(
         string TreeId,
