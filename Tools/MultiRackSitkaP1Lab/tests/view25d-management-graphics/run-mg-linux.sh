@@ -6,6 +6,8 @@
 #   2. the MG driver (drive-mg.mjs) at 1920x1080 and 1280x720 (screenshots into the evidence dir);
 #   3. the selection-polish driver (drive-selection.mjs, CCF-2D-25D-SELECTION-20261202) at each viewport: hover cursor,
 #      right / middle quick marks, focal vs competitor shading and its two 1920x1080 captures;
+#   3b. the UI & map controls driver (drive-ui-controls.mjs) at each viewport: Habitat Tree designation, candidate halos and
+#      the Prev / Next stepper, the batch-prune quote and queue, the T overhead snap and the thinning delta header;
 #   4. optional MG-13 performance comparison (perf-mg.mjs) of a baseline build vs this build, same fixture and camera;
 #   5. optional real X11 mouse input (CCF-2D-25D-QUICKMARK-20261202): run-real-input-linux.sh per browser in REAL_INPUT
 #      (headed browser on a private X display, clicks sent with xdotool), results under <evidence>/real-input.
@@ -13,6 +15,7 @@
 # Env:   CHROME, NODE, DOTNET, VIEWPORTS ("1920x1080 1280x720"), SKIP_DRIVE=1, CANOPY_OUT (dir for the four canopy-*.png
 #        captures, default <evidence>/canopy; must be outside the repository), SKIP_MG_DRIVE=1, SKIP_SELECTION=1,
 #        SELECTION_OUT (dir for the two selection-pre-crop-*.png captures, default <evidence>/selection; outside the repo),
+#        SKIP_UI_CONTROLS=1,
 #        BASELINE_DLL=<sitkap1-ui.dll built from the baseline commit> (enables perf), PERF_LABEL_BASELINE / PERF_LABEL_CANDIDATE,
 #        REAL_INPUT="chromium firefox" (enables step 5; needs xdotool and Xvfb, or Xephyr plus a host DISPLAY)
 set -uo pipefail
@@ -116,6 +119,10 @@ if [[ "${SKIP_DRIVE:-0}" != 1 ]]; then
     if [[ "${SKIP_SELECTION:-0}" != 1 ]]; then
       drive "SELECTION DRIVE $vp" "$node_bin" "$p1_root/tests/view25d-management-graphics/drive-selection.mjs" --url "$flat_url" \
         --out "$evidence" --viewport "$vp" --shot-out "$selection_out" --chrome "$chrome"
+    fi
+    if [[ "${SKIP_UI_CONTROLS:-0}" != 1 ]]; then
+      drive "UI CONTROLS DRIVE $vp" "$node_bin" "$p1_root/tests/view25d-management-graphics/drive-ui-controls.mjs" --url "$flat_url" \
+        --out "$selection_out" --viewport "$vp" --chrome "$chrome"
     fi
   done
   stop_server flat "$flat_pid"

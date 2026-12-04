@@ -1,7 +1,7 @@
 // S0c provenance: panels/inspector.js [L4] — section(s) 12 from multi.js
-import { fetchBirchAlderTree, fetchScotsPineTree } from '../api.js';
+import { fetchBirchAlderTree, fetchScotsPineTree, readOnlyPost, currentFence } from '../api.js';
 import { el, fill, fixed, label, pair, setIconLabel } from '../dom.js';
-import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, deadwoodIsActive, deadwoodLifecycle, hooks, itemOf, isNativeBroadleafSpecies, pruneStatusOf, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
+import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, deadwoodIsActive, deadwoodLifecycle, hooks, itemOf, isHabitatTree, isNativeBroadleafSpecies, pruneStatusOf, rootKey, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
   // ---- Tree inspector, Prune box (species-aware) and Competition ------------------------------------------------------
 
   export function renderOverlap() {
@@ -117,16 +117,18 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     byId('insp-role').textContent = (isReference ? 'Reference tree' : 'Selected tree') + ' · ' + spName;
     byId('insp-area').textContent = areaName(areaId);
     byId('insp-id').textContent = treeTitle(tree.treeId);
+    const habitat = tree.isLiving && isHabitatTree(areaId, tree.treeId);
     const chip = byId('insp-chip');
-    chip.textContent = item.isCrop ? 'C · ' + label('CropRetained') : baseStatusText(item);
-    chip.setAttribute('class', 'chip s-' + item.status + (item.isCrop ? ' crop' : ''));
+    chip.textContent = item.isCrop ? 'C · ' + label('CropRetained') : habitat ? 'H · Habitat Tree' : baseStatusText(item);
+    chip.setAttribute('class', 'chip s-' + item.status + (item.isCrop ? ' crop' : '') + (habitat ? ' habitat' : ''));
     chip.setAttribute('title', chip.textContent);
-    chip.hidden = !item.isCrop && item.status === 'Living';
+    chip.hidden = !item.isCrop && !habitat && item.status === 'Living';
     byId('insp-summary').textContent = spName + ' · ' + baseStatusText(item);
     byId('insp-key').replaceChildren(
       keyFact('DBH', fixed(tree.dbhCm, 1), 'cm'),
       keyFact('Height', fixed(tree.heightM, 1), 'm'),
       keyFact('Crown r', fixed(tree.crownRadiusM, 2), 'm'));
+    renderFormLine(tree);
     byId('inspect-close').setAttribute('aria-label', 'Close inspection of ' + treeLabel(tree.treeId) + ' (Escape)');
     byId('insp-pinned').textContent = isReference ? 'Reference stays pinned while choosing' : '';
     const facts = [
@@ -199,6 +201,7 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     byId('crop-note').textContent = item.isCrop ? label('MultiCropFellRefused') + '.' :
       item.status === 'PendingFell' || item.status === 'ApprovedFell' ? 'Remove the pending Fell or cancel its approved plan before designating Crop.' :
         tree.isLiving ? label('MultiCropSeparate') + '.' : 'Dead trees cannot retain a Crop designation.';
+    renderHabitatControl(tree, item, habitat, ps);
     // "Fell this tree": any living tree that is not a retained Crop Tree (the engine refuses to fell a Crop Tree) can be
     // proposed on its own. onAddReference queues exactly one pending Fell order through the normal Work Plan gate.
     const addSelf = item.status === 'Living' && !item.isCrop;
@@ -212,6 +215,97 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     byId('insp-threshold').textContent = label('MultiThresholdInformational');
     byId('insp-threshold').hidden = !tree.isLiving;
     renderPruneBox(areaId, tree, item, ps);
+    renderGrowthHistory(areaId, tree);
+  }
+
+  // ---- Marteloscope reading, Habitat Tree control and growth history (UI & map controls) ----------------------------------
+  // Stem form, crown position and defect come from the engine's marteloscope assessment on the view's tree record; the page
+  // only maps each enum to its display words.
+  const FORM_WORDS = Object.freeze({
+    ClassA: ['Class A', 'Straight single bole, clean lower trunk: prime sawlog potential'],
+    ClassB: ['Class B', 'Minor sweep or moderate branching: standard sawlog / palletwood'],
+    ClassC: ['Class C', 'Major defect (fork, coarse limbs, rot or cavity): low timber value, often good habitat'],
+  });
+  const VIGOR_WORDS = Object.freeze({ Dominant: 'Dominant', CoDominant: 'Co-dominant', Subdominant: 'Subdominant', Suppressed: 'Suppressed' });
+
+  function renderFormLine(tree) {
+    const line = byId('insp-form');
+    const form = FORM_WORDS[tree.timberQualityClass];
+    const vigor = VIGOR_WORDS[tree.crownVigor];
+    line.hidden = !tree.isLiving || (!form && !vigor && !tree.defectNote);
+    if (line.hidden) { line.replaceChildren(); return; }
+    const parts = [];
+    if (form) parts.push(el('span', { 'data-insp-form': tree.timberQualityClass, title: form[1] }, 'Stem form ', el('strong', null, form[0])));
+    if (vigor) parts.push(el('span', { 'data-insp-vigor': tree.crownVigor }, 'Crown ', el('strong', null, vigor)));
+    if (tree.defectNote) parts.push(el('span', { 'data-insp-defect': 'true' }, tree.defectNote));
+    line.replaceChildren(...parts.flatMap((part, i) => (i === 0 ? [part] : [' · ', part])));
+  }
+
+  // "Designate as Habitat Tree" / "Remove Habitat Designation". The engine keeps Habitat and Crop mutually exclusive and
+  // refuses a tree that already has a Fell or Prune order; the note says so before the click, the engine decides.
+  function renderHabitatControl(tree, item, habitat, ps) {
+    const button = byId('habitat-button');
+    const note = byId('habitat-note');
+    button.hidden = !tree.isLiving;
+    note.hidden = !tree.isLiving;
+    if (!tree.isLiving) return;
+    button.textContent = habitat ? 'Remove Habitat Designation' : 'Designate as Habitat Tree';
+    button.setAttribute('aria-pressed', String(habitat));
+    button.setAttribute('aria-label', habitat ? 'Remove the Habitat Tree designation of ' + treeLabel(tree.treeId)
+      : 'Designate ' + treeLabel(tree.treeId) + ' as a retained Habitat Tree');
+    const planned = item.status === 'PendingFell' || item.status === 'ApprovedFell' || Boolean(ps && ps.planState);
+    note.textContent = habitat
+      ? 'Retained for wildlife: never felled or pruned for timber while designated.'
+      : planned ? 'This tree has a Fell or Prune order; remove it from the Work Plan before designating it as a Habitat Tree.'
+        : item.isCrop ? 'Designating it as a Habitat Tree removes its Crop Tree designation.'
+          : 'A Habitat Tree is kept for deadwood, cavities and wildlife, and is left out of thinning and pruning.';
+  }
+
+  // The selected tree's recorded DBH checkpoints (start, each thinning, now) read from the engine for this exact root.
+  async function requestTreeHistory(areaId, treeId, key) {
+    const req = ++state.treeHistoryRequest;
+    state.treeHistory = { pending: key };
+    const outcome = await readOnlyPost('api/multi/tree/history', { fence: currentFence(), areaId, treeId });
+    if (req !== state.treeHistoryRequest) return;
+    state.treeHistory = outcome.kind === 'ok' ? { key, history: outcome.payload }
+      : { key, refusal: outcome.refusal || { code: 'Transport', message: outcome.detail || 'no reply' } };
+    if (hooks.renderAll) hooks.renderAll();
+  }
+
+  function treeHistoryDetail(areaId, treeId) {
+    const key = rootKey() + '|' + areaId + '|' + treeId;
+    const cached = state.treeHistory;
+    if (cached && cached.key === key) return cached;
+    if (!cached || cached.pending !== key) requestTreeHistory(areaId, treeId, key);
+    return { pending: key };
+  }
+
+  const CHECKPOINT_WORDS = Object.freeze({ SimulationStart: 'Start', PreThinning: 'At thinning', Current: 'Now' });
+
+  function renderGrowthHistory(areaId, tree) {
+    const box = byId('insp-growth');
+    const list = byId('insp-growth-list');
+    const note = byId('insp-growth-note');
+    const detail = treeHistoryDetail(areaId, tree.treeId);
+    box.hidden = false;
+    if (detail.pending || detail.refusal) {
+      list.replaceChildren();
+      note.textContent = detail.pending ? 'Reading the engine growth record…' : 'Growth record unavailable (' + detail.refusal.code + ').';
+      box.removeAttribute('data-growth-rows');
+      return;
+    }
+    const rows = detail.history.checkpoints || [];
+    // Bar lengths are display scaling only (each recorded DBH against the largest recorded DBH in this list).
+    const largest = rows.reduce((m, c) => Math.max(m, c.dbhCm), 0) || 1;
+    list.replaceChildren(...rows.map((c) => el('li', { class: 'growth-row', 'data-growth-kind': c.kind },
+      el('span', { class: 'growth-label' }, CHECKPOINT_WORDS[c.kind] + ' · year ' + c.ecologicalYear),
+      el('span', { class: 'growth-bar', 'aria-hidden': 'true' },
+        el('span', { class: 'growth-fill', style: 'width:' + fixed(100 * c.dbhCm / largest, 1) + '%' })),
+      el('span', { class: 'growth-value' }, fixed(c.dbhCm, 1) + ' cm' + (c.isLiving ? '' : ' (dead)')))));
+    box.setAttribute('data-growth-rows', String(rows.length));
+    note.textContent = rows.some((c) => c.kind === 'PreThinning')
+      ? 'Recorded by the engine at simulation start, at each thinning (measured as the thinning began; a retained tree keeps that size through it) and now.'
+      : 'Recorded by the engine at simulation start and now. Each executed thinning adds a checkpoint here.';
   }
 
   function renderPruneBox(areaId, tree, item, ps) {

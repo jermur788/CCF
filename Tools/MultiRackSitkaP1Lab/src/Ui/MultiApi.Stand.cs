@@ -237,8 +237,9 @@ internal sealed partial class PlayerApi
 
         var requestedSet = requestedLanes.ToHashSet(StringComparer.Ordinal);
         var filteredView = FilterViewToLanes(snap.View, requestedSet);
-        var filteredStage4 = FilterStage4ToLanes(snap.Readout, requestedSet);
-        var filteredEcology = FilterEcologyToLanes(snap.Ecology, snap.View, filteredView, requestedSet);
+        // N-1: a retained Habitat Tree is never projected as prunable (MultiApi.Habitat.cs); corrected on the whole root first.
+        var filteredStage4 = FilterStage4ToLanes(WithHabitatPruneTruth(snap.Readout, snap.View)!, requestedSet);
+        var filteredEcology = FilterEcologyToLanes(WithHabitatPruneTruth(snap.Ecology, snap.View), snap.View, filteredView, requestedSet);
 
         var (bytes, exceeded) = SerializeBoundedLaneStand(
             FenceOf(snap.View), requestedLanes, filteredView, filteredStage4, filteredEcology,

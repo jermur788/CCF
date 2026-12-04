@@ -612,6 +612,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     byId('selection').replaceChildren(...lit);
     const ringItem = chosen && !frame.locked ? chosen : null;
     byId('spacing-ring').replaceChildren(...spacingRingNodes(frame, area.areaId, ringItem, items, mpp));
+    byId('candidate-halos').replaceChildren(...buildCandidateHaloNodes(frame, area, mpp));
 
     byId('map-desc').textContent = 'Map of ' + area.name + ' (the rack runs left to right; north is to the right), ' + area.areaM2Exact + ' square metres. ' +
       'Ecological year ' + frame.ecologicalYear + '. Living trees ' + area.livingCount + '.';
@@ -796,6 +797,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     renderTranslatedLayer('planted-layer', entries, (area) => buildPlantedNodes(area, mpp));
     renderTranslatedLayer('draft-preview', entries, (area) => buildDraftPreviewNodes(frame, area.areaId, mpp));
     renderTranslatedLayer('ground-mark', entries, (area) => buildGroundMarkNodes(frame, area.areaId));
+    renderTranslatedLayer('candidate-halos', entries, (area) => buildCandidateHaloNodes(frame, area, mpp));
 
     renderRankLayer(callouts.ranks, box);
 
@@ -1700,6 +1702,25 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     return nodes;
   }
 
+  // Candidate filters and retained Habitat Trees: an amber halo for each engine Crop candidate, a forest-green halo for each
+  // engine Habitat candidate (only while the page's filter is on), and a solid green ring on every retained Habitat Tree.
+  // Unclipped and non-interactive (pointer-events: none), so they never take a map click.
+  function buildCandidateHaloNodes(frame, area, mpp) {
+    const halos = frame.candidateHalos || { crop: [], habitat: [] };
+    const crop = new Set(halos.crop.filter((c) => c.areaId === area.areaId).map((c) => c.treeId));
+    const habitat = new Set(halos.habitat.filter((c) => c.areaId === area.areaId).map((c) => c.treeId));
+    const nodes = [];
+    for (const item of area.items || []) {
+      if (item.isHabitat) nodes.push(svg('circle', { class: 'habitat-ring', 'data-habitat-ring': item.treeId, cx: n3(item.u), cy: n3(item.v),
+        r: n3(item.radiusM + 2 * mpp) }));
+      if (crop.has(item.treeId)) nodes.push(svg('circle', { class: 'cand-halo cand-halo-crop', 'data-cand-halo': 'crop', 'data-tree': item.treeId,
+        cx: n3(item.u), cy: n3(item.v), r: n3(item.radiusM + 5 * mpp) }));
+      if (habitat.has(item.treeId)) nodes.push(svg('circle', { class: 'cand-halo cand-halo-habitat', 'data-cand-halo': 'habitat', 'data-tree': item.treeId,
+        cx: n3(item.u), cy: n3(item.v), r: n3(item.radiusM + 8 * mpp) }));
+    }
+    return nodes;
+  }
+
   // ---- grid and legend ------------------------------------------------------------------------------------------------
 
   function drawGrid(area, mpp, scale) {
@@ -2034,6 +2055,21 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
         : null;
       activeCamera = { zoom: nextZoom, centre: nextCentre, zoomSteps: steps };
       if (area) renderMap(true);
+      return getCameraState();
+    }
+
+    // Centre the 2D map on one recorded tree position (map u/v of the focused rack), zooming in one step from the fit view so
+    // the centre takes effect. Camera only.
+    if (cmd.kind === MAP_CAMERA_COMMANDS.FOCUS) {
+      if (!frame || !area || !Number.isFinite(cmd.u) || !Number.isFinite(cmd.v)) return getCameraState();
+      const nextZoom = activeCamera.zoom === steps[0] ? steps[Math.min(1, steps.length - 1)] : activeCamera.zoom;
+      const nextCentre = nextZoom === steps[0] ? null : usableCentre(viewBox(frame, area, nextZoom, { u: Number(cmd.u), v: Number(cmd.v) }));
+      if (rendererDeps && typeof rendererDeps.onIntent === 'function') {
+        emitIntent(createMapIntent(MAP_INTENT_KINDS.CAMERA_CHANGE, { zoom: nextZoom, centre: nextCentre }));
+        return getCameraState();
+      }
+      activeCamera = { zoom: nextZoom, centre: nextCentre, zoomSteps: steps };
+      renderMap(true);
       return getCameraState();
     }
 

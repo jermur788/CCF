@@ -11,6 +11,10 @@ import { buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorl
 const DEFAULT_POLAR_RAD = (40 * Math.PI) / 180; // ~40 deg off vertical (within 35-45 deg requirement)
 const DEFAULT_AZIMUTH_RAD = (22 * Math.PI) / 180;
 const MIN_POLAR_RAD = 0.08;
+// Overhead snap (T): OrbitControls gimbal-locks at a polar angle of exactly 0, so "straight down" is this tiny angle off
+// vertical (0.006 deg). The azimuth is kept, so the screen orientation (camera up projected on the ground) does not flip.
+const OVERHEAD_POLAR_RAD = 1e-4;
+const SNAP_DURATION_MS = 420;
 const MAX_POLAR_RAD = Math.PI * 0.44; // ~79 deg off vertical; never clips underground
 const MIN_ZOOM = 0.45;
 const MAX_ZOOM = 8.0;
@@ -147,6 +151,10 @@ export function createView25dRenderer() {
   let onContextLost = null;
   let onControlsChange = null;
   let honourFramedTargetY = false; // screenshot hook only: see frameWorldPoint
+  // Overhead snap state: overhead is the requested end state; snapRaf animates the polar angle towards it.
+  let overhead = false;
+  let snapRaf = 0;
+  let snapInfo = { snaps: 0, lastFromDeg: null, lastToDeg: null, animating: false };
   let skipChangeDraw = false; // screenshot hook only: see frameWorldPoint
 
   const raycaster = new Raycaster();
@@ -308,13 +316,13 @@ export function createView25dRenderer() {
     baseHalfHeight = Math.max(halfHForZ, span * 0.42) + 7.5;
 
     const dist = Math.max(span * 2.4, 140);
-    let polar = DEFAULT_POLAR_RAD;
+    let polar = overhead ? OVERHEAD_POLAR_RAD : DEFAULT_POLAR_RAD;
     let azimuth = DEFAULT_AZIMUTH_RAD;
     if (!resetAngles) {
       tmpOffset.copy(camera.position).sub(controls.target);
       if (tmpOffset.lengthSq() > 1e-4) {
         tmpSpherical.setFromVector3(tmpOffset);
-        polar = Math.min(MAX_POLAR_RAD, Math.max(MIN_POLAR_RAD, tmpSpherical.phi));
+        polar = Math.min(MAX_POLAR_RAD, Math.max(controls.minPolarAngle, tmpSpherical.phi));
         azimuth = tmpSpherical.theta;
       }
     }
@@ -340,7 +348,11 @@ export function createView25dRenderer() {
     // Management graphics inputs that are not covered by sceneRevision (tutorial spacing aid, engine competitor list).
     const comp = frame.competition;
     const compKey = comp ? comp.targetTreeId + '>' + (comp.topFive || []).map((e) => e.treeId).join(',') : '';
+    // Candidate filter halos are not covered by sceneRevision either (they follow the page's toggles).
+    const halos = frame.candidateHalos || { crop: [], habitat: [] };
+    const haloKey = halos.crop.map((c) => c.areaId + ':' + c.treeId).join(',') + '/' + halos.habitat.map((c) => c.areaId + ':' + c.treeId).join(',');
     return [
+      haloKey,
       frame.tutorialRingWhileSelecting ? 'tut-ring' : '',
       compKey,
       frame.sceneRevision,
@@ -629,7 +641,63 @@ export function createView25dRenderer() {
       canPanSouth: true,
       canPanWest: true,
       canPanEast: true,
+      overhead,
     });
+  }
+
+  // ---- Overhead snap and focus (camera only: selection, hover target, Work Plan marks and the scene are untouched) -------
+  function polarNow() {
+    tmpOffset.copy(camera.position).sub(controls.target);
+    tmpSpherical.setFromVector3(tmpOffset);
+    return tmpSpherical;
+  }
+
+  function setPolar(phi) {
+    const s = polarNow();
+    s.phi = phi;
+    tmpOffset.setFromSpherical(s);
+    camera.position.copy(controls.target).add(tmpOffset);
+    controls.update(); // fires 'change' -> clamp + draw
+  }
+
+  // Smoothly tilt between the angled default and straight overhead, keeping the target, azimuth, distance and zoom.
+  function snapOverhead(on) {
+    if (!camera || !controls) return;
+    overhead = Boolean(on);
+    if (snapRaf) cancelAnimationFrame(snapRaf);
+    const from = polarNow().phi;
+    const to = overhead ? OVERHEAD_POLAR_RAD : DEFAULT_POLAR_RAD;
+    // Widen the orbit limit first so the controls never clamp the animation; narrow it again once back at 40 degrees.
+    controls.minPolarAngle = OVERHEAD_POLAR_RAD;
+    snapInfo = { snaps: snapInfo.snaps + 1, lastFromDeg: Number(((from * 180) / Math.PI).toFixed(2)),
+      lastToDeg: Number(((to * 180) / Math.PI).toFixed(2)), animating: true };
+    const started = performance.now();
+    const generation = mountGeneration;
+    const step = (now) => {
+      snapRaf = 0;
+      if (!mounted || generation !== mountGeneration || !camera || !controls) return;
+      const t = Math.min(1, (now - started) / SNAP_DURATION_MS);
+      const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      setPolar(from + (to - from) * eased);
+      if (t < 1) { snapRaf = requestAnimationFrame(step); return; }
+      if (!overhead) controls.minPolarAngle = MIN_POLAR_RAD;
+      snapInfo = { ...snapInfo, animating: false };
+      // The pointer did not move; show the hover pill again for whatever crown is now under it.
+      if (lastPointer) { hoverPending = { ...lastPointer }; if (!hoverRaf) hoverRaf = requestAnimationFrame(runHover); }
+    };
+    snapRaf = requestAnimationFrame(step);
+  }
+
+  // Centre the view on one recorded tree position (engine world metres), keeping the angle and zoom.
+  function focusPoint(cmd) {
+    if (!camera || !controls || !Number.isFinite(cmd.xM) || !Number.isFinite(cmd.zM)) return;
+    const y = Number.isFinite(cmd.elevationM) ? cmd.elevationM : controls.target.y;
+    const dx = cmd.xM - controls.target.x;
+    const dy = y - controls.target.y;
+    const dz = sceneZFromWorldZ(cmd.zM) - controls.target.z;
+    controls.target.set(controls.target.x + dx, controls.target.y + dy, controls.target.z + dz);
+    camera.position.set(camera.position.x + dx, camera.position.y + dy, camera.position.z + dz);
+    controls.update();
   }
 
   function setCamera(command) {
@@ -663,6 +731,17 @@ export function createView25dRenderer() {
       camera.position.z += dz;
       clampControlsTarget();
       controls.update();
+      drawNow();
+      return getCameraState();
+    }
+
+    if (cmd.kind === MAP_CAMERA_COMMANDS.OVERHEAD) {
+      snapOverhead(Boolean(cmd.on));
+      return getCameraState();
+    }
+
+    if (cmd.kind === MAP_CAMERA_COMMANDS.FOCUS) {
+      focusPoint(cmd);
       drawNow();
       return getCameraState();
     }
@@ -985,6 +1064,9 @@ export function createView25dRenderer() {
     }
     if (hoverRaf) cancelAnimationFrame(hoverRaf);
     hoverRaf = 0;
+    if (snapRaf) cancelAnimationFrame(snapRaf);
+    snapRaf = 0;
+    overhead = false;
     if (cursorRaf) cancelAnimationFrame(cursorRaf);
     cursorRaf = 0;
     cursorOnTree = false;
@@ -1071,6 +1153,10 @@ export function createView25dRenderer() {
         type: camera.type,
         zoom: Number(camera.zoom.toFixed(3)),
         polarAngleDeg,
+        // Camera elevation above the horizon: 50 at the angled default, ~90 when snapped overhead.
+        elevationDeg: polarAngleDeg === null ? null : Number((90 - polarAngleDeg).toFixed(2)),
+        overhead,
+        snap: { ...snapInfo },
         azimuthAngleDeg,
         position: [Number(camera.position.x.toFixed(2)), Number(camera.position.y.toFixed(2)), Number(camera.position.z.toFixed(2))],
         target: [Number(controls.target.x.toFixed(2)), Number(controls.target.y.toFixed(2)), Number(controls.target.z.toFixed(2))],

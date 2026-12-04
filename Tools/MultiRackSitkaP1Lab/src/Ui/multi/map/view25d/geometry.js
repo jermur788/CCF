@@ -1157,6 +1157,8 @@ export const MG_COLOURS = Object.freeze({
   neutral: 0xdfe6ea, // MG-03 unselected competitor
   draftOrange: 0xf2ad76, // local Fell draft (not yet in the plan)
   previewBlue: 0x91c6fa, // Plant / Spot Clear placement preview
+  candidateAmber: 0xf0a63a, // "Show Crop Candidates" halo (amber/gold, warmer than the retained Crop gold)
+  habitatGreen: 0x3f9b54, // "Show Habitat Candidates" halo and the retained Habitat Tree ring (forest green)
 });
 // MG-01: the same stroke strengths as renderer-svg.js (CROP_RING_SOFT_OPACITY / selected).
 export const CROP_RING_SOFT_OPACITY = 0.46;
@@ -1789,6 +1791,10 @@ export function createSharedPrimitives() {
     shelterExpired: new MeshLambertMaterial({ color: 0xbdb5a6, side: DoubleSide }),
     stake: new MeshLambertMaterial({ color: 0x6b5034 }),
     collar: new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide }),
+    // Candidate filters (engine Crop / Habitat candidates) and the retained Habitat Tree ring. Display only.
+    candidateCropHalo: new MeshBasicMaterial({ color: MG_COLOURS.candidateAmber, vertexColors: true, transparent: true, opacity: 0.7, depthWrite: false, side: DoubleSide }),
+    candidateHabitatHalo: new MeshBasicMaterial({ color: MG_COLOURS.habitatGreen, vertexColors: true, transparent: true, opacity: 0.75, depthWrite: false, side: DoubleSide }),
+    habitatRing: new MeshBasicMaterial({ color: MG_COLOURS.habitatGreen, transparent: true, opacity: 0.95, depthWrite: false, side: DoubleSide }),
   };
   for (const [name, m] of Object.entries(materials)) if (!m.name) m.name = name;
   // Canopy-height variants of the tree-level marks: same look, floated above the crowns in the ordered transparent pass
@@ -1809,6 +1815,9 @@ export function createSharedPrimitives() {
   materials.markerDashedTop = overhead(materials.markerDashed, 'mg-overhead-marker-dashed');
   materials.markerDottedTop = overhead(materials.markerDotted, 'mg-overhead-marker-dotted');
   materials.bracketsTop = overhead(materials.brackets, 'mg-overhead-brackets');
+  materials.candidateCropHaloTop = overhead(materials.candidateCropHalo, 'mg-overhead-candidate-crop-halo');
+  materials.candidateHabitatHaloTop = overhead(materials.candidateHabitatHalo, 'mg-overhead-candidate-habitat-halo');
+  materials.habitatRingTop = overhead(materials.habitatRing, 'mg-overhead-habitat-ring');
 
   // MG-01 / MG-05 / MG-07 billboards and MG-08 undergrowth patterns (browser only; null in Node tests).
   const badgeAtlas = createBadgeAtlas();
@@ -2980,6 +2989,13 @@ export function buildStandScene(frame, primitives) {
   const activeAreaId = frame ? frame.areaId : null;
   const cropRingsSoft = [];
   const cropRingsSelected = [];
+  // Candidate filter halos and retained Habitat Tree rings (keys are rack + tree ID, as everywhere else here).
+  const candidateCropHalos = [];
+  const candidateHabitatHalos = [];
+  const habitatRings = [];
+  const haloKey = (c) => c.areaId + '\u0000' + c.treeId;
+  const cropCandidateKeys = new Set((frame && frame.candidateHalos ? frame.candidateHalos.crop : []).map(haloKey));
+  const habitatCandidateKeys = new Set((frame && frame.candidateHalos ? frame.candidateHalos.habitat : []).map(haloKey));
   const dottedRings = [];
   const brackets = [];
   // Canopy-height (overhead) tree-level rings and brackets: horizontal, above the crown apex, depth-tested (no depth writes), never picked.
@@ -2997,6 +3013,7 @@ export function buildStandScene(frame, primitives) {
     canopy: { clearanceM: OVERHEAD_CLEARANCE_M, spacingRingClearanceM: SPACING_RING_CLEARANCE_M, missingHeight: [] },
     undergrowth: { bramble: 0, bracken: 0, cells: [] }, moisture: { customCells: 0, zones: 0 }, clearCells: [],
     spot: { patches: [], orders: [], draft: null, seedlingConflicts: [] }, shelters: [], recruits: 0, planted: 0,
+    candidates: { crop: [], habitat: [] }, habitat: [],
   };
   // MG-03: links appear only for the selected tree when it is a Crop Tree in the active rack and the engine report targets
   // it, in Select Tree mode. The competitor list is the engine's (frame.competition.topFive); nothing is searched or ranked.
@@ -3296,6 +3313,20 @@ export function buildStandScene(frame, primitives) {
         symbol('crop', 'crop', 50);
         mg.crop.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, groundY, topY, overheadY, ringY: yCropRing, ringRadiusM: markerBaseR,
           haloRadiusM: markerBaseR * 1.2, ringOpacity: isSelected ? CROP_RING_SELECTED_OPACITY : CROP_RING_SOFT_OPACITY, selected: isSelected });
+      }
+      // Retained Habitat Tree: a forest-green ring above the crown. Candidate filters: a wide amber (Crop) or forest-green
+      // (Habitat) halo just under the marks, for engine candidates only. All non-pickable overhead layers.
+      if (item.isHabitat && isStandingLiving) {
+        habitatRings.push({ x: world.xM, y: yCropRing, z: sceneZ, r: markerBaseR * 1.06, shear: null });
+        mg.habitat.push({ areaId: aid, treeId: item.treeId, overheadY: yCropRing, radiusM: markerBaseR * 1.06 });
+      }
+      if (cropCandidateKeys.has(anchorKey) && isStandingLiving) {
+        candidateCropHalos.push({ x: world.xM, y: overheadY - 0.01, z: sceneZ, r: markerBaseR * 1.45, shear: null });
+        mg.candidates.crop.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, overheadY, haloRadiusM: markerBaseR * 1.45 });
+      }
+      if (habitatCandidateKeys.has(anchorKey) && isStandingLiving) {
+        candidateHabitatHalos.push({ x: world.xM, y: overheadY - 0.005, z: sceneZ, r: markerBaseR * 1.6, shear: null });
+        mg.candidates.habitat.push({ areaId: aid, treeId: item.treeId, xM: world.xM, zM: world.zM, overheadY, haloRadiusM: markerBaseR * 1.6 });
       }
       // MG-05 Work Plan state from the authoritative status / prune plan state only. Pending = dashed amber + clock,
       // approved = solid pale blue + check; the badge word names the action. Executed work has no such status, so its
@@ -3945,7 +3976,10 @@ export function buildStandScene(frame, primitives) {
     markOverhead(addMesh(ring, 'mg-spacing-ring', null));
     markOverhead(addLines(spacingStemPts, lineMat(MG_COLOURS.cropGold, 0.8, false, 'mg-spacing-stem'), 'mg-spacing-stem', 30, false));
   }
+  addOverhead(primitives.geometries.unitHalo, primitives.materials.candidateHabitatHaloTop, candidateHabitatHalos, 'mg-candidate-habitat-halo', 31);
+  addOverhead(primitives.geometries.unitHalo, primitives.materials.candidateCropHaloTop, candidateCropHalos, 'mg-candidate-crop-halo', 31);
   addOverhead(primitives.geometries.unitHalo, primitives.materials.cropHaloTop, cropHalos, 'crop-halo', 31);
+  addOverhead(primitives.geometries.unitThinRing, primitives.materials.habitatRingTop, habitatRings, 'mg-habitat-ring', 32);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.cropRingSoftTop, cropRingsSoft, 'mg-crop-ring-soft', 32);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.cropRingSelectedTop, cropRingsSelected, 'mg-crop-ring-selected', 32);
   addOverhead(primitives.geometries.unitDottedRing, primitives.materials.markerDottedTop, dottedRingsTop, 'mg-overhead-marker-dotted', 33);
@@ -4003,6 +4037,9 @@ export function buildStandScene(frame, primitives) {
     collars: collars.length,
     cropHalos: cropHalos.length,
     cropRings: cropRingsSoft.length + cropRingsSelected.length,
+    candidateCropHalos: candidateCropHalos.length,
+    candidateHabitatHalos: candidateHabitatHalos.length,
+    habitatRings: habitatRings.length,
     dottedRings: dottedRings.length + dottedRingsTop.length,
     brackets: brackets.length + bracketsTop.length,
     // Canopy-height management objects (meshes / line sets), all non-pickable.

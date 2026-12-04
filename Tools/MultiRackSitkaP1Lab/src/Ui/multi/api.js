@@ -1235,6 +1235,15 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
         return 'That target belongs to another rack. Focus its rack and try again.';
       case 'CropTreeRetained':
         return label('MultiCropFellRefused') + '.';
+      case 'HabitatTreeRetained':
+        return 'This is a retained Habitat Tree. Use Fell this tree on its card to confirm removing the designation first.';
+      case 'HabitatTreePruneExcluded':
+        return 'A retained Habitat Tree is not pruned for timber. Remove its Habitat designation first if you really mean to prune it.';
+      case 'HabitatAlreadyPlannedForFell':
+      case 'HabitatAlreadyPlannedForPrune':
+        return 'Remove this tree from the Work Plan (or cancel the approved plan) before designating it as a Habitat Tree.';
+      case 'BatchPruneNothingEligible':
+        return 'No retained Crop Tree is eligible for a scheduled pruning lift now (see the reasons listed in the Work Plan).';
       case 'ContinuationNoLivingStems':
         return 'Every rack has no living tree, so there is no year to advance.';
       case 'Phase2CoordinatesInvalid':

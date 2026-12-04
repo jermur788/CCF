@@ -2,8 +2,8 @@
 // Presentation authority (D-020): this script computes zero forestry, spacing, canopy, light, RD, DBH->radius or pruning rules.
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload. Pure inline SVG only; zero WebP.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
-import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
-import { setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, removePlanting, removePrune, reread, returnFocus, sendAdvance } from './commands.js';
+import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
+import { onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, removePlanting, removePrune, reread, returnFocus, sendAdvance } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
@@ -19,7 +19,7 @@ import { closeHistoryDrawer, loadHistoryIndex, loadHistoryYear, onSkipReview, op
 import { closePlanOverlay, isPlanOverlayOpen, trapPlanFocus, navigatorSnapshot, onPaneChange, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { OPENING_CHOICES, lessonById } from './tutorial/curriculum.js';
 import { initTutorial, tutorialAfterRender, tutorialEscape } from './tutorial/runner.js';
-import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, maxAdjacentLanes, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
+import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, maxAdjacentLanes, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
 
   let mapRenderer = assertMapRenderer(svgRenderer);
   let activeViewMode = '2d';
@@ -101,6 +101,7 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       mapRenderer.destroy();
       mapRenderer = assertMapRenderer(svgRenderer);
       activeViewMode = '2d';
+      state.overheadView = false;
       showView25dNotice('');
       updateViewSwitchButtons();
       mapRenderer.mount(byId('map-pane'), { onIntent: handleMapIntent, initialFrame: buildMapFrame() });
@@ -252,6 +253,8 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
         radiusM: item.radiusM,
         status: item.status,
         isCrop: Boolean(item.isCrop),
+        // Retained Habitat Tree (the engine's Habitat set of this rack, carried on the view's tree record).
+        isHabitat: Boolean(tr && tr.isLiving && tr.isHabitatTree),
         paintOrder: item.paintOrder,
         speciesId: sp,
         prunePlanState: ps && ps.planState ? ps.planState : null,
@@ -612,7 +615,139 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       cellDetail,
       tutorialRingWhileSelecting: Boolean(state.tutorialRingWhileSelecting),
       tutorialHalo: state.tutorialHalo ? { areaId: state.tutorialHalo.areaId, treeId: state.tutorialHalo.treeId } : null,
+      candidateHalos: candidateHaloLists(),
     }, options);
+  }
+
+  // ---- Candidate filters and the location-blind stepper (UI & map controls) -----------------------------------------------
+  // The candidate lists are the engine's (POST api/multi/candidates, ordinal by tree ID, read for the current root). The page
+  // only shows them as halos and steps through them; it never decides which tree is a candidate.
+  function currentCandidates() {
+    const cached = state.candidates;
+    return cached && cached.key === rootKey() && !cached.refusal && !cached.pending ? cached : null;
+  }
+
+  function candidateHaloLists() {
+    const c = currentCandidates();
+    return {
+      crop: c && state.candidateFilter.crop ? c.crop : [],
+      habitat: c && state.candidateFilter.habitat ? c.habitat : [],
+    };
+  }
+
+  // The stepper's list: Crop candidates, then Habitat candidates, for the filters that are on.
+  function stepperList() {
+    const lists = candidateHaloLists();
+    return [...lists.crop.map((c) => ({ ...c, kind: 'crop' })), ...lists.habitat.map((c) => ({ ...c, kind: 'habitat' }))];
+  }
+
+  async function ensureCandidates() {
+    if (!state.view || (!state.candidateFilter.crop && !state.candidateFilter.habitat)) return;
+    const key = rootKey();
+    const cached = state.candidates;
+    if (cached && (cached.key === key || cached.pending === key)) return;
+    const req = ++state.candidateRequest;
+    state.candidates = { pending: key };
+    const outcome = await readOnlyPost('api/multi/candidates', { fence: currentFence() });
+    if (req !== state.candidateRequest) return;
+    if (outcome.kind === 'ok') {
+      const pick = (list) => list.map((c) => ({ areaId: c.areaId, treeId: c.treeId }));
+      state.candidates = { key, crop: pick(outcome.payload.crop), habitat: pick(outcome.payload.habitat) };
+    } else {
+      state.candidates = { key, refusal: outcome.refusal || { code: 'Transport', message: outcome.detail || 'no reply' } };
+    }
+    renderAll();
+  }
+
+  function toggleCandidateFilter(kind) {
+    state.candidateFilter = { ...state.candidateFilter, [kind]: !state.candidateFilter[kind] };
+    state.candidateCursor = -1;
+    ensureCandidates();
+    renderAll();
+    const on = state.candidateFilter[kind];
+    announce((on ? 'Showing ' : 'Hiding ') + (kind === 'crop' ? 'Crop' : 'Habitat') + ' candidates on the map.');
+  }
+
+  function renderCandidateTools() {
+    const crop = byId('cand-crop-toggle');
+    const habitat = byId('cand-habitat-toggle');
+    if (!crop || !habitat) return;
+    crop.setAttribute('aria-pressed', String(state.candidateFilter.crop));
+    habitat.setAttribute('aria-pressed', String(state.candidateFilter.habitat));
+    const anyOn = state.candidateFilter.crop || state.candidateFilter.habitat;
+    if (anyOn) ensureCandidates();
+    const list = stepperList();
+    const stepper = byId('cand-stepper');
+    stepper.hidden = !anyOn;
+    const cached = state.candidates;
+    const pos = byId('cand-pos');
+    if (!anyOn) pos.textContent = '';
+    else if (cached && cached.refusal && cached.key === rootKey()) pos.textContent = 'Unavailable';
+    else if (!currentCandidates()) pos.textContent = 'Reading…';
+    else if (list.length === 0) pos.textContent = 'None';
+    else pos.textContent = (state.candidateCursor >= 0 && state.candidateCursor < list.length ? state.candidateCursor + 1 : '–') + ' / ' + list.length;
+    // state.busy is not part of this gate: the page renders while a command is in flight and does not re-render when it
+    // ends, so a busy-time render would leave the buttons disabled. stepCandidate itself ignores clicks while busy.
+    const canStep = list.length > 0 && !state.batch && !state.queueRunning && !state.inspection;
+    byId('cand-prev').disabled = !canStep;
+    byId('cand-next').disabled = !canStep;
+    crop.setAttribute('title', currentCandidates() ? currentCandidates().crop.length + ' Crop candidates in the woodland' : 'Crop candidates (engine)');
+    habitat.setAttribute('title', currentCandidates() ? currentCandidates().habitat.length + ' Habitat candidates in the woodland' : 'Habitat candidates (engine)');
+  }
+
+  // Step to the previous / next candidate in engine order (location-blind), select it, centre the view on it and open its
+  // inspection card. A rack that is not loaded yet is read first, exactly as Find a tree does.
+  async function stepCandidate(direction) {
+    const list = stepperList();
+    if (list.length === 0 || state.busy || state.batch || state.queueRunning) return;
+    const cursor = state.candidateCursor;
+    const next = cursor < 0 ? (direction > 0 ? 0 : list.length - 1) : (cursor + direction + list.length) % list.length;
+    const target = list[next];
+    state.candidateCursor = next;
+    if (!areaView(target.areaId) && isMultiLaneStand()) {
+      state.busy = true;
+      try {
+        await refreshMultiStandFrame(target.areaId, state.singleLaneMode, 'Show candidate ' + treeLabel(target.treeId));
+      } finally {
+        state.busy = false;
+      }
+    }
+    if (!treeIn(target.areaId, target.treeId)) {
+      showAlert([el('p', { class: 'alert-title' }, 'Candidate not shown'), el('p', null, 'The tree ' + treeLabel(target.treeId) +
+        ' could not be read. Choose Re-read and try again.')], null, { tier: 'info', id: 'candidate-not-found' });
+      return;
+    }
+    chooseTree(target.areaId, target.treeId, true);
+    const item = itemOf(target.areaId, target.treeId);
+    const tree = treeIn(target.areaId, target.treeId);
+    if (item && tree) {
+      const cam = mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.FOCUS, areaId: target.areaId, u: item.u, v: item.v,
+        xM: tree.xm, zM: tree.zm, elevationM: elevationOf(item) || elevationOf(tree) });
+      renderMapControls(cam);
+    }
+    renderCandidateTools();
+    announce((target.kind === 'crop' ? 'Crop' : 'Habitat') + ' candidate ' + (next + 1) + ' of ' + list.length + ': ' +
+      treeLabel(target.treeId) + ' in ' + areaName(target.areaId) + '.');
+  }
+
+  // ---- 2.5D overhead snap (T) ---------------------------------------------------------------------------------------------
+  // Camera only: the renderer tilts between its 40-degree view and straight down; the selection, hover target, Work Plan
+  // marks and map coordinates are untouched and nothing is re-read.
+  function toggleOverheadView() {
+    if (activeViewMode !== '25d') {
+      announce('The overhead snap belongs to the 2.5D Stand view; the 2D Map is already a top-down view.');
+      return;
+    }
+    state.overheadView = !state.overheadView;
+    const cam = mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.OVERHEAD, on: state.overheadView });
+    renderMapControls(cam);
+    renderOverheadButton();
+    announce(state.overheadView ? 'Overhead view: looking straight down.' : 'Angled view restored.');
+  }
+
+  function renderOverheadButton() {
+    const btn = byId('view25d-overhead');
+    if (btn) btn.setAttribute('aria-pressed', String(Boolean(state.overheadView)));
   }
 
   function commitFocusArea(areaId) {
@@ -921,6 +1056,8 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
     renderPaneButtons();
     renderCommandGate();
     renderMapControls(mapRenderer.getCameraState());
+    renderCandidateTools();
+    renderOverheadButton();
     renderInspection();
     // Tutorial (TUT-P1): observes the state just rendered; it never switches panes and never sends a forestry command.
     tutorialAfterRender(state);
@@ -1096,8 +1233,15 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
   function renderStandChip(view) {
     const chip = byId('stand-chip');
     const summary = view.woodlandSummary;
+    // Engine baseline delta (current average DBH minus the last pre-thinning baseline, computed in C#); the page only adds
+    // the sign and names the thinning by the engine's count of recorded baselines.
+    const delta = summary && summary.hasThinningBaseline && Number.isFinite(summary.deltaDbhSinceLastThin)
+      ? el('span', { class: 'stand-delta', 'data-delta-dbh': fixed(summary.deltaDbhSinceLastThin, 1) },
+        ' (' + (summary.deltaDbhSinceLastThin > 0 ? '+' : '') + fixed(summary.deltaDbhSinceLastThin, 1) + ' cm since ' +
+        (view.thinningCount > 0 ? 'Thinning ' + view.thinningCount : 'the last thinning') + ')')
+      : null;
     const parts = summary
-      ? ['Avg DBH ', el('strong', null, fixed(summary.averageDbhCm, 1) + ' cm'), ' · BA ', el('strong', null, fixed(summary.basalAreaM2PerHa, 1) + ' m²/ha')]
+      ? ['Avg DBH ', el('strong', null, fixed(summary.averageDbhCm, 1) + ' cm'), ...(delta ? [delta] : []), ' · BA ', el('strong', null, fixed(summary.basalAreaM2PerHa, 1) + ' m²/ha')]
       : ['Avg DBH ', el('strong', null, '–'), ' · BA ', el('strong', null, '–')];
     const text = parts.map((part) => (typeof part === 'string' ? part : part.textContent)).join('');
     if (chip.getAttribute('data-text') === text) return;
@@ -1806,6 +1950,12 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       toggleSingleLaneMode();
       return;
     }
+    // T: overhead snap. Never while the Work Plan overlay (a modal) owns focus; dialogs and typing are excluded above.
+    if ((key === 't' || key === 'T') && !isPlanOverlayOpen()) {
+      event.preventDefault();
+      toggleOverheadView();
+      return;
+    }
     if (key === '?') {
       event.preventDefault();
       openShortcutsDialog();
@@ -1883,6 +2033,17 @@ import { treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendin
       if (pill) showArea(pill.getAttribute('data-strip-lane'));
     });
     byId('lane-mode-toggle').addEventListener('click', toggleSingleLaneMode);
+    byId('view25d-overhead').addEventListener('click', toggleOverheadView);
+    byId('cand-crop-toggle').addEventListener('click', () => toggleCandidateFilter('crop'));
+    byId('cand-habitat-toggle').addEventListener('click', () => toggleCandidateFilter('habitat'));
+    byId('cand-prev').addEventListener('click', () => stepCandidate(-1));
+    byId('cand-next').addEventListener('click', () => stepCandidate(1));
+    byId('habitat-button').addEventListener('click', onHabitat);
+    byId('habitat-fell-cancel').addEventListener('click', () => { state.habitatFellPending = null; byId('habitat-fell-dialog').close(); });
+    byId('habitat-fell-confirm').addEventListener('click', onHabitatFellConfirmed);
+    byId('habitat-fell-dialog').addEventListener('cancel', () => { state.habitatFellPending = null; });
+    byId('habitat-fell-dialog').addEventListener('close', returnFocus);
+    byId('batch-prune-queue').addEventListener('click', onBatchPruneQueue);
     const viewSwitch = byId('view-switch');
     if (viewSwitch) {
       viewSwitch.addEventListener('click', (event) => {

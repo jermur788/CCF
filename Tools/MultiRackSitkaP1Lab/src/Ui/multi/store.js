@@ -168,12 +168,14 @@
     ['H', 'Open or close the Woodland History drawer'],
     ['W', 'Open the Work Plan tab in the right-hand panel'],
     ['M', 'Toggle single-rack focus vs focused rack with its neighbours'],
+    ['T', 'Snap the 2.5D Stand view between the angled view and straight overhead (2.5D only)'],
     ['?', 'Open or close this keyboard shortcuts guide'],
     ['Esc', 'Dismiss topmost layer (Dialog → Pinned explanation → Tutorial highlight → Full legend → History → Tool → Selection)'],
   ]);
   export const COMMAND_IDS = ['crop-button', 'add-reference', 'insp-remove', 'approve', 'cancel-approved', 'execute',
     'execute-confirm', 'advance', 'skip-review', 'consent-advance', 'prune-add', 'prune-remove',
-    'cell-clear-add', 'cell-clear-remove', 'plant-queue', 'spot-queue', 'pj-shelter-add', 'pj-shelter-remove'];
+    'cell-clear-add', 'cell-clear-remove', 'plant-queue', 'spot-queue', 'pj-shelter-add', 'pj-shelter-remove',
+    'habitat-button', 'habitat-fell-confirm'];
   // Woodland Inspection Part 2: controls that stay visibly disabled while a Year-0 survey that cannot advance time is
   // inspected (the server refuses the same actions with WoodlandInspectionReadOnly; this is only the visible half).
   export const INSPECTION_LOCKED_IDS = ['advance', 'skip-review', 'approve', 'execute', 'execute-confirm', 'cancel-approved',
@@ -305,6 +307,19 @@
     // Tutorial (TUT-P1): presentation flags the runner sets and the map renderer reads (the renderer never imports it).
     tutorialRingWhileSelecting: false,
     tutorialHalo: null, // { areaId, treeId } of the focal Crop Tree while its spotlight shows, or null
+    // UI & map controls: candidate filters (map halos + Prev/Next stepper), the engine candidate lists keyed by the root
+    // they were read from, the inspector's growth-history cache, the batch-prune quote cache and the 2.5D overhead snap.
+    // All presentation state: every list, figure and eligibility comes from the engine.
+    candidateFilter: { crop: false, habitat: false },
+    candidates: null, // { key, crop: [{ areaId, treeId }], habitat: [...] } | { key, refusal } | { pending: key }
+    candidateRequest: 0,
+    candidateCursor: -1,
+    treeHistory: null, // { key, history } | { key, refusal } | { pending: key }
+    treeHistoryRequest: 0,
+    batchPruneQuote: null, // { key, quote, display } | { key, refusal } | { pending: key }
+    batchPruneQuoteRequest: 0,
+    habitatFellPending: null, // { areaId, treeId } while the Habitat Tree Fell confirmation is open
+    overheadView: false,
     // Screen polish R1 (blank start): false until the player starts a tutorial woodland, creates a new woodland or loads a
     // save. While false the page draws no woodland at all: the server's start-up session is read only for its command
     // fence and labels, never drawn.
@@ -482,6 +497,11 @@
     state.competitionRequest += 1;
     state.cellDetail = null;
     state.cellLoading = false;
+    state.candidates = null;
+    state.candidateCursor = -1;
+    state.treeHistory = null;
+    state.batchPruneQuote = null;
+    state.habitatFellPending = null;
     state.batch = null;
     state.batchResult = null;
     state.batchResultOpen = false;
@@ -719,6 +739,16 @@
     const template = hooks.label(STATUS_LABEL[item.status]);
     return template ? hooks.fill(template, { y: item.deathYear }) : String(item.status);
   }
+  // Habitat Tree mark of one tree (the engine's session-only Habitat set of its area).
+  export function isHabitatTree(areaId, treeId) {
+    const area = areaView(areaId);
+    return Boolean(area && Array.isArray(area.habitatTreeIds) && area.habitatTreeIds.includes(treeId));
+  }
+  // Key of the committed root a read-only engine reading belongs to (session, revisions and plan revision).
+  export function rootKey() {
+    const v = state.view;
+    return v ? [v.sessionId, v.source.annualRevision, v.source.workRevision, v.planStateRevision].join('|') : null;
+  }
   export function statusText(item) { return item.isCrop ? hooks.label('CropRetained') : baseStatusText(item); }
 
   export function referenceIn(areaId) {
@@ -743,6 +773,8 @@
     const item = itemOf(areaId, treeId);
     if (!item) return 'Not in this rack';
     if (item.isCrop) return 'Retained Crop — not offered for Fell';
+    // The engine refuses to fell a retained Habitat Tree; only the inspector's Fell this tree offers it, behind a warning.
+    if (isHabitatTree(areaId, treeId)) return 'Retained Habitat Tree — open it to fell';
     switch (item.status) {
       case 'PendingFell': return 'Already pending Fell';
       case 'ApprovedFell': return 'In the approved plan';

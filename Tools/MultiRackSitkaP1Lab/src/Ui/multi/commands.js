@@ -5,7 +5,7 @@ import { el, fill, fixed, label, plural, technicalPlan } from './dom.js';
 import { addSequence, reasonToSend, refreshCompetition } from './panels/fell-draft.js';
 import { pruneAvailability } from './panels/inspector.js';
 import { ecoOrderList, orderList, pruneList, renderReceipt, showPane } from './panels/work-plan.js';
-import { treeLabel, pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, resetSessionUiState, selectedId, state } from './store.js';
+import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, resetSessionUiState, selectedId, state } from './store.js';
   // ---- Work Plan commands (Fell, Prune, ClearUndergrowth, Plant, Shelter, SpotClear, Crop, Approve, Cancel, Execute, Year +1) ----
 
   // Reads the replacement frame after the server answered a command, and returns true only if it was published.
@@ -234,6 +234,40 @@ import { treeLabel, pendingSalvage, salvageLabel, allAreas, approvedClears, appr
       () => announce((marked ? 'Removed Crop designation: ' : 'Retained Crop Tree: ') + treeLabel(treeId) + ' in ' + areaName(areaId) + '.'));
   }
 
+  // Designate / remove a Habitat Tree. The engine keeps it mutually exclusive with Crop and refuses a planned tree.
+  export function onHabitat() {
+    const areaId = state.areaId;
+    const treeId = selectedId();
+    if (!treeId || !state.view || state.batch) return;
+    const marked = isHabitatTree(areaId, treeId);
+    run(marked ? 'api/multi/habitat/unmark' : 'api/multi/habitat/mark', { fence: currentFence(), areaId, treeId },
+      (marked ? 'Remove Habitat Designation' : 'Designate as Habitat Tree') + ' (' + treeLabel(treeId) + ')',
+      () => announce((marked ? 'Removed Habitat Tree designation: ' : 'Retained as a Habitat Tree: ') + treeLabel(treeId) + ' in ' +
+        areaName(areaId) + '.'), 'habitat-button');
+  }
+
+  // Fell this tree on a retained Habitat Tree: an explicit warning first. On confirmation the designation is removed and
+  // then the single Fell order is added, as two ordinary engine commands (the engine never fells a Habitat Tree).
+  function openHabitatFellDialog(areaId, treeId) {
+    state.habitatFellPending = { areaId, treeId, key: rootKey() };
+    byId('habitat-fell-text').textContent = treeLabel(treeId) + ' in ' + areaName(areaId) + ' is a retained Habitat Tree. ' +
+      'To add it to the Fell Plan, its Habitat designation is removed first. Nothing is cut until you approve and execute the Work Plan.';
+    openDialog(byId('habitat-fell-dialog'), byId('habitat-fell-cancel'));
+  }
+
+  export function onHabitatFellConfirmed() {
+    const pending = state.habitatFellPending;
+    state.habitatFellPending = null;
+    byId('habitat-fell-dialog').close();
+    // The confirmation belongs to the root it was shown for; anything else re-asks rather than guessing.
+    if (!pending || pending.key !== rootKey() || state.batch || !isHabitatTree(pending.areaId, pending.treeId)) return;
+    const { areaId, treeId } = pending;
+    run('api/multi/habitat/unmark', { fence: currentFence(), areaId, treeId }, 'Remove Habitat Designation (' + treeLabel(treeId) + ')', () => {
+      announce('Removed Habitat Tree designation: ' + treeLabel(treeId) + '. Adding it to the Fell Plan.');
+      if (state.areaId === areaId && selectedId() === treeId) onAddReference();
+    });
+  }
+
   export function onAdd(event) {
     event.preventDefault();
     const areaId = state.areaId;
@@ -258,6 +292,7 @@ import { treeLabel, pendingSalvage, salvageLabel, allAreas, approvedClears, appr
       showAlert([el('p', { class: 'alert-title' }, 'The plan is approved'), el('p', null, recoveryFor('WorkPlanAlreadyApproved'))]);
       return;
     }
+    if (isHabitatTree(areaId, treeId)) { openHabitatFellDialog(areaId, treeId); return; }
     addSequence(areaId, referenceIn(areaId), [treeId], reasonToSend(true), 'reference');
   }
 
@@ -279,6 +314,18 @@ import { treeLabel, pendingSalvage, salvageLabel, allAreas, approvedClears, appr
       announce('Done: ' + treeLabel(treeId) + ' added as a pending Prune' + (order ? ' (crown base to ' + fixed(order.targetCrownBaseHeightM, 1) + ' m)' : '') +
         '. No crown was cut; Approve and Execute are separate.');
     }, 'prune-remove');
+  }
+
+  // "Prune All Eligible Crop Trees": one engine command queues every eligible Crop Tree (habitat trees, Class C stems and
+  // stems outside the DBH / height window are left out by the engine). Nothing is cut until Approve and Execute.
+  export function onBatchPruneQueue() {
+    const cached = state.batchPruneQuote;
+    if (!state.view || state.busy || state.batch || state.queueRunning || !cached || !cached.quote || cached.key !== rootKey()) return;
+    if (refusedByLock('Prune All Eligible Crop Trees')) return;
+    const count = cached.quote.eligibleCount;
+    run('api/multi/prune/batch/queue', { fence: currentFence() }, 'Prune All Eligible Crop Trees',
+      () => announce('Done: ' + plural(count, 'eligible Crop Tree', 'eligible Crop Trees') + ' queued as pending Prune orders. ' +
+        'No crown was cut; Approve and Execute are separate.'), 'plan-heading');
   }
 
   export function removePrune(areaId, treeId) {

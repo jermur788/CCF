@@ -189,6 +189,14 @@ internal sealed partial class PlayerApi
             (pair, request) => pair.Adapter.MarkCrop(request.Fence!, request.AreaId!, request.TreeId!))));
         routes.Add("api/multi/crop/unmark", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
             (pair, request) => pair.Adapter.UnmarkCrop(request.Fence!, request.AreaId!, request.TreeId!))));
+        // Habitat Tree marks (engine R2; mutually exclusive with Crop in the engine) and the read-only marteloscope reads
+        // behind them (MultiApi.Habitat.cs). The batch-prune routes sit with the single Prune routes below.
+        routes.Add("api/multi/habitat/mark", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
+            (pair, request) => RefusableMulti(pair, () => pair.Session.MarkHabitat(request.Fence!, request.AreaId!, request.TreeId!)))));
+        routes.Add("api/multi/habitat/unmark", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
+            (pair, request) => RefusableMulti(pair, () => pair.Session.UnmarkHabitat(request.Fence!, request.AreaId!, request.TreeId!)))));
+        routes.Add("api/multi/candidates", new("POST", ReadMultiCandidatesAsync));
+        routes.Add("api/multi/tree/history", new("POST", ReadMultiTreeHistoryAsync));
         routes.Add("api/multi/pending/add", new("POST", context => MultiCommandAsync<MultiAddRequest>(context, MultiAddMembers,
             (pair, request) => pair.Adapter.AddPending(request.Fence!, request.AreaId!, request.TreeId!, request.Reason!))));
         routes.Add("api/multi/pending/remove", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
@@ -216,6 +224,10 @@ internal sealed partial class PlayerApi
             (pair, request) => pair.Adapter.AddPrune(request.Fence!, request.AreaId!, request.TreeId!))));
         routes.Add("api/multi/prune/remove", new("POST", context => MultiCommandAsync<MultiTreeRequest>(context, MultiTreeMembers,
             (pair, request) => pair.Adapter.RemovePrune(request.Fence!, request.AreaId!, request.TreeId!))));
+        // "Prune All Eligible Crop Trees" (engine R4): a read-only quote and ONE atomic queue of every eligible Crop Tree.
+        routes.Add("api/multi/prune/batch/quote", new("POST", ReadMultiBatchPruneQuoteAsync));
+        routes.Add("api/multi/prune/batch/queue", new("POST", context => MultiCommandAsync<MultiFenceRequest>(context, MultiFenceMembers,
+            (pair, request) => RefusableMulti(pair, () => pair.Session.QueueBatchPrune(request.Fence!)))));
         // Pass 2 fenced biological Work Plan actions (zero edits to Core biology; all under single Pending -> Approve -> Execute gate).
         routes.Add("api/multi/clear/add", new("POST", context => MultiCommandAsync<MultiCellRequest>(context, MultiCellMembers,
             (pair, request) => RefusableMulti(pair, () => pair.Session.AddClearUndergrowth(request.Fence!, request.AreaId!, request.Column!.Value, request.Row!.Value)))));

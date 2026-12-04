@@ -528,6 +528,50 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
     'QM-U11 main.js: a quick mark on the selected tree while busy or on a non-living tree shows a non-blocking "Not sent" note instead of doing nothing');
 }
 
+// ---- UI & map controls: candidate halos, Habitat ring, camera commands (feat/multi-2d-ui-controls-and-floor-assets-v1) -------
+{
+  const contract = await import(join(here, '../../src/Ui/multi/map/contract.js'));
+  const twin = [area('A', 0, [tree('A-01', 20, 20, { isCrop: true }), tree('A-02', 23, 20), tree('A-05', 30, 30, { isHabitat: true })]),
+    area('B', 44, [tree('A-02', 64, 20), tree('B-07', 70, 30, { isHabitat: true, status: 'Felled' })])];
+  const frame = contract.createMapFrame(baseFrame(twin, {
+    candidateHalos: { crop: [{ areaId: 'A', treeId: 'A-02' }, { areaId: 'A', treeId: 'nope' }, { treeId: 'x' }], habitat: [{ areaId: 'A', treeId: 'A-05' }] } }));
+  ok(Object.isFrozen(frame.candidateHalos) && Object.isFrozen(frame.candidateHalos.crop) && frame.candidateHalos.crop.length === 2 &&
+    frame.candidateHalos.habitat.length === 1, 'UC-U01 createMapFrame freezes candidate halo lists and drops entries without areaId / treeId');
+  const empty = contract.createMapFrame(baseFrame(twin));
+  ok(empty.candidateHalos.crop.length === 0 && empty.candidateHalos.habitat.length === 0, 'UC-U02 no candidate halos unless the page passes them');
+  const b = g.buildStandScene(frame, prim);
+  const c = b.counts;
+  const names = b.meshes.map((x) => x.name);
+  ok(c.candidateCropHalos === 1 && c.candidateHabitatHalos === 1 && c.habitatRings === 1, `UC-U03 one amber Crop halo, one green Habitat halo, one Habitat ring (rack-scoped: the equal ID A-02 in rack B gets none; a felled Habitat stem gets no ring) (${c.candidateCropHalos}/${c.candidateHabitatHalos}/${c.habitatRings})`);
+  ok(b.management.candidates.crop[0].treeId === 'A-02' && b.management.candidates.crop[0].areaId === 'A' && b.management.habitat[0].treeId === 'A-05',
+    'UC-U04 MG diagnostics list the haloed candidates and the Habitat ring by rack + tree ID');
+  ok(names.includes('mg-candidate-crop-halo') && names.includes('mg-candidate-habitat-halo') && names.includes('mg-habitat-ring'), 'UC-U05 candidate halo and Habitat ring layers are built');
+  const overhead = b.overheadObjects.filter((o) => /candidate|habitat-ring/.test(o.name));
+  const ray = new Raycaster(new Vector3(23, 100, -20), new Vector3(0, -1, 0));
+  const hits = [];
+  for (const o of overhead) o.raycast(ray, hits);
+  ok(overhead.length === 3 && hits.length === 0, 'UC-U06 candidate halos and Habitat rings are non-pickable overhead layers (raycast is a no-op)');
+  const amber = new Color(prim.materials.candidateCropHaloTop.color.getHex()), green = new Color(prim.materials.candidateHabitatHaloTop.color.getHex());
+  ok(amber.getHex() === g.MG_COLOURS.candidateAmber && green.getHex() === g.MG_COLOURS.habitatGreen && amber.getHex() !== green.getHex() &&
+    amber.r > amber.g && amber.g > amber.b && green.g > green.r && green.g > green.b, 'UC-U07 Crop candidate halo is amber/gold and Habitat candidate halo forest green (distinct hues)');
+  b.dispose();
+  ok(contract.MAP_CAMERA_COMMANDS.FOCUS === 'focus' && contract.MAP_CAMERA_COMMANDS.OVERHEAD === 'overhead' && Object.isFrozen(contract.MAP_CAMERA_COMMANDS),
+    'UC-U08 camera commands include focus and overhead (frozen)');
+  const snap = adapterSrc.slice(adapterSrc.indexOf('function snapOverhead('), adapterSrc.indexOf('function focusPoint('));
+  ok(/const OVERHEAD_POLAR_RAD = 1e-4;/.test(adapterSrc) && snap.length > 200 && !/controls\.target\.(set|copy)|camera\.zoom\s*=|rebuildSceneIfNeeded|emitIntent/.test(snap) &&
+    /controls\.minPolarAngle = OVERHEAD_POLAR_RAD/.test(snap) && /if \(!overhead\) controls\.minPolarAngle = MIN_POLAR_RAD/.test(snap),
+    'UC-U09 overhead snap only animates the polar angle (target, zoom and scene untouched, no intent), widening the orbit limit to a tiny non-zero angle and restoring it at 40 degrees');
+  const mainSrc3 = readFileSync(join(here, '../../src/Ui/multi/main.js'), 'utf8');
+  const kd = mainSrc3.slice(mainSrc3.indexOf('function onKeyDown('), mainSrc3.indexOf('function exactIdKey('));
+  ok(kd.indexOf("if (isTypingContext(event.target)) return;") > 0 && kd.indexOf("if (document.querySelector('dialog[open]')) return;") > 0 &&
+    kd.indexOf("(key === 't' || key === 'T') && !isPlanOverlayOpen()") > kd.indexOf('if (isTypingContext(event.target)) return;'),
+    'UC-U10 the T shortcut sits after the typing / open-dialog guards and is also refused while the Work Plan overlay is open');
+  const wpSrc = readFileSync(join(here, '../../src/Ui/multi/panels/work-plan.js'), 'utf8');
+  const bp = wpSrc.slice(wpSrc.indexOf('function renderBatchPrune('), wpSrc.indexOf('function metric('));
+  ok(bp.length > 200 && !/Cents|Minutes\s*[\/*+-]|\/\s*60|\/\s*100/.test(bp) && /d\.contractorCostDisplay/.test(bp) && /d\.landownerTimeDisplay/.test(bp),
+    'UC-U11 the batch-prune panel shows server-formatted cost and time only (no cents or minutes arithmetic in JS)');
+}
+
 prim.dispose();
 console.log(failed === 0 ? `MG-UNITS PASS: ${n} assertions` : `MG-UNITS FAIL: ${failed} of ${n} assertions failed`);
 process.exit(failed === 0 ? 0 : 1);
