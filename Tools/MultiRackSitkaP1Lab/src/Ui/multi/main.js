@@ -18,6 +18,7 @@ import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from
 import { closeHistoryDrawer, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
 import { closePlanOverlay, isPlanOverlayOpen, trapPlanFocus, navigatorSnapshot, onPaneChange, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { OPENING_CHOICES, lessonById } from './tutorial/curriculum.js';
+import { initIntro } from './intro/intro.js';
 import { initTutorial, tutorialAfterRender, tutorialEscape } from './tutorial/runner.js';
 import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, maxAdjacentLanes, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
 
@@ -2377,6 +2378,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   initExplainPopover();
   wire();
   watchNullText();
+  initIntro();
   initTutorial();
   // Ask whether a survey inspection is open only after the boot read, so the stand/view boot order is unchanged.
   reread(false).then(restoreInspection);

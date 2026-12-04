@@ -114,6 +114,21 @@
   </ItemGroup>
 
   <!--
+    Opening introduction: the module, stylesheet, three runtime WebP paintings and three bundled WOFF2 fonts, embedded and
+    served from memory by explicit routes in MultiRoutes.cs. The OFL licence texts stay beside the fonts and are not served.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="multi/intro/intro.js" LogicalName="SitkaP1.Ui.multi.intro.intro.js" />
+    <EmbeddedResource Include="multi/intro/intro.css" LogicalName="SitkaP1.Ui.multi.intro.intro.css" />
+    <EmbeddedResource Include="multi/intro/art/ccf-intro-page-1-2560x1440.webp" LogicalName="SitkaP1.Ui.multi.intro.art.ccf-intro-page-1-2560x1440.webp" />
+    <EmbeddedResource Include="multi/intro/art/ccf-intro-page-2-2560x1440.webp" LogicalName="SitkaP1.Ui.multi.intro.art.ccf-intro-page-2-2560x1440.webp" />
+    <EmbeddedResource Include="multi/intro/art/ccf-intro-page-3-2560x1440.webp" LogicalName="SitkaP1.Ui.multi.intro.art.ccf-intro-page-3-2560x1440.webp" />
+    <EmbeddedResource Include="multi/intro/fonts/newsreader-latin-roman.woff2" LogicalName="SitkaP1.Ui.multi.intro.fonts.newsreader-latin-roman.woff2" />
+    <EmbeddedResource Include="multi/intro/fonts/newsreader-latin-italic.woff2" LogicalName="SitkaP1.Ui.multi.intro.fonts.newsreader-latin-italic.woff2" />
+    <EmbeddedResource Include="multi/intro/fonts/figtree-latin.woff2" LogicalName="SitkaP1.Ui.multi.intro.fonts.figtree-latin.woff2" />
+  </ItemGroup>
+
+  <!--
     Woodland Inspection Part 2: the built-in real-woodland catalogue is read from the qualified Importer V1 fixtures,
     embedded byte-for-byte from the test folder (never copied or edited), so /multi needs no upload, path or network.
     MultiWoodlandInspection.cs reads them by these logical names; the importer re-checks each ZIP's pinned SHA-256.

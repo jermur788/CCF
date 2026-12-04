@@ -141,6 +141,21 @@ internal sealed partial class PlayerApi
         ("multi/tutorial/assets/intro/page-3.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.assets.intro.page-3.png")),
     };
 
+    // Opening introduction: its module, stylesheet, three painted pages (WebP) and the bundled fonts (WOFF2), each on its own
+    // explicit route with its own content type. The page turns the paintings into data: URLs and the fonts into FontFace
+    // objects, so the page policy (img-src data:, no font-src) is unchanged. Any other path under multi/intro/ stays a 404.
+    private static readonly (string Route, byte[] Asset, string ContentType)[] MultiIntroAssets =
+    {
+        ("multi/intro/intro.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.intro.intro.js"), "text/javascript; charset=utf-8"),
+        ("multi/intro/intro.css", MultiEmbeddedAsset("SitkaP1.Ui.multi.intro.intro.css"), "text/css; charset=utf-8"),
+        ("multi/intro/art/ccf-intro-page-1-2560x1440.webp", MultiEmbeddedAsset("SitkaP1.Ui.multi.intro.art.ccf-intro-page-1-2560x1440.webp"), "image/webp"),
+        ("multi/intro/art/ccf-intro-page-2-2560x1440.webp", MultiEmbeddedAsset("SitkaP1.Ui.multi.intro.art.ccf-intro-page-2-2560x1440.webp"), "image/webp"),
+        ("multi/intro/art/ccf-intro-page-3-2560x1440.webp", MultiEmbeddedAsset("SitkaP1.Ui.multi.intro.art.ccf-intro-page-3-2560x1440.webp"), "image/webp"),
+        ("multi/intro/fonts/newsreader-latin-roman.woff2", MultiEmbeddedAsset("SitkaP1.Ui.multi.intro.fonts.newsreader-latin-roman.woff2"), "font/woff2"),
+        ("multi/intro/fonts/newsreader-latin-italic.woff2", MultiEmbeddedAsset("SitkaP1.Ui.multi.intro.fonts.newsreader-latin-italic.woff2"), "font/woff2"),
+        ("multi/intro/fonts/figtree-latin.woff2", MultiEmbeddedAsset("SitkaP1.Ui.multi.intro.fonts.figtree-latin.woff2"), "font/woff2"),
+    };
+
     // Fixed page text from Core only: the single-area status words and Crop labels, and the MA-1 / Pass 1 labels.
     private static readonly IReadOnlyDictionary<string, string> MultiLabels = new[] { typeof(PlayerLabels), typeof(CropLabels), typeof(MultiAreaLabels) }
         .SelectMany(type => type.GetFields(BindingFlags.Public | BindingFlags.Static))
@@ -172,6 +187,8 @@ internal sealed partial class PlayerApi
             routes.Add(route, new("GET", context => WriteAssetAsync(context, asset, "text/javascript; charset=utf-8")));
         foreach (var (route, asset) in MultiArtAssets)
             routes.Add(route, new("GET", context => WriteAssetAsync(context, asset, "image/png")));
+        foreach (var (route, asset, contentType) in MultiIntroAssets)
+            routes.Add(route, new("GET", context => WriteAssetAsync(context, asset, contentType)));
         routes.Add("api/multi/view", new("GET", ReadMultiViewAsync));
         routes.Add("api/multi/manifest", new("GET", WriteMultiManifestAsync));
         // Phase 1 Save/Load: server-managed named slots only (no path, upload or download). Save captures under the engine

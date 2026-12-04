@@ -1,0 +1,107 @@
+// Opening introduction: three painted pages shown in a modal dialog while the simulator loads behind it.
+//
+// This module only shows and hides #intro-screen. It never calls an api/multi/* route and never reads or writes
+// simulation state, so closing it leaves the simulator exactly as it would have loaded without an introduction.
+//
+// The document policy is img-src data:, no font-src and no inline code, so both kinds of asset are fetched from the
+// same origin and handed to the page as bytes: each painting becomes a data: URL, each font a FontFace built from an
+// ArrayBuffer (no font URL is ever requested by CSS).
+
+const ART_ROUTES = [
+  'multi/intro/art/ccf-intro-page-1-2560x1440.webp',
+  'multi/intro/art/ccf-intro-page-2-2560x1440.webp',
+  'multi/intro/art/ccf-intro-page-3-2560x1440.webp',
+];
+
+const FONT_FILES = [
+  { family: 'Newsreader', route: 'multi/intro/fonts/newsreader-latin-roman.woff2', descriptors: { style: 'normal', weight: '200 800' } },
+  { family: 'Newsreader', route: 'multi/intro/fonts/newsreader-latin-italic.woff2', descriptors: { style: 'italic', weight: '200 800' } },
+  { family: 'Figtree', route: 'multi/intro/fonts/figtree-latin.woff2', descriptors: { style: 'normal', weight: '300 900' } },
+];
+
+function readAsDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function loadPainting(dialog, index) {
+  const response = await fetch(ART_ROUTES[index]);
+  if (!response.ok) throw new Error('painting ' + (index + 1) + ' returned ' + response.status);
+  const image = dialog.querySelector('[data-intro-art="' + (index + 1) + '"]');
+  image.src = await readAsDataUrl(await response.blob());
+}
+
+async function loadFont(file) {
+  const response = await fetch(file.route);
+  if (!response.ok) throw new Error(file.route + ' returned ' + response.status);
+  const face = new FontFace(file.family, await response.arrayBuffer(), file.descriptors);
+  await face.load();
+  document.fonts.add(face);
+}
+
+// A failed asset must not break the introduction: the stage keeps its base colour and the text still works.
+function noteFailures(dialog, kind, results) {
+  if (!results.some((result) => result.status === 'rejected')) return;
+  const failed = dialog.dataset.introError ? dialog.dataset.introError.split(' ') : [];
+  if (!failed.includes(kind)) failed.push(kind);
+  dialog.dataset.introError = failed.join(' ');
+}
+
+function loadAssets(dialog) {
+  Promise.allSettled(ART_ROUTES.map((_route, index) => loadPainting(dialog, index)))
+    .then((results) => noteFailures(dialog, 'art', results));
+  Promise.allSettled(FONT_FILES.map((file) => loadFont(file)))
+    .then((results) => noteFailures(dialog, 'fonts', results));
+}
+
+export function initIntro() {
+  const dialog = document.getElementById('intro-screen');
+  if (!dialog || typeof dialog.showModal !== 'function') return;
+  const pages = Array.from(dialog.querySelectorAll('[data-intro-page]'));
+  let current = 0;
+
+  function showPage(index) {
+    current = index;
+    pages.forEach((page, position) => { page.hidden = position !== index; });
+    const primary = pages[index].querySelector(index === pages.length - 1 ? '[data-intro-begin]' : '[data-intro-next]');
+    if (primary) primary.focus();
+  }
+
+  function begin() {
+    dialog.dataset.introActive = 'false';
+    dialog.close();
+    const heading = document.getElementById('map-heading');
+    if (heading) heading.focus();
+  }
+
+  dialog.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.hasAttribute('data-intro-next') && current < pages.length - 1) showPage(current + 1);
+    else if (button.hasAttribute('data-intro-back') && current > 0) showPage(current - 1);
+    else if (button.hasAttribute('data-intro-begin')) begin();
+  });
+
+  // Escape is handled here rather than left to the dialog: on page 1 it must do nothing, and elsewhere it goes Back.
+  // Cancelling the key press also stops Chromium closing the dialog on a repeated, unconfirmed Escape.
+  dialog.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    if (current > 0) showPage(current - 1);
+  });
+  dialog.addEventListener('cancel', (event) => event.preventDefault());
+  dialog.addEventListener('close', () => { dialog.dataset.introActive = 'false'; });
+
+  // The tutorial runner reads introActive on its first render, so it is set before anything else can run.
+  dialog.dataset.introActive = 'true';
+  loadAssets(dialog);
+  dialog.showModal();
+  // Durable record that the painted intro was the startup presentation. Unlike introActive it is never cleared, so the
+  // older tutorial opening stays suppressed even if Begin is pressed before the simulator's first render arrives.
+  dialog.dataset.introShown = 'true';
+  showPage(0);
+}
