@@ -1,9 +1,10 @@
 # Implementation handoff — UI & map controls (Stage A) + Sitka floor / extraction rack assets (Stage B)
 
 Lane: `feat/multi-2d-ui-controls-and-floor-assets-v1` (single feature lane). Status: **implemented; independent review
-(`INDEPENDENT-REVIEW-gpt62sol-20261204.md`, verdict NEEDS CHANGES) answered by one bounded repair loop, locally re-verified;
-awaiting re-review. Not integrated.** B3-01 (no strip in a fresh Year 0 stand) remains an **owner decision** (§9). Nothing
-was merged, rebased, amended or force-pushed; repair commits are appended.
+(`INDEPENDENT-REVIEW-gpt62sol-20261204.md`, verdict NEEDS CHANGES) answered by one bounded repair loop; the re-review
+(`INDEPENDENT-REVIEW-gpt62sol-r2-20261204.md`, on `review/…-r2` @ `e1c092b3`) found F6 not fixed, answered by one final
+narrow F6 repair (§10), locally re-verified; awaiting re-review. Not integrated.** B3-01 (no strip in a fresh Year 0 stand)
+remains an **owner decision** (§9). Nothing was merged, rebased, amended or force-pushed; repair commits are appended.
 
 ## 1. Identity
 
@@ -20,7 +21,11 @@ was merged, rebased, amended or force-pushed; repair commits are appended.
 | Repair 3 — A2-01, A4-01 | `c93286fe` fix(multi-ui): admit the inspector reads in a read-only survey; engine-supplied batch window text |
 | Repair 4 — A2-02 | `eda49c1c` fix(multi-ui): restore the Habitat mark when the Fell after it is not queued |
 | Repair 5 — tests | `48f7c480` test(multi-ui): assert the real strip footprint, drawn relief, held hover, survey reads and Fell restore |
-| Repair 6 — this update | the commit that updates this file (its SHA is the branch HEAD reported to the coordinator) |
+| Repair 6 — handoff update | `a9b6749f` docs(handoff): repair loop after the independent review |
+| F6 repair 1 — fix | `921563d6` fix(multi-ui): bind the Habitat Fell recovery to its woodland; keep it when the refresh fails |
+| F6 repair 2 — tests | `2522570f` test(multi-ui): Habitat Fell recovery across a woodland switch, a failed refresh and truthful copy |
+| F6 repair 3 — tests | `31db36a7` test(multi-ui): UC-07c asserts the replacement woodland is wholly unchanged |
+| F6 repair 4 — this update | the commit that updates this file (its SHA is the branch HEAD reported to the coordinator) |
 
 Repair diffstat `git diff --stat d8546378..48f7c480` (code + tests; repair 6 changes only this file):
 
@@ -116,7 +121,10 @@ Rows marked *corrected* replace wording in the first handoff that overstated wha
 | UC-05 | the Habitat mark survives a lens switch and the T camera snap |
 | UC-06 | Crop ↔ Habitat mutually exclusive (engine) |
 | UC-07 | Fell this tree on a Habitat Tree opens the warning; Cancel changes nothing; confirm removes the mark and adds exactly one pending Fell |
-| **UC-07b** (new) | a second client queues another tree with the same fence between the page's unmark and its Fell, so the Fell is refused `PlayerPlanStateStale`; the page re-marks the tree (habitat true, status Living, chip back) and the alert says "Fell order not queued … designation was restored" |
+| **UC-07b** (new; T1 after the F6 repair) | a second client queues another tree with the same fence between the page's unmark and its Fell, so the Fell is refused `PlayerPlanStateStale`; the page re-marks the tree (habitat true, status Living, chip back), `sessionChanged=false`, and the alert says "Fell order not queued … designation was restored in this woodland" |
+| **UC-07b-T4** (F6) | with that second client's order pending (pending 0 → 1), the alert never says "Nothing else changed" and says orders from elsewhere may still be pending or approved |
+| **UC-07d** (F6, T3) | the page's real unmark commits; every rack read (`GET api/multi/stand`) after it fails until the page sends its Fell. The page still sends the Fell (`habitat/unmark → pending/add → habitat/mark`); it is refused `PlayerPlanStateStale` (stale fence) and the guarded restore re-marks the tree. A direct engine read shows the tree a Habitat Tree again with no pending Fell — never unmarked with no Fell; the alert says the racks could not be re-read, the Fell was not added and the designation was restored; no generic "Rack refresh failed" |
+| **UC-07c** (F6, T2) | between the page's real unmark and its Fell, a second client starts a new woodland from the same recipe and seed (new session, same tree IDs). The Fell is refused `PlayerSessionMismatch`; **no `habitat/mark` is sent**; the same-ID tree exists in the new woodland and is unmarked (0 Habitat Trees there); the new woodland's plan revision, source, pending / approved orders and every rack's Habitat / Crop designations are identical to the second client's own creation reply; the alert says the woodland changed and nothing was marked in the woodland now shown |
 | UC-08a/b/c | distinct amber and forest-green halos in 2D and 2.5D for exactly the engine candidates of the racks shown; halos non-pickable |
 | UC-09 | `< Prev` / `Next >` follow the engine order, select, centre the camera and open the card |
 | UC-10a/b | Work Plan shows the engine quote; one click queues exactly the quoted stems, no Habitat Tree among them |
@@ -349,7 +357,7 @@ only renders it and sends fenced commands.
 | A5-01 hover identity changes during the snap | major | **Fixed** — hovered tree held and reprojected through the snap; pointer hit-testing resumes on real movement | `a8b875f0` (tests `48f7c480`) | UC-11c at both viewports |
 | B2-01 rendered relief not zero at stem centres | major | **Fixed** — skin quads under trunks pinned to the engine height; diagnostic and tests measure the drawn mesh | `da18e750` (tests `48f7c480`) | GR-U11b, GR-U12 (raycast ≤ 1 µm), UC-21 (173/173 stem records 0.0 m) |
 | A2-01 read-only survey rejects the new reads | major | **Fixed** — candidates, tree/history, prune/batch/quote admitted; habitat mark / unmark and batch queue still refused (re-checked) | `c93286fe` (tests `48f7c480`) | survey test R10–R13, R-habitat-mark, R-habitat-unmark, R-batch-queue (139/0) |
-| A2-02 unmark + add can lose the designation | minor | **Fixed** — Fell added for the confirmed tree; a Fell that is not queued re-marks the tree and says whether that worked; an unconfirmed outcome is not guessed | `eda49c1c` (tests `48f7c480`) | UC-07b (forced stale fence) at both viewports |
+| A2-02 unmark + add can lose the designation | minor | **Fixed** — Fell added for the confirmed tree; a Fell that is not queued re-marks the tree and says whether that worked; an unconfirmed outcome is not guessed. *Re-review r2 (F6): NOT FIXED — cross-session wrong-tree mark, untrue "Nothing else changed", and no recovery after a failed refresh. Repaired in §10.* | `eda49c1c` (tests `48f7c480`); F6: `921563d6`, `2522570f`, `31db36a7` | UC-07b (forced stale fence) at both viewports; F6: §10 |
 | A4-01 hardcoded display thresholds | minor | **Fixed** — quote display DTO carries `dbhWindowDisplay` / `minHeightDisplay` from Core `BatchPruneRules`; no rule number left in the copy | `c93286fe` (tests `48f7c480`) | UC-U11b |
 | R6-01 new routes vs "no new route" | note | **No change needed — packet wording artifact.** The owner's specification explicitly requires the Habitat mark / unmark, candidates, tree history and batch quote / queue endpoints; R6's "no new route" means no new asset (JS module / HTTP asset) route, and none was added (module graph still 31). Routes kept. | — | module-graph PASS 31 |
 | R9 handoff coverage overstated | docs | **Fixed** — UC-21 / UC-22 / UC-23 rows and the §4 arguments corrected to what the new assertions prove; row 6e kept as tested and failing at the base and removed from NOT TESTED | this update | §2.1, §4, §7 |
@@ -358,3 +366,67 @@ only renders it and sends fenced commands.
 `build/`, `fixtures/`, `src/Ui/wwwroot/`, `Docs/Project/`, `Assets/`, `Packages/` or `ProjectSettings/` changed
 (`git diff --name-only d3e8ec86..48f7c480` → 0 matches). No new package, no LFS, no new JS module or asset route, no
 generated-block change.
+
+## 10. Re-review r2 — F6 final narrow repair (INDEPENDENT-REVIEW-gpt62sol-r2-20261204.md)
+
+Scope: only the Habitat unmark → Fell recovery path. `git diff --stat a9b6749f..31db36a7`: `src/Ui/multi/commands.js`,
+`src/Ui/multi/api.js`, `src/Ui/multi/store.js` (one comment), `tests/view25d-management-graphics/drive-ui-controls.mjs`.
+No engine change, no Core transaction, the two-command model (unmark, then Fell) is unchanged. F1–F5, F7 and F8 code is
+untouched (their gates are re-run below and still pass).
+
+### 10.1 Disposition
+
+| r2 item | Severity | Disposition | Exact new behaviour |
+|---|---|---|---|
+| (a) recovery marks a tree in another woodland (`commands.js:293`) | major, blocking | **Fixed** (`921563d6`) | At confirmation the page captures the woodland identity from the fence: `sessionId` plus `source.domain`, `experimentId`, `manifestContentHash`, `areaIds`. Before any `habitat/mark` restore it compares the current fence's identity. If it differs, **or** the Fell was refused `PlayerSessionMismatch`, no mark is sent; `habitatFellOutcome = { fellQueued:false, restored:false, sessionChanged:true, markCode:'NotSent' }` and the alert says: the woodland changed before the Fell was added (code), the Fell was not added, the designation removed in the previous woodland was not restored, and nothing was marked in the woodland now shown. A same-session stale refusal is still restored, only while the identity matches. (The engine refuses any fence from an old session, `PlayerSessionMismatch`, so a restore sent with an unrefreshed old-session fence cannot land elsewhere either.) |
+| (b) "Nothing else changed" is false (`commands.js:307`) | minor | **Fixed** (`921563d6`) | The phrase is gone. The alert says only what the page knows: the Fell was not added (code), and the designation was restored **in this woodland** ("This page made no other change") or could not be restored (code; the tree "is now unmarked with no Fell order from this page"). After `PlayerPlanStateStale`, `PlayerSourceStale`, `PlayerSessionMismatch`, `WorkPlanAlreadyApproved` or a failed refresh it adds: the Work Plan may have been changed elsewhere before the Fell arrived, so orders from another window or player — including a Fell of this tree (or "a Fell of X is pending in it now" when the current view shows one) — may still be pending or approved: check the Work Plan. |
+| (c) failed refresh after a successful unmark exits before recovery (`api.js:807`) | open | **Fixed** (`921563d6`) | `run()` takes an optional 6th argument `{ onRefreshFailed(payload, kind) }`. When given and the command committed but the frame read failed (lane read not `ok`, or a malformed direct frame), `run()` shows no generic alert and calls it. Without it — every other caller — behaviour is unchanged ("Rack refresh failed after …" with Re-read). The Habitat Fell path uses it: the Fell is still attempted for the confirmed tree; with the stale fence it is normally refused, then the guarded restore (a) runs and the alert begins "The racks could not be re-read after the designation was removed." A `superseded` read (a newer read answered) is treated as a normal success. |
+
+### 10.2 Tests (drive-ui-controls.mjs, real page and real engine, both viewports)
+
+| Test | Gate | Result (1920x1080 / 1280x720) |
+|---|---|---|
+| T1 same-session refused Fell → mark restored, "Fell order not queued … restored in this woodland" | UC-07b | PASS / PASS |
+| T2 cross-session: new woodland (same recipe + seed, same tree IDs) started between unmark and Fell → `PlayerSessionMismatch`, **no `habitat/mark` request**, same-ID tree unmarked, 0 Habitat Trees, new woodland's plan revision / source / orders / designations identical to its creation | UC-07c | PASS / PASS |
+| T3 unmark commits, every rack read after it fails until the Fell → Fell still sent, refused `PlayerPlanStateStale`, guarded restore, engine shows Habitat Tree and no pending Fell (never neither), truthful alert, no generic refresh alert | UC-07d | PASS / PASS |
+| T4 another client's order pending → no "Nothing else changed"; "may still be pending or approved" | UC-07b-T4 | PASS / PASS |
+
+T2 is a browser-level test against the real `woodland/new` route, not a unit stand-in. `commands.js` needs the DOM, so no
+unit-level copy was added.
+
+**Do they bite?** (1280x720, evidence `bite/`): with the previous source (`a9b6749f` `commands.js` / `api.js` / `store.js`)
+and the new tests, the driver is **FAIL 23 passed / 4 failed**: UC-07b and UC-07b-T4 ("… restored. Nothing else
+changed."), UC-07d (only `habitat/unmark` sent; engine: habitat false, pending Fell false; generic "Rack refresh failed"),
+and UC-07c — which **reproduces the r2 counterexample**: `habitat/mark` was sent, MA-A-0008 in the new woodland is marked
+(1 Habitat Tree there) and its snapshot changed. With the fix minus the `PlayerSessionMismatch` shortcut (identity guard
+alone) the driver passes 27/0, so the identity comparison alone prevents the wrong-tree mark.
+
+### 10.3 Gate matrix (final pass on the committed tree `31db36a7`, worktree clean before and after)
+
+Evidence: `/home/jer/.ccf-orch/evidence/ui-floor-f6-20261204/final/` (`summary.txt` and one log per row); iterations and
+bite runs alongside it.
+
+| # | Command (from `Tools/MultiRackSitkaP1Lab`) | Result |
+|---|---|---|
+| 1 | `~/.dotnet/dotnet build MultiRackSitkaP1Lab.sln -c Release --no-incremental` | 0 warnings, 0 errors |
+| 2 | `~/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | 0 warnings, 0 errors |
+| 3 | `SitkaP1.Core.Tests.dll` (Release) | **395/395** passed |
+| 4 | Corridors build (0/0) + `SitkaP1.Corridors.Tests.dll` | **75/75**, fingerprint `0fa9079a1b5ec936` |
+| 5 | `node build/2d-gate/module-graph.mjs` | PASS, 31 modules, acyclic |
+| 6a | Debug build (0/0) + `run-mg-linux.sh` | **OVERALL PASS 203 passed, 0 failed** (≥ 197 required): MG units 118; MG driver 47/0 and 46/0; selection 26/0 and 25/0; **UI-controls 27/0 at both viewports** (was 24/0: + UC-07b-T4, UC-07c, UC-07d); MG12-05 / SP-19 / UC-13: 0 console errors, 0 failed / 404 / external requests, 0 CSP violations at both viewports |
+| 6b | `node tests/view25d-management-graphics/test-mg-units.mjs` | MG-UNITS PASS: 118 assertions |
+| 6c | `pack-ground.py --exports … --check` | PASS / PASS (generated block unchanged) |
+| 6d | `test-asset-geometry.mjs`; `test-asset-log-orientation.mjs` | 38 / 7 assertions PASS |
+| 6f | `tests/woodland-inspection-part2-api.sh` | 139 passed, 0 failed |
+
+Row 6e (`run-view25d-assets-linux.sh`, failing at the base, §7) was not re-run; nothing it covers changed.
+
+### 10.4 Statement
+
+A Habitat Fell recovery can no longer mark a tree in another woodland: the restore is sent only when the current fence's
+session and source identity equal those captured at confirmation and the engine did not answer `PlayerSessionMismatch`;
+otherwise no `habitat/mark` request is made (UC-07c, with its bite on the previous source). The recovery alert no longer
+claims anything the page cannot vouch for, and a failed refresh after the unmark no longer leaves the tree unmarked with
+no Fell attempt. Nothing outside `src/Ui/multi/{commands,api,store}.js`, the UI-controls driver and this file changed in
+this repair; `src/Core`, `build/`, `fixtures/`, `wwwroot/`, `Docs/Project`, `Assets/`, `Packages/` and `ProjectSettings/`
+are untouched. Not tested: Unity, hardware-GPU browsers, Firefox/Edge.
