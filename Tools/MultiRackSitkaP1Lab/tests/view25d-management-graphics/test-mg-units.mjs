@@ -11,13 +11,14 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const view25d = join(here, '../../src/Ui/multi/map/view25d');
 const g = await import(join(view25d, 'geometry.js'));
-const { Color, Matrix4, Raycaster, Vector3 } = await import(join(view25d, 'vendor/three.module.min.js'));
+const { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, Raycaster, Vector3 } = await import(join(view25d, 'vendor/three.module.min.js'));
 
 let n = 0;
 let failed = 0;
 function ok(cond, msg) {
   n += 1;
   if (!cond) { failed += 1; console.log('FAIL ' + msg); }
+  else if (process.env.MG_UNITS_VERBOSE) console.log('PASS ' + msg); // evidence runs print every assertion
 }
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
 
@@ -581,6 +582,9 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   const bp = wpSrc.slice(wpSrc.indexOf('function renderBatchPrune('), wpSrc.indexOf('function metric('));
   ok(bp.length > 200 && !/Cents|Minutes\s*[\/*+-]|\/\s*60|\/\s*100/.test(bp) && /d\.contractorCostDisplay/.test(bp) && /d\.landownerTimeDisplay/.test(bp),
     'UC-U11 the batch-prune panel shows server-formatted cost and time only (no cents or minutes arithmetic in JS)');
+  const words = wpSrc.slice(wpSrc.indexOf('const BATCH_EXCLUSION_WORDS'), wpSrc.indexOf('async function refreshBatchPruneQuote('));
+  ok(words.length > 100 && !/\d/.test(words.replace(/\/\/[^\n]*/g, '')) && /d\.dbhWindowDisplay/.test(words) && /d\.minHeightDisplay/.test(words),
+    'UC-U11b A4-01: the exclusion reasons carry no rule number; the DBH window and minimum height come from the engine quote (display.dbhWindowDisplay / minHeightDisplay)');
 }
 
 // ---- Sitka floor + extraction rack pack (feat/multi-2d-ui-controls-and-floor-assets-v1, Stage B; presentation only) -------
@@ -612,7 +616,8 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   ok(edgeErr < 0.02, `GR-U04 rack relief long edges match the floor relief of the centred tile (max difference ${(edgeErr * 100).toFixed(2)} cm)`);
 
   // Two Sitka racks sharing x = 20, with one stem 1 m from the shared edge in the southern 20 m (as a fresh Forest Maker woodland).
-  const sitka = (prefix, x0, extra) => [[4, 6], [12, 14], [6, 30], [14, 36], [10, 22]].map(([x, z], k) => tree(prefix + '-0' + k, x0 + x, z, extra));
+  // The last two stems sit off the 0.5 m relief grid, so the skin's triangles interpolate between displaced vertices there.
+  const sitka = (prefix, x0, extra) => [[4, 6], [12, 14], [6, 30], [14, 36], [10, 22], [6.27, 30.41], [13.63, 7.38]].map(([x, z], k) => tree(prefix + '-0' + k, x0 + x, z, extra));
   // Forest Maker style racks: 20 m wide, 40 m long, edge to edge along X.
   const rackArea = (id, x0, items) => area(id, x0, items, { polygon: [{ xm: x0, zm: 0 }, { xm: x0 + 20, zm: 0 }, { xm: x0 + 20, zm: 40 }, { xm: x0, zm: 40 }] });
   const r1 = rackArea('A', 0, [...sitka('A', 0), tree('A-09', 19, 10, { dbhCm: 20 })]);
@@ -621,17 +626,69 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   const cor = g.rackCorridorOf([r1, r2], known, gd.rack);
   ok(cor.available && cor.centreXM === 20 && cor.zMinM === 0 && cor.zMaxM === 40 && cor.modules.length === 2 &&
     cor.modules[0].lengthM === 20 && cor.modules[1].lengthM === 20 && !cor.modules[0].clear && cor.modules[0].blockingTreeIds[0] === 'A-09' &&
-    cor.modules[1].clear && cor.drawnModules === 1 && cor.clearHalfWidthM === 1.75 && cor.widthM === 4 && cor.nearestTrunkSurfaceM === 0.9,
+    cor.modules[1].clear && cor.drawnModules === 1 && cor.gateHalfWidthM === 2 && cor.widthM === 4 && JSON.stringify(cor.corridorClearanceM) === '[3.5,4]' &&
+    cor.nearestTrunkSurfaceM === 0.9,
     `GR-U05 corridor from the view: centreline on the shared edge x = ${cor.centreXM}, two 20 m modules; the module with a trunk 0.9 m from the centreline is not drawn (${cor.modules[0].blockingTreeIds}), the clear one is`);
   const felled = g.rackCorridorOf([rackArea('A', 0, [...sitka('A', 0), tree('A-09', 19, 10, { dbhCm: 20, status: 'Felled' })]), r2], known, gd.rack);
   ok(felled.drawnModules === 2, 'GR-U06 a felled stump does not block the strip (stumps are cut low and driven over); a standing trunk does');
-  // No stem of the view lies inside the drawn strip within the 3.5 m clearance band (margin = stem radius), the
+  // B3-02 (independent review): trunks whose surface clears the 3.5 m band but not the 4.0 m drawn strip. The review's two
+  // measured stems (MA-A-0004 at x 18.154, r 0.093; an MA-B-0074-shaped stem at x 21.874, r 0.095) must each keep their
+  // module off the screen; under the old 1.75 m half-band both modules were drawn over them.
+  const reviewCase = (extraA, extraB) => g.rackCorridorOf([rackArea('A', 0, [...sitka('A', 0), ...extraA]), rackArea('B', 20, [...sitka('B', 20), ...extraB])], known, gd.rack);
+  const sideW = reviewCase([tree('A-90', 18.154, 1.552, { dbhCm: 18.6 })], []);
+  const sideE = reviewCase([], [tree('B-90', 21.874, 31.302, { dbhCm: 19 })]);
+  const oldBand = (x, r) => Math.abs(x - 20) - r < 1.75;
+  ok(!sideW.modules[0].clear && sideW.modules[0].blockingTreeIds.includes('A-90') && sideW.modules[1].clear &&
+    !sideE.modules[1].clear && sideE.modules[1].blockingTreeIds.includes('B-90') && sideE.modules[0].clear &&
+    !oldBand(18.154, 0.093) && !oldBand(21.874, 0.095),
+    'GR-U05b B3-02: a trunk outside the 3.5 m band but touching the 4.0 m strip (west and east side, the review\'s measured stems) keeps its module undrawn');
+  // Rectangle / circle rule at the sides, the ends and a corner, touching inclusive.
+  const T = g.circleTouchesRectXZ;
+  ok(T(22.099, 10, 0.1, 18, 22, 0, 20) && !T(22.101, 10, 0.1, 18, 22, 0, 20) && T(17.901, 10, 0.1, 18, 22, 0, 20) && !T(17.899, 10, 0.1, 18, 22, 0, 20) &&
+    T(20, 20.099, 0.1, 18, 22, 0, 20) && !T(20, 20.101, 0.1, 18, 22, 0, 20) && T(20, -0.099, 0.1, 18, 22, 0, 20) && !T(20, -0.101, 0.1, 18, 22, 0, 20) &&
+    T(22, 10, 0, 18, 22, 0, 20) &&
+    T(22.07, 20.07, 0.1, 18, 22, 0, 20) && !T(22.08, 20.08, 0.1, 18, 22, 0, 20) && T(20, 10, 0.05, 18, 22, 0, 20),
+    'GR-U05c trunk-circle vs module-rectangle rule: sides, both ends and corners (1 mm either side of touching), a zero-radius point on the edge counts (inclusive), a trunk inside always blocks');
+  // Seeded sweep over the actual module meshes: for every drawn module the rectangle of the vertices its triangles use
+  // overlaps (or touches) no standing trunk. Stumps never block. The sweep must include trunks that the old 3.5 m band missed.
+  {
+    let seed = 20261204;
+    const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+    let drawnTotal = 0, blockedTotal = 0, overlaps = 0, bandMisses = 0, stumpsUnder = 0;
+    const flat = () => 0;
+    for (let sc = 0; sc < 240; sc++) {
+      const a = [], b = [];
+      for (let k = 0; k < 4; k++) {
+        const x = 17.6 + rnd() * 4.8, z = rnd() * 40, dbh = 10 + rnd() * 30, felled = rnd() < 0.2;
+        (x < 20 ? a : b).push(tree((x < 20 ? 'A-' : 'B-') + (50 + k), x, z, { dbhCm: dbh, status: felled ? 'Felled' : 'Living' }));
+      }
+      const c = g.rackCorridorOf([rackArea('A', 0, a), rackArea('B', 20, b)], known, gd.rack);
+      const standing = [...a, ...b].filter((t) => t.status !== 'Felled');
+      for (const m of c.modules) {
+        if (!m.clear) { blockedTotal += 1; continue; }
+        drawnTotal += 1;
+        const md = g.rackModuleGeometryData(gd.rack, c.centreXM, m, flat, flat);
+        const rect = g.meshRectXZ(md.positions, md.index);
+        for (const t of standing) {
+          if (T(t.xM, t.zM, t.dbhCm / 200, rect.minX, rect.maxX, rect.minZ, rect.maxZ)) overlaps += 1;
+        }
+        for (const t of [...a, ...b].filter((t) => t.status === 'Felled')) if (T(t.xM, t.zM, t.dbhCm / 200, rect.minX, rect.maxX, rect.minZ, rect.maxZ)) stumpsUnder += 1;
+      }
+      // Trunks touching a module's real footprint that the old 1.75 m half-band test would have let through.
+      for (const m of c.modules) for (const t of standing) {
+        if (!oldBand(t.xM, t.dbhCm / 200) && T(t.xM, t.zM, t.dbhCm / 200, 18, 22, m.z0M, m.z1M)) bandMisses += 1;
+      }
+    }
+    ok(overlaps === 0 && drawnTotal > 50 && blockedTotal > 50 && bandMisses > 10 && stumpsUnder > 0,
+      `GR-U05d sweep of 240 seeded corridors: ${drawnTotal} drawn modules, ${blockedTotal} withheld; actual module mesh rectangle vs standing trunk circle overlaps = ${overlaps} (sides and ends); ${bandMisses} trunks the old 3.5 m band missed are all caught; ${stumpsUnder} stumps lie under drawn modules (driven over)`);
+  }
+  // No stem of the view lies inside a drawn module within the strip half-width (margin = stem radius), the inclusive
   // IsInsideUnplantedRack inside rule; the 4 m strip and its two 2 m gauge ruts are centred on the corridor.
   const allStems = [...r1.items, ...r2.items].filter((t) => t.status !== 'Felled');
-  const inside = allStems.filter((t) => g.isInsideRackCorridor(cor, t.xM, t.zM, cor.clearHalfWidthM, t.dbhCm / 200));
-  ok(inside.length === 0 && g.isInsideRackCorridor(cor, 20, 30, 1.75, 0) && !g.isInsideRackCorridor(cor, 20, 10, 1.75, 0) &&
-    g.isInsideRackCorridor(cor, 21.75, 30, 1.75, 0) && !g.isInsideRackCorridor(cor, 21.76, 30, 1.75, 0),
-    'GR-U07 no stem position of the view falls inside a drawn module (half-width 1.75 m + stem radius, inclusive edge like IsInsideUnplantedRack)');
+  const inside = allStems.filter((t) => g.isInsideRackCorridor(cor, t.xM, t.zM, cor.gateHalfWidthM, t.dbhCm / 200));
+  ok(inside.length === 0 && g.isInsideRackCorridor(cor, 20, 30, 2, 0) && !g.isInsideRackCorridor(cor, 20, 10, 2, 0) &&
+    g.isInsideRackCorridor(cor, 22, 30, 2, 0) && !g.isInsideRackCorridor(cor, 22.01, 30, 2, 0),
+    'GR-U07 no stem position of the view falls inside a drawn module (half-width 2.0 m = the drawn strip, + stem radius, inclusive edge like IsInsideUnplantedRack)');
   const shapes = [g.rackCorridorOf([r1, r2], ['A'], gd.rack), g.rackCorridorOf([r1, rackArea('B', 25, [])], known, gd.rack),
     g.rackCorridorOf([r1, { ...r2, polygon: [{ xm: 20, zm: 0 }, { xm: 40, zm: 0 }, { xm: 30, zm: 40 }] }], known, gd.rack)];
   ok(shapes.every((c) => !c.available && typeof c.reason === 'string'), `GR-U08 no corridor without Rack 1 + Rack 2 sharing a north-south edge of axis-aligned rectangles (${shapes.map((c) => c.reason).join(' / ')})`);
@@ -656,19 +713,58 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   for (const i of new Set(half.index)) hz = Math.max(hz, g.worldZFromSceneZ(half.positions[i * 3 + 2]));
   ok(half.triangles > 0 && half.triangles < 336 && hz <= 47.5 + 0.01, `GR-U10 a 7.5 m end module keeps only rows inside its length (${half.triangles} triangles, north end ${hz.toFixed(2)} m)`);
 
-  // Relief skin: display-only displacement, zero at every stem base, hole exactly where the strip is drawn.
+  // Relief skin: display-only displacement, hole exactly where the strip is drawn, and (B2-01) the DRAWN triangle surface at
+  // every stem centre equals the engine height: measured by a Three.js vertical raycast through the actual mesh, not the
+  // continuous fade function. The same skin without stem pins shows the review's millimetre offset at off-grid stems.
   const stems = g.createStemIndex([r1, r2]);
   const phase = { x: 10, sceneZ: 0 };
-  const engineY = () => 3;
-  const heightAt = (x, zM) => engineY(x, zM) + g.GROUND_RELIEF_SCALE * g.floorReliefAtM(gd.relief, x, zM, phase) * stems.fadeAt(x, zM);
   const inStrip = (x, zM) => zM >= 20 && zM <= 40 && Math.abs(x - 20) <= 2;
-  const skin = g.buildReliefSkin({ minX: 0, maxX: 20, minZ: 0, maxZ: 40 }, heightAt, engineY, inStrip, [18, 22], [20, 40], g.GROUND_RELIEF_GRID_M);
+  const skinRect = { minX: 0, maxX: 20, minZ: 0, maxZ: 40 };
+  const meshOfSkin = (s) => {
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new Float32BufferAttribute(s.positions, 3));
+    geo.setIndex(s.index);
+    return new Mesh(geo, new MeshBasicMaterial({ side: DoubleSide }));
+  };
+  const rayY = (mesh, x, zM) => {
+    const hits = [];
+    new Raycaster(new Vector3(x, 1000, g.sceneZFromWorldZ(zM)), new Vector3(0, -1, 0)).intersectObject(mesh, false, hits);
+    return hits.length ? hits[0].point.y : null;
+  };
+  const skinCase = (engineY) => {
+    const heightAt = (x, zM) => engineY(x, zM) + g.GROUND_RELIEF_SCALE * g.floorReliefAtM(gd.relief, x, zM, phase) * stems.fadeAt(x, zM);
+    const pinned = g.buildReliefSkin(skinRect, heightAt, engineY, inStrip, [18, 22], [20, 40], g.GROUND_RELIEF_GRID_M, stems.stems());
+    const bare = g.buildReliefSkin(skinRect, heightAt, engineY, inStrip, [18, 22], [20, 40], g.GROUND_RELIEF_GRID_M);
+    const mp = meshOfSkin(pinned), mb = meshOfSkin(bare);
+    let pinnedRay = 0, bareRay = 0, interpVsRay = 0, missed = 0;
+    for (const t of r1.items) {
+      const yp = rayY(mp, t.xM, t.zM), yb = rayY(mb, t.xM, t.zM);
+      if (yp === null || yb === null) { missed += 1; continue; }
+      pinnedRay = Math.max(pinnedRay, Math.abs(yp - engineY(t.xM, t.zM)));
+      bareRay = Math.max(bareRay, Math.abs(yb - engineY(t.xM, t.zM)));
+      interpVsRay = Math.max(interpVsRay, Math.abs(g.reliefSkinSurfaceAt(pinned, t.xM, t.zM) - yp));
+    }
+    // The diagnostic's interpolator agrees with the raycast anywhere on the skin, not only at stems.
+    for (let k = 0; k < 400; k++) {
+      const x = (k * 7.31) % 20, zM = (k * 3.77) % 40;
+      if (inStrip(x, zM)) continue;
+      const y = rayY(mp, x, zM);
+      if (y !== null) interpVsRay = Math.max(interpVsRay, Math.abs(g.reliefSkinSurfaceAt(pinned, x, zM) - y));
+    }
+    mp.geometry.dispose(); mb.geometry.dispose();
+    return { pinned, pinnedRay, bareRay, interpVsRay, missed };
+  };
+  const flatCase = skinCase(() => 3);
+  const slopeCase = skinCase((x, zM) => 3 + 0.05 * x + 0.02 * zM);
+  const skin = flatCase.pinned;
   let maxRel = 0;
   for (const r of skin.relief) maxRel = Math.max(maxRel, Math.abs(r));
-  const stemOff = r1.items.map((t) => Math.abs(heightAt(t.xM, t.zM) - engineY()));
   ok(skin.vertexCount === 41 * 81 && skin.holeQuads === 4 * 40 && skin.triangles === (40 * 80 - 160) * 2 &&
-    maxRel <= g.GROUND_RELIEF_SCALE * Math.max(-gd.relief.hMinM, gd.relief.hMaxM) + 1e-6 && maxRel > 0.03 && Math.max(...stemOff) === 0,
-    `GR-U11 relief skin: 0.5 m grid (${skin.vertexCount} vertices), the drawn strip's 4 x 40 quads left out, displacement within +-${(maxRel * 100).toFixed(1)} cm (scale ${g.GROUND_RELIEF_SCALE}), exactly 0 at every stem base`);
+    maxRel <= g.GROUND_RELIEF_SCALE * Math.max(-gd.relief.hMinM, gd.relief.hMaxM) + 1e-6 && maxRel > 0.03,
+    `GR-U11 relief skin: 0.5 m grid (${skin.vertexCount} vertices), the drawn strip's 4 x 40 quads left out, displacement within +-${(maxRel * 100).toFixed(1)} cm (scale ${g.GROUND_RELIEF_SCALE})`);
+  ok([flatCase, slopeCase].every((c) => c.missed === 0 && c.pinnedRay <= 1e-6 && c.bareRay > 1e-4 && c.interpVsRay <= 1e-6) && skin.pinnedVertices > 0,
+    `GR-U11b B2-01: raycast through the drawn skin at all ${r1.items.length} stem centres (flat and sloped engine ground): max ${flatCase.pinnedRay.toExponential(1)} / ${slopeCase.pinnedRay.toExponential(1)} m from the engine height (<= 1 um), ` +
+    `${skin.pinnedVertices} vertices pinned; without the pins the same mesh shows ${(flatCase.bareRay * 1000).toFixed(2)} mm; the diagnostic interpolator matches the raycast within ${flatCase.interpVsRay.toExponential(1)} m`);
 
   // Through buildStandScene: Sitka racks get the skin (non-pickable) while the flat pick ground stays at the engine elevations.
   const groundBuild = (areasIn, knownIds) => {
@@ -676,7 +772,20 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
     const roles = (role) => b.rootGroup.children.filter((o) => o.userData && o.userData.role === role);
     const ray = new Raycaster(new Vector3(20.3, 100, g.sceneZFromWorldZ(30)), new Vector3(0, -1, 0));
     const hits = ray.intersectObjects(b.pickableGroundMeshes, false);
-    const out = { ground: b.ground, skins: roles('ground-relief').length, strips: roles('rack-strip').length, scatter: roles('floor-scatter'),
+    let skinStemMax = 0, skinStemChecked = 0;
+    for (const skinMesh of roles('ground-relief')) {
+      const a = areasIn.find((x) => x.areaId === skinMesh.userData.areaId);
+      for (const t of a.items) {
+        const down = new Raycaster(new Vector3(t.xM, 1000, g.sceneZFromWorldZ(t.zM)), new Vector3(0, -1, 0));
+        const sh = [];
+        Mesh.prototype.raycast.call(skinMesh, down, sh);
+        const ph = down.intersectObjects(b.pickableGroundMeshes, false);
+        if (!sh.length || !ph.length) continue;
+        skinStemChecked += 1;
+        skinStemMax = Math.max(skinStemMax, Math.abs(sh[0].point.y - ph[0].point.y));
+      }
+    }
+    const out = { ground: b.ground, skins: roles('ground-relief').length, strips: roles('rack-strip').length, scatter: roles('floor-scatter'), skinStemMax, skinStemChecked,
       pickHidden: b.pickableGroundMeshes.map((m) => m.visible), pickY: hits.length ? hits[0].point.y : null,
       displayPickable: [...roles('ground-relief'), ...roles('rack-strip'), ...roles('floor-scatter')].some((o) => b.pickableGroundMeshes.includes(o) || b.pickableTreeMeshes.includes(o)) };
     b.dispose();
@@ -684,9 +793,11 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   };
   const gb = groundBuild([r1, r2], known);
   const ga = gb.ground.areas;
-  ok(gb.ground.available && ga.length === 2 && ga.every((a) => a.surface === 'sitka-floor' && a.relief && a.stemBaseMaxOffsetM === 0 && a.maxAbsDisplacementM <= 0.08) &&
+  const stemCount = r1.items.length + r2.items.length;
+  ok(gb.ground.available && ga.length === 2 && ga.every((a) => a.surface === 'sitka-floor' && a.relief && a.stemBaseMaxOffsetM <= 1e-6 && a.maxAbsDisplacementM <= 0.08) &&
+    ga.reduce((n, a) => n + a.stemBaseChecked, 0) === stemCount && gb.skinStemChecked === stemCount && gb.skinStemMax <= 1e-6 &&
     gb.skins === 2 && gb.pickHidden.every((v) => v === false) && gb.pickY === 0 && !gb.displayPickable,
-    `GR-U12 Sitka racks draw a display-only relief skin (max ${Math.max(...ga.map((a) => a.maxAbsDisplacementM))} m, 0 m at stem bases); the hidden pick ground still answers at the engine elevation (${gb.pickY} m); no relief / strip / scatter mesh is pickable`);
+    `GR-U12 Sitka racks draw a display-only relief skin (max ${Math.max(...ga.map((a) => a.maxAbsDisplacementM))} m); at all ${gb.skinStemChecked} stem centres a raycast through the production skin mesh lands within ${gb.skinStemMax.toExponential(1)} m of the pick ground (diagnostic ${Math.max(...ga.map((a) => a.stemBaseMaxOffsetM)).toExponential(1)} m over ${ga.reduce((n, a) => n + a.stemBaseChecked, 0)} stems); the hidden pick ground still answers at the engine elevation (${gb.pickY} m); no relief / strip / scatter mesh is pickable`);
   ok(gb.strips === 1 && gb.ground.rackStrip.modules === 1 && gb.ground.rackStrip.triangles === 336 && gb.ground.corridor.drawnModules === 1 &&
     gb.scatter.length === 5 && gb.scatter.every((m) => !m.castShadow && m.receiveShadow),
     `GR-U13 the scene draws exactly the clear strip module (${gb.ground.rackStrip.triangles} triangles) and 5 scatter batches (receive, cast no shadow)`);

@@ -9,6 +9,8 @@
 //   UC-06  Crop and Habitat are mutually exclusive (engine);
 //   UC-07  Fell this tree on a Habitat Tree opens the explicit warning; Cancel changes nothing; confirm removes the mark and
 //          adds exactly one pending Fell;
+//   UC-07b when the Fell after the unmark is refused (another client moved the fence in between), the Habitat mark is put
+//          back, no Fell is queued and the player is told so;
 //   UC-08  candidate filters draw distinct amber (Crop) and forest-green (Habitat) halos in 2D and 2.5D for exactly the engine
 //          candidates of the racks shown, and the halos never take a map click;
 //   UC-09  < Prev | Next > steps through the engine candidates in order, selects each, centres the camera on it and opens
@@ -17,22 +19,26 @@
 //          the quoted stems as pending Prune orders;
 //   UC-11  T snaps the 2.5D camera to ~90 degrees and back to ~40 degrees with the same selected tree, the same Work Plan
 //          marks, the same camera target and no page reload or view re-read; T does nothing while typing or in a modal;
+//   UC-11c with the pointer still over a tree whose pixel shows a different tree overhead, the hover pill names the same
+//          tree before, during and after both snaps; real pointer movement resumes hit-based hover;
 //   UC-12  after an executed thinning the header pill shows the engine delta "(+x.x cm since Thinning 1)" and the inspector
 //          growth record gains its thinning checkpoint.
 //   Stage B (Sitka floor + extraction rack pack, pure-Sitka Forest Maker woodland):
 //   UC-20  the six embedded ground textures decode and the pack is in the scene (relief skins, scatter batches);
-//   UC-21  the relief is display-only: 0 m at every stem base, within the scaled amplitude, and a ground pick still returns
-//          the engine elevation; asset tree bases stay on the engine ground;
+//   UC-21  the relief is display-only: the DRAWN skin triangle surface at every stem centre is within 1 um of the engine
+//          height, the relief stays within the scaled amplitude, a ground pick still returns the engine elevation, and
+//          asset tree bases stay on the engine ground;
 //   UC-22  in a fresh woodland the Rack 1 / Rack 2 corridor is derived from the view but no strip module is drawn, because
-//          standing trunks sit inside the 3.5 m clearance band (the measured gap is reported);
-//   UC-23  after the engine fells the trunks in that band, strip modules are drawn on the shared edge, no stem of the view
-//          lies inside a drawn module, and the rack strip material renders (rendered capture for review).
+//          standing trunks touch the 4.0 m strip footprint (the measured gap is reported);
+//   UC-23  after the engine fells the trunks of the 3.5 m band (the review's sequence) and then every remaining living trunk
+//          touching the 4.0 m footprint, each drawn module's actual mesh rectangle overlaps no standing trunk circle (sides
+//          and ends, touching counts), no stem lies inside a drawn module, and the rack strip material renders (capture).
 // Usage: node drive-ui-controls.mjs --url <flat /multi URL> --viewport WxH [--out <dir outside repo>] [--chrome <path>]
 'use strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
-import { CANVAS, DIAG, STORE, apiCommand, clickEl, evaluate, fetchJson, fenceOf, launchChrome, makeAuditor, newWoodland, reread,
+import { CANVAS, DIAG, STORE, apiCommand, clickEl, evaluate, fetchJson, fenceOf, launchChrome, makeAuditor, mouseMove, newWoodland, reread,
   saveScreenshot, sleep, wait25DReady, waitFor } from './mg-cdp.mjs';
 
 const args = process.argv.slice(2);
@@ -235,6 +241,47 @@ async function run(cdp, audit) {
   await apiCommand(cdp, 'api/multi/pending/remove', { areaId: H.areaId, treeId: H.treeId });
   await reread(cdp);
 
+  // ---- UC-07b the Fell after the unmark is refused: the Habitat mark comes back and the player is told -------------------
+  // H is a Habitat Tree again (engine command); then, on the page's own Fell request only, a second client queues another
+  // tree first with the same fence, so the page's Fell arrives with a stale fence and is refused by the engine.
+  await apiCommand(cdp, 'api/multi/habitat/mark', { areaId: H.areaId, treeId: H.treeId });
+  await reread(cdp);
+  const other = await evaluate(cdp, `(async () => { const st = ${STORE}; const a = st.state.view.areas.find((x) => x.areaId === ${J(H.areaId)});
+    const t = a.trees.find((t) => t.isLiving && t.treeId !== ${J(H.treeId)} && !a.cropTreeIds.includes(t.treeId) && !a.habitatTreeIds.includes(t.treeId));
+    return t ? { areaId: a.areaId, treeId: t.treeId } : null; })()`);
+  await selectByLabel(cdp, H.treeId);
+  await evaluate(cdp, `(() => { const real = window.fetch; window.__ucRealFetch = real; window.__ucStaleOnce = true;
+    window.fetch = async (input, init) => {
+      const u = String(input && input.url ? input.url : input);
+      if (window.__ucStaleOnce && u.includes('api/multi/pending/add')) {
+        window.__ucStaleOnce = false;
+        const body = JSON.parse(init.body);
+        window.__ucOtherClient = (await real('api/multi/pending/add', { method: 'POST', cache: 'no-store', credentials: 'omit', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fence: body.fence, areaId: ${J(other && other.areaId)}, treeId: ${J(other && other.treeId)}, reason: 'UC-07b second client' }) })).status;
+      }
+      return real(input, init);
+    }; return true; })()`);
+  const f7c0 = await facts(cdp, H.areaId, H.treeId);
+  await clickEl(cdp, '#add-reference');
+  await sleep(300);
+  await clickEl(cdp, '#habitat-fell-confirm');
+  await waitFor(cdp, `(async () => (${STORE}).state.habitatFellOutcome !== null)()`, 'habitat fell outcome', 15000).catch(() => {});
+  await idle(cdp);
+  await sleep(300);
+  const outcome7 = await evaluate(cdp, `(async () => (${STORE}).state.habitatFellOutcome)()`);
+  const otherStatus = await evaluate(cdp, `window.__ucOtherClient || null`);
+  await evaluate(cdp, `(() => { window.fetch = window.__ucRealFetch; return true; })()`);
+  const f7c = await facts(cdp, H.areaId, H.treeId);
+  check(f7c0.habitat && other !== null && otherStatus === 200 && outcome7 && outcome7.treeId === H.treeId && outcome7.fellQueued === false && outcome7.restored === true &&
+    outcome7.fellCode === 'PlayerPlanStateStale' && f7c.habitat && f7c.status === 'Living' && f7c.chip === 'H · Habitat Tree' &&
+    /Fell order not queued/.test(f7c.alert) && /designation was restored/.test(f7c.alert), 'UC-07b',
+    `a refused Fell after the unmark (second client moved the fence: ${outcome7 && outcome7.fellCode}) restores the Habitat mark (habitat=${f7c.habitat}, status ${f7c.status}, chip "${f7c.chip}") and says so: "${f7c.alert.slice(0, 120)}"`,
+    { outcome7, otherStatus, f7c0: { habitat: f7c0.habitat, pending: f7c0.pending }, f7c });
+  // Undo the second client's order and the Habitat mark so the sections below start as before.
+  if (other) await apiCommand(cdp, 'api/multi/pending/remove', { areaId: other.areaId, treeId: other.treeId });
+  await apiCommand(cdp, 'api/multi/habitat/unmark', { areaId: H.areaId, treeId: H.treeId });
+  await reread(cdp);
+
   // ---- UC-09 stepper ---------------------------------------------------------------------------------------------------------
   await reread(cdp);
   const list = await evaluate(cdp, `(async () => { const st = ${STORE}; const c = st.state.candidates; return c && c.crop ? [...c.crop.map((x) => ({ ...x, kind: 'crop' })), ...c.habitat.map((x) => ({ ...x, kind: 'habitat' }))] : null; })()`);
@@ -330,6 +377,46 @@ async function run(cdp, audit) {
   await evaluate(cdp, `(() => { const i = document.getElementById('quick-id'); i.value = ''; return true; })()`);
   check(typed === false && modal === false, 'UC-11b', 'T does nothing while typing in the tree-label box or while the Work Plan overlay owns focus', { typed, modal });
 
+  // UC-11c (A5-01): find a pixel over a tree in the angled view whose overhead pixel shows a different tree (or none), hover
+  // that tree with a real pointer move, then snap there and back without moving the pointer.
+  await blurActive(cdp);
+  const hoverPts = await evaluate(cdp, `(async () => { const d = ${DIAG}; const canvas = ${CANVAS}; const rect = canvas.getBoundingClientRect(); const out = [];
+    for (let gy = 0.25; gy <= 0.8 && out.length < 60; gy += 0.05) for (let gx = 0.2; gx <= 0.8 && out.length < 60; gx += 0.04) {
+      const x = Math.round(rect.left + rect.width * gx), y = Math.round(rect.top + rect.height * gy);
+      if (document.elementFromPoint(x, y) !== canvas) continue;
+      const h = d.hitTestClientPoint(x, y); if (h && h.hitKind === 'tree') out.push({ x, y, treeId: h.treeId }); }
+    return out; })()`);
+  await key(cdp, 't', 'KeyT');
+  await sleep(800);
+  const overIds = await evaluate(cdp, `(async () => { const d = ${DIAG}; return ${J(hoverPts)}.map((p) => { const h = d.hitTestClientPoint(p.x, p.y); return h && h.hitKind === 'tree' ? h.treeId : null; }); })()`);
+  await key(cdp, 't', 'KeyT');
+  await sleep(800);
+  const hp = hoverPts.find((p, i) => overIds[i] !== p.treeId) || null;
+  let hb = null, ho = null, ha = null, hm = null;
+  if (hp) {
+    await mouseMove(cdp, hp.x + 4, hp.y + 2);
+    await sleep(120);
+    await mouseMove(cdp, hp.x, hp.y);
+    await waitFor(cdp, `(async () => { const d = ${DIAG}; return d.hover.visible && d.hover.treeId === ${J(hp.treeId)}; })()`, 'hover before snap', 5000).catch(() => {});
+    hb = await diag(cdp, 'd.hover');
+    await key(cdp, 't', 'KeyT');
+    await sleep(350);
+    const mid = await diag(cdp, '({ hover: d.hover, animating: d.camera.snap && d.camera.snap.animating })');
+    await sleep(600);
+    ho = await diag(cdp, '({ hover: d.hover, el: d.camera.elevationDeg, under: (() => { const h = d.hitTestClientPoint(' + hp.x + ', ' + hp.y + '); return h && h.hitKind === "tree" ? h.treeId : null; })() })');
+    ho.mid = mid;
+    await key(cdp, 't', 'KeyT');
+    await sleep(900);
+    ha = await diag(cdp, '({ hover: d.hover, polar: d.camera.polarAngleDeg })');
+    await mouseMove(cdp, hp.x + 3, hp.y + 3);
+    await sleep(350);
+    hm = await diag(cdp, 'd.hover');
+  }
+  check(hp !== null && hb.visible && hb.treeId === hp.treeId && ho.hover.visible && ho.hover.treeId === hp.treeId && ho.hover.held && ho.el >= 89.9 &&
+    ho.under !== hp.treeId && ho.mid.hover.treeId === hp.treeId && ha.hover.visible && ha.hover.treeId === hp.treeId && Math.abs(ha.polar - 40) < 0.5 && !hm.held,
+    'UC-11c', `pointer fixed at (${hp && hp.x}, ${hp && hp.y}): hovered ${hb && hb.treeId} before T, ${ho && ho.hover.treeId} overhead (the pixel now shows ${ho && ho.under}), ${ha && ha.hover.treeId} back at 40 deg; a real pointer move ends the hold (held=${hm && hm.held})`,
+    { hp, hb, ho, ha, hm });
+
   // ---- UC-12 header delta after a thinning -----------------------------------------------------------------------------------
   // Clear the queued prunes, fell two non-Crop stems, approve and execute (setup through the engine commands), then read the
   // header and the growth record of a surviving tree.
@@ -382,38 +469,59 @@ async function stageB(cdp, audit) {
       const h = d.hitTestClientPoint(rect.left + rect.width * gx, rect.top + rect.height * gy); if (h && h.hitKind === 'ground') out.push(h.elevationM); }
     const st = ${STORE}; const trees = d.assetTreeSample(40); return { groundElevations: out, treeBaseY: trees.map((t) => t.trunkTranslation[1]),
       engineElev: trees.map((t) => { const a = st.state.view.areas.find((x) => x.areaId === t.areaId); const tr = a && a.trees.find((x) => x.treeId === t.treeId); return tr ? (tr.elevationM || 0) : null; }) }; })()`);
-  check(gnd.areas.every((a) => a.stemBaseMaxOffsetM === 0 && a.maxAbsDisplacementM > 0.01 && a.maxAbsDisplacementM <= 0.08) &&
+  const stemTotal = await evaluate(cdp, `(async () => (${STORE}).state.view.areas.filter((a) => ${J(shown)}.includes(a.areaId)).reduce((n, a) => n + a.trees.length, 0))()`);
+  check(gnd.areas.every((a) => a.stemBaseMeasure === 'drawn triangle surface at the stem centre' && a.stemBaseMaxOffsetM <= 1e-6 && a.pinnedVertices > 0 &&
+      a.maxAbsDisplacementM > 0.01 && a.maxAbsDisplacementM <= 0.08) && gnd.areas.reduce((n, a) => n + a.stemBaseChecked + a.stemBaseUnderStrip, 0) >= stemTotal &&
     pick.groundElevations.length > 0 && pick.groundElevations.every((e) => Math.abs(e) < 1e-6) && pick.treeBaseY.length > 0 &&
     pick.treeBaseY.every((y, i) => Math.abs(y - pick.engineElev[i]) < 1e-6), 'UC-21',
-    `the micro-relief is display-only: displayed up to ${Math.max(...gnd.areas.map((a) => a.maxAbsDisplacementM))} m, exactly 0 m at every stem base; ${pick.groundElevations.length} ground picks return the engine elevation (${[...new Set(pick.groundElevations)].join(', ')} m) and ${pick.treeBaseY.length} asset tree bases sit at their engine elevation`,
-    { pick, areas: gnd.areas.map((a) => ({ areaId: a.areaId, max: a.maxAbsDisplacementM, stem: a.stemBaseMaxOffsetM })) });
+    `the micro-relief is display-only: displayed up to ${Math.max(...gnd.areas.map((a) => a.maxAbsDisplacementM))} m; the drawn skin triangles at ${gnd.areas.reduce((n, a) => n + a.stemBaseChecked, 0)} stem centres (of ${stemTotal} records) are within ${Math.max(...gnd.areas.map((a) => a.stemBaseMaxOffsetM)).toExponential(1)} m of the engine height (${gnd.areas.reduce((n, a) => n + a.pinnedVertices, 0)} vertices pinned under trunks); ${pick.groundElevations.length} ground picks return the engine elevation (${[...new Set(pick.groundElevations)].join(', ')} m) and ${pick.treeBaseY.length} asset tree bases sit at their engine elevation`,
+    { pick, stemTotal, areas: gnd.areas.map((a) => ({ areaId: a.areaId, max: a.maxAbsDisplacementM, stem: a.stemBaseMaxOffsetM, checked: a.stemBaseChecked, underStrip: a.stemBaseUnderStrip, pinned: a.pinnedVertices })) });
 
   const c0 = gnd.corridor;
   check(c0 && c0.available && c0.centreXM === 20 && c0.rack1 === 'MA-A' && c0.rack2 === 'MA-B' && c0.drawnModules === 0 && gnd.strip.modules === 0 &&
-    c0.nearestTrunkSurfaceM < c0.clearHalfWidthM && c0.modules.length === 3 && c0.modules.map((m) => m.lengthM).join(',') === '20,20,7.5', 'UC-22',
-    `fresh woodland: corridor on the Rack 1 / Rack 2 edge x = ${c0 && c0.centreXM} m (modules ${c0 && c0.modules.map((m) => m.lengthM).join(' / ')} m), but the nearest trunk surface is ${c0 && c0.nearestTrunkSurfaceM} m from the centreline (< ${c0 && c0.clearHalfWidthM} m), so no strip is drawn: "${c0 && c0.reason}"`,
+    c0.gateHalfWidthM === 2 && c0.nearestTrunkSurfaceM < c0.gateHalfWidthM && c0.modules.length === 3 && c0.modules.map((m) => m.lengthM).join(',') === '20,20,7.5', 'UC-22',
+    `fresh woodland: corridor on the Rack 1 / Rack 2 edge x = ${c0 && c0.centreXM} m (modules ${c0 && c0.modules.map((m) => m.lengthM).join(' / ')} m), but the nearest trunk surface is ${c0 && c0.nearestTrunkSurfaceM} m from the centreline (< ${c0 && c0.gateHalfWidthM} m, the drawn strip half-width), so no strip is drawn: "${c0 && c0.reason}"`,
     { corridor: c0 });
 
-  // Fell every standing trunk inside the 3.5 m band (engine Fell orders, approve, execute), as a first thinning cuts a rack.
-  const band = await evaluate(cdp, `(async () => { const st = ${STORE}; const out = [];
-    for (const a of st.state.view.areas) for (const t of a.trees) if (t.isLiving && Math.abs(t.xm - 20) - t.dbhCm / 200 < 1.75) out.push({ areaId: a.areaId, treeId: t.treeId });
-    return out; })()`);
-  let refused = 0;
-  for (const t of band) { const r = await apiCommand(cdp, 'api/multi/pending/add', { ...t, reason: 'UC-23 extraction rack' }); if (!r.ok) refused += 1; }
-  const ap = await apiCommand(cdp, 'api/multi/plan/approve', {});
-  const plan = ap.payload && ap.payload.view ? ap.payload.view.approved : null;
-  const ex = plan ? await apiCommand(cdp, 'api/multi/plan/execute', { planId: plan.planId, executionKey: plan.executionKey }) : { ok: false };
-  await reread(cdp);
-  await waitFor(cdp, `(async () => { const d = ${DIAG}; return d && d.ground && d.ground.corridor && d.ground.corridor.drawnModules > 0; })()`, 'strip drawn', 30000).catch(() => {});
-  const g1 = await diag(cdp, '({ corridor: d.ground.corridor, strip: d.ground.rackStrip, meshes: d.meshes.filter((m) => /rack-strip/.test(m.name)).map((m) => m.name) })');
-  const viewTrees = await evaluate(cdp, `(async () => (${STORE}).state.view.areas.flatMap((a) => a.trees.filter((t) => t.isLiving || (t.death && t.death.lifeState !== 'FelledStump')).map((t) => ({ id: t.treeId, x: t.xm, z: t.zm, r: t.dbhCm / 200 }))))()`);
-  const c1 = g1.corridor;
-  const drawn = c1 ? c1.modules.filter((m) => m.clear) : [];
-  const insideStrip = viewTrees.filter((t) => drawn.some((m) => t.z >= m.z0M && t.z <= m.z1M) && Math.abs(t.x - c1.centreXM) <= c1.clearHalfWidthM + t.r);
-  check(band.length > 0 && refused === 0 && ex.ok && drawn.length > 0 && g1.strip.modules === drawn.length && g1.meshes.length === drawn.length &&
-    insideStrip.length === 0 && c1.centreXM === 20 && c1.widthM === 4 && c1.gaugeM === 2 && JSON.stringify(c1.rutCentresM) === '[-1,1]', 'UC-23',
-    `after the engine felled the ${band.length} trunks in the 3.5 m band, ${g1.strip.modules} strip module(s) are drawn on x = ${c1 && c1.centreXM} m (4.0 m wide, ruts at -1 / +1 m = 2.0 m gauge along Z, ${g1.strip.triangles} triangles); ${insideStrip.length} standing stems of the view fall inside a drawn module`,
-    { band: band.length, refused, execute: ex.refusal || null, corridor: c1 && { drawn: drawn.map((m) => [m.z0M, m.z1M]), reason: c1.reason, nearest: c1.nearestTrunkSurfaceM }, insideStrip });
+  // Phase 1 (the independent review's sequence): fell every living trunk inside the 3.5 m band (engine Fell orders, approve,
+  // execute). Phase 2: fell every remaining living trunk touching the 4.0 m strip footprint, as a first thinning cuts a rack.
+  // After each phase, every drawn module's ACTUAL mesh rectangle (the vertices its triangles use) is checked against every
+  // standing trunk circle of the view (living or dead, felled stumps excluded): touching or overlapping counts as a failure.
+  const touches = (t, r) => { const dx = Math.max(r.minX - t.x, 0, t.x - r.maxX), dz = Math.max(r.minZ - t.z, 0, t.z - r.maxZ); return dx * dx + dz * dz <= t.r * t.r; };
+  const fellPhase = async (filterSrc, label) => {
+    const ids = await evaluate(cdp, `(async () => { const st = ${STORE}; const out = []; const keep = ${filterSrc};
+      for (const a of st.state.view.areas) for (const t of a.trees) if (t.isLiving && keep(t)) out.push({ areaId: a.areaId, treeId: t.treeId });
+      return out; })()`);
+    let refusedN = 0;
+    for (const t of ids) { const r = await apiCommand(cdp, 'api/multi/pending/add', { ...t, reason: label }); if (!r.ok) refusedN += 1; }
+    const apx = await apiCommand(cdp, 'api/multi/plan/approve', {});
+    const pl = apx.payload && apx.payload.view ? apx.payload.view.approved : null;
+    const exx = pl ? await apiCommand(cdp, 'api/multi/plan/execute', { planId: pl.planId, executionKey: pl.executionKey }) : { ok: false };
+    await reread(cdp);
+    await sleep(600);
+    const gg = await diag(cdp, '({ corridor: d.ground.corridor, strip: d.ground.rackStrip, meshes: d.meshes.filter((m) => /rack-strip/.test(m.name)).map((m) => m.name) })');
+    const standing = await evaluate(cdp, `(async () => (${STORE}).state.view.areas.flatMap((a) => a.trees.filter((t) => t.isLiving || (t.death && t.death.lifeState !== 'FelledStump')).map((t) => ({ id: t.treeId, x: t.xm, z: t.zm, r: t.dbhCm / 200 }))))()`);
+    const c = gg.corridor;
+    const drawnM = c ? c.modules.filter((m) => m.clear) : [];
+    const overlapsM = [];
+    for (const rect of gg.strip.meshRects || []) for (const t of standing) if (touches(t, rect)) overlapsM.push({ module: rect.module, id: t.id, x: t.x, z: t.z, r: t.r });
+    const insideM = standing.filter((t) => drawnM.some((m) => t.z >= m.z0M && t.z <= m.z1M) && Math.abs(t.x - c.centreXM) <= c.gateHalfWidthM + t.r);
+    return { felled: ids.length, refused: refusedN, executed: Boolean(exx.ok), corridor: c, strip: gg.strip, meshes: gg.meshes, drawn: drawnM, overlaps: overlapsM, inside: insideM, standing: standing.length };
+  };
+  const p1 = await fellPhase('(t) => Math.abs(t.xm - 20) - t.dbhCm / 200 < 1.75', 'UC-23 extraction rack (3.5 m band)');
+  const p2 = await fellPhase(`(t) => { const dx = Math.max(Math.abs(t.xm - 20) - 2, 0); const dz = Math.max(0 - t.zm, 0, t.zm - 47.5); const r = t.dbhCm / 200; return dx * dx + dz * dz <= r * r; }`,
+    'UC-23 extraction rack (4.0 m strip)');
+  const rectsOk = (p) => (p.strip.meshRects || []).length === p.drawn.length && (p.strip.meshRects || []).every((r) => Math.abs(r.minX - 18) < 1e-3 && Math.abs(r.maxX - 22) < 1e-3);
+  check(p1.felled > 0 && p1.refused === 0 && p1.executed && p1.overlaps.length === 0 && p1.inside.length === 0 && p1.strip.modules === p1.drawn.length && rectsOk(p1), 'UC-23a',
+    `after the review's 3.5 m band clearance (${p1.felled} trunks felled) ${p1.drawn.length} module(s) are drawn (${p1.drawn.map((m) => m.z0M + '-' + m.z1M).join(', ') || 'none'}); actual mesh rectangle vs standing trunk overlaps = ${p1.overlaps.length} over ${p1.standing} standing stems; withheld: ${p1.corridor.modules.filter((m) => !m.clear).map((m) => m.index + ' (' + m.blockingTreeIds.join(' ') + ')').join(', ') || 'none'}`,
+    { felled: p1.felled, drawn: p1.drawn.map((m) => [m.z0M, m.z1M]), rects: p1.strip.meshRects, overlaps: p1.overlaps, withheld: p1.corridor.modules.filter((m) => !m.clear) });
+  const c1 = p2.corridor;
+  const drawn = p2.drawn;
+  const g1 = { strip: p2.strip, meshes: p2.meshes };
+  check(p2.refused === 0 && p2.executed && drawn.length > 0 && p2.overlaps.length === 0 && p2.inside.length === 0 && g1.strip.modules === drawn.length && g1.meshes.length === drawn.length && rectsOk(p2) &&
+    c1.centreXM === 20 && c1.widthM === 4 && c1.gaugeM === 2 && JSON.stringify(c1.rutCentresM) === '[-1,1]', 'UC-23',
+    `after the remaining ${p2.felled} living trunks touching the 4.0 m footprint were felled, ${g1.strip.modules} strip module(s) are drawn on x = ${c1 && c1.centreXM} m (mesh x ${(p2.strip.meshRects || []).map((r) => r.minX.toFixed(3) + '..' + r.maxX.toFixed(3)).join(', ')}, ruts at -1 / +1 m = 2.0 m gauge along Z, ${g1.strip.triangles} triangles); actual mesh rectangle vs standing trunk overlaps = ${p2.overlaps.length}, ${p2.inside.length} stems inside a drawn module (inclusive edge)`,
+    { felled: p2.felled, drawn: drawn.map((m) => [m.z0M, m.z1M]), rects: p2.strip.meshRects, overlaps: p2.overlaps, inside: p2.inside, withheld: c1.modules.filter((m) => !m.clear), nearest: c1.nearestTrunkSurfaceM });
   if (outDir && drawn.length > 0) {
     await evaluate(cdp, `(async () => { const d = ${DIAG}; return d.frameWorldPoint(20, 0, ${(drawn[0].z0M + drawn[0].z1M) / 2}, { zoom: 2.4, polarDeg: 40, azimuthDeg: 22 }); })()`);
     telemetry.rackShot = await saveScreenshot(cdp, outDir, `uc-rack-strip-${vp}.png`);
