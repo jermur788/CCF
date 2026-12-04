@@ -43,6 +43,60 @@ const FOREST_MAKER_DISCLOSURE =
   'GAMEPLAY VALUES, NOT A YIELD TABLE. CONNECTED WOODLAND: GROWTH, CROWNS AND SEED RAIN USE ALL RACKS; DENSITY MORTALITY, ' +
   'WORK PLANS AND SUMMARIES STAY PER RACK. NOT UNITY NUMERICAL OR GEOMETRY PARITY.';
 
+// Scenario 2 — Working Mixed Forest. Core's preset list (ForestMakerPresets.All, which feeds api/multi/woodland/options)
+// deliberately leaves this preset out and there is no preview route that takes a preset id, so this card is described here
+// and shows a static preview. Creation still posts choice 'preset' + the preset id and the engine builds the stand; the
+// dialog computes no forestry values for it (D-020).
+const SCENARIO2 = Object.freeze({
+  presetId: 'working-mixed-forest-v1',
+  choiceValue: 'preset:working-mixed-forest-v1',
+  title: 'Scenario 2 — Working Mixed Forest',
+  description:
+    'A 60×80 m (0.48 ha) 3-rack developing mixed stand: 50% Sitka spruce, 20% Scots pine, 15% Sessile oak, and 15% ' +
+    'European beech arranged in realistic spatial pockets.',
+  siteNote: 'Site fixed by this preset: Dry Ridge 25 % / Moist Slope 75 %.',
+  previewNote: 'The engine generates the stand deterministically from the preset.',
+});
+// True while the Scenario 2 card is the selected choice, so its switch defaults are applied once per selection change
+// and the player can still turn a switch off afterwards.
+let scenario2Applied = false;
+// The switch values in effect just before Scenario 2 was entered, put back when the selection leaves Scenario 2 so its
+// defaults never leak into another preset's create body.
+let scenario2Saved = null;
+
+function isScenario2Selected() {
+  return selectedChoice() === SCENARIO2.choiceValue;
+}
+
+const SCENARIO2_SWITCH_IDS = ['woodland-economy', 'woodland-standing-deadwood', 'woodland-jay', 'woodland-nearby-oak', 'woodland-storm'];
+
+function saveSwitchesBeforeScenario2() {
+  scenario2Saved = {};
+  for (const id of SCENARIO2_SWITCH_IDS) scenario2Saved[id] = byId(id).checked;
+}
+
+function restoreSwitchesAfterScenario2() {
+  if (!scenario2Saved) return;
+  for (const id of SCENARIO2_SWITCH_IDS) byId(id).checked = scenario2Saved[id];
+  scenario2Saved = null;
+}
+
+// Static card: no server preview exists for it. Bumping previewSeq first makes any server reply still in flight for an
+// earlier choice stale, so it can neither replace this box nor disable Create.
+function showScenario2Preview() {
+  previewSeq++;
+  renderPreviewBox(null, null, null, SCENARIO2);
+  byId('woodland-create').disabled = false;
+}
+
+function applyScenario2Defaults() {
+  byId('woodland-economy').checked = true;
+  byId('woodland-standing-deadwood').checked = true;
+  byId('woodland-jay').checked = true;
+  byId('woodland-nearby-oak').checked = false;
+  byId('woodland-storm').checked = false;
+}
+
 function presetTitle(preset) {
   const base = RACK_PRESET_TITLES[preset.presetId];
   return base && preset.recipe ? base + ' (' + preset.recipe.laneCount + ' racks)' : preset.title;
@@ -176,8 +230,10 @@ function renderCustomVisibility() {
   byId('woodland-natural').hidden = choice !== 'preset' && choice !== 'custom';
   const jay = byId('woodland-jay').checked;
   const nearby = byId('woodland-nearby-oak');
-  nearby.disabled = !jay;
-  if (!jay) nearby.checked = false;
+  // Scenario 2 keeps nearby oak off and locked; every other choice follows the jay rule.
+  const lockNearby = isScenario2Selected() || !jay;
+  nearby.disabled = lockNearby;
+  if (lockNearby) nearby.checked = false;
   byId('woodland-nearby-choice').hidden = !nearby.checked;
   renderPatternVisibility();
 }
@@ -189,6 +245,7 @@ function siteLock() {
   if (choice === 'custom') return 'Custom woodlands use their own painted 2.5 m moisture grid.';
   if (choice === 'ma-1' || choice === 'ma-1-mixed') return 'Built-in stands keep NeutralLegacy (frozen Save v2 has no moisture class).';
   if (choice === 'preset') {
+    if (presetId === SCENARIO2.presetId) return SCENARIO2.siteNote;
     const preset = opts && (opts.presets || []).find((p) => p.presetId === presetId);
     if (preset && preset.siteFixed) return 'Site fixed by this preset: ' + preset.siteLabel + '.';
   }
@@ -220,9 +277,18 @@ function selectedSiteMoisture() {
   return select && !select.disabled && select.value ? select.value : null;
 }
 
-function renderPreviewBox(preview, refusal, builtIn) {
+function renderPreviewBox(preview, refusal, builtIn, staticCard) {
   const box = byId('woodland-preview');
   if (!box) return;
+  if (staticCard) {
+    box.className = 'woodland-preview ok';
+    box.replaceChildren(
+      el('p', { class: 'woodland-preview-title' }, staticCard.title),
+      el('p', { class: 'small-note' }, staticCard.description),
+      el('p', { class: 'small-note' }, staticCard.previewNote),
+      el('p', { class: 'small-note' }, FOREST_MAKER_DISCLOSURE));
+    return;
+  }
   if (builtIn) {
     box.className = 'woodland-preview ok';
     box.replaceChildren(
@@ -356,6 +422,10 @@ export async function requestWoodlandPreview() {
     byId('woodland-create').disabled = false;
     return;
   }
+  if (choice === 'preset' && presetId === SCENARIO2.presetId) {
+    showScenario2Preview();
+    return;
+  }
 
   const seq = ++previewSeq;
   renderPreviewBox(null, null, null);
@@ -383,8 +453,21 @@ export async function requestWoodlandPreview() {
 export function onWoodlandFieldChanged() {
   starterRecipe = null;
   builderState.shapeValues = Object.assign({}, builderState.shapeValues, readShapeValues());
+  const scenario2 = isScenario2Selected();
+  if (scenario2 && !scenario2Applied) {
+    saveSwitchesBeforeScenario2();
+    applyScenario2Defaults();
+  } else if (!scenario2 && scenario2Applied) {
+    restoreSwitchesAfterScenario2();
+  }
+  scenario2Applied = scenario2;
   renderCustomVisibility();
   if (previewTimer) window.clearTimeout(previewTimer);
+  previewTimer = 0;
+  if (scenario2) {
+    showScenario2Preview(); // no debounce: nothing to request, and it must beat any earlier reply
+    return;
+  }
   previewTimer = window.setTimeout(() => {
     previewTimer = 0;
     requestWoodlandPreview();
@@ -497,6 +580,7 @@ function populateOptionsUi(opts) {
       preset.totalStems + ' stems · ' + preset.cellCount + ' cells · ' + preset.experimentId,
       preset.presetId === 'fm-064-sitka-edge-broadleaves-v1', 'woodland-choice');
   }
+  addRadio(rows, SCENARIO2.choiceValue, SCENARIO2.title, SCENARIO2.description, false, 'woodland-choice');
   for (const b of (opts.builtIns || [])) {
     addRadio(rows, b.key, rackText(b.title), rackText(b.badge), false, 'woodland-choice');
   }
@@ -522,6 +606,8 @@ function populateOptionsUi(opts) {
   byId('woodland-standing-deadwood').checked = false;
   byId('woodland-economy').checked = Boolean(opts.current && opts.current.economyEnabled);
   state.hasUnsavedProgress = Boolean(opts.current && opts.current.hasUnsavedProgress);
+  scenario2Saved = null;
+  scenario2Applied = false; // the default radio is not Scenario 2, so no Scenario 2 state carries over a re-open
   renderCustomVisibility();
 }
 
