@@ -121,4 +121,99 @@ G4 approval is withheld for F1–F3. Fix shared-context/general-rule routing and
 
 Only this review file is authorized for this lane. Dashboard ingestion/publication and Drive mirror synchronization were not performed or verified; the manager must track that outstanding operational follow-up.
 
+Original review decision: NEEDS CHANGES.
+
+## Re-review of 236ddccb
+
+Independently inspected repaired candidate `236ddccb9f4c4df989a3daa9b0f6bbc35558d33c` at review merge HEAD `76de81d07f891e5cc778c76ba2531e60c831e8f5` on 2026-12-04. The author's repair summary was not used as verification evidence. Original findings and evidence above are retained as history; this section is the current assessment. Only this report is edited in this lane.
+
+All commands ran with absolute worktree `/home/jer/Development/CCF-HP-Worktrees/CCF-Multi-2D-AgentInstructionsSlim-Review-20261204`, through `wsl -d Ubuntu --cd <absolute-worktree> bash -lc <command>` or Python supplied on stdin through the same `--cd`. Initial `git status --short` returned no output; branch and HEAD matched the packet. No unrelated changes were present.
+
+### New evidence
+
+| Gate | Command / inspection | Result |
+|---|---|---|
+| 1 ? entry size | `wc -c AGENTS.md` | PASS: `2488 AGENTS.md`, <= 2500. |
+| 2 ? bounded paths | `git diff --name-only d3e8ec86...HEAD` and Python exact allowlist assertion | PASS: the original eight allowed paths plus this report only; exact output below. |
+| 3 ? archive integrity | `sha256sum Docs/Project/coordination/archive/active-tasks-2026-11.md`; `git show d3e8ec86:Docs/Project/coordination/active-tasks.md | sha256sum` | PASS: exact matching digest output below. |
+| 4 ? coordination size | `wc -c Docs/Project/coordination/active-tasks.md` | PASS: `791 Docs/Project/coordination/active-tasks.md`, <= 4096. |
+| 5 ? table paths | Python extracted every backtick-enclosed `.md` reference in table rows; bare filenames resolved under `Docs/Project/`; asserted 11 existing files | PASS: all eleven resolve; exact output below. The immediately preceding full `Docs/Project/decision-log.md` reference makes ?same folder? unambiguously `Docs/Project/`, including game-brief.md and research-index.md. |
+| 6 ? protected paths | `git diff --name-only d3e8ec86...HEAD -- Tools/ Assets/ Packages/ ProjectSettings/ CLAUDE.md Docs/Project/instructions/shared-project-instructions.md Docs/Project/instructions/chatgpt-role.md Docs/Project/instructions/claude-role.md` | PASS: empty output. |
+| 7 ? fences / preservation | Direct inspection, plus Python counted section bullets and repeated original pre-audit substantive-line preservation check | PASS for all 11 fences, 6 universal Working rules and verbatim text preservation. Applicability remains incomplete for F3; text existence alone does not close it. |
+| 8 ? remote branches | `git ls-remote --heads origin main integration/2d-sim` | PASS: both unchanged; exact output below. |
+
+Gate 2 exact output:
+
+```text
+AGENTS.md
+Docs/Handoffs/MultiRack-Simulation-20261204/agent-instructions-slim/HANDOFF.md
+Docs/Handoffs/MultiRack-Simulation-20261204/agent-instructions-slim/INDEPENDENT-REVIEW.md
+Docs/Project/coordination/active-tasks.md
+Docs/Project/coordination/archive/active-tasks-2026-11.md
+Docs/Project/instructions/assets-blender.md
+Docs/Project/instructions/ecology-teaching.md
+Docs/Project/instructions/multi-agent.md
+Docs/Project/instructions/unity-3d.md
+```
+
+Gate 3 exact output, in command order:
+
+```text
+a45b722413c2d27c2bf99c021cafcadc5d7ad80dc7e18ebda6c1e1fb2627b987  Docs/Project/coordination/archive/active-tasks-2026-11.md
+a45b722413c2d27c2bf99c021cafcadc5d7ad80dc7e18ebda6c1e1fb2627b987  -
+```
+
+Python path, preservation, bullet-count and allowlist exact output:
+
+```text
+True Docs/Project/AgentWorkflow.md
+True Docs/Project/current-milestone.md
+True Docs/Project/decision-log.md
+True Docs/Project/game-brief.md
+True Docs/Project/research-index.md
+True Docs/Project/instructions/unity-3d.md
+True Docs/Project/unity-project-overview.md
+True Docs/Project/instructions/assets-blender.md
+True Docs/Project/instructions/ecology-teaching.md
+True Docs/Project/instructions/multi-agent.md
+True Docs/Project/coordination/active-tasks.md
+Missing substantive pre-audit lines: []
+Never break these bullets: 11
+Working rules bullets: 6
+Unexpected changed paths: []
+```
+
+Gate 8 exact output (SHA and ref separated by a tab):
+
+```text
+d3e8ec8602fc0428ffbe481739a09cec23a20377	refs/heads/integration/2d-sim
+bdeb6a324acaf4129c10fb0846faac8b64974360	refs/heads/main
+```
+
+Live main coordination was fetched again using Python `urllib.request.urlopen` against the same raw GitHub URL recorded above. Exact diagnostic output:
+
+```text
+Live main coordination fetched: 903010 bytes
+Targeted live coordination matches: []
+```
+
+The targeted lookup searched case-insensitively for `agent-instructions-slim` and `agentinstructionsslim`. This is not a declaration that all relevant locks are absent; the packet grants this report-only lane. No coordination state was changed.
+
+### Findings dispositions
+
+| Finding | Disposition | Independent evidence |
+|---|---|---|
+| F1 | RESOLVED | AGENTS.md retains the requested opening verbatim, but the immediately following sentence explicitly subordinates scope to user > decision log > current milestone > game brief and forbids waiving owner approval, frozen baselines, asset preservation or the fences. Read together, these sentences remove the unqualified safety override. |
+| F2 | RESOLVED | ?Every task start? routes all workers to AgentWorkflow and current milestone; ?When relevant? routes decision log, game brief and research index. The final sentence permits skipping only the two Unity rows. All paths resolve. Targeted relevant-section reading is acceptable as stated in the original review. |
+| F3 | PARTIALLY RESOLVED | The six Working rules apply universally and restore intended-file declaration, architecture/save/package trade-offs, Git status, simple C#, no silent rewrites/speculative whole-loop work, observable verification and fact/assumption/proposal separation. However, the original finding's shared `.vscode/settings.json` protection and user-settings/external-workspace route remain only in unity-3d.md:40?41, which 2D workers explicitly skip. The full pre-change material gameplay/rendering/project-structure trade-off duty also remains only in unity-3d.md:24; the universal summary names only architecture, save-data and packages. The root Ecology / teaching copy trigger still does not match the destination's applicability to general user explanations, so the learner-oriented explanation duty is still not universally discoverable. These are retained portions of original F3, not new taste objections. |
+| F4 | RESOLVED | The root generated `.sln`/`.csproj` rule now permits ?a specific reason?, matching the preserved Unity rule. The generated-folder prohibition, including bin, is unchanged from the initially reviewed candidate and does not create an exception-policy conflict. |
+
+No new blocking defect was introduced by the repair. ?Same folder? has a clear antecedent; the new universal rules and more detailed Unity rules can coexist. The eleven fences remain present, with only the intended F4 exception alignment. The outstanding defect is incomplete closure of original F3, rather than a new issue.
+
+### Required remaining repair and verdict
+
+Make the remaining shared F3 duties discoverable outside the Unity-only route: protect tracked VS Code settings and point to user settings/external workspaces; cover material gameplay/rendering/project-structure trade-offs; route ordinary user explanations to the existing learner-oriented communication rules. This may be a compact generally applicable route rather than duplicated prose. Keep the 2500-byte gate and rerun it after repair. No implementation change by this reviewer is authorized.
+
+G4 remains NEEDS CHANGES solely for the remaining F3 applicability gap. No merge, PR, Unity/build/runtime verification, dashboard ingestion/publication or Drive mirror refresh was performed. Dashboard and mirror synchronization remain an operational follow-up for the manager; no integrated or verified project state is claimed.
+
 INTEGRATION DECISION: NEEDS CHANGES
