@@ -10,7 +10,12 @@
 //   UC-07  Fell this tree on a Habitat Tree opens the explicit warning; Cancel changes nothing; confirm removes the mark and
 //          adds exactly one pending Fell;
 //   UC-07b when the Fell after the unmark is refused (another client moved the fence in between), the Habitat mark is put
-//          back, no Fell is queued and the player is told so;
+//          back, no Fell is queued and the player is told so (T1); the alert never says "Nothing else changed" while the
+//          other client's order is pending (T4, UC-07b-T4);
+//   UC-07d (T3) the unmark commits but every rack read after it fails: the Fell is still sent, and the engine ends with the
+//          tree either a Habitat Tree again or with a pending Fell (never neither), with a truthful alert;
+//   UC-07c (T2) another client starts a new woodland (same recipe and seed, same tree IDs) between the unmark and the Fell:
+//          no habitat/mark is sent, the same-ID tree in the new woodland stays unmarked and the alert says the woodland changed;
 //   UC-08  candidate filters draw distinct amber (Crop) and forest-green (Habitat) halos in 2D and 2.5D for exactly the engine
 //          candidates of the racks shown, and the halos never take a map click;
 //   UC-09  < Prev | Next > steps through the engine candidates in order, selects each, centres the camera on it and opens
@@ -92,6 +97,9 @@ const facts = (cdp, areaId, treeId) => evaluate(cdp, `(async () => {
     tree: t ? { quality: t.timberQualityClass || null, vigor: t.crownVigor || null, defect: t.defectNote || null, xm: t.xm, zm: t.zm, dbh: t.dbhCm, h: t.heightM } : null,
     alert: (document.getElementById('alert')?.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 300) };
 })()`);
+
+// The whole alert region text (facts() keeps only its first 300 characters).
+const alertText = (cdp) => evaluate(cdp, `(document.getElementById('alert')?.textContent || '').replace(/\\s+/g, ' ').trim()`);
 
 async function run(cdp, audit) {
   await cdp.send('Page.navigate', { url });
@@ -272,11 +280,17 @@ async function run(cdp, audit) {
   const otherStatus = await evaluate(cdp, `window.__ucOtherClient || null`);
   await evaluate(cdp, `(() => { window.fetch = window.__ucRealFetch; return true; })()`);
   const f7c = await facts(cdp, H.areaId, H.treeId);
+  const alert7 = await alertText(cdp);
   check(f7c0.habitat && other !== null && otherStatus === 200 && outcome7 && outcome7.treeId === H.treeId && outcome7.fellQueued === false && outcome7.restored === true &&
-    outcome7.fellCode === 'PlayerPlanStateStale' && f7c.habitat && f7c.status === 'Living' && f7c.chip === 'H · Habitat Tree' &&
-    /Fell order not queued/.test(f7c.alert) && /designation was restored/.test(f7c.alert), 'UC-07b',
-    `a refused Fell after the unmark (second client moved the fence: ${outcome7 && outcome7.fellCode}) restores the Habitat mark (habitat=${f7c.habitat}, status ${f7c.status}, chip "${f7c.chip}") and says so: "${f7c.alert.slice(0, 120)}"`,
+    outcome7.sessionChanged === false && outcome7.fellCode === 'PlayerPlanStateStale' && f7c.habitat && f7c.status === 'Living' && f7c.chip === 'H · Habitat Tree' &&
+    /Fell order not queued/.test(f7c.alert) && /designation was restored in this woodland/.test(f7c.alert), 'UC-07b',
+    `(T1) a refused Fell after the unmark in the same woodland (second client moved the fence: ${outcome7 && outcome7.fellCode}) restores the Habitat mark (habitat=${f7c.habitat}, status ${f7c.status}, chip "${f7c.chip}") and says the Fell was not added: "${f7c.alert.slice(0, 160)}"`,
     { outcome7, otherStatus, f7c0: { habitat: f7c0.habitat, pending: f7c0.pending }, f7c });
+  // T4: the second client's order is pending in the plan, so the alert must not claim nothing else changed, and must say so.
+  check(!/Nothing else changed/i.test(alert7) && /changed elsewhere/.test(alert7) && /may still be pending or approved/.test(alert7) &&
+    f7c.pending === f7c0.pending + 1, 'UC-07b-T4',
+    `(T4) with another client's order pending (pending ${f7c0.pending} -> ${f7c.pending}) the alert never says "Nothing else changed" and says other orders may still be pending or approved`,
+    { alert: alert7 });
   // Undo the second client's order and the Habitat mark so the sections below start as before.
   if (other) await apiCommand(cdp, 'api/multi/pending/remove', { areaId: other.areaId, treeId: other.treeId });
   await apiCommand(cdp, 'api/multi/habitat/unmark', { areaId: H.areaId, treeId: H.treeId });
@@ -438,6 +452,105 @@ async function run(cdp, audit) {
   check(ex.ok && hdr.has && hdr.count === 1 && hdr.delta === Number(hdr.engine).toFixed(1).replace(/^-0\.0$/, '0.0') && /since Thinning 1\)/.test(hdr.text) &&
     hdr.rows.includes('PreThinning') && hdr.rows[0] === 'SimulationStart' && hdr.rows.at(-1) === 'Current', 'UC-12',
     `after one executed thinning the header pill reads "${hdr.text}" (engine delta ${hdr.engine}) and the growth record lists ${hdr.rows.join(' / ')}`, { hdr, execute: ex.refusal || null });
+
+  // ---- UC-07d (T3) the unmark commits but the rack refresh after it fails: the Fell is still attempted ---------------------
+  // A fresh Habitat Tree X (engine command). The page's own unmark is real; every rack read (GET api/multi/stand) after it
+  // fails until the page sends its Fell, so run() cannot publish the post-unmark frame and the Fell carries the stale fence.
+  const pickPlain = () => evaluate(cdp, `(async () => { const st = ${STORE}; const a = st.state.view.areas.find((x) => x.areaId === st.state.areaId);
+    const pend = new Set(st.state.view.pending.map((p) => p.areaId + ':' + p.treeId));
+    const t = a.trees.find((t) => t.isLiving && !a.cropTreeIds.includes(t.treeId) && !a.habitatTreeIds.includes(t.treeId) && !pend.has(a.areaId + ':' + t.treeId));
+    return t ? { areaId: a.areaId, treeId: t.treeId } : null; })()`);
+  const X = await pickPlain();
+  await apiCommand(cdp, 'api/multi/habitat/mark', X);
+  await reread(cdp);
+  await selectByLabel(cdp, X.treeId);
+  await evaluate(cdp, `(() => { const real = window.__ucRealFetch || window.fetch; window.__ucRealFetch = real; window.__ucFailStand = false; window.__ucStandFailed = 0;
+    window.__ucSeq = [];
+    window.fetch = async (input, init) => {
+      const u = String(input && input.url ? input.url : input);
+      if (/api\\/multi\\/(habitat|pending)\\//.test(u)) window.__ucSeq.push(u.replace(/^.*api\\/multi\\//, ''));
+      if (u.includes('api/multi/pending/add')) window.__ucFailStand = false;
+      if (window.__ucFailStand && u.includes('api/multi/stand')) { window.__ucStandFailed++; return new Response('{}', { status: 500, headers: { 'Content-Type': 'application/json' } }); }
+      const res = await real(input, init);
+      if (u.includes('api/multi/habitat/unmark')) window.__ucFailStand = true;
+      return res;
+    }; return true; })()`);
+  const fd0 = await facts(cdp, X.areaId, X.treeId);
+  await clickEl(cdp, '#add-reference');
+  await sleep(300);
+  await clickEl(cdp, '#habitat-fell-confirm');
+  await waitFor(cdp, `(async () => (${STORE}).state.habitatFellOutcome !== null)()`, 'T3 habitat fell outcome', 20000).catch(() => {});
+  await idle(cdp);
+  await sleep(300);
+  const outcomeD = await evaluate(cdp, `(async () => (${STORE}).state.habitatFellOutcome)()`);
+  const seqD = await evaluate(cdp, `({ seq: window.__ucSeq, standFailed: window.__ucStandFailed })`);
+  await evaluate(cdp, `(() => { window.fetch = window.__ucRealFetch; return true; })()`);
+  const alertD = await alertText(cdp);
+  // Engine truth, read directly (not from the page): X is either a Habitat Tree again or has a pending Fell — never neither.
+  const vD = (await fetchJson(cdp, 'api/multi/view')).payload.view;
+  const aD = vD.areas.find((a) => a.areaId === X.areaId);
+  const engineHabitatD = aD.habitatTreeIds.includes(X.treeId);
+  const enginePendingFellD = vD.pending.some((p) => p.areaId === X.areaId && p.treeId === X.treeId);
+  const okBranchD = outcomeD && ((outcomeD.fellQueued === true && enginePendingFellD && !engineHabitatD) ||
+    (outcomeD.fellQueued === false && outcomeD.restored === true && engineHabitatD && !enginePendingFellD &&
+      /could not be re-read/.test(alertD) && /designation was restored in this woodland/.test(alertD) && /may still be pending or approved/.test(alertD)));
+  check(fd0.habitat && seqD.standFailed > 0 && seqD.seq[0] === 'habitat/unmark' && seqD.seq.includes('pending/add') && outcomeD && outcomeD.refreshFailed === true &&
+    okBranchD && (engineHabitatD || enginePendingFellD) && !/Nothing else changed/i.test(alertD) && !/Rack refresh failed/.test(alertD), 'UC-07d',
+    `(T3) unmark committed, ${seqD.standFailed} rack read(s) after it failed; the page still sent the Fell (${seqD.seq.join(' -> ')}): fellQueued=${outcomeD && outcomeD.fellQueued}, fellCode=${outcomeD && outcomeD.fellCode}, restored=${outcomeD && outcomeD.restored}; engine: habitat=${engineHabitatD}, pending Fell=${enginePendingFellD} (never unmarked with no Fell); "${alertD.slice(0, 200)}"`,
+    { outcomeD, seqD, engineHabitatD, enginePendingFellD, alertD });
+  // Back to a plain tree before the woodland switch below.
+  if (enginePendingFellD) await apiCommand(cdp, 'api/multi/pending/remove', X);
+  if (engineHabitatD) await apiCommand(cdp, 'api/multi/habitat/unmark', X);
+  await reread(cdp);
+
+  // ---- UC-07c (T2) another client starts a new woodland between the unmark and the Fell ------------------------------------
+  // Session A: Y is a Habitat Tree; the page unmarks it for real. On the page's own Fell request only, a second client starts a
+  // new woodland from the SAME recipe and seed (session B, the same tree IDs) with the then-current fence, so the page's Fell
+  // reaches session B. The recovery must not send habitat/mark: a same-ID tree in session B must stay unmarked.
+  const Y = await pickPlain();
+  await apiCommand(cdp, 'api/multi/habitat/mark', Y);
+  await reread(cdp);
+  await selectByLabel(cdp, Y.treeId);
+  const sessionA = await evaluate(cdp, `(async () => (${STORE}).state.view.sessionId)()`);
+  const sourceKeysA = await evaluate(cdp, `(async () => Object.keys((${STORE}).state.view.source))()`);
+  await evaluate(cdp, `(() => { const real = window.__ucRealFetch || window.fetch; window.__ucRealFetch = real; window.__ucNewOnce = true; window.__ucSeq = [];
+    window.fetch = async (input, init) => {
+      const u = String(input && input.url ? input.url : input);
+      if (/api\\/multi\\/(habitat|pending)\\//.test(u)) window.__ucSeq.push(u.replace(/^.*api\\/multi\\//, ''));
+      if (window.__ucNewOnce && u.includes('api/multi/pending/add')) {
+        window.__ucNewOnce = false;
+        const body = JSON.parse(init.body);
+        const made = await real('api/multi/woodland/new', { method: 'POST', cache: 'no-store', credentials: 'omit', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ choice: 'custom', recipe: ${J(recipe)}, standingDeadwood: true, economyEnabled: false, fence: body.fence, confirmDiscardUnsaved: true }) });
+        let p = null; try { p = await made.json(); } catch { p = null; }
+        window.__ucOtherWoodland = { status: made.status, sessionId: p && p.view ? p.view.sessionId : null };
+      }
+      return real(input, init);
+    }; return true; })()`);
+  const fc0 = await facts(cdp, Y.areaId, Y.treeId);
+  await clickEl(cdp, '#add-reference');
+  await sleep(300);
+  await clickEl(cdp, '#habitat-fell-confirm');
+  await waitFor(cdp, `(async () => (${STORE}).state.habitatFellOutcome !== null)()`, 'T2 habitat fell outcome', 20000).catch(() => {});
+  await idle(cdp);
+  await sleep(300);
+  const outcomeC = await evaluate(cdp, `(async () => (${STORE}).state.habitatFellOutcome)()`);
+  const seqC = await evaluate(cdp, `({ seq: window.__ucSeq, other: window.__ucOtherWoodland || null })`);
+  await evaluate(cdp, `(() => { window.fetch = window.__ucRealFetch; return true; })()`);
+  const alertC = await alertText(cdp);
+  const pageSessionC = await evaluate(cdp, `(async () => (${STORE}).state.view.sessionId)()`);
+  // Engine truth in session B: the tree with Y's ID exists and is not a Habitat Tree, and no Fell of it is pending.
+  const vC = (await fetchJson(cdp, 'api/multi/view')).payload.view;
+  const aC = vC.areas.find((a) => a.areaId === Y.areaId);
+  const sameIdInB = aC ? aC.trees.find((t) => t.treeId === Y.treeId) : null;
+  const markedInB = Boolean(aC && aC.habitatTreeIds.includes(Y.treeId));
+  const habitatCountB = vC.areas.reduce((n, a) => n + a.habitatTreeIds.length, 0);
+  check(fc0.habitat && seqC.other && seqC.other.status === 200 && vC.sessionId !== sessionA && seqC.other.sessionId === vC.sessionId && sameIdInB !== null &&
+    !markedInB && habitatCountB === 0 && !seqC.seq.includes('habitat/mark') && seqC.seq[0] === 'habitat/unmark' && seqC.seq.includes('pending/add') &&
+    outcomeC && outcomeC.sessionChanged === true && outcomeC.restored === false && outcomeC.fellQueued === false && outcomeC.markCode === 'NotSent' &&
+    /woodland changed/.test(alertC) && /nothing was marked in the woodland now shown/.test(alertC) && !/Nothing else changed/i.test(alertC), 'UC-07c',
+    `(T2) another client started a new woodland between the unmark and the Fell (session ${sessionA} -> ${vC.sessionId}; page now ${pageSessionC}; Fell ${outcomeC && outcomeC.fellCode}); requests ${seqC.seq.join(' -> ')} — ${seqC.seq.includes('habitat/mark') ? 'habitat/mark WAS sent' : 'no habitat/mark sent'}; ${Y.treeId} exists in the new woodland (${sameIdInB ? 'living=' + sameIdInB.isLiving : 'missing'}) and is ${markedInB ? 'MARKED' : 'unmarked'} (${habitatCountB} Habitat Trees in it); "${alertC.slice(0, 220)}"`,
+    { outcomeC, seqC, sessionA, sessionB: vC.sessionId, pageSessionC, sourceKeysA, markedInB, habitatCountB, alertC });
 
   await stageB(cdp, audit);
 
