@@ -2598,6 +2598,11 @@ export const GROUND_RELIEF_GRID_M = 0.5;
 // Around every stem (beyond its radius) the relief fades from zero at the first distance to full at the second, so the shown
 // ground meets each trunk exactly at its engine base height and never lifts above or drops below it there.
 export const GROUND_RELIEF_STEM_FADE_M = Object.freeze([0.1, 0.8]);
+// The fade above is a continuous function, but the skin is drawn as triangles that interpolate between their vertices, so a
+// triangle under a trunk could still show a few millimetres of relief at the stem centre. Every vertex of every skin quad that
+// reaches within (stem radius + this pad) of a stem centre is therefore set exactly to the engine height: the drawn surface
+// under each trunk is the engine surface.
+export const GROUND_RELIEF_STEM_PIN_PAD_M = 0.01;
 // Scatter props keep this much bare ground around every stem, beyond the prop's footprint.
 const FLOOR_SCATTER_STEM_CLEAR_M = 0.3;
 const FLOOR_SCATTER_CELL_M = 4;
@@ -2702,12 +2707,15 @@ export function axisAlignedRectXZ(polygon) {
 // The extraction rack corridor between Rack 1 and Rack 2 (the first two racks of the woodland), derived from the view only:
 // their shared north-south edge is the centreline, the strip (4.0 m, ruts 2.0 m apart along Z) runs over their common length
 // in modules of up to one 20 m strip, and a module is drawn only where no standing trunk (living, planned or a standing snag;
-// stumps of felled trees are cut low and are driven over) lies within the 3.5 m clearance band, so no trunk ever stands in
-// the machine track. Engine reference for the band: Year0RackLayoutGenerator.IsInsideUnplantedRack (inside = within half-width
-// + margin of the centreline, between the rack ends, inside the woodland). Pure; positions in world metres.
+// stumps of felled trees are cut low and are driven over) touches the module's ACTUAL drawn footprint: the full strip width
+// (4.0 m, so 2.0 m either side of the centreline) over the module's own Z extent, sides and ends, trunk surface against the
+// rectangle, touching counts as blocking. The pack's 3.5-4.0 m corridor clearance is kept as information; the gate is never
+// narrower than the drawn strip, so no drawn module ever overlaps a standing trunk. Engine reference for the inclusive inside
+// rule: Year0RackLayoutGenerator.IsInsideUnplantedRack. Pure; positions in world metres.
 export function rackCorridorOf(areas, knownAreaIds, rack) {
   const out = { available: false, reason: null, rack1: null, rack2: null, centreXM: null, zMinM: null, zMaxM: null,
-    widthM: rack ? rack.widthM : null, clearHalfWidthM: rack ? rack.corridorClearanceM[0] / 2 : null, gaugeM: rack ? rack.gaugeM : null,
+    widthM: rack ? rack.widthM : null, corridorClearanceM: rack ? rack.corridorClearanceM.slice() : null,
+    gateHalfWidthM: rack ? Math.max(rack.widthM, rack.corridorClearanceM[0]) / 2 : null, gaugeM: rack ? rack.gaugeM : null,
     rutCentresM: rack ? rack.rutCentresM : null, nearestTrunkSurfaceM: null, modules: [], drawnModules: 0 };
   if (!rack) { out.reason = 'no rack strip asset'; return out; }
   const ids = Array.isArray(knownAreaIds) ? knownAreaIds.slice(0, 2) : [];
@@ -2737,14 +2745,22 @@ export function rackCorridorOf(areas, knownAreaIds, rack) {
   for (let z0 = zMin, k = 0; z0 + RACK_MODULE_STEP_M <= zMax + 1e-6; k++) {
     const len = Math.min(rack.lengthM, Math.floor((zMax - z0) / RACK_MODULE_STEP_M + 1e-6) * RACK_MODULE_STEP_M);
     const z1 = z0 + len;
-    const blocking = trunks.filter((s) => Math.abs(s.xM - cx) - s.r < out.clearHalfWidthM && s.zM + s.r >= z0 && s.zM - s.r <= z1);
+    const blocking = trunks.filter((s) => circleTouchesRectXZ(s.xM, s.zM, s.r, cx - out.gateHalfWidthM, cx + out.gateHalfWidthM, z0, z1));
     out.modules.push({ index: k, z0M: z0, z1M: z1, lengthM: len, clear: blocking.length === 0,
       blockingTreeIds: blocking.slice(0, 6).map((s) => s.treeId), blockingCount: blocking.length });
     z0 = z1;
   }
   out.drawnModules = out.modules.filter((m) => m.clear).length;
-  if (out.drawnModules === 0) out.reason = 'no module of the 3.5 m clearance band is free of standing trunks';
+  if (out.drawnModules === 0) out.reason = 'no module of the ' + out.widthM.toFixed(1) + ' m rack strip is free of standing trunks (sides and ends)';
   return out;
+}
+
+// True when a trunk circle (centre x, z, radius r) touches or overlaps the axis-aligned rectangle [minX, maxX] x [minZ, maxZ]
+// (world metres). Touching counts, the conservative choice for "never draw a track through a trunk".
+export function circleTouchesRectXZ(x, z, r, minX, maxX, minZ, maxZ) {
+  const dx = Math.max(minX - x, 0, x - maxX);
+  const dz = Math.max(minZ - z, 0, z - maxZ);
+  return dx * dx + dz * dz <= r * r;
 }
 
 // True when (x, z) lies inside a drawn module of the corridor within halfWidth + margin of the centreline (inclusive), the
@@ -2766,8 +2782,10 @@ export function floorReliefAtM(relief, x, zM, phase) {
 
 // Display-only relief skin of one rectangular rack: a regular grid (breakpoints at the rack edges, the corridor edges and the
 // module ends, at most gridM apart) whose height is heightAt(x, zM); quads whose centre isHole() are left out (the rack strip
-// fills them). Returns scene-space positions, the displacement of every vertex and an index list.
-export function buildReliefSkin(rect, heightAt, engineY, isHole, breaksX, breaksZ, gridM) {
+// fills them). pins ([[x, z, r], ...] stem centres and radii) sets every vertex of every quad that reaches within r + pinPadM of
+// a stem centre to the engine height, so the drawn triangles under a trunk carry no relief at all. Returns scene-space
+// positions, the displacement of every vertex, an index list and the grid lines (for reliefSkinSurfaceAt).
+export function buildReliefSkin(rect, heightAt, engineY, isHole, breaksX, breaksZ, gridM, pins, pinPadM = GROUND_RELIEF_STEM_PIN_PAD_M) {
   const axis = (lo, hi, extra) => {
     const cuts = [...new Set([lo, hi, ...extra.filter((v) => v > lo + 1e-6 && v < hi - 1e-6)])].sort((a, b) => a - b);
     const out = [];
@@ -2793,6 +2811,28 @@ export function buildReliefSkin(rect, heightAt, engineY, isHole, breaksX, breaks
       relief[o] = y - engineY(xs[i], zs[j]);
     }
   }
+  // Cells [lo, hi] of a sorted grid axis whose span reaches [a, b].
+  const cellRange = (axisV, a, b) => {
+    let lo = -1, hi = -1;
+    for (let k = 0; k < axisV.length - 1; k++) {
+      if (axisV[k + 1] >= a && axisV[k] <= b) { if (lo < 0) lo = k; hi = k; }
+    }
+    return lo < 0 ? null : [lo, hi];
+  };
+  let pinnedVertices = 0;
+  for (const [px, pz, pr] of (pins || [])) {
+    const reach = pr + pinPadM;
+    const ci = cellRange(xs, px - reach, px + reach), cj = cellRange(zs, pz - reach, pz + reach);
+    if (!ci || !cj) continue;
+    for (let j = cj[0]; j <= cj[1] + 1; j++) {
+      for (let i = ci[0]; i <= ci[1] + 1; i++) {
+        const o = j * nx + i;
+        if (relief[o] !== 0) pinnedVertices += 1; // vertices the continuous fade had left displaced
+        positions[o * 3 + 1] = engineY(xs[i], zs[j]);
+        relief[o] = 0;
+      }
+    }
+  }
   const index = [];
   let holes = 0;
   for (let j = 0; j < nz - 1; j++) {
@@ -2802,7 +2842,38 @@ export function buildReliefSkin(rect, heightAt, engineY, isHole, breaksX, breaks
       index.push(a, c, b, b, c, d);
     }
   }
-  return { positions, relief, index, vertexCount: nx * nz, triangles: index.length / 3, holeQuads: holes };
+  return { positions, relief, index, vertexCount: nx * nz, triangles: index.length / 3, holeQuads: holes, xs, zs, nx, nz, pinnedVertices };
+}
+
+// Height of the DRAWN relief skin at a world point: the same linear interpolation over the same two triangles per quad
+// (a, c, b) and (b, c, d) that the GPU and a raycast use, read from the actual Float32 vertex positions. Null outside the grid.
+export function reliefSkinSurfaceAt(skin, x, zM) {
+  const { xs, zs, nx, positions } = skin;
+  if (x < xs[0] - 1e-9 || x > xs[xs.length - 1] + 1e-9 || zM < zs[0] - 1e-9 || zM > zs[zs.length - 1] + 1e-9) return null;
+  const cell = (axisV, v) => {
+    let k = 0;
+    while (k < axisV.length - 2 && v > axisV[k + 1]) k++;
+    return k;
+  };
+  const i = cell(xs, x), j = cell(zs, zM);
+  const u = (x - xs[i]) / (xs[i + 1] - xs[i]);
+  const v = (zM - zs[j]) / (zs[j + 1] - zs[j]);
+  const yAt = (ii, jj) => positions[(jj * nx + ii) * 3 + 1];
+  const ya = yAt(i, j), yb = yAt(i + 1, j), yc = yAt(i, j + 1), yd = yAt(i + 1, j + 1);
+  return u + v <= 1 ? ya + u * (yb - ya) + v * (yc - ya) : yd + (1 - u) * (yc - yd) + (1 - v) * (yb - yd);
+}
+
+// World-metre XZ bounds of the vertices an index list actually uses (scene-space positions; z converted back to world zM).
+export function meshRectXZ(positions, index) {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const i of index) {
+    const x = positions[i * 3], zM = worldZFromSceneZ(positions[i * 3 + 2]);
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (zM < minZ) minZ = zM;
+    if (zM > maxZ) maxZ = zM;
+  }
+  return { minX, maxX, minZ, maxZ };
 }
 
 // Scene-space geometry of one rack strip module. GLB local x (across, -2..2 m) and z (along, -10..10 m) map to world x = cx + x
@@ -3272,7 +3343,7 @@ export function buildStandScene(frame, primitives) {
     stemFadeM: GROUND_RELIEF_STEM_FADE_M,
     displayOnly: 'relief skin, scatter and rack strip are never picked; picking, tree bases and coordinates use the engine elevations',
     calibration: 'scatter densities and the relief amplitude are visual calibration (not measured, not simulated)',
-    areas: [], scatter: {}, scatterTriangles: 0, corridor: null, rackStrip: { modules: 0, triangles: 0 },
+    areas: [], scatter: {}, scatterTriangles: 0, corridor: null, rackStrip: { modules: 0, triangles: 0, meshRects: [] },
   };
 
   let minX = Infinity, maxX = -Infinity;
@@ -3373,13 +3444,20 @@ export function buildStandScene(frame, primitives) {
       const diag = { areaId: area.areaId, sitkaShare: Number(sitkaShare.toFixed(3)), tileM, textured: Boolean(groundMap), relief: false,
         surface: sitkaFloor ? 'sitka-floor' : (primitives.groundTexture ? 'forest-floor' : 'procedural') };
       const rect = sitkaFloor ? axisAlignedRectXZ(area.polygon) : null;
-      const heightAt = rect ? reliefHeightAt(sampler) : (x, zM) => sampler.sampleY(x, zM);
+      let heightAt = rect ? reliefHeightAt(sampler) : (x, zM) => sampler.sampleY(x, zM);
       if (rect) {
         // Display-only relief skin over the engine ground (the pick ground above stays exactly at the engine elevations).
         const breaksX = corridor && corridor.available ? [corridor.centreXM - corridor.widthM / 2, corridor.centreXM + corridor.widthM / 2] : [];
         const breaksZ = drawnModules.flatMap((m) => [m.z0M, m.z1M]);
         const engineY = (x, zM) => sampler.sampleY(x, zM);
-        const skin = buildReliefSkin(rect, heightAt, engineY, (x, zM) => inStrip(x, zM), breaksX, breaksZ, GROUND_RELIEF_GRID_M);
+        // Every stem whose trunk reaches this rack's grid (a neighbour rack's edge stems included) pins the quads under it.
+        const pinReach = (r) => r + GROUND_RELIEF_STEM_PIN_PAD_M;
+        const pins = stemIndex.stems().filter(([x, z, r]) => x >= rect.minX - pinReach(r) && x <= rect.maxX + pinReach(r) &&
+          z >= rect.minZ - pinReach(r) && z <= rect.maxZ + pinReach(r));
+        const skin = buildReliefSkin(rect, heightAt, engineY, (x, zM) => inStrip(x, zM), breaksX, breaksZ, GROUND_RELIEF_GRID_M, pins);
+        // From here on the rack's displayed height is the drawn triangle surface itself (scatter, strip edges and diagnostics).
+        const continuousAt = heightAt;
+        heightAt = (x, zM) => { const y = reliefSkinSurfaceAt(skin, x, zM); return y === null ? continuousAt(x, zM) : y; };
         const sa = groundAttributes(skin.positions, tileM);
         // The pack's relief tone (hollows damp humus brown, rises warm ginger) from the displayed relief, and the moss weight.
         const tone = groundAssets.relief.tone;
@@ -3412,13 +3490,20 @@ export function buildStandScene(frame, primitives) {
         groundMesh.visible = false; // still the pick surface (the raycaster ignores visibility), no longer drawn
         let maxAbs = 0;
         for (const r of skin.relief) maxAbs = Math.max(maxAbs, Math.abs(r));
-        let stemOffset = 0;
+        // Stem-base diagnostic on the DRAWN mesh: the interpolated triangle surface at every stem centre of this rack (any
+        // status) against the engine height. Stems under a drawn strip module (felled stumps only) sit on the strip, not the skin.
+        let stemOffset = 0, stemChecked = 0, stemUnderStrip = 0;
         for (const item of (area.items || [])) {
           const s = stemOf(area, item);
-          stemOffset = Math.max(stemOffset, Math.abs(heightAt(s.xM, s.zM) - sampler.sampleY(s.xM, s.zM)));
+          if (inStrip(s.xM, s.zM)) { stemUnderStrip += 1; continue; }
+          const y = reliefSkinSurfaceAt(skin, s.xM, s.zM);
+          if (y === null) continue;
+          stemChecked += 1;
+          stemOffset = Math.max(stemOffset, Math.abs(y - sampler.sampleY(s.xM, s.zM)));
         }
         Object.assign(diag, { relief: true, reliefVertices: skin.vertexCount, reliefTriangles: skin.triangles, holeQuads: skin.holeQuads,
-          maxAbsDisplacementM: Number(maxAbs.toFixed(4)), stemBaseMaxOffsetM: Number(stemOffset.toFixed(6)) });
+          pinnedVertices: skin.pinnedVertices, maxAbsDisplacementM: Number(maxAbs.toFixed(4)), stemBaseMaxOffsetM: stemOffset,
+          stemBaseChecked: stemChecked, stemBaseUnderStrip: stemUnderStrip, stemBaseMeasure: 'drawn triangle surface at the stem centre' });
         areaHeightAt.set(area.areaId, heightAt);
       }
       groundDiag.areas.push(diag);
@@ -4612,6 +4697,8 @@ export function buildStandScene(frame, primitives) {
         meshCatalog.push({ name: mesh.name, count: data.triangles, material: 'rack-strip', role: 'ground' });
         groundDiag.rackStrip.modules += 1;
         groundDiag.rackStrip.triangles += data.triangles;
+        // The drawn footprint, measured from the vertices this module's triangles actually use (world metres).
+        groundDiag.rackStrip.meshRects.push({ module: m.index, ...meshRectXZ(data.positions, data.index) });
       }
     }
   }
