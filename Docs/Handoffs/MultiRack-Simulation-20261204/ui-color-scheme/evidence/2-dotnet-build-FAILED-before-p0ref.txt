@@ -1,0 +1,14 @@
+MSBuild version 17.8.64+8859a167a for .NET
+  Determining projects to restore...
+  Restored /home/jer/Development/CCF-HP-Worktrees/CCF-Multi-2D-UIColorScheme-20261204/Tools/MultiRackSitkaP1Lab/src/Core/SitkaP1.Core.csproj (in 4.1 sec).
+  Restored /home/jer/Development/CCF-HP-Worktrees/CCF-Multi-2D-UIColorScheme-20261204/Tools/MultiRackSitkaP1Lab/src/Ui/SitkaP1.Ui.csproj (in 4.11 sec).
+/home/jer/Development/CCF-HP-Worktrees/CCF-Multi-2D-UIColorScheme-20261204/Tools/MultiRackSitkaP1Lab/src/Core/SitkaP1.Core.csproj(32,5): error : P0 Core reference missing. Run Tools/MultiRackSitkaP1Lab/build/build-p0-core-ref.sh first.
+
+Build FAILED.
+
+/home/jer/Development/CCF-HP-Worktrees/CCF-Multi-2D-UIColorScheme-20261204/Tools/MultiRackSitkaP1Lab/src/Core/SitkaP1.Core.csproj(32,5): error : P0 Core reference missing. Run Tools/MultiRackSitkaP1Lab/build/build-p0-core-ref.sh first.
+    0 Warning(s)
+    1 Error(s)
+
+Time Elapsed 00:00:05.58
+exit 1

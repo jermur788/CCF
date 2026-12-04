@@ -820,3 +820,36 @@
     withdrawConfirmation: null,
     workTotals: null,
   });
+
+  // ---- Colour theme (dark-graphite default, spruce-forest). Lives in store.js because the module-graph gate forbids a new
+  // module and an inline bootstrap script. Every browser access is guarded: plain-node test harnesses import this file with
+  // a partial or missing DOM, and localStorage can throw in private mode.
+  export const THEME_STORAGE_KEY = 'ccf-theme';
+  export const DEFAULT_THEME = 'dark-graphite';
+  export const THEMES = Object.freeze(['dark-graphite', 'spruce-forest']);
+  export function readStoredTheme() {
+    try {
+      const id = globalThis.localStorage?.getItem(THEME_STORAGE_KEY);
+      return THEMES.includes(id) ? id : DEFAULT_THEME;
+    } catch { return DEFAULT_THEME; }
+  }
+  export function applyTheme(id) {
+    const theme = THEMES.includes(id) ? id : DEFAULT_THEME;
+    if (typeof document !== 'undefined' && document.documentElement?.dataset) document.documentElement.dataset.theme = theme;
+    return theme;
+  }
+  export function saveTheme(id) {
+    const theme = applyTheme(id);
+    try { globalThis.localStorage?.setItem(THEME_STORAGE_KEY, theme); } catch { /* storage blocked: theme still applied for this session */ }
+    return theme;
+  }
+  export function initThemeControl() {
+    const theme = applyTheme(readStoredTheme());
+    const select = typeof document !== 'undefined' ? document.getElementById?.('theme-select') : null;
+    if (select && typeof select.addEventListener === 'function') {
+      select.value = theme;
+      select.addEventListener('change', () => { select.value = saveTheme(select.value); });
+    }
+    return theme;
+  }
+  initThemeControl();

@@ -1,0 +1,26 @@
+ok - stored spruce-forest applies to documentElement and select
+ok - change event applies theme and writes localStorage ccf-theme
+ok - unknown id selected falls back to dark-graphite
+ok - unset localStorage falls back to dark-graphite without throwing
+ok - unknown localStorage falls back to dark-graphite without throwing
+ok - throwing localStorage falls back to dark-graphite without throwing
+ok - throwing localStorage on save still applies theme, no exception
+ok - import without #theme-select does not throw
+ok - import with no document at all does not throw
+ok - CSS: default :root + spruce block, chrome-only overrides, accents untouched
+
+WCAG contrast (need >= 4.5)
+dark-graphite  --text  #e2ecf7  page=15.34  top=14.21  panel=13.10  panel-2=11.83  panel-3=10.44
+dark-graphite  --muted #b6c6d8  page=10.52  top=9.75  panel=8.99  panel-2=8.12  panel-3=7.16
+dark-graphite  --faint #8fa4ba  page=7.15  top=6.62  panel=6.10  panel-2=5.51  panel-3=4.86
+spruce-forest  --text  #e0eee5  page=15.22  top=14.17  panel=13.15  panel-2=11.95  panel-3=10.40
+spruce-forest  --muted #b3c8ba  page=10.32  top=9.61  panel=8.92  panel-2=8.10  panel-3=7.05
+spruce-forest  --faint #8ba495  page=6.81  top=6.34  panel=5.88  panel-2=5.34  panel-3=4.65
+minimum ratio: 4.65
+
+ok - WCAG AA contrast >= 4.5:1 for text/muted/faint on every chrome background, both themes
+ok - multi.html: single gate script, #theme-select with both options inside the status pill
+ok - CSS declarations: bounded .theme-select, status pill flex + nowrap items unchanged (structural only, not rendered)
+
+PASS 13 checks
+exit 0

@@ -1,0 +1,206 @@
+{
+  "1280x720": {
+    "graphite": {
+      "theme": "dark-graphite",
+      "stored": null,
+      "innerWidth": 1280,
+      "innerHeight": 720,
+      "docScrollWidth": 1280,
+      "bodyBg": "rgb(11, 21, 35)",
+      "panelBg": "rgb(226, 236, 247)",
+      "select": {
+        "left": 745.4,
+        "right": 833.6,
+        "top": 12,
+        "bottom": 44,
+        "width": 88.2,
+        "height": 32,
+        "value": "dark-graphite"
+      },
+      "pill": {
+        "left": 565.9,
+        "right": 982,
+        "top": 8,
+        "bottom": 48,
+        "width": 416.1,
+        "height": 40
+      },
+      "pillBg": "rgba(12, 23, 37, 0.8)",
+      "mapPanel": {
+        "left": 0,
+        "right": 990,
+        "top": 0,
+        "bottom": 720,
+        "width": 990,
+        "height": 720
+      },
+      "pillInsideMap": true,
+      "selectBg": "rgb(11, 21, 35)",
+      "selectColor": "rgb(226, 236, 247)",
+      "overflowsRight": false,
+      "anyHorizontalOverflow": false
+    },
+    "spruce": {
+      "theme": "spruce-forest",
+      "stored": "spruce-forest",
+      "innerWidth": 1280,
+      "innerHeight": 720,
+      "docScrollWidth": 1280,
+      "bodyBg": "rgb(10, 24, 17)",
+      "panelBg": "rgb(224, 238, 229)",
+      "select": {
+        "left": 745.4,
+        "right": 833.6,
+        "top": 12,
+        "bottom": 44,
+        "width": 88.2,
+        "height": 32,
+        "value": "spruce-forest"
+      },
+      "pill": {
+        "left": 565.9,
+        "right": 982,
+        "top": 8,
+        "bottom": 48,
+        "width": 416.1,
+        "height": 40
+      },
+      "pillBg": "rgba(10, 24, 17, 0.8)",
+      "mapPanel": {
+        "left": 0,
+        "right": 990,
+        "top": 0,
+        "bottom": 720,
+        "width": 990,
+        "height": 720
+      },
+      "pillInsideMap": true,
+      "selectBg": "rgb(10, 24, 17)",
+      "selectColor": "rgb(224, 238, 229)",
+      "overflowsRight": false,
+      "anyHorizontalOverflow": false
+    }
+  },
+  "1920x1080": {
+    "graphite": {
+      "theme": "dark-graphite",
+      "stored": "dark-graphite",
+      "innerWidth": 1920,
+      "innerHeight": 1080,
+      "docScrollWidth": 1920,
+      "bodyBg": "rgb(11, 21, 35)",
+      "panelBg": "rgb(226, 236, 247)",
+      "select": {
+        "left": 1326.4,
+        "right": 1414.6,
+        "top": 15,
+        "bottom": 47,
+        "width": 88.2,
+        "height": 32,
+        "value": "dark-graphite"
+      },
+      "pill": {
+        "left": 1112.2,
+        "right": 1592,
+        "top": 8,
+        "bottom": 54,
+        "width": 479.8,
+        "height": 46
+      },
+      "pillBg": "rgba(12, 23, 37, 0.8)",
+      "mapPanel": {
+        "left": 0,
+        "right": 1600,
+        "top": 0,
+        "bottom": 1080,
+        "width": 1600,
+        "height": 1080
+      },
+      "pillInsideMap": true,
+      "selectBg": "rgb(11, 21, 35)",
+      "selectColor": "rgb(226, 236, 247)",
+      "overflowsRight": false,
+      "anyHorizontalOverflow": false
+    },
+    "spruce": {
+      "theme": "spruce-forest",
+      "stored": "spruce-forest",
+      "innerWidth": 1920,
+      "innerHeight": 1080,
+      "docScrollWidth": 1920,
+      "bodyBg": "rgb(10, 24, 17)",
+      "panelBg": "rgb(224, 238, 229)",
+      "select": {
+        "left": 1326.4,
+        "right": 1414.6,
+        "top": 15,
+        "bottom": 47,
+        "width": 88.2,
+        "height": 32,
+        "value": "spruce-forest"
+      },
+      "pill": {
+        "left": 1112.2,
+        "right": 1592,
+        "top": 8,
+        "bottom": 54,
+        "width": 479.8,
+        "height": 46
+      },
+      "pillBg": "rgba(10, 24, 17, 0.8)",
+      "mapPanel": {
+        "left": 0,
+        "right": 1600,
+        "top": 0,
+        "bottom": 1080,
+        "width": 1600,
+        "height": 1080
+      },
+      "pillInsideMap": true,
+      "selectBg": "rgb(10, 24, 17)",
+      "selectColor": "rgb(224, 238, 229)",
+      "overflowsRight": false,
+      "anyHorizontalOverflow": false
+    }
+  },
+  "reload": {
+    "theme": "spruce-forest",
+    "stored": "spruce-forest",
+    "innerWidth": 1920,
+    "innerHeight": 1080,
+    "docScrollWidth": 1920,
+    "bodyBg": "rgb(10, 24, 17)",
+    "panelBg": "rgb(224, 238, 229)",
+    "select": {
+      "left": 0,
+      "right": 0,
+      "top": 0,
+      "bottom": 0,
+      "width": 0,
+      "height": 0,
+      "value": "spruce-forest"
+    },
+    "pill": {
+      "left": 0,
+      "right": 0,
+      "top": 0,
+      "bottom": 0,
+      "width": 0,
+      "height": 0
+    },
+    "pillBg": "rgba(10, 24, 17, 0.8)",
+    "mapPanel": {
+      "left": 0,
+      "right": 1920,
+      "top": 0,
+      "bottom": 1080,
+      "width": 1920,
+      "height": 1080
+    },
+    "pillInsideMap": true,
+    "selectBg": "rgb(10, 24, 17)",
+    "selectColor": "rgb(224, 238, 229)",
+    "overflowsRight": false,
+    "anyHorizontalOverflow": false
+  }
+}
