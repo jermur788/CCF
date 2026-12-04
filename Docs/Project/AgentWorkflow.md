@@ -242,14 +242,14 @@ Opus 5.5 is permitted for complex engineering and as the default primary builder
 
 - **Ordered fallbacks:** every packet declares an ordered fallback list per role.
 - **Stop on off-list write fallback:** if all listed routes fail for a write role (builder or integrator), STOP and ask the owner. Never self-select an unlisted model to write or push.
-- **Full-lineage family separation:** an independent G2 reviewer must come from a different model family than every author in the candidate's lineage. If that is impossible, label the review `SAME-FAMILY — not G2-independent` and never claim G2 independence.
+- **Full-lineage family separation:** an independent G2 reviewer must come from a different model family than every author in the candidate's lineage. Candidate lineage means authors of commits on the candidate branch between the task's pinned base and the candidate HEAD, including carried-forward work under review; commits before the pinned base do not disqualify a reviewer. If that is impossible, label the review `SAME-FAMILY — not G2-independent` and never claim G2 independence.
 
 ### Provenance, ledger and close-out
 
 - **Required fields:** every `DISPATCHED` and `RETURNED` ledger record carries `requested{provider,model,effort}`, `executed{provider,model,effort}` (or `UNKNOWN` plus reason), `thread_id`, and UTC `at` read from the system clock, never estimated.
 - **Durable hand-back:** commit the final task `routing-ledger.jsonl` (or a one-line-per-decision summary) into the task's `Docs/Handoffs/…/` folder at hand-back.
 - **Integration close-out:** whoever integrates appends one `INTEGRATED` record with the merge SHA to the originating ledger and updates the `State` line in `HANDOFF.md`.
-- **Commit identity:** coordinators never set a lane-wide Git `user.name` that masks worker commits. Every worker commit includes an `Executed-By: <provider/model/effort>` trailer.
+- **Commit identity:** coordinators never set a lane-wide Git `user.name` that masks worker commits. Every worker commit includes an `Executed-By: <provider/model/effort>` trailer recording the observed execution identity. If execution telemetry (for example effort) is unobservable, record the requested identity and add an honest note, such as `Executed-By: <provider/model/effort> (requested; execution unobserved)`.
 
 ## Multi-agent safety
 
@@ -281,7 +281,7 @@ For GitHub-native Manager writes, inspect the authoritative branch/path and curr
 
 - **Primary:** implements bounded authorised scope; for SPEC REQUIRED work, works from the approved spec, plan and assigned task and reports spec deviations; reports readiness for review, not its own integration approval.
 - **Reviewer:** checks against accepted specification/context/evidence and the review gates below; for SPEC REQUIRED work, checks spec conformance as well as implementation correctness; independent of the implementing thread for the reviewed change; no competing implementation unless requested. Prefer an independent reviewer for high-risk simulation/save/reference work. A provider-native helper or child of the implementing worker does not count as an independent reviewer for that parent task.
-- **Integrator (writes integration branch only):** deliberately integrates approved work and runs post-integration gates; for SPEC REQUIRED work, confirms the spec is approved and conformance was reported; only one active integrator per integration worktree.
+- **Integrator (writes integration branch only):** the label means the integrator does not author feature code or feature specs on task branches; it may still write authorised merge and coordination records (for example the live-lock file or ledger/handoff close-out). Deliberately integrates approved work and runs post-integration gates; for SPEC REQUIRED work, confirms the spec is approved and conformance was reported; only one active integrator per integration worktree.
 - **Self-integration:** only with explicit Manager permission for small reversible low-risk tasks. Not default for save migrations, determinism/reference, large serialized changes, major refactors or dependencies.
 
 ## Review gates
@@ -347,6 +347,11 @@ VERIFICATION:
 -
 GITHUB HANDOFF:
 - tracked Markdown path required for substantive result
+ORDERED MODEL FALLBACKS (per role):
+- Primary: <provider/model/effort>
+- Backup: <provider/model/effort, in order>
+- If every listed route fails for a write role (builder/integrator): STOP and
+  ask the owner; never self-select an unlisted model to write or push.
 STOP AND ASK IF:
 Required work materially changes design, ecology, unauthorised save
 architecture, frozen/reference behaviour, dependencies, destructive
