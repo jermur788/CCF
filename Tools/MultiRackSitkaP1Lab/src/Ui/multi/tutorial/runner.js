@@ -741,8 +741,10 @@ function onOpeningChoice(choice) {
 }
 
 function maybeOpenOpening() {
-  // The painted introduction is the startup presentation, so the older opening dialog must not open on top of it.
-  if (document.getElementById('intro-screen')?.dataset.introActive === 'true') {
+  // The painted introduction is the startup presentation, so the older opening dialog must not open on top of it, nor
+  // after it was dismissed before the first render (introShown is durable; introActive is the settled-path fallback).
+  const intro = document.getElementById('intro-screen');
+  if (intro && (intro.dataset.introShown === 'true' || intro.dataset.introActive === 'true')) {
     ui.openingShown = true;
     return;
   }

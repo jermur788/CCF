@@ -53,8 +53,12 @@ check('multi.html links the intro stylesheet', html.includes('<link rel="stylesh
 check('multi.html has the data: favicon link', html.includes('<link rel="icon" href="data:,">'));
 check('main.js has the named intro import', mainJs.includes("import { initIntro } from './intro/intro.js';"));
 check('main.js calls initIntro() before initTutorial()', /initIntro\(\);\s*initTutorial\(\);/.test(mainJs));
-check('runner.js suppresses the tutorial auto-open while the intro is active',
-  /function maybeOpenOpening\(\) \{[\s\S]*?getElementById\('intro-screen'\)\?\.dataset\.introActive === 'true'[\s\S]*?ui\.openingShown = true;\s*return;/.test(runnerJs));
+check('runner.js suppresses the tutorial auto-open when the intro was shown (durable introShown) or is active (fallback)',
+  /function maybeOpenOpening\(\) \{[\s\S]*?getElementById\('intro-screen'\)[\s\S]*?dataset\.introShown === 'true'[\s\S]*?dataset\.introActive === 'true'[\s\S]*?ui\.openingShown = true;\s*return;/.test(runnerJs));
+check('intro.js sets the durable introShown marker after showModal()',
+  /dialog\.showModal\(\);\s*(?:\/\/[^\n]*\n\s*)*dialog\.dataset\.introShown = 'true';/.test(js));
+check('intro.js never clears introShown', !/introShown\s*=\s*'false'|delete\s+[\w.]*dataset\.introShown|removeAttribute\('data-intro-shown'\)/.test(js)
+  && count(js, /dataset\.introShown\s*=/g) === 1);
 
 // ---- three pages, exact wording ----
 check('three data-intro-page sections', count(dialog, /data-intro-page="[123]"/g) === 3);

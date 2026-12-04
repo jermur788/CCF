@@ -100,5 +100,8 @@ export function initIntro() {
   dialog.dataset.introActive = 'true';
   loadAssets(dialog);
   dialog.showModal();
+  // Durable record that the painted intro was the startup presentation. Unlike introActive it is never cleared, so the
+  // older tutorial opening stays suppressed even if Begin is pressed before the simulator's first render arrives.
+  dialog.dataset.introShown = 'true';
   showPage(0);
 }
