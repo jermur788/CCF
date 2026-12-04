@@ -1680,7 +1680,7 @@ PASS CWB-R5-C18 Queue planting: a refused replacement frame stops the queue, kee
 PASS CWB-R5-C19 Spot Clear: a refused replacement frame keeps the Spot Clear draft and shows no placeholder success
   matrix: 270/270 accepted, 0 refused (18 natively compact, 252 plain)
 PASS CWB-R5-C20 matrix acceptance: every Cycle 4 captured valid frame is still accepted
-(node:1848469) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:2357429) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
 PASS CWB-R4-C15 zero uncaught exceptions or unhandled rejections escaped during the whole run
 compact-frame: 11 passed, 241 failed; walker corruption cases 0, named cases 0, Cycle 5 residual cases 0

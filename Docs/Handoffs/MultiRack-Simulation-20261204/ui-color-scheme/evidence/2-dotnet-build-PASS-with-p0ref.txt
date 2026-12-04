@@ -1,0 +1,12 @@
+MSBuild version 17.8.64+8859a167a for .NET
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  SitkaP1.Core -> /home/jer/Development/CCF-HP-Worktrees/CCF-Multi-2D-UIColorScheme-20261204/Tools/MultiRackSitkaP1Lab/src/Core/bin/Release/net8.0/SitkaP1.Core.dll
+  SitkaP1.Ui -> /home/jer/Development/CCF-HP-Worktrees/CCF-Multi-2D-UIColorScheme-20261204/Tools/MultiRackSitkaP1Lab/src/Ui/bin/Release/net8.0/sitkap1-ui.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:16.61
+exit 0
