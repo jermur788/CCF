@@ -791,12 +791,17 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
     }
   }
 
-  export async function run(path, body, what, onCommitted, focusAfter) {
+  // options.onRefreshFailed(payload, kind): for a caller that must still act when the command COMMITTED but the frame read
+  // after it failed (kind: the refresh outcome kind, or 'read' for a malformed direct frame). With it, run() shows no
+  // "Rack refresh failed" alert and calls it instead of onCommitted; without it, behaviour is unchanged.
+  export async function run(path, body, what, onCommitted, focusAfter, options) {
     if (!state.view || refusedByLock(what) || state.busy) return;
+    const onRefreshFailed = options && options.onRefreshFailed;
     state.busy = true;
     document.documentElement.classList.add('busy');
     let outcome;
     let postAction = null;
+    let refreshFailure = null;
     try {
       outcome = await call(path, body);
       if (outcome.kind === 'ok') {
@@ -806,16 +811,21 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
         if (useLaneReads) {
           const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, what);
           if (frame.kind !== 'ok') {
-            if (frame.kind !== 'budget' && frame.kind !== 'superseded') {
-              showAlert([el('p', { class: 'alert-title' }, 'Rack refresh failed after ' + what + '.'), rereadButton()]);
+            if (onRefreshFailed) {
+              refreshFailure = frame.kind;
+            } else {
+              if (frame.kind !== 'budget' && frame.kind !== 'superseded') {
+                showAlert([el('p', { class: 'alert-title' }, 'Rack refresh failed after ' + what + '.'), rereadButton()]);
+              }
+              return;
             }
-            return;
           }
         } else if (!applyPayload(outcome.payload, false)) {
           // The command was answered but its view could not be read: the read-failure alert is already shown.
-          return;
+          if (onRefreshFailed) refreshFailure = 'read';
+          else return;
         }
-        postAction = 'ok';
+        postAction = refreshFailure ? 'refreshFailed' : 'ok';
       } else if (outcome.kind === 'refused') {
         const useLaneReads = isMultiLaneStand() || (outcome.payload.view && outcome.payload.view.areas && outcome.payload.view.areas.length >= 3);
         if (useLaneReads) {
@@ -834,7 +844,10 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
       state.busy = false;
       document.documentElement.classList.remove('busy');
     }
-    if (postAction === 'ok') {
+    if (postAction === 'refreshFailed') {
+      // Committed, but the page could not read the result: the caller decides what to do and what to tell the player.
+      onRefreshFailed(outcome.payload, refreshFailure);
+    } else if (postAction === 'ok') {
       if (onCommitted) onCommitted(outcome.payload);
       if (focusAfter) keepFocusOr(focusAfter);
       hooks.refreshReviewPreview();
