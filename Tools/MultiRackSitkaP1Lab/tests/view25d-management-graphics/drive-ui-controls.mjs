@@ -31,6 +31,9 @@
 //   UC-07l (R5-1 C) a second client queues the same tree first, the page's Fell is refused (409) and the reply becomes the
 //          503: no mark, no claim that the page added the Fell, the other pending Fell reported;
 //   UC-07n (R5-3 E) after a 503 Fell the fresh view omits the tree's row: no mark, lock, "state unavailable" (never dead);
+//   UC-07o (R5-1, same-fence non-commit) the page's Fell gets a real 409 WorkReasonRequired (reason blanked at the browser
+//          boundary, fence untouched) replaced by the 503: the fresh read has the submitted fence and no Fell, so one fenced
+//          Habitat mark restores the tree, and the alert and the batch both say the Fell was not added (never "unconfirmed");
 //   UC-07m (R5-2 D) a Crop mark lands between the recovery read and the restore: the restore gets 409, Crop survives, no
 //          second mark, the alert says Crop was preserved (never "unmarked");
 //   UC-07e (R3-1) a same-recipe, same-seed replacement woodland is started before the first rack read after the unmark
@@ -697,6 +700,7 @@ async function run(cdp, audit) {
   const installFellBudget = (T, mode) => evaluate(cdp, `(() => { const real = window.__ucRealFetch || window.fetch; window.__ucRealFetch = real;
     const mode = ${J(mode)}; const T = ${J(T)};
     window.__ucFail = false; window.__ucReadsFailed = 0; window.__ucRowsDropped = 0; window.__ucSeq = []; window.__ucSubst = null; window.__ucOther = [];
+    window.__ucMarkStatus = []; window.__ucMarkFences = []; window.__ucFellFence = null;
     const post = async (path, body) => { const r = await real(path, { method: 'POST', cache: 'no-store', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       let p = null; try { p = await r.json(); } catch { p = null; } return { path, status: r.status, code: p && p.refusal ? p.refusal.code : null, rev: p && p.view ? p.view.planStateRevision : null }; };
     const freshFence = async () => { const v = (await (await real('api/multi/view', { cache: 'no-store', credentials: 'omit' })).json()).view;
@@ -708,7 +712,14 @@ async function run(cdp, audit) {
       if (u.includes('api/multi/pending/add') && window.__ucSubst === null && mode.queueSameFirst) {
         window.__ucOther.push(await post('api/multi/pending/add', { fence: await freshFence(), areaId: T.areaId, treeId: T.treeId, reason: 'UC-07l second client' }));
       }
+      if (u.includes('api/multi/pending/add') && window.__ucSubst === null) {
+        const sent = JSON.parse(init.body); window.__ucFellFence = sent.fence;
+        // UC-07o: only the reason is blanked, so the engine refuses the page's own request (WorkReasonRequired) with its fence intact.
+        if (mode.blankReason) init = { ...init, body: JSON.stringify({ ...sent, reason: '' }) };
+      }
+      if (u.includes('api/multi/habitat/mark')) window.__ucMarkFences.push(JSON.parse(init.body).fence);
       const res = await real(input, init);
+      if (u.includes('api/multi/habitat/mark')) window.__ucMarkStatus.push(res.status);
       if (u.includes('api/multi/habitat/unmark')) window.__ucFail = true;
       if (window.__ucFail && mode.dropRow && /api\\/multi\\/view(\\?|$)/.test(u) && res.status === 200) {
         const p = await res.json();
@@ -753,9 +764,10 @@ async function run(cdp, audit) {
     const outcome = await evaluate(cdp, `(async () => (${STORE}).state.habitatFellOutcome)()`);
     const page = await evaluate(cdp, `(async () => { const st = ${STORE}; const b = st.state.batchResult;
       return { locked: Boolean(st.state.lock), lock: st.state.lock, reason: document.getElementById('reason').value,
-        batch: b ? { confirmed: b.confirmed, guard: b.guard, unconfirmed: b.unconfirmed, byReread: Boolean(b.confirmedByReread), currentState: b.currentState || null } : null,
+        batch: b ? { confirmed: b.confirmed, guard: b.guard, unconfirmed: b.unconfirmed, notCommitted: b.notCommitted || null, byReread: Boolean(b.confirmedByReread), currentState: b.currentState || null } : null,
         batchText: (document.getElementById('batch-result')?.textContent || '').replace(/\\s+/g, ' ').trim() }; })()`);
-    const seq = await evaluate(cdp, `({ seq: window.__ucSeq, readsFailed: window.__ucReadsFailed, rowsDropped: window.__ucRowsDropped, subst: window.__ucSubst, other: window.__ucOther })`);
+    const seq = await evaluate(cdp, `({ seq: window.__ucSeq, readsFailed: window.__ucReadsFailed, rowsDropped: window.__ucRowsDropped, subst: window.__ucSubst, other: window.__ucOther,
+      mark: window.__ucMarkStatus, markFences: window.__ucMarkFences, fellFence: window.__ucFellFence })`);
     await evaluate(cdp, `(() => { window.fetch = window.__ucRealFetch; return true; })()`);
     const alert = await alertText(cdp);
     const lockText = page.lock ? page.lock.title + ' ' + page.lock.detail : '';
@@ -831,6 +843,29 @@ async function run(cdp, audit) {
     !/no longer a living tree|dead/i.test(rn.alert) && !/no longer a living tree|dead/i.test(rn.lockText), 'UC-07n',
     budgetText(rn, `(R5-3 E, missing row) the Fell committed and ${rn.seq.rowsDropped} fresh view(s) omitted the tree's row`), rn);
   await cleanBudget(En, rn);
+
+  // UC-07o (R5-1, same-fence non-commit): no other client writes; the page's real Fell is refused (WorkReasonRequired) and the
+  // reply becomes the 503. The recovery read carries the very fence the Fell was sent with and no Fell of the tree, so the
+  // Fell did not commit: one Habitat mark with that fence restores the tree, and the original Add result is resolved as
+  // "not added" (the alert and the batch agree; neither says unconfirmed).
+  const Os = await pickPlain();
+  const ro = await runFellBudget(Os, { blankReason: true, substStatuses: [409] }, 'UC-07o');
+  const UNCONFIRMED_BATCH = /unconfirmed|no confirmed result/i;
+  const markFenceO = ro.seq.markFences && ro.seq.markFences[0];
+  // Key-order independent: the restore must carry the very fence (session, source, plan-state revision) the Fell carried.
+  const canon = (v) => (v && typeof v === 'object' ? (Array.isArray(v) ? v.map(canon) : Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])]))) : v);
+  const sameFenceO = Boolean(markFenceO && ro.seq.fellFence) && J(canon(markFenceO)) === J(canon(ro.seq.fellFence));
+  check(ro.before.habitat && ro.seq.subst && ro.seq.subst.realStatus === 409 && ro.seq.subst.realCode === 'WorkReasonRequired' && ro.seq.other.length === 0 &&
+    JSON.stringify(ro.seq.seq) === '["habitat/unmark","pending/add","habitat/mark"]' && JSON.stringify(ro.seq.mark) === '[200]' &&
+    ro.seq.markFences.length === 1 && sameFenceO &&
+    ro.engineHabitat && !ro.engineCrop && !ro.enginePendingFell && !ro.engineApprovedFell && ro.engineLiving &&
+    ro.outcome && ro.outcome.fellQueued === false && ro.outcome.restored === true && ro.outcome.fellCode === 'MultiViewPayloadBudgetExceeded' && !ro.page.locked &&
+    ro.page.batch && ro.page.batch.confirmed.length === 0 && ro.page.batch.unconfirmed === null && ro.page.batch.notCommitted && ro.page.batch.notCommitted.treeId === Os.treeId &&
+    /Fell was not added/.test(ro.alert) && /designation was restored in this woodland/.test(ro.alert) && !OWN_SUCCESS_CLAIM.test(ro.alert) &&
+    !UNCONFIRMED_BATCH.test(ro.page.batchText) && /not added/i.test(ro.page.batchText) && /Work Plan was unchanged/.test(ro.page.batchText) &&
+    !OWN_SUCCESS_CLAIM.test(ro.page.batchText), 'UC-07o',
+    `(R5-1, same-fence non-commit) ${budgetText(ro, "the page's Fell was refused for real (reason blanked at the browser boundary, fence kept)")}; restore HTTP ${J(ro.seq.mark)} with the submitted fence=${sameFenceO} (rev ${markFenceO && markFenceO.planStateRevision}); outcome fellQueued=${ro.outcome && ro.outcome.fellQueued} restored=${ro.outcome && ro.outcome.restored}; batch "${ro.page.batchText.slice(0, 200)}"`, ro);
+  await cleanBudget(Os, ro);
 
   // ---- UC-07m (R5-2 D, Crop race) a Crop mark lands between the recovery read and the restore -----------------------------
   // Reads work. On the page's Fell a second client queues another tree with the Fell's own fence, so the Fell is refused for
