@@ -21,7 +21,7 @@ export const LESSON = Object.freeze({
   availability: 'available',
   title: 'Transforming a Small Plantation (First Thinning & Review)',
   blurb: 'Choose your first Crop Trees and a Habitat Tree across a small Sitka plot, carry out one thinning, and watch average trunk width and stand density respond over a 5-year review.',
-  intro: 'This 0.16-hectare Sitka spruce plot has two racks and about 288 trees. A good rule of thumb for conifers is to space Crop Trees roughly 10 to 12 metres apart—which works out to about 12 to 16 Crop Trees here (6–8 per rack) once the stand is mature. In this lesson you will work through your first release step by step, extend Thinning 1 across both racks, then advance one 5-year review and read the response in the top bar and History. You choose the trees—there is no single right cut.',
+  intro: 'This 0.16-hectare Sitka spruce plot has two racks and 252 trees. A good rule of thumb for conifers is to space Crop Trees roughly 10 to 12 metres apart—which works out to about 12 to 16 Crop Trees here (6–8 per rack) once the stand is mature. In this lesson you will work through your first release step by step, extend Thinning 1 across both racks, then advance one 5-year review and read the response in the top bar and History. You choose the trees—there is no single right cut.',
   // Created through the existing New Woodland dialog (custom rectangle). siteMoisture mirrors the dialog's default option
   // (U-05: absent and NeutralLegacy build identical woodlands).
   starter: Object.freeze({

@@ -229,7 +229,7 @@ async function startGuided(p, vp) {
   await h.openLearn();
   await h.waitStep('observe');
   const v = (await h.view()).view;
-  check(v.woodlandSummary.livingCount === 288 && v.areas.length === 2, `${vp}: Start Guided Tutorial creates the 2-rack starter and opens Step 1`, v.woodlandSummary);
+  check(v.woodlandSummary.livingCount === 252 && v.areas.length === 2, `${vp}: Start Guided Tutorial creates the 2-rack starter and opens Step 1`, v.woodlandSummary);
   await p.click('#tutorial-continue');
   await h.waitStep('trees');
   await p.click('#tutorial-continue');

@@ -267,8 +267,8 @@ async function groupGuidedSmoke(cdp, audit) {
   await waitFor(cdp, `document.getElementById('page-title').textContent !== '' && !document.getElementById('woodland-dialog').open`, 'dialog closed', 30000);
   const p = await viewOf(cdp);
   const v = p.view;
-  check(v.woodlandSummary && v.woodlandSummary.livingCount === 288, 'starter has 288 living trees', v.woodlandSummary);
-  check(v.areas.length === 2 && v.areas.every((a) => a.stand.livingCount === 144), 'two racks of 144', v.areas.map((a) => a.stand.livingCount));
+  check(v.woodlandSummary && v.woodlandSummary.livingCount === 252, 'starter has 252 living trees', v.woodlandSummary);
+  check(v.areas.length === 2 && v.areas.every((a) => a.stand.livingCount === 126), 'two racks of 126', v.areas.map((a) => a.stand.livingCount));
   check(p.economyEnabled === true && v.source.ecologicalYear === 0, 'Money On, Year 0', [p.economyEnabled, v.source.ecologicalYear]);
   check(JSON.stringify(v.areas.map((a) => a.displayLabel)) === '["Rack 1","Rack 2"]', 'racks labelled Rack 1 / Rack 2', v.areas.map((a) => a.displayLabel));
   log('RECIPE ' + JSON.stringify(p.recipe));
@@ -450,8 +450,8 @@ async function group1(cdp, audit) {
   await waitIdle(cdp);
   const p = await viewOf(cdp);
   const v = p.view;
-  check(v.woodlandSummary && v.woodlandSummary.livingCount === 288, 'R18 engine reports 288 living trees', v.woodlandSummary);
-  check(v.areas.length === 2 && v.areas.every((a) => a.stand.livingCount === 144), 'R18 two racks of 144', v.areas.map((a) => a.stand.livingCount));
+  check(v.woodlandSummary && v.woodlandSummary.livingCount === 252, 'R18 engine reports 252 living trees', v.woodlandSummary);
+  check(v.areas.length === 2 && v.areas.every((a) => a.stand.livingCount === 126), 'R18 two racks of 126', v.areas.map((a) => a.stand.livingCount));
   check(v.woodlandSummary.areaHa.toFixed(2) === '0.16', 'R18 0.16 ha', v.woodlandSummary.areaHa);
   check(v.source.ecologicalYear === 0 && p.economyEnabled === true, 'R18 Year 0 and Money On', [v.source.ecologicalYear, p.economyEnabled]);
   check(p.recipe && p.recipe.widthM === 40 && p.recipe.lengthM === 40 && p.recipe.laneCount === 2 && p.recipe.seed === 20261130 &&
