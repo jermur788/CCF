@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { LESSON } from '../../src/Ui/multi/tutorial/lessons/02-bringing-on-next-generation.js';
+import { LESSON } from '../../src/Ui/multi/tutorial/lessons/02-next-generation.js';
 import { LESSONS, isStartable, lessonById } from '../../src/Ui/multi/tutorial/curriculum.js';
 import { CHECKS, captureBaseline, evaluateCheck, isCheckable, progressFigures } from '../../src/Ui/multi/tutorial/checks.js';
 
@@ -62,7 +62,7 @@ assert.equal(isStartable(LESSON), true);
 const chapter2 = LESSONS.filter((lesson) => lesson.lessonId === LESSON.lessonId);
 assert.equal(chapter2.length, 1);
 assert.equal(LESSONS.some((lesson) => lesson.lessonId === '02-next-generation'), false);
-ok('registered once and startable, with the old outline stub retired');
+ok('registered once and startable under its new lesson id');
 
 for (const step of LESSON.steps) {
   if (!step.check) continue;
@@ -164,7 +164,13 @@ assert.ok(runner.includes('ecology: st.ecology'), 'runner snapshot includes ecol
 assert.ok(runner.includes("step.progress.kind === 'plantExecution'"), 'runner renders the plantExecution progress');
 assert.ok(runner.includes('CHROME.progressPlantWaiting'), 'runner uses the planting-specific progress wording');
 const curriculum = readFileSync(new URL('../../src/Ui/multi/tutorial/curriculum.js', import.meta.url), 'utf8');
-assert.ok(curriculum.includes("./lessons/02-bringing-on-next-generation.js"), 'curriculum imports the new chapter module');
-ok('runner and curriculum wiring is present');
+assert.ok(curriculum.includes("./lessons/02-next-generation.js"), 'curriculum imports the registered chapter module');
+// The module must also be served: the UI route table and the embedded-resource list are explicit, so a lesson file that is
+// not registered there would 404 in a browser even though a Node import works.
+const routes = readFileSync(new URL('../../src/Ui/MultiRoutes.cs', import.meta.url), 'utf8');
+const csproj = readFileSync(new URL('../../src/Ui/SitkaP1.Ui.csproj', import.meta.url), 'utf8');
+assert.ok(routes.includes('multi/tutorial/lessons/02-next-generation.js'), 'route table serves the chapter module');
+assert.ok(csproj.includes('multi/tutorial/lessons/02-next-generation.js'), 'csproj embeds the chapter module');
+ok('runner, curriculum and the served-module registration are wired');
 
 console.log('\n' + n + ' tutorial-planting assertions PASS');

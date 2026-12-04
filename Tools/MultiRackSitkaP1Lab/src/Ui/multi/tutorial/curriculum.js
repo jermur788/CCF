@@ -4,10 +4,9 @@
 import { el } from '../dom.js';
 import { LESSON as LESSON_CONTROLS } from './lessons/controls.js';
 import { LESSON as LESSON_01 } from './lessons/01-reading-releasing.js';
-// Chapter 2 is the written planting & regeneration chapter (feat/multi-2d-scen1-planting-chapter2-v1). The older
-// lessons/02-next-generation.js outline stub stays on disk for the parked tutorial reconciliation branch but is no longer
-// registered; only one Chapter 2 may appear in the Learn list.
-import { LESSON as LESSON_02 } from './lessons/02-bringing-on-next-generation.js';
+// Chapter 2 is the written planting & regeneration chapter (feat/multi-2d-scen1-planting-chapter2-v1). It keeps the
+// registered 02-next-generation.js module path because the UI server embeds tutorial modules by explicit path.
+import { LESSON as LESSON_02 } from './lessons/02-next-generation.js';
 import { LESSON as LESSON_03 } from './lessons/03-timber-habitat.js';
 import { LESSON as LESSON_04 } from './lessons/04-whole-woodland.js';
 
