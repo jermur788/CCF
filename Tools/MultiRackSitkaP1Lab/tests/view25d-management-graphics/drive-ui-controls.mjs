@@ -15,7 +15,8 @@
 //   UC-07d (T3) the unmark commits but every rack read after it fails: the Fell is still sent, and the engine ends with the
 //          tree either a Habitat Tree again or with a pending Fell (never neither), with a truthful alert;
 //   UC-07c (T2) another client starts a new woodland (same recipe and seed, same tree IDs) between the unmark and the Fell:
-//          no habitat/mark is sent, the same-ID tree in the new woodland stays unmarked and the alert says the woodland changed;
+//          no habitat/mark is sent, the same-ID tree in the new woodland stays unmarked, the new woodland's plan revision,
+//          source, orders and designations equal those of its creation, and the alert says the woodland changed;
 //   UC-08  candidate filters draw distinct amber (Crop) and forest-green (Habitat) halos in 2D and 2.5D for exactly the engine
 //          candidates of the racks shown, and the halos never take a map click;
 //   UC-09  < Prev | Next > steps through the engine candidates in order, selects each, centres the camera on it and opens
@@ -523,7 +524,11 @@ async function run(cdp, audit) {
         const made = await real('api/multi/woodland/new', { method: 'POST', cache: 'no-store', credentials: 'omit', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ choice: 'custom', recipe: ${J(recipe)}, standingDeadwood: true, economyEnabled: false, fence: body.fence, confirmDiscardUnsaved: true }) });
         let p = null; try { p = await made.json(); } catch { p = null; }
-        window.__ucOtherWoodland = { status: made.status, sessionId: p && p.view ? p.view.sessionId : null };
+        // Session B exactly as the second client created it: every order and designation the page must leave untouched.
+        const snap = (v) => v ? JSON.stringify({ planStateRevision: v.planStateRevision, source: v.source, pending: v.pending, approved: v.approved || null,
+          areas: v.areas.map((a) => ({ areaId: a.areaId, habitat: a.habitatTreeIds, crop: a.cropTreeIds })) }) : null;
+        window.__ucSnapB = snap;
+        window.__ucOtherWoodland = { status: made.status, sessionId: p && p.view ? p.view.sessionId : null, before: snap(p && p.view) };
       }
       return real(input, init);
     }; return true; })()`);
@@ -545,12 +550,14 @@ async function run(cdp, audit) {
   const sameIdInB = aC ? aC.trees.find((t) => t.treeId === Y.treeId) : null;
   const markedInB = Boolean(aC && aC.habitatTreeIds.includes(Y.treeId));
   const habitatCountB = vC.areas.reduce((n, a) => n + a.habitatTreeIds.length, 0);
+  const afterB = await evaluate(cdp, `window.__ucSnapB(${J(vC)})`);
+  const unchangedB = Boolean(seqC.other && seqC.other.before) && afterB === seqC.other.before;
   check(fc0.habitat && seqC.other && seqC.other.status === 200 && vC.sessionId !== sessionA && seqC.other.sessionId === vC.sessionId && sameIdInB !== null &&
-    !markedInB && habitatCountB === 0 && !seqC.seq.includes('habitat/mark') && seqC.seq[0] === 'habitat/unmark' && seqC.seq.includes('pending/add') &&
+    unchangedB && !markedInB && habitatCountB === 0 && !seqC.seq.includes('habitat/mark') && seqC.seq[0] === 'habitat/unmark' && seqC.seq.includes('pending/add') &&
     outcomeC && outcomeC.sessionChanged === true && outcomeC.restored === false && outcomeC.fellQueued === false && outcomeC.markCode === 'NotSent' &&
     /woodland changed/.test(alertC) && /nothing was marked in the woodland now shown/.test(alertC) && !/Nothing else changed/i.test(alertC), 'UC-07c',
-    `(T2) another client started a new woodland between the unmark and the Fell (session ${sessionA} -> ${vC.sessionId}; page now ${pageSessionC}; Fell ${outcomeC && outcomeC.fellCode}); requests ${seqC.seq.join(' -> ')} — ${seqC.seq.includes('habitat/mark') ? 'habitat/mark WAS sent' : 'no habitat/mark sent'}; ${Y.treeId} exists in the new woodland (${sameIdInB ? 'living=' + sameIdInB.isLiving : 'missing'}) and is ${markedInB ? 'MARKED' : 'unmarked'} (${habitatCountB} Habitat Trees in it); "${alertC.slice(0, 220)}"`,
-    { outcomeC, seqC, sessionA, sessionB: vC.sessionId, pageSessionC, sourceKeysA, markedInB, habitatCountB, alertC });
+    `(T2) another client started a new woodland between the unmark and the Fell (session ${sessionA} -> ${vC.sessionId}; page now ${pageSessionC}; Fell ${outcomeC && outcomeC.fellCode}); requests ${seqC.seq.join(' -> ')} — ${seqC.seq.includes('habitat/mark') ? 'habitat/mark WAS sent' : 'no habitat/mark sent'}; ${Y.treeId} exists in the new woodland (${sameIdInB ? 'living=' + sameIdInB.isLiving : 'missing'}) and is ${markedInB ? 'MARKED' : 'unmarked'} (${habitatCountB} Habitat Trees in it); the new woodland's plan revision, source, orders and designations are ${unchangedB ? 'byte-identical to its creation' : 'CHANGED since its creation'}; "${alertC.slice(0, 220)}"`,
+    { outcomeC, seqC, sessionA, sessionB: vC.sessionId, pageSessionC, sourceKeysA, markedInB, habitatCountB, unchangedB, afterB, alertC });
 
   await stageB(cdp, audit);
 
