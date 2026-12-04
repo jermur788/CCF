@@ -297,11 +297,15 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     const rows = detail.history.checkpoints || [];
     // Bar lengths are display scaling only (each recorded DBH against the largest recorded DBH in this list).
     const largest = rows.reduce((m, c) => Math.max(m, c.dbhCm), 0) || 1;
-    list.replaceChildren(...rows.map((c) => el('li', { class: 'growth-row', 'data-growth-kind': c.kind },
-      el('span', { class: 'growth-label' }, CHECKPOINT_WORDS[c.kind] + ' · year ' + c.ecologicalYear),
-      el('span', { class: 'growth-bar', 'aria-hidden': 'true' },
-        el('span', { class: 'growth-fill', style: 'width:' + fixed(100 * c.dbhCm / largest, 1) + '%' })),
-      el('span', { class: 'growth-value' }, fixed(c.dbhCm, 1) + ' cm' + (c.isLiving ? '' : ' (dead)')))));
+    list.replaceChildren(...rows.map((c) => {
+      // The page CSP (style-src 'self') refuses style attributes; the bar width is set through the CSSOM instead.
+      const fill = el('span', { class: 'growth-fill' });
+      fill.style.width = fixed(100 * c.dbhCm / largest, 1) + '%';
+      return el('li', { class: 'growth-row', 'data-growth-kind': c.kind },
+        el('span', { class: 'growth-label' }, CHECKPOINT_WORDS[c.kind] + ' · year ' + c.ecologicalYear),
+        el('span', { class: 'growth-bar', 'aria-hidden': 'true' }, fill),
+        el('span', { class: 'growth-value' }, fixed(c.dbhCm, 1) + ' cm' + (c.isLiving ? '' : ' (dead)')));
+    }));
     box.setAttribute('data-growth-rows', String(rows.length));
     note.textContent = rows.some((c) => c.kind === 'PreThinning')
       ? 'Recorded by the engine at simulation start, at each thinning (measured as the thinning began; a retained tree keeps that size through it) and now.'

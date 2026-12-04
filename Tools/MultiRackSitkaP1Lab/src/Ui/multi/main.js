@@ -1235,11 +1235,12 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     const summary = view.woodlandSummary;
     // Engine baseline delta (current average DBH minus the last pre-thinning baseline, computed in C#); the page only adds
     // the sign and names the thinning by the engine's count of recorded baselines.
-    const delta = summary && summary.hasThinningBaseline && Number.isFinite(summary.deltaDbhSinceLastThin)
-      ? el('span', { class: 'stand-delta', 'data-delta-dbh': fixed(summary.deltaDbhSinceLastThin, 1) },
-        ' (' + (summary.deltaDbhSinceLastThin > 0 ? '+' : '') + fixed(summary.deltaDbhSinceLastThin, 1) + ' cm since ' +
-        (view.thinningCount > 0 ? 'Thinning ' + view.thinningCount : 'the last thinning') + ')')
-      : null;
+    const deltaText = summary && summary.hasThinningBaseline && Number.isFinite(summary.deltaDbhSinceLastThin)
+      ? fixed(summary.deltaDbhSinceLastThin, 1).replace(/^-0\.0$/, '0.0') : null;
+    const delta = deltaText === null ? null
+      : el('span', { class: 'stand-delta', 'data-delta-dbh': deltaText },
+        ' (' + (deltaText.startsWith('-') || deltaText === '0.0' ? '' : '+') + deltaText + ' cm since ' +
+        (view.thinningCount > 0 ? 'Thinning ' + view.thinningCount : 'the last thinning') + ')');
     const parts = summary
       ? ['Avg DBH ', el('strong', null, fixed(summary.averageDbhCm, 1) + ' cm'), ...(delta ? [delta] : []), ' · BA ', el('strong', null, fixed(summary.basalAreaM2PerHa, 1) + ' m²/ha')]
       : ['Avg DBH ', el('strong', null, '–'), ' · BA ', el('strong', null, '–')];

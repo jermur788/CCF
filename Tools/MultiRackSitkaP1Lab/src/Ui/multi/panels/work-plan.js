@@ -1087,6 +1087,8 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     byId('side').setAttribute('data-pane', name);
     syncPlanOverlay();
     if (name === 'plan' && isPlanOverlayOpen()) refreshPlanProjection();
+    // Opening the Work Plan does not re-render the page, so the batch-prune quote is requested here too.
+    if (name === 'plan' && isPlanOverlayOpen() && state.view) renderBatchPrune();
     // Repair 1 (F-002): opening the overlay moves focus into it (the heading), whichever control opened it.
     if (opening) focusPlanHeading();
     for (const button of document.querySelectorAll('[data-pane-button]')) {
