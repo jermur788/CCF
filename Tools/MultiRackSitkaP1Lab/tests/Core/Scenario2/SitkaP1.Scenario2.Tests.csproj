@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Scenario 2 — Working Mixed Forest, Part 1: standalone, offline console runner for the working-mixed-forest-v1 preset
+    and pocket generator (S2-01..S2-08). Prints PASS/FAIL per check and exits 0 only when every check passes.
+    Run the built dll with dotnet; never with dotnet test. Not part of MultiRackSitkaP1Lab.sln, like the other tests/Core runners.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>SitkaP1.Scenario2.Tests</AssemblyName>
+    <RootNamespace>SitkaP1.Core.Scenario2.Tests</RootNamespace>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Core/SitkaP1.Core.csproj" />
+  </ItemGroup>
+</Project>

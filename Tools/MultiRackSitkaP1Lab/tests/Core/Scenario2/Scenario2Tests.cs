@@ -2,13 +2,15 @@ using System.Text;
 using SitkaP1.Core.NaturalProcesses.Deadwood;
 using SitkaP1.Core.Saves;
 using SitkaP1.Core.SpeciesWave2;
-using static SitkaP1.Core.Tests.Phase2Support;
-using static SitkaP1.Core.Tests.Stage5Support;
+using static SitkaP1.Core.Scenario2.Tests.Phase2Fingerprint;
+using static SitkaP1.Core.Scenario2.Tests.Stage5Fingerprint;
+using static SitkaP1.Core.Scenario2.Tests.Support;
 
-namespace SitkaP1.Core.Tests;
+namespace SitkaP1.Core.Scenario2.Tests;
 
 /// <summary>
 /// Scenario 2 — Working Mixed Forest, Part 1 (engine preset and pocket generator). Pure .NET; no UI, no 2.5D, no Unity.
+/// Standalone runner (tests/Core/Scenario2); moved out of SitkaP1.Core.Tests so that project keeps its base composition.
 /// </summary>
 internal static class Scenario2Tests
 {
@@ -57,6 +59,30 @@ internal static class Scenario2Tests
 
     private static void Advance(MultiAreaContinuation c) => c.Advance(Fence(c), consentToCancelWork: true);
 
+    /// <summary>Reads one pinned hash literal (<c>internal const string Name = "...";</c>) from tests/Core.Tests/ForestMakerTests.cs.</summary>
+    private static string CoreTestsPin(string name)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "MultiRackSitkaP1Lab.sln"))) dir = dir.Parent;
+        if (dir is null) throw new Exception("P1 root (MultiRackSitkaP1Lab.sln) not found above " + AppContext.BaseDirectory);
+        string source = File.ReadAllText(Path.Combine(dir.FullName, "tests", "Core.Tests", "ForestMakerTests.cs"));
+        var match = System.Text.RegularExpressions.Regex.Match(source,
+            "internal const string " + name + @" = ""([0-9a-f]{64})"";");
+        if (!match.Success) throw new Exception(name + " not found in tests/Core.Tests/ForestMakerTests.cs");
+        return match.Groups[1].Value;
+    }
+
+    /// <summary>
+    /// The Save v3 bytes CaptureSaveBytes would write for this session if the clock read <paramref name="savedUtc"/>: the same
+    /// CaptureSave + SaveV3Codec.Encode calls (default registry), with only the header's savedUtc replaced. Test-only; the
+    /// shared save code is unchanged. Single-threaded tests, so reading the root outside the session lock is safe.
+    /// </summary>
+    private static byte[] PinnedClockSaveBytes(MultiAreaContinuation c, string savedUtc)
+    {
+        var inner = c.CaptureSave(Fence(c), "Scenario 2 year 4", 1);
+        return SaveV3Codec.Encode(inner with { Header = inner.Header with { SavedUtc = savedUtc } }, Root(c));
+    }
+
     /// <summary>The genesis species of every generated stem, from the generator's own pine list and Oak/Beech map.</summary>
     private static WorkingMixedForestClustering.Stem[] Stems(ForestMakerResult generated)
     {
@@ -68,9 +94,9 @@ internal static class Scenario2Tests
                 : Phase2Species.SitkaId)).ToArray();
     }
 
-    private static string Fingerprint(MultiAreaContinuation session)
+    private static string StateFingerprint(MultiAreaContinuation session)
     {
-        var w = new Model0FingerprintTests.Fingerprint();
+        var w = new Fingerprint();
         var view = session.ReadView();
         w.Text("year " + Root(session).EcologicalYear);
         foreach (var area in view.Areas)
@@ -104,7 +130,7 @@ internal static class Scenario2Tests
     {
         var (generated, session) = WorkingMixedForestPreset.CreateSession();
         for (int year = 0; year < 30; year++) Advance(session);
-        return new ThirtyYearRun(Fingerprint(session), session, generated);
+        return new ThirtyYearRun(StateFingerprint(session), session, generated);
     }
 
     internal static void Register()
@@ -318,20 +344,54 @@ internal static class Scenario2Tests
 
             var (loaded, _, result) = MultiAreaContinuation.RestoreFromV3(decoded);
             T.True(result is not null, "restore result");
-            T.Eq(Fingerprint(session), Fingerprint(loaded), "restored state equals the saved state");
+            T.Eq(StateFingerprint(session), StateFingerprint(loaded), "restored state equals the saved state");
             T.Eq(WorkingMixedForestPreset.BackgroundBrowsePressure, loaded.ReadStage5View().Options.BackgroundBrowsePressure, "browse 0.25 restored");
             T.Eq(SiteMoistureSetting.DryRidgeQuarterMoistSlope, loaded.ReadSiteMoisture().Setting, "site restored");
             T.Eq(WorkingMixedForestPreset.JayOptions, Root(loaded).JayWindstorms!.Options, "jay options restored");
             T.Eq(DeadwoodModelVersion.SnagDecayV1, Root(loaded).DeadwoodLifecycle?.Model ?? DeadwoodModelVersion.Disabled, "standing deadwood restored");
-            var (_, again) = loaded.CaptureSaveBytes(Fence(loaded), "Scenario 2 year 4", 1);
-            T.True(bytes.AsSpan().SequenceEqual(again), "re-saving the restored woodland gives identical bytes");
+            T.Eq(session.ReadStage5View().Options, loaded.ReadStage5View().Options, "Stage 5 options restored");
+            T.Eq(Root(session).Economy!.Options, Root(loaded).Economy!.Options, "economy options restored");
+            T.Eq(Root(session).JayWindstorms!.Options, Root(loaded).JayWindstorms!.Options, "jay options equal the saved session's");
+
+            // Re-save determinism. CaptureSaveBytes stamps the header with Phase1SaveHeader.FormatUtc(DateTime.UtcNow)
+            // (second precision) and the checksum covers that header, so two real captures that straddle a second
+            // boundary differ in savedUtc and checksum. Raw full-file equality of two captures is clock-dependent and is not
+            // an invariant of the save format (it failed about 1 run in 4). Instead: (a) the clock is pinned and the same
+            // encoder is called exactly as CaptureSaveBytes calls it, which must reproduce the original file byte for byte
+            // from both the saved and the restored session; (b) a real re-save of the restored woodland decodes to the
+            // same blocks, payload, state and options. No shared save code changes.
+            string savedUtc = decoded.Envelope.Header.SavedUtc;
+            T.True(PinnedClockSaveBytes(session, savedUtc).AsSpan().SequenceEqual(bytes),
+                "pinned-clock re-encode of the saved session reproduces the original file byte for byte");
+            T.True(PinnedClockSaveBytes(loaded, savedUtc).AsSpan().SequenceEqual(bytes),
+                "re-saving the restored woodland gives identical bytes (savedUtc pinned)");
+
+            var (againSchema, again) = loaded.CaptureSaveBytes(Fence(loaded), "Scenario 2 year 4", 1);
+            T.Eq(SaveV3Format.SchemaVersionV3, againSchema, "re-save is Version 3");
+            var againDecoded = SaveV3Codec.Decode(again);
+            var againBlocks = againDecoded.Envelope.Blocks;
+            T.True(againBlocks.Keys.OrderBy(k => k, StringComparer.Ordinal).SequenceEqual(blocks.Keys.OrderBy(k => k, StringComparer.Ordinal)),
+                "re-save writes the same block keys");
+            foreach (var (key, block) in blocks)
+            {
+                T.Eq(block.BlockVersion, againBlocks[key].BlockVersion, "block version equal: " + key);
+                T.Eq(block.CanonicalDataJson, againBlocks[key].CanonicalDataJson, "canonical block JSON equal: " + key);
+            }
+            T.True(PinnedClockSaveBytes(loaded, againDecoded.Envelope.Header.SavedUtc).AsSpan().SequenceEqual(again),
+                "the real re-save differs from a pinned-clock encode only by its own savedUtc");
+            var (reloaded, _, _) = MultiAreaContinuation.RestoreFromV3(againDecoded);
+            T.Eq(StateFingerprint(session), StateFingerprint(reloaded), "restoring the re-save gives the same state fingerprint");
+            T.Eq(loaded.ReadStage5View().Options, reloaded.ReadStage5View().Options, "re-save restores the same Stage 5 options");
+            T.Eq(Root(loaded).Economy!.Options, Root(reloaded).Economy!.Options, "re-save restores the same economy options");
 
             for (int year = 0; year < 2; year++)
             {
                 Advance(session);
                 Advance(loaded);
+                Advance(reloaded);
             }
-            T.Eq(Fingerprint(session), Fingerprint(loaded), "restored woodland continues identically");
+            T.Eq(StateFingerprint(session), StateFingerprint(loaded), "restored woodland continues identically");
+            T.Eq(StateFingerprint(session), StateFingerprint(reloaded), "the re-saved woodland continues identically");
         });
 
         T.Add("S2-07 30-year stability: economy, deadwood and jay dispersal run 30 years cleanly; quote is finite", () =>
@@ -377,8 +437,10 @@ internal static class Scenario2Tests
                 T.True(!generated.IsWorkingMixedForest, presetId + " is not the working mixed forest");
                 T.True(!Encoding.UTF8.GetString(preset.CanonicalBytes()).Contains("WorkingMixedForest", StringComparison.Ordinal), presetId + " bytes");
             }
-            T.Eq(ForestMakerTests.PinnedPrimaryPresetContentHash, BasePresetHashes[0].ContentHash, "anchor 10 agrees");
-            T.Eq(ForestMakerTests.PinnedPureSitkaPresetContentHash, BasePresetHashes[1].ContentHash, "anchor 11 agrees");
+            // Anchors 10/11 live in Core.Tests (ForestMakerTests); this standalone runner reads their pinned literals from that
+            // source file so the cross-check still tracks the real anchors rather than a copy.
+            T.Eq(CoreTestsPin("PinnedPrimaryPresetContentHash"), BasePresetHashes[0].ContentHash, "anchor 10 agrees");
+            T.Eq(CoreTestsPin("PinnedPureSitkaPresetContentHash"), BasePresetHashes[1].ContentHash, "anchor 11 agrees");
             T.Eq(SiteMoistureSetting.DryRidgeMoistSlope, ForestMakerResult.PresetSiteMoisture(ForestMakerPresets.ScotsPineTwoZone064), "two-zone site unchanged");
             T.Eq(SiteMoistureSetting.WetValleyAndSlope, ForestMakerResult.PresetSiteMoisture(ForestMakerPresets.WetValleyBirchAlder064), "wet valley site unchanged");
             T.True(ForestMakerResult.PresetSiteMoisture(ForestMakerPresets.PureSitka064) is null, "pure Sitka has no preset site");
