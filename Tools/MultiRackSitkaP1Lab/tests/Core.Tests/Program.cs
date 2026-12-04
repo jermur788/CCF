@@ -482,6 +482,7 @@ CustomWoodlandRepair2Tests.Register();
 WoodlandSummaryTests.Register();
 ElevationConventionTests.Register();
 EngineFoundationTests.Register();
+Year0RackClearanceTests.Register();
 int result = T.RunAll();
 Directory.Delete(scratch, recursive: true);
 return result;

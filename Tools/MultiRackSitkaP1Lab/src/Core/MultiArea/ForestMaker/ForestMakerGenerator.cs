@@ -127,10 +127,23 @@ internal static class ForestMakerGenerator
     internal static ForestMakerResult Generate(ForestMakerRecipe recipe)
     {
         ArgumentNullException.ThrowIfNull(recipe);
+        return Generate(recipe, Year0RackClearance.AppliesTo(recipe));
+    }
+
+    /// <summary>
+    /// Generates the stand, optionally leaving the Scenario 1 Year-0 rack strip (X 18-22 m) without stems. Stems outside
+    /// the strip keep their exact positions and traits: removed stems are not replaced or re-selected, so the living count
+    /// falls below the nominal stocking. With <paramref name="clearYear0RackCorridor"/> false the output is unchanged.
+    /// </summary>
+    internal static ForestMakerResult Generate(ForestMakerRecipe recipe, bool clearYear0RackCorridor)
+    {
+        ArgumentNullException.ThrowIfNull(recipe);
         recipe.RequireValid();
 
         if (recipe.CustomWoodland is { } custom)
             return GenerateCustom(recipe, custom);
+
+        var rackLayout = clearYear0RackCorridor ? Year0RackClearance.BuildLayout(recipe) : null;
 
         string recipeHash = recipe.RecipeHash();
         string experimentId = ForestMakerPresets.ExperimentIdFor(recipe, recipeHash);
@@ -173,6 +186,10 @@ internal static class ForestMakerGenerator
                 stems.Add(new PlacedStem(candidate.XMm, candidate.YMm, recipe.StartAgeYears, dbhMm, heightMm, speciesId));
             }
 
+            // Drop (never replace) stems inside the unplanted rack strip, before ids are assigned.
+            if (rackLayout is not null)
+                stems.RemoveAll(stem => Year0RackClearance.IsCleared(rackLayout, stem));
+
             var (trees, sitkaCount, oakCount, beechCount, pineCount, birchCount, alderCount) =
                 AssignIds(lane.AreaId, stems, genesisSpecies, scotsPineIds, birchIds, alderIds);
             string stockingNote = BuildStockingNote(recipe, lane, sitkaCount, oakCount, beechCount, pineCount, birchCount, alderCount);
@@ -210,7 +227,7 @@ internal static class ForestMakerGenerator
             contentHash,
             experiment,
             options,
-            totalStems,
+            areas.Sum(a => a.Trees.Count), // the actual living count; equals the nominal totalStems unless a rack strip was cleared
             totalAreaHa,
             Array.AsReadOnly(laneSummaries),
             scotsPineIds.Count == 0 ? null : Array.AsReadOnly(scotsPineIds.Order(StringComparer.Ordinal).ToArray()),
