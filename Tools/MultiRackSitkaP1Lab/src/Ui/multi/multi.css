@@ -15,6 +15,13 @@
   --dead: #c4c9c6; --stump: #cbb48c; --stump-mark: #3a2a17;
   --gap: 12px; --gutter: 20px; --side-w: 380px;
 }
+/* Colour theme: chrome tokens only. dark-graphite is the :root default above; status accents (gold, approved, danger, exec,
+   alert, notice, crop, reference, draft, dead, stump) are deliberately NOT redefined here so their meaning never shifts. */
+html[data-theme="spruce-forest"] {
+  --page: #0a1811; --top: #0e2016; --panel: #12271c; --panel-2: #172f23; --panel-3: #1b3a2a; --edge: #2f4d3c; --line: #3b5d48;
+  --text: #e0eee5; --muted: #b3c8ba; --faint: #8ba495;
+  --ov-bg: rgba(10, 24, 17, .80);
+}
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html.busy, html.busy * { cursor: progress; }
@@ -1139,6 +1146,7 @@ body { display: flex; flex-direction: column; height: 100vh; min-height: 0; }
 .ov-tools .overlay-select { min-height: 28px; padding: .1rem .4rem; font-size: .76rem; background: rgba(12, 23, 37, .6); }
 .ov-tools .lane-mode-toggle { min-height: 28px; font-size: .76rem; }
 .ov-status { display: flex; align-items: center; gap: 0; padding: 4px 4px 4px .4rem; }
+.ov-status .theme-select { width: auto; min-width: 0; min-height: 32px; margin: 0 .2rem; padding: .1rem .35rem; border-radius: 6px; font-size: .78rem; }
 .ov-status .st-item { display: inline-flex; align-items: baseline; gap: .3rem; margin: 0; padding: 0 .6rem; border-right: 1px solid rgba(145, 198, 250, .22); color: var(--text); font-size: .9rem; white-space: nowrap; }
 .ov-status .year-chip strong { font-size: 1rem; font-weight: 700; }
 .ov-status .year-word { color: var(--text); font-size: .9rem; letter-spacing: 0; text-transform: none; }
