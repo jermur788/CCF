@@ -121,6 +121,12 @@ internal static class ScotsPineReadouts
                     WetValleyAndSlopeMap.StandardLaneCount).MidpointY;
                 if (zone.Moisture == SiteMoistureClass.WetMovingAlluvial) maxZ = mid; else minZ = mid;
             }
+            else if (setting.Mode == SiteMoistureMode.DryRidgeQuarterMoistSlope)
+            {
+                // Scenario 2: the dry strip is the first quarter of the width, not the midpoint half.
+                double quarter = SiteMoistureField.DryRidgeQuarterBoundaryX(b);
+                if (zone.Moisture == SiteMoistureClass.DryFreeDraining) maxX = quarter; else minX = quarter;
+            }
             zones.Add(new SiteMoistureZoneView(zone.Moisture.ToString(), SiteMoistureLabels.ClassLabel(zone.Moisture), minX, maxX,
                 minZ, maxZ, (double)zone.AreaM2, SpeciesMoistureTable.HabitatProtectionCaution(zone.Moisture)));
         }

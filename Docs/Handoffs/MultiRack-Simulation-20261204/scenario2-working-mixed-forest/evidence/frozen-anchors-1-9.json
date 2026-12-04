@@ -1,0 +1,139 @@
+{
+  "verifiedCount": 9,
+  "anchors": [
+    {
+      "id": 1,
+      "name": "Single-area Model 0",
+      "expected": "7e3a2a869ec1662458b74875cadee1e4b16cf2b87b0aaa05df2d9a0061311ece",
+      "checks": [
+        {
+          "type": "source-pin",
+          "file": "tests/Core.Tests/Model0FingerprintTests.cs",
+          "actual": "7e3a2a869ec1662458b74875cadee1e4b16cf2b87b0aaa05df2d9a0061311ece",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Multi-area 0/0/0/0",
+      "expected": "a692a6d5bc374dd0225153b3bf0e0b0e9467d3c041b0a6b03414f42d3c02233d",
+      "checks": [
+        {
+          "type": "source-pin",
+          "file": "tests/Core.Tests/Model0FingerprintTests.cs",
+          "actual": "a692a6d5bc374dd0225153b3bf0e0b0e9467d3c041b0a6b03414f42d3c02233d",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Multi-area 0/0/1/0 (Crown C2)",
+      "expected": "814e81650b62428510fe60c3142b51d9055537d6014303074f08733bf8d46287",
+      "checks": [
+        {
+          "type": "source-pin",
+          "file": "tests/Core.Tests/Stage4Tests.cs",
+          "actual": "814e81650b62428510fe60c3142b51d9055537d6014303074f08733bf8d46287",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Stage 4 1/1/1/0",
+      "expected": "8a926776ffa3ca3dd1611c2e4d462f8c82b4d78f29ad5e83e5a8f8ce1d2b87fb",
+      "checks": [
+        {
+          "type": "source-pin",
+          "file": "tests/Core.Tests/Stage5Tests.cs",
+          "actual": "8a926776ffa3ca3dd1611c2e4d462f8c82b4d78f29ad5e83e5a8f8ce1d2b87fb",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Stage 5 1/1/1/1",
+      "expected": "c4b670ede36ef133fb7ab9b43992319b340f27827ce85025ae68444c63d2dc35",
+      "checks": [
+        {
+          "type": "source-pin",
+          "file": "tests/Core.Tests/Stage5Tests.cs",
+          "actual": "c4b670ede36ef133fb7ab9b43992319b340f27827ce85025ae68444c63d2dc35",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Stage 5 5.0 m purity",
+      "expected": "c67edc6b7a8b1633b1b48d4016c3e89022fbd00393121bb9b60d083a16f653d8",
+      "checks": [
+        {
+          "type": "source-pin",
+          "file": "tests/Core.Tests/Stage5GridStudy.cs",
+          "actual": "c67edc6b7a8b1633b1b48d4016c3e89022fbd00393121bb9b60d083a16f653d8",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Phase 2 Q6 (1/1/1/1/1 vs 1/1/1/1/0)",
+      "expected": "776a68df048a640c849801e743db3372d9d6d76808828d0e0623222ae35ce22d",
+      "checks": [
+        {
+          "type": "core-stdout-pair",
+          "h0": "776a68df048a640c849801e743db3372d9d6d76808828d0e0623222ae35ce22d",
+          "h1": "776a68df048a640c849801e743db3372d9d6d76808828d0e0623222ae35ce22d",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "P0 Core binary .p0ref/SitkaLab.Core.dll",
+      "expected": "9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3",
+      "checks": [
+        {
+          "type": "source-pin",
+          "file": "src/Core/SitkaP1.Core.csproj",
+          "actual": "9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3",
+          "ok": true
+        },
+        {
+          "type": "source-pin",
+          "file": "tests/Core.Tests/Phase2Tests.cs",
+          "actual": "9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3",
+          "ok": true
+        },
+        {
+          "type": "source-pin",
+          "file": "tests/build-output-safety.sh",
+          "actual": "9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3",
+          "ok": true
+        },
+        {
+          "type": "dll-sha256",
+          "path": ".p0ref/SitkaLab.Core.dll",
+          "actual": "9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "MA-1-MIXED 30-year fingerprint",
+      "expected": "93e9abda0670cb7a7f56fda91cc1e96e8bc931b330f57d99ec1b588600b9251f",
+      "checks": [
+        {
+          "type": "core-stdout-single",
+          "actual": "93e9abda0670cb7a7f56fda91cc1e96e8bc931b330f57d99ec1b588600b9251f",
+          "ok": true
+        }
+      ]
+    }
+  ]
+}

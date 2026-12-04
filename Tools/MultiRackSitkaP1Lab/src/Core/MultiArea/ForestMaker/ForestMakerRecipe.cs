@@ -18,6 +18,12 @@ internal enum ForestMakerSpeciesMix
 
     /// <summary>A validated custom polygon, clipped lanes, moisture grid and six-species mix (Part 2).</summary>
     CustomWoodland = 5,
+
+    /// <summary>
+    /// Scenario 2 working mixed forest: a Sitka matrix with Scots pine pockets on the dry ridge strip and sessile oak and European
+    /// beech pockets on the moist slope. Only available as preset <see cref="WorkingMixedForestPreset.PresetId"/>.
+    /// </summary>
+    WorkingMixedForest = 6,
 }
 
 /// <summary>Core-enforced bounds and constants for the CCF 2D rectangular forest maker v1.</summary>
@@ -183,6 +189,12 @@ internal sealed record ForestMakerRecipe(
                 throw new P1Refusal("ForestMakerPresetMismatch", "recipe fields do not match canonical preset " + PresetId);
         }
 
+        // The Scenario 2 pocket layout is designed for its own stand, so the mix is never offered as a custom recipe.
+        if (SpeciesMix == ForestMakerSpeciesMix.WorkingMixedForest &&
+            !string.Equals(PresetId, WorkingMixedForestPreset.PresetId, StringComparison.Ordinal))
+            throw new P1Refusal("ForestMakerSpeciesMixInvalid",
+                "the WorkingMixedForest species mix is only available as preset " + WorkingMixedForestPreset.PresetId);
+
         if (WidthM is < ForestMakerBounds.MinSideM or > ForestMakerBounds.MaxSideM)
             throw new P1Refusal("ForestMakerWidthOutOfRange",
                 $"widthM {WidthM} is outside [{ForestMakerBounds.MinSideM}, {ForestMakerBounds.MaxSideM}] m");
@@ -243,6 +255,7 @@ internal sealed record ForestMakerRecipe(
         ForestMakerSpeciesMix.ScotsPineSitkaTwoZone => "ScotsPineSitkaTwoZone",
         ForestMakerSpeciesMix.WetValleyBirchAlder => "WetValleyBirchAlder",
         ForestMakerSpeciesMix.CustomWoodland => "CustomWoodland",
+        ForestMakerSpeciesMix.WorkingMixedForest => "WorkingMixedForest",
         _ => throw new P1Refusal("ForestMakerSpeciesMixInvalid", "unknown speciesMix value: " + mix),
     };
 
@@ -254,6 +267,7 @@ internal sealed record ForestMakerRecipe(
         "ScotsPineSitkaTwoZone" => ForestMakerSpeciesMix.ScotsPineSitkaTwoZone,
         "WetValleyBirchAlder" => ForestMakerSpeciesMix.WetValleyBirchAlder,
         "CustomWoodland" => ForestMakerSpeciesMix.CustomWoodland,
+        "WorkingMixedForest" => ForestMakerSpeciesMix.WorkingMixedForest,
         _ => throw new P1Refusal("ForestMakerSpeciesMixInvalid", "unknown speciesMix: " + value),
     };
 
@@ -501,12 +515,15 @@ internal static class ForestMakerPresets
         WetValleyBirchAlder064,
     });
 
+    // Scenario 2 (working-mixed-forest-v1) is registered for lookup, validation and save/restore, but is deliberately not in
+    // All: All feeds the New Woodland dialog, which gains the scenario in a later UI task.
     internal static ForestMakerRecipe? FindByPresetId(string? presetId) => presetId switch
     {
         PrimaryPresetId => SitkaEdgeBroadleaves064,
         PureSitkaPresetId => PureSitka064,
         ScotsPineTwoZonePresetId => ScotsPineTwoZone064,
         WetValleyBirchAlderPresetId => WetValleyBirchAlder064,
+        WorkingMixedForestPreset.PresetId => WorkingMixedForestPreset.Recipe,
         _ => null,
     };
 
@@ -519,6 +536,7 @@ internal static class ForestMakerPresets
         PureSitkaPresetId => PureSitkaExperimentId,
         ScotsPineTwoZonePresetId => ScotsPineTwoZoneExperimentId,
         WetValleyBirchAlderPresetId => WetValleyBirchAlderExperimentId,
+        WorkingMixedForestPreset.PresetId => WorkingMixedForestPreset.ExperimentId,
         null => "mad-fm-custom-" + recipeHash[..16],
         _ => throw new P1Refusal("ForestMakerPresetUnknown", "unknown forest-maker presetId: " + recipe.PresetId),
     };
@@ -529,6 +547,7 @@ internal static class ForestMakerPresets
         PureSitkaPresetId => PureSitkaBadge,
         ScotsPineTwoZonePresetId => ScotsPineTwoZoneBadge,
         WetValleyBirchAlderPresetId => WetValleyBirchAlderBadge,
+        WorkingMixedForestPreset.PresetId => WorkingMixedForestPreset.Badge,
         null => string.Create(CultureInfo.InvariantCulture,
             $"Forest maker \u2014 {totalAreaHa:0.00} ha, {recipe.LaneCount} lanes, {MixBadgeLabel(recipe)} (synthetic, not a surveyed Irish forecast)"),
         _ => throw new P1Refusal("ForestMakerPresetUnknown", "unknown forest-maker presetId: " + recipe.PresetId),

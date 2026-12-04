@@ -1,0 +1,24 @@
+  S2-01 working-mixed-forest-v1 recipeHash a51cf10c690eb92005c3fe3268ea6d79d5d6f2aace19b8201da274494b5e7d12 contentHash 7819503be15e8e62dcd273e717c7fca206f0b2b39d9e7bf919ef38564873fa7d
+  S2-01 30-year fingerprint cd20e2b7b3b0210434f2d651d522f929de275f10713defd68773336a2e133c22
+PASS S2-01 determinism: two generations and two 30-year runs are byte-identical and match the pins
+PASS S2-02 geometry: three 20 x 80 m racks, 0.48 ha, preset identity and 720 stems
+  S2-03 sitka-spruce 356 (target 360, allowed 339..381)
+  S2-03 scots-pine 139 (target 144, allowed 123..165)
+  S2-03 sessile-oak 112 (target 108, allowed 87..129)
+  S2-03 beech 113 (target 108, allowed 87..129)
+PASS S2-03 composition: Sitka 50 / pine 20 / oak 15 / beech 15 within +/-3 points of 720
+  S2-04 k=6 same-species links 3579/4320 (0.828); best of 8 shuffled controls 1477/4320
+  S2-04 scots-pine observed 0.861 control max 0.218
+  S2-04 sessile-oak observed 0.790 control max 0.189
+  S2-04 beech observed 0.805 control max 0.187
+  S2-04 pine on dry strip 139/139
+PASS S2-04 clustering: species form multi-tree pockets, far above shuffled-label control; pine on the dry strip
+  S2-05 pine share dry 0.818 (170 stems) vs moist 0.000 (550 stems)
+PASS S2-05 moisture: 25/75 dry-ridge split at 15 m, aligned with pine; the 50/50 map is unchanged
+PASS S2-06 save/load: Version 3 round trip restores identical state and the recipe hash; no schema change
+  S2-07 year 30 living 363: beech 73, scots-pine 60, sessile-oak 42, sitka-spruce 188
+  S2-07 quote external 250000 cents, upfront 250000 cents
+PASS S2-07 30-year stability: economy, deadwood and jay dispersal run 30 years cleanly; quote is finite
+PASS S2-08 zero drift: every pre-existing preset keeps its base recipe bytes, hashes and site
+8/8 passed, 0 failed
+SCENARIO2-SUMMARY checks=8 passed=8 failed=0
