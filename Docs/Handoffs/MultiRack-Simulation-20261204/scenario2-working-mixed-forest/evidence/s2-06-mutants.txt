@@ -1,0 +1,12 @@
+S2-06 mutation probes. Run in a throwaway copy at /tmp/s2mut (src + tests/Core/Scenario2 + .p0ref copied from c1b6c8d4),
+never in the worktree. Each mutant was applied to the test file alone, built, run, then reverted. The final restored run passed 8/8.
+
+M1 root-cause demo: Thread.Sleep(1100) before the real re-save of the restored woodland, which forces savedUtc to differ, and
+   the OLD raw full-file assertion re-added as the LAST statement of S2-06.
+   -> FAIL S2-06 ... assertion failed: MUTANT-M1 old raw full-file equality
+   Every new S2-06 assertion before it passed across the clock tick. Only the old raw-bytes check failed.
+M2 sensitivity (state): Advance(loaded) one year before the pinned-clock re-encode of the restored session.
+   -> FAIL S2-06 ... assertion failed: re-saving the restored woodland gives identical bytes (savedUtc pinned)
+M3 sensitivity (header): pinned encode with label "Scenario 2 year 5" instead of "Scenario 2 year 4".
+   -> FAIL S2-06 ... assertion failed: pinned-clock re-encode of the saved session reproduces the original file byte for byte
+restored -> PASS S2-06; 8/8 passed, 0 failed
