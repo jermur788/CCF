@@ -129,6 +129,11 @@ export function createView25dRenderer() {
   let hoverPending = null;
   let hoverRaf = 0;
   let hoverInfo = { visible: false, text: '', areaId: null, treeId: null, lastHideReason: 'init', rect: null, apexPx: null };
+  let hoverPick = null; // the frame record the pill currently names
+  // A camera snap (T) keeps the tree that was hovered when it started: the pill follows that crown while the camera tilts and
+  // stays on it afterwards. The pointer has not moved, so the tree now under it is not the player's choice; hit-based hover
+  // resumes only when the pointer really moves (or on leave, press, rebuild, mode change or any other camera move).
+  let hoverHold = null; // { pick, x, y } while held
   let onPointerMove = null;
   let onPointerLeave = null;
   // Pointer cursor over a selectable tree (same raycast as hitTestClientPoint), Select Tree mode only.
@@ -394,6 +399,7 @@ export function createView25dRenderer() {
     const key = sceneCacheKey(frame);
     if (!force && key === lastSceneKey && currentBuild) return;
     lastSceneKey = key;
+    hoverHold = null;
     hideHover('invalidated'); // the hovered record may no longer exist after a rebuild
     refreshCursorSoon(); // the tree under a still pointer may have changed (or gone)
 
@@ -546,6 +552,7 @@ export function createView25dRenderer() {
     }
     hoverEl.style.left = Math.round(spot[0]) + 'px';
     hoverEl.style.top = Math.round(spot[1]) + 'px';
+    hoverPick = pick;
     hoverInfo = { visible: true, text, areaId: pick.areaId, treeId: pick.treeId, lastHideReason: hoverInfo.lastHideReason,
       rect: [Math.round(spot[0]), Math.round(spot[1]), Math.round(spot[0] + w), Math.round(spot[1] + h)],
       apexPx: [Math.round(apex.x), Math.round(apex.y)] };
@@ -580,7 +587,7 @@ export function createView25dRenderer() {
     hoverRaf = 0;
     const p = hoverPending;
     hoverPending = null;
-    if (!p || !mounted) return;
+    if (!p || !mounted || hoverHold) return;
     // Hover names a tree only where a click would pick one: hitTestClientPoint ignores trees outside Select Tree mode.
     if (!lastFrame || lastFrame.mapMode !== 'tree') { hideHover('mode'); setTreeCursor(false); return; }
     const pick = treePickAt(p.x, p.y);
@@ -669,6 +676,9 @@ export function createView25dRenderer() {
     const to = overhead ? OVERHEAD_POLAR_RAD : DEFAULT_POLAR_RAD;
     // Widen the orbit limit first so the controls never clamp the animation; narrow it again once back at 40 degrees.
     controls.minPolarAngle = OVERHEAD_POLAR_RAD;
+    // Keep the hovered tree (if any) for the whole snap; a hover pick queued before the snap must not replace it.
+    if (!hoverHold && hoverInfo.visible && hoverPick && lastPointer) hoverHold = { pick: hoverPick, x: lastPointer.x, y: lastPointer.y };
+    hoverPending = null;
     snapInfo = { snaps: snapInfo.snaps + 1, lastFromDeg: Number(((from * 180) / Math.PI).toFixed(2)),
       lastToDeg: Number(((to * 180) / Math.PI).toFixed(2)), animating: true };
     const started = performance.now();
@@ -682,8 +692,9 @@ export function createView25dRenderer() {
       if (t < 1) { snapRaf = requestAnimationFrame(step); return; }
       if (!overhead) controls.minPolarAngle = MIN_POLAR_RAD;
       snapInfo = { ...snapInfo, animating: false };
-      // The pointer did not move; show the hover pill again for whatever crown is now under it.
-      if (lastPointer) { hoverPending = { ...lastPointer }; if (!hoverRaf) hoverRaf = requestAnimationFrame(runHover); }
+      // The pointer did not move: the pill stays on the tree hovered before the snap (re-placed beside its crown), and no
+      // new tree is named from the still pointer until it moves.
+      if (hoverHold) showHoverFor(hoverHold.pick);
     };
     snapRaf = requestAnimationFrame(step);
   }
@@ -863,7 +874,10 @@ export function createView25dRenderer() {
 
     onControlsChange = () => {
       clampControlsTarget();
-      hideHover('camera'); // the pill is anchored to a crown that just moved on screen
+      // During a T snap the held tree's pill follows its crown; any other camera move hides the pill (anchored to a crown
+      // that just moved on screen) and ends the hold.
+      if (hoverHold && snapInfo.animating) showHoverFor(hoverHold.pick);
+      else { hoverHold = null; hideHover('camera'); }
       if (presses.active) setTreeCursor(false); // orbit / pan / dolly drag in progress: the stylesheet's grabbing cursor
       else refreshCursorSoon(); // wheel zoom or a programmatic move under a still pointer
       if (!skipChangeDraw) drawNow();
@@ -871,12 +885,16 @@ export function createView25dRenderer() {
     controls.addEventListener('change', onControlsChange);
 
     onPointerDown = (event) => {
+      hoverHold = null;
       hideHover('pointerdown');
       setTreeCursor(false); // let the stylesheet show grabbing while a button is held
       presses.down(event);
     };
     onPointerMove = (event) => {
       lastPointer = { x: event.clientX, y: event.clientY };
+      // A pointermove at the held position (browsers may send one after layout or camera changes) is not real movement.
+      if (hoverHold && event.buttons === 0 && event.clientX === hoverHold.x && event.clientY === hoverHold.y) return;
+      hoverHold = null;
       presses.move(event);
       // Any held button means a drag (orbit / pan) or a click in progress: no hover pill while it lasts.
       if (event.buttons !== 0) { hideHover('drag'); setTreeCursor(false); return; }
@@ -885,6 +903,7 @@ export function createView25dRenderer() {
     };
     onPointerLeave = () => {
       hoverPending = null;
+      hoverHold = null;
       lastPointer = null;
       hideHover('exit');
       setTreeCursor(false);
@@ -978,6 +997,7 @@ export function createView25dRenderer() {
     if (frame) {
       lastFrame = frame;
       legendExpanded = Boolean(frame.legendExpanded);
+      if (frame.mapMode !== 'tree') hoverHold = null;
       if (frame.mapMode !== 'tree' && hoverInfo.visible) hideHover('mode');
       if (frame.mapMode !== 'tree') setTreeCursor(false);
     }
@@ -1077,6 +1097,8 @@ export function createView25dRenderer() {
     onWheelDuringPress = null;
     quickMarkInfo = { lastButton: null, lastOutcome: 'none', lastTravelPx: null, pickedAt: null, dispatched: 0, lastRequest: null };
     hoverPending = null;
+    hoverHold = null;
+    hoverPick = null;
     hideHover('destroyed');
     hoverEl = null; // removed with the host's children below
     const crownBtn = byId('view25d-crown-opacity');
@@ -1166,7 +1188,7 @@ export function createView25dRenderer() {
       // hover pill and the crown opacity aid.
       management: currentBuild ? currentBuild.management : null,
       overlay: lastOverlay ? { ...lastOverlay, placeMs: Number(lastOverlayMs.toFixed(3)) } : null,
-      hover: { ...hoverInfo, domNodes: containerEl ? containerEl.querySelectorAll('.view25d-hover').length : 0 },
+      hover: { ...hoverInfo, held: Boolean(hoverHold), domNodes: containerEl ? containerEl.querySelectorAll('.view25d-hover').length : 0 },
       // Selection polish: the canvas cursor actually applied (computed style) and the last right / middle click outcome.
       cursor: canvasEl ? { onTree: cursorOnTree, inline: canvasEl.style.cursor, computed: getComputedStyle(canvasEl).cursor, heldButton: presses.active ? presses.active.button : null } : null,
       quickMark: { ...quickMarkInfo, lastRequest: quickMarkInfo.lastRequest ? { ...quickMarkInfo.lastRequest } : null },
