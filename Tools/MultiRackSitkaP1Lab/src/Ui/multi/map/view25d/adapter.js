@@ -156,9 +156,11 @@ export function createView25dRenderer() {
   let onContextLost = null;
   let onControlsChange = null;
   let honourFramedTargetY = false; // screenshot hook only: see frameWorldPoint
-  // Overhead snap state: overhead is the requested end state; snapRaf animates the polar angle towards it.
+  // Overhead snap state: overhead is the requested end state; snapRaf animates the polar angle towards it and snapTimer
+  // guarantees the end state by the animation deadline.
   let overhead = false;
   let snapRaf = 0;
+  let snapTimer = 0; // completion deadline: the snap reaches its end state even when animation frames are slow or absent
   let snapInfo = { snaps: 0, lastFromDeg: null, lastToDeg: null, animating: false };
   let skipChangeDraw = false; // screenshot hook only: see frameWorldPoint
 
@@ -667,11 +669,23 @@ export function createView25dRenderer() {
     controls.update(); // fires 'change' -> clamp + draw
   }
 
+  // Stops a running snap animation and its completion timer (a new snap or unmount).
+  function cancelSnap() {
+    if (snapRaf) cancelAnimationFrame(snapRaf);
+    snapRaf = 0;
+    if (snapTimer) clearTimeout(snapTimer);
+    snapTimer = 0;
+  }
+
   // Smoothly tilt between the angled default and straight overhead, keeping the target, azimuth, distance and zoom.
+  // The animation runs on requestAnimationFrame, but its end state never depends on frame cadence: a large software-rendered
+  // canvas (e.g. SwiftShader at 1920x1080) can take longer than the whole animation per frame, or frames can stop entirely
+  // (hidden tab). A completion timer at the animation's duration therefore applies the final angle and ends the snap if the
+  // frames have not done so by then; whichever finishes first wins and cancels the other.
   function snapOverhead(on) {
     if (!camera || !controls) return;
     overhead = Boolean(on);
-    if (snapRaf) cancelAnimationFrame(snapRaf);
+    cancelSnap();
     const from = polarNow().phi;
     const to = overhead ? OVERHEAD_POLAR_RAD : DEFAULT_POLAR_RAD;
     // Widen the orbit limit first so the controls never clamp the animation; narrow it again once back at 40 degrees.
@@ -683,20 +697,28 @@ export function createView25dRenderer() {
       lastToDeg: Number(((to * 180) / Math.PI).toFixed(2)), animating: true };
     const started = performance.now();
     const generation = mountGeneration;
-    const step = (now) => {
-      snapRaf = 0;
-      if (!mounted || generation !== mountGeneration || !camera || !controls) return;
-      const t = Math.min(1, (now - started) / SNAP_DURATION_MS);
-      const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-      setPolar(from + (to - from) * eased);
-      if (t < 1) { snapRaf = requestAnimationFrame(step); return; }
+    const alive = () => mounted && generation === mountGeneration && camera && controls;
+    const finish = () => {
+      cancelSnap();
+      if (!alive()) return;
+      setPolar(to);
       if (!overhead) controls.minPolarAngle = MIN_POLAR_RAD;
       snapInfo = { ...snapInfo, animating: false };
       // The pointer did not move: the pill stays on the tree hovered before the snap (re-placed beside its crown), and no
       // new tree is named from the still pointer until it moves.
       if (hoverHold) showHoverFor(hoverHold.pick);
     };
+    const step = (now) => {
+      snapRaf = 0;
+      if (!alive()) { cancelSnap(); return; }
+      const t = Math.min(1, (Math.max(now, performance.now()) - started) / SNAP_DURATION_MS);
+      if (t >= 1) { finish(); return; }
+      const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      setPolar(from + (to - from) * eased);
+      snapRaf = requestAnimationFrame(step);
+    };
     snapRaf = requestAnimationFrame(step);
+    snapTimer = setTimeout(() => { snapTimer = 0; finish(); }, SNAP_DURATION_MS);
   }
 
   // Centre the view on one recorded tree position (engine world metres), keeping the angle and zoom.
@@ -1084,8 +1106,8 @@ export function createView25dRenderer() {
     }
     if (hoverRaf) cancelAnimationFrame(hoverRaf);
     hoverRaf = 0;
-    if (snapRaf) cancelAnimationFrame(snapRaf);
-    snapRaf = 0;
+    cancelSnap();
+    snapInfo = { ...snapInfo, animating: false };
     overhead = false;
     if (cursorRaf) cancelAnimationFrame(cursorRaf);
     cursorRaf = 0;
