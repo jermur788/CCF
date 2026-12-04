@@ -319,6 +319,7 @@
     batchPruneQuote: null, // { key, quote, display } | { key, refusal } | { pending: key }
     batchPruneQuoteRequest: 0,
     habitatFellPending: null, // { areaId, treeId } while the Habitat Tree Fell confirmation is open
+    habitatFellOutcome: null, // { treeId, fellQueued, restored, fellCode, markCode } after the last Habitat Tree Fell confirmation
     overheadView: false,
     // Screen polish R1 (blank start): false until the player starts a tutorial woodland, creates a new woodland or loads a
     // save. While false the page draws no woodland at all: the server's start-up session is read only for its command
@@ -502,6 +503,7 @@
     state.treeHistory = null;
     state.batchPruneQuote = null;
     state.habitatFellPending = null;
+    state.habitatFellOutcome = null;
     state.batch = null;
     state.batchResult = null;
     state.batchResultOpen = false;

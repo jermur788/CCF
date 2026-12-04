@@ -262,10 +262,52 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
     // The confirmation belongs to the root it was shown for; anything else re-asks rather than guessing.
     if (!pending || pending.key !== rootKey() || state.batch || !isHabitatTree(pending.areaId, pending.treeId)) return;
     const { areaId, treeId } = pending;
-    run('api/multi/habitat/unmark', { fence: currentFence(), areaId, treeId }, 'Remove Habitat Designation (' + treeLabel(treeId) + ')', () => {
+    state.habitatFellOutcome = null;
+    run('api/multi/habitat/unmark', { fence: currentFence(), areaId, treeId }, 'Remove Habitat Designation (' + treeLabel(treeId) + ')', async () => {
       announce('Removed Habitat Tree designation: ' + treeLabel(treeId) + '. Adding it to the Fell Plan.');
-      if (state.areaId === areaId && selectedId() === treeId) onAddReference();
+      // The Fell is added for the confirmed tree itself (not whatever is selected by now). The two commands cannot be one
+      // engine transaction, so a Fell that is not queued puts the Habitat mark back rather than leaving the tree unmarked.
+      await addSequence(areaId, referenceIn(areaId), [treeId], reasonToSend(true), 'reference');
+      const result = state.batchResult;
+      if (result && result.confirmed.includes(treeId)) { state.habitatFellOutcome = { treeId, fellQueued: true, restored: null }; return; }
+      await restoreHabitatAfterFailedFell(areaId, treeId, result);
     });
+  }
+
+  // The Fell after the unmark was not queued (refused, e.g. a stale fence after another change, or not sent). Put the Habitat
+  // mark back with one fenced engine command and tell the player plainly that no Fell order was added. When the outcome of
+  // the Fell is unknown (commands locked until a re-read) nothing is guessed: the alert says what to check.
+  async function restoreHabitatAfterFailedFell(areaId, treeId, result) {
+    const fellCode = result && result.refused ? result.refused.code : result && result.guard ? result.guard.code : 'NotSent';
+    const title = 'Fell order not queued: ' + treeLabel(treeId);
+    if (!result || result.unconfirmed || state.lock) {
+      state.habitatFellOutcome = { treeId, fellQueued: null, restored: false, fellCode: result && result.unconfirmed ? 'Unconfirmed' : fellCode };
+      showAlert([el('p', { class: 'alert-title' }, 'Fell order not confirmed: ' + treeLabel(treeId)),
+        el('p', null, 'Its Habitat Tree designation was removed. Re-read the current state, then designate it again or add the Fell.')]);
+      return;
+    }
+    state.busy = true;
+    document.documentElement.classList.add('busy');
+    let outcome;
+    try {
+      outcome = await call('api/multi/habitat/mark', { fence: currentFence(), areaId, treeId });
+      if (outcome.kind === 'ok' || outcome.kind === 'refused') {
+        if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Restore Habitat designation');
+        else applyPayload(outcome.payload, false);
+      }
+    } finally {
+      state.busy = false;
+      document.documentElement.classList.remove('busy');
+    }
+    const restored = outcome.kind === 'ok';
+    const markCode = restored ? null : outcome.kind === 'refused' ? outcome.payload.refusal.code : outcome.kind;
+    state.habitatFellOutcome = { treeId, fellQueued: false, restored, fellCode, markCode };
+    hooks.renderAll();
+    showAlert([el('p', { class: 'alert-title' }, title), el('p', null, restored
+      ? 'The engine did not add the Fell (' + fellCode + '), so the Habitat Tree designation was restored. Nothing else changed.'
+      : 'The engine did not add the Fell (' + fellCode + ') and the Habitat Tree designation could not be restored (' + markCode + '). ' +
+        treeLabel(treeId) + ' is now unmarked with no Fell order: designate it again or add the Fell.')]);
+    announce(restored ? title + '. Habitat Tree designation restored.' : title + '. Habitat Tree designation not restored.');
   }
 
   export function onAdd(event) {
