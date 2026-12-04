@@ -364,6 +364,10 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     if (result.unconfirmed) {
       parts.push(el('p', null, 'Unconfirmed: ', el('span', { class: 'mono' }, treeLabel(result.unconfirmed.treeId))));
     }
+    if (result.currentState) {
+      // Set by the Habitat Tree recovery after a 503 reply: what a fresh read shows now, never attributed to this request.
+      parts.push(el('p', null, 'Current Work Plan: ' + result.currentState + '.'));
+    }
     if (result.unattempted.length > 0) {
       parts.push(el('p', null, 'Not attempted: ', el('span', { class: 'mono' }, listIds(result.unattempted.map(treeLabel)))));
     }
