@@ -6,8 +6,8 @@ Role: Primary (implementation + targeted tests)
 Branch: `feat/multi-2d-scen1-planting-chapter2-v1`
 Base: `cc6be7ad099b348eb5a38972ebb5eb6b229f9727` (`origin/integration/2d-sim`)
 Context commit: `9d69b0eaee81f1d222ff6c139ecb2ab885afde1d` (computed from the base for the canonical context set; the packet did not state one)
-Source commit: `b02011344260cf75dc128e15582e8b14a1796260`
-HEAD: `b02011344260cf75dc128e15582e8b14a1796260` (source); this documentation commit follows
+Source commits: `b02011344260cf75dc128e15582e8b14a1796260` (Chapter 2 source and tests), `cabf5c3b` (registered-module fix)
+HEAD: `cabf5c3b` at time of writing; this documentation update follows
 Worktree: `C:/Users/hp/.t3/worktrees/CCF-HP/scen1-planting-chapter2` (isolated; the primary checkout was not used)
 Task class: PACKET ONLY (bounded tutorial content plus two read-only checks)
 
@@ -39,7 +39,7 @@ forbidden by the packet).
 
 ## What changed
 
-- **New** `src/Ui/multi/tutorial/lessons/02-bringing-on-next-generation.js` — the seven-step Chapter 2 lesson:
+- `src/Ui/multi/tutorial/lessons/02-next-generation.js` — the seven-step Chapter 2 lesson (replaces the old outline stub):
   1. `regen-lens` (read) — switch lens; lenses change what you see, not the woodland.
   2. `inspect-gap` (read) — read light, bramble/bracken and seedlings; oak prefers brighter gaps, beech tolerates more shade.
   3. `choose-planting` (action) — Plant tool, oak/beech, optional 8-year shelter and ~1 m² spot clear; add to the Work Plan.
@@ -51,9 +51,13 @@ forbidden by the packet).
   All prompts are ≤ 55 characters and match the packet wording; no step grades a single "correct" planting spot. The
   lesson deliberately declares **no `starter`** recipe, so starting it never replaces the player's current woodland or
   Chapter 1 work.
-- `src/Ui/multi/tutorial/curriculum.js` — registers the new module as Chapter 2. The old
-  `lessons/02-next-generation.js` outline stub is left on disk (untouched) for the parked tutorial reconciliation branch
-  but is no longer listed. Adds one chrome string, `progressPlantWaiting`.
+- `src/Ui/multi/tutorial/curriculum.js` — keeps registering the chapter under its new `lessonId` and imports the
+  registered module path. Adds one chrome string, `progressPlantWaiting`.
+  **Serving constraint:** the UI server embeds and serves tutorial modules from an explicit list in
+  `src/Ui/MultiRoutes.cs` and `src/Ui/SitkaP1.Ui.csproj`. A brand-new file
+  `02-bringing-on-next-generation.js` would import cleanly in Node but 404 in a browser unless those two C# files change.
+  Those files are outside this packet's allowed writable paths, so the written lesson replaces the already-registered
+  `02-next-generation.js` module instead. The lesson identity remains `02-bringing-on-next-generation`.
 - `src/Ui/multi/tutorial/checks.js` — two new read-only checks plus baseline/progress support:
   - `broadleafPlantQueued`: a pending or approved `Plant` order for `sessile-oak` or `beech` exists.
   - `plantingCompletedSinceBaseline`: the work revision advanced, no planting order is still pending/approved, and a living
@@ -79,8 +83,8 @@ Result: **14 assertions PASS**. The suite covers lesson identity/schema, the exa
 no simplify flag, single registration and startability, and the check IDs the action steps use. It also exercises both new
 checks against positive and negative synthetic engine snapshots (missing ecology, wrong species, only shelter/spot orders,
 pending or approved still open, stale work revision, pre-existing sapling ID, dead sapling), `captureBaseline`, and the
-`plantExecution` progress figures. Structural assertions confirm the runner passes `ecology` and the curriculum imports the
-new module.
+`plantExecution` progress figures. Structural assertions confirm the runner passes `ecology`, the curriculum imports the
+registered module, and both the route table and the embedded-resource list serve that module.
 
 Also run: `node --check` on the new lesson, `checks.js`, `curriculum.js` and `runner.js` (all clean). The shared
 `tests/shared/tutorial-opening.mjs` helper was executed without error (it is a helper, not an assertion suite).
@@ -113,7 +117,9 @@ throughout.
 
 - The final step uses the standard **Continue** button and the Learn list below it for "choose another chapter"; no
   bespoke two-button chooser was added, because that would change shared tutorial chrome beyond the seven-step data schema.
-- The old `02-next-generation.js` stub remains as an unreferenced file to avoid deleting a file another lane may reconcile.
+- The chapter reuses the registered `02-next-generation.js` module path rather than adding the packet's proposed new
+  filename, because the UI server only serves explicitly registered tutorial modules and the route table is outside the
+  allowed writable paths. The lessonId still names the new chapter.
 - No rendered runtime evidence was produced in this session.
 
 ## Unrelated work preserved
