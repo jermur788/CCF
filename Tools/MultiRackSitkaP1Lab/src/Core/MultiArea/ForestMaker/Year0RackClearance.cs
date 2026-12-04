@@ -12,11 +12,11 @@ namespace SitkaP1.Core;
 /// </summary>
 internal static class Year0RackClearance
 {
-    // Starter shape from the Scenario 1 tutorial lesson (01-reading-releasing.js). The recipe has no "clear a rack" field
-    // because adding one would change canonical recipe bytes and hashes, so the starter is recognised by its exact values.
-    // Seed is deliberately NOT part of the test: the clearance depends only on stand geometry and planting, and the 40 m
-    // x 40 m / 2-lane / age 25 / 1800 stems per ha / pure Sitka combination is not used by any other recipe in the
-    // repository (other 40 x 40 / 2-lane recipes use age 50 or age 30 and different stocking).
+    // Starter shape from the Scenario 1 tutorial lesson (01-reading-releasing.js), including its seed. The shape alone is
+    // not enough: a user can build the same 40 x 40 m stand with another seed, and that stand must stay uncleared. The
+    // clearance is applied only when the recipe also carries the persisted ClearYear0RackCorridor opt-in, so a save made
+    // before the opt-in existed still regenerates its original genesis.
+    internal const int StarterSeed = 20261130;
     private const int StarterSideM = 40;
     private const int StarterLaneCount = 2;
     private const int StarterAgeYears = 25;
@@ -27,12 +27,13 @@ internal static class Year0RackClearance
     private const double RackSpacingM = 20.0;
     private const double RackEdgeOffsetM = 20.0;
 
-    /// <summary>True only for the exact Scenario 1 starter stand shape; every other recipe returns false.</summary>
+    /// <summary>True only for the exact Scenario 1 starter stand (shape and seed); every other recipe returns false.</summary>
     internal static bool AppliesTo(ForestMakerRecipe recipe)
     {
         ArgumentNullException.ThrowIfNull(recipe);
         return recipe.PresetId is null
             && recipe.CustomWoodland is null
+            && recipe.Seed == StarterSeed
             && recipe.WidthM == StarterSideM
             && recipe.LengthM == StarterSideM
             && recipe.LaneCount == StarterLaneCount

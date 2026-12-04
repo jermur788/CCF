@@ -127,7 +127,9 @@ internal static class ForestMakerGenerator
     internal static ForestMakerResult Generate(ForestMakerRecipe recipe)
     {
         ArgumentNullException.ThrowIfNull(recipe);
-        return Generate(recipe, Year0RackClearance.AppliesTo(recipe));
+        // Decided by the persisted recipe flag, never by the stand shape: a save made before the flag existed has it
+        // false and must regenerate its original genesis (SaveV3Codec.VerifyRecipeGenesis calls this method).
+        return Generate(recipe, recipe.ClearYear0RackCorridor);
     }
 
     /// <summary>
@@ -253,7 +255,12 @@ internal static class ForestMakerGenerator
         NaturalProcesses.Deadwood.DeadwoodModelVersion deadwoodModel = NaturalProcesses.Deadwood.DeadwoodModelVersion.Disabled,
         NaturalProcesses.Senescence.SenescenceModelVersion? senescenceModel = null)
     {
-        var generated = Generate(recipe);
+        // A new creation of the exact tutorial starter opts into the cleared rack strip; the flag then travels in the
+        // session recipe and the save header. Restoring a save never comes through here.
+        var sessionRecipe = Year0RackClearance.AppliesTo(recipe) && !recipe.ClearYear0RackCorridor
+            ? recipe with { ClearYear0RackCorridor = true }
+            : recipe;
+        var generated = Generate(sessionRecipe);
         var selected = models ?? MultiAreaModelSelection.Phase2;
         var session = new MultiAreaContinuation(
             generated.Experiment,

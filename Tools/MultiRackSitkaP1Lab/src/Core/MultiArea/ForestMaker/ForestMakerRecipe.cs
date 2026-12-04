@@ -87,6 +87,14 @@ internal sealed record ForestMakerRecipe(
     /// </summary>
     internal CustomWoodlandRecipe? CustomWoodland { get; init; }
 
+    /// <summary>
+    /// Persisted opt-in for the Scenario 1 tutorial starter only: leave the Year-0 rack strip (X 18-22 m) without stems.
+    /// False on every existing recipe, so their canonical bytes, hashes and regenerated genesis are unchanged; the key is
+    /// appended to the canonical object only when true. Because it is saved with the recipe, a save made before this flag
+    /// existed (flag absent) regenerates its original stand, and a save made after it regenerates the cleared stand.
+    /// </summary>
+    internal bool ClearYear0RackCorridor { get; init; }
+
     private static readonly string[] LegacyCanonicalKeys =
     {
         "generatorId",
@@ -103,8 +111,7 @@ internal sealed record ForestMakerRecipe(
         "beechPercent",
     };
 
-    private static readonly string[] CustomCanonicalKeys =
-        LegacyCanonicalKeys.Append("customWoodland").ToArray();
+    private const string ClearYear0RackCorridorKey = "clearYear0RackCorridor";
 
     internal long WidthMm => WidthM * 1_000L;
     internal long LengthMm => LengthM * 1_000L;
@@ -136,6 +143,11 @@ internal sealed record ForestMakerRecipe(
         }
 
         JayWindstorms?.RequireValid();
+
+        // The opt-in is only valid on the exact tutorial starter (including its seed), never on a preset or custom woodland.
+        if (ClearYear0RackCorridor && !Year0RackClearance.AppliesTo(this))
+            throw new P1Refusal("ForestMakerRackClearanceInvalid",
+                "clearYear0RackCorridor is only valid on the exact Scenario 1 tutorial starter recipe");
 
         if (CustomWoodland is { } custom)
         {
@@ -179,7 +191,7 @@ internal sealed record ForestMakerRecipe(
         {
             var canonicalPreset = ForestMakerPresets.FindByPresetId(PresetId)
                 ?? throw new P1Refusal("ForestMakerPresetUnknown", "unknown forest-maker presetId: " + PresetId);
-            if (this with { JayWindstorms = null } != canonicalPreset)
+            if (this with { JayWindstorms = null, ClearYear0RackCorridor = false } != canonicalPreset)
                 throw new P1Refusal("ForestMakerPresetMismatch", "recipe fields do not match canonical preset " + PresetId);
         }
 
@@ -278,6 +290,10 @@ internal sealed record ForestMakerRecipe(
         if (CustomWoodland is not null)
             CustomWoodlandRecipeCodec.Write(writer, "customWoodland", CustomWoodland);
 
+        // Appended only when true so every existing recipe keeps byte-identical canonical bytes and hashes.
+        if (ClearYear0RackCorridor)
+            writer.Bool(ClearYear0RackCorridorKey, true);
+
         writer.EndObject();
     }
 
@@ -311,7 +327,14 @@ internal sealed record ForestMakerRecipe(
     {
         bool hasCustom = node is JObj probe && probe.Props.Any(pair =>
             string.Equals(pair.Key, "customWoodland", StringComparison.Ordinal));
-        string[] keys = hasCustom ? CustomCanonicalKeys : LegacyCanonicalKeys;
+        bool hasClearance = node is JObj clearProbe && clearProbe.Props.Any(pair =>
+            string.Equals(pair.Key, ClearYear0RackCorridorKey, StringComparison.Ordinal));
+        var keyList = new List<string>(LegacyCanonicalKeys);
+        if (hasCustom)
+            keyList.Add("customWoodland");
+        if (hasClearance)
+            keyList.Add(ClearYear0RackCorridorKey);
+        string[] keys = keyList.ToArray();
         var map = J.Keys(node, "recipe", keys);
         var obj = (JObj)node;
 
@@ -348,6 +371,11 @@ internal sealed record ForestMakerRecipe(
             ? CustomWoodlandRecipeCodec.Read(map["customWoodland"], "recipe.customWoodland")
             : null;
 
+        bool clearYear0RackCorridor = hasClearance
+            && (map[ClearYear0RackCorridorKey] is JBool clearFlag
+                ? clearFlag.Value
+                : throw new P1Refusal("SchemaInvalid", "recipe.clearYear0RackCorridor must be a boolean"));
+
         var recipe = new ForestMakerRecipe(
             generatorId,
             (int)generatorVersionRaw,
@@ -363,6 +391,7 @@ internal sealed record ForestMakerRecipe(
             beechPercent)
         {
             CustomWoodland = custom,
+            ClearYear0RackCorridor = clearYear0RackCorridor,
         };
 
         recipe.RequireValid();
