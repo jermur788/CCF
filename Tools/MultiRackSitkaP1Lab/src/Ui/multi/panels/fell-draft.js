@@ -1,5 +1,5 @@
 // S0c provenance: panels/fell-draft.js [L4] — section(s) 13 from multi.js
-import { addAvailability, announce, applyPayload, call, currentFence, fenceOfView, lockCommands, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
+import { addAvailability, announce, applyPayload, call, currentFence, fenceOfView, lockCommands, mutationBudgetDetail, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
 import { el, fixed, label, listIds, plural, setIconLabel } from '../dom.js';
 import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, referenceIn, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
   // ---- Competition and Fell draft -------------------------------------------------------------------------------------
@@ -246,11 +246,15 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
 
   // options.fence: the fence the FIRST request carries instead of the shown frame's (the Habitat Tree Fell binds its Fell to
   // the woodland the player confirmed). The result also records replyFence (the fence of the last engine reply's view, ok
-  // or refused) and frameCurrent (true only when the frame after that reply was read and published).
+  // or refused), replyPayload (that reply itself, for a caller that must inspect the state the engine answered with) and
+  // frameCurrent (true only when the frame after that reply was read and published).
+  // A 503 MultiViewPayloadBudgetExceeded reply is an UNKNOWN outcome (result.unconfirmed with budget: true): the host runs
+  // the command before it applies the response size limit, so the order may have been added. Commands are locked until a
+  // re-read, unless options.deferBudgetLock is set: then the caller must settle the outcome (re-read or lock) itself.
   export async function addSequence(areaId, ref, ids, reason, kind, options) {
     const opts = options || {};
     const result = { areaId, ref, kind, ids: ids.slice(), reason, confirmed: [], refused: null, guard: null, unconfirmed: null, unattempted: [],
-      replyFence: null, frameCurrent: false };
+      replyFence: null, replyPayload: null, frameCurrent: false };
     state.batch = result;
     state.batchResult = null;
     state.batchResultOpen = false;
@@ -260,6 +264,7 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     // Publishes the frame after an engine reply; true only when it was read and published.
     const publishAfterReply = async (payload) => {
       result.replyFence = fenceOfView(payload.view);
+      result.replyPayload = payload;
       if (isMultiLaneStand()) result.frameCurrent = (await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Add to Fell plan')).kind === 'ok';
       else result.frameCurrent = applyPayload(payload, false);
     };
@@ -282,8 +287,8 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
         result.refused = { treeId, code: outcome.payload.refusal.code, message: outcome.payload.refusal.message };
         await publishAfterReply(outcome.payload);
       } else if (outcome.kind === 'budget') {
-        result.guard = { treeId, status: 503, code: 'MultiViewPayloadBudgetExceeded', message: 'response exceeded active payload budget' };
-        showBudgetExceeded('Add to Fell plan', outcome.budget);
+        result.unconfirmed = { treeId, budget: true, detail: 'the reply exceeded the active payload budget (MultiViewPayloadBudgetExceeded, HTTP 503) ' +
+          'after the request reached the engine; the order may have been added' };
       } else if (outcome.kind === 'guard') {
         result.guard = { treeId, status: outcome.status, code: outcome.error.code, message: outcome.error.message };
       } else if (outcome.kind === 'locked') {
@@ -299,9 +304,11 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     document.documentElement.classList.remove('busy');
     state.batchResult = result;
     if (result.confirmed.length === result.ids.length) resetReasonPicker();
-    if (result.unconfirmed) {
-      lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
-        'Adding ' + treeLabel(result.unconfirmed.treeId) + ' to the Work Plan: no confirmed result was received.');
+    const deferLock = Boolean(result.unconfirmed && result.unconfirmed.budget && opts.deferBudgetLock);
+    if (result.unconfirmed && !deferLock) {
+      lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state', result.unconfirmed.budget
+        ? mutationBudgetDetail('Adding ' + treeLabel(result.unconfirmed.treeId) + ' to the Work Plan') + ' Check the Work Plan after the re-read.'
+        : 'Adding ' + treeLabel(result.unconfirmed.treeId) + ' to the Work Plan: no confirmed result was received.');
     } else {
       hooks.renderAll();
     }

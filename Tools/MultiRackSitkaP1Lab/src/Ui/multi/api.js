@@ -797,12 +797,16 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
     }
   }
 
+  // options.onUnconfirmed(kind): called after the page has locked commands because the command's outcome is unknown (no
+  // confirmed reply, or a 503 payload-budget reply that may follow a committed command); options.unconfirmedNote is added
+  // to that lock's text.
   // options.onRefreshFailed(payload, kind): for a caller that must still act when the command COMMITTED but the frame read
   // after it failed (kind: the refresh outcome kind, or 'read' for a malformed direct frame). With it, run() shows no
   // "Rack refresh failed" alert and calls it instead of onCommitted; without it, behaviour is unchanged.
   export async function run(path, body, what, onCommitted, focusAfter, options) {
     if (!state.view || refusedByLock(what) || state.busy) return;
     const onRefreshFailed = options && options.onRefreshFailed;
+    const unconfirmedNote = options && options.unconfirmedNote ? ' ' + options.unconfirmedNote : '';
     state.busy = true;
     document.documentElement.classList.add('busy');
     let outcome;
@@ -863,15 +867,26 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
       else showRefusal(what, outcome.payload.refusal);
       hooks.refreshReviewPreview();
     } else if (outcome.kind === 'budget') {
-      showBudgetExceeded(what, outcome.budget);
+      // The host runs a command before it applies the response size limit, so this 503 can replace the reply of a command
+      // that DID commit. It is an unknown outcome (never the read-only "last good view is kept" case): lock until a re-read.
+      lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state', mutationBudgetDetail(what) + unconfirmedNote);
+      if (options && options.onUnconfirmed) options.onUnconfirmed('budget');
     } else if (outcome.kind === 'guard') {
       showGuardRefusal(what, outcome.status, outcome.error);
     } else if (outcome.kind === 'locked') {
       showLockAlert('Not sent: ' + what + '.');
     } else {
       lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
-        what + ': no confirmed result was received. Do not assume that it happened, or that it did not.');
+        what + ': no confirmed result was received. Do not assume that it happened, or that it did not.' + unconfirmedNote);
+      if (options && options.onUnconfirmed) options.onUnconfirmed(outcome.kind);
     }
+  }
+
+  // The lock text after a command whose reply was replaced by HTTP 503 MultiViewPayloadBudgetExceeded: the engine may have
+  // applied the command before the host found the reply too large, so nothing about its outcome is claimed.
+  export function mutationBudgetDetail(what) {
+    return what + ': the engine\'s reply was larger than the active payload budget (MultiViewPayloadBudgetExceeded, HTTP 503), and the ' +
+      'command may already have been applied before the reply was refused. Do not assume that it happened, or that it did not.';
   }
 
   // ---- priority-ranked grouped non-blocking alerts, announcements and the re-read lock --------------------------------
