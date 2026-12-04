@@ -50,3 +50,14 @@ git status --short: empty after commit
 ## Merge status
 
 Nothing was merged. The branch was pushed only; origin/main and origin/integration/2d-sim are untouched.
+
+## Repair after independent review
+
+Review verdict was NEEDS CHANGES (F1-F4); AGENTS.md repaired only for those.
+
+- F1: opening line kept verbatim, now qualified: packet picks scope inside user > decision log > current milestone > game brief and cannot waive owner approval, frozen baselines, asset preservation or the fences.
+- F2: table now has "Every task start" (AgentWorkflow, current-milestone) and "When relevant" (decision-log, game-brief, research-index, targeted sections only); closing note skips only the two Unity-only rows.
+- F3: added compact "## Working rules" section for all sessions.
+- F4: generated `.sln`/`.csproj` rule now says "without a specific reason"; Library/Temp/Logs/obj/bin stay generated folders.
+- AGENTS.md size: 2488 bytes (limit 2,500).
+- Repair commit SHA: see `git log` on the branch (the SHA cannot be embedded in its own commit; reported in the repair return message).
