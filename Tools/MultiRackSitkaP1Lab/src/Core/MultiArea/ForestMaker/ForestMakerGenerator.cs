@@ -132,10 +132,25 @@ internal static class ForestMakerGenerator
     internal static ForestMakerResult Generate(ForestMakerRecipe recipe)
     {
         ArgumentNullException.ThrowIfNull(recipe);
+        // Decided by the persisted recipe flag, never by the stand shape: a save made before the flag existed has it
+        // false and must regenerate its original genesis (SaveV3Codec.VerifyRecipeGenesis calls this method).
+        return Generate(recipe, recipe.ClearYear0RackCorridor);
+    }
+
+    /// <summary>
+    /// Generates the stand, optionally leaving the Scenario 1 Year-0 rack strip (X 18-22 m) without stems. Stems outside
+    /// the strip keep their exact positions and traits: removed stems are not replaced or re-selected, so the living count
+    /// falls below the nominal stocking. With <paramref name="clearYear0RackCorridor"/> false the output is unchanged.
+    /// </summary>
+    internal static ForestMakerResult Generate(ForestMakerRecipe recipe, bool clearYear0RackCorridor)
+    {
+        ArgumentNullException.ThrowIfNull(recipe);
         recipe.RequireValid();
 
         if (recipe.CustomWoodland is { } custom)
             return GenerateCustom(recipe, custom);
+
+        var rackLayout = clearYear0RackCorridor ? Year0RackClearance.BuildLayout(recipe) : null;
 
         string recipeHash = recipe.RecipeHash();
         string experimentId = ForestMakerPresets.ExperimentIdFor(recipe, recipeHash);
@@ -178,6 +193,10 @@ internal static class ForestMakerGenerator
                 stems.Add(new PlacedStem(candidate.XMm, candidate.YMm, recipe.StartAgeYears, dbhMm, heightMm, speciesId));
             }
 
+            // Drop (never replace) stems inside the unplanted rack strip, before ids are assigned.
+            if (rackLayout is not null)
+                stems.RemoveAll(stem => Year0RackClearance.IsCleared(rackLayout, stem));
+
             var (trees, sitkaCount, oakCount, beechCount, pineCount, birchCount, alderCount) =
                 AssignIds(lane.AreaId, stems, genesisSpecies, scotsPineIds, birchIds, alderIds);
             string stockingNote = BuildStockingNote(recipe, lane, sitkaCount, oakCount, beechCount, pineCount, birchCount, alderCount);
@@ -215,7 +234,7 @@ internal static class ForestMakerGenerator
             contentHash,
             experiment,
             options,
-            totalStems,
+            areas.Sum(a => a.Trees.Count), // the actual living count; equals the nominal totalStems unless a rack strip was cleared
             totalAreaHa,
             Array.AsReadOnly(laneSummaries),
             scotsPineIds.Count == 0 ? null : Array.AsReadOnly(scotsPineIds.Order(StringComparer.Ordinal).ToArray()),
@@ -241,7 +260,12 @@ internal static class ForestMakerGenerator
         NaturalProcesses.Deadwood.DeadwoodModelVersion deadwoodModel = NaturalProcesses.Deadwood.DeadwoodModelVersion.Disabled,
         NaturalProcesses.Senescence.SenescenceModelVersion? senescenceModel = null)
     {
-        var generated = Generate(recipe);
+        // A new creation of the exact tutorial starter opts into the cleared rack strip; the flag then travels in the
+        // session recipe and the save header. Restoring a save never comes through here.
+        var sessionRecipe = Year0RackClearance.AppliesTo(recipe) && !recipe.ClearYear0RackCorridor
+            ? recipe with { ClearYear0RackCorridor = true }
+            : recipe;
+        var generated = Generate(sessionRecipe);
         var selected = models ?? MultiAreaModelSelection.Phase2;
         var session = new MultiAreaContinuation(
             generated.Experiment,
