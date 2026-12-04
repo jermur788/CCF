@@ -96,3 +96,25 @@ In the 2.5D view (geometry.js) the pack is presentation only: racks with >= 75 %
 every stem so trunk bases stay on the engine ground; the flat engine-elevation ground stays as the pick surface) and the
 scatter. The rack strip is drawn on the Rack 1 / Rack 2 shared edge, module by module, only where no standing trunk lies
 inside the 3.5 m clearance band.
+
+## Scots pine (`pack-pine.py`, third generated block)
+
+`pack-pine.py` (stdlib, imports the `pack-assets.py` helpers by path) converts the approved Pass 3 Scots pine from the owner
+workshop `Realistic-Tree-Pilot-20261202` into its own `GENERATED PINE PAYLOAD` block (`PINE_PAYLOAD_META`,
+`PINE_PAYLOAD_BLOB_BASE64`, `PINE_PAYLOAD_TEXTURES`), appended after the V2 and GROUND blocks, which stay byte-identical. It
+pins nine GLBs and six 1k textures by SHA-256, reads the reference dimensions from the workshop manifest (20.0 m height,
+0.36 m DBH, 11.8 m crown base, 3.1 m crown radius = p99 visible spread) and embeds:
+
+* nine living-tree models: seeds 01 / 02 / 03 as the art variants `mature` / `dominant` / `suppressed` (labels only, never
+  ecological classes) x LOD 0/1/2, each with its `Trunk` and `Crown` primitives and the GLB `COLOR_0` tint;
+* six 1k textures, embedded once each byte-for-byte (JPEG bark stays JPEG): `scots-pine-bark` (+`-normal`, lower plated
+  trunk), `scots-pine-bark-upper` (+`-normal`, shared by the upper trunk AND the crown branches) and `scots-pine-foliage`
+  (+`-normal`).
+
+```
+python3 -I pack-pine.py --workshop /media/jer/ZX20/CCF-Asset-Workshop/Realistic-Tree-Pilot-20261202
+python3 -I pack-pine.py --workshop <root> --check   # proves geometry.js and pine-provenance.json are reproducible
+```
+
+Sources, hashes, the material mapping, per-model measured envelopes and what is not embedded (master, 2k maps, deadwood)
+are in `pine-provenance.json`. Scots pine has no deadwood assets, so its stumps / snags / logs keep the procedural path.
