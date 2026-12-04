@@ -75,3 +75,24 @@ Positions and UVs are quantised to 16 bits against each primitive's own range (s
 The pack README states the GLB geometry and PNG textures were generated procedurally from its included Python source
 with no downloaded model, library texture or third-party image, and makes no representation about exclusive copyright
 or a signed licence disposition. Public publication and production licensing acceptance are separate owner gates.
+
+## Sitka floor + extraction rack pack (`pack-ground.py`, second generated block)
+
+`pack-ground.py` (stdlib, imports the helpers above by path) converts the owner workshop pack
+`Sitka-Ground-Litter-20261203/exports` (signed off 2026-12-04) into its own `GENERATED GROUND PAYLOAD` block, appended
+after the V2 block, which stays byte-identical. It pins 11 input files by SHA-256 and embeds: the 4 m needle-litter and
+needle-moss ground tiles (512 px), five scatter props with their 256 px cut-out atlas, the floor micro-relief (20 m tile,
+16-bit, 256 x 256 uint16 samples), the 4 x 20 m extraction rack strip mesh (218 vertices, 336 triangles) with its
+albedo / OpenGL normal / roughness maps (512 px) and the rack micro-relief (16-bit, 128 x 640 uint16). Sources, sizes,
+hashes, the licence note and what is not embedded are in `ground-provenance.json`.
+
+```
+python3 -I pack-ground.py --exports /mnt/c/Users/hp/CCF-Asset-Workshop/Sitka-Ground-Litter-20261203/exports
+python3 -I pack-ground.py --exports <dir> --check   # proves geometry.js and ground-provenance.json are reproducible
+```
+
+In the 2.5D view (geometry.js) the pack is presentation only: racks with >= 75 % Sitka standing stems get the needle floor
+(moss blended in by a slow display noise), a display-only relief skin (micro-relief at half amplitude, faded to zero at
+every stem so trunk bases stay on the engine ground; the flat engine-elevation ground stays as the pick surface) and the
+scatter. The rack strip is drawn on the Rack 1 / Rack 2 shared edge, module by module, only where no standing trunk lies
+inside the 3.5 m clearance band.

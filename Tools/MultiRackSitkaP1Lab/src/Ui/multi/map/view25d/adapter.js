@@ -1184,6 +1184,8 @@ export function createView25dRenderer() {
       trunkCatalog: primitives ? primitives.trunkCatalog : null,
       proceduralCatalogRole: 'fallback species render path + invisible raycast proxies for asset species',
       renderPath: currentBuild ? currentBuild.renderPath : null,
+      // Sitka floor pack: per-rack surface / relief / scatter and the Rack 1 / Rack 2 corridor with its drawn strip modules.
+      ground: currentBuild ? currentBuild.ground : null,
       assets: primitives && primitives.assets && typeof primitives.assets.diagnostics === 'function' ? {
         ...primitives.assets.diagnostics(),
         readyAfterMountMs: assetsReadyAfterMs,

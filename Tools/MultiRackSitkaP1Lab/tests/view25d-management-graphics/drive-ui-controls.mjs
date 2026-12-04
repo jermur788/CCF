@@ -19,6 +19,14 @@
 //          marks, the same camera target and no page reload or view re-read; T does nothing while typing or in a modal;
 //   UC-12  after an executed thinning the header pill shows the engine delta "(+x.x cm since Thinning 1)" and the inspector
 //          growth record gains its thinning checkpoint.
+//   Stage B (Sitka floor + extraction rack pack, pure-Sitka Forest Maker woodland):
+//   UC-20  the six embedded ground textures decode and the pack is in the scene (relief skins, scatter batches);
+//   UC-21  the relief is display-only: 0 m at every stem base, within the scaled amplitude, and a ground pick still returns
+//          the engine elevation; asset tree bases stay on the engine ground;
+//   UC-22  in a fresh woodland the Rack 1 / Rack 2 corridor is derived from the view but no strip module is drawn, because
+//          standing trunks sit inside the 3.5 m clearance band (the measured gap is reported);
+//   UC-23  after the engine fells the trunks in that band, strip modules are drawn on the shared edge, no stem of the view
+//          lies inside a drawn module, and the rack strip material renders (rendered capture for review).
 // Usage: node drive-ui-controls.mjs --url <flat /multi URL> --viewport WxH [--out <dir outside repo>] [--chrome <path>]
 'use strict';
 import { writeFileSync } from 'node:fs';
@@ -256,7 +264,13 @@ async function run(cdp, audit) {
   for (const t of pruneWindow) await apiCommand(cdp, 'api/multi/crop/mark', t);
   await reread(cdp);
   await key(cdp, 'w', 'KeyW');
-  await waitFor(cdp, `document.getElementById('batch-prune').getAttribute('data-eligible') !== null`, 'batch quote shown', 15000);
+  await waitFor(cdp, `document.getElementById('batch-prune').getAttribute('data-eligible') !== null`, 'batch quote shown', 15000).catch(async (err) => {
+    const why = await evaluate(cdp, `(async () => { const st = ${STORE}; return { pane: document.getElementById('side').getAttribute('data-pane'),
+      overlay: document.body.getAttribute('data-plan-overlay'), active: document.activeElement && (document.activeElement.id || document.activeElement.localName),
+      collapsed: st.state.inspectorCollapsed, stage4: Boolean(st.state.stage4), quote: st.state.batchPruneQuote, hidden: document.getElementById('batch-prune').hidden,
+      metrics: document.getElementById('batch-prune-metrics').textContent }; })()`).catch(() => null);
+    throw new Error(err.message + ' | ' + JSON.stringify(why));
+  });
   const vq = (await fetchJson(cdp, 'api/multi/view')).payload.view;
   const q = (await fetchJson(cdp, 'api/multi/prune/batch/quote', { fence: fenceOf(vq) })).payload;
   const shownQ = await evaluate(cdp, `(() => { const b = document.getElementById('batch-prune'); return { hidden: b.hidden, count: b.querySelector('[data-batch-count]')?.getAttribute('data-batch-count'),
@@ -334,12 +348,82 @@ async function run(cdp, audit) {
     const d = chip.querySelector('[data-delta-dbh]'); return { text: chip.textContent, delta: d ? d.getAttribute('data-delta-dbh') : null,
       engine: v.woodlandSummary.deltaDbhSinceLastThin, has: v.woodlandSummary.hasThinningBaseline, count: v.thinningCount,
       rows: [...document.querySelectorAll('#insp-growth-list .growth-row')].map((r) => r.getAttribute('data-growth-kind')) }; })()`);
-  check(ex.ok && hdr.has && hdr.count === 1 && hdr.delta === Number(hdr.engine).toFixed(1) && /since Thinning 1\)/.test(hdr.text) &&
+  check(ex.ok && hdr.has && hdr.count === 1 && hdr.delta === Number(hdr.engine).toFixed(1).replace(/^-0\.0$/, '0.0') && /since Thinning 1\)/.test(hdr.text) &&
     hdr.rows.includes('PreThinning') && hdr.rows[0] === 'SimulationStart' && hdr.rows.at(-1) === 'Current', 'UC-12',
     `after one executed thinning the header pill reads "${hdr.text}" (engine delta ${hdr.engine}) and the growth record lists ${hdr.rows.join(' / ')}`, { hdr, execute: ex.refusal || null });
 
+  await stageB(cdp, audit);
+
   audit.collect();
-  check(audit.bad.length === 0 && audit.consoleIssues.length === 0, 'UC-13', `whole run: ${audit.bad.length} failed / 404 / external requests and ${audit.consoleIssues.length} console errors`, { bad: audit.bad, console: audit.consoleIssues });
+  check(audit.bad.length === 0 && audit.consoleIssues.length === 0 && audit.csp.length === 0, 'UC-13',
+    `whole run: ${audit.bad.length} failed / 404 / external requests, ${audit.consoleIssues.length} console errors, ${audit.csp.length} CSP violations`,
+    { bad: audit.bad, console: audit.consoleIssues, csp: audit.csp.slice(0, 5) });
+}
+
+// ---- Stage B: Sitka floor + extraction rack pack --------------------------------------------------------------------------
+async function stageB(cdp, audit) {
+  // Pure Sitka, so every rack carries the Sitka floor (>= 75 % Sitka); Rack 1 and Rack 2 share the edge at x = 20 m.
+  const recipe = { generatorId: 'ccf-2d-forest-maker', generatorVersion: 1, presetId: null, widthM: 60, lengthM: 48, laneCount: 3,
+    startAgeYears: 22, stemsPerHa: 900, seed: 20261204, speciesMix: 'PureSitka', oakPercent: 0, beechPercent: 0 };
+  await newWoodland(cdp, url, { choice: 'custom', recipe, standingDeadwood: true });
+  await clickEl(cdp, '#view-mode-25d');
+  await wait25DReady(cdp, 'stage B 2.5D');
+  const gnd = await diag(cdp, `({ tex: d.assets.ground ? d.assets.ground.textures.map((t) => ({ key: t.key, decoded: t.decoded, w: t.width })) : null, err: d.assets.ground && d.assets.ground.error,
+    areas: d.ground.areas, scatter: d.ground.scatter, scatterTriangles: d.ground.scatterTriangles, corridor: d.ground.corridor, strip: d.ground.rackStrip,
+    meshes: d.meshes.filter((m) => /floor-scatter|rack-strip/.test(m.name)).map((m) => m.name) })`);
+  const shown = gnd.areas.map((a) => a.areaId);
+  check(gnd.tex && gnd.tex.length === 6 && gnd.tex.every((t) => t.decoded) && gnd.areas.length >= 2 && gnd.areas.every((a) => a.surface === 'sitka-floor' && a.relief) &&
+    Object.keys(gnd.scatter).length === 5 && Object.values(gnd.scatter).every((c) => c > 0) && gnd.meshes.filter((m) => m.startsWith('floor-scatter')).length === 5,
+    'UC-20', `the ground pack is in the scene: ${gnd.tex && gnd.tex.filter((t) => t.decoded).length}/6 embedded textures decoded (${gnd.tex && gnd.tex.map((t) => t.key).join(', ')}), Sitka relief skin on racks ${shown.join(', ')}, scatter ${JSON.stringify(gnd.scatter)} (${gnd.scatterTriangles} triangles)`,
+    { tex: gnd.tex, err: gnd.err, areas: gnd.areas });
+
+  const pick = await evaluate(cdp, `(async () => { const d = ${DIAG}; const canvas = ${CANVAS}; const rect = canvas.getBoundingClientRect(); const out = [];
+    for (let gy = 0.3; gy <= 0.85 && out.length < 6; gy += 0.05) for (let gx = 0.2; gx <= 0.8 && out.length < 6; gx += 0.05) {
+      const h = d.hitTestClientPoint(rect.left + rect.width * gx, rect.top + rect.height * gy); if (h && h.hitKind === 'ground') out.push(h.elevationM); }
+    const st = ${STORE}; const trees = d.assetTreeSample(40); return { groundElevations: out, treeBaseY: trees.map((t) => t.trunkTranslation[1]),
+      engineElev: trees.map((t) => { const a = st.state.view.areas.find((x) => x.areaId === t.areaId); const tr = a && a.trees.find((x) => x.treeId === t.treeId); return tr ? (tr.elevationM || 0) : null; }) }; })()`);
+  check(gnd.areas.every((a) => a.stemBaseMaxOffsetM === 0 && a.maxAbsDisplacementM > 0.01 && a.maxAbsDisplacementM <= 0.08) &&
+    pick.groundElevations.length > 0 && pick.groundElevations.every((e) => Math.abs(e) < 1e-6) && pick.treeBaseY.length > 0 &&
+    pick.treeBaseY.every((y, i) => Math.abs(y - pick.engineElev[i]) < 1e-6), 'UC-21',
+    `the micro-relief is display-only: displayed up to ${Math.max(...gnd.areas.map((a) => a.maxAbsDisplacementM))} m, exactly 0 m at every stem base; ${pick.groundElevations.length} ground picks return the engine elevation (${[...new Set(pick.groundElevations)].join(', ')} m) and ${pick.treeBaseY.length} asset tree bases sit at their engine elevation`,
+    { pick, areas: gnd.areas.map((a) => ({ areaId: a.areaId, max: a.maxAbsDisplacementM, stem: a.stemBaseMaxOffsetM })) });
+
+  const c0 = gnd.corridor;
+  check(c0 && c0.available && c0.centreXM === 20 && c0.rack1 === 'MA-A' && c0.rack2 === 'MA-B' && c0.drawnModules === 0 && gnd.strip.modules === 0 &&
+    c0.nearestTrunkSurfaceM < c0.clearHalfWidthM && c0.modules.length === 3 && c0.modules.map((m) => m.lengthM).join(',') === '20,20,7.5', 'UC-22',
+    `fresh woodland: corridor on the Rack 1 / Rack 2 edge x = ${c0 && c0.centreXM} m (modules ${c0 && c0.modules.map((m) => m.lengthM).join(' / ')} m), but the nearest trunk surface is ${c0 && c0.nearestTrunkSurfaceM} m from the centreline (< ${c0 && c0.clearHalfWidthM} m), so no strip is drawn: "${c0 && c0.reason}"`,
+    { corridor: c0 });
+
+  // Fell every standing trunk inside the 3.5 m band (engine Fell orders, approve, execute), as a first thinning cuts a rack.
+  const band = await evaluate(cdp, `(async () => { const st = ${STORE}; const out = [];
+    for (const a of st.state.view.areas) for (const t of a.trees) if (t.isLiving && Math.abs(t.xm - 20) - t.dbhCm / 200 < 1.75) out.push({ areaId: a.areaId, treeId: t.treeId });
+    return out; })()`);
+  let refused = 0;
+  for (const t of band) { const r = await apiCommand(cdp, 'api/multi/pending/add', { ...t, reason: 'UC-23 extraction rack' }); if (!r.ok) refused += 1; }
+  const ap = await apiCommand(cdp, 'api/multi/plan/approve', {});
+  const plan = ap.payload && ap.payload.view ? ap.payload.view.approved : null;
+  const ex = plan ? await apiCommand(cdp, 'api/multi/plan/execute', { planId: plan.planId, executionKey: plan.executionKey }) : { ok: false };
+  await reread(cdp);
+  await waitFor(cdp, `(async () => { const d = ${DIAG}; return d && d.ground && d.ground.corridor && d.ground.corridor.drawnModules > 0; })()`, 'strip drawn', 30000).catch(() => {});
+  const g1 = await diag(cdp, '({ corridor: d.ground.corridor, strip: d.ground.rackStrip, meshes: d.meshes.filter((m) => /rack-strip/.test(m.name)).map((m) => m.name) })');
+  const viewTrees = await evaluate(cdp, `(async () => (${STORE}).state.view.areas.flatMap((a) => a.trees.filter((t) => t.isLiving || (t.death && t.death.lifeState !== 'FelledStump')).map((t) => ({ id: t.treeId, x: t.xm, z: t.zm, r: t.dbhCm / 200 }))))()`);
+  const c1 = g1.corridor;
+  const drawn = c1 ? c1.modules.filter((m) => m.clear) : [];
+  const insideStrip = viewTrees.filter((t) => drawn.some((m) => t.z >= m.z0M && t.z <= m.z1M) && Math.abs(t.x - c1.centreXM) <= c1.clearHalfWidthM + t.r);
+  check(band.length > 0 && refused === 0 && ex.ok && drawn.length > 0 && g1.strip.modules === drawn.length && g1.meshes.length === drawn.length &&
+    insideStrip.length === 0 && c1.centreXM === 20 && c1.widthM === 4 && c1.gaugeM === 2 && JSON.stringify(c1.rutCentresM) === '[-1,1]', 'UC-23',
+    `after the engine felled the ${band.length} trunks in the 3.5 m band, ${g1.strip.modules} strip module(s) are drawn on x = ${c1 && c1.centreXM} m (4.0 m wide, ruts at -1 / +1 m = 2.0 m gauge along Z, ${g1.strip.triangles} triangles); ${insideStrip.length} standing stems of the view fall inside a drawn module`,
+    { band: band.length, refused, execute: ex.refusal || null, corridor: c1 && { drawn: drawn.map((m) => [m.z0M, m.z1M]), reason: c1.reason, nearest: c1.nearestTrunkSurfaceM }, insideStrip });
+  if (outDir && drawn.length > 0) {
+    await evaluate(cdp, `(async () => { const d = ${DIAG}; return d.frameWorldPoint(20, 0, ${(drawn[0].z0M + drawn[0].z1M) / 2}, { zoom: 2.4, polarDeg: 40, azimuthDeg: 22 }); })()`);
+    telemetry.rackShot = await saveScreenshot(cdp, outDir, `uc-rack-strip-${vp}.png`);
+    await key(cdp, 't', 'KeyT');
+    await sleep(800);
+    telemetry.rackShotOverhead = await saveScreenshot(cdp, outDir, `uc-rack-strip-overhead-${vp}.png`);
+    await key(cdp, 't', 'KeyT');
+    await sleep(800);
+  }
+  audit.collect();
 }
 
 const browser = await launchChrome(CHROME, 'swiftshader', vpW, vpH);

@@ -31,9 +31,20 @@ const block = geoSrc.slice(begin, end + endMarker.length) + '\n';
 ok(begin > 0 && end > begin, 'generated asset block markers present');
 ok(createHash('sha256').update(block).digest('hex') === 'a6cc013cd73d69545c36d3a3c3ade6278a2940203a1cc798d6cec3d4d66384b0',
   'generated asset payload block byte-identical to the base (sha256 a6cc013c...)');
-const payloadSuffix = readFileSync(join(view25d, 'geometry.js')).subarray(Buffer.from(geoSrc.slice(0, geoSrc.indexOf('const ASSET_PAYLOAD_META')), 'utf8').length);
-ok(createHash('sha256').update(payloadSuffix).digest('hex') === '7fbb3c6ef00ca04295e71588ebecc106fff41314178bfc0b452288a53ad07017',
-  'embedded asset payload suffix (const ASSET_PAYLOAD_META .. end of file) byte-identical (sha256 7fbb3c6e...)');
+// The V2 tree payload (const ASSET_PAYLOAD_META .. its END marker + newline) stays byte-identical: 7fbb3c6e... is the hash it
+// had when it was the end of the file. The Sitka floor + rack pack is a separate generated block appended after it.
+const v2Start = geoSrc.indexOf('const ASSET_PAYLOAD_META');
+const v2End = geoSrc.indexOf(endMarker) + endMarker.length + 1;
+ok(createHash('sha256').update(Buffer.from(geoSrc.slice(v2Start, v2End), 'utf8')).digest('hex') === '7fbb3c6ef00ca04295e71588ebecc106fff41314178bfc0b452288a53ad07017',
+  'embedded V2 asset payload (const ASSET_PAYLOAD_META .. END marker) byte-identical (sha256 7fbb3c6e...)');
+const groundBegin = geoSrc.indexOf('// ==== BEGIN GENERATED GROUND PAYLOAD');
+const groundEndMarker = '// ==== END GENERATED GROUND PAYLOAD ==== //';
+const groundEnd = geoSrc.indexOf(groundEndMarker);
+const groundBlock = geoSrc.slice(groundBegin, groundEnd + groundEndMarker.length) + '\n';
+const groundProv = JSON.parse(readFileSync(join(view25d, 'assets/ground-provenance.json'), 'utf8'));
+ok(groundBegin > v2End - 2 && groundEnd > groundBegin && geoSrc.endsWith(groundEndMarker + '\n') &&
+  createHash('sha256').update(groundBlock).digest('hex') === groundProv.output.generatedBlockSha256,
+  `GR-U01 the ground block follows the V2 block, ends the file and matches ground-provenance.json (sha256 ${groundProv.output.generatedBlockSha256.slice(0, 8)}...)`);
 const handwritten = geoSrc.slice(0, begin) + adapterSrc;
 ok(!/from ['"][^'"]*(store|api|commands)\.js['"]/.test(handwritten), 'geometry.js / adapter.js import nothing from store.js, api.js or commands.js');
 ok(!/ecologicalYear/.test(handwritten), 'no ecologicalYear arithmetic in the 2.5D renderer');
@@ -570,6 +581,126 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
   const bp = wpSrc.slice(wpSrc.indexOf('function renderBatchPrune('), wpSrc.indexOf('function metric('));
   ok(bp.length > 200 && !/Cents|Minutes\s*[\/*+-]|\/\s*60|\/\s*100/.test(bp) && /d\.contractorCostDisplay/.test(bp) && /d\.landownerTimeDisplay/.test(bp),
     'UC-U11 the batch-prune panel shows server-formatted cost and time only (no cents or minutes arithmetic in JS)');
+}
+
+// ---- Sitka floor + extraction rack pack (feat/multi-2d-ui-controls-and-floor-assets-v1, Stage B; presentation only) -------
+{
+  const gd = g.decodeGroundPayload();
+  const propKeys = Object.keys(gd.props).sort();
+  const footprint = groundProv.output.generatedBlockBytes;
+  ok(gd.format === 'ccf-view25d-ground/1' && gd.groundTileM === 4 && propKeys.length === 5 &&
+    JSON.stringify(gd.textureKeys) === JSON.stringify(['sitka-floor', 'sitka-floor-moss', 'sitka-floor-scatter', 'sitka-rack-albedo', 'sitka-rack-normal', 'sitka-rack-roughness']) &&
+    propKeys.every((k) => gd.props[k].triangles === groundProv.embeddedProps[k].triangles && gd.props[k].index.length === gd.props[k].triangles * 3) &&
+    gd.rack.triangles === 336 && gd.rack.index.length === 1008 && gd.rack.position.length === 218 * 3 && gd.rack.widthM === 4 && gd.rack.lengthM === 20 &&
+    gd.rack.gaugeM === 2 && JSON.stringify(gd.rack.rutCentresM) === '[-1,1]' &&
+    gd.relief.width === 256 && gd.relief.height === 256 && gd.relief.samples.length === 65536 && gd.rack.relief.width === 128 && gd.rack.relief.height === 640 &&
+    footprint < 25 * 1024 * 1024, `GR-U02 ground payload decodes: 6 textures, 5 props, rack strip 218 v / 336 t (gauge 2 m, ruts x -1 / +1 m), floor relief 256x256 and rack relief 128x640 uint16 (block ${footprint} bytes < 25 MB)`);
+  // Relief decode: 16-bit samples map onto the manifest range and stay within it.
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < 4000; i++) { const h = g.sampleHeightmapM(gd.relief, (i * 0.618) % 1, (i * 0.377) % 1, true); lo = Math.min(lo, h); hi = Math.max(hi, h); }
+  ok(lo >= gd.relief.hMinM - 1e-9 && hi <= gd.relief.hMaxM + 1e-9 && hi - lo > 0.15, `GR-U03 floor micro-relief decodes to metres inside the authored range (${lo.toFixed(3)} .. ${hi.toFixed(3)} m)`);
+  // The rack relief equals the floor relief along its long edges (tile centred on the strip): checked on the decoded maps.
+  let edgeErr = 0;
+  for (let k = 1; k < 40; k++) {
+    const v = k / 40;
+    for (const side of [0, 1]) {
+      const rack = g.sampleHeightmapM(gd.rack.relief, side === 0 ? 0.5 / 128 : 1 - 0.5 / 128, v, false);
+      const floor = g.sampleHeightmapM(gd.relief, side === 0 ? 0.4 + 0.5 / 128 * 0.2 : 0.6 - 0.5 / 128 * 0.2, v, true);
+      edgeErr = Math.max(edgeErr, Math.abs(rack - floor));
+    }
+  }
+  ok(edgeErr < 0.02, `GR-U04 rack relief long edges match the floor relief of the centred tile (max difference ${(edgeErr * 100).toFixed(2)} cm)`);
+
+  // Two Sitka racks sharing x = 20, with one stem 1 m from the shared edge in the southern 20 m (as a fresh Forest Maker woodland).
+  const sitka = (prefix, x0, extra) => [[4, 6], [12, 14], [6, 30], [14, 36], [10, 22]].map(([x, z], k) => tree(prefix + '-0' + k, x0 + x, z, extra));
+  // Forest Maker style racks: 20 m wide, 40 m long, edge to edge along X.
+  const rackArea = (id, x0, items) => area(id, x0, items, { polygon: [{ xm: x0, zm: 0 }, { xm: x0 + 20, zm: 0 }, { xm: x0 + 20, zm: 40 }, { xm: x0, zm: 40 }] });
+  const r1 = rackArea('A', 0, [...sitka('A', 0), tree('A-09', 19, 10, { dbhCm: 20 })]);
+  const r2 = rackArea('B', 20, sitka('B', 20));
+  const known = ['A', 'B'];
+  const cor = g.rackCorridorOf([r1, r2], known, gd.rack);
+  ok(cor.available && cor.centreXM === 20 && cor.zMinM === 0 && cor.zMaxM === 40 && cor.modules.length === 2 &&
+    cor.modules[0].lengthM === 20 && cor.modules[1].lengthM === 20 && !cor.modules[0].clear && cor.modules[0].blockingTreeIds[0] === 'A-09' &&
+    cor.modules[1].clear && cor.drawnModules === 1 && cor.clearHalfWidthM === 1.75 && cor.widthM === 4 && cor.nearestTrunkSurfaceM === 0.9,
+    `GR-U05 corridor from the view: centreline on the shared edge x = ${cor.centreXM}, two 20 m modules; the module with a trunk 0.9 m from the centreline is not drawn (${cor.modules[0].blockingTreeIds}), the clear one is`);
+  const felled = g.rackCorridorOf([rackArea('A', 0, [...sitka('A', 0), tree('A-09', 19, 10, { dbhCm: 20, status: 'Felled' })]), r2], known, gd.rack);
+  ok(felled.drawnModules === 2, 'GR-U06 a felled stump does not block the strip (stumps are cut low and driven over); a standing trunk does');
+  // No stem of the view lies inside the drawn strip within the 3.5 m clearance band (margin = stem radius), the
+  // IsInsideUnplantedRack inside rule; the 4 m strip and its two 2 m gauge ruts are centred on the corridor.
+  const allStems = [...r1.items, ...r2.items].filter((t) => t.status !== 'Felled');
+  const inside = allStems.filter((t) => g.isInsideRackCorridor(cor, t.xM, t.zM, cor.clearHalfWidthM, t.dbhCm / 200));
+  ok(inside.length === 0 && g.isInsideRackCorridor(cor, 20, 30, 1.75, 0) && !g.isInsideRackCorridor(cor, 20, 10, 1.75, 0) &&
+    g.isInsideRackCorridor(cor, 21.75, 30, 1.75, 0) && !g.isInsideRackCorridor(cor, 21.76, 30, 1.75, 0),
+    'GR-U07 no stem position of the view falls inside a drawn module (half-width 1.75 m + stem radius, inclusive edge like IsInsideUnplantedRack)');
+  const shapes = [g.rackCorridorOf([r1, r2], ['A'], gd.rack), g.rackCorridorOf([r1, rackArea('B', 25, [])], known, gd.rack),
+    g.rackCorridorOf([r1, { ...r2, polygon: [{ xm: 20, zm: 0 }, { xm: 40, zm: 0 }, { xm: 30, zm: 40 }] }], known, gd.rack)];
+  ok(shapes.every((c) => !c.available && typeof c.reason === 'string'), `GR-U08 no corridor without Rack 1 + Rack 2 sharing a north-south edge of axis-aligned rectangles (${shapes.map((c) => c.reason).join(' / ')})`);
+
+  // Module geometry: ruts along Z at +-1 m from the centreline, every vertex inside the 4 m strip and the module's length.
+  const flatH = () => 0;
+  const md = g.rackModuleGeometryData(gd.rack, 20, cor.modules[1], flatH, (x, zM, xl, zg) => g.GROUND_RELIEF_SCALE * g.sampleHeightmapM(gd.rack.relief, (xl + 2) / 4, (zg + 10) / 20, false));
+  const used = new Set(md.index);
+  let xmin = Infinity, xmax = -Infinity, zmin = Infinity, zmax = -Infinity, rutY = 0, rutN = 0, crownY = 0, crownN = 0;
+  for (const i of used) {
+    const x = md.positions[i * 3], y = md.positions[i * 3 + 1], zM = g.worldZFromSceneZ(md.positions[i * 3 + 2]);
+    xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); zmin = Math.min(zmin, zM); zmax = Math.max(zmax, zM);
+    // Rut floor columns sit 0.22 m either side of each rut centre (x = +-0.78 / +-1.22 m); the rims 0.35 m (+-0.65 / +-1.35 m).
+    const fromRut = Math.abs(Math.abs(x - 20) - 1);
+    if (fromRut > 0.2 && fromRut < 0.25) { rutY += y; rutN += 1; } else if (fromRut > 0.33 && fromRut < 0.37) { crownY += y; crownN += 1; }
+  }
+  ok(md.triangles === 336 && Math.abs(xmin - 18) < 1e-6 && Math.abs(xmax - 22) < 1e-6 && Math.abs(zmin - 20) < 0.01 && Math.abs(zmax - 40) < 0.01 &&
+    rutN > 0 && crownN > 0 && rutY / rutN < crownY / crownN - 0.02,
+    `GR-U09 a full module spans x 18..22 m and z 20..40 m; its ruts (centred x = 19 / 21 m, 2.0 m gauge along Z) sit ${((crownY / crownN - rutY / rutN) * 100).toFixed(1)} cm below their rims (display scale)`);
+  const half = g.rackModuleGeometryData(gd.rack, 20, { index: 9, z0M: 40, z1M: 47.5, lengthM: 7.5 }, flatH, flatH);
+  let hz = -Infinity;
+  for (const i of new Set(half.index)) hz = Math.max(hz, g.worldZFromSceneZ(half.positions[i * 3 + 2]));
+  ok(half.triangles > 0 && half.triangles < 336 && hz <= 47.5 + 0.01, `GR-U10 a 7.5 m end module keeps only rows inside its length (${half.triangles} triangles, north end ${hz.toFixed(2)} m)`);
+
+  // Relief skin: display-only displacement, zero at every stem base, hole exactly where the strip is drawn.
+  const stems = g.createStemIndex([r1, r2]);
+  const phase = { x: 10, sceneZ: 0 };
+  const engineY = () => 3;
+  const heightAt = (x, zM) => engineY(x, zM) + g.GROUND_RELIEF_SCALE * g.floorReliefAtM(gd.relief, x, zM, phase) * stems.fadeAt(x, zM);
+  const inStrip = (x, zM) => zM >= 20 && zM <= 40 && Math.abs(x - 20) <= 2;
+  const skin = g.buildReliefSkin({ minX: 0, maxX: 20, minZ: 0, maxZ: 40 }, heightAt, engineY, inStrip, [18, 22], [20, 40], g.GROUND_RELIEF_GRID_M);
+  let maxRel = 0;
+  for (const r of skin.relief) maxRel = Math.max(maxRel, Math.abs(r));
+  const stemOff = r1.items.map((t) => Math.abs(heightAt(t.xM, t.zM) - engineY()));
+  ok(skin.vertexCount === 41 * 81 && skin.holeQuads === 4 * 40 && skin.triangles === (40 * 80 - 160) * 2 &&
+    maxRel <= g.GROUND_RELIEF_SCALE * Math.max(-gd.relief.hMinM, gd.relief.hMaxM) + 1e-6 && maxRel > 0.03 && Math.max(...stemOff) === 0,
+    `GR-U11 relief skin: 0.5 m grid (${skin.vertexCount} vertices), the drawn strip's 4 x 40 quads left out, displacement within +-${(maxRel * 100).toFixed(1)} cm (scale ${g.GROUND_RELIEF_SCALE}), exactly 0 at every stem base`);
+
+  // Through buildStandScene: Sitka racks get the skin (non-pickable) while the flat pick ground stays at the engine elevations.
+  const groundBuild = (areasIn, knownIds) => {
+    const b = g.buildStandScene(baseFrame(areasIn, { knownAreaIds: knownIds }), prim);
+    const roles = (role) => b.rootGroup.children.filter((o) => o.userData && o.userData.role === role);
+    const ray = new Raycaster(new Vector3(20.3, 100, g.sceneZFromWorldZ(30)), new Vector3(0, -1, 0));
+    const hits = ray.intersectObjects(b.pickableGroundMeshes, false);
+    const out = { ground: b.ground, skins: roles('ground-relief').length, strips: roles('rack-strip').length, scatter: roles('floor-scatter'),
+      pickHidden: b.pickableGroundMeshes.map((m) => m.visible), pickY: hits.length ? hits[0].point.y : null,
+      displayPickable: [...roles('ground-relief'), ...roles('rack-strip'), ...roles('floor-scatter')].some((o) => b.pickableGroundMeshes.includes(o) || b.pickableTreeMeshes.includes(o)) };
+    b.dispose();
+    return out;
+  };
+  const gb = groundBuild([r1, r2], known);
+  const ga = gb.ground.areas;
+  ok(gb.ground.available && ga.length === 2 && ga.every((a) => a.surface === 'sitka-floor' && a.relief && a.stemBaseMaxOffsetM === 0 && a.maxAbsDisplacementM <= 0.08) &&
+    gb.skins === 2 && gb.pickHidden.every((v) => v === false) && gb.pickY === 0 && !gb.displayPickable,
+    `GR-U12 Sitka racks draw a display-only relief skin (max ${Math.max(...ga.map((a) => a.maxAbsDisplacementM))} m, 0 m at stem bases); the hidden pick ground still answers at the engine elevation (${gb.pickY} m); no relief / strip / scatter mesh is pickable`);
+  ok(gb.strips === 1 && gb.ground.rackStrip.modules === 1 && gb.ground.rackStrip.triangles === 336 && gb.ground.corridor.drawnModules === 1 &&
+    gb.scatter.length === 5 && gb.scatter.every((m) => !m.castShadow && m.receiveShadow),
+    `GR-U13 the scene draws exactly the clear strip module (${gb.ground.rackStrip.triangles} triangles) and 5 scatter batches (receive, cast no shadow)`);
+  const mixed = groundBuild([rackArea('A', 0, sitka('A', 0, { speciesId: 'beech' })), r2], known);
+  ok(mixed.ground.areas[0].surface !== 'sitka-floor' && !mixed.ground.areas[0].relief && mixed.strips === 0 && /Sitka floor/.test(mixed.ground.corridor.reason),
+    `GR-U14 a broadleaf Rack 1 keeps the V2 floor without relief, so no strip is drawn (${mixed.ground.corridor.reason})`);
+  const recA = g.floorScatterRecords(r2, () => 0, Object.fromEntries(propKeys.map((k) => [k, gd.props[k]])), stems, (x, zM, reach) => zM >= 20 && zM <= 40 && Math.abs(x - 20) <= 2 + reach);
+  const recB = g.floorScatterRecords(r2, () => 0, Object.fromEntries(propKeys.map((k) => [k, gd.props[k]])), stems, (x, zM, reach) => zM >= 20 && zM <= 40 && Math.abs(x - 20) <= 2 + reach);
+  let onStrip = 0;
+  for (const k of propKeys) for (const rr of recA[k]) if (rr.zM >= 20 && rr.zM <= 40 && Math.abs(rr.xM - 20) <= 2) onStrip += 1;
+  ok(JSON.stringify(recA) === JSON.stringify(recB) && onStrip === 0 && propKeys.some((k) => recA[k].length > 0),
+    'GR-U15 scatter is deterministic per rack and never lands on the drawn rack strip');
+  ok(/visual calibration/.test(geoSrc.slice(0, begin)) && !/GROUND_RELIEF_SCALE[^\n]*(year|age|ecologicalYear)/.test(geoSrc.slice(0, begin)),
+    'GR-U16 relief amplitude and scatter are documented as visual calibration and read no time / age state');
 }
 
 prim.dispose();
