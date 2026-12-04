@@ -533,6 +533,14 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
         'Re-read the current state and check the Work Plan.');
       return;
     }
+    // Same full fence and no Fell of the tree: the engine bumps the plan-state revision on every committed Fell add (and on
+    // any later removal), so this request did not commit. The original Add result is resolved as a confirmed non-commit;
+    // the Habitat restore below is a separate command with its own (possibly uncertain) outcome.
+    if (result.unconfirmed) {
+      result.notCommitted = { treeId: result.unconfirmed.treeId, detail: 'the Work Plan was unchanged since the request ' +
+        '(same plan-state revision ' + st.fence.planStateRevision + ', no Fell of ' + name + '), so the Fell was not added' };
+      result.unconfirmed = null;
+    }
     await applyHabitatRestore(areaId, treeId, st, { fellCode, refreshFailed, budgetReply: true, frameCurrent: false, identity });
   }
 

@@ -330,7 +330,8 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
         '. Total pending ' + state.view.pending.length + '.';
     }
     const stopped = result.refused ? 'refused ' + treeLabel(result.refused.treeId) : result.guard ? 'refused ' + treeLabel(result.guard.treeId) :
-      result.unconfirmed ? 'no confirmed result for ' + treeLabel(result.unconfirmed.treeId) : 'not sent';
+      result.unconfirmed ? 'no confirmed result for ' + treeLabel(result.unconfirmed.treeId) :
+      result.notCommitted ? 'not added ' + treeLabel(result.notCommitted.treeId) + ' (Work Plan unchanged)' : 'not sent';
     return 'Stopped after ' + result.confirmed.length + ' of ' + n + ': ' + stopped + '.';
   }
 
@@ -346,7 +347,8 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     box.setAttribute('class', 'batch-result' + (complete ? '' : result.confirmed.length > 0 ? ' partial' : ' failed') +
       (state.batchResultOpen ? ' open' : ''));
     const stopped = result.refused ? ' · refused ' + treeLabel(result.refused.treeId) : result.guard ? ' · refused ' + treeLabel(result.guard.treeId) :
-      result.unconfirmed ? ' · unconfirmed ' + treeLabel(result.unconfirmed.treeId) : '';
+      result.unconfirmed ? ' · unconfirmed ' + treeLabel(result.unconfirmed.treeId) :
+      result.notCommitted ? ' · not added ' + treeLabel(result.notCommitted.treeId) + ' (Work Plan unchanged)' : '';
     const title = complete ? 'Added ' + plural(n, 'tree', 'trees') + ' to the Fell plan' : 'Stopped after ' + result.confirmed.length + ' of ' + n + stopped;
     const head = el('div', { class: 'batch-head' }, el('p', { class: 'alert-title', title }, title),
       el('button', { type: 'button', class: 'link-button batch-more', 'data-batch': 'more', 'aria-expanded': String(Boolean(state.batchResultOpen)),
@@ -363,6 +365,10 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     }
     if (result.unconfirmed) {
       parts.push(el('p', null, 'Unconfirmed: ', el('span', { class: 'mono' }, treeLabel(result.unconfirmed.treeId))));
+    }
+    if (result.notCommitted) {
+      // Set by the Habitat Tree recovery after a 503 reply when a fresh read carries the same full fence and no Fell.
+      parts.push(el('p', null, 'Not added: ', el('span', { class: 'mono' }, treeLabel(result.notCommitted.treeId)), ' — ' + result.notCommitted.detail + '.'));
     }
     if (result.currentState) {
       // Set by the Habitat Tree recovery after a 503 reply: what a fresh read shows now, never attributed to this request.
