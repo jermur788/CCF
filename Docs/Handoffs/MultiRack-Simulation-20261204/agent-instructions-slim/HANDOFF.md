@@ -61,3 +61,4 @@ Review verdict was NEEDS CHANGES (F1-F4); AGENTS.md repaired only for those.
 - F4: generated `.sln`/`.csproj` rule now says "without a specific reason"; Library/Temp/Logs/obj/bin stay generated folders.
 - AGENTS.md size: 2488 bytes (limit 2,500).
 - Repair commit SHA: see `git log` on the branch (the SHA cannot be embedded in its own commit; reported in the repair return message).
+- Second bounded repair closed the residual F3 applicability gap: universal `.vscode/settings.json` fence, widened trade-off duty, and an owner-explanation route in the Read-on-demand table; AGENTS.md now 2499 bytes (limit 2,500).
