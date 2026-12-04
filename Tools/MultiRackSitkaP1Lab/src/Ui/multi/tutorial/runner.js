@@ -741,6 +741,11 @@ function onOpeningChoice(choice) {
 }
 
 function maybeOpenOpening() {
+  // The painted introduction is the startup presentation, so the older opening dialog must not open on top of it.
+  if (document.getElementById('intro-screen')?.dataset.introActive === 'true') {
+    ui.openingShown = true;
+    return;
+  }
   if (ui.openingShown || !progress || progress.opening !== null || state.inspection) return;
   if (document.querySelector('dialog[open]')) return;
   ui.openingShown = true;

@@ -6,7 +6,9 @@
 <meta name="color-scheme" content="dark">
 <meta name="referrer" content="no-referrer">
 <title>Woodland Rack Map</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="multi.css">
+<link rel="stylesheet" href="multi/intro/intro.css">
 <script type="module" src="multi/main.js"></script>
 </head>
 <body>
@@ -1447,6 +1449,69 @@
     <tbody id="shortcuts-list"></tbody>
   </table>
   <p class="actions"><button type="button" id="shortcuts-close" class="secondary">Close</button></p>
+</dialog>
+
+<!-- Opening introduction (three painted pages, multi/intro/intro.js). The page policy blocks inline styles and scripts, so the
+     paintings get their src from intro.js (data: URLs) and every style lives in multi/intro/intro.css. Exactly one page is
+     visible at a time; the dialog only shows and hides itself and never calls the simulation. -->
+<dialog id="intro-screen" class="pv intro-dialog" aria-label="Introduction">
+  <div class="intro-shell">
+    <div class="intro-stage">
+      <div class="scr" data-intro-page="1">
+        <img class="art" data-intro-art="1" alt="" width="2560" height="1440" decoding="async">
+        <div class="head"><p class="eyebrow">INTRODUCTION</p><h3 class="title">What is Continuous-Cover Forestry?</h3>
+          <p class="body">Continuous-cover forestry keeps a forest continuously wooded while it is managed. Instead of clear-felling the whole stand, trees are removed selectively and new generations establish beneath and between those that remain.</p>
+          <p class="state">The forest is renewed gradually over time, creating a mixed-aged, more resilient and productive woodland.</p></div>
+        <ul class="principles"><li>Keep forest cover</li><li>Manage repeatedly over time</li><li>Encourage regeneration</li><li>Build varied structure</li></ul>
+        <ol class="soil stages"><li><b>BEFORE</b><span>Even-aged Sitka plantation</span></li><li><b>SELECTIVE TRANSFORMATION</b><span>Mature trees retained; openings allow regeneration</span></li><li><b>DEVELOPED CCF STRUCTURE</b><span>Productive trees, broadleaf diversity and new generations</span></li></ol>
+        <div class="foot">
+          <p>CCF is a long-term process of repeated decisions, observation and adaptation.</p>
+          <span class="pips" aria-hidden="true"><i class="on"></i><i></i><i></i></span>
+          <button class="btn" type="button" data-intro-next>Next</button>
+        </div>
+      </div>
+      <div class="scr" data-intro-page="2" hidden>
+        <img class="art" data-intro-art="2" alt="" width="2560" height="1440" decoding="async">
+        <svg class="over" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M1365,300 C1365,276 1300,268 1220,268 L340,268 C260,268 194,276 194,296"
+                fill="none" stroke="var(--ink)" stroke-width="2.2" stroke-dasharray="3 8"
+                stroke-linecap="round" opacity=".85"/>
+          <polygon points="185,294 203,294 194,312" fill="var(--ink)" opacity=".85"/>
+        </svg>
+        <div class="head"><p class="eyebrow">INTRODUCTION</p><h3 class="title">How CCF works over time</h3>
+          <p class="body wide">CCF is a cycle of decisions, observation and adaptation. Retain continuous forest cover as you create space for new generations and review how the stand develops.</p></div>
+        <ol class="soil steps">
+          <li><span class="n">1</span><strong>Observe the stand</strong><span class="d">Read its structure, regeneration and growing conditions.</span></li>
+          <li><span class="n">2</span><strong>Retain and select</strong><span class="d">Keep productive trees and select competing trees for removal.</span></li>
+          <li><span class="n">3</span><strong>Create space and light</strong><span class="d">Remove selected competitors to make suitable conditions for young trees.</span></li>
+          <li><span class="n">4</span><strong>Regenerate and establish</strong><span class="d">Encourage natural regeneration and establish other species for a diverse forest.</span></li>
+          <li><span class="n">5</span><strong>Review and repeat</strong><span class="d">Observe the response, adapt decisions and repeat management over many years.</span></li>
+        </ol>
+        <div class="foot">
+          <p>Retained trees, regeneration and varied ages and sizes build a continuously covered forest over time.</p>
+          <span class="pips" aria-hidden="true"><i></i><i class="on"></i><i></i></span>
+          <button class="btn ghost" type="button" data-intro-back>Back</button>
+          <button class="btn" type="button" data-intro-next>Next</button>
+        </div>
+      </div>
+      <div class="scr" data-intro-page="3" hidden>
+        <img class="art" data-intro-art="3" alt="" width="2560" height="1440" decoding="async">
+        <div class="head"><p class="eyebrow">SCENARIO ONE</p><h3 class="title sm">Scenario One — Transforming a Sitka Plantation</h3>
+          <p class="body wide">You begin with an even-aged Sitka plantation. Your task is to retain the best Sitka, create the conditions for change, and work out how to establish both Oak and Beech so that the future forest contains all three.</p></div>
+        <div class="mid3"><b>REPEATED SELECTIVE MANAGEMENT</b><div class="ln"></div><i>Over many years</i></div>
+        <div class="soil plan3"><div><b>INITIAL STATE</b><span class="sub">Even-aged Sitka plantation</span></div><div></div><div><b>LONG-TERM GOAL</b><span class="sub">Sitka, Oak and Beech under continuous cover</span></div>
+          <div><h4>Initial state</h4><ul><li>Largely one species</li><li>Similar ages and sizes</li><li>Regular plantation spacing</li></ul></div>
+          <div class="idea"><h4>Key idea</h4><p>Transformation is gradual. Repeat management cycles, observe the forest's response and adapt your next decisions.</p></div>
+          <div><h4>Target state</h4><ul><li>Productive Sitka retained</li><li>Both Oak and Beech established</li><li>Varied ages and sizes</li><li>Regeneration beneath and between trees</li><li>Continuous cover and varied structure</li></ul></div></div>
+        <div class="foot">
+          <p>Establish and retain all three species while maintaining a productive, continuously covered forest.</p>
+          <span class="pips" aria-hidden="true"><i></i><i></i><i class="on"></i></span>
+          <button class="btn ghost" type="button" data-intro-back>Back</button>
+          <button class="btn" type="button" data-intro-begin>Begin</button>
+        </div>
+      </div>
+    </div>
+  </div>
 </dialog>
 
 <noscript><p class="noscript">This page needs JavaScript to talk to the local session process.</p></noscript>
