@@ -39,24 +39,132 @@ function broadleafPlantQueued(snapshot) {
   return orders.some((order) => order && order.kind === 'Plant' && BROADLEAF_SPECIES.includes(order.speciesId));
 }
 
-function isNewLivingBroadleaf(juvenile, knownIds) {
+function isLivingBroadleaf(juvenile) {
   return Boolean(juvenile) && juvenile.isActive === true && BROADLEAF_SPECIES.includes(juvenile.speciesId) &&
-    typeof juvenile.juvenileId === 'string' && !knownIds.has(juvenile.juvenileId);
+    typeof juvenile.juvenileId === 'string' && juvenile.juvenileId.length > 0;
+}
+
+// ---- whole-woodland planting evidence ------------------------------------------------------------------------------------
+// On a stand of three or more racks the page only ever holds the focused rack and its neighbours (or one rack), and the
+// server filters ecology.planted to those racks. What the player is looking at must never decide whether planting happened,
+// so Chapter 2 does not read the saplings from the displayed frame. The runner reads EVERY rack through the existing fenced
+// lane read (GET api/multi/stand?lanes=…, one rack per request, all under one fence) and hands the decoded replies to
+// buildWholeWoodlandEvidence. That function returns null unless the evidence is complete and internally consistent, and a
+// null (or an evidence record whose identity differs from the frame being judged) is never treated as "no saplings".
+
+function isCount(value) {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+// The engine's full rack list for the stand. view.source.areaIds is part of the source token, which the server does not filter
+// by lane, so it is whole-stand even when view.areas holds one or two racks. Anything unusable returns null.
+export function rackIdsOf(view) {
+  const raw = view && view.source ? view.source.areaIds : null;
+  const list = Array.isArray(raw) ? raw : typeof raw === 'string' && raw.length > 0 ? raw.split(',') : null;
+  if (!list || list.length === 0) return null;
+  if (!list.every((id) => typeof id === 'string' && id.length > 0)) return null;
+  return new Set(list).size === list.length ? list.slice() : null;
+}
+
+function sameList(a, b) {
+  return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+// The identity a planted list is valid for: it changes only when work is executed or a year is advanced.
+function identityOf(sessionId, source) {
+  if (typeof sessionId !== 'string' || !source) return null;
+  if (!isCount(source.ecologicalYear) || !isCount(source.annualRevision) || !isCount(source.workRevision)) return null;
+  return { sessionId, ecologicalYear: source.ecologicalYear, annualRevision: source.annualRevision, workRevision: source.workRevision };
+}
+
+// Combines one decoded lane read per rack into the evidence record, or returns null when anything is missing or disagrees:
+// a rack not read, a rack read twice, a reply whose fence differs from the others, no ecology block (species model off), a
+// planted list that is not a list, or a juvenile that does not belong to the rack it was read from.
+export function buildWholeWoodlandEvidence(rackIds, reads) {
+  if (!Array.isArray(rackIds) || rackIds.length === 0 || !Array.isArray(reads) || reads.length !== rackIds.length) return null;
+  let identity = null;
+  let planStateRevision = null;
+  const planted = [];
+  const seen = new Set();
+  for (const read of reads) {
+    const payload = read && read.payload;
+    const laneId = read && read.laneId;
+    if (typeof laneId !== 'string' || !rackIds.includes(laneId) || seen.has(laneId) || !payload) return null;
+    seen.add(laneId);
+    const fence = payload.fence;
+    if (!fence || !fence.source) return null;
+    const own = identityOf(fence.sessionId, fence.source);
+    if (!own || !isCount(fence.planStateRevision)) return null;
+    // The reply's own source token must describe the same rack list the frame names.
+    if (!sameList(rackIdsOf({ source: fence.source }), rackIds)) return null;
+    if (identity === null) { identity = own; planStateRevision = fence.planStateRevision; }
+    else if (JSON.stringify(identity) !== JSON.stringify(own) || planStateRevision !== fence.planStateRevision) return null;
+    const ecology = payload.ecology;
+    if (!ecology || !Array.isArray(ecology.planted)) return null;
+    for (const row of ecology.planted) {
+      if (!row || typeof row.juvenileId !== 'string' || row.areaId !== laneId || typeof row.speciesId !== 'string' ||
+          typeof row.isActive !== 'boolean') return null;
+      planted.push({ areaId: row.areaId, juvenileId: row.juvenileId, speciesId: row.speciesId, isActive: row.isActive });
+    }
+  }
+  return Object.freeze({ ...identity, rackIds: rackIds.slice(), planted });
+}
+
+// True when an evidence record was read for exactly the woodland state and rack list this frame shows.
+export function evidenceMatchesView(evidence, view) {
+  if (!evidence || !view || !Array.isArray(evidence.rackIds) || !Array.isArray(evidence.planted)) return false;
+  const own = identityOf(view.sessionId, view.source);
+  const racks = rackIdsOf(view);
+  return Boolean(own) && Boolean(racks) && sameList(evidence.rackIds, racks) && evidence.sessionId === own.sessionId &&
+    evidence.ecologicalYear === own.ecologicalYear && evidence.annualRevision === own.annualRevision &&
+    evidence.workRevision === own.workRevision;
+}
+
+// Living planted Sessile oak / European beech IDs across ALL racks, or null when the evidence is missing or is not for this
+// frame. Never reads snapshot.ecology.planted, which is only the racks on display.
+function wholeLivingBroadleafIds(snapshot) {
+  const evidence = snapshot ? snapshot.wholeWoodland : null;
+  if (!evidenceMatchesView(evidence, snapshot && snapshot.view)) return null;
+  return evidence.planted.filter(isLivingBroadleaf).map((juvenile) => juvenile.juvenileId);
 }
 
 // Planting work is carried out: the work revision moved past the one this chapter's planting step captured, no planting
-// order is still pending or approved, and a living broadleaf sapling exists that was not there when the step began. The
-// Phase 2 work log is not part of the UI view, so the new sapling identity is the engine's evidence of execution (IDs only,
-// no counting or forestry arithmetic). A removed order leaves no new sapling and does not pass.
+// order is still pending or approved, and a living broadleaf sapling exists ANYWHERE in the woodland whose ID was not there
+// when the step began. The Phase 2 work log is not part of the UI view, so the new sapling identity is the engine's evidence
+// of execution (IDs only, no counting or forestry arithmetic). A removed order, or work that plants nothing (Spot Clear
+// alone), leaves no new sapling and does not pass. Both the baseline IDs and the IDs now come from whole-woodland evidence;
+// if either is missing or incomplete the answer is false, never "nothing was there".
 function plantingCompletedSinceBaseline(snapshot, params, baseline) {
   const ecology = ecologyOf(snapshot);
   const source = sourceOf(snapshot);
-  if (!ecology || !source || !baseline || !isNumber(baseline.workRevision)) return false;
+  if (!ecology || !source || !baseline || !isNumber(baseline.workRevision) || !isNumber(source.workRevision)) return false;
   if (!(source.workRevision > baseline.workRevision)) return false;
-  if (listOf(ecology, 'pendingPlanting').length > 0 || listOf(ecology, 'approvedPlanting').length > 0) return false;
-  const known = new Set(Array.isArray(baseline.plantedIds) ? baseline.plantedIds : []);
-  return listOf(ecology, 'planted').some((juvenile) => isNewLivingBroadleaf(juvenile, known));
+  if (baseline.sessionId !== snapshot.view.sessionId || !Array.isArray(baseline.plantedIds)) return false;
+  // The order lists are whole-stand (the server does not filter them by rack), but a missing list is not an empty one.
+  if (!Array.isArray(ecology.pendingPlanting) || !Array.isArray(ecology.approvedPlanting)) return false;
+  if (ecology.pendingPlanting.length > 0 || ecology.approvedPlanting.length > 0) return false;
+  const now = wholeLivingBroadleafIds(snapshot);
+  if (now === null) return false;
+  const known = new Set(baseline.plantedIds);
+  return now.some((id) => !known.has(id));
 }
+
+// A baseline captured before the whole-woodland read arrived holds plantedIds: null. It can be completed later only from
+// evidence read for the very same woodland state (session, year, both revisions), i.e. before any work was executed after the
+// baseline was taken. Returns the IDs to store, or null when nothing can be completed (already complete, no evidence yet, or
+// the woodland has moved on, in which case the baseline stays incomplete and the check keeps failing closed).
+export function completedPlantedBaseline(baseline, snapshot) {
+  if (!baseline || typeof baseline !== 'object' || Array.isArray(baseline.plantedIds)) return null;
+  const ids = wholeLivingBroadleafIds(snapshot);
+  if (ids === null) return null;
+  const evidence = snapshot.wholeWoodland;
+  if (evidence.sessionId !== baseline.sessionId || evidence.workRevision !== baseline.workRevision ||
+      evidence.annualRevision !== baseline.annualRevision || evidence.ecologicalYear !== baseline.year) return null;
+  return ids;
+}
+
+// Check ids that read whole-woodland evidence, so the runner knows when to fetch it (like LATCHED_CHECK_IDS below).
+export const WHOLE_WOODLAND_CHECK_IDS = Object.freeze(['plantingCompletedSinceBaseline']);
 
 // The starter woodland: the server's recipe echo equals the lesson's starter constants, and Money matches.
 function woodlandIsStarter(snapshot, params) {
@@ -204,8 +312,8 @@ export function progressFigures(kind, snapshot, baseline, params) {
     }
     if (kind === 'plantExecution') {
       const ecology = ecologyOf(snapshot);
-      if (!ecology) return null;
-      const waiting = listOf(ecology, 'pendingPlanting').length + listOf(ecology, 'approvedPlanting').length;
+      if (!ecology || !Array.isArray(ecology.pendingPlanting) || !Array.isArray(ecology.approvedPlanting)) return null;
+      const waiting = ecology.pendingPlanting.length + ecology.approvedPlanting.length;
       return { waiting, executed: plantingCompletedSinceBaseline(snapshot, null, baseline) };
     }
     return null;
@@ -251,16 +359,19 @@ export function captureBaseline(snapshot) {
   const view = snapshot && snapshot.view;
   const summary = summaryOf(snapshot);
   const preview = snapshot && snapshot.reviewPreview;
-  const ecology = ecologyOf(snapshot);
   const year = view && view.source ? view.source.ecologicalYear : null;
+  // Planting evidence for Chapter 2: the living planted oak/beech IDs across the WHOLE woodland when the step began, from the
+  // whole-woodland read (never the displayed racks). null means "not read yet": the runner completes it from evidence for this
+  // same woodland state (completedPlantedBaseline) and the check fails closed until then. Engine IDs only.
+  const plantedIds = wholeLivingBroadleafIds(snapshot);
   return {
     sessionId: view ? view.sessionId : null,
     workRevision: view && view.source ? view.source.workRevision : null,
+    annualRevision: view && view.source ? view.source.annualRevision : null,
     year,
     cropTreeCount: summary ? summary.cropTreeCount : null,
     cropTreeIds: view && Array.isArray(view.areas) ? view.areas.map((a) => ({ areaId: a.areaId, ids: a.cropTreeIds.slice() })) : [],
-    // Planting evidence for Chapter 2: the sapling IDs already present when the step began. Engine IDs only.
-    plantedIds: listOf(ecology, 'planted').map((juvenile) => juvenile && juvenile.juvenileId).filter((id) => typeof id === 'string'),
+    plantedIds,
     reviewTargetYear: reviewTargetOf(preview, year),
     seen: {},
   };
