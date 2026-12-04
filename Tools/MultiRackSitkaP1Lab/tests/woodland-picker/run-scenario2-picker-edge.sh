@@ -113,9 +113,14 @@ sys.exit(0 if ok else 1)
 PY
 
 # Z: clean shutdown, nothing left behind.
-kill -INT "$server_pid"
+kill -INT "$server_pid" 2> /dev/null || true
 for _ in $(seq 1 150); do kill -0 "$server_pid" 2> /dev/null || break; sleep 0.1; done
-if kill -0 "$server_pid" 2> /dev/null; then bad "Z01 still running 15 s after SIGINT"; else pass "Z01 the process ended after SIGINT"; fi
+if kill -0 "$server_pid" 2> /dev/null; then
+  bad "Z01 still running 15 s after SIGINT (sending SIGKILL so the checks below can finish)"
+  kill -KILL "$server_pid" 2> /dev/null || true
+else
+  pass "Z01 the process ended after SIGINT"
+fi
 rc=0; wait "$server_pid" 2> /dev/null || rc=$?
 server_pid=""
 check "Z02 exit status 0 (got $rc)" test "$rc" = 0

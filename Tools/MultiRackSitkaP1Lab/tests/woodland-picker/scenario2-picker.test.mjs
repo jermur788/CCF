@@ -39,7 +39,19 @@ function descendants(node, out = []) {
 globalThis.Node = FakeNode;
 const handles = new Map();
 const handle = (id) => { if (!handles.has(id)) handles.set(id, new FakeNode('div')); return handles.get(id); };
-globalThis.window = { innerWidth: 1920, innerHeight: 1080, setTimeout: (fn) => { fn(); return 0; }, clearTimeout() {} };
+// The debounce timer runs immediately unless a test switches to manual mode, where callbacks queue until flushTimers().
+const timers = { manual: false, queue: new Map(), next: 1 };
+globalThis.window = {
+  innerWidth: 1920, innerHeight: 1080,
+  setTimeout: (fn) => {
+    if (!timers.manual) { fn(); return 0; }
+    const id = timers.next++;
+    timers.queue.set(id, fn);
+    return id;
+  },
+  clearTimeout: (id) => { timers.queue.delete(id); },
+};
+const flushTimers = () => { const pending = [...timers.queue.values()]; timers.queue.clear(); for (const fn of pending) fn(); };
 globalThis.document = {
   getElementById: (id) => (id === 'alert' ? null : handle(id)),
   createElement: (tag) => new FakeNode(tag),
@@ -89,12 +101,17 @@ const newFence = { sessionId: 's-2', source: { ecologicalYear: 0, annualRevision
 
 const log = [];
 let createReply = null;
+// While active, preview POSTs wait until the test resolves them, so a reply can arrive after a later selection.
+const previewGate = { active: false, pending: [] };
 globalThis.fetch = async (url, init) => {
   const method = (init && init.method) || 'GET';
   log.push({ method, url, body: init && init.body ? JSON.parse(init.body) : null });
   const reply = (status, body) => ({ status, ok: status >= 200 && status < 300, json: async () => JSON.parse(JSON.stringify(body)) });
   if (url === 'api/multi/woodland/options') return reply(200, optionsReply);
   if (url === 'api/multi/woodland/new') return createReply();
+  if (url === 'api/multi/woodland/preview' && previewGate.active) {
+    return new Promise((resolve) => previewGate.pending.push((status, body) => resolve(reply(status, body))));
+  }
   if (url === 'api/multi/stand') return reply(200, { fence: newFence, areas: ['MA-A', 'MA-B', 'MA-C'].map((areaId) => ({ areaId, label: areaId })), labels: {} });
   if (url.startsWith('api/multi/stand?')) return reply(200, { fence: newFence, view: threeAreaView(), scenes: {
     'MA-A': [{ treeId: 'T1' }], 'MA-B': [{ treeId: 'T1' }], 'MA-C': [{ treeId: 'T1' }] } });
@@ -257,6 +274,100 @@ await check('A6 re-opening resets the defaults and leaves no Scenario 2 state be
   const body = postsTo('api/multi/woodland/new')[0].body;
   assert.equal(body.presetId, 'fm-064-sitka-edge-broadleaves-v1');
   assert.equal(body.jayAcornDispersal, false);
+});
+
+const refuseCreate = () => ({ status: 409, ok: false, json: async () => ({ refusal: { code: 'X', message: 'x' } }) });
+
+await check('F1 switching away from Scenario 2 restores the earlier switches and posts the other preset\'s own body', async () => {
+  await openDialog(); // economy, jay, standing deadwood and storm are all off after a fresh open
+  selectCard(VALUE);
+  await tick();
+  assert.equal(flag('woodland-economy'), true, 'Scenario 2 defaults applied');
+  selectCard('preset:fm-064-pure-sitka-v1'); // no switch is edited by hand
+  await tick();
+  assert.equal(flag('woodland-economy'), false, 'economy restored');
+  assert.equal(flag('woodland-jay'), false, 'jay restored');
+  assert.equal(flag('woodland-standing-deadwood'), false, 'standing deadwood restored');
+  assert.equal(flag('woodland-nearby-oak'), false, 'nearby oak restored');
+  assert.equal(flag('woodland-storm'), false, 'storm restored');
+  createReply = refuseCreate;
+  log.length = 0;
+  await woodland.onWoodlandCreate();
+  const posts = postsTo('api/multi/woodland/new');
+  assert.equal(posts.length, 1);
+  assert.deepEqual(posts[0].body, {
+    fence: { sessionId: 's-1', source: fence.source, planStateRevision: 1 },
+    choice: 'preset', presetId: 'fm-064-pure-sitka-v1', recipe: null, builder: null,
+    economyEnabled: false, confirmDiscardUnsaved: false, jayAcornDispersal: false, nearbyOakWoodland: false,
+    stormModel: 0, standingDeadwood: false, siteMoisture: 'Neutral',
+  });
+  console.log('  POST body: ' + JSON.stringify(posts[0].body));
+});
+
+await check('F1 re-entering Scenario 2 snapshots again and restores the values then in effect', async () => {
+  await openDialog();
+  handle('woodland-storm').checked = true;
+  selectCard(VALUE);
+  assert.equal(flag('woodland-storm'), false, 'defaults applied');
+  selectCard('custom');
+  assert.equal(flag('woodland-storm'), true, 'first snapshot restored');
+  handle('woodland-storm').checked = false;
+  handle('woodland-economy').checked = true;
+  selectCard(VALUE);
+  selectCard('preset:fm-064-pure-sitka-v1');
+  assert.equal(flag('woodland-storm'), false, 'second snapshot restored');
+  assert.equal(flag('woodland-economy'), true, 'second snapshot restored');
+});
+
+await check('F2 nearby oak is unchecked and disabled while Scenario 2 is selected, and follows the jay rule elsewhere', async () => {
+  await openDialog();
+  handle('woodland-jay').checked = true;
+  selectCard('preset:fm-064-pure-sitka-v1');
+  assert.equal(handle('woodland-nearby-oak').disabled, false, 'jay on: nearby oak usable for another preset');
+  handle('woodland-nearby-oak').checked = true;
+  selectCard(VALUE);
+  assert.equal(flag('woodland-jay'), true, 'jay is on in Scenario 2');
+  assert.equal(handle('woodland-nearby-oak').checked, false, 'unchecked');
+  assert.equal(handle('woodland-nearby-oak').disabled, true, 'disabled although jay is on');
+  woodland.onWoodlandFieldChanged();
+  assert.equal(handle('woodland-nearby-oak').disabled, true, 'still disabled after another field event');
+  selectCard('preset:fm-064-pure-sitka-v1');
+  assert.equal(flag('woodland-jay'), true, 'jay restored on');
+  assert.equal(handle('woodland-nearby-oak').disabled, false, 'disabled state back to the jay rule');
+  handle('woodland-jay').checked = false;
+  selectCard('custom');
+  assert.equal(handle('woodland-nearby-oak').disabled, true, 'jay off: disabled by the existing rule');
+});
+
+await check('F3 a stale preview refusal arriving after Scenario 2 is selected is ignored', async () => {
+  await openDialog(); // opening preview runs before the gate is closed
+  previewGate.active = true; previewGate.pending.length = 0; timers.manual = true;
+  try {
+    selectCard('preset:fm-064-pure-sitka-v1'); // queues the debounced preview
+    flushTimers(); // the preview request is now in flight, not answered
+    assert.equal(previewGate.pending.length, 1, 'one preview in flight');
+    selectCard(VALUE);
+    // No timer was flushed after selecting Scenario 2: the static box and Create must already be in place.
+    assert.ok(handle('woodland-preview').textContent.includes(TITLE), 'static preview shown synchronously');
+    assert.equal(handle('woodland-create').disabled, false, 'Create enabled synchronously');
+    previewGate.pending[0](409, { refusal: { code: 'StaleRefusal', message: 'stale refusal text' } });
+    await tick(); await tick();
+    const box = handle('woodland-preview');
+    assert.ok(box.textContent.includes(TITLE) && box.textContent.includes(DESCRIPTION), 'static preview still shown');
+    assert.ok(!box.textContent.includes('Refused by Core') && !box.textContent.includes('stale refusal text'), 'no refusal text');
+    assert.ok(!/bad/.test(box.className), 'box not styled as refusal');
+    assert.equal(handle('woodland-create').disabled, false, 'Create stays enabled');
+    assert.equal(timers.queue.size, 0, 'no debounce pending for this card');
+    createReply = refuseCreate;
+    log.length = 0;
+    await woodland.onWoodlandCreate();
+    const posts = postsTo('api/multi/woodland/new');
+    assert.equal(posts.length, 1);
+    assert.deepEqual(posts[0].body, expectedBody());
+    assert.ok(!('siteMoisture' in posts[0].body), 'create body still omits siteMoisture');
+  } finally {
+    previewGate.active = false; timers.manual = false; timers.queue.clear();
+  }
 });
 
 console.log('SCENARIO2-PICKER-SUMMARY checks=' + checks + ' failed=' + failed);

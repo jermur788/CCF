@@ -88,3 +88,20 @@ Real server (Release DLL, loopback ephemeral port, `--multi-experiment=ma-1`):
 
 Rendered-browser look of the card and preview box; the excluded suites above; confirmation of `git diff --name-status
 610d9296...HEAD` fence; reviewer's own run of commands 1–4.
+
+## Repair round 2
+
+Files: `src/Ui/multi/dialogs/woodland.js`, `tests/woodland-picker/scenario2-picker.test.mjs`, `tests/woodland-picker/run-scenario2-picker-edge.sh` (all under `Tools/MultiRackSitkaP1Lab`). Fence unchanged.
+
+- **F1** Cause: entering Scenario 2 overwrote the shared switches and leaving only cleared `scenario2Applied`. Fix: snapshot the five switches on entry, restore them on leaving (re-entry snapshots again; a fresh open still resets via `populateOptionsUi`). Tests: `F1 switching away…` (Scenario 2 then Pure Sitka, no edits, create body) and `F1 re-entering…`.
+- **F2** Cause: nearby oak followed only the jay rule. Fix: `renderCustomVisibility` locks it (checked=false, disabled=true) while Scenario 2 is selected; other choices keep the jay rule. Test: `F2 nearby oak…` (locked with jay on, unlocked after switching away with jay restored on, jay-off rule still applies).
+- **F3** Cause: Scenario 2 static preview ran only after the 150 ms debounce, so an earlier refusal could disable Create. Fix: `onWoodlandFieldChanged` clears the timer and, for Scenario 2, calls `showScenario2Preview()` synchronously (bumps `previewSeq`, renders the static box, enables Create) with no debounce; older replies are dropped by the existing `seq` check. Test: `F3 a stale preview refusal…` (deferred preview fetch, manual timers, refusal resolved after selecting Scenario 2; box, Create state, no refusal text, create body omits `siteMoisture`).
+- **F4** Cause: after Z01 timed out the script called an unbounded `wait`. Fix: initial SIGINT guarded with `|| true`; if still alive after the loop, record Z01 FAIL and SIGKILL, so Z02–Z05 and scratch removal always run and the script exits nonzero. Not exercised against a hung server (no safe way to force one); verified by reading and by the passing normal path.
+
+Create bodies asserted:
+- Scenario 2: `{fence, choice:"preset", presetId:"working-mixed-forest-v1", recipe:null, builder:null, economyEnabled:true, confirmDiscardUnsaved:false, jayAcornDispersal:true, nearbyOakWoodland:false, stormModel:0, standingDeadwood:true}` (no `siteMoisture`).
+- Switched-away Pure Sitka: `{fence, choice:"preset", presetId:"fm-064-pure-sitka-v1", recipe:null, builder:null, economyEnabled:false, confirmDiscardUnsaved:false, jayAcornDispersal:false, nearbyOakWoodland:false, stormModel:0, standingDeadwood:false, siteMoisture:"Neutral"}`.
+
+Gates (re-run): build 0 warnings / 0 errors; `MODULE-GRAPH PASS: 31 modules, acyclic`; picker test `SCENARIO2-PICKER-SUMMARY checks=13 failed=0`; edge script `SCENARIO2-PICKER-EDGE PASS` (Z01–Z05 PASS). Against the previous woodland.js the new F1/F1/F2/F3 checks fail (`failed=4`).
+
+Remaining limitation: still no rendered-browser check; the F4 kill path was not run against a genuinely hung server.

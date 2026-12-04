@@ -60,9 +60,33 @@ const SCENARIO2 = Object.freeze({
 // True while the Scenario 2 card is the selected choice, so its switch defaults are applied once per selection change
 // and the player can still turn a switch off afterwards.
 let scenario2Applied = false;
+// The switch values in effect just before Scenario 2 was entered, put back when the selection leaves Scenario 2 so its
+// defaults never leak into another preset's create body.
+let scenario2Saved = null;
 
 function isScenario2Selected() {
   return selectedChoice() === SCENARIO2.choiceValue;
+}
+
+const SCENARIO2_SWITCH_IDS = ['woodland-economy', 'woodland-standing-deadwood', 'woodland-jay', 'woodland-nearby-oak', 'woodland-storm'];
+
+function saveSwitchesBeforeScenario2() {
+  scenario2Saved = {};
+  for (const id of SCENARIO2_SWITCH_IDS) scenario2Saved[id] = byId(id).checked;
+}
+
+function restoreSwitchesAfterScenario2() {
+  if (!scenario2Saved) return;
+  for (const id of SCENARIO2_SWITCH_IDS) byId(id).checked = scenario2Saved[id];
+  scenario2Saved = null;
+}
+
+// Static card: no server preview exists for it. Bumping previewSeq first makes any server reply still in flight for an
+// earlier choice stale, so it can neither replace this box nor disable Create.
+function showScenario2Preview() {
+  previewSeq++;
+  renderPreviewBox(null, null, null, SCENARIO2);
+  byId('woodland-create').disabled = false;
 }
 
 function applyScenario2Defaults() {
@@ -206,8 +230,10 @@ function renderCustomVisibility() {
   byId('woodland-natural').hidden = choice !== 'preset' && choice !== 'custom';
   const jay = byId('woodland-jay').checked;
   const nearby = byId('woodland-nearby-oak');
-  nearby.disabled = !jay;
-  if (!jay) nearby.checked = false;
+  // Scenario 2 keeps nearby oak off and locked; every other choice follows the jay rule.
+  const lockNearby = isScenario2Selected() || !jay;
+  nearby.disabled = lockNearby;
+  if (lockNearby) nearby.checked = false;
   byId('woodland-nearby-choice').hidden = !nearby.checked;
   renderPatternVisibility();
 }
@@ -397,9 +423,7 @@ export async function requestWoodlandPreview() {
     return;
   }
   if (choice === 'preset' && presetId === SCENARIO2.presetId) {
-    previewSeq++; // drop any server preview still in flight for the previous choice
-    renderPreviewBox(null, null, null, SCENARIO2);
-    byId('woodland-create').disabled = false;
+    showScenario2Preview();
     return;
   }
 
@@ -430,10 +454,20 @@ export function onWoodlandFieldChanged() {
   starterRecipe = null;
   builderState.shapeValues = Object.assign({}, builderState.shapeValues, readShapeValues());
   const scenario2 = isScenario2Selected();
-  if (scenario2 && !scenario2Applied) applyScenario2Defaults();
+  if (scenario2 && !scenario2Applied) {
+    saveSwitchesBeforeScenario2();
+    applyScenario2Defaults();
+  } else if (!scenario2 && scenario2Applied) {
+    restoreSwitchesAfterScenario2();
+  }
   scenario2Applied = scenario2;
   renderCustomVisibility();
   if (previewTimer) window.clearTimeout(previewTimer);
+  previewTimer = 0;
+  if (scenario2) {
+    showScenario2Preview(); // no debounce: nothing to request, and it must beat any earlier reply
+    return;
+  }
   previewTimer = window.setTimeout(() => {
     previewTimer = 0;
     requestWoodlandPreview();
@@ -572,6 +606,7 @@ function populateOptionsUi(opts) {
   byId('woodland-standing-deadwood').checked = false;
   byId('woodland-economy').checked = Boolean(opts.current && opts.current.economyEnabled);
   state.hasUnsavedProgress = Boolean(opts.current && opts.current.hasUnsavedProgress);
+  scenario2Saved = null;
   scenario2Applied = false; // the default radio is not Scenario 2, so no Scenario 2 state carries over a re-open
   renderCustomVisibility();
 }
