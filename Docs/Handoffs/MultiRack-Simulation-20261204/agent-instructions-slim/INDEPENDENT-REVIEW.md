@@ -217,3 +217,63 @@ Make the remaining shared F3 duties discoverable outside the Unity-only route: p
 G4 remains NEEDS CHANGES solely for the remaining F3 applicability gap. No merge, PR, Unity/build/runtime verification, dashboard ingestion/publication or Drive mirror refresh was performed. Dashboard and mirror synchronization remain an operational follow-up for the manager; no integrated or verified project state is claimed.
 
 INTEGRATION DECISION: NEEDS CHANGES
+
+
+## Final re-review of 9d69b0ea
+
+Independent focused review on 2026-12-04 of repair `9d69b0eaee81f1d222ff6c139ecb2ab885afde1d`, present at review merge HEAD `92f3cc363cef7c628e8997da329a76efc0b0e316`. Worktree: `/home/jer/Development/CCF-HP-Worktrees/CCF-Multi-2D-AgentInstructionsSlim-Review-20261204`; branch: `review/multi-2d-agent-instructions-slim-20261204-v1`; comparison base: `d3e8ec8602fc0428ffbe481739a09cec23a20377`. Initial status was clean, with no unrelated local changes. This review changes only this report. Earlier findings remain historical; F1/F2/F4 are not reopened.
+
+### Remaining F3 dispositions
+
+| Remaining duty | Verdict | Independently inspected evidence |
+|---|---|---|
+| Shared VS Code settings protection | RESOLVED | A universal root fence now forbids routine edits to tracked `.vscode/settings.json` and directs local differences to user settings or an external `.code-workspace`. A 2D session encounters this without opening Unity guidance. |
+| Full material trade-off explanation | RESOLVED | Universal Working rules explicitly require explaining material architecture, gameplay, rendering, save-data, package or project-structure trade-offs before changing. All previously missing categories are named. |
+| General owner-explanation / learner guidance routing | RESOLVED | The table now routes `Ecology / teaching / explaining work to the owner` to `Docs/Project/instructions/ecology-teaching.md`. That file explicitly covers explanations for the user and retains brief unfamiliar-concept explanations, one clear recommendation, inspection before asking, and distinctions between facts, assumptions, proposals, changes and unresolved questions. The 2D exemption skips only the two Unity rows. |
+
+F3 overall: **RESOLVED**. No new documentation defect found. These duties are discoverable by a 2D session.
+
+### Re-run gates and evidence
+
+All commands ran in the worktree above using WSL Bash or Python on stdin. The repair diff and the resulting root were inspected directly, rather than relying on the author's summary.
+
+| Requested gate | Result |
+|---|---|
+| `wc -c AGENTS.md` | PASS: **2499 bytes**, within 2500. |
+| Original fences, Working rules and authority rows | PASS: **12 fence bullets** (the original eleven plus VS Code), **6 Working rules**; both `Every task start` and `When relevant` authority/context rows remain. Direct semantic comparison of the compression found no removed fence. |
+| `git diff --name-only d3e8ec86...HEAD` | PASS: exactly the eight authorized paths plus this report; full list below. Python exact-set assertion passed. |
+| Archive SHA-256 versus base coordination | PASS: `sha256sum Docs/Project/coordination/archive/active-tasks-2026-11.md` and `git show d3e8ec86:Docs/Project/coordination/active-tasks.md \| sha256sum` both returned `a45b722413c2d27c2bf99c021cafcadc5d7ad80dc7e18ebda6c1e1fb2627b987`. |
+| Live coordination file size | PASS: working-tree `Docs/Project/coordination/active-tasks.md` is **791 bytes**, within 4096. |
+| Table references | PASS: extracted all **11** backtick-enclosed Markdown references and asserted each is a file. Bare `game-brief.md` and `research-index.md` inherit `Docs/Project/` from the immediately preceding full `Docs/Project/decision-log.md` reference; `(same folder)` is unambiguous. |
+| Protected paths | PASS: `git diff --name-only d3e8ec86...HEAD -- Tools/ Assets/ Packages/ ProjectSettings/ CLAUDE.md Docs/Project/instructions/shared-project-instructions.md Docs/Project/instructions/chatgpt-role.md Docs/Project/instructions/claude-role.md` returned no output. |
+| Remote main unchanged | PASS: `git ls-remote --heads origin main integration/2d-sim` returned `bdeb6a324acaf4129c10fb0846faac8b64974360` for main. |
+| Remote integration unchanged at d3e8ec86 | **NOT SATISFIED: external branch movement.** The same command returned `db2e267db3e0a231c320832eeaddee308b912eee` for integration/2d-sim. `git show --no-patch --format=fuller` identifies a separate 2026-12-04 10:35:24 +0000 merge, "Combine Scenario 2 Working Mixed Forest Part 1 engine preset and pocket generator", with parents `d3e8ec86` and `fa495493`. `git log d3e8ec86..db2e267d` shows that Scenario 2 history, not this instruction repair. This reviewer did not move either branch. The packet's unchanged-integration assertion cannot be reported as passing; the integrator must use the actual current target. |
+| Compression preservation | PASS: `Report unrelated changes; preserve user work` remains a root fence, alongside the pre-substantial-work Git-status rule. `make the smallest reasonable change` remains in the inspection fence, and `State intended files first` remains a Working rule. Handoffs remain an explicit table trigger and are covered by the mandatory task-start AgentWorkflow. Removing those words from sibling summaries did not remove the duties. All other fence categories remain explicit. |
+
+Exact changed-path output:
+
+```text
+AGENTS.md
+Docs/Handoffs/MultiRack-Simulation-20261204/agent-instructions-slim/HANDOFF.md
+Docs/Handoffs/MultiRack-Simulation-20261204/agent-instructions-slim/INDEPENDENT-REVIEW.md
+Docs/Project/coordination/active-tasks.md
+Docs/Project/coordination/archive/active-tasks-2026-11.md
+Docs/Project/instructions/assets-blender.md
+Docs/Project/instructions/ecology-teaching.md
+Docs/Project/instructions/multi-agent.md
+Docs/Project/instructions/unity-3d.md
+```
+
+The original pre-audit substantive-line preservation check was rerun across AGENTS.md and the four extracted instruction files: `Missing substantive pre-audit lines: []`. This confirms preserved detailed text in addition to the root applicability inspection; text existence alone was not used to close F3.
+
+Authoritative main coordination was fetched read-only from `https://raw.githubusercontent.com/jermur788/CCF/main/Docs/Project/coordination/active-tasks.md`: **903010 bytes**, SHA-256 `ac9f0a228c7ba35bfb39a0c37102fce63187acc09a99860662af33e16cc2132d`. Targeted case-insensitive lookup for `agent-instructions-slim` and `agentinstructionsslim` returned no matches. This does not declare all locks absent; this report-only lane is authorized by the packet. No coordination file was edited.
+
+An initial combined assertion run stopped on the changed remote integration SHA after the preceding local checks passed. Follow-up inspection established the separate Scenario 2 merge and fetched live coordination successfully. The remote discrepancy is reported, not suppressed or treated as a documentation defect.
+
+### Final verdict
+
+G4 focused documentation review: **APPROVE**. All three residual F3 duties are now discoverable outside Unity-only routes, the byte cap holds, and no new defect was found. This approves the reviewed instruction candidate; it does not claim integration into the now-advanced target or post-integration verification.
+
+No merge, PR, Unity/build/runtime test, dashboard publication or Drive mirror refresh was performed. Runtime tests are unnecessary for this docs-only repair. Dashboard and mirror synchronization remain the manager's outstanding operational follow-up, as recorded previously.
+
+INTEGRATION DECISION: APPROVE
