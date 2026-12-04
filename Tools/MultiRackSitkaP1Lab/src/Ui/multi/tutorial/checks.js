@@ -20,6 +20,44 @@ function sourceOf(snapshot) {
   return view && view.source ? view.source : null;
 }
 
+// Phase 2 planting readouts (species, orders, planted saplings, shelters, spot patches). Missing data fails closed.
+function ecologyOf(snapshot) {
+  return snapshot && snapshot.ecology ? snapshot.ecology : null;
+}
+
+function listOf(ecology, key) {
+  return ecology && Array.isArray(ecology[key]) ? ecology[key] : [];
+}
+
+// The two broadleaves the Phase 2 nursery offers at this base (3-year-old, 0.6 m saplings).
+const BROADLEAF_SPECIES = Object.freeze(['sessile-oak', 'beech']);
+
+function broadleafPlantQueued(snapshot) {
+  const ecology = ecologyOf(snapshot);
+  if (!ecology) return false;
+  const orders = listOf(ecology, 'pendingPlanting').concat(listOf(ecology, 'approvedPlanting'));
+  return orders.some((order) => order && order.kind === 'Plant' && BROADLEAF_SPECIES.includes(order.speciesId));
+}
+
+function isNewLivingBroadleaf(juvenile, knownIds) {
+  return Boolean(juvenile) && juvenile.isActive === true && BROADLEAF_SPECIES.includes(juvenile.speciesId) &&
+    typeof juvenile.juvenileId === 'string' && !knownIds.has(juvenile.juvenileId);
+}
+
+// Planting work is carried out: the work revision moved past the one this chapter's planting step captured, no planting
+// order is still pending or approved, and a living broadleaf sapling exists that was not there when the step began. The
+// Phase 2 work log is not part of the UI view, so the new sapling identity is the engine's evidence of execution (IDs only,
+// no counting or forestry arithmetic). A removed order leaves no new sapling and does not pass.
+function plantingCompletedSinceBaseline(snapshot, params, baseline) {
+  const ecology = ecologyOf(snapshot);
+  const source = sourceOf(snapshot);
+  if (!ecology || !source || !baseline || !isNumber(baseline.workRevision)) return false;
+  if (!(source.workRevision > baseline.workRevision)) return false;
+  if (listOf(ecology, 'pendingPlanting').length > 0 || listOf(ecology, 'approvedPlanting').length > 0) return false;
+  const known = new Set(Array.isArray(baseline.plantedIds) ? baseline.plantedIds : []);
+  return listOf(ecology, 'planted').some((juvenile) => isNewLivingBroadleaf(juvenile, known));
+}
+
 // The starter woodland: the server's recipe echo equals the lesson's starter constants, and Money matches.
 function woodlandIsStarter(snapshot, params) {
   const starter = params && params.starter;
@@ -143,6 +181,8 @@ export const CHECKS = Object.freeze({
   workPlanEmpty,
   yearReachedReviewTarget,
   yearAdvancedSinceBaseline,
+  broadleafPlantQueued,
+  plantingCompletedSinceBaseline,
 });
 
 // Live progress figures for the step card, read from the same engine data as the checks (counts of engine IDs only; the
@@ -161,6 +201,12 @@ export function progressFigures(kind, snapshot, baseline, params) {
       if (!Array.isArray(view.pending)) return null;
       const approved = view.approved && Array.isArray(view.approved.orders) ? view.approved.orders.length : 0;
       return { waiting: view.pending.length + approved, executed: fellExecutedSinceBaseline(snapshot, null, baseline) };
+    }
+    if (kind === 'plantExecution') {
+      const ecology = ecologyOf(snapshot);
+      if (!ecology) return null;
+      const waiting = listOf(ecology, 'pendingPlanting').length + listOf(ecology, 'approvedPlanting').length;
+      return { waiting, executed: plantingCompletedSinceBaseline(snapshot, null, baseline) };
     }
     return null;
   } catch {
@@ -205,6 +251,7 @@ export function captureBaseline(snapshot) {
   const view = snapshot && snapshot.view;
   const summary = summaryOf(snapshot);
   const preview = snapshot && snapshot.reviewPreview;
+  const ecology = ecologyOf(snapshot);
   const year = view && view.source ? view.source.ecologicalYear : null;
   return {
     sessionId: view ? view.sessionId : null,
@@ -212,6 +259,8 @@ export function captureBaseline(snapshot) {
     year,
     cropTreeCount: summary ? summary.cropTreeCount : null,
     cropTreeIds: view && Array.isArray(view.areas) ? view.areas.map((a) => ({ areaId: a.areaId, ids: a.cropTreeIds.slice() })) : [],
+    // Planting evidence for Chapter 2: the sapling IDs already present when the step began. Engine IDs only.
+    plantedIds: listOf(ecology, 'planted').map((juvenile) => juvenile && juvenile.juvenileId).filter((id) => typeof id === 'string'),
     reviewTargetYear: reviewTargetOf(preview, year),
     seen: {},
   };

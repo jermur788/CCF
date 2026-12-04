@@ -57,6 +57,8 @@ function snapshotOf(st) {
     economyEnabled: st.economyEnabled,
     economy: st.economy,
     recipe: st.recipe,
+    // Phase 2 planting readouts (Chapter 2): orders, planted saplings, shelters and spot patches. Read-only engine data.
+    ecology: st.ecology,
   };
 }
 
@@ -385,6 +387,9 @@ function renderProgress(step, snapshot, baseline) {
     items = [line('crops', CHROME.progressCrops(figures.crops, figures.cropTarget), figures.crops, figures.cropTarget),
       line('fells', CHROME.progressFells(figures.fells, figures.fellTarget), figures.fells, figures.fellTarget)];
     note = CHROME.progressReleaseNote;
+  } else if (step.progress.kind === 'plantExecution') {
+    items = [line('waiting', CHROME.progressPlantWaiting(figures.waiting), figures.waiting),
+      line('executed', CHROME.progressExecuted(figures.executed), figures.executed ? 1 : 0)];
   } else {
     items = [line('waiting', CHROME.progressWaiting(figures.waiting), figures.waiting),
       line('executed', CHROME.progressExecuted(figures.executed), figures.executed ? 1 : 0)];

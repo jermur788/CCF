@@ -4,7 +4,10 @@
 import { el } from '../dom.js';
 import { LESSON as LESSON_CONTROLS } from './lessons/controls.js';
 import { LESSON as LESSON_01 } from './lessons/01-reading-releasing.js';
-import { LESSON as LESSON_02 } from './lessons/02-next-generation.js';
+// Chapter 2 is the written planting & regeneration chapter (feat/multi-2d-scen1-planting-chapter2-v1). The older
+// lessons/02-next-generation.js outline stub stays on disk for the parked tutorial reconciliation branch but is no longer
+// registered; only one Chapter 2 may appear in the Learn list.
+import { LESSON as LESSON_02 } from './lessons/02-bringing-on-next-generation.js';
 import { LESSON as LESSON_03 } from './lessons/03-timber-habitat.js';
 import { LESSON as LESSON_04 } from './lessons/04-whole-woodland.js';
 
@@ -39,6 +42,7 @@ export const CHROME = Object.freeze({
   progressFells: (n, target) => 'Trees chosen to fell (in the Work Plan or already felled): ' + n + ' of ' + target + (n >= target ? ' ✓' : ''),
   progressReleaseNote: 'These counts update as you work. Aim for 1–2 trees to fell around each Crop Tree.',
   progressWaiting: (n) => 'Trees still waiting in the Work Plan: ' + n,
+  progressPlantWaiting: (n) => 'Planting orders still in the Work Plan: ' + n,
   progressExecuted: (done) => 'Work Plan carried out in this wave: ' + (done ? 'yes ✓' : 'not yet'),
   learnTab: 'Learn',
   learnTabNews: 'Learn (new step)',
