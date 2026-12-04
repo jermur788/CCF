@@ -4,7 +4,13 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
   // ---- talking to the local session process ---------------------------------------------------------------------------
 
   export function currentFence() {
-    const view = state.view;
+    return fenceOfView(state.view);
+  }
+
+  // The fence a view carries. For a command reply's view this is the engine's own answer: current for the woodland that
+  // answered at that moment, whether or not the page managed to read the racks afterwards. null without a usable view.
+  export function fenceOfView(view) {
+    if (!view || !view.source) return null;
     return { sessionId: view.sessionId, source: view.source, planStateRevision: view.planStateRevision };
   }
 

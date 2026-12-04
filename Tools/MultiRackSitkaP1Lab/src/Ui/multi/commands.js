@@ -1,5 +1,5 @@
 // S0c provenance: commands.js [L4] — section(s) 16 from multi.js
-import { addAvailability, announce, applyPayload, call, clearAlert, currentFence, expandCompactLanePayload, lockCommands, recoveryFor, refreshMultiStandFrame, refusedByLock, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showReadFailure, showRefusal } from './api.js';
+import { addAvailability, announce, applyPayload, call, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, lockCommands, recoveryFor, refreshMultiStandFrame, refusedByLock, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showReadFailure, showRefusal } from './api.js';
 import { confirmationOf, confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { el, fill, fixed, label, plural, technicalPlan } from './dom.js';
 import { addSequence, reasonToSend, refreshCompetition } from './panels/fell-draft.js';
@@ -258,11 +258,25 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
   // Which woodland a view belongs to: the session plus the source identity its fence carries. A new or loaded woodland gets a
   // new session ID; the domain, experiment, manifest hash and area IDs are compared as well so a recovery can never be sent
   // to a different woodland even if its tree IDs happen to be the same.
-  function woodlandIdentity() {
-    if (!state.view) return null;
-    const fence = currentFence();
+  function identityOfFence(fence) {
+    if (!fence) return null;
     const s = fence.source || {};
     return JSON.stringify([fence.sessionId, s.domain ?? null, s.experimentId ?? null, s.manifestContentHash ?? null, s.areaIds ?? null]);
+  }
+
+  function woodlandIdentity() {
+    return state.view ? identityOfFence(currentFence()) : null;
+  }
+
+  // The fence the Habitat Tree Fell is sent with, chosen immediately before it is sent (nothing awaits between this choice
+  // and the request being built). null when the page now shows another woodland (or no fence of the confirmed woodland is
+  // known): then nothing may be sent. A frame read after the unmark answered is the newest state of that woodland; if the
+  // racks could not be read the shown frame is still the one from before the unmark, so the unmark's own reply is used.
+  function habitatFellFence(identity, shownBeforeUnmark, unmarkReplyFence) {
+    if (woodlandIdentity() !== identity) return null;
+    const shown = currentFence();
+    if (JSON.stringify(shown) !== shownBeforeUnmark) return shown;
+    return identityOfFence(unmarkReplyFence) === identity ? unmarkReplyFence : null;
   }
 
   // Fell refusals that mean the Work Plan or woodland was changed after this page last read it (another window or player).
@@ -276,36 +290,68 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
     // The confirmation belongs to the root it was shown for; anything else re-asks rather than guessing.
     if (!pending || pending.key !== rootKey() || state.batch || !isHabitatTree(pending.areaId, pending.treeId)) return;
     const { areaId, treeId } = pending;
-    // Captured now, before anything is sent: a later restore is only ever sent to this same woodland.
+    // Captured now, before anything is sent: both follow-up writes (the Fell and any restore) belong to this woodland only.
     const identity = woodlandIdentity();
+    const shownBeforeUnmark = JSON.stringify(currentFence());
     state.habitatFellOutcome = null;
     // The Fell is added for the confirmed tree itself (not whatever is selected by now). The two commands cannot be one
     // engine transaction, so a Fell that is not queued puts the Habitat mark back (same woodland only) rather than leaving
-    // the tree unmarked. refreshFailed: the unmark committed but the frame after it could not be read, so the fence the
-    // Fell carries may be stale; the Fell is still attempted and, if refused, the guarded restore runs.
-    const addFellAfterUnmark = async (refreshFailed) => {
-      announce('Removed Habitat Tree designation: ' + treeLabel(treeId) + '. ' +
-        (refreshFailed ? 'The racks could not be re-read; trying to add it to the Fell Plan.' : 'Adding it to the Fell Plan.'));
-      await addSequence(areaId, referenceIn(areaId), [treeId], reasonToSend(true), 'reference');
-      const result = state.batchResult;
-      if (result && result.confirmed.includes(treeId)) {
-        state.habitatFellOutcome = { treeId, fellQueued: true, restored: null, refreshFailed };
+    // the tree unmarked. refreshFailed: the unmark committed but the frame after it could not be read; the Fell then
+    // carries the fence of the unmark's own reply. If another woodland is shown by the time the Fell would be sent, nothing
+    // is sent at all.
+    const addFellAfterUnmark = async (unmarkPayload, refreshFailed) => {
+      const fence = habitatFellFence(identity, shownBeforeUnmark, fenceOfView(unmarkPayload && unmarkPayload.view));
+      if (!fence) {
+        reportHabitatFellNotSent(treeId, refreshFailed, woodlandIdentity() !== identity);
         return;
       }
-      await restoreHabitatAfterFailedFell(areaId, treeId, result, identity, refreshFailed);
+      announce('Removed Habitat Tree designation: ' + treeLabel(treeId) + '. ' +
+        (refreshFailed ? 'The racks could not be re-read; trying to add it to the Fell Plan.' : 'Adding it to the Fell Plan.'));
+      await addSequence(areaId, referenceIn(areaId), [treeId], reasonToSend(true), 'reference', { fence });
+      const result = state.batchResult;
+      if (result && result.confirmed.includes(treeId)) {
+        state.habitatFellOutcome = { treeId, fellQueued: true, restored: null, refreshFailed, frameCurrent: result.frameCurrent };
+        // The engine added the Fell, but the page could not read the racks after it, so the map may still show the tree as
+        // a Habitat Tree: say what happened and offer the re-read.
+        if (!result.frameCurrent) {
+          showAlert([el('p', { class: 'alert-title' }, 'Added to the Fell Plan: ' + treeLabel(treeId)),
+            el('p', null, 'Its Habitat Tree designation was removed and the engine added the pending Fell, but the racks could not be re-read ' +
+              'afterwards, so the map may still show the state from before. Nothing is cut until you approve and execute the Work Plan.'),
+            rereadButton()]);
+        }
+        return;
+      }
+      await restoreHabitatAfterFailedFell(areaId, treeId, result, identity, refreshFailed, fence);
     };
     run('api/multi/habitat/unmark', { fence: currentFence(), areaId, treeId }, 'Remove Habitat Designation (' + treeLabel(treeId) + ')',
-      () => addFellAfterUnmark(false), undefined,
+      (payload) => addFellAfterUnmark(payload, false), undefined,
       // A superseded read was answered by a newer one, so the frame is current; any other kind is a real refresh failure.
-      { onRefreshFailed: (payload, kind) => addFellAfterUnmark(kind !== 'superseded') });
+      { onRefreshFailed: (payload, kind) => addFellAfterUnmark(payload, kind !== 'superseded') });
+  }
+
+  // The unmark committed but no Fell was sent: the page now shows another woodland (started or loaded elsewhere before the
+  // Fell could be sent), or no fence of the confirmed woodland is known. Nothing is sent to any woodland.
+  function reportHabitatFellNotSent(treeId, refreshFailed, sessionChanged) {
+    state.habitatFellOutcome = { treeId, fellQueued: false, fellSent: false, restored: false, sessionChanged, fellCode: 'NotSent', markCode: 'NotSent', refreshFailed };
+    hooks.renderAll();
+    const title = 'Fell order not sent: ' + treeLabel(treeId);
+    showAlert([el('p', { class: 'alert-title' }, title), el('p', null, sessionChanged
+      ? 'The woodland changed after the Habitat Tree designation was removed: another woodland was started or loaded before the Fell ' +
+        'could be added. No Fell order was sent, nothing was changed or marked in the woodland now shown, and the designation removed ' +
+        'in the previous woodland was not restored.'
+      : 'Its Habitat Tree designation was removed, but the page could not confirm the woodland\'s current state, so no Fell order was ' +
+        'sent. Re-read the current state, then designate it again or add the Fell.'), rereadButton()]);
+    announce(title + (sessionChanged ? '. The woodland changed: nothing was sent to the woodland now shown.' : '. Nothing else was sent.'));
   }
 
   // The Fell after the unmark was not queued (refused, e.g. a stale fence after another change, or not sent). Put the Habitat
   // mark back with one fenced engine command and tell the player plainly that no Fell order was added. Never in another
-  // woodland: if the session/source identity captured at confirmation no longer matches the current fence, or the engine
-  // said the session changed, no mark is sent at all. When the outcome of the Fell is unknown (commands locked until a
-  // re-read) nothing is guessed: the alert says what to check.
-  async function restoreHabitatAfterFailedFell(areaId, treeId, result, identity, refreshFailed) {
+  // woodland: if the session/source identity captured at confirmation no longer matches the current fence or the fence of
+  // the engine's refusal reply, or the engine said the session changed, no mark is sent at all. The mark carries the newest
+  // fence known for the confirmed woodland: the frame read after the refusal, else the refusal reply's own fence (the racks
+  // could not be read), else the fence the Fell carried (a guard refusal returns no frame and changes nothing). When the
+  // outcome of the Fell is unknown (commands locked until a re-read) nothing is guessed: the alert says what to check.
+  async function restoreHabitatAfterFailedFell(areaId, treeId, result, identity, refreshFailed, fellFence) {
     const fellCode = result && result.refused ? result.refused.code : result && result.guard ? result.guard.code : 'NotSent';
     const title = 'Fell order not queued: ' + treeLabel(treeId);
     const refreshNote = refreshFailed ? 'The racks could not be re-read after the designation was removed. ' : '';
@@ -315,7 +361,8 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
         el('p', null, refreshNote + 'Its Habitat Tree designation was removed. Re-read the current state, then designate it again or add the Fell.')]);
       return;
     }
-    if (woodlandIdentity() !== identity || fellCode === 'PlayerSessionMismatch') {
+    const replyFence = result.replyFence || null;
+    if (woodlandIdentity() !== identity || fellCode === 'PlayerSessionMismatch' || (replyFence && identityOfFence(replyFence) !== identity)) {
       state.habitatFellOutcome = { treeId, fellQueued: false, restored: false, sessionChanged: true, fellCode, markCode: 'NotSent', refreshFailed };
       hooks.renderAll();
       showAlert([el('p', { class: 'alert-title' }, title), el('p', null, refreshNote +
@@ -324,22 +371,32 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
       announce(title + '. The woodland changed: nothing was restored or marked in the new woodland.');
       return;
     }
+    const markFence = result.frameCurrent ? currentFence() : replyFence || fellFence || currentFence();
     state.busy = true;
     document.documentElement.classList.add('busy');
     let outcome;
+    let markFrameCurrent = false;
     try {
-      outcome = await call('api/multi/habitat/mark', { fence: currentFence(), areaId, treeId });
+      outcome = await call('api/multi/habitat/mark', { fence: markFence, areaId, treeId });
       if (outcome.kind === 'ok' || outcome.kind === 'refused') {
-        if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Restore Habitat designation');
-        else applyPayload(outcome.payload, false);
+        if (isMultiLaneStand()) markFrameCurrent = (await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Restore Habitat designation')).kind === 'ok';
+        else markFrameCurrent = applyPayload(outcome.payload, false);
       }
     } finally {
       state.busy = false;
       document.documentElement.classList.remove('busy');
     }
+    if (outcome.kind === 'transport' || outcome.kind === 'unconfirmed') {
+      // The restore was sent but no answer came back: it may or may not have landed. Nothing is guessed.
+      state.habitatFellOutcome = { treeId, fellQueued: false, restored: null, sessionChanged: false, fellCode, markCode: 'Unconfirmed', refreshFailed };
+      lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
+        'The engine did not add the Fell of ' + treeLabel(treeId) + ' (' + fellCode + '). Restoring its Habitat Tree designation got no confirmed ' +
+        'result: do not assume that it was restored, or that it was not.');
+      return;
+    }
     const restored = outcome.kind === 'ok';
     const markCode = restored ? null : outcome.kind === 'refused' ? outcome.payload.refusal.code : outcome.kind;
-    state.habitatFellOutcome = { treeId, fellQueued: false, restored, sessionChanged: false, fellCode, markCode, refreshFailed };
+    state.habitatFellOutcome = { treeId, fellQueued: false, restored, sessionChanged: false, fellCode, markCode, refreshFailed, frameCurrent: markFrameCurrent };
     hooks.renderAll();
     // Only what this page knows: the Fell was not added by it, and whether the designation came back in this same woodland.
     // After a refusal that means someone else changed the plan, nothing else is vouched for.
@@ -352,7 +409,8 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
     showAlert([el('p', { class: 'alert-title' }, title), el('p', null, refreshNote + (restored
       ? 'The engine did not add the Fell (' + fellCode + '), so the Habitat Tree designation was restored in this woodland. This page made no other change.'
       : 'The engine did not add the Fell (' + fellCode + ') and the Habitat Tree designation could not be restored (' + markCode + '). ' +
-        treeLabel(treeId) + ' is now unmarked with no Fell order from this page: designate it again or add the Fell.') + elsewhere)]);
+        treeLabel(treeId) + ' is now unmarked with no Fell order from this page: designate it again or add the Fell.') + elsewhere +
+      (markFrameCurrent ? '' : ' The racks could not be re-read afterwards, so the map may show an older state.')), markFrameCurrent ? null : rereadButton()]);
     announce(restored ? title + '. Habitat Tree designation restored.' : title + '. Habitat Tree designation not restored.');
   }
 
