@@ -25,6 +25,7 @@ const ui = {
   promptKey: null,
   starterLoading: false, // a quiet starter-woodland create is waiting for the page or the server
   starterTransportLost: false, // the last quiet starter-woodland create got no answer from the page server
+  starterWaitExpired: false, // the last quiet starter-woodland create gave up waiting for the page's start-up read
 };
 
 // ---- small helpers -------------------------------------------------------------------------------------------------
@@ -597,6 +598,16 @@ function starterButton(lesson) {
   return create;
 }
 
+// The class is 'small-note' inside a step card, or 'tutorial-step-prompt' as the headline of the dock's waiting card (main.js
+// shows that headline in the dock bar when the player has minimised the dock).
+function starterLoadingNote(className = 'small-note') {
+  return el('p', { class: className, role: 'status', 'data-tutorial-starter-loading': '' }, CHROME.starterLoading);
+}
+
+function starterWaitNote(className = 'small-note') {
+  return el('p', { class: className, role: 'alert', 'data-tutorial-starter-error': 'wait' }, CHROME.starterWaitExpired);
+}
+
 function renderStepCard(lesson, entry, step, snapshot) {
   const box = byId('learn-step');
   if (!lesson) {
@@ -632,8 +643,10 @@ function renderStepCard(lesson, entry, step, snapshot) {
     // failed create must leave a retry right here; read steps used to offer only Continue.
     const needsStarter = Boolean(lesson.starter) && !ui.starterLoading && !CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter });
     // Placed just above the retry button, so it is in view when the dock scrolls to that button.
-    let transportNote = needsStarter && ui.starterTransportLost
-      ? el('p', { class: 'small-note', role: 'alert', 'data-tutorial-starter-error': 'transport' }, CHROME.starterTransport) : null;
+    // INTRO-LAUNCH-FIX-20261204: a starter create that gave up waiting for the start-up read says so here too.
+    let transportNote = !needsStarter ? null
+      : ui.starterTransportLost ? el('p', { class: 'small-note', role: 'alert', 'data-tutorial-starter-error': 'transport' }, CHROME.starterTransport)
+        : ui.starterWaitExpired ? starterWaitNote() : null;
     if (step.kind === 'read') {
       const cont = el('button', { type: 'button', class: 'primary small', id: 'tutorial-continue', 'data-focus-key': 'tutorial-continue' }, CHROME.continue);
       cont.addEventListener('click', () => onContinue(lesson.lessonId, step.id));
@@ -660,9 +673,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
       }
     }
     if (transportNote) card.append(transportNote);
-    if (ui.starterLoading) {
-      card.append(el('p', { class: 'small-note', role: 'status', 'data-tutorial-starter-loading': '' }, CHROME.starterLoading));
-    }
+    if (ui.starterLoading) card.append(starterLoadingNote());
     parts.push(card);
   }
   if (lesson.simplify && !entry.completed) {
@@ -760,8 +771,14 @@ function sameHalo(a, b) {
 //
 // INTRO-LAUNCH-FIX-20261204: "Start Guided Tutorial" can be chosen while the page is still busy with its own start-up read
 // (the painted introduction and the Learn dialog both open before that read has answered). The create used to be dropped
-// silently then: the dialog closed, nothing was sent and the map stayed blank. It now shows the loading note and waits, for
-// at most STARTER_WAIT_MS, until the page has a woodland read and no other command is running; only then does it post.
+// silently then: the dialog closed, nothing was sent and the map stayed blank. It now waits, for at most STARTER_WAIT_MS,
+// until the page has a woodland read and no other command is running; only then does it post.
+// Review repair: the normal step card cannot be drawn until that read has arrived (main.js renderAll and tutorialAfterRender
+// both need state.view), so while there is no read yet renderStarterWait() draws a small card of its own into the tutorial
+// dock: "Setting up the tutorial woodland…" while waiting, or, if the wait runs out, an honest "the page was still loading"
+// note with the "Create the starter woodland" button. That button simply starts this same wait again, so it posts exactly
+// once, as soon as the page is idle. Once the read has arrived the normal step card shows the same notes and button.
+// A read that arrives after the wait gave up does NOT create the woodland by itself: the player is told and chooses.
 const STARTER_WAIT_MS = 30000;
 
 function pageIsIdle() {
@@ -778,17 +795,44 @@ async function waitForIdlePage() {
   return true;
 }
 
+// The tutorial dock's content while the page has no woodland read yet (the normal step card needs one). Drawn straight
+// into #learn-step; main.js syncTutorialDock then shows the dock over the blank canvas. Does nothing once a read exists.
+function renderStarterWait() {
+  if (state.view) return;
+  const lesson = activeLesson();
+  if (!lesson || !lesson.starter || (!ui.starterLoading && !ui.starterWaitExpired)) return;
+  const card = el('section', { class: 'tutorial-step', 'data-tutorial-starter-wait': ui.starterLoading ? 'pending' : 'expired' });
+  if (ui.starterLoading) {
+    card.append(starterLoadingNote('tutorial-step-prompt'));
+  } else {
+    card.append(starterWaitNote('tutorial-step-prompt'), el('p', { class: 'actions' }, starterButton(lesson)));
+  }
+  byId('learn-step').replaceChildren(el('p', { class: 'eyebrow tutorial-lesson-name' }, lesson.title), card);
+  if (hooks.syncTutorialDock) hooks.syncTutorialDock();
+}
+
+// Shows the waiting state at once: the normal render path when a read exists, the dock card above when it does not.
+function showStarterState() {
+  ui.renderKey = null;
+  renderStarterWait();
+  queueRender();
+}
+
 async function createStarterQuietly(starter) {
   if (!starter || ui.starterLoading) return;
+  ui.starterWaitExpired = false;
   if (!pageIsIdle()) {
     ui.starterLoading = true;
     ui.starterTransportLost = false;
-    ui.renderKey = null;
-    queueRender();
-    const ready = await waitForIdlePage();
-    ui.starterLoading = false;
-    ui.renderKey = null;
-    queueRender();
+    showStarterState();
+    let ready = false;
+    try {
+      ready = await waitForIdlePage();
+    } finally {
+      ui.starterLoading = false;
+      ui.starterWaitExpired = !ready;
+      showStarterState();
+    }
     if (!ready) return;
   }
   // The start-up read may have brought back this lesson's starter woodland already (a page reload): keep it.
@@ -1010,7 +1054,7 @@ export function tutorialAfterRender(st) {
   const mapChanged = state.tutorialRingWhileSelecting !== ring || !sameHalo(state.tutorialHalo, halo);
   state.tutorialRingWhileSelecting = ring;
   state.tutorialHalo = halo;
-  const key = JSON.stringify([progress, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
+  const key = JSON.stringify([progress, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
     st.view.woodlandSummary, st.recipe, st.economyEnabled, Boolean(st.economy && st.economy.activeQuote), st.competition && st.competition.report ? st.competition.report.targetTreeId : null]);
   if (key !== ui.renderKey) {
     ui.renderKey = key;

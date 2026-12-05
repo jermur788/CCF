@@ -193,5 +193,23 @@ check('createStarterQuietly no longer returns silently while the start-up read i
   !/async function createStarterQuietly\(starter\) \{\s*if \(!starter \|\| !state\.view \|\| state\.busy/.test(runnerJs) &&
   /async function createStarterQuietly\(starter\) \{[\s\S]*?if \(!pageIsIdle\(\)\) \{[\s\S]*?ui\.starterLoading = true;[\s\S]*?await waitForIdlePage\(\)/.test(runnerJs));
 
+// ---- INTRO-LAUNCH-FIX-20261204 review repair: the wait is visible before the first read and its deadline is not silent ----
+const storeJs = text('multi/store.js');
+check('the starter wait keeps its real 30 s default (STARTER_WAIT_MS = 30000; no test seam overrides it)',
+  /\nconst STARTER_WAIT_MS = 30000;\n/.test(runnerJs) && (runnerJs.match(/STARTER_WAIT_MS\s*=/g) || []).length === 1 &&
+  /const deadline = Date\.now\(\) \+ STARTER_WAIT_MS;/.test(runnerJs));
+check('renderStarterWait draws the waiting card into #learn-step only while there is no woodland read, then syncs the dock',
+  /function renderStarterWait\(\) \{\s*if \(state\.view\) return;[\s\S]*?data-tutorial-starter-wait[\s\S]*?byId\('learn-step'\)\.replaceChildren\([\s\S]*?hooks\.syncTutorialDock\(\);\s*\}/.test(runnerJs));
+check('the dock waiting card shows the loading note while waiting, and the wait note with the starter button once it ran out',
+  /function renderStarterWait\(\) \{[\s\S]*?if \(ui\.starterLoading\) \{\s*card\.append\(starterLoadingNote\('tutorial-step-prompt'\)\);\s*\} else \{\s*card\.append\(starterWaitNote\('tutorial-step-prompt'\), el\('p', \{ class: 'actions' \}, starterButton\(lesson\)\)\);/.test(runnerJs));
+check('createStarterQuietly shows the waiting state at once and records an expired wait in a finally block',
+  /async function createStarterQuietly\(starter\) \{[\s\S]*?ui\.starterLoading = true;[\s\S]*?showStarterState\(\);[\s\S]*?try \{\s*ready = await waitForIdlePage\(\);\s*\} finally \{\s*ui\.starterLoading = false;\s*ui\.starterWaitExpired = !ready;\s*showStarterState\(\);\s*\}/.test(runnerJs));
+check('the step card repeats the wait note above its starter button once the read has arrived, and its render key includes it',
+  /ui\.starterWaitExpired \? starterWaitNote\(\) : null;/.test(runnerJs) && /ui\.starterTransportLost, ui\.starterWaitExpired, st\.view\.sessionId/.test(runnerJs));
+check('CHROME.starterWaitExpired tells the player the page was still loading and how to try again',
+  /starterWaitExpired: 'The page was still loading, so the tutorial woodland was not created\. Choose “Create the starter woodland” to try again/.test(curriculumJs));
+check('main.js exposes syncTutorialDock through the sealed store hooks',
+  /\n  hooks\.syncTutorialDock = syncTutorialDock;\n/.test(mainJs) && /\n    syncTutorialDock: null,/.test(storeJs));
+
 console.log(`INTRO-CONTRACT-SUMMARY checks=${checks} failed=${failed}`);
 process.exit(failed === 0 ? 0 : 1);

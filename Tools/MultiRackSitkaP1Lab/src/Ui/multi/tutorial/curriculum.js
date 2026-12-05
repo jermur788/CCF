@@ -30,6 +30,7 @@ export const CHROME = Object.freeze({
   // Tutorial starter woodland created without opening the New Woodland dialog (TUTORIAL-POLISH-20261202).
   starterLoading: 'Setting up the tutorial woodland…',
   starterWhat: 'Tutorial woodland',
+  starterWaitExpired: 'The page was still loading, so the tutorial woodland was not created. Choose “Create the starter woodland” to try again; it is created as soon as the page is ready.',
   starterTransport: 'The page server did not answer, so the tutorial woodland may not have been set up. Check that the page server is still running, then choose “Create the starter woodland” to try again.',
   // Live step progress (engine counts only). The engine does not link a felled tree to a particular Crop Tree, so the
   // second line counts every tree chosen to fell rather than "Crop Trees with competitors".

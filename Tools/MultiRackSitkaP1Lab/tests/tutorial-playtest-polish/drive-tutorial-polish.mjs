@@ -2,7 +2,9 @@
 // Chromium/Edge check for one viewport. Gates (each printed PASS/FAIL with measured numbers; a JSON summary goes to --out,
 // outside the repository):
 //   G0 Painted introduction dismissal — the page opens on the painted three-page #intro-screen; page 2 shows its painting with
-//      NO dotted loop line or return arrow (zero svg/path/polygon in it); Next, Next, Begin (real hit-tested clicks) close it;
+//      NO dotted loop line or return arrow (zero svg/path/polygon in it); the page 2 painting must actually decode within 15 s
+//      (img.complete at its natural 2560x1440, the runtime WebP), a reserved but empty image box fails;
+//      Next, Next, Begin (real hit-tested clicks) close it;
 //      afterwards no dialog is open, the alert strip is empty, the page is not busy, New, Saves and Learn are each the
 //      top element at their centre and enabled, Saves and New really open their dialogs and close again, and there are zero
 //      console/page errors, CSP violations or 404/5xx responses.
@@ -19,8 +21,16 @@
 // --phase slowboot (INTRO-LAUNCH-FIX-20261204) runs instead:
 //   G5 Start during a slow start-up read — CDP Fetch holds the page's first GET api/multi/stand; while it is held the player
 //      dismisses the painted introduction, opens Learn and chooses "Start Guided Tutorial" (the page has no woodland read yet).
-//      After the read is released the lesson's starter woodland is created exactly once and drawn at Step 1 (2 racks, seed
-//      20261130, no retry button, no New Woodland dialog), with zero errors. Before the fix the choice was dropped silently.
+//      Three states, all with the read still held until the last one:
+//      pending — the tutorial dock shows "Setting up the tutorial woodland…" (visible, top element at its centre) and ZERO
+//        woodland/new POSTs have been sent;
+//      timeout — the REAL 30 s wait in tutorial/runner.js runs out (the read is held for longer; no test seam): no earlier
+//        than 30 s after the click the dock shows the honest "page was still loading" note and a usable "Create the starter
+//        woodland" button (shown, enabled, top element), the pending note is gone and still ZERO POSTs were sent;
+//      success — that button (a real click, read still held) shows the pending note again, still with zero POSTs; once the
+//        read is released the lesson's starter woodland is created exactly once (a further 2 s brings no second POST) and
+//        drawn at Step 1 (2 racks, seed 20261130, no retry button, no wait note, no New Woodland dialog), with zero errors.
+//      Before the fix the choice was dropped silently; before the review repair the wait showed nothing and ran out silently.
 // --phase recovery (Repair 1) runs instead:
 //   G4 Start failure recovery — CDP Fetch interception of api/multi/woodland/new: (a) "Start Guided Tutorial" answered by an
 //      injected page-server guard refusal (HTTP 409) leaves the alert, Step 1 (a read step) offers "Create the starter
@@ -54,6 +64,11 @@ const STEP1_PROMPT = 'Check the stand numbers and select a tree.';
 const OPENING_TITLE = 'How would you like to start?';
 const OPENING_CHOICES = [['guided', 'Start Guided Tutorial'], ['controls', 'Just Show Me the Controls'], ['none', 'Explore on My Own']];
 const MAX_START_MS = 8000;
+const PAGE2_NATURAL = '2560x1440'; // the runtime WebP multi/intro/art/ccf-intro-page-2-2560x1440.webp
+// INTRO-LAUNCH-FIX-20261204 review repair: STARTER_WAIT_MS in tutorial/runner.js (asserted by check-intro-contract.mjs).
+const STARTER_WAIT_MS = 30000;
+const STARTER_LOADING_TEXT = 'Setting up the tutorial woodland…';
+const STARTER_WAIT_TEXT = 'The page was still loading, so the tutorial woodland was not created.';
 
 let failures = 0;
 const summary = { task: 'TUTORIAL-POLISH-20261202', phase: PHASE, viewport: vp, browser: BROWSER, startedUtc: new Date().toISOString(), gates: {}, info: {} };
@@ -231,7 +246,9 @@ const SHOWN_JS = `const shown = (el) => { if (!el || !el.isConnected) return fal
 const introPage2 = `(() => { ${SHOWN_JS}
   const page = document.querySelector('#intro-screen [data-intro-page="2"]');
   const art = page ? page.querySelector('img.art[data-intro-art="2"]') : null;
-  return { found: Boolean(page), shown: shown(page), artShown: shown(art), svg: page ? page.querySelectorAll('svg').length : -1,
+  return { found: Boolean(page), shown: shown(page), artShown: shown(art), artComplete: Boolean(art && art.complete),
+    artNatural: art ? art.naturalWidth + 'x' + art.naturalHeight : null, artSrc: art ? art.currentSrc.slice(0, 22) : null,
+    svg: page ? page.querySelectorAll('svg').length : -1,
     path: page ? page.querySelectorAll('path').length : -1, polygon: page ? page.querySelectorAll('polygon').length : -1,
     over: document.querySelectorAll('#intro-screen .over').length,
     steps: page ? page.querySelectorAll('ol.steps > li').length : 0 }; })()`;
@@ -264,9 +281,10 @@ const openingState = `(() => { ${SHOWN_JS}
 async function dismissIntro(cdp) {
   await waitFor(cdp, `document.getElementById('intro-screen')?.open === true`, 'painted introduction', 30000);
   await click(cdp, '#intro-screen [data-intro-page="1"] [data-intro-next]');
-  await waitFor(cdp, `(() => { const i = document.querySelector('#intro-screen [data-intro-page="2"] img.art'); return i && i.complete && i.naturalWidth > 0; })()`,
-    'page 2 painting', 15000).catch(() => false);
-  const page2 = await evaluate(cdp, introPage2);
+  // The decode result is part of the probe (review Finding 2): a timeout is recorded as decoded=false, and G0 fails on it.
+  const decoded = await waitFor(cdp, `(() => { const i = document.querySelector('#intro-screen [data-intro-page="2"] img.art'); return i && i.complete && i.naturalWidth > 0; })()`,
+    'page 2 painting', 15000).then(() => true, () => false);
+  const page2 = { ...(await evaluate(cdp, introPage2)), decoded };
   if (vp === '1920x1080') await shot(cdp, 'intro-page2-no-loop-arrow-1920x1080.png');
   await click(cdp, '#intro-screen [data-intro-page="2"] [data-intro-next]');
   await click(cdp, '#intro-screen [data-intro-page="3"] [data-intro-begin]');
@@ -391,34 +409,103 @@ async function recoveryPhase(cdp, audit) {
 
 // INTRO-LAUNCH-FIX-20261204: "Start Guided Tutorial" chosen while the page's start-up read is still in flight. Fetch holds the
 // first GET api/multi/stand (armed before navigation); everything up to the choice happens while it is held.
+// What the player sees of the starter wait in the tutorial dock (and the page state behind it) while the read is held.
+const starterWaitState = `(async () => { ${SHOWN_JS}
+  const top = (e) => { if (!shown(e)) return false; const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return Boolean(t && (t === e || e.contains(t))); };
+  const store = await import(new URL('multi/store.js', location.href).href);
+  const dock = document.getElementById('tutorial-dock');
+  const loading = document.querySelector('#learn-step [data-tutorial-starter-loading]');
+  const note = document.querySelector('#learn-step [data-tutorial-starter-error="wait"]');
+  const button = document.getElementById('tutorial-create-starter');
+  const card = document.querySelector('#learn-step [data-tutorial-starter-wait]');
+  return { hasView: Boolean(store.state.view), busy: store.state.busy, dialogOpen: document.getElementById('tutorial-opening').open,
+    dockActive: dock ? dock.getAttribute('data-tutorial-active') : null, card: card ? card.getAttribute('data-tutorial-starter-wait') : null,
+    loadingShown: shown(loading), loadingTop: top(loading), loadingText: loading ? loading.textContent.trim() : '',
+    loadingRole: loading ? loading.getAttribute('role') : null,
+    noteShown: shown(note), noteText: note ? note.textContent.trim() : '', noteRole: note ? note.getAttribute('role') : null,
+    buttonShown: shown(button), buttonTop: top(button), buttonEnabled: Boolean(button && !button.disabled),
+    buttonText: button ? button.textContent.trim() : '',
+    blankPrompt: shown(document.getElementById('blank-start-prompt')),
+    crowns: [...document.querySelectorAll('#crowns g[data-tree-id]')].filter(shown).length,
+    woodlandDialogOpen: document.getElementById('woodland-dialog').open }; })()`;
+
 async function slowBootPhase(cdp, audit, held) {
   const page2 = await dismissIntro(cdp);
   await click(cdp, '#learn-open');
   await waitFor(cdp, `document.getElementById('tutorial-opening').open === true`, 'Learn start choice while the start-up read is held', 10000);
   await evaluate(cdp, 'window.__ccfArm()');
+  const clickedAt = Date.now();
   await click(cdp, '[data-tutorial-opening="guided"]', 0);
+
+  // ---- pending: the choice is visibly in progress while the read is held, and nothing has been posted -----------------
   await sleep(1500);
-  const during = await evaluate(cdp, `(async () => { const store = await import(new URL('multi/store.js', location.href).href);
-    return { hasView: Boolean(store.state.view), busy: store.state.busy, dialogOpen: document.getElementById('tutorial-opening').open }; })()`);
+  const during = await evaluate(cdp, starterWaitState);
+  const postsPending = held.woodlandPosts;
+  await shot(cdp, `slowboot-pending-${vp}.png`);
+  const pendingOk = !during.hasView && !during.dialogOpen && during.dockActive === 'true' && during.card === 'pending' &&
+    during.loadingShown && during.loadingTop && during.loadingText === STARTER_LOADING_TEXT && during.loadingRole === 'status' &&
+    !during.noteShown && !during.buttonShown && postsPending === 0;
+
+  // ---- timeout: the real 30 s wait runs out with the read still held ---------------------------------------------------
+  let expiredAfterMs = null;
+  const expired = await waitFor(cdp, `(() => { const n = document.querySelector('#learn-step [data-tutorial-starter-error="wait"]'); return n && n.getClientRects().length > 0; })()`,
+    'the starter wait to run out', STARTER_WAIT_MS + 15000).then(() => true, () => false);
+  if (expired) expiredAfterMs = Date.now() - clickedAt;
+  await sleep(500);
+  const timeout = await evaluate(cdp, starterWaitState);
+  const postsTimeout = held.woodlandPosts;
+  await shot(cdp, `slowboot-timeout-${vp}.png`);
+  const timeoutOk = expired && expiredAfterMs >= STARTER_WAIT_MS && !timeout.hasView && timeout.dockActive === 'true' && timeout.card === 'expired' &&
+    timeout.noteShown && timeout.noteText.startsWith(STARTER_WAIT_TEXT) && timeout.noteRole === 'alert' && !timeout.loadingShown &&
+    timeout.buttonShown && timeout.buttonTop && timeout.buttonEnabled && timeout.buttonText === 'Create the starter woodland' &&
+    !timeout.woodlandDialogOpen && postsTimeout === 0;
+
+  // ---- success: the recovery button (read still held) waits again, then the release creates the starter exactly once ---
+  let recovery = null;
+  let postsRecovery = -1;
+  if (timeout.buttonShown && timeout.buttonTop) {
+    await click(cdp, '#tutorial-create-starter', 0);
+    await sleep(800);
+    recovery = await evaluate(cdp, starterWaitState);
+    postsRecovery = held.woodlandPosts;
+  }
+  const recoveryOk = Boolean(recovery) && !recovery.hasView && recovery.card === 'pending' && recovery.loadingShown && recovery.loadingTop &&
+    !recovery.noteShown && !recovery.buttonShown && postsRecovery === 0;
   const heldCount = held.ids.length;
   const postsWhileHeld = held.woodlandPosts;
   held.release();
-  await waitFor(cdp, `document.querySelectorAll('#crowns g[data-tree-id]').length > 0 && document.querySelector('#learn-step [data-tutorial-step]') &&
-    !document.documentElement.classList.contains('busy')`, 'starter woodland after the held start-up read', 60000);
-  await sleep(800);
+  // A timeout here is recorded (settled=false, a G5 failure) so the pending and timeout results above are still reported.
+  const settled = await waitFor(cdp, `document.querySelectorAll('#crowns g[data-tree-id]').length > 0 && document.querySelector('#learn-step [data-tutorial-step]') &&
+    !document.documentElement.classList.contains('busy')`, 'starter woodland after the held start-up read', 60000).then(() => true, () => false);
+  await sleep(2000); // long enough for a second (duplicate) create to be posted, if there were one
   await evaluate(cdp, 'window.__ccfStop()');
   const after = await evaluate(cdp, recoveryState);
+  const afterWait = await evaluate(cdp, starterWaitState);
   const rec = await evaluate(cdp, '({ ...window.__ccfStart })');
   audit.collect();
+  const successOk = settled && held.woodlandPosts === 1 && after.step === 'observe' && after.crowns > 0 && after.racks === STARTER_RACKS &&
+    after.seed === STARTER_SEED && !after.retry && after.transportNote === null && !afterWait.noteShown && !afterWait.loadingShown &&
+    !after.woodlandDialogOpen;
   const ok = heldCount === 1 && !during.hasView && !during.dialogOpen && postsWhileHeld === 0 && held.woodlandPosts === 1 &&
     after.step === 'observe' && after.crowns > 0 && after.racks === STARTER_RACKS && after.seed === STARTER_SEED && !after.retry &&
-    !after.woodlandDialogOpen && rec.openVisibleFrames === 0 && page2.svg === 0 && audit.issues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0;
+    !after.woodlandDialogOpen && rec.openVisibleFrames === 0 && rec.loadingSeenFrames > 0 && page2.svg === 0 &&
+    pendingOk && timeoutOk && recoveryOk && successOk &&
+    audit.issues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0;
   if (vp === '1280x720') await shot(cdp, 'slowboot-tutorial-start-1280x720.png');
-  gate('G5', 'Start Guided Tutorial chosen during a slow start-up read', ok,
-    `start-up reads held=${heldCount}; at the choice: page had a woodland read=${during.hasView}, busy=${during.busy}, dialog still open=${during.dialogOpen}; ` +
-    `woodland/new POSTs while held=${postsWhileHeld}, after release=${held.woodlandPosts}; after: step=${after.step}, crowns=${after.crowns}, racks=${after.racks}, ` +
-    `seed=${after.seed}, retry=${after.retry}, woodland dialog visible frames=${rec.openVisibleFrames}; errors=${audit.issues.length}, CSP=${audit.csp.length}, 404/5xx=${audit.bad.length}` +
-    (after.alert ? `; alert="${after.alert}"` : ''), { during, after, rec, issues: audit.issues, csp: audit.csp, bad: audit.bad });
+  gate('G5', 'Start Guided Tutorial chosen during a slow start-up read (pending, 30 s timeout, recovery, one create)', ok,
+    `start-up reads held=${heldCount} | pending 1.5 s after the choice: woodland read=${during.hasView}, busy=${during.busy}, dialog still open=${during.dialogOpen}, ` +
+    `dock active=${during.dockActive}, card=${during.card}, loading note shown/top=${during.loadingShown}/${during.loadingTop} "${during.loadingText}" (${during.loadingRole}), ` +
+    `retry shown=${during.buttonShown}, POSTs=${postsPending} -> ${pendingOk ? 'ok' : 'NO'} | ` +
+    `timeout: wait note after ${expiredAfterMs} ms (want >= ${STARTER_WAIT_MS}), read still held (woodland read=${timeout.hasView}), card=${timeout.card}, ` +
+    `note shown=${timeout.noteShown} (${timeout.noteRole}), loading note gone=${!timeout.loadingShown}, button "${timeout.buttonText}" shown/top/enabled=` +
+    `${timeout.buttonShown}/${timeout.buttonTop}/${timeout.buttonEnabled}, POSTs=${postsTimeout} -> ${timeoutOk ? 'ok' : 'NO'} | ` +
+    `recovery click (read still held): card=${recovery ? recovery.card : null}, loading shown=${recovery ? recovery.loadingShown : null}, POSTs=${postsRecovery} -> ${recoveryOk ? 'ok' : 'NO'} | ` +
+    `woodland/new POSTs while held=${postsWhileHeld}, after release (+2 s)=${held.woodlandPosts}; starter drawn within 60 s=${settled}; after: step=${after.step}, crowns=${after.crowns}, racks=${after.racks}, ` +
+    `seed=${after.seed}, retry=${after.retry}, wait note=${afterWait.noteShown} -> ${successOk ? 'ok' : 'NO'} | loading-note frames=${rec.loadingSeenFrames}, ` +
+    `woodland dialog visible frames=${rec.openVisibleFrames}; errors=${audit.issues.length}, CSP=${audit.csp.length}, 404/5xx=${audit.bad.length}` +
+    (after.alert ? `; alert="${after.alert}"` : ''), { during, timeout, recovery, settled, after, afterWait, expiredAfterMs, posts: { pending: postsPending, timeout: postsTimeout,
+      recovery: postsRecovery, held: postsWhileHeld, final: held.woodlandPosts }, rec, issues: audit.issues, csp: audit.csp, bad: audit.bad });
 }
 
 async function main() {
@@ -469,14 +556,16 @@ async function main() {
     const saves = await opensAndCloses(cdp, '#saves-open', 'saves-dialog', '#saves-close');
     const newWoodland = await opensAndCloses(cdp, '#woodland-open', 'woodland-dialog', '#woodland-cancel');
     audit.collect();
-    const page2Ok = page2.found && page2.shown && page2.artShown && page2.svg === 0 && page2.path === 0 && page2.polygon === 0 && page2.over === 0 && page2.steps === 5;
+    const page2Ok = page2.found && page2.shown && page2.artShown && page2.decoded && page2.artComplete && page2.artNatural === PAGE2_NATURAL &&
+      page2.svg === 0 && page2.path === 0 && page2.polygon === 0 && page2.over === 0 && page2.steps === 5;
     const buttonsOk = afterIntro.buttons.every((b) => b.shown && b.top && b.disabled === false);
     const g0ok = page2Ok && !afterIntro.introOpen && afterIntro.openDialogs.length === 0 && afterIntro.alert === '' && !afterIntro.busy &&
       buttonsOk && saves.opened && saves.closed && newWoodland.opened && newWoodland.closed &&
       introAudit.issues.length === 0 && introAudit.csp.length === 0 && introAudit.bad.length === 0 &&
       audit.issues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0;
     gate('G0', 'Painted introduction: page 2 without the loop arrow, clean dismissal, controls usable', g0ok,
-      `page 2: shown=${page2.shown}, painting=${page2.artShown}, svg=${page2.svg}, path=${page2.path}, polygon=${page2.polygon}, .over=${page2.over}, steps=${page2.steps} | ` +
+      `page 2: shown=${page2.shown}, painting box=${page2.artShown}, decoded=${page2.decoded}, complete=${page2.artComplete}, natural=${page2.artNatural} (want ${PAGE2_NATURAL}), ` +
+      `src=${page2.artSrc}…, svg=${page2.svg}, path=${page2.path}, polygon=${page2.polygon}, .over=${page2.over}, steps=${page2.steps} | ` +
       `after Begin: intro open=${afterIntro.introOpen}, open dialogs=[${afterIntro.openDialogs}], alert="${afterIntro.alert}", busy=${afterIntro.busy}, ` +
       `blank start=${afterIntro.blank}, buttons ${afterIntro.buttons.map((b) => `${b.id}:${b.shown && b.top && b.disabled === false ? 'ok' : 'NO'}`).join(' ')} | ` +
       `Saves opened/closed=${saves.opened}/${saves.closed}, New opened/closed=${newWoodland.opened}/${newWoodland.closed} | ` +

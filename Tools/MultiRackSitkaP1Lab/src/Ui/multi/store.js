@@ -816,6 +816,7 @@
     renderPruneGate: null,
     renderSkipSummary: null,
     reread: null,
+    syncTutorialDock: null, // INTRO-LAUNCH-FIX-20261204: tutorial/runner.js shows its start-up waiting card before the first read
     toggleDraft: null,
     withdrawConfirmation: null,
     workTotals: null,
