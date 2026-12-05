@@ -21,12 +21,16 @@ What it does
      decoded 8-bit pixels must be identical instead.
   2. Cross-checks the manifest: triangle counts, bbox (glTF Y-up -> authored Blender Z-up), size_m, corridor widths, the
      -25 mm skirt edge, the surface-above-floor minimum, both snap points (end row on the snap line, spanning the full
-     corridor width) and the gravel patch footprint / peak. Any mismatch stops the run.
+     corridor width) and the gravel patch footprint / peak. The bend angle of every corridor piece is MEASURED from the
+     decoded geometry (the angle between its two end rows of vertices) and must equal the angle of the manifest snap
+     directions and, for the two bends, the manifest's 30 deg ('turns LEFT 30 deg A->B'), each within BEND_TOL_DEG. Any
+     mismatch stops the run.
   3. Quantises positions / UVs to uint16 against each mesh's own range, normals to int8, indices to uint16 (pack-assets.py
      Blob de-duplicates identical buffers). TANGENT is validated but not embedded: the stand view uses screen-space
      (derivative) tangents, exactly like the other embedded normal-mapped assets.
   4. Replaces (or appends) the block between the BEGIN/END GENERATED PATHS-ROAD PAYLOAD markers in paths-road.js and
-     writes paths-road-provenance.json next to this script.
+     writes paths-road-provenance.json next to this script. The paths-road section of README.md is maintained by hand (like
+     the other packers' sections); this script does not write it.
 
 No routing, pathfinding, load-bearing or cost data exists in the pack or is derived here.
 
@@ -39,6 +43,7 @@ import base64
 import importlib.util
 import json
 import os
+import math
 import struct
 import sys
 import zlib
@@ -81,6 +86,15 @@ PREVIEWS = {
     'textures/ccf_road_preview.jpg': 'e78d095ade7936569ea224c3b56223aa5b89bb7c6dc80303ea0fec26ad34ae48',
 }
 ATTRIBUTES = {'POSITION', 'NORMAL', 'TEXCOORD_0', 'TANGENT'}
+# D-5a (contract disposition, accepted): the workshop exporter re-encodes each ORM PNG inside the GLBs (same pixels, other
+# bytes). Both copies are pinned: the standalone export (embedded here, TEXTURES above) and the GLB copy (pixel-checked only).
+ORM_GLB_IMAGE_SHA256 = {
+    'ccf-path-orm': 'e397749a613095be93ea2d2951baa1535f25334ba7f0e1fbf2a5878809c150b0',
+    'ccf-road-orm': 'f321b9125a901409d87431aba4b1d6fe486c2fb26830aba70f024b1824c2ac9d',
+}
+# The pack's bends turn 30 deg (manifest origin text 'turns LEFT 30 deg A->B'; snap directions +/-15 deg off the axis).
+BEND_DEG = 30.0
+BEND_TOL_DEG = 0.05
 BEGIN_MARK = '// ==== BEGIN GENERATED PATHS-ROAD PAYLOAD'
 END_MARK = '// ==== END GENERATED PATHS-ROAD PAYLOAD ==== //'
 
@@ -237,6 +251,19 @@ def close(a, b, tol):
     return abs(a - b) <= tol
 
 
+def row_direction(xs, zs, row, P, D):
+    """Unit (x, z) direction of an end row of vertices: the line through its two lateral extremes."""
+    lat = sorted(((xs[i] - P[0]) * -D[2] + (zs[i] - P[2]) * D[0], i) for i in row)
+    lo, hi = lat[0][1], lat[-1][1]
+    dx, dz = xs[hi] - xs[lo], zs[hi] - zs[lo]
+    n = math.hypot(dx, dz)
+    return dx / n, dz / n
+
+
+def angle_deg(u, v):
+    return math.degrees(math.acos(max(-1.0, min(1.0, u[0] * v[0] + u[1] * v[1]))))
+
+
 def check_model(key, a, g):
     tris = len(g['idx']) // 3
     if tris != a['triangles'] or tris > a['budget']:
@@ -263,7 +290,7 @@ def check_model(key, a, g):
         surface_min = min(y for y in ys if y > skirt + 0.005)
         if not close(surface_min, a['heights_m']['surface_above_floor_min'], 1e-4):
             die('%s surface minimum %.4f != manifest %.4f' % (key, surface_min, a['heights_m']['surface_above_floor_min']))
-        snaps = {}
+        snaps, rows = {}, {}
         for name, sp in sorted(a['snap_points'].items()):
             P, D = sp['position_gltf_yup'], sp['outward_dir_gltf_yup']
             if abs(P[1]) > 1e-9 or abs(D[1]) > 1e-9 or not close(D[0] ** 2 + D[2] ** 2, 1.0, 1e-3):
@@ -273,13 +300,25 @@ def check_model(key, a, g):
             if len(row) < 3 or not close(min(lat), -w / 2, 2e-3) or not close(max(lat), w / 2, 2e-3):
                 die('%s snap %s end row does not span the corridor (%d vertices)' % (key, name, len(row)))
             snaps[name] = {'position': P, 'outward': D, 'rowVertices': len(row)}
+            rows[name] = row_direction(xs, zs, row, P, D)
+        # Bend angle from the decoded geometry: the two end rows run across the corridor, so the angle between them is the turn.
+        measured = angle_deg(rows['A_entry'], rows['B_exit'])
+        if measured > 90:
+            measured = 180 - measured
+        dA, dB = snaps['A_entry']['outward'], snaps['B_exit']['outward']
+        from_snaps = angle_deg((-dA[0], -dA[2]), (dB[0], dB[2]))  # travel direction in at A vs out at B
+        declared = BEND_DEG if key.endswith('bend_30deg') else 0.0
+        if key.endswith('bend_30deg') and '30 deg' not in a.get('origin', ''):
+            die('%s manifest origin does not state the 30 deg turn' % key)
+        if not close(measured, from_snaps, BEND_TOL_DEG) or not close(measured, declared, BEND_TOL_DEG):
+            die('%s measured bend %.4f deg != snap directions %.4f / declared %.1f deg' % (key, measured, from_snaps, declared))
         if key.endswith('straight_4m'):
             if snaps['A_entry']['position'] != [0.0, 0.0, 2.0] or snaps['B_exit']['position'] != [0.0, 0.0, -2.0]:
                 die('%s straight snap points must be (0, 0, +2) / (0, 0, -2)' % key)
         out.update({'corridorWidthM': w, 'lengthM': 4.0 if key.endswith('straight_4m') else None,
                     'surfaceWidthM': a['surface_width_m'], 'skirtEdgeM': skirt,
                     'surfaceAboveFloorMinM': a['heights_m']['surface_above_floor_min'], 'snapPoints': snaps,
-                    'bendDeg': 30 if key.endswith('bend_30deg') else 0})
+                    'bendDeg': round(measured, 3)})
     else:
         if not close(max(ys), a['peak_m'], 1e-4):
             die('%s peak %.4f != manifest peak_m %.4f' % (key, max(ys), a['peak_m']))
@@ -304,7 +343,7 @@ def build(data):
                 embedded = g['images'].get(img, b'')
                 if pa.sha256(embedded) == th:
                     images_ok.setdefault(tkey, []).append(rel)
-                elif role == 'orm' and same_png_pixels(embedded, data[f]):
+                elif role == 'orm' and pa.sha256(embedded) == ORM_GLB_IMAGE_SHA256[tkey] and same_png_pixels(embedded, data[f]):
                     # The workshop exporter re-encodes the ORM PNG inside each GLB (other zlib stream, same pixels). The
                     # standalone file is embedded once; the GLB copy must decode to exactly the same 8-bit pixels.
                     images_pixel_ok.setdefault(tkey, []).append(rel)
@@ -338,7 +377,9 @@ def build(data):
         textures[key] = {'meta': meta, 'uri': 'data:%s;base64,%s' % (mime, base64.b64encode(raw).decode('ascii'))}
         tex_stats.append({'key': key, 'file': f, 'sha256': h, 'bytes': len(raw), 'size': '%dx%d' % (w, ht), 'channels': ch,
                           'role': role, 'mime': mime, 'glbImage': img, 'byteIdenticalToGlbImageIn': sorted(images_ok.get(key, [])),
-                          'pixelIdenticalReencodedGlbImageIn': sorted(images_pixel_ok.get(key, []))})
+                          'pixelIdenticalReencodedGlbImageIn': sorted(images_pixel_ok.get(key, [])),
+                          'reencodedGlbImageSha256': ORM_GLB_IMAGE_SHA256.get(key) if images_pixel_ok.get(key) else None,
+                          'shippedBytes': 'the standalone export file (sha256 above), base64 in the data: URI'})
         if not images_ok.get(key) and not images_pixel_ok.get(key):
             die('texture %s is not embedded in any GLB' % key)
     meta = {
@@ -423,8 +464,19 @@ def main():
             'textureSha256': {f: h for f, h, _, _ in sorted(TEXTURES.values())},
             'previewsHashedNotEmbedded': dict(sorted(PREVIEWS.items())),
             'acceptedCaveats': manifest['approval']['accepted_caveats'],
-            'licenceNote': 'Owner workshop pack (procedural Blender work in the owner asset workshop). Publication and production '
-                           'licensing acceptance are separate owner gates.',
+            'licenceNote': 'Geometry (path and road corridors, gravel patch) and the cross-section blend masks are original work '
+                           'made in the owner asset workshop (Blender Python, NumPy). The six atlas textures composite nine CC0 '
+                           'photo-scanned source textures (eight Poly Haven, one ambientCG), regraded, resampled and composed '
+                           'into atlas strips. Per-source authors, URLs and hashes: workshop reports/PROVENANCE-AND-LICENCES.md '
+                           'and textures/src/SOURCES.sha256 (not copied here). Publication and production licensing acceptance '
+                           'remain separate owner gates.',
+            'thirdPartyCc0Sources': {
+                'reference': '/media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/reports/PROVENANCE-AND-LICENCES.md',
+                'polyHaven': ['forest_ground_04', 'forrest_ground_01', 'gravel_floor_02', 'leafy_grass', 'mud_forest',
+                              'pebble_ground_01', 'rock_ground_02', 'rocky_trail'],
+                'ambientCG': ['Moss002'],
+                'licence': 'CC0 (all nine)',
+            },
         },
         'output': {
             'file': 'Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/paths-road.js (generated PATHS-ROAD block only)',

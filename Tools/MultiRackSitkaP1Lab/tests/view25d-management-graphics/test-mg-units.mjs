@@ -798,9 +798,26 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
     ga.reduce((n, a) => n + a.stemBaseChecked, 0) === stemCount && gb.skinStemChecked === stemCount && gb.skinStemMax <= 1e-6 &&
     gb.skins === 2 && gb.pickHidden.every((v) => v === false) && gb.pickY === 0 && !gb.displayPickable,
     `GR-U12 Sitka racks draw a display-only relief skin (max ${Math.max(...ga.map((a) => a.maxAbsDisplacementM))} m); at all ${gb.skinStemChecked} stem centres a raycast through the production skin mesh lands within ${gb.skinStemMax.toExponential(1)} m of the pick ground (diagnostic ${Math.max(...ga.map((a) => a.stemBaseMaxOffsetM)).toExponential(1)} m over ${ga.reduce((n, a) => n + a.stemBaseChecked, 0)} stems); the hidden pick ground still answers at the engine elevation (${gb.pickY} m); no relief / strip / scatter mesh is pickable`);
-  ok(gb.strips === 1 && gb.ground.rackStrip.modules === 1 && gb.ground.rackStrip.triangles === 336 && gb.ground.corridor.drawnModules === 1 &&
+  // GR-U13: the gravel road is centred on the same shared x = 20 edge. Its drawn modules take over the strip by Z span, so the
+  // one trunk-clear strip module (z 20..40) sits wholly under drawn road and no strip mesh is drawn there.
+  const gbRoad = gb.ground.pathsRoad;
+  ok(gbRoad.drawn === true && gbRoad.drawnOutput.modules.road > 0 && gbRoad.drawnOutput.triangles.road > 0 &&
+    gb.strips === 0 && gb.ground.rackStrip.modules === 0 && gb.ground.rackStrip.triangles === 0 && gb.ground.corridor.drawnModules === 0 &&
+    gb.ground.corridor.eligibleModules === 1 &&
     gb.scatter.length === 5 && gb.scatter.every((m) => !m.castShadow && m.receiveShadow),
-    `GR-U13 the scene draws exactly the clear strip module (${gb.ground.rackStrip.triangles} triangles) and 5 scatter batches (receive, cast no shadow)`);
+    `GR-U13 the road on the shared edge is drawn (${gbRoad.drawnOutput.modules.road} modules, ${gbRoad.drawnOutput.triangles.road} triangles) and replaces the trunk-clear strip module under it (strip meshes ${gb.strips}, corridor drawnModules ${gb.ground.corridor.drawnModules} of ${gb.ground.corridor.eligibleModules} eligible); 5 scatter batches (receive, cast no shadow)`);
+  // GR-U13b F2 fallback: the same racks plus standing trunks 2.4 m east of the centreline (x = 22.5 m, r 0.1 m), one at the
+  // centre of each 4 m road module. Every 5.6 m road module (half-width 2.8 m) is touched, while the 4 m strip (half-width
+  // 2.0 m) stays clear of them, so the road draws nothing and the trunk-clear strip module is drawn in full.
+  // (One trunk can block at most two 4 m road modules; the remaining road modules would still replace the strip, so the
+  // fallback needs one blocker per road module.)
+  const roadBlockers = Array.from({ length: 10 }, (_, k) => tree('B-8' + k, 22.5, 2 + 4 * k, { dbhCm: 20 }));
+  const fb = groundBuild([r1, rackArea('B', 20, [...sitka('B', 20), ...roadBlockers])], known);
+  const fbRoad = fb.ground.pathsRoad;
+  ok(fbRoad.road.moduleTotal === 10 && fbRoad.road.eligibleModules === 0 && fbRoad.road.modules.every((m) => m.skip === 'trunk') &&
+    fbRoad.drawnOutput.modules.road === 0 && fbRoad.drawnOutput.triangles.road === 0 &&
+    fb.strips === 1 && fb.ground.rackStrip.modules === 1 && fb.ground.rackStrip.triangles === 336 && fb.ground.corridor.drawnModules === 1,
+    `GR-U13b F2 fallback: with every road module blocked by a trunk outside the strip (${fbRoad.road.eligibleModules} of ${fbRoad.road.moduleTotal} road modules eligible, ${fbRoad.drawnOutput.modules.road} drawn) the clear strip module is drawn (strip meshes ${fb.strips}, ${fb.ground.rackStrip.triangles} triangles, corridor drawnModules ${fb.ground.corridor.drawnModules})`);
   const mixed = groundBuild([rackArea('A', 0, sitka('A', 0, { speciesId: 'beech' })), r2], known);
   ok(mixed.ground.areas[0].surface !== 'sitka-floor' && !mixed.ground.areas[0].relief && mixed.strips === 0 && /Sitka floor/.test(mixed.ground.corridor.reason),
     `GR-U14 a broadleaf Rack 1 keeps the V2 floor without relief, so no strip is drawn (${mixed.ground.corridor.reason})`);

@@ -3,8 +3,11 @@
 // - payload integrity: workshop manifest bytes + SHA-256, the 13 pinned pack files, provenance block hash == the generated
 //   block actually in paths-road.js, five models with the manifest triangle counts and bounds, six textures, and no runtime
 //   loader (fetch / GLTFLoader / object URL) anywhere in the module;
-// - decode: attribute lengths, index counts and ranges, exact reproduction of manifest size / corridor width / skirt / surface
-//   height / snap rows from the decoded (uint16-quantised) vertices;
+// - decode: attribute lengths, index counts and ranges, reproduction of manifest size / corridor width / skirt / surface
+//   height / snap rows from the decoded (uint16-quantised) vertices (tolerance based: 2 mm sizes, 0.1-0.2 mm heights), and
+//   the bend angle MEASURED from the decoded end rows of vertices against the manifest's 30 deg (tolerance 0.05 deg);
+// - shipped bytes: every embedded texture's data: URI is decoded and hashed here, and must equal the pinned workshop file
+//   (D-5a: the ORM PNGs ship the standalone export; the GLB's re-encoded copy is pinned separately in the provenance);
 // - materials: separate path and road MeshStandardMaterials, ORM as roughness map, normal maps, flipY false, colour spaces
 //   (with a mock Image decoder), untextured but complete in plain Node;
 // - dispose: geometries, materials and textures released exactly once, also through createSharedPrimitives().dispose().
@@ -20,6 +23,7 @@ import {
   PATHS_ROAD_DIMENSIONS,
   createPathsRoadAssets,
   decodePathsRoadPayload,
+  pathsRoadTextureUri,
 } from '../../src/Ui/multi/map/view25d/paths-road.js';
 import { createSharedPrimitives } from '../../src/Ui/multi/map/view25d/geometry.js';
 
@@ -59,6 +63,9 @@ const MODEL_FACTS = {
   forest_road_bend_30deg: { triangles: 704, size: [5.765, 5.404, 0.097], corridor: 5.6, surfaceMin: 0.0059, material: 'road', straight: false },
   road_gravel_patch_01: { triangles: 180, size: [1.638, 1.039, 0.048], peak: 0.0284, material: 'road' },
 };
+// Manifest: both bends 'turn LEFT 30 deg A->B' (snap outward directions +/-15 deg off the axis); straights do not turn.
+const BEND_DEG = 30;
+const BEND_TOL_DEG = 0.05;
 const TEXTURE_KEYS = ['ccf-path-albedo', 'ccf-path-normal', 'ccf-path-orm', 'ccf-road-albedo', 'ccf-road-normal', 'ccf-road-orm'];
 
 // 1. Payload integrity.
@@ -96,8 +103,21 @@ const keys = Object.keys(data.models).sort();
 ok(JSON.stringify(keys) === JSON.stringify(Object.keys(MODEL_FACTS).sort()), `five models: ${keys.join(', ')}`);
 ok(JSON.stringify(data.textureKeys) === JSON.stringify(TEXTURE_KEYS) && TEXTURE_KEYS.every((k) => data.textureMeta[k].width === 1024 && data.textureMeta[k].height === 1024),
   'six 1024 px textures embedded (path / road albedo, normal, ORM); previews not embedded');
-ok(TEXTURE_KEYS.every((k) => data.textureMeta[k].sha256 === PACK_FILES['textures/' + k.replace(/-/g, '_') + (k.endsWith('orm') ? '.png' : '.jpg')]),
-  'each embedded texture is the pinned standalone file (sha256 in its metadata)');
+const texFile = (k) => 'textures/' + k.replace(/-/g, '_') + (k.endsWith('orm') ? '.png' : '.jpg');
+const shipped = Object.fromEntries(TEXTURE_KEYS.map((k) => {
+  const uri = pathsRoadTextureUri(k);
+  const m = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(uri || '');
+  assert.ok(m, k + ' is a base64 data: URI');
+  const bytes = Buffer.from(m[2], 'base64');
+  return [k, { mime: m[1], bytes, sha: sha256(bytes) }];
+}));
+ok(TEXTURE_KEYS.every((k) => shipped[k].sha === PACK_FILES[texFile(k)] && shipped[k].sha === data.textureMeta[k].sha256 &&
+  shipped[k].sha === prov.source.textureSha256[texFile(k)] && shipped[k].mime === data.textureMeta[k].mime && data.textureMeta[k].uriBytes === pathsRoadTextureUri(k).length),
+  'the bytes actually shipped (each data: URI decoded and hashed here) equal the pinned workshop file, the payload metadata and the provenance, for all six textures');
+const ormProv = prov.embeddedTextures.filter((t) => t.role === 'orm');
+ok(ormProv.length === 2 && ormProv.every((t) => t.byteIdenticalToGlbImageIn.length === 0 && t.pixelIdenticalReencodedGlbImageIn.length > 0 &&
+  /^[0-9a-f]{64}$/.test(t.reencodedGlbImageSha256) && t.reencodedGlbImageSha256 !== t.sha256 && shipped[t.key].sha === t.sha256),
+  'D-5a: each ORM ships the standalone export (hashed above); the GLB\'s re-encoded copy is pixel-checked and pinned separately in the provenance');
 const runtime = source.slice(0, begin);
 const code = runtime.split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n'); // comments may mention what is NOT used
 ok(!/\bfetch\s*\(/.test(code) && !/GLTFLoader|XMLHttpRequest/.test(code) && !/createObjectURL|objectURL|Blob\(/i.test(code) && !/\bimport\s*\(/.test(code),
@@ -105,7 +125,16 @@ ok(!/\bfetch\s*\(/.test(code) && !/GLTFLoader|XMLHttpRequest/.test(code) && !/cr
 ok(/^import \{[^}]+\} from '\.\/vendor\/three\.module\.min\.js';$/m.test(runtime) && (runtime.match(/^import /gm) || []).length === 1,
   'paths-road.js imports only the vendored Three.js (no cycle with geometry.js)');
 
-// 2. Decode: lengths, ranges and exact manifest reproduction.
+// 2. Decode: lengths, ranges and manifest reproduction (tolerance based).
+// Unit (x, z) direction of an end row of vertices: through its two lateral extremes.
+const rowDirection = (xs, zs, row, sp) => {
+  const lat = row.map((i) => [(xs[i] - sp.position[0]) * -sp.outward[2] + (zs[i] - sp.position[2]) * sp.outward[0], i]).sort((a, b) => a[0] - b[0]);
+  const lo = lat[0][1], hi = lat[lat.length - 1][1];
+  const dx = xs[hi] - xs[lo], dz = zs[hi] - zs[lo], n = Math.hypot(dx, dz);
+  return [dx / n, dz / n];
+};
+const measuredBend = {};
+let modelsChecked = 0;
 for (const [key, f] of Object.entries(MODEL_FACTS)) {
   const m = data.models[key];
   const vc = m.vertexCount;
@@ -126,24 +155,35 @@ for (const [key, f] of Object.entries(MODEL_FACTS)) {
     assert.ok(Math.abs(Math.min(...ys) - -0.025) < 1e-4 && m.skirtEdgeM === -0.025, key + ' skirt edge -25 mm');
     const surfaceMin = Math.min(...ys.filter((y) => y > -0.02));
     assert.ok(Math.abs(surfaceMin - f.surfaceMin) < 2e-4 && m.surfaceAboveFloorMinM === f.surfaceMin, `${key} surface min ${surfaceMin} vs ${f.surfaceMin}`);
+    const dirs = {};
     for (const name of ['A_entry', 'B_exit']) {
       const sp = m.snapPoints[name];
       const row = [];
       for (let i = 0; i < vc; i++) if (Math.abs((xs[i] - sp.position[0]) * sp.outward[0] + (zs[i] - sp.position[2]) * sp.outward[2]) < 2e-3) row.push(i);
       assert.equal(row.length, sp.rowVertices, `${key} ${name} end row`);
+      dirs[name] = rowDirection(xs, zs, row, sp);
     }
+    // Bend angle from the decoded geometry: both end rows run across the corridor, so the angle between them is the turn.
+    let bend = Math.acos(Math.min(1, Math.abs(dirs.A_entry[0] * dirs.B_exit[0] + dirs.A_entry[1] * dirs.B_exit[1]))) * 180 / Math.PI;
+    measuredBend[key] = bend;
+    assert.ok(Math.abs(bend - (f.straight ? 0 : BEND_DEG)) <= BEND_TOL_DEG, `${key} measured bend ${bend.toFixed(4)} deg vs ${f.straight ? 0 : BEND_DEG} deg`);
+    assert.ok(Math.abs(bend - m.bendDeg) <= 0.01, `${key} packer bendDeg ${m.bendDeg} vs test measurement ${bend.toFixed(4)}`);
     if (f.straight) {
       assert.deepEqual(m.snapPoints.A_entry.position, [0, 0, 2]);
       assert.deepEqual(m.snapPoints.B_exit.position, [0, 0, -2]);
       assert.equal(m.lengthM, 4);
-    } else {
-      assert.equal(m.bendDeg, 30);
     }
   } else {
     assert.ok(Math.abs(Math.max(...ys) - f.peak) < 2e-4 && m.peakM === f.peak, key + ' patch peak');
   }
+  modelsChecked += 1;
 }
-ok(true, 'decoded vertices reproduce every manifest size, corridor width, -25 mm skirt, surface minimum, snap end row and patch peak');
+ok(modelsChecked === 5 && Object.keys(measuredBend).length === 4,
+  'decoded vertices reproduce every manifest size (2 mm), corridor width (1 mm), -25 mm skirt (0.1 mm), surface minimum (0.2 mm), snap end row and patch peak (0.2 mm) for all 5 models');
+ok(['walking_path_bend_30deg', 'forest_road_bend_30deg'].every((k) => Math.abs(measuredBend[k] - BEND_DEG) <= BEND_TOL_DEG) &&
+  ['walking_path_straight_4m', 'forest_road_straight_4m'].every((k) => measuredBend[k] <= BEND_TOL_DEG),
+  `bend angle measured from the decoded end rows (not the model name): path ${measuredBend.walking_path_bend_30deg.toFixed(3)} deg, road ${measuredBend.forest_road_bend_30deg.toFixed(3)} deg ` +
+  `vs the manifest's 30 deg (tolerance ${BEND_TOL_DEG} deg); straights ${measuredBend.walking_path_straight_4m.toFixed(3)} / ${measuredBend.forest_road_straight_4m.toFixed(3)} deg`);
 ok(PATHS_ROAD_DIMENSIONS.road.widthM === data.models.forest_road_straight_4m.corridorWidthM &&
   PATHS_ROAD_DIMENSIONS.path.widthM === data.models.walking_path_straight_4m.corridorWidthM &&
   PATHS_ROAD_DIMENSIONS.road.moduleLengthM === data.models.forest_road_straight_4m.lengthM &&
