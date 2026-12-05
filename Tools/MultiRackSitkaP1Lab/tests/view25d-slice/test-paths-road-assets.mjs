@@ -8,7 +8,8 @@
 // - materials: separate path and road MeshStandardMaterials, ORM as roughness map, normal maps, flipY false, colour spaces
 //   (with a mock Image decoder), untextured but complete in plain Node;
 // - dispose: geometries, materials and textures released exactly once, also through createSharedPrimitives().dispose().
-// If the read-only workshop is present on this machine its SHA256SUMS.txt is also cross-checked (skipped otherwise).
+// If the read-only workshop is present on this machine its SHA256SUMS.txt is also cross-checked, and the normal-map green
+// sign is proved from each GLB's authored TANGENT (see section 3b; both skipped otherwise).
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -159,13 +160,74 @@ ok(plain.available && plain.state === 'ready' && plain.ready && !plain.textured 
   pathMat.name === 'paths-road-path' && roadMat.name === 'paths-road-road' && pathMat.type === 'MeshStandardMaterial' && roadMat.type === 'MeshStandardMaterial',
   'Node: separate path and road MeshStandardMaterials, ready at once, untextured (like createAssetPrimitives)');
 ok([pathMat, roadMat].every((m) => m.metalness === 0 && m.roughness === 1 && m.map === null && m.normalScale.x === 1 && m.normalScale.y === -1),
-  'materials: metalness 0, roughness 1, normal scale (1, -1) for derivative tangents with flipY false');
+  'materials: metalness 0, roughness 1, normal scale (1, -1) for screen-space-derivative tangents with flipY false (proved in 3b)');
 ok(plain.models.road_gravel_patch_01.material === roadMat && plain.models.forest_road_straight_4m.material === roadMat &&
   plain.models.forest_road_bend_30deg.material === roadMat && plain.models.walking_path_straight_4m.material === pathMat && plain.models.walking_path_bend_30deg.material === pathMat,
   'road pieces and the gravel patch share the road material; both path pieces the path material');
 ok(Object.values(plain.models).every((m) => m.geometry.getAttribute('position').count === m.data.vertexCount && m.geometry.index.count === m.data.triangles * 3 &&
   m.geometry.getAttribute('normal').normalized === true && !m.geometry.getAttribute('tangent')),
   'one BufferGeometry per model (int8 normals normalised, no tangent attribute)');
+
+// 3b. Normal-map green sign (repair, coordinator finding 2). The meshes carry no tangent attribute (asserted above), so the
+// vendored three r180 shader builds its tangent frame with getTangentFrame(): its B column follows +dP/dv in the sampled UV
+// space (glTF UVs, V down, because flipY is false), and mapN.xy *= normalScale. glTF 2.0 defines the normal texture's +Y
+// (green) axis by the authored bitangent cross(N, T.xyz) * T.w. If that bitangent points along -dP/dv on every triangle
+// corner of every GLB, green must be negated: normalScale.y = -1. Checked here against the read-only workshop GLBs.
+function glbAttributes(path) {
+  const buf = readFileSync(path);
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  assert.equal(dv.getUint32(0, true), 0x46546c67, path + ' is a GLB');
+  let off = 12, json = null, bin = null;
+  while (off < dv.getUint32(8, true)) {
+    const len = dv.getUint32(off, true), type = dv.getUint32(off + 4, true);
+    if (type === 0x4e4f534a) json = JSON.parse(buf.subarray(off + 8, off + 8 + len).toString('utf8'));
+    if (type === 0x004e4942) bin = buf.subarray(off + 8, off + 8 + len);
+    off += 8 + len;
+  }
+  const read = (i) => {
+    const a = json.accessors[i], bv = json.bufferViews[a.bufferView];
+    const n = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[a.type];
+    const size = { 5126: 4, 5125: 4, 5123: 2 }[a.componentType];
+    const stride = bv.byteStride || size * n, base = bin.byteOffset + (bv.byteOffset || 0) + (a.byteOffset || 0);
+    const v = new DataView(bin.buffer);
+    const get = { 5126: (o) => v.getFloat32(o, true), 5125: (o) => v.getUint32(o, true), 5123: (o) => v.getUint16(o, true) }[a.componentType];
+    return Array.from({ length: a.count }, (_, k) => Array.from({ length: n }, (__, c) => get(base + k * stride + c * size)));
+  };
+  const prim = json.meshes[0].primitives[0];
+  return { P: read(prim.attributes.POSITION), N: read(prim.attributes.NORMAL), UV: read(prim.attributes.TEXCOORD_0), T: read(prim.attributes.TANGENT), I: read(prim.indices).map((x) => x[0]) };
+}
+if (existsSync(join(WORKSHOP, 'glb'))) {
+  const sub = (a, b) => a.map((x, i) => x - b[i]);
+  const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const unit = (a) => { const l = Math.hypot(...a); return a.map((x) => x / l); };
+  let corners = 0, antiParallel = 0, tangentAlongU = 0, maxCos = -Infinity;
+  for (const f of Object.keys(PACK_FILES).filter((k) => k.endsWith('.glb')).sort()) {
+    const { P, N, UV, T, I } = glbAttributes(join(WORKSHOP, f));
+    for (let k = 0; k < I.length; k += 3) {
+      const [i0, i1, i2] = [I[k], I[k + 1], I[k + 2]];
+      const e1 = sub(P[i1], P[i0]), e2 = sub(P[i2], P[i0]);
+      const du1 = UV[i1][0] - UV[i0][0], dv1 = UV[i1][1] - UV[i0][1], du2 = UV[i2][0] - UV[i0][0], dv2 = UV[i2][1] - UV[i0][1];
+      const r = 1 / (du1 * dv2 - du2 * dv1);
+      assert.ok(Number.isFinite(r), f + ' has no degenerate UV triangle');
+      const dPdu = unit([0, 1, 2].map((c) => (e1[c] * dv2 - e2[c] * dv1) * r));
+      const dPdv = unit([0, 1, 2].map((c) => (e2[c] * du1 - e1[c] * du2) * r));
+      for (const i of [i0, i1, i2]) {
+        const bitangent = unit(cross3(N[i], T[i]).map((x) => x * T[i][3]));
+        const c = dot3(bitangent, dPdv);
+        corners += 1;
+        if (c < 0) antiParallel += 1;
+        if (dot3(T[i], dPdu) > 0) tangentAlongU += 1;
+        maxCos = Math.max(maxCos, c);
+      }
+    }
+  }
+  ok(corners === 8220 && antiParallel === corners && tangentAlongU === corners,
+    `workshop present: on all ${corners} triangle corners of the five GLBs the authored glTF bitangent (normal-map +Y / green) points along -dP/dv ` +
+    `(max cos ${maxCos.toFixed(4)}) and the tangent along +dP/du, so the derivative tangent frame needs normalScale.y = -1`);
+} else {
+  console.log('NOTE workshop exports not present on this machine: normal-map green-sign check against the GLB tangents skipped');
+}
 
 // 4. Materials with a mock Image decoder: textures, ORM roughness, normal maps, flipY, colour spaces, readiness, dispose.
 class MockImage {

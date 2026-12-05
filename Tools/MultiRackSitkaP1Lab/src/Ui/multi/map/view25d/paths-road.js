@@ -184,9 +184,11 @@ export function createPathsRoadAssets() {
       roughness: 1,
       metalness: 0,
     });
-    // The pack stores glTF (OpenGL +Y) normal maps and the meshes carry no tangents here, so Three.js builds the tangent frame
-    // from screen-space derivatives; with flipY false that needs the green axis negated, which is what Three's GLTFLoader does
-    // for a glTF mesh without TANGENT.
+    // Green sign: the pack's normal maps are glTF / OpenGL (+Y = image up). The payload drops TANGENT, so the vendored three
+    // r180 shader builds the tangent frame with getTangentFrame(), whose B column follows +dP/dv in the sampled UVs (glTF UVs,
+    // V down, because flipY is false); then mapN.xy *= normalScale. In every GLB the authored glTF bitangent (the map's +Y)
+    // points along -dP/dv instead (all 8,220 triangle corners; test-paths-road-assets.mjs section 3b), so green is negated
+    // here. This is not a DirectX conversion. If tangents are ever added to these geometries, this must go back to (1, 1).
     mat.normalScale = new Vector2(1, -1);
     mat.name = 'paths-road-' + key;
     materials[key] = mat;

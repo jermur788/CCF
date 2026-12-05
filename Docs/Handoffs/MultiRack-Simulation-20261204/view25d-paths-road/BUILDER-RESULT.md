@@ -177,3 +177,146 @@ strip; the strip still shows where no road piece can be drawn or when the pack i
 - On a non-planar area whose sampler falls back to nearest-sample heights, the pieces follow that stepped sampler, not the
   cell-polygon ground mesh.
 - The open module ends (accepted pack caveat: no end caps) can show a lip of up to about 7 cm at the end of a road run.
+
+---
+
+## REPAIR 1 — coordinator verification findings 1 and 2
+
+| Field | Value |
+|---|---|
+| Builder | claudeAgent / claude-opus-5-5 / high (sole author) |
+| Repairs on top of | `c18640f3` |
+| Repair commit | the commit that adds this section (SHA reported in the builder's reply) |
+| Browser / Edge / visual check | **not run** (no Windows node here). No screenshot or rendered check. |
+
+This section **supersedes** two statements above: the "Not verified" bullet saying U03–U07 were not run (and my guess that U06
+was unaffected, which was wrong), and the first "Residual risks" bullet about the normal-map sign, which is now proved
+(finding 2).
+
+### Finding 1 — `test-scots-pine-adapter-readiness.mjs` (U06) failed on its first assertion (regression, fixed)
+
+**Cause.** The adapter now starts the six paths-road textures on cold mount. The test's mock `Image` put every non-pine image in
+CORE, so cold mount parked 23 "CORE" images instead of 17. Also, `paths-road.js` was shared between the test's cases (only
+`adapter.js` / `geometry.js` got a per-case URL), so its page-level image cache would have carried parked paths-road images
+from one case into the next.
+
+**Fix (test only, `tests/view25d-slice/test-scots-pine-adapter-readiness.mjs`; no product code changed for this finding).**
+- New parked group `paths`. Its data-URI lengths come from `assets/paths-road-provenance.json` the same way the test already
+  derives pine's. The test also checks that there are six of them, all distinct, and none equal to a pine length.
+- The load hook now gives each case its own `paths-road.js` too (it rewrites geometry.js's `from './paths-road.js'` with the
+  case query and asserts that anchor is there).
+- `state()` now reports the paths-road state, `drawn` and error from `ground.pathsRoad`. It also reports the `paths-road:*`
+  meshes in the scene the fake renderer actually drew, and uses the `ground` diagnostics object's identity to tell whether a
+  rebuild happened.
+- Cold mount is now asserted honestly: **17 CORE + 6 pine + 6 paths-road** parked, path/road layer pending and absent.
+- The PATHS group stays held through the original cases. `staggered` now also asserts that CORE and pine both switch while
+  paths-road is still pending. Releasing it last adds the layer with exactly one scene rebuild, leaves `assetRebuilds` at 2,
+  and leaves `readyAfterMountMs` and the tree/ground render paths unchanged.
+- New case **`paths-first`**: paths-road settles alone. The layer is drawn (`paths-road:path`, `paths-road:patch` meshes in the
+  drawn scene). V2 stays procedural, ground stays procedural, pine stays hidden/pending, `assetRebuilds` = 0 and the mount is
+  not settled. Then CORE switches (rebuilds 1) and pine switches (rebuilds 2, settled) exactly as without the layer.
+- New case **`paths-fail`**: all paths-road textures fail. The failure is recorded (`embedded paths-road texture
+  ccf-path-albedo failed to decode`), the layer is absent, and there is no tree/ground readiness rebuild. CORE and pine then
+  switch normally (rebuilds 2, settled).
+- `unmounted` also releases the paths-road group after destroy (still no render).
+- What "no tree/ground rebuild" means here: settling the paths-road group **does** rebuild the stand scene once. That is how
+  the layer gets added (its state is part of the scene key). It does not count as a tree/ground readiness rebuild, does not
+  change the V2/ground/pine render path, and does not block or delay CORE or pine. The test asserts exactly this.
+- Mutation checks, both run on a temporary copy of `adapter.js` and then restored; the committed `adapter.js` is unchanged:
+  (a) removing the paths-road state from the scene key makes U06 fail (`staggered … layer ()`); (b) counting the paths-road
+  settle in `assetRebuilds` makes U06 fail (`assetRebuilds stays 3`).
+
+Result: `SCOTS-PINE-ADAPTER-READINESS PASS: 23 assertions` (base 14 + 9 new).
+
+### Finding 2 — `normalScale (1, -1)` in `paths-road.js` (resolved with evidence: **kept (1, −1)**; comment corrected)
+
+The coordinator was right that my original comment was unsupported. There is no GLTFLoader in this repository, and I had cited
+it from memory. The value itself is correct for these meshes, for the following reasons.
+
+**Evidence.**
+1. **Vendored Three.js r180** (`view25d/vendor/three.module.min.js`, provenance `0.180.0`, unpatched, sha256 `e2b5ee6b…0eb6`):
+   - The default is `normalScale:{value:new t(1,1)}`, so nothing upstream negates green for us.
+   - `normal_fragment_begin`: `#ifdef USE_TANGENT  tbn = mat3(vTangent, vBitangent, normal)  #else  tbn = getTangentFrame(
+     - vViewPosition, normal, vNormalMapUv )`. Our geometries have **no tangent attribute** (the payload drops TANGENT; U08
+     asserts `!geometry.getAttribute('tangent')`), so the `getTangentFrame` branch runs.
+   - `getTangentFrame`: `B = q1perp * st0.y + q0perp * st1.y`. This is the cotangent frame, so B is the surface gradient of v
+     and always satisfies `dot(B, ∂P/∂v) > 0`. In other words, B follows **+∂P/∂v** in the sampled UV space.
+   - `normal_fragment_maps`: `mapN = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0; mapN.xy *= normalScale; normal =
+     normalize(tbn * mapN)`. Green therefore tilts the normal along +∂P/∂v times `normalScale.y`.
+2. **UVs reach the shader unflipped.** `pack-paths.py` reads `TEXCOORD_0` and quantises it linearly (`quantise(g['uv'], 2)`,
+   decoded as `lo + q/65535·(hi−lo)`). `buildPathsRoadLayer` copies the UVs as they are. Every texture has `flipY false`. So
+   the shader samples glTF UVs, with V pointing down the image.
+3. **The authored tangents fix the map's +Y direction.** glTF 2.0 defines the normal texture's +Y (green) axis by the
+   bitangent `cross(N, T.xyz) · T.w`. The workshop states the maps are OpenGL (`scripts/make_atlases.py`: "_normal.jpg
+   (OpenGL)"; the moss source is ambientCG `…_NormalGL.jpg`). I compared that authored bitangent with ∂P/∂v at every triangle
+   corner of the five pinned workshop GLBs:
+
+   | GLB | corners | bitangent · ∂P/∂v < 0 | cos max | tangent · ∂P/∂u > 0 | T.w |
+   |---|---|---|---|---|---|
+   | forest_road_straight_4m | 2112 | 2112 | −0.9715 | 2112 | −1 |
+   | forest_road_bend_30deg | 2112 | 2112 | −0.9698 | 2112 | −1 |
+   | walking_path_straight_4m | 1728 | 1728 | −0.8732 | 1728 | −1 |
+   | walking_path_bend_30deg | 1728 | 1728 | −0.8302 | 1728 | −1 |
+   | road_gravel_patch_01 | 540 | 540 | −0.9435 | 540 | +1 |
+
+   On **all 8,220 corners** the map's +Y points along **−∂P/∂v**, never along +∂P/∂v. (The patch has the opposite T.w because
+   its UVs are mirrored relative to the corridor pieces. The conclusion is the same, and the derivative frame handles the mirror
+   by itself.)
+
+**Conclusion.** With derivative tangents, `normalScale.y = +1` would tilt the green component along +∂P/∂v, the opposite of
+what the map encodes. `(1, −1)` is what makes the shader match the authored glTF tangent frame. It is **not** a DirectX
+conversion: the maps are OpenGL, and the negation compensates for glTF's downward V axis in a frame built from derivatives.
+If tangents are ever added to these geometries, the value must go back to `(1, 1)`.
+
+**Changes.**
+- `paths-road.js`: comment rewritten to give the actual reasoning (vendored shader branch, glTF V down, authored-bitangent
+  evidence, and the `(1, 1)` caveat if tangents are added). The value is unchanged, so the generated block is untouched.
+- `test-paths-road-assets.mjs`: new section 3b. When the read-only workshop is present it parses the five GLBs (POSITION,
+  NORMAL, TEXCOORD_0, TANGENT, indices) and asserts the table above: 8,220 corners, all anti-parallel, all tangents along
+  +∂P/∂u. When the workshop is absent it prints a `NOTE` and skips, like the existing SHA256SUMS cross-check. The material
+  assertion message now points to 3b. U08 is now 27 assertions.
+- `normal-green-sign-check.py` + `normal-green-sign-check.json` (this folder): an independent Python cross-check of the same
+  comparison and its output. It agrees with the Node test (max cos −0.8302, 8,220 corners).
+
+### Commands and actual results (worktree root, after the repair edits, before the repair commit)
+
+| Command | Result |
+|---|---|
+| `/usr/bin/dotnet build Tools/MultiRackSitkaP1Lab/src/Ui/SitkaP1.Ui.csproj -c Release` | Build succeeded, **0 Warning(s), 0 Error(s)** |
+| `node Tools/MultiRackSitkaP1Lab/build/2d-gate/module-graph.mjs` | exit 0, `MODULE-GRAPH PASS: 33 modules, acyclic, all reachable from main.js, 1 module script tag` |
+| `node …/tests/view25d-slice/test-paths-road-assets.mjs` | exit 0, `PATHS-ROAD-ASSETS PASS: 27 assertions` (workshop present, 3b ran) |
+| `node …/tests/view25d-slice/test-paths-road-layout.mjs` | exit 0, `PATHS-ROAD-LAYOUT PASS: 44 assertions` |
+| `node …/tests/view25d-slice/test-species-geometry.mjs` | exit 0, `SPECIES-GEOMETRY PASS: 31 assertions` |
+| `node …/tests/view25d-slice/test-log-orientation.mjs` | exit 0, `LOG-ORIENTATION PASS: 8 finite bearings + 5 non-finite defaults + sloped normal verified under right-handed FR-7` |
+| `node …/tests/view25d-slice/test-scots-pine-adapter-readiness.mjs` | exit 0, `SCOTS-PINE-ADAPTER-READINESS PASS: 23 assertions` (was FAIL on assertion 1) |
+| `node …/tests/view25d-slice/test-scots-pine-assets.mjs` | exit 0, `SCOTS-PINE-ASSETS PASS: 30 assertions` |
+| `node …/tests/view25d-slice/test-scots-pine-picking.mjs` | exit 0, `SCOTS-PINE-PICKING PASS: 13 assertions` |
+| `node …/tests/view25d-slice/test-scots-pine-readiness.mjs` | exit 0, `SCOTS-PINE-READINESS PASS: 17 assertions` |
+| `node …/tests/view25d-slice/test-scots-pine-driver-guard.mjs` | exit 0, `SCOTS-PINE-DRIVER-GUARD PASS: 10 assertions` (vm + mocked CDP; no browser) |
+| `python3 -I -B …/view25d/assets/pack-paths.py --exports /media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/exports --check` | exit 0; block reproducible PASS; provenance matches PASS; block sha256 `54aa3b37…b8cc` (7,403,937 bytes, unchanged) |
+| `python3 -I -B Docs/Handoffs/…/view25d-paths-road/normal-green-sign-check.py <workshop>/exports/glb` | exit 0; output committed as `normal-green-sign-check.json` |
+
+These are all nine `test-*.mjs` files in `tests/view25d-slice` (U01–U09). `run-view25d-slice-edge.sh` itself was not run,
+because it needs the Windows node / Edge driver.
+
+### Files changed by this repair
+
+```
+M  Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/paths-road.js                       (comment only)
+M  Tools/MultiRackSitkaP1Lab/tests/view25d-slice/test-paths-road-assets.mjs
+M  Tools/MultiRackSitkaP1Lab/tests/view25d-slice/test-scots-pine-adapter-readiness.mjs
+M  Docs/Handoffs/MultiRack-Simulation-20261204/view25d-paths-road/BUILDER-RESULT.md
+A  Docs/Handoffs/MultiRack-Simulation-20261204/view25d-paths-road/normal-green-sign-check.py
+A  Docs/Handoffs/MultiRack-Simulation-20261204/view25d-paths-road/normal-green-sign-check.json
+```
+
+`routing-ledger.jsonl` stays untracked and was not modified by the builder.
+
+### Remaining risk after the repair
+
+- No rendered check. The sign is now proved analytically and from the authored tangents, but how the gravel actually looks
+  (strength, seams, lighting) has still not been seen on screen.
+- U08's section 3b, like the SHA256SUMS cross-check, runs only where the read-only workshop exists. Elsewhere it is skipped
+  with a `NOTE`, and the committed `normal-green-sign-check.json` remains the record.
+- The other residual risks above still apply unchanged (footprint, endpoint-only shared edges, logs not gating, stepped
+  sampler, open module ends).
