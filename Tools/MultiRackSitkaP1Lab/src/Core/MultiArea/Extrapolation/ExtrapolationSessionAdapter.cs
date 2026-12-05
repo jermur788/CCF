@@ -1,3 +1,4 @@
+using SitkaP1.Core.Corridors;
 using SitkaP1.Core.Corridors.Year0;
 using SitkaP1.Core.SpeciesWave2;
 
@@ -7,54 +8,69 @@ namespace SitkaP1.Core.Extrapolation;
 /// Read-only bridge from a live multi-area session to the neutral <see cref="ExtrapolationInput"/>, so Part 2 can wire the
 /// screen later without changing the algorithm. It only calls the session's existing read methods (never a command and never
 /// a UI read-out builder) and copies plain facts: living stems, stems felled by the Work Plan this year, pending and approved
-/// Fell orders, Crop and Habitat marks, species, site moisture, and the Year-0 extraction rack strip where the woodland has one.
+/// Fell and Prune orders, Crop and Habitat marks, species, site moisture, the Year-0 extraction rack strip where the woodland
+/// has one, and any extraction corridors the caller supplies from its rack planner.
 /// </summary>
 internal static class ExtrapolationSessionAdapter
 {
     /// <summary>
-    /// Reads one committed state of <paramref name="session"/>. The session view and the Phase 2 species read are two lock
-    /// acquisitions, so their source tokens and plan-state revisions are compared and a moved session is refused rather than
-    /// mixed.
+    /// Reads one committed state of <paramref name="session"/>. The session view, the Stage 4 (Prune order) read and the
+    /// Phase 2 species read are separate lock acquisitions, so their source tokens and plan-state revisions are compared and
+    /// a moved session is refused rather than mixed. <paramref name="plannedCorridors"/> is the authoritative corridor set
+    /// from the caller's rack planner (Part 2); Part 1 never invents one. Every corridor except a Cancelled one protects the
+    /// stems inside it.
     /// </summary>
     internal static ExtrapolationInput FromSession(MultiAreaContinuation session, string sourceAreaId,
-        IEnumerable<string> targetAreaIds)
+        IEnumerable<string> targetAreaIds, IReadOnlyList<CorridorRecord>? plannedCorridors = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         var moisture = session.ReadSiteMoisture();
         var view = session.ReadView();
+        var stage4 = session.ReadStage4View();
+        RequireSameRevision(view, stage4.Source, stage4.PlanStateRevision);
         IReadOnlyDictionary<string, string> species = new Dictionary<string, string>(StringComparer.Ordinal);
         if (session.SelectedModels.IsPhase2)
         {
             var phase2 = session.ReadPhase2View();
-            if (phase2.Source != view.Source || phase2.PlanStateRevision != view.PlanStateRevision)
-                throw new P1Refusal("ExtrapolationSourceMoved",
-                    "the woodland changed while it was being read; nothing was proposed, read it again");
+            RequireSameRevision(view, phase2.Source, phase2.PlanStateRevision);
             species = phase2.TreeSpecies;
         }
-        Func<double, double, bool>? inCorridor = null;
+        Func<double, double, bool>? inStarterStrip = null;
         if (session.GenesisRecipe?.Recipe is { ClearYear0RackCorridor: true } recipe)
         {
             Year0RackLayoutResult layout = Year0RackClearance.BuildLayout(recipe);
-            inCorridor = (x, z) => layout.IsInsideUnplantedRack(x, z, 0.0);
+            inStarterStrip = (x, z) => layout.IsInsideUnplantedRack(x, z, 0.0);
         }
-        return FromView(view, species, moisture, inCorridor, sourceAreaId, targetAreaIds);
+        return FromView(view, stage4, species, moisture, inStarterStrip, plannedCorridors, sourceAreaId, targetAreaIds);
     }
 
     /// <summary>
-    /// The neutral input from one session view. <paramref name="species"/> maps non-Sitka tree IDs to their live species ID
-    /// (a missing ID is Sitka, the session's own default); <paramref name="moisture"/> null means no site class.
+    /// The neutral input from one session view and the Stage 4 view of the SAME committed revision (refused otherwise).
+    /// <paramref name="species"/> maps non-Sitka tree IDs to their live species ID (a missing ID is Sitka, the session's own
+    /// default); <paramref name="moisture"/> null means no site class. A stem is in an extraction corridor when
+    /// <paramref name="inCorridor"/> says so or it lies inside any non-Cancelled corridor of <paramref name="plannedCorridors"/>.
     /// </summary>
-    internal static ExtrapolationInput FromView(MultiAreaSessionView view, IReadOnlyDictionary<string, string> species,
-        SiteMoistureField? moisture, Func<double, double, bool>? inCorridor, string sourceAreaId, IEnumerable<string> targetAreaIds)
+    internal static ExtrapolationInput FromView(MultiAreaSessionView view, MultiAreaStage4View stage4,
+        IReadOnlyDictionary<string, string> species, SiteMoistureField? moisture, Func<double, double, bool>? inCorridor,
+        IReadOnlyList<CorridorRecord>? plannedCorridors, string sourceAreaId, IEnumerable<string> targetAreaIds)
     {
         ArgumentNullException.ThrowIfNull(view);
+        ArgumentNullException.ThrowIfNull(stage4);
         ArgumentNullException.ThrowIfNull(species);
         ArgumentNullException.ThrowIfNull(targetAreaIds);
+        RequireSameRevision(view, stage4.Source, stage4.PlanStateRevision);
+        var corridors = (plannedCorridors ?? Array.Empty<CorridorRecord>())
+            .Where(corridor => corridor.Status != CorridorStatus.Cancelled).ToArray();
+        bool InCorridor(double x, double z) =>
+            (inCorridor?.Invoke(x, z) ?? false) || corridors.Any(corridor => corridor.Geometry.ContainsPoint(new CorridorPoint2D(x, z)));
+
         int year = view.Source.EcologicalYear;
         var areas = view.Areas.Select(area =>
         {
             var pending = FellIds(view.Pending, area.AreaId);
             var approved = FellIds(view.Approved?.Orders ?? Array.Empty<MultiAreaWorkOrder>(), area.AreaId);
+            var pendingPrunes = PruneIds(stage4.PendingPrunes, area.AreaId);
+            var approvedPrunes = PruneIds(stage4.ApprovedPrunes, area.AreaId);
             var crops = area.CropTreeIds.ToHashSet(StringComparer.Ordinal);
             var habitat = area.HabitatTreeIds.ToHashSet(StringComparer.Ordinal);
             var stems = area.Trees
@@ -69,11 +85,24 @@ internal static class ExtrapolationSessionAdapter
                         : ExtrapolationStemState.Living,
                     tree.IsLiving && crops.Contains(tree.TreeId),
                     tree.IsLiving && habitat.Contains(tree.TreeId),
-                    inCorridor?.Invoke(tree.XM, tree.ZM) ?? false))
+                    InCorridor(tree.XM, tree.ZM))
+                {
+                    PruneOrder = !tree.IsLiving ? ExtrapolationPruneOrder.None
+                        : approvedPrunes.Contains(tree.TreeId) ? ExtrapolationPruneOrder.Approved
+                        : pendingPrunes.Contains(tree.TreeId) ? ExtrapolationPruneOrder.Pending
+                        : ExtrapolationPruneOrder.None,
+                })
                 .ToArray();
             return new ExtrapolationAreaSnapshot(area.AreaId, area.AreaHa, Array.AsReadOnly(stems));
         }).ToArray();
         return new ExtrapolationInput(year, sourceAreaId, Array.AsReadOnly(targetAreaIds.ToArray()), Array.AsReadOnly(areas));
+    }
+
+    private static void RequireSameRevision(MultiAreaSessionView view, MultiAreaSourceToken source, int planStateRevision)
+    {
+        if (source != view.Source || planStateRevision != view.PlanStateRevision)
+            throw new P1Refusal("ExtrapolationSourceMoved",
+                "the woodland changed while it was being read; nothing was proposed, read it again");
     }
 
     // A stem felled by an executed Work Plan in the current simulation year. Natural deaths and earlier years' fellings are not.
@@ -84,5 +113,9 @@ internal static class ExtrapolationSessionAdapter
 
     private static HashSet<string> FellIds(IEnumerable<MultiAreaWorkOrder> orders, string areaId) =>
         orders.Where(order => order.Action == WorkAction.Fell && string.Equals(order.AreaId, areaId, StringComparison.Ordinal))
+            .Select(order => order.TreeId).ToHashSet(StringComparer.Ordinal);
+
+    private static HashSet<string> PruneIds(IEnumerable<MultiAreaPruneOrder> orders, string areaId) =>
+        orders.Where(order => string.Equals(order.AreaId, areaId, StringComparison.Ordinal))
             .Select(order => order.TreeId).ToHashSet(StringComparer.Ordinal);
 }

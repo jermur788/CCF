@@ -22,6 +22,18 @@ internal enum ExtrapolationStemState
     FelledThisYear = 3,
 }
 
+/// <summary>A tree-level Prune order on a living stem. Pruning removes no stem, so it never counts toward the basal-area cap.</summary>
+internal enum ExtrapolationPruneOrder
+{
+    None = 0,
+
+    /// <summary>Named by a pending (not yet approved) Work Plan Prune order.</summary>
+    Pending = 1,
+
+    /// <summary>Named by an approved, not yet executed Work Plan Prune order.</summary>
+    Approved = 2,
+}
+
 /// <summary>
 /// One stem of a rack's reconstructed pre-cut population: every living stem plus every stem felled by the Work Plan in the
 /// current year. Dead stems from earlier years or natural deaths are not stems of the pre-cut stand and are never listed.
@@ -39,6 +51,9 @@ internal sealed record ExtrapolationStem(
     bool IsHabitatMark,
     bool InExtractionCorridor)
 {
+    /// <summary>The Prune order naming this stem, if any. The proposal never selects a stem with a Prune order.</summary>
+    internal ExtrapolationPruneOrder PruneOrder { get; init; }
+
     /// <summary>Basal area of the stem in square metres (pi/40000 x DBH^2, DBH in cm), the lab's existing formula.</summary>
     internal double BasalAreaM2 => DbhCm * DbhCm * (Math.PI / 40000.0);
 

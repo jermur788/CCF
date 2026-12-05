@@ -32,12 +32,6 @@ internal static class ExtrapolationCalibration
     /// </summary>
     internal const double CompetitorAssociationMaxM = 8.0;
 
-    /// <summary>
-    /// B-ratio band treated as neither crown thinning nor thinning from below: B in [1 - band, 1 + band] is Neutral.
-    /// Gameplay calibration.
-    /// </summary>
-    internal const double BRatioNeutralBand = 0.05;
-
     // ------------------------------------------------------------------------------------------------ proposal generation
 
     /// <summary>

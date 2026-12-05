@@ -34,13 +34,13 @@ internal enum SampleTreatmentWindow
 /// <summary>The thinning tendency read from the B-ratio.</summary>
 internal enum ThinningTendency
 {
-    /// <summary>B &lt; 1 - band: removals take a larger share of basal area than of stems (crown thinning; larger canopy rivals).</summary>
+    /// <summary>B &lt; 1: removals take a larger share of basal area than of stems (crown thinning; larger canopy rivals).</summary>
     Crown = 0,
 
-    /// <summary>B within the neutral band.</summary>
+    /// <summary>B exactly 1 (removals take the same share of stems as of basal area).</summary>
     Neutral = 1,
 
-    /// <summary>B &gt; 1 + band: removals take a larger share of stems than of basal area (thinning from below).</summary>
+    /// <summary>B &gt; 1: removals take a larger share of stems than of basal area (thinning from below).</summary>
     Below = 2,
 }
 
@@ -115,6 +115,8 @@ internal enum ProtectedReason
     ApprovedFell = 3,
     FelledThisYear = 4,
     ExtractionCorridor = 5,
+    PendingPrune = 6,
+    ApprovedPrune = 7,
 }
 
 /// <summary>A target stem the player already marked or scheduled (or that sits in a corridor). The proposal never touches it.</summary>

@@ -94,8 +94,9 @@ internal static class ExtrapolationTests
         foreach (var id in ids)
         {
             T.True(byId.TryGetValue(id, out var stem), id + " is a stem of the target rack");
-            T.True(stem!.State == ExtrapolationStemState.Living && !stem.IsCropMark && !stem.IsHabitatMark && !stem.InExtractionCorridor,
-                id + " was free (living, unscheduled, unmarked, outside corridors)");
+            T.True(stem!.State == ExtrapolationStemState.Living && stem.PruneOrder == ExtrapolationPruneOrder.None &&
+                    !stem.IsCropMark && !stem.IsHabitatMark && !stem.InExtractionCorridor,
+                id + " was free (living, no Fell or Prune order, unmarked, outside corridors)");
         }
         T.True(p.Protected.All(x => !ids.Contains(x.TreeId, StringComparer.Ordinal)), "no protected stem is proposed");
         T.True(p.Summary.ProjectedBasalAreaRemovalShare <= ExtrapolationCalibration.BasalAreaRemovalCap + 1e-12,
@@ -338,6 +339,144 @@ internal static class ExtrapolationTests
             T.Eq(ProtectedReason.ApprovedFell, pa.Protected.Single(x => x.TreeId == near[1].TreeId).Reason, "approved Fell protected");
             T.Eq(Ser(p.Removals), Ser(pa.Removals), "same proposed removals while the order is approved");
             T.True(approved.Approved!.Orders.Count == 9 && c.ReadView().Approved!.Orders.Count == 9, "approved plan untouched");
+        });
+
+        T.Add("extrapolation: pending and approved Prune orders protect their stems and never count as removals", () =>
+        {
+            foreach (bool approve in new[] { false, true })
+            {
+                string variant = approve ? "approved: " : "pending: ";
+                var c = StarterSession();
+                MarkSample(c, Rack1, crops: 4, competitorsPerCrop: 2, habitat: true);
+                // Prune the stems the engine would otherwise propose as a competitor removal and as a Habitat Tree.
+                var baseline = Run(c).Targets.Single().Proposal!;
+                string pruneFell = baseline.Removals[0].TreeId;
+                string pruneHabitat = baseline.HabitatTrees.Single().TreeId;
+                var v = c.ReadView();
+                v = c.AddScheduledPrune(Fence(v), Rack2, pruneFell).View;
+                v = c.AddScheduledPrune(Fence(v), Rack2, pruneHabitat).View;
+                if (approve) v = c.Approve(Fence(v)).View;
+                var s4 = c.ReadStage4View();
+                T.Eq(approve ? 0 : 2, s4.PendingPrunes.Count, variant + "pending Prune orders");
+                T.Eq(approve ? 2 : 0, s4.ApprovedPrunes.Count, variant + "approved Prune orders");
+
+                var rootBefore = Root(c);
+                var input = ExtrapolationSessionAdapter.FromSession(c, Rack1, new[] { Rack2 });
+                var result = ExtrapolationEngine.Build(input);
+                T.True(ReferenceEquals(rootBefore, Root(c)), variant + "session unchanged");
+                var target = result.Targets.Single();
+                T.Eq(ComparabilityClass.Comparable, target.Comparability.Classification, variant + "a Prune is not a treatment warning");
+                var p = target.Proposal!;
+                var reason = approve ? ProtectedReason.ApprovedPrune : ProtectedReason.PendingPrune;
+                T.Eq(reason, p.Protected.Single(x => x.TreeId == pruneFell).Reason, variant + "pruned would-be removal protected");
+                T.Eq(reason, p.Protected.Single(x => x.TreeId == pruneHabitat).Reason, variant + "pruned would-be Habitat Tree protected");
+                var proposed = p.CropTrees.Select(x => x.TreeId).Concat(p.HabitatTrees.Select(x => x.TreeId))
+                    .Concat(p.Removals.Select(x => x.TreeId)).ToArray();
+                T.True(!proposed.Contains(pruneFell) && !proposed.Contains(pruneHabitat), variant + "no proposal on a pruned stem");
+                T.Eq(0.0, p.Summary.AlreadyScheduledBasalAreaM2PerHa, variant + "Prune orders are not removals in the 40% cap");
+                RequireSafeProposal(p, input.AreaOf(Rack2), result.Profile!);
+
+                if (approve)
+                {
+                    var plan = c.ReadView().Approved!;
+                    T.True(proposed.All(id => plan.Orders.All(o => o.TreeId != id) && s4.ApprovedPrunes.All(o => o.TreeId != id)),
+                        variant + "no proposal names a stem of the approved plan");
+                }
+                else
+                {
+                    // Staging the whole proposal through the session's own commands hits none of its guards (no duplicate
+                    // Work Plan order, no Habitat-on-Prune, no Crop-on-Fell refusal).
+                    foreach (var h in p.HabitatTrees) v = c.MarkHabitat(Fence(v), Rack2, h.TreeId).View;
+                    foreach (var k in p.CropTrees) v = c.MarkCrop(Fence(v), Rack2, k.TreeId).View;
+                    foreach (var r in p.Removals) v = c.AddPending(Fence(v), Rack2, r.TreeId, "staged extrapolation proposal").View;
+                    T.Eq(8 + p.Removals.Count, v.Pending.Count, variant + "every proposed removal staged once");
+                }
+            }
+        });
+
+        T.Add("extrapolation: a caller-supplied planned corridor protects the living stems inside it", () =>
+        {
+            var c = StarterSession();
+            MarkSample(c, Rack1, crops: 4, competitorsPerCrop: 2, habitat: true);
+            // A north-south 4 m corridor straight through the first Crop Tree the engine proposes without it.
+            var baseline = Run(c);
+            var firstCrop = c.ReadView().Areas.Single(a => a.AreaId == Rack2).Trees
+                .Single(t => t.TreeId == baseline.Targets.Single().Proposal!.CropTrees[0].TreeId);
+            var geometry = SitkaP1.Core.Corridors.CorridorGeometry.TryCreate(new[]
+            {
+                new SitkaP1.Core.Corridors.CorridorPoint2D(firstCrop.XM, 0), new SitkaP1.Core.Corridors.CorridorPoint2D(firstCrop.XM, 40),
+            }, 4.0).Geometry!;
+            SitkaP1.Core.Corridors.CorridorRecord Corridor(SitkaP1.Core.Corridors.CorridorStatus status) =>
+                SitkaP1.Core.Corridors.CorridorRecord.TryCreate("ER-001", SitkaP1.Core.Corridors.CorridorKind.ExtractionRack, status,
+                    geometry, 0, status == SitkaP1.Core.Corridors.CorridorStatus.Planned ? 0 : null).Record!;
+            var planned = new[] { Corridor(SitkaP1.Core.Corridors.CorridorStatus.Planned) };
+
+            var input = ExtrapolationSessionAdapter.FromSession(c, Rack1, new[] { Rack2 }, planned);
+            var inside = input.AreaOf(Rack2).Stems
+                .Where(s => geometry.ContainsPoint(new SitkaP1.Core.Corridors.CorridorPoint2D(s.XM, s.ZM)))
+                .Select(s => s.TreeId).ToArray();
+            T.True(inside.Length >= 5, "the corridor holds living Rack 2 stems (" + inside.Length + ")");
+            T.True(input.AreaOf(Rack2).Stems.All(s => s.InExtractionCorridor == inside.Contains(s.TreeId)),
+                "exactly the stems inside the corridor are flagged");
+            var result = ExtrapolationEngine.Build(input);
+            var p = result.Targets.Single().Proposal!;
+            var proposed = p.CropTrees.Select(x => x.TreeId).Concat(p.HabitatTrees.Select(x => x.TreeId))
+                .Concat(p.Removals.Select(x => x.TreeId)).ToArray();
+            T.True(proposed.All(id => !inside.Contains(id)), "zero proposals (and zero cuts) inside the corridor");
+            T.True(inside.All(id => p.Protected.Single(x => x.TreeId == id).Reason == ProtectedReason.ExtractionCorridor),
+                "every corridor stem is protected as ExtractionCorridor");
+            T.True(inside.Contains(firstCrop.TreeId), "without the corridor the engine would have used a stem inside it");
+            RequireSafeProposal(p, input.AreaOf(Rack2), result.Profile!);
+
+            // The same geometry through FromView (as Part 2 will call it) protects the same stems and gives the same result.
+            var fromView = ExtrapolationSessionAdapter.FromView(c.ReadView(), c.ReadStage4View(), c.ReadPhase2View().TreeSpecies,
+                c.ReadSiteMoisture(), null, planned, Rack1, new[] { Rack2 });
+            T.True(fromView.AreaOf(Rack2).Stems.Where(s => inside.Contains(s.TreeId)).All(s => s.InExtractionCorridor),
+                "FromView protects the corridor stems");
+            T.Eq(Ser(result), Ser(ExtrapolationEngine.Build(fromView)), "FromView and FromSession agree");
+
+            // A Cancelled corridor is no longer a corridor.
+            var cancelled = ExtrapolationSessionAdapter.FromSession(c, Rack1, new[] { Rack2 },
+                new[] { Corridor(SitkaP1.Core.Corridors.CorridorStatus.Cancelled) });
+            T.True(cancelled.AreaOf(Rack2).Stems.All(s => !s.InExtractionCorridor), "a Cancelled corridor protects nothing");
+            T.Eq(Ser(baseline), Ser(ExtrapolationEngine.Build(cancelled)), "and leaves the proposal as without a corridor");
+        });
+
+        T.Add("extrapolation: B just below 1 is crown thinning (largest rival first); just above 1 is thinning from below", () =>
+        {
+            // Two identical 20 x 20 m Sitka racks on a 2 m grid (stem i at x = 1 + 2(i mod 10), z = 1 + 2(i div 10)). Stems are
+            // 20 cm except: 44 (the Crop Tree, 30 cm); its four 2 m neighbours 34 (26 cm), 45 (22), 54 (18), 43 (14); and the
+            // diagonal neighbour 35 (20.3 cm). The quadratic mean DBH is about 20.15 cm, so felling the 20.3 cm stem 35 gives
+            // B just below 1 and felling a 20 cm diagonal neighbour (33) gives B just above 1: both inside the old ±0.05 band.
+            static ExtrapolationAreaSnapshot Rack(string id, int? felled)
+            {
+                var stems = new List<ExtrapolationStem>();
+                for (int i = 0; i < 100; i++)
+                {
+                    double dbh = i switch { 44 => 30, 34 => 26, 45 => 22, 54 => 18, 43 => 14, 35 => 20.3, _ => 20 };
+                    stems.Add(new ExtrapolationStem(id + "-" + i.ToString("D3"), 1 + 2 * (i % 10), 1 + 2 * (i / 10), dbh, 15,
+                        Phase2Species.SitkaId, SiteMoistureClass.NeutralLegacy,
+                        felled == i ? ExtrapolationStemState.PendingFell : ExtrapolationStemState.Living,
+                        felled is not null && i == 44, false, false));
+                }
+                return new ExtrapolationAreaSnapshot(id, 0.04, stems);
+            }
+            ExtrapolationResult For(int felled) =>
+                ExtrapolationEngine.Build(new ExtrapolationInput(0, "S", new[] { "T" }, new[] { Rack("S", felled), Rack("T", null) }));
+
+            var crown = For(35);
+            T.True(crown.Profile!.BRatio < 1.0 && crown.Profile.BRatio > 0.95, "B just below 1 (" + crown.Profile.BRatio + ")");
+            T.Eq(ThinningTendency.Crown, crown.Profile.Tendency, "B < 1 is crown thinning");
+            var crownRemoval = crown.Targets.Single().Proposal!.Removals.Single();
+            T.Eq("T-034", crownRemoval.TreeId, "crown thinning releases the Crop Tree from its largest rival (26 cm)");
+
+            var below = For(33);
+            T.True(below.Profile!.BRatio > 1.0 && below.Profile.BRatio < 1.05, "B just above 1 (" + below.Profile.BRatio + ")");
+            T.Eq(ThinningTendency.Below, below.Profile.Tendency, "B > 1 is thinning from below");
+            var belowRemoval = below.Targets.Single().Proposal!.Removals.Single();
+            T.Eq("T-043", belowRemoval.TreeId, "thinning from below removes the smallest neighbour (14 cm)");
+            T.Eq("T-044", crownRemoval.ReleasedCropTreeId, "both release the proposed Crop Tree");
+            T.Eq("T-044", belowRemoval.ReleasedCropTreeId, "both release the proposed Crop Tree");
         });
 
         T.Add("extrapolation: the 40% basal-area safeguard binds and is reported", () =>

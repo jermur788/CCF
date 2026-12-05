@@ -60,8 +60,9 @@ internal static class SampleProfileExtractor
         double stemShare = removed.Length / (double)stems.Count;
         double baShare = totalBa > 0 ? removedBa / totalBa : 0.0;
         double bRatio = baShare > 0 ? stemShare / baShare : 1.0;
-        var tendency = bRatio < 1.0 - ExtrapolationCalibration.BRatioNeutralBand ? ThinningTendency.Crown
-            : bRatio > 1.0 + ExtrapolationCalibration.BRatioNeutralBand ? ThinningTendency.Below
+        // Locked rule: B < 1 is crown thinning, B > 1 is thinning from below; only exactly 1 is Neutral (no band).
+        var tendency = bRatio < 1.0 ? ThinningTendency.Crown
+            : bRatio > 1.0 ? ThinningTendency.Below
             : ThinningTendency.Neutral;
 
         return new SampleTreatmentProfile(

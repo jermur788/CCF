@@ -159,12 +159,16 @@ internal static class ProposalGenerator
                 .ThenBy(entry => entry.Stem.TreeId, StringComparer.Ordinal);
     }
 
-    // The one reason a stem is unavailable, in precedence order: this year's work, then the player's marks, then corridors.
+    // The one reason a stem is unavailable, in precedence order: this year's Fell work, then Prune orders (a pruned stem is
+    // neither felled nor retained as a Habitat Tree, as the session's own Fell/Habitat guards require), then the player's
+    // marks, then corridors.
     private static ProtectedReason? ProtectionOf(ExtrapolationStem stem) => stem.State switch
     {
         ExtrapolationStemState.FelledThisYear => ProtectedReason.FelledThisYear,
         ExtrapolationStemState.ApprovedFell => ProtectedReason.ApprovedFell,
         ExtrapolationStemState.PendingFell => ProtectedReason.PendingFell,
+        _ when stem.PruneOrder == ExtrapolationPruneOrder.Approved => ProtectedReason.ApprovedPrune,
+        _ when stem.PruneOrder == ExtrapolationPruneOrder.Pending => ProtectedReason.PendingPrune,
         _ when stem.IsCropMark => ProtectedReason.PlayerCropMark,
         _ when stem.IsHabitatMark => ProtectedReason.PlayerHabitatMark,
         _ when stem.InExtractionCorridor => ProtectedReason.ExtractionCorridor,
