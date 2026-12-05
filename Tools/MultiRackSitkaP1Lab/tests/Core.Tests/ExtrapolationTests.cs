@@ -394,6 +394,34 @@ internal static class ExtrapolationTests
             }
         });
 
+        T.Add("extrapolation: a Stage 4 (Prune) snapshot from another session is refused even with a matching Source and revision", () =>
+        {
+            // Two starter sessions with the same sample; only session B has a Prune order in Rack 2.
+            var a = StarterSession();
+            var b = StarterSession();
+            MarkSample(a, Rack1, crops: 4, competitorsPerCrop: 2, habitat: true);
+            MarkSample(b, Rack1, crops: 4, competitorsPerCrop: 2, habitat: true);
+            string pruned = Run(b).Targets.Single().Proposal!.Removals[0].TreeId;
+            var vb = b.ReadView();
+            b.AddScheduledPrune(Fence(vb), Rack2, pruned);
+
+            var viewA = a.ReadView();
+            var stage4A = a.ReadStage4View();
+            var stage4B = b.ReadStage4View();
+            T.True(stage4B.PendingPrunes.Any(o => o.TreeId == pruned) && stage4A.PendingPrunes.Count == 0, "only B has the Prune order");
+            T.True(stage4B.SessionId != viewA.SessionId, "different sessions");
+            // Force B's snapshot to carry A's Source and plan-state revision: only its SessionId (and its Prune orders) differ.
+            var forged = stage4B with { Source = viewA.Source, PlanStateRevision = viewA.PlanStateRevision };
+            var species = a.ReadPhase2View().TreeSpecies;
+            T.Refuses("ExtrapolationSourceMoved", () => ExtrapolationSessionAdapter.FromView(viewA, forged, species,
+                a.ReadSiteMoisture(), null, null, Rack1, new[] { Rack2 }));
+            // Control: A's own Stage 4 snapshot is accepted, so the refusal above is the SessionId check alone.
+            var own = ExtrapolationSessionAdapter.FromView(viewA, stage4A, species, a.ReadSiteMoisture(), null, null, Rack1, new[] { Rack2 });
+            T.Eq(Ser(ExtrapolationEngine.Build(ExtrapolationSessionAdapter.FromSession(a, Rack1, new[] { Rack2 }))),
+                Ser(ExtrapolationEngine.Build(own)), "A's own snapshot reads exactly what FromSession reads");
+            T.True(a.ReadView().PlanStateRevision == viewA.PlanStateRevision && a.ReadView().Source == viewA.Source, "session A unchanged");
+        });
+
         T.Add("extrapolation: a caller-supplied planned corridor protects the living stems inside it", () =>
         {
             var c = StarterSession();

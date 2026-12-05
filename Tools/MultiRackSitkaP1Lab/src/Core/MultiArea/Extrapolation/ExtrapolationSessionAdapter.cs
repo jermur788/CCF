@@ -15,7 +15,7 @@ internal static class ExtrapolationSessionAdapter
 {
     /// <summary>
     /// Reads one committed state of <paramref name="session"/>. The session view, the Stage 4 (Prune order) read and the
-    /// Phase 2 species read are separate lock acquisitions, so their source tokens and plan-state revisions are compared and
+    /// Phase 2 species read are separate lock acquisitions, so their session IDs, source tokens and plan-state revisions are compared and
     /// a moved session is refused rather than mixed. <paramref name="plannedCorridors"/> is the authoritative corridor set
     /// from the caller's rack planner (Part 2); Part 1 never invents one. Every corridor except a Cancelled one protects the
     /// stems inside it.
@@ -27,12 +27,12 @@ internal static class ExtrapolationSessionAdapter
         var moisture = session.ReadSiteMoisture();
         var view = session.ReadView();
         var stage4 = session.ReadStage4View();
-        RequireSameRevision(view, stage4.Source, stage4.PlanStateRevision);
+        RequireSameRevision(view, stage4.SessionId, stage4.Source, stage4.PlanStateRevision);
         IReadOnlyDictionary<string, string> species = new Dictionary<string, string>(StringComparer.Ordinal);
         if (session.SelectedModels.IsPhase2)
         {
             var phase2 = session.ReadPhase2View();
-            RequireSameRevision(view, phase2.Source, phase2.PlanStateRevision);
+            RequireSameRevision(view, phase2.SessionId, phase2.Source, phase2.PlanStateRevision);
             species = phase2.TreeSpecies;
         }
         Func<double, double, bool>? inStarterStrip = null;
@@ -45,7 +45,7 @@ internal static class ExtrapolationSessionAdapter
     }
 
     /// <summary>
-    /// The neutral input from one session view and the Stage 4 view of the SAME committed revision (refused otherwise).
+    /// The neutral input from one session view and the Stage 4 view of the SAME session and committed revision (refused otherwise).
     /// <paramref name="species"/> maps non-Sitka tree IDs to their live species ID (a missing ID is Sitka, the session's own
     /// default); <paramref name="moisture"/> null means no site class. A stem is in an extraction corridor when
     /// <paramref name="inCorridor"/> says so or it lies inside any non-Cancelled corridor of <paramref name="plannedCorridors"/>.
@@ -58,7 +58,7 @@ internal static class ExtrapolationSessionAdapter
         ArgumentNullException.ThrowIfNull(stage4);
         ArgumentNullException.ThrowIfNull(species);
         ArgumentNullException.ThrowIfNull(targetAreaIds);
-        RequireSameRevision(view, stage4.Source, stage4.PlanStateRevision);
+        RequireSameRevision(view, stage4.SessionId, stage4.Source, stage4.PlanStateRevision);
         var corridors = (plannedCorridors ?? Array.Empty<CorridorRecord>())
             .Where(corridor => corridor.Status != CorridorStatus.Cancelled).ToArray();
         bool InCorridor(double x, double z) =>
@@ -98,9 +98,13 @@ internal static class ExtrapolationSessionAdapter
         return new ExtrapolationInput(year, sourceAreaId, Array.AsReadOnly(targetAreaIds.ToArray()), Array.AsReadOnly(areas));
     }
 
-    private static void RequireSameRevision(MultiAreaSessionView view, MultiAreaSourceToken source, int planStateRevision)
+    // Every extra read must come from the SAME in-memory session (a Load mints a new SessionId), the same source token and the
+    // same plan-state revision as the main view; matching Source and revision alone could pair two different sessions.
+    private static void RequireSameRevision(MultiAreaSessionView view, string sessionId, MultiAreaSourceToken source,
+        int planStateRevision)
     {
-        if (source != view.Source || planStateRevision != view.PlanStateRevision)
+        if (!string.Equals(sessionId, view.SessionId, StringComparison.Ordinal) || source != view.Source ||
+            planStateRevision != view.PlanStateRevision)
             throw new P1Refusal("ExtrapolationSourceMoved",
                 "the woodland changed while it was being read; nothing was proposed, read it again");
     }
