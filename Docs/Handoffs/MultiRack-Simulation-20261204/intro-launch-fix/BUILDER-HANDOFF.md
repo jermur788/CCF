@@ -8,10 +8,13 @@ Role:            Primary
 Branch:          feat/multi-2d-intro-launch-fix-v1
 Base:            origin/integration/2d-sim 9ece9c519ce26366177fac5e228fdc935ee5b018
 Context commit:  9d69b0eaee81f1d222ff6c139ecb2ab885afde1d (latest canonical-context commit reachable from the base)
-HEAD (code):     a57856f743e3a4994f7dc09dde8c081fc99e9377 (review repair 1; reviewed candidate code was 757efc99;
-                 the docs commit that updates this file follows it)
+HEAD (code):     a57856f743e3a4994f7dc09dde8c081fc99e9377 (review repair 1; reviewed candidate code was 757efc99).
+                 Product code is unchanged since then. Review repair 2 is test-only: one commit after 6af9bae8 changes
+                 drive-tutorial-polish.mjs and these two documents
 Review:          INDEPENDENT-REVIEW.md (review/multi-2d-intro-launch-fix-v1 @ 176138fc): NEEDS CHANGES, 2 findings,
-                 both addressed below under "Review repair 1"
+                 both addressed below under "Review repair 1".
+                 INDEPENDENT-REVIEW-R2.md: R1 and R2 resolved, NEEDS CHANGES on one new Medium finding (lost in-time G5
+                 case), addressed below under "Review repair 2"
 GITHUB HANDOFF PATH: Docs/Handoffs/MultiRack-Simulation-20261204/intro-launch-fix/BUILDER-HANDOFF.md (+ EVIDENCE.md)
 EXTERNAL EVIDENCE ARCHIVE: /home/jer/Development/CCF-IntroLaunchFix-Evidence-20261205 (outside the repository)
 origin/main:     bdeb6a324acaf4129c10fb0846faac8b64974360, untouched. No merge, PR, tag or force push.
@@ -151,6 +154,40 @@ Final at HEAD 757efc99: **298 passed, 4 failed** (M09, J01, J02, J99 `area-switc
   with `decoded=false, natural=0x0`. Note that `complete` is `true` for an image with no source, so the natural-size check is
   the one that catches it.
 
+## Review repair 2 (test-only; round-2 Medium finding)
+
+The round-2 review confirmed R1 and R2 resolved. It then found that the repaired G5 only proved the timeout + retry path.
+A mutant that ignores a successful first wait would still pass. Only `tests/tutorial-playtest-polish/drive-tutorial-polish.mjs`
+changed. No product file changed, and no assertion was removed, relaxed or skipped. G5 now has two sub-cases in `--phase slowboot`,
+in this order:
+
+- **Sub-case 1, in-time release (restored), page load 1 on the fresh session.** The read is held, Guided is chosen, and
+  the pending checks run unchanged. The read is then released about 2 s after the click, and nothing else is clicked.
+  Required:
+  - the starter drawn **before the 30 s deadline**;
+  - **exactly 1** woodland/new POST, still 1 after another 2 s;
+  - **0** sampled frames with a `#tutorial-create-starter` retry button or a wait note (two new per-frame counters in the
+    existing start probe);
+  - the loading note gone;
+  - Step `observe`, crowns > 0, 2 racks, seed 20261130;
+  - no retry, no transport note and no visible New Woodland dialog;
+  - page 2 `svg=0`;
+  - 0 errors, CSP violations and 404/5xx responses.
+- **Between the sub-cases.** A start-up read that returns the starter makes the tutorial keep it and post nothing. So the
+  page itself (same origin, its own fence) replaces the starter with the same recipe under seed 20261131. It then clears the
+  browser-local tutorial progress so Learn offers the start choice again, and goes to `about:blank`. The hold is then
+  re-armed with the POST counter at 0, and the page navigates again. The setup POST and its audit entries are not counted
+  in either sub-case, and the gate requires the reset itself to succeed (HTTP 200, seed 20261131, progress cleared).
+- **Sub-case 2, timeout + recovery, page load 2.** All earlier G5 assertions are kept unchanged: held reads = 1, pending,
+  expiry at ≥ 30000 ms with a usable retry and 0 POSTs, retry with the read held (pending again, 0 POSTs), then release,
+  exactly 1 create, Step 1 and 0 errors.
+- **Mutation (outside the repo, nothing committed).** In the mutant, the retry button sets a flag, and `if (!ready) return;`
+  becomes `if (!ready || !ui.mutantRetry) return;`. That breaks the automatic create after an in-time read but leaves the
+  retry path working. At 1280x720, **sub-case 1 FAILS**: 0 POSTs, never drawn, retry button on 1295 frames. **Sub-case 2
+  still passes**: 1 POST after the retry. That is exactly the reviewer's mutant shape. The real `runner.js` was restored,
+  and its sha256 (7573e3da…4cbe) matches both the saved copy and HEAD's blob. Debug was rebuilt before the remaining runs.
+- The slowboot phase now takes about 45 s per viewport, up from about 35 s.
+
 ## Files changed (12, all under `Tools/MultiRackSitkaP1Lab/`)
 
 - `src/Ui/multi/multi.html` (Fix 2), `src/Ui/multi/intro/intro.css` (Fix 2)
@@ -165,6 +202,22 @@ Final at HEAD 757efc99: **298 passed, 4 failed** (M09, J01, J02, J99 `area-switc
 Commits: `8f89a5da` (Fix 2 + Fix 3 + tests), `757efc99` (Fix 1 + harness + tests), `b0741329` (docs), `a57856f7`
 (review repair 1: code + tests), then the docs commit(s) that update this file. All pushed to
 `origin/feat/multi-2d-intro-launch-fix-v1` with plain (non-force) pushes.
+
+## Gate table after review repair 2 (product code a57856f7 + repaired driver; raw output in EVIDENCE.md §10)
+
+| # | Gate | Result |
+|---|---|---|
+| 1 | `dotnet build … SitkaP1.Ui.csproj -c Release` (Debug for the browser runs) | **PASS**: 0 Warning(s), 0 Error(s) |
+| 2 | Driver `--phase slowboot`, Windows Edge 158, 1920x1080 and 1280x720 | **PASS at both**. Sub-case 1: released at 2165/2058 ms, drawn at 3026/2892 ms with no further click, exactly 1 POST, 0 retry/wait-note frames, Step `observe`, 252 crowns, seed 20261130. Reset ok. Sub-case 2: expiry at 30201/30140 ms, retry with 0 POSTs, then exactly 1 create and Step 1. 0 errors |
+| 2 | Mutation (auto-create after an in-time read broken, retry kept) | **G5 FAILS** in sub-case 1 (0 POSTs, retry shown); sub-case 2 still passes on the mutant |
+| 3 | Driver `--phase main` and `--phase recovery`, both viewports | **G0, G1, G2, G4, G6 PASS**; **G3 FAIL at both**, the known pre-existing lesson-copy drift (not fixed, as instructed) |
+| 4 | `node tests/intro-three-page/check-intro-contract.mjs` | **PASS**: checks=127 failed=0 |
+| 5 | `node tests/tutorial-planting/chapter2.test.mjs` | **PASS**: 40 assertions |
+| 6 | `NODE=$(command -v node) bash tests/ui-smoke-multiarea.sh <ev>` | **FAIL, unchanged**: 298 passed, 4 failed (M09, J01, J02, J99) |
+| 7 | `git diff --check`; fence; strays | **PASS**: clean; only the driver and these two documents changed; no process of mine left running |
+
+The trunk gate (`build/2d-gate.sh`) was not re-run for this test-only repair. It stopped at G2 on the smoke before (§9),
+and the smoke counts are unchanged.
 
 ## Gate table after review repair 1 (code HEAD a57856f7; raw output in EVIDENCE.md §9)
 
@@ -199,6 +252,11 @@ Commits: `8f89a5da` (Fix 2 + Fix 3 + tests), `757efc99` (Fix 1 + harness + tests
 
 ## What is unverified
 
+- Review repair 2 has one difference from before. G5's timeout + recovery sub-case now starts from a session that holds a
+  non-starter woodland (seed 20261131), not the untouched fresh session. While the read is held, the page state is
+  identical (no view), and after release the create is asserted the same way. A real-deadline timeout on a fresh session
+  was proven at a57856f7 (§9) but is not re-run in the new two-load G5. The Linux `run-tutorial-polish.sh` was again not run
+  (no Linux Chromium); the driver was run under Windows Edge.
 - The owner's actual pop-up and freeze. (i) was never reproduced; (ii) is a real, fixed defect, but it is not proven to be what
   the owner hit.
 - Repair 1 was browser-verified only with the read held (pending, timeout, recovery, release). A held read that returns
@@ -229,7 +287,18 @@ Commits: `8f89a5da` (Fix 2 + Fix 3 + tests), `757efc99` (Fix 1 + harness + tests
   and `repair1/` in the evidence directory.
 
 ```text
-WORKER ASSESSMENT:
+WORKER ASSESSMENT (review repair 2):
+Ready for re-review: Conditional. The round-2 Medium finding is repaired in the test only: G5 again proves that the
+original Guided click creates the starter once after an in-time slow read (no retry, no retry button ever drawn), and
+keeps the real-deadline timeout + retry case on a second page load. The new sub-case kills the reviewer-shaped mutant
+while the retry sub-case still passes on it. Smoke/trunk and G3 remain red on the same pre-existing assertions.
+RECOMMENDED NEXT STEP:
+- Independent reviewer: bounded re-check of the round-2 finding against the review-repair-2 commit.
+- Coordinator: Windows-Edge browser tier on that commit (slowboot now has two page loads, about 45 s per viewport).
+```
+
+```text
+WORKER ASSESSMENT (review repair 1, kept for the record):
 Ready for re-review: Conditional. Both review findings are repaired and gated in Edge at 1920x1080 and 1280x720: G5 now
 asserts pending, the real 30 s timeout with a usable recovery control, and a single create. G0 requires the page 2 decode.
 Both new gates kill their mutants. The owner's pop-up was not reproduced, and the smoke/trunk gate stays red on the same

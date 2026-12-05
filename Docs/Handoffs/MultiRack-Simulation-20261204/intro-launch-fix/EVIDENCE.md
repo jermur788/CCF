@@ -212,3 +212,71 @@ Screenshots: `slowboot-pending-{1920x1080,1280x720}.png` (dock: lesson title + "
 `slowboot-timeout-{…}.png` (dock: the "page was still loading" note + "Create the starter woodland"), and
 `slowboot-tutorial-start-1280x720.png` (Step 1 in the starter woodland). Storage triage before the gates: 0
 stornvme/disk/Ntfs events in 30 min, C: free 24.1 GB, P0 DLL 9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3.
+
+## 10. Review repair 2 (test-only; base HEAD 6af9bae8, product code unchanged since a57856f7) — `repair2/`
+
+Round-2 review (`INDEPENDENT-REVIEW-R2.md`, Medium): the repaired G5 had dropped the in-time case, where the read finishes
+before the deadline and the original Guided click creates the woodland by itself. Only `drive-tutorial-polish.mjs` changed.
+G5 now runs two sub-cases on two page loads within `--phase slowboot`:
+
+1. **In-time release (load 1, fresh session).** The read is held. The pending check is the same as before. The read is
+   released about 2 s after the click, with no further click. Sub-case 1 requires:
+   - the starter drawn in under 30 s;
+   - exactly 1 POST, still 1 after another 2 s;
+   - zero sampled frames with a retry button or a wait note (new per-frame counters in the start probe);
+   - the loading note gone;
+   - Step `observe`, 2 racks, seed 20261130;
+   - zero errors, CSP violations and 404/5xx responses.
+2. **Between the sub-cases.** The page replaces the starter with the same recipe under seed 20261131. A read that returns
+   the starter itself would make the tutorial keep it and post nothing. The page then clears `ccf.multi.tutorial.v1` and
+   goes to `about:blank`, the hold is re-armed (POST counter back to 0), and the page navigates again.
+3. **Timeout + recovery (load 2).** These are all the previous G5 assertions, unchanged: pending, the real 30 s expiry,
+   the usable retry with the read held and 0 POSTs, then release, exactly 1 create and Step 1.
+
+Windows `node.exe` with `EDGE=msedge.exe` (Edge 158) ran against one fresh WSL Debug server per viewport and phase.
+Raw logs are in `repair2/edge/r2-*`.
+
+```text
+# r2-slowboot, --phase slowboot
+PASS [1920x1080] G5 … SUB-CASE 1 in-time release (load 1, fresh session): reads held=1 | pending 1.5 s after the choice:
+     woodland read=false, dock active=true, card=pending, loading note shown/top=true/true … (status), retry shown=false, POSTs=0 -> ok |
+     released 2165 ms after the choice (want < 30000), no further click; starter drawn=true at 3026 ms (want < 30000);
+     woodland/new POSTs while held=0, after release (+2 s)=1 (want 1); retry-button frames=0, wait-note frames=0,
+     loading-note frames=171, woodland dialog visible frames=0; after: step=observe, crowns=252, racks=2, seed=20261130,
+     retry=false, loading note=false, wait note=false; errors=0, CSP=0, 404/5xx=0 -> ok ||
+     between: non-starter woodland (HTTP 200, seed 20261131), tutorial progress cleared=true, about:blank, second page load -> ok ||
+     SUB-CASE 2 timeout + recovery (load 2): reads held=1 | pending … POSTs=0 -> ok | timeout: wait note after 30201 ms,
+     card=expired, note shown=true (alert), button shown/top/enabled=true/true/true, POSTs=0 -> ok | recovery click (read
+     still held): card=pending, POSTs=0 -> ok | POSTs while held=0, after release (+2 s)=1; step=observe, crowns=252, racks=2,
+     seed=20261130, retry=false -> ok | errors=0, CSP=0, 404/5xx=0
+PASS [1280x720]  G5 … sub-case 1: released 2058 ms, drawn at 2892 ms, POSTs 0 -> 1, retry/wait-note frames 0/0 -> ok ||
+     between -> ok || sub-case 2: wait note after 30140 ms, recovery POSTs 0, final 1, Step observe, 252 crowns -> ok
+
+# Mutation (outside the repo): the original click ignores a SUCCESSFUL wait; only the retry button may post afterwards
+#   starterButton: click -> { ui.mutantRetry = true; createStarterQuietly(...) }
+#   createStarterQuietly: `if (!ready) return;`  ->  `if (!ready || !ui.mutantRetry) return;`
+# Debug rebuilt (0/0), --phase slowboot, 1280x720 (r2-mutant)
+FAIL [1280x720] G5 … SUB-CASE 1 …: released 2033 ms after the choice, no further click; starter drawn=false at null ms;
+     woodland/new POSTs while held=0, after release (+2 s)=0 (want 1); retry-button frames=1295, wait-note frames=0;
+     after: step=observe, crowns=0, seed=null, retry=true -> NO ||
+     between -> ok || SUB-CASE 2 …: wait note after 30057 ms … recovery POSTs=0 … after release (+2 s)=1; step=observe,
+     crowns=252, seed=20261130 -> ok
+restored real runner.js: sha256 7573e3da13ae0eb87f4cbc764fe119c63214d678814a4abce4dcf7e7d5454cbe matches the saved copy and HEAD's blob
+Debug rebuilt 0 Warning(s) 0 Error(s); then the main/recovery runs and the gates below
+
+# r2-mainrec, --phase main and recovery (real runner.js)
+[1920x1080] PASS G0 (decoded=true, natural=2560x1440), G1, G2 (first crown 277 ms), G6; FAIL G3 (pre-existing copy drift); PASS G4
+[1280x720]  PASS G0 (decoded=true, natural=2560x1440), G1, G2 (309 ms), G6;             FAIL G3 (unchanged);             PASS G4
+
+# repair2/gates/summary.txt
+$ dotnet build … -c Release                                  -> 0 Warning(s) 0 Error(s), exit 0
+$ node tests/intro-three-page/check-intro-contract.mjs       -> INTRO-CONTRACT-SUMMARY checks=127 failed=0
+$ node tests/tutorial-planting/chapter2.test.mjs             -> 40 tutorial-planting assertions PASS
+$ NODE=$(command -v node) bash tests/ui-smoke-multiarea.sh   -> FAIL M09 / J01 / J02 / J99; OVERALL: FAIL (298 passed, 4 failed)  (unchanged)
+$ git diff --check                                           -> clean
+strays: no sitkap1-ui / smoke / witness process left; P0 DLL 9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3
+```
+
+Screenshots: `slowboot-intime-pending-{1920x1080,1280x720}.png` shows the dock pending on load 1.
+`slowboot-intime-step1-{…}.png` shows Step 1 in the 252-crown starter woodland, created by the original click alone.
+The timeout and recovery captures keep their earlier names.

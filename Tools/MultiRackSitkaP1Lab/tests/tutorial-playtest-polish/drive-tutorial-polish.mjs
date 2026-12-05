@@ -21,7 +21,15 @@
 // --phase slowboot (INTRO-LAUNCH-FIX-20261204) runs instead:
 //   G5 Start during a slow start-up read — CDP Fetch holds the page's first GET api/multi/stand; while it is held the player
 //      dismisses the painted introduction, opens Learn and chooses "Start Guided Tutorial" (the page has no woodland read yet).
-//      Three states, all with the read still held until the last one:
+//      Two sub-cases on two page loads, in this order (both must pass):
+//      SUB-CASE 1, in-time release (load 1, fresh session; restored after the second independent review): pending as below;
+//        then the read is released about 2 s after the choice and NOTHING else is clicked. The original click alone must
+//        create the starter woodland exactly once (a further 2 s brings no second POST), drawn before the 30 s deadline at
+//        Step 1 (2 racks, seed 20261130), the loading note gone, and on no sampled frame a retry button or a wait note.
+//      Between them the page itself replaces the starter with the same recipe under seed 20261131 (a start-up read that
+//        returns the starter would make the tutorial keep it), clears the browser-local tutorial progress, goes to
+//        about:blank, and the read hold is re-armed before the second navigation.
+//      SUB-CASE 2, timeout and recovery (load 2): three states, all with the read still held until the last one:
 //      pending — the tutorial dock shows "Setting up the tutorial woodland…" (visible, top element at its centre) and ZERO
 //        woodland/new POSTs have been sent;
 //      timeout — the REAL 30 s wait in tutorial/runner.js runs out (the read is held for longer; no test seam): no earlier
@@ -216,11 +224,14 @@ const START_PROBE = `(() => {
   };
   window.__ccfArm = () => { rec.armed = true; rec.armedAt = performance.now(); };
   window.__ccfStop = () => { rec.stopped = true; };
+  rec.retrySeenFrames = 0; rec.waitNoteFrames = 0;
   const loop = () => {
     if (rec.armed && !rec.stopped) {
       rec.frames++;
       check(false);
       if (document.querySelector('[data-tutorial-starter-loading]')) rec.loadingSeenFrames++;
+      if (document.getElementById('tutorial-create-starter')) rec.retrySeenFrames++;
+      if (document.querySelector('[data-tutorial-starter-error="wait"]')) rec.waitNoteFrames++;
       if (rec.firstCrownFrame === null && [...document.querySelectorAll('#crowns g[data-tree-id]')].some(shown)) {
         rec.firstCrownFrame = rec.frames; rec.firstCrownMs = Math.round(performance.now() - rec.armedAt);
       }
@@ -430,22 +441,101 @@ const starterWaitState = `(async () => { ${SHOWN_JS}
     crowns: [...document.querySelectorAll('#crowns g[data-tree-id]')].filter(shown).length,
     woodlandDialogOpen: document.getElementById('woodland-dialog').open }; })()`;
 
-async function slowBootPhase(cdp, audit, held) {
+const SETTLED_JS = `document.querySelectorAll('#crowns g[data-tree-id]').length > 0 && document.querySelector('#learn-step [data-tutorial-step]') &&
+  !document.documentElement.classList.contains('busy')`;
+
+// The pending state 1.5 s after the choice, read still held: the wait is visible and nothing has been posted.
+const pendingOkOf = (s, posts) => !s.hasView && !s.dialogOpen && s.dockActive === 'true' && s.card === 'pending' &&
+  s.loadingShown && s.loadingTop && s.loadingText === STARTER_LOADING_TEXT && s.loadingRole === 'status' &&
+  !s.noteShown && !s.buttonShown && posts === 0;
+
+// One held-read start on the current page load: painted introduction, Learn, "Start Guided Tutorial", then the pending sample.
+async function slowBootStart(cdp, held, shotName) {
   const page2 = await dismissIntro(cdp);
   await click(cdp, '#learn-open');
   await waitFor(cdp, `document.getElementById('tutorial-opening').open === true`, 'Learn start choice while the start-up read is held', 10000);
   await evaluate(cdp, 'window.__ccfArm()');
   const clickedAt = Date.now();
   await click(cdp, '[data-tutorial-opening="guided"]', 0);
-
-  // ---- pending: the choice is visibly in progress while the read is held, and nothing has been posted -----------------
   await sleep(1500);
   const during = await evaluate(cdp, starterWaitState);
   const postsPending = held.woodlandPosts;
-  await shot(cdp, `slowboot-pending-${vp}.png`);
-  const pendingOk = !during.hasView && !during.dialogOpen && during.dockActive === 'true' && during.card === 'pending' &&
-    during.loadingShown && during.loadingTop && during.loadingText === STARTER_LOADING_TEXT && during.loadingRole === 'status' &&
-    !during.noteShown && !during.buttonShown && postsPending === 0;
+  await shot(cdp, shotName);
+  return { page2, clickedAt, during, postsPending };
+}
+
+// Moves every collected audit entry out of the auditor, so each slow-boot sub-case reports only its own.
+function takeAudit(audit) {
+  audit.collect();
+  return { issues: audit.issues.splice(0), csp: audit.csp.splice(0), bad: audit.bad.splice(0) };
+}
+const auditClean = (a) => a.issues.length === 0 && a.csp.length === 0 && a.bad.length === 0;
+
+async function slowBootPhase(cdp, audit, held) {
+  // ======== Sub-case 1 (page load 1, fresh session): the read is released BEFORE the 30 s deadline ===================
+  // Restored after the second independent review: the player's ORIGINAL click must create the starter woodland by itself
+  // once a slow (but in-time) read arrives. No retry is clicked.
+  const s1 = await slowBootStart(cdp, held, `slowboot-intime-pending-${vp}.png`);
+  const intimePendingOk = pendingOkOf(s1.during, s1.postsPending);
+  const intimeHeldCount = held.ids.length;
+  const intimePostsWhileHeld = held.woodlandPosts;
+  const releasedAfterMs = Date.now() - s1.clickedAt;
+  held.release();
+  // No further input. The create must land well inside the deadline (20 s wait, then settledAfterMs < 30000 is required).
+  const intimeSettled = await waitFor(cdp, SETTLED_JS, 'starter woodland after the in-time release (no further click)', 20000).then(() => true, () => false);
+  const settledAfterMs = intimeSettled ? Date.now() - s1.clickedAt : null;
+  await sleep(2000); // long enough for a second (duplicate) create to be posted, if there were one
+  await evaluate(cdp, 'window.__ccfStop()');
+  const intimeAfter = await evaluate(cdp, recoveryState);
+  const intimeAfterWait = await evaluate(cdp, starterWaitState);
+  const intimeRec = await evaluate(cdp, '({ ...window.__ccfStart })');
+  const intimePosts = held.woodlandPosts;
+  await shot(cdp, `slowboot-intime-step1-${vp}.png`);
+  const intimeAudit = takeAudit(audit);
+  const intimeOk = intimeHeldCount === 1 && intimePendingOk && intimePostsWhileHeld === 0 && releasedAfterMs < STARTER_WAIT_MS &&
+    intimeSettled && settledAfterMs < STARTER_WAIT_MS && intimePosts === 1 &&
+    intimeRec.retrySeenFrames === 0 && intimeRec.waitNoteFrames === 0 && intimeRec.loadingSeenFrames > 0 && intimeRec.openVisibleFrames === 0 &&
+    intimeAfter.step === 'observe' && intimeAfter.crowns > 0 && intimeAfter.racks === STARTER_RACKS && intimeAfter.seed === STARTER_SEED &&
+    !intimeAfter.retry && intimeAfter.transportNote === null && !intimeAfterWait.loadingShown && !intimeAfterWait.noteShown &&
+    !intimeAfter.woodlandDialogOpen && s1.page2.svg === 0 && auditClean(intimeAudit);
+
+  // ======== Between the sub-cases: a fresh page load on a woodland that is NOT the starter ===========================
+  // The session now holds the starter woodland, and a start-up read that returns it makes the tutorial keep it (no create).
+  // So, from the page itself (same origin, the page's own fence), replace it with the same recipe under another seed,
+  // forget the browser-local tutorial progress (so Learn offers the start choice again), go to about:blank, re-arm the
+  // read hold and navigate again. These setup POSTs are not counted (rearm zeroes the counter).
+  const reset = await evaluate(cdp, `(async () => {
+    const store = await import(new URL('multi/store.js', location.href).href);
+    const lessons = await import(new URL('multi/tutorial/lessons/01-reading-releasing.js', location.href).href);
+    const v = store.state.view; const s = lessons.LESSON.starter;
+    if (!v || !v.source) return { ok: false, why: 'no view' };
+    const body = { fence: { sessionId: v.sessionId, source: v.source, planStateRevision: v.planStateRevision }, choice: 'custom', presetId: null,
+      recipe: { widthM: s.widthM, lengthM: s.lengthM, laneCount: s.laneCount, startAgeYears: s.startAgeYears, stemsPerHa: s.stemsPerHa,
+        seed: s.seed + 1, speciesMix: s.speciesMix, oakPercent: s.oakPercent, beechPercent: s.beechPercent },
+      builder: null, economyEnabled: Boolean(s.economyEnabled), confirmDiscardUnsaved: true, jayAcornDispersal: false,
+      nearbyOakWoodland: false, stormModel: 0, standingDeadwood: false, siteMoisture: s.siteMoisture };
+    const r = await fetch('api/multi/woodland/new', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      cache: 'no-store', credentials: 'omit', redirect: 'error' });
+    const j = await r.json().catch(() => null);
+    try { localStorage.removeItem('ccf.multi.tutorial.v1'); } catch { /* storage blocked */ }
+    const seed = j && j.recipe ? j.recipe.seed : (j && j.view && j.view.recipe ? j.view.recipe.seed : null);
+    return { ok: r.ok, status: r.status, seed, tutorialStorage: (() => { try { return localStorage.getItem('ccf.multi.tutorial.v1'); } catch { return 'blocked'; } })() };
+  })()`);
+  takeAudit(audit); // the setup POST belongs to neither sub-case
+  await cdp.send('Page.navigate', { url: 'about:blank' });
+  await waitFor(cdp, `location.href === 'about:blank'`, 'about:blank between the slow-boot sub-cases', 10000);
+  held.rearm();
+  await cdp.send('Page.navigate', { url });
+  await waitFor(cdp, `document.getElementById('intro-screen')?.open === true`, 'painted introduction (second page load)', 30000);
+  takeAudit(audit);
+
+  // ======== Sub-case 2 (page load 2): the read is held PAST the real 30 s deadline, then recovery ======================
+  const s2 = await slowBootStart(cdp, held, `slowboot-pending-${vp}.png`);
+  const page2 = s2.page2;
+  const clickedAt = s2.clickedAt;
+  const during = s2.during;
+  const postsPending = s2.postsPending;
+  const pendingOk = pendingOkOf(during, postsPending);
 
   // ---- timeout: the real 30 s wait runs out with the read still held ---------------------------------------------------
   let expiredAfterMs = null;
@@ -487,14 +577,28 @@ async function slowBootPhase(cdp, audit, held) {
   const successOk = settled && held.woodlandPosts === 1 && after.step === 'observe' && after.crowns > 0 && after.racks === STARTER_RACKS &&
     after.seed === STARTER_SEED && !after.retry && after.transportNote === null && !afterWait.noteShown && !afterWait.loadingShown &&
     !after.woodlandDialogOpen;
-  const ok = heldCount === 1 && !during.hasView && !during.dialogOpen && postsWhileHeld === 0 && held.woodlandPosts === 1 &&
+  const resetOk = reset.ok === true && reset.seed === STARTER_SEED + 1 && reset.tutorialStorage === null;
+  const ok = intimeOk && resetOk &&
+    heldCount === 1 && !during.hasView && !during.dialogOpen && postsWhileHeld === 0 && held.woodlandPosts === 1 &&
     after.step === 'observe' && after.crowns > 0 && after.racks === STARTER_RACKS && after.seed === STARTER_SEED && !after.retry &&
     !after.woodlandDialogOpen && rec.openVisibleFrames === 0 && rec.loadingSeenFrames > 0 && page2.svg === 0 &&
     pendingOk && timeoutOk && recoveryOk && successOk &&
     audit.issues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0;
   if (vp === '1280x720') await shot(cdp, 'slowboot-tutorial-start-1280x720.png');
-  gate('G5', 'Start Guided Tutorial chosen during a slow start-up read (pending, 30 s timeout, recovery, one create)', ok,
-    `start-up reads held=${heldCount} | pending 1.5 s after the choice: woodland read=${during.hasView}, busy=${during.busy}, dialog still open=${during.dialogOpen}, ` +
+  gate('G5', 'Start Guided Tutorial chosen during a slow start-up read (in-time release creates it from the first click; 30 s timeout, recovery, one create)', ok,
+    `SUB-CASE 1 in-time release (load 1, fresh session): reads held=${intimeHeldCount} | pending 1.5 s after the choice: woodland read=${s1.during.hasView}, ` +
+    `dock active=${s1.during.dockActive}, card=${s1.during.card}, loading note shown/top=${s1.during.loadingShown}/${s1.during.loadingTop} "${s1.during.loadingText}" ` +
+    `(${s1.during.loadingRole}), retry shown=${s1.during.buttonShown}, POSTs=${s1.postsPending} -> ${intimePendingOk ? 'ok' : 'NO'} | ` +
+    `released ${releasedAfterMs} ms after the choice (want < ${STARTER_WAIT_MS}), no further click; starter drawn=${intimeSettled} at ${settledAfterMs} ms ` +
+    `(want < ${STARTER_WAIT_MS}); woodland/new POSTs while held=${intimePostsWhileHeld}, after release (+2 s)=${intimePosts} (want 1); ` +
+    `retry-button frames=${intimeRec.retrySeenFrames}, wait-note frames=${intimeRec.waitNoteFrames}, loading-note frames=${intimeRec.loadingSeenFrames}, ` +
+    `woodland dialog visible frames=${intimeRec.openVisibleFrames}; after: step=${intimeAfter.step}, crowns=${intimeAfter.crowns}, racks=${intimeAfter.racks}, ` +
+    `seed=${intimeAfter.seed}, retry=${intimeAfter.retry}, loading note=${intimeAfterWait.loadingShown}, wait note=${intimeAfterWait.noteShown}; ` +
+    `errors=${intimeAudit.issues.length}, CSP=${intimeAudit.csp.length}, 404/5xx=${intimeAudit.bad.length}` +
+    (intimeAfter.alert ? `; alert="${intimeAfter.alert}"` : '') + ` -> ${intimeOk ? 'ok' : 'NO'} || ` +
+    `between: non-starter woodland (HTTP ${reset.status}, seed ${reset.seed}), tutorial progress cleared=${reset.tutorialStorage === null}, about:blank, ` +
+    `second page load -> ${resetOk ? 'ok' : 'NO'} || ` +
+    `SUB-CASE 2 timeout + recovery (load 2): start-up reads held=${heldCount} | pending 1.5 s after the choice: woodland read=${during.hasView}, busy=${during.busy}, dialog still open=${during.dialogOpen}, ` +
     `dock active=${during.dockActive}, card=${during.card}, loading note shown/top=${during.loadingShown}/${during.loadingTop} "${during.loadingText}" (${during.loadingRole}), ` +
     `retry shown=${during.buttonShown}, POSTs=${postsPending} -> ${pendingOk ? 'ok' : 'NO'} | ` +
     `timeout: wait note after ${expiredAfterMs} ms (want >= ${STARTER_WAIT_MS}), read still held (woodland read=${timeout.hasView}), card=${timeout.card}, ` +
@@ -504,7 +608,11 @@ async function slowBootPhase(cdp, audit, held) {
     `woodland/new POSTs while held=${postsWhileHeld}, after release (+2 s)=${held.woodlandPosts}; starter drawn within 60 s=${settled}; after: step=${after.step}, crowns=${after.crowns}, racks=${after.racks}, ` +
     `seed=${after.seed}, retry=${after.retry}, wait note=${afterWait.noteShown} -> ${successOk ? 'ok' : 'NO'} | loading-note frames=${rec.loadingSeenFrames}, ` +
     `woodland dialog visible frames=${rec.openVisibleFrames}; errors=${audit.issues.length}, CSP=${audit.csp.length}, 404/5xx=${audit.bad.length}` +
-    (after.alert ? `; alert="${after.alert}"` : ''), { during, timeout, recovery, settled, after, afterWait, expiredAfterMs, posts: { pending: postsPending, timeout: postsTimeout,
+    (after.alert ? `; alert="${after.alert}"` : ''), {
+      intime: { ok: intimeOk, pendingOk: intimePendingOk, during: s1.during, heldCount: intimeHeldCount, releasedAfterMs, settled: intimeSettled, settledAfterMs,
+        posts: { pending: s1.postsPending, held: intimePostsWhileHeld, final: intimePosts }, after: intimeAfter, afterWait: intimeAfterWait, rec: intimeRec, audit: intimeAudit },
+      reset: { ...reset, ok: resetOk },
+      during, timeout, recovery, settled, after, afterWait, expiredAfterMs, posts: { pending: postsPending, timeout: postsTimeout,
       recovery: postsRecovery, held: postsWhileHeld, final: held.woodlandPosts }, rec, issues: audit.issues, csp: audit.csp, bad: audit.bad });
 }
 
@@ -525,6 +633,8 @@ async function main() {
     const held = { ids: [], woodlandPosts: 0, released: false, release() {
       this.released = true;
       for (const requestId of this.ids) cdp.send('Fetch.continueRequest', { requestId }).catch(() => {});
+    }, rearm() { // before the slow-boot phase's second page load: hold its first read again and count its POSTs from zero
+      this.ids = []; this.woodlandPosts = 0; this.released = false;
     } };
     if (PHASE === 'slowboot') {
       cdp.listeners.push((message) => {
