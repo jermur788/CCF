@@ -24,6 +24,8 @@
 //   unequal-rack, full-width, corner and sloped / 3 cm plane-step scenes; the skin's re-triangulated cells and the strip's
 //   seam fans checked as units; repair 6: reversed rack IDs (west / east from geometry), a third rack's skin at the strip end,
 //   and stem contact / scatter on the FINAL meshes (index-edge raycasts after the seam step) beside a snapped corner;
+//   repair 7: stem support vertices (the round-5 guard-boundary table: final-mesh contact at every stem centre, both seam
+//   directions, 336 triangles, raw pin-conflict counts) and the trunk-rim diagnostic as standalone diagnostic timing coverage;
 // - diagnostics (F4): pending, failed, ready-empty and fully blocked layers report drawn = false and zero drawn output,
 //   checked against the actual scene meshes; a decode-failure stub keeps the scene working; per-build / per-mount disposal.
 // Numeric checks are tolerance based where stated (float32 vertex storage: 1e-4 m).
@@ -47,7 +49,7 @@ import {
   stripPiecesAfterRoad,
   trunkTouchesRect,
 } from '../../src/Ui/multi/map/view25d/paths-road.js';
-import { buildReliefSkin, buildStandScene, circleTouchesRectXZ, createSharedPrimitives, decodeGroundPayload, rackModuleGeometryData, rackPieceGeometryData, reliefSkinSurfaceAt, sceneZFromWorldZ } from '../../src/Ui/multi/map/view25d/geometry.js';
+import { addStemSupportVertices, buildReliefSkin, buildStandScene, circleTouchesRectXZ, createSharedPrimitives, decodeGroundPayload, rackModuleGeometryData, rackPieceGeometryData, reliefSkinSurfaceAt, sceneZFromWorldZ } from '../../src/Ui/multi/map/view25d/geometry.js';
 
 let passed = 0;
 function ok(cond, msg) {
@@ -380,7 +382,8 @@ const skinGridOf = (mesh) => {
   const pos = mesh.geometry.getAttribute('position'), idx = mesh.geometry.index;
   let nx = 1;
   while (nx < pos.count && pos.getZ(nx) === pos.getZ(0)) nx++;
-  const nz = pos.count / nx;
+  const nz = (mesh.userData.gridVertices || pos.count) / nx; // repair 7: stem support vertices follow the nx * nz grid
+  assert.ok(Number.isInteger(nz));
   const xs = Array.from({ length: nx }, (_, i) => pos.getX(i)), zs = Array.from({ length: nz }, (_, j) => -pos.getZ(j * nx));
   const cellOf = (axisV, v) => { let k = 0; while (k < axisV.length - 2 && v > axisV[k + 1]) k++; return k; };
   const buckets = new Map();
@@ -901,14 +904,18 @@ const seamScene = (name, frameIn) => {
   const pieces = b.ground.rackStrip.plannedPieces;
   const inStripPiece = (x, zM) => pieces.some((p) => x > p.x0M && x < p.x1M && zM > p.z0M && zM < p.z1M);
   const skinStrip = compareProfiles(allStrip, allSkin);
+  const skinStripRev = compareProfiles(allSkin, allStrip); // the same seam measured from the skin side
   const stripStrip = compareProfiles(allStrip, allStrip);
-  const out = { name, b, skinStrip, stripStrip, strips: strips.length, stripTris: b.ground.rackStrip.triangles, snapped: b.ground.rackStrip.seamSnappedCorners,
+  const out = { name, b, skinStrip, skinStripRev, stripStrip, strips: strips.length, stripTris: b.ground.rackStrip.triangles, snapped: b.ground.rackStrip.seamSnappedCorners,
     snapDelta: b.ground.rackStrip.seamSnapMaxDeltaM, junctions: b.ground.rackStrip.seamJunctionsMatched, oblique: [...skinE, ...stripE].reduce((n, r) => n + r.oblique, 0),
     stripUncoveredM: uncoveredM(allStrip, [...allSkin, ...allStrip], (x, zM) => inRelief(x, zM) && !inStripPiece(x, zM)),
     skinUncoveredM: uncoveredM(allSkin, allStrip, inStripPiece), centre: b.ground.corridor.centreXM,
     west: b.ground.corridor.westAreaId, east: b.ground.corridor.eastAreaId, pinConflicts: b.ground.rackStrip.seamStemPinConflicts,
     separationLines: Object.fromEntries(b.ground.areas.filter((a) => a.relief).map((a) => [a.areaId, a.pinSeparationLines])),
-    modulesClear: b.ground.corridor.modules.map((m) => m.clear), stems: {}, stemWorst: 0, stemDiagGap: 0, stemChecked: 0, scatterWorst: 0, scatterChecked: 0 };
+    modulesClear: b.ground.corridor.modules.map((m) => m.clear), stems: {}, stemWorst: 0, stemDiagGap: 0, stemChecked: 0, scatterWorst: 0, scatterChecked: 0,
+    rimWorst: 0, rimDiagGap: 0, rimSamples: 0, rimDiagSamples: 0, stemOverTol: 0,
+    support: Object.fromEntries(b.ground.areas.filter((a) => a.relief).map((a) => [a.areaId, a.stemSupportVertices])) };
+  const inStripClosed = (x, zM) => pieces.some((p) => x >= p.x0M && x <= p.x1M && zM >= p.z0M && zM <= p.z1M);
   // Stem contact on the FINAL skins (repair 6, F-R4-2): at every stem centre of a relief rack, a vertical ray through the final
   // indexed skin against the hidden pick ground; the rack's reported stemBaseMaxOffsetM must equal that final-mesh maximum.
   for (const area of frameIn.visibleAreas) {
@@ -926,6 +933,26 @@ const seamScene = (name, frameIn) => {
     }
     out.stemWorst = Math.max(out.stemWorst, areaWorst);
     out.stemDiagGap = Math.max(out.stemDiagGap, Math.abs(areaWorst - d.stemBaseMaxOffsetM));
+    // Repair 7: the trunk rim (8 points at the stem radius) by final-mesh rays, against the reported stemRimMaxOffsetM. The
+    // rim follows grid vertices the seam step may move, so a diagnostic computed before the seam disagrees with this.
+    let rimWorst = 0, rimSamples = 0;
+    for (const it of area.items) {
+      if (inStripClosed(it.xM, it.zM) || !inRelief(it.xM, it.zM)) continue;
+      const r = it.dbhCm / 200;
+      for (let k = 0; k < 8; k++) {
+        const rx = it.xM + r * Math.cos((k * Math.PI) / 4), rz = it.zM + r * Math.sin((k * Math.PI) / 4);
+        if (inStripClosed(rx, rz)) continue;
+        const ys = rayDownYs(skin, rx, rz), g = rayDownYs(ground, rx, rz);
+        if (ys.length === 0 || g.length === 0) continue;
+        rimSamples += 1;
+        rimWorst = Math.max(rimWorst, ...ys.map((y) => Math.abs(y - g[0])));
+      }
+    }
+    out.rimWorst = Math.max(out.rimWorst, rimWorst);
+    out.rimDiagGap = Math.max(out.rimDiagGap, Math.abs(rimWorst - d.stemRimMaxOffsetM));
+    out.rimSamples += rimSamples;
+    out.rimDiagSamples += d.stemRimSamples;
+    out.stemOverTol += d.stemBaseOverTolerance;
   }
   // Floor scatter origins on the final skins.
   b.rootGroup.traverse((o) => {
@@ -998,9 +1025,9 @@ const seamCases = [
 const mm = (v) => (v === 0 ? '0' : v.toExponential(2)) + ' m';
 for (const c of seamCases) {
   const tAtCentre = c.skinStrip.tVerts.every((t) => t.axis === 'z' && Math.abs(t.s - c.centre) < 1e-6);
-  ok(c.strips > 0 && c.oblique === 0 && c.skinStrip.max <= SEAM_TOL && c.stripStrip.max <= SEAM_TOL && c.stripStrip.tVerts.length === 0 &&
+  ok(c.strips > 0 && c.oblique === 0 && c.skinStrip.max <= SEAM_TOL && c.skinStripRev.max <= SEAM_TOL && c.stripStrip.max <= SEAM_TOL && c.stripStrip.tVerts.length === 0 &&
     c.skinStrip.tVerts.length === c.snapped && tAtCentre && c.stripUncoveredM < 1e-6 && c.skinUncoveredM < 1e-6 && c.west === 'A' && c.east === 'B',
-    `seam "${c.name}": skin/strip max ${mm(c.skinStrip.max)} over ${c.skinStrip.intervals} shared intervals (${c.skinStrip.sharedM.toFixed(2)} m), strip/strip max ${mm(c.stripStrip.max)} (${(c.stripStrip.sharedM / 2).toFixed(2)} m), ` +
+    `seam "${c.name}": skin/strip max ${mm(c.skinStrip.max)} (skin->strip ${mm(c.skinStripRev.max)}) over ${c.skinStrip.intervals} shared intervals (${c.skinStrip.sharedM.toFixed(2)} m), strip/strip max ${mm(c.stripStrip.max)} (${(c.stripStrip.sharedM / 2).toFixed(2)} m), ` +
     `T-vertices ${c.skinStrip.tVerts.length} (= snapped rack-seam corners ${c.snapped}, moved <= ${mm(c.snapDelta)}), unmatched strip outline ${c.stripUncoveredM.toFixed(6)} m, unmatched skin outline ${c.skinUncoveredM.toFixed(6)} m; ${c.strips} strip meshes, ${c.stripTris} triangles (tolerance ${SEAM_TOL} m)`);
 }
 const seamBy = (name) => seamCases.find((c) => c.name.startsWith(name));
@@ -1025,8 +1052,10 @@ for (const name of ['third rack at the strip end', 'sloped, 2 cm third-rack step
 }
 // F-R4-2: stem contact and scatter heights are read from the final meshes, after the seam step, in every seam scene.
 for (const c of seamCases) {
-  ok(c.pinConflicts === 0 && c.stemWorst <= 1e-6 && c.stemDiagGap <= 1e-6 && (c.scatterChecked === 0 || c.scatterWorst <= 1e-6),
-    `"${c.name}": final-mesh raycast at ${c.stemChecked} stem centres within ${mm(c.stemWorst)} of the hidden ground; the reported stemBaseMaxOffsetM matches it within ${mm(c.stemDiagGap)}; ${c.scatterChecked} scatter origins on the final skin within ${mm(c.scatterWorst)}; ${c.pinConflicts} stem-pinned vertices moved by the seam step`);
+  ok(c.pinConflicts === 0 && c.stemWorst <= 1e-6 && c.stemDiagGap <= 1e-6 && (c.scatterChecked === 0 || c.scatterWorst <= 1e-6) &&
+    c.stemOverTol === 0 && c.rimDiagGap <= 1e-6 && c.rimSamples === c.rimDiagSamples,
+    `"${c.name}": final-mesh raycast at ${c.stemChecked} stem centres within ${mm(c.stemWorst)} of the hidden ground; the reported stemBaseMaxOffsetM matches it within ${mm(c.stemDiagGap)}; ${c.scatterChecked} scatter origins on the final skin within ${mm(c.scatterWorst)}; ${c.pinConflicts} stem-pinned vertices moved by the seam step; ` +
+    `trunk rim ${mm(c.rimWorst)} over ${c.rimSamples} final-mesh samples, reported within ${mm(c.rimDiagGap)}`);
 }
 {
   const c = seamCases.find((q) => q.name.endsWith('pinned stem beside the snapped corner'));
@@ -1035,6 +1064,54 @@ for (const c of seamCases) {
     c.modulesClear.join() === 'false,true' && c.separationLines.A >= 1 && c.skinStrip.max === 0,
     `pinned stem at (19.96, 19.65) beside the corner snapped ${mm(c.snapDelta)} onto module 1's south row: final skin ${pin.skinY.toFixed(9)} m, hidden ground ${pin.groundY.toFixed(9)} m (|d| ${mm(Math.abs(pin.skinY - pin.groundY))}); ` +
     `the skin gains ${c.separationLines.A} separating grid line(s) in A so the pinned quads end before the snapped corner; module 0 blocked, module 1 whole (${c.stripTris} triangles), seam ${mm(c.skinStrip.max)}`);
+}
+
+// Repair 7 (F-R5-1): stem support vertices. The round-5 guard-boundary table: the pinned-stem scene (A's plane 5 + 0.05x + 0.02z,
+// B 3 cm higher, ten road blockers in B at (22.5, 2 + 4k)) with a 20 cm DBH A stem at each position below, in separate builds.
+// On a22c81ca the 2 mm guard left no separation line at z >= 19.8880 and the seam step moved two pinned vertices (5.770 /
+// 5.771 / 5.821 mm off at the stem centre); at (19.69, 19.85) / (19.72, 19.87) a conformed fan carried 0.320 / 0.409 mm with
+// 0 recorded conflicts. Each stem centre is now a vertex of the final skin at the engine height. pinConflicts stays the raw
+// count of pinned grid vertices the seam step moved (2 inside the guard band, not suppressed); stemOverTol counts stems
+// whose final centre is off the engine ground (0).
+const guardCases = (() => {
+  const plane = (x, zM, off) => 5 + 0.05 * x + 0.02 * zM + off;
+  const tA = (pts) => pts.map(([x, z], i) => tree('sa' + i, x, z, { elevationM: plane(x, z, 0) }));
+  const tB = (pts, extra = []) => [...pts.map(([x, z], i) => tree('sb' + i, x, z, { elevationM: plane(x, z, 0.03) })), ...extra];
+  const aPts = [[4, 6], [10, 14], [14, 26], [6, 33]], bPts = [[26, 6], [32, 16], [28, 26], [35, 33]];
+  const blockers = Array.from({ length: 10 }, (_, k) => tree('sr' + k, 22.5, 2 + 4 * k, { dbhCm: 20, elevationM: plane(22.5, 2 + 4 * k, 0.03) }));
+  return [
+    { label: '(19.96, 19.8879), 2.1 mm outside pin reach', pts: [[19.96, 19.8879]], rawConflicts: 0 },
+    { label: '(19.96, 19.8880), 2.0 mm outside pin reach', pts: [[19.96, 19.8880]], rawConflicts: 2 },
+    { label: '(19.96, 19.8881), 1.9 mm outside pin reach', pts: [[19.96, 19.8881]], rawConflicts: 2 },
+    { label: '(19.96, 19.8950), 5 mm physical clearance', pts: [[19.96, 19.8950]], rawConflicts: 2 },
+    { label: '(19.69, 19.85), conformed fan', pts: [[19.69, 19.85]], rawConflicts: 0 },
+    { label: '(19.72, 19.87), conformed fan', pts: [[19.72, 19.87]], rawConflicts: 0 },
+    { label: 'three stems (19.96, 19.65), (19.68, 19.88), (18.85, 19.80)', pts: [[19.96, 19.65], [19.68, 19.88], [18.85, 19.80]], rawConflicts: 0 },
+    { label: '(19.999, 19.8879)', pts: [[19.999, 19.8879]], rawConflicts: 0 },
+  ].map((g) => ({ ...g, c: seamScene('guard band ' + g.label, { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [
+    areaRect('A', 0, 0, 20, 40, [...tA(aPts), ...g.pts.map(([x, z], i) => tree('g' + i, x, z, { dbhCm: 20, elevationM: plane(x, z, 0) }))]),
+    areaRect('B', 20, 0, 20, 40, tB(bPts, blockers))] }) }));
+})();
+for (const { label, pts, rawConflicts, c } of guardCases) {
+  const added = pts.map((_, i) => c.stems['g' + i]);
+  const centre = Math.max(...added.map((s) => (s ? s.dy : Infinity)));
+  ok(added.every(Boolean) && centre <= TOL && c.stemWorst <= 1e-6 && c.stemDiagGap <= 1e-6 && c.stemOverTol === 0 &&
+    c.skinStrip.max <= TOL && c.skinStripRev.max <= TOL && c.stripStrip.max <= SEAM_TOL && c.stripTris === 336 && c.strips === 1 &&
+    c.modulesClear.join() === 'false,true' && c.pinConflicts === rawConflicts && c.support.A >= 4 + pts.length &&
+    c.rimDiagGap <= 1e-6 && c.rimSamples === c.rimDiagSamples && c.stripUncoveredM < 1e-6 && c.skinUncoveredM < 1e-6,
+    `guard band ${label}: final-mesh raycast at the stem centre${pts.length > 1 ? 's' : ''} within ${mm(centre)} of the hidden engine ground (A worst ${mm(c.stemWorst)}, reported stemBaseMaxOffsetM matches within ${mm(c.stemDiagGap)}, ${c.stemOverTol} stems over tolerance); ` +
+    `seam ${mm(c.skinStrip.max)} strip->skin and ${mm(c.skinStripRev.max)} skin->strip over ${c.skinStrip.intervals} intervals; module 0 blocked, module 1 whole (${c.stripTris} triangles); ` +
+    `${c.support.A} support vertices in A; raw pinned vertices moved by the seam ${c.pinConflicts}; separation lines ${c.separationLines.A}; trunk rim ${mm(c.rimWorst)} (reported within ${mm(c.rimDiagGap)})`);
+}
+// Timing coverage on its own (round 5: computing diagnostics / scatter before the seam with the separation lines intact still
+// passed): inside the guard band the seam step moves pinned vertices next to the trunk, so the rim the FINAL mesh carries
+// differs from the pre-seam skin by millimetres. The reported stemRimMaxOffsetM must equal the final-mesh rays there; a
+// diagnostic run before the seam reports the pre-seam ~0 m instead.
+{
+  const timed = guardCases.filter((g) => g.rawConflicts > 0).map((g) => g.c);
+  ok(timed.length === 3 && timed.every((c) => c.rimWorst > 1e-3 && c.rimDiagGap <= 1e-6 && c.snapDelta > 0.03),
+    `timing: in the ${timed.length} guard-band scenes the seam moves pinned vertices beside the trunk (corner moved ${timed.map((c) => mm(c.snapDelta)).join(' / ')}); the trunk rim on the final mesh is ` +
+    `${timed.map((c) => mm(c.rimWorst)).join(' / ')} off the engine ground and the reported stemRimMaxOffsetM matches it within ${mm(Math.max(...timed.map((c) => c.rimDiagGap)))}`);
 }
 
 // The skin's re-triangulated cells: reliefSkinSurfaceAt follows the triangles actually drawn, the cells' area is tiled exactly
@@ -1068,6 +1145,50 @@ for (const c of seamCases) {
   ok(sk.absorbed.length > 0 && sk.absorbed.some((r) => r.removed > 0) && worst < 1e-6 && Math.abs(area - (24 - 6)) < 1e-6 && signs.size === 1 &&
     [...onLine].sort().join() === '1.5000,2.0000,2.5000,x2.8500',
     `skin conform (unit): ${sk.absorbed.filter((r) => r.removed > 0).length} re-triangulated runs; reliefSkinSurfaceAt equals the drawn triangles at ${probes} probes (worst ${worst.toExponential(1)} m); the triangles tile the drawn area exactly with one winding; the conformed lines carry only their chain points`);
+}
+// Repair 7: addStemSupportVertices on its own. No pins, so every grid vertex carries relief, and the only way the drawn
+// surface can meet the engine height at a centre is the support vertex. Centres: inside a regular triangle, on a shared grid
+// line (both triangles split), on a quad diagonal, on a grid vertex, inside a conformed fan, under a hole (skipped) and
+// outside the rect (skipped). The split keeps the winding, tiles the same area, adds no boundary edge (no T-vertex) and
+// reliefSkinSurfaceAt follows the split triangles.
+{
+  const hAt = (x, zM) => 0.2 + 0.01 * x + 0.03 * Math.sin(x * 2.3) * Math.cos(zM * 1.7);
+  const eng = (x, zM) => 0.2 + 0.01 * x;
+  const conform = [{ axis: 'x', at: 2, side: -1, chain: [1, 2, 3], ranges: [[1, 3]] }];
+  const mk = () => buildReliefSkin({ minX: 0, maxX: 4, minZ: 0, maxZ: 6 }, hAt, eng, (x, zM) => (x > 2 && x < 4 && zM > 1 && zM < 4), [2], [1, 3, 4], 0.5, [], 0.01, conform);
+  const before = mk();
+  const centres = [[0.62, 4.71, 'interior'], [1.0, 4.7, 'shared grid line'], [0.8, 0.7, 'quad diagonal'], [1.5, 5.0, 'grid vertex'], [1.8, 2.3, 'conformed fan'], [3, 2, 'hole'], [5, 1, 'outside']];
+  const sk = addStemSupportVertices(mk(), centres.map(([x, z]) => [x, z, 0.1]), eng, (x, zM) => x > 2 && x < 4 && zM > 1 && zM < 4);
+  const edgeStats = (k) => {
+    const n = new Map(); let area = 0; const signs = new Set();
+    for (let t = 0; t < k.index.length; t += 3) {
+      const v = [0, 1, 2].map((q) => k.index[t + q]);
+      const P3 = v.map((i) => [k.positions[i * 3], -k.positions[i * 3 + 2]]);
+      const cr = (P3[1][0] - P3[0][0]) * (P3[2][1] - P3[0][1]) - (P3[2][0] - P3[0][0]) * (P3[1][1] - P3[0][1]);
+      area += Math.abs(cr) / 2; signs.add(Math.sign(cr));
+      for (const [a, b] of [[v[0], v[1]], [v[1], v[2]], [v[2], v[0]]]) { const key = Math.min(a, b) + ',' + Math.max(a, b); n.set(key, (n.get(key) || 0) + 1); }
+    }
+    return { area, signs: [...signs], boundary: [...n.values()].filter((c) => c === 1).length, over: [...n.values()].filter((c) => c > 2).length };
+  };
+  const eb = edgeStats(before), ea = edgeStats(sk);
+  const mesh = { geometry: { getAttribute: () => ({ getX: (i) => sk.positions[i * 3], getY: (i) => sk.positions[i * 3 + 1], getZ: (i) => sk.positions[i * 3 + 2], count: sk.vertexCount }), index: { count: sk.index.length, getX: (i) => sk.index[i] } } };
+  let contact = 0, interp = 0;
+  for (const [x, z] of centres.slice(0, 5)) {
+    const ys = rayDownYs(mesh, x, z);
+    contact = Math.max(contact, ...ys.map((y) => Math.abs(y - eng(x, z))));
+    interp = Math.max(interp, Math.abs(reliefSkinSurfaceAt(sk, x, z) - eng(x, z)));
+  }
+  for (let k = 0; k < 300; k++) {
+    const x = (k * 0.731) % 4, zM = (k * 0.377) % 6;
+    if (x > 2 && x < 4 && zM > 1 && zM < 4) continue;
+    const ys = rayDownYs(mesh, x, zM);
+    if (ys.length) interp = Math.max(interp, Math.abs(reliefSkinSurfaceAt(sk, x, zM) - ys[0]));
+  }
+  ok(sk.supportVertices === 4 && sk.supportOnVertex === 1 && sk.vertexCount === before.vertexCount + 4 && sk.triangles === before.triangles + 2 + 2 + 2 + 2 &&
+    Math.abs(ea.area - eb.area) < 1e-9 && ea.signs.length === 1 && ea.signs[0] === eb.signs[0] && ea.boundary === eb.boundary && ea.over === 0 &&
+    contact <= 1e-6 && interp <= 1e-6 && before.positions[(10 * before.nx + 3) * 3 + 1] !== eng(1.5, 5.0),
+    `stem support vertices (unit, no pins, relief on every grid vertex): 4 centres added (interior +2, shared grid line +2, diagonal +2, conformed fan +2 triangles), 1 grid vertex set, hole / outside skipped; ` +
+    `drawn surface at the centres ${contact.toExponential(1)} m from the engine height; area ${ea.area.toFixed(6)} m2 unchanged, one winding, ${ea.boundary} boundary edges as before (no T-vertex), no edge in 3+ triangles; reliefSkinSurfaceAt = drawn triangles within ${interp.toExponential(1)} m`);
 }
 // Breakpoints closer than 1e-6 m are one grid line (the seam plan's 1e-7 m probes rely on every cell being wider than that).
 {

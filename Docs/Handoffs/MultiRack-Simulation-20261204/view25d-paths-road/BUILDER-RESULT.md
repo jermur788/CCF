@@ -1031,3 +1031,185 @@ M  Docs/Handoffs/MultiRack-Simulation-20261204/view25d-paths-road/BUILDER-RESULT
 - **Unchanged from earlier rounds:** oblique road crossings are still removed by bounds (`aabb`); D-5a / D-5b owner
   ratification is outstanding; Edge's UC-23 driver was not run.
 - I wrote this repair myself, so it needs a non-author review.
+
+## REPAIR 7 — independent review round 5 (`INDEPENDENT-REVIEW-R5.md`, codex/gpt-6.2-sol, on `a22c81ca`)
+
+Builder: `claudeAgent/claude-opus-5-5/high` (sole author). Base of this repair: `a22c81ca`. Fence: production `geometry.js`
+(hand-written part only) and `test-paths-road-layout.mjs`. `test-mg-units.mjs` and `paths-road.js` are unchanged. The seam
+policy and the strip triangle budget are unchanged. Round-5 findings 1 (reversed IDs) and 3 (third rack) stay fixed; their
+U09 assertions are unchanged and pass.
+
+Before any edit I reproduced the reviewer's guard-boundary table on `a22c81ca` with a scratch probe
+(`/tmp/ccf-r7-probe/guard.mjs`, not committed): 5.770 / 5.771 / 5.821 mm with 2 pin conflicts at z = 19.8880 / 19.8881 /
+19.8950, and 0.320 / 0.409 mm with 0 conflicts at (19.69, 19.85) / (19.72, 19.87).
+
+### F-R5-1 (Medium) — stem contact still depended on the 2 mm separation guard and on fan shape: fixed by construction
+
+**Cause (confirmed).** Contact relied on every vertex of the triangle under a trunk staying at the engine height.
+`pinSeparationBreaks` cannot add a line when the gap is ≤ 2 mm. The seam step then moves two pinned grid vertices: the corner
+moves 37.4 mm, and the stem centre ends up 5.77 mm off. Where a conformed fan spans the pin box, its triangle interpolates
+chain points outside the box (0.3–0.4 mm).
+
+**Support-vertex design.** `addStemSupportVertices(skin, stems, engineY, skip)` is new in `geometry.js`, and
+`buildStandScene` calls it right after `buildReliefSkin`.
+- **Where.** Every stem centre that lies on a drawn skin triangle becomes a vertex of the final tessellation, at that rack's
+  engine height. Stems are taken from the same pin list: every stem whose trunk reaches the rack.
+- **How the split works.** It runs on the drawn index list, so regular quads and conformed fans are treated the same:
+  - a centre inside a triangle splits it into three;
+  - a centre on an edge splits both triangles sharing that edge into two each;
+  - a centre on an existing vertex sets that vertex to the engine height.
+  The winding is kept.
+- **What stays fixed.** Grid vertices keep their indices, and support vertices are appended after `nx × nz`. The strip
+  outline, the conformed chains, `skinVertexIndex`, the seam plan and the strip meshes therefore see the same grid. The strip
+  keeps its 336-triangle whole modules.
+- **What is skipped.** Centres under the rack strip or a path / road hole: the skin is not the drawn floor there.
+- **Why it holds after the seam.** The seam step only moves grid vertices on the strip outline, and a support vertex is never
+  one of them. The finished mesh therefore passes through the engine height at every trunk centre, independent of the 2 mm
+  guard and of the fan shape.
+- **Separation lines** are kept as a quality aid for the ground around the trunk.
+- **Surface queries.** `reliefSkinSurfaceAt` follows the split triangles through `skin.cellTris`: drawn cell → the triangles
+  drawn over it. Hole cells keep the grid's own split, as before.
+
+**Diagnostics.**
+- **`stemBaseOverTolerance`** (new, per rack): stems whose final centre is more than 1e-6 m off the engine ground.
+- **`stemRimMaxOffsetM` / `stemRimSamples`** (new, per rack): the final surface at 8 points on each trunk rim, at radius DBH/2.
+- **`stemSupportVertices` / `stemSupportOnVertex`** (new, per rack): how many support vertices were added, and how many
+  centres were already a vertex.
+- **`rackStrip.seamStemPinConflicts`** keeps its meaning: the raw count of pinned grid vertices moved by the seam step. It is
+  not suppressed, and it reads 2 inside the guard band.
+- The skin mesh's `userData.gridVertices` lets tests recover the grid.
+
+### Guard-boundary table (round-5 fixture; final mesh after Repair 7)
+
+All values come from the committed U09 run. The centre is a ray through the final indexed skin against the hidden engine
+ground. In every row, module 0 is blocked, module 1 has 336 triangles, there are 90 shared seam intervals, and
+`stemBaseOverTolerance` = 0.
+
+| A stem position(s) | `a22c81ca` centre / conflicts | R7 centre (final ray) | Seam strip→skin / skin→strip | Raw pinned moved | Separation lines | Trunk rim (reported = final within) |
+|---|---|---|---|---:|---:|---|
+| (19.96, 19.8879) | 2.954e-8 m / 0 | 1.15e-7 m | 2.38e-7 / 2.38e-7 m | 0 | 1 | 3.59e-7 m (1.7e-7) |
+| (19.96, 19.8880) | **5.770 mm** / 2 | **1.24e-7 m** | 2.38e-7 / 2.38e-7 m | 2 | 0 | 8.32 mm (9.5e-8) |
+| (19.96, 19.8881) | **5.771 mm** / 2 | **2.13e-7 m** | 2.38e-7 / 2.38e-7 m | 2 | 0 | 8.32 mm (9.5e-8) |
+| (19.96, 19.8950) | **5.821 mm** / 2 | **4.12e-7 m** | 0 / 0 m | 2 | 0 | 8.44 mm (9.5e-8) |
+| (19.69, 19.85) | **0.320 mm** / 0 | **3.62e-7 m** | 0 / 0 m | 0 | 1 | 0.425 mm (9.5e-8) |
+| (19.72, 19.87) | **0.409 mm** / 0 | **1.15e-7 m** | 0 / 0 m | 0 | 1 | 0.524 mm (9.5e-8) |
+| (19.96, 19.65), (19.68, 19.88), (18.85, 19.80) | ≤ 1.77e-7 m / 0 | ≤ 2.46e-7 m | 2.38e-7 / 2.38e-7 m | 0 | 2 | 7.17e-5 m (1.5e-7) |
+| (19.999, 19.8879) | 2.954e-8 m / 0 | 1.71e-7 m | 2.38e-7 / 2.38e-7 m | 0 | 1 | 3.59e-7 m (1.7e-7) |
+
+In each scene the reported `stemBaseMaxOffsetM` matches the final-mesh maximum over all of A's stems within 1.48e-7 m. The
+remaining 1e-7 m is float32 storage at about 6 m elevation.
+
+### Timing coverage (round 5: diagnostics / scatter before the seam with separation intact still passed)
+
+The centre can no longer tell timing apart, because a support vertex reads the engine height both before and after the seam.
+The trunk rim can: inside the guard band, the seam moves pinned grid vertices beside the trunk. A new U09 assertion checks the
+three guard-band scenes:
+- the corner moves more than 30 mm;
+- the final-mesh rim is more than 1 mm off;
+- the reported `stemRimMaxOffsetM` matches the final-mesh rays within 1e-6 m.
+
+Every seam scene also asserts rim diagnostic = final-mesh rays and equal sample counts.
+
+### New / changed U09 assertions (`test-paths-road-layout.mjs`, 126 → 136)
+
+- **Eight guard-boundary scenes**, one per table row. Each asserts:
+  - final-mesh centre contact ≤ 1e-4 m (measured ≤ 4.2e-7 m);
+  - every A stem ≤ 1e-6 m;
+  - reported stem offset equal to the final mesh within 1e-6 m;
+  - `stemBaseOverTolerance` = 0;
+  - seam ≤ 1e-4 m in **both** directions;
+  - strip/strip seam within tolerance;
+  - 1 strip mesh, 336 triangles, modules `false,true`;
+  - the exact raw `seamStemPinConflicts` (0 / 2 / 2 / 2 / 0 / 0 / 0 / 0);
+  - support vertices ≥ A's stems;
+  - rim diagnostic = final mesh;
+  - zero unmatched outline.
+- **One timing assertion** (above).
+- **One unit test of `addStemSupportVertices`.** It uses no pins, so every grid vertex carries relief. It covers centres
+  inside a triangle, on a shared grid line, on a quad diagonal, on a grid vertex, inside a conformed fan, under a hole and
+  outside the rect. It asserts:
+  - contact ≤ 1e-6 m;
+  - the expected vertex and triangle counts;
+  - unchanged area, a single winding and the same boundary-edge count (no T-vertex);
+  - no edge in 3+ triangles;
+  - `reliefSkinSurfaceAt` equal to the triangles.
+- **Every existing seam scene** now also asserts the skin→strip direction, `stemBaseOverTolerance` = 0 and rim diagnostic =
+  final mesh.
+- `skinGridOf` reads `userData.gridVertices`.
+
+**Mutants.** Each was applied with a `MUTANT` marker, which I confirmed was present, and restored with `cmp`. Every mutant
+except the last fails U09.
+
+| Mutant | U09 result |
+|---|---|
+| Diagnostics / scatter run before the seam, separation and support intact | exit 1: guard band (19.96, 19.8880), rim diagnostic ≠ final mesh |
+| The same, with the guard loop's rim check removed (the timing assertion alone) | exit 1: **timing**, reported rim within 5.87e-3 m of the 8.32 mm final mesh |
+| No support vertices | exit 1: guard band (19.8879), support count |
+| No support vertices, support-count check removed (contact alone) | exit 1: guard band (19.8880), centre **5.77e-3 m**, 1 stem over tolerance |
+| Support vertices skipped in conformed-fan cells | exit 1: guard band (19.8880), centre 5.77e-3 m |
+| Edge split leaves the neighbouring triangle unsplit | exit 1: support-vertex unit test |
+| Edge split with the wrong winding | exit 1: support-vertex unit test |
+| Support vertices found but the mesh never rebuilt | exit 1: guard band (19.8879) |
+| (before the unit test was added) edge split leaves the neighbour unsplit | exit 0: survived, which is why the unit test was added |
+
+### Round-5 green scenes after Repair 7 (U09 run, both directions)
+
+| Scene | Seam strip→skin / skin→strip | Intervals | Strip/strip | Triangles | Stems (final ray) | Scatter | Rim |
+|---|---|---:|---|---:|---|---|---|
+| Transverse A/C/B / reversed IDs | 0 / 0 m | 173 | 0 m | 673 | 0 m | 1.33e-7 m | 0 m |
+| Stepped transverse / reversed IDs | 0 / 0 m | 173 | 0 m | 673 | 3.58e-7 m | 3.28e-7 m | 3.29e-7 m |
+| Third rack at the strip end / C +2 cm | 0 / 0 m | 165 | 0 m | 672 | 0 / 3.81e-7 m | 1.44e-7 / 3.28e-7 m | 0 / 3.39e-7 m |
+| Ten blocked road modules | 0 / 0 m | 160 | 0 m | 672 | 0 m | 9.52e-8 m | 5.25e-4 m |
+| Gap 8..12 / stepped | 0 / 0 m | 44 | 0 m | 90 | 0 / 3.58e-7 m | 1.13e-7 / 3.52e-7 m | 0 / 3.34e-7 m |
+| GR-U13b whole module / stepped | 0 / 0 m | 90 | 0 m | 336 | 0 / 3.58e-7 m | 9.52e-8 / 3.28e-7 m | 0 / 2.78e-7 m |
+| Pinned stem beside the snapped corner | 0 / 0 m | 90 | 0 m | 336 | 3.58e-7 m | 3.28e-7 m | 3.53e-7 m |
+| Unequal lengths | 9.31e-10 / 9.31e-10 m | 165 | 0 m | 672 | 0 m | 1.41e-7 m | 0 m |
+| Full-width cut | 0 / 0 m | 168 | 0 m | 598 | 0 m | 7.67e-8 m | 0 m |
+| Half-width cut at the module join | 0 / 0 m | 182 | 0 m | 662 | 0 m | 9.52e-8 m | 0 m |
+
+`seamStemPinConflicts` = 0 in all of these. GR-U12 (15 stems at 0 m), GR-U13 and GR-U13b (336) pass.
+
+**Cost.** On a dense two-rack scene (697 stems, scratch `/tmp/ccf-r7-probe/perf.mjs`), the build takes 161 ms instead of
+128 ms on `a22c81ca`. That is +350 support vertices and about +700 triangles per rack, with stem max 0 m.
+
+### Commands and actual results (worktree root unless noted, after the Repair 7 edits, before the commit)
+
+| Command | Result |
+|---|---|
+| `/usr/bin/dotnet --version`; `(cd .p0ref && sha256sum -c SitkaLab.Core.dll.sha256)` (from `Tools/MultiRackSitkaP1Lab`) | 8.0.133; `SitkaLab.Core.dll: OK` |
+| `/usr/bin/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | 0 Warning(s), 0 Error(s) |
+| `node build/2d-gate/module-graph.mjs` | `MODULE-GRAPH PASS: 33 modules, acyclic, all reachable from main.js, 1 module script tag` |
+| nine `node tests/view25d-slice/test-*.mjs` (Node v26.14.0) | all exit 0: log-orientation PASS; paths-road-assets 29; **paths-road-layout 136** (was 126); scots-pine-adapter-readiness 23; scots-pine-assets 30; scots-pine-driver-guard 10; scots-pine-picking 13; scots-pine-readiness 17; species-geometry 31 |
+| `MG_UNITS_VERBOSE=1 node tests/view25d-management-graphics/test-mg-units.mjs` | exit 1, `MG-UNITS FAIL: 2 of 119`: only the base failures GR-U01 (ground-block hash) and asset crowns (worst 1.7 m). GR-U11/11b PASS, GR-U12 PASS (15 stems, 0 m), GR-U13 PASS (9 modules, 6,336 triangles, 5 scatter batches), GR-U13b PASS (**336**) |
+| `python3 -I -B …/assets/pack-paths.py --exports /media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/exports --check` | exit 0; block reproducible PASS, provenance PASS; sha256 `a2acfe1d…e10f1` (7,403,945 bytes) |
+| `git diff --check`; `git diff --check 41453697` | exit 0; exit 0 |
+| `git diff --name-status 41453697` vs `git diff --name-status 41453697 a22c81ca` | identical: the same 18 paths, no new path |
+| generated tail of `geometry.js` from `BEGIN GENERATED ASSET PAYLOAD` vs `41453697` | `cmp` identical, 12,861,637 bytes, sha256 `695ffe0c…eda8ed7` |
+
+### Files changed by this repair
+
+```
+M  Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js            (hand-written part only)
+M  Tools/MultiRackSitkaP1Lab/tests/view25d-slice/test-paths-road-layout.mjs
+M  Docs/Handoffs/MultiRack-Simulation-20261204/view25d-paths-road/BUILDER-RESULT.md
+```
+
+`routing-ledger.jsonl` stays untracked and unmodified (coordinator-owned).
+
+### Remaining risk after Repair 7
+
+- **Centre contact only, not the whole trunk footprint.** Inside the 2 mm guard band, the seam step still moves two pinned
+  grid vertices beside the trunk, as the unchanged seam policy requires. The ground at the trunk rim nearest the strip is up
+  to **8.4 mm** off the engine height. This is reported in `stemRimMaxOffsetM`, and the guard-band scenes show it. A trunk
+  mesh whose base is wider than a point could show a small gap or overlap there. Elsewhere the rim is ≤ 0.53 mm, the largest
+  being beside conformed fans (ten-blocked 0.525 mm, (19.72, 19.87) 0.524 mm).
+- **Slivers.** A centre within about 1e-9 of an edge is treated as on that edge. Centres slightly further away split a
+  triangle into a thin sliver. That is harmless to the surface, but it can affect vertex normals locally. Not checked on
+  screen.
+- **No visual check.** Browser, Edge/WSL and Unity were not run. Shading around support vertices, the separation lines and the
+  snapped corners is unverified on screen.
+- **Cost.** About 25 % more build time on a dense 697-stem scene (161 vs 128 ms). Not profiled in the browser.
+- **Unchanged from earlier rounds:** skin-to-skin plane step away from the strip; third-rack junctions follow the corridor
+  rack; oblique road crossings removed by bounds (`aabb`); D-5a / D-5b owner ratification outstanding; Edge's UC-23 driver not
+  run.
+- I wrote this repair myself, so it needs a non-author review.

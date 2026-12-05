@@ -3184,8 +3184,10 @@ export function reliefSkinSurfaceAt(skin, x, zM) {
     return k;
   };
   const i = cell(xs, x), j = cell(zs, zM);
-  const run = skin.conformed ? skin.conformed.get(j * (nx - 1) + i) : null;
-  if (run) {
+  // After addStemSupportVertices every drawn cell lists the triangles actually drawn over it (split ones included); a cell
+  // with no list is a hole and keeps the grid's own split below. Without support vertices, a conformed run lists its own.
+  const run = skin.cellTris ? skin.cellTris.get(j * (nx - 1) + i) : (skin.conformed ? skin.conformed.get(j * (nx - 1) + i) : null);
+  if (run && run.length > 0) {
     // A conformed run beside a strip long edge: barycentric over the run's own triangles (the ones actually drawn).
     let best = null, bestW = -Infinity;
     for (const [a, b, c] of run) {
@@ -3197,13 +3199,126 @@ export function reliefSkinSurfaceAt(skin, x, zM) {
       const w = Math.min(wa, wb, wc);
       if (w > bestW) { bestW = w; best = wa * positions[a * 3 + 1] + wb * positions[b * 3 + 1] + wc * positions[c * 3 + 1]; }
     }
-    return best;
+    if (bestW >= -1e-6) return best; // else (on the cell's edge beside a hole, float noise) the grid's own split below
   }
   const u = (x - xs[i]) / (xs[i + 1] - xs[i]);
   const v = (zM - zs[j]) / (zs[j + 1] - zs[j]);
   const yAt = (ii, jj) => positions[(jj * nx + ii) * 3 + 1];
   const ya = yAt(i, j), yb = yAt(i + 1, j), yc = yAt(i, j + 1), yd = yAt(i + 1, j + 1);
   return u + v <= 1 ? ya + u * (yb - ya) + v * (yc - ya) : yd + (1 - u) * (yc - yd) + (1 - v) * (yb - yd);
+}
+
+// Stem support vertices (task multi-2d-view25d-paths-road-v1, repair 7, F-R5-1): every stem centre [x, z, r] that lies on a
+// drawn triangle of the skin becomes a vertex of the final tessellation at the engine height, so the drawn surface passes
+// through the engine ground under every trunk whatever later moves the grid vertices around it (the strip seam step only
+// ever moves grid vertices on the strip outline; a support vertex is never one of them). The triangle holding the centre is
+// split in three (or, with the centre on an edge, both triangles sharing that edge in two), keeping the winding; regular
+// quads and conformed fans alike, since the split works on the drawn index list. Grid vertices keep their indices (the
+// support vertices are appended after nx * nz), so the strip outline, the conformed chains and the seam plan are unchanged.
+// skip(x, zM) leaves a centre out (under the rack strip or a path / road hole: the skin is not the drawn floor there).
+// Mutates skin: positions / relief / pinned grow, index / triangles are rebuilt, cellTris (cell key -> drawn triangles)
+// lets reliefSkinSurfaceAt follow the split triangles, supportVertices counts the added vertices, supportOnVertex the
+// centres that already were a vertex (set to the engine height).
+export function addStemSupportVertices(skin, stems, engineY, skip = null) {
+  const { xs, zs, nx } = skin;
+  const base = skin.vertexCount;
+  const extra = []; // x, y, sceneZ of each appended vertex
+  const px = (v) => (v < base ? skin.positions[v * 3] : extra[(v - base) * 3]);
+  const pz = (v) => -(v < base ? skin.positions[v * 3 + 2] : extra[(v - base) * 3 + 2]);
+  const setPy = (v, y) => { if (v < base) skin.positions[v * 3 + 1] = y; else extra[(v - base) * 3 + 1] = y; };
+  const cellOf = (axisV, v) => { let lo = 0, hi = axisV.length - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (axisV[mid] < v) lo = mid; else hi = mid; } return lo; };
+  const cellsOfBox = (x0, x1, z0, z1) => {
+    const out = [];
+    const i0 = cellOf(xs, x0), i1 = cellOf(xs, x1), j0 = cellOf(zs, z0), j1 = cellOf(zs, z1);
+    // Drawn cells only: a conformed fan's bounding box can reach a hole cell it does not cover.
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (skin.drawn[j * (nx - 1) + i]) out.push(j * (nx - 1) + i);
+    return out;
+  };
+  const tris = [];
+  const cellTris = new Map();
+  const addTri = (t, cells) => {
+    t.cells = cells;
+    tris.push(t);
+    for (const k of cells) { let list = cellTris.get(k); if (!list) { list = []; cellTris.set(k, list); } list.push(t); }
+  };
+  for (let n = 0; n < skin.index.length; n += 3) {
+    const t = [skin.index[n], skin.index[n + 1], skin.index[n + 2]];
+    const X = t.map(px), Z = t.map(pz);
+    addTri(t, cellsOfBox(Math.min(...X) + 1e-9, Math.max(...X) - 1e-9, Math.min(...Z) + 1e-9, Math.max(...Z) - 1e-9));
+  }
+  const bary = (t, x, zM) => {
+    const [a, b, c] = t;
+    const ax = px(a), az = pz(a), bx = px(b), bz = pz(b), qx = px(c), qz = pz(c);
+    const det = (bz - qz) * (ax - qx) + (qx - bx) * (az - qz);
+    if (Math.abs(det) < 1e-14) return null;
+    const wa = ((bz - qz) * (x - qx) + (qx - bx) * (zM - qz)) / det;
+    const wb = ((qz - az) * (x - qx) + (ax - qx) * (zM - qz)) / det;
+    return [wa, wb, 1 - wa - wb];
+  };
+  const W0 = 1e-9; // a barycentric weight this small puts the centre on the opposite edge
+  let added = 0, onVertex = 0;
+  const seen = new Set();
+  for (const [sx, sz] of stems || []) {
+    if (sx < xs[0] || sx > xs[xs.length - 1] || sz < zs[0] || sz > zs[zs.length - 1]) continue;
+    if (skip && skip(sx, sz)) continue;
+    const key = sx + ',' + sz;
+    if (seen.has(key)) continue; // two stems on one centre: one vertex
+    seen.add(key);
+    const cand = new Set();
+    for (const k of cellsOfBox(sx - 1e-7, sx + 1e-7, sz - 1e-7, sz + 1e-7)) for (const t of cellTris.get(k) || []) cand.add(t);
+    let best = null, bestW = null, bestMin = -Infinity;
+    for (const t of cand) {
+      const w = bary(t, sx, sz);
+      if (w && Math.min(...w) > bestMin) { bestMin = Math.min(...w); best = t; bestW = w; }
+    }
+    if (!best || bestMin < -W0) continue; // the centre is on no drawn triangle
+    const y = engineY(sx, sz);
+    const zero = [0, 1, 2].filter((q) => Math.abs(bestW[q]) <= W0);
+    if (zero.length >= 2) { // the centre is already a vertex
+      setPy(best[[0, 1, 2].find((q) => !zero.includes(q))], y);
+      onVertex += 1;
+      continue;
+    }
+    const p = base + extra.length / 3;
+    extra.push(sx, y, sceneZFromWorldZ(sz));
+    added += 1;
+    // Split t = [u, v, w] (its own cyclic order) at p on edge (u, v): [u, p, w] and [p, v, w] keep the winding.
+    const splitEdge = (t, u, v) => {
+      const w = t.find((q) => q !== u && q !== v);
+      const ou = t.indexOf(u), ov = t.indexOf(v);
+      const [a, b] = (ou + 1) % 3 === ov ? [u, v] : [v, u];
+      t[0] = a; t[1] = p; t[2] = w;
+      addTri([p, b, w], t.cells);
+    };
+    if (zero.length === 1) {
+      const u = best[(zero[0] + 1) % 3], v = best[(zero[0] + 2) % 3];
+      const other = [...cand].find((t) => t !== best && t.includes(u) && t.includes(v));
+      splitEdge(best, u, v);
+      if (other) splitEdge(other, u, v);
+    } else {
+      const [a, b, c] = best;
+      best[0] = a; best[1] = b; best[2] = p;
+      addTri([b, c, p], best.cells);
+      addTri([c, a, p], best.cells);
+    }
+  }
+  if (added === 0 && onVertex === 0) {
+    Object.assign(skin, { cellTris, supportVertices: 0, supportOnVertex: 0 });
+    return skin;
+  }
+  const count = base + extra.length / 3;
+  const positions = new Float32Array(count * 3);
+  positions.set(skin.positions);
+  positions.set(extra, base * 3);
+  const relief = new Float32Array(count);
+  relief.set(skin.relief);
+  const pinned = new Uint8Array(count);
+  pinned.set(skin.pinned);
+  pinned.fill(1, base);
+  const index = [];
+  for (const t of tris) index.push(t[0], t[1], t[2]);
+  Object.assign(skin, { positions, relief, pinned, index, triangles: index.length / 3, vertexCount: count, cellTris, supportVertices: added, supportOnVertex: onVertex });
+  return skin;
 }
 
 // World-metre XZ bounds of the vertices an index list actually uses (scene-space positions; z converted back to world zM).
@@ -4170,6 +4285,11 @@ export function buildStandScene(frame, primitives) {
         const skin = buildReliefSkin(rect, heightAt, engineY, (x, zM) => inStrip(x, zM) || inPathsRoadHole(x, zM), breaksX.concat(pinBreaks.xs),
           breaksZ.concat(pinBreaks.zs), GROUND_RELIEF_GRID_M, pins, GROUND_RELIEF_STEM_PIN_PAD_M, stripConformLines);
         skin.pinSeparationLines = pinBreaks.xs.length + pinBreaks.zs.length;
+        // Repair 7 (F-R5-1): stem contact by construction. Every stem centre on a drawn skin triangle is a vertex at the engine
+        // height, so the finished mesh passes through the engine ground under every trunk even where the seam step later moves
+        // a pinned grid vertex (inside the 2 mm guard, where pinSeparationBreaks has no room for a line) or a conformed fan
+        // spans the pin box. The separation lines stay as a quality aid for the ground around the trunk.
+        addStemSupportVertices(skin, pins, engineY, (x, zM) => inStrip(x, zM) || inPathsRoadHole(x, zM));
         areaSkins.set(area.areaId, skin);
         // From here on the rack's displayed height is the drawn triangle surface itself (scatter, strip edges and diagnostics).
         const continuousAt = heightAt;
@@ -4202,11 +4322,12 @@ export function buildStandScene(frame, primitives) {
         skinMesh.name = 'ground-relief:' + area.areaId;
         skinMesh.receiveShadow = true;
         skinMesh.raycast = () => {}; // display only: picks land on the engine-elevation ground
-        skinMesh.userData = { role: 'ground-relief', areaId: area.areaId };
+        skinMesh.userData = { role: 'ground-relief', areaId: area.areaId, gridVertices: skin.nx * skin.nz };
         rootGroup.add(skinMesh);
         groundMesh.visible = false; // still the pick surface (the raycaster ignores visibility), no longer drawn
         Object.assign(diag, { relief: true, reliefVertices: skin.vertexCount, reliefTriangles: skin.triangles, holeQuads: skin.holeQuads,
-          pinnedVertices: skin.pinnedVertices, pinSeparationLines: skin.pinSeparationLines });
+          pinnedVertices: skin.pinnedVertices, pinSeparationLines: skin.pinSeparationLines, stemSupportVertices: skin.supportVertices,
+          stemSupportOnVertex: skin.supportOnVertex });
         // Stem-base diagnostic on the FINAL drawn mesh (after the strip seam step): the interpolated triangle surface at every
         // stem centre of this rack (any status) against the engine height. Stems under a drawn strip module (felled stumps
         // only) sit on the strip, not the skin. The displacement maximum is read from the final vertices too.
@@ -4215,17 +4336,29 @@ export function buildStandScene(frame, primitives) {
           for (let i = 0; i < skin.vertexCount; i++) {
             maxAbs = Math.max(maxAbs, Math.abs(skin.positions[i * 3 + 1] - engineY(skin.positions[i * 3], worldZFromSceneZ(skin.positions[i * 3 + 2]))));
           }
-          let stemOffset = 0, stemChecked = 0, stemUnderStrip = 0;
+          let stemOffset = 0, stemChecked = 0, stemUnderStrip = 0, stemOverTol = 0, rimOffset = 0, rimSamples = 0;
           for (const item of (area.items || [])) {
             const s = stemOf(area, item);
             if (inStrip(s.xM, s.zM)) { stemUnderStrip += 1; continue; }
             const y = reliefSkinSurfaceAt(skin, s.xM, s.zM);
             if (y === null) continue;
             stemChecked += 1;
-            stemOffset = Math.max(stemOffset, Math.abs(y - sampler.sampleY(s.xM, s.zM)));
+            const d = Math.abs(y - sampler.sampleY(s.xM, s.zM));
+            stemOffset = Math.max(stemOffset, d);
+            if (d > 1e-6) stemOverTol += 1;
+            // Repair 7: the trunk rim (8 points at the stem radius on drawn skin cells). The centre is a support vertex; the
+            // rim follows the grid vertices around it, which the seam step may have moved, so this reads the finished mesh.
+            for (let k = 0; k < 8; k++) {
+              const rx = s.xM + s.r * Math.cos((k * Math.PI) / 4), rz = s.zM + s.r * Math.sin((k * Math.PI) / 4);
+              const onDrawn = [[1, 1], [1, -1], [-1, 1], [-1, -1]].some(([a, b]) => reliefSkinDrawnAt(skin, rx + a * 1e-7, rz + b * 1e-7));
+              if (inStrip(rx, rz) || inPathsRoadHole(rx, rz) || !onDrawn) continue;
+              rimSamples += 1;
+              rimOffset = Math.max(rimOffset, Math.abs(reliefSkinSurfaceAt(skin, rx, rz) - sampler.sampleY(rx, rz)));
+            }
           }
           Object.assign(diag, { maxAbsDisplacementM: Number(maxAbs.toFixed(4)), stemBaseMaxOffsetM: stemOffset,
-            stemBaseChecked: stemChecked, stemBaseUnderStrip: stemUnderStrip, stemBaseMeasure: 'drawn triangle surface at the stem centre' });
+            stemBaseChecked: stemChecked, stemBaseUnderStrip: stemUnderStrip, stemBaseOverTolerance: stemOverTol,
+            stemBaseMeasure: 'drawn triangle surface at the stem centre', stemRimMaxOffsetM: rimOffset, stemRimSamples: rimSamples });
         });
         areaHeightAt.set(area.areaId, heightAt);
         areaDrawnSurface.set(area.areaId, (x, zM) => reliefSkinSurfaceAt(skin, x, zM));
@@ -5463,8 +5596,10 @@ export function buildStandScene(frame, primitives) {
       // Likewise, where a strip outline vertex has more than one skin drawn beside it (a cut row across the centre line, or
       // where a third rack meets a corridor rack at the strip end), every skin whose height it did not take is set to it: the
       // racks' planes are fitted separately and can differ there (their own skin-to-skin step is unchanged elsewhere).
-      // Every skin drawn beside the strip takes part (repair 6). A moved vertex is never a stem-pinned one (pinSeparationBreaks);
-      // seamStemPinConflicts counts any that would be (then the seam wins and the stem diagnostic reports the final offset).
+      // Every skin drawn beside the strip takes part (repair 6). pinSeparationBreaks keeps pinned grid vertices off the moved
+      // set where it has room; seamStemPinConflicts is the raw count of pinned grid vertices moved anyway (the seam wins, inside
+      // the 2 mm guard). Stem contact does not depend on it: every stem centre is a support vertex (repair 7), never moved here,
+      // and the diagnostics after this step report the final centre (stemBaseOverTolerance) and rim (stemRimMaxOffsetM).
       groundDiag.rackStrip.seamSnappedCorners = 0;
       groundDiag.rackStrip.seamJunctionsMatched = 0;
       groundDiag.rackStrip.seamSnapMaxDeltaM = 0; // how far a snapped skin vertex moved (scatter and stem diagnostics run after this)
