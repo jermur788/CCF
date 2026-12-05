@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "package": "three",
+  "version": "0.180.0",
+  "license": "MIT",
+  "repository": "https://github.com/mrdoob/three.js",
+  "copiedFrom": "Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/vendor (read-only source)",
+  "offlineOnly": true,
+  "note": "three-vendor-payload.js holds base64 copies of the files below; sha256 is of the decoded bytes and equals the sha256 recorded in the source provenance.json.",
+  "files": [
+    {
+      "file": "three.core.min.js",
+      "bytes": 381124,
+      "sha256": "61ba0df005b05991361d040d8ff670e1aadfd0ce7aeebd1fdb0725957a8957de"
+    },
+    {
+      "file": "three.module.min.js",
+      "bytes": 338908,
+      "sha256": "e2b5ee6bccd38fd6d8a2428546b83c5f2426d84b152ef82be8055556e3b40eb6"
+    },
+    {
+      "file": "OrbitControls.js",
+      "bytes": 38719,
+      "sha256": "6c860c6b342200f8aef65493319c12bfb2d652107355b1d25eb2154371128391"
+    }
+  ],
+  "payload": {
+    "file": "three-vendor-payload.js",
+    "bytes": 1012016,
+    "sha256": "b5015c1396b81e3ec5822d228bbfd76c0ea70f1a8ac6040ed33e5e5dbd24ed51"
+  }
+}
