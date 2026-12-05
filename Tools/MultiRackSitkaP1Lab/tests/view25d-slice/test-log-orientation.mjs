@@ -16,6 +16,7 @@ import {
   worldXZFromMap,
   worldZFromSceneZ,
 } from '../../src/Ui/multi/map/view25d/geometry.js';
+import { withoutWorkshopPacks } from './workshop-test-helpers.mjs';
 
 const EPS = 1e-6;
 
@@ -78,7 +79,8 @@ area.deadwoodLogs = [
   })),
 ];
 
-const primitives = createSharedPrimitives();
+// Legacy procedural-path checks: built without the workshop deadwood / regen packs (see workshop-test-helpers.mjs).
+const primitives = withoutWorkshopPacks(createSharedPrimitives());
 const built = buildStandScene({ areaId: 'MA-A', visibleAreas: [area] }, primitives);
 
 // Locate the InstancedMesh whose geometry is primitives.geometries.unitLog.

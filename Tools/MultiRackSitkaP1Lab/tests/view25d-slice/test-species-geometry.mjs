@@ -15,6 +15,7 @@ import {
   styleForSpecies,
   visualHash,
 } from '../../src/Ui/multi/map/view25d/geometry.js';
+import { withoutWorkshopPacks } from './workshop-test-helpers.mjs';
 
 let passed = 0;
 function ok(cond, msg) {
@@ -23,7 +24,8 @@ function ok(cond, msg) {
   console.log('PASS ' + msg);
 }
 
-const primitives = createSharedPrimitives();
+// Legacy procedural-path checks: built without the workshop deadwood / regen packs (see workshop-test-helpers.mjs).
+const primitives = withoutWorkshopPacks(createSharedPrimitives());
 const cat = primitives.crownCatalog;
 
 // 1. Distinct builders / palettes for the three headline species.

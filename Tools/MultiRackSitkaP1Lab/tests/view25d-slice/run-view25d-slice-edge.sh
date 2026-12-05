@@ -9,6 +9,9 @@
 # bark against the pick list; U05 (test-scots-pine-readiness.mjs) covers pending / pine-failure readiness (mock Image);
 # U06 (test-scots-pine-adapter-readiness.mjs) mounts the real adapter and releases CORE / pine images separately;
 # U07 (test-scots-pine-driver-guard.mjs) runs the driver's pine helpers against mocked diagnostics (hard preconditions).
+# Workshop packs (view25d-deadwood-regen-v1): U08 payload / provenance / texture dedup, U09 deadwood wiring (stumps, brash,
+# snags + LOD, logs), U10 regen wiring (saplings, seedlings, shelters, undergrowth), U11 readiness / failure isolation /
+# exactly-once disposal, U12 the shared opening-introduction helper used by the driver. Native Linux: run-view25d-slice-linux.sh.
 # Usage: tests/view25d-slice/run-view25d-slice-edge.sh <evidence-dir outside the repository>
 set -uo pipefail
 
@@ -107,6 +110,11 @@ run_unit U04 test-scots-pine-picking.mjs
 run_unit U05 test-scots-pine-readiness.mjs
 run_unit U06 test-scots-pine-adapter-readiness.mjs
 run_unit U07 test-scots-pine-driver-guard.mjs
+run_unit U08 test-workshop-payload.mjs
+run_unit U09 test-workshop-deadwood.mjs
+run_unit U10 test-workshop-regen.mjs
+run_unit U11 test-workshop-readiness.mjs
+run_unit U12 test-intro-opening-helper.mjs
 
 start_server flat "" flat_pid flat_url
 start_server slope "slopeX=0.15,slopeZ=0.05,base=10" slope_pid slope_url

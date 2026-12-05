@@ -119,6 +119,7 @@ export function createView25dRenderer() {
   let mountStartedMs = 0;
   let assetsReadyAfterMs = null;
   let assetRebuilds = 0;
+  let packRebuilds = 0; // workshop deadwood / regen pack settlements (separate from the CORE / pine assetRebuilds)
   let lodRebuckets = 0;
   let lodOverride = null; // test hook only (forceAssetLod)
   const viewProjection = new Matrix4();
@@ -376,6 +377,9 @@ export function createView25dRenderer() {
       // pine has its own readiness group (hidden while pending/failed), so its state is part of the key too.
       primitives && primitives.assets && primitives.assets.ready ? 'assets' : 'procedural',
       primitives && primitives.assets && primitives.assets.pineState ? 'pine-' + primitives.assets.pineState : '',
+      // Workshop deadwood / regen packs: each has its own texture readiness group (drawn once 'ready').
+      primitives && primitives.assets && primitives.assets.deadwoodPack ? 'dw-' + primitives.assets.deadwoodPack.state : '',
+      primitives && primitives.assets && primitives.assets.regenPack ? 'rg-' + primitives.assets.regenPack.state : '',
     ].join('|');
   }
 
@@ -929,6 +933,20 @@ export function createView25dRenderer() {
       });
     }
 
+    // Workshop packs settle independently of CORE / pine; each settlement rebuilds from the latest frame (counted
+    // separately from assetRebuilds), and only if this mount is still live. A failed pack keeps the existing render path.
+    for (const pack of [mountAssets && mountAssets.deadwoodPack, mountAssets && mountAssets.regenPack]) {
+      if (!pack || pack.state !== 'pending' || !pack.whenReady) continue;
+      pack.whenReady.then(() => {
+        if (!mountLive()) return;
+        packRebuilds += 1;
+        if (lastFrame) {
+          rebuildSceneIfNeeded(lastFrame, false);
+          drawNow();
+        }
+      });
+    }
+
     onControlsChange = () => {
       clampControlsTarget();
       // During a T snap the held tree's pill follows its crown; any other camera move hides the pill (anchored to a crown
@@ -1271,7 +1289,10 @@ export function createView25dRenderer() {
         assetRebuilds,
         lodRebuckets,
         lod: currentBuild && currentBuild.assetLayer ? currentBuild.assetLayer.stats() : null,
+        packRebuilds,
       } : null,
+      // Workshop deadwood / regen packs: per-category counts, fallbacks, placement samples and snag LOD (read-only).
+      workshop: currentBuild && typeof currentBuild.workshopDiagnostics === 'function' ? currentBuild.workshopDiagnostics() : null,
       shadows: renderer && sun ? {
         enabled: renderer.shadowMap.enabled,
         mapSize: sun.shadow.mapSize.x,

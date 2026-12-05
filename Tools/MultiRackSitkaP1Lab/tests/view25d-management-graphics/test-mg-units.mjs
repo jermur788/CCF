@@ -309,8 +309,11 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
       `upperConcaveHull: >= every sample, <= the highest sample, concave, passes through the extreme points ${JSON.stringify(hu.map((y) => Number(y.toFixed(3))))}`);
   }
 
-  // Repair 1 (review Finding 3): a dead tree's drawn top follows standsAsSnag (snag 0.78 x H, fallen at ground level).
+  // Repair 1 (review Finding 3): a dead tree's drawn top follows standsAsSnag (fallen at ground level). The standing snag's top
+  // is the drawn top: the workshop snag asset (deadwood pack, Sitka spruce here) is drawn at the engine height H; the
+  // procedural fallback keeps the 0.78 x H convention.
   {
+    const snagTop = prim.assets && prim.assets.deadwoodPack && prim.assets.deadwoodPack.ready ? 20 : 20 * 0.78;
     const dItems = [tree('D-01', 10, 10, { status: 'NaturalDead', standsAsSnag: true, heightM: 20 }), tree('D-02', 20, 10, { status: 'NaturalDead', standsAsSnag: false, heightM: 20 })];
     const bracketsFor = (id) => {
       const db = g.buildStandScene(baseFrame([area('A', 0, dItems)], { selection: { kind: 'tree', areaId: 'A', id } }), prim);
@@ -319,9 +322,9 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
       return br;
     };
     const snagBr = bracketsFor('D-01'), fallenBr = bracketsFor('D-02');
-    ok(snagBr && fallenBr && near(snagBr.topY, 20 * 0.78, 1e-9) && near(snagBr.overheadY, 20 * 0.78 + 0.56, 1e-9) &&
+    ok(snagBr && fallenBr && near(snagBr.topY, snagTop, 1e-9) && near(snagBr.overheadY, snagTop + 0.56, 1e-9) &&
       near(fallenBr.topY, 0.5, 1e-9) && near(fallenBr.overheadY, 0.5 + 0.56, 1e-9),
-      `dead-tree selection brackets: standing snag top 0.78 x H (${snagBr && snagBr.topY.toFixed(2)} m), fallen dead tree at ground level (${fallenBr && fallenBr.topY.toFixed(2)} m), not floating at snag height`);
+      `dead-tree selection brackets: standing snag at its drawn top (${snagBr && snagBr.topY.toFixed(2)} m; workshop snag = H, procedural = 0.78 x H), fallen dead tree at ground level (${fallenBr && fallenBr.topY.toFixed(2)} m), not floating at snag height`);
   }
 
   // Crown apex truth: the drawn crowns end exactly at groundY + heightM, so a 0.5 m clearance is a real gap.

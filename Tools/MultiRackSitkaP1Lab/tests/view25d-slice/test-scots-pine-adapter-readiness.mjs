@@ -66,6 +66,10 @@ globalThis.getComputedStyle = (x) => x.style;
 const prov = JSON.parse(readFileSync(join(dir, 'assets/pine-provenance.json'), 'utf8'));
 const pineUriLens = new Set(prov.embeddedTextures.map((t) => ('data:' + t.mime + ';base64,').length + 4 * Math.ceil(t.bytes / 3)));
 const pineBlobB64 = 4 * Math.ceil(prov.output.binaryBlobBytes / 3);
+// Workshop deadwood / regen pack textures form their own readiness groups (covered by test-workshop-readiness.mjs). Here they
+// are parked in a separate 'packs' bucket and never released, so the CORE / pine rebuild contract is checked unchanged.
+const packUriLens = new Set(['deadwood-provenance.json', 'regen-provenance.json']
+  .flatMap((f) => JSON.parse(readFileSync(join(dir, 'assets', f), 'utf8')).embeddedTextures.map((t) => t.base64Bytes)));
 const items = ['sitka-spruce', PINE()].map((speciesId, i) => ({ treeId: 'MA-R-000' + (i + 1), speciesId, status: 'Living', u: 20 + i * 20, v: 30, xM: 20 + i * 20, zM: 30,
   elevationM: 0, dbhCm: 36, heightM: 20, crownBaseM: 11.8, radiusM: 3.1, isCrop: false }));
 function PINE() { return 'scots-pine'; }
@@ -73,11 +77,11 @@ const frame = { areaId: 'MA-R', sceneRevision: 1, mapMode: 'tree', selection: nu
   polygon: [{ xm: 0, zm: 0 }, { xm: 60, zm: 0 }, { xm: 60, zm: 60 }, { xm: 0, zm: 60 }], groundElevations: [], planted: [], items }] };
 
 async function mountCase(mode) {
-  const parked = { pine: [], core: [] };
+  const parked = { pine: [], core: [], packs: [] };
   const fails = (src, group) => (mode === 'jpeg-fail' && group === 'pine' && src.startsWith('data:image/jpeg')) || (mode === 'v2-fail' && group === 'core');
   globalThis.Image = class {
     set src(s) {
-      const group = pineUriLens.has(s.length) ? 'pine' : 'core';
+      const group = pineUriLens.has(s.length) ? 'pine' : (packUriLens.has(s.length) ? 'packs' : 'core');
       parked[group].push(() => (fails(s, group) ? this.onerror && this.onerror(new Error('mock')) : this.onload && this.onload()));
     }
     decode() { return Promise.resolve(); }
@@ -217,6 +221,31 @@ const isAssetGround = (g) => typeof g === 'string' && g.startsWith('asset:');
   ok(warm.pineDraw === 'asset' && warm.rebuilds === 2 && warm.readyMs !== null,
     `remount: pine release adds pine with exactly one more rebuild (rebuilds=${warm.rebuilds})`);
   c.a.destroy();
+}
+
+// Workshop packs (deadwood / regen): their textures settle on their own. Releasing them after CORE and pine rebuilds the
+// scene through the separate packRebuilds counter (assetRebuilds unchanged), and after destroy nothing rebuilds or renders.
+{
+  const c = await mountCase('packs');
+  ok(c.parked.packs.length === 12, `packs: 12 workshop pack images parked separately (got ${c.parked.packs.length})`);
+  await c.release('core');
+  await c.release('pine');
+  const before = c.state();
+  const q0 = c.d();
+  ok(q0.assets.deadwoodPack.state === 'pending' && q0.assets.regenPack.state === 'pending' && q0.assets.packRebuilds === 0 && before.rebuilds === 2,
+    `packs: CORE + pine settled (rebuilds=${before.rebuilds}) while both workshop packs stay pending (packRebuilds=${q0.assets.packRebuilds})`);
+  await c.release('packs');
+  const q1 = c.d();
+  ok(q1.assets.deadwoodPack.state === 'ready' && q1.assets.regenPack.state === 'ready' && q1.assets.packRebuilds === 2 && c.state().rebuilds === 2 &&
+    q1.workshop && q1.workshop.deadwood.state === 'ready' && q1.workshop.regen.state === 'ready',
+    `packs: each pack settlement rebuilds once via packRebuilds (${q1.assets.packRebuilds}); assetRebuilds unchanged; scene built with both packs ready`);
+  c.a.destroy();
+  const late = await mountCase('packs-destroyed');
+  await late.release('core');
+  late.a.destroy();
+  const rendersAfterDestroy = renderCalls;
+  await late.release('packs');
+  ok(renderCalls === rendersAfterDestroy && late.d() === null, 'packs: pack completions after destroy trigger no rebuild or render');
 }
 
 hook.deregister();
