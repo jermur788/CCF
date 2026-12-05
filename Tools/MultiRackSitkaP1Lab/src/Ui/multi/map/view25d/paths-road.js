@@ -320,6 +320,48 @@ function edgesOf(polygon) {
   return polygon.map((a, i) => ({ index: i, a, b: polygon[(i + 1) % polygon.length], lengthM: Math.hypot(polygon[(i + 1) % polygon.length].xm - a.xm, polygon[(i + 1) % polygon.length].zm - a.zm) }));
 }
 
+// Logical boundary segments of a polygon for CHOOSING the road pair and the path edge (repair 5): contiguous edges that run on
+// one straight line (every intermediate vertex within PATHS_ROAD_EDGE_TOLERANCE_M of the line through the run's two ends, and
+// no reversal) are one segment, so a seam split by extra vertices on one side still matches the unsplit neighbour edge. Each
+// segment keeps the index of its first polygon edge (segments are listed in that order) and its raw edge indices. Footprint
+// containment (regionOfPolygons) still uses the raw edges.
+export function coalescedEdgesOf(polygon) {
+  const raw = edgesOf(polygon);
+  const n = raw.length;
+  const tol = PATHS_ROAD_EDGE_TOLERANCE_M;
+  // Do edges from..to (inclusive, cyclic, to - from < n) form one straight run?
+  const straight = (from, count) => {
+    const a = raw[from % n].a, b = raw[(from + count - 1) % n].b;
+    const len = Math.hypot(b.xm - a.xm, b.zm - a.zm);
+    if (len <= tol) return false;
+    const tx = (b.xm - a.xm) / len, tz = (b.zm - a.zm) / len;
+    let prev = 0;
+    for (let k = 1; k < count; k++) {
+      const v = raw[(from + k) % n].a;
+      const along = (v.xm - a.xm) * tx + (v.zm - a.zm) * tz;
+      const off = Math.abs((v.xm - a.xm) * tz - (v.zm - a.zm) * tx);
+      if (off > tol || along <= prev + 1e-9 || along >= len - 1e-9) return false;
+      prev = along;
+    }
+    return true;
+  };
+  // Start at a corner: a vertex where the incoming and outgoing edges are not one straight run.
+  let start = -1;
+  for (let i = 0; i < n && start < 0; i++) if (!straight((i - 1 + n) % n, 2)) start = i;
+  if (start < 0) return raw.map((e) => ({ ...e, edges: [e.index] }));
+  const out = [];
+  let i = 0;
+  while (i < n) {
+    let count = 1;
+    while (i + count < n && straight(start + i, count + 1)) count += 1;
+    const first = raw[(start + i) % n], last = raw[(start + i + count - 1) % n];
+    out.push({ index: first.index, a: first.a, b: last.b, lengthM: Math.hypot(last.b.xm - first.a.xm, last.b.zm - first.a.zm),
+      edges: Array.from({ length: count }, (_, k) => (start + i + k) % n) });
+    i += count;
+  }
+  return out.sort((p, q) => p.index - q.index);
+}
+
 function sameEdge(e, f) {
   return (near(e.a, f.a) && near(e.b, f.b)) || (near(e.a, f.b) && near(e.b, f.a));
 }
@@ -588,7 +630,8 @@ export function derivePathsRoadLayout(areas, dims = PATHS_ROAD_DIMENSIONS, optio
     out.path.reason = 'no displayed area';
     return out;
   }
-  const edges = shown.map((s) => edgesOf(s.polygon));
+  // Logical (coalesced) boundary segments: a shared seam split by extra collinear vertices on either side is still one edge.
+  const edges = shown.map((s) => coalescedEdgesOf(s.polygon));
   // 1. Road: the first pair (display order) sharing an edge; its longest shared edge (earliest edge of the first area on a tie).
   let pair = null;
   for (let i = 0; i < shown.length && !pair; i++) {

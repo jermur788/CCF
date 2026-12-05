@@ -17,6 +17,12 @@
 //   difference: parallel gap, transverse partial-width crossing, full coverage); each piece is built with exact boundaries by
 //   rackPieceGeometryData, which reproduces rackModuleGeometryData on a whole module; a path never removes strip;
 // - union containment (F1, repair 4): a near-seam gap (5 mm) is never treated as internal; an exact seam split by a T-junction is;
+// - split-seam pair selection (F-R3-2, repair 5): contiguous collinear faces are one logical segment, so a split seam draws all
+//   ten road modules end to end; partial overlap, a 2 cm kink and a back-tracking seam still give no pair;
+// - seams (F-R3-1, repair 5): strip / skin and strip / strip boundary profiles compared over every shared plan interval at the
+//   breakpoints of both sides (indexed boundary edges), on the reviewer's transverse and blocked-road scenes and on whole-module,
+//   unequal-rack, full-width, corner and sloped / 3 cm plane-step scenes; the skin's re-triangulated cells and the strip's
+//   seam fans checked as units;
 // - diagnostics (F4): pending, failed, ready-empty and fully blocked layers report drawn = false and zero drawn output,
 //   checked against the actual scene meshes; a decode-failure stub keeps the scene working; per-build / per-mount disposal.
 // Numeric checks are tolerance based where stated (float32 vertex storage: 1e-4 m).
@@ -34,12 +40,13 @@ import {
   rectCorners,
   rectInsideRegion,
   regionOfPolygons,
+  coalescedEdgesOf,
   segmentEntersRectInterior,
   stripPieceRect,
   stripPiecesAfterRoad,
   trunkTouchesRect,
 } from '../../src/Ui/multi/map/view25d/paths-road.js';
-import { buildStandScene, circleTouchesRectXZ, createSharedPrimitives, decodeGroundPayload, rackModuleGeometryData, rackPieceGeometryData, sceneZFromWorldZ } from '../../src/Ui/multi/map/view25d/geometry.js';
+import { buildReliefSkin, buildStandScene, circleTouchesRectXZ, createSharedPrimitives, decodeGroundPayload, rackModuleGeometryData, rackPieceGeometryData, reliefSkinSurfaceAt, sceneZFromWorldZ } from '../../src/Ui/multi/map/view25d/geometry.js';
 
 let passed = 0;
 function ok(cond, msg) {
@@ -162,6 +169,28 @@ const tjSeams = tjRegion.boundary.filter((e) => e.seamCover.length > 0);
 ok(tjSeams.length === 3 && L1.road.modules.every((m) => rectInsideRegion(m.rect, tjRegion)) &&
   !L1.road.modules.some((m) => rectInsideRegion(m.rect, regionOfPolygons([rectArea('A', 0).polygon, gapB.polygon]))),
   'containment with a T-junction vertex at (40, 17) on B: A\'s 40 m edge is covered by B\'s two collinear edges, so all 10 road footprints are inside; the 5 mm-gap union holds none');
+// F-R3-2 (repair 5): pair SELECTION coalesces contiguous collinear faces into logical segments (1 cm tolerance, any winding),
+// so the split seam reaches the normal entry point: derivePathsRoadLayout picks the pair and all ten modules are clear.
+const tjRotB = { ...tjB, polygon: P([[40, 17], [40, 0], [80, 0], [80, 40], [40, 40]]) }; // split vertex first: the run wraps
+const tjMulti = [{ ...rectArea('A', 0), polygon: P([[0, 0], [40, 0], [40, 25], [40, 40], [0, 40]]) }, { ...tjB, polygon: P([[40, 0], [80, 0], [80, 40], [40, 40], [40, 31], [40, 17], [40, 3]]) }];
+const splitCases = { 'T-junction at (40, 17)': [rectArea('A', 0), tjB], 'split vertex listed first': [rectArea('A', 0), tjRotB],
+  'both sides split differently': tjMulti, 'reversed winding': [rectArea('A', 0), { ...tjB, polygon: tjB.polygon.slice().reverse() }] };
+const splitRects = (lay) => JSON.stringify(lay.road.modules.filter((m) => m.clear).map((m) => [m.rect.cx, m.rect.cz, m.rect.halfAlong, m.rect.halfAcross].map((v) => Number(v.toFixed(6)))));
+const splitOut = Object.entries(splitCases).map(([name, areasIn]) => {
+  const lay = derivePathsRoadLayout(areasIn);
+  return { name, ok: lay.road.available && lay.road.eligibleModules === 10 && lay.road.modules.length === 10 && splitRects(lay) === splitRects(L1) &&
+    JSON.stringify([lay.road.edge.start, lay.road.edge.end, lay.road.edge.lengthM]) === JSON.stringify([{ xM: 40, zM: 0 }, { xM: 40, zM: 40 }, 40]) &&
+    JSON.stringify(lay.path.edge) === JSON.stringify(L1.path.edge) && lay.path.candidates.every((c) => c.lengthM !== 40 || c.polygonEdgeIndex !== 1) };
+});
+ok(splitOut.every((c) => c.ok) && JSON.stringify(coalescedEdgesOf(tjRotB.polygon).map((e) => [e.index, e.edges])) === '[[1,[1]],[2,[2]],[3,[3]],[4,[4,0]]]',
+  `split shared seam, end to end through derivePathsRoadLayout (${splitOut.map((c) => c.name).join('; ')}): the pair is chosen on the 40 m seam and all 10 road modules are clear with the unsplit footprints; the path keeps A's own outer edge (the split seam is not "outer")`);
+const partialB = { areaId: 'PB', extent: { minXM: 40, minZM: 10, sideM: 40 }, polygon: P([[40, 10], [80, 10], [80, 50], [40, 50]]), items: [] };
+const partialLay = derivePathsRoadLayout([rectArea('A', 0), partialB]);
+const nearSplit = derivePathsRoadLayout([rectArea('A', 0), { ...tjB, polygon: P([[40, 0], [80, 0], [80, 40], [40, 40], [40.02, 17]]) }]);
+const backtrack = derivePathsRoadLayout([rectArea('A', 0), { ...tjB, polygon: P([[40, 0], [80, 0], [80, 40], [40, 40], [40, 10], [40, 25]]) }]);
+const noPair = (lay) => !lay.road.available && lay.road.areaIds === null && lay.road.reason === 'no two displayed areas share a boundary edge';
+ok(noPair(partialLay) && noPair(nearSplit) && noPair(backtrack) && JSON.stringify(coalescedEdgesOf(P([[40, 0], [80, 0], [80, 40], [40, 40], [40, 10], [40, 25]])).map((e) => e.edges)) === '[[0],[1],[2],[3],[4],[5]]',
+  'not selected as a pair: only partial collinear overlap (B x 40..80, z 10..50); a 2 cm kink in B\'s seam (beyond the 1 cm tolerance); a seam that runs back on itself (40 -> 10 -> 25 -> 0) is not coalesced');
 // An overlapping neighbour whose collinear edge has its interior on the SAME side is not a seam.
 const sameSide = regionOfPolygons([P([[0, 0], [40, 0], [40, 40], [0, 40]]), P([[30, 0], [40, 0], [40, 40], [30, 40]])]);
 ok(sameSide.boundary.every((e) => e.seamCover.length === 0), 'collinear edges with both interiors on the same side (overlap) are never seams');
@@ -343,23 +372,44 @@ const plainFloorAt = (build, x, zM) => {
   }
   return null;
 };
-// Height of a drawn relief skin at (x, zM), rebuilt from the skin mesh's own row-major grid (same (a, c, b) / (b, c, d) split).
+// Height of a drawn relief skin at (x, zM), from the skin mesh's own indexed triangles (barycentric; the row-major grid only
+// buckets them), so cells the skin re-triangulated beside the rack strip (repair 5) are read as drawn; under a skin hole,
+// the grid's regular split (the surface production conforms to there).
 const skinGridOf = (mesh) => {
-  const pos = mesh.geometry.getAttribute('position');
+  const pos = mesh.geometry.getAttribute('position'), idx = mesh.geometry.index;
   let nx = 1;
   while (nx < pos.count && pos.getZ(nx) === pos.getZ(0)) nx++;
   const nz = pos.count / nx;
   const xs = Array.from({ length: nx }, (_, i) => pos.getX(i)), zs = Array.from({ length: nz }, (_, j) => -pos.getZ(j * nx));
-  return { pos, nx, xs, zs };
+  const cellOf = (axisV, v) => { let k = 0; while (k < axisV.length - 2 && v > axisV[k + 1]) k++; return k; };
+  const buckets = new Map();
+  for (let t = 0; t < idx.count; t += 3) {
+    const v = [0, 1, 2].map((q) => idx.getX(t + q));
+    const X = v.map((i) => pos.getX(i)), Z = v.map((i) => -pos.getZ(i));
+    const [i0, i1] = [cellOf(xs, Math.min(...X) + 1e-9), cellOf(xs, Math.max(...X) - 1e-9)], [j0, j1] = [cellOf(zs, Math.min(...Z) + 1e-9), cellOf(zs, Math.max(...Z) - 1e-9)];
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const key = j * nx + i; if (!buckets.has(key)) buckets.set(key, []); buckets.get(key).push(v); }
+  }
+  return { pos, nx, xs, zs, cellOf, buckets };
 };
 const skinAt = (g, x, zM) => {
-  const { pos, nx, xs, zs } = g;
+  const { pos, nx, xs, zs, cellOf, buckets } = g;
   if (x < xs[0] - 1e-9 || x > xs[xs.length - 1] + 1e-9 || zM < zs[0] - 1e-9 || zM > zs[zs.length - 1] + 1e-9) return null;
-  let i = 0; while (i < xs.length - 2 && x > xs[i + 1]) i++;
-  let j = 0; while (j < zs.length - 2 && zM > zs[j + 1]) j++;
-  const u = (x - xs[i]) / (xs[i + 1] - xs[i]), v = (zM - zs[j]) / (zs[j + 1] - zs[j]);
+  let best = null, bestW = -Infinity;
+  for (const v of buckets.get(cellOf(zs, zM) * nx + cellOf(xs, x)) || []) {
+    const P3 = v.map((i) => [pos.getX(i), -pos.getZ(i), pos.getY(i)]);
+    const det = (P3[1][1] - P3[2][1]) * (P3[0][0] - P3[2][0]) + (P3[2][0] - P3[1][0]) * (P3[0][1] - P3[2][1]);
+    if (Math.abs(det) < 1e-14) continue;
+    const l1 = ((P3[1][1] - P3[2][1]) * (x - P3[2][0]) + (P3[2][0] - P3[1][0]) * (zM - P3[2][1])) / det;
+    const l2 = ((P3[2][1] - P3[0][1]) * (x - P3[2][0]) + (P3[0][0] - P3[2][0]) * (zM - P3[2][1])) / det;
+    const w = Math.min(l1, l2, 1 - l1 - l2);
+    if (w > bestW) { bestW = w; best = l1 * P3[0][2] + l2 * P3[1][2] + (1 - l1 - l2) * P3[2][2]; }
+  }
+  if (bestW >= -1e-6) return best;
+  // Under a hole (no drawn triangle) the conformed surface is the grid's own (a, c, b) / (b, c, d) split, as in production.
+  const i = cellOf(xs, x), j = cellOf(zs, zM);
+  const u = (x - xs[i]) / (xs[i + 1] - xs[i]), w = (zM - zs[j]) / (zs[j + 1] - zs[j]);
   const y = (ii, jj) => pos.getY(jj * nx + ii);
-  return u + v <= 1 ? y(i, j) + u * (y(i + 1, j) - y(i, j)) + v * (y(i, j + 1) - y(i, j)) : y(i + 1, j + 1) + (1 - u) * (y(i, j + 1) - y(i + 1, j + 1)) + (1 - v) * (y(i + 1, j) - y(i + 1, j + 1));
+  return u + w <= 1 ? y(i, j) + u * (y(i + 1, j) - y(i, j)) + w * (y(i, j + 1) - y(i, j)) : y(i + 1, j + 1) + (1 - u) * (y(i, j + 1) - y(i + 1, j + 1)) + (1 - w) * (y(i + 1, j) - y(i + 1, j + 1));
 };
 // For every corridor vertex of the scene's paths-road meshes: base = vertex y - its GLB local height, compared with floorAt.
 // Patch vertices are compared with their host piece's drawn mesh instead. Returns counts and worst deviations.
@@ -489,7 +539,7 @@ for (const mesh of sceneMeshes(sb, 'paths-road:')) {
 }
 const reliefPatch = checkSceneHeights(sb, () => 0);
 ok(reliefChecked === 10 * models.road.vertexCount + 9 * models.path.vertexCount && reliefWorst < TOL,
-  `relief skin: all ${reliefChecked} corridor vertices = drawn skin surface (rebuilt from the skin mesh grid) + GLB local height (worst ${reliefWorst.toExponential(1)} m)`);
+  `relief skin: all ${reliefChecked} corridor vertices = drawn skin surface (the skin mesh's own triangles) + GLB local height (worst ${reliefWorst.toExponential(1)} m)`);
 ok(reliefPatch.patch === 4 * models.patch.vertexCount && reliefPatch.misses === 0 && reliefPatch.worstPatchHost < TOL,
   `relief skin: ${reliefPatch.patch} patch vertices sit on their host piece's conformed mesh within ${reliefPatch.worstPatchHost.toExponential(1)} m (tolerance ${TOL} m)`);
 const sbRoad = sceneMeshes(sb, 'paths-road:road');
@@ -723,6 +773,250 @@ for (const mesh of csMeshes) {
 }
 ok(uvCount > 0 && uvWorst <= 1e-4, `strip mesh UVs (${uvCount} vertices, whole and cut pieces) follow the payload mapping in the module frame (worst ${uvWorst.toExponential(1)})`);
 cross.dispose();
+
+// 9e. Seams (F-R3-1, repair 5). Policy: the skin hole is exactly the strip footprint (no inset at the strip; the 0.2 m inset
+// applies only to path / road holes), and every plan boundary a strip piece shares uses ONE vertex chain on both sides at
+// the same heights. Long edges and whole modules' end rows keep the strip's native (GLB) chain and the skin re-triangulates
+// its one row / column of cells beside them; cut faces absorb the skin's grid points into the strip outline (fan split);
+// adjoining pieces carry each other's samples. The one point that cannot be shared without changing a whole module's
+// 336-triangle topology - where the two racks' skins meet a whole module's end row at the corridor centre - is a skin corner
+// snapped onto the strip edge (collinear; counted below).
+// The check: boundary edges are taken from each mesh's own triangle indices (an edge used by exactly one triangle), matched
+// in plan with every collinear boundary edge of the other mesh, and both piecewise-linear profiles are evaluated at the
+// breakpoints of BOTH sides over each shared interval. An extra vertex on either side is a breakpoint at which the other
+// side's interpolation is evaluated, so an open seam cannot pass (proved on a synthetic pair below).
+const SEAM_TOL = 1e-4; // metres
+const boundaryEdgesOf = (positions, index, name) => {
+  const count = new Map();
+  for (let t = 0; t < index.length; t += 3) {
+    for (let q = 0; q < 3; q++) {
+      const a = index[t + q], b = index[t + (q + 1) % 3], c = index[t + (q + 2) % 3];
+      const key = a < b ? a + ',' + b : b + ',' + a;
+      const rec = count.get(key) || { a, b, c, n: 0 };
+      rec.n += 1;
+      count.set(key, rec);
+    }
+  }
+  const V = (i) => ({ x: positions[i * 3], y: positions[i * 3 + 1], z: -positions[i * 3 + 2] });
+  const out = [];
+  let oblique = 0;
+  for (const r of count.values()) {
+    if (r.n !== 1) continue;
+    const a = V(r.a), b = V(r.b), c = V(r.c);
+    const axis = Math.abs(a.z - b.z) < 1e-6 ? 'z' : Math.abs(a.x - b.x) < 1e-6 ? 'x' : null; // 'z': a line of constant zM
+    if (!axis) { oblique += 1; continue; }
+    const line = axis === 'z' ? (a.z + b.z) / 2 : (a.x + b.x) / 2;
+    const [sa, sb] = axis === 'z' ? [a.x, b.x] : [a.z, b.z];
+    out.push({ axis, line, lo: Math.min(sa, sb), hi: Math.max(sa, sb), yLo: sa <= sb ? a.y : b.y, yHi: sa <= sb ? b.y : a.y,
+      inner: Math.sign(axis === 'z' ? c.z - line : c.x - line), mesh: name });
+  }
+  return { edges: out, oblique };
+};
+const meshEdges = (mesh) => boundaryEdgesOf(mesh.geometry.getAttribute('position').array, mesh.geometry.index.array, mesh.name);
+const profileAt = (e, s) => e.yLo + ((s - e.lo) / (e.hi - e.lo)) * (e.yHi - e.yLo);
+// Max |height difference| of E and F over every collinear shared interval, at the breakpoints of both; T-vertices = an
+// endpoint of one side strictly inside an edge of the other (a vertex the other side interpolates; listed once per edge
+// that ends there, so a vertex between two edges of one mesh appears twice).
+const compareProfiles = (E, F) => {
+  const r = { max: 0, at: null, tVerts: [], sharedM: 0, intervals: 0 };
+  for (const e of E) for (const f of F) {
+    if (f.mesh === e.mesh || f.axis !== e.axis || Math.abs(f.line - e.line) > 1e-5) continue;
+    const lo = Math.max(e.lo, f.lo), hi = Math.min(e.hi, f.hi);
+    if (hi - lo <= 1e-6) continue;
+    r.intervals += 1;
+    r.sharedM += hi - lo;
+    const pts = [lo, hi, ...[e.lo, e.hi, f.lo, f.hi].filter((v) => v > lo + 1e-6 && v < hi - 1e-6)];
+    for (const v of [e.lo, e.hi]) if (v > f.lo + 1e-6 && v < f.hi - 1e-6) r.tVerts.push({ axis: e.axis, line: e.line, s: v });
+    for (const v of [f.lo, f.hi]) if (v > e.lo + 1e-6 && v < e.hi - 1e-6) r.tVerts.push({ axis: e.axis, line: e.line, s: v });
+    for (const v of pts) {
+      const d = Math.abs(profileAt(e, v) - profileAt(f, v));
+      if (d > r.max) r.max = d, r.at = { axis: e.axis, line: Number(e.line.toFixed(4)), s: Number(v.toFixed(4)), a: e.mesh, b: f.mesh };
+    }
+  }
+  return r;
+};
+// Length of the parts of E's edges no collinear edge of F overlaps, counting only parts whose outside (1 mm off the part's
+// middle, away from the edge's own triangle) satisfies keep(x, zM).
+const uncoveredM = (E, F, keep) => {
+  let total = 0;
+  for (const e of E) {
+    const iv = F.filter((f) => f.mesh !== e.mesh && f.axis === e.axis && Math.abs(f.line - e.line) <= 1e-5)
+      .map((f) => [Math.max(e.lo, f.lo), Math.min(e.hi, f.hi)]).filter(([a, b]) => b > a).sort((p, q) => p[0] - q[0]);
+    const gaps = [];
+    let cur = e.lo;
+    for (const [a, b] of iv) { if (a > cur + 1e-6) gaps.push([cur, a]); cur = Math.max(cur, b); }
+    if (e.hi > cur + 1e-6) gaps.push([cur, e.hi]);
+    for (const [a, b] of gaps) {
+      const m = (a + b) / 2, off = -e.inner * 1e-3;
+      const [x, zM] = e.axis === 'z' ? [m, e.line + off] : [e.line + off, m];
+      if (keep(x, zM)) total += b - a;
+    }
+  }
+  return total;
+};
+// Self-test of the checker on a synthetic open seam: strip quad [0, 1] x [0, 1] (flat), skin to its east split at z = 0.5
+// with that vertex 10 mm high. A vertex-only check passes (both strip edge vertices have a skin vertex at their height); the
+// profile check reports the 10 mm crack and the unshared vertex.
+{
+  const stripPos = new Float32Array([0, 0, -0, 1, 0, -0, 0, 0, -1, 1, 0, -1]);
+  const stripIdx = [0, 2, 1, 1, 2, 3];
+  const skinPos = new Float32Array([1, 0, -0, 2, 0, -0, 1, 0.01, -0.5, 2, 0, -0.5, 1, 0, -1, 2, 0, -1]);
+  const skinIdx = [0, 2, 1, 1, 2, 3, 2, 4, 3, 3, 4, 5];
+  const st = boundaryEdgesOf(stripPos, stripIdx, 'strip').edges, sk = boundaryEdgesOf(skinPos, skinIdx, 'skin').edges;
+  const r = compareProfiles(st.filter((e) => e.axis === 'x' && e.line === 1), sk);
+  let vertexOnly = true;
+  for (const i of [1, 3]) {
+    let hit = false;
+    for (let k = 0; k < 6; k++) if (skinPos[k * 3] === stripPos[i * 3] && skinPos[k * 3 + 2] === stripPos[i * 3 + 2] && skinPos[k * 3 + 1] === stripPos[i * 3 + 1]) hit = true;
+    vertexOnly = vertexOnly && hit;
+  }
+  ok(vertexOnly && Math.abs(r.max - 0.01) < 1e-6 && r.tVerts.length === 2 && r.tVerts.every((t) => t.s === 0.5) && r.at.s === 0.5,
+    `seam checker self-test: an open seam that passes the vertex-only check (every strip edge vertex has a skin vertex at its height) is reported (${(r.max * 1000).toFixed(3)} mm at z = ${r.at.s}; the unshared skin vertex is flagged on both skin edges it ends)`);
+}
+// Scene seams: skin <-> strip (all strip outline that has drawn skin outside it, and all skin outline that has strip
+// outside it, must be matched), strip <-> strip, the T-vertex exception, and the whole-module triangle counts.
+const seamScene = (name, frameIn) => {
+  const b = buildStandScene(frameIn, primitives);
+  const skins = sceneMeshes(b, 'ground-relief'), strips = sceneMeshes(b, 'rack-strip');
+  const skinE = skins.map(meshEdges), stripE = strips.map(meshEdges);
+  const allSkin = skinE.flatMap((r) => r.edges), allStrip = stripE.flatMap((r) => r.edges);
+  const relief = frameIn.visibleAreas.filter((a) => b.ground.areas.find((d) => d.areaId === a.areaId && d.relief))
+    .map((a) => ({ minX: Math.min(...a.polygon.map((v) => v.xm)), maxX: Math.max(...a.polygon.map((v) => v.xm)), minZ: Math.min(...a.polygon.map((v) => v.zm)), maxZ: Math.max(...a.polygon.map((v) => v.zm)) }));
+  const inRelief = (x, zM) => relief.some((r) => x > r.minX && x < r.maxX && zM > r.minZ && zM < r.maxZ);
+  const pieces = b.ground.rackStrip.plannedPieces;
+  const inStripPiece = (x, zM) => pieces.some((p) => x > p.x0M && x < p.x1M && zM > p.z0M && zM < p.z1M);
+  const skinStrip = compareProfiles(allStrip, allSkin);
+  const stripStrip = compareProfiles(allStrip, allStrip);
+  const out = { name, b, skinStrip, stripStrip, strips: strips.length, stripTris: b.ground.rackStrip.triangles, snapped: b.ground.rackStrip.seamSnappedCorners,
+    snapDelta: b.ground.rackStrip.seamSnapMaxDeltaM, junctions: b.ground.rackStrip.seamJunctionsMatched, oblique: [...skinE, ...stripE].reduce((n, r) => n + r.oblique, 0),
+    stripUncoveredM: uncoveredM(allStrip, [...allSkin, ...allStrip], (x, zM) => inRelief(x, zM) && !inStripPiece(x, zM)),
+    skinUncoveredM: uncoveredM(allSkin, allStrip, inStripPiece), centre: b.ground.corridor.centreXM };
+  b.dispose();
+  return out;
+};
+const mgTree = (id, x, z, extra = {}) => ({ treeId: id, xM: x, zM: z, radiusM: 2, heightM: 16, dbhCm: 28, crownBaseM: 6, status: 'Living', speciesId: 'sitka-spruce', ...extra });
+const mgSitka = (prefix, x0) => [[4, 6], [12, 14], [6, 30], [14, 36], [10, 22], [6.27, 30.41], [13.63, 7.38]].map(([x, z], k) => mgTree(prefix + '-0' + k, x0 + x, z));
+const roadBlockersAt = (x) => Array.from({ length: 10 }, (_, k) => mgTree('blk' + k, x, 2 + 4 * k, { dbhCm: 20 }));
+const seamCases = [
+  // The reviewer's transverse scene (A/C/B, road on the A/C seam over the west half of the strip): 3.874 mm on c5f78f9e.
+  seamScene('transverse A/C/B', crossFrame),
+  // The reviewer's two-whole-strip fallback: ten road modules blocked at x = 22.55, ten path modules drawn: 9.652 mm on c5f78f9e.
+  seamScene('ten blocked road modules, ten path modules', { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [rack20('A', 0, mgSitka('A', 0)), rack20('B', 20, [...mgSitka('B', 20), ...roadBlockersAt(22.55)])] }),
+  seamScene('one road blocker (gap piece 8..12)', { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [rack20('A', 0, rackTrees('a', [3, 9, 14])), rack20('B', 20, [...rackTrees('b', [26, 31, 37]), tree('gapB', 22.55, 10, { dbhCm: 20 })])] }),
+  // GR-U13b's scene: module 0 trunk-blocked, so whole module 1's south row borders both racks' skins (snapped corner).
+  seamScene('whole module beside a blocked module (GR-U13b scene)', { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [rack20('A', 0, [...mgSitka('A', 0), mgTree('A-09', 19, 10, { dbhCm: 20 })]), rack20('B', 20, [...mgSitka('B', 20), ...roadBlockersAt(22.5)])] }),
+  // B 10 m longer than A: the strip's north end row borders B's skin on its east half only.
+  seamScene('unequal racks (open strip end)', { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [areaRect('A', 0, 0, 20, 40, crossTrees('a', [[4, 6], [10, 14], [14, 26], [6, 33]])), areaRect('B', 20, 0, 20, 50, crossTrees('b', [[26, 6], [32, 16], [28, 26], [35, 33], [30, 45]]))] }),
+  // A full-width transverse road (overlapping display pair C/D on z = 20) cuts both modules across the rack seam.
+  seamScene('full-width transverse cut', { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [areaRect('C', 10, -20, 20, 40, []), areaRect('D', 10, 20, 20, 40, []),
+    areaRect('A', 0, 0, 20, 40, crossTrees('a', [[4, 6], [10, 14], [14, 26], [6, 33]])), areaRect('B', 20, 0, 20, 40, crossTrees('b', [[26, 6], [32, 16], [28, 26], [35, 33]]))] }),
+  // A half-width cut starting exactly on the module join: whole module 0's north row meets a cut piece's corner at x = 20.
+  seamScene('cut corner on a whole module\'s row', { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [areaRect('C', 0, -20, 20, 42.8, []), areaRect('D', 0, 22.8, 20, 40, []),
+    areaRect('A', 0, 0, 20, 40, crossTrees('a', [[4, 6], [10, 14], [14, 30], [6, 33]])), areaRect('B', 20, 0, 20, 40, crossTrees('b', [[26, 6], [32, 16], [28, 26], [35, 33]]))] }),
+  // Sloped racks whose separately fitted planes step 3 cm at the shared edge (tree elevations): the strip outline still
+  // matches; where both racks' skins meet a strip vertex on the centre line, the other skin is set to that vertex's height.
+  ...(() => {
+    const plane = (x, zM, off) => 5 + 0.05 * x + 0.02 * zM + off;
+    const tA = (pts) => pts.map(([x, z], i) => tree('sa' + i, x, z, { elevationM: plane(x, z, 0) }));
+    const tB = (pts, extra = []) => [...pts.map(([x, z], i) => tree('sb' + i, x, z, { elevationM: plane(x, z, 0.03) })), ...extra];
+    const aPts = [[4, 6], [10, 14], [14, 26], [6, 33]], bPts = [[26, 6], [32, 16], [28, 26], [35, 33]];
+    return [
+      seamScene('sloped, 3 cm plane step: transverse', { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [areaRect('A', 0, 0, 20, 40, tA(aPts)),
+        areaRect('C', 0, 40, 20, 40, [[5, 50], [12, 60], [8, 72]].map(([x, z], i) => tree('sc' + i, x, z, { elevationM: plane(x, z, 0) }))), areaRect('B', 20, 0, 20, 40, tB(bPts))] }),
+      seamScene('sloped, 3 cm plane step: gap piece across the centre line', { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [areaRect('A', 0, 0, 20, 40, tA(aPts)),
+        areaRect('B', 20, 0, 20, 40, tB(bPts, [tree('sg', 22.55, 10, { dbhCm: 20, elevationM: plane(22.55, 10, 0.03) })]))] }),
+      seamScene('sloped, 3 cm plane step: whole module beside a blocked module', { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [areaRect('A', 0, 0, 20, 40, [...tA(aPts), tree('sk', 19, 10, { dbhCm: 20, elevationM: plane(19, 10, 0) })]),
+        areaRect('B', 20, 0, 20, 40, tB(bPts, Array.from({ length: 10 }, (_, k) => tree('sr' + k, 22.5, 2 + 4 * k, { dbhCm: 20, elevationM: plane(22.5, 2 + 4 * k, 0.03) }))))] }),
+    ];
+  })(),
+];
+const mm = (v) => (v === 0 ? '0' : v.toExponential(2)) + ' m';
+for (const c of seamCases) {
+  const tAtCentre = c.skinStrip.tVerts.every((t) => t.axis === 'z' && Math.abs(t.s - c.centre) < 1e-6);
+  ok(c.strips > 0 && c.oblique === 0 && c.skinStrip.max <= SEAM_TOL && c.stripStrip.max <= SEAM_TOL && c.stripStrip.tVerts.length === 0 &&
+    c.skinStrip.tVerts.length === c.snapped && tAtCentre && c.stripUncoveredM < 1e-6 && c.skinUncoveredM < 1e-6,
+    `seam "${c.name}": skin/strip max ${mm(c.skinStrip.max)} over ${c.skinStrip.intervals} shared intervals (${c.skinStrip.sharedM.toFixed(2)} m), strip/strip max ${mm(c.stripStrip.max)} (${(c.stripStrip.sharedM / 2).toFixed(2)} m), ` +
+    `T-vertices ${c.skinStrip.tVerts.length} (= snapped rack-seam corners ${c.snapped}, moved <= ${mm(c.snapDelta)}), unmatched strip outline ${c.stripUncoveredM.toFixed(6)} m, unmatched skin outline ${c.skinUncoveredM.toFixed(6)} m; ${c.strips} strip meshes, ${c.stripTris} triangles (tolerance ${SEAM_TOL} m)`);
+}
+const seamBy = (name) => seamCases.find((c) => c.name.startsWith(name));
+ok(seamBy('sloped, 3 cm plane step: gap').junctions > 0 && seamBy('sloped, 3 cm plane step: gap').snapDelta > 0.029 && seamBy('one road blocker').junctions === 0,
+  `sloped racks with a 3 cm plane step: ${seamBy('sloped, 3 cm plane step: gap').junctions} centre-line junction vertices of the other rack's skin take the strip vertex height (moved ${mm(seamBy('sloped, 3 cm plane step: gap').snapDelta)}); none move when the racks agree`);
+ok(seamBy('ten blocked').stripTris === 672 && seamBy('whole module beside').stripTris === 336 && seamBy('whole module beside').snapped === 2 && seamBy('unequal').snapped === 1 &&
+  seamBy('transverse').skinStrip.intervals > 100 && seamBy('ten blocked').skinStrip.sharedM > 79.9,
+  `whole modules keep the GLB topology (two whole modules 672 triangles, the GR-U13b module 336); the only T-vertices are the snapped corners where both racks' skins meet a whole module's end row (2 there, 1 at the unequal racks' open end)`);
+
+// The skin's re-triangulated cells: reliefSkinSurfaceAt follows the triangles actually drawn, the cells' area is tiled exactly
+// and the conformed line carries only the chain points.
+{
+  const hAt = (x, zM) => 0.03 * Math.sin(x * 2.3) * Math.cos(zM * 1.7) + 0.01 * x;
+  const conform = [{ axis: 'x', at: 2, side: -1, chain: [1, 1.5, 2, 2.5, 3], ranges: [[1, 3]] }, { axis: 'z', at: 4, side: 1, chain: [2.2, 2.85, 3.4], ranges: [[2.2, 3.4]] }];
+  const sk = buildReliefSkin({ minX: 0, maxX: 4, minZ: 0, maxZ: 6 }, hAt, () => 0, (x, zM) => (x > 2 && x < 4 && zM > 1 && zM < 4), [2, 2.2, 2.85, 3.4], [1, 1.5, 2, 2.5, 3, 1.23, 2.71, 4], 0.5, [], 0.01, conform);
+  const pos = sk.positions;
+  let worst = 0, probes = 0, area = 0;
+  const tri = (t) => [0, 1, 2].map((q) => [pos[sk.index[t + q] * 3], -pos[sk.index[t + q] * 3 + 2], pos[sk.index[t + q] * 3 + 1]]);
+  const signs = new Set();
+  for (let t = 0; t < sk.index.length; t += 3) {
+    const [a, b2, c] = tri(t);
+    const cross = (b2[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b2[1] - a[1]);
+    area += Math.abs(cross) / 2;
+    signs.add(Math.sign(cross));
+    for (const [wa, wb] of [[0.2, 0.3], [0.6, 0.1], [0.33, 0.33], [0.05, 0.9]]) {
+      const wc = 1 - wa - wb;
+      const x = wa * a[0] + wb * b2[0] + wc * c[0], zM = wa * a[1] + wb * b2[1] + wc * c[1];
+      worst = Math.max(worst, Math.abs(reliefSkinSurfaceAt(sk, x, zM) - (wa * a[2] + wb * b2[2] + wc * c[2])));
+      probes += 1;
+    }
+  }
+  const onLine = new Set();
+  for (const i of sk.index) {
+    const x = pos[i * 3], zM = -pos[i * 3 + 2];
+    if (Math.abs(x - 2) < 1e-6 && zM > 1 + 1e-6 && zM < 3 - 1e-6) onLine.add(zM.toFixed(4));
+    if (Math.abs(zM - 4) < 1e-6 && x > 2.2 + 1e-6 && x < 3.4 - 1e-6) onLine.add('x' + x.toFixed(4));
+  }
+  ok(sk.absorbed.length > 0 && sk.absorbed.some((r) => r.removed > 0) && worst < 1e-6 && Math.abs(area - (24 - 6)) < 1e-6 && signs.size === 1 &&
+    [...onLine].sort().join() === '1.5000,2.0000,2.5000,x2.8500',
+    `skin conform (unit): ${sk.absorbed.filter((r) => r.removed > 0).length} re-triangulated runs; reliefSkinSurfaceAt equals the drawn triangles at ${probes} probes (worst ${worst.toExponential(1)} m); the triangles tile the drawn area exactly with one winding; the conformed lines carry only their chain points`);
+}
+// Breakpoints closer than 1e-6 m are one grid line (the seam plan's 1e-7 m probes rely on every cell being wider than that).
+{
+  const sk = buildReliefSkin({ minX: 0, maxX: 2, minZ: 0, maxZ: 2 }, () => 0, () => 0, () => false, [1, 1 + 4e-7, 1.3], [0.7, 0.7 + 3e-16], 0.5, []);
+  const gaps = (a) => a.slice(1).map((v, k) => v - a[k]);
+  ok(Math.min(...gaps(sk.xs), ...gaps(sk.zs)) > 1e-6 && sk.xs.filter((v) => Math.abs(v - 1) < 1e-5).length === 1 && sk.zs.filter((v) => Math.abs(v - 0.7) < 1e-5).length === 1,
+    `relief skin grid merges breakpoints closer than 1e-6 m (x 1 / 1 + 4e-7, z 0.7 / 0.7 + 3e-16 give one line each; narrowest cell ${Math.min(...gaps(sk.xs), ...gaps(sk.zs)).toFixed(3)} m)`);
+}
+// Strip piece with seam extras (unit): the fans tile the piece, keep one winding, and the outline carries exactly the extras.
+{
+  const mod = { index: 0, z0M: 0, z1M: 20, lengthM: 20 };
+  const piece = { x0M: 18, x1M: 22, z0M: 8, z1M: 12 };
+  const seam = { southXs: [18.325, 19.675, 20, 20.325], northXs: [20, 21.675], westZs: [8.3, 9.71], eastZs: [11.2], boundaryHeightAt: (x, zM) => 5 + 0.001 * x + 0.002 * zM };
+  const d = rackPieceGeometryData(rack, 20, mod, piece, edgeH, intH, seam);
+  const plain = rackPieceGeometryData(rack, 20, mod, piece, edgeH, intH);
+  let area = 0, signs = new Set(), outlineOff = 0;
+  for (let t = 0; t < d.index.length; t += 3) {
+    const p3 = [0, 1, 2].map((q) => [d.positions[d.index[t + q] * 3], -d.positions[d.index[t + q] * 3 + 2]]);
+    const cross = (p3[1][0] - p3[0][0]) * (p3[2][1] - p3[0][1]) - (p3[2][0] - p3[0][0]) * (p3[1][1] - p3[0][1]);
+    area += Math.abs(cross) / 2;
+    signs.add(Math.sign(cross));
+  }
+  const rowXs = (zM) => [...new Set(d.index.filter((i) => Math.abs(-d.positions[i * 3 + 2] - zM) < 1e-5).map((i) => d.positions[i * 3].toFixed(3)))].sort((a, b) => a - b);
+  for (let i = 0; i < d.vertexCount; i++) {
+    const x = d.positions[i * 3], zM = -d.positions[i * 3 + 2];
+    const onOutline = Math.abs(x - 18) < 1e-5 || Math.abs(x - 22) < 1e-5 || Math.abs(zM - 8) < 1e-5 || Math.abs(zM - 12) < 1e-5;
+    if (onOutline && Math.abs(d.positions[i * 3 + 1] - (5 + 0.001 * x + 0.002 * zM)) > 1e-5) outlineOff += 1;
+  }
+  ok(Math.abs(area - 16) < 1e-4 && signs.size === 1 && outlineOff === 0 && d.triangles === plain.triangles + 4 + 2 + 2 + 1 &&
+    rowXs(8).join() === '18.000,18.325,18.650,18.780,19.220,19.350,19.675,20.000,20.325,20.650,20.780,21.220,21.350,22.000' &&
+    rowXs(12).join() === '18.000,18.650,18.780,19.220,19.350,20.000,20.650,20.780,21.220,21.350,21.675,22.000',
+    `strip piece with seam extras (unit): ${d.triangles} triangles (${plain.triangles} native + one per extra outline sample), tile the 16 m2 piece with one winding; every outline vertex takes boundaryHeightAt; the south / north rows carry exactly the native columns plus the extras`);
+}
+// F-R3-2 end to end in the scene: the split seam draws all ten road modules.
+{
+  const sb2 = buildStandScene({ areaId: 'A', knownAreaIds: ['A', 'T'], visibleAreas: [rectArea('A', 0, [tree('A1', 10, 30)]), { ...tjB, groundElevations: [], planted: [], items: [tree('T1', 70, 30)] }] }, primitives);
+  const p2 = sb2.ground.pathsRoad;
+  ok(p2.drawn && p2.drawnOutput.modules.road === 10 && JSON.stringify(p2.road.areaIds) === '["A","T"]',
+    `split seam (extra vertex (40, 17) on B) through buildStandScene: ${p2.drawnOutput.modules.road} road modules drawn`);
+  sb2.dispose();
+}
 
 // 10. Diagnostics truth (F4): pending, failed, ready-empty and fully blocked layers report no drawn output, and no mesh exists.
 class PendingImage { constructor() { this.onload = null; this.onerror = null; } set src(v) { this._src = v; } get src() { return this._src; } decode() { return Promise.resolve(); } }

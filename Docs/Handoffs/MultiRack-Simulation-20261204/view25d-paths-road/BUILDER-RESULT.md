@@ -694,3 +694,179 @@ M  Docs/Handoffs/MultiRack-Simulation-20261204/view25d-paths-road/BUILDER-RESULT
 - Pair selection still needs whole edges matching within 1 cm.
 - No real MA-1 engine frame was sampled. D-5a/D-5b owner ratification is outstanding.
 - I wrote this repair myself, so it needs a non-author review.
+
+## REPAIR 5 — independent review round 3 (`INDEPENDENT-REVIEW-R3.md`, codex/gpt-6.2-sol, on `c5f78f9e`)
+
+Builder: `claudeAgent/claude-opus-5-5/high` (sole author). Base of this repair: `c5f78f9e`. Fence: production `geometry.js`
+(hand-written part only) and `paths-road.js` (hand-written part only), `test-paths-road-layout.mjs`, and one comment in
+`test-mg-units.mjs` (owner extension; no assertion changed).
+
+### F-R3-1 (Medium) — skin / strip and strip / strip seams: fixed by construction
+
+**Cause (confirmed).** Each mesh interpolated its own edge subdivision. The skin's grid had rows the strip edge did not
+(path / road hole breaks, other pieces' bounds, the 0.5 m subdivision), so a strip edge between two shared vertices ran
+straight past a skin vertex at a different height. Cut faces were worse than the long edges: the strip's cut row kept the rut
+relief while the skin beside it kept the floor relief. Module joins also stepped, because the rack relief map does not tile
+exactly (v = 0 and v = 1 rows differ by up to 2.1 mm before the 0.5 display scale).
+
+**Policy chosen.** The skin hole is **exactly the strip footprint**. There is no inset at the strip; the 0.2 m inset still
+applies only to path / road holes, and the band of skin between a strip cut face and a road hole is ordinary skin. Every plan
+boundary a strip piece shares uses **one vertex chain at the same heights on both sides**:
+
+1. Both relief skins are built with grid lines through every native strip outline sample: every piece column x, and every
+   row of each piece's west / east boundary columns (`stripPieceNatives`).
+2. **Long edges and whole modules' end rows keep the strip's native (GLB) chain.** The skin re-triangulates its one column /
+   row of drawn cells beside the line so the line carries only the strip's samples (`buildReliefSkin` `conform`: a two-point
+   inner chain zipped against the outer grid line, same winding). A whole module keeps 336 triangles, so GR-U13b is
+   unchanged. `reliefSkinSurfaceAt` follows the re-triangulated cells (barycentric over the run's own triangles), so the
+   path / road conformation, stem diagnostics and strip edge heights still read the drawn surface.
+3. **Cut faces (and cut pieces' rows) absorb the skin's grid points.** On every skin cell along the outline whose outside quad
+   is drawn, the piece outline gains every skin grid point. Rows use a fan split of the one zipper triangle holding that
+   band's boundary edge; boundary columns get extra rows (`stripSeamPlan` + `rackPieceGeometryData` `seam`).
+4. **Adjoining pieces carry each other's samples** (`stripNeighbourSeams`: column x on a shared row, boundary-column rows on a
+   shared column, corners).
+5. **Heights.** Every strip outline vertex beside a drawn skin quad takes that skin vertex's stored float32 height. It is one,
+   by construction. The skin drawn beside the point wins; on the corridor centre line that matters when a cut face borders
+   only one rack. A strip-only vertex on a module join takes the northern module's south-row height, so both join rows agree.
+   Other vertices keep their native heights.
+6. **The one exception, quantified.** Where both racks' skins meet a *whole* module's end row at the corridor centre line,
+   their shared corner lies on a strip edge, and the GLB has no column there. Sharing it would change the 336-triangle module.
+   That corner (one per skin) is snapped onto the strip edge's own interpolated height, which makes it a collinear T-vertex
+   (`rackStrip.seamSnappedCorners`, measured separation ≤ 9.3e-10 m below). Likewise, a strip vertex on the centre line with
+   both skins drawn beside it sets the other skin's vertex to its height (`rackStrip.seamJunctionsMatched`). This only happens
+   when the two racks' separately fitted planes differ there. `rackStrip.seamSnapMaxDeltaM` reports how far any skin vertex
+   moved.
+
+**New U09 assertion (`test-paths-road-layout.mjs` section 9e).** Boundary edges come from each mesh's own triangle indices: an
+edge used by exactly one triangle. Each one is matched in plan with every collinear boundary edge of the other mesh. Both
+piecewise-linear profiles are evaluated at the breakpoints of **both** sides over each shared interval. T-vertices are listed.
+Coverage is checked both ways:
+
+- strip outline with drawn relief skin outside it must be matched;
+- skin outline with strip outside it must be matched.
+
+A synthetic self-test shows the checker reports a 10 mm open seam that the old vertex-only check passes. Tolerance:
+**1e-4 m** (stated). The old vertex-only long-edge assertion is kept.
+
+**Measured maxima (production on this repair; "before" = `c5f78f9e` with the same probe):**
+
+| Scene | Before | After: skin/strip | After: strip/strip | T-vertices (= snapped corners) | Strip triangles |
+|---|---|---|---|---|---|
+| Transverse A/C/B (reviewer's scene) | long edge **3.874 mm** at (22, 39.6805), reproducing the review exactly; any outline 38.03 mm at the z = 37.2 cut face; strip/strip 0.309 mm at the z = 20 join | 0 m (173 intervals, 82.00 m) | 0 m (6.00 m) | 0 | 673 |
+| Ten blocked road modules, ten path modules (reviewer's scene) | **9.652 mm**, reproducing the review exactly | 0 m (160 intervals, 80.00 m) | 0 m (4.00 m) | 0 | 672 (2 × 336) |
+| One road blocker, gap piece 8..12 | 51.37 mm (cut face z = 8) | 0 m (44 intervals) | — | 0 | 90 |
+| Whole module beside a blocked module (GR-U13b scene) | — | 0 m (90 intervals) | — | 2 (corner moved 5.31 mm) | 336 |
+| Unequal racks (open strip end beside B's skin) | — | 9.31e-10 m (165 intervals) | 0 m | 1 (moved 5.16 mm) | 672 |
+| Full-width transverse cut | — | 0 m (168 intervals) | — | 0 | 598 |
+| Cut corner on a whole module's row | — | 0 m (182 intervals) | 0 m | 0 | 662 |
+| Sloped racks, 3 cm plane step: transverse / gap / whole module | — | 0 m / 0 m / 0 m | 0 m | 0 / 0 / 2 | 673 / 90 / 336 |
+
+The skin conform is also checked as a unit: `reliefSkinSurfaceAt` equals the drawn triangles at 768 probes (worst 6.6e-9 m),
+the area is tiled exactly with one winding, and the conformed lines carry only chain points. The strip piece with seam extras
+is checked the same way: 80 native + 9 fan triangles, tiled with one winding, outline heights from `boundaryHeightAt`, rows
+carry exactly native + extras. Grid breakpoints closer than 1e-6 m merge into one line. The test's own skin height helper now
+reads the skin mesh's triangles, falling back to the grid split under holes, where production conforms the same way.
+
+**Mutants (each killed by the new assertions unless noted):**
+- no skin conform (also fails GR-U13b: 347 triangles);
+- no strip fans;
+- no outline height override (37.9 mm);
+- no module-join canonical height (0.309 mm);
+- no corner snap (5.31 mm);
+- no neighbour samples, in the plan or in the conform chains (3.62 mm);
+- surface ignores conformed runs (3.4 mm);
+- no skin grid points on cut faces;
+- skin breaks without the strip natives;
+- skin choice ignoring the drawn side (30 mm with a 3 cm plane step);
+- no centre-line junction matching (30 mm);
+- grid breakpoint merge off (killed once I added the merge unit check);
+- my first "no neighbour samples" mutant survived only because it removed the south side alone; the all-sides version is killed.
+
+### F-R3-2 (Medium) — split seam through the normal entry point: fixed
+
+`paths-road.js` adds `coalescedEdgesOf(polygon)`. It merges contiguous polygon edges on one straight line into one logical
+segment: every intermediate vertex within `PATHS_ROAD_EDGE_TOLERANCE_M` (1 cm) of the line through the run's ends, strictly
+advancing along it, with wrap-around handled. Each segment keeps its first raw edge index. `derivePathsRoadLayout` uses these
+segments to choose the road pair and edge (`sameEdge`, same 1 cm endpoint tolerance, either winding) and to tell the path which
+edges are outer. Footprint containment still uses the raw edges and their seam cover, so the round-two gap fix is unchanged.
+
+**Evidence.** End to end through `derivePathsRoadLayout`, the pair is chosen on the 40 m seam with all **10** modules clear and
+footprints identical to the unsplit pair. Cases:
+- the review's split (extra vertex (40, 17) on B);
+- the split vertex listed first, so the run wraps;
+- both sides split at different points;
+- reversed winding.
+
+In each case the path keeps A's own outer edge. `buildStandScene` with the split seam draws **10** road modules. Still no pair:
+only partial collinear overlap; a 2 cm kink beyond the tolerance; a seam that runs back on itself. The existing 9b partial-edge
+fixture still gives no road. Mutants killed: raw edges for selection; a 5 cm coalesce tolerance; ignoring reversal.
+
+**Behaviour note.** The walking path also sees logical segments, so an outer edge split by collinear vertices is one candidate
+of its full length. This was the intent of "longest outer edge"; no existing fixture changed.
+
+### Cosmetic
+
+`test-mg-units.mjs` GR-U13 comment: "by Z span" now says the drawn modules take over exactly the strip rectangles they cover. It
+is a comment only; no assertion changed.
+
+### Kept behaviour
+
+The following are unchanged and their assertions pass:
+- gap containment;
+- exact strip rectangles and the whole-module equivalence (unit, no seam: identical vertices / triangles, 336);
+- drawn-floor and patch heights;
+- diagnostics truth;
+- one mesh per material;
+- bend angles;
+- texture hashing;
+- CC0 provenance;
+- readiness / disposal / pickability.
+
+The generated payload blocks are untouched. New diagnostics fields are additive: `rackStrip.seamSnappedCorners`,
+`seamJunctionsMatched`, `seamSnapMaxDeltaM`.
+
+### Commands and actual results (worktree root unless noted, after the Repair 5 edits, before the commit)
+
+| Command | Result |
+|---|---|
+| `/usr/bin/dotnet --version`; `sha256sum .p0ref/SitkaLab.Core.dll` (from `Tools/MultiRackSitkaP1Lab`) | 8.0.133; `9a99f78131a34803…` |
+| `/usr/bin/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | Build succeeded, 0 Warning(s), 0 Error(s) |
+| `node build/2d-gate/module-graph.mjs` | `MODULE-GRAPH PASS: 33 modules, acyclic, all reachable from main.js, 1 module script tag` |
+| nine `node tests/view25d-slice/test-*.mjs` (Node v26.14.0) | all exit 0: log-orientation PASS; paths-road-assets 29; **paths-road-layout 101** (was 82); scots-pine-adapter-readiness 23; scots-pine-assets 30; scots-pine-driver-guard 10; scots-pine-picking 13; scots-pine-readiness 17; species-geometry 31 |
+| `MG_UNITS_VERBOSE=1 node tests/view25d-management-graphics/test-mg-units.mjs` | exit 1, `MG-UNITS FAIL: 2 of 119`: only the base failures GR-U01 (ground-block hash) and asset crowns (worst 1.7 m). GR-U12 PASS, GR-U13 PASS (9 road modules, 6,336 triangles), GR-U13b PASS (1 strip mesh, **336** triangles) |
+| `python3 -I -B …/assets/pack-paths.py --exports /media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/exports --check` | exit 0; block reproducible PASS, provenance PASS; sha256 `a2acfe1d…e10f1` (7,403,945 bytes) |
+| `git diff --check`; `git diff --check 41453697` | both exit 0 |
+| `git diff --name-only 41453697` | 18 paths (unchanged set); the only path outside the original fence is `test-mg-units.mjs` (owner extension; this round a comment only) |
+| generated ASSET/GROUND/PINE tail of `geometry.js` vs `41453697` | `cmp` exit 0; both sha256 `695ffe0c2e9b76f278490006ecfe44aac8b77856aa0b8ba1f85002104eda8ed7` |
+
+### Files changed by this repair
+
+```
+M  Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js            (hand-written part only)
+M  Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/paths-road.js          (hand-written part only)
+M  Tools/MultiRackSitkaP1Lab/tests/view25d-slice/test-paths-road-layout.mjs
+M  Tools/MultiRackSitkaP1Lab/tests/view25d-management-graphics/test-mg-units.mjs  (GR-U13 comment only)
+M  Docs/Handoffs/MultiRack-Simulation-20261204/view25d-paths-road/BUILDER-RESULT.md
+```
+
+`routing-ledger.jsonl` stays untracked and unmodified (coordinator-owned).
+
+### Remaining risk after Repair 5
+
+- **No visual check.** Browser, Edge/WSL and Unity were not run. Whether the closed seams, the rut-to-floor ramp at cut faces
+  and the re-triangulated skin cells look right under the intended camera is unverified.
+- **Cut faces now ramp.** A cut piece's outline vertices take the floor (skin) height, so its outermost row band ramps from
+  rut to floor instead of ending in a rut-height step. That is the watertight choice. On a whole module's open end row, the
+  skin conforms to the strip's native chain instead.
+- **Snapped skin vertices move after scatter placement.** The worst move is 5.31 mm on a common plane and 30 mm with a 3 cm
+  rack-plane step. Props are placed on the pre-snap surface, and they are kept clear of the strip by their reach. A stem
+  pinned exactly at a snapped corner would also move. No fixture has one.
+- **The skin-to-skin step on the corridor centre line is pre-existing and not fixed.** The two racks' planes are fitted
+  separately, and a 3 cm step in my sloped fixture persists along x = 20 away from the strip. It is closed only where it meets
+  the strip.
+- **Whole-module fallback.** If a skin row beside a whole module's end could not be conformed (a cell in the run not drawn,
+  which no current layout produces), the strip absorbs those points instead and that module's topology grows.
+- Oblique road crossings are still removed by bounds (`aabb`, unchanged). Seam checks cover axis-aligned outlines, which is
+  every piece.
+- D-5a / D-5b owner ratification is outstanding. Edge's UC-23 driver was not run (fields it reads are kept).
+- I wrote this repair myself, so it needs a non-author review.
