@@ -97,9 +97,17 @@ for (const phrase of wording) check(`wording: ${phrase.slice(0, 60)}`, dialog.in
 check('page 1 and 2 titles use <h3 class="title">, page 3 uses "title sm"',
   dialog.includes('<h3 class="title">What is') && dialog.includes('<h3 class="title">How CCF') && dialog.includes('<h3 class="title sm">Scenario One'));
 check('five numbered steps on page 2', count(dialog, /<li><span class="n">[1-5]<\/span><strong>/g) === 5);
-check('page 2 loop path is exact', dialog.includes('d="M1365,300 C1365,276 1300,268 1220,268 L340,268 C260,268 194,276 194,296"'));
-check('page 2 loop arrow head is exact', dialog.includes('<polygon points="185,294 203,294 194,312" fill="var(--ink)" opacity=".85"/>'));
-check('page 2 loop svg is the 1600x900 overlay', dialog.includes('<svg class="over" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">'));
+// INTRO-LAUNCH-FIX-20261204 (owner request): the dotted loop line and return arrow on page 2 are removed.
+const page2Match = /<div class="scr" data-intro-page="2" hidden>[\s\S]*?<div class="scr" data-intro-page="3"/.exec(dialog);
+const page2 = page2Match ? page2Match[0] : '';
+check('page 2 block found', page2.length > 0);
+check('page 2 has no loop overlay: no <svg>, dashed <path> or <polygon> arrow head',
+  !/<svg/i.test(page2) && !/<path/i.test(page2) && !/<polygon/i.test(page2) && !page2.includes('stroke-dasharray'));
+check('the intro markup has no class="over" overlay anywhere', !dialog.includes('class="over"'));
+check('page 2 keeps its painting, five steps and Back/Next',
+  page2.includes('<img class="art" data-intro-art="2" alt="" width="2560" height="1440" decoding="async">') &&
+  count(page2, /<li><span class="n">[1-5]<\/span><strong>/g) === 5 && page2.includes('data-intro-back>Back</button>') && page2.includes('data-intro-next>Next</button>'));
+check('intro.css has no dead .over rule', !/\.over\b/.test(css));
 check('page 3 has .ln, plan3 and mid3 markers', dialog.includes('class="mid3"') && dialog.includes('<div class="ln"></div>') && dialog.includes('class="soil plan3"'));
 check('pips: page 1/2/3 each have the matching dot on',
   dialog.includes('<span class="pips" aria-hidden="true"><i class="on"></i><i></i><i></i></span>') &&
@@ -162,6 +170,46 @@ check('intro.css route (text/css) and LogicalName are exact',
 check('intro routes are served by the existing WriteAssetAsync',
   routes.includes('foreach (var (route, asset, contentType) in MultiIntroAssets)') && routes.includes('WriteAssetAsync(context, asset, contentType)'));
 check('masters-png and reference screenshots are not embedded', !/masters-png|reference-screenshots|painting-source/.test(csproj + routes));
+
+// ---- INTRO-LAUNCH-FIX-20261204: Learn's older dialog keeps only its start choice ----
+const curriculumJs = text('multi/tutorial/curriculum.js');
+const openingMatch = /<dialog id="tutorial-opening"[\s\S]*?<\/dialog>/.exec(html);
+const opening = openingMatch ? openingMatch[0] : '';
+check('#tutorial-opening keeps exactly its title, actions and note elements',
+  opening.includes('<h2 id="tutorial-opening-title"></h2>') && opening.includes('<div id="tutorial-opening-actions" class="tutorial-opening-actions"></div>') &&
+  opening.includes('<p id="tutorial-opening-note" class="small-note"></p>'));
+check('runner.js has no pagination: no page counter, Back, Next or intro body',
+  !/tutorial-intro-(next|back|page|body)|introPageOf|introNext|introBack|ui\.introPage/.test(runnerJs));
+check('curriculum.js no longer carries the legacy page copy or pager strings',
+  !/INTRO_PAGES|introPageOf|introNext|introBack|introNote|renderIntroIllustration/.test(curriculumJs));
+check('runner.js renders the three OPENING_CHOICES straight into the dialog under the "How would you like to start?" title',
+  /function renderOpeningChoices\(\) \{[\s\S]*?CHROME\.openingTitle[\s\S]*?OPENING_CHOICES\.map[\s\S]*?replaceChildren\(\.\.\.choices\)/.test(runnerJs));
+check('the three choices keep their labels and stored keys',
+  curriculumJs.includes("{ key: 'guided', label: 'Start Guided Tutorial'") && curriculumJs.includes("{ key: 'controls', label: 'Just Show Me the Controls'") &&
+  curriculumJs.includes("{ key: 'none', label: 'Explore on My Own'"));
+
+// ---- INTRO-LAUNCH-FIX-20261204: a Start chosen while the page is still loading is not dropped ----
+check('createStarterQuietly no longer returns silently while the start-up read is pending',
+  !/async function createStarterQuietly\(starter\) \{\s*if \(!starter \|\| !state\.view \|\| state\.busy/.test(runnerJs) &&
+  /async function createStarterQuietly\(starter\) \{[\s\S]*?if \(!pageIsIdle\(\)\) \{[\s\S]*?ui\.starterLoading = true;[\s\S]*?await waitForIdlePage\(\)/.test(runnerJs));
+
+// ---- INTRO-LAUNCH-FIX-20261204 review repair: the wait is visible before the first read and its deadline is not silent ----
+const storeJs = text('multi/store.js');
+check('the starter wait keeps its real 30 s default (STARTER_WAIT_MS = 30000; no test seam overrides it)',
+  /\nconst STARTER_WAIT_MS = 30000;\n/.test(runnerJs) && (runnerJs.match(/STARTER_WAIT_MS\s*=/g) || []).length === 1 &&
+  /const deadline = Date\.now\(\) \+ STARTER_WAIT_MS;/.test(runnerJs));
+check('renderStarterWait draws the waiting card into #learn-step only while there is no woodland read, then syncs the dock',
+  /function renderStarterWait\(\) \{\s*if \(state\.view\) return;[\s\S]*?data-tutorial-starter-wait[\s\S]*?byId\('learn-step'\)\.replaceChildren\([\s\S]*?hooks\.syncTutorialDock\(\);\s*\}/.test(runnerJs));
+check('the dock waiting card shows the loading note while waiting, and the wait note with the starter button once it ran out',
+  /function renderStarterWait\(\) \{[\s\S]*?if \(ui\.starterLoading\) \{\s*card\.append\(starterLoadingNote\('tutorial-step-prompt'\)\);\s*\} else \{\s*card\.append\(starterWaitNote\('tutorial-step-prompt'\), el\('p', \{ class: 'actions' \}, starterButton\(lesson\)\)\);/.test(runnerJs));
+check('createStarterQuietly shows the waiting state at once and records an expired wait in a finally block',
+  /async function createStarterQuietly\(starter\) \{[\s\S]*?ui\.starterLoading = true;[\s\S]*?showStarterState\(\);[\s\S]*?try \{\s*ready = await waitForIdlePage\(\);\s*\} finally \{\s*ui\.starterLoading = false;\s*ui\.starterWaitExpired = !ready;\s*showStarterState\(\);\s*\}/.test(runnerJs));
+check('the step card repeats the wait note above its starter button once the read has arrived, and its render key includes it',
+  /ui\.starterWaitExpired \? starterWaitNote\(\) : null;/.test(runnerJs) && /ui\.starterTransportLost, ui\.starterWaitExpired, st\.view\.sessionId/.test(runnerJs));
+check('CHROME.starterWaitExpired tells the player the page was still loading and how to try again',
+  /starterWaitExpired: 'The page was still loading, so the tutorial woodland was not created\. Choose “Create the starter woodland” to try again/.test(curriculumJs));
+check('main.js exposes syncTutorialDock through the sealed store hooks',
+  /\n  hooks\.syncTutorialDock = syncTutorialDock;\n/.test(mainJs) && /\n    syncTutorialDock: null,/.test(storeJs));
 
 console.log(`INTRO-CONTRACT-SUMMARY checks=${checks} failed=${failed}`);
 process.exit(failed === 0 ? 0 : 1);

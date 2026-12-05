@@ -122,8 +122,8 @@ const INSPECT = (pageNumber) => `(() => {
     feet: page ? [...page.querySelectorAll('.foot')].map(rect) : [],
     scrOverflow: page ? { scrollWidth: page.scrollWidth, clientWidth: page.clientWidth } : null,
     stepCount: page ? page.querySelectorAll('.steps li .n').length : 0,
-    loopPath: page ? Boolean(page.querySelector('svg.over path')) : false,
-    loopPolygon: page ? Boolean(page.querySelector('svg.over polygon')) : false,
+    // INTRO-LAUNCH-FIX-20261204: page 2's dotted loop line and return arrow were removed; any svg/path/polygon counts.
+    loopShapes: page ? page.querySelectorAll('svg, path, polygon').length : -1,
     plan3: page ? Boolean(page.querySelector('.plan3')) : false,
     lnHeight: ln ? ln.getBoundingClientRect().height : 0,
     buttons: page ? [...page.querySelectorAll('button')].map((button) => button.textContent.trim()) : [],
@@ -296,7 +296,7 @@ async function main() {
       s = await inspect(2);
       paintingChecks(`${tag} page 2`, s, 2);
       check(`${tag} page 2: five numbered steps`, s.stepCount === 5, s.stepCount);
-      check(`${tag} page 2: loop <path> and <polygon> present`, s.loopPath && s.loopPolygon, { path: s.loopPath, polygon: s.loopPolygon });
+      check(`${tag} page 2: no dotted loop line or return arrow (zero svg/path/polygon)`, s.loopShapes === 0, { shapes: s.loopShapes });
       check(`${tag} page 2: Back and Next offered, Next has focus`, s.buttons.join() === 'Back,Next' && s.activeIs === 'next', { buttons: s.buttons, active: s.activeIs });
       stageChecks(`${tag} page 2`, s, width, height);
       fontChecks(`${tag} page 2`, s);

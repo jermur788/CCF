@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # CCF Multi 2D — tutorial content, three-page intro and smooth start (TUTORIAL-POLISH-20261202): native-Linux runner for
-# drive-tutorial-polish.mjs. For each viewport (1920x1080, then 1280x720) and each phase (main: G1-G3; recovery: G4, the
-# injected start-failure checks added in Repair 1) it starts the built UI on a FRESH scratch copy of
+# drive-tutorial-polish.mjs. For each viewport (1920x1080, then 1280x720) and each phase (main: G0-G3 and G6; recovery: G4,
+# the injected start-failure checks added in Repair 1; slowboot: G5, Start Guided Tutorial chosen while the start-up read is
+# held, added by INTRO-LAUNCH-FIX-20261204) it starts the built UI on a FRESH scratch copy of
 # fixtures/derived with an isolated XDG_DATA_HOME (so /multi opens on a fresh session and no real save is touched), parses the
 # capability launch URL from stdout, drives headless Chromium with native node, then kills the server and deletes the scratch
 # copy. The capability URL is never printed.
@@ -47,7 +48,7 @@ trap stop_server EXIT
 say "tutorial-polish run $(date -u +%Y-%m-%dT%H:%M:%SZ) · HEAD $(git -C "$repo" rev-parse HEAD) · node $(node --version) · $("$browser" --version 2> /dev/null)"
 overall=0
 for viewport in 1920x1080 1280x720; do
-for phase in main recovery; do
+for phase in main recovery slowboot; do
   scratch="$(mktemp -d "${TMPDIR:-/tmp}/ccf-tutorial-polish.XXXXXXXX")"
   case "$(cd "$scratch" && pwd -P)/" in "$repo"/*) echo "STOP: TMPDIR inside the repository" >&2; exit 2 ;; esac
   cp -r -- "$p1_root/fixtures/derived" "$scratch/fixture"

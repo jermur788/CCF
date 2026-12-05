@@ -2374,6 +2374,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   hooks.withdrawConfirmation = withdrawConfirmation;
   hooks.workTotals = workTotals;
   hooks.expandInspector = expandInspector;
+  hooks.syncTutorialDock = syncTutorialDock;
   mapRenderer.mount(byId('map-pane'), { onIntent: handleMapIntent, initialFrame: buildMapFrame() });
   initExplainPopover();
   wire();

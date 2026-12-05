@@ -4,7 +4,7 @@
 // ids, never sends a forestry command, never switches panes on its own (only "Show me how" or an explicit click does) and
 // never does forestry arithmetic: it only formats engine numbers for display.
 import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reviewTargetOf } from './checks.js';
-import { CHROME, INTRO_PAGES, OPENING_CHOICES, applyStyle, isStartable, lessonById, renderCurriculumMenu, renderIntroIllustration } from './curriculum.js';
+import { CHROME, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
 import { el, explainTrigger, fixed } from '../dom.js';
@@ -23,9 +23,9 @@ const ui = {
   news: false,
   renderKey: null,
   promptKey: null,
-  introPage: 0, // 0-based page of the opening introduction (in memory only; never saved)
-  starterLoading: false, // a quiet starter-woodland create is waiting for the server
+  starterLoading: false, // a quiet starter-woodland create is waiting for the page or the server
   starterTransportLost: false, // the last quiet starter-woodland create got no answer from the page server
+  starterWaitExpired: false, // the last quiet starter-woodland create gave up waiting for the page's start-up read
 };
 
 // ---- small helpers -------------------------------------------------------------------------------------------------
@@ -598,6 +598,16 @@ function starterButton(lesson) {
   return create;
 }
 
+// The class is 'small-note' inside a step card, or 'tutorial-step-prompt' as the headline of the dock's waiting card (main.js
+// shows that headline in the dock bar when the player has minimised the dock).
+function starterLoadingNote(className = 'small-note') {
+  return el('p', { class: className, role: 'status', 'data-tutorial-starter-loading': '' }, CHROME.starterLoading);
+}
+
+function starterWaitNote(className = 'small-note') {
+  return el('p', { class: className, role: 'alert', 'data-tutorial-starter-error': 'wait' }, CHROME.starterWaitExpired);
+}
+
 function renderStepCard(lesson, entry, step, snapshot) {
   const box = byId('learn-step');
   if (!lesson) {
@@ -633,8 +643,10 @@ function renderStepCard(lesson, entry, step, snapshot) {
     // failed create must leave a retry right here; read steps used to offer only Continue.
     const needsStarter = Boolean(lesson.starter) && !ui.starterLoading && !CHECKS.woodlandIsStarter(snapshot, { starter: lesson.starter });
     // Placed just above the retry button, so it is in view when the dock scrolls to that button.
-    let transportNote = needsStarter && ui.starterTransportLost
-      ? el('p', { class: 'small-note', role: 'alert', 'data-tutorial-starter-error': 'transport' }, CHROME.starterTransport) : null;
+    // INTRO-LAUNCH-FIX-20261204: a starter create that gave up waiting for the start-up read says so here too.
+    let transportNote = !needsStarter ? null
+      : ui.starterTransportLost ? el('p', { class: 'small-note', role: 'alert', 'data-tutorial-starter-error': 'transport' }, CHROME.starterTransport)
+        : ui.starterWaitExpired ? starterWaitNote() : null;
     if (step.kind === 'read') {
       const cont = el('button', { type: 'button', class: 'primary small', id: 'tutorial-continue', 'data-focus-key': 'tutorial-continue' }, CHROME.continue);
       cont.addEventListener('click', () => onContinue(lesson.lessonId, step.id));
@@ -661,9 +673,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
       }
     }
     if (transportNote) card.append(transportNote);
-    if (ui.starterLoading) {
-      card.append(el('p', { class: 'small-note', role: 'status', 'data-tutorial-starter-loading': '' }, CHROME.starterLoading));
-    }
+    if (ui.starterLoading) card.append(starterLoadingNote());
     parts.push(card);
   }
   if (lesson.simplify && !entry.completed) {
@@ -688,7 +698,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
 function renderMenu() {
   renderCurriculumMenu(byId('learn-menu'), progress, ui.resetAsked, {
     onStart: startLesson,
-    onOpenIntro: openIntro,
+    onOpenIntro: openOpening,
     onAskReset: () => { ui.resetAsked = true; ui.renderKey = null; queueRender(); },
     onCancelReset: () => { ui.resetAsked = false; ui.renderKey = null; queueRender(); },
     onConfirmReset: () => {
@@ -758,8 +768,75 @@ function sameHalo(a, b) {
 // error is shown in the page's usual alert; an answer that never arrived is reported in the step card and is NOT retried
 // automatically. If that lost request did reach Core, a retry carries the old command fence, Core refuses it as stale and
 // the refusal re-reads the current woodland, so a retry can never create the woodland twice.
+//
+// INTRO-LAUNCH-FIX-20261204: "Start Guided Tutorial" can be chosen while the page is still busy with its own start-up read
+// (the painted introduction and the Learn dialog both open before that read has answered). The create used to be dropped
+// silently then: the dialog closed, nothing was sent and the map stayed blank. It now waits, for at most STARTER_WAIT_MS,
+// until the page has a woodland read and no other command is running; only then does it post.
+// Review repair: the normal step card cannot be drawn until that read has arrived (main.js renderAll and tutorialAfterRender
+// both need state.view), so while there is no read yet renderStarterWait() draws a small card of its own into the tutorial
+// dock: "Setting up the tutorial woodland…" while waiting, or, if the wait runs out, an honest "the page was still loading"
+// note with the "Create the starter woodland" button. That button simply starts this same wait again, so it posts exactly
+// once, as soon as the page is idle. Once the read has arrived the normal step card shows the same notes and button.
+// A read that arrives after the wait gave up does NOT create the woodland by itself: the player is told and chooses.
+const STARTER_WAIT_MS = 30000;
+
+function pageIsIdle() {
+  return Boolean(state.view) && !state.busy && !state.batch && !state.queueRunning;
+}
+
+// Resolves true as soon as the page is idle, or false after STARTER_WAIT_MS (the step card then offers the retry button).
+async function waitForIdlePage() {
+  const deadline = Date.now() + STARTER_WAIT_MS;
+  while (!pageIsIdle()) {
+    if (Date.now() > deadline) return false;
+    await new Promise((resolve) => window.setTimeout(resolve, 100));
+  }
+  return true;
+}
+
+// The tutorial dock's content while the page has no woodland read yet (the normal step card needs one). Drawn straight
+// into #learn-step; main.js syncTutorialDock then shows the dock over the blank canvas. Does nothing once a read exists.
+function renderStarterWait() {
+  if (state.view) return;
+  const lesson = activeLesson();
+  if (!lesson || !lesson.starter || (!ui.starterLoading && !ui.starterWaitExpired)) return;
+  const card = el('section', { class: 'tutorial-step', 'data-tutorial-starter-wait': ui.starterLoading ? 'pending' : 'expired' });
+  if (ui.starterLoading) {
+    card.append(starterLoadingNote('tutorial-step-prompt'));
+  } else {
+    card.append(starterWaitNote('tutorial-step-prompt'), el('p', { class: 'actions' }, starterButton(lesson)));
+  }
+  byId('learn-step').replaceChildren(el('p', { class: 'eyebrow tutorial-lesson-name' }, lesson.title), card);
+  if (hooks.syncTutorialDock) hooks.syncTutorialDock();
+}
+
+// Shows the waiting state at once: the normal render path when a read exists, the dock card above when it does not.
+function showStarterState() {
+  ui.renderKey = null;
+  renderStarterWait();
+  queueRender();
+}
+
 async function createStarterQuietly(starter) {
-  if (!starter || !state.view || state.busy || state.batch || state.queueRunning) return;
+  if (!starter || ui.starterLoading) return;
+  ui.starterWaitExpired = false;
+  if (!pageIsIdle()) {
+    ui.starterLoading = true;
+    ui.starterTransportLost = false;
+    showStarterState();
+    let ready = false;
+    try {
+      ready = await waitForIdlePage();
+    } finally {
+      ui.starterLoading = false;
+      ui.starterWaitExpired = !ready;
+      showStarterState();
+    }
+    if (!ready) return;
+  }
+  // The start-up read may have brought back this lesson's starter woodland already (a page reload): keep it.
+  if (CHECKS.woodlandIsStarter(snapshotOf(state), { starter })) return;
   if (state.hasUnsavedProgress === true) {
     await createStarterWoodland(starter);
     return;
@@ -841,87 +918,42 @@ async function createStarterQuietly(starter) {
 
 export function initTutorial() {
   progress = load();
-  // The introduction body sits between the dialog's existing title and actions; multi.html itself is unchanged.
-  // replaceChildren (not insertBefore) because the ui-smoke-multiarea DOM stand-in implements only the former.
-  const dialog = byId('tutorial-opening');
-  if (!byId('tutorial-intro-body')) {
-    dialog.replaceChildren(byId('tutorial-opening-title'), el('div', { id: 'tutorial-intro-body' }),
-      byId('tutorial-opening-actions'), byId('tutorial-opening-note'));
-  }
-  // Wide enough for text beside an illustration (multi.css caps .tutorial-opening at 32rem and is not changed here). The
-  // global dialog rule keeps max-height: calc(100vh - 2rem), so a short window scrolls inside the dialog rather than the page.
-  applyStyle(dialog, { width: 'min(72rem, calc(100vw - 2rem))', maxWidth: 'none' });
-  renderIntroPage();
+  renderOpeningChoices();
   byId('learn-storage-note').textContent = CHROME.storageNote;
   // Choosing Learn before the player has picked how to start (for example after closing the introduction with Escape)
-  // shows the introduction again. Once a choice is recorded, Learn only opens the Learn pane; the menu entry reopens it.
+  // shows the start choice. Once a choice is recorded, Learn only opens the Learn pane; the menu entry reopens it.
   for (const trigger of document.querySelectorAll('#learn-open, [data-pane-button="learn"]')) {
-    trigger.addEventListener('click', () => { if (progress && progress.opening === null) openIntro(); });
+    trigger.addEventListener('click', () => { if (progress && progress.opening === null) openOpening(); });
   }
 }
 
-// ---- three-page opening introduction -----------------------------------------------------------------------------------
+// ---- Learn's start choice ----------------------------------------------------------------------------------------------
+// INTRO-LAUNCH-FIX-20261204: the painted three-page introduction (intro/intro.js) now explains continuous-cover forestry, so
+// this older dialog keeps only its last page: the three ways to start. It has no page counter and no Back or Next buttons.
+// The title, choices and note are the dialog's own elements in multi.html, filled in once here.
 
-function introButton(id, className, text, onClick) {
-  const button = el('button', { type: 'button', class: className, id }, text);
-  button.addEventListener('click', onClick);
-  return button;
-}
-
-function goToIntroPage(index) {
-  ui.introPage = Math.max(0, Math.min(INTRO_PAGES.length - 1, index));
-  renderIntroPage();
-  focusIntro();
-}
-
-function renderIntroPage() {
-  const index = ui.introPage;
-  const page = INTRO_PAGES[index];
-  const last = index === INTRO_PAGES.length - 1;
-  byId('tutorial-opening-title').textContent = page.title;
-  const list = el(page.ordered ? 'ol' : 'ul', null, ...page.points.map((point) => el('li', null, point)));
-  // Text and illustration side by side; flex-wrap stacks them when the dialog is too narrow for both (no media query needed).
-  const text = applyStyle(el('div', { class: 'tutorial-intro-text', 'data-intro-text': '' },
-    el('p', null, page.lead),
-    el('p', null, el('strong', null, page.listHeading)),
-    list,
-    el('p', { class: last ? null : 'small-note' }, last ? el('strong', null, CHROME.openingTitle) : page.footer)),
-  { flex: '1 1 20rem', minWidth: '0' });
-  const figure = renderIntroIllustration(page);
-  const columns = applyStyle(el('div', { class: 'tutorial-intro-columns', 'data-intro-columns': '' }, text, figure),
-    { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '1rem 1.5rem' });
-  byId('tutorial-intro-body').replaceChildren(
-    el('p', { class: 'eyebrow', id: 'tutorial-intro-page', 'data-intro-page': String(index + 1) }, CHROME.introPageOf(index + 1, INTRO_PAGES.length)),
-    columns);
-  const nav = applyStyle(el('p', { class: 'actions' }), { gridColumn: '1 / -1', margin: '0' });
-  if (index > 0) nav.append(introButton('tutorial-intro-back', 'secondary', CHROME.introBack, () => goToIntroPage(index - 1)));
-  if (!last) nav.append(introButton('tutorial-intro-next', 'primary', CHROME.introNext, () => goToIntroPage(index + 1)));
-  const choices = last ? OPENING_CHOICES.map((choice) => {
+function renderOpeningChoices() {
+  byId('tutorial-opening-title').textContent = CHROME.openingTitle;
+  const choices = OPENING_CHOICES.map((choice) => {
     const button = el('button', { type: 'button', class: 'secondary tutorial-opening-choice', 'data-tutorial-opening': choice.key }, choice.label);
     button.addEventListener('click', () => onOpeningChoice(choice));
     return button;
-  }) : [];
-  const actions = byId('tutorial-opening-actions');
-  // The three opening choices sit in one row when there is room, so page 3 fits a 720 px tall window without scrolling.
-  applyStyle(actions, { gridTemplateColumns: last ? 'repeat(auto-fit, minmax(14rem, 1fr))' : '' });
-  actions.replaceChildren(...choices, nav);
-  byId('tutorial-opening-note').textContent = last ? CHROME.openingNote : CHROME.introNote;
+  });
+  byId('tutorial-opening-actions').replaceChildren(...choices);
+  byId('tutorial-opening-note').textContent = CHROME.openingNote;
 }
 
-function focusIntro() {
-  const dialog = byId('tutorial-opening');
-  const target = dialog.querySelector('#tutorial-intro-next') || dialog.querySelector('[data-tutorial-opening]');
+function focusOpening() {
+  const target = byId('tutorial-opening').querySelector('[data-tutorial-opening]');
   if (target) target.focus();
 }
 
-// Opens the introduction at page 1 (the Learn menu entry, or Learn before any choice). Never over another dialog.
-function openIntro() {
+// Opens the start choice (the Learn menu entry, or Learn before any choice). Never over another dialog.
+function openOpening() {
   const dialog = byId('tutorial-opening');
   if (dialog.open || document.querySelector('dialog[open]') || state.inspection) return;
-  ui.introPage = 0;
-  renderIntroPage();
   dialog.showModal();
-  focusIntro();
+  focusOpening();
 }
 
 function onOpeningChoice(choice) {
@@ -951,12 +983,8 @@ function maybeOpenOpening() {
   ui.openingShown = true;
   const dialog = byId('tutorial-opening');
   window.setTimeout(() => {
-    if (!dialog.open && !document.querySelector('dialog[open]')) {
-      ui.introPage = 0;
-      renderIntroPage();
-      dialog.showModal();
-    }
-    focusIntro();
+    if (!dialog.open && !document.querySelector('dialog[open]')) dialog.showModal();
+    focusOpening();
   }, 0);
 }
 
@@ -1026,7 +1054,7 @@ export function tutorialAfterRender(st) {
   const mapChanged = state.tutorialRingWhileSelecting !== ring || !sameHalo(state.tutorialHalo, halo);
   state.tutorialRingWhileSelecting = ring;
   state.tutorialHalo = halo;
-  const key = JSON.stringify([progress, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
+  const key = JSON.stringify([progress, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
     st.view.woodlandSummary, st.recipe, st.economyEnabled, Boolean(st.economy && st.economy.activeQuote), st.competition && st.competition.report ? st.competition.report.targetTreeId : null]);
   if (key !== ui.renderKey) {
     ui.renderKey = key;
