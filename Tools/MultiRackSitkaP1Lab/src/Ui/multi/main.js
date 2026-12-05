@@ -264,6 +264,9 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
         decayStageIndex,
         decayStage: decayStageIndex >= 0 ? life.stage : null,
         stemDiameterM: stemDiameterOf(deadTree),
+        // Read-only pass-through of the scene item's engine deathYear (Felled / dead trees; null otherwise). The 2.5D view
+        // uses it only to draw felling brash for recent fellings; nothing here computes or changes it.
+        deathYear: Number.isFinite(item.deathYear) ? item.deathYear : null,
       });
     }));
 

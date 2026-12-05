@@ -1,0 +1,519 @@
+{
+  "command": "python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-regen.py --workshop <Regen-Shelters-Undergrowth-20261204/exports>",
+  "embeddedModels": [
+    {
+      "glbBytes": 2471960,
+      "key": "sapling-sitka",
+      "manifestVertices": 1330,
+      "measuredEnvelopeGltf": {
+        "max": [
+          0.2789,
+          1.5,
+          0.3756
+        ],
+        "min": [
+          -0.3503,
+          -0.025,
+          -0.3482
+        ]
+      },
+      "primitives": [
+        "Sapling/M_CCF_RegenWood->regen-wood (OPAQUE)",
+        "Sapling/M_CCF_RegenFoliage->regen-foliage (MASK 0.45)"
+      ],
+      "reference": {
+        "crownWidthM": 0.6,
+        "heightM": 1.5,
+        "modelHeightM": 1.5
+      },
+      "sha256": "349332ca068e911832485f917b45db8d6c3a02e97a11159ae6d5c77e097094ec",
+      "source": "glb/sapling_sitka.glb",
+      "triangles": 1096,
+      "trianglesByMaterial": {
+        "M_CCF_RegenFoliage": 748,
+        "M_CCF_RegenWood": 348
+      },
+      "vertices": 2091
+    },
+    {
+      "glbBytes": 2452992,
+      "key": "sapling-pine",
+      "manifestVertices": 1085,
+      "measuredEnvelopeGltf": {
+        "max": [
+          0.3038,
+          1.5,
+          0.4548
+        ],
+        "min": [
+          -0.309,
+          -0.025,
+          -0.3731
+        ]
+      },
+      "primitives": [
+        "Sapling/M_CCF_RegenWood->regen-wood (OPAQUE)",
+        "Sapling/M_CCF_RegenFoliage->regen-foliage (MASK 0.45)"
+      ],
+      "reference": {
+        "crownWidthM": 0.65,
+        "heightM": 1.5,
+        "modelHeightM": 1.5
+      },
+      "sha256": "3c0a122cc9d7b3941cf4e6287ae9c10b78344150b179ddf6e185fc9020bc539a",
+      "source": "glb/sapling_pine.glb",
+      "triangles": 820,
+      "trianglesByMaterial": {
+        "M_CCF_RegenFoliage": 556,
+        "M_CCF_RegenWood": 264
+      },
+      "vertices": 1550
+    },
+    {
+      "glbBytes": 2443680,
+      "key": "sapling-oak",
+      "manifestVertices": 660,
+      "measuredEnvelopeGltf": {
+        "max": [
+          0.4216,
+          1.5,
+          0.3892
+        ],
+        "min": [
+          -0.4633,
+          -0.0243,
+          -0.4287
+        ]
+      },
+      "primitives": [
+        "Sapling/M_CCF_RegenWood->regen-wood (OPAQUE)",
+        "Sapling/M_CCF_RegenFoliage->regen-foliage (MASK 0.45)"
+      ],
+      "reference": {
+        "crownWidthM": 0.75,
+        "heightM": 1.5,
+        "modelHeightM": 1.5
+      },
+      "sha256": "be287b1b5b16a70a6c40c55e8191ace8ef9ac65fdc28564e54fe522df46eb82f",
+      "source": "glb/sapling_oak.glb",
+      "triangles": 660,
+      "trianglesByMaterial": {
+        "M_CCF_RegenFoliage": 464,
+        "M_CCF_RegenWood": 196
+      },
+      "vertices": 1289
+    },
+    {
+      "glbBytes": 2447920,
+      "key": "sapling-beech",
+      "manifestVertices": 738,
+      "measuredEnvelopeGltf": {
+        "max": [
+          0.4142,
+          1.5,
+          0.5565
+        ],
+        "min": [
+          -0.4071,
+          -0.026,
+          -0.5185
+        ]
+      },
+      "primitives": [
+        "Sapling/M_CCF_RegenWood->regen-wood (OPAQUE)",
+        "Sapling/M_CCF_RegenFoliage->regen-foliage (MASK 0.45)"
+      ],
+      "reference": {
+        "crownWidthM": 0.8,
+        "heightM": 1.5,
+        "modelHeightM": 1.5
+      },
+      "sha256": "79a6e8cc361d43ebe5af5904407b59ad1cb34a9fb2ded8799572bc709e02c618",
+      "source": "glb/sapling_beech.glb",
+      "triangles": 748,
+      "trianglesByMaterial": {
+        "M_CCF_RegenFoliage": 520,
+        "M_CCF_RegenWood": 228
+      },
+      "vertices": 1405
+    },
+    {
+      "glbBytes": 1583388,
+      "key": "seedling-cluster-conifer",
+      "manifestVertices": 264,
+      "measuredEnvelopeGltf": {
+        "max": [
+          0.3034,
+          0.4545,
+          0.3344
+        ],
+        "min": [
+          -0.3191,
+          -0.0263,
+          -0.3017
+        ]
+      },
+      "primitives": [
+        "SeedlingCluster/M_CCF_RegenFoliage->regen-foliage (MASK 0.45)"
+      ],
+      "reference": {
+        "footprintM": [
+          0.8,
+          0.8
+        ],
+        "heightRangeM": [
+          0.25,
+          0.45
+        ],
+        "modelHeightM": 0.455,
+        "plants": 6
+      },
+      "sha256": "20f659bfe97c84255a426eb96d25509ad6f80b888ffc08d3e44430ead3ca080b",
+      "source": "glb/seedling_cluster_conifer.glb",
+      "triangles": 168,
+      "trianglesByMaterial": {
+        "M_CCF_RegenFoliage": 168
+      },
+      "vertices": 368
+    },
+    {
+      "glbBytes": 1581652,
+      "key": "seedling-cluster-broadleaf",
+      "manifestVertices": 220,
+      "measuredEnvelopeGltf": {
+        "max": [
+          0.3988,
+          0.4477,
+          0.2495
+        ],
+        "min": [
+          -0.3161,
+          -0.0342,
+          -0.3576
+        ]
+      },
+      "primitives": [
+        "SeedlingCluster/M_CCF_RegenFoliage->regen-foliage (MASK 0.45)"
+      ],
+      "reference": {
+        "footprintM": [
+          0.8,
+          0.8
+        ],
+        "heightRangeM": [
+          0.25,
+          0.45
+        ],
+        "modelHeightM": 0.448,
+        "plants": 5
+      },
+      "sha256": "8da2370e944ed5f3dc37b4b363cc6b1ed51f7bd32c13d05b2a682eb5abe96b00",
+      "source": "glb/seedling_cluster_broadleaf.glb",
+      "triangles": 140,
+      "trianglesByMaterial": {
+        "M_CCF_RegenFoliage": 140
+      },
+      "vertices": 319
+    },
+    {
+      "glbBytes": 839596,
+      "key": "tree-shelter-active",
+      "manifestVertices": 177,
+      "measuredEnvelopeGltf": {
+        "max": [
+          0.1,
+          1.35,
+          0.062
+        ],
+        "min": [
+          -0.062,
+          -0.03,
+          -0.062
+        ]
+      },
+      "primitives": [
+        "TreeShelter/M_CCF_RegenWood->regen-wood (OPAQUE)"
+      ],
+      "reference": {
+        "heightM": 1.2,
+        "modelHeightM": 1.2,
+        "stakeHeightM": 1.35,
+        "state": "active",
+        "tubeDiameterM": 0.11
+      },
+      "sha256": "50e7ccb02fc845d9e28ba64f52841864bbb6dbbe2618c04fcb42c494aeb42b2b",
+      "source": "glb/tree_shelter_active.glb",
+      "triangles": 244,
+      "trianglesByMaterial": {
+        "M_CCF_RegenWood": 244
+      },
+      "vertices": 308
+    },
+    {
+      "glbBytes": 839868,
+      "key": "tree-shelter-expired",
+      "manifestVertices": 179,
+      "measuredEnvelopeGltf": {
+        "max": [
+          0.1479,
+          1.35,
+          0.1339
+        ],
+        "min": [
+          -0.2617,
+          -0.03,
+          -0.055
+        ]
+      },
+      "primitives": [
+        "TreeShelter/M_CCF_RegenWood->regen-wood (OPAQUE)"
+      ],
+      "reference": {
+        "heightM": 1.2,
+        "leanDeg": 9.0,
+        "modelHeightM": 1.2,
+        "stakeHeightM": 1.35,
+        "state": "expired",
+        "tubeDiameterM": 0.11
+      },
+      "sha256": "ddb68b30077dc779d9af810ad5304f58555ef75e71c979b4856f619667a8f9c3",
+      "source": "glb/tree_shelter_expired.glb",
+      "triangles": 300,
+      "trianglesByMaterial": {
+        "M_CCF_RegenWood": 300
+      },
+      "vertices": 306
+    },
+    {
+      "glbBytes": 2451712,
+      "key": "undergrowth-bramble-01",
+      "manifestVertices": 866,
+      "measuredEnvelopeGltf": {
+        "max": [
+          1.0446,
+          0.6899,
+          0.9501
+        ],
+        "min": [
+          -0.923,
+          -0.0272,
+          -0.8245
+        ]
+      },
+      "primitives": [
+        "Undergrowth/M_CCF_RegenWood->regen-wood (OPAQUE)",
+        "Undergrowth/M_CCF_RegenFoliage->regen-foliage (MASK 0.45)"
+      ],
+      "reference": {
+        "footprintM": [
+          1.8,
+          1.8
+        ],
+        "modelHeightM": 0.65,
+        "peakHeightM": 0.65,
+        "species": "bramble"
+      },
+      "sha256": "fd408cb4f2230f048c176a154323ead9ec9ea0253529eaa45d7cd733fad85945",
+      "source": "glb/undergrowth_bramble_01.glb",
+      "triangles": 662,
+      "trianglesByMaterial": {
+        "M_CCF_RegenFoliage": 512,
+        "M_CCF_RegenWood": 150
+      },
+      "vertices": 1539
+    },
+    {
+      "glbBytes": 2444276,
+      "key": "undergrowth-bracken-01",
+      "manifestVertices": 684,
+      "measuredEnvelopeGltf": {
+        "max": [
+          0.9476,
+          0.8461,
+          0.9664
+        ],
+        "min": [
+          -1.056,
+          -0.0262,
+          -0.8604
+        ]
+      },
+      "primitives": [
+        "Undergrowth/M_CCF_RegenWood->regen-wood (OPAQUE)",
+        "Undergrowth/M_CCF_RegenFoliage->regen-foliage (MASK 0.45)"
+      ],
+      "reference": {
+        "footprintM": [
+          1.8,
+          1.8
+        ],
+        "modelHeightM": 0.85,
+        "peakHeightM": 0.85,
+        "species": "bracken"
+      },
+      "sha256": "8448ba3442bb247c5e368ae523d453a0233293e63dfdae384f30dd92c13fb477",
+      "source": "glb/undergrowth_bracken_01.glb",
+      "triangles": 612,
+      "trianglesByMaterial": {
+        "M_CCF_RegenFoliage": 456,
+        "M_CCF_RegenWood": 156
+      },
+      "vertices": 1316
+    }
+  ],
+  "embeddedTextures": [
+    {
+      "base64Bytes": 1136706,
+      "bytes": 852512,
+      "channels": 4,
+      "embeddedCopies": 1,
+      "file": "textures/ccf_regen_foliage_albedo.png",
+      "glbImage": "ccf_regen_foliage_albedo",
+      "key": "ccf-regen-foliage-albedo",
+      "mime": "image/png",
+      "referencedByGlbs": 8,
+      "role": "albedo",
+      "set": "regen-foliage",
+      "sha256": "7d8f04da8372d2573de61bfa701b6a6c21e3ec5fedf3ab943d450584b0be6fe6",
+      "size": "1024x1024"
+    },
+    {
+      "base64Bytes": 668638,
+      "bytes": 501461,
+      "channels": 3,
+      "embeddedCopies": 1,
+      "file": "textures/ccf_regen_foliage_normal.png",
+      "glbImage": "ccf_regen_foliage_normal",
+      "key": "ccf-regen-foliage-normal",
+      "mime": "image/png",
+      "referencedByGlbs": 8,
+      "role": "normal",
+      "set": "regen-foliage",
+      "sha256": "dc3a95a01c66a3a90672e498dcc4be90d34abaf07054877a451f7413159fe05c",
+      "size": "1024x1024"
+    },
+    {
+      "base64Bytes": 286470,
+      "bytes": 214836,
+      "channels": 3,
+      "embeddedCopies": 1,
+      "file": "textures/ccf_regen_foliage_orm.png",
+      "glbImage": "ccf_regen_foliage_orm",
+      "key": "ccf-regen-foliage-orm",
+      "mime": "image/png",
+      "referencedByGlbs": 8,
+      "role": "orm",
+      "set": "regen-foliage",
+      "sha256": "1598cd4878b61fb5ffcfacdf56e7b74e296d830d58b97aaa9c73d6fd864752e0",
+      "size": "1024x1024"
+    },
+    {
+      "base64Bytes": 171691,
+      "bytes": 128750,
+      "channels": 3,
+      "embeddedCopies": 1,
+      "file": "textures/ccf_regen_wood_albedo.jpg",
+      "glbImage": "ccf_regen_wood_albedo",
+      "key": "ccf-regen-wood-albedo",
+      "mime": "image/jpeg",
+      "referencedByGlbs": 8,
+      "role": "albedo",
+      "set": "regen-wood",
+      "sha256": "88676ec0a653d40e70f9cc8555a67e13cd1444a1d49754772a398a7ce1d7c2d9",
+      "size": "1024x1024"
+    },
+    {
+      "base64Bytes": 747774,
+      "bytes": 560812,
+      "channels": 3,
+      "embeddedCopies": 1,
+      "file": "textures/ccf_regen_wood_normal.png",
+      "glbImage": "ccf_regen_wood_normal",
+      "key": "ccf-regen-wood-normal",
+      "mime": "image/png",
+      "referencedByGlbs": 8,
+      "role": "normal",
+      "set": "regen-wood",
+      "sha256": "636cc28be6f744e19c7b31b5a2f4648fef509b3f1970407d51eb7ebd80a0bed5",
+      "size": "1024x1024"
+    },
+    {
+      "base64Bytes": 182674,
+      "bytes": 136989,
+      "channels": 3,
+      "embeddedCopies": 1,
+      "file": "textures/ccf_regen_wood_orm.png",
+      "glbImage": "ccf_regen_wood_orm",
+      "key": "ccf-regen-wood-orm",
+      "mime": "image/png",
+      "referencedByGlbs": 8,
+      "role": "orm",
+      "set": "regen-wood",
+      "sha256": "3b73385c3850cfb29e7285989eac4c1a27d404987181f686f4ae3d122a5cd5ee",
+      "size": "1024x1024"
+    }
+  ],
+  "generator": "view25d/assets/pack-regen.py (+ pack-workshop-common.py, pack-assets.py helpers)",
+  "manifestAtGeneration": {
+    "sha256": "f693c9d77b8cbc00d016f14db557ee21e90db4399a53d397b10b8f4a9cd23253",
+    "status": "OWNER APPROVED, LOCKED (2026-12-04) - standalone, not integrated or tested in the simulator / browser",
+    "version": "regen-shelters-undergrowth-2026-12-04"
+  },
+  "materialMapping": {
+    "M_CCF_RegenFoliage (MASK 0.45, single-sided)": "texture set \"regen-foliage\": MeshStandardMaterial map=ccf-regen-foliage-albedo (sRGB PNG with alpha, alphaTest 0.45), normalMap=ccf-regen-foliage-normal, roughnessMap=ccf-regen-foliage-orm, metalness 0, FrontSide (back-to-back card pairs)",
+    "M_CCF_RegenWood (OPAQUE, single-sided)": "texture set \"regen-wood\": MeshStandardMaterial map=ccf-regen-wood-albedo (sRGB JPEG), normalMap=ccf-regen-wood-normal (OpenGL +Y, scale 1), roughnessMap=ccf-regen-wood-orm (G = roughness), metalness 0, FrontSide",
+    "ignored": "the ORM R channel and the preview JPEGs"
+  },
+  "notEmbedded": {
+    "birch / alder saplings": "the pack has no birch or alder sapling; such planted juveniles keep the procedural sapling marker.",
+    "per-GLB texture copies": "every GLB embeds byte-identical copies of its texture sets; only one copy per set is embedded.",
+    "previews": "textures/ccf_regen_wood_preview.jpg and ccf_regen_foliage_preview.jpg are review images, not runtime maps."
+  },
+  "output": {
+    "binaryBlobBase64Bytes": 225484,
+    "binaryBlobBytes": 169112,
+    "embeddedTextureBase64Bytes": 3193953,
+    "embeddedTextureBytes": 2395360,
+    "file": "Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js (generated REGEN block only)",
+    "generatedBlockBytes": 3442050,
+    "generatedBlockSha256": "863f72b6a20cf08981f613fd2ba68c2fd4cb19d0986023c58d556a35d5e1dc4e",
+    "geometryDedupBytesSaved": 0,
+    "geometryDedupHits": 0,
+    "sourceGlbBytes": 19557044,
+    "textureDedup": {
+      "bytesEmbedded": 2395360,
+      "bytesIfEmbeddedPerGlb": 19162880,
+      "bytesSaved": 16767520,
+      "glbImageReferences": 48,
+      "textureFilesEmbedded": 6
+    }
+  },
+  "python": "3.12.3",
+  "source": {
+    "ecologyBoundary": "Art assets only. No growth, survival, browsing, shelter life, cover or competition rule is implied; the CCF engine supplies sapling heights, positions, shelter state and undergrowth placement.",
+    "exportsPath": "/media/jer/ZX20/CCF-Asset-Workshop/Regen-Shelters-Undergrowth-20261204/exports",
+    "glbSha256": {
+      "glb/sapling_beech.glb": "79a6e8cc361d43ebe5af5904407b59ad1cb34a9fb2ded8799572bc709e02c618",
+      "glb/sapling_oak.glb": "be287b1b5b16a70a6c40c55e8191ace8ef9ac65fdc28564e54fe522df46eb82f",
+      "glb/sapling_pine.glb": "3c0a122cc9d7b3941cf4e6287ae9c10b78344150b179ddf6e185fc9020bc539a",
+      "glb/sapling_sitka.glb": "349332ca068e911832485f917b45db8d6c3a02e97a11159ae6d5c77e097094ec",
+      "glb/seedling_cluster_broadleaf.glb": "8da2370e944ed5f3dc37b4b363cc6b1ed51f7bd32c13d05b2a682eb5abe96b00",
+      "glb/seedling_cluster_conifer.glb": "20f659bfe97c84255a426eb96d25509ad6f80b888ffc08d3e44430ead3ca080b",
+      "glb/tree_shelter_active.glb": "50e7ccb02fc845d9e28ba64f52841864bbb6dbbe2618c04fcb42c494aeb42b2b",
+      "glb/tree_shelter_expired.glb": "ddb68b30077dc779d9af810ad5304f58555ef75e71c979b4856f619667a8f9c3",
+      "glb/undergrowth_bracken_01.glb": "8448ba3442bb247c5e368ae523d453a0233293e63dfdae384f30dd92c13fb477",
+      "glb/undergrowth_bramble_01.glb": "fd408cb4f2230f048c176a154323ead9ec9ea0253529eaa45d7cd733fad85945"
+    },
+    "licenceNote": "Workshop reports/PROVENANCE-AND-LICENCES.md: all geometry, the foliage atlas (16 modelled plant parts baked to cards) and the procedural wood/shelter atlas are original work made in the workshop; the only third-party image in any GLB is the CC0 Poly Haven rough_wood scan (weathered-stake band), regraded. No commercial, EcoViz or AI-generated material. Publication/licensing acceptance is a separate owner gate.",
+    "textureSha256": {
+      "textures/ccf_regen_foliage_albedo.png": "7d8f04da8372d2573de61bfa701b6a6c21e3ec5fedf3ab943d450584b0be6fe6",
+      "textures/ccf_regen_foliage_normal.png": "dc3a95a01c66a3a90672e498dcc4be90d34abaf07054877a451f7413159fe05c",
+      "textures/ccf_regen_foliage_orm.png": "1598cd4878b61fb5ffcfacdf56e7b74e296d830d58b97aaa9c73d6fd864752e0",
+      "textures/ccf_regen_wood_albedo.jpg": "88676ec0a653d40e70f9cc8555a67e13cd1444a1d49754772a398a7ce1d7c2d9",
+      "textures/ccf_regen_wood_normal.png": "636cc28be6f744e19c7b31b5a2f4648fef509b3f1970407d51eb7ebd80a0bed5",
+      "textures/ccf_regen_wood_orm.png": "3b73385c3850cfb29e7285989eac4c1a27d404987181f686f4ae3d122a5cd5ee"
+    },
+    "workshop": "Regen-Shelters-Undergrowth-20261204 (owner asset workshop; OWNER APPROVED and locked 2026-12-04; read-only input)"
+  },
+  "zlib": "1.3"
+}

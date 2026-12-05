@@ -1,0 +1,107 @@
+// U12 — tests/shared/intro-opening.mjs against a mock CDP page (no browser).
+// The helper must close the Three-Page Opening Introduction the way a player does: CDP mouse clicks on the visible page's
+// real Next / Next / Begin buttons, then wait for the dialog to be closed with data-intro-active="false". It must never run
+// page internals (no import(), no dialog.close(), no element.click(), no dataset writes). Also: late-appearing intro, no
+// intro, an intro that ignores clicks (clear error, no hang), and the slice driver wiring (wait2DReady uses the helper
+// and bootstraps a blank start through the standard woodland/new path; the production intro module is unchanged).
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { dismissIntroOpening } from '../shared/intro-opening.mjs';
+
+let passed = 0;
+function ok(cond, msg) {
+  assert.ok(cond, msg);
+  passed += 1;
+  console.log('PASS ' + msg);
+}
+
+function mockPage({ openAfterPolls = 0, present = true, reactive = true, pages = 3 } = {}) {
+  const st = { present, open: false, introActive: present ? 'true' : null, page: 1, polls: 0, ready: 'complete' };
+  const expressions = [];
+  const clicks = [];
+  const rectFor = (page) => ({ x: 200 + page * 100, y: 900, w: 96, h: 40 });
+  return {
+    st, expressions, clicks,
+    async send(method, params) {
+      if (method === 'Runtime.evaluate') {
+        expressions.push(params.expression);
+        if (params.expression.startsWith('/*intro-state*/')) {
+          st.polls += 1;
+          if (st.present && !st.open && st.introActive === 'true' && st.polls > openAfterPolls) st.open = true;
+          return { result: { value: JSON.stringify({ present: st.present, open: st.open, introActive: st.introActive, introShown: st.present ? 'true' : null,
+            page: st.open ? String(st.page) : null, pages, ready: st.ready }) } };
+        }
+        const m = /^\/\*intro-button:(next|begin)\*\//.exec(params.expression);
+        if (m) {
+          const want = st.page >= pages ? 'begin' : 'next';
+          if (!st.open || m[1] !== want) return { result: { value: null } };
+          const r = rectFor(st.page);
+          return { result: { value: JSON.stringify({ x: r.x + r.w / 2, y: r.y + r.h / 2, w: r.w, h: r.h, page: String(st.page) }) } };
+        }
+        throw new Error('unexpected evaluate: ' + params.expression.slice(0, 80));
+      }
+      if (method === 'Input.dispatchMouseEvent') {
+        clicks.push({ type: params.type, x: params.x, y: params.y, page: st.page });
+        if (params.type === 'mouseReleased' && reactive && st.open) {
+          const r = rectFor(st.page);
+          const hit = params.x >= r.x && params.x <= r.x + r.w && params.y >= r.y && params.y <= r.y + r.h;
+          if (hit && st.page < pages) st.page += 1;
+          else if (hit) { st.open = false; st.introActive = 'false'; }
+        }
+        return {};
+      }
+      throw new Error('unexpected CDP method ' + method);
+    },
+  };
+}
+
+const internals = /import\s*\(|\.close\s*\(|\.click\s*\(|dispatchEvent|dataset\.\w+\s*=|showModal|initIntro|localStorage/;
+
+// 1. Open intro: Next, Next, Begin through real mouse input.
+{
+  const p = mockPage();
+  const r = await dismissIntroOpening(p, { pollMs: 1 });
+  const released = p.clicks.filter((c) => c.type === 'mouseReleased');
+  ok(r.shown && r.dismissed && r.clicks === 3 && JSON.stringify(r.pages) === '["1","2","3"]' && !p.st.open && p.st.introActive === 'false',
+    `open intro dismissed: 3 clicks over pages ${JSON.stringify(r.pages)}, dialog closed, data-intro-active="false"`);
+  ok(released.length === 3 && released.map((c) => c.page).join(',') === '1,2,3' &&
+    p.clicks.filter((c) => c.type === 'mousePressed').length === 3 && p.clicks.filter((c) => c.type === 'mouseMoved').length === 3,
+    'each step is a real CDP mouse move + press + release on the visible page button');
+  ok(p.expressions.every((e) => !internals.test(e)), 'the helper never calls page internals (read-only DOM queries only)');
+}
+// 2. Intro that opens a little after navigation.
+{
+  const p = mockPage({ openAfterPolls: 5 });
+  const r = await dismissIntroOpening(p, { pollMs: 1 });
+  ok(r.shown && r.dismissed && r.clicks === 3 && p.st.polls > 5, 'late-opening intro is waited for, then dismissed');
+}
+// 3. No intro on the page.
+{
+  const p = mockPage({ present: false });
+  const t0 = Date.now();
+  const r = await dismissIntroOpening(p, { appearMs: 120, pollMs: 5 });
+  ok(!r.shown && !r.dismissed && r.clicks === 0 && p.clicks.length === 0 && Date.now() - t0 < 2000, 'no intro: returns shown=false without clicking anything');
+}
+// 4. Intro that ignores clicks: a clear error instead of a hang.
+{
+  const p = mockPage({ reactive: false });
+  let err = null;
+  try { await dismissIntroOpening(p, { pollMs: 2, timeoutMs: 150 }); } catch (e) { err = e; }
+  ok(err && /did not react to next on page 1/.test(err.message), `unresponsive intro fails fast with a clear reason (${err && err.message.slice(0, 60)})`);
+}
+// 5. Driver wiring and production intro unchanged.
+{
+  const here = dirname(fileURLToPath(import.meta.url));
+  const driver = readFileSync(join(here, 'drive-view25d-slice.mjs'), 'utf8');
+  const wait2D = driver.slice(driver.indexOf('async function wait2DReady'), driver.indexOf('async function wait25DReady'));
+  ok(/import \{ dismissIntroOpening \} from '\.\.\/shared\/intro-opening\.mjs'/.test(driver) && /await dismissIntroOpening\(cdp\)/.test(wait2D) &&
+    /data-blank-start/.test(wait2D) && /startStandardWoodlandViaNewDialog\(cdp, label\)/.test(wait2D) &&
+    /clickEl\(cdp, '#woodland-open'\)/.test(driver) && /clickEl\(cdp, '#woodland-create'\)/.test(driver),
+    'slice driver: wait2DReady dismisses the intro and starts a blank start through the real New woodland dialog (built-in MA-1)');
+  const introSrc = readFileSync(join(here, '../../src/Ui/multi/intro/intro.js'), 'utf8');
+  ok(!/webdriver|__test|ccf-test|skipIntro|CCF_TEST/i.test(introSrc) && /dialog\.showModal\(\)/.test(introSrc),
+    'production intro module carries no test bypass and still opens the dialog on every load');
+}
+console.log(`INTRO-OPENING-HELPER PASS: ${passed} assertions`);

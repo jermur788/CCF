@@ -118,3 +118,32 @@ python3 -I pack-pine.py --workshop <root> --check   # proves geometry.js and pin
 
 Sources, hashes, the material mapping, per-model measured envelopes and what is not embedded (master, 2k maps, deadwood)
 are in `pine-provenance.json`. Scots pine has no deadwood assets, so its stumps / snags / logs keep the procedural path.
+
+## Workshop deadwood + regen packs (`pack-deadwood.py`, `pack-regen.py`; fourth and fifth generated blocks)
+
+Two locked owner workshops (OWNER APPROVED 2026-12-04) are converted by small pack descriptions that share
+`pack-workshop-common.py` (stdlib; it imports the `pack-assets.py` GLB / quantisation / de-duplication helpers by path). Each
+writes its own block after PINE (`GENERATED DEADWOOD PAYLOAD`, then `GENERATED REGEN PAYLOAD`) and its own provenance file;
+the V2, GROUND and PINE blocks stay byte-identical.
+
+* `Deadwood-Stumps-Brash-20261204/exports`: fresh conifer / broadleaf stumps, two conifer brash mats, conifer / broadleaf
+  snags (LOD0 + LOD1), early (decay stages 0-1) and weathered (2-4) fallen logs. Texture sets `ccf_deadwood_*`
+  (M_CCF_Deadwood, OPAQUE) and `ccf_brash_*` (M_CCF_Brash, MASK 0.45, double-sided).
+* `Regen-Shelters-Undergrowth-20261204/exports`: Sitka / pine / oak / beech saplings, conifer / broadleaf seedling clusters,
+  active / expired tree shelters, bramble and bracken patches. Texture sets `ccf_regen_wood_*` (M_CCF_RegenWood, OPAQUE)
+  and `ccf_regen_foliage_*` (M_CCF_RegenFoliage, MASK 0.45, single-sided card pairs).
+
+Every GLB and texture is pinned by SHA-256 (cross-checked with the workshop manifest). Each shared 1024 px texture is
+embedded ONCE per set, byte-for-byte (JPEG/PNG as supplied), although every GLB carries its own copy. The workshop folders
+are only read.
+
+```
+python3 -I -B pack-deadwood.py [--workshop <Deadwood-Stumps-Brash-20261204/exports>]
+python3 -I -B pack-regen.py [--workshop <Regen-Shelters-Undergrowth-20261204/exports>]
+python3 -I -B pack-deadwood.py --check && python3 -I -B pack-regen.py --check   # reproducibility, writes nothing
+```
+
+At runtime (geometry.js) each pack has its own decode, MeshStandardMaterial per texture set (map, OpenGL normal map,
+roughness from the ORM green channel, metalness 0) and texture readiness group; a pack is drawn only once ready, and a
+failure disables only that pack (its categories keep the existing V2 / procedural path). Placement and scale come only
+from MapFrame records (see `deadwood-provenance.json` / `regen-provenance.json` and the builder handoff).

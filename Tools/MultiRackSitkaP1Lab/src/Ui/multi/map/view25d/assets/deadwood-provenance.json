@@ -1,0 +1,493 @@
+{
+  "command": "python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-deadwood.py --workshop <Deadwood-Stumps-Brash-20261204/exports>",
+  "embeddedModels": [
+    {
+      "glbBytes": 1362352,
+      "key": "stump-conifer-fresh",
+      "manifestVertices": 223,
+      "measuredEnvelopeGltf": {
+        "max": [
+          0.2292,
+          0.3111,
+          0.2341
+        ],
+        "min": [
+          -0.2296,
+          -0.05,
+          -0.241
+        ]
+      },
+      "primitives": [
+        "Stump/M_CCF_Deadwood->deadwood (OPAQUE)"
+      ],
+      "reference": {
+        "buriedSkirtM": 0.05,
+        "diameterM": 0.3,
+        "heightM": 0.3
+      },
+      "sha256": "f6f507566f147f2acf15fd34bfc9a992c352130a5b1c6776b37177c6d3ba9a23",
+      "source": "glb/stump_conifer_fresh.glb",
+      "triangles": 372,
+      "trianglesByMaterial": {
+        "M_CCF_Deadwood": 372
+      },
+      "vertices": 468
+    },
+    {
+      "glbBytes": 1363668,
+      "key": "stump-broadleaf-fresh",
+      "manifestVertices": 245,
+      "measuredEnvelopeGltf": {
+        "max": [
+          0.2881,
+          0.3308,
+          0.2723
+        ],
+        "min": [
+          -0.3104,
+          -0.05,
+          -0.2638
+        ]
+      },
+      "primitives": [
+        "Stump/M_CCF_Deadwood->deadwood (OPAQUE)"
+      ],
+      "reference": {
+        "buriedSkirtM": 0.05,
+        "diameterM": 0.34,
+        "heightM": 0.32
+      },
+      "sha256": "d8402801f10c623c4590d20c22ae6b5c4197058ca9d2df4124155a9f7ded0fc1",
+      "source": "glb/stump_broadleaf_fresh.glb",
+      "triangles": 410,
+      "trianglesByMaterial": {
+        "M_CCF_Deadwood": 410
+      },
+      "vertices": 502
+    },
+    {
+      "glbBytes": 2997108,
+      "key": "brash-patch-conifer-01",
+      "manifestVertices": 528,
+      "measuredEnvelopeGltf": {
+        "max": [
+          1.1535,
+          0.337,
+          1.1044
+        ],
+        "min": [
+          -1.129,
+          -0.0033,
+          -1.0388
+        ]
+      },
+      "primitives": [
+        "BrashPatch/M_CCF_Deadwood->deadwood (OPAQUE)",
+        "BrashPatch/M_CCF_Brash->brash (MASK 0.45, double-sided)"
+      ],
+      "reference": {
+        "footprintM": [
+          2.0,
+          1.4
+        ],
+        "peakHeightM": 0.27
+      },
+      "sha256": "a3252d8d6cb218aff86f1a9de93a1d95f9d8841c275d86652ecd949b56057732",
+      "source": "glb/brash_patch_conifer_01.glb",
+      "triangles": 406,
+      "trianglesByMaterial": {
+        "M_CCF_Brash": 238,
+        "M_CCF_Deadwood": 168
+      },
+      "vertices": 631
+    },
+    {
+      "glbBytes": 2995808,
+      "key": "brash-patch-conifer-02",
+      "manifestVertices": 500,
+      "measuredEnvelopeGltf": {
+        "max": [
+          1.2087,
+          0.3119,
+          1.0809
+        ],
+        "min": [
+          -1.2319,
+          -0.0039,
+          -1.0023
+        ]
+      },
+      "primitives": [
+        "BrashPatch/M_CCF_Deadwood->deadwood (OPAQUE)",
+        "BrashPatch/M_CCF_Brash->brash (MASK 0.45, double-sided)"
+      ],
+      "reference": {
+        "footprintM": [
+          2.0,
+          1.4
+        ],
+        "peakHeightM": 0.24
+      },
+      "sha256": "a6e37a23d2ed6f2c8e2578e827acf0396faac369e79a1f31a9bd365e375f1373",
+      "source": "glb/brash_patch_conifer_02.glb",
+      "triangles": 386,
+      "trianglesByMaterial": {
+        "M_CCF_Brash": 218,
+        "M_CCF_Deadwood": 168
+      },
+      "vertices": 594
+    },
+    {
+      "glbBytes": 1395056,
+      "key": "snag-conifer-01:lod0",
+      "manifestVertices": 1077,
+      "measuredEnvelopeGltf": {
+        "max": [
+          0.5658,
+          14.0002,
+          0.8716
+        ],
+        "min": [
+          -0.824,
+          -0.15,
+          -0.7047
+        ]
+      },
+      "primitives": [
+        "Snag/M_CCF_Deadwood->deadwood (OPAQUE)"
+      ],
+      "reference": {
+        "buriedSkirtM": 0.15,
+        "dbhCm": 28.000000000000004,
+        "dbhM": 0.28,
+        "heightM": 14.0
+      },
+      "sha256": "c541c185d00f4bd9c2f9ddb15fa34e44361098a024186da947f08f6c6444258b",
+      "source": "glb/snag_conifer_01.glb",
+      "triangles": 1321,
+      "trianglesByMaterial": {
+        "M_CCF_Deadwood": 1321
+      },
+      "vertices": 1312
+    },
+    {
+      "glbBytes": 1364532,
+      "key": "snag-conifer-01:lod1",
+      "manifestVertices": 412,
+      "measuredEnvelopeGltf": {
+        "max": [
+          0.7956,
+          14.0011,
+          0.2828
+        ],
+        "min": [
+          -0.7205,
+          -0.15,
+          -0.4439
+        ]
+      },
+      "primitives": [
+        "Snag/M_CCF_Deadwood->deadwood (OPAQUE)"
+      ],
+      "reference": {
+        "buriedSkirtM": 0.15,
+        "dbhCm": 28.000000000000004,
+        "dbhM": 0.28,
+        "heightM": 14.0
+      },
+      "sha256": "fb1e54fb64b7a506974aba2e786d59c7b9676859c63910bf96e4175fe0883f1f",
+      "source": "glb/snag_conifer_01_lod1.glb",
+      "triangles": 432,
+      "trianglesByMaterial": {
+        "M_CCF_Deadwood": 432
+      },
+      "vertices": 525
+    },
+    {
+      "glbBytes": 1389260,
+      "key": "snag-broadleaf-01:lod0",
+      "manifestVertices": 867,
+      "measuredEnvelopeGltf": {
+        "max": [
+          0.9322,
+          12.0003,
+          0.9675
+        ],
+        "min": [
+          -0.9873,
+          -0.15,
+          -0.8092
+        ]
+      },
+      "primitives": [
+        "Snag/M_CCF_Deadwood->deadwood (OPAQUE)"
+      ],
+      "reference": {
+        "buriedSkirtM": 0.15,
+        "dbhCm": 32.0,
+        "dbhM": 0.32,
+        "heightM": 12.0
+      },
+      "sha256": "95bbf1bcd4ea54f28ff32ab7e0970b3b0240f64e7ac157ca2a7fdc19178b09b6",
+      "source": "glb/snag_broadleaf_01.glb",
+      "triangles": 1214,
+      "trianglesByMaterial": {
+        "M_CCF_Deadwood": 1214
+      },
+      "vertices": 1151
+    },
+    {
+      "glbBytes": 1361912,
+      "key": "snag-broadleaf-01:lod1",
+      "manifestVertices": 313,
+      "measuredEnvelopeGltf": {
+        "max": [
+          0.8765,
+          12.0003,
+          1.3975
+        ],
+        "min": [
+          -0.825,
+          -0.15,
+          -0.5477
+        ]
+      },
+      "primitives": [
+        "Snag/M_CCF_Deadwood->deadwood (OPAQUE)"
+      ],
+      "reference": {
+        "buriedSkirtM": 0.15,
+        "dbhCm": 32.0,
+        "dbhM": 0.32,
+        "heightM": 12.0
+      },
+      "sha256": "d51fec7807304f08988fd148fe5e59af5439476cd74f9aa2ec85fb50625e2e5a",
+      "source": "glb/snag_broadleaf_01_lod1.glb",
+      "triangles": 374,
+      "trianglesByMaterial": {
+        "M_CCF_Deadwood": 374
+      },
+      "vertices": 454
+    },
+    {
+      "glbBytes": 1364480,
+      "key": "fallen-log-early",
+      "manifestVertices": 417,
+      "measuredEnvelopeGltf": {
+        "max": [
+          3.0003,
+          0.3719,
+          0.2406
+        ],
+        "min": [
+          -3.0022,
+          -0.0214,
+          -0.1348
+        ]
+      },
+      "primitives": [
+        "Log/M_CCF_Deadwood->deadwood (OPAQUE)"
+      ],
+      "reference": {
+        "diameterM": 0.26,
+        "lengthM": 6.0,
+        "sunkIntoLitterM": 0.02
+      },
+      "sha256": "c2d1f2d07607072126b9caace1a9307f18be929ce530aef6c679e12627ff70a7",
+      "source": "glb/fallen_log_early.glb",
+      "triangles": 594,
+      "trianglesByMaterial": {
+        "M_CCF_Deadwood": 594
+      },
+      "vertices": 493
+    },
+    {
+      "glbBytes": 1361512,
+      "key": "fallen-log-weathered",
+      "manifestVertices": 381,
+      "measuredEnvelopeGltf": {
+        "max": [
+          2.9996,
+          0.2409,
+          0.165
+        ],
+        "min": [
+          -3.0019,
+          -0.0505,
+          -0.1647
+        ]
+      },
+      "primitives": [
+        "Log/M_CCF_Deadwood->deadwood (OPAQUE)"
+      ],
+      "reference": {
+        "diameterM": 0.28,
+        "lengthM": 6.0,
+        "sunkIntoLitterM": 0.05
+      },
+      "sha256": "6d315b85fb7a6125512059746b3c9ab9d32d74f9428134a37ab948ff14c69dd9",
+      "source": "glb/fallen_log_weathered.glb",
+      "triangles": 564,
+      "trianglesByMaterial": {
+        "M_CCF_Deadwood": 564
+      },
+      "vertices": 406
+    }
+  ],
+  "embeddedTextures": [
+    {
+      "base64Bytes": 1454410,
+      "bytes": 1090789,
+      "channels": 4,
+      "embeddedCopies": 1,
+      "file": "textures/ccf_brash_albedo.png",
+      "glbImage": "ccf_brash_albedo",
+      "key": "ccf-brash-albedo",
+      "mime": "image/png",
+      "referencedByGlbs": 2,
+      "role": "albedo",
+      "set": "brash",
+      "sha256": "d7d744bd5ffafdfacfbfa06cd7f8688c89b56dbcea2cf1ae6d3b34e43f2c6992",
+      "size": "1024x1024"
+    },
+    {
+      "base64Bytes": 413111,
+      "bytes": 309815,
+      "channels": 3,
+      "embeddedCopies": 1,
+      "file": "textures/ccf_brash_normal.jpg",
+      "glbImage": "ccf_brash_normal",
+      "key": "ccf-brash-normal",
+      "mime": "image/jpeg",
+      "referencedByGlbs": 2,
+      "role": "normal",
+      "set": "brash",
+      "sha256": "4059af6e683d84d5f01ece75e18d4e3b21d9586268672900fddfcd6e6c528253",
+      "size": "1024x1024"
+    },
+    {
+      "base64Bytes": 303126,
+      "bytes": 227328,
+      "channels": 3,
+      "embeddedCopies": 1,
+      "file": "textures/ccf_brash_orm.png",
+      "glbImage": "ccf_brash_orm",
+      "key": "ccf-brash-orm",
+      "mime": "image/png",
+      "referencedByGlbs": 2,
+      "role": "orm",
+      "set": "brash",
+      "sha256": "181781a0eb8891ff56b1e44b736931bd2f7520b9a59c07a823b4c31756ab325b",
+      "size": "1024x1024"
+    },
+    {
+      "base64Bytes": 519483,
+      "bytes": 389594,
+      "channels": 3,
+      "embeddedCopies": 1,
+      "file": "textures/ccf_deadwood_albedo.jpg",
+      "glbImage": "ccf_deadwood_albedo",
+      "key": "ccf-deadwood-albedo",
+      "mime": "image/jpeg",
+      "referencedByGlbs": 10,
+      "role": "albedo",
+      "set": "deadwood",
+      "sha256": "33fd5932d564bd34b3ce1996de8caa4ddbb3bc5245e73707b00bd4bd567238cb",
+      "size": "1024x1024"
+    },
+    {
+      "base64Bytes": 615259,
+      "bytes": 461427,
+      "channels": 3,
+      "embeddedCopies": 1,
+      "file": "textures/ccf_deadwood_normal.jpg",
+      "glbImage": "ccf_deadwood_normal",
+      "key": "ccf-deadwood-normal",
+      "mime": "image/jpeg",
+      "referencedByGlbs": 10,
+      "role": "normal",
+      "set": "deadwood",
+      "sha256": "5f13cea0adc6bdebd8ffd899392ba10a1a9b79a748728f530ccd7b4d7a7594f1",
+      "size": "1024x1024"
+    },
+    {
+      "base64Bytes": 656574,
+      "bytes": 492414,
+      "channels": 3,
+      "embeddedCopies": 1,
+      "file": "textures/ccf_deadwood_orm.png",
+      "glbImage": "ccf_deadwood_orm",
+      "key": "ccf-deadwood-orm",
+      "mime": "image/png",
+      "referencedByGlbs": 10,
+      "role": "orm",
+      "set": "deadwood",
+      "sha256": "d9c6b3ad900832ffa4f7db65b8f794aff0685f32df3cf88b5b9805a39e374352",
+      "size": "1024x1024"
+    }
+  ],
+  "generator": "view25d/assets/pack-deadwood.py (+ pack-workshop-common.py, pack-assets.py helpers)",
+  "manifestAtGeneration": {
+    "sha256": "be548a2930fafc59f9770421d531674c96264bc7950e833d23c2f4a40f3caa55",
+    "status": "OWNER APPROVED 2026-12-04, locked as-is - standalone workshop assets, not integrated, not tested in the simulator",
+    "version": "workshop-candidate-2026-12-04"
+  },
+  "materialMapping": {
+    "M_CCF_Brash (MASK 0.45, double-sided)": "texture set \"brash\": MeshStandardMaterial map=ccf-brash-albedo (sRGB PNG with alpha, alphaTest 0.45), normalMap=ccf-brash-normal, roughnessMap=ccf-brash-orm, metalness 0, DoubleSide",
+    "M_CCF_Deadwood (OPAQUE, single-sided)": "texture set \"deadwood\": MeshStandardMaterial map=ccf-deadwood-albedo (sRGB JPEG), normalMap=ccf-deadwood-normal (OpenGL +Y, scale 1), roughnessMap=ccf-deadwood-orm (glTF metallic-roughness packing: G = roughness), metalness 0, FrontSide",
+    "brash GLBs": "two primitives each: the lopped limbs use M_CCF_Deadwood (deadwood set), the needle sprays M_CCF_Brash (brash set)",
+    "ignored": "the ORM R channel (unused per the manifest) and the preview JPEGs"
+  },
+  "notEmbedded": {
+    "decayed stumps / broadleaf brash": "the pack has neither; broadleaf felled stems get no brash, all stumps use the fresh assets.",
+    "per-GLB texture copies": "every GLB embeds byte-identical copies of its texture set; only one copy per set is embedded.",
+    "previews": "textures/ccf_deadwood_preview.jpg and ccf_brash_preview.jpg are review images, not runtime maps."
+  },
+  "output": {
+    "binaryBlobBase64Bytes": 161912,
+    "binaryBlobBytes": 121432,
+    "embeddedTextureBase64Bytes": 3961963,
+    "embeddedTextureBytes": 2971367,
+    "file": "Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js (generated DEADWOOD block only)",
+    "generatedBlockBytes": 4145506,
+    "generatedBlockSha256": "c74beb35904766bfbdd7acf134c9d0cf05d620212564974fce507f3ed4d78cd7",
+    "geometryDedupBytesSaved": 0,
+    "geometryDedupHits": 0,
+    "sourceGlbBytes": 16955688,
+    "textureDedup": {
+      "bytesEmbedded": 2971367,
+      "bytesIfEmbeddedPerGlb": 16690214,
+      "bytesSaved": 13718847,
+      "glbImageReferences": 36,
+      "textureFilesEmbedded": 6
+    }
+  },
+  "python": "3.12.3",
+  "source": {
+    "ecologyBoundary": "Visual assets only. Shapes, decay looks and brash colours are art approximations; decay-stage timing, brash browning rate, snag fall and log decay rules belong to the forestry engine, not to these files.",
+    "exportsPath": "/media/jer/ZX20/CCF-Asset-Workshop/Deadwood-Stumps-Brash-20261204/exports",
+    "glbSha256": {
+      "glb/brash_patch_conifer_01.glb": "a3252d8d6cb218aff86f1a9de93a1d95f9d8841c275d86652ecd949b56057732",
+      "glb/brash_patch_conifer_02.glb": "a6e37a23d2ed6f2c8e2578e827acf0396faac369e79a1f31a9bd365e375f1373",
+      "glb/fallen_log_early.glb": "c2d1f2d07607072126b9caace1a9307f18be929ce530aef6c679e12627ff70a7",
+      "glb/fallen_log_weathered.glb": "6d315b85fb7a6125512059746b3c9ab9d32d74f9428134a37ab948ff14c69dd9",
+      "glb/snag_broadleaf_01.glb": "95bbf1bcd4ea54f28ff32ab7e0970b3b0240f64e7ac157ca2a7fdc19178b09b6",
+      "glb/snag_broadleaf_01_lod1.glb": "d51fec7807304f08988fd148fe5e59af5439476cd74f9aa2ec85fb50625e2e5a",
+      "glb/snag_conifer_01.glb": "c541c185d00f4bd9c2f9ddb15fa34e44361098a024186da947f08f6c6444258b",
+      "glb/snag_conifer_01_lod1.glb": "fb1e54fb64b7a506974aba2e786d59c7b9676859c63910bf96e4175fe0883f1f",
+      "glb/stump_broadleaf_fresh.glb": "d8402801f10c623c4590d20c22ae6b5c4197058ca9d2df4124155a9f7ded0fc1",
+      "glb/stump_conifer_fresh.glb": "f6f507566f147f2acf15fd34bfc9a992c352130a5b1c6776b37177c6d3ba9a23"
+    },
+    "licenceNote": "Workshop reports/PROVENANCE-AND-LICENCES.md: all geometry, end-grain discs and the brash card atlas are original work made in the workshop (Blender Python + NumPy); bark/wood/moss bands derive from CC0 scans (Poly Haven pine_bark, jolcham_oak_bark_01, rough_wood; ambientCG Moss002), regraded and resampled. No commercial, EcoViz or AI-generated material. Publication/licensing acceptance is a separate owner gate.",
+    "textureSha256": {
+      "textures/ccf_brash_albedo.png": "d7d744bd5ffafdfacfbfa06cd7f8688c89b56dbcea2cf1ae6d3b34e43f2c6992",
+      "textures/ccf_brash_normal.jpg": "4059af6e683d84d5f01ece75e18d4e3b21d9586268672900fddfcd6e6c528253",
+      "textures/ccf_brash_orm.png": "181781a0eb8891ff56b1e44b736931bd2f7520b9a59c07a823b4c31756ab325b",
+      "textures/ccf_deadwood_albedo.jpg": "33fd5932d564bd34b3ce1996de8caa4ddbb3bc5245e73707b00bd4bd567238cb",
+      "textures/ccf_deadwood_normal.jpg": "5f13cea0adc6bdebd8ffd899392ba10a1a9b79a748728f530ccd7b4d7a7594f1",
+      "textures/ccf_deadwood_orm.png": "d9c6b3ad900832ffa4f7db65b8f794aff0685f32df3cf88b5b9805a39e374352"
+    },
+    "workshop": "Deadwood-Stumps-Brash-20261204 (owner asset workshop; OWNER APPROVED and locked 2026-12-04; read-only input)"
+  },
+  "zlib": "1.3"
+}

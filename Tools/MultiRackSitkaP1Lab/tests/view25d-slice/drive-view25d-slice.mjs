@@ -10,12 +10,23 @@
 // frame time, orbit + view-toggle leak checks with pine present); E08 fails if pine is hidden or procedural. Visible
 // supplied pine batches, zero drawn procedural pine crowns, the asset render path and decoded pine textures are HARD
 // preconditions (first mount and every remount): if one fails, the pine phase stops and no further pine evidence is taken.
+// Workshop packs (task view25d-deadwood-regen-v1, Phase W): on a custom woodland with real Felled stems, planted saplings,
+// a shelter and the Undergrowth overlay, the deadwood / regen packs must reach 'ready' with all 12 textures decoded and the
+// drawn workshop counts must equal the engine records (W01-W06). Repair R1 adds: fresh-felling brash only (W02, engine
+// deathYear vs ecological year), real drawn sapling batches inside the translucent active shelter (W03), no brash after the
+// fellings become historical (W07), and stage-5 logs omitted in a real-browser synthetic frame (W08).
+// --only-workshop 1 runs Phase W alone.
+// Opening introduction + blank start: every page load opens the Three-Page Opening Introduction and a fresh server loads no
+// woodland. wait2DReady() closes the intro through its real Next / Next / Begin buttons (tests/shared/intro-opening.mjs)
+// and, on a blank start, starts the built-in MA-1 stand through the real New woodland dialog (MA-1 has no recipe, so it is
+// never resumed after a reload; recipe / preset woodlands made with woodland/new are).
 'use strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, statSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
+import { dismissIntroOpening } from '../shared/intro-opening.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -30,6 +41,7 @@ const vpArg = opt('viewport', '1920x1080');
 const saveShots = opt('save-screenshots', '0') === '1';
 const saveLegacyShots = opt('save-legacy-screenshots', '0') === '1';
 const onlyMixed = opt('only-mixed', '0') === '1';
+const onlyWorkshop = opt('only-workshop', '0') === '1';
 const [vpW, vpH] = vpArg.split('x').map(Number);
 const EDGE = process.env.EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 
@@ -204,7 +216,15 @@ async function fetchJson(cdp, path, body) {
 }
 
 const STORE = "(await import(new URL('multi/store.js', location.href).href))";
+// The inspector heading (#insp-id) shows the store's short title ("Rack 1 · Tree 1"), not the raw engine ID, since the UI
+// redesign. These map it back: the expression is true when the heading is the given tree's title, and inspTreeId() returns
+// the selected engine ID when the heading shows that tree's title (otherwise the raw heading text).
+const inspShows = (treeId) => `(async () => document.getElementById('insp-id')?.textContent === (${STORE}).treeTitle(${JSON.stringify(treeId)}))()`;
+const INSP_TREE_ID_EXPR = `(async () => { const st = ${STORE}; const t = document.getElementById('insp-id')?.textContent || ''; const sel = st.selectedId();
+  return sel && st.treeTitle(sel) === t ? sel : t; })()`;
+const inspTreeId = (cdp) => evaluate(cdp, INSP_TREE_ID_EXPR);
 const ADAPTER = "(await import(new URL('multi/map/view25d/adapter.js', location.href).href))";
+const GEOMETRY = "(await import(new URL('multi/map/view25d/geometry.js', location.href).href))";
 
 function makeAuditor(cdp) {
   const bad = [], consoleIssues = [], csp = [], view25dReqs = [];
@@ -243,7 +263,49 @@ function makeAuditor(cdp) {
   return { collect, bad, consoleIssues, csp, view25dReqs };
 }
 
+// Harness evidence for the opening introduction and blank-start handling (reported as H01 / H02).
+const harness = { introDismissals: 0, introLabels: [], introClicks: [], blankStartBootstraps: [] };
+
+// Blank start: a fresh page draws no woodland until the player chooses one (New / Load). A recipe woodland (custom / preset)
+// is resumed on reload, but the built-in MA-1 stand is not, so the driver starts it the way a player does: New -> the
+// built-in MA-1 choice -> Start woodland (confirming the discard prompt if one appears). Real clicks only, no reload.
+async function startStandardWoodlandViaNewDialog(cdp, label) {
+  await clickEl(cdp, '#woodland-open');
+  await waitFor(cdp, "document.getElementById('woodland-dialog')?.open === true && document.querySelector('input[name=\"woodland-choice\"][value=\"ma-1\"]')",
+    label + ': New woodland dialog with the MA-1 choice', 20000);
+  const radioId = await evaluate(cdp, "document.querySelector('input[name=\"woodland-choice\"][value=\"ma-1\"]').id");
+  await clickEl(cdp, `label[for="${radioId}"]`);
+  await waitFor(cdp, `document.getElementById(${JSON.stringify(radioId)}).checked && !document.getElementById('woodland-create').disabled`, label + ': MA-1 selected');
+  if (await evaluate(cdp, "Boolean(document.getElementById('woodland-economy')?.checked)")) await clickEl(cdp, '#woodland-economy');
+  await clickEl(cdp, '#woodland-create');
+  const deadline = Date.now() + 40000;
+  for (;;) {
+    const st = await evaluate(cdp, `({ open: document.getElementById('woodland-dialog')?.open === true,
+      confirm: !document.getElementById('woodland-confirm-box')?.hidden,
+      blank: document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true',
+      crowns: document.querySelectorAll('#crowns use').length, busy: document.documentElement.classList.contains('busy') })`);
+    if (st.confirm && st.open) await clickEl(cdp, '#woodland-confirm-discard');
+    else if (!st.open && !st.blank && st.crowns > 0 && !st.busy) break;
+    if (Date.now() > deadline) throw new Error(label + ': New -> MA-1 did not draw a woodland ' + JSON.stringify(st));
+    await sleep(150);
+  }
+}
+
 async function wait2DReady(cdp, label) {
+  // Three-Page Opening Introduction: opened by every page load; closed here through its real buttons (no page internals).
+  const intro = await dismissIntroOpening(cdp);
+  if (intro.shown) {
+    harness.introDismissals += 1;
+    harness.introLabels.push(label);
+    harness.introClicks.push(intro.clicks);
+  }
+  await waitFor(cdp, "(document.querySelectorAll('#crowns use').length > 0 || document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true') && !document.documentElement.classList.contains('busy')",
+    label + ' (woodland or blank start)', 40000);
+  const blank = await evaluate(cdp, "document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true' && document.querySelectorAll('#crowns use').length === 0");
+  if (blank) {
+    await startStandardWoodlandViaNewDialog(cdp, label);
+    harness.blankStartBootstraps.push(label);
+  }
   await waitFor(cdp, "document.getElementById('crowns') && document.querySelectorAll('#crowns use').length > 0 && !document.documentElement.classList.contains('busy')", label, 40000);
 }
 
@@ -422,9 +484,9 @@ async function runPinePhase(cdp, presetId) {
   let pinePick = { ok: false, why: 'no unoccluded pine crown' };
   if (target) {
     await clickPoint(cdp, target.clientX, target.clientY);
-    await waitFor(cdp, `document.getElementById('insp-id')?.textContent === ${JSON.stringify(target.treeId)}`, 'inspector shows Scots pine', 15000).catch(() => false);
+    await waitFor(cdp, inspShows(target.treeId), 'inspector shows Scots pine', 15000).catch(() => false);
     const role = await evaluate(cdp, "document.getElementById('insp-role')?.textContent || ''");
-    const id = await evaluate(cdp, "document.getElementById('insp-id')?.textContent || ''");
+    const id = await inspTreeId(cdp);
     pinePick = { treeId: target.treeId, id, role, ok: id === target.treeId && role.includes(target.species) };
   }
   const pickBatches = pre.layer ? pre.layer.pickBatches : 0;
@@ -604,9 +666,9 @@ async function runMixedSpeciesPhase(cdp, audit) {
     const target = await findPickableTree(cdp, sp);
     if (!target) { picked.push({ sp, ok: false, why: 'no unoccluded crown' }); continue; }
     await clickPoint(cdp, target.clientX, target.clientY);
-    await waitFor(cdp, `document.getElementById('insp-id')?.textContent === ${JSON.stringify(target.treeId)}`, 'inspector shows ' + sp, 15000).catch(() => false);
+    await waitFor(cdp, inspShows(target.treeId), 'inspector shows ' + sp, 15000).catch(() => false);
     const role = await evaluate(cdp, "document.getElementById('insp-role')?.textContent || ''");
-    const id = await evaluate(cdp, "document.getElementById('insp-id')?.textContent || ''");
+    const id = await inspTreeId(cdp);
     picked.push({ sp, treeId: target.treeId, id, role, ok: id === target.treeId && role.includes(target.species) });
   }
   check(picked.length === 2 && picked.every((p) => p.ok),
@@ -730,11 +792,15 @@ async function runMixedSpeciesPhase(cdp, audit) {
   const yearMem = [];
   for (let year = 1; year <= 12; year++) {
     await clickEl(cdp, '#advance');
-    await waitFor(cdp, `document.getElementById('year-value')?.textContent?.trim() === '${year}'`, 'mixed stand advance to Year ' + year, 60000);
+    await waitFor(cdp, `document.getElementById('year-value')?.textContent?.trim() === '${year}'`, 'mixed stand advance to Year ' + year, 90000);
     await sleep(300);
     yearMem.push(await evaluate(cdp, `(async () => {
       const d = (${ADAPTER}).getActiveView25dDiagnostics();
-      const kinds = d.meshes.map((m) => m.name).sort().join(',');
+      // Kinds of drawn objects: every mesh, plus which workshop snag LODs hold instances. The LOD batches exist from the start
+      // with 0 instances, and a LOD's shared geometry first reaches the GPU when a snag first uses it (a one-off upload of a
+      // pack geometry, not a per-rebuild leak), so a newly used LOD counts as new content.
+      const snagLod = d.workshop && d.workshop.snagLod ? Object.entries(d.workshop.snagLod.byModel).map(([k, c]) => k + ':' + c.map((n) => (n > 0 ? 1 : 0)).join('')).sort().join(',') : '';
+      const kinds = d.meshes.map((m) => m.name).sort().join(',') + '|snag-lods:' + snagLod;
       return { year: ${year}, geometries: d.memory.geometries, textures: d.memory.textures, kinds, counts: d.counts, webglErrors: d.webglErrors };
     })()`));
   }
@@ -801,7 +867,7 @@ async function runMixedSpeciesPhase(cdp, audit) {
     el.value = ${JSON.stringify(cropPick.treeId)};
     el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   })()`);
-  await waitFor(cdp, `document.getElementById('insp-id')?.textContent === ${JSON.stringify(cropPick.treeId)}`, 'crop candidate selected');
+  await waitFor(cdp, inspShows(cropPick.treeId), 'crop candidate selected');
   await clickEl(cdp, '#crop-button');
   await waitFor(cdp, `(async () => (${STORE}).state.view.areas.find((a) => a.areaId === ${JSON.stringify(cropPick.areaId)}).cropTreeIds.includes(${JSON.stringify(cropPick.treeId)}))()`, 'mixed Crop Tree marked');
   await waitFor(cdp, "document.querySelectorAll('#competition-content [data-draft]').length > 0", 'mixed competitor checkboxes');
@@ -829,7 +895,10 @@ async function runMixedSpeciesPhase(cdp, audit) {
     .map((p) => ({ ...p, dist: Math.hypot(p.xM - cropPick.xm, p.zM - cropPick.zm) }))
     .sort((a, b) => a.dist - b.dist)[0] || null;
   check(dwDiag.counts.stumps >= compIds.length && compIds.length >= 1 && dwDiag.counts.cropHalos >= 1 &&
-    (dwDiag.counts.snags + dwDiag.counts.fallenLogs) >= 1 && dwDiag.counts.deadwoodBranches >= 1 && dwDiag.webglErrors === 0,
+    // Branch stubs are procedural (fallback species only); supplied snag / log assets (V2 or workshop) model their own.
+    (dwDiag.counts.snags + dwDiag.counts.fallenLogs) >= 1 &&
+    (dwDiag.counts.deadwoodBranches >= 1 || dwDiag.counts.assetSnags + dwDiag.counts.assetLogs + (dwDiag.counts.workshopSnags || 0) + (dwDiag.counts.workshopLogs || 0) >= 1) &&
+    dwDiag.webglErrors === 0,
     `E07 Crop Tree halo + ${compIds.length} felled competitors as cut stumps + natural deadwood in the mixed stand ` +
     `(crop=${cropPick.treeId}, stumps=${dwDiag.counts.stumps}, snags=${dwDiag.counts.snags}, logs=${dwDiag.counts.fallenLogs}, deadwoodBranches=${dwDiag.counts.deadwoodBranches}, cropHalos=${dwDiag.counts.cropHalos}, selectionCleared=${selectionCleared}, nearestDeadwood=${nearbyDw ? nearbyDw.dist.toFixed(1) + ' m' : 'none'})`);
   if (saveShots) {
@@ -1036,6 +1105,247 @@ async function runMixedSpeciesPhase(cdp, audit) {
     `E09 Phase E: gl.getError()=${glErr} (0 = NO_ERROR), console errors=${audit.consoleIssues.length}, CSP=${audit.csp.length}, external requests=${external.length}`);
 }
 
+// ---- Phase W: workshop deadwood / regen packs on real engine records (task view25d-deadwood-regen-v1) ----
+async function apiFenced(cdp, path, body) {
+  const v = (await fetchJson(cdp, 'api/multi/view')).payload.view;
+  const fence = { sessionId: v.sessionId, source: v.source, planStateRevision: v.planStateRevision };
+  const r = await fetchJson(cdp, path, { ...body, fence });
+  const refusal = r.payload && r.payload.refusal;
+  if (r.status !== 200 || (refusal && refusal.code)) throw new Error(path + ' HTTP ' + r.status + ' refusal ' + JSON.stringify(refusal || (r.payload && (r.payload.notice || r.payload.error)) || null).slice(0, 400));
+  return r.payload;
+}
+async function closePlanOverlay(cdp) {
+  if (await evaluate(cdp, "document.body.getAttribute('data-plan-overlay') === 'open'")) {
+    await clickEl(cdp, '#plan-close');
+    await waitFor(cdp, "document.body.getAttribute('data-plan-overlay') !== 'open'", 'Work Plan overlay closed');
+    await sleep(200);
+  }
+}
+// Approve and Execute through the real Work Plan UI (as a player would).
+async function approveAndExecute(cdp) {
+  await clickEl(cdp, '[data-pane-button="plan"]');
+  await waitFor(cdp, "!document.getElementById('approve').disabled", 'Approve enabled');
+  await clickEl(cdp, '#approve');
+  await waitFor(cdp, "!document.getElementById('execute').disabled", 'Execute enabled');
+  await sleep(300);
+  await clickEl(cdp, '#execute');
+  await waitFor(cdp, "document.getElementById('execute-dialog')?.open === true", 'Execute confirm dialog');
+  await clickEl(cdp, '#execute-confirm');
+  await waitFor(cdp, `(async () => !(${STORE}).state.view.approved)()`, 'Work Plan executed', 60000);
+  await sleep(500);
+  await closePlanOverlay(cdp);
+}
+async function waitWorkshopPacksReady(cdp, label, timeoutMs = 30000) {
+  await waitFor(cdp, `(async () => { const d = (${ADAPTER}).getActiveView25dDiagnostics(); return d && d.assets && d.assets.deadwoodPack && d.assets.regenPack &&
+    d.assets.deadwoodPack.state === 'ready' && d.assets.regenPack.state === 'ready' && d.workshop && d.workshop.deadwood.state === 'ready' && d.workshop.regen.state === 'ready'; })()`,
+    label + ': workshop packs ready', timeoutMs);
+}
+
+async function runWorkshopPhase(cdp, audit) {
+  await cdp.send('Page.navigate', { url: flatUrl });
+  await sleep(300);
+  await wait2DReady(cdp, 'fresh page before workshop stand');
+  const opts = (await fetchJson(cdp, 'api/multi/woodland/options')).payload;
+  const builder = { ...opts.builder.defaultRecipe, template: 'Rectangle', widthM: 60, depthM: 48, laneCount: 3, moisturePattern: 'StreamCorridor',
+    corridorWidthM: 8, startAgeYears: 25, stockingStemsPerHectare: 800, seed: 20261204 };
+  await createPlotStrict(cdp, flatUrl, { choice: 'custom', builder }, 'workshop custom woodland');
+  // Six living trees of the focused rack to fell, and two open points for planting (one with a shelter).
+  const plan = await evaluate(cdp, `(async () => {
+    const st = ${STORE};
+    const a = st.state.view.areas.find((x) => x.areaId === st.state.areaId);
+    const living = a.trees.filter((t) => t.isLiving);
+    const xs = a.polygon.map((p) => p.xm), zs = a.polygon.map((p) => p.zm);
+    const minX = Math.min(...xs) + 2, maxX = Math.max(...xs) - 2, minZ = Math.min(...zs) + 2, maxZ = Math.max(...zs) - 2;
+    const fell = living.filter((t, i) => i % Math.max(1, Math.floor(living.length / 6)) === 0).slice(0, 6).map((t) => ({ treeId: t.treeId, speciesId: st.speciesOf(t.treeId) }));
+    const fellIds = new Set(fell.map((f) => f.treeId));
+    const standing = living.filter((t) => !fellIds.has(t.treeId));
+    const c = [];
+    for (let x = minX; x <= maxX; x += 0.5) for (let z = minZ; z <= maxZ; z += 0.5) c.push({ x, z, d: Math.min(...standing.map((t) => Math.hypot(t.xm - x, t.zm - z))) });
+    c.sort((p, q) => q.d - p.d);
+    const pts = [c[0]];
+    for (const p of c) { if (pts.length >= 2) break; if (Math.hypot(pts[0].x - p.x, pts[0].z - p.z) > 6) pts.push(p); }
+    return { areaId: a.areaId, fell, pts };
+  })()`);
+  for (const f of plan.fell) await apiFenced(cdp, 'api/multi/pending/add', { areaId: plan.areaId, treeId: f.treeId, reason: 'Workshop asset check' });
+  await apiFenced(cdp, 'api/multi/plant/add', { areaId: plan.areaId, speciesId: 'scots-pine', xM: plan.pts[0].x, zM: plan.pts[0].z });
+  await apiFenced(cdp, 'api/multi/plant/add', { areaId: plan.areaId, speciesId: 'sessile-oak', xM: plan.pts[1].x, zM: plan.pts[1].z });
+  await apiFenced(cdp, 'api/multi/shelter/add', { areaId: plan.areaId, xM: plan.pts[1].x, zM: plan.pts[1].z });
+  await cdp.send('Page.navigate', { url: flatUrl });
+  await sleep(300);
+  await wait2DReady(cdp, 'workshop plan reloaded');
+  await approveAndExecute(cdp);
+  const engine = await evaluate(cdp, `(async () => {
+    const st = ${STORE};
+    const a = st.state.view.areas.find((x) => x.areaId === st.state.areaId);
+    const eco = st.state.ecology || {};
+    return {
+      felled: (a.trees || []).filter((t) => !t.isLiving).map((t) => t.treeId),
+      // Engine felling year of each Felled scene item (the value the MapFrame passes through read-only as deathYear).
+      felledYears: Object.fromEntries(st.sceneOf(a.areaId).filter((i) => i.status === 'Felled').map((i) => [i.treeId, i.deathYear])),
+      ecologicalYear: st.state.view.source.ecologicalYear,
+      planted: (eco.planted || []).filter((j) => j.isActive).map((j) => ({ id: j.juvenileId, sp: j.speciesId, h: j.heightM })),
+      shelters: (eco.shelters || []).map((s) => ({ id: s.shelterId, juv: s.juvenileId, eff: s.isEffective })),
+    };
+  })()`);
+  telemetry.workshop = { plan, engine };
+
+  await clickEl(cdp, '#view-mode-25d');
+  await wait25DReady(cdp, 'workshop 2.5D mount');
+  let packsReady = true;
+  try { await waitWorkshopPacksReady(cdp, 'workshop'); } catch (err) { packsReady = false; telemetry.workshop.packError = String(err && err.message ? err.message : err); }
+  const w1 = await evaluate(cdp, `(async () => {
+    const d = (${ADAPTER}).getActiveView25dDiagnostics();
+    const tex = [...d.assets.deadwoodPack.textures, ...d.assets.regenPack.textures];
+    return { dw: d.assets.deadwoodPack.state, rg: d.assets.regenPack.state, textures: tex.length, decoded: tex.filter((t) => t.decoded).length,
+      dwMs: d.assets.deadwoodPack.textureReadyMs, rgMs: d.assets.regenPack.textureReadyMs, packRebuilds: d.assets.packRebuilds,
+      materials: [...d.assets.deadwoodPack.materials, ...d.assets.regenPack.materials], modelMaterials: d.assets.regenPack.modelMaterials || [],
+      webglErrors: d.webglErrors };
+  })()`);
+  check(packsReady && w1.dw === 'ready' && w1.rg === 'ready' && w1.textures === 12 && w1.decoded === 12 && w1.webglErrors === 0,
+    `W01 workshop deadwood + regen packs ready in the browser: 12/12 embedded textures decoded (deadwood ${w1.dwMs} ms, regen ${w1.rgMs} ms after mount), packRebuilds=${w1.packRebuilds}, materials ${w1.materials.map((m) => m.name + (m.alphaTest ? '@' + m.alphaTest : '')).join(', ')}`);
+
+  const w2 = await evaluate(cdp, `(async () => {
+    const st = ${STORE};
+    const d = (${ADAPTER}).getActiveView25dDiagnostics();
+    const wk = d.workshop;
+    const visible = new Set(st.state.view.areas.map((a) => a.areaId));
+    // Drawn instances per workshop model: the p0 batch of each model holds one instance per drawn record (mesh catalog).
+    const drawn = {};
+    for (const m of d.meshes || []) {
+      const hit = /^workshop-(sapling|shelter):([^:]+):p0$/.exec(m.name);
+      if (hit) drawn[hit[2]] = { count: m.count, material: m.material };
+    }
+    return { counts: d.counts, deadwood: wk.deadwood, regen: wk.regen, snagLod: wk.snagLod, drawn,
+      stumpIds: wk.samples.stumps.map((s) => s.treeId), brash: wk.samples.brash, brashOmitted: wk.samples.brashOmitted, saplings: wk.samples.saplings,
+      shelters: wk.samples.shelters, shelterMg: d.management.shelters.map((s) => ({ id: s.shelterId, eff: s.effective })), areaId: st.state.areaId };
+  })()`);
+  const felledSet = new Set(engine.felled);
+  const coniferFelled = plan.fell.filter((f) => f.speciesId === 'sitka-spruce' || f.speciesId === 'scots-pine').length;
+  check(engine.felled.length === plan.fell.length && w2.counts.workshopStumps >= plan.fell.length && plan.fell.every((f) => w2.stumpIds.includes(f.treeId)) &&
+    w2.stumpIds.every((id) => felledSet.has(id) || !id.startsWith(plan.areaId)) && w2.brash.length + w2.deadwood.brashSkipped >= coniferFelled &&
+    w2.brash.every((b) => felledSet.has(b.treeId) && b.distanceM >= 1.2 && b.distanceM <= 1.8),
+    `W02 every engine Felled stem draws a workshop stump (${w2.counts.workshopStumps}: ${JSON.stringify(w2.deadwood.stumps)}), conifer stems get a brash mat beside them (${w2.brash.length} mats, ${w2.deadwood.brashSkipped} skipped; ${JSON.stringify(w2.deadwood.brash)})`);
+  const freshOk = coniferFelled > 0 && w2.brash.length > 0 && w2.deadwood.brashHistorical === 0 && w2.counts.brashMats === w2.brash.length &&
+    w2.brash.every((b) => Number.isFinite(b.deathYear) && b.deathYear === engine.felledYears[b.treeId] && b.deathYear >= engine.ecologicalYear - 1);
+  check(freshOk,
+    `W02b brash only for fresh fellings: every drawn mat's MapFrame deathYear equals the engine scene deathYear and is within one year of ecological year ${engine.ecologicalYear} (${JSON.stringify(w2.brash.map((b) => [b.treeId, b.deathYear]))}); historical ${w2.deadwood.brashHistorical}`);
+  const shelterAgree = engine.shelters.length === w2.shelters.length && engine.shelters.every((s) => w2.shelters.some((x) => x.shelterId === s.id && x.isEffective === (s.eff === true)));
+  const saplingAgree = engine.planted.length === w2.saplings.length && engine.planted.every((j) => w2.saplings.some((x) => x.juvenileId === j.id && Math.abs(x.heightM - j.h) < 1e-6 && Math.abs(x.scale - j.h / 1.5) < 1e-3));
+  // Drawn sapling batches (not diagnostic records): per sapling model, the p0 batch instance count equals the engine's
+  // planted juveniles of that species, and the juvenile inside an active shelter is among them.
+  const SAPLING_KEY = { 'sitka-spruce': 'sapling-sitka', 'scots-pine': 'sapling-pine', 'sessile-oak': 'sapling-oak', beech: 'sapling-beech' };
+  const expectedByKey = {};
+  for (const j of engine.planted) { const k = SAPLING_KEY[j.sp]; if (k) expectedByKey[k] = (expectedByKey[k] || 0) + 1; }
+  const drawnSaplings = Object.entries(w2.drawn).filter(([k]) => k.startsWith('sapling-'));
+  const batchesAgree = Object.keys(expectedByKey).length > 0 && Object.entries(expectedByKey).every(([k, n]) => w2.drawn[k] && w2.drawn[k].count === n) &&
+    drawnSaplings.every(([k]) => expectedByKey[k] > 0) && drawnSaplings.reduce((n, [, v]) => n + v.count, 0) === engine.planted.length &&
+    w2.counts.workshopSaplings === engine.planted.length;
+  const activeShelters = engine.shelters.filter((s) => s.eff === true);
+  const shelteredSamples = activeShelters.map((s) => w2.saplings.find((x) => x.juvenileId === s.juv)).filter(Boolean);
+  const shelteredDrawn = activeShelters.length > 0 && shelteredSamples.length === activeShelters.length &&
+    shelteredSamples.every((x) => x.insideActiveShelter === true && w2.drawn[x.modelKey] && w2.drawn[x.modelKey].count >= 1) &&
+    w2.regen.saplingsInsideActiveShelter === activeShelters.length;
+  const activeTube = w2.drawn['tree-shelter-active'];
+  const tubeMat = w1.modelMaterials.find((m) => activeTube && m.name === activeTube.material);
+  const tubeTranslucent = Boolean(activeTube && activeTube.count === activeShelters.length && tubeMat && tubeMat.transparent === true &&
+    Math.abs(tubeMat.opacity - 0.55) < 1e-6 && tubeMat.depthWrite === false) &&
+    (!w2.drawn['tree-shelter-expired'] || w1.materials.some((m) => m.name === w2.drawn['tree-shelter-expired'].material && m.transparent === false));
+  check(saplingAgree && shelterAgree && batchesAgree && shelteredDrawn && tubeTranslucent && w2.counts.workshopShelters === engine.shelters.length,
+    `W03 planted juveniles are DRAWN as species sapling instances at engine height / 1.5 (batches ${JSON.stringify(Object.fromEntries(drawnSaplings.map(([k, v]) => [k, v.count])))} = engine ${JSON.stringify(expectedByKey)}; ${JSON.stringify(w2.saplings.map((x) => [x.speciesId, x.heightM, x.scale, x.insideActiveShelter]))}); the sapling inside the active shelter is drawn (${shelteredSamples.map((x) => x.speciesId + ' ' + x.heightM.toFixed(2) + ' m').join(', ')}) through a translucent tube (${activeTube ? activeTube.material : 'none'} opacity ${tubeMat ? tubeMat.opacity : '?'}, depthWrite ${tubeMat ? tubeMat.depthWrite : '?'}); shelters follow engine isEffective (${JSON.stringify(engine.shelters)})`);
+
+  await evaluate(cdp, `(() => { const s = document.getElementById('overlay-select'); s.value = 'undergrowth'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+  await waitFor(cdp, `(async () => (${STORE}).state.overlay === 'undergrowth')()`, 'Undergrowth overlay on');
+  await sleep(600);
+  const w4 = await evaluate(cdp, `(async () => {
+    const d = (${ADAPTER}).getActiveView25dDiagnostics();
+    return { ug: d.workshop.regen.undergrowth, mg: { bramble: d.management.undergrowth.bramble, bracken: d.management.undergrowth.bracken },
+      inside: d.workshop.samples.undergrowth.every((u) => u.insideCell), n: d.counts.undergrowthPatches };
+  })()`);
+  check(w4.ug.bramble === w4.mg.bramble && w4.ug.bracken === w4.mg.bracken && w4.n === w4.mg.bramble + w4.mg.bracken && w4.inside,
+    `W04 undergrowth patches exactly on the engine's supplied cells with cover (bramble ${w4.ug.bramble} = ${w4.mg.bramble} cells, bracken ${w4.ug.bracken} = ${w4.mg.bracken} cells), each inside its cell`);
+  if (saveShots && w2.brash.length) {
+    const b = w2.brash[0];
+    await frameWorldPoint(cdp, b.xM, 0.3, b.zM, { zoom: 6 });
+    await saveScreenshot(cdp, `W-workshop-stump-brash-undergrowth-${vpW}x${vpH}.png`);
+  }
+  await evaluate(cdp, `(() => { const s = document.getElementById('overlay-select'); s.value = 'off'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+  await waitFor(cdp, `(async () => (${STORE}).state.overlay === 'off')()`, 'overlay off');
+  await sleep(600);
+  const w5 = await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().counts.undergrowthPatches)()`);
+  check(w5 === 0, `W05 with the overlay off the engine supplies no undergrowth cells and no patch is drawn (${w5})`);
+  if (saveShots && w2.saplings.length) {
+    const sp = w2.saplings[0];
+    await frameWorldPoint(cdp, sp.xM, 0.5, sp.zM, { zoom: 7 });
+    await saveScreenshot(cdp, `W-workshop-sapling-shelter-${vpW}x${vpH}.png`);
+  }
+  // W07: advance until every felling is three ecological years old; the same Felled stems keep their stumps but no longer
+  // draw brash (historical fellings), and the omissions say why.
+  const lastFelling = Math.max(...plan.fell.map((f) => engine.felledYears[f.treeId]));
+  const targetYear = lastFelling + 3;
+  let yearNow = engine.ecologicalYear;
+  while (yearNow < targetYear) {
+    await clickEl(cdp, '#advance');
+    await waitFor(cdp, `document.getElementById('year-value')?.textContent?.trim() === '${yearNow + 1}'`, 'workshop advance to Year ' + (yearNow + 1), 90000);
+    yearNow += 1;
+  }
+  await waitWorkshopPacksReady(cdp, 'workshop after advance');
+  await sleep(400);
+  const w7 = await evaluate(cdp, `(async () => {
+    const st = ${STORE};
+    const d = (${ADAPTER}).getActiveView25dDiagnostics();
+    return { year: st.state.view.source.ecologicalYear, counts: d.counts, deadwood: d.workshop.deadwood, brash: d.workshop.samples.brash,
+      omitted: d.workshop.samples.brashOmitted, stumpIds: d.workshop.samples.stumps.map((s) => s.treeId), webglErrors: d.webglErrors };
+  })()`);
+  const plannedConifers = plan.fell.filter((f) => f.speciesId === 'sitka-spruce' || f.speciesId === 'scots-pine').map((f) => f.treeId);
+  check(Number.isFinite(lastFelling) && w7.year === targetYear && w7.counts.brashMats === 0 && w7.brash.length === 0 && w7.deadwood.brashHistorical >= plannedConifers.length &&
+    plannedConifers.every((id) => w7.omitted.some((o) => o.treeId === id && o.reason === 'historical' && o.deathYear === engine.felledYears[id] && o.deathYear <= w7.year - 2)) &&
+    plan.fell.every((f) => w7.stumpIds.includes(f.treeId)) && w7.webglErrors === 0,
+    `W07 historical fellings draw no brash: at Year ${w7.year} (fellings in Year ${lastFelling}) brash mats ${w7.counts.brashMats}, ${w7.deadwood.brashHistorical} omitted as historical (${JSON.stringify(w7.omitted.slice(0, 6).map((o) => [o.treeId, o.deathYear, o.reason]))}); all ${plan.fell.length} stumps still drawn`);
+
+  // Two view switches: the pack resources belong to the mount, so the GPU geometry / texture totals return to the same values.
+  const mem = [];
+  for (let i = 0; i < 2; i++) {
+    await clickEl(cdp, '#view-mode-2d');
+    await wait2DReady(cdp, 'workshop switch to 2D ' + i);
+    await clickEl(cdp, '#view-mode-25d');
+    await wait25DReady(cdp, 'workshop switch to 2.5D ' + i);
+    await waitWorkshopPacksReady(cdp, 'workshop remount ' + i);
+    await sleep(400);
+    mem.push(await evaluate(cdp, `(async () => { const d = (${ADAPTER}).getActiveView25dDiagnostics(); return [d.memory.geometries, d.memory.textures, d.counts.workshopStumps]; })()`));
+  }
+  audit.collect();
+  const glErr = await evaluate(cdp, `(() => { const c = document.querySelector('#view25d-host canvas.view25d-canvas'); const gl = c ? c.getContext('webgl2') : null; return gl ? gl.getError() : -1; })()`);
+  check(JSON.stringify(mem[0]) === JSON.stringify(mem[1]) && glErr === 0 && audit.consoleIssues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0,
+    `W06 2D/2.5D switches keep identical GPU geometry/texture totals with the packs (${JSON.stringify(mem)}); gl.getError()=${glErr}; console=${audit.consoleIssues.length}, CSP=${audit.csp.length}, 404/5xx/external=${JSON.stringify(audit.bad)}`);
+  // W08: production frames filter complete-breakdown logs upstream, so a real-browser synthetic frame (the page's own
+  // geometry module and Three.js, with a second primitives set whose deadwood pack is ready) proves stage 5 is omitted
+  // while stage 0 uses the workshop log and -1 keeps the legacy path.
+  const w8 = await evaluate(cdp, `(async () => {
+    const G = ${GEOMETRY};
+    const prims = G.createSharedPrimitives();
+    await prims.assets.whenReady;
+    await prims.assets.deadwoodPack.whenReady;
+    const area = { areaId: 'W8', extent: { minXM: 0, minZM: 0, sideM: 40 },
+      polygon: [{ xm: 0, zm: 0 }, { xm: 40, zm: 0 }, { xm: 40, zm: 40 }, { xm: 0, zm: 40 }], groundElevations: [], items: [], planted: [],
+      pineRecruits: [], nativeRecruits: [], shelters: [], overlayCells: [],
+      deadwoodLogs: [0, -1, 5].map((stage, i) => ({ deadwoodId: 'W8-' + stage, treeId: 'T-W8-' + i, u: 10 + 8 * i, v: 20, xM: 10 + 8 * i, zM: 20, elevationM: 0,
+        dbhCm: 30, heightM: 18, lengthM: 18, stemDiameterM: 0.3, speciesId: 'sitka-spruce', decayStageIndex: stage, windBearing: 90 })) };
+    const b = G.buildStandScene({ areaId: 'W8', sceneRevision: 1, ecologicalYear: 5, mapMode: 'tree', selection: null, draftIds: [], visibleAreas: [area] }, prims);
+    const out = { pack: prims.assets.deadwoodPack.state, deadwood: b.workshop.deadwood, omitted: b.workshop.samples.logsOmitted,
+      logIds: b.deadwood.logs.map((l) => l.id), fallenLogs: b.counts.fallenLogs, workshopLogs: b.counts.workshopLogs };
+    b.dispose();
+    prims.dispose();
+    return out;
+  })()`);
+  check(w8.pack === 'ready' && w8.deadwood.logStage5Omitted === 1 && w8.fallenLogs === 2 && w8.workshopLogs === 1 && w8.deadwood.logFallback === 1 &&
+    !w8.logIds.includes('W8-5') && w8.logIds.includes('W8-0') && w8.logIds.includes('W8--1') && w8.omitted.length === 1 && w8.omitted[0].reason === 'complete-breakdown',
+    `W08 stage-5 (complete breakdown) logs are omitted in the browser renderer (omitted ${w8.deadwood.logStage5Omitted}; drawn ${JSON.stringify(w8.logIds)}: stage 0 workshop, -1 legacy path)`);
+  audit.collect();
+  check(audit.consoleIssues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0,
+    `W09 workshop phase ends with zero console / CSP / 404 / external issues after W07-W08 (console=${audit.consoleIssues.length}, CSP=${audit.csp.length}, bad=${JSON.stringify(audit.bad)})`);
+  telemetry.workshop.diagnostics = { w1, w2: { counts: w2.counts, deadwood: w2.deadwood, regen: w2.regen, snagLod: w2.snagLod, drawn: w2.drawn }, w4, w7, w8, mem };
+}
+
 (async () => {
   const { cdp, child, profile } = await launchEdge(vpW, vpH);
   try {
@@ -1048,7 +1358,7 @@ async function runMixedSpeciesPhase(cdp, audit) {
     const audit = makeAuditor(cdp);
 
     // Phases A-D (first playable slice checks) run unless --only-mixed 1 is passed for Phase E development.
-    if (!onlyMixed) {
+    if (!onlyMixed && !onlyWorkshop) {
     // ---- Phase A: Fresh 2D lazy-load check & 0.16 ha / 2-rack Sitka Scenario 1 loop ----
     await cdp.send('Page.navigate', { url: flatUrl });
     await sleep(300);
@@ -1240,10 +1550,10 @@ async function runMixedSpeciesPhase(cdp, audit) {
     await sleep(150);
     const rack2Id = plotInfo.areaIds[1];
     const rack1Id = plotInfo.areaIds[0];
-    await clickEl(cdp, `#area-switch [data-area="${rack2Id}"]`);
+    await clickEl(cdp, `#woodland-minimap [data-minimap-lane="${rack2Id}"] .minimap-poly`); // the whole-woodland minimap rack (the old #area-switch control was retired by the UI redesign)
     await sleep(250);
     const focusR2 = await evaluate(cdp, `(async () => ({ areaId: (${STORE}).state.areaId, target: (${ADAPTER}).getActiveView25dDiagnostics().camera.target }))()`);
-    await clickEl(cdp, `#area-switch [data-area="${rack1Id}"]`);
+    await clickEl(cdp, `#woodland-minimap [data-minimap-lane="${rack1Id}"] .minimap-poly`); // the whole-woodland minimap rack
     await sleep(250);
     const focusR1 = await evaluate(cdp, `(async () => ({ areaId: (${STORE}).state.areaId, target: (${ADAPTER}).getActiveView25dDiagnostics().camera.target }))()`);
     check(focusR2.areaId === rack2Id && focusR1.areaId === rack1Id && Math.hypot(focusR2.target[0] - focusR1.target[0], focusR2.target[2] - focusR1.target[2]) > 5,
@@ -1284,9 +1594,9 @@ async function runMixedSpeciesPhase(cdp, audit) {
     check(Boolean(targetTree), `A08 located unoccluded 3D tree crown for real raycast click (${targetTree ? targetTree.treeId : 'none'})`);
 
     await clickPoint(cdp, targetTree.clientX, targetTree.clientY);
-    await waitFor(cdp, `document.getElementById('insp-id')?.textContent === ${JSON.stringify(targetTree.treeId)}`, 'inspector shows clicked tree');
-    const inspCheck = await evaluate(cdp, `(() => ({
-      id: document.getElementById('insp-id')?.textContent || '',
+    await waitFor(cdp, inspShows(targetTree.treeId), 'inspector shows clicked tree');
+    const inspCheck = await evaluate(cdp, `(async () => ({
+      id: await ${INSP_TREE_ID_EXPR},
       role: document.getElementById('insp-role')?.textContent || '',
       keyText: document.getElementById('insp-key')?.textContent || '',
     }))()`);
@@ -1340,9 +1650,11 @@ async function runMixedSpeciesPhase(cdp, audit) {
     check(!afterExec.isLiving && afterExec.deathCause === 'fell' && afterExec.counts.stumps >= 1 && afterExec.webglErrors === 0,
       `A13 Execute converts felled competitor ${compId} into 3D cut stump (stumps=${afterExec.counts.stumps}, living=${afterExec.counts.living})`);
 
-    // Advance 1 Year -> clean update, zero WebGL errors.
+    // Advance 1 Year -> clean update, zero WebGL errors. Since the UI redesign the Work Plan opens as a centred overlay that
+    // takes clicks, so it is closed with its own Close button first (as a player would; Close never changes the plan).
+    await closePlanOverlay(cdp);
     await clickEl(cdp, '#advance');
-    await waitFor(cdp, "document.getElementById('year-value')?.textContent?.trim() === '1'", 'Advance to Year 1');
+    await waitFor(cdp, "document.getElementById('year-value')?.textContent?.trim() === '1'", 'Advance to Year 1', 90000); // software WebGL: as the MG driver
     await sleep(300);
     const afterAdvance = await evaluate(cdp, `(async () => {
       const d = (${ADAPTER}).getActiveView25dDiagnostics();
@@ -1504,7 +1816,7 @@ async function runMixedSpeciesPhase(cdp, audit) {
       document.getElementById('quick-id').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       return firstId;
     })()`);
-    await waitFor(cdp, `document.getElementById('insp-id')?.textContent === ${JSON.stringify(preSel)}`, 'pre-fallback tree selected');
+    await waitFor(cdp, inspShows(preSel), 'pre-fallback tree selected');
     // Override canvas.getContext('webgl2') to return null.
     await evaluate(cdp, `(() => {
       const orig = HTMLCanvasElement.prototype.getContext;
@@ -1588,7 +1900,15 @@ async function runMixedSpeciesPhase(cdp, audit) {
     log(`INFO ${vpTag} D01 synced frame time (SwiftShader software WebGL) median=${telemetry.largeStand.syncedFrameMs.median} ms max=${telemetry.largeStand.syncedFrameMs.max} ms`);
     }
 
-    await runMixedSpeciesPhase(cdp, audit);
+    if (!onlyWorkshop) await runMixedSpeciesPhase(cdp, audit);
+    await runWorkshopPhase(cdp, audit);
+
+    // Harness: the opening introduction was closed through its real buttons after every page load (never page internals),
+    // and blank starts were opened through the real New woodland dialog.
+    check(harness.introDismissals > 0 && harness.introClicks.every((n) => n === 3),
+      `H01 Three-Page Opening Introduction closed via its real Next / Next / Begin buttons after every page load (${harness.introDismissals} loads, clicks ${JSON.stringify([...new Set(harness.introClicks)])})`);
+    log(`INFO ${vpTag} H02 blank starts opened via the real New dialog (built-in MA-1): ${JSON.stringify(harness.blankStartBootstraps)}`);
+    telemetry.harness = harness;
 
     // Final clean audit check.
     audit.collect();
