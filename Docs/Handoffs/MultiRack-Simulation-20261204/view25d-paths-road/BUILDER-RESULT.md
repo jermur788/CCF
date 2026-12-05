@@ -23,7 +23,8 @@
    snap points (end row on the snap line spanning the full corridor width) and the patch footprint / peak. It writes the
    generated block `PATHROAD_PAYLOAD_META` / `PATHROAD_PAYLOAD_BLOB_BASE64` / `PATHROAD_PAYLOAD_TEXTURES` at the end of the
    new module `paths-road.js` (u16 positions/uvs, i8 normals, u16 indices, de-duplicated buffers), plus
-   `paths-road-provenance.json` and a README section. `--check` writes nothing.
+   `paths-road-provenance.json`. `--check` writes nothing. (Corrected in Repair 2: the packer does **not** write the
+   README section; that section is maintained by hand, like the other packers' sections.)
 2. **New served module `view25d/paths-road.js`**, registered in `SitkaP1.Ui.csproj` (EmbeddedResource + LogicalName) and
    `MultiRoutes.cs` (one line, mirroring `geometry.js`; see deviation D-3), imported statically by `geometry.js`. It imports
    only the vendored Three.js (module graph stays acyclic). Exports:
@@ -120,9 +121,11 @@ road bend 704 / 391, patch 180 / 101; six 1024 px textures 5,509,486 bytes in to
 In the Angled 2.5D view, when two displayed racks share an edge, a grey crushed-stone forest road runs along that edge
 (5.6 m wide, 4 m pieces), dropping out where a standing tree would be in the way, with a gravel spill patch near each end of
 every continuous stretch. Inside the first rack, a worn-earth walking path runs along its longest outer edge. Both follow the
-ground (slopes and the Sitka micro-relief), sit a few millimetres above it, do not react to clicks (clicking them selects the
+ground (slopes and the Sitka micro-relief): the road's lowest running surface sits a few millimetres above the floor and its
+crown about 73 mm above it, the path tread a few millimetres above. They do not react to clicks (clicking them selects the
 ground underneath as before) and never cast shadows. On the Rack 1 / Rack 2 extraction corridor the road replaces the rack
-strip; the strip still shows where no road piece can be drawn or when the pack is unavailable.
+strip only where a road piece is drawn; the strip still shows across gaps (blocked road pieces, to within its 2.5 m grid),
+where no road exists, or when the pack is unavailable, and a walking path never covers it (Repair 2).
 
 ## Not verified
 
@@ -320,3 +323,179 @@ A  Docs/Handoffs/MultiRack-Simulation-20261204/view25d-paths-road/normal-green-s
   with a `NOTE`, and the committed `normal-green-sign-check.json` remains the record.
 - The other residual risks above still apply unchanged (footprint, endpoint-only shared edges, logs not gating, stepped
   sampler, open module ends).
+
+## REPAIR 2 — independent review `INDEPENDENT-REVIEW.md` (reviewer codex/gpt-6.2-sol, on `0547f8e5`) and `CONTRACT-DISPOSITION.md`
+
+Builder: claudeAgent/claude-opus-5-5/high (sole author, same as the original build and Repair 1, so this is not a review).
+Base of the repair: `0547f8e5`. Fence unchanged: `view25d/**`, `MultiRoutes.cs`, `SitkaP1.Ui.csproj`, `tests/view25d-slice/**` and
+this folder. **No visual check was done**: no browser, Edge, WSL or Unity run. Everything below comes from Node tests, the
+packer and the build.
+
+### F1 (Major) — footprint containment and stem scope: fixed
+
+- **Fix.** The 1 cm six-probe test is gone. `rectInsideRegion(rect, region)` in `paths-road.js` accepts a module only when
+  (1) its four corners, four edge mid-points and centre are inside or on the region, and (2) no boundary edge of the region
+  passes through the rectangle's open interior (`segmentEntersRectInterior`, Liang-Barsky against the rect shrunk by 1 µm).
+  (2) keeps the interior on one side of the boundary and (1) shows which side, so together they prove the whole rectangle is
+  contained, including at concave notches. Edge contact (running along a side or touching a corner) still passes.
+  `regionOfPolygons` builds the road's region as the pair's union: its boundary is every edge not shared, within 1 cm, with the
+  other polygon. Stem scope follows the packet: the road gates on `standingStemsOf([pairA, pairB])` and the path on
+  `standingStemsOf([itsArea])`. `stemsConsidered` is now `{ road, path, scope }`.
+- **Evidence (U09).** The review's notch polygon: module 0 passes the old six probes, yet it contains (1.25, 3), which is outside
+  the area. It is now skipped as `outside-area` and modules 1–9 stay. In a notched road union (B notched at x 41..42, z 0..6),
+  modules 0–1 are skipped although the old probes pass. A narrow union (B 2 m wide) skips every module. A third area's stem at
+  (40, 40.1), touching road module 9, does not gate the A/B road, while the same contact from a pair stem (B9) does. A stem in
+  B that touches path module 9 gates only the road. The segment test also has unit cases. **Mutant:** with the boundary check
+  disabled, U09 fails on the notch case.
+- **Residual.** An edge the two areas only partly share remains a boundary edge. That can only reject a module (it is
+  conservative) and never draws outside the areas.
+
+### F2 (Major) — strip fallback by span; a path never removes strip: fixed
+
+- **Fix.** `stripSpansAfterRoad(corridor, roadRects, 2.5)` in `paths-road.js` (pure) works on each clear strip module. It
+  subtracts the Z intervals covered by drawn road rects inside the strip's 4 m width (a Sutherland-Hodgman clip of each rect to
+  the strip band). Each remaining interval is drawn as a span, snapped **inward** onto the module's 2.5 m row grid
+  (`RACK_MODULE_STEP_M`, the only lengths the strip mesh cuts cleanly). A span therefore never runs under the road. The
+  uncovered remainder (`trimmedToGridM`) shows the relief skin, never a hole. `buildStandScene` draws those spans as strip
+  pieces and keeps the old behaviour (one span per module) whenever no road is drawn. Path modules are gated against the
+  strip spans that remain drawn (`derivePathsRoadLayout(..., { stripRectsFor })`) and are skipped as `strip-overlap`.
+  Diagnostics: `ground.rackStrip` now reports `eligibleModules`, `plannedSpans`, `replacedSpans`, `uncoveredSpans`,
+  `trimmedToGridM` and, as before, the actually drawn `modules` / `triangles` / `meshRects`. `ground.corridor.drawnModules` is
+  now the drawn count, and `eligibleModules` keeps the trunk-clear count.
+- **Evidence (U09).** (a) No road (racks x 0..20 / z 0..40 and x 20..40 / z 4..36, R1's east side first): the path skips its 8
+  modules over the strip as `strip-overlap`, both strip modules stay drawn (2 meshes, `corridor.drawnModules` 2, nothing
+  replaced) and no path vertex lies inside a drawn strip piece. (b) Partly blocked road (trunk (42.7, 18) blocks road module 4
+  only): the replaced spans are 0–16 and 20–40, the uncovered span 16–20 is drawn as strip span `0.0` at z 17.5–20 (1.5 m
+  trimmed to the grid) and lies wholly in the gap. A unit case confirms that a 20 m module partly covered (road 4–8) keeps
+  0–2.5 and 10–20. In the full-cover Sitka frame, the replaced spans are 0–20 and 20–40, with 0 strip meshes and
+  `corridor.drawnModules` 0. **Mutants:** the path ignoring strip fails (a); whole-module removal fails (b).
+- **Residual.** Up to 2.5 m of each uncovered span is not strip-textured, because of the mesh's row grid. Drawing the strip at
+  arbitrary lengths would need triangle clipping in `rackModuleGeometryData`, which I did not add. **Outside the fence:**
+  `tests/view25d-management-graphics/test-mg-units.mjs` GR-U13 fails on this branch (it already failed at `0547f8e5`). Its
+  frame has two racks sharing x = 20, so by contract the drawn road covers the one clear strip module end to end, while
+  GR-U13 still expects that module drawn. On base `41453697`, mg-units fails 2 of 118 (GR-U01 and the asset-crown height,
+  both pre-existing). On this branch it fails 3 of 118 (those two plus GR-U13). Updating GR-U13 needs a fence extension or a
+  coordinator decision.
+
+### F3 (Major) — heights from the drawn triangles: fixed
+
+- **Fix.** `geometry.js` keeps `areaDrawnSurface`, which gives the height of the floor triangles each area actually draws. For a
+  plain floor this is the new `createTriangleHeightQuery(positions)`: the same non-indexed triangles and per-vertex elevations
+  `pushPolygonTriangles` built for the ground mesh, bucketed on a 2 m grid, interpolated barycentrically, and null off them.
+  For a relief rack it is `reliefSkinSurfaceAt(skin, …)`. The layer's `terrainAt` tries the containing area, then the
+  corridor's area, then any other area. Only off every drawn floor does it fall back to an area sampler. It never samples the
+  fitted plane where a floor is drawn. Patches no longer add a fresh terrain sample to the undistorted host height. Each patch
+  vertex finds the host model triangle under it in host-local plan (`modelSurfaceHit`) and interpolates the host's
+  **conformed** vertex heights with the same weights, which a rigid placement preserves.
+- **Evidence (U09).** The non-planar plain floor has cell vertices at 1.0–1.9 m, a 0.5 m bump node and cell centres at 0 m, so
+  the sampler reads 0. All 6,817 corridor vertices sit on the drawn floor triangle at their point (worst 1.3e-7 m, tolerance
+  1e-4 m, highest base 1.628 m). The floor is rebuilt independently from the ground mesh attribute. On the Sitka relief frame,
+  all 6,817 corridor vertices equal the drawn skin (rebuilt from the skin mesh's own grid) plus their GLB local height
+  (worst 1.8e-7 m). On both frames, 404 patch vertices sit on their host piece's drawn mesh within 1.5e-7 / 1.2e-7 m. On the
+  supplied-terrain fixture, the patch match to the conformed host is exact to 1e-9. **Mutants:** sampler-only terrain fails
+  the plain-floor case (worst 1.6 m); terrain-plus-local patch heights fail the host-mesh case.
+- **Residual.** Open module ends and the retained 0.2 m skin band are still not seen on screen.
+
+### F4 (Medium) — diagnostics truth: fixed
+
+- **Fix.** `groundDiag.pathsRoad.drawn` is true only when a mesh was built. `drawnOutput` = `{ modules {road, path}, patches,
+  patchRects, meshes, meshCount, triangles }` is zero unless the layer was built. `layoutEligible` = `{ road, path, patches }`
+  is reported separately. In the layout summary, `drawnModules` is renamed `eligibleModules`. Every path candidate keeps its
+  own `skipReasons`, and `rejectedCandidateSkipReasons` sums the rejected candidates. The unavailable stub also carries a
+  zero `drawnOutput`.
+- **Evidence (U09, checked against the scene meshes).** Pending textures give drawn false, zero output and no paths-road mesh;
+  layoutEligible stays at 10 road and both strip modules remain the fallback. Failed textures give drawn false, zero output
+  and no mesh. A ready layer with nothing eligible (2 m square) gives drawn false and no mesh. A fully blocked layer gives
+  drawn false and no mesh, with `road:trunk` 10 and `rejectedCandidateSkipReasons {"path:trunk":30}` over 3 rejected edges.
+  Pending and failed use fresh module instances so the page-level image cache cannot leak between cases.
+
+### F5 — resolved by `CONTRACT-DISPOSITION.md`, applied
+
+- D-5a: the packer still proves pixel equality, and now also **pins the GLB's re-encoded ORM copy** (`ORM_GLB_IMAGE_SHA256`,
+  checked before the pixel comparison and recorded as `reencodedGlbImageSha256` in the provenance). U08 decodes every
+  embedded `data:` URI (new export `pathsRoadTextureUri`) and hashes the **shipped bytes** against the workshop pin, the
+  payload metadata and the provenance.
+- D-5b: U09 asserts the exact rule against the drawn surface (F3 above) and quotes the per-asset local bounds from the decoded
+  models: road [−25.0, 73.2] mm, path [−25.0, 24.7] mm, patch [−20.0, 28.4] mm. It also shows that the ±26 mm band holds only
+  for the path.
+- D-6: see F6.
+
+### F6 (Medium) — one mesh per material: fixed
+
+- `buildPathsRoadLayer` builds `paths-road:road` (road material: road pieces, then every gravel patch, including path-run
+  patches, since the patch uses `M_CCF_RoadGravel`) and `paths-road:path` (path material). `mesh.userData.pieces` records
+  each piece's vertex and index range. Patch diagnostics stay separate (`drawnOutput.patchRects`: corridor, run, end, host
+  module, centre, half sizes, triangles, host misses).
+- U09 asserts exactly two corridor meshes. The pentagon fixture gives road 3×704 + 4×180 and path 9×576. The scene fixture gives
+  road 10×704 + 4×180 and path 9×576. The Sitka frame gives road 7,040 + 720.
+
+### F7 (Medium) — check receipts: fixed
+
+- Bend angle: the packer and U08 both **measure** it from the decoded geometry, as the angle between the two end rows of
+  vertices. The packer also requires it to match the manifest snap directions and the manifest's 30 deg (whose origin text
+  must say "30 deg"), each within 0.05 deg, and emits `bendDeg` as the measured value rounded to 0.001. U08 measures path
+  30.001 deg, road 29.999 deg and both straights 0.000 deg, against 30 deg ± 0.05 deg and the packer's value ± 0.01 deg. The
+  model name is no longer read.
+- U08 hashes the embedded texture bytes actually shipped (see F5).
+- README ownership: the packer docstring, README and this file now say the README section is maintained by hand and not
+  written by the packer. The earlier claim in "What changed" item 1 is corrected.
+- Every `ok(true, …)` label in U08/U09 is replaced by an assertion on counted loop results (for example 5 models checked, 8
+  patches, 1,173 road vertices, 3 orientations). Tolerance-based checks state their tolerance in the label.
+
+### F8 (Minor) — provenance licence detail: fixed
+
+- `paths-road-provenance.json` (`source.licenceNote` plus the new `source.thirdPartyCc0Sources`) and the README state that the
+  geometry and cross-section blend masks are original workshop work (Blender Python, NumPy), while the six atlases composite
+  nine CC0 scans: eight Poly Haven sets (`forest_ground_04`, `forrest_ground_01`, `gravel_floor_02`, `leafy_grass`,
+  `mud_forest`, `pebble_ground_01`, `rock_ground_02`, `rocky_trail`) and one ambientCG set (`Moss002`). They reference the
+  workshop `reports/PROVENANCE-AND-LICENCES.md` and `textures/src/SOURCES.sha256`. Owner publication and production
+  licensing stay a separate gate. Authors and URLs are not copied; the report remains the source.
+
+### Commands and actual results (worktree root, after the repair edits, before the repair commit)
+
+| Command | Result |
+|---|---|
+| `dotnet build Tools/MultiRackSitkaP1Lab/src/Ui/SitkaP1.Ui.csproj -c Release` | Build succeeded, **0 Warning(s), 0 Error(s)** |
+| `node Tools/MultiRackSitkaP1Lab/build/2d-gate/module-graph.mjs` | exit 0, `MODULE-GRAPH PASS: 33 modules, acyclic, all reachable from main.js, 1 module script tag` |
+| `node …/test-paths-road-assets.mjs` (U08) | exit 0, `PATHS-ROAD-ASSETS PASS: 29 assertions` (workshop present; SHA256SUMS and 3b ran) |
+| `node …/test-paths-road-layout.mjs` (U09) | exit 0, `PATHS-ROAD-LAYOUT PASS: 67 assertions` |
+| `node …/test-species-geometry.mjs` | exit 0, `SPECIES-GEOMETRY PASS: 31 assertions` |
+| `node …/test-log-orientation.mjs` | exit 0, `LOG-ORIENTATION PASS: 8 finite bearings + 5 non-finite defaults + sloped normal …` |
+| `node …/test-scots-pine-assets.mjs` | exit 0, `SCOTS-PINE-ASSETS PASS: 30 assertions` |
+| `node …/test-scots-pine-picking.mjs` | exit 0, `SCOTS-PINE-PICKING PASS: 13 assertions` |
+| `node …/test-scots-pine-readiness.mjs` | exit 0, `SCOTS-PINE-READINESS PASS: 17 assertions` |
+| `node …/test-scots-pine-adapter-readiness.mjs` (U06) | exit 0, `SCOTS-PINE-ADAPTER-READINESS PASS: 23 assertions` |
+| `node …/test-scots-pine-driver-guard.mjs` | exit 0, `SCOTS-PINE-DRIVER-GUARD PASS: 10 assertions` |
+| `python3 -I -B …/pack-paths.py --exports /media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/exports --check` | exit 0; block reproducible PASS; provenance matches PASS; block sha256 `a2acfe1d40fe4b52f19f047bc635698c92c822b29deed12b90a8c3529a4e10f1` (7,403,945 bytes; changed from `54aa3b37…` only by the measured `bendDeg` values `0.0` / `30.0`) |
+| `git diff --name-only 41453697` | 16 paths, all inside the fence (unchanged set) |
+| `git diff --check 41453697` | exit 0 |
+| generated-tail check (`awk '/BEGIN GENERATED ASSET PAYLOAD/{p=1} p'` on base vs working `geometry.js`, sha256) | identical `695ffe0c…8ed7` (ASSET, GROUND and PINE blocks unchanged) |
+| `node tests/view25d-management-graphics/test-mg-units.mjs` (outside the diet, run for regression) | 3 of 118 fail: GR-U01 and asset crowns (both also fail on base `41453697`, 2 of 118), plus GR-U13 (strip replaced by the road, see F2 residual) |
+| mutation spot-checks on U09 (each applied, run, restored by file copy) | boundary check off, sampler terrain, path ignoring strip, terrain-plus-local patch, whole-module strip removal: **all 5 killed** |
+
+`run-view25d-slice-edge.sh` was not run (it needs the Windows node / Edge driver).
+
+### Files changed by this repair
+
+```
+M  Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/paths-road.js          (hand-written part + regenerated block: bendDeg)
+M  Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js            (hand-written part only)
+M  Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-paths.py
+M  Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/paths-road-provenance.json
+M  Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/README.md
+M  Tools/MultiRackSitkaP1Lab/tests/view25d-slice/test-paths-road-assets.mjs
+M  Tools/MultiRackSitkaP1Lab/tests/view25d-slice/test-paths-road-layout.mjs
+M  Docs/Handoffs/MultiRack-Simulation-20261204/view25d-paths-road/BUILDER-RESULT.md
+```
+
+`routing-ledger.jsonl` and the coordinator's `CONTRACT-DISPOSITION.md` stay untracked and unmodified. Whether to commit the
+disposition is the coordinator's decision.
+
+### Remaining risk after Repair 2
+
+- **No visual check.** Gravel appearance, normal strength, open module ends, the 0.2 m skin band, strip/road junctions at span
+  ends and loading cost have not been seen or measured on screen.
+- GR-U13 (mg-units, outside the fence) fails by contract until it is updated; see F2.
+- Strip spans are quantised to the 2.5 m grid (up to 2.5 m of an uncovered gap shows relief skin instead of strip).
+- I wrote this repair myself, so it needs a non-author review.
+- Earlier residuals stand: endpoint-only shared edges, logs not gating, no real MA-1 frame sampled, bends not placed.

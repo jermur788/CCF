@@ -107,6 +107,13 @@ export function decodePathsRoadPayload() {
   return decodedPathsRoadPayload;
 }
 
+// The exact data: URI embedded for one texture key (the bytes the browser decodes). Exposed so the asset test can hash the
+// shipped bytes themselves instead of trusting the metadata next to them.
+export function pathsRoadTextureUri(key) {
+  const t = PATHROAD_PAYLOAD_TEXTURES[key];
+  return t ? t.uri : null;
+}
+
 // Page-level image cache: each embedded data: URI is decoded once; GPU textures are created per mount from it.
 const pathsRoadImageCache = new Map();
 
@@ -329,8 +336,8 @@ function edgeFrame(edge) {
   return { start: { xM: a.xm, zM: a.zm }, end: { xM: b.xm, zM: b.zm }, lengthM: len, t, n: { x: t.z, z: -t.x } };
 }
 
-// Every standing stem the frame exposes, any displayed area: living / planned items, standing snags, planted saplings and
-// natural recruits. Felled stumps are driven over and never block; naturally dead trees lying down do not stand. Radius from
+// Every standing stem the frame exposes in the given areas (the road passes its pair, the path its own area): living /
+// planned items, standing snags, planted saplings and natural recruits. Felled stumps are driven over and never block; naturally dead trees lying down do not stand. Radius from
 // recorded DBH (dbhCm / 200), otherwise the 0.15 m stand-in.
 export function standingStemsOf(areas) {
   const out = [];
@@ -381,6 +388,70 @@ export function rectsOverlap(a, b) {
   return true;
 }
 
+// ---- Footprint containment: is a whole module rectangle inside the allowed region? -----------------------------------
+// The region is one area polygon (walking path) or the union of the road's pair of areas. A rectangle is inside when
+//   (1) its four corners, four edge mid-points and centre are inside or on the region, and
+//   (2) no boundary edge of the region passes through the rectangle's OPEN interior.
+// (2) alone keeps the interior on one side of the boundary and (1) says which side, so this proves full containment,
+// including at concave notches. A boundary edge that only touches the rectangle (runs along a side or meets a corner) is
+// allowed, so a corridor laid against an area edge still passes. Distances below CONTAIN_EPS_M count as touching.
+const CONTAIN_EPS_M = 1e-6;
+
+function pointOnSegment(x, z, a, b) {
+  const dx = b.xm - a.xm, dz = b.zm - a.zm;
+  const len2 = dx * dx + dz * dz;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - a.xm) * dx + (z - a.zm) * dz) / len2)) : 0;
+  return Math.hypot(a.xm + t * dx - x, a.zm + t * dz - z) <= CONTAIN_EPS_M;
+}
+
+function pointInOrOnPolygon(x, z, polygon) {
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) if (pointOnSegment(x, z, polygon[j], polygon[i])) return true;
+  return pointInPolygon(x, z, polygon);
+}
+
+// True when segment a-b ({xm, zm} points) passes through the open interior of rect. Liang-Barsky clipping in the rect's own
+// (along, across) frame against the rect shrunk by CONTAIN_EPS_M, so running along a side or touching a corner is not entry.
+export function segmentEntersRectInterior(a, b, rect) {
+  const local = (p) => {
+    const dx = p.xm - rect.cx, dz = p.zm - rect.cz;
+    return [dx * rect.t.x + dz * rect.t.z, dx * rect.n.x + dz * rect.n.z];
+  };
+  const p = local(a), q = local(b);
+  const limits = [rect.halfAlong - CONTAIN_EPS_M, rect.halfAcross - CONTAIN_EPS_M];
+  let t0 = 0, t1 = 1;
+  for (let axis = 0; axis < 2; axis++) {
+    const start = p[axis], d = q[axis] - p[axis], lim = limits[axis];
+    if (Math.abs(d) < 1e-15) {
+      if (start < -lim || start > lim) return false;
+      continue;
+    }
+    const ta = (-lim - start) / d, tb = (lim - start) / d;
+    t0 = Math.max(t0, Math.min(ta, tb));
+    t1 = Math.min(t1, Math.max(ta, tb));
+    if (t0 >= t1) return false;
+  }
+  return t1 - t0 > 1e-12;
+}
+
+// The allowed region of one or more polygons: their boundary is every edge not shared (within PATHS_ROAD_EDGE_TOLERANCE_M,
+// either winding) with another polygon of the set. Edges that only partly overlap stay boundary edges, which can only reject
+// a module (never draw one outside the areas).
+export function regionOfPolygons(polygons) {
+  const edgeLists = polygons.map(edgesOf);
+  const boundary = [];
+  edgeLists.forEach((edges, k) => {
+    for (const e of edges) if (!edgeLists.some((other, j) => j !== k && other.some((f) => sameEdge(e, f)))) boundary.push([e.a, e.b]);
+  });
+  return { polygons, boundary };
+}
+
+export function rectInsideRegion(rect, region) {
+  const c = rectCorners(rect);
+  const probes = [...c, ...c.map((p, i) => ({ xM: (p.xM + c[(i + 1) % 4].xM) / 2, zM: (p.zM + c[(i + 1) % 4].zM) / 2 })), { xM: rect.cx, zM: rect.cz }];
+  if (!probes.every((p) => region.polygons.some((poly) => pointInOrOnPolygon(p.xM, p.zM, poly)))) return false;
+  return !region.boundary.some(([a, b]) => segmentEntersRectInterior(a, b, rect));
+}
+
 // 4 m straight modules along one edge frame, centred on the edge (slack split evenly at both ends), offset across by acrossM.
 function corridorModules(kind, frame, widthM, moduleM, acrossM) {
   const count = Math.floor(frame.lengthM / moduleM + 1e-6);
@@ -397,7 +468,10 @@ function corridorModules(kind, frame, widthM, moduleM, acrossM) {
   return modules;
 }
 
-function gateModules(modules, stems, insideTest, avoidRects) {
+// Gates each module, first reason wins: 'trunk' (a standing stem of the given scope touches the footprint), 'outside-area'
+// (the footprint is not wholly inside the region), then each avoid entry in order ({ rects, reason }: 'road-overlap',
+// 'strip-overlap'), positive-area overlap only.
+function gateModules(modules, stems, region, avoid) {
   for (const m of modules) {
     const r = m.rect;
     const blocking = stems.filter((s) => {
@@ -407,14 +481,21 @@ function gateModules(modules, stems, insideTest, avoidRects) {
     });
     m.blockingCount = blocking.length;
     m.blockingIds = blocking.slice(0, 6).map((s) => s.id);
-    // Footprint inside the displayed area(s): the four corners and the two side mid-points, pulled 1 cm towards the centre.
-    const probes = [...rectCorners(r), { xM: r.cx + r.halfAcross * r.n.x, zM: r.cz + r.halfAcross * r.n.z }, { xM: r.cx - r.halfAcross * r.n.x, zM: r.cz - r.halfAcross * r.n.z }]
-      .map((p) => { const d = Math.hypot(p.xM - r.cx, p.zM - r.cz) || 1; return { xM: p.xM + ((r.cx - p.xM) / d) * 0.01, zM: p.zM + ((r.cz - p.zM) / d) * 0.01 }; });
+    m.skip = null;
     if (blocking.length > 0) m.skip = 'trunk';
-    else if (!probes.every((p) => insideTest(p.xM, p.zM))) m.skip = 'outside-area';
-    else if (avoidRects.some((o) => rectsOverlap(o, r))) m.skip = 'road-overlap';
+    else if (!rectInsideRegion(r, region)) m.skip = 'outside-area';
+    else {
+      const hit = avoid.find((a) => a.rects.some((o) => rectsOverlap(o, r)));
+      if (hit) m.skip = hit.reason;
+    }
     m.clear = m.skip === null;
   }
+}
+
+function skipCounts(modules) {
+  const out = {};
+  for (const m of modules) if (m.skip) out[m.kind + ':' + m.skip] = (out[m.kind + ':' + m.skip] || 0) + 1;
+  return out;
 }
 
 function runsOf(modules) {
@@ -436,19 +517,22 @@ const round3 = (v) => Number(v.toFixed(3));
 const ptOut = (p) => ({ xM: round3(p.xM), zM: round3(p.zM) });
 
 // Pure layout of the road, the walking path and the gravel patches for the displayed areas (frame.visibleAreas order).
-// dims defaults to the pack dimensions. Returns plain data; geometry is built by buildPathsRoadLayer.
-export function derivePathsRoadLayout(areas, dims = PATHS_ROAD_DIMENSIONS) {
+// dims defaults to the pack dimensions. options.stripRectsFor(roadRects), when given, returns the rack-strip footprints that
+// stay drawn once the road's clear modules replace the strip under them; walking-path modules overlapping those are skipped
+// ('strip-overlap': the road keeps priority on its corridor, the path yields to the strip). Returns plain data; geometry is
+// built by buildPathsRoadLayer. A module is 'eligible' here (clear of every gate); whether it is DRAWN depends on the
+// assets (see buildStandScene's pathsRoad.drawnOutput).
+export function derivePathsRoadLayout(areas, dims = PATHS_ROAD_DIMENSIONS, options = {}) {
   const shown = (areas || []).map((area) => ({ area, polygon: polygonOf(area) })).filter((a) => a.polygon);
-  const stems = standingStemsOf(shown.map((a) => a.area));
   const out = {
     derivation: 'presentation only: corridors derived from displayed area polygons and standing stems (geometry.js rackCorridorOf '
       + 'pattern); not a route plan, pathfinder, fetch-cost or load-bearing calculation',
     displayOnly: true,
-    stemsConsidered: stems.length,
+    stemsConsidered: { road: 0, path: 0, scope: 'road: standing stems of its pair of areas; path: standing stems of its own area' },
     road: { available: false, reason: null, areaIds: null, edge: null, widthM: dims.road.widthM, moduleLengthM: dims.road.moduleLengthM,
-      modules: [], drawnModules: 0, runs: [] },
+      modules: [], eligibleModules: 0, runs: [] },
     path: { available: false, reason: null, areaId: null, edge: null, inward: null, widthM: dims.path.widthM, moduleLengthM: dims.path.moduleLengthM,
-      candidates: [], modules: [], drawnModules: 0, runs: [] },
+      candidates: [], modules: [], eligibleModules: 0, runs: [], stripRectsAvoided: 0 },
     patches: [],
     bendsPlaced: 0,
   };
@@ -475,10 +559,12 @@ export function derivePathsRoadLayout(areas, dims = PATHS_ROAD_DIMENSIONS) {
     out.road.areaIds = [A.area.areaId, B.area.areaId];
     out.road.edge = { start: ptOut(frame.start), end: ptOut(frame.end), lengthM: round3(frame.lengthM), tangent: { x: round3(frame.t.x), z: round3(frame.t.z) }, polygonEdgeIndex: pair.edge.index };
     out.road.modules = corridorModules('road', frame, dims.road.widthM, dims.road.moduleLengthM, 0);
-    gateModules(out.road.modules, stems, (x, z) => pointInPolygon(x, z, A.polygon) || pointInPolygon(x, z, B.polygon), []);
-    out.road.drawnModules = out.road.modules.filter((m) => m.clear).length;
+    const roadStems = standingStemsOf([A.area, B.area]);
+    out.stemsConsidered.road = roadStems.length;
+    gateModules(out.road.modules, roadStems, regionOfPolygons([A.polygon, B.polygon]), []);
+    out.road.eligibleModules = out.road.modules.filter((m) => m.clear).length;
     out.road.runs = runsOf(out.road.modules);
-    out.road.available = out.road.drawnModules > 0;
+    out.road.available = out.road.eligibleModules > 0;
     if (out.road.modules.length === 0) out.road.reason = 'shared edge is shorter than one ' + dims.road.moduleLengthM + ' m module';
     else if (!out.road.available) out.road.reason = 'every ' + dims.road.widthM + ' m x ' + dims.road.moduleLengthM + ' m road module is blocked';
   }
@@ -490,6 +576,12 @@ export function derivePathsRoadLayout(areas, dims = PATHS_ROAD_DIMENSIONS) {
   const outer = edges[firstIdx].filter((e) => !shown.some((s, k) => k !== firstIdx && edges[k].some((f) => sameEdge(e, f))))
     .map((e) => ({ e, order: e.index })).sort((p, q) => (q.e.lengthM - p.e.lengthM) || (p.order - q.order));
   const roadRects = out.road.modules.filter((m) => m.clear).map((m) => m.rect);
+  const stripRects = typeof options.stripRectsFor === 'function' ? options.stripRectsFor(roadRects) || [] : [];
+  out.path.stripRectsAvoided = stripRects.length;
+  const pathStems = standingStemsOf([first.area]);
+  out.stemsConsidered.path = pathStems.length;
+  const pathRegion = regionOfPolygons([first.polygon]);
+  const pathAvoid = [{ rects: roadRects, reason: 'road-overlap' }, { rects: stripRects, reason: 'strip-overlap' }];
   for (const { e } of outer) {
     const frame = edgeFrame(e);
     // Left normal of the ORIGINAL edge direction (a -> b) is (-dz, dx); flip for clockwise loops. Then express it on n.
@@ -497,12 +589,14 @@ export function derivePathsRoadLayout(areas, dims = PATHS_ROAD_DIMENSIONS) {
     const inward = { x: -ez * inwardSign, z: ex * inwardSign };
     const acrossSign = inward.x * frame.n.x + inward.z * frame.n.z >= 0 ? 1 : -1;
     const modules = corridorModules('path', frame, dims.path.widthM, dims.path.moduleLengthM, acrossSign * dims.path.widthM / 2);
-    gateModules(modules, stems, (x, z) => pointInPolygon(x, z, first.polygon), roadRects);
-    const drawn = modules.filter((m) => m.clear).length;
-    out.path.candidates.push({ polygonEdgeIndex: e.index, lengthM: round3(e.lengthM), modules: modules.length, drawnModules: drawn, chosen: false });
-    if (drawn > 0) {
+    gateModules(modules, pathStems, pathRegion, pathAvoid);
+    const eligible = modules.filter((m) => m.clear).length;
+    // Every candidate keeps its own skip causes, so a fully rejected edge still says why.
+    out.path.candidates.push({ polygonEdgeIndex: e.index, lengthM: round3(e.lengthM), modules: modules.length, eligibleModules: eligible,
+      skipReasons: skipCounts(modules), chosen: false });
+    if (eligible > 0) {
       out.path.candidates[out.path.candidates.length - 1].chosen = true;
-      Object.assign(out.path, { available: true, modules, drawnModules: drawn, runs: runsOf(modules), inward: { x: round3(inward.x), z: round3(inward.z) },
+      Object.assign(out.path, { available: true, modules, eligibleModules: eligible, runs: runsOf(modules), inward: { x: round3(inward.x), z: round3(inward.z) },
         edge: { start: ptOut(frame.start), end: ptOut(frame.end), lengthM: round3(frame.lengthM), tangent: { x: round3(frame.t.x), z: round3(frame.t.z) }, polygonEdgeIndex: e.index } });
       break;
     }
@@ -552,10 +646,102 @@ export function pathsRoadSkinBreaks(holes) {
   return { xs: [...new Set(xs)], zs: [...new Set(zs)] };
 }
 
-// All drawn module and patch footprints (for strip replacement and tests).
+// Every eligible road and path module footprint (scatter exclusion and tests).
 export function pathsRoadDrawnRects(layout) {
   if (!layout) return [];
   return [...layout.road.modules, ...layout.path.modules].filter((m) => m.clear).map((m) => ({ ...m.rect, kind: m.kind, index: m.index }));
+}
+
+// ---- Rack strip fallback: replaced only where a drawn ROAD module covers it, by span -----------------------------------
+
+// Z range (world zM) of the part of an oriented rect inside the x band [x0, x1], or null when they share no area. Sutherland-
+// Hodgman clip of the rect's corners against x >= x0 and x <= x1.
+function rectZRangeInBand(rect, x0, x1) {
+  let poly = rectCorners(rect);
+  for (const [keep, cut] of [[(p) => p.xM >= x0, x0], [(p) => p.xM <= x1, x1]]) {
+    const next = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      if (keep(a)) next.push(a);
+      if (keep(a) !== keep(b)) {
+        const t = (cut - a.xM) / (b.xM - a.xM);
+        next.push({ xM: cut, zM: a.zM + t * (b.zM - a.zM) });
+      }
+    }
+    poly = next;
+    if (poly.length < 3) return null;
+  }
+  let twice = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    twice += a.xM * b.zM - b.xM * a.zM;
+  }
+  if (Math.abs(twice) / 2 < 1e-9) return null;
+  return [Math.min(...poly.map((p) => p.zM)), Math.max(...poly.map((p) => p.zM))];
+}
+
+// Plans which rack-strip pieces stay drawn once the drawn road modules (roadRects) take over the strip under them.
+// corridor is geometry.js rackCorridorOf output (north-south strip, centreXM, widthM, modules { index, z0M, z1M, lengthM,
+// clear }). For each clear strip module, the Z intervals any road rect covers inside the strip's width are subtracted; each
+// remaining interval is drawn as a span snapped INWARD onto the module's stepM row grid (the strip mesh is only cut cleanly on
+// that grid), so a span never runs under the road; the uncovered remainder (< stepM per span, reported as trimmedM) shows the
+// relief skin, never a hole. An untouched module is one span equal to the module. Pure.
+export function stripSpansAfterRoad(corridor, roadRects, stepM) {
+  const out = { eligibleModules: [], spans: [], replaced: [], uncovered: [], trimmedM: 0 };
+  if (!corridor || !corridor.available) return out;
+  const x0 = corridor.centreXM - corridor.widthM / 2, x1 = corridor.centreXM + corridor.widthM / 2;
+  let trimmed = 0;
+  for (const m of corridor.modules) {
+    if (!m.clear) continue;
+    out.eligibleModules.push(m.index);
+    const cuts = [];
+    for (const r of roadRects || []) {
+      const z = rectZRangeInBand(r, x0, x1);
+      if (!z) continue;
+      const a = Math.max(z[0], m.z0M), b = Math.min(z[1], m.z1M);
+      if (b - a > 1e-6) cuts.push([a, b]);
+    }
+    if (cuts.length === 0) {
+      out.spans.push({ label: String(m.index), module: m.index, part: null, z0M: m.z0M, z1M: m.z1M, lengthM: m.lengthM });
+      continue;
+    }
+    cuts.sort((p, q) => p[0] - q[0]);
+    const merged = [];
+    for (const c of cuts) {
+      const last = merged[merged.length - 1];
+      if (last && c[0] <= last[1] + 1e-6) last[1] = Math.max(last[1], c[1]);
+      else merged.push(c.slice());
+    }
+    for (const [a, b] of merged) out.replaced.push({ module: m.index, z0M: round3(a), z1M: round3(b) });
+    const gaps = [];
+    let cursor = m.z0M;
+    for (const [a, b] of merged) {
+      if (a - cursor > 1e-6) gaps.push([cursor, a]);
+      cursor = Math.max(cursor, b);
+    }
+    if (m.z1M - cursor > 1e-6) gaps.push([cursor, m.z1M]);
+    let part = 0;
+    for (const [a, b] of gaps) {
+      out.uncovered.push({ module: m.index, z0M: round3(a), z1M: round3(b) });
+      const s0 = m.z0M + Math.ceil((a - m.z0M) / stepM - 1e-6) * stepM;
+      const s1 = m.z0M + Math.floor((b - m.z0M) / stepM + 1e-6) * stepM;
+      const len = s1 - s0;
+      if (len >= stepM - 1e-6) {
+        out.spans.push({ label: m.index + '.' + part, module: m.index, part, z0M: s0, z1M: s1, lengthM: len });
+        part += 1;
+        trimmed += (b - a) - len;
+      } else {
+        trimmed += b - a;
+      }
+    }
+  }
+  out.trimmedM = round3(trimmed);
+  return out;
+}
+
+// Footprint rect of one planned strip span (for the path's 'strip-overlap' gate and tests).
+export function stripSpanRect(corridor, span) {
+  return { cx: corridor.centreXM, cz: (span.z0M + span.z1M) / 2, t: { x: 0, z: 1 }, n: { x: 1, z: 0 }, halfAlong: span.lengthM / 2, halfAcross: corridor.widthM / 2 };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -591,13 +777,14 @@ export function moduleLocalToWorld(rect, lx, lz) {
   return toWorld(modulePlacement(rect), lx, lz);
 }
 
-// Height of a model's own surface (local metres above its floor) at local (x, z): barycentric over its triangles in plan;
-// the highest hit wins. null outside the model.
-export function modelSurfaceLocalY(model, lx, lz) {
+// The model triangle under local (x, z) in plan whose surface is highest there: { a, b, c } vertex indices, barycentric
+// weights { l1, l2, l3 } and the local height y. null outside the model.
+export function modelSurfaceHit(model, lx, lz) {
   const p = model.position, idx = model.index;
   let best = null;
   for (let t = 0; t < idx.length; t += 3) {
-    const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+    const ia = idx[t], ib = idx[t + 1], ic = idx[t + 2];
+    const a = ia * 3, b = ib * 3, c = ic * 3;
     const x1 = p[a], z1 = p[a + 2], x2 = p[b], z2 = p[b + 2], x3 = p[c], z3 = p[c + 2];
     const det = (z2 - z3) * (x1 - x3) + (x3 - x2) * (z1 - z3);
     if (Math.abs(det) < 1e-12) continue;
@@ -606,26 +793,33 @@ export function modelSurfaceLocalY(model, lx, lz) {
     const l3 = 1 - l1 - l2;
     if (l1 < -1e-7 || l2 < -1e-7 || l3 < -1e-7) continue;
     const y = l1 * p[a + 1] + l2 * p[b + 1] + l3 * p[c + 1];
-    if (best === null || y > best) best = y;
+    if (best === null || y > best.y) best = { a: ia, b: ib, c: ic, l1, l2, l3, y };
   }
   return best;
 }
 
-// Appends one placed model to merged arrays. Each vertex: world y = terrainAt(x, zM) + localY (+ lift(lx, lz) for a patch on a
-// host surface), so the piece bends with the shown ground with its surface just above it and its skirt buried. Normals are
-// rotated with the placement and tilted by the terrain gradient (heightfield displacement), UVs copied.
-function appendPlaced(out, model, pl, terrainAt, liftAt) {
+// Height of a model's own surface (local metres above its floor) at local (x, z); null outside the model.
+export function modelSurfaceLocalY(model, lx, lz) {
+  const hit = modelSurfaceHit(model, lx, lz);
+  return hit ? hit.y : null;
+}
+
+// Appends one placed model to merged arrays and returns its piece record (vertex / index ranges in the merged mesh). Each
+// vertex: world y = base + localY, where base is terrainAt(x, zM) (the ground the viewer sees) or, for a patch, baseAt(world)
+// (the drawn surface of its host piece). Normals are rotated with the placement and tilted by the terrain gradient
+// (heightfield displacement), UVs copied. out.ground records each vertex's base and out.offsets its local height.
+function appendPlaced(out, model, pl, terrainAt, baseAt) {
   const base = out.positions.length / 3;
+  const indexStart = out.index.length;
   const n = model.vertexCount;
   const p = model.position, nr = model.normal, uv = model.uv;
   for (let i = 0; i < n; i++) {
     const lx = p[i * 3], ly = p[i * 3 + 1], lz = p[i * 3 + 2];
     const w = toWorld(pl, lx, lz);
-    const ground = terrainAt(w.xM, w.zM);
-    const lift = liftAt ? liftAt(lx, lz, w) : 0;
-    const y = ground + lift + ly;
+    const ground = baseAt ? baseAt(w) : terrainAt(w.xM, w.zM);
+    const y = ground + ly;
     out.positions.push(w.xM, y, w.zM === 0 ? 0 : -w.zM);
-    out.offsets.push(lift + ly);
+    out.offsets.push(ly);
     out.ground.push(ground);
     // Rotate the normal (local -> scene) ...
     const nx = nr[i * 3] / 127, ny = nr[i * 3 + 1] / 127, nz = nr[i * 3 + 2] / 127;
@@ -643,9 +837,10 @@ function appendPlaced(out, model, pl, terrainAt, liftAt) {
   }
   for (let t = 0; t < model.index.length; t++) out.index.push(base + model.index[t]);
   out.triangles += model.indexCount / 3;
+  return { model: model.key, vertexStart: base, vertexCount: n, indexStart, indexCount: model.index.length };
 }
 
-function mergedMesh(out, material, role, dynamicGeometries) {
+function mergedMesh(out, material, role, dynamicGeometries, extraUserData) {
   if (out.index.length === 0) return null;
   const vertexCount = out.positions.length / 3;
   const geo = new BufferGeometry();
@@ -662,73 +857,102 @@ function mergedMesh(out, material, role, dynamicGeometries) {
   mesh.receiveShadow = true;
   mesh.castShadow = false;
   mesh.raycast = () => {}; // display only: never picked, picks land on the engine-elevation ground
-  mesh.userData = { role, displayOnly: true };
+  mesh.userData = { role, displayOnly: true, ...extraUserData };
   return mesh;
 }
 
-// Builds the merged, terrain-conforming meshes of a layout: one mesh per role ('paths-road:road', 'paths-road:path',
-// 'paths-road:patch'; road pieces and patches share the road material). terrainAt(xM, zM, areaId) must return the ground the
-// viewer sees there. Every per-build geometry is pushed to dynamicGeometries (the caller disposes it on rebuild / unmount);
-// the shared materials belong to the assets. Returns { meshes, diag, buffers } (buffers: positions / ground / local offsets
-// per role, for tests and diagnostics).
+// Builds the merged, terrain-conforming meshes of a layout, one mesh per MATERIAL: 'paths-road:road' (road material: every
+// road piece, then every gravel patch) and 'paths-road:path' (path material: every path piece). terrainAt(xM, zM, areaId)
+// must return the ground the viewer sees (the drawn floor triangles). A patch does not sample the terrain for its height: it
+// sits on the already-conformed host piece, interpolating the host's drawn vertex heights over the host triangle under it
+// (the same triangle and weights in host-local plan, which a rigid placement preserves). Every per-build geometry is pushed
+// to dynamicGeometries (the caller disposes it on rebuild / unmount); the shared materials belong to the assets. Returns
+// { meshes, diag, buffers } (buffers.road / buffers.path: positions, per-vertex base height and local offset, and pieces).
 export function buildPathsRoadLayer(layout, assets, terrainAt, dynamicGeometries) {
   const dims = PATHS_ROAD_DIMENSIONS;
   const roadModel = assets.models[dims.road.model].data;
   const pathModel = assets.models[dims.path.model].data;
   const patchModel = assets.models[dims.patch.model].data;
-  const fresh = () => ({ positions: [], normals: [], uvs: [], index: [], offsets: [], ground: [], triangles: 0 });
-  const buf = { road: fresh(), path: fresh(), patch: fresh() };
+  const fresh = () => ({ positions: [], normals: [], uvs: [], index: [], offsets: [], ground: [], triangles: 0, pieces: [] });
+  const buf = { road: fresh(), path: fresh() };
   const roadAreas = layout.road.areaIds || [];
-  for (const m of layout.road.modules) {
-    if (!m.clear) continue;
-    appendPlaced(buf.road, roadModel, modulePlacement(m.rect), (x, z) => terrainAt(x, z, roadAreas[0]));
+  const hostPieces = new Map();
+  const triangles = { road: 0, path: 0, patch: 0, total: 0 };
+  for (const [kind, corridor, model, areaId] of [['road', layout.road, roadModel, roadAreas[0]], ['path', layout.path, pathModel, layout.path.areaId]]) {
+    for (const m of corridor.modules) {
+      if (!m.clear) continue;
+      const piece = appendPlaced(buf[kind], model, modulePlacement(m.rect), (x, z) => terrainAt(x, z, areaId));
+      Object.assign(piece, { kind, module: m.index });
+      buf[kind].pieces.push(piece);
+      hostPieces.set(kind + ':' + m.index, piece);
+      triangles[kind] += model.indexCount / 3;
+    }
   }
-  for (const m of layout.path.modules) {
-    if (!m.clear) continue;
-    appendPlaced(buf.path, pathModel, modulePlacement(m.rect), (x, z) => terrainAt(x, z, layout.path.areaId));
-  }
+  const patchDiag = [];
   for (const pt of layout.patches) {
-    const corridor = pt.corridor === 'road' ? layout.road : layout.path;
-    const host = corridor.modules[pt.hostModule];
+    const host = hostPieces.get(pt.corridor + ':' + pt.hostModule);
+    const hostBuf = buf[pt.corridor];
     const hostModel = pt.corridor === 'road' ? roadModel : pathModel;
-    const hostPl = modulePlacement(host.rect);
+    const hostPl = modulePlacement((pt.corridor === 'road' ? layout.road : layout.path).modules[pt.hostModule].rect);
     const areaId = pt.corridor === 'road' ? roadAreas[0] : layout.path.areaId;
-    // The patch rides on its host piece: lifted by the host's own local surface height under each patch vertex.
-    appendPlaced(buf.patch, patchModel, patchPlacement(pt.rect), (x, z) => terrainAt(x, z, areaId), (lx, lz, w) => {
+    const hostY = (i) => hostBuf.positions[(host.vertexStart + i) * 3 + 1];
+    let hostMisses = 0;
+    const piece = appendPlaced(buf.road, patchModel, patchPlacement(pt.rect), (x, z) => terrainAt(x, z, areaId), (w) => {
       const hl = toLocal(hostPl, w.xM, w.zM);
-      const y = modelSurfaceLocalY(hostModel, hl.lx, hl.lz);
-      return y === null ? 0 : y;
+      const hit = modelSurfaceHit(hostModel, hl.lx, hl.lz);
+      if (!hit) { hostMisses += 1; return terrainAt(w.xM, w.zM, areaId); }
+      return hit.l1 * hostY(hit.a) + hit.l2 * hostY(hit.b) + hit.l3 * hostY(hit.c);
     });
+    Object.assign(piece, { kind: 'patch', corridor: pt.corridor, hostModule: pt.hostModule, end: pt.end, run: pt.run });
+    buf.road.pieces.push(piece);
+    triangles.patch += patchModel.indexCount / 3;
+    patchDiag.push({ corridor: pt.corridor, run: pt.run, end: pt.end, hostModule: pt.hostModule, mesh: 'paths-road:road',
+      centre: { xM: round3(pt.rect.cx), zM: round3(pt.rect.cz) }, halfAlong: round3(pt.rect.halfAlong), halfAcross: round3(pt.rect.halfAcross),
+      triangles: patchModel.indexCount / 3, hostMisses });
   }
+  triangles.total = triangles.road + triangles.path + triangles.patch;
+  const pieceOut = (p) => ({ ...p });
   const meshes = [
-    mergedMesh(buf.road, assets.models[dims.road.model].material, 'paths-road:road', dynamicGeometries),
-    mergedMesh(buf.path, assets.models[dims.path.model].material, 'paths-road:path', dynamicGeometries),
-    mergedMesh(buf.patch, assets.models[dims.patch.model].material, 'paths-road:patch', dynamicGeometries),
+    mergedMesh(buf.road, assets.models[dims.road.model].material, 'paths-road:road', dynamicGeometries,
+      { material: 'road', includes: ['road', 'patch'], pieces: buf.road.pieces.map(pieceOut) }),
+    mergedMesh(buf.path, assets.models[dims.path.model].material, 'paths-road:path', dynamicGeometries,
+      { material: 'path', includes: ['path'], pieces: buf.path.pieces.map(pieceOut) }),
   ].filter(Boolean);
   const diag = {
-    triangles: { road: buf.road.triangles, path: buf.path.triangles, patch: buf.patch.triangles, total: buf.road.triangles + buf.path.triangles + buf.patch.triangles },
-    meshes: meshes.map((m) => ({ name: m.name, role: m.userData.role, material: m.material.name, triangles: m.geometry.index.count / 3, pickable: false, castShadow: false, receiveShadow: true })),
+    modules: { road: buf.road.pieces.filter((p) => p.kind === 'road').length, path: buf.path.pieces.length },
+    patches: patchDiag.length,
+    patchRects: patchDiag,
+    triangles,
+    meshes: meshes.map((m) => ({ name: m.name, role: m.userData.role, material: m.material.name, includes: m.userData.includes,
+      triangles: m.geometry.index.count / 3, pickable: false, castShadow: false, receiveShadow: true })),
   };
   return { meshes, diag, buffers: buf };
 }
 
-// Diagnostics summary of a layout (plain data; module rectangles reduced to centres).
+// Diagnostics summary of a layout (plain data; module rectangles reduced to centres). Everything here is LAYOUT eligibility:
+// what the gates allow. Drawn output (modules / meshes / triangles actually built) is reported by buildStandScene.
 export function pathsRoadLayoutSummary(layout) {
-  const skipReasons = {};
   const moduleOut = (m) => ({ index: m.index, clear: m.clear, skip: m.skip, centre: { xM: round3(m.rect.cx), zM: round3(m.rect.cz) }, blockingIds: m.blockingIds, blockingCount: m.blockingCount });
-  for (const m of [...layout.road.modules, ...layout.path.modules]) if (m.skip) skipReasons[m.kind + ':' + m.skip] = (skipReasons[m.kind + ':' + m.skip] || 0) + 1;
+  const skipReasons = skipCounts([...layout.road.modules, ...layout.path.modules]);
+  // Causes of every path candidate edge that was rejected outright (no eligible module), summed.
+  const rejectedCandidateSkipReasons = {};
+  for (const c of layout.path.candidates) {
+    if (c.chosen) continue;
+    for (const [k, v] of Object.entries(c.skipReasons || {})) rejectedCandidateSkipReasons[k] = (rejectedCandidateSkipReasons[k] || 0) + v;
+  }
   return {
     derivation: layout.derivation,
     corridorCount: (layout.road.available ? 1 : 0) + (layout.path.available ? 1 : 0),
     stemsConsidered: layout.stemsConsidered,
     road: { available: layout.road.available, reason: layout.road.reason, areaIds: layout.road.areaIds, edge: layout.road.edge, widthM: layout.road.widthM,
-      moduleTotal: layout.road.modules.length, drawnModules: layout.road.drawnModules, runs: layout.road.runs, modules: layout.road.modules.map(moduleOut) },
+      moduleTotal: layout.road.modules.length, eligibleModules: layout.road.eligibleModules, runs: layout.road.runs, modules: layout.road.modules.map(moduleOut) },
     path: { available: layout.path.available, reason: layout.path.reason, areaId: layout.path.areaId, edge: layout.path.edge, inward: layout.path.inward, widthM: layout.path.widthM,
-      candidates: layout.path.candidates, moduleTotal: layout.path.modules.length, drawnModules: layout.path.drawnModules, runs: layout.path.runs, modules: layout.path.modules.map(moduleOut) },
+      candidates: layout.path.candidates, moduleTotal: layout.path.modules.length, eligibleModules: layout.path.eligibleModules, runs: layout.path.runs,
+      stripRectsAvoided: layout.path.stripRectsAvoided, modules: layout.path.modules.map(moduleOut) },
     moduleTotals: { road: layout.road.modules.length, path: layout.path.modules.length },
-    drawnModules: { road: layout.road.drawnModules, path: layout.path.drawnModules },
+    layoutEligible: { road: layout.road.eligibleModules, path: layout.path.eligibleModules, patches: layout.patches.length },
     skipReasons,
-    patchCount: layout.patches.length,
+    rejectedCandidateSkipReasons,
     patches: layout.patches.map((p) => ({ corridor: p.corridor, end: p.end, hostModule: p.hostModule, centre: { xM: round3(p.rect.cx), zM: round3(p.rect.cz) } })),
     bendsPlaced: layout.bendsPlaced,
     bendsNote: 'bend pieces are decoded and tested but not placed: the view exposes no authoritative curved corridor',
@@ -738,7 +962,7 @@ export function pathsRoadLayoutSummary(layout) {
 // ==== BEGIN GENERATED PATHS-ROAD PAYLOAD (view25d/assets/pack-paths.py; regenerate, never edit by hand) ==== //
 // Offline conversion of the Walking Path & Gravel Forest Road pack (manifest sha256 b0e100947bea168d2f2fcc962ec988e1417d1efb8aabedf795c867d247e74c22).
 // Vertex data: positions/uvs uint16 quantised against per-mesh min/max, normals int8, indices uint16.
-const PATHROAD_PAYLOAD_META = {"format":"ccf-view25d-paths-road/1","materials":{"path":{"albedo":"ccf-path-albedo","glbMaterial":"M_CCF_PathVerge","normal":"ccf-path-normal","orm":"ccf-path-orm","textureSet":"ccf_path_*"},"road":{"albedo":"ccf-road-albedo","glbMaterial":"M_CCF_RoadGravel","normal":"ccf-road-normal","orm":"ccf-road-orm","textureSet":"ccf_road_*"}},"models":{"forest_road_bend_30deg":{"bboxGltf":{"max":[2.799999952316284,0.07174567878246307,2.701925277709961],"min":[-2.964899778366089,-0.02500000037252903,-2.701925277709961]},"bendDeg":30,"corridorWidthM":5.6,"index":9,"indexCount":2112,"lengthM":null,"material":"road","normal":11,"position":10,"positionMax":[2.799999952316284,0.07174567878246307,2.701925277709961],"positionMin":[-2.964899778366089,-0.02500000037252903,-2.701925277709961],"sizeM":[5.765,5.404,0.097],"skirtEdgeM":-0.025,"snapPoints":{"A_entry":{"outward":[-0.2588,0.0,0.9659],"position":[-0.2603,0.0,1.9772],"rowVertices":23},"B_exit":{"outward":[-0.2588,0.0,-0.9659],"position":[-0.2603,0.0,-1.9772],"rowVertices":23}},"source":"glb/forest_road_bend_30deg.glb","sourceSha256":"16c02b29a273e4a625769e3ab4ecc57224f2125152c7bc0d0c126eb0414ea224","surfaceAboveFloorMinM":0.0059,"surfaceWidthM":{"at_ends":3.5,"inside":{"ends":3.5,"max":3.592,"min":3.412}},"triangles":704,"uv":8,"uvMax":[1.0,0.7265625],"uvMin":[0.0,0.0234375],"vertexCount":391},"forest_road_straight_4m":{"bboxGltf":{"max":[2.799999952316284,0.07320960611104965,2.0],"min":[-2.799999952316284,-0.02500000037252903,-2.0]},"bendDeg":0,"corridorWidthM":5.6,"index":9,"indexCount":2112,"lengthM":4.0,"material":"road","normal":7,"position":6,"positionMax":[2.799999952316284,0.07320960611104965,2.0],"positionMin":[-2.799999952316284,-0.02500000037252903,-2.0],"sizeM":[5.6,4.0,0.098],"skirtEdgeM":-0.025,"snapPoints":{"A_entry":{"outward":[0.0,0.0,1.0],"position":[0.0,0.0,2.0],"rowVertices":23},"B_exit":{"outward":[-0.0,0.0,-1.0],"position":[0.0,0.0,-2.0],"rowVertices":23}},"source":"glb/forest_road_straight_4m.glb","sourceSha256":"f12205841f78ece857b918417db15f97a394763ea8c80f6355ff3bac962e2a87","surfaceAboveFloorMinM":0.0056,"surfaceWidthM":{"at_ends":3.5,"inside":{"ends":3.5,"max":3.591,"min":3.401}},"triangles":704,"uv":8,"uvMax":[1.0,0.7265625],"uvMin":[0.0,0.0234375],"vertexCount":391},"road_gravel_patch_01":{"bboxGltf":{"max":[0.826240062713623,0.02842739224433899,0.5239042639732361],"min":[-0.8116753101348877,-0.019999999552965164,-0.515255868434906]},"footprintM":[1.638,1.039],"index":15,"indexCount":540,"material":"road","normal":13,"peakM":0.0284,"position":12,"positionMax":[0.826240062713623,0.02842739224433899,0.5239042639732361],"positionMin":[-0.8116753101348877,-0.019999999552965164,-0.515255868434906],"sizeM":[1.638,1.039,0.048],"skirtEdgeM":-0.02,"source":"glb/road_gravel_patch_01.glb","sourceSha256":"f9d1ac1ed1729ec498e6d4ff9aee761ef3cbb7a662a17f107b194377a3cb6674","triangles":180,"uv":14,"uvMax":[0.3751687705516815,0.9875575304031372],"uvMin":[0.023272883147001266,0.7643004655838013],"vertexCount":101},"walking_path_bend_30deg":{"bboxGltf":{"max":[1.7999999523162842,0.02485162578523159,2.443106174468994],"min":[-1.9989739656448364,-0.02500000037252903,-2.443106174468994]},"bendDeg":30,"corridorWidthM":3.6,"index":3,"indexCount":1728,"lengthM":null,"material":"path","normal":5,"position":4,"positionMax":[1.7999999523162842,0.02485162578523159,2.443106174468994],"positionMin":[-1.9989739656448364,-0.02500000037252903,-2.443106174468994],"sizeM":[3.799,4.886,0.05],"skirtEdgeM":-0.025,"snapPoints":{"A_entry":{"outward":[-0.2588,0.0,0.9659],"position":[-0.2603,0.0,1.9772],"rowVertices":19},"B_exit":{"outward":[-0.2588,0.0,-0.9659],"position":[-0.2603,0.0,-1.9772],"rowVertices":19}},"source":"glb/walking_path_bend_30deg.glb","sourceSha256":"43bc8b83728b4c06c065c12ab4f8fa7a27476a7265d2ec3d58188b0da691c369","surfaceAboveFloorMinM":0.0049,"surfaceWidthM":{"at_ends":1.3,"inside":{"ends":1.3,"max":1.438,"min":1.247}},"triangles":576,"uv":2,"uvMax":[1.0,0.96875],"uvMin":[0.0,0.03125],"vertexCount":323},"walking_path_straight_4m":{"bboxGltf":{"max":[1.7999999523162842,0.02469249628484249,2.0],"min":[-1.7999999523162842,-0.02500000037252903,-2.0]},"bendDeg":0,"corridorWidthM":3.6,"index":3,"indexCount":1728,"lengthM":4.0,"material":"path","normal":1,"position":0,"positionMax":[1.7999999523162842,0.02469249628484249,2.0],"positionMin":[-1.7999999523162842,-0.02500000037252903,-2.0],"sizeM":[3.6,4.0,0.05],"skirtEdgeM":-0.025,"snapPoints":{"A_entry":{"outward":[0.0,0.0,1.0],"position":[0.0,0.0,2.0],"rowVertices":19},"B_exit":{"outward":[-0.0,0.0,-1.0],"position":[0.0,0.0,-2.0],"rowVertices":19}},"source":"glb/walking_path_straight_4m.glb","sourceSha256":"2c9764780f46b6cec24e0cd24d84a52dc8b32b84af062aa869719e26a14d4914","surfaceAboveFloorMinM":0.0045,"surfaceWidthM":{"at_ends":1.3,"inside":{"ends":1.3,"max":1.461,"min":1.292}},"triangles":576,"uv":2,"uvMax":[1.0,0.96875],"uvMin":[0.0,0.03125],"vertexCount":323}},"ormPacking":"R 255, G roughness (0.80-0.96), B 255 ignored (metallicFactor 0, roughnessFactor 1)","source":{"files":{"asset-manifest.json":"b0e100947bea168d2f2fcc962ec988e1417d1efb8aabedf795c867d247e74c22","glb/forest_road_bend_30deg.glb":"16c02b29a273e4a625769e3ab4ecc57224f2125152c7bc0d0c126eb0414ea224","glb/forest_road_straight_4m.glb":"f12205841f78ece857b918417db15f97a394763ea8c80f6355ff3bac962e2a87","glb/road_gravel_patch_01.glb":"f9d1ac1ed1729ec498e6d4ff9aee761ef3cbb7a662a17f107b194377a3cb6674","glb/walking_path_bend_30deg.glb":"43bc8b83728b4c06c065c12ab4f8fa7a27476a7265d2ec3d58188b0da691c369","glb/walking_path_straight_4m.glb":"2c9764780f46b6cec24e0cd24d84a52dc8b32b84af062aa869719e26a14d4914","textures/ccf_path_albedo.jpg":"35660ae7680af805bf3073e56b6242e5f71e20e56e25fdecb9d737f2da95f7a4","textures/ccf_path_normal.jpg":"5d317c6d3e17042d82291e8832eb35f0ee30a0d31780f6f7a16863387a1ffe62","textures/ccf_path_orm.png":"1575c3e67b500e331de87fe6244b27337662ec66869b4e61ec5a3eb362e7e031","textures/ccf_path_preview.jpg":"1438684e5f658f3d45cdef0a55d9909a6a2707d6e3df89528c4749466dc49373","textures/ccf_road_albedo.jpg":"299a98c0e491a194768831f9899f4ba17e77da5645f25a251167966f77bfbe70","textures/ccf_road_normal.jpg":"3c286fc9767b573c6b6bc10cdee67fbabfd9f8532e1a7668ed6a6e176fb8a59a","textures/ccf_road_orm.png":"fe1f5c43098827d10bf08794e47bb03a34df7355b56f20b91ecb92d5b864b72d","textures/ccf_road_preview.jpg":"e78d095ade7936569ea224c3b56223aa5b89bb7c6dc80303ea0fec26ad34ae48"},"manifestBytes":10936,"manifestSha256":"b0e100947bea168d2f2fcc962ec988e1417d1efb8aabedf795c867d247e74c22","pack":"Paths-And-Road-20261204/exports","sha256SumsSha256":"1640daa9022ae07a9eb3212f135d380d57a74d8f4815fec26774e32afd55a8b0"},"views":[["u16",0,1938],["i8",1940,969],["u16",2912,1292],["u16",4204,3456],["u16",7660,1938],["i8",9600,969],["u16",10572,2346],["i8",12920,1173],["u16",14096,1564],["u16",15660,4224],["u16",19884,2346],["i8",22232,1173],["u16",23408,606],["i8",24016,303],["u16",24320,404],["u16",24724,1080]]};
+const PATHROAD_PAYLOAD_META = {"format":"ccf-view25d-paths-road/1","materials":{"path":{"albedo":"ccf-path-albedo","glbMaterial":"M_CCF_PathVerge","normal":"ccf-path-normal","orm":"ccf-path-orm","textureSet":"ccf_path_*"},"road":{"albedo":"ccf-road-albedo","glbMaterial":"M_CCF_RoadGravel","normal":"ccf-road-normal","orm":"ccf-road-orm","textureSet":"ccf_road_*"}},"models":{"forest_road_bend_30deg":{"bboxGltf":{"max":[2.799999952316284,0.07174567878246307,2.701925277709961],"min":[-2.964899778366089,-0.02500000037252903,-2.701925277709961]},"bendDeg":30.0,"corridorWidthM":5.6,"index":9,"indexCount":2112,"lengthM":null,"material":"road","normal":11,"position":10,"positionMax":[2.799999952316284,0.07174567878246307,2.701925277709961],"positionMin":[-2.964899778366089,-0.02500000037252903,-2.701925277709961],"sizeM":[5.765,5.404,0.097],"skirtEdgeM":-0.025,"snapPoints":{"A_entry":{"outward":[-0.2588,0.0,0.9659],"position":[-0.2603,0.0,1.9772],"rowVertices":23},"B_exit":{"outward":[-0.2588,0.0,-0.9659],"position":[-0.2603,0.0,-1.9772],"rowVertices":23}},"source":"glb/forest_road_bend_30deg.glb","sourceSha256":"16c02b29a273e4a625769e3ab4ecc57224f2125152c7bc0d0c126eb0414ea224","surfaceAboveFloorMinM":0.0059,"surfaceWidthM":{"at_ends":3.5,"inside":{"ends":3.5,"max":3.592,"min":3.412}},"triangles":704,"uv":8,"uvMax":[1.0,0.7265625],"uvMin":[0.0,0.0234375],"vertexCount":391},"forest_road_straight_4m":{"bboxGltf":{"max":[2.799999952316284,0.07320960611104965,2.0],"min":[-2.799999952316284,-0.02500000037252903,-2.0]},"bendDeg":0.0,"corridorWidthM":5.6,"index":9,"indexCount":2112,"lengthM":4.0,"material":"road","normal":7,"position":6,"positionMax":[2.799999952316284,0.07320960611104965,2.0],"positionMin":[-2.799999952316284,-0.02500000037252903,-2.0],"sizeM":[5.6,4.0,0.098],"skirtEdgeM":-0.025,"snapPoints":{"A_entry":{"outward":[0.0,0.0,1.0],"position":[0.0,0.0,2.0],"rowVertices":23},"B_exit":{"outward":[-0.0,0.0,-1.0],"position":[0.0,0.0,-2.0],"rowVertices":23}},"source":"glb/forest_road_straight_4m.glb","sourceSha256":"f12205841f78ece857b918417db15f97a394763ea8c80f6355ff3bac962e2a87","surfaceAboveFloorMinM":0.0056,"surfaceWidthM":{"at_ends":3.5,"inside":{"ends":3.5,"max":3.591,"min":3.401}},"triangles":704,"uv":8,"uvMax":[1.0,0.7265625],"uvMin":[0.0,0.0234375],"vertexCount":391},"road_gravel_patch_01":{"bboxGltf":{"max":[0.826240062713623,0.02842739224433899,0.5239042639732361],"min":[-0.8116753101348877,-0.019999999552965164,-0.515255868434906]},"footprintM":[1.638,1.039],"index":15,"indexCount":540,"material":"road","normal":13,"peakM":0.0284,"position":12,"positionMax":[0.826240062713623,0.02842739224433899,0.5239042639732361],"positionMin":[-0.8116753101348877,-0.019999999552965164,-0.515255868434906],"sizeM":[1.638,1.039,0.048],"skirtEdgeM":-0.02,"source":"glb/road_gravel_patch_01.glb","sourceSha256":"f9d1ac1ed1729ec498e6d4ff9aee761ef3cbb7a662a17f107b194377a3cb6674","triangles":180,"uv":14,"uvMax":[0.3751687705516815,0.9875575304031372],"uvMin":[0.023272883147001266,0.7643004655838013],"vertexCount":101},"walking_path_bend_30deg":{"bboxGltf":{"max":[1.7999999523162842,0.02485162578523159,2.443106174468994],"min":[-1.9989739656448364,-0.02500000037252903,-2.443106174468994]},"bendDeg":30.0,"corridorWidthM":3.6,"index":3,"indexCount":1728,"lengthM":null,"material":"path","normal":5,"position":4,"positionMax":[1.7999999523162842,0.02485162578523159,2.443106174468994],"positionMin":[-1.9989739656448364,-0.02500000037252903,-2.443106174468994],"sizeM":[3.799,4.886,0.05],"skirtEdgeM":-0.025,"snapPoints":{"A_entry":{"outward":[-0.2588,0.0,0.9659],"position":[-0.2603,0.0,1.9772],"rowVertices":19},"B_exit":{"outward":[-0.2588,0.0,-0.9659],"position":[-0.2603,0.0,-1.9772],"rowVertices":19}},"source":"glb/walking_path_bend_30deg.glb","sourceSha256":"43bc8b83728b4c06c065c12ab4f8fa7a27476a7265d2ec3d58188b0da691c369","surfaceAboveFloorMinM":0.0049,"surfaceWidthM":{"at_ends":1.3,"inside":{"ends":1.3,"max":1.438,"min":1.247}},"triangles":576,"uv":2,"uvMax":[1.0,0.96875],"uvMin":[0.0,0.03125],"vertexCount":323},"walking_path_straight_4m":{"bboxGltf":{"max":[1.7999999523162842,0.02469249628484249,2.0],"min":[-1.7999999523162842,-0.02500000037252903,-2.0]},"bendDeg":0.0,"corridorWidthM":3.6,"index":3,"indexCount":1728,"lengthM":4.0,"material":"path","normal":1,"position":0,"positionMax":[1.7999999523162842,0.02469249628484249,2.0],"positionMin":[-1.7999999523162842,-0.02500000037252903,-2.0],"sizeM":[3.6,4.0,0.05],"skirtEdgeM":-0.025,"snapPoints":{"A_entry":{"outward":[0.0,0.0,1.0],"position":[0.0,0.0,2.0],"rowVertices":19},"B_exit":{"outward":[-0.0,0.0,-1.0],"position":[0.0,0.0,-2.0],"rowVertices":19}},"source":"glb/walking_path_straight_4m.glb","sourceSha256":"2c9764780f46b6cec24e0cd24d84a52dc8b32b84af062aa869719e26a14d4914","surfaceAboveFloorMinM":0.0045,"surfaceWidthM":{"at_ends":1.3,"inside":{"ends":1.3,"max":1.461,"min":1.292}},"triangles":576,"uv":2,"uvMax":[1.0,0.96875],"uvMin":[0.0,0.03125],"vertexCount":323}},"ormPacking":"R 255, G roughness (0.80-0.96), B 255 ignored (metallicFactor 0, roughnessFactor 1)","source":{"files":{"asset-manifest.json":"b0e100947bea168d2f2fcc962ec988e1417d1efb8aabedf795c867d247e74c22","glb/forest_road_bend_30deg.glb":"16c02b29a273e4a625769e3ab4ecc57224f2125152c7bc0d0c126eb0414ea224","glb/forest_road_straight_4m.glb":"f12205841f78ece857b918417db15f97a394763ea8c80f6355ff3bac962e2a87","glb/road_gravel_patch_01.glb":"f9d1ac1ed1729ec498e6d4ff9aee761ef3cbb7a662a17f107b194377a3cb6674","glb/walking_path_bend_30deg.glb":"43bc8b83728b4c06c065c12ab4f8fa7a27476a7265d2ec3d58188b0da691c369","glb/walking_path_straight_4m.glb":"2c9764780f46b6cec24e0cd24d84a52dc8b32b84af062aa869719e26a14d4914","textures/ccf_path_albedo.jpg":"35660ae7680af805bf3073e56b6242e5f71e20e56e25fdecb9d737f2da95f7a4","textures/ccf_path_normal.jpg":"5d317c6d3e17042d82291e8832eb35f0ee30a0d31780f6f7a16863387a1ffe62","textures/ccf_path_orm.png":"1575c3e67b500e331de87fe6244b27337662ec66869b4e61ec5a3eb362e7e031","textures/ccf_path_preview.jpg":"1438684e5f658f3d45cdef0a55d9909a6a2707d6e3df89528c4749466dc49373","textures/ccf_road_albedo.jpg":"299a98c0e491a194768831f9899f4ba17e77da5645f25a251167966f77bfbe70","textures/ccf_road_normal.jpg":"3c286fc9767b573c6b6bc10cdee67fbabfd9f8532e1a7668ed6a6e176fb8a59a","textures/ccf_road_orm.png":"fe1f5c43098827d10bf08794e47bb03a34df7355b56f20b91ecb92d5b864b72d","textures/ccf_road_preview.jpg":"e78d095ade7936569ea224c3b56223aa5b89bb7c6dc80303ea0fec26ad34ae48"},"manifestBytes":10936,"manifestSha256":"b0e100947bea168d2f2fcc962ec988e1417d1efb8aabedf795c867d247e74c22","pack":"Paths-And-Road-20261204/exports","sha256SumsSha256":"1640daa9022ae07a9eb3212f135d380d57a74d8f4815fec26774e32afd55a8b0"},"views":[["u16",0,1938],["i8",1940,969],["u16",2912,1292],["u16",4204,3456],["u16",7660,1938],["i8",9600,969],["u16",10572,2346],["i8",12920,1173],["u16",14096,1564],["u16",15660,4224],["u16",19884,2346],["i8",22232,1173],["u16",23408,606],["i8",24016,303],["u16",24320,404],["u16",24724,1080]]};
 const PATHROAD_PAYLOAD_BLOB_BASE64 = [
   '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////zwAA/9/9DP/fBx7/3+cx/9/wQv/f4Ez/39tR/98WW//ftGr/3wCA/99Llf/f6aT/3ySu/98fs//fD73/3xjO/9/44f/fAvP/3////98AAP/v/Qz/7wce/+/nMf/v8EL/7+BM/+/bUf/vFlv/77Rq/+8AgP/vS5X/7+mk/+8krv/vH7P/7w+9/+8Yzv/v+OH/7wLz/+/////vAAD///0M//8HHv//5zH///BC///gTP//21H//xZb//+0av//AID//0uV///ppP//JK7//x+z//8Pvf//GM7///jh//8C8////////wAAAQAUAAAAFAATAAEAAgAVAAEAFQAUAAIAAwAWAAIAFgAVAAMABAAXAAMAFwAWAAQABQAYAAQAGAAXAAUABgAZAAUAGQAYAAYABwAaAAYAGgAZAAcACAAbAAcAGwAaAAgACQAcAAgAHAAbAAkACgAdAAkAHQAcAAoACwAeAAoAHgAdAAsADAAfAAsAHwAeAAwADQAgAAwAIAAfAA0ADgAhAA0AIQAgAA4ADwAiAA4AIgAhAA8AEAAjAA8AIwAiABAAEQAkABAAJAAjABEAEgAlABEAJQAkABMAFAAnABMAJwAmABQAFQAoABQAKAAnABUAFgApABUAKQAoABYAFwAqABYAKgApABcAGAArABcAKwAqABgAGQAsABgALAArABkAGgAtABkALQAsABoAGwAuABoALgAtABsAHAAvABsALwAuABwAHQAwABwAMAAvAB0AHgAxAB0AMQAwAB4AHwAyAB4AMgAxAB8AIAAzAB8AMwAyACAAIQA0ACAANAAzACEAIgA1ACEANQA0ACIAIwA2ACIANgA1ACMAJAA3ACMANwA2ACQAJQA4ACQAOAA3ACYAJwA6ACYAOgA5ACcAKAA7ACcAOwA6ACgAKQA8ACgAPAA7ACkAKgA9ACkAPQA8ACoAKwA+ACoAPgA9ACsALAA/ACsAPwA+ACwALQBAACwAQAA/AC0ALgBBAC0AQQBAAC4ALwBCAC4AQgBBAC8AMABDAC8AQwBCADAAMQBEADAARABDADEAMgBFADEARQBEADIAMwBGADIARgBFADMANABHADMARwBGADQANQBIADQASABHADUANgBJADUASQBIADYANwBKADYASgBJADcAOABLADcASwBKADkAOgBNADkATQBMADoAOwBOADoATgBNADsAPABPADsATwBOADwAPQBQADwAUABPAD0APgBRAD0AUQBQAD4APwBSAD4AUgBRAD8AQABTAD8AUwBSAEAAQQBUAEAAVABTAEEAQgBVAEEAVQBUAEIAQwBWAEIAVgBVAEMARABXAEMAVwBWAEQARQBYAEQAWABXAEUARgBZAEUAWQBYAEYARwBaAEYAWgBZAEcASABbAEcAWwBaAEgASQBcAEgAXABbAEkASgBdAEkAXQBcAEoASwBeAEoAXgBdAEwATQBgAEwAYABfAE0ATgBhAE0AYQBgAE4ATwBiAE4AYgBhAE8AUABjAE8AYwBiAFAAUQBkAFAAZABjAFEAUgBlAFEAZQBkAFIAUwBmAFIAZgBlAFMAVABnAFMAZwBmAFQAVQBoAFQAaABnAFUAVgBpAFUAaQBoAFYAVwBqAFYAagBpAFcAWABrAFcAawBqAFgAWQBsAFgAbABrAFkAWgBtAFkAbQBsAFoAWwBuAFoAbgBtAFsAXABvAFsAbwBuAFwAXQBwAFwAcABvAF0AXgBxAF0AcQBwAF8AYABzAF8AcwByAGAAYQB0AGAAdABzAGEAYgB1AGEAdQB0AGIAYwB2AGIAdgB1AGMAZAB3AGMAdwB2AGQAZQB4AGQAeAB3AGUAZgB5AGUAeQB4AGYAZwB6AGYAegB5AGcAaAB7AGcAewB6AGgAaQB8AGgAfAB7AGkAagB9AGkAfQB8AGoAawB+AGoAfgB9AGsAbAB/AGsAfwB+AGwAbQCAAGwAgAB/AG0AbgCBAG0AgQCAAG4AbwCCAG4AggCBAG8AcACDAG8AgwCCAHAAcQCEAHAAhACDAHIAcwCGAHIAhgCFAHMAdACHAHMAhwCGAHQAdQCIAHQAiACHAHUAdgCJAHUAiQCIAHYAdwCKAHYAigCJAHcAeACLAHcAiwCKAHgAeQCMAHgAjACLAHkAegCNAHkAjQCMAHoAewCOAHoAjgCNAHsAfACPAHsAjwCOAHwAfQCQAHwAkACPAH0AfgCRAH0AkQCQAH4AfwCSAH4AkgCRAH8AgACTAH8AkwCSAIAAgQCUAIAAlACTAIEAggCVAIEAlQCUAIIAgwCWAIIAlgCVAIMAhACXAIMAlwCWAIUAhgCZAIUAmQCYAIYAhwCaAIYAmgCZAIcAiACbAIcAmwCaAIgAiQCcAIgAnACbAIkAigCdAIkAnQCcAIoAiwCeAIoAngCdAIsAjACfAIsAnwCeAIwAjQCgAIwAoACfAI0AjgChAI0AoQCgAI4AjwCiAI4AogChAI8AkACjAI8AowCiAJAAkQCkAJAApACjAJEAkgClAJEApQCkAJIAkwCmAJIApgClAJMAlACnAJMApwCmAJQAlQCoAJQAqACnAJUAlgCpAJUAqQCoAJYAlwCqAJYAqgCpAJgAmQCsAJgArACrAJkAmgCtAJkArQCsAJoAmwCuAJoArgCtAJsAnACvAJsArwCuAJwAnQCwAJwAsACvAJ0AngCxAJ0AsQCwAJ4AnwCyAJ4AsgCxAJ8AoACzAJ8AswCyAKAAoQC0AKAAtACzAKEAogC1AKEAtQC0AKIAowC2AKIAtgC1AKMApAC3AKMAtwC2AKQApQC4AKQAuAC3AKUApgC5AKUAuQC4AKYApwC6AKYAugC5AKcAqAC7AKcAuwC6AKgAqQC8AKgAvAC7AKkAqgC9AKkA',

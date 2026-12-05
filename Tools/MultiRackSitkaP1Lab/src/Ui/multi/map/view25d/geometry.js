@@ -12,7 +12,7 @@
 // invisible raycast proxies so picking and occlusion behave exactly as before.
 import { BufferAttribute, BufferGeometry, CanvasTexture, ClampToEdgeWrapping, Color, ConeGeometry, CylinderGeometry, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, LineBasicMaterial, LineDashedMaterial, LineLoop, LineSegments, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, NoColorSpace, PlaneGeometry, Quaternion, RepeatWrapping, RingGeometry, SRGBColorSpace, ShaderMaterial, Texture, Vector2, Vector3 } from './vendor/three.module.min.js';
 import { DEFAULT_ELEVATION_M, elevationOf } from '../contract.js';
-import { PATHS_ROAD_SKIN_INSET_M, buildPathsRoadLayer, createPathsRoadAssets, derivePathsRoadLayout, pathsRoadDrawnRects, pathsRoadLayoutSummary, pathsRoadSkinBreaks, pathsRoadSkinHoles, pointInRect, rectsOverlap } from './paths-road.js';
+import { PATHS_ROAD_SKIN_INSET_M, buildPathsRoadLayer, createPathsRoadAssets, derivePathsRoadLayout, pathsRoadDrawnRects, pathsRoadLayoutSummary, pathsRoadSkinBreaks, pathsRoadSkinHoles, pointInRect, stripSpanRect, stripSpansAfterRoad } from './paths-road.js';
 
 const UP = new Vector3(0, 1, 0);
 const TWO_PI = Math.PI * 2;
@@ -2742,6 +2742,45 @@ function pushPolygonTriangles(positions, vertices, sampleY) {
   }
 }
 
+// Height query over a drawn, non-indexed triangle list in scene coordinates (the positions pushPolygonTriangles builds): the
+// barycentric interpolation of the triangle containing world (x, zM) in plan, from the same vertex positions the GPU draws.
+// Returns null off every triangle. Triangles are bucketed on a cellM grid so a query only tests the few that can contain it.
+export function createTriangleHeightQuery(positions, cellM = 2) {
+  const triCount = Math.floor(positions.length / 9);
+  const buckets = new Map();
+  const keyOf = (i, j) => i + ',' + j;
+  for (let t = 0; t < triCount; t++) {
+    const o = t * 9;
+    const xs = [positions[o], positions[o + 3], positions[o + 6]];
+    const zs = [worldZFromSceneZ(positions[o + 2]), worldZFromSceneZ(positions[o + 5]), worldZFromSceneZ(positions[o + 8])];
+    for (let i = Math.floor(Math.min(...xs) / cellM); i <= Math.floor(Math.max(...xs) / cellM); i++) {
+      for (let j = Math.floor(Math.min(...zs) / cellM); j <= Math.floor(Math.max(...zs) / cellM); j++) {
+        const k = keyOf(i, j);
+        if (!buckets.has(k)) buckets.set(k, []);
+        buckets.get(k).push(t);
+      }
+    }
+  }
+  return (x, zM) => {
+    const list = buckets.get(keyOf(Math.floor(x / cellM), Math.floor(zM / cellM)));
+    if (!list) return null;
+    for (const t of list) {
+      const o = t * 9;
+      const x1 = positions[o], z1 = worldZFromSceneZ(positions[o + 2]);
+      const x2 = positions[o + 3], z2 = worldZFromSceneZ(positions[o + 5]);
+      const x3 = positions[o + 6], z3 = worldZFromSceneZ(positions[o + 8]);
+      const det = (z2 - z3) * (x1 - x3) + (x3 - x2) * (z1 - z3);
+      if (Math.abs(det) < 1e-12) continue;
+      const l1 = ((z2 - z3) * (x - x3) + (x3 - x2) * (zM - z3)) / det;
+      const l2 = ((z3 - z1) * (x - x3) + (x1 - x3) * (zM - z3)) / det;
+      const l3 = 1 - l1 - l2;
+      if (l1 < -1e-9 || l2 < -1e-9 || l3 < -1e-9) continue;
+      return l1 * positions[o + 1] + l2 * positions[o + 4] + l3 * positions[o + 7];
+    }
+    return null;
+  };
+}
+
 // Forest-floor UVs (one texture tile per GROUND_TILE_M metres) and low-frequency tone variation per vertex.
 // MG-08: the variation is restrained decorative texture (moss / needle-litter tone), deliberately too weak to read as a
 // soil-moisture state; supplied moisture classes are drawn separately and only where the payload provides them.
@@ -3506,22 +3545,25 @@ export function buildStandScene(frame, primitives) {
     ? { ...corridorRaw, modules: corridorRaw.modules.map((m) => ({ ...m, clear: false })), drawnModules: 0, reason: 'Rack 1 and Rack 2 do not both show the Sitka floor' }
     : corridorRaw;
   // Walking path / gravel road layer (paths-road.js; presentation derivation from the area polygons and standing stems, never a
-  // route). Laid out whenever its payload decoded; drawn once its textures are ready. A drawn road or path module REPLACES the
-  // rack strip modules it overlaps (the strip stays as the fallback wherever no corridor module is drawn), and the relief skin
-  // is omitted under every drawn run (inset PATHS_ROAD_SKIN_INSET_M) so the skin cannot poke through the gravel.
+  // route). Laid out whenever its payload decoded; drawn once its textures are ready. Only a DRAWN ROAD module takes over the
+  // rack strip, and only over the Z span it covers (stripSpansAfterRoad): the strip stays drawn across blocked road modules,
+  // and a walking path never removes strip (its modules over a strip span are skipped as 'strip-overlap'). The relief skin is
+  // omitted under every drawn run (inset PATHS_ROAD_SKIN_INSET_M) so the skin cannot poke through the gravel.
   const pathsRoadAssets = primitives && primitives.pathsRoad && primitives.pathsRoad.available ? primitives.pathsRoad : null;
-  const pathsRoadLayout = pathsRoadAssets ? derivePathsRoadLayout(areas) : null;
+  const stripPlanFor = (roadRects) => stripSpansAfterRoad(corridor, roadRects, RACK_MODULE_STEP_M);
+  const pathsRoadLayout = pathsRoadAssets
+    ? derivePathsRoadLayout(areas, undefined, { stripRectsFor: (roadRects) => stripPlanFor(roadRects).spans.map((s) => stripSpanRect(corridor, s)) })
+    : null;
   const pathsRoadDraw = Boolean(pathsRoadLayout && pathsRoadAssets.ready);
   const pathsRoadRects = pathsRoadDraw ? pathsRoadDrawnRects(pathsRoadLayout) : [];
   const pathsRoadHoles = pathsRoadDraw ? pathsRoadSkinHoles(pathsRoadLayout) : [];
   const pathsRoadBreaks = pathsRoadSkinBreaks(pathsRoadHoles);
   const inPathsRoadHole = (x, zM) => pathsRoadHoles.some((h) => pointInRect(h, x, zM));
   const nearPathsRoad = (x, zM, pad) => pathsRoadRects.some((r) => pointInRect({ ...r, halfAlong: r.halfAlong + pad, halfAcross: r.halfAcross + pad }, x, zM));
-  const stripRect = (m) => ({ cx: corridor.centreXM, cz: (m.z0M + m.z1M) / 2, t: { x: 0, z: 1 }, n: { x: 1, z: 0 }, halfAlong: m.lengthM / 2, halfAcross: corridor.widthM / 2 });
-  const stripReplaced = corridor && corridor.available && pathsRoadRects.length
-    ? corridor.modules.filter((m) => m.clear && pathsRoadRects.some((r) => rectsOverlap(r, stripRect(m)))).map((m) => m.index)
-    : [];
-  const drawnModules = corridor && corridor.available ? corridor.modules.filter((m) => m.clear && !stripReplaced.includes(m.index)) : [];
+  // Strip pieces to draw: whole clear modules, minus the spans the drawn road modules cover (every clear road module is drawn
+  // when pathsRoadDraw). drawnModules holds span records ({ label, module, z0M, z1M, lengthM }) the strip code draws as modules.
+  const stripPlan = stripPlanFor(pathsRoadDraw ? pathsRoadLayout.road.modules.filter((m) => m.clear).map((m) => m.rect) : []);
+  const drawnModules = stripPlan.spans;
   const reliefPhase = {
     x: corridor && corridor.available ? corridor.centreXM - groundAssets.relief.tileM / 2 : 0,
     sceneZ: corridor && corridor.available ? sceneZFromWorldZ(corridor.zMinM) : 0,
@@ -3531,6 +3573,9 @@ export function buildStandScene(frame, primitives) {
   const reliefHeightAt = (sampler) => (x, zM) => sampler.sampleY(x, zM) +
     GROUND_RELIEF_SCALE * floorReliefAtM(groundAssets.relief, x, zM, reliefPhase) * stemIndex.fadeAt(x, zM);
   const areaHeightAt = new Map();
+  // Per area, the height of the floor triangles actually drawn (relief skin, or the plain ground mesh), null off them. The
+  // path / road layer conforms to this, never to the fitted elevation plane.
+  const areaDrawnSurface = new Map();
   const groundScatter = new Map();
   const groundDiag = {
     available: Boolean(groundAssets), minSitkaShare: SITKA_FLOOR_MIN_SHARE, reliefScale: GROUND_RELIEF_SCALE, reliefGridM: GROUND_RELIEF_GRID_M,
@@ -3639,6 +3684,8 @@ export function buildStandScene(frame, primitives) {
         surface: sitkaFloor ? 'sitka-floor' : (primitives.groundTexture ? 'forest-floor' : 'procedural') };
       const rect = sitkaFloor ? axisAlignedRectXZ(area.polygon) : null;
       let heightAt = rect ? reliefHeightAt(sampler) : (x, zM) => sampler.sampleY(x, zM);
+      // The plain ground mesh is the drawn floor unless the relief skin below replaces it.
+      if (!rect) areaDrawnSurface.set(area.areaId, createTriangleHeightQuery(positions));
       if (rect) {
         // Display-only relief skin over the engine ground (the pick ground above stays exactly at the engine elevations).
         const breaksX = (corridor && corridor.available ? [corridor.centreXM - corridor.widthM / 2, corridor.centreXM + corridor.widthM / 2] : [])
@@ -3700,6 +3747,7 @@ export function buildStandScene(frame, primitives) {
           pinnedVertices: skin.pinnedVertices, maxAbsDisplacementM: Number(maxAbs.toFixed(4)), stemBaseMaxOffsetM: stemOffset,
           stemBaseChecked: stemChecked, stemBaseUnderStrip: stemUnderStrip, stemBaseMeasure: 'drawn triangle surface at the stem centre' });
         areaHeightAt.set(area.areaId, heightAt);
+        areaDrawnSurface.set(area.areaId, (x, zM) => reliefSkinSurfaceAt(skin, x, zM));
       }
       groundDiag.areas.push(diag);
       if (sitkaFloor) {
@@ -4913,56 +4961,82 @@ export function buildStandScene(frame, primitives) {
         geo.computeVertexNormals();
         geo.computeBoundingBox();
         geo.computeBoundingSphere();
-        geo.name = 'rack-strip-' + m.index;
+        geo.name = 'rack-strip-' + m.label;
         dynamicGeometries.push(geo);
         const mesh = new Mesh(geo, groundAssets.rackMaterial);
-        mesh.name = 'rack-strip:' + m.index;
+        mesh.name = 'rack-strip:' + m.label;
         mesh.receiveShadow = true;
         mesh.raycast = () => {};
-        mesh.userData = { role: 'rack-strip', module: m.index };
+        mesh.userData = { role: 'rack-strip', module: m.module, span: m.part };
         rootGroup.add(mesh);
         meshCatalog.push({ name: mesh.name, count: data.triangles, material: 'rack-strip', role: 'ground' });
         groundDiag.rackStrip.modules += 1;
         groundDiag.rackStrip.triangles += data.triangles;
         // The drawn footprint, measured from the vertices this module's triangles actually use (world metres).
-        groundDiag.rackStrip.meshRects.push({ module: m.index, ...meshRectXZ(data.positions, data.index) });
+        groundDiag.rackStrip.meshRects.push({ module: m.module, span: m.part, ...meshRectXZ(data.positions, data.index) });
       }
     }
   }
-  groundDiag.corridor = corridor;
+  // Rack strip accounting: eligible (clear) modules, the spans planned after the drawn road took its share, the spans the road
+  // replaced, and (modules / triangles / meshRects above) what was actually drawn.
+  Object.assign(groundDiag.rackStrip, {
+    eligibleModules: stripPlan.eligibleModules.length,
+    eligibleModuleIndices: stripPlan.eligibleModules,
+    plannedSpans: stripPlan.spans.map((s) => ({ label: s.label, module: s.module, z0M: s.z0M, z1M: s.z1M, lengthM: s.lengthM })),
+    replacedSpans: stripPlan.replaced,
+    uncoveredSpans: stripPlan.uncovered,
+    trimmedToGridM: stripPlan.trimmedM,
+    gridStepM: RACK_MODULE_STEP_M,
+  });
+  // corridor.drawnModules counts what is drawn; eligibleModules keeps the trunk-clear count before any road replacement.
+  groundDiag.corridor = corridor
+    ? { ...corridor, eligibleModules: corridor.drawnModules, drawnModules: groundDiag.rackStrip.modules }
+    : corridor;
 
   // Walking path / gravel road / gravel patches (display only, never picked, never cast shadows). Each vertex follows the
-  // ground the viewer sees: the drawn relief-skin surface on a rack that shows the Sitka relief skin, otherwise that area's
-  // engine elevation sampler; the area is the displayed one containing the point (the corridor's own area at a boundary).
+  // floor triangles the viewer sees (areaDrawnSurface: the relief skin, or the plain ground mesh) of the displayed area
+  // containing the point, then of the corridor's own area, then of any other area; only off every drawn floor does it fall
+  // back to an area's elevation sampler. drawn / drawnOutput report what was actually built (zero while textures are
+  // pending or failed, or when no module is eligible); layoutEligible reports what the gates allow.
+  const noDrawnOutput = () => ({ modules: { road: 0, path: 0 }, patches: 0, patchRects: [], meshes: [], meshCount: 0, triangles: { road: 0, path: 0, patch: 0, total: 0 } });
+  const stripDiag = {
+    replacedBy: 'drawn road modules only, by Z span; a walking path never removes strip',
+    replacedSpans: stripPlan.replaced, plannedSpans: stripPlan.spans.length, eligibleModules: stripPlan.eligibleModules.length,
+  };
   if (!pathsRoadAssets) {
     const pr = primitives && primitives.pathsRoad;
-    groundDiag.pathsRoad = { available: false, drawn: false, state: pr ? pr.state : 'unavailable', error: pr ? pr.error : 'no paths-road assets', displayOnly: true };
+    groundDiag.pathsRoad = { available: false, drawn: false, state: pr ? pr.state : 'unavailable', error: pr ? pr.error : 'no paths-road assets',
+      displayOnly: true, layoutEligible: null, drawnOutput: noDrawnOutput(), strip: stripDiag };
   } else {
     const prDiag = pathsRoadAssets.diagnostics();
     groundDiag.pathsRoad = {
       available: true,
-      drawn: pathsRoadDraw,
+      drawn: false,
       state: pathsRoadAssets.state,
       error: pathsRoadAssets.error,
       displayOnly: true,
       sourceHashes: { manifestSha256: prDiag.source.manifestSha256, sha256SumsSha256: prDiag.source.sha256SumsSha256, files: prDiag.source.files },
       ...pathsRoadLayoutSummary(pathsRoadLayout),
-      triangles: { road: 0, path: 0, patch: 0, total: 0 },
-      meshes: [],
+      drawnOutput: noDrawnOutput(),
       textures: prDiag.textures.map((t) => ({ key: t.key, role: t.role, colorSpace: t.colorSpace, decoded: t.decoded })),
       materials: prDiag.materials,
-      stripModulesReplaced: stripReplaced,
+      strip: stripDiag,
       skinHoles: pathsRoadHoles.length,
       skinHoleInsetM: PATHS_ROAD_SKIN_INSET_M,
-      terrain: 'drawn relief-skin surface on Sitka relief racks, otherwise the area engine elevation sampler; vertex y = ground + GLB local height',
+      terrain: 'the drawn floor triangles (relief skin or plain ground mesh) under each vertex, area sampler only off them; '
+        + 'vertex y = drawn floor + GLB local height; a patch sits on its host piece\'s drawn surface + its own local height',
     };
     if (pathsRoadDraw) {
       const terrainAt = (x, zM, fallbackAreaId) => {
-        const area = areas.find((a) => Array.isArray(a.polygon) && a.polygon.length >= 3 && pointInPolygonXZ(x, zM, a.polygon)) ||
-          areas.find((a) => a.areaId === fallbackAreaId) || areas[0];
-        const skinAt = areaHeightAt.get(area.areaId);
-        if (skinAt) return skinAt(x, zM);
-        const sampler = areaSamplers.get(area.areaId);
+        const containing = areas.find((a) => Array.isArray(a.polygon) && a.polygon.length >= 3 && pointInPolygonXZ(x, zM, a.polygon));
+        const fallback = areas.find((a) => a.areaId === fallbackAreaId);
+        for (const area of [containing, fallback, ...areas]) {
+          const surface = area ? areaDrawnSurface.get(area.areaId) : null;
+          const y = surface ? surface(x, zM) : null;
+          if (y !== null) return y;
+        }
+        const area = containing || fallback || areas[0];
+        const sampler = area ? areaSamplers.get(area.areaId) : null;
         return sampler ? sampler.sampleY(x, zM) : DEFAULT_ELEVATION_M;
       };
       const layer = buildPathsRoadLayer(pathsRoadLayout, pathsRoadAssets, terrainAt, dynamicGeometries);
@@ -4970,8 +5044,9 @@ export function buildStandScene(frame, primitives) {
         rootGroup.add(mesh);
         meshCatalog.push({ name: mesh.name, count: mesh.geometry.index.count / 3, material: mesh.material.name, role: 'ground' });
       }
-      groundDiag.pathsRoad.triangles = layer.diag.triangles;
-      groundDiag.pathsRoad.meshes = layer.diag.meshes;
+      groundDiag.pathsRoad.drawnOutput = { modules: layer.diag.modules, patches: layer.diag.patches, patchRects: layer.diag.patchRects,
+        meshes: layer.diag.meshes, meshCount: layer.meshes.length, triangles: layer.diag.triangles };
+      groundDiag.pathsRoad.drawn = layer.meshes.length > 0;
     }
   }
 

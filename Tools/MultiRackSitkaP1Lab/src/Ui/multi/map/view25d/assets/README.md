@@ -132,21 +132,37 @@ It pins the workshop itself: `asset-manifest.json` (10,936 bytes, SHA-256 `b0e10
 file hashes, previews included, must agree with the pins and the manifest), the five GLBs and the six textures. It refuses on
 any mismatch of the GLB structure (one node / mesh / primitive, mode 4, no extensions, `POSITION` / `NORMAL` / `TEXCOORD_0` /
 `TANGENT`), triangle counts, bbox / `size_m`, corridor widths, the -25 mm skirt, the surface-above-floor minimum, both snap
-points or the patch footprint / peak. Albedo and normal JPEGs must be byte-identical to the GLB-embedded images; the ORM PNGs
-are re-encoded inside every GLB by the workshop exporter, so their decoded pixels must be identical instead. It embeds five
-models (walking path straight 4 m and 30 deg bend, forest road straight 4 m and 30 deg bend, gravel patch) and the six 1024 px
-textures once each, byte for byte; previews and tangents are not embedded.
+points or the patch footprint / peak. The bend angle of each corridor piece is measured from the decoded end rows of vertices
+and must match the manifest snap directions and the pack's 30 deg within 0.05 deg. Albedo and normal JPEGs must be
+byte-identical to the GLB-embedded images; the ORM PNGs are re-encoded inside every GLB by the workshop exporter, so their
+decoded pixels must be identical instead, and both ORM copies are pinned by hash (contract disposition D-5a: the standalone
+export is what ships). It embeds five models (walking path straight 4 m and 30 deg bend, forest road straight 4 m and 30 deg
+bend, gravel patch) and the six 1024 px textures once each, byte for byte; previews and tangents are not embedded.
 
 ```
 python3 -I pack-paths.py --exports /media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/exports
 python3 -I pack-paths.py --exports <dir> --check   # proves paths-road.js and paths-road-provenance.json are reproducible
 ```
 
+`pack-paths.py` writes only the generated block and `paths-road-provenance.json`. This README section is maintained by hand,
+like the other packers' sections; `--check` does not cover it.
+
+Sources and licence: the geometry (path and road corridors, gravel patch) and the cross-section blend masks are original work
+made in the owner asset workshop (Blender Python, NumPy). The six atlas textures composite nine CC0 photo-scanned source
+textures (eight Poly Haven sets: `forest_ground_04`, `forrest_ground_01`, `gravel_floor_02`, `leafy_grass`, `mud_forest`,
+`pebble_ground_01`, `rock_ground_02`, `rocky_trail`; one ambientCG set: `Moss002`), regraded, resampled and composed into
+atlas strips. Authors, download URLs and source hashes are in the workshop's `reports/PROVENANCE-AND-LICENCES.md` and
+`textures/src/SOURCES.sha256` (not copied here). Owner publication and production licensing acceptance remain separate gates.
+
 In the 2.5D view the layer is presentation only (`paths-road.js`): a 5.6 m gravel road centred on the longest boundary edge two
 displayed areas share, a 3.6 m walking path inside the longest outer edge of the first of those areas, 4 m straight modules
 drawn only where no standing trunk touches the module footprint, and a gravel patch at each end of every run of two or more
 modules. This is a derivation from the area polygons and stems (like the extraction rack corridor), never a route plan,
-pathfinder, cost or load-bearing calculation. Vertices follow the ground the viewer sees (relief skin or engine elevations),
-the relief skin is omitted under each drawn run, a drawn module replaces the rack strip modules it overlaps, and the meshes are
-never picked. Bends are decoded and tested but not placed (the view has no authoritative curved corridor). Sources, hashes,
+pathfinder, cost or load-bearing calculation. A module is drawn only if its whole footprint lies inside the road's pair of
+areas (or the path's own area) and no standing stem of that pair (or area) touches it. Vertices sit on the floor triangles the
+viewer sees (relief skin or the plain ground mesh) plus the piece's own local height, and each gravel patch sits on its host
+piece's drawn surface. The relief skin is omitted under each drawn run. Only a drawn road module replaces the rack strip, and
+only over the span it covers (the strip stays across blocked road modules, snapped inward to its 2.5 m row grid); a walking
+path never removes strip (its modules over the strip are skipped). Road pieces and patches are one road-material mesh, path
+pieces one path-material mesh, and neither is ever picked. Bends are decoded and tested but not placed (the view has no authoritative curved corridor). Sources, hashes,
 the material mapping and what is not embedded are in `paths-road-provenance.json`.

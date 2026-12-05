@@ -80,8 +80,10 @@
       "key": "ccf-path-albedo",
       "mime": "image/jpeg",
       "pixelIdenticalReencodedGlbImageIn": [],
+      "reencodedGlbImageSha256": null,
       "role": "color",
       "sha256": "35660ae7680af805bf3073e56b6242e5f71e20e56e25fdecb9d737f2da95f7a4",
+      "shippedBytes": "the standalone export file (sha256 above), base64 in the data: URI",
       "size": "1024x1024"
     },
     {
@@ -96,8 +98,10 @@
       "key": "ccf-path-normal",
       "mime": "image/jpeg",
       "pixelIdenticalReencodedGlbImageIn": [],
+      "reencodedGlbImageSha256": null,
       "role": "normal",
       "sha256": "5d317c6d3e17042d82291e8832eb35f0ee30a0d31780f6f7a16863387a1ffe62",
+      "shippedBytes": "the standalone export file (sha256 above), base64 in the data: URI",
       "size": "1024x1024"
     },
     {
@@ -112,8 +116,10 @@
         "glb/walking_path_bend_30deg.glb",
         "glb/walking_path_straight_4m.glb"
       ],
+      "reencodedGlbImageSha256": "e397749a613095be93ea2d2951baa1535f25334ba7f0e1fbf2a5878809c150b0",
       "role": "orm",
       "sha256": "1575c3e67b500e331de87fe6244b27337662ec66869b4e61ec5a3eb362e7e031",
+      "shippedBytes": "the standalone export file (sha256 above), base64 in the data: URI",
       "size": "1024x1024"
     },
     {
@@ -129,8 +135,10 @@
       "key": "ccf-road-albedo",
       "mime": "image/jpeg",
       "pixelIdenticalReencodedGlbImageIn": [],
+      "reencodedGlbImageSha256": null,
       "role": "color",
       "sha256": "299a98c0e491a194768831f9899f4ba17e77da5645f25a251167966f77bfbe70",
+      "shippedBytes": "the standalone export file (sha256 above), base64 in the data: URI",
       "size": "1024x1024"
     },
     {
@@ -146,8 +154,10 @@
       "key": "ccf-road-normal",
       "mime": "image/jpeg",
       "pixelIdenticalReencodedGlbImageIn": [],
+      "reencodedGlbImageSha256": null,
       "role": "normal",
       "sha256": "3c286fc9767b573c6b6bc10cdee67fbabfd9f8532e1a7668ed6a6e176fb8a59a",
+      "shippedBytes": "the standalone export file (sha256 above), base64 in the data: URI",
       "size": "1024x1024"
     },
     {
@@ -163,8 +173,10 @@
         "glb/forest_road_straight_4m.glb",
         "glb/road_gravel_patch_01.glb"
       ],
+      "reencodedGlbImageSha256": "f321b9125a901409d87431aba4b1d6fe486c2fb26830aba70f024b1824c2ac9d",
       "role": "orm",
       "sha256": "fe1f5c43098827d10bf08794e47bb03a34df7355b56f20b91ecb92d5b864b72d",
+      "shippedBytes": "the standalone export file (sha256 above), base64 in the data: URI",
       "size": "1024x1024"
     }
   ],
@@ -184,8 +196,8 @@
     "dedupHits": 4,
     "embeddedTextureBytes": 5509486,
     "file": "Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/paths-road.js (generated PATHS-ROAD block only)",
-    "generatedBlockBytes": 7403937,
-    "generatedBlockSha256": "54aa3b37da5a9bd12bbbbd08ae4bca1afc77f7c63e1ab8b94c5d5d6fa0afb8cc"
+    "generatedBlockBytes": 7403945,
+    "generatedBlockSha256": "a2acfe1d40fe4b52f19f047bc635698c92c822b29deed12b90a8c3529a4e10f1"
   },
   "presentationOnly": "No routing, pathfinding, load-bearing or cost data is in the pack or derived from it.",
   "python": "3.12.3",
@@ -204,7 +216,7 @@
       "glb/walking_path_bend_30deg.glb": "43bc8b83728b4c06c065c12ab4f8fa7a27476a7265d2ec3d58188b0da691c369",
       "glb/walking_path_straight_4m.glb": "2c9764780f46b6cec24e0cd24d84a52dc8b32b84af062aa869719e26a14d4914"
     },
-    "licenceNote": "Owner workshop pack (procedural Blender work in the owner asset workshop). Publication and production licensing acceptance are separate owner gates.",
+    "licenceNote": "Geometry (path and road corridors, gravel patch) and the cross-section blend masks are original work made in the owner asset workshop (Blender Python, NumPy). The six atlas textures composite nine CC0 photo-scanned source textures (eight Poly Haven, one ambientCG), regraded, resampled and composed into atlas strips. Per-source authors, URLs and hashes: workshop reports/PROVENANCE-AND-LICENCES.md and textures/src/SOURCES.sha256 (not copied here). Publication and production licensing acceptance remain separate owner gates.",
     "manifest": {
       "bytes": 10936,
       "file": "asset-manifest.json",
@@ -228,6 +240,23 @@
       "textures/ccf_road_albedo.jpg": "299a98c0e491a194768831f9899f4ba17e77da5645f25a251167966f77bfbe70",
       "textures/ccf_road_normal.jpg": "3c286fc9767b573c6b6bc10cdee67fbabfd9f8532e1a7668ed6a6e176fb8a59a",
       "textures/ccf_road_orm.png": "fe1f5c43098827d10bf08794e47bb03a34df7355b56f20b91ecb92d5b864b72d"
+    },
+    "thirdPartyCc0Sources": {
+      "ambientCG": [
+        "Moss002"
+      ],
+      "licence": "CC0 (all nine)",
+      "polyHaven": [
+        "forest_ground_04",
+        "forrest_ground_01",
+        "gravel_floor_02",
+        "leafy_grass",
+        "mud_forest",
+        "pebble_ground_01",
+        "rock_ground_02",
+        "rocky_trail"
+      ],
+      "reference": "/media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/reports/PROVENANCE-AND-LICENCES.md"
     }
   },
   "zlib": "1.3"
