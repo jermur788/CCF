@@ -19,6 +19,7 @@ import { closeHistoryDrawer, loadHistoryIndex, loadHistoryYear, onSkipReview, op
 import { closePlanOverlay, isPlanOverlayOpen, trapPlanFocus, navigatorSnapshot, onPaneChange, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { OPENING_CHOICES, lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
+import { ensureBundledFonts } from './intro/intro.js';
 import { initTutorial, tutorialAfterRender, tutorialEscape } from './tutorial/runner.js';
 import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, maxAdjacentLanes, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
 
@@ -2384,5 +2385,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   watchNullText();
   initIntro();
   initTutorial();
+  // Newsreader + Figtree for the whole workspace (intro/intro.js shares one cached load). Not awaited: the page is usable in
+  // the fallback system fonts at once, and stays so if a face fails to load.
+  ensureBundledFonts();
   // Ask whether a survey inspection is open only after the boot read, so the stand/view boot order is unchanged.
   reread(false).then(restoreInspection);

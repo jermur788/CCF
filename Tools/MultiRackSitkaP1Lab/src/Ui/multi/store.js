@@ -822,12 +822,13 @@
     workTotals: null,
   });
 
-  // ---- Colour theme (dark-graphite default, spruce-forest). Lives in store.js because the module-graph gate forbids a new
-  // module and an inline bootstrap script. Every browser access is guarded: plain-node test harnesses import this file with
-  // a partial or missing DOM, and localStorage can throw in private mode.
+  // ---- Colour theme (mist-ink default, ink, dark-graphite, spruce-forest). Lives in store.js because the module-graph gate
+  // forbids a new module and an inline bootstrap script. Every browser access is guarded: plain-node test harnesses import
+  // this file with a partial or missing DOM, and localStorage can throw in private mode. multi.html also carries
+  // data-theme="mist-ink" on <html>, so the default is already right at first paint, before this module runs.
   export const THEME_STORAGE_KEY = 'ccf-theme';
-  export const DEFAULT_THEME = 'dark-graphite';
-  export const THEMES = Object.freeze(['dark-graphite', 'spruce-forest']);
+  export const DEFAULT_THEME = 'mist-ink';
+  export const THEMES = Object.freeze(['mist-ink', 'ink', 'dark-graphite', 'spruce-forest']);
   export function readStoredTheme() {
     try {
       const id = globalThis.localStorage?.getItem(THEME_STORAGE_KEY);
