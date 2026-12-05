@@ -20,7 +20,11 @@
    - the manifest values used (triangle counts, hashes, reference dimensions) are cross-checked;
    - every image embedded in a GLB must be byte-identical to the standalone file of its set;
    - each shared texture is embedded **once per set**, byte-for-byte;
-   - `--check` writes nothing and exits 0 only if both outputs are reproduced byte-for-byte.
+   - `--check` writes nothing. It exits 0 only if (a) the generated `geometry.js` block is reproduced byte-for-byte and
+     (b) the committed provenance JSON, parsed, has values equal to the regenerated ones for the top-level fields
+     `command`, `embeddedModels`, `embeddedTextures`, `generator`, `materialMapping`, `notEmbedded`, `output` and
+     `source`. The generation-environment fields `python`, `zlib` and `manifestAtGeneration` are not compared
+     (`pack-workshop-common.py`, `--check` branch). The JSON file is therefore not byte-compared.
 
    The V2 ASSET, GROUND and PINE blocks are byte-identical to before (`pack-pine.py --check` PASS, U08).
 2. **Runtime wiring (B), `geometry.js`.** Presentation only. Two parts:
@@ -144,6 +148,7 @@ SHA-256s are in `PROVENANCE.md`.
 | M_CCF_Brash | `workshop-deadwood:M_CCF_Brash` | brash | alphaTest 0.45 | double |
 | M_CCF_RegenWood | `workshop-regen:M_CCF_RegenWood` | regen-wood | opaque | front |
 | M_CCF_RegenFoliage | `workshop-regen:M_CCF_RegenFoliage` | regen-foliage | alphaTest 0.45 | front (card pairs) |
+| M_CCF_RegenWood (tree-shelter-active only, Repair R1) | `workshop-regen:M_CCF_RegenWood:tree-shelter-active` | regen-wood | opaque texture, drawn transparent: opacity 0.55, depthWrite false | front |
 
 All four use the same settings:
 
@@ -183,8 +188,8 @@ All inputs are engine records. Presentation constants are in `WORKSHOP_RULES` (`
   CORE, pine and the other pack are untouched (U11 B–D).
 - **Missing species or asset.** These take the existing path with no console error. Birch / alder stumps and snags, birch
   saplings and unknown recruit species are covered in U09 / U10.
-- **Disposal.** Pack geometry, materials and textures belong to the mount and are disposed exactly once (U11 E: 44 objects,
-  `dispose()` called twice). A scene rebuild disposes only its instance batches.
+- **Disposal.** Pack geometry, materials and textures belong to the mount and are disposed exactly once (U11 E: 44 objects
+  at `c412c1c4`, 45 after Repair R1 with the active-shelter material clone; `dispose()` called twice). A scene rebuild disposes only its instance batches.
 
 ## Gates run (Linux, this machine)
 
@@ -203,6 +208,9 @@ All inputs are engine records. Presentation constants are in `WORKSHOP_RULES` (`
 Evidence (outside the repository): `/home/jer/.ccf-orch/ledgers/view25d-deadwood-regen-linux-20261204/browser/`.
 
 ### Targeted browser check (1920x1080, Chromium 156, SwiftShader software WebGL)
+
+Original candidate `c412c1c4`. W02 and W03 below describe the behaviour the independent review rejected. See Repair R1 for
+the current results.
 
 - **H01.** The intro was closed via its real Next / Next / Begin buttons after every load (3 loads, 3 clicks each). H02:
   the blank start was opened via the real New dialog. No startup timeout.
@@ -278,13 +286,16 @@ that `intro.js` carries no test bypass).
 - **Served size.** `geometry.js` grows by about 7.6 MB, to about 20.7 MB. It is loaded only when the player switches to
   2.5D, and the pack textures decode asynchronously after mount (regen about 4.6 s under SwiftShader). Halving the textures
   to 512 px would need a JPEG decoder (not in the standard library); that is left as an owner decision.
-- **Sheltered saplings.** A sapling taller than its active shelter (> 1.2 m) is drawn whole, and its lower branches can show
-  through the tube wall. Branch hiding was declared "the engine/shader's job" by the owner. Shorter sheltered saplings are
-  hidden inside the tube.
-- **Brash.** There is no engine brash or age field, so every Felled conifer stem shows one mat for as long as its stump
-  exists. No browning over time is implied (variant choice is a hash). Broadleaf fellings get no brash: the pack has none.
-- **Logs.** Logs with no recorded lifecycle (stage −1) keep the existing path. Log length uses the disclosed height proxy
-  (`lengthM` = pre-fall height), so whole-tree-length logs are expected.
+- **Sheltered saplings (updated in Repair R1).** Every planted sapling with a species asset is drawn whole, as exported,
+  at any height and in any shelter state. The active shelter tube is translucent (opacity 0.55), so the sapling reads
+  through it, and its branches can extend past the 0.11 m tube wall. Branch hiding inside shelters was declared "the
+  engine/shader's job" by the owner and is not attempted here.
+- **Brash (updated in Repair R1).** A Felled conifer shows one mat only while its felling is fresh: engine `deathYear` in
+  the current or previous ecological year. Older fellings, or a frame without `deathYear` / `ecologicalYear`, show none.
+  No browning over time is implied (variant choice is a hash). Broadleaf fellings get no brash: the pack has none.
+- **Logs.** Logs with no recorded lifecycle (stage −1) keep the existing path. Stage 5 (complete breakdown) is never drawn
+  (Repair R1). Log length uses the disclosed height proxy (`lengthM` = pre-fall height), so whole-tree-length logs are
+  expected.
 - **Seedling clusters.** A clamped recruit (heightM < 0.23 m or > 0.91 m) is drawn at the clamp size, not its exact height.
 - **Shading.** `MeshStandardMaterial` vs the Lambert V2 / pine shading needs the Windows GPU visual pass.
 - **Pre-existing, not caused by this change.**
@@ -297,6 +308,121 @@ that `intro.js` carries no test bypass).
     - Full-driver A03b compares 2D SVG screen coordinates; the 2D renderer and layout are untouched here.
     - A10 / A12 expect trunk collars and older ring counts. The base code documents collars as "retired by MG-01..MG-05
       ... always 0".
+
+## Repair R1 (after the independent review that rejected `c412c1c4`)
+
+Bounded repair of review findings M1, M2 and m1 and the provenance wording nit. The assets, provenance pins, packing,
+harness intro fix and unrelated behaviour are unchanged.
+
+### M1: active shelter no longer hides the sapling
+
+- `geometry.js` always instances the species sapling for a planted juvenile, at any height and in any shelter state. The
+  old `inside` skip (active shelter and height <= 1.2 m) is gone. `saplingsInsideActiveShelter` now counts drawn saplings
+  that stand in an active shelter (diagnostic only). The shelter/sapling relationship is still only read from the engine
+  (`isEffective`, `juvenileId`).
+- The active tube is translucent. `WORKSHOP_MODEL_MATERIAL_OVERRIDES['tree-shelter-active']` makes `createWorkshopPack`
+  clone the shared `M_CCF_RegenWood` material once per mount for that model only: `transparent: true`, `opacity: 0.55`,
+  `depthWrite: false`, with the same maps, alphaTest and side. Its name is
+  `workshop-regen:M_CCF_RegenWood:tree-shelter-active`. The shared material, which the expired shelter and the saplings
+  use, stays opaque. The clone is exposed as `pack.modelMaterials()` and in diagnostics (`modelMaterials`). Pack
+  `dispose()` disposes it exactly once (U11 E now tracks 45 objects). The active shelter GLB is a single primitive, so the
+  stake shares the tube's translucency.
+
+### M2: brash only for fresh fellings
+
+- **Minimal read-only hook in `main.js` (approved fence exception).** `buildAreaFrame` adds one field to each frozen
+  MapFrame item: `deathYear: Number.isFinite(item.deathYear) ? item.deathYear : null`.
+  - **Why it is needed:** the view25d frame had no freshness signal. The engine's felling year already reaches the page
+    on every scene item (`MultiProjectedMapItemDto.DeathYear`, camelCase `deathYear`; `store.js` already reads it for
+    status text). Editing the engine is forbidden.
+  - **What it does not change:** the SCENES schema ignores extra fields, and the SVG renderer does not read the field.
+    Nothing is computed. No rendering or engine behaviour changes.
+- **Freshness rule in `geometry.js`.** `workshopBrashIsFresh(deathYear, ecologicalYear)` is true only when both values
+  are finite and `deathYear >= ecologicalYear - WORKSHOP_RULES.brashFreshYears` (1), which means the current or previous
+  ecological year. It uses the existing `frame.ecologicalYear`. A missing `deathYear` or `ecologicalYear` draws no brash.
+  Placement and model choice are still deterministic from the tree ID and position.
+- **Diagnostics.** New `workshop.deadwood.brashHistorical` counter. New `samples.brashOmitted` records
+  (`treeId`, `deathYear`, `frameYear`, `reason`: `historical` / `no-death-year` / `no-ecological-year`). Brash samples now
+  carry `deathYear`.
+- **`adapter.js` rebuild key.** The scene cache key now includes `frame.ecologicalYear`, so freshness re-evaluates when the
+  year changes even if `sceneRevision` did not.
+- **Guard update in `test-mg-units.mjs` (reviewer attention).** The existing static guard banned the token
+  `ecologicalYear` anywhere in the handwritten renderer, and the packet-required comparison tripped it.
+  - The guard now allows exactly three things: the one comparison inside `workshopBrashIsFresh`, which may have only one
+    call site; the single frame read in `buildStandScene`; and the adapter key.
+  - Any other code use still fails the guard. Mutation check: an extra `f.ecologicalYear + 1` in `adapter.js` turns it
+    red.
+  - **If the reviewer prefers no year comparison in the renderer, the alternative is an engine-supplied freshness flag.**
+    That needs an engine change, which this task cannot make.
+
+### m1: stage-5 logs omitted
+
+The log loop skips `decayStageIndex === 5` before anything else, with or without the deadwood pack: no mesh, no
+procedural fallback, no deadwood position. New counter `workshop.deadwood.logStage5Omitted` and new samples
+`samples.logsOmitted` (`reason: complete-breakdown`). Stage -1 keeps the legacy path exactly as before.
+
+### Provenance wording
+
+`PROVENANCE.md` and the packer bullet above now say what `--check` actually compares. The generated block is compared
+byte-for-byte. The provenance JSON is compared field by field (`command`, `embeddedModels`, `embeddedTextures`,
+`generator`, `materialMapping`, `notEmbedded`, `output`, `source`); `python`, `zlib` and `manifestAtGeneration` are ignored.
+
+### Tests changed
+
+- **U09 `test-workshop-deadwood.mjs`** (35 assertions):
+  - fresh fellings in the current and the previous year draw mats;
+  - fellings at current - 3 and current - 2, a missing `deathYear` and a missing `ecologicalYear` draw none (with
+    reasons), while every stump stays;
+  - in a mixed rack only the fresh fellings get mats, at the same deterministic positions;
+  - stage 5 is omitted with and without the pack, and -1 stays on the legacy path.
+- **U10 `test-workshop-regen.mjs`** (27 assertions):
+  - 0.4 / 0.6 / 1.2 / 1.6 m oaks in active shelters and a 0.6 m oak in an expired shelter all have drawn instances in
+    every oak sapling batch;
+  - the active tube material is a transparent clone (opacity 0.55, depthWrite false, same maps / alphaTest), and the
+    expired tube uses the unchanged opaque shared material;
+  - there is one override material per mount, and rebuilds reuse it.
+- **U11 `test-workshop-readiness.mjs`:** exactly-once disposal now also tracks the override material.
+- **Browser driver `drive-view25d-slice.mjs`:**
+  - W03 asserts drawn sapling batch instance counts (mesh catalog `workshop-sapling:<model>:p0`) against the engine's
+    planted juveniles, plus the sheltered sapling's batch and the translucent tube material;
+  - new W02b (fresh brash with the frame `deathYear` equal to the engine scene `deathYear`);
+  - new W07 (advance until the fellings are 3 years old: no brash, stumps kept);
+  - new W08 (real-browser synthetic frame: stage 5 omitted, 0 workshop, -1 legacy);
+  - new W09 (no console / CSP / 404 after W07–W08).
+- **MG `test-mg-units.mjs`:** the narrowed `ecologicalYear` guard above.
+
+### R1 gates (Linux, this machine)
+
+| Gate | Result |
+|---|---|
+| `dotnet --version` | `8.0.133` |
+| `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | Build succeeded, 0 Warning(s), 0 Error(s) (Debug also 0 / 0) |
+| `.p0ref/SitkaLab.Core.dll` sha256 | `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` |
+| `node Tools/MultiRackSitkaP1Lab/build/2d-gate/module-graph.mjs` | PASS: 32 modules, acyclic, all reachable from main.js |
+| Unit U01–U12 (`SKIP_DRIVE=1 ... run-view25d-slice-linux.sh`) | 12/12 PASS (U01 31, U02 13 cases, U03 30, U04 13, U05 17, U06 18, U07 10, U08 37, U09 35, U10 27, U11 15, U12 8) |
+| `pack-deadwood.py --check` / `pack-regen.py --check` | PASS / PASS (blocks c74beb35... 4,145,506 bytes and 863f72b6... 3,442,050 bytes, unchanged) |
+| MG units | 116/118: the same 2 failures as the base (GR-U01, asset crowns above H); the narrowed year guard passes |
+| Targeted Chromium (`SKIP_UNIT=1 DRIVER_ARGS="--only-workshop 1" SAVE_SCREENSHOTS=0`) | OVERALL PASS, 16 passed / 0 failed |
+
+Targeted Chromium details (Chromium 156, 1920x1080, SwiftShader):
+
+- **W01:** 12/12 textures decoded.
+- **W02 / W02b:** 4 conifer fellings in Year 0 drew 4 mats, each with `deathYear` 0 equal to the engine scene value.
+- **W03:** drawn batches `sapling-oak` 1 and `sapling-pine` 1 equal the engine's planted juveniles. The 0.6 m oak inside
+  its active shelter is drawn, and the tube material is `...:tree-shelter-active` (opacity 0.55, depthWrite false).
+- **W04 / W05:** 312 / 312 patches; overlay off draws 0.
+- **W07:** at Year 3, 0 mats, 4 omitted as `historical`, all 6 stumps still drawn.
+- **W06:** remount totals identical ([35, 21, 6] twice), `gl.getError()` 0.
+- **W08:** stage 5 omitted; `W8-0` (workshop) and `W8--1` (legacy) drawn.
+- **W09, Z01:** console 0, CSP 0, 404 / 5xx / external 0.
+- **H01 / H02:** real intro buttons and the New dialog.
+
+Evidence: under the durable CCF storage root, `Verification/view25d-deadwood-regen-r1-20261205/` (`unit/`, `targeted/`,
+`targeted-console.log`).
+
+Not run in R1: the full driver (its pre-existing A03b / A10 / A12 failures are unchanged by this repair), screenshots, and
+the deferred Windows Edge GPU checks. **Not verified:** how the translucent tube looks to a player. W03 checks the drawn
+instance and the material state, not a rendered image.
 
 ## Deferred to the Windows combine pass (NOT claimed here)
 

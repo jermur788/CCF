@@ -118,5 +118,8 @@ Public publication and production licensing acceptance remain separate owner gat
 files. Embedding a copy per GLB would cost 16,690,214 and 19,162,880 bytes. The packs embed 2,971,367 and 2,395,360 bytes,
 which saves 13,718,847 and 16,767,520 bytes.
 
-Reproduce with `python3 -I -B .../assets/pack-deadwood.py --check` and `pack-regen.py --check`. Both write nothing and
-exit 0 only when `geometry.js` and the provenance JSON are reproduced byte-for-byte.
+Reproduce with `python3 -I -B .../assets/pack-deadwood.py --check` and `pack-regen.py --check`. Both write nothing. Each
+exits 0 only when its generated `geometry.js` block is reproduced byte-for-byte and the committed provenance JSON, parsed,
+has values equal to the regenerated ones for the top-level fields `command`, `embeddedModels`, `embeddedTextures`,
+`generator`, `materialMapping`, `notEmbedded`, `output` and `source`. The generation-environment fields `python`, `zlib`
+and `manifestAtGeneration` are not compared, so the JSON file is not byte-compared.

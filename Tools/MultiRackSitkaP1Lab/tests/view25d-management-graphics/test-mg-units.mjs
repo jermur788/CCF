@@ -48,7 +48,24 @@ ok(groundBegin > v2End - 2 && groundEnd > groundBegin && geoSrc.endsWith(groundE
   `GR-U01 the ground block follows the V2 block, ends the file and matches ground-provenance.json (sha256 ${groundProv.output.generatedBlockSha256.slice(0, 8)}...)`);
 const handwritten = geoSrc.slice(0, begin) + adapterSrc;
 ok(!/from ['"][^'"]*(store|api|commands)\.js['"]/.test(handwritten), 'geometry.js / adapter.js import nothing from store.js, api.js or commands.js');
-ok(!/ecologicalYear/.test(handwritten), 'no ecologicalYear arithmetic in the 2.5D renderer');
+// Repair R1 of view25d-deadwood-regen-v1: the task packet authorises ONE year comparison in the renderer, the felling-brash
+// freshness window in workshopBrashIsFresh (engine deathYear vs frame.ecologicalYear, presentation only). Everything else
+// stays year-free: apart from that helper, the single frame read that feeds it and the adapter rebuild key, no code line
+// (comment lines aside) may mention ecologicalYear.
+const freshStart = handwritten.indexOf('export function workshopBrashIsFresh(');
+const freshEnd = freshStart >= 0 ? handwritten.indexOf('\n}\n', freshStart) : -1;
+const freshFn = freshStart >= 0 && freshEnd > freshStart ? handwritten.slice(freshStart, freshEnd + 3) : '';
+const allowedYearReads = [
+  "frame && Number.isFinite(frame.ecologicalYear) ? frame.ecologicalYear : null", // geometry.js buildStandScene: the one frame read
+  "Number.isFinite(frame.ecologicalYear) ? frame.ecologicalYear : ''", // adapter.js sceneCacheKey: rebuild when the year changes
+];
+let yearFree = handwritten.replace(freshFn, '').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+for (const read of allowedYearReads) yearFree = yearFree.split(read).join('');
+const freshCode = freshFn.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+ok(freshFn !== '' && (freshCode.match(/ecologicalYear\s*[-+*/]/g) || []).length === 1 &&
+  /return deathYear >= ecologicalYear - WORKSHOP_RULES\.brashFreshYears;/.test(freshCode) &&
+  (handwritten.match(/workshopBrashIsFresh\(/g) || []).length === 2 && !/ecologicalYear/.test(yearFree),
+  'no ecologicalYear arithmetic in the 2.5D renderer except the one authorised brash freshness comparison (workshopBrashIsFresh, one call site)');
 ok(!/expiryYear\s*[-+<>]|[-+<>]=?\s*[a-zA-Z.]*expiryYear/.test(handwritten), 'expiryYear is only passed through, never compared or computed');
 ok(!/ShelterEffectiveYears|\b8\s*\)\s*\?.*shelter/i.test(handwritten), 'no shelter-age rule in JS');
 ok(!/https?:\/\//.test(handwritten.replace(/\/\/[^\n]*/g, '')), 'no external URL in code (offline, vendored Three.js only)');

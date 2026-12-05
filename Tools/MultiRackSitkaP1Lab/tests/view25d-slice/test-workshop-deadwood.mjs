@@ -2,11 +2,14 @@
 // Synthetic MapFrames only. Checks, for engine records only:
 //   stumps: conifer / broadleaf asset by species, X/Z = stem diameter / reference diameterM, Y = 0.48 m / reference heightM,
 //           buried skirt below the engine ground (never floating), still tree pick targets; birch keeps the old path;
-//   brash:  conifer Felled stems only, deterministic from the tree ID (same ID -> same mat; no RNG, no age), 1.2-1.8 m away,
-//           inside the rack, clear of standing stems, on the ground, both authored variants used, uniform scale 0.8-1.2;
+//   brash:  FRESH conifer Felled stems only (engine deathYear >= frame ecologicalYear - 1; historical, missing deathYear or
+//           missing ecologicalYear -> no mat, counted as brashHistorical), deterministic from the tree ID (same ID -> same
+//           mat; no RNG), 1.2-1.8 m away, inside the rack, clear of standing stems, on the ground, both authored variants
+//           used, uniform scale 0.8-1.2;
 //   snags:  X/Z = dbhCm / reference dbhCm, Y = heightM / reference heightM, base at ground, drawn top = H, decay shade only,
 //           LOD1 default, LOD0 above 260 px with hysteresis down to 220 px, off-screen LOD1, pick lookups aligned;
-//   logs:   decay stage 0-1 early, 2-4 weathered, -1 / 5 keep the old path; X = length / 6, Y/Z = dbh / reference diameter;
+//   logs:   decay stage 0-1 early, 2-4 weathered, -1 keeps the old path, 5 (complete breakdown) is omitted with or without
+//           the pack; X = length / 6, Y/Z = dbh / reference diameter;
 //           placed at the engine ground (sunk seating from the asset, no lift); yaw = fallenLogYawRad(windBearing).
 import assert from 'node:assert/strict';
 import { Matrix4, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
@@ -56,15 +59,18 @@ function worldMinY(mesh, i) {
 
 // ---- Stumps + brash ----
 const felled = [];
-for (let k = 0; k < 16; k++) felled.push(tree('F-S' + k, 4 + (k % 4) * 9, 4 + Math.floor(k / 4) * 9, { status: 'Felled', dbhCm: 24 + k, speciesId: k % 2 ? 'scots-pine' : 'sitka-spruce' }));
+// Fresh fellings: even stems felled this ecological year (10), odd stems the previous year (9, the window edge).
+const ECO_YEAR = 10;
+for (let k = 0; k < 16; k++) felled.push(tree('F-S' + k, 4 + (k % 4) * 9, 4 + Math.floor(k / 4) * 9, { status: 'Felled', dbhCm: 24 + k, speciesId: k % 2 ? 'scots-pine' : 'sitka-spruce',
+  deathYear: k % 2 ? ECO_YEAR - 1 : ECO_YEAR }));
 const extra = [
-  tree('F-OAK', 38, 2, { status: 'Felled', dbhCm: 40, speciesId: 'sessile-oak' }),
-  tree('F-BEECH', 38, 6, { status: 'Felled', dbhCm: 36, speciesId: 'beech' }),
-  tree('F-BIRCH', 38, 10, { status: 'Felled', dbhCm: 22, speciesId: 'downy-birch' }),
+  tree('F-OAK', 38, 2, { status: 'Felled', dbhCm: 40, speciesId: 'sessile-oak', deathYear: ECO_YEAR }),
+  tree('F-BEECH', 38, 6, { status: 'Felled', dbhCm: 36, speciesId: 'beech', deathYear: ECO_YEAR }),
+  tree('F-BIRCH', 38, 10, { status: 'Felled', dbhCm: 22, speciesId: 'downy-birch', deathYear: ECO_YEAR }),
   tree('L-1', 8, 6), tree('L-2', 17, 6), tree('L-3', 26, 15),
 ];
 const stumpArea = squareArea('A', { items: [...felled, ...extra] });
-const frame = (areas, more = {}) => ({ areaId: 'A', sceneRevision: 1, mapMode: 'tree', selection: null, draftIds: [], visibleAreas: areas, ...more });
+const frame = (areas, more = {}) => ({ areaId: 'A', sceneRevision: 1, ecologicalYear: ECO_YEAR, mapMode: 'tree', selection: null, draftIds: [], visibleAreas: areas, ...more });
 const b1 = buildStandScene(frame([stumpArea]), prim);
 const wd = b1.workshop.deadwood;
 ok(wd.stumps.conifer === 16 && wd.stumps.broadleaf === 2 && wd.stumpFallback === 1 && b1.counts.workshopStumps === 18 && b1.counts.stumps === 19,
@@ -98,8 +104,10 @@ const brashOk = brash.every((b) => {
   // groundY is the DRAWN ground: this all-Sitka rack carries the display relief skin (a few cm around the engine 0 m).
   return d >= 1.2 - 1e-6 && d <= 1.8 + 1e-6 && clear && b.xM > 0 && b.xM < 40 && b.zM > 0 && b.zM < 40 && b.scale >= 0.8 && b.scale <= 1.2 && Math.abs(b.groundY) < 0.1;
 });
-ok(brash.length + wd.brashSkipped === 16 && brash.length >= 12 && brash.every((b) => /^F-S/.test(b.treeId)) && brashOk,
-  `brash: conifer Felled stems only (${brash.length} mats + ${wd.brashSkipped} skipped), 1.2-1.8 m from the stump, inside the rack, clear of standing stems, scale 0.8-1.2`);
+ok(brash.length + wd.brashSkipped === 16 && wd.brashHistorical === 0 && brash.length >= 12 && brash.every((b) => /^F-S/.test(b.treeId)) && brashOk,
+  `brash: fresh conifer Felled stems only (${brash.length} mats + ${wd.brashSkipped} skipped), 1.2-1.8 m from the stump, inside the rack, clear of standing stems, scale 0.8-1.2`);
+ok(brash.some((b) => b.deathYear === ECO_YEAR) && brash.some((b) => b.deathYear === ECO_YEAR - 1),
+  'brash: fellings in the current and the previous ecological year are both fresh (mats drawn)');
 ok(wd.brash['brash-patch-conifer-01'] > 0 && wd.brash['brash-patch-conifer-02'] > 0,
   `brash: both authored variants used by display hash (${JSON.stringify(wd.brash)}), never recoloured`);
 const brashMeshes = meshesNamed(b1, 'workshop-brash:');
@@ -126,6 +134,31 @@ const b3 = buildStandScene(frame([renamed]), prim);
 ok(JSON.stringify(b3.workshop.samples.brash.map((b) => [b.xM, b.zM])) !== JSON.stringify(brash.map((b) => [b.xM, b.zM])),
   'brash: placement is keyed to the engine tree ID (renamed IDs move the mats)');
 b2.dispose(); b3.dispose();
+
+// Freshness: the same rack with historical fellings (deathYear = current - 3), the window edge (current - 2), no recorded
+// deathYear, or no frame ecologicalYear draws no mat, while every stump stays.
+const withDeathYear = (dy) => squareArea('A', { items: [...felled.map((f) => ({ ...f, deathYear: dy })), ...extra] });
+const hist = buildStandScene(frame([withDeathYear(ECO_YEAR - 3)]), prim);
+ok(hist.counts.brashMats === 0 && hist.workshop.deadwood.brashHistorical === 16 && hist.workshop.deadwood.brashSkipped === 0 &&
+  hist.counts.workshopStumps === 18 && meshesNamed(hist, 'workshop-brash:').length === 0 &&
+  hist.workshop.samples.brashOmitted.every((o) => o.reason === 'historical' && o.deathYear === ECO_YEAR - 3),
+  `brash: historical fellings (deathYear ${ECO_YEAR - 3}, year ${ECO_YEAR}) draw no mat (${hist.workshop.deadwood.brashHistorical} omitted, reason "historical"); stumps unchanged`);
+const edge = buildStandScene(frame([withDeathYear(ECO_YEAR - 2)]), prim);
+ok(edge.counts.brashMats === 0 && edge.workshop.deadwood.brashHistorical === 16, 'brash: a felling two years back is outside the window (no mat)');
+const noDy = buildStandScene(frame([withDeathYear(undefined)]), prim);
+const noYear = buildStandScene(frame([stumpArea], { ecologicalYear: null }), prim);
+ok(noDy.counts.brashMats === 0 && noDy.workshop.samples.brashOmitted.every((o) => o.reason === 'no-death-year') &&
+  noYear.counts.brashMats === 0 && noYear.workshop.samples.brashOmitted.every((o) => o.reason === 'no-ecological-year') &&
+  noDy.workshop.deadwood.brashHistorical === 16 && noYear.workshop.deadwood.brashHistorical === 16,
+  'brash: no recorded deathYear or no frame ecologicalYear draws no mat (safe default, no false persistence)');
+const mixedItems = [...felled.map((f, k) => ({ ...f, deathYear: k < 8 ? ECO_YEAR : ECO_YEAR - 3 })), ...extra];
+const mixed = buildStandScene(frame([squareArea('A', { items: mixedItems })]), prim);
+const mixedIds = new Set(mixed.workshop.samples.brash.map((b) => b.treeId));
+const freshPlaced = new Map(brash.map((b) => [b.treeId, b]));
+ok([...mixedIds].every((id) => Number(id.slice(3)) < 8) && mixed.workshop.deadwood.brashHistorical === 8 &&
+  mixed.workshop.samples.brash.every((b) => freshPlaced.has(b.treeId) && near(freshPlaced.get(b.treeId).xM, b.xM) && near(freshPlaced.get(b.treeId).zM, b.zM)),
+  `brash: in a mixed rack only the fresh fellings get mats, at the same deterministic positions (${mixedIds.size} mats, 8 historical omitted)`);
+[hist, edge, noDy, noYear, mixed].forEach((x) => x.dispose());
 
 // ---- Snags + LOD ----
 const snagArea = squareArea('A', { items: [
@@ -183,8 +216,16 @@ const logArea = squareArea('A', { deadwoodLogs: [
 ] });
 const lb = buildStandScene(frame([logArea]), prim);
 const lw = lb.workshop.deadwood;
-ok(lw.logs.early === 2 && lw.logs.weathered === 2 && lw.logFallback === 2 && lb.counts.workshopLogs === 4 && lb.counts.fallenLogs === 6,
-  `logs: stages 0-1 early, 2-4 weathered (any species), -1 and 5 keep the existing path (${JSON.stringify(lw.logs)}, fallback ${lw.logFallback})`);
+ok(lw.logs.early === 2 && lw.logs.weathered === 2 && lw.logFallback === 1 && lw.logStage5Omitted === 1 && lb.counts.workshopLogs === 4 && lb.counts.fallenLogs === 5,
+  `logs: stages 0-1 early, 2-4 weathered (any species), -1 keeps the existing path, stage 5 omitted (${JSON.stringify(lw.logs)}, fallback ${lw.logFallback}, omitted ${lw.logStage5Omitted})`);
+ok(lb.workshop.samples.logsOmitted.length === 1 && lb.workshop.samples.logsOmitted[0].deadwoodId === 'W5' && lb.workshop.samples.logsOmitted[0].reason === 'complete-breakdown' &&
+  !lb.deadwood.logs.some((l) => l.id === 'W5') && lb.deadwood.logs.some((l) => l.id === 'WX'),
+  'logs: the stage-5 record is omitted entirely (no mesh, no deadwood position); the -1 record is still drawn');
+const lbFallback = buildStandScene(frame([logArea]), withoutWorkshopPacks(prim));
+ok(lbFallback.counts.fallenLogs === 5 && lbFallback.counts.workshopLogs === 0 && lbFallback.workshop.deadwood.logStage5Omitted === 1 &&
+  !lbFallback.deadwood.logs.some((l) => l.id === 'W5') && lbFallback.deadwood.logs.some((l) => l.id === 'WX'),
+  'logs: without the deadwood pack stage 5 is still omitted (no procedural fallback) and -1 keeps the legacy path');
+lbFallback.dispose();
 const ls = Object.fromEntries(lb.workshop.samples.logs.map((s) => [s.deadwoodId, s]));
 ok(ls.W0.modelKey === 'fallen-log-early' && ls.W1.modelKey === 'fallen-log-early' && ls.W2.modelKey === 'fallen-log-weathered' && ls.W4.modelKey === 'fallen-log-weathered' &&
   near(ls.W0.scale[0], 22 / 6, 1e-4) && near(ls.W0.scale[1], 0.3 / 0.26, 1e-4) && near(ls.W2.scale[0], 15 / 6, 1e-4) && near(ls.W2.scale[1], 0.3 / 0.28, 1e-4) &&

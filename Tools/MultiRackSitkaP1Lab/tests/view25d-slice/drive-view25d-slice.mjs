@@ -12,7 +12,10 @@
 // preconditions (first mount and every remount): if one fails, the pine phase stops and no further pine evidence is taken.
 // Workshop packs (task view25d-deadwood-regen-v1, Phase W): on a custom woodland with real Felled stems, planted saplings,
 // a shelter and the Undergrowth overlay, the deadwood / regen packs must reach 'ready' with all 12 textures decoded and the
-// drawn workshop counts must equal the engine records (W01-W06). --only-workshop 1 runs Phase W alone.
+// drawn workshop counts must equal the engine records (W01-W06). Repair R1 adds: fresh-felling brash only (W02, engine
+// deathYear vs ecological year), real drawn sapling batches inside the translucent active shelter (W03), no brash after the
+// fellings become historical (W07), and stage-5 logs omitted in a real-browser synthetic frame (W08).
+// --only-workshop 1 runs Phase W alone.
 // Opening introduction + blank start: every page load opens the Three-Page Opening Introduction and a fresh server loads no
 // woodland. wait2DReady() closes the intro through its real Next / Next / Begin buttons (tests/shared/intro-opening.mjs)
 // and, on a blank start, starts the built-in MA-1 stand through the real New woodland dialog (MA-1 has no recipe, so it is
@@ -221,6 +224,7 @@ const INSP_TREE_ID_EXPR = `(async () => { const st = ${STORE}; const t = documen
   return sel && st.treeTitle(sel) === t ? sel : t; })()`;
 const inspTreeId = (cdp) => evaluate(cdp, INSP_TREE_ID_EXPR);
 const ADAPTER = "(await import(new URL('multi/map/view25d/adapter.js', location.href).href))";
+const GEOMETRY = "(await import(new URL('multi/map/view25d/geometry.js', location.href).href))";
 
 function makeAuditor(cdp) {
   const bad = [], consoleIssues = [], csp = [], view25dReqs = [];
@@ -1176,8 +1180,11 @@ async function runWorkshopPhase(cdp, audit) {
     const eco = st.state.ecology || {};
     return {
       felled: (a.trees || []).filter((t) => !t.isLiving).map((t) => t.treeId),
+      // Engine felling year of each Felled scene item (the value the MapFrame passes through read-only as deathYear).
+      felledYears: Object.fromEntries(st.sceneOf(a.areaId).filter((i) => i.status === 'Felled').map((i) => [i.treeId, i.deathYear])),
+      ecologicalYear: st.state.view.source.ecologicalYear,
       planted: (eco.planted || []).filter((j) => j.isActive).map((j) => ({ id: j.juvenileId, sp: j.speciesId, h: j.heightM })),
-      shelters: (eco.shelters || []).map((s) => ({ id: s.shelterId, eff: s.isEffective })),
+      shelters: (eco.shelters || []).map((s) => ({ id: s.shelterId, juv: s.juvenileId, eff: s.isEffective })),
     };
   })()`);
   telemetry.workshop = { plan, engine };
@@ -1191,7 +1198,8 @@ async function runWorkshopPhase(cdp, audit) {
     const tex = [...d.assets.deadwoodPack.textures, ...d.assets.regenPack.textures];
     return { dw: d.assets.deadwoodPack.state, rg: d.assets.regenPack.state, textures: tex.length, decoded: tex.filter((t) => t.decoded).length,
       dwMs: d.assets.deadwoodPack.textureReadyMs, rgMs: d.assets.regenPack.textureReadyMs, packRebuilds: d.assets.packRebuilds,
-      materials: [...d.assets.deadwoodPack.materials, ...d.assets.regenPack.materials], webglErrors: d.webglErrors };
+      materials: [...d.assets.deadwoodPack.materials, ...d.assets.regenPack.materials], modelMaterials: d.assets.regenPack.modelMaterials || [],
+      webglErrors: d.webglErrors };
   })()`);
   check(packsReady && w1.dw === 'ready' && w1.rg === 'ready' && w1.textures === 12 && w1.decoded === 12 && w1.webglErrors === 0,
     `W01 workshop deadwood + regen packs ready in the browser: 12/12 embedded textures decoded (deadwood ${w1.dwMs} ms, regen ${w1.rgMs} ms after mount), packRebuilds=${w1.packRebuilds}, materials ${w1.materials.map((m) => m.name + (m.alphaTest ? '@' + m.alphaTest : '')).join(', ')}`);
@@ -1201,9 +1209,15 @@ async function runWorkshopPhase(cdp, audit) {
     const d = (${ADAPTER}).getActiveView25dDiagnostics();
     const wk = d.workshop;
     const visible = new Set(st.state.view.areas.map((a) => a.areaId));
-    return { counts: d.counts, deadwood: wk.deadwood, regen: wk.regen, snagLod: wk.snagLod,
-      stumpIds: wk.samples.stumps.map((s) => s.treeId), brash: wk.samples.brash, saplings: wk.samples.saplings, shelters: wk.samples.shelters,
-      shelterMg: d.management.shelters.map((s) => ({ id: s.shelterId, eff: s.effective })), areaId: st.state.areaId };
+    // Drawn instances per workshop model: the p0 batch of each model holds one instance per drawn record (mesh catalog).
+    const drawn = {};
+    for (const m of d.meshes || []) {
+      const hit = /^workshop-(sapling|shelter):([^:]+):p0$/.exec(m.name);
+      if (hit) drawn[hit[2]] = { count: m.count, material: m.material };
+    }
+    return { counts: d.counts, deadwood: wk.deadwood, regen: wk.regen, snagLod: wk.snagLod, drawn,
+      stumpIds: wk.samples.stumps.map((s) => s.treeId), brash: wk.samples.brash, brashOmitted: wk.samples.brashOmitted, saplings: wk.samples.saplings,
+      shelters: wk.samples.shelters, shelterMg: d.management.shelters.map((s) => ({ id: s.shelterId, eff: s.effective })), areaId: st.state.areaId };
   })()`);
   const felledSet = new Set(engine.felled);
   const coniferFelled = plan.fell.filter((f) => f.speciesId === 'sitka-spruce' || f.speciesId === 'scots-pine').length;
@@ -1211,10 +1225,33 @@ async function runWorkshopPhase(cdp, audit) {
     w2.stumpIds.every((id) => felledSet.has(id) || !id.startsWith(plan.areaId)) && w2.brash.length + w2.deadwood.brashSkipped >= coniferFelled &&
     w2.brash.every((b) => felledSet.has(b.treeId) && b.distanceM >= 1.2 && b.distanceM <= 1.8),
     `W02 every engine Felled stem draws a workshop stump (${w2.counts.workshopStumps}: ${JSON.stringify(w2.deadwood.stumps)}), conifer stems get a brash mat beside them (${w2.brash.length} mats, ${w2.deadwood.brashSkipped} skipped; ${JSON.stringify(w2.deadwood.brash)})`);
+  const freshOk = coniferFelled > 0 && w2.brash.length > 0 && w2.deadwood.brashHistorical === 0 && w2.counts.brashMats === w2.brash.length &&
+    w2.brash.every((b) => Number.isFinite(b.deathYear) && b.deathYear === engine.felledYears[b.treeId] && b.deathYear >= engine.ecologicalYear - 1);
+  check(freshOk,
+    `W02b brash only for fresh fellings: every drawn mat's MapFrame deathYear equals the engine scene deathYear and is within one year of ecological year ${engine.ecologicalYear} (${JSON.stringify(w2.brash.map((b) => [b.treeId, b.deathYear]))}); historical ${w2.deadwood.brashHistorical}`);
   const shelterAgree = engine.shelters.length === w2.shelters.length && engine.shelters.every((s) => w2.shelters.some((x) => x.shelterId === s.id && x.isEffective === (s.eff === true)));
   const saplingAgree = engine.planted.length === w2.saplings.length && engine.planted.every((j) => w2.saplings.some((x) => x.juvenileId === j.id && Math.abs(x.heightM - j.h) < 1e-6 && Math.abs(x.scale - j.h / 1.5) < 1e-3));
-  check(saplingAgree && shelterAgree && w2.counts.workshopShelters === engine.shelters.length,
-    `W03 planted juveniles use the species sapling assets at engine height / 1.5 (${JSON.stringify(w2.saplings.map((x) => [x.speciesId, x.heightM, x.scale, x.insideActiveShelter]))}); shelters follow engine isEffective (${JSON.stringify(engine.shelters)})`);
+  // Drawn sapling batches (not diagnostic records): per sapling model, the p0 batch instance count equals the engine's
+  // planted juveniles of that species, and the juvenile inside an active shelter is among them.
+  const SAPLING_KEY = { 'sitka-spruce': 'sapling-sitka', 'scots-pine': 'sapling-pine', 'sessile-oak': 'sapling-oak', beech: 'sapling-beech' };
+  const expectedByKey = {};
+  for (const j of engine.planted) { const k = SAPLING_KEY[j.sp]; if (k) expectedByKey[k] = (expectedByKey[k] || 0) + 1; }
+  const drawnSaplings = Object.entries(w2.drawn).filter(([k]) => k.startsWith('sapling-'));
+  const batchesAgree = Object.keys(expectedByKey).length > 0 && Object.entries(expectedByKey).every(([k, n]) => w2.drawn[k] && w2.drawn[k].count === n) &&
+    drawnSaplings.every(([k]) => expectedByKey[k] > 0) && drawnSaplings.reduce((n, [, v]) => n + v.count, 0) === engine.planted.length &&
+    w2.counts.workshopSaplings === engine.planted.length;
+  const activeShelters = engine.shelters.filter((s) => s.eff === true);
+  const shelteredSamples = activeShelters.map((s) => w2.saplings.find((x) => x.juvenileId === s.juv)).filter(Boolean);
+  const shelteredDrawn = activeShelters.length > 0 && shelteredSamples.length === activeShelters.length &&
+    shelteredSamples.every((x) => x.insideActiveShelter === true && w2.drawn[x.modelKey] && w2.drawn[x.modelKey].count >= 1) &&
+    w2.regen.saplingsInsideActiveShelter === activeShelters.length;
+  const activeTube = w2.drawn['tree-shelter-active'];
+  const tubeMat = w1.modelMaterials.find((m) => activeTube && m.name === activeTube.material);
+  const tubeTranslucent = Boolean(activeTube && activeTube.count === activeShelters.length && tubeMat && tubeMat.transparent === true &&
+    Math.abs(tubeMat.opacity - 0.55) < 1e-6 && tubeMat.depthWrite === false) &&
+    (!w2.drawn['tree-shelter-expired'] || w1.materials.some((m) => m.name === w2.drawn['tree-shelter-expired'].material && m.transparent === false));
+  check(saplingAgree && shelterAgree && batchesAgree && shelteredDrawn && tubeTranslucent && w2.counts.workshopShelters === engine.shelters.length,
+    `W03 planted juveniles are DRAWN as species sapling instances at engine height / 1.5 (batches ${JSON.stringify(Object.fromEntries(drawnSaplings.map(([k, v]) => [k, v.count])))} = engine ${JSON.stringify(expectedByKey)}; ${JSON.stringify(w2.saplings.map((x) => [x.speciesId, x.heightM, x.scale, x.insideActiveShelter]))}); the sapling inside the active shelter is drawn (${shelteredSamples.map((x) => x.speciesId + ' ' + x.heightM.toFixed(2) + ' m').join(', ')}) through a translucent tube (${activeTube ? activeTube.material : 'none'} opacity ${tubeMat ? tubeMat.opacity : '?'}, depthWrite ${tubeMat ? tubeMat.depthWrite : '?'}); shelters follow engine isEffective (${JSON.stringify(engine.shelters)})`);
 
   await evaluate(cdp, `(() => { const s = document.getElementById('overlay-select'); s.value = 'undergrowth'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
   await waitFor(cdp, `(async () => (${STORE}).state.overlay === 'undergrowth')()`, 'Undergrowth overlay on');
@@ -1241,6 +1278,30 @@ async function runWorkshopPhase(cdp, audit) {
     await frameWorldPoint(cdp, sp.xM, 0.5, sp.zM, { zoom: 7 });
     await saveScreenshot(cdp, `W-workshop-sapling-shelter-${vpW}x${vpH}.png`);
   }
+  // W07: advance until every felling is three ecological years old; the same Felled stems keep their stumps but no longer
+  // draw brash (historical fellings), and the omissions say why.
+  const lastFelling = Math.max(...plan.fell.map((f) => engine.felledYears[f.treeId]));
+  const targetYear = lastFelling + 3;
+  let yearNow = engine.ecologicalYear;
+  while (yearNow < targetYear) {
+    await clickEl(cdp, '#advance');
+    await waitFor(cdp, `document.getElementById('year-value')?.textContent?.trim() === '${yearNow + 1}'`, 'workshop advance to Year ' + (yearNow + 1), 90000);
+    yearNow += 1;
+  }
+  await waitWorkshopPacksReady(cdp, 'workshop after advance');
+  await sleep(400);
+  const w7 = await evaluate(cdp, `(async () => {
+    const st = ${STORE};
+    const d = (${ADAPTER}).getActiveView25dDiagnostics();
+    return { year: st.state.view.source.ecologicalYear, counts: d.counts, deadwood: d.workshop.deadwood, brash: d.workshop.samples.brash,
+      omitted: d.workshop.samples.brashOmitted, stumpIds: d.workshop.samples.stumps.map((s) => s.treeId), webglErrors: d.webglErrors };
+  })()`);
+  const plannedConifers = plan.fell.filter((f) => f.speciesId === 'sitka-spruce' || f.speciesId === 'scots-pine').map((f) => f.treeId);
+  check(Number.isFinite(lastFelling) && w7.year === targetYear && w7.counts.brashMats === 0 && w7.brash.length === 0 && w7.deadwood.brashHistorical >= plannedConifers.length &&
+    plannedConifers.every((id) => w7.omitted.some((o) => o.treeId === id && o.reason === 'historical' && o.deathYear === engine.felledYears[id] && o.deathYear <= w7.year - 2)) &&
+    plan.fell.every((f) => w7.stumpIds.includes(f.treeId)) && w7.webglErrors === 0,
+    `W07 historical fellings draw no brash: at Year ${w7.year} (fellings in Year ${lastFelling}) brash mats ${w7.counts.brashMats}, ${w7.deadwood.brashHistorical} omitted as historical (${JSON.stringify(w7.omitted.slice(0, 6).map((o) => [o.treeId, o.deathYear, o.reason]))}); all ${plan.fell.length} stumps still drawn`);
+
   // Two view switches: the pack resources belong to the mount, so the GPU geometry / texture totals return to the same values.
   const mem = [];
   for (let i = 0; i < 2; i++) {
@@ -1256,7 +1317,33 @@ async function runWorkshopPhase(cdp, audit) {
   const glErr = await evaluate(cdp, `(() => { const c = document.querySelector('#view25d-host canvas.view25d-canvas'); const gl = c ? c.getContext('webgl2') : null; return gl ? gl.getError() : -1; })()`);
   check(JSON.stringify(mem[0]) === JSON.stringify(mem[1]) && glErr === 0 && audit.consoleIssues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0,
     `W06 2D/2.5D switches keep identical GPU geometry/texture totals with the packs (${JSON.stringify(mem)}); gl.getError()=${glErr}; console=${audit.consoleIssues.length}, CSP=${audit.csp.length}, 404/5xx/external=${JSON.stringify(audit.bad)}`);
-  telemetry.workshop.diagnostics = { w1, w2: { counts: w2.counts, deadwood: w2.deadwood, regen: w2.regen, snagLod: w2.snagLod }, w4, mem };
+  // W08: production frames filter complete-breakdown logs upstream, so a real-browser synthetic frame (the page's own
+  // geometry module and Three.js, with a second primitives set whose deadwood pack is ready) proves stage 5 is omitted
+  // while stage 0 uses the workshop log and -1 keeps the legacy path.
+  const w8 = await evaluate(cdp, `(async () => {
+    const G = ${GEOMETRY};
+    const prims = G.createSharedPrimitives();
+    await prims.assets.whenReady;
+    await prims.assets.deadwoodPack.whenReady;
+    const area = { areaId: 'W8', extent: { minXM: 0, minZM: 0, sideM: 40 },
+      polygon: [{ xm: 0, zm: 0 }, { xm: 40, zm: 0 }, { xm: 40, zm: 40 }, { xm: 0, zm: 40 }], groundElevations: [], items: [], planted: [],
+      pineRecruits: [], nativeRecruits: [], shelters: [], overlayCells: [],
+      deadwoodLogs: [0, -1, 5].map((stage, i) => ({ deadwoodId: 'W8-' + stage, treeId: 'T-W8-' + i, u: 10 + 8 * i, v: 20, xM: 10 + 8 * i, zM: 20, elevationM: 0,
+        dbhCm: 30, heightM: 18, lengthM: 18, stemDiameterM: 0.3, speciesId: 'sitka-spruce', decayStageIndex: stage, windBearing: 90 })) };
+    const b = G.buildStandScene({ areaId: 'W8', sceneRevision: 1, ecologicalYear: 5, mapMode: 'tree', selection: null, draftIds: [], visibleAreas: [area] }, prims);
+    const out = { pack: prims.assets.deadwoodPack.state, deadwood: b.workshop.deadwood, omitted: b.workshop.samples.logsOmitted,
+      logIds: b.deadwood.logs.map((l) => l.id), fallenLogs: b.counts.fallenLogs, workshopLogs: b.counts.workshopLogs };
+    b.dispose();
+    prims.dispose();
+    return out;
+  })()`);
+  check(w8.pack === 'ready' && w8.deadwood.logStage5Omitted === 1 && w8.fallenLogs === 2 && w8.workshopLogs === 1 && w8.deadwood.logFallback === 1 &&
+    !w8.logIds.includes('W8-5') && w8.logIds.includes('W8-0') && w8.logIds.includes('W8--1') && w8.omitted.length === 1 && w8.omitted[0].reason === 'complete-breakdown',
+    `W08 stage-5 (complete breakdown) logs are omitted in the browser renderer (omitted ${w8.deadwood.logStage5Omitted}; drawn ${JSON.stringify(w8.logIds)}: stage 0 workshop, -1 legacy path)`);
+  audit.collect();
+  check(audit.consoleIssues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0,
+    `W09 workshop phase ends with zero console / CSP / 404 / external issues after W07-W08 (console=${audit.consoleIssues.length}, CSP=${audit.csp.length}, bad=${JSON.stringify(audit.bad)})`);
+  telemetry.workshop.diagnostics = { w1, w2: { counts: w2.counts, deadwood: w2.deadwood, regen: w2.regen, snagLod: w2.snagLod, drawn: w2.drawn }, w4, w7, w8, mem };
 }
 
 (async () => {

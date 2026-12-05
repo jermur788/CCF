@@ -364,6 +364,8 @@ export function createView25dRenderer() {
       frame.tutorialRingWhileSelecting ? 'tut-ring' : '',
       compKey,
       frame.sceneRevision,
+      // Felling brash freshness compares engine deathYears with the frame's ecological year.
+      Number.isFinite(frame.ecologicalYear) ? frame.ecologicalYear : '',
       frame.areaId || '',
       areaIds,
       sel.kind || '',

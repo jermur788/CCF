@@ -2,11 +2,12 @@
 // Synthetic MapFrames only (a mixed, non-Sitka rack, so no display relief: the drawn ground is the engine ground). Checks:
 //   saplings:   species asset (Sitka / pine / oak / beech), uniform scale = engine heightM / 1.5 m, top = engine height,
 //               visibly distinct from mature trees (own batches + regen materials); birch keeps the procedural marker;
-//               a juvenile no taller than an ACTIVE shelter tube is drawn as the shelter only;
+//               the species sapling is ALWAYS instanced (inside an active or an expired shelter, at any height);
 //   seedlings:  pine recruits + conifer natives -> conifer cluster, broadleaf natives -> broadleaf cluster, unknown species
 //               -> procedural marker; scale from the engine height (clamped);
 //   shelters:   active / expired strictly from isEffective (=== true), fixed size, expired keeps the X mark + "Expired"
-//               symbol, expiryYear never read;
+//               symbol, expiryYear never read; the active tube uses a translucent per-model clone of the regen wood
+//               material (the sapling reads through it), the expired tube keeps the shared opaque material;
 //   undergrowth: one patch per supplied cover > 0 per supplied cell, inside its cell, scale from opacity only; nothing
 //               when no cell is supplied or when the overlay is off; deterministic.
 import assert from 'node:assert/strict';
@@ -55,12 +56,16 @@ const pj = (id, sp, u, v, h) => ({ juvenileId: id, speciesId: sp, u, v, heightM:
 const area = squareArea('A', {
   items: [oak],
   planted: [pj('PJ-SITKA', 'sitka-spruce', 5, 35, 0.9), pj('PJ-PINE', 'scots-pine', 10, 35, 1.5), pj('PJ-OAK', 'sessile-oak', 15, 35, 0.4),
-    pj('PJ-BEECH', 'beech', 20, 35, 2.1), pj('PJ-BIRCH', 'downy-birch', 25, 35, 1.0), pj('PJ-OAK2', 'sessile-oak', 30, 35, 1.6)],
+    pj('PJ-BEECH', 'beech', 20, 35, 2.1), pj('PJ-BIRCH', 'downy-birch', 25, 35, 1.0), pj('PJ-OAK2', 'sessile-oak', 30, 35, 1.6),
+    pj('PJ-OAK06', 'sessile-oak', 5, 10, 0.6), pj('PJ-OAK12', 'sessile-oak', 10, 10, 1.2), pj('PJ-OAK06X', 'sessile-oak', 15, 10, 0.6)],
   shelters: [
     { shelterId: 'SH-1', juvenileId: 'PJ-OAK', u: 15, v: 35, isEffective: true, expiryYear: 1999 }, // expiryYear is never read
     { shelterId: 'SH-2', juvenileId: 'PJ-BEECH', u: 20, v: 35, isEffective: false, expiryYear: 2999 },
     { shelterId: 'SH-3', juvenileId: 'PJ-OAK2', u: 30, v: 35, isEffective: true, expiryYear: 2030 },
     { shelterId: 'SH-4', juvenileId: null, u: 35, v: 30, isEffective: 'true', expiryYear: 2030 }, // not === true -> expired
+    { shelterId: 'SH-5', juvenileId: 'PJ-OAK06', u: 5, v: 10, isEffective: true, expiryYear: 2030 },
+    { shelterId: 'SH-6', juvenileId: 'PJ-OAK12', u: 10, v: 10, isEffective: true, expiryYear: 2030 },
+    { shelterId: 'SH-7', juvenileId: 'PJ-OAK06X', u: 15, v: 10, isEffective: false, expiryYear: 2030 },
   ],
   pineRecruits: [{ recruitId: 'PR-1', u: 5, v: 20, heightM: 0.3 }, { recruitId: 'PR-2', u: 8, v: 20, heightM: 0.05 }],
   nativeRecruits: [{ recruitId: 'NR-BIRCH', speciesId: 'downy-birch', u: 12, v: 20, heightM: 0.45 },
@@ -73,13 +78,36 @@ const r = b.workshop.regen;
 ok(b.ground.areas[0].relief === false, 'fixture rack is not Sitka-dominated: the drawn ground is the engine ground');
 
 // Saplings.
-ok(r.saplings['sapling-sitka'] === 1 && r.saplings['sapling-pine'] === 1 && r.saplings['sapling-beech'] === 1 && r.saplings['sapling-oak'] === 1 &&
-  r.saplingsInsideActiveShelter === 1 && r.saplingFallback === 1,
-  `saplings: Sitka / pine / beech / oak assets; the 0.4 m oak inside its active 1.2 m shelter is drawn as the shelter; birch keeps the procedural marker (${JSON.stringify(r.saplings)})`);
+ok(r.saplings['sapling-sitka'] === 1 && r.saplings['sapling-pine'] === 1 && r.saplings['sapling-beech'] === 1 && r.saplings['sapling-oak'] === 5 &&
+  r.saplingsInsideActiveShelter === 4 && r.saplingFallback === 1,
+  `saplings: Sitka / pine / beech / oak assets, every oak drawn including the four inside active shelters; birch keeps the procedural marker (${JSON.stringify(r.saplings)})`);
 const sp = Object.fromEntries(b.workshop.samples.saplings.map((s) => [s.juvenileId, s]));
 ok(near(sp['PJ-SITKA'].scale, 0.9 / 1.5, 1e-4) && near(sp['PJ-PINE'].scale, 1, 1e-4) && near(sp['PJ-BEECH'].scale, 2.1 / 1.5, 1e-4) && near(sp['PJ-OAK2'].scale, 1.6 / 1.5, 1e-4) &&
-  sp['PJ-OAK'].insideActiveShelter === true && sp['PJ-OAK2'].insideActiveShelter === false,
-  'saplings: uniform scale = engine heightM / 1.5 m (a 1.6 m oak in an active tube emerges and is drawn)');
+  near(sp['PJ-OAK06'].scale, 0.6 / 1.5, 1e-4) && near(sp['PJ-OAK12'].scale, 1.2 / 1.5, 1e-4) &&
+  sp['PJ-OAK'].insideActiveShelter === true && sp['PJ-OAK06'].insideActiveShelter === true && sp['PJ-OAK12'].insideActiveShelter === true &&
+  sp['PJ-OAK2'].insideActiveShelter === true && sp['PJ-OAK06X'].insideActiveShelter === false && sp['PJ-BEECH'].insideActiveShelter === false,
+  'saplings: uniform scale = engine heightM / 1.5 m, unchanged by shelter state (insideActiveShelter is a diagnostic only)');
+// Real drawn instances: every sheltered sapling has an instance in the sapling batches at its position, active or expired.
+const oakBatches = meshesNamed(b, 'workshop-sapling:sapling-oak:');
+const instancesAt = (meshes, xM, zM) => meshes.reduce((n, mesh) => {
+  for (let i = 0; i < mesh.count; i++) {
+    const mm = new Matrix4();
+    mesh.getMatrixAt(i, mm);
+    const t = new Vector3().setFromMatrixPosition(mm);
+    if (near(t.x, xM, 1e-6) && near(t.z, -zM, 1e-6)) n += 1;
+  }
+  return n;
+}, 0);
+let shelteredDrawn = true;
+const shelteredTops = {};
+for (const id of ['PJ-OAK', 'PJ-OAK06', 'PJ-OAK12', 'PJ-OAK2', 'PJ-OAK06X']) {
+  const n = instancesAt(oakBatches, sp[id].xM, sp[id].zM);
+  const [, top] = modelTopAt(b, 'sapling', 'sapling-oak', sp[id].xM, sp[id].zM);
+  shelteredTops[id] = Number(top.toFixed(3));
+  if (!(n === oakBatches.length && n > 0 && top > 0.5 * sp[id].heightM)) shelteredDrawn = false;
+}
+ok(oakBatches.length > 0 && oakBatches.every((m) => m.count === 5) && shelteredDrawn,
+  `saplings: 0.4 / 0.6 / 1.2 / 1.6 m oaks in ACTIVE shelters and a 0.6 m oak in an EXPIRED shelter all have drawn instances in every oak batch (${oakBatches.length} batches; tops ${JSON.stringify(shelteredTops)})`);
 let topsOk = true;
 for (const [id, key, h] of [['PJ-SITKA', 'sapling-sitka', 0.9], ['PJ-PINE', 'sapling-pine', 1.5], ['PJ-BEECH', 'sapling-beech', 2.1]]) {
   const [lo, top] = modelTopAt(b, 'sapling', key, sp[id].xM, sp[id].zM);
@@ -90,7 +118,7 @@ const saplingMeshes = meshesNamed(b, 'workshop-sapling:');
 const treeMaterials = new Set(Object.values(prim.assets.models || {}).flatMap((m) => m.primitives.map((q) => q.material)));
 ok(saplingMeshes.length > 0 && saplingMeshes.every((m) => !treeMaterials.has(m.material) && m.material.name.startsWith('workshop-regen:') && !b.pickableTreeMeshes.includes(m)),
   'saplings: own batches with the regen materials, never the mature tree asset materials; not tree pick targets');
-ok(b.counts.saplings === 1 + 4 + 4 + 1 && b.counts.workshopSaplings === 4,
+ok(b.counts.saplings === 1 + 8 + 4 + 1 && b.counts.workshopSaplings === 8,
   `saplings: counts include workshop saplings + seedling clusters + procedural markers (${b.counts.saplings})`);
 
 // Seedling clusters.
@@ -103,7 +131,7 @@ ok(sd['PR-1'].modelKey === 'seedling-cluster-conifer' && sd['NR-BIRCH'].modelKey
 ok(meshesNamed(b, 'workshop-seedling:').every((m) => m.material.alphaTest === 0.45), 'seedlings: alpha-tested regen foliage cards');
 
 // Shelters.
-ok(r.shelters.active === 2 && r.shelters.expired === 2, `shelters: active / expired strictly from isEffective === true (${JSON.stringify(r.shelters)})`);
+ok(r.shelters.active === 4 && r.shelters.expired === 3, `shelters: active / expired strictly from isEffective === true (${JSON.stringify(r.shelters)})`);
 const sh = Object.fromEntries(b.workshop.samples.shelters.map((s) => [s.shelterId, s]));
 ok(sh['SH-1'].modelKey === 'tree-shelter-active' && sh['SH-2'].modelKey === 'tree-shelter-expired' && sh['SH-3'].modelKey === 'tree-shelter-active' &&
   sh['SH-4'].modelKey === 'tree-shelter-expired',
@@ -122,8 +150,29 @@ ok(shelterScaleOk && near(shTop, 1.35, 1e-3) && near(shLo, -0.03, 1e-3), `shelte
 const expiredTags = b.management.shelters.filter((s) => !s.effective && s.symbol === 'shelter:expired').length;
 // (Node has no canvas, so the billboard atlas layer is absent here; the symbol request is recorded in management.shelters.)
 const xMarks = b.meshes.find((m) => m.name === 'mg-shelter-expired-x');
-ok(expiredTags === 2 && xMarks && xMarks.count === 2, 'shelters: expired shelters keep the existing ground X + "Expired" symbol request');
-ok(b.counts.shelters === 4 && b.counts.workshopShelters === 4, 'shelters: every engine shelter drawn once (no procedural tube duplicates)');
+ok(expiredTags === 3 && xMarks && xMarks.count === 3, 'shelters: expired shelters keep the existing ground X + "Expired" symbol request');
+ok(b.counts.shelters === 7 && b.counts.workshopShelters === 7, 'shelters: every engine shelter drawn once (no procedural tube duplicates)');
+// Materials: active tube translucent (per-model clone), expired tube opaque (shared regen wood material, unchanged).
+const sharedWood = prim.assets.regenPack.materials().find((m) => m.name === 'workshop-regen:M_CCF_RegenWood');
+const activeMeshes = meshesNamed(b, 'workshop-shelter:tree-shelter-active:');
+const expiredMeshes = meshesNamed(b, 'workshop-shelter:tree-shelter-expired:');
+const activeMat = activeMeshes[0] && activeMeshes[0].material;
+ok(activeMeshes.length === 1 && activeMeshes[0].count === 4 && activeMat !== sharedWood && activeMat.transparent === true && near(activeMat.opacity, 0.55) &&
+  activeMat.depthWrite === false && activeMat.map === sharedWood.map && activeMat.normalMap === sharedWood.normalMap &&
+  activeMat.roughnessMap === sharedWood.roughnessMap && activeMat.alphaTest === sharedWood.alphaTest && activeMat.side === sharedWood.side,
+  `shelters: active tube material is a translucent clone of the regen wood material (opacity ${activeMat && activeMat.opacity}, depthWrite false, same maps / alphaTest)`);
+ok(expiredMeshes.length === 1 && expiredMeshes[0].count === 3 && expiredMeshes[0].material === sharedWood && sharedWood.transparent === false &&
+  sharedWood.depthWrite === true && sharedWood.opacity === 1,
+  'shelters: expired tube keeps the shared opaque regen wood material (the shared material itself is unchanged)');
+const mmDiag = prim.assets.regenPack.diagnostics().modelMaterials;
+ok(prim.assets.regenPack.modelMaterials().length === 1 && prim.assets.regenPack.modelMaterials()[0] === activeMat && mmDiag.length === 1 &&
+  mmDiag[0].transparent === true && mmDiag[0].depthWrite === false && prim.assets.deadwoodPack.modelMaterials().length === 0,
+  `shelters: exactly one per-model override material per mount (${mmDiag.map((m) => m.name).join(', ')}); the deadwood pack has none`);
+// Rebuilding reuses the same override material (one clone per mount, never one per scene).
+const bAgain = buildStandScene(frame([area], { sceneRevision: 2 }), prim);
+ok(meshesNamed(bAgain, 'workshop-shelter:tree-shelter-active:')[0].material === activeMat && prim.assets.regenPack.modelMaterials().length === 1,
+  'shelters: rebuilds share the one active-shelter override material');
+bAgain.dispose();
 
 // Undergrowth: only supplied cells, only when the overlay supplies them.
 const cell = (x0, z0) => [{ xm: x0, zm: z0 }, { xm: x0 + 2.5, zm: z0 }, { xm: x0 + 2.5, zm: z0 + 2.5 }, { xm: x0, zm: z0 + 2.5 }];
@@ -155,8 +204,8 @@ ok(meshesNamed(ub, 'workshop-undergrowth:').every((m) => !ub.pickableTreeMeshes.
 
 // Fallback without the regen pack: procedural saplings / tubes exactly as before.
 const fb = buildStandScene(frame([area]), withoutWorkshopPacks(prim));
-ok(fb.counts.workshopSaplings === 0 && fb.counts.seedlingClusters === 0 && fb.counts.workshopShelters === 0 && fb.counts.saplings === 11 &&
-  fb.counts.shelters === 4 && meshesNamed(fb, 'workshop-').length === 0,
+ok(fb.counts.workshopSaplings === 0 && fb.counts.seedlingClusters === 0 && fb.counts.workshopShelters === 0 && fb.counts.saplings === 14 &&
+  fb.counts.shelters === 7 && meshesNamed(fb, 'workshop-').length === 0,
   'fallback: without the regen pack, saplings / recruits / shelters keep the procedural path (no workshop mesh)');
 fb.dispose();
 b.dispose();

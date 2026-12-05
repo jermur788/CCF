@@ -149,7 +149,7 @@ await withCase('dispose', { hold: true }, async ({ G, prims, release }) => {
   };
   const packObjects = [];
   for (const pack of [a.deadwoodPack, a.regenPack]) {
-    for (const m of pack.materials()) {
+    for (const m of [...pack.materials(), ...pack.modelMaterials()]) {
       packObjects.push(m);
       for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t && !packObjects.includes(t)) packObjects.push(t);
     }

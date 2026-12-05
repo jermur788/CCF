@@ -2548,8 +2548,11 @@ export const WORKSHOP_SAPLING_MODEL = Object.freeze({
 // Presentation constants (display calibration, not ecology):
 //   stumpCutHeightM   the existing 0.48 m cut-height convention of the procedural / V2 stumps, kept so stumps read at the
 //                     same size as before; the asset's 0.05 m buried skirt scales with it and stays below ground.
-//   brash*            one mat beside each conifer Felled stem, 1.2-1.8 m from the stump, never centred within 1.0 m of a
-//                     standing stem, uniform scale 0.8-1.2 (manifest), variant 01 / 02 by display hash only.
+//   brash*            one mat beside each FRESHLY Felled conifer stem, 1.2-1.8 m from the stump, never centred within 1.0 m
+//                     of a standing stem, uniform scale 0.8-1.2 (manifest), variant 01 / 02 by display hash only.
+//   brashFreshYears   freshness window for brash: the engine deathYear of the Felled tree must be within this many years of
+//                     the frame's ecologicalYear (current or previous year). A missing deathYear or ecologicalYear draws no
+//                     brash. This only decides which recorded fellings read as fresh; no decay or ageing is simulated.
 //   snagLod*          projected snag height in pixels; LOD0 above 260 px, back to LOD1 below 220 px (hysteresis).
 //   seedlingScale*    uniform scale = recruit heightM / cluster model height, clamped so tiny or tall recruits stay legible.
 //   undergrowthScale* uniform 0.85-1.15 (manifest) from the supplied cell opacity (0.2-0.95) only.
@@ -2559,6 +2562,7 @@ export const WORKSHOP_RULES = Object.freeze({
   brashStemClearM: 1.0,
   brashScale: Object.freeze([0.8, 1.2]),
   brashCandidates: 6,
+  brashFreshYears: 1,
   snagLod0EnterPx: 260,
   snagLod0ExitPx: 220,
   snagOffscreenLod: 1,
@@ -2568,6 +2572,20 @@ export const WORKSHOP_RULES = Object.freeze({
   undergrowthOpacityRange: Object.freeze([0.2, 0.95]),
   undergrowthPairOffsetM: 0.45,
 });
+
+// Per-model material overrides (display only). The active tree shelter is drawn translucent so the planted sapling, which
+// is always instanced as exported, reads through the tube (owner decision: no sheltered duplicate meshes; branch hiding
+// inside shelters belongs to the engine / shader). The expired shelter keeps the opaque shared material.
+export const WORKSHOP_MODEL_MATERIAL_OVERRIDES = Object.freeze({
+  'tree-shelter-active': Object.freeze({ transparent: true, opacity: 0.55, depthWrite: false }),
+});
+
+// Brash freshness from the engine's recorded felling year only. True when the Felled tree's deathYear and the frame's
+// ecologicalYear are both finite and deathYear >= ecologicalYear - WORKSHOP_RULES.brashFreshYears; otherwise false.
+export function workshopBrashIsFresh(deathYear, ecologicalYear) {
+  if (!Number.isFinite(deathYear) || !Number.isFinite(ecologicalYear)) return false;
+  return deathYear >= ecologicalYear - WORKSHOP_RULES.brashFreshYears;
+}
 
 function unavailableWorkshopPack(name, message) {
   return Object.freeze({
@@ -2623,6 +2641,27 @@ export function createWorkshopPack(name, decode, metaOf, canDecodeImages) {
     mat.name = 'workshop-' + name + ':' + glbName;
     materialsBySet[m.textureSet] = mat;
   }
+  // Per-model material overrides (WORKSHOP_MODEL_MATERIAL_OVERRIDES): one clone of the texture-set material per overridden
+  // model and set, sharing its textures. The shared per-set materials stay unchanged for every other model.
+  const modelMaterialList = [];
+  const modelMaterialCache = new Map();
+  const materialForPrimitive = (modelKey, textureSet) => {
+    const override = WORKSHOP_MODEL_MATERIAL_OVERRIDES[modelKey];
+    const base = materialsBySet[textureSet];
+    if (!override || !base) return base;
+    const cacheKey = modelKey + '\u0000' + textureSet;
+    let mat = modelMaterialCache.get(cacheKey);
+    if (!mat) {
+      mat = base.clone(); // same maps, alphaTest, side and roughness / metalness
+      mat.transparent = override.transparent;
+      mat.opacity = override.opacity;
+      mat.depthWrite = override.depthWrite;
+      mat.name = base.name + ':' + modelKey;
+      modelMaterialCache.set(cacheKey, mat);
+      modelMaterialList.push(mat);
+    }
+    return mat;
+  };
   const geometryCache = new Map();
   const geometryFor = (p) => {
     let geo = geometryCache.get(p.geometryKey);
@@ -2654,7 +2693,7 @@ export function createWorkshopPack(name, decode, metaOf, canDecodeImages) {
         texture: p.texture,
         role: p.alpha === 'MASK' ? 'cutout' : 'opaque',
         geometry: geometryFor(p),
-        material: materialsBySet[p.texture],
+        material: materialForPrimitive(key, p.texture),
         triangles: p.indexCount / 3,
       }))),
     });
@@ -2686,6 +2725,7 @@ export function createWorkshopPack(name, decode, metaOf, canDecodeImages) {
       });
   }
   const materials = () => Object.values(materialsBySet);
+  const modelMaterials = () => modelMaterialList.slice();
   return {
     name,
     get state() { return disposed ? 'disposed' : state; },
@@ -2695,6 +2735,7 @@ export function createWorkshopPack(name, decode, metaOf, canDecodeImages) {
     models: Object.freeze(models),
     modelFor(key) { return models[key] || null; },
     materials,
+    modelMaterials,
     diagnostics() {
       return {
         name,
@@ -2708,7 +2749,9 @@ export function createWorkshopPack(name, decode, metaOf, canDecodeImages) {
         models: Object.values(models).map((m) => ({ key: m.key, kind: m.kind, group: m.group, lod: m.lod, triangles: m.triangles, reference: m.reference })),
         uniqueGeometries: geometryCache.size,
         textures: data.textureKeys.map((k) => ({ key: k, ...data.textureMeta[k], decoded: Boolean(textures[k] && textures[k].image) })),
-        materials: materials().map((m) => ({ name: m.name, alphaTest: m.alphaTest, doubleSided: m.side === DoubleSide })),
+        materials: materials().map((m) => ({ name: m.name, alphaTest: m.alphaTest, doubleSided: m.side === DoubleSide, transparent: m.transparent })),
+        modelMaterials: modelMaterials().map((m) => ({ name: m.name, alphaTest: m.alphaTest, transparent: m.transparent, opacity: m.opacity,
+          depthWrite: m.depthWrite })),
         rules: WORKSHOP_RULES,
       };
     },
@@ -2718,6 +2761,7 @@ export function createWorkshopPack(name, decode, metaOf, canDecodeImages) {
       for (const g of geometryCache.values()) g.dispose();
       geometryCache.clear();
       for (const m of materials()) m.dispose();
+      for (const m of modelMaterialList) m.dispose();
       for (const t of Object.values(textures)) t.dispose();
     },
   };
@@ -2738,7 +2782,8 @@ export function workshopSnagScale(ref, dbhCm, heightM) {
 }
 
 // Fallen-log model from the engine decay stage only: 0-1 early, 2-4 weathered, anything else (no recorded lifecycle, -1, or
-// a stage outside 0-4) null, so the log keeps its existing render path.
+// a stage outside 0-4) null, so the log keeps its existing render path. Stage 5 (complete breakdown) never reaches this:
+// the stand scene omits it before choosing a model.
 export function workshopLogModelKey(decayStageIndex) {
   if (!Number.isInteger(decayStageIndex) || decayStageIndex < 0 || decayStageIndex > 4) return null;
   return decayStageIndex <= 1 ? 'fallen-log-early' : 'fallen-log-weathered';
@@ -4242,20 +4287,25 @@ export function buildStandScene(frame, primitives) {
     deadwood: {
       state: assetApi && assetApi.deadwoodPack ? assetApi.deadwoodPack.state : 'unavailable',
       stumps: { conifer: 0, broadleaf: 0 }, stumpFallback: 0,
-      brash: { 'brash-patch-conifer-01': 0, 'brash-patch-conifer-02': 0 }, brashSkipped: 0,
+      // brashSkipped: fresh felling but no placement fits; brashHistorical: felling outside the freshness window, or no
+      // recorded deathYear / ecologicalYear (no mat drawn either way).
+      brash: { 'brash-patch-conifer-01': 0, 'brash-patch-conifer-02': 0 }, brashSkipped: 0, brashHistorical: 0,
       snags: { conifer: 0, broadleaf: 0 }, snagFallback: 0,
-      logs: { early: 0, weathered: 0 }, logFallback: 0,
+      // logStage5Omitted: complete-breakdown logs (decay stage 5) are never drawn, with or without the pack.
+      logs: { early: 0, weathered: 0 }, logFallback: 0, logStage5Omitted: 0,
     },
     regen: {
       state: assetApi && assetApi.regenPack ? assetApi.regenPack.state : 'unavailable',
+      // saplingsInsideActiveShelter counts saplings that are drawn AND stand in an active shelter (the tube is translucent).
       saplings: {}, saplingsInsideActiveShelter: 0, saplingFallback: 0,
       seedlings: { conifer: 0, broadleaf: 0 }, seedlingFallback: 0, seedlingScaleClamped: 0,
       shelters: { active: 0, expired: 0 },
       undergrowth: { bramble: 0, bracken: 0 },
     },
     // Read-only placement samples (engine ID, the record it came from and the transform used), capped per category.
-    samples: { stumps: [], brash: [], snags: [], logs: [], saplings: [], seedlings: [], shelters: [], undergrowth: [] },
+    samples: { stumps: [], brash: [], brashOmitted: [], snags: [], logs: [], logsOmitted: [], saplings: [], seedlings: [], shelters: [], undergrowth: [] },
   };
+  const frameEcologicalYear = frame && Number.isFinite(frame.ecologicalYear) ? frame.ecologicalYear : null;
   const sample = (list, entry) => { if (list.length < 400) list.push(entry); };
   const round4 = (v) => Number(v.toFixed(4));
   const assetTrees = [];
@@ -4419,8 +4469,16 @@ export function buildStandScene(frame, primitives) {
           sample(workshop.samples.stumps, { areaId: aid, treeId: item.treeId, speciesId: canonicalSpeciesId(item.speciesId), modelKey,
             xM: world.xM, zM: world.zM, groundY, stemDiameterM: stemD, scale: sc.map(round4),
             lowestY: round4(groundY - ref.buriedSkirtM * sc[1]), cutTopY: round4(groundY + WORKSHOP_RULES.stumpCutHeightM) });
-          // Felling brash (conifer only: the pack has conifer mats). Placement from the engine tree ID / stem only.
-          if (wsGroup === 'conifer') {
+          // Felling brash (conifer only: the pack has conifer mats), only for a fresh felling: the engine deathYear within
+          // the freshness window of the frame's ecologicalYear. Placement from the engine tree ID / stem only.
+          const deathYear = Number.isFinite(item.deathYear) ? item.deathYear : null;
+          const brashFresh = workshopBrashIsFresh(deathYear, frameEcologicalYear);
+          if (wsGroup === 'conifer' && !brashFresh) {
+            workshop.deadwood.brashHistorical += 1;
+            sample(workshop.samples.brashOmitted, { areaId: aid, treeId: item.treeId, deathYear, frameYear: frameEcologicalYear,
+              reason: deathYear === null ? 'no-death-year' : frameEcologicalYear === null ? 'no-ecological-year' : 'historical' });
+          }
+          if (wsGroup === 'conifer' && brashFresh) {
             const b = workshopBrashPlacement(item.treeId, world.xM, world.zM, area.polygon, standingStems);
             if (b) {
               const by = displayHeightAt(b.xM, b.zM);
@@ -4429,7 +4487,7 @@ export function buildStandScene(frame, primitives) {
               assetScale.setScalar(b.scale);
               wsBrash.push({ modelKey: b.modelKey, matrix: assetMatrix.compose(assetPos, assetQuat, assetScale).clone(), shade: 1 });
               workshop.deadwood.brash[b.modelKey] += 1;
-              sample(workshop.samples.brash, { areaId: aid, treeId: item.treeId, modelKey: b.modelKey, stumpXM: world.xM, stumpZM: world.zM,
+              sample(workshop.samples.brash, { areaId: aid, treeId: item.treeId, deathYear, modelKey: b.modelKey, stumpXM: world.xM, stumpZM: world.zM,
                 xM: round4(b.xM), zM: round4(b.zM), groundY: round4(by), distanceM: round4(b.distanceM), scale: round4(b.scale), yaw: round4(b.yaw) });
             } else {
               workshop.deadwood.brashSkipped += 1;
@@ -4758,6 +4816,13 @@ export function buildStandScene(frame, primitives) {
 
     // Fallen deadwood logs flat on the ground surface, with a few short broken branch stubs.
     for (const log of (area.deadwoodLogs || [])) {
+      // Decay stage 5 (complete breakdown): nothing is left to draw. Omitted with or without the workshop pack (no
+      // procedural fallback); production frames already filter it upstream. -1 (no recorded lifecycle) is unaffected.
+      if (log.decayStageIndex === 5) {
+        workshop.deadwood.logStage5Omitted += 1;
+        sample(workshop.samples.logsOmitted, { areaId: aid, deadwoodId: log.deadwoodId || null, decayStageIndex: 5, reason: 'complete-breakdown' });
+        continue;
+      }
       const world = Number.isFinite(log.xM) && Number.isFinite(log.zM)
         ? { xM: log.xM, zM: log.zM }
         : worldXZFromMap(area, log.u, log.v);
@@ -4851,10 +4916,9 @@ export function buildStandScene(frame, primitives) {
 
     // Planted saplings (small proportional markers on the ground surface).
     const plantedById = new Map();
-    // Juveniles inside an ACTIVE shelter (engine isEffective only). The workshop tube is opaque and the sapling asset is
-    // not clipped, so a sheltered sapling no taller than the tube is drawn as the shelter alone (it is inside the tube).
+    // Juveniles inside an ACTIVE shelter (engine isEffective only), for diagnostics only. The sapling asset is always drawn
+    // as exported, whatever its height or shelter state; the active tube material is translucent so it reads through.
     const activeShelterJuveniles = new Set((area.shelters || []).filter((sh) => sh.isEffective === true).map((sh) => sh.juvenileId));
-    const shelterTubeH = regenPack ? regenPack.modelFor('tree-shelter-active').reference.heightM : 0;
     for (const pj of (area.planted || [])) {
       const world = worldXZFromMap(area, pj.u, pj.v);
       const groundY = sampleY(world.xM, world.zM);
@@ -4865,17 +4929,14 @@ export function buildStandScene(frame, primitives) {
         // Workshop sapling: uniform scale = engine heightM / 1.5 m (manifest), base at the displayed ground.
         const hEngine = Number.isFinite(pj.heightM) && pj.heightM > 0 ? pj.heightM : 0.6;
         const s = hEngine / WORKSHOP_RULES.saplingModelHeightM;
-        const inside = activeShelterJuveniles.has(pj.juvenileId) && hEngine <= shelterTubeH;
+        const inside = activeShelterJuveniles.has(pj.juvenileId);
         const dy = displayHeightAt(world.xM, world.zM);
-        if (!inside) {
-          assetPos.set(world.xM, dy, sceneZFromWorldZ(world.zM));
-          assetQuat.setFromAxisAngle(UP, hashUnit(visualHash(String(pj.juvenileId)), 0, 1, 31) * TWO_PI);
-          assetScale.setScalar(s);
-          wsSaplings.push({ modelKey: saplingKey, matrix: assetMatrix.compose(assetPos, assetQuat, assetScale).clone(), shade: 1 });
-          workshop.regen.saplings[saplingKey] = (workshop.regen.saplings[saplingKey] || 0) + 1;
-        } else {
-          workshop.regen.saplingsInsideActiveShelter += 1;
-        }
+        assetPos.set(world.xM, dy, sceneZFromWorldZ(world.zM));
+        assetQuat.setFromAxisAngle(UP, hashUnit(visualHash(String(pj.juvenileId)), 0, 1, 31) * TWO_PI);
+        assetScale.setScalar(s);
+        wsSaplings.push({ modelKey: saplingKey, matrix: assetMatrix.compose(assetPos, assetQuat, assetScale).clone(), shade: 1 });
+        workshop.regen.saplings[saplingKey] = (workshop.regen.saplings[saplingKey] || 0) + 1;
+        if (inside) workshop.regen.saplingsInsideActiveShelter += 1;
         sample(workshop.samples.saplings, { areaId: aid, juvenileId: pj.juvenileId, speciesId: canonicalSpeciesId(pj.speciesId), modelKey: saplingKey,
           xM: world.xM, zM: world.zM, groundY: round4(dy), heightM: hEngine, scale: round4(s), topY: round4(dy + hEngine), insideActiveShelter: inside });
       } else {
