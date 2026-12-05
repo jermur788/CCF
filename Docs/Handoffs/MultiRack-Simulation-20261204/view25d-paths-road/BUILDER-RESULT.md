@@ -870,3 +870,164 @@ M  Docs/Handoffs/MultiRack-Simulation-20261204/view25d-paths-road/BUILDER-RESULT
   every piece.
 - D-5a / D-5b owner ratification is outstanding. Edge's UC-23 driver was not run (fields it reads are kept).
 - I wrote this repair myself, so it needs a non-author review.
+
+## REPAIR 6 — independent review round 4 (`INDEPENDENT-REVIEW-R4.md`, codex/gpt-6.2-sol, on `d7773760`)
+
+Builder: `claudeAgent/claude-opus-5-5/high` (sole author). Base of this repair: `d7773760`. Fence: production `geometry.js`
+(hand-written part only) and `test-paths-road-layout.mjs`. `test-mg-units.mjs` and `paths-road.js` are unchanged. F-R3-2
+(split seam) is untouched, and its assertions still pass. The seam policy is unchanged. The whole-module 336-triangle budget
+is kept in every scene, including the two new ones.
+
+All three findings reproduced exactly on `d7773760` before any edit, using a scratch probe (`/tmp/ccf-r6-probe/probe.mjs`,
+not committed). It extracts indexed boundary edges, compares both profiles at both sides' breakpoints, and casts final-mesh
+rays at the stems and scatter origins.
+
+### F-R4-1 (Medium) — reversed rack IDs left the transverse cut seam open: fixed
+
+**Cause (confirmed).** `stripSeamPlan` received the `knownAreaIds` order as west / east. Its lattice filters (west skin
+`x <= centre`, east skin `x >= centre`) then read each cut face from the wrong skin: **6.045 mm** at (18.381, 37.2000), and
+670 instead of 673 triangles. The edge heights and the interior sampler had the same ID-order assumption.
+
+**Fix.** `rackCorridorOf` resolves `westAreaId` / `eastAreaId` from the rack rectangles. The new fields are additive;
+`rack1` / `rack2` are unchanged. The strip's edge heights, the interior sampler and the seam plan's two corridor skins all
+use the resolved IDs. `stripSeamPlan` no longer filters a merged lattice by the centre line. Each skin contributes its own
+grid points on the cells it draws beside the outline. Rack interiors are disjoint, so this needs neither the ID order nor the
+centre line.
+
+### F-R4-2 (Medium) — post-build snapping moved the skin away from a pinned stem: fixed
+
+**Cause (confirmed).** The reviewer's stem at (19.96, 19.65) sits in the cell under A's corner at (20, 20). That corner lies
+on whole module 1's south row and is snapped onto the strip edge after the strip is built. The pin had set the corner to the
+engine height, and the snap moved it **41.624 mm**. The final skin at the stem was 6.387565346 m against hidden ground
+6.391000094 m (**3.435 mm**). The diagnostic still reported 5.60e-8 m because it measured before the snap.
+
+**Fix.**
+1. **The pin holds in the final mesh.** After the strip is built, the seam step moves a skin vertex only where the skin's own
+   rectangle edge meets a strip piece outline: a snapped corner, or a vertex another skin is also drawn beside. Before each
+   skin is built, `pinSeparationBreaks` lists those points. For every stem pin whose quads could reach one of them (quads are
+   at most 0.5 m wide), it adds one grid line half-way across the wider axis gap between the pin box (radius + 1 cm pad) and
+   the point. The pinned quads under the trunk then end on that line, and the seam step never moves them. In the reviewer's
+   scene, A and B each gain one z line, at about 19.88 m. `buildReliefSkin` now returns per-vertex `pinned` flags. The seam
+   step counts any pinned vertex it would still move in `rackStrip.seamStemPinConflicts`; if that happens the seam wins and the
+   diagnostic reports the true offset. The count is 0 in every scene.
+2. **Stem-relative output is computed from the finished skin.** The stem-contact diagnostic (`stemBaseMaxOffsetM`), the
+   relief displacement maximum and the floor scatter records are now computed after the seam step. The strip block moved
+   ahead of the scatter batches, so scatter instance matrices are composed from final heights. The path / road layer already
+   ran after the strip.
+
+### F-R4-3 (Medium) — a third rack's skin at the strip end was left out of height and corner matching: fixed
+
+**Cause (confirmed).** C's skin was conformed to the strip's end-row chain, but only the first two racks' skins were used for
+outline heights, T-corner snapping and junction matching. The strip's north row beside C kept its native heights:
+**41.568 mm** at (19.21999, 40).
+
+**Fix.** Every other drawn relief skin is passed to `stripSeamPlan` (`otherSkins`) and takes part in the following:
+- the lattice;
+- `skinAdjacent` / `skinY` (corridor racks first, then others);
+- the snap loop: C's own corner at (20, 40) is snapped onto the strip edge.
+
+Junction matching is no longer restricted to the centre line. Every strip outline vertex with more than one skin drawn beside
+it sets the skins it did not take its height from. For example, at the A / C / strip corner (18, 40) C follows A when their
+planes differ. Both whole modules keep 336 triangles (672).
+
+### New U09 assertions (`test-paths-road-layout.mjs`, 101 → 126)
+
+- **Seam scenes.** Five new seam scenes go through the existing indexed-edge profile check, which covers both directions,
+  T-vertices equal to snapped corners, and coverage:
+  - reversed IDs (flat);
+  - reversed IDs (3 cm step);
+  - third rack (flat);
+  - third rack with C's plane 2 cm higher;
+  - the pinned stem beside the snapped corner.
+- **West / east.** Every seam scene asserts that the corridor's west / east are A / B.
+- **Reversed IDs:** identical triangles (673), interval count and shared length to the normal order, and a 0 m seam.
+- **Third rack:** 0 m seam, 672 triangles, C's corner snapped.
+- **Every seam scene, now 16:**
+  - an index-edge raycast through the final skin at every stem centre against the hidden pick ground (≤ 1e-6 m);
+  - the reported `stemBaseMaxOffsetM` equal to that final-mesh maximum (≤ 1e-6 m);
+  - every scatter origin on the final skin (≤ 1e-6 m);
+  - `seamStemPinConflicts` = 0.
+- **Pinned stem:**
+  - stem contact ≤ 1e-6 m;
+  - a corner snapped by more than 30 mm;
+  - module 0 blocked and module 1 whole (336 triangles);
+  - at least one separating line in A;
+  - a 0 m seam.
+
+**Mutants (all killed; each was applied with a `MUTANT` marker that I checked was present, then restored with `cmp`):**
+
+| Mutant | Effect |
+|---|---|
+| West / east from ID order | the reversed-ID seam scene fails |
+| No pin separation lines | stem contact **3.43e-3 m**; the final-mesh diagnostic correctly reports 3.43e-3 m, 2 pin conflicts |
+| Third skin excluded from the seam plan | **4.16e-2 m** seam |
+| No separation, and diagnostics / scatter computed before the seam step | the diagnostic reports 5.6e-8 m against a 3.43 mm final mesh; the "matches the final mesh" assertion fails (gap 3.43e-3 m) |
+
+### Measured maxima after Repair 6
+
+Production, probe run in **both** directions (strip→skin and skin→strip gave identical values). "Stem" is the worst
+final-mesh ray at any stem centre against the hidden ground. "Scatter" is the worst scatter origin against the final skin.
+
+| Scene | Before (`d7773760`) | Seam, both directions | Strip/strip | Triangles | Stem | Scatter |
+|---|---|---|---|---|---|---|
+| Transverse A/C/B, reversed IDs | **6.045 mm**, 670 | 0 m (173 intervals) | 0 m | 673 | 0 m | 1.72e-7 m |
+| Stepped transverse, reversed IDs | 6.045 mm, 670 | 0 m | 0 m | 673 | 3.58e-7 m | 4.06e-7 m |
+| Pinned stem beside the snapped corner | stem **3.435 mm** (diag 5.60e-8) | 0 m (90 intervals) | — | **336** | pin stem: skin 6.391000093 vs ground 6.391000094 (**7.4e-10 m**); diag 1.31e-7 m; all stems ≤ 3.24e-7 m | 3.28e-7 m |
+| Third rack at the strip end | **41.568 mm** | 0 m (165 intervals) | 0 m | 672 | 0 m | 1.48e-7 m |
+| Third rack, C plane +2 cm | 61.57 mm | 0 m | 0 m | 672 | 3.58e-7 m | 3.28e-7 m |
+| Transverse A/C/B | 0 m | 0 m (173) | 0 m | 673 | 0 m | 1.72e-7 m |
+| Stepped transverse (30 mm plane step) | 0 m | 0 m | 0 m | 673 | 3.58e-7 m | 4.06e-7 m |
+| Ten blocked road modules | 0 m | 0 m (160) | 0 m | 672 | 0 m | 9.5e-8 m |
+| Gap piece 8..12 / stepped | 0 m | 0 m / 0 m | — | 90 / 90 | 0 / 2.03e-7 m | 9.6e-8 / 3.59e-7 m |
+| GR-U13b whole module / stepped | 0 m | 0 m / 0 m | — | 336 / 336 | 0 / 2.62e-7 m | 9.5e-8 / 3.28e-7 m |
+| Unequal lengths / with 3 cm step | 9.3e-10 / 2.4e-7 m | 9.3e-10 / 2.4e-7 m | 0 m | 672 / 672 | 0 / 3.43e-7 m | 1.34e-7 / 3.67e-7 m |
+| Full-width cut | 0 m | 0 m (168) | — | 598 | 0 m | 8.8e-8 m |
+| Half-width cut at the module join | 0 m | 0 m (182) | 0 m | 662 | 0 m | 9.5e-8 m |
+
+In every scene, 0 stem-pinned vertices were moved and 0 separation lines were added outside the pinned-stem scene, so the
+previously green scenes keep their exact triangle counts.
+
+### Commands and actual results (worktree root unless noted, after the Repair 6 edits, before the commit)
+
+| Command | Result |
+|---|---|
+| `/usr/bin/dotnet --version`; `(cd .p0ref && sha256sum -c SitkaLab.Core.dll.sha256)` (from `Tools/MultiRackSitkaP1Lab`) | 8.0.133; `SitkaLab.Core.dll: OK` |
+| `/usr/bin/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | 0 Warning(s), 0 Error(s) |
+| `node build/2d-gate/module-graph.mjs` | `MODULE-GRAPH PASS: 33 modules, acyclic, all reachable from main.js, 1 module script tag` |
+| nine `node tests/view25d-slice/test-*.mjs` (Node v26.14.0) | all exit 0: log-orientation PASS; paths-road-assets 29; **paths-road-layout 126** (was 101); scots-pine-adapter-readiness 23; scots-pine-assets 30; scots-pine-driver-guard 10; scots-pine-picking 13; scots-pine-readiness 17; species-geometry 31 |
+| `MG_UNITS_VERBOSE=1 node tests/view25d-management-graphics/test-mg-units.mjs` | exit 1, `MG-UNITS FAIL: 2 of 119`: only the base failures GR-U01 (ground-block hash) and asset crowns (worst 1.7 m). GR-U12 PASS (15 stem raycasts within 0 m, diagnostic 0 m), GR-U13 PASS (9 road modules, 6,336 triangles, 5 scatter batches), GR-U13b PASS (1 strip mesh, **336** triangles) |
+| `python3 -I -B …/assets/pack-paths.py --exports /media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/exports --check` | exit 0; block reproducible PASS, provenance PASS; sha256 `a2acfe1d…e10f1` (7,403,945 bytes) |
+| `git diff --check` | exit 0 |
+| `git diff --quiet d7773760 -- …/test-mg-units.mjs` | unchanged since Repair 5 (only the earlier GR-U13 comment differs from base) |
+| `git diff --name-status 41453697` | the same 18 paths as round 4; no new path |
+| generated ASSET/GROUND/PINE tail of `geometry.js` vs `41453697` | both sha256 `695ffe0c2e9b76f278490006ecfe44aac8b77856aa0b8ba1f85002104eda8ed7` |
+
+### Files changed by this repair
+
+```
+M  Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js            (hand-written part only)
+M  Tools/MultiRackSitkaP1Lab/tests/view25d-slice/test-paths-road-layout.mjs
+M  Docs/Handoffs/MultiRack-Simulation-20261204/view25d-paths-road/BUILDER-RESULT.md
+```
+
+`routing-ledger.jsonl` stays untracked and unmodified (coordinator-owned).
+
+### Remaining risk after Repair 6
+
+- **No visual check.** Browser, Edge/WSL and Unity were not run. Shading near the snapped corners, the separating grid line
+  and the third rack's re-triangulated end row are unverified on screen.
+- **Pin separation has a 2 mm floor.** If a trunk's pin box (radius + 1 cm pad) comes within 2 mm of a movable skin point in
+  both axes, no line is added. The trunk would then nearly touch a strip outline: the strip gate blocks a module at contact,
+  so only that 1 cm pad band remains. If the seam step then moves a pinned vertex, `seamStemPinConflicts` counts it and the
+  final-mesh diagnostic reports the real offset. No fixture reaches this.
+- **Conformed cells under a stem.** A stem inside a conformed row / column beside a long edge sits in fan triangles whose
+  chain points may lie outside its pin box. This is pre-existing. The diagnostic now measures the final mesh, so such a case
+  would show up as a non-zero `stemBaseMaxOffsetM`; every tested scene reports ≤ 3.6e-7 m.
+- **Third-rack junctions follow the corridor rack.** Where a third rack's plane differs, its skin vertex at the shared strip
+  corner is set to the corridor rack's height (20 mm in my fixture). The pre-existing skin-to-skin step between the two racks
+  is unchanged away from the strip.
+- **Draw order changed.** The strip meshes are now added before the scatter batches. All are opaque and depth-tested, so the
+  render result should not depend on it, but no render was checked.
+- **Unchanged from earlier rounds:** oblique road crossings are still removed by bounds (`aabb`); D-5a / D-5b owner
+  ratification is outstanding; Edge's UC-23 driver was not run.
+- I wrote this repair myself, so it needs a non-author review.

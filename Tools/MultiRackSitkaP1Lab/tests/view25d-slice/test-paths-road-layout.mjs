@@ -22,7 +22,8 @@
 // - seams (F-R3-1, repair 5): strip / skin and strip / strip boundary profiles compared over every shared plan interval at the
 //   breakpoints of both sides (indexed boundary edges), on the reviewer's transverse and blocked-road scenes and on whole-module,
 //   unequal-rack, full-width, corner and sloped / 3 cm plane-step scenes; the skin's re-triangulated cells and the strip's
-//   seam fans checked as units;
+//   seam fans checked as units; repair 6: reversed rack IDs (west / east from geometry), a third rack's skin at the strip end,
+//   and stem contact / scatter on the FINAL meshes (index-edge raycasts after the seam step) beside a snapped corner;
 // - diagnostics (F4): pending, failed, ready-empty and fully blocked layers report drawn = false and zero drawn output,
 //   checked against the actual scene meshes; a decode-failure stub keeps the scene working; per-build / per-mount disposal.
 // Numeric checks are tolerance based where stated (float32 vertex storage: 1e-4 m).
@@ -875,6 +876,20 @@ const uncoveredM = (E, F, keep) => {
 }
 // Scene seams: skin <-> strip (all strip outline that has drawn skin outside it, and all skin outline that has strip
 // outside it, must be matched), strip <-> strip, the T-vertex exception, and the whole-module triangle counts.
+// Every height a vertical ray through an indexed mesh hits at (x, zM) (from the final index list and float32 positions).
+const rayDownYs = (mesh, x, zM) => {
+  const pos = mesh.geometry.getAttribute('position'), idx = mesh.geometry.index;
+  const n = idx ? idx.count : pos.count, out = [];
+  for (let t = 0; t < n; t += 3) {
+    const v = [0, 1, 2].map((q) => { const i = idx ? idx.getX(t + q) : t + q; return [pos.getX(i), -pos.getZ(i), pos.getY(i)]; });
+    const det = (v[1][1] - v[2][1]) * (v[0][0] - v[2][0]) + (v[2][0] - v[1][0]) * (v[0][1] - v[2][1]);
+    if (Math.abs(det) < 1e-14) continue;
+    const wa = ((v[1][1] - v[2][1]) * (x - v[2][0]) + (v[2][0] - v[1][0]) * (zM - v[2][1])) / det;
+    const wb = ((v[2][1] - v[0][1]) * (x - v[2][0]) + (v[0][0] - v[2][0]) * (zM - v[2][1])) / det;
+    if (wa >= -1e-9 && wb >= -1e-9 && 1 - wa - wb >= -1e-9) out.push(wa * v[0][2] + wb * v[1][2] + (1 - wa - wb) * v[2][2]);
+  }
+  return out;
+};
 const seamScene = (name, frameIn) => {
   const b = buildStandScene(frameIn, primitives);
   const skins = sceneMeshes(b, 'ground-relief'), strips = sceneMeshes(b, 'rack-strip');
@@ -890,7 +905,39 @@ const seamScene = (name, frameIn) => {
   const out = { name, b, skinStrip, stripStrip, strips: strips.length, stripTris: b.ground.rackStrip.triangles, snapped: b.ground.rackStrip.seamSnappedCorners,
     snapDelta: b.ground.rackStrip.seamSnapMaxDeltaM, junctions: b.ground.rackStrip.seamJunctionsMatched, oblique: [...skinE, ...stripE].reduce((n, r) => n + r.oblique, 0),
     stripUncoveredM: uncoveredM(allStrip, [...allSkin, ...allStrip], (x, zM) => inRelief(x, zM) && !inStripPiece(x, zM)),
-    skinUncoveredM: uncoveredM(allSkin, allStrip, inStripPiece), centre: b.ground.corridor.centreXM };
+    skinUncoveredM: uncoveredM(allSkin, allStrip, inStripPiece), centre: b.ground.corridor.centreXM,
+    west: b.ground.corridor.westAreaId, east: b.ground.corridor.eastAreaId, pinConflicts: b.ground.rackStrip.seamStemPinConflicts,
+    separationLines: Object.fromEntries(b.ground.areas.filter((a) => a.relief).map((a) => [a.areaId, a.pinSeparationLines])),
+    modulesClear: b.ground.corridor.modules.map((m) => m.clear), stems: {}, stemWorst: 0, stemDiagGap: 0, stemChecked: 0, scatterWorst: 0, scatterChecked: 0 };
+  // Stem contact on the FINAL skins (repair 6, F-R4-2): at every stem centre of a relief rack, a vertical ray through the final
+  // indexed skin against the hidden pick ground; the rack's reported stemBaseMaxOffsetM must equal that final-mesh maximum.
+  for (const area of frameIn.visibleAreas) {
+    const d = b.ground.areas.find((q) => q.areaId === area.areaId);
+    if (!d || !d.relief) continue;
+    const skin = skins.find((m) => m.userData.areaId === area.areaId), ground = b.pickableGroundMeshes.find((m) => m.userData.areaId === area.areaId);
+    let areaWorst = 0;
+    for (const it of area.items) {
+      const ys = rayDownYs(skin, it.xM, it.zM), g = rayDownYs(ground, it.xM, it.zM);
+      if (ys.length === 0 || g.length === 0) continue;
+      const dy = Math.max(...ys.map((y) => Math.abs(y - g[0])));
+      out.stems[it.treeId] = { skinY: ys[0], groundY: g[0], dy };
+      out.stemChecked += 1;
+      areaWorst = Math.max(areaWorst, dy);
+    }
+    out.stemWorst = Math.max(out.stemWorst, areaWorst);
+    out.stemDiagGap = Math.max(out.stemDiagGap, Math.abs(areaWorst - d.stemBaseMaxOffsetM));
+  }
+  // Floor scatter origins on the final skins.
+  b.rootGroup.traverse((o) => {
+    if (!o.isInstancedMesh || !o.userData || o.userData.role !== 'floor-scatter') return;
+    const m = o.instanceMatrix.array;
+    for (let i = 0; i < o.count; i++) {
+      const ys = skins.flatMap((sk) => rayDownYs(sk, m[i * 16 + 12], -m[i * 16 + 14]));
+      if (ys.length === 0) continue;
+      out.scatterChecked += 1;
+      out.scatterWorst = Math.max(out.scatterWorst, Math.min(...ys.map((y) => Math.abs(y - m[i * 16 + 13]))));
+    }
+  });
   b.dispose();
   return out;
 };
@@ -900,6 +947,13 @@ const roadBlockersAt = (x) => Array.from({ length: 10 }, (_, k) => mgTree('blk' 
 const seamCases = [
   // The reviewer's transverse scene (A/C/B, road on the A/C seam over the west half of the strip): 3.874 mm on c5f78f9e.
   seamScene('transverse A/C/B', crossFrame),
+  // Repair 6 (F-R4-1): the same scene with knownAreaIds reversed ('B', 'A'): 6.045 mm and 670 triangles on d7773760.
+  seamScene('reversed rack IDs: transverse A/C/B', { ...crossFrame, knownAreaIds: ['B', 'A'] }),
+  // Repair 6 (F-R4-3): five 20 cm DBH Sitka in C at (2 + 4k, 42.7) block the A/C road, so both strip modules stay whole and
+  // C's own skin borders 2 m of the strip's north end at z = 40: 41.568 mm at (19.22, 40) on d7773760.
+  seamScene('third rack at the strip end', { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [crossFrame.visibleAreas[0],
+    { ...crossFrame.visibleAreas[1], items: [...crossFrame.visibleAreas[1].items, ...Array.from({ length: 5 }, (_, k) => tree('cb' + k, 2 + 4 * k, 42.7, { dbhCm: 20 }))] },
+    crossFrame.visibleAreas[2]] }),
   // The reviewer's two-whole-strip fallback: ten road modules blocked at x = 22.55, ten path modules drawn: 9.652 mm on c5f78f9e.
   seamScene('ten blocked road modules, ten path modules', { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [rack20('A', 0, mgSitka('A', 0)), rack20('B', 20, [...mgSitka('B', 20), ...roadBlockersAt(22.55)])] }),
   seamScene('one road blocker (gap piece 8..12)', { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [rack20('A', 0, rackTrees('a', [3, 9, 14])), rack20('B', 20, [...rackTrees('b', [26, 31, 37]), tree('gapB', 22.55, 10, { dbhCm: 20 })])] }),
@@ -923,6 +977,17 @@ const seamCases = [
     return [
       seamScene('sloped, 3 cm plane step: transverse', { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [areaRect('A', 0, 0, 20, 40, tA(aPts)),
         areaRect('C', 0, 40, 20, 40, [[5, 50], [12, 60], [8, 72]].map(([x, z], i) => tree('sc' + i, x, z, { elevationM: plane(x, z, 0) }))), areaRect('B', 20, 0, 20, 40, tB(bPts))] }),
+      seamScene('reversed rack IDs: sloped, 3 cm plane step: transverse', { areaId: 'A', knownAreaIds: ['B', 'A'], visibleAreas: [areaRect('A', 0, 0, 20, 40, tA(aPts)),
+        areaRect('C', 0, 40, 20, 40, [[5, 50], [12, 60], [8, 72]].map(([x, z], i) => tree('sc' + i, x, z, { elevationM: plane(x, z, 0) }))), areaRect('B', 20, 0, 20, 40, tB(bPts))] }),
+      // C's plane 2 cm above A's: the strip vertex at the A / C / strip corner (18, 40) takes A's height and C's skin follows it.
+      seamScene('sloped, 2 cm third-rack step: third rack at the strip end', { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [areaRect('A', 0, 0, 20, 40, tA(aPts)),
+        areaRect('C', 0, 40, 20, 40, [...[[5, 50], [12, 60], [8, 72]], ...Array.from({ length: 5 }, (_, k) => [2 + 4 * k, 42.7])].map(([x, z], i) => tree('sc' + i, x, z, { dbhCm: i >= 3 ? 20 : 30, elevationM: plane(x, z, 0.02) }))),
+        areaRect('B', 20, 0, 20, 40, tB(bPts))] }),
+      // Repair 6 (F-R4-2): the stepped whole-module scene without A's (19, 10) blocker and with a 20 cm DBH living Sitka at
+      // (19.96, 19.65) on A's plane: it blocks module 0 and clears module 1, beside the corner snapped onto module 1's south
+      // row (moved 41.6 mm on d7773760, leaving the final skin 3.435 mm below the stem's engine height).
+      seamScene('sloped, 3 cm plane step: pinned stem beside the snapped corner', { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [areaRect('A', 0, 0, 20, 40, [...tA(aPts), tree('pin', 19.96, 19.65, { dbhCm: 20, elevationM: plane(19.96, 19.65, 0) })]),
+        areaRect('B', 20, 0, 20, 40, tB(bPts, Array.from({ length: 10 }, (_, k) => tree('sr' + k, 22.5, 2 + 4 * k, { dbhCm: 20, elevationM: plane(22.5, 2 + 4 * k, 0.03) }))))] }),
       seamScene('sloped, 3 cm plane step: gap piece across the centre line', { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [areaRect('A', 0, 0, 20, 40, tA(aPts)),
         areaRect('B', 20, 0, 20, 40, tB(bPts, [tree('sg', 22.55, 10, { dbhCm: 20, elevationM: plane(22.55, 10, 0.03) })]))] }),
       seamScene('sloped, 3 cm plane step: whole module beside a blocked module', { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [areaRect('A', 0, 0, 20, 40, [...tA(aPts), tree('sk', 19, 10, { dbhCm: 20, elevationM: plane(19, 10, 0) })]),
@@ -934,7 +999,7 @@ const mm = (v) => (v === 0 ? '0' : v.toExponential(2)) + ' m';
 for (const c of seamCases) {
   const tAtCentre = c.skinStrip.tVerts.every((t) => t.axis === 'z' && Math.abs(t.s - c.centre) < 1e-6);
   ok(c.strips > 0 && c.oblique === 0 && c.skinStrip.max <= SEAM_TOL && c.stripStrip.max <= SEAM_TOL && c.stripStrip.tVerts.length === 0 &&
-    c.skinStrip.tVerts.length === c.snapped && tAtCentre && c.stripUncoveredM < 1e-6 && c.skinUncoveredM < 1e-6,
+    c.skinStrip.tVerts.length === c.snapped && tAtCentre && c.stripUncoveredM < 1e-6 && c.skinUncoveredM < 1e-6 && c.west === 'A' && c.east === 'B',
     `seam "${c.name}": skin/strip max ${mm(c.skinStrip.max)} over ${c.skinStrip.intervals} shared intervals (${c.skinStrip.sharedM.toFixed(2)} m), strip/strip max ${mm(c.stripStrip.max)} (${(c.stripStrip.sharedM / 2).toFixed(2)} m), ` +
     `T-vertices ${c.skinStrip.tVerts.length} (= snapped rack-seam corners ${c.snapped}, moved <= ${mm(c.snapDelta)}), unmatched strip outline ${c.stripUncoveredM.toFixed(6)} m, unmatched skin outline ${c.skinUncoveredM.toFixed(6)} m; ${c.strips} strip meshes, ${c.stripTris} triangles (tolerance ${SEAM_TOL} m)`);
 }
@@ -944,6 +1009,33 @@ ok(seamBy('sloped, 3 cm plane step: gap').junctions > 0 && seamBy('sloped, 3 cm 
 ok(seamBy('ten blocked').stripTris === 672 && seamBy('whole module beside').stripTris === 336 && seamBy('whole module beside').snapped === 2 && seamBy('unequal').snapped === 1 &&
   seamBy('transverse').skinStrip.intervals > 100 && seamBy('ten blocked').skinStrip.sharedM > 79.9,
   `whole modules keep the GLB topology (two whole modules 672 triangles, the GR-U13b module 336); the only T-vertices are the snapped corners where both racks' skins meet a whole module's end row (2 there, 1 at the unequal racks' open end)`);
+
+// Repair 6. F-R4-1: reversed knownAreaIds give the identical strip and seam (west / east resolved from the rack rectangles).
+for (const [normal, reversedCase] of [['transverse A/C/B', 'reversed rack IDs: transverse A/C/B'], ['sloped, 3 cm plane step: transverse', 'reversed rack IDs: sloped, 3 cm plane step: transverse']]) {
+  const n = seamCases.find((c) => c.name === normal), r = seamCases.find((c) => c.name === reversedCase);
+  ok(r.stripTris === n.stripTris && r.stripTris === 673 && r.strips === n.strips && r.skinStrip.max === 0 && n.skinStrip.max === 0 &&
+    r.skinStrip.intervals === n.skinStrip.intervals && Math.abs(r.skinStrip.sharedM - n.skinStrip.sharedM) < 1e-9,
+    `reversed rack IDs ("${normal}"): ${r.stripTris} strip triangles and a ${mm(r.skinStrip.max)} skin/strip seam over ${r.skinStrip.intervals} intervals, identical to the normal order (${n.stripTris}, ${mm(n.skinStrip.max)}); corridor west = ${r.west}, east = ${r.east}`);
+}
+// F-R4-3: a third rack's skin bordering the strip end takes part in height and corner matching; both modules stay whole.
+for (const name of ['third rack at the strip end', 'sloped, 2 cm third-rack step: third rack at the strip end']) {
+  const c = seamCases.find((q) => q.name === name);
+  ok(c.skinStrip.max === 0 && c.stripTris === 672 && c.strips === 2 && c.snapped === 1 && c.skinStrip.sharedM > 81.99,
+    `"${name}": skin/strip seam ${mm(c.skinStrip.max)} including C's 2 m of the strip's north end (${c.skinStrip.sharedM.toFixed(2)} m shared), both whole modules keep the GLB topology (${c.stripTris} triangles), C's own corner at (20, 40) snapped (${c.snapped})${c.junctions ? `, ${c.junctions} junction vertex of C set to the strip corner (moved ${mm(c.snapDelta)})` : ''}`);
+}
+// F-R4-2: stem contact and scatter heights are read from the final meshes, after the seam step, in every seam scene.
+for (const c of seamCases) {
+  ok(c.pinConflicts === 0 && c.stemWorst <= 1e-6 && c.stemDiagGap <= 1e-6 && (c.scatterChecked === 0 || c.scatterWorst <= 1e-6),
+    `"${c.name}": final-mesh raycast at ${c.stemChecked} stem centres within ${mm(c.stemWorst)} of the hidden ground; the reported stemBaseMaxOffsetM matches it within ${mm(c.stemDiagGap)}; ${c.scatterChecked} scatter origins on the final skin within ${mm(c.scatterWorst)}; ${c.pinConflicts} stem-pinned vertices moved by the seam step`);
+}
+{
+  const c = seamCases.find((q) => q.name.endsWith('pinned stem beside the snapped corner'));
+  const pin = c.stems.pin;
+  ok(pin && Math.abs(pin.skinY - pin.groundY) <= 1e-6 && c.snapped === 2 && c.snapDelta > 0.03 && c.stripTris === 336 && c.strips === 1 &&
+    c.modulesClear.join() === 'false,true' && c.separationLines.A >= 1 && c.skinStrip.max === 0,
+    `pinned stem at (19.96, 19.65) beside the corner snapped ${mm(c.snapDelta)} onto module 1's south row: final skin ${pin.skinY.toFixed(9)} m, hidden ground ${pin.groundY.toFixed(9)} m (|d| ${mm(Math.abs(pin.skinY - pin.groundY))}); ` +
+    `the skin gains ${c.separationLines.A} separating grid line(s) in A so the pinned quads end before the snapped corner; module 0 blocked, module 1 whole (${c.stripTris} triangles), seam ${mm(c.skinStrip.max)}`);
+}
 
 // The skin's re-triangulated cells: reliefSkinSurfaceAt follows the triangles actually drawn, the cells' area is tiled exactly
 // and the conformed line carries only the chain points.
