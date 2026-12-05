@@ -15,8 +15,9 @@
   --dead: #c4c9c6; --stump: #cbb48c; --stump-mark: #3a2a17;
   --gap: 12px; --gutter: 20px; --side-w: 380px;
 }
-/* Colour theme: chrome tokens only. dark-graphite is the :root default above; status accents (gold, approved, danger, exec,
-   alert, notice, crop, reference, draft, dead, stump) are deliberately NOT redefined here so their meaning never shifts. */
+/* Colour theme: chrome tokens only. :root above is the CSS baseline, drawn as Charcoal (dark-graphite); the shipped default is
+   Mist & Ink (below). Status accents (gold, approved, danger, exec, alert, notice, crop, reference, draft, dead, stump) are
+   deliberately NOT redefined here so their meaning never shifts. */
 html[data-theme="spruce-forest"] {
   --page: #0a1811; --top: #0e2016; --panel: #12271c; --panel-2: #172f23; --panel-3: #1b3a2a; --edge: #2f4d3c; --line: #3b5d48;
   --text: #e0eee5; --muted: #b3c8ba; --faint: #8ba495;
@@ -50,6 +51,7 @@ html[data-theme="ink"] { --ov-bg: rgba(16, 35, 31, .86); --ov-edge: var(--edge);
   --map-grid: #3d546d; --map-grid-opacity: .6; --map-grid-label: #7f97ae; --map-label-halo: var(--exterior-1);
   --map-area-outline: #7f97ae; --map-rack-outline: #9ab49f; --map-rack-outline-opacity: .7; --map-rack-outline-active: #91c6fa;
   --map-rack-casing: none;
+  --spacing-ring-opacity: .55; --spacing-ring-casing: none;
   --ruler-tick: #a9bfd6; --ruler-tick-major: #d5e3f1; --ruler-ink: #c9d8e8; --ruler-chip: rgba(8, 16, 26, .78);
   --rack-pill-bg: rgba(12, 23, 37, .82); --rack-pill-edge: rgba(145, 198, 250, .35); --rack-pill-text: #e2ecf7;
   --rack-pill-active-bg: rgba(27, 56, 84, .92); --rack-pill-active-edge: #91c6fa; --rack-pill-active-text: #e2ecf7;
@@ -64,6 +66,11 @@ html[data-theme="mist-ink"] {
   --map-grid: #12302B; --map-grid-opacity: .07; --map-grid-label: #12302B; --map-label-halo: #D2DDD3;
   --map-area-outline: #EEF3E6; --map-rack-outline: #EEF3E6; --map-rack-outline-opacity: .85; --map-rack-outline-active: #EEF3E6;
   --map-rack-casing: drop-shadow(0 0 .045px #12302B) drop-shadow(0 0 .045px #12302B);
+  /* The gold 10 m teaching ring vanishes against the pale mist, so it gets an ink casing and a firmer gold. Four stacked
+     blur-only shadows build a dark halo round each dash; lengths are in map metres, like the rack casing. Offset shadows are
+     not used: inside the rotated map they drew a displaced dark copy of the ring. */
+  --spacing-ring-opacity: .9;
+  --spacing-ring-casing: drop-shadow(0 0 .08px #12302B) drop-shadow(0 0 .08px #12302B) drop-shadow(0 0 .08px #12302B) drop-shadow(0 0 .08px #12302B);
   --ruler-tick: #12302B; --ruler-tick-major: #12302B; --ruler-ink: #12302B; --ruler-chip: rgba(238, 243, 230, .82);
   --rack-pill-bg: rgba(238, 243, 230, .86); --rack-pill-edge: #12302B; --rack-pill-text: #12302B;
   --rack-pill-active-bg: #EEF3E6; --rack-pill-active-edge: #12302B; --rack-pill-active-text: #12302B;
@@ -118,6 +125,10 @@ textarea { min-height: 3.5rem; }
 label { display: block; margin-bottom: .25rem; color: var(--muted); font-size: .86rem; }
 .field { margin: .4rem 0; }
 .eyebrow, .eyebrow-heading { margin: 0; color: var(--muted); font-family: var(--font-body); font-size: .7rem; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; }
+/* The opening introduction is an approved presentation: its headings and eyebrows keep the Figtree they inherit from
+   `.pv .scr` (intro.css), not the workspace faces above. :where() keeps this at one class of specificity, so the intro's own
+   Newsreader rules (.pv .title, .pv .state and the rest) still win. Must stay after the heading and .eyebrow rules. */
+:where(.intro-dialog .scr) :is(h1, h2, h3, h4, .eyebrow) { font-family: inherit; }
 .small-note { color: var(--muted); font-size: .8rem; }
 .note { color: var(--muted); }
 .tag { display: inline-flex; align-items: center; padding: .05rem .45rem; border: 1px solid var(--line); border-radius: 4px; background: var(--panel-2); color: var(--text); font-size: .72rem; }
@@ -1095,7 +1106,7 @@ body[data-tutorial-simplify] #mode-spot:not([aria-pressed="true"]) { display: no
 .ruler-tick { stroke: var(--ruler-tick); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
 .ruler-tick.major { stroke: var(--ruler-tick-major); stroke-width: 1.5; }
 .ruler-label { fill: var(--ruler-ink); paint-order: stroke; stroke: var(--map-label-halo); stroke-width: .25px; stroke-linejoin: round; pointer-events: none; }
-.spacing-ring { fill: none; stroke: #f5d57a; stroke-opacity: .55; stroke-width: 1.5; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; pointer-events: none; }
+.spacing-ring { fill: none; stroke: #f5d57a; stroke-opacity: var(--spacing-ring-opacity); filter: var(--spacing-ring-casing); stroke-width: 1.5; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; pointer-events: none; }
 .tutorial-halo { fill: none; stroke: var(--gold-edge); stroke-opacity: .9; stroke-width: 3; vector-effect: non-scaling-stroke; pointer-events: none; }
 #ruler, #spacing-ring { pointer-events: none; }
 /* Whole-woodland numbers (TUT-P1-R17): one compact line, shown at all times. */

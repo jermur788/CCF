@@ -168,7 +168,7 @@ for (const [name, tokens] of [['spruce-forest', spruce], ['shared', shared], ['m
   assert.deepEqual(Object.keys(tokens).filter((k) => accentRe.test(k)), [], name + ' redefines an accent/status token');
 }
 // Single-scheme blocks only carry floating-bar and map/surface tokens; chrome lives in the shared block.
-const ownAllowed = /^--(ov-bg|ov-edge|interior|map-[\w-]+|ruler-[\w-]+|rack-pill-[\w-]+|side-bg|plan-overlay-bg)$/;
+const ownAllowed = /^--(ov-bg|ov-edge|interior|map-[\w-]+|ruler-[\w-]+|rack-pill-[\w-]+|side-bg|plan-overlay-bg|spacing-ring-(opacity|casing))$/;
 for (const [name, tokens] of [['mist-ink', mistOwn], ['ink', inkOwn]]) {
   for (const k of Object.keys(tokens)) assert.match(k, ownAllowed, name + ' block sets an unexpected token ' + k);
   for (const k of chrome) assert.ok(!(k in tokens), name + ' re-sets chrome token ' + k + ' outside the shared block');
@@ -196,6 +196,7 @@ const expectedDefaults = {
   '--map-grid': '#3d546d', '--map-grid-opacity': '.6', '--map-grid-label': '#7f97ae', '--map-label-halo': 'var(--exterior-1)',
   '--map-area-outline': '#7f97ae', '--map-rack-outline': '#9ab49f', '--map-rack-outline-opacity': '.7', '--map-rack-outline-active': '#91c6fa',
   '--map-rack-casing': 'none',
+  '--spacing-ring-opacity': '.55', '--spacing-ring-casing': 'none',
   '--ruler-tick': '#a9bfd6', '--ruler-tick-major': '#d5e3f1', '--ruler-ink': '#c9d8e8', '--ruler-chip': 'rgba(8, 16, 26, .78)',
   '--rack-pill-bg': 'rgba(12, 23, 37, .82)', '--rack-pill-edge': 'rgba(145, 198, 250, .35)', '--rack-pill-text': '#e2ecf7',
   '--rack-pill-active-bg': 'rgba(27, 56, 84, .92)', '--rack-pill-active-edge': '#91c6fa', '--rack-pill-active-text': '#e2ecf7',
@@ -206,6 +207,7 @@ assert.deepEqual(mapDefaults, expectedDefaults);
 for (const [name, tokens] of [['mist-ink', mistOwn], ['ink', inkOwn]]) {
   for (const k of Object.keys(expectedDefaults)) {
     if (name === 'ink' && k === '--map-rack-casing') continue; // Ink outlines sit on a dark surround: no casing needed
+    if (name === 'ink' && k.startsWith('--spacing-ring-')) continue; // Ink keeps the dark schemes' ring exactly (dark surround)
     assert.ok(k in tokens, name + ' does not set ' + k);
   }
 }
@@ -255,6 +257,24 @@ for (const literal of ['#142218', '#182a1c', '#c9d8e8', 'url(#slate-ground)', 'r
 }
 ok('CSS: map pane, grassland, ground, grid, ruler, rack pills/outlines, side and Work Plan surfaces read tokens');
 
+// Teaching 10 m spacing ring: gold, geometry-neutral and non-interactive in every scheme; only Mist & Ink adds a casing.
+assert.ok(css.includes('.spacing-ring { fill: none; stroke: #f5d57a; stroke-opacity: var(--spacing-ring-opacity); filter: var(--spacing-ring-casing); stroke-width: 1.5; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; pointer-events: none; }'),
+  '.spacing-ring keeps gold #f5d57a, 1.5 width, 6 5 dash, non-scaling stroke and pointer-events none, reading the two ring tokens');
+assert.equal((css.match(/^\.spacing-ring \{/gm) ?? []).length, 1, 'one .spacing-ring rule');
+// Defaults (Charcoal, Spruce, Ink) reproduce the old rendering exactly: opacity .55, no filter.
+assert.equal(mapDefaults['--spacing-ring-opacity'], '.55'); assert.equal(mapDefaults['--spacing-ring-casing'], 'none');
+for (const [name, tokens] of [['ink', inkOwn], ['spruce-forest', spruce], ['shared', shared]]) {
+  assert.ok(!('--spacing-ring-opacity' in tokens) && !('--spacing-ring-casing' in tokens), name + ' must not change the ring');
+}
+// Mist & Ink: firmer gold and an ink casing built only from blur shadows. Offset drop-shadows are refused: inside the rotated
+// map they rendered as a displaced dark copy of the ring (seen in the repair pass), not as an outline.
+assert.equal(mistOwn['--spacing-ring-opacity'], '.9');
+const ringShadows = mistOwn['--spacing-ring-casing'].match(/drop-shadow\([^)]*\)/g) ?? [];
+assert.ok(ringShadows.length >= 2, 'mist-ink ring casing stacks at least two shadows');
+assert.equal(ringShadows.join(' '), mistOwn['--spacing-ring-casing'], 'mist-ink ring casing is drop-shadows only');
+for (const s of ringShadows) assert.match(s, /^drop-shadow\(0 0 \.\d+px #12302B\)$/, 'ring casing shadow must be blur-only ink: ' + s);
+ok('CSS: spacing ring keeps gold/geometry/dash/non-scaling/no-pointer; dark schemes unchanged; mist-ink adds a blur-only ink casing');
+
 // ---- typefaces ----
 assert.match(css, /--font-display: "Newsreader", Georgia, "Times New Roman", serif;/);
 assert.match(css, /--font-body: "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Arial, sans-serif;/);
@@ -272,6 +292,35 @@ for (const h of ['h1 { margin: 0; font-family: var(--font-display); font-size: 1
 assert.ok(css.includes('.eyebrow, .eyebrow-heading { margin: 0; color: var(--muted); font-family: var(--font-body); font-size: .7rem;'));
 assert.equal((css.match(/@font-face|@import|\.woff2?|https?:\/\//gi) ?? []).length, 0, 'no font URL, @font-face or remote URL in multi.css');
 ok('CSS: Newsreader for headings/readings, Figtree for body/controls, real fallback stacks, no font URL');
+
+// The opening introduction keeps its own type. Its headings and eyebrows inherit Figtree from `.pv .scr` (intro.css), so the
+// workspace heading/eyebrow faces must not reach it, while the intro's explicit Newsreader classes still win.
+{
+  const introCss = readFileSync(new URL('intro/intro.css', multiDir), 'utf8');
+  const scopeRule = ':where(.intro-dialog .scr) :is(h1, h2, h3, h4, .eyebrow) { font-family: inherit; }';
+  assert.equal(css.split(scopeRule).length - 1, 1, 'intro heading/eyebrow scope rule present once');
+  const at = css.indexOf(scopeRule);
+  for (const earlier of ['h1 { margin: 0; font-family: var(--font-display);', 'h2 { margin: 0 0 .5rem; font-family: var(--font-display);',
+    'h3 { margin: .7rem 0 .3rem; font-family: var(--font-display);', 'h4 { margin: .5rem 0 .25rem; font-family: var(--font-display);',
+    '.eyebrow, .eyebrow-heading { margin: 0; color: var(--muted); font-family: var(--font-body);']) {
+    assert.ok(css.indexOf(earlier) >= 0 && css.indexOf(earlier) < at, 'intro scope rule must follow: ' + earlier);
+  }
+  // Specificity: :where() adds nothing and :is() takes one class, so the scope rule (0,1,0) beats the bare h1-h4 rules and ties
+  // .eyebrow by coming later, but loses to the intro's two-class Newsreader rules such as `.pv .title` (0,2,0).
+  assert.match(html, /<dialog id="intro-screen" class="pv intro-dialog"/);
+  assert.match(html, /<div class="scr" data-intro-page="3" hidden>[\s\S]*?<h4>Initial state<\/h4>[\s\S]*?<h4>Key idea<\/h4>[\s\S]*?<h4>Target state<\/h4>/);
+  assert.match(introCss, /\.pv \.scr\{[^}]*font-family:var\(--fig\)/, 'intro pages set Figtree on .pv .scr');
+  for (const sel of ['.pv .title{', '.pv .state{', '.pv .principles li{', '.pv .plan3 .sub{', '.pv .mid3 i{', '.pv .foot p{']) {
+    assert.match(introCss, new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[^}]*font-family:var\\(--news\\)'), 'intro Newsreader rule: ' + sel);
+  }
+  const cssRules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1].trim(), m[2]]);
+  const pvFontRules = cssRules.filter(([sel, body]) => /\.pv\b/.test(sel) && /font-family/.test(body));
+  assert.deepEqual(pvFontRules, [], 'multi.css must not set a font on the intro\'s own .pv rules');
+}
+ok('CSS: intro headings/eyebrows inherit the intro Figtree (scoped after the workspace rules); intro Newsreader classes untouched');
+
+assert.ok(!css.includes('dark-graphite is the :root default'), 'stale comment: :root is the baseline, mist-ink is the shipped default');
+ok('CSS: theme comment names :root as the baseline and Mist & Ink as the shipped default');
 
 // Shared offline loader: intro.js exports one cached loader; main.js imports it on its own line (the intro contract pins the
 // initIntro import line verbatim) and calls it once, after initIntro/initTutorial, without awaiting it.
