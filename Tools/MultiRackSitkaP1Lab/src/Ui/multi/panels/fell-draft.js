@@ -91,6 +91,10 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
         if (cropGate) parts.push(el('p', { id: 'competitor-crop-gate', class: 'note comp-gate-note', 'data-crop-gate': 'locked' }, CROP_GATE_TEXT));
         parts.push(el('p', { class: 'comp-head', 'aria-hidden': 'true' }, el('span', null, ''), el('span', null, 'Tree · DBH · CI share'),
           el('span', null, 'Distance'), el('span', null, 'Crowding')));
+        // Slice 2: each row shows its share of the crowding as a short bar, scaled to the largest share in the top five (a
+        // display scale only; the shares are the engine's sharePercent). The width is set through the CSSOM custom property
+        // --share, never an inline style attribute, so the page policy (style-src 'self') stays clean.
+        const maxShare = Math.max(...report.topFive.map((n) => (Number.isFinite(n.sharePercent) ? n.sharePercent : 0)), 0);
         parts.push(el('ol', { class: 'comp-rows' + (cropGate ? ' crop-gated' : ''), 'aria-label': 'Five strongest competitors of ' + treeLabel(report.targetTreeId),
           'aria-describedby': cropGate ? 'competitor-crop-gate' : null },
           ...report.topFive.map((n, index) => {
@@ -101,6 +105,8 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
               checked: ticked, disabled });
             const spTag = SPECIES_SHORT[speciesOf(n.treeId)] || 'S';
             const meta = spTag + ' · ' + fixed(n.dbhCm, 1) + ' cm · ' + fixed(n.sharePercent, 1) + '%';
+            const fill = el('span', { class: 'comp-bar-fill' });
+            fill.style.setProperty('--share', (maxShare > 0 && Number.isFinite(n.sharePercent) ? Math.round(1000 * n.sharePercent / maxShare) / 10 : 0) + '%');
             return el('li', { class: 'comp-row' + (ticked ? ' chosen' : '') + (why ? ' blocked' : '') },
               el('label', why ? { title: 'Competitor ' + (index + 1) + ' · ' + treeLabel(n.treeId) + ' · ' + why + ' · ' + meta } : null, input,
                 el('span', { class: 'comp-id' }, el('span', { class: 'rank' }, String(index + 1)), el('span', { class: 'mono' }, treeLabel(n.treeId))),
@@ -110,7 +116,8 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
                   why ? el('span', { class: 'comp-why', 'aria-hidden': 'true' }, shortBlockedReason(why)) : null,
                   why ? el('span', { class: 'sr-only' }, 'Cannot be chosen: ' + why + '. ') : null,
                   why ? el('span', { 'aria-hidden': 'true' }, ' · ') : null,
-                  el('span', { class: 'comp-meta' }, meta))));
+                  el('span', { class: 'comp-meta' }, meta),
+                  el('span', { class: 'comp-bar', 'aria-hidden': 'true' }, fill))));
           })));
       }
       more.push(el('p', { class: 'competition-totals' }, 'Current total crowding ' + fixed(report.currentTotal, 4) +
@@ -135,24 +142,35 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     renderAddForm(report);
   }
 
+  // Slice 2: "N trees are in the Work Plan…" with View Work Plan, shown in the Tree tab's foot while nothing new is ticked.
+  // The count is the server's pending Fell orders; nothing is calculated here.
+  function renderPlannedFoot(count) {
+    const foot = byId('add-foot-planned');
+    if (!foot) return;
+    const fells = state.view ? state.view.pending.length + (state.view.approved ? state.view.approved.orders.length : 0) : 0;
+    foot.hidden = count > 0 || fells === 0 || state.batch !== null;
+    byId('add-foot-planned-text').textContent = plural(fells, 'tree is', 'trees are') + ' in the Work Plan. Nothing is cut until you approve and execute.';
+  }
+
   function renderAddForm(report) {
     const areaId = state.areaId;
     const form = byId('add-form');
     form.hidden = !report || report.topFive.length === 0;
+    renderPlannedFoot(form.hidden ? 0 : draftOf(areaId).filter((id) => !blockedReason(areaId, id)).length);
     if (form.hidden) return;
     const count = draftOf(areaId).filter((id) => !blockedReason(areaId, id)).length;
     const availability = addAvailability();
     const cropGate = competitorCropGateActive();
     form.setAttribute('data-crop-gate', cropGate ? 'locked' : 'open');
-    byId('draft-count').textContent = state.batch ? 'Adding — please wait' : plural(count, 'selected', 'selected') + ' · draft only';
+    byId('draft-count').textContent = state.batch ? 'Adding — please wait' : plural(count, 'chosen', 'chosen') + ' · draft only.';
     const notice = state.draftNotice && state.draftNotice.areaId === areaId ? state.draftNotice.text : '';
     setIconLabel(byId('add-button'), 'ccf-action-fell', state.batch
       ? 'Adding ' + Math.min(state.batch.confirmed.length + 1, state.batch.ids.length) + ' of ' + state.batch.ids.length + '…'
-      : count > 0 ? 'Add selected ' + count + ' to Fell plan' : 'Add selected to Fell plan');
+      : count > 0 ? 'Add ' + count + ' to Fell plan' : 'Add to Fell plan');
     // While the Crop Tree gate is shut the draft is empty, so renderCommandGate (api.js) keeps #add-button disabled.
     byId('add-caption').textContent = cropGate ? 'Locked until this tree is a Crop Tree.' :
       notice || (availability.ok || count === 0 && !state.view.approved && !state.lock
-        ? 'Queues proposals only. Approve and Execute are separate.' : availability.why);
+        ? 'Adding them proposes work. Approve and Execute are separate steps.' : availability.why);
     renderReasonPicker();
   }
 

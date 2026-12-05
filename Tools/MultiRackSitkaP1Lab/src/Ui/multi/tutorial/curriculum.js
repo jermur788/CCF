@@ -22,11 +22,9 @@ export function isStartable(lesson) {
 }
 
 export const CHROME = Object.freeze({
-  openingTitle: 'How would you like to start?',
-  openingNote: 'Every lesson is also in the Learn tab, whenever you want it.',
-  // Learn menu entry that reopens the start choice (the painted introduction in intro/intro.js now teaches what CCF is).
+  // Learn menu entry that reopens the Starting Menu (UI Redesign Slice 2; the painted introduction teaches what CCF is).
   introMenuText: 'Not sure where to begin?',
-  introMenuOpen: 'Choose how to start',
+  introMenuOpen: 'Open the Starting Menu',
   // Tutorial starter woodland created without opening the New Woodland dialog (TUTORIAL-POLISH-20261202).
   starterLoading: 'Setting up the tutorial woodland…',
   starterWhat: 'Tutorial woodland',
@@ -99,8 +97,9 @@ export const CHROME = Object.freeze({
   }),
 });
 
-// The three equal opening choices (spec §5.2), the one page Learn's start dialog shows. No Beginner/Expert labels. The keys are
-// the values persistence.js stores in `opening`; they are unchanged so saved tutorial progress stays valid.
+// The opening choices (spec §5.2). UI Redesign Slice 2: the Starting Menu offers the first two as its main button and its
+// "Just Show Me the Controls" tile; "Explore on My Own" is now New Woodland / Load Saved Woodland there. The keys are the
+// values persistence.js stores in `opening`; they are unchanged so saved tutorial progress stays valid.
 export const OPENING_CHOICES = Object.freeze([
   Object.freeze({ key: 'guided', label: 'Start Guided Tutorial', lessonId: '01-reading-releasing', createStarter: true }),
   Object.freeze({ key: 'controls', label: 'Just Show Me the Controls', lessonId: 'controls', createStarter: false }),
@@ -115,7 +114,8 @@ function lessonStatus(lesson, progress) {
   return CHROME.statusAvailable;
 }
 
-// Pure DOM through dom.js el(). handlers: { onStart(lessonId), onOpenIntro(), onAskReset(), onConfirmReset(), onCancelReset() }.
+// Pure DOM through dom.js el(). handlers: { onStart(lessonId), onOpenIntro(), onAskReset(), onConfirmReset(), onCancelReset(),
+// running ({ canSimplify, simplifyOverride } for a running lesson, else null), onPause(), onShowAll(), onSimplifyAgain() }.
 export function renderCurriculumMenu(container, progress, resetAsked, handlers) {
   const rows = LESSONS.map((lesson) => {
     const startable = isStartable(lesson);
@@ -140,6 +140,20 @@ export function renderCurriculumMenu(container, progress, resetAsked, handlers) 
   const parts = [el('h3', { class: 'tutorial-menu-heading' }, CHROME.menuHeading),
     el('p', { class: 'small-note', 'data-tutorial-intro-entry': '' }, CHROME.introMenuText, ' ', introButton),
     el('ul', { class: 'tutorial-lessons' }, ...rows)];
+  // UI Redesign Slice 2: the running lesson's own controls, Pause this lesson and Show all controls / Simplify again.
+  if (handlers.running) {
+    const pause = el('button', { type: 'button', class: 'link-button small-link', id: 'tutorial-menu-pause', 'data-focus-key': 'tutorial-menu-pause' }, CHROME.pauseLesson);
+    pause.addEventListener('click', handlers.onPause);
+    const row = [pause];
+    if (handlers.running.canSimplify) {
+      const override = handlers.running.simplifyOverride;
+      const toggle = el('button', { type: 'button', class: 'link-button small-link', id: 'tutorial-menu-show-all',
+        'data-focus-key': 'tutorial-menu-show-all' }, override ? CHROME.simplifyAgain : CHROME.showAll);
+      toggle.addEventListener('click', override ? handlers.onSimplifyAgain : handlers.onShowAll);
+      row.push(' · ', toggle);
+    }
+    parts.splice(1, 0, el('p', { class: 'tutorial-menu-running' }, ...row));
+  }
   if (resetAsked) {
     const doBtn = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-reset-do', 'data-focus-key': 'tutorial-reset-do' }, CHROME.resetDo);
     const cancelBtn = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-reset-cancel', 'data-focus-key': 'tutorial-reset-cancel' }, CHROME.resetCancel);

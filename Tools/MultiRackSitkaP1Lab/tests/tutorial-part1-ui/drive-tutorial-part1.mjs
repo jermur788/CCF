@@ -288,8 +288,9 @@ async function waitStep(cdp, stepId, timeoutMs = 30000) {
   await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') === ${S(stepId)}`, 'tutorial step ' + stepId, timeoutMs);
 }
 
+// UI Redesign Slice 2: Learn is the top-bar button (the panel's Learn view sits behind its More tab).
 async function openLearn(cdp) {
-  if ((await paneOf(cdp)) !== 'learn') await click(cdp, '[data-pane-button="learn"]');
+  if ((await paneOf(cdp)) !== 'learn') await click(cdp, '#learn-open');
 }
 
 async function continueStep(cdp, stepId) {
@@ -525,7 +526,8 @@ async function group2(cdp, audit) {
   // Header numbers vs the engine summary and an independent oracle from the trees list.
   const s = p.view.woodlandSummary;
   const chip = await textOf(cdp, '#stand-chip');
-  const expected = 'Avg DBH ' + s.averageDbhCm.toFixed(1) + ' cm · BA ' + s.basalAreaM2PerHa.toFixed(1) + ' m²/ha';
+  // UI Redesign Slice 2: plain words in the status bar ("Avg diameter", "Basal area").
+  const expected = 'Avg diameter ' + s.averageDbhCm.toFixed(1) + ' cm · Basal area ' + s.basalAreaM2PerHa.toFixed(1) + ' m²/ha';
   check(chip === expected, 'R17 header chip equals the formatted woodlandSummary', [chip, expected]);
   const living = p.view.areas.flatMap((a) => a.trees.filter((t) => t.isLiving));
   const totalHa = p.view.areas.reduce((sum, a) => sum + a.areaHa, 0);
@@ -643,9 +645,16 @@ async function treeFold(cdp) {
   })()`);
 }
 
+// UI Redesign Slice 2: the painted introduction's Begin opens the Starting Menu, whose main button starts the guided tutorial.
 async function openGuided(cdp) {
-  await waitFor(cdp, "document.getElementById('tutorial-opening').open", 'opening modal');
-  await click(cdp, '[data-tutorial-opening="guided"]');
+  await waitFor(cdp, "document.getElementById('intro-screen').open || !document.getElementById('start-menu').hidden", 'introduction or Starting Menu');
+  for (const [page, btn] of [[1, 'next'], [2, 'next'], [3, 'begin']]) {
+    if (!(await evaluate(cdp, "document.getElementById('intro-screen').open"))) break;
+    await click(cdp, '#intro-screen [data-intro-page="' + page + '"] [data-intro-' + btn + ']');
+    await sleep(300);
+  }
+  await waitFor(cdp, "!document.getElementById('start-menu').hidden", 'Starting Menu');
+  await click(cdp, '#start-guided');
   await waitIdle(cdp);
   await waitStep(cdp, 'observe');
 }
@@ -819,30 +828,34 @@ async function group3(cdp, audit) {
   await openGuided(cdp);
   await openLearn(cdp);
   await flexFit(cdp, 'opening Chapter 1');
-  const keep = ['#year-value', '#stand-chip', '#economy-strip', '#reread', '#woodland-open', '#saves-open', '#history-open', '#advance',
-    '#view-plan', '[data-pane-button=tree]', '[data-pane-button=plan]', '[data-pane-button=learn]', '[data-lens-btn=woodland]', '[data-lens-btn=trees]'];
+  // UI Redesign Slice 2: New Woodland and Saves live in the Starting Menu (Menu button); Navigator, Trees, Results and Details
+  // behind the panel's More tab; Skip to Review in the Advance Year menu; Learn is the top-bar button.
+  const keep = ['#year-value', '#stand-chip', '#menu-open', '#history-open', '#learn-open', '#advance', '#workplan-open',
+    '[data-pane-button=tree]', '[data-pane-button=plan]', '#side-more', '[data-lens-btn=woodland]', '[data-lens-btn=trees]'];
   const hide = ['#skip-review', '#inspect-open', '#mode-cell', '#mode-plant', '#mode-spot', '[data-pane-button=navigator]',
     '[data-pane-button=trees]', '[data-pane-button=history]', '[data-pane-button=details]', '[data-lens-btn=regeneration]',
     '[data-lens-btn=harvesting]', '[data-lens-btn=habitat]'];
   check((await Promise.all(keep.map((selector) => visible(cdp, selector)))).every(Boolean) &&
     !(await Promise.all(hide.map((selector) => visible(cdp, selector)))).some(Boolean), 'R12 Chapter 1 keeps the prescribed controls visible');
+  // UI Redesign Slice 2 locked lens rule: a number key never switches to a lens Chapter 1 keeps hidden.
   await pressKey(cdp, '3');
-  check(await visible(cdp, '[data-lens-btn=regeneration][aria-pressed=true]'), 'R12 an active lens selected by hotkey stays visible');
+  check(!(await visible(cdp, '[data-lens-btn=regeneration]')) && await visible(cdp, '[data-lens-btn=woodland][aria-pressed=true]'),
+    'R12 key 3 does not switch to the hidden Regeneration lens in Chapter 1');
   await pressKey(cdp, '1');
-  await click(cdp, '#tutorial-show-all');
+  // Show all controls / Simplify again now sit in the lessons list (Learn), beside Pause this lesson.
+  await click(cdp, '#tutorial-menu-show-all');
   await flexFit(cdp, 'all controls shown');
-  check((await progressOf(cdp)).simplifyOverride === true && await visible(cdp, '#skip-review') &&
-    await visible(cdp, '[data-pane-button=details]') && await visible(cdp, '[data-lens-btn=habitat]'), 'R12 Show all controls reveals the full workspace');
-  await click(cdp, '#tutorial-simplify-again');
-  check((await progressOf(cdp)).simplifyOverride === false && !(await visible(cdp, '#skip-review')), 'R12 Simplify again restores the focused workspace');
-  await click(cdp, '#tutorial-show-all');
+  check((await progressOf(cdp)).simplifyOverride === true && await visible(cdp, '[data-lens-btn=habitat]'), 'R12 Show all controls reveals every lens');
+  await click(cdp, '#tutorial-menu-show-all');
+  check((await progressOf(cdp)).simplifyOverride === false && !(await visible(cdp, '[data-lens-btn=habitat]')), 'R12 Simplify again restores the focused workspace');
+  await click(cdp, '#tutorial-menu-show-all');
   const guided = await layoutMetrics(cdp);
-  await click(cdp, '#tutorial-pause');
+  await click(cdp, '#tutorial-menu-pause');
   const paused = await flexFit(cdp, 'paused');
   check(Math.abs(guided.headerH - paused.headerH) <= 1 && Math.abs(guided.noticeH - paused.noticeH) <= 1 &&
     !(await visible(cdp, '#tutorial-prompt')), 'R09 prompt changes neither header nor notice height', { guided, paused });
   await click(cdp, '[data-tutorial-start=' + S(CHAPTER) + ']');
-  await click(cdp, '#tutorial-simplify-again');
+  await click(cdp, '#tutorial-menu-show-all');
   await showHow(cdp, 'observe');
   await continueStep(cdp, 'observe');
   check((await paneOf(cdp)) === 'learn', 'R11 Continue leaves Learn active');

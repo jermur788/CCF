@@ -385,7 +385,7 @@ async function main() {
     await waitFor(cdp,
       "!document.getElementById('execute-dialog').open && " +
       "document.getElementById('receipt').textContent.toLowerCase().includes('completed') && " +
-      "document.getElementById('skip-review-label').textContent === 'Skip → Yr 4'",
+      "document.getElementById('skip-review-label').textContent === 'Skip to Review · Year 4'",
       'executed plan receipt + anchored review');
     await captureState('05-after-execute');
 

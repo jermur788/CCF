@@ -614,7 +614,8 @@ function renderStepCard(lesson, entry, step, snapshot) {
     box.replaceChildren(el('p', { class: 'small-note', 'data-tutorial-state': 'idle' }, CHROME.noLesson));
     return;
   }
-  const parts = [el('p', { class: 'eyebrow tutorial-lesson-name' }, lesson.title)];
+  // Slice 2: the card's bar shows "<chapter> · Step n of N" and a progress strip; main.js reads both from these attributes.
+  const parts = [el('p', { class: 'eyebrow tutorial-lesson-name', 'data-chapter-label': lesson.chapterLabel || '' }, lesson.title)];
   if (lesson.intro) {
     parts.push(el('details', { class: 'tutorial-intro' }, el('summary', null, CHROME.aboutLesson), el('p', null, lesson.intro)));
   }
@@ -623,7 +624,8 @@ function renderStepCard(lesson, entry, step, snapshot) {
   } else {
     const index = lesson.steps.indexOf(step);
     const key = stepKey(lesson, step);
-    parts.push(el('p', { class: 'small-note tutorial-progress' }, CHROME.stepOf(index + 1, lesson.steps.length)));
+    parts.push(el('p', { class: 'small-note tutorial-progress', 'data-step-index': String(index + 1),
+      'data-step-total': String(lesson.steps.length) }, CHROME.stepOf(index + 1, lesson.steps.length)));
     const card = el('section', { class: 'tutorial-step', 'data-tutorial-step': step.id, 'data-tutorial-kind': step.kind,
       'aria-labelledby': 'tutorial-step-prompt' },
       el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, step.prompt),
@@ -676,7 +678,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
     if (ui.starterLoading) card.append(starterLoadingNote());
     parts.push(card);
   }
-  if (lesson.simplify && !entry.completed) {
+  if ((lesson.simplify || Array.isArray(lesson.lenses)) && !entry.completed) {
     if (progress.simplifyOverride) {
       const again = el('button', { type: 'button', class: 'link-button small-link', id: 'tutorial-simplify-again',
         'data-focus-key': 'tutorial-simplify-again' }, CHROME.simplifyAgain);
@@ -696,7 +698,18 @@ function renderStepCard(lesson, entry, step, snapshot) {
 }
 
 function renderMenu() {
+  const lesson = activeLesson();
+  const entry = lesson ? lessonEntry(progress, lesson.lessonId) : null;
+  // Slice 2: the lessons list also carries Pause this lesson and Show all controls (or Simplify again) for the running lesson.
+  const running = lesson && entry && !entry.completed ? {
+    canSimplify: Boolean(lesson.simplify || Array.isArray(lesson.lenses)),
+    simplifyOverride: Boolean(progress.simplifyOverride),
+  } : null;
   renderCurriculumMenu(byId('learn-menu'), progress, ui.resetAsked, {
+    running,
+    onPause: pauseLesson,
+    onShowAll: () => onSimplifyOverride(true),
+    onSimplifyAgain: () => onSimplifyOverride(false),
     onStart: startLesson,
     onOpenIntro: openOpening,
     onAskReset: () => { ui.resetAsked = true; ui.renderKey = null; queueRender(); },
@@ -731,6 +744,9 @@ function renderLearnTab() {
   if (byId('side').getAttribute('data-pane') === 'learn') ui.news = false;
   setFlagAttribute(tab, 'data-news', ui.news);
   tab.setAttribute('aria-label', ui.news ? CHROME.learnTabNews : CHROME.learnTab);
+  // Slice 2: Learn is opened from the top bar, so its button carries the same "new step" marker.
+  const top = document.getElementById('learn-open');
+  if (top) setFlagAttribute(top, 'data-news', ui.news);
 }
 
 // Spotlight targets: a lens button, the Work Plan tab and summary link, or the focal Crop Tree halo on the map.
@@ -744,7 +760,7 @@ function applySpotlight(lesson, entry, step) {
       const btn = document.querySelector('[data-lens-btn="' + CSS.escape(spot.slice(5)) + '"]');
       if (btn) btn.classList.add('tutorial-spotlight');
     } else if (spot === 'workplan') {
-      for (const node of document.querySelectorAll('[data-pane-button="plan"], #view-plan')) node.classList.add('tutorial-spotlight');
+      for (const node of document.querySelectorAll('[data-pane-button="plan"], #view-plan, #workplan-open')) node.classList.add('tutorial-spotlight');
     } else if (spot === 'focal-crop' && entry.thenSnapshot) {
       halo = { areaId: entry.thenSnapshot.areaId, treeId: entry.thenSnapshot.treeId };
     }
@@ -918,74 +934,63 @@ async function createStarterQuietly(starter) {
 
 export function initTutorial() {
   progress = load();
-  renderOpeningChoices();
   byId('learn-storage-note').textContent = CHROME.storageNote;
-  // Choosing Learn before the player has picked how to start (for example after closing the introduction with Escape)
-  // shows the start choice. Once a choice is recorded, Learn only opens the Learn pane; the menu entry reopens it.
-  for (const trigger of document.querySelectorAll('#learn-open, [data-pane-button="learn"]')) {
-    trigger.addEventListener('click', () => { if (progress && progress.opening === null) openOpening(); });
-  }
 }
 
-// ---- Learn's start choice ----------------------------------------------------------------------------------------------
-// INTRO-LAUNCH-FIX-20261204: the painted three-page introduction (intro/intro.js) now explains continuous-cover forestry, so
-// this older dialog keeps only its last page: the three ways to start. It has no page counter and no Back or Next buttons.
-// The title, choices and note are the dialog's own elements in multi.html, filled in once here.
+// ---- The start choice (UI Redesign Slice 2: the Starting Menu) ----------------------------------------------------------
+// The painted three-page introduction (intro/intro.js) explains continuous-cover forestry; its Begin opens the Starting Menu
+// (main.js), which replaced the older "How would you like to start?" pop-up. The menu's lesson buttons call chooseOpening()
+// with the same keys persistence.js has always stored in `opening`, so saved tutorial progress stays valid.
 
-function renderOpeningChoices() {
-  byId('tutorial-opening-title').textContent = CHROME.openingTitle;
-  const choices = OPENING_CHOICES.map((choice) => {
-    const button = el('button', { type: 'button', class: 'secondary tutorial-opening-choice', 'data-tutorial-opening': choice.key }, choice.label);
-    button.addEventListener('click', () => onOpeningChoice(choice));
-    return button;
-  });
-  byId('tutorial-opening-actions').replaceChildren(...choices);
-  byId('tutorial-opening-note').textContent = CHROME.openingNote;
-}
-
-function focusOpening() {
-  const target = byId('tutorial-opening').querySelector('[data-tutorial-opening]');
-  if (target) target.focus();
-}
-
-// Opens the start choice (the Learn menu entry, or Learn before any choice). Never over another dialog.
+// Opens the Starting Menu (Learn's "Choose how to start"). main.js installs hooks.openStartMenu.
 function openOpening() {
-  const dialog = byId('tutorial-opening');
-  if (dialog.open || document.querySelector('dialog[open]') || state.inspection) return;
-  dialog.showModal();
-  focusOpening();
+  if (state.inspection || typeof hooks.openStartMenu !== 'function') return;
+  hooks.openStartMenu();
 }
 
-function onOpeningChoice(choice) {
-  const dialog = byId('tutorial-opening');
-  if (dialog.open) dialog.close();
+// Records the start choice and starts its lesson (and, for the guided tutorial, its starter woodland). Returns the lesson id
+// so main.js can show the open woodland for a lesson without a starter of its own (the controls lesson).
+export function chooseOpening(key) {
+  const choice = OPENING_CHOICES.find((c) => c.key === key);
+  if (!choice || !progress) return null;
   progress.opening = choice.key;
   persist();
   if (choice.lessonId) startLesson(choice.lessonId);
   if (choice.createStarter) {
     const lesson = lessonById(choice.lessonId);
-    // Reopened from Learn while already in the starter woodland: keep it rather than replacing the player's work.
+    // Reopened from the menu while already in the starter woodland: keep it rather than replacing the player's work.
     const alreadyStarter = state.view && lesson && CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter || null });
     if (lesson && lesson.starter && !alreadyStarter) createStarterQuietly(lesson.starter);
   }
+  return choice.lessonId;
 }
 
 function maybeOpenOpening() {
-  // The painted introduction is the startup presentation, so the older opening dialog must not open on top of it, nor
-  // after it was dismissed before the first render (introShown is durable; introActive is the settled-path fallback).
+  // The painted introduction is the startup presentation and its Begin opens the Starting Menu, so nothing opens on top of
+  // it here, nor after it was dismissed before the first render (introShown is durable; introActive is the settled path).
   const intro = document.getElementById('intro-screen');
   if (intro && (intro.dataset.introShown === 'true' || intro.dataset.introActive === 'true')) {
     ui.openingShown = true;
     return;
   }
   if (ui.openingShown || !progress || progress.opening !== null || state.inspection) return;
-  if (document.querySelector('dialog[open]')) return;
   ui.openingShown = true;
-  const dialog = byId('tutorial-opening');
-  window.setTimeout(() => {
-    if (!dialog.open && !document.querySelector('dialog[open]')) dialog.showModal();
-    focusOpening();
-  }, 0);
+  window.setTimeout(openOpening, 0);
+}
+
+// ---- Slice 2 locked lens rule ---------------------------------------------------------------------------------------------
+// A running lesson that declares `lenses` (Scenario 1: Chapter 1 Woodland + Trees, Chapter 2 adds Regeneration) limits the lens
+// bar to those lenses until it is completed, paused, or the player chooses Show all controls. main.js hides the other lens
+// buttons and ignores their number keys. Presentation only.
+function lensLimitOf(lesson, entry) {
+  return lesson && Array.isArray(lesson.lenses) && entry && !entry.completed && !progress.simplifyOverride ? lesson.lenses.slice() : null;
+}
+function applyLensLimit(limit) {
+  const before = Array.isArray(state.lensLimit) ? state.lensLimit.join(' ') : null;
+  const after = limit ? limit.join(' ') : null;
+  if (before === after) return false;
+  state.lensLimit = limit;
+  return true;
 }
 
 export function tutorialAfterRender(st) {
@@ -1049,6 +1054,7 @@ export function tutorialAfterRender(st) {
   renderLearnTab();
   const simplify = Boolean(lesson && lesson.simplify && entry && !entry.completed && !progress.simplifyOverride);
   setFlagAttribute(document.body, 'data-tutorial-simplify', simplify);
+  const lensLimitChanged = applyLensLimit(lensLimitOf(lesson, entry));
   const halo = applySpotlight(lesson, entry, step);
   const ring = Boolean(step && step.ringWhileSelecting);
   const mapChanged = state.tutorialRingWhileSelecting !== ring || !sameHalo(state.tutorialHalo, halo);
@@ -1062,7 +1068,7 @@ export function tutorialAfterRender(st) {
     renderThenNow(lesson, entry);
     renderMenu();
   }
-  if (mapChanged) queueRender();
+  if (mapChanged || lensLimitChanged) queueRender();
 }
 
 // Escape layer 3 (TUT-P1-R14): hide a visible spotlight. Progress, the step and the pane do not change.

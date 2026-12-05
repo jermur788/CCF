@@ -336,13 +336,16 @@ async function main() {
           workspaceHidden: workspace.hidden || !workspace.checkVisibility(), blankStart: workspace.hasAttribute('data-blank-start'),
           focusId: active ? active.id : null, focusInWorkspace: Boolean(active && workspace.contains(active)),
           tutorialOpen: Boolean(document.getElementById('tutorial-opening') && document.getElementById('tutorial-opening').open),
+          startMenuOpen: Boolean(document.getElementById('start-menu') && !document.getElementById('start-menu').hidden),
+          focusInStartMenu: Boolean(active && document.getElementById('start-menu') && document.getElementById('start-menu').contains(active)),
           csp: window.__csp,
         };
       })()`);
       check(`${tag} Begin: #intro-screen is closed and introActive=false`, s.open === false && s.introActive === 'false', s);
       check(`${tag} Begin: no dialog is open (the old tutorial opening did not take over)`, s.anyOpen === false && s.tutorialOpen === false, s);
+      // UI Redesign Slice 2: Begin opens the Starting Menu (a section over the workspace, not a dialog) and focuses its main choice.
+      check(`${tag} Begin: the Starting Menu is shown and holds focus`, s.startMenuOpen === true && s.focusInStartMenu === true, s);
       check(`${tag} Begin: #workspace is visible`, s.workspaceHidden === false, s);
-      check(`${tag} Begin: focus is on #map-heading (or inside #workspace)`, s.focusId === 'map-heading' || s.focusInWorkspace, s);
       const afterBegin = cdp.events.filter((event) => event.method === 'Network.requestWillBeSent').slice(requestsBefore)
         .map((event) => event.params.request.method + ' ' + maskUrl(event.params.request.url)).filter((entry) => !entry.includes(' data:'));
       check(`${tag} Begin: sends no network request at all`, afterBegin.length === 0, afterBegin);

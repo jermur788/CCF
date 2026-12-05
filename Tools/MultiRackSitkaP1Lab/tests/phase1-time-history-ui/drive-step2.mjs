@@ -570,7 +570,7 @@ async function runMa1Full(cdp) {
   // P1-UI-01: Year-0 observation skip label + GAMEPLAY CALIBRATION + WorkPlanOpen refusal without cancelling Pending or Approved work
   await viewport(cdp, 1280, 720);
   const skip0 = await evaluate(cdp, `({ label: document.getElementById('skip-review-label').textContent, sub: document.getElementById('skip-review-sub').textContent })`);
-  check(skip0.label === 'Skip → Yr 4 (Obs.)' && skip0.sub === 'Quiet observation',
+  check(skip0.label === 'Skip to Review · Year 4 (observation)' && skip0.sub === 'Quiet observation',
     `MA-1 Year 0 Skip control shows Obs. + Quiet observation (${JSON.stringify(skip0)})`);
 
   // Queue a Pending Fell -> click Skip -> inline WorkPlanOpen refusal, Pending intact; Approve -> click Skip -> WorkPlanOpen, Approved intact
@@ -616,9 +616,9 @@ async function runMa1Full(cdp) {
   r = await fetchJson(cdp, 'api/multi/plan/execute', { fence: fenceOf(r.payload.view), planId: r.payload.view.approved.planId, executionKey: r.payload.view.approved.executionKey });
   check(r.status === 200, 'executed Year-4 Fell to anchor review spacing');
   await click(cdp, '#reread');
-  await waitFor(cdp, "document.getElementById('skip-review-label').textContent === 'Skip → Yr 8'", 'Skip label updated to anchored Yr 8');
+  await waitFor(cdp, "document.getElementById('skip-review-label').textContent === 'Skip to Review · Year 8'", 'Skip label updated to anchored Yr 8');
   const skip8 = await evaluate(cdp, `({ label: document.getElementById('skip-review-label').textContent, sub: document.getElementById('skip-review-sub').textContent })`);
-  check(skip8.label === 'Skip → Yr 8' && skip8.sub === 'Review (Fell Yr 4)',
+  check(skip8.label === 'Skip to Review · Year 8' && skip8.sub === 'Review (Fell Yr 4)',
     `post-Fell anchor Skip shows Yr 8 (Fell Yr 4) (${JSON.stringify(skip8)})`);
 
   // Step to Year 5 and measure Year 5 budget
@@ -629,9 +629,9 @@ async function runMa1Full(cdp) {
   // Click Skip from Year 5 -> reaches anchored Year 8 (3 steps), then verify overdue fallback at Year 8 -> Year 12!
   await click(cdp, '#skip-review');
   await waitFor(cdp, "document.getElementById('year-value').textContent.trim() === '8'", 'post-Fell Skip to Year 8', 30000);
-  await waitFor(cdp, "document.getElementById('skip-review-label').textContent === 'Skip → Yr 12'", 'overdue fallback Yr 12');
+  await waitFor(cdp, "document.getElementById('skip-review-label').textContent === 'Skip to Review · Year 12'", 'overdue fallback Yr 12');
   const skip12 = await evaluate(cdp, `({ label: document.getElementById('skip-review-label').textContent, sub: document.getElementById('skip-review-sub').textContent })`);
-  check(skip12.label === 'Skip → Yr 12' && skip12.sub === 'Review (overdue)',
+  check(skip12.label === 'Skip to Review · Year 12' && skip12.sub === 'Review (overdue)',
     `overdue fallback at Year 8 (anchor 4) shows Skip -> Yr 12 (${JSON.stringify(skip12)})`);
 
   // Stale fence 409 check on preview-review and skip
@@ -783,7 +783,7 @@ async function runMixedPlaySave(cdp) {
     `R2-1 Year-0-after-Execute Results pane truthful (no false truncation notice): ${JSON.stringify(y0ResultsUi)}`);
 
   // Skip to Review via real page button (anchored Year 0 Fell -> Year 4), then Advance 1 year -> Year 5 budget
-  await waitFor(cdp, "document.getElementById('skip-review-label').textContent === 'Skip → Yr 4'", 'Skip label Yr 4');
+  await waitFor(cdp, "document.getElementById('skip-review-label').textContent === 'Skip to Review · Year 4'", 'Skip label Yr 4');
   await click(cdp, '#skip-review');
   await waitFor(cdp, "document.getElementById('year-value').textContent.trim() === '4'", 'MA-1-MIXED Skip to Year 4', 30000);
   await click(cdp, '#advance');
@@ -811,7 +811,7 @@ async function runMixedPlaySave(cdp) {
   await click(cdp, `#tree-rows [data-select="${draftRef}"]`);
   await waitFor(cdp, "document.querySelectorAll('#competition-content [data-draft]').length > 0", 'competitor checkboxes');
   await click(cdp, '#competition-content [data-draft]');
-  await waitFor(cdp, "document.getElementById('add-button').textContent === 'Add selected 1 to Fell plan'", '1 draft Fell tick armed');
+  await waitFor(cdp, "document.getElementById('add-button').textContent === 'Add 1 to Fell plan'", '1 draft Fell tick armed');
 
   // P1-UI-02: Open History drawer -> verify newest-first paging (10 items of 16) -> Load older years -> click Year 0
   await click(cdp, '#history-open');
@@ -869,7 +869,7 @@ async function runMixedPlaySave(cdp) {
   await press(cdp, 'Escape');
   await waitFor(cdp, "document.getElementById('history-drawer').hidden", 'History drawer closed by Escape');
   const draftAfterEsc = await evaluate(cdp, `({ btn: document.getElementById('add-button').textContent, active: document.activeElement?.id })`);
-  check(draftAfterEsc.btn === 'Add selected 1 to Fell plan' && draftAfterEsc.active === 'history-open',
+  check(draftAfterEsc.btn === 'Add 1 to Fell plan' && draftAfterEsc.active === 'history-open',
     'Escape closed History drawer, focused #history-open, and preserved draft Fell tick (' + JSON.stringify(draftAfterEsc) + ')');
 
   // P1-UI-03: Open Details -> Structure panel on MA-1-MIXED (M_i > 0, DERIVED, exact disclaimer)
@@ -1101,7 +1101,7 @@ async function runMixedRestartLoad(cdp) {
     skipLabel: document.getElementById('skip-review-label').textContent
   })`);
   check(liveLoadState.drawerOpen && liveLoadState.drawerCount.includes('16 recorded years') && liveLoadState.detailReset &&
-    liveLoadState.skipSummaryHidden && liveLoadState.skipLabel === 'Skip → Yr 19' &&
+    liveLoadState.skipSummaryHidden && liveLoadState.skipLabel === 'Skip to Review · Year 19' &&
     liveLoadState.structText.includes(String(pre.structure.focalLivingTreeCount)) &&
     yr19Struct.focalLivingTreeCount !== pre.structure.focalLivingTreeCount,
     'F-5 Load over live session (History + Structure open): refreshed History (20->16), cleared stale detail & Skip summary, refreshed Structure (' +

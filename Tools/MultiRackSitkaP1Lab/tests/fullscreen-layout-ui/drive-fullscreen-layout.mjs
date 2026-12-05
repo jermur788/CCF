@@ -20,7 +20,8 @@ const out = opt('out', '.');
 const EDGE = process.env.EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const PRESET = 'fm-064-sitka-edge-broadleaves-v1';
 const FOCUS_RACK = 'MA-C';
-const VIEWPORTS = [{ w: 1920, h: 1080, inspectorMax: 320 }, { w: 1280, h: 720, inspectorMax: 290 }];
+// UI Redesign Slice 2: the right-hand panel floats over a full-window map: 400 px at 1920 x 1080, 320 px at 1280 x 720.
+const VIEWPORTS = [{ w: 1920, h: 1080, panelWidth: 400 }, { w: 1280, h: 720, panelWidth: 320 }];
 const ID_RE = /\bMA-[A-Z0-9]+-\d+\b/;
 const SPECIES = ['Sitka spruce', 'Sessile oak', 'European beech', 'Scots pine', 'Downy birch', 'Common alder'];
 const HOVER_RE = new RegExp('^(' + SPECIES.join('|') + ') · R\\d+-P?\\d+$');
@@ -242,8 +243,8 @@ async function runViewport(cdp, audit, spec) {
   await click(cdp, '[data-pane-button="tree"]');
   await setInspector(cdp, true);
   const openPct = 100 * open.map / open.vw, closedPct = 100 * closed.map / closed.vw;
-  gate('G2', 'Map Width', openPct >= 75 && closedPct >= 95 && open.side > 0 && open.side <= spec.inspectorMax && closed.side === 0 && learnExpands,
-    `inspector open: map ${open.map.toFixed(0)}/${open.vw} = ${openPct.toFixed(1)}%, inspector ${open.side.toFixed(0)}px (max ${spec.inspectorMax}); ` +
+  gate('G2', 'Map Width', openPct >= 95 && closedPct >= 95 && Math.abs(open.side - spec.panelWidth) <= 2 && closed.side === 0 && learnExpands,
+    `panel open: map ${open.map.toFixed(0)}/${open.vw} = ${openPct.toFixed(1)}% (the panel floats over it), panel ${open.side.toFixed(0)}px (want ${spec.panelWidth} ±2); ` +
     `collapsed: map ${closed.map.toFixed(0)}/${closed.vw} = ${closedPct.toFixed(1)}%; Learn re-expands the collapsed inspector: ${learnExpands}`, { open, closed, learnExpands });
 
   // ---- G3 Horizontal racks & unobstructed ruler -------------------------------------------------------------------------

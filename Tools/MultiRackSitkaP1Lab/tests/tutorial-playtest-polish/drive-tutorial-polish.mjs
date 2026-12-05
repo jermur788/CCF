@@ -74,8 +74,9 @@ const vp = `${VW}x${VH}`;
 const STARTER_RACKS = 2;
 const STARTER_SEED = 20261130;
 const STEP1_PROMPT = 'Check the stand numbers and select a tree.';
-const OPENING_TITLE = 'How would you like to start?';
-const OPENING_CHOICES = [['guided', 'Start Guided Tutorial'], ['controls', 'Just Show Me the Controls'], ['none', 'Explore on My Own']];
+// UI Redesign Slice 2: the Starting Menu (shown after the painted introduction's Begin) replaced Learn's start dialog.
+const OPENING_TITLE = 'Where would you like to begin?';
+const START_TILES = ['New Woodland', 'Load Saved Woodland', 'Just Show Me the Controls', 'Encyclopedia'];
 const MAX_START_MS = 8000;
 const PAGE2_NATURAL = '2560x1440'; // the runtime WebP multi/intro/art/ccf-intro-page-2-2560x1440.webp
 // INTRO-LAUNCH-FIX-20261204 review repair: STARTER_WAIT_MS in tutorial/runner.js (asserted by check-intro-contract.mjs).
@@ -282,21 +283,20 @@ const afterIntroState = `(() => { ${SHOWN_JS}
   return { introOpen: document.getElementById('intro-screen').open, openDialogs: [...document.querySelectorAll('dialog')].filter((d) => d.open).map((d) => d.id),
     alert: (document.getElementById('alert')?.textContent || '').trim().slice(0, 200), busy: document.documentElement.classList.contains('busy'),
     blank: document.getElementById('workspace').getAttribute('data-blank-start'),
-    buttons: ['woodland-open', 'saves-open', 'learn-open'].map(top) }; })()`;
+    startMenu: shown(document.getElementById('start-menu')),
+    buttons: ['woodland-open', 'saves-open', 'start-guided'].map(top) }; })()`;
 
-// Learn's start dialog: one page with the three choices, no pagination.
+// The Starting Menu: Start Guided Tutorial, four tiles, Settings & Controls, no pagination.
 const openingState = `(() => { ${SHOWN_JS}
-  const d = document.getElementById('tutorial-opening');
-  const r = d.getBoundingClientRect(); const se = document.scrollingElement;
-  return { open: d.open, title: document.getElementById('tutorial-opening-title').textContent.trim(),
-    choices: [...d.querySelectorAll('[data-tutorial-opening]')].map((b) => ({ key: b.getAttribute('data-tutorial-opening'), text: b.textContent.trim(), shown: shown(b) })),
+  const d = document.getElementById('start-menu'); const panel = d.querySelector('.start-menu-panel');
+  const r = panel.getBoundingClientRect(); const se = document.scrollingElement;
+  return { open: shown(d), title: document.getElementById('start-menu-title').textContent.trim(),
+    guided: shown(document.getElementById('start-guided')), tiles: [...d.querySelectorAll('.start-tile .btn-title')].map((b) => b.textContent.trim()),
     counter: Boolean(document.getElementById('tutorial-intro-page')), next: Boolean(document.getElementById('tutorial-intro-next')),
     back: Boolean(document.getElementById('tutorial-intro-back')), pageText: /Page \\d+ of \\d+/.test(d.textContent),
-    buttons: [...d.querySelectorAll('button')].map((b) => b.textContent.trim()),
-    focus: document.activeElement ? (document.activeElement.getAttribute('data-tutorial-opening') || document.activeElement.id || document.activeElement.tagName) : null,
+    focus: document.activeElement ? document.activeElement.id || document.activeElement.tagName : null,
     inViewport: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
-    overflow: d.scrollWidth > d.clientWidth + 1 || d.scrollHeight > d.clientHeight + 1 || se.scrollWidth > se.clientWidth + 1 || se.scrollHeight > se.clientHeight + 1,
-    note: document.getElementById('tutorial-opening-note').textContent.trim() }; })()`;
+    overflow: se.scrollWidth > se.clientWidth + 1 || se.scrollHeight > se.clientHeight + 1 }; })()`;
 
 // Next, Next, Begin on the painted introduction (real hit-tested clicks). Returns the page 2 probe.
 async function dismissIntro(cdp) {
@@ -371,13 +371,12 @@ async function recoveryPhase(cdp, audit) {
   await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*api/multi/woodland/new*', requestStage: 'Request' }] });
   // INTRO-LAUNCH-FIX-20261204: the start choice is reached from the painted introduction and Learn (one page, no Next).
   await dismissIntro(cdp);
-  await click(cdp, '#learn-open');
-  await waitFor(cdp, `document.getElementById('tutorial-opening').open === true`, 'Learn start choice', 10000);
+  await waitFor(cdp, `!document.getElementById('start-menu').hidden`, 'Starting Menu', 10000);
   audit.collect();
   await evaluate(cdp, 'window.__ccfArm()');
 
   // (a) guard refusal on the first, quiet create from the start choice
-  await click(cdp, '[data-tutorial-opening="guided"]', 0);
+  await click(cdp, '#start-guided', 0);
   await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step="observe"]') && document.getElementById('tutorial-create-starter') &&
     !document.documentElement.classList.contains('busy')`, 'Step 1 retry after an injected guard refusal', 20000);
   await sleep(800);
@@ -440,7 +439,7 @@ const starterWaitState = `(async () => { ${SHOWN_JS}
   const note = document.querySelector('#learn-step [data-tutorial-starter-error="wait"]');
   const button = document.getElementById('tutorial-create-starter');
   const card = document.querySelector('#learn-step [data-tutorial-starter-wait]');
-  return { hasView: Boolean(store.state.view), busy: store.state.busy, dialogOpen: document.getElementById('tutorial-opening').open,
+  return { hasView: Boolean(store.state.view), busy: store.state.busy, dialogOpen: !document.getElementById('start-menu').hidden,
     dockActive: dock ? dock.getAttribute('data-tutorial-active') : null, card: card ? card.getAttribute('data-tutorial-starter-wait') : null,
     loadingShown: shown(loading), loadingTop: top(loading), loadingText: loading ? loading.textContent.trim() : '',
     loadingRole: loading ? loading.getAttribute('role') : null,
@@ -492,11 +491,10 @@ const pendingOkOf = (s, posts) => !s.hasView && !s.dialogOpen && s.dockActive ==
 // One held-read start on the current page load: painted introduction, Learn, "Start Guided Tutorial", then the pending sample.
 async function slowBootStart(cdp, held, shotName) {
   const page2 = await dismissIntro(cdp);
-  await click(cdp, '#learn-open');
-  await waitFor(cdp, `document.getElementById('tutorial-opening').open === true`, 'Learn start choice while the start-up read is held', 10000);
+  await waitFor(cdp, `!document.getElementById('start-menu').hidden`, 'Starting Menu while the start-up read is held', 10000);
   await evaluate(cdp, 'window.__ccfArm()');
   const clickedAt = Date.now();
-  await click(cdp, '[data-tutorial-opening="guided"]', 0);
+  await click(cdp, '#start-guided', 0);
   await sleep(1500);
   const during = await evaluate(cdp, starterWaitState);
   const postsPending = held.woodlandPosts;
@@ -724,7 +722,7 @@ async function main() {
       page2.svg === 0 && page2.path === 0 && page2.polygon === 0 && page2.over === 0 && page2.steps === 5;
     const buttonsOk = afterIntro.buttons.every((b) => b.shown && b.top && b.disabled === false);
     const g0ok = page2Ok && !afterIntro.introOpen && afterIntro.openDialogs.length === 0 && afterIntro.alert === '' && !afterIntro.busy &&
-      buttonsOk && saves.opened && saves.closed && newWoodland.opened && newWoodland.closed &&
+      afterIntro.startMenu && buttonsOk && saves.opened && saves.closed && newWoodland.opened && newWoodland.closed &&
       introAudit.issues.length === 0 && introAudit.csp.length === 0 && introAudit.bad.length === 0 &&
       audit.issues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0;
     gate('G0', 'Painted introduction: page 2 without the loop arrow, clean dismissal, controls usable', g0ok,
@@ -738,20 +736,19 @@ async function main() {
 
     // ---- G1: Learn opens straight on the single start-choice page ---------------------------------------------------
     audit.collect();
-    await click(cdp, '#learn-open');
-    await waitFor(cdp, `document.getElementById('tutorial-opening').open === true`, 'Learn start choice', 10000);
+    await waitFor(cdp, `!document.getElementById('start-menu').hidden`, 'Starting Menu', 10000);
     await sleep(300);
     const opening = await evaluate(cdp, openingState);
     if (REVIEW_SHOTS) { mkdirSync(join(out, 'review'), { recursive: true }); await shot(cdp, join('review', `learn-start-choice-${vp}.png`)); }
     if (vp === '1920x1080') await shot(cdp, 'learn-start-choice-1920x1080.png');
     audit.collect();
-    const choicesOk = opening.choices.length === 3 && opening.choices.every((c, i) => c.key === OPENING_CHOICES[i][0] && c.text === OPENING_CHOICES[i][1] && c.shown);
+    const choicesOk = opening.guided && opening.tiles.join('|') === START_TILES.join('|');
     const g1ok = opening.open && opening.title === OPENING_TITLE && choicesOk && !opening.counter && !opening.next && !opening.back && !opening.pageText &&
-      opening.buttons.length === 3 && opening.focus === 'guided' && opening.inViewport && !opening.overflow &&
+      opening.focus === 'start-guided' && opening.inViewport && !opening.overflow &&
       audit.issues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0;
-    gate('G1', 'Learn opens directly on the start choice (no pagination)', g1ok,
-      `open=${opening.open}, title="${opening.title}", choices=${opening.choices.map((c) => `${c.key}:"${c.text}"${c.shown ? '' : '(hidden)'}`).join(' / ')}, ` +
-      `buttons=[${opening.buttons.join(' | ')}], page counter=${opening.counter}, Next=${opening.next}, Back=${opening.back}, "Page N of M" text=${opening.pageText}, ` +
+    gate('G1', 'Begin opens the Starting Menu directly (no pagination)', g1ok,
+      `open=${opening.open}, title="${opening.title}", guided=${opening.guided}, tiles=${opening.tiles.join(' / ')}, ` +
+      `page counter=${opening.counter}, Next=${opening.next}, Back=${opening.back}, "Page N of M" text=${opening.pageText}, ` +
       `focus=${opening.focus}, in viewport=${opening.inViewport}, overflow=${opening.overflow}; errors=${audit.issues.length}, CSP=${audit.csp.length}, 404/5xx=${audit.bad.length}`,
       { opening, issues: audit.issues, csp: audit.csp, bad: audit.bad });
 
@@ -763,7 +760,7 @@ async function main() {
     // ---- G2: smooth start ---------------------------------------------------------------------------------------------
     audit.collect();
     await evaluate(cdp, 'window.__ccfArm()');
-    await click(cdp, '[data-tutorial-opening="guided"]', 0);
+    await click(cdp, '#start-guided', 0);
     await waitFor(cdp, `document.querySelectorAll('#crowns g[data-tree-id]').length > 0 && document.querySelector('#learn-step [data-tutorial-step]') &&
       !document.documentElement.classList.contains('busy')`, 'starter woodland drawn with the step card', 60000);
     await sleep(600); // a few more frames after the woodland is drawn

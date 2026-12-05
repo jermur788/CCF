@@ -4,7 +4,7 @@ import { reread } from '../commands.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { el, fixed, label, lightIndexText, plural, table } from '../dom.js';
 import { treeLabel, areaShort, byId, draftTotal, isEconomyEnabled, isMultiLaneStand, pct1, reviewStopText, scotsPineEcology, speciesLabel, state } from '../store.js';
-import { closePlanOverlay, showPane } from './work-plan.js';
+import { showPane } from './work-plan.js';
   // ---- Phase 1 Step 2: Skip to Review, On-Demand History Drawer, and On-Demand Structure Panel -----------------------
 
   const PROV_META = {
@@ -45,7 +45,8 @@ import { closePlanOverlay, showPane } from './work-plan.js';
       btn.classList.remove('blocked');
       return;
     }
-    const targetText = 'Skip → Yr ' + p.suggestedTargetYear + (p.isObservationPeriod ? ' (Obs.)' : '');
+    // Slice 2: the Advance Year menu names the target in plain words ("Skip to Review · Year 5").
+    const targetText = 'Skip to Review · Year ' + p.suggestedTargetYear + (p.isObservationPeriod ? ' (observation)' : '');
     lbl.textContent = targetText;
     if (!p.eligible && p.stopReason === 'WorkPlanOpen') {
       sub.textContent = (p.isObservationPeriod ? 'Quiet obs. · ' : '') + 'Work plan open';
@@ -194,7 +195,6 @@ import { closePlanOverlay, showPane } from './work-plan.js';
 
   export function openHistoryDrawer() {
     if (!state.view) return;
-    closePlanOverlay(false);
     state.historyOpen = true;
     state.historyTimelineFailedKey = null;
     // CCF-2D-UI-REDESIGN R7: History always opens on the whole-scenario overview.

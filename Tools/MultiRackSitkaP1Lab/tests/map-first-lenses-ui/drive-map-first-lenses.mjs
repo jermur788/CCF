@@ -136,7 +136,21 @@ async function moveMouse(cdp, x, y) {
   await sleep(120);
 }
 
-async function click(cdp, selector) {
+// UI Redesign Slice 2: several controls now live in containers that open on demand: the right-hand panel's More menu
+// (Navigator, Trees, Results, Details), the Advance Year menu (Skip to Review), the Overlays and Map Key pop-ups above the
+// lens bar (overlay picker, candidates, single-rack focus, legend) and the Starting Menu (New Woodland, Load Saved Woodland).
+// Before a click, the container holding the target is opened with its own real toggle, as a player would.
+const OPENERS = [['#side-more-menu', '#side-more'], ['#advance-menu', '#advance-more'], ['#overlays-panel', '#overlays-toggle'],
+  ['#map-key-panel', '#map-key-toggle'], ['#start-menu', '#menu-open']];
+async function revealFor(cdp, selector) {
+  const host = await evaluate(cdp, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null;
+    for (const [box] of ${JSON.stringify(OPENERS)}) { const c = document.querySelector(box); if (c && c.hidden && c.contains(e)) return box; } return null; })()`);
+  const opener = host ? OPENERS.find(([box]) => box === host)[1] : null;
+  if (opener) { await click(cdp, opener, true); await sleep(200); }
+}
+
+async function click(cdp, selector, direct = false) {
+  if (!direct) await revealFor(cdp, selector);
   await waitFor(cdp, "!document.documentElement.classList.contains('busy')", 'page idle before clicking ' + selector, 10000);
   await evaluate(cdp, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (e && e.scrollIntoView) e.scrollIntoView({ block: 'center', inline: 'nearest' }); })()`);
   await sleep(80);
@@ -383,6 +397,7 @@ async function runMainPhase(cdp) {
     `MLUI-01 Lens round-trip mutated ZERO server state and preserved selection, Fell draft (${afterLensState.chosen}), zoom (${afterLensState.zoom}), and viewBox`);
 
   // 4. MLUI-06: Single-level accessible pinned explanations (WCAG 2.2 SC 1.4.13: hover, hover-onto-popover, focus, pin, Esc dismiss, zero nested triggers)
+  await revealFor(cdp, '[data-explain="lenses-tools"]'); // Slice 2: the trigger lives in the Overlays pop-up
   const expTriggerRect = await rectOf(cdp, '[data-explain="lenses-tools"]');
   await moveMouse(cdp, expTriggerRect.x, expTriggerRect.y);
   await waitFor(cdp, "!document.getElementById('explain-popover').hidden", 'Explanation revealed on hover');

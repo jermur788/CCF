@@ -114,7 +114,10 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     const sp = speciesOf(tree.treeId);
     const spName = speciesLabel(sp);
     const isReference = referenceIn(areaId) === id;
-    byId('insp-role').textContent = (isReference ? 'Reference tree' : 'Selected tree') + ' · ' + spName;
+    const habitatRole = tree.isLiving && isHabitatTree(areaId, tree.treeId);
+    // Slice 2 Tree tab label: what the tree is to the player, its rack, and its species ("Crop Tree · Rack 1 · Sitka spruce").
+    byId('insp-role').textContent = (item.isCrop ? 'Crop Tree' : habitatRole ? 'Habitat Tree' : isReference ? 'Reference tree' : 'Selected tree') +
+      ' · ' + areaName(areaId) + ' · ' + spName;
     byId('insp-area').textContent = areaName(areaId);
     byId('insp-id').textContent = treeTitle(tree.treeId);
     const habitat = tree.isLiving && isHabitatTree(areaId, tree.treeId);
@@ -125,9 +128,9 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     chip.hidden = !item.isCrop && !habitat && item.status === 'Living';
     byId('insp-summary').textContent = spName + ' · ' + baseStatusText(item);
     byId('insp-key').replaceChildren(
-      keyFact('DBH', fixed(tree.dbhCm, 1), 'cm'),
+      keyFact('Diameter', fixed(tree.dbhCm, 1), 'cm'),
       keyFact('Height', fixed(tree.heightM, 1), 'm'),
-      keyFact('Crown r', fixed(tree.crownRadiusM, 2), 'm'));
+      keyFact('Crown radius', fixed(tree.crownRadiusM, 1), 'm'));
     renderFormLine(tree);
     byId('inspect-close').setAttribute('aria-label', 'Close inspection of ' + treeLabel(tree.treeId) + ' (Escape)');
     byId('insp-pinned').textContent = isReference ? 'Reference stays pinned while choosing' : '';
