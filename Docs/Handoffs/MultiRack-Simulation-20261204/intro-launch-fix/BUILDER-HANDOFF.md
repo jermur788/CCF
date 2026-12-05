@@ -9,12 +9,14 @@ Branch:          feat/multi-2d-intro-launch-fix-v1
 Base:            origin/integration/2d-sim 9ece9c519ce26366177fac5e228fdc935ee5b018
 Context commit:  9d69b0eaee81f1d222ff6c139ecb2ab885afde1d (latest canonical-context commit reachable from the base)
 HEAD (code):     a57856f743e3a4994f7dc09dde8c081fc99e9377 (review repair 1; reviewed candidate code was 757efc99).
-                 Product code is unchanged since then. Review repair 2 is test-only: one commit after 6af9bae8 changes
-                 drive-tutorial-polish.mjs and these two documents
+                 Product code is unchanged since then. Review repairs 2 and 3 are test-only: each changes only
+                 drive-tutorial-polish.mjs and these two documents (repair 3: one commit after 43a817f8)
 Review:          INDEPENDENT-REVIEW.md (review/multi-2d-intro-launch-fix-v1 @ 176138fc): NEEDS CHANGES, 2 findings,
                  both addressed below under "Review repair 1".
                  INDEPENDENT-REVIEW-R2.md: R1 and R2 resolved, NEEDS CHANGES on one new Medium finding (lost in-time G5
-                 case), addressed below under "Review repair 2"
+                 case), addressed below under "Review repair 2".
+                 INDEPENDENT-REVIEW-R3.md: NEEDS CHANGES, one Medium (G5 discarded load 2's start-up audit) and
+                 one Low (duplicate-create window could start before the starter), addressed under "Review repair 3"
 GITHUB HANDOFF PATH: Docs/Handoffs/MultiRack-Simulation-20261204/intro-launch-fix/BUILDER-HANDOFF.md (+ EVIDENCE.md)
 EXTERNAL EVIDENCE ARCHIVE: /home/jer/Development/CCF-IntroLaunchFix-Evidence-20261205 (outside the repository)
 origin/main:     bdeb6a324acaf4129c10fb0846faac8b64974360, untouched. No merge, PR, tag or force push.
@@ -158,8 +160,17 @@ Final at HEAD 757efc99: **298 passed, 4 failed** (M09, J01, J02, J99 `area-switc
 
 The round-2 review confirmed R1 and R2 resolved. It then found that the repaired G5 only proved the timeout + retry path.
 A mutant that ignores a successful first wait would still pass. Only `tests/tutorial-playtest-polish/drive-tutorial-polish.mjs`
-changed. No product file changed, and no assertion was removed, relaxed or skipped. G5 now has two sub-cases in `--phase slowboot`,
-in this order:
+changed. No product file changed. G5 now has two sub-cases in `--phase slowboot`, in this order:
+
+> **Correction (review repair 3).** This section first said that no assertion was removed, relaxed or skipped, and that
+> sub-case 2 kept every earlier G5 assertion unchanged. That was wrong. Repair 2 weakened two checks without saying so:
+> (1) **the start-up audit.** The earlier driver kept every browser error from before the first navigation to the end of
+> G5. Repair 2 took the audit out of the auditor and threw it away twice: after the reset POST, and again after load 2's
+> introduction opened. A start-up exception, CSP violation or 404 in either window could go unreported while G5 still
+> passed. The round-3 reviewer showed this with a probe. (2) **the duplicate-create window.** The recovery wait accepted
+> any crowns and any step card. After release it could match the reset woodland (seed 20261131) before the starter was
+> drawn, so the two-second "no second POST" wait could start early and cover less than two seconds of the starter.
+> Both are restored, and made stricter, in **Review repair 3** below.
 
 - **Sub-case 1, in-time release (restored), page load 1 on the fresh session.** The read is held, Guided is chosen, and
   the pending checks run unchanged. The read is then released about 2 s after the click, and nothing else is clicked.
@@ -176,17 +187,63 @@ in this order:
 - **Between the sub-cases.** A start-up read that returns the starter makes the tutorial keep it and post nothing. So the
   page itself (same origin, its own fence) replaces the starter with the same recipe under seed 20261131. It then clears the
   browser-local tutorial progress so Learn offers the start choice again, and goes to `about:blank`. The hold is then
-  re-armed with the POST counter at 0, and the page navigates again. The setup POST and its audit entries are not counted
-  in either sub-case, and the gate requires the reset itself to succeed (HTTP 200, seed 20261131, progress cleared).
-- **Sub-case 2, timeout + recovery, page load 2.** All earlier G5 assertions are kept unchanged: held reads = 1, pending,
-  expiry at ≥ 30000 ms with a usable retry and 0 POSTs, retry with the read held (pending again, 0 POSTs), then release,
-  exactly 1 create, Step 1 and 0 errors.
+  re-armed with the POST counter at 0, and the page navigates again. The gate requires the reset itself to succeed
+  (HTTP 200, seed 20261131, progress cleared). *As committed in repair 2, the setup POST's audit entries and load 2's
+  start-up entries were discarded; see the correction above.*
+- **Sub-case 2, timeout + recovery, page load 2.** Held reads = 1, pending, expiry at ≥ 30000 ms with a usable retry and
+  0 POSTs, retry with the read held (pending again, 0 POSTs), then release, exactly 1 create and Step 1. *Not all
+  unchanged, as first claimed: its audit lost load 2's start-up window, and its duplicate-create wait could start before
+  the starter was drawn. See the correction above.*
 - **Mutation (outside the repo, nothing committed).** In the mutant, the retry button sets a flag, and `if (!ready) return;`
   becomes `if (!ready || !ui.mutantRetry) return;`. That breaks the automatic create after an in-time read but leaves the
   retry path working. At 1280x720, **sub-case 1 FAILS**: 0 POSTs, never drawn, retry button on 1295 frames. **Sub-case 2
   still passes**: 1 POST after the retry. That is exactly the reviewer's mutant shape. The real `runner.js` was restored,
   and its sha256 (7573e3da…4cbe) matches both the saved copy and HEAD's blob. Debug was rebuilt before the remaining runs.
 - The slowboot phase now takes about 45 s per viewport, up from about 35 s.
+
+## Review repair 3 (test-only; round-3 Medium and Low findings)
+
+The round-3 review found that repair 2 had weakened two G5 checks, and that this handoff and EVIDENCE.md overstated what was
+kept (see the correction in "Review repair 2" above). Only `tests/tutorial-playtest-polish/drive-tutorial-polish.mjs`
+changed in this repair. No product file changed. No other assertion was removed or relaxed. Every change is additive or
+restores a stricter check.
+
+**What was weakened in repair 2, and what is now restored**
+
+| Check | Before repair 2 (a57856f7) | Repair 2 (43a817f8) | Repair 3 (now) |
+|---|---|---|---|
+| G5 start-up audit | one audit from before navigation to the end of G5, all asserted | entries **discarded** after the reset POST and again after load 2's intro opened; load 2's start-up errors never checked | **cumulative**: nothing is ever removed from the auditor; load 1, between and load 2 are reported by attribution only; the whole run must be empty |
+| What the audit counts | console errors, exceptions, CSP, 404/5xx, failed loads | same | same **plus**, for slowboot only, every other HTTP 4xx and the 400/409 network console lines that the shared auditor skips (stricter) |
+| Duplicate-create window | wait for "any crowns + step card + not busy", then sleep 2 s | same predicate, which the reset woodland (seed 20261131) could satisfy before the starter was drawn, so the window could be short | the clock starts only when the **lesson's starter itself** is observed (store seed 20261130, 2 racks, visible crowns, step card, not busy); the POST count is sampled every 100 ms for a full **>= 2000 ms** from that moment and must be exactly 1 at every sample, first and last; applied to both sub-cases |
+
+**F1 (Medium), the cumulative audit.** `takeAudit()` (which spliced the arrays empty) is gone. `auditMark()` records the
+current lengths, and `auditSince()` returns a slice without removing anything. G5 keeps the old per-sub-case checks,
+including load 1's clean audit, and adds `auditClean(allAudit)` over everything collected since before the first
+navigation. The gate line prints each window and the cumulative totals.
+
+**F2 (Low), the full window after the starter.** `starterThenNoSecondCreate()` replaces the loose wait plus `sleep(2000)`
+in both sub-cases. It fails the gate if the starter is never observed, if the window is shorter than 2000 ms, or if any
+sample is not 1. The existing final `held.woodlandPosts === 1` checks stay as they were.
+
+**Mutations (outside the repo, nothing committed; driver copies only, the real driver's sha256 00b19500…2b9f was
+unchanged before and after).**
+
+- **(i) F1, start-up errors on load 2.** An injected document-start script on the second page load only produces a
+  `console.error`, an uncaught exception, an inline-style CSP violation and a 404 for a missing asset. On the **round-3
+  driver (43a817f8)** G5 still **PASSES** at 1280x720, with a final audit of 0/0/0, because those entries were discarded.
+  On the **repaired driver** G5 **FAILS**: load 2 audit errors=3 (the console error, the exception and the 404 console
+  line), CSP=1, 404/5xx=1, so the cumulative audit is not empty and the gate reads `-> NO`. Load 1 and between stay clean
+  and sub-case 1 is `ok`.
+- **(ii) F2, a second create inside the window.** A second `woodland/new` POST is fired from the page 1531 ms after the
+  starter was observed in sub-case 2. G5 **FAILS** at 1280x720 on the window check (`window 2075 ms … min/max over 20
+  samples=1/2 (want 1/1) -> NO`). The final count of 2 also fails, and the extra 400 response trips the new 4xx audit.
+  Sub-case 1's window stays `ok` (2074 ms, 1/1).
+
+**Real runs (Edge 158, Windows node, fresh WSL Debug server per viewport and phase).** Slowboot **PASS at both
+viewports**: sub-case 1 released at 2124/2071 ms, starter observed at 3288/3138 ms with no further click, window
+2073/2058 ms at 1/1. Sub-case 2 expired at 30092/30134 ms, retry with 0 POSTs, window 2070/2085 ms at 1/1, final POSTs 1.
+The cumulative audit is 0 in all five categories at both viewports. Main and recovery match the previous results: G0, G1,
+G2, G4 and G6 PASS, and G3 FAILS (the known lesson-copy drift).
 
 ## Files changed (12, all under `Tools/MultiRackSitkaP1Lab/`)
 
@@ -202,6 +259,22 @@ in this order:
 Commits: `8f89a5da` (Fix 2 + Fix 3 + tests), `757efc99` (Fix 1 + harness + tests), `b0741329` (docs), `a57856f7`
 (review repair 1: code + tests), then the docs commit(s) that update this file. All pushed to
 `origin/feat/multi-2d-intro-launch-fix-v1` with plain (non-force) pushes.
+
+## Gate table after review repair 3 (product code a57856f7 + repaired driver; raw output in EVIDENCE.md §11)
+
+| # | Gate | Result |
+|---|---|---|
+| 1 | Driver `--phase slowboot`, Windows Edge 158, 1920x1080 and 1280x720 | **PASS at both**: (a) pending with 0 POSTs; (b) in-time release creates the starter from the first click (observed 3288/3138 ms), full window 2073/2058 ms at 1/1; (c) timeout at 30092/30134 ms, retry, one create, full window 2070/2085 ms at 1/1; cumulative audit 0 errors / 0 CSP / 0 404-5xx / 0 other 4xx / 0 400-409 lines |
+| 1 | Mutation (i): start-up error, exception, CSP, 404 on load 2 | round-3 driver **PASSES** (defect shown); repaired driver **FAILS** (cumulative errors=3, CSP=1, 404/5xx=1) |
+| 1 | Mutation (ii): second POST 1531 ms into the window | repaired driver **FAILS** (window min/max 1/2) |
+| 2 | Driver `--phase main` and `--phase recovery`, both viewports | **unchanged**: G0, G1, G2, G4, G6 PASS; **G3 FAIL at both** (pre-existing lesson-copy drift, not fixed) |
+| 3 | `node tests/intro-three-page/check-intro-contract.mjs` | **PASS**: checks=127 failed=0 |
+| 4 | `node tests/tutorial-planting/chapter2.test.mjs` | **PASS**: 40 assertions |
+| 5 | `NODE=$(command -v node) bash tests/ui-smoke-multiarea.sh <ev>` | **FAIL, unchanged**: 298 passed, 4 failed (M09, J01, J02, J99) |
+| 6 | `git diff --check`; fence; strays | **PASS**: clean; only the driver and these two documents changed; no process of mine left running |
+
+No build was needed for this test-only repair. Debug was rebuilt (0 warnings, 0 errors) before the browser runs. The trunk
+gate was not re-run.
 
 ## Gate table after review repair 2 (product code a57856f7 + repaired driver; raw output in EVIDENCE.md §10)
 
@@ -287,7 +360,18 @@ and the smoke counts are unchanged.
   and `repair1/` in the evidence directory.
 
 ```text
-WORKER ASSESSMENT (review repair 2):
+WORKER ASSESSMENT (review repair 3):
+Ready for re-review: Conditional. Both round-3 findings are repaired in the test only. G5's audit is cumulative across
+both page loads, and it now also counts other 4xx responses. The duplicate-create window starts when the lesson's starter
+is observed and lasts a full 2 s at exactly 1 POST. Each repair kills its mutant, and the round-3 driver passes the
+start-up-error mutant. The repair-2 overstatement is corrected in place. Smoke and G3 remain red on the same pre-existing
+assertions.
+RECOMMENDED NEXT STEP:
+- Independent reviewer: bounded re-check of round-3 Findings 1 and 2 against the review-repair-3 commit.
+```
+
+```text
+WORKER ASSESSMENT (review repair 2, kept for the record):
 Ready for re-review: Conditional. The round-2 Medium finding is repaired in the test only: G5 again proves that the
 original Guided click creates the starter once after an in-time slow read (no retry, no retry button ever drawn), and
 keeps the real-deadline timeout + retry case on a second page load. The new sub-case kills the reviewer-shaped mutant

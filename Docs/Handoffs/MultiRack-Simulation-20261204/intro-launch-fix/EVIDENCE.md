@@ -230,8 +230,12 @@ G5 now runs two sub-cases on two page loads within `--phase slowboot`:
 2. **Between the sub-cases.** The page replaces the starter with the same recipe under seed 20261131. A read that returns
    the starter itself would make the tutorial keep it and post nothing. The page then clears `ccf.multi.tutorial.v1` and
    goes to `about:blank`, the hold is re-armed (POST counter back to 0), and the page navigates again.
-3. **Timeout + recovery (load 2).** These are all the previous G5 assertions, unchanged: pending, the real 30 s expiry,
-   the usable retry with the read held and 0 POSTs, then release, exactly 1 create and Step 1.
+3. **Timeout + recovery (load 2).** Pending, the real 30 s expiry, the usable retry with the read held and 0 POSTs, then
+   release, exactly 1 create and Step 1. *Correction (review repair 3): this first said these were "all the previous G5
+   assertions, unchanged". They were not. Repair 2 discarded the audit after the reset POST and after load 2's
+   introduction opened, so load 2's start-up errors went unchecked. Its post-release wait also accepted any woodland, so
+   the 2 s duplicate-create wait could start before the starter was drawn. The "errors=0, CSP=0, 404/5xx=0" figures below
+   cover only the retained windows. Both are restored in §11.*
 
 Windows `node.exe` with `EDGE=msedge.exe` (Edge 158) ran against one fresh WSL Debug server per viewport and phase.
 Raw logs are in `repair2/edge/r2-*`.
@@ -280,3 +284,52 @@ strays: no sitkap1-ui / smoke / witness process left; P0 DLL 9a99f78131a348032a0
 Screenshots: `slowboot-intime-pending-{1920x1080,1280x720}.png` shows the dock pending on load 1.
 `slowboot-intime-step1-{…}.png` shows Step 1 in the 252-crown starter woodland, created by the original click alone.
 The timeout and recovery captures keep their earlier names.
+
+## 11. Review repair 3 (test-only; base HEAD 43a817f8, product code unchanged since a57856f7) — `repair3/`
+
+Round-3 review (`INDEPENDENT-REVIEW-R3.md`): Medium, G5 discarded load 2's start-up audit; Low, the duplicate-create
+window could start before the starter was drawn. Only `drive-tutorial-polish.mjs` changed. The slow-boot audit is now
+cumulative, from before the first navigation to the end of sub-case 2, with nothing removed. It also counts every other
+HTTP 4xx and the 400/409 network console lines. The 2 s no-second-create window starts when the lesson's starter
+(seed 20261130, 2 racks, visible crowns, step card, not busy) is observed, lasts >= 2000 ms, and samples the POST count
+every 100 ms. Every sample must be 1. Raw logs and JSON are in `repair3/edge/`. The mutant driver copies and diffs are in
+`repair3/mutant/`.
+
+```text
+# r3-slowboot, --phase slowboot, real driver (sha256 00b19500…2b9f before and after all runs)
+PASS [1920x1080] G5 … sub-case 1: released 2124 ms, starter observed at 3288 ms, no further click; window 2073 ms, POSTs at
+     observation 1, min/max over 20 samples 1/1 -> ok; load 1 audit 0/0/0/0/0 -> ok || between (HTTP 200, seed 20261131),
+     between audit (kept) 0/0/0/0/0 -> ok || sub-case 2: wait note after 30092 ms, recovery POSTs 0, window 2070 ms 1/1,
+     final POSTs 1, Step observe, 252 crowns -> ok; load 2 audit 0/0/0/0/0 || CUMULATIVE audit, both page loads, nothing
+     discarded: errors=0, CSP=0, 404/5xx=0, other 4xx=0, 400/409 console=0 -> ok
+PASS [1280x720]  G5 … sub-case 1: released 2071 ms, observed at 3138 ms, window 2058 ms 1/1 || sub-case 2: expiry 30134 ms,
+     window 2085 ms 1/1, final POSTs 1 || CUMULATIVE 0/0/0/0/0 -> ok
+
+# Mutation (i), F1: injected at document start of page load 2 only: console.error, an uncaught exception, an inline style
+# (CSP style-src 'self'), and fetch of multi/mutant-missing-asset.js (404). 1280x720.
+round-3 driver 43a817f8 + injection (r3-m1-old):  PASS [1280x720] G5 … final audit issues=[], csp=[], bad=[]   <- discarded
+repaired driver + injection (r3-m1-new):          FAIL [1280x720] G5 … load 1 audit 0/0/0/0/0 -> ok; between 0/0/0/0/0 -> ok;
+     load 2 audit: errors=3, CSP=1, 404/5xx=1, other 4xx=0, 400/409 console=0
+     CUMULATIVE audit, both page loads, nothing discarded: errors=3, CSP=1, 404/5xx=1 … -> NO
+     load 2 entries: "MUTANT injected start-up console error"; "Error: MUTANT injected start-up exception";
+     "Failed to load resource: … 404 (Not Found)"; CSP "Applying inline style violates … 'style-src 'self''";
+     "404 …/multi/mutant-missing-asset.js"
+
+# Mutation (ii), F2: a second woodland/new POST fired from the page inside sub-case 2's window. 1280x720 (r3-m2-new)
+MUTANT M2: second woodland/new POST fired 1531 ms into the observation window
+FAIL [1280x720] G5 … sub-case 1 window 2074 ms 1/1 -> ok || sub-case 2: starter observed=true; no-second-create window
+     2075 ms from that moment (want >= 2000), POST count at observation=1, min/max over 20 samples=1/2 (want 1/1) -> NO;
+     after release (+2 s from the starter)=2 -> NO; CUMULATIVE … other 4xx=1, 400/409 console=1 -> NO
+No repo file was mutated; the mutants are driver copies outside the repository. The real driver hash was checked before the gates.
+
+# r3-mainrec, --phase main and recovery (real driver), unchanged results
+[1920x1080] PASS G0, G1, G2, G6; FAIL G3 (pre-existing copy drift); PASS G4
+[1280x720]  PASS G0, G1, G2, G6; FAIL G3 (unchanged);               PASS G4
+
+# repair3/gates
+$ node tests/intro-three-page/check-intro-contract.mjs       -> INTRO-CONTRACT-SUMMARY checks=127 failed=0
+$ node tests/tutorial-planting/chapter2.test.mjs             -> 40 tutorial-planting assertions PASS
+$ NODE=$(command -v node) bash tests/ui-smoke-multiarea.sh   -> FAIL M09 / J01 / J02 / J99; OVERALL: FAIL (298 passed, 4 failed)  (unchanged)
+$ git diff --check                                           -> clean
+strays: no sitkap1-ui / smoke / witness / driver process left; P0 DLL 9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3
+```
