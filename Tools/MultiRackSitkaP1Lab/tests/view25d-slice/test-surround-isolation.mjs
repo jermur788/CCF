@@ -6,10 +6,13 @@
 //   layout's trees are scenery records (no treeId / species / DBH), and the summary reports zero simulated trees;
 // - presentation-only flags on every scene object (non-pickable, no cast shadows, raycast is a no-op);
 // - ground below the stand floor with clearance (flat stand built by buildStandScene, a sloped plane, and the areaBounds
-//   sampler helper), deeper than the stand's display-only floor / rack relief so the two never z-fight;
-// - coexistence with the walking path / gravel road: on frames where both corridors are drawn, every path / road / patch
-//   footprint lies inside the stand footprint and no surround object (hedge outline, crown, lane ribbon vertex, animal,
-//   building) touches any of them.
+//   sampler helper), deeper than the stand's display-only floor / rack relief so the two never z-fight; the drop rule is
+//   applied on the real polygon union's outside contour (independent geometry from surround-test-helpers.mjs);
+// - the farm lane, hedges and other scenery stand on the DRAWN ground triangles (no lane vertex below them, including the
+//   coarse far field), and the rebuild key sees a same-footprint change to a non-planar floor;
+// - coexistence with the walking path / gravel road: on frames where both corridors are drawn (two 40 m racks and the
+//   production 16 x 80 m lanes with padded extents), every path / road / patch footprint lies inside the real rack polygons
+//   and no surround object (hedge outline, crown, lane ribbon vertex, animal, building) touches any of them.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -19,13 +22,13 @@ import {
   buildSurroundLayer,
   createSurroundAssets,
   deriveSurroundLayout,
-  distanceOutsideFootprint,
   surroundBaseHeightFromAreaBounds,
   surroundLayoutKey,
   surroundPlanOutline,
 } from '../../src/Ui/multi/map/view25d/surround.js';
 import { GROUND_RELIEF_SCALE, buildStandScene, createSharedPrimitives, decodeGroundPayload } from '../../src/Ui/multi/map/view25d/geometry.js';
 import { derivePathsRoadLayout, pathsRoadDrawnRects, pointInRect, rectCorners } from '../../src/Ui/multi/map/view25d/paths-road.js';
+import { drawnGroundHeight, engineLane, exteriorSamples, ringsOf, unionDepth, unionDistance } from './surround-test-helpers.mjs';
 
 let passed = 0;
 function ok(cond, msg) {
@@ -116,37 +119,47 @@ const assets = createSurroundAssets();
     `edge drop ${D.groundDropEdgeM} m is deeper than the stand's deepest display relief (${deepestRelief.toFixed(3)} m), so they never z-fight`);
   ok(D.groundDropInsideM > D.groundDropEdgeM, 'the ground under the stand interior is deeper still');
 
-  const checkGround = (name, layer, layout, base) => {
-    const fp = layout.footprint, pos = layer.resources().geometries[0].attributes.position;
+  // The drop is measured against the real rack polygons: base height at the nearest point of the polygon union; at least
+  // the edge drop everywhere within 30 m, and the full interior drop once a vertex is more than the ramp inside.
+  const checkGround = (name, layer, areas, base) => {
+    const rings = ringsOf(areas), ext = exteriorSamples(rings, 0.25), pos = layer.resources().geometries[0].attributes.position;
     let inside = 0, edge = 0, near = 0, worst = -Infinity;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), zM = -pos.getZ(i), y = pos.getY(i);
-      const cx = Math.min(fp.maxXM, Math.max(fp.minXM, x)), cz = Math.min(fp.maxZM, Math.max(fp.minZM, zM));
-      const d = distanceOutsideFootprint(fp, x, zM);
-      const strict = x > fp.minXM && x < fp.maxXM && zM > fp.minZM && zM < fp.maxZM;
+      const d = unionDistance(rings, x, zM);
       if (d > 30) continue;
-      const gap = base(cx, cz) - y;
-      const need = strict ? D.groundDropInsideM : D.groundDropEdgeM;
-      worst = Math.max(worst, need - gap);
-      if (strict) inside += 1; else if (d === 0) edge += 1; else near += 1;
+      let cx = x, cz = zM;
+      if (d > 0) { let best = Infinity; for (const s of ext) { const e = Math.hypot(s.x - x, s.z - zM); if (e < best) { best = e; cx = s.x; cz = s.z; } } }
+      const depth = d > 0 ? 0 : unionDepth(rings, ext, x, zM);
+      const need = depth >= D.groundDropRampM + 0.2 ? D.groundDropInsideM : D.groundDropEdgeM;
+      worst = Math.max(worst, need - (base(cx, cz) - y));
+      if (depth >= D.groundDropRampM + 0.2) inside += 1; else if (d === 0) edge += 1; else near += 1;
     }
-    ok(worst <= TOL && inside > 100 && edge > 20 && near > 100,
-      `${name}: ground under the stand interior is >= ${D.groundDropInsideM} m below the floor, on the edge and within 30 m >= ${D.groundDropEdgeM} m (${inside} / ${edge} / ${near} vertices)`);
+    // (the nearest outside-edge sample is up to 0.125 m from the true nearest point, so the slope adds that much tolerance)
+    ok(worst <= TOL + 0.125 * 0.16 && inside > 100 && edge > 20 && near > 100,
+      `${name}: ground >= ${D.groundDropInsideM} m below the floor deep inside the real polygons, >= ${D.groundDropEdgeM} m on the edge and within 30 m outside (${inside} deep / ${edge} edge+ramp / ${near} outside vertices)`);
   };
   // Flat stand from buildStandScene: the floor is at the engine elevation (0).
   const stand = buildStandScene(frame, primitives);
   let floorMin = Infinity;
   for (const m of stand.pickableGroundMeshes) { const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) floorMin = Math.min(floorMin, p.getY(i)); }
-  const flatBase = surroundBaseHeightFromAreaBounds(stand.areaBounds);
+  const flatBase = surroundBaseHeightFromAreaBounds(stand.areaBounds, frame.visibleAreas);
   const layout = deriveSurroundLayout(frame.visibleAreas);
   const flat = buildSurroundLayer(layout, assets, { baseHeightAt: flatBase });
   ok(floorMin === 0 && flatBase(-30, 90) === 0, 'flat stand floor at 0; base height helper reads the area sampler');
-  checkGround('flat stand', flat, layout, () => floorMin);
+  checkGround('flat stand', flat, frame.visibleAreas, () => floorMin);
   flat.dispose(); stand.dispose();
   // Sloped plane (as CCF_TEST_SYNTHETIC_SLOPE slopeX=0.15, slopeZ=0.05, base=10).
   const slope = (x, z) => 10 + 0.15 * x + 0.05 * z;
   const sloped = buildSurroundLayer(layout, assets, { baseHeightAt: slope });
-  checkGround('sloped plane', sloped, layout, slope);
+  checkGround('sloped plane', sloped, frame.visibleAreas, slope);
+  // Production 16 x 80 m lanes with the engine's padded extents, and an irregular stand, on the slope.
+  for (const [name, areas] of [['16 x 80 m lanes on the slope', [engineLane('MA-L1', 0, 0, 16, 80), engineLane('MA-L2', 16, 0, 16, 80)]],
+    ['irregular stand on the slope', [engineLane('MA-I1', 0, 0, 16, 80), engineLane('MA-I2', 16, 0, 16, 56)]]]) {
+    const layer = buildSurroundLayer(deriveSurroundLayout(areas), assets, { baseHeightAt: slope });
+    checkGround(name, layer, areas, slope);
+    layer.dispose();
+  }
   // Hedge plants are sunk into the ground they stand on (no floating lumps on the slope).
   const hedgeMesh = sloped.rootGroup.children.find((o) => o.isInstancedMesh && o.name.startsWith('surround-hedge-'));
   const m = hedgeMesh.instanceMatrix.array;
@@ -164,18 +177,57 @@ const assets = createSurroundAssets();
   ]);
   const h = surroundBaseHeightFromAreaBounds(bounds);
   ok(h(-10, 20) === 1 + 0 + 2000 && h(95, -5) === 1000 + 80 + 0 && h(30, 50) === 1 + 30 + 4000, 'areaBounds helper clamps to the nearest area and reads its sampler');
+  // With the areas, the helper reads the rack whose POLYGON is nearest (a triangle inside its rectangle's corner region).
+  const tri = [{ areaId: 'A', polygon: [{ xm: 0, zm: 0 }, { xm: 40, zm: 0 }, { xm: 0, zm: 40 }] }, { areaId: 'B', polygon: [{ xm: 40, zm: 0 }, { xm: 80, zm: 0 }, { xm: 80, zm: 40 }, { xm: 40, zm: 40 }] }];
+  const hp = surroundBaseHeightFromAreaBounds(bounds, tri);
+  ok(hp(-10, 20) === 1 + 0 + 2000 && hp(36, 36) === 1000 + 40 + 3600 && hp(30, 2) === 1 + 30 + 200,
+    'with the areas, the helper moves the point onto the nearest rack polygon and reads that rack\'s sampler');
   ok(surroundLayoutKey(frame.visibleAreas, slope) !== surroundLayoutKey(frame.visibleAreas, () => 0) && surroundLayoutKey(frame.visibleAreas, slope) === surroundLayoutKey(structuredClone(frame.visibleAreas), slope),
     'rebuild key changes with the stand edge heights, not with object identity');
+  // Same footprint, non-planar change away from the old corner / centre probes: a 1 m bump at (20, 30) m.
+  const bump = (x, z) => Math.exp(-((x - 20) ** 2 + (z - 30) ** 2) / 18);
+  const oldProbes = [[0, 0], [80, 0], [80, 40], [0, 40], [40, 20]];
+  ok(oldProbes.every(([x, z]) => bump(x, z) < 5e-4) && surroundLayoutKey(frame.visibleAreas, bump) !== surroundLayoutKey(frame.visibleAreas, () => 0),
+    'rebuild key sees a same-footprint non-planar floor change that the four corners and centre would miss');
+}
+
+// ---- 4b. Scenery stands on the DRAWN ground triangles ---------------------------------------------------------------
+{
+  // An 80 x 40 m two-rack stand with production padded extents, on flat and sloped floors: every lane ribbon vertex is at or
+  // above the drawn ground triangles (verges +0.02 m), including the coarse far field round X = -190 m.
+  const areas = [engineLane('MA-W1', 0, 0, 40, 40), engineLane('MA-W2', 40, 0, 40, 40)];
+  const layout = deriveSurroundLayout(areas);
+  for (const [name, base] of [['flat', () => 0], ['sloped', (x, z) => 10 + 0.15 * x + 0.05 * z]]) {
+    const layer = buildSurroundLayer(layout, assets, { baseHeightAt: base });
+    const drawn = drawnGroundHeight(layer.resources().geometries[0]);
+    const lane = layer.rootGroup.getObjectByName('surround-lane').geometry.attributes.position;
+    let below = 0, worst = Infinity, farChecked = 0;
+    for (let i = 0; i < lane.count; i++) {
+      const x = lane.getX(i), zM = -lane.getZ(i), gap = lane.getY(i) - drawn(x, zM);
+      worst = Math.min(worst, gap);
+      if (gap < 0.02 - TOL) below += 1;
+      if (x < -150) farChecked += 1;
+    }
+    ok(below === 0 && farChecked > 100, `${name}: all ${lane.count} lane vertices sit >= 0.02 m above the drawn ground triangles (lowest ${worst.toFixed(4)} m; ${farChecked} in the far field west of X = -150 m)`);
+    const hedgeMesh = layer.rootGroup.children.find((o) => o.isInstancedMesh && o.name.startsWith('surround-hedge-'));
+    const m = hedgeMesh.instanceMatrix.array;
+    let off = 0;
+    for (let i = 0; i < hedgeMesh.count; i++) if (Math.abs(m[i * 16 + 13] - (drawn(m[i * 16 + 12], -m[i * 16 + 14]) - 0.3)) > 1e-3) off += 1;
+    ok(off === 0, `${name}: hedge plants sit 0.3 m into the drawn ground triangles (${hedgeMesh.name}: ${hedgeMesh.count})`);
+    layer.dispose();
+  }
 }
 
 // ---- 5. Coexistence with the walking path / gravel road ---------------------------------------------------------------
-{
-  const pr = derivePathsRoadLayout(frame.visibleAreas);
+const laneTrees = (id, x0) => [tree(id + '-0001', x0 + 8, 20), tree(id + '-0002', x0 + 6, 45), tree(id + '-0003', x0 + 9, 66)];
+for (const [name, areas] of [['two 40 m racks', frame.visibleAreas],
+  ['16 x 80 m lanes (padded extents)', [engineLane('MA-L1', 0, 0, 16, 80, laneTrees('MA-L1', 0)), engineLane('MA-L2', 16, 0, 16, 80, laneTrees('MA-L2', 16))]]]) {
+  const rings = ringsOf(areas), ud = (x, z) => unionDistance(rings, x, z);
+  const pr = derivePathsRoadLayout(areas);
   const rects = [...pathsRoadDrawnRects(pr), ...pr.patches.map((p) => p.rect)];
-  ok(pr.road.available && pr.path.available && rects.length >= 10, `paths-road layout drawn on this frame (road ${pr.road.eligibleModules}, path ${pr.path.eligibleModules} modules, ${pr.patches.length} patches)`);
-  const layout = deriveSurroundLayout(frame.visibleAreas);
-  const fp = layout.footprint;
-  ok(rects.every((r) => rectCorners(r).every((c) => distanceOutsideFootprint(fp, c.xM, c.zM) === 0)), 'every path / road / patch footprint lies inside the stand footprint');
+  ok(pr.road.available && pr.path.available && rects.length >= 10, `${name}: paths-road layout drawn (road ${pr.road.eligibleModules}, path ${pr.path.eligibleModules} modules, ${pr.patches.length} patches)`);
+  const layout = deriveSurroundLayout(areas);
+  ok(rects.every((r) => rectCorners(r).every((c) => ud(c.xM, c.zM) < 1e-6)), `${name}: every path / road / patch footprint lies inside the real rack polygons`);
   const layer = buildSurroundLayer(layout, assets);
   const points = [];
   for (const hh of layout.hedges) points.push(...surroundPlanOutline(hh, D.blobMaxRadius, 12), [hh.xM, hh.zM]);
@@ -185,9 +237,9 @@ const assets = createSurroundAssets();
   const lanePos = layer.rootGroup.getObjectByName('surround-lane').geometry.attributes.position;
   for (let i = 0; i < lanePos.count; i++) points.push([lanePos.getX(i), -lanePos.getZ(i)]);
   const touching = points.filter(([x, z]) => rects.some((r) => pointInRect({ ...r, halfAlong: r.halfAlong + 0.5, halfAcross: r.halfAcross + 0.5 }, x, z)));
-  ok(touching.length === 0, `no surround point touches a path / road / patch footprint (+0.5 m) (${points.length} points checked)`);
-  ok(points.every(([x, z]) => distanceOutsideFootprint(fp, x, z) >= D.innerClearanceM - TOL),
-    'every surround object point is outside the stand footprint, so the stand floor layers (paths / road, deadwood, regeneration, rack strip, relief skin) are never covered in plan');
+  ok(touching.length === 0, `${name}: no surround point touches a path / road / patch footprint (+0.5 m) (${points.length} points checked)`);
+  ok(points.every(([x, z]) => ud(x, z) >= D.innerClearanceM - TOL),
+    `${name}: every surround object point is >= ${D.innerClearanceM} m outside the real rack polygons, so the stand floor layers (paths / road, deadwood, regeneration, rack strip, relief skin) are never covered in plan`);
   layer.dispose();
 }
 

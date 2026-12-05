@@ -2,10 +2,16 @@
 // U15 — Deterministic Node assertions for the Option 3 countryside surround LAYOUT (task multi-2d-view25d-option3-surround-v1):
 // - creation: the same areas always give the same layout, ground vertices, painted ground map and instance matrices;
 //   no layout without a usable area;
-// - ring geometry: the footprint is the bounding rectangle of the displayed polygons and extents; every perimeter hedge plant
-//   (its full plan outline) and every other surround object stays outside the footprint by the inner clearance;
+// - ring geometry: the footprint is the UNION of the displayed rack polygons (the engine's padded square extent is ignored
+//   whenever a polygon exists; it is only a fallback); every perimeter hedge plant (its full plan outline) and every other
+//   surround object stays outside the real polygons by the inner clearance, measured with independent geometry
+//   (surround-test-helpers.mjs, which never imports surround.js);
 // - continuous perimeter hedge: plants overlap all the way round (no gap, no gate) and stand on all four sides; every point of
-//   the hedge line lies inside a plant; multi-species; the south (camera-facing) side is the lower one;
+//   the TRUE offset line round the polygon union (found independently) lies inside a plant; multi-species; the south
+//   (camera-facing) side is the lower one;
+// - production regression: 16 x 80 m Scots pine / Sitka lanes and an irregular stand, both with the engine's padded square
+//   extents: the hedge follows the real union exterior everywhere (east side included), and the ground drop is the edge drop
+//   just outside the real east edge (the padded square is not treated as stand interior);
 // - no survey line and no corner pegs: no line objects, no peg / survey / gate objects, layout flags false;
 // - orientation: North-up (zM -> scene -Z) and East-right (+X): lane south of the stand, ground UV and positions mapped so;
 //   valley sides rise to the north and south;
@@ -23,13 +29,13 @@ import {
   buildSurroundLayer,
   createSurroundAssets,
   deriveSurroundLayout,
-  distanceOutsideFootprint,
   footprintSideOf,
   softenColour,
   surroundFootprintOf,
   surroundPlanOutline,
   surroundReliefAt,
 } from '../../src/Ui/multi/map/view25d/surround.js';
+import { engineArea, engineLane, exteriorSamples, insidePlant, offsetCurveSamples, ringsOf, unionDepth, unionDistance } from './surround-test-helpers.mjs';
 
 let passed = 0;
 function ok(cond, msg) {
@@ -46,12 +52,20 @@ const rectArea = (id, x0, z0 = 0, side = 40) => ({ areaId: id, extent: { minXM: 
 const twoRacks = () => [rectArea('MA-R1', 0), rectArea('MA-R2', 40)];
 const pentagon = () => [{ areaId: 'MA-P', extent: { minXM: 0, minZM: 0, sideM: 45 }, polygon: P([[0, 0], [40, 0], [40, 30], [20, 45], [0, 30]]), groundElevations: [], planted: [], items: [] }];
 const offset = () => [rectArea('MA-O', 100, -50, 60)];
+// Production-shaped Scots pine / Sitka preset lanes (16 x 80 m) with the engine's padded 82 m square extents.
+const pineLanes = () => [engineLane('MA-L1', 0, 0, 16, 80), engineLane('MA-L2', 16, 0, 16, 80)];
+// The mixed fixture's 20 x 48 m lanes (three, padded 50 m extents).
+const mixedLanes = () => [engineLane('MA-M1', 0, 0, 20, 48), engineLane('MA-M2', 20, 0, 20, 48), engineLane('MA-M3', 40, 0, 20, 48)];
+// Irregular stand: lanes of different length (a concave step) and a trapezoid with sloped edges, all with padded extents.
+const irregular = () => [engineLane('MA-I1', 0, 0, 16, 80), engineLane('MA-I2', 16, 0, 16, 56), engineArea('MA-I3', [[32, 0], [52, 0], [60, 40], [32, 64]])];
+const FIXTURES = [['two racks', twoRacks], ['pentagon', pentagon], ['offset single area', offset], ['16 x 80 m pine lanes', pineLanes],
+  ['three 20 x 48 m lanes', mixedLanes], ['irregular stand', irregular]];
 const deepFreeze = (o) => { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) deepFreeze(v); } return o; };
 const json = (layout) => JSON.stringify(layout); // functions (painter helpers) are omitted
 
 // ---- 1. Creation and determinism --------------------------------------------------------------------------------------
 const assets = createSurroundAssets();
-for (const [name, make] of [['two racks', twoRacks], ['pentagon', pentagon], ['offset single area', offset]]) {
+for (const [name, make] of FIXTURES) {
   const a = deriveSurroundLayout(make()), b = deriveSurroundLayout(make());
   ok(a.available === true && a.displayOnly === true && a.presentationOnly === true, `${name}: layout available and flagged presentation only`);
   ok(json(a) === json(b), `${name}: layout is deterministic (${a.hedges.length} hedge plants, ${a.trees.length} trees, identical JSON)`);
@@ -79,59 +93,67 @@ for (const bad of [[], null, [{ areaId: 'X' }], [{ areaId: 'Y', polygon: [] }]])
 // ---- 2. Ring geometry outside the stand -------------------------------------------------------------------------------
 {
   const fp = surroundFootprintOf(twoRacks());
-  ok(fp.minXM === 0 && fp.maxXM === 80 && fp.minZM === 0 && fp.maxZM === 40, 'footprint = bounding rectangle of both racks (0..80 x 0..40)');
+  ok(fp.minXM === 0 && fp.maxXM === 80 && fp.minZM === 0 && fp.maxZM === 40 && fp.source === 'polygons' && fp.outlines.length === 2,
+    'footprint = the two rack polygons (bounding rectangle 0..80 x 0..40, source polygons)');
+  ok(Math.abs(fp.boundaryM - 240) < 1e-9 && fp.boundary.length === 6, `outside boundary drops the shared edge between the racks (${fp.boundaryM} m in ${fp.boundary.length} segments)`);
   const fpP = surroundFootprintOf(pentagon());
-  ok(fpP.maxXM === 45 && fpP.maxZM === 45, 'footprint includes the area extent as well as the polygon (pentagon: 45 x 45)');
+  ok(fpP.maxXM === 40 && fpP.maxZM === 45, 'the square extent is ignored when a polygon exists (pentagon: 40 wide, not the 45 m extent)');
+  const fpL = surroundFootprintOf(pineLanes());
+  ok(fpL.minXM === 0 && fpL.maxXM === 32 && fpL.minZM === 0 && fpL.maxZM === 80 && Math.abs(fpL.boundaryM - 224) < 1e-9,
+    `16 x 80 m lanes: footprint ends at the real east edge X = 32 m, not the padded extent's X = ${pineLanes()[1].extent.minXM + pineLanes()[1].extent.sideM} m`);
+  const fpE = surroundFootprintOf([{ areaId: 'NO-POLY', extent: { minXM: 10, minZM: 5, sideM: 30 } }]);
+  ok(fpE && fpE.source === 'extent fallback' && fpE.minXM === 10 && fpE.maxXM === 40 && fpE.maxZM === 35, 'an area without a polygon falls back to its extent square');
+  const fpM = surroundFootprintOf([pineLanes()[0], { areaId: 'NO-POLY', extent: { minXM: 16, minZM: 0, sideM: 16 } }]);
+  ok(fpM.source === 'polygons + extent fallback' && fpM.maxXM === 32 && fpM.maxZM === 80, 'polygon areas and extent-only areas combine (fallback used only for the area without a polygon)');
+  ok(surroundFootprintOf([{ areaId: 'TINY', polygon: P([[0, 0], [0.2, 0], [0.2, 0.2]]) }]) === null, 'a footprint smaller than 0.5 m is not framed');
 }
-for (const [name, make] of [['two racks', twoRacks], ['pentagon', pentagon], ['offset single area', offset]]) {
-  const l = deriveSurroundLayout(make());
-  const fp = l.footprint;
+for (const [name, make] of FIXTURES) {
+  const areas = make(), rings = ringsOf(areas);
+  const ud = (x, z) => unionDistance(rings, x, z);
+  const l = deriveSurroundLayout(areas);
   const perim = l.hedges.filter((h) => h.group === 'perimeter');
   let worst = Infinity;
-  for (const h of l.hedges) for (const [x, z] of surroundPlanOutline(h, D.blobMaxRadius, 24)) worst = Math.min(worst, distanceOutsideFootprint(fp, x, z));
-  ok(worst >= D.innerClearanceM, `${name}: every hedge plant outline stays >= ${D.innerClearanceM} m outside the stand (closest ${worst.toFixed(3)} m)`);
-  const centreOff = perim.map((h) => distanceOutsideFootprint(fp, h.xM, h.zM));
-  ok(centreOff.every((d) => Math.abs(d - D.hedgeOffsetM) <= 0.22), `${name}: perimeter plant centres on the ${D.hedgeOffsetM} m hedge line (${Math.min(...centreOff).toFixed(2)}..${Math.max(...centreOff).toFixed(2)} m)`);
+  for (const h of l.hedges) for (const [x, z] of surroundPlanOutline(h, D.blobMaxRadius, 24)) worst = Math.min(worst, ud(x, z));
+  ok(worst >= D.innerClearanceM, `${name}: every hedge plant outline stays >= ${D.innerClearanceM} m outside the real polygons (closest ${worst.toFixed(3)} m)`);
+  const centreOff = perim.map((h) => ud(h.xM, h.zM));
+  ok(centreOff.every((d) => Math.abs(d - D.hedgeOffsetM) <= 0.22), `${name}: perimeter plant centres within 0.22 m of the ${D.hedgeOffsetM} m line round the real polygons (${Math.min(...centreOff).toFixed(2)}..${Math.max(...centreOff).toFixed(2)} m)`);
+  const lineOff = l.perimeter.lines.flat().map(([x, z]) => ud(x, z));
+  ok(lineOff.every((d) => Math.abs(d - D.hedgeOffsetM) < 1e-6), `${name}: every hedge line point is exactly ${D.hedgeOffsetM} m from the real polygons (${lineOff.length} points, ${l.perimeter.loops} loop)`);
   let worstTree = Infinity;
-  for (const t of l.trees) worstTree = Math.min(worstTree, distanceOutsideFootprint(fp, t.xM, t.zM) - t.sx * D.treePlanRadius);
-  ok(worstTree >= D.innerClearanceM - 1e-9, `${name}: every tree crown stays >= ${D.innerClearanceM} m outside the stand (closest ${worstTree.toFixed(3)} m)`);
-  const laneGap = Math.min(...l.lane.line.map(([x, z]) => distanceOutsideFootprint(fp, x, z))) - l.lane.halfWidthM;
+  for (const t of l.trees) worstTree = Math.min(worstTree, ud(t.xM, t.zM) - t.sx * D.treePlanRadius);
+  ok(worstTree >= D.innerClearanceM - 1e-9, `${name}: every tree crown stays >= ${D.innerClearanceM} m outside the real polygons (closest ${worstTree.toFixed(3)} m)`);
+  const laneGap = Math.min(...l.lane.line.map(([x, z]) => ud(x, z))) - l.lane.halfWidthM;
   ok(laneGap >= D.innerClearanceM, `${name}: the lane verge stays outside the stand (${laneGap.toFixed(2)} m clear)`);
-  const animals = l.cattle.map((c) => distanceOutsideFootprint(fp, c.xM, c.zM) - 1.3);
-  ok(animals.every((d) => d >= D.innerClearanceM) && distanceOutsideFootprint(fp, l.farm.xM, l.farm.zM) > 50, `${name}: cattle and farmstead outside the stand`);
+  const animals = l.cattle.map((c) => ud(c.xM, c.zM) - 1.3);
+  ok(animals.every((d) => d >= D.innerClearanceM) && ud(l.farm.xM, l.farm.zM) > 50, `${name}: cattle and farmstead outside the stand`);
 }
 
 // ---- 3. Continuous perimeter hedge on all four sides ------------------------------------------------------------------
-for (const [name, make] of [['two racks', twoRacks], ['pentagon', pentagon], ['offset single area', offset]]) {
-  const l = deriveSurroundLayout(make());
+for (const [name, make] of FIXTURES) {
+  const areas = make(), rings = ringsOf(areas);
+  const l = deriveSurroundLayout(areas);
   const fp = l.footprint;
   const perim = l.hedges.filter((h) => h.group === 'perimeter');
   const minR = 1 - 0.16; // smallest radius of the unit hedge lump
   let maxGapRatio = 0;
   for (let i = 0; i < perim.length; i++) {
     const a = perim[i], b = perim[(i + 1) % perim.length];
+    if (a.loop !== b.loop) continue;
     const reach = (a.sz + b.sz) * minR;
     maxGapRatio = Math.max(maxGapRatio, Math.hypot(a.xM - b.xM, a.zM - b.zM) / reach);
   }
   ok(maxGapRatio < 1, `${name}: neighbouring perimeter plants always overlap, closing the loop (worst spacing ${(maxGapRatio * 100).toFixed(0)}% of their reach)`);
-  // Every point of the hedge line (sampled every 0.25 m) lies inside at least one plant (smallest-radius ellipse).
-  const inside = (h, x, z) => {
-    const c = Math.cos(h.yaw), s = Math.sin(h.yaw), dx = x - h.xM, dz = z - h.zM;
-    const across = dx * c + dz * s, along = dx * s - dz * c;
-    return (across / (h.sx * minR)) ** 2 + (along / (h.sz * minR)) ** 2 <= 1;
-  };
-  const samples = [];
-  const W = fp.maxXM - fp.minXM, H = fp.maxZM - fp.minZM, o = D.hedgeOffsetM;
-  for (let s = 0; s <= W; s += 0.25) samples.push([fp.minXM + s, fp.minZM - o], [fp.minXM + s, fp.maxZM + o]);
-  for (let s = 0; s <= H; s += 0.25) samples.push([fp.minXM - o, fp.minZM + s], [fp.maxXM + o, fp.minZM + s]);
-  for (const [cx, cz, a0] of [[fp.maxXM, fp.minZM, -90], [fp.maxXM, fp.maxZM, 0], [fp.minXM, fp.maxZM, 90], [fp.minXM, fp.minZM, 180]]) {
-    for (let a = 0; a <= 90; a += 2) samples.push([cx + o * Math.cos((a0 + a) * Math.PI / 180), cz + o * Math.sin((a0 + a) * Math.PI / 180)]);
-  }
-  const uncovered = samples.filter(([x, z]) => !perim.some((h) => inside(h, x, z)));
-  ok(uncovered.length === 0, `${name}: all ${samples.length} sampled points of the hedge line are inside a hedge plant (no gap, no gate)`);
+  // Every point of the TRUE hedge line (the line 2.8 m outside the real polygon union, found independently every 0.25 m,
+  // straight runs, rounded joins and inner corners alike) lies inside at least one plant (smallest-radius ellipse).
+  const samples = offsetCurveSamples(rings, D.hedgeOffsetM, 0.25);
+  const uncovered = samples.filter(([x, z]) => !perim.some((h) => insidePlant(h, x, z, minR)));
+  ok(samples.length > 400 && uncovered.length === 0, `${name}: all ${samples.length} independently sampled points of the hedge line round the real polygons are inside a hedge plant (no gap, no gate)`);
+  // Plants on every side, in proportion to the real outside edge facing that side.
+  const facing = { north: 0, south: 0, east: 0, west: 0 };
+  for (const s of exteriorSamples(rings)) facing[Math.abs(s.nz) >= Math.abs(s.nx) ? (s.nz < 0 ? 'south' : 'north') : (s.nx > 0 ? 'east' : 'west')] += s.len;
   const sides = l.perimeter.sides;
-  ok(['north', 'south', 'east', 'west'].every((k) => sides[k] >= Math.floor(((k === 'north' || k === 'south') ? W : H) / D.hedgeSpacingM) - 1),
-    `${name}: plants on every side (N ${sides.north}, S ${sides.south}, E ${sides.east}, W ${sides.west}, corners ${sides.corner})`);
+  ok(['north', 'south', 'east', 'west'].every((k) => sides[k] >= Math.floor(0.8 * facing[k] / D.hedgeSpacingM) - 3),
+    `${name}: plants on every side (N ${sides.north}, S ${sides.south}, E ${sides.east}, W ${sides.west}, corners ${sides.corner}) for real edges N ${facing.north.toFixed(0)} / S ${facing.south.toFixed(0)} / E ${facing.east.toFixed(0)} / W ${facing.west.toFixed(0)} m`);
   ok(l.perimeter.continuous === true && l.perimeter.gate === false, `${name}: perimeter flagged continuous, no gate`);
   const used = new Set(perim.map((h) => h.species));
   ok(used.size >= 3 && [...used].every((s) => SURROUND_HEDGE_SPECIES.includes(s)), `${name}: multi-species hedge (${[...used].join(', ')})`);
@@ -152,11 +174,10 @@ for (const [name, make] of [['two racks', twoRacks], ['pentagon', pentagon], ['o
   ok(!objs.some((o) => o instanceof Line || o.isLine || o.isLineSegments || o.isLineLoop || o.isPoints), `built layer has no line or point objects (${objs.length} objects)`);
   ok(!objs.some((o) => /survey|peg|boundary|gate/i.test(o.name)), 'built layer has no survey / peg / boundary / gate object');
   ok(layer.summary.perimeterHedge.surveyLine === false && layer.summary.perimeterHedge.cornerPegs === false, 'summary: no survey line and no corner pegs');
-  // Nothing of the surround stands at the four footprint corners (where pegs would be): a vertical ray there hits no hedge.
-  const fp = l.footprint;
-  const nearCorner = l.hedges.concat(l.trees).filter((h) => [[fp.minXM, fp.minZM], [fp.maxXM, fp.minZM], [fp.maxXM, fp.maxZM], [fp.minXM, fp.maxZM]]
-    .some(([x, z]) => Math.hypot(h.xM - x, h.zM - z) < D.innerClearanceM));
-  ok(nearCorner.length === 0, 'no object stands on a footprint corner');
+  // Nothing of the surround stands at any rack polygon corner (where pegs would be).
+  const corners = ringsOf(twoRacks()).flat();
+  const nearCorner = l.hedges.concat(l.trees).filter((h) => corners.some(([x, z]) => Math.hypot(h.xM - x, h.zM - z) < D.innerClearanceM));
+  ok(nearCorner.length === 0, `no object stands on a rack polygon corner (${corners.length} corners)`);
   // A vertical ray straight through a north hedge plant: the stock InstancedMesh routine hits it, the layer's own does not.
   const plant = l.hedges.find((h) => h.group === 'perimeter' && h.side === 'north');
   layer.rootGroup.updateMatrixWorld(true);
@@ -245,6 +266,57 @@ for (const [name, make] of [['two racks', twoRacks], ['pentagon', pentagon], ['o
   const fields = ['pasture0', 'pasture1', 'pasture2', 'pasture3', 'hay', 'rushy', 'barley', 'rough', 'edge'];
   const meanSat = fields.reduce((t, k) => t + sat(SURROUND_PALETTE[k]), 0) / fields.length;
   ok(meanSat < sat(0x2b5a43), `field colours (mean saturation ${meanSat.toFixed(3)}) are calmer than the live Sitka crown mid tone 0x2b5a43 (${sat(0x2b5a43).toFixed(3)})`);
+}
+
+// ---- 8. Production regression: padded engine extents never move the hedge off the real exterior ----------------------
+for (const [name, make, eastX] of [['16 x 80 m pine lanes', pineLanes, 32], ['three 20 x 48 m lanes', mixedLanes, 60], ['irregular stand', irregular, 60]]) {
+  const areas = make(), rings = ringsOf(areas);
+  const ud = (x, z) => unionDistance(rings, x, z);
+  const padded = areas.map((a) => a.extent.minXM + a.extent.sideM);
+  ok(Math.max(...padded) > eastX + 15, `${name}: fixture carries the engine's padded square extents (east edge of the extents ${Math.max(...padded)} m vs real ${eastX} m)`);
+  const l = deriveSurroundLayout(areas);
+  const perim = l.hedges.filter((h) => h.group === 'perimeter');
+  // No hedge plant anywhere is further from the real union exterior than the intended band.
+  const far = perim.filter((h) => ud(h.xM, h.zM) > D.hedgeOffsetM + 0.22);
+  ok(far.length === 0 && Math.max(...perim.map((h) => h.xM)) <= eastX + D.hedgeOffsetM + 0.22,
+    `${name}: no perimeter plant is more than ${D.hedgeOffsetM + 0.22} m from the real polygons; easternmost plant ${Math.max(...perim.map((h) => h.xM)).toFixed(2)} m (real edge ${eastX} m)`);
+  // Every piece of the real outside edge (east side included) has hedge right beside it.
+  const ext = exteriorSamples(rings, 0.5);
+  let worstGap = 0, worstAt = null;
+  for (const s of ext) {
+    const d = Math.min(...perim.map((h) => Math.hypot(h.xM - s.x, h.zM - s.z)));
+    if (d > worstGap) { worstGap = d; worstAt = s; }
+  }
+  const limit = D.hedgeOffsetM * Math.SQRT2 + 0.5; // the furthest case is a concave corner's inner join
+  ok(worstGap <= limit, `${name}: every point of the real outside edge (${ext.length} samples) has a hedge plant within ${worstGap.toFixed(2)} m (limit ${limit.toFixed(2)} m; worst at ${worstAt.x.toFixed(1)}, ${worstAt.z.toFixed(1)})`);
+  if (name !== 'irregular stand') { // (the irregular stand's east-most point is a vertex, not a straight east edge)
+    const eastEdge = ext.filter((s) => s.nx > 0.99 && Math.abs(s.x - eastX) < 1e-9);
+    const east = perim.filter((h) => h.side === 'east');
+    ok(eastEdge.length > 20 && east.length > 20 && east.every((h) => Math.abs(h.xM - (eastX + D.hedgeOffsetM)) <= 0.22),
+      `${name}: east hedge runs ${D.hedgeOffsetM} m outside the real east edge X = ${eastX} m (${east.length} plants)`);
+  }
+
+  // Ground drop on the contour: flat stand at 0, so the drawn ground near the stand is exactly minus the drop.
+  const layer = buildSurroundLayer(l, assets);
+  const pos = layer.resources().geometries[0].attributes.position;
+  const ext25 = exteriorSamples(rings, 0.25);
+  let outsideN = 0, edgeN = 0, deepN = 0, rampN = 0, bad = [];
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), zM = -pos.getZ(i), y = pos.getY(i), d = ud(x, zM);
+    if (d > 25) continue;
+    if (d > 1e-9) { outsideN += 1; if (Math.abs(y + D.groundDropEdgeM) > 1e-4) bad.push(['outside', x, zM, y]); continue; }
+    const depth = unionDepth(rings, ext25, x, zM);
+    if (depth < 1e-6) { edgeN += 1; if (Math.abs(y + D.groundDropEdgeM) > 1e-4) bad.push(['edge', x, zM, y]); continue; }
+    if (y > -D.groundDropEdgeM + 1e-4) bad.push(['inside shallower than the edge drop', x, zM, y]);
+    if (depth >= D.groundDropRampM + 0.2) { deepN += 1; if (Math.abs(y + D.groundDropInsideM) > 1e-4) bad.push(['deep', x, zM, y]); } else rampN += 1;
+  }
+  ok(bad.length === 0 && outsideN > 200 && edgeN > 20 && deepN > 50,
+    `${name}: ground ${D.groundDropEdgeM} m down on and outside the real exterior, easing to ${D.groundDropInsideM} m inside (${outsideN} outside / ${edgeN} edge / ${rampN} ramp / ${deepN} deep vertices)${bad.length ? ' FIRST BAD ' + JSON.stringify(bad[0]) : ''}`);
+  const beyondEast = [];
+  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), zM = -pos.getZ(i); if (x > eastX + 0.5 && x < Math.min(Math.max(...padded), eastX + 25) && zM > 5 && zM < 40) beyondEast.push(pos.getY(i)); }
+  ok(beyondEast.length > 50 && beyondEast.every((y) => Math.abs(y + D.groundDropEdgeM) < 1e-4),
+    `${name}: inside the padded extent but beyond the real east edge (to 25 m, before the valley relief) the ground is countryside (edge drop), not stand interior (${beyondEast.length} vertices)`);
+  layer.dispose();
 }
 
 assets.dispose();

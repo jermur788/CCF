@@ -452,11 +452,12 @@ export function createView25dRenderer() {
     surroundKey = null;
   }
 
-  // Same displayed areas as buildStandScene; the stand edge heights come from the build's own area samplers.
+  // Same displayed areas as buildStandScene; the stand floor heights come from the build's own per-rack samplers, read on
+  // the rack polygons themselves.
   function updateSurround(frame) {
     if (!mounted || !scene || !currentBuild || !surroundAssets || surroundAssets.disposed) return;
     const areas = Array.isArray(frame.visibleAreas) && frame.visibleAreas.length > 0 ? frame.visibleAreas : (frame.activeArea ? [frame.activeArea] : []);
-    const baseHeightAt = surroundBaseHeightFromAreaBounds(currentBuild.areaBounds);
+    const baseHeightAt = surroundBaseHeightFromAreaBounds(currentBuild.areaBounds, areas);
     const key = surroundLayoutKey(areas, baseHeightAt);
     if (surroundBuild && key === surroundKey) return;
     disposeSurround();

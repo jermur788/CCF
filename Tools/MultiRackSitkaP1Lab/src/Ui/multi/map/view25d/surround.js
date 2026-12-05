@@ -8,8 +8,10 @@
 // back, and there is no forestry, ecology or money maths. The hedge "species" (hawthorn, blackthorn, hazel, holly) and the
 // field uses are visual conventions only and make no ecological claim.
 //
-// Where things go is a pure, deterministic derivation from the displayed areas' footprint (the bounding rectangle of their
-// polygons and extents): no Math.random, no Date, no DOM, no fetch. The same frame always gives the same layout.
+// Where things go is a pure, deterministic derivation from the displayed areas' footprint: the UNION of their rack polygons
+// (the same polygons geometry.js draws), whose outside contour the perimeter hedge, the near-edge ground drop and every
+// placement clearance follow. An area's square map extent is only a fallback for an area with no usable polygon. No
+// Math.random, no Date, no DOM, no fetch: the same frame always gives the same layout.
 //
 // Axes match geometry.js: +X = East, scene -Z = North (scene z = -zM), +Y = Up, 1 unit = 1 metre. Layout data is in world
 // metres (xM, zM); only the Three.js build converts zM to scene z.
@@ -22,11 +24,11 @@ import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, 
 // ---------------------------------------------------------------------------------------------------------------
 
 export const SURROUND_DIMENSIONS = Object.freeze({
-  // Centre line of the perimeter hedge, this far outside the stand footprint rectangle on every side (corners are arcs of
-  // this radius centred on the footprint corners, so every point of the line is exactly this far out).
+  // Centre line of the perimeter hedge: the line exactly this far outside the stand union (the outside contour of the
+  // displayed rack polygons), so convex corners are rounded joins of this radius and every point is this far out.
   hedgeOffsetM: 2.8,
   hedgeSpacingM: 1.1,
-  // Nothing of the surround (hedge, tree crown, lane, building, animal) comes closer than this to the footprint rectangle.
+  // Nothing of the surround (hedge, tree crown, lane, building, animal) comes closer than this to the stand union.
   innerClearanceM: 1.0,
   // Largest radius of the unit hedge / crown lump (1 + lumpiness) and the plan radius of the unit broadleaf crown.
   blobMaxRadius: 1.16,
@@ -34,10 +36,12 @@ export const SURROUND_DIMENSIONS = Object.freeze({
   // Hedgerow standards (trees in the perimeter hedge) stand on the field side of the hedge, never on the south side.
   standardOffsetM: 5.0,
   standardSpacingM: 15,
-  // The countryside ground sits below the stand floor: this much under the footprint edge (just deeper than the stand's
-  // display-only floor relief, so the two never fight) and this much under the footprint interior.
+  // The countryside ground sits below the stand floor: this much on and outside the stand's outside contour (just deeper
+  // than the stand's display-only floor relief, so the two never fight), easing to the deeper drop over groundDropRampM
+  // inside the stand (hidden there by the stand floor).
   groundDropEdgeM: 0.1,
   groundDropInsideM: 0.4,
+  groundDropRampM: 1.5,
   // Farm lane: centre line this far south of the footprint, verge half width.
   laneOffsetM: 7.5,
   laneHalfWidthM: 2.3,
@@ -47,8 +51,9 @@ export const SURROUND_DIMENSIONS = Object.freeze({
   textureSize: 512,
 });
 
-// Distance fade, measured on the map outward from the footprint rectangle (the live camera is orthographic, so ordinary fog
-// cannot make a horizon). nearShare of the fade happens between hazeStartM and hazeEndM; the rest by fullM.
+// Distance fade, measured on the map outward from the stand's bounding rectangle (the live camera is orthographic, so
+// ordinary fog cannot make a horizon; the fade starts 25 m out, so a rectangle is close enough). nearShare of the fade
+// happens between hazeStartM and hazeEndM; the rest by fullM.
 export const SURROUND_MIST = Object.freeze({ nearShare: 0.3, hazeStartM: 25, hazeEndM: 150, fullM: 330 });
 
 // Mockup Option 3 colours before softening (Docs/Mockups/.../preview-options.js buildValley) plus two hedge shrubs.
@@ -130,67 +135,319 @@ const r3 = (v) => Number(v.toFixed(3));
 // Footprint and pure layout.
 // ---------------------------------------------------------------------------------------------------------------
 
-// Bounding rectangle (world metres) of the displayed areas' polygons and extents, or null when there is nothing to frame.
+// The managed stand is the UNION of the displayed rack polygons (the same polygons geometry.js draws as the stand floor and
+// the MG-07 rack border). An area's square map extent is used only when that area has no usable polygon: the engine pads
+// the extent to a square (the larger of width and length plus 2 m, anchored 1 m below both minima), so on a long lane it
+// reaches tens of metres past the real edge and must never frame the stand.
+const EXTERIOR_PIECE_M = 0.25; // exterior-edge classification step along each polygon edge
+const EXTERIOR_PROBE_M = 0.01; // how far outside an edge piece we look for a neighbouring rack
+
+// Signed area (positive = counter-clockwise on the north-up map: x east, z north).
+function ringArea(ring) {
+  let twice = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) twice += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+  return twice / 2;
+}
+
+function pointInRing(x, z, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], zi = ring[i][1], xj = ring[j][0], zj = ring[j][1];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+// One counter-clockwise outline ([[xM, zM], ...]) per displayed area: its polygon, or its extent square as a fallback.
+function standOutlinesOf(areas) {
+  const outlines = [];
+  let polygons = 0, extents = 0;
+  for (const area of areas || []) {
+    if (!area) continue;
+    const ring = [];
+    if (Array.isArray(area.polygon)) {
+      for (const p of area.polygon) {
+        if (!p || !Number.isFinite(p.xm) || !Number.isFinite(p.zm)) continue;
+        const last = ring[ring.length - 1];
+        if (!last || Math.hypot(p.xm - last[0], p.zm - last[1]) > 1e-9) ring.push([p.xm, p.zm]);
+      }
+      if (ring.length > 1 && Math.hypot(ring[0][0] - ring[ring.length - 1][0], ring[0][1] - ring[ring.length - 1][1]) <= 1e-9) ring.pop();
+    }
+    if (ring.length >= 3 && Math.abs(ringArea(ring)) > 1e-6) {
+      outlines.push(ringArea(ring) < 0 ? ring.reverse() : ring);
+      polygons += 1;
+      continue;
+    }
+    const e = area.extent;
+    if (e && Number.isFinite(e.minXM) && Number.isFinite(e.minZM) && Number.isFinite(e.sideM) && e.sideM > 0) {
+      outlines.push([[e.minXM, e.minZM], [e.minXM + e.sideM, e.minZM], [e.minXM + e.sideM, e.minZM + e.sideM], [e.minXM, e.minZM + e.sideM]]);
+      extents += 1;
+    }
+  }
+  return { outlines, polygons, extents };
+}
+
+// The outside boundary of the union: every polygon edge piece with no other rack directly outside it (shared edges between
+// neighbouring racks drop out). Each segment is [ax, az, bx, bz, nx, nz] with (nx, nz) its outward unit normal.
+function exteriorBoundaryOf(outlines) {
+  const segments = [];
+  outlines.forEach((ring, r) => {
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 1e-9) continue;
+      const nx = (b[1] - a[1]) / len, nz = -(b[0] - a[0]) / len; // right of travel on a counter-clockwise ring = outward
+      const pieces = Math.max(1, Math.ceil(len / EXTERIOR_PIECE_M));
+      let runStart = -1;
+      const flush = (end) => {
+        if (runStart < 0) return;
+        const t0 = runStart / pieces, t1 = end / pieces;
+        segments.push([a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0, a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1, nx, nz]);
+        runStart = -1;
+      };
+      for (let s = 0; s < pieces; s++) {
+        const t = (s + 0.5) / pieces;
+        const px = a[0] + (b[0] - a[0]) * t + nx * EXTERIOR_PROBE_M, pz = a[1] + (b[1] - a[1]) * t + nz * EXTERIOR_PROBE_M;
+        const covered = outlines.some((other, q) => q !== r && pointInRing(px, pz, other));
+        if (covered) flush(s);
+        else if (runStart < 0) runStart = s;
+      }
+      flush(pieces);
+    }
+  });
+  return segments;
+}
+
+// The displayed areas' footprint, or null when there is nothing to frame: the stand outlines (union = the managed stand),
+// their outside boundary and their bounding rectangle (used only for placing the far scenery: lane, farm, valley, mist).
 export function surroundFootprintOf(areas) {
+  const { outlines, polygons, extents } = standOutlinesOf(areas);
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  const take = (x, z) => {
-    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+  for (const ring of outlines) for (const [x, z] of ring) {
     if (x < minX) minX = x;
     if (x > maxX) maxX = x;
     if (z < minZ) minZ = z;
     if (z > maxZ) maxZ = z;
-  };
-  for (const area of areas || []) {
-    if (!area) continue;
-    if (Array.isArray(area.polygon)) for (const p of area.polygon) if (p) take(p.xm, p.zm);
-    const e = area.extent;
-    if (e && Number.isFinite(e.sideM) && e.sideM > 0) {
-      take(e.minXM, e.minZM);
-      take(e.minXM + e.sideM, e.minZM + e.sideM);
-    }
   }
   if (!(maxX - minX > 0.5 && maxZ - minZ > 0.5)) return null;
-  return Object.freeze({ minXM: minX, maxXM: maxX, minZM: minZ, maxZM: maxZ, cxM: (minX + maxX) / 2, czM: (minZ + maxZ) / 2,
-    halfXM: (maxX - minX) / 2, halfZM: (maxZ - minZ) / 2 });
+  const boundary = exteriorBoundaryOf(outlines);
+  const boundaryM = boundary.reduce((t, s) => t + Math.hypot(s[2] - s[0], s[3] - s[1]), 0);
+  return Object.freeze({
+    source: extents === 0 ? 'polygons' : (polygons === 0 ? 'extent fallback' : 'polygons + extent fallback'),
+    outlines: Object.freeze(outlines.map((ring) => Object.freeze(ring.map((p) => Object.freeze(p))))),
+    boundary: Object.freeze(boundary.map((s) => Object.freeze(s))),
+    boundaryM,
+    minXM: minX, maxXM: maxX, minZM: minZ, maxZM: maxZ, cxM: (minX + maxX) / 2, czM: (minZ + maxZ) / 2,
+    halfXM: (maxX - minX) / 2, halfZM: (maxZ - minZ) / 2,
+  });
 }
 
-// Distance (metres) from a world point to the footprint rectangle; 0 on or inside it.
-export function distanceOutsideFootprint(fp, xM, zM) {
-  const dx = Math.max(fp.minXM - xM, 0, xM - fp.maxXM);
-  const dz = Math.max(fp.minZM - zM, 0, zM - fp.maxZM);
-  return Math.hypot(dx, dz);
+// Flat copies of the outline edges for the hot distance loops (one per footprint object).
+const compiledFootprints = new WeakMap();
+function compiledFootprint(fp) {
+  let c = compiledFootprints.get(fp);
+  if (c) return c;
+  const count = fp.outlines.reduce((t, ring) => t + ring.length, 0);
+  const edges = new Float64Array(count * 4);
+  let k = 0;
+  for (const ring of fp.outlines) for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    edges[k++] = a[0]; edges[k++] = a[1]; edges[k++] = b[0]; edges[k++] = b[1];
+  }
+  const boxes = fp.outlines.map((ring) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    return [x0, z0, x1, z1];
+  });
+  c = { edges, count, boxes };
+  compiledFootprints.set(fp, c);
+  return c;
 }
 
-// Which side of the footprint a point outside it lies on ('north' | 'south' | 'east' | 'west' | 'corner').
-export function footprintSideOf(fp, xM, zM) {
-  const inX = xM >= fp.minXM && xM <= fp.maxXM, inZ = zM >= fp.minZM && zM <= fp.maxZM;
-  if (inX && zM < fp.minZM) return 'south';
-  if (inX && zM > fp.maxZM) return 'north';
-  if (inZ && xM > fp.maxXM) return 'east';
-  if (inZ && xM < fp.minXM) return 'west';
-  return 'corner';
+function insideStand(fp, x, z) {
+  const { boxes } = compiledFootprint(fp);
+  for (let r = 0; r < boxes.length; r++) {
+    const b = boxes[r];
+    if (x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && pointInRing(x, z, fp.outlines[r])) return true;
+  }
+  return false;
 }
 
-// Closed rounded-rectangle line `offset` metres outside the footprint (counter-clockwise on the north-up map, starting at the
-// middle of the south side), re-spaced to about `step` metres.
-function ringLine(fp, offset, step) {
-  const pts = [];
-  const arc = (cx, cz, a0) => {
-    for (let i = 1; i < 12; i++) {
-      const a = (a0 + 90 * i / 12) * Math.PI / 180;
-      pts.push([cx + offset * Math.cos(a), cz + offset * Math.sin(a)]);
-    }
+// Nearest point of the managed stand (the union of the outlines) to a world point: the point itself when it is inside.
+export function surroundStandContact(fp, x, z) {
+  if (insideStand(fp, x, z)) return { distanceM: 0, xM: x, zM: z };
+  const { edges, count } = compiledFootprint(fp);
+  let best = Infinity, bx = x, bz = z;
+  for (let e = 0; e < count; e++) {
+    const o = e * 4, ax = edges[o], az = edges[o + 1], dx = edges[o + 2] - ax, dz = edges[o + 3] - az, l2 = dx * dx + dz * dz;
+    let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const cx = ax + dx * t, cz = az + dz * t, d2 = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+    if (d2 < best) { best = d2; bx = cx; bz = cz; }
+  }
+  return { distanceM: Math.sqrt(best), xM: bx, zM: bz };
+}
+
+// Distance (metres) from a world point to the managed stand (the union of the displayed rack polygons); 0 on or inside it.
+export function distanceOutsideFootprint(fp, x, z) {
+  if (insideStand(fp, x, z)) return 0;
+  const { edges, count } = compiledFootprint(fp);
+  let best = Infinity;
+  for (let e = 0; e < count; e++) {
+    const o = e * 4, ax = edges[o], az = edges[o + 1], dx = edges[o + 2] - ax, dz = edges[o + 3] - az, l2 = dx * dx + dz * dz;
+    let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const ex = x - ax - dx * t, ez = z - az - dz * t, d2 = ex * ex + ez * ez;
+    if (d2 < best) best = d2;
+  }
+  return Math.sqrt(best);
+}
+
+// Nearest point of the stand's OUTSIDE boundary: distance, point, outward direction (from that point towards the query
+// point, or the edge normal when the point is on or inside the stand) and whether it is a corner (rounded join) point.
+export function nearestStandEdge(fp, x, z) {
+  let best = Infinity, hit = null;
+  for (const s of fp.boundary) {
+    const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz;
+    let t = l2 > 0 ? ((x - s[0]) * dx + (z - s[1]) * dz) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const cx = s[0] + dx * t, cz = s[1] + dz * t, d2 = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+    if (d2 < best - 1e-12) { best = d2; hit = { s, t, cx, cz }; }
+  }
+  if (!hit) return null;
+  const d = Math.sqrt(best), inside = insideStand(fp, x, z) && d > 1e-9;
+  let nx = hit.s[4], nz = hit.s[5];
+  if (!inside && d > 1e-9) { nx = (x - hit.cx) / d; nz = (z - hit.cz) / d; }
+  const corner = !inside && (hit.t <= 1e-9 || hit.t >= 1 - 1e-9) && nx * hit.s[4] + nz * hit.s[5] < Math.cos(Math.PI / 180);
+  return { distanceM: d, xM: hit.cx, zM: hit.cz, nx, nz, corner, inside };
+}
+
+// How far a point lies inside the managed stand, measured to its outside boundary (0 on the boundary or outside).
+export function depthInsideFootprint(fp, x, z) {
+  if (!insideStand(fp, x, z)) return 0;
+  const e = nearestStandEdge(fp, x, z);
+  return e ? e.distanceM : 0;
+}
+
+// Which side of the stand a point outside it faces ('north' | 'south' | 'east' | 'west' | 'corner'), from the outward
+// direction of the nearest outside edge; 'corner' on the rounded joins round convex corners.
+export function footprintSideOf(fp, x, z) {
+  const e = nearestStandEdge(fp, x, z);
+  if (!e) return 'corner';
+  if (e.corner) return 'corner';
+  if (Math.abs(e.nz) >= Math.abs(e.nx)) return e.nz < 0 ? 'south' : 'north';
+  return e.nx > 0 ? 'east' : 'west';
+}
+
+// Closed loops (world metres) exactly `offset` metres outside the stand union: the level set of the distance to the union,
+// traced on a grid (marching squares), then moved onto the exact offset line. Convex corners therefore become rounded
+// joins of radius `offset`, gaps between racks narrower than 2 x offset are bridged, and only OUTER loops are returned
+// (never the inside of an enclosed courtyard). Loops are counter-clockwise, largest first.
+function offsetContours(fp, offset) {
+  const span = Math.max(fp.maxXM - fp.minXM, fp.maxZM - fp.minZM);
+  const h = Math.max(0.5, span / 500);
+  const pad = offset + 3 * h;
+  const x0 = fp.minXM - pad, z0 = fp.minZM - pad;
+  const nx = Math.ceil((fp.maxXM - fp.minXM + 2 * pad) / h) + 1, nz = Math.ceil((fp.maxZM - fp.minZM + 2 * pad) / h) + 1;
+  const f = new Float64Array(nx * nz);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const v = distanceOutsideFootprint(fp, x0 + i * h, z0 + j * h) - offset;
+    f[j * nx + i] = v === 0 ? 1e-12 : v;
+  }
+  // Grid edge ids: horizontal (i, j)-(i+1, j) = 2n, vertical (i, j)-(i, j+1) = 2n + 1, n = j * nx + i.
+  const points = new Map();
+  const edgePoint = (id) => {
+    let p = points.get(id);
+    if (p) return p;
+    const n = id >> 1, i = n % nx, j = (n - i) / nx, vertical = id & 1;
+    const fa = f[n], fb = vertical ? f[n + nx] : f[n + 1], t = fa / (fa - fb);
+    p = vertical ? [x0 + i * h, z0 + (j + t) * h] : [x0 + (i + t) * h, z0 + j * h];
+    points.set(id, p);
+    return p;
   };
-  pts.push([fp.cxM, fp.minZM - offset], [fp.maxXM, fp.minZM - offset]);
-  arc(fp.maxXM, fp.minZM, -90);
-  pts.push([fp.maxXM + offset, fp.minZM], [fp.maxXM + offset, fp.maxZM]);
-  arc(fp.maxXM, fp.maxZM, 0);
-  pts.push([fp.maxXM, fp.maxZM + offset], [fp.minXM, fp.maxZM + offset]);
-  arc(fp.minXM, fp.maxZM, 90);
-  pts.push([fp.minXM - offset, fp.maxZM], [fp.minXM - offset, fp.minZM]);
-  arc(fp.minXM, fp.minZM, 180);
-  pts.push([fp.minXM, fp.minZM - offset]);
-  return resample(pts, step, true);
+  const segs = [];
+  const incident = new Map();
+  const link = (a, b) => {
+    const s = segs.length;
+    segs.push([a, b]);
+    for (const id of [a, b]) { const list = incident.get(id); if (list) list.push(s); else incident.set(id, [s]); }
+  };
+  for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const n = j * nx + i;
+    const v0 = f[n], v1 = f[n + 1], v2 = f[n + nx + 1], v3 = f[n + nx]; // SW, SE, NE, NW
+    const in0 = v0 < 0, in1 = v1 < 0, in2 = v2 < 0, in3 = v3 < 0;
+    if (in0 === in1 && in1 === in2 && in2 === in3) continue;
+    const e0 = n * 2, e1 = (n + 1) * 2 + 1, e2 = (n + nx) * 2, e3 = n * 2 + 1; // south, east, north, west
+    const cross = [];
+    if (in0 !== in1) cross.push(e0);
+    if (in1 !== in2) cross.push(e1);
+    if (in3 !== in2) cross.push(e2);
+    if (in0 !== in3) cross.push(e3);
+    if (cross.length === 2) { link(cross[0], cross[1]); continue; }
+    // Saddle: the cell centre decides whether the two inside corners connect.
+    const centreIn = (v0 + v1 + v2 + v3) / 4 < 0;
+    if (in0 === centreIn) { link(e0, e1); link(e2, e3); } else { link(e0, e3); link(e1, e2); }
+  }
+  const used = new Uint8Array(segs.length);
+  const loops = [];
+  for (let s0 = 0; s0 < segs.length; s0++) {
+    if (used[s0]) continue;
+    used[s0] = 1;
+    const start = segs[s0][0];
+    const ids = [start];
+    let cur = s0, id = segs[s0][1], closed = false;
+    for (let guard = 0; guard < segs.length + 1; guard++) {
+      if (id === start) { closed = true; break; }
+      ids.push(id);
+      const list = incident.get(id) || [];
+      const nxt = list.find((k) => k !== cur && !used[k]);
+      if (nxt === undefined) break;
+      used[nxt] = 1;
+      id = segs[nxt][0] === id ? segs[nxt][1] : segs[nxt][0];
+      cur = nxt;
+    }
+    if (closed && ids.length >= 3) loops.push(ids.map(edgePoint));
+  }
+  // Outer loops sit inside an even number of other loops (a courtyard's loop sits inside the outer one).
+  const outer = loops.filter((loop) => loops.filter((other) => other !== loop && pointInRing(loop[0][0], loop[0][1], other)).length % 2 === 0)
+    .map((loop) => (ringArea(loop) < 0 ? loop.slice().reverse() : loop));
+  outer.sort((a, b) => ringArea(b) - ringArea(a) || a[0][0] - b[0][0] || a[0][1] - b[0][1]);
+  return { loops: outer.map((loop) => loop.map((p) => projectToOffset(fp, p, offset, h))), gridM: h };
+}
+
+// Moves a point (already within a grid cell of it) onto the exact offset line along its outward direction (bisection on
+// the distance to the stand). Where that direction does not bracket the line (the sharp inner corner of the offset
+// line at a concave stand corner), the direction from the stand centre is tried; failing both the point is kept.
+function projectToOffset(fp, p, offset, h) {
+  const c = surroundStandContact(fp, p[0], p[1]);
+  const dirs = [];
+  if (c.distanceM > 1e-9) dirs.push([(p[0] - c.xM) / c.distanceM, (p[1] - c.zM) / c.distanceM]);
+  const rx = p[0] - fp.cxM, rz = p[1] - fp.czM, rl = Math.hypot(rx, rz);
+  if (rl > 1e-9) dirs.push([rx / rl, rz / rl]);
+  for (const [ux, uz] of dirs) {
+    const g = (s) => distanceOutsideFootprint(fp, p[0] + ux * s, p[1] + uz * s) - offset;
+    let lo = -2 * h, hi = 2 * h;
+    if (!(g(lo) < 0 && g(hi) > 0)) continue;
+    for (let k = 0; k < 48; k++) { const m = (lo + hi) / 2; if (g(m) < 0) lo = m; else hi = m; }
+    const s = (lo + hi) / 2;
+    return [p[0] + ux * s, p[1] + uz * s];
+  }
+  return p.slice();
+}
+
+// Closed hedge lines `offset` metres outside the stand union (one per outer loop), each starting at the point nearest the
+// middle of the south side and re-spaced to about `step` metres (every point back on the exact offset line).
+function contourLines(fp, offset, step) {
+  const { loops, gridM } = offsetContours(fp, offset);
+  return loops.map((loop) => {
+    let k0 = 0, best = Infinity;
+    loop.forEach(([x, z], k) => {
+      const d = (x - fp.cxM) * (x - fp.cxM) + (z - (fp.minZM - offset)) * (z - (fp.minZM - offset));
+      if (d < best - 1e-12) { best = d; k0 = k; }
+    });
+    const rotated = loop.slice(k0).concat(loop.slice(0, k0));
+    return resample(rotated, step, true).map((p) => projectToOffset(fp, p, offset, gridM));
+  });
 }
 
 function resample(points, step, closed) {
@@ -252,8 +509,8 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS) {
   const fp = surroundFootprintOf(areas);
   const base = {
     option: 'round-2-option-3-sheltered-valley-farmland',
-    derivation: 'presentation only: fixed scenery derived from the displayed areas\' footprint rectangle; no simulated trees, '
-      + 'no stand statistics, no forestry / ecology / financial calculation',
+    derivation: 'presentation only: fixed scenery round the union of the displayed rack polygons (extent squares only for an '
+      + 'area without a polygon); no simulated trees, no stand statistics, no forestry / ecology / financial calculation',
     displayOnly: true,
     presentationOnly: true,
   };
@@ -276,14 +533,20 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS) {
   const hedges = []; // every hedge plant: { group, species, xM, zM, yaw, sx, sy, sz, tint, side? }
   const trees = [];  // every non-hedge tree: { kind, xM, zM, h, sx, yaw, tint }
 
-  // 1. Perimeter hedge: one continuous line of overlapping shrubs right round the stand (no gate, no gap, no survey line
-  //    and no corner pegs). Species change in short runs along the line; the camera-facing south side is kept lower so it
-  //    never hides the stand at the default view.
-  const ring = ringLine(fp, dims.hedgeOffsetM, dims.hedgeSpacingM);
+  // 1. Perimeter hedge: one continuous line of overlapping shrubs right round the stand's outside contour (no gate, no
+  //    gap, no survey line and no corner pegs), one closed line per separate stand. Species change in short runs along
+  //    the line; the camera-facing south side is kept lower so it never hides the stand at the default view.
+  const hedgeLines = contourLines(fp, dims.hedgeOffsetM, dims.hedgeSpacingM);
+  const southFacing = (side, x, z) => side === 'south' || (side === 'corner' && nearestStandEdge(fp, x, z).nz < 0);
+  // A plant whose lump would reach into the clearance band (only possible at the sharp inner corner of the line beside a
+  // concave stand corner) is made a little smaller until it fits; its place in the line is kept so the hedge stays closed.
+  const fitsClear = (p) => surroundPlanOutline(p, dims.blobMaxRadius, 32).every(([x, z]) => outside(x, z) >= dims.innerClearanceM + 0.01);
   const perimeter = [];
-  walk(ring, true, (x, z, yaw, i) => {
+  let plantIndex = 0;
+  hedgeLines.forEach((line, loop) => walk(line, true, (x, z, yaw) => {
+    const i = plantIndex++;
     const side = footprintSideOf(fp, x, z);
-    const southSide = side === 'south' || (side === 'corner' && z < fp.minZM);
+    const southSide = southFacing(side, x, z);
     // Species change in short runs of four plants (about 4.4 m), in roughly the HEDGE_SHARES proportions.
     const pick = hash2(Math.floor(i / 4), 1, 308);
     let species = SURROUND_HEDGE_SPECIES[SURROUND_HEDGE_SPECIES.length - 1];
@@ -292,20 +555,23 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS) {
       if (pick < acc) { species = SURROUND_HEDGE_SPECIES[k]; break; }
     }
     const jx = (rnd() - 0.5) * 0.3, jz = (rnd() - 0.5) * 0.3;
-    perimeter.push({ group: 'perimeter', species, side, xM: x + jx, zM: z + jz, yaw,
-      sx: 1.0 + rnd() * 0.25, sy: southSide ? 0.85 + rnd() * 0.25 : 1.15 + rnd() * 0.4, sz: 1.3 + rnd() * 0.4, tint: 0.86 + rnd() * 0.28 });
-  });
+    const plant = { group: 'perimeter', loop, species, side, xM: x + jx, zM: z + jz, yaw,
+      sx: 1.0 + rnd() * 0.25, sy: southSide ? 0.85 + rnd() * 0.25 : 1.15 + rnd() * 0.4, sz: 1.3 + rnd() * 0.4, tint: 0.86 + rnd() * 0.28 };
+    for (let k = 0; k < 16 && !fitsClear(plant); k++) { plant.sx *= 0.92; plant.sz *= 0.92; }
+    perimeter.push(plant);
+  }));
   hedges.push(...perimeter);
 
-  // Hedgerow standards on the field side of the hedge (not the south side), crowns kept clear of the stand footprint.
-  const standardLine = ringLine(fp, dims.standardOffsetM, dims.standardSpacingM);
-  standardLine.forEach(([x, z], i) => {
+  // Hedgerow standards on the field side of the hedge (not the south side), crowns kept clear of the stand.
+  let standardIndex = 0;
+  for (const line of contourLines(fp, dims.standardOffsetM, dims.standardSpacingM)) for (const [x, z] of line) {
+    const i = standardIndex++;
     const side = footprintSideOf(fp, x, z);
-    if (side === 'south' || (side === 'corner' && z < fp.minZM) || hash2(i, 2, 311) < 0.25) return;
+    if (southFacing(side, x, z) || z < fp.minZM || hash2(i, 2, 311) < 0.25) continue;
     const h = 6 + rnd() * 2.5;
     const sx = Math.min(h * (0.95 + rnd() * 0.2), (dims.standardOffsetM - dims.innerClearanceM - 0.2) / dims.treePlanRadius);
     trees.push({ kind: 'standard', xM: x, zM: z, h, sx, yaw: rnd() * TWO_PI, tint: 0.86 + rnd() * 0.26 });
-  });
+  }
 
   // 2. Farm lane and its hedges.
   const lane = [];
@@ -424,7 +690,8 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS) {
     footprint: fp,
     dims,
     extent: Object.freeze({ minXM: cxM - reach, maxXM: cxM + reach, minZM: czM - reach, maxZM: czM + reach }),
-    perimeter: Object.freeze({ offsetM: dims.hedgeOffsetM, line: ring, plants: perimeter.length, sides: Object.freeze(sides),
+    perimeter: Object.freeze({ offsetM: dims.hedgeOffsetM, line: hedgeLines[0], lines: hedgeLines, loops: hedgeLines.length,
+      follows: 'outside contour of the union of the displayed rack polygons', plants: perimeter.length, sides: Object.freeze(sides),
       species: Object.freeze(speciesCount), continuous: true, gate: false, surveyLine: false, cornerPegs: false }),
     hedges: keptHedges,
     trees: keptTrees,
@@ -453,11 +720,32 @@ export function surroundReliefAt(layout, xM, zM) {
 }
 
 // Base (stand edge) height for the surround from geometry.js areaBounds values ({ minX, maxX, minZ, maxZ in scene metres,
-// sampler }): the point is clamped into the nearest area rectangle and that area's elevation sampler read there.
-export function surroundBaseHeightFromAreaBounds(areaBounds) {
+// sampler }, keyed by areaId). With the displayed areas, the point is moved onto the nearest rack polygon and THAT rack's
+// elevation sampler read there; without them (or with no polygon) it is clamped into the nearest area rectangle.
+export function surroundBaseHeightFromAreaBounds(areaBounds, areas) {
   const list = [...(areaBounds && typeof areaBounds.values === 'function' ? areaBounds.values() : areaBounds || [])]
     .filter((b) => b && b.sampler && typeof b.sampler.sampleY === 'function');
   if (list.length === 0) return () => 0;
+  const shaped = [];
+  if (areaBounds && typeof areaBounds.get === 'function') {
+    for (const area of areas || []) {
+      const b = area ? areaBounds.get(area.areaId) : null;
+      if (!b || !b.sampler || typeof b.sampler.sampleY !== 'function') continue;
+      const fp = surroundFootprintOf([{ polygon: area.polygon }]);
+      if (fp) shaped.push({ fp, b });
+    }
+  }
+  if (shaped.length > 0) {
+    return (xM, zM) => {
+      let best = null, bestD = Infinity;
+      for (const s of shaped) {
+        const c = surroundStandContact(s.fp, xM, zM);
+        if (c.distanceM < bestD - 1e-12) { bestD = c.distanceM; best = { s, c }; }
+      }
+      const y = best.s.b.sampler.sampleY(best.c.xM, best.c.zM);
+      return Number.isFinite(y) ? y : 0;
+    };
+  }
   return (xM, zM) => {
     let best = null, bestD = Infinity, bx = xM, bz = zM;
     for (const b of list) {
@@ -471,13 +759,22 @@ export function surroundBaseHeightFromAreaBounds(areaBounds) {
   };
 }
 
-// Rebuild key: the surround only changes when the footprint or the stand edge heights change (not on every scene rebuild).
+// Rebuild key: the surround only changes when the stand outlines or the stand heights change (not on every scene rebuild).
+// Heights are probed at every outside-boundary vertex and on a 6 x 6 grid over the stand (each grid point moved onto the
+// stand), so a same-footprint change to a non-planar floor is seen as well as a tilt.
 export function surroundLayoutKey(areas, baseHeightAt) {
   const fp = surroundFootprintOf(areas);
   if (!fp) return 'none';
   const h = typeof baseHeightAt === 'function' ? baseHeightAt : () => 0;
-  const probes = [[fp.minXM, fp.minZM], [fp.maxXM, fp.minZM], [fp.maxXM, fp.maxZM], [fp.minXM, fp.maxZM], [fp.cxM, fp.czM]];
-  return [fp.minXM, fp.maxXM, fp.minZM, fp.maxZM].map(r3).join(',') + '|' + probes.map(([x, z]) => r3(h(x, z))).join(',');
+  const shape = fp.outlines.map((ring) => ring.map(([x, z]) => r3(x) + ' ' + r3(z)).join(';')).join('/');
+  const probes = [];
+  for (const s of fp.boundary) probes.push([s[0], s[1]], [s[2], s[3]]);
+  const G = 6;
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+    const c = surroundStandContact(fp, fp.minXM + (fp.maxXM - fp.minXM) * (i + 0.5) / G, fp.minZM + (fp.maxZM - fp.minZM) * (j + 0.5) / G);
+    probes.push([c.xM, c.zM]);
+  }
+  return shape + '|' + probes.map(([x, z]) => r3(h(x, z))).join(',');
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -581,7 +878,7 @@ function cowGeometry(seed, coat, name) {
   return mergeGeometries([body, head], name);
 }
 
-// Mist fade by map distance outside the footprint rectangle, applied after Three's own colour output so it meets the scene
+// Mist fade by map distance outside the stand's bounding rectangle, applied after Three's own colour output so it meets the scene
 // background (the same mist colour) exactly. The ground variant also adds a fine world-space grain so the painted map still
 // has texture when zoomed in. Uniform objects are shared by every surround material of one asset set.
 function withMist(material, uniforms, ground) {
@@ -708,13 +1005,15 @@ function instanced(geometry, material, items, place, name) {
   return tagObject(mesh, name);
 }
 
-// Ground grid coordinates along one axis: 3 m near the stand, 12 m further out, always with the footprint edges exactly.
-function axisCoords(extMin, extMax, lo, hi) {
-  const vals = [extMin, extMax, lo, hi];
+// Ground grid coordinates along one axis: 3 m near the stand, 12 m further out, always including every stand outline
+// vertex coordinate (so straight rack edges along the axes are grid lines and their drop is exact).
+function axisCoords(extMin, extMax, lo, hi, exact) {
+  const keepSet = new Set(exact);
+  const vals = [extMin, extMax, ...keepSet];
   for (let v = extMin; v < extMax; v += 12) vals.push(v);
   for (let v = lo - 60; v <= hi + 60; v += 3) vals.push(v);
   vals.sort((a, b) => a - b);
-  const keep = (v) => v === lo || v === hi;
+  const keep = (v) => keepSet.has(v);
   const out = [];
   for (const v of vals) {
     if (v < extMin || v > extMax) continue;
@@ -804,10 +1103,10 @@ function paintGround(layout, size) {
   return data;
 }
 
-// Builds the surround for one layout. assets: createSurroundAssets(). options.baseHeightAt(xM, zM): stand edge height
-// (default 0), read at the point clamped into the footprint rectangle. Returns { rootGroup, group, summary, resources,
-// dispose }; dispose() is idempotent and releases the per-layer geometry, material, texture and instanced meshes exactly
-// once (the shared assets are released by assets.dispose()).
+// Builds the surround for one layout. assets: createSurroundAssets(). options.baseHeightAt(xM, zM): stand floor height
+// (default 0), read at the nearest point of the stand union. Returns { rootGroup, group, summary, resources, dispose,
+// groundAt }; groundAt(xM, zM) is the height of the drawn ground triangles. dispose() is idempotent and releases the
+// per-layer geometry, material, texture and instanced meshes exactly once (the shared assets: assets.dispose()).
 export function buildSurroundLayer(layout, assets, options = {}) {
   const rootGroup = new Group();
   rootGroup.name = 'surround';
@@ -835,20 +1134,23 @@ export function buildSurroundLayer(layout, assets, options = {}) {
 
   const fp = layout.footprint, dims = layout.dims, ext = layout.extent;
   const baseAt = typeof options.baseHeightAt === 'function' ? options.baseHeightAt : () => 0;
-  const edgeHeight = (x, z) => baseAt(Math.min(fp.maxXM, Math.max(fp.minXM, x)), Math.min(fp.maxZM, Math.max(fp.minZM, z)));
-  const strictlyInside = (x, z) => x > fp.minXM && x < fp.maxXM && z > fp.minZM && z < fp.maxZM;
-  // Countryside ground height: stand edge height minus the drop, plus the valley relief further out.
-  const groundAt = (x, z) => edgeHeight(x, z) - (strictlyInside(x, z) ? dims.groundDropInsideM : dims.groundDropEdgeM) + surroundReliefAt(layout, x, z);
+  // Stand floor height at the nearest point of the stand union (the point itself inside the stand).
+  const edgeHeight = (x, z) => { const c = surroundStandContact(fp, x, z); return baseAt(c.xM, c.zM); };
+  // Drop below the stand floor: the edge drop on and outside the outside contour, easing to the deeper drop inside.
+  const dropAt = (x, z) => dims.groundDropEdgeM
+    + (dims.groundDropInsideM - dims.groundDropEdgeM) * sstep(0, dims.groundDropRampM, depthInsideFootprint(fp, x, z));
+  // Countryside ground height at a grid vertex: stand floor height minus the drop, plus the valley relief further out.
+  const vertexHeight = (x, z) => edgeHeight(x, z) - dropAt(x, z) + surroundReliefAt(layout, x, z);
   assets.uniforms.box.value.set(fp.minXM, -fp.maxZM, fp.maxXM, -fp.minZM);
 
   // Ground: one grid (3 m near the stand, 12 m further out) with one painted map.
-  const xs = axisCoords(ext.minXM, ext.maxXM, fp.minXM, fp.maxXM);
-  const zs = axisCoords(ext.minZM, ext.maxZM, fp.minZM, fp.maxZM);
+  const xs = axisCoords(ext.minXM, ext.maxXM, fp.minXM, fp.maxXM, fp.outlines.flatMap((ring) => ring.map((p) => p[0])));
+  const zs = axisCoords(ext.minZM, ext.maxZM, fp.minZM, fp.maxZM, fp.outlines.flatMap((ring) => ring.map((p) => p[1])));
   const nx = xs.length, nz = zs.length, span = ext.maxXM - ext.minXM;
   const position = new Float32Array(nx * nz * 3), uv = new Float32Array(nx * nz * 2), index = [];
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const v = j * nx + i, x = xs[i], z = zs[j];
-    position[v * 3] = x; position[v * 3 + 1] = groundAt(x, z); position[v * 3 + 2] = -z;
+    position[v * 3] = x; position[v * 3 + 1] = vertexHeight(x, z); position[v * 3 + 2] = -z;
     uv[v * 2] = (x - ext.minXM) / span; uv[v * 2 + 1] = (z - ext.minZM) / span;
   }
   for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
@@ -863,6 +1165,21 @@ export function buildSurroundLayer(layout, assets, options = {}) {
   groundGeo.computeBoundingSphere();
   groundGeo.name = 'surround-ground';
   ownGeometries.push(groundGeo);
+  // Height of the DRAWN ground triangles (a = south-west, b = south-east, c = north-west, d = north-east; triangles a-b-d
+  // and a-d-c). The lane, hedges, trees, cattle and farm are placed on this, never on the smooth height function, so
+  // nothing sinks into the coarse far-field triangles.
+  const cellOf = (arr, v) => {
+    let lo = 0, hi = arr.length - 2;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (arr[m] <= v) lo = m; else hi = m - 1; }
+    return lo;
+  };
+  const groundAt = (x, z) => {
+    const i = cellOf(xs, x), j = cellOf(zs, z);
+    const u = clamp01((x - xs[i]) / (xs[i + 1] - xs[i])), w = clamp01((z - zs[j]) / (zs[j + 1] - zs[j]));
+    const a = j * nx + i, y = (k) => position[k * 3 + 1];
+    const ya = y(a), yb = y(a + 1), yc = y(a + nx), yd = y(a + nx + 1);
+    return u >= w ? ya + (yb - ya) * u + (yd - yb) * w : ya + (yc - ya) * w + (yd - yc) * u;
+  };
 
   const size = dims.textureSize;
   const groundMap = new DataTexture(paintGround(layout, size), size, size, RGBAFormat, UnsignedByteType);
@@ -978,9 +1295,11 @@ export function buildSurroundLayer(layout, assets, options = {}) {
     option: layout.option,
     displayOnly: true,
     presentationOnly: true,
-    footprint: Object.freeze({ minXM: r3(fp.minXM), maxXM: r3(fp.maxXM), minZM: r3(fp.minZM), maxZM: r3(fp.maxZM) }),
+    footprint: Object.freeze({ minXM: r3(fp.minXM), maxXM: r3(fp.maxXM), minZM: r3(fp.minZM), maxZM: r3(fp.maxZM),
+      source: fp.source, outlines: fp.outlines.length, outsideBoundaryM: r3(fp.boundaryM) }),
     perimeterHedge: Object.freeze({ plants: perimeterPlants.length, sides: layout.perimeter.sides, species: layout.perimeter.species,
-      offsetM: dims.hedgeOffsetM, continuous: true, gate: false, surveyLine: false, cornerPegs: false }),
+      offsetM: dims.hedgeOffsetM, loops: layout.perimeter.loops, follows: layout.perimeter.follows,
+      continuous: true, gate: false, surveyLine: false, cornerPegs: false }),
     hedgePlants: layout.hedges.length,
     trees: layout.trees.length,
     cattle: layout.cattle.length,
