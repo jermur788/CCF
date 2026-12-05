@@ -1,0 +1,263 @@
+{
+  "command": "python3 -I Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-paths.py --exports <Paths-And-Road-20261204/exports>",
+  "embeddedModels": [
+    {
+      "key": "walking_path_straight_4m",
+      "material": "M_CCF_PathVerge",
+      "sha256": "2c9764780f46b6cec24e0cd24d84a52dc8b32b84af062aa869719e26a14d4914",
+      "sizeM": [
+        3.6,
+        4.0,
+        0.05
+      ],
+      "source": "glb/walking_path_straight_4m.glb",
+      "triangles": 576,
+      "vertices": 323
+    },
+    {
+      "key": "walking_path_bend_30deg",
+      "material": "M_CCF_PathVerge",
+      "sha256": "43bc8b83728b4c06c065c12ab4f8fa7a27476a7265d2ec3d58188b0da691c369",
+      "sizeM": [
+        3.799,
+        4.886,
+        0.05
+      ],
+      "source": "glb/walking_path_bend_30deg.glb",
+      "triangles": 576,
+      "vertices": 323
+    },
+    {
+      "key": "forest_road_straight_4m",
+      "material": "M_CCF_RoadGravel",
+      "sha256": "f12205841f78ece857b918417db15f97a394763ea8c80f6355ff3bac962e2a87",
+      "sizeM": [
+        5.6,
+        4.0,
+        0.098
+      ],
+      "source": "glb/forest_road_straight_4m.glb",
+      "triangles": 704,
+      "vertices": 391
+    },
+    {
+      "key": "forest_road_bend_30deg",
+      "material": "M_CCF_RoadGravel",
+      "sha256": "16c02b29a273e4a625769e3ab4ecc57224f2125152c7bc0d0c126eb0414ea224",
+      "sizeM": [
+        5.765,
+        5.404,
+        0.097
+      ],
+      "source": "glb/forest_road_bend_30deg.glb",
+      "triangles": 704,
+      "vertices": 391
+    },
+    {
+      "key": "road_gravel_patch_01",
+      "material": "M_CCF_RoadGravel",
+      "sha256": "f9d1ac1ed1729ec498e6d4ff9aee761ef3cbb7a662a17f107b194377a3cb6674",
+      "sizeM": [
+        1.638,
+        1.039,
+        0.048
+      ],
+      "source": "glb/road_gravel_patch_01.glb",
+      "triangles": 180,
+      "vertices": 101
+    }
+  ],
+  "embeddedTextures": [
+    {
+      "byteIdenticalToGlbImageIn": [
+        "glb/walking_path_bend_30deg.glb",
+        "glb/walking_path_straight_4m.glb"
+      ],
+      "bytes": 533051,
+      "channels": 3,
+      "file": "textures/ccf_path_albedo.jpg",
+      "glbImage": "ccf_path_albedo",
+      "key": "ccf-path-albedo",
+      "mime": "image/jpeg",
+      "pixelIdenticalReencodedGlbImageIn": [],
+      "reencodedGlbImageSha256": null,
+      "role": "color",
+      "sha256": "35660ae7680af805bf3073e56b6242e5f71e20e56e25fdecb9d737f2da95f7a4",
+      "shippedBytes": "the standalone export file (sha256 above), base64 in the data: URI",
+      "size": "1024x1024"
+    },
+    {
+      "byteIdenticalToGlbImageIn": [
+        "glb/walking_path_bend_30deg.glb",
+        "glb/walking_path_straight_4m.glb"
+      ],
+      "bytes": 1532062,
+      "channels": 3,
+      "file": "textures/ccf_path_normal.jpg",
+      "glbImage": "ccf_path_normal",
+      "key": "ccf-path-normal",
+      "mime": "image/jpeg",
+      "pixelIdenticalReencodedGlbImageIn": [],
+      "reencodedGlbImageSha256": null,
+      "role": "normal",
+      "sha256": "5d317c6d3e17042d82291e8832eb35f0ee30a0d31780f6f7a16863387a1ffe62",
+      "shippedBytes": "the standalone export file (sha256 above), base64 in the data: URI",
+      "size": "1024x1024"
+    },
+    {
+      "byteIdenticalToGlbImageIn": [],
+      "bytes": 804949,
+      "channels": 3,
+      "file": "textures/ccf_path_orm.png",
+      "glbImage": "ccf_path_orm",
+      "key": "ccf-path-orm",
+      "mime": "image/png",
+      "pixelIdenticalReencodedGlbImageIn": [
+        "glb/walking_path_bend_30deg.glb",
+        "glb/walking_path_straight_4m.glb"
+      ],
+      "reencodedGlbImageSha256": "e397749a613095be93ea2d2951baa1535f25334ba7f0e1fbf2a5878809c150b0",
+      "role": "orm",
+      "sha256": "1575c3e67b500e331de87fe6244b27337662ec66869b4e61ec5a3eb362e7e031",
+      "shippedBytes": "the standalone export file (sha256 above), base64 in the data: URI",
+      "size": "1024x1024"
+    },
+    {
+      "byteIdenticalToGlbImageIn": [
+        "glb/forest_road_bend_30deg.glb",
+        "glb/forest_road_straight_4m.glb",
+        "glb/road_gravel_patch_01.glb"
+      ],
+      "bytes": 497693,
+      "channels": 3,
+      "file": "textures/ccf_road_albedo.jpg",
+      "glbImage": "ccf_road_albedo",
+      "key": "ccf-road-albedo",
+      "mime": "image/jpeg",
+      "pixelIdenticalReencodedGlbImageIn": [],
+      "reencodedGlbImageSha256": null,
+      "role": "color",
+      "sha256": "299a98c0e491a194768831f9899f4ba17e77da5645f25a251167966f77bfbe70",
+      "shippedBytes": "the standalone export file (sha256 above), base64 in the data: URI",
+      "size": "1024x1024"
+    },
+    {
+      "byteIdenticalToGlbImageIn": [
+        "glb/forest_road_bend_30deg.glb",
+        "glb/forest_road_straight_4m.glb",
+        "glb/road_gravel_patch_01.glb"
+      ],
+      "bytes": 1363414,
+      "channels": 3,
+      "file": "textures/ccf_road_normal.jpg",
+      "glbImage": "ccf_road_normal",
+      "key": "ccf-road-normal",
+      "mime": "image/jpeg",
+      "pixelIdenticalReencodedGlbImageIn": [],
+      "reencodedGlbImageSha256": null,
+      "role": "normal",
+      "sha256": "3c286fc9767b573c6b6bc10cdee67fbabfd9f8532e1a7668ed6a6e176fb8a59a",
+      "shippedBytes": "the standalone export file (sha256 above), base64 in the data: URI",
+      "size": "1024x1024"
+    },
+    {
+      "byteIdenticalToGlbImageIn": [],
+      "bytes": 778317,
+      "channels": 3,
+      "file": "textures/ccf_road_orm.png",
+      "glbImage": "ccf_road_orm",
+      "key": "ccf-road-orm",
+      "mime": "image/png",
+      "pixelIdenticalReencodedGlbImageIn": [
+        "glb/forest_road_bend_30deg.glb",
+        "glb/forest_road_straight_4m.glb",
+        "glb/road_gravel_patch_01.glb"
+      ],
+      "reencodedGlbImageSha256": "f321b9125a901409d87431aba4b1d6fe486c2fb26830aba70f024b1824c2ac9d",
+      "role": "orm",
+      "sha256": "fe1f5c43098827d10bf08794e47bb03a34df7355b56f20b91ecb92d5b864b72d",
+      "shippedBytes": "the standalone export file (sha256 above), base64 in the data: URI",
+      "size": "1024x1024"
+    }
+  ],
+  "generator": "view25d/assets/pack-paths.py",
+  "materialMapping": {
+    "M_CCF_PathVerge": "paths-road-path: MeshStandardMaterial map=ccf-path-albedo (sRGB JPEG), normalMap=ccf-path-normal (OpenGL, derivative tangents), roughnessMap=ccf-path-orm (G = roughness), metalness 0, roughness 1, flipY false",
+    "M_CCF_RoadGravel": "paths-road-road: same layout with the ccf-road-* maps; shared by both road pieces and the gravel patch"
+  },
+  "notEmbedded": {
+    "bends-placement": "both 30 deg bends are decoded and tested, but the current view exposes no authoritative curved corridor, so none is placed (placing one would be routing).",
+    "previews": "ccf_*_preview.jpg are review renders, not runtime art (hashed only).",
+    "tangents": "TANGENT is validated in every GLB but not embedded; the view uses derivative tangents."
+  },
+  "output": {
+    "binaryBlobBytes": 25804,
+    "dedupBytesSaved": 10536,
+    "dedupHits": 4,
+    "embeddedTextureBytes": 5509486,
+    "file": "Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/paths-road.js (generated PATHS-ROAD block only)",
+    "generatedBlockBytes": 7403945,
+    "generatedBlockSha256": "a2acfe1d40fe4b52f19f047bc635698c92c822b29deed12b90a8c3529a4e10f1"
+  },
+  "presentationOnly": "No routing, pathfinding, load-bearing or cost data is in the pack or derived from it.",
+  "python": "3.12.3",
+  "source": {
+    "acceptedCaveats": [
+      "slight cool/blue tint under overcast light: optional engine/shader warmth tuning later, no texture loop",
+      "straight strip edges against the floor",
+      "no path-road junction, end caps or footbridge ramp/step pieces",
+      "interior variation fixed per GLB (repeats every 4 m)"
+    ],
+    "exportsPath": "/media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/exports",
+    "glbSha256": {
+      "glb/forest_road_bend_30deg.glb": "16c02b29a273e4a625769e3ab4ecc57224f2125152c7bc0d0c126eb0414ea224",
+      "glb/forest_road_straight_4m.glb": "f12205841f78ece857b918417db15f97a394763ea8c80f6355ff3bac962e2a87",
+      "glb/road_gravel_patch_01.glb": "f9d1ac1ed1729ec498e6d4ff9aee761ef3cbb7a662a17f107b194377a3cb6674",
+      "glb/walking_path_bend_30deg.glb": "43bc8b83728b4c06c065c12ab4f8fa7a27476a7265d2ec3d58188b0da691c369",
+      "glb/walking_path_straight_4m.glb": "2c9764780f46b6cec24e0cd24d84a52dc8b32b84af062aa869719e26a14d4914"
+    },
+    "licenceNote": "Geometry (path and road corridors, gravel patch) and the cross-section blend masks are original work made in the owner asset workshop (Blender Python, NumPy). The six atlas textures composite nine CC0 photo-scanned source textures (eight Poly Haven, one ambientCG), regraded, resampled and composed into atlas strips. Per-source authors, URLs and hashes: workshop reports/PROVENANCE-AND-LICENCES.md and textures/src/SOURCES.sha256 (not copied here). Publication and production licensing acceptance remain separate owner gates.",
+    "manifest": {
+      "bytes": 10936,
+      "file": "asset-manifest.json",
+      "sha256": "b0e100947bea168d2f2fcc962ec988e1417d1efb8aabedf795c867d247e74c22",
+      "status": "owner approved, locked"
+    },
+    "pack": "Walking Path & Gravel Forest Road Pack (Stage 1 / Scenario 3 landscape features, Pack 2); owner approved and locked 2026-12-04 (candidate 2, grey gravel)",
+    "previewsHashedNotEmbedded": {
+      "textures/ccf_path_preview.jpg": "1438684e5f658f3d45cdef0a55d9909a6a2707d6e3df89528c4749466dc49373",
+      "textures/ccf_road_preview.jpg": "e78d095ade7936569ea224c3b56223aa5b89bb7c6dc80303ea0fec26ad34ae48"
+    },
+    "sha256Sums": {
+      "entries": 14,
+      "file": "SHA256SUMS.txt",
+      "sha256": "1640daa9022ae07a9eb3212f135d380d57a74d8f4815fec26774e32afd55a8b0"
+    },
+    "textureSha256": {
+      "textures/ccf_path_albedo.jpg": "35660ae7680af805bf3073e56b6242e5f71e20e56e25fdecb9d737f2da95f7a4",
+      "textures/ccf_path_normal.jpg": "5d317c6d3e17042d82291e8832eb35f0ee30a0d31780f6f7a16863387a1ffe62",
+      "textures/ccf_path_orm.png": "1575c3e67b500e331de87fe6244b27337662ec66869b4e61ec5a3eb362e7e031",
+      "textures/ccf_road_albedo.jpg": "299a98c0e491a194768831f9899f4ba17e77da5645f25a251167966f77bfbe70",
+      "textures/ccf_road_normal.jpg": "3c286fc9767b573c6b6bc10cdee67fbabfd9f8532e1a7668ed6a6e176fb8a59a",
+      "textures/ccf_road_orm.png": "fe1f5c43098827d10bf08794e47bb03a34df7355b56f20b91ecb92d5b864b72d"
+    },
+    "thirdPartyCc0Sources": {
+      "ambientCG": [
+        "Moss002"
+      ],
+      "licence": "CC0 (all nine)",
+      "polyHaven": [
+        "forest_ground_04",
+        "forrest_ground_01",
+        "gravel_floor_02",
+        "leafy_grass",
+        "mud_forest",
+        "pebble_ground_01",
+        "rock_ground_02",
+        "rocky_trail"
+      ],
+      "reference": "/media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/reports/PROVENANCE-AND-LICENCES.md"
+    }
+  },
+  "zlib": "1.3"
+}

@@ -1,0 +1,92 @@
+{
+ "forest_road_bend_30deg.glb": {
+  "corners": 2112,
+  "degenerateUvTriangles": 0,
+  "tangentW": [
+   -1.0
+  ],
+  "glTFBitangent_vs_dPdv": {
+   "antiParallel": 2112,
+   "parallel": 0,
+   "cosMin": -1.0,
+   "cosMedian": -0.9998,
+   "cosMax": -0.9698
+  },
+  "glTFTangent_vs_dPdu": {
+   "agree": 2112,
+   "oppose": 0
+  }
+ },
+ "forest_road_straight_4m.glb": {
+  "corners": 2112,
+  "degenerateUvTriangles": 0,
+  "tangentW": [
+   -1.0
+  ],
+  "glTFBitangent_vs_dPdv": {
+   "antiParallel": 2112,
+   "parallel": 0,
+   "cosMin": -1.0,
+   "cosMedian": -1.0,
+   "cosMax": -0.9715
+  },
+  "glTFTangent_vs_dPdu": {
+   "agree": 2112,
+   "oppose": 0
+  }
+ },
+ "road_gravel_patch_01.glb": {
+  "corners": 540,
+  "degenerateUvTriangles": 0,
+  "tangentW": [
+   1.0
+  ],
+  "glTFBitangent_vs_dPdv": {
+   "antiParallel": 540,
+   "parallel": 0,
+   "cosMin": -1.0,
+   "cosMedian": -0.9989,
+   "cosMax": -0.9435
+  },
+  "glTFTangent_vs_dPdu": {
+   "agree": 540,
+   "oppose": 0
+  }
+ },
+ "walking_path_bend_30deg.glb": {
+  "corners": 1728,
+  "degenerateUvTriangles": 0,
+  "tangentW": [
+   -1.0
+  ],
+  "glTFBitangent_vs_dPdv": {
+   "antiParallel": 1728,
+   "parallel": 0,
+   "cosMin": -1.0,
+   "cosMedian": -0.9993,
+   "cosMax": -0.8302
+  },
+  "glTFTangent_vs_dPdu": {
+   "agree": 1728,
+   "oppose": 0
+  }
+ },
+ "walking_path_straight_4m.glb": {
+  "corners": 1728,
+  "degenerateUvTriangles": 0,
+  "tangentW": [
+   -1.0
+  ],
+  "glTFBitangent_vs_dPdv": {
+   "antiParallel": 1728,
+   "parallel": 0,
+   "cosMin": -1.0,
+   "cosMedian": -0.9986,
+   "cosMax": -0.8732
+  },
+  "glTFTangent_vs_dPdu": {
+   "agree": 1728,
+   "oppose": 0
+  }
+ }
+}

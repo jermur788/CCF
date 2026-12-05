@@ -3,7 +3,7 @@
 # Runs drive-view25d-slice.mjs at both 1920x1080 and 1280x720 against both a flat server and a CCF_TEST_SYNTHETIC_SLOPE server.
 # Asset pass v2: also runs the two deterministic Node unit tests (species geometry, log orientation) first, and the
 # 1920x1080 drive saves the 4 mixed-species screenshots (Phase E). Unit-test detail lines are prefixed "UNIT " so the
-# summary PASS/FAIL count holds one line per unit-test file (U01-U07) plus the driver and server checks.
+# summary PASS/FAIL count holds one line per unit-test file (U01-U14) plus the driver and server checks.
 # Scots pine plug-in: U03 (test-scots-pine-assets.mjs) covers the Pass 3 pine payload, asset render path, exact transforms,
 # two-tone bark materials, pick proxies and exactly-once disposal; U04 (test-scots-pine-picking.mjs) raycasts opaque pine
 # bark against the pick list; U05 (test-scots-pine-readiness.mjs) covers pending / pine-failure readiness (mock Image);
@@ -12,6 +12,9 @@
 # Workshop packs (view25d-deadwood-regen-v1): U08 payload / provenance / texture dedup, U09 deadwood wiring (stumps, brash,
 # snags + LOD, logs), U10 regen wiring (saplings, seedlings, shelters, undergrowth), U11 readiness / failure isolation /
 # exactly-once disposal, U12 the shared opening-introduction helper used by the driver. Native Linux: run-view25d-slice-linux.sh.
+# Walking path / gravel road layer: U13 (test-paths-road-assets.mjs) covers the PATHS-ROAD payload integrity, decode, materials
+# and exactly-once disposal; U14 (test-paths-road-layout.mjs) covers the layout derivation, trunk gating, ground contact,
+# strip replacement / relief-skin holes, non-pickable meshes and the buildStandScene diagnostics.
 # Usage: tests/view25d-slice/run-view25d-slice-edge.sh <evidence-dir outside the repository>
 set -uo pipefail
 
@@ -115,6 +118,8 @@ run_unit U09 test-workshop-deadwood.mjs
 run_unit U10 test-workshop-regen.mjs
 run_unit U11 test-workshop-readiness.mjs
 run_unit U12 test-intro-opening-helper.mjs
+run_unit U13 test-paths-road-assets.mjs
+run_unit U14 test-paths-road-layout.mjs
 
 start_server flat "" flat_pid flat_url
 start_server slope "slopeX=0.15,slopeZ=0.05,base=10" slope_pid slope_url

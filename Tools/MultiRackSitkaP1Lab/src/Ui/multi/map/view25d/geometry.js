@@ -18,6 +18,7 @@
 // the MapFrame (see "Workshop packs" below for the presentation rules).
 import { BufferAttribute, BufferGeometry, CanvasTexture, ClampToEdgeWrapping, Color, ConeGeometry, CylinderGeometry, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, FrontSide, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, LineBasicMaterial, LineDashedMaterial, LineLoop, LineSegments, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, NoColorSpace, PlaneGeometry, Quaternion, RepeatWrapping, RingGeometry, SRGBColorSpace, ShaderMaterial, Texture, Vector2, Vector3 } from './vendor/three.module.min.js';
 import { DEFAULT_ELEVATION_M, elevationOf } from '../contract.js';
+import { PATHS_ROAD_SKIN_INSET_M, buildPathsRoadLayer, createPathsRoadAssets, derivePathsRoadLayout, pathsRoadDrawnRects, pathsRoadLayoutSummary, pathsRoadSkinBreaks, pathsRoadSkinHoles, pointInRect, stripPieceRect, stripPiecesAfterRoad } from './paths-road.js';
 
 const UP = new Vector3(0, 1, 0);
 const TWO_PI = Math.PI * 2;
@@ -1755,6 +1756,9 @@ export function createSharedPrimitives() {
 
   // Realistic asset resources (geometry decoded synchronously; textures may still be decoding in the browser).
   const assets = createAssetPrimitives();
+  // Walking path / gravel forest road pack (paths-road.js): its own payload, materials, textures and readiness. A decode
+  // failure only makes the layer absent ('unavailable'); trees, ground and the rack strip are unaffected.
+  const pathsRoad = createPathsRoadAssets();
   // The procedural canvas floor is only drawn when the supplied forest-floor texture is not available (yet).
   let proceduralGroundTexture = null;
 
@@ -1865,6 +1869,7 @@ export function createSharedPrimitives() {
     crownMaterials,
     trunkMaterials,
     assets,
+    pathsRoad,
     // Supplied forest-floor composite once decoded; otherwise the procedural canvas floor (created on first use).
     get groundTexture() {
       if (assets.ready && assets.groundTexture) return assets.groundTexture;
@@ -1901,6 +1906,7 @@ export function createSharedPrimitives() {
       if (badgeAtlas) badgeAtlas.dispose();
       for (const t of Object.values(undergrowthTextures)) if (t) t.dispose();
       assets.dispose();
+      pathsRoad.dispose(); // path / road geometries, materials and textures, exactly once
     },
   };
 }
@@ -3216,6 +3222,45 @@ function pushPolygonTriangles(positions, vertices, sampleY) {
   }
 }
 
+// Height query over a drawn, non-indexed triangle list in scene coordinates (the positions pushPolygonTriangles builds): the
+// barycentric interpolation of the triangle containing world (x, zM) in plan, from the same vertex positions the GPU draws.
+// Returns null off every triangle. Triangles are bucketed on a cellM grid so a query only tests the few that can contain it.
+export function createTriangleHeightQuery(positions, cellM = 2) {
+  const triCount = Math.floor(positions.length / 9);
+  const buckets = new Map();
+  const keyOf = (i, j) => i + ',' + j;
+  for (let t = 0; t < triCount; t++) {
+    const o = t * 9;
+    const xs = [positions[o], positions[o + 3], positions[o + 6]];
+    const zs = [worldZFromSceneZ(positions[o + 2]), worldZFromSceneZ(positions[o + 5]), worldZFromSceneZ(positions[o + 8])];
+    for (let i = Math.floor(Math.min(...xs) / cellM); i <= Math.floor(Math.max(...xs) / cellM); i++) {
+      for (let j = Math.floor(Math.min(...zs) / cellM); j <= Math.floor(Math.max(...zs) / cellM); j++) {
+        const k = keyOf(i, j);
+        if (!buckets.has(k)) buckets.set(k, []);
+        buckets.get(k).push(t);
+      }
+    }
+  }
+  return (x, zM) => {
+    const list = buckets.get(keyOf(Math.floor(x / cellM), Math.floor(zM / cellM)));
+    if (!list) return null;
+    for (const t of list) {
+      const o = t * 9;
+      const x1 = positions[o], z1 = worldZFromSceneZ(positions[o + 2]);
+      const x2 = positions[o + 3], z2 = worldZFromSceneZ(positions[o + 5]);
+      const x3 = positions[o + 6], z3 = worldZFromSceneZ(positions[o + 8]);
+      const det = (z2 - z3) * (x1 - x3) + (x3 - x2) * (z1 - z3);
+      if (Math.abs(det) < 1e-12) continue;
+      const l1 = ((z2 - z3) * (x - x3) + (x3 - x2) * (zM - z3)) / det;
+      const l2 = ((z3 - z1) * (x - x3) + (x1 - x3) * (zM - z3)) / det;
+      const l3 = 1 - l1 - l2;
+      if (l1 < -1e-9 || l2 < -1e-9 || l3 < -1e-9) continue;
+      return l1 * positions[o + 1] + l2 * positions[o + 4] + l3 * positions[o + 7];
+    }
+    return null;
+  };
+}
+
 // Forest-floor UVs (one texture tile per GROUND_TILE_M metres) and low-frequency tone variation per vertex.
 // MG-08: the variation is restrained decorative texture (moss / needle-litter tone), deliberately too weak to read as a
 // soil-moisture state; supplied moisture classes are drawn separately and only where the payload provides them.
@@ -3365,7 +3410,7 @@ export function axisAlignedRectXZ(polygon) {
 // narrower than the drawn strip, so no drawn module ever overlaps a standing trunk. Engine reference for the inclusive inside
 // rule: Year0RackLayoutGenerator.IsInsideUnplantedRack. Pure; positions in world metres.
 export function rackCorridorOf(areas, knownAreaIds, rack) {
-  const out = { available: false, reason: null, rack1: null, rack2: null, centreXM: null, zMinM: null, zMaxM: null,
+  const out = { available: false, reason: null, rack1: null, rack2: null, westAreaId: null, eastAreaId: null, centreXM: null, zMinM: null, zMaxM: null,
     widthM: rack ? rack.widthM : null, corridorClearanceM: rack ? rack.corridorClearanceM.slice() : null,
     gateHalfWidthM: rack ? Math.max(rack.widthM, rack.corridorClearanceM[0]) / 2 : null, gaugeM: rack ? rack.gaugeM : null,
     rutCentresM: rack ? rack.rutCentresM : null, nearestTrunkSurfaceM: null, modules: [], drawnModules: 0 };
@@ -3383,7 +3428,10 @@ export function rackCorridorOf(areas, knownAreaIds, rack) {
   else if (Math.abs(r2.maxX - r1.minX) < 1e-6) cx = r1.minX;
   const zMin = Math.max(r1.minZ, r2.minZ), zMax = Math.min(r1.maxZ, r2.maxZ);
   if (cx === null || zMax - zMin < RACK_MODULE_STEP_M) { out.reason = 'Rack 1 and Rack 2 share no north-south edge'; return out; }
-  Object.assign(out, { available: true, centreXM: cx, zMinM: zMin, zMaxM: zMax });
+  // West / east come from the geometry, never from the order of knownAreaIds (repair 6, F-R4-1).
+  const rack1West = Math.abs(r1.maxX - cx) < 1e-6;
+  Object.assign(out, { available: true, centreXM: cx, zMinM: zMin, zMaxM: zMax,
+    westAreaId: rack1West ? a1.areaId : a2.areaId, eastAreaId: rack1West ? a2.areaId : a1.areaId });
   const trunks = [];
   for (const area of [a1, a2]) {
     for (const item of (Array.isArray(area.items) ? area.items : [])) {
@@ -3437,9 +3485,20 @@ export function floorReliefAtM(relief, x, zM, phase) {
 // fills them). pins ([[x, z, r], ...] stem centres and radii) sets every vertex of every quad that reaches within r + pinPadM of
 // a stem centre to the engine height, so the drawn triangles under a trunk carry no relief at all. Returns scene-space
 // positions, the displacement of every vertex, an index list and the grid lines (for reliefSkinSurfaceAt).
-export function buildReliefSkin(rect, heightAt, engineY, isHole, breaksX, breaksZ, gridM, pins, pinPadM = GROUND_RELIEF_STEM_PIN_PAD_M) {
+// conform (task multi-2d-view25d-paths-road-v1, repair 5): [{ axis, at, side, chain, ranges }] strip outline lines whose
+// native vertex chain the skin must follow: axis 'x' is the vertical line x = at (side -1: the skin lies west, +1: east), axis
+// 'z' the horizontal line zM = at (side -1: south, +1: north). Between consecutive chain points (sorted, all skin grid lines)
+// inside one of the ranges, the one row / column of drawn cells beside the line is re-triangulated so the line carries only
+// the chain points (absorbed lists the runs; reliefSkinSurfaceAt follows the new triangles). Where the skin's own edge ends
+// inside a range (the two racks' skins meet the strip there), that corner is an extra chain point of this skin and is listed
+// in tVertices: it lies on a strip edge without being a strip vertex, so the scene snaps its height onto that edge.
+export function buildReliefSkin(rect, heightAt, engineY, isHole, breaksX, breaksZ, gridM, pins, pinPadM = GROUND_RELIEF_STEM_PIN_PAD_M, conform = null) {
   const axis = (lo, hi, extra) => {
-    const cuts = [...new Set([lo, hi, ...extra.filter((v) => v > lo + 1e-6 && v < hi - 1e-6)])].sort((a, b) => a - b);
+    // Breakpoints closer than 1e-6 m are one line (no sliver cells; repair 5 relies on every cell being wider than that).
+    const cuts = [];
+    for (const v of [lo, hi, ...extra.filter((e) => e > lo + 1e-6 && e < hi - 1e-6)].sort((a, b) => a - b)) {
+      if (cuts.length === 0 || v - cuts[cuts.length - 1] > 1e-6) cuts.push(v);
+    }
     const out = [];
     for (let i = 0; i < cuts.length - 1; i++) {
       const n = Math.max(1, Math.ceil((cuts[i + 1] - cuts[i]) / gridM - 1e-9));
@@ -3472,6 +3531,7 @@ export function buildReliefSkin(rect, heightAt, engineY, isHole, breaksX, breaks
     return lo < 0 ? null : [lo, hi];
   };
   let pinnedVertices = 0;
+  const pinned = new Uint8Array(nx * nz); // 1 on every vertex a stem pin set to the engine height (repair 6: never moved later)
   for (const [px, pz, pr] of (pins || [])) {
     const reach = pr + pinPadM;
     const ci = cellRange(xs, px - reach, px + reach), cj = cellRange(zs, pz - reach, pz + reach);
@@ -3482,19 +3542,115 @@ export function buildReliefSkin(rect, heightAt, engineY, isHole, breaksX, breaks
         if (relief[o] !== 0) pinnedVertices += 1; // vertices the continuous fade had left displaced
         positions[o * 3 + 1] = engineY(xs[i], zs[j]);
         relief[o] = 0;
+        pinned[o] = 1;
       }
     }
   }
   const index = [];
+  const drawn = new Uint8Array((nx - 1) * (nz - 1)); // 1 where the quad (cell i, j) is drawn
   let holes = 0;
   for (let j = 0; j < nz - 1; j++) {
     for (let i = 0; i < nx - 1; i++) {
       if (isHole((xs[i] + xs[i + 1]) / 2, (zs[j] + zs[j + 1]) / 2)) { holes += 1; continue; }
+      drawn[j * (nx - 1) + i] = 1;
+    }
+  }
+  // Conformed runs: cell key -> the run's triangle list (vertex triples), replacing those cells' regular quads.
+  const conformed = new Map();
+  const absorbed = [];
+  const tVertices = [];
+  const at = (axisV, v) => axisV.findIndex((g) => Math.abs(g - v) <= 1e-6);
+  for (const line of conform || []) {
+    // A vertical line (axis 'x', constant x = at) runs along zs; a horizontal one (axis 'z', constant zM = at) along xs.
+    const vertical = line.axis === 'x';
+    const along = vertical ? zs : xs, across = vertical ? xs : zs;
+    const kLine = at(across, line.at);
+    const kCell = line.side < 0 ? kLine - 1 : kLine;
+    const kOuter = line.side < 0 ? kLine - 1 : kLine + 1;
+    if (kLine < 0 || kCell < 0 || kCell >= across.length - 1) continue;
+    const vid = (kAcross, kAlong) => (vertical ? kAlong * nx + kAcross : kAcross * nx + kAlong);
+    const cellKey = (kAlong) => (vertical ? kAlong * (nx - 1) + kCell : kCell * (nx - 1) + kAlong);
+    // This skin's own edge inside a range (where the other rack's skin takes over) is a chain point of this skin only.
+    const inRange = (v) => line.ranges.some(([lo, hi]) => v > lo + 1e-6 && v < hi - 1e-6);
+    const ownEnds = [along[0], along[along.length - 1]].filter((v) => inRange(v) && !line.chain.some((c) => Math.abs(c - v) <= 1e-6));
+    for (const v of ownEnds) {
+      const k = at(along, v);
+      const cell = k === 0 ? 0 : k - 1;
+      if (drawn[cellKey(cell)]) tVertices.push({ vertex: vid(kLine, k), x: vertical ? line.at : v, zM: vertical ? v : line.at, axis: line.axis });
+    }
+    const chain = [...line.chain, ...ownEnds].sort((a, b) => a - b);
+    for (let k = 0; k < chain.length - 1; k++) {
+      const c0 = chain[k], c1 = chain[k + 1];
+      if (!line.ranges.some(([lo, hi]) => c0 >= lo - 1e-6 && c1 <= hi + 1e-6)) continue;
+      const j0 = at(along, c0), j1 = at(along, c1);
+      if (j0 < 0 || j1 < 0 || j1 <= j0) continue;
+      let allDrawn = true;
+      for (let j = j0; j < j1; j++) if (!drawn[cellKey(j)]) allDrawn = false;
+      if (!allDrawn) continue;
+      if (j1 - j0 === 1) { absorbed.push({ axis: line.axis, at: across[kLine], side: line.side, lo: c0, hi: c1, removed: 0 }); continue; } // already conforms
+      // Zip the two-point inner chain against the outer line's grid points (fan from the first point to the run's middle,
+      // then from the second), every triangle wound like the regular quads (negative in (x, zM)).
+      const I0 = vid(kLine, j0), I1 = vid(kLine, j1);
+      const outer = [];
+      for (let j = j0; j <= j1; j++) outer.push(vid(kOuter, j));
+      const mid = (c0 + c1) / 2;
+      const tris = [];
+      const push = (a, b, c) => {
+        const ax = positions[a * 3], az = -positions[a * 3 + 2], bx = positions[b * 3], bz = -positions[b * 3 + 2], cxv = positions[c * 3], cz = -positions[c * 3 + 2];
+        const cross = (bx - ax) * (cz - az) - (cxv - ax) * (bz - az);
+        tris.push(cross < 0 ? [a, b, c] : [a, c, b]);
+      };
+      let switched = false;
+      for (let m = 0; m < outer.length - 1; m++) {
+        if (!switched && along[j0 + m] >= mid - 1e-9) { push(I0, outer[m], I1); switched = true; }
+        push(switched ? I1 : I0, outer[m], outer[m + 1]);
+      }
+      if (!switched) push(I0, outer[outer.length - 1], I1);
+      for (let j = j0; j < j1; j++) conformed.set(cellKey(j), tris);
+      absorbed.push({ axis: line.axis, at: across[kLine], side: line.side, lo: c0, hi: c1, removed: j1 - j0 - 1 });
+    }
+  }
+  for (let j = 0; j < nz - 1; j++) {
+    for (let i = 0; i < nx - 1; i++) {
+      if (!drawn[j * (nx - 1) + i] || conformed.has(j * (nx - 1) + i)) continue;
       const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
       index.push(a, c, b, b, c, d);
     }
   }
-  return { positions, relief, index, vertexCount: nx * nz, triangles: index.length / 3, holeQuads: holes, xs, zs, nx, nz, pinnedVertices };
+  for (const tris of new Set(conformed.values())) for (const t of tris) index.push(t[0], t[1], t[2]);
+  return { positions, relief, index, drawn, conformed, absorbed, tVertices, vertexCount: nx * nz, triangles: index.length / 3, holeQuads: holes, xs, zs, nx, nz, pinnedVertices, pinned };
+}
+
+// Index k of the sorted grid axis cell strictly containing v (axisV[k] < v < axisV[k + 1]), or -1 (outside or on a line).
+function skinCellOf(axisV, v) {
+  let lo = 0, hi = axisV.length - 1;
+  if (!(v > axisV[0] && v < axisV[hi])) return -1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (axisV[mid] < v) lo = mid; else hi = mid; }
+  return v > axisV[lo] && v < axisV[lo + 1] ? lo : -1;
+}
+
+// True when the relief skin draws the quad strictly containing world point (x, zM) (repair 5 seam plan).
+export function reliefSkinDrawnAt(skin, x, zM) {
+  const i = skinCellOf(skin.xs, x), j = skinCellOf(skin.zs, zM);
+  return i >= 0 && j >= 0 && skin.drawn[j * (skin.nx - 1) + i] === 1;
+}
+
+// Vertex index of the skin grid vertex within tol of world (x, zM), else -1.
+function skinVertexIndex(skin, x, zM, tol = 1e-6) {
+  const find = (axisV, v) => {
+    let lo = 0, hi = axisV.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (axisV[mid] < v) lo = mid; else hi = mid; }
+    for (const k of [lo, hi]) if (Math.abs(axisV[k] - v) <= tol) return k;
+    return -1;
+  };
+  const i = find(skin.xs, x), j = find(skin.zs, zM);
+  return i < 0 || j < 0 ? -1 : j * skin.nx + i;
+}
+
+// The stored (float32) height of the skin vertex at world (x, zM) when a grid vertex lies within tol of it, else null.
+export function reliefSkinVertexY(skin, x, zM, tol = 1e-6) {
+  const k = skinVertexIndex(skin, x, zM, tol);
+  return k < 0 ? null : skin.positions[k * 3 + 1];
 }
 
 // Height of the DRAWN relief skin at a world point: the same linear interpolation over the same two triangles per quad
@@ -3508,11 +3664,141 @@ export function reliefSkinSurfaceAt(skin, x, zM) {
     return k;
   };
   const i = cell(xs, x), j = cell(zs, zM);
+  // After addStemSupportVertices every drawn cell lists the triangles actually drawn over it (split ones included); a cell
+  // with no list is a hole and keeps the grid's own split below. Without support vertices, a conformed run lists its own.
+  const run = skin.cellTris ? skin.cellTris.get(j * (nx - 1) + i) : (skin.conformed ? skin.conformed.get(j * (nx - 1) + i) : null);
+  if (run && run.length > 0) {
+    // A conformed run beside a strip long edge: barycentric over the run's own triangles (the ones actually drawn).
+    let best = null, bestW = -Infinity;
+    for (const [a, b, c] of run) {
+      const ax = positions[a * 3], az = -positions[a * 3 + 2], bx = positions[b * 3], bz = -positions[b * 3 + 2], qx = positions[c * 3], qz = -positions[c * 3 + 2];
+      const det = (bz - qz) * (ax - qx) + (qx - bx) * (az - qz);
+      const wa = ((bz - qz) * (x - qx) + (qx - bx) * (zM - qz)) / det;
+      const wb = ((qz - az) * (x - qx) + (ax - qx) * (zM - qz)) / det;
+      const wc = 1 - wa - wb;
+      const w = Math.min(wa, wb, wc);
+      if (w > bestW) { bestW = w; best = wa * positions[a * 3 + 1] + wb * positions[b * 3 + 1] + wc * positions[c * 3 + 1]; }
+    }
+    if (bestW >= -1e-6) return best; // else (on the cell's edge beside a hole, float noise) the grid's own split below
+  }
   const u = (x - xs[i]) / (xs[i + 1] - xs[i]);
   const v = (zM - zs[j]) / (zs[j + 1] - zs[j]);
   const yAt = (ii, jj) => positions[(jj * nx + ii) * 3 + 1];
   const ya = yAt(i, j), yb = yAt(i + 1, j), yc = yAt(i, j + 1), yd = yAt(i + 1, j + 1);
   return u + v <= 1 ? ya + u * (yb - ya) + v * (yc - ya) : yd + (1 - u) * (yc - yd) + (1 - v) * (yb - yd);
+}
+
+// Stem support vertices (task multi-2d-view25d-paths-road-v1, repair 7, F-R5-1): every stem centre [x, z, r] that lies on a
+// drawn triangle of the skin becomes a vertex of the final tessellation at the engine height, so the drawn surface passes
+// through the engine ground under every trunk whatever later moves the grid vertices around it (the strip seam step only
+// ever moves grid vertices on the strip outline; a support vertex is never one of them). The triangle holding the centre is
+// split in three (or, with the centre on an edge, both triangles sharing that edge in two), keeping the winding; regular
+// quads and conformed fans alike, since the split works on the drawn index list. Grid vertices keep their indices (the
+// support vertices are appended after nx * nz), so the strip outline, the conformed chains and the seam plan are unchanged.
+// skip(x, zM) leaves a centre out (under the rack strip or a path / road hole: the skin is not the drawn floor there).
+// Mutates skin: positions / relief / pinned grow, index / triangles are rebuilt, cellTris (cell key -> drawn triangles)
+// lets reliefSkinSurfaceAt follow the split triangles, supportVertices counts the added vertices, supportOnVertex the
+// centres that already were a vertex (set to the engine height).
+export function addStemSupportVertices(skin, stems, engineY, skip = null) {
+  const { xs, zs, nx } = skin;
+  const base = skin.vertexCount;
+  const extra = []; // x, y, sceneZ of each appended vertex
+  const px = (v) => (v < base ? skin.positions[v * 3] : extra[(v - base) * 3]);
+  const pz = (v) => -(v < base ? skin.positions[v * 3 + 2] : extra[(v - base) * 3 + 2]);
+  const setPy = (v, y) => { if (v < base) skin.positions[v * 3 + 1] = y; else extra[(v - base) * 3 + 1] = y; };
+  const cellOf = (axisV, v) => { let lo = 0, hi = axisV.length - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (axisV[mid] < v) lo = mid; else hi = mid; } return lo; };
+  const cellsOfBox = (x0, x1, z0, z1) => {
+    const out = [];
+    const i0 = cellOf(xs, x0), i1 = cellOf(xs, x1), j0 = cellOf(zs, z0), j1 = cellOf(zs, z1);
+    // Drawn cells only: a conformed fan's bounding box can reach a hole cell it does not cover.
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (skin.drawn[j * (nx - 1) + i]) out.push(j * (nx - 1) + i);
+    return out;
+  };
+  const tris = [];
+  const cellTris = new Map();
+  const addTri = (t, cells) => {
+    t.cells = cells;
+    tris.push(t);
+    for (const k of cells) { let list = cellTris.get(k); if (!list) { list = []; cellTris.set(k, list); } list.push(t); }
+  };
+  for (let n = 0; n < skin.index.length; n += 3) {
+    const t = [skin.index[n], skin.index[n + 1], skin.index[n + 2]];
+    const X = t.map(px), Z = t.map(pz);
+    addTri(t, cellsOfBox(Math.min(...X) + 1e-9, Math.max(...X) - 1e-9, Math.min(...Z) + 1e-9, Math.max(...Z) - 1e-9));
+  }
+  const bary = (t, x, zM) => {
+    const [a, b, c] = t;
+    const ax = px(a), az = pz(a), bx = px(b), bz = pz(b), qx = px(c), qz = pz(c);
+    const det = (bz - qz) * (ax - qx) + (qx - bx) * (az - qz);
+    if (Math.abs(det) < 1e-14) return null;
+    const wa = ((bz - qz) * (x - qx) + (qx - bx) * (zM - qz)) / det;
+    const wb = ((qz - az) * (x - qx) + (ax - qx) * (zM - qz)) / det;
+    return [wa, wb, 1 - wa - wb];
+  };
+  const W0 = 1e-9; // a barycentric weight this small puts the centre on the opposite edge
+  let added = 0, onVertex = 0;
+  const seen = new Set();
+  for (const [sx, sz] of stems || []) {
+    if (sx < xs[0] || sx > xs[xs.length - 1] || sz < zs[0] || sz > zs[zs.length - 1]) continue;
+    if (skip && skip(sx, sz)) continue;
+    const key = sx + ',' + sz;
+    if (seen.has(key)) continue; // two stems on one centre: one vertex
+    seen.add(key);
+    const cand = new Set();
+    for (const k of cellsOfBox(sx - 1e-7, sx + 1e-7, sz - 1e-7, sz + 1e-7)) for (const t of cellTris.get(k) || []) cand.add(t);
+    let best = null, bestW = null, bestMin = -Infinity;
+    for (const t of cand) {
+      const w = bary(t, sx, sz);
+      if (w && Math.min(...w) > bestMin) { bestMin = Math.min(...w); best = t; bestW = w; }
+    }
+    if (!best || bestMin < -W0) continue; // the centre is on no drawn triangle
+    const y = engineY(sx, sz);
+    const zero = [0, 1, 2].filter((q) => Math.abs(bestW[q]) <= W0);
+    if (zero.length >= 2) { // the centre is already a vertex
+      setPy(best[[0, 1, 2].find((q) => !zero.includes(q))], y);
+      onVertex += 1;
+      continue;
+    }
+    const p = base + extra.length / 3;
+    extra.push(sx, y, sceneZFromWorldZ(sz));
+    added += 1;
+    // Split t = [u, v, w] (its own cyclic order) at p on edge (u, v): [u, p, w] and [p, v, w] keep the winding.
+    const splitEdge = (t, u, v) => {
+      const w = t.find((q) => q !== u && q !== v);
+      const ou = t.indexOf(u), ov = t.indexOf(v);
+      const [a, b] = (ou + 1) % 3 === ov ? [u, v] : [v, u];
+      t[0] = a; t[1] = p; t[2] = w;
+      addTri([p, b, w], t.cells);
+    };
+    if (zero.length === 1) {
+      const u = best[(zero[0] + 1) % 3], v = best[(zero[0] + 2) % 3];
+      const other = [...cand].find((t) => t !== best && t.includes(u) && t.includes(v));
+      splitEdge(best, u, v);
+      if (other) splitEdge(other, u, v);
+    } else {
+      const [a, b, c] = best;
+      best[0] = a; best[1] = b; best[2] = p;
+      addTri([b, c, p], best.cells);
+      addTri([c, a, p], best.cells);
+    }
+  }
+  if (added === 0 && onVertex === 0) {
+    Object.assign(skin, { cellTris, supportVertices: 0, supportOnVertex: 0 });
+    return skin;
+  }
+  const count = base + extra.length / 3;
+  const positions = new Float32Array(count * 3);
+  positions.set(skin.positions);
+  positions.set(extra, base * 3);
+  const relief = new Float32Array(count);
+  relief.set(skin.relief);
+  const pinned = new Uint8Array(count);
+  pinned.set(skin.pinned);
+  pinned.fill(1, base);
+  const index = [];
+  for (const t of tris) index.push(t[0], t[1], t[2]);
+  Object.assign(skin, { positions, relief, pinned, index, triangles: index.length / 3, vertexCount: count, cellTris, supportVertices: added, supportOnVertex: onVertex });
+  return skin;
 }
 
 // World-metre XZ bounds of the vertices an index list actually uses (scene-space positions; z converted back to world zM).
@@ -3562,6 +3848,190 @@ export function rackModuleGeometryData(rack, cx, module, edgeHeightAt, interiorH
     if (local[a * 2 + 1] >= keepFrom && local[b * 2 + 1] >= keepFrom && local[c * 2 + 1] >= keepFrom) index.push(a, b, c);
   }
   return { positions, local, index, triangles: index.length / 3 };
+}
+
+// The strip GLB as a cross-section: its ten vertex columns (local x; the two long edges snapped to +-width/2), each with its
+// rows (local z on the designed grid: edge columns every edgeVertexSpacingM, interior columns every interiorRowSpacingM) and
+// the payload UV of every row. Cached per decoded rack.
+const rackColumnsCache = new WeakMap();
+function rackColumnsOf(rack) {
+  let cols = rackColumnsCache.get(rack);
+  if (cols) return cols;
+  const half = rack.widthM / 2;
+  const n = rack.position.length / 3;
+  const byKey = new Map();
+  for (let i = 0; i < n; i++) {
+    let xl = rack.position[i * 3];
+    let zg = rack.position[i * 3 + 2];
+    const edge = Math.abs(Math.abs(xl) - half) < 0.01;
+    const step = edge ? rack.edgeVertexSpacingM : rack.interiorRowSpacingM;
+    const zs = Math.round((zg + rack.lengthM / 2) / step) * step - rack.lengthM / 2;
+    if (Math.abs(zs - zg) < 0.01) zg = zs;
+    if (edge) xl = Math.sign(xl) * half;
+    const key = xl.toFixed(4);
+    if (!byKey.has(key)) byKey.set(key, { xl, edge, step, rows: [] });
+    byKey.get(key).rows.push({ zg, u: rack.uv[i * 2], v: rack.uv[i * 2 + 1] });
+  }
+  cols = [...byKey.values()].sort((a, b) => a.xl - b.xl);
+  for (const c of cols) c.rows.sort((a, b) => a.zg - b.zg);
+  rackColumnsCache.set(rack, cols);
+  return cols;
+}
+
+// Payload UV of a column at local z: the row's own value on a row, linear between its two neighbouring rows otherwise.
+function rackColumnUvAt(col, zg) {
+  const rows = col.rows;
+  if (zg <= rows[0].zg) return [rows[0].u, rows[0].v];
+  for (let k = 0; k < rows.length - 1; k++) {
+    const a = rows[k], b = rows[k + 1];
+    if (zg === a.zg) return [a.u, a.v];
+    if (zg <= b.zg) {
+      if (zg === b.zg) return [b.u, b.v];
+      const f = (zg - a.zg) / (b.zg - a.zg);
+      return [a.u + f * (b.u - a.u), a.v + f * (b.v - a.v)];
+    }
+  }
+  const last = rows[rows.length - 1];
+  return [last.u, last.v];
+}
+
+// Native layout of an axis-aligned piece [x0M, x1M] x [z0M, z1M] of one rack strip module: its columns (the GLB's ten-column
+// cross-section clipped to the piece, plus exact boundary columns where it is cut) and every column's rows, south to north
+// (local zg descending). The piece keeps the module's own frame (local z = lengthM / 2 - (zM - module.z0M), as in
+// rackModuleGeometryData). No row or column is added except the piece's own boundaries (grid lines within 1 mm of a boundary
+// are dropped to avoid slivers; a boundary within 1e-6 m of a grid line IS that line). Shared by rackPieceGeometryData and
+// the scene's seam plan (stripPieceNatives), so both see the same samples.
+function rackPieceLayout(rack, cx, module, piece) {
+  const cols = rackColumnsOf(rack);
+  const halfLen = rack.lengthM / 2;
+  const xlLo = piece.x0M - cx, xlHi = piece.x1M - cx;
+  const zgHi = halfLen - (piece.z0M - module.z0M); // south boundary
+  const zgLo = halfLen - (piece.z1M - module.z0M); // north boundary
+  const SNAP = 1e-6, SLIVER = 1e-3;
+  const boundaryColumn = (xl) => {
+    const hit = cols.find((c) => Math.abs(c.xl - xl) <= SNAP);
+    return hit ? { ...hit, cut: false } : { xl, edge: false, step: rack.interiorRowSpacingM, rows: null, cut: true };
+  };
+  const pieceCols = [boundaryColumn(xlLo), ...cols.filter((c) => c.xl > xlLo + SLIVER && c.xl < xlHi - SLIVER).map((c) => ({ ...c, cut: false })), boundaryColumn(xlHi)];
+  const gridRows = (step) => {
+    const out = [];
+    for (let k = 0; -halfLen + k * step <= halfLen + 1e-9; k++) out.push(-halfLen + k * step);
+    return out;
+  };
+  const snapToGrid = (zg, grid) => { const g = grid.find((v) => Math.abs(v - zg) <= SNAP); return g === undefined ? zg : g; };
+  for (const col of pieceCols) {
+    const grid = col.rows ? col.rows.map((r) => r.zg) : gridRows(col.step);
+    const inner = grid.filter((v) => v > zgLo + SLIVER && v < zgHi - SLIVER);
+    col.zgs = [snapToGrid(zgHi, grid), ...inner.sort((a, b) => b - a), snapToGrid(zgLo, grid)]; // south to north (zg descending)
+  }
+  return { cols, pieceCols, halfLen, zgHi, zgLo };
+}
+
+// World-space native boundary samples of a strip piece (task multi-2d-view25d-paths-road-v1, repair 5): the x of every column
+// (each column ends on the south and north boundary rows) and the zM of every row of the west and east boundary columns.
+export function stripPieceNatives(rack, cx, module, piece) {
+  const { pieceCols, halfLen } = rackPieceLayout(rack, cx, module, piece);
+  const zOf = (zg) => module.z0M + halfLen - zg;
+  return {
+    xs: pieceCols.map((c) => cx + c.xl),
+    westZs: pieceCols[0].zgs.map(zOf).reverse(),
+    eastZs: pieceCols[pieceCols.length - 1].zgs.map(zOf).reverse(),
+  };
+}
+
+// Scene-space geometry of an arbitrary axis-aligned piece [x0M, x1M] x [z0M, z1M] of one rack strip module (task
+// multi-2d-view25d-paths-road-v1, repair 4: the gravel road removes exactly the strip area it covers), on the native layout
+// of rackPieceLayout. Heights: long-edge columns take edgeHeightAt (the skin's own height), every other vertex
+// interiorHeightAt(x, zM, xl, zg); UVs are the payload's per row, linear between rows / columns at cut lines. Neighbouring
+// columns are zipped south to north exactly like the GLB (tie: edge bands advance the west column, interior bands the east),
+// so a full 20 m piece reproduces rackModuleGeometryData's vertices and its 336 triangles.
+// seam (optional, repair 5) makes the piece's outline share its neighbours' vertex chain exactly:
+// - westZs / eastZs: extra world zM samples inserted as rows of the west / east boundary column;
+// - southXs / northXs: extra world x samples on the south / north boundary row, inserted by splitting the one zipper triangle
+//   that holds that band's boundary edge into a fan from its opposite vertex (no other triangle changes);
+// - boundaryHeightAt(x, zM, xl, zg): height of any boundary vertex (outline), or null to keep the native height.
+// Without seam (or with empty lists and a null-returning boundaryHeightAt) the output is the native piece exactly. Returns
+// { positions, uv, local, index, triangles, vertexCount }.
+export function rackPieceGeometryData(rack, cx, module, piece, edgeHeightAt, interiorHeightAt, seam = null) {
+  const { cols, pieceCols, halfLen } = rackPieceLayout(rack, cx, module, piece);
+  const sSouth = sceneZFromWorldZ(module.z0M);
+  const SNAP = 1e-6;
+  const zgOf = (zM) => halfLen - (zM - module.z0M);
+  const extraIn = (list, lo, hi) => (list || []).filter((v) => v > lo + SNAP && v < hi - SNAP);
+  // Extra rows on the two boundary columns (world zM -> local zg), skipping any within SNAP of an existing row.
+  const addRows = (col, zMs) => {
+    const extra = zMs.map(zgOf).filter((zg) => zg < col.zgs[0] - SNAP && zg > col.zgs[col.zgs.length - 1] + SNAP && !col.zgs.some((r) => Math.abs(r - zg) <= SNAP));
+    if (extra.length) col.zgs = [...new Set([...col.zgs, ...extra])].sort((a, b) => b - a);
+  };
+  if (seam) {
+    addRows(pieceCols[0], seam.westZs || []);
+    addRows(pieceCols[pieceCols.length - 1], seam.eastZs || []);
+  }
+  const uvOf = (col, zg) => {
+    if (!col.cut) return rackColumnUvAt(col, zg);
+    let w = cols[0], e = cols[cols.length - 1];
+    for (let k = 0; k < cols.length - 1; k++) if (cols[k].xl <= col.xl && cols[k + 1].xl >= col.xl) { w = cols[k]; e = cols[k + 1]; break; }
+    const a = rackColumnUvAt(w, zg), b = rackColumnUvAt(e, zg);
+    const f = e.xl === w.xl ? 0 : (col.xl - w.xl) / (e.xl - w.xl);
+    return [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])];
+  };
+  const positions = [], uv = [], local = [];
+  const addVertex = (col, zg, boundary, xWorld) => {
+    const x = xWorld === undefined ? cx + col.xl : xWorld;
+    const sceneZ = sSouth - halfLen + zg;
+    const zM = worldZFromSceneZ(sceneZ);
+    const native = () => (col.edge ? edgeHeightAt(x, zM) : interiorHeightAt(x, zM, col.xl, zg));
+    const over = boundary && seam && seam.boundaryHeightAt ? seam.boundaryHeightAt(x, zM, col.xl, zg) : null;
+    const id = positions.length / 3;
+    positions.push(x, over === null || over === undefined ? native() : over, sceneZ);
+    const [u, v] = uvOf(col, zg);
+    uv.push(u, v);
+    local.push(col.xl, zg);
+    return id;
+  };
+  const last = pieceCols.length - 1;
+  const colVerts = pieceCols.map((col, c) => col.zgs.map((zg, r) => ({ id: addVertex(col, zg, c === 0 || c === last || r === 0 || r === col.zgs.length - 1), zg })));
+  // Extra vertices on a boundary row between two columns, ordered west to east.
+  const rowExtras = (xs, xa, xb, zg) => extraIn(xs, xa, xb).sort((p, q) => p - q).map((x) => addVertex({ xl: x - cx, edge: false, cut: true }, zg, true, x));
+  const index = [];
+  // Emit triangle (p, q, o); if p -> q (or a rotation) is the band's south / north boundary edge with extra vertices, emit a fan
+  // from o over the chain instead (same orientation).
+  const emit = (tri, southPair, northPair, southChain, northChain) => {
+    for (const [pair, chain] of [[southPair, southChain], [northPair, northChain]]) {
+      if (!chain.length) continue;
+      for (let k = 0; k < 3; k++) {
+        const p = tri[k], q = tri[(k + 1) % 3], o = tri[(k + 2) % 3];
+        let seq = null;
+        if (p === pair[0] && q === pair[1]) seq = [p, ...chain, q];
+        else if (p === pair[1] && q === pair[0]) seq = [p, ...chain.slice().reverse(), q];
+        if (!seq) continue;
+        for (let m = 0; m < seq.length - 1; m++) index.push(seq[m], seq[m + 1], o);
+        return;
+      }
+    }
+    index.push(tri[0], tri[1], tri[2]);
+  };
+  for (let c = 0; c < last; c++) {
+    const L = colVerts[c], R = colVerts[c + 1];
+    const xa = cx + pieceCols[c].xl, xb = cx + pieceCols[c + 1].xl;
+    const southChain = seam ? rowExtras(seam.southXs, xa, xb, L[0].zg) : [];
+    const northChain = seam ? rowExtras(seam.northXs, xa, xb, L[L.length - 1].zg) : [];
+    const southPair = [L[0].id, R[0].id], northPair = [L[L.length - 1].id, R[R.length - 1].id];
+    const edgeBand = pieceCols[c].edge || pieceCols[c + 1].edge;
+    let i = 0, j = 0;
+    while (i < L.length - 1 || j < R.length - 1) {
+      let advanceWest;
+      if (i === L.length - 1) advanceWest = false;
+      else if (j === R.length - 1) advanceWest = true;
+      else if (L[i + 1].zg > R[j + 1].zg + 1e-9) advanceWest = true;
+      else if (R[j + 1].zg > L[i + 1].zg + 1e-9) advanceWest = false;
+      else advanceWest = edgeBand;
+      const tri = advanceWest ? [L[i].id, R[j].id, L[i + 1].id] : [L[i].id, R[j].id, R[j + 1].id];
+      emit(tri, southPair, northPair, southChain, northChain);
+      if (advanceWest) i += 1; else j += 1;
+    }
+  }
+  return { positions: new Float32Array(positions), uv: new Float32Array(uv), local: new Float32Array(local), index, triangles: index.length / 3, vertexCount: positions.length / 3 };
 }
 
 // Deterministic decorative scatter for one rack: the same rack always gets the same props in the same places (seeded by
@@ -3955,6 +4425,115 @@ function canonicalSpeciesId(speciesId) {
   return st ? st.speciesId : (speciesId ? String(speciesId) : 'unknown');
 }
 
+// Strip-only part of the repair 5 seam plan: on every interval two pieces share, each piece's outline gains the other's
+// native samples (column x on a row, boundary-column rows on a column, corners included), so the two chains are identical.
+export function stripNeighbourSeams(pieces, natives) {
+  const EPS = 1e-6;
+  const within = (v, lo, hi) => v >= lo - EPS && v <= hi + EPS;
+  return pieces.map((p, n) => {
+    const out = { southXs: [], northXs: [], westZs: [], eastZs: [] };
+    pieces.forEach((q, m) => {
+      if (m === n) return;
+      const x0 = Math.max(p.x0M, q.x0M), x1 = Math.min(p.x1M, q.x1M), z0 = Math.max(p.z0M, q.z0M), z1 = Math.min(p.z1M, q.z1M);
+      if (x1 - x0 > EPS) {
+        const xs = natives[m].xs.filter((x) => within(x, x0, x1));
+        if (Math.abs(q.z1M - p.z0M) <= EPS) out.southXs.push(...xs);
+        if (Math.abs(q.z0M - p.z1M) <= EPS) out.northXs.push(...xs);
+      }
+      if (z1 - z0 > EPS) {
+        if (Math.abs(q.x1M - p.x0M) <= EPS) out.westZs.push(...natives[m].eastZs.filter((z) => within(z, z0, z1)));
+        if (Math.abs(q.x0M - p.x1M) <= EPS) out.eastZs.push(...natives[m].westZs.filter((z) => within(z, z0, z1)));
+      }
+    });
+    return out;
+  });
+}
+
+// Height of the built strip outline at a point on a piece's row (axis 'z') or column (axis 'x'): linear between the two
+// outline vertices around it, from the stored float32 positions; null when no piece outline holds the point.
+function stripOutlineHeightAt(builtPieces, x, zM, axis) {
+  for (const { piece, data } of builtPieces) {
+    const onRow = axis === 'z' && (Math.abs(zM - piece.z0M) <= 1e-6 || Math.abs(zM - piece.z1M) <= 1e-6) && x > piece.x0M && x < piece.x1M;
+    const onCol = axis === 'x' && (Math.abs(x - piece.x0M) <= 1e-6 || Math.abs(x - piece.x1M) <= 1e-6) && zM > piece.z0M && zM < piece.z1M;
+    if (!onRow && !onCol) continue;
+    const pts = [];
+    for (let i = 0; i < data.vertexCount; i++) {
+      const vx = data.positions[i * 3], vz = worldZFromSceneZ(data.positions[i * 3 + 2]);
+      if (onRow && Math.abs(vz - zM) <= 1e-5) pts.push([vx, data.positions[i * 3 + 1]]);
+      if (onCol && Math.abs(vx - x) <= 1e-5) pts.push([vz, data.positions[i * 3 + 1]]);
+    }
+    pts.sort((a, b) => a[0] - b[0]);
+    const s = onRow ? x : zM;
+    for (let k = 0; k < pts.length - 1; k++) {
+      if (pts[k][0] <= s && pts[k + 1][0] >= s) {
+        const f = pts[k + 1][0] === pts[k][0] ? 0 : (s - pts[k][0]) / (pts[k + 1][0] - pts[k][0]);
+        return pts[k][1] + f * (pts[k + 1][1] - pts[k][1]);
+      }
+    }
+  }
+  return null;
+}
+
+// Seam plan for the rack strip pieces (task multi-2d-view25d-paths-road-v1, repair 5). Policy: the skin hole is exactly the
+// strip footprint (no inset), and along every plan boundary a strip piece shares, both sides use one vertex chain. Both skins
+// are built with grid lines through every native strip outline sample, then:
+// - strip long edge / relief skin: the skin re-triangulates its one column of cells beside the edge onto the strip's native
+//   rows (buildReliefSkin conform), so a whole module keeps the GLB's 336-triangle topology;
+// - any other strip outline / relief skin (cut faces, an open module end): on every skin grid cell along the piece outline
+//   whose outside quad is drawn, the piece outline gains every skin grid point, so the two chains are identical;
+// - every strip outline vertex that touches a drawn skin quad takes that skin vertex's stored height (skinY);
+// - strip piece / strip piece: each piece's outline gains the other's native samples on the shared interval (column x on a
+//   row, boundary-column rows on a column) and its corners, so the two chains are identical; heights come from the same
+//   function on both sides.
+// Repair 6: skinWest / skinEast are the corridor racks' skins resolved by geometry (corridor.westAreaId / eastAreaId), and
+// otherSkins every other drawn relief skin (a third rack can border a strip end). Each skin contributes its OWN grid points
+// on the cells it draws beside the outline (rack interiors are disjoint), so no ID order or centre-line filter is involved.
+// Returns { pieces: [{ southXs, northXs, westZs, eastZs }], skins, skinAdjacent(x, zM), skinY(x, zM), beside(skin, x, zM) }.
+export function stripSeamPlan(pieces, natives, neighbourSeams, corridor, skinWest, skinEast, otherSkins = []) {
+  const EPS = 1e-6, PROBE = 1e-7; // skin cells are always wider than EPS (buildReliefSkin merges closer breakpoints)
+  const cx = corridor.centreXM;
+  const skins = [skinWest, skinEast, ...otherSkins].filter(Boolean);
+  const beside = (skin, x, zM) => [[1, 1], [1, -1], [-1, 1], [-1, -1]].some(([a, b]) => reliefSkinDrawnAt(skin, x + a * PROBE, zM + b * PROBE));
+  // Skin rows the skin itself removed from a strip long edge (buildReliefSkin conform): the strip keeps its native chain there.
+  const absorbedOn = (skin, axis, at, v) => (skin.absorbed || []).some((r) => r.axis === axis && Math.abs(r.at - at) <= EPS && v > r.lo && v < r.hi);
+  const merge = (values) => {
+    const out = [];
+    for (const v of values.slice().sort((a, b) => a - b)) if (out.length === 0 || v - out[out.length - 1] > EPS) out.push(v);
+    return out;
+  };
+  const within = (v, lo, hi) => v >= lo - EPS && v <= hi + EPS;
+  // Grid points of [lo, hi] bounding a cell of `skin` that the skin draws on the probe side of the outline.
+  const skinSide = (lo, hi, axisKey, probe) => {
+    const out = [];
+    for (const skin of skins) {
+      const pts = skin[axisKey].filter((v) => within(v, lo, hi));
+      for (let k = 0; k < pts.length - 1; k++) if (probe(skin, (pts[k] + pts[k + 1]) / 2)) out.push(pts[k], pts[k + 1]);
+    }
+    return out;
+  };
+  // Skin grid points on drawn-skin cells of the outline, except where that skin conformed to the strip's chain.
+  const planned = pieces.map((p, n) => {
+    const nb = neighbourSeams[n];
+    const southXs = skinSide(p.x0M, p.x1M, 'xs', (s, x) => reliefSkinDrawnAt(s, x, p.z0M - PROBE) && !absorbedOn(s, 'z', p.z0M, x));
+    const northXs = skinSide(p.x0M, p.x1M, 'xs', (s, x) => reliefSkinDrawnAt(s, x, p.z1M + PROBE) && !absorbedOn(s, 'z', p.z1M, x));
+    const westZs = skinSide(p.z0M, p.z1M, 'zs', (s, zM) => reliefSkinDrawnAt(s, p.x0M - PROBE, zM) && !absorbedOn(s, 'x', p.x0M, zM));
+    const eastZs = skinSide(p.z0M, p.z1M, 'zs', (s, zM) => reliefSkinDrawnAt(s, p.x1M + PROBE, zM) && !absorbedOn(s, 'x', p.x1M, zM));
+    return { southXs: merge([...southXs, ...nb.southXs]), northXs: merge([...northXs, ...nb.northXs]), westZs: merge([...westZs, ...nb.westZs]), eastZs: merge([...eastZs, ...nb.eastZs]) };
+  });
+  const skinAdjacent = (x, zM) => skins.some((s) => beside(s, x, zM));
+  // The skin drawn beside the point wins; where several are drawn beside it, the west rack's skin west of the centre line,
+  // else the east rack's, then any other skin (the scene then sets every other skin drawn beside the vertex to its height).
+  const skinY = (x, zM) => {
+    const order = (x < cx ? [skinWest, skinEast] : [skinEast, skinWest]).concat(otherSkins).filter(Boolean);
+    for (const s of [...order.filter((sk) => beside(sk, x, zM)), ...order]) {
+      const y = reliefSkinVertexY(s, x, zM);
+      if (y !== null) return y;
+    }
+    return null;
+  };
+  return { pieces: planned, skins, skinAdjacent, skinY, beside };
+}
+
 export function buildStandScene(frame, primitives) {
   const rootGroup = new Group();
   const dynamicGeometries = [];
@@ -3979,23 +4558,93 @@ export function buildStandScene(frame, primitives) {
     !areas.filter((a) => a.areaId === corridorRaw.rack1 || a.areaId === corridorRaw.rack2).every(reliefRack)
     ? { ...corridorRaw, modules: corridorRaw.modules.map((m) => ({ ...m, clear: false })), drawnModules: 0, reason: 'Rack 1 and Rack 2 do not both show the Sitka floor' }
     : corridorRaw;
-  const drawnModules = corridor && corridor.available ? corridor.modules.filter((m) => m.clear) : [];
+  // Walking path / gravel road layer (paths-road.js; presentation derivation from the area polygons and standing stems, never a
+  // route). Laid out whenever its payload decoded; drawn once its textures are ready. Only a DRAWN ROAD module takes over the
+  // rack strip, and only over the exact rectangle it covers (stripPiecesAfterRoad): the strip stays drawn across blocked road
+  // modules and beside a partial-width crossing, and a walking path never removes strip (its modules over a retained strip
+  // piece are skipped as 'strip-overlap'). The relief skin is omitted under every drawn run (inset PATHS_ROAD_SKIN_INSET_M)
+  // so the skin cannot poke through the gravel.
+  const pathsRoadAssets = primitives && primitives.pathsRoad && primitives.pathsRoad.available ? primitives.pathsRoad : null;
+  const stripPlanFor = (roadRects) => stripPiecesAfterRoad(corridor, roadRects);
+  const pathsRoadLayout = pathsRoadAssets
+    ? derivePathsRoadLayout(areas, undefined, { stripRectsFor: (roadRects) => stripPlanFor(roadRects).pieces.map(stripPieceRect) })
+    : null;
+  const pathsRoadDraw = Boolean(pathsRoadLayout && pathsRoadAssets.ready);
+  const pathsRoadRects = pathsRoadDraw ? pathsRoadDrawnRects(pathsRoadLayout) : [];
+  const pathsRoadHoles = pathsRoadDraw ? pathsRoadSkinHoles(pathsRoadLayout) : [];
+  const pathsRoadBreaks = pathsRoadSkinBreaks(pathsRoadHoles);
+  const inPathsRoadHole = (x, zM) => pathsRoadHoles.some((h) => pointInRect(h, x, zM));
+  const nearPathsRoad = (x, zM, pad) => pathsRoadRects.some((r) => pointInRect({ ...r, halfAlong: r.halfAlong + pad, halfAcross: r.halfAcross + pad }, x, zM));
+  // Strip pieces to draw: whole clear modules minus the exact rectangles the drawn road modules cover (every clear road
+  // module is drawn when pathsRoadDraw). stripPieces holds axis-aligned piece records ({ label, module, part, x0M, x1M, z0M,
+  // z1M }), each drawn as one mesh by rackPieceGeometryData.
+  const stripPlan = stripPlanFor(pathsRoadDraw ? pathsRoadLayout.road.modules.filter((m) => m.clear).map((m) => m.rect) : []);
+  const stripPieces = stripPlan.pieces;
+  // Native boundary samples of every piece (column x, boundary-column rows): the relief skin gets a grid line through each, so
+  // every strip outline vertex is also a skin grid vertex (repair 5 seam plan, see stripSeamPlan).
+  const stripNatives = stripPieces.map((p) => stripPieceNatives(groundAssets.rack, corridor.centreXM, corridor.modules.find((q) => q.index === p.module), p));
+  const areaSkins = new Map();
+  // Outline lines whose native strip chain the skin conforms to (buildReliefSkin conform, repair 5): both corridor long edges
+  // (chain: the touching pieces' native edge rows) and the south / north rows of every WHOLE module (chain: its column x plus
+  // any neighbouring piece's corner / columns), so a whole module keeps the GLB's 336-triangle topology. Cut pieces' rows and
+  // cut faces instead absorb the skin's grid points (stripSeamPlan).
+  const neighbourSeams = stripNeighbourSeams(stripPieces, stripNatives);
+  const sortedUnique = (values) => [...new Set(values)].sort((a, b) => a - b);
+  const stripConformLines = !corridor || !corridor.available ? [] : [
+    ...[[-1, corridor.centreXM - corridor.widthM / 2, 'westZs', 'x0M'], [1, corridor.centreXM + corridor.widthM / 2, 'eastZs', 'x1M']].map(([side, x, zsKey, xKey]) => {
+      const touching = stripPieces.map((p, n) => [p, stripNatives[n], neighbourSeams[n]]).filter(([p]) => Math.abs(p[xKey] - x) <= 1e-6);
+      return { axis: 'x', at: x, side, chain: sortedUnique(touching.flatMap(([, nat, nb]) => [...nat[zsKey], ...nb[zsKey]])), ranges: touching.map(([p]) => [p.z0M, p.z1M]) };
+    }).filter((l) => l.ranges.length > 0),
+    ...stripPieces.flatMap((p, n) => (p.part !== null ? [] : [
+      { axis: 'z', at: p.z0M, side: -1, chain: sortedUnique([...stripNatives[n].xs, ...neighbourSeams[n].southXs]), ranges: [[p.x0M, p.x1M]] },
+      { axis: 'z', at: p.z1M, side: 1, chain: sortedUnique([...stripNatives[n].xs, ...neighbourSeams[n].northXs]), ranges: [[p.x0M, p.x1M]] },
+    ])),
+  ];
+  // Repair 6 (F-R4-2): the seam step after the strip is built may move a skin vertex only where the skin's own rectangle edge
+  // meets a strip piece outline (a snapped corner, or a vertex another skin is also drawn beside). No stem pin may hold such a
+  // vertex, or the trunk would lose its engine-height contact in the final mesh: between a stem's pin box (radius + pad) and
+  // every such point that a pinned quad could reach (quads are at most gridM wide), the skin gets one extra grid line half-way
+  // across the wider of the two axis gaps. The pinned quads under the trunk then end on that line and are never moved.
+  const pinSeparationBreaks = (rect, pins) => {
+    const out = { xs: [], zs: [] };
+    const on = (v, lo, hi) => v >= lo - 1e-6 && v <= hi + 1e-6;
+    const movable = [];
+    for (const p of stripPieces) {
+      for (const x of [rect.minX, rect.maxX]) for (const z of [p.z0M, p.z1M]) if (on(x, p.x0M, p.x1M) && on(z, rect.minZ, rect.maxZ)) movable.push([x, z]);
+      for (const z of [rect.minZ, rect.maxZ]) for (const x of [p.x0M, p.x1M]) if (on(z, p.z0M, p.z1M) && on(x, rect.minX, rect.maxX)) movable.push([x, z]);
+    }
+    for (const [px, pz, pr] of pins) {
+      const reach = pr + GROUND_RELIEF_STEM_PIN_PAD_M;
+      for (const [qx, qz] of movable) {
+        const gx = Math.abs(qx - px) - reach, gz = Math.abs(qz - pz) - reach; // gap from the pin box to the point, per axis
+        if (gx > GROUND_RELIEF_GRID_M || gz > GROUND_RELIEF_GRID_M) continue; // no quad reaching the pin box holds the point
+        if (Math.max(gx, gz) <= 2e-3) continue; // no room for a line (trunk within 2 mm of the pad): counted as a pin conflict if moved
+        if (gx >= gz) out.xs.push(px + Math.sign(qx - px) * (reach + gx / 2));
+        else out.zs.push(pz + Math.sign(qz - pz) * (reach + gz / 2));
+      }
+    }
+    return out;
+  };
   const reliefPhase = {
     x: corridor && corridor.available ? corridor.centreXM - groundAssets.relief.tileM / 2 : 0,
     sceneZ: corridor && corridor.available ? sceneZFromWorldZ(corridor.zMinM) : 0,
   };
-  const inStrip = (x, zM, pad = 0) => drawnModules.some((m) => zM >= m.z0M - pad && zM <= m.z1M + pad &&
-    Math.abs(x - corridor.centreXM) <= corridor.widthM / 2 + pad);
+  const inStrip = (x, zM, pad = 0) => stripPieces.some((p) => zM >= p.z0M - pad && zM <= p.z1M + pad && x >= p.x0M - pad && x <= p.x1M + pad);
   const reliefHeightAt = (sampler) => (x, zM) => sampler.sampleY(x, zM) +
     GROUND_RELIEF_SCALE * floorReliefAtM(groundAssets.relief, x, zM, reliefPhase) * stemIndex.fadeAt(x, zM);
   const areaHeightAt = new Map();
+  // Per area, the height of the floor triangles actually drawn (relief skin, or the plain ground mesh), null off them. The
+  // path / road layer conforms to this, never to the fitted elevation plane.
+  const areaDrawnSurface = new Map();
   const groundScatter = new Map();
+  // Repair 6 (F-R4-2): stem-contact diagnostics and floor scatter read the FINISHED skins, after the strip seam step.
+  const afterSeamJobs = [];
   const groundDiag = {
     available: Boolean(groundAssets), minSitkaShare: SITKA_FLOOR_MIN_SHARE, reliefScale: GROUND_RELIEF_SCALE, reliefGridM: GROUND_RELIEF_GRID_M,
     stemFadeM: GROUND_RELIEF_STEM_FADE_M,
     displayOnly: 'relief skin, scatter and rack strip are never picked; picking, tree bases and coordinates use the engine elevations',
     calibration: 'scatter densities and the relief amplitude are visual calibration (not measured, not simulated)',
-    areas: [], scatter: {}, scatterTriangles: 0, corridor: null, rackStrip: { modules: 0, triangles: 0, meshRects: [] },
+    areas: [], scatter: {}, scatterTriangles: 0, corridor: null, rackStrip: { modules: 0, triangles: 0, meshRects: [], seamSnappedCorners: 0, seamJunctionsMatched: 0, seamSnapMaxDeltaM: 0, seamStemPinConflicts: 0 },
   };
 
   let minX = Infinity, maxX = -Infinity;
@@ -4097,16 +4746,31 @@ export function buildStandScene(frame, primitives) {
         surface: sitkaFloor ? 'sitka-floor' : (primitives.groundTexture ? 'forest-floor' : 'procedural') };
       const rect = sitkaFloor ? axisAlignedRectXZ(area.polygon) : null;
       let heightAt = rect ? reliefHeightAt(sampler) : (x, zM) => sampler.sampleY(x, zM);
+      // The plain ground mesh is the drawn floor unless the relief skin below replaces it.
+      if (!rect) areaDrawnSurface.set(area.areaId, createTriangleHeightQuery(positions));
       if (rect) {
         // Display-only relief skin over the engine ground (the pick ground above stays exactly at the engine elevations).
-        const breaksX = corridor && corridor.available ? [corridor.centreXM - corridor.widthM / 2, corridor.centreXM + corridor.widthM / 2] : [];
-        const breaksZ = drawnModules.flatMap((m) => [m.z0M, m.z1M]);
+        // Skin grid lines run through every strip piece's columns and through every row of its west / east boundary columns
+        // (repair 5), so every native strip outline vertex is a skin grid vertex; stripSeamPlan then adds the skin's own extra
+        // grid points (path / road hole edges, the 0.5 m subdivision) to the strip outline.
+        const breaksX = (corridor && corridor.available ? [corridor.centreXM - corridor.widthM / 2, corridor.centreXM + corridor.widthM / 2] : [])
+          .concat(stripNatives.flatMap((n) => n.xs), pathsRoadBreaks.xs);
+        const breaksZ = stripNatives.flatMap((n) => [...n.westZs, ...n.eastZs]).concat(pathsRoadBreaks.zs);
         const engineY = (x, zM) => sampler.sampleY(x, zM);
         // Every stem whose trunk reaches this rack's grid (a neighbour rack's edge stems included) pins the quads under it.
         const pinReach = (r) => r + GROUND_RELIEF_STEM_PIN_PAD_M;
         const pins = stemIndex.stems().filter(([x, z, r]) => x >= rect.minX - pinReach(r) && x <= rect.maxX + pinReach(r) &&
           z >= rect.minZ - pinReach(r) && z <= rect.maxZ + pinReach(r));
-        const skin = buildReliefSkin(rect, heightAt, engineY, (x, zM) => inStrip(x, zM), breaksX, breaksZ, GROUND_RELIEF_GRID_M, pins);
+        const pinBreaks = pinSeparationBreaks(rect, pins);
+        const skin = buildReliefSkin(rect, heightAt, engineY, (x, zM) => inStrip(x, zM) || inPathsRoadHole(x, zM), breaksX.concat(pinBreaks.xs),
+          breaksZ.concat(pinBreaks.zs), GROUND_RELIEF_GRID_M, pins, GROUND_RELIEF_STEM_PIN_PAD_M, stripConformLines);
+        skin.pinSeparationLines = pinBreaks.xs.length + pinBreaks.zs.length;
+        // Repair 7 (F-R5-1): stem contact by construction. Every stem centre on a drawn skin triangle is a vertex at the engine
+        // height, so the finished mesh passes through the engine ground under every trunk even where the seam step later moves
+        // a pinned grid vertex (inside the 2 mm guard, where pinSeparationBreaks has no room for a line) or a conformed fan
+        // spans the pin box. The separation lines stay as a quality aid for the ground around the trunk.
+        addStemSupportVertices(skin, pins, engineY, (x, zM) => inStrip(x, zM) || inPathsRoadHole(x, zM));
+        areaSkins.set(area.areaId, skin);
         // From here on the rack's displayed height is the drawn triangle surface itself (scatter, strip edges and diagnostics).
         const continuousAt = heightAt;
         heightAt = (x, zM) => { const y = reliefSkinSurfaceAt(skin, x, zM); return y === null ? continuousAt(x, zM) : y; };
@@ -4131,40 +4795,65 @@ export function buildStandScene(frame, primitives) {
         skinGeo.computeBoundingSphere();
         skinGeo.name = 'ground-relief-' + area.areaId;
         dynamicGeometries.push(skinGeo);
+        skin.geometry = skinGeo; // repair 5: strip-edge corners (skin.tVertices) are snapped once the strip is built
         const skinMat = groundSkinMaterial(groundMap, groundAssets.mossTexture, isFocused);
         dynamicMaterials.push(skinMat);
         const skinMesh = new Mesh(skinGeo, skinMat);
         skinMesh.name = 'ground-relief:' + area.areaId;
         skinMesh.receiveShadow = true;
         skinMesh.raycast = () => {}; // display only: picks land on the engine-elevation ground
-        skinMesh.userData = { role: 'ground-relief', areaId: area.areaId };
+        skinMesh.userData = { role: 'ground-relief', areaId: area.areaId, gridVertices: skin.nx * skin.nz };
         rootGroup.add(skinMesh);
         groundMesh.visible = false; // still the pick surface (the raycaster ignores visibility), no longer drawn
-        let maxAbs = 0;
-        for (const r of skin.relief) maxAbs = Math.max(maxAbs, Math.abs(r));
-        // Stem-base diagnostic on the DRAWN mesh: the interpolated triangle surface at every stem centre of this rack (any
-        // status) against the engine height. Stems under a drawn strip module (felled stumps only) sit on the strip, not the skin.
-        let stemOffset = 0, stemChecked = 0, stemUnderStrip = 0;
-        for (const item of (area.items || [])) {
-          const s = stemOf(area, item);
-          if (inStrip(s.xM, s.zM)) { stemUnderStrip += 1; continue; }
-          const y = reliefSkinSurfaceAt(skin, s.xM, s.zM);
-          if (y === null) continue;
-          stemChecked += 1;
-          stemOffset = Math.max(stemOffset, Math.abs(y - sampler.sampleY(s.xM, s.zM)));
-        }
         Object.assign(diag, { relief: true, reliefVertices: skin.vertexCount, reliefTriangles: skin.triangles, holeQuads: skin.holeQuads,
-          pinnedVertices: skin.pinnedVertices, maxAbsDisplacementM: Number(maxAbs.toFixed(4)), stemBaseMaxOffsetM: stemOffset,
-          stemBaseChecked: stemChecked, stemBaseUnderStrip: stemUnderStrip, stemBaseMeasure: 'drawn triangle surface at the stem centre' });
+          pinnedVertices: skin.pinnedVertices, pinSeparationLines: skin.pinSeparationLines, stemSupportVertices: skin.supportVertices,
+          stemSupportOnVertex: skin.supportOnVertex });
+        // Stem-base diagnostic on the FINAL drawn mesh (after the strip seam step): the interpolated triangle surface at every
+        // stem centre of this rack (any status) against the engine height. Stems under a drawn strip module (felled stumps
+        // only) sit on the strip, not the skin. The displacement maximum is read from the final vertices too.
+        afterSeamJobs.push(() => {
+          let maxAbs = 0;
+          for (let i = 0; i < skin.vertexCount; i++) {
+            maxAbs = Math.max(maxAbs, Math.abs(skin.positions[i * 3 + 1] - engineY(skin.positions[i * 3], worldZFromSceneZ(skin.positions[i * 3 + 2]))));
+          }
+          let stemOffset = 0, stemChecked = 0, stemUnderStrip = 0, stemOverTol = 0, rimOffset = 0, rimSamples = 0;
+          for (const item of (area.items || [])) {
+            const s = stemOf(area, item);
+            if (inStrip(s.xM, s.zM)) { stemUnderStrip += 1; continue; }
+            const y = reliefSkinSurfaceAt(skin, s.xM, s.zM);
+            if (y === null) continue;
+            stemChecked += 1;
+            const d = Math.abs(y - sampler.sampleY(s.xM, s.zM));
+            stemOffset = Math.max(stemOffset, d);
+            if (d > 1e-6) stemOverTol += 1;
+            // Repair 7: the trunk rim (8 points at the stem radius on drawn skin cells). The centre is a support vertex; the
+            // rim follows the grid vertices around it, which the seam step may have moved, so this reads the finished mesh.
+            for (let k = 0; k < 8; k++) {
+              const rx = s.xM + s.r * Math.cos((k * Math.PI) / 4), rz = s.zM + s.r * Math.sin((k * Math.PI) / 4);
+              const onDrawn = [[1, 1], [1, -1], [-1, 1], [-1, -1]].some(([a, b]) => reliefSkinDrawnAt(skin, rx + a * 1e-7, rz + b * 1e-7));
+              if (inStrip(rx, rz) || inPathsRoadHole(rx, rz) || !onDrawn) continue;
+              rimSamples += 1;
+              rimOffset = Math.max(rimOffset, Math.abs(reliefSkinSurfaceAt(skin, rx, rz) - sampler.sampleY(rx, rz)));
+            }
+          }
+          Object.assign(diag, { maxAbsDisplacementM: Number(maxAbs.toFixed(4)), stemBaseMaxOffsetM: stemOffset,
+            stemBaseChecked: stemChecked, stemBaseUnderStrip: stemUnderStrip, stemBaseOverTolerance: stemOverTol,
+            stemBaseMeasure: 'drawn triangle surface at the stem centre', stemRimMaxOffsetM: rimOffset, stemRimSamples: rimSamples });
+        });
         areaHeightAt.set(area.areaId, heightAt);
+        areaDrawnSurface.set(area.areaId, (x, zM) => reliefSkinSurfaceAt(skin, x, zM));
       }
       groundDiag.areas.push(diag);
       if (sitkaFloor) {
-        const recs = floorScatterRecords(area, heightAt, groundAssets.props, stemIndex, (x, zM, reach) => inStrip(x, zM, reach));
-        for (const [key, list] of Object.entries(recs)) {
-          if (!groundScatter.has(key)) groundScatter.set(key, []);
-          groundScatter.get(key).push(...list);
-        }
+        // Scatter heights come from the finished skin (heightAt reads the skin's final vertices), so it runs after the seam step.
+        const scatterHeightAt = heightAt;
+        afterSeamJobs.push(() => {
+          const recs = floorScatterRecords(area, scatterHeightAt, groundAssets.props, stemIndex, (x, zM, reach) => inStrip(x, zM, reach) || nearPathsRoad(x, zM, reach));
+          for (const [key, list] of Object.entries(recs)) {
+            if (!groundScatter.has(key)) groundScatter.set(key, []);
+            groundScatter.get(key).push(...list);
+          }
+        });
       }
     }
 
@@ -5613,8 +6302,106 @@ export function buildStandScene(frame, primitives) {
   addMesh(makeInstanced(primitives.geometries.unitBrokenTube, primitives.materials.shelterExpired, brokenTubes, uprightTilted), 'mg-shelter-expired', { cast: true, receive: false });
   addMesh(makeInstanced(primitives.geometries.unitStake, primitives.materials.stake, stakes, uprightTilted), 'mg-shelter-stake', { cast: true, receive: false });
 
-  // Sitka floor scatter (presentation only): one instanced batch per prop, receives shadow, casts none, never picked.
+  // Extraction rack strip, then (repair 6) the stem diagnostics and floor scatter on the finished skins, then the scatter
+  // batches. Sitka floor scatter (presentation only): one instanced batch per prop, receives shadow, casts none, never picked.
   if (groundAssets) {
+    // Extraction rack strip modules on the Rack 1 / Rack 2 corridor (display only, never picked). Interior heights come from
+    // the rack micro-relief (ruts pressed into the floor relief), scaled like the skin; long edges take the skin's heights.
+    // West / east racks by geometry (corridor.westAreaId / eastAreaId, repair 6), whatever the order of knownAreaIds.
+    const hWest = corridor ? areaHeightAt.get(corridor.westAreaId) : null;
+    const hEast = corridor ? areaHeightAt.get(corridor.eastAreaId) : null;
+    if (stripPieces.length > 0 && hWest && hEast) {
+      const rack = groundAssets.rack;
+      const sWest = areaSamplers.get(corridor.westAreaId);
+      const sEast = areaSamplers.get(corridor.eastAreaId);
+      const west = (x) => x < corridor.centreXM;
+      const edgeAt = (x, zM) => (west(x) ? hWest : hEast)(x, zM);
+      const interiorAt = (x, zM, xl, zg) => (west(x) ? sWest : sEast).sampleY(x, zM) + GROUND_RELIEF_SCALE *
+        sampleHeightmapM(rack.relief, (xl + rack.widthM / 2) / rack.widthM, (zg + rack.lengthM / 2) / rack.lengthM, false) * stemIndex.fadeAt(x, zM);
+      // Every other drawn relief skin takes part too (a third rack can border a strip end, repair 6 F-R4-3).
+      const otherSkins = [...areaSkins.entries()].filter(([id]) => id !== corridor.westAreaId && id !== corridor.eastAreaId).map(([, sk]) => sk);
+      const seams = stripSeamPlan(stripPieces, stripNatives, neighbourSeams, corridor, areaSkins.get(corridor.westAreaId), areaSkins.get(corridor.eastAreaId), otherSkins);
+      const builtPieces = [];
+      for (let n = 0; n < stripPieces.length; n++) {
+        const m = stripPieces[n];
+        const module = corridor.modules.find((q) => q.index === m.module);
+        // Outline heights: a vertex touching a drawn skin quad takes that skin vertex's stored height (it is one, by the shared
+        // grid); a strip-only vertex on a module join takes the northern module's south-row height (the rack relief map does
+        // not tile exactly, <= 1.1 mm), so both modules' join rows agree; every other vertex keeps its native height.
+        const boundaryHeightAt = (x, zM, xl) => {
+          if (seams.skinAdjacent(x, zM)) { const y = seams.skinY(x, zM); return y === null ? edgeAt(x, zM) : y; }
+          if (Math.abs(zM - m.z1M) <= 1e-6 && corridor.modules.some((q) => q.index !== m.module && Math.abs(q.z0M - zM) <= 1e-6)) return interiorAt(x, zM, xl, rack.lengthM / 2);
+          return null;
+        };
+        const data = rackPieceGeometryData(rack, corridor.centreXM, module, m, edgeAt, interiorAt, { ...seams.pieces[n], boundaryHeightAt });
+        builtPieces.push({ piece: m, data });
+        const geo = new BufferGeometry();
+        geo.setAttribute('position', new Float32BufferAttribute(data.positions, 3));
+        geo.setAttribute('uv', new Float32BufferAttribute(data.uv, 2));
+        geo.setIndex(new BufferAttribute(new Uint16Array(data.index), 1));
+        geo.computeVertexNormals();
+        geo.computeBoundingBox();
+        geo.computeBoundingSphere();
+        geo.name = 'rack-strip-' + m.label;
+        dynamicGeometries.push(geo);
+        const mesh = new Mesh(geo, groundAssets.rackMaterial);
+        mesh.name = 'rack-strip:' + m.label;
+        mesh.receiveShadow = true;
+        mesh.raycast = () => {};
+        mesh.userData = { role: 'rack-strip', module: m.module, span: m.part };
+        rootGroup.add(mesh);
+        meshCatalog.push({ name: mesh.name, count: data.triangles, material: 'rack-strip', role: 'ground' });
+        groundDiag.rackStrip.modules += 1;
+        groundDiag.rackStrip.triangles += data.triangles;
+        // The drawn footprint, measured from the vertices this module's triangles actually use (world metres).
+        groundDiag.rackStrip.meshRects.push({ label: m.label, module: m.module, span: m.part, ...meshRectXZ(data.positions, data.index) });
+      }
+      // A skin corner on a strip edge that is not a strip vertex (where a skin's own edge ends on a whole module's end row, see
+      // buildReliefSkin tVertices) takes the strip edge's own height there, in every skin, so the edge stays closed.
+      // Likewise, where a strip outline vertex has more than one skin drawn beside it (a cut row across the centre line, or
+      // where a third rack meets a corridor rack at the strip end), every skin whose height it did not take is set to it: the
+      // racks' planes are fitted separately and can differ there (their own skin-to-skin step is unchanged elsewhere).
+      // Every skin drawn beside the strip takes part (repair 6). pinSeparationBreaks keeps pinned grid vertices off the moved
+      // set where it has room; seamStemPinConflicts is the raw count of pinned grid vertices moved anyway (the seam wins, inside
+      // the 2 mm guard). Stem contact does not depend on it: every stem centre is a support vertex (repair 7), never moved here,
+      // and the diagnostics after this step report the final centre (stemBaseOverTolerance) and rim (stemRimMaxOffsetM).
+      groundDiag.rackStrip.seamSnappedCorners = 0;
+      groundDiag.rackStrip.seamJunctionsMatched = 0;
+      groundDiag.rackStrip.seamSnapMaxDeltaM = 0; // how far a snapped skin vertex moved (scatter and stem diagnostics run after this)
+      groundDiag.rackStrip.seamStemPinConflicts = 0;
+      const onOutline = (piece, x, zM) => Math.abs(x - piece.x0M) <= 1e-5 || Math.abs(x - piece.x1M) <= 1e-5 || Math.abs(zM - piece.z0M) <= 1e-5 || Math.abs(zM - piece.z1M) <= 1e-5;
+      for (const skin of seams.skins) {
+        let snapped = 0;
+        const setY = (vertex, y) => {
+          if (skin.pinned[vertex]) groundDiag.rackStrip.seamStemPinConflicts += 1;
+          groundDiag.rackStrip.seamSnapMaxDeltaM = Math.max(groundDiag.rackStrip.seamSnapMaxDeltaM, Math.abs(y - skin.positions[vertex * 3 + 1]));
+          skin.positions[vertex * 3 + 1] = y;
+          skin.geometry.getAttribute('position').setY(vertex, y);
+          snapped += 1;
+        };
+        for (const t of skin.tVertices || []) {
+          const y = stripOutlineHeightAt(builtPieces, t.x, t.zM, t.axis);
+          if (y === null) continue;
+          setY(t.vertex, y);
+          groundDiag.rackStrip.seamSnappedCorners += 1;
+        }
+        for (const { piece, data } of builtPieces) {
+          for (let i = 0; i < data.vertexCount; i++) {
+            const x = data.positions[i * 3], zM = worldZFromSceneZ(data.positions[i * 3 + 2]);
+            if (!onOutline(piece, x, zM) || !seams.beside(skin, x, zM)) continue;
+            const k = skinVertexIndex(skin, x, zM);
+            if (k < 0 || skin.positions[k * 3 + 1] === data.positions[i * 3 + 1]) continue;
+            setY(k, data.positions[i * 3 + 1]);
+            groundDiag.rackStrip.seamJunctionsMatched += 1;
+          }
+        }
+        if (snapped > 0) {
+          skin.geometry.getAttribute('position').needsUpdate = true;
+          skin.geometry.computeVertexNormals();
+        }
+      }
+    }
+    for (const job of afterSeamJobs) job();
     const sPos = new Vector3();
     const sQuat = new Quaternion();
     const sScale = new Vector3();
@@ -5634,44 +6421,86 @@ export function buildStandScene(frame, primitives) {
       groundDiag.scatter[key] = recs.length;
       groundDiag.scatterTriangles += recs.length * prop.triangles;
     }
-    // Extraction rack strip modules on the Rack 1 / Rack 2 corridor (display only, never picked). Interior heights come from
-    // the rack micro-relief (ruts pressed into the floor relief), scaled like the skin; long edges take the skin's heights.
-    const h1 = corridor ? areaHeightAt.get(corridor.rack1) : null;
-    const h2 = corridor ? areaHeightAt.get(corridor.rack2) : null;
-    if (drawnModules.length > 0 && h1 && h2) {
-      const rack = groundAssets.rack;
-      const s1 = areaSamplers.get(corridor.rack1);
-      const s2 = areaSamplers.get(corridor.rack2);
-      const west = (x) => x < corridor.centreXM;
-      const edgeAt = (x, zM) => (west(x) ? h1 : h2)(x, zM);
-      const interiorAt = (x, zM, xl, zg) => (west(x) ? s1 : s2).sampleY(x, zM) + GROUND_RELIEF_SCALE *
-        sampleHeightmapM(rack.relief, (xl + rack.widthM / 2) / rack.widthM, (zg + rack.lengthM / 2) / rack.lengthM, false) * stemIndex.fadeAt(x, zM);
-      for (const m of drawnModules) {
-        const data = rackModuleGeometryData(rack, corridor.centreXM, m, edgeAt, interiorAt);
-        const geo = new BufferGeometry();
-        geo.setAttribute('position', new Float32BufferAttribute(data.positions, 3));
-        geo.setAttribute('uv', new BufferAttribute(rack.uv, 2));
-        geo.setIndex(new BufferAttribute(new Uint16Array(data.index), 1));
-        geo.computeVertexNormals();
-        geo.computeBoundingBox();
-        geo.computeBoundingSphere();
-        geo.name = 'rack-strip-' + m.index;
-        dynamicGeometries.push(geo);
-        const mesh = new Mesh(geo, groundAssets.rackMaterial);
-        mesh.name = 'rack-strip:' + m.index;
-        mesh.receiveShadow = true;
-        mesh.raycast = () => {};
-        mesh.userData = { role: 'rack-strip', module: m.index };
+  }
+  // Rack strip accounting: eligible (clear) modules, the exact pieces planned after the drawn road took its share, the exact
+  // rectangles the road replaced (with areas), and (modules / triangles / meshRects above) what was actually drawn: one mesh
+  // per piece, so rackStrip.modules counts drawn pieces.
+  const pieceOut = (p) => ({ label: p.label, module: p.module, x0M: Number(p.x0M.toFixed(3)), x1M: Number(p.x1M.toFixed(3)),
+    z0M: Number(p.z0M.toFixed(3)), z1M: Number(p.z1M.toFixed(3)), areaM2: Number(((p.x1M - p.x0M) * (p.z1M - p.z0M)).toFixed(3)) });
+  Object.assign(groundDiag.rackStrip, {
+    eligibleModules: stripPlan.eligibleModules.length,
+    eligibleModuleIndices: stripPlan.eligibleModules,
+    plannedPieces: stripPieces.map(pieceOut),
+    drawnPieces: groundDiag.rackStrip.meshRects.map((r) => r.label),
+    replacedRects: stripPlan.replaced,
+    eligibleAreaM2: stripPlan.eligibleAreaM2,
+    keptAreaM2: stripPlan.keptAreaM2,
+    replacedAreaM2: stripPlan.replacedAreaM2,
+    droppedSliverAreaM2: stripPlan.droppedSliverAreaM2,
+    approximatedCuts: stripPlan.approximatedCuts,
+  });
+  // corridor.drawnModules / drawnPieces count the strip meshes actually created; eligibleModules keeps the trunk-clear module
+  // count before any road replacement.
+  groundDiag.corridor = corridor
+    ? { ...corridor, eligibleModules: corridor.drawnModules, drawnModules: groundDiag.rackStrip.modules, drawnPieces: groundDiag.rackStrip.modules }
+    : corridor;
+
+  // Walking path / gravel road / gravel patches (display only, never picked, never cast shadows). Each vertex follows the
+  // floor triangles the viewer sees (areaDrawnSurface: the relief skin, or the plain ground mesh) of the displayed area
+  // containing the point, then of the corridor's own area, then of any other area; only off every drawn floor does it fall
+  // back to an area's elevation sampler. drawn / drawnOutput report what was actually built (zero while textures are
+  // pending or failed, or when no module is eligible); layoutEligible reports what the gates allow.
+  const noDrawnOutput = () => ({ modules: { road: 0, path: 0 }, patches: 0, patchRects: [], meshes: [], meshCount: 0, triangles: { road: 0, path: 0, patch: 0, total: 0 } });
+  const stripDiag = {
+    replacedBy: 'drawn road modules only, by exact covered rectangle; a walking path never removes strip',
+    replacedRects: stripPlan.replaced, replacedAreaM2: stripPlan.replacedAreaM2, plannedPieces: stripPieces.length, eligibleModules: stripPlan.eligibleModules.length,
+  };
+  if (!pathsRoadAssets) {
+    const pr = primitives && primitives.pathsRoad;
+    groundDiag.pathsRoad = { available: false, drawn: false, state: pr ? pr.state : 'unavailable', error: pr ? pr.error : 'no paths-road assets',
+      displayOnly: true, layoutEligible: null, drawnOutput: noDrawnOutput(), strip: stripDiag };
+  } else {
+    const prDiag = pathsRoadAssets.diagnostics();
+    groundDiag.pathsRoad = {
+      available: true,
+      drawn: false,
+      state: pathsRoadAssets.state,
+      error: pathsRoadAssets.error,
+      displayOnly: true,
+      sourceHashes: { manifestSha256: prDiag.source.manifestSha256, sha256SumsSha256: prDiag.source.sha256SumsSha256, files: prDiag.source.files },
+      ...pathsRoadLayoutSummary(pathsRoadLayout),
+      drawnOutput: noDrawnOutput(),
+      textures: prDiag.textures.map((t) => ({ key: t.key, role: t.role, colorSpace: t.colorSpace, decoded: t.decoded })),
+      materials: prDiag.materials,
+      strip: stripDiag,
+      skinHoles: pathsRoadHoles.length,
+      skinHoleInsetM: PATHS_ROAD_SKIN_INSET_M,
+      terrain: 'the drawn floor triangles (relief skin or plain ground mesh) under each vertex, area sampler only off them; '
+        + 'vertex y = drawn floor + GLB local height; a patch sits on its host piece\'s drawn surface + its own local height',
+    };
+    if (pathsRoadDraw) {
+      const terrainAt = (x, zM, fallbackAreaId) => {
+        const containing = areas.find((a) => Array.isArray(a.polygon) && a.polygon.length >= 3 && pointInPolygonXZ(x, zM, a.polygon));
+        const fallback = areas.find((a) => a.areaId === fallbackAreaId);
+        for (const area of [containing, fallback, ...areas]) {
+          const surface = area ? areaDrawnSurface.get(area.areaId) : null;
+          const y = surface ? surface(x, zM) : null;
+          if (y !== null) return y;
+        }
+        const area = containing || fallback || areas[0];
+        const sampler = area ? areaSamplers.get(area.areaId) : null;
+        return sampler ? sampler.sampleY(x, zM) : DEFAULT_ELEVATION_M;
+      };
+      const layer = buildPathsRoadLayer(pathsRoadLayout, pathsRoadAssets, terrainAt, dynamicGeometries);
+      for (const mesh of layer.meshes) {
         rootGroup.add(mesh);
-        meshCatalog.push({ name: mesh.name, count: data.triangles, material: 'rack-strip', role: 'ground' });
-        groundDiag.rackStrip.modules += 1;
-        groundDiag.rackStrip.triangles += data.triangles;
-        // The drawn footprint, measured from the vertices this module's triangles actually use (world metres).
-        groundDiag.rackStrip.meshRects.push({ module: m.index, ...meshRectXZ(data.positions, data.index) });
+        meshCatalog.push({ name: mesh.name, count: mesh.geometry.index.count / 3, material: mesh.material.name, role: 'ground' });
       }
+      groundDiag.pathsRoad.drawnOutput = { modules: layer.diag.modules, patches: layer.diag.patches, patchRects: layer.diag.patchRects,
+        meshes: layer.diag.meshes, meshCount: layer.meshes.length, triangles: layer.diag.triangles };
+      groundDiag.pathsRoad.drawn = layer.meshes.length > 0;
     }
   }
-  groundDiag.corridor = corridor;
 
   const billboardLayer = createBillboardLayer(billboards, occluders, primitives, rootGroup, meshCatalog, dynamicGeometries);
 
