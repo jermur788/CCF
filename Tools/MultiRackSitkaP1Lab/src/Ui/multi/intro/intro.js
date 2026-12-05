@@ -51,10 +51,23 @@ function noteFailures(dialog, kind, results) {
   dialog.dataset.introError = failed.join(' ');
 }
 
+// The whole /multi workspace shares these three faces, not just the introduction. The first call starts the fetches; every
+// later call gets the same promise, so the fonts are requested once per page load. It never rejects: it resolves to the
+// allSettled results, and a failed face simply leaves the page on the fallback system fonts named in the stylesheets.
+let bundledFonts = null;
+export function ensureBundledFonts() {
+  if (!bundledFonts) {
+    bundledFonts = typeof FontFace === 'function' && typeof document !== 'undefined' && document.fonts
+      ? Promise.allSettled(FONT_FILES.map((file) => loadFont(file)))
+      : Promise.resolve([{ status: 'rejected', reason: new Error('FontFace is not available') }]);
+  }
+  return bundledFonts;
+}
+
 function loadAssets(dialog) {
   Promise.allSettled(ART_ROUTES.map((_route, index) => loadPainting(dialog, index)))
     .then((results) => noteFailures(dialog, 'art', results));
-  Promise.allSettled(FONT_FILES.map((file) => loadFont(file)))
+  ensureBundledFonts()
     .then((results) => noteFailures(dialog, 'fonts', results));
 }
 
