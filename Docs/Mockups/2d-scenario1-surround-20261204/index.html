@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scenario 1 surrounding countryside — three backdrop options (preview only)</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1523; color: #e8edf2;
+    font: 14px/1.35 system-ui, "Segoe UI", Roboto, Arial, sans-serif; }
+  #stage { position: absolute; inset: 0; }
+  #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+  #view:active { cursor: grabbing; }
+  .bar { position: absolute; left: 0; right: 0; top: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center;
+    padding: 8px 12px; background: rgba(11, 21, 35, .88); border-bottom: 1px solid rgba(255, 255, 255, .14); }
+  .group { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .group > span { margin-right: 4px; color: #a9b7c6; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
+  button { padding: 6px 11px; border: 1px solid rgba(255, 255, 255, .22); border-radius: 6px; background: #16263b; color: inherit;
+    font: inherit; cursor: pointer; }
+  button:hover { background: #1e3350; }
+  button:focus-visible { outline: 2px solid #f5d57a; outline-offset: 1px; }
+  button[aria-pressed="true"] { background: #f5d57a; border-color: #f5d57a; color: #17202b; font-weight: 600; }
+  .panel { position: absolute; padding: 7px 11px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 8px;
+    background: rgba(11, 21, 35, .82); }
+  #caption { left: 12px; bottom: 12px; max-width: min(560px, calc(100% - 290px)); }
+  #caption b { display: block; margin-bottom: 2px; color: #f5d57a; }
+  #stats { right: 12px; bottom: 12px; min-width: 215px; font-size: 12px; font-variant-numeric: tabular-nums; color: #c9d4df; }
+  #stats div { white-space: nowrap; }
+  #error { left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 640px; border-color: #e0795c; white-space: pre-wrap; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="view" aria-label="Preview of the Scenario 1 stand and its surrounding countryside"></canvas>
+
+  <div class="bar" role="toolbar" aria-label="Preview controls">
+    <div class="group" id="option-buttons">
+      <span>Backdrop</span>
+      <button type="button" data-option="0" aria-pressed="false" title="Key 0">Flat green (current)</button>
+      <button type="button" data-option="1" aria-pressed="false" title="Key 1">1 · Upland pasture</button>
+      <button type="button" data-option="2" aria-pressed="false" title="Key 2">2 · Working forest</button>
+      <button type="button" data-option="3" aria-pressed="false" title="Key 3">3 · Valley farmland</button>
+    </div>
+    <div class="group" id="camera-buttons">
+      <span>Camera</span>
+      <button type="button" data-camera="angled" aria-pressed="false" title="Key T toggles">Angled ~40°</button>
+      <button type="button" data-camera="overhead" aria-pressed="false" title="Key T toggles">Overhead</button>
+      <button type="button" data-camera="reset" title="Key R">Reset view</button>
+    </div>
+    <div class="group">
+      <span>Extras</span>
+      <button type="button" id="toggle-line" aria-pressed="true" title="Pale survey line on the exact 0.16 ha edge">Boundary line</button>
+      <button type="button" id="measure" title="Renders 120 frames while turning the camera and reports the average cost">Measure speed</button>
+    </div>
+  </div>
+
+  <div class="panel" id="caption" aria-live="polite"><b id="caption-title">Loading…</b><span id="caption-text"></span></div>
+  <div class="panel" id="stats">
+    <div id="stat-scene">—</div>
+    <div id="stat-speed">Speed: press “Measure speed”</div>
+    <div>Drag: turn · Right-drag: pan · Wheel: zoom</div>
+  </div>
+  <div class="panel" id="error" hidden></div>
+</div>
+
+<!-- Classic scripts only, so the page also works when opened by double-click (file://). No network requests. -->
+<script src="vendor/three-vendor-payload.js"></script>
+<script src="preview-kit.js"></script>
+<script src="preview-options.js"></script>
+<script src="preview.js"></script>
+</body>
+</html>

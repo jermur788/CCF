@@ -1,0 +1,1315 @@
+// Countryside surround for the Angled 2.5D Stand View: owner-approved "Round 2 Option 3 — Sheltered valley farmland and
+// mixed hedgerows" (Docs/Mockups/2d-scenario1-surround-20261204, task multi-2d-view25d-option3-surround-v1).
+//
+// PRESENTATION ONLY. Everything here is fixed scenery outside the managed stand: a continuous mixed hedge right round the
+// stand, a patchwork of pasture / hay / rushy / barley fields divided by hedges, a hedged farm lane past the south boundary,
+// field trees, small copses on the valley sides, a stream with willows, a farmstead, a few cattle and a pale mist that hides
+// the edge of the world. None of it is simulated: no trees are added to the stand, nothing is counted, picked, saved or sent
+// back, and there is no forestry, ecology or money maths. The hedge "species" (hawthorn, blackthorn, hazel, holly) and the
+// field uses are visual conventions only and make no ecological claim.
+//
+// Where things go is a pure, deterministic derivation from the displayed areas' footprint: the UNION of their rack polygons
+// (the same polygons geometry.js draws), whose outside contour the perimeter hedge, the near-edge ground drop and every
+// placement clearance follow. An area's square map extent is only a fallback for an area with no usable polygon. No
+// Math.random, no Date, no DOM, no fetch: the same frame always gives the same layout.
+//
+// Axes match geometry.js: +X = East, scene -Z = North (scene z = -zM), +Y = Up, 1 unit = 1 metre. Layout data is in world
+// metres (xM, zM); only the Three.js build converts zM to scene z.
+//
+// This module imports only the vendored Three.js (never Core, the store, the API or geometry.js).
+import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DataTexture, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshLambertMaterial, Object3D, RGBAFormat, SRGBColorSpace, UnsignedByteType, Vector3, Vector4 } from './vendor/three.module.min.js';
+
+// ---------------------------------------------------------------------------------------------------------------
+// Frozen constants (asserted by tests/view25d-slice/test-surround-*.mjs).
+// ---------------------------------------------------------------------------------------------------------------
+
+export const SURROUND_DIMENSIONS = Object.freeze({
+  // Centre line of the perimeter hedge: the line exactly this far outside the stand union (the outside contour of the
+  // displayed rack polygons), so convex corners are rounded joins of this radius and every point is this far out.
+  hedgeOffsetM: 2.8,
+  hedgeSpacingM: 1.1,
+  // Nothing of the surround (hedge, tree crown, lane, building, animal) comes closer than this to the stand union.
+  innerClearanceM: 1.0,
+  // Largest radius of the unit hedge / crown lump (1 + lumpiness) and the plan radius of the unit broadleaf crown.
+  blobMaxRadius: 1.16,
+  treePlanRadius: 0.5,
+  // Hedgerow standards (trees in the perimeter hedge) stand on the field side of the hedge, never on the south side.
+  standardOffsetM: 5.0,
+  standardSpacingM: 15,
+  // The countryside ground sits below the stand floor: this much on and outside the stand's outside contour (just deeper
+  // than the stand's display-only floor relief, so the two never fight), easing to the deeper drop over groundDropRampM
+  // inside the stand (hidden there by the stand floor).
+  groundDropEdgeM: 0.1,
+  groundDropInsideM: 0.4,
+  groundDropRampM: 1.5,
+  // Farm lane: centre line this far south of the footprint, verge half width.
+  laneOffsetM: 7.5,
+  laneHalfWidthM: 2.3,
+  laneHedgeOffsetM: 3.5,
+  // Ground reaches this far beyond the footprint; the mist (see SURROUND_MIST) is complete well before it ends.
+  reachM: 380,
+  textureSize: 512,
+});
+
+// Distance fade, measured on the map outward from the stand's bounding rectangle (the live camera is orthographic, so
+// ordinary fog cannot make a horizon; the fade starts 25 m out, so a rectangle is close enough). nearShare of the fade
+// happens between hazeStartM and hazeEndM; the rest by fullM.
+export const SURROUND_MIST = Object.freeze({ nearShare: 0.3, hazeStartM: 25, hazeEndM: 150, fullM: 330 });
+
+// Mockup Option 3 colours before softening (Docs/Mockups/.../preview-options.js buildValley) plus two hedge shrubs.
+export const SURROUND_SOURCE_PALETTE = Object.freeze({
+  mist: 0xd6d8cb,
+  pasture0: 0x7b9a52, pasture1: 0x87a058, pasture2: 0x6f8f4c, pasture3: 0x93a65e,
+  hay: 0xb4ad63, rushy: 0x6c8049, barley: 0xc4b26c, rough: 0x8a8a5c, edge: 0x56723f,
+  hedgeLow: 0x2f4628, hedgeTop: 0x52703a, hazelTop: 0x6f8a40, blackthornTop: 0x445c37, hollyTop: 0x2c4a2c,
+  laneRut: 0x93826a, laneMid: 0x78894f, verge: 0x67814a, water: 0x5e7672, reed: 0x74804f, yard: 0x8c8474,
+  bark: 0x5e5348, leafLow: 0x35502c, leafTop: 0x5c7f40, willowLow: 0x4c6238, willowTop: 0x869a5c,
+  white: 0xe4dfd0, slate: 0x5c6168, tin: 0x8a4a3a, shed: 0x8a8f8a,
+  cowDark: 0x35312e, cowBrown: 0x7a4a32, cowPale: 0xcfc6b0,
+});
+
+// Visual hierarchy: every countryside colour is a little greyer and nudged towards the mist, so the stand stays the
+// strongest thing on screen (same rule and amounts as the mockup's softener(mist, 0.07, 0.1)).
+export const SURROUND_SOFTEN = Object.freeze({ towardsMist: 0.07, desaturate: 0.1 });
+
+const rgbOf = (hex) => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
+const hexOf = (c) => (Math.round(c[0]) << 16) | (Math.round(c[1]) << 8) | Math.round(c[2]);
+const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const scale3 = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+
+export function softenColour(hex) {
+  let c = rgbOf(hex);
+  const grey = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+  c = mix3(c, [grey, grey, grey], SURROUND_SOFTEN.desaturate);
+  return hexOf(mix3(c, rgbOf(SURROUND_SOURCE_PALETTE.mist), SURROUND_SOFTEN.towardsMist));
+}
+
+// The softened palette actually drawn. mist is kept exact: it is also the scene background behind the fade.
+export const SURROUND_PALETTE = Object.freeze(Object.fromEntries(Object.entries(SURROUND_SOURCE_PALETTE)
+  .map(([k, hex]) => [k, k === 'mist' ? hex : softenColour(hex)])));
+
+// Perimeter hedge shrubs (visual conventions). share: rough proportion of the hedge length.
+export const SURROUND_HEDGE_SPECIES = Object.freeze(['hawthorn', 'blackthorn', 'hazel', 'holly']);
+const HEDGE_SHARES = [0.45, 0.2, 0.25, 0.1];
+
+// ---------------------------------------------------------------------------------------------------------------
+// Seeded numbers and smooth noise (copied from the approved mockup's preview-kit.js).
+// ---------------------------------------------------------------------------------------------------------------
+
+function mulberry32(seed) {
+  let a = seed | 0;
+  return function next() {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function hash2(ix, iz, seed) {
+  let h = Math.imul(ix | 0, 374761393) ^ Math.imul(iz | 0, 668265263) ^ Math.imul(seed | 0, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = Math.imul(h ^ (h >>> 15), 2246822519);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function vnoise(x, z, seed) {
+  const ix = Math.floor(x), iz = Math.floor(z);
+  const fx = x - ix, fz = z - iz;
+  const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz, seed), b = hash2(ix + 1, iz, seed), c = hash2(ix, iz + 1, seed), d = hash2(ix + 1, iz + 1, seed);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fbm(x, z, seed, octaves) {
+  let sum = 0, amp = 0.5, freq = 1, norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += amp * vnoise(x * freq, z * freq, seed + i * 17);
+    norm += amp; amp *= 0.5; freq *= 2.03;
+  }
+  return sum / norm;
+}
+const clamp01 = (t) => Math.min(1, Math.max(0, t));
+const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const TWO_PI = Math.PI * 2;
+const r3 = (v) => Number(v.toFixed(3));
+
+// ---------------------------------------------------------------------------------------------------------------
+// Footprint and pure layout.
+// ---------------------------------------------------------------------------------------------------------------
+
+// The managed stand is the UNION of the displayed rack polygons (the same polygons geometry.js draws as the stand floor and
+// the MG-07 rack border). An area's square map extent is used only when that area has no usable polygon: the engine pads
+// the extent to a square (the larger of width and length plus 2 m, anchored 1 m below both minima), so on a long lane it
+// reaches tens of metres past the real edge and must never frame the stand.
+const EXTERIOR_PIECE_M = 0.25; // exterior-edge classification step along each polygon edge
+const EXTERIOR_PROBE_M = 0.01; // how far outside an edge piece we look for a neighbouring rack
+
+// Signed area (positive = counter-clockwise on the north-up map: x east, z north).
+function ringArea(ring) {
+  let twice = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) twice += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+  return twice / 2;
+}
+
+function pointInRing(x, z, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], zi = ring[i][1], xj = ring[j][0], zj = ring[j][1];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+// One counter-clockwise outline ([[xM, zM], ...]) per displayed area: its polygon, or its extent square as a fallback.
+function standOutlinesOf(areas) {
+  const outlines = [];
+  let polygons = 0, extents = 0;
+  for (const area of areas || []) {
+    if (!area) continue;
+    const ring = [];
+    if (Array.isArray(area.polygon)) {
+      for (const p of area.polygon) {
+        if (!p || !Number.isFinite(p.xm) || !Number.isFinite(p.zm)) continue;
+        const last = ring[ring.length - 1];
+        if (!last || Math.hypot(p.xm - last[0], p.zm - last[1]) > 1e-9) ring.push([p.xm, p.zm]);
+      }
+      if (ring.length > 1 && Math.hypot(ring[0][0] - ring[ring.length - 1][0], ring[0][1] - ring[ring.length - 1][1]) <= 1e-9) ring.pop();
+    }
+    if (ring.length >= 3 && Math.abs(ringArea(ring)) > 1e-6) {
+      outlines.push(ringArea(ring) < 0 ? ring.reverse() : ring);
+      polygons += 1;
+      continue;
+    }
+    const e = area.extent;
+    if (e && Number.isFinite(e.minXM) && Number.isFinite(e.minZM) && Number.isFinite(e.sideM) && e.sideM > 0) {
+      outlines.push([[e.minXM, e.minZM], [e.minXM + e.sideM, e.minZM], [e.minXM + e.sideM, e.minZM + e.sideM], [e.minXM, e.minZM + e.sideM]]);
+      extents += 1;
+    }
+  }
+  return { outlines, polygons, extents };
+}
+
+// The outside boundary of the union: every polygon edge piece with no other rack directly outside it (shared edges between
+// neighbouring racks drop out). Each segment is [ax, az, bx, bz, nx, nz] with (nx, nz) its outward unit normal.
+function exteriorBoundaryOf(outlines) {
+  const segments = [];
+  outlines.forEach((ring, r) => {
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 1e-9) continue;
+      const nx = (b[1] - a[1]) / len, nz = -(b[0] - a[0]) / len; // right of travel on a counter-clockwise ring = outward
+      const pieces = Math.max(1, Math.ceil(len / EXTERIOR_PIECE_M));
+      let runStart = -1;
+      const flush = (end) => {
+        if (runStart < 0) return;
+        const t0 = runStart / pieces, t1 = end / pieces;
+        segments.push([a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0, a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1, nx, nz]);
+        runStart = -1;
+      };
+      for (let s = 0; s < pieces; s++) {
+        const t = (s + 0.5) / pieces;
+        const px = a[0] + (b[0] - a[0]) * t + nx * EXTERIOR_PROBE_M, pz = a[1] + (b[1] - a[1]) * t + nz * EXTERIOR_PROBE_M;
+        const covered = outlines.some((other, q) => q !== r && pointInRing(px, pz, other));
+        if (covered) flush(s);
+        else if (runStart < 0) runStart = s;
+      }
+      flush(pieces);
+    }
+  });
+  return segments;
+}
+
+// The displayed areas' footprint, or null when there is nothing to frame: the stand outlines (union = the managed stand),
+// their outside boundary and their bounding rectangle (used only for placing the far scenery: lane, farm, valley, mist).
+export function surroundFootprintOf(areas) {
+  const { outlines, polygons, extents } = standOutlinesOf(areas);
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const ring of outlines) for (const [x, z] of ring) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+  if (!(maxX - minX > 0.5 && maxZ - minZ > 0.5)) return null;
+  const boundary = exteriorBoundaryOf(outlines);
+  const boundaryM = boundary.reduce((t, s) => t + Math.hypot(s[2] - s[0], s[3] - s[1]), 0);
+  return Object.freeze({
+    source: extents === 0 ? 'polygons' : (polygons === 0 ? 'extent fallback' : 'polygons + extent fallback'),
+    outlines: Object.freeze(outlines.map((ring) => Object.freeze(ring.map((p) => Object.freeze(p))))),
+    boundary: Object.freeze(boundary.map((s) => Object.freeze(s))),
+    boundaryM,
+    minXM: minX, maxXM: maxX, minZM: minZ, maxZM: maxZ, cxM: (minX + maxX) / 2, czM: (minZ + maxZ) / 2,
+    halfXM: (maxX - minX) / 2, halfZM: (maxZ - minZ) / 2,
+  });
+}
+
+// Flat copies of the outline edges for the hot distance loops (one per footprint object).
+const compiledFootprints = new WeakMap();
+function compiledFootprint(fp) {
+  let c = compiledFootprints.get(fp);
+  if (c) return c;
+  const count = fp.outlines.reduce((t, ring) => t + ring.length, 0);
+  const edges = new Float64Array(count * 4);
+  let k = 0;
+  for (const ring of fp.outlines) for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    edges[k++] = a[0]; edges[k++] = a[1]; edges[k++] = b[0]; edges[k++] = b[1];
+  }
+  const boxes = fp.outlines.map((ring) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    return [x0, z0, x1, z1];
+  });
+  c = { edges, count, boxes };
+  compiledFootprints.set(fp, c);
+  return c;
+}
+
+function insideStand(fp, x, z) {
+  const { boxes } = compiledFootprint(fp);
+  for (let r = 0; r < boxes.length; r++) {
+    const b = boxes[r];
+    if (x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && pointInRing(x, z, fp.outlines[r])) return true;
+  }
+  return false;
+}
+
+// Nearest point of the managed stand (the union of the outlines) to a world point: the point itself when it is inside.
+export function surroundStandContact(fp, x, z) {
+  if (insideStand(fp, x, z)) return { distanceM: 0, xM: x, zM: z };
+  const { edges, count } = compiledFootprint(fp);
+  let best = Infinity, bx = x, bz = z;
+  for (let e = 0; e < count; e++) {
+    const o = e * 4, ax = edges[o], az = edges[o + 1], dx = edges[o + 2] - ax, dz = edges[o + 3] - az, l2 = dx * dx + dz * dz;
+    let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const cx = ax + dx * t, cz = az + dz * t, d2 = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+    if (d2 < best) { best = d2; bx = cx; bz = cz; }
+  }
+  return { distanceM: Math.sqrt(best), xM: bx, zM: bz };
+}
+
+// Distance (metres) from a world point to the managed stand (the union of the displayed rack polygons); 0 on or inside it.
+export function distanceOutsideFootprint(fp, x, z) {
+  if (insideStand(fp, x, z)) return 0;
+  const { edges, count } = compiledFootprint(fp);
+  let best = Infinity;
+  for (let e = 0; e < count; e++) {
+    const o = e * 4, ax = edges[o], az = edges[o + 1], dx = edges[o + 2] - ax, dz = edges[o + 3] - az, l2 = dx * dx + dz * dz;
+    let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const ex = x - ax - dx * t, ez = z - az - dz * t, d2 = ex * ex + ez * ez;
+    if (d2 < best) best = d2;
+  }
+  return Math.sqrt(best);
+}
+
+// Nearest point of the stand's OUTSIDE boundary: distance, point, outward direction (from that point towards the query
+// point, or the edge normal when the point is on or inside the stand) and whether it is a corner (rounded join) point.
+export function nearestStandEdge(fp, x, z) {
+  let best = Infinity, hit = null;
+  for (const s of fp.boundary) {
+    const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz;
+    let t = l2 > 0 ? ((x - s[0]) * dx + (z - s[1]) * dz) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const cx = s[0] + dx * t, cz = s[1] + dz * t, d2 = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+    if (d2 < best - 1e-12) { best = d2; hit = { s, t, cx, cz }; }
+  }
+  if (!hit) return null;
+  const d = Math.sqrt(best), inside = insideStand(fp, x, z) && d > 1e-9;
+  let nx = hit.s[4], nz = hit.s[5];
+  if (!inside && d > 1e-9) { nx = (x - hit.cx) / d; nz = (z - hit.cz) / d; }
+  const corner = !inside && (hit.t <= 1e-9 || hit.t >= 1 - 1e-9) && nx * hit.s[4] + nz * hit.s[5] < Math.cos(Math.PI / 180);
+  return { distanceM: d, xM: hit.cx, zM: hit.cz, nx, nz, corner, inside };
+}
+
+// How far a point lies inside the managed stand, measured to its outside boundary (0 on the boundary or outside).
+export function depthInsideFootprint(fp, x, z) {
+  if (!insideStand(fp, x, z)) return 0;
+  const e = nearestStandEdge(fp, x, z);
+  return e ? e.distanceM : 0;
+}
+
+// Which side of the stand a point outside it faces ('north' | 'south' | 'east' | 'west' | 'corner'), from the outward
+// direction of the nearest outside edge; 'corner' on the rounded joins round convex corners.
+export function footprintSideOf(fp, x, z) {
+  const e = nearestStandEdge(fp, x, z);
+  if (!e) return 'corner';
+  if (e.corner) return 'corner';
+  if (Math.abs(e.nz) >= Math.abs(e.nx)) return e.nz < 0 ? 'south' : 'north';
+  return e.nx > 0 ? 'east' : 'west';
+}
+
+// Closed loops (world metres) exactly `offset` metres outside the stand union: the level set of the distance to the union,
+// traced on a grid (marching squares), then moved onto the exact offset line. Convex corners therefore become rounded
+// joins of radius `offset`, gaps between racks narrower than 2 x offset are bridged, and only OUTER loops are returned
+// (never the inside of an enclosed courtyard). Loops are counter-clockwise, largest first.
+function offsetContours(fp, offset) {
+  const span = Math.max(fp.maxXM - fp.minXM, fp.maxZM - fp.minZM);
+  const h = Math.max(0.5, span / 500);
+  const pad = offset + 3 * h;
+  const x0 = fp.minXM - pad, z0 = fp.minZM - pad;
+  const nx = Math.ceil((fp.maxXM - fp.minXM + 2 * pad) / h) + 1, nz = Math.ceil((fp.maxZM - fp.minZM + 2 * pad) / h) + 1;
+  const f = new Float64Array(nx * nz);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const v = distanceOutsideFootprint(fp, x0 + i * h, z0 + j * h) - offset;
+    f[j * nx + i] = v === 0 ? 1e-12 : v;
+  }
+  // Grid edge ids: horizontal (i, j)-(i+1, j) = 2n, vertical (i, j)-(i, j+1) = 2n + 1, n = j * nx + i.
+  const points = new Map();
+  const edgePoint = (id) => {
+    let p = points.get(id);
+    if (p) return p;
+    const n = id >> 1, i = n % nx, j = (n - i) / nx, vertical = id & 1;
+    const fa = f[n], fb = vertical ? f[n + nx] : f[n + 1], t = fa / (fa - fb);
+    p = vertical ? [x0 + i * h, z0 + (j + t) * h] : [x0 + (i + t) * h, z0 + j * h];
+    points.set(id, p);
+    return p;
+  };
+  const segs = [];
+  const incident = new Map();
+  const link = (a, b) => {
+    const s = segs.length;
+    segs.push([a, b]);
+    for (const id of [a, b]) { const list = incident.get(id); if (list) list.push(s); else incident.set(id, [s]); }
+  };
+  for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const n = j * nx + i;
+    const v0 = f[n], v1 = f[n + 1], v2 = f[n + nx + 1], v3 = f[n + nx]; // SW, SE, NE, NW
+    const in0 = v0 < 0, in1 = v1 < 0, in2 = v2 < 0, in3 = v3 < 0;
+    if (in0 === in1 && in1 === in2 && in2 === in3) continue;
+    const e0 = n * 2, e1 = (n + 1) * 2 + 1, e2 = (n + nx) * 2, e3 = n * 2 + 1; // south, east, north, west
+    const cross = [];
+    if (in0 !== in1) cross.push(e0);
+    if (in1 !== in2) cross.push(e1);
+    if (in3 !== in2) cross.push(e2);
+    if (in0 !== in3) cross.push(e3);
+    if (cross.length === 2) { link(cross[0], cross[1]); continue; }
+    // Saddle: the cell centre decides whether the two inside corners connect.
+    const centreIn = (v0 + v1 + v2 + v3) / 4 < 0;
+    if (in0 === centreIn) { link(e0, e1); link(e2, e3); } else { link(e0, e3); link(e1, e2); }
+  }
+  const used = new Uint8Array(segs.length);
+  const loops = [];
+  for (let s0 = 0; s0 < segs.length; s0++) {
+    if (used[s0]) continue;
+    used[s0] = 1;
+    const start = segs[s0][0];
+    const ids = [start];
+    let cur = s0, id = segs[s0][1], closed = false;
+    for (let guard = 0; guard < segs.length + 1; guard++) {
+      if (id === start) { closed = true; break; }
+      ids.push(id);
+      const list = incident.get(id) || [];
+      const nxt = list.find((k) => k !== cur && !used[k]);
+      if (nxt === undefined) break;
+      used[nxt] = 1;
+      id = segs[nxt][0] === id ? segs[nxt][1] : segs[nxt][0];
+      cur = nxt;
+    }
+    if (closed && ids.length >= 3) loops.push(ids.map(edgePoint));
+  }
+  // Outer loops sit inside an even number of other loops (a courtyard's loop sits inside the outer one).
+  const outer = loops.filter((loop) => loops.filter((other) => other !== loop && pointInRing(loop[0][0], loop[0][1], other)).length % 2 === 0)
+    .map((loop) => (ringArea(loop) < 0 ? loop.slice().reverse() : loop));
+  outer.sort((a, b) => ringArea(b) - ringArea(a) || a[0][0] - b[0][0] || a[0][1] - b[0][1]);
+  return { loops: outer.map((loop) => loop.map((p) => projectToOffset(fp, p, offset, h))), gridM: h };
+}
+
+// Moves a point (already within a grid cell of it) onto the exact offset line along its outward direction (bisection on
+// the distance to the stand). Where that direction does not bracket the line (the sharp inner corner of the offset
+// line at a concave stand corner), the direction from the stand centre is tried; failing both the point is kept.
+function projectToOffset(fp, p, offset, h) {
+  const c = surroundStandContact(fp, p[0], p[1]);
+  const dirs = [];
+  if (c.distanceM > 1e-9) dirs.push([(p[0] - c.xM) / c.distanceM, (p[1] - c.zM) / c.distanceM]);
+  const rx = p[0] - fp.cxM, rz = p[1] - fp.czM, rl = Math.hypot(rx, rz);
+  if (rl > 1e-9) dirs.push([rx / rl, rz / rl]);
+  for (const [ux, uz] of dirs) {
+    const g = (s) => distanceOutsideFootprint(fp, p[0] + ux * s, p[1] + uz * s) - offset;
+    let lo = -2 * h, hi = 2 * h;
+    if (!(g(lo) < 0 && g(hi) > 0)) continue;
+    for (let k = 0; k < 48; k++) { const m = (lo + hi) / 2; if (g(m) < 0) lo = m; else hi = m; }
+    const s = (lo + hi) / 2;
+    return [p[0] + ux * s, p[1] + uz * s];
+  }
+  return p.slice();
+}
+
+// Closed hedge lines `offset` metres outside the stand union (one per outer loop), each starting at the point nearest the
+// middle of the south side and re-spaced to about `step` metres (every point back on the exact offset line).
+function contourLines(fp, offset, step) {
+  const { loops, gridM } = offsetContours(fp, offset);
+  return loops.map((loop) => {
+    let k0 = 0, best = Infinity;
+    loop.forEach(([x, z], k) => {
+      const d = (x - fp.cxM) * (x - fp.cxM) + (z - (fp.minZM - offset)) * (z - (fp.minZM - offset));
+      if (d < best - 1e-12) { best = d; k0 = k; }
+    });
+    const rotated = loop.slice(k0).concat(loop.slice(0, k0));
+    return resample(rotated, step, true).map((p) => projectToOffset(fp, p, offset, gridM));
+  });
+}
+
+function resample(points, step, closed) {
+  const src = closed ? points.concat([points[0]]) : points;
+  const out = [src[0].slice()];
+  let carry = 0;
+  for (let i = 1; i < src.length; i++) {
+    const ax = src[i - 1][0], az = src[i - 1][1], bx = src[i][0], bz = src[i][1];
+    const len = Math.hypot(bx - ax, bz - az);
+    if (len < 1e-9) continue;
+    let t = step - carry;
+    while (t <= len + 1e-9) { out.push([ax + (bx - ax) * t / len, az + (bz - az) * t / len]); t += step; }
+    carry = len - (t - step);
+  }
+  if (closed) {
+    const first = out[0], last = out[out.length - 1];
+    if (Math.hypot(first[0] - last[0], first[1] - last[1]) < step * 0.5) out.pop();
+  } else {
+    const end = src[src.length - 1], last = out[out.length - 1];
+    if (Math.hypot(end[0] - last[0], end[1] - last[1]) > step * 0.3) out.push(end.slice());
+  }
+  return out;
+}
+
+// Scene yaw that turns a shape's long (local +Z) axis along the world direction (dx, dzM). Scene z = -zM.
+const yawAlong = (dx, dzM) => Math.atan2(dx, -dzM);
+
+function walk(points, closed, visit) {
+  const n = points.length;
+  points.forEach((p, i) => {
+    const a = points[closed ? (i - 1 + n) % n : Math.max(0, i - 1)], b = points[closed ? (i + 1) % n : Math.min(n - 1, i + 1)];
+    visit(p[0], p[1], yawAlong(b[0] - a[0], b[1] - a[1]), i);
+  });
+}
+
+function offsetLine(points, offset) {
+  return points.map((p, i) => {
+    const a = points[Math.max(0, i - 1)], b = points[Math.min(points.length - 1, i + 1)];
+    const tx = b[0] - a[0], tz = b[1] - a[1], len = Math.hypot(tx, tz) || 1;
+    // Positive offset = to the left of the direction of travel on the north-up map.
+    return [p[0] - (tz / len) * offset, p[1] + (tx / len) * offset];
+  });
+}
+
+// Plan outline (world metres) of an instanced lump: the ellipse of half-axes sx * radius (across) and sz * radius (along its
+// yaw), sampled at n points. Scene yaw turns local +X to world (cos, sin) and local +Z to world (sin, -cos).
+export function surroundPlanOutline(item, radius, n = 16) {
+  const c = Math.cos(item.yaw), s = Math.sin(item.yaw), out = [];
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * TWO_PI, across = Math.cos(a) * item.sx * radius, along = Math.sin(a) * item.sz * radius;
+    out.push([item.xM + across * c + along * s, item.zM + across * s - along * c]);
+  }
+  return out;
+}
+
+// Pure, deterministic layout of the whole surround (plain data, world metres). areas: the displayed MapFrame areas (read
+// only; never modified). Returns { available: false, reason } when there is no footprint.
+export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS) {
+  const fp = surroundFootprintOf(areas);
+  const base = {
+    option: 'round-2-option-3-sheltered-valley-farmland',
+    derivation: 'presentation only: fixed scenery round the union of the displayed rack polygons (extent squares only for an '
+      + 'area without a polygon); no simulated trees, no stand statistics, no forestry / ecology / financial calculation',
+    displayOnly: true,
+    presentationOnly: true,
+  };
+  if (!fp) return Object.freeze({ ...base, available: false, reason: 'no displayed area with a usable polygon or extent' });
+
+  const { cxM, czM } = fp;
+  const halfX = fp.halfXM, halfZ = fp.halfZM;
+  const outside = (x, z) => distanceOutsideFootprint(fp, x, z);
+  const clearOfStand = (x, z, radius) => outside(x, z) - radius >= dims.innerClearanceM - 1e-9;
+  const reach = dims.reachM;
+
+  // Farm lane past the south boundary; its far ends bend north (east) and south (west) up and down the valley sides.
+  const laneZ = (x) => fp.minZM - dims.laneOffsetM + 62 * sstep(halfX + 35, halfX + 250, x - cxM) - 40 * sstep(halfX + 40, halfX + 260, cxM - x);
+  // Stream along the valley floor, south of the lane.
+  const streamZ = (x) => fp.minZM - 64 - 14 * Math.sin((x - cxM) / 70) - 6 * Math.sin((x - cxM) / 23 + 1);
+  const farm = { xM: cxM + halfX + 130, zM: 0, yaw: 0.25 };
+  farm.zM = laneZ(farm.xM) + 17;
+
+  const rnd = mulberry32(3100);
+  const hedges = []; // every hedge plant: { group, species, xM, zM, yaw, sx, sy, sz, tint, side? }
+  const trees = [];  // every non-hedge tree: { kind, xM, zM, h, sx, yaw, tint }
+
+  // 1. Perimeter hedge: one continuous line of overlapping shrubs right round the stand's outside contour (no gate, no
+  //    gap, no survey line and no corner pegs), one closed line per separate stand. Species change in short runs along
+  //    the line; the camera-facing south side is kept lower so it never hides the stand at the default view.
+  const hedgeLines = contourLines(fp, dims.hedgeOffsetM, dims.hedgeSpacingM);
+  const southFacing = (side, x, z) => side === 'south' || (side === 'corner' && nearestStandEdge(fp, x, z).nz < 0);
+  // A plant whose lump would reach into the clearance band (only possible at the sharp inner corner of the line beside a
+  // concave stand corner) is made a little smaller until it fits; its place in the line is kept so the hedge stays closed.
+  const fitsClear = (p) => surroundPlanOutline(p, dims.blobMaxRadius, 32).every(([x, z]) => outside(x, z) >= dims.innerClearanceM + 0.01);
+  const perimeter = [];
+  let plantIndex = 0;
+  hedgeLines.forEach((line, loop) => walk(line, true, (x, z, yaw) => {
+    const i = plantIndex++;
+    const side = footprintSideOf(fp, x, z);
+    const southSide = southFacing(side, x, z);
+    // Species change in short runs of four plants (about 4.4 m), in roughly the HEDGE_SHARES proportions.
+    const pick = hash2(Math.floor(i / 4), 1, 308);
+    let species = SURROUND_HEDGE_SPECIES[SURROUND_HEDGE_SPECIES.length - 1];
+    for (let k = 0, acc = 0; k < HEDGE_SHARES.length; k++) {
+      acc += HEDGE_SHARES[k];
+      if (pick < acc) { species = SURROUND_HEDGE_SPECIES[k]; break; }
+    }
+    const jx = (rnd() - 0.5) * 0.3, jz = (rnd() - 0.5) * 0.3;
+    const plant = { group: 'perimeter', loop, species, side, xM: x + jx, zM: z + jz, yaw,
+      sx: 1.0 + rnd() * 0.25, sy: southSide ? 0.85 + rnd() * 0.25 : 1.15 + rnd() * 0.4, sz: 1.3 + rnd() * 0.4, tint: 0.86 + rnd() * 0.28 };
+    for (let k = 0; k < 16 && !fitsClear(plant); k++) { plant.sx *= 0.92; plant.sz *= 0.92; }
+    perimeter.push(plant);
+  }));
+  hedges.push(...perimeter);
+
+  // Hedgerow standards on the field side of the hedge (not the south side), crowns kept clear of the stand.
+  let standardIndex = 0;
+  for (const line of contourLines(fp, dims.standardOffsetM, dims.standardSpacingM)) for (const [x, z] of line) {
+    const i = standardIndex++;
+    const side = footprintSideOf(fp, x, z);
+    if (southFacing(side, x, z) || z < fp.minZM || hash2(i, 2, 311) < 0.25) continue;
+    const h = 6 + rnd() * 2.5;
+    const sx = Math.min(h * (0.95 + rnd() * 0.2), (dims.standardOffsetM - dims.innerClearanceM - 0.2) / dims.treePlanRadius);
+    trees.push({ kind: 'standard', xM: x, zM: z, h, sx, yaw: rnd() * TWO_PI, tint: 0.86 + rnd() * 0.26 });
+  }
+
+  // 2. Farm lane and its hedges.
+  const lane = [];
+  for (let x = cxM - reach; x <= cxM + reach + 1e-9; x += 3) lane.push([x, laneZ(x)]);
+  for (const sideOffset of [dims.laneHedgeOffsetM, -dims.laneHedgeOffsetM]) {
+    const north = sideOffset > 0; // the lane runs west -> east, so left of travel is north
+    walk(resample(offsetLine(lane, sideOffset), 1.7, false), false, (x, z, yaw, i) => {
+      if (Math.hypot(x - cxM, z - czM) > reach - 35) return;
+      if (north && Math.abs(x - cxM) < halfX + dims.hedgeOffsetM + 5) return; // the perimeter hedge already stands here
+      if (north && Math.abs(x - farm.xM) < 7) return;                          // farm entrance
+      if (hash2(Math.floor(i / 3), north ? 1 : 2, 308) < 0.03) return;          // the odd field gateway
+      hedges.push({ group: 'lane', species: hash2(i, 3, 312) < 0.3 ? 'hazel' : 'hawthorn', xM: x + (rnd() - 0.5) * 0.4, zM: z + (rnd() - 0.5) * 0.4, yaw,
+        sx: 0.9 + rnd() * 0.3, sy: 1.0 + rnd() * 0.45, sz: 1.5 + rnd() * 0.5, tint: 0.84 + rnd() * 0.3 });
+      if (hash2(i, 5, 308) < 0.04) trees.push({ kind: 'field', xM: x, zM: z, h: 6 + rnd() * 4.5, sx: 0, yaw: rnd() * TWO_PI, tint: 0.86 + rnd() * 0.26 });
+    });
+  }
+
+  // 3. Field pattern: each point belongs to its nearest seed (irregular fields with straight-ish edges); a field hedge
+  //    stands wherever two neighbouring lattice points belong to different fields.
+  const GRID = 84;
+  const seedCache = new Map(); // field seed per lattice cell (pure function of the cell, cached for speed)
+  const seedOf = (gx, gz) => {
+    const key = gx * 1000 + gz;
+    let seed = seedCache.get(key);
+    if (!seed) {
+      seed = { id: key, x: gx * GRID + (hash2(gx, gz, 301) - 0.5) * 56, z: gz * GRID + (hash2(gx, gz, 302) - 0.5) * 56 };
+      seedCache.set(key, seed);
+    }
+    return seed;
+  };
+  const nearestSeed = (x, z, out) => {
+    const lx = x - cxM, lz = z - czM;
+    const wx = lx + 16 * (fbm(lx / 60, lz / 60, 303, 2) - 0.5), wz = lz + 16 * (fbm(lx / 60, lz / 60, 304, 2) - 0.5);
+    const gx0 = Math.round(wx / GRID), gz0 = Math.round(wz / GRID);
+    let best = Infinity, pick = null;
+    for (let gx = gx0 - 1; gx <= gx0 + 1; gx++) for (let gz = gz0 - 1; gz <= gz0 + 1; gz++) {
+      const seed = seedOf(gx, gz);
+      const d = (seed.x - wx) * (seed.x - wx) + (seed.z - wz) * (seed.z - wz);
+      if (d < best) { best = d; pick = seed; }
+    }
+    out.id = pick.id; out.x = pick.x + cxM; out.z = pick.z + czM;
+    return out;
+  };
+  const hedgeFree = (x, z) => outside(x, z) < dims.hedgeOffsetM + 6 || Math.abs(z - laneZ(x)) < 5.6 || Math.abs(z - streamZ(x)) < 3.6
+    || (Math.abs(x - farm.xM) < 22 && Math.abs(z - farm.zM) < 16);
+  const scratchSeed = { id: 0, x: 0, z: 0 };
+  const STEP = 3.5, fieldReach = reach - 60, here = { id: 0, x: 0, z: 0 }, there = { id: 0, x: 0, z: 0 };
+  for (let lz = -fieldReach; lz < fieldReach; lz += STEP) for (let lx = -fieldReach; lx < fieldReach; lx += STEP) {
+    if (Math.hypot(lx, lz) > fieldReach) continue;
+    const x = cxM + lx, z = czM + lz;
+    nearestSeed(x, z, here);
+    for (const s of [[STEP, 0], [0, STEP]]) {
+      nearestSeed(x + s[0], z + s[1], there);
+      if (there.id === here.id) continue;
+      const ex = x + s[0] / 2 + (rnd() - 0.5) * 0.8, ez = z + s[1] / 2 + (rnd() - 0.5) * 0.8;
+      if (hedgeFree(ex, ez) || hash2(Math.round(ex / 6), Math.round(ez / 6), 309) < 0.03) continue;
+      // The boundary between two fields runs at right angles to the line joining their seeds.
+      const yaw = yawAlong(-(there.z - here.z), there.x - here.x);
+      hedges.push({ group: 'field', species: fbm(ex / 30, ez / 30, 307, 2) > 0.55 ? 'hazel' : 'hawthorn', xM: ex, zM: ez, yaw,
+        sx: 0.95 + rnd() * 0.4, sy: 0.85 + rnd() * 0.5, sz: 2.4 + rnd() * 0.5, tint: 0.84 + rnd() * 0.3 });
+      if (rnd() < 0.03) trees.push({ kind: 'field', xM: ex, zM: ez, h: 6.5 + rnd() * 5, sx: 0, yaw: rnd() * TWO_PI, tint: 0.86 + rnd() * 0.26 });
+    }
+  }
+  const fieldLook = (id) => {
+    const pick = hash2(id, 1, 305), tone = 0.94 + hash2(id, 2, 305) * 0.12, angle = hash2(id, 3, 305) * Math.PI;
+    if (pick < 0.16) return { use: 'hay', tone, stripes: 0.06, angle };
+    if (pick < 0.3) return { use: 'rushy', tone, stripes: 0, angle };
+    if (pick < 0.41) return { use: 'barley', tone, stripes: 0.05, angle };
+    return { use: 'pasture' + Math.floor(hash2(id, 4, 305) * 4), tone, stripes: 0, angle };
+  };
+
+  // 4. Solitary field trees, copses on the valley sides (where the ground has risen) and willows along the stream.
+  const scatterTrees = (count, minR, maxR, accept, add) => {
+    let placed = 0;
+    for (let tries = 0; placed < count && tries < count * 40; tries++) {
+      const r = minR + (maxR - minR) * Math.sqrt(rnd()), a = rnd() * TWO_PI;
+      const x = cxM + Math.cos(a) * r, z = czM + Math.sin(a) * r;
+      if (accept(x, z)) { add(x, z); placed += 1; }
+    }
+  };
+  scatterTrees(20, 45, 300, (x, z) => !hedgeFree(x, z), (x, z) => trees.push({ kind: 'field', xM: x, zM: z, h: 7 + rnd() * 5, sx: 0, yaw: rnd() * TWO_PI, tint: 0.86 + rnd() * 0.26 }));
+  const valleySide = (x, z) => sstep(60, 400, z - fp.maxZM) + sstep(140, 400, fp.minZM - z) > 0.3;
+  scatterTrees(7, 190, reach - 20, valleySide, (cx, cz) => {
+    for (let i = 0; i < 16; i++) {
+      const a = rnd() * TWO_PI, r = Math.sqrt(rnd()) * 20;
+      trees.push({ kind: 'copse', xM: cx + Math.cos(a) * r, zM: cz + Math.sin(a) * r, h: 8 + rnd() * 5, sx: 0, yaw: rnd() * TWO_PI, tint: 0.86 + rnd() * 0.26 });
+    }
+  });
+  for (let x = cxM - (reach - 50); x < cxM + reach - 50; x += 7 + rnd() * 6) {
+    const z = streamZ(x) + (rnd() < 0.5 ? -2.4 : 2.4), h = 4 + rnd() * 3.5;
+    trees.push({ kind: 'willow', xM: x, zM: z, h, sx: h * (1.0 + rnd() * 0.3), yaw: rnd() * TWO_PI, tint: 0.88 + rnd() * 0.24 });
+  }
+  // Crown width, then the stand-clearance rule for every tree (crowns never reach the stand or its inner clearance band).
+  for (const t of trees) if (!t.sx) t.sx = t.h * (0.95 + rnd() * 0.3);
+  const keptTrees = trees.filter((t) => clearOfStand(t.xM, t.zM, t.sx * dims.treePlanRadius) && Math.hypot(t.xM - cxM, t.zM - czM) < reach - 10);
+  // Lane and field hedges that would reach into the clearance band are dropped; the perimeter line is built far enough out
+  // that none of its plants ever does (asserted by the tests), so it is never thinned.
+  const keptHedges = hedges.filter((p) => p.group === 'perimeter'
+    || surroundPlanOutline(p, dims.blobMaxRadius).every(([x, z]) => outside(x, z) >= dims.innerClearanceM));
+
+  // 5. A few cattle in the field east of the wood, and the farmstead up the lane.
+  const cattle = [];
+  for (let i = 0; i < 9; i++) {
+    const a = rnd() * TWO_PI, r = 2 + Math.sqrt(rnd()) * 11;
+    const x = fp.maxXM + 29 + Math.cos(a) * r, z = czM - 3 + Math.sin(a) * r * 1.3;
+    cattle.push({ coat: ['dark', 'brown', 'pale'][i % 3], xM: x, zM: z, yaw: rnd() * TWO_PI, s: 0.95 + rnd() * 0.15, tint: 0.92 + rnd() * 0.14 });
+  }
+
+  const sides = { north: 0, south: 0, east: 0, west: 0, corner: 0 };
+  for (const p of perimeter) sides[p.side] += 1;
+  const speciesCount = Object.fromEntries(SURROUND_HEDGE_SPECIES.map((s) => [s, perimeter.filter((p) => p.species === s).length]));
+  return Object.freeze({
+    ...base,
+    available: true,
+    reason: null,
+    footprint: fp,
+    dims,
+    extent: Object.freeze({ minXM: cxM - reach, maxXM: cxM + reach, minZM: czM - reach, maxZM: czM + reach }),
+    perimeter: Object.freeze({ offsetM: dims.hedgeOffsetM, line: hedgeLines[0], lines: hedgeLines, loops: hedgeLines.length,
+      follows: 'outside contour of the union of the displayed rack polygons', plants: perimeter.length, sides: Object.freeze(sides),
+      species: Object.freeze(speciesCount), continuous: true, gate: false, surveyLine: false, cornerPegs: false }),
+    hedges: keptHedges,
+    trees: keptTrees,
+    lane: Object.freeze({ line: lane, halfWidthM: dims.laneHalfWidthM }),
+    stream: resample(Array.from({ length: Math.ceil((2 * reach) / 4) + 1 }, (_, i) => cxM - reach + i * 4).map((x) => [x, streamZ(x)]), 4, false),
+    farm: Object.freeze(farm),
+    cattle,
+    // Functions used by the ground painter (pure, deterministic; not data).
+    fieldAt: (x, z) => nearestSeed(x, z, scratchSeed).id,
+    fieldLook,
+    laneZ,
+    streamZ,
+  });
+}
+
+// Height of the countryside relative to the stand edge (metres): flat near the stand, rising to the valley sides (north
+// higher than south), a slight dip along the stream. Visual relief only.
+export function surroundReliefAt(layout, xM, zM) {
+  const fp = layout.footprint;
+  const lx = xM - fp.cxM, lz = zM - fp.czM;
+  const north = 30 * sstep(60, 400, zM - fp.maxZM) * (0.6 + 0.7 * fbm(lx / 200, lz / 200, 31, 3));
+  const south = 22 * sstep(140, 400, fp.minZM - zM) * (0.6 + 0.7 * fbm(lx / 180, lz / 180, 32, 3));
+  const swell = 6 * (fbm(lx / 120, lz / 120, 33, 3) - 0.5);
+  const dip = -1.7 * Math.exp(-Math.pow((zM - layout.streamZ(xM)) / 11, 2));
+  return sstep(30, 120, distanceOutsideFootprint(fp, xM, zM)) * (north + south + swell + dip);
+}
+
+// Base (stand edge) height for the surround from geometry.js areaBounds values ({ minX, maxX, minZ, maxZ in scene metres,
+// sampler }, keyed by areaId). With the displayed areas, the point is moved onto the nearest rack polygon and THAT rack's
+// elevation sampler read there; without them (or with no polygon) it is clamped into the nearest area rectangle.
+export function surroundBaseHeightFromAreaBounds(areaBounds, areas) {
+  const list = [...(areaBounds && typeof areaBounds.values === 'function' ? areaBounds.values() : areaBounds || [])]
+    .filter((b) => b && b.sampler && typeof b.sampler.sampleY === 'function');
+  if (list.length === 0) return () => 0;
+  const shaped = [];
+  if (areaBounds && typeof areaBounds.get === 'function') {
+    for (const area of areas || []) {
+      const b = area ? areaBounds.get(area.areaId) : null;
+      if (!b || !b.sampler || typeof b.sampler.sampleY !== 'function') continue;
+      const fp = surroundFootprintOf([{ polygon: area.polygon }]);
+      if (fp) shaped.push({ fp, b });
+    }
+  }
+  if (shaped.length > 0) {
+    return (xM, zM) => {
+      let best = null, bestD = Infinity;
+      for (const s of shaped) {
+        const c = surroundStandContact(s.fp, xM, zM);
+        if (c.distanceM < bestD - 1e-12) { bestD = c.distanceM; best = { s, c }; }
+      }
+      const y = best.s.b.sampler.sampleY(best.c.xM, best.c.zM);
+      return Number.isFinite(y) ? y : 0;
+    };
+  }
+  return (xM, zM) => {
+    let best = null, bestD = Infinity, bx = xM, bz = zM;
+    for (const b of list) {
+      const minZM = -b.maxZ, maxZM = -b.minZ; // scene z -> world zM
+      const cx = Math.min(b.maxX, Math.max(b.minX, xM)), cz = Math.min(maxZM, Math.max(minZM, zM));
+      const d = Math.hypot(cx - xM, cz - zM);
+      if (d < bestD) { bestD = d; best = b; bx = cx; bz = cz; }
+    }
+    const y = best.sampler.sampleY(bx, bz);
+    return Number.isFinite(y) ? y : 0;
+  };
+}
+
+// Rebuild key: the surround only changes when the stand outlines or the stand heights change (not on every scene rebuild).
+// Heights are probed at every outside-boundary vertex and on a 6 x 6 grid over the stand (each grid point moved onto the
+// stand), so a same-footprint change to a non-planar floor is seen as well as a tilt.
+export function surroundLayoutKey(areas, baseHeightAt) {
+  const fp = surroundFootprintOf(areas);
+  if (!fp) return 'none';
+  const h = typeof baseHeightAt === 'function' ? baseHeightAt : () => 0;
+  const shape = fp.outlines.map((ring) => ring.map(([x, z]) => r3(x) + ' ' + r3(z)).join(';')).join('/');
+  const probes = [];
+  for (const s of fp.boundary) probes.push([s[0], s[1]], [s[2], s[3]]);
+  const G = 6;
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+    const c = surroundStandContact(fp, fp.minXM + (fp.maxXM - fp.minXM) * (i + 0.5) / G, fp.minZM + (fp.maxZM - fp.minZM) * (j + 0.5) / G);
+    probes.push([c.xM, c.zM]);
+  }
+  return shape + '|' + probes.map(([x, z]) => r3(h(x, z))).join(',');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// GPU resources: shared shapes and materials (per mount) and the per-footprint layer.
+// ---------------------------------------------------------------------------------------------------------------
+
+// Vertex colours are linear numbers for Three.js lighting; converts one 0..255 sRGB channel.
+const toLinear = (v) => { const c = Math.max(0, Math.min(255, v)) / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+const P = (key) => rgbOf(SURROUND_PALETTE[key]);
+
+function colourGeometry(geometry, colourAt) {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry;
+  if (g !== geometry) geometry.dispose();
+  const pos = g.attributes.position, out = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const c = colourAt(pos.getX(i), pos.getY(i), pos.getZ(i));
+    out[i * 3] = toLinear(c[0]); out[i * 3 + 1] = toLinear(c[1]); out[i * 3 + 2] = toLinear(c[2]);
+  }
+  g.setAttribute('color', new BufferAttribute(out, 3));
+  g.deleteAttribute('uv');
+  return g;
+}
+
+function mergeGeometries(list, name) {
+  let count = 0;
+  for (const g of list) count += g.attributes.position.count;
+  const position = new Float32Array(count * 3), normal = new Float32Array(count * 3), color = new Float32Array(count * 3);
+  let offset = 0;
+  for (const g of list) {
+    position.set(g.attributes.position.array, offset);
+    normal.set(g.attributes.normal.array, offset);
+    color.set(g.attributes.color.array, offset);
+    offset += g.attributes.position.count * 3;
+    g.dispose();
+  }
+  const merged = new BufferGeometry();
+  merged.setAttribute('position', new BufferAttribute(position, 3));
+  merged.setAttribute('normal', new BufferAttribute(normal, 3));
+  merged.setAttribute('color', new BufferAttribute(color, 3));
+  merged.name = name;
+  return merged;
+}
+
+// A lumpy ball sitting on the ground (base just under y = 0), radius about 1, coloured bottom -> top.
+function blobGeometry(seed, detail, lumpiness, bottom, top) {
+  const g = new IcosahedronGeometry(1, detail);
+  const pos = g.attributes.position, nor = g.attributes.normal, v = new Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).normalize();
+    nor.setXYZ(i, v.x, v.y, v.z);
+    const bump = 1 + (hash2(Math.round(v.x * 97 + v.y * 311), Math.round(v.z * 157 - v.y * 71), seed) - 0.5) * 2 * lumpiness;
+    pos.setXYZ(i, v.x * bump, v.y * bump + 0.72, v.z * bump);
+  }
+  return colourGeometry(g, (x, y) => mix3(bottom, top, clamp01(y / 1.7)));
+}
+
+// A round broadleaf tree: short trunk and three overlapping lumps, 1 unit tall, plan radius <= 0.5 units.
+function broadleafGeometry(seed, detail, bark, bottom, top, name) {
+  const trunk = new CylinderGeometry(0.035, 0.055, 0.42, 5, 1, true);
+  trunk.translate(0, 0.21, 0);
+  const parts = [colourGeometry(trunk, () => bark)];
+  [[0, 0.36, 0, 0.33], [0.2, 0.32, 0.1, 0.25], [-0.19, 0.33, -0.08, 0.26]].forEach((b, i) => {
+    const ball = blobGeometry(seed + i, detail, 0.16, bottom, top);
+    ball.scale(b[3], b[3] * 0.92, b[3]);
+    ball.translate(b[0], b[1], b[2]);
+    parts.push(ball);
+  });
+  return mergeGeometries(parts, name);
+}
+
+function boxGeometry(w, h, d, colour, x, y, z) {
+  const g = new BoxGeometry(w, h, d);
+  g.translate(x, y, z);
+  return colourGeometry(g, () => colour);
+}
+
+// A plain building: walls and a pitched roof with its ridge along X, on y = 0, centred on (0, 0).
+function buildingGeometry(w, d, wallH, roofH, wall, roof, name) {
+  const hw = w / 2 + 0.25, hd = d / 2 + 0.25, topY = wallH + roofH, dark = scale3(roof, 0.86);
+  const tris = [
+    [[-hw, wallH, hd], [hw, wallH, hd], [hw, topY, 0], roof], [[-hw, wallH, hd], [hw, topY, 0], [-hw, topY, 0], roof],
+    [[hw, wallH, -hd], [-hw, wallH, -hd], [-hw, topY, 0], dark], [[hw, wallH, -hd], [-hw, topY, 0], [hw, topY, 0], dark],
+    [[hw, wallH, hd], [hw, wallH, -hd], [hw, topY, 0], wall], [[-hw, wallH, -hd], [-hw, wallH, hd], [-hw, topY, 0], wall],
+  ];
+  const position = [], color = [];
+  for (const t of tris) for (let k = 0; k < 3; k++) { position.push(...t[k]); color.push(toLinear(t[3][0]), toLinear(t[3][1]), toLinear(t[3][2])); }
+  const roofGeo = new BufferGeometry();
+  roofGeo.setAttribute('position', new Float32BufferAttribute(position, 3));
+  roofGeo.setAttribute('color', new Float32BufferAttribute(color, 3));
+  roofGeo.computeVertexNormals();
+  return mergeGeometries([boxGeometry(w, wallH, d, wall, 0, wallH / 2, 0), roofGeo], name);
+}
+
+function cowGeometry(seed, coat, name) {
+  const body = blobGeometry(seed, 1, 0.07, scale3(coat, 0.8), coat);
+  body.scale(1.05, 0.6, 0.46);
+  body.translate(0, 0.45, 0);
+  const head = blobGeometry(seed + 1, 0, 0.05, scale3(coat, 0.8), scale3(coat, 0.8));
+  head.scale(0.26, 0.24, 0.2);
+  head.translate(1.1, 0.75, 0);
+  return mergeGeometries([body, head], name);
+}
+
+// Mist fade by map distance outside the stand's bounding rectangle, applied after Three's own colour output so it meets the scene
+// background (the same mist colour) exactly. The ground variant also adds a fine world-space grain so the painted map still
+// has texture when zoomed in. Uniform objects are shared by every surround material of one asset set.
+function withMist(material, uniforms, ground) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uSurroundMistColor = uniforms.color;
+    shader.uniforms.uSurroundMistRange = uniforms.range;
+    shader.uniforms.uSurroundMistBox = uniforms.box;
+    shader.vertexShader = 'varying vec3 vSurroundWorld;\n' + shader.vertexShader.replace('#include <project_vertex>', [
+      '#include <project_vertex>',
+      'vec4 surroundWorld = vec4(transformed, 1.0);',
+      '#ifdef USE_INSTANCING',
+      '  surroundWorld = instanceMatrix * surroundWorld;',
+      '#endif',
+      'vSurroundWorld = (modelMatrix * surroundWorld).xyz;',
+    ].join('\n'));
+    let fragment = [
+      'varying vec3 vSurroundWorld;',
+      'uniform vec3 uSurroundMistColor;',
+      'uniform vec4 uSurroundMistRange;',
+      'uniform vec4 uSurroundMistBox;',
+      'float surroundHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+      'float surroundNoise(vec2 p) {',
+      '  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);',
+      '  return mix(mix(surroundHash(i), surroundHash(i + vec2(1.0, 0.0)), u.x), mix(surroundHash(i + vec2(0.0, 1.0)), surroundHash(i + vec2(1.0, 1.0)), u.x), u.y);',
+      '}',
+    ].join('\n') + '\n' + shader.fragmentShader;
+    if (ground) {
+      fragment = fragment.replace('#include <map_fragment>', [
+        '#include <map_fragment>',
+        'float surroundGrain = surroundNoise(vSurroundWorld.xz * 1.9) * 0.6 + surroundNoise(vSurroundWorld.xz * 0.41 + 17.0) * 0.4;',
+        'diffuseColor.rgb *= 0.88 + 0.24 * surroundGrain;',
+      ].join('\n'));
+    }
+    shader.fragmentShader = fragment.replace('#include <fog_fragment>', [
+      '#include <fog_fragment>',
+      'vec2 surroundQ = max(uSurroundMistBox.xy - vSurroundWorld.xz, vSurroundWorld.xz - uSurroundMistBox.zw);',
+      'float surroundDist = length(max(surroundQ, vec2(0.0)));',
+      'float surroundMist = uSurroundMistRange.x * smoothstep(uSurroundMistRange.y, uSurroundMistRange.z, surroundDist)',
+      '  + (1.0 - uSurroundMistRange.x) * smoothstep(uSurroundMistRange.z * 0.9, uSurroundMistRange.w, surroundDist);',
+      'gl_FragColor.rgb = mix(gl_FragColor.rgb, uSurroundMistColor, surroundMist);',
+    ].join('\n'));
+  };
+  material.customProgramCacheKey = () => (ground ? 'ccf-surround-mist-ground' : 'ccf-surround-mist');
+  return material;
+}
+
+// Shared per-mount resources: unit shapes and the matte mist material. dispose() is idempotent and releases every geometry
+// and material exactly once.
+export function createSurroundAssets() {
+  const mistRgb = rgbOf(SURROUND_PALETTE.mist);
+  const uniforms = {
+    color: { value: new Vector3(mistRgb[0] / 255, mistRgb[1] / 255, mistRgb[2] / 255) },
+    range: { value: new Vector4(SURROUND_MIST.nearShare, SURROUND_MIST.hazeStartM, SURROUND_MIST.hazeEndM, SURROUND_MIST.fullM) },
+    box: { value: new Vector4(0, 0, 0, 0) }, // footprint in scene x / z: (minX, minZ, maxX, maxZ)
+  };
+  const hedgeTops = { hawthorn: 'hedgeTop', blackthorn: 'blackthornTop', hazel: 'hazelTop', holly: 'hollyTop' };
+  const geometries = {};
+  SURROUND_HEDGE_SPECIES.forEach((species, k) => {
+    geometries['hedge-' + species + '-near'] = blobGeometry(81 + k * 2, 1, 0.16, P('hedgeLow'), P(hedgeTops[species]));
+    geometries['hedge-' + species + '-far'] = blobGeometry(82 + k * 2, 0, 0.14, P('hedgeLow'), P(hedgeTops[species]));
+  });
+  geometries['tree-near-a'] = broadleafGeometry(91, 1, P('bark'), P('leafLow'), P('leafTop'), 'surround-tree-near-a');
+  geometries['tree-near-b'] = broadleafGeometry(95, 1, P('bark'), scale3(P('leafLow'), 0.92), mix3(P('leafTop'), P('hazelTop'), 0.6), 'surround-tree-near-b');
+  geometries['tree-far'] = broadleafGeometry(93, 0, P('bark'), P('leafLow'), P('leafTop'), 'surround-tree-far');
+  geometries.willow = broadleafGeometry(97, 0, P('bark'), P('willowLow'), P('willowTop'), 'surround-willow');
+  geometries.house = buildingGeometry(9, 5.5, 2.8, 1.8, P('white'), P('slate'), 'surround-house');
+  geometries.barn = buildingGeometry(14, 8, 4, 2.2, P('shed'), P('tin'), 'surround-barn');
+  geometries.shed = buildingGeometry(7, 4.5, 2.4, 1.2, P('white'), P('tin'), 'surround-shed');
+  geometries['cow-dark'] = cowGeometry(101, P('cowDark'), 'surround-cow-dark');
+  geometries['cow-brown'] = cowGeometry(103, P('cowBrown'), 'surround-cow-brown');
+  geometries['cow-pale'] = cowGeometry(105, P('cowPale'), 'surround-cow-pale');
+  for (const [k, g] of Object.entries(geometries)) if (!g.name) g.name = 'surround-' + k;
+
+  const matte = withMist(new MeshLambertMaterial({ color: 0xffffff, vertexColors: true }), uniforms, false);
+  matte.name = 'surround-matte';
+  // The lane ribbon lies on the countryside ground; a small polygon offset keeps it in front without lifting it far.
+  const lane = withMist(new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), uniforms, false);
+  lane.name = 'surround-lane';
+  const materials = { matte, lane };
+
+  let disposed = false;
+  return {
+    geometries,
+    materials,
+    uniforms,
+    get disposed() { return disposed; },
+    // Every GPU resource this asset set owns (tests use it to prove exactly-once disposal).
+    resources() {
+      return { geometries: Object.values(geometries), materials: Object.values(materials), textures: [] };
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const g of Object.values(geometries)) g.dispose();
+      for (const m of Object.values(materials)) m.dispose();
+    },
+  };
+}
+
+const noRaycast = () => {};
+
+function tagObject(obj, role) {
+  obj.userData = { role: 'surround', part: role, presentationOnly: true, displayOnly: true, pickable: false };
+  obj.raycast = noRaycast; // never intercepts picking (the adapter only raycasts its own pick lists anyway)
+  obj.castShadow = false;
+  return obj;
+}
+
+function instanced(geometry, material, items, place, name) {
+  if (items.length === 0) return null;
+  const mesh = new InstancedMesh(geometry, material, items.length);
+  const dummy = new Object3D(), colour = new Color();
+  dummy.rotation.order = 'YXZ';
+  items.forEach((it, i) => {
+    place(dummy, it);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    mesh.setColorAt(i, colour.setRGB(it.tint, it.tint, it.tint));
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.instanceColor.needsUpdate = true;
+  mesh.computeBoundingSphere();
+  mesh.name = name;
+  return tagObject(mesh, name);
+}
+
+// Ground grid coordinates along one axis: 3 m near the stand, 12 m further out, always including every stand outline
+// vertex coordinate (so straight rack edges along the axes are grid lines and their drop is exact).
+function axisCoords(extMin, extMax, lo, hi, exact) {
+  const keepSet = new Set(exact);
+  const vals = [extMin, extMax, ...keepSet];
+  for (let v = extMin; v < extMax; v += 12) vals.push(v);
+  for (let v = lo - 60; v <= hi + 60; v += 3) vals.push(v);
+  vals.sort((a, b) => a - b);
+  const keep = (v) => keepSet.has(v);
+  const out = [];
+  for (const v of vals) {
+    if (v < extMin || v > extMax) continue;
+    const last = out[out.length - 1];
+    if (out.length && v - last < 0.75) {
+      if (keep(v) && !keep(last)) out[out.length - 1] = v;
+      continue;
+    }
+    out.push(v);
+  }
+  return out;
+}
+
+// Paints the ground map (sRGB bytes, row 0 = south edge of the extent) from the layout. Pure CPU work.
+function paintGround(layout, size) {
+  const { extent, footprint: fp } = layout;
+  const span = extent.maxXM - extent.minXM, px = span / size;
+  const data = new Uint8Array(size * size * 4);
+  const looks = new Map();
+  // The valley relief only tints the high ground, so it is sampled on a coarse 65 x 65 grid and interpolated.
+  const RN = 65, rstep = span / (RN - 1), reliefGrid = new Float32Array(RN * RN);
+  for (let j = 0; j < RN; j++) for (let i = 0; i < RN; i++) reliefGrid[j * RN + i] = surroundReliefAt(layout, extent.minXM + i * rstep, extent.minZM + j * rstep);
+  const reliefAt = (x, z) => {
+    const fx = Math.min(RN - 1.000001, Math.max(0, (x - extent.minXM) / rstep)), fz = Math.min(RN - 1.000001, Math.max(0, (z - extent.minZM) / rstep));
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, o = j * RN + i;
+    return (reliefGrid[o] * (1 - u) + reliefGrid[o + 1] * u) * (1 - v) + (reliefGrid[o + RN] * (1 - u) + reliefGrid[o + RN + 1] * u) * v;
+  };
+  const fieldColour = (id) => {
+    let look = looks.get(id);
+    if (!look) { look = layout.fieldLook(id); look.c = scale3(P(look.use), look.tone); looks.set(id, look); }
+    return look;
+  };
+  const C = Object.fromEntries(['rough', 'reed', 'water', 'verge', 'yard', 'edge'].map((k) => [k, P(k)]));
+  const blend = (c, k, t) => { const q = C[k]; c[0] += (q[0] - c[0]) * t; c[1] += (q[1] - c[1]) * t; c[2] += (q[2] - c[2]) * t; };
+  const c = [0, 0, 0];
+  const colourAt = (x, z) => {
+    const look = fieldColour(layout.fieldAt(x, z));
+    let k = 0.93 + 0.14 * fbm(x / 22, z / 22, 306, 2);
+    if (look.stripes) k *= 1 + look.stripes * Math.sin((x * Math.cos(look.angle) + z * Math.sin(look.angle)) * TWO_PI / 3.4);
+    c[0] = look.c[0] * k; c[1] = look.c[1] * k; c[2] = look.c[2] * k;
+    const rel = reliefAt(x, z);
+    if (rel > 20) blend(c, 'rough', sstep(20, 36, rel) * 0.5);
+    const ds = Math.abs(z - layout.streamZ(x));
+    if (ds < 20) { blend(c, 'reed', Math.exp(-(ds / 6) * (ds / 6)) * 0.6); blend(c, 'water', sstep(1.6, 0.9, ds) * 0.95); }
+    const dl = Math.abs(z - layout.laneZ(x));
+    if (dl < 14) blend(c, 'verge', Math.exp(-(dl / 4.2) * (dl / 4.2)) * 0.8);
+    if (Math.abs(x - layout.farm.xM) < 11 && Math.abs(z - layout.farm.zM) < 8) blend(c, 'yard', 0.8);
+    // Rough grass verge right round the hedge and under the footprint (hidden there by the stand floor).
+    const dFp = distanceOutsideFootprint(fp, x, z);
+    if (dFp < 7) blend(c, 'edge', 1 - sstep(1.5, 7, dFp));
+    return c;
+  };
+  const put = (i, j, col) => {
+    const o = (j * size + i) * 4;
+    data[o] = Math.max(0, Math.min(255, Math.round(col[0])));
+    data[o + 1] = Math.max(0, Math.min(255, Math.round(col[1])));
+    data[o + 2] = Math.max(0, Math.min(255, Math.round(col[2])));
+    data[o + 3] = 255;
+  };
+  // Full resolution within 120 m of the stand; further out (where the mist is already gathering) one sample per 2 x 2 block.
+  for (let j = 0; j < size; j += 2) for (let i = 0; i < size; i += 2) {
+    const bx = extent.minXM + (i + 1) * px, bz = extent.minZM + (j + 1) * px;
+    if (distanceOutsideFootprint(fp, bx, bz) > 120) {
+      colourAt(bx, bz);
+      put(i, j, c); put(i + 1, j, c); put(i, j + 1, c); put(i + 1, j + 1, c);
+      continue;
+    }
+    for (let dj = 0; dj < 2; dj++) for (let di = 0; di < 2; di++) {
+      put(i + di, j + dj, colourAt(extent.minXM + (i + di + 0.5) * px, extent.minZM + (j + dj + 0.5) * px));
+    }
+  }
+  // Soft painted shadows under hedges and trees (backdrop objects cast no real-time shadows). The sun shines from the
+  // west-south-west, so shadows fall east-north-east.
+  const shadow = (x, z, radius, height, strength) => {
+    const reach = height * 0.55, sx = x + 0.62 * reach, sz = z + 0.38 * reach, r = radius + reach * 0.4;
+    const i0 = Math.max(0, Math.floor((sx - r - extent.minXM) / px)), i1 = Math.min(size - 1, Math.ceil((sx + r - extent.minXM) / px));
+    const j0 = Math.max(0, Math.floor((sz - r - extent.minZM) / px)), j1 = Math.min(size - 1, Math.ceil((sz + r - extent.minZM) / px));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const dx = extent.minXM + (i + 0.5) * px - sx, dz = extent.minZM + (j + 0.5) * px - sz;
+      const k = 1 - strength * (1 - sstep(r * 0.4, r, Math.hypot(dx, dz)));
+      const o = (j * size + i) * 4;
+      data[o] = Math.round(data[o] * k); data[o + 1] = Math.round(data[o + 1] * k); data[o + 2] = Math.round(data[o + 2] * k);
+    }
+  };
+  for (const h of layout.hedges) shadow(h.xM, h.zM, h.sx * 0.9, h.sy * 1.6, 0.14);
+  for (const t of layout.trees) shadow(t.xM, t.zM, t.h * 0.42, t.h, 0.2);
+  return data;
+}
+
+// Builds the surround for one layout. assets: createSurroundAssets(). options.baseHeightAt(xM, zM): stand floor height
+// (default 0), read at the nearest point of the stand union. Returns { rootGroup, group, summary, resources, dispose,
+// groundAt }; groundAt(xM, zM) is the height of the drawn ground triangles. dispose() is idempotent and releases the
+// per-layer geometry, material, texture and instanced meshes exactly once (the shared assets: assets.dispose()).
+export function buildSurroundLayer(layout, assets, options = {}) {
+  const rootGroup = new Group();
+  rootGroup.name = 'surround';
+  tagObject(rootGroup, 'root');
+  const ownGeometries = [];
+  const ownMaterials = [];
+  const ownTextures = [];
+  const instancedMeshes = [];
+  let disposed = false;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    for (const m of instancedMeshes) m.dispose();
+    for (const g of ownGeometries) g.dispose();
+    for (const m of ownMaterials) m.dispose();
+    for (const t of ownTextures) t.dispose();
+    rootGroup.clear();
+  };
+  const resources = () => ({ geometries: ownGeometries.slice(), materials: ownMaterials.slice(), textures: ownTextures.slice(), instancedMeshes: instancedMeshes.slice() });
+  if (!layout || !layout.available || !assets || assets.disposed) {
+    const summary = Object.freeze({ available: false, drawn: false, reason: layout && layout.reason ? layout.reason : 'surround assets unavailable',
+      displayOnly: true, presentationOnly: true });
+    return { rootGroup, group: rootGroup, summary, resources, dispose, get disposed() { return disposed; } };
+  }
+
+  const fp = layout.footprint, dims = layout.dims, ext = layout.extent;
+  const baseAt = typeof options.baseHeightAt === 'function' ? options.baseHeightAt : () => 0;
+  // Stand floor height at the nearest point of the stand union (the point itself inside the stand).
+  const edgeHeight = (x, z) => { const c = surroundStandContact(fp, x, z); return baseAt(c.xM, c.zM); };
+  // Drop below the stand floor: the edge drop on and outside the outside contour, easing to the deeper drop inside.
+  const dropAt = (x, z) => dims.groundDropEdgeM
+    + (dims.groundDropInsideM - dims.groundDropEdgeM) * sstep(0, dims.groundDropRampM, depthInsideFootprint(fp, x, z));
+  // Countryside ground height at a grid vertex: stand floor height minus the drop, plus the valley relief further out.
+  const vertexHeight = (x, z) => edgeHeight(x, z) - dropAt(x, z) + surroundReliefAt(layout, x, z);
+  assets.uniforms.box.value.set(fp.minXM, -fp.maxZM, fp.maxXM, -fp.minZM);
+
+  // Ground: one grid (3 m near the stand, 12 m further out) with one painted map.
+  const xs = axisCoords(ext.minXM, ext.maxXM, fp.minXM, fp.maxXM, fp.outlines.flatMap((ring) => ring.map((p) => p[0])));
+  const zs = axisCoords(ext.minZM, ext.maxZM, fp.minZM, fp.maxZM, fp.outlines.flatMap((ring) => ring.map((p) => p[1])));
+  const nx = xs.length, nz = zs.length, span = ext.maxXM - ext.minXM;
+  const position = new Float32Array(nx * nz * 3), uv = new Float32Array(nx * nz * 2), index = [];
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const v = j * nx + i, x = xs[i], z = zs[j];
+    position[v * 3] = x; position[v * 3 + 1] = vertexHeight(x, z); position[v * 3 + 2] = -z;
+    uv[v * 2] = (x - ext.minXM) / span; uv[v * 2 + 1] = (z - ext.minZM) / span;
+  }
+  for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1; // a = south-west, b = south-east, c = north-west, d = north-east
+    index.push(a, b, d, a, d, c);
+  }
+  const groundGeo = new BufferGeometry();
+  groundGeo.setAttribute('position', new BufferAttribute(position, 3));
+  groundGeo.setAttribute('uv', new BufferAttribute(uv, 2));
+  groundGeo.setIndex(index);
+  groundGeo.computeVertexNormals();
+  groundGeo.computeBoundingSphere();
+  groundGeo.name = 'surround-ground';
+  ownGeometries.push(groundGeo);
+  // Height of the DRAWN ground triangles (a = south-west, b = south-east, c = north-west, d = north-east; triangles a-b-d
+  // and a-d-c). The lane, hedges, trees, cattle and farm are placed on this, never on the smooth height function, so
+  // nothing sinks into the coarse far-field triangles.
+  const cellOf = (arr, v) => {
+    let lo = 0, hi = arr.length - 2;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (arr[m] <= v) lo = m; else hi = m - 1; }
+    return lo;
+  };
+  const groundAt = (x, z) => {
+    const i = cellOf(xs, x), j = cellOf(zs, z);
+    const u = clamp01((x - xs[i]) / (xs[i + 1] - xs[i])), w = clamp01((z - zs[j]) / (zs[j + 1] - zs[j]));
+    const a = j * nx + i, y = (k) => position[k * 3 + 1];
+    const ya = y(a), yb = y(a + 1), yc = y(a + nx), yd = y(a + nx + 1);
+    return u >= w ? ya + (yb - ya) * u + (yd - yb) * w : ya + (yc - ya) * w + (yd - yc) * u;
+  };
+
+  const size = dims.textureSize;
+  const groundMap = new DataTexture(paintGround(layout, size), size, size, RGBAFormat, UnsignedByteType);
+  groundMap.colorSpace = SRGBColorSpace;
+  groundMap.magFilter = LinearFilter;
+  groundMap.minFilter = LinearMipmapLinearFilter;
+  groundMap.generateMipmaps = true;
+  groundMap.anisotropy = 4;
+  groundMap.flipY = false;
+  groundMap.name = 'surround-ground-map';
+  groundMap.needsUpdate = true;
+  ownTextures.push(groundMap);
+  const groundMat = withMist(new MeshLambertMaterial({ color: 0xffffff, map: groundMap }), assets.uniforms, true);
+  groundMat.name = 'surround-ground';
+  ownMaterials.push(groundMat);
+  const ground = tagObject(new Mesh(groundGeo, groundMat), 'ground');
+  ground.name = 'surround-ground';
+  ground.receiveShadow = true; // the stand's own tree shadows may fall on the nearby fields
+  rootGroup.add(ground);
+
+  // Farm lane ribbon (verge / ruts / grass crown), following the ground.
+  const profile = [[-2.3, 0.02, 'verge'], [-1.5, 0.06, 'laneRut'], [-0.6, 0.06, 'laneRut'], [-0.4, 0.1, 'laneMid'],
+    [0.4, 0.1, 'laneMid'], [0.6, 0.06, 'laneRut'], [1.5, 0.06, 'laneRut'], [2.3, 0.02, 'verge']];
+  const lanePath = resample(layout.lane.line, 2.5, false);
+  const lanePos = new Float32Array(lanePath.length * profile.length * 3), laneCol = new Float32Array(lanePath.length * profile.length * 3), laneIdx = [];
+  lanePath.forEach((p, s) => {
+    const a = lanePath[Math.max(0, s - 1)], b = lanePath[Math.min(lanePath.length - 1, s + 1)];
+    const tl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, tx = (b[0] - a[0]) / tl, tz = (b[1] - a[1]) / tl;
+    profile.forEach(([o, h, key], k) => {
+      const x = p[0] - tz * o, z = p[1] + tx * o, shade = 1 + (fbm(x / 2.3, z / 2.3, 909, 2) - 0.5) * 0.24, c = P(key);
+      const n = (s * profile.length + k) * 3;
+      lanePos[n] = x; lanePos[n + 1] = groundAt(x, z) + h; lanePos[n + 2] = -z;
+      laneCol[n] = toLinear(c[0] * shade); laneCol[n + 1] = toLinear(c[1] * shade); laneCol[n + 2] = toLinear(c[2] * shade);
+    });
+  });
+  for (let s = 0; s < lanePath.length - 1; s++) for (let k = 0; k < profile.length - 1; k++) {
+    const a = s * profile.length + k, b = a + 1, c = (s + 1) * profile.length + k + 1, d = (s + 1) * profile.length + k;
+    laneIdx.push(a, c, b, a, d, c);
+  }
+  const laneGeo = new BufferGeometry();
+  laneGeo.setAttribute('position', new BufferAttribute(lanePos, 3));
+  laneGeo.setAttribute('color', new BufferAttribute(laneCol, 3));
+  laneGeo.setIndex(laneIdx);
+  laneGeo.computeVertexNormals();
+  laneGeo.computeBoundingSphere();
+  laneGeo.name = 'surround-lane';
+  ownGeometries.push(laneGeo);
+  const laneMesh = tagObject(new Mesh(laneGeo, assets.materials.lane), 'lane');
+  laneMesh.name = 'surround-lane';
+  rootGroup.add(laneMesh);
+
+  const add = (mesh) => { if (mesh) { instancedMeshes.push(mesh); rootGroup.add(mesh); } };
+  const placeSized = (dummy, it, y) => {
+    dummy.position.set(it.xM, y, -it.zM);
+    dummy.rotation.set(0, it.yaw, 0);
+    dummy.scale.set(it.sx, it.sy, it.sz);
+  };
+
+  // Hedges: perimeter shrubs always in the rounder "near" shape; other hedges near / far by distance from the stand.
+  const hedgeLists = {};
+  for (const h of layout.hedges) {
+    const near = h.group === 'perimeter' || distanceOutsideFootprint(fp, h.xM, h.zM) < 50;
+    const key = 'hedge-' + h.species + (near ? '-near' : '-far');
+    (hedgeLists[key] || (hedgeLists[key] = [])).push(h);
+  }
+  for (const key of Object.keys(hedgeLists).sort()) {
+    add(instanced(assets.geometries[key], assets.materials.matte, hedgeLists[key], (d, it) => placeSized(d, it, groundAt(it.xM, it.zM) - 0.3), 'surround-' + key));
+  }
+
+  // Trees: near ones split between two crown shapes, distant ones in the low-detail shape, willows by the stream.
+  const treeLists = { 'tree-near-a': [], 'tree-near-b': [], 'tree-far': [], willow: [] };
+  layout.trees.forEach((t, i) => {
+    if (t.kind === 'willow') treeLists.willow.push(t);
+    else if (distanceOutsideFootprint(fp, t.xM, t.zM) > 130) treeLists['tree-far'].push(t);
+    else treeLists[hash2(i, 7, 313) < 0.5 ? 'tree-near-a' : 'tree-near-b'].push(t);
+  });
+  for (const key of Object.keys(treeLists)) {
+    add(instanced(assets.geometries[key], assets.materials.matte, treeLists[key], (d, t) => {
+      d.position.set(t.xM, groundAt(t.xM, t.zM) - 0.1, -t.zM);
+      d.rotation.set(0, t.yaw, 0);
+      d.scale.set(t.sx, t.h, t.sx);
+    }, 'surround-' + key));
+  }
+
+  // Farmstead and cattle.
+  const farm = layout.farm, farmY = groundAt(farm.xM, farm.zM);
+  const farmItems = { house: [[0, 0, 0]], barn: [[-13, -7, Math.PI / 2]], shed: [[9, -9, 0]] };
+  for (const [key, list] of Object.entries(farmItems)) {
+    const items = list.map(([lx, lz, rot]) => {
+      // Local offsets are on the scene grid (lz positive = south), turned with the farm yaw.
+      const c = Math.cos(-farm.yaw), s = Math.sin(-farm.yaw);
+      const sxs = lx * c + lz * s, szs = -lx * s + lz * c;
+      return { xM: farm.xM + sxs, zM: farm.zM - szs, yaw: -farm.yaw + rot, sx: 1, sy: 1, sz: 1, tint: 1 };
+    });
+    add(instanced(assets.geometries[key], assets.materials.matte, items, (d, it) => placeSized(d, it, farmY), 'surround-farm-' + key));
+  }
+  for (const coat of ['dark', 'brown', 'pale']) {
+    const herd = layout.cattle.filter((c) => c.coat === coat).map((c) => ({ ...c, sx: c.s, sy: c.s, sz: c.s }));
+    add(instanced(assets.geometries['cow-' + coat], assets.materials.matte, herd, (d, it) => placeSized(d, it, groundAt(it.xM, it.zM)), 'surround-cow-' + coat));
+  }
+
+  let triangles = 0, drawCalls = 0;
+  rootGroup.traverse((o) => {
+    if (!o.isMesh) return;
+    drawCalls += 1;
+    const g = o.geometry, n = g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+    triangles += n * (o.isInstancedMesh ? o.count : 1);
+  });
+  const perimeterPlants = layout.hedges.filter((h) => h.group === 'perimeter');
+  const summary = Object.freeze({
+    available: true,
+    drawn: true,
+    option: layout.option,
+    displayOnly: true,
+    presentationOnly: true,
+    footprint: Object.freeze({ minXM: r3(fp.minXM), maxXM: r3(fp.maxXM), minZM: r3(fp.minZM), maxZM: r3(fp.maxZM),
+      source: fp.source, outlines: fp.outlines.length, outsideBoundaryM: r3(fp.boundaryM) }),
+    perimeterHedge: Object.freeze({ plants: perimeterPlants.length, sides: layout.perimeter.sides, species: layout.perimeter.species,
+      offsetM: dims.hedgeOffsetM, loops: layout.perimeter.loops, follows: layout.perimeter.follows,
+      continuous: true, gate: false, surveyLine: false, cornerPegs: false }),
+    hedgePlants: layout.hedges.length,
+    trees: layout.trees.length,
+    cattle: layout.cattle.length,
+    groundVertices: nx * nz,
+    groundTextureSize: size,
+    groundDropM: Object.freeze({ edge: dims.groundDropEdgeM, inside: dims.groundDropInsideM }),
+    mist: SURROUND_MIST,
+    triangles,
+    drawCalls,
+    simulatedTrees: 0,
+  });
+  return { rootGroup, group: rootGroup, summary, resources, dispose, get disposed() { return disposed; }, groundAt };
+}
