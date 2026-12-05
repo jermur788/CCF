@@ -7,6 +7,7 @@ import { Color, DirectionalLight, HemisphereLight, Matrix4, OrthographicCamera, 
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
 import { buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
+import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 
 const DEFAULT_POLAR_RAD = (40 * Math.PI) / 180; // ~40 deg off vertical (within 35-45 deg requirement)
 const DEFAULT_AZIMUTH_RAD = (22 * Math.PI) / 180;
@@ -99,6 +100,11 @@ export function createView25dRenderer() {
   let primitives = null;
   let sun = null;
   let currentBuild = null;
+  // Countryside surround (surround.js, presentation only): shared shapes per mount, one layer per stand footprint. It is
+  // rebuilt only when the footprint or the stand edge heights change, not on every scene rebuild.
+  let surroundAssets = null;
+  let surroundBuild = null;
+  let surroundKey = null;
   let deps = null;
   let lastFrame = null;
   let lastSceneKey = null;
@@ -423,6 +429,7 @@ export function createView25dRenderer() {
 
     currentBuild = buildStandScene(frame, primitives);
     scene.add(currentBuild.rootGroup);
+    updateSurround(frame);
     fitSunToBounds(currentBuild.bounds);
     if (renderer) renderer.shadowMap.needsUpdate = true;
 
@@ -434,6 +441,30 @@ export function createView25dRenderer() {
       frameBounds(currentBuild.bounds, true);
       hasInitialCameraFit = true;
     }
+  }
+
+  function disposeSurround() {
+    if (surroundBuild) {
+      if (scene) scene.remove(surroundBuild.rootGroup);
+      surroundBuild.dispose();
+      surroundBuild = null;
+    }
+    surroundKey = null;
+  }
+
+  // Same displayed areas as buildStandScene; the stand edge heights come from the build's own area samplers.
+  function updateSurround(frame) {
+    if (!mounted || !scene || !currentBuild || !surroundAssets || surroundAssets.disposed) return;
+    const areas = Array.isArray(frame.visibleAreas) && frame.visibleAreas.length > 0 ? frame.visibleAreas : (frame.activeArea ? [frame.activeArea] : []);
+    const baseHeightAt = surroundBaseHeightFromAreaBounds(currentBuild.areaBounds);
+    const key = surroundLayoutKey(areas, baseHeightAt);
+    if (surroundBuild && key === surroundKey) return;
+    disposeSurround();
+    surroundKey = key;
+    const layout = deriveSurroundLayout(areas);
+    if (!layout.available) return;
+    surroundBuild = buildSurroundLayer(layout, surroundAssets, { baseHeightAt });
+    scene.add(surroundBuild.rootGroup);
   }
 
   function hitTestClientPoint(clientX, clientY) {
@@ -843,7 +874,8 @@ export function createView25dRenderer() {
       powerPreference: 'high-performance',
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setClearColor(new Color(0x0b1523), 1);
+    // The countryside surround fades into this mist colour at the edge of the world (orthographic camera: no sky).
+    renderer.setClearColor(new Color(SURROUND_PALETTE.mist), 1);
     // Soft directional shadows (percentage-closer filtering with a small blur radius).
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
@@ -852,7 +884,7 @@ export function createView25dRenderer() {
     renderer.shadowMap.autoUpdate = false;
 
     scene = new Scene();
-    scene.background = new Color(0x0b1523);
+    scene.background = new Color(SURROUND_PALETTE.mist);
 
     // Sky/ground ambient keeps shaded crowns readable; the warm sun casts the soft shadows.
     const hemi = new HemisphereLight(0xdfeaf2, 0x3b3424, 1.35);
@@ -886,6 +918,8 @@ export function createView25dRenderer() {
     mountStartedMs = performance.now();
     assetsReadyAfterMs = null;
     primitives = createSharedPrimitives();
+    surroundAssets = createSurroundAssets();
+    surroundKey = null;
     const assetGeneration = mountGeneration;
     const mountPrimitives = primitives;
     // Textures decode asynchronously in two independent groups (repair 2): CORE (V2 trees + ground) and Scots pine.
@@ -1212,6 +1246,11 @@ export function createView25dRenderer() {
       primitives.dispose();
       primitives = null;
     }
+    disposeSurround();
+    if (surroundAssets) {
+      surroundAssets.dispose(); // shared surround shapes and materials, exactly once
+      surroundAssets = null;
+    }
     if (sun) {
       if (sun.shadow && typeof sun.shadow.dispose === 'function') sun.shadow.dispose();
       sun = null;
@@ -1298,6 +1337,8 @@ export function createView25dRenderer() {
       renderPath: currentBuild ? currentBuild.renderPath : null,
       // Sitka floor pack: per-rack surface / relief / scatter and the Rack 1 / Rack 2 corridor with its drawn strip modules.
       ground: currentBuild ? currentBuild.ground : null,
+      // Countryside surround (presentation only): what was drawn round the stand footprint (read-only summary).
+      surround: surroundBuild ? surroundBuild.summary : null,
       assets: primitives && primitives.assets && typeof primitives.assets.diagnostics === 'function' ? {
         ...primitives.assets.diagnostics(),
         readyAfterMountMs: assetsReadyAfterMs,
