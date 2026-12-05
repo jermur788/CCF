@@ -50,6 +50,10 @@ No scenario produced a page exception, console error, CSP violation, 4xx/5xx, Ja
 
 ## 3. Fixed build, same driver — `edge/out-f1-*`
 
+> **Review correction:** `out-f1-slowboot/06-guided-1s.png` shows the fixed build **during** the held read: 0 crowns, an
+> empty Learn pane and only the generic start prompt. The loading note was **not** visible then (the step card needs a
+> woodland read). The handoff's earlier claim that it was is withdrawn. See §9 for the repair.
+
 `fast`, `hd`, `reload`, `ch1mid`, `slownew`: unchanged good results. **`slowboot`: 252 crowns, Step `observe`, no retry
 button.** Learn: title "How would you like to start?", choices `Start Guided Tutorial | Just Show Me the Controls | Explore on My
 Own`, no counter. Page 2 probe in every run: `{"shown":true,"svg":0,"path":0,"polygon":0,"artLoaded":2560}`.
@@ -134,6 +138,8 @@ PASS [1920x1080] G5 … start-up reads held=1; at the choice: woodland read=fals
 Screenshots: `edge/tp-head/intro-page2-no-loop-arrow-1920x1080.png`, `after-intro-dismissal-1920x1080.png`,
 `learn-start-choice-1920x1080.png`, `slowboot-tutorial-start-1280x720.png`. The base failure is `edge/out-bs-slowboot/07-guided-10s.png`.
 
+> §7's G5 asserted only the eventual single create after a 1.5 s hold. It is superseded by §9.
+
 ## 8. Witness summary
 
 | Count | Baseline 9ece9c51 | HEAD 757efc99 |
@@ -144,3 +150,57 @@ Screenshots: `edge/tp-head/intro-page2-no-loop-arrow-1920x1080.png`, `after-intr
 | Core.Tests / Phase1.Save.Tests (trunk G2) | — | 404/404, 104/104 |
 | Edge: Start Guided Tutorial during a held start-up read | blank map, 0 crowns, choice dropped | 252 crowns, Step 1, one POST |
 | Edge: errors after intro dismissal | 0 | 0 |
+
+## 9. Review repair 1 (code HEAD a57856f743e3a4994f7dc09dde8c081fc99e9377) — `repair1/`
+
+Windows `node.exe` with `EDGE=msedge.exe` (Edge 158), one fresh WSL Debug server per viewport and phase (same as §7).
+Raw logs and screenshots: `repair1/edge/r1-*` (copied from `%TEMP%\ccf-ilf\r1-*`). Static gates: `repair1/gates/`.
+
+```text
+$ dotnet build … -c Debug / -c Release        -> 0 Warning(s) 0 Error(s) (both, exit 0)
+$ node build/2d-gate/module-graph.mjs …       -> MODULE-GRAPH PASS: 32 modules, acyclic, all reachable from main.js, 1 module script tag
+$ node tests/intro-three-page/check-intro-contract.mjs   -> INTRO-CONTRACT-SUMMARY checks=127 failed=0
+$ node tests/tutorial-planting/chapter2.test.mjs        -> 40 tutorial-planting assertions PASS
+
+# r1-slowboot-final (final driver), --phase slowboot
+PASS [1920x1080] G5 … pending 1.5 s after the choice: woodland read=false, busy=true, dialog still open=false, dock active=true,
+     card=pending, loading note shown/top=true/true "Setting up the tutorial woodland…" (status), retry shown=false, POSTs=0 -> ok |
+     timeout: wait note after 30166 ms (want >= 30000), read still held (woodland read=false), card=expired, note shown=true (alert),
+     loading note gone=true, button "Create the starter woodland" shown/top/enabled=true/true/true, POSTs=0 -> ok |
+     recovery click (read still held): card=pending, loading shown=true, POSTs=0 -> ok |
+     woodland/new POSTs while held=0, after release (+2 s)=1; starter drawn within 60 s=true; after: step=observe, crowns=252,
+     racks=2, seed=20261130, retry=false, wait note=false -> ok | loading-note frames=1893, woodland dialog visible frames=0;
+     errors=0, CSP=0, 404/5xx=0
+PASS [1280x720]  G5 … identical verdicts; wait note after 30138 ms; loading-note frames=1894
+OVERALL PASS
+
+# r1-mainrec, --phase main and recovery (the G0 code is the final code)
+PASS [1920x1080] G0 … page 2: shown=true, painting box=true, decoded=true, complete=true, natural=2560x1440 (want 2560x1440),
+     src=data:image/webp;base64…, svg=0, path=0, polygon=0, .over=0, steps=5 | after Begin: … alert="", busy=false …
+PASS [1920x1080] G1, G2 (first crown 325 ms), G6;  FAIL G3 (pre-existing copy drift, unchanged);  PASS G4
+PASS [1280x720]  G0 (decoded=true, natural=2560x1440), G1, G2 (288 ms), G6;  FAIL G3 (unchanged);  PASS G4
+
+# Mutation: the new driver's G5 against the REVIEWED runner.js (757efc99), Debug rebuilt, 1280x720 (r1-g5-reviewed2)
+FAIL [1280x720] G5 … pending: dock active=false, card=null, loading note shown/top=false/false, POSTs=0 -> NO |
+     timeout: wait note after null ms, note shown=false, button shown/top/enabled=false/false/false, POSTs=0 -> NO |
+     recovery click: card=null, POSTs=-1 -> NO | woodland/new POSTs while held=0, after release (+2 s)=0;
+     starter drawn within 60 s=false; after: step=observe, crowns=0, racks=2, seed=null, retry=true -> NO | loading-note frames=0
+(first attempt r1-g5-reviewed threw at the settle wait before printing; the driver now records it as settled=false)
+restored repaired runner.js (sha256 matches); Debug rebuilt 0 Warning(s) 0 Error(s)
+
+# Mutation: page 2 painting never receives a source (injected src setter; no network error), --phase main, 1920x1080
+old driver (b0741329):  PASS [1920x1080] G0 … page 2: shown=true, painting=true, svg=0, …
+new driver:             FAIL [1920x1080] G0 … page 2: shown=true, painting box=true, decoded=false, complete=true, natural=0x0 (want 2560x1440)
+
+# At HEAD a57856f7 (repair1/gates/6-*)
+$ NODE=$(command -v node) bash tests/ui-smoke-multiarea.sh <ev>
+FAIL M09 / FAIL J01 / FAIL J02 / FAIL J99            OVERALL: FAIL (298 passed, 4 failed)   exit 1   (same four as at 757efc99)
+$ bash build/2d-gate.sh --p0ref-dir /home/jer/Development/CCF-Recovery-20261205/p0ref-seed --browser repair1/trunk-gate-browser
+ERROR [G0]: working tree is dirty (see g0-dirty.txt)   GATE G0 FAIL, G1–G7 and B NOT RUN, VERDICT: REFUSED (exit=2)
+     -> builder error: BUILDER-HANDOFF.md was being edited during the run. Re-run on the clean tree below.
+```
+
+Screenshots: `slowboot-pending-{1920x1080,1280x720}.png` (dock: lesson title + "Setting up the tutorial woodland…"),
+`slowboot-timeout-{…}.png` (dock: the "page was still loading" note + "Create the starter woodland"), and
+`slowboot-tutorial-start-1280x720.png` (Step 1 in the starter woodland). Storage triage before the gates: 0
+stornvme/disk/Ntfs events in 30 min, C: free 24.1 GB, P0 DLL 9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3.

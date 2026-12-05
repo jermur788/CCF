@@ -8,7 +8,10 @@ Role:            Primary
 Branch:          feat/multi-2d-intro-launch-fix-v1
 Base:            origin/integration/2d-sim 9ece9c519ce26366177fac5e228fdc935ee5b018
 Context commit:  9d69b0eaee81f1d222ff6c139ecb2ab885afde1d (latest canonical-context commit reachable from the base)
-HEAD (code):     757efc994a776e9f7527686ea122ac655c4b63cf (the docs commit that adds this file follows it)
+HEAD (code):     a57856f743e3a4994f7dc09dde8c081fc99e9377 (review repair 1; reviewed candidate code was 757efc99;
+                 the docs commit that updates this file follows it)
+Review:          INDEPENDENT-REVIEW.md (review/multi-2d-intro-launch-fix-v1 @ 176138fc): NEEDS CHANGES, 2 findings,
+                 both addressed below under "Review repair 1"
 GITHUB HANDOFF PATH: Docs/Handoffs/MultiRack-Simulation-20261204/intro-launch-fix/BUILDER-HANDOFF.md (+ EVIDENCE.md)
 EXTERNAL EVIDENCE ARCHIVE: /home/jer/Development/CCF-IntroLaunchFix-Evidence-20261205 (outside the repository)
 origin/main:     bdeb6a324acaf4129c10fb0846faac8b64974360, untouched. No merge, PR, tag or force push.
@@ -44,10 +47,23 @@ origin/main:     bdeb6a324acaf4129c10fb0846faac8b64974360, untouched. No merge, 
   - afterwards the map was still blank, with only a Step 1 card offering "Create the starter woodland".
 
   I reproduced this in Edge by holding the first `api/multi/stand` with CDP Fetch (`out-bs-slowboot`: 0 crowns, blank
-  start, retry button). The fix shows the loading note and waits (at most 30 s) until the page has a woodland read and no
-  other command is running. It keeps a starter woodland that is already open, then posts `api/multi/woodland/new`
-  exactly once. Re-run: 252 crowns at Step 1 (`observe`), 2 racks, seed 20261130, no retry, no New Woodland dialog.
+  start, retry button). The fix waits (at most 30 s) until the page has a woodland read and no other command is
+  running. It keeps a starter woodland that is already open, then posts `api/multi/woodland/new` exactly once.
+  Re-run: 252 crowns at Step 1 (`observe`), 2 racks, seed 20261130, no retry, no New Woodland dialog.
   A mutant with the old guard put back fails the new gate G5.
+- **Correction (review Finding 1).** This handoff first said the loading note appears during that wait. At 757efc99 it did
+  **not**. The note was drawn only inside the step card, and the step card needs `state.view`. During the wait the player
+  saw what the base showed: a blank canvas, an empty Learn pane and the generic start prompt (`edge/out-f1-slowboot/06-guided-1s.png`).
+  If the wait ran out it also ended silently, and a later read produced no POST. Review repair 1 below fixes both.
+  The next bullet describes what is visible now.
+- **What the player sees now (a57856f7).** As soon as Start Guided Tutorial is chosen before the page is idle, the
+  tutorial dock over the canvas shows the lesson title and "Setting up the tutorial woodland…" (`role="status"`). If the
+  start-up read is still missing after 30 s, the same dock shows "The page was still loading, so the tutorial woodland was not
+  created. Choose “Create the starter woodland” to try again; it is created as soon as the page is ready." (`role="alert"`)
+  with a **Create the starter woodland** button. That button starts the same wait again and posts exactly once when the
+  page is idle. Once the read arrives, the normal Step 1 card shows the same note and button. A read that arrives after
+  the 30 s wait does **not** create the woodland on its own; the player is told and chooses. The generic blank-start
+  prompt and the empty Learn pane on the right are still shown behind the dock while there is no read. They are unchanged.
 - **Not proven to be the owner's exact trigger.** On this host the start-up read answers in well under a second, so a
   player normally reads three intro pages long after it finishes. The defect matches the reported symptom (blank map,
   nothing happens), but whether the owner's start-up read was slow is unverified. I found no stuck busy-lock, unhandled
@@ -79,20 +95,93 @@ Final at HEAD 757efc99: **298 passed, 4 failed** (M09, J01, J02, J99 `area-switc
   to "Choose how to start", because it now opens the choice. The legacy `multi/tutorial/assets/intro/page-1..3.png` files and their
   routes and csproj entries are **left in place** (assets are never deleted unasked). They are now unused, which is a possible follow-up.
 
-## Files changed (10, all under `Tools/MultiRackSitkaP1Lab/`)
+## Review repair 1 (commit a57856f7)
+
+### Finding 1 (High): the wait was invisible and the deadline was silent
+
+- `tutorial/runner.js`: new `renderStarterWait()`. While `state.view` is missing and a starter wait is pending or has
+  expired, it draws a small card straight into `#learn-step` and calls `hooks.syncTutorialDock()`, which shows the dock
+  over the blank canvas. It uses only existing classes (`tutorial-step`, `tutorial-step-prompt`, `eyebrow`, `actions`)
+  and no new CSS. The headline uses `tutorial-step-prompt`, so a dock the player minimised still shows it in the dock bar.
+  `createStarterQuietly()` now draws that state at once, waits inside `try/finally` (so the loading flag can never stick),
+  and records `ui.starterWaitExpired` when the 30 s run out. The step card repeats the wait note above its starter button
+  once the read arrives, and the flag is part of the render key. Any new attempt clears it.
+- `store.js` (+1 line: a `syncTutorialDock` slot in the sealed `hooks`) and `main.js` (+1 line: `hooks.syncTutorialDock = syncTutorialDock`).
+  These are needed because `renderAll` returns before `syncTutorialDock` while there is no read. Without the hook, the dock
+  would stay `data-tutorial-active="false"` (hidden) or the runner would have to edit main.js's dock state itself.
+- `tutorial/curriculum.js` (+1 string `CHROME.starterWaitExpired`).
+- No double create: a second call while waiting returns (`ui.starterLoading`). The recovery button exists only after the
+  wait expired, and it re-enters the same single wait. The POST path is unchanged.
+- **Test route: the real 30 s deadline, no test seam.** The page has no fetch timeout of its own and CDP Fetch holds a paused
+  request indefinitely, so G5 simply holds the first `api/multi/stand` for about 32 s. This costs about 35 s per viewport.
+  `check-intro-contract.mjs` now asserts `const STARTER_WAIT_MS = 30000;`, exactly one assignment, and that the deadline
+  uses it (so no override seam can creep in), plus six structural checks on the new code (127 checks total).
+
+### Finding 2 (Low): G0 could pass with an undecoded painting
+
+- `dismissIntro()` keeps the decode wait's result (`decoded`) instead of swallowing its timeout. The page 2 probe also
+  reports `complete` and `naturalWidth x naturalHeight`. G0 now also requires `decoded && complete && natural === 2560x1440`.
+  The box/visibility, svg/path/polygon/.over and five-step checks are unchanged.
+
+### New and changed assertions (drive-tutorial-polish.mjs)
+
+- **G0** adds: `page2.decoded`, `page2.artComplete`, `page2.artNatural === '2560x1440'`.
+- **G5 pending** (1.5 s after the click, read held): no view; choice dialog closed; dock `data-tutorial-active="true"`;
+  card `data-tutorial-starter-wait="pending"`; loading note shown AND top element at its centre, text exactly
+  "Setting up the tutorial woodland…", `role="status"`; no wait note; no retry button; **0** woodland/new POSTs.
+- **G5 timeout** (read still held): wait note appears **≥ 30000 ms** after the click; still no view; card `expired`;
+  note shown, starts with "The page was still loading, so the tutorial woodland was not created.", `role="alert"`;
+  loading note gone; "Create the starter woodland" shown, top element and enabled; New Woodland dialog closed; **0** POSTs.
+- **G5 recovery** (a real click on that button, read still held): card back to `pending`, loading note shown and top, no
+  note, no button, **0** POSTs.
+- **G5 success** (release): starter drawn within 60 s (`settled`); **exactly 1** POST, still 1 after a further 2 s;
+  Step `observe`, crowns > 0, 2 racks, seed 20261130, no retry, no transport note, no wait note, no New Woodland dialog;
+  in-page loading-note frames > 0.
+- **Kept unchanged:** held reads = 1; no view and dialog closed at the choice; 0 POSTs while held; exactly 1 POST overall;
+  step/crowns/racks/seed/retry/dialog; 0 visible Woodland Builder frames; page 2 svg = 0; 0 errors/CSP/404/5xx.
+
+### Mutation checks (outside the repository, nothing committed)
+
+- **G5 vs the reviewed runner.js (757efc99)**, swapped in temporarily, Debug rebuilt, 1280x720. **G5 FAIL**: dock inactive,
+  no card, 0 loading-note frames, no timeout note, no recovery button, **0 POSTs after release**, starter never drawn,
+  and a retry button only once the read arrived. That is exactly the reviewer's finding. The repaired runner.js was restored
+  (sha256 checked) and Debug rebuilt.
+- **G0 with a page 2 loader that never assigns a source** (an injected `HTMLImageElement.src` setter that ignores
+  `img[data-intro-art="2"]`, no network error). The **old** driver (b0741329) **PASSES** G0. The **new** driver **FAILS** G0
+  with `decoded=false, natural=0x0`. Note that `complete` is `true` for an image with no source, so the natural-size check is
+  the one that catches it.
+
+## Files changed (12, all under `Tools/MultiRackSitkaP1Lab/`)
 
 - `src/Ui/multi/multi.html` (Fix 2), `src/Ui/multi/intro/intro.css` (Fix 2)
-- `src/Ui/multi/tutorial/curriculum.js` (Fix 3), `src/Ui/multi/tutorial/runner.js` (Fix 3 + Fix 1)
+- `src/Ui/multi/tutorial/curriculum.js` (Fix 3; +1 string in repair 1), `src/Ui/multi/tutorial/runner.js` (Fix 3 + Fix 1 + repair 1)
+- `src/Ui/multi/main.js`, `src/Ui/multi/store.js` (repair 1 only: one line each, the `syncTutorialDock` hook)
 - `tests/ui-smoke-multiarea.sh` (stand-in `dataset`)
 - `tests/intro-three-page/check-intro-contract.mjs`, `run-intro-three-page.mjs`, `run-intro-race.mjs`
 - `tests/tutorial-playtest-polish/drive-tutorial-polish.mjs`, `run-tutorial-polish.sh`
 - No forbidden path touched: no `Assets/`, `Packages/`, `ProjectSettings/`, `Docs/Project/`, `src/Core/`, `src/Ui/wwwroot/` or
   `map/view25d/` changes. No package, dependency, LFS, `.meta` or serialized Unity file. All file modes match HEAD.
 
-Commits: `8f89a5da` (Fix 2 + Fix 3 + tests), `757efc99` (Fix 1 + harness + tests), then this docs commit. All pushed to
-`origin/feat/multi-2d-intro-launch-fix-v1`.
+Commits: `8f89a5da` (Fix 2 + Fix 3 + tests), `757efc99` (Fix 1 + harness + tests), `b0741329` (docs), `a57856f7`
+(review repair 1: code + tests), then the docs commit(s) that update this file. All pushed to
+`origin/feat/multi-2d-intro-launch-fix-v1` with plain (non-force) pushes.
 
-## Gate table (exact commands and output in EVIDENCE.md)
+## Gate table after review repair 1 (code HEAD a57856f7; raw output in EVIDENCE.md §9)
+
+| # | Gate | Result |
+|---|---|---|
+| 1 | `dotnet build … SitkaP1.Ui.csproj -c Release` (and `-c Debug` for the browser runs) | **PASS**: 0 Warning(s), 0 Error(s) for both |
+| 2 | `node build/2d-gate/module-graph.mjs` | **PASS**: 32 modules, acyclic, all reachable, 1 module script tag |
+| 3 | Tutorial-polish driver, Windows Edge 158, `--phase slowboot`, 1920x1080 and 1280x720 | **PASS at both**: G5 pending / timeout (30166 ms and 30138 ms after the click) / recovery / exactly 1 POST, Step `observe`, 252 crowns, 2 racks, seed 20261130, 0 errors |
+| 3 | Same driver, `--phase main` and `--phase recovery`, both viewports (re-run) | **G0 PASS** (decoded, 2560x1440), **G1, G2, G4, G6 PASS**, **G3 FAIL at both** (pre-existing copy drift, unchanged; see the earlier table) |
+| 3 | Mutations (outside the repo) | new G5 **FAILS** on the reviewed runner.js; new G0 **FAILS** on a never-assigned painting (the old G0 passes it) |
+| 4 | `node tests/intro-three-page/check-intro-contract.mjs` | **PASS**: checks=127 failed=0 (120 before plus 7 new, including the 30000 default) |
+| 5 | `node tests/tutorial-planting/chapter2.test.mjs` | **PASS**: 40 tutorial-planting assertions |
+| 6 | `NODE=$(command -v node) bash tests/ui-smoke-multiarea.sh <ev>` | **FAIL, unchanged**: 298 passed, 4 failed (M09, J01, J02, J99), the same four as at 757efc99 |
+| 7 | `bash build/2d-gate.sh --p0ref-dir …/p0ref-seed --browser <ev>` | see EVIDENCE.md §9. The first run (exit 2, REFUSED at G0 "working tree is dirty") was **my error**: I edited this file while it ran. It was re-run on the clean committed tree |
+| 8 | `git diff --check`; `git status`; strays | **PASS**: clean; only fenced paths changed; no process of mine left running |
+
+## Gate table at the reviewed candidate 757efc99 (kept for the record)
 
 | # | Gate | Command | Result |
 |---|---|---|---|
@@ -112,6 +201,10 @@ Commits: `8f89a5da` (Fix 2 + Fix 3 + tests), `757efc99` (Fix 1 + harness + tests
 
 - The owner's actual pop-up and freeze. (i) was never reproduced; (ii) is a real, fixed defect, but it is not proven to be what
   the owner hit.
+- Repair 1 was browser-verified only with the read held (pending, timeout, recovery, release). A held read that returns
+  an *existing* starter woodland after the timeout (reload case) was checked in source only: the step card then shows no
+  note and no button, because `needsStarter` is false. The minimised-dock case (headline shown in the dock bar) follows
+  from main.js `renderDockBar` and was not exercised in a browser. Neither was a screen reader announcement.
 - The two intro-three-page browser runners and the Linux tutorial-polish runner were not run (no Linux Chromium). The
   tutorial-polish *driver* was run on Windows Edge instead. The coordinator's Windows-Edge browser tier is still needed.
 - Trunk gate stages G3–G7 and B were never reached (G2 stops on the smoke, as at the base). `build/2d-gate/selftest.sh` was not run.
@@ -130,15 +223,20 @@ Commits: `8f89a5da` (Fix 2 + Fix 3 + tests), `757efc99` (Fix 1 + harness + tests
   `%TEMP%\ccf-tutorial-polish-13836-…`, `%TEMP%\ccf-ilf\` (scripts and screenshots), and the per-run `srvfx-*` server copies inside
   the evidence directory. Every server I started was stopped by its exact fixture path.
 - Storage triage before each push and before the trunk gate: 0 stornvme/disk/Ntfs events, C: free about 24.2 GB, P0 DLL hash
-  unchanged (9a99f781…).
+  unchanged (9a99f781…). Repeated for repair 1: 0 events, C: free 24.1 GB, P0 hash unchanged.
+- Repair 1 temporarily swapped the reviewed `runner.js` into the worktree for the G5 mutation. It was restored from a saved copy,
+  the sha256 was checked and Debug was rebuilt. No reset, clean or recursive delete was used. New out-of-repo items: `%TEMP%\ccf-ilf\r1-*`
+  and `repair1/` in the evidence directory.
 
 ```text
 WORKER ASSESSMENT:
-Ready for review: Conditional — Fix 2 and Fix 3 verified in Edge; the Fix 1 product defect is fixed and gated (G5, mutant
-killed), and the harness TypeError is fixed. The owner's pop-up was not reproduced, and the smoke/trunk gate stays red on
+Ready for re-review: Conditional. Both review findings are repaired and gated in Edge at 1920x1080 and 1280x720: G5 now
+asserts pending, the real 30 s timeout with a usable recovery control, and a single create. G0 requires the page 2 decode.
+Both new gates kill their mutants. The owner's pop-up was not reproduced, and the smoke/trunk gate stays red on the same
 pre-existing, unrelated assertions (M09, J01, J02, J99 area-switch) that this packet does not allow me to change.
 RECOMMENDED NEXT STEP:
-- Coordinator: run the Windows-Edge browser tier (intro-three-page runners, tutorial-polish) on 757efc99 or later.
+- Independent reviewer: bounded re-review of a57856f7 against Findings 1 and 2.
+- Coordinator: run the Windows-Edge browser tier (intro-three-page runners, tutorial-polish) on a57856f7 or later.
 - Manager: decide who repairs the stale smoke assertions (M09 #ccf-log; J01/J02/J99 for blank start, the intro and the removed
   #area-switch) and the stale G3 copy expectations, so G2 and later trunk-gate stages can run again.
 - Owner: replay the intro on this branch; if a pop-up still appears, capture its text.
