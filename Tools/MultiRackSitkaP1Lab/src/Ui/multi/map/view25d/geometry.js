@@ -12,7 +12,7 @@
 // invisible raycast proxies so picking and occlusion behave exactly as before.
 import { BufferAttribute, BufferGeometry, CanvasTexture, ClampToEdgeWrapping, Color, ConeGeometry, CylinderGeometry, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, LineBasicMaterial, LineDashedMaterial, LineLoop, LineSegments, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, NoColorSpace, PlaneGeometry, Quaternion, RepeatWrapping, RingGeometry, SRGBColorSpace, ShaderMaterial, Texture, Vector2, Vector3 } from './vendor/three.module.min.js';
 import { DEFAULT_ELEVATION_M, elevationOf } from '../contract.js';
-import { PATHS_ROAD_SKIN_INSET_M, buildPathsRoadLayer, createPathsRoadAssets, derivePathsRoadLayout, pathsRoadDrawnRects, pathsRoadLayoutSummary, pathsRoadSkinBreaks, pathsRoadSkinHoles, pointInRect, stripSpanRect, stripSpansAfterRoad } from './paths-road.js';
+import { PATHS_ROAD_SKIN_INSET_M, buildPathsRoadLayer, createPathsRoadAssets, derivePathsRoadLayout, pathsRoadDrawnRects, pathsRoadLayoutSummary, pathsRoadSkinBreaks, pathsRoadSkinHoles, pointInRect, stripPieceRect, stripPiecesAfterRoad } from './paths-road.js';
 
 const UP = new Vector3(0, 1, 0);
 const TWO_PI = Math.PI * 2;
@@ -3129,6 +3129,123 @@ export function rackModuleGeometryData(rack, cx, module, edgeHeightAt, interiorH
   return { positions, local, index, triangles: index.length / 3 };
 }
 
+// The strip GLB as a cross-section: its ten vertex columns (local x; the two long edges snapped to +-width/2), each with its
+// rows (local z on the designed grid: edge columns every edgeVertexSpacingM, interior columns every interiorRowSpacingM) and
+// the payload UV of every row. Cached per decoded rack.
+const rackColumnsCache = new WeakMap();
+function rackColumnsOf(rack) {
+  let cols = rackColumnsCache.get(rack);
+  if (cols) return cols;
+  const half = rack.widthM / 2;
+  const n = rack.position.length / 3;
+  const byKey = new Map();
+  for (let i = 0; i < n; i++) {
+    let xl = rack.position[i * 3];
+    let zg = rack.position[i * 3 + 2];
+    const edge = Math.abs(Math.abs(xl) - half) < 0.01;
+    const step = edge ? rack.edgeVertexSpacingM : rack.interiorRowSpacingM;
+    const zs = Math.round((zg + rack.lengthM / 2) / step) * step - rack.lengthM / 2;
+    if (Math.abs(zs - zg) < 0.01) zg = zs;
+    if (edge) xl = Math.sign(xl) * half;
+    const key = xl.toFixed(4);
+    if (!byKey.has(key)) byKey.set(key, { xl, edge, step, rows: [] });
+    byKey.get(key).rows.push({ zg, u: rack.uv[i * 2], v: rack.uv[i * 2 + 1] });
+  }
+  cols = [...byKey.values()].sort((a, b) => a.xl - b.xl);
+  for (const c of cols) c.rows.sort((a, b) => a.zg - b.zg);
+  rackColumnsCache.set(rack, cols);
+  return cols;
+}
+
+// Payload UV of a column at local z: the row's own value on a row, linear between its two neighbouring rows otherwise.
+function rackColumnUvAt(col, zg) {
+  const rows = col.rows;
+  if (zg <= rows[0].zg) return [rows[0].u, rows[0].v];
+  for (let k = 0; k < rows.length - 1; k++) {
+    const a = rows[k], b = rows[k + 1];
+    if (zg === a.zg) return [a.u, a.v];
+    if (zg <= b.zg) {
+      if (zg === b.zg) return [b.u, b.v];
+      const f = (zg - a.zg) / (b.zg - a.zg);
+      return [a.u + f * (b.u - a.u), a.v + f * (b.v - a.v)];
+    }
+  }
+  const last = rows[rows.length - 1];
+  return [last.u, last.v];
+}
+
+// Scene-space geometry of an arbitrary axis-aligned piece [x0M, x1M] x [z0M, z1M] of one rack strip module (task
+// multi-2d-view25d-paths-road-v1, repair 4: the gravel road removes exactly the strip area it covers). The piece keeps the
+// module's own frame (local z = lengthM / 2 - (zM - module.z0M), as in rackModuleGeometryData), the GLB's column cross-section
+// and row grid, and gains exact boundary columns / rows where it is cut: no row or column is added except the piece's own
+// boundaries (grid lines within 1 mm of a boundary are dropped to avoid slivers; a boundary within 1e-6 m of a grid line IS
+// that line). Heights: long-edge columns take edgeHeightAt (the skin's own height, crack-free), every other vertex
+// interiorHeightAt(x, zM, xl, zg); UVs are the payload's per row, linear between rows / columns at cut lines. Neighbouring
+// columns are zipped south to north exactly like the GLB (tie: edge bands advance the west column, interior bands the east),
+// so a full 20 m piece reproduces rackModuleGeometryData's vertices and its 336 triangles. Returns { positions, uv, local,
+// index, triangles, vertexCount }.
+export function rackPieceGeometryData(rack, cx, module, piece, edgeHeightAt, interiorHeightAt) {
+  const cols = rackColumnsOf(rack);
+  const halfLen = rack.lengthM / 2;
+  const sSouth = sceneZFromWorldZ(module.z0M);
+  const xlLo = piece.x0M - cx, xlHi = piece.x1M - cx;
+  const zgHi = halfLen - (piece.z0M - module.z0M); // south boundary
+  const zgLo = halfLen - (piece.z1M - module.z0M); // north boundary
+  const SNAP = 1e-6, SLIVER = 1e-3;
+  const boundaryColumn = (xl) => {
+    const hit = cols.find((c) => Math.abs(c.xl - xl) <= SNAP);
+    return hit ? { ...hit, cut: false } : { xl, edge: false, step: rack.interiorRowSpacingM, rows: null, cut: true };
+  };
+  const pieceCols = [boundaryColumn(xlLo), ...cols.filter((c) => c.xl > xlLo + SLIVER && c.xl < xlHi - SLIVER).map((c) => ({ ...c, cut: false })), boundaryColumn(xlHi)];
+  const gridRows = (step) => {
+    const out = [];
+    for (let k = 0; -halfLen + k * step <= halfLen + 1e-9; k++) out.push(-halfLen + k * step);
+    return out;
+  };
+  const snapToGrid = (zg, grid) => { const g = grid.find((v) => Math.abs(v - zg) <= SNAP); return g === undefined ? zg : g; };
+  const rowsOf = (col) => {
+    const grid = col.rows ? col.rows.map((r) => r.zg) : gridRows(col.step);
+    const inner = grid.filter((v) => v > zgLo + SLIVER && v < zgHi - SLIVER);
+    return [snapToGrid(zgHi, grid), ...inner.sort((a, b) => b - a), snapToGrid(zgLo, grid)]; // south to north (zg descending)
+  };
+  const uvOf = (col, zg) => {
+    if (!col.cut) return rackColumnUvAt(col, zg);
+    let w = cols[0], e = cols[cols.length - 1];
+    for (let k = 0; k < cols.length - 1; k++) if (cols[k].xl <= col.xl && cols[k + 1].xl >= col.xl) { w = cols[k]; e = cols[k + 1]; break; }
+    const a = rackColumnUvAt(w, zg), b = rackColumnUvAt(e, zg);
+    const f = e.xl === w.xl ? 0 : (col.xl - w.xl) / (e.xl - w.xl);
+    return [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])];
+  };
+  const positions = [], uv = [], local = [];
+  const colVerts = pieceCols.map((col) => rowsOf(col).map((zg) => {
+    const x = cx + col.xl;
+    const sceneZ = sSouth - halfLen + zg;
+    const zM = worldZFromSceneZ(sceneZ);
+    const id = positions.length / 3;
+    positions.push(x, col.edge ? edgeHeightAt(x, zM) : interiorHeightAt(x, zM, col.xl, zg), sceneZ);
+    const [u, v] = uvOf(col, zg);
+    uv.push(u, v);
+    local.push(col.xl, zg);
+    return { id, zg };
+  }));
+  const index = [];
+  for (let c = 0; c < pieceCols.length - 1; c++) {
+    const L = colVerts[c], R = colVerts[c + 1];
+    const edgeBand = pieceCols[c].edge || pieceCols[c + 1].edge;
+    let i = 0, j = 0;
+    while (i < L.length - 1 || j < R.length - 1) {
+      let advanceWest;
+      if (i === L.length - 1) advanceWest = false;
+      else if (j === R.length - 1) advanceWest = true;
+      else if (L[i + 1].zg > R[j + 1].zg + 1e-9) advanceWest = true;
+      else if (R[j + 1].zg > L[i + 1].zg + 1e-9) advanceWest = false;
+      else advanceWest = edgeBand;
+      if (advanceWest) { index.push(L[i].id, R[j].id, L[i + 1].id); i += 1; } else { index.push(L[i].id, R[j].id, R[j + 1].id); j += 1; }
+    }
+  }
+  return { positions: new Float32Array(positions), uv: new Float32Array(uv), local: new Float32Array(local), index, triangles: index.length / 3, vertexCount: positions.length / 3 };
+}
+
 // Deterministic decorative scatter for one rack: the same rack always gets the same props in the same places (seeded by
 // rack id and prop), inside the rack polygon, clear of every stem and outside the drawn rack strip. Densities are the floor
 // pack's visual calibration, not measured or simulated values. Returns { [propKey]: [{ x, y, z, yaw, s, xM, zM }] }.
@@ -3546,13 +3663,14 @@ export function buildStandScene(frame, primitives) {
     : corridorRaw;
   // Walking path / gravel road layer (paths-road.js; presentation derivation from the area polygons and standing stems, never a
   // route). Laid out whenever its payload decoded; drawn once its textures are ready. Only a DRAWN ROAD module takes over the
-  // rack strip, and only over the Z span it covers (stripSpansAfterRoad): the strip stays drawn across blocked road modules,
-  // and a walking path never removes strip (its modules over a strip span are skipped as 'strip-overlap'). The relief skin is
-  // omitted under every drawn run (inset PATHS_ROAD_SKIN_INSET_M) so the skin cannot poke through the gravel.
+  // rack strip, and only over the exact rectangle it covers (stripPiecesAfterRoad): the strip stays drawn across blocked road
+  // modules and beside a partial-width crossing, and a walking path never removes strip (its modules over a retained strip
+  // piece are skipped as 'strip-overlap'). The relief skin is omitted under every drawn run (inset PATHS_ROAD_SKIN_INSET_M)
+  // so the skin cannot poke through the gravel.
   const pathsRoadAssets = primitives && primitives.pathsRoad && primitives.pathsRoad.available ? primitives.pathsRoad : null;
-  const stripPlanFor = (roadRects) => stripSpansAfterRoad(corridor, roadRects, RACK_MODULE_STEP_M);
+  const stripPlanFor = (roadRects) => stripPiecesAfterRoad(corridor, roadRects);
   const pathsRoadLayout = pathsRoadAssets
-    ? derivePathsRoadLayout(areas, undefined, { stripRectsFor: (roadRects) => stripPlanFor(roadRects).spans.map((s) => stripSpanRect(corridor, s)) })
+    ? derivePathsRoadLayout(areas, undefined, { stripRectsFor: (roadRects) => stripPlanFor(roadRects).pieces.map(stripPieceRect) })
     : null;
   const pathsRoadDraw = Boolean(pathsRoadLayout && pathsRoadAssets.ready);
   const pathsRoadRects = pathsRoadDraw ? pathsRoadDrawnRects(pathsRoadLayout) : [];
@@ -3560,16 +3678,16 @@ export function buildStandScene(frame, primitives) {
   const pathsRoadBreaks = pathsRoadSkinBreaks(pathsRoadHoles);
   const inPathsRoadHole = (x, zM) => pathsRoadHoles.some((h) => pointInRect(h, x, zM));
   const nearPathsRoad = (x, zM, pad) => pathsRoadRects.some((r) => pointInRect({ ...r, halfAlong: r.halfAlong + pad, halfAcross: r.halfAcross + pad }, x, zM));
-  // Strip pieces to draw: whole clear modules, minus the spans the drawn road modules cover (every clear road module is drawn
-  // when pathsRoadDraw). drawnModules holds span records ({ label, module, z0M, z1M, lengthM }) the strip code draws as modules.
+  // Strip pieces to draw: whole clear modules minus the exact rectangles the drawn road modules cover (every clear road
+  // module is drawn when pathsRoadDraw). stripPieces holds axis-aligned piece records ({ label, module, part, x0M, x1M, z0M,
+  // z1M }), each drawn as one mesh by rackPieceGeometryData.
   const stripPlan = stripPlanFor(pathsRoadDraw ? pathsRoadLayout.road.modules.filter((m) => m.clear).map((m) => m.rect) : []);
-  const drawnModules = stripPlan.spans;
+  const stripPieces = stripPlan.pieces;
   const reliefPhase = {
     x: corridor && corridor.available ? corridor.centreXM - groundAssets.relief.tileM / 2 : 0,
     sceneZ: corridor && corridor.available ? sceneZFromWorldZ(corridor.zMinM) : 0,
   };
-  const inStrip = (x, zM, pad = 0) => drawnModules.some((m) => zM >= m.z0M - pad && zM <= m.z1M + pad &&
-    Math.abs(x - corridor.centreXM) <= corridor.widthM / 2 + pad);
+  const inStrip = (x, zM, pad = 0) => stripPieces.some((p) => zM >= p.z0M - pad && zM <= p.z1M + pad && x >= p.x0M - pad && x <= p.x1M + pad);
   const reliefHeightAt = (sampler) => (x, zM) => sampler.sampleY(x, zM) +
     GROUND_RELIEF_SCALE * floorReliefAtM(groundAssets.relief, x, zM, reliefPhase) * stemIndex.fadeAt(x, zM);
   const areaHeightAt = new Map();
@@ -3688,9 +3806,20 @@ export function buildStandScene(frame, primitives) {
       if (!rect) areaDrawnSurface.set(area.areaId, createTriangleHeightQuery(positions));
       if (rect) {
         // Display-only relief skin over the engine ground (the pick ground above stays exactly at the engine elevations).
+        // Skin grid lines follow every strip piece boundary and the strip's long-edge rows (0.5 m) inside it, so the skin and
+        // the strip edge share vertices even where other breaks (piece cuts, path / road hole edges) shift the skin's rows.
+        const stripEdgeRows = (p) => {
+          const m = corridor.modules.find((q) => q.index === p.module);
+          const step = groundAssets.rack.edgeVertexSpacingM;
+          const rows = [];
+          if (m && (p.x0M <= corridor.centreXM - corridor.widthM / 2 + 1e-6 || p.x1M >= corridor.centreXM + corridor.widthM / 2 - 1e-6)) {
+            for (let z = m.z0M + Math.ceil((p.z0M - m.z0M) / step - 1e-9) * step; z < p.z1M - 1e-9; z += step) rows.push(z);
+          }
+          return rows;
+        };
         const breaksX = (corridor && corridor.available ? [corridor.centreXM - corridor.widthM / 2, corridor.centreXM + corridor.widthM / 2] : [])
-          .concat(pathsRoadBreaks.xs);
-        const breaksZ = drawnModules.flatMap((m) => [m.z0M, m.z1M]).concat(pathsRoadBreaks.zs);
+          .concat(stripPieces.flatMap((p) => [p.x0M, p.x1M]), pathsRoadBreaks.xs);
+        const breaksZ = stripPieces.flatMap((p) => [p.z0M, p.z1M, ...stripEdgeRows(p)]).concat(pathsRoadBreaks.zs);
         const engineY = (x, zM) => sampler.sampleY(x, zM);
         // Every stem whose trunk reaches this rack's grid (a neighbour rack's edge stems included) pins the quads under it.
         const pinReach = (r) => r + GROUND_RELIEF_STEM_PIN_PAD_M;
@@ -4944,7 +5073,7 @@ export function buildStandScene(frame, primitives) {
     // the rack micro-relief (ruts pressed into the floor relief), scaled like the skin; long edges take the skin's heights.
     const h1 = corridor ? areaHeightAt.get(corridor.rack1) : null;
     const h2 = corridor ? areaHeightAt.get(corridor.rack2) : null;
-    if (drawnModules.length > 0 && h1 && h2) {
+    if (stripPieces.length > 0 && h1 && h2) {
       const rack = groundAssets.rack;
       const s1 = areaSamplers.get(corridor.rack1);
       const s2 = areaSamplers.get(corridor.rack2);
@@ -4952,11 +5081,12 @@ export function buildStandScene(frame, primitives) {
       const edgeAt = (x, zM) => (west(x) ? h1 : h2)(x, zM);
       const interiorAt = (x, zM, xl, zg) => (west(x) ? s1 : s2).sampleY(x, zM) + GROUND_RELIEF_SCALE *
         sampleHeightmapM(rack.relief, (xl + rack.widthM / 2) / rack.widthM, (zg + rack.lengthM / 2) / rack.lengthM, false) * stemIndex.fadeAt(x, zM);
-      for (const m of drawnModules) {
-        const data = rackModuleGeometryData(rack, corridor.centreXM, m, edgeAt, interiorAt);
+      for (const m of stripPieces) {
+        const module = corridor.modules.find((q) => q.index === m.module);
+        const data = rackPieceGeometryData(rack, corridor.centreXM, module, m, edgeAt, interiorAt);
         const geo = new BufferGeometry();
         geo.setAttribute('position', new Float32BufferAttribute(data.positions, 3));
-        geo.setAttribute('uv', new BufferAttribute(rack.uv, 2));
+        geo.setAttribute('uv', new Float32BufferAttribute(data.uv, 2));
         geo.setIndex(new BufferAttribute(new Uint16Array(data.index), 1));
         geo.computeVertexNormals();
         geo.computeBoundingBox();
@@ -4973,24 +5103,31 @@ export function buildStandScene(frame, primitives) {
         groundDiag.rackStrip.modules += 1;
         groundDiag.rackStrip.triangles += data.triangles;
         // The drawn footprint, measured from the vertices this module's triangles actually use (world metres).
-        groundDiag.rackStrip.meshRects.push({ module: m.module, span: m.part, ...meshRectXZ(data.positions, data.index) });
+        groundDiag.rackStrip.meshRects.push({ label: m.label, module: m.module, span: m.part, ...meshRectXZ(data.positions, data.index) });
       }
     }
   }
-  // Rack strip accounting: eligible (clear) modules, the spans planned after the drawn road took its share, the spans the road
-  // replaced, and (modules / triangles / meshRects above) what was actually drawn.
+  // Rack strip accounting: eligible (clear) modules, the exact pieces planned after the drawn road took its share, the exact
+  // rectangles the road replaced (with areas), and (modules / triangles / meshRects above) what was actually drawn: one mesh
+  // per piece, so rackStrip.modules counts drawn pieces.
+  const pieceOut = (p) => ({ label: p.label, module: p.module, x0M: Number(p.x0M.toFixed(3)), x1M: Number(p.x1M.toFixed(3)),
+    z0M: Number(p.z0M.toFixed(3)), z1M: Number(p.z1M.toFixed(3)), areaM2: Number(((p.x1M - p.x0M) * (p.z1M - p.z0M)).toFixed(3)) });
   Object.assign(groundDiag.rackStrip, {
     eligibleModules: stripPlan.eligibleModules.length,
     eligibleModuleIndices: stripPlan.eligibleModules,
-    plannedSpans: stripPlan.spans.map((s) => ({ label: s.label, module: s.module, z0M: s.z0M, z1M: s.z1M, lengthM: s.lengthM })),
-    replacedSpans: stripPlan.replaced,
-    uncoveredSpans: stripPlan.uncovered,
-    trimmedToGridM: stripPlan.trimmedM,
-    gridStepM: RACK_MODULE_STEP_M,
+    plannedPieces: stripPieces.map(pieceOut),
+    drawnPieces: groundDiag.rackStrip.meshRects.map((r) => r.label),
+    replacedRects: stripPlan.replaced,
+    eligibleAreaM2: stripPlan.eligibleAreaM2,
+    keptAreaM2: stripPlan.keptAreaM2,
+    replacedAreaM2: stripPlan.replacedAreaM2,
+    droppedSliverAreaM2: stripPlan.droppedSliverAreaM2,
+    approximatedCuts: stripPlan.approximatedCuts,
   });
-  // corridor.drawnModules counts what is drawn; eligibleModules keeps the trunk-clear count before any road replacement.
+  // corridor.drawnModules / drawnPieces count the strip meshes actually created; eligibleModules keeps the trunk-clear module
+  // count before any road replacement.
   groundDiag.corridor = corridor
-    ? { ...corridor, eligibleModules: corridor.drawnModules, drawnModules: groundDiag.rackStrip.modules }
+    ? { ...corridor, eligibleModules: corridor.drawnModules, drawnModules: groundDiag.rackStrip.modules, drawnPieces: groundDiag.rackStrip.modules }
     : corridor;
 
   // Walking path / gravel road / gravel patches (display only, never picked, never cast shadows). Each vertex follows the
@@ -5000,8 +5137,8 @@ export function buildStandScene(frame, primitives) {
   // pending or failed, or when no module is eligible); layoutEligible reports what the gates allow.
   const noDrawnOutput = () => ({ modules: { road: 0, path: 0 }, patches: 0, patchRects: [], meshes: [], meshCount: 0, triangles: { road: 0, path: 0, patch: 0, total: 0 } });
   const stripDiag = {
-    replacedBy: 'drawn road modules only, by Z span; a walking path never removes strip',
-    replacedSpans: stripPlan.replaced, plannedSpans: stripPlan.spans.length, eligibleModules: stripPlan.eligibleModules.length,
+    replacedBy: 'drawn road modules only, by exact covered rectangle; a walking path never removes strip',
+    replacedRects: stripPlan.replaced, replacedAreaM2: stripPlan.replacedAreaM2, plannedPieces: stripPieces.length, eligibleModules: stripPlan.eligibleModules.length,
   };
   if (!pathsRoadAssets) {
     const pr = primitives && primitives.pathsRoad;

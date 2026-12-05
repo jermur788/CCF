@@ -391,11 +391,15 @@ export function rectsOverlap(a, b) {
 // ---- Footprint containment: is a whole module rectangle inside the allowed region? -----------------------------------
 // The region is one area polygon (walking path) or the union of the road's pair of areas. A rectangle is inside when
 //   (1) its four corners, four edge mid-points and centre are inside or on the region, and
-//   (2) no boundary edge of the region passes through the rectangle's OPEN interior.
-// (2) alone keeps the interior on one side of the boundary and (1) says which side, so this proves full containment,
-// including at concave notches. A boundary edge that only touches the rectangle (runs along a side or meets a corner) is
-// allowed, so a corridor laid against an area edge still passes. Distances below CONTAIN_EPS_M count as touching.
+//   (2) no boundary edge of any polygon passes through the rectangle's OPEN interior, except where that part of the edge is
+//       an exact internal seam of the union: covered by collinear edges of ANOTHER polygon of the set whose interior lies on
+//       the opposite side, within SEAM_EPS_M (1e-6 m). Two faces of a gap, however narrow, are never a seam.
+// (2) keeps the interior on one side of every real boundary and (1) says which side, so this proves full containment,
+// including at concave notches and across near-but-separate neighbours. A boundary edge that only touches the rectangle (runs
+// along a side or meets a corner) is allowed, so a corridor laid against an area edge still passes. Distances below
+// CONTAIN_EPS_M count as touching. PATHS_ROAD_EDGE_TOLERANCE_M (1 cm) is used only to CHOOSE the road pair and its edge.
 const CONTAIN_EPS_M = 1e-6;
+const SEAM_EPS_M = 1e-6;
 
 function pointOnSegment(x, z, a, b) {
   const dx = b.xm - a.xm, dz = b.zm - a.zm;
@@ -409,9 +413,10 @@ function pointInOrOnPolygon(x, z, polygon) {
   return pointInPolygon(x, z, polygon);
 }
 
-// True when segment a-b ({xm, zm} points) passes through the open interior of rect. Liang-Barsky clipping in the rect's own
-// (along, across) frame against the rect shrunk by CONTAIN_EPS_M, so running along a side or touching a corner is not entry.
-export function segmentEntersRectInterior(a, b, rect) {
+// Parameter interval [t0, t1] (0..1 along a -> b) of segment a-b ({xm, zm} points) inside the OPEN interior of rect, or null.
+// Liang-Barsky clipping in the rect's own (along, across) frame against the rect shrunk by CONTAIN_EPS_M, so running along a
+// side or touching a corner is not entry.
+export function segmentInteriorInterval(a, b, rect) {
   const local = (p) => {
     const dx = p.xm - rect.cx, dz = p.zm - rect.cz;
     return [dx * rect.t.x + dz * rect.t.z, dx * rect.n.x + dz * rect.n.z];
@@ -422,34 +427,76 @@ export function segmentEntersRectInterior(a, b, rect) {
   for (let axis = 0; axis < 2; axis++) {
     const start = p[axis], d = q[axis] - p[axis], lim = limits[axis];
     if (Math.abs(d) < 1e-15) {
-      if (start < -lim || start > lim) return false;
+      if (start < -lim || start > lim) return null;
       continue;
     }
     const ta = (-lim - start) / d, tb = (lim - start) / d;
     t0 = Math.max(t0, Math.min(ta, tb));
     t1 = Math.min(t1, Math.max(ta, tb));
-    if (t0 >= t1) return false;
+    if (t0 >= t1) return null;
   }
-  return t1 - t0 > 1e-12;
+  return t1 - t0 > 1e-12 ? [t0, t1] : null;
 }
 
-// The allowed region of one or more polygons: their boundary is every edge not shared (within PATHS_ROAD_EDGE_TOLERANCE_M,
-// either winding) with another polygon of the set. Edges that only partly overlap stay boundary edges, which can only reject
-// a module (never draw one outside the areas).
+// True when segment a-b passes through the open interior of rect.
+export function segmentEntersRectInterior(a, b, rect) {
+  return segmentInteriorInterval(a, b, rect) !== null;
+}
+
+// The allowed region of one or more polygons. Every polygon edge is a potential blocker. For each edge, seamCover lists the
+// parameter intervals (0..1 along the edge) covered by a collinear edge of ANOTHER polygon of the set (both of its endpoints
+// within SEAM_EPS_M of this edge's line) whose interior lies on the opposite side: those parts are internal to the union.
 export function regionOfPolygons(polygons) {
+  const sides = polygons.map((poly) => (signedArea(poly) > 0 ? 1 : -1));
   const edgeLists = polygons.map(edgesOf);
   const boundary = [];
   edgeLists.forEach((edges, k) => {
-    for (const e of edges) if (!edgeLists.some((other, j) => j !== k && other.some((f) => sameEdge(e, f)))) boundary.push([e.a, e.b]);
+    for (const e of edges) {
+      const ux = (e.b.xm - e.a.xm) / e.lengthM, uz = (e.b.zm - e.a.zm) / e.lengthM;
+      // Interior normal: left of a -> b on a counter-clockwise (xm, zm) loop.
+      const inK = { x: -uz * sides[k], z: ux * sides[k] };
+      const cover = [];
+      edgeLists.forEach((others, j) => {
+        if (j === k || e.lengthM <= 0) return;
+        for (const f of others) {
+          const off = (p) => Math.abs((p.xm - e.a.xm) * uz - (p.zm - e.a.zm) * ux); // distance from e's line
+          if (off(f.a) > SEAM_EPS_M || off(f.b) > SEAM_EPS_M || f.lengthM <= 0) continue;
+          const fx = (f.b.xm - f.a.xm) / f.lengthM, fz = (f.b.zm - f.a.zm) / f.lengthM;
+          const inJ = { x: -fz * sides[j], z: fx * sides[j] };
+          if (inK.x * inJ.x + inK.z * inJ.z >= 0) continue; // same side: an overlap, not a seam
+          const s = (p) => ((p.xm - e.a.xm) * ux + (p.zm - e.a.zm) * uz) / e.lengthM;
+          const lo = Math.max(0, Math.min(s(f.a), s(f.b))), hi = Math.min(1, Math.max(s(f.a), s(f.b)));
+          if (hi > lo) cover.push([lo, hi]);
+        }
+      });
+      cover.sort((p, q) => p[0] - q[0]);
+      const merged = [];
+      for (const c of cover) {
+        const last = merged[merged.length - 1];
+        if (last && c[0] <= last[1] + SEAM_EPS_M / e.lengthM) last[1] = Math.max(last[1], c[1]);
+        else merged.push(c.slice());
+      }
+      boundary.push({ a: e.a, b: e.b, polygon: k, edgeIndex: e.index, lengthM: e.lengthM, seamCover: merged });
+    }
   });
   return { polygons, boundary };
+}
+
+// True when the parameter interval [t0, t1] of a boundary edge lies within its exact-seam cover.
+function intervalIsSeam(edge, t0, t1) {
+  const tol = SEAM_EPS_M / edge.lengthM;
+  return edge.seamCover.some(([lo, hi]) => lo <= t0 + tol && hi >= t1 - tol);
 }
 
 export function rectInsideRegion(rect, region) {
   const c = rectCorners(rect);
   const probes = [...c, ...c.map((p, i) => ({ xM: (p.xM + c[(i + 1) % 4].xM) / 2, zM: (p.zM + c[(i + 1) % 4].zM) / 2 })), { xM: rect.cx, zM: rect.cz }];
   if (!probes.every((p) => region.polygons.some((poly) => pointInOrOnPolygon(p.xM, p.zM, poly)))) return false;
-  return !region.boundary.some(([a, b]) => segmentEntersRectInterior(a, b, rect));
+  for (const edge of region.boundary) {
+    const span = segmentInteriorInterval(edge.a, edge.b, rect);
+    if (span && !intervalIsSeam(edge, span[0], span[1])) return false;
+  }
+  return true;
 }
 
 // 4 m straight modules along one edge frame, centred on the edge (slack split evenly at both ends), offset across by acrossM.
@@ -652,96 +699,95 @@ export function pathsRoadDrawnRects(layout) {
   return [...layout.road.modules, ...layout.path.modules].filter((m) => m.clear).map((m) => ({ ...m.rect, kind: m.kind, index: m.index }));
 }
 
-// ---- Rack strip fallback: replaced only where a drawn ROAD module covers it, by span -----------------------------------
+// ---- Rack strip fallback: replaced only where a drawn ROAD module covers it, by exact rectangle ---------------------------
 
-// Z range (world zM) of the part of an oriented rect inside the x band [x0, x1], or null when they share no area. Sutherland-
-// Hodgman clip of the rect's corners against x >= x0 and x <= x1.
-function rectZRangeInBand(rect, x0, x1) {
-  let poly = rectCorners(rect);
-  for (const [keep, cut] of [[(p) => p.xM >= x0, x0], [(p) => p.xM <= x1, x1]]) {
-    const next = [];
-    for (let i = 0; i < poly.length; i++) {
-      const a = poly[i], b = poly[(i + 1) % poly.length];
-      if (keep(a)) next.push(a);
-      if (keep(a) !== keep(b)) {
-        const t = (cut - a.xM) / (b.xM - a.xM);
-        next.push({ xM: cut, zM: a.zM + t * (b.zM - a.zM) });
-      }
-    }
-    poly = next;
-    if (poly.length < 3) return null;
-  }
-  let twice = 0;
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i], b = poly[(i + 1) % poly.length];
-    twice += a.xM * b.zM - b.xM * a.zM;
-  }
-  if (Math.abs(twice) / 2 < 1e-9) return null;
-  return [Math.min(...poly.map((p) => p.zM)), Math.max(...poly.map((p) => p.zM))];
+// A strip piece narrower or shorter than this (metres) is not drawn; its area is reported as droppedSliverAreaM2.
+const STRIP_PIECE_MIN_M = 1e-3;
+
+function axisAligned(rect) {
+  return (Math.abs(rect.t.x) < 1e-9 || Math.abs(rect.t.z) < 1e-9);
 }
 
-// Plans which rack-strip pieces stay drawn once the drawn road modules (roadRects) take over the strip under them.
-// corridor is geometry.js rackCorridorOf output (north-south strip, centreXM, widthM, modules { index, z0M, z1M, lengthM,
-// clear }). For each clear strip module, the Z intervals any road rect covers inside the strip's width are subtracted; each
-// remaining interval is drawn as a span snapped INWARD onto the module's stepM row grid (the strip mesh is only cut cleanly on
-// that grid), so a span never runs under the road; the uncovered remainder (< stepM per span, reported as trimmedM) shows the
-// relief skin, never a hole. An untouched module is one span equal to the module. Pure.
-export function stripSpansAfterRoad(corridor, roadRects, stepM) {
-  const out = { eligibleModules: [], spans: [], replaced: [], uncovered: [], trimmedM: 0 };
+// World (x, zM) bounds of an oriented rect.
+function rectBoundsXZ(rect) {
+  const c = rectCorners(rect);
+  return { x0: Math.min(...c.map((p) => p.xM)), x1: Math.max(...c.map((p) => p.xM)), z0: Math.min(...c.map((p) => p.zM)), z1: Math.max(...c.map((p) => p.zM)) };
+}
+
+// Axis-aligned rectangle difference: piece minus cut, as up to four pieces (full-width south and north first, so a road along
+// the strip leaves long full-width pieces; then west and east remnants beside the cut). Returns { kept, removed } where
+// removed is the intersection (null when they share no positive area).
+function subtractRect(piece, cut) {
+  const ix0 = Math.max(piece.x0M, cut.x0), ix1 = Math.min(piece.x1M, cut.x1);
+  const iz0 = Math.max(piece.z0M, cut.z0), iz1 = Math.min(piece.z1M, cut.z1);
+  if (ix1 - ix0 <= 1e-9 || iz1 - iz0 <= 1e-9) return { kept: [piece], removed: null };
+  const kept = [];
+  const add = (x0M, x1M, z0M, z1M) => { if (x1M - x0M > 1e-9 && z1M - z0M > 1e-9) kept.push({ module: piece.module, x0M, x1M, z0M, z1M }); };
+  add(piece.x0M, piece.x1M, piece.z0M, iz0); // south (smaller zM), full piece width
+  add(piece.x0M, piece.x1M, iz1, piece.z1M); // north
+  add(piece.x0M, ix0, iz0, iz1); // west of the cut
+  add(ix1, piece.x1M, iz0, iz1); // east of the cut
+  return { kept, removed: { module: piece.module, x0M: ix0, x1M: ix1, z0M: iz0, z1M: iz1 } };
+}
+
+const areaOf = (r) => (r.x1M - r.x0M) * (r.z1M - r.z0M);
+const rectOut = (r) => ({ module: r.module, x0M: round3(r.x0M), x1M: round3(r.x1M), z0M: round3(r.z0M), z1M: round3(r.z1M), areaM2: round3(areaOf(r)) });
+
+// Plans which rack-strip pieces stay drawn once the DRAWN road modules (roadRects) take over the strip under them.
+// corridor is geometry.js rackCorridorOf output (north-south strip on centreXM, widthM wide, modules { index, z0M, z1M,
+// lengthM, clear }). Each clear module is the axis-aligned rectangle [centre - w/2, centre + w/2] x [z0M, z1M]; every road
+// rect is subtracted from it exactly (parallel, transverse and partial-width crossings alike), so only the area a road module
+// really covers is removed. An oblique road rect (possible only when the road follows a non-axis-aligned edge of another
+// pair) is subtracted by its axis-aligned bounds where it truly overlaps the piece (conservative: the strip never runs under
+// gravel); those removals are flagged approximation 'aabb'. Pieces keep exact boundaries (no grid snap); geometry.js builds
+// each with rackPieceGeometryData. Pure. Areas: eligibleAreaM2 = keptAreaM2 + replacedAreaM2 + droppedSliverAreaM2.
+export function stripPiecesAfterRoad(corridor, roadRects) {
+  const out = { eligibleModules: [], pieces: [], replaced: [], eligibleAreaM2: 0, keptAreaM2: 0, replacedAreaM2: 0, droppedSliverAreaM2: 0, approximatedCuts: 0 };
   if (!corridor || !corridor.available) return out;
   const x0 = corridor.centreXM - corridor.widthM / 2, x1 = corridor.centreXM + corridor.widthM / 2;
-  let trimmed = 0;
+  const cuts = (roadRects || []).map((r) => ({ rect: r, exact: axisAligned(r), ...rectBoundsXZ(r) }));
+  let eligible = 0, kept = 0, replaced = 0, dropped = 0;
   for (const m of corridor.modules) {
     if (!m.clear) continue;
     out.eligibleModules.push(m.index);
-    const cuts = [];
-    for (const r of roadRects || []) {
-      const z = rectZRangeInBand(r, x0, x1);
-      if (!z) continue;
-      const a = Math.max(z[0], m.z0M), b = Math.min(z[1], m.z1M);
-      if (b - a > 1e-6) cuts.push([a, b]);
-    }
-    if (cuts.length === 0) {
-      out.spans.push({ label: String(m.index), module: m.index, part: null, z0M: m.z0M, z1M: m.z1M, lengthM: m.lengthM });
-      continue;
-    }
-    cuts.sort((p, q) => p[0] - q[0]);
-    const merged = [];
-    for (const c of cuts) {
-      const last = merged[merged.length - 1];
-      if (last && c[0] <= last[1] + 1e-6) last[1] = Math.max(last[1], c[1]);
-      else merged.push(c.slice());
-    }
-    for (const [a, b] of merged) out.replaced.push({ module: m.index, z0M: round3(a), z1M: round3(b) });
-    const gaps = [];
-    let cursor = m.z0M;
-    for (const [a, b] of merged) {
-      if (a - cursor > 1e-6) gaps.push([cursor, a]);
-      cursor = Math.max(cursor, b);
-    }
-    if (m.z1M - cursor > 1e-6) gaps.push([cursor, m.z1M]);
-    let part = 0;
-    for (const [a, b] of gaps) {
-      out.uncovered.push({ module: m.index, z0M: round3(a), z1M: round3(b) });
-      const s0 = m.z0M + Math.ceil((a - m.z0M) / stepM - 1e-6) * stepM;
-      const s1 = m.z0M + Math.floor((b - m.z0M) / stepM + 1e-6) * stepM;
-      const len = s1 - s0;
-      if (len >= stepM - 1e-6) {
-        out.spans.push({ label: m.index + '.' + part, module: m.index, part, z0M: s0, z1M: s1, lengthM: len });
-        part += 1;
-        trimmed += (b - a) - len;
-      } else {
-        trimmed += b - a;
+    const base = { module: m.index, x0M: x0, x1M: x1, z0M: m.z0M, z1M: m.z1M };
+    eligible += areaOf(base);
+    let pieces = [base];
+    for (const cut of cuts) {
+      const next = [];
+      for (const piece of pieces) {
+        if (!cut.exact) {
+          const pr = { cx: (piece.x0M + piece.x1M) / 2, cz: (piece.z0M + piece.z1M) / 2, t: { x: 0, z: 1 }, n: { x: 1, z: 0 }, halfAlong: (piece.z1M - piece.z0M) / 2, halfAcross: (piece.x1M - piece.x0M) / 2 };
+          if (!rectsOverlap(cut.rect, pr)) { next.push(piece); continue; }
+        }
+        const d = subtractRect(piece, cut);
+        next.push(...d.kept);
+        if (d.removed) {
+          replaced += areaOf(d.removed);
+          out.replaced.push({ ...rectOut(d.removed), approximation: cut.exact ? 'exact' : 'aabb' });
+          if (!cut.exact) out.approximatedCuts += 1;
+        }
       }
+      pieces = next;
+    }
+    pieces.sort((p, q) => (p.z0M - q.z0M) || (p.x0M - q.x0M));
+    const whole = pieces.length === 1 && pieces[0] === base;
+    let part = 0;
+    for (const piece of pieces) {
+      if (piece.x1M - piece.x0M < STRIP_PIECE_MIN_M || piece.z1M - piece.z0M < STRIP_PIECE_MIN_M) { dropped += areaOf(piece); continue; }
+      kept += areaOf(piece);
+      out.pieces.push({ label: whole ? String(m.index) : m.index + '.' + part, module: m.index, part: whole ? null : part,
+        x0M: piece.x0M, x1M: piece.x1M, z0M: piece.z0M, z1M: piece.z1M, widthM: piece.x1M - piece.x0M, lengthM: piece.z1M - piece.z0M });
+      if (!whole) part += 1;
     }
   }
-  out.trimmedM = round3(trimmed);
+  Object.assign(out, { eligibleAreaM2: round3(eligible), keptAreaM2: round3(kept), replacedAreaM2: round3(replaced), droppedSliverAreaM2: round3(dropped) });
   return out;
 }
 
-// Footprint rect of one planned strip span (for the path's 'strip-overlap' gate and tests).
-export function stripSpanRect(corridor, span) {
-  return { cx: corridor.centreXM, cz: (span.z0M + span.z1M) / 2, t: { x: 0, z: 1 }, n: { x: 1, z: 0 }, halfAlong: span.lengthM / 2, halfAcross: corridor.widthM / 2 };
+// Footprint rect of one planned strip piece (for the path's 'strip-overlap' gate and tests).
+export function stripPieceRect(piece) {
+  return { cx: (piece.x0M + piece.x1M) / 2, cz: (piece.z0M + piece.z1M) / 2, t: { x: 0, z: 1 }, n: { x: 1, z: 0 }, halfAlong: (piece.z1M - piece.z0M) / 2, halfAcross: (piece.x1M - piece.x0M) / 2 };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
