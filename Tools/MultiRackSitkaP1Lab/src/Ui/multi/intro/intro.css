@@ -21,7 +21,6 @@
 .pv .scr *{box-sizing:border-box;margin:0;padding:0}
 .pv .scr ul,.pv .scr ol{list-style:none}
 .pv .art{position:absolute;inset:0;width:100%;height:100%;display:block}
-.pv .over{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
 .pv button{font:inherit;border:0;cursor:pointer}
 .pv button:focus-visible{outline:.25cqw solid currentColor;outline-offset:.25cqw}
 .pv .head{position:absolute;left:5cqw;top:4.2cqw}

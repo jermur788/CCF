@@ -214,13 +214,18 @@ async function main() {
     // The explicit Learn route must still work: the fix only stops the automatic takeover.
     // On a fresh blank start the Learn entry is the overlay button; the side-panel Learn tab only exists with a woodland.
     await click('#learn-open');
-    await waitFor("document.getElementById('tutorial-opening') && document.getElementById('tutorial-opening').open", 'Learn opens the tutorial introduction', 10000);
+    await waitFor("document.getElementById('tutorial-opening') && document.getElementById('tutorial-opening').open", 'Learn opens the start choice', 10000);
     const learn = await js(SNAPSHOT);
     await shot('intro-race-learn-open.png');
     check('Learn: the explicit Learn click opens #tutorial-opening', learn.openingOpen === true && learn.openDialogs.join() === 'tutorial-opening', learn);
-    check('Learn: focus lands on tutorial-intro-next', learn.focusId === 'tutorial-intro-next', learn);
-    const page = await js("(document.getElementById('tutorial-intro-page') || {}).dataset?.introPage || null");
-    check('Learn: the tutorial introduction starts at page 1', page === '1', page);
+    // INTRO-LAUNCH-FIX-20261204: Learn opens directly on its single start-choice page (no counter, Back or Next).
+    const choice = await js(`(() => { const d = document.getElementById('tutorial-opening'); const a = document.activeElement;
+      return { choices: [...d.querySelectorAll('[data-tutorial-opening]')].map((b) => b.textContent.trim()),
+        pager: Boolean(document.getElementById('tutorial-intro-page') || document.getElementById('tutorial-intro-next') || document.getElementById('tutorial-intro-back')),
+        focus: a ? a.getAttribute('data-tutorial-opening') : null }; })()`);
+    check('Learn: focus lands on the first choice (Start Guided Tutorial)', choice.focus === 'guided', choice);
+    check('Learn: the dialog shows exactly the three start choices and no pagination',
+      choice.choices.join('|') === 'Start Guided Tutorial|Just Show Me the Controls|Explore on My Own' && !choice.pager, choice);
   } finally {
     if (cdp) cdp.close();
     if (browser) await stopProcess(browser, 'SIGTERM');

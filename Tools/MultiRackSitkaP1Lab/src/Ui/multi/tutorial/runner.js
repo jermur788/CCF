@@ -4,7 +4,7 @@
 // ids, never sends a forestry command, never switches panes on its own (only "Show me how" or an explicit click does) and
 // never does forestry arithmetic: it only formats engine numbers for display.
 import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reviewTargetOf } from './checks.js';
-import { CHROME, INTRO_PAGES, OPENING_CHOICES, applyStyle, isStartable, lessonById, renderCurriculumMenu, renderIntroIllustration } from './curriculum.js';
+import { CHROME, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
 import { el, explainTrigger, fixed } from '../dom.js';
@@ -23,7 +23,6 @@ const ui = {
   news: false,
   renderKey: null,
   promptKey: null,
-  introPage: 0, // 0-based page of the opening introduction (in memory only; never saved)
   starterLoading: false, // a quiet starter-woodland create is waiting for the server
   starterTransportLost: false, // the last quiet starter-woodland create got no answer from the page server
 };
@@ -688,7 +687,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
 function renderMenu() {
   renderCurriculumMenu(byId('learn-menu'), progress, ui.resetAsked, {
     onStart: startLesson,
-    onOpenIntro: openIntro,
+    onOpenIntro: openOpening,
     onAskReset: () => { ui.resetAsked = true; ui.renderKey = null; queueRender(); },
     onCancelReset: () => { ui.resetAsked = false; ui.renderKey = null; queueRender(); },
     onConfirmReset: () => {
@@ -841,87 +840,42 @@ async function createStarterQuietly(starter) {
 
 export function initTutorial() {
   progress = load();
-  // The introduction body sits between the dialog's existing title and actions; multi.html itself is unchanged.
-  // replaceChildren (not insertBefore) because the ui-smoke-multiarea DOM stand-in implements only the former.
-  const dialog = byId('tutorial-opening');
-  if (!byId('tutorial-intro-body')) {
-    dialog.replaceChildren(byId('tutorial-opening-title'), el('div', { id: 'tutorial-intro-body' }),
-      byId('tutorial-opening-actions'), byId('tutorial-opening-note'));
-  }
-  // Wide enough for text beside an illustration (multi.css caps .tutorial-opening at 32rem and is not changed here). The
-  // global dialog rule keeps max-height: calc(100vh - 2rem), so a short window scrolls inside the dialog rather than the page.
-  applyStyle(dialog, { width: 'min(72rem, calc(100vw - 2rem))', maxWidth: 'none' });
-  renderIntroPage();
+  renderOpeningChoices();
   byId('learn-storage-note').textContent = CHROME.storageNote;
   // Choosing Learn before the player has picked how to start (for example after closing the introduction with Escape)
-  // shows the introduction again. Once a choice is recorded, Learn only opens the Learn pane; the menu entry reopens it.
+  // shows the start choice. Once a choice is recorded, Learn only opens the Learn pane; the menu entry reopens it.
   for (const trigger of document.querySelectorAll('#learn-open, [data-pane-button="learn"]')) {
-    trigger.addEventListener('click', () => { if (progress && progress.opening === null) openIntro(); });
+    trigger.addEventListener('click', () => { if (progress && progress.opening === null) openOpening(); });
   }
 }
 
-// ---- three-page opening introduction -----------------------------------------------------------------------------------
+// ---- Learn's start choice ----------------------------------------------------------------------------------------------
+// INTRO-LAUNCH-FIX-20261204: the painted three-page introduction (intro/intro.js) now explains continuous-cover forestry, so
+// this older dialog keeps only its last page: the three ways to start. It has no page counter and no Back or Next buttons.
+// The title, choices and note are the dialog's own elements in multi.html, filled in once here.
 
-function introButton(id, className, text, onClick) {
-  const button = el('button', { type: 'button', class: className, id }, text);
-  button.addEventListener('click', onClick);
-  return button;
-}
-
-function goToIntroPage(index) {
-  ui.introPage = Math.max(0, Math.min(INTRO_PAGES.length - 1, index));
-  renderIntroPage();
-  focusIntro();
-}
-
-function renderIntroPage() {
-  const index = ui.introPage;
-  const page = INTRO_PAGES[index];
-  const last = index === INTRO_PAGES.length - 1;
-  byId('tutorial-opening-title').textContent = page.title;
-  const list = el(page.ordered ? 'ol' : 'ul', null, ...page.points.map((point) => el('li', null, point)));
-  // Text and illustration side by side; flex-wrap stacks them when the dialog is too narrow for both (no media query needed).
-  const text = applyStyle(el('div', { class: 'tutorial-intro-text', 'data-intro-text': '' },
-    el('p', null, page.lead),
-    el('p', null, el('strong', null, page.listHeading)),
-    list,
-    el('p', { class: last ? null : 'small-note' }, last ? el('strong', null, CHROME.openingTitle) : page.footer)),
-  { flex: '1 1 20rem', minWidth: '0' });
-  const figure = renderIntroIllustration(page);
-  const columns = applyStyle(el('div', { class: 'tutorial-intro-columns', 'data-intro-columns': '' }, text, figure),
-    { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '1rem 1.5rem' });
-  byId('tutorial-intro-body').replaceChildren(
-    el('p', { class: 'eyebrow', id: 'tutorial-intro-page', 'data-intro-page': String(index + 1) }, CHROME.introPageOf(index + 1, INTRO_PAGES.length)),
-    columns);
-  const nav = applyStyle(el('p', { class: 'actions' }), { gridColumn: '1 / -1', margin: '0' });
-  if (index > 0) nav.append(introButton('tutorial-intro-back', 'secondary', CHROME.introBack, () => goToIntroPage(index - 1)));
-  if (!last) nav.append(introButton('tutorial-intro-next', 'primary', CHROME.introNext, () => goToIntroPage(index + 1)));
-  const choices = last ? OPENING_CHOICES.map((choice) => {
+function renderOpeningChoices() {
+  byId('tutorial-opening-title').textContent = CHROME.openingTitle;
+  const choices = OPENING_CHOICES.map((choice) => {
     const button = el('button', { type: 'button', class: 'secondary tutorial-opening-choice', 'data-tutorial-opening': choice.key }, choice.label);
     button.addEventListener('click', () => onOpeningChoice(choice));
     return button;
-  }) : [];
-  const actions = byId('tutorial-opening-actions');
-  // The three opening choices sit in one row when there is room, so page 3 fits a 720 px tall window without scrolling.
-  applyStyle(actions, { gridTemplateColumns: last ? 'repeat(auto-fit, minmax(14rem, 1fr))' : '' });
-  actions.replaceChildren(...choices, nav);
-  byId('tutorial-opening-note').textContent = last ? CHROME.openingNote : CHROME.introNote;
+  });
+  byId('tutorial-opening-actions').replaceChildren(...choices);
+  byId('tutorial-opening-note').textContent = CHROME.openingNote;
 }
 
-function focusIntro() {
-  const dialog = byId('tutorial-opening');
-  const target = dialog.querySelector('#tutorial-intro-next') || dialog.querySelector('[data-tutorial-opening]');
+function focusOpening() {
+  const target = byId('tutorial-opening').querySelector('[data-tutorial-opening]');
   if (target) target.focus();
 }
 
-// Opens the introduction at page 1 (the Learn menu entry, or Learn before any choice). Never over another dialog.
-function openIntro() {
+// Opens the start choice (the Learn menu entry, or Learn before any choice). Never over another dialog.
+function openOpening() {
   const dialog = byId('tutorial-opening');
   if (dialog.open || document.querySelector('dialog[open]') || state.inspection) return;
-  ui.introPage = 0;
-  renderIntroPage();
   dialog.showModal();
-  focusIntro();
+  focusOpening();
 }
 
 function onOpeningChoice(choice) {
@@ -951,12 +905,8 @@ function maybeOpenOpening() {
   ui.openingShown = true;
   const dialog = byId('tutorial-opening');
   window.setTimeout(() => {
-    if (!dialog.open && !document.querySelector('dialog[open]')) {
-      ui.introPage = 0;
-      renderIntroPage();
-      dialog.showModal();
-    }
-    focusIntro();
+    if (!dialog.open && !document.querySelector('dialog[open]')) dialog.showModal();
+    focusOpening();
   }, 0);
 }
 
