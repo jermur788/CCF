@@ -118,3 +118,35 @@ python3 -I pack-pine.py --workshop <root> --check   # proves geometry.js and pin
 
 Sources, hashes, the material mapping, per-model measured envelopes and what is not embedded (master, 2k maps, deadwood)
 are in `pine-provenance.json`. Scots pine has no deadwood assets, so its stumps / snags / logs keep the procedural path.
+
+## Walking path & gravel forest road (`pack-paths.py`, separate module `paths-road.js`)
+
+`pack-paths.py` (stdlib, imports the `pack-assets.py` helpers by path) converts the owner workshop pack
+`Paths-And-Road-20261204/exports` (Stage 1 / Scenario 3 landscape features, Pack 2; owner approved and locked 2026-12-04,
+grey-gravel candidate 2) into the `GENERATED PATHS-ROAD PAYLOAD` block (`PATHROAD_PAYLOAD_META`,
+`PATHROAD_PAYLOAD_BLOB_BASE64`, `PATHROAD_PAYLOAD_TEXTURES`) at the end of the **separate served module** `../paths-road.js`
+(registered in `SitkaP1.Ui.csproj` and `MultiRoutes.cs`, imported statically by `geometry.js`). `geometry.js` and its
+ASSET / GROUND / PINE blocks are untouched by it.
+
+It pins the workshop itself: `asset-manifest.json` (10,936 bytes, SHA-256 `b0e10094...4c22`), `SHA256SUMS.txt` (all 13 pack
+file hashes, previews included, must agree with the pins and the manifest), the five GLBs and the six textures. It refuses on
+any mismatch of the GLB structure (one node / mesh / primitive, mode 4, no extensions, `POSITION` / `NORMAL` / `TEXCOORD_0` /
+`TANGENT`), triangle counts, bbox / `size_m`, corridor widths, the -25 mm skirt, the surface-above-floor minimum, both snap
+points or the patch footprint / peak. Albedo and normal JPEGs must be byte-identical to the GLB-embedded images; the ORM PNGs
+are re-encoded inside every GLB by the workshop exporter, so their decoded pixels must be identical instead. It embeds five
+models (walking path straight 4 m and 30 deg bend, forest road straight 4 m and 30 deg bend, gravel patch) and the six 1024 px
+textures once each, byte for byte; previews and tangents are not embedded.
+
+```
+python3 -I pack-paths.py --exports /media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/exports
+python3 -I pack-paths.py --exports <dir> --check   # proves paths-road.js and paths-road-provenance.json are reproducible
+```
+
+In the 2.5D view the layer is presentation only (`paths-road.js`): a 5.6 m gravel road centred on the longest boundary edge two
+displayed areas share, a 3.6 m walking path inside the longest outer edge of the first of those areas, 4 m straight modules
+drawn only where no standing trunk touches the module footprint, and a gravel patch at each end of every run of two or more
+modules. This is a derivation from the area polygons and stems (like the extraction rack corridor), never a route plan,
+pathfinder, cost or load-bearing calculation. Vertices follow the ground the viewer sees (relief skin or engine elevations),
+the relief skin is omitted under each drawn run, a drawn module replaces the rack strip modules it overlaps, and the meshes are
+never picked. Bends are decoded and tested but not placed (the view has no authoritative curved corridor). Sources, hashes,
+the material mapping and what is not embedded are in `paths-road-provenance.json`.

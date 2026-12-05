@@ -376,6 +376,8 @@ export function createView25dRenderer() {
       // pine has its own readiness group (hidden while pending/failed), so its state is part of the key too.
       primitives && primitives.assets && primitives.assets.ready ? 'assets' : 'procedural',
       primitives && primitives.assets && primitives.assets.pineState ? 'pine-' + primitives.assets.pineState : '',
+      // Walking path / gravel road layer: drawn once its own textures are ready (independent of CORE and pine).
+      primitives && primitives.pathsRoad ? 'paths-' + primitives.pathsRoad.state : '',
     ].join('|');
   }
 
@@ -902,6 +904,17 @@ export function createView25dRenderer() {
         drawNow();
       }
     };
+    // The path / road layer has its own texture group: when it settles, rebuild from the latest frame (the scene key carries its
+    // state, so this adds the layer once, or keeps it absent after a texture failure).
+    const mountPathsRoad = primitives.pathsRoad;
+    if (mountPathsRoad && mountPathsRoad.state === 'pending') {
+      mountPathsRoad.whenReady.then(() => {
+        if (!mountLive() || !lastFrame) return;
+        // Not counted in assetRebuilds (that counter tracks the tree / ground texture groups only).
+        rebuildSceneIfNeeded(lastFrame, false);
+        drawNow();
+      });
+    }
     if (mountAssets && mountAssets.ready && settledNow()) {
       assetsReadyAfterMs = Number((performance.now() - mountStartedMs).toFixed(3));
     } else if (mountAssets && mountAssets.whenCoreReady && mountAssets.whenPineReady) {
