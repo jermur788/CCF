@@ -13,7 +13,10 @@
 //   each asset's decoded bounds); a patch sits on its host piece's conformed mesh; checked on a supplied terrain, on a plain
 //   non-planar floor mesh inside buildStandScene and on the Sitka relief skin;
 // - one mesh per material (F6): road pieces and patches in 'paths-road:road', path pieces in 'paths-road:path';
-// - rack strip (F2): replaced only where a drawn road module covers it, by span; a path never removes strip;
+// - rack strip (F2, repair 4): replaced only by the exact rectangle a drawn road module covers (axis-aligned rectangle
+//   difference: parallel gap, transverse partial-width crossing, full coverage); each piece is built with exact boundaries by
+//   rackPieceGeometryData, which reproduces rackModuleGeometryData on a whole module; a path never removes strip;
+// - union containment (F1, repair 4): a near-seam gap (5 mm) is never treated as internal; an exact seam split by a T-junction is;
 // - diagnostics (F4): pending, failed, ready-empty and fully blocked layers report drawn = false and zero drawn output,
 //   checked against the actual scene meshes; a decode-failure stub keeps the scene working; per-build / per-mount disposal.
 // Numeric checks are tolerance based where stated (float32 vertex storage: 1e-4 m).
@@ -32,10 +35,11 @@ import {
   rectInsideRegion,
   regionOfPolygons,
   segmentEntersRectInterior,
-  stripSpansAfterRoad,
+  stripPieceRect,
+  stripPiecesAfterRoad,
   trunkTouchesRect,
 } from '../../src/Ui/multi/map/view25d/paths-road.js';
-import { buildStandScene, circleTouchesRectXZ, createSharedPrimitives } from '../../src/Ui/multi/map/view25d/geometry.js';
+import { buildStandScene, circleTouchesRectXZ, createSharedPrimitives, decodeGroundPayload, rackModuleGeometryData, rackPieceGeometryData, sceneZFromWorldZ } from '../../src/Ui/multi/map/view25d/geometry.js';
 
 let passed = 0;
 function ok(cond, msg) {
@@ -137,8 +141,30 @@ const narrow = derivePathsRoadLayout([rectArea('A', 0), narrowB]);
 ok(narrow.road.modules.length === 10 && narrow.road.modules.every((m) => m.skip === 'outside-area') && !narrow.road.available && /blocked/.test(narrow.road.reason),
   'narrow road union (B only 2 m wide): the 5.6 m road would leave the pair on every module -> no road');
 const unionRegion = regionOfPolygons([rectArea('A', 0).polygon, rectArea('B', 40).polygon]);
-ok(unionRegion.boundary.length === 6 && rectInsideRegion(L1.road.modules[3].rect, unionRegion),
-  'the pair region drops the shared edge (6 boundary edges) so the road straddling it is inside');
+const seamEdges = unionRegion.boundary.filter((e) => e.seamCover.length > 0);
+ok(unionRegion.boundary.length === 8 && seamEdges.length === 2 && seamEdges.every((e) => e.seamCover.length === 1 && e.seamCover[0][0] === 0 && e.seamCover[0][1] === 1) &&
+  rectInsideRegion(L1.road.modules[3].rect, unionRegion),
+  'the pair region keeps all 8 edges as blockers; only the exactly shared x = 40 edge (both faces) is a full internal seam, so the road straddling it is inside');
+// F1 (repair 4): racks 5 mm apart. The 1 cm tolerance still chooses the pair and its edge, but the two gap faces are not
+// coincident, so neither is a seam and every road module (each containing the uncovered band) is outside the union.
+const gapB = { areaId: 'G', extent: { minXM: 40.005, minZM: 0, sideM: 40 }, polygon: P([[40.005, 0], [80, 0], [80, 40], [40.005, 40]]), items: [] };
+const gapLay = derivePathsRoadLayout([rectArea('A', 0), gapB]);
+const gapProbe = gapLay.road.modules.find((m) => pointInRect(m.rect, 40.0025, 10));
+ok(JSON.stringify(gapLay.road.areaIds) === '["A","G"]' && gapLay.road.modules.length === 10 && gapLay.road.eligibleModules === 0 &&
+  gapLay.road.modules.every((m) => m.skip === 'outside-area') && !gapLay.road.available && /blocked/.test(gapLay.road.reason) &&
+  gapProbe && !pip(40.0025, 10, rectArea('A', 0).polygon) && !pip(40.0025, 10, gapB.polygon) &&
+  regionOfPolygons([rectArea('A', 0).polygon, gapB.polygon]).boundary.every((e) => e.seamCover.length === 0),
+  'separated racks (A x 0..40, B x 40.005..80): pair chosen within 1 cm, but 0 of 10 road modules are clear (all outside-area); (40.0025, 10) lies in a module and in neither polygon');
+// An exact seam split by an extra vertex on one side (T-junction) is still internal: the two collinear edges cover it.
+const tjB = { areaId: 'T', extent: { minXM: 40, minZM: 0, sideM: 40 }, polygon: P([[40, 0], [80, 0], [80, 40], [40, 40], [40, 17]]), items: [] };
+const tjRegion = regionOfPolygons([rectArea('A', 0).polygon, tjB.polygon]);
+const tjSeams = tjRegion.boundary.filter((e) => e.seamCover.length > 0);
+ok(tjSeams.length === 3 && L1.road.modules.every((m) => rectInsideRegion(m.rect, tjRegion)) &&
+  !L1.road.modules.some((m) => rectInsideRegion(m.rect, regionOfPolygons([rectArea('A', 0).polygon, gapB.polygon]))),
+  'containment with a T-junction vertex at (40, 17) on B: A\'s 40 m edge is covered by B\'s two collinear edges, so all 10 road footprints are inside; the 5 mm-gap union holds none');
+// An overlapping neighbour whose collinear edge has its interior on the SAME side is not a seam.
+const sameSide = regionOfPolygons([P([[0, 0], [40, 0], [40, 40], [0, 40]]), P([[30, 0], [40, 0], [40, 40], [30, 40]])]);
+ok(sameSide.boundary.every((e) => e.seamCover.length === 0), 'collinear edges with both interiors on the same side (overlap) are never seams');
 // Stem scope: a third area's trunk touching the road footprint does not gate the pair; the pair's own trunk does.
 const third = { areaId: 'C', extent: { minXM: 0, minZM: 40, sideM: 80 }, polygon: P([[0, 40], [80, 40], [80, 80], [0, 80]]), items: [tree('C1', 40, 40.1)] };
 const scoped = derivePathsRoadLayout([rectArea('A', 0), rectArea('B', 40), third]);
@@ -416,7 +442,7 @@ ok(bumpCheck.patch === 4 * models.patch.vertexCount && bumpCheck.worstPatchHost 
   `plain floor: ${bumpCheck.patch} patch vertices sit on their host piece's drawn mesh (worst ${bumpCheck.worstPatchHost.toExponential(1)} m) + patch local height`);
 bb.dispose();
 
-// 9. Sitka frame: relief skin + rack strip. The road replaces the strip spans it covers; the skin has holes under each run.
+// 9. Sitka frame: relief skin + rack strip. The road replaces the exact strip area it covers; the skin has holes under each run.
 const sitkaTrees = (prefix, x0) => Array.from({ length: 12 }, (_, i) => tree(`${prefix}${i}`, x0 + 6 + (i % 4) * 8, 8 + Math.floor(i / 4) * 12));
 const sitkaFrame = { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [rectArea('A', 0, sitkaTrees('a', 0)), rectArea('B', 40, sitkaTrees('b', 40))] };
 const sb = buildStandScene(sitkaFrame, primitives);
@@ -425,9 +451,12 @@ ok(sb.ground.available && sb.ground.areas.every((a) => a.relief) && sb.ground.co
   'Sitka frame: relief skin on both racks, rack corridor available, road drawn over all 10 modules');
 const clearStrip = sb.ground.corridor.modules.filter((m) => m.clear).length;
 const stripMeshes = sceneMeshes(sb, 'rack-strip');
-ok(clearStrip === 2 && sb.ground.rackStrip.eligibleModules === 2 && sb.ground.rackStrip.modules === 0 && stripMeshes.length === 0 && sb.ground.corridor.drawnModules === 0 &&
-  sb.ground.corridor.eligibleModules === 2 && JSON.stringify(sb.ground.rackStrip.replacedSpans) === JSON.stringify([{ module: 0, z0M: 0, z1M: 20 }, { module: 1, z0M: 20, z1M: 40 }]),
-  'the drawn road covers both strip modules end to end: replaced spans 0-20 and 20-40, 0 strip meshes; corridor.drawnModules (0) matches the scene, eligibleModules keeps 2');
+const sbs = sb.ground.rackStrip;
+ok(clearStrip === 2 && sbs.eligibleModules === 2 && sbs.modules === 0 && stripMeshes.length === 0 && sb.ground.corridor.drawnModules === 0 && sb.ground.corridor.drawnPieces === 0 &&
+  sb.ground.corridor.eligibleModules === 2 && sbs.plannedPieces.length === 0 && sbs.replacedRects.length === 10 &&
+  sbs.replacedRects.every((r) => r.x0M === 38 && r.x1M === 42 && r.z1M - r.z0M === 4 && r.approximation === 'exact') &&
+  sbs.eligibleAreaM2 === 160 && sbs.replacedAreaM2 === 160 && sbs.keptAreaM2 === 0 && sb.ground.pathsRoad.strip.replacedAreaM2 === 160,
+  'full coverage: the drawn road covers both strip modules (10 exact 4 x 4 m rectangles, 160 of 160 m2 replaced); 0 pieces, 0 strip meshes; corridor.drawnModules (0) matches the scene, eligibleModules keeps 2');
 let skinTris = 0, inHole = 0;
 const skinMeshes = sceneMeshes(sb, 'ground-relief');
 const roadHole = { cx: 40, cz: 20, t: { x: 0, z: 1 }, n: { x: 1, z: 0 }, halfAlong: 20 - PATHS_ROAD_SKIN_INSET_M, halfAcross: 2.8 - PATHS_ROAD_SKIN_INSET_M };
@@ -481,7 +510,7 @@ ok(!nrp.road.available && nrp.path.areaId === 'R1' && nrp.path.edge.polygonEdgeI
   JSON.stringify(nrPathSkips) === JSON.stringify([null, 'strip-overlap', 'strip-overlap', 'strip-overlap', 'strip-overlap', 'strip-overlap', 'strip-overlap', 'strip-overlap', 'strip-overlap', null]),
   'no road (rack edges only partly shared); the path along R1\'s east edge skips its 8 modules over the strip as strip-overlap');
 ok(nr.ground.rackStrip.eligibleModules === 2 && nr.ground.rackStrip.modules === 2 && nrStrip.length === 2 && nr.ground.corridor.drawnModules === 2 &&
-  nr.ground.rackStrip.replacedSpans.length === 0 && nrp.drawnOutput.modules.path === 2 && nrp.drawnOutput.modules.road === 0,
+  nr.ground.rackStrip.replacedRects.length === 0 && nr.ground.rackStrip.replacedAreaM2 === 0 && nrp.drawnOutput.modules.path === 2 && nrp.drawnOutput.modules.road === 0,
   'both strip modules stay drawn (2 meshes, corridor.drawnModules 2, nothing replaced); the path draws only its 2 clear modules');
 let pathInStrip = 0, pathVerts = 0;
 for (const mesh of sceneMeshes(nr, 'paths-road:path')) {
@@ -501,19 +530,199 @@ const pbp = pb.ground.pathsRoad, pbs = pb.ground.rackStrip;
 const pbStrip = sceneMeshes(pb, 'rack-strip');
 ok(JSON.stringify(drawn(pbp.road)) === '[0,1,2,3,5,6,7,8,9]' && pbp.road.modules[4].skip === 'trunk' && pb.ground.corridor.modules.every((m) => m.clear),
   'trunk at (42.7, 18) blocks road module 4 only; both strip modules are trunk-clear');
-ok(pbs.eligibleModules === 2 && JSON.stringify(pbs.replacedSpans) === JSON.stringify([{ module: 0, z0M: 0, z1M: 16 }, { module: 1, z0M: 20, z1M: 40 }]) &&
-  JSON.stringify(pbs.uncoveredSpans) === JSON.stringify([{ module: 0, z0M: 16, z1M: 20 }]) &&
-  JSON.stringify(pbs.plannedSpans) === JSON.stringify([{ label: '0.0', module: 0, z0M: 17.5, z1M: 20, lengthM: 2.5 }]) && pbs.trimmedToGridM === 1.5,
-  'strip by span: road covers 0-16 and 20-40; the 16-20 gap keeps a strip span snapped inward to the 2.5 m grid (17.5-20, 1.5 m trimmed)');
-ok(pbs.modules === 1 && pbStrip.length === 1 && pb.ground.corridor.drawnModules === 1 && pbs.meshRects.length === 1 &&
-  pbs.meshRects[0].minZ >= 17.5 - 1e-3 && pbs.meshRects[0].maxZ <= 20 + 1e-3 && pbs.meshRects[0].maxZ - pbs.meshRects[0].minZ > 2.4 && pbStrip[0].name === 'rack-strip:0.0',
-  `the gap piece is drawn (1 strip mesh, z ${pbs.meshRects[0].minZ.toFixed(2)}..${pbs.meshRects[0].maxZ.toFixed(2)} m) and lies wholly in the blocked road module's gap, never under drawn road`);
-const spans = stripSpansAfterRoad({ available: true, centreXM: 40, widthM: 4, modules: [{ index: 0, z0M: 0, z1M: 20, lengthM: 20, clear: true }] },
-  [{ cx: 40, cz: 6, t: { x: 0, z: 1 }, n: { x: 1, z: 0 }, halfAlong: 2, halfAcross: 2.8 }], 2.5);
-ok(JSON.stringify(spans.spans.map((s) => [s.z0M, s.z1M])) === '[[0,2.5],[10,20]]' && spans.trimmedM === 3.5 &&
-  JSON.stringify(spans.replaced) === JSON.stringify([{ module: 0, z0M: 4, z1M: 8 }]),
-  'a 20 m strip module partly covered (road 4-8) keeps its uncovered parts: spans 0-2.5 and 10-20 m on the 2.5 m grid (3.5 m trimmed: 1.5 + 2.0)');
+ok(pbs.eligibleModules === 2 && pbs.replacedRects.length === 9 && pbs.replacedAreaM2 === 144 && pbs.keptAreaM2 === 16 &&
+  JSON.stringify(pbs.plannedPieces) === JSON.stringify([{ label: '0.0', module: 0, x0M: 38, x1M: 42, z0M: 16, z1M: 20, areaM2: 16 }]),
+  'exact strip pieces: road covers 0-16 and 20-40 (9 rectangles, 144 m2); the whole 16-20 gap stays as one 4 x 4 m piece (16 m2), nothing trimmed');
+ok(pbs.modules === 1 && pbStrip.length === 1 && pb.ground.corridor.drawnModules === 1 && pbs.meshRects.length === 1 && pbs.drawnPieces.join() === '0.0' &&
+  Math.abs(pbs.meshRects[0].minZ - 16) < 1e-4 && Math.abs(pbs.meshRects[0].maxZ - 20) < 1e-4 && Math.abs(pbs.meshRects[0].minX - 38) < 1e-4 && Math.abs(pbs.meshRects[0].maxX - 42) < 1e-4 && pbStrip[0].name === 'rack-strip:0.0',
+  `the gap piece is drawn (1 strip mesh, x ${pbs.meshRects[0].minX.toFixed(3)}..${pbs.meshRects[0].maxX.toFixed(3)}, z ${pbs.meshRects[0].minZ.toFixed(3)}..${pbs.meshRects[0].maxZ.toFixed(3)} m): exactly the blocked road module's gap`);
 pb.dispose();
+
+// 9d. F2 (repair 4): exact rectangle subtraction and the arbitrary-piece strip builder.
+const sRect = (cx, cz, halfAlong, t = { x: 0, z: 1 }, halfAcross = 2.8) => ({ cx, cz, t, n: { x: t.z, z: -t.x }, halfAlong, halfAcross });
+const oneModule = { available: true, centreXM: 20, widthM: 4, modules: [{ index: 0, z0M: 0, z1M: 20, lengthM: 20, clear: true }] };
+const pieceBox = (p) => [p.x0M, p.x1M, p.z0M, p.z1M];
+const parGap = stripPiecesAfterRoad(oneModule, [sRect(20, 10, 2)]);
+ok(JSON.stringify(parGap.pieces.map(pieceBox)) === '[[18,22,0,8],[18,22,12,20]]' && JSON.stringify(parGap.pieces.map((p) => p.label)) === '["0.0","0.1"]' &&
+  parGap.replacedAreaM2 === 16 && parGap.keptAreaM2 === 64 && parGap.eligibleAreaM2 === 80 && parGap.droppedSliverAreaM2 === 0,
+  'parallel road 8-12 over a 20 m strip module: pieces 0-8 and 12-20 exactly (64 + 16 = 80 m2), no 1 m grid loss');
+const nineDrawn = stripPiecesAfterRoad(oneModule, [2, 6, 14, 18].map((cz) => sRect(20, cz, 2)));
+ok(JSON.stringify(nineDrawn.pieces.map(pieceBox)) === '[[18,22,8,12]]' && nineDrawn.keptAreaM2 === 16,
+  'road drawn everywhere except 8-12: the whole 4 m gap stays as one piece (review: previously trimmed to nothing)');
+const transverse = stripPiecesAfterRoad(oneModule, [sRect(18, 18, 2, { x: 1, z: 0 })]); // E-W road x 16..20, z 15.2..20.8
+ok(JSON.stringify(transverse.pieces.map(pieceBox)) === '[[18,22,0,15.2],[20,22,15.2,20]]' && JSON.stringify(transverse.replaced.map(pieceBox)) === '[[18,20,15.2,20]]' &&
+  transverse.replacedAreaM2 === 9.6 && transverse.keptAreaM2 === 70.4 && transverse.replaced[0].approximation === 'exact',
+  'transverse partial-width crossing: only the covered 2 x 4.8 m rectangle is removed; the east half beside the road stays (70.4 + 9.6 = 80 m2)');
+const centreCross = stripPiecesAfterRoad(oneModule, [sRect(20, 10, 1, { x: 1, z: 0 }, 1)]); // 2 x 2 m block in the middle
+ok(centreCross.pieces.length === 4 && centreCross.keptAreaM2 === 76 && JSON.stringify(centreCross.pieces.map(pieceBox)) === '[[18,22,0,9],[18,19,9,11],[21,22,9,11],[18,22,11,20]]',
+  'a cut inside the strip leaves the four surrounding pieces (rectangle difference)');
+const noRoad = stripPiecesAfterRoad({ ...oneModule, modules: [...oneModule.modules, { index: 1, z0M: 20, z1M: 40, lengthM: 20, clear: true }] }, []);
+ok(JSON.stringify(noRoad.pieces.map((p) => [p.label, p.part, ...pieceBox(p)])) === '[["0",null,18,22,0,20],["1",null,18,22,20,40]]' && noRoad.replaced.length === 0,
+  'no drawn road (fully blocked fallback): whole modules, labels "0" and "1"');
+const oblique = stripPiecesAfterRoad(oneModule, [sRect(20, 10, 2, { x: Math.SQRT1_2, z: Math.SQRT1_2 })]);
+ok(oblique.approximatedCuts === 1 && oblique.replaced[0].approximation === 'aabb' && oblique.pieces.every((p) => !rectsOverlapAxis(stripPieceRect(p), sRect(20, 10, 2, { x: Math.SQRT1_2, z: Math.SQRT1_2 }))),
+  'an oblique road rect is removed by its bounds (flagged aabb): no kept piece overlaps it');
+function rectsOverlapAxis(a, b) {
+  const ca = rectCorners(a), cb = rectCorners(b);
+  for (const axis of [a.t, a.n, b.t, b.n]) {
+    const pa = ca.map((c) => c.xM * axis.x + c.zM * axis.z), pb = cb.map((c) => c.xM * axis.x + c.zM * axis.z);
+    if (Math.max(...pa) <= Math.min(...pb) + 1e-6 || Math.max(...pb) <= Math.min(...pa) + 1e-6) return false;
+  }
+  return true;
+}
+
+// Piece builder: a whole module reproduces rackModuleGeometryData (positions, UVs, heights, the 336-triangle topology).
+const rack = decodeGroundPayload().rack;
+const edgeH = (x, zM) => 3 + 0.02 * x + 0.01 * zM + 0.03 * Math.sin(zM * 1.7);
+const intH = (x, zM, xl, zg) => 2.9 + 0.02 * x + 0.01 * zM - 0.05 * Math.cos(xl * 2.1) + 0.01 * zg;
+const vKey = (xl, zg) => xl.toFixed(4) + '|' + zg.toFixed(4);
+const geomByKey = (pos, uvs, local, index) => {
+  const verts = new Map();
+  for (const i of new Set(index)) verts.set(vKey(local[i * 2], local[i * 2 + 1]), { x: pos[i * 3], y: pos[i * 3 + 1], z: pos[i * 3 + 2], u: uvs[i * 2], v: uvs[i * 2 + 1] });
+  const tris = new Set();
+  for (let t = 0; t < index.length; t += 3) {
+    const k = [0, 1, 2].map((q) => vKey(local[index[t + q] * 2], local[index[t + q] * 2 + 1]));
+    const r = k.indexOf([...k].sort()[0]);
+    tris.add([k[r], k[(r + 1) % 3], k[(r + 2) % 3]].join(' '));
+  }
+  return { verts, tris };
+};
+let equivWorst = 0, equivUvWorst = 0, equivCases = 0;
+for (const mod of [{ index: 0, z0M: 0, z1M: 20, lengthM: 20 }, { index: 1, z0M: 20, z1M: 40, lengthM: 20 }, { index: 9, z0M: 40, z1M: 47.5, lengthM: 7.5 }]) {
+  const old = rackModuleGeometryData(rack, 20, mod, edgeH, intH);
+  const neu = rackPieceGeometryData(rack, 20, mod, { x0M: 18, x1M: 22, z0M: mod.z0M, z1M: mod.z1M }, edgeH, intH);
+  const A = geomByKey(old.positions, rack.uv, old.local, old.index), B = geomByKey(neu.positions, neu.uv, neu.local, neu.index);
+  assert.equal(B.verts.size, A.verts.size, 'same vertex set size');
+  for (const [k, va] of A.verts) {
+    const vb = B.verts.get(k);
+    assert.ok(vb, 'vertex ' + k + ' present');
+    equivWorst = Math.max(equivWorst, Math.abs(va.x - vb.x), Math.abs(va.y - vb.y), Math.abs(va.z - vb.z));
+    equivUvWorst = Math.max(equivUvWorst, Math.abs(va.u - vb.u), Math.abs(va.v - vb.v));
+  }
+  assert.ok(A.tris.size === B.tris.size && [...A.tris].every((t) => B.tris.has(t)), 'identical triangle set (same diagonals and winding)');
+  assert.equal(neu.triangles, old.triangles);
+  if (mod.lengthM === 20) assert.equal(neu.triangles, 336);
+  equivCases += 1;
+}
+ok(equivCases === 3 && equivWorst <= 1e-6 && equivUvWorst <= 1e-6,
+  `whole-module pieces (two 20 m, one 7.5 m) reproduce rackModuleGeometryData: same vertices (worst position/height ${equivWorst.toExponential(1)} m, UV ${equivUvWorst.toExponential(1)}), identical triangle sets, 336 triangles per 20 m`);
+
+// Cut pieces: exact boundaries, area fully tiled, consistent winding, rows no denser than the module grid.
+const pieceChecks = [];
+for (const [mod, piece] of [[{ index: 0, z0M: 0, z1M: 20, lengthM: 20 }, { x0M: 18, x1M: 22, z0M: 8, z1M: 12 }],
+  [{ index: 1, z0M: 20, z1M: 40, lengthM: 20 }, { x0M: 20, x1M: 22, z0M: 37.2, z1M: 40 }],
+  [{ index: 0, z0M: 0, z1M: 20, lengthM: 20 }, { x0M: 18, x1M: 22, z0M: 0, z1M: 15.2 }],
+  [{ index: 0, z0M: 0, z1M: 20, lengthM: 20 }, { x0M: 19.3, x1M: 21.1, z0M: 3.3, z1M: 4.1 }]]) {
+  const d = rackPieceGeometryData(rack, 20, mod, piece, edgeH, intH);
+  let areaSum = 0, signs = new Set(), minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (let t = 0; t < d.index.length; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((q) => d.index[t + q]);
+    const P2 = (i) => [d.positions[i * 3], -d.positions[i * 3 + 2]];
+    const [pa, pb, pc] = [P2(a), P2(b), P2(c)];
+    const cross = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pc[0] - pa[0]) * (pb[1] - pa[1]);
+    areaSum += Math.abs(cross) / 2;
+    signs.add(Math.sign(cross));
+    for (const p of [pa, pb, pc]) { minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]); minZ = Math.min(minZ, p[1]); maxZ = Math.max(maxZ, p[1]); }
+  }
+  // No added rows: every vertex row is a piece boundary or on its own column's module grid (long edges 0.5 m, others 1.25 m).
+  const zgHi = rack.lengthM / 2 - (piece.z0M - mod.z0M), zgLo = rack.lengthM / 2 - (piece.z1M - mod.z0M);
+  let offGrid = 0;
+  for (let i = 0; i < d.vertexCount; i++) {
+    const xl = d.local[i * 2], zg = d.local[i * 2 + 1];
+    const step = Math.abs(Math.abs(xl) - rack.widthM / 2) < 1e-6 ? rack.edgeVertexSpacingM : rack.interiorRowSpacingM;
+    const k = (zg + rack.lengthM / 2) / step;
+    if (Math.abs(zg - zgHi) > 1e-5 && Math.abs(zg - zgLo) > 1e-5 && Math.abs(k - Math.round(k)) > 1e-4) offGrid += 1;
+  }
+  const want = (piece.x1M - piece.x0M) * (piece.z1M - piece.z0M);
+  pieceChecks.push({ piece, ok: Math.abs(areaSum - want) < 1e-4 && signs.size === 1 && !signs.has(0) && Math.abs(minX - piece.x0M) < 1e-5 && Math.abs(maxX - piece.x1M) < 1e-5 &&
+    Math.abs(minZ - piece.z0M) < 1e-5 && Math.abs(maxZ - piece.z1M) < 1e-5 && offGrid === 0, tris: d.triangles });
+}
+ok(pieceChecks.every((c) => c.ok),
+  `cut pieces (4 m gap, transverse 2 x 2.8 m, 0..15.2 m, interior 1.8 x 0.8 m): mesh bounds equal the piece within 1e-5 m, triangles tile its area exactly, one winding, no row off its column's grid except the boundaries; triangles ${pieceChecks.map((c) => c.tris).join(', ')}`);
+
+// Scene: two 20 m Sitka racks sharing x = 20, one road blocker at (22.55, 10) (the review's fixture). Nine road modules draw;
+// the strip keeps exactly the 8-12 m gap.
+const rack20 = (id, x0, items) => ({ areaId: id, extent: { minXM: x0, minZM: 0, sideM: 40 }, polygon: P([[x0, 0], [x0 + 20, 0], [x0 + 20, 40], [x0, 40]]), groundElevations: [], planted: [], items });
+const rackTrees = (prefix, xs) => xs.flatMap((x, i) => [6, 18, 30].map((z, j) => tree(`${prefix}${i}${j}`, x, z)));
+const gapScene = buildStandScene({ areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [rack20('A', 0, rackTrees('a', [3, 9, 14])), rack20('B', 20, [...rackTrees('b', [26, 31, 37]), tree('gapB', 22.55, 10, { dbhCm: 20 })])] }, primitives);
+const gs = gapScene.ground.rackStrip, gsMeshes = sceneMeshes(gapScene, 'rack-strip');
+ok(gapScene.ground.pathsRoad.drawnOutput.modules.road === 9 && gapScene.ground.pathsRoad.road.modules[2].skip === 'trunk' && gs.eligibleModules === 2 &&
+  JSON.stringify(gs.plannedPieces) === JSON.stringify([{ label: '0.0', module: 0, x0M: 18, x1M: 22, z0M: 8, z1M: 12, areaM2: 16 }]) && gs.keptAreaM2 === 16 && gs.replacedAreaM2 === 144 &&
+  gs.modules === 1 && gsMeshes.length === 1 && gapScene.ground.corridor.drawnModules === 1 &&
+  Math.abs(gs.meshRects[0].minZ - 8) < 1e-4 && Math.abs(gs.meshRects[0].maxZ - 12) < 1e-4,
+  `review fixture (blocker at (22.55, 10)): 9 road modules drawn, the strip keeps the exact 8-12 m gap as 1 mesh (${gs.meshRects[0].minZ.toFixed(3)}..${gs.meshRects[0].maxZ.toFixed(3)} m, ${gs.triangles} triangles)`);
+gapScene.dispose();
+
+// Scene: A/C/B with the road on the A/C seam (z = 40) crossing the A/B strip (x = 20) over its west half only.
+const areaRect = (id, x0, z0, w, h, items) => ({ areaId: id, extent: { minXM: x0, minZM: z0, sideM: Math.max(w, h) }, polygon: P([[x0, z0], [x0 + w, z0], [x0 + w, z0 + h], [x0, z0 + h]]), groundElevations: [], planted: [], items });
+const crossTrees = (prefix, pts) => pts.map(([x, z], i) => tree(prefix + i, x, z));
+const crossFrame = { areaId: 'A', knownAreaIds: ['A', 'B'], visibleAreas: [
+  areaRect('A', 0, 0, 20, 40, crossTrees('a', [[4, 6], [10, 14], [14, 26], [6, 33]])),
+  areaRect('C', 0, 40, 20, 40, crossTrees('c', [[5, 50], [12, 60], [8, 72]])),
+  areaRect('B', 20, 0, 20, 40, crossTrees('b', [[26, 6], [32, 16], [28, 26], [35, 33]]))] };
+const cross = buildStandScene(crossFrame, primitives);
+const cs = cross.ground.rackStrip, cRoad = cross.ground.pathsRoad;
+const csMeshes = sceneMeshes(cross, 'rack-strip');
+const roadDrawnRects = derivePathsRoadLayout(crossFrame.visibleAreas).road.modules.filter((m) => m.clear).map((m) => m.rect); // same pure layout the scene drew
+// Does any triangle of a drawn strip mesh cover (x, zM)?
+const stripCovers = (x, zM) => csMeshes.some((mesh) => {
+  const pos = mesh.geometry.getAttribute('position'), idx = mesh.geometry.index;
+  for (let t = 0; t < idx.count; t += 3) {
+    const p = [0, 1, 2].map((q) => [pos.getX(idx.getX(t + q)), -pos.getZ(idx.getX(t + q))]);
+    const d = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+    const s1 = d(p[0], p[1], [x, zM]), s2 = d(p[1], p[2], [x, zM]), s3 = d(p[2], p[0], [x, zM]);
+    if ((s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0)) return true;
+  }
+  return false;
+});
+let stripUnderRoad = 0;
+for (const mesh of csMeshes) {
+  const pos = mesh.geometry.getAttribute('position'), idx = mesh.geometry.index;
+  for (let t = 0; t < idx.count; t += 3) {
+    let x = 0, z = 0;
+    for (let q = 0; q < 3; q++) { x += pos.getX(idx.getX(t + q)) / 3; z += -pos.getZ(idx.getX(t + q)) / 3; }
+    if (roadDrawnRects.some((r) => pointInRect({ ...r, halfAlong: r.halfAlong - 1e-6, halfAcross: r.halfAcross - 1e-6 }, x, z))) stripUnderRoad += 1;
+  }
+}
+ok(JSON.stringify(cRoad.road.areaIds) === '["A","C"]' && cRoad.drawnOutput.modules.road === 5 && cross.ground.corridor.centreXM === 20 &&
+  JSON.stringify(cs.replacedRects.map((r) => [r.module, r.x0M, r.x1M, r.z0M, r.z1M, r.areaM2])) === '[[1,18,20,37.2,40,5.6]]' && cs.replacedAreaM2 === 5.6 && cs.keptAreaM2 === 154.4 &&
+  JSON.stringify(cs.plannedPieces.map((p) => [p.label, p.x0M, p.x1M, p.z0M, p.z1M])) === '[["0",18,22,0,20],["1.0",18,22,20,37.2],["1.1",20,22,37.2,40]]' &&
+  cs.modules === 3 && csMeshes.length === 3 && cross.ground.corridor.drawnModules === 3 && cs.drawnPieces.join() === '0,1.0,1.1',
+  'transverse A/C road at z = 40 over the A/B strip: only x 18..20, z 37.2..40 (5.6 m2) is replaced; 3 strip meshes (0, 1.0, 1.1) match corridor.drawnModules');
+ok(stripCovers(21, 39) && stripCovers(21.9, 39.9) && !stripCovers(19, 39) && stripUnderRoad === 0 && !roadDrawnRects.some((r) => pointInRect(r, 21, 39)),
+  `(21, 39) - outside the road - is still drawn strip; (19, 39) under the road is not; 0 strip triangles inside a drawn road module`);
+// Every long-edge strip vertex coincides with a vertex of the neighbouring rack's skin at the same height (no T-junction
+// crack where piece cuts and path / road hole breaks shift the skin's rows).
+let edgeVerts = 0, edgeNoSkin = 0, edgeDy = 0;
+const crossSkins = sceneMeshes(cross, 'ground-relief');
+for (const mesh of csMeshes) {
+  const pos = mesh.geometry.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), zM = -pos.getZ(i);
+    if (Math.abs(Math.abs(x - 20) - 2) > 1e-5) continue;
+    edgeVerts += 1;
+    const sp = crossSkins.find((m) => m.userData.areaId === (x < 20 ? 'A' : 'B')).geometry.getAttribute('position');
+    let hit = Infinity;
+    for (let k = 0; k < sp.count; k++) if (Math.abs(sp.getX(k) - x) < 1e-5 && Math.abs(-sp.getZ(k) - zM) < 1e-5) hit = Math.min(hit, Math.abs(sp.getY(k) - pos.getY(i)));
+    if (hit === Infinity) edgeNoSkin += 1; else edgeDy = Math.max(edgeDy, hit);
+  }
+}
+ok(edgeVerts > 100 && edgeNoSkin === 0 && edgeDy <= 1e-6,
+  `all ${edgeVerts} long-edge strip vertices (whole and cut pieces) coincide with a skin vertex at the same height (worst ${edgeDy.toExponential(1)} m)`);
+// Strip mesh UVs follow the payload's mapping in each piece's own module frame (u = (xl + 2) / 4, v = zg / 4 + 1; payload
+// UVs are not snapped with the positions, as in rackModuleGeometryData: <= 4e-5), so a cut piece keeps its module's texture phase.
+let uvWorst = 0, uvCount = 0;
+for (const mesh of csMeshes) {
+  const pos = mesh.geometry.getAttribute('position'), uvA = mesh.geometry.getAttribute('uv');
+  const z0 = mesh.userData.module === 0 ? 0 : 20;
+  for (let i = 0; i < pos.count; i++) {
+    const xl = pos.getX(i) - 20, zg = 10 - (-pos.getZ(i) - z0);
+    uvWorst = Math.max(uvWorst, Math.abs(uvA.getX(i) - (xl + 2) / 4), Math.abs(uvA.getY(i) - (zg / 4 + 1)));
+    uvCount += 1;
+  }
+}
+ok(uvCount > 0 && uvWorst <= 1e-4, `strip mesh UVs (${uvCount} vertices, whole and cut pieces) follow the payload mapping in the module frame (worst ${uvWorst.toExponential(1)})`);
+cross.dispose();
 
 // 10. Diagnostics truth (F4): pending, failed, ready-empty and fully blocked layers report no drawn output, and no mesh exists.
 class PendingImage { constructor() { this.onload = null; this.onerror = null; } set src(v) { this._src = v; } get src() { return this._src; } decode() { return Promise.resolve(); } }

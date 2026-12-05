@@ -536,3 +536,161 @@ GR-U12 is unchanged and passes. GR-U01 and the asset-crown assertion were not to
 
 Not run: `run-view25d-slice-edge.sh` (needs the Windows node / Edge driver). No visual check. I wrote this repair myself, so it
 needs a non-author review.
+
+## REPAIR 4 — independent review round 2 (`INDEPENDENT-REVIEW-R2.md`, codex/gpt-6.2-sol, on `79f89ab8`)
+
+Builder: `claudeAgent/claude-opus-5-5/high` (sole author). Base of this repair: `bd147906` (coordinator packet edit on top of
+`79f89ab8`). Fence: production `paths-road.js` and `geometry.js` (hand-written parts only) and `test-paths-road-layout.mjs`.
+`test-mg-units.mjs` was **not** touched this round (the owner's one-file extension was not needed).
+
+### F1 (Major) — near-seam gap admitted the road: fixed
+
+**Cause.** `regionOfPolygons` dropped every edge that matched another polygon's edge within the 1 cm pair tolerance. For racks
+5 mm apart, both gap faces disappeared, and the nine probes all fell inside one polygon or the other.
+
+**Fix (`paths-road.js`, footprint containment).** The 1 cm tolerance now only chooses the road pair and its edge
+(`sameEdge`, unchanged). For containment, `regionOfPolygons` keeps **every** polygon edge as a potential blocker and records
+its `seamCover`. That is the parameter intervals covered by collinear edges of **another** polygon in the set (both endpoints
+within `SEAM_EPS_M` = 1e-6 m of the edge's line) whose interior lies on the **opposite** side. `rectInsideRegion` keeps the
+corner/mid-point/centre probes. It then clips each boundary edge against the open rectangle interior (new
+`segmentInteriorInterval`; `segmentEntersRectInterior` is now a wrapper) and rejects the module unless that clipped interval is
+wholly inside the edge's seam cover. Edges that only touch the rectangle stay allowed. For the walking path (one polygon) there is
+never a seam, so any edge inside the rectangle rejects. A seam split by a T-junction vertex is covered piecewise. Overlapping
+same-side collinear edges are never seams.
+
+**Evidence (`test-paths-road-layout.mjs`).**
+- Separated racks A x 0..40 and B x 40.005..80: the pair (A, G) is still chosen, **0 of 10** road modules are clear (all
+  `outside-area`) and the reason says blocked. (40.0025, 10) lies inside a module and in neither polygon. Both regions report no
+  seam.
+- Exact x = 40 seam: all 8 edges are kept; only the two shared faces carry a full `[0, 1]` seam cover, and the straddling road
+  module is inside.
+- T-junction (extra vertex (40, 17) on B): all 10 road footprints are inside; the 5 mm-gap union holds none.
+- Same-side overlap: no seams.
+- The notch, the concave road union, the narrow 2 m rack and the stem-scope assertions are unchanged and pass.
+- Mutants: making the seam check always true kills the notch test; widening `SEAM_EPS_M` to 1 cm kills the separated-rack test;
+  dropping the opposite-side test kills the overlap test.
+
+**Residual.** Pair selection still needs whole edges matching within 1 cm, so a pair whose shared boundary is split by a
+T-junction gets no road at all. That is conservative and was out of scope.
+
+### F2 (Major) + new transverse finding (Medium) — strip coverage exact in 2D: fixed
+
+**Cause.** `stripSpansAfterRoad` reduced every road overlap to a Z range across the full strip width, then snapped the kept
+spans inward to the 2.5 m grid. A 4 m gap could vanish, and a transverse road removed strip it never covered.
+
+**Fix, planning (`paths-road.js`).** `stripSpansAfterRoad` / `stripSpanRect` are replaced by `stripPiecesAfterRoad(corridor,
+roadRects)` / `stripPieceRect(piece)`.
+- Each clear strip module is the axis-aligned rectangle [centre ± 2] x [z0M, z1M]. Every drawn road rect is subtracted with an
+  axis-aligned rectangle difference: full-width south and north pieces first, then west and east remnants, up to four pieces.
+  This handles parallel, transverse and partial-width crossings alike.
+- Each removal is recorded as an exact rectangle with its area.
+- The planner reports `eligibleAreaM2 = keptAreaM2 + replacedAreaM2 + droppedSliverAreaM2` (slivers under 1 mm are not drawn).
+- No grid snap is applied.
+- An oblique road rect is only possible when the road follows a non-axis-aligned edge of another pair. Where it truly overlaps
+  a piece (separating-axis test), its axis-aligned bounds are subtracted. This is conservative and flagged
+  `approximation: 'aabb'` / `approximatedCuts`.
+
+**Fix, geometry (`geometry.js`).**
+- New `rackPieceGeometryData(rack, cx, module, piece, edgeAt, interiorAt)` builds any piece [x0, x1] x [z0, z1] in its module's
+  own frame (local z = 10 − (zM − module.z0M), as `rackModuleGeometryData`).
+  - It uses the GLB's ten columns and their row grids (long edges 0.5 m, interior 1.25 m), plus only the piece's own boundary
+    columns and rows. Grid lines within 1 mm of a boundary are dropped; a boundary within 1e-6 m of a grid line is that line.
+  - Heights: long-edge columns use `edgeAt`, every other vertex `interiorAt(x, zM, xl, zg)`.
+  - UVs are the payload's per row, linear between rows and columns at cut lines.
+  - Columns are zipped south to north exactly like the GLB. On a tie, edge bands advance west and interior bands advance east.
+    This was derived from the decoded index.
+- The scene now draws one mesh per planned piece (`rack-strip:<label>`, label `"m"` when whole, `"m.k"` when cut), with its
+  own UV attribute. `inStrip` tests the piece rectangles. The skin's grid breaks include every piece's x/z boundaries and its
+  long-edge 0.5 m rows. Without those rows, path/road hole breaks shifted the skin rows: my own probe found 148 of 164
+  long-edge strip vertices with no coincident skin vertex in the no-road case. It is now 0.
+- Only drawn road modules subtract (unchanged call site). Path modules over a retained piece are still skipped as
+  `strip-overlap`.
+
+**Diagnostics.**
+- `ground.rackStrip` gains `plannedPieces` (exact x/z/area), `drawnPieces` (labels of the meshes built), `replacedRects` (exact,
+  with area and approximation), `eligibleAreaM2`, `keptAreaM2`, `replacedAreaM2`, `droppedSliverAreaM2` and
+  `approximatedCuts`. `meshRects` now carry the label.
+- Removed: `plannedSpans`, `uncoveredSpans`, `trimmedToGridM` and `gridStepM`.
+- `ground.corridor.drawnModules` (and a new `drawnPieces`) equal the strip meshes actually created.
+- `pathsRoad.strip` reports `replacedRects`, `replacedAreaM2` and `plannedPieces`.
+
+**Evidence (`test-paths-road-layout.mjs`, 67 → 82 assertions).**
+- **Equivalence:** for two 20 m modules and one 7.5 m module, the whole-module piece reproduces `rackModuleGeometryData` with
+  the same vertex set (worst position/height difference 0, UV difference 0), an identical triangle set (same diagonals and
+  winding) and 336 triangles per 20 m. GR-U13b still passes at 336.
+- **Parallel 4 m gap (planner):** a road over 8..12 leaves pieces 0..8 and 12..20 exactly (64 + 16 = 80 m², no 1 m loss). A road
+  everywhere except 8..12 leaves the whole 8..12 piece.
+- **Review fixture (scene):** with one blocker at (22.55, 10), 9 road modules are drawn. Planned piece `0.0` is
+  [18, 22] x [8, 12] (16 m²), drawn as 1 mesh with mesh bounds z 8.000..12.000. Replaced 144 m², kept 16 m².
+- **Transverse A/C/B (scene):** the road is on the A/C seam (5 modules). Only [18, 20] x [37.2, 40] (5.6 m²) is replaced.
+  Pieces `0`, `1.0` [18, 22] x [20, 37.2] and `1.1` [20, 22] x [37.2, 40] give 3 meshes, which equals `corridor.drawnModules`.
+  A strip triangle covers (21, 39) and (21.9, 39.9); (19, 39) under the road is not covered. 0 strip triangles lie inside a
+  drawn road module. All 161 long-edge strip vertices coincide with a skin vertex at the same height. Strip UVs follow the
+  payload mapping in the module frame within 4e-5. That is the payload's own quantisation: positions are snapped and UVs are
+  not, exactly as before.
+- **Cut-piece geometry:** for 4 m gap, transverse, 0..15.2 and an interior 1.8 x 0.8 m piece, mesh bounds equal the piece within
+  1e-5 m, the triangles tile its area exactly, there is one winding and no row lies off its column's grid except the boundaries.
+- **Full coverage (scene):** 10 exact 4 x 4 m rectangles, 160 of 160 m² replaced, 0 pieces, 0 meshes.
+- **Partial block (scene, 16..20):** one exact 4 x 4 m piece `0.0`.
+- **Fully blocked fallback:** the planner returns whole modules `"0"` and `"1"` with no road. GR-U13b (mg-units) still draws
+  1 mesh / 336 triangles.
+- **Partial-width middle cut:** gives the four surrounding pieces.
+- **Oblique cut:** flagged `aabb`, and no kept piece overlaps it.
+- **Mutants, each killed:** dropping the east remnant; full-width removal (the old Z-span behaviour); flipping the zipper tie;
+  dropping the skin edge-row breaks; snapping boundaries back to the 1.25 m grid; zeroing the strip UV attribute (killed only
+  after I added the UV assertion; it survived the first time).
+- **Reviewer probes rerun inline:** blocker at (22.55, 18) gives piece [18, 22] x [16, 20] (previously 17.5..20). Ten blockers
+  give 0 road modules and pieces `0`, `1` (2 meshes, 672 triangles). One blocker at (22.55, 10) gives [18, 22] x [8, 12]. The
+  transverse case is as above. The 5 mm gap gives `road:outside-area` 10.
+
+**Residual.** A cut face of a strip piece meets the skin (the 0.2 m road skirt band) with the strip's rut relief on one side and
+floor relief on the other. This is the same kind of step as every strip module end and every old span end; it has not been
+seen on screen. Oblique road crossings of the strip are removed by bounds (flagged), not exactly. The `drive-ui-controls.mjs`
+UC-23 Edge driver reads `meshRects` / `strip.modules` (both kept). It was not run.
+
+### F7 (Minor) — README ownership: resolved by the coordinator, no code change
+
+Coordinator commit `bd147906` amends TASK-PACKET §3.1: the assets README section is hand-maintained (like the ground and pine
+packs), not written by `pack-paths.py`. Nothing changed in code for F7 in this repair.
+
+### Kept behaviour
+
+Drawn-floor and patch heights, diagnostics truth (pending / failed / ready-empty / fully blocked), one mesh per material,
+measured bend angles, texture hashing, CC0 provenance and readiness isolation are all unchanged; their assertions pass (see
+below). The generated payload blocks are untouched.
+
+### Commands and actual results (worktree root, after the Repair 4 edits, before the commit)
+
+| Command | Result |
+|---|---|
+| `/usr/bin/dotnet --version` (from `Tools/MultiRackSitkaP1Lab`); `sha256sum .p0ref/SitkaLab.Core.dll` | 8.0.133; `9a99f78131a34803…` |
+| `/usr/bin/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | Build succeeded, 0 Warning(s), 0 Error(s) |
+| `node Tools/MultiRackSitkaP1Lab/build/2d-gate/module-graph.mjs` | exit 0, `MODULE-GRAPH PASS: 33 modules, acyclic, all reachable from main.js, 1 module script tag` |
+| nine `node Tools/MultiRackSitkaP1Lab/tests/view25d-slice/test-*.mjs` | all exit 0: log-orientation PASS (8 bearings + 5 defaults + sloped normal); paths-road-assets 29; **paths-road-layout 82**; scots-pine-adapter-readiness 23; scots-pine-assets 30; scots-pine-driver-guard 10; scots-pine-picking 13; scots-pine-readiness 17; species-geometry 31 |
+| `MG_UNITS_VERBOSE=1 node Tools/MultiRackSitkaP1Lab/tests/view25d-management-graphics/test-mg-units.mjs` | exit 1, `MG-UNITS FAIL: 2 of 119 assertions failed`: only the base failures GR-U01 (stale ground-block hash) and asset crowns (worst 1.7 m). GR-U12, GR-U13 (9 road modules, 6,336 triangles, strips 0) and GR-U13b (1 strip mesh, 336 triangles) PASS |
+| `python3 -I -B …/assets/pack-paths.py --exports /media/jer/ZX20/CCF-Asset-Workshop/Paths-And-Road-20261204/exports --check` | exit 0; block reproducible PASS, provenance PASS; sha256 `a2acfe1d40fe4b52f19f047bc635698c92c822b29deed12b90a8c3529a4e10f1` (7,403,945 bytes) |
+| `git diff --name-only 41453697` | 18 paths, the same set as at `79f89ab8`/`bd147906` (no new path) |
+| `git diff --check` and `git diff --check 41453697` | both exit 0 |
+| generated ASSET/GROUND/PINE tail of `geometry.js` (`BEGIN GENERATED ASSET PAYLOAD` to EOF), base vs checkout | `cmp` exit 0; both sha256 `695ffe0c2e9b76f278490006ecfe44aac8b77856aa0b8ba1f85002104eda8ed7` |
+
+### Files changed by this repair
+
+```
+M  Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/paths-road.js          (hand-written part only)
+M  Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js            (hand-written part only)
+M  Tools/MultiRackSitkaP1Lab/tests/view25d-slice/test-paths-road-layout.mjs
+M  Docs/Handoffs/MultiRack-Simulation-20261204/view25d-paths-road/BUILDER-RESULT.md
+```
+
+`routing-ledger.jsonl` stays untracked and unmodified (coordinator-owned).
+
+### Remaining risk after Repair 4
+
+- **No visual check.** Browser, Edge/WSL and Unity were not run. Gravel, strip cut faces against the road skirt band, open
+  module ends and loading cost have not been seen or measured.
+- GR-U13's code comment in `test-mg-units.mjs` still says the road takes over the strip "by Z span". Its assertions are
+  correct under the exact rule. I left the file alone because the fence extension was not needed for behaviour.
+- Oblique road-over-strip crossings are removed by bounds (flagged `aabb`).
+- Pair selection still needs whole edges matching within 1 cm.
+- No real MA-1 engine frame was sampled. D-5a/D-5b owner ratification is outstanding.
+- I wrote this repair myself, so it needs a non-author review.
