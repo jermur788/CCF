@@ -198,6 +198,14 @@ FAIL M09 / FAIL J01 / FAIL J02 / FAIL J99            OVERALL: FAIL (298 passed, 
 $ bash build/2d-gate.sh --p0ref-dir /home/jer/Development/CCF-Recovery-20261205/p0ref-seed --browser repair1/trunk-gate-browser
 ERROR [G0]: working tree is dirty (see g0-dirty.txt)   GATE G0 FAIL, G1–G7 and B NOT RUN, VERDICT: REFUSED (exit=2)
      -> builder error: BUILDER-HANDOFF.md was being edited during the run. Re-run on the clean tree below.
+$ bash build/2d-gate.sh --p0ref-dir /home/jer/Development/CCF-Recovery-20261205/p0ref-seed --browser repair1/trunk-gate-browser-2   (HEAD a8a2c9f4, clean)
+GATE G0 PASS
+GATE G1 PASS (P0 REFERENCE: PRE-SEEDED VERIFIED 9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3)
+G2: Core.Tests PASS (404/404 passed, 0 failed)
+G2: Phase1.Save.Tests PASS (104/104 passed, 0 failed)
+OVERALL: FAIL (298 passed, 4 failed)      [ui-smoke-multiarea inside G2]
+GATE G2 FAIL;  GATE G3–G7, B NOT RUN;  NETWORK ISOLATION: PROVEN;  VERDICT: FAIL (exit=1)   (same stop as at 757efc99)
+P0 DLL after the gate: 9a99f781…e1934b3; git status clean; no process left running
 ```
 
 Screenshots: `slowboot-pending-{1920x1080,1280x720}.png` (dock: lesson title + "Setting up the tutorial woodland…"),

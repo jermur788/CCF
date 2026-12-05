@@ -178,7 +178,7 @@ Commits: `8f89a5da` (Fix 2 + Fix 3 + tests), `757efc99` (Fix 1 + harness + tests
 | 4 | `node tests/intro-three-page/check-intro-contract.mjs` | **PASS**: checks=127 failed=0 (120 before plus 7 new, including the 30000 default) |
 | 5 | `node tests/tutorial-planting/chapter2.test.mjs` | **PASS**: 40 tutorial-planting assertions |
 | 6 | `NODE=$(command -v node) bash tests/ui-smoke-multiarea.sh <ev>` | **FAIL, unchanged**: 298 passed, 4 failed (M09, J01, J02, J99), the same four as at 757efc99 |
-| 7 | `bash build/2d-gate.sh --p0ref-dir …/p0ref-seed --browser <ev>` | see EVIDENCE.md §9. The first run (exit 2, REFUSED at G0 "working tree is dirty") was **my error**: I edited this file while it ran. It was re-run on the clean committed tree |
+| 7 | `bash build/2d-gate.sh --p0ref-dir …/p0ref-seed --browser <ev>` | **FAIL (exit 1), same as at 757efc99**: on the clean tree at a8a2c9f4, G0 PASS, G1 PASS (P0 pre-seeded and verified 9a99f781…), G2 FAIL (Core.Tests 404/404 PASS, Phase1.Save.Tests 104/104 PASS, ui-smoke 298/4 as row 6), G3–G7 and B NOT RUN, network isolation proven. The first run (exit 2, REFUSED at G0 "working tree is dirty") was **my error**: I edited this file while it ran |
 | 8 | `git diff --check`; `git status`; strays | **PASS**: clean; only fenced paths changed; no process of mine left running |
 
 ## Gate table at the reviewed candidate 757efc99 (kept for the record)
