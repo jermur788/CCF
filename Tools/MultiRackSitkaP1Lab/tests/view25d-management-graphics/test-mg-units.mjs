@@ -798,8 +798,8 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
     ga.reduce((n, a) => n + a.stemBaseChecked, 0) === stemCount && gb.skinStemChecked === stemCount && gb.skinStemMax <= 1e-6 &&
     gb.skins === 2 && gb.pickHidden.every((v) => v === false) && gb.pickY === 0 && !gb.displayPickable,
     `GR-U12 Sitka racks draw a display-only relief skin (max ${Math.max(...ga.map((a) => a.maxAbsDisplacementM))} m); at all ${gb.skinStemChecked} stem centres a raycast through the production skin mesh lands within ${gb.skinStemMax.toExponential(1)} m of the pick ground (diagnostic ${Math.max(...ga.map((a) => a.stemBaseMaxOffsetM)).toExponential(1)} m over ${ga.reduce((n, a) => n + a.stemBaseChecked, 0)} stems); the hidden pick ground still answers at the engine elevation (${gb.pickY} m); no relief / strip / scatter mesh is pickable`);
-  // GR-U13: the gravel road is centred on the same shared x = 20 edge. Its drawn modules take over the strip by Z span, so the
-  // one trunk-clear strip module (z 20..40) sits wholly under drawn road and no strip mesh is drawn there.
+  // GR-U13: the gravel road is centred on the same shared x = 20 edge. Its drawn modules take over exactly the strip rectangles
+  // they cover, so the one trunk-clear strip module (z 20..40) sits wholly under drawn road and no strip mesh is drawn there.
   const gbRoad = gb.ground.pathsRoad;
   ok(gbRoad.drawn === true && gbRoad.drawnOutput.modules.road > 0 && gbRoad.drawnOutput.triangles.road > 0 &&
     gb.strips === 0 && gb.ground.rackStrip.modules === 0 && gb.ground.rackStrip.triangles === 0 && gb.ground.corridor.drawnModules === 0 &&
