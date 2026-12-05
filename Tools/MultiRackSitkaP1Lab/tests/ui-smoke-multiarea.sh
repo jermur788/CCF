@@ -1312,6 +1312,25 @@ class FakeElement extends FakeNode {
   hasAttribute(name) { return this.attributesMap.has(name); }
   removeAttribute(name) { this.attributesMap.delete(name); }
   get id() { return this.getAttribute('id') || ''; }
+  // Standard HTMLElement.dataset: each data-* attribute under its camelCase name (data-intro-active <-> introActive), read
+  // and written through the same attribute map as getAttribute/setAttribute. The page uses it in intro/intro.js,
+  // tutorial/runner.js and store.js (document.documentElement.dataset.theme). Without it initIntro() threw and stopped
+  // main.js before its first read.
+  get dataset() {
+    const element = this;
+    const attributeOf = (key) => 'data-' + key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+    const keyOf = (name) => name.slice(5).replace(/-([a-z])/g, (_all, letter) => letter.toUpperCase());
+    const isKey = (key) => typeof key === 'string';
+    return new Proxy({}, {
+      get: (_target, key) => (isKey(key) && element.hasAttribute(attributeOf(key)) ? element.getAttribute(attributeOf(key)) : undefined),
+      set: (_target, key, value) => { if (isKey(key)) element.setAttribute(attributeOf(key), String(value)); return true; },
+      has: (_target, key) => isKey(key) && element.hasAttribute(attributeOf(key)),
+      deleteProperty: (_target, key) => { if (isKey(key)) element.removeAttribute(attributeOf(key)); return true; },
+      ownKeys: () => [...element.attributesMap.keys()].filter((name) => name.startsWith('data-')).map(keyOf),
+      getOwnPropertyDescriptor: (_target, key) => (isKey(key) && element.hasAttribute(attributeOf(key))
+        ? { value: element.getAttribute(attributeOf(key)), writable: true, enumerable: true, configurable: true } : undefined),
+    });
+  }
   get hidden() { return this.hasAttribute('hidden'); }
   set hidden(on) { if (on) this.setAttribute('hidden', ''); else this.removeAttribute('hidden'); }
   get disabled() { return this.hasAttribute('disabled'); }

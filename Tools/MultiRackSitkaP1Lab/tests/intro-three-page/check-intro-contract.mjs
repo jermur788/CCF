@@ -188,6 +188,10 @@ check('the three choices keep their labels and stored keys',
   curriculumJs.includes("{ key: 'guided', label: 'Start Guided Tutorial'") && curriculumJs.includes("{ key: 'controls', label: 'Just Show Me the Controls'") &&
   curriculumJs.includes("{ key: 'none', label: 'Explore on My Own'"));
 
+// ---- INTRO-LAUNCH-FIX-20261204: a Start chosen while the page is still loading is not dropped ----
+check('createStarterQuietly no longer returns silently while the start-up read is pending',
+  !/async function createStarterQuietly\(starter\) \{\s*if \(!starter \|\| !state\.view \|\| state\.busy/.test(runnerJs) &&
+  /async function createStarterQuietly\(starter\) \{[\s\S]*?if \(!pageIsIdle\(\)\) \{[\s\S]*?ui\.starterLoading = true;[\s\S]*?await waitForIdlePage\(\)/.test(runnerJs));
 
 console.log(`INTRO-CONTRACT-SUMMARY checks=${checks} failed=${failed}`);
 process.exit(failed === 0 ? 0 : 1);

@@ -23,7 +23,7 @@ const ui = {
   news: false,
   renderKey: null,
   promptKey: null,
-  starterLoading: false, // a quiet starter-woodland create is waiting for the server
+  starterLoading: false, // a quiet starter-woodland create is waiting for the page or the server
   starterTransportLost: false, // the last quiet starter-woodland create got no answer from the page server
 };
 
@@ -757,8 +757,42 @@ function sameHalo(a, b) {
 // error is shown in the page's usual alert; an answer that never arrived is reported in the step card and is NOT retried
 // automatically. If that lost request did reach Core, a retry carries the old command fence, Core refuses it as stale and
 // the refusal re-reads the current woodland, so a retry can never create the woodland twice.
+//
+// INTRO-LAUNCH-FIX-20261204: "Start Guided Tutorial" can be chosen while the page is still busy with its own start-up read
+// (the painted introduction and the Learn dialog both open before that read has answered). The create used to be dropped
+// silently then: the dialog closed, nothing was sent and the map stayed blank. It now shows the loading note and waits, for
+// at most STARTER_WAIT_MS, until the page has a woodland read and no other command is running; only then does it post.
+const STARTER_WAIT_MS = 30000;
+
+function pageIsIdle() {
+  return Boolean(state.view) && !state.busy && !state.batch && !state.queueRunning;
+}
+
+// Resolves true as soon as the page is idle, or false after STARTER_WAIT_MS (the step card then offers the retry button).
+async function waitForIdlePage() {
+  const deadline = Date.now() + STARTER_WAIT_MS;
+  while (!pageIsIdle()) {
+    if (Date.now() > deadline) return false;
+    await new Promise((resolve) => window.setTimeout(resolve, 100));
+  }
+  return true;
+}
+
 async function createStarterQuietly(starter) {
-  if (!starter || !state.view || state.busy || state.batch || state.queueRunning) return;
+  if (!starter || ui.starterLoading) return;
+  if (!pageIsIdle()) {
+    ui.starterLoading = true;
+    ui.starterTransportLost = false;
+    ui.renderKey = null;
+    queueRender();
+    const ready = await waitForIdlePage();
+    ui.starterLoading = false;
+    ui.renderKey = null;
+    queueRender();
+    if (!ready) return;
+  }
+  // The start-up read may have brought back this lesson's starter woodland already (a page reload): keep it.
+  if (CHECKS.woodlandIsStarter(snapshotOf(state), { starter })) return;
   if (state.hasUnsavedProgress === true) {
     await createStarterWoodland(starter);
     return;
