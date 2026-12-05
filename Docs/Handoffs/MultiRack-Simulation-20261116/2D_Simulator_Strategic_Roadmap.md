@@ -1,6 +1,6 @@
 ### CCF 2D / Shared Forestry Simulator — Strategic Roadmap (Living Document)
 **STATUS: WORKING STRATEGIC ROADMAP (NOT IMPLEMENTATION APPROVAL)**
-* **Version:** v1.47 (Updated 2026-12-05)
+* **Version:** v1.48 (Updated 2026-12-05)
 * **Owner:** Project Owner (Jeremy)
 * **Maintainer:** Gemini — **2D Overall Strategy Manager** (updated in place as priorities evolve)
 * **Communication & Naming Rule (Mandatory Across All Chats):**
@@ -54,6 +54,12 @@
 | **Stage 2 Vision** | **Visible Terrain & Contours, Water & Access Infrastructure, and Expanded Tree Library (Including Fruit & Nut Trees)** | Visible elevation & contour lines; streams, rivers, bridges, paths & roads; and an expanded tree library including wider woodland trees and fruit & nut trees. | Queued as Stage 2 pillars behind the current core 2D wave and Realism tracks. |
 | **Nice-to-Have** | **Side-by-Side Woodland Comparisons & Large-Estate Scaling** | Untouched-twin / Strategy A vs. B comparison mode, multi-lane prescriptions with comparability checks, optional native desktop app, and large-estate speed upgrades (10,000+ trees). | Triggered by owner demand or woodland size. |
 
+**Provisional Starting Rules — Sample-Rack Treatment Extrapolation (Part 1 Test Bed):** The four confirmed Part 1 defaults below are **provisional starting points only**, meant to keep the initial two-rack test bed safe and predictable. Over time the finished decision-making engine will become much more nuanced and weigh a much wider range of stand, site and management factors.
+1. Marking Crop Trees or Habitat Trees alone does not trigger extrapolation; at least one felling order or same-year felling is required.
+2. Existing manually marked Crop Trees in a target rack stay protected from auto-generated release cuts.
+3. Trees already scheduled or felled in a target rack this year count toward its 40% removal cap.
+4. Draft extraction corridors are protected conservatively alongside planned and active corridors.
+
 **Locked decisions (v1.45, 2026-12-03):**
 1. **Scenario 1 starter stand** generates with a physical, unplanted central extraction rack about **3.5–4.0 m** wide.
 2. **Rack layout and rack cutting** are taught in **Tutorial 2**.
@@ -98,3 +104,4 @@
 | 2026-12-03 | v1.45 | Recorded four locked decisions: (1) Scenario 1 starter stand generates with a physical ~3.5–4.0 m unplanted central extraction rack; (2) rack layout and cutting taught in Tutorial 2; (3) unified stand view with a straight-overhead camera snap; (4) shared pure-.NET corridor foundation. Recorded **`CCF-2D-25D-QUICKMARK-20261202` (Real-Mouse Quick Marks, #904) as COMBINED & ACCEPTED**, together with the full Angled 2.5D Stand View stack, onto `integration/2d-sim` (merge `e03a2a6a`; `main` untouched). Later the same day, two isolated lanes passed independent re-review and were **COMBINED** onto `integration/2d-sim`: the **corridor & extraction-rack engine** (`9c76fb27`, R2 APPROVED `2ce32135`, merge `9dfc3968`) and **Chapter 1 Tutorial Lesson Cards v1** (`6fe0a9e9`, R2 APPROVE WITH FINDINGS `4d13701b`, merge `f77e4dfb`). Both are engine/data lanes with no live screen wiring yet, and `main` remains untouched at `bdeb6a32`. |
 | 2026-12-04 | v1.46 | Added the **In-Game Encyclopedia** (working title) as a phased, data-driven follow-on right behind Scenario 1 visual and intro polish: three selectable levels of technical detail per topic (Everyday Overview / Practical Management / Technical Forestry), progressive unlocking during guided scenarios (with a "Show all topics" toggle) vs. full immediate access in free play, and Scenario 1 core entries first before expanding alongside Scenarios 2 and 3. |
 | 2026-12-05 | v1.47 | Added **Sample-Rack Treatment Extrapolation (Part 1 — Pure Engine)** next to Extraction Rack Planning: a read-only engine that reads a sample rack's current-year treatment (Crop/Habitat marks, pending or same-year felled stems), checks target racks for comparability (species mix, stocking, average DBH, soil moisture) and proposes Crop Trees, Habitat Trees and competitor removals within basal-area safeguards. Status: Part 1 in progress / pending independent review; Part 2 screen wiring waits for that review. `origin/main` remains untouched. |
+| 2026-12-05 | v1.48 | Recorded the four confirmed Part 1 defaults for **Sample-Rack Treatment Extrapolation** (felling required to trigger, manual Crop Trees protected, cumulative 40% cap, conservative draft-corridor protection) as **provisional starting points** only, noting that the completed decision-making engine will evolve to weigh a much wider range of stand, site, and management factors. |
