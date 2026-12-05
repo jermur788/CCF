@@ -499,3 +499,40 @@ disposition is the coordinator's decision.
 - Strip spans are quantised to the 2.5 m grid (up to 2.5 m of an uncovered gap shows relief skin instead of strip).
 - I wrote this repair myself, so it needs a non-author review.
 - Earlier residuals stand: endpoint-only shared edges, logs not gating, no real MA-1 frame sampled, bends not placed.
+
+## REPAIR 3 — GR-U13 test update (test-only, owner fence extension)
+
+**Fence:** the owner extended the fence for exactly one file,
+`Tools/MultiRackSitkaP1Lab/tests/view25d-management-graphics/test-mg-units.mjs`. No production file and no other test changed.
+
+**Why:** GR-U13's fixture puts two Sitka racks on the shared x = 20 m edge. Since Repair 2 (F2), the gravel road is centred on
+that edge and its drawn modules replace the strip by Z span, so the old `strips === 1` expectation was stale, not a
+production bug.
+
+**GR-U13 now asserts (shared-edge fixture, unchanged racks):** `ground.pathsRoad.drawn === true`, road modules drawn > 0 and
+road triangles > 0 (measured: 9 modules, 6,336 triangles); no strip mesh where the road covers it (`strips === 0`,
+`rackStrip.modules === 0`, `rackStrip.triangles === 0`); `ground.corridor.drawnModules === 0`, which matches the drawn strip
+count, with `eligibleModules === 1` (the trunk-clear module before the road takes over); 5 scatter batches, none casting
+shadows and all receiving them.
+
+**New GR-U13b (F2 fallback control):** same racks plus ten standing trunks (dbh 20 cm, r 0.1 m) at x = 22.5 m, one at the centre
+of each 4 m road module (z = 2, 6, … 38). Each trunk's surface is 2.4 m from the centreline: inside the 5.6 m road (half-width
+2.8 m), outside the 4 m strip (half-width 2.0 m). Asserted: 10 road modules, 0 eligible, all skipped for `trunk`, 0 road modules
+or triangles drawn; the strip is drawn (`strips === 1`, `rackStrip.modules === 1`, 336 triangles, `corridor.drawnModules === 1`).
+**Change from the brief:** the brief asked for *one* trunk. One trunk can block at most two 4 m road modules, and the road
+modules still clear would replace the strip, so zero road modules (the contract the brief wanted shown) needs one blocker per
+road module. The geometry is fixed (no randomness).
+
+GR-U12 is unchanged and passes. GR-U01 and the asset-crown assertion were not touched.
+
+### Commands and actual results (worktree root, before the Repair 3 commit)
+
+| Command | Result |
+|---|---|
+| `node …/view25d-management-graphics/test-mg-units.mjs` | exit 1, `MG-UNITS FAIL: 2 of 119 assertions failed`: only GR-U01 (stale ground-block hash) and asset crowns (worst 1.7 m), the two failures already reported at base `41453697`. GR-U12, GR-U13, GR-U13b and GR-U14 PASS (`MG_UNITS_VERBOSE=1`). Before this edit: 3 of 118 failed (those two + GR-U13). |
+| nine `node …/view25d-slice/test-*.mjs` | all exit 0: log-orientation PASS; paths-road-assets 29; paths-road-layout 67; scots-pine-adapter-readiness 23; scots-pine-assets 30; scots-pine-driver-guard 10; scots-pine-picking 13; scots-pine-readiness 17; species-geometry 31 |
+| `/usr/bin/dotnet build …/SitkaP1.Ui.csproj -c Release` | Build succeeded, 0 Warning(s), 0 Error(s) |
+| `node Tools/MultiRackSitkaP1Lab/build/2d-gate/module-graph.mjs` | exit 0, `MODULE-GRAPH PASS: 33 modules, acyclic, all reachable from main.js, 1 module script tag` |
+
+Not run: `run-view25d-slice-edge.sh` (needs the Windows node / Edge driver). No visual check. I wrote this repair myself, so it
+needs a non-author review.
