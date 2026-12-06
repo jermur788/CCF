@@ -47,8 +47,8 @@ H/D stability thresholds of 80 and 100, and the weighting of the crowding score.
 
 **What the copy says.** Regeneration Lens, Sessile Oak, European Beech and Planting pages give the table values in plain
 words, describe the index as a comparison inside the simulator, and state that basal area does not decide regeneration. Basal
-Area's Technical level states that the simulator sets no target basal area. The 40–55 m²/ha and 15–25 % figures appear only
-as the tutorial's teaching guidance (from `tutorial/lessons/01-reading-releasing.js`), labelled as such.
+Area's Technical level explains the mortality budget and the absence of a basal-area target for regeneration. The 40–55 m²/ha
+and 15–25 % figures appear only as the tutorial's teaching guidance (from `tutorial/lessons/01-reading-releasing.js`), labelled as such.
 
 **What the copy does not say.** No basal-area range for regeneration, no shade-tolerance rating beyond the tables, no
 claim about seedling numbers per hectare.

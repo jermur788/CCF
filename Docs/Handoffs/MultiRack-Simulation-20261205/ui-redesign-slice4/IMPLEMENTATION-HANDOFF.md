@@ -1,5 +1,7 @@
 # IMPLEMENTATION HANDOFF — UI Redesign Slice 4: Side-by-Side In-Game Encyclopedia
 
+The original delivery is recorded below. The current candidate and rerun are in [Repair after independent review](#repair-after-independent-review).
+
 Builder: Claude Opus 5.5 (Claude Code, T3 Code), implementation sub-agent. Date: 6 December 2026.
 Task packet: `TASK-PACKET.md` (this folder). Engine fact-check: `FACT-CHECK.md` (this folder).
 Design authority: `Docs/Handoffs/MultiRack-Simulation-20261205/ui-blend-design/DESIGN-HANDOFF.md` §3.1, §3.7, §3.10, §4, §6.
@@ -291,3 +293,113 @@ writes the tutorial's own localStorage shape as test setup to reach later steps;
 - Opening the encyclopedia during a real-woodland survey inspection (its button is not reachable there; not exercised).
 - The smoke stand-in failures in §3.1 were not compared against a run on the base commit.
 - The 1920 article pane never overflows with the current copy, so its wheel scrolling was exercised only at 1280.
+
+## Repair after independent review
+
+The implementation and test commit is `fa30761812071c45f36e39e546968c6f6670cc87`. The previous candidate was
+`04613b6e0449b253b4131292bddff0e68825148c`. The commit containing this section records the handoff.
+The 1920 × 1080 run began from the Release build before the final Node-only assertion was added.
+The product files in that build and `fa307618` are identical. The file fence contains all six repaired files and this handoff.
+
+| Finding | Fix | Evidence |
+|---|---|---|
+| 1. Related links bypass guided discovery | The list, related pills and article selection share the same visible topic set. A locked open-by-ID request returns false before opening the panel or writing the seen preference. `links.js` retains the existing unlock schedule. | Node covers guided related links, Show all and direct refusal. At both browser sizes, Chapter 1 omits Regeneration and Harvesting pills, Show all exposes them, and a refused Regeneration request leaves it unread. It arrives as New in Chapter 2. |
+| 2. Overlays loses the exact return target | The explanation entry remembers its question-mark button. On return it restores the Overlays card and its expanded state before focusing the button. The Back click is handled inside the encyclopedia so the page's outside-click handler does not dismiss the restored card. | At both sizes, pinning the Overlays explanation opens Woodland Lens and hides the popups while reading. Escape and Back both restore the open card and focus the original button. See captures `06a` and `06b`. |
+| 3. Show all persists on reopen | Opening starts with the reached topics (`links.js`). Starting Menu, Controls and Free Play expose all topics. Returning to reached topics keeps the current article if reached and otherwise selects the first reached topic. | Both browser runs open a later article via a related pill and switch to reached topics. They also close with Show all enabled and a later article selected, then reopen with 10 topics, a reached selection and `aria-pressed=false`. |
+| 4. Basal Area Technical | The status chip shows current basal area and the since-thinning change in average diameter. Basal area feeds the general mixed-stand mortality budget. Regeneration has no basal-area target. | Copy checked against `src/Ui/multi/main.js` (`renderStandChip`), `src/Core/MultiArea/WoodlandStandSummary.cs` and `src/Core/MultiArea/Phase2MixedDensity.cs`. Capture `02` shows the revised article. |
+| 5. CCF Technical and Harvesting Lens | Approve locks player-planned work for review. Confirmed execution carries it out. Annual crowding mortality and optional windthrow can occur when time advances without a plan. | Copy checked against Work Plans Technical and `src/Core/MultiArea/JayWindstorms/WindstormStep.cs`. The encyclopedia copy gate passes. |
+| 6. Woodland Lens and Beech Technical | Crown overlap is a visual clue. The crowding score uses diameters and neighbour distance within 8 m. Beech reaches maximum juvenile growth at a lower light index than oak, and both reach 0.35 m/year in bright light before browsing losses. | Checked against `src/Core/PlayerCompetitionDiagnostics.cs` and `src/Core/MultiArea/Phase2Models.cs`. The encyclopedia copy gate passes. |
+| 7. Starting Menu modal semantics | Starting Menu becomes inert while its encyclopedia is open. The labelled encyclopedia is modal for that entry path. Back and Escape reactivate the menu and return focus to the tile. | CDP `Accessibility.getFullAXTree` exposes one modal before opening (`Where would you like to begin?`), while reading (`Encyclopedia`) and after either close (Starting Menu again). Real input checks verify focus and Tab containment. |
+| 8. Missing small-screen schemes | Ink and Spruce join Mist & Ink and Charcoal in the 1280 × 720 matrix. All four schemes also run at 1920 × 1080. | The table below records representative contrast measurements. All 252 crown rectangles cleared the panel and tutorial strip in each scheme at each size. Ink and Spruce captures at 1280 × 720 were visually checked. |
+| 9. Wind exposure formula omits input guards | `FACT-CHECK.md` labels the expression as simplified and records the height, diameter, local top height, light, recent opening and output bounds. | Cross-checked with `src/Core/NaturalProcesses/StormVulnerability.cs:26–37`. |
+
+### Required gate results
+
+Commands ran from `Tools/MultiRackSitkaP1Lab` unless stated otherwise. The pinned `.p0ref/SitkaLab.Core.dll` had SHA-256
+`9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` and was used as installed.
+SDK 8.0.134 and Node v26.13.1 were used. The module graph's full topological list is in the gate log.
+
+```text
+$ dotnet build src/Ui/SitkaP1.Ui.csproj -c Release
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+$ node build/2d-gate/module-graph.mjs
+MODULE-GRAPH PASS: 39 modules, acyclic, all reachable from main.js, 1 module script tag
+$ node tests/theme/theme.test.mjs
+PASS 27 checks
+$ node tests/intro-three-page/check-intro-contract.mjs
+INTRO-CONTRACT-SUMMARY checks=128 failed=0
+$ node tests/tutorial-planting/chapter2.test.mjs
+40 tutorial-planting assertions PASS
+$ node tests/encyclopedia/encyclopedia.test.mjs
+ENCYCLOPEDIA-TEST-SUMMARY checks=27 failed=0
+$ git diff --check
+$ git diff --check f2a9ae23a79cfcddc544115c535ec16850f696c4..HEAD
+diff-check clean
+Fence clean (18 files vs base), LF only, no BOM
+0 inline style=; 1 <script>
+```
+
+Node printed its experimental `localStorage` warning in the Chapter 2 and encyclopedia runs. The tests passed.
+The served HTML likewise had zero inline style attributes and one script at both sizes.
+The browser measured zero runtime `[style]` nodes in the encyclopedia. It observed three existing map CSSOM nodes.
+
+### Browser evidence
+
+Windows headless Edge `158.0.4370.61` over CDP with Windows Node, the isolated Release server and scratch fixtures.
+The full §4 matrix ran again with additional checks for related links, direct open and New preservation, the Show all reset,
+Overlays return focus, modal semantics, and all four schemes at both sizes.
+
+| Viewport | Passed | Failed | Repair PNGs | Console errors / exceptions / CSP violations / 404 or 5xx |
+|---|---:|---:|---:|---|
+| 1920 × 1080 | 83 | 0 | 15 | 0 / 0 / 0 / 0 |
+| 1280 × 720 | 82 | 0 | 15 | 0 / 0 / 0 / 0 |
+
+| Colour scheme | Lowest sampled contrast at 1920 × 1080 (13 samples) | Lowest at 1280 × 720 (12 samples) |
+|---|---:|---:|
+| Mist & Ink | 5.36:1 | 5.36:1 |
+| Ink | 5.36:1 | 5.36:1 |
+| Charcoal | 6.91:1 | 6.91:1 |
+| Spruce | 6.61:1 | 6.61:1 |
+
+The contrast floor was 4.5:1. Across all four schemes, the woodland's rightmost crown ended at x=1007 with the panel
+starting at x=1104 at 1920 × 1080, and at x=605 with the panel starting at x=628 at 1280 × 720.
+
+Evidence lives under `~/.ccf-orch/evidence/ui-redesign-slice4-20261206/`. Gate output is in `logs/gates-repair.log`.
+The browser reports are `logs/verify-1920x1080-repair.json` and `logs/verify-1280x720-repair.json`. The launcher output is
+in `logs/run-1920x1080-repair.log` and `logs/run-1280x720-repair.log`.
+
+The 24 original PNGs are preserved. The 30 new PNGs are in `screenshots/`, with the viewport as the prefix and
+`-repair.png` as the suffix. Each JSON report lists the exact filenames and dimensions.
+
+| Capture | Screenshot filename after the `1920x1080-` or `1280x720-` prefix |
+|---|---|
+| Starting Menu modal | `01-start-menu-encyclopedia-repair.png` |
+| Basal Area Technical | `02-basal-area-technical-repair.png` |
+| Guided and Show all | `03-chapter1-encyclopedia-mist-ink-repair.png`, `04-chapter1-show-all-repair.png` |
+| Scroll coverage | `05-longest-page-scrolled-repair.png`, `09a-article-scrolled-woodland-lens-repair.png` (1920), `09a-article-scrolled-ccf-repair.png` (1280) |
+| Tutorial and Overlays explanation | `06-tutorial-deep-link-basal-area-repair.png`, `06a-overlay-explanation-encyclopedia-repair.png`, `06b-overlay-explanation-return-repair.png` |
+| Species and Chapter 2 | `07-species-sitka-spruce-repair.png`, `08-chapter2-encyclopedia-repair.png` |
+| Colour schemes | `09-scheme-mist-ink-repair.png`, `10-scheme-ink-repair.png`, `10-scheme-dark-graphite-repair.png`, `10-scheme-spruce-forest-repair.png` |
+
+With the Release build ready, run these Bash commands.
+
+```bash
+bash ~/.ccf-orch/evidence/ui-redesign-slice4-20261206/scripts/run-verify-repair.sh 1920x1080
+bash ~/.ccf-orch/evidence/ui-redesign-slice4-20261206/scripts/run-verify-repair.sh 1280x720
+```
+
+The repair runner reuses `server.sh` and fresh browser profiles. The Edge launcher copy retries a transient locked
+`DevToolsActivePort` read during startup. The verification driver copy preserves the original matrix and appends the
+repair checks. The retry logs preserve the first Edge startup lock and the corrected accessibility assertion
+(`Encyclopedia` is the actual accessible label). Both final runs closed their Edge and isolated server and removed their
+scratch fixture. The driver SHA-256 is `b45dbf2a81c7e3a7e967143202f51c501cfb43574fc8673dd778ab54f2bd1a95`.
+
+### NOT TESTED after the repair
+
+- Headed Edge, other browsers, screen readers, browser storage exceptions and viewport sizes beyond the two in the matrix.
+- Wheel scrolling an overflowing article at 1920 × 1080. The regular Practical/Technical article samples at that size fit the pane.
+- 2.5D interaction, real-woodland survey inspection, save/load, Unity runtime and a separate forestry literature review.
+- The two optional smoke stand-in suites in §3.1 were not rerun or compared to base.
+- Independent re-review of this repair, integration, GitHub handoff publication and dashboard synchronization remain for the coordinator.
