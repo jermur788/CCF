@@ -2,8 +2,9 @@
 // U18 — realistic Sitka spruce / sessile oak / European beech in the Angled 2.5D view (task view25d-playtest-fixes-20261205).
 // Deterministic Node assertions:
 // - payload: the generated TREES block is byte-identical to trees-provenance.json, decodes to 27 models (3 species x 3 art
-//   variants x LOD 0/1/2: exactly the workshop LOD0 / LOD1 / LOD2 files, the Sitka LOD2 being the approved 22-triangle
-//   impostor) with the workshop reference dimensions and triangle counts, 9 embedded textures whose decoded
+//   variants x LOD 0/1/2: the workshop LOD0 / LOD1 / LOD2 files, except the Sitka LOD2, which is the owner-approved
+//   (2026-12-06) 718-triangle far LOD derived from the workshop LOD1) with the workshop reference dimensions and triangle
+//   counts, 8 embedded 1k textures whose decoded
 //   bytes equal the pinned workshop files, and the Sitka bark normal map shared (never re-embedded) with the Scots pine block;
 // - replacement in place: modelFor(sitka/oak/beech) returns the realistic models (same keys), the V2 block is untouched and
 //   still supplies the V2 deadwood; a TREES decode failure falls back to the V2 living models;
@@ -68,13 +69,17 @@ ok(SPECIES.every((sp) => VARIANTS.every((v, i) => trees.models[`${sp}:${v}:0`].t
   SPECIES.every((sp) => VARIANTS.every((v) => trees.models[`${sp}:${v}:0`].triangles > trees.models[`${sp}:${v}:1`].triangles)),
   `LOD0 triangles equal the workshop manifest (${JSON.stringify(LOD0)}) and exceed LOD1`);
 const sitkaFar = trees.models['sitka-spruce:mature:2'];
-ok(VARIANTS.every((v) => [0, 1, 2].every((lod) => trees.models[`sitka-spruce:${v}:${lod}`].source === `exports/sitka-spruce-mature-lod${lod}.glb`)) &&
-  sitkaFar.sourceSha256 === '5a6b22f49e8ba58b6e1e84193f0d9c202eb8e89352891ed1c50509ad2989933c' && sitkaFar.triangles === 22 &&
-  JSON.stringify(sitkaFar.primitives.map((p) => p.node + '/' + p.texture).sort()) === '["Crown/sitka-spruce-impostor","Trunk/sitka-spruce-bark"]' &&
-  prov.derivedLods === undefined && JSON.stringify(prov.lodSlots['sitka-spruce']) === '{"0":"lod0","1":"lod1","2":"lod2"}' &&
+const approval = prov.derivedLodApproval && prov.derivedLodApproval['sitka-spruce'];
+ok(VARIANTS.every((v) => [0, 1].every((lod) => trees.models[`sitka-spruce:${v}:${lod}`].source === `exports/sitka-spruce-mature-lod${lod}.glb`)) &&
+  VARIANTS.every((v) => trees.models[`sitka-spruce:${v}:2`].source === 'exports/sitka-spruce-mature-lod1.glb') &&
+  sitkaFar.sourceSha256 === '8a835444b6c1095170d8509319371d2ad377b153b122223e0334c1c88fefae94' && sitkaFar.triangles === 718 &&
+  JSON.stringify(sitkaFar.primitives.map((p) => p.node + '/' + p.texture).sort()) === '["Crown/sitka-spruce-foliage","Trunk/sitka-spruce-bark"]' &&
+  /every 4th foliage card/.test(prov.derivedLods['sitka-spruce']['2']) && prov.lodSlots['sitka-spruce']['2'] === 'lod1 (derived far LOD)' &&
+  approval && approval.triangles === 718 && approval.lodSlot === 2 && /2026-12-06/.test(approval.approval) && /lod2\.glb/.test(approval.notShipped) &&
+  !Object.keys(prov.source.glbSha256).some((f) => /lod2\.glb$/.test(f) && f.includes('sitka')) && !trees.textureKeys.includes('sitka-spruce-impostor') &&
   VARIANTS.every((v) => trees.models[`sessile-oak:${v}:0`].source === 'exports/sessile-oak-mature-lod0.glb') &&
   trees.models['beech:dominant:0'].source.includes('-s11-') && trees.models['beech:suppressed:0'].source.includes('-s17-'),
-  'variant / LOD mapping: every LOD slot is the workshop file of that LOD (Sitka LOD2 = the pinned 22-triangle impostor, no derived art), Sitka / oak variants alias the mature model, beech uses mature / s11 / s17');
+  'variant / LOD mapping: Sitka LOD2 = the owner-approved (2026-12-06) 718-triangle far LOD derived from the pinned workshop LOD1 (trunk + every 4th foliage card; the 22-triangle impostor and its atlas are not shipped), Sitka / oak variants alias the mature model, beech uses mature / s11 / s17');
 const embedded = prov.embeddedTextures.filter((t) => t.embedded);
 let bytesOk = 0;
 for (const t of embedded) {
@@ -86,7 +91,7 @@ for (const t of embedded) {
   assert.equal(t.sha256, prov.source.textureSha256[t.file], t.key + ' workshop pin');
   bytesOk += 1;
 }
-ok(bytesOk === 9 && trees.textureKeys.length === 10, `9 embedded textures decode to exactly the pinned workshop bytes (${embedded.map((t) => t.key).join(', ')})`);
+ok(bytesOk === 8 && trees.textureKeys.length === 9, `8 embedded 1k textures decode to exactly the pinned workshop bytes (${embedded.map((t) => t.key).join(', ')})`);
 const shared = trees.textureMeta['sitka-spruce-bark-normal'];
 const pineProv = JSON.parse(readFileSync(join(dir, 'assets/pine-provenance.json'), 'utf8'));
 ok(shared.sharedWith === 'scots-pine-bark-normal' && shared.uriBytes === 0 &&
@@ -106,12 +111,10 @@ const barkMats = new Set(), foliageMats = new Set(), impostorMats = new Set();
 for (const sp of SPECIES) for (const v of VARIANTS) for (const lod of [0, 1, 2]) for (const p of assets.modelFor(sp, v, lod).primitives) {
   (p.texture.endsWith('-impostor') ? impostorMats : p.role === 'foliage' ? foliageMats : barkMats).add(p.material);
 }
-const impostor = [...impostorMats][0];
-ok(barkMats.size === 3 && foliageMats.size === 3 && impostorMats.size === 1 && [...barkMats].every((m) => /^asset-.*-realistic-bark$/.test(m.name) && m.vertexColors) &&
+ok(barkMats.size === 3 && foliageMats.size === 3 && impostorMats.size === 0 && [...barkMats].every((m) => /^asset-.*-realistic-bark$/.test(m.name) && m.vertexColors) &&
   [...foliageMats].every((m) => m.alphaTest === 0.45 && m.side === 2 && m.vertexColors && m.transparent === false) &&
-  impostor.name === 'asset-sitka-spruce-impostor' && impostor.alphaTest === 0.5 && impostor.side === 2 && impostor.vertexColors && assets.foliageMaterials.includes(impostor) &&
-  assets.modelFor('sitka-spruce', 'mature', 2).primitives.find((p) => p.texture === 'sitka-spruce-impostor').role === 'foliage',
-  `one realistic bark + one foliage material per species shared by every variant and LOD (${[...barkMats].map((m) => m.name).join(', ')}), plus the Sitka LOD2 impostor material (alpha cut-out 0.5, crown colour, crown opacity aid)`);
+  assets.modelFor('sitka-spruce', 'mature', 2).primitives.find((p) => p.texture === 'sitka-spruce-foliage').material === assets.modelFor('sitka-spruce', 'mature', 0).primitives.find((p) => p.texture === 'sitka-spruce-foliage').material,
+  `one realistic bark + one foliage material per species shared by every variant and LOD, the derived Sitka far LOD included (${[...barkMats].map((m) => m.name).join(', ')}); no impostor material`);
 ok(assets.deadwoodFor('sitka-spruce', 'stump-fresh').primitives.every((p) => !p.material.vertexColors),
   'the V2 deadwood fallbacks keep their non-vertex-colour V2 bark material (no black untinted deadwood)');
 const diag = assets.diagnostics();
@@ -162,7 +165,7 @@ ok(SPECIES.every((sp) => built.species.find((s) => s.speciesId === sp).renderPat
 const st = layer.stats();
 const batches = (sp) => layer.meshes.filter((m) => m.userData.speciesId === sp && m.userData.lod === 2 && m.visible).length;
 ok(st.bySpecies['sitka-spruce'].variants.length === 3 && batches('sitka-spruce') === 2 && batches('sessile-oak') === 3 && batches('beech') === 9,
-  `aliased art variants share one bucket group: LOD2 visible batches Sitka ${batches('sitka-spruce')}, oak ${batches('sessile-oak')} (3 variants each; the Sitka LOD2 impostor has 2 primitives), beech ${batches('beech')} (3 distinct seeds)`);
+  `aliased art variants share one bucket group: LOD2 visible batches Sitka ${batches('sitka-spruce')}, oak ${batches('sessile-oak')} (3 variants each; the derived Sitka far LOD has 2 primitives), beech ${batches('beech')} (3 distinct seeds)`);
 built.dispose();
 
 // ---- 5. Exactly-once disposal of the realistic resources (textured: mock Image) -----------------------------------

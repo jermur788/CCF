@@ -13,11 +13,10 @@ kept byte-identical because it still supplies the V2 deadwood models (stump / sn
 and the forest-floor composite, and because its committed bytes are pinned by provenance.json (test-workshop-payload.mjs).
 
 Inputs (each pinned by SHA-256; any mismatch stops the run)
-  - fifteen living-tree GLBs: exports/sitka-spruce-mature-lod{0,1,2}.glb, exports/sessile-oak-mature-lod{0,1,2}.glb,
-    exports/beech-mature{,-s11,-s17}-lod{0,1,2}.glb (exactly the workshop LOD0 / LOD1 / LOD2 set);
+  - sixteen living-tree GLBs: exports/sitka-spruce-mature-lod{0,1}.glb, exports/sessile-oak-mature-lod{0,1,2}.glb,
+    exports/beech-mature{,-s11,-s17}-lod{0,1,2}.glb;
   - 1k textures shared by every LOD of a species: textures/{sitka,oak,beech}/<sp>_bark_albedo_1k.jpg,
-    <sp>_bark_nor_gl_1k.jpg and <sp>_foliage_albedo_1k.png, plus the Sitka LOD2 impostor atlas
-    textures/sitka/sitka_impostor_albedo.png. They are embedded once each, byte-for-byte (no re-encode).
+    <sp>_bark_nor_gl_1k.jpg and <sp>_foliage_albedo_1k.png. They are embedded once each, byte-for-byte (no re-encode).
     The Sitka bark normal map is byte-identical to the Scots pine lower-bark normal map already embedded in the PINE block
     (pine_bark_lower_nor_gl_1k.jpg); it is therefore NOT embedded a second time: the runtime shares the pine texture.
   - exports/asset-manifest.json is read for the reference dimensions and the per-file triangle counts / hashes; its own
@@ -26,10 +25,12 @@ Inputs (each pinned by SHA-256; any mismatch stops the run)
 Deliberate choices (documented in assets/README.md and trees-provenance.json)
   - Variants: ASSET_TREE_VARIANTS mature / dominant / suppressed are art labels only. Sitka and oak have one approved
     model each, so all three variants alias the mature files; beech uses mature / s11 / s17.
-  - Sitka LOD slot 2 is the workshop's own approved LOD2: a 22-triangle crossed-plane impostor (16-triangle trunk + 6-triangle
-    impostor planes) sampling the impostor atlas. Its own handoff notes it may read weakly at the simulator's 48-degree view
-    (reports/HANDOFF.md known issue 6): an owner visual-review note, not a reason to substitute new art. Its COLOR_1 attribute
-    (impostor helper data) is not used by the Lambert renderer and is not embedded.
+  - Sitka LOD slot 2 is a far LOD DERIVED from the LOD1 file (derive_far_lod: trunk kept, crown branch tubes dropped, every 4th
+    foliage card kept and enlarged x1.8 about its centre): the workshop LOD2 is a 22-triangle crossed-plane impostor that its
+    own handoff reports looks poor from the simulator's 48-degree view (reports/HANDOFF.md known issue 6), and the full LOD1 on
+    every far tree cost ~4x the frame time of the old far LOD in the 1,344-tree telemetry stand. The owner explicitly approved
+    this derived 718-triangle far LOD for the simulator's 48-degree view on 2026-12-06 (review round 2 decision on finding B5);
+    it replaces the workshop's 22-triangle LOD2 impostor, which is therefore not shipped.
   - Foliage normal maps are not embedded (the V2 species had none either): lean bundle; vertex normals are kept.
   - Roughness / metallic / KHR_materials_specular are ignored: the stand view uses Lambert materials.
   - Draw-call budget: each GLB baseColorFactor is folded into the primitive's COLOR_0 tint and primitives of the same node
@@ -72,19 +73,20 @@ SPECIES = {
         'manifest': None,
         'reference': {'heightM': 22.0, 'dbhM': 0.34, 'crownBaseM': 8.0, 'crownRadiusM': 2.8},
         'stems': {v: 'exports/sitka-spruce-mature' for v in VARIANTS},
-        'lodFiles': {0: 0, 1: 1, 2: 2},
+        'lodFiles': {0: 0, 1: 1, 2: 1},
+        # LOD slot 2 is DERIVED offline from the approved LOD1 (see derive_far_lod): the workshop LOD2 crossed-plane impostor
+        # looks poor at the 48-degree view, and the full LOD1 at every far tree costs ~4x the frame time of the old far LOD.
+        'derived': {2: {'from': 1, 'keepEvery': 4, 'cardScale': 1.8}},
         'materials': {
             'M_SitkaBark_1k': ('Trunk', 'sitka-spruce-bark'),
             'M_SitkaDeadwood_1k': ('Trunk', 'sitka-spruce-bark'),
             'M_SitkaBranch_1k': ('Crown', 'sitka-spruce-bark'),
             'M_SitkaFoliage_1k': ('Crown', 'sitka-spruce-foliage'),
-            'M_SitkaImpostor': ('Crown', 'sitka-spruce-impostor'),
         },
         'textures': {
             'sitka-spruce-bark': ('textures/sitka/sitka_bark_albedo_1k.jpg', 'color', 'sitka_bark_albedo_1k'),
             'sitka-spruce-bark-normal': ('textures/sitka/sitka_bark_nor_gl_1k.jpg', 'normal', 'sitka_bark_nor_gl_1k'),
             'sitka-spruce-foliage': ('textures/sitka/sitka_foliage_albedo_1k.png', 'cutout', 'sitka_foliage_albedo_1k'),
-            'sitka-spruce-impostor': ('textures/sitka/sitka_impostor_albedo.png', 'cutout', 'sitka_impostor_albedo'),
         },
         'foliageNormalImage': 'sitka_foliage_normal_1k',
         'envelope': {'crownTop': (21.0, 23.0)},
@@ -131,7 +133,6 @@ SPECIES = {
 GLB_SHA256 = {
     'exports/sitka-spruce-mature-lod0.glb': 'f1f669587987a980c07de913cb2f80e96e76d773cee0415cc322194591a10e9c',
     'exports/sitka-spruce-mature-lod1.glb': '8a835444b6c1095170d8509319371d2ad377b153b122223e0334c1c88fefae94',
-    'exports/sitka-spruce-mature-lod2.glb': '5a6b22f49e8ba58b6e1e84193f0d9c202eb8e89352891ed1c50509ad2989933c',
     'exports/sessile-oak-mature-lod0.glb': 'a810c39f8d6b1d5eabc110139cf57e1da601c4b8b99083ef9e3c572f4c627627',
     'exports/sessile-oak-mature-lod1.glb': 'efcadf1f5fa3490663af1914d3ae8aa570ca00c3290d839659e984ccd605e615',
     'exports/sessile-oak-mature-lod2.glb': '3c299f008f03427bcdf097fd736163c0752ce51a29f974e5c350a9fa38e21759',
@@ -150,7 +151,6 @@ TEXTURE_SHA256 = {
     'textures/sitka/sitka_bark_albedo_1k.jpg': '3ac554927edc12d06951d56f97f13f3e62a68871ee250c2fef92b732b09cd7fc',
     'textures/sitka/sitka_bark_nor_gl_1k.jpg': PINE_SHARED_SHA256,
     'textures/sitka/sitka_foliage_albedo_1k.png': '1407c527852b16018364517fd97e7071d398272fd08a2c7f235516ea9ca1fdbd',
-    'textures/sitka/sitka_impostor_albedo.png': 'faf01129f464880b8a3933d589088d7daef6539efcb5dea63be693c0d9d930c6',
     'textures/oak/oak_bark_albedo_1k.jpg': '4eeb12b2af85c896687326fa5280e6e1009c055d4be55c6c7d00114857036da7',
     'textures/oak/oak_bark_nor_gl_1k.jpg': 'c86b7018fa2e24e6681fee2d3ce77f5d2ee0ea19bbc97737f89bab8350c9662f',
     'textures/oak/oak_foliage_albedo_1k.png': 'a8591f3b5ba23040dbe55f07581fa31a10421b7cc8a04da1029788df94a5ad92',
@@ -275,22 +275,13 @@ def parse_tree_glb(rel, raw, spec):
                     die('%s: bark material %s does not sample the %s normal map' % (rel, mat['name'], key))
             elif normal_image not in (None, spec['foliageNormalImage']):
                 die('%s: foliage material %s samples unexpected normal map %s' % (rel, mat['name'], normal_image))
-            # COLOR_0 tint: float RGB on the LOD0 / LOD1 / bark primitives; the Sitka LOD2 impostor stores normalized
-            # unsigned-byte RGBA (alpha must be opaque: only RGB multiplies the Lambert colour, like every other COLOR_0).
-            cacc = doc['accessors'][p['attributes']['COLOR_0']] if 'COLOR_0' in p['attributes'] else None
-            float_rgb = cacc is not None and cacc['type'] == 'VEC3' and cacc['componentType'] == 5126
-            ubyte_rgba = cacc is not None and cacc['type'] == 'VEC4' and cacc['componentType'] == 5121 and cacc.get('normalized')
-            if not (float_rgb or ubyte_rgba):
-                die('%s: expected a float RGB or normalized RGBA COLOR_0 tint on %s' % (rel, mat['name']))
+            if 'COLOR_0' not in p['attributes'] or doc['accessors'][p['attributes']['COLOR_0']]['type'] != 'VEC3':
+                die('%s: expected an RGB COLOR_0 tint on %s' % (rel, mat['name']))
             factor = pbr.get('baseColorFactor', [1.0, 1.0, 1.0, 1.0])
             pos, _ = pa.read_accessor(doc, blob, p['attributes']['POSITION'])
             nrm, _ = pa.read_accessor(doc, blob, p['attributes']['NORMAL'])
             uv, _ = pa.read_accessor(doc, blob, p['attributes']['TEXCOORD_0'])
-            col, ncol = pa.read_accessor(doc, blob, p['attributes']['COLOR_0'])
-            if ubyte_rgba:
-                if any(col[i + 3] != 255 for i in range(0, len(col), 4)):
-                    die('%s: %s COLOR_0 alpha is not opaque' % (rel, mat['name']))
-                col = [col[i + k] / 255.0 for i in range(0, len(col), 4) for k in range(3)]
+            col, _ = pa.read_accessor(doc, blob, p['attributes']['COLOR_0'])
             idx, _ = pa.read_accessor(doc, blob, p['indices'])
             prims.append({
                 'node': node['name'], 'glbMaterial': mat['name'], 'texture': key,
@@ -302,6 +293,70 @@ def parse_tree_glb(rel, raw, spec):
                 'pos': pos, 'nrm': nrm, 'uv': uv, 'col': col, 'idx': idx,
             })
     return prims, images
+
+
+def derive_description(d):
+    return ('far LOD derived offline from the approved LOD%d: trunk kept, crown branch tubes dropped (hidden inside the foliage '
+            'at far distance), every %dth foliage card kept (deterministic, file order) and enlarged x%.1f about its own centre'
+            % (d['from'], d['keepEvery'], d['cardScale']))
+
+
+def derive_far_lod(rel, prims, d):
+    """Far LOD from an approved LOD: keeps Trunk primitives, drops Crown bark (branch tubes), and keeps every keepEvery-th
+    foliage card (a card = one connected group of triangles, in order of first appearance) scaled by cardScale about its
+    vertex centroid. UVs, normals and COLOR_0 are kept, so the cards sample the same approved atlas."""
+    out = []
+    for p in prims:
+        if p['node'] == 'Crown' and p['texture'].endswith('-bark'):
+            continue
+        if not (p['node'] == 'Crown' and p['texture'].endswith('-foliage')):
+            out.append(p)
+            continue
+        vc = len(p['pos']) // 3
+        parent = list(range(vc))
+
+        def find(a):
+            while parent[a] != a:
+                parent[a] = parent[parent[a]]
+                a = parent[a]
+            return a
+        idx = p['idx']
+        for t in range(0, len(idx), 3):
+            a = find(idx[t])
+            for v in (idx[t + 1], idx[t + 2]):
+                b = find(v)
+                if b != a:
+                    parent[b] = a
+        order, tris = [], {}
+        for t in range(0, len(idx), 3):
+            r = find(idx[t])
+            if r not in tris:
+                tris[r] = []
+                order.append(r)
+            tris[r].append(t)
+        q = {k: [] for k in ('pos', 'nrm', 'uv', 'col', 'idx')}
+        for n, r in enumerate(order):
+            if n % d['keepEvery']:
+                continue
+            verts = sorted({idx[t + k] for t in tris[r] for k in range(3)})
+            cx = sum(p['pos'][v * 3] for v in verts) / len(verts)
+            cy = sum(p['pos'][v * 3 + 1] for v in verts) / len(verts)
+            cz = sum(p['pos'][v * 3 + 2] for v in verts) / len(verts)
+            remap = {}
+            for v in verts:
+                remap[v] = len(q['pos']) // 3
+                x, y, z = p['pos'][v * 3:v * 3 + 3]
+                s = d['cardScale']
+                q['pos'].extend([cx + (x - cx) * s, cy + (y - cy) * s, cz + (z - cz) * s])
+                q['nrm'].extend(p['nrm'][v * 3:v * 3 + 3])
+                q['uv'].extend(p['uv'][v * 2:v * 2 + 2])
+                q['col'].extend(p['col'][v * 3:v * 3 + 3])
+            for t in tris[r]:
+                q['idx'].extend(remap[idx[t + k]] for k in range(3))
+        if not q['idx']:
+            die('%s: far LOD derivation kept no foliage card' % rel)
+        out.append(dict(p, **q))
+    return out
 
 
 def merge_primitives(rel, prims):
@@ -342,16 +397,11 @@ def build(data):
         for variant in VARIANTS:
             for slot in (0, 1, 2):
                 rel = '%s-lod%d.glb' % (spec['stems'][variant], spec['lodFiles'][slot])
-                pkey = rel
+                derive = spec.get('derived', {}).get(slot)
+                pkey = rel + ('#far' if derive else '')
                 if pkey not in parsed:
                     prims, images = parse_tree_glb(rel, data[rel], spec)
-                    # Every image a GLB embeds must be byte-identical to its standalone file; every image its primitives
-                    # sample must be present (LOD0 / LOD1 carry bark + foliage, the Sitka LOD2 bark + impostor atlas).
-                    sampled = {spec['textures'][p['texture']][2] for p in prims} | \
-                        {spec['textures'][p['texture'] + '-normal'][2] for p in prims if p['texture'].endswith('-bark')}
                     for key, (f, _, img_name) in spec['textures'].items():
-                        if img_name not in images and img_name not in sampled:
-                            continue
                         if pa.sha256(images.get(img_name, b'')) != texture_pin(f):
                             die('%s: embedded image %s is not byte-identical to %s' % (rel, img_name, f))
                         glb_images_match.setdefault(img_name, set()).add(rel)
@@ -381,6 +431,11 @@ def build(data):
                     tri['Total'] = tri['Trunk'] + tri['Crown']
                     if tri != entries[rel]['triangles']:
                         die('%s triangles %r != manifest %r' % (rel, tri, entries[rel]['triangles']))
+                    if derive:
+                        prims = derive_far_lod(rel, prims, derive)
+                        tri = {'Trunk': sum(len(p['idx']) for p in prims if p['node'] == 'Trunk') // 3,
+                               'Crown': sum(len(p['idx']) for p in prims if p['node'] == 'Crown') // 3}
+                        tri['Total'] = tri['Trunk'] + tri['Crown']
                     crown_y = [y for p in prims if p['node'] == 'Crown' for y in p['pos'][1::3]]
                     trunk_y = [y for p in prims if p['node'] == 'Trunk' for y in p['pos'][1::3]]
                     crown_r = max(math.hypot(p['pos'][i], p['pos'][i + 2]) for p in prims if p['node'] == 'Crown' for i in range(0, len(p['pos']), 3))
@@ -407,6 +462,7 @@ def build(data):
                             'index': blob.add('u16', pa.pack_indices(p['idx'], vc)),
                         })
                     parsed[pkey] = {'tri': tri, 'encoded': encoded, 'vertices': sum(len(p['pos']) // 3 for p in prims),
+                                    'derived': derive_description(derive) if derive else None,
                                    'primitives': ['%s/%s->%s' % (p['node'], '+'.join(p['glbMaterials']), p['texture']) for p in merged],
                                    'envelope': {'crownYMin': round(min(crown_y), 4), 'crownYMax': round(max(crown_y), 4),
                                                 'crownGeometryMaxRadius': round(crown_r, 4), 'trunkYMin': round(min(trunk_y), 4)}}
@@ -415,7 +471,9 @@ def build(data):
                 models[key] = {'kind': 'living-tree', 'speciesId': sp, 'variant': variant, 'lod': slot, 'source': rel,
                                'sourceSha256': GLB_SHA256[rel], 'reference': dict(spec['reference']),
                                'triangles': info['tri']['Total'], 'primitives': info['encoded']}
-                model_stats.append({'key': key, 'source': rel, 'sha256': GLB_SHA256[rel], 'triangles': info['tri'],
+                if info['derived']:
+                    models[key]['derived'] = info['derived']
+                model_stats.append({'key': key, 'source': rel, 'sha256': GLB_SHA256[rel], 'derived': info['derived'], 'triangles': info['tri'],
                                     'vertices': info['vertices'], 'primitives': info['primitives'], 'measuredEnvelopeM': info['envelope']})
     textures = {}
     tex_stats = []
@@ -456,7 +514,7 @@ def build(data):
 
 def render_block(meta, blob_bytes, textures):
     lines = [BEGIN_MARK + ' (view25d/assets/pack-trees.py; regenerate, never edit by hand) ==== //',
-             '// Offline conversion of the approved realistic Sitka spruce / sessile oak / European beech (15 GLBs + 9 embedded',
+             '// Offline conversion of the approved realistic Sitka spruce / sessile oak / European beech (14 GLBs + 8 embedded 1k',
              '// textures, each pinned by SHA-256). Replaces the V2 living-tree models of these species in place (same keys).',
              '// Vertex data: positions/uvs/COLOR_0 uint16 quantised against per-primitive min/max, normals int8, indices uint16.',
              'const TREES_PAYLOAD_META = ' + json.dumps(meta, separators=(',', ':'), sort_keys=True) + ';']
@@ -544,7 +602,20 @@ def main():
                            'bark from Poly Haven CC0 scans, regraded. Publication/licensing acceptance is a separate owner gate.',
         },
         'variantMapping': {sp: {v: spec['stems'][v] for v in VARIANTS} for sp, spec in SPECIES.items()},
-        'lodSlots': {sp: {str(k): 'lod%d' % v for k, v in spec['lodFiles'].items()} for sp, spec in SPECIES.items()},
+        'lodSlots': {sp: {str(k): ('lod%d (derived far LOD)' % v if k in spec.get('derived', {}) else 'lod%d' % v) for k, v in spec['lodFiles'].items()}
+                     for sp, spec in SPECIES.items()},
+        'derivedLods': {sp: {str(k): derive_description(d) for k, d in spec.get('derived', {}).items()} for sp, spec in SPECIES.items() if spec.get('derived')},
+        'derivedLodApproval': {
+            'sitka-spruce': {
+                'lodSlot': 2,
+                'derivedFrom': 'exports/sitka-spruce-mature-lod1.glb (approved workshop LOD1, 2,786 triangles, SHA-256 '
+                               '8a835444b6c1095170d8509319371d2ad377b153b122223e0334c1c88fefae94)',
+                'triangles': 718,
+                'approval': 'Owner explicitly approved the derived 718-triangle Sitka far LOD for this simulator view on 2026-12-06 '
+                            '("Approve derived 718-tri LOD"), the approval option named by the independent review (round 1, B5).',
+                'notShipped': 'exports/sitka-spruce-mature-lod2.glb (22-triangle crossed-plane impostor) and its atlas',
+            },
+        },
         'output': {
             'file': 'Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js (generated TREES block only)',
             'generatedBlockBytes': len(block.encode('utf-8')),
@@ -562,15 +633,15 @@ def main():
                     'same node + texture are merged (Sitka Trunk bark + deadwood), to keep draw calls within budget',
             'foliage': 'one MeshLambertMaterial per species: map=<species>-foliage (sRGB PNG, alpha cut-out alphaTest 0.45 = GLB '
                        'MASK cutoff), DoubleSide, vertexColors (COLOR_0 per-card tint); no foliage normal map',
-            'impostor': 'Sitka LOD2 crown planes: map=sitka-spruce-impostor (sRGB PNG atlas, alpha cut-out alphaTest 0.5 = the glTF '
-                        'MASK default), DoubleSide, vertexColors (COLOR_0); drawn with the crown (foliage) instance colour',
-            'ignored': 'roughness/metallic factors, KHR_materials_specular and the impostor COLOR_1 (Lambert materials like the other species)',
+            'ignored': 'roughness/metallic factors and KHR_materials_specular (Lambert materials like the other species)',
         },
         'embeddedModels': stats['models'],
         'embeddedTextures': stats['textures'],
         'notEmbedded': {
             'masters': '*-master.glb are for offline renders, not mass instancing.',
-            'sitka-lod2-color1': 'the Sitka LOD2 impostor COLOR_1 attribute (VEC4 helper data) is not used by the Lambert renderer.',
+            'sitka-lod2-impostor': 'sitka-spruce-mature-lod2.glb (22-triangle crossed planes + 1.1 MB impostor atlas) looks poor at the '
+                                   'simulator 48-degree view (workshop HANDOFF known issue 6); Sitka LOD slot 2 is a far LOD derived from '
+                                   'the LOD1 file instead (derivedLods).',
             'foliage-normal-maps': '<species>_foliage_normal_1k.png are not embedded (lean bundle; the V2 species had none).',
             '2k-textures': 'the 1k set is what every LOD references; 2k / disp / roughness maps are master-only.',
         },

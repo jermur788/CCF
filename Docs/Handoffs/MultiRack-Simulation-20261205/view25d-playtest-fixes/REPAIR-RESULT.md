@@ -92,3 +92,46 @@ Notes on the full Chromium drive:
 - **Native Windows Edge:** not run; it stays with the desktop combine pass.
 - **GPU sample size:** the evidence is a sampled pan/orbit at 3 synced frames per camera step, not a continuous hand-driven interaction.
 - **Owner visual sign-off:** still needed on the Sitka LOD2 impostor, especially at mid-distance.
+
+# Repair round 2 (B5 only): owner-approved derived Sitka far LOD
+
+**Owner decision (2026-12-06, in-thread):** "Approve derived 718-tri LOD (Recommended)". This is the approval option the review named for B5. Every other round-1 repair is kept unchanged: B1, B2, B3, B4, B6, P08 / P08b and the U19 regressions.
+
+- **Restored.** `pack-trees.py` is the round-0 (`040c9408`) converter again: Sitka LOD slot 2 is `derive_far_lod` applied to the pinned workshop LOD1 `exports/sitka-spruce-mature-lod1.glb` (2,786 triangles, SHA-256 `8a835444...fae94`). The derivation keeps the trunk, drops the crown branch tubes, and keeps every 4th foliage card enlarged ×1.8 about its own centre, giving **718 triangles**.
+- **Provenance.** `trees-provenance.json` gains `derivedLodApproval.sitka-spruce`. It records the derived-from LOD1 and its hash, the 718 triangles, the owner approval dated 2026-12-06 for this simulator view, and that the 22-triangle impostor and its atlas are not shipped.
+- **Removed again.** The workshop LOD2 impostor GLB pin, the impostor atlas pin and its embedded texture, and the impostor-only runtime material and CORE-key code in `geometry.js`. Every B1–B4 and B6 runtime change stays.
+- **Regenerated.** The TREES block is byte-identical to round 0: 8,849,311 bytes, SHA-256 `1e23823b21f49c0d4c1e92894588086ec225f5395146a0d7477cd00f31ddc1a3`. `--check` reproduces it.
+- **Oracle updates.** Each restores the exact round-0 or derived values; none is weakened.
+  - **U18:**
+    - Sitka LOD2 sources the LOD1 file, its SHA is the LOD1 pin, and it has 718 triangles with Trunk bark + Crown foliage.
+    - `derivedLods` and `derivedLodApproval` must be present, and approval must name 2026-12-06 and record that the impostor is not shipped.
+    - No Sitka `lod2.glb` pin and no impostor texture key.
+    - 8 embedded textures; the far LOD shares the species foliage material; zero impostor materials.
+  - **U06:** 16 CORE images (the atlas is gone; the shared Sitka bark normal is not decoded twice).
+  - **README:** the TREES section is updated to match.
+
+## Gates (round 2)
+| Gate | Result |
+|---|---|
+| Release build | PASS, 0 warnings, 0 errors |
+| Debug build | PASS, 0 warnings, 0 errors |
+| Module graph | PASS, 35 modules |
+| `pack-trees.py --check` | PASS, block SHA-256 `1e23823b...ddc1a3` |
+| Units (one uninterrupted run) | PASS, U01–U21 21/21 in 75 s, exit 0 |
+| Full Chromium drive, 1920×1080, screenshots on | 78 passed / 4 failed: the same pre-existing base failures A03b, A10, A12 and E13. P01–P08b all pass; Z01 is clean; both servers stop on SIGINT with empty stderr. |
+| GPU pan/orbit (Phase F), GTX 980M | PASS (table below) |
+| `git diff --check`, fence, stray servers / browsers | clean; within the fence; none left |
+| Workshop fingerprint (`LC_ALL=en_IE.utf8 sort`) | `5d4b9ee3...296f2a`, unchanged, 6,926 files |
+
+GPU frame time, median / p95 in ms. The renderer was `ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 980M/PCIe/SSE2, OpenGL 4.5.0)`, at 1920×1080, using the same Phase F method as round 1.
+
+| Stand / framing | HEAD round 2 (derived LOD) | Base runs 1 / 2 (round 1, same method) |
+|---|---|---|
+| 0.64 ha stand, 1,344 trees, fit | 3.0 / 6.0 | 2.7 / 14.8, 2.2 / 3.6 |
+| 0.64 ha stand, close | 4.8 / 11.5 | 2.8 / 5.5, 2.7 / 5.6 |
+| Mixed stand, fit | 2.5 / 4.4 | 2.1 / 3.5, 2.5 / 4.7 |
+| Mixed stand, close | 4.9 / 12.3 | 3.4 / 6.9, 3.5 / 7.1 |
+
+- **Acceptance (median ≤ 33.3 ms, p95 ≤ 50 ms): met everywhere.**
+- **Against base:** the derived far LOD (718 triangles on every far Sitka, against the old V2 far LOD's 234) makes the large stand roughly 0.5–2 ms slower in median and up to about 6 ms slower in p95 than base. It stays 4–7× inside the limits.
+- **Software renderer:** D01 synced median is 2.21 s (base 1.11 s).
