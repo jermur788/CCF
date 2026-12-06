@@ -1,6 +1,7 @@
 // S0c provenance: panels/inspector.js [L4] — section(s) 12 from multi.js
 import { fetchBirchAlderTree, fetchScotsPineTree, readOnlyPost, currentFence } from '../api.js';
 import { el, fill, fixed, label, pair, setIconLabel } from '../dom.js';
+import { topicForSpecies } from '../encyclopedia/discovery.js';
 import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOTS_PINE_SLOT_IDS, areaName, baseStatusText, birchAlderEcology, birchAlderTreeKey, byId, currentLens, deadwoodIsActive, deadwoodLifecycle, hooks, itemOf, isHabitatTree, isNativeBroadleafSpecies, pruneStatusOf, rootKey, referenceIn, s4Area, s4Tree, scotsPineEcology, scotsPineTreeKey, selectedId, speciesLabel, speciesOf, state, statusText, treeIn } from '../store.js';
   // ---- Tree inspector, Prune box (species-aware) and Competition ------------------------------------------------------
 
@@ -126,10 +127,14 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     chip.setAttribute('class', 'chip s-' + item.status + (item.isCrop ? ' crop' : '') + (habitat ? ' habitat' : ''));
     chip.setAttribute('title', chip.textContent);
     chip.hidden = !item.isCrop && !habitat && item.status === 'Living';
-    // Review R4: the species is an encyclopedia link. Slice 2 has no book yet, so main.js opens the existing encyclopedia notice.
+    // Review R4 / Slice 4: the species is a link to its encyclopedia page (main.js opens it). A species with no page yet (Scots
+    // pine, birch, alder) is plain text, so no link leads nowhere.
+    const speciesTopic = topicForSpecies(sp);
     byId('insp-summary').replaceChildren(
-      el('button', { type: 'button', class: 'link-button species-link', 'data-encyclopedia-species': sp,
-        'aria-controls': 'encyclopedia-notice', title: 'Open ' + spName + ' in the In-Game Encyclopedia' }, spName),
+      speciesTopic
+        ? el('button', { type: 'button', class: 'link-button species-link', 'data-encyclopedia-species': sp,
+          'aria-controls': 'encyclopedia', title: 'Open ' + spName + ' in the In-Game Encyclopedia' }, spName)
+        : el('span', { class: 'species-name' }, spName),
       ' · ' + baseStatusText(item));
     byId('insp-key').replaceChildren(
       keyFact('Diameter', fixed(tree.dbhCm, 1), 'cm'),

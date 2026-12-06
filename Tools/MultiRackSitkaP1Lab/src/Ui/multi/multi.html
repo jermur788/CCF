@@ -591,7 +591,7 @@
           <button type="button" id="workplan-open" class="ov-btn panel-btn" aria-controls="pane-plan" title="Work Plan"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 3h7l4 4v14H7z"></path><path d="M14 3v4h4M10 12h5M10 16h5"></path></svg><span class="btn-title">Work Plan</span><span id="workplan-badge" class="panel-badge" hidden>0</span></button>
           <button type="button" id="history-open" class="ov-btn panel-btn history-open" aria-controls="history-drawer" aria-expanded="false" title="History"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg><span class="btn-title">History</span></button>
           <button type="button" id="learn-open" class="ov-btn panel-btn ov-learn" aria-controls="pane-learn" title="Learn"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 9l9-4 9 4-9 4z"></path><path d="M7 11v4c0 1.5 2.5 3 5 3s5-1.5 5-3v-4"></path></svg><span class="btn-title">Learn</span></button>
-          <button type="button" id="encyclopedia-open" class="ov-btn panel-btn" aria-controls="encyclopedia-notice" title="Encyclopedia"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5c3-1 5.5-1 8 .8 2.5-1.8 5-1.8 8-.8v13c-3-1-5.5-1-8 .8-2.5-1.8-5-1.8-8-.8z"></path><path d="M12 6.3v13"></path></svg><span class="btn-title">Encyclopedia</span></button>
+          <button type="button" id="encyclopedia-open" class="ov-btn panel-btn" aria-controls="encyclopedia" aria-expanded="false" title="Encyclopedia"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5c3-1 5.5-1 8 .8 2.5-1.8 5-1.8 8-.8v13c-3-1-5.5-1-8 .8-2.5-1.8-5-1.8-8-.8z"></path><path d="M12 6.3v13"></path></svg><span class="btn-title">Encyclopedia</span></button>
         </div>
         <div class="ov-pill advance-pill">
           <button type="button" id="advance" class="advance">
@@ -613,7 +613,6 @@
         <p id="tutorial-prompt" class="ov-pill tutorial-prompt" role="status" hidden></p>
         <p id="view25d-notice" class="ov-pill view25d-notice" role="status" hidden></p>
         <div id="alert" class="alert ov-alert" role="region" aria-label="Priority-ranked woodland alerts" tabindex="-1"></div>
-        <p id="encyclopedia-notice" class="ov-pill encyclopedia-notice" role="status" hidden><strong>In-Game Encyclopedia — coming in next update.</strong> <span>Until then, the <span class="kbd-word">?</span> buttons beside each control give short explanations.</span> <button type="button" id="encyclopedia-notice-close" class="link-button small-link">Close</button></p>
         <p id="map-status" class="map-status ov-pill" hidden></p>
       </div>
 
@@ -1223,9 +1222,8 @@
         <button type="button" id="woodland-open" class="start-tile woodland-open" aria-haspopup="dialog"><span class="start-tile-icon"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="16" rx="3"></rect><path d="M12 8v8M8 12h8"></path></svg></span><span class="start-tile-text"><span class="btn-title">New Woodland</span><span class="start-tile-sub">Build a stand of your own</span></span></button>
         <button type="button" id="saves-open" class="start-tile saves-open" aria-haspopup="dialog"><span class="start-tile-icon"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 4h11l3 3v13H5z"></path><path d="M8 4v5h7V4M8 20v-6h8v6"></path></svg></span><span class="start-tile-text"><span class="btn-title">Load Saved Woodland</span><span class="start-tile-sub">Open or save your woodlands</span></span></button>
         <button type="button" id="start-controls" class="start-tile" data-start-choice="controls"><span class="start-tile-icon"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"></path><circle cx="16" cy="7" r="2"></circle><circle cx="10" cy="17" r="2"></circle></svg></span><span class="start-tile-text"><span class="btn-title">Just Show Me the Controls</span><span class="start-tile-sub">Six short steps, no forestry</span></span></button>
-        <button type="button" id="start-encyclopedia" class="start-tile" aria-controls="start-encyclopedia-note"><span class="start-tile-icon"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5c3-1 5.5-1 8 .8 2.5-1.8 5-1.8 8-.8v13c-3-1-5.5-1-8 .8-2.5-1.8-5-1.8-8-.8z"></path><path d="M12 6.3v13"></path></svg></span><span class="start-tile-text"><span class="btn-title">Encyclopedia</span><span class="start-tile-sub">Look up any forestry term</span></span></button>
+        <button type="button" id="start-encyclopedia" class="start-tile" aria-controls="encyclopedia"><span class="start-tile-icon"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5c3-1 5.5-1 8 .8 2.5-1.8 5-1.8 8-.8v13c-3-1-5.5-1-8 .8-2.5-1.8-5-1.8-8-.8z"></path><path d="M12 6.3v13"></path></svg></span><span class="start-tile-text"><span class="btn-title">Encyclopedia</span><span class="start-tile-sub">Look up any forestry term</span></span></button>
       </div>
-      <p id="start-encyclopedia-note" class="start-note" role="status" hidden>In-Game Encyclopedia — coming in next update. Until then, the <strong>?</strong> buttons beside each control give short explanations.</p>
       <div class="start-foot">
         <button type="button" id="start-settings" class="start-foot-settings" aria-controls="start-menu-settings"><span class="start-foot-icon"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"></path></svg></span><span class="start-tile-text"><span class="btn-title">Settings &amp; Controls</span><span class="start-tile-sub">Colour scheme, keys · sound and display later</span></span></button>
         <span class="start-foot-links">
@@ -1256,6 +1254,33 @@
     </div>
   </div>
   <p class="start-caption">CCF is a long-term process of repeated decisions, observation and adaptation.</p>
+</section>
+
+<!-- UI Redesign Slice 4: the In-Game Encyclopedia. While open it takes the place of the right-hand panel, twice as wide
+     (800 x 992 at 1920 x 1080, 640 x 648 at 1280 x 720): a topic list with live search on the left and the article on the
+     right, each scrolling on its own, with the map still drawn beside it. encyclopedia/panel.js fills it from the data in
+     encyclopedia/topics.js and encyclopedia/links.js. It sits outside the regions the Starting Menu makes inert, so it can open
+     from the menu's Encyclopedia tile too. Tab stays inside it while it is open; Esc or the Back button returns focus to the
+     control that opened it. Presentation only: it never changes the woodland, a save or tutorial progress. -->
+<section id="encyclopedia" class="encyclopedia" role="dialog" aria-labelledby="ency-heading" data-origin="woodland" hidden>
+  <header class="ency-head">
+    <svg class="ico ency-head-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5c3-1 5.5-1 8 .8 2.5-1.8 5-1.8 8-.8v13c-3-1-5.5-1-8 .8-2.5-1.8-5-1.8-8-.8z"></path><path d="M12 6.3v13"></path></svg>
+    <h2 id="ency-heading" class="ency-heading">Encyclopedia</h2>
+    <p id="ency-scope" class="ency-scope"></p>
+    <button type="button" id="ency-close" class="ency-close" aria-keyshortcuts="Escape"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M19 12H6M11 6l-6 6 6 6"></path></svg><span id="ency-close-label">Back to the woodland</span></button>
+  </header>
+  <div class="ency-body">
+    <nav class="ency-nav" aria-label="Encyclopedia topics">
+      <div class="ency-search">
+        <label for="ency-search" class="sr-only">Search topics</label>
+        <svg class="ico ency-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6"></circle><path d="M20 20l-4.3-4.3"></path></svg>
+        <input type="search" id="ency-search" class="ency-search-input" autocomplete="off" spellcheck="false" aria-controls="ency-topics">
+      </div>
+      <div id="ency-topics" class="ency-topics"></div>
+      <div id="ency-foot" class="ency-foot" hidden></div>
+    </nav>
+    <article id="ency-article" class="ency-article" aria-labelledby="ency-title"></article>
+  </div>
 </section>
 
 <div id="history-backdrop" class="drawer-backdrop" hidden></div>
@@ -1550,6 +1575,7 @@
     <button type="button" id="explain-close" class="explain-close" aria-label="Close explanation (Escape)">×</button>
   </div>
   <p id="explain-body" class="explain-body"></p>
+  <p class="explain-more-row"><button type="button" id="explain-more" class="link-button small-link explain-more" aria-controls="encyclopedia" hidden>More about this</button></p>
   <p id="explain-hint" class="explain-hint"></p>
 </div>
 
