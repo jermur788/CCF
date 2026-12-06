@@ -105,3 +105,70 @@ assessed. Only the DOM focus order was checked. Widths below 1152 px were not ru
 mini-map there, but cards get narrower. Multi-line alerts or a long notice in the top-centre column can still be taller than
 the reserved one-line pill row. The 2.5D Stand view with cards open and the legacy Edge/Playwright drivers were not run.
 Independent re-review of Repair 2 has not been done.
+
+---
+
+# Repair 3 — after re-review round 3
+
+- **Candidate under repair** `feat/multi-2d-ui-redesign-slice3-v1` at `3ebbb00f0d836ec7bd844d72eb7e386b40f454dc` (Repair 2).
+- **Independent re-review** `REREVIEW2-SLICE3.md` in the review worktree (`CCF-Multi-2D-UIRedesignSlice3-Review-20261205`),
+  round 3, verdict `INTEGRATION DECISION: NEEDS CHANGES`. R6, R7 and R8 were confirmed FIXED. R5 was PARTIAL: Shift+Tab from a
+  card's own button still left the card (now R9). There was one new MINOR finding: at 1024×720 both cards shrank to 128 px and
+  clipped their labels (now R10). Evidence: `/media/jer/Files/CCF/Verification/UIRedesignSlice3Rereview2-20261206-t8Evvj/`.
+- **Repair builder** Claude Opus 5.5 (Claude Code), the original builder, same worktree and branch. 6 December 2026.
+- **Repair commit** `dea2a8a1` (R9, R10, product). Not pushed, not merged, no PR, no tag.
+- **Fence kept** Only `src/Ui/multi/main.js` (+7 −4) and `multi.css` (+7) changed, plus this file and the handoff. Nothing in
+  Core, wwwroot, `map/view25d/**`, `tests/view25d-slice/**`, `Assets/`, `Packages/`, `ProjectSettings/` or `Docs/Project/`.
+  No new module, route or dependency. No forestry, spacing, timber or money arithmetic in JavaScript. Served HTML has zero inline
+  `style=` and one `<script>`. The Slice 2 locked lens rule is untouched.
+
+## Finding → fix → evidence (Repair 3)
+
+Every check is in section "2d" of the Linux Chromium probe (`verify.mjs`, run tag `r3`). All of them passed at 1920×1080 and
+1280×720 on `dea2a8a1`. The geometry checks resize the viewport inside each run, so both runs measure every listed width.
+
+| Finding | Fix | Evidence |
+|---|---|---|
+| **R9 MINOR** (rest of R1/R5): With a card open, Shift+Tab from the card's own button went to the previous dock control: `view-mode-25d` from Overlays and `overlays-toggle` from the Map Key. | The button's existing `keydown` handler in `wireFootCardFocus()` now handles both directions while its card is open. Tab still goes to the card's first control, and Shift+Tab now goes to its last control. It uses the same `tabbableIn()` list. The handler skips an event that another handler has already taken (`event.defaultPrevented`). The successor reverse path (R5), Esc, re-click and outside click are unchanged. | 15 `R9 …` checks per size: 5 each for Overlays, the Map Key with lens symbols and the Map Key with all symbols. Shift+Tab from the opened card returns to the button with the card open. Shift+Tab from the button then reaches the card's last control (`lane-mode-toggle` for Overlays, `legend-toggle` for the Map Key) with `aria-expanded="true"`. Esc from inside closes the card, returns focus to the button and sets `aria-expanded="false"`. Forward Tab from the button still reaches the first control. Re-click closes the card with focus on the button. Each step resets its own start, so one failure cannot cascade. The R5 checks (successor reverse entry, Esc, re-click) still pass unchanged. |
+| **R10 MINOR** (1024×720): The Repair 2 width cap left both cards 128 px wide. Overlays had a scroll width of 204 in a client width of 126, and Map Key 178 in 126. Natural Seedlings and Adjacent racks overflowed, and the Show all symbols knob covered its label. | One new rule at `(min-width: 1024px) and (max-width: 1151px)`. While a card is open (`.ov-foot:has(.ov-pop:not([hidden]))`), the mini-map is `display: none`. The card's `max-width` becomes `100% − clear`, so the card uses the freed band up to the foot's own edge, which stops short of the right-hand panel. The mini-map returns as soon as the card closes, because the rule is pure CSS state with no timer or script. A hidden mini-map has no client rects, so the card focus path skips it. The zoom pill stays in place. The rule does not apply from 1152 px up, so the Repair 2 placement there is unchanged. | 71 `R10 …` checks per size. At 1024×720 and 1100×720, with Chapter 1, the two-rack reference woodland, Light Guide active and the one-line pill shown, Overlays, the compact Map Key and the expanded Map Key each pass these checks. `scrollWidth <= clientWidth`. The card is at least 260 px wide. Every visible label's text fragments (screen-reader-only text excluded) lie inside their control and the card's client box. No leaf control overlaps another. Natural Seedlings and Adjacent racks are fully inside their buttons, and Show all symbols is inside its switch, clear of the knob. The mini-map is stepped aside, and the card is clear of the tutorial card, panel, pill, lens bar and zoom pill. The Map Key scale hit-tests inside the card. When the card closes, the mini-map is back. With the cards closed, every mini-map rack hit-tests at its centre at both widths. At 1024 a real click on the other rack selects it, and a second click selects the first again. With the Map Key open at 1024, Tab leaves the card for a visible control after the lens bar, Shift+Tab re-enters at the last control, and Esc brings the mini-map back. A further 15 checks confirm placement unchanged from Repair 2 at 1152/1240/1280/1600/1920 for all three card states, with the mini-map still shown beside the card. |
+
+Measured on `dea2a8a1` (CSS px; Light Guide active; the 1280×720 run and the 1920×1080 run gave the same rectangles):
+
+| Width | Card | Box | scroll / client width | Neighbours |
+|---|---|---|---|---|
+| 1024×720 | Overlays | 394–668 × 221.5–654 (274 wide) | 272 / 272 | tutorial ends 386, panel starts 692, pill 431.8–640 × 66–93.6, lens bar top 662 |
+| 1024×720 | compact Map Key | 394–668 × 299–654 | 272 / 272 | same |
+| 1024×720 | expanded Map Key | 394–668 × 112–654 | 272 / 272 | pill bottom 93.6 (18.4 px gap) |
+| 1100×720 | Overlays | 394–714 × 253.2–654 (320, its full laptop width) | 318 / 318 | tutorial ends 386, panel starts 768, pill 507.8–716 × 66–93.6 |
+| 1100×720 | compact / expanded Map Key | 394–744 (350 wide), expanded top 112 | 348 / 348 | same |
+| 1024 / 1100 closed | mini-map | 530–680 / 606–756 × 578.5–654 | n/a | back at once, racks hit-testable |
+| 1152 / 1240 / 1280 / 1600 / 1920 | Overlays · Map Key | 394–650 · 394–650 / 394–714 · 394–738 / 394–714 · 394–774 / 520–880 · 520–940 / 564–924 · 534–954 | n/a | Repair 2 positions, unchanged |
+
+One cleanup check (`R9-R10 cleanup`) brings the total to 87 new checks. 377 = the 290 Repair 2 checks, unchanged, plus these 87.
+
+### Discrimination of the new checks (Repair 3)
+
+The probe was also run at 1280×720 against a disposable Release build of the **unrepaired `3ebbb00f`**. The build used `git
+archive` in `/tmp` plus the two linked Unity sources and `.p0ref`, so the worktree was untouched. Result: `348 passed, 29 failed`.
+Every failure is an R9 or R10 check. All 290 earlier checks passed, and so did the 15 placement-unchanged checks. R9 failed three
+times, because Shift+Tab from the button went to `view-mode-25d` (Overlays) or `overlays-toggle` (both Map Key states). R10 failed
+26 times. At 1024, Overlays had a 204 scroll width in 126 and the Map Key 163/178 in 126. Both cards were 128 wide, labels were
+clipped, Natural Seedlings and Adjacent racks were outside their buttons, the Show all symbols label was clipped, and the mini-map
+stayed beside the card. At 1100 the cards were 204 wide, Overlays was 204/202 and the expanded Map Key 216/202, with clipped labels.
+These match the reviewer's numbers. Log: `explore/repair3-baseline/verify-1280x720-base.log`.
+
+## Gates and runs on `dea2a8a1`
+
+- Required gates (`logs/gates-repair3.log`): Release build 0 warnings / 0 errors; module graph PASS (35 modules, 1 script
+  tag); theme 27 PASS; intro contract 128 / 0 failed; Chapter 2 40 PASS; `git diff --check` clean (tree and vs base).
+- Linux Chromium 156.0.8078.79 (headless, raw CDP, real input), with a fresh server, fixture and profile for each size:
+  **1920×1080 377/377 PASS, 1280×720 377/377 PASS** (`logs/verify-<size>-r3.json` / `.log`). There were zero console errors,
+  exceptions, CSP violations, 404 responses or 5xx responses. The deliberate `409 Phase2DuplicateOrder` was the only refusal.
+
+## NOT TESTED (Repair 3)
+
+Real Windows Microsoft Edge is **NOT TESTED**. The owner-approved Linux Chromium substitution applies. Screen readers were not
+assessed. Only the DOM focus order was checked. Widths between 1024 and 1100 other than these two, and heights other than 720 at
+those widths, were not run. Below 1024 px the older non-floating layout applies. Only the one-line status pill row is reserved.
+The 2.5D Stand view with cards open and the legacy Edge/Playwright drivers were not run. Independent re-review of Repair 3 has
+not been done.

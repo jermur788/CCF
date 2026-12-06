@@ -544,3 +544,127 @@ Extra witness (not a gate): `DOTNET=/usr/bin/dotnet bash tests/ui-smoke-multiare
   is intentional so that scrolled symbols do not show through, and it is visible only as a faint tint.
 - The 2.5D Stand view with the cards open, the legacy Edge/Playwright drivers, `tests/view25d-slice/**`, Unity and the
   other waived suites were not run, as in section 7.
+
+## 12. Repair 3 after re-review round 3
+
+Re-review round 3 of `3ebbb00f` (`REREVIEW2-SLICE3.md`, review worktree) returned `INTEGRATION DECISION: NEEDS CHANGES`. It
+confirmed R6, R7 and R8 FIXED and found two MINOR items. R9 is the rest of R5: Shift+Tab from a card's own button left the open
+card. R10 is new: at 1024×720 both cards were 128 px wide with clipped labels. Both are fixed in one product commit,
+`dea2a8a1`. Finding → fix → evidence table: `REPAIR-PACKET.md`, "Repair 3". Not pushed, not merged, no PR, no tag.
+
+### 12.1 What changed
+
+- **R9 (Shift+Tab from the button).** In `wireFootCardFocus()` (`main.js`), the button's `keydown` handler now covers both
+  directions while its card is open. Tab goes to the card's first control, and Shift+Tab goes to its last control. Both use
+  `tabbableIn()`. The handler ignores an event that another handler has already taken. The virtual order is now complete in
+  both directions: from the button, Tab enters at the first control and Shift+Tab enters at the last. Shift+Tab from the first
+  control returns to the button, and Tab past the last control moves on to the control after the button. Shift+Tab from that
+  control re-enters at the last control (R5). Esc, re-click and outside click still close the card, return focus to the
+  button and set `aria-expanded="false"`.
+- **R10 (1024–1151 px).** One CSS rule in `multi.css`, active only at `(min-width: 1024px) and (max-width: 1151px)` and only
+  while a card is open (`.ov-foot:has(.ov-foot-pops > .ov-pop:not([hidden]))`). The mini-map steps aside with
+  `display: none`. The card's `max-width` becomes `100% − clear`, which ends at the foot's own edge and so stays clear of
+  the right-hand panel. At 1024 the cards are 274 px wide, and at 1100 they are their full laptop widths (320 and 350 px).
+  When the card closes, the rule no longer matches and the mini-map is back at once. No script or timer is involved. A
+  hidden mini-map has no client rects, so the card focus path skips it. From 1152 px up nothing changes.
+
+Files changed: `Tools/MultiRackSitkaP1Lab/src/Ui/multi/main.js` (+7 −4), `multi.css` (+7). Docs: `REPAIR-PACKET.md` and this
+section. `multi.html` is untouched. Presentation only, with no change to `src/Core/**`, no new module, route or dependency,
+and LF only.
+
+### 12.2 Required gates (verbatim; `logs/gates-repair3.log`, run on the committed product HEAD)
+
+```text
+== 2026-12-06T15:20:02Z HEAD dea2a8a152677942f8de002a338221b01aff9120 branch feat/multi-2d-ui-redesign-slice3-v1
+== dotnet 8.0.133
+== p0ref
+9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3  .p0ref/SitkaLab.Core.dll
+== release build
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:24.01
+build-exit=0
+== module graph
+MODULE-GRAPH PASS: 35 modules, acyclic, all reachable from main.js, 1 module script tag; topo=[map/view25d/vendor/three.core.min.js, map/vie
+module-graph-exit=0
+== theme suite
+theme-exit=0
+ok lines: 27
+not ok lines: 0
+PASS 27 checks
+== intro contract
+intro-exit=0
+INTRO-CONTRACT-SUMMARY checks=128 failed=0
+== chapter2 suite
+chapter2-exit=0
+ok lines: 40
+not ok lines: 0
+40 tutorial-planting assertions PASS
+== git diff --check (working tree and against the base)
+DIFF-CHECK-CLEAN
+```
+
+### 12.3 Linux Chromium (exact results)
+
+Section "2d" of the same driver holds the R9 and R10 checks, run with tag `r3`. A fresh Release server, scratch fixture and
+headless profile were used for each size. The R10 checks resize the viewport inside each run to 1024/1100 × 720, then
+1152/1240/1280 × 720, 1600 × 900 and 1920 × 1080, and then restore it.
+
+```text
+1920x1080 SUMMARY {"size":"1920x1080","passed":377,"failed":0}
+1280x720  SUMMARY {"size":"1280x720","passed":377,"failed":0}
+Browser (CDP Browser.getVersion): Chrome/156.0.8078.79 (/usr/bin/chromium), headless
+```
+
+377 = the 290 Repair 2 checks, unchanged, plus 87 new checks: R9 ×15, R10 ×71 and 1 cleanup check. The R10 checks are
+50 card-state checks at 1024 and 1100, 2 mini-map hit-test checks, 1 real mini-map click, 3 keyboard checks with the
+mini-map stepped aside, and 15 placement-unchanged checks. There were zero console errors, exceptions, CSP violations, 404
+responses or 5xx responses. The only 4xx was the deliberate `409 …/api/multi/plant/add` (`Phase2DuplicateOrder`).
+
+Key measurements (CSS px, Light Guide active, one-line pill shown):
+
+| State | Card | scroll / client width | Neighbours |
+|---|---|---|---|
+| 1024×720 Overlays | 394–668 × 221.5–654 | 272 / 272 (was 204 / 126) | tutorial ends 386, panel 692, pill 431.8–640 × 66–93.6 |
+| 1024×720 expanded Map Key | 394–668 × 112–654 | 272 / 272 (was 178 / 126) | pill bottom 93.6, lens bar top 662 |
+| 1100×720 Overlays / Map Key | 394–714 / 394–744 | 318 / 318, 348 / 348 (was 204 / 202, 216 / 202) | tutorial ends 386, panel 768 |
+| 1024 / 1100 cards closed | mini-map 530–680 / 606–756 | n/a | every rack hit-tests to itself |
+| 1152 → 1920 | Repair 2 positions | n/a | unchanged, mini-map shown |
+
+Discrimination: the same probe, run against a disposable Release build of the unrepaired `3ebbb00f` at 1280×720, gave
+`348 passed, 29 failed`. All failures were R9 (3) and R10 (26) checks. All 290 earlier checks and the 15 placement checks
+passed (`explore/repair3-baseline/verify-1280x720-base.log`).
+
+### 12.4 New evidence (`~/.ccf-orch/evidence/ui-redesign-slice3-20261205/`)
+
+- Screenshots: 45 per size, `screenshots/<size>-r3-NN-name.png`. The earlier original, `r1` and `r2` captures are untouched.
+  The Repair 3 captures are `-24-r9-overlays-trigger-reverse`, `-25-r9-map-key-trigger-reverse`, `-26-r10-1024-overlays`,
+  `-27-r10-1024-expanded-map-key`, `-28-r10-1100-overlays` and `-29-r10-1100-expanded-map-key` (90 new files in all). The others are the earlier flows rerun on `dea2a8a1`.
+- Logs: `logs/gates-repair3.log`, `logs/verify-<size>-r3.json` / `.log`, the baseline run under `explore/repair3-baseline/`
+  and the development run under `explore/repair3-dev/`.
+- Scripts: `scripts/verify.mjs` adds section 2d. The Repair 2 probe is kept as `scripts/verify.r2-repair2.mjs`.
+  `scripts/r3-measure.mjs` is the exploration script used to measure 1024/1100/1152/1280 before writing the checks.
+- Re-run:
+  `bash $E/restart.sh r3s1280 1280 720 && node $E/verify.mjs $E/../logs/r3s1280 1280x720 $E/.. r3; bash $E/restart.sh r3s1280 1280 720 stop`.
+  Use the same command for 1920 1080 / 1920x1080.
+
+### 12.5 NOT TESTED / residual risk
+
+- **Real Windows Microsoft Edge is NOT TESTED.** It is not available on this host, and the owner-approved Linux Chromium
+  substitution applies.
+- Independent re-review of Repair 3: not done.
+- Screen readers were not assessed. Only the DOM focus order and ARIA attributes were checked.
+- Between 1024 and 1151 px the mini-map cannot be seen or clicked while Overlays or the Map Key is open. Closing the card (Esc,
+  its button, or a click on the map) brings it back at once. This is the intended trade-off at narrow widths. It also applies
+  when the right-hand panel is collapsed, even though there would then be room for both.
+- With a card open, Shift+Tab from the button now enters the card, so reverse Tab alone cycles button → last control → … → first
+  control → button. Esc, re-click or forward Tab past the last control leave the card. This is the behaviour the review asked for.
+- Only 1024×720 and 1100×720 were measured in the 1024–1151 band. Other widths there were not run, and neither were other
+  heights at those widths. Below 1024 px the older non-floating layout applies.
+- At 1152×720, which is unchanged from Repair 2 and outside R10, the exploration script saw the expanded Map Key's
+  "Clear Undergrowth" label end about 1 px past its row box. It was not a probe check and is not visible in the capture. It is
+  noted for the reviewer.
+- Only the one-line status pill row is reserved. The 2.5D Stand view with the cards open, the legacy Edge/Playwright drivers,
+  `tests/view25d-slice/**`, Unity and the other waived suites were not run, as in section 7.
