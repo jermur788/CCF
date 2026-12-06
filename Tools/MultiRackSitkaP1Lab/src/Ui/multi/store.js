@@ -228,6 +228,7 @@
     legendHidden: false,
     mapMode: 'tree', // 'tree' | 'cell' | 'plant' | 'spot'
     overlay: 'off', // 'off' | 'light' | 'undergrowth' | 'seedlings'
+    moistureHidden: false, // Slice 3 Overlays menu: the player hid the Soil Moisture overlay (presentation only)
     cellDetail: null, // server cell detail from POST api/multi/cell, or { areaId, missing: true }
     cellLoading: false,
     plantDraft: null, // provisional local preview { areaId, u, v, xM, zM } (snap OFF, zero engine order)
@@ -528,6 +529,7 @@
     state.centre = null;
     state.mapMode = 'tree';
     state.overlay = 'off';
+    state.moistureHidden = false;
     state.loadSlot = null;
     state.historyTruncated = false;
     state.totalRecordedYears = 0;
@@ -804,6 +806,7 @@
 
   // S0c P4 hooks registry
   export const hooks = Object.seal({
+    afterInspectionExit: null, // UI Redesign Slice 3: main.js returns to the Starting Menu after a survey opened from it
     clearCompetition: null,
     competitionTag: null,
     confirmationStillShown: null,

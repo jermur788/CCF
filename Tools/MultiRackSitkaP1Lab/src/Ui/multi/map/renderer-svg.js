@@ -1419,14 +1419,15 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     return [{ l: c.x - 10, t: c.y - 10, r: c.x + 10, b: c.y + 10 }];
   }
 
-  // The floating pills over the map (and the inspector toggle), as viewport rectangles: callouts keep clear of them.
+  // The floating pills over the map (and the inspector toggle), as viewport rectangles: callouts keep clear of them. Slice 3:
+  // the open Overlays and Map Key cards (.ov-pop) count too.
   function paneOverlayRects() {
     const pane = byId('map-pane');
     if (!pane || typeof pane.getBoundingClientRect !== 'function' || typeof pane.querySelectorAll !== 'function') return [];
     const p = pane.getBoundingClientRect();
     const out = [];
     let nodes = [];
-    try { nodes = [...pane.querySelectorAll('.ov-pill'), byId('woodland-minimap'), byId('inspector-toggle'), byId('tutorial-dock'), byId('side')]; } catch { return []; }
+    try { nodes = [...pane.querySelectorAll('.ov-pill, .ov-pop'), byId('woodland-minimap'), byId('inspector-toggle'), byId('tutorial-dock'), byId('side')]; } catch { return []; }
     for (const node of nodes) {
       if (!node || node.hidden || typeof node.getBoundingClientRect !== 'function') continue;
       const r = node.getBoundingClientRect();
@@ -1932,7 +1933,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
       el('span', null, el('span', { class: 'legend-name' }, entry.name), el('span', { class: 'legend-desc' }, entry.description))));
     byId('legend').replaceChildren(...items);
     const heading = byId('legend-heading');
-    if (heading) heading.textContent = 'Full map legend (' + entries.length + ' symbols)';
+    if (heading) heading.textContent = 'All map symbols (' + entries.length + ')';
   }
 
   function renderCompactLegend(frame) {
@@ -1947,20 +1948,19 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     const chips = (spec.compactKeys || []).map((key) => {
       const entry = byKey.get(key);
       if (!entry) return null;
-      // R6: the key floats over the map, so it carries no native tooltip; the full name is screen-reader text.
+      // R6: the key floats over the map, so it carries no native tooltip. Slice 3: the Map Key card has room for the full
+      // symbol name; the description stays screen-reader text.
       return el('span', { class: 'legend-chip', 'data-legend-chip': key },
         entry.draw ? legendIcon(entry.draw) : boundarySwatch(),
-        el('span', { class: 'legend-chip-label' }, entry.short),
-        el('span', { class: 'sr-only' }, ' — ' + entry.name + ': ' + entry.description));
+        el('span', { class: 'legend-chip-label' }, entry.name),
+        el('span', { class: 'sr-only' }, ': ' + entry.description));
     }).filter(Boolean);
     host.replaceChildren(...chips);
     const ctx = byId('legend-context-label');
-    if (ctx) ctx.textContent = spec.lensLabel + ' key:';
+    if (ctx) ctx.textContent = expanded ? 'Every symbol on the map' : spec.lensLabel + ' lens symbols';
     const toggle = byId('legend-toggle');
-    if (toggle) {
-      toggle.setAttribute('aria-expanded', String(expanded));
-      toggle.textContent = expanded ? 'Hide full legend ▴' : 'Full legend ▾';
-    }
+    // Slice 3: "Show all symbols" is a switch with a fixed label; aria-expanded carries its state (and its look).
+    if (toggle) toggle.setAttribute('aria-expanded', String(expanded));
     const panel = byId('legend-panel');
     if (panel) panel.hidden = !expanded;
   }
@@ -1973,10 +1973,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     const panel = byId('legend-panel');
     if (panel) panel.hidden = !next;
     const toggle = byId('legend-toggle');
-    if (toggle) {
-      toggle.setAttribute('aria-expanded', String(next));
-      toggle.textContent = next ? 'Hide full legend ▴' : 'Full legend ▾';
-    }
+    if (toggle) toggle.setAttribute('aria-expanded', String(next));
     const hideBtn = byId('legend-hide');
     if (hideBtn) hideBtn.setAttribute('aria-expanded', String(next));
     if (moveFocus) {

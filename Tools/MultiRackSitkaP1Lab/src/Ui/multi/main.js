@@ -6,7 +6,7 @@ import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence
 import { onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, removePlanting, removePrune, reread, returnFocus, sendAdvance } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
-import { renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
+import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
 import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openWoodlandDialog } from './dialogs/woodland.js';
 import { closeExplain, el, fill, fixed, initExplainPopover, isExplainOpen, label, pair, plural } from './dom.js';
 import { MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, assertMapRenderer, createMapFrame, createMapSelection, elevationOf } from './map/contract.js';
@@ -156,7 +156,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     const ba = birchAlderEcology();
     const birch = ba ? ba.species.find((s) => s.speciesId === 'downy-birch') : null;
     const alder = ba ? ba.species.find((s) => s.speciesId === 'common-alder') : null;
-    const keys = lens.legendKeys.slice();
+    // Slice 3: a hidden Soil Moisture overlay takes its zones out of the lens key as well.
+    const keys = lens.legendKeys.filter((key) => !(state.moistureHidden && key === 'moisture-zones'));
     if (lens.id === 'harvesting' && state.stage4?.jayWindstorms?.exposure) keys.push('fallen-log');
     if (dl && (lens.id === 'trees' || lens.id === 'harvesting')) {
       for (const key of ['standing-dead', 'fallen-log']) if (!keys.includes(key)) keys.push(key);
@@ -352,7 +353,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       collectClears(state.ecology.approvedClear || [], 'clear-cell-approved');
     }
 
-    const showMoisture = ['woodland', 'regeneration', 'habitat'].includes(state.lens);
+    const showMoisture = !state.moistureHidden && ['woodland', 'regeneration', 'habitat'].includes(state.lens);
     const customMoistureCells = showMoisture && Array.isArray(area.moistureCells) && area.moistureCells.length > 0
       ? Object.freeze(area.moistureCells.slice())
       : Object.freeze([]);
@@ -738,6 +739,66 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       treeLabel(target.treeId) + ' in ' + areaName(target.areaId) + '.');
   }
 
+  // ---- UI Redesign Slice 3: the Overlays menu ------------------------------------------------------------------------------
+  // Which ground overlays the current woodland and lens can draw, read from what the server sent (presentation only): the
+  // light guide needs the Stage 4 ground readings, undergrowth and seedlings also need the ecology cells, and soil moisture is
+  // drawn only by the lenses that show it and only when the woodland carries moisture data.
+  const MOISTURE_LENSES = ['woodland', 'regeneration', 'habitat'];
+  function woodlandHasMoisture() {
+    if ((allAreas() || []).some((a) => Array.isArray(a.moistureCells) && a.moistureCells.length > 0)) return true;
+    return Boolean(state.ecology && currentMoistureSite());
+  }
+  function overlayAvailability() {
+    const ground = Boolean(state.stage4);
+    const cells = ground && Boolean(state.ecology);
+    return {
+      off: true,
+      light: ground,
+      undergrowth: cells,
+      seedlings: cells,
+      moisture: MOISTURE_LENSES.includes(state.lens) && woodlandHasMoisture(),
+    };
+  }
+  // The number of view aids drawing on the map now: a ground overlay, soil moisture, Crop and Habitat candidates.
+  function activeOverlayCount() {
+    const available = overlayAvailability();
+    let count = 0;
+    if (state.overlay !== 'off' && available[state.overlay]) count += 1;
+    if (available.moisture && !state.moistureHidden) count += 1;
+    if (state.candidateFilter.crop) count += 1;
+    if (state.candidateFilter.habitat) count += 1;
+    return count;
+  }
+  function renderOverlayMenu() {
+    const available = overlayAvailability();
+    let shownGround = 0;
+    for (const choice of document.querySelectorAll('[data-overlay-choice]')) {
+      const id = choice.getAttribute('data-overlay-choice');
+      choice.hidden = !available[id];
+      if (available[id] && id !== 'off') shownGround += 1;
+      choice.setAttribute('aria-checked', String(state.overlay === id));
+    }
+    byId('overlay-choices').hidden = shownGround === 0;
+    byId('overlay-none-note').hidden = shownGround > 0 || available.moisture;
+    const moisture = byId('overlay-moisture');
+    moisture.hidden = !available.moisture;
+    moisture.setAttribute('aria-pressed', String(!state.moistureHidden));
+    const lane = byId('lane-mode-toggle');
+    byId('lane-view-note').hidden = !lane.hidden;
+    const count = activeOverlayCount();
+    const badge = byId('overlays-badge');
+    badge.hidden = count === 0;
+    if (badge.textContent !== String(count)) badge.textContent = String(count);
+    const toggle = byId('overlays-toggle');
+    toggle.setAttribute('aria-label', count > 0 ? 'Overlays, ' + plural(count, 'overlay', 'overlays') + ' on' : 'Overlays');
+    toggle.setAttribute('title', count > 0 ? 'Overlays · ' + count + ' on' : 'Overlays');
+  }
+  function toggleMoistureOverlay() {
+    state.moistureHidden = !state.moistureHidden;
+    renderAll();
+    announce(state.moistureHidden ? 'Soil Moisture overlay hidden.' : 'Soil Moisture overlay shown.');
+  }
+
   // ---- 2.5D overhead snap (T) ---------------------------------------------------------------------------------------------
   // Camera only: the renderer tilts between its 40-degree view and straight down; the selection, hover target, Work Plan
   // marks and map coordinates are untouched and nothing is re-read.
@@ -771,12 +832,12 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     state.legendHidden = !next;
     const symbolCount = mapRenderer.setLegendExpanded(next, false);
     if (state.view) renderAll();
+    // Slice 3: "Show all symbols" is a switch inside the Map Key, so focus stays on it either way.
     if (moveFocus) {
-      const target = next ? byId('legend-hide') : byId('legend-toggle');
+      const target = byId('legend-toggle');
       if (target && !target.hidden) target.focus();
     }
-    announce(next ? 'Full map legend expanded (' + symbolCount + ' symbols). Press Escape to collapse.'
-      : 'Full map legend collapsed to compact contextual key.');
+    announce(next ? 'Map Key: showing all ' + symbolCount + ' map symbols.' : 'Map Key: showing the symbols this lens uses.');
   }
 
   // ---- Screen polish R1: blank start ------------------------------------------------------------------------------------
@@ -868,6 +929,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     startMenuResets = state.sessionResets || 0;
     byId('start-encyclopedia-note').hidden = true;
     byId('start-resume').hidden = !state.woodlandChosen;
+    renderStartMoney();
     menu.hidden = false;
     setStartMenuCovered(true);
     showStartPage('main');
@@ -893,9 +955,38 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // The menu closes by itself once a New Woodland or a Load has replaced the woodland behind it.
   function syncStartMenuAfterRender() {
     if (!isStartMenuOpen()) return;
+    // Slice 3: a survey opened from the menu's "Inspect a real woodland" replaces the screen, so the menu steps aside.
+    if (state.inspection) { closeStartMenu(false); return; }
     if (state.woodlandChosen && (state.sessionResets || 0) !== startMenuResets) { closeStartMenu(false); return; }
     // A woodland resumed by the start-up read (unsaved work, an advanced year) can be returned to.
     byId('start-resume').hidden = !state.woodlandChosen;
+    renderStartMoney();
+  }
+  // Slice 3: Money On / Off in Settings & Controls, offered while a woodland is open. It opens the same confirmation as the
+  // Woodland details button (a fresh Year-0 session); the label is the current mode.
+  function renderStartMoney() {
+    const row = byId('start-money');
+    if (!row) return;
+    row.hidden = !state.woodlandChosen || Boolean(state.inspection);
+    const text = isEconomyEnabled() ? 'Money: On' : 'Money: Off';
+    const labelNode = byId('start-economy-label');
+    if (labelNode.textContent !== text) labelNode.textContent = text;
+    byId('start-economy').setAttribute('aria-pressed', String(isEconomyEnabled()));
+  }
+  // Slice 3: "Inspect a real woodland" from the Starting Menu. When no woodland was open before, leaving the survey comes back
+  // to the Starting Menu instead of revealing the start-up woodland nobody chose.
+  let inspectionFromBlankStart = false;
+  function onStartInspect() {
+    inspectionFromBlankStart = !state.woodlandChosen;
+    openInspectionDialog();
+  }
+  function afterInspectionExit() {
+    if (!inspectionFromBlankStart) return false;
+    inspectionFromBlankStart = false;
+    state.woodlandChosen = false;
+    renderAll();
+    openStartMenu();
+    return true;
   }
 
   // ---- Slice 2: small floating menus (Advance Year split menu, More views, Overlays, Map Key) ----------------------------
@@ -906,12 +997,29 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     popup.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
   }
-  function closeFloatingMenus() {
+  // Slice 3: the Overlays menu and the Map Key are floating cards of the same family, so Esc and an outside click close them
+  // too. Focus that was inside a closing card goes back to the button that opened it.
+  const FLOATING_MENUS = [['advance-more', 'advance-menu'], ['side-more', 'side-more-menu'], ['overlays-toggle', 'overlays-panel'],
+    ['map-key-toggle', 'map-key-panel']];
+  const FLOATING_MENU_SELECTOR = FLOATING_MENUS.flat().map((id) => '#' + id).join(', ') + ', #explain-popover';
+  function closeFloatingMenus(keepFootCards) {
     let closed = false;
-    for (const [toggleId, popupId] of [['advance-more', 'advance-menu'], ['side-more', 'side-more-menu']]) {
-      if (byId(popupId) && !byId(popupId).hidden) { setPopup(toggleId, popupId, false); closed = true; }
+    for (const [toggleId, popupId] of FLOATING_MENUS) {
+      if (keepFootCards && (popupId === 'overlays-panel' || popupId === 'map-key-panel')) continue;
+      const popup = byId(popupId);
+      if (!popup || popup.hidden) continue;
+      const hadFocus = popup.contains(document.activeElement);
+      setPopup(toggleId, popupId, false);
+      if (hadFocus && byId(toggleId)) byId(toggleId).focus();
+      closed = true;
     }
     return closed;
+  }
+  // Overlays and Map Key open one at a time; a second click on the same button closes its card.
+  function toggleFootPopup(toggleId, popupId) {
+    const open = byId(popupId).hidden;
+    closeFloatingMenus();
+    setPopup(toggleId, popupId, open);
   }
   // The Encyclopedia is the next slice. Until then its buttons show a short, non-blocking notice that closes by itself.
   let encyclopediaTimer = 0;
@@ -1035,8 +1143,12 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   function viaPane(pane, control) {
     if (!control) return null;
     if (state.inspectorCollapsed) return { node: byId('inspector-toggle'), role: 'tab' };
-    if (byId('side').getAttribute('data-pane') !== pane) {
+    const openPane = byId('side').getAttribute('data-pane');
+    if (openPane !== pane) {
       if (pane === 'learn') return { node: byId('learn-open'), role: 'tab' };
+      // Slice 3: inside the More views the segmented strip is the visible way between them.
+      const strip = document.querySelector('#more-subtabs [data-pane-button="' + pane + '"]');
+      if (MORE_PANES.includes(openPane) && openPane !== 'learn' && strip && onScreen(strip)) return { node: strip, role: 'tab' };
       if (MORE_PANES.includes(pane) && byId('side-more-menu').hidden) return { node: byId('side-more'), role: 'tab' };
       return { node: document.querySelector('[data-pane-button="' + pane + '"]'), role: 'tab' };
     }
@@ -1309,9 +1421,10 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (planEyebrow) planEyebrow.textContent = 'Shared Work Plan · all racks';
     const laneToggle = byId('lane-mode-toggle');
     if (laneToggle) {
+      // Slice 3: a two-segment switch (Single rack | Adjacent racks); aria-pressed = single-rack view, which CSS highlights.
       laneToggle.hidden = allAreas().length < 2;
       laneToggle.setAttribute('aria-pressed', String(state.singleLaneMode));
-      laneToggle.textContent = state.singleLaneMode ? 'Single-rack focus: On' : 'Single-rack focus: Off';
+      laneToggle.setAttribute('title', state.singleLaneMode ? 'Showing the focused rack only (M)' : 'Showing the focused rack with its neighbours (M)');
     }
     const summaryEl = document.querySelector('.summary');
     if (summaryEl) summaryEl.classList.toggle('multi-lane', true);
@@ -1478,6 +1591,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     pane.classList.toggle('spot-mode', mode === 'spot');
     const sel = byId('overlay-select');
     if (sel.value !== state.overlay) sel.value = state.overlay;
+    renderOverlayMenu();
     // Explicit swap of the right-hand inspector body: exactly ONE panel is visible at a time (never stacks).
     const showPj = mode === 'tree' && currentJuvenile() !== null;
     byId('cell-panel').hidden = mode !== 'cell';
@@ -2038,6 +2152,13 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   function onKeyDown(event) {
     // The stand map is hidden during survey inspection, so its hotkeys and Escape layers do nothing there.
     if (state.inspection && !document.querySelector('dialog[open]')) return;
+    // Slice 3: ? opens the keyboard shortcuts card from anywhere on the page (Starting Menu and blank start included), but
+    // never while a dialog is open or the player is typing in a field.
+    if (isShortcutsKey(event)) {
+      event.preventDefault();
+      openShortcutsDialog();
+      return;
+    }
     // Slice 2: while the Starting Menu covers the screen, only Escape works (it returns to an open woodland).
     if (isStartMenuOpen()) {
       if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
@@ -2140,12 +2261,12 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (key === 't' || key === 'T') {
       event.preventDefault();
       toggleOverheadView();
-      return;
     }
-    if (key === '?') {
-      event.preventDefault();
-      openShortcutsDialog();
-    }
+  }
+
+  function isShortcutsKey(event) {
+    return event.key === '?' && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.altKey &&
+      !document.querySelector('dialog[open]') && !isTypingContext(event.target);
   }
 
   function exactIdKey(inputId) {
@@ -2195,6 +2316,10 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     byId('start-settings').addEventListener('click', () => showStartPage('settings'));
     byId('start-settings-back').addEventListener('click', () => showStartPage('main'));
     byId('start-shortcuts').addEventListener('click', openShortcutsDialog);
+    byId('start-inspect').addEventListener('click', onStartInspect);
+    byId('start-economy').addEventListener('click', openEconomyToggleDialog);
+    byId('inspect-dialog').addEventListener('close', () => { if (!state.inspection) inspectionFromBlankStart = false; });
+    hooks.afterInspectionExit = afterInspectionExit;
     byId('start-resume').addEventListener('click', () => closeStartMenu(true));
     byId('start-replay-intro').addEventListener('click', () => {
       byId('start-menu').hidden = true;
@@ -2228,9 +2353,19 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       setPopup('side-more', 'side-more-menu', open);
     });
     byId('side-more-menu').addEventListener('click', () => setPopup('side-more', 'side-more-menu', false));
-    // Overlays and Map Key pop up above the lens bar and stay open until toggled (view only).
-    byId('overlays-toggle').addEventListener('click', () => setPopup('overlays-toggle', 'overlays-panel', byId('overlays-panel').hidden));
-    byId('map-key-toggle').addEventListener('click', () => setPopup('map-key-toggle', 'map-key-panel', byId('map-key-panel').hidden));
+    // Overlays and Map Key pop up above the lens bar (view only). Slice 3: Esc, an outside click or the same button closes them.
+    byId('overlays-toggle').addEventListener('click', () => toggleFootPopup('overlays-toggle', 'overlays-panel'));
+    byId('map-key-toggle').addEventListener('click', () => toggleFootPopup('map-key-toggle', 'map-key-panel'));
+    byId('overlay-choices').addEventListener('click', (event) => {
+      const choice = event.target.closest('[data-overlay-choice]');
+      if (choice) setOverlay(choice.getAttribute('data-overlay-choice'));
+    });
+    byId('overlay-moisture').addEventListener('click', toggleMoistureOverlay);
+    // The More views' segmented strip (Slice 3) switches between Navigator, Trees, Results and Details.
+    byId('more-subtabs').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-pane-button]');
+      if (button) showPane(button.getAttribute('data-pane-button'));
+    });
     // The tutorial card's heading opens the lessons list; the Tree tab's foot offers the Work Plan once trees are in it.
     byId('tutorial-dock-lessons').addEventListener('click', () => { showPane('learn'); byId('learn-heading').focus(); });
     byId('add-foot-view-plan').addEventListener('click', () => { showPane('plan'); byId('plan-heading').focus(); });
@@ -2238,7 +2373,11 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (typeof document.addEventListener === 'function') {
       document.addEventListener('click', (event) => {
         const target = event.target;
-        if (!target || typeof target.closest !== 'function' || !target.closest('#advance-menu, #advance-more, #side-more-menu, #side-more')) closeFloatingMenus();
+        if (!target || typeof target.closest !== 'function') { closeFloatingMenus(); return; }
+        if (target.closest(FLOATING_MENU_SELECTOR)) return;
+        // Slice 3: the lens bar is where the Overlays and Map Key cards are anchored, so switching a lens (or the view) keeps an
+        // open card open and its contents follow the new lens; any other click outside closes it.
+        closeFloatingMenus(Boolean(target.closest('#lens-dock')));
       });
     }
     onPaneChange((pane) => { renderMoreTab(pane); refreshNextAction(); });

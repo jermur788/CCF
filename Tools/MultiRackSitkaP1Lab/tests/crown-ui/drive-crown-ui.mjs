@@ -772,7 +772,7 @@ async function overlayLayout(cdp) {
     await sleep(300);
     await clearanceChecks(cdp, 'MA-1');
     await shot(cdp, 'ma1-legend-alert-open');
-    await click(cdp, '#legend-hide');
+    await click(cdp, '#legend-toggle'); // UI Redesign Slice 3: the Map Key's Show all symbols switch collapses the full list
   }
   await setViewport(cdp, 1920, 1080);
 }
@@ -1088,7 +1088,7 @@ async function overlayZoomSuite(cdp) {
     const entries = await evaluate(cdp, "document.querySelectorAll('#legend li').length");
     log(`INFO R2 ${w}x${h}: full legend open with ${entries} entries`);
     await overlayZoomChecks(cdp, w, h, true);
-    await click(cdp, '#legend-hide');
+    await click(cdp, '#legend-toggle'); // UI Redesign Slice 3: the Map Key's Show all symbols switch collapses the full list
     await cameraClick(cdp, '#zoom-fit');
   }
   await setViewport(cdp, 1920, 1080);
@@ -1161,7 +1161,7 @@ async function setLegend(cdp, open) {
     await click(cdp, '#legend-toggle');
     await waitFor(cdp, "!document.getElementById('legend-panel').hidden", 'full legend open');
   } else if (!open && isOpen) {
-    await click(cdp, '#legend-hide');
+    await click(cdp, '#legend-toggle'); // UI Redesign Slice 3: the Map Key's Show all symbols switch collapses the full list
     await waitFor(cdp, "document.getElementById('legend-panel').hidden", 'full legend closed');
   }
   await sleep(300);
