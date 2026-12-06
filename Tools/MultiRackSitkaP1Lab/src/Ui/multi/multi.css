@@ -2091,6 +2091,13 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
     max-width: calc(100% + var(--s2-gap) - var(--pop-clear) - var(--s2-minimap-w) - var(--s2-card-gap));
   }
 }
+/* Review R10: below 1152 px the band between the tutorial card and the right-hand panel is too narrow for a card and the
+   mini-map side by side (the cards fell to 128 px at 1024 and clipped their labels). While a card is open the mini-map steps
+   aside, and the card may use the freed width up to the foot's edge. The mini-map returns as soon as the card closes. */
+@media (min-width: 1024px) and (max-width: 1151px) {
+  .ov-foot:has(.ov-foot-pops > .ov-pop:not([hidden])) .woodland-minimap { display: none; }
+  .ov-foot:has(.ov-foot-pops > .ov-pop:not([hidden])) .ov-foot-pops > .ov-pop { max-width: calc(100% - var(--pop-clear)); }
+}
 @media (min-width: 1024px) and (max-width: 1599px) {
   /* Slightly tighter rows keep more of the full symbol list in view at laptop heights. */
   .map-key-panel .legend li { padding: .2rem 0; }

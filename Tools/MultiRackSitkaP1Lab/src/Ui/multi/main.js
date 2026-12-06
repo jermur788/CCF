@@ -1049,12 +1049,15 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   function wireFootCardFocus(toggleId, popupId) {
     const toggle = byId(toggleId);
     const popup = byId(popupId);
+    // Review R9: Shift+Tab on the button (card open) enters the card too, at its last control, so the open card is reached
+    // from its own button in both directions. Esc, a re-click or an outside click closes it as before.
     toggle.addEventListener('keydown', (event) => {
-      if (event.key !== 'Tab' || event.shiftKey || popup.hidden) return;
-      const first = tabbableIn(popup)[0];
-      if (!first) return;
+      if (event.key !== 'Tab' || event.defaultPrevented || popup.hidden) return;
+      const inside = tabbableIn(popup);
+      const target = event.shiftKey ? inside[inside.length - 1] : inside[0];
+      if (!target) return;
       event.preventDefault();
-      first.focus();
+      target.focus();
     });
     popup.addEventListener('keydown', (event) => {
       if (event.key !== 'Tab') return;
