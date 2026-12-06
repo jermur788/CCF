@@ -8,6 +8,7 @@ import { OrbitControls } from './vendor/OrbitControls.js';
 import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
 import { buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
+import { competitorToggleFor } from './competitor-badges.js';
 
 const DEFAULT_POLAR_RAD = (40 * Math.PI) / 180; // ~40 deg off vertical (within 35-45 deg requirement)
 const DEFAULT_AZIMUTH_RAD = (22 * Math.PI) / 180;
@@ -145,6 +146,7 @@ export function createView25dRenderer() {
   let onPointerLeave = null;
   // Pointer cursor over a selectable tree (same raycast as hitTestClientPoint), Select Tree mode only.
   let lastPointer = null; // last hover position over the canvas, or null once the pointer has left it
+  let lastCompetitorToggle = null; // last 2.5D click that toggled a badged competitor (diagnostics only)
   let cursorOnTree = false;
   let cursorRaf = 0;
   let onContextMenu = null;
@@ -1091,6 +1093,14 @@ export function createView25dRenderer() {
       const hit = hitTestClientPoint(event.clientX, event.clientY);
       if (!hit) return;
       const mapMode = lastFrame ? lastFrame.mapMode : 'tree';
+      // Playtest fix: a click on a badged competitor of the selected reference toggles its checked state through the same
+      // 'rank-toggle' path as the Competitors panel and the 2D rank pills; the reference stays selected.
+      const toggle = competitorToggleFor(lastFrame, currentBuild && currentBuild.management ? currentBuild.management.competitorBadges : null, hit);
+      if (toggle) {
+        lastCompetitorToggle = { ...toggle, atMs: Number(performance.now().toFixed(1)) };
+        emitIntent(createMapIntent(MAP_INTENT_KINDS.RANK_TOGGLE, toggle));
+        return;
+      }
       if (hit.hitKind === 'tree' && hit.treeId && mapMode === 'tree') {
         emitIntent(createMapIntent(MAP_INTENT_KINDS.SELECT_TREE, {
           areaId: hit.areaId,
@@ -1339,6 +1349,8 @@ export function createView25dRenderer() {
       // Selection polish: the canvas cursor actually applied (computed style) and the last right / middle click outcome.
       cursor: canvasEl ? { onTree: cursorOnTree, inline: canvasEl.style.cursor, computed: getComputedStyle(canvasEl).cursor, heldButton: presses.active ? presses.active.button : null } : null,
       quickMark: { ...quickMarkInfo, lastRequest: quickMarkInfo.lastRequest ? { ...quickMarkInfo.lastRequest } : null },
+      // Last click on a badged competitor that toggled its checked state (rank-toggle intent) instead of selecting it.
+      competitorToggle: lastCompetitorToggle ? { ...lastCompetitorToggle } : null,
       crownOpacity: primitives ? {
         reduced: crownOpacityReduced,
         crownMaterials: Object.values(primitives.crownMaterials).map((m) => ({ name: m.name, opacity: m.opacity, transparent: m.transparent, depthWrite: m.depthWrite })),

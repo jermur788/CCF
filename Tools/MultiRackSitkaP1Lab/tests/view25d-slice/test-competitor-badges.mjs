@@ -6,13 +6,18 @@
 // - the badge state follows the same inputs as the panel / Work Plan: 'draft' when ticked (frame.draftIds), 'pending' /
 //   'approved' from the Fell status, otherwise 'competitor'; ticking a competitor changes only that badge;
 // - badges float above the crown (anchor > drawn top) and are drawn on top of the canopy (depthTest off, high render order);
-// - selection change follows the new report; deselect / no report draws no badges;
+// - badges use the competitor-ring gate: one badge per drawn competitor ring (selected Crop Tree reference); an ordinary
+//   selected reference with an engine report shows zero badges and zero rings; selection change follows the new report;
+//   deselect / no report draws no badges;
+// - click routing (competitorToggleFor): a click on a badged competitor of the selected reference yields the shared
+//   'rank-toggle' payload (rank, pressed from the draft ids, disabled from the engine blockedReason) instead of a selection;
+//   the reference itself, other trees, other racks, Inspect Cell mode and ground hits keep their normal meaning;
 // - never pickable: raycast no-op, in no pick list, a downward ray through a badge hits the tree, not the badge;
 // - the crisp numbers 1-5 are painted in order; the badge texture, geometry and material are released exactly once when the
 //   build is disposed (selection clears / view switches), and a second dispose does nothing.
 import assert from 'node:assert/strict';
 import { Raycaster, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
-import { COMPETITOR_BADGE, competitorBadgeRecords, createCompetitorBadgeLayer } from '../../src/Ui/multi/map/view25d/competitor-badges.js';
+import { COMPETITOR_BADGE, competitorBadgeRecords, competitorToggleFor, createCompetitorBadgeLayer } from '../../src/Ui/multi/map/view25d/competitor-badges.js';
 import { OVERHEAD_CLEARANCE_M, buildStandScene, createSharedPrimitives } from '../../src/Ui/multi/map/view25d/geometry.js';
 
 let passed = 0;
@@ -63,7 +68,7 @@ const items = [];
 for (let i = 0; i < 12; i++) {
   items.push({ treeId: 'MA-B-' + String(i + 1).padStart(4, '0'), u: 8 + (i % 4) * 6, v: 8 + Math.floor(i / 4) * 6, xM: 8 + (i % 4) * 6, zM: 8 + Math.floor(i / 4) * 6,
     elevationM: 0, dbhCm: 26 + i, heightM: 16 + (i % 5) * 0.8, crownBaseM: 6, radiusM: 2.4, status: i === 6 ? 'PendingFell' : i === 9 ? 'ApprovedFell' : 'Living',
-    speciesId: i % 3 === 0 ? 'sessile-oak' : 'sitka-spruce', isCrop: i === 5, standsAsSnag: false, decayStageIndex: -1 });
+    speciesId: i % 3 === 0 ? 'sessile-oak' : 'sitka-spruce', isCrop: i === 5 || i === 2, standsAsSnag: false, decayStageIndex: -1 });
 }
 const area = { areaId: 'MA-B', extent: { minXM: 0, minZM: 0, sideM: 40 }, polygon: [{ xm: 0, zm: 0 }, { xm: 40, zm: 0 }, { xm: 40, zm: 40 }, { xm: 0, zm: 40 }], groundElevations: [], planted: [], items };
 const id = (n) => 'MA-B-' + String(n).padStart(4, '0');
@@ -88,6 +93,31 @@ const watchBuild = (b) => {
     `selected Crop Tree ${id(6)}: badges 1-5 on ${topFiveA.join(', ')} in exact engine order`);
   ok(JSON.stringify(mg1.map((r) => r.state)) === '["approved","draft","pending","competitor","competitor"]',
     'badge states sync with the panel tick (draftIds -> draft) and the Work Plan statuses (PendingFell -> pending, ApprovedFell -> approved)');
+  const rings1 = b1.management.competitors.map((c) => c.treeId);
+  ok(rings1.length === 5 && JSON.stringify([...rings1].sort()) === JSON.stringify(mg1.map((r) => r.treeId).sort()),
+    'one badge per drawn competitor ring / connector (5 badges, 5 rings, same trees)');
+  // An ordinary selected reference (not a Crop Tree) with an engine report: the ring gate draws nothing, so no badges either.
+  const plain = buildStandScene(frameOf(id(4), [id(8), id(3), id(12)]), primitives);
+  ok(plain.management.competitorBadges.length === 0 && plain.management.competitors.length === 0 && plain.competitorBadges === null &&
+    !plain.rootGroup.children.some((o) => o.name === 'competitor-badges'),
+    `ordinary selected reference ${id(4)} (not a Crop Tree) with an engine report: zero badges and zero competitor rings`);
+  plain.dispose();
+  // Click routing: a click on a badged competitor toggles its checked state (shared rank-toggle path), never re-selects.
+  const f1 = { ...frameOf(id(6), topFiveA, [id(2)]) };
+  f1.competition = { targetTreeId: id(6), topFive: topFiveA.map((treeId) => ({ treeId, blockedReason: treeId === id(7) ? 'Already pending Fell' : null })) };
+  const hit = (treeId, extra = {}) => ({ hitKind: 'tree', areaId: 'MA-B', treeId, ...extra });
+  const tDraft = competitorToggleFor(f1, mg1, hit(id(2)));
+  const tPlain = competitorToggleFor(f1, mg1, hit(id(11)));
+  const tBlocked = competitorToggleFor(f1, mg1, hit(id(7)));
+  ok(JSON.stringify(tDraft) === JSON.stringify({ areaId: 'MA-B', treeId: id(2), rank: 2, pressed: true, disabled: false }) &&
+    JSON.stringify(tPlain) === JSON.stringify({ areaId: 'MA-B', treeId: id(11), rank: 4, pressed: false, disabled: false }) &&
+    tBlocked && tBlocked.rank === 3 && tBlocked.disabled === true,
+    'clicking badged competitors yields rank-toggle payloads: rank 2 checked -> pressed (untick), rank 4 -> tick, rank 3 pending -> disabled (page explains)');
+  ok([competitorToggleFor(f1, mg1, hit(id(6))), competitorToggleFor(f1, mg1, hit(id(9))), competitorToggleFor(f1, mg1, hit(id(2), { areaId: 'MA-C' })),
+    competitorToggleFor({ ...f1, mapMode: 'cell' }, mg1, hit(id(2))), competitorToggleFor({ ...f1, competition: null }, mg1, hit(id(2))),
+    competitorToggleFor(f1, mg1, { hitKind: 'ground', areaId: 'MA-B' }), competitorToggleFor(f1, [], hit(id(2))),
+    competitorToggleFor({ ...f1, selection: { kind: 'tree', areaId: 'MA-B', id: id(3) } }, mg1, hit(id(2)))].every((x) => x === null),
+    'the reference itself, a non-competitor, another rack, Inspect Cell mode, no report, a ground hit, no badge or a stale report keep the normal click');
   const tops = new Map(items.map((t) => [t.treeId, t.heightM]));
   ok(mg1.every((r) => r.topY === tops.get(r.treeId) && r.y > r.topY + OVERHEAD_CLEARANCE_M + 0.5),
     'every badge floats above its own crown top and above the overhead competitor ring (crowns never hide it)');
@@ -102,7 +132,7 @@ const watchBuild = (b) => {
   // Panel tick on competitor #4 changes only that badge.
   const b2 = buildStandScene(frameOf(id(6), topFiveA, [id(2), id(11)]), primitives);
   ok(JSON.stringify(b2.management.competitorBadges.map((r) => r.state)) === '["approved","draft","pending","draft","competitor"]', 'ticking competitor 4 in the panel turns badge 4 to the checked (draft) state, nothing else changes');
-  // Selection change: another selected tree's report.
+  // Selection change: another selected Crop Tree's report.
   const topFiveB = [id(12), id(4), id(8)];
   const b3 = buildStandScene(frameOf(id(3), topFiveB), primitives);
   ok(JSON.stringify(b3.management.competitorBadges.map((r) => [r.rank, r.treeId])) === JSON.stringify(topFiveB.map((t, i) => [i + 1, t])),

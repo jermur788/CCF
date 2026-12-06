@@ -25,6 +25,8 @@
 # the earthy central rack (rack-earth material, rut UVs, brash feathering) vs the outside-only grey gravel access road;
 # U20 (test-hedge-entrance.mjs) the 4.5-5.5 m hedge entrance with rounded ends in line with the rack; U21
 # (test-competitor-badges.mjs) the ranked 1-5 competitor badges (engine order, state sync, non-pickable, disposal).
+# Review round 1: P08 clicks a competitor in the 2.5D view; Phase F (driver --perf-only 1, VIEW25D_ANGLE=gl) times pan / orbit
+# on the host GPU (the Linux runner was used for it; Edge keeps its default renderer).
 # Usage: tests/view25d-slice/run-view25d-slice-edge.sh <evidence-dir outside the repository>
 set -uo pipefail
 

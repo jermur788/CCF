@@ -12,6 +12,8 @@
 # Env:   CHROME (default /usr/bin/chromium), DOTNET (default dotnet in PATH), NODE (default node in PATH),
 #        VIEWPORTS (default "1920x1080"), DRIVER_ARGS (extra driver flags, e.g. "--only-workshop 1"),
 #        SAVE_SCREENSHOTS (default 1 for the first viewport), SKIP_UNIT=1, SKIP_DRIVE=1.
+#        VIEW25D_ANGLE (default swiftshader; 'gl' runs the driver's Chromium on the host GPU, e.g. with
+#        DRIVER_ARGS="--perf-only 1" for the pan / orbit frame-time pass).
 set -uo pipefail
 
 p1_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"

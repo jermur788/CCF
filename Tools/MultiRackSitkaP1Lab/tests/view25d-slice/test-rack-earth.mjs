@@ -11,14 +11,18 @@
 //   drawn floor, never pickable;
 // - grey crushed stone is drawn only on the outside access road (surround.js, with an entrance): every road vertex lies
 //   outside the stand polygons, the road ends at the stand edge, its material is 'paths-road-gravel' (approved gravel maps
-//   when supplied, plain stone grey otherwise) and disposing the surround never releases the shared gravel textures.
+//   when supplied, plain stone grey otherwise) and disposing the surround never releases the shared gravel textures;
+// - regression (review round 1): with adjoining oblique trapezoid lanes the access road has zero vertices strictly inside the
+//   woodland and its mouth stays aligned with the rack / entrance; with a partly cut rack (5 clear modules, 5 trunk-blocked)
+//   brash lies only beside the drawn (clear) modules.
 import assert from 'node:assert/strict';
 import { Matrix4, Raycaster, Texture, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import {
   RACK_BRASH, RACK_EARTH_MATERIAL_NAME, RACK_EARTH_PLAIN_COLOUR, RACK_EARTH_PLAIN_MATERIAL_NAME,
   buildStandScene, createSharedPrimitives, rackUvFrame, worldZFromSceneZ,
 } from '../../src/Ui/multi/map/view25d/geometry.js';
-import { SURROUND_ENTRANCE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout } from '../../src/Ui/multi/map/view25d/surround.js';
+import { SURROUND_ENTRANCE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, depthInsideFootprint, surroundFootprintOf } from '../../src/Ui/multi/map/view25d/surround.js';
+import { derivePathsRoadLayout } from '../../src/Ui/multi/map/view25d/paths-road.js';
 import { ringsOf, unionDistance } from './surround-test-helpers.mjs';
 
 let passed = 0;
@@ -146,6 +150,57 @@ ok(plainRoad.material.name === SURROUND_ENTRANCE.gravelPlainMaterial && Math.max
   'before the gravel maps are ready the access road is plain stone grey');
 plainSurround.dispose();
 assets.dispose();
+
+// ---- 6. Regression: oblique trapezoid lanes, gravel never inside the woodland -----------------------------------------
+{
+  const trap = [{ areaId: 'T1', polygon: P([[-20, 0], [0, 40], [40, 40], [20, 0]]), groundElevations: [], planted: [], items: [] },
+    { areaId: 'T2', polygon: P([[0, 40], [20, 80], [60, 80], [40, 40]]), groundElevations: [], planted: [], items: [] }];
+  const e = derivePathsRoadLayout(trap).road.edge;
+  const tl = deriveSurroundLayout(trap, undefined, { entrance: { rackStart: e.start, rackEnd: e.end } });
+  const tAssets = createSurroundAssets();
+  const tb = buildSurroundLayer(tl, tAssets, {});
+  const road = tb.rootGroup.children.find((o) => o.name === 'surround-access-road').geometry.getAttribute('position');
+  const fpT = surroundFootprintOf(trap);
+  let strict = 0, strictDepth = 0;
+  for (let i = 0; i < road.count; i++) {
+    const x = road.getX(i), z = -road.getZ(i);
+    // The reviewer's independent test of the union of both trapezoids (1e-6 m margin) and the footprint depth.
+    if (z > 1e-6 && z < 80 - 1e-6 && x > 0.5 * (z - 40) + 1e-6 && x < 40 + 0.5 * (z - 40) - 1e-6) strict += 1;
+    if (depthInsideFootprint(fpT, x, z) > 1e-6) strictDepth += 1;
+  }
+  const ent = tl.perimeter.entrance, line = tl.accessRoad.line;
+  const last = line[line.length - 1], prev = line[line.length - 2];
+  const legLen = Math.hypot(last[0] - prev[0], last[1] - prev[1]);
+  const legDir = [(last[0] - prev[0]) / legLen, (last[1] - prev[1]) / legLen];
+  ok(road.count > 100 && strict === 0 && strictDepth === 0,
+    `oblique trapezoid lanes: 0 of ${road.count} access-road vertices strictly inside the woodland (union test with 1e-6 m margin and footprint depth)`);
+  ok(ent.available && Math.abs(last[0] - ent.rackEnd.xM) < 1e-9 && Math.abs(last[1] - ent.rackEnd.zM) < 1e-9 &&
+    Math.abs(legDir[0] * ent.axis.x + legDir[1] * ent.axis.z + 1) < 1e-3 && Math.abs((ent.centre.xM - ent.rackEnd.xM) * ent.axis.z - (ent.centre.zM - ent.rackEnd.zM) * ent.axis.x) < 1e-3 &&
+    tb.summary.accessRoad.mouthVerticesClipped > 0 && Math.abs(line[0][1] - tl.laneZ(line[0][0])) < 1e-9,
+    `oblique mouth: the road comes in along the rack line through the entrance (${ent.centre.xM}, ${ent.centre.zM}) to the rack end, its mouth clipped to the boundary (${tb.summary.accessRoad.mouthVerticesClipped} vertices); ${tl.accessRoad.shape} route of ${tl.accessRoad.lengthM.toFixed(1)} m from the lane`);
+  tb.dispose();
+  tAssets.dispose();
+}
+
+// ---- 7. Regression: partly cut rack, brash only beside the drawn (clear) modules ---------------------------------------
+{
+  const blockers = [22, 26, 30, 34, 38].map((z, k) => tree('blk' + k, 39.5, z));
+  const partial = { ...frame, visibleAreas: [rectArea('A', 0, [...sitkaTrees('a', 0), ...blockers]), rectArea('B', 40, sitkaTrees('b', 40))] };
+  const pb = buildStandScene(partial, primitives);
+  const ppr = pb.ground.pathsRoad;
+  const runs = ppr.rackBrash.drawnRunsM;
+  const clearMods = ppr.road.modules.filter((m) => m.clear);
+  const brashMesh = meshesOf(pb).find((m) => m.userData.role === 'rack-brash');
+  const zs = [];
+  for (let i = 0; i < brashMesh.count; i++) { const m = new Matrix4(); brashMesh.getMatrixAt(i, m); zs.push(-new Vector3().setFromMatrixPosition(m).z); }
+  const clearZ = clearMods.map((m) => m.centre.zM);
+  const zMin = Math.min(...clearZ) - 2, zMax = Math.max(...clearZ) + 2;
+  ok(clearMods.length === 5 && ppr.road.modules.length === 10 && zMax <= 20 + 1e-6 && runs.length === 5,
+    `partial cut: 5 of 10 rack modules drawn (clear Z ${zMin}-${zMax} m), 5 trunk-blocked`);
+  ok(zs.length > 10 && zs.every((z) => z >= zMin - 1e-6 && z <= zMax + 1e-6),
+    `partial cut: all ${zs.length} brash pieces lie beside the drawn modules (Z ${Math.min(...zs).toFixed(2)}-${Math.max(...zs).toFixed(2)} m), none beside the blocked half`);
+  pb.dispose();
+}
 
 build.dispose();
 primitives.dispose();

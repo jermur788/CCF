@@ -46,6 +46,24 @@ export function competitorBadgeRecords(competition, anchors) {
   return out;
 }
 
+// Click routing in the 2.5D view: a primary click on a competitor that shows a badge (so its ring is drawn too) while its
+// competition reference is the selected tree TOGGLES that competitor's checked (draft) state, exactly like the Competitors
+// panel tick and the 2D rank pill, instead of changing the reference. Returns the payload of the shared 'rank-toggle' map
+// intent ({ areaId, treeId, rank, pressed, disabled }), or null when the click should keep its normal meaning (select the
+// tree / propose a point): no reference, not Select Tree mode, another rack, the reference itself, or a tree without a
+// badge. `badges` are the drawn badge records ({ rank, treeId }); `pressed` comes from the frame's draft ids and `disabled`
+// from the engine entry's blockedReason (plan locked, crop gate, already pending ...), so the page applies its own rules.
+export function competitorToggleFor(frame, badges, hit) {
+  if (!frame || frame.mapMode !== 'tree' || !hit || hit.hitKind !== 'tree' || !hit.treeId) return null;
+  const sel = frame.selection, comp = frame.competition;
+  if (!sel || sel.kind !== 'tree' || !comp || comp.targetTreeId !== sel.id || hit.areaId !== sel.areaId || hit.treeId === sel.id) return null;
+  const badge = (badges || []).find((b) => b.treeId === hit.treeId);
+  if (!badge) return null;
+  const entry = (comp.topFive || [])[badge.rank - 1];
+  if (!entry || entry.treeId !== hit.treeId) return null;
+  return { areaId: hit.areaId, treeId: hit.treeId, rank: badge.rank, pressed: (frame.draftIds || []).includes(hit.treeId), disabled: Boolean(entry.blockedReason) };
+}
+
 function defaultCanvas(width, height) {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
   const c = document.createElement('canvas');

@@ -12,6 +12,7 @@
 //   pine GPU resources are released exactly once.
 // In Node there is no Image decoder, so assets are geometry-only (untextured) and ready synchronously.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { Matrix4, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import {
   ASSET_SPECIES,
@@ -112,6 +113,28 @@ const sitkaRealBark = sitkaLiving.primitives.find((p) => p.texture === 'sitka-sp
 ok(sitkaRealBark.name === 'asset-sitka-spruce-realistic-bark' && sitkaRealBark.vertexColors === true && sitkaRealBark.normalScale.x === 2 &&
   sitkaRealBark !== sitkaBark && sitkaLiving.primitives.every((p) => p.geometry.getAttribute('color')) && sitkaLiving.triangles === 10414,
   'Sitka living tree = realistic workshop model (10,414-triangle LOD0, COLOR_0 tint, realistic bark material at GLB normal scale 2)');
+// The retained V2 LIVING fallback (used if the TREES block fails to decode) keeps its exact V2 materials and geometry: force
+// a TREES decode failure in a fresh module instance and check the V2 living Sitka as the original oracle did.
+{
+  const treesProv = JSON.parse(readFileSync(new URL('../../src/Ui/multi/map/view25d/assets/trees-provenance.json', import.meta.url), 'utf8'));
+  const treesB64 = 4 * Math.ceil(treesProv.output.binaryBlobBytes / 3);
+  const realAtob = globalThis.atob;
+  globalThis.atob = (s) => { if (s.length === treesB64) throw new Error('forced TREES decode failure'); return realAtob(s); };
+  let fb;
+  try {
+    const Gf = await import('../../src/Ui/multi/map/view25d/geometry.js?case=v2-living-fallback');
+    fb = Gf.createAssetPrimitives();
+  } finally {
+    globalThis.atob = realAtob;
+  }
+  const v2Living = fb.modelFor('sitka-spruce', 'mature', 0);
+  const v2Bark = v2Living.primitives.find((p) => p.texture === 'sitka-spruce-bark').material;
+  ok(fb.diagnostics().trees.state === 'unavailable' && v2Living.triangles === 11522 &&
+    v2Bark.name === 'asset-sitka-spruce-bark' && v2Bark.vertexColors === false && v2Bark.normalScale.x === 0.7 &&
+    v2Living.primitives.every((p) => !p.geometry.getAttribute('color')),
+    'forced TREES decode failure: the V2 living Sitka fallback keeps its V2 materials/geometry (per-species bark, no vertex colours, normal scale 0.7, 11,522 triangles)');
+  fb.dispose();
+}
 const diag = assets.diagnostics();
 ok(diag.pine && diag.pine.textures.length === 6 && diag.materials.includes('asset-scots-pine-bark-upper') && diag.models === 45 &&
   JSON.stringify(diag.trianglesPerTree[PINE].mature) === JSON.stringify([9628, 2794, 410]),

@@ -129,23 +129,25 @@ of these three species in place**: it uses the same model keys (`<species>:<vari
 (`<species>-bark`, `<species>-bark-normal`, `<species>-foliage`), and `geometry.js` lets them take precedence once TREES has
 decoded. If TREES ever fails to decode, the V2 living models and textures are used exactly as before.
 
-* Inputs (pinned by SHA-256): 14 GLBs (`sitka-spruce-mature-lod{0,1}`, `sessile-oak-mature-lod{0,1,2}`,
-  `beech-mature{,-s11,-s17}-lod{0,1,2}`) and the 1k bark albedo / bark normal / foliage albedo textures of each species.
+* Inputs (pinned by SHA-256): 15 GLBs (`sitka-spruce-mature-lod{0,1,2}`, `sessile-oak-mature-lod{0,1,2}`,
+  `beech-mature{,-s11,-s17}-lod{0,1,2}`), the 1k bark albedo / bark normal / foliage albedo textures of each species and the
+  Sitka LOD2 impostor atlas (`sitka_impostor_albedo.png`, 1280 x 1024).
   The manifest reference dimensions are cross-checked (Sitka 22 m / 0.34 m / 8.0 m / 2.8 m, oak 20 / 0.43 / 7.0 / 4.7,
   beech 23 / 0.40 / 8.0 / 4.1: the same values as V2, so the existing trunk / crown scaling formula applies unchanged).
 * Variants: Sitka and oak have one approved model each, aliased to `mature` / `dominant` / `suppressed` (art labels only);
   beech uses mature / s11 / s17. Aliased variants share one instance bucket group at runtime (no extra draw calls).
-* Sitka LOD slot 2 is a far LOD **derived offline** from the approved LOD1 (`derive_far_lod`: trunk kept, crown branch tubes
-  dropped, every 4th foliage card kept and enlarged x1.8 about its own centre; 718 triangles). The workshop LOD2 is a
-  22-triangle crossed-plane impostor that its own handoff reports looks poor from the 48-degree view, and the full LOD1 on every
-  far tree cost about 4x the old far-LOD frame time in the 1,344-tree telemetry stand. Needs owner visual sign-off.
+* Every LOD slot is the workshop file of that LOD. The Sitka LOD2 is the approved 22-triangle impostor (16-triangle trunk +
+  6-triangle crossed planes with the impostor atlas, alpha cut-out 0.5, COLOR_0 tint; COLOR_1 helper data unused). The
+  workshop handoff notes it may read weakly from the 48-degree view: an owner visual-review note. Its painted planes span the
+  whole tree, so with an engine crown base far above the reference 8 m the painted trunk part can sit above the ground while
+  the real Trunk node still meets the ground.
 * Materials: one bark material per species (trunk bark, crown branches and Sitka deadwood; each GLB `baseColorFactor` is
   folded into that primitive's `COLOR_0` tint offline, identical Lambert result) and one foliage material per species (alpha
-  cut-out 0.45, double-sided, `COLOR_0` tint). At most three batches per species and LOD.
-* Textures: 8 embedded once each, byte-for-byte. The Sitka bark normal map is byte-identical to the Scots pine lower-bark
+  cut-out 0.45, double-sided, `COLOR_0` tint), plus the Sitka impostor material. At most three batches per species and LOD.
+* Textures: 9 embedded once each, byte-for-byte (8 1k bark / foliage maps + the Sitka impostor atlas). The Sitka bark normal map is byte-identical to the Scots pine lower-bark
   normal map already in the PINE block, so it is **shared** (`meta.sharedWith`, `uri: null`): the runtime attaches the pine
   texture when the pine group is ready. Foliage normal maps are not embedded (lean bundle; V2 had none either).
-* Not embedded: masters, the Sitka LOD2 impostor and its atlas, 2k / displacement / roughness maps, foliage normal maps.
+* Not embedded: masters, 2k / displacement / roughness maps, foliage normal maps, the impostor COLOR_1 attribute.
 
 ```
 python3 -I -B pack-trees.py --workshop /media/jer/ZX20/CCF-Asset-Workshop/Realistic-Tree-Pilot-20261202
