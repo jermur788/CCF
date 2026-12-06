@@ -628,7 +628,7 @@
           <!-- UI Redesign Slice 3: the Overlays menu. A floating rounded card above the lens bar (view only). Ground overlays list
                only what the current woodland and lens can draw; the hidden #overlay-select stays as the programmatic hook older
                drivers use, and main.js keeps it in step with the visible choices. Dismissed by Esc, an outside click or Overlays. -->
-          <section id="overlays-panel" class="ov-pop overlays-panel" aria-labelledby="overlays-title" hidden>
+          <section id="overlays-panel" class="ov-pop overlays-panel" aria-labelledby="overlays-title" tabindex="-1" hidden>
             <header class="pop-head">
               <h2 id="overlays-title" class="pop-title">Overlays</h2>
               <p class="pop-note">Change what you see, never the woodland.</p>
@@ -670,7 +670,7 @@
           </section>
           <!-- UI Redesign Slice 3: the Map Key. A compact floating legend of the symbols the current lens uses, with one switch to
                show every symbol (#legend-toggle drives the full list in #legend-panel). Dismissed by Esc or an outside click. -->
-          <section id="map-key-panel" class="ov-pop map-key-panel" aria-labelledby="map-key-title" hidden>
+          <section id="map-key-panel" class="ov-pop map-key-panel" aria-labelledby="map-key-title" tabindex="-1" hidden>
             <header class="pop-head">
               <h2 id="map-key-title" class="pop-title">Map Key</h2>
               <p id="legend-context-label" class="pop-note legend-context-label">Woodland lens symbols</p>

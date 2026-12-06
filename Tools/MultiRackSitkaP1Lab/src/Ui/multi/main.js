@@ -772,11 +772,16 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   function renderOverlayMenu() {
     const available = overlayAvailability();
     let shownGround = 0;
-    for (const choice of document.querySelectorAll('[data-overlay-choice]')) {
+    const choices = Array.from(document.querySelectorAll('[data-overlay-choice]'));
+    const tabStop = choices.find((choice) => available[choice.getAttribute('data-overlay-choice')] &&
+      state.overlay === choice.getAttribute('data-overlay-choice')) || choices.find((choice) => available[choice.getAttribute('data-overlay-choice')]);
+    for (const choice of choices) {
       const id = choice.getAttribute('data-overlay-choice');
       choice.hidden = !available[id];
       if (available[id] && id !== 'off') shownGround += 1;
       choice.setAttribute('aria-checked', String(state.overlay === id));
+      // Review R2: roving tabindex, so the group is one Tab stop on its checked (or first offered) choice.
+      choice.setAttribute('tabindex', choice === tabStop ? '0' : '-1');
     }
     byId('overlay-choices').hidden = shownGround === 0;
     byId('overlay-none-note').hidden = shownGround > 0 || available.moisture;
@@ -1002,24 +1007,89 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   const FLOATING_MENUS = [['advance-more', 'advance-menu'], ['side-more', 'side-more-menu'], ['overlays-toggle', 'overlays-panel'],
     ['map-key-toggle', 'map-key-panel']];
   const FLOATING_MENU_SELECTOR = FLOATING_MENUS.flat().map((id) => '#' + id).join(', ') + ', #explain-popover';
-  function closeFloatingMenus(keepFootCards) {
+  const FOOT_CARDS = { 'overlays-panel': 'overlays-toggle', 'map-key-panel': 'map-key-toggle' };
+  // reclaimLostFocus (outside click only): a click on the bare map drops focus to the page body, so a foot card closing
+  // that way also hands focus back to its button. A click on another control keeps the focus that control took.
+  function closeFloatingMenus(keepFootCards, reclaimLostFocus) {
     let closed = false;
     for (const [toggleId, popupId] of FLOATING_MENUS) {
-      if (keepFootCards && (popupId === 'overlays-panel' || popupId === 'map-key-panel')) continue;
+      const footCard = Boolean(FOOT_CARDS[popupId]);
+      if (keepFootCards && footCard) continue;
       const popup = byId(popupId);
       if (!popup || popup.hidden) continue;
-      const hadFocus = popup.contains(document.activeElement);
+      const active = document.activeElement;
+      const hadFocus = popup.contains(active);
+      const lostFocus = Boolean(reclaimLostFocus && footCard && (!active || active === document.body));
       setPopup(toggleId, popupId, false);
-      if (hadFocus && byId(toggleId)) byId(toggleId).focus();
+      if ((hadFocus || lostFocus) && byId(toggleId)) byId(toggleId).focus();
       closed = true;
     }
     return closed;
   }
   // Overlays and Map Key open one at a time; a second click on the same button closes its card.
+  // Review R1: both cards come before the lens bar in the page, so opening one moves focus to the card itself (its first
+  // Tab then reaches the card's first control), and closing it by its button keeps focus on that button.
   function toggleFootPopup(toggleId, popupId) {
-    const open = byId(popupId).hidden;
+    const popup = byId(popupId);
+    const open = popup.hidden;
     closeFloatingMenus();
     setPopup(toggleId, popupId, open);
+    if (open && typeof popup.focus === 'function') popup.focus();
+    else if (!open) byId(toggleId).focus();
+  }
+  // The keyboard path through a foot card, as if it sat right after its button: Tab on the button (card open) enters the
+  // card, Shift+Tab from the card's start returns to the button, and Tab past the card's last control moves on to whatever
+  // follows the button. The card stays open until Esc, an outside click or its button closes it.
+  function tabbableIn(root) {
+    const selector = 'button, [href], input, select, textarea, [tabindex]';
+    return Array.from(root.querySelectorAll(selector)).filter((node) =>
+      !node.disabled && node.getAttribute('tabindex') !== '-1' && node.getAttribute('aria-hidden') !== 'true' &&
+      node.getClientRects().length > 0);
+  }
+  function wireFootCardFocus(toggleId, popupId) {
+    const toggle = byId(toggleId);
+    const popup = byId(popupId);
+    toggle.addEventListener('keydown', (event) => {
+      if (event.key !== 'Tab' || event.shiftKey || popup.hidden) return;
+      const first = tabbableIn(popup)[0];
+      if (!first) return;
+      event.preventDefault();
+      first.focus();
+    });
+    popup.addEventListener('keydown', (event) => {
+      if (event.key !== 'Tab') return;
+      const inside = tabbableIn(popup);
+      const active = document.activeElement;
+      if (event.shiftKey && (active === popup || active === inside[0])) {
+        event.preventDefault();
+        toggle.focus();
+      } else if (!event.shiftKey && (active === inside[inside.length - 1] || inside.length === 0)) {
+        const page = tabbableIn(document).filter((node) => !popup.contains(node));
+        const next = page[page.indexOf(toggle) + 1];
+        if (next) {
+          event.preventDefault();
+          next.focus();
+        }
+      }
+    });
+  }
+  // Review R2: the ground choices behave as one radio group: a single Tab stop (the checked choice) and the arrow keys
+  // move the selection between the choices this woodland and lens offer, wrapping at the ends.
+  function onOverlayChoiceKey(event) {
+    const steps = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+    const choice = event.target.closest('[data-overlay-choice]');
+    if (!choice || !(event.key in steps || event.key === 'Home' || event.key === 'End')) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const choices = Array.from(document.querySelectorAll('[data-overlay-choice]')).filter((node) => !node.hidden);
+    if (choices.length === 0) return;
+    let index = choices.indexOf(choice);
+    if (event.key === 'Home') index = 0;
+    else if (event.key === 'End') index = choices.length - 1;
+    else index = (index + steps[event.key] + choices.length) % choices.length;
+    event.preventDefault();
+    const target = choices[index];
+    setOverlay(target.getAttribute('data-overlay-choice'));
+    target.focus();
   }
   // The Encyclopedia is the next slice. Until then its buttons show a short, non-blocking notice that closes by itself.
   let encyclopediaTimer = 0;
@@ -2141,7 +2211,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // 1) open native <dialog open> closes itself;
   // 2) open shared explanation popover (#explain-popover) dismisses first;
   // 3) a tutorial spotlight hides (TUT-P1-R14); the step, tutorial progress and pane are unchanged;
-  // 4) expanded full-legend popover collapses to compact contextual legend;
+  // 4) expanded full-legend list in a visible Map Key collapses to the lens symbols (a dismissed Map Key takes no Escape);
   // 5) open on-demand History drawer closes WITHOUT clearing drafts, selection, lens, map mode or overlay;
   // 6) non-empty search box clears itself;
   // 7) Plant / Spot Clear / Inspect Cell mode exits to Select Tree WITHOUT clearing draft Fell ticks or overlay;
@@ -2185,7 +2255,9 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
         event.preventDefault();
         return;
       }
-      if (state.legendExpanded) {
+      // Review R3: only a Map Key the player can see takes this Escape; a dismissed card keeps its Show all symbols choice
+      // for the next time it opens, and the next Escape goes to Inspect Cell or whatever layer is below.
+      if (state.legendExpanded && !byId('map-key-panel').hidden) {
         event.preventDefault();
         setLegendExpandedState(false, true);
         return;
@@ -2356,10 +2428,13 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     // Overlays and Map Key pop up above the lens bar (view only). Slice 3: Esc, an outside click or the same button closes them.
     byId('overlays-toggle').addEventListener('click', () => toggleFootPopup('overlays-toggle', 'overlays-panel'));
     byId('map-key-toggle').addEventListener('click', () => toggleFootPopup('map-key-toggle', 'map-key-panel'));
+    wireFootCardFocus('overlays-toggle', 'overlays-panel');
+    wireFootCardFocus('map-key-toggle', 'map-key-panel');
     byId('overlay-choices').addEventListener('click', (event) => {
       const choice = event.target.closest('[data-overlay-choice]');
       if (choice) setOverlay(choice.getAttribute('data-overlay-choice'));
     });
+    byId('overlay-choices').addEventListener('keydown', onOverlayChoiceKey);
     byId('overlay-moisture').addEventListener('click', toggleMoistureOverlay);
     // The More views' segmented strip (Slice 3) switches between Navigator, Trees, Results and Details.
     byId('more-subtabs').addEventListener('click', (event) => {
@@ -2377,7 +2452,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
         if (target.closest(FLOATING_MENU_SELECTOR)) return;
         // Slice 3: the lens bar is where the Overlays and Map Key cards are anchored, so switching a lens (or the view) keeps an
         // open card open and its contents follow the new lens; any other click outside closes it.
-        closeFloatingMenus(Boolean(target.closest('#lens-dock')));
+        closeFloatingMenus(Boolean(target.closest('#lens-dock')), true);
       });
     }
     onPaneChange((pane) => { renderMoreTab(pane); refreshNextAction(); });

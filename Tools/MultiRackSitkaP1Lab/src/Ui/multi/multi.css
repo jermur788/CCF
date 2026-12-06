@@ -2071,6 +2071,17 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   .map-key-panel .legend svg { width: 24px; height: 24px; }
   .map-key-panel .legend-desc { display: none; }
 }
+/* Review R4 (1280x720): the free band between the tutorial card and the right-hand panel is narrower than the two cards
+   centred on the lens bar, so at laptop widths their left edge starts just right of the tools rail and tutorial card
+   (gap + rail + card + gaps) instead. They stay inside .ov-foot, above the lens bar and clear of the panel; the 2.5D display
+   aid in the same column stays centred. */
+@media (min-width: 1024px) and (max-width: 1599px) {
+  .ov-foot-pops { align-self: stretch; box-sizing: border-box; width: 100%; max-width: none; padding: 0 var(--s2-gap); }
+  .ov-foot-pops > .ov-pop {
+    align-self: flex-start; margin-left: calc(var(--s2-rail-w) + 2 * var(--s2-card-gap) + var(--s2-card-w));
+    max-width: calc(100% - var(--s2-rail-w) - 2 * var(--s2-card-gap) - var(--s2-card-w));
+  }
+}
 
 /* ---- More views: the Slice 2 floating panel look for Navigator, Trees, Results and Details. ---- */
 .more-subtabs { display: none; flex: none; gap: 2px; margin: .65rem .75rem .15rem; padding: 3px; border: 1px solid var(--edge); border-radius: 999px; }
