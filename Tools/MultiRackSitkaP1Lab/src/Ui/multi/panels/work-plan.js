@@ -1,7 +1,7 @@
 // S0c provenance: panels/work-plan.js [L4] — section(s) 14 from multi.js
 import { currentFence, readOnlyPost } from '../api.js';
 import { actionIcon, el, expandable, fixed, label, pair, plural, table, technicalPlan, useIcon } from '../dom.js';
-import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
+import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_LIGHT_NOTE, approvedSalvage, pendingSalvage, salvageLabel, PANES, PANE_NAMES, STATEMENTS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaShort, areaView, basalAreaReduction, byId, currentArea, currentJuvenile, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, plantedIn, pruneStatusOf, readoutState, selectedId, shelterForJuvenile, speciesLabel, speciesOf, state, statusText, visibleLaneIds } from '../store.js';
   // ---- Work Plan, Receipt, Results, Trees, Details --------------------------------------------------------------------
 
   // Sheet v2 status pills: Pending = dashed amber + clock + "PENDING"; Approved = solid pale blue + check + "APPROVED";
@@ -151,6 +151,18 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     return v ? [v.sessionId, v.planStateRevision, v.source.ecologicalYear, v.source.annualRevision, v.source.workRevision].join('|') : null;
   }
 
+  export function currentPlanProjection() {
+    return state.planProjectionKey === projectionKey() ? state.planProjection : null;
+  }
+
+  function basalAreaChange(before, after, digits) {
+    const values = fixed(before, digits) + ' → ' + fixed(after, digits);
+    if (Number.isFinite(before) && before === after) return values + ' · no change';
+    const reduction = basalAreaReduction(before, after);
+    if (reduction === null) return values;
+    return values + ' · ' + fixed(Math.abs(reduction), 0) + (reduction > 0 ? '% reduction' : '% increase');
+  }
+
   // Read-only: asks the server for the whole-woodland basal area with and without the current plan's Fell set. A result is
   // shown only while it still belongs to the same session, source and plan-state revision.
   export async function refreshPlanProjection() {
@@ -173,7 +185,8 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
       state.planProjectionKey = null;
       state.planProjectionFailedKey = key;
     }
-    renderPlanMetrics();
+    if (hooks.renderAll) hooks.renderAll();
+    else renderPlanMetrics();
   }
 
   // ---- "Prune All Eligible Crop Trees" (engine batch quote; read only while the Work Plan is open) -------------------------
@@ -262,8 +275,8 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     const h = q ? q.harvestJob : null;
     const notQuoted = !econOn ? 'Not quoted' : !econ ? 'Re-read needed' : 'No quote yet';
     const offNote = !econOn ? 'Money Off' : '';
-    const p = state.planProjection && state.planProjectionKey === projectionKey() ? state.planProjection : null;
-    const baValue = p ? fixed(p.before.basalAreaM2PerHa, 1) + ' → ' + fixed(p.after.basalAreaM2PerHa, 1) : 'Projection unavailable';
+    const p = currentPlanProjection();
+    const baValue = p ? basalAreaChange(p.before.basalAreaM2PerHa, p.after.basalAreaM2PerHa, 1) : 'Projection unavailable';
     const baNote = p ? 'm²/ha · whole woodland · ' + (p.fellSet === 'None' ? 'no Fell planned' : p.fellSet.toLowerCase() + ' Fell set')
       : state.planProjectionError ? 'Not current (' + state.planProjectionError + ')' : 'Reading the server projection…';
     const floorNote = h ? (h.minimumJobFloorApplied ? 'Minimum fee applied (' + econ.minimumHarvestFloorDisplay + ')' : 'Minimum fee not applied') : offNote;
@@ -626,7 +639,7 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
         event.areas.reduce((sum, change) => sum + change.fells.length, 0) + ' trees felled'));
       parts.push(table('Receipt per rack (actual before → actual after)', ['Rack', 'Living trees', 'Basal area (m²/ha)', 'Felled (recorded reason)'],
         event.areas.map((change) => [areaShort(change.areaId), change.before.livingCount + ' → ' + change.after.livingCount,
-          fixed(change.before.basalAreaM2PerHa, 2) + ' → ' + fixed(change.after.basalAreaM2PerHa, 2),
+          basalAreaChange(change.before.basalAreaM2PerHa, change.after.basalAreaM2PerHa, 2),
           change.fells.length === 0 ? 'none' : change.fells.map((fell) => treeLabel(fell.treeId) + ' (' + fell.cause + '; ' + fell.reason + ')').join('; ')])));
       const pruned = state.stage4 ? state.stage4.pruneLog.filter((record) => record.executionKey === event.executionKey) : [];
       if (pruned.length > 0) {
@@ -728,7 +741,7 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
           ' · unexecuted work in every rack was cancelled at zero Fell.' : '.')),
         table('Year ' + record.yearBefore + ' → ' + record.yearAfter + ' per rack', ['Rack', 'Living trees', 'Basal area (m²/ha)', 'Natural deaths'],
           record.areas.map((year) => [areaShort(year.areaId), year.before.livingCount + ' → ' + year.after.livingCount,
-            fixed(year.before.basalAreaM2PerHa, 2) + ' → ' + fixed(year.after.basalAreaM2PerHa, 2),
+            basalAreaChange(year.before.basalAreaM2PerHa, year.after.basalAreaM2PerHa, 2),
             naturalDeathsText(year)])));
     }
     const history = [];
@@ -736,7 +749,7 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
       history.push(table('Every committed year, per rack', ['Year', 'Rack', 'Living trees', 'Basal area (m²/ha)', 'Natural deaths'],
         years.flatMap((record) => record.areas.map((year) => [record.yearBefore + ' → ' + record.yearAfter, areaShort(year.areaId),
           year.before.livingCount + ' → ' + year.after.livingCount,
-          fixed(year.before.basalAreaM2PerHa, 2) + ' → ' + fixed(year.after.basalAreaM2PerHa, 2),
+          basalAreaChange(year.before.basalAreaM2PerHa, year.after.basalAreaM2PerHa, 2),
           year.noLivingStems ? 'no living stems' : String(year.naturalDeaths.length)]))));
     }
     if (view.events.length > 0) {

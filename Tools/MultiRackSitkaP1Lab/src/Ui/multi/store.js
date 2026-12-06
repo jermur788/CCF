@@ -164,6 +164,7 @@
   });
   export const SHORTCUTS = Object.freeze([
     ['1 – 5', 'Switch presentation lens (Woodland, Trees, Regeneration, Harvesting, Habitat)'],
+    ['1–5 / middle-click', 'With a Crop Tree selected, 1–5 choose competitors. Middle-click the Crop Tree to queue those you ticked.'],
     ['[ / ]', 'Focus the previous / next rack'],
     ['H', 'Open or close the Woodland History drawer'],
     ['W', 'Open the Work Plan tab in the right-hand panel'],
@@ -772,6 +773,12 @@
   export function draftTotal() {
     return allAreas().reduce((sum, area) => sum + draftOf(area.areaId).length, 0);
   }
+  export function basalAreaReduction(before, after) {
+    if (!Number.isFinite(before) || before <= 0 || !Number.isFinite(after) || after < 0) return null;
+    const reduction = (before - after) / before * 100;
+    return Number.isFinite(reduction) ? reduction : null;
+  }
+
   export function currentReport() {
     const comp = state.competition;
     if (!comp || state.lock || comp.areaId !== state.areaId) return null;

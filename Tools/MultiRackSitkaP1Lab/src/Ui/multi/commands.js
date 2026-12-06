@@ -693,7 +693,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
   }
 
   export function onAdd(event) {
-    event.preventDefault();
+    event?.preventDefault();
     const areaId = state.areaId;
     const reference = referenceIn(areaId);
     const report = currentReport();

@@ -1,7 +1,7 @@
 // Chapter 1 lesson data (SPEC-multi-2d-tutorial-part1-v1 §5.4, §5.5.1, Appendix A.1). Data only: this module imports nothing.
 // Lesson-card lane MULTI-2D-TUTORIAL-LESSON-CARDS-20261203 (Docs/Handoffs/MultiRack-Simulation-20261203/tutorial-lesson-cards/)
 // supersedes the earlier Appendix A.1 wording and the TUTORIAL-POLISH-20261202 revisions: this file now holds the owner-approved
-// 12-step sequence (one thinning, a 5-year review and a History finale). specs/multi-2d-tutorial-part1-v1/spec.md §5.5.1 and
+// sequence (one thinning, a 5-year review and a History finale). specs/multi-2d-tutorial-part1-v1/spec.md §5.5.1 and
 // Appendix A.1 still describe the earlier 13-step, three-thinning lesson and now lag this file; they need a separate,
 // authorised spec sync (the spec is outside this lane's file fence). Every `how` names only controls that exist at this base.
 // The UI & map controls lane (feat/multi-2d-ui-controls-and-floor-assets-v1) added "Designate as Habitat Tree", the stem-form
@@ -14,6 +14,7 @@ const STARTER_CHECK = Object.freeze({ id: 'woodlandIsStarter' });
 // Wave 1 targets: the step's "4–6 Crop Trees" lower bound, and at least one chosen removal per Crop Tree (the note asks for
 // "1–2 competitors around each"). A tutorial calibration taken from the owner's copy, not an engine rule.
 const WAVE1_TARGETS = Object.freeze({ minCrop: 4, minFells: 4 });
+const THINNING_TARGET = Object.freeze({ minimum: 15 });
 
 export const LESSON = Object.freeze({
   lessonId: '01-reading-releasing',
@@ -33,6 +34,13 @@ export const LESSON = Object.freeze({
   // UI Redesign Slice 2 (locked owner rule): Chapter 1 shows only the lenses it teaches. The observe step teaches Woodland and
   // the trees step teaches Trees; Regeneration arrives in Chapter 2; Harvesting and Habitat stay hidden in Scenario 1.
   chapterLabel: 'Chapter 1',
+  completion: Object.freeze({
+    title: 'Chapter 1 complete',
+    note: 'In Chapter 2, you’ll bring on the next generation by planting oak and beech in this woodland.',
+    nextLessonId: '02-bringing-on-next-generation',
+    nextLabel: 'Start Chapter 2',
+    pauseLabel: 'Explore this woodland',
+  }),
   lenses: Object.freeze(['woodland', 'trees']),
   steps: Object.freeze([
     Object.freeze({
@@ -132,14 +140,14 @@ export const LESSON = Object.freeze({
       kind: 'action',
       prompt: 'Approve and execute the felling in your Work Plan.',
       note: 'In the Work Plan, check the listed trees, contractor quote, and timber value one last time. When it looks right, approve the plan and execute it to carry out Thinning 1.',
-      how: 'Open the Work Plan tab, review the quote, click Approve, then click Execute and confirm. Watch Avg diameter and Basal area update in the status bar.',
+      how: 'Open the Work Plan and check the projected basal area. Aim for at least 15% reduction across the woodland. Review the quote, click Approve, then click Execute and confirm. Watch Avg diameter and Basal area update in the status bar.',
       why: 'Keeping planning, approval, and execution separate lets you check both the weight of the cut and the real harvesting cost before any tree comes down.',
       // Flow fix: releases already approved and executed during wave1 count (baseline and quote latch carried from wave1),
       // and the step waits until no chosen Fell is left unexecuted in the plan.
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'quoteShown' }), Object.freeze({ id: 'fellExecutedSinceBaseline' }),
-        Object.freeze({ id: 'workPlanEmpty' })]) }),
+        Object.freeze({ id: 'workPlanEmpty' }), Object.freeze({ id: 'thinningReductionReached', params: THINNING_TARGET })]) }),
       baselineFrom: 'wave1',
-      progress: Object.freeze({ kind: 'planExecution' }),
+      progress: Object.freeze({ kind: 'planExecution', params: THINNING_TARGET }),
       spotlight: 'workplan',
       showMe: Object.freeze({ pane: 'plan' }),
       explainId: 'work-plan-gate',
@@ -164,12 +172,24 @@ export const LESSON = Object.freeze({
       showMe: Object.freeze({ pane: 'learn', focusId: 'learn-then-now' }),
     }),
     Object.freeze({
+      id: 'historyOpen',
+      kind: 'action',
+      prompt: 'Open Woodland History.',
+      note: 'History brings together the readings recorded each year.',
+      how: 'Click History at the top right of the map.',
+      why: 'The yearly records show how the stand changed after your first thinning.',
+      check: Object.freeze({ id: 'historyOpened' }),
+      showMe: Object.freeze({ focusId: 'history-open' }),
+    }),
+    Object.freeze({
       id: 'historyFinale',
       kind: 'read',
-      prompt: 'Open History and read the long view.',
-      note: 'History records every year of your woodland. Use it to see the whole story so far: how trunk diameter has grown, how basal area dropped at Thinning 1 and is recovering, and how much timber the thinning produced.',
-      how: 'Click History in the panel buttons at the top right to open Woodland History. In Overview charts, read the Quadratic mean DBH line, the Basal area line (a step down at the thinning, then regrowth) and Timber from felling (cumulative volume sold or left as deadwood). Pick a recorded year in the list to compare it with today.',
-      why: 'One review is only the first chapter. Reading DBH, basal area and timber over many years shows whether your thinnings are building a stable, steadily growing stand rather than a short-term harvest.',
+      prompt: 'See how the woodland responded.',
+      note: 'In Overview charts, compare basal area and average diameter year by year. Look for the drop in basal area at thinning and how both readings changed as the trees grew.',
+      how: 'Pick a recorded year to see its readings. When you’re ready, close History and choose Finish Chapter 1.',
+      why: 'Comparing several years shows how the stand responded to thinning as well as how it looks today.',
+      historyTip: true,
+      continueLabel: 'Finish Chapter 1',
       showMe: Object.freeze({ focusId: 'history-open' }),
     }),
   ]),
