@@ -2081,6 +2081,8 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
     align-self: flex-start; margin-left: calc(var(--s2-rail-w) + 2 * var(--s2-card-gap) + var(--s2-card-w));
     max-width: calc(100% - var(--s2-rail-w) - 2 * var(--s2-card-gap) - var(--s2-card-w));
   }
+  /* Slightly tighter rows keep the full symbol list below the one-line map status pill at the top of the map. */
+  .map-key-panel .legend li { padding: .2rem 0; }
 }
 
 /* ---- More views: the Slice 2 floating panel look for Navigator, Trees, Results and Details. ---- */
