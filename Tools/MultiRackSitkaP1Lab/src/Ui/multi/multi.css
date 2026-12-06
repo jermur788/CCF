@@ -1083,14 +1083,14 @@ button.link-like[aria-pressed="true"] { color: #ffffff; font-weight: 700; }
 .tutorial-then-now td { text-align: right; }
 /* Spotlight: a highlight only — no backdrop, no pointer capture, no focus trap. */
 .tutorial-spotlight { outline: 3px solid var(--gold-edge) !important; outline-offset: 2px; box-shadow: 0 0 0 5px rgba(241, 213, 142, .25); }
-/* Progressive simplification (TUT-P1-R12): CSS only; hidden controls keep working; an active control is never hidden. */
-body[data-tutorial-simplify] #skip-review,
+/* Progressive simplification (TUT-P1-R12): CSS only; hidden controls keep working; an active control is never hidden.
+   UI Redesign Slice 2 review R3: Inspect Cell (tools rail) and Skip to Review (Advance Year menu) stay visible in the guided
+   layout, as packet 3.2 requires; Plant and Spot Clear still appear only with the Regeneration lens. */
 body[data-tutorial-simplify] #inspect-open,
 body[data-tutorial-simplify] [data-pane-button="navigator"]:not([aria-pressed="true"]),
 body[data-tutorial-simplify] [data-pane-button="trees"]:not([aria-pressed="true"]),
 body[data-tutorial-simplify] [data-pane-button="history"]:not([aria-pressed="true"]),
 body[data-tutorial-simplify] [data-pane-button="details"]:not([aria-pressed="true"]),
-body[data-tutorial-simplify] #mode-cell:not([aria-pressed="true"]),
 body[data-tutorial-simplify] #mode-plant:not([aria-pressed="true"]),
 body[data-tutorial-simplify] #mode-spot:not([aria-pressed="true"]) { display: none !important; }
 @media (min-width: 1024px) and (max-width: 1599px) {
@@ -1312,7 +1312,11 @@ button.tutorial-dock-toggle { flex: none; min-width: 0; min-height: 26px; paddin
 [data-next-action] { outline: 3px solid var(--gold-edge) !important; outline-offset: 2px; background-color: rgba(217, 184, 102, .22) !important; box-shadow: 0 0 0 6px rgba(241, 213, 142, .28), 0 0 18px rgba(241, 213, 142, .45) !important; }
 /* Two classes' worth of specificity so a control's own ::after marker (the Learn tab's news dot) gives way to the tag. */
 .next-action[data-next-action]::after { content: "Next"; position: absolute; top: -9px; right: -7px; z-index: 3; margin: 0; padding: 0 .32rem; border: 1px solid var(--gold-edge); border-radius: 999px; background: var(--gold); color: var(--gold-text); font-size: .6rem; font-weight: 800; font-style: normal; line-height: 1.35; letter-spacing: .02em; text-transform: uppercase; pointer-events: none; }
-#add-button[data-next-action], #approve[data-next-action], #execute[data-next-action], #execute-confirm[data-next-action] { background-color: var(--gold) !important; color: var(--gold-text); }
+#add-button[data-next-action] { background-color: var(--gold) !important; color: var(--gold-text); }
+/* Review R4: Approve stays blue and Execute brown while they carry the Next cue (gold ring, glow and tag only), so the cue
+   never replaces either button's status colour. */
+#pane-plan #approve[data-next-action] { background-color: var(--approved) !important; color: #071928; }
+#execute[data-next-action], #execute-confirm[data-next-action] { background-color: var(--exec) !important; color: var(--exec-text); }
 body:has([data-next-action]) .tutorial-spotlight:not([data-next-action]) { outline: none !important; box-shadow: none !important; }
 @media (prefers-reduced-motion: no-preference) {
   [data-next-action] { animation: next-action-pulse 1.8s ease-in-out infinite; }
@@ -1760,6 +1764,10 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .workspace.fullscreen #tree-panel #insp-role { color: var(--muted); font-size: .68rem; letter-spacing: .12em; }
 .workspace.fullscreen #tree-panel .ref-title h2 { margin: .1rem 0 0; font-family: var(--font-display); font-size: 1.85rem; font-weight: 500; line-height: 1.1; }
 .workspace.fullscreen #tree-panel .ref-sub { margin: .15rem 0 .5rem; color: var(--text); font-size: .9rem; }
+/* Review R4: the species (an encyclopedia link) and life state line shows at every width of the floating layout; an older
+   1024-1599 px rule hid it. */
+.workspace.fullscreen #tree-panel #insp-summary { display: block; }
+#insp-summary .species-link { min-height: 0; padding: 0; color: inherit; font: inherit; font-weight: 600; }
 .workspace.fullscreen #tree-panel .key-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; margin: .4rem 0 .55rem; }
 .workspace.fullscreen #tree-panel .key-facts > div { padding: .45rem .6rem; border: 1px solid var(--edge); border-radius: 12px; background: var(--panel-2); }
 .workspace.fullscreen #tree-panel .key-facts dt { color: var(--faint); font-size: .62rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
@@ -1943,7 +1951,7 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .workspace.fullscreen .add-dock .draft-line { display: block; }
 /* The three readings stack label over value in every width (an older 1024-1599 rule laid them out in one line). */
 .workspace.fullscreen #tree-panel .key-facts > div { display: block; min-width: 0; overflow: hidden; }
-.workspace.fullscreen #tree-panel .key-facts dt { overflow: hidden; text-overflow: ellipsis; }
+.workspace.fullscreen #tree-panel .key-facts dt { overflow: visible; white-space: normal; line-height: 1.2; }
 .workspace.fullscreen .side .pane { overflow-x: hidden; }
 .st-alert { white-space: nowrap; }
 @media (max-width: 1599px) {
@@ -1953,4 +1961,24 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   .ov-foot .minimap-svg, .ov-foot .woodland-minimap.compact .minimap-svg { height: 52px; }
   #pane-plan .plan-commit-status { font-size: .72rem; }
   #pane-plan .plan-commit-note { font-size: .66rem; }
+}
+/* Review R4 (1280x720): the marked trees and the live Quote read first and fit above the fixed approval foot. Laptop widths
+   only: two-line row cards (tree, Sell/Keep/Deadwood and remove, then species and diameter), compact quote tiles. The
+   pending-state note is left to the foot, whose status line and Approve label already say that nothing is felled yet, and
+   the "No pending orders in Rack N" line to the plan total above, which already gives each rack's count. */
+@media (max-width: 1599px) {
+  #pane-plan .plan-table tr { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "tree disp rm" "sp dbh dbh"; row-gap: 0; column-gap: .3rem; margin: .25rem 0; padding: .25rem .4rem; }
+  #pane-plan .plan-table td:has(.disp-compact) { justify-self: end; }
+  #pane-plan .plan-table .disp-compact .disp-btn { min-height: 24px; padding: 0 .4rem; font-size: .68rem; }
+  #pane-plan button.plan-remove { width: 24px; min-height: 24px; }
+  #pane-plan .plan-state { margin: 0 0 .15rem; padding: 0; }
+  #pane-plan .pending-state .small-note { display: none; }
+  #pane-plan .plan-area h3, #pane-plan .plan-area h4 { margin: .15rem 0 0; font-size: .9rem; }
+  #pane-plan .plan-empty-racks { display: none; }
+  #pane-plan .plan-quote-heading { margin: .35rem 0 .25rem; font-size: 1rem; }
+  #pane-plan .plan-metrics { gap: .3rem; }
+  #pane-plan .plan-metric { padding: .25rem .45rem; border-radius: 10px; }
+  #pane-plan .plan-metric dt { font-size: .56rem; letter-spacing: .03em; line-height: 1.25; }
+  #pane-plan .plan-metric-value { font-size: .92rem; line-height: 1.2; }
+  #pane-plan .plan-metric-note { font-size: .6rem; line-height: 1.2; }
 }

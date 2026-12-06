@@ -37,7 +37,7 @@
       label: 'Trees',
       shortDesc: 'Dimensions, competition, crop-tree marking, pruning & timber quality',
       defaultOverlay: 'off',
-      tools: ['tree'],
+      tools: ['tree', 'cell'],
       legendKeys: ['sitka', 'oak', 'beech', 'pine', 'birch', 'alder', 'selected', 'crop', 'reference', 'prune', 'pending', 'approved'],
       extensionSlots: [
         { id: 'scots-pine-profile', feature: 'Scots Pine & Soil Moisture', label: 'Scots pine crown, growth & pruning eligibility' },
@@ -67,7 +67,7 @@
       label: 'Harvesting',
       shortDesc: 'Proposed felling, timber grades, 3-way destinations, quotes & salvage',
       defaultOverlay: 'off',
-      tools: ['tree'],
+      tools: ['tree', 'cell'],
       legendKeys: ['fell', 'pending', 'approved', 'felled', 'crop', 'reference'],
       extensionSlots: [
         { id: 'scots-pine-timber-grader', feature: 'Scots Pine & Soil Moisture', label: 'Scots pine Sawlog / SRW / Pulp timber grades' },

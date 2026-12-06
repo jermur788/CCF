@@ -9,6 +9,8 @@ import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
+import { dismissIntroOpening } from '../shared/intro-opening.mjs';
+import { enterDefaultWoodland, revealFor } from '../shared/start-menu.mjs';
 
 const args = process.argv.slice(2);
 const command = args[0];
@@ -119,6 +121,8 @@ async function rectOf(cdp, selector) {
 }
 
 async function click(cdp, selector) {
+  // UI Redesign Slice 2: open the container (More, Advance Year menu, Overlays, Map Key, Starting Menu) that holds the target.
+  await revealFor(cdp, selector);
   const rect = await rectOf(cdp, selector);
   if (!rect || !rect.visible) throw new Error('cannot click ' + selector + ' (not visible)');
   const base = { x: rect.x, y: rect.y, button: 'left', clickCount: 1, pointerType: 'mouse' };
@@ -210,10 +214,13 @@ async function withPage(fn) {
     await seedTutorialOpeningNone(cdp);
     await viewport(cdp, 1280, 720);
     await cdp.send('Page.navigate', { url });
+    // UI Redesign Slice 2: every load opens the painted introduction, then the Starting Menu; a fresh server starts blank.
+    await dismissIntroOpening(cdp);
+    await assertTutorialOpeningClosed(cdp, 'time-history page load');
+    await enterDefaultWoodland(cdp);
     await waitFor(cdp, "document.getElementById('year-value') && document.getElementById('year-value').textContent.trim() !== '–'",
       'the /multi page to render', 30000);
     await sleep(350);
-    await assertTutorialOpeningClosed(cdp, 'time-history page load');
     await fn(cdp);
   } finally {
     cdp.close();
@@ -229,8 +236,9 @@ async function checkLayoutAndR3Fold(cdp, tag) {
     await sleep(200);
     const geom = await evaluate(cdp, `(() => {
       const noHScroll = document.documentElement.scrollWidth <= window.innerWidth + 1;
-      const topbar = document.querySelector('.topbar');
-      const actions = Array.from(document.querySelectorAll('.top-actions > button'));
+      // UI Redesign Slice 2: the retired .topbar row is now the floating status pill, panel buttons and Advance Year pill.
+      const topbar = document.querySelector('.ov-status');
+      const actions = Array.from(document.querySelectorAll('.ov-status, .ov-panels, .advance-pill'));
       const rects = actions.map((b) => { const r = b.getBoundingClientRect(); return { id: b.id, top: Math.round(r.top), bottom: Math.round(r.bottom), right: Math.round(r.right), h: Math.round(r.height) }; });
       const maxTopDelta = rects.length ? Math.max(...rects.map((r) => r.top)) - Math.min(...rects.map((r) => r.top)) : 0;
       const allInWidth = rects.every((r) => r.right <= window.innerWidth + 1);
@@ -515,10 +523,12 @@ async function checkNb2Order2AtResolution(cdp, width, height) {
 async function inspectTreeFactsInUi(cdp, areaId, treeId) {
   await click(cdp, '#reread');
   await waitFor(cdp, "!document.documentElement.classList.contains('busy')", 'reread synced before tree inspection');
-  const activeArea = await evaluate(cdp, "document.querySelector('#area-switch [aria-pressed=\"true\"]')?.getAttribute('data-area') || ''");
+  // The retired area switch: racks are focused from the mini-map; the focused rack is read from the page store.
+  const focusedArea = `import(new URL('multi/store.js', location.href)).then((m) => m.state.areaId)`;
+  const activeArea = await evaluate(cdp, focusedArea);
   if (activeArea !== areaId) {
-    await click(cdp, `#area-switch [data-area="${areaId}"]`);
-    await waitFor(cdp, `document.querySelector('#area-switch [data-area="${areaId}"]')?.getAttribute('aria-pressed') === 'true'`, 'switched to ' + areaId);
+    await click(cdp, `#woodland-minimap [data-minimap-lane="${areaId}"]`);
+    await waitFor(cdp, `${focusedArea}.then((id) => id === ${JSON.stringify(areaId)})`, 'switched to ' + areaId);
   }
   await click(cdp, '[data-pane-button="trees"]');
   await waitFor(cdp, "document.getElementById('side').getAttribute('data-pane') === 'trees'", 'Trees pane for ' + treeId);

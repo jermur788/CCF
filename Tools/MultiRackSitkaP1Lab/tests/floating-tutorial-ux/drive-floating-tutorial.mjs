@@ -453,7 +453,10 @@ async function runViewport(scratch, width, height) {
       'step wave2 (a release control or the tab that opens it)');
 
     // Pause the lesson: the card hides and every highlight clears.
-    await click('#tutorial-pause');
+    // UI Redesign Slice 2: Pause this lesson moved from the card to the Lessons List (top-bar Learn).
+    await click('#learn-open');
+    await pause(300);
+    await click('#tutorial-menu-pause');
     await idle();
     await pause(300);
     hl = await h.highlight();

@@ -8,10 +8,9 @@
 //      afterwards no dialog is open, the alert strip is empty, the page is not busy, New, Saves and Learn are each the
 //      top element at their centre and enabled, Saves and New really open their dialogs and close again, and there are zero
 //      console/page errors, CSP violations or 404/5xx responses.
-//   G1 Learn start choice — Learn (a real click) opens #tutorial-opening directly on its single choice page: the title "How
-//      would you like to start?", exactly the three choices in order (Start Guided Tutorial, Just Show Me the Controls,
-//      Explore on My Own), no page counter ("Page N of M"), no Back or Next, focus on the first choice, the dialog inside the
-//      viewport with zero overflow, and zero errors.
+//   G1 Start choice — (UI Redesign Slice 2: the #tutorial-opening dialog is retired) Begin opens the Starting Menu directly:
+//      the title "Where would you like to begin?", Start Guided Tutorial and the four tiles in order, no page counter
+//      ("Page N of M"), no Back or Next, the panel inside the viewport with zero overflow, and zero errors.
 //   G2 Smooth start — from the choice page, "Start Guided Tutorial" (a real hit-tested click): sampled on every animation frame (and on
 //      every change of its open attribute) until the starter woodland is drawn, #woodland-dialog is never open-and-visible; the
 //      step card appears, the woodland has crowns, it IS the lesson's starter woodland (2 racks, seed 20261130), the Step 1
@@ -284,6 +283,8 @@ const afterIntroState = `(() => { ${SHOWN_JS}
     alert: (document.getElementById('alert')?.textContent || '').trim().slice(0, 200), busy: document.documentElement.classList.contains('busy'),
     blank: document.getElementById('workspace').getAttribute('data-blank-start'),
     startMenu: shown(document.getElementById('start-menu')),
+    // Focus right after Begin (G1); G0 then opens and closes Saves and New, which returns focus to the tile that opened them.
+    focus: document.activeElement ? document.activeElement.id || document.activeElement.tagName : null,
     buttons: ['woodland-open', 'saves-open', 'start-guided'].map(top) }; })()`;
 
 // The Starting Menu: Start Guided Tutorial, four tiles, Settings & Controls, no pagination.
@@ -446,7 +447,8 @@ const starterWaitState = `(async () => { ${SHOWN_JS}
     noteShown: shown(note), noteText: note ? note.textContent.trim() : '', noteRole: note ? note.getAttribute('role') : null,
     buttonShown: shown(button), buttonTop: top(button), buttonEnabled: Boolean(button && !button.disabled),
     buttonText: button ? button.textContent.trim() : '',
-    blankPrompt: shown(document.getElementById('blank-start-prompt')),
+    // UI Redesign Slice 2: the blank-start prompt is retired; the Starting Menu is what would cover the page instead.
+    blankPrompt: shown(document.getElementById('start-menu')),
     crowns: [...document.querySelectorAll('#crowns g[data-tree-id]')].filter(shown).length,
     woodlandDialogOpen: document.getElementById('woodland-dialog').open }; })()`;
 
@@ -744,12 +746,12 @@ async function main() {
     audit.collect();
     const choicesOk = opening.guided && opening.tiles.join('|') === START_TILES.join('|');
     const g1ok = opening.open && opening.title === OPENING_TITLE && choicesOk && !opening.counter && !opening.next && !opening.back && !opening.pageText &&
-      opening.focus === 'start-guided' && opening.inViewport && !opening.overflow &&
+      afterIntro.focus === 'start-guided' && opening.inViewport && !opening.overflow &&
       audit.issues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0;
     gate('G1', 'Begin opens the Starting Menu directly (no pagination)', g1ok,
       `open=${opening.open}, title="${opening.title}", guided=${opening.guided}, tiles=${opening.tiles.join(' / ')}, ` +
       `page counter=${opening.counter}, Next=${opening.next}, Back=${opening.back}, "Page N of M" text=${opening.pageText}, ` +
-      `focus=${opening.focus}, in viewport=${opening.inViewport}, overflow=${opening.overflow}; errors=${audit.issues.length}, CSP=${audit.csp.length}, 404/5xx=${audit.bad.length}`,
+      `focus after Begin=${afterIntro.focus} (now ${opening.focus}), in viewport=${opening.inViewport}, overflow=${opening.overflow}; errors=${audit.issues.length}, CSP=${audit.csp.length}, 404/5xx=${audit.bad.length}`,
       { opening, issues: audit.issues, csp: audit.csp, bad: audit.bad });
 
     // ---- G3 part 1: Steps 5 and 9 from the served lesson module -----------------------------------------------------
@@ -843,8 +845,14 @@ async function main() {
 
     // ---- G6: New and Saves still respond after the tutorial launch ------------------------------------------------------
     audit.collect();
+    // UI Redesign Slice 2: New and Saves live in the Starting Menu; the status bar's Menu opens it and Back to the woodland
+    // closes it again.
+    await click(cdp, '#menu-open');
+    await waitFor(cdp, `!document.getElementById('start-menu').hidden`, 'Starting Menu from Menu', 10000);
     const savesAfter = await opensAndCloses(cdp, '#saves-open', 'saves-dialog', '#saves-close');
     const newAfter = await opensAndCloses(cdp, '#woodland-open', 'woodland-dialog', '#woodland-cancel');
+    await click(cdp, '#start-resume');
+    await waitFor(cdp, `document.getElementById('start-menu').hidden`, 'Starting Menu closed', 10000);
     const stillStarter = await evaluate(cdp, recoveryState);
     audit.collect();
     const g6ok = savesAfter.opened && savesAfter.closed && newAfter.opened && newAfter.closed && stillStarter.step === 'observe' &&

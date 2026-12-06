@@ -126,7 +126,11 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     chip.setAttribute('class', 'chip s-' + item.status + (item.isCrop ? ' crop' : '') + (habitat ? ' habitat' : ''));
     chip.setAttribute('title', chip.textContent);
     chip.hidden = !item.isCrop && !habitat && item.status === 'Living';
-    byId('insp-summary').textContent = spName + ' · ' + baseStatusText(item);
+    // Review R4: the species is an encyclopedia link. Slice 2 has no book yet, so main.js opens the existing encyclopedia notice.
+    byId('insp-summary').replaceChildren(
+      el('button', { type: 'button', class: 'link-button species-link', 'data-encyclopedia-species': sp,
+        'aria-controls': 'encyclopedia-notice', title: 'Open ' + spName + ' in the In-Game Encyclopedia' }, spName),
+      ' · ' + baseStatusText(item));
     byId('insp-key').replaceChildren(
       keyFact('Diameter', fixed(tree.dbhCm, 1), 'cm'),
       keyFact('Height', fixed(tree.heightM, 1), 'm'),

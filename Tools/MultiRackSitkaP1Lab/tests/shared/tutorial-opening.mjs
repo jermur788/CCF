@@ -9,6 +9,11 @@
 //
 // Do NOT use this module in tests/tutorial-part1-ui. That suite must keep seeing the dialog on a fresh profile, so a
 // real regression in the opening dialog still fails there.
+//
+// UI Redesign Slice 2: the `#tutorial-opening` dialog is retired. After the painted introduction (tests/shared/
+// intro-opening.mjs) the full-window Starting Menu covers the page instead; tests/shared/start-menu.mjs closes it with
+// "Back to the woodland". The seed below still records a returning player, and assertTutorialOpeningClosed still passes
+// when the dialog is absent (it only fails if the stored choice did not take effect or a legacy dialog is open).
 
 export const TUTORIAL_STORAGE_KEY = 'ccf.multi.tutorial.v1';
 
