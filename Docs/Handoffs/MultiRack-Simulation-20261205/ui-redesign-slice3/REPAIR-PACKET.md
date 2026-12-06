@@ -48,3 +48,60 @@ Real Windows Microsoft Edge is **NOT TESTED** because it does not exist on this 
 substitute. Also not tested: screen readers, screens below 1280×720 (between 1024 and 1279 px the cards narrow to fit), the
 2.5D Stand view with the cards open, and the legacy Edge/Playwright drivers.
 Independent re-review of this repair has not been done.
+
+---
+
+# Repair 2 — after the independent re-review
+
+- **Candidate under repair** `feat/multi-2d-ui-redesign-slice3-v1` at `bfa201cd8cee660e2269f104f556e59ebd96e102` (Repair 1).
+- **Independent re-review** `REREVIEW-SLICE3.md` in the review worktree (`CCF-Multi-2D-UIRedesignSlice3-Review-20261205`),
+  verdict `INTEGRATION DECISION: NEEDS CHANGES`. R2 and R3 were confirmed FIXED, and R4 was FIXED at the two requested sizes.
+  Four MINOR findings remain: R5 (the rest of R1), regressions R6 and R7, and the pre-existing R8. Evidence:
+  `/media/jer/Files/CCF/Verification/UIRedesignSlice3Rereview-20261206-71s9wL/`.
+- **Repair builder** Claude Opus 5.5 (Claude Code), the original builder, same worktree and branch. 6 December 2026.
+- **Repair commit** `f1c902cb` (R5–R8, product). Not pushed, not merged, no PR, no tag.
+- **Fence kept** Only `src/Ui/multi/main.js` (+11 lines) and `multi.css` changed (plus this file and the handoff). Nothing in
+  Core, wwwroot, `map/view25d/**`, `tests/view25d-slice/**`, `Assets/`, `Packages/`, `ProjectSettings/` or `Docs/Project/`.
+  No new module, route or dependency. No forestry, spacing, timber or money arithmetic in JavaScript. Served HTML has zero inline
+  `style=` and one `<script>`.
+
+## Finding → fix → evidence (Repair 2)
+
+Every check is in section "2c" of the Linux Chromium probe (`verify.mjs`, run tag `r2`). All of them passed at 1920×1080 and
+1280×720 on `f1c902cb`. The geometry checks resize the viewport inside each run, so both runs measure every listed size.
+
+| Finding | Fix | Evidence |
+|---|---|---|
+| **R5 MINOR**: With a card open, Shift+Tab from the control after it skipped the card. From the Map Key button (Overlays open) or the first mini-map rack (Map Key open), focus went to the still-expanded button. | `wireFootCardFocus()` adds one capture-phase `keydown` listener for each card. Shift+Tab from the control that follows the card's button now goes to the card's last control. That control is the Map Key button after Overlays, and the first control after the lens bar after the Map Key. The same `tabbableIn()` rule is used as for forward Tab, so the reverse path mirrors it exactly. Forward Tab, Esc, re-click and outside click are unchanged. | 13 `R5 …` checks per size. Tab out of open Overlays lands on Map Key. Shift+Tab then reaches the last Overlays control, `lane-mode-toggle`, and a further Shift+Tab moves to `cand-habitat-toggle` in the card. Esc returns focus to Overlays with `aria-expanded="false"`. Forward Tab from the button still enters the first control, and re-click still closes. For the Map Key, with lens symbols and with Show all symbols, Tab out lands on the first control after the lens bar (`minimap-lane:MA-A`). Shift+Tab reaches the card's last control, `legend-toggle`, and Esc returns focus to the button with `aria-expanded="false"`. |
+| **R6 MINOR**: At 1280×720 the full Map Key, with Light Guide, Undergrowth or Natural Seedlings active, grew up to y=76 and covered the one-line status pill (y 66–93.6). | The `.ov-pop` `max-height` now also subtracts `--s2-pill-row` (2.25rem), which reserves the one-line status pill row under the panel top. A taller card scrolls inside (`overflow-y: auto`, as before). The Map Key footer, which holds the Show all symbols switch and the scale, is `position: sticky` at the card's bottom edge. It has a doubled scheme background, so it stays in view and readable while the symbols scroll. | 31 `R6 …` checks per size (1 setup check, then 5 for each of 3 overlays at both 1280×720 and 1600×900). At 1280×720 the full Map Key is 394–774 × 112–654 against the pill 687.8–896 × 66–93.6, so the intersection is 0. Before the fix the card was 394–774 × 76–654. A real mouse-wheel scroll brings the ground legend fully above the pinned footer (Light Guide 531.8–585.7, footer top 596.9). The switch and scale stay inside the footer while scrolled, and scrolling back shows the first symbol again. At 1600×900 the card is 520–940 × 132–824 against the pill bottom at 105.6. |
+| **R7 MINOR**: Inside 1024–1599 px the cards reached into the mini-map: about 28 px at 1240, and 116 px (Map Key) and 56 px (Overlays) at 1152, masking the scale. | New `--s2-minimap-w` (200 / 150 px) sizes the mini-map, and the card `max-width` stops one card gap short of it: `100% + gap − clear − minimap − card gap`. Cards narrow on narrow windows: at 1152 both are 256 px wide, and the full Map Key scrolls inside with its footer pinned. | 37 `R7 …` checks per size. At 1152, 1240 and 1280 × 720, each card state was checked: Overlays, compact Map Key and full Map Key (Light Guide active). Each has zero intersection with `#woodland-minimap` and `.zoom-stack`. Each is clear of the tutorial card, the right-hand panel and the pill, and sits above the lens bar inside the window. The Map Key scale hit-tests inside the card. 1152: cards 394–650, mini-map 658–808. 1240: Overlays 394–714 and Map Key 394–738, mini-map 746–896. 1280: Overlays 394–714 and Map Key 394–774, mini-map 786–936. With the cards closed, every rack centre hit-tests to its own rack at all three widths. A real click on the other rack at 1152 focuses it, and a second click focuses the first again. |
+| **R8 MINOR** (pre-existing): At 1600×900 the cards were centred on the lens bar and covered the tutorial card (Overlays 404–764, Map Key 374–794, tutorial ending at 508). | The placement rule now covers every width from 1024 px: `margin-left: max(clear, (100% − card width) / 2)`. A card is centred on the lens bar where that clears the tools rail and tutorial card. Otherwise it starts just right of them. At 1920×1080 the centred position wins, so placement is unchanged there by construction. | 25 `R8 …` checks per size. At 1600×900, Overlays is 520–880, compact Map Key 520–940 and full Map Key 520–940 × 132–824, with the tutorial ending at 508 and the mini-map starting at 968. Each has zero intersection with the tutorial, mini-map, panel and pill. At 1920×1080, `unchanged placement` checks pass: Overlays 564–924, and both Map Key states 534–954. |
+
+One cleanup check (`R5-R8 cleanup`) brings the total to 107 new checks. 290 = the 183 Repair 1 checks, unchanged, plus these 107.
+
+### Discrimination of the new checks (Repair 2)
+
+The probe was also run at 1280×720 against a disposable Release build of the **unrepaired `bfa201cd`**. The build used
+`git archive` in `/tmp` plus the two linked Unity sources and `.p0ref`, so the worktree was untouched. Result: `263 passed, 27 failed`.
+Every failure is an R5–R8 check, and all 183 earlier checks passed. R5 failed because Shift+Tab went to the Overlays button and then
+`view-mode-25d`, and from `minimap-lane:MA-A` to the Map Key button. R6 failed because the card's 76 px top covered the pill for
+all three overlays. R7 failed on mini-map intersection at 1152 for all three card states and at 1240 for both Map Key states. The
+scale was masked or scrolled away at 1152, 1240 and 1280. R8 failed on tutorial intersection for all three states at 1600×900. Log:
+`explore/repair2-baseline/verify-1280x720-base.log`.
+
+## Gates and runs on `f1c902cb`
+
+- Required gates (`logs/gates-repair2.log`): Release build 0 warnings / 0 errors; module graph PASS (35 modules, 1 script
+  tag); theme 27 PASS; intro contract 128 / 0 failed; Chapter 2 40 PASS; `git diff --check` clean (tree and vs base).
+- Linux Chromium 156.0.8078.79 (headless, raw CDP, real input), with a fresh server, fixture and profile for each size:
+  **1920×1080 290/290 PASS, 1280×720 290/290 PASS** (`logs/verify-<size>-r2.json` / `.log`). There were zero console errors,
+  exceptions, CSP violations, 404 responses or 5xx responses. The deliberate `409 Phase2DuplicateOrder` was the only refusal.
+- Extra witness (not a gate): `ui-smoke-multiarea.sh` `OVERALL: FAIL (298 passed, 4 failed)` (`logs/ui-smoke-multiarea-r2.log`). The four IDs are M09, J01, J02 and J99, the same as the base, the original candidate and Repair 1.
+
+## NOT TESTED (Repair 2)
+
+Real Windows Microsoft Edge is **NOT TESTED**. The owner-approved Linux Chromium substitution applies. Screen readers were not
+assessed. Only the DOM focus order was checked. Widths below 1152 px were not run. The rule still keeps cards clear of the
+mini-map there, but cards get narrower. Multi-line alerts or a long notice in the top-centre column can still be taller than
+the reserved one-line pill row. The 2.5D Stand view with cards open and the legacy Edge/Playwright drivers were not run.
+Independent re-review of Repair 2 has not been done.
