@@ -33,6 +33,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
+import { closeStartMenuToWoodland, startMenuState } from '../shared/start-menu.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -177,6 +178,7 @@ async function waitFor(cdp, expr, what, timeoutMs = 30000) {
 
 async function clickEl(cdp, selector) {
   await waitFor(cdp, "!document.documentElement.classList.contains('busy')", 'idle before ' + selector, 15000);
+  if (selector === '#view-mode-25d') await ensureView25dButtonReachable(cdp);
   await evaluate(cdp, `document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: 'center', inline: 'nearest' })`);
   await sleep(60);
   const pt = await evaluate(cdp, `(() => {
@@ -187,6 +189,26 @@ async function clickEl(cdp, selector) {
   })()`);
   if (!pt || !pt.ok) throw new Error('cannot click ' + selector);
   await clickPoint(cdp, pt.x, pt.y);
+}
+
+// UI Redesign Slice 2: the Starting Menu (#start-menu) covers the workspace after every page load (and from Menu). A real
+// mouse click on the 2.5D view button would land on the menu and the view would never switch, so before that click the
+// menu is closed the way a player does ("Back to the woodland"), and the button must be the topmost element at its centre:
+// a future overlay regression then fails here with a clear message instead of a 2.5D mount timeout.
+async function ensureView25dButtonReachable(cdp) {
+  if ((await startMenuState(cdp)).open) await closeStartMenuToWoodland(cdp);
+  await evaluate(cdp, "document.getElementById('view-mode-25d')?.scrollIntoView({ block: 'center', inline: 'nearest' })");
+  await sleep(60);
+  const hit = await evaluate(cdp, `(() => {
+    const b = document.getElementById('view-mode-25d');
+    if (!b) return { ok: false, what: 'missing' };
+    const r = b.getBoundingClientRect();
+    const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    const name = (e) => e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\\s+/).join('.') : '') : 'null';
+    const cover = top && top.closest('[id]');
+    return { ok: Boolean(top && b.contains(top)), what: name(top) + (cover && cover !== top ? ' in #' + cover.id : '') };
+  })()`);
+  if (!hit.ok) throw new Error('#view-mode-25d is not the topmost element at its centre (covered by ' + hit.what + ')');
 }
 
 async function clickPoint(cdp, x, y) {
@@ -315,10 +337,15 @@ async function wait2DReady(cdp, label) {
     label + ' (woodland or blank start)', 40000);
   const blank = await evaluate(cdp, "document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true' && document.querySelectorAll('#crowns use').length === 0");
   if (blank) {
+    // The New Woodland tile lives on the Starting Menu; reopen the menu through its real Menu button if it is closed.
+    if (!(await startMenuState(cdp)).open) await clickEl(cdp, '#menu-open');
     await startStandardWoodlandViaNewDialog(cdp, label);
     harness.blankStartBootstraps.push(label);
   }
   await waitFor(cdp, "document.getElementById('crowns') && document.querySelectorAll('#crowns use').length > 0 && !document.documentElement.classList.contains('busy')", label, 40000);
+  // Slice 2 Starting Menu: shown after the introduction's Begin over an open woodland (and normally closed by itself after a
+  // New woodland). Close it through "Back to the woodland" so the workspace behind it takes the driver's clicks.
+  if ((await startMenuState(cdp)).open) await closeStartMenuToWoodland(cdp);
 }
 
 async function wait25DReady(cdp, label) {
@@ -1496,9 +1523,11 @@ async function apiFenced(cdp, path, body) {
   if (r.status !== 200 || (refusal && refusal.code)) throw new Error(path + ' HTTP ' + r.status + ' refusal ' + JSON.stringify(refusal || (r.payload && (r.payload.notice || r.payload.error)) || null).slice(0, 400));
   return r.payload;
 }
+// UI Redesign Slice 2 replaced the modal Work Plan sheet (and its #plan-close button) with a tab of the right-hand panel;
+// body[data-plan-overlay] still marks the tab as on screen. A player leaves it by choosing the Tree tab.
 async function closePlanOverlay(cdp) {
   if (await evaluate(cdp, "document.body.getAttribute('data-plan-overlay') === 'open'")) {
-    await clickEl(cdp, '#plan-close');
+    await clickEl(cdp, '[data-pane-button="tree"]');
     await waitFor(cdp, "document.body.getAttribute('data-plan-overlay') !== 'open'", 'Work Plan overlay closed');
     await sleep(200);
   }
