@@ -678,7 +678,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
     if (ui.starterLoading) card.append(starterLoadingNote());
     parts.push(card);
   }
-  if ((lesson.simplify || Array.isArray(lesson.lenses)) && !entry.completed) {
+  if (limitsControls(lesson, entry)) {
     if (progress.simplifyOverride) {
       const again = el('button', { type: 'button', class: 'link-button small-link', id: 'tutorial-simplify-again',
         'data-focus-key': 'tutorial-simplify-again' }, CHROME.simplifyAgain);
@@ -700,9 +700,10 @@ function renderStepCard(lesson, entry, step, snapshot) {
 function renderMenu() {
   const lesson = activeLesson();
   const entry = lesson ? lessonEntry(progress, lesson.lessonId) : null;
-  // Slice 2: the lessons list also carries Pause this lesson and Show all controls (or Simplify again) for the running lesson.
-  const running = lesson && entry && !entry.completed ? {
-    canSimplify: Boolean(lesson.simplify || Array.isArray(lesson.lenses)),
+  // Slice 2: the lessons list also carries Pause this lesson and Show all controls (or Simplify again) for the running lesson,
+  // and for a completed chapter that is still active, because its lens limit stays in force until the player leaves it.
+  const running = lesson && entry && (!entry.completed || Array.isArray(lesson.lenses)) ? {
+    canSimplify: limitsControls(lesson, entry),
     simplifyOverride: Boolean(progress.simplifyOverride),
   } : null;
   renderCurriculumMenu(byId('learn-menu'), progress, ui.resetAsked, {
@@ -979,11 +980,18 @@ function maybeOpenOpening() {
 }
 
 // ---- Slice 2 locked lens rule ---------------------------------------------------------------------------------------------
-// A running lesson that declares `lenses` (Scenario 1: Chapter 1 Woodland + Trees, Chapter 2 adds Regeneration) limits the lens
-// bar to those lenses until it is completed, paused, or the player chooses Show all controls. main.js hides the other lens
-// buttons and ignores their number keys. Presentation only.
+// The active lesson that declares `lenses` (Scenario 1: Chapter 1 Woodland + Trees, Chapter 2 adds Regeneration) limits the
+// lens bar to those lenses while it stays the active lesson, including on its completion screen (review R1: completing a
+// chapter must not reveal lenses the chapter never taught). The limit ends only when the player switches chapter, leaves the
+// guided lesson (Pause), or chooses Show all controls. main.js hides the other lens buttons and ignores their number keys.
+// Presentation only.
 function lensLimitOf(lesson, entry) {
-  return lesson && Array.isArray(lesson.lenses) && entry && !entry.completed && !progress.simplifyOverride ? lesson.lenses.slice() : null;
+  return lesson && Array.isArray(lesson.lenses) && entry && !progress.simplifyOverride ? lesson.lenses.slice() : null;
+}
+// Whether the active lesson hides anything that Show all controls would reveal: the tool simplification while the lesson is
+// unfinished, and the lens limit for as long as the lesson is active.
+function limitsControls(lesson, entry) {
+  return Boolean(lesson && entry && ((lesson.simplify && !entry.completed) || Array.isArray(lesson.lenses)));
 }
 function applyLensLimit(limit) {
   const before = Array.isArray(state.lensLimit) ? state.lensLimit.join(' ') : null;

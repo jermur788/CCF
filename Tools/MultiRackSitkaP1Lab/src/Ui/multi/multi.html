@@ -1031,14 +1031,6 @@
         </div>
         <div id="plan-sheet-body" class="plan-sheet-body">
           <div id="salvage-work-orders" hidden></div>
-          <!-- "Prune All Eligible Crop Trees": the engine's batch quote (count, contractor cost, landowner hours) and ONE queue. -->
-          <section id="batch-prune" class="batch-prune" aria-labelledby="batch-prune-heading" hidden>
-            <h3 id="batch-prune-heading">Prune All Eligible Crop Trees</h3>
-            <p id="batch-prune-metrics" class="batch-prune-metrics" aria-live="polite"></p>
-            <p id="batch-prune-excluded" class="small-note"></p>
-            <p class="batch-prune-actions"><button type="button" id="batch-prune-queue" class="small prune-add"><svg class="btn-icon" data-btn-icon="ccf-action-prune" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-prune" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Prune All Eligible Crop Trees</span></button></p>
-            <p id="batch-prune-why" class="small-note"></p>
-          </section>
           <div id="pending-box">
             <div class="plan-state pending-state">
               <p id="pending-total" class="plan-total"></p>
@@ -1073,6 +1065,14 @@
               <p id="economy-disclaimer" class="small-note econ-disclaimer"></p>
             </section>
           </details>
+          <!-- Review R4: after the marked trees and the live Quote, the optional "Prune All Eligible Crop Trees": the engine's batch quote (count, contractor cost, landowner hours) and ONE queue. -->
+          <section id="batch-prune" class="batch-prune" aria-labelledby="batch-prune-heading" hidden>
+            <h3 id="batch-prune-heading">Prune All Eligible Crop Trees</h3>
+            <p id="batch-prune-metrics" class="batch-prune-metrics" aria-live="polite"></p>
+            <p id="batch-prune-excluded" class="small-note"></p>
+            <p class="batch-prune-actions"><button type="button" id="batch-prune-queue" class="small prune-add"><svg class="btn-icon" data-btn-icon="ccf-action-prune" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-prune" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Prune All Eligible Crop Trees</span></button></p>
+            <p id="batch-prune-why" class="small-note"></p>
+          </section>
           <p id="plan-scope" class="small-note"></p>
           <p class="advisory">Advancing a year is a separate action. If work remains unexecuted, explicit cancellation consent is required.</p>
           <section class="panel plan-receipt" aria-labelledby="receipt-heading">

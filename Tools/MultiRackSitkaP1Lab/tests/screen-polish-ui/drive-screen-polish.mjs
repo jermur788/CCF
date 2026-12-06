@@ -273,7 +273,7 @@ async function blankSnapshot(cdp) {
       lanesNow: document.querySelectorAll('#lane-borders > *, #lane-labels > *').length,
       blankAttr: document.getElementById('workspace').getAttribute('data-blank-start'),
       prompt: { shown: shown(prompt), text: document.getElementById('start-menu-title') ? document.getElementById('start-menu-title').textContent : null }, buttons,
-      dialogOpen: Boolean(document.querySelector('dialog[open]')), openingOpen: Boolean(document.getElementById('tutorial-opening')?.open) }; })()`);
+      dialogOpen: Boolean(document.querySelector('dialog[open]')), legacyOpeningPresent: Boolean(document.getElementById('tutorial-opening')) }; })()`);
 }
 
 async function nullScan(cdp) {
@@ -475,7 +475,8 @@ async function main() {
       const closedNotLearn = g2.closed.pane !== 'learn';
       // G3 part 1 (taken here, while the lesson runs): the Then vs. Now box on the Learn pane is filled once the Crop Tree was
       // marked; scan the whole page there for literal "null" text, then return to the Tree pane.
-      await click(cdp, '[data-pane-button="learn"]');
+      // UI Redesign Slice 2: Learn is the top-bar button (the panel's Learn view sits behind its More tab).
+      await click(cdp, '#learn-open');
       await sleep(500);
       const thenNow = await evaluate(cdp, `(() => { const b = document.getElementById('learn-then-now'); return { hidden: b.hidden, table: Boolean(b.querySelector('table')), text: b.textContent.slice(0, 80) }; })()`);
       const nullLearn = await nullScan(cdp);
@@ -523,7 +524,10 @@ async function main() {
       // The tutorial's own control still wins: "Pause this lesson" hides the dock, and a tree click does not bring it back.
       let pause = { checked: false };
       try {
-        await click(cdp, '#tutorial-pause');
+        // UI Redesign Slice 2: Pause this lesson moved from the card to the Lessons List (Learn).
+        await click(cdp, '#learn-open');
+        await sleep(300);
+        await click(cdp, '#tutorial-menu-pause');
         await sleep(500);
         const paused = await dockState(cdp, []);
         await selectCrown(cdp);

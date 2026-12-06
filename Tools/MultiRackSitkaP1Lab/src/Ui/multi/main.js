@@ -839,6 +839,18 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   let startMenuOpener = null;
   let startMenuResets = 0;
   const isStartMenuOpen = () => !byId('start-menu').hidden;
+  // Review R2: the menu is modal, so while it covers the woodland the covered page is made `inert` (the browser's built-in
+  // way to take a region out of the Tab order and ignore clicks on it). The live announcer and the map heading stay outside
+  // these regions; the New Woodland, Saves and Settings dialogs are separate top-level <dialog>s and are not affected.
+  const START_MENU_COVERED_IDS = ['skip-trees', 'map-pane', 'inspector-toggle', 'side', 'history-backdrop', 'history-drawer', 'explain-popover'];
+  function setStartMenuCovered(covered) {
+    for (const id of START_MENU_COVERED_IDS) {
+      const node = byId(id);
+      if (node) node.inert = covered;
+    }
+    if (covered) document.body.setAttribute('data-start-menu', 'open');
+    else document.body.removeAttribute('data-start-menu');
+  }
   function showStartPage(page) {
     byId('start-menu-main').hidden = page !== 'main';
     byId('start-menu-settings').hidden = page !== 'settings';
@@ -857,14 +869,14 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     byId('start-encyclopedia-note').hidden = true;
     byId('start-resume').hidden = !state.woodlandChosen;
     menu.hidden = false;
-    document.body.setAttribute('data-start-menu', 'open');
+    setStartMenuCovered(true);
     showStartPage('main');
   }
   function closeStartMenu(restoreFocus) {
     const menu = byId('start-menu');
     if (menu.hidden) return false;
     menu.hidden = true;
-    document.body.removeAttribute('data-start-menu');
+    setStartMenuCovered(false);
     const opener = startMenuOpener;
     startMenuOpener = null;
     if (restoreFocus && opener && opener.isConnected && !opener.closest('[hidden]')) opener.focus();
@@ -2094,7 +2106,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       // Slice 2 lens rule: a number key never switches to a lens the running chapter keeps hidden.
       const lensId = LENS_IDS[Number(key) - 1];
       if (lensAllowed(lensId)) setLens(lensId, false);
-      else announce('That lens is not used in this chapter. Choose Show all controls in the tutorial card to see every lens.');
+      else announce('That lens is not used in this chapter. Choose Show all controls in the Lessons List (Learn) to see every lens.');
       return;
     }
     if (key === '[') {
@@ -2186,13 +2198,18 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     byId('start-resume').addEventListener('click', () => closeStartMenu(true));
     byId('start-replay-intro').addEventListener('click', () => {
       byId('start-menu').hidden = true;
-      document.body.removeAttribute('data-start-menu');
+      setStartMenuCovered(false);
       byId('intro-screen').dispatchEvent(new CustomEvent('intro-replay'));
     });
     // Top-right panel buttons.
     byId('workplan-open').addEventListener('click', () => { showPane('plan'); byId('plan-heading').focus(); });
     byId('encyclopedia-open').addEventListener('click', showEncyclopediaNotice);
     byId('encyclopedia-notice-close').addEventListener('click', () => { byId('encyclopedia-notice').hidden = true; });
+    // The Tree tab's species link (review R4) opens the same encyclopedia notice.
+    byId('insp-summary').addEventListener('click', (event) => {
+      const target = event.target;
+      if (target && typeof target.closest === 'function' && target.closest('[data-encyclopedia-species]')) showEncyclopediaNotice();
+    });
     // Advance Year split menu: the main button advances one year; the arrow offers Advance Year and Skip to Review.
     byId('advance-more').addEventListener('click', (event) => {
       event.stopPropagation();
