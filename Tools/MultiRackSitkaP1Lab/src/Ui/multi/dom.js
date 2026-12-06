@@ -1,5 +1,6 @@
 // S0c provenance: dom.js [L1] — section(s) 1 from multi.js
 import { EXPLANATIONS, SVG_NS, byId, rackText, state } from './store.js';
+import { topicForExplanation } from './encyclopedia/discovery.js';
   // ---- small DOM helpers ----------------------------------------------------------------------------------------------
 
   export function setAttributes(node, attributes) {
@@ -127,6 +128,11 @@ import { EXPLANATIONS, SVG_NS, byId, rackText, state } from './store.js';
     return isExplainOpen() && explainCtrl.pinned;
   }
 
+  // The ? button the open explanation belongs to (the encyclopedia returns focus there after "More about this").
+  export function explainTriggerNode() {
+    return isExplainOpen() ? explainCtrl.trigger : null;
+  }
+
   function cancelExplainClose() {
     if (explainCtrl.closeTimer) {
       window.clearTimeout(explainCtrl.closeTimer);
@@ -182,6 +188,9 @@ import { EXPLANATIONS, SVG_NS, byId, rackText, state } from './store.js';
     }
     const pinTag = byId('explain-pin-tag');
     if (pinTag) pinTag.hidden = !explainCtrl.pinned;
+    // UI Redesign Slice 4: "More about this" opens the matching encyclopedia page (encyclopedia/links.js), when there is one.
+    const more = byId('explain-more');
+    if (more) more.hidden = !topicForExplanation(key);
     const hint = byId('explain-hint');
     if (hint) {
       hint.textContent = explainCtrl.pinned

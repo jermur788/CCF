@@ -98,6 +98,10 @@ internal sealed partial class PlayerApi
         ("multi/tutorial/lessons/controls.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.lessons.controls.js")),
         ("multi/tutorial/persistence.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.persistence.js")),
         ("multi/tutorial/runner.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.runner.js")),
+        ("multi/encyclopedia/discovery.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.encyclopedia.discovery.js")),
+        ("multi/encyclopedia/links.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.encyclopedia.links.js")),
+        ("multi/encyclopedia/panel.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.encyclopedia.panel.js")),
+        ("multi/encyclopedia/topics.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.encyclopedia.topics.js")),
     };
 
     // CCF-2D-CROWNUI-20261130: crown sprites and Sheet v2 icons (image/png), each on its own explicit route.

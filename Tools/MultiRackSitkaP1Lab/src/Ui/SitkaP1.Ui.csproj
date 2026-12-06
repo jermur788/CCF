@@ -67,6 +67,10 @@
     <EmbeddedResource Include="multi/tutorial/lessons/controls.js" LogicalName="SitkaP1.Ui.multi.tutorial.lessons.controls.js" />
     <EmbeddedResource Include="multi/tutorial/persistence.js" LogicalName="SitkaP1.Ui.multi.tutorial.persistence.js" />
     <EmbeddedResource Include="multi/tutorial/runner.js" LogicalName="SitkaP1.Ui.multi.tutorial.runner.js" />
+    <EmbeddedResource Include="multi/encyclopedia/discovery.js" LogicalName="SitkaP1.Ui.multi.encyclopedia.discovery.js" />
+    <EmbeddedResource Include="multi/encyclopedia/links.js" LogicalName="SitkaP1.Ui.multi.encyclopedia.links.js" />
+    <EmbeddedResource Include="multi/encyclopedia/panel.js" LogicalName="SitkaP1.Ui.multi.encyclopedia.panel.js" />
+    <EmbeddedResource Include="multi/encyclopedia/topics.js" LogicalName="SitkaP1.Ui.multi.encyclopedia.topics.js" />
   </ItemGroup>
 
   <!--

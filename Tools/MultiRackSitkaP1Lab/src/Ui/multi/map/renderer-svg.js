@@ -139,12 +139,16 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     let leftEdge = 0;
     const rail = liveRect(pane.querySelector('#tools-rail'));
     if (rail) leftEdge = Math.max(leftEdge, rail.right - p.left);
+    // UI Redesign Slice 4: the open encyclopedia replaces the right-hand panel at twice its width and folds the tutorial card
+    // to its strip, so the woodland moves into the freed space on the left at every width.
+    const ency = liveRect(byId('encyclopedia'));
+    if (ency) out.encyclopedia = true;
     const dock = pane.querySelector('#tutorial-dock');
     const dockRect = dock && dock.getAttribute('data-tutorial-active') === 'true' ? liveRect(dock) : null;
     if (dockRect) {
       const collapsed = dock.getAttribute('data-collapsed') === 'true';
       // Minimised below 1600 px: the woodland moves into the freed space beside the rail and starts below the strip.
-      const keepCardRoom = !collapsed || p.width >= 1600;
+      const keepCardRoom = !collapsed || (p.width >= 1600 && !ency);
       if (keepCardRoom) leftEdge = Math.max(leftEdge, rail ? rail.right - p.left + (collapsed ? 12 + 400 : dockRect.width + 12) : dockRect.right - p.left);
       else out.top = Math.max(out.top, Math.round(dockRect.bottom - p.top + 34));
     }
@@ -153,6 +157,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     const sideRect = side && side.closest && !side.closest('[data-inspector="collapsed"]') ? liveRect(side) : null;
     // The inspector toggle and the top-right status notes sit just left of the panel, so the woodland keeps a wider margin.
     if (sideRect && sideRect.left < p.right) out.right = Math.round(p.right - sideRect.left + GUTTER_RIGHT + 52);
+    if (ency && ency.left < p.right) out.right = Math.max(out.right, Math.round(p.right - ency.left + GUTTER_RIGHT + 12));
     const foot = liveRect(pane.querySelector('#lens-dock'));
     if (foot) out.bottom = Math.round(p.bottom - foot.top + GUTTER_BOTTOM + 20);
     // The zoom pill and the mini-map above it stand in the bottom-right corner of the free space.
@@ -169,7 +174,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     const g = chromeGutters(pane);
     const top = Math.min(g.top, Math.max(0, H * 0.4));
     const left = Math.min(g.left, Math.max(GUTTER_LEFT, W * 0.45));
-    let right = Math.min(g.right, Math.max(GUTTER_RIGHT, W * 0.4));
+    let right = Math.min(g.right, Math.max(GUTTER_RIGHT, W * (g.encyclopedia ? 0.6 : 0.4)));
     let bottom = Math.min(g.bottom, Math.max(GUTTER_BOTTOM, H * 0.25));
     // Rotated display: the racks' V extent runs across the screen width and their U extent down the screen height.
     const fitFor = (r, b) => Math.min((W - left - r) / full.h, (H - top - b) / full.w);
@@ -1420,14 +1425,14 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
   }
 
   // The floating pills over the map (and the inspector toggle), as viewport rectangles: callouts keep clear of them. Slice 3:
-  // the open Overlays and Map Key cards (.ov-pop) count too.
+  // the open Overlays and Map Key cards (.ov-pop) count too, and Slice 4's open encyclopedia.
   function paneOverlayRects() {
     const pane = byId('map-pane');
     if (!pane || typeof pane.getBoundingClientRect !== 'function' || typeof pane.querySelectorAll !== 'function') return [];
     const p = pane.getBoundingClientRect();
     const out = [];
     let nodes = [];
-    try { nodes = [...pane.querySelectorAll('.ov-pill, .ov-pop'), byId('woodland-minimap'), byId('inspector-toggle'), byId('tutorial-dock'), byId('side')]; } catch { return []; }
+    try { nodes = [...pane.querySelectorAll('.ov-pill, .ov-pop'), byId('woodland-minimap'), byId('inspector-toggle'), byId('tutorial-dock'), byId('side'), byId('encyclopedia')]; } catch { return []; }
     for (const node of nodes) {
       if (!node || node.hidden || typeof node.getBoundingClientRect !== 'function') continue;
       const r = node.getBoundingClientRect();

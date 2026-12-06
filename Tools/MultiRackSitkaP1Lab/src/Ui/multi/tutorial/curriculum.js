@@ -48,6 +48,8 @@ export const CHROME = Object.freeze({
   showMeHow: 'Show me how',
   whyMatters: 'Why does this matter?',
   explainMore: 'More about this',
+  // UI Redesign Slice 4: the "Why does this matter?" deep link into the In-Game Encyclopedia (topic from encyclopedia/links.js).
+  encyclopediaLink: (title) => 'Read “' + title + '” in the Encyclopedia',
   continue: 'Continue',
   waiting: 'Waiting for this to happen in the woodland…',
   cannotCheck: 'This step cannot be checked right now.',

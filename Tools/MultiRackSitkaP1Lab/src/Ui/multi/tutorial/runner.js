@@ -8,6 +8,7 @@ import { CHROME, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu 
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
 import { el, explainTrigger, fixed } from '../dom.js';
+import { topicById, topicForTutorialStep } from '../encyclopedia/discovery.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { createStarterWoodland } from '../dialogs/woodland.js';
 import { setLens } from '../modes/interactive.js';
@@ -640,6 +641,14 @@ function renderStepCard(lesson, entry, step, snapshot) {
     const why = el('details', { class: 'tutorial-why', 'data-focus-key': 'tutorial-why' }, el('summary', null, CHROME.whyMatters),
       el('p', null, step.why));
     if (step.explainId && EXPLANATIONS[step.explainId]) why.append(el('p', null, explainTrigger(step.explainId, CHROME.explainMore)));
+    // UI Redesign Slice 4: a deep link to the step's encyclopedia page; main.js opens it with this step's reason quoted on top.
+    const topicId = topicForTutorialStep(lesson.lessonId, step.id);
+    const topic = topicId ? topicById(topicId) : null;
+    if (topic) {
+      why.append(el('p', { class: 'tutorial-why-more' }, el('button', { type: 'button', class: 'link-button small-link tutorial-ency-link',
+        'data-encyclopedia-topic': topic.id, 'data-encyclopedia-step': lesson.lessonId + '/' + step.id, 'aria-controls': 'encyclopedia',
+        'data-focus-key': 'tutorial-ency-link' }, CHROME.encyclopediaLink(topic.title))));
+    }
     card.append(why);
     // TUTORIAL-POLISH-20261202 (Repair 1): the starter woodland is now created quietly as Step 1 (a read step) opens, so a
     // failed create must leave a retry right here; read steps used to offer only Continue.
@@ -936,6 +945,20 @@ async function createStarterQuietly(starter) {
 export function initTutorial() {
   progress = load();
   byId('learn-storage-note').textContent = CHROME.storageNote;
+}
+
+// UI Redesign Slice 4: a read-only copy of the running lesson's progress for the encyclopedia's progressive discovery, or null
+// when no lesson is running. It reads the stored entry without creating one, so it never changes tutorial progress.
+export function tutorialDiscoveryState() {
+  const lesson = activeLesson();
+  const entry = lesson && progress && progress.lessons ? progress.lessons[lesson.lessonId] : null;
+  if (!lesson) return null;
+  return {
+    lessonId: lesson.lessonId,
+    activeStepId: entry && typeof entry.activeStepId === 'string' ? entry.activeStepId : null,
+    completedStepIds: entry && Array.isArray(entry.completedStepIds) ? entry.completedStepIds.slice() : [],
+    completed: Boolean(entry && entry.completed),
+  };
 }
 
 // ---- The start choice (UI Redesign Slice 2: the Starting Menu) ----------------------------------------------------------

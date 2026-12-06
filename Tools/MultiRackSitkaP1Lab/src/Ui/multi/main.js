@@ -8,7 +8,10 @@ import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
 import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openWoodlandDialog } from './dialogs/woodland.js';
-import { closeExplain, el, fill, fixed, initExplainPopover, isExplainOpen, label, pair, plural } from './dom.js';
+import { closeExplain, el, explainTriggerNode, fill, fixed, initExplainPopover, isExplainOpen, label, pair, plural } from './dom.js';
+import { topicForExplanation, topicForSpecies } from './encyclopedia/discovery.js';
+import { closeEncyclopedia, initEncyclopedia, isEncyclopediaOpen, openEncyclopedia } from './encyclopedia/panel.js';
+import { ENCYCLOPEDIA_TEXT } from './encyclopedia/topics.js';
 import { MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, assertMapRenderer, createMapFrame, createMapSelection, elevationOf } from './map/contract.js';
 import { renderMinimap } from './map/minimap.js';
 import { svgRenderer } from './map/renderer-svg.js';
@@ -20,7 +23,7 @@ import { navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHi
 import { lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
-import { chooseOpening, initTutorial, tutorialAfterRender, tutorialEscape } from './tutorial/runner.js';
+import { chooseOpening, initTutorial, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
 import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, maxAdjacentLanes, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
 
   let mapRenderer = assertMapRenderer(svgRenderer);
@@ -931,8 +934,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       startMenuOpener = active && active !== document.body ? active : null;
     }
     closeFloatingMenus();
+    closeEncyclopedia(false);
     startMenuResets = state.sessionResets || 0;
-    byId('start-encyclopedia-note').hidden = true;
     byId('start-resume').hidden = !state.woodlandChosen;
     renderStartMoney();
     menu.hidden = false;
@@ -1105,14 +1108,52 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     setOverlay(target.getAttribute('data-overlay-choice'));
     target.focus();
   }
-  // The Encyclopedia is the next slice. Until then its buttons show a short, non-blocking notice that closes by itself.
-  let encyclopediaTimer = 0;
-  function showEncyclopediaNotice() {
-    const notice = byId('encyclopedia-notice');
-    notice.hidden = false;
-    window.clearTimeout(encyclopediaTimer);
-    encyclopediaTimer = window.setTimeout(() => { notice.hidden = true; }, 8000);
-    announce('In-Game Encyclopedia — coming in next update.');
+  // ---- UI Redesign Slice 4: the In-Game Encyclopedia (encyclopedia/panel.js) ---------------------------------------------
+  // Every way in opens the same panel; each passes the control that opened it, so Esc or the Back button returns focus there.
+  // `fallback` finds the same control again when a render has replaced it (the species link, the tutorial link).
+  function onEncyclopediaOpenChange(open, origin) {
+    // Keep the menu painting visible, while the encyclopedia is the sole active modal.
+    if (origin === 'start') byId('start-menu').inert = open;
+    byId('encyclopedia-open').setAttribute('aria-expanded', String(open));
+    if (open) {
+      closeFloatingMenus();
+      closeExplain(false);
+    }
+    // The tutorial card folds to its one-line strip while the player reads (syncTutorialDock), and the map is framed again
+    // for the wider panel (renderer-svg.js measures it).
+    syncTutorialDock();
+    requestReframe();
+  }
+  function openEncyclopediaFromTopBar() {
+    if (isEncyclopediaOpen()) { closeEncyclopedia(true); return; }
+    openEncyclopedia({ opener: byId('encyclopedia-open'), origin: 'woodland' });
+  }
+  // The tutorial card's "Why does this matter?" deep link: the step's own reason is quoted on top of its page.
+  function openEncyclopediaFromTutorial(button) {
+    const [lessonId, stepId] = String(button.getAttribute('data-encyclopedia-step') || '').split('/');
+    const lesson = lessonById(lessonId);
+    const index = lesson && Array.isArray(lesson.steps) ? lesson.steps.findIndex((step) => step.id === stepId) : -1;
+    openEncyclopedia({
+      topicId: button.getAttribute('data-encyclopedia-topic'),
+      opener: button,
+      fallback: () => document.querySelector('#learn-step [data-encyclopedia-topic]'),
+      origin: 'tutorial',
+      stepNumber: index >= 0 ? index + 1 : null,
+      quote: index >= 0 ? lesson.steps[index].why : null,
+    });
+  }
+  // The pinned explanation's "More about this": focus later returns to the ? button the explanation belongs to.
+  function openEncyclopediaFromExplanation() {
+    const key = byId('explain-popover').getAttribute('data-explain-key');
+    const topicId = topicForExplanation(key);
+    if (!topicId) return;
+    const trigger = explainTriggerNode();
+    // Opening the encyclopedia dismisses floating menus. Restore Overlays before trying to focus its help button.
+    const fallback = trigger?.closest('#overlays-panel') ? () => {
+      setPopup('overlays-toggle', 'overlays-panel', true);
+      return trigger;
+    } : null;
+    openEncyclopedia({ topicId, opener: trigger, fallback, origin: 'woodland' });
   }
   // The right-hand panel's More tab names the view it is showing.
   const MORE_PANES = ['navigator', 'trees', 'history', 'details', 'learn'];
@@ -1174,7 +1215,11 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     requestReframe();
   }
   function renderDockBar(dock, box) {
-    const collapsed = String(dockCollapsed);
+    // Slice 4: while the encyclopedia is open the card shows only its strip ("Waiting while you read"), without changing the
+    // player's own minimise choice; it unfolds again when the encyclopedia closes.
+    const reading = isEncyclopediaOpen();
+    const folded = dockCollapsed || reading;
+    const collapsed = String(folded);
     if (dock.getAttribute('data-collapsed') !== collapsed) dock.setAttribute('data-collapsed', collapsed);
     const toggle = byId('tutorial-dock-toggle');
     toggle.setAttribute('aria-expanded', String(!dockCollapsed));
@@ -1188,7 +1233,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     const chapter = chapterNode ? chapterNode.getAttribute('data-chapter-label') : '';
     const stepText = progress ? progress.textContent.trim() : '';
     const head = [chapter, stepText].filter(Boolean).join(' · ') || 'Tutorial';
-    const title = dockCollapsed && prompt ? head + ' · ' + prompt.textContent.trim() : head;
+    const title = reading ? head + ' · ' + ENCYCLOPEDIA_TEXT.dockReading
+      : dockCollapsed && prompt ? head + ' · ' + prompt.textContent.trim() : head;
     const titleNode = byId('tutorial-dock-title');
     if (titleNode.textContent !== title) titleNode.textContent = title;
     renderTutorialStrip(progress);
@@ -2234,6 +2280,15 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // Safe hotkeys (1-5, [, ], H, W, M, ?) are strictly ignored in text-entry/input/select/textarea/contenteditable contexts
   // and whenever a modal dialog is open; zero unguarded shortcuts exist for Approve, Execute, or session reset.
   function onKeyDown(event) {
+    // Slice 4: while the encyclopedia is open it is the top layer: Esc closes it (focus returns to whatever opened it) and every
+    // other page shortcut (1-5, [ ], H, W, M, T, ?) is ignored, so typing in its search box never switches a lens or opens a card.
+    if (isEncyclopediaOpen()) {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        event.preventDefault();
+        closeEncyclopedia(true);
+      }
+      return;
+    }
     // The stand map is hidden during survey inspection, so its hotkeys and Escape layers do nothing there.
     if (state.inspection && !document.querySelector('dialog[open]')) return;
     // Slice 3: ? opens the keyboard shortcuts card from anywhere on the page (Starting Menu and blank start included), but
@@ -2398,7 +2453,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     byId('menu-open').addEventListener('click', openStartMenu);
     byId('start-guided').addEventListener('click', () => onStartChoice('guided'));
     byId('start-controls').addEventListener('click', () => onStartChoice('controls'));
-    byId('start-encyclopedia').addEventListener('click', () => { byId('start-encyclopedia-note').hidden = false; });
+    byId('start-encyclopedia').addEventListener('click', () => openEncyclopedia({ opener: byId('start-encyclopedia'), origin: 'start' }));
     byId('start-settings').addEventListener('click', () => showStartPage('settings'));
     byId('start-settings-back').addEventListener('click', () => showStartPage('main'));
     byId('start-shortcuts').addEventListener('click', openShortcutsDialog);
@@ -2414,13 +2469,29 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     });
     // Top-right panel buttons.
     byId('workplan-open').addEventListener('click', () => { showPane('plan'); byId('plan-heading').focus(); });
-    byId('encyclopedia-open').addEventListener('click', showEncyclopediaNotice);
-    byId('encyclopedia-notice-close').addEventListener('click', () => { byId('encyclopedia-notice').hidden = true; });
-    // The Tree tab's species link (review R4) opens the same encyclopedia notice.
+    // Slice 4: the In-Game Encyclopedia and its ways in (top bar, Tree tab species link, tutorial deep link, explanation link).
+    initEncyclopedia({ readTutorial: tutorialDiscoveryState, onOpenChange: onEncyclopediaOpenChange });
+    byId('encyclopedia-open').addEventListener('click', openEncyclopediaFromTopBar);
     byId('insp-summary').addEventListener('click', (event) => {
       const target = event.target;
-      if (target && typeof target.closest === 'function' && target.closest('[data-encyclopedia-species]')) showEncyclopediaNotice();
+      const link = target && typeof target.closest === 'function' ? target.closest('[data-encyclopedia-species]') : null;
+      const topicId = link ? topicForSpecies(link.getAttribute('data-encyclopedia-species')) : null;
+      if (topicId) openEncyclopedia({ topicId, opener: link, fallback: () => document.querySelector('#insp-summary [data-encyclopedia-species]'), origin: 'woodland' });
     });
+    byId('learn-step').addEventListener('click', (event) => {
+      const target = event.target;
+      const link = target && typeof target.closest === 'function' ? target.closest('[data-encyclopedia-topic]') : null;
+      if (link) openEncyclopediaFromTutorial(link);
+    });
+    byId('explain-more').addEventListener('click', openEncyclopediaFromExplanation);
+    // The other top-bar panels (and the Menu) take the screen back from the encyclopedia: it closes first.
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('click', (event) => {
+        const target = event.target;
+        if (!isEncyclopediaOpen() || !target || typeof target.closest !== 'function') return;
+        if (target.closest('#workplan-open, #history-open, #learn-open, #menu-open, #tutorial-dock-lessons')) closeEncyclopedia(false);
+      }, true);
+    }
     // Advance Year split menu: the main button advances one year; the arrow offers Advance Year and Skip to Review.
     byId('advance-more').addEventListener('click', (event) => {
       event.stopPropagation();

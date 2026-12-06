@@ -1683,13 +1683,10 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   .tutorial-dock .tutorial-step-note { font-size: .8rem; line-height: 1.45; }
 }
 
-/* ---- Top centre (over the free map space): tutorial prompt, 2.5D notice, alerts and the encyclopedia notice ---- */
+/* ---- Top centre (over the free map space): tutorial prompt, 2.5D notice and alerts ---- */
 .ov-top-centre { top: var(--s2-panel-top); right: calc(var(--s2-panel-w) + 2 * var(--s2-gap) + 40px); left: auto; max-width: min(30rem, 40%); }
 .workspace.fullscreen[data-inspector="collapsed"] .ov-top-centre { right: calc(var(--s2-gap) + 48px); }
 .workspace:has(.tutorial-dock[data-tutorial-active="true"]) .ov-top-centre .tutorial-prompt { display: none; }
-.encyclopedia-notice { margin: 0; padding: .55rem .85rem; border-radius: 14px; color: var(--text); font-size: .84rem; line-height: 1.4; }
-.encyclopedia-notice strong { color: var(--s2-butter); }
-.encyclopedia-notice .kbd-word { font-weight: 800; }
 
 /* ---- Foot: the lens bar (centred on the free map space) with its pop-ups, and the zoom pill ---- */
 .ov-foot { left: 0; right: calc(var(--s2-panel-w) + 2 * var(--s2-gap)); bottom: var(--s2-gap); align-items: center; gap: 8px; }
@@ -2235,3 +2232,106 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 @media (max-width: 1599px) {
   .start-foot-links .link-button { font-size: .78rem; }
 }
+
+/* ==== UI Redesign Slice 4: the In-Game Encyclopedia ====================================================================
+   It takes the place of the right-hand panel while open, twice as wide: 800 x 992 at 1920 x 1080 (topic list 268, article
+   530) and 640 x 648 at 1280 x 720 (list 196, article 442), with the panel's corners and gap to the window edge. Colours are
+   the scheme tokens, so it follows Mist & Ink, Ink, Charcoal and Spruce; butter marks the chosen reading depth. */
+:root { --ency-w: 800px; --ency-list-w: 268px; --ency-title: 2.75rem; --ency-body: .875rem; --ency-pad: 30px; }
+@media (max-width: 1599px) {
+  :root { --ency-w: 640px; --ency-list-w: 196px; --ency-title: 2.125rem; --ency-body: .8125rem; --ency-pad: 20px; }
+}
+.encyclopedia {
+  position: fixed; z-index: 62; top: var(--s2-panel-top); right: var(--s2-gap); bottom: var(--s2-gap);
+  display: flex; flex-direction: column; width: var(--ency-w); max-width: calc(100vw - 2 * var(--s2-gap)); overflow: hidden;
+  border: 1px solid var(--ov-edge); border-radius: var(--s2-panel-r); background: var(--side-bg); color: var(--text);
+  font-family: var(--font-body); box-shadow: var(--s2-shadow); backdrop-filter: var(--s2-blur);
+}
+.ency-head { display: flex; flex: none; align-items: center; gap: .6rem; min-height: 60px; padding: 10px 12px 10px 20px; border-bottom: 1px solid var(--edge); }
+.ency-head-icon { flex: none; width: 1.3rem; height: 1.3rem; color: var(--s2-butter); }
+.ency-heading { margin: 0; font-family: var(--font-display); font-size: 1.65rem; font-weight: 500; line-height: 1.1; white-space: nowrap; }
+.ency-scope { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; color: var(--muted); font-size: .78rem; white-space: nowrap; text-overflow: ellipsis; }
+.ency-close { display: inline-flex; flex: none; align-items: center; gap: .45rem; min-width: 0; min-height: 38px; margin-left: auto; padding: 0 1rem 0 .8rem; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text); font-size: .86rem; font-weight: 700; white-space: nowrap; }
+.ency-close:hover { background: rgba(238, 243, 230, .08); }
+.ency-close .ico { width: 1rem; height: 1rem; }
+.ency-body { display: flex; flex: 1 1 auto; min-height: 0; }
+.ency-topics, .ency-article { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.ency-nav { display: flex; flex: none; flex-direction: column; width: var(--ency-list-w); min-height: 0; border-right: 1px solid var(--edge); }
+.ency-search { position: relative; flex: none; margin: 12px 12px 4px; }
+.ency-search-icon { position: absolute; top: 50%; left: .7rem; width: .95rem; height: .95rem; color: var(--faint); transform: translateY(-50%); pointer-events: none; }
+.ency-search-input { width: 100%; min-height: 38px; padding: 0 .6rem 0 2.1rem; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel-2); color: var(--text); font: inherit; font-size: .86rem; }
+.ency-search-input::placeholder { color: var(--faint); opacity: 1; }
+.ency-topics { flex: 1 1 auto; min-height: 0; padding: 2px 8px 10px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.ency-group-title { margin: .85rem .5rem .3rem; color: var(--faint); font-family: var(--font-body); font-size: .66rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.ency-group-list { margin: 0; padding: 0; list-style: none; }
+.ency-topic { display: grid; gap: .1rem; width: 100%; min-width: 0; min-height: 0; margin: 0 0 2px; padding: .45rem .55rem; border: 0; border-left: 3px solid transparent; border-radius: 8px; background: transparent; color: var(--text); font: inherit; text-align: left; }
+.ency-topic:hover { background: rgba(238, 243, 230, .06); }
+.ency-topic.is-current { border-left-color: var(--s2-butter); background: var(--panel-3); }
+.ency-topic-head { display: flex; align-items: center; gap: .4rem; min-width: 0; }
+.ency-topic-title { flex: 1 1 auto; min-width: 0; font-size: .9rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.ency-topic-sum { color: var(--muted); font-size: .76rem; line-height: 1.35; }
+.ency-topic.is-later .ency-topic-title { color: var(--muted); }
+.ency-new { flex: none; padding: 0 .4rem; border-radius: 999px; background: var(--s2-butter); color: var(--s2-butter-ink); font-size: .6rem; font-weight: 800; line-height: 1.5; letter-spacing: .06em; text-transform: uppercase; }
+.ency-later { flex: none; padding: 0 .4rem; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: .62rem; font-weight: 700; line-height: 1.45; white-space: nowrap; }
+.ency-empty { margin: 1rem .5rem; color: var(--muted); font-size: .84rem; }
+.ency-foot { flex: none; padding: 10px 16px 12px; border-top: 1px solid var(--edge); }
+.ency-foot-note { margin: 0 0 .15rem; color: var(--muted); font-size: .76rem; line-height: 1.35; }
+.ency-show-all { min-height: 28px; padding: 0; font-size: .8rem; font-weight: 700; }
+.ency-article { flex: 1 1 auto; min-width: 0; min-height: 0; padding: 22px var(--ency-pad) 30px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; font-size: var(--ency-body); line-height: 1.6; overflow-wrap: break-word; }
+.ency-category { margin: 0; color: var(--faint); font-size: .68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.ency-title { margin: .2rem 0 1rem; font-family: var(--font-display); font-size: var(--ency-title); font-weight: 500; line-height: 1.05; letter-spacing: -.01em; }
+.ency-depth { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 0 0 1.1rem; padding: 4px; border: 1px solid var(--edge); border-radius: 14px; background: var(--panel-2); }
+.ency-depth-btn { display: flex; align-items: center; gap: .55rem; min-width: 0; min-height: 52px; padding: .35rem .6rem; border: 0; border-radius: 10px; background: transparent; color: var(--text); font: inherit; text-align: left; }
+.ency-depth-btn:hover { background: rgba(238, 243, 230, .07); }
+.ency-depth-btn[aria-pressed="true"], .ency-depth-btn[aria-pressed="true"]:hover { background: var(--s2-butter); color: var(--s2-butter-ink); }
+.ency-depth-num { display: grid; flex: none; place-items: center; width: 1.5rem; height: 1.5rem; border: 1.5px solid currentColor; border-radius: 50%; font-size: .74rem; font-weight: 700; }
+.ency-depth-text { display: grid; min-width: 0; }
+.ency-depth-label { font-size: .9rem; font-weight: 700; line-height: 1.2; }
+.ency-depth-hint { color: var(--muted); font-size: .7rem; line-height: 1.25; }
+.ency-depth-btn[aria-pressed="true"] .ency-depth-hint { color: var(--s2-butter-ink); }
+.ency-quote { margin: 0 0 1.1rem; padding: .7rem .95rem; border-left: 3px solid var(--s2-butter); border-radius: 0 10px 10px 0; background: var(--panel-2); }
+.ency-quote-label { margin: 0 0 .25rem; color: var(--s2-butter); font-size: .66rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.ency-quote blockquote { margin: 0; }
+.ency-quote blockquote p { margin: 0; color: var(--text); font-style: italic; }
+.ency-text p { margin: 0 0 .8rem; }
+.ency-subhead { margin: 1.1rem 0 .4rem; color: var(--s2-butter); font-family: var(--font-body); font-size: .68rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.ency-text > .ency-subhead:first-child { margin-top: 0; }
+.ency-list-items { margin: 0 0 .9rem; padding-left: 1.2rem; }
+.ency-list-items li { margin: 0 0 .35rem; }
+.ency-list-items li::marker { color: var(--s2-butter); }
+.ency-related { margin-top: 1.4rem; padding-top: .9rem; border-top: 1px solid var(--edge); }
+.ency-related-title { margin: 0 0 .5rem; color: var(--faint); font-family: var(--font-body); font-size: .68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.ency-related-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ency-related-btn { min-width: 0; min-height: 32px; padding: 0 .85rem; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text); font-size: .8rem; font-weight: 600; }
+.ency-related-btn:hover { background: rgba(238, 243, 230, .08); }
+@media (max-width: 1599px) {
+  .ency-head { min-height: 52px; padding: 8px 10px 8px 16px; gap: .5rem; }
+  .ency-heading { font-size: 1.35rem; }
+  .ency-scope { display: none; }
+  .ency-close { min-height: 34px; padding: 0 .8rem 0 .65rem; font-size: .8rem; }
+  .ency-search { margin: 10px 8px 4px; }
+  .ency-topics { padding: 2px 4px 8px; }
+  .ency-topic { padding: .4rem .45rem; }
+  .ency-topic-title { font-size: .84rem; }
+  .ency-topic-sum { font-size: .72rem; }
+  .ency-foot { padding: 8px 10px 10px; }
+  .ency-depth-btn { min-height: 42px; gap: .4rem; padding: .3rem .45rem; }
+  .ency-depth-hint { display: none; }
+  .ency-depth-label { font-size: .84rem; }
+}
+/* While it is open: the right-hand panel and its toggle step aside, the floating groups centre on the narrower free space, the
+   tutorial card folds to its strip (main.js) and the Starting Menu's own panel steps aside when it was opened from there. */
+body[data-encyclopedia="open"] #side, body[data-encyclopedia="open"] #inspector-toggle { display: none !important; }
+body[data-encyclopedia="open"] .workspace.fullscreen .ov-top-centre,
+body[data-encyclopedia="open"] .workspace.fullscreen[data-inspector="collapsed"] .ov-top-centre { right: calc(var(--ency-w) + 2 * var(--s2-gap) + 12px); }
+body[data-encyclopedia="open"] .workspace.fullscreen .ov-foot,
+body[data-encyclopedia="open"] .workspace.fullscreen[data-inspector="collapsed"] .ov-foot { right: calc(var(--ency-w) + 2 * var(--s2-gap)); }
+body[data-encyclopedia="open"] #tutorial-dock-toggle { visibility: hidden; }
+body[data-encyclopedia="open"] .start-menu-panel, body[data-encyclopedia="open"] .start-caption { visibility: hidden; }
+@media (max-width: 1599px) {
+  body[data-encyclopedia="open"] .zoom-stack { display: none; }
+}
+/* The pinned explanation's "More about this" link into the encyclopedia. */
+.explain-more-row { margin: .35rem 0 0; }
+.explain-more-row:has(> #explain-more[hidden]) { display: none; }
+.tutorial-why-more { margin: .35rem 0 0; }
