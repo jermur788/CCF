@@ -458,14 +458,31 @@ export function createView25dRenderer() {
     if (!mounted || !scene || !currentBuild || !surroundAssets || surroundAssets.disposed) return;
     const areas = Array.isArray(frame.visibleAreas) && frame.visibleAreas.length > 0 ? frame.visibleAreas : (frame.activeArea ? [frame.activeArea] : []);
     const baseHeightAt = surroundBaseHeightFromAreaBounds(currentBuild.areaBounds, areas);
-    const key = surroundLayoutKey(areas, baseHeightAt);
+    // Playtest fix: the woodland entrance and the outside gravel access road follow the central extraction rack the stand
+    // build already derived (the shared edge between the two plots); the approved gravel maps are used once the path / road
+    // textures are ready (plain stone grey until then). Both are part of the surround key.
+    const entrance = surroundEntranceOf(currentBuild);
+    const pathsRoad = primitives && primitives.pathsRoad;
+    const gravelTextures = pathsRoad && pathsRoad.ready && pathsRoad.textures && pathsRoad.textures['ccf-road-albedo']
+      ? { map: pathsRoad.textures['ccf-road-albedo'], normalMap: pathsRoad.textures['ccf-road-normal'] || null, roughnessMap: pathsRoad.textures['ccf-road-orm'] || null }
+      : null;
+    const key = surroundLayoutKey(areas, baseHeightAt) + '|entrance:' + (entrance ? [entrance.rackStart.xM, entrance.rackStart.zM, entrance.rackEnd.xM, entrance.rackEnd.zM].join(',') : 'none') +
+      '|gravel:' + (gravelTextures ? 'textured' : 'plain');
     if (surroundBuild && key === surroundKey) return;
     disposeSurround();
     surroundKey = key;
-    const layout = deriveSurroundLayout(areas);
+    const layout = deriveSurroundLayout(areas, undefined, { entrance });
     if (!layout.available) return;
-    surroundBuild = buildSurroundLayer(layout, surroundAssets, { baseHeightAt });
+    surroundBuild = buildSurroundLayer(layout, surroundAssets, { baseHeightAt, gravelTextures });
     scene.add(surroundBuild.rootGroup);
+  }
+
+  // The central extraction rack line of the current build (the walking path / road layout's shared edge between the two
+  // plots, whether or not standing trunks block some of its modules), or null when no two displayed areas share an edge.
+  function surroundEntranceOf(build) {
+    const road = build && build.ground && build.ground.pathsRoad && build.ground.pathsRoad.road;
+    if (!road || !road.edge) return null;
+    return { rackStart: { xM: road.edge.start.xM, zM: road.edge.start.zM }, rackEnd: { xM: road.edge.end.xM, zM: road.edge.end.zM } };
   }
 
   function hitTestClientPoint(clientX, clientY) {

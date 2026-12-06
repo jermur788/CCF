@@ -17,7 +17,7 @@
 // metres (xM, zM); only the Three.js build converts zM to scene z.
 //
 // This module imports only the vendored Three.js (never Core, the store, the API or geometry.js).
-import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DataTexture, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshLambertMaterial, Object3D, RGBAFormat, SRGBColorSpace, UnsignedByteType, Vector3, Vector4 } from './vendor/three.module.min.js';
+import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DataTexture, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshLambertMaterial, MeshStandardMaterial, Object3D, RGBAFormat, SRGBColorSpace, UnsignedByteType, Vector2, Vector3, Vector4 } from './vendor/three.module.min.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Frozen constants (asserted by tests/view25d-slice/test-surround-*.mjs).
@@ -49,6 +49,29 @@ export const SURROUND_DIMENSIONS = Object.freeze({
   // Ground reaches this far beyond the footprint; the mist (see SURROUND_MIST) is complete well before it ends.
   reachM: 380,
   textureSize: 512,
+});
+
+// Woodland entrance (playtest fix, view25d-playtest-fixes-20261205), used only when the caller passes the central rack line
+// (deriveSurroundLayout options.entrance): a clean opening in the perimeter hedge exactly where a straight grey crushed-stone
+// access road from the farm lane meets the woodland, in line with the central extraction rack. clearWidthM is the clear
+// width between the two rounded hedge ends; the gravel road is roadWidthM wide. No gate, pegs or survey line.
+export const SURROUND_ENTRANCE = Object.freeze({
+  clearWidthM: 5.0,
+  roadWidthM: 4.0,
+  // Rounded hedge ends: one round plant (equal plan half-axes) on each side, its lump trimmed a little lower.
+  endCapScale: 1.15,
+  endCapHeightScale: 0.9,
+  // Perimeter plants whose plan outline comes within the opening (and this far either side of the hedge line) are removed.
+  bandM: 3.5,
+  // When the rack does not end facing the lane, the road runs this far past the hedge line before turning to the lane.
+  outsideRunM: 5.5,
+  gravelMaterial: 'paths-road-gravel',
+  gravelPlainMaterial: 'paths-road-gravel-plain',
+  gravelPlainColour: 0x8f8e88,
+  // Road module texture frame of the approved gravel pack (forest_road_straight_4m): u 0..1 over 5.6 m, v 0.0234..0.7266 per 4 m.
+  textureWidthM: 5.6,
+  textureModuleM: 4.0,
+  textureV: Object.freeze([0.0234375, 0.7265625]),
 });
 
 // Distance fade, measured on the map outward from the stand's bounding rectangle (the live camera is orthographic, so
@@ -503,9 +526,147 @@ export function surroundPlanOutline(item, radius, n = 16) {
   return out;
 }
 
+// Woodland entrance: the central rack end nearer the farm lane is joined to the lane by a grey crushed-stone access road. The
+// road leaves the woodland straight out along the rack line (so the entrance is in line with the central rack): when the
+// rack runs north-south and ends on the south side, that leg reaches the lane directly; otherwise it continues
+// SURROUND_ENTRANCE.outsideRunM past the hedge and turns south to the lane (an L). Where the road crosses the perimeter
+// hedge line, every perimeter plant whose plan outline reaches into the opening is removed and one round, slightly lower
+// plant closes each side, its outline ending exactly at half the clear width (tidy rounded ends). Lane / field hedges and
+// trees in the road corridor are dropped by the caller (roadClear). Pure; returns { available: false, summary } with a
+// reason when no entrance can be placed (no rack line, rack end not on the stand edge, no hedge crossing).
+function deriveEntrance(fp, hedgeLines, perimeter, laneZ, spec, dims) {
+  const E = SURROUND_ENTRANCE;
+  const none = (reason) => ({ available: false, summary: spec ? Object.freeze({ available: false, reason }) : null });
+  if (!spec) return none(null);
+  const ok = (p) => p && Number.isFinite(p.xM) && Number.isFinite(p.zM);
+  if (!ok(spec.rackStart) || !ok(spec.rackEnd)) return none('no central rack line');
+  const ends = [spec.rackStart, spec.rackEnd];
+  const laneGap = (p) => p.zM - laneZ(p.xM);
+  const end = laneGap(ends[1]) < laneGap(ends[0]) - 1e-9 ? ends[1] : ends[0];
+  const other = end === ends[0] ? ends[1] : ends[0];
+  const len = Math.hypot(end.xM - other.xM, end.zM - other.zM);
+  if (!(len > 1e-6)) return none('no central rack line');
+  if (distanceOutsideFootprint(fp, end.xM, end.zM) > 0.05 || depthInsideFootprint(fp, end.xM, end.zM) > 0.05) {
+    return none('the central rack does not end on the stand edge');
+  }
+  // Road axis frame at the rack end: d = outward along the rack, n = across (left of d).
+  const d = { x: (end.xM - other.xM) / len, z: (end.zM - other.zM) / len };
+  const n = { x: -d.z, z: d.x };
+  const along = (x, z) => (x - end.xM) * d.x + (z - end.zM) * d.z;
+  const acrossOf = (x, z) => (x - end.xM) * n.x + (z - end.zM) * n.z;
+  // Hedge line points on the line `across = s`, as along-distances (outward only).
+  const lineHits = (s) => {
+    const hits = [];
+    for (const line of hedgeLines) for (let i = 0; i < line.length; i++) {
+      const a = line[i], b = line[(i + 1) % line.length];
+      const ca = acrossOf(a[0], a[1]) - s, cb = acrossOf(b[0], b[1]) - s;
+      if (ca * cb > 0 || ca === cb) continue;
+      const t = ca / (ca - cb);
+      const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
+      const al = along(x, z);
+      if (al > 0) hits.push({ x, z, along: al, yaw: Math.atan2(-(b[1] - a[1]), b[0] - a[0]) });
+    }
+    return hits.sort((p, q) => p.along - q.along);
+  };
+  const cross = lineHits(0)[0];
+  if (!cross) return none('the access road does not cross the perimeter hedge');
+  const half = E.clearWidthM / 2;
+  const near = (x, z) => Math.abs(acrossOf(x, z)) < half && Math.abs(along(x, z) - cross.along) < E.bandM;
+  const removedIndex = new Set(perimeter.filter((p) => surroundPlanOutline(p, dims.blobMaxRadius, 32).some(([x, z]) => near(x, z))));
+  const endCaps = [];
+  for (const side of [-1, 1]) {
+    const r = E.endCapScale * dims.blobMaxRadius;
+    const s = side * (half + r);
+    const at = lineHits(s).find((h) => Math.abs(h.along - cross.along) < E.bandM) || { x: cross.x + n.x * s, z: cross.z + n.z * s, yaw: cross.yaw };
+    const neighbours = [...removedIndex].filter((p) => Math.sign(acrossOf(p.xM, p.zM)) === side);
+    const like = neighbours.length ? neighbours.reduce((m, p) => (Math.abs(acrossOf(p.xM, p.zM)) < Math.abs(acrossOf(m.xM, m.zM)) ? p : m)) : perimeter[0];
+    const cap = { group: 'perimeter', loop: like ? like.loop : 0, species: like ? like.species : SURROUND_HEDGE_SPECIES[0], side: like ? like.side : 'south',
+      xM: at.x, zM: at.z, yaw: at.yaw, sx: E.endCapScale, sy: (like ? like.sy : 1) * E.endCapHeightScale, sz: E.endCapScale, tint: like ? like.tint : 1,
+      entranceEnd: side < 0 ? 'right' : 'left' };
+    // Move along n until the round lump's NOMINAL outline (radius 1 x scale) ends exactly half the clear width from the road
+    // axis. Hedge lumps vary between 1 - lumpiness and 1 + lumpiness of nominal, so the true edge lies within
+    // +-lumpiness x scale of it: clear width between clearWidthM (largest bulges) and clearWidthMaxM (smallest).
+    const inner = Math.min(...surroundPlanOutline(cap, 1, 64).map(([px, pz]) => Math.abs(acrossOf(px, pz))));
+    cap.xM += n.x * side * (half - inner);
+    cap.zM += n.z * side * (half - inner);
+    endCaps.push(cap);
+  }
+  const remaining = [...perimeter.filter((p) => !removedIndex.has(p)), ...endCaps];
+  const clearSide = (side, radius) => Math.min(...remaining.flatMap((p) => surroundPlanOutline(p, radius, 64)
+    .filter(([x, z]) => Math.sign(acrossOf(x, z)) === side && Math.abs(along(x, z) - cross.along) < E.bandM).map(([x, z]) => Math.abs(acrossOf(x, z)))));
+  const minRadius = 2 - dims.blobMaxRadius; // smallest lump radius (1 - lumpiness)
+  const clearWidthM = clearSide(-1, dims.blobMaxRadius) + clearSide(1, dims.blobMaxRadius);
+  const clearWidthNominalM = clearSide(-1, 1) + clearSide(1, 1);
+  const clearWidthMaxM = clearSide(-1, minRadius) + clearSide(1, minRadius);
+  const stemsInside = remaining.filter((p) => near(p.xM, p.zM)).length;
+  // Road centre line from the lane to the rack end (world [xM, zM] points).
+  const straightToLane = d.z < -0.7;
+  let line;
+  if (straightToLane) {
+    // March outward until the line reaches the lane centre.
+    let t = cross.along;
+    while (end.zM + d.z * t > laneZ(end.xM + d.x * t) && t < 400) t += 0.25;
+    line = [[end.xM + d.x * t, end.zM + d.z * t], [end.xM, end.zM]];
+  } else {
+    const bx = end.xM + d.x * (cross.along + E.outsideRunM), bz = end.zM + d.z * (cross.along + E.outsideRunM);
+    line = [[bx, laneZ(bx)], [bx, bz], [end.xM, end.zM]];
+  }
+  const lengthM = line.slice(1).reduce((t, p, i) => t + Math.hypot(p[0] - line[i][0], p[1] - line[i][1]), 0);
+  return {
+    available: true,
+    removedIndex,
+    endCaps,
+    summary: Object.freeze({
+      available: true,
+      reason: null,
+      centre: Object.freeze({ xM: r3(cross.x), zM: r3(cross.z) }),
+      axis: Object.freeze({ x: r3(d.x), z: r3(d.z) }),
+      alignedWith: 'the central extraction rack (the road leaves the woodland along the rack line)',
+      rackEnd: Object.freeze({ xM: r3(end.xM), zM: r3(end.zM) }),
+      widthM: E.clearWidthM,
+      // Clear width between the two hedge ends: at the largest lump bulges (conservative), nominal, and at the smallest.
+      clearWidthM: r3(clearWidthM),
+      clearWidthNominalM: r3(clearWidthNominalM),
+      clearWidthMaxM: r3(clearWidthMaxM),
+      roundedEnds: true,
+      endCaps: endCaps.map((c) => Object.freeze({ end: c.entranceEnd, xM: r3(c.xM), zM: r3(c.zM), radiusM: r3(c.sx * dims.blobMaxRadius) })),
+      removedPlants: removedIndex.size,
+      stemsInside,
+      bandM: E.bandM,
+      gate: false,
+      surveyLine: false,
+      pegs: false,
+    }),
+    road: Object.freeze({
+      surface: 'grey crushed stone',
+      material: E.gravelMaterial,
+      from: 'farm lane',
+      to: 'woodland entrance',
+      shape: straightToLane ? 'straight' : 'L',
+      line: Object.freeze(line.map((p) => Object.freeze([p[0], p[1]]))),
+      lengthM,
+      widthM: E.roadWidthM,
+    }),
+  };
+}
+
+// True when a plan outline point comes within the access road corridor (half width + margin) of any road leg.
+function roadCorridorHit(road, x, z, margin) {
+  const half = road.widthM / 2 + margin;
+  for (let i = 0; i < road.line.length - 1; i++) {
+    const a = road.line[i], b = road.line[i + 1];
+    const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz;
+    const t = l2 > 0 ? clamp01(((x - a[0]) * dx + (z - a[1]) * dz) / l2) : 0;
+    if (Math.hypot(x - (a[0] + dx * t), z - (a[1] + dz * t)) < half) return true;
+  }
+  return false;
+}
+
 // Pure, deterministic layout of the whole surround (plain data, world metres). areas: the displayed MapFrame areas (read
-// only; never modified). Returns { available: false, reason } when there is no footprint.
-export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS) {
+// only; never modified). Returns { available: false, reason } when there is no footprint. options.entrance (optional):
+// { rackStart: { xM, zM }, rackEnd: { xM, zM } }, the central extraction rack line between the plots (a presentation
+// derivation the caller already drew); with it the perimeter hedge gets one entrance and an outside gravel access road.
+export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options = {}) {
   const fp = surroundFootprintOf(areas);
   const base = {
     option: 'round-2-option-3-sheltered-valley-farmland',
@@ -560,6 +721,13 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS) {
     for (let k = 0; k < 16 && !fitsClear(plant); k++) { plant.sx *= 0.92; plant.sz *= 0.92; }
     perimeter.push(plant);
   }));
+  // Woodland entrance (only with options.entrance): cut the perimeter hedge where the access road crosses it.
+  const entrance = deriveEntrance(fp, hedgeLines, perimeter, laneZ, options.entrance, dims);
+  if (entrance.available) {
+    const keep = perimeter.filter((p) => !entrance.removedIndex.has(p));
+    perimeter.length = 0;
+    perimeter.push(...keep, ...entrance.endCaps);
+  }
   hedges.push(...perimeter);
 
   // Hedgerow standards on the field side of the hedge (not the south side), crowns kept clear of the stand.
@@ -666,11 +834,15 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS) {
   }
   // Crown width, then the stand-clearance rule for every tree (crowns never reach the stand or its inner clearance band).
   for (const t of trees) if (!t.sx) t.sx = t.h * (0.95 + rnd() * 0.3);
-  const keptTrees = trees.filter((t) => clearOfStand(t.xM, t.zM, t.sx * dims.treePlanRadius) && Math.hypot(t.xM - cxM, t.zM - czM) < reach - 10);
+  // The access road (with an entrance) is kept clear: no tree trunk on it, no lane / field hedge plant over it.
+  const onRoad = entrance.available ? (x, z, margin) => roadCorridorHit(entrance.road, x, z, margin) : () => false;
+  const keptTrees = trees.filter((t) => clearOfStand(t.xM, t.zM, t.sx * dims.treePlanRadius) && Math.hypot(t.xM - cxM, t.zM - czM) < reach - 10 &&
+    !onRoad(t.xM, t.zM, 1.0));
   // Lane and field hedges that would reach into the clearance band are dropped; the perimeter line is built far enough out
   // that none of its plants ever does (asserted by the tests), so it is never thinned.
   const keptHedges = hedges.filter((p) => p.group === 'perimeter'
-    || surroundPlanOutline(p, dims.blobMaxRadius).every(([x, z]) => outside(x, z) >= dims.innerClearanceM));
+    || (surroundPlanOutline(p, dims.blobMaxRadius).every(([x, z]) => outside(x, z) >= dims.innerClearanceM)
+      && !surroundPlanOutline(p, dims.blobMaxRadius).some(([x, z]) => onRoad(x, z, 0.3))));
 
   // 5. A few cattle in the field east of the wood, and the farmstead up the lane.
   const cattle = [];
@@ -692,7 +864,10 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS) {
     extent: Object.freeze({ minXM: cxM - reach, maxXM: cxM + reach, minZM: czM - reach, maxZM: czM + reach }),
     perimeter: Object.freeze({ offsetM: dims.hedgeOffsetM, line: hedgeLines[0], lines: hedgeLines, loops: hedgeLines.length,
       follows: 'outside contour of the union of the displayed rack polygons', plants: perimeter.length, sides: Object.freeze(sides),
-      species: Object.freeze(speciesCount), continuous: true, gate: false, surveyLine: false, cornerPegs: false }),
+      species: Object.freeze(speciesCount), continuous: !entrance.available, gate: false, surveyLine: false, cornerPegs: false,
+      entrance: entrance.summary }),
+    // Outside grey crushed-stone access road from the farm lane to the woodland entrance (null without an entrance).
+    accessRoad: entrance.available ? entrance.road : null,
     hedges: keptHedges,
     trees: keptTrees,
     lane: Object.freeze({ line: lane, halfWidthM: dims.laneHalfWidthM }),
@@ -1107,6 +1282,78 @@ function paintGround(layout, size) {
 // (default 0), read at the nearest point of the stand union. Returns { rootGroup, group, summary, resources, dispose,
 // groundAt }; groundAt(xM, zM) is the height of the drawn ground triangles. dispose() is idempotent and releases the
 // per-layer geometry, material, texture and instanced meshes exactly once (the shared assets: assets.dispose()).
+// Access road ribbon, one straight leg per centre-line segment (lane -> entrance): five lines across (slight 3 cm crown), a
+// row every 0.5 m along and a doubled row at every 4 m module boundary, so the approved road texture is used exactly as on
+// its 4 m modules (u over 5.6 m, v 0.0234..0.7266 per module). At an L corner the first leg runs on by half the road width
+// so the corner is filled, and the next leg sits 3 mm higher so the overlap never flickers.
+function buildAccessRoad(road, groundAt, gravelTextures, rootGroup, ownGeometries, ownMaterials) {
+  const E = SURROUND_ENTRANCE;
+  const across = [-1, -0.5, 0, 0.5, 1].map((t) => t * road.widthM / 2);
+  const pos = [], uv = [], idx = [];
+  for (let leg = 0; leg < road.line.length - 1; leg++) {
+    const a = road.line[leg], b = road.line[leg + 1];
+    const legLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (legLen < 1e-6) continue;
+    const tx = (b[0] - a[0]) / legLen, tz = (b[1] - a[1]) / legLen;
+    const nx = -tz, nz = tx;
+    const runOn = leg < road.line.length - 2 ? road.widthM / 2 : 0;
+    const total = legLen + runOn;
+    const rows = [];
+    for (let s = 0; s <= total + 1e-9; s += 0.5) {
+      const k = Math.floor(s / E.textureModuleM + 1e-9);
+      const local = s - k * E.textureModuleM;
+      if (local < 1e-9 && k > 0) rows.push({ s, v: E.textureV[1] });
+      rows.push({ s, v: E.textureV[0] + (local / E.textureModuleM) * (E.textureV[1] - E.textureV[0]) });
+    }
+    if (rows[rows.length - 1].s < total - 1e-9) {
+      const local = total - Math.floor(total / E.textureModuleM) * E.textureModuleM;
+      rows.push({ s: total, v: E.textureV[0] + (local / E.textureModuleM) * (E.textureV[1] - E.textureV[0]) });
+    }
+    const base = pos.length / 3;
+    const lift = 0.035 + leg * 0.003;
+    rows.forEach((r) => {
+      const cx = a[0] + tx * r.s, cz = a[1] + tz * r.s;
+      for (const o of across) {
+        const x = cx + nx * o, z = cz + nz * o;
+        const crown = 0.03 * (1 - (o / (road.widthM / 2)) ** 2);
+        pos.push(x, groundAt(x, z) + lift + crown, -z);
+        uv.push(0.5 + o / E.textureWidthM, r.v);
+      }
+    });
+    for (let j = 0; j < rows.length - 1; j++) {
+      if (rows[j + 1].s - rows[j].s < 1e-9) continue; // doubled module-boundary row: no zero-length quad
+      for (let i = 0; i < across.length - 1; i++) {
+        const p = base + j * across.length + i, q = p + 1, c = p + across.length, e = c + 1;
+        // Upward-facing winding whichever way the leg runs (scene z = -zM flips the handedness of the plan frame).
+        idx.push(p, e, q, p, c, e);
+      }
+    }
+  }
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  geo.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  geo.name = 'surround-access-road';
+  ownGeometries.push(geo);
+  const textured = Boolean(gravelTextures && gravelTextures.map);
+  const material = textured
+    ? new MeshStandardMaterial({ color: 0xffffff, map: gravelTextures.map, normalMap: gravelTextures.normalMap || null, roughnessMap: gravelTextures.roughnessMap || null,
+      roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
+    : new MeshLambertMaterial({ color: E.gravelPlainColour, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  // Same tangent-frame convention as the gravel pack material (paths-road.js): green negated for these UVs (flipY false).
+  if (textured) material.normalScale = new Vector2(1, -1);
+  material.name = textured ? E.gravelMaterial : E.gravelPlainMaterial;
+  ownMaterials.push(material);
+  const mesh = tagObject(new Mesh(geo, material), 'access-road');
+  mesh.name = 'surround-access-road';
+  mesh.receiveShadow = true;
+  rootGroup.add(mesh);
+  return Object.freeze({ drawn: true, surface: road.surface, shape: road.shape, material: material.name, textured, widthM: road.widthM,
+    lengthM: r3(road.lengthM), line: road.line.map(([x, z]) => [r3(x), r3(z)]), triangles: idx.length / 3 });
+}
+
 export function buildSurroundLayer(layout, assets, options = {}) {
   const rootGroup = new Group();
   rootGroup.name = 'surround';
@@ -1231,6 +1478,12 @@ export function buildSurroundLayer(layout, assets, options = {}) {
   laneMesh.name = 'surround-lane';
   rootGroup.add(laneMesh);
 
+  // Outside access road (only with an entrance): grey crushed stone from the lane centre to the woodland edge, through the
+  // hedge opening, on the drawn ground. Textured with the approved gravel road maps when options.gravelTextures is given
+  // (shared textures owned by the path / road assets; this layer owns only its material), otherwise plain stone grey.
+  let accessRoad = null;
+  if (layout.accessRoad) accessRoad = buildAccessRoad(layout.accessRoad, groundAt, options.gravelTextures || null, rootGroup, ownGeometries, ownMaterials);
+
   const add = (mesh) => { if (mesh) { instancedMeshes.push(mesh); rootGroup.add(mesh); } };
   const placeSized = (dummy, it, y) => {
     dummy.position.set(it.xM, y, -it.zM);
@@ -1299,7 +1552,8 @@ export function buildSurroundLayer(layout, assets, options = {}) {
       source: fp.source, outlines: fp.outlines.length, outsideBoundaryM: r3(fp.boundaryM) }),
     perimeterHedge: Object.freeze({ plants: perimeterPlants.length, sides: layout.perimeter.sides, species: layout.perimeter.species,
       offsetM: dims.hedgeOffsetM, loops: layout.perimeter.loops, follows: layout.perimeter.follows,
-      continuous: true, gate: false, surveyLine: false, cornerPegs: false }),
+      continuous: layout.perimeter.continuous, gate: false, surveyLine: false, cornerPegs: false, entrance: layout.perimeter.entrance }),
+    accessRoad,
     hedgePlants: layout.hedges.length,
     trees: layout.trees.length,
     cattle: layout.cattle.length,

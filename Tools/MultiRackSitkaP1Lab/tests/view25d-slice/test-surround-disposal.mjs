@@ -163,9 +163,13 @@ const standB = [{ ...rectArea('MA-S1', 300, 100, 60), items: [item('MA-S1-0001',
   ok(lastScene.background.getHex() === SURROUND_PALETTE.mist && clearColours.includes(SURROUND_PALETTE.mist), 'mounted: scene background and clear colour are the surround mist colour');
   ok(d().counts.living === 2, 'mounted: stand counts unaffected (2 living trees)');
   const r1 = reachable(g1);
-  const layer1 = [...r1.instanced, ...[...r1.geometries].filter((x) => x.name === 'surround-ground' || x.name === 'surround-lane'),
-    ...[...r1.materials].filter((m) => m.name === 'surround-ground'), ...r1.textures];
-  const shared1 = [...[...r1.geometries].filter((x) => x.name !== 'surround-ground' && x.name !== 'surround-lane'), ...[...r1.materials].filter((m) => m.name !== 'surround-ground')];
+  // Per-layer resources by name. Playtest fixes: the outside access road (geometry 'surround-access-road', material
+  // 'paths-road-gravel' or its plain fallback) is per layer too; its gravel TEXTURES belong to the path / road assets.
+  const LAYER_GEOMETRIES = new Set(['surround-ground', 'surround-lane', 'surround-access-road']);
+  const LAYER_MATERIALS = new Set(['surround-ground', 'paths-road-gravel', 'paths-road-gravel-plain']);
+  const layer1 = [...r1.instanced, ...[...r1.geometries].filter((x) => LAYER_GEOMETRIES.has(x.name)),
+    ...[...r1.materials].filter((m) => LAYER_MATERIALS.has(m.name)), ...r1.textures];
+  const shared1 = [...[...r1.geometries].filter((x) => !LAYER_GEOMETRIES.has(x.name)), ...[...r1.materials].filter((m) => !LAYER_MATERIALS.has(m.name))];
   [...layer1, ...shared1].forEach(watch);
 
   // An ordinary rebuild (new scene revision, same footprint) keeps the same surround layer.
@@ -184,8 +188,8 @@ const standB = [{ ...rectArea('MA-S1', 300, 100, 60), items: [item('MA-S1-0001',
   ok(lastScene.children.filter((o) => o.name === 'surround').length === 1, 'exactly one surround group in the scene');
 
   const r2 = reachable(g2);
-  const layer2 = [...r2.instanced, ...[...r2.geometries].filter((x) => x.name === 'surround-ground' || x.name === 'surround-lane'),
-    ...[...r2.materials].filter((m) => m.name === 'surround-ground'), ...r2.textures];
+  const layer2 = [...r2.instanced, ...[...r2.geometries].filter((x) => LAYER_GEOMETRIES.has(x.name)),
+    ...[...r2.materials].filter((m) => LAYER_MATERIALS.has(m.name)), ...r2.textures];
   layer2.forEach(watch);
   a.destroy();
   ok(countsOf(layer2).every((n) => n === 1), `destroy: the current layer's ${layer2.length} resources released exactly once`);

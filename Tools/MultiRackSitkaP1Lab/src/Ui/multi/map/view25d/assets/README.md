@@ -119,6 +119,43 @@ python3 -I pack-pine.py --workshop <root> --check   # proves geometry.js and pin
 Sources, hashes, the material mapping, per-model measured envelopes and what is not embedded (master, 2k maps, deadwood)
 are in `pine-provenance.json`. Scots pine has no deadwood assets, so its stumps / snags / logs keep the procedural path.
 
+## Realistic Sitka spruce / sessile oak / European beech (`pack-trees.py`, TREES block)
+
+`pack-trees.py` (stdlib, imports the `pack-assets.py` helpers by path) converts the owner-approved realistic Sitka spruce,
+sessile oak and European beech from the workshop `Realistic-Tree-Pilot-20261202` into its own `GENERATED TREES PAYLOAD`
+block (`TREES_PAYLOAD_META`, `TREES_PAYLOAD_BLOB_BASE64`, `TREES_PAYLOAD_TEXTURES`), inserted right after the PINE block
+(DEADWOOD and REGEN stay last). Every other block stays byte-identical. The TREES block **replaces the V2 living-tree models
+of these three species in place**: it uses the same model keys (`<species>:<variant>:<lod>`) and the same texture key names
+(`<species>-bark`, `<species>-bark-normal`, `<species>-foliage`), and `geometry.js` lets them take precedence once TREES has
+decoded. If TREES ever fails to decode, the V2 living models and textures are used exactly as before.
+
+* Inputs (pinned by SHA-256): 14 GLBs (`sitka-spruce-mature-lod{0,1}`, `sessile-oak-mature-lod{0,1,2}`,
+  `beech-mature{,-s11,-s17}-lod{0,1,2}`) and the 1k bark albedo / bark normal / foliage albedo textures of each species.
+  The manifest reference dimensions are cross-checked (Sitka 22 m / 0.34 m / 8.0 m / 2.8 m, oak 20 / 0.43 / 7.0 / 4.7,
+  beech 23 / 0.40 / 8.0 / 4.1: the same values as V2, so the existing trunk / crown scaling formula applies unchanged).
+* Variants: Sitka and oak have one approved model each, aliased to `mature` / `dominant` / `suppressed` (art labels only);
+  beech uses mature / s11 / s17. Aliased variants share one instance bucket group at runtime (no extra draw calls).
+* Sitka LOD slot 2 is a far LOD **derived offline** from the approved LOD1 (`derive_far_lod`: trunk kept, crown branch tubes
+  dropped, every 4th foliage card kept and enlarged x1.8 about its own centre; 718 triangles). The workshop LOD2 is a
+  22-triangle crossed-plane impostor that its own handoff reports looks poor from the 48-degree view, and the full LOD1 on every
+  far tree cost about 4x the old far-LOD frame time in the 1,344-tree telemetry stand. Needs owner visual sign-off.
+* Materials: one bark material per species (trunk bark, crown branches and Sitka deadwood; each GLB `baseColorFactor` is
+  folded into that primitive's `COLOR_0` tint offline, identical Lambert result) and one foliage material per species (alpha
+  cut-out 0.45, double-sided, `COLOR_0` tint). At most three batches per species and LOD.
+* Textures: 8 embedded once each, byte-for-byte. The Sitka bark normal map is byte-identical to the Scots pine lower-bark
+  normal map already in the PINE block, so it is **shared** (`meta.sharedWith`, `uri: null`): the runtime attaches the pine
+  texture when the pine group is ready. Foliage normal maps are not embedded (lean bundle; V2 had none either).
+* Not embedded: masters, the Sitka LOD2 impostor and its atlas, 2k / displacement / roughness maps, foliage normal maps.
+
+```
+python3 -I -B pack-trees.py --workshop /media/jer/ZX20/CCF-Asset-Workshop/Realistic-Tree-Pilot-20261202
+python3 -I -B pack-trees.py --workshop <root> --check   # proves geometry.js and trees-provenance.json are reproducible
+```
+
+Bundle note: the V2 block keeps its (now unused while TREES decodes) V2 living-tree geometry and species textures, about
+2.7 MB of base64. It still supplies the V2 deadwood fallbacks, the cut-end texture and the forest-floor composite, its bytes
+are pinned by `provenance.json` (test-workshop-payload.mjs) and regenerating it needs the V2 archive, so it was not touched.
+
 ## Workshop deadwood + regen packs (`pack-deadwood.py`, `pack-regen.py`; fourth and fifth generated blocks)
 
 Two locked owner workshops (OWNER APPROVED 2026-12-04) are converted by small pack descriptions that share
@@ -156,6 +193,12 @@ grey-gravel candidate 2) into the `GENERATED PATHS-ROAD PAYLOAD` block (`PATHROA
 `PATHROAD_PAYLOAD_BLOB_BASE64`, `PATHROAD_PAYLOAD_TEXTURES`) at the end of the **separate served module** `../paths-road.js`
 (registered in `SitkaP1.Ui.csproj` and `MultiRoutes.cs`, imported statically by `geometry.js`). `geometry.js` and its
 ASSET / GROUND / PINE blocks are untouched by it.
+
+Playtest fix (view25d-playtest-fixes-20261205): the corridor laid out on the shared edge between the two plots is the
+**central extraction rack**, so `geometry.js` keeps its geometry, seams and ground contact but draws it with the
+`paths-rack-earth` material (the ground pack rack overlay: damp humus / compressed needle litter with two wheel ruts, UVs
+locked to the rack strip frame) plus brash feathering along both edges, never with the gravel material. The approved grey
+gravel maps are used only on the outside access road (`surround.js`, from the farm lane through the hedge entrance).
 
 It pins the workshop itself: `asset-manifest.json` (10,936 bytes, SHA-256 `b0e10094...4c22`), `SHA256SUMS.txt` (all 13 pack
 file hashes, previews included, must agree with the pins and the manifest), the five GLBs and the six textures. It refuses on

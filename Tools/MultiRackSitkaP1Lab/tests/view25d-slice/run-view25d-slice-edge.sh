@@ -3,7 +3,7 @@
 # Runs drive-view25d-slice.mjs at both 1920x1080 and 1280x720 against both a flat server and a CCF_TEST_SYNTHETIC_SLOPE server.
 # Asset pass v2: also runs the two deterministic Node unit tests (species geometry, log orientation) first, and the
 # 1920x1080 drive saves the 4 mixed-species screenshots (Phase E). Unit-test detail lines are prefixed "UNIT " so the
-# summary PASS/FAIL count holds one line per unit-test file (U01-U17) plus the driver and server checks.
+# summary PASS/FAIL count holds one line per unit-test file (U01-U21) plus the driver and server checks.
 # Scots pine plug-in: U03 (test-scots-pine-assets.mjs) covers the Pass 3 pine payload, asset render path, exact transforms,
 # two-tone bark materials, pick proxies and exactly-once disposal; U04 (test-scots-pine-picking.mjs) raycasts opaque pine
 # bark against the pick list; U05 (test-scots-pine-readiness.mjs) covers pending / pine-failure readiness (mock Image);
@@ -20,6 +20,11 @@
 # palette; U16 (test-surround-isolation.mjs) the module boundary, unchanged frame / stand counts, ground below the stand floor
 # and no overlap with the path / road footprints; U17 (test-surround-disposal.mjs) exactly-once disposal of the layer and the
 # shared assets, rebuild cycles and the mounted adapter's stand switch / destroy.
+# Playtest fixes (view25d-playtest-fixes-20261205): U18 (test-realistic-trees.mjs) the realistic Sitka / oak / beech payload,
+# in-place replacement, engine-driven scaling + ground contact, readiness and exactly-once disposal; U19 (test-rack-earth.mjs)
+# the earthy central rack (rack-earth material, rut UVs, brash feathering) vs the outside-only grey gravel access road;
+# U20 (test-hedge-entrance.mjs) the 4.5-5.5 m hedge entrance with rounded ends in line with the rack; U21
+# (test-competitor-badges.mjs) the ranked 1-5 competitor badges (engine order, state sync, non-pickable, disposal).
 # Usage: tests/view25d-slice/run-view25d-slice-edge.sh <evidence-dir outside the repository>
 set -uo pipefail
 
@@ -128,6 +133,10 @@ run_unit U14 test-paths-road-layout.mjs
 run_unit U15 test-surround-layout.mjs
 run_unit U16 test-surround-isolation.mjs
 run_unit U17 test-surround-disposal.mjs
+run_unit U18 test-realistic-trees.mjs
+run_unit U19 test-rack-earth.mjs
+run_unit U20 test-hedge-entrance.mjs
+run_unit U21 test-competitor-badges.mjs
 
 start_server flat "" flat_pid flat_url
 start_server slope "slopeX=0.15,slopeZ=0.05,base=10" slope_pid slope_url
