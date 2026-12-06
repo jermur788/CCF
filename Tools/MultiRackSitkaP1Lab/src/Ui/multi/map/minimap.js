@@ -159,8 +159,9 @@ export function renderMinimap(onSelectLane) {
     el('span', { class: 'minimap-mode', 'data-minimap-scope': visibleList.join(',') },
       rackName(state.areaId) + ' focused · ' + (state.singleLaneMode && areas.length > 1 ? 'single-rack focus' : visible.size + ' of ' + areas.length + ' shown')));
   host.replaceChildren(head, mapSvg);
-  // While the full legend is open the mini-map drops its heading and shortens, so the legend keeps a usable height above it.
-  host.classList.toggle('compact', Boolean(state.legendExpanded));
+  // UI Redesign Slice 3: the full legend now lives inside the Map Key card above the lens bar, so it no longer needs room
+  // above the mini-map, and the mini-map keeps its heading and size whether or not every symbol is shown.
+  host.classList.remove('compact');
   keepLegendAboveMinimap(host);
 }
 

@@ -124,6 +124,11 @@ export async function onInspectionExit() {
   hooks.renderAll();
   await hooks.reread(false);
   hooks.refreshReviewPreview();
+  // UI Redesign Slice 3: a survey opened from the Starting Menu before any woodland was chosen returns to that menu.
+  if (typeof hooks.afterInspectionExit === 'function' && hooks.afterInspectionExit()) {
+    announce('Left survey inspection mode. Back at the Starting Menu.');
+    return;
+  }
   announce('Returned to your woodland' + (state.view ? ' at year ' + state.view.source.ecologicalYear : '') + '. Advance and the Work Plan are available again.');
   byId('map-heading').focus();
 }

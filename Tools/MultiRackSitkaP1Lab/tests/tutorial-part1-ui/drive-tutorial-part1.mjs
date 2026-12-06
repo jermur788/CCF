@@ -1154,11 +1154,12 @@ async function auditWoodland(cdp, stage, starter) {
       await click(cdp, '#lens-slots-summary');
     }
     // UI Redesign Slice 2: the lenses-vs-tools explanation and the overlay legend sit in the Overlays and Map Key pop-ups.
+    // Slice 3: the two cards open one at a time, so each is opened and audited in turn.
     for (const [panel, toggle] of [['overlays-panel', '#overlays-toggle'], ['map-key-panel', '#map-key-toggle']]) {
       if (await evaluate(cdp, `document.getElementById(${S(panel)}).hidden`)) await click(cdp, toggle);
+      await auditText(cdp, stage + ' ' + lens + ' lens · ' + panel, starter);
+      await auditExplanations(cdp, opened, stage, starter);
     }
-    await auditText(cdp, stage + ' ' + lens + ' lens', starter);
-    await auditExplanations(cdp, opened, stage, starter);
   }
   for (const pane of ['navigator', 'trees', 'history', 'details', 'learn', 'plan']) {
     await openPane(cdp, pane);
