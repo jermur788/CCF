@@ -15,6 +15,8 @@ VERDICT
                input, on the Release build of the committed HEAD e2fe057a:
                1920x1080 133/133 PASS, 1280x720 133/133 PASS.
   NOT TESTED:  real Windows Microsoft Edge (not available on this host); independent review; Unity; see section 7.
+  REPAIR 1:    independent review NEEDS CHANGES (R1 MAJOR, R2-R4 MINOR) repaired in 31c258b6 + a47239e0; Linux Chromium
+               183/183 at both sizes; see section 10 and REPAIR-PACKET.md.
 ```
 
 ## 1. What changed (presentation only)
@@ -249,7 +251,8 @@ Docs: this file. Nothing under `Assets/`, `Packages/`, `ProjectSettings/`, `Docs
   adapter (fenced) still toggles `#legend-panel` / `#legend-toggle` the same way, but this is unverified in 2.5D.
 - Keyboard-only use beyond the checks above (Esc focus return, `?`, typing guard), screen readers, screens below
   1280 × 720, and the light schemes (Introduction / All Mist, not in the build) were not assessed.
-- At 1280 × 720 the Overlays card (400.8 px tall in Chapter 1) overlaps the lower part of the tutorial card while open; it is a
+- (Superseded by Repair 1, section 10: at laptop widths both cards now start right of the tutorial card.)
+  At 1280 × 720 the Overlays card (400.8 px tall in Chapter 1) overlaps the lower part of the tutorial card while open; it is a
   temporary card drawn on top, and it never overlaps the right-hand panel. The Trees table's X / Z columns need a sideways
   scroll inside the table at both sizes (unchanged behaviour).
 - Results were checked after one Advance Year only; long histories were not reviewed.
@@ -293,3 +296,122 @@ bash $E/restart.sh s1280 1280 720  && node $E/verify.mjs $E/../logs/s1280 1280x7
 
 `restart.sh` expects the worktree path set inside it (`lab=`); `verify.mjs` prints `SUMMARY {"size":…,"passed":…,"failed":…}`
 and writes `logs/verify-<size>.json` and the screenshots.
+
+## 10. Repair after independent review
+
+The independent review (Codex GPT-6.2 Sol, on `8fb69bbf`) returned `INTEGRATION DECISION: NEEDS CHANGES` with one MAJOR finding
+and three MINOR findings. All four are fixed on the same branch in two commits:
+
+- `31c258b6`: R1–R4 (`main.js`, `multi.css`, `multi.html`).
+- `a47239e0`: R4 follow-up. Tighter laptop legend rows keep the expanded Map Key below the one-line map status pill, which the
+  card's new left-anchored position had started to reach.
+
+Finding → fix → evidence table: `REPAIR-PACKET.md`. Not pushed, not merged, no PR, no tag.
+
+### 10.1 What changed
+
+- **R1 (keyboard focus path).** Opening Overlays or Map Key moves focus to the card, a `<section tabindex="-1">` that shows the
+  focus ring after a keyboard opening. Each card behaves as if it sat right after its button. With the card open, Tab on the
+  button enters the card. Shift+Tab from the card's start returns to the button. Tab past the card's last control moves on to
+  whatever follows the button. Esc, re-click and an outside click return focus to the button. An outside click does so when the
+  click left focus on the page body, as on the bare map. A click on another control keeps the focus that control took.
+  `aria-expanded` is still driven by `setPopup()`.
+- **R2 (radio group).** The ground choices use a roving tabindex, so the group is one Tab stop on the checked choice, or on the
+  first offered choice if the checked one is not offered. The arrow keys move the selection and wrap, and Home/End jump to the
+  ends. All of these go through the existing `setOverlay()`. Soil Moisture stays a separate switch.
+- **R3 (Escape layer).** The expanded-legend Escape layer applies only while the Map Key is visible. A dismissed card keeps its
+  Show all symbols choice but no longer takes an Escape.
+- **R4 (laptop placement).** At 1024–1599 px, both cards start right of the tools rail and tutorial card instead of centring
+  on the lens bar. They stay inside `.ov-foot`, above the lens bar and clear of the right-hand panel and mini-map. The
+  1920×1080 placement is unchanged.
+
+Files changed by the repair: `Tools/MultiRackSitkaP1Lab/src/Ui/multi/main.js`, `multi.css`, `multi.html`; docs
+`REPAIR-PACKET.md` and this section. Nothing else. Presentation only, `src/Core/**` untouched, no new module, route or
+dependency. LF only. `multi.css` and `multi.html` still end without a trailing LF, as on the base.
+
+### 10.2 Required gates (verbatim; `logs/gates-repair1.log`, run on the committed repair HEAD)
+
+```text
+== 2026-12-06T13:52:00Z HEAD a47239e00ef2fd51c48d44c5254fa956d4a8806f branch feat/multi-2d-ui-redesign-slice3-v1
+== dotnet 8.0.133
+== p0ref
+9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3  .p0ref/SitkaLab.Core.dll
+== release build
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:25.36
+build-exit=0
+== module graph
+MODULE-GRAPH PASS: 35 modules, acyclic, all reachable from main.js, 1 module script tag; topo=[map/view25d/vendor/three.core.min.js, map/vie
+module-graph-exit=0
+== theme suite
+theme-exit=0
+ok lines: 27
+not ok lines: 0
+PASS 27 checks
+== intro contract
+intro-exit=0
+INTRO-CONTRACT-SUMMARY checks=128 failed=0
+== chapter2 suite
+chapter2-exit=0
+ok lines: 40
+not ok lines: 0
+40 tutorial-planting assertions PASS
+== git diff --check (working tree and against the base)
+DIFF-CHECK-CLEAN
+```
+
+### 10.3 Linux Chromium (exact results)
+
+The same driver was extended with section "2b", which holds the R1–R4 regression checks. Its run tag `r1` writes new logs and
+captures, so the original 50 captures and logs are not overwritten. Each size used a fresh Release server, scratch fixture and
+headless profile.
+
+```text
+1920x1080 SUMMARY {"size":"1920x1080","passed":183,"failed":0}
+1280x720  SUMMARY {"size":"1280x720","passed":183,"failed":0}
+Browser (CDP Browser.getVersion): Chrome/156.0.8078.79 (/usr/bin/chromium), headless
+```
+
+183 = the original 133 checks, unchanged, plus 50 repair checks: R1 ×14, R2 ×10, R3 ×6, R4 ×20. They are described in
+`REPAIR-PACKET.md` and `logs/verify-<size>-r1.json`. The run had zero console errors, exceptions, CSP violations, 404 responses
+or 5xx responses. The only 4xx was the deliberate `409 …/api/multi/plant/add` (`Phase2DuplicateOrder`), shown verbatim in the panel.
+
+Discrimination: the same updated probe, run against a disposable Release build of the unrepaired `8fb69bbf` at 1280×720,
+gave `92 passed, 24 failed`. It failed for each of R1, R2, R3 and R4, then the driver lost state
+(`explore/repair1-baseline/verify-1280x720-base.log`).
+
+Extra witness (not a gate): `DOTNET=/usr/bin/dotnet bash tests/ui-smoke-multiarea.sh` gave
+`OVERALL: FAIL (298 passed, 4 failed)` (`logs/ui-smoke-multiarea-r1.log`). These are the same four IDs as the base and the
+original candidate: M09, J01, J02 and J99.
+
+### 10.4 New evidence (`~/.ccf-orch/evidence/ui-redesign-slice3-20261205/`)
+
+- Screenshots: 29 per size, `screenshots/<size>-r1-NN-name.png`. The repair captures are `<size>-r1-10-repair-overlays-keyboard-open`,
+  `-11-repair-overlays-radio-arrow`, `-12-repair-map-key-all-symbols` and `-13-repair-map-key-compact`. The other 25 are the
+  original flows rerun with the repair, numbered 01–09 and 14–29. The original 50 `<size>-NN-*.png` are untouched.
+- Logs: `logs/gates-repair1.log`, `logs/verify-<size>-r1.json` / `.log`, `logs/ui-smoke-multiarea-r1.log`; development
+  and baseline runs under `explore/repair1-dev/` and `explore/repair1-baseline/`.
+- Scripts: `scripts/verify.mjs` takes an optional 4th argument, the run tag, and adds section 2b. `scripts/cdp.mjs` adds arrow,
+  Home and End keys and passes modifiers through, which Shift+Tab needs. The pre-repair copies are kept as
+  `scripts/verify.v1-original.mjs` and `scripts/cdp.v1-original.mjs`.
+- Re-run:
+  `bash $E/restart.sh r1s1280 1280 720 && node $E/verify.mjs $E/../logs/r1s1280 1280x720 $E/.. r1; bash $E/restart.sh r1s1280 1280 720 stop`.
+  Use the same command for 1920 1080 / 1920x1080.
+
+### 10.5 NOT TESTED / residual risk
+
+- **Real Windows Microsoft Edge is NOT TESTED.** It is not available on this host. The owner-approved Linux Chromium
+  substitution applies, and nothing here is an Edge PASS.
+- Independent re-review of this repair: not done.
+- Screen readers were not assessed. Only the DOM focus order and ARIA attributes were checked.
+- Widths 1024–1279 px were not run. There the left-anchored cards narrow to fit between the tutorial card and the panel.
+  Screens below 1024 px use the older non-floating layout and were not assessed.
+- The top-centre status column can hold multi-line alerts (up to 40vh). A tall open card can still be drawn over a long alert
+  there, as before the repair. Only the one-line map status pill is checked.
+- When the Overlays card is open and the tutorial card is hidden (Free Play), the card is left-anchored at laptop widths
+  rather than centred on the lens bar. This is a deliberate single placement for simplicity.
+- The 2.5D Stand view with the cards open, the legacy Edge/Playwright drivers, `tests/view25d-slice/**`, Unity and the other
+  waived suites were not run, as in section 7.
