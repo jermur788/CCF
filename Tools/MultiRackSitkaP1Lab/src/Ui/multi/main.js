@@ -1072,6 +1072,17 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
         }
       }
     });
+    // Review R5: the reverse of that last step. Shift+Tab from the control that follows the button (the Map Key button after
+    // Overlays, the first control after the lens bar after the Map Key) goes back into the open card at its last control.
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Tab' || !event.shiftKey || popup.hidden) return;
+      const page = tabbableIn(document).filter((node) => !popup.contains(node));
+      const after = page[page.indexOf(toggle) + 1];
+      const inside = tabbableIn(popup);
+      if (!after || document.activeElement !== after || inside.length === 0) return;
+      event.preventDefault();
+      inside[inside.length - 1].focus();
+    }, true);
   }
   // Review R2: the ground choices behave as one radio group: a single Tab stop (the checked choice) and the arrow keys
   // move the selection between the choices this woodland and lens offer, wrapping at the ends.

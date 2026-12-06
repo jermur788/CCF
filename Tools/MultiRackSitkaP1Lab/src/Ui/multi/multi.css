@@ -1539,6 +1539,7 @@ button.plan-remove { display: inline-flex; align-items: center; gap: .25rem; min
 :root {
   --s2-gap: 16px; --s2-bar-top: 14px; --s2-bar-h: 46px; --s2-rail-top: 76px; --s2-rail-w: 80px; --s2-card-w: 400px;
   --s2-card-gap: 12px; --s2-panel-w: 400px; --s2-panel-r: 22px; --s2-panel-top: 72px; --s2-foot-h: 52px; --s2-strip-w: 384px;
+  --s2-minimap-w: 200px; --s2-pill-row: 2.25rem;
   --s2-butter: #F2D472; --s2-butter-ink: #12302B; --s2-butter-hover: #f6dd8a; --s2-cream: #EEF3E6; --s2-cream-ink: #12302B;
   --s2-blur: blur(5px); --s2-shadow: 0 6px 20px rgba(2, 10, 8, .38);
 }
@@ -1546,6 +1547,7 @@ button.plan-remove { display: inline-flex; align-items: center; gap: .25rem; min
   :root {
     --s2-gap: 12px; --s2-bar-top: 10px; --s2-bar-h: 42px; --s2-rail-top: 62px; --s2-rail-w: 66px; --s2-card-w: 300px;
     --s2-card-gap: 8px; --s2-panel-w: 320px; --s2-panel-r: 18px; --s2-panel-top: 60px; --s2-foot-h: 46px; --s2-strip-w: 274px;
+    --s2-minimap-w: 150px;
   }
 }
 /* The floating right-hand panel no longer takes a column from the map: the map pane is full-bleed. */
@@ -1716,7 +1718,7 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .ov-foot .nav-btn { width: 36px; height: 36px; border: 0; border-radius: 999px; background: transparent; color: var(--text); font-size: 1rem; }
 .ov-foot .nav-btn:hover { background: rgba(238, 243, 230, .1); }
 .ov-foot .nav-pad { display: none; }
-.ov-foot .woodland-minimap { position: static; width: 200px; padding: 4px 6px; border: 1px solid var(--ov-edge); border-radius: 14px; background: var(--ov-bg); box-shadow: var(--s2-shadow); }
+.ov-foot .woodland-minimap { position: static; width: var(--s2-minimap-w); padding: 4px 6px; border: 1px solid var(--ov-edge); border-radius: 14px; background: var(--ov-bg); box-shadow: var(--s2-shadow); }
 .ov-foot .woodland-minimap .minimap-head { margin-bottom: 2px; font-size: .58rem; }
 .ov-foot .woodland-minimap .minimap-mode { display: none; }
 .ov-foot .minimap-svg, .ov-foot .woodland-minimap.compact .minimap-svg { height: 70px; }
@@ -1946,7 +1948,7 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 @media (max-width: 1599px) {
   .workspace.fullscreen #tree-panel .key-facts > div { padding: .35rem .45rem; }
   .workspace.fullscreen #tree-panel .key-facts dt { font-size: .56rem; letter-spacing: .06em; }
-  .ov-foot .woodland-minimap { width: 150px; padding: 3px 5px; }
+  .ov-foot .woodland-minimap { padding: 3px 5px; }
   .ov-foot .minimap-svg, .ov-foot .woodland-minimap.compact .minimap-svg { height: 52px; }
   #pane-plan .plan-commit-status { font-size: .72rem; }
   #pane-plan .plan-commit-note { font-size: .66rem; }
@@ -1978,8 +1980,8 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 
 /* ---- Floating cards above the lens bar (Overlays, Map Key): 14 px corners, the scheme's floating-bar surface (97% in
    Mist & Ink) and the Slice 2 light blur. They sit in .ov-foot, which stops short of the right-hand panel. ---- */
-.ov-pop { box-sizing: border-box; width: 360px; max-width: 100%; max-height: calc(100vh - var(--s2-panel-top) - var(--s2-foot-h) - 3 * var(--s2-gap)); margin: 0; padding: 14px 16px 12px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--ov-edge); border-radius: 14px; background: var(--ov-bg); color: var(--text); box-shadow: var(--s2-shadow); backdrop-filter: var(--s2-blur); font-family: var(--font-body); }
-.map-key-panel.ov-pop { width: 420px; }
+.ov-pop { --pop-w: 360px; box-sizing: border-box; width: var(--pop-w); max-width: 100%; max-height: calc(100vh - var(--s2-panel-top) - var(--s2-pill-row) - var(--s2-foot-h) - 3 * var(--s2-gap)); margin: 0; padding: 14px 16px 12px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--ov-edge); border-radius: 14px; background: var(--ov-bg); color: var(--text); box-shadow: var(--s2-shadow); backdrop-filter: var(--s2-blur); font-family: var(--font-body); }
+.map-key-panel.ov-pop { --pop-w: 420px; }
 .ov-pop .pop-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .6rem; margin: 0 0 .55rem; }
 .ov-pop .pop-title { grid-column: 1; margin: 0; color: var(--text); font-family: var(--font-display); font-size: 1.4rem; font-weight: 500; line-height: 1.15; }
 .ov-pop .pop-note { grid-column: 1; margin: .1rem 0 0; color: var(--muted); font-size: .78rem; font-weight: 500; white-space: normal; }
@@ -2049,6 +2051,10 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .map-key-panel .legend-foot { font-size: .68rem; }
 .map-key-panel .overlay-legend { margin: .6rem 0 0; padding: .45rem .6rem; border: 1px solid var(--edge); border-radius: 10px; background: rgba(0, 0, 0, .14); font-size: .74rem; }
 .ov-pop .pop-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; margin: .7rem 0 0; padding: .55rem 0 0; border-top: 1px solid var(--edge); }
+/* Review R6/R7: a card taller than the room under the map status pill scrolls inside. The Map Key keeps its foot (the Show
+   all symbols switch and the scale) pinned to the bottom edge so both stay in view; the doubled background keeps scrolled
+   symbols from showing through it in the translucent schemes. */
+.map-key-panel .pop-foot { --pop-pad-b: 12px; position: sticky; bottom: calc(-1 * var(--pop-pad-b)); z-index: 1; margin-bottom: calc(-1 * var(--pop-pad-b)); padding-bottom: var(--pop-pad-b); background: linear-gradient(var(--ov-bg), var(--ov-bg)), var(--ov-bg); }
 .ov-pop .pop-foot .legend-toggle { flex: 0 1 auto; width: auto; margin: 0; }
 .ov-pop .pop-foot .scale { position: static; display: inline-flex; align-items: center; gap: .35rem; margin: 0 0 0 auto; color: var(--text); font-size: .74rem; }
 .ov-pop .pop-head .shortcuts-open { min-height: 28px; margin-top: .1rem; padding: .1rem .2rem; color: var(--muted); font-size: .76rem; }
@@ -2056,8 +2062,9 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .legend-chip .legend-exterior { fill: var(--map-legend-exterior); }
 .legend-chip .legend-area { fill: var(--interior); stroke: var(--map-area-outline); stroke-width: 1.4; stroke-dasharray: 3 2.5; vector-effect: non-scaling-stroke; }
 @media (max-width: 1599px) {
-  .ov-pop { width: 320px; padding: 12px 13px 10px; }
-  .map-key-panel.ov-pop { width: 380px; }
+  .ov-pop { --pop-w: 320px; padding: 12px 13px 10px; }
+  .map-key-panel.ov-pop { --pop-w: 380px; }
+  .map-key-panel .pop-foot { --pop-pad-b: 10px; }
   .ov-pop .pop-title { font-size: 1.15rem; }
   .ov-pop .pop-note { font-size: .72rem; }
   .ov-pop .pop-section { padding: .45rem 0 .35rem; }
@@ -2071,17 +2078,21 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   .map-key-panel .legend svg { width: 24px; height: 24px; }
   .map-key-panel .legend-desc { display: none; }
 }
-/* Review R4 (1280x720): the free band between the tutorial card and the right-hand panel is narrower than the two cards
-   centred on the lens bar, so at laptop widths their left edge starts just right of the tools rail and tutorial card
-   (gap + rail + card + gaps) instead. They stay inside .ov-foot, above the lens bar and clear of the panel; the 2.5D display
-   aid in the same column stays centred. */
-@media (min-width: 1024px) and (max-width: 1599px) {
+/* Reviews R4, R7, R8: where the two cards go between the tutorial card on the left and the mini-map on the right (both sit
+   in the same band above the lens bar). A card is centred on the lens bar when that clears the tools rail and tutorial card
+   (1920 x 1080 keeps exactly its earlier place); otherwise its left edge starts just right of them (gap + rail + card +
+   gaps), which covers 1280 x 720 and 1600 x 900. Its width never reaches the mini-map: on narrow windows the card narrows
+   and scrolls inside instead. The 2.5D display aid in the same column stays centred. */
+@media (min-width: 1024px) {
   .ov-foot-pops { align-self: stretch; box-sizing: border-box; width: 100%; max-width: none; padding: 0 var(--s2-gap); }
   .ov-foot-pops > .ov-pop {
-    align-self: flex-start; margin-left: calc(var(--s2-rail-w) + 2 * var(--s2-card-gap) + var(--s2-card-w));
-    max-width: calc(100% - var(--s2-rail-w) - 2 * var(--s2-card-gap) - var(--s2-card-w));
+    --pop-clear: calc(var(--s2-rail-w) + 2 * var(--s2-card-gap) + var(--s2-card-w));
+    align-self: flex-start; margin-left: max(var(--pop-clear), calc((100% - var(--pop-w)) / 2));
+    max-width: calc(100% + var(--s2-gap) - var(--pop-clear) - var(--s2-minimap-w) - var(--s2-card-gap));
   }
-  /* Slightly tighter rows keep the full symbol list below the one-line map status pill at the top of the map. */
+}
+@media (min-width: 1024px) and (max-width: 1599px) {
+  /* Slightly tighter rows keep more of the full symbol list in view at laptop heights. */
   .map-key-panel .legend li { padding: .2rem 0; }
 }
 
