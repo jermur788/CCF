@@ -1,0 +1,295 @@
+# IMPLEMENTATION HANDOFF — UI Redesign Slice 3: Overlays menu, Map Key, More views, Ground / Plant / Spot Clear, utility controls
+
+Builder: Claude Opus 5.5 (Claude Code, T3 Code), implementation sub-agent. Date: 6 December 2026.
+Task packet: `Docs/Handoffs/MultiRack-Simulation-20261205/ui-redesign-slice3/TASK-PACKET.md` (committed before this work).
+Design authority: `Docs/Handoffs/MultiRack-Simulation-20261205/ui-blend-design/DESIGN-HANDOFF.md` §3–§6 and the Slice 2 token
+system. Slice 2 lessons applied: `ui-redesign-slice2/IMPLEMENTATION-HANDOFF.md` §7 (nothing reported as PASS without a run).
+
+```text
+VERDICT
+  Work state:  IMPLEMENTED on feat/multi-2d-ui-redesign-slice3-v1, product/test commit e2fe057a (base a1513604 + packet
+               4bac72c7). Not pushed, not merged, no PR, no tag. origin/main and origin/integration/2d-sim untouched.
+  Gates:       Release build 0 warnings / 0 errors; MODULE-GRAPH PASS (35 modules, 1 script tag); theme PASS 27 checks;
+               intro contract checks=128 failed=0; Chapter 2 40 assertions PASS; git diff --check clean.
+  Chromium:    Linux Chromium (/usr/bin/chromium, reports Chrome/156.0.8078.79), headless, raw CDP, real mouse/keyboard
+               input, on the Release build of the committed HEAD e2fe057a:
+               1920x1080 133/133 PASS, 1280x720 133/133 PASS.
+  NOT TESTED:  real Windows Microsoft Edge (not available on this host); independent review; Unity; see section 7.
+```
+
+## 1. What changed (presentation only)
+
+No forestry, spacing, timber or money arithmetic moved into JavaScript; every number shown still comes from the server.
+`src/Core/**` is untouched. No new module, route, package or dependency, so `src/Ui/MultiRoutes.cs` and `SitkaP1.Ui.csproj`
+are unchanged. The only new UI state is `state.moistureHidden` (presentation; reset with the session).
+
+### 3.1 Floating Overlays menu (`#overlays-panel`)
+
+- A rounded floating card above the lens bar: 14 px corners, the scheme's floating-bar surface (`--ov-bg`, Mist & Ink
+  `rgba(16, 35, 31, .97)`), the Slice 2 5 px blur, 360 px wide at 1920 (320 px at 1280). It lives in `.ov-foot`, which stops
+  short of the right-hand panel, so it can never overlap it (measured below).
+- **Ground**: a radio group of option cards (None, Light Guide, Undergrowth, Natural Seedlings) plus a **Soil Moisture**
+  switch. Each is shown only when the current woodland and lens can draw it, read from what the server sent: Light Guide needs
+  the Stage 4 ground readings; Undergrowth and Natural Seedlings also need the ecology cells; Soil Moisture needs moisture
+  data in the woodland (custom moisture cells or a non-uniform site) and a lens that draws it (Woodland, Regeneration,
+  Habitat — the same rule the map already used). Switching Soil Moisture off removes the zones from the map and the
+  `moisture-zones` entry from the lens key (presentation only). The old `<select id="overlay-select">` is kept, hidden, as
+  the programmatic hook the older drivers (including the fenced `tests/view25d-slice/**`) use; it stays in step.
+- **Scouting**: Show Crop Candidates / Show Habitat Candidates as switches (each with the map's halo colour as a small ring);
+  the `< Prev | Next >` stepper appears while either is on (IDs `cand-*` kept).
+- **Racks shown**: one Single rack | Adjacent racks switch (`#lane-mode-toggle` kept; `aria-pressed` = single rack; `M` still
+  toggles it). A one-rack woodland gets a plain note instead.
+- **Badge**: a small cream count on the Overlays button while any overlay draws (ground overlay, Soil Moisture, Crop and
+  Habitat candidates); the button's accessible name says how many are on.
+- **Dismiss**: `Esc` (focus returns to the Overlays button), a click outside, or the Overlays button again. Overlays and Map
+  Key open one at a time. Clicks in the lens bar itself (lens, 2D/2.5D) keep an open card open so its contents follow the lens.
+
+### 3.2 Floating contextual Map Key (`#map-key-panel`)
+
+- Same card family (420 px at 1920, 380 px at 1280). Default: the symbols of the active lens in two columns with their full
+  names (Woodland: species crowns, Crop Tree, PENDING, APPROVED, rack boundary; Trees adds Selected tree and Ref · R /
+  Comp. 1–5; Regeneration: seedlings, recruits, plant, shelters, spot clear, clear undergrowth, browse). The context line
+  reads "Woodland lens symbols" and follows lens switches while the card is open.
+- **Show all symbols** (`#legend-toggle`, now a switch with `aria-expanded`) swaps the lens symbols for every symbol with its
+  description. The full list (`#legend-panel`, `#legend`) moved inside the card; `#legend-hide` is kept but hidden.
+- The rack-boundary sample in the compact key used to render as a black square (unstyled outside `.legend`); it now uses the
+  same surround and floor tokens as the full legend.
+- The mini-map no longer shrinks and drops its heading when every symbol is shown (that only made room for the old legend
+  sheet, which now lives in the card).
+- Readable in all four schemes: label and context-line contrast measured ≥ 4.5 : 1 in Mist & Ink, Ink, Charcoal and Spruce.
+- `Esc` / outside click / its button close it. "Keys ?" in its header opens the shortcuts card.
+
+### 3.3 More views (Navigator, Trees, Results, Details)
+
+- A segmented strip `Navigator | Trees | Results | Details` (`#more-subtabs`) appears under the tabs whenever one of the four
+  is open; the More menu itself is unchanged (Learn and Woodland details… stay there). The strip's buttons are ordinary pane
+  buttons, so the tutorial's simplified layout hides the same ones it hides in the menu, and the tutorial's next-action cue
+  points at the strip when the player is already inside the More views.
+- Newsreader headings (1.55 rem at 1920, 1.25 rem at 1280), Figtree body, rounded 12 px section cards and tables, pill
+  buttons. The legacy blue surfaces are gone in every scheme: the Navigator's current rack/tree was `--blue` (`#2c4f70`) and is
+  now `--panel-3` with a cream edge; the `?` buttons' blue hover is cream; the Results skip summary's fixed `#142a34` is the
+  panel surface. Navigator cycling (`[` `]` and the Prev/Next buttons), the visible-vs-whole-woodland scope tags and all
+  wording are unchanged. The Trees table is compacted (species may wrap); its X / Z columns still scroll sideways inside the
+  table's own scroll region, as before.
+
+### 3.4 Inspect Cell, Plant, Spot Clear
+
+- Tree-tab card hierarchy: eyebrow, Newsreader title, round × close (the "Exit … mode" words stay as screen-reader text).
+- Inspect Cell: the 2.5 m cell as one readout card (light swatch, light word, "2.5 m × 2.5 m", then the readings as rows).
+- Plant: the species selector, two-line toggles "Add 8-year shelter — Protects the sapling from browsing" and "Spot-clear
+  ~1 m² — 0.564 m ring preview around the point".
+- The queue action (Clear undergrowth / Queue to Work Plan / Queue Spot Clear) sits in a fixed foot at the bottom of the panel
+  as a butter pill with the existing notes; `#cell-actions` moved below the readings for that reason (IDs unchanged).
+- Unchanged behaviour: server results and refusals are rendered by the same code (the run shows the server's own
+  `Phase2DuplicateOrder` refusal verbatim); orders are only queued as Pending; Mark → Quote → Approve → Execute is unchanged.
+
+### 3.5 Utility controls
+
+- **Money On/Off**: still `#economy-toggle` in Woodland details; also in Settings & Controls (Starting Menu) while a woodland
+  is open, opening the same existing confirmation ("fresh Year-0 session", asks first). Hidden with no woodland open.
+- **Keyboard shortcuts**: Settings & Controls → "Keyboard shortcuts ?"; the `?` key opens the card from anywhere — the
+  woodland, the blank start and the Starting Menu — but never while typing in a field or while another dialog is open. `Esc`
+  closes it (native dialog). It still does nothing during a survey inspection (unchanged).
+- **Inspect a real woodland**: a footer link in the Starting Menu. It opens the existing survey catalogue; loading a survey
+  closes the menu; if no woodland was open before, leaving the survey returns to the Starting Menu (focus inside it) instead
+  of revealing the start-up woodland nobody chose. The three footer links now use 24 px rows (WCAG 2.5.8 target size) instead
+  of the 44 px button height they inherited, so the panel keeps its Slice 2 size.
+
+## 2. Measured geometry (Linux Chromium, `logs/verify-<size>.json`, `logs/start-menu-geometry-<size>.json`)
+
+| Part | 1920×1080 | 1280×720 |
+|---|---|---|
+| Overlays card (Chapter 1, 2 lenses) | 564, 559.6, 360 × 444.4, bottom 1004; 14px, `rgba(16, 35, 31, 0.97)`, `blur(5px)` | 308, 253.2, 320 × 400.8, bottom 654; same radius, surface, blur |
+| Lens bar (Chapter 1) | 521.2, 1012, 445.7 × 52 | 298.6, 662, 338.8 × 46 |
+| Card bottom vs lens bar top | 1004 ≤ 1012 (8 px gap) | 654 ≤ 662 (8 px gap) |
+| Card right vs panel left | 924 ≤ 1504 | 628 ≤ 948 |
+| Map Key card (lens symbols) | 534, 732.8, 420 × 271.2 | 278, 412.8, 380 × 241.2 |
+| Right-hand panel | 1504, 72, 400 × 992, 22px | 948, 60, 320 × 648, 18px |
+| Inspect Cell fixed foot | top 909.5, bottom 1063 (panel bottom 1064) | top 555.5, bottom 707 (panel bottom 708) |
+| Plant fixed foot | bottom 1063 (panel 1064) | bottom 707 (panel 708) |
+| Starting Menu, fresh (with Inspect link) | 630, 289.3, 660 × 501.5 | 350, 154, 580 × 412 |
+| Starting Menu, woodland open (3 links) | 660 × 524.6 (Slice 2 simulation, 2 links at 44 px: 660 × 540.6) | 580 × 431.8 (Slice 2 simulation: 580 × 447.8) |
+| Settings & Controls (with Money row) | 660 × 499 | 580 × 412 |
+| Page overflow | scrollWidth = 1920 at every probe | scrollWidth = 1280 at every probe |
+
+The fresh Starting Menu is exactly the Slice 2 size (660 × 501.5 and 580 × 412, the figures in the Slice 2 handoff). With a
+woodland open it is shorter than Slice 2's own open state, which was measured by a probe-only CSSOM simulation (Inspect link
+hidden, footer links at 44 px); it stays above the caption line in both states.
+
+## 3. Gate results (verbatim; `logs/gates-final.log`, run on the committed HEAD)
+
+```text
+== 2026-12-06T13:18:45Z HEAD e2fe057a075f9cbe27c015a31d274a5348367cdd branch feat/multi-2d-ui-redesign-slice3-v1
+== dotnet 8.0.133
+== p0ref
+9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3  .p0ref/SitkaLab.Core.dll
+== release build
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:17.13
+build-exit=0
+== module graph
+MODULE-GRAPH PASS: 35 modules, acyclic, all reachable from main.js, 1 module script tag; topo=[map/view25d/vendor/three.core.min.js, map/vie
+module-graph-exit=0
+== theme suite
+theme-exit=0
+ok lines: 27
+not ok lines: 0
+PASS 27 checks
+== intro contract
+intro-exit=0
+INTRO-CONTRACT-SUMMARY checks=128 failed=0
+== chapter2 suite
+chapter2-exit=0
+ok lines: 40
+not ok lines: 0
+40 tutorial-planting assertions PASS
+== git diff --check (working tree and against the base)
+DIFF-CHECK-CLEAN
+```
+
+Extra regression witness (not a required gate): `DOTNET=/usr/bin/dotnet bash tests/ui-smoke-multiarea.sh` (Debug build, DOM
+stand-in + real server), `logs/ui-smoke-multiarea.log`: `OVERALL: FAIL (298 passed, 4 failed)` — the same count and the
+same four IDs as the Slice 2 base (M09 `#ccf-log` symbol, J01/J02 pre-intro boot order, J99 `#area-switch`). Because J99
+throws at the stale `#area-switch` lookup, the witness stops before its overlay steps, so it does **not** exercise the
+Slice 3 overlay code; it only shows nothing earlier regressed.
+
+## 4. Chromium qualification (exact results)
+
+Driver `scripts/verify.mjs` (raw CDP over Node's global WebSocket; real `Input.dispatchMouseEvent` / `dispatchKeyEvent`),
+one fresh Release server per size on a scratch copy of `fixtures/derived/p1d-30m-sitka-adult-v1.sitkap1fx.json` with
+isolated `XDG_DATA_HOME` / `XDG_CONFIG_HOME`, one fresh headless Chromium profile per size. Theme switches use the Settings
+& Controls select's own `change` event.
+
+```text
+1920x1080 SUMMARY {"size":"1920x1080","passed":133,"failed":0}
+1280x720  SUMMARY {"size":"1280x720","passed":133,"failed":0}
+Browser (CDP Browser.getVersion): Chrome/156.0.8078.79 — the /usr/bin/chromium build on this host, headless
+```
+
+All 133 checks, identical at both sizes (names as logged):
+
+1. Served HTML: zero inline `style=`; exactly one `<script>`; viewport size.
+2. Starting Menu: Slice 2 size (fresh), centred, Inspect link inside the footer, no overflow; `?` opens the shortcuts card
+   (≥ 8 rows) and `Esc` closes it with the menu still open; Money row hidden with no woodland; Settings → Keyboard shortcuts
+   opens the card, `Esc` closes it; Inspect a real woodland → catalogue → survey opens and the menu steps aside → leaving the
+   survey returns to the Starting Menu with focus inside it.
+3. Chapter 1: lens bar = Woodland + Trees. Overlays: opens; above the lens bar; clear of the panel; 14 px; 97% Mist & Ink
+   surface; 5 px blur; ground overlays = None, Light Guide, Undergrowth, Natural Seedlings; Soil Moisture not offered (no
+   moisture data); no badge; Light Guide on (radio + hidden select hook) and draws ground cells; card stays open; badge 1;
+   Crop candidates on; stepper shown; badge 2; Next → "1 / N"; card still open; Prev; Single rack on / Adjacent racks back;
+   `Esc` closes and focus returns to the button; reopen; outside click closes; re-click closes; badge persists while overlays
+   are on; badge hidden when all off.
+4. Map Key: opens above the lens bar, clear of the panel, one card at a time; Woodland symbols (species, Crop Tree, pending,
+   approved; no competitor marks); context line names the lens; label contrast ≥ 4.5 in Mist & Ink; Show all symbols shows
+   the full list (≥ 16 entries) and hides the lens chips; switch reads on; card fits the window; mini-map keeps its heading;
+   switch back; `Esc` closes; outside click closes; stays open across a lens switch and follows it (Trees adds Selected tree
+   and Ref · R / Comp. 1–5; context line "Trees lens…"); its button closes it.
+5. `?` in the woodland opens the card; `Esc` closes it; `?` typed in the tree-label field does not; `?` with Woodland details
+   open does not; Money On/Off present in Woodland details; `Esc` closes Woodland details.
+6. Ink, Charcoal, Spruce: Map Key labels and context line ≥ 4.5 : 1; Overlays option names ≥ 4.5 : 1; no overflow.
+7. Free Play: five lenses; after Advance Year, More → Navigator shows the strip; panel 400 / 320 px with 22 / 18 px corners;
+   for each of Navigator, Trees, Results, Details: opened from the strip, Newsreader heading, Figtree body, **no legacy
+   dark-blue surface in Mist & Ink** (computed background and border colours of every visible element scanned; provenance
+   pills excluded as semantic chips), no sideways overflow; Navigator Next rack moves the active rack; scope summary and
+   "Whole woodland" scope tag present; Results lists the year per rack; no overflow.
+8. Chapter 2: lens bar = Woodland + Trees + Regeneration; Regeneration opens on Light Guide (badge 1); Inspect Cell readout
+   card (≥ 6 readings, Newsreader title), fixed foot at the panel bottom, butter Clear undergrowth; Plant: draft placed and
+   Queue enabled, shelter toggle, spot-clear toggle, species Sessile oak + European beech, fixed foot with butter Queue; queue
+   → server result in the panel, Work Plan count rose; second queue at the same point → the server's own refusal shown
+   verbatim ("Refused: Plant (nothing queued) · Phase2DuplicateOrder — two orders of one kind name the same point: P2W0004 ·
+   Not attempted: Shelter, SpotClear."); Spot Clear: draft, fixed foot, Queue enabled, server result shown; Work Plan stages
+   still Mark → Quote → Approve → Execute; Approve offered, Execute not; no overflow.
+9. Free Play Regeneration: five lenses; rail = Select Tree, Inspect Cell, Plant, Spot Clear; Inspect Cell readout and fixed
+   foot; Plant panel and fixed foot; `Esc` returns to Select Tree.
+10. Starting Menu with a woodland open: same width, inside the window, clear of the caption; Money On/Off offered in Settings
+    & Controls; Settings page clear of the caption; the Money button opens the existing confirmation; Cancel keeps the
+    woodland; no overflow.
+11. Soil Moisture (New Woodland → "0.64 ha Mixed Scots Pine & Sitka (Dry Ridge & Moist Slope)"): offered and on by default
+    with moisture zones drawn; badge 1; off removes every zone and clears the badge; back on; not offered in the Trees lens;
+    no overflow.
+12. Zero console errors, uncaught exceptions, CSP violations (`securitypolicyviolation` listener + log), 404 and 5xx. The
+    only 4xx in the run is the deliberate duplicate Plant above (`409 …/api/multi/plant/add`); Chromium logs every 4xx as
+    "Failed to load resource", so exactly that one line is excepted, by URL, and recorded in the JSON `notes`.
+
+## 5. Files changed
+
+Product (`Tools/MultiRackSitkaP1Lab/src/Ui/multi/`): `multi.html`, `multi.css`, `main.js`, `store.js`,
+`map/renderer-svg.js`, `map/minimap.js`, `dialogs/woodland-inspection.js`.
+Tests (`Tools/MultiRackSitkaP1Lab/tests/`): `crown-ui/drive-crown-ui.mjs` (collapses the full legend with `#legend-toggle`,
+since `#legend-hide` is now hidden), `tutorial-part1-ui/drive-tutorial-part1.mjs` (audits the Overlays and Map Key cards one
+at a time, since they no longer open together). Both pass `node --check`; neither was run (waived Edge suites).
+Docs: this file. Nothing under `Assets/`, `Packages/`, `ProjectSettings/`, `Docs/Project/`, `src/Core/`, `src/Ui/wwwroot/`,
+`src/Ui/multi/map/view25d/` or `tests/view25d-slice/` changed; `MultiRoutes.cs` and `SitkaP1.Ui.csproj` unchanged. LF only;
+`multi.css` and `multi.html` keep ending without a trailing LF, as on the base.
+
+## 6. Deviations and decisions to note
+
+- Overlays and Map Key open one at a time, and a click in the lens bar keeps an open card open (so the Map Key follows the
+  lens). The packet lists outside click as a dismissal; the lens bar the cards are anchored to is treated as part of the card.
+- Soil Moisture is a show/hide switch over the existing lens rule rather than a fourth exclusive ground choice, because the
+  map draws moisture alongside the other ground overlays, not instead of them. It is on by default (today's behaviour).
+- The overlay count badge counts view aids that draw on the map (ground overlay, Soil Moisture, candidates); the
+  Single rack / Adjacent racks view is a view mode and is not counted.
+- `?` now works on the blank start and over the Starting Menu as well (guarded as required); it still does nothing in survey
+  inspection mode, where all map hotkeys are off.
+- `tests/shared/start-menu.mjs` needed no change: `#legend-panel` now sits inside `#map-key-panel`, which its `revealFor()`
+  already opens.
+
+## 7. NOT TESTED / known limits
+
+- **Real Windows Microsoft Edge is NOT TESTED.** This host has no Edge binary and no linked Windows environment; the owner
+  approved Linux Chromium as the substitute (packet). Nothing here may be reported as an Edge PASS.
+- Independent review: not done (this is the builder's handoff).
+- Waived suites not run: legacy Edge/Playwright drivers (including the two driver files updated above), Core.Tests,
+  Phase1.Save.Tests, Corridors, `tests/view25d-slice/**`, `2d-gate.sh`, `selftest.sh`, Unity.
+- The 2.5D Stand view with the new cards open was not screenshot-reviewed; the cards are 2D-DOM overlays and the 2.5D
+  adapter (fenced) still toggles `#legend-panel` / `#legend-toggle` the same way, but this is unverified in 2.5D.
+- Keyboard-only use beyond the checks above (Esc focus return, `?`, typing guard), screen readers, screens below
+  1280 × 720, and the light schemes (Introduction / All Mist, not in the build) were not assessed.
+- At 1280 × 720 the Overlays card (400.8 px tall in Chapter 1) overlaps the lower part of the tutorial card while open; it is a
+  temporary card drawn on top, and it never overlaps the right-hand panel. The Trees table's X / Z columns need a sideways
+  scroll inside the table at both sizes (unchanged behaviour).
+- Results were checked after one Advance Year only; long histories were not reviewed.
+- The tutorial next-action cue's new path (highlighting the More strip button when a step needs another More view while one
+  is already open) is code-reviewed only; no current lesson step reaches it and no run exercised it.
+
+## 8. Evidence (outside the repository: `~/.ccf-orch/evidence/ui-redesign-slice3-20261205/`)
+
+Screenshots (`screenshots/`, 25 per size, `<size>-NN-name.png`): `01-starting-menu`, `02-shortcuts-from-hotkey`,
+`03-settings-and-controls-fresh`, `04-inspect-catalogue-from-menu`, `05-inspection-from-menu`, `06-overlays-open`,
+`07-overlays-active-badge-stepper`, `08-map-key-mist-ink`, `09-map-key-all-symbols`, `10-map-key-ink`, `11-more-navigator`,
+`12-more-trees`, `13-more-history`, `14-more-details`, `15-ground-inspector-chapter2`, `16-plant-chapter2`,
+`17-plant-queued`, `18-spot-clear-chapter2`, `19-work-plan-after-planting`, `20-ground-inspector-free-play`,
+`21-plant-free-play`, `22-starting-menu-woodland-open`, `23-settings-money`, `24-money-confirmation`,
+`25-overlays-soil-moisture`. Exploration shots from development (not qualification): `explore/`.
+
+Logs (`logs/`): `gates-final.log` (required gates on the committed HEAD), `gates-precommit.log`, `verify-1920x1080.json`
+and `verify-1280x720.json` (every check with its detail, geometry, notes), `verify-<size>.log` (console output),
+`start-menu-geometry-<size>.json`, `ui-smoke-multiarea.log`, `s1920/`, `s1280/` (session info and server stderr).
+
+Scripts (`scripts/`): `session.mjs` (scratch fixture + isolated XDG + Release server + headless Chromium; refuses ports
+33767 / 43649 / 46593; stops only its own two processes), `restart.sh` (start/stop one session by its PID file), `cdp.mjs`
+(raw CDP client), `flows.mjs` (player flows), `verify.mjs` (qualification), `measure-start.mjs` (Starting Menu geometry),
+`gates.sh` (required gates), `explore.mjs` (development screenshots).
+
+## 9. How to re-run
+
+```text
+cd <worktree>/Tools/MultiRackSitkaP1Lab
+dotnet build src/Ui/SitkaP1.Ui.csproj -c Release
+node build/2d-gate/module-graph.mjs
+node tests/theme/theme.test.mjs
+node tests/intro-three-page/check-intro-contract.mjs
+node tests/tutorial-planting/chapter2.test.mjs
+git diff --check
+
+E=~/.ccf-orch/evidence/ui-redesign-slice3-20261205/scripts
+bash $E/restart.sh s1920 1920 1080 && node $E/verify.mjs $E/../logs/s1920 1920x1080 $E/.. ; bash $E/restart.sh s1920 1920 1080 stop
+bash $E/restart.sh s1280 1280 720  && node $E/verify.mjs $E/../logs/s1280 1280x720  $E/.. ; bash $E/restart.sh s1280 1280 720 stop
+```
+
+`restart.sh` expects the worktree path set inside it (`lab=`); `verify.mjs` prints `SUMMARY {"size":…,"passed":…,"failed":…}`
+and writes `logs/verify-<size>.json` and the screenshots.
