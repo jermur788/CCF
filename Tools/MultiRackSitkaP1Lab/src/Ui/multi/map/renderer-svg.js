@@ -118,11 +118,47 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
   // pills float over it, so the gutters only decide where the racks sit at Fit: room on the left for the rack names, room on
   // top under the top-left pills (plus the ruler labels above the top rack), and a small margin elsewhere.
   const GUTTER_LEFT = 96, GUTTER_RIGHT = 18, GUTTER_BOTTOM = 16, GUTTER_TOP_FALLBACK = 128;
-  function topGutter(pane) {
-    const tools = pane && pane.querySelector ? pane.querySelector('.ov-tools') : null;
-    if (!tools || typeof tools.getBoundingClientRect !== 'function' || typeof pane.getBoundingClientRect !== 'function') return GUTTER_TOP_FALLBACK;
-    const bottom = tools.getBoundingClientRect().bottom - pane.getBoundingClientRect().top;
-    return Number.isFinite(bottom) && bottom > 0 ? Math.round(bottom + 34) : GUTTER_TOP_FALLBACK;
+  // UI Redesign Slice 2: the map pane is the whole window and the chrome floats over it, so the gutters are measured from the
+  // floating groups each time: below the status bar (plus room for the ruler labels), right of the tools rail and the
+  // tutorial card (plus room for the rack names), left of the right-hand panel, and above the lens bar. The woodland is then
+  // fitted into the free space between them, so no tree sits under the tutorial card or the panel. With the card minimised the
+  // map keeps the card's room at 1600 px and wider (nothing jumps) and moves into the freed space below that. The DOM stand-in
+  // used by the smoke tests has no layout (zero-size rectangles), so the fixed gutters above apply there.
+  function liveRect(node) {
+    if (!node || node.hidden || typeof node.getBoundingClientRect !== 'function') return null;
+    const r = node.getBoundingClientRect();
+    return r && r.width > 0 && r.height > 0 ? r : null;
+  }
+  function chromeGutters(pane) {
+    const out = { left: GUTTER_LEFT, top: GUTTER_TOP_FALLBACK, right: GUTTER_RIGHT, bottom: GUTTER_BOTTOM };
+    if (!pane || typeof pane.getBoundingClientRect !== 'function' || typeof pane.querySelector !== 'function') return out;
+    const p = pane.getBoundingClientRect();
+    if (!(p.width > 0) || !(p.height > 0)) return out;
+    const status = liveRect(pane.querySelector('.ov-status'));
+    if (status) out.top = Math.round(status.bottom - p.top + 34);
+    let leftEdge = 0;
+    const rail = liveRect(pane.querySelector('#tools-rail'));
+    if (rail) leftEdge = Math.max(leftEdge, rail.right - p.left);
+    const dock = pane.querySelector('#tutorial-dock');
+    const dockRect = dock && dock.getAttribute('data-tutorial-active') === 'true' ? liveRect(dock) : null;
+    if (dockRect) {
+      const collapsed = dock.getAttribute('data-collapsed') === 'true';
+      // Minimised below 1600 px: the woodland moves into the freed space beside the rail and starts below the strip.
+      const keepCardRoom = !collapsed || p.width >= 1600;
+      if (keepCardRoom) leftEdge = Math.max(leftEdge, rail ? rail.right - p.left + (collapsed ? 12 + 400 : dockRect.width + 12) : dockRect.right - p.left);
+      else out.top = Math.max(out.top, Math.round(dockRect.bottom - p.top + 34));
+    }
+    if (leftEdge > 0) out.left = Math.round(leftEdge + GUTTER_LEFT);
+    const side = byId('side');
+    const sideRect = side && side.closest && !side.closest('[data-inspector="collapsed"]') ? liveRect(side) : null;
+    // The inspector toggle and the top-right status notes sit just left of the panel, so the woodland keeps a wider margin.
+    if (sideRect && sideRect.left < p.right) out.right = Math.round(p.right - sideRect.left + GUTTER_RIGHT + 52);
+    const foot = liveRect(pane.querySelector('#lens-dock'));
+    if (foot) out.bottom = Math.round(p.bottom - foot.top + GUTTER_BOTTOM + 20);
+    // The zoom pill and the mini-map above it stand in the bottom-right corner of the free space.
+    const corner = liveRect(pane.querySelector('.zoom-stack'));
+    if (corner) out.corner = { right: Math.round(p.right - corner.left + 20), bottom: Math.round(p.bottom - corner.top + 20) };
+    return out;
   }
 
   function mapFrame(frame, area) {
@@ -130,11 +166,24 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     const pane = byId('map-pane');
     const W = Math.max(pane.clientWidth, 1);
     const H = Math.max(pane.clientHeight, 1);
-    const top = Math.min(topGutter(pane), Math.max(0, H * 0.4));
+    const g = chromeGutters(pane);
+    const top = Math.min(g.top, Math.max(0, H * 0.4));
+    const left = Math.min(g.left, Math.max(GUTTER_LEFT, W * 0.45));
+    let right = Math.min(g.right, Math.max(GUTTER_RIGHT, W * 0.4));
+    let bottom = Math.min(g.bottom, Math.max(GUTTER_BOTTOM, H * 0.25));
     // Rotated display: the racks' V extent runs across the screen width and their U extent down the screen height.
-    const fit = Math.min((W - GUTTER_LEFT - GUTTER_RIGHT) / full.h, (H - top - GUTTER_BOTTOM) / full.w);
+    const fitFor = (r, b) => Math.min((W - left - r) / full.h, (H - top - b) / full.w);
+    // Keep the woodland clear of the bottom-right corner group, either by stopping above it or by stopping left of it,
+    // whichever leaves the woodland larger.
+    if (g.corner) {
+      const aboveBottom = Math.min(Math.max(bottom, g.corner.bottom), H * 0.45);
+      const besideRight = Math.min(Math.max(right, g.corner.right), W * 0.55);
+      if (fitFor(right, aboveBottom) >= fitFor(besideRight, bottom)) bottom = aboveBottom;
+      else right = besideRight;
+    }
+    const fit = fitFor(right, bottom);
     return { full, W, H, fit: Math.max(fit, 1e-3),
-      reserveLeft: GUTTER_LEFT, reserveTop: top, reserveRight: GUTTER_RIGHT, reserveBottom: GUTTER_BOTTOM };
+      reserveLeft: left, reserveTop: top, reserveRight: right, reserveBottom: bottom };
   }
 
   function viewAxis(centre, usable, reserve, start, length) {
@@ -1377,7 +1426,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     const p = pane.getBoundingClientRect();
     const out = [];
     let nodes = [];
-    try { nodes = [...pane.querySelectorAll('.ov-pill'), byId('woodland-minimap'), byId('inspector-toggle')]; } catch { return []; }
+    try { nodes = [...pane.querySelectorAll('.ov-pill'), byId('woodland-minimap'), byId('inspector-toggle'), byId('tutorial-dock'), byId('side')]; } catch { return []; }
     for (const node of nodes) {
       if (!node || node.hidden || typeof node.getBoundingClientRect !== 'function') continue;
       const r = node.getBoundingClientRect();

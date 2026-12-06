@@ -171,19 +171,25 @@ check('intro routes are served by the existing WriteAssetAsync',
   routes.includes('foreach (var (route, asset, contentType) in MultiIntroAssets)') && routes.includes('WriteAssetAsync(context, asset, contentType)'));
 check('masters-png and reference screenshots are not embedded', !/masters-png|reference-screenshots|painting-source/.test(csproj + routes));
 
-// ---- INTRO-LAUNCH-FIX-20261204: Learn's older dialog keeps only its start choice ----
+// ---- UI Redesign Slice 2: the Starting Menu replaced Learn's older start-choice dialog ----
 const curriculumJs = text('multi/tutorial/curriculum.js');
-const openingMatch = /<dialog id="tutorial-opening"[\s\S]*?<\/dialog>/.exec(html);
-const opening = openingMatch ? openingMatch[0] : '';
-check('#tutorial-opening keeps exactly its title, actions and note elements',
-  opening.includes('<h2 id="tutorial-opening-title"></h2>') && opening.includes('<div id="tutorial-opening-actions" class="tutorial-opening-actions"></div>') &&
-  opening.includes('<p id="tutorial-opening-note" class="small-note"></p>'));
+const startMenuMatch = /<section id="start-menu"[\s\S]*?<\/section>/.exec(html);
+const startMenu = startMenuMatch ? startMenuMatch[0] : '';
+check('#tutorial-opening is gone; the Starting Menu is a non-dialog section with the guided, controls, New, Load and Encyclopedia choices',
+  !html.includes('id="tutorial-opening"') && startMenu.includes('hidden>') && !/<dialog id="start-menu"/.test(html) &&
+  startMenu.includes('id="start-guided"') && startMenu.includes('Start Guided Tutorial') && startMenu.includes('id="start-controls"') &&
+  startMenu.includes('id="woodland-open"') && startMenu.includes('id="saves-open"') && startMenu.includes('id="start-encyclopedia"') &&
+  startMenu.includes('Where would you like to begin?') && startMenu.includes('id="start-settings"') && startMenu.includes('id="start-replay-intro"'));
+check('intro Begin tells the page (intro-begin) and main.js opens the Starting Menu from it',
+  /function begin\(\) \{[\s\S]*?dialog\.dispatchEvent\(new CustomEvent\('intro-begin'\)\)/.test(text('multi/intro/intro.js')) &&
+  text('multi/main.js').includes("byId('intro-screen').addEventListener('intro-begin', openStartMenu);"));
 check('runner.js has no pagination: no page counter, Back, Next or intro body',
   !/tutorial-intro-(next|back|page|body)|introPageOf|introNext|introBack|ui\.introPage/.test(runnerJs));
 check('curriculum.js no longer carries the legacy page copy or pager strings',
   !/INTRO_PAGES|introPageOf|introNext|introBack|introNote|renderIntroIllustration/.test(curriculumJs));
-check('runner.js renders the three OPENING_CHOICES straight into the dialog under the "How would you like to start?" title',
-  /function renderOpeningChoices\(\) \{[\s\S]*?CHROME\.openingTitle[\s\S]*?OPENING_CHOICES\.map[\s\S]*?replaceChildren\(\.\.\.choices\)/.test(runnerJs));
+check('runner.js records the Starting Menu choice through chooseOpening() with the stored OPENING_CHOICES keys, and no dialog renderer is left',
+  /export function chooseOpening\(key\) \{[\s\S]*?OPENING_CHOICES\.find[\s\S]*?progress\.opening = choice\.key;/.test(runnerJs) &&
+  !/function renderOpeningChoices|tutorial-opening/.test(runnerJs));
 check('the three choices keep their labels and stored keys',
   curriculumJs.includes("{ key: 'guided', label: 'Start Guided Tutorial'") && curriculumJs.includes("{ key: 'controls', label: 'Just Show Me the Controls'") &&
   curriculumJs.includes("{ key: 'none', label: 'Explore on My Own'"));

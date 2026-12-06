@@ -12,6 +12,8 @@ import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
+import { dismissIntroOpening } from '../shared/intro-opening.mjs';
+import { enterDefaultWoodland, revealFor } from '../shared/start-menu.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -155,6 +157,8 @@ async function rectOf(cdp, selector) {
 }
 
 async function click(cdp, selector) {
+  // UI Redesign Slice 2: open the container (More, Advance Year menu, Overlays, Map Key, Starting Menu) that holds the target.
+  await revealFor(cdp, selector);
   const rect = await rectOf(cdp, selector);
   if (!rect || !rect.visible) throw new Error('cannot click ' + selector + ' (not visible)');
   const base = { x: rect.x, y: rect.y, button: 'left', clickCount: 1, pointerType: 'mouse' };
@@ -317,14 +321,17 @@ async function main() {
     await seedTutorialOpeningNone(cdp);
     await viewport(cdp, width, height);
     await cdp.send('Page.navigate', { url });
+    // UI Redesign Slice 2: every load opens the painted introduction, then the Starting Menu; a fresh server starts blank.
+    await dismissIntroOpening(cdp);
+    await assertTutorialOpeningClosed(cdp, 's0c-parity first load');
+    await enterDefaultWoodland(cdp);
 
     await waitFor(cdp,
       "document.getElementById('year-value') && document.getElementById('year-value').textContent.trim() === '0' && " +
       "document.querySelectorAll('#tree-rows [data-select]').length > 0 && " +
-      "document.getElementById('skip-review-label') && document.getElementById('skip-review-label').textContent.includes('Yr 4')",
+      "document.getElementById('skip-review-label') && document.getElementById('skip-review-label').textContent.includes('Year 4')",
       'initial /multi render + review preview', 30000);
     await waitNetworkQuiet(280, 15000);
-    await assertTutorialOpeningClosed(cdp, 's0c-parity first load');
 
     sessionId = await evaluate(cdp, `(() => {
       const dts = Array.from(document.querySelectorAll('#facts dt'));
@@ -385,7 +392,7 @@ async function main() {
     await waitFor(cdp,
       "!document.getElementById('execute-dialog').open && " +
       "document.getElementById('receipt').textContent.toLowerCase().includes('completed') && " +
-      "document.getElementById('skip-review-label').textContent === 'Skip → Yr 4'",
+      "document.getElementById('skip-review-label').textContent === 'Skip to Review · Year 4'",
       'executed plan receipt + anchored review');
     await captureState('05-after-execute');
 

@@ -33,6 +33,8 @@ async function loadPainting(dialog, index) {
   if (!response.ok) throw new Error('painting ' + (index + 1) + ' returned ' + response.status);
   const image = dialog.querySelector('[data-intro-art="' + (index + 1) + '"]');
   image.src = await readAsDataUrl(await response.blob());
+  // UI Redesign Slice 2: the Starting Menu shows the first painting as its backdrop; it reuses the same data: URL.
+  for (const copy of document.querySelectorAll('[data-intro-art-copy="' + (index + 1) + '"]')) copy.src = image.src;
 }
 
 async function loadFont(file) {
@@ -84,12 +86,22 @@ export function initIntro() {
     if (primary) primary.focus();
   }
 
+  // Begin closes the introduction and tells the page (main.js opens the Starting Menu). It still sends no request.
   function begin() {
     dialog.dataset.introActive = 'false';
     dialog.close();
     const heading = document.getElementById('map-heading');
     if (heading) heading.focus();
+    dialog.dispatchEvent(new CustomEvent('intro-begin'));
   }
+
+  // "Replay the introduction" (Starting Menu): the same three pages again from page 1; Begin returns to the Starting Menu.
+  dialog.addEventListener('intro-replay', () => {
+    if (dialog.open) return;
+    dialog.dataset.introActive = 'true';
+    dialog.showModal();
+    showPage(0);
+  });
 
   dialog.addEventListener('click', (event) => {
     const button = event.target.closest('button');

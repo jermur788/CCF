@@ -9,6 +9,15 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
+import { dismissIntroOpening } from '../shared/intro-opening.mjs';
+import { closeStartMenuToWoodland, revealFor } from '../shared/start-menu.mjs';
+
+// UI Redesign Slice 2: every load opens the painted introduction, whose Begin opens the Starting Menu over the woodland. A
+// woodland created through the API before navigation is "open", so the menu offers Back to the woodland.
+async function enterWoodland(cdp) {
+  await dismissIntroOpening(cdp);
+  await closeStartMenuToWoodland(cdp);
+}
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -20,7 +29,8 @@ const out = opt('out', '.');
 const EDGE = process.env.EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const PRESET = 'fm-064-sitka-edge-broadleaves-v1';
 const FOCUS_RACK = 'MA-C';
-const VIEWPORTS = [{ w: 1920, h: 1080, inspectorMax: 320 }, { w: 1280, h: 720, inspectorMax: 290 }];
+// UI Redesign Slice 2: the right-hand panel floats over a full-window map: 400 px at 1920 x 1080, 320 px at 1280 x 720.
+const VIEWPORTS = [{ w: 1920, h: 1080, panelWidth: 400 }, { w: 1280, h: 720, panelWidth: 320 }];
 const ID_RE = /\bMA-[A-Z0-9]+-\d+\b/;
 const SPECIES = ['Sitka spruce', 'Sessile oak', 'European beech', 'Scots pine', 'Downy birch', 'Common alder'];
 const HOVER_RE = new RegExp('^(' + SPECIES.join('|') + ') · R\\d+-P?\\d+$');
@@ -122,6 +132,8 @@ async function mouseAt(cdp, x, y, press) {
 // A real hit-tested click: the element at the click point must be the target (or inside it), so a covered control fails.
 async function click(cdp, selector) {
   await waitFor(cdp, "!document.documentElement.classList.contains('busy')", 'idle before ' + selector, 20000);
+  // UI Redesign Slice 2: open the container (More, Overlays, Map Key, Advance Year menu, Starting Menu) holding the target.
+  await revealFor(cdp, selector);
   const rect = await evaluate(cdp, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null;
     e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2;
@@ -184,6 +196,7 @@ async function newWoodland(cdp) {
   if (made.status !== 200) throw new Error('woodland/new HTTP ' + made.status);
   await cdp.send('Page.navigate', { url });
   await sleep(500);
+  await enterWoodland(cdp);
   await waitReady(cdp, 'new 5-rack woodland');
   // Focus Rack 3 by a real click on the horizontal mini-map.
   await click(cdp, `#woodland-minimap [data-minimap-lane="${FOCUS_RACK}"] .minimap-poly`);
@@ -242,8 +255,8 @@ async function runViewport(cdp, audit, spec) {
   await click(cdp, '[data-pane-button="tree"]');
   await setInspector(cdp, true);
   const openPct = 100 * open.map / open.vw, closedPct = 100 * closed.map / closed.vw;
-  gate('G2', 'Map Width', openPct >= 75 && closedPct >= 95 && open.side > 0 && open.side <= spec.inspectorMax && closed.side === 0 && learnExpands,
-    `inspector open: map ${open.map.toFixed(0)}/${open.vw} = ${openPct.toFixed(1)}%, inspector ${open.side.toFixed(0)}px (max ${spec.inspectorMax}); ` +
+  gate('G2', 'Map Width', openPct >= 95 && closedPct >= 95 && Math.abs(open.side - spec.panelWidth) <= 2 && closed.side === 0 && learnExpands,
+    `panel open: map ${open.map.toFixed(0)}/${open.vw} = ${openPct.toFixed(1)}% (the panel floats over it), panel ${open.side.toFixed(0)}px (want ${spec.panelWidth} ±2); ` +
     `collapsed: map ${closed.map.toFixed(0)}/${closed.vw} = ${closedPct.toFixed(1)}%; Learn re-expands the collapsed inspector: ${learnExpands}`, { open, closed, learnExpands });
 
   // ---- G3 Horizontal racks & unobstructed ruler -------------------------------------------------------------------------
@@ -338,8 +351,12 @@ async function runViewport(cdp, audit, spec) {
   await mouseAt(cdp, pick.x, pick.y, false);
   await sleep(250);
   const g6 = await evaluate(cdp, `(() => { const t = document.getElementById('map-hover-tag'); const r = t.getBoundingClientRect();
+    // UI Redesign Slice 2: the floating bars (with icon tooltips, per the packet) now sit inside #map-pane, so the "over the
+    // map" scan covers the map drawing itself and whatever is stacked under the hovered crown, not the floating chrome.
+    const map = document.getElementById('map');
+    const under = document.elementsFromPoint(${pick.x}, ${pick.y}).flatMap((e) => { const out = []; for (let n = e; n && n !== document.body; n = n.parentElement) out.push(n); return out; });
+    const titled = [...new Set([...map.querySelectorAll('[title]'), ...under.filter((e) => e.hasAttribute && e.hasAttribute('title'))])];
     const pane = document.getElementById('map-pane');
-    const titled = [...pane.querySelectorAll('[title]')];
     const titles = titled.map((e) => e.getAttribute('title'));
     const titleList = titled.map((e) => (e.id || e.getAttribute('class') || e.localName) + '="' + e.getAttribute('title') + '"');
     const svgTitles = [...document.querySelectorAll('#map title')].map((e) => e.textContent);
@@ -453,7 +470,9 @@ async function main() {
     for (let i = 0; i < 50; i++) { try { await fetch(url, { signal: AbortSignal.timeout(2000) }); break; } catch { await sleep(200); } }
     await cdp.send('Page.navigate', { url });
     await sleep(600);
-    await waitReady(cdp, 'first load');
+    // A fresh server starts blank (nothing drawn until a woodland is chosen): only the introduction is dismissed here; the
+    // first viewport's newWoodland() creates the 5-rack woodland through the API and enters it.
+    await dismissIntroOpening(cdp);
     const audit = makeAuditor(cdp);
     audit.collect();
     audit.issues.length = 0; audit.csp.length = 0; audit.bad.length = 0;
@@ -505,6 +524,7 @@ async function main() {
       await fetchJson(cdp, 'api/multi/woodland/new', { choice: 'preset', presetId: PRESET, economyEnabled: true, fence: fenceOf(view), confirmDiscardUnsaved: true });
       await cdp.send('Page.navigate', { url });
       await sleep(500);
+      await enterWoodland(cdp);
       await waitReady(cdp, 'Money On woodland');
       const money = await evaluate(cdp, `(() => ({ cash: !document.getElementById('status-cash').hidden && document.getElementById('status-cash-value').textContent,
         hours: !document.getElementById('status-hours').hidden && document.getElementById('status-hours-value').textContent,
@@ -530,8 +550,12 @@ async function main() {
       const felled = await queue('api/multi/pending/add', { reason: 'fullscreen-layout gate: Money On raw-ID check' }, pruned);
       await cdp.send('Page.navigate', { url });
       await sleep(500);
+      await enterWoodland(cdp);
       await waitReady(cdp, 'Money On woodland with a Fell and a Prune');
       await click(cdp, '[data-pane-button="plan"]');
+      // UI Redesign Slice 2: the detailed quote tables sit in the Work Plan's "Quote details" disclosure; open it to scan them.
+      await waitFor(cdp, `!document.getElementById('plan-quote-details').hidden`, 'Quote details disclosure');
+      if (!(await evaluate(cdp, `document.getElementById('plan-quote-details').open`))) await click(cdp, '#plan-quote-details > summary');
       await waitFor(cdp, `(() => { const t = document.getElementById('pane-plan').innerText;
         return /Felling dispositions/.test(t) && /Non-harvest labour/.test(t); })()`, 'Money On Work Plan quote tables');
       const planTexts = await evaluate(cdp, VISIBLE_TEXTS(`document.getElementById('pane-plan')`));

@@ -16,17 +16,20 @@ import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, rende
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { closeHistoryDrawer, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
-import { closePlanOverlay, isPlanOverlayOpen, trapPlanFocus, navigatorSnapshot, onPaneChange, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, syncPlanOverlay, workTotals } from './panels/work-plan.js';
-import { OPENING_CHOICES, lessonById } from './tutorial/curriculum.js';
+import { navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, syncPlanOverlay, workTotals } from './panels/work-plan.js';
+import { lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
-import { initTutorial, tutorialAfterRender, tutorialEscape } from './tutorial/runner.js';
+import { chooseOpening, initTutorial, tutorialAfterRender, tutorialEscape } from './tutorial/runner.js';
 import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, maxAdjacentLanes, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
 
   let mapRenderer = assertMapRenderer(svgRenderer);
   let activeViewMode = '2d';
   let view25dModulePromise = null;
   let viewSwitchBusy = false;
+  // Slice 2: the right-hand panel and the tutorial card float over a full-window map, so showing, hiding or folding them does
+  // not resize the map pane. They call this to frame the woodland again (wire() installs the real one).
+  let requestReframe = () => {};
 
   function showView25dNotice(message) {
     const notice = byId('view25d-notice');
@@ -803,7 +806,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   function renderBlankStart() {
     setBlankStart(true);
     document.title = 'Woodland Rack Map';
-    // The tutorial still runs: it opens the opening dialog and shows a running lesson's step (and its starter button).
+    // The tutorial still runs: it shows a running lesson's step (and its starter button) while its woodland is created.
     tutorialAfterRender(state);
     syncTutorialDock();
   }
@@ -828,6 +831,110 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     else revealForLesson(lessonId);
   }
 
+  // ---- UI Redesign Slice 2: the Starting Menu ----------------------------------------------------------------------------
+  // A full-window panel over the first introduction painting (not a <dialog>, so the New Woodland and Saves dialogs open on
+  // top of it). It opens after the introduction's Begin, from the status bar's Menu button and from Learn's "Choose how to
+  // start". Every button opens an existing path; nothing here sends a forestry command. It closes once a woodland is open:
+  // a lesson choice, a successful New Woodland or Load (state.sessionResets moves), or "Back to the woodland".
+  let startMenuOpener = null;
+  let startMenuResets = 0;
+  const isStartMenuOpen = () => !byId('start-menu').hidden;
+  // Review R2: the menu is modal, so while it covers the woodland the covered page is made `inert` (the browser's built-in
+  // way to take a region out of the Tab order and ignore clicks on it). The live announcer and the map heading stay outside
+  // these regions; the New Woodland, Saves and Settings dialogs are separate top-level <dialog>s and are not affected.
+  const START_MENU_COVERED_IDS = ['skip-trees', 'map-pane', 'inspector-toggle', 'side', 'history-backdrop', 'history-drawer', 'explain-popover'];
+  function setStartMenuCovered(covered) {
+    for (const id of START_MENU_COVERED_IDS) {
+      const node = byId(id);
+      if (node) node.inert = covered;
+    }
+    if (covered) document.body.setAttribute('data-start-menu', 'open');
+    else document.body.removeAttribute('data-start-menu');
+  }
+  function showStartPage(page) {
+    byId('start-menu-main').hidden = page !== 'main';
+    byId('start-menu-settings').hidden = page !== 'settings';
+    const focusTarget = page === 'settings' ? byId('start-settings-title') : byId('start-guided');
+    if (focusTarget) focusTarget.focus();
+  }
+  function openStartMenu() {
+    if (state.inspection) return;
+    const menu = byId('start-menu');
+    if (menu.hidden) {
+      const active = document.activeElement;
+      startMenuOpener = active && active !== document.body ? active : null;
+    }
+    closeFloatingMenus();
+    startMenuResets = state.sessionResets || 0;
+    byId('start-encyclopedia-note').hidden = true;
+    byId('start-resume').hidden = !state.woodlandChosen;
+    menu.hidden = false;
+    setStartMenuCovered(true);
+    showStartPage('main');
+  }
+  function closeStartMenu(restoreFocus) {
+    const menu = byId('start-menu');
+    if (menu.hidden) return false;
+    menu.hidden = true;
+    setStartMenuCovered(false);
+    const opener = startMenuOpener;
+    startMenuOpener = null;
+    if (restoreFocus && opener && opener.isConnected && !opener.closest('[hidden]')) opener.focus();
+    else if (byId('map-heading')) byId('map-heading').focus();
+    return true;
+  }
+  // A lesson choice from the menu: the runner records it and starts the lesson (and its starter woodland); a lesson without
+  // a starter of its own (the controls lesson) shows the woodland already open, with every lens.
+  function onStartChoice(key) {
+    closeStartMenu(false);
+    const lessonId = chooseOpening(key);
+    if (lessonId) revealForLesson(lessonId);
+  }
+  // The menu closes by itself once a New Woodland or a Load has replaced the woodland behind it.
+  function syncStartMenuAfterRender() {
+    if (!isStartMenuOpen()) return;
+    if (state.woodlandChosen && (state.sessionResets || 0) !== startMenuResets) { closeStartMenu(false); return; }
+    // A woodland resumed by the start-up read (unsaved work, an advanced year) can be returned to.
+    byId('start-resume').hidden = !state.woodlandChosen;
+  }
+
+  // ---- Slice 2: small floating menus (Advance Year split menu, More views, Overlays, Map Key) ----------------------------
+  function setPopup(toggleId, popupId, open) {
+    const toggle = byId(toggleId);
+    const popup = byId(popupId);
+    if (!toggle || !popup) return;
+    popup.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+  }
+  function closeFloatingMenus() {
+    let closed = false;
+    for (const [toggleId, popupId] of [['advance-more', 'advance-menu'], ['side-more', 'side-more-menu']]) {
+      if (byId(popupId) && !byId(popupId).hidden) { setPopup(toggleId, popupId, false); closed = true; }
+    }
+    return closed;
+  }
+  // The Encyclopedia is the next slice. Until then its buttons show a short, non-blocking notice that closes by itself.
+  let encyclopediaTimer = 0;
+  function showEncyclopediaNotice() {
+    const notice = byId('encyclopedia-notice');
+    notice.hidden = false;
+    window.clearTimeout(encyclopediaTimer);
+    encyclopediaTimer = window.setTimeout(() => { notice.hidden = true; }, 8000);
+    announce('In-Game Encyclopedia — coming in next update.');
+  }
+  // The right-hand panel's More tab names the view it is showing.
+  const MORE_PANES = ['navigator', 'trees', 'history', 'details', 'learn'];
+  function renderMoreTab(pane) {
+    const more = byId('side-more');
+    if (!more) return;
+    const inMore = MORE_PANES.includes(pane);
+    more.setAttribute('aria-pressed', String(inMore));
+    const names = { navigator: 'Navigator', trees: 'Trees', history: 'Results', details: 'Details', learn: 'Learn' };
+    const text = inMore ? 'More · ' + names[pane] : 'More';
+    const labelNode = byId('side-more-label');
+    if (labelNode.textContent !== text) labelNode.textContent = text;
+  }
+
   // ---- Screen polish R2 + Floating tutorial R1: the running tutorial step stays visible --------------------------------
   // tutorial/runner.js renders the step card into #learn-step, inside #tutorial-dock, which floats over the map below the
   // action bar (so the inspector keeps its full height). This only marks whether a lesson is running (CSS shows the card
@@ -847,7 +954,11 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     const box = byId('learn-step');
     if (!dock || !box) return;
     const running = box.childElementCount > 0 && box.querySelector('[data-tutorial-state="idle"]') === null;
-    if (dock.getAttribute('data-tutorial-active') !== String(running)) dock.setAttribute('data-tutorial-active', String(running));
+    if (dock.getAttribute('data-tutorial-active') !== String(running)) {
+      dock.setAttribute('data-tutorial-active', String(running));
+      // The card's space is kept clear of trees (renderer-svg.js measures it), so the map is framed again.
+      requestReframe();
+    }
     const stepNode = running ? box.querySelector('[data-tutorial-step]') : null;
     const lessonName = box.querySelector('.tutorial-lesson-name');
     const key = stepNode ? (lessonName ? lessonName.textContent : '') + '/' + stepNode.getAttribute('data-tutorial-step') : null;
@@ -868,21 +979,41 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     dockCollapsed = Boolean(collapsed);
     try { window.sessionStorage.setItem(DOCK_COLLAPSED_KEY, String(dockCollapsed)); } catch { /* storage unavailable: keep it in memory */ }
     syncTutorialDock();
+    requestReframe();
   }
   function renderDockBar(dock, box) {
     const collapsed = String(dockCollapsed);
     if (dock.getAttribute('data-collapsed') !== collapsed) dock.setAttribute('data-collapsed', collapsed);
     const toggle = byId('tutorial-dock-toggle');
     toggle.setAttribute('aria-expanded', String(!dockCollapsed));
-    const toggleText = dockCollapsed ? 'Show' : 'Minimise';
+    const toggleText = dockCollapsed ? 'Reopen' : '–';
     if (toggle.textContent !== toggleText) toggle.textContent = toggleText;
-    toggle.setAttribute('aria-label', dockCollapsed ? 'Show the tutorial step' : 'Minimise the tutorial step');
+    toggle.setAttribute('aria-label', dockCollapsed ? 'Reopen the tutorial step' : 'Minimise the tutorial step');
+    toggle.setAttribute('title', dockCollapsed ? 'Reopen' : 'Minimise');
     const prompt = box.querySelector('.tutorial-step-prompt') || box.querySelector('.tutorial-complete');
     const progress = box.querySelector('.tutorial-progress');
-    const title = dockCollapsed && prompt ? (progress ? progress.textContent.trim() + ' · ' : '') + prompt.textContent.trim()
-      : progress ? 'Tutorial · ' + progress.textContent.trim() : 'Tutorial';
+    const chapterNode = box.querySelector('[data-chapter-label]');
+    const chapter = chapterNode ? chapterNode.getAttribute('data-chapter-label') : '';
+    const stepText = progress ? progress.textContent.trim() : '';
+    const head = [chapter, stepText].filter(Boolean).join(' · ') || 'Tutorial';
+    const title = dockCollapsed && prompt ? head + ' · ' + prompt.textContent.trim() : head;
     const titleNode = byId('tutorial-dock-title');
     if (titleNode.textContent !== title) titleNode.textContent = title;
+    renderTutorialStrip(progress);
+  }
+  // The segmented progress strip under the card's heading: one segment per step, done ones lighter, the current one butter.
+  function renderTutorialStrip(progress) {
+    const strip = byId('tutorial-strip');
+    if (!strip) return;
+    const index = progress ? Number(progress.getAttribute('data-step-index')) : NaN;
+    const total = progress ? Number(progress.getAttribute('data-step-total')) : NaN;
+    const key = Number.isFinite(index) && Number.isFinite(total) && total > 0 ? index + '/' + total : '';
+    if (strip.getAttribute('data-key') === key) return;
+    strip.setAttribute('data-key', key);
+    if (!key) { strip.replaceChildren(); return; }
+    const segments = [];
+    for (let i = 1; i <= total; i += 1) segments.push(el('span', { class: 'seg' + (i < index ? ' done' : i === index ? ' current' : '') }));
+    strip.replaceChildren(...segments);
   }
 
   // ---- Floating tutorial R2: one yellow-gold next-action highlight ---------------------------------------------------
@@ -899,11 +1030,16 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     const id = selectedId();
     return id && livingIn(state.areaId, id) ? id : null;
   }
-  // The open side pane, or the tab (or the collapsed-inspector toggle) that opens it.
+  // The open side pane, or the tab (or the collapsed-inspector toggle) that opens it. Slice 2: Learn is opened from the top bar,
+  // and the other views behind the panel's More tab are reached through More (its menu is closed until clicked).
   function viaPane(pane, control) {
     if (!control) return null;
     if (state.inspectorCollapsed) return { node: byId('inspector-toggle'), role: 'tab' };
-    if (byId('side').getAttribute('data-pane') !== pane) return { node: document.querySelector('[data-pane-button="' + pane + '"]'), role: 'tab' };
+    if (byId('side').getAttribute('data-pane') !== pane) {
+      if (pane === 'learn') return { node: byId('learn-open'), role: 'tab' };
+      if (MORE_PANES.includes(pane) && byId('side-more-menu').hidden) return { node: byId('side-more'), role: 'tab' };
+      return { node: document.querySelector('[data-pane-button="' + pane + '"]'), role: 'tab' };
+    }
     return inDom(control) ? { node: control, role: 'action' } : null;
   }
   // With no living tree inspected, the next thing to do is choose one on the map, so the Tree panel's "No tree selected"
@@ -1029,8 +1165,10 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   function renderAll() {
     if (!state.view || !state.labels) return;
     updateWoodlandChosen();
+    syncStartMenuAfterRender();
     if (!state.woodlandChosen) { renderBlankStart(); return; }
     setBlankStart(false);
+    enforceLensLimit();
     const active = document.activeElement;
     const focusKey = active && active.getAttribute ? active.getAttribute('data-focus-key') : null;
     renderStatus();
@@ -1099,6 +1237,16 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     badgeEl.textContent = badgeText;
     badgeEl.setAttribute('title', badgeText);
     byId('year-value').textContent = String(view.source.ecologicalYear);
+    // Slice 2: the status bar names the woodland: "Tutorial woodland" for the guided tutorial's own starter woodland (the
+    // same recipe fields the tutorial checks compare), otherwise the first part of its badge. The whole badge is the tooltip.
+    const nameNode = byId('status-woodland-name');
+    const starter = lessonById('01-reading-releasing')?.starter;
+    const recipe = state.recipe;
+    const isTutorialStarter = Boolean(starter && recipe && recipe.presetId === null &&
+      ['widthM', 'lengthM', 'laneCount', 'startAgeYears', 'stemsPerHa', 'seed', 'speciesMix'].every((field) => recipe[field] === starter[field]));
+    const woodlandName = isTutorialStarter ? 'Tutorial woodland' : badgeText.split(' · ')[0].split(' — ')[0].trim();
+    if (nameNode.textContent !== woodlandName) nameNode.textContent = woodlandName;
+    nameNode.setAttribute('title', badgeText);
     renderStandChip(view);
     const econOn = isEconomyEnabled();
     const econ = state.economy;
@@ -1246,13 +1394,16 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       : el('span', { class: 'stand-delta', 'data-delta-dbh': deltaText },
         ' (' + (deltaText.startsWith('-') || deltaText === '0.0' ? '' : '+') + deltaText + ' cm since ' +
         (view.thinningCount > 0 ? 'Thinning ' + view.thinningCount : 'the last thinning') + ')');
-    const parts = summary
-      ? ['Avg DBH ', el('strong', null, fixed(summary.averageDbhCm, 1) + ' cm'), ...(delta ? [delta] : []), ' · BA ', el('strong', null, fixed(summary.basalAreaM2PerHa, 1) + ' m²/ha')]
-      : ['Avg DBH ', el('strong', null, '–'), ' · BA ', el('strong', null, '–')];
-    const text = parts.map((part) => (typeof part === 'string' ? part : part.textContent)).join('');
+    // Slice 2: plain words in the status bar, "Avg diameter" and "Basal area", each with its own label and reading.
+    const dbhText = summary ? fixed(summary.averageDbhCm, 1) + ' cm' : '–';
+    const baText = summary ? fixed(summary.basalAreaM2PerHa, 1) + ' m²/ha' : '–';
+    const text = 'Avg diameter ' + dbhText + (delta ? delta.textContent : '') + ' · Basal area ' + baText;
     if (chip.getAttribute('data-text') === text) return;
     chip.setAttribute('data-text', text);
-    chip.replaceChildren(...parts);
+    chip.replaceChildren(
+      el('span', { class: 'st-sub' }, el('span', { class: 'st-label' }, 'Avg diameter'), ' ', el('strong', null, dbhText), ...(delta ? [delta] : [])),
+      el('span', { class: 'sr-only' }, ' · '),
+      el('span', { class: 'st-sub' }, el('span', { class: 'st-label' }, 'Basal area'), ' ', el('strong', null, baText)));
   }
 
   // Standing deadwood & decay: the area's Core standing and fallen counts; otherwise the existing deadwood-record count.
@@ -1287,10 +1438,29 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       speciesText ? el('div', null, el('dt', null, 'Species'), el('dd', null, speciesText)) : null);
   }
 
+  // ---- Slice 2 locked lens rule ---------------------------------------------------------------------------------------------
+  // A running Scenario 1 chapter limits the lens bar to the lenses it teaches (tutorial/runner.js sets state.lensLimit from the
+  // lesson's `lenses`: Chapter 1 Woodland + Trees, Chapter 2 adds Regeneration; Harvesting and Habitat stay hidden). Free Play,
+  // the controls lesson and "Show all controls" clear the limit, so all five show. A hidden lens can never stay active.
+  function lensAllowed(lensId) {
+    return !Array.isArray(state.lensLimit) || state.lensLimit.includes(lensId);
+  }
+  function enforceLensLimit() {
+    if (lensAllowed(state.lens)) return;
+    const fallback = LENS_IDS.find((id) => lensAllowed(id)) || 'woodland';
+    state.lens = fallback;
+    state.overlay = LENSES[fallback].defaultOverlay;
+    state.mapMode = 'tree';
+    state.plantDraft = null;
+    state.spotDraft = null;
+  }
+
   function renderModeAndOverlayControls() {
     const lens = currentLens();
     for (const btn of document.querySelectorAll('[data-lens-btn]')) {
-      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-lens-btn') === lens.id));
+      const id = btn.getAttribute('data-lens-btn');
+      btn.setAttribute('aria-pressed', String(id === lens.id));
+      btn.hidden = !lensAllowed(id);
     }
     const lensDesc = byId('lens-active-desc');
     if (lensDesc) lensDesc.textContent = lens.shortDesc;
@@ -1360,6 +1530,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     }
     syncPlanOverlay();
     refreshNextAction();
+    requestReframe();
   }
   function expandInspector() { if (state.inspectorCollapsed) setInspectorCollapsed(false); }
 
@@ -1867,10 +2038,22 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   function onKeyDown(event) {
     // The stand map is hidden during survey inspection, so its hotkeys and Escape layers do nothing there.
     if (state.inspection && !document.querySelector('dialog[open]')) return;
-    // Repair 1 (F-002): Tab and Shift+Tab stay inside the open Work Plan overlay.
-    if (event.key === 'Tab') { trapPlanFocus(event); return; }
+    // Slice 2: while the Starting Menu covers the screen, only Escape works (it returns to an open woodland).
+    if (isStartMenuOpen()) {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        event.preventDefault();
+        if (!byId('start-menu-settings').hidden) showStartPage('main');
+        else if (state.woodlandChosen) closeStartMenu(true);
+      }
+      return;
+    }
     if (event.key === 'Escape') {
       if (document.querySelector('dialog[open]')) return;
+      // Slice 2: an open Advance Year or More menu closes first.
+      if (closeFloatingMenus()) {
+        event.preventDefault();
+        return;
+      }
       if (isExplainOpen()) {
         event.preventDefault();
         closeExplain(true);
@@ -1889,12 +2072,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       if (state.historyOpen) {
         event.preventDefault();
         closeHistoryDrawer(true);
-        return;
-      }
-      // CCF-2D-UI-REDESIGN R6: the Work Plan overlay closes (presentation only; the plan itself is never changed).
-      if (isPlanOverlayOpen()) {
-        event.preventDefault();
-        closePlanOverlay(true);
         return;
       }
       state.mapPick += 1;
@@ -1926,7 +2103,10 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     const key = event.key;
     if (key >= '1' && key <= '5') {
       event.preventDefault();
-      setLens(LENS_IDS[Number(key) - 1], false);
+      // Slice 2 lens rule: a number key never switches to a lens the running chapter keeps hidden.
+      const lensId = LENS_IDS[Number(key) - 1];
+      if (lensAllowed(lensId)) setLens(lensId, false);
+      else announce('That lens is not used in this chapter. Choose Show all controls in the Lessons List (Learn) to see every lens.');
       return;
     }
     if (key === '[') {
@@ -1956,8 +2136,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       toggleSingleLaneMode();
       return;
     }
-    // T: overhead snap. Never while the Work Plan overlay (a modal) owns focus; dialogs and typing are excluded above.
-    if ((key === 't' || key === 'T') && !isPlanOverlayOpen()) {
+    // T: overhead snap. Dialogs and typing are excluded above.
+    if (key === 't' || key === 'T') {
       event.preventDefault();
       toggleOverheadView();
       return;
@@ -2004,25 +2184,78 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     };
   }
 
-  function wire() {
-    // CCF-2D-FULLSCREEN: floating action row, inspector toggle, details dialog, alert badge and hover tag.
-    byId('learn-open').addEventListener('click', () => { showPane('learn'); byId('learn-heading').focus(); });
-    // Screen polish R1: the tutorial runner handles these clicks first; a lesson without a starter woodland then reveals
-    // the open woodland. (The opening dialog's "Guide me…" choice creates its starter in the runner itself.)
-    byId('tutorial-opening-actions').addEventListener('click', (event) => {
-      const button = event.target.closest('[data-tutorial-opening]');
-      const choice = button ? OPENING_CHOICES.find((c) => c.key === button.getAttribute('data-tutorial-opening')) : null;
-      if (choice) revealForLesson(choice.lessonId);
+  function wireSlice2() {
+    // The Starting Menu: after the introduction's Begin, from Menu, and from Learn's "Choose how to start" (hooks.openStartMenu).
+    byId('intro-screen').addEventListener('intro-begin', openStartMenu);
+    hooks.openStartMenu = openStartMenu;
+    byId('menu-open').addEventListener('click', openStartMenu);
+    byId('start-guided').addEventListener('click', () => onStartChoice('guided'));
+    byId('start-controls').addEventListener('click', () => onStartChoice('controls'));
+    byId('start-encyclopedia').addEventListener('click', () => { byId('start-encyclopedia-note').hidden = false; });
+    byId('start-settings').addEventListener('click', () => showStartPage('settings'));
+    byId('start-settings-back').addEventListener('click', () => showStartPage('main'));
+    byId('start-shortcuts').addEventListener('click', openShortcutsDialog);
+    byId('start-resume').addEventListener('click', () => closeStartMenu(true));
+    byId('start-replay-intro').addEventListener('click', () => {
+      byId('start-menu').hidden = true;
+      setStartMenuCovered(false);
+      byId('intro-screen').dispatchEvent(new CustomEvent('intro-replay'));
     });
+    // Top-right panel buttons.
+    byId('workplan-open').addEventListener('click', () => { showPane('plan'); byId('plan-heading').focus(); });
+    byId('encyclopedia-open').addEventListener('click', showEncyclopediaNotice);
+    byId('encyclopedia-notice-close').addEventListener('click', () => { byId('encyclopedia-notice').hidden = true; });
+    // The Tree tab's species link (review R4) opens the same encyclopedia notice.
+    byId('insp-summary').addEventListener('click', (event) => {
+      const target = event.target;
+      if (target && typeof target.closest === 'function' && target.closest('[data-encyclopedia-species]')) showEncyclopediaNotice();
+    });
+    // Advance Year split menu: the main button advances one year; the arrow offers Advance Year and Skip to Review.
+    byId('advance-more').addEventListener('click', (event) => {
+      event.stopPropagation();
+      const open = byId('advance-menu').hidden;
+      closeFloatingMenus();
+      setPopup('advance-more', 'advance-menu', open);
+      if (open) byId('advance-menu-year').focus();
+    });
+    byId('advance-menu-year').addEventListener('click', () => { setPopup('advance-more', 'advance-menu', false); onAdvance(); });
+    byId('skip-review').addEventListener('click', () => setPopup('advance-more', 'advance-menu', false));
+    // The panel's More tab.
+    byId('side-more').addEventListener('click', (event) => {
+      event.stopPropagation();
+      const open = byId('side-more-menu').hidden;
+      closeFloatingMenus();
+      setPopup('side-more', 'side-more-menu', open);
+    });
+    byId('side-more-menu').addEventListener('click', () => setPopup('side-more', 'side-more-menu', false));
+    // Overlays and Map Key pop up above the lens bar and stay open until toggled (view only).
+    byId('overlays-toggle').addEventListener('click', () => setPopup('overlays-toggle', 'overlays-panel', byId('overlays-panel').hidden));
+    byId('map-key-toggle').addEventListener('click', () => setPopup('map-key-toggle', 'map-key-panel', byId('map-key-panel').hidden));
+    // The tutorial card's heading opens the lessons list; the Tree tab's foot offers the Work Plan once trees are in it.
+    byId('tutorial-dock-lessons').addEventListener('click', () => { showPane('learn'); byId('learn-heading').focus(); });
+    byId('add-foot-view-plan').addEventListener('click', () => { showPane('plan'); byId('plan-heading').focus(); });
+    // A click anywhere else closes the small menus. (The DOM stand-in of the smoke tests has no document listeners.)
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('click', (event) => {
+        const target = event.target;
+        if (!target || typeof target.closest !== 'function' || !target.closest('#advance-menu, #advance-more, #side-more-menu, #side-more')) closeFloatingMenus();
+      });
+    }
+    onPaneChange((pane) => { renderMoreTab(pane); refreshNextAction(); });
+  }
+
+  function wire() {
+    wireSlice2();
+    // CCF-2D-FULLSCREEN: floating panel buttons, inspector toggle, details dialog, alert badge and hover tag.
+    byId('learn-open').addEventListener('click', () => { showPane('learn'); byId('learn-heading').focus(); });
     byId('learn-menu').addEventListener('click', (event) => {
       const button = event.target.closest('[data-tutorial-start]');
       if (button) startLessonWoodland(button.getAttribute('data-tutorial-start'));
     });
     byId('inspector-toggle').addEventListener('click', () => setInspectorCollapsed(!state.inspectorCollapsed));
     byId('tutorial-dock-toggle').addEventListener('click', () => setDockCollapsed(!dockCollapsed));
-    onPaneChange(() => refreshNextAction());
     byId('details-open').addEventListener('click', () => openDialog(byId('details-dialog'), byId('details-close')));
-    byId('details-close').addEventListener('click', () => { byId('details-dialog').close(); byId('details-open').focus(); });
+    byId('details-close').addEventListener('click', () => { byId('details-dialog').close(); });
     // Any action chosen inside the details dialog closes it first, so the map, inspector or next dialog it opens is in front.
     byId('details-dialog').addEventListener('click', (event) => {
       const button = event.target.closest('button');
@@ -2227,8 +2460,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     });
     byId('load-do').addEventListener('click', onLoadConfirmed);
     byId('view-plan').addEventListener('click', () => { showPane('plan'); byId('plan-heading').focus(); });
-    byId('plan-close').addEventListener('click', () => closePlanOverlay(true));
-    byId('plan-backdrop').addEventListener('click', () => closePlanOverlay(true));
     byId('notice-provenance').addEventListener('click', () => { showPane('details'); byId('details-heading').focus(); });
     byId('inspect-close').addEventListener('click', closeInspection);
     byId('readout-reread').addEventListener('click', () => reread(true));
@@ -2355,6 +2586,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (typeof ResizeObserver === 'function') new ResizeObserver(reframe).observe(byId('map-pane'));
     else window.addEventListener('resize', reframe);
     window.addEventListener('resize', reframe);
+    requestReframe = reframe;
   }
 
   // S0c P4 hook assignments

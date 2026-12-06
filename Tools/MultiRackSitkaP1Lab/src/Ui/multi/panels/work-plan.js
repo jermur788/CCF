@@ -488,6 +488,29 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     body.replaceChildren(...parts);
   }
 
+  // Slice 2: the Work Plan always names the same four stages, Mark → Quote → Approve → Execute. Done stages are ticked and the
+  // next one is highlighted. "Mark" and "Quote" are done once orders are pending (the quote is the server's live quote);
+  // "Approve" once the plan is approved; "Execute" once the latest work revision is an executed plan and nothing new is marked.
+  // The heading states the plan in plain words. Counts come from the server's orders; nothing is calculated here.
+  function renderPlanStages(plan, pendingCount, nonFellPending) {
+    const view = state.view;
+    const justExecuted = !plan && pendingCount === 0 && view.events.length > 0 &&
+      view.events[view.events.length - 1].workRevision === view.source.workRevision;
+    const stages = plan ? ['done', 'done', 'done', 'now']
+      : pendingCount > 0 ? ['done', 'done', 'now', 'todo']
+        : justExecuted ? ['done', 'done', 'done', 'done'] : ['now', 'todo', 'todo', 'todo'];
+    ['step-mark', 'step-quote', 'step-approve', 'step-execute'].forEach((id, index) => {
+      const node = byId(id);
+      if (node.getAttribute('data-stage') !== stages[index]) node.setAttribute('data-stage', stages[index]);
+      if (stages[index] === 'now') node.setAttribute('aria-current', 'step');
+      else node.removeAttribute('aria-current');
+    });
+    const approvedCount = plan ? plan.orders.length + approvedPrunes().length + approvedClears().length + approvedPlantings().length + approvedSalvage().length : 0;
+    byId('plan-heading').textContent = plan ? 'Plan approved · ' + plural(approvedCount, 'order', 'orders')
+      : pendingCount > 0 ? (nonFellPending === 0 ? plural(view.pending.length, 'tree marked to fell', 'trees marked to fell') : plural(pendingCount, 'order in the plan', 'orders in the plan'))
+        : justExecuted ? 'Work carried out · recorded in History' : 'Nothing marked yet';
+  }
+
   export function renderPlan() {
     const view = state.view;
     const plan = view.approved;
@@ -505,9 +528,7 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     salvageHost.replaceChildren(...[...pendingS, ...approvedS].map((order) => el('p', { class: 'small-note' },
       order.deadwoodId + ' · ' + salvageLabel(order.choice) + (approvedS.length ? ' · approved' : ' · pending'),
       approvedS.length ? null : el('button', { type: 'button', class: 'secondary small', 'data-salvage-remove': order.deadwoodId }, 'Remove'))));
-    byId('plan-heading').textContent = plan ? 'Approved work plan' : 'Work plan';
-    byId('step-pending').className = !plan && pendingCount > 0 ? 'now' : '';
-    byId('step-approved').className = plan ? 'now' : '';
+    renderPlanStages(plan, pendingCount, pendingP.length + pendingC.length + pendingPl.length + pendingS.length);
     byId('plan-scope').textContent = label('MultiOnePlan') + '. ' + label('MultiLastLivingRefused') + '.';
     byId('readout-unavailable').hidden = readoutState() !== 'unavailable';
     renderEconomyQuote();
@@ -988,11 +1009,16 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
   export function renderPaneButtons() {
     const view = state.view;
     const counts = {
-      plan: view.pending.length + (view.approved ? view.approved.orders.length : 0) + pendingPrunes().length +
-        approvedPrunes().length + pendingClears().length + approvedClears().length +
-        pendingPlantings().length + approvedPlantings().length + pendingSalvage().length + approvedSalvage().length,
+      plan: planWorkCount(),
       history: view.annualHistory.length,
     };
+    // Slice 2: the top bar's Work Plan button carries the same live count as a badge (hidden at zero).
+    const badge = byId('workplan-badge');
+    if (badge) {
+      badge.hidden = counts.plan === 0;
+      if (badge.textContent !== String(counts.plan)) badge.textContent = String(counts.plan);
+      byId('workplan-open').setAttribute('aria-label', 'Work Plan' + (counts.plan > 0 ? ', ' + plural(counts.plan, 'order', 'orders') : ''));
+    }
     for (const button of document.querySelectorAll('[data-pane-button]')) {
       const name = button.getAttribute('data-pane-button');
       const wanted = PANE_NAMES[name] + (name in counts ? '|' + counts[name] : '');
@@ -1007,11 +1033,10 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
   let paneChangeListener = null;
   export function onPaneChange(listener) { paneChangeListener = typeof listener === 'function' ? listener : null; }
 
-  // ---- CCF-2D-UI-REDESIGN R1/R6: the Work Plan pane shown as a spacious overlay --------------------------------------------
-  // The overlay is the existing #pane-plan (never a second plan). It is open while the plan pane is the inspector's pane, the
-  // inspector is expanded and a woodland is on screen. Opening or closing it changes presentation only.
-  let paneBeforePlan = 'tree';
-  let planOpener = null;
+  // ---- UI Redesign Slice 2: the Work Plan is a tab of the floating right-hand panel -----------------------------------------
+  // (CCF-2D-UI-REDESIGN R1/R6 showed it as a modal sheet over the dimmed map; that sheet, its backdrop, Close button and focus
+  // trap are gone.) body[data-plan-overlay="open"] still marks that the Work Plan tab is on screen, because the quote projection
+  // and the batch-prune quote are only requested then. Showing or hiding the tab changes presentation only.
   export function isPlanOverlayOpen() { return document.body.getAttribute('data-plan-overlay') === 'open'; }
   export function syncPlanOverlay() {
     const side = byId('side');
@@ -1019,59 +1044,14 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     const wanted = open ? 'open' : 'closed';
     if (document.body.getAttribute('data-plan-overlay') !== wanted) document.body.setAttribute('data-plan-overlay', wanted);
   }
-  // Close returns to the pane that was open before and gives focus back to the control that opened the plan.
-  export function closePlanOverlay(restoreFocus) {
-    if (!isPlanOverlayOpen()) return false;
-    showPane(paneBeforePlan && paneBeforePlan !== 'plan' ? paneBeforePlan : 'tree');
-    const opener = planOpener;
-    planOpener = null;
-    if (restoreFocus && opener && opener.isConnected && !opener.closest('#pane-plan') && !opener.closest('[hidden]') &&
-      typeof opener.focus === 'function') opener.focus();
-    return true;
-  }
 
-  // Repair 1 (F-002): keyboard focus stays inside the open overlay (aria-modal). The floating tutorial card, which sits above
-  // the dimming, and an open explanation popover stay reachable; everything behind the backdrop is skipped.
-  const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
-  function planFocusables() {
-    const roots = [byId('pane-plan')];
-    const dock = byId('tutorial-dock');
-    if (dock && dock.getAttribute('data-tutorial-active') === 'true') roots.push(dock);
-    const pop = byId('explain-popover');
-    if (pop && !pop.hidden) roots.push(pop);
-    const out = [];
-    for (const root of roots) {
-      for (const node of root.querySelectorAll(FOCUSABLE)) {
-        if (node.closest('[hidden]') || node.closest('details:not([open]) > :not(summary)')) continue;
-        const rects = node.getClientRects();
-        if (rects.length === 0 || getComputedStyle(node).visibility === 'hidden') continue;
-        out.push(node);
-      }
-    }
-    return out;
-  }
-  function insidePlanScope(node) {
-    if (!node) return false;
-    return Boolean(node.closest('#pane-plan') || node.closest('#explain-popover') ||
-      (node.closest('#tutorial-dock') && byId('tutorial-dock').getAttribute('data-tutorial-active') === 'true'));
-  }
-  // Called by main.js for every Tab key press. Returns true when it moved focus itself.
-  export function trapPlanFocus(event) {
-    if (event.key !== 'Tab' || !isPlanOverlayOpen() || document.querySelector('dialog[open]')) return false;
-    const items = planFocusables();
-    if (items.length === 0) return false;
-    // Focus always moves explicitly through this list (wrapping at both ends), so the browser's own Tab order can never step
-    // from the overlay to a control behind the backdrop.
-    const index = items.indexOf(document.activeElement);
-    const next = index < 0 ? (event.shiftKey ? items[items.length - 1] : items[0])
-      : items[(index + (event.shiftKey ? -1 : 1) + items.length) % items.length];
-    event.preventDefault();
-    next.focus();
-    return true;
-  }
-  export function focusPlanHeading() {
-    const heading = byId('plan-heading');
-    if (heading && isPlanOverlayOpen() && !insidePlanScope(document.activeElement)) heading.focus();
+  // Every order in the Work Plan, pending or approved (the count shown on the Work Plan tab and the top-bar badge).
+  export function planWorkCount() {
+    const view = state.view;
+    if (!view) return 0;
+    return view.pending.length + (view.approved ? view.approved.orders.length : 0) + pendingPrunes().length +
+      approvedPrunes().length + pendingClears().length + approvedClears().length +
+      pendingPlantings().length + approvedPlantings().length + pendingSalvage().length + approvedSalvage().length;
   }
 
   export function showPane(name) {
@@ -1079,20 +1059,12 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     // CCF-2D-FULLSCREEN R5: opening any inspector view (tree, Work Plan, Learn, …) expands a collapsed inspector.
     if (typeof hooks.expandInspector === 'function') hooks.expandInspector();
     const previous = byId('side').getAttribute('data-pane');
-    const opening = name === 'plan' && previous !== 'plan';
-    if (opening) {
-      state.planProjectionFailedKey = null;
-      paneBeforePlan = previous || 'tree';
-      const active = document.activeElement;
-      planOpener = active && active !== document.body ? active : null;
-    }
+    if (name === 'plan' && previous !== 'plan') state.planProjectionFailedKey = null;
     byId('side').setAttribute('data-pane', name);
     syncPlanOverlay();
     if (name === 'plan' && isPlanOverlayOpen()) refreshPlanProjection();
     // Opening the Work Plan does not re-render the page, so the batch-prune quote is requested here too.
     if (name === 'plan' && isPlanOverlayOpen() && state.view) renderBatchPrune();
-    // Repair 1 (F-002): opening the overlay moves focus into it (the heading), whichever control opened it.
-    if (opening) focusPlanHeading();
     for (const button of document.querySelectorAll('[data-pane-button]')) {
       button.setAttribute('aria-pressed', String(button.getAttribute('data-pane-button') === name));
     }

@@ -37,7 +37,7 @@
       label: 'Trees',
       shortDesc: 'Dimensions, competition, crop-tree marking, pruning & timber quality',
       defaultOverlay: 'off',
-      tools: ['tree'],
+      tools: ['tree', 'cell'],
       legendKeys: ['sitka', 'oak', 'beech', 'pine', 'birch', 'alder', 'selected', 'crop', 'reference', 'prune', 'pending', 'approved'],
       extensionSlots: [
         { id: 'scots-pine-profile', feature: 'Scots Pine & Soil Moisture', label: 'Scots pine crown, growth & pruning eligibility' },
@@ -67,7 +67,7 @@
       label: 'Harvesting',
       shortDesc: 'Proposed felling, timber grades, 3-way destinations, quotes & salvage',
       defaultOverlay: 'off',
-      tools: ['tree'],
+      tools: ['tree', 'cell'],
       legendKeys: ['fell', 'pending', 'approved', 'felled', 'crop', 'reference'],
       extensionSlots: [
         { id: 'scots-pine-timber-grader', feature: 'Scots Pine & Soil Moisture', label: 'Scots pine Sawlog / SRW / Pulp timber grades' },
@@ -325,6 +325,10 @@
     // save. While false the page draws no woodland at all: the server's start-up session is read only for its command
     // fence and labels, never drawn.
     woodlandChosen: false,
+    // UI Redesign Slice 2 (presentation only): the lenses a running Scenario 1 chapter shows (null = all five), set by the
+    // tutorial runner; and a count of successful New woodland / Load commits, which closes the Starting Menu behind them.
+    lensLimit: null,
+    sessionResets: 0,
   };
 
   // The Core Scots pine / site-moisture section of the ecology DTO (Forest Maker woodlands only), or null.
@@ -487,6 +491,7 @@
     // Screen polish R1: a successful New woodland (including a tutorial starter woodland) or Load is the player's
     // explicit choice, so the woodland is drawn from now on.
     state.woodlandChosen = true;
+    state.sessionResets += 1;
     state.selected = {};
     state.selectedJuvenile = null;
     state.drafts = {};
@@ -808,6 +813,7 @@
     fixed: null,
     label: null,
     loadHistoryIndex: null,
+    openStartMenu: null, // UI Redesign Slice 2: tutorial/runner.js opens the Starting Menu (main.js) from Learn's "Open the Starting Menu"
     reconcileDrafts: null,
     refreshCompetition: null,
     refreshReviewPreview: null,

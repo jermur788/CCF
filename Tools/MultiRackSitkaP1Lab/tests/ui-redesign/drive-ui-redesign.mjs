@@ -139,16 +139,19 @@ async function phasePlan() {
       const tutorialActive = document.getElementById('tutorial-dock').getAttribute('data-tutorial-active') === 'true';
       const ids = ['pane-plan', 'plan-heading', 'pending-areas', 'approved-box', 'approved-areas', 'approve', 'execute', 'cancel-approved', 'economy-quote-panel', 'economy-quote-body']
         .map((id) => [id, document.querySelectorAll('#' + id).length]);
-      const backdrop = getComputedStyle(document.getElementById('plan-backdrop')).display;
+      // UI Redesign Slice 2: the Work Plan is a tab of the floating right-hand panel; the old backdrop element is gone.
+      const backdrop = document.getElementById('plan-backdrop') ? getComputedStyle(document.getElementById('plan-backdrop')).display : 'absent';
+      const side = r(document.getElementById('side'));
       const centre = document.elementFromPoint(10, Math.round(innerHeight / 2));
-      return { pane: r(pane), body: r(body), bar: r(bar), rows: rows.length, rowsInView, bodyScrolls: body.scrollHeight > body.clientHeight + 1, metrics,
+      return { side, pane: r(pane), body: r(body), bar: r(bar), rows: rows.length, rowsInView, bodyScrolls: body.scrollHeight > body.clientHeight + 1, metrics,
         tutorialActive, ids, backdrop, leftEdgeHit: centre ? (centre.id || centre.className) : null, racks: document.querySelectorAll('#pending-areas .plan-area').length,
         approveVisible: !document.getElementById('approve').hidden && document.getElementById('approve').getBoundingClientRect().bottom <= innerHeight,
         executeHidden: document.getElementById('execute').hidden };
     });
-    const widthRatio = geo.pane.w / W;
-    gate('R1-a', 'Overlay centred ~80–85% width over dimmed map', widthRatio >= 0.78 && widthRatio <= 0.86 && Math.abs((geo.pane.x + geo.pane.w / 2) - W / 2) < 4 && geo.backdrop === 'block',
-      'width ' + (widthRatio * 100).toFixed(1) + '%, left ' + geo.pane.x.toFixed(0) + ', backdrop ' + geo.backdrop);
+    const panelW = W >= 1600 ? 400 : 320;
+    gate('R1-a', 'Work Plan is a tab inside the floating right-hand panel (' + panelW + ' px), no backdrop over the map',
+      Math.abs(geo.side.w - panelW) <= 2 && geo.pane.x >= geo.side.x - 0.5 && geo.pane.right <= geo.side.right + 0.5 && geo.backdrop === 'absent',
+      'panel ' + geo.side.w.toFixed(0) + ' px at ' + geo.side.x.toFixed(0) + ', tab ' + geo.pane.x.toFixed(0) + '–' + geo.pane.right.toFixed(0) + ', backdrop ' + geo.backdrop);
     const clipped = await page.evaluate(() => [...document.querySelectorAll('#pending-areas tr[data-plan-row] button[data-remove]')].filter((b) => {
       const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !(hit && b.contains(hit)); }).length);
     // Repair 1 (F-001): no horizontal overflow in any rack card, every header cell and every Remove button fully inside its
@@ -160,19 +163,21 @@ async function phasePlan() {
       const removes = [...area.querySelectorAll('[data-remove]')];
       return { rack: area.getAttribute('aria-label'), clientWidth: area.clientWidth, scrollWidth: area.scrollWidth,
         tableScroll: table ? table.scrollWidth : 0, tableClient: table ? table.clientWidth : 0,
-        headersInside: [...area.querySelectorAll('thead th')].every(inside), removesInside: removes.every(inside), removes: removes.length,
+        headersInside: [...area.querySelectorAll('thead th')].filter((th) => th.getBoundingClientRect().width > 0).every(inside), removesInside: removes.every(inside), removes: removes.length,
         names: removes.every((b) => /^Remove from Work Plan: R\d+-\d+$/.test(b.getAttribute('aria-label') || '')) };
     }));
     gate('F001', 'Rack tables fit their cards: no horizontal overflow, headers and Remove inside, Remove names intact',
       fit.length === 2 && fit.every((f) => f.scrollWidth <= f.clientWidth && f.tableScroll <= f.clientWidth && f.headersInside && f.removesInside && f.removes === 7 && f.names),
       JSON.stringify(fit));
-    gate('R1-b', '14 Fell rows across 2 racks visible without scrolling the tree list (every Remove reachable)', geo.rows === 14 && geo.rowsInView === 14 && geo.racks === 2 && clipped === 0,
-      geo.rows + ' rows, ' + geo.rowsInView + ' inside the body box, covered Remove buttons ' + clipped + ', rack sections ' + geo.racks +
-      (geo.bodyScrolls ? ' (body scrolls only for notes/receipt below the tables)' : ', body does not scroll'));
+    // In the narrower tab the 14 rows scroll inside the plan body; every Remove must be reachable once scrolled into view.
+    const reach = await page.evaluate(() => [...document.querySelectorAll('#pending-areas tr[data-plan-row] button[data-remove]')].filter((b) => {
+      b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !(hit && b.contains(hit)); }).length);
+    gate('R1-b', '14 Fell rows across 2 racks in the Work Plan tab; every Remove reachable (the plan body scrolls, the foot stays)', geo.rows === 14 && geo.racks === 2 && reach === 0,
+      geo.rows + ' rows, ' + geo.rowsInView + ' in view before scrolling, unreachable Remove buttons ' + reach + ', rack sections ' + geo.racks + (geo.bodyScrolls ? ', body scrolls' : ', body does not scroll'));
     gate('R1-c', 'Summary (6 metrics) and commitment bar on screen', geo.metrics === 6 && geo.bar.bottom <= H && geo.pane.bottom <= H && geo.approveVisible,
       'metrics ' + geo.metrics + ', bar bottom ' + geo.bar.bottom.toFixed(0) + '/' + H + ', Approve visible ' + geo.approveVisible);
     gate('R1-d', 'Existing Work Plan IDs present exactly once', geo.ids.every(([, n]) => n === 1), JSON.stringify(geo.ids.filter(([, n]) => n !== 1)));
-    gate('R1-e', 'Dimmed map is not interactable (backdrop takes the click point)', geo.leftEdgeHit === 'plan-backdrop', 'element at left edge: ' + geo.leftEdgeHit);
+    gate('R1-e', 'The map stays live beside the Work Plan tab (no backdrop at the left edge)', geo.leftEdgeHit !== 'plan-backdrop' && geo.backdrop === 'absent', 'element at left edge: ' + geo.leftEdgeHit);
     gate('R5-a', 'Execute not available before approval', geo.executeHidden, '');
     await shot(page, 'plan-overlay-14-pending');
     // R2: metrics equal the engine display strings.
@@ -227,49 +232,20 @@ async function phasePlan() {
     gate('R4-c', 'Remove changes orders, quote and projection', after.rows === 13 && v2.pending.length === 13 && v2.planStateRevision !== revBefore && after.fells === '13' &&
       after.basal.startsWith(proj2.payload.after ? proj2.payload.before.basalAreaM2PerHa.toFixed(1) + ' → ' + proj2.payload.after.basalAreaM2PerHa.toFixed(1) : '?'),
       'rows ' + after.rows + ', contractor ' + contractorBefore + ' → ' + after.contractor + ', basal ' + after.basal);
-    // R1/R6: close (button, Escape, backdrop) never mutates the plan; focus returns.
+    // UI Redesign Slice 2 (replaces R6-a/R6-b and F-002): the Work Plan is a tab, not a modal sheet. Switching to the Tree tab
+    // and back never changes the plan, and keyboard focus is not trapped in the panel.
     const s0 = await planSnapshot(page);
-    await page.click('#plan-close');
+    await page.click('[data-pane-button="tree"]');
     const closed1 = await page.evaluate(() => document.body.getAttribute('data-plan-overlay'));
-    await page.click('[data-pane-button="plan"]');
-    await sleep(300);
-    await page.keyboard.press('Escape');
-    const closed2 = await page.evaluate(() => ({ overlay: document.body.getAttribute('data-plan-overlay'), focus: document.activeElement && document.activeElement.getAttribute('data-pane-button') }));
-    await page.click('[data-pane-button="plan"]');
-    await sleep(300);
-    await page.mouse.click(8, Math.round(H / 2));
-    const closed3 = await page.evaluate(() => document.body.getAttribute('data-plan-overlay'));
+    await page.click('#workplan-open');
+    const reopened = await page.evaluate(() => ({ overlay: document.body.getAttribute('data-plan-overlay'), pane: document.getElementById('side').dataset.pane }));
     const s1 = await planSnapshot(page);
-    gate('R6-a', 'Close button / Escape / backdrop close the overlay without changing the plan', closed1 === 'closed' && closed2.overlay === 'closed' && closed3 === 'closed' && s0 === s1,
-      'states ' + [closed1, closed2.overlay, closed3].join(',') + '; plan unchanged ' + (s0 === s1) + '; focus after Escape on tab: ' + closed2.focus);
-    gate('R6-b', 'Focus returns to the opener after Escape', closed2.focus === 'plan', 'focused tab ' + closed2.focus);
-    // Repair 1 (F-002): a tab click moves focus into the overlay, and Tab / Shift+Tab never leave it (dimmed controls such as
-    // Advance Year are unreachable); Escape still closes without changing the plan and returns focus to the opener.
-    const sTrap = await planSnapshot(page);
-    await page.click('[data-pane-button="plan"]');
-    await page.waitForFunction(() => document.body.getAttribute('data-plan-overlay') === 'open', null, { timeout: 5000 });
-    const firstFocus = await page.evaluate(() => ({ id: document.activeElement && document.activeElement.id, inside: Boolean(document.activeElement && document.activeElement.closest('#pane-plan')) }));
-    const walk = async (key, n) => {
-      const seen = [];
-      for (let i = 0; i < n; i++) {
-        await page.keyboard.press(key);
-        seen.push(await page.evaluate(() => { const a = document.activeElement; return { id: a ? a.id || a.getAttribute('data-focus-key') || a.tagName : null,
-          inside: Boolean(a && (a.closest('#pane-plan') || a.closest('#explain-popover'))), advance: a && a.id === 'advance' }; }));
-      }
-      return seen;
-    };
-    const fwd = await walk('Tab', 70);
-    const back = await walk('Shift+Tab', 25);
-    const escapedTo = [...fwd, ...back].filter((s) => !s.inside).map((s) => s.id);
-    const reachedClose = fwd.some((s) => s.id === 'plan-close');
-    const reachedApprove = fwd.some((s) => s.id === 'approve');
-    await page.keyboard.press('Escape');
-    const afterTrap = await page.evaluate(() => ({ overlay: document.body.getAttribute('data-plan-overlay'), focus: document.activeElement && document.activeElement.getAttribute('data-pane-button') }));
-    const sTrap2 = await planSnapshot(page);
-    gate('F002', 'Tab click focuses the overlay; Tab/Shift+Tab stay inside (wrap); Escape closes, plan unchanged, focus restored',
-      firstFocus.inside && firstFocus.id === 'plan-heading' && escapedTo.length === 0 && reachedClose && reachedApprove && afterTrap.overlay === 'closed' && afterTrap.focus === 'plan' && sTrap === sTrap2,
-      'first focus ' + JSON.stringify(firstFocus) + '; 70 Tab + 25 Shift+Tab, outside focus ' + JSON.stringify(escapedTo.slice(0, 5)) +
-      '; reached close ' + reachedClose + ', approve ' + reachedApprove + '; after Escape ' + JSON.stringify(afterTrap) + '; plan unchanged ' + (sTrap === sTrap2));
+    gate('R6-a', 'Tree tab / Work Plan button switch the panel without changing the plan', closed1 === 'closed' && reopened.overlay === 'open' && reopened.pane === 'plan' && s0 === s1,
+      'after Tree ' + closed1 + ', after Work Plan ' + JSON.stringify(reopened) + '; plan unchanged ' + (s0 === s1));
+    const walkOut = [];
+    for (let i = 0; i < 80; i++) { await page.keyboard.press('Tab'); walkOut.push(await page.evaluate(() => Boolean(document.activeElement && !document.activeElement.closest('#side')))); }
+    gate('F002', 'Work Plan tab is not modal: Tab can move focus out of the panel', walkOut.some(Boolean), 'focus left the panel at least once in 80 Tab presses: ' + walkOut.some(Boolean));
+    await page.click('#workplan-open');
     // Repair 1 (F-005): a failed projection read is retried when the overlay is closed and reopened (no state change needed).
     const failedText = await expectedWindow('F005-a aborted projection', 'abort', async () => {
       // A new plan revision (one more pending Fell, added out of band and re-read) needs a new projection; that read fails.
@@ -279,16 +255,16 @@ async function phasePlan() {
       await page.click('[data-pane-button="plan"]');
       await page.waitForFunction(() => /Not current/.test(document.querySelector('#plan-metrics [data-metric="basal"]').textContent), null, { timeout: 8000 }).catch(() => {});
       const text = await page.$eval('#plan-metrics [data-metric="basal"]', (n) => n.textContent);
-      await page.keyboard.press('Escape');
+      await page.click('[data-pane-button="tree"]');
       await page.unroute('**/api/multi/plan/projection');
       return text;
     });
     await page.click('[data-pane-button="plan"]');
     await page.waitForFunction(() => document.querySelector('#plan-metrics [data-metric="basal"]').getAttribute('data-projection') === 'current', null, { timeout: 8000 }).catch(() => {});
     const retried = await page.$eval('#plan-metrics [data-metric="basal"]', (n) => n.getAttribute('data-projection'));
-    await page.keyboard.press('Escape');
+    await page.click('[data-pane-button="tree"]');
     const abortedProjection = summary.network.filter((n) => n.window === 'F005-a aborted projection').length;
-    gate('F005-a', 'Failed projection read retries on close/reopen (once, no retry storm)', /Projection unavailable/.test(failedText) && retried === 'current' && abortedProjection <= 2,
+    gate('F005-a', 'Failed projection read retries when the Work Plan tab is shown again (once, no retry storm)', /Projection unavailable/.test(failedText) && retried === 'current' && abortedProjection <= 2,
       'after abort "' + failedText.replace(/\s+/g, ' ') + '"; aborted requests ' + abortedProjection + '; after reopen ' + retried);
     note('initial 14-order plan snapshot ' + (before.length > 0 ? 'captured' : 'missing') + '; open/close compared per action in R6-a');
     // Keyboard shortcut W opens; R5 approve.
@@ -524,20 +500,21 @@ async function phaseTutorial() {
   const { context, page } = await newPage(false);
   try {
     await page.goto(url);
-    await page.waitForFunction(() => document.getElementById('tutorial-opening') && document.getElementById('tutorial-opening').open, null, { timeout: 20000 });
+    await page.waitForFunction(() => document.getElementById('intro-screen') && document.getElementById('intro-screen').open, null, { timeout: 20000 });
     // Earlier phases leave unsaved progress on this disposable server; start from a clean session so the starter woodland is
     // created without the "discard unsaved progress?" confirmation (test isolation only; the opening dialog is unaffected).
     const v0 = await view(page);
     await api(page, 'api/multi/woodland/new', { choice: 'ma-1', economyEnabled: false, fence: fenceOf(v0), confirmDiscardUnsaved: true });
     await page.reload();
-    await page.waitForFunction(() => document.getElementById('tutorial-opening') && document.getElementById('tutorial-opening').open, null, { timeout: 20000 });
+    await page.waitForFunction(() => document.getElementById('intro-screen') && document.getElementById('intro-screen').open, null, { timeout: 20000 });
     const pages = [];
-    for (let i = 0; i < 3; i++) {
-      pages.push(await page.$eval('#tutorial-intro-page', (n) => n.textContent).catch(() => null));
-      if (i < 2) await page.click('#tutorial-intro-next');
+    for (let i = 1; i <= 3; i++) {
+      pages.push(await page.$eval('#intro-screen [data-intro-page="' + i + '"] .title', (n) => n.textContent).catch(() => null));
+      await page.click('#intro-screen [data-intro-page="' + i + '"] ' + (i < 3 ? '[data-intro-next]' : '[data-intro-begin]'));
     }
-    gate('P4', 'Original three-page introduction intact', pages.join('|') === 'Page 1 of 3|Page 2 of 3|Page 3 of 3', pages.join('|'));
-    await page.click('[data-tutorial-opening="guided"]');
+    await page.waitForFunction(() => !document.getElementById('start-menu').hidden, null, { timeout: 10000 });
+    gate('P4', 'Painted three-page introduction intact; Begin opens the Starting Menu', pages.every(Boolean) && pages.length === 3, pages.join('|'));
+    await page.click('#start-guided');
     await waitReady(page, 'starter woodland');
     await page.waitForFunction(() => document.getElementById('tutorial-dock').getAttribute('data-tutorial-active') === 'true', null, { timeout: 15000 });
     const dock = await page.evaluate(() => { const b = document.getElementById('tutorial-dock').getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width }; });
@@ -545,7 +522,7 @@ async function phaseTutorial() {
     const collapsed = await page.evaluate(() => document.getElementById('tutorial-dock').getAttribute('data-collapsed'));
     await page.click('#tutorial-dock-toggle');
     const restored = await page.evaluate(() => document.getElementById('tutorial-dock').getAttribute('data-collapsed'));
-    gate('P2', 'Floating tutorial card top-left over the map; minimise and restore', dock.x < 40 && dock.y < 200 && collapsed === 'true' && restored === 'false', JSON.stringify({ dock, collapsed, restored }));
+    gate('P2', 'Floating tutorial card beside the tools rail over the map; minimise and restore', dock.x < 140 && dock.y < 200 && collapsed === 'true' && restored === 'false', JSON.stringify({ dock, collapsed, restored }));
     const gold = await page.evaluate(() => { const n = document.querySelector('[data-next-action]'); return n ? getComputedStyle(n).outlineColor : null; });
     gate('P3', 'Yellow-gold next-action highlight present', Boolean(gold) && /241, 213, 142/.test(gold), 'outline ' + gold);
     // Read steps -> crop step.
@@ -600,19 +577,9 @@ async function phaseTutorial() {
       return { approveHighlighted: document.getElementById('approve').hasAttribute('data-next-action'), step: (document.querySelector('#learn-step [data-tutorial-step]') || {}).getAttribute?.('data-tutorial-step'),
         cardOnTop: Boolean(hit && hit.closest('#tutorial-dock')), overlap: dock.right > pane.left, paneLeft: Math.round(pane.left), dockRight: Math.round(dock.right) };
     });
-    gate('R6-c', 'Tutorial: overlay beside the floating card; gold highlight on the real Approve', tut.approveHighlighted && tut.cardOnTop && !tut.overlap, JSON.stringify(tut));
-    // Repair 1 (F-002): with a lesson running, Tab cycles the overlay and the floating card only; the highlight stays on Approve.
-    const tutWalk = [];
-    for (let i = 0; i < 60; i++) {
-      await page.keyboard.press('Tab');
-      tutWalk.push(await page.evaluate(() => { const a = document.activeElement; return { id: a ? a.id || a.tagName : null,
-        ok: Boolean(a && (a.closest('#pane-plan') || a.closest('#tutorial-dock') || a.closest('#explain-popover'))) }; }));
-    }
-    const tutHighlight = await page.evaluate(() => document.getElementById('approve').hasAttribute('data-next-action'));
-    gate('F002-tut', 'Tutorial running: Tab stays in overlay + card; Approve keeps the highlight', tutWalk.every((s) => s.ok) && tutHighlight && tutWalk.some((s) => s.id === 'approve'),
-      'outside ' + JSON.stringify(tutWalk.filter((s) => !s.ok).map((s) => s.id).slice(0, 5)) + ', card reached ' + tutWalk.some((s) => s.id === 'tutorial-dock-toggle') + ', highlight ' + tutHighlight);
-    await shot(page, 'tutorial-plan-overlay');
-    await page.keyboard.press('Escape');
+    gate('R6-c', 'Tutorial: Work Plan tab clear of the floating card; gold highlight on the real Approve', tut.approveHighlighted && tut.cardOnTop && !tut.overlap, JSON.stringify(tut));
+    await shot(page, 'tutorial-plan-tab');
+    await page.click('[data-pane-button="tree"]');
     v = await view(page);
     const ap = await api(page, 'api/multi/plan/approve', { fence: fenceOf(v) });
     if (ap.status === 200) { v = ap.payload.view; await api(page, 'api/multi/plan/execute', { fence: fenceOf(v), planId: v.approved.planId, executionKey: v.approved.executionKey }); }

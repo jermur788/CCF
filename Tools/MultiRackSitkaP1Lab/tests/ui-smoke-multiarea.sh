@@ -1798,7 +1798,7 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
     'POST api/multi/cell renders light caveat, undergrowth and cohorts read-only');
   escape();
   await waitR2(() => byId('cell-panel').hidden && !byId('tree-panel').hidden, 'Escape exits Inspect Cell mode');
-  checkR2(byId('add-button').textContent === 'Add selected 1 to Fell plan' && byId('overlay-select').value === 'light' &&
+  checkR2(byId('add-button').textContent === 'Add 1 to Fell plan' && byId('overlay-select').value === 'light' &&
     document.activeElement === byId('mode-tree'),
     'Escape exits Inspect Cell back to Select Tree (focus on mode-tree) WITHOUT clearing draft Fell ticks or active overlay',
     [byId('add-button').textContent, byId('overlay-select').value, document.activeElement && document.activeElement.id]);
@@ -1887,7 +1887,7 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
   const control = (name) => card.querySelector('[data-batch="' + name + '"]');
   const addThrough = async (ids, what) => {
     for (const id of ids) click(rankButton(id));
-    await waitR3(() => byId('add-button').textContent === 'Add selected ' + ids.length + ' to Fell plan', what + ': ' + ids.length + ' draft choices');
+    await waitR3(() => byId('add-button').textContent === 'Add ' + ids.length + ' to Fell plan', what + ': ' + ids.length + ' draft choices');
     byId('add-form').dispatchEvent(new FakeEvent('submit'));
     await waitR3(() => !card.hidden && !document.documentElement.classList.contains('busy'), what + ': the Add result card');
     await rowsBack(what);
@@ -1937,9 +1937,9 @@ check(server.areas.every((area) => area.cropTreeIds.length === 0) && server.pend
       'F-02: Details opens and closes the card\'s detail lines (aria-expanded follows)');
     click(rankButton(topA[3]));
     await waitR3(() => card.hidden, 'a draft change to end the card');
-    checkR3(card.hidden && !dock.classList.contains('showing-result') && byId('add-button').textContent === 'Add selected 1 to Fell plan',
+    checkR3(card.hidden && !dock.classList.contains('showing-result') && byId('add-button').textContent === 'Add 1 to Fell plan',
       'F-02: changing the draft ends the card and brings the Add form back', [card.hidden, dock.getAttribute('class'), byId('add-button').textContent]);
-    if (byId('add-button').textContent === 'Add selected 1 to Fell plan') byId('add-form').dispatchEvent(new FakeEvent('submit'));
+    if (byId('add-button').textContent === 'Add 1 to Fell plan') byId('add-form').dispatchEvent(new FakeEvent('submit'));
     await waitR3(() => !card.hidden && !document.documentElement.classList.contains('busy'), 'second Add: the result card');
     await rowsBack('second Add');
     const sBefore = JSON.stringify(await serverView());
@@ -2013,7 +2013,7 @@ const competitorId = competitorButtons()[0].getAttribute('data-rank-toggle');
 check(!byId('reason-release').disabled && byId('release-label').textContent === 'Record this as competition release for retained Crop Tree ' + aTree,
   'the release reason is offered with exact text for competitors of the inspected Crop Tree', byId('release-label').textContent);
 click(competitorButtons()[0]);
-await until(() => byId('add-button').textContent === 'Add selected 1 to Fell plan', 'one draft competitor chosen');
+await until(() => byId('add-button').textContent === 'Add 1 to Fell plan', 'one draft competitor chosen');
 byId('reason-release').checked = true;
 byId('reason-release').dispatchEvent(new FakeEvent('change'));
 check(byId('reason-preview').textContent === 'Recorded reason for each tree added here: Competition release for retained Crop Tree ' + aTree + ' (operator intent)',
@@ -2146,7 +2146,7 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   await selectInTable(aTree);
   await waitP2(() => competitorButtons().length > 0, 'competitors for MA-A reference');
   click(competitorButtons()[0]);
-  await waitP2(() => byId('add-button').textContent === 'Add selected 1 to Fell plan', '1 draft Fell tick before Plant mode');
+  await waitP2(() => byId('add-button').textContent === 'Add 1 to Fell plan', '1 draft Fell tick before Plant mode');
   click(byId('lens-bar').querySelector('[data-lens-btn="regeneration"]'));
   byId('overlay-select').value = 'light';
   byId('overlay-select').dispatchEvent(new FakeEvent('change'));
@@ -2170,7 +2170,7 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   escape();
   checkP2(byId('plant-panel').hidden && !byId('tree-panel').hidden && !byId('draft-plant-preview') &&
     document.activeElement === byId('mode-tree') &&
-    byId('add-button').textContent === 'Add selected 1 to Fell plan' && byId('overlay-select').value === 'light',
+    byId('add-button').textContent === 'Add 1 to Fell plan' && byId('overlay-select').value === 'light',
     'Escape exits Plant mode to Select Tree (focus on mode-tree), clears draft preview, keeps draft Fell ticks & overlay');
 
   // Spot Clear mode: provisional seedling-free 0.564 m ring -> Queue Spot Clear (~1 m2).
@@ -2294,7 +2294,7 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
     'Remove pending shelter removed it');
   escape();
   checkP2(byId('juvenile-panel').hidden && !byId('tree-panel').hidden &&
-    byId('add-button').textContent === 'Add selected 1 to Fell plan',
+    byId('add-button').textContent === 'Add 1 to Fell plan',
     'Escape closes PJ sapling inspection back to adult tree inspector preserving draft Fell ticks');
   click(byId('lens-bar').querySelector('[data-lens-btn="woodland"]'));
 }
@@ -2344,7 +2344,7 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   // Escape closes History drawer without clearing draft Fell ticks.
   escape();
   checkS2(byId('history-drawer').hidden && document.activeElement === byId('history-open') &&
-    byId('add-button').textContent === 'Add selected 1 to Fell plan',
+    byId('add-button').textContent === 'Add 1 to Fell plan',
     'Escape closes History drawer, returns focus to #history-open, and preserves draft Fell ticks');
 
   // Details / Structure on-demand load + null -> Unavailable (never 0.00).
@@ -2381,7 +2381,7 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   click(byId('pending-areas').querySelector('[data-remove]'));
   await waitS2(() => byId('pending-total').textContent === 'No pending orders' && !byId('skip-review').classList.contains('blocked'),
     'removing Pending Fell unblocks Skip');
-  checkS2(byId('skip-review-label').textContent === 'Skip → Yr 4' && byId('skip-review-sub').textContent.includes('Review (Fell Yr 0)'),
+  checkS2(byId('skip-review-label').textContent === 'Skip to Review · Year 4' && byId('skip-review-sub').textContent.includes('Review (Fell Yr 0)'),
     'Skip label shows anchored target Yr 4 and Review (Fell Yr 0)', [byId('skip-review-label').textContent, byId('skip-review-sub').textContent]);
 
   click(byId('skip-review'));

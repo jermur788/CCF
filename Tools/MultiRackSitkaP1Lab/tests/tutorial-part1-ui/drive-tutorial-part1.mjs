@@ -228,23 +228,32 @@ async function openPage(cdp) {
   await cdp.send('Log.enable');
   await setViewport(cdp, width, height);
   await cdp.send('Page.navigate', { url });
-  await waitFor(cdp, `document.getElementById('year-value') && document.getElementById('year-value').textContent !== '–'`, 'first view');
+  await waitFor(cdp, PAGE_READY, 'first view');
 }
+
+// A fresh server starts blank (no woodland until the player chooses one) and every load opens the painted introduction,
+// so "ready" is the introduction or the Starting Menu being up, not a Year reading.
+const PAGE_READY = `document.readyState === 'complete' && document.getElementById('start-menu') &&
+  (document.getElementById('intro-screen').open || !document.getElementById('start-menu').hidden ||
+   (document.getElementById('year-value') && document.getElementById('year-value').textContent !== '–'))`;
 
 async function reload(cdp) {
   await cdp.send('Page.navigate', { url });
-  await waitFor(cdp, `document.getElementById('year-value') && document.getElementById('year-value').textContent !== '–'`, 'view after reload');
+  await sleep(300);
+  await waitFor(cdp, PAGE_READY, 'view after reload');
   await sleep(250);
 }
 
 // ---- smoke (T-06) ----------------------------------------------------------------------------------------------------
 async function groupSmoke(cdp, audit) {
-  await waitFor(cdp, `document.getElementById('tutorial-opening').open`, 'opening modal');
-  const labels = await evaluate(cdp, `[...document.querySelectorAll('[data-tutorial-opening]')].map((b) => b.textContent.trim())`);
-  check(labels.length === 3, 'opening modal shows three choices', labels);
-  await click(cdp, '[data-tutorial-opening="none"]');
-  check(!(await evaluate(cdp, `document.getElementById('tutorial-opening').open`)), 'Start without guidance closes the modal');
-  await click(cdp, '[data-pane-button="learn"]');
+  // UI Redesign Slice 2: the Starting Menu (after the painted introduction) replaced the three-choice opening dialog.
+  await openStartMenu(cdp);
+  const labels = await menuChoices(cdp);
+  check(JSON.stringify(labels) === JSON.stringify(MENU_CHOICES), 'Starting Menu shows the guided tutorial and four tiles', labels);
+  await click(cdp, '#start-controls');
+  await waitFor(cdp, "document.getElementById('start-menu').hidden", 'Starting Menu closed');
+  check(true, 'Just Show Me the Controls closes the Starting Menu');
+  await click(cdp, '#learn-open');
   check((await paneOf(cdp)) === 'learn', 'Learn tab opens the Learn pane');
   const lessons = await evaluate(cdp, `[...document.querySelectorAll('[data-tutorial-lesson]')].map((li) => li.getAttribute('data-tutorial-lesson') + ':' + li.getAttribute('data-availability'))`);
   check(lessons.length === 5, 'Curriculum Menu lists five lessons', lessons);
@@ -261,8 +270,8 @@ async function waitIdle(cdp) {
 
 // Guide me: starter woodland created through the real dialog path (T-07/T-08 check).
 async function groupGuidedSmoke(cdp, audit) {
-  await waitFor(cdp, `document.getElementById('tutorial-opening').open`, 'opening modal');
-  await click(cdp, '[data-tutorial-opening="guided"]');
+  await openStartMenu(cdp);
+  await click(cdp, '#start-guided');
   await waitFor(cdp, `(() => { const v = window.__ccfLastView; return true; })() && document.getElementById('year-value').textContent === '0'`, 'year 0');
   await waitFor(cdp, `document.getElementById('page-title').textContent !== '' && !document.getElementById('woodland-dialog').open`, 'dialog closed', 30000);
   const p = await viewOf(cdp);
@@ -280,16 +289,76 @@ async function groupGuidedSmoke(cdp, audit) {
 }
 
 // ---- shared steps ------------------------------------------------------------------------------------------------------
-const OPENING_LABELS = ['Guide me through transforming a small woodland', 'Just show me the controls', 'Start without guidance'];
+// UI Redesign Slice 2: the Starting Menu's choices (the main guided button, then the four tiles).
+const MENU_CHOICES = ['Start Guided Tutorial', 'New Woodland', 'Load Saved Woodland', 'Just Show Me the Controls', 'Encyclopedia'];
+const menuChoices = (cdp) => evaluate(cdp, `['start-guided', 'woodland-open', 'saves-open', 'start-controls', 'start-encyclopedia']
+  .map((id) => (document.getElementById(id)?.querySelector('.start-primary-title, .btn-title')?.textContent || document.getElementById(id)?.textContent || '').trim())`);
+
+// The painted introduction (if it is showing) is walked to its Begin, which opens the Starting Menu.
+async function openStartMenu(cdp) {
+  await waitFor(cdp, "document.getElementById('intro-screen').open || !document.getElementById('start-menu').hidden", 'introduction or Starting Menu');
+  for (const [page, btn] of [[1, 'next'], [2, 'next'], [3, 'begin']]) {
+    if (!(await evaluate(cdp, "document.getElementById('intro-screen').open"))) break;
+    await click(cdp, '#intro-screen [data-intro-page="' + page + '"] [data-intro-' + btn + ']');
+    await sleep(300);
+  }
+  await waitFor(cdp, "!document.getElementById('start-menu').hidden", 'Starting Menu');
+}
+
+// Back to the woodland from the Starting Menu (offered when a woodland is open).
+async function resumeFromMenu(cdp) {
+  await openStartMenu(cdp);
+  await waitFor(cdp, "!document.getElementById('start-resume').hidden", 'Back to the woodland offered');
+  await click(cdp, '#start-resume');
+  await waitFor(cdp, "document.getElementById('start-menu').hidden", 'Starting Menu closed');
+}
+
+// Zoom level read from the page store (the retired #zoom-state readout is gone; the map is the only zoom display).
+const zoomedIn = (cdp) => evaluate(cdp, `import(new URL('multi/store.js', location.href)).then((m) => m.state.zoom !== m.ZOOMS[0])`);
+
+// UI Redesign Slice 2 moved several controls into containers. These helpers open the container the way a player does.
+// New Woodland and Load Saved Woodland live in the Starting Menu (status bar Menu).
+async function fromMenu(cdp, selector) {
+  if (await evaluate(cdp, "document.getElementById('start-menu').hidden")) {
+    await click(cdp, '#menu-open');
+    await waitFor(cdp, "!document.getElementById('start-menu').hidden", 'Starting Menu from Menu');
+  }
+  await click(cdp, selector);
+}
+// Returns to the woodland when the Starting Menu is still covering it (after a cancelled New Woodland or closed Saves).
+async function leaveMenu(cdp) {
+  if (await evaluate(cdp, "!document.getElementById('start-menu').hidden && !document.getElementById('start-resume').hidden")) {
+    await click(cdp, '#start-resume');
+    await waitFor(cdp, "document.getElementById('start-menu').hidden", 'Starting Menu closed');
+  }
+}
+// Navigator, Trees, Results, Details and Learn views sit behind the right-hand panel's More tab.
+async function openPane(cdp, pane) {
+  if (pane === 'tree' || pane === 'plan') { await click(cdp, '[data-pane-button=' + S(pane) + ']'); return; }
+  if (await evaluate(cdp, "document.getElementById('side-more-menu').hidden")) await click(cdp, '#side-more');
+  await click(cdp, '[data-pane-button=' + S(pane) + ']');
+}
+// The full-legend button sits in the Map Key pop-up above the lens bar.
+async function toggleLegend(cdp) {
+  if (await evaluate(cdp, "document.getElementById('map-key-panel').hidden")) await click(cdp, '#map-key-toggle');
+  await click(cdp, '#legend-toggle');
+}
+// The Money toggle sits in the Woodland details dialog (More → Woodland details…).
+async function openDetailsDialog(cdp) {
+  if (await evaluate(cdp, "document.getElementById('side-more-menu').hidden")) await click(cdp, '#side-more');
+  await click(cdp, '#details-open');
+  await waitFor(cdp, "document.getElementById('details-dialog').open", 'Woodland details dialog');
+}
 const stepIdOf = (cdp) => evaluate(cdp, `document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') || null`);
-const selectedTree = (cdp) => textOf(cdp, '#insp-id');
+const selectedTree = (cdp) => evaluate(cdp, `import(new URL('multi/store.js', location.href)).then((m) => m.selectedId())`);
 
 async function waitStep(cdp, stepId, timeoutMs = 30000) {
   await waitFor(cdp, `document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') === ${S(stepId)}`, 'tutorial step ' + stepId, timeoutMs);
 }
 
+// UI Redesign Slice 2: Learn is the top-bar button (the panel's Learn view sits behind its More tab).
 async function openLearn(cdp) {
-  if ((await paneOf(cdp)) !== 'learn') await click(cdp, '[data-pane-button="learn"]');
+  if ((await paneOf(cdp)) !== 'learn') await click(cdp, '#learn-open');
 }
 
 async function continueStep(cdp, stepId) {
@@ -304,7 +373,8 @@ async function layoutMetrics(cdp) {
     const tops = new Set(tabs.map((t) => Math.round(t.getBoundingClientRect().top)));
     const tabBar = document.querySelector('.view-tabs').getBoundingClientRect();
     const tabsFit = tabs.every((t) => { const r = t.getBoundingClientRect(); return r.left >= tabBar.left - 1 && r.right <= tabBar.right + 1; });
-    const header = document.querySelector('.topbar').getBoundingClientRect();
+    // UI Redesign Slice 2: the retired .topbar is now the floating status pill.
+    const header = document.querySelector('.ov-status').getBoundingClientRect();
     const notice = document.querySelector('.notice').getBoundingClientRect();
     return { scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth, tabRows: tops.size, tabsFit,
       headerH: Math.round(header.height), noticeH: Math.round(notice.height), noticeBottom: Math.round(notice.bottom) };
@@ -334,8 +404,10 @@ async function clickCrown(cdp, treeId) {
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base });
   await waitFor(cdp, `document.getElementById('insp-id').textContent.trim() !== '' && !document.documentElement.classList.contains('busy')`, 'tree selected', 15000);
   await sleep(250);
-  return selectedTree(cdp);
+  // #insp-id shows the player-facing title ("Rack 1 · Tree 65"), so the engine tree ID is read from the page store.
+  return selectedId(cdp);
 }
+const selectedId = (cdp) => evaluate(cdp, `import(new URL('multi/store.js', location.href)).then((m) => m.selectedId())`);
 
 async function markCropAndAddCompetitors(cdp, treeId, howMany) {
   const picked = await clickCrown(cdp, treeId);
@@ -364,37 +436,46 @@ async function approveAndExecute(cdp) {
 
 // ---- group 1: opening, controls path, starter, fail-closed probe ------------------------------------------------------
 async function group1(cdp, audit) {
-  await waitFor(cdp, `document.getElementById('tutorial-opening').open`, 'opening modal');
-  const labels = await evaluate(cdp, `[...document.querySelectorAll('[data-tutorial-opening]')].map((b) => b.textContent.trim())`);
-  check(JSON.stringify(labels) === JSON.stringify(OPENING_LABELS), 'R08 opening shows the three exact choices', labels);
-  const dialogText = await textOf(cdp, '#tutorial-opening');
-  check(!/beginner|expert/i.test(dialogText), 'R08 no Beginner/Expert wording', dialogText);
-  await click(cdp, '[data-tutorial-opening="none"]');
-  check(!(await evaluate(cdp, `document.getElementById('tutorial-opening').open`)) && (await progressOf(cdp)).opening === 'none',
-    'R08 Start without guidance closes the modal and records it');
-  check((await progressOf(cdp)).activeLessonId === null &&
-    !(await evaluate(cdp, "document.body.hasAttribute('data-tutorial-simplify')")), 'R08 Start without guidance starts nothing and keeps all controls');
+  // UI Redesign Slice 2: the Starting Menu replaced the three-choice opening dialog (R08). A fresh profile sees the painted
+  // introduction, then the menu; nothing is recorded until the player chooses.
+  await openStartMenu(cdp);
+  const labels = await menuChoices(cdp);
+  check(JSON.stringify(labels) === JSON.stringify(MENU_CHOICES), 'R08 Starting Menu shows the guided tutorial and the four tiles', labels);
+  const menuText = await textOf(cdp, '#start-menu');
+  check(!/beginner|expert/i.test(menuText), 'R08 no Beginner/Expert wording', menuText);
+  check(((await progressOf(cdp)) || {}).opening == null && !(await visible(cdp, '#start-resume')),
+    'R08 a fresh start records no choice and offers no woodland to return to');
+  await click(cdp, '#start-controls');
+  await waitFor(cdp, "document.getElementById('start-menu').hidden", 'Starting Menu closed');
+  check((await progressOf(cdp)).opening === 'controls' && (await progressOf(cdp)).activeLessonId === 'controls' &&
+    !(await evaluate(cdp, "document.body.hasAttribute('data-tutorial-simplify')")), 'R08 Just Show Me the Controls records the choice and keeps all controls');
+  // An untouched Year-0 default woodland is not "chosen" again after a reload (blank start), so the menu reopens without
+  // Back to the woodland; the recorded choice is kept and choosing the controls again resumes that lesson.
   await reload(cdp);
-  await sleep(500);
-  check(!(await evaluate(cdp, `document.getElementById('tutorial-opening').open`)), 'R08 modal stays closed after reload');
+  await openStartMenu(cdp);
+  check((await progressOf(cdp)).opening === 'controls' && (await progressOf(cdp)).activeLessonId === 'controls',
+    'R08 the recorded choice and the running controls lesson survive a reload');
+  await click(cdp, '#start-controls');
+  await waitFor(cdp, "document.getElementById('start-menu').hidden", 'Starting Menu closed');
 
   await openLearn(cdp);
   await click(cdp, '#tutorial-reset');
   await click(cdp, '#tutorial-reset-do');
   check((await evaluate(cdp, `localStorage.getItem('ccf.multi.tutorial.v1')`)) === null, 'R06 Reset removes the tutorial key');
   await reload(cdp);
-  await waitFor(cdp, `document.getElementById('tutorial-opening').open`, 'opening modal after reset', 10000);
-  check(true, 'R08 Reset makes the opening reappear on the next load');
+  await openStartMenu(cdp);
+  check(true, 'R08 after Reset the Starting Menu opens on the next load');
 
-  // Controls path on the default woodland.
+  // Controls path on the default woodland. Rack navigation is the mini-map (the area switch is retired).
   const before = (await viewOf(cdp)).view;
-  await click(cdp, '[data-tutorial-opening="controls"]');
-  await click(cdp, '[data-area=' + S(before.areas[1].areaId) + ']');
+  await click(cdp, '#start-controls');
+  await waitFor(cdp, "document.getElementById('start-menu').hidden", 'Starting Menu closed');
+  await click(cdp, '[data-minimap-lane=' + S(before.areas[1].areaId) + ']');
   await click(cdp, '#zoom-in');
-  check(await textOf(cdp, '#zoom-state') !== 'Fit' &&
+  check(await zoomedIn(cdp) &&
     !(await evaluate(cdp, "document.body.hasAttribute('data-tutorial-simplify')")), 'R21 rack navigation and zoom work with all controls available');
   await click(cdp, '#zoom-fit');
-  await click(cdp, '[data-area=' + S(before.areas[0].areaId) + ']');
+  await click(cdp, '[data-minimap-lane=' + S(before.areas[0].areaId) + ']');
   await continueStep(cdp, 'select-rack');
   await click(cdp, '[data-lens-btn="trees"]');
   check(await visible(cdp, '[data-lens-btn="trees"][aria-pressed=true]') && await visible(cdp, '#mode-tree[aria-pressed=true]'),
@@ -428,12 +509,13 @@ async function group1(cdp, audit) {
   await click(cdp, '#tutorial-reset');
   await click(cdp, '#tutorial-reset-do');
   await reload(cdp);
-  await waitFor(cdp, `document.getElementById('tutorial-opening').open`, 'opening modal');
-  await click(cdp, '[data-tutorial-opening="guided"]');
+  await openStartMenu(cdp);
+  await click(cdp, '#start-guided');
   await waitFor(cdp, `document.getElementById('woodland-dialog').open && !document.getElementById('woodland-confirm-box').hidden`, 'discard confirmation', 20000);
   check(true, 'R08 Guide me with unsaved progress shows the existing discard confirmation');
   await click(cdp, '#woodland-confirm-cancel');
   await click(cdp, '#woodland-cancel');
+  await leaveMenu(cdp);
   const declined = (await viewOf(cdp)).view;
   check(declined.sessionId === after.sessionId && declined.source.ecologicalYear === after.source.ecologicalYear,
     'R08 declining the discard leaves the active woodland untouched');
@@ -491,8 +573,8 @@ async function rulerLabels(cdp, axis) {
 }
 
 async function group2(cdp, audit) {
-  await waitFor(cdp, `document.getElementById('tutorial-opening').open`, 'opening modal');
-  await click(cdp, '[data-tutorial-opening="guided"]');
+  await openStartMenu(cdp);
+  await click(cdp, '#start-guided');
   await waitIdle(cdp);
   await waitFor(cdp, `document.querySelectorAll('#ruler line').length > 0`, 'ruler drawn');
   let p = await viewOf(cdp);
@@ -515,17 +597,18 @@ async function group2(cdp, audit) {
   const zoomSize = await sizeAt();
   check(Math.abs(fitSize.h - zoomSize.h) <= 1 && fitSize.ve === 'non-scaling-stroke', 'R15 ruler label and stroke keep their on-screen size at Fit and maximum zoom', [fitSize, zoomSize]);
   await click(cdp, '#zoom-fit');
-  await click(cdp, `[data-area=${S(rack2.areaId)}]`);
+  await click(cdp, `[data-minimap-lane=${S(rack2.areaId)}]`);
   await sleep(300);
   const xs2 = await rulerLabels(cdp, 'x');
   check(JSON.stringify(xs2) === '["20 m","30 m","40 m"]', 'R15 Rack 2 north ruler reads 20/30/40 m (world coordinates)', xs2);
-  await click(cdp, `[data-area=${S(rack1.areaId)}]`);
+  await click(cdp, `[data-minimap-lane=${S(rack1.areaId)}]`);
   await sleep(300);
 
   // Header numbers vs the engine summary and an independent oracle from the trees list.
   const s = p.view.woodlandSummary;
   const chip = await textOf(cdp, '#stand-chip');
-  const expected = 'Avg DBH ' + s.averageDbhCm.toFixed(1) + ' cm · BA ' + s.basalAreaM2PerHa.toFixed(1) + ' m²/ha';
+  // UI Redesign Slice 2: plain words in the status bar ("Avg diameter", "Basal area").
+  const expected = 'Avg diameter ' + s.averageDbhCm.toFixed(1) + ' cm · Basal area ' + s.basalAreaM2PerHa.toFixed(1) + ' m²/ha';
   check(chip === expected, 'R17 header chip equals the formatted woodlandSummary', [chip, expected]);
   const living = p.view.areas.flatMap((a) => a.trees.filter((t) => t.isLiving));
   const totalHa = p.view.areas.reduce((sum, a) => sum + a.areaHa, 0);
@@ -564,7 +647,7 @@ async function group2(cdp, audit) {
   await shot(cdp, 'group2-ring');
 
   // 5-rack preset: the multi-lane renderer also draws the ruler.
-  await click(cdp, '#woodland-open');
+  await fromMenu(cdp, '#woodland-open');
   await waitFor(cdp, `document.getElementById('woodland-dialog').open && document.querySelector('input[name="woodland-choice"]:checked') !== null`, 'dialog');
   await click(cdp, 'input[name="woodland-choice"][value="preset:fm-064-sitka-edge-broadleaves-v1"]');
   await waitFor(cdp, `!document.getElementById('woodland-create').disabled`, 'create enabled', 20000);
@@ -643,15 +726,22 @@ async function treeFold(cdp) {
   })()`);
 }
 
+// UI Redesign Slice 2: the painted introduction's Begin opens the Starting Menu, whose main button starts the guided tutorial.
 async function openGuided(cdp) {
-  await waitFor(cdp, "document.getElementById('tutorial-opening').open", 'opening modal');
-  await click(cdp, '[data-tutorial-opening="guided"]');
+  await waitFor(cdp, "document.getElementById('intro-screen').open || !document.getElementById('start-menu').hidden", 'introduction or Starting Menu');
+  for (const [page, btn] of [[1, 'next'], [2, 'next'], [3, 'begin']]) {
+    if (!(await evaluate(cdp, "document.getElementById('intro-screen').open"))) break;
+    await click(cdp, '#intro-screen [data-intro-page="' + page + '"] [data-intro-' + btn + ']');
+    await sleep(300);
+  }
+  await waitFor(cdp, "!document.getElementById('start-menu').hidden", 'Starting Menu');
+  await click(cdp, '#start-guided');
   await waitIdle(cdp);
   await waitStep(cdp, 'observe');
 }
 
 async function newWoodland(cdp, value) {
-  await click(cdp, '#woodland-open');
+  await fromMenu(cdp, '#woodland-open');
   await waitFor(cdp, "document.getElementById('woodland-dialog').open && document.querySelector('input[name=woodland-choice]:checked')", 'woodland options');
   const selector = 'input[name="woodland-choice"][value=' + S(value) + ']';
   if (!(await evaluate(cdp, `document.querySelector(${S(selector)})?.checked`))) await click(cdp, selector);
@@ -663,7 +753,7 @@ async function newWoodland(cdp, value) {
 
 async function chooseNear(cdp, areaId, x, z) {
   const before = await currentPlay(cdp);
-  if (before.areaId !== areaId) await click(cdp, '[data-area=' + S(areaId) + ']');
+  if (before.areaId !== areaId) await click(cdp, '[data-minimap-lane=' + S(areaId) + ']');
   const p = await viewOf(cdp);
   const area = p.view.areas.find((rack) => rack.areaId === areaId);
   const eligible = area.trees.filter((tree) => tree.isLiving && !area.cropTreeIds.includes(tree.treeId) &&
@@ -740,8 +830,7 @@ async function advanceToReview(cdp, stepId, nextStep) {
   await showHow(cdp, stepId);
   await waitFor(cdp, `JSON.parse(localStorage.getItem('ccf.multi.tutorial.v1'))?.lessons[${S(CHAPTER)}]?.baselines[${S(stepId)}]?.reviewTargetYear > 0`, 'captured engine review target');
   const target = (await chapter(cdp)).baselines[stepId].reviewTargetYear;
-  const pane = '[data-pane-button="history"]';
-  if (await visible(cdp, pane)) await click(cdp, pane);
+  await openPane(cdp, 'history');
   // Advance one year remains available in the simplified workspace.
   let current = (await viewOf(cdp)).view.source.ecologicalYear;
   for (let n = 0; current < target && n < 6; n++) {
@@ -766,7 +855,7 @@ function slotHashes(directory = saveRoot) {
 
 async function saveAndReload(cdp, stepId) {
   const slot = 'tutorial-mid-lesson';
-  await click(cdp, '#saves-open');
+  await fromMenu(cdp, '#saves-open');
   await typeInto(cdp, '#save-slot', slot);
   await click(cdp, '#save-do');
   await waitFor(cdp, `document.querySelector('[data-load="${slot}"]')`, 'mid-lesson save row');
@@ -774,12 +863,14 @@ async function saveAndReload(cdp, stepId) {
   check(hashes.some(([name]) => name === slot + '.ccf2d.json'), 'R07 named save file hashed before more progress', hashes);
   log('SAVE HASHES ' + JSON.stringify(hashes));
   await click(cdp, '#saves-close');
+  await leaveMenu(cdp);
   const progress = await chapter(cdp);
   await reload(cdp);
+  await resumeFromMenu(cdp);
   await waitStep(cdp, stepId);
   check(JSON.stringify(await chapter(cdp)) === JSON.stringify(progress), 'R06 reload resumes the current step and historical progress');
   const before = (await viewOf(cdp)).view;
-  await click(cdp, '#saves-open');
+  await fromMenu(cdp, '#saves-open');
   await click(cdp, '[data-load=' + S(slot) + ']');
   await click(cdp, '#load-do');
   await waitFor(cdp, "!document.getElementById('saves-dialog').open", 'saved woodland loaded');
@@ -819,36 +910,45 @@ async function group3(cdp, audit) {
   await openGuided(cdp);
   await openLearn(cdp);
   await flexFit(cdp, 'opening Chapter 1');
-  const keep = ['#year-value', '#stand-chip', '#economy-strip', '#reread', '#woodland-open', '#saves-open', '#history-open', '#advance',
-    '#view-plan', '[data-pane-button=tree]', '[data-pane-button=plan]', '[data-pane-button=learn]', '[data-lens-btn=woodland]', '[data-lens-btn=trees]'];
-  const hide = ['#skip-review', '#inspect-open', '#mode-cell', '#mode-plant', '#mode-spot', '[data-pane-button=navigator]',
+  // UI Redesign Slice 2: New Woodland and Saves live in the Starting Menu (Menu button); Navigator, Trees, Results and Details
+  // behind the panel's More tab; Skip to Review in the Advance Year menu; Learn is the top-bar button.
+  // Slice 2 review R3: Inspect Cell stays in the tools rail; Skip to Review stays in the Advance Year menu (checked below with
+  // that menu open).
+  const keep = ['#year-value', '#stand-chip', '#menu-open', '#history-open', '#learn-open', '#advance', '#workplan-open',
+    '[data-pane-button=tree]', '[data-pane-button=plan]', '#side-more', '[data-lens-btn=woodland]', '[data-lens-btn=trees]', '#mode-cell'];
+  const hide = ['#inspect-open', '#mode-plant', '#mode-spot', '[data-pane-button=navigator]',
     '[data-pane-button=trees]', '[data-pane-button=history]', '[data-pane-button=details]', '[data-lens-btn=regeneration]',
     '[data-lens-btn=harvesting]', '[data-lens-btn=habitat]'];
   check((await Promise.all(keep.map((selector) => visible(cdp, selector)))).every(Boolean) &&
     !(await Promise.all(hide.map((selector) => visible(cdp, selector)))).some(Boolean), 'R12 Chapter 1 keeps the prescribed controls visible');
+  await click(cdp, '#advance-more');
+  check(await visible(cdp, '#skip-review'), 'R12 Skip to Review is in the Advance Year menu during Chapter 1');
+  await pressKey(cdp, 'Escape');
+  // UI Redesign Slice 2 locked lens rule: a number key never switches to a lens Chapter 1 keeps hidden.
   await pressKey(cdp, '3');
-  check(await visible(cdp, '[data-lens-btn=regeneration][aria-pressed=true]'), 'R12 an active lens selected by hotkey stays visible');
+  check(!(await visible(cdp, '[data-lens-btn=regeneration]')) && await visible(cdp, '[data-lens-btn=woodland][aria-pressed=true]'),
+    'R12 key 3 does not switch to the hidden Regeneration lens in Chapter 1');
   await pressKey(cdp, '1');
-  await click(cdp, '#tutorial-show-all');
+  // Show all controls / Simplify again now sit in the lessons list (Learn), beside Pause this lesson.
+  await click(cdp, '#tutorial-menu-show-all');
   await flexFit(cdp, 'all controls shown');
-  check((await progressOf(cdp)).simplifyOverride === true && await visible(cdp, '#skip-review') &&
-    await visible(cdp, '[data-pane-button=details]') && await visible(cdp, '[data-lens-btn=habitat]'), 'R12 Show all controls reveals the full workspace');
-  await click(cdp, '#tutorial-simplify-again');
-  check((await progressOf(cdp)).simplifyOverride === false && !(await visible(cdp, '#skip-review')), 'R12 Simplify again restores the focused workspace');
-  await click(cdp, '#tutorial-show-all');
+  check((await progressOf(cdp)).simplifyOverride === true && await visible(cdp, '[data-lens-btn=habitat]'), 'R12 Show all controls reveals every lens');
+  await click(cdp, '#tutorial-menu-show-all');
+  check((await progressOf(cdp)).simplifyOverride === false && !(await visible(cdp, '[data-lens-btn=habitat]')), 'R12 Simplify again restores the focused workspace');
+  await click(cdp, '#tutorial-menu-show-all');
   const guided = await layoutMetrics(cdp);
-  await click(cdp, '#tutorial-pause');
+  await click(cdp, '#tutorial-menu-pause');
   const paused = await flexFit(cdp, 'paused');
   check(Math.abs(guided.headerH - paused.headerH) <= 1 && Math.abs(guided.noticeH - paused.noticeH) <= 1 &&
     !(await visible(cdp, '#tutorial-prompt')), 'R09 prompt changes neither header nor notice height', { guided, paused });
   await click(cdp, '[data-tutorial-start=' + S(CHAPTER) + ']');
-  await click(cdp, '#tutorial-simplify-again');
+  await click(cdp, '#tutorial-menu-show-all');
   await showHow(cdp, 'observe');
   await continueStep(cdp, 'observe');
   check((await paneOf(cdp)) === 'learn', 'R11 Continue leaves Learn active');
   await showHow(cdp, 'trees');
 
-  await click(cdp, '#legend-toggle');
+  await toggleLegend(cdp);
   // Open the existing layers together without an outside click dismissing the popover.
   await evaluate(cdp, `(async () => {
     const { openExplain } = await import(new URL('multi/dom.js', location.href));
@@ -873,7 +973,7 @@ async function group3(cdp, audit) {
   check(!layers.legend && JSON.stringify(afterOpen) === JSON.stringify(await chapter(cdp)) &&
     JSON.stringify(beforeEscape) === JSON.stringify(await currentPlay(cdp)), 'R14 Escape leaves the tutorial and Work Plan unchanged', layers);
   if (layers.explanation) await click(cdp, '#explain-close');
-  if (layers.legend) await click(cdp, '#legend-toggle');
+  if (layers.legend) await toggleLegend(cdp);
 
   await continueStep(cdp, 'trees');
   await showHow(cdp, 'crop');
@@ -978,8 +1078,9 @@ async function group3(cdp, audit) {
   const blocked = await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source:
     "const writeStorage = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) { if (key === 'ccf.multi.tutorial.v1') throw new Error('blocked by Edge driver'); return writeStorage.call(this, key, value); };" });
   await reload(cdp);
-  await waitFor(cdp, "document.getElementById('tutorial-opening').open", 'opening recovered from invalid storage');
-  await click(cdp, '[data-tutorial-opening="controls"]');
+  await openStartMenu(cdp);
+  check(true, 'R06 the Starting Menu opens after invalid storage');
+  await click(cdp, '#start-controls');
   await continueStep(cdp, 'select-rack');
   await waitStep(cdp, 'lenses-tools');
   check(await visible(cdp, '#learn-storage-note'), 'R06 corrupt and blocked storage leave a working in-memory tutorial');
@@ -1042,21 +1143,25 @@ async function auditWoodland(cdp, stage, starter) {
   const area = p.view.areas[0];
   const trees = await pickTrees(cdp, area.areaId);
   await clickCrown(cdp, trees[0].id);
-  await click(cdp, '#legend-toggle');
+  await toggleLegend(cdp);
   await auditText(cdp, stage + ' full legend and Tree pane', starter);
   await pressKey(cdp, 'Escape');
-  if (await visible(cdp, '#legend-panel')) await click(cdp, '#legend-toggle');
+  if (await visible(cdp, '#legend-panel')) await toggleLegend(cdp);
   for (const lens of ['woodland', 'trees', 'regeneration', 'harvesting', 'habitat']) {
     await click(cdp, '[data-lens-btn=' + S(lens) + ']');
     const slots = '#lens-slots-details';
     if (await visible(cdp, slots) && !(await evaluate(cdp, `document.querySelector(${S(slots)}).open`))) {
       await click(cdp, '#lens-slots-summary');
     }
+    // UI Redesign Slice 2: the lenses-vs-tools explanation and the overlay legend sit in the Overlays and Map Key pop-ups.
+    for (const [panel, toggle] of [['overlays-panel', '#overlays-toggle'], ['map-key-panel', '#map-key-toggle']]) {
+      if (await evaluate(cdp, `document.getElementById(${S(panel)}).hidden`)) await click(cdp, toggle);
+    }
     await auditText(cdp, stage + ' ' + lens + ' lens', starter);
     await auditExplanations(cdp, opened, stage, starter);
   }
   for (const pane of ['navigator', 'trees', 'history', 'details', 'learn', 'plan']) {
-    await click(cdp, '[data-pane-button=' + S(pane) + ']');
+    await openPane(cdp, pane);
     if (pane === 'details') await waitFor(cdp, "document.getElementById('structure-content').textContent.includes('Whole woodland')", 'Details readings');
     await auditText(cdp, stage + ' ' + pane + ' pane', starter);
     await auditExplanations(cdp, opened, stage, starter);
@@ -1069,7 +1174,7 @@ async function auditWoodland(cdp, stage, starter) {
   await waitFor(cdp, "document.querySelector('[data-history-section=not-recorded]')", 'History disclosures');
   await auditText(cdp, stage + ' History drawer and year detail', starter);
   await click(cdp, '#history-close');
-  await click(cdp, '#woodland-open');
+  await fromMenu(cdp, '#woodland-open');
   await waitFor(cdp, "document.querySelector('input[name=woodland-choice]:checked')", 'woodland options');
   await auditText(cdp, stage + ' New Woodland presets', starter);
   // Custom Woodland Builder Part 2 names its radios woodland-choice-<value>.
@@ -1077,6 +1182,7 @@ async function auditWoodland(cdp, stage, starter) {
   await waitFor(cdp, "document.querySelector('#woodland-preview .woodland-preview-title')", 'custom woodland preview');
   await auditText(cdp, stage + ' New Woodland custom preview', starter);
   await click(cdp, '#woodland-cancel');
+  await leaveMenu(cdp);
   const expected = ['lenses-tools', 'hegyi-ci', 'work-plan-gate', 'modelled-light', 'navigator-scope'];
   if (starter) expected.push('harvest-floor', 'felling-choices');
   check(expected.every((id) => opened.has(id)), 'R23 each available explanation opened in ' + stage, [...opened]);
@@ -1086,7 +1192,7 @@ async function auditWoodland(cdp, stage, starter) {
 // Woodland preset titles and preview, the map subtitle on an outer and an interior rack, the mini-map, the announcement
 // banner, the panes and the Saved-games load receipt.
 async function auditFiveRacks(cdp) {
-  await click(cdp, '#woodland-open');
+  await fromMenu(cdp, '#woodland-open');
   await waitFor(cdp, "document.getElementById('woodland-dialog').open && document.querySelector('input[name=woodland-choice]:checked')", 'woodland options');
   await click(cdp, 'input[name="woodland-choice"][value="preset:fm-064-sitka-edge-broadleaves-v1"]');
   await waitFor(cdp, "document.querySelector('#woodland-preview .woodland-preview-title')?.textContent.includes('5 racks')", '5-rack preset preview');
@@ -1119,11 +1225,11 @@ async function auditFiveRacks(cdp) {
   check(/^Rack 3 focused · [0-9] of 5 racks shown · /.test(subtitle3), 'R19 5-rack map subtitle names Rack 3 (interior rack)', subtitle3);
   await auditText(cdp, '5-rack woodland map', false);
   for (const pane of ['navigator', 'plan', 'details', 'learn']) {
-    await click(cdp, '[data-pane-button=' + S(pane) + ']');
+    await openPane(cdp, pane);
     await auditText(cdp, '5-rack woodland ' + pane + ' pane', false);
   }
   const slot = 'repair-five-racks';
-  await click(cdp, '#saves-open');
+  await fromMenu(cdp, '#saves-open');
   await typeInto(cdp, '#save-slot', slot);
   await click(cdp, '#save-do');
   await waitFor(cdp, `document.querySelector('[data-load="${slot}"]')`, '5-rack save row');
@@ -1140,6 +1246,7 @@ async function auditMoneyDialog(cdp) {
   const readDialog = () => evaluate(cdp, `['economy-toggle-title', 'economy-toggle-text', 'economy-toggle-warning', 'economy-toggle-note', 'economy-toggle-confirm']
     .map((id) => document.getElementById(id).textContent).join(' | ')`);
   await waitFor(cdp, "document.getElementById('economy-toggle-label').textContent.trim() === 'Money: On'", 'Money On before the toggle');
+  await openDetailsDialog(cdp);
   await click(cdp, '#economy-toggle');
   await waitFor(cdp, "document.getElementById('economy-toggle-dialog').open", 'Money Off confirmation');
   const offText = await readDialog();
@@ -1148,6 +1255,7 @@ async function auditMoneyDialog(cdp) {
   await auditText(cdp, 'Money Off confirmation', false);
   await click(cdp, '#economy-toggle-confirm');
   await waitFor(cdp, "!document.documentElement.classList.contains('busy') && !document.getElementById('economy-toggle-dialog').open && document.getElementById('economy-toggle-label').textContent.trim() === 'Money: Off'", 'Money Off session', 30000);
+  await openDetailsDialog(cdp);
   await click(cdp, '#economy-toggle');
   await waitFor(cdp, "document.getElementById('economy-toggle-dialog').open", 'Money On confirmation');
   const onText = await readDialog();
@@ -1159,9 +1267,14 @@ async function auditMoneyDialog(cdp) {
 }
 
 async function group4(cdp, audit) {
-  await waitFor(cdp, "document.getElementById('tutorial-opening').open", 'opening modal');
-  await auditText(cdp, 'opening choices', false);
-  await click(cdp, '[data-tutorial-opening="none"]');
+  await openStartMenu(cdp);
+  await auditText(cdp, 'Starting Menu choices', false);
+  // The default woodland behind the menu: Just Show Me the Controls opens it with every control (the old "Start without
+  // guidance" choice is retired); the controls lesson is then paused so the audit sees the plain workspace.
+  await click(cdp, '#start-controls');
+  await waitFor(cdp, "document.getElementById('start-menu').hidden", 'Starting Menu closed');
+  await openLearn(cdp);
+  if (await visible(cdp, '#tutorial-menu-pause')) await click(cdp, '#tutorial-menu-pause');
   const served = await evaluate(cdp, `(async () => {
     const root = new URL('multi/tutorial/', location.href);
     const files = ['runner.js', 'checks.js', 'curriculum.js', 'persistence.js', 'lessons/controls.js',
@@ -1178,14 +1291,16 @@ async function group4(cdp, audit) {
   await click(cdp, '#tutorial-reset');
   await click(cdp, '#tutorial-reset-do');
   await reload(cdp);
-  await click(cdp, '[data-tutorial-opening="guided"]');
+  await openStartMenu(cdp);
+  await click(cdp, '#start-guided');
   await waitFor(cdp, "document.getElementById('woodland-dialog').open && !document.getElementById('woodland-confirm-box').hidden", 'guided discard');
   await click(cdp, '#woodland-confirm-discard');
   await waitIdle(cdp);
   await openLearn(cdp);
-  await click(cdp, '#tutorial-show-all');
-  const labels = await evaluate(cdp, `[...document.querySelectorAll('[data-area] .area-name')].map((node) => node.textContent)`);
-  check(JSON.stringify(labels) === '["Rack 1","Rack 2"]', 'R19 starter area switch names Rack 1 and Rack 2', labels);
+  await click(cdp, '#tutorial-menu-show-all');
+  // The retired area switch's rack names now live on the map's rack pills and the mini-map.
+  const labels = await evaluate(cdp, `[...document.querySelectorAll('.minimap-label')].map((node) => node.textContent)`);
+  check(JSON.stringify(labels) === '["R1","R2"]', 'R19 starter mini-map names Rack 1 and Rack 2 (R1, R2)', labels);
   await auditWoodland(cdp, 'starter woodland', true);
   await continueStep(cdp, 'observe');
   await continueStep(cdp, 'trees');

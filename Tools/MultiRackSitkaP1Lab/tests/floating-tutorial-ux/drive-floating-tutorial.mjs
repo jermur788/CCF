@@ -195,16 +195,18 @@ async function runViewport(scratch, width, height) {
     const keepShot = async (name) => { const file = await shot(join(output, name)); current.screenshots.push(file); log('SHOT ' + file); return file; };
 
     // Before any lesson: blank start, no highlight anywhere.
-    await wait(`document.getElementById('tutorial-opening').open`, 'introduction dialog', 30000);
+    await wait(`document.getElementById('intro-screen').open`, 'painted introduction', 30000);
     let hl = await h.highlight();
     check('G2', hl.count === 0, 'before a lesson starts, no element carries the highlight', hl);
     check('G1', await js(`document.getElementById('tutorial-dock').getAttribute('data-tutorial-active') === 'false' && getComputedStyle(document.getElementById('tutorial-dock')).display === 'none'`),
       'before a lesson starts, the floating card is hidden (data-tutorial-active="false")');
 
-    // Start Tutorial 1 through the opening introduction.
-    await click('#tutorial-intro-next');
-    await click('#tutorial-intro-next');
-    await click('[data-tutorial-opening="guided"]');
+    // UI Redesign Slice 2: start Tutorial 1 through the painted introduction and the Starting Menu.
+    await click('[data-intro-page="1"] [data-intro-next]');
+    await click('[data-intro-page="2"] [data-intro-next]');
+    await click('[data-intro-page="3"] [data-intro-begin]');
+    await wait(`!document.getElementById('start-menu').hidden`, 'Starting Menu', 10000);
+    await click('#start-guided');
     await wait(`!document.getElementById('woodland-dialog').open && !document.documentElement.classList.contains('busy') && document.getElementById('year-value').textContent === '0'`, 'starter woodland', 40000);
     await h.waitStep('observe');
     const areas = (await h.view()).areas.map((a) => a.areaId);
@@ -234,7 +236,9 @@ async function runViewport(scratch, width, height) {
       const tp = box(document.getElementById('tree-panel')), ib = box(document.getElementById('inspector-body'));
       const cs = getComputedStyle(side); const padTop = parseFloat(cs.paddingTop), padBottom = parseFloat(cs.paddingBottom), gap = parseFloat(cs.rowGap) || 0;
       const available = side.clientHeight - padTop - padBottom - t.h - gap;
-      const actionBar = box(document.querySelector('.ov-actions'));
+      // UI Redesign Slice 2: the card sits beside the tools rail, under the status bar.
+      const actionBar = box(document.querySelector('.ov-status'));
+      const rail = box(document.getElementById('tools-rail'));
       const wrapper = dock.parentElement;
       // Points outside the card but over the map: right of it, below it, and inside the overlay wrapper's own box if any.
       const w = box(wrapper);
@@ -253,7 +257,7 @@ async function runViewport(scratch, width, height) {
       return { dock: d, side: s, map: m, tabs: t, paneTree: pt, treePanel: tp, inspectorBody: ib, available, padTop, padBottom, gap,
         overlapTree: meet(d, tp), overlapBody: meet(d, ib), overlapSide: meet(d, s), inSide: side.contains(dock),
         sideTutorialChildren: side.querySelectorAll('.tutorial-dock, #learn-step, [data-tutorial-step]').length,
-        inMap: map.contains(dock), belowActionBar: d.y >= actionBar.b - 0.5, leftAligned: Math.abs(d.x - actionBar.x) <= 2,
+        inMap: map.contains(dock), belowActionBar: d.y >= actionBar.b - 0.5, leftAligned: d.x > rail.r && d.x - rail.r <= 16 && Math.abs(d.y - rail.y) <= 2,
         fitsViewport: d.x >= 0 && d.y >= 0 && d.r <= innerWidth && d.b <= innerHeight,
         oldSplitDockHeight: Math.min(innerHeight * 0.42, 24 * parseFloat(getComputedStyle(document.documentElement).fontSize)),
         paneScroll: { client: paneTree.clientHeight, scroll: paneTree.scrollHeight },
@@ -263,13 +267,14 @@ async function runViewport(scratch, width, height) {
         selected: document.getElementById('insp-id').textContent.trim() };
     })()`);
     info('G1 layout', layout);
-    const wantW = width >= 1600 ? [340, 380] : [300, 380];
+    // UI Redesign Slice 2: 400 px at 1920 x 1080, 300 px at 1280 x 720.
+    const wantW = width >= 1600 ? [398, 402] : [298, 302];
     check('G1', layout.step === 'crop' && layout.selected !== '' && layout.inMap && !layout.inSide && layout.sideTutorialChildren === 0,
       `Tutorial 1 running (step crop) with tree ${layout.selected} selected: the card is inside the map pane and #side holds no tutorial child`, layout);
     check('G1', layout.dock.r <= layout.side.x + 0.5 && layout.overlapSide === 0 && layout.overlapTree === 0 && layout.overlapBody === 0,
       `card entirely left of #side (card right ${layout.dock.r.toFixed(1)} ≤ side left ${layout.side.x.toFixed(1)}), overlap with #tree-panel ${layout.overlapTree} px², #inspector-body ${layout.overlapBody} px²`, layout);
     check('G1', layout.dock.w >= wantW[0] && layout.dock.w <= wantW[1] && layout.belowActionBar && layout.leftAligned && layout.fitsViewport,
-      `card ${layout.dock.w.toFixed(0)}x${layout.dock.h.toFixed(0)} at ${layout.dock.x.toFixed(0)},${layout.dock.y.toFixed(0)}: top-left below the action bar, width in ${wantW.join('–')} px, inside the viewport`, layout);
+      `card ${layout.dock.w.toFixed(0)}x${layout.dock.h.toFixed(0)} at ${layout.dock.x.toFixed(0)},${layout.dock.y.toFixed(0)}: beside the tools rail below the status bar, width in ${wantW.join('–')} px, inside the viewport`, layout);
     check('G1', Math.abs(layout.paneTree.h - layout.available) <= 2 && layout.paneTree.h > layout.available - layout.oldSplitDockHeight + 40,
       `Tree pane height ${layout.paneTree.h.toFixed(0)} px = full panel height ${layout.available.toFixed(0)} px (the old split dock would have taken up to ${layout.oldSplitDockHeight.toFixed(0)} px of it)`, layout);
     // Probes that land on other legitimate UI (e.g. a wrapped legend bar at narrow widths) are skipped; the rest must hit the map, and none may hit the card.
@@ -435,8 +440,8 @@ async function runViewport(scratch, width, height) {
     info('years advanced to reach the review', years);
     const paneNow = await h.pane();
     if (paneNow !== 'learn') {
-      checkHighlight(h, await h.highlight(), ['tab:learn'], 'step compare1 (Learn tab first)');
-      await click('[data-pane-button="learn"]');
+      checkHighlight(h, await h.highlight(), ['#learn-open'], 'step compare1 (the Learn button in the top bar first)');
+      await click('#learn-open');
       await pause(200);
     }
     checkHighlight(h, await h.highlight(), ['#learn-then-now'], 'step compare1 on Learn (then Then vs. Now)');
@@ -448,7 +453,10 @@ async function runViewport(scratch, width, height) {
       'step wave2 (a release control or the tab that opens it)');
 
     // Pause the lesson: the card hides and every highlight clears.
-    await click('#tutorial-pause');
+    // UI Redesign Slice 2: Pause this lesson moved from the card to the Lessons List (top-bar Learn).
+    await click('#learn-open');
+    await pause(300);
+    await click('#tutorial-menu-pause');
     await idle();
     await pause(300);
     hl = await h.highlight();

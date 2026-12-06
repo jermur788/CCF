@@ -106,6 +106,7 @@ const SNAPSHOT = `(() => {
     introShown: intro ? intro.dataset.introShown : null,
     openDialogs: [...document.querySelectorAll('dialog[open]')].map((node) => node.id || node.tagName),
     openingOpen: Boolean(opening && opening.open),
+    startMenuOpen: Boolean(document.getElementById('start-menu') && !document.getElementById('start-menu').hidden),
     focusId: active ? active.id : null,
     focusInWorkspace: Boolean(active && workspace && workspace.contains(active)),
     workspaceSize: workspace ? workspace.innerHTML.length : -1,
@@ -190,7 +191,8 @@ async function main() {
     check('before release: intro is closed and introActive=false', before.introOpen === false && before.introActive === 'false', before);
     check('before release: introShown stays true after Begin (durable marker)', before.introShown === 'true', before);
     check('before release: no dialog is open', before.openDialogs.length === 0 && before.openingOpen === false, before);
-    check('before release: focus is on #map-heading (or inside #workspace)', before.focusId === 'map-heading' || before.focusInWorkspace, before);
+    // UI Redesign Slice 2: Begin opens the Starting Menu (not a dialog), which takes focus on its main choice.
+    check('before release: the Starting Menu is shown with focus on Start Guided Tutorial', before.startMenuOpen === true && before.focusId === 'start-guided', before);
     check('before release: the stand request is still held (nothing has responded)',
       !cdp.events.some((event) => event.method === 'Network.responseReceived' && /api\/multi\/stand/.test(event.params.response.url)),
       cdp.events.filter((event) => event.method === 'Network.responseReceived').map((event) => maskUrl(event.params.response.url)));
@@ -209,23 +211,18 @@ async function main() {
     check('after release: #tutorial-opening is still closed', after.openingOpen === false, after);
     check('after release: no dialog is open', after.openDialogs.length === 0, after);
     check('after release: focus is not on tutorial-intro-next', after.focusId !== 'tutorial-intro-next', after);
-    check('after release: focus is still #map-heading (or inside #workspace)', after.focusId === 'map-heading' || after.focusInWorkspace, after);
+    check('after release: the Starting Menu is still shown and nothing replaced it', after.startMenuOpen === true && after.openDialogs.length === 0, after);
 
-    // The explicit Learn route must still work: the fix only stops the automatic takeover.
-    // On a fresh blank start the Learn entry is the overlay button; the side-panel Learn tab only exists with a woodland.
-    await click('#learn-open');
-    await waitFor("document.getElementById('tutorial-opening') && document.getElementById('tutorial-opening').open", 'Learn opens the start choice', 10000);
-    const learn = await js(SNAPSHOT);
-    await shot('intro-race-learn-open.png');
-    check('Learn: the explicit Learn click opens #tutorial-opening', learn.openingOpen === true && learn.openDialogs.join() === 'tutorial-opening', learn);
-    // INTRO-LAUNCH-FIX-20261204: Learn opens directly on its single start-choice page (no counter, Back or Next).
-    const choice = await js(`(() => { const d = document.getElementById('tutorial-opening'); const a = document.activeElement;
-      return { choices: [...d.querySelectorAll('[data-tutorial-opening]')].map((b) => b.textContent.trim()),
-        pager: Boolean(document.getElementById('tutorial-intro-page') || document.getElementById('tutorial-intro-next') || document.getElementById('tutorial-intro-back')),
-        focus: a ? a.getAttribute('data-tutorial-opening') : null }; })()`);
-    check('Learn: focus lands on the first choice (Start Guided Tutorial)', choice.focus === 'guided', choice);
-    check('Learn: the dialog shows exactly the three start choices and no pagination',
-      choice.choices.join('|') === 'Start Guided Tutorial|Just Show Me the Controls|Explore on My Own' && !choice.pager, choice);
+    // UI Redesign Slice 2: the Starting Menu replaced the old start-choice dialog. Its lesson choices are the guided tutorial
+    // and the controls lesson; New Woodland and Load Saved Woodland replace "Explore on My Own". No pagination exists.
+    const choice = await js(`(() => { const m = document.getElementById('start-menu');
+      return { guided: m.querySelector('#start-guided')?.textContent.replace(/\\s+/g, ' ').trim(), tiles: [...m.querySelectorAll('.start-tile .btn-title')].map((b) => b.textContent.trim()),
+        legacy: Boolean(document.getElementById('tutorial-opening')),
+        pager: Boolean(document.getElementById('tutorial-intro-page') || document.getElementById('tutorial-intro-next') || document.getElementById('tutorial-intro-back')) }; })()`);
+    await shot('intro-race-start-menu.png');
+    check('Starting Menu: Start Guided Tutorial and the four tiles, no legacy dialog and no pagination',
+      /^Start Guided Tutorial/.test(choice.guided || '') && choice.tiles.join('|') === 'New Woodland|Load Saved Woodland|Just Show Me the Controls|Encyclopedia' &&
+      !choice.legacy && !choice.pager, choice);
   } finally {
     if (cdp) cdp.close();
     if (browser) await stopProcess(browser, 'SIGTERM');

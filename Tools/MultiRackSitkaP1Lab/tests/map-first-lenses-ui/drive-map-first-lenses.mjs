@@ -5,6 +5,8 @@ import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
+import { dismissIntroOpening } from '../shared/intro-opening.mjs';
+import { enterDefaultWoodland } from '../shared/start-menu.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -136,7 +138,21 @@ async function moveMouse(cdp, x, y) {
   await sleep(120);
 }
 
-async function click(cdp, selector) {
+// UI Redesign Slice 2: several controls now live in containers that open on demand: the right-hand panel's More menu
+// (Navigator, Trees, Results, Details), the Advance Year menu (Skip to Review), the Overlays and Map Key pop-ups above the
+// lens bar (overlay picker, candidates, single-rack focus, legend) and the Starting Menu (New Woodland, Load Saved Woodland).
+// Before a click, the container holding the target is opened with its own real toggle, as a player would.
+const OPENERS = [['#side-more-menu', '#side-more'], ['#advance-menu', '#advance-more'], ['#overlays-panel', '#overlays-toggle'],
+  ['#map-key-panel', '#map-key-toggle'], ['#start-menu', '#menu-open']];
+async function revealFor(cdp, selector) {
+  const host = await evaluate(cdp, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null;
+    for (const [box] of ${JSON.stringify(OPENERS)}) { const c = document.querySelector(box); if (c && c.hidden && c.contains(e)) return box; } return null; })()`);
+  const opener = host ? OPENERS.find(([box]) => box === host)[1] : null;
+  if (opener) { await click(cdp, opener, true); await sleep(200); }
+}
+
+async function click(cdp, selector, direct = false) {
+  if (!direct) await revealFor(cdp, selector);
   await waitFor(cdp, "!document.documentElement.classList.contains('busy')", 'page idle before clicking ' + selector, 10000);
   await evaluate(cdp, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (e && e.scrollIntoView) e.scrollIntoView({ block: 'center', inline: 'nearest' }); })()`);
   await sleep(80);
@@ -300,16 +316,17 @@ async function runMainPhase(cdp) {
   await click(cdp, '#crop-button');
   await waitFor(cdp, "document.getElementById('crop-button').textContent.toLowerCase().includes('remove')", 'Crop Tree marked');
   await click(cdp, '#zoom-in');
-  await waitFor(cdp, "document.getElementById('zoom-state').textContent.trim() !== 'Fit'", 'Map zoomed in');
+  // UI Redesign Slice 2: the #zoom-state readout is retired; the zoom level is read from the page store instead.
+  await waitFor(cdp, `import(new URL('multi/store.js', location.href)).then((m) => m.state.zoom !== m.ZOOMS[0])`, 'Map zoomed in');
   await shot(cdp, 'woodland-lens-selected-fold');
 
   // 3. MLUI-01 & MLUI-10: Switch across all 5 lenses -> verify presentation/overlay/tool separation, safe Select Tree default, zero mutation, state preserved, Part 2 slots
-  const beforeLensState = await evaluate(cdp, `({
+  const beforeLensState = await evaluate(cdp, `(async () => ({
     selected: document.getElementById('insp-id').textContent.trim(),
     chosen: document.querySelectorAll('.comp-row.chosen').length,
-    zoom: document.getElementById('zoom-state').textContent.trim(),
+    zoom: await import(new URL('multi/store.js', location.href)).then((m) => String(m.state.zoom)),
     viewBox: document.getElementById('map').getAttribute('viewBox'),
-  })`);
+  }))()`);
   const fenceBeforeLenses = fenceOf((await fetchJson(cdp, 'api/multi/view')).payload.view);
 
   // Switch to Trees (2)
@@ -371,18 +388,19 @@ async function runMainPhase(cdp) {
 
   // Return to Woodland (1) and prove ZERO server mutation + selection, Fell draft, zoom, and viewBox preserved 100%
   await click(cdp, '[data-lens-btn="woodland"]');
-  const afterLensState = await evaluate(cdp, `({
+  const afterLensState = await evaluate(cdp, `(async () => ({
     selected: document.getElementById('insp-id').textContent.trim(),
     chosen: document.querySelectorAll('.comp-row.chosen').length,
-    zoom: document.getElementById('zoom-state').textContent.trim(),
+    zoom: await import(new URL('multi/store.js', location.href)).then((m) => String(m.state.zoom)),
     viewBox: document.getElementById('map').getAttribute('viewBox'),
-  })`);
+  }))()`);
   const fenceAfterLenses = fenceOf((await fetchJson(cdp, 'api/multi/view')).payload.view);
   check(JSON.stringify(beforeLensState) === JSON.stringify(afterLensState) &&
     JSON.stringify(fenceBeforeLenses) === JSON.stringify(fenceAfterLenses),
     `MLUI-01 Lens round-trip mutated ZERO server state and preserved selection, Fell draft (${afterLensState.chosen}), zoom (${afterLensState.zoom}), and viewBox`);
 
   // 4. MLUI-06: Single-level accessible pinned explanations (WCAG 2.2 SC 1.4.13: hover, hover-onto-popover, focus, pin, Esc dismiss, zero nested triggers)
+  await revealFor(cdp, '[data-explain="lenses-tools"]'); // Slice 2: the trigger lives in the Overlays pop-up
   const expTriggerRect = await rectOf(cdp, '[data-explain="lenses-tools"]');
   await moveMouse(cdp, expTriggerRect.x, expTriggerRect.y);
   await waitFor(cdp, "!document.getElementById('explain-popover').hidden", 'Explanation revealed on hover');
@@ -421,13 +439,13 @@ async function runMainPhase(cdp) {
     `MLUI-06 WCAG 2.2 SC 1.4.13 explanation: hoverable=${hoverableOk}, focus+pin=${pinnedState.pinned}, nested=${pinnedState.nestedTriggers}, Esc dismiss preserved selection & draft`);
 
   // 5. MLUI-08: Scroll-ownership isolation (wheel scrolling over #side never zooms or pans #map)
-  const mapBeforeWheel = await evaluate(cdp, `({ viewBox: document.getElementById('map').getAttribute('viewBox'), zoom: document.getElementById('zoom-state').textContent.trim() })`);
+  const mapBeforeWheel = await evaluate(cdp, `(async () => ({ viewBox: document.getElementById('map').getAttribute('viewBox'), zoom: await import(new URL('multi/store.js', location.href)).then((m) => String(m.state.zoom)) }))()`);
   const sideRect = await rectOf(cdp, '#pane-tree');
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: sideRect.x, y: sideRect.y, deltaX: 0, deltaY: 240 });
   await sleep(160);
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: sideRect.x, y: sideRect.y, deltaX: 0, deltaY: -240 });
   await sleep(160);
-  const mapAfterWheel = await evaluate(cdp, `({ viewBox: document.getElementById('map').getAttribute('viewBox'), zoom: document.getElementById('zoom-state').textContent.trim() })`);
+  const mapAfterWheel = await evaluate(cdp, `(async () => ({ viewBox: document.getElementById('map').getAttribute('viewBox'), zoom: await import(new URL('multi/store.js', location.href)).then((m) => String(m.state.zoom)) }))()`);
   check(mapBeforeWheel.viewBox === mapAfterWheel.viewBox && mapBeforeWheel.zoom === mapAfterWheel.zoom,
     `MLUI-08 Scroll-ownership isolation: wheel over #side left map viewBox & zoom (${mapAfterWheel.zoom}) untouched`);
 
@@ -721,10 +739,14 @@ async function main() {
     await seedTutorialOpeningNone(cdp);
     await setViewport(cdp, width, height);
     await cdp.send('Page.navigate', { url });
+    // UI Redesign Slice 2: every load opens the painted introduction, then the Starting Menu; a fresh server starts blank.
+    // The seed is checked before a menu choice records a new opening, then the default woodland is entered as a player would.
+    await dismissIntroOpening(cdp);
+    await assertTutorialOpeningClosed(cdp, 'map-first-lenses first load');
+    await enterDefaultWoodland(cdp);
     await waitFor(cdp, "document.getElementById('year-value') && document.getElementById('year-value').textContent.trim() !== '–'",
       'the /multi page to render', 30000);
     await sleep(280);
-    await assertTutorialOpeningClosed(cdp, 'map-first-lenses first load');
     if (mode === 'load') await runLoadPhase(cdp);
     else await runMainPhase(cdp);
   } finally {

@@ -407,20 +407,26 @@ assert.equal(scripts[0], '<script type="module" src="multi/main.js"></script>');
 assert.equal((html.match(/<script\b/gi) ?? []).length, 1);
 assert.match(html, /^<!doctype html>\n<html lang="en" data-theme="mist-ink">\n/);
 assert.equal((html.match(/id="theme-select"/g) ?? []).length, 1);
-assert.match(html, /<label class="sr-only" for="theme-select">Colour theme<\/label>/);
+// UI Redesign Slice 2: the switcher moved from the status bar into the Starting Menu's Settings & Controls page, with a
+// visible label there.
+assert.match(html, /<label for="theme-select">Colour scheme<\/label>/);
+const settingsHtml = /<div id="start-menu-settings"[\s\S]*?<p class="start-settings-actions">/.exec(html)?.[0] ?? '';
+assert.ok(settingsHtml.includes('id="theme-select"'), '#theme-select sits in the Settings & Controls page');
+const statusPill = /<div class="ov-pill ov-status"[\s\S]*?\n        <\/div>/.exec(html)?.[0] ?? '';
+assert.ok(statusPill.includes('aria-label="Woodland status"') && !statusPill.includes('theme-select'), 'the status bar no longer holds the switcher');
 const selectHtml = /<select id="theme-select" class="theme-select">([\s\S]*?)<\/select>/.exec(html)?.[1] ?? '';
 const options = [...selectHtml.matchAll(/<option value="([^"]+)">([^<]*)<\/option>/g)].map((m) => [m[1], m[2]]);
 assert.deepEqual(options, [['mist-ink', 'Mist &amp; Ink'], ['ink', 'Ink'], ['dark-graphite', 'Charcoal'], ['spruce-forest', 'Spruce']]);
 assert.equal((selectHtml.match(/<option\b/g) ?? []).length, 4);
 assert.doesNotMatch(selectHtml, /\bselected\b/);
 assert.ok(html.indexOf('id="theme-select"') > html.indexOf('aria-label="Woodland status"'));
-ok('multi.html: single gate script, <html data-theme="mist-ink">, #theme-select with the four schemes in order inside the status pill');
+ok('multi.html: single gate script, <html data-theme="mist-ink">, #theme-select with the four schemes in order in Settings & Controls (not the status bar)');
 
 // ---- structural layout guard (NOT a rendered check) ----
-const sel = /\.theme-select \{([^}]*)\}/.exec(css)?.[1] ?? '';
-assert.match(sel, /width:\s*auto/); assert.match(sel, /min-width:\s*0/); assert.match(sel, /min-height:\s*32px/); assert.match(sel, /font-size:\s*\.78rem/);
+const sel = /\.start-setting \.theme-select \{([^}]*)\}/.exec(css)?.[1] ?? '';
+assert.match(sel, /width:\s*100%/); assert.match(sel, /min-height:\s*44px/);
 assert.match(css, /\.ov-status \{ display: flex; align-items: center;/);
 assert.match(css, /\.ov-status \.st-item \{[^}]*white-space: nowrap/);
-ok('CSS declarations: bounded .theme-select, status pill flex + nowrap items unchanged (structural only, not rendered)');
+ok('CSS declarations: full-width .theme-select in Settings & Controls, status pill flex + nowrap items unchanged (structural only, not rendered)');
 
 console.log(`\nPASS ${n} checks`);
