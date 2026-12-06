@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Deterministic mounted-adapter readiness test for Scots pine (repair 2, R2 finding 1; task mrk-multi-2d-scots-pine-25d-v1).
 // The real view25d/adapter.js is mounted with a fake WebGLRenderer (module load hook) and a mock Image whose completions
-// are parked per group: CORE (V2 trees + ground, 17 images), PINE (6 images) and PATHS (the walking path / gravel road layer,
+// are parked per group: CORE (V2 / realistic trees + ground, 16 images), PINE (6 images) and PATHS (the walking path / gravel road layer,
 // 6 images; task multi-2d-view25d-paths-road-v1). Between releases NOTHING calls render() or a camera command: every switch
 // must come from the adapter's own readiness rebuilds.
 //   staggered : CORE first -> V2 + the actual ground mesh switch to supplied assets while pine is still pending (pine
@@ -152,9 +152,11 @@ const isAssetGround = (g) => typeof g === 'string' && g.startsWith('asset:');
 {
   const c = await mountCase('staggered');
   const cold = c.state();
-  ok(c.parked.core.length === 17 && c.parked.pine.length === 6 && c.parked.paths.length === 6 && cold.v2 === 'procedural' && cold.pineDraw === 'hidden' &&
+  // 16 CORE images since the playtest fixes: the realistic Sitka bark normal map is the pine lower-bark image (shared from the
+  // PINE group, never loaded twice), so the V2 key sitka-spruce-bark-normal is no longer decoded on its own.
+  ok(c.parked.core.length === 16 && c.parked.pine.length === 6 && c.parked.paths.length === 6 && cold.v2 === 'procedural' && cold.pineDraw === 'hidden' &&
     !isAssetGround(cold.ground) && cold.proceduralPineCrowns === 0 && cold.rebuilds === 0 && cold.paths === 'pending' && !cold.pathsDrawn && cold.pathsMeshes.length === 0,
-    `staggered: cold mount parks 17 CORE + 6 pine + 6 paths-road images; V2 procedural, ground ${cold.ground}, pine hidden, no procedural pine crown, path / road layer pending and absent`);
+    `staggered: cold mount parks 16 CORE + 6 pine + 6 paths-road images; V2 procedural, ground ${cold.ground}, pine hidden, no procedural pine crown, path / road layer pending and absent`);
   const rendersBefore = renderCalls;
   await c.release('core');
   const mid = c.state();

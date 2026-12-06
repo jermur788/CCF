@@ -16,6 +16,12 @@
 // deathYear vs ecological year), real drawn sapling batches inside the translucent active shelter (W03), no brash after the
 // fellings become historical (W07), and stage-5 logs omitted in a real-browser synthetic frame (W08).
 // --only-workshop 1 runs Phase W alone.
+// Playtest fixes (view25d-playtest-fixes-20261205), Phase P: P01-P07 check the realistic Sitka / oak / beech, the earthy central
+// rack (never gravel) with brash, the outside-only gravel access road through a 4.5-5.5 m hedge entrance in line with the rack,
+// and the ranked competitor badges 1-5 (engine order, panel tick sync, cleared on deselect); with --save-screenshots 1 it saves
+// screenshots/{a,b,c,d}-*.png. --only-playtest 1 runs Phase P alone. P08 (review round 1) clicks a competitor in the 2.5D view with
+// the reference active (toggle, reference unchanged) and checks an ordinary reference shows no badges.
+// Phase F (--perf-only 1): pan / orbit frame time on the 0.64 ha and mixed stands; VIEW25D_ANGLE=gl uses the host GPU.
 // Opening introduction + blank start: every page load opens the Three-Page Opening Introduction and a fresh server loads no
 // woodland. wait2DReady() closes the intro through its real Next / Next / Begin buttons (tests/shared/intro-opening.mjs)
 // and, on a blank start, starts the built-in MA-1 stand through the real New woodland dialog (MA-1 has no recipe, so it is
@@ -42,6 +48,10 @@ const saveShots = opt('save-screenshots', '0') === '1';
 const saveLegacyShots = opt('save-legacy-screenshots', '0') === '1';
 const onlyMixed = opt('only-mixed', '0') === '1';
 const onlyWorkshop = opt('only-workshop', '0') === '1';
+// --only-playtest 1 runs Phase P (playtest fixes) alone (development use only).
+const onlyPlaytest = opt('only-playtest', '0') === '1';
+// --perf-only 1 runs only the pan / orbit frame-time pass (Phase F; uses only page hooks that base and head share).
+const perfOnly = opt('perf-only', '0') === '1';
 const [vpW, vpH] = vpArg.split('x').map(Number);
 const EDGE = process.env.EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 
@@ -115,7 +125,9 @@ async function launchEdge(w, h) {
   const child = spawn(EDGE, [
     '--headless=new',
     '--use-gl=angle',
-    '--use-angle=swiftshader',
+    // Default: deterministic software SwiftShader. VIEW25D_ANGLE=gl (or another ANGLE backend) uses the host GPU instead,
+    // for the hardware frame-time pass (review round 1, B4).
+    '--use-angle=' + (process.env.VIEW25D_ANGLE || 'swiftshader'),
     '--enable-unsafe-swiftshader',
     '--ignore-gpu-blocklist',
     '--no-first-run',
@@ -587,6 +599,376 @@ async function runPinePhase(cdp, presetId) {
 async function frameWorldPoint(cdp, xM, yM, zM, opts) {
   await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().frameWorldPoint(${xM}, ${yM}, ${zM}, ${JSON.stringify(opts)}))()`);
   await sleep(250);
+}
+
+// ---- Phase P: playtest fixes (task view25d-playtest-fixes-20261205) ----
+// Real-browser checks and the four review screenshots (saved under <out>/screenshots/ with --save-screenshots 1):
+//   P01/P07 realistic Sitka spruce / sessile oak / European beech on the asset path with every realistic texture decoded;
+//   P02 central extraction rack drawn as rack earth (never the gravel material) with brash feathering;
+//   P03 grey gravel only on the outside access road, through a 4.5-5.5 m hedge entrance in line with the rack;
+//   P04-P06 ranked competitor badges 1-5 in the engine's order, synced with the Competitors panel tick, gone on deselect.
+// Any thrown step is recorded as a failure and the rest of the run continues.
+async function savePlaytestShot(cdp, name) {
+  mkdirSync(join(outDir, 'screenshots'), { recursive: true });
+  return saveScreenshot(cdp, join('screenshots', `${name}-${vpW}x${vpH}.png`));
+}
+
+const PLAYTEST_DIAG = `(async () => {
+  const d = (${ADAPTER}).getActiveView25dDiagnostics();
+  if (!d || !d.ground || !d.assets) return null;
+  const pr = d.ground.pathsRoad || {};
+  const tr = d.assets.trees || null;
+  return {
+    ready: Boolean(d.assets.ready), pine: d.assets.pine ? d.assets.pine.state : null,
+    trees: tr ? { state: tr.state, decoded: Array.isArray(tr.textures) && tr.textures.every((t) => t.decoded), materials: tr.materials,
+      sharedNormals: tr.sharedNormals } : null,
+    species: (d.species || []).map((s) => ({ id: s.speciesId, path: s.renderPath, crown: s.crownBuilder })),
+    lod: d.assets.lod ? d.assets.lod.bySpecies : null,
+    pathsState: pr.state || null, pathsDrawn: Boolean(pr.drawn), rackSurface: pr.rackSurface || null, rackBrash: pr.rackBrash || null,
+    roadEdge: pr.road ? pr.road.edge : null, meshMaterials: (d.meshes || []).map((m) => m.material),
+    surround: d.surround ? { accessRoad: d.surround.accessRoad || null, entrance: d.surround.perimeterHedge ? d.surround.perimeterHedge.entrance : null,
+      continuous: d.surround.perimeterHedge ? d.surround.perimeterHedge.continuous : null } : null,
+    badges: d.management ? d.management.competitorBadges : null,
+    webglErrors: d.webglErrors, renderInfo: d.renderInfo,
+  };
+})()`;
+
+async function playtestState(cdp) {
+  return evaluate(cdp, PLAYTEST_DIAG);
+}
+
+// Waits until CORE (realistic trees + ground) and the path / road textures are ready and the surround has rebuilt with the
+// textured gravel access road (the readiness rebuilds have run).
+async function waitPlaytestReady(cdp, label, needRoad) {
+  try {
+    await waitFor(cdp, `(async () => { const s = await ${PLAYTEST_DIAG}; return Boolean(s && s.ready && s.trees && s.trees.decoded && s.pathsState === 'ready' &&
+      (!${needRoad ? 'true' : 'false'} || (s.surround && s.surround.accessRoad && s.surround.accessRoad.textured))); })()`, label, 40000);
+  } catch (err) {
+    // Say which precondition was missing.
+    const s = await playtestState(cdp).catch(() => null);
+    const brief = s ? { ready: s.ready, trees: s.trees && { state: s.trees.state, decoded: s.trees.decoded }, pathsState: s.pathsState,
+      accessRoad: s.surround && s.surround.accessRoad, entrance: s.surround && s.surround.entrance, roadEdge: s.roadEdge } : null;
+    throw new Error(err.message + ' | state ' + JSON.stringify(brief));
+  }
+  await sleep(400);
+}
+
+async function frameTimes(cdp) {
+  return evaluate(cdp, `(async () => {
+    const t = (${ADAPTER}).getActiveView25dDiagnostics().benchmarkFrames(6).slice().sort((a, b) => a - b);
+    return { median: Number(t[Math.floor(t.length / 2)].toFixed(2)), max: Number(t[t.length - 1].toFixed(2)) };
+  })()`);
+}
+
+async function runPlaytestPhase(cdp) {
+  telemetry.playtest = {};
+  // ---- Standard woodland (blank start -> built-in MA-1: two plots, central rack on their shared edge) ----
+  try {
+    await cdp.send('Page.navigate', { url: flatUrl });
+    await sleep(300);
+    await wait2DReady(cdp, 'fresh page before playtest-fix checks');
+    await clickEl(cdp, '#view-mode-25d');
+    await wait25DReady(cdp, 'playtest 2.5D mount');
+    await waitPlaytestReady(cdp, 'playtest: realistic trees, path / road textures and the gravel access road ready', true);
+    const s = await playtestState(cdp);
+    telemetry.playtest.standard = s;
+    const sp = (id) => s.species.find((x) => x.id === id);
+    check(s.trees && s.trees.state === 'decoded' && s.trees.decoded && sp('sitka-spruce') && sp('sitka-spruce').path === 'asset' && s.webglErrors === 0 &&
+      s.lod && s.lod['sitka-spruce'] && s.lod['sitka-spruce'].drawnBatches > 0 && s.trees.sharedNormals.every((n) => n.attached),
+      `P01 realistic Sitka spruce drawn from the workshop model with every realistic texture decoded and the shared pine bark normal attached (materials ${JSON.stringify(s.trees && s.trees.materials)}, sitka batches ${s.lod && s.lod['sitka-spruce'] ? s.lod['sitka-spruce'].drawnBatches : 0})`);
+    // ---- Ranked competitor badges on a selected Crop Tree ----
+    await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().setCamera({ kind: 'fit' }))()`);
+    await sleep(300);
+    const target = await findPickableTree(cdp, 'sitka-spruce');
+    if (!target) throw new Error('no pickable Sitka crown for the badge check');
+    await clickPoint(cdp, target.clientX, target.clientY);
+    await waitFor(cdp, inspShows(target.treeId), 'inspector shows the badge target', 15000);
+    await clickEl(cdp, '#crop-button');
+    await waitFor(cdp, `(async () => (${STORE}).areaView(${JSON.stringify(target.areaId)}).cropTreeIds.includes(${JSON.stringify(target.treeId)}))()`, 'badge target marked Crop Tree', 15000);
+    const waitBadges = `(async () => { const st = ${STORE}; const c = st.currentReport(); const s = await ${PLAYTEST_DIAG};
+      return Boolean(c && c.targetTreeId === ${JSON.stringify(target.treeId)} && s && s.badges && s.badges.length > 0 &&
+        s.badges.every((b) => c.topFive.findIndex((n) => n.treeId === b.treeId) + 1 === b.rank)); })()`;
+    await waitFor(cdp, waitBadges, 'competitor badges for the Crop Tree', 20000).catch(async (err) => {
+      const why = await evaluate(cdp, `(async () => { const out = {};
+        try { const st = ${STORE}; const c = st.currentReport(); out.competition = c ? { target: c.targetTreeId, topFive: (c.topFive || []).map((n) => n.treeId) } : null; out.areaId = st.state.areaId; } catch (e) { out.storeError = String(e); }
+        try { const d = (${ADAPTER}).getActiveView25dDiagnostics(); out.badges = d && d.management ? d.management.competitorBadges : null; out.mapMode = d && d.frame ? d.frame.mapMode : null; } catch (e) { out.adapterError = String(e); }
+        out.panel = document.querySelectorAll('#competition-content [data-draft]').length; return out; })()`).catch((e) => ({ evalError: String(e) }));
+      throw new Error(err.message + ' | ' + JSON.stringify(why));
+    });
+    const b1 = await evaluate(cdp, `(async () => { const st = ${STORE}; const s = await ${PLAYTEST_DIAG};
+      const ranks = [...document.querySelectorAll('.comp-rows li .rank')].map((n) => n.textContent.trim());
+      return { report: st.currentReport().topFive.map((n) => n.treeId), badges: s.badges, panelRanks: ranks, meshes: (${ADAPTER}).getActiveView25dDiagnostics().meshes.filter((m) => m.name === 'competitor-badges') }; })()`);
+    telemetry.playtest.badges = b1;
+    check(b1.report.length >= 5 && JSON.stringify(b1.badges.map((b) => b.rank)) === '[1,2,3,4,5]' &&
+      JSON.stringify(b1.badges.map((b) => b.treeId)) === JSON.stringify(b1.report.slice(0, 5)) && b1.panelRanks.join() === '1,2,3,4,5' &&
+      b1.meshes.length === 1 && b1.meshes[0].role === 'management' && b1.badges.every((b) => b.y > b.topY + 1),
+      `P04 selected Crop Tree ${target.treeId}: badges ${b1.badges.map((b) => b.rank + '=' + b.treeId).join(', ')} in the engine report order (= the Competitors panel ranks), floating above the crowns, display-only`);
+    // Tick competitor 2 in the right-hand panel: badge 2 turns to the checked state.
+    const second = b1.badges[1] ? b1.badges[1].treeId : null;
+    if (second) {
+      await clickEl(cdp, `input[data-draft="${second}"]`);
+      await waitFor(cdp, `(async () => { const s = await ${PLAYTEST_DIAG}; return Boolean(s && s.badges && s.badges[1] && s.badges[1].state === 'draft'); })()`, 'badge 2 checked', 15000);
+    }
+    const b2 = await playtestState(cdp);
+    check(Boolean(second) && b2.badges[1].state === 'draft' && b2.badges.filter((b, i) => i !== 1).every((b, i) => b.state === b1.badges[i === 0 ? 0 : i + 1].state),
+      `P05 ticking competitor 2 in the Competitors panel shows badge 2 as checked; the other badges keep their state (${b2.badges.map((b) => b.rank + ':' + b.state).join(', ')})`);
+    if (saveShots) {
+      const tree = await evaluate(cdp, `(async () => { const st = ${STORE}; const a = st.areaView(${JSON.stringify(target.areaId)}); const t = a.trees.find((x) => x.treeId === ${JSON.stringify(target.treeId)}); return { x: t.xm, z: t.zm, h: t.heightM, y: t.elevationM || 0 }; })()`);
+      await frameWorldPoint(cdp, tree.x, tree.y + tree.h * 0.55, tree.z, { zoom: 3.0, polarDeg: 46 });
+      await savePlaytestShot(cdp, 'd-crop-tree-competitor-badges');
+    }
+
+    // P08 (review round 1): with the Crop Tree reference active, a real click on competitor 4's crown in the 2.5D view
+    // toggles its checked state through the shared rank-toggle path (badge 4 and its ring turn to 'draft'); the reference
+    // stays selected; a second click unticks it. Then an ordinary (non-Crop) reference shows zero badges and zero rings.
+    const fourth = b1.badges.find((b) => b.rank === 4);
+    const ref = await evaluate(cdp, `(async () => { const st = ${STORE}; const a = st.areaView(${JSON.stringify(target.areaId)}); const t = a.trees.find((x) => x.treeId === ${JSON.stringify(fourth.treeId)}); return { x: t.xm, z: t.zm, h: t.heightM, y: t.elevationM || 0 }; })()`);
+    await frameWorldPoint(cdp, ref.x, ref.y + ref.h * 0.5, ref.z, { zoom: 3.4, polarDeg: 48 });
+    const findClick = () => evaluate(cdp, `(async () => {
+      const d = (${ADAPTER}).getActiveView25dDiagnostics();
+      const rect = document.querySelector('#view25d-host canvas.view25d-canvas').getBoundingClientRect();
+      for (const frac of [0.7, 0.55, 0.85, 0.45, 0.95]) for (const dx of [0, -0.4, 0.4]) {
+        const p = d.projectWorldToClient(${ref.x} + dx, ${ref.y} + ${ref.h} * frac, ${ref.z});
+        if (!p || p.clientX < rect.left + 20 || p.clientX > rect.right - 20 || p.clientY < rect.top + 20 || p.clientY > rect.bottom - 20) continue;
+        const hit = d.hitTestClientPoint(p.clientX, p.clientY);
+        if (hit && hit.hitKind === 'tree' && hit.treeId === ${JSON.stringify(fourth.treeId)}) return { clientX: p.clientX, clientY: p.clientY };
+      }
+      return null;
+    })()`);
+    const pt = await findClick();
+    if (!pt) throw new Error('no unoccluded click point on competitor 4 ' + fourth.treeId);
+    const toggleState = `(async () => { const st = ${STORE}; const s = await ${PLAYTEST_DIAG};
+      const b = s && s.badges ? s.badges.find((x) => x.rank === 4) : null;
+      const box = document.querySelector('#competition-content [data-draft="${fourth.treeId}"]');
+      return { selected: st.selectedId(), state: b ? b.state : null, badges: s && s.badges ? s.badges.length : 0, ticked: Boolean(box && box.checked),
+        toggle: (${ADAPTER}).getActiveView25dDiagnostics().competitorToggle, ring: ((${ADAPTER}).getActiveView25dDiagnostics().management.competitors || []).find((c) => c.treeId === ${JSON.stringify(fourth.treeId)}) || null }; })()`;
+    await clickPoint(cdp, pt.clientX, pt.clientY);
+    await waitFor(cdp, `(async () => { const r = await ${toggleState}; return r.state === 'draft' && r.ticked; })()`, 'competitor 4 ticked by a 2.5D click', 15000);
+    const t1 = await evaluate(cdp, toggleState);
+    const pt2 = (await findClick()) || pt;
+    await clickPoint(cdp, pt2.clientX, pt2.clientY);
+    await waitFor(cdp, `(async () => { const r = await ${toggleState}; return r.state === 'competitor' && !r.ticked; })()`, 'competitor 4 unticked by a second 2.5D click', 15000);
+    const t2 = await evaluate(cdp, toggleState);
+    telemetry.playtest.competitorClick = { treeId: fourth.treeId, afterFirst: t1, afterSecond: t2 };
+    check(t1.selected === target.treeId && t2.selected === target.treeId && t1.state === 'draft' && t1.ticked && t1.ring && t1.ring.state === 'draft' &&
+      t2.state === 'competitor' && !t2.ticked && t2.ring && t2.ring.state === 'competitor' && t1.badges === 5 && t2.badges === 5 &&
+      t1.toggle && t1.toggle.treeId === fourth.treeId && t1.toggle.rank === 4,
+      `P08 a 2.5D click on competitor 4 (${fourth.treeId}) toggles its checked state through the rank-toggle path (badge + ring + panel tick: draft, then back), the reference ${target.treeId} stays selected`);
+    await clearTreeSelection(cdp);
+    await waitFor(cdp, `(async () => { const s = await ${PLAYTEST_DIAG}; return Boolean(s && s.badges && s.badges.length === 0); })()`, 'badges cleared on deselect', 15000);
+    const b3 = await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().meshes.filter((m) => m.name === 'competitor-badges').length)()`);
+    check(b3 === 0, 'P06 deselecting the tree removes every competitor badge (layer disposed with the build)');
+    // P08b: an ordinary reference (not a Crop Tree) with an engine competition report shows zero badges and zero rings.
+    const plainId = await evaluate(cdp, `(async () => { const st = ${STORE}; const a = st.areaView(${JSON.stringify(target.areaId)});
+      const t = a.trees.find((x) => x.isLiving && !a.cropTreeIds.includes(x.treeId) && x.treeId !== ${JSON.stringify(target.treeId)}); return t ? t.treeId : null; })()`);
+    await evaluate(cdp, `(() => { const el = document.getElementById('quick-id'); el.value = ${JSON.stringify(plainId)}; el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+    await waitFor(cdp, inspShows(plainId), 'ordinary reference selected', 15000);
+    await waitFor(cdp, `(async () => { const r = (${STORE}).currentReport(); return Boolean(r && r.targetTreeId === ${JSON.stringify(plainId)} && r.topFive.length > 0); })()`, 'ordinary reference competition report', 20000);
+    await sleep(600);
+    const plain = await evaluate(cdp, `(async () => { const d = (${ADAPTER}).getActiveView25dDiagnostics(); return { badges: d.management.competitorBadges.length, rings: (d.management.competitors || []).length,
+      meshes: d.meshes.filter((m) => m.name === 'competitor-badges').length, report: (${STORE}).currentReport().topFive.length }; })()`);
+    check(plain.badges === 0 && plain.rings === 0 && plain.meshes === 0 && plain.report > 0,
+      `P08b ordinary reference ${plainId} (not a Crop Tree, engine report of ${plain.report} competitors): zero badges and zero competitor rings`);
+    await clearTreeSelection(cdp);
+
+  } catch (err) {
+    check(false, 'P standard-woodland playtest checks aborted: ' + (err && err.message ? err.message : String(err)));
+  }
+  // ---- Scots pine + Sitka two-zone preset: two plots side by side with the central rack on their shared edge ----
+  try {
+    await clickEl(cdp, '#view-mode-2d');
+    await wait2DReady(cdp, 'back to 2D before the playtest rack preset');
+    await createPlotStrict(cdp, flatUrl, { choice: 'preset', presetId: 'fm-064-scots-pine-sitka-two-zone-v1' }, 'playtest rack preset');
+    await clickEl(cdp, '#view-mode-25d');
+    await wait25DReady(cdp, 'playtest rack preset 2.5D mount');
+    await waitPlaytestReady(cdp, 'playtest rack preset: assets, path / road textures and the gravel access road ready', true);
+    // Cut the southern 32 m of the central extraction rack the way the Scenario 1 rack work does: fell the standing trees whose
+    // trunks touch the rack corridor (within 3.4 m of the shared edge), through the real Work Plan, so the corridor is clear
+    // of trunks and drawn. The engine decides every result; nothing here changes a tree directly.
+    const cut = await evaluate(cdp, `(async () => {
+      const st = ${STORE};
+      const e = (${ADAPTER}).getActiveView25dDiagnostics().ground.pathsRoad.road.edge;
+      const s0 = e.start.zM <= e.end.zM ? e.start : e.end;
+      const t = { x: (e.end.xM - e.start.xM) / e.lengthM, z: (e.end.zM - e.start.zM) / e.lengthM };
+      const dir = s0 === e.start ? 1 : -1;
+      const out = [];
+      for (const a of st.state.view.areas.filter((x) => Array.isArray(x.trees))) for (const tr of a.trees) {
+        if (!tr.isLiving) continue;
+        const dx = tr.xm - s0.xM, dz = tr.zm - s0.zM;
+        const along = dir * (dx * t.x + dz * t.z), across = Math.abs(dx * t.z - dz * t.x);
+        if (along >= -1 && along <= 32 && across < 3.4) out.push({ areaId: a.areaId, treeId: tr.treeId });
+      }
+      return out;
+    })()`);
+    for (const f of cut) await apiFenced(cdp, 'api/multi/pending/add', { areaId: f.areaId, treeId: f.treeId, reason: 'Extraction rack cut (playtest check)' });
+    // Reload so the page store sees the queued orders (as Phase W does), then Approve and Execute through the Work Plan UI.
+    await cdp.send('Page.navigate', { url: flatUrl });
+    await sleep(300);
+    await wait2DReady(cdp, 'playtest rack preset: plan reloaded');
+    if (cut.length) await approveAndExecute(cdp);
+    await clickEl(cdp, '#view-mode-25d');
+    await wait25DReady(cdp, 'playtest rack preset 2.5D after the rack cut');
+    log(`INFO ${vpTag} P rack preset: felled ${cut.length} rack-line trees through the Work Plan before the rack checks`);
+    await waitFor(cdp, `(async () => { const s = await ${PLAYTEST_DIAG}; return Boolean(s && s.rackSurface && s.rackSurface.triangles > 0); })()`, 'central rack corridor drawn after the rack cut', 30000)
+      .catch(() => null);
+    await waitPlaytestReady(cdp, 'playtest rack preset ready after the rack cut', true);
+    const s = await playtestState(cdp);
+    telemetry.playtest.rackPreset = s;
+    const rs = s.rackSurface || {};
+    check(s.pathsDrawn && rs.surface === 'rack-earth' && rs.gravel === false && rs.material === 'paths-rack-earth' && !s.meshMaterials.includes('paths-road-road') &&
+      s.rackBrash && s.rackBrash.count > 0,
+      `P02 central extraction rack drawn as rack earth ('${rs.material}', uv frame ${rs.uvFrame}, ${rs.triangles} triangles) with ${s.rackBrash ? s.rackBrash.count : 0} brash pieces feathering both edges; no woodland mesh uses the gravel material`);
+    const e = s.surround && s.surround.entrance, road = s.surround && s.surround.accessRoad;
+    const edge = s.roadEdge;
+    const onRackEnd = e && edge && [edge.start, edge.end].some((p) => Math.abs(p.xM - e.rackEnd.xM) < 1e-3 && Math.abs(p.zM - e.rackEnd.zM) < 1e-3);
+    check(Boolean(e && e.available && road && road.drawn && road.material === 'paths-road-gravel' && road.textured && onRackEnd &&
+      e.clearWidthM >= 4.5 && e.clearWidthMaxM <= 5.5 && e.stemsInside === 0 && e.roundedEnds && e.gate === false && s.surround.continuous === false),
+      `P03 grey gravel only on the outside access road (${road ? road.shape + ', ' + road.lengthM + ' m, ' + road.material : 'missing'}) through one hedge entrance at the rack end ` +
+      `(clear ${e ? e.clearWidthM + '-' + e.clearWidthMaxM : '?'} m, ${e ? e.stemsInside : '?'} stems inside, rounded ends, no gate)`);
+    telemetry.playtest.rackPreset.frameMs = await frameTimes(cdp);
+    log(`INFO ${vpTag} P frame time on the Scots pine + Sitka preset (SwiftShader software WebGL) median=${telemetry.playtest.rackPreset.frameMs.median} ms max=${telemetry.playtest.rackPreset.frameMs.max} ms`);
+    if (saveShots && e) {
+      // (b) Looking in along the rack from just outside the entrance: earthy rack inside, grey gravel road outside.
+      const az = (Math.atan2(e.axis.x, -e.axis.z) * 180) / Math.PI;
+      await frameWorldPoint(cdp, e.rackEnd.xM + e.axis.x * 2, 0, e.rackEnd.zM + e.axis.z * 2, { zoom: 2.4, polarDeg: 56, azimuthDeg: az });
+      await savePlaytestShot(cdp, 'b-earthy-rack-vs-outside-gravel');
+      // (c) The hedge entrance itself, closer and from the side.
+      await frameWorldPoint(cdp, e.centre.xM, 0, e.centre.zM, { zoom: 4.6, polarDeg: 52, azimuthDeg: az + 38 });
+      await savePlaytestShot(cdp, 'c-hedge-entrance-gap');
+    }
+  } catch (err) {
+    check(false, 'P rack-preset playtest checks aborted: ' + (err && err.message ? err.message : String(err)));
+  }
+  // ---- Mixed Sitka / oak / beech stand: realistic models side by side (screenshot a) ----
+  try {
+    await clickEl(cdp, '#view-mode-2d');
+    await wait2DReady(cdp, 'back to 2D before the playtest mixed stand');
+    await createPlotStrict(cdp, flatUrl, { choice: 'custom', standingDeadwood: false, recipe: { generatorId: 'ccf-2d-forest-maker', generatorVersion: 1, presetId: null,
+      widthM: 60, lengthM: 48, laneCount: 3, startAgeYears: 40, stemsPerHa: 650, seed: 20261202, speciesMix: 'CustomSplit', oakPercent: 20, beechPercent: 20 } }, 'playtest mixed stand');
+    await clickEl(cdp, '#view-mode-25d');
+    await wait25DReady(cdp, 'playtest mixed 2.5D mount');
+    await waitPlaytestReady(cdp, 'playtest mixed stand assets ready', false);
+    const m = await playtestState(cdp);
+    telemetry.playtest.mixed = m;
+    const sp = (id) => m.species.find((x) => x.id === id);
+    const three = ['sitka-spruce', 'sessile-oak', 'beech'];
+    check(three.every((id) => sp(id) && sp(id).path === 'asset' && m.lod[id] && m.lod[id].drawnBatches > 0) && m.trees.decoded &&
+      three.every((id) => m.trees.materials.includes('asset-' + id + '-realistic-bark') && m.trees.materials.includes('asset-' + id + '-foliage')) && m.webglErrors === 0,
+      `P07 realistic Sitka spruce, sessile oak and European beech all drawn from the workshop models (batches ${three.map((id) => id + '=' + (m.lod[id] ? m.lod[id].drawnBatches : 0)).join(', ')}, zero WebGL errors)`);
+    telemetry.playtest.mixed.frameMs = await frameTimes(cdp);
+    log(`INFO ${vpTag} P frame time on the mixed stand (SwiftShader software WebGL) median=${telemetry.playtest.mixed.frameMs.median} ms max=${telemetry.playtest.mixed.frameMs.max} ms, calls=${m.renderInfo.calls}, tris=${m.renderInfo.triangles}`);
+    if (saveShots) {
+      // Frame the spot where an oak, a beech and a Sitka spruce stand closest together (screenshot framing only).
+      const spot = await evaluate(cdp, `(async () => {
+        const st = ${STORE};
+        const living = st.state.view.areas.filter((a) => Array.isArray(a.trees)).flatMap((a) => a.trees.filter((t) => t.isLiving).map((t) => ({ ...t, sp: st.speciesOf(t.treeId) })));
+        let best = null;
+        for (const o of living.filter((t) => t.sp === 'sessile-oak')) {
+          const near = (sp) => living.filter((t) => t.sp === sp).reduce((m, t) => Math.min(m, Math.hypot(t.xm - o.xm, t.zm - o.zm)), Infinity);
+          const score = near('beech') + near('sitka-spruce');
+          if (!best || score < best.score) best = { score, x: o.xm, z: o.zm, h: o.heightM, y: o.elevationM || 0 };
+        }
+        return best;
+      })()`);
+      if (spot) {
+        await frameWorldPoint(cdp, spot.x, spot.y + spot.h * 0.5, spot.z, { zoom: 2.2, polarDeg: 58 });
+        await savePlaytestShot(cdp, 'a-realistic-sitka-oak-beech');
+      }
+    }
+  } catch (err) {
+    check(false, 'P mixed-stand playtest checks aborted: ' + (err && err.message ? err.message : String(err)));
+  }
+}
+
+// ---- Phase F: pan / orbit frame time (review round 1, B4; --perf-only 1) ----
+// Measures GPU-synchronised frame times while the camera orbits and pans, on the 0.64 ha / ~1,344-tree pure Sitka stand
+// (D01's preset) and the mixed Sitka / oak / beech stand. Uses ONLY page hooks that the base and this branch share
+// (setCamera, frameWorldPoint, benchmarkFrames = render + 1-pixel readPixels, renderInfo), so the same driver measures a
+// base-built server and a head-built server identically. Run with VIEW25D_ANGLE=gl for the host GPU; the unmasked WebGL
+// renderer string is recorded. Writes perf-<stand>-<angle>-<viewport>.json and logs median / p95 per framing.
+const PERF_ACCEPT = Object.freeze({ medianMs: 33.3, p95Ms: 50 });
+
+function pct(arr, q) {
+  const s = arr.slice().sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor(q * (s.length - 1) + 0.5))];
+}
+
+async function perfStand(cdp, label, create) {
+  await cdp.send('Page.navigate', { url: flatUrl });
+  await sleep(300);
+  await wait2DReady(cdp, 'fresh page before perf ' + label);
+  await create();
+  await clickEl(cdp, '#view-mode-25d');
+  await wait25DReady(cdp, 'perf ' + label + ' 2.5D mount');
+  // Asset readiness (base and head): CORE textures attached and the readiness rebuild done; path / road layer settled.
+  await waitFor(cdp, `(async () => { const d = (${ADAPTER}).getActiveView25dDiagnostics();
+    return Boolean(d && d.assets && d.assets.ready && d.assets.readyAfterMountMs !== null && d.ground && (!d.ground.pathsRoad || d.ground.pathsRoad.state !== 'pending')); })()`,
+  'perf ' + label + ' assets ready', 60000);
+  await sleep(1500);
+  return evaluate(cdp, `(async () => {
+    const st = ${STORE};
+    const d = (${ADAPTER}).getActiveView25dDiagnostics();
+    const canvas = document.querySelector('#view25d-host canvas.view25d-canvas');
+    const gl = canvas.getContext('webgl2');
+    const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : (gl ? gl.getParameter(gl.RENDERER) : null);
+    const vendor = ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : null;
+    const pts = st.state.view.areas.flatMap((a) => (a.polygon || []));
+    const xs = pts.map((p) => p.xm), zs = pts.map((p) => p.zm);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+    d.benchmarkFrames(8); // warm-up (shader compile, first uploads)
+    const run = (steps) => {
+      const out = [];
+      for (const step of steps) {
+        step();
+        for (const t of d.benchmarkFrames(3)) out.push(t);
+      }
+      return out;
+    };
+    // Fit framing: 12 orbit steps (azimuth +15 deg, polar 40 / 45 / 50) round the stand centre, then 12 pan steps.
+    d.setCamera({ kind: 'fit' });
+    const fitZoom = d.camera ? d.camera.zoom : 1;
+    const orbit = (zoom) => Array.from({ length: 12 }, (_, i) => () => d.frameWorldPoint(cx, 0, cz, { azimuthDeg: 22 + i * 15, polarDeg: 40 + (i % 3) * 5, zoom }));
+    const pan = Array.from({ length: 12 }, (_, i) => () => d.setCamera({ kind: 'pan', east: i % 2 === 0 ? 0.15 : -0.15, south: i % 4 < 2 ? 0.1 : -0.1 }));
+    const fit = run([...orbit(fitZoom), ...pan]);
+    const info = (${ADAPTER}).getActiveView25dDiagnostics().renderInfo;
+    // Close framing (zoom 2.6: near trees take LOD0 / LOD1): 12 orbit steps.
+    const close = run(orbit(2.6));
+    const closeInfo = (${ADAPTER}).getActiveView25dDiagnostics().renderInfo;
+    const stats = (a) => ({ samples: a.length, median: Number(a.slice().sort((p, q) => p - q)[Math.floor(a.length / 2)].toFixed(2)),
+      p95: Number((a.slice().sort((p, q) => p - q)[Math.min(a.length - 1, Math.floor(0.95 * (a.length - 1) + 0.5))]).toFixed(2)), max: Number(Math.max(...a).toFixed(2)) });
+    return { renderer, vendor, living: st.state.view.woodlandSummary.livingCount, visibleLiving: d.counts ? d.counts.living : null,
+      fit: { ...stats(fit), calls: info.calls, triangles: info.triangles, raw: fit.map((t) => Number(t.toFixed(2))) },
+      close: { ...stats(close), calls: closeInfo.calls, triangles: closeInfo.triangles, raw: close.map((t) => Number(t.toFixed(2))) } };
+  })()`);
+}
+
+async function runPerfPhase(cdp) {
+  const angle = process.env.VIEW25D_ANGLE || 'swiftshader';
+  const stands = [
+    ['d01-pure-sitka-0.64ha', () => createPlot(cdp, flatUrl, { choice: 'preset', presetId: 'fm-064-pure-sitka-v1' }, 'perf 0.64 ha ~1,344-tree stand')],
+    ['mixed-sitka-oak-beech', () => createPlotStrict(cdp, flatUrl, { choice: 'custom', standingDeadwood: true, recipe: { generatorId: 'ccf-2d-forest-maker', generatorVersion: 1,
+      presetId: null, widthM: 60, lengthM: 48, laneCount: 3, startAgeYears: 40, stemsPerHa: 650, seed: 20261202, speciesMix: 'CustomSplit', oakPercent: 20, beechPercent: 20 } }, 'perf mixed stand')],
+  ];
+  const all = {};
+  for (const [label, create] of stands) {
+    try {
+      const r = await perfStand(cdp, label, create);
+      all[label] = r;
+      writeFileSync(join(outDir, `perf-${label}-${angle}-${vpW}x${vpH}.json`), JSON.stringify(r, null, 2) + '\n');
+      for (const framing of ['fit', 'close']) {
+        const f = r[framing];
+        log(`PERF ${vpTag} ${label} ${framing} angle=${angle} renderer="${r.renderer}" median=${f.median} ms p95=${f.p95} ms max=${f.max} ms samples=${f.samples} calls=${f.calls} tris=${f.triangles}`);
+      }
+      if (angle !== 'swiftshader') {
+        check(r.fit.median <= PERF_ACCEPT.medianMs && r.fit.p95 <= PERF_ACCEPT.p95Ms && r.close.median <= PERF_ACCEPT.medianMs && r.close.p95 <= PERF_ACCEPT.p95Ms,
+          `F01 ${label} pan / orbit on "${r.renderer}": fit median ${r.fit.median} / p95 ${r.fit.p95} ms, close median ${r.close.median} / p95 ${r.close.p95} ms (accept median <= ${PERF_ACCEPT.medianMs}, p95 <= ${PERF_ACCEPT.p95Ms})`);
+      }
+    } catch (err) {
+      check(false, `F ${label} perf pass aborted: ` + (err && err.message ? err.message : String(err)));
+    }
+  }
+  telemetry.perf = { angle, accept: PERF_ACCEPT, stands: all };
 }
 
 async function runMixedSpeciesPhase(cdp, audit) {
@@ -1358,7 +1740,7 @@ async function runWorkshopPhase(cdp, audit) {
     const audit = makeAuditor(cdp);
 
     // Phases A-D (first playable slice checks) run unless --only-mixed 1 is passed for Phase E development.
-    if (!onlyMixed && !onlyWorkshop) {
+    if (!onlyMixed && !onlyWorkshop && !onlyPlaytest && !perfOnly) {
     // ---- Phase A: Fresh 2D lazy-load check & 0.16 ha / 2-rack Sitka Scenario 1 loop ----
     await cdp.send('Page.navigate', { url: flatUrl });
     await sleep(300);
@@ -1900,8 +2282,11 @@ async function runWorkshopPhase(cdp, audit) {
     log(`INFO ${vpTag} D01 synced frame time (SwiftShader software WebGL) median=${telemetry.largeStand.syncedFrameMs.median} ms max=${telemetry.largeStand.syncedFrameMs.max} ms`);
     }
 
-    if (!onlyWorkshop) await runMixedSpeciesPhase(cdp, audit);
-    await runWorkshopPhase(cdp, audit);
+    // Phase P (playtest fixes): realistic trees, earthy rack vs outside gravel, hedge entrance, ranked competitor badges.
+    if (((!onlyMixed && !onlyWorkshop) || onlyPlaytest) && !perfOnly) await runPlaytestPhase(cdp);
+    if (!onlyWorkshop && !onlyPlaytest && !perfOnly) await runMixedSpeciesPhase(cdp, audit);
+    if (!onlyPlaytest && !perfOnly) await runWorkshopPhase(cdp, audit);
+    if (perfOnly) await runPerfPhase(cdp);
 
     // Harness: the opening introduction was closed through its real buttons after every page load (never page internals),
     // and blank starts were opened through the real New woodland dialog.

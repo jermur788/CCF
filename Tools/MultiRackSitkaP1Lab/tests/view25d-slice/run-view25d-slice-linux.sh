@@ -2,8 +2,9 @@
 # CCF Multi-2D — Angled 2.5D Stand View slice: native-Linux runner (no Windows node, no wslpath, no Edge).
 # Same server pattern as run-view25d-slice-edge.sh (scratch fixture copy, XDG_DATA_HOME per server, flat + a
 # CCF_TEST_SYNTHETIC_SLOPE server), but everything runs on the Linux node in PATH and a Chromium binary:
-#   1. the deterministic Node unit tests U01-U17 (procedural species / logs, Scots pine, workshop deadwood / regen packs,
-#      the shared opening-introduction helper, the walking path / gravel road layer, the Option 3 countryside surround);
+#   1. the deterministic Node unit tests U01-U21 (procedural species / logs, Scots pine, workshop deadwood / regen packs,
+#      the shared opening-introduction helper, the walking path / gravel road layer, the Option 3 countryside surround,
+#      and the playtest fixes: realistic Sitka / oak / beech, earthy central rack vs outside gravel, hedge entrance, badges);
 #   2. drive-view25d-slice.mjs (EDGE -> Chromium wrapper with --no-sandbox) at each viewport in VIEWPORTS.
 # The driver closes the Three-Page Opening Introduction through its real buttons and bootstraps a blank start through the
 # standard woodland/new path, so a fresh server no longer times out at "fresh 2D load".
@@ -11,6 +12,8 @@
 # Env:   CHROME (default /usr/bin/chromium), DOTNET (default dotnet in PATH), NODE (default node in PATH),
 #        VIEWPORTS (default "1920x1080"), DRIVER_ARGS (extra driver flags, e.g. "--only-workshop 1"),
 #        SAVE_SCREENSHOTS (default 1 for the first viewport), SKIP_UNIT=1, SKIP_DRIVE=1.
+#        VIEW25D_ANGLE (default swiftshader; 'gl' runs the driver's Chromium on the host GPU, e.g. with
+#        DRIVER_ARGS="--perf-only 1" for the pan / orbit frame-time pass).
 set -uo pipefail
 
 p1_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
@@ -58,6 +61,10 @@ if [[ "${SKIP_UNIT:-0}" != 1 ]]; then
   run_unit U15 test-surround-layout.mjs
   run_unit U16 test-surround-isolation.mjs
   run_unit U17 test-surround-disposal.mjs
+  run_unit U18 test-realistic-trees.mjs
+  run_unit U19 test-rack-earth.mjs
+  run_unit U20 test-hedge-entrance.mjs
+  run_unit U21 test-competitor-badges.mjs
 fi
 
 if [[ "${SKIP_DRIVE:-0}" == 1 ]]; then

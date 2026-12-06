@@ -25,6 +25,13 @@ const GEOMETRY = '../../src/Ui/multi/map/view25d/geometry.js';
 const PINE = 'scots-pine';
 const pineProv = JSON.parse(readFileSync(join(here, '../../src/Ui/multi/map/view25d/assets/pine-provenance.json'), 'utf8'));
 const PINE_BLOB_B64_LENGTH = 4 * Math.ceil(pineProv.output.binaryBlobBytes / 3);
+// Pine JPEG data: URI lengths (playtest fixes: the realistic Sitka / oak / beech bark in CORE is JPEG too, so case B fails
+// only the pine JPEGs, identified exactly as test-scots-pine-adapter-readiness.mjs does, never every JPEG).
+const PINE_JPEG_URI_LENGTHS = new Set(pineProv.embeddedTextures.filter((t) => t.mime === 'image/jpeg')
+  .map((t) => ('data:' + t.mime + ';base64,').length + 4 * Math.ceil(t.bytes / 3)));
+const treesProv = JSON.parse(readFileSync(join(here, '../../src/Ui/multi/map/view25d/assets/trees-provenance.json'), 'utf8'));
+assert.ok(treesProv.embeddedTextures.filter((t) => t.embedded).every((t) => !PINE_JPEG_URI_LENGTHS.has(('data:' + t.mime + ';base64,').length + 4 * Math.ceil(t.bytes / 3))),
+  'no embedded realistic tree texture shares a data: URI length with a pine JPEG');
 
 // Mock Image: `src` assignment queues onload / onerror. `hold` parks completions until release().
 function installMockImages(mode) {
@@ -138,8 +145,8 @@ await withCase('pending', { hold: true }, async ({ assets, build, release }) => 
   warm.dispose();
 });
 
-// B. Pine JPEG textures fail to decode (V2 and ground PNGs decode).
-await withCase('jpeg-fail', { fail: (src) => src.startsWith('data:image/jpeg') }, async ({ assets, build }) => {
+// B. Pine JPEG textures fail to decode (V2 / realistic tree and ground textures decode).
+await withCase('jpeg-fail', { fail: (src) => src.startsWith('data:image/jpeg') && PINE_JPEG_URI_LENGTHS.has(src.length) }, async ({ assets, build }) => {
   const settledOk = await assets.whenReady;
   const diag = assets.diagnostics();
   ok(settledOk === true && assets.ready && !assets.failed && assets.error === null && assets.settled,
