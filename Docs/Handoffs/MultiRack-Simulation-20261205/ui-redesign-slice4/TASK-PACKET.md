@@ -7,7 +7,7 @@ acceptance criteria travel with the branch. Where this file and the brief differ
 
 | Item | Value |
 |---|---|
-| Worktree | `/home/jer/Development/CCF-HP-Worktrees/CCF-Multi-2D-UI-Redesign-Slice4-20261206` |
+| Worktree | `~/Development/CCF-HP-Worktrees/CCF-Multi-2D-UI-Redesign-Slice4-20261206` |
 | Branch | `feat/multi-2d-ui-redesign-slice4-v1` |
 | Base | `origin/integration/2d-sim` at `f2a9ae23a79cfcddc544115c535ec16850f696c4` (clean at start) |
 | Project | `Tools/MultiRackSitkaP1Lab` (.NET 8 + plain ES-module web UI served at `/multi`) |
@@ -90,7 +90,7 @@ Forbidden: `Assets/**`, `Packages/**`, `ProjectSettings/**`, `Docs/Project/**`, 
 
 ## 6. Required gates (verbatim output recorded)
 
-From `Tools/MultiRackSitkaP1Lab`, with `DOTNET_ROOT=/home/jer/.dotnet` and node on PATH:
+From `Tools/MultiRackSitkaP1Lab`, with `DOTNET_ROOT=~/.dotnet` and node on PATH:
 
 1. `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` → 0 warnings, 0 errors.
 2. `node build/2d-gate/module-graph.mjs` → PASS (acyclic, all reachable, exactly 1 script tag).
