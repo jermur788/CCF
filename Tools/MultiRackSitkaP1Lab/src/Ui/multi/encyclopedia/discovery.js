@@ -55,6 +55,14 @@ export function guidedTopicIds(tutorial) {
   return allTopicIds().filter((id) => ids.has(id));
 }
 
+export function visibleTopicIds(guidedIds, showAll = false) {
+  return guidedIds === null || showAll ? allTopicIds() : guidedIds;
+}
+
+export function relatedTopicIds(topic, visibleIds) {
+  return topic.related.filter((id) => visibleIds.includes(id));
+}
+
 // The chapter that first opens a topic ("Chapter 1", "Chapter 2"), or null for a topic no guided chapter opens.
 export function introducedBy(topicId) {
   for (const chapter of Object.values(GUIDED_UNLOCKS)) {

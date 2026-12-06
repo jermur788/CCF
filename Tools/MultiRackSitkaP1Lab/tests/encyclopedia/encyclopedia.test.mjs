@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CATEGORIES, DEPTHS, ENCYCLOPEDIA_TEXT, TOPICS } from '../../src/Ui/multi/encyclopedia/topics.js';
 import { EXPLANATION_TOPICS, GUIDED_UNLOCKS, SPECIES_TOPICS, TUTORIAL_TOPICS } from '../../src/Ui/multi/encyclopedia/links.js';
-import { allTopicIds, guidedTopicIds, introducedBy, searchTopics, topicById, topicForExplanation, topicForSpecies, topicForTutorialStep } from '../../src/Ui/multi/encyclopedia/discovery.js';
+import { allTopicIds, guidedTopicIds, introducedBy, relatedTopicIds, searchTopics, topicById, topicForExplanation, topicForSpecies, topicForTutorialStep, visibleTopicIds } from '../../src/Ui/multi/encyclopedia/discovery.js';
+import { initEncyclopedia, isEncyclopediaOpen, openEncyclopedia } from '../../src/Ui/multi/encyclopedia/panel.js';
 import { LESSON as CHAPTER1 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { LESSON as CHAPTER2 } from '../../src/Ui/multi/tutorial/lessons/02-next-generation.js';
 import { LESSON as CONTROLS } from '../../src/Ui/multi/tutorial/lessons/controls.js';
@@ -143,6 +144,17 @@ for (const id of ['stand-stability', 'habitat-trees', 'regeneration-lens', 'sess
   assert.ok(!start1.includes(id), 'Chapter 1 start keeps ' + id + ' for later');
 }
 ok('Chapter 1 start opens Woodland and Trees lenses, Racks, Sitka, Crop Trees, Crown Thinning, Average DBH, Basal Area and Work Plans (' + start1.length + ' topics), and nothing from later');
+const chapter1Visible = visibleTopicIds(start1).slice();
+const woodlandLens = topicById('woodland-lens');
+const workPlans = topicById('work-plans');
+assert.deepEqual(relatedTopicIds(woodlandLens, chapter1Visible), ['trees-lens', 'extraction-racks', 'basal-area']);
+assert.deepEqual(relatedTopicIds(workPlans, chapter1Visible), ['crown-thinning', 'crop-trees', 'extraction-racks']);
+ok('guided related links omit Regeneration and Harvesting at the Chapter 1 start');
+const browsingAll = visibleTopicIds(start1, true);
+assert.deepEqual(relatedTopicIds(woodlandLens, browsingAll), woodlandLens.related);
+assert.deepEqual(relatedTopicIds(workPlans, browsingAll), workPlans.related);
+assert.deepEqual(visibleTopicIds(start1), chapter1Visible, 'Show all never alters the reached set');
+ok('Show all topics exposes every related link without altering guided discovery');
 const atHabitat = guidedTopicIds(atStep(CH1, ch1Steps, 'habitat'));
 assert.ok(atHabitat.includes('habitat-trees') && !atHabitat.includes('stand-stability'));
 const atCompetitors = guidedTopicIds(atStep(CH1, ch1Steps, 'competitors'));
@@ -184,6 +196,19 @@ const frozenCopy = JSON.stringify(input);
 guidedTopicIds(input);
 assert.equal(JSON.stringify(input), frozenCopy);
 ok('discovery never mutates the tutorial progress it reads');
+
+// A refused direct request must exit before it needs the rest of the panel DOM.
+const closedPanel = { hidden: true };
+globalThis.document = { getElementById: (id) => id === 'encyclopedia' ? closedPanel : null };
+try {
+  initEncyclopedia({ readTutorial: () => atStep(CH1, ch1Steps, 'observe') });
+  assert.equal(openEncyclopedia({ topicId: 'regeneration-lens' }), false);
+  assert.equal(isEncyclopediaOpen(), false);
+  assert.equal(closedPanel.hidden, true);
+} finally {
+  delete globalThis.document;
+}
+ok('a direct request for a locked topic is refused before opening the panel');
 
 // ---- 7. live search -----------------------------------------------------------------------------------------------------
 assert.deepEqual(searchTopics(ids, 'basal'), ['basal-area']);

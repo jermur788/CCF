@@ -57,7 +57,7 @@ claim about seedling numbers per hectare.
 
 | Fact | Value in the engine | Citation |
 |---|---|---|
-| Exposure index (windstorms on) | `V = (H/20)² · min(1, H/Htop)² · (H/D ÷ 70)² · (1 + 0.6·light) · (1 + 0.8·recent opening)`, D in metres | `NaturalProcesses/StormVulnerability.cs:8–10`, `:24–37` (`:28` H/D, `:32–33` index) |
+| Simplified exposure index (windstorms on) | `V = (H/20)² · min(1, H/Htop)² · (H/D ÷ 70)² · (1 + 0.6·light) · (1 + 0.8·recent opening)`, D in metres. The engine floors height and diameter at 0.01 m and local top height at 1 m. It clamps light to [0, 1] and floors recent opening at 0 with no upper bound. Site and edge multipliers are 1, and output is bounded to [0, float.MaxValue]. | `NaturalProcesses/StormVulnerability.cs:8–10`, `:24–37` (`:28` H/D, `:32–33` index) |
 | Bands | Stable < 1.5, Watch < 3, Exposed ≥ 3; "a relative model judgement … not a failure probability. Band thresholds are gameplay calibration." | `NaturalProcesses/StormVulnerability.cs:20–22`, `:46–49`; `NaturalProcesses/NaturalProcessText.cs:13–15` |
 | Felling adds recent openings | Executed fells add 1.0 to their cell's recent-opening value when the windthrow model is on | `MultiArea/MultiAreaContinuation.Commands.Plan.cs:269–278` |
 | Openings fade | × 0.5^(1/3) a year: half about every three years | `MultiArea/JayWindstorms/WindstormStep.cs:13` |

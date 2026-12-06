@@ -7,7 +7,7 @@
 // When storage is unavailable or throws, both simply last until the page is closed.
 import { el } from '../dom.js';
 import { CATEGORIES, DEPTHS, ENCYCLOPEDIA_TEXT as TEXT, TOPICS } from './topics.js';
-import { allTopicIds, guidedTopicIds, introducedBy, searchTopics, topicById } from './discovery.js';
+import { allTopicIds, guidedTopicIds, introducedBy, relatedTopicIds, searchTopics, topicById, visibleTopicIds } from './discovery.js';
 
 const DEPTH_KEY = 'ccf-encyclopedia-depth';
 const SEEN_KEY = 'ccf-encyclopedia-seen';
@@ -55,8 +55,7 @@ function categoryLabel(categoryId) {
 }
 
 function visibleIds() {
-  if (ui.guidedIds === null || ui.showAll) return allTopicIds();
-  return ui.guidedIds.slice();
+  return visibleTopicIds(ui.guidedIds, ui.showAll);
 }
 
 function isMet(topicId) {
@@ -144,7 +143,7 @@ function renderDepth() {
   text.replaceChildren(...renderBlocks(topic.levels[ui.depth] || []));
 }
 
-function renderArticle() {
+function renderArticle(resetScroll = true) {
   const article = node('ency-article');
   const topic = topicById(ui.topicId);
   if (!topic) { article.replaceChildren(); return; }
@@ -164,7 +163,7 @@ function renderArticle() {
       el('p', { class: 'ency-quote-label' }, label), el('blockquote', null, el('p', null, ui.quote.text))));
   }
   parts.push(el('div', { id: 'ency-text', class: 'ency-text', 'data-depth': ui.depth }));
-  const related = (topic.related || []).map(topicById).filter(Boolean);
+  const related = relatedTopicIds(topic, visibleIds()).map(topicById);
   if (related.length > 0) {
     parts.push(el('section', { class: 'ency-related', 'aria-labelledby': 'ency-related-title' },
       el('h3', { id: 'ency-related-title', class: 'ency-related-title' }, TEXT.relatedHeading),
@@ -172,12 +171,12 @@ function renderArticle() {
         el('button', { type: 'button', class: 'ency-related-btn', 'data-related': other.id }, other.title))))));
   }
   article.replaceChildren(...parts);
-  article.scrollTop = 0;
+  if (resetScroll) article.scrollTop = 0;
   renderDepth();
 }
 
 function showTopic(topicId, focusTitle) {
-  if (!topicById(topicId)) return;
+  if (!visibleIds().includes(topicId)) return;
   if (ui.quote && ui.quote.topicId !== topicId) ui.quote = null;
   ui.topicId = topicId;
   markSeen(topicId);
@@ -226,7 +225,7 @@ export function isEncyclopediaOpen() {
   return ui.open;
 }
 
-// options: { readTutorial(): tutorial progress copy or null, onOpenChange(open) }
+// options: { readTutorial(): tutorial progress copy or null, onOpenChange(open, origin) }
 export function initEncyclopedia(options) {
   if (ui.wired) return;
   ui.wired = true;
@@ -262,11 +261,21 @@ export function initEncyclopedia(options) {
     if (relatedButton) { showTopic(relatedButton.getAttribute('data-related'), true); return; }
     if (target.closest('#ency-show-all')) {
       ui.showAll = !ui.showAll;
-      renderList(false);
+      const ids = visibleIds();
+      if (ids.includes(ui.topicId)) {
+        renderArticle(false);
+        renderList(false);
+      } else {
+        showTopic(ids[0], false);
+      }
       node('ency-show-all').focus();
       return;
     }
-    if (target.closest('#ency-close')) closeEncyclopedia(true);
+    if (target.closest('#ency-close')) {
+      // The outside-click handler must not dismiss a popup that closing the panel has just restored.
+      event.stopPropagation();
+      closeEncyclopedia(true);
+    }
   });
   if (typeof document.addEventListener === 'function') document.addEventListener('keydown', onTabKey, true);
 }
@@ -274,31 +283,37 @@ export function initEncyclopedia(options) {
 // options: { topicId, opener, fallback(), origin: 'woodland' | 'start' | 'tutorial', stepNumber, quote }
 export function openEncyclopedia(options = {}) {
   const panel = node('encyclopedia');
-  if (!panel) return;
+  if (!panel) return false;
   const origin = options.origin === 'start' || options.origin === 'tutorial' ? options.origin : 'woodland';
+  // The Starting Menu always opens every topic. Otherwise the running guided chapter decides.
+  const guidedIds = origin === 'start' ? null : guidedTopicIds(ui.readTutorial());
+  const ids = visibleTopicIds(guidedIds);
+  const requested = options.topicId || null;
+  if (requested && !ids.includes(requested)) return false;
+
   ui.origin = origin;
   ui.opener = options.opener || (document.activeElement !== document.body ? document.activeElement : null);
   ui.fallback = typeof options.fallback === 'function' ? options.fallback : null;
   ui.stepNumber = Number.isInteger(options.stepNumber) ? options.stepNumber : null;
-  // The Starting Menu always opens every topic; otherwise the running guided chapter decides (Free Play: everything).
-  ui.guidedIds = origin === 'start' ? null : guidedTopicIds(ui.readTutorial());
+  ui.guidedIds = guidedIds;
+  ui.showAll = false;
   ui.query = '';
   node('ency-search').value = '';
-  const requested = options.topicId && topicById(options.topicId) ? options.topicId : null;
   ui.quote = requested && options.quote ? { topicId: requested, text: String(options.quote), stepNumber: ui.stepNumber } : null;
-  const fallbackTopic = visibleIds().includes(ui.topicId) ? ui.topicId : visibleIds()[0];
+  const fallbackTopic = ids.includes(ui.topicId) ? ui.topicId : ids[0];
   const closeLabel = origin === 'start' ? TEXT.backToMenu
     : origin === 'tutorial' && ui.stepNumber ? fill(TEXT.backToStep, { n: ui.stepNumber }) : TEXT.backToWoodland;
   node('ency-close-label').textContent = closeLabel;
   node('ency-scope').textContent = ui.guidedIds === null ? TEXT.scopeAll : TEXT.scopeGuided;
   panel.setAttribute('data-origin', origin);
+  if (origin === 'start') panel.setAttribute('aria-modal', 'true');
   panel.hidden = false;
   ui.open = true;
   document.body.setAttribute('data-encyclopedia', 'open');
-  ui.topicId = null;
+  ui.onOpenChange(true, origin);
   showTopic(requested || fallbackTopic, Boolean(requested));
   if (!requested) node('ency-search').focus();
-  ui.onOpenChange(true);
+  return true;
 }
 
 // Closes the panel. With restoreFocus, focus returns to the control that opened it (or, if a re-render replaced that control,
@@ -307,9 +322,10 @@ export function closeEncyclopedia(restoreFocus) {
   const panel = node('encyclopedia');
   if (!ui.open || !panel) return false;
   panel.hidden = true;
+  panel.removeAttribute('aria-modal');
   ui.open = false;
   document.body.removeAttribute('data-encyclopedia');
-  ui.onOpenChange(false);
+  ui.onOpenChange(false, ui.origin);
   const opener = ui.opener;
   const fallback = ui.fallback;
   ui.opener = null;

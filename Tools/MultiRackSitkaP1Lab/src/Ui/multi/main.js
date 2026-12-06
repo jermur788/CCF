@@ -1111,7 +1111,9 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // ---- UI Redesign Slice 4: the In-Game Encyclopedia (encyclopedia/panel.js) ---------------------------------------------
   // Every way in opens the same panel; each passes the control that opened it, so Esc or the Back button returns focus there.
   // `fallback` finds the same control again when a render has replaced it (the species link, the tutorial link).
-  function onEncyclopediaOpenChange(open) {
+  function onEncyclopediaOpenChange(open, origin) {
+    // Keep the menu painting visible, while the encyclopedia is the sole active modal.
+    if (origin === 'start') byId('start-menu').inert = open;
     byId('encyclopedia-open').setAttribute('aria-expanded', String(open));
     if (open) {
       closeFloatingMenus();
@@ -1146,8 +1148,12 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     const topicId = topicForExplanation(key);
     if (!topicId) return;
     const trigger = explainTriggerNode();
-    closeExplain(false);
-    openEncyclopedia({ topicId, opener: trigger, origin: 'woodland' });
+    // Opening the encyclopedia dismisses floating menus. Restore Overlays before trying to focus its help button.
+    const fallback = trigger?.closest('#overlays-panel') ? () => {
+      setPopup('overlays-toggle', 'overlays-panel', true);
+      return trigger;
+    } : null;
+    openEncyclopedia({ topicId, opener: trigger, fallback, origin: 'woodland' });
   }
   // The right-hand panel's More tab names the view it is showing.
   const MORE_PANES = ['navigator', 'trees', 'history', 'details', 'learn'];
