@@ -87,3 +87,44 @@ Plus this folder (packet + this handoff). No diff in `src/Core/**`, `map/view25d
 6. Work Plan with a plan whose projection reduces basal area by 14.7 % → `… → … · 14.7 % reduction`, fully visible at 1280×720.
 7. Chapter 1 after capturing Then: More → Results shows **Growth & Response** with the comparison; Learn shows lessons only. On step compare1, "Show me how" opens History.
 8. Scenario 1 starter → Plant tool lists Sessile oak and European beech only, with the note. Scenario 2 / a custom Forest Maker woodland → all five as before.
+
+## 10. Review repair (after independent review NEEDS CHANGES)
+
+Review verdict: `REVIEW-VERDICT.md` on `review/multi-2d-playtest-ui-controls-v1` (candidate `8f9d4afb`). This section supersedes the §8 note that `api.js` still printed lock-alert codes and the §6/§9 description of a Learn→History "Show me how" redirect.
+
+- **Repair commit:** `254bff196d3baad59c3866d0d45d2f9d196f9d06` (code), on top of `8f9d4afba5790dd8b4770d2b9e4bbeb890225511`. This handoff update is the following docs-only commit; resolve the feature head with `git rev-parse origin/feat/multi-2d-playtest-ui-controls-v1`.
+- **Owner-authorised fence extension (this repair only):** `src/Ui/multi/api.js`, `src/Ui/multi/map/renderer-svg.js`, `src/Ui/multi/tutorial/lessons/01-reading-releasing.js` (step `compare1` only). This also settles the reviewer's fence query about `map/renderer-svg.js`. Nothing under `src/Core/**`, `map/view25d/**`, other tutorial files, `encyclopedia/**`, `Assets/**`, `Packages/**`, `ProjectSettings/**`, `Docs/Project/**` or `.p0ref` was touched.
+
+### Files changed by the repair commit (paths under `Tools/MultiRackSitkaP1Lab/src/Ui/multi/`)
+
+`api.js`, `main.js`, `store.js`, `multi.css`, `modes/interactive.js`, `panels/fell-draft.js`, `panels/work-plan.js`, `panels/inspector.js`, `panels/time-history.js`, `dialogs/saves.js`, `dialogs/woodland.js`, `map/renderer-svg.js`, `tutorial/lessons/01-reading-releasing.js` (13 files, +62 / −67).
+
+### Blocker results
+
+1. **Raw codes reaching players — FIXED (in the allowed files).**
+   - `api.js`: `showRefusal` renders the plain engine message plus `recoveryFor(code)`; `showGuardRefusal` renders the plain message plus `(HTTP status)`; `showBudgetExceeded` states the condition in plain English. No `<code>` element remains, so `plainTextOfParts` can no longer read a code into the `#announce` live region. Codes are kept only as `data-refusal-code` attributes. The `run()` lock line is now `Refused: <what>. Nothing changed.`; `mutationBudgetDetail` no longer names `MultiViewPayloadBudgetExceeded`.
+   - `main.js` (Map selection) and `modes/interactive.js` (Inspect cell) lock paths: code removed. `modes/interactive.js` Plant/Spot result lines: code moved to `data-refusal-code`.
+   - `panels/fell-draft.js` Add result details: refused and server-refused lines are plain text with the code in `data-refusal-code`; the budget detail no longer names the code.
+   - Same treatment for the other user-visible interpolations the grep found in the allowed files: `panels/work-plan.js` (prune quote, projection "Not current"), `panels/inspector.js` (growth record, site moisture, native broadleaf), `panels/time-history.js` (Skip-to-review lock alert, charts, history index/year, ledger, structure), `dialogs/saves.js` (list/save/load/backup statuses; slot status code → `data-refusal-code` on the cell), `dialogs/woodland.js` (preview refusal title, options, refused status).
+   - Dead CSS rule `#alert p > code:first-child { display: none; }` removed.
+2. **Sub-15 % shown as 15.0 — FIXED.** `percentOneDecimalDown` replaced by `percentForThreshold` (`panels/work-plan.js`): one decimal, cut down with the same tiny float allowance, then a guard — if the exact value is below `THINNING_THRESHOLD_PERCENT` (15) but the shown value would be ≥ 15, it shows `14.9`. The guard compares the exact value, so no epsilon can cross the threshold.
+3. **Step 11 pointing at Learn — FIXED.** `main.js` `NEXT_ACTION_BY_STEP.compare1` → `viaPane('history', byId('learn-then-now'))`. Lesson `compare1`: `showMe.pane` `'learn'` → `'history'`; the `how` sentence now reads "…then open History (More → Results) and read the Then vs. Now panel under Growth & Response, which sets…". Nothing else in the lesson changed. Because the lesson now asks for History directly, the capture-phase Learn→History redirect in `main.js`, its `showPane` consumer in `panels/work-plan.js` and `state.paneRedirect` in `store.js` could never fire and were removed.
+
+**Non-blocking drag defect — FIXED.** `map/renderer-svg.js` pointer end handler: on `pointerup`, if the press moved and an animation frame is pending, it cancels the frame and calls `applyDragPan()` synchronously before clearing `panPress`. Click suppression is unchanged. (`pointercancel` still drops a pending move by design.)
+
+### Gate output (run on the repaired tree, before the commit)
+
+- `~/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` → `Build succeeded. 0 Warning(s) 0 Error(s)`. `.p0ref/SitkaLab.Core.dll` SHA-256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` before and after (not rebuilt).
+- `node build/2d-gate/module-graph.mjs` → `MODULE-GRAPH PASS: 39 modules, acyclic, all reachable from main.js, 1 module script tag`.
+- `node --test tests/theme/theme.test.mjs` via `Z:` → `PASS 27 checks`, `pass 1 / fail 0`.
+- `multi.html` → `script tags: 1  style=: 0  on*=: 0`. `git diff --check` clean. `node --check` passes on every changed JS file.
+- Formatter, evaluated from the source function body and the `store.js` `basalAreaReduction` body: `14.7 → 14.7`, `14.699999999999998 → 14.7`, `14.96 → 14.9`, `14.99999995 → 14.9`, `15 → 15.0`, `15.04 → 15.0`; `reduce(100, 85.00000005) = 14.999999950000003 → 14.9`; `reduce(100, 85.3) = 14.700000000000003 → 14.7`; `reduce(100, 85) = 15 → 15.0`.
+- Code grep over `api.js main.js store.js modes/ panels/ dialogs/ map/renderer-svg.js` for `.code` / `…Code`, excluding `data-refusal-code`, `case` labels and `=== 'Code'` comparisons, leaves three lines, all non-display: `api.js` `recoveryFor(refusal.code)` (input to plain text), `panels/work-plan.js` `state.planProjectionError = …code` (internal marker; the UI shows plain text whenever it is set), `dialogs/woodland-inspection.js` `r.code` (a microhabitat record code in the inspection table — ecological data, not an error code).
+
+### Still not verified / remaining
+
+- **`commands.js` Habitat Tree Fell paths still print codes** in player text (e.g. `'The engine did not add the Fell (' + fellCode + ')'`, `'…designation was refused (' + markCode + ')…'`, `'The woodland changed before the Fell was added (' + fellCode + ')'`). `commands.js` is outside both the original fence and this repair's extension, so it was not edited. It needs a separately authorised change.
+- No browser/rendered run: alert text and screen-reader announcement, Add/Plant/Spot result text, Step 11 highlight and Show me landing in History at Growth & Response, quick-drag pan, and the Work Plan percentage were checked by source and the numeric harness only. No screenshot matrix, Edge suite, `selftest.sh`, Core.Tests or Unity; protected listeners untouched.
+- Older browser suites that read `#learn-then-now` under Learn (e.g. `tests/floating-tutorial-ux/drive-floating-tutorial.mjs` "step compare1 on Learn") may need updating by their owners; not run.
+- The R2 owner decision on 2.5D mouse bindings (left-drag rotate / right-drag pan) and the compass-pad wording in 2.5D, raised by the reviewer, are unchanged and still open.
+- `routing-ledger.jsonl` in this folder had uncommitted orchestrator entries when the repair started; they were left unstaged for the orchestrator.
