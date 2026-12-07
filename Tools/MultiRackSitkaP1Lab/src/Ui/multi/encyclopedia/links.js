@@ -18,6 +18,7 @@ export const TUTORIAL_TOPICS = Object.freeze({
   '01-reading-releasing/execute1': 'work-plans',
   '01-reading-releasing/advance1': 'basal-area',
   '01-reading-releasing/compare1': 'average-dbh',
+  '01-reading-releasing/historyOpen': 'ccf',
   '01-reading-releasing/historyFinale': 'ccf',
   // Chapter 2: Bringing On the Next Generation (tutorial/lessons/02-next-generation.js)
   '02-bringing-on-next-generation/regen-lens': 'regeneration-lens',

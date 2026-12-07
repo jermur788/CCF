@@ -1346,6 +1346,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     advance2: advanceControl,
     wave3: releaseWaveControl,
     finalReview: advanceControl,
+    historyOpen: () => action(byId('history-open')),
     'select-rack': () => action(byId('woodland-minimap')),
     'lenses-tools': () => action(byId('lens-bar')),
     'crop-and-competitors': releaseWaveControl,
@@ -1939,11 +1940,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     return true;
   }
 
-  // 2.5D quick marks (CCF-2D-25D-SELECTION-20261202): the renderer reports a stationary right (crop) / middle (fell) click
-  // on the tree that is already selected; this runs exactly the side panel's own controls for that tree. Crop toggles via
-  // onCrop (the Crop Tree button); Fell adds via onAddReference (Fell this tree) or removes a Pending Fell via removePending
-  // (Remove from Work Plan). Nothing is approved or executed, and eligibility and refusals stay with those commands and the
-  // engine. Read-only survey inspection, other map tools, a busy page or a different tree do nothing.
+  // Right and middle clicks on the selected tree use the Tree panel commands and their eligibility checks.
+  // Middle-click queues the chosen competitors, adds the selected tree, or removes its pending order.
   function handleQuickMark(request) {
     if (!request || !state.woodlandChosen || state.inspection || !state.view || state.mapMode !== 'tree' || state.selectedJuvenile) return;
     if (state.batch || state.queueRunning) { waitForBatch(); return; }
@@ -1969,10 +1967,34 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       return;
     }
     if (item.isCrop) {
+      const competitors = activeCropCompetitors();
+      const draft = draftOf(areaId);
+      if (competitors.some(({ treeId }) => draft.includes(treeId))) { onAdd(); return; }
       showAlert([el('p', { class: 'alert-title' }, 'Not sent: Fell ' + treeLabel(treeId)), el('p', null, recoveryFor('CropTreeRetained'))]);
       return;
     }
     onAddReference();
+  }
+
+  function activeCropCompetitors() {
+    if (state.mapMode !== 'tree' || state.selectedJuvenile) return [];
+    const areaId = state.areaId;
+    const treeId = referenceIn(areaId);
+    const comp = state.competition;
+    if (!treeId || !itemOf(areaId, treeId)?.isCrop || comp?.areaId !== areaId || comp.report?.targetTreeId !== treeId) return [];
+    return comp.report.topFive ?? [];
+  }
+
+  function toggleCompetitorRank(areaId, treeId, rank, pressed, disabled = false) {
+    const reason = blockedReason(areaId, treeId);
+    const cropGate = competitorCropGateActive();
+    if (disabled || reason || state.view?.approved || state.lock || state.batch || cropGate) {
+      if (!reason && cropGate) { announce(CROP_GATE_TEXT); return; }
+      announce('Competitor ' + rank + ', ' + treeLabel(treeId) + ', cannot be chosen: ' +
+        (reason || (state.view?.approved ? 'the plan is approved, so editing is locked' : 'please wait')) + '.');
+      return;
+    }
+    toggleDraft(treeId, !pressed);
   }
 
   async function handleMapIntent(intent) {
@@ -1985,14 +2007,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       return;
     }
     if (intent.kind === MAP_INTENT_KINDS.RANK_TOGGLE) {
-      const aid = intent.areaId || state.areaId;
-      if (intent.disabled) {
-        if (!blockedReason(aid, intent.treeId) && competitorCropGateActive()) { announce(CROP_GATE_TEXT); return; }
-        announce('Competitor ' + intent.rank + ', ' + treeLabel(intent.treeId) + ', cannot be chosen: ' +
-          (blockedReason(aid, intent.treeId) || (state.view && state.view.approved ? 'the plan is approved, so editing is locked' : 'please wait')) + '.');
-        return;
-      }
-      toggleDraft(intent.treeId, !intent.pressed);
+      toggleCompetitorRank(intent.areaId || state.areaId, intent.treeId, intent.rank, intent.pressed, intent.disabled);
       return;
     }
 
@@ -2363,8 +2378,18 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (!state.view || !state.woodlandChosen) return;
 
     const key = event.key;
-    if (key >= '1' && key <= '5') {
+    if (/^[1-5]$/.test(key)) {
       event.preventDefault();
+      const competitors = activeCropCompetitors();
+      if (competitors.length > 0) {
+        const rank = Number(key);
+        const competitor = competitors[rank - 1];
+        if (competitor && !event.repeat) {
+          const areaId = state.areaId;
+          toggleCompetitorRank(areaId, competitor.treeId, rank, draftOf(areaId).includes(competitor.treeId));
+        }
+        return;
+      }
       // Slice 2 lens rule: a number key never switches to a lens the running chapter keeps hidden.
       const lensId = LENS_IDS[Number(key) - 1];
       if (lensAllowed(lensId)) setLens(lensId, false);

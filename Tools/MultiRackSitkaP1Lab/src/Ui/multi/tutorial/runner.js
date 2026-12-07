@@ -1,8 +1,6 @@
 // Tutorial runner (SPEC-multi-2d-tutorial-part1-v1 §5.1, §5.2, TUT-P1-R03, R06, R08–R14, R22).
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
-// step's read-only check, records one-way progress and draws the tutorial chrome. It contains no lesson prose and no lesson
-// ids, never sends a forestry command, never switches panes on its own (only "Show me how" or an explicit click does) and
-// never does forestry arithmetic: it only formats engine numbers for display.
+// step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
 import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reviewTargetOf } from './checks.js';
 import { CHROME, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
@@ -12,7 +10,7 @@ import { topicById, topicForTutorialStep } from '../encyclopedia/discovery.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { createStarterWoodland } from '../dialogs/woodland.js';
 import { setLens } from '../modes/interactive.js';
-import { showPane } from '../panels/work-plan.js';
+import { currentPlanProjection, showPane } from '../panels/work-plan.js';
 import { EXPLANATIONS, byId, hooks, isMultiLaneStand, resetSessionUiState, state, treeLabel } from '../store.js';
 
 let progress = null;
@@ -54,6 +52,8 @@ function snapshotOf(st) {
   return {
     view: st.view,
     competition: st.competition,
+    historyOpen: st.historyOpen,
+    planProjection: currentPlanProjection(),
     reviewPreview: st.reviewPreview,
     economyEnabled: st.economyEnabled,
     economy: st.economy,
@@ -587,6 +587,20 @@ function renderProgress(step, snapshot, baseline) {
   } else {
     items = [line('waiting', CHROME.progressWaiting(figures.waiting), figures.waiting),
       line('executed', CHROME.progressExecuted(figures.executed), figures.executed ? 1 : 0)];
+    const { actual, planned, total, minimum } = figures;
+    const percent = (value) => {
+      if (value === 0) return 'no change';
+      if (value < 0) return fixed(-value, 1) + '% increase';
+      if (value < minimum && Number(fixed(value, 1)) >= minimum) return 'just under ' + minimum + '%';
+      return fixed(value, 1) + '%';
+    };
+    if (actual !== null) items.push(line('reduction', 'Basal area reduction so far: ' + percent(actual), actual, minimum));
+    if (planned !== null) items.push(line('planned-reduction', 'Reduction in this Work Plan: ' + percent(planned), planned, minimum));
+    if (total !== null) items.push(line('total-reduction', 'Total after this plan: ' + percent(total), total, minimum));
+    const progress = total ?? planned ?? actual;
+    if (progress !== null && progress < minimum) {
+      note = 'Aim for at least ' + minimum + '%. Mark a few more Crop Trees and add their closest competitors to the Work Plan.';
+    }
   }
   return el('div', { class: 'small-note', 'data-tutorial-progress': step.progress.kind, 'aria-live': 'polite' },
     el('ul', null, ...items), note ? el('p', { class: 'small-note' }, note) : null);
@@ -611,6 +625,11 @@ function starterWaitNote(className = 'small-note') {
 
 function renderStepCard(lesson, entry, step, snapshot) {
   const box = byId('learn-step');
+  const historyTip = byId('history-tutorial-tip');
+  if (historyTip) {
+    historyTip.hidden = !step?.historyTip;
+    historyTip.textContent = step?.historyTip ? step.note + ' ' + step.how : '';
+  }
   if (!lesson) {
     box.replaceChildren(el('p', { class: 'small-note', 'data-tutorial-state': 'idle' }, CHROME.noLesson));
     return;
@@ -619,6 +638,18 @@ function renderStepCard(lesson, entry, step, snapshot) {
   const parts = [el('p', { class: 'eyebrow tutorial-lesson-name', 'data-chapter-label': lesson.chapterLabel || '' }, lesson.title)];
   if (lesson.intro) {
     parts.push(el('details', { class: 'tutorial-intro' }, el('summary', null, CHROME.aboutLesson), el('p', null, lesson.intro)));
+  }
+  const completion = !step ? lesson.completion : null;
+  if (completion) {
+    const next = el('button', { type: 'button', class: 'primary small' }, completion.nextLabel);
+    next.addEventListener('click', () => startLesson(completion.nextLessonId));
+    const explore = el('button', { type: 'button', class: 'secondary small' }, completion.pauseLabel);
+    explore.addEventListener('click', pauseLesson);
+    box.replaceChildren(...parts, el('section', { class: 'tutorial-step', 'data-tutorial-state': 'complete' },
+      el('h3', { class: 'tutorial-step-prompt tutorial-complete' }, completion.title),
+      el('p', { class: 'tutorial-step-note' }, completion.note),
+      el('p', { class: 'actions' }, next, ' ', explore)));
+    return;
   }
   if (!step) {
     parts.push(el('p', { class: 'tutorial-complete', 'data-tutorial-state': 'complete' }, CHROME.lessonComplete));
@@ -659,7 +690,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
       : ui.starterTransportLost ? el('p', { class: 'small-note', role: 'alert', 'data-tutorial-starter-error': 'transport' }, CHROME.starterTransport)
         : ui.starterWaitExpired ? starterWaitNote() : null;
     if (step.kind === 'read') {
-      const cont = el('button', { type: 'button', class: 'primary small', id: 'tutorial-continue', 'data-focus-key': 'tutorial-continue' }, CHROME.continue);
+      const cont = el('button', { type: 'button', class: 'primary small', id: 'tutorial-continue', 'data-focus-key': 'tutorial-continue' }, step.continueLabel || CHROME.continue);
       cont.addEventListener('click', () => onContinue(lesson.lessonId, step.id));
       if (needsStarter) {
         card.append(el('p', { class: 'small-note tutorial-check-status', 'data-tutorial-check': 'starter', role: 'status' }, CHROME.starterNeeded));
@@ -1092,7 +1123,7 @@ export function tutorialAfterRender(st) {
   state.tutorialRingWhileSelecting = ring;
   state.tutorialHalo = halo;
   const key = JSON.stringify([progress, ui.howOpenFor, ui.resetAsked, ui.starterLoading, ui.starterTransportLost, ui.starterWaitExpired, st.view.sessionId, st.view.source, st.view.planStateRevision, snapshot.wholeWoodland !== null, snapshot.plantingWork !== null,
-    st.view.woodlandSummary, st.recipe, st.economyEnabled, Boolean(st.economy && st.economy.activeQuote), st.competition && st.competition.report ? st.competition.report.targetTreeId : null]);
+    step?.progress?.kind === 'planExecution' ? snapshot.planProjection : null, st.view.woodlandSummary, st.recipe, st.economyEnabled, Boolean(st.economy && st.economy.activeQuote), st.competition && st.competition.report ? st.competition.report.targetTreeId : null]);
   if (key !== ui.renderKey) {
     ui.renderKey = key;
     renderStepCard(lesson, entry, step, snapshot);

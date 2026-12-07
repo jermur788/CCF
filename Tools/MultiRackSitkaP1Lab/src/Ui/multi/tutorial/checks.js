@@ -1,10 +1,7 @@
 // Tutorial checks (SPEC-multi-2d-tutorial-part1-v1 §5.1.4, TUT-P1-R04, R05).
-// Pure, read-only functions over a snapshot of engine-derived state that the runner builds after each render. They never
-// call the network, never write anything and never read the DOM or UI-only state (lens, pane, draft ticks, hover).
-// They only compare engine values with lesson constants or with engine values captured earlier, and test presence.
-// No arithmetic on forestry or stand quantities happens here: counts and averages come from the C# woodland summary.
-// (The only counting is the size of a set of engine tree IDs — how many distinct trees are in the plan or were felled.)
-// Anything unknown, malformed or missing fails closed (false). No check names a tree or a cut as "correct".
+// Read-only checks over a snapshot supplied by the runner. Counts and basal area come from the engine.
+// The thinning check allows older progress to continue when there is no recorded basal-area baseline.
+import { basalAreaReduction } from '../store.js';
 
 function isNumber(value) {
   return typeof value === 'number' && Number.isFinite(value);
@@ -339,6 +336,24 @@ function cropTreesMarkedAndReleased(snapshot, params, baseline) {
     isNumber(params.minFells) && fells !== null && summary.cropTreeCount >= params.minCrop && fells.size >= params.minFells;
 }
 
+function plannedBasalAreaReduction(snapshot) {
+  const projection = snapshot?.planProjection;
+  return projection?.fellSet !== 'None'
+    ? basalAreaReduction(projection?.before?.basalAreaM2PerHa, projection?.after?.basalAreaM2PerHa)
+    : null;
+}
+
+function thinningReductionReached(snapshot, params, baseline) {
+  const executed = basalAreaReduction(baseline?.basalAreaM2PerHa, summaryOf(snapshot)?.basalAreaM2PerHa);
+  if (!isNumber(params?.minimum)) return false;
+  const reduction = executed ?? plannedBasalAreaReduction(snapshot);
+  return reduction === null || reduction >= params.minimum;
+}
+
+function historyOpened(snapshot) {
+  return snapshot?.historyOpen === true;
+}
+
 // Every chosen Fell has been carried out: no pending Fell order and no approved, unexecuted plan.
 function workPlanEmpty(snapshot) {
   const view = snapshot && snapshot.view;
@@ -367,6 +382,8 @@ export const CHECKS = Object.freeze({
   quoteShown,
   planApproved,
   fellExecutedSinceBaseline,
+  thinningReductionReached,
+  historyOpened,
   cropTreesMarkedAndReleased,
   workPlanEmpty,
   yearReachedReviewTarget,
@@ -390,7 +407,15 @@ export function progressFigures(kind, snapshot, baseline, params) {
     if (kind === 'planExecution') {
       if (!Array.isArray(view.pending)) return null;
       const approved = view.approved && Array.isArray(view.approved.orders) ? view.approved.orders.length : 0;
-      return { waiting: view.pending.length + approved, executed: fellExecutedSinceBaseline(snapshot, null, baseline) };
+      const waiting = view.pending.length + approved;
+      const executed = fellExecutedSinceBaseline(snapshot, null, baseline);
+      const actual = basalAreaReduction(baseline?.basalAreaM2PerHa, summary.basalAreaM2PerHa);
+      const planned = plannedBasalAreaReduction(snapshot);
+      // After a partial thinning, show how much the current plan would remove in total since the step began.
+      const total = executed && planned !== null
+        ? basalAreaReduction(baseline?.basalAreaM2PerHa, snapshot.planProjection.after.basalAreaM2PerHa)
+        : null;
+      return { waiting, executed, actual, planned, total, minimum: params?.minimum };
     }
     if (kind === 'plantExecution') {
       const ecology = ecologyOf(snapshot);
@@ -452,6 +477,7 @@ export function captureBaseline(snapshot) {
     annualRevision: view && view.source ? view.source.annualRevision : null,
     year,
     cropTreeCount: summary ? summary.cropTreeCount : null,
+    basalAreaM2PerHa: isNumber(summary?.basalAreaM2PerHa) ? summary.basalAreaM2PerHa : null,
     cropTreeIds: view && Array.isArray(view.areas) ? view.areas.map((a) => ({ areaId: a.areaId, ids: a.cropTreeIds.slice() })) : [],
     plantedIds,
     reviewTargetYear: reviewTargetOf(preview, year),

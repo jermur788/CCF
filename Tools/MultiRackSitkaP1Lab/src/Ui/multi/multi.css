@@ -1604,6 +1604,7 @@ button.plan-remove { display: inline-flex; align-items: center; gap: .25rem; min
 .advance-pill .advance-more { min-width: 0; min-height: 0; width: 44px; height: 100%; padding: 0; border: 0; border-left: 1px solid rgba(18, 48, 43, .25); border-radius: 0 999px 999px 0; background: transparent; color: var(--s2-butter-ink); font-size: 1.05rem; }
 .advance-pill .advance:hover, .advance-pill .advance-more:hover { background: var(--s2-butter-hover); }
 .advance-pill .advance:disabled { border: 0; background: transparent; color: rgba(18, 48, 43, .55); }
+.ov-top-right:has(#advance-menu:not([hidden])) { z-index: 7; }
 .advance-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 12; display: grid; gap: 4px; width: 19rem; padding: 6px; border: 1px solid var(--ov-edge); border-radius: 14px; background: var(--ov-bg); box-shadow: var(--s2-shadow); }
 .advance-menu-item { display: grid; justify-items: start; gap: .1rem; width: 100%; min-height: 0; padding: .5rem .75rem; border: 0; border-radius: 10px; background: transparent; color: var(--text); text-align: left; }
 .advance-menu-item:hover { background: rgba(238, 243, 230, .08); }

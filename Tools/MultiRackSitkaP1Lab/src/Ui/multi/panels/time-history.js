@@ -3,7 +3,7 @@ import { announce, applyPayload, call, clearAlert, currentFence, lockCommands, r
 import { reread } from '../commands.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { el, fixed, label, lightIndexText, plural, table } from '../dom.js';
-import { treeLabel, areaShort, byId, draftTotal, isEconomyEnabled, isMultiLaneStand, pct1, reviewStopText, scotsPineEcology, speciesLabel, state } from '../store.js';
+import { treeLabel, areaShort, byId, draftTotal, isEconomyEnabled, isMultiLaneStand, hooks, pct1, reviewStopText, scotsPineEcology, speciesLabel, state } from '../store.js';
 import { showPane } from './work-plan.js';
   // ---- Phase 1 Step 2: Skip to Review, On-Demand History Drawer, and On-Demand Structure Panel -----------------------
 
@@ -205,6 +205,7 @@ import { showPane } from './work-plan.js';
     byId('history-drawer-title').focus();
     loadHistoryIndex(null, false);
     loadHistoryTimeline();
+    if (hooks.renderAll) hooks.renderAll();
   }
 
   // ---- CCF-2D-UI-REDESIGN R7–R10: graphical History ----------------------------------------------------------------------
