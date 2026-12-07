@@ -273,3 +273,5 @@ Independent R4 review (`REVIEW-VERDICT-R4.md` on `review/multi-2d-playtest-ui-co
 Not run (per packet): browser matrices, Edge/CDP, `selftest.sh`, Core.Tests, Unity. The new copy is checked by code inspection only; nobody has read it in the rendered `?` card.
 
 R5 copy repair: the `?` card W A S D / Arrows row now says a press steps the matching enabled pad button only when the page handles the key; in 2.5D, while the view has the keys, they glide the camera instead; arrow keys inside the right-hand panel, menus and other arrow-key controls stay with that control. No other row or file changed; gates a-d re-run PASS, `.p0ref` hash unchanged.
+
+R6 copy repair: removed the final clause about arrow keys staying with the right-hand panel, menus and other arrow-key controls from the `?` card W A S D / Arrows row (2.5D canvas capture can take arrows from a focused More-menu item); no widget claim remains. No other row or file changed; gates a-d re-run PASS, `.p0ref` hash unchanged.
