@@ -43,12 +43,12 @@ None / none / none. Tutorial step ids, order, `kind`, `check`, `progress`, `base
 | # | Requirement | Status | Where |
 |---|---|---|---|
 | 1 | Eradicate "walk the plot"; Step 1 title/prompt/note/how; optional `title` seam | PASS | `lessons/01-reading-releasing.js:67-70`; `runner.js:683`, `runner.js:802-806` (`stepHeadline`). `grep -rin "walk the plot" src/Ui/multi/tutorial` → zero hits |
-| 2 | Zoom-first instruction + "cannot pan while fitted" | PASS | `01-reading-releasing.js:69` (note), `:70` (how). Clause verified — see below |
+| 2 | Zoom-first instruction + "cannot pan while fitted" | PASS (after REPAIR 2; review B2) | `01-reading-releasing.js:70` (note), `:71` (how). The how now scopes the lockout to the 2D map ("pad on the 2D map: it stays disabled there…"); the 2.5D pad works at fit. See KNOWN COPY/LAYOUT MISMATCH in REPAIR 2: the 2D pad is hidden by `multi.css:1718` |
 | 3 | Correct 2.5D drag directions | PASS | `01-reading-releasing.js:57` |
-| 4 | Overlays spotlight on Step 4 (`crop`) | PASS | `runner.js:843-845`; `01-reading-releasing.js:94` |
+| 4 | Overlays spotlight on Step 4 (`crop`) | PASS by source/unit (after REPAIR 2; review B1); visible cue NOT browser-verified | `runner.js:830-870` (inline `!important` paint + shared `clearSpotlights()`), `runner.js:1211` (Escape); `01-reading-releasing.js:95` |
 | 5 | Habitat Tree context for disabled competitor selection | PASS | `01-reading-releasing.js:131` (note), `:133` (why); mechanical facts in `how` kept verbatim |
 | 6 | wave1 right-click tip + Show Crop Candidates reminder | PASS (after REPAIR 1) | `01-reading-releasing.js:140` (reminder in note), `:141` (tip in how). Was PARTIAL only because middle-click queueing does not exist at this base; REPAIR 1 removed the middle-click instruction from `mark.how`, so `Add to Fell plan` (with 1 to 5 / Tree-tab boxes) is the only taught route |
-| 7 | Woodland vs Trees lens purposes | PASS | `01-reading-releasing.js:69` (Woodland = stand overview), `:78` (Trees = stem-by-stem view) |
+| 7 | Woodland vs Trees lens purposes | PASS (after REPAIR 2; review B3) | `01-reading-releasing.js:70` (Woodland = stand overview), `:79` (Trees = stem-by-stem view, plus candidate halos and numbered competitor marks, stated as lens-independent) |
 
 ### Requirement 2 — fitted-view pan claim: VERIFIED (taught)
 
@@ -170,3 +170,63 @@ Gates (from `Tools/MultiRackSitkaP1Lab`, `export PATH=$HOME/.local/node/bin:/usr
 | 6 15.0% warning | `ok - thinningTotalReduction measures the draft/approved plan against the step baseline, or reports nothing` and `ok - the warning copy names the 15.0% target and the second minimum-fee visit` |
 
 LF-only / no-BOM on both edited files: clean (0 CR, first bytes `//`). `grep -i middle` over `tutorial/lessons/*.js` now hits only the header comment's removal note. Requirement 6 is now **PASS**. Not verified: no browser/runtime check (forbidden by packet).
+
+## REPAIR 2 (review findings)
+
+Bounded repair of the independent review at `4f01f444` (`review/multi-2d-playtest-tutorial-polish-v1`, verdict NEEDS CHANGES on 1483fee5: B1, B2, B3), plus the owner's ruling on the 2D pad. Started from `1483fee5` (clean, equal to origin). Edits only in `tutorial/runner.js`, `tutorial/lessons/01-reading-releasing.js`, `tests/tutorial-planting/chapter2.test.mjs` and this handoff. `multi.css`, `main.js` and `data-next-action` were not touched. The Overlays button is not marked as the next action.
+
+### B1: Overlays spotlight hidden during Step 4
+
+Cause (confirmed): during the crop step `main.js` puts `data-next-action` on `#inspector-empty` / `#crop-button`, and `multi.css:1320` `body:has([data-next-action]) .tutorial-spotlight:not([data-next-action]) { outline: none !important; box-shadow: none !important; }` removes the Overlays outline for the whole step.
+
+Fix (`runner.js:830-870, 1211`):
+- `paintInlineSpotlight(node)` sets `outline: 3px solid var(--gold-edge)`, `outline-offset: 2px` and `box-shadow: 0 0 0 5px rgba(241, 213, 142, .25)`. Each uses `style.setProperty(…, 'important')`, and the node is marked with `data-tutorial-spotlight-inline`. The values are copied from `multi.css:1085` `.tutorial-spotlight`. An inline `!important` declaration outranks a stylesheet `!important`.
+- `clearSpotlights()` removes the `tutorial-spotlight` class, then finds every `[data-tutorial-spotlight-inline]` node, even one that has already lost the class, and removes the three inline properties and the marker.
+- `applySpotlight()` starts with `clearSpotlights()`. The `overlays` case adds the class (as before) and calls `paintInlineSpotlight(btn)`.
+- `tutorialEscape()` now calls `clearSpotlights()` instead of its own class-only loop, so Escape also removes the inline paint. `ui.spotlightHiddenFor` is unchanged, so the step does not move and the spotlight stays hidden for that step.
+- A code comment gives the reason and marks this as a bridge until the `multi.css` owner changes the rule.
+
+### B2: observe.how lockout scoped to 2D
+
+**observe.how**
+> Make sure the Woodland lens is active, check the baseline numbers in the top bar, then click any tree on the map. To look around both racks, zoom in first with + (or the scroll wheel in the 2.5D Stand view), then pan with the W, N, S and E pad on the 2D map: it stays disabled there while the view is fitted to the whole stand.
+
+Only "on the 2D map" and "there" were added. The pad mention is kept as ruled, and no new pad guidance was added.
+
+### B3: Trees lens note
+
+**trees.note**
+> Lenses only change what you see—they never alter the woodland. Woodland gave you the stand overview; Trees is the stem-by-stem view: each tree's diameter (DBH), height and stem form, with the selected tree and prune markers in its map key. Two other stem marks can appear in any lens, in both the 2D and 2.5D views: candidate halos when you switch on Show Crop Candidates or Show Habitat Candidates in Overlays, and numbered competitor marks around a Crop Tree while it is selected.
+
+Facts used come from the repair packet, which was itself verified against the review's citations (`main.js:642-647`, `map/renderer-svg.js:625-635, 795-806, 1645-1648, 1760-1776`). Neither mark is described as Trees-only.
+
+### KNOWN COPY/LAYOUT MISMATCH (report only; owner ruling, tutorial copy stays as ruled)
+
+`multi.css:1718` has `.ov-foot .nav-pad { display: none; }` with no condition, and the 2D SVG map has no drag-pan (`map/renderer-svg.js` has no pointerdown, pointermove or mousedown handler). The pad still exists in `multi.html:726`. As a result, players do not currently see the W, N, S and E pad that `camera.note`, `observe.note` and `observe.how` name for the 2D map. The durable fix belongs to the parallel lane that owns `multi.css`, which should un-hide the pad or decide otherwise. **It must land before playtest.** This lane does not change the tutorial copy for it.
+
+### Tests
+
+`tests/tutorial-planting/chapter2.test.mjs` §4b gains two reporting groups (50 → 52). No existing assertion was changed or removed.
+- `ok - Overlays spotlight survives the next-action suppression inline and Escape clears it`: the overlays case calls `paintInlineSpotlight(btn)`; the paint function sets the three properties with `'important'` and the exact multi.css values and marks the node; `clearSpotlights()` removes all three inline properties, the class and the marker; `applySpotlight` begins with `clearSpotlights()`; `tutorialEscape` calls `clearSpotlights()`.
+- `ok - Observe lockout is 2D-scoped; Trees note names candidate halos and numbered competitor marks`: covers the exact new observe.how clause, the Trees note naming candidate halos with both Overlays filters, numbered competitor marks with their condition, and "in any lens" / "both the 2D and 2.5D views".
+
+These are source-level checks because `runner.js` needs a DOM. They prove the wiring, not the computed style.
+
+### Gates
+
+From `Tools/MultiRackSitkaP1Lab` in WSL, `export PATH=$HOME/.local/node/bin:/usr/bin:/bin`, on the working tree committed as REPAIR 2:
+
+| Gate | Result line |
+|---|---|
+| 1 dotnet build Release | `Build succeeded.` / `0 Warning(s)` / `0 Error(s)` |
+| 2 module-graph | `MODULE-GRAPH PASS: 39 modules, acyclic, all reachable from main.js, 1 module script tag; …` |
+| 3 intro contract | `INTRO-CONTRACT-SUMMARY checks=128 failed=0` |
+| 4 chapter2 | `52 tutorial-planting assertions PASS` |
+| 5 encyclopedia | `ENCYCLOPEDIA-TEST-SUMMARY checks=29 failed=0` |
+
+LF-only on all three edited source/test files and on this handoff (0 CR).
+
+### Not verified
+
+- There was no browser run. That the Overlays outline is actually visible during Step 4, that it beats `multi.css:1320` in a real cascade, and that Escape clears it on screen were all checked from source and unit assertions only. A rendered check is still required at the combine.
+- If the `multi.css` lane changes `:1320`, the inline bridge becomes redundant but harmless, and it can be removed then.

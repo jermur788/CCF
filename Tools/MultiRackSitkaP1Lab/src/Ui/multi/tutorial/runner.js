@@ -827,10 +827,35 @@ function renderLearnTab() {
   if (top) setFlagAttribute(top, 'data-news', ui.news);
 }
 
+// The Overlays spotlight is also painted inline. multi.css suppresses the outline and shadow of every spotlight without
+// data-next-action while a next-action cue is present (body:has([data-next-action]) ... outline: none !important), and the
+// Crop Tree step always carries a Next cue on another control, so the class alone stays invisible there. An inline
+// !important declaration outranks a stylesheet !important, which is the only way to win without editing multi.css. This is
+// a bridge until the multi.css owner changes that rule; the values are copied from multi.css .tutorial-spotlight.
+const INLINE_SPOTLIGHT_ATTR = 'data-tutorial-spotlight-inline';
+
+function paintInlineSpotlight(node) {
+  node.style.setProperty('outline', '3px solid var(--gold-edge)', 'important');
+  node.style.setProperty('outline-offset', '2px', 'important');
+  node.style.setProperty('box-shadow', '0 0 0 5px rgba(241, 213, 142, .25)', 'important');
+  node.setAttribute(INLINE_SPOTLIGHT_ATTR, '');
+}
+
+// Removes every spotlight: the shared class and any inline paint, found by its marker even if the class is already gone.
+function clearSpotlights() {
+  for (const node of document.querySelectorAll('.tutorial-spotlight')) node.classList.remove('tutorial-spotlight');
+  for (const node of document.querySelectorAll('[' + INLINE_SPOTLIGHT_ATTR + ']')) {
+    node.style.removeProperty('outline');
+    node.style.removeProperty('outline-offset');
+    node.style.removeProperty('box-shadow');
+    node.removeAttribute(INLINE_SPOTLIGHT_ATTR);
+  }
+}
+
 // Spotlight targets: a lens button, the Work Plan tab and summary link, the Overlays button in the lens dock, or the focal
 // Crop Tree halo on the map.
 function applySpotlight(lesson, entry, step) {
-  for (const node of document.querySelectorAll('.tutorial-spotlight')) node.classList.remove('tutorial-spotlight');
+  clearSpotlights();
   let halo = null;
   const key = stepKey(lesson, step);
   if (step && step.spotlight && ui.spotlightHiddenFor !== key) {
@@ -842,7 +867,7 @@ function applySpotlight(lesson, entry, step) {
       for (const node of document.querySelectorAll('[data-pane-button="plan"], #view-plan, #workplan-open')) node.classList.add('tutorial-spotlight');
     } else if (spot === 'overlays') {
       const btn = document.getElementById('overlays-toggle');
-      if (btn) btn.classList.add('tutorial-spotlight');
+      if (btn) { btn.classList.add('tutorial-spotlight'); paintInlineSpotlight(btn); }
     } else if (spot === 'focal-crop' && entry.thenSnapshot) {
       halo = { areaId: entry.thenSnapshot.areaId, treeId: entry.thenSnapshot.treeId };
     }
@@ -1183,7 +1208,7 @@ export function tutorialEscape() {
   const shown = document.querySelector('.tutorial-spotlight') !== null || state.tutorialHalo !== null;
   if (!step || !shown) return false;
   ui.spotlightHiddenFor = stepKey(lesson, step);
-  for (const node of document.querySelectorAll('.tutorial-spotlight')) node.classList.remove('tutorial-spotlight');
+  clearSpotlights();
   if (state.tutorialHalo !== null) { state.tutorialHalo = null; queueRender(); }
   return true;
 }

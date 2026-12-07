@@ -430,6 +430,38 @@ function staticSuite() {
     'applySpotlight lights #overlays-toggle with the tutorial-spotlight class');
   ok('Overlays spotlight case is wired and used by the crop step');
 
+  // Review B1 (REPAIR 2): multi.css suppresses non-next-action spotlights while a Next cue exists, so the Overlays case also
+  // paints the outline inline with !important, and one shared clear path undoes it for applySpotlight and Escape.
+  assert.ok(/spot === 'overlays'[\s\S]{0,200}paintInlineSpotlight\(btn\)/.test(runner), 'overlays case paints the inline spotlight');
+  const paintSrc = runner.match(/function paintInlineSpotlight\(node\) \{([\s\S]*?)\n\}/);
+  assert.ok(paintSrc, 'paintInlineSpotlight is defined');
+  assert.ok(paintSrc[1].includes("setProperty('outline', '3px solid var(--gold-edge)', 'important')"), 'inline outline is important');
+  assert.ok(paintSrc[1].includes("setProperty('outline-offset', '2px', 'important')"), 'inline outline-offset');
+  assert.ok(paintSrc[1].includes("setProperty('box-shadow', '0 0 0 5px rgba(241, 213, 142, .25)', 'important')"), 'inline box-shadow matches multi.css');
+  assert.ok(paintSrc[1].includes('setAttribute(INLINE_SPOTLIGHT_ATTR'), 'painted node is marked for the clear path');
+  const clearSrc = runner.match(/function clearSpotlights\(\) \{([\s\S]*?)\n\}/);
+  assert.ok(clearSrc, 'clearSpotlights is defined');
+  for (const prop of ['outline', 'outline-offset', 'box-shadow']) {
+    assert.ok(clearSrc[1].includes("removeProperty('" + prop + "')"), 'clear path removes inline ' + prop);
+  }
+  assert.ok(clearSrc[1].includes("classList.remove('tutorial-spotlight')") && clearSrc[1].includes('removeAttribute(INLINE_SPOTLIGHT_ATTR)'),
+    'clear path removes the class and the inline marker');
+  const applySrc = runner.match(/function applySpotlight\(lesson, entry, step\) \{\n([\s\S]*?)\n\}/);
+  assert.ok(applySrc && /^\s*clearSpotlights\(\);/.test(applySrc[1]), 'applySpotlight starts with the shared clear path');
+  const escapeSrc = runner.match(/export function tutorialEscape\(\) \{\n([\s\S]*?)\n\}/);
+  assert.ok(escapeSrc && escapeSrc[1].includes('clearSpotlights();'), 'tutorialEscape uses the shared clear path');
+  ok('Overlays spotlight survives the next-action suppression inline and Escape clears it');
+
+  assert.ok(observe.how.includes('then pan with the W, N, S and E pad on the 2D map: it stays disabled there while the view is fitted to the whole stand.'),
+    'observe how scopes the fitted-view lockout to the 2D map');
+  const treesNote = ch1('trees').note;
+  assert.ok(/candidate halos/.test(treesNote) && /Show Crop Candidates/.test(treesNote) && /Show Habitat Candidates/.test(treesNote),
+    'trees note names candidate halos and the Overlays filters that draw them');
+  assert.ok(/numbered competitor marks/.test(treesNote) && /Crop Tree while it is selected/.test(treesNote),
+    'trees note names numbered competitor marks and when they draw');
+  assert.ok(/in any lens/.test(treesNote) && /both the 2D and 2\.5D views/.test(treesNote), 'trees note does not imply the marks are Trees-only');
+  ok('Observe lockout is 2D-scoped; Trees note names candidate halos and numbered competitor marks');
+
   assert.ok(runner.includes("{ id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step))"), 'card headline uses stepHeadline');
   assert.ok(/const text = step \? step\.prompt : ''/.test(runner), 'top-bar prompt keeps rendering step.prompt');
   const headlineSrc = runner.match(/export function stepHeadline\(step\) \{\n([^}]*)\n\}/);
