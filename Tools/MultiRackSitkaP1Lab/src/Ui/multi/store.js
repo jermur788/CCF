@@ -163,15 +163,16 @@
     }),
   });
   // The ? card (playtest R2). Every row describes a control that works today; keep it in step with main.js onKeyDown, the
-  // 2D renderer's left-drag pan and the 2.5D stand view's own mouse controls (left-drag turns it, right-drag pans it).
+  // 2D renderer's left-drag pan and the 2.5D stand view's own mouse controls (left-drag pans it, right-drag orbits it, the
+  // wheel zooms; WASD / arrows glide it camera-relative while the 2.5D view owns the keys).
   export const SHORTCUTS = Object.freeze([
-    ['Left-drag', 'Pan the 2D map once you have zoomed in. In the 2.5D stand view, left-drag turns (rotates) the view.'],
-    ['Right-drag', 'Pan the 2.5D stand view. (A right-click without dragging marks the selected tree as a Crop Tree.)'],
-    ['W A S D / Arrows', 'Pan with the on-screen pad: up, left, down, right. On the 2D map that is west, south, east, north.'],
-    ['N / E', 'Pan north / east (the N and E pad buttons).'],
+    ['Left-drag', 'Pan the 2D map once you have zoomed in. In the 2.5D stand view, left-drag pans across the ground.'],
+    ['Right-drag', 'Rotate (orbit) the 2.5D stand view. (A right-click without dragging still marks the selected tree as a Crop Tree.)'],
+    ['Mouse wheel', 'Zoom the 2.5D stand view in or out.'],
+    ['W A S D / Arrows', 'Pan. On the 2D map they press the on-screen pad (up, left, down, right = west, south, east, north). In the 2.5D stand view they glide the camera forward, left, back and right.'],
+    ['N / E', 'Pan north / east (the N and E pad buttons; the N S E W pad also pans the 2.5D stand view).'],
     ['1 – 5', 'With a Crop Tree selected: tick or untick competitor 1–5. Otherwise: switch lens (Woodland, Trees, Regeneration, Harvesting, Habitat).'],
     ['Spacebar', 'Add the ticked competitors to the Fell Plan (a Crop Tree must be selected with at least one competitor ticked).'],
-    ['Middle-click', 'In the 2.5D stand view, middle-click the selected Crop Tree to add the ticked competitors as well.'],
     ['[ / ]', 'Focus the previous / next rack'],
     ['H', 'Open or close the Woodland History drawer'],
     ['M', 'Toggle single-rack focus vs focused rack with its neighbours'],
