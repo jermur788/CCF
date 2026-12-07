@@ -2347,8 +2347,6 @@ body[data-encyclopedia="open"] .start-menu-panel, body[data-encyclopedia="open"]
 .explain-more-row:has(> #explain-more[hidden]) { display: none; }
 .tutorial-why-more { margin: .35rem 0 0; }
 /* ---- Playtest fixes lane 2 (controls, undo Fell, Work Plan, Growth & Response) ---- */
-/* R3: engine refusal codes (e.g. CropAlreadyPlannedForFell) are for support, not players: the alert keeps the plain message. */
-#alert p > code:first-child { display: none; }
 .crop-conflict-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0 0; }
 .insp-remove-row { margin-top: .35rem; }
 /* R4: the whole "before → after · x.x % reduction" reading stays visible: it wraps instead of ending in an ellipsis. */

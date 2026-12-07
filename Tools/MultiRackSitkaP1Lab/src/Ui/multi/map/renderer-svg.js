@@ -2032,6 +2032,12 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     if (!mapEl || typeof mapEl.addEventListener !== 'function' || typeof mapEl.getScreenCTM !== 'function') return;
     const end = (event) => {
       if (!panPress || event.pointerId !== panPress.id) return;
+      // A quick release can arrive before the queued animation frame has applied the last move: apply it now, so a short
+      // drag past the threshold is never lost when the press is cleared below.
+      if (panPress.moved && panFrame && event.type === 'pointerup') {
+        window.cancelAnimationFrame(panFrame);
+        applyDragPan();
+      }
       if (panPress.moved) {
         suppressNextClick = true;
         if (typeof mapEl.releasePointerCapture === 'function' && mapEl.hasPointerCapture && mapEl.hasPointerCapture(event.pointerId)) {

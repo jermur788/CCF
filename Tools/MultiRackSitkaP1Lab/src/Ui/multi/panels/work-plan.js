@@ -160,14 +160,20 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     if (Number.isFinite(before) && before === after) return values + ' · no change';
     const reduction = basalAreaReduction(before, after);
     if (reduction === null) return values;
-    return values + ' · ' + percentOneDecimalDown(Math.abs(reduction)) + (reduction > 0 ? ' % reduction' : ' % increase');
+    return values + ' · ' + percentForThreshold(Math.abs(reduction)) + (reduction > 0 ? ' % reduction' : ' % increase');
   }
 
-  // Playtest R4: one decimal place, cut down rather than rounded, so a 14.96 % thinning reads 14.9 %, never 15.0 % — the
-  // shown figure can never claim more than the same basalAreaReduction() value Chapter 1's 15 % check reads. The tiny
-  // allowance only absorbs binary floating-point error (e.g. 14.7 stored as 14.699999…).
-  function percentOneDecimalDown(value) {
-    return (Math.floor(value * 10 + 1e-6) / 10).toFixed(1);
+  // Chapter 1 asks for a basal-area reduction of at least 15 %, read from the same basalAreaReduction() value used above.
+  const THINNING_THRESHOLD_PERCENT = 15;
+
+  // Playtest R4: one decimal place, cut down rather than rounded, so a 14.96 % thinning reads 14.9 %. The tiny allowance
+  // absorbs binary floating-point error (14.7 stored as 14.699999… still reads 14.7). It could lift a value just under the
+  // threshold to "15.0", so a final guard keeps any exact value below 15 % at 14.9: the Work Plan never claims a threshold
+  // that Chapter 1's check would refuse.
+  function percentForThreshold(value) {
+    const shown = Math.floor(value * 10 + 1e-6) / 10;
+    if (value < THINNING_THRESHOLD_PERCENT && shown >= THINNING_THRESHOLD_PERCENT) return (THINNING_THRESHOLD_PERCENT - 0.1).toFixed(1);
+    return shown.toFixed(1);
   }
 
   // Read-only: asks the server for the whole-woodland basal area with and without the current plan's Fell set. A result is
@@ -187,6 +193,7 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     if (p && p.before && p.after && p.sessionId === state.view.sessionId && p.planStateRevision === state.view.planStateRevision) {
       state.planProjection = p;
     } else {
+      // Internal marker only; the Work Plan shows plain text whenever it is set.
       state.planProjectionError = outcome.kind === 'refused' || outcome.kind === 'guard' ? outcome.refusal.code : 'Transport';
       // Repair 1 (F-005): forget the key so closing and reopening the plan retries the same reading.
       state.planProjectionKey = null;
@@ -241,7 +248,7 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     // Not state.busy: a render during a command is not repeated when it ends (onBatchPruneQueue ignores a busy page itself).
     const busy = state.lock !== null || state.batch !== null || state.queueRunning;
     if (!current || !current.quote) {
-      metrics.textContent = current && current.refusal ? 'Quote unavailable (' + current.refusal.code + ').' : 'Reading the engine quote…';
+      metrics.textContent = current && current.refusal ? 'Quote unavailable right now.' : 'Reading the engine quote…';
       excluded.textContent = '';
       why.textContent = '';
       button.disabled = true;
@@ -285,7 +292,7 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     const p = currentPlanProjection();
     const baValue = p ? basalAreaChange(p.before.basalAreaM2PerHa, p.after.basalAreaM2PerHa, 1) : 'Projection unavailable';
     const baNote = p ? 'm²/ha · whole woodland · ' + (p.fellSet === 'None' ? 'no Fell planned' : p.fellSet.toLowerCase() + ' Fell set')
-      : state.planProjectionError ? 'Not current (' + state.planProjectionError + ')' : 'Reading the server projection…';
+      : state.planProjectionError ? 'Not current: the projection could not be read' : 'Reading the server projection…';
     const floorNote = h ? (h.minimumJobFloorApplied ? 'Minimum fee applied (' + econ.minimumHarvestFloorDisplay + ')' : 'Minimum fee not applied') : offNote;
     box.replaceChildren(
       metric('Trees marked for Fell', String(fells), plan ? 'approved plan' : 'pending', { 'data-metric': 'fells' }),
@@ -1074,12 +1081,7 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
       pendingPlantings().length + approvedPlantings().length + pendingSalvage().length + approvedSalvage().length;
   }
 
-  export function showPane(requested) {
-    // Playtest R5: a one-shot redirect set by main.js for the tutorial's "Show me how" on the Then vs. Now step, which still
-    // asks for Learn although the comparison now sits in History (Growth & Response).
-    const redirect = state.paneRedirect;
-    const name = redirect && redirect.from === requested ? redirect.to : requested;
-    if (redirect && redirect.from === requested) state.paneRedirect = null;
+  export function showPane(name) {
     if (!PANES.includes(name)) return;
     // CCF-2D-FULLSCREEN R5: opening any inspector view (tree, Work Plan, Learn, …) expands a collapsed inspector.
     if (typeof hooks.expandInspector === 'function') hooks.expandInspector();

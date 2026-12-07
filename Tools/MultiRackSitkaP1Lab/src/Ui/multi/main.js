@@ -1358,7 +1358,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     wave1: releaseWaveControl,
     execute1: planControl,
     advance1: advanceControl,
-    compare1: () => viaPane('learn', byId('learn-then-now')),
+    compare1: () => viaPane('history', byId('learn-then-now')),
     wave2: releaseWaveControl,
     advance2: advanceControl,
     wave3: releaseWaveControl,
@@ -2204,7 +2204,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     } else if (outcome.kind === 'refused') {
       if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Map selection');
       else applyPayload(outcome.payload, false);
-      if (state.lock) showLockAlert('Refused: Map selection (' + outcome.payload.refusal.code + '). Nothing was selected.');
+      if (state.lock) showLockAlert('Refused: Map selection. Nothing was selected.');
       else showRefusal('Map selection', outcome.payload.refusal);
     } else if (outcome.kind === 'budget') {
       showBudgetExceeded('Map selection', outcome.budget);
@@ -2911,16 +2911,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     document.documentElement.addEventListener('keydown', onKeyDown);
     document.documentElement.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', () => { spaceQueuedCompetitors = false; });
-    // Playtest R5: the lesson step that compares then and now (Chapter 1 "compare1") still asks for the Learn pane, but the
-    // comparison now lives in History under Growth & Response. Its "Show me how" button is caught here, before the tutorial's
-    // own click handler runs, and that one pane request is sent to History instead. A plain Learn click is unaffected.
-    document.addEventListener('click', (event) => {
-      if (!event.target || !event.target.closest || !event.target.closest('#tutorial-show-how')) return;
-      const tutorial = tutorialDiscoveryState();
-      if (!tutorial || tutorial.lessonId !== '01-reading-releasing' || tutorial.activeStepId !== 'compare1') return;
-      state.paneRedirect = { from: 'learn', to: 'history' };
-      window.setTimeout(() => { state.paneRedirect = null; }, 0);
-    }, true);
     byId('legend-hide').addEventListener('click', () => setLegendExpandedState(false, true));
     byId('legend-toggle').addEventListener('click', () => setLegendExpandedState(!state.legendExpanded, true));
     for (const id of ['side', 'legend-panel', 'history-drawer', 'explain-popover']) {

@@ -305,7 +305,7 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
         result.refused = { treeId, code: outcome.payload.refusal.code, message: outcome.payload.refusal.message };
         await publishAfterReply(outcome.payload);
       } else if (outcome.kind === 'budget') {
-        result.unconfirmed = { treeId, budget: true, detail: 'the reply exceeded the active payload budget (MultiViewPayloadBudgetExceeded, HTTP 503) ' +
+        result.unconfirmed = { treeId, budget: true, detail: 'the reply exceeded the active payload budget (HTTP 503) ' +
           'after the request reached the engine; the order may have been added' };
       } else if (outcome.kind === 'guard') {
         result.guard = { treeId, status: outcome.status, code: outcome.error.code, message: outcome.error.message };
@@ -374,12 +374,12 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
       el('button', { type: 'button', class: 'link-button', 'data-batch': 'dismiss', 'aria-label': 'Dismiss the Add result' }, '× Dismiss'));
     const parts = [el('p', null, 'Added as pending (not felled): ', el('span', { class: 'mono' }, listIds(result.confirmed.map(treeLabel))))];
     if (result.refused) {
-      parts.push(el('p', null, 'Refused: ', el('span', { class: 'mono' }, treeLabel(result.refused.treeId)), ' — ',
-        el('code', null, result.refused.code), ' ' + result.refused.message));
+      parts.push(el('p', { 'data-refusal-code': result.refused.code }, 'Refused: ', el('span', { class: 'mono' }, treeLabel(result.refused.treeId)),
+        ' — ' + result.refused.message));
     }
     if (result.guard) {
-      parts.push(el('p', null, 'Refused by server: ', el('span', { class: 'mono' }, treeLabel(result.guard.treeId)), ' — ',
-        el('code', null, result.guard.code), ' (HTTP ' + result.guard.status + ') ' + result.guard.message));
+      parts.push(el('p', { 'data-refusal-code': result.guard.code }, 'Refused by server: ', el('span', { class: 'mono' }, treeLabel(result.guard.treeId)),
+        ' — ' + result.guard.message + ' (HTTP ' + result.guard.status + ')'));
     }
     if (result.unconfirmed) {
       parts.push(el('p', null, 'Unconfirmed: ', el('span', { class: 'mono' }, treeLabel(result.unconfirmed.treeId))));

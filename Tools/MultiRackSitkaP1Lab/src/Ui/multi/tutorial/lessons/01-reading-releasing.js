@@ -167,9 +167,9 @@ export const LESSON = Object.freeze({
       kind: 'read',
       prompt: 'Inspect your Crop Tree\'s growth curve and top-bar deltas.',
       note: 'Look at how Avg diameter (cm) and Basal area (m²/ha) in the status bar have shifted since Thinning 1. The status bar now shows the change since that thinning beside Avg diameter, for example "Avg diameter 24.3 cm (+1.8 cm since Thinning 1)".',
-      how: 'Click your original Crop Tree on the map and read Diameter growth in its Tree panel (its DBH at the start, at the thinning and now), then read the Then vs. Now panel in Learn (the Learn button at the top right), which sets its earlier trunk diameter, height and crown radius beside today\'s.',
+      how: 'Click your original Crop Tree on the map and read Diameter growth in its Tree panel (its DBH at the start, at the thinning and now), then open History (More → Results) and read the Then vs. Now panel under Growth & Response, which sets its earlier trunk diameter, height and crown radius beside today\'s.',
       why: 'Watching both individual Crop Trees and stand-wide Average DBH tells you whether your first thinning gave enough room—or if crowns are already closing back in.',
-      showMe: Object.freeze({ pane: 'learn', focusId: 'learn-then-now' }),
+      showMe: Object.freeze({ pane: 'history', focusId: 'learn-then-now' }),
     }),
     Object.freeze({
       id: 'historyOpen',

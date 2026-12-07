@@ -305,7 +305,7 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     box.hidden = false;
     if (detail.pending || detail.refusal) {
       list.replaceChildren();
-      note.textContent = detail.pending ? 'Reading the engine growth record…' : 'Growth record unavailable (' + detail.refusal.code + ').';
+      note.textContent = detail.pending ? 'Reading the engine growth record…' : 'Growth record unavailable right now.';
       box.removeAttribute('data-growth-rows');
       return;
     }
@@ -391,7 +391,7 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     const detail = scotsPineTreeDetail(areaId, tree.treeId);
     if (!detail) return [];
     if (detail.pending) return [pair('Site moisture', 'Reading the Core site detail…', 'wide')];
-    if (detail.refusal) return [pair('Site moisture', 'Unavailable (' + detail.refusal.code + ')', 'wide')];
+    if (detail.refusal) return [pair('Site moisture', 'Unavailable', 'wide')];
     const t = detail.tree;
     const rows = [
       pair('Site moisture', t.moistureLabel + (t.habitatCaution ? ' · habitat-protection caution' : ''), 'wide'),
@@ -451,7 +451,7 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     const detail = birchAlderTreeDetail(areaId, tree.treeId);
     if (!detail) return [];
     if (detail.pending) return [pair('Native broadleaf', 'Reading the Core species detail…', 'wide')];
-    if (detail.refusal) return [pair('Native broadleaf', 'Unavailable (' + detail.refusal.code + ')', 'wide')];
+    if (detail.refusal) return [pair('Native broadleaf', 'Unavailable', 'wide')];
     const t = detail.tree;
     if (!t.isNativeBroadleaf) return [];
     const rows = [];

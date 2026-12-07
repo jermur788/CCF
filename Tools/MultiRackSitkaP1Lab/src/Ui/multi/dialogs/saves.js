@@ -73,12 +73,12 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
     const outcome = await jsonCall('api/multi/saves', 'GET');
     if (outcome.kind !== 'ok' || !outcome.payload) {
       const notice = noticeOf(outcome);
-      saveStatus('Could not read the saved games list (' + notice.code + ').', 'bad');
+      saveStatus('Could not read the saved games list.', 'bad');
       return;
     }
     state.saves = outcome.payload.slots || [];
     if (outcome.payload.refusal) {
-      saveStatus(outcome.payload.refusal.code + ': ' + outcome.payload.refusal.message, 'warn');
+      saveStatus(outcome.payload.refusal.message, 'warn');
     }
     renderSaves();
   }
@@ -101,8 +101,7 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
           slot.economyEnabled === true ? el('span', { class: 'tag slot-ver' }, 'Money') : null),
         el('td', { class: 'num' }, slot.ecologicalYear === null || slot.ecologicalYear === undefined ? '–' : String(slot.ecologicalYear)),
         el('td', { class: 'num' }, slot.savedUtc || '–'),
-        el('td', { class: stateClass }, word,
-          slot.refusalCode ? el('span', { class: 'note' }, ' (' + slot.refusalCode + ')') : null,
+        el('td', slot.refusalCode ? { class: stateClass, 'data-refusal-code': slot.refusalCode } : { class: stateClass }, word,
           slot.backupExists && slot.backupLoadable ? el('span', { class: 'note' }, ' · backup available') : null),
         el('td', null, el('div', { class: 'slot-actions' }, ...actions)));
     });
@@ -158,7 +157,7 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
       return;
     }
     const notice = noticeOf(outcome);
-    saveStatus('Not saved (' + notice.code + '): ' + notice.message, 'bad');
+    saveStatus('Not saved: ' + notice.message, 'bad');
   }
 
   export function askLoad(slot) {
@@ -224,11 +223,11 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
       if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Load saved woodland');
       else applyPayload(outcome.payload, false);
       const notice = noticeOf(outcome);
-      saveStatus('Load refused (' + notice.code + '): ' + notice.message + ' The current forest is unchanged.', 'bad');
+      saveStatus('Load refused: ' + notice.message + ' The current forest is unchanged.', 'bad');
       return;
     }
     const notice = noticeOf(outcome);
-    saveStatus('Load not confirmed (' + notice.code + '): ' + notice.message + ' Re-read the current state before trying again.', 'bad');
+    saveStatus('Load not confirmed: ' + notice.message + ' Re-read the current state before trying again.', 'bad');
   }
 
   export function askRecover(slot) {
@@ -258,6 +257,6 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
       return;
     }
     const notice = noticeOf(outcome);
-    saveStatus('Backup not restored (' + notice.code + '): ' + notice.message, 'bad');
+    saveStatus('Backup not restored: ' + notice.message, 'bad');
   }
 

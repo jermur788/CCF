@@ -124,7 +124,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
       state.cellDetail = null;
       if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Inspect cell');
       else applyPayload(outcome.payload, false);
-      if (state.lock) showLockAlert('Refused: Inspect cell (' + outcome.payload.refusal.code + ').');
+      if (state.lock) showLockAlert('Refused: Inspect cell.');
       else showRefusal('Inspect cell', outcome.payload.refusal);
     } else if (outcome.kind === 'budget') {
       showBudgetExceeded('Inspect cell', outcome.budget);
@@ -317,10 +317,10 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
       parts.push(el('p', { class: 'alert-title' }, 'Queued ' + plural(r.queued.length, 'pending order', 'pending orders') + ' (not executed)'));
     }
     if (r.refused) {
-      parts.push(el('p', null, el('code', null, r.refused.code), ' — ' + r.refused.message));
+      parts.push(el('p', { 'data-refusal-code': r.refused.code }, r.refused.message));
     }
     if (r.guard) {
-      parts.push(el('p', null, el('code', null, r.guard.code), ' (HTTP ' + r.guard.status + ') — ' + r.guard.message));
+      parts.push(el('p', { 'data-refusal-code': r.guard.code }, r.guard.message + ' (HTTP ' + r.guard.status + ')'));
     }
     if (r.unconfirmed) {
       parts.push(el('p', null, 'Unconfirmed outcome — re-read required before further commands.'));
@@ -365,7 +365,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
     if (r.refused) {
       box.replaceChildren(
         el('p', { class: 'alert-title' }, 'Refused: Spot Clear'),
-        el('p', null, el('code', null, r.refused.code), ' — ' + r.refused.message));
+        el('p', { 'data-refusal-code': r.refused.code }, r.refused.message));
     } else if (r.order) {
       box.replaceChildren(
         el('p', { class: 'alert-title' }, 'Queued pending SpotClear (not executed)'),

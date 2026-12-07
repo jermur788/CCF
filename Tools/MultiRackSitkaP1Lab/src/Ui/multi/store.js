@@ -296,9 +296,8 @@
     hasUnsavedProgress: false,
     recipe: null,
     // Presentation only (playtest fixes lane 2): true while the open woodland is the Scenario 1 tutorial starter (Plant
-    // offers Sessile oak and European beech only), and a one-shot pane redirect for the moved Then vs. Now comparison.
+    // offers Sessile oak and European beech only).
     scenarioOneWoodland: false,
-    paneRedirect: null,
     experimentBadge: null,
     // Map-First Menu & Lenses UI state (strictly presentation/navigation only; zero forestry math).
     lens: 'woodland',
