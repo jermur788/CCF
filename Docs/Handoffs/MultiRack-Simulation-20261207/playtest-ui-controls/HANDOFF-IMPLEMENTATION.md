@@ -271,3 +271,5 @@ Independent R4 review (`REVIEW-VERDICT-R4.md` on `review/multi-2d-playtest-ui-co
 `.p0ref/SitkaLab.Core.dll` SHA-256 before and after the build: `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` (unchanged).
 
 Not run (per packet): browser matrices, Edge/CDP, `selftest.sh`, Core.Tests, Unity. The new copy is checked by code inspection only; nobody has read it in the rendered `?` card.
+
+R5 copy repair: the `?` card W A S D / Arrows row now says a press steps the matching enabled pad button only when the page handles the key; in 2.5D, while the view has the keys, they glide the camera instead; arrow keys inside the right-hand panel, menus and other arrow-key controls stay with that control. No other row or file changed; gates a-d re-run PASS, `.p0ref` hash unchanged.
