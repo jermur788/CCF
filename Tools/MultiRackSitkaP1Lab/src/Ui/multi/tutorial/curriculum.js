@@ -34,7 +34,23 @@ export const CHROME = Object.freeze({
   // second line counts every tree chosen to fell rather than "Crop Trees with competitors".
   progressCrops: (n, target) => 'Crop Trees marked: ' + n + ' of ' + target + (n >= target ? ' ✓' : ''),
   progressFells: (n, target) => 'Trees chosen to fell (in the Work Plan or already felled): ' + n + ' of ' + target + (n >= target ? ' ✓' : ''),
-  progressReleaseNote: 'These counts update as you work. Aim for 1–2 trees to fell around each Crop Tree.',
+  progressReleaseNote: 'These counts update as you work. Aim for 1–2 trees to fell around each Crop Tree, and keep releasing until the Work Plan reaches a 15–25% basal-area reduction.',
+  // Playtest fixes 20261207: the single first-thinning goal, and the warning shown before Execute while the plan is still
+  // under it. The figure is the engine's own basal-area reduction rounded to one decimal, so it always agrees with the
+  // Work Plan's 1-decimal reading, and the comparison is against 15.0 (never 15 exactly on a raw, unrounded value).
+  thinningGoalNote: 'Aim for at least 15% basal-area reduction across the woodland; 15–25% is a sound first thinning.',
+  thinningWarningLabelPlan: 'Before you execute. ',
+  thinningWarningLabelExecuted: 'Not far enough yet. ',
+  thinningUnderTargetPlan: (percent, withFee) => 'This plan would take basal area down by ' + percent +
+    ', which is under the 15.0% target. ' + (withFee
+      ? 'Executing now and thinning again later means a second harvest visit, and every visit carries the contractor’s minimum fee. '
+      : 'Executing now and thinning again later means a second harvest visit. ') +
+    'Add the next Crop Tree releases to this plan first.',
+  thinningUnderTargetExecuted: (percent, withFee) => 'Basal area is down ' + percent + ' so far, which is under the 15.0% target. ' +
+    (withFee
+      ? 'One plan that reaches 15–25% costs less than coming back for a second harvest visit, which carries the contractor’s minimum fee again. '
+      : 'One plan that reaches 15–25% avoids a second harvest visit. ') +
+    'Pick the next Crop Tree and add its closest rivals.',
   progressWaiting: (n) => 'Trees still waiting in the Work Plan: ' + n,
   progressPlantWaiting: (n) => 'Planting orders still in the Work Plan: ' + n,
   progressExecuted: (done) => 'Work Plan carried out in this wave: ' + (done ? 'yes ✓' : 'not yet'),

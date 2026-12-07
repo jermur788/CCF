@@ -1,7 +1,7 @@
 // Tutorial runner (SPEC-multi-2d-tutorial-part1-v1 §5.1, §5.2, TUT-P1-R03, R06, R08–R14, R22).
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
-import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reviewTargetOf } from './checks.js';
+import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, thinningTotalReduction } from './checks.js';
 import { CHROME, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
@@ -598,12 +598,32 @@ function renderProgress(step, snapshot, baseline) {
     if (planned !== null) items.push(line('planned-reduction', 'Reduction in this Work Plan: ' + percent(planned), planned, minimum));
     if (total !== null) items.push(line('total-reduction', 'Total after this plan: ' + percent(total), total, minimum));
     const progress = total ?? planned ?? actual;
-    if (progress !== null && progress < minimum) {
-      note = 'Aim for at least ' + minimum + '%. Mark a few more Crop Trees and add their closest competitors to the Work Plan.';
-    }
+    if (progress !== null && progress < minimum) note = CHROME.thinningGoalNote;
   }
   return el('div', { class: 'small-note', 'data-tutorial-progress': step.progress.kind, 'aria-live': 'polite' },
     el('ul', null, ...items), note ? el('p', { class: 'small-note' }, note) : null);
+}
+
+// Playtest fixes 20261207: the warning shown beside the first-thinning step whenever the draft or approved plan would still
+// leave the woodland under the step's own minimum (15 %). It is guidance only — it never blocks Approve or Execute, and it
+// never changes what the step's check accepts. The figure is the engine's basal-area reduction (checks.js) rounded to one
+// decimal, so "15.0%" here means exactly what the Work Plan shows, and 15.0 or more clears the warning.
+function renderThinningWarning(step, snapshot, baseline) {
+  if (!step.progress || step.progress.kind !== 'planExecution') return null;
+  const minimum = step.progress.params && typeof step.progress.params.minimum === 'number' ? step.progress.params.minimum : null;
+  const view = snapshot && snapshot.view;
+  if (minimum === null || !view) return null;
+  const percent = reductionPercent(thinningTotalReduction(snapshot, baseline));
+  if (percent === null || percent >= minimum) return null;
+  const approved = view.approved && Array.isArray(view.approved.orders) ? view.approved.orders.length : 0;
+  const waiting = (Array.isArray(view.pending) ? view.pending.length : 0) + approved;
+  const figure = fixed(percent, 1) + '%';
+  const withFee = snapshot.economyEnabled === true;
+  const planned = waiting > 0;
+  const text = planned ? CHROME.thinningUnderTargetPlan(figure, withFee) : CHROME.thinningUnderTargetExecuted(figure, withFee);
+  return el('p', { class: 'small-note', role: 'status', 'data-tutorial-thinning-warning': planned ? 'plan' : 'executed',
+    'data-tutorial-thinning-percent': fixed(percent, 1), 'data-tutorial-thinning-minimum': String(minimum) },
+    el('strong', null, planned ? CHROME.thinningWarningLabelPlan : CHROME.thinningWarningLabelExecuted), text);
 }
 
 function starterButton(lesson) {
@@ -669,6 +689,15 @@ function renderStepCard(lesson, entry, step, snapshot) {
     const how = el('p', { id: 'tutorial-how', class: 'tutorial-how' }, step.how);
     how.hidden = ui.howOpenFor !== key;
     card.append(how);
+    // Playtest fixes 20261207: a second, direct way into the Encyclopedia from inside "Show me how" (the crowding read on the
+    // competitor-marking step). Same deep link as the "Why does this matter?" button, so the reason is quoted once, on top of
+    // the topic page. It travels with the how text, so it is only shown when that text is.
+    const howTopic = step.howTopic ? topicById(step.howTopic) : null;
+    if (howTopic) {
+      how.append(el('button', { type: 'button', class: 'link-button small-link tutorial-how-ency-link',
+        'data-encyclopedia-topic': howTopic.id, 'data-encyclopedia-step': lesson.lessonId + '/' + step.id,
+        'aria-controls': 'encyclopedia', 'data-focus-key': 'tutorial-how-ency-link' }, CHROME.encyclopediaLink(howTopic.title)));
+    }
     const why = el('details', { class: 'tutorial-why', 'data-focus-key': 'tutorial-why' }, el('summary', null, CHROME.whyMatters),
       el('p', null, step.why));
     if (step.explainId && EXPLANATIONS[step.explainId]) why.append(el('p', null, explainTrigger(step.explainId, CHROME.explainMore)));
@@ -707,6 +736,8 @@ function renderStepCard(lesson, entry, step, snapshot) {
       if (status === 'waiting' && step.progress) {
         const progressBox = renderProgress(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
         if (progressBox) card.append(progressBox);
+        const narrowing = renderThinningWarning(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
+        if (narrowing) card.append(narrowing);
       }
       if (status === 'starter' && needsStarter) {
         if (transportNote) card.append(transportNote);

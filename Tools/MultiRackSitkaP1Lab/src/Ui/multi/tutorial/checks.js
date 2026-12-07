@@ -343,11 +343,32 @@ function plannedBasalAreaReduction(snapshot) {
     : null;
 }
 
+// A reduction percentage at the precision the page shows (one decimal), so a completion check and the figure beside it never
+// disagree: 14.96 reads as 15.0 % and counts as 15.0 %. Null when there is no finite figure to round.
+export function reductionPercent(value) {
+  return isNumber(value) ? Number(value.toFixed(1)) : null;
+}
+
+// The basal-area reduction the stand would show after the current draft or approved plan, measured from the step's own
+// baseline: the whole-woodland projection's "after" figure against the baseline's "before" figure. Before any work has been
+// executed that is the plan's own reduction; after a partial thinning it includes what already came down, which is what the
+// player still needs to reach. Falls back to what has already been executed while no projection has been read (the Work Plan
+// has not been opened yet). Null when the baseline carries no basal area, so nothing is claimed.
+export function thinningTotalReduction(snapshot, baseline) {
+  const before = baseline && isNumber(baseline.basalAreaM2PerHa) ? baseline.basalAreaM2PerHa : null;
+  if (before === null) return null;
+  const after = snapshot?.planProjection?.after?.basalAreaM2PerHa;
+  if (isNumber(after)) return basalAreaReduction(before, after);
+  return basalAreaReduction(before, summaryOf(snapshot)?.basalAreaM2PerHa);
+}
+
 function thinningReductionReached(snapshot, params, baseline) {
   const executed = basalAreaReduction(baseline?.basalAreaM2PerHa, summaryOf(snapshot)?.basalAreaM2PerHa);
   if (!isNumber(params?.minimum)) return false;
   const reduction = executed ?? plannedBasalAreaReduction(snapshot);
-  return reduction === null || reduction >= params.minimum;
+  if (reduction === null) return true;
+  const percent = reductionPercent(reduction);
+  return percent !== null && percent >= params.minimum;
 }
 
 function historyOpened(snapshot) {

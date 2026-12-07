@@ -16,6 +16,13 @@
 // existing ~1 m² selective ring that spares natural seedlings. The copy gives teaching guidance only: it never grades one
 // planting spot as correct and never invents a forestry rule. Checks bind only to engine facts (checks.js). Steps with no
 // engine check are reads, using the same Continue button as Chapter 1.
+//
+// PLAYTEST FIXES 20261207 (Docs/Handoffs/MultiRack-Simulation-20261207/playtest-tutorial-overhaul/): the owner's notes asked for
+// this chapter to be tied explicitly to ongoing review-cycle thinning rather than reading as planting-only. Felling continues
+// across cycles for two reasons — releasing Crop Trees and keeping enough light on the ground for young trees — and the chapter
+// now says so, names the two species' different light needs (beech tolerates deeper shade; oak needs a brighter opening), and
+// tells a player whose gap still reads as low light after Chapter 1's thinning that a few more crowns can be felled to brighten
+// it before planting, instead of being stuck with the opening they have.
 const PLANT_QUEUED_CHECK = Object.freeze({ id: 'broadleafPlantQueued' });
 const PLANT_PLAN_DONE_CHECK = Object.freeze({ id: 'plantingCompletedSinceBaseline' });
 
@@ -29,7 +36,7 @@ export const LESSON = Object.freeze({
   chapterLabel: 'Chapter 2',
   lenses: Object.freeze(['woodland', 'trees', 'regeneration']),
   blurb: 'Use the Regeneration lens to read light and undergrowth, plant Sessile oak or European beech with an optional tree shelter and spot clear, carry the Work Plan through approval and execution, then return after a review cycle to judge survival, browsing and growth.',
-  intro: 'A woodland only keeps its cover if new trees establish beneath the old ones. In this chapter you will look for a bright opening, add oak or beech planting to the Work Plan, approve and execute it, and then step forward a few years to see how the young trees have fared. Sessile oak and European beech are both offered here as 3-year-old nursery saplings about 0.6 m tall. You decide the species, whether to add an 8-year shelter, and whether a small spot clear is worth it: there is no single right planting spot.',
+  intro: 'A woodland only keeps its cover if new trees establish beneath the old ones, and that is the other half of thinning: the trees you fell do not only release your Crop Trees, they also open light for the next generation. Thinning therefore continues across review cycles—each pass releases more Crop Trees and keeps enough light reaching the ground. In this chapter you will look for a bright enough opening, add oak or beech planting to the Work Plan, approve and execute it, and step forward a few years to judge how the young trees have fared. If a gap still reads as low light after Chapter 1\'s thinning, you are not stuck with it: fell a few more crowns around it first, then plant. Sessile oak and European beech are both offered here as 3-year-old nursery saplings about 0.6 m tall, and their light needs differ—beech tolerates deeper shade, while oak needs a brighter canopy opening. You decide the species, whether to add an 8-year shelter, and whether a small spot clear is worth it: there is no single right planting spot.',
   steps: Object.freeze([
     Object.freeze({
       id: 'regen-lens',
@@ -37,7 +44,7 @@ export const LESSON = Object.freeze({
       prompt: 'Switch to the Regeneration lens.',
       note: 'Lenses change what you see, not the woodland. The Regeneration lens shows ground light, undergrowth and natural seedlings, and it opens on safe Select Tree inspection. Your map position, selected tree and any Work Plan draft stay as they were.',
       how: 'Choose Regeneration in the lens bar at the foot of the map, or press 3. The lens starts on Select Tree inspection; nothing is planted until you choose the Plant tool yourself.',
-      why: 'The next generation starts on the forest floor. Seeing light, bramble, bracken and existing seedlings together tells you where new trees have a reasonable chance.',
+      why: 'The next generation starts on the forest floor, and it is the thinning you have already done that decides how much light reaches it. Seeing light, bramble, bracken and existing seedlings together tells you where new trees have a reasonable chance.',
       spotlight: 'lens:regeneration',
       showMe: Object.freeze({ lens: 'regeneration' }),
       explainId: 'lenses-tools',
@@ -46,9 +53,9 @@ export const LESSON = Object.freeze({
       id: 'inspect-gap',
       kind: 'read',
       prompt: 'Inspect a bright opening on the forest floor.',
-      note: 'Look for a gap where more light reaches the ground without a thick mat of bramble or bracken. Sessile oak does best in a brighter opening; European beech tolerates more shade. Dense undergrowth competes with young trees for light, water and nutrients, so a modest spot clear can help a new sapling.',
-      how: 'Open Overlays in the lens bar and choose the Light Guide or Undergrowth overlay, then choose Inspect Cell in the tools rail on the left and click a patch of ground. The panel shows the simulated light index, bramble and bracken cover, browse pressure and any natural seedlings already there.',
-      why: 'Planting into deep shade or heavy competition wastes nursery stock. Reading the ground first is cheaper than finding out years later that a sapling never had a chance.',
+      note: 'Look for a gap where more light reaches the ground without a thick mat of bramble or bracken. Read the light honestly: Sessile oak needs a bright opening, while European beech tolerates deeper shade. If the gap still reads as low light after your Chapter 1 thinning, you do not have to plant into it—mark a few more crowns around the gap and fell them first.',
+      how: 'Open Overlays in the lens bar and choose the Light Guide or Undergrowth overlay, then choose Inspect Cell in the tools rail on the left and click a patch of ground. The panel shows the simulated light index, bramble and bracken cover, browse pressure and any natural seedlings already there. If it reads Low or Very shaded, leave Inspect Cell, select the trees crowding that patch and queue them to fell: light rises once those crowns are down and the work is executed.',
+      why: 'Planting into deep shade or heavy competition wastes nursery stock. Reading the ground first is cheaper than finding out years later that a sapling never had a chance, and a few more felled crowns are usually cheaper than a failed planting.',
       showMe: Object.freeze({ lens: 'regeneration', focusId: 'mode-cell' }),
       explainId: 'modelled-light',
     }),
@@ -56,8 +63,8 @@ export const LESSON = Object.freeze({
       id: 'choose-planting',
       kind: 'action',
       prompt: 'Plan oak or beech planting in a suitable spot.',
-      note: 'Choose the Plant tool, pick Sessile oak or European beech, and decide whether to add an 8-year tree shelter and an optional ~1 m² spot clear. Add the order to the Work Plan; nothing in the woodland changes yet. Without nearby parent oak or beech, neither species will appear here naturally, so planting is the way to bring them in.',
-      how: 'In the Regeneration lens choose Plant in the tools rail on the left, then click a planting point on the map. Pick Sessile oak or European beech, tick Add 8-year shelter for deer protection and/or Spot-clear ~1 m² if you want the ground weeded around the point, then click Queue to Work Plan. The spot clear spares natural seedlings; a planted sapling is drawn as its own marker. There is no single right spot: a bright gap away from heavy bramble is a reasonable start.',
+      note: 'Choose the Plant tool, pick Sessile oak or European beech, and decide whether to add an 8-year tree shelter and an optional ~1 m² spot clear. Match the species to the light you just read: beech tolerates deeper shade and still grows in a modest gap, while oak needs a brighter canopy opening and barely grows in shade. Add the order to the Work Plan; nothing in the woodland changes yet. Without nearby parent oak or beech, neither species will appear here naturally, so planting is the way to bring them in.',
+      how: 'In the Regeneration lens choose Plant in the tools rail on the left, then click a planting point on the map. Pick Sessile oak for the brighter opening or European beech where it is a little shadier, tick Add 8-year shelter for deer protection and/or Spot-clear ~1 m² if you want the ground weeded around the point, then click Queue to Work Plan. The spot clear spares natural seedlings; a planted sapling is drawn as its own marker. There is no single right spot: a bright gap away from heavy bramble is a reasonable start.',
       why: 'An 8-year shelter protects a young broadleaf from deer browsing while it is small, and a spot clear reduces competition from bramble and bracken without killing nearby natural seedlings. Both are choices with a cost, so decide what this spot needs.',
       check: PLANT_QUEUED_CHECK,
       spotlight: 'lens:regeneration',
@@ -91,18 +98,18 @@ export const LESSON = Object.freeze({
       id: 'inspect-young-trees',
       kind: 'read',
       prompt: 'Return and inspect your planted trees and seedlings.',
-      note: 'Select your planted sapling on the map and read its species, height, age, browse record and shelter state. Then look around it: is the shelter still active, has bramble or bracken grown back, and are natural seedlings present? Broadleaves establish slowly under spruce, and unprotected saplings can be heavily browsed by deer.',
+      note: 'Select your planted sapling on the map and read its species, height, age, browse record and shelter state. Then look around it: is the shelter still active, has bramble or bracken grown back, and are natural seedlings present? Broadleaves establish slowly under spruce, and unprotected saplings can be heavily browsed by deer. If the canopy has closed over the young trees again, the answer is the next review-cycle thinning, not more planting.',
       how: 'Choose Select Tree in the tools rail and click the sapling to open its panel. Check whether the shelter is active or expired and when it was last browsed. Use Inspect Cell nearby to read light, bramble and bracken. Compare a sheltered tree with an unprotected one if you planted both.',
-      why: 'Survival is not the same as success. A sapling can be alive but repeatedly browsed, or alive but losing the race with undergrowth. Looking honestly at both tells you whether to weed, shelter or plant again.',
+      why: 'Survival is not the same as success. A sapling can be alive but repeatedly browsed, or alive but losing the race with undergrowth. Looking honestly at both tells you whether to weed, shelter, plant again—or thin again to let more light in.',
       showMe: Object.freeze({ lens: 'regeneration', focusId: 'mode-tree' }),
     }),
     Object.freeze({
       id: 'chapter2-complete',
       kind: 'read',
       prompt: 'Continue managing or try another chapter.',
-      note: 'You have planned, planted and reviewed a new generation. The species, the shelter and the spot clear were your choices, and there was no single right answer. Continue managing this woodland, or open the Learn list to choose another chapter.',
+      note: 'You have planned, planted and reviewed a new generation. The species, the shelter and the spot clear were your choices, and there was no single right answer. Keep thinning on your review cycle: each pass releases your Crop Trees and keeps enough light reaching these young trees. Continue managing this woodland, or open the Learn list to choose another chapter.',
       how: 'Choose Continue to finish this chapter and keep managing the woodland, or pick another chapter from the lessons list (Learn, top right).',
-      why: 'Continuous-cover forestry is a repeated cycle: observe, decide, carry out the work, then come back and judge the result. Planting is one pass through that cycle, not the end of it.',
+      why: 'Continuous-cover forestry is a repeated cycle: observe, decide, carry out the work, then come back and judge the result. Thinning and regeneration are two halves of that cycle—felling across successive cycles both releases your best trees and opens the light the next generation needs.',
     }),
   ]),
 });
