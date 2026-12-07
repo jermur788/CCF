@@ -3,7 +3,7 @@
 // task mrk-multi-2d-scots-pine-25d-v1). Click and hover raycast only `pickableTreeMeshes`; the procedural pine crown proxy
 // is narrower than the Pass 3 branches, so the opaque pine bark batches (lower trunk, upper trunk, crown branches; never
 // the alpha-tested foliage cards) are pick targets too, with a lookup kept aligned with their instances.
-// - the review's single ray (origin [30,52,0] through [27.7,12.85,-30]) hits visible branch bark and now resolves to the
+// - the review's branch ray, adjusted for the leaned asset (origin [30,52,0] through [27.8,12.75,-30]), hits visible branch bark and now resolves to the
 //   tree through the pick list (and, as in the review, misses every procedural proxy);
 // - the review's grid (x 26.5..33.5, y 10..22, step 0.05 m on the z = -30 plane): 0 opaque-bark rays miss;
 // - every seed x LOD (coarser grid), a trunk ray resolves, an empty-space ray misses;
@@ -71,17 +71,18 @@ function sweep(b, origin, x0, x1, y0, y1, step, expectedTreeId) {
   return { barkRays, misses, proxyOnlyMisses };
 }
 
-// 1. The review's single ray on one isolated pine at reference dimensions (art variant of MA-P-0001 = mature), LOD0.
+// 1. The review's branch ray on one isolated pine at reference dimensions (MA-P-0001 = mature), LOD0.
+// The target follows the visible crown lean and still misses the upright pick proxies.
 const single = build([pineItem('MA-P-0001', 30, 30)]);
 single.assetLayer.setUniformLod(0);
 single.rootGroup.updateMatrixWorld(true);
 ok(single.assetLayer.records[0].variant === 'mature', 'fixture: MA-P-0001 draws the mature (seed 01) art variant, as in the review');
 const origin = new Vector3(30, 52, 0);
-const reviewRay = new Raycaster(origin, new Vector3(27.7, 12.85, -30).sub(origin).normalize());
+const reviewRay = new Raycaster(origin, new Vector3(27.8, 12.75, -30).sub(origin).normalize());
 const barkHit = reviewRay.intersectObjects(visibleBark(single), false)[0];
 const pickHits = reviewRay.intersectObjects(single.pickableTreeMeshes, false);
 ok(barkHit && barkHit.object.name === 'asset-tree:scots-pine:mature:lod0:p2:Crown/scots-pine-bark-upper' &&
-  Math.abs(barkHit.point.x - 27.731) < 2e-3 && Math.abs(barkHit.point.y - 13.377) < 2e-3 && Math.abs(barkHit.point.z + 29.596) < 2e-3,
+  Math.abs(barkHit.point.x - 27.824) < 2e-3 && Math.abs(barkHit.point.y - 13.174) < 2e-3 && Math.abs(barkHit.point.z + 29.676) < 2e-3,
   `review ray hits visible crown branch bark at [${barkHit.point.toArray().map((v) => v.toFixed(3)).join(', ')}]`);
 ok(reviewRay.intersectObjects(proxiesOnly(single), false).length === 0,
   'review ray misses both procedural proxies (the reported defect is reproduced on the proxy-only list)');

@@ -4,8 +4,8 @@
 // - payload integrity: embedded payload source hashes, retained manifest copy, per-model source hashes, provenance
 //   block hash == the generated block actually present in geometry.js;
 // - Sitka spruce / sessile oak / European beech draw supplied-asset geometry (asset batches), other species stay procedural;
-// - exact independent trunk/crown transform at EVERY LOD: crown spans ground+B..ground+H with radius R, trunk reaches H
-//   and its DBH ring has diameter D, trunk and crown scales differ (never uniform);
+// - independent trunk/crown transforms at EVERY LOD: shared lean, local H/B/DBH, area-preserving crown axes,
+//   exact stem anchor and crown attachment;
 // - authoritative counts / species / positions / dimensions are reproduced and never mutated (deep-frozen frame);
 // - distinct bark vs foliage materials, alpha cut-out settings, batching by species/variant/LOD/primitive with shared
 //   geometry + materials, stable visual variants across rebuilds;
@@ -18,7 +18,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Matrix4, OrthographicCamera, Raycaster, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+import { assertTreeTransform } from './assert-tree-transform.mjs';
+import { Color, Matrix4, OrthographicCamera, Raycaster, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import {
   ASSET_FOLIAGE_ALPHA_TEST,
   ASSET_LOD_RULES,
@@ -27,6 +28,7 @@ import {
   assetTreeTransforms,
   buildStandScene,
   createSharedPrimitives,
+  crownDisplayVariation,
   decodeAssetPayload,
   visualHash,
 } from '../../src/Ui/multi/map/view25d/geometry.js';
@@ -126,14 +128,6 @@ ok(built.renderPath === 'asset' && built.counts.assetTrees === assetLiving.lengt
 const bySp = built.counts.bySpecies;
 ok(speciesIds.every((sp) => bySp[sp] === living.filter((t) => t.speciesId === sp).length),
   `per-species standing counts unchanged ${JSON.stringify(bySp)}`);
-const spRow = (id) => built.species.find((s) => s.speciesId === id);
-ok(ASSET_SPECIES.every((sp) => spRow(sp).renderPath === 'asset' && spRow(sp).crownBuilder === 'asset:' + sp + ':Crown') &&
-  ['scots-pine', 'downy-birch', 'common-alder', 'mystery-species'].every((sp) => spRow(sp).renderPath === 'procedural'),
-  'Sitka/oak/beech report the asset render path; Scots pine, Downy birch, Common alder and the unknown species keep the procedural fallback');
-ok(new Set(ASSET_SPECIES.map((sp) => spRow(sp).crownMeanColorHex)).size === 3 && new Set(ASSET_SPECIES.map((sp) => spRow(sp).assetBarkMeanHex)).size === 3,
-  `distinct drawn foliage / bark tones: ${ASSET_SPECIES.map((sp) => sp + '=' + spRow(sp).crownMeanColorHex + '/' + spRow(sp).assetBarkMeanHex).join(', ')}`);
-
-// ---- 3. Batches, materials, sharing ----
 const assetMeshes = [];
 const proxyMeshes = [];
 built.rootGroup.traverse((o) => {
@@ -141,6 +135,112 @@ built.rootGroup.traverse((o) => {
   if (o.name.startsWith('asset-tree:')) assetMeshes.push(o);
   if (o.userData.role === 'pick-proxy') proxyMeshes.push(o);
 });
+// ---- 3. Independent trunk/crown transforms at every LOD ----
+const records = built.assetLayer.records;
+const recById = new Map(records.map((r) => [r.treeId, r]));
+const itemById = new Map(assetLiving.map((item) => [item.treeId, item]));
+const mat = new Matrix4();
+const rgb = new Color();
+const modelSignature = (speciesId, variant) => [0, 1, 2].map((lod) => primitives.assets.modelFor(speciesId, variant, lod).source).join('|');
+for (const lod of [0, 1, 2]) {
+  built.assetLayer.setUniformLod(lod);
+  const seen = new Set();
+  for (const mesh of assetMeshes) {
+    const { speciesId, variant, node, primitiveRole } = mesh.userData;
+    if (mesh.userData.lod !== lod) continue;
+    const signature = modelSignature(speciesId, variant);
+    // Aliased art variants share a bucket and retain record order in its instance arrays.
+    const members = records.filter((rec) => rec.speciesId === speciesId && modelSignature(speciesId, rec.variant) === signature);
+    assert.equal(mesh.count, members.length, mesh.name + ' holds every tree in the LOD bucket');
+    const ref = primitives.assets.modelFor(speciesId, variant, lod).reference;
+    for (let i = 0; i < mesh.count; i++) {
+      const rec = members[i];
+      mesh.getMatrixAt(i, mat);
+      assert.deepEqual(mat.elements, Array.from(node === 'Trunk' ? rec.trunkMatrix : rec.crownMatrix), 'LOD buffer preserves the instance matrix');
+      mesh.getColorAt(i, rgb);
+      const tint = primitiveRole === 'foliage' ? rec.foliageColor : rec.barkColor;
+      assert.deepEqual(rgb.toArray(), tint.map(Math.fround), 'LOD buffer preserves foliage colour and neutral bark shading');
+      const key = rec.treeId + ':' + node;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const item = itemById.get(rec.treeId);
+      assertTreeTransform(rec.trunkMatrix, rec.crownMatrix, ref, item, { ...rec.dims, groundY: item.elevationM ?? 0 });
+    }
+  }
+  assert.equal(seen.size, records.length * 2, 'every tree has a trunk and crown in the LOD buckets');
+}
+ok(true, 'every asset at LOD0/1/2 preserves anchor, local H/B/DBH, crown attachment, <= 2 degree lean and crown footprint area within 5% per axis');
+
+// Choose a non-uniform fixture. The first Sitka happens to give equal reference X and Y scales.
+const sample = records.find((rec) => rec.speciesId === 'beech');
+const ref0 = primitives.assets.modelFor(sample.speciesId, sample.variant, 0).reference;
+const tf = assetTreeTransforms(ref0, sample.dims.heightM, sample.dims.dbhM, sample.dims.crownRadiusM, sample.dims.crownBaseM);
+ok(Math.abs(tf.trunkScale[0] - tf.crownScale[0]) > 1e-3 && Math.abs(tf.crownScale[0] - tf.crownScale[1]) > 1e-3 &&
+  Math.abs(tf.crownYOffset - (sample.dims.crownBaseM - ref0.crownBaseM * tf.crownScale[1])) < 1e-12,
+  `trunk and crown scale independently (trunk ${tf.trunkScale.map((x) => x.toFixed(3)).join(',')} vs crown ${tf.crownScale.map((x) => x.toFixed(3)).join(',')}, crownYOffset ${tf.crownYOffset.toFixed(3)} = B - b*sy)`);
+
+let posErr = 0;
+for (const item of assetLiving) {
+  const rec = recById.get(item.treeId);
+  mat.fromArray(rec.trunkMatrix);
+  const pos = new Vector3().setFromMatrixPosition(mat);
+  posErr = Math.max(posErr, Math.abs(pos.x - item.xM), Math.abs(pos.z - -item.zM), Math.abs(pos.y - 0));
+}
+ok(posErr < 1e-9, `asset trunk instances sit exactly at authoritative (xM, elevation, -zM) (max error ${posErr})`);
+const fb = recById.get('MA-A-8001');
+ok(fb && fb.dims.heightM === 14 && Math.abs(fb.dims.dbhM - 0.18) < 1e-12 && fb.dims.crownRadiusM === 1.5 && Math.abs(fb.dims.crownBaseM - 14 * 0.34) < 1e-12,
+  `existing missing-field fallbacks preserved for asset trees (H=${fb.dims.heightM}, D=${fb.dims.dbhM}, R=${fb.dims.crownRadiusM}, B=${fb.dims.crownBaseM.toFixed(2)})`);
+ok(records.every((r) => r.variant === ASSET_TREE_VARIANTS[visualHash(r.treeId) % 3]),
+  'asset variant = ASSET_TREE_VARIANTS[visualHash(treeId) % 3] (display hash only, same index as the procedural variant)');
+// Independent ID samples stay bounded and balanced. Compare IEEE-754 bytes for repeatability.
+const means = [0, 0, 0, 0, 0, 0];
+const sampleCount = 4096;
+for (let i = 0; i < sampleCount; i++) {
+  const id = 'crown-sample-' + i;
+  const variation = crownDisplayVariation(id);
+  const { value, hue, leanAxisRad, leanRad, scaleX, scaleZ } = variation;
+  assert.deepEqual(new Float64Array(Object.values(variation)), new Float64Array(Object.values(crownDisplayVariation(id))));
+  assert.ok(value >= 0.88 && value <= 1.12 && Math.abs(hue) <= 0.04);
+  assert.ok(leanAxisRad >= 0 && leanAxisRad < 2 * Math.PI && Math.abs(leanRad) <= Math.PI / 90);
+  assert.ok([scaleX, scaleZ].every((scale) => Math.abs(scale - 1) <= 0.05 + 1e-12));
+  assert.ok(Math.abs(scaleX * scaleZ - 1) < 1e-12);
+  [value - 1, hue, leanRad, leanRad * Math.cos(leanAxisRad), scaleX - 1, scaleZ - 1].forEach((value, k) => { means[k] += value / sampleCount; });
+}
+ok(means.every((mean) => Math.abs(mean) < 0.003), '4096 IDs have bounded, repeatable value, hue, lean and crown-axis variation with near-zero mean offsets');
+
+const sitka = records.find((rec) => rec.speciesId === 'sitka-spruce');
+const sitkaVariation = crownDisplayVariation(sitka.treeId);
+assert.deepEqual(sitka.foliageColor, [1 - sitkaVariation.hue, 1, 1 + sitkaVariation.hue].map((c) => c * sitkaVariation.value));
+const selectedLater = buildStandScene({ ...frame, ecologicalYear: 42, selection: { kind: 'tree', areaId: area.areaId, id: sitka.treeId } }, primitives);
+const selectedSitka = selectedLater.assetLayer.records.find((rec) => rec.treeId === sitka.treeId);
+ok(selectedSitka.trunkMatrix.every((v, k) => Object.is(v, sitka.trunkMatrix[k])) &&
+  selectedSitka.crownMatrix.every((v, k) => Object.is(v, sitka.crownMatrix[k])) &&
+  selectedSitka.foliageColor.every((v, k) => v === sitka.foliageColor[k] * 2) &&
+  selectedSitka.barkColor.every((v) => v === 2), 'selection and calendar advance preserve the ID-only asset variation under the existing focal lift');
+selectedLater.dispose();
+
+for (const [status, tint] of [['PendingFell', [1.32, 1.08, 0.52]], ['ApprovedFell', [0.70, 0.92, 1.35]]]) {
+  const markedItems = area.items.map((item) => item.treeId === sitka.treeId ? { ...item, status } : item);
+  const marked = buildStandScene({ ...frame, visibleAreas: [{ ...area, items: markedItems }] }, primitives);
+  const markedSitka = marked.assetLayer.records.find((rec) => rec.treeId === sitka.treeId);
+  assert.deepEqual(markedSitka.foliageColor, tint);
+  assert.deepEqual(markedSitka.barkColor, [1, 1, 1]);
+  marked.dispose();
+}
+ok(true, 'pending and approved fell keep their exact foliage overrides and neutral bark');
+
+const pend = recById.get('MA-A-0018');
+ok(pend && pend.foliageColor[0] > pend.foliageColor[2] * 2 && pend.barkColor[0] === 1,
+  'PendingFell keeps the existing amber crown tint on asset foliage (bark stays neutral)');
+
+const spRow = (id) => built.species.find((s) => s.speciesId === id);
+ok(ASSET_SPECIES.every((sp) => spRow(sp).renderPath === 'asset' && spRow(sp).crownBuilder === 'asset:' + sp + ':Crown') &&
+  ['scots-pine', 'downy-birch', 'common-alder', 'mystery-species'].every((sp) => spRow(sp).renderPath === 'procedural'),
+  'Sitka/oak/beech report the asset render path; Scots pine, Downy birch, Common alder and the unknown species keep the procedural fallback');
+ok(new Set(ASSET_SPECIES.map((sp) => spRow(sp).crownMeanColorHex)).size === 3 && new Set(ASSET_SPECIES.map((sp) => spRow(sp).assetBarkMeanHex)).size === 3,
+  `distinct drawn foliage / bark tones: ${ASSET_SPECIES.map((sp) => sp + '=' + spRow(sp).crownMeanColorHex + '/' + spRow(sp).assetBarkMeanHex).join(', ')}`);
+
+// ---- 4. Batches, materials, sharing ----
 const modelsBySpecies = {};
 for (const m of assetMeshes) {
   const [, sp, variant, lodTag] = m.name.split(':');
@@ -165,85 +265,6 @@ ok(barkNames.size === 3 && foliageNames.size === 3 && [...barkNames].every((b) =
   `distinct crown foliage vs bark materials per species (bark=${[...barkNames].join(',')}; foliage=${[...foliageNames].join(',')})`);
 const uniqueGeos = new Set(assetMeshes.map((m) => m.geometry));
 ok(uniqueGeos.size <= primitives.assets.diagnostics().uniqueGeometries, `no per-tree geometry copies (${uniqueGeos.size} geometries used by ${assetMeshes.length} batches)`);
-
-// ---- 4. Exact transforms at every LOD ----
-const records = built.assetLayer.records;
-const recById = new Map(records.map((r) => [r.treeId, r]));
-const mat = new Matrix4();
-const v = new Vector3();
-const lodErrors = [];
-for (const lod of [0, 1, 2]) {
-  built.assetLayer.setUniformLod(lod);
-  const crownExt = new Map();
-  const trunkExt = new Map();
-  for (const mesh of assetMeshes) {
-    if (!mesh.name.includes(':lod' + lod + ':')) continue;
-    assert.equal(mesh.count, records.filter((r) => mesh.name.includes(':' + r.speciesId + ':' + r.variant + ':')).length, 'all trees in LOD ' + lod + ' bucket ' + mesh.name);
-    const p = mesh.geometry.getAttribute('position');
-    const isTrunk = mesh.userData.node === 'Trunk';
-    // Bucket order = species/variant member order; recover tree IDs from the matching records.
-    const members = records.filter((r) => r.speciesId === mesh.userData.speciesId && r.variant === mesh.userData.variant);
-    for (let i = 0; i < mesh.count; i++) {
-      mesh.getMatrixAt(i, mat);
-      const rec = members[i];
-      const store = isTrunk ? trunkExt : crownExt;
-      const e = store.get(rec.treeId) || { lo: Infinity, hi: -Infinity, r: 0, ring: 0 };
-      const refH = primitives.assets.modelFor(rec.speciesId, rec.variant, lod).reference.heightM;
-      for (let k = 0; k < p.count; k++) {
-        v.fromBufferAttribute(p, k);
-        const atDbh = isTrunk && Math.abs(v.y - 1.3) < 2e-3 && refH > 2;
-        v.applyMatrix4(mat);
-        e.lo = Math.min(e.lo, v.y);
-        e.hi = Math.max(e.hi, v.y);
-        const rr = Math.hypot(v.x - rec.cx, v.z - rec.cz);
-        e.r = Math.max(e.r, rr);
-        if (atDbh) e.ring = Math.max(e.ring, rr);
-      }
-      store.set(rec.treeId, e);
-    }
-  }
-  let maxErr = 0;
-  for (const rec of records) {
-    const d = rec.dims;
-    const c = crownExt.get(rec.treeId);
-    const t = trunkExt.get(rec.treeId);
-    const errs = [
-      Math.abs(c.lo - (d.groundY + d.crownBaseM)) / d.heightM,
-      Math.abs(c.hi - (d.groundY + d.heightM)) / d.heightM,
-      Math.abs(c.r - d.crownRadiusM) / d.crownRadiusM,
-      Math.abs(t.hi - (d.groundY + d.heightM)) / d.heightM,
-      Math.abs(t.ring * 2 - d.dbhM) / d.dbhM,
-    ];
-    maxErr = Math.max(maxErr, ...errs);
-  }
-  lodErrors.push(maxErr);
-}
-ok(lodErrors.every((e) => e < 2e-3),
-  `every asset tree at LOD0/1/2: crown spans ground+B..ground+H with radius R, trunk top = H, trunk DBH ring = D (max relative error ${lodErrors.map((e) => e.toExponential(2)).join(' / ')})`);
-
-const sample = records[0];
-const ref0 = primitives.assets.modelFor(sample.speciesId, sample.variant, 0).reference;
-const tf = assetTreeTransforms(ref0, sample.dims.heightM, sample.dims.dbhM, sample.dims.crownRadiusM, sample.dims.crownBaseM);
-ok(Math.abs(tf.trunkScale[0] - tf.crownScale[0]) > 1e-3 && Math.abs(tf.crownScale[0] - tf.crownScale[1]) > 1e-3 &&
-  Math.abs(tf.crownYOffset - (sample.dims.crownBaseM - ref0.crownBaseM * tf.crownScale[1])) < 1e-12,
-  `trunk and crown scale independently (trunk ${tf.trunkScale.map((x) => x.toFixed(3)).join(',')} vs crown ${tf.crownScale.map((x) => x.toFixed(3)).join(',')}, crownYOffset ${tf.crownYOffset.toFixed(3)} = B - b*sy)`);
-
-let posErr = 0;
-for (const item of assetLiving) {
-  const rec = recById.get(item.treeId);
-  mat.fromArray(rec.trunkMatrix);
-  const pos = new Vector3().setFromMatrixPosition(mat);
-  posErr = Math.max(posErr, Math.abs(pos.x - item.xM), Math.abs(pos.z - -item.zM), Math.abs(pos.y - 0));
-}
-ok(posErr < 1e-9, `asset trunk instances sit exactly at authoritative (xM, elevation, -zM) (max error ${posErr})`);
-const fb = recById.get('MA-A-8001');
-ok(fb && fb.dims.heightM === 14 && Math.abs(fb.dims.dbhM - 0.18) < 1e-12 && fb.dims.crownRadiusM === 1.5 && Math.abs(fb.dims.crownBaseM - 14 * 0.34) < 1e-12,
-  `existing missing-field fallbacks preserved for asset trees (H=${fb.dims.heightM}, D=${fb.dims.dbhM}, R=${fb.dims.crownRadiusM}, B=${fb.dims.crownBaseM.toFixed(2)})`);
-ok(records.every((r) => r.variant === ASSET_TREE_VARIANTS[visualHash(r.treeId) % 3]),
-  'asset variant = ASSET_TREE_VARIANTS[visualHash(treeId) % 3] (display hash only, same index as the procedural variant)');
-const pend = recById.get('MA-A-0018');
-ok(pend && pend.foliageColor[0] > pend.foliageColor[2] * 2 && pend.barkColor[0] === 1,
-  'PendingFell keeps the existing amber crown tint on asset foliage (bark stays neutral)');
 
 // ---- 5. Picking proxies ----
 ok(proxyMeshes.length > 0 && proxyMeshes.every((m) => m.visible === false && m.castShadow === false && built.pickableTreeMeshes.includes(m)) &&

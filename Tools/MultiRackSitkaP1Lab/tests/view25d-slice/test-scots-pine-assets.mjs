@@ -13,11 +13,10 @@
 // In Node there is no Image decoder, so assets are geometry-only (untextured) and ready synchronously.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Matrix4, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+import { assertTreeTransform } from '../view25d-assets/assert-tree-transform.mjs';
 import {
   ASSET_SPECIES,
   ASSET_TREE_VARIANTS,
-  assetTreeTransforms,
   buildStandScene,
   createSharedPrimitives,
   decodeAssetPayload,
@@ -211,35 +210,16 @@ ok(pineBatches.length === 3 * 3 * 4 && pineBatches.every((m) => pineMatSet.has(m
   pineBatches.every((m) => assets.modelFor(PINE, m.userData.variant, m.userData.lod).primitives.some((p) => p.geometry === m.geometry)),
   `one InstancedMesh per species/variant/LOD/primitive for pine (${pineBatches.length}), sharing payload geometry + 3 materials`);
 
-// Exact authoritative transforms (float32 instance matrices, so 1e-5 m tolerance).
-const m4 = new Matrix4();
-const v = new Vector3();
-const apply = (arr, x, y, z) => v.set(x, y, z).applyMatrix4(m4.fromArray(arr));
+// Authoritative dimensions in the leaned tree frame (float32 instance matrices).
 let maxErr = 0;
 for (const item of pineItems) {
   const rec = pineRecords.find((r) => r.treeId === item.treeId);
   const H = item.heightM, D = item.dbhCm / 100, R = item.radiusM, B = item.crownBaseM;
   assert.deepEqual([rec.dims.heightM, rec.dims.dbhM, rec.dims.crownRadiusM, rec.dims.crownBaseM], [H, D, R, B], item.treeId + ' authoritative dims');
-  const gy = rec.dims.groundY;
-  const cx = rec.cx, cz = rec.cz;
-  const t = assetTreeTransforms(REF, H, D, R, B);
-  const errs = [];
-  // Trunk: reference top (y = h) lands at H; the reference DBH ring (radius d/2 at 1.3 m) lands at radius D/2.
-  apply(rec.trunkMatrix, 0, REF.heightM, 0); errs.push(Math.abs(v.y - (gy + H)), Math.hypot(v.x - cx, v.z - cz));
-  apply(rec.trunkMatrix, REF.dbhM / 2, 0, 0); errs.push(Math.abs(Math.hypot(v.x - cx, v.z - cz) - D / 2));
-  // Crown: reference crown base -> B, reference top -> H, reference crown radius -> R.
-  apply(rec.crownMatrix, 0, REF.crownBaseM, 0); errs.push(Math.abs(v.y - (gy + B)));
-  apply(rec.crownMatrix, 0, REF.heightM, 0); errs.push(Math.abs(v.y - (gy + H)));
-  apply(rec.crownMatrix, REF.crownRadiusM, REF.crownBaseM, 0); errs.push(Math.abs(Math.hypot(v.x - cx, v.z - cz) - R), Math.abs(v.y - (gy + B)));
-  // The matrices are exactly the shared V2 formula (scale components).
-  const sx = new Vector3(), q = m4.fromArray(rec.crownMatrix);
-  sx.setFromMatrixScale(q);
-  errs.push(Math.abs(sx.x - t.crownScale[0]), Math.abs(sx.y - t.crownScale[1]));
-  sx.setFromMatrixScale(m4.fromArray(rec.trunkMatrix));
-  errs.push(Math.abs(sx.x - t.trunkScale[0]), Math.abs(sx.y - t.trunkScale[1]));
-  maxErr = Math.max(maxErr, ...errs);
+  const dims = { heightM: H, dbhM: D, crownRadiusM: R, crownBaseM: B, groundY: item.elevationM };
+  maxErr = Math.max(maxErr, assertTreeTransform(rec.trunkMatrix, rec.crownMatrix, REF, item, dims));
 }
-ok(maxErr < 1e-5, `all 30 pine trunk/crown transforms reproduce authoritative H / DBH / crown base / crown radius (max error ${maxErr.toExponential(2)})`);
+ok(maxErr < 1e-5, `all 30 pine trunk/crown transforms preserve local H / DBH / B and footprint area, with connected crowns and lean <= 2 degrees (max error ${maxErr.toExponential(2)})`);
 
 // The instance batches really carry those matrices: at uniform LOD0 each Trunk-node batch uses the trunk matrices and each
 // Crown-node batch the crown matrices, for every pine tree exactly once.
