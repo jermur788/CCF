@@ -558,7 +558,10 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     const pendingS = pendingSalvage();
     const approvedS = approvedSalvage();
     const pendingCount = view.pending.length + pendingP.length + pendingC.length + pendingPl.length + pendingS.length;
+    byId('pending-orders-summary').textContent = 'Pending Tree Orders (' + pendingCount + ')';
     const salvageHost = byId('salvage-work-orders');
+    const salvageSection = byId(plan ? 'approved-box' : 'pending-box');
+    if (salvageHost.parentElement !== salvageSection) salvageSection.append(salvageHost);
     salvageHost.hidden = pendingS.length + approvedS.length === 0;
     salvageHost.replaceChildren(...[...pendingS, ...approvedS].map((order) => el('p', { class: 'small-note' },
       order.deadwoodId + ' · ' + salvageLabel(order.choice) + (approvedS.length ? ' · approved' : ' · pending'),
@@ -567,7 +570,6 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     byId('plan-scope').textContent = label('MultiOnePlan') + '. ' + label('MultiLastLivingRefused') + '.';
     byId('readout-unavailable').hidden = readoutState() !== 'unavailable';
     renderEconomyQuote();
-    byId('pending-box').hidden = plan !== null && pendingCount === 0;
     byId('pending-total').textContent = pendingCount === 0 ? 'No pending orders' : pendingS.length > 0 ?
       plural(pendingCount, 'pending order', 'pending orders') :
       pendingP.length === 0 && pendingC.length === 0 && pendingPl.length === 0

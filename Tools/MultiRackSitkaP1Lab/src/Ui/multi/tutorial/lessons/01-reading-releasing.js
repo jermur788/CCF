@@ -132,6 +132,7 @@ export const LESSON = Object.freeze({
       note: 'Continuous-cover forestry balances commercial timber with living ecology. Stems with forks, heavy branches or trunk scars will not make prime sawlogs, but they provide essential shelter for wildlife, nesting birds, bats and lichens. Unlike a commercial Crop Tree, a Habitat Tree is left untouched inside the surrounding woodland to provide structure, microclimate shelter and, in time, deadwood, so foresters do not thin competitors around it. That is why competitor selection stays locked while a Habitat Tree is selected: the ticks and Add to Fell plan only open for a Crop Tree.',
       how: 'Open Overlays (the layers button in the lens bar at the foot of the map) and turn on Show Habitat Candidates: forest-green halos mark the trees the engine suggests (coarse, forked or damaged stems). Use Next > to step through them, check the stem-form class in the Tree panel (Class C stems never make good sawlogs), then click Designate as Habitat Tree. A Habitat Tree cannot also be a Crop Tree, and a tree that already has a Fell or Prune order must be removed from the Work Plan first.',
       why: 'Habitat trees are permanently exempt from commercial felling and timber pruning. Keeping them maintains structural diversity in the stand and provides future standing deadwood. It is a deliberate trade: you give up that stem\'s timber value in exchange for structure, shelter and deadwood.',
+      spotlight: 'overlays',
       showMe: Object.freeze({ pane: 'tree' }),
     }),
     Object.freeze({

@@ -1,6 +1,6 @@
 // Angled 2.5D Stand View adapter (Three.js WebGL2, SPEC-multi-2d-functional-25d-v1-V1).
 // Implements the exact 9-method MapRenderer contract in ../contract.js, consumes frozen MapFrame,
-// emits neutral MapIntent (select-tree, propose-ground-point, focus-area, camera-change), and imports
+// emits neutral MapIntent (select-tree, juvenile-pick, propose-ground-point, focus-area, camera-change), and imports
 // nothing from store.js or api.js. Optional mount option onQuickMark({ action: 'crop', areaId, treeId }) receives a
 // stationary right click on the already-selected tree; the page decides and runs the real command. The middle-button Pending
 // Fell quick mark was removed (playtest 2026-12-07): the middle button does nothing on the 2.5D canvas.
@@ -605,6 +605,38 @@ export function createView25dRenderer() {
     return { rackStart: { xM: road.edge.start.xM, zM: road.edge.start.zM }, rackEnd: { xM: road.edge.end.xM, zM: road.edge.end.zM } };
   }
 
+  const SAPLING_PICK_RADIUS_PX = 14;
+
+  function pickPlantedSapling(clientX, clientY, rect) {
+    const base = new Vector3();
+    const top = new Vector3();
+    let best = null;
+    let bestDistancePx = Infinity;
+    let bestDepth = Infinity;
+    for (const stem of currentBuild.plantedPickStems) {
+      const z = sceneZFromWorldZ(stem.zM);
+      base.set(stem.xM, stem.elevationM, z).project(camera);
+      top.set(stem.xM, stem.topY, z).project(camera);
+      if (base.z < -1 || base.z > 1 || top.z < -1 || top.z > 1) continue;
+      const dx = (top.x - base.x) * rect.width / 2;
+      const dy = (base.y - top.y) * rect.height / 2;
+      const px = clientX - (rect.left + (base.x + 1) * rect.width / 2);
+      const py = clientY - (rect.top + (1 - base.y) * rect.height / 2);
+      const lengthSquared = dx * dx + dy * dy;
+      const along = lengthSquared > 0 ? Math.max(0, Math.min(1, (px * dx + py * dy) / lengthSquared)) : 0;
+      const distance = Math.hypot(px - along * dx, py - along * dy);
+      if (distance > SAPLING_PICK_RADIUS_PX) continue;
+      // Within the same CSS pixel, prefer the stem closer to the camera.
+      const distancePx = Math.round(distance);
+      const depth = base.z + along * (top.z - base.z);
+      if (distancePx > bestDistancePx || (distancePx === bestDistancePx && depth >= bestDepth)) continue;
+      best = stem;
+      bestDistancePx = distancePx;
+      bestDepth = depth;
+    }
+    return best;
+  }
+
   function hitTestClientPoint(clientX, clientY) {
     if (!mounted || !canvasEl || !camera || !currentBuild) return null;
     if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return null;
@@ -641,6 +673,15 @@ export function createView25dRenderer() {
             hitKind: 'tree',
           });
         }
+      }
+    }
+
+    if (!result && mapMode === 'tree') {
+      const stem = pickPlantedSapling(clientX, clientY, rect);
+      if (stem) {
+        const { areaId, juvenileId, u, v, xM, zM, elevationM } = stem;
+        result = Object.freeze({ areaId, juvenileId, juvenileAreaId: areaId, u, v, xM, zM, elevationM,
+          treeId: null, hitKind: 'juvenile' });
       }
     }
 
@@ -1325,6 +1366,11 @@ export function createView25dRenderer() {
           xM: hit.xM,
           zM: hit.zM,
           elevationM: hit.elevationM,
+        }));
+      } else if (hit.hitKind === 'juvenile' && mapMode === 'tree') {
+        emitIntent(createMapIntent(MAP_INTENT_KINDS.JUVENILE_PICK, {
+          areaId: hit.areaId,
+          juvenileId: hit.juvenileId,
         }));
       } else {
         emitIntent(createMapIntent(MAP_INTENT_KINDS.PROPOSE_GROUND_POINT, {

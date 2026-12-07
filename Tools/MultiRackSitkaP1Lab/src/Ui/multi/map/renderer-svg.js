@@ -1099,11 +1099,12 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     if (!area) return [];
     const nodes = [];
     const sSize = Math.max(0.75, 18 * mpp);
+    const hitRadius = Math.max(0.45, sSize * 0.6, 14 * mpp);
     for (const j of (area.planted || [])) {
       const sym = SAPLING_SYMBOL[j.speciesId] || 'ccf-sapling-oak';
       const g = svg('g', { class: 'planted-pj', 'data-juvenile-id': j.juvenileId, 'data-area-id': area.areaId, 'data-species': j.speciesId });
       g.setAttribute('aria-label', j.speciesLabel + ' planted sapling, H ' + fixed(j.heightM, 2) + ' m (click to inspect)');
-      g.append(svg('circle', { class: 'pj-hit', cx: n3(j.u), cy: n3(j.v), r: n3(Math.max(0.45, sSize * 0.6)) }));
+      g.append(svg('circle', { class: 'pj-hit', cx: n3(j.u), cy: n3(j.v), r: hitRadius }));
       g.append(upright(svg('use', { href: '#' + sym, x: n3(j.u - sSize / 2), y: n3(j.v - sSize / 2), width: n3(sSize), height: n3(sSize) }), j.u, j.v));
       // Browse marker only where the engine reports this sapling as browsed in its last assessment.
       if (j.lastYearBrowsed === true) {
