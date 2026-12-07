@@ -2,7 +2,7 @@
 // Presentation authority (D-020): this script computes zero forestry, spacing, canopy, light, RD, DBH->radius or pruning rules.
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload. Pure inline SVG only; zero WebP.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
-import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
+import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, removePlanting, removePrune, reread, returnFocus, sendAdvance } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
@@ -50,6 +50,23 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (pane) pane.setAttribute('data-view-mode', activeViewMode);
     const host = byId('view25d-host');
     if (host) host.hidden = activeViewMode !== '25d';
+    syncPanPadLabels();
+  }
+
+  // Playtest R1: the pad buttons always move the camera toward their compass direction. On the rotated 2D map that direction
+  // also has a fixed screen side (west up, north right, east down, south left); the 2.5D view can be turned freely, so there
+  // the label names the compass direction only.
+  const PAN_PAD = Object.freeze([
+    ['pan-west', 'west', 'up'], ['pan-south', 'south', 'left'], ['pan-north', 'north', 'right'], ['pan-east', 'east', 'down'],
+  ]);
+  function syncPanPadLabels() {
+    for (const [id, compass, side] of PAN_PAD) {
+      const button = byId(id);
+      if (!button) continue;
+      const text = activeViewMode === '2d' ? 'Pan ' + compass + ' (' + side + ')' : 'Pan the 2.5D view ' + compass;
+      button.setAttribute('aria-label', text);
+      button.setAttribute('title', text);
+    }
   }
 
   async function switchViewMode(nextMode) {
@@ -1341,7 +1358,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     wave1: releaseWaveControl,
     execute1: planControl,
     advance1: advanceControl,
-    compare1: () => viaPane('learn', byId('learn-then-now')),
+    compare1: () => viaPane('history', byId('learn-then-now')),
     wave2: releaseWaveControl,
     advance2: advanceControl,
     wave3: releaseWaveControl,
@@ -1469,6 +1486,14 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       : 'Synthetic MA-1 (all Sitka)';
   }
 
+  // The open woodland is the guided tutorial's own starter (Scenario 1): the same recipe fields the tutorial checks compare.
+  function isScenarioOneStarter() {
+    const starter = lessonById('01-reading-releasing')?.starter;
+    const recipe = state.recipe;
+    return Boolean(starter && recipe && recipe.presetId === null &&
+      ['widthM', 'lengthM', 'laneCount', 'startAgeYears', 'stemsPerHa', 'seed', 'speciesMix'].every((field) => recipe[field] === starter[field]));
+  }
+
   function renderStatus() {
     const view = state.view;
     const isMulti = isMultiLaneStand();
@@ -1483,10 +1508,9 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     // Slice 2: the status bar names the woodland: "Tutorial woodland" for the guided tutorial's own starter woodland (the
     // same recipe fields the tutorial checks compare), otherwise the first part of its badge. The whole badge is the tooltip.
     const nameNode = byId('status-woodland-name');
-    const starter = lessonById('01-reading-releasing')?.starter;
-    const recipe = state.recipe;
-    const isTutorialStarter = Boolean(starter && recipe && recipe.presetId === null &&
-      ['widthM', 'lengthM', 'laneCount', 'startAgeYears', 'stemsPerHa', 'seed', 'speciesMix'].every((field) => recipe[field] === starter[field]));
+    const isTutorialStarter = isScenarioOneStarter();
+    // Presentation flag read by the Plant drawer (playtest R6): Scenario 1 offers Sessile oak and European beech only.
+    state.scenarioOneWoodland = isTutorialStarter;
     const woodlandName = isTutorialStarter ? 'Tutorial woodland' : badgeText.split(' · ')[0].split(' — ')[0].trim();
     if (nameNode.textContent !== woodlandName) nameNode.textContent = woodlandName;
     nameNode.setAttribute('title', badgeText);
@@ -1940,6 +1964,57 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     return true;
   }
 
+  // ---- Playtest R3: Crop on a tree that is already in the pending Fell Plan ---------------------------------------------
+  // The engine refuses that Crop mark (a tree cannot be both felled and retained). Instead of sending it and showing the
+  // refusal, the page says so in plain words and offers one click that removes the pending Fell and then sets the Crop mark,
+  // as two ordinary engine commands.
+  function cropConflictsWithFell(areaId, treeId) {
+    const item = treeId ? itemOf(areaId, treeId) : null;
+    return Boolean(item && item.status === 'PendingFell' && !item.isCrop);
+  }
+
+  function onCropRequest() {
+    const areaId = state.areaId;
+    const treeId = selectedId();
+    if (cropConflictsWithFell(areaId, treeId)) { showCropFellConflict(areaId, treeId); return; }
+    onCrop();
+  }
+
+  function showCropFellConflict(areaId, treeId) {
+    const fix = el('button', { type: 'button', class: 'small', 'data-focus-key': 'crop-conflict-fix' }, 'Remove Fell Mark & Set as Crop Tree');
+    fix.addEventListener('click', () => removeFellThenCrop(areaId, treeId));
+    showAlert([
+      el('p', { class: 'alert-title' }, 'This tree is already in your Fell Plan.'),
+      el('p', null, treeLabel(treeId) + ' is marked to be felled, so it cannot also be kept as a Crop Tree. ' +
+        'Remove the Fell mark to keep it as a Crop Tree instead. Nothing has been cut.'),
+      el('p', { class: 'crop-conflict-actions' }, fix),
+    ], fix, { id: 'crop-fell-conflict' });
+  }
+
+  async function removeFellThenCrop(areaId, treeId) {
+    if (!state.view || state.busy || state.batch || state.queueRunning) return;
+    const item = itemOf(areaId, treeId);
+    if (!item || item.isCrop) { clearAlert(); return; }
+    if (item.status === 'PendingFell') {
+      let removed = false;
+      await run('api/multi/pending/remove', { fence: currentFence(), areaId, treeId },
+        'Remove ' + treeLabel(treeId) + ' from the Fell Plan', () => { removed = true; });
+      if (!removed) return; // run() has already said why nothing changed
+    }
+    const now = itemOf(areaId, treeId);
+    if (!now || now.status !== 'Living') {
+      showAlert([el('p', { class: 'alert-title' }, treeLabel(treeId) + ' was removed from the Fell Plan'),
+        el('p', null, 'It could not be set as a Crop Tree because it is no longer a living tree that can be marked.')]);
+      return;
+    }
+    if (now.isCrop) return;
+    let cropped = false;
+    // If the engine refuses the Crop mark, its alert names this step, so the player knows the Fell mark is already gone.
+    await run('api/multi/crop/mark', { fence: currentFence(), areaId, treeId },
+      'Set ' + treeLabel(treeId) + ' as a Crop Tree (it has already been removed from the Fell Plan)', () => { cropped = true; });
+    if (cropped) announce('Done: ' + treeLabel(treeId) + ' removed from the Fell Plan and retained as a Crop Tree in ' + areaName(areaId) + '.');
+  }
+
   // Right and middle clicks on the selected tree use the Tree panel commands and their eligibility checks.
   // Middle-click queues the chosen competitors, adds the selected tree, or removes its pending order.
   function handleQuickMark(request) {
@@ -1954,7 +2029,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       el('p', null, why)], null, { tier: 'info', id: 'quick-mark-not-sent' });
     if (state.busy) { notSent('The previous change is still being sent. Click again in a moment.'); return; }
     if (!livingIn(areaId, treeId)) { notSent('Only living trees can be marked.'); return; }
-    if (request.action === 'crop') { onCrop(); return; }
+    if (request.action === 'crop') { onCropRequest(); return; }
     if (request.action !== 'fell') return;
     const item = itemOf(areaId, treeId);
     if (!item) return;
@@ -2129,7 +2204,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     } else if (outcome.kind === 'refused') {
       if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Map selection');
       else applyPayload(outcome.payload, false);
-      if (state.lock) showLockAlert('Refused: Map selection (' + outcome.payload.refusal.code + '). Nothing was selected.');
+      if (state.lock) showLockAlert('Refused: Map selection. Nothing was selected.');
       else showRefusal('Map selection', outcome.payload.refusal);
     } else if (outcome.kind === 'budget') {
       showBudgetExceeded('Map selection', outcome.budget);
@@ -2296,7 +2371,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // and whenever a modal dialog is open; zero unguarded shortcuts exist for Approve, Execute, or session reset.
   function onKeyDown(event) {
     // Slice 4: while the encyclopedia is open it is the top layer: Esc closes it (focus returns to whatever opened it) and every
-    // other page shortcut (1-5, [ ], H, W, M, T, ?) is ignored, so typing in its search box never switches a lens or opens a card.
+    // other page shortcut (1-5, Space, pan keys, [ ], H, M, T, ?) is ignored, so typing in its search box never switches a lens or opens a card.
     if (isEncyclopediaOpen()) {
       if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
         event.preventDefault();
@@ -2396,6 +2471,34 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       else announce('That lens is not used in this chapter. Choose Show all controls in the Lessons List (Learn) to see every lens.');
       return;
     }
+    // Playtest R2: Spacebar adds the ticked competitors of the selected Crop Tree to the Fell Plan (the same path as the Add
+    // button and a middle-click on the Crop Tree). Only then is Space taken from the page; otherwise it keeps its normal job.
+    if (key === ' ' || key === 'Spacebar') {
+      if (event.repeat) {
+        if (spaceQueuedCompetitors) event.preventDefault(); // a held Space never queues twice or scrolls
+        return;
+      }
+      spaceQueuedCompetitors = false;
+      if (state.busy || state.lock || state.batch || state.queueRunning) return;
+      const draft = draftOf(state.areaId);
+      if (!activeCropCompetitors().some(({ treeId }) => draft.includes(treeId))) return;
+      event.preventDefault();
+      spaceQueuedCompetitors = true;
+      onAdd();
+      return;
+    }
+    // Playtest R2: keyboard pan. W A S D and the arrow keys press the pad button in that screen position (up, left, down,
+    // right); N and E press the North and East buttons. On the 2D map these are the same buttons: W / up is west, A / left is
+    // south, S / down is east, D / right is north. W no longer opens the Work Plan (its tab is always on screen).
+    const panButtonId = PAN_KEYS[key];
+    if (panButtonId) {
+      if (key.startsWith('Arrow') && arrowKeyBelongsToFocus(event.target)) return;
+      event.preventDefault();
+      const button = byId(panButtonId);
+      if (button && !button.disabled) button.click();
+      else if (!event.repeat && activeViewMode === '2d') announce('The whole map is already in view. Zoom in (+) to pan the 2D map.');
+      return;
+    }
     if (key === '[') {
       event.preventDefault();
       cycleLane(-1);
@@ -2412,12 +2515,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       else openHistoryDrawer();
       return;
     }
-    if (key === 'w' || key === 'W') {
-      event.preventDefault();
-      showPane('plan');
-      byId('plan-heading').focus();
-      return;
-    }
     if (key === 'm' || key === 'M') {
       event.preventDefault();
       toggleSingleLaneMode();
@@ -2427,6 +2524,30 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (key === 't' || key === 'T') {
       event.preventDefault();
       toggleOverheadView();
+    }
+  }
+
+  // Keyboard pan (playtest R2): key → the pad button it presses.
+  const PAN_KEYS = Object.freeze({
+    w: 'pan-west', W: 'pan-west', ArrowUp: 'pan-west',
+    a: 'pan-south', A: 'pan-south', ArrowLeft: 'pan-south',
+    s: 'pan-east', S: 'pan-east', ArrowDown: 'pan-east',
+    d: 'pan-north', D: 'pan-north', ArrowRight: 'pan-north',
+    n: 'pan-north', N: 'pan-north',
+    e: 'pan-east', E: 'pan-east',
+  });
+  // Arrow keys keep their own job inside the right-hand panel, menus, tab rows and other arrow-key widgets.
+  function arrowKeyBelongsToFocus(target) {
+    if (!target || target === document.body || target === document.documentElement || !target.closest) return false;
+    return Boolean(target.closest('#side, .ov-pop, [role="menu"], [role="menubar"], [role="tablist"], [role="listbox"], ' +
+      '[role="radiogroup"], [role="slider"], [role="tree"], [role="grid"]'));
+  }
+  // True from a Space press that queued competitors until that key is released, so the release cannot press a focused button.
+  let spaceQueuedCompetitors = false;
+  function onKeyUp(event) {
+    if ((event.key === ' ' || event.key === 'Spacebar') && spaceQueuedCompetitors) {
+      event.preventDefault();
+      spaceQueuedCompetitors = false;
     }
   }
 
@@ -2716,7 +2837,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       if (btn) chooseJuvenile(state.areaId, btn.getAttribute('data-pj-select'));
     });
     byId('overlay-select').addEventListener('change', (event) => setOverlay(event.target.value));
-    byId('crop-button').addEventListener('click', onCrop);
+    byId('crop-button').addEventListener('click', onCropRequest);
     byId('reread').addEventListener('click', () => reread(true));
     byId('economy-toggle').addEventListener('click', openEconomyToggleDialog);
     byId('economy-toggle-cancel').addEventListener('click', () => {
@@ -2788,6 +2909,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     byId('inspect-close').addEventListener('click', closeInspection);
     byId('readout-reread').addEventListener('click', () => reread(true));
     document.documentElement.addEventListener('keydown', onKeyDown);
+    document.documentElement.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', () => { spaceQueuedCompetitors = false; });
     byId('legend-hide').addEventListener('click', () => setLegendExpandedState(false, true));
     byId('legend-toggle').addEventListener('click', () => setLegendExpandedState(!state.legendExpanded, true));
     for (const id of ['side', 'legend-panel', 'history-drawer', 'explain-popover']) {

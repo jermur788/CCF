@@ -300,7 +300,7 @@ function renderPreviewBox(preview, refusal, builtIn, staticCard) {
   if (refusal) {
     box.className = 'woodland-preview bad';
     box.replaceChildren(
-      el('p', { class: 'woodland-preview-title' }, 'Refused by Core (' + refusal.code + ')'),
+      el('p', { class: 'woodland-preview-title', 'data-refusal-code': refusal.code }, 'Refused by the engine'),
       el('p', null, refusal.message));
     return;
   }
@@ -621,7 +621,7 @@ export async function openWoodlandDialog() {
   const outcome = await jsonCall('api/multi/woodland/options', 'GET');
   if (outcome.kind !== 'ok' || !outcome.payload) {
     const notice = noticeOf(outcome);
-    setWoodlandStatus('Could not load woodland options (' + notice.code + '): ' + notice.message, 'bad');
+    setWoodlandStatus('Could not load woodland options: ' + notice.message, 'bad');
     return;
   }
   populateOptionsUi(outcome.payload);
@@ -696,7 +696,7 @@ async function submitNewWoodland(confirmDiscardUnsaved) {
     if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'New woodland');
     else applyPayload(outcome.payload, false);
   }
-  setWoodlandStatus('Refused (' + notice.code + '): ' + notice.message, 'bad');
+  setWoodlandStatus('Refused: ' + notice.message, 'bad');
 }
 
 export async function onWoodlandCreate() {

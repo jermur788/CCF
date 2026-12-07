@@ -715,8 +715,8 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
     const budget = budgetPayload && typeof budgetPayload.budget === 'number' ? budgetPayload.budget : 0;
     showAlert([
       el('p', { class: 'alert-title' }, 'Payload budget exceeded: ' + what),
-      el('p', null, el('code', null, 'MultiViewPayloadBudgetExceeded'),
-        ' (HTTP 503) — response size ' + bytes + ' B exceeds the active ' + budget + ' B payload budget. The last good view is kept.'),
+      el('p', { 'data-refusal-code': 'MultiViewPayloadBudgetExceeded' },
+        'The reply was too large to show (HTTP 503): its size of ' + bytes + ' B is over the active ' + budget + ' B limit. The last good view is kept.'),
       rereadButton(),
     ]);
   }
@@ -863,7 +863,7 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
       hooks.refreshReviewPreview();
       if (state.historyOpen) hooks.loadHistoryIndex(null, false);
     } else if (postAction === 'refused') {
-      if (state.lock) showLockAlert('Refused: ' + what + ' (' + outcome.payload.refusal.code + '). Nothing changed.');
+      if (state.lock) showLockAlert('Refused: ' + what + '. Nothing changed.');
       else showRefusal(what, outcome.payload.refusal);
       hooks.refreshReviewPreview();
     } else if (outcome.kind === 'budget') {
@@ -885,7 +885,7 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
   // The lock text after a command whose reply was replaced by HTTP 503 MultiViewPayloadBudgetExceeded: the engine may have
   // applied the command before the host found the reply too large, so nothing about its outcome is claimed.
   export function mutationBudgetDetail(what) {
-    return what + ': the engine\'s reply was larger than the active payload budget (MultiViewPayloadBudgetExceeded, HTTP 503), and the ' +
+    return what + ': the engine\'s reply was larger than the active payload budget (HTTP 503), and the ' +
       'command may already have been applied before the reply was refused. Do not assume that it happened, or that it did not.';
   }
 
@@ -1339,7 +1339,8 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
   export function showRefusal(what, refusal) {
     showAlert([
       el('p', { class: 'alert-title' }, 'Refused: ' + what),
-      el('p', null, el('code', null, refusal.code), ' — ' + rackText(refusal.message)),
+      // The refusal code is kept only as a data attribute for support: players (and the screen-reader announcement) get plain text.
+      el('p', { 'data-refusal-code': refusal.code }, rackText(refusal.message)),
       el('p', null, label('MultiNothingChanged') + '. Current ecological year ' + state.view.source.ecologicalYear + '.'),
       el('p', null, recoveryFor(refusal.code)),
     ]);
@@ -1348,7 +1349,7 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
   export function showGuardRefusal(what, status, error) {
     showAlert([
       el('p', { class: 'alert-title' }, 'Refused by the local page server: ' + what),
-      el('p', null, el('code', null, error.code), ' (HTTP ' + status + ') — ' + rackText(error.message)),
+      el('p', { 'data-refusal-code': error.code }, rackText(error.message) + ' (HTTP ' + status + ')'),
       el('p', null, 'The request did not reach the engine.'),
       rereadButton(),
     ]);

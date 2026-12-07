@@ -811,6 +811,7 @@
             <option value="downy-birch" id="plant-species-birch" hidden disabled>Downy Birch (downy-birch)</option>
             <option value="common-alder" id="plant-species-alder" hidden disabled>Common Alder (common-alder)</option>
           </select>
+          <p id="plant-scenario-note" class="small-note" hidden>Scenario 1 uses Sessile oak and European beech only.</p>
           <p id="plant-species-note" class="small-note" hidden></p>
         </div>
         <div class="drawer-checks" role="group" aria-label="Extras queued with this planting">
@@ -897,6 +898,9 @@
                  queues one pending Fell order; Approve and Execute in the Work Plan stay separate. -->
             <p id="add-reference-wrap" class="fell-self-row" hidden><button type="button" id="add-reference" class="secondary fell-self-button"><svg class="btn-icon" data-btn-icon="ccf-action-fell" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-fell" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Fell this tree</span></button>
               <span class="small-note fell-self-note">Adds one pending order; nothing is cut until you approve and execute.</span></p>
+            <!-- Undo a pending Fell right beside the tree actions (shown only while this tree is in the draft Fell Plan). -->
+            <p id="insp-remove-wrap" class="fell-self-row insp-remove-row" hidden><button type="button" id="insp-remove" class="secondary fell-self-button">Remove from Fell Plan</button>
+              <span class="small-note fell-self-note">Takes this tree back out of the pending Fell Plan; nothing has been cut.</span></p>
           </div>
 
           <div id="salvage-inspector" class="field" hidden></div>
@@ -937,7 +941,6 @@
               <ol id="insp-growth-list" class="growth-list"></ol>
               <p id="insp-growth-note" class="small-note"></p>
             </section>
-            <p id="insp-remove-wrap" class="ref-extra" hidden><button type="button" id="insp-remove" class="secondary"></button></p>
             <p id="insp-approved-note" class="note small-note" hidden>This tree is in the approved plan. Cancel the approved plan to change it.</p>
           </section>
 
@@ -1166,6 +1169,13 @@
         <p id="history-truncated-note" class="small-note" hidden></p>
         <div id="history"></div>
       </section>
+      <!-- Growth & Response: the lesson's earlier-versus-now comparison of the Crop Tree and the stand (moved here from Learn).
+           tutorial/runner.js still fills #learn-then-now by id; the section only gives it a home beside the year results. -->
+      <section id="growth-response" class="panel growth-response" data-tour="history-growth-response" aria-labelledby="growth-response-heading">
+        <h2 id="growth-response-heading" tabindex="-1">Growth &amp; Response</h2>
+        <div id="learn-then-now" class="learn-then-now" hidden></div>
+        <p class="small-note growth-response-empty">An earlier reading appears here once a lesson records one (for example, your Crop Tree before and after its first thinning).</p>
+      </section>
     </div>
 
     <div id="pane-details" class="pane">
@@ -1192,11 +1202,11 @@
       </section>
     </div>
 
-    <!-- Tutorial (TUT-P1-R10): step card, Then vs. Now and the Curriculum Menu. Rendered by tutorial/runner.js. -->
+    <!-- Tutorial (TUT-P1-R10): the Curriculum Menu (lessons only). Rendered by tutorial/runner.js. The earlier-versus-now
+         comparison lives in History under Growth & Response. -->
     <div id="pane-learn" class="pane">
       <section class="panel learn-panel" aria-labelledby="learn-heading">
         <h2 id="learn-heading" tabindex="-1">Learn</h2>
-        <div id="learn-then-now" class="learn-then-now" hidden></div>
         <div id="learn-menu" class="learn-menu"></div>
         <p id="learn-storage-note" class="small-note" hidden></p>
       </section>
@@ -1581,12 +1591,12 @@
 </div>
 
 <dialog id="shortcuts-dialog" class="shortcuts-dialog" aria-labelledby="shortcuts-title">
-  <h2 id="shortcuts-title">Keyboard shortcuts</h2>
-  <p class="small-note">Shortcuts are active outside text fields, dropdowns, and dialogs. Destructive or commitment actions (Approve, Execute, Advance, New Woodland, Load Save, Money reset) intentionally have zero unguarded keyboard shortcuts.</p>
+  <h2 id="shortcuts-title">Mouse and keyboard controls</h2>
+  <p class="small-note">Keys work outside text fields, dropdowns, and dialogs. Destructive or commitment actions (Approve, Execute, Advance, New Woodland, Load Save, Money reset) intentionally have zero unguarded keyboard shortcuts.</p>
   <table class="shortcuts-table">
-    <caption class="sr-only">Available safe keyboard shortcuts</caption>
+    <caption class="sr-only">Available safe mouse and keyboard controls</caption>
     <thead>
-      <tr><th scope="col">Key</th><th scope="col">Action</th></tr>
+      <tr><th scope="col">Control</th><th scope="col">Action</th></tr>
     </thead>
     <tbody id="shortcuts-list"></tbody>
   </table>

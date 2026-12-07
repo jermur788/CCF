@@ -160,7 +160,20 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     if (Number.isFinite(before) && before === after) return values + ' · no change';
     const reduction = basalAreaReduction(before, after);
     if (reduction === null) return values;
-    return values + ' · ' + fixed(Math.abs(reduction), 0) + (reduction > 0 ? '% reduction' : '% increase');
+    return values + ' · ' + percentForThreshold(Math.abs(reduction)) + (reduction > 0 ? ' % reduction' : ' % increase');
+  }
+
+  // Chapter 1 asks for a basal-area reduction of at least 15 %, read from the same basalAreaReduction() value used above.
+  const THINNING_THRESHOLD_PERCENT = 15;
+
+  // Playtest R4: one decimal place, cut down rather than rounded, so a 14.96 % thinning reads 14.9 %. The tiny allowance
+  // absorbs binary floating-point error (14.7 stored as 14.699999… still reads 14.7). It could lift a value just under the
+  // threshold to "15.0", so a final guard keeps any exact value below 15 % at 14.9: the Work Plan never claims a threshold
+  // that Chapter 1's check would refuse.
+  function percentForThreshold(value) {
+    const shown = Math.floor(value * 10 + 1e-6) / 10;
+    if (value < THINNING_THRESHOLD_PERCENT && shown >= THINNING_THRESHOLD_PERCENT) return (THINNING_THRESHOLD_PERCENT - 0.1).toFixed(1);
+    return shown.toFixed(1);
   }
 
   // Read-only: asks the server for the whole-woodland basal area with and without the current plan's Fell set. A result is
@@ -180,6 +193,7 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     if (p && p.before && p.after && p.sessionId === state.view.sessionId && p.planStateRevision === state.view.planStateRevision) {
       state.planProjection = p;
     } else {
+      // Internal marker only; the Work Plan shows plain text whenever it is set.
       state.planProjectionError = outcome.kind === 'refused' || outcome.kind === 'guard' ? outcome.refusal.code : 'Transport';
       // Repair 1 (F-005): forget the key so closing and reopening the plan retries the same reading.
       state.planProjectionKey = null;
@@ -203,7 +217,13 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     WorkDuplicateTreeId: () => 'already in the Work Plan',
     PruneMaxLiftsReached: () => 'all lifts done',
     BatchPruneAtScheduledLift: () => 'already at its scheduled lift',
+    PruneIntervalTooShort: () => 'pruned too recently',
   });
+
+  // An unknown (future) engine code must never reach the player as text; the raw codes stay in data-excluded-codes.
+  function batchExclusionWords(code, d) {
+    return Object.hasOwn(BATCH_EXCLUSION_WORDS, code) ? BATCH_EXCLUSION_WORDS[code](d) : 'another reason';
+  }
 
   async function refreshBatchPruneQuote(key) {
     const req = ++state.batchPruneQuoteRequest;
@@ -234,8 +254,9 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     // Not state.busy: a render during a command is not repeated when it ends (onBatchPruneQueue ignores a busy page itself).
     const busy = state.lock !== null || state.batch !== null || state.queueRunning;
     if (!current || !current.quote) {
-      metrics.textContent = current && current.refusal ? 'Quote unavailable (' + current.refusal.code + ').' : 'Reading the engine quote…';
+      metrics.textContent = current && current.refusal ? 'Quote unavailable right now.' : 'Reading the engine quote…';
       excluded.textContent = '';
+      excluded.removeAttribute('data-excluded-codes');
       why.textContent = '';
       button.disabled = true;
       box.removeAttribute('data-eligible');
@@ -251,7 +272,8 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
       ' · landowner ', el('strong', { 'data-batch-hours': d.landownerTimeDisplay }, d.landownerTimeDisplay),
       ' (' + plural(q.landownerEligibleCount, 'tree', 'trees') + ' within landowner reach)');
     excluded.textContent = d.excludedByReason.length === 0 ? 'No Crop Tree is left out.'
-      : 'Left out: ' + d.excludedByReason.map((r) => r.count + ' ' + (BATCH_EXCLUSION_WORDS[r.reasonCode] ? BATCH_EXCLUSION_WORDS[r.reasonCode](d) : r.reasonCode)).join(' · ') + '.';
+      : 'Left out: ' + d.excludedByReason.map((r) => r.count + ' ' + batchExclusionWords(r.reasonCode, d)).join(' · ') + '.';
+    excluded.setAttribute('data-excluded-codes', d.excludedByReason.map((r) => r.reasonCode).join(' '));
     why.textContent = q.blockedCode === 'WorkPlanAlreadyApproved' ? 'The plan is approved, so editing is locked. Cancel the approved plan to change it.'
       : q.blockedCode === 'BatchPruneNothingEligible' ? 'No retained Crop Tree is eligible for a pruning lift now.'
         : 'One click adds every eligible tree as a pending Prune order. Nothing is cut until you approve and execute.';
@@ -278,7 +300,7 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     const p = currentPlanProjection();
     const baValue = p ? basalAreaChange(p.before.basalAreaM2PerHa, p.after.basalAreaM2PerHa, 1) : 'Projection unavailable';
     const baNote = p ? 'm²/ha · whole woodland · ' + (p.fellSet === 'None' ? 'no Fell planned' : p.fellSet.toLowerCase() + ' Fell set')
-      : state.planProjectionError ? 'Not current (' + state.planProjectionError + ')' : 'Reading the server projection…';
+      : state.planProjectionError ? 'Not current: the projection could not be read' : 'Reading the server projection…';
     const floorNote = h ? (h.minimumJobFloorApplied ? 'Minimum fee applied (' + econ.minimumHarvestFloorDisplay + ')' : 'Minimum fee not applied') : offNote;
     box.replaceChildren(
       metric('Trees marked for Fell', String(fells), plan ? 'approved plan' : 'pending', { 'data-metric': 'fells' }),

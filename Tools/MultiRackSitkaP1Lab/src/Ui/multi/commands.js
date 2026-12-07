@@ -160,7 +160,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
         const queuedText = result.queued.length > 0
           ? ' Earlier pending orders queued: ' + result.queued.map((o) => o.orderId + ' (' + o.kind + ')').join(', ') + '.'
           : ' Nothing queued.';
-        announce('Refused ' + result.refused.kind + ' (' + result.refused.code + ').' + queuedText);
+        announce('The engine refused the ' + result.refused.kind + ' order.' + queuedText);
       } else if (!result.guard) {
         announce('Queued as pending (not executed): ' + result.queued.map((o) => o.orderId + ' (' + o.kind + ')').join(', ') + '.');
       }
@@ -201,7 +201,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
       state.spotResult = { areaId, order: null, refused: outcome.payload.refusal };
       byId('pane-tree').scrollTop = 0;
       showRefusal('Queue Spot Clear', outcome.payload.refusal);
-      announce('Refused SpotClear (' + outcome.payload.refusal.code + '). Nothing changed.');
+      announce('The engine refused the Spot Clear order. Nothing changed.');
       hooks.refreshReviewPreview();
     } else if (outcome.kind === 'budget') {
       showBudgetExceeded('Queue Spot Clear', outcome.budget);
@@ -564,8 +564,8 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
     if (woodlandIdentity() !== identity || fellCode === 'PlayerSessionMismatch' || (replyFence && identityOfFence(replyFence) !== identity)) {
       state.habitatFellOutcome = { treeId, fellQueued: false, restored: false, sessionChanged: true, fellCode, markCode: 'NotSent', refreshFailed };
       hooks.renderAll();
-      showAlert([el('p', { class: 'alert-title' }, title), el('p', null, refreshNote +
-        'The woodland changed before the Fell was added (' + fellCode + '): another woodland was started or loaded. The Fell was not added, ' +
+      showAlert([el('p', { class: 'alert-title' }, title), el('p', { 'data-refusal-code': fellCode }, refreshNote +
+        'The woodland changed before the Fell was added: another woodland was started or loaded. The Fell was not added, ' +
         'the Habitat Tree designation removed in the previous woodland was not restored, and nothing was marked in the woodland now shown.')]);
       announce(title + '. The woodland changed: nothing was restored or marked in the new woodland.');
       return;
@@ -574,7 +574,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
     if (!st) {
       state.habitatFellOutcome = { treeId, fellQueued: false, restored: false, sessionChanged: false, fellCode, markCode: 'NotSent', refreshFailed, stateUnavailable: true };
       lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
-        refreshNote + 'The engine did not add the Fell of ' + treeLabel(treeId) + ' (' + fellCode + '). The page could not confirm the tree\'s current ' +
+        refreshNote + 'The engine did not add the Fell of ' + treeLabel(treeId) + '. The page could not confirm the tree\'s current ' +
         'state, so its Habitat Tree designation was not restored: do not assume that it is marked. Re-read the current state and check the Work Plan.');
       return;
     }
@@ -590,7 +590,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
     const notAdded = ctx.budgetReply
       ? 'The engine\'s reply to the Fell was larger than the payload budget (HTTP 503); a fresh read of the woodland shows no Fell of ' + treeLabel(treeId) +
         ' and the same plan-state revision the Fell was sent with, so nothing changed and the Fell was not added'
-      : 'The engine did not add the Fell (' + fellCode + ')';
+      : 'The engine did not add the Fell';
     // After a 503 the restore is reached only when the plan-state revision is unchanged since the Fell was sent: nothing else
     // changed, so the elsewhere note applies only to refusals and refresh failures.
     const elsewhereNote = (pendingNow) => CHANGED_ELSEWHERE_CODES.has(fellCode) || refreshFailed
@@ -665,7 +665,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
     const after = fromReply ? { ...fromReply, source: 'markReply', published: markFrameCurrent }
       : woodlandIdentity() === identity ? await busyRead(() => authoritativeTreeState(areaId, treeId, identity, null)) : null;
     const base = { treeId, fellQueued: false, restored: false, sessionChanged: false, fellCode, markCode, stateSource: ctx.stateSource, refreshFailed };
-    const didNotApply = notAdded + '. Restoring its Habitat Tree designation was refused (' + markCode + '), so the restore did not apply.';
+    const didNotApply = notAdded + '. Restoring its Habitat Tree designation was refused, so the restore did not apply.';
     if (!after) {
       state.habitatFellOutcome = { ...base, afterState: null, stateUnavailable: true };
       lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
@@ -687,7 +687,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
         : plain
           ? ' The current state shows ' + name + ' with no designation and no order: designate it again or add the Fell.'
           : ' The current state shows that ' + current + '. Check the Work Plan.';
-    showAlert([el('p', { class: 'alert-title' }, title), el('p', null, refreshNote + didNotApply + detail +
+    showAlert([el('p', { class: 'alert-title' }, title), el('p', { 'data-refusal-code': markCode }, refreshNote + didNotApply + detail +
       (frameCurrent ? '' : ' The racks could not be re-read afterwards, so the map may show an older state.')), frameCurrent ? null : rereadButton()]);
     announce(title + '. The Habitat Tree restore did not apply; ' + current + '.');
   }
@@ -1127,7 +1127,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
     } else if (outcome.kind === 'budget') {
       showBudgetExceeded('Re-read', outcome.budget);
     } else if (state.lock) {
-      showLockAlert(outcome.kind === 'guard' ? 'The re-read was refused (' + outcome.error.code + '). Try again.' :
+      showLockAlert(outcome.kind === 'guard' ? 'The re-read was refused. Try again.' :
         'The re-read got no answer from the local session process. Try again.');
     } else if (outcome.kind === 'guard') {
       showGuardRefusal('Re-read', outcome.status, outcome.error);

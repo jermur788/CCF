@@ -178,7 +178,7 @@ import { showPane } from './work-plan.js';
     } else if (skipOutcome.kind === 'refused') {
       if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Skip to review');
       else applyPayload(skipOutcome.payload, false);
-      if (state.lock) showLockAlert('Refused: Skip to review (' + skipOutcome.payload.refusal.code + '). Nothing changed.');
+      if (state.lock) showLockAlert('Refused: Skip to review. Nothing changed.');
       else showRefusal('Skip to review', skipOutcome.payload.refusal);
       refreshReviewPreview();
     } else if (skipOutcome.kind === 'budget') {
@@ -235,7 +235,7 @@ import { showPane } from './work-plan.js';
       if (req !== state.historyTimelineRequest || timelineKey() !== key) return;
       const p = outcome.kind === 'ok' ? outcome.payload : null;
       if (!p || !Array.isArray(p.years) || p.sessionId !== state.view.sessionId) {
-        state.historyTimelineError = 'Charts unavailable (' + (outcome.refusal ? outcome.refusal.code : outcome.detail || 'no answer') + ').';
+        state.historyTimelineError = outcome.refusal ? 'Charts unavailable right now.' : 'Charts unavailable: the local session process did not answer.';
         // Repair 1 (F-005): forget the key so closing and reopening History retries the same reading.
         state.historyTimelineKey = null;
         state.historyTimelineFailedKey = key;
@@ -512,7 +512,7 @@ import { showPane } from './work-plan.js';
       state.historyError = null;
     } else {
       const notice = noticeOf(outcome);
-      state.historyError = 'Could not load history index (' + notice.code + '): ' + notice.message;
+      state.historyError = 'Could not load history index: ' + notice.message;
     }
     renderHistoryDrawer();
   }
@@ -544,12 +544,12 @@ import { showPane } from './work-plan.js';
           state.historyEconomyDetail = econOutcome.payload;
         } else {
           const eNotice = noticeOf(econOutcome);
-          state.historyEconomyError = 'Financial ledger unavailable (' + eNotice.code + '): ' + eNotice.message;
+          state.historyEconomyError = 'Financial ledger unavailable: ' + eNotice.message;
         }
       }
     } else {
       const notice = noticeOf(outcome);
-      state.historyError = 'History year ' + year + ' refused (' + notice.code + '): ' + notice.message;
+      state.historyError = 'History year ' + year + ' refused: ' + notice.message;
       state.historyDetail = null;
     }
     renderHistoryDrawer();
@@ -914,7 +914,7 @@ import { showPane } from './work-plan.js';
       state.structureError = null;
     } else {
       const notice = noticeOf(outcome);
-      state.structureError = 'Could not read structure (' + notice.code + '): ' + notice.message;
+      state.structureError = 'Could not read structure: ' + notice.message;
     }
     renderStructure();
   }

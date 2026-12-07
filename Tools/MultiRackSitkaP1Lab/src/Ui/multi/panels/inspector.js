@@ -211,7 +211,8 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     crop.textContent = label(item.isCrop ? 'MultiUnmarkCrop' : 'MultiMarkCrop');
     crop.hidden = !tree.isLiving;
     byId('crop-note').textContent = item.isCrop ? label('MultiCropFellRefused') + '.' :
-      item.status === 'PendingFell' || item.status === 'ApprovedFell' ? 'Remove the pending Fell or cancel its approved plan before designating Crop.' :
+      item.status === 'PendingFell' ? 'This tree is in your Fell Plan. Choose Remove from Fell Plan, or ' + label('MultiMarkCrop') + ' to swap the Fell mark for a Crop mark.' :
+      item.status === 'ApprovedFell' ? 'Cancel the approved plan before designating this tree as a Crop Tree.' :
         tree.isLiving ? label('MultiCropSeparate') + '.' : 'Dead trees cannot retain a Crop designation.';
     renderHabitatControl(tree, item, habitat, ps);
     // "Fell this tree": any living tree that is not a retained Crop Tree (the engine refuses to fell a Crop Tree) can be
@@ -222,7 +223,9 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     setIconLabel(fellSelf, 'ccf-action-fell', 'Fell this tree');
     fellSelf.setAttribute('aria-label', 'Fell this tree: add ' + treeLabel(tree.treeId) + ' on its own to the Work Plan as one pending Fell order');
     byId('insp-remove-wrap').hidden = item.status !== 'PendingFell';
-    byId('insp-remove').textContent = label('MultiRemoveFromPlan');
+    // Playtest R3: the undo sits beside the tree actions and names the Fell Plan in the player's words.
+    byId('insp-remove').textContent = 'Remove from Fell Plan';
+    byId('insp-remove').setAttribute('aria-label', 'Remove ' + treeLabel(tree.treeId) + ' from the Fell Plan (undo its pending Fell)');
     byId('insp-approved-note').hidden = item.status !== 'ApprovedFell';
     byId('insp-threshold').textContent = label('MultiThresholdInformational');
     byId('insp-threshold').hidden = !tree.isLiving;
@@ -302,7 +305,7 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     box.hidden = false;
     if (detail.pending || detail.refusal) {
       list.replaceChildren();
-      note.textContent = detail.pending ? 'Reading the engine growth record…' : 'Growth record unavailable (' + detail.refusal.code + ').';
+      note.textContent = detail.pending ? 'Reading the engine growth record…' : 'Growth record unavailable right now.';
       box.removeAttribute('data-growth-rows');
       return;
     }
@@ -388,7 +391,7 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     const detail = scotsPineTreeDetail(areaId, tree.treeId);
     if (!detail) return [];
     if (detail.pending) return [pair('Site moisture', 'Reading the Core site detail…', 'wide')];
-    if (detail.refusal) return [pair('Site moisture', 'Unavailable (' + detail.refusal.code + ')', 'wide')];
+    if (detail.refusal) return [pair('Site moisture', 'Unavailable', 'wide')];
     const t = detail.tree;
     const rows = [
       pair('Site moisture', t.moistureLabel + (t.habitatCaution ? ' · habitat-protection caution' : ''), 'wide'),
@@ -448,7 +451,7 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     const detail = birchAlderTreeDetail(areaId, tree.treeId);
     if (!detail) return [];
     if (detail.pending) return [pair('Native broadleaf', 'Reading the Core species detail…', 'wide')];
-    if (detail.refusal) return [pair('Native broadleaf', 'Unavailable (' + detail.refusal.code + ')', 'wide')];
+    if (detail.refusal) return [pair('Native broadleaf', 'Unavailable', 'wide')];
     const t = detail.tree;
     if (!t.isNativeBroadleaf) return [];
     const rows = [];

@@ -1995,6 +1995,99 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
   let mapClickHandler = null;
   let rankClickHandler = null;
 
+  // ---- Left-drag pan of the 2D map (playtest fixes lane 2, R2) -----------------------------------------------------------
+  // A left press that travels more than DRAG_PAN_PX pans the zoomed-in map; a shorter press stays an ordinary click. The drag
+  // is measured against the screen-to-map matrix captured at the press, so the rotated display (north right) needs no special
+  // case. At the fit view there is nothing to pan, so the press is left alone. Presentation only: it moves the camera.
+  const DRAG_PAN_PX = 5;
+  let panPress = null;
+  let panFrame = 0;
+  let suppressNextClick = false;
+  let panHandlers = null;
+
+  function clientToMapUnits(inverse, clientX, clientY) {
+    const p = new DOMPoint(clientX, clientY).matrixTransform(inverse);
+    return displayToWorld(p.x, p.y);
+  }
+
+  function applyDragPan() {
+    panFrame = 0;
+    const press = panPress;
+    const frame = lastFrame;
+    const area = frame ? frame.activeArea : null;
+    if (!press || !press.moved || !frame || !area) return;
+    const from = clientToMapUnits(press.inverse, press.x, press.y);
+    const to = clientToMapUnits(press.inverse, press.lastX, press.lastY);
+    const target = { u: press.centre.u - (to.u - from.u), v: press.centre.v - (to.v - from.v) };
+    const nextCentre = usableCentre(viewBox(frame, area, activeCamera.zoom, target));
+    if (rendererDeps && typeof rendererDeps.onIntent === 'function') {
+      emitIntent(createMapIntent(MAP_INTENT_KINDS.CAMERA_CHANGE, { zoom: activeCamera.zoom, centre: nextCentre }));
+      return;
+    }
+    activeCamera = { zoom: activeCamera.zoom, centre: nextCentre, zoomSteps: activeCamera.zoomSteps };
+    renderMap(true);
+  }
+
+  function mountDragPan(mapEl) {
+    if (!mapEl || typeof mapEl.addEventListener !== 'function' || typeof mapEl.getScreenCTM !== 'function') return;
+    const end = (event) => {
+      if (!panPress || event.pointerId !== panPress.id) return;
+      // A quick release can arrive before the queued animation frame has applied the last move: apply it now, so a short
+      // drag past the threshold is never lost when the press is cleared below.
+      if (panPress.moved && panFrame && event.type === 'pointerup') {
+        window.cancelAnimationFrame(panFrame);
+        applyDragPan();
+      }
+      if (panPress.moved) {
+        suppressNextClick = true;
+        if (typeof mapEl.releasePointerCapture === 'function' && mapEl.hasPointerCapture && mapEl.hasPointerCapture(event.pointerId)) {
+          mapEl.releasePointerCapture(event.pointerId);
+        }
+      }
+      mapEl.classList.remove('map-panning');
+      panPress = null;
+    };
+    panHandlers = {
+      pointerdown: (event) => {
+        suppressNextClick = false;
+        if (event.button !== 0 || event.isPrimary === false) return;
+        const frame = lastFrame;
+        const area = frame ? frame.activeArea : null;
+        if (!frame || !area || activeCamera.zoom === activeCamera.zoomSteps[0]) return;
+        const matrix = mapEl.getScreenCTM();
+        if (!matrix) return;
+        panPress = { id: event.pointerId, x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY,
+          inverse: matrix.inverse(), centre: usableCentre(viewBox(frame, area)), moved: false };
+      },
+      pointermove: (event) => {
+        if (!panPress || event.pointerId !== panPress.id) return;
+        panPress.lastX = event.clientX;
+        panPress.lastY = event.clientY;
+        if (!panPress.moved) {
+          if (Math.hypot(event.clientX - panPress.x, event.clientY - panPress.y) <= DRAG_PAN_PX) return;
+          panPress.moved = true;
+          mapEl.classList.add('map-panning');
+          if (typeof mapEl.setPointerCapture === 'function') mapEl.setPointerCapture(event.pointerId);
+        }
+        if (!panFrame) panFrame = window.requestAnimationFrame(applyDragPan);
+      },
+      pointerup: end,
+      pointercancel: end,
+    };
+    for (const [type, handler] of Object.entries(panHandlers)) mapEl.addEventListener(type, handler);
+  }
+
+  function unmountDragPan(mapEl) {
+    if (panHandlers && mapEl && typeof mapEl.removeEventListener === 'function') {
+      for (const [type, handler] of Object.entries(panHandlers)) mapEl.removeEventListener(type, handler);
+    }
+    if (panFrame) window.cancelAnimationFrame(panFrame);
+    panHandlers = null;
+    panPress = null;
+    panFrame = 0;
+    suppressNextClick = false;
+  }
+
   function sampleElevationAt(area, u, v) {
     if (area && Array.isArray(area.groundElevations) && area.groundElevations.length > 0) {
       let best = null;
@@ -2195,6 +2288,8 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     const mapEl = byId('map');
     const rankEl = byId('rank-layer');
     mapClickHandler = (event) => {
+      // The click that ends a left-drag pan is not a pick.
+      if (suppressNextClick) { suppressNextClick = false; return; }
       const hit = hitTestClientPoint(event.clientX, event.clientY, event.target);
       if (!hit) return;
       if (lastFrame && lastFrame.mapMode === 'tree' && hit.juvenileId) {
@@ -2227,6 +2322,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
     };
     if (mapEl && typeof mapEl.addEventListener === 'function') mapEl.addEventListener('click', mapClickHandler);
     if (rankEl && typeof rankEl.addEventListener === 'function') rankEl.addEventListener('click', rankClickHandler);
+    mountDragPan(mapEl);
     mounted = true;
   }
 
@@ -2326,6 +2422,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
       if (rankEl && rankClickHandler && typeof rankEl.removeEventListener === 'function') {
         rankEl.removeEventListener('click', rankClickHandler);
       }
+      unmountDragPan(mapEl);
     }
     mounted = false;
     rendererDeps = null;

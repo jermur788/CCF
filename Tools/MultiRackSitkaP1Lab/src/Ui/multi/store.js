@@ -162,15 +162,24 @@
       tag: 'COUNT SCOPE',
     }),
   });
+  // The ? card (playtest R2). Every row describes a control that works today; keep it in step with main.js onKeyDown, the
+  // 2D renderer's left-drag pan and the 2.5D stand view's own mouse controls (left-drag pans it, right-drag orbits it, the
+  // wheel zooms; WASD / arrows glide it camera-relative only while the 2.5D view owns the keys: canvas focused or under the
+  // pointer, no modal open, not typing. Otherwise main.js presses the pad once). 1-5 pick competitors only when the selected
+  // Crop Tree's loaded competitor report lists some; otherwise they switch lens. ? cannot close the guide (it is a modal).
   export const SHORTCUTS = Object.freeze([
-    ['1 – 5', 'Switch presentation lens (Woodland, Trees, Regeneration, Harvesting, Habitat)'],
-    ['1–5 / middle-click', 'With a Crop Tree selected, 1–5 choose competitors. Middle-click the Crop Tree to queue those you ticked.'],
+    ['Left-drag', 'Pan the 2D map once you have zoomed in. In the 2.5D stand view, left-drag pans across the ground.'],
+    ['Right-drag', 'Rotate (orbit) the 2.5D stand view. (A right-click without dragging toggles the Crop Tree mark on the selected tree: it marks an unmarked tree and unmarks a Crop Tree.)'],
+    ['Mouse wheel', 'Zoom the 2.5D stand view in or out.'],
+    ['W A S D / Arrows', 'Pan. When the page handles the key and the matching on-screen pad button is enabled, one press steps that pad button once along the fixed map directions (up, left, down, right = west, south, east, north). In the 2.5D stand view, while the view has the keys (click the view or keep the pointer over it, with no dialog open and not typing in a box), they instead glide the camera forward, left, back and right.'],
+    ['N / E', 'Pan north / east (the N and E pad buttons; the N S E W pad also pans the 2.5D stand view).'],
+    ['1 – 5', 'With a Crop Tree selected whose competitor list shows competitors: tick or untick competitor 1–5 (a number past the last listed competitor does nothing). Otherwise (no Crop Tree selected, or its competitor list is empty or not loaded yet): switch lens (Woodland, Trees, Regeneration, Harvesting, Habitat).'],
+    ['Spacebar', 'Add the ticked competitors to the Fell Plan (a Crop Tree must be selected with at least one competitor ticked).'],
     ['[ / ]', 'Focus the previous / next rack'],
     ['H', 'Open or close the Woodland History drawer'],
-    ['W', 'Open the Work Plan tab in the right-hand panel'],
     ['M', 'Toggle single-rack focus vs focused rack with its neighbours'],
     ['T', 'Snap the 2.5D Stand view between the angled view and straight overhead (2.5D only)'],
-    ['?', 'Open or close this keyboard shortcuts guide'],
+    ['?', 'Open this keyboard shortcuts guide. Press Esc or choose Close to dismiss it.'],
     ['Esc', 'Dismiss topmost layer (Dialog → Pinned explanation → Tutorial highlight → Full legend → History → Tool → Selection)'],
   ]);
   export const COMMAND_IDS = ['crop-button', 'add-reference', 'insp-remove', 'approve', 'cancel-approved', 'execute',
@@ -289,6 +298,9 @@
     woodlandOptions: null,
     hasUnsavedProgress: false,
     recipe: null,
+    // Presentation only (playtest fixes lane 2): true while the open woodland is the Scenario 1 tutorial starter (Plant
+    // offers Sessile oak and European beech only).
+    scenarioOneWoodland: false,
     experimentBadge: null,
     // Map-First Menu & Lenses UI state (strictly presentation/navigation only; zero forestry math).
     lens: 'woodland',
@@ -574,6 +586,7 @@
     state.laneRequest += 1;
     state.hasUnsavedProgress = false;
     state.recipe = null;
+    state.scenarioOneWoodland = false;
     state.experimentBadge = null;
     state.lens = 'woodland';
     state.legendExpanded = false;
