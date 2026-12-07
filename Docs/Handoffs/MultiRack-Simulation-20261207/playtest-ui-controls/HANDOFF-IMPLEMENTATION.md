@@ -162,3 +162,36 @@ The last two rows were found by the extra grep, beyond the four sites named in t
 - `showRefusal` (in `api.js`, already fixed in §10) still provides the plain engine message and recovery advice alongside these announcements; not re-checked in a browser.
 - The other §10 remaining items (older browser suites for `compare1`, the R2 2.5D mouse-binding decision) are unchanged.
 - `routing-ledger.jsonl` still has uncommitted orchestrator entries; left unstaged.
+
+## 12. Final one-line text fix — batch-prune exclusion fallback
+
+Scope: `Tools/MultiRackSitkaP1Lab/src/Ui/multi/panels/work-plan.js` only (plus this handoff). Closes the R2 re-review finding that the batch-prune summary fallback printed a raw reason code (e.g. `Left out: 1 PruneIntervalTooShort.`).
+
+- **Code commit:** `57f78ea9a7de4a7968d783f203a3ae3a2225d586`, on top of `33a82d9e08592741e212eb2b21b496999dae0491` (1 file, +9 / −1). This handoff update is the following docs-only commit; resolve the feature head with `git rev-parse origin/feat/multi-2d-playtest-ui-controls-v1`.
+- `BATCH_EXCLUSION_WORDS` gains `PruneIntervalTooShort: () => 'pruned too recently'`.
+- New helper `batchExclusionWords(code, d)` returns the mapped words via `Object.hasOwn`, otherwise `'another reason'`, so an unknown or future code (including prototype names such as `toString`) never reaches visible text.
+- The summary expression is now:
+  `'Left out: ' + d.excludedByReason.map((r) => r.count + ' ' + batchExclusionWords(r.reasonCode, d)).join(' · ') + '.'`
+- The raw codes are kept only in `data-excluded-codes` (space-separated) on `#batch-prune-excluded`; the attribute is removed when no quote is shown.
+- No behaviour or eligibility change: `q.blockedCode` comparisons, the button disabled rule and the quote request are untouched.
+
+### Grep for other raw codes in visible text (allowed panels)
+
+- `work-plan.js`: `state.planProjectionError` stores a code but the only display (line ~302) prints the fixed `Not current: the projection could not be read`; `refusal.code` at line ~253 is a comparison only. No other concatenation.
+- `fell-draft.js`: `result.refused.code` / `result.guard.code` appear only in `data-refusal-code`; visible text uses the engine message.
+- `time-history.js`: `stopReason` goes through `reviewStopText` (store.js), which already falls back to `The advance stopped.`; `PROV_CODES` falls back to `Source unavailable`.
+- `inspector.js`: codes only build refusal objects; none concatenated into text.
+
+### Gate output (run on the repaired tree, before the commit)
+
+- `~/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` → `0 Warning(s) 0 Error(s)`. `.p0ref/SitkaLab.Core.dll` SHA-256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` before and after (not rebuilt).
+- `node build/2d-gate/module-graph.mjs` (Windows node via `Z:`) → `MODULE-GRAPH PASS: 39 modules, acyclic, all reachable from main.js, 1 module script tag`.
+- `node --test tests/theme/theme.test.mjs` via `Z:` → `PASS 27 checks`, `pass 1 / fail 0`.
+- `src/Ui/multi/multi.html` → `script tags: 1  style=: 0  on*=: 0`. `node --check` on `work-plan.js` passes; `git diff --check` clean.
+- Unknown-code probe (a Node copy of the helper and the summary expression, not the loaded module) with `PruneIntervalTooShort`, `SomeFutureCode`, `toString` → `Left out: 1 pruned too recently · 2 another reason · 1 another reason.`
+
+### Still not verified
+
+- No browser/rendered run of the batch-prune panel; the probe replicates the helper rather than importing `work-plan.js` (which needs the DOM/store). No screenshot matrix, Edge suite, `selftest.sh`, Core.Tests or Unity.
+- 'pruned too recently' is generic across species; the engine's own messages say five years (Sitka) or three years (broadleaf) between lifts. The minimum interval is not shown in this summary.
+- Earlier remaining items (§10/§11) are unchanged. `routing-ledger.jsonl` still has uncommitted orchestrator entries; left unstaged.
