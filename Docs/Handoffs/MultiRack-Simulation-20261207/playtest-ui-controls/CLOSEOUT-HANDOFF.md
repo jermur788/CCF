@@ -87,4 +87,4 @@ Single integrator combine of `feat/multi-2d-playtest-ui-controls-v1` into the in
 
 ## Coordination record
 
-Routing decision `ow-20261207-playtest-ui-controls`; append-only ledger at `Docs/Handoffs/MultiRack-Simulation-20261207/playtest-ui-controls/routing-ledger.jsonl` (25 lines, portable fallback; Runtime unavailable). Task packet: `TASK-PACKET-BUILDER.md`. Builder handoff: `HANDOFF-IMPLEMENTATION.md`.
+Routing decision `ow-20261207-playtest-ui-controls`; append-only ledger at `Docs/Handoffs/MultiRack-Simulation-20261207/playtest-ui-controls/routing-ledger.jsonl` (portable fallback; Runtime unavailable). Task packet: `TASK-PACKET-BUILDER.md`. Builder handoff: `HANDOFF-IMPLEMENTATION.md`.
