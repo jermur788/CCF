@@ -2,8 +2,9 @@
 // Presentation authority (D-020): zero forestry, ecology, spacing, canopy, light or economy math; zero store imports;
 // zero simulation RNG. Every position and size (xM, zM, elevationM, DBH, height, crown radius, crown base, species,
 // life state) comes strictly from authoritative MapFrame records. The only extra input is a display-only visual hash
-// of the tree ID, used to pick one of a few pre-built crown shapes and a yaw so neighbouring trees do not look
-// stamped. It never changes a tree's position, height, crown radius or crown base, and nothing flows back to Core.
+// of the tree ID, used for crown shape, orientation and foliage tone. Living asset trees keep their engine ground
+// anchor and local height and crown base. Their slightly elliptical crowns preserve the engine footprint area.
+// Nothing flows back to Core.
 //
 // Realistic assets v3: Sitka spruce, sessile oak and European beech (living trees, stumps, snags, fallen logs) are drawn
 // from geometry and textures converted OFFLINE from CCF_Woodland_Asset_Pack_V2 by view25d/assets/pack-assets.py and
@@ -246,7 +247,7 @@ export function createAreaElevationSampler(area) {
 // Display-only deterministic helpers (no simulation meaning).
 // ---------------------------------------------------------------------------------------------------------------
 
-// FNV-1a 32-bit hash of a tree / deadwood ID. Used only to choose a crown shape variant, a yaw and a small tint.
+// FNV-1a 32-bit hash of a tree / deadwood ID for deterministic display variation.
 export function visualHash(text) {
   const s = String(text);
   let h = 0x811c9dc5;
@@ -262,6 +263,23 @@ function hashUnit(a, b, c, seed) {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
+}
+
+// Independent ID-only samples keep this stable across selection, growth and LOD changes.
+export function crownDisplayVariation(treeId) {
+  if (treeId == null) return { value: 1, hue: 0, leanAxisRad: 0, leanRad: 0, scaleX: 1, scaleZ: 1 };
+  const id = visualHash(treeId);
+  const stretch = (hashUnit(id, 0, 0, 57) * 2 - 1) * 0.05;
+  // Taking the reciprocal on the shorter axis keeps both axes within 5% and preserves their product.
+  const scaleX = stretch < 0 ? 1 / (1 - stretch) : 1 + stretch;
+  return {
+    value: 0.88 + 0.24 * hashUnit(id, 0, 0, 53),
+    hue: 0.04 * (hashUnit(id, 0, 0, 54) * 2 - 1),
+    leanAxisRad: TWO_PI * hashUnit(id, 0, 0, 55),
+    leanRad: (Math.PI / 90) * (hashUnit(id, 0, 0, 56) * 2 - 1),
+    scaleX,
+    scaleZ: 1 / scaleX,
+  };
 }
 
 function smoothstep01(t) {
@@ -5260,6 +5278,9 @@ export function buildStandScene(frame, primitives) {
   const assetPos = new Vector3();
   const assetQuat = new Quaternion();
   const assetScale = new Vector3();
+  const assetLeanAxis = new Vector3();
+  const assetLean = new Quaternion();
+  const assetCrownOffset = new Vector3();
 
   const pushGroup = (map, key, rec) => {
     let list = map.get(key);
@@ -5543,13 +5564,21 @@ export function buildStandScene(frame, primitives) {
           ? crownBaseM + crownHeightM * 0.35
           : crownBaseM + crownHeightM * 0.28;
 
-        // Display-only crown variation: shape variant, yaw and a small brightness jitter.
+        const sid = canonicalSpeciesId(item.speciesId);
+        const assetTree = usesAssets(sid);
+        const isSitka = sid === STYLE_SITKA.speciesId;
+        const variation = isSitka || assetTree ? crownDisplayVariation(item.treeId) : null;
+
+        // Display-only crown variation: Sitka uses independent value and opposing red/blue shifts.
+        // Other species retain their existing foliage tints.
         const kindSpec = CROWN_KINDS[spStyle.crownKind];
         const variant = vh % kindSpec.variants;
         const yaw = ((vh >>> 8) % 3600) * (TWO_PI / 3600);
         const jitter = 0.92 + ((vh >>> 20) % 1000) / 1000 * 0.16;
         const hueJ = (((vh >>> 4) % 100) / 100 - 0.5) * 0.08;
-        let tint = [jitter * (1 - hueJ), jitter, jitter * (1 + hueJ)];
+        const value = isSitka ? variation.value : jitter;
+        const hue = isSitka ? variation.hue : hueJ;
+        let tint = [value * (1 - hue), value, value * (1 + hue)];
         // Pending / approved fell: shift crown shade while keeping the species form identifiable.
         if (item.status === 'PendingFell') tint = [1.32, 1.08, 0.52];
         else if (item.status === 'ApprovedFell') tint = [0.70, 0.92, 1.35];
@@ -5565,7 +5594,6 @@ export function buildStandScene(frame, primitives) {
         livingCount += 1;
         // Asset species: the procedural trunk/crown below become invisible pick proxies (same transforms as before), and
         // the visible tree is the supplied asset with trunk and crown scaled independently from authoritative H/D/R/B.
-        const assetTree = usesAssets(item.speciesId);
         const hiddenTree = !assetTree && hiddenUntilAssets(item.speciesId);
         const proxySuffix = assetTree || hiddenTree ? ':pick-proxy' : '';
         pushGroup(trunkGroups, spStyle.trunkKind + proxySuffix, {
@@ -5595,21 +5623,25 @@ export function buildStandScene(frame, primitives) {
         // Art variant of the asset model. The V2 species reuse the procedural crown variant (3 shapes -> 3 art variants).
         // The procedural pine crown has a single shape, so that index would pin every pine to one seed; Scots pine instead
         // picks its seed (mature / dominant / suppressed art labels; not ecological classes) from the same stable display hash.
-        const assetVariantIndex = assetTree && canonicalSpeciesId(item.speciesId) === PINE_SPECIES_ID
+        const assetVariantIndex = assetTree && sid === PINE_SPECIES_ID
           ? vh % ASSET_TREE_VARIANTS.length
           : variant % ASSET_TREE_VARIANTS.length;
         if (assetTree) {
-          const sid = canonicalSpeciesId(item.speciesId);
           const assetVariant = ASSET_TREE_VARIANTS[assetVariantIndex];
           const ref = treeAssets.modelFor(sid, assetVariant, 0).reference;
           const t = assetTreeTransforms(ref, heightM, dbhM, crownRadiusM, crownBaseM);
-          assetQuat.setFromAxisAngle(UP, yaw);
+          // Lean the visible asset about the stem foot. Pick proxies and overlay envelopes remain upright.
+          assetLeanAxis.set(Math.cos(variation.leanAxisRad), 0, Math.sin(variation.leanAxisRad));
+          assetLean.setFromAxisAngle(assetLeanAxis, variation.leanRad);
+          assetQuat.setFromAxisAngle(UP, yaw).premultiply(assetLean);
           assetPos.set(world.xM, groundY, sceneZ);
           assetScale.fromArray(t.trunkScale);
           const trunkMatrix = new Float32Array(16);
           assetMatrix.compose(assetPos, assetQuat, assetScale).toArray(trunkMatrix);
-          assetPos.set(world.xM, groundY + t.crownYOffset, sceneZ);
-          assetScale.fromArray(t.crownScale);
+          // The asset crown origin is offset along the same tilted axis as the trunk.
+          assetCrownOffset.set(0, t.crownYOffset, 0).applyQuaternion(assetQuat);
+          assetPos.add(assetCrownOffset);
+          assetScale.set(t.crownScale[0] * variation.scaleX, t.crownScale[1], t.crownScale[2] * variation.scaleZ);
           const crownMatrix = new Float32Array(16);
           assetMatrix.compose(assetPos, assetQuat, assetScale).toArray(crownMatrix);
           assetTrees.push({
@@ -5641,7 +5673,6 @@ export function buildStandScene(frame, primitives) {
         // The canopy marks need the authoritative height; the 14 m drawing fallback is reported, never silently trusted.
         if (!(Number.isFinite(item.heightM) && item.heightM > 0)) mg.canopy.missingHeight.push({ areaId: aid, treeId: item.treeId });
 
-        const sid = canonicalSpeciesId(item.speciesId);
         let summary = speciesSummary.get(sid);
         if (!summary) {
           summary = {

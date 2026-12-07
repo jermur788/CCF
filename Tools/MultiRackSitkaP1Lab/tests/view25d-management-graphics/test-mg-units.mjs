@@ -429,7 +429,12 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
     'SP-U02 pre-Crop click: diagnostics name the focal tree, the engine competitors (same order) and 3 dimmed others');
   ok(comps.every((c) => ratio(f, c) >= 1.6) && comps.every((c) => ratio(f, base.out['S-01']) >= 1.5 && lumOf(c) < lumOf(f)),
     `SP-U03 focal crown luminance >= 1.6 x every competitor (${comps.map((c) => ratio(f, c).toFixed(2)).join(', ')}) and >= 1.5 x its own base shade`);
-  ok(comps.every((c) => others.every((o) => ratio(c, o) >= 1.3)), `SP-U04 competitors step down from the focal tree but stay above the other dimmed crowns (${ratio(comps[0], others[0]).toFixed(2)} x)`);
+  // Compare each tree against its own base to isolate the selection multiplier from its foliage variation.
+  const compLifts = comps.map((c, k) => ratio(c, base.out[['S-02', 'S-03', 'S-04'][k]]));
+  const otherLifts = others.map((c, k) => ratio(c, base.out[['S-05', 'S-06'][k]]));
+  ok(comps.every((c) => others.every((o) => ratio(c, o) > 1)) &&
+    compLifts.every((c) => otherLifts.every((o) => c / o >= 1.3)),
+    `SP-U04 competitors stay above dimmed crowns and retain at least 1.3 x their relative selection shade (${compLifts.map((c) => (c / otherLifts[0]).toFixed(2)).join(', ')})`);
   ok(comps.every((c) => grey(f)[0] - grey(c)[0] >= 0.35), `SP-U05 greyscale: focal grey ${grey(f)[0].toFixed(3)} vs competitor grey ${grey(comps[0])[0].toFixed(3)} (difference >= 0.35 linear)`);
   const warmth = (rgb) => rgb[0] / rgb[2];
   ok(comps.every((c, k) => warmth(c) > warmth(base.out[['S-02', 'S-03', 'S-04'][k]]) * 1.3), 'SP-U06 colour: competitor tint is warm-muted (red/blue ratio raised >= 1.3 x over its base), distinct in hue as well as value');

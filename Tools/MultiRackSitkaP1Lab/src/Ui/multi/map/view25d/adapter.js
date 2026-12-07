@@ -906,10 +906,11 @@ export function createView25dRenderer() {
     scene = new Scene();
     scene.background = new Color(SURROUND_PALETTE.mist);
 
-    // Sky/ground ambient keeps shaded crowns readable; the warm sun casts the soft shadows.
-    const hemi = new HemisphereLight(0xdfeaf2, 0x3b3424, 1.35);
+    // A brighter sun (2.45) separates lit branch tiers from nearby shaded crowns.
+    // Sky/ground light (1.10) and cool fill (0.22) retain detail in the shade.
+    const hemi = new HemisphereLight(0xdfeaf2, 0x3b3424, 1.10);
     scene.add(hemi);
-    sun = new DirectionalLight(0xfff0d6, 2.1);
+    sun = new DirectionalLight(0xfff0d6, 2.45);
     sun.position.copy(SUN_DIRECTION).multiplyScalar(200);
     sun.castShadow = true;
     sun.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
@@ -918,7 +919,7 @@ export function createView25dRenderer() {
     sun.shadow.radius = 2.5;
     scene.add(sun);
     scene.add(sun.target);
-    const fill = new DirectionalLight(0x9db8d8, 0.3);
+    const fill = new DirectionalLight(0x9db8d8, 0.22);
     fill.position.set(55, 40, -45);
     scene.add(fill);
 

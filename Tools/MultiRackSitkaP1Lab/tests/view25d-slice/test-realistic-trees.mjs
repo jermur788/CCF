@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Matrix4, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+import { assertTreeTransform } from '../view25d-assets/assert-tree-transform.mjs';
 
 let passed = 0;
 function ok(cond, msg) {
@@ -135,29 +135,17 @@ for (const sp of SPECIES) for (let k = 0; k < 9; k++) {
 }
 const built = G.buildStandScene({ areaId: 'MA-T', mapMode: 'tree', selection: null, draftIds: [], visibleAreas: [area] }, primitives);
 const layer = built.assetLayer;
-const m4 = new Matrix4(), v = new Vector3();
-const apply = (arr, x, y, z) => v.set(x, y, z).applyMatrix4(m4.fromArray(arr));
 let maxErr = 0, worstFoot = 0, recs = 0;
 for (const item of area.items) {
   const rec = layer.records.find((r) => r.treeId === item.treeId);
-  const ref = REF[item.speciesId];
-  const H = item.heightM, D = item.dbhCm / 100, R = item.radiusM, B = item.crownBaseM;
-  const gy = rec.dims.groundY;
-  const errs = [];
-  apply(rec.trunkMatrix, 0, ref.heightM, 0); errs.push(Math.abs(v.y - (gy + H)), Math.hypot(v.x - rec.cx, v.z - rec.cz));
-  apply(rec.trunkMatrix, ref.dbhM / 2, 0, 0); errs.push(Math.abs(Math.hypot(v.x - rec.cx, v.z - rec.cz) - D / 2));
-  apply(rec.crownMatrix, 0, ref.crownBaseM, 0); errs.push(Math.abs(v.y - (gy + B)));
-  apply(rec.crownMatrix, 0, ref.heightM, 0); errs.push(Math.abs(v.y - (gy + H)));
-  apply(rec.crownMatrix, ref.crownRadiusM, ref.crownBaseM, 0); errs.push(Math.abs(Math.hypot(v.x - rec.cx, v.z - rec.cz) - R));
-  maxErr = Math.max(maxErr, ...errs);
-  // Ground contact: the trunk origin (stem foot at ground level in the GLB) maps onto the drawn ground height; the GLB stem
-  // continues below ground (trunkYMin < 0), so no trunk floats.
-  apply(rec.trunkMatrix, 0, 0, 0);
-  worstFoot = Math.max(worstFoot, Math.abs(v.y - gy), Math.abs(gy - 0));
+  const dims = { heightM: item.heightM, dbhM: item.dbhCm / 100, crownRadiusM: item.radiusM, crownBaseM: item.crownBaseM, groundY: item.elevationM };
+  maxErr = Math.max(maxErr, assertTreeTransform(rec.trunkMatrix, rec.crownMatrix, REF[item.speciesId], item, dims));
+  // The GLB stem continues below ground, so no trunk floats.
+  worstFoot = Math.max(worstFoot, Math.abs(rec.trunkMatrix[13] - dims.groundY), Math.abs(dims.groundY));
   recs += 1;
 }
 const stemBelow = prov.embeddedModels.every((m) => m.measuredEnvelopeM.trunkYMin < 0);
-ok(recs === 27 && maxErr < 1e-5, `all 27 realistic trunk / crown transforms reproduce engine height / DBH / crown base / crown radius (max error ${maxErr.toExponential(2)})`);
+ok(recs === 27 && maxErr < 1e-5, `all 27 realistic trunk / crown transforms preserve local H / DBH / B and footprint area, with connected crowns and lean <= 2 degrees (max error ${maxErr.toExponential(2)})`);
 ok(worstFoot < 1e-6 && stemBelow, `every trunk foot sits on the drawn ground (worst ${worstFoot.toExponential(1)} m) and every GLB stem reaches below ground: zero floating trunks`);
 ok(SPECIES.every((sp) => built.species.find((s) => s.speciesId === sp).renderPath === 'asset'), 'sitka / oak / beech render on the asset path');
 
