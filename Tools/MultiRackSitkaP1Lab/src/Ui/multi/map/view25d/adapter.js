@@ -118,9 +118,6 @@ export function cameraKeyAllowed(ctx) {
   if (isTypingTarget(ctx.target) || isTypingTarget(ctx.activeElement)) return false;
   const e = ctx.event || {};
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return false;
-  // Arrow keys also move between radio choices, menu items and the mini-map: when another control has keyboard focus and
-  // only the pointer is over the canvas, the arrows stay with that control (WASD still pans; clicking the canvas focuses it).
-  if (!ctx.canvasFocused && !ctx.neutralFocus && typeof e.key === 'string' && e.key.startsWith('Arrow')) return false;
   return true;
 }
 
@@ -816,8 +813,25 @@ export function createView25dRenderer() {
     return 'dispatched';
   }
 
+  // The live key scope, shared by keydown and every glide frame so both apply exactly the same rule (cameraKeyAllowed):
+  // mounted + visible + (canvas focused or pointer over) + no modal + not typing. `event` is the key event on keydown; a glide
+  // frame passes none, so only the current focus is checked for typing.
+  function keyScopeContext(event) {
+    return {
+      mounted,
+      visible: Boolean(canvasEl && canvasEl.isConnected && canvasEl.getClientRects().length > 0 && !(containerEl && containerEl.hidden)),
+      canvasFocused: Boolean(canvasEl && document.activeElement === canvasEl),
+      pointerOver: pointerOverCanvas,
+      modalOpen: isModalOpen(document),
+      target: event ? event.target : document.activeElement,
+      activeElement: document.activeElement,
+      event: event || {},
+    };
+  }
+
   // One glide step per animation frame while a pan key is held. Movement = speed x elapsed time (capped), so it is the same
-  // at any frame rate. It stops (and forgets the keys) as soon as the guard no longer holds, e.g. a dialog opened mid-glide.
+  // at any frame rate. It stops (and forgets the keys, so their keyup is left to the page) as soon as the scope no longer
+  // holds: pointer left an unfocused canvas, the view was hidden, a dialog opened or typing started mid-glide.
   function stopKeyPan() {
     if (keyPanRaf) cancelAnimationFrame(keyPanRaf);
     keyPanRaf = 0;
@@ -832,7 +846,7 @@ export function createView25dRenderer() {
   }
   function keyPanStep(now) {
     keyPanRaf = 0;
-    if (!mounted || !camera || !controls || heldPanKeys.size === 0 || isModalOpen(document) || isTypingTarget(document.activeElement)) {
+    if (!camera || !controls || heldPanKeys.size === 0 || !cameraKeyAllowed(keyScopeContext(null))) {
       stopKeyPan();
       return;
     }
@@ -1219,6 +1233,8 @@ export function createView25dRenderer() {
       lastPointer = null;
       hideHover('exit');
       setTreeCursor(false);
+      // Leaving an unfocused canvas ends the key scope: stop any glide now. A focused canvas keeps gliding.
+      if (!(canvasEl && document.activeElement === canvasEl)) stopKeyPan();
     };
     // The canvas owns right and middle clicks: no browser context menu and no middle-button autoscroll over the 2.5D view
     // (OrbitControls already swallows contextmenu while enabled; this keeps it true regardless). Elsewhere on the page the
@@ -1241,21 +1257,10 @@ export function createView25dRenderer() {
     // ---- WASD / arrow keys: smooth camera-relative panning -----------------------------------------------------------
     // Window capture phase, so the keys are claimed before the page's own shortcuts (the global `w` = Work Plan) when, and
     // only when, cameraKeyAllowed says the 2.5D view owns them. Otherwise the event is left completely untouched.
-    const keyContext = (event) => ({
-      mounted,
-      visible: Boolean(canvasEl && canvasEl.isConnected && canvasEl.getClientRects().length > 0 && !(containerEl && containerEl.hidden)),
-      canvasFocused: Boolean(canvasEl && document.activeElement === canvasEl),
-      neutralFocus: !document.activeElement || document.activeElement === document.body || document.activeElement === document.documentElement,
-      pointerOver: pointerOverCanvas,
-      modalOpen: isModalOpen(document),
-      target: event.target,
-      activeElement: document.activeElement,
-      event,
-    });
     onKeyDown = (event) => {
       const key = cameraPanKeyOf(event);
       if (!key) return;
-      if (!cameraKeyAllowed(keyContext(event))) {
+      if (!cameraKeyAllowed(keyScopeContext(event))) {
         keyPanInfo = { ...keyPanInfo, lastKey: key, lastOutcome: 'ignored', ignored: keyPanInfo.ignored + 1 };
         return;
       }

@@ -69,15 +69,23 @@ const P = await import(adapterUrl + '?pure');
   ok(['input', 'textarea', 'select', 'option'].every((t) => P.isTypingTarget(el(t))) && P.isTypingTarget(ceDiv) && P.isTypingTarget(ceAttr) &&
     P.isTypingTarget(inside(el('span'), ceAttr)) && !P.isTypingTarget(el('canvas')) && !P.isTypingTarget(el('button')) && !P.isTypingTarget(null),
     'A07 typing targets: input, textarea, select, option and contenteditable (incl. inside one); canvas / button / none are not');
-  const base = { mounted: true, visible: true, canvasFocused: false, neutralFocus: true, pointerOver: true, modalOpen: false, target: el('body'), activeElement: el('body'), event: { key: 'w' } };
+  const base = { mounted: true, visible: true, canvasFocused: false, pointerOver: true, modalOpen: false, target: el('body'), activeElement: el('body'), event: { key: 'w' } };
   const allow = (over) => P.cameraKeyAllowed({ ...base, ...over });
   ok(allow({}) && allow({ pointerOver: false, canvasFocused: true }) &&
     !allow({ mounted: false }) && !allow({ visible: false }) && !allow({ pointerOver: false, canvasFocused: false }) &&
     !allow({ modalOpen: true }) && !allow({ target: el('input') }) && !allow({ activeElement: el('textarea') }) && !allow({ target: ceDiv }) &&
     !allow({ event: { key: 'w', ctrlKey: true } }) && !allow({ event: { key: 'w', metaKey: true } }) && !allow({ event: { key: 'w', altKey: true } }) &&
-    !allow({ event: { key: 'ArrowUp' }, neutralFocus: false }) && allow({ event: { key: 'ArrowUp' }, neutralFocus: false, canvasFocused: true }) &&
-    allow({ event: { key: 'w' }, neutralFocus: false }),
-    'A08 key guard: only mounted + visible + (canvas focus or pointer over) + no modal + not typing + no Ctrl/Meta/Alt; arrows yield to another focused control');
+    !allow({ event: { key: 'w', isComposing: true } }),
+    'A08 key guard: only mounted + visible + (canvas focus or pointer over) + no modal + not typing + no Ctrl/Meta/Alt/composing');
+  // Repair B2: arrows obey exactly the WASD rule. A focused (non-typing) button with the pointer over the canvas is in scope;
+  // arrows are still refused out of scope, while typing and with a modal open.
+  const btn = el('button');
+  const arrow = { key: 'ArrowUp' };
+  ok(allow({ event: arrow, activeElement: btn, target: btn }) && allow({ event: { key: 'w' }, activeElement: btn, target: btn }) &&
+    !allow({ event: arrow, activeElement: btn, target: btn, pointerOver: false }) && !allow({ event: arrow, activeElement: el('input'), target: el('input') }) &&
+    !allow({ event: arrow, activeElement: btn, target: btn, modalOpen: true }) && !allow({ event: arrow, visible: false }) &&
+    !/neutralFocus/.test(adapterSrc),
+    'A08b arrows and WASD share one rule: pointer over + focused button is allowed; out of scope, typing or modal refuse; no neutralFocus exception remains');
   const doc = (hit) => ({ querySelector: (sel) => (sel === P.MODAL_LAYER_SELECTOR ? hit : null) });
   ok(P.isModalOpen(doc({})) && !P.isModalOpen(doc(null)) && /dialog\[open\]/.test(P.MODAL_LAYER_SELECTOR) && /aria-modal="true"/.test(P.MODAL_LAYER_SELECTOR) &&
     /#encyclopedia:not\(\[hidden\]\)/.test(P.MODAL_LAYER_SELECTOR),
@@ -376,6 +384,58 @@ async function glide(k, frames, msPerFrame) {
   fn(performance.now() + 30);
   modal = null;
   ok(same(before, cam().target) && rafQueue.length === 0 && D().controls.keyPan.held.length === 0, 'B24 a dialog opening mid-glide stops the glide at once');
+
+  // Repair B1: the live scope is re-checked during a held glide. Each case acquires a held pan in scope, changes scope, then
+  // runs the already queued frame and releases the key.
+  const scopeCase = (k, change, restore) => {
+    a.setCamera({ kind: 'fit' });
+    pmove(0, 400, 300);
+    rafQueue.length = 0;
+    const down = key('keydown', k);
+    const heldAfterDown = D().controls.keyPan.held.length;
+    const before = cam().target;
+    change();
+    const heldAfterChange = D().controls.keyPan.held.length;
+    const fn = rafQueue.shift();
+    if (fn) fn(performance.now() + 40);
+    const after = cam().target;
+    const queuedAfter = rafQueue.length;
+    const up = key('keyup', k);
+    const tail = rafQueue.shift();
+    if (tail) tail(performance.now() + 50);
+    restore();
+    return { down, up, before, after, heldAfterDown, heldAfterChange, queuedAfter, heldEnd: D().controls.keyPan.held.length };
+  };
+  const leave = scopeCase('w', () => dispatch(canvas, 'pointerleave', {}), () => {});
+  ok(leave.down.stopped && leave.heldAfterDown === 1 && leave.heldAfterChange === 0 && same(leave.before, leave.after) && leave.queuedAfter === 0 &&
+    pageSees(leave.up) && leave.heldEnd === 0,
+    'B30 pointer leaves an unfocused canvas mid-glide: held keys cleared at once, no movement on the next frame, no further frame, keyup reaches the page');
+  const hidden = scopeCase('w', () => { host.hidden = true; }, () => { host.hidden = false; });
+  ok(hidden.down.stopped && hidden.heldAfterDown === 1 && same(hidden.before, hidden.after) && hidden.queuedAfter === 0 && pageSees(hidden.up) && hidden.heldEnd === 0,
+    'B31 mounted host hidden mid-glide: the next frame moves nothing, clears the held keys and the keyup is not consumed');
+  const goneRects = scopeCase('ArrowUp', () => { canvas.getClientRects = () => []; }, () => { canvas.getClientRects = () => [rect]; });
+  ok(same(goneRects.before, goneRects.after) && pageSees(goneRects.up) && goneRects.heldEnd === 0,
+    'B32 canvas no longer laid out (display: none ancestor) mid-glide: arrow glide stops, keyup not consumed');
+  document.activeElement = canvas;
+  const focusedLeave = scopeCase('w', () => dispatch(canvas, 'pointerleave', {}), () => {});
+  document.activeElement = body;
+  ok(focusedLeave.down.stopped && focusedLeave.heldAfterChange === 1 && !same(focusedLeave.before, focusedLeave.after) && focusedLeave.up.stopped,
+    `B33 focused canvas: pointer leave keeps the glide (moved ${JSON.stringify(focusedLeave.before)} -> ${JSON.stringify(focusedLeave.after)}) and its keyup is consumed`);
+  const btn = element('button');
+  const focusMove = scopeCase('ArrowUp', () => { document.activeElement = btn; }, () => { document.activeElement = body; });
+  ok(focusMove.down.stopped && !same(focusMove.before, focusMove.after) && focusMove.up.stopped,
+    'B34 ArrowUp acquired with the pointer over the canvas keeps gliding when focus moves to a button (same rule as keydown, repair B2)');
+  pmove(0, 400, 300);
+  document.activeElement = btn;
+  const arrowBtn = key('keydown', 'ArrowDown');
+  key('keyup', 'ArrowDown');
+  const tailB = rafQueue.shift();
+  if (tailB) tailB(performance.now() + 16);
+  dispatch(canvas, 'pointerleave', {});
+  const arrowBtnOut = key('keydown', 'ArrowDown');
+  document.activeElement = body;
+  ok(arrowBtn.stopped && arrowBtn.defaultPrevented && pageSees(arrowBtnOut) && rafQueue.length === 0,
+    'B35 a focused button with the pointer over the canvas: ArrowDown pans; once the pointer leaves, it passes to the button/page');
 }
 
 // ---- N / S / E / W buttons --------------------------------------------------------------------------------------------------
