@@ -6,18 +6,20 @@
 // must come from the adapter's own readiness rebuilds.
 //   staggered : CORE first -> V2 + the actual ground mesh switch to supplied assets while pine is still pending (pine
 //               hidden); then pine -> pine drawn from assets;
-//   pine-first: pine first -> pine drawn while V2 + ground stay procedural; then CORE -> V2 + ground switch;
+//   pine-first: pine first -> pine drawn while V2 stays hidden (CORE pending) and ground procedural; then CORE -> V2 + ground;
 //   jpeg-fail : CORE first -> V2 + ground switch; pine JPEG failure -> pine stays hidden, failure recorded, no procedural pine;
 //   atob-fail : pine payload unavailable from the start (no pine image loads) -> CORE switch alone, pine hidden;
-//   v2-fail   : CORE failure keeps V2 + ground procedural (existing behaviour); pine then switches on its own;
+//   v2-fail   : CORE failure rebuilds once to the procedural V2 safety net (V2 was hidden while pending); pine then switches;
 //   unmounted : destroy before any release -> later completions never rebuild or render the old mount.
-//   paths-first: the path / road layer settles first -> layer drawn, but V2 + ground stay procedural, pine hidden, no tree /
+//   paths-first: the path / road layer settles first -> layer drawn, but V2 stays hidden, ground procedural, pine hidden, no tree /
 //               ground readiness rebuild; then CORE and pine switch exactly as without the layer;
 //   paths-fail: the path / road textures fail -> layer absent, failure recorded, CORE and pine unaffected.
 // The PATHS group is held (never released) through the original cases until their end, so CORE and pine are shown to switch
 // while it is still pending. The workshop deadwood / regen PACKS (12 images) are parked in their own bucket, released only by
 // the 'packs' cases (where PATHS stays parked); the 'paths' cases never release PACKS.
 // Adapted from the R2 reviewer's reproduction E (INDEPENDENT-REVIEW-R2.md).
+// Playtest 2026-12-07 (no fallback flash): while CORE is pending the V2 asset species are HIDDEN (pick proxies only), never
+// drawn procedurally; a CORE failure restores the procedural V2 trees with exactly one rebuild.
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -139,6 +141,8 @@ async function mountCase(mode) {
       paths: q.ground.pathsRoad.state, pathsDrawn: q.ground.pathsRoad.drawn, pathsError: q.ground.pathsRoad.error, pathsMeshes: pathsMeshes(),
       build: q.ground, // a new object per buildStandScene: identity tells whether the scene was rebuilt
       proceduralPineCrowns: q.meshes.filter((m) => m.name.startsWith('crown:pine') && m.role !== 'pick-proxy').length,
+      // Every visible procedural crown batch (this frame has only Sitka spruce and Scots pine, both asset species).
+      proceduralCrowns: q.meshes.filter((m) => m.name.startsWith('crown:') && m.role !== 'pick-proxy').length,
       pineAssetBatches: q.assets.lod && q.assets.lod.bySpecies && q.assets.lod.bySpecies[PINE()] ? q.assets.lod.bySpecies[PINE()].drawnBatches : 0,
     };
   };
@@ -154,9 +158,9 @@ const isAssetGround = (g) => typeof g === 'string' && g.startsWith('asset:');
   const cold = c.state();
   // 16 CORE images since the playtest fixes: the realistic Sitka bark normal map is the pine lower-bark image (shared from the
   // PINE group, never loaded twice), so the V2 key sitka-spruce-bark-normal is no longer decoded on its own.
-  ok(c.parked.core.length === 16 && c.parked.pine.length === 6 && c.parked.paths.length === 6 && cold.v2 === 'procedural' && cold.pineDraw === 'hidden' &&
-    !isAssetGround(cold.ground) && cold.proceduralPineCrowns === 0 && cold.rebuilds === 0 && cold.paths === 'pending' && !cold.pathsDrawn && cold.pathsMeshes.length === 0,
-    `staggered: cold mount parks 16 CORE + 6 pine + 6 paths-road images; V2 procedural, ground ${cold.ground}, pine hidden, no procedural pine crown, path / road layer pending and absent`);
+  ok(c.parked.core.length === 16 && c.parked.pine.length === 6 && c.parked.paths.length === 6 && cold.v2 === 'hidden' && cold.pineDraw === 'hidden' &&
+    !isAssetGround(cold.ground) && cold.proceduralPineCrowns === 0 && cold.proceduralCrowns === 0 && cold.rebuilds === 0 && cold.paths === 'pending' && !cold.pathsDrawn && cold.pathsMeshes.length === 0,
+    `staggered: cold mount parks 16 CORE + 6 pine + 6 paths-road images; V2 hidden (no procedural flash), ground ${cold.ground}, pine hidden, no procedural crown at all, path / road layer pending and absent`);
   const rendersBefore = renderCalls;
   await c.release('core');
   const mid = c.state();
@@ -184,8 +188,8 @@ const isAssetGround = (g) => typeof g === 'string' && g.startsWith('asset:');
   const c = await mountCase('pine-first');
   await c.release('pine');
   const mid = c.state();
-  ok(mid.pineDraw === 'asset' && mid.pineAssetBatches > 0 && mid.v2 === 'procedural' && !isAssetGround(mid.ground) && mid.rebuilds === 1 && mid.readyMs === null,
-    'pine-first: pine switches to assets on its own while V2 + ground keep their procedural fallback (CORE pending)');
+  ok(mid.pineDraw === 'asset' && mid.pineAssetBatches > 0 && mid.v2 === 'hidden' && mid.proceduralCrowns === 0 && !isAssetGround(mid.ground) && mid.rebuilds === 1 && mid.readyMs === null,
+    'pine-first: pine switches to assets on its own while V2 stays hidden (no procedural crown) and the ground keeps its fallback (CORE pending)');
   await c.release('core');
   const warm = c.state();
   ok(warm.v2 === 'asset' && isAssetGround(warm.ground) && warm.pineDraw === 'asset' && warm.rebuilds === 2 && warm.readyMs !== null,
@@ -226,11 +230,12 @@ const isAssetGround = (g) => typeof g === 'string' && g.startsWith('asset:');
   const c = await mountCase('v2-fail');
   await c.release('core');
   const mid = c.state();
-  ok(mid.core === false && mid.failed === true && mid.v2 === 'procedural' && !isAssetGround(mid.ground) && mid.rebuilds === 0 && mid.pineDraw === 'hidden',
-    'v2-fail: a CORE failure keeps V2 + ground procedural exactly as before (no rebuild)');
+  ok(mid.core === false && mid.failed === true && mid.v2 === 'procedural' && mid.proceduralCrowns > 0 && !isAssetGround(mid.ground) && mid.rebuilds === 1 &&
+    mid.pineDraw === 'hidden' && mid.proceduralPineCrowns === 0,
+    'v2-fail: a CORE failure rebuilds once to the procedural V2 safety net (ground procedural; pine still hidden, never the cone)');
   await c.release('pine');
   const warm = c.state();
-  ok(warm.pineDraw === 'asset' && warm.pineAssetBatches > 0 && warm.v2 === 'procedural' && warm.rebuilds === 1 && warm.readyMs !== null,
+  ok(warm.pineDraw === 'asset' && warm.pineAssetBatches > 0 && warm.v2 === 'procedural' && warm.rebuilds === 2 && warm.readyMs !== null,
     'v2-fail: pine then switches to its supplied assets on its own');
   c.a.destroy();
 }
@@ -297,9 +302,9 @@ const isAssetGround = (g) => typeof g === 'string' && g.startsWith('asset:');
   const mid = c.state();
   ok(mid.paths === 'ready' && mid.pathsDrawn && mid.pathsMeshes.includes('paths-road:path') && mid.build !== cold.build,
     `paths-first: the path / road group settling alone rebuilds the scene to add the layer (${mid.pathsMeshes.join(', ')})`);
-  ok(mid.v2 === 'procedural' && !isAssetGround(mid.ground) && mid.pineDraw === 'hidden' && mid.pine === 'pending' && mid.core === false &&
-    mid.proceduralPineCrowns === 0 && mid.rebuilds === 0 && mid.readyMs === null,
-    `paths-first: ...but drives no tree / ground readiness rebuild: V2 procedural, ground ${mid.ground}, pine hidden/pending, assetRebuilds=${mid.rebuilds}, not settled`);
+  ok(mid.v2 === 'hidden' && !isAssetGround(mid.ground) && mid.pineDraw === 'hidden' && mid.pine === 'pending' && mid.core === false &&
+    mid.proceduralPineCrowns === 0 && mid.proceduralCrowns === 0 && mid.rebuilds === 0 && mid.readyMs === null,
+    `paths-first: ...but drives no tree / ground readiness rebuild: V2 hidden, ground ${mid.ground}, pine hidden/pending, assetRebuilds=${mid.rebuilds}, not settled`);
   await c.release('core');
   const core = c.state();
   ok(core.v2 === 'asset' && isAssetGround(core.ground) && core.pineDraw === 'hidden' && core.rebuilds === 1 && core.readyMs === null && core.pathsDrawn,
@@ -317,7 +322,7 @@ const isAssetGround = (g) => typeof g === 'string' && g.startsWith('asset:');
   await c.release('paths');
   const mid = c.state();
   ok(mid.paths === 'failed' && /paths-road texture/.test(mid.pathsError || '') && !mid.pathsDrawn && mid.pathsMeshes.length === 0 &&
-    mid.v2 === 'procedural' && !isAssetGround(mid.ground) && mid.pineDraw === 'hidden' && mid.rebuilds === 0 && mid.readyMs === null,
+    mid.v2 === 'hidden' && !isAssetGround(mid.ground) && mid.pineDraw === 'hidden' && mid.rebuilds === 0 && mid.readyMs === null,
     `paths-fail: path / road failure recorded ("${mid.pathsError}"), layer absent, no tree / ground readiness rebuild (assetRebuilds=${mid.rebuilds})`);
   await c.release('core');
   await c.release('pine');
