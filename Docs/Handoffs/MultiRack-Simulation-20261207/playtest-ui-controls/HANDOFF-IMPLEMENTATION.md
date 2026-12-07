@@ -248,3 +248,26 @@ Not run (per packet): browser matrices, Edge/CDP, `selftest.sh`, Core.Tests, Uni
 - No browser, rendered or owner verification of the merged tree: the interaction of this lane's 2D left-drag pan, Space/1–5 keys and pad with Lane 1's new 2.5D camera is verified by code inspection only.
 - `tests/view25d-management-graphics/drive-selection.mjs` and `real-input-xdotool.mjs` (not this lane's files) still describe the removed middle-click quick mark and right-drag-pans; they are expected to disagree with the base's adapter until Lane 1 / a test owner updates them.
 - The R1–R3 approvals are void for this branch; an independent re-review against base `13d4d5d7` is still required before integration.
+
+## 14. R4 copy repair 2026-12-07
+
+Independent R4 review (`REVIEW-VERDICT-R4.md` on `review/multi-2d-playtest-ui-controls-v1-r4`) returned NEEDS CHANGES with one blocker: four rows of the `?` shortcut card claimed more than the corrected base `13d4d5d7` does. This repair changes only the copy of those four rows and the comment above the list, in `src/Ui/multi/store.js` `SHORTCUTS`. No behaviour changed; `main.js`, `adapter.js` and every other source file are untouched. The row checks were made against `main.js` `onKeyDown` (1–5 branch, `activeCropCompetitors`), `isShortcutsKey` (rejects `?` while any `dialog[open]`), the adapter's `cameraKeyAllowed` capture handler, and `multi.html` `#shortcuts-close`.
+
+| Row | Before (inaccurate) | After |
+|---|---|---|
+| W A S D / Arrows | Claimed the 2.5D view always glides the camera. | Each press steps the on-screen pad once along the fixed map directions; the 2.5D camera-relative glide happens only while the 2.5D view has the keys (clicked or under the pointer, no dialog, not typing). |
+| Right-drag | "A right-click without dragging still marks the selected tree as a Crop Tree." | A stationary right-click *toggles* the Crop Tree mark: it marks an unmarked tree and unmarks a Crop Tree. |
+| 1 – 5 | "With a Crop Tree selected: tick or untick competitor 1–5. Otherwise: switch lens." | The competitor action applies only when the selected Crop Tree's competitor list shows competitors (a number past the last one does nothing). With no Crop Tree selected, or an empty or not-yet-loaded list, the keys switch lens. |
+| ? | "Open or close this keyboard shortcuts guide" | "Open this keyboard shortcuts guide. Press Esc or choose Close to dismiss it." (`?` is rejected while the guide's own dialog is open.) |
+
+### Gates (from `Tools/MultiRackSitkaP1Lab`, on the repaired tree)
+| Gate | Command | Result |
+|---|---|---|
+| a | `/home/jer/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | Build succeeded, 0 Warning(s), 0 Error(s) |
+| b | `node build/2d-gate/module-graph.mjs` | `MODULE-GRAPH PASS: 39 modules, acyclic, all reachable from main.js, 1 module script tag` |
+| c | `node --test tests/theme/theme.test.mjs` (Windows Node on `Z:`) | `PASS 27 checks`; tests 1, pass 1, fail 0 |
+| d | static `src/Ui/multi/multi.html` CSP grep | 1 `<script` tag, 0 ` style=` attributes, 0 ` on*=` handlers |
+
+`.p0ref/SitkaLab.Core.dll` SHA-256 before and after the build: `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` (unchanged).
+
+Not run (per packet): browser matrices, Edge/CDP, `selftest.sh`, Core.Tests, Unity. The new copy is checked by code inspection only; nobody has read it in the rendered `?` card.
