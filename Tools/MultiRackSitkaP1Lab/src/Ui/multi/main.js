@@ -1021,6 +1021,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (!toggle || !popup) return;
     popup.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
+    if (popupId === 'overlays-panel') refreshNextAction();
   }
   // Slice 3: the Overlays menu and the Map Key are floating cards of the same family, so Esc and an outside click close them
   // too. Focus that was inside a closing card goes back to the button that opened it.
@@ -1348,13 +1349,24 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     return { node: onScreen(skip) ? skip : byId('advance'), role: 'action' };
   }
   const action = (node) => (node ? { node, role: 'action' } : null);
-  // Tutorial 1 (01-reading-releasing) and the controls fast path. Keyed by step id only, observed from the card.
+  function regenerationControl() {
+    return action(document.querySelector('[data-lens-btn="regeneration"]'));
+  }
+  function inspectGapControl() {
+    if (state.lens !== 'regeneration') return regenerationControl();
+    if (state.overlay !== 'light' && state.overlay !== 'undergrowth') return action(byId('overlays-toggle'));
+    return action(byId('mode-cell'));
+  }
+
+  // Keyed by the active tutorial step id, observed from the card.
   const NEXT_ACTION_BY_STEP = Object.freeze({
     observe: () => action(byId('stand-chip')),
     trees: () => action(document.querySelector('[data-lens-btn="trees"]')),
     crop: () => viaPane('tree', cropControl()),
     competitors: () => viaPane('tree', cropControl() || (inspectedLivingTree() ? byId('competition-content') : null)),
     mark: () => viaPane('tree', treeReleaseControl()),
+    habitat: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-habitat-toggle')),
+    'inspect-gap': inspectGapControl,
     wave1: releaseWaveControl,
     execute1: planControl,
     advance1: advanceControl,

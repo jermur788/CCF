@@ -853,7 +853,7 @@ function clearSpotlights() {
 }
 
 // Spotlight targets: a lens button, the Work Plan tab and summary link, the Overlays button in the lens dock, or the focal
-// Crop Tree halo on the map.
+// Crop Tree halo on the map. Habitat uses the stylesheet spotlight so its Next cue can take over when Overlays opens.
 function applySpotlight(lesson, entry, step) {
   clearSpotlights();
   let halo = null;
@@ -867,7 +867,10 @@ function applySpotlight(lesson, entry, step) {
       for (const node of document.querySelectorAll('[data-pane-button="plan"], #view-plan, #workplan-open')) node.classList.add('tutorial-spotlight');
     } else if (spot === 'overlays') {
       const btn = document.getElementById('overlays-toggle');
-      if (btn) { btn.classList.add('tutorial-spotlight'); paintInlineSpotlight(btn); }
+      if (btn) {
+        btn.classList.add('tutorial-spotlight');
+        if (step.id !== 'habitat') paintInlineSpotlight(btn);
+      }
     } else if (spot === 'focal-crop' && entry.thenSnapshot) {
       halo = { areaId: entry.thenSnapshot.areaId, treeId: entry.thenSnapshot.treeId };
     }

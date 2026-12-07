@@ -204,7 +204,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
 
     summaryBox.replaceChildren(
       el('p', { class: 'ground-level' }, swatch, lightWord(c.lightIndex)),
-      el('p', { class: 'small-note' }, 'Simulated light'),
+      el('p', { class: 'small-note' }, 'Simulated light (Light Index 0.0–1.0) · < 0.10 Very shaded · 0.10–< 0.35 Low · 0.35–< 0.65 Moderate · ≥ 0.65 Bright'),
       el('dl', null,
         el('dt', null, 'Light index'), el('dd', null, lightIndexText(c.lightIndex) + ' (0–1 modelled)'),
         el('dt', null, 'Canopy cover'), el('dd', null, pct(c.geometricCoveredFraction)),

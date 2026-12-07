@@ -1401,6 +1401,44 @@ button.plan-remove { display: inline-flex; align-items: center; gap: .25rem; min
 /* R7: History opens wide (comparable to an overlay) with an Overview of small SVG charts. */
 .history-drawer { left: max(.75rem, calc(50vw - 56rem)); right: max(.75rem, calc(50vw - 56rem)); width: auto; }
 .history-drawer-body { grid-template-columns: 13.5rem minmax(0, 1fr); }
+
+/* Give the tutorial and History separate space while keeping the map chrome under the backdrop. */
+body:has(#history-drawer:not([hidden])):has(#tutorial-dock[data-tutorial-active="true"]) {
+  --history-tutorial-width: 19rem;
+  --history-tutorial-height: min(14rem, 34dvh);
+}
+body:has(#history-drawer:not([hidden])):has(#tutorial-dock[data-tutorial-active="true"]) .ov-left {
+  z-index: auto;
+}
+body:has(#history-drawer:not([hidden])) .ov-left > #tutorial-dock[data-tutorial-active="true"] {
+  position: fixed;
+  z-index: 41;
+  top: .75rem;
+  left: .75rem;
+  width: var(--history-tutorial-width);
+  max-height: calc(100dvh - 1.5rem);
+}
+body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidden]) {
+  left: max(calc(var(--history-tutorial-width) + 1.5rem), calc(50vw - 56rem));
+}
+@media (max-width: 68rem) {
+  body:has(#history-drawer:not([hidden])):has(#tutorial-dock[data-tutorial-active="true"][data-collapsed="true"]) {
+    --history-tutorial-height: 53px;
+  }
+  body:has(#history-drawer:not([hidden])) .ov-left > #tutorial-dock[data-tutorial-active="true"] {
+    right: .75rem;
+    width: auto;
+    height: var(--history-tutorial-height);
+  }
+  body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidden]) {
+    top: calc(var(--history-tutorial-height) + 1.5rem);
+    left: .75rem;
+  }
+  body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidden]) .history-drawer-body {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+  }
+}
 .history-overview-btn[aria-pressed="true"] { border-color: var(--blue-edge); background: var(--blue); }
 .tl-overview { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: .55rem; }
 .tl-chart { margin: 0; padding: .4rem .5rem .35rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel-2); }
@@ -1824,6 +1862,11 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .plan-quote-heading { margin: .7rem 0 .35rem; font-family: var(--font-display); font-size: 1.1rem; font-weight: 600; }
 #pane-plan .plan-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; padding: 0; border: 0; }
 #pane-plan .plan-metric { border-radius: 12px; background: var(--panel-2); }
+#pane-plan .plan-metric-value { white-space: normal; overflow-wrap: anywhere; }
+.work-plan-orders-collapse { margin: .55rem 0; min-width: 0; }
+.work-plan-orders-collapse > summary { padding: .5rem .65rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel-2); cursor: pointer; font-weight: 600; }
+.work-plan-orders-collapse > summary:focus-visible { outline: 2px solid var(--gold-edge); outline-offset: -2px; }
+.work-plan-orders-collapse[open] > summary { margin-bottom: .35rem; }
 #pane-plan .plan-commit-bar { display: grid; flex: none; grid-template-columns: minmax(0, 1fr); gap: .35rem; margin: 0; padding: .7rem 1rem .8rem; border-top: 1px solid var(--edge); background: var(--plan-overlay-bg); }
 #pane-plan .plan-commit-actions { justify-content: stretch; }
 #pane-plan .plan-commit-actions button { flex: 1 1 auto; min-height: 44px; border-radius: 999px; font-weight: 700; }

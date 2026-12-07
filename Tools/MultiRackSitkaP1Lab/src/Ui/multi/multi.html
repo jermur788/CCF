@@ -1065,14 +1065,19 @@
           <p><button type="button" id="readout-reread" class="small">Re-read current state</button></p>
         </div>
         <div id="plan-sheet-body" class="plan-sheet-body">
-          <div id="salvage-work-orders" hidden></div>
-          <div id="pending-box">
-            <div class="plan-state pending-state">
-              <p id="pending-total" class="plan-total"></p>
-              <p class="small-note">Pending orders change zero ecology. Approving changes zero ecology and locks editing.</p>
+          <h3 class="plan-quote-heading">Quote and impact</h3>
+          <dl id="plan-metrics" class="plan-metrics" aria-label="Work Plan summary"></dl>
+          <details class="work-plan-orders-collapse">
+            <summary id="pending-orders-summary">Pending Tree Orders (0)</summary>
+            <div id="pending-box">
+              <div class="plan-state pending-state">
+                <p id="pending-total" class="plan-total"></p>
+                <p class="small-note">Pending orders change zero ecology. Approving changes zero ecology and locks editing.</p>
+              </div>
+              <div id="salvage-work-orders" hidden></div>
+              <div id="pending-areas" class="plan-racks"></div>
             </div>
-            <div id="pending-areas" class="plan-racks"></div>
-          </div>
+          </details>
           <p id="approved-empty" class="note small-note">No approved plan.</p>
           <div id="approved-box" hidden>
             <div class="plan-state approved-state">
@@ -1082,8 +1087,6 @@
             <div id="approved-areas" class="plan-racks"></div>
             <p class="small-note">One shared plan. Each rack’s tree IDs and outcomes remain separate.</p>
           </div>
-          <h3 class="plan-quote-heading">Quote</h3>
-          <dl id="plan-metrics" class="plan-metrics" aria-label="Work Plan summary"></dl>
           <details id="plan-quote-details" class="more plan-quote-details" hidden>
             <summary>Quote details · labour, materials, retained timber and timber grades</summary>
             <section id="economy-quote-panel" class="economy-quote" aria-labelledby="economy-quote-heading" hidden>
