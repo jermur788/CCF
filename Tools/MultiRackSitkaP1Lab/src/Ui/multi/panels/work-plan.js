@@ -160,7 +160,14 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     if (Number.isFinite(before) && before === after) return values + ' · no change';
     const reduction = basalAreaReduction(before, after);
     if (reduction === null) return values;
-    return values + ' · ' + fixed(Math.abs(reduction), 0) + (reduction > 0 ? '% reduction' : '% increase');
+    return values + ' · ' + percentOneDecimalDown(Math.abs(reduction)) + (reduction > 0 ? ' % reduction' : ' % increase');
+  }
+
+  // Playtest R4: one decimal place, cut down rather than rounded, so a 14.96 % thinning reads 14.9 %, never 15.0 % — the
+  // shown figure can never claim more than the same basalAreaReduction() value Chapter 1's 15 % check reads. The tiny
+  // allowance only absorbs binary floating-point error (e.g. 14.7 stored as 14.699999…).
+  function percentOneDecimalDown(value) {
+    return (Math.floor(value * 10 + 1e-6) / 10).toFixed(1);
   }
 
   // Read-only: asks the server for the whole-woodland basal area with and without the current plan's Fell set. A result is
@@ -1067,7 +1074,12 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
       pendingPlantings().length + approvedPlantings().length + pendingSalvage().length + approvedSalvage().length;
   }
 
-  export function showPane(name) {
+  export function showPane(requested) {
+    // Playtest R5: a one-shot redirect set by main.js for the tutorial's "Show me how" on the Then vs. Now step, which still
+    // asks for Learn although the comparison now sits in History (Growth & Response).
+    const redirect = state.paneRedirect;
+    const name = redirect && redirect.from === requested ? redirect.to : requested;
+    if (redirect && redirect.from === requested) state.paneRedirect = null;
     if (!PANES.includes(name)) return;
     // CCF-2D-FULLSCREEN R5: opening any inspector view (tree, Work Plan, Learn, …) expands a collapsed inspector.
     if (typeof hooks.expandInspector === 'function') hooks.expandInspector();

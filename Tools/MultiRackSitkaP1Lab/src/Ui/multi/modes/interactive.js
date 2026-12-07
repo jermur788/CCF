@@ -253,8 +253,14 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
       ? 'Provisional Draft (snap OFF · zero order queued): X ' + fixed(d.xM, 2) + ' m east, Z ' + fixed(d.zM, 2) + ' m north'
       : 'Click anywhere on the map to place a provisional Draft preview (snap OFF; zero order sent yet).';
     byId('plant-clear-draft').hidden = !d;
+    // Playtest R6: the Scenario 1 tutorial starter offers Sessile oak and European beech only, even though its Forest Maker
+    // ecology also carries Scots pine, Downy birch and Common alder. Scenario 2 and custom woodlands keep every species their
+    // ecology allows. main.js sets state.scenarioOneWoodland from the tutorial starter's recipe (presentation only).
+    const scenarioOne = Boolean(state.scenarioOneWoodland);
+    const scenarioNote = byId('plant-scenario-note');
+    if (scenarioNote) scenarioNote.hidden = !scenarioOne;
     // Scots pine (Part 2) is offered only on Forest Maker woodlands, whose Core ecology carries the Scots pine plant option.
-    const pine = scotsPineEcology();
+    const pine = scenarioOne ? null : scotsPineEcology();
     const pineOption = byId('plant-species-pine');
     if (pineOption) {
       pineOption.hidden = !pine;
@@ -262,7 +268,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
       if (!pine && byId('plant-species').value === 'scots-pine') byId('plant-species').value = 'sessile-oak';
     }
     // Downy birch and Common alder (Part 2): the same rule, driven by the Core native broadleaf ecology section.
-    const native = birchAlderEcology();
+    const native = scenarioOne ? null : birchAlderEcology();
     const nativeOptions = [['plant-species-birch', 'downy-birch'], ['plant-species-alder', 'common-alder']];
     for (const [elementId, speciesId] of nativeOptions) {
       const option = byId(elementId);

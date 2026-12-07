@@ -1715,7 +1715,15 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .ov-foot .nav-zoom { display: flex; grid-template-rows: none; gap: 4px; }
 .ov-foot .nav-btn { width: 36px; height: 36px; border: 0; border-radius: 999px; background: transparent; color: var(--text); font-size: 1rem; }
 .ov-foot .nav-btn:hover { background: rgba(238, 243, 230, .1); }
-.ov-foot .nav-pad { display: none; }
+/* Playtest R1: the W-N-E-S pad is back, beside the zoom buttons. Zoom stacks into a column and the pad is a small compass
+   cross, so the pill stays about as wide as before and clears the centred lens bar. */
+.ov-foot .map-nav { height: auto; padding: 5px 8px; border-radius: 18px; }
+.ov-foot .nav-zoom { flex-direction: column; gap: 2px; }
+.ov-foot .nav-pad { display: grid; grid-template-columns: repeat(3, 28px); grid-template-rows: repeat(3, 28px); gap: 2px; }
+.ov-foot .nav-zoom .nav-btn, .ov-foot .nav-pad .nav-btn { width: 28px; height: 28px; font-size: .82rem; font-weight: 700; }
+.ov-foot .nav-zoom .nav-btn { font-size: 1rem; }
+.ov-foot .nav-pad .nav-btn:not(:disabled) { background: rgba(238, 243, 230, .08); }
+.ov-foot .nav-btn:disabled { background: transparent; color: var(--faint); cursor: default; }
 .ov-foot .woodland-minimap { position: static; width: var(--s2-minimap-w); padding: 4px 6px; border: 1px solid var(--ov-edge); border-radius: 14px; background: var(--ov-bg); box-shadow: var(--s2-shadow); }
 .ov-foot .woodland-minimap .minimap-head { margin-bottom: 2px; font-size: .58rem; }
 .ov-foot .woodland-minimap .minimap-mode { display: none; }
@@ -1728,8 +1736,10 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   .lens-dock .lens-btn { min-height: 34px; padding: 0 .7rem; font-size: .86rem; }
   .lens-dock .view-switch-btn { min-height: 28px; padding: 0 .55rem; font-size: .78rem; }
   .lens-dock .dock-btn { width: 34px; height: 34px; }
-  .ov-foot .map-nav { padding: 0 8px; }
+  .ov-foot .map-nav { padding: 4px 6px; }
   .ov-foot .nav-btn { width: 32px; height: 32px; }
+  .ov-foot .nav-pad { grid-template-columns: repeat(3, 24px); grid-template-rows: repeat(3, 24px); }
+  .ov-foot .nav-zoom .nav-btn, .ov-foot .nav-pad .nav-btn { width: 24px; height: 24px; }
 }
 
 /* ---- The right-hand panel: three tabs (Tree, Work Plan, More), a fixed foot on Tree and Work Plan ---- */
@@ -2336,3 +2346,15 @@ body[data-encyclopedia="open"] .start-menu-panel, body[data-encyclopedia="open"]
 .explain-more-row { margin: .35rem 0 0; }
 .explain-more-row:has(> #explain-more[hidden]) { display: none; }
 .tutorial-why-more { margin: .35rem 0 0; }
+/* ---- Playtest fixes lane 2 (controls, undo Fell, Work Plan, Growth & Response) ---- */
+/* R3: engine refusal codes (e.g. CropAlreadyPlannedForFell) are for support, not players: the alert keeps the plain message. */
+#alert p > code:first-child { display: none; }
+.crop-conflict-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0 0; }
+.insp-remove-row { margin-top: .35rem; }
+/* R4: the whole "before → after · x.x % reduction" reading stays visible: it wraps instead of ending in an ellipsis. */
+.plan-metric[data-metric="basal"] { grid-column: 1 / -1; }
+.plan-metric[data-metric="basal"] .plan-metric-value { overflow: visible; white-space: normal; text-overflow: clip; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+/* R5: Growth & Response in History. The note shows only until the lesson runner fills the comparison. */
+#learn-then-now:not([hidden]) + .growth-response-empty { display: none; }
+/* R2: 2D left-drag pan. */
+.map-pane svg#map.map-panning { cursor: grabbing; }

@@ -162,12 +162,18 @@
       tag: 'COUNT SCOPE',
     }),
   });
+  // The ? card (playtest R2). Every row describes a control that works today; keep it in step with main.js onKeyDown, the
+  // 2D renderer's left-drag pan and the 2.5D stand view's own mouse controls (left-drag turns it, right-drag pans it).
   export const SHORTCUTS = Object.freeze([
-    ['1 – 5', 'Switch presentation lens (Woodland, Trees, Regeneration, Harvesting, Habitat)'],
-    ['1–5 / middle-click', 'With a Crop Tree selected, 1–5 choose competitors. Middle-click the Crop Tree to queue those you ticked.'],
+    ['Left-drag', 'Pan the 2D map once you have zoomed in. In the 2.5D stand view, left-drag turns (rotates) the view.'],
+    ['Right-drag', 'Pan the 2.5D stand view. (A right-click without dragging marks the selected tree as a Crop Tree.)'],
+    ['W A S D / Arrows', 'Pan with the on-screen pad: up, left, down, right. On the 2D map that is west, south, east, north.'],
+    ['N / E', 'Pan north / east (the N and E pad buttons).'],
+    ['1 – 5', 'With a Crop Tree selected: tick or untick competitor 1–5. Otherwise: switch lens (Woodland, Trees, Regeneration, Harvesting, Habitat).'],
+    ['Spacebar', 'Add the ticked competitors to the Fell Plan (a Crop Tree must be selected with at least one competitor ticked).'],
+    ['Middle-click', 'In the 2.5D stand view, middle-click the selected Crop Tree to add the ticked competitors as well.'],
     ['[ / ]', 'Focus the previous / next rack'],
     ['H', 'Open or close the Woodland History drawer'],
-    ['W', 'Open the Work Plan tab in the right-hand panel'],
     ['M', 'Toggle single-rack focus vs focused rack with its neighbours'],
     ['T', 'Snap the 2.5D Stand view between the angled view and straight overhead (2.5D only)'],
     ['?', 'Open or close this keyboard shortcuts guide'],
@@ -289,6 +295,10 @@
     woodlandOptions: null,
     hasUnsavedProgress: false,
     recipe: null,
+    // Presentation only (playtest fixes lane 2): true while the open woodland is the Scenario 1 tutorial starter (Plant
+    // offers Sessile oak and European beech only), and a one-shot pane redirect for the moved Then vs. Now comparison.
+    scenarioOneWoodland: false,
+    paneRedirect: null,
     experimentBadge: null,
     // Map-First Menu & Lenses UI state (strictly presentation/navigation only; zero forestry math).
     lens: 'woodland',
@@ -574,6 +584,7 @@
     state.laneRequest += 1;
     state.hasUnsavedProgress = false;
     state.recipe = null;
+    state.scenarioOneWoodland = false;
     state.experimentBadge = null;
     state.lens = 'woodland';
     state.legendExpanded = false;

@@ -211,7 +211,8 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     crop.textContent = label(item.isCrop ? 'MultiUnmarkCrop' : 'MultiMarkCrop');
     crop.hidden = !tree.isLiving;
     byId('crop-note').textContent = item.isCrop ? label('MultiCropFellRefused') + '.' :
-      item.status === 'PendingFell' || item.status === 'ApprovedFell' ? 'Remove the pending Fell or cancel its approved plan before designating Crop.' :
+      item.status === 'PendingFell' ? 'This tree is in your Fell Plan. Choose Remove from Fell Plan, or ' + label('MultiMarkCrop') + ' to swap the Fell mark for a Crop mark.' :
+      item.status === 'ApprovedFell' ? 'Cancel the approved plan before designating this tree as a Crop Tree.' :
         tree.isLiving ? label('MultiCropSeparate') + '.' : 'Dead trees cannot retain a Crop designation.';
     renderHabitatControl(tree, item, habitat, ps);
     // "Fell this tree": any living tree that is not a retained Crop Tree (the engine refuses to fell a Crop Tree) can be
@@ -222,7 +223,9 @@ import { treeLabel, treeTitle, BIRCH_ALDER_SLOT_IDS, DEADWOOD_NOT_RECORDED, SCOT
     setIconLabel(fellSelf, 'ccf-action-fell', 'Fell this tree');
     fellSelf.setAttribute('aria-label', 'Fell this tree: add ' + treeLabel(tree.treeId) + ' on its own to the Work Plan as one pending Fell order');
     byId('insp-remove-wrap').hidden = item.status !== 'PendingFell';
-    byId('insp-remove').textContent = label('MultiRemoveFromPlan');
+    // Playtest R3: the undo sits beside the tree actions and names the Fell Plan in the player's words.
+    byId('insp-remove').textContent = 'Remove from Fell Plan';
+    byId('insp-remove').setAttribute('aria-label', 'Remove ' + treeLabel(tree.treeId) + ' from the Fell Plan (undo its pending Fell)');
     byId('insp-approved-note').hidden = item.status !== 'ApprovedFell';
     byId('insp-threshold').textContent = label('MultiThresholdInformational');
     byId('insp-threshold').hidden = !tree.isLiving;
