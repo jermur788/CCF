@@ -155,10 +155,14 @@ assert.deepEqual(relatedTopicIds(woodlandLens, browsingAll), woodlandLens.relate
 assert.deepEqual(relatedTopicIds(workPlans, browsingAll), workPlans.related);
 assert.deepEqual(visibleTopicIds(start1), chapter1Visible, 'Show all never alters the reached set');
 ok('Show all topics exposes every related link without altering guided discovery');
-const atHabitat = guidedTopicIds(atStep(CH1, ch1Steps, 'habitat'));
-assert.ok(atHabitat.includes('habitat-trees') && !atHabitat.includes('stand-stability'));
+// PLAYTEST FIXES 20261207 reordered the opening: the competitors step now comes before the habitat step, so Stand Stability
+// & Wind is already open by the time the habitat step is reached.
 const atCompetitors = guidedTopicIds(atStep(CH1, ch1Steps, 'competitors'));
 assert.ok(atCompetitors.includes('stand-stability'), 'Stand Stability & Wind opens at the competitors step');
+assert.ok(!atCompetitors.includes('habitat-trees'), 'Habitat Trees stays closed until its own step');
+const atHabitat = guidedTopicIds(atStep(CH1, ch1Steps, 'habitat'));
+assert.ok(atHabitat.includes('habitat-trees'), 'Habitat Trees opens at the habitat step');
+assert.ok(atHabitat.includes('stand-stability'), 'the earlier competitors unlock stays open');
 const ch1Done = guidedTopicIds({ lessonId: CH1, activeStepId: null, completedStepIds: ch1Steps, completed: true });
 assert.ok(ch1Done.includes('stand-stability') && !ch1Done.includes('regeneration-lens'));
 ok('Chapter 1 opens Habitat Trees at its habitat step and Stand Stability & Wind at its competitors step; Chapter 2 topics stay closed');
@@ -174,6 +178,54 @@ for (const lesson of [CHAPTER1, CHAPTER2]) {
   }
 }
 ok('every "Why does this matter?" link points at a topic already open at that step');
+
+// ---- 6b. Chapter 1 playtest-fix flow and copy (PLAYTEST FIXES 20261207) ---------------------------------------------------
+// The owner's notes asked for: camera controls early; Crop Tree → its competitors → its Habitat Tree; one crowding wording;
+// one first-thinning goal of at least 15 %; and a post-advance read that points at History rather than Learn.
+const ch1Order = CHAPTER1.steps.map((s) => s.id);
+assert.deepEqual(ch1Order, ['camera', 'observe', 'trees', 'crop', 'competitors', 'mark', 'habitat', 'wave1', 'execute1',
+  'advance1', 'historyOpen', 'growthResponse', 'historyFinale']);
+ok('Chapter 1 opens with a camera step and keeps the crop → competitors → mark → habitat order');
+
+const stepOf = (id) => CHAPTER1.steps.find((s) => s.id === id);
+const camera = stepOf('camera');
+assert.ok(/2D map/.test(camera.note) && /\bW, N, S and E\b/.test(camera.note), 'camera step names the on-screen pan pad');
+assert.ok(/left mouse button to turn the view/.test(camera.note) && /right button to slide it/.test(camera.note) &&
+  /scroll wheel to zoom/.test(camera.note), 'camera step names the 2.5D drag directions and wheel zoom');
+assert.ok(/\[ or \]/.test(camera.how) && /\bM\b/.test(camera.how) && /\bT\b/.test(camera.how) && /\?/.test(camera.how),
+  'camera step names the real keyboard shortcuts ([ ] rack focus, M lanes, T overhead, ? keys)');
+const cropStep = stepOf('crop');
+assert.ok(/Show Crop Candidates/.test(cropStep.note) && /Show Habitat Candidates/.test(cropStep.note),
+  'the first Crop Tree step introduces both candidate overlays');
+assert.ok(/largest fifth of the stand by diameter/.test(cropStep.note) && /Class A/.test(cropStep.note) &&
+  /forks, heavy branching/.test(cropStep.note),
+  'the candidate reason matches the engine rule (Class A, top fifth by diameter) and the habitat shortlist names forks');
+const markingStep = stepOf('mark');
+assert.ok(/crowding share/.test(markingStep.how) && !/\bCI share\b/.test(markingStep.how), 'the marking step says crowding share');
+assert.ok(/Press 1 to 5 to tick/.test(markingStep.how), 'the marking step names the 1–5 tick shortcut');
+assert.ok(/middle-click your Crop Tree in the 2\.5D Stand view/.test(markingStep.how),
+  'the middle-click shortcut names the 2.5D view, the only canvas that sends it');
+assert.equal(markingStep.howTopic, 'crown-thinning');
+assert.equal(topicForTutorialStep(CH1, 'mark'), markingStep.howTopic, 'the how link and the reason link agree');
+const chapter1Copy = CHAPTER1.steps.map((s) => [s.prompt, s.note, s.how, s.why].join(' ')).join(' ');
+assert.ok(!/CI share/.test(chapter1Copy), 'no "CI share" survives anywhere in the chapter copy');
+assert.ok(!/select 4 Crop Trees/i.test(chapter1Copy), 'the "select 4 Crop Trees" instruction is gone');
+const waveStep = stepOf('wave1');
+assert.ok(/at least 15%/.test(waveStep.note) && /15–25%/.test(waveStep.note), 'the thinning goal is at least 15% (15–25%)');
+assert.ok(waveStep.progress && waveStep.progress.kind === 'cropRelease', 'the release step keeps its engine-count progress');
+assert.equal(stepOf('execute1').baselineFrom, 'wave1', 'the merged thinning step still reads wave1\'s baseline');
+assert.equal(stepOf('execute1').check.all.some((part) => part.id === 'thinningReductionReached'), true);
+const growth = stepOf('growthResponse');
+assert.ok(/History/.test(growth.how) && !/Then vs\. Now/.test(growth.note + growth.how + growth.why),
+  'the post-advance read points at History, not at Learn\'s Then vs. Now');
+assert.deepEqual(growth.showMe, { focusId: 'history-open' }, 'Show me how opens the History control');
+for (const step of CHAPTER1.steps) {
+  if (!step.howTopic) continue;
+  const open = guidedTopicIds(atStep(CH1, ch1Steps, step.id));
+  assert.ok(open.includes(step.howTopic), 'Chapter 1/' + step.id + ' how link points at an opened topic');
+}
+ok('Chapter 1 copy: camera controls early, candidate overlays, crowding wording, one 15% goal and a History pointer');
+
 assert.equal(guidedTopicIds(null), null, 'no lesson: every topic');
 assert.equal(guidedTopicIds({ lessonId: CONTROLS.lessonId, activeStepId: CONTROLS.steps[0].id, completedStepIds: [], completed: false }), null, 'controls lesson: every topic');
 assert.equal(guidedTopicIds({ lessonId: 'unknown-lesson', activeStepId: null, completedStepIds: [], completed: false }), null);

@@ -72,6 +72,27 @@ function staticSuite() {
     ['read', 'read', 'action', 'action', 'action', 'read', 'read']);
   ok('step kinds: reading, planning, executing and advancing are actions');
 
+  // PLAYTEST FIXES 20261207: the chapter is tied to ongoing review-cycle thinning, names the two species' light needs, and
+  // tells a player whose gap is still dark that felling a few more crowns first is a real option.
+  const intro = LESSON.intro;
+  assert.ok(/continues across review cycles/i.test(intro), 'the introduction frames thinning as ongoing');
+  assert.ok(/releases more Crop Trees/i.test(intro) && /light reaching the ground/i.test(intro),
+    'the introduction names both reasons felling continues: releasing Crop Trees and keeping light on the ground');
+  const inspectGap = LESSON.steps.find((step) => step.id === 'inspect-gap');
+  assert.ok(/still reads as low light/i.test(inspectGap.note), 'the gap step names the still-dark gap case');
+  assert.ok(/mark a few more crowns/i.test(inspectGap.note) && /fell them first/i.test(inspectGap.note),
+    'the gap step offers felling a few more crowns before planting');
+  assert.ok(/light rises once those crowns are down/i.test(inspectGap.how), 'the gap step says the light follows the felling');
+  const plantStep = LESSON.steps.find((step) => step.id === 'choose-planting');
+  assert.ok(/beech tolerates deeper shade/i.test(plantStep.note), 'beech tolerates deeper shade');
+  assert.ok(/oak needs a brighter canopy opening/i.test(plantStep.note), 'oak needs a brighter opening');
+  assert.ok(/Sessile oak for the brighter opening or European beech where it is a little shadier/i.test(plantStep.how),
+    'the planting instructions match the species to the light');
+  const finishStep = LESSON.steps.find((step) => step.id === 'chapter2-complete');
+  assert.ok(/Keep thinning on your review cycle/i.test(finishStep.note) && /releases your Crop Trees/i.test(finishStep.note),
+    'the closing step keeps the thinning cycle going');
+  ok('Chapter 2 is framed as ongoing thinning: review-cycle felling, species light needs and fell-first for a dark gap');
+
   // Chapter 2 must never replace the player's woodland or hide the controls it asks them to use.
   assert.equal('starter' in LESSON, false);
   ok('no starter recipe: starting Chapter 2 keeps the current woodland');
@@ -220,6 +241,50 @@ function staticSuite() {
   assert.equal(progressFigures('plantExecution', snapshotOf(null), stepBaseline, null), null);
   assert.equal(progressFigures('plantExecution', snapshotOf({ pendingPlanting: [] }), stepBaseline, null), null);
   ok('plantExecution progress counts planting orders and reports execution');
+
+  // ---- 3c. the first-thinning 15.0% target (PLAYTEST FIXES 20261207) ----------------------------------------------------
+  // Chapter 1's thinning steps share this rule with Chapter 2's execution step: the reduction is compared at one decimal,
+  // exactly as the page shows it, so a figure reading "15.0%" always clears the 15.0% target.
+  const { reductionPercent, thinningTotalReduction } = checksModule;
+  assert.equal(reductionPercent(14.96), 15);
+  assert.equal(reductionPercent(14.94), 14.9);
+  assert.equal(reductionPercent(0), 0);
+  assert.equal(reductionPercent(null), null);
+  assert.equal(reductionPercent(Number.NaN), null);
+  ok('reductionPercent rounds an engine reduction to the one decimal the page shows');
+
+  const thin = { id: 'thinningReductionReached', params: { minimum: 15 } };
+  const thinBase = { sessionId: 'session-a', workRevision: 3, annualRevision: 1, year: 40, plantedIds: [], basalAreaM2PerHa: 40 };
+  const snapshotBa = (basalAreaM2PerHa) => ({ view: viewOf({ woodlandSummary: { cropTreeCount: 4, basalAreaM2PerHa } }), planProjection: null });
+  assert.equal(evaluateCheck(thin, snapshotBa(34), thinBase), true, 'exactly 15.0% reaches the target');
+  assert.equal(evaluateCheck(thin, snapshotBa(34.05), thinBase), false, '14.9% does not');
+  assert.equal(evaluateCheck(thin, snapshotBa(33.9), thinBase), true, '15.3% does');
+  assert.equal(evaluateCheck({ id: 'thinningReductionReached' }, snapshotBa(34), thinBase), false, 'no minimum, no target');
+  ok('thinningReductionReached compares at one decimal, so the figure and the verdict never disagree');
+
+  // The pre-Execute warning reads the whole plan from the step baseline: an unexecuted draft, a partially executed thinning
+  // plus its new plan, and the plain executed case that has no projection to read.
+  const projected = (after) => ({ view: viewOf(), planProjection: { fellSet: 'Computed', before: { basalAreaM2PerHa: 40 }, after: { basalAreaM2PerHa: after } } });
+  assert.equal(thinningTotalReduction(projected(33), thinBase), 17.5);
+  assert.equal(reductionPercent(thinningTotalReduction(projected(33), thinBase)), 17.5);
+  assert.equal(thinningTotalReduction(projected(34.01), thinBase).toFixed(1), '15.0');
+  assert.equal(thinningTotalReduction(snapshotBa(34), thinBase), 15);
+  assert.equal(thinningTotalReduction({ view: viewOf(), planProjection: null }, null), null, 'no baseline, no claim');
+  assert.equal(thinningTotalReduction({ view: viewOf(), planProjection: null }, { sessionId: 'session-a' }), null);
+  ok('thinningTotalReduction measures the draft/approved plan against the step baseline, or reports nothing');
+
+  const runnerSrc = readFileSync(new URL('../../src/Ui/multi/tutorial/runner.js', import.meta.url), 'utf8');
+  assert.ok(runnerSrc.includes('renderThinningWarning'), 'the runner draws the under-target warning');
+  assert.ok(runnerSrc.includes('data-tutorial-thinning-warning'), 'the warning is identifiable on the card');
+  assert.ok(runnerSrc.includes('reductionPercent(thinningTotalReduction('), 'the warning uses the same one-decimal figure');
+  const curriculumSrc = readFileSync(new URL('../../src/Ui/multi/tutorial/curriculum.js', import.meta.url), 'utf8');
+  assert.ok(curriculumSrc.includes('thinningUnderTargetPlan') && curriculumSrc.includes('thinningUnderTargetExecuted'));
+  assert.ok(/under the 15\.0% target/.test(curriculumSrc), 'the warning names the 15.0% target');
+  assert.ok(/second harvest visit/.test(curriculumSrc) && /minimum fee/.test(curriculumSrc),
+    'the warning explains the cost of executing early and coming back');
+  assert.ok(/15–25%/.test(curriculumSrc), 'the guidance names the 15–25% aim');
+  ok('the warning copy names the 15.0% target and the second minimum-fee visit');
+
 
   // The chapter's own check specs, evaluated exactly as the runner evaluates them.
   assert.equal(evaluateCheck(choose.check, snapshotOf({ pendingPlanting: [] }), null), false);

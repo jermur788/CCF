@@ -6,18 +6,20 @@
 // Tutorial "Why does this matter?" deep links: '<lessonId>/<stepId>' -> topic id. The tutorial card quotes the step's own
 // `why` text at the top of the page, so the reason is never written twice.
 export const TUTORIAL_TOPICS = Object.freeze({
-  // Chapter 1: Transforming a Small Plantation (tutorial/lessons/01-reading-releasing.js)
+  // Chapter 1: Transforming a Small Plantation (tutorial/lessons/01-reading-releasing.js). Playtest fixes 20261207 reordered the
+  // opening: a camera step, then the stand read, Crop Tree, its competitors, its first release and its Habitat Tree, then one
+  // thinning step and one review. `compare1` and `reviewPlan` were merged away, so their keys are gone.
+  '01-reading-releasing/camera': 'woodland-lens',
   '01-reading-releasing/observe': 'basal-area',
   '01-reading-releasing/trees': 'trees-lens',
   '01-reading-releasing/crop': 'crop-trees',
-  '01-reading-releasing/habitat': 'habitat-trees',
   '01-reading-releasing/competitors': 'crown-thinning',
   '01-reading-releasing/mark': 'crown-thinning',
+  '01-reading-releasing/habitat': 'habitat-trees',
   '01-reading-releasing/wave1': 'crown-thinning',
-  '01-reading-releasing/reviewPlan': 'work-plans',
   '01-reading-releasing/execute1': 'work-plans',
   '01-reading-releasing/advance1': 'basal-area',
-  '01-reading-releasing/compare1': 'average-dbh',
+  '01-reading-releasing/growthResponse': 'average-dbh',
   '01-reading-releasing/historyOpen': 'ccf',
   '01-reading-releasing/historyFinale': 'ccf',
   // Chapter 2: Bringing On the Next Generation (tutorial/lessons/02-next-generation.js)
@@ -72,6 +74,10 @@ export const GUIDED_UNLOCKS = Object.freeze({
       habitat: Object.freeze(['habitat-trees']),
       // The competitors step first warns about opening a wind-prone hole.
       competitors: Object.freeze(['stand-stability']),
+      // Playtest fixes 20261207: the crowding page is open from the start of the chapter, and the competitor-marking step also
+      // links to it from "Show me how". Naming it here documents that the two are the same step, and keeps the page open if
+      // the chapter's start set is ever trimmed.
+      mark: Object.freeze(['crown-thinning']),
     }),
   }),
   '02-bringing-on-next-generation': Object.freeze({

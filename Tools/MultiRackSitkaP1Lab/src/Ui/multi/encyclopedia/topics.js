@@ -499,7 +499,7 @@ export const TOPICS = Object.freeze([
     title: 'Crown Thinning & Competition',
     category: 'silviculture',
     summary: 'Removing the rivals pressing on your best trees',
-    keywords: ['crown thinning', 'thinning', 'competition', 'competitors', 'crowding', 'crowding score', 'release', 'rivals', 'thinning from above', 'thinning from below'],
+    keywords: ['crown thinning', 'thinning', 'competition', 'competitors', 'crowding', 'crowding score', 'crowding share', 'share', 'release', 'rivals', 'thinning from above', 'thinning from below'],
     levels: {
       everyday: [
         'Crown thinning removes the trees whose crowns press hardest into your Crop Trees, so the Crop Trees get more light and room to grow. The Competitors list shows which neighbours crowd a tree most.',
@@ -509,8 +509,8 @@ export const TOPICS = Object.freeze([
         { h: 'Reading the Competitors list' },
         { list: [
           'The five neighbours crowding the selected tree most are numbered on the map and in the list.',
-          'Each has a share of the crowding as a percentage, and a band: Low (under 5 %), Moderate (5 to 10 %) or Strong (10 % or more).',
-          'The share is a clue, not an order to cut number 1. Keep valuable neighbours, rare species and your Habitat Tree.',
+          'Each has a crowding share: its part of the tree’s total crowding, as a percentage, with a band of Low (under 5 %), Moderate (5 to 10 %) or Strong (10 % or more).',
+          'The crowding share is a clue, not an order to cut number 1. Keep valuable neighbours, rare species and your Habitat Tree.',
         ] },
         { h: 'From above or from below' },
         'Crown thinning (thinning from above) targets main-canopy rivals. Thinning from below removes small, suppressed trees first; they take little light from your Crop Trees, so it does less to release them.',
