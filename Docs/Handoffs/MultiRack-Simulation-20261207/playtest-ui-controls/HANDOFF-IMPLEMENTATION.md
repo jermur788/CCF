@@ -195,3 +195,56 @@ Scope: `Tools/MultiRackSitkaP1Lab/src/Ui/multi/panels/work-plan.js` only (plus t
 - No browser/rendered run of the batch-prune panel; the probe replicates the helper rather than importing `work-plan.js` (which needs the DOM/store). No screenshot matrix, Edge suite, `selftest.sh`, Core.Tests or Unity.
 - 'pruned too recently' is generic across species; the engine's own messages say five years (Sitka) or three years (broadleaf) between lifts. The minimum interval is not shown in this summary.
 - Earlier remaining items (§10/§11) are unchanged. `routing-ledger.jsonl` still has uncommitted orchestrator entries; left unstaged.
+
+## 13. Base correction 2026-12-07
+
+### Wrong-base finding
+The candidate through `b4ec9113` was built on `132502461a7335a695f4e9de118347adb20bd85b`, the **parent** of the packet-required base `13d4d5d785333b215d87569abac34c6f8998b677` (origin/integration/2d-sim "post-Lane 1 combine"). It therefore lacked Lane 1's 2.5D strategy-camera work (`adapter.js`, `geometry.js`). The R1–R3 review approvals were scoped to the wrong base and do not carry over to the corrected branch; a fresh review against `13d4d5d7` is required.
+
+### Merge
+- Command: `git merge --no-ff 13d4d5d785333b215d87569abac34c6f8998b677 -m "merge(multi-2d): bring lane onto packet base 13d4d5d7 (Lane 1 combine)"`
+- Merge commit: `281b48a4` (parents `b4ec9113`, `13d4d5d7`). Clean `ort` merge, **no conflicts**, nothing resolved by hand.
+- `git merge-base --is-ancestor 13d4d5d7… HEAD` → exit 0 (base is an ancestor).
+- Current origin/integration/2d-sim (Lane 3) was **not** merged. No rebase, no amend, no force-push.
+- Incoming base content (not authored by this lane, not edited): `src/Ui/multi/map/view25d/adapter.js`, `src/Ui/multi/map/view25d/geometry.js`, `tests/view25d-slice/*` (camera-controls, light-overlay, tree-readiness-no-flash and runner tweaks), `tests/view25d-management-graphics/test-mg-units.mjs`, `Docs/Handoffs/…/playtest-25d-nav-regen/{BUILDER,REPAIR}-RESULT.md`.
+
+### Help-text change (commit `569bd106`, `src/Ui/multi/store.js` `SHORTCUTS` only)
+```diff
+-  // 2D renderer's left-drag pan and the 2.5D stand view's own mouse controls (left-drag turns it, right-drag pans it).
++  // 2D renderer's left-drag pan and the 2.5D stand view's own mouse controls (left-drag pans it, right-drag orbits it, the
++  // wheel zooms; WASD / arrows glide it camera-relative while the 2.5D view owns the keys).
+-    ['Left-drag', 'Pan the 2D map once you have zoomed in. In the 2.5D stand view, left-drag turns (rotates) the view.'],
+-    ['Right-drag', 'Pan the 2.5D stand view. (A right-click without dragging marks the selected tree as a Crop Tree.)'],
+-    ['W A S D / Arrows', 'Pan with the on-screen pad: up, left, down, right. On the 2D map that is west, south, east, north.'],
+-    ['N / E', 'Pan north / east (the N and E pad buttons).'],
++    ['Left-drag', 'Pan the 2D map once you have zoomed in. In the 2.5D stand view, left-drag pans across the ground.'],
++    ['Right-drag', 'Rotate (orbit) the 2.5D stand view. (A right-click without dragging still marks the selected tree as a Crop Tree.)'],
++    ['Mouse wheel', 'Zoom the 2.5D stand view in or out.'],
++    ['W A S D / Arrows', 'Pan. On the 2D map they press the on-screen pad (up, left, down, right = west, south, east, north). In the 2.5D stand view they glide the camera forward, left, back and right.'],
++    ['N / E', 'Pan north / east (the N and E pad buttons; the N S E W pad also pans the 2.5D stand view).'],
+-    ['Middle-click', 'In the 2.5D stand view, middle-click the selected Crop Tree to add the ticked competitors as well.'],
+```
+The `1 – 5` and `Spacebar` rows were already accurate and are unchanged. **Deviation (small, same helper):** the `Middle-click` row was removed because base `13d4d5d7` removed the 2.5D middle-button quick mark (`QUICK_MARK_ACTIONS = { 2: 'crop' }`; button 1 does nothing on the canvas), so the row had become false. A `Mouse wheel` row was added because wheel zoom is part of the owner-requested reference. No new inline style, no new script tag. Stale *code comments* that still mention middle-click remain in `main.js` (~L2019, ~L2475) and are not user-visible; left untouched to keep the diff minimal.
+
+### 2.5D double-pan check (inspection only)
+- `adapter.js` registers `window.addEventListener('keydown', onKeyDown, true)` (capture). Its `CAMERA_PAN_KEYS` are `w a s d` + the four arrows (not `n`/`e`). When `cameraKeyAllowed` passes it calls `preventDefault()` **and** `stopPropagation()`, so the event never reaches `main.js`'s listener on `document.documentElement`; `main.js` `onKeyDown` also returns early on `event.defaultPrevented` before `PAN_KEYS`. → One action per key press; no double pan.
+- When the 2.5D view does not own the keys (canvas not focused/hovered, modal, typing), the adapter leaves the event untouched and `main.js` presses the pad button once — a single discrete pan, by design.
+- `N` / `E` keys are never taken by the adapter; they go through `main.js` → pad button → `mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.PAN, east, south })`. The base adapter still handles `MAP_CAMERA_COMMANDS.PAN` (adapter.js ~L987: moves target and camera by `east`/`south` × step, then `clampControlsTarget()`). `main.js` pad wiring L3005–3008 unchanged.
+- No code correction was needed; `main.js`, `adapter.js` and `geometry.js` unchanged by this repair.
+
+### Gates (run in the worktree on the merged tree + help-text change, from `Tools/MultiRackSitkaP1Lab`)
+| Gate | Command | Result |
+|---|---|---|
+| a | `/home/jer/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | Build succeeded, 0 Warning(s), 0 Error(s) |
+| b | `node build/2d-gate/module-graph.mjs` | `MODULE-GRAPH PASS: 39 modules, acyclic, all reachable from main.js, 1 module script tag` |
+| c | `node --test tests/theme/theme.test.mjs` | `PASS 27 checks`; tests 1, pass 1, fail 0 |
+| d | static `src/Ui/multi/multi.html` CSP grep | 1 `<script` tag, 0 ` style=` attributes, 0 ` on*=` handlers |
+
+`.p0ref/SitkaLab.Core.dll` SHA-256 before and after the build: `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` (unchanged).
+
+Not run (per packet): browser matrices, Edge/CDP, `selftest.sh`, Core.Tests, Unity.
+
+### Residual risks / not verified
+- No browser, rendered or owner verification of the merged tree: the interaction of this lane's 2D left-drag pan, Space/1–5 keys and pad with Lane 1's new 2.5D camera is verified by code inspection only.
+- `tests/view25d-management-graphics/drive-selection.mjs` and `real-input-xdotool.mjs` (not this lane's files) still describe the removed middle-click quick mark and right-drag-pans; they are expected to disagree with the base's adapter until Lane 1 / a test owner updates them.
+- The R1–R3 approvals are void for this branch; an independent re-review against base `13d4d5d7` is still required before integration.
