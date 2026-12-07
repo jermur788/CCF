@@ -47,7 +47,7 @@ None / none / none. Tutorial step ids, order, `kind`, `check`, `progress`, `base
 | 3 | Correct 2.5D drag directions | PASS | `01-reading-releasing.js:57` |
 | 4 | Overlays spotlight on Step 4 (`crop`) | PASS | `runner.js:843-845`; `01-reading-releasing.js:94` |
 | 5 | Habitat Tree context for disabled competitor selection | PASS | `01-reading-releasing.js:131` (note), `:133` (why); mechanical facts in `how` kept verbatim |
-| 6 | wave1 right-click tip + Show Crop Candidates reminder | PARTIAL | `01-reading-releasing.js:140` (reminder in note), `:141` (tip in how). PARTIAL only because the packet's "keep the working middle-click path" could not be honoured — middle-click queueing does not exist at this base (see Conflicts). `Add to Fell plan` is taught as the primary route |
+| 6 | wave1 right-click tip + Show Crop Candidates reminder | PASS (after REPAIR 1) | `01-reading-releasing.js:140` (reminder in note), `:141` (tip in how). Was PARTIAL only because middle-click queueing does not exist at this base; REPAIR 1 removed the middle-click instruction from `mark.how`, so `Add to Fell plan` (with 1 to 5 / Tree-tab boxes) is the only taught route |
 | 7 | Woodland vs Trees lens purposes | PASS | `01-reading-releasing.js:69` (Woodland = stand overview), `:78` (Trees = stem-by-stem view) |
 
 ### Requirement 2 — fitted-view pan claim: VERIFIED (taught)
@@ -137,8 +137,8 @@ First gate-5 run failed (`AssertionError: camera step names the 2.5D drag direct
    - the `mark` step's `how` (`01-reading-releasing.js:119`) still says "middle-click your Crop Tree in the 2.5D Stand view to queue the ones you ticked", and `encyclopedia.test.mjs:207` locks that sentence;
    - `store.js:167` shortcut card still reads `'1–5 / middle-click' … 'Middle-click the Crop Tree to queue those you ticked.'`;
    - `main.js:1943-1944` comment still describes middle-click.
-   I did not change the `mark` step (outside requirements 1–7) and did not teach middle-click in new copy. Needs an owner/manager decision: drop the middle-click clause from `mark.how` + the encyclopedia assertion (in this fence), and `store.js:167` (Lane 2 / forbidden here).
-2. `01-reading-releasing.js:13-14` header comment says "there is no keyboard pan"; the 2.5D view has WASD/arrow glide (`adapter.js` keyboard camera panning). Comment only; not player-facing; left as is.
+   **Update (REPAIR 1): the in-fence half is fixed** — `mark.how` no longer teaches middle-click and the `encyclopedia.test.mjs` assertion now locks the working route plus "no middle-click in Chapter 1 copy". **Still open for Lane 2 (forbidden here):** `store.js:167` shortcut card (`'1–5 / middle-click'` … `'Middle-click the Crop Tree to queue those you ticked.'`) and the `main.js:1943-1944` comment.
+2. ~~`01-reading-releasing.js:13-14` header comment says "there is no keyboard pan"~~ — fixed in REPAIR 1 (comment rewritten; see below).
 3. Shortcut card vs lesson on drag directions: I found no mouse-drag line in `store.js` SHORTCUTS that contradicts the corrected camera copy (only the middle-click line above).
 4. `buttonHighlight: true` on `competitors` left untouched (packet's preferred outcome).
 5. The `crop` step lost its `lens:woodland` spotlight in exchange for `overlays` (only one spotlight per step).
@@ -146,3 +146,27 @@ First gate-5 run failed (`AssertionError: camera step names the 2.5D drag direct
 ## UNRELATED WORK PRESERVED
 
 Worktree was clean at base apart from the coordinator's untracked handoff folder; both of its files are committed unchanged. No other worktree, the primary checkout, or `origin/main` was touched.
+
+## REPAIR 1 (middle-click)
+
+Bounded follow-up requested by the manager: stop teaching the middle-click queue that `map/view25d/adapter.js` removed in the 2026-12-07 playtest. Three edits, all inside the fence:
+
+1. `src/Ui/multi/tutorial/lessons/01-reading-releasing.js` — `mark` step `how`. First sentence unchanged; second sentence replaced. New full string:
+   > Read each neighbour's crowding share as a clue, not an order to cut number 1: it combines how big a neighbour is and how close it stands. Press 1 to 5 to tick or untick the numbered competitors (or tick their boxes in the Tree tab), then click Add to Fell plan at the foot of the Tree tab to queue the ones you ticked (the button shows how many you have ticked).
+
+   Verified against source before writing: Tree-tab competitor checkboxes (`panels/fell-draft.js:104`, `type: 'checkbox', data-draft`), the button label `'Add ' + count + ' to Fell plan'` / `'Add to Fell plan'` on `#add-button` in `#add-form` (`panels/fell-draft.js:167-169`), and 1–5 ticking (`main.js` rank handler, `competitors[rank - 1]`).
+2. Same file, header comment (lines 12-15, comment only): now says ticking is 1–5 (or the Tree-tab boxes) queued with Add to Fell plan, no spacebar tick; a stationary right-click on the selected tree in the 2.5D Stand view toggles its Crop Tree mark; the middle-button queue was removed in the 2026-12-07 playtest; 2.5D camera panning is available from the keyboard (WASD / arrow keys, `adapter.js:7, 1257`); the 2D map uses the on-screen pad.
+3. `tests/encyclopedia/encyclopedia.test.mjs` — the old `/middle-click your Crop Tree in the 2\.5D Stand view/` assertion replaced by one `assert.ok` that `mark.how` matches `/Add to Fell plan/` and `/1 to 5/`, and that no Chapter 1 step's `prompt + note + how + why` matches `/middle-click/i`. One `ok()` call; check count stays 29; no other check changed.
+
+Gates (from `Tools/MultiRackSitkaP1Lab`, `export PATH=$HOME/.local/node/bin:/usr/bin:/bin`, on the working tree committed as REPAIR 1):
+
+| Gate | Result line |
+|---|---|
+| 1 dotnet build Release | `0 Warning(s)` / `0 Error(s)` |
+| 2 module-graph | `MODULE-GRAPH PASS: 39 modules, acyclic, all reachable from main.js, 1 module script tag; …` |
+| 3 intro contract | `INTRO-CONTRACT-SUMMARY checks=128 failed=0` |
+| 4 chapter2 | `50 tutorial-planting assertions PASS` (exit 0, 0 failures) |
+| 5 encyclopedia | `ENCYCLOPEDIA-TEST-SUMMARY checks=29 failed=0` |
+| 6 15.0% warning | `ok - thinningTotalReduction measures the draft/approved plan against the step baseline, or reports nothing` and `ok - the warning copy names the 15.0% target and the second minimum-fee visit` |
+
+LF-only / no-BOM on both edited files: clean (0 CR, first bytes `//`). `grep -i middle` over `tutorial/lessons/*.js` now hits only the header comment's removal note. Requirement 6 is now **PASS**. Not verified: no browser/runtime check (forbidden by packet).

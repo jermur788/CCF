@@ -9,9 +9,10 @@
 // reshaped this sequence. A short camera step now opens the chapter; the opening order is Crop Tree → its competitors → its
 // Habitat Tree, so the competitors are read and marked while that Crop Tree is still open; the two fragments of first-thinning
 // bookkeeping (Review the plan, then Approve and execute) are one step with a single goal, a 15–25% basal-area reduction; and
-// the post-advance read points at History rather than at Learn's Then vs. Now. Two shortcuts the notes named do not exist at
-// this base and are therefore not taught: there is no keyboard pan (the map pad and the 2.5D drag/wheel are the real camera
-// controls) and the ticking shortcut is 1–5 with a middle-click to queue the ticked rivals, not the spacebar.
+// the post-advance read points at History rather than at Learn's Then vs. Now. Ticking is 1–5 (or the Tree-tab boxes), queued with
+// Add to Fell plan; there is no spacebar tick. A stationary right-click on the selected tree in the 2.5D Stand view toggles
+// its Crop Tree mark; the middle-button queue was removed in the 2026-12-07 playtest. 2.5D camera panning is available from
+// the keyboard (WASD / arrow keys); the 2D map uses the on-screen pad.
 //
 // The 10–12 m spacing, 70–100 Crop Trees/ha, 15–25% basal-area reduction and 5-year review are owner-provided teaching
 // guidance, not engine rules (spec A-05). Checks bind only to engine facts (checks.js); steps with no engine check are reads.
@@ -116,7 +117,7 @@ export const LESSON = Object.freeze({
       kind: 'action',
       prompt: 'Propose your first release: add 1–2 competitors to the Work Plan.',
       note: 'Now choose which rivals should go. Look first at the larger, closer main-canopy trees pressing into your Crop Tree\'s upper crown, not the small suppressed understorey stems beneath it, which take little of its light. Nothing is cut yet—you are only drafting a Work Plan.',
-      how: 'Read each neighbour\'s crowding share as a clue, not an order to cut number 1: it combines how big a neighbour is and how close it stands. Press 1 to 5 to tick or untick the numbered competitors, then middle-click your Crop Tree in the 2.5D Stand view to queue the ones you ticked—or click Add to Fell plan at the foot of the Tree tab (the button shows how many you have ticked).',
+      how: 'Read each neighbour\'s crowding share as a clue, not an order to cut number 1: it combines how big a neighbour is and how close it stands. Press 1 to 5 to tick or untick the numbered competitors (or tick their boxes in the Tree tab), then click Add to Fell plan at the foot of the Tree tab to queue the ones you ticked (the button shows how many you have ticked).',
       why: 'Removing direct rivals lets your Crop Tree expand its crown. Balance that against wind shelter: avoid opening every side of it at once. Keep valuable neighbours too, such as strong straight stems, rare species and your Habitat Tree. There is no single right tree.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'pendingFellPresent' })]) }),
       showMe: Object.freeze({ pane: 'tree', focusId: 'add-form' }),

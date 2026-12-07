@@ -204,8 +204,9 @@ assert.ok(/largest fifth of the stand by diameter/.test(cropStep.note) && /Class
 const markingStep = stepOf('mark');
 assert.ok(/crowding share/.test(markingStep.how) && !/\bCI share\b/.test(markingStep.how), 'the marking step says crowding share');
 assert.ok(/Press 1 to 5 to tick/.test(markingStep.how), 'the marking step names the 1–5 tick shortcut');
-assert.ok(/middle-click your Crop Tree in the 2\.5D Stand view/.test(markingStep.how),
-  'the middle-click shortcut names the 2.5D view, the only canvas that sends it');
+assert.ok(/Add to Fell plan/.test(markingStep.how) && /1 to 5/.test(markingStep.how) &&
+  !CHAPTER1.steps.some((s) => /middle-click/i.test([s.prompt, s.note, s.how, s.why].join(' '))),
+  'the marking step names the working route (1 to 5, Add to Fell plan) and no Chapter 1 copy teaches the removed middle-click');
 assert.equal(markingStep.howTopic, 'crown-thinning');
 assert.equal(topicForTutorialStep(CH1, 'mark'), markingStep.howTopic, 'the how link and the reason link agree');
 const chapter1Copy = CHAPTER1.steps.map((s) => [s.prompt, s.note, s.how, s.why].join(' ')).join(' ');
