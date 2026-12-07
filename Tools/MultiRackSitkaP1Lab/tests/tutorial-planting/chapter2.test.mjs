@@ -20,6 +20,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { LESSON } from '../../src/Ui/multi/tutorial/lessons/02-next-generation.js';
+import { LESSON as CHAPTER1 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { LESSONS, isStartable, lessonById } from '../../src/Ui/multi/tutorial/curriculum.js';
 import * as checksModule from '../../src/Ui/multi/tutorial/checks.js';
 import { hooks, state } from '../../src/Ui/multi/store.js';
@@ -402,6 +403,83 @@ function staticSuite() {
   assert.ok(routes.includes('multi/tutorial/lessons/02-next-generation.js'), 'route table serves the chapter module');
   assert.ok(csproj.includes('multi/tutorial/lessons/02-next-generation.js'), 'csproj embeds the chapter module');
   ok('runner, curriculum and the served-module registration are wired');
+
+  // ---- 4b. Chapter 1 playtest polish 20261207 (copy and the two runner seams) --------------------------------------------
+  const ch1 = (id) => CHAPTER1.steps.find((s) => s.id === id);
+  const ch1Text = JSON.stringify(CHAPTER1);
+  assert.ok(!/walk the plot/i.test(ch1Text) && !/walk the plot/i.test(runner) && !/walk the plot/i.test(curriculum),
+    'no "walk the plot" in Chapter 1, runner or curriculum');
+  const observe = ch1('observe');
+  assert.equal(observe.title, 'Observe Your Woodland & Read Stand Numbers');
+  assert.equal(observe.prompt, 'Check the stand numbers and select a tree.');
+  assert.ok(observe.note.includes('Look across the woodland from above to get a feel for how crowded the canopy is and check the top bar for your baseline Average DBH and Basal Area.'));
+  assert.ok(observe.how.includes('Make sure the Woodland lens is active, check the baseline numbers in the top bar, then click any tree on the map.'));
+  assert.ok(/zoom in first/i.test(observe.note) && /zoom in first/i.test(observe.how), 'Step 1 says zoom in first');
+  assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id), ['observe'], 'only the observe step has a title');
+  ok('Chapter 1 Step 1 copy: title, prompt, zoom-first note and how; no "walk the plot"');
+
+  const camera = ch1('camera').note;
+  assert.ok(/left mouse button to pan/.test(camera) && /right button to rotate/.test(camera) && /scroll wheel to zoom/.test(camera),
+    'camera copy: left-drag pans, right-drag rotates, wheel zooms');
+  assert.ok(!/left mouse button to turn/.test(camera) && !/right button to slide/.test(camera), 'the inverted wording is gone');
+  ok('Chapter 1 camera step names the real 2.5D drag directions');
+
+  assert.equal(ch1('crop').spotlight, 'overlays', 'the Crop Tree step spotlights Overlays');
+  assert.equal(ch1('wave1').spotlight, 'focal-crop', 'wave1 keeps its focal Crop Tree halo');
+  assert.ok(/spot === 'overlays'[\s\S]{0,120}getElementById\('overlays-toggle'\)[\s\S]{0,80}classList\.add\('tutorial-spotlight'\)/.test(runner),
+    'applySpotlight lights #overlays-toggle with the tutorial-spotlight class');
+  ok('Overlays spotlight case is wired and used by the crop step');
+
+  // Review B1 (REPAIR 2): multi.css suppresses non-next-action spotlights while a Next cue exists, so the Overlays case also
+  // paints the outline inline with !important, and one shared clear path undoes it for applySpotlight and Escape.
+  assert.ok(/spot === 'overlays'[\s\S]{0,200}paintInlineSpotlight\(btn\)/.test(runner), 'overlays case paints the inline spotlight');
+  const paintSrc = runner.match(/function paintInlineSpotlight\(node\) \{([\s\S]*?)\n\}/);
+  assert.ok(paintSrc, 'paintInlineSpotlight is defined');
+  assert.ok(paintSrc[1].includes("setProperty('outline', '3px solid var(--gold-edge)', 'important')"), 'inline outline is important');
+  assert.ok(paintSrc[1].includes("setProperty('outline-offset', '2px', 'important')"), 'inline outline-offset');
+  assert.ok(paintSrc[1].includes("setProperty('box-shadow', '0 0 0 5px rgba(241, 213, 142, .25)', 'important')"), 'inline box-shadow matches multi.css');
+  assert.ok(paintSrc[1].includes('setAttribute(INLINE_SPOTLIGHT_ATTR'), 'painted node is marked for the clear path');
+  const clearSrc = runner.match(/function clearSpotlights\(\) \{([\s\S]*?)\n\}/);
+  assert.ok(clearSrc, 'clearSpotlights is defined');
+  for (const prop of ['outline', 'outline-offset', 'box-shadow']) {
+    assert.ok(clearSrc[1].includes("removeProperty('" + prop + "')"), 'clear path removes inline ' + prop);
+  }
+  assert.ok(clearSrc[1].includes("classList.remove('tutorial-spotlight')") && clearSrc[1].includes('removeAttribute(INLINE_SPOTLIGHT_ATTR)'),
+    'clear path removes the class and the inline marker');
+  const applySrc = runner.match(/function applySpotlight\(lesson, entry, step\) \{\n([\s\S]*?)\n\}/);
+  assert.ok(applySrc && /^\s*clearSpotlights\(\);/.test(applySrc[1]), 'applySpotlight starts with the shared clear path');
+  const escapeSrc = runner.match(/export function tutorialEscape\(\) \{\n([\s\S]*?)\n\}/);
+  assert.ok(escapeSrc && escapeSrc[1].includes('clearSpotlights();'), 'tutorialEscape uses the shared clear path');
+  ok('Overlays spotlight survives the next-action suppression inline and Escape clears it');
+
+  assert.ok(observe.how.includes('then pan with the W, N, S and E pad on the 2D map: it stays disabled there while the view is fitted to the whole stand.'),
+    'observe how scopes the fitted-view lockout to the 2D map');
+  const treesNote = ch1('trees').note;
+  assert.ok(/candidate halos/.test(treesNote) && /Show Crop Candidates/.test(treesNote) && /Show Habitat Candidates/.test(treesNote),
+    'trees note names candidate halos and the Overlays filters that draw them');
+  assert.ok(/numbered competitor marks/.test(treesNote) && /Crop Tree while it is selected/.test(treesNote),
+    'trees note names numbered competitor marks and when they draw');
+  assert.ok(/in any lens/.test(treesNote) && /both the 2D and 2\.5D views/.test(treesNote), 'trees note does not imply the marks are Trees-only');
+  ok('Observe lockout is 2D-scoped; Trees note names candidate halos and numbered competitor marks');
+
+  assert.ok(runner.includes("{ id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step))"), 'card headline uses stepHeadline');
+  assert.ok(/const text = step \? step\.prompt : ''/.test(runner), 'top-bar prompt keeps rendering step.prompt');
+  const headlineSrc = runner.match(/export function stepHeadline\(step\) \{\n([^}]*)\n\}/);
+  assert.ok(headlineSrc, 'stepHeadline is defined');
+  const stepHeadline = new Function('step', headlineSrc[1]);
+  assert.equal(stepHeadline({ title: 'T', prompt: 'P' }), 'T');
+  assert.equal(stepHeadline({ title: '', prompt: 'P' }), 'P');
+  assert.equal(stepHeadline({ prompt: 'P' }), 'P');
+  ok('optional step title is the Learn-card headline, falling back to the prompt');
+
+  const habitatStep = ch1('habitat');
+  assert.ok(/do not thin competitors around it/.test(habitatStep.note) && /competitor selection stays locked/.test(habitatStep.note));
+  assert.ok(/cannot also be a Crop Tree/.test(habitatStep.how) && /removed from the Work Plan first/.test(habitatStep.how));
+  const wave1 = ch1('wave1');
+  assert.ok(/right-click a selected tree without dragging/.test(wave1.how) && /Add to Fell plan/.test(wave1.how));
+  assert.ok(/Show Crop Candidates/.test(wave1.note) && /Overlays/.test(wave1.note));
+  assert.ok(/stand overview/.test(observe.note) && /stem-by-stem view/.test(ch1('trees').note), 'the two lens purposes differ');
+  ok('Chapter 1 Habitat Tree context, wave1 tip and reminder, and lens purposes are present');
 }
 
 // ---- 5. rack-switch regressions through the real runner ------------------------------------------------------------------

@@ -680,7 +680,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
       'data-step-total': String(lesson.steps.length) }, CHROME.stepOf(index + 1, lesson.steps.length)));
     const card = el('section', { class: 'tutorial-step', 'data-tutorial-step': step.id, 'data-tutorial-kind': step.kind,
       'aria-labelledby': 'tutorial-step-prompt' },
-      el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, step.prompt),
+      el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step)),
       step.note ? el('p', { class: 'tutorial-step-note' }, step.note) : null);
     const howBtn = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-show-how', 'data-focus-key': 'tutorial-show-how',
       'aria-expanded': String(ui.howOpenFor === key), 'aria-controls': 'tutorial-how' }, CHROME.showMeHow);
@@ -799,6 +799,12 @@ function renderMenu() {
   byId('learn-storage-note').hidden = isStorageAvailable();
 }
 
+// Playtest polish 20261207: a step may carry an optional `title`, shown as the Learn-card headline; the floating top-bar
+// prompt (renderPrompt) always shows `step.prompt`. Steps without a title render exactly as before.
+export function stepHeadline(step) {
+  return typeof step.title === 'string' && step.title !== '' ? step.title : step.prompt;
+}
+
 // CCF-2D-FULLSCREEN: the prompt now floats over the map and wraps in full, so it needs no native tooltip.
 function renderPrompt(step) {
   const prompt = byId('tutorial-prompt');
@@ -821,9 +827,35 @@ function renderLearnTab() {
   if (top) setFlagAttribute(top, 'data-news', ui.news);
 }
 
-// Spotlight targets: a lens button, the Work Plan tab and summary link, or the focal Crop Tree halo on the map.
-function applySpotlight(lesson, entry, step) {
+// The Overlays spotlight is also painted inline. multi.css suppresses the outline and shadow of every spotlight without
+// data-next-action while a next-action cue is present (body:has([data-next-action]) ... outline: none !important), and the
+// Crop Tree step always carries a Next cue on another control, so the class alone stays invisible there. An inline
+// !important declaration outranks a stylesheet !important, which is the only way to win without editing multi.css. This is
+// a bridge until the multi.css owner changes that rule; the values are copied from multi.css .tutorial-spotlight.
+const INLINE_SPOTLIGHT_ATTR = 'data-tutorial-spotlight-inline';
+
+function paintInlineSpotlight(node) {
+  node.style.setProperty('outline', '3px solid var(--gold-edge)', 'important');
+  node.style.setProperty('outline-offset', '2px', 'important');
+  node.style.setProperty('box-shadow', '0 0 0 5px rgba(241, 213, 142, .25)', 'important');
+  node.setAttribute(INLINE_SPOTLIGHT_ATTR, '');
+}
+
+// Removes every spotlight: the shared class and any inline paint, found by its marker even if the class is already gone.
+function clearSpotlights() {
   for (const node of document.querySelectorAll('.tutorial-spotlight')) node.classList.remove('tutorial-spotlight');
+  for (const node of document.querySelectorAll('[' + INLINE_SPOTLIGHT_ATTR + ']')) {
+    node.style.removeProperty('outline');
+    node.style.removeProperty('outline-offset');
+    node.style.removeProperty('box-shadow');
+    node.removeAttribute(INLINE_SPOTLIGHT_ATTR);
+  }
+}
+
+// Spotlight targets: a lens button, the Work Plan tab and summary link, the Overlays button in the lens dock, or the focal
+// Crop Tree halo on the map.
+function applySpotlight(lesson, entry, step) {
+  clearSpotlights();
   let halo = null;
   const key = stepKey(lesson, step);
   if (step && step.spotlight && ui.spotlightHiddenFor !== key) {
@@ -833,6 +865,9 @@ function applySpotlight(lesson, entry, step) {
       if (btn) btn.classList.add('tutorial-spotlight');
     } else if (spot === 'workplan') {
       for (const node of document.querySelectorAll('[data-pane-button="plan"], #view-plan, #workplan-open')) node.classList.add('tutorial-spotlight');
+    } else if (spot === 'overlays') {
+      const btn = document.getElementById('overlays-toggle');
+      if (btn) { btn.classList.add('tutorial-spotlight'); paintInlineSpotlight(btn); }
     } else if (spot === 'focal-crop' && entry.thenSnapshot) {
       halo = { areaId: entry.thenSnapshot.areaId, treeId: entry.thenSnapshot.treeId };
     }
@@ -1173,7 +1208,7 @@ export function tutorialEscape() {
   const shown = document.querySelector('.tutorial-spotlight') !== null || state.tutorialHalo !== null;
   if (!step || !shown) return false;
   ui.spotlightHiddenFor = stepKey(lesson, step);
-  for (const node of document.querySelectorAll('.tutorial-spotlight')) node.classList.remove('tutorial-spotlight');
+  clearSpotlights();
   if (state.tutorialHalo !== null) { state.tutorialHalo = null; queueRender(); }
   return true;
 }
