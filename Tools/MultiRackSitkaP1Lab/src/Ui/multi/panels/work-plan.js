@@ -217,7 +217,13 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     WorkDuplicateTreeId: () => 'already in the Work Plan',
     PruneMaxLiftsReached: () => 'all lifts done',
     BatchPruneAtScheduledLift: () => 'already at its scheduled lift',
+    PruneIntervalTooShort: () => 'pruned too recently',
   });
+
+  // An unknown (future) engine code must never reach the player as text; the raw codes stay in data-excluded-codes.
+  function batchExclusionWords(code, d) {
+    return Object.hasOwn(BATCH_EXCLUSION_WORDS, code) ? BATCH_EXCLUSION_WORDS[code](d) : 'another reason';
+  }
 
   async function refreshBatchPruneQuote(key) {
     const req = ++state.batchPruneQuoteRequest;
@@ -250,6 +256,7 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     if (!current || !current.quote) {
       metrics.textContent = current && current.refusal ? 'Quote unavailable right now.' : 'Reading the engine quote…';
       excluded.textContent = '';
+      excluded.removeAttribute('data-excluded-codes');
       why.textContent = '';
       button.disabled = true;
       box.removeAttribute('data-eligible');
@@ -265,7 +272,8 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
       ' · landowner ', el('strong', { 'data-batch-hours': d.landownerTimeDisplay }, d.landownerTimeDisplay),
       ' (' + plural(q.landownerEligibleCount, 'tree', 'trees') + ' within landowner reach)');
     excluded.textContent = d.excludedByReason.length === 0 ? 'No Crop Tree is left out.'
-      : 'Left out: ' + d.excludedByReason.map((r) => r.count + ' ' + (BATCH_EXCLUSION_WORDS[r.reasonCode] ? BATCH_EXCLUSION_WORDS[r.reasonCode](d) : r.reasonCode)).join(' · ') + '.';
+      : 'Left out: ' + d.excludedByReason.map((r) => r.count + ' ' + batchExclusionWords(r.reasonCode, d)).join(' · ') + '.';
+    excluded.setAttribute('data-excluded-codes', d.excludedByReason.map((r) => r.reasonCode).join(' '));
     why.textContent = q.blockedCode === 'WorkPlanAlreadyApproved' ? 'The plan is approved, so editing is locked. Cancel the approved plan to change it.'
       : q.blockedCode === 'BatchPruneNothingEligible' ? 'No retained Crop Tree is eligible for a pruning lift now.'
         : 'One click adds every eligible tree as a pending Prune order. Nothing is cut until you approve and execute.';
