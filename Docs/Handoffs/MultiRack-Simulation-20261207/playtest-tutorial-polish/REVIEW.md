@@ -1,5 +1,7 @@
 # Independent review — Woodland tutorial playtest polish
 
+## Round 1 — 2026-12-07 17:49 UTC
+
 ```text
 INTEGRATION DECISION
 Status: NEEDS CHANGES
@@ -83,3 +85,59 @@ ENCYCLOPEDIA-TEST-SUMMARY checks=29 failed=0
 `IMPLEMENTATION-HANDOFF.md:46–51,87` overstates requirements 2, 4 and 7. It confirms the 2D fit guard without checking the how paragraph against 2.5D, equates spotlight wiring with visible guidance, and correctly avoids a Trees-only claim but leaves out both requested cues. Its right-click dependency correction and middle-click repair match the reviewed code. `IMPLEMENTATION-HANDOFF.md:24` calls the additional test coverage six groups. It adds five reporting groups, consistent with the handoff's own gate count and the diff. The handoff header gives the original code snapshot and the addendum has repair results. The gate lines in this review are from the final remote candidate SHA, including the later routing-ledger commit.
 
 The browser-rendered headline, actual pointer and keyboard gestures, and the visible Escape interaction were outside this offline assignment and were not exercised. Those findings come from source inspection. No browser, Edge suite, server, UI smoke, Core.Tests or Unity was run. Combined-branch behaviour remains unverified.
+
+## RE-REVIEW (round 2) — 2026-12-07
+
+```text
+INTEGRATION DECISION
+Status: APPROVED
+Gate: G2 ACCEPTANCE — bounded re-review of B1–B3 and the offline regression gates
+Reviewed branch: feat/multi-2d-playtest-tutorial-polish-v1
+Reviewed HEAD: 3aa9108f69ae9d105dd979f017bd8eb26a104e86 (3aa9108f)
+Base: 215fe6400d42f4e13b96e33c1a60df2cf33620e8
+Context commit: bdeb6a324acaf4129c10fb0846faac8b64974360
+Reasons:
+- B1, B2 and B3 are closed at the reviewed HEAD. All five offline gates passed independently.
+- The repair stays within the file fence and keeps the lesson and module graph contracts.
+Required fixes / remaining gates:
+- No blocking repair finding remains in this lane. The recorded 2D pan pad layout mismatch remains a playtest dependency in the parallel layout lane.
+Integration target: single integrator's playtest combine on the integration/2d-sim lineage
+Integrated HEAD: pending
+Post-integration verification:
+- At the combined HEAD, reach Crop Tree with the separate Next cue visible and confirm that Overlays is outlined. Press Escape with the cue as the active dismissal layer and confirm the outline disappears while the step stays active. Check for stale paint after advancing, pausing and choosing Show all controls.
+- Before playtest, verify that the layout lane resolved access to the named 2D pan pad. Carry round-one N1 and N2 forward as non-blocking observations outside the repair.
+```
+
+| Finding | Closure | Independently checked evidence |
+|---|---|---|
+| B1 — Overlays spotlight | Closed | `tutorial/runner.js:830–870` sets `outline`, `outline-offset` and `box-shadow` on `#overlays-toggle` with CSSOM `style.setProperty(..., 'important')`. The inline author-important outline and shadow outrank the author-important suppression at `multi.css:1320`. The page policy in `PlayerApi.cs:34` allows direct CSSOM property changes under `style-src 'self'`. The shared clear function removes the class, all three properties and the marker, and can find a marked node even if it lost the class. Escape calls it immediately and records the current step key (`runner.js:1203–1214`, `main.js:2324–2341`). Every spotlight application clears first. Changing steps repaints only the new step's cue, pausing supplies a null step on the queued render, and Show all controls sets the hide key before that render (`runner.js:328–339,376–386,1124–1187`). The workaround is confined to `runner.js`. |
+| B2 — fitted-view pan wording | Closed with the recorded playtest dependency | `observe.how` at `tutorial/lessons/01-reading-releasing.js:71` assigns the disabled-at-fit claim to 2D. The 2D renderer reports all four directions disabled and refuses a pan at the first zoom step (`map/renderer-svg.js:2062–2093,2161–2168`). `panels/work-plan.js:1090–1097` applies those flags. The 2.5D adapter keeps the flags enabled and pans subject to spatial limits (`map/view25d/adapter.js:869–885,987–1002`). The pad exists at `multi.html:726` and `.ov-foot .nav-pad` is hidden at `multi.css:1718`. The handoff's **KNOWN COPY/LAYOUT MISMATCH** records that gap, the owner's decision to retain the pad wording without adding new instructions, and the parallel layout lane's responsibility before playtest. |
+| B3 — lens-independent stem cues | Closed | `trees.note` at `tutorial/lessons/01-reading-releasing.js:79` says the marks *can* appear in every lens and both views. `main.js:630,642–647` supplies filter-gated candidate lists, and the 2D renderer inserts them into `candidate-halos` in both layouts and renders numbered `rank-layer` controls from the competition report in Select Tree mode (`map/renderer-svg.js:595–600,669,739–745,854,1645–1666,1762–1776`). The 2.5D adapter keys its scene build on `candidateHalos` and competition (`map/view25d/adapter.js:479–497,547`). Its geometry draws halos on matching standing live stems and creates competitor badges for a matching selected Crop Tree report in Select Tree mode (`map/view25d/geometry.js:5333–5340,5361–5375,5774–5781,6890–6898`). `map/view25d/competitor-badges.js:34–45` numbers the anchored competitors in engine order. None of these paths gates the marks on the lens. The conditional wording accommodates a pending report, empty candidate list or absent visible stem. |
+
+### Test and file-fence checks
+
+The repair adds exactly two §4b reporting groups, from 50 to 52, with zero changes to earlier assertions. The first uses source-text checks to pin the inline priority, marker, cleanup properties and calls from apply and Escape. The second reads the imported lesson data and pins the 2D qualifier plus the two marks, their conditions and view/lens scope. These checks are proportionate for the bounded repair. The browser-facing runner needs a DOM and the suite already uses a small DOM stand-in for other behavior. The new groups would catch removal of the repaired wiring or wording. Computed style, DOM lifecycle and renderer output were checked by source inspection only.
+
+The repair changes four files: the Chapter 1 lesson, `runner.js`, `chapter2.test.mjs` and the implementation handoff. The full commit path list from base through `3aa9108f` contains seven allowed files and no forbidden path. The repair preserves the exact 13-step ID order. A machine comparison against the base also preserved lesson metadata and non-copy fields apart from the authorized crop spotlight, and the repair delta against round one changes only `observe.how` and `trees.note` in the lesson. The warning copy and rounding gates passed. `git diff --check` passed for both ranges. All seven changed blobs are LF-only with no BOM, and the full module graph passed its encoding, reachability and single-script checks.
+
+### Independent gate results
+
+All five commands listed in round one ran from `Tools/MultiRackSitkaP1Lab` in the review worktree detached at `3aa9108f69ae9d105dd979f017bd8eb26a104e86`, using Node v22.22.1 on `PATH=$HOME/.local/node/bin:/usr/bin:/bin` and `~/.dotnet/dotnet` 8.0.134. The reference digest matched before and after the gates.
+
+```text
+9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3  .p0ref/SitkaLab.Core.dll
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+MODULE-GRAPH PASS: 39 modules, acyclic, all reachable from main.js, 1 module script tag; topo=[map/view25d/vendor/three.core.min.js, map/view25d/vendor/three.module.min.js, map/view25d/vendor/OrbitControls.js, map/contract.js, map/view25d/competitor-badges.js, map/view25d/paths-road.js, map/view25d/geometry.js, map/view25d/surround.js, map/view25d/adapter.js, store.js, encyclopedia/topics.js, encyclopedia/links.js, encyclopedia/discovery.js, dom.js, api.js, dialogs/execute-confirm.js, panels/fell-draft.js, panels/inspector.js, panels/work-plan.js, commands.js, dialogs/saves.js, dialogs/woodland-inspection.js, dialogs/woodland.js, encyclopedia/panel.js, map/minimap.js, map/renderer-svg.js, modes/interactive.js, panels/time-history.js, tutorial/lessons/controls.js, tutorial/lessons/01-reading-releasing.js, tutorial/lessons/02-next-generation.js, tutorial/lessons/03-timber-habitat.js, tutorial/lessons/04-whole-woodland.js, tutorial/curriculum.js, intro/intro.js, tutorial/checks.js, tutorial/persistence.js, tutorial/runner.js, main.js]
+INTRO-CONTRACT-SUMMARY checks=128 failed=0
+ok - thinningReductionReached compares at one decimal, so the figure and the verdict never disagree
+ok - thinningTotalReduction measures the draft/approved plan against the step baseline, or reports nothing
+ok - the warning copy names the 15.0% target and the second minimum-fee visit
+ok - Overlays spotlight survives the next-action suppression inline and Escape clears it
+ok - Observe lockout is 2D-scoped; Trees note names candidate halos and numbered competitor marks
+52 tutorial-planting assertions PASS
+ENCYCLOPEDIA-TEST-SUMMARY checks=29 failed=0
+```
+
+The rendered outline, keyboard dismissal and lifecycle cleanup on screen remain unverified. The review did not start a browser, server, Edge or Unity. The candidate results apply to the feature HEAD above. The combined build still needs its post-integration verification.
