@@ -351,6 +351,7 @@ label { display: block; margin-bottom: .25rem; color: var(--muted); font-size: .
 .map-pane.cell-mode .tree .crown, .map-pane.plant-mode .tree .crown, .map-pane.spot-mode .tree .crown { pointer-events: none; }
 .planted-layer { pointer-events: none; }
 .planted-layer .planted-pj { pointer-events: all; cursor: pointer; }
+/* The invisible circle keeps a 14 CSS px minimum radius via the renderer’s map-units-per-pixel scale. */
 .planted-layer .pj-hit { fill: #000; fill-opacity: 0; stroke: none; pointer-events: fill; cursor: pointer; }
 .map-pane.cell-mode .planted-layer .planted-pj, .map-pane.plant-mode .planted-layer .planted-pj, .map-pane.spot-mode .planted-layer .planted-pj,
 .map-pane.cell-mode .planted-layer .pj-hit, .map-pane.plant-mode .planted-layer .pj-hit, .map-pane.spot-mode .planted-layer .pj-hit { pointer-events: none; }

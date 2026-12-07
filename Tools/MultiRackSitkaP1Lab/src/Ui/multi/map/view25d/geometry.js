@@ -4831,6 +4831,7 @@ export function buildStandScene(frame, primitives) {
   const dynamicMaterials = [];
   const pickableTreeMeshes = [];
   const pickableGroundMeshes = [];
+  const plantedPickStems = [];
   const areaBounds = new Map();
   const areaSamplers = new Map();
 
@@ -5944,12 +5945,13 @@ export function buildStandScene(frame, primitives) {
       const h = Math.max(0.6, Number.isFinite(pj.heightM) ? pj.heightM : 0.6);
       const st = styleForSpecies(pj.speciesId);
       const saplingKey = regenPack ? WORKSHOP_SAPLING_MODEL[canonicalSpeciesId(pj.speciesId)] || null : null;
+      const hEngine = Number.isFinite(pj.heightM) && pj.heightM > 0 ? pj.heightM : 0.6;
+      const inside = activeShelterJuveniles.has(pj.juvenileId);
+      const saplingBaseY = saplingKey ? displayHeightAt(world.xM, world.zM) : groundY;
       if (saplingKey) {
         // Workshop sapling: uniform scale = engine heightM / 1.5 m (manifest), base at the displayed ground.
-        const hEngine = Number.isFinite(pj.heightM) && pj.heightM > 0 ? pj.heightM : 0.6;
         const s = hEngine / WORKSHOP_RULES.saplingModelHeightM;
-        const inside = activeShelterJuveniles.has(pj.juvenileId);
-        const dy = displayHeightAt(world.xM, world.zM);
+        const dy = saplingBaseY;
         assetPos.set(world.xM, dy, sceneZFromWorldZ(world.zM));
         assetQuat.setFromAxisAngle(UP, hashUnit(visualHash(String(pj.juvenileId)), 0, 1, 31) * TWO_PI);
         assetScale.setScalar(s);
@@ -5969,6 +5971,14 @@ export function buildStandScene(frame, primitives) {
           colorHex: st.crownHex,
         });
       }
+      // Pick the visible stem and active tube together without adding pick meshes.
+      const shelterTopY = inside
+        ? (regenPack ? displayHeightAt(world.xM, world.zM) : groundY) + SHELTER_TUBE_HEIGHT_M
+        : saplingBaseY;
+      plantedPickStems.push({
+        areaId: aid, juvenileId: pj.juvenileId, u: pj.u, v: pj.v, xM: world.xM, zM: world.zM,
+        elevationM: saplingBaseY, topY: Math.max(saplingBaseY + (saplingKey ? hEngine : h), shelterTopY),
+      });
       plantedById.set(pj.juvenileId, pj);
       juvenilePoints.push({ kind: 'planted', id: pj.juvenileId, xM: world.xM, zM: world.zM });
       mg.planted += 1;
@@ -6995,6 +7005,7 @@ export function buildStandScene(frame, primitives) {
     rootGroup,
     pickableTreeMeshes,
     pickableGroundMeshes,
+    plantedPickStems,
     bounds,
     areaBounds,
     counts,
