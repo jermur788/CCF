@@ -2,8 +2,8 @@
 // Deterministic Node assertions for Scots pine readiness (repair of independent-review finding 2,
 // task mrk-multi-2d-scots-pine-25d-v1). Uses a mock `document` + `Image` so createAssetPrimitives takes its browser path,
 // and a fresh geometry.js module instance per case (the page-level image cache and payload caches are module state).
-//   A. valid cold mount, images held pending: V2 species keep their procedural fallback as before, Scots pine is HIDDEN
-//      (invisible pick proxies only; no visible procedural pine crown or trunk); after release one whenReady settles
+//   A. valid cold mount, images held pending: V2 asset species are HIDDEN too (playtest 2026-12-07, no procedural flash),
+//      and Scots pine is HIDDEN (invisible pick proxies only; no visible procedural pine crown or trunk); after release one whenReady settles
 //      everything and the rebuild draws V2, ground and pine from the supplied assets;
 //   B. pine JPEG decode failure: V2 + ground still become ready (renderPath asset); pine stays hidden with the failure
 //      recorded for pine only;
@@ -92,6 +92,7 @@ function pineDrawState(built) {
 const species = (built, id) => built.species.find((s) => s.speciesId === id);
 const v2AllAsset = (built) => ['sitka-spruce', 'sessile-oak', 'beech'].every((id) => species(built, id).renderPath === 'asset');
 const v2AllProcedural = (built) => ['sitka-spruce', 'sessile-oak', 'beech'].every((id) => species(built, id).renderPath === 'procedural');
+const v2AllHidden = (built) => ['sitka-spruce', 'sessile-oak', 'beech'].every((id) => species(built, id).renderPath === 'hidden');
 
 async function withCase(tag, mode, run) {
   const G = await import(GEOMETRY + '?case=' + tag);
@@ -120,8 +121,8 @@ await withCase('pending', { hold: true }, async ({ assets, build, release }) => 
   const cold = build();
   const s = pineDrawState(cold);
   const pine = species(cold, PINE);
-  ok(cold.renderPath === 'procedural' && v2AllProcedural(cold),
-    'A: V2 species keep their existing procedural fallback while their textures decode');
+  ok(cold.renderPath === 'procedural' && cold.coreState === 'pending' && v2AllHidden(cold) && species(cold, 'downy-birch').renderPath === 'procedural',
+    'A: V2 asset species are hidden (pick proxies only, no procedural flash) while their textures decode; birch stays procedural');
   ok(s.visibleProceduralPineCrowns === 0 && s.pineInVisibleTrunks === 0 && s.visiblePineAssetBatches === 0 &&
     pine.renderPath === 'hidden' && pine.assetState === 'pending' && pine.crownBuilder === null && pine.trunkBuilder === null,
     `A: pending pine draws no procedural crown/trunk and no asset batch (renderPath ${pine.renderPath}, assetState ${pine.assetState})`);

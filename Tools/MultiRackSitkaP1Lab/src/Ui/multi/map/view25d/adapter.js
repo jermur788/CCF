@@ -1,9 +1,11 @@
 // Angled 2.5D Stand View adapter (Three.js WebGL2, SPEC-multi-2d-functional-25d-v1-V1).
 // Implements the exact 9-method MapRenderer contract in ../contract.js, consumes frozen MapFrame,
 // emits neutral MapIntent (select-tree, propose-ground-point, focus-area, camera-change), and imports
-// nothing from store.js or api.js. Optional mount option onQuickMark({ action: 'crop'|'fell', areaId, treeId }) receives a
-// stationary right (crop) / middle (fell) click on the already-selected tree; the page decides and runs the real command.
-import { Color, DirectionalLight, HemisphereLight, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
+// nothing from store.js or api.js. Optional mount option onQuickMark({ action: 'crop', areaId, treeId }) receives a
+// stationary right click on the already-selected tree; the page decides and runs the real command. The middle-button Pending
+// Fell quick mark was removed (playtest 2026-12-07): the middle button does nothing on the 2.5D canvas.
+// Camera (strategy-game style): left-drag pans, right-drag orbits, wheel zooms, WASD / arrow keys glide camera-relative.
+import { Color, DirectionalLight, HemisphereLight, MOUSE, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
 import { buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
@@ -20,16 +22,22 @@ const SNAP_DURATION_MS = 420;
 const MAX_POLAR_RAD = Math.PI * 0.44; // ~79 deg off vertical; never clips underground
 const MIN_ZOOM = 0.45;
 const MAX_ZOOM = 8.0;
-const DRAG_THRESHOLD_PX = 5; // left button: a press that ends further than this from where it started is an orbit, not a pick
-// Quick marks on the selected tree: right button (2) toggles Crop Tree, middle button (1) toggles Pending Fell.
-const QUICK_MARK_ACTIONS = Object.freeze({ 1: 'fell', 2: 'crop' });
-// Right / middle presses get a wider click allowance than the left button. A physical right or middle press (the middle
-// button is the wheel, which needs a firm push) usually drifts a few pixels; at 5 px real clicks were read as pan / dolly
-// drags and silently did nothing. Travel is the furthest excursion from the press point, so a 12 px+ drag is never a click.
+export const DRAG_THRESHOLD_PX = 5; // left button: a press that travels further than this is a pan, never a pick
+// Quick mark on the selected tree: only the right button (2) toggles Crop Tree. The middle-button (1) Pending Fell toggle was
+// removed on purpose (playtest 2026-12-07) so the mouse maps cleanly onto the camera; there is no 'fell' action here.
+export const QUICK_MARK_ACTIONS = Object.freeze({ 2: 'crop' });
+// A right press gets a wider click allowance than the left button: a physical right click usually drifts a few pixels, and at
+// 5 px real clicks were read as orbit drags and silently did nothing. Travel is the furthest excursion from the press point,
+// so a right drag of more than 10 px only orbits and never marks.
 export const QUICK_MARK_TRAVEL_PX = 10;
 
+// OrbitControls button mapping. Left = pan across the ground, right = orbit around the target, middle = nothing (-1 is
+// OrbitControls' own "no action": no dolly, no pan, no rotate). The wheel zooms (enableZoom).
+export const NO_MOUSE_ACTION = -1;
+export const CAMERA_MOUSE_BUTTONS = Object.freeze({ LEFT: MOUSE.PAN, MIDDLE: NO_MOUSE_ACTION, RIGHT: MOUSE.ROTATE });
+
 // Canvas press bookkeeping, kept free of DOM and Three.js so Node tests can replay real browser event sequences.
-// down() starts a press for the left / middle / right button (others are ignored), move() records the furthest travel,
+// down() starts a press for the left or right button (middle and others are ignored), move() records the furthest travel,
 // up() ends it and says what it was, cancel() forgets it. Only the press's own button can finish it as a click or drag;
 // the last button of a chord coming up (event.buttons === 0) still ends the press, with kind 'released' and no action,
 // so a reversed-release chord cannot leave a stale press behind (which kept the cursor on grab).
@@ -57,13 +65,108 @@ export function createPressTracker() {
       const p = press;
       press = null;
       const endPx = Math.hypot(event.clientX - p.x, event.clientY - p.y);
-      // Left keeps its original rule (end offset vs 5 px); right / middle use the furthest excursion vs 10 px.
-      const travelPx = p.button === 0 ? endPx : Math.max(p.maxTravelPx, endPx);
+      // Both buttons use the furthest excursion from the press point: left drags pan now, so a pan that wanders out and back
+      // must not end as a pick. Left allows 5 px, right 10 px.
+      const travelPx = Math.max(p.maxTravelPx, endPx);
       const limit = p.button === 0 ? DRAG_THRESHOLD_PX : QUICK_MARK_TRAVEL_PX;
       return { kind: travelPx > limit ? 'drag' : 'click', button: p.button, travelPx };
     },
     cancel() { press = null; },
   };
+}
+
+// ---- Keyboard camera panning (pure helpers, unit-tested in Node) --------------------------------------------------------
+// [forward, right] per key: W / Up = away from the camera, S / Down = toward it, A / Left and D / Right = lateral. Matched on
+// event.key (lower-cased) so the same physical letter the page's own `w` shortcut reads is the one taken over here.
+const CAMERA_PAN_KEYS = Object.freeze({
+  w: [1, 0], arrowup: [1, 0],
+  s: [-1, 0], arrowdown: [-1, 0],
+  a: [0, -1], arrowleft: [0, -1],
+  d: [0, 1], arrowright: [0, 1],
+});
+export function cameraPanKeyOf(event) {
+  if (!event || typeof event.key !== 'string') return null;
+  const key = event.key.toLowerCase();
+  return Object.prototype.hasOwnProperty.call(CAMERA_PAN_KEYS, key) ? key : null;
+}
+
+// True when `el` (or an ancestor) is a text field, list control or contenteditable region: keys there belong to typing.
+export function isTypingTarget(el) {
+  for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
+    const tag = String(node.localName || node.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'option') return true;
+    if (node.isContentEditable === true) return true;
+    const ce = typeof node.getAttribute === 'function' ? node.getAttribute('contenteditable') : null;
+    if (ce !== null && ce !== undefined && String(ce).toLowerCase() !== 'false') return true;
+  }
+  return false;
+}
+
+// An open modal layer: any open <dialog>, a visible aria-modal layer (e.g. the Starting Menu) or the open Encyclopedia
+// (the page also suspends its own shortcuts while that is open).
+export const MODAL_LAYER_SELECTOR = 'dialog[open], [aria-modal="true"]:not([hidden]), #encyclopedia:not([hidden])';
+export function isModalOpen(doc) {
+  return Boolean(doc && typeof doc.querySelector === 'function' && doc.querySelector(MODAL_LAYER_SELECTOR));
+}
+
+// The whole key guard in one place. Keys drive the camera only while the 2.5D view is mounted and visible, the canvas has
+// focus or the pointer is over it, no modal is open, nobody is typing and no browser / OS modifier is held.
+export function cameraKeyAllowed(ctx) {
+  if (!ctx || !ctx.mounted || !ctx.visible) return false;
+  if (!ctx.canvasFocused && !ctx.pointerOver) return false;
+  if (ctx.modalOpen) return false;
+  if (isTypingTarget(ctx.target) || isTypingTarget(ctx.activeElement)) return false;
+  const e = ctx.event || {};
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return false;
+  return true;
+}
+
+// Ground-plane direction (scene X, Z) for the held keys at camera azimuth `azimuthRad` (OrbitControls theta: the camera sits
+// at target + (sin(theta), ., cos(theta)) * horizontal distance). Forward = away from the camera; right = screen right.
+// Diagonals are normalised so they are not faster. Returns { x: 0, z: 0 } when nothing (or opposing keys) is held.
+export function cameraRelativePanDirection(heldKeys, azimuthRad) {
+  let f = 0, r = 0;
+  for (const key of heldKeys) {
+    const v = CAMERA_PAN_KEYS[key];
+    if (v) { f += v[0]; r += v[1]; }
+  }
+  f = Math.sign(f); r = Math.sign(r);
+  if (f === 0 && r === 0) return { x: 0, z: 0 };
+  const fx = -Math.sin(azimuthRad), fz = -Math.cos(azimuthRad);
+  const rx = Math.cos(azimuthRad), rz = -Math.sin(azimuthRad);
+  const x = f * fx + r * rx, z = f * fz + r * rz;
+  const len = Math.hypot(x, z) || 1;
+  return { x: x / len, z: z / len };
+}
+
+// Key pan speed: about one visible half-height per second at any zoom, so the glide feels the same zoomed in or out.
+export const KEY_PAN_HALF_VIEWS_PER_S = 1.1;
+// Frame-time cap: after a stall (hidden tab, slow software frame) the camera never jumps more than this much time's travel.
+export const KEY_PAN_MAX_STEP_S = 0.1;
+export function keyPanStepM(halfHeightM, zoom, dtS) {
+  const dt = Math.min(KEY_PAN_MAX_STEP_S, Math.max(0, Number(dtS) || 0));
+  return (Math.max(1, halfHeightM) / Math.max(zoom, 1e-3)) * KEY_PAN_HALF_VIEWS_PER_S * dt;
+}
+
+// ---- Pan limits (pure) ----------------------------------------------------------------------------------------------------
+// The camera target may leave the stand by a margin (enough to look at the countryside surround's hedges and fields) but
+// never wanders into empty world: when the surround is drawn the limit is also cut to its extent. Scene coordinates.
+export const SURROUND_PAN_MARGIN_M = 40;
+export function cameraPanLimits(bounds, surroundExtentScene) {
+  if (!bounds) return null;
+  const padX = Math.max(12, bounds.spanX * 0.45, surroundExtentScene ? SURROUND_PAN_MARGIN_M : 0);
+  const padZ = Math.max(12, bounds.spanZ * 0.45, surroundExtentScene ? SURROUND_PAN_MARGIN_M : 0);
+  let minX = bounds.minX - padX, maxX = bounds.maxX + padX, minZ = bounds.minZ - padZ, maxZ = bounds.maxZ + padZ;
+  const e = surroundExtentScene;
+  if (e && e.maxX > e.minX && e.maxZ > e.minZ) {
+    minX = Math.max(minX, e.minX); maxX = Math.min(maxX, e.maxX);
+    minZ = Math.max(minZ, e.minZ); maxZ = Math.min(maxZ, e.maxZ);
+  }
+  return { minX, maxX, minZ, maxZ };
+}
+export function clampToPanLimits(x, z, limits) {
+  if (!limits) return { x, z };
+  return { x: Math.min(limits.maxX, Math.max(limits.minX, x)), z: Math.min(limits.maxZ, Math.max(limits.minZ, z)) };
 }
 
 // Soft late-morning sun from the west-south-west so crowns show form and shadows fall east-north-east.
@@ -106,6 +209,7 @@ export function createView25dRenderer() {
   let surroundAssets = null;
   let surroundBuild = null;
   let surroundKey = null;
+  let surroundExtentScene = null; // the drawn surround's extent in scene X / Z (pan limit), or null
   let deps = null;
   let lastFrame = null;
   let lastSceneKey = null;
@@ -153,7 +257,16 @@ export function createView25dRenderer() {
   let onMouseDownAux = null;
   let onAuxClick = null;
   let onWheelDuringPress = null;
-  // Read-only evidence of the last right / middle click (why it was or was not sent as a quick mark).
+  // Keyboard camera panning: held pan keys, the animation frame that glides while any is held, and the listeners.
+  const heldPanKeys = new Set();
+  let keyPanRaf = 0;
+  let keyPanLastMs = 0;
+  let pointerOverCanvas = false;
+  let onKeyDown = null;
+  let onKeyUp = null;
+  let onWindowBlur = null;
+  let keyPanInfo = { active: false, frames: 0, lastKey: null, lastOutcome: 'none', consumed: 0, ignored: 0 };
+  // Read-only evidence of the last right click (why it was or was not sent as a quick mark).
   let quickMarkInfo = { lastButton: null, lastOutcome: 'none', lastTravelPx: null, pickedAt: null, dispatched: 0, lastRequest: null };
   // MG-06: display-only crown opacity (opaque by default; reset on every mount).
   let crownOpacityReduced = false;
@@ -237,19 +350,20 @@ export function createView25dRenderer() {
         return ab.sampler.sampleY(sceneX, zM);
       }
     }
+    // Outside the racks the target rests on the drawn countryside ground when the surround is there.
+    if (surroundBuild && typeof surroundBuild.groundAt === 'function') {
+      const y = surroundBuild.groundAt(sceneX, zM);
+      if (Number.isFinite(y)) return y;
+    }
     return currentBuild.bounds.cy;
   }
 
   function clampControlsTarget() {
     if (!controls || !currentBuild) return;
-    const b = currentBuild.bounds;
-    const padX = Math.max(12, b.spanX * 0.45);
-    const padZ = Math.max(12, b.spanZ * 0.45);
     const prevX = controls.target.x;
     const prevY = controls.target.y;
     const prevZ = controls.target.z;
-    const nx = Math.min(b.maxX + padX, Math.max(b.minX - padX, prevX));
-    const nz = Math.min(b.maxZ + padZ, Math.max(b.minZ - padZ, prevZ));
+    const { x: nx, z: nz } = clampToPanLimits(prevX, prevZ, cameraPanLimits(currentBuild.bounds, surroundExtentScene));
     // frameWorldPoint may aim at a point above the ground (e.g. canopy level); keep that height for its own update.
     const ny = honourFramedTargetY ? prevY : sampleTargetGroundY(nx, nz);
     const dx = nx - prevX;
@@ -385,7 +499,8 @@ export function createView25dRenderer() {
       frame.mapMode || '',
       // Asset readiness: the first build after the embedded textures finish decoding switches procedural -> asset. Scots
       // pine has its own readiness group (hidden while pending/failed), so its state is part of the key too.
-      primitives && primitives.assets && primitives.assets.ready ? 'assets' : 'procedural',
+      // CORE pending hides the asset species (no procedural flash); CORE failure draws them procedurally, so all three differ.
+      primitives && primitives.assets ? (primitives.assets.ready ? 'assets' : primitives.assets.failed ? 'core-failed' : 'core-pending') : 'procedural',
       primitives && primitives.assets && primitives.assets.pineState ? 'pine-' + primitives.assets.pineState : '',
       // Workshop deadwood / regen packs: each has its own texture readiness group (drawn once 'ready').
       primitives && primitives.assets && primitives.assets.deadwoodPack ? 'dw-' + primitives.assets.deadwoodPack.state : '',
@@ -452,6 +567,7 @@ export function createView25dRenderer() {
       surroundBuild = null;
     }
     surroundKey = null;
+    surroundExtentScene = null;
   }
 
   // Same displayed areas as buildStandScene; the stand floor heights come from the build's own per-rack samplers, read on
@@ -477,6 +593,8 @@ export function createView25dRenderer() {
     if (!layout.available) return;
     surroundBuild = buildSurroundLayer(layout, surroundAssets, { baseHeightAt, gravelTextures });
     scene.add(surroundBuild.rootGroup);
+    const ext = layout.extent;
+    surroundExtentScene = ext ? { minX: ext.minXM, maxX: ext.maxXM, minZ: sceneZFromWorldZ(ext.maxZM), maxZ: sceneZFromWorldZ(ext.minZM) } : null;
   }
 
   // The central extraction rack line of the current build (the walking path / road layout's shared edge between the two
@@ -670,11 +788,11 @@ export function createView25dRenderer() {
     return crownOpacityReduced;
   }
 
-  // ---- Quick marks: right / middle click acts on the already-selected tree ---------------------------------------------
-  // Owner decision (2026-12-03): once a tree is selected, a right or middle click ANYWHERE on the 2.5D canvas acts on that
-  // selected tree, wherever the pointer is (over another tree, bare ground or empty sky). The pointer position is not
-  // hit-tested. Gate: Select Tree mode, a tree selected in the frame, and travel <= QUICK_MARK_TRAVEL_PX, so a right-drag
-  // pan or middle-drag dolly never marks. With no tree selected nothing happens. The page's onQuickMark runs the side
+  // ---- Quick mark: a stationary right click acts on the already-selected tree ------------------------------------------
+  // Owner decision (2026-12-03): once a tree is selected, a right click ANYWHERE on the 2.5D canvas acts on that selected
+  // tree, wherever the pointer is (over another tree, bare ground or empty sky). The pointer position is not hit-tested.
+  // Gate: Select Tree mode, a tree selected in the frame, and travel <= QUICK_MARK_TRAVEL_PX, so a right-drag orbit never
+  // marks. The middle-click Pending Fell toggle was removed (playtest 2026-12-07); the press tracker ignores the middle button. With no tree selected nothing happens. The page's onQuickMark runs the side
   // panel's own command and re-checks the selection, so eligibility, refusals and plan state stay with the engine.
   function tryQuickMark(button, travelPx) {
     const action = QUICK_MARK_ACTIONS[button] || null;
@@ -693,6 +811,59 @@ export function createView25dRenderer() {
     outcome('dispatched', request);
     deps.onQuickMark(request);
     return 'dispatched';
+  }
+
+  // The live key scope, shared by keydown and every glide frame so both apply exactly the same rule (cameraKeyAllowed):
+  // mounted + visible + (canvas focused or pointer over) + no modal + not typing. `event` is the key event on keydown; a glide
+  // frame passes none, so only the current focus is checked for typing.
+  function keyScopeContext(event) {
+    return {
+      mounted,
+      visible: Boolean(canvasEl && canvasEl.isConnected && canvasEl.getClientRects().length > 0 && !(containerEl && containerEl.hidden)),
+      canvasFocused: Boolean(canvasEl && document.activeElement === canvasEl),
+      pointerOver: pointerOverCanvas,
+      modalOpen: isModalOpen(document),
+      target: event ? event.target : document.activeElement,
+      activeElement: document.activeElement,
+      event: event || {},
+    };
+  }
+
+  // One glide step per animation frame while a pan key is held. Movement = speed x elapsed time (capped), so it is the same
+  // at any frame rate. It stops (and forgets the keys, so their keyup is left to the page) as soon as the scope no longer
+  // holds: pointer left an unfocused canvas, the view was hidden, a dialog opened or typing started mid-glide.
+  function stopKeyPan() {
+    if (keyPanRaf) cancelAnimationFrame(keyPanRaf);
+    keyPanRaf = 0;
+    heldPanKeys.clear();
+    keyPanInfo = { ...keyPanInfo, active: false };
+  }
+  function startKeyPan() {
+    if (keyPanRaf || heldPanKeys.size === 0 || typeof requestAnimationFrame !== 'function') return;
+    keyPanLastMs = performance.now();
+    keyPanInfo = { ...keyPanInfo, active: true };
+    keyPanRaf = requestAnimationFrame(keyPanStep);
+  }
+  function keyPanStep(now) {
+    keyPanRaf = 0;
+    if (!camera || !controls || heldPanKeys.size === 0 || !cameraKeyAllowed(keyScopeContext(null))) {
+      stopKeyPan();
+      return;
+    }
+    const t = Math.max(Number(now) || 0, performance.now());
+    const dtS = (t - keyPanLastMs) / 1000;
+    keyPanLastMs = t;
+    const dir = cameraRelativePanDirection(heldPanKeys, polarNow().theta);
+    const step = keyPanStepM(baseHalfHeight, camera.zoom, dtS);
+    if (step > 0 && (dir.x !== 0 || dir.z !== 0)) {
+      controls.target.x += dir.x * step;
+      controls.target.z += dir.z * step;
+      camera.position.x += dir.x * step;
+      camera.position.z += dir.z * step;
+      controls.update(); // 'change' -> clampControlsTarget (pan limits, ground height) + draw
+      keyPanInfo = { ...keyPanInfo, frames: keyPanInfo.frames + 1 };
+    }
+    keyPanRaf = requestAnimationFrame(keyPanStep);
   }
 
   function getCameraState() {
@@ -814,6 +985,8 @@ export function createView25dRenderer() {
     }
 
     if (cmd.kind === MAP_CAMERA_COMMANDS.PAN) {
+      // N / S / E / W buttons: target and camera move together (angle and zoom kept), then the pan limits and the ground height
+      // apply through clampControlsTarget.
       const east = Number(cmd.east) || 0;
       const south = Number(cmd.south) || 0;
       const panStepM = Math.max(3, (baseHalfHeight * 0.45) / Math.max(camera.zoom, 0.5));
@@ -928,7 +1101,8 @@ export function createView25dRenderer() {
     controls.enableRotate = true;
     controls.enablePan = true;
     controls.enableZoom = true;
-    controls.screenSpacePanning = false;
+    controls.screenSpacePanning = false; // pans along the ground plane, not the screen plane
+    controls.mouseButtons = { ...CAMERA_MOUSE_BUTTONS };
     controls.enableDamping = false;
     controls.minPolarAngle = MIN_POLAR_RAD;
     controls.maxPolarAngle = MAX_POLAR_RAD;
@@ -944,7 +1118,8 @@ export function createView25dRenderer() {
     const assetGeneration = mountGeneration;
     const mountPrimitives = primitives;
     // Textures decode asynchronously in two independent groups (repair 2): CORE (V2 trees + ground) and Scots pine.
-    // Meanwhile V2 species render on the procedural path and Scots pine is hidden. Each group triggers its own rebuild
+    // Meanwhile every asset species (V2 and Scots pine) is hidden with invisible pick proxies, so no procedural tree flashes
+    // before the realistic models. Each group triggers its own rebuild
     // from the LATEST frame (lastFrame is updated by every render()), so a slow or stalled pine never delays the V2 +
     // ground switch: CORE ready -> rebuild V2 + ground; pine settled (ready, failed or unavailable) -> rebuild that adds or
     // keeps hiding pine. Every callback is dropped once this mount has gone away; a rebuild only happens when the scene
@@ -982,7 +1157,9 @@ export function createView25dRenderer() {
       if (!mountAssets.ready && !mountAssets.failed) {
         mountAssets.whenCoreReady.then((ok) => {
           if (!mountLive()) return;
-          if (ok) rebuildForReadiness(); // a CORE failure keeps the existing procedural fallback: nothing to rebuild
+          // Ready -> the realistic models; failure -> the procedural safety net for Sitka / oak / beech (they were hidden
+          // while pending). Either way exactly one rebuild: the scene key carries the CORE state.
+          rebuildForReadiness();
           markSettled();
         });
       }
@@ -1023,19 +1200,22 @@ export function createView25dRenderer() {
       // that just moved on screen) and ends the hold.
       if (hoverHold && snapInfo.animating) showHoverFor(hoverHold.pick);
       else { hoverHold = null; hideHover('camera'); }
-      if (presses.active) setTreeCursor(false); // orbit / pan / dolly drag in progress: the stylesheet's grabbing cursor
+      if (presses.active) setTreeCursor(false); // pan / orbit drag in progress: the stylesheet's grabbing cursor
       else refreshCursorSoon(); // wheel zoom or a programmatic move under a still pointer
       if (!skipChangeDraw) drawNow();
     };
     controls.addEventListener('change', onControlsChange);
 
     onPointerDown = (event) => {
+      pointerOverCanvas = true;
+      if (event.button === 1) return; // the middle button does nothing on the 2.5D canvas (no dolly, no quick mark)
       hoverHold = null;
       hideHover('pointerdown');
       setTreeCursor(false); // let the stylesheet show grabbing while a button is held
       presses.down(event);
     };
     onPointerMove = (event) => {
+      pointerOverCanvas = true;
       lastPointer = { x: event.clientX, y: event.clientY };
       // A pointermove at the held position (browsers may send one after layout or camera changes) is not real movement.
       if (hoverHold && event.buttons === 0 && event.clientX === hoverHold.x && event.clientY === hoverHold.y) return;
@@ -1047,11 +1227,14 @@ export function createView25dRenderer() {
       if (!hoverRaf) hoverRaf = requestAnimationFrame(runHover);
     };
     onPointerLeave = () => {
+      pointerOverCanvas = false;
       hoverPending = null;
       hoverHold = null;
       lastPointer = null;
       hideHover('exit');
       setTreeCursor(false);
+      // Leaving an unfocused canvas ends the key scope: stop any glide now. A focused canvas keeps gliding.
+      if (!(canvasEl && document.activeElement === canvasEl)) stopKeyPan();
     };
     // The canvas owns right and middle clicks: no browser context menu and no middle-button autoscroll over the 2.5D view
     // (OrbitControls already swallows contextmenu while enabled; this keeps it true regardless). Elsewhere on the page the
@@ -1059,14 +1242,45 @@ export function createView25dRenderer() {
     onContextMenu = (event) => { event.preventDefault(); };
     onMouseDownAux = (event) => { if (event.button === 1) event.preventDefault(); };
     onAuxClick = (event) => { if (event.button === 1) event.preventDefault(); };
-    // The middle button is the wheel: pressing it often rolls a notch. OrbitControls already ignores the wheel while a
-    // button is held but returns before preventDefault, so the notch would scroll the page instead. Swallow it during a
-    // middle press only; it never zooms, never counts as travel and never cancels the click.
-    onWheelDuringPress = (event) => { if (presses.active && presses.active.button === 1) event.preventDefault(); };
+    // The wheel over the canvas never scrolls the page: OrbitControls zooms when idle but returns before preventDefault while
+    // a pan / orbit drag is held, so this capture listener always prevents the default. While the middle button is held
+    // (it is the wheel, and pressing it often rolls a notch) the notch is also stopped before OrbitControls sees it, so a
+    // middle press does nothing at all: no zoom, no dolly, no quick mark.
+    onWheelDuringPress = (event) => { event.preventDefault(); if ((event.buttons & 4) !== 0) event.stopImmediatePropagation(); };
     canvasEl.addEventListener('contextmenu', onContextMenu);
     canvasEl.addEventListener('mousedown', onMouseDownAux);
     canvasEl.addEventListener('auxclick', onAuxClick);
-    canvasEl.addEventListener('wheel', onWheelDuringPress, { passive: false });
+    canvasEl.addEventListener('wheel', onWheelDuringPress, { passive: false, capture: true });
+    // The canvas can take keyboard focus (clicking it focuses it), so WASD / arrows also work without hovering it.
+    canvasEl.tabIndex = 0;
+
+    // ---- WASD / arrow keys: smooth camera-relative panning -----------------------------------------------------------
+    // Window capture phase, so the keys are claimed before the page's own shortcuts (the global `w` = Work Plan) when, and
+    // only when, cameraKeyAllowed says the 2.5D view owns them. Otherwise the event is left completely untouched.
+    onKeyDown = (event) => {
+      const key = cameraPanKeyOf(event);
+      if (!key) return;
+      if (!cameraKeyAllowed(keyScopeContext(event))) {
+        keyPanInfo = { ...keyPanInfo, lastKey: key, lastOutcome: 'ignored', ignored: keyPanInfo.ignored + 1 };
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      heldPanKeys.add(key);
+      keyPanInfo = { ...keyPanInfo, lastKey: key, lastOutcome: 'pan', consumed: keyPanInfo.consumed + 1 };
+      startKeyPan();
+    };
+    onKeyUp = (event) => {
+      const key = cameraPanKeyOf(event);
+      if (!key || !heldPanKeys.has(key)) return;
+      heldPanKeys.delete(key);
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    onWindowBlur = () => { heldPanKeys.clear(); };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('blur', onWindowBlur);
     canvasEl.addEventListener('pointermove', onPointerMove);
     canvasEl.addEventListener('pointerleave', onPointerLeave);
 
@@ -1232,9 +1446,18 @@ export function createView25dRenderer() {
       if (onContextMenu) canvasEl.removeEventListener('contextmenu', onContextMenu);
       if (onMouseDownAux) canvasEl.removeEventListener('mousedown', onMouseDownAux);
       if (onAuxClick) canvasEl.removeEventListener('auxclick', onAuxClick);
-      if (onWheelDuringPress) canvasEl.removeEventListener('wheel', onWheelDuringPress);
+      if (onWheelDuringPress) canvasEl.removeEventListener('wheel', onWheelDuringPress, { capture: true });
       canvasEl.style.cursor = '';
     }
+    if (onKeyDown) window.removeEventListener('keydown', onKeyDown, true);
+    if (onKeyUp) window.removeEventListener('keyup', onKeyUp, true);
+    if (onWindowBlur) window.removeEventListener('blur', onWindowBlur);
+    onKeyDown = null;
+    onKeyUp = null;
+    onWindowBlur = null;
+    stopKeyPan();
+    pointerOverCanvas = false;
+    keyPanInfo = { active: false, frames: 0, lastKey: null, lastOutcome: 'none', consumed: 0, ignored: 0 };
     if (hoverRaf) cancelAnimationFrame(hoverRaf);
     hoverRaf = 0;
     cancelSnap();
@@ -1349,7 +1572,15 @@ export function createView25dRenderer() {
       hover: { ...hoverInfo, held: Boolean(hoverHold), domNodes: containerEl ? containerEl.querySelectorAll('.view25d-hover').length : 0 },
       // Selection polish: the canvas cursor actually applied (computed style) and the last right / middle click outcome.
       cursor: canvasEl ? { onTree: cursorOnTree, inline: canvasEl.style.cursor, computed: getComputedStyle(canvasEl).cursor, heldButton: presses.active ? presses.active.button : null } : null,
-      quickMark: { ...quickMarkInfo, lastRequest: quickMarkInfo.lastRequest ? { ...quickMarkInfo.lastRequest } : null },
+      quickMark: { ...quickMarkInfo, lastRequest: quickMarkInfo.lastRequest ? { ...quickMarkInfo.lastRequest } : null,
+        actions: { ...QUICK_MARK_ACTIONS }, middleButton: 'none (fell quick mark removed)' },
+      // Strategy-game camera controls: button mapping, keyboard glide evidence and the current pan limits (scene X / Z).
+      controls: controls ? {
+        mouseButtons: { ...controls.mouseButtons },
+        keyPan: { ...keyPanInfo, held: [...heldPanKeys], pointerOver: pointerOverCanvas,
+          canvasFocused: Boolean(canvasEl && document.activeElement === canvasEl) },
+        panLimits: currentBuild ? cameraPanLimits(currentBuild.bounds, surroundExtentScene) : null,
+      } : null,
       // Last click on a badged competitor that toggled its checked state (rank-toggle intent) instead of selecting it.
       competitorToggle: lastCompetitorToggle ? { ...lastCompetitorToggle } : null,
       crownOpacity: primitives ? {

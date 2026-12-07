@@ -1860,6 +1860,9 @@ export function createSharedPrimitives() {
   materials.bramble = new MeshBasicMaterial({ color: 0xb06a86, map: undergrowthTextures.bramble, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, name: 'mg-bramble' });
   materials.bracken = new MeshBasicMaterial({ color: 0xd2dc78, map: undergrowthTextures.bracken, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, name: 'mg-bracken' });
   materials.moisture = new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, name: 'mg-moisture' });
+  // Regeneration lens light cells: the engine-supplied colour and opacity ride in the vertex colours (RGBA), exactly as the
+  // 2D map's light-cell fill / fill-opacity. White base colour so nothing is tinted twice.
+  materials.light = new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, name: 'mg-light' });
 
   // MG-06 display-only crown opacity. Touches only the drawn crown materials (procedural crowns of fallback species and the
   // supplied-asset foliage of every LOD); geometry, pick proxies (never drawn), trunks, ecology and saves are untouched.
@@ -4407,6 +4410,21 @@ export function rackBrashRecords(roadLayout, heightAt, stems, excluded, prop) {
   return out;
 }
 
+// Regeneration lens light cells sit just above the supplied moisture tints (0.018 / 0.020 m) and below the clear-cell
+// outlines (0.04 m), so the light patches read over soil moisture with no z-fighting.
+export const LIGHT_OVERLAY_LIFT_M = 0.031;
+const LIGHT_COLOUR_RE = /^#[0-9a-fA-F]{6}$/;
+
+// RGBA (linear vertex colour + the supplied opacity) for one engine light cell, or null when its colour / opacity is not a
+// readable '#rrggbb' / number in (0, 1]. The values are the payload's own; nothing is remapped.
+export function lightCellRgba(cell) {
+  if (!cell || typeof cell.colour !== 'string' || !LIGHT_COLOUR_RE.test(cell.colour)) return null;
+  const opacity = Number(cell.opacity);
+  if (!(opacity > 0 && opacity <= 1)) return null;
+  const c = new Color(cell.colour);
+  return [c.r, c.g, c.b, opacity];
+}
+
 // Draped ground polygon for overlays (MG-08 cells and zones, MG-09 clear cells): fan triangles with each vertex at its own
 // authoritative elevation (or the rack ground fit), lifted by `lift` metres, RGBA vertex colour and world-metre UVs.
 function pushDrapedPolygon(out, vertices, sampleY, lift, rgba, uvTileM) {
@@ -5229,7 +5247,19 @@ export function buildStandScene(frame, primitives) {
   };
   // Scots pine is supplied-asset only: while its assets are pending, failed or unavailable a standing pine is hidden (its
   // invisible pick proxies stay, so it can still be picked), never drawn with the generic procedural pine cone.
-  const hiddenUntilAssets = (speciesId) => canonicalSpeciesId(speciesId) === PINE_SPECIES_ID && !pineReady;
+  // CORE readiness for the realistic Sitka / oak / beech: 'pending' while the textures are still decoding, 'ready', 'failed'
+  // (a texture decode error) or 'none' (no asset API at all, e.g. Node tests with plain shared primitives).
+  const coreState = !assetApi ? 'none' : assetApi.ready ? 'ready' : assetApi.failed ? 'failed' : 'pending';
+  // No fallback flash (playtest 2026-12-07): while CORE is genuinely pending, the asset-backed V2 species are hidden like
+  // Scots pine (invisible pick proxies only) instead of drawing procedural trees that are replaced a moment later by the
+  // realistic models. Only a real CORE failure restores their procedural trees as the safety net. Scots pine keeps its own
+  // policy (hidden until its own group is ready, never the procedural cone); non-asset species are never hidden.
+  const hiddenUntilAssets = (speciesId) => {
+    const sid = canonicalSpeciesId(speciesId);
+    if (!ASSET_SPECIES_SET.has(sid)) return false;
+    if (sid === PINE_SPECIES_ID) return !pineReady;
+    return coreState === 'pending';
+  };
   // Deadwood assets exist only for the V2 species; Scots pine stumps / snags / logs keep the procedural path.
   const usesDeadwoodAsset = (speciesId, kind) => Boolean(assets) && usesAssets(speciesId) && Boolean(assets.deadwoodFor(canonicalSpeciesId(speciesId), kind));
   // Workshop packs (each with its own readiness): drawn only once ready; until then, or if a pack failed, its categories
@@ -5324,6 +5354,7 @@ export function buildStandScene(frame, primitives) {
       competitorWarmth: SELECTION_COMPETITOR_WARMTH, otherDim: SELECTION_OTHER_DIM },
     canopy: { clearanceM: OVERHEAD_CLEARANCE_M, spacingRingClearanceM: SPACING_RING_CLEARANCE_M, missingHeight: [] },
     undergrowth: { bramble: 0, bracken: 0, cells: [] }, moisture: { customCells: 0, zones: 0 }, clearCells: [],
+    light: { overlay: frame && frame.overlay === 'light', cells: 0, skipped: 0, liftM: LIGHT_OVERLAY_LIFT_M, sample: null },
     spot: { patches: [], orders: [], draft: null, seedlingConflicts: [] }, shelters: [], recruits: 0, planted: 0,
     candidates: { crop: [], habitat: [] }, habitat: [],
   };
@@ -5353,6 +5384,7 @@ export function buildStandScene(frame, primitives) {
   const clearApprovedPts = [];
   const rulerPts = [];
   const moistureOut = { positions: [], colors: [], uvs: [] };
+  const lightOut = { positions: [], colors: [], uvs: [] };
   const brambleOut = { positions: [], colors: [], uvs: [] };
   const brackenOut = { positions: [], colors: [], uvs: [] };
   const occluders = []; // standing crown envelopes for whole-symbol occlusion (presentation only)
@@ -6118,6 +6150,23 @@ export function buildStandScene(frame, primitives) {
       }
     }
 
+    // Regeneration lens light overlay (frame.overlay === 'light' only): every engine-supplied light cell is draped on the drawn
+    // ground with its own supplied colour and opacity (the same values as the 2D light-cell polygons). Nothing is computed,
+    // thresholded or filled in here; a cell with an unreadable colour or opacity is skipped and counted, never guessed. The
+    // lift (0.031 m) sits above the supplied moisture tints (0.018 / 0.020 m) so the two never z-fight; draw order agrees.
+    if (frame.overlay === 'light') {
+      for (const cell of (area.overlayCells || [])) {
+        const rgba = lightCellRgba(cell);
+        if (!rgba || !Array.isArray(cell.polygon) || cell.polygon.length < 3) { mg.light.skipped += 1; continue; }
+        pushDrapedPolygon(lightOut, cell.polygon, sampleY, LIGHT_OVERLAY_LIFT_M, rgba, 0);
+        mg.light.cells += 1;
+        if (!mg.light.sample) {
+          mg.light.sample = { areaId: aid, column: cell.column, row: cell.row, lightIndex: cell.lightIndex, colour: cell.colour,
+            opacity: Number(cell.opacity), vertices: cell.polygon.length, firstVertex: { xm: cell.polygon[0].xm, zm: cell.polygon[0].zm } };
+        }
+      }
+    }
+
     // MG-08 undergrowth: the supplied 2.5 m cells (Undergrowth overlay only), clipped to their real polygons, with the supplied
     // cover as alpha. Bramble and bracken use different patterns as well as different tones.
     if (frame.overlay === 'undergrowth') {
@@ -6550,6 +6599,7 @@ export function buildStandScene(frame, primitives) {
   };
 
   addDraped(moistureOut, primitives.materials.moisture, 'mg-moisture', 1);
+  addDraped(lightOut, primitives.materials.light, 'mg-light', 2);
   addDraped(brambleOut, primitives.materials.bramble, 'mg-undergrowth-bramble', 2);
   addDraped(brackenOut, primitives.materials.bracken, 'mg-undergrowth-bracken', 2);
   addLines(clearPendingPts, lineMat(MG_COLOURS.pendingAmber, 0.95, true, 'mg-clear-pending'), 'mg-clear-cell-pending', 3, true);
@@ -6952,6 +7002,8 @@ export function buildStandScene(frame, primitives) {
     meshes: Object.freeze(meshCatalog),
     deadwood: deadwoodPositions,
     renderPath: assets ? 'asset' : 'procedural',
+    // CORE texture group state this build was made in ('none' | 'pending' | 'ready' | 'failed'); see hiddenUntilAssets.
+    coreState,
     assetLayer,
     // Sitka floor pack: surface, relief and scatter per rack, and the rack corridor with its drawn strip modules (read-only).
     ground: groundDiag,

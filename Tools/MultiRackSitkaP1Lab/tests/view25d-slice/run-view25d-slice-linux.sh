@@ -2,9 +2,10 @@
 # CCF Multi-2D — Angled 2.5D Stand View slice: native-Linux runner (no Windows node, no wslpath, no Edge).
 # Same server pattern as run-view25d-slice-edge.sh (scratch fixture copy, XDG_DATA_HOME per server, flat + a
 # CCF_TEST_SYNTHETIC_SLOPE server), but everything runs on the Linux node in PATH and a Chromium binary:
-#   1. the deterministic Node unit tests U01-U21 (procedural species / logs, Scots pine, workshop deadwood / regen packs,
+#   1. the deterministic Node unit tests U01-U24 (procedural species / logs, Scots pine, workshop deadwood / regen packs,
 #      the shared opening-introduction helper, the walking path / gravel road layer, the Option 3 countryside surround,
-#      and the playtest fixes: realistic Sitka / oak / beech, earthy central rack vs outside gravel, hedge entrance, badges);
+#      and the playtest fixes: realistic Sitka / oak / beech, earthy central rack vs outside gravel, hedge entrance, badges,
+#      plus the nav / regen slice: Regeneration light overlay, no procedural flash, strategy-game camera controls);
 #   2. drive-view25d-slice.mjs (EDGE -> Chromium wrapper with --no-sandbox) at each viewport in VIEWPORTS.
 # The driver closes the Three-Page Opening Introduction through its real buttons and bootstraps a blank start through the
 # standard woodland/new path, so a fresh server no longer times out at "fresh 2D load".
@@ -65,6 +66,10 @@ if [[ "${SKIP_UNIT:-0}" != 1 ]]; then
   run_unit U19 test-rack-earth.mjs
   run_unit U20 test-hedge-entrance.mjs
   run_unit U21 test-competitor-badges.mjs
+  # Playtest nav / regen slice (2026-12-07): Regeneration light overlay, no procedural flash, strategy camera controls.
+  run_unit U22 test-light-overlay.mjs
+  run_unit U23 test-tree-readiness-no-flash.mjs
+  run_unit U24 test-camera-controls.mjs
 fi
 
 if [[ "${SKIP_DRIVE:-0}" == 1 ]]; then

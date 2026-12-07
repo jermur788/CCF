@@ -1926,26 +1926,26 @@ async function runWorkshopPhase(cdp, audit) {
     const midX = canvasRect.x + canvasRect.w * 0.55;
     const midY = canvasRect.y + canvasRect.h * 0.50;
 
-    // Orbit drag (> 5 px)
-    await dragPoints(cdp, midX, midY, midX + 90, midY - 40, 'left', 8);
+    // Orbit drag (right mouse button; strategy-game mapping since the nav / regen playtest slice 2026-12-07)
+    await dragPoints(cdp, midX, midY, midX + 90, midY - 40, 'right', 8);
     const afterOrbit = await evaluate(cdp, `(async () => {
       const d = (${ADAPTER}).getActiveView25dDiagnostics();
       const sel = (${STORE}).selectedId();
       return { polar: d.camera.polarAngleDeg, azimuth: d.camera.azimuthAngleDeg, sel };
     })()`);
     check(Math.abs(afterOrbit.azimuth - diagInit.azimuth) > 5 && afterOrbit.sel === null,
-      `A04 left-drag orbits camera (az ${diagInit.azimuth} -> ${afterOrbit.azimuth} deg, polar ${afterOrbit.polar} deg) without selecting a tree (sel=${afterOrbit.sel})`);
+      `A04 right-drag orbits camera (az ${diagInit.azimuth} -> ${afterOrbit.azimuth} deg, polar ${afterOrbit.polar} deg) without selecting a tree (sel=${afterOrbit.sel})`);
 
-    // Pan drag (right mouse button)
+    // Pan drag (left mouse button, > 5 px so it never selects)
     const beforePan = await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().camera.target)()`);
-    await dragPoints(cdp, midX, midY, midX - 70, midY + 45, 'right', 6);
+    await dragPoints(cdp, midX, midY, midX - 70, midY + 45, 'left', 6);
     const afterPan = await evaluate(cdp, `(async () => {
       const d = (${ADAPTER}).getActiveView25dDiagnostics();
       return { target: d.camera.target, pos: d.camera.position };
     })()`);
     const panDist = Math.hypot(afterPan.target[0] - beforePan[0], afterPan.target[2] - beforePan[2]);
     check(panDist > 1.0 && afterPan.target[1] >= -0.05 && afterPan.pos[1] > 10,
-      `A05 right-drag pans along ground plane (shift=${panDist.toFixed(2)} m, targetY=${afterPan.target[1]}, camY=${afterPan.pos[1]} never underground)`);
+      `A05 left-drag pans along ground plane (shift=${panDist.toFixed(2)} m, targetY=${afterPan.target[1]}, camY=${afterPan.pos[1]} never underground)`);
 
     // Scroll zoom (zoom in then zoom out, bounded)
     await wheelAt(cdp, midX, midY, -360);
