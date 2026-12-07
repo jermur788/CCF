@@ -4,9 +4,11 @@
 - Base: `132502461a7335a695f4e9de118347adb20bd85b` (`origin/integration/2d-sim`).
 - Scope fence (must hold): only `src/Ui/multi/tutorial/**`, `src/Ui/multi/encyclopedia/**`, `tests/intro-three-page/**`,
   `tests/tutorial-planting/**`, `tests/encyclopedia/**`, `Docs/Handoffs/MultiRack-Simulation-20261207/playtest-tutorial-overhaul/**`.
-- **Verdict: PENDING — independent review not yet performed.** This branch is the docs-only review branch; it contains no
-  product code. The builder was DeepSeek V4.1 Flash in a session with no Codex GPT-6.2 Sol or Claude Opus 5.5 access, so no
-  cross-family reviewer ran and no verdict has been written. Do not treat the lane as reviewed until this file carries one.
+- **Verdict: see `SOL-INDEPENDENT-REVIEW.md` on `review/multi-2d-playtest-tutorial-overhaul-v1`.** That file carries the
+  fence, gate and requirement results for candidate `330f2d9a` and the repaired head `f6546995`, and an APPROVE decision.
+  **It is an author self-check, not the independent cross-family review this packet requires**: it was produced by
+  DeepSeek V4.1 Flash, the same model that built the branch, because Codex GPT-6.2 Sol was not available. The independence
+  requirement therefore remains outstanding.
 
 ## 1. Fence
 
