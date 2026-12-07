@@ -680,7 +680,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
       'data-step-total': String(lesson.steps.length) }, CHROME.stepOf(index + 1, lesson.steps.length)));
     const card = el('section', { class: 'tutorial-step', 'data-tutorial-step': step.id, 'data-tutorial-kind': step.kind,
       'aria-labelledby': 'tutorial-step-prompt' },
-      el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, step.prompt),
+      el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step)),
       step.note ? el('p', { class: 'tutorial-step-note' }, step.note) : null);
     const howBtn = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-show-how', 'data-focus-key': 'tutorial-show-how',
       'aria-expanded': String(ui.howOpenFor === key), 'aria-controls': 'tutorial-how' }, CHROME.showMeHow);
@@ -799,6 +799,12 @@ function renderMenu() {
   byId('learn-storage-note').hidden = isStorageAvailable();
 }
 
+// Playtest polish 20261207: a step may carry an optional `title`, shown as the Learn-card headline; the floating top-bar
+// prompt (renderPrompt) always shows `step.prompt`. Steps without a title render exactly as before.
+export function stepHeadline(step) {
+  return typeof step.title === 'string' && step.title !== '' ? step.title : step.prompt;
+}
+
 // CCF-2D-FULLSCREEN: the prompt now floats over the map and wraps in full, so it needs no native tooltip.
 function renderPrompt(step) {
   const prompt = byId('tutorial-prompt');
@@ -821,7 +827,8 @@ function renderLearnTab() {
   if (top) setFlagAttribute(top, 'data-news', ui.news);
 }
 
-// Spotlight targets: a lens button, the Work Plan tab and summary link, or the focal Crop Tree halo on the map.
+// Spotlight targets: a lens button, the Work Plan tab and summary link, the Overlays button in the lens dock, or the focal
+// Crop Tree halo on the map.
 function applySpotlight(lesson, entry, step) {
   for (const node of document.querySelectorAll('.tutorial-spotlight')) node.classList.remove('tutorial-spotlight');
   let halo = null;
@@ -833,6 +840,9 @@ function applySpotlight(lesson, entry, step) {
       if (btn) btn.classList.add('tutorial-spotlight');
     } else if (spot === 'workplan') {
       for (const node of document.querySelectorAll('[data-pane-button="plan"], #view-plan, #workplan-open')) node.classList.add('tutorial-spotlight');
+    } else if (spot === 'overlays') {
+      const btn = document.getElementById('overlays-toggle');
+      if (btn) btn.classList.add('tutorial-spotlight');
     } else if (spot === 'focal-crop' && entry.thenSnapshot) {
       halo = { areaId: entry.thenSnapshot.areaId, treeId: entry.thenSnapshot.treeId };
     }

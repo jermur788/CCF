@@ -20,6 +20,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { LESSON } from '../../src/Ui/multi/tutorial/lessons/02-next-generation.js';
+import { LESSON as CHAPTER1 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { LESSONS, isStartable, lessonById } from '../../src/Ui/multi/tutorial/curriculum.js';
 import * as checksModule from '../../src/Ui/multi/tutorial/checks.js';
 import { hooks, state } from '../../src/Ui/multi/store.js';
@@ -402,6 +403,51 @@ function staticSuite() {
   assert.ok(routes.includes('multi/tutorial/lessons/02-next-generation.js'), 'route table serves the chapter module');
   assert.ok(csproj.includes('multi/tutorial/lessons/02-next-generation.js'), 'csproj embeds the chapter module');
   ok('runner, curriculum and the served-module registration are wired');
+
+  // ---- 4b. Chapter 1 playtest polish 20261207 (copy and the two runner seams) --------------------------------------------
+  const ch1 = (id) => CHAPTER1.steps.find((s) => s.id === id);
+  const ch1Text = JSON.stringify(CHAPTER1);
+  assert.ok(!/walk the plot/i.test(ch1Text) && !/walk the plot/i.test(runner) && !/walk the plot/i.test(curriculum),
+    'no "walk the plot" in Chapter 1, runner or curriculum');
+  const observe = ch1('observe');
+  assert.equal(observe.title, 'Observe Your Woodland & Read Stand Numbers');
+  assert.equal(observe.prompt, 'Check the stand numbers and select a tree.');
+  assert.ok(observe.note.includes('Look across the woodland from above to get a feel for how crowded the canopy is and check the top bar for your baseline Average DBH and Basal Area.'));
+  assert.ok(observe.how.includes('Make sure the Woodland lens is active, check the baseline numbers in the top bar, then click any tree on the map.'));
+  assert.ok(/zoom in first/i.test(observe.note) && /zoom in first/i.test(observe.how), 'Step 1 says zoom in first');
+  assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id), ['observe'], 'only the observe step has a title');
+  ok('Chapter 1 Step 1 copy: title, prompt, zoom-first note and how; no "walk the plot"');
+
+  const camera = ch1('camera').note;
+  assert.ok(/left mouse button to pan/.test(camera) && /right button to rotate/.test(camera) && /scroll wheel to zoom/.test(camera),
+    'camera copy: left-drag pans, right-drag rotates, wheel zooms');
+  assert.ok(!/left mouse button to turn/.test(camera) && !/right button to slide/.test(camera), 'the inverted wording is gone');
+  ok('Chapter 1 camera step names the real 2.5D drag directions');
+
+  assert.equal(ch1('crop').spotlight, 'overlays', 'the Crop Tree step spotlights Overlays');
+  assert.equal(ch1('wave1').spotlight, 'focal-crop', 'wave1 keeps its focal Crop Tree halo');
+  assert.ok(/spot === 'overlays'[\s\S]{0,120}getElementById\('overlays-toggle'\)[\s\S]{0,80}classList\.add\('tutorial-spotlight'\)/.test(runner),
+    'applySpotlight lights #overlays-toggle with the tutorial-spotlight class');
+  ok('Overlays spotlight case is wired and used by the crop step');
+
+  assert.ok(runner.includes("{ id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step))"), 'card headline uses stepHeadline');
+  assert.ok(/const text = step \? step\.prompt : ''/.test(runner), 'top-bar prompt keeps rendering step.prompt');
+  const headlineSrc = runner.match(/export function stepHeadline\(step\) \{\n([^}]*)\n\}/);
+  assert.ok(headlineSrc, 'stepHeadline is defined');
+  const stepHeadline = new Function('step', headlineSrc[1]);
+  assert.equal(stepHeadline({ title: 'T', prompt: 'P' }), 'T');
+  assert.equal(stepHeadline({ title: '', prompt: 'P' }), 'P');
+  assert.equal(stepHeadline({ prompt: 'P' }), 'P');
+  ok('optional step title is the Learn-card headline, falling back to the prompt');
+
+  const habitatStep = ch1('habitat');
+  assert.ok(/do not thin competitors around it/.test(habitatStep.note) && /competitor selection stays locked/.test(habitatStep.note));
+  assert.ok(/cannot also be a Crop Tree/.test(habitatStep.how) && /removed from the Work Plan first/.test(habitatStep.how));
+  const wave1 = ch1('wave1');
+  assert.ok(/right-click a selected tree without dragging/.test(wave1.how) && /Add to Fell plan/.test(wave1.how));
+  assert.ok(/Show Crop Candidates/.test(wave1.note) && /Overlays/.test(wave1.note));
+  assert.ok(/stand overview/.test(observe.note) && /stem-by-stem view/.test(ch1('trees').note), 'the two lens purposes differ');
+  ok('Chapter 1 Habitat Tree context, wave1 tip and reminder, and lens purposes are present');
 }
 
 // ---- 5. rack-switch regressions through the real runner ------------------------------------------------------------------

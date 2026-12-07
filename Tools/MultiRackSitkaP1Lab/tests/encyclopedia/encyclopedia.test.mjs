@@ -190,7 +190,8 @@ ok('Chapter 1 opens with a camera step and keeps the crop → competitors → ma
 const stepOf = (id) => CHAPTER1.steps.find((s) => s.id === id);
 const camera = stepOf('camera');
 assert.ok(/2D map/.test(camera.note) && /\bW, N, S and E\b/.test(camera.note), 'camera step names the on-screen pan pad');
-assert.ok(/left mouse button to turn the view/.test(camera.note) && /right button to slide it/.test(camera.note) &&
+// Playtest polish 20261207: map/view25d/adapter.js maps left-drag to pan and right-drag to orbit (CAMERA_MOUSE_BUTTONS).
+assert.ok(/left mouse button to pan/.test(camera.note) && /right button to rotate/.test(camera.note) &&
   /scroll wheel to zoom/.test(camera.note), 'camera step names the 2.5D drag directions and wheel zoom');
 assert.ok(/\[ or \]/.test(camera.how) && /\bM\b/.test(camera.how) && /\bT\b/.test(camera.how) && /\?/.test(camera.how),
   'camera step names the real keyboard shortcuts ([ ] rack focus, M lanes, T overhead, ? keys)');
