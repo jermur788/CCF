@@ -694,7 +694,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
     // the topic page. It travels with the how text, so it is only shown when that text is.
     const howTopic = step.howTopic ? topicById(step.howTopic) : null;
     if (howTopic) {
-      how.append(el('button', { type: 'button', class: 'link-button small-link tutorial-how-ency-link',
+      how.append(' ', el('button', { type: 'button', class: 'link-button small-link tutorial-how-ency-link',
         'data-encyclopedia-topic': howTopic.id, 'data-encyclopedia-step': lesson.lessonId + '/' + step.id,
         'aria-controls': 'encyclopedia', 'data-focus-key': 'tutorial-how-ency-link' }, CHROME.encyclopediaLink(howTopic.title)));
     }

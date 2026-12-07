@@ -197,12 +197,14 @@ assert.ok(/\[ or \]/.test(camera.how) && /\bM\b/.test(camera.how) && /\bT\b/.tes
 const cropStep = stepOf('crop');
 assert.ok(/Show Crop Candidates/.test(cropStep.note) && /Show Habitat Candidates/.test(cropStep.note),
   'the first Crop Tree step introduces both candidate overlays');
-assert.ok(/straight, vigorous/.test(cropStep.note) && /forks, heavy branching/.test(cropStep.note),
-  'the candidate overlays say why each shortlist stands out');
+assert.ok(/largest fifth of the stand by diameter/.test(cropStep.note) && /Class A/.test(cropStep.note) &&
+  /forks, heavy branching/.test(cropStep.note),
+  'the candidate reason matches the engine rule (Class A, top fifth by diameter) and the habitat shortlist names forks');
 const markingStep = stepOf('mark');
 assert.ok(/crowding share/.test(markingStep.how) && !/\bCI share\b/.test(markingStep.how), 'the marking step says crowding share');
 assert.ok(/Press 1 to 5 to tick/.test(markingStep.how), 'the marking step names the 1–5 tick shortcut');
-assert.ok(/middle-click your Crop Tree/.test(markingStep.how), 'the marking step names the real queue shortcut (middle-click)');
+assert.ok(/middle-click your Crop Tree in the 2\.5D Stand view/.test(markingStep.how),
+  'the middle-click shortcut names the 2.5D view, the only canvas that sends it');
 assert.equal(markingStep.howTopic, 'crown-thinning');
 assert.equal(topicForTutorialStep(CH1, 'mark'), markingStep.howTopic, 'the how link and the reason link agree');
 const chapter1Copy = CHAPTER1.steps.map((s) => [s.prompt, s.note, s.how, s.why].join(' ')).join(' ');
