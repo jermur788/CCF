@@ -7,6 +7,8 @@ import { LESSON as LESSON_01 } from './lessons/01-reading-releasing.js';
 // Chapter 2 is the written planting & regeneration chapter (feat/multi-2d-scen1-planting-chapter2-v1). It keeps the
 // registered 02-next-generation.js module path because the UI server embeds tutorial modules by explicit path.
 import { LESSON as LESSON_02 } from './lessons/02-next-generation.js';
+// Chapter 3 is the written timber, costs & habitat chapter (feat/multi-2d-tutorial-ch3-timber-habitat-v1). It is startable
+// because its module sets availability 'available' and has steps (isStartable below); there is no separate status field.
 import { LESSON as LESSON_03 } from './lessons/03-timber-habitat.js';
 import { LESSON as LESSON_04 } from './lessons/04-whole-woodland.js';
 
