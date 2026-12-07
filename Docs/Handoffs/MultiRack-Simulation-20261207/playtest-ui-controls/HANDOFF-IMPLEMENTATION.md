@@ -128,3 +128,37 @@ Review verdict: `REVIEW-VERDICT.md` on `review/multi-2d-playtest-ui-controls-v1`
 - Older browser suites that read `#learn-then-now` under Learn (e.g. `tests/floating-tutorial-ux/drive-floating-tutorial.mjs` "step compare1 on Learn") may need updating by their owners; not run.
 - The R2 owner decision on 2.5D mouse bindings (left-drag rotate / right-drag pan) and the compass-pad wording in 2.5D, raised by the reviewer, are unchanged and still open.
 - `routing-ledger.jsonl` in this folder had uncommitted orchestrator entries when the repair started; they were left unstaged for the orchestrator.
+
+## 11. Final minimal repair — `commands.js` raw codes
+
+Owner-authorised scope: `Tools/MultiRackSitkaP1Lab/src/Ui/multi/commands.js` only (plus this handoff). This closes the first "Still not verified / remaining" bullet of §10.
+
+- **Code commit:** `dceda7974531a8f80743f4be8141cb7d5dc6f930`, on top of `fe67fde6f5c81d3a52f225f07730ea76ac994ba9` (1 file, +9 / −9). This handoff update is the following docs-only commit; resolve the feature head with `git rev-parse origin/feat/multi-2d-playtest-ui-controls-v1`.
+- Behaviour is unchanged; only message text changed. Internal comparisons and state (`fellCode === 'PlayerSessionMismatch'`, `CHANGED_ELSEWHERE_CODES.has(fellCode)`, `habitatFellOutcome.fellCode` / `markCode`, `result.refused.code`, `result.guard.code`) are unchanged.
+
+| Site | Before | After |
+|---|---|---|
+| Queue announcement (Add/Plant queue) | `Refused <kind> (<code>).` + queued text | `The engine refused the <kind> order.` + queued text |
+| Spot Clear announcement | `Refused SpotClear (<code>). Nothing changed.` | `The engine refused the Spot Clear order. Nothing changed.` |
+| Habitat Fell, woodland changed (alert) | `The woodland changed before the Fell was added (<fellCode>): another woodland…` | `The woodland changed before the Fell was added: another woodland…`; paragraph carries `data-refusal-code=<fellCode>` |
+| Habitat Fell, state unreadable (lock text) | `The engine did not add the Fell of <tree> (<fellCode>). The page could not confirm…` | `The engine did not add the Fell of <tree>. The page could not confirm…` (lock text goes through `api.js` `lockCommands`, so no attribute was added there) |
+| Habitat restore `notAdded` sentence | `The engine did not add the Fell (<fellCode>)` | `The engine did not add the Fell` |
+| Habitat restore refused (`didNotApply`) | `…designation was refused (<markCode>), so the restore did not apply.` | `…designation was refused, so the restore did not apply.`; the alert paragraph carries `data-refusal-code=<markCode>` |
+| Re-read refused while locked | `The re-read was refused (<error.code>). Try again.` | `The re-read was refused. Try again.` |
+
+The last two rows were found by the extra grep, beyond the four sites named in the task.
+
+### Gate output (run on the repaired tree, before the commit)
+
+- `~/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` → `0 Warning(s) 0 Error(s)`. `.p0ref/SitkaLab.Core.dll` SHA-256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` before and after (not rebuilt).
+- `node build/2d-gate/module-graph.mjs` (Windows node via `Z:`) → `MODULE-GRAPH PASS: 39 modules, acyclic, all reachable from main.js, 1 module script tag`.
+- `node --test tests/theme/theme.test.mjs` via `Z:` → `PASS 27 checks`, `pass 1 / fail 0`.
+- `multi.html` → `script tags: 1  style=: 0  on*=: 0`.
+- Grep of `commands.js` for a code token concatenated into a string (`+ …code +` / `(' + …code`) → none. Remaining `refusal.code` / `error.code` / `refused.code` / `guard.code` lines (113, 123, 554, 640) only build internal result/outcome fields.
+
+### Still not verified
+
+- No browser/rendered run of the changed alerts and announcements; checked by source and grep only. No screenshot matrix, Edge suite, `selftest.sh`, Core.Tests or Unity; protected ports untouched.
+- `showRefusal` (in `api.js`, already fixed in §10) still provides the plain engine message and recovery advice alongside these announcements; not re-checked in a browser.
+- The other §10 remaining items (older browser suites for `compare1`, the R2 2.5D mouse-binding decision) are unchanged.
+- `routing-ledger.jsonl` still has uncommitted orchestrator entries; left unstaged.
