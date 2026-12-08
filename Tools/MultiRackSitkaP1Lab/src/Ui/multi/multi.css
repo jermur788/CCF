@@ -1532,6 +1532,35 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
 .view25d-hover { position: absolute; z-index: 2; margin: 0; padding: .2rem .55rem; border: 1px solid rgba(241, 213, 142, .55); border-radius: 6px; background: rgba(8, 16, 26, .92); color: #f4ecd2; font-size: .82rem; font-weight: 650; white-space: nowrap; pointer-events: none; }
 .view25d-hover[hidden] { display: none; }
 .view25d-tools.ov-pill { display: flex; flex-wrap: nowrap; gap: 2px; padding: 3px; }
+/* Crop Tree turntable inspection (Style E "Grounded Ghosts", display only): a full-window layer above the stand view with a
+   header of display toggles, the WebGL stage, and a legend plus the accessible competitor list underneath. */
+.turntable-overlay {
+  position: fixed; z-index: 70; inset: 0;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--page); color: var(--text); font-family: var(--font-body);
+}
+.turntable-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; padding: 10px 16px; border-bottom: 1px solid var(--edge); background: var(--top); }
+.turntable-heading { margin: 0; font-family: var(--font-display); font-size: 1.5rem; font-weight: 500; line-height: 1.1; }
+.turntable-subject { margin: .15rem 0 0; color: var(--muted); font-size: .86rem; }
+.turntable-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; }
+.turntable-group { display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--edge); border-radius: 10px; background: var(--panel); }
+.turntable-group-label { padding: 0 .5rem 0 .35rem; color: var(--faint); font-size: .74rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.turntable-close { min-height: 38px; padding: 0 1.1rem; border-radius: 999px; font-weight: 700; }
+.turntable-stage { position: relative; min-height: 0; overflow: hidden; }
+.turntable-host { position: absolute; inset: 0; }
+.turntable-canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.turntable-canvas:active { cursor: grabbing; }
+.turntable-notice.ov-pill { position: absolute; top: 12px; left: 50%; max-width: calc(100% - 32px); margin: 0; padding: .35rem .8rem; border-color: var(--pending); color: var(--notice-text); font-size: .84rem; font-weight: 600; white-space: normal; transform: translateX(-50%); }
+.turntable-hint { position: absolute; bottom: 10px; left: 16px; margin: 0; padding: .2rem .6rem; border-radius: 999px; background: rgba(8, 16, 14, .72); color: var(--muted); font-size: .76rem; pointer-events: none; }
+.turntable-foot { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 0 1.5rem; max-height: 34vh; padding: 10px 16px 12px; overflow-y: auto; border-top: 1px solid var(--edge); background: var(--top); }
+.turntable-subheading { margin: 0 0 .3rem; color: var(--faint); font-size: .72rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.turntable-legend-list { margin: 0; padding-left: 1.1rem; font-size: .82rem; line-height: 1.45; }
+.turntable-counts { margin: .35rem 0 0; color: var(--muted); font-size: .8rem; }
+.turntable-context { color: var(--notice-text); font-weight: 600; }
+.turntable-competitors { margin: 0; padding: 0; list-style: none; font-size: .86rem; line-height: 1.6; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .turntable-foot { grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+}
 .view25d-tools[hidden], .map-pane:not([data-view-mode="25d"]) .view25d-tools { display: none; }
 /* The view switcher and the 2.5D crown toggle sit side by side (one row, not two) so the top-left stack stays short at
    1280x720; the row itself takes no pointer events, like the overlay wrappers. */

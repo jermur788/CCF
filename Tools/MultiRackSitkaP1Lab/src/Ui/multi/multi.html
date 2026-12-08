@@ -903,7 +903,8 @@
             <!-- Engine marteloscope reading of the selected living tree: stem form class, crown position and defect note. -->
             <p id="insp-form" class="insp-form" hidden></p>
             <p class="mark-actions"><button type="button" id="crop-button" class="link-button small-link crop-action"></button>
-              <button type="button" id="habitat-button" class="link-button small-link habitat-action" aria-pressed="false" hidden></button></p>
+              <button type="button" id="habitat-button" class="link-button small-link habitat-action" aria-pressed="false" hidden></button>
+              <button type="button" id="turntable-open" class="link-button small-link turntable-action" aria-controls="turntable-overlay" hidden>Open turntable view</button></p>
             <!-- A single tree can still be proposed for felling on its own, without the Crop Tree release workflow. It only
                  queues one pending Fell order; Approve and Execute in the Work Plan stay separate. -->
             <p id="add-reference-wrap" class="fell-self-row" hidden><button type="button" id="add-reference" class="secondary fell-self-button"><svg class="btn-icon" data-btn-icon="ccf-action-fell" viewBox="0 0 32 32" width="18" height="18" aria-hidden="true" focusable="false"><use href="#ccf-action-fell" x="0" y="0" width="32" height="32"></use></svg><span class="btn-label">Fell this tree</span></button>
@@ -1285,6 +1286,54 @@
      encyclopedia/topics.js and encyclopedia/links.js. It sits outside the regions the Starting Menu makes inert, so it can open
      from the menu's Encyclopedia tile too. Tab stays inside it while it is open; Esc or the Back button returns focus to the
      control that opened it. Presentation only: it never changes the woodland, a save or tutorial progress. -->
+<!-- Crop Tree turntable inspection (Style E "Grounded Ghosts"): display only. main.js opens it from the Crop Tree card and
+     lazily loads map/view25d/turntable.js into #turntable-host; Esc or Close returns to the stand view. -->
+<section id="turntable-overlay" class="turntable-overlay" role="dialog" aria-modal="true" aria-labelledby="turntable-heading" aria-describedby="turntable-legend-lead" hidden>
+  <header class="turntable-head">
+    <div class="turntable-title">
+      <h2 id="turntable-heading" class="turntable-heading">Crop Tree turntable</h2>
+      <p id="turntable-subject" class="turntable-subject"></p>
+    </div>
+    <div class="turntable-controls">
+      <div class="turntable-group" role="group" aria-label="Ghost strength of the neighbour silhouettes">
+        <span class="turntable-group-label" aria-hidden="true">Ghost strength</span>
+        <button type="button" id="turntable-ghost-subtle" class="view-switch-btn" aria-pressed="true">Subtle 10%</button>
+        <button type="button" id="turntable-ghost-medium" class="view-switch-btn" aria-pressed="false">Medium 16%</button>
+        <button type="button" id="turntable-ghost-firm" class="view-switch-btn" aria-pressed="false">Firm 22%</button>
+      </div>
+      <div class="turntable-group" role="group" aria-label="View">
+        <span class="turntable-group-label" aria-hidden="true">View</span>
+        <button type="button" id="turntable-view-whole" class="view-switch-btn" aria-pressed="true">Whole trees</button>
+        <button type="button" id="turntable-view-floor" class="view-switch-btn" aria-pressed="false">Floor close-up</button>
+      </div>
+      <button type="button" id="turntable-close" class="turntable-close" aria-keyshortcuts="Escape" aria-label="Close the turntable and return to the stand view (Escape)" title="Close and return to the stand view (Esc)">Close</button>
+    </div>
+  </header>
+  <div class="turntable-stage">
+    <div id="turntable-host" class="turntable-host"></div>
+    <p id="turntable-notice" class="ov-pill turntable-notice" role="status" hidden></p>
+    <p class="turntable-hint">Drag or use ← → to walk around · ↑ ↓ to look from higher or lower · scroll, pinch or + / − to zoom · Esc or Close returns to the stand view</p>
+  </div>
+  <footer class="turntable-foot">
+    <div class="turntable-legend">
+      <h3 class="turntable-subheading">How to read it</h3>
+      <ul class="turntable-legend-list">
+        <li id="turntable-legend-lead">Each shaded floor circle is that tree's true crown footprint.</li>
+        <li>Where circles overlap, the crowns overlap. Bare floor between circles is open ground when every nearby rack is shown (a note below says when one is not); near the woodland edge it can simply be outside the woodland.</li>
+        <li>A dark dot marks where a living stem meets the ground; the faint shape above it shows how tall that tree is.</li>
+        <li>The gold circle and C badge mark the Crop Tree. Badges 1–5 mark its competitors, in the order the simulator ranks them.</li>
+        <li>A pale cut stump with no circle was felled in an earlier thinning.</li>
+        <li>Keys: the left and right arrow keys walk around the Crop Tree, the up and down arrow keys look from higher or lower, plus and minus zoom in and out, and Esc closes.</li>
+      </ul>
+      <p id="turntable-counts" class="turntable-counts"></p>
+      <p id="turntable-context" class="turntable-counts turntable-context" hidden></p>
+    </div>
+    <div class="turntable-list">
+      <h3 id="turntable-competitors-heading" class="turntable-subheading">Competitors</h3>
+      <ol id="turntable-competitors" class="turntable-competitors" aria-labelledby="turntable-competitors-heading"></ol>
+    </div>
+  </footer>
+</section>
 <section id="encyclopedia" class="encyclopedia" role="dialog" aria-labelledby="ency-heading" data-origin="woodland" hidden>
   <header class="ency-head">
     <svg class="ico ency-head-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5c3-1 5.5-1 8 .8 2.5-1.8 5-1.8 8-.8v13c-3-1-5.5-1-8 .8-2.5-1.8-5-1.8-8-.8z"></path><path d="M12 6.3v13"></path></svg>

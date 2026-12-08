@@ -51,6 +51,7 @@ const LAYER = {
   'map/renderer-svg.js': 3,
   'map/view25d/geometry.js': 3,
   'map/view25d/adapter.js': 3,
+  'map/view25d/turntable.js': 3,
   'dialogs/execute-confirm.js': 4,
   'dialogs/saves.js': 4,
   'dialogs/woodland.js': 4,
@@ -64,10 +65,10 @@ const LAYER = {
   'main.js': 5,
 };
 
-// Bounded lazy-load allow-list (SPEC-multi-2d-functional-25d-v1-V1): main.js may lazy-import only the 2.5D adapter so
-// fresh 2D sessions load zero WebGL/Three.js. Every other dynamic import() stays strictly forbidden.
+// Bounded lazy-load allow-list (SPEC-multi-2d-functional-25d-v1-V1): main.js may lazy-import only the 2.5D adapter and the
+// Crop Tree turntable view so fresh 2D sessions load zero WebGL/Three.js. Every other dynamic import() stays strictly forbidden.
 const ALLOWED_LAZY_IMPORTS = new Map([
-  ['main.js', new Set(['map/view25d/adapter.js'])],
+  ['main.js', new Set(['map/view25d/adapter.js', 'map/view25d/turntable.js'])],
 ]);
 
 function isVendorModule(mod) {
