@@ -1,29 +1,33 @@
 #!/usr/bin/env node
-// Crop Tree turntable inspection, Style E "Grounded Ghosts" (task crop-turntable-style-e, 2026-12-08).
-// Plain Node, no DOM, no browser, deterministic. Run from Tools/MultiRackSitkaP1Lab:
+// Crop Tree inspection inside the 2.5D stand view (task instand-crop-flyin-v1, 2026-12-08; model from the Style E turntable).
+// Plain Node, no DOM, no browser, no WebGL, deterministic. Run from Tools/MultiRackSitkaP1Lab:
 //   node tests/crop-turntable/turntable.test.mjs
 // Asserts on src/Ui/multi/map/view25d/turntable.js:
 // - model: competitor ranks are 1..5 in exactly the engine order (the fixture's id order and distance order both differ);
 //   an engine entry without a drawable tree is skipped without renumbering; shares pass through verbatim, absent stays absent;
 // - neighbours: the 9.5 m display radius by xM / zM; felled trees become stumps with no crown fields; a tree missing heightM or
-//   radiusM gets no 3D record; the Crop Tree and competitors are never counted as neighbours; no report -> no model;
+//   radiusM gets no record; the Crop Tree and competitors are never counted as neighbours; no report -> no model;
+// - rack completeness: racks total / loaded, contextComplete and the caveat trigger, a rack with no items not loaded;
 // - constants: ghost opacities exactly 0.10 / 0.16 / 0.22 with subtle as default; the two named view modes;
-// - disposal: the resource tracker releases each handle exactly once, a second dispose is a no-op, and a failed open releases
-//   what it had created (the canvas it put in the host, and an acquired WebGL context when the renderer fails) before rethrowing;
-// - Control-key cleanup (repair round 1): with the real vendored OrbitControls on a DOM-like stand-in, no document key listener
-//   survives close over three cycles with Control held, nor after Control is released;
-// - keyboard orbit / zoom (repair round 1): the pure key mapping and the camera clamps;
-// - an undrawn engine competitor keeps its engine share (repair round 1);
-// - rack completeness (repair round 2): racks total / loaded, contextComplete and the caveat trigger, a rack with no items
-//   counted as not loaded; Ctrl / Meta / Alt key chords left to the browser.
+// - framing for the stand's orthographic camera, the eased flight path (shortest turn, geometric zoom), the return duration
+//   and reduced motion;
+// - keyboard orbit / zoom: the pure key mapping, Ctrl / Meta / Alt chords left to the browser, the camera clamps;
+// - the material fader: fades only what it should, never touches kept (floor) materials or hidden objects, and restores every
+//   transparent / opacity / depthWrite / alphaTest / visible value exactly, once;
+// - the inspection layer: solid Crop Tree and competitors, two-pass ghosts at the chosen strength, footprints and stem dots
+//   that fade in, nothing pickable, the stand's own geometry and materials never changed or released, and every geometry and
+//   material it made released exactly once - over 20 open / close cycles;
+// - the separate turntable canvas is retired: no renderer, canvas, OrbitControls or cone placeholder is left in the module.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-  CAMERA_KEY_STEPS, DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_LABELS, GHOST_OPACITY, GHOST_STRENGTHS, NEIGHBOUR_RADIUS_M,
-  TURNTABLE_DISPLAY, VIEW_MODES, applyCameraStep, buildTurntableModel, cameraFraming, cameraKeyStep, contextCaveat, createResourceTracker,
-  createTurntableControls, groundRadiusOf, openTurntable, releaseWebGLContext,
+  CAMERA_KEY_STEPS, DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_LABELS, GHOST_OPACITY, GHOST_STRENGTHS, INSPECTION_DISPLAY,
+  INSPECTION_ORDER, NEIGHBOUR_RADIUS_M, VIEW_MODES, applyCameraStep, buildTurntableModel, cameraKeyStep, contextCaveat, createInspectionLayer,
+  createMaterialFader, createResourceTracker, easeInOutCubic, flightPose, groundRadiusOf, inspectionFraming, inspectionTreeSets,
+  returnDurationMs, shortestAngleDelta,
 } from '../../src/Ui/multi/map/view25d/turntable.js';
-import { PerspectiveCamera } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
-import { OrbitControls } from '../../src/Ui/multi/map/view25d/vendor/OrbitControls.js';
+import * as TurntableModule from '../../src/Ui/multi/map/view25d/turntable.js';
+import { BoxGeometry, Group, InstancedMesh, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 
 let passed = 0;
 function check(name, fn) {
@@ -275,21 +279,120 @@ check('the two view modes are the named modes, Whole trees by default', () => {
   assert.equal(DEFAULT_VIEW_MODE, 'whole-trees');
 });
 
-check('camera framing is deterministic; close-up aims lower with a narrower lens; never below the floor', () => {
-  const whole = cameraFraming(model, VIEW_MODES.wholeTrees);
-  const close = cameraFraming(model, VIEW_MODES.floorCloseUp);
-  assert.deepEqual(cameraFraming(model, VIEW_MODES.wholeTrees), whole);
-  assert.ok(close.targetY < whole.targetY);
-  assert.ok(close.fovDeg < whole.fovDeg);
+// ---- Framing for the stand's orthographic camera (pure) -------------------------------------------------------------------
+check('framing is deterministic; Floor close-up aims lower and closer than Whole trees; angles stay above the floor', () => {
+  const whole = inspectionFraming(model, VIEW_MODES.wholeTrees, 16 / 9);
+  const close = inspectionFraming(model, VIEW_MODES.floorCloseUp, 16 / 9);
+  assert.deepEqual(inspectionFraming(model, VIEW_MODES.wholeTrees, 16 / 9), whole);
+  assert.ok(Object.isFrozen(whole));
+  assert.ok(close.targetY < whole.targetY, 'close-up aims just above the floor');
+  assert.ok(close.halfHeightM < whole.halfHeightM, 'close-up is a closer zoom');
   for (const f of [whole, close]) {
-    assert.ok(f.polarRad >= TURNTABLE_DISPLAY.minPolarRad && f.polarRad <= TURNTABLE_DISPLAY.maxPolarRad);
-    assert.ok(f.targetY + f.distanceM * Math.cos(TURNTABLE_DISPLAY.maxPolarRad) > 0, 'camera above the floor at the lowest orbit');
+    assert.ok(f.polarRad >= INSPECTION_DISPLAY.minPolarRad && f.polarRad < Math.PI / 2, 'camera looks down at the floor');
+    assert.ok(f.minHalfHeightM > 0 && f.maxHalfHeightM > f.halfHeightM);
   }
-  assert.ok(TURNTABLE_DISPLAY.maxPolarRad < Math.PI / 2);
   assert.ok(groundRadiusOf(model) >= NEIGHBOUR_RADIUS_M);
 });
 
-// ---- Disposal -----------------------------------------------------------------------------------------------------------
+check('Whole trees fits the tallest tree plus its badge and the floor disc from any side, at any aspect', () => {
+  const R = groundRadiusOf(model);
+  const tallest = Math.max(model.crop.heightM, ...model.competitors.map((c) => c.tree.heightM), ...model.neighbours.map((t) => t.heightM));
+  for (const aspect of [16 / 9, 4 / 3, 0.8]) {
+    const f = inspectionFraming(model, VIEW_MODES.wholeTrees, aspect);
+    const top = tallest + INSPECTION_DISPLAY.badgeLiftM;
+    // On screen: a tree of height h covers h sin(polar), the floor disc 2R cos(polar); the view is 2 x halfHeight tall.
+    assert.ok(2 * f.halfHeightM >= top * Math.sin(f.polarRad) + 2 * R * Math.cos(f.polarRad), 'tall enough at aspect ' + aspect);
+    assert.ok(2 * f.halfHeightM * aspect >= 2 * R, 'wide enough at aspect ' + aspect);
+  }
+  const narrow = inspectionFraming(model, VIEW_MODES.wholeTrees, 0.8);
+  const wide = inspectionFraming(model, VIEW_MODES.wholeTrees, 2.4);
+  assert.ok(narrow.halfHeightM >= wide.halfHeightM, 'a narrow viewport zooms out further to keep the disc in view');
+});
+
+// ---- Flight path (pure) -------------------------------------------------------------------------------------------------
+check('the flight eases in and out: 0 -> 0, 1/2 -> 1/2, 1 -> 1, never backwards, clamped outside 0..1', () => {
+  assert.equal(easeInOutCubic(0), 0);
+  assert.equal(easeInOutCubic(0.5), 0.5);
+  assert.equal(easeInOutCubic(1), 1);
+  assert.equal(easeInOutCubic(-3), 0);
+  assert.equal(easeInOutCubic(7), 1);
+  let prev = -1;
+  for (let i = 0; i <= 100; i++) {
+    const e = easeInOutCubic(i / 100);
+    assert.ok(e >= prev);
+    prev = e;
+  }
+  assert.ok(easeInOutCubic(0.1) < 0.1 && easeInOutCubic(0.9) > 0.9, 'slow start and slow finish');
+});
+
+check('the camera always turns the short way round, and the flight starts and ends exactly on its poses', () => {
+  const deg = (d) => (d * Math.PI) / 180;
+  assert.ok(Math.abs(shortestAngleDelta(deg(350), deg(10)) - deg(20)) < 1e-12);
+  assert.ok(Math.abs(shortestAngleDelta(deg(10), deg(350)) + deg(20)) < 1e-12);
+  assert.ok(Math.abs(shortestAngleDelta(deg(-170), deg(170)) + deg(20)) < 1e-12);
+  const from = { x: 10, y: 2, z: -40, zoom: 1, polarRad: deg(40), azimuthRad: deg(350) };
+  const to = { x: 50, y: 12, z: -50, zoom: 4, polarRad: deg(62), azimuthRad: deg(10) };
+  assert.deepEqual({ ...flightPose(from, to, 0) }, from);
+  const end = flightPose(from, to, 1);
+  for (const k of ['x', 'y', 'z', 'zoom', 'polarRad']) assert.ok(Math.abs(end[k] - to[k]) < 1e-9, k);
+  assert.ok(Math.abs(shortestAngleDelta(end.azimuthRad, to.azimuthRad)) < 1e-9, 'lands on the target azimuth');
+  const mid = flightPose(from, to, 0.5);
+  assert.ok(Math.abs(mid.zoom - 2) < 1e-12, 'zoom glides geometrically (half way between x1 and x4 is x2)');
+  assert.ok(Math.abs(shortestAngleDelta(from.azimuthRad, mid.azimuthRad) - deg(10)) < 1e-9, 'half way round is +10 degrees, not -170');
+  assert.ok(Object.isFrozen(mid));
+});
+
+check('the glide back is proportional to how far in the camera got, never shorter than the minimum, instant with reduced motion', () => {
+  assert.equal(returnDurationMs(1, false), INSPECTION_DISPLAY.flightMs);
+  assert.equal(returnDurationMs(0.02, false), INSPECTION_DISPLAY.minReturnMs);
+  assert.equal(returnDurationMs(0.5, false), Math.max(INSPECTION_DISPLAY.minReturnMs, INSPECTION_DISPLAY.flightMs * 0.5));
+  for (const p of [0, 0.3, 1]) assert.equal(returnDurationMs(p, true), 0, 'reduced motion snaps back');
+  assert.equal(returnDurationMs(Number.NaN, false), INSPECTION_DISPLAY.minReturnMs);
+  assert.ok(INSPECTION_DISPLAY.flightMs >= 600 && INSPECTION_DISPLAY.flightMs <= 2000, 'a single smooth flight, neither a jump nor a wait');
+});
+
+// ---- Keyboard orbit and zoom (pure) ---------------------------------------------------------------------------------------
+check('keyboard: arrows orbit and tilt, + / = / - zoom, other keys do nothing', () => {
+  assert.deepEqual({ ...cameraKeyStep('ArrowLeft') }, { azimuthRad: -CAMERA_KEY_STEPS.azimuthRad, polarRad: 0, zoomFactor: 1 });
+  assert.deepEqual({ ...cameraKeyStep('ArrowRight') }, { azimuthRad: CAMERA_KEY_STEPS.azimuthRad, polarRad: 0, zoomFactor: 1 });
+  assert.deepEqual({ ...cameraKeyStep('ArrowUp') }, { azimuthRad: 0, polarRad: -CAMERA_KEY_STEPS.polarRad, zoomFactor: 1 });
+  assert.deepEqual({ ...cameraKeyStep('ArrowDown') }, { azimuthRad: 0, polarRad: CAMERA_KEY_STEPS.polarRad, zoomFactor: 1 });
+  assert.equal(cameraKeyStep('+').zoomFactor, CAMERA_KEY_STEPS.zoomFactor);
+  assert.equal(cameraKeyStep('=').zoomFactor, CAMERA_KEY_STEPS.zoomFactor);
+  assert.equal(cameraKeyStep('-').zoomFactor, 1 / CAMERA_KEY_STEPS.zoomFactor);
+  for (const key of ['a', 'w', 'Escape', 'Tab', ' ', 'Enter', 'PageUp']) assert.equal(cameraKeyStep(key), null, key);
+});
+
+check('keyboard: Ctrl / Meta / Alt chords are left to the browser (null); plain and Shift keys still map', () => {
+  for (const key of ['+', '=', '-', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
+    assert.equal(cameraKeyStep(key, { ctrlKey: true }), null, 'Ctrl+' + key);
+    assert.equal(cameraKeyStep(key, { metaKey: true }), null, 'Meta+' + key);
+    assert.equal(cameraKeyStep(key, { altKey: true }), null, 'Alt+' + key);
+    assert.ok(cameraKeyStep(key, { shiftKey: true }), 'Shift+' + key);
+    assert.ok(cameraKeyStep(key, {}), key);
+  }
+});
+
+check('keyboard: camera steps stay inside the polar and zoom clamps, so the camera never goes below the floor', () => {
+  const limits = { minPolarRad: INSPECTION_DISPLAY.minPolarRad, maxPolarRad: Math.PI * 0.44, minHalfHeightM: 2.5, maxHalfHeightM: 80 };
+  let view = { azimuthRad: 0, polarRad: 1, halfHeightM: 20 };
+  for (let i = 0; i < 40; i++) view = applyCameraStep(view, cameraKeyStep('ArrowDown'), limits);
+  assert.equal(view.polarRad, limits.maxPolarRad, 'lowest camera is the stand view clamp');
+  assert.ok(view.polarRad < Math.PI / 2);
+  for (let i = 0; i < 60; i++) view = applyCameraStep(view, cameraKeyStep('ArrowUp'), limits);
+  assert.equal(view.polarRad, limits.minPolarRad);
+  for (let i = 0; i < 60; i++) view = applyCameraStep(view, cameraKeyStep('+'), limits);
+  assert.equal(view.halfHeightM, 2.5);
+  for (let i = 0; i < 60; i++) view = applyCameraStep(view, cameraKeyStep('-'), limits);
+  assert.equal(view.halfHeightM, 80);
+  const turned = applyCameraStep({ azimuthRad: 0, polarRad: 1, halfHeightM: 30 }, cameraKeyStep('ArrowRight'), limits);
+  assert.deepEqual({ ...turned }, { azimuthRad: CAMERA_KEY_STEPS.azimuthRad, polarRad: 1, halfHeightM: 30 });
+  let around = { azimuthRad: 0, polarRad: 1, halfHeightM: 30 };
+  for (let i = 0; i < 24; i++) around = applyCameraStep(around, cameraKeyStep('ArrowRight'), limits);
+  assert.ok(Math.abs(around.azimuthRad - 2 * Math.PI) < 1e-9, '24 presses walk a full 360 degrees round the tree');
+});
+
+// ---- Resource tracker -------------------------------------------------------------------------------------------------------
 function fakeResource(log, name) {
   return { name, disposeCount: 0, dispose() { this.disposeCount += 1; log.push(name); } };
 }
@@ -297,267 +400,309 @@ function fakeResource(log, name) {
 check('the resource tracker releases each handle exactly once, newest first; a second dispose is a no-op', () => {
   const log = [];
   const tracker = createResourceTracker();
-  const geometry = fakeResource(log, 'geometry');
-  const material = fakeResource(log, 'material');
-  let listenerRemoved = 0;
-  const removeListener = () => { listenerRemoved += 1; log.push('listener'); };
-  assert.equal(tracker.add('geometry', geometry), geometry);
-  tracker.add('material', material);
-  tracker.add('geometry-again', geometry); // same object registered twice -> still released once
-  tracker.add('listener', removeListener);
+  const a = tracker.add('a', fakeResource(log, 'a'));
+  const b = tracker.add('b', fakeResource(log, 'b'));
+  tracker.add('a-again', a); // same object registered twice -> released once
+  let fnCalls = 0;
+  tracker.add('fn', () => { fnCalls += 1; log.push('fn'); });
   assert.equal(tracker.size, 3);
   assert.equal(tracker.disposeAll(), 3);
-  assert.deepEqual(log, ['listener', 'material', 'geometry']);
-  assert.equal(geometry.disposeCount, 1);
-  assert.equal(material.disposeCount, 1);
-  assert.equal(listenerRemoved, 1);
-  assert.equal(tracker.disposed, true);
+  assert.deepEqual(log, ['fn', 'b', 'a']);
+  assert.equal(a.disposeCount, 1);
+  assert.equal(b.disposeCount, 1);
+  assert.equal(fnCalls, 1);
   assert.equal(tracker.disposeAll(), 0);
-  assert.equal(geometry.disposeCount, 1);
-  assert.equal(listenerRemoved, 1);
-  assert.deepEqual(tracker.releasedLabels(), ['listener', 'material', 'geometry']);
+  assert.equal(a.disposeCount, 1);
+  assert.ok(tracker.disposed);
+  assert.throws(() => createResourceTracker().add('bad', {}), /no dispose/);
 });
 
 check('a resource added after dispose is released at once; a failing release does not stop the others', () => {
   const log = [];
   const tracker = createResourceTracker();
-  tracker.add('first', fakeResource(log, 'first'));
-  tracker.add('broken', () => { throw new Error('boom'); });
+  tracker.add('ok', fakeResource(log, 'ok'));
+  tracker.add('boom', () => { throw new Error('boom'); });
   tracker.add('last', fakeResource(log, 'last'));
   tracker.disposeAll();
-  assert.deepEqual(log, ['last', 'first']);
+  assert.deepEqual(log, ['last', 'ok']);
   assert.equal(tracker.failedReleases, 1);
   const late = fakeResource(log, 'late');
   tracker.add('late', late);
   assert.equal(late.disposeCount, 1);
-  assert.throws(() => createResourceTracker().add('bad', {}), /has no dispose/);
-});
-
-function fakeHost() {
-  return {
-    children: [],
-    clientWidth: 800,
-    clientHeight: 500,
-    replaceChildren(...nodes) {
-      this.children = nodes;
-      for (const n of nodes) n.parentHost = this;
-    },
-  };
-}
-
-function fakeCanvas(context) {
-  const listeners = new Map();
-  return {
-    className: '',
-    attributes: {},
-    style: {},
-    width: 300,
-    height: 150,
-    getContextCalls: 0,
-    setAttribute(k, v) { this.attributes[k] = v; },
-    getContext() { this.getContextCalls += 1; return context; },
-    addEventListener(type, fn) { listeners.set(type, (listeners.get(type) || 0) + 1); },
-    removeEventListener(type) { listeners.set(type, (listeners.get(type) || 1) - 1); },
-    listenerCount(type) { return listeners.get(type) || 0; },
-    remove() {
-      if (this.parentHost) this.parentHost.children = this.parentHost.children.filter((n) => n !== this);
-      this.parentHost = null;
-    },
-  };
-}
-
-check('a failed open (WebGL2 unavailable) releases the canvas it had created and rethrows', () => {
-  const host = fakeHost();
-  const canvas = fakeCanvas(null);
-  const tracker = createResourceTracker();
-  let closed = 0;
-  assert.throws(() => openTurntable({ host, model, onClose: () => { closed += 1; }, createCanvas: () => canvas, tracker }),
-    (error) => error.code === 'webgl2-unavailable' && /WebGL2 unavailable/.test(error.message));
-  assert.equal(canvas.getContextCalls, 1);
-  assert.equal(tracker.disposed, true);
-  assert.deepEqual(tracker.releasedLabels(), ['host-canvas']);
-  assert.equal(host.children.length, 0, 'canvas removed from the host');
-  assert.equal(closed, 0, 'onClose is not called for a view that never opened');
-});
-
-check('a failure while creating the renderer also releases what was created before it', () => {
-  const host = fakeHost();
-  const canvas = fakeCanvas({}); // a context object without any WebGL methods: the renderer constructor throws
-  const tracker = createResourceTracker();
-  const originalError = console.error;
-  console.error = () => {}; // Three.js logs its own construction error; keep the test output readable
-  try {
-    assert.throws(() => openTurntable({ host, model, createCanvas: () => canvas, tracker }));
-  } finally {
-    console.error = originalError;
-  }
-  assert.equal(tracker.disposed, true);
-  assert.ok(tracker.releasedLabels().includes('host-canvas'));
-  assert.ok(!tracker.releasedLabels().includes('renderer'), 'no renderer was created, so none is released');
   assert.equal(tracker.size, 0);
-  assert.equal(host.children.length, 0);
 });
 
-check('a renderer that fails to build after the context was acquired: context loss requested, host empty, error rethrown', () => {
-  const host = fakeHost();
-  let losses = 0;
-  const requested = [];
-  const gl = {
-    getExtension(name) {
-      requested.push(name);
-      return name === 'WEBGL_lose_context' ? { loseContext() { losses += 1; } } : null;
-    },
-  }; // no getParameter etc., so the real WebGLRenderer constructor throws part-way
-  const canvas = fakeCanvas(gl);
-  const tracker = createResourceTracker();
-  const originalError = console.error;
-  console.error = () => {};
-  try {
-    assert.throws(() => openTurntable({ host, model, createCanvas: () => canvas, tracker }), TypeError);
-  } finally {
-    console.error = originalError;
-  }
-  assert.equal(losses, 1, 'WEBGL_lose_context.loseContext() requested exactly once');
-  assert.ok(requested.includes('WEBGL_lose_context'));
-  assert.equal(host.children.length, 0);
-  assert.equal(tracker.disposed, true);
-  assert.deepEqual(tracker.releasedLabels(), ['host-canvas']);
-  assert.equal(releaseWebGLContext({}), false, 'a context without the extension is skipped quietly');
-  assert.equal(releaseWebGLContext(null), false);
-  assert.equal(releaseWebGLContext({ getExtension() { throw new Error('lost'); } }), false);
-});
-
-// ---- Control-key listener cleanup with the real vendored OrbitControls ----------------------------------------------------
-// A DOM-like stand-in: a document root that counts listeners by (type, capture), and canvases whose getRootNode() is the
-// document while attached and the canvas itself once removed (what a browser does).
-function listenerTarget() {
-  const entries = [];
-  const captureOf = (options) => (typeof options === 'boolean' ? options : Boolean(options && options.capture));
-  return {
-    addEventListener(type, fn, options) {
-      const capture = captureOf(options);
-      if (!entries.some((e) => e.type === type && e.fn === fn && e.capture === capture)) entries.push({ type, fn, capture });
-    },
-    removeEventListener(type, fn, options) {
-      const capture = captureOf(options);
-      const i = entries.findIndex((e) => e.type === type && e.fn === fn && e.capture === capture);
-      if (i >= 0) entries.splice(i, 1);
-    },
-    dispatch(type, event) { for (const e of entries.filter((x) => x.type === type)) e.fn(event); },
-    count(type) { return entries.filter((e) => (type ? e.type === type : true)).length; },
-  };
+// ---- Material fader -----------------------------------------------------------------------------------------------------
+function snapshotMaterial(m) {
+  return { transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite, alphaTest: m.alphaTest };
 }
-function stubDocument() { return listenerTarget(); }
-function stubCanvas(doc) {
-  const canvas = Object.assign(listenerTarget(), {
-    attached: true, style: {}, clientWidth: 800, clientHeight: 500, ownerDocument: doc,
-    getRootNode() { return this.attached ? doc : this; },
-    remove() { this.attached = false; },
-  });
-  return canvas;
+
+function fadeFixture() {
+  const shared = new MeshLambertMaterial({ name: 'bark-shared' }); // used by two trees: recorded and restored once
+  const foliage = new MeshLambertMaterial({ name: 'foliage', alphaTest: 0.45 });
+  const already = new MeshBasicMaterial({ name: 'halo', transparent: true, opacity: 0.42, depthWrite: false });
+  const floor = new MeshLambertMaterial({ name: 'ground-relief' });
+  const sharedWithFloor = new MeshBasicMaterial({ name: 'shared-with-floor' });
+  const geo = new BoxGeometry(1, 1, 1);
+  const root = new Group();
+  const treeA = new Mesh(geo, [shared, foliage]);
+  const treeB = new Mesh(geo, shared);
+  const halo = new Mesh(geo, already);
+  const proxy = new Mesh(geo, new MeshLambertMaterial({ name: 'proxy' }));
+  proxy.visible = false; // an invisible pick proxy: never shown, never touched
+  const ground = new Mesh(geo, floor);
+  ground.name = 'ground-relief:A';
+  const floorTwin = new Mesh(geo, sharedWithFloor);
+  floorTwin.name = 'floor-scatter-x';
+  const treeC = new Mesh(geo, sharedWithFloor); // shares a material with a kept floor object
+  const grid = new LineSegments(geo, new MeshBasicMaterial({ name: 'grid' }));
+  root.add(treeA, treeB, halo, proxy, ground, floorTwin, treeC, grid);
+  const keep = (o) => /^(ground|floor-scatter)/.test(o.name) || (o.isLineSegments && o.name === '');
+  return { root, shared, foliage, already, floor, sharedWithFloor, treeA, treeB, halo, proxy, ground, floorTwin, treeC, grid, keep };
 }
-const controlDown = { key: 'Control' };
 
-check('stand-in reproduces the vendored leak: dispose + detach while Control is held leaves a document keyup listener', () => {
-  const doc = stubDocument();
-  const canvas = stubCanvas(doc);
-  const controls = new OrbitControls(new PerspectiveCamera(42, 1, 0.1, 500), canvas);
-  doc.dispatch('keydown', controlDown);
-  assert.equal(doc.count('keyup'), 1, 'Control down adds the keyup interceptor');
-  controls.dispose();
-  canvas.remove();
-  doc.dispatch('keyup', controlDown); // the vendor handler now removes from the detached canvas, not the document
-  assert.equal(doc.count('keyup'), 1, 'vendored controls alone leave the listener behind (the bug the turntable guards)');
+check('the fader fades every drawn object except kept floor objects, hidden objects and materials shared with the floor', () => {
+  const f = fadeFixture();
+  const fader = createMaterialFader([f.root, null], { keep: f.keep });
+  const s = fader.stats();
+  assert.equal(s.objects, 3, 'tree A, tree B and the halo (the proxy is hidden, tree C only uses a floor material)');
+  assert.equal(s.materials, 3, 'bark (shared, once), foliage and halo');
+  fader.setAmount(0.5);
+  assert.equal(f.shared.opacity, 0.5);
+  assert.equal(f.shared.transparent, true);
+  assert.equal(f.already.opacity, 0.21, 'a see-through material fades from its own opacity');
+  assert.ok(Math.abs(f.foliage.alphaTest - 0.225) < 1e-12, 'leaf cut-out threshold scales with the opacity');
+  assert.equal(f.floor.opacity, 1);
+  assert.equal(f.floor.transparent, false);
+  assert.equal(f.sharedWithFloor.opacity, 1, 'a material the floor also uses is never faded');
+  fader.setAmount(0);
+  assert.equal(f.treeA.visible, false);
+  assert.equal(f.halo.visible, false);
+  assert.equal(f.ground.visible, true);
+  assert.equal(f.grid.visible, true);
+  assert.ok(f.foliage.alphaTest > 0, 'a positive cut-out stays positive (no shader variant switch mid-fade)');
+  fader.setAmount(Number.NaN);
+  assert.equal(fader.amount, 0, 'a bad amount is ignored');
 });
 
-check('turntable controls: no document key listener survives close, Control held or not, over three cycles and after release', () => {
-  const doc = stubDocument();
-  const counts = [];
-  for (let cycle = 0; cycle < 3; cycle++) {
-    const canvas = stubCanvas(doc);
-    const tracker = createResourceTracker();
-    const track = (label, resource) => tracker.add(label, resource);
-    track('host-canvas', () => canvas.remove()); // registered first, so released last (as in openTurntable)
-    const controls = createTurntableControls(new PerspectiveCamera(42, 1, 0.1, 500), canvas, track);
-    assert.equal(controls.enablePan, false);
-    assert.equal(doc.count('keydown'), 1, 'the controls watch the document for Control while open');
-    doc.dispatch('keydown', controlDown); // Control is held when the view closes
-    assert.equal(doc.count('keyup'), 1);
-    tracker.disposeAll();
-    assert.equal(canvas.attached, false, 'canvas detached');
-    assert.equal(canvas.count(), 0, 'no listener left on the canvas');
-    counts.push([doc.count('keydown'), doc.count('keyup')]);
+check('restore() puts every faded value back exactly, once; the fader does nothing afterwards', () => {
+  const f = fadeFixture();
+  const before = new Map([f.shared, f.foliage, f.already, f.floor, f.sharedWithFloor].map((m) => [m, snapshotMaterial(m)]));
+  const visibleBefore = [f.treeA, f.treeB, f.halo, f.proxy, f.ground, f.treeC].map((o) => o.visible);
+  const versions = new Map([...before.keys()].map((m) => [m, m.version]));
+  const fader = createMaterialFader([f.root], { keep: f.keep });
+  for (const a of [0.8, 0.3, 0, 0.6]) fader.setAmount(a);
+  assert.equal(fader.restore(), true);
+  for (const [m, snap] of before) assert.deepEqual(snapshotMaterial(m), snap, m.name);
+  assert.deepEqual([f.treeA, f.treeB, f.halo, f.proxy, f.ground, f.treeC].map((o) => o.visible), visibleBefore);
+  assert.equal(f.proxy.visible, false, 'a hidden pick proxy is never shown by restore');
+  assert.ok(f.shared.version > versions.get(f.shared), 'a material whose transparency flipped is recompiled after restore');
+  assert.equal(f.floor.version, versions.get(f.floor), 'a kept material is never touched');
+  assert.equal(fader.restore(), false, 'a second restore does nothing');
+  fader.setAmount(0);
+  assert.equal(f.shared.opacity, 1, 'setAmount after restore does nothing');
+  assert.equal(f.treeA.visible, true);
+});
+
+// ---- Inspection layer ---------------------------------------------------------------------------------------------------
+function watchDisposals(objects) {
+  const counts = new Map();
+  for (const o of objects) {
+    if (counts.has(o)) continue;
+    counts.set(o, 0);
+    o.addEventListener('dispose', () => counts.set(o, counts.get(o) + 1));
   }
-  assert.deepEqual(counts, [[0, 0], [0, 0], [0, 0]], 'document keydown / keyup listeners after each close');
-  doc.dispatch('keyup', controlDown); // Control released after the last close
-  assert.equal(doc.count(), 0, 'nothing on the document after release');
-  // A close without Control ever pressed is clean too.
-  const canvas = stubCanvas(doc);
-  const tracker = createResourceTracker();
-  tracker.add('host-canvas', () => canvas.remove());
-  createTurntableControls(new PerspectiveCamera(42, 1, 0.1, 500), canvas, (label, r) => tracker.add(label, r));
-  tracker.disposeAll();
-  assert.equal(doc.count(), 0);
+  return counts;
+}
+
+// A stand like the adapter hands over: asset records for the Crop Tree, two competitors and one neighbour (with a two-primitive
+// model: bark trunk + alpha-tested foliage crown), plus a procedural instanced batch for a second neighbour and a stump batch.
+function standFixture() {
+  const barkGeo = new BoxGeometry(1, 1, 1);
+  const crownGeo = new BoxGeometry(2, 2, 2);
+  const bark = new MeshLambertMaterial({ name: 'asset-bark' });
+  const foliage = new MeshLambertMaterial({ name: 'asset-foliage', alphaTest: 0.45 });
+  const assetModel = { primitives: [
+    { geometry: barkGeo, material: bark, node: 'Trunk', role: 'bark' },
+    { geometry: crownGeo, material: foliage, node: 'Crown', role: 'foliage' },
+  ] };
+  const lodsAsked = [];
+  const modelFor = (speciesId, variant, lod) => { lodsAsked.push(lod); return speciesId === 'sitka-spruce' ? assetModel : null; };
+  const rec = (treeId, x, z) => ({ treeId, speciesId: 'sitka-spruce', variant: 'mature', trunkMatrix: new Matrix4().makeTranslation(x, 0, -z).toArray(),
+    crownMatrix: new Matrix4().makeTranslation(x, 8, -z).toArray(), barkColor: [0.9, 0.9, 0.9], foliageColor: [0.5, 0.7, 0.4] });
+  const at = (id) => items.find((i) => i.treeId === id);
+  const assetRecords = ['R1-001', 'R1-040', 'R1-009', 'R1-100', 'R1-200'].map((id) => rec(id, at(id).xM, at(id).zM));
+  const procGeo = new BoxGeometry(1, 3, 1);
+  const procMat = new MeshLambertMaterial({ name: 'crown-broadleaf', vertexColors: true });
+  const proc = new InstancedMesh(procGeo, procMat, 3);
+  proc.userData = { hitKind: 'tree', lookup: [{ treeId: 'R1-102' }, { treeId: 'R1-005' }, { treeId: 'R1-200' }] };
+  for (let i = 0; i < 3; i++) proc.setMatrixAt(i, new Matrix4().makeTranslation(i, 0, 0));
+  const stumpGeo = new BoxGeometry(1, 0.4, 1);
+  const stumpMat = new MeshLambertMaterial({ name: 'stump-body' });
+  const stumps = new InstancedMesh(stumpGeo, stumpMat, 1);
+  stumps.userData = { hitKind: 'tree', lookup: [{ treeId: 'R1-105' }] };
+  const proxy = new InstancedMesh(procGeo, procMat, 1);
+  proxy.visible = false;
+  proxy.userData = { hitKind: 'tree', role: 'pick-proxy', lookup: [{ treeId: 'R1-001' }] };
+  const lodBatch = new InstancedMesh(barkGeo, bark, 1);
+  lodBatch.userData = { hitKind: 'tree', lod: 0, lookup: [{ treeId: 'R1-001' }] };
+  const shared = { geometries: [barkGeo, crownGeo, procGeo, stumpGeo], materials: [bark, foliage, procMat, stumpMat] };
+  return { assetRecords, modelFor, lodsAsked, standBatches: [proc, stumps, proxy, lodBatch, null], shared, bark, foliage, procMat };
+}
+
+function openLayer(stand, extra = {}) {
+  return createInspectionLayer({ model, groundAt: (x, z) => 0.01 * x + 0.02 * z, sceneZ: (zM) => -zM, assetRecords: stand.assetRecords,
+    modelFor: stand.modelFor, standBatches: stand.standBatches, ...extra });
+}
+
+function meshesOf(group) {
+  const out = [];
+  group.traverse((o) => { if (o !== group) out.push(o); });
+  return out;
+}
+
+check('tree sets: the Crop Tree and drawn competitors are solid, near neighbours are ghosts, nearby cut stumps stay', () => {
+  const sets = inspectionTreeSets(model);
+  assert.deepEqual([...sets.solid], ['R1-001', 'R1-040', 'R1-009', 'R1-005']);
+  assert.deepEqual([...sets.ghost], ['R1-100', 'R1-102']);
+  assert.deepEqual([...sets.stump], ['R1-105']);
+  for (const id of ['R1-200', 'R1-101', 'R1-020', 'R1-777']) assert.ok(!sets.solid.has(id) && !sets.ghost.has(id), id + ' is not kept');
 });
 
-// ---- Keyboard orbit and zoom (pure) ---------------------------------------------------------------------------------------
-check('keyboard: arrows orbit and tilt, + / = / - zoom, other keys do nothing', () => {
-  const S = CAMERA_KEY_STEPS;
-  assert.deepEqual({ ...cameraKeyStep('ArrowLeft') }, { azimuthRad: -S.azimuthRad, polarRad: 0, zoomFactor: 1 });
-  assert.deepEqual({ ...cameraKeyStep('ArrowRight') }, { azimuthRad: S.azimuthRad, polarRad: 0, zoomFactor: 1 });
-  assert.deepEqual({ ...cameraKeyStep('ArrowUp') }, { azimuthRad: 0, polarRad: -S.polarRad, zoomFactor: 1 });
-  assert.deepEqual({ ...cameraKeyStep('ArrowDown') }, { azimuthRad: 0, polarRad: S.polarRad, zoomFactor: 1 });
-  assert.equal(cameraKeyStep('+').zoomFactor, S.zoomFactor);
-  assert.equal(cameraKeyStep('=').zoomFactor, S.zoomFactor);
-  assert.equal(cameraKeyStep('-').zoomFactor, 1 / S.zoomFactor);
-  assert.ok(S.zoomFactor < 1, '+ moves the camera closer');
-  for (const key of ['Escape', 'Tab', 'Enter', ' ', '1', 'a', 'w', 'Control']) assert.equal(cameraKeyStep(key), null, key);
-});
-
-check('keyboard: Ctrl / Meta / Alt chords are left to the browser (null); plain and Shift keys still map', () => {
-  const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '=', '-'];
-  for (const key of keys) {
-    assert.ok(cameraKeyStep(key), key + ' plain');
-    assert.ok(cameraKeyStep(key, {}), key + ' no modifiers');
-    assert.ok(cameraKeyStep(key, { shiftKey: true }), key + ' with Shift (+ needs Shift on many keyboards)');
-    for (const mod of ['ctrlKey', 'metaKey', 'altKey']) assert.equal(cameraKeyStep(key, { [mod]: true }), null, key + ' with ' + mod);
+check('the layer draws the real models: solid trees at full detail, ghosts at middle detail, distant trees not at all', () => {
+  const stand = standFixture();
+  const layer = openLayer(stand);
+  const s = layer.stats();
+  assert.equal(s.solidTrees, 4, 'Crop Tree + competitors 1, 2 (assets) and 5 (procedural batch)');
+  assert.equal(s.ghostTrees, 2, 'R1-100 (asset) and R1-102 (procedural batch)');
+  assert.equal(s.stumps, 1, 'the cut stump inside the radius');
+  assert.deepEqual([...new Set(stand.lodsAsked)].sort(), [0, 1], 'LOD 0 for solid trees, LOD 1 for ghosts');
+  const instanced = meshesOf(layer.group).filter((o) => o.isInstancedMesh);
+  for (const m of instanced) {
+    assert.ok(stand.shared.geometries.includes(m.geometry), 'real stand geometry, shared, never copied');
+    assert.ok(!stand.shared.materials.includes(m.material), 'materials are clones, so the stand can fade on its own');
   }
-  assert.equal(cameraKeyStep('-', { ctrlKey: true }), null, 'Ctrl+- stays browser zoom');
-  assert.equal(cameraKeyStep('=', { metaKey: true }), null, 'Cmd+= stays browser zoom');
-  assert.equal(cameraKeyStep('ArrowLeft', { altKey: true }), null, 'Alt+Left stays browser back');
-  assert.equal(cameraKeyStep('+').zoomFactor, CAMERA_KEY_STEPS.zoomFactor, 'plain + unchanged');
+  const counts = instanced.reduce((n, m) => n + m.count, 0);
+  // Solid asset batch: 3 trees x 2 primitives; ghost asset: 1 tree x 2 primitives x 2 passes; procedural: 1 solid, 1 ghost x 2
+  // passes; stump: 1.
+  assert.equal(counts, 3 * 2 + 1 * 2 * 2 + 1 + 1 * 2 + 1);
+  assert.ok(!instanced.some((m) => m.count === 0));
+  layer.dispose();
 });
 
-check('keyboard: camera steps stay inside the polar and distance clamps, so the camera never goes below the floor', () => {
-  const limits = { minPolarRad: TURNTABLE_DISPLAY.minPolarRad, maxPolarRad: TURNTABLE_DISPLAY.maxPolarRad, minDistanceM: 3, maxDistanceM: 80 };
-  let view = { azimuthRad: 0, polarRad: 1.0, distanceM: 30 };
-  for (let i = 0; i < 40; i++) view = applyCameraStep(view, cameraKeyStep('ArrowDown'), limits);
-  assert.equal(view.polarRad, TURNTABLE_DISPLAY.maxPolarRad, 'lowest camera is the existing clamp');
-  for (let i = 0; i < 60; i++) view = applyCameraStep(view, cameraKeyStep('ArrowUp'), limits);
-  assert.equal(view.polarRad, TURNTABLE_DISPLAY.minPolarRad);
-  for (let i = 0; i < 60; i++) view = applyCameraStep(view, cameraKeyStep('+'), limits);
-  assert.equal(view.distanceM, 3);
-  for (let i = 0; i < 60; i++) view = applyCameraStep(view, cameraKeyStep('-'), limits);
-  assert.equal(view.distanceM, 80);
-  const turned = applyCameraStep({ azimuthRad: 0, polarRad: 1, distanceM: 30 }, cameraKeyStep('ArrowRight'), limits);
-  assert.equal(turned.azimuthRad, CAMERA_KEY_STEPS.azimuthRad);
-  assert.equal(turned.polarRad, 1);
-  assert.equal(turned.distanceM, 30);
-  // Height above the floor at the lowest keyboard camera, for both framings (targets are at or above the floor).
-  for (const mode of [VIEW_MODES.wholeTrees, VIEW_MODES.floorCloseUp]) {
-    const f = cameraFraming(model, mode);
-    const lowest = applyCameraStep({ azimuthRad: 0, polarRad: f.polarRad, distanceM: f.maxDistanceM }, { azimuthRad: 0, polarRad: 10, zoomFactor: 1 },
-      { ...limits, minDistanceM: f.minDistanceM, maxDistanceM: f.maxDistanceM });
-    assert.ok(f.targetY + lowest.distanceM * Math.cos(lowest.polarRad) > 0, mode);
+check('ghosts are two-pass silhouettes at the chosen strength; floor marks fade in with the flight; nothing is pickable', () => {
+  const stand = standFixture();
+  const layer = openLayer(stand);
+  const all = meshesOf(layer.group);
+  const depth = all.filter((o) => o.renderOrder === INSPECTION_ORDER.ghostDepth);
+  const colour = all.filter((o) => o.renderOrder === INSPECTION_ORDER.ghostColour);
+  assert.equal(depth.length, colour.length);
+  assert.ok(depth.length === 3, 'asset bark + foliage, procedural crown');
+  for (const m of depth) assert.ok(m.material.colorWrite === false && m.material.depthWrite === true, 'depth pass writes depth only');
+  for (const m of colour) assert.ok(m.material.colorWrite !== false && m.material.depthWrite === false && m.material.transparent, 'colour pass');
+  assert.ok(INSPECTION_ORDER.footprint < INSPECTION_ORDER.dot && INSPECTION_ORDER.dot < INSPECTION_ORDER.ghostDepth && INSPECTION_ORDER.ghostDepth < INSPECTION_ORDER.ghostColour);
+  assert.ok(INSPECTION_ORDER.ghostColour < 45, 'the stand competitor badges (render order 45) stay on top');
+  // At progress 0 nothing but the solid trees shows (they match the stand trees underneath).
+  assert.ok(colour.every((m) => m.visible === false));
+  const footprints = all.filter((o) => o.renderOrder === INSPECTION_ORDER.footprint);
+  assert.equal(footprints.length, 1 + 3 + 2, 'one true crown footprint per drawn tree (Crop Tree, 3 competitors, 2 neighbours)');
+  assert.ok(footprints.every((o) => o.material.opacity === 0));
+  layer.setProgress(1);
+  for (const m of colour) assert.equal(m.material.opacity, GHOST_OPACITY.subtle);
+  const foliageColour = colour.find((m) => m.material.name.includes('asset-foliage'));
+  assert.ok(Math.abs(foliageColour.material.alphaTest - 0.45 * GHOST_OPACITY.subtle) < 1e-12, 'leaf cut-out scaled with the ghost opacity');
+  assert.ok(footprints.some((o) => o.material.opacity === INSPECTION_DISPLAY.footprintOpacity.crop));
+  assert.ok(all.filter((o) => o.renderOrder === INSPECTION_ORDER.dot).every((o) => o.material.opacity === 1), 'dark stem dots fully in');
+  for (const name of GHOST_STRENGTHS) {
+    assert.equal(layer.setGhostStrength(name), true);
+    for (const m of colour) assert.equal(m.material.opacity, GHOST_OPACITY[name], name);
   }
+  assert.equal(layer.setGhostStrength('loud'), false);
+  layer.setProgress(0.5);
+  for (const m of colour) assert.equal(m.material.opacity, GHOST_OPACITY.firm * 0.5);
+  // Solid copies stay solid: same opacity / transparency as the stand's own materials.
+  const solid = all.filter((o) => o.isInstancedMesh && o.renderOrder === 0);
+  assert.ok(solid.length > 0 && solid.every((m) => m.material.opacity === 1 && m.material.transparent === false));
+  // Picking: every object's raycast is a no-op.
+  for (const o of all.filter((x) => x.isMesh || x.isLine)) {
+    const hits = [];
+    o.raycast({}, hits);
+    assert.equal(hits.length, 0);
+  }
+  layer.dispose();
 });
 
-check('open refuses a missing host or model before creating anything', () => {
-  let created = 0;
-  const createCanvas = () => { created += 1; return fakeCanvas(null); };
-  assert.throws(() => openTurntable({ model, createCanvas }), /host/);
-  assert.throws(() => openTurntable({ host: fakeHost(), model: null, createCanvas }), /model/);
-  assert.equal(created, 0);
+check('the footprints lie on the drawn ground relief at the engine crown radius', () => {
+  const stand = standFixture();
+  const groundAt = (x, z) => 0.01 * x + 0.02 * z;
+  const layer = openLayer(stand);
+  const crop = model.crop;
+  const disc = meshesOf(layer.group).filter((o) => o.renderOrder === INSPECTION_ORDER.footprint).pop(); // the Crop Tree's, drawn last
+  const pos = disc.geometry.getAttribute('position');
+  let maxR = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    maxR = Math.max(maxR, Math.hypot(x - crop.xM, z + crop.zM));
+    assert.ok(Math.abs(y - (groundAt(x, z) + INSPECTION_DISPLAY.footprintLiftM)) < 1e-4, 'vertex on the ground');
+  }
+  assert.ok(Math.abs(maxR - crop.radiusM) < 1e-4, 'outer edge = the engine crown radius ' + crop.radiusM);
+  layer.dispose();
+});
+
+check('20 open / close cycles: every layer geometry and material released exactly once, the stand\'s own never touched', () => {
+  const stand = standFixture();
+  const sharedCounts = watchDisposals([...stand.shared.geometries, ...stand.shared.materials]);
+  const sharedBefore = new Map(stand.shared.materials.map((m) => [m, snapshotMaterial(m)]));
+  for (let cycle = 0; cycle < 20; cycle++) {
+    const parent = new Group();
+    const layer = openLayer(stand, { ghostStrength: GHOST_STRENGTHS[cycle % 3] });
+    parent.add(layer.group);
+    layer.setProgress(cycle % 2 ? 1 : 0.4);
+    const owned = [];
+    for (const o of meshesOf(layer.group)) {
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) owned.push(m);
+      if (!stand.shared.geometries.includes(o.geometry)) owned.push(o.geometry);
+    }
+    const instanced = meshesOf(layer.group).filter((o) => o.isInstancedMesh);
+    const counts = watchDisposals(owned);
+    const meshCounts = watchDisposals(instanced);
+    assert.ok(layer.stats().liveResources > 0);
+    const released = layer.dispose();
+    assert.ok(released > 0);
+    assert.equal(layer.dispose(), 0, 'a second dispose does nothing');
+    for (const [r, n] of counts) assert.equal(n, 1, 'released once: ' + (r.name || r.type));
+    for (const [, n] of meshCounts) assert.equal(n, 1, 'instance buffers released once');
+    assert.equal(layer.group.children.length, 0);
+    assert.equal(layer.group.parent, null, 'the layer leaves the scene');
+    assert.equal(parent.children.length, 0);
+    assert.equal(layer.stats().liveResources, 0);
+    assert.equal(layer.stats().failedReleases, 0);
+    assert.equal(layer.setProgress(1), layer.progress, 'a disposed layer ignores progress');
+    assert.equal(layer.setGhostStrength('firm'), false);
+  }
+  for (const [r, n] of sharedCounts) assert.equal(n, 0, 'stand resource never released by the inspection: ' + (r.name || r.type));
+  for (const [m, snap] of sharedBefore) assert.deepEqual(snapshotMaterial(m), snap, 'stand material unchanged: ' + m.name);
+});
+
+check('a layer without a model refuses to build; one with no stand data still draws the floor marks', () => {
+  assert.throws(() => createInspectionLayer({}), /model/);
+  assert.throws(() => createInspectionLayer(), /model/);
+  const bare = createInspectionLayer({ model });
+  assert.equal(bare.stats().footprints, 6);
+  assert.equal(bare.stats().solidTrees, 0);
+  bare.dispose();
+});
+
+// ---- The separate turntable canvas is retired --------------------------------------------------------------------------------
+check('no separate canvas, renderer, OrbitControls or cone placeholder is left in the module', () => {
+  const src = readFileSync(new URL('../../src/Ui/multi/map/view25d/turntable.js', import.meta.url), 'utf8');
+  const code = src.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
+  for (const gone of ['WebGLRenderer', 'OrbitControls', 'ConeGeometry', 'createElement', 'getContext', 'PerspectiveCamera', 'requestAnimationFrame']) {
+    assert.ok(!code.includes(gone), gone + ' is gone');
+  }
+  for (const gone of ['openTurntable', 'createTurntableControls', 'releaseWebGLContext', 'cameraFraming']) {
+    assert.equal(Object.hasOwn(TurntableModule, gone), false, gone + ' is no longer exported');
+  }
 });
 
 console.log(`crop-turntable: ${passed} checks PASS`);

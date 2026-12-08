@@ -1,39 +1,42 @@
-// Crop Tree turntable inspection, Style E "Grounded Ghosts" (task crop-turntable-style-e, 2026-12-08).
+// Crop Tree inspection inside the live 2.5D stand view (task instand-crop-flyin-v1, 2026-12-08).
 //
-// PRESENTATION ONLY (D-020). The player walks around one selected Crop Tree, its ranked competitors 1-5 and the living trees
-// near it, to judge crown overlap and open ground. Nothing here computes forestry, competition, growth, shares or money:
-// main.js hands in the frozen MapFrame items and the engine competition report, and this module only chooses what to draw
-// and how. Style E (from the Round 3 turntable mockup: the floor footprints of Style D plus faint height context):
-//   - every living tree has its true crown-radius footprint disc on the floor, with a crisp rim;
-//   - a dark living-bark dot marks where each stem meets the ground (stumps are pale, so the two never read alike);
-//   - a faint see-through silhouette rises from each dot to show how tall that tree is (Ghost strength 10 / 16 / 22 %);
-//   - trees felled in an earlier thinning are pale cut stumps only, with no footprint and no silhouette;
-//   - numbered badges 1-5 float above the competitors, in exactly the order the engine sent.
+// This replaces the separate turntable pop-up (its own WebGL canvas and placeholder cone trees). The stand's own camera
+// flies onto the selected Crop Tree and the real 3D trees already in the stand are the ones the player inspects:
+//   - the Crop Tree and its engine-ranked competitors stay solid (real models, real textures);
+//   - living non-competitor trees within the inspection radius (9.5 m, every drawn rack in the shared coordinate frame) turn
+//     into faint see-through silhouettes of the same models (Ghost strength 10 / 16 / 22 %);
+//   - every one of those trees gets its true engine crown-radius footprint on the floor and a dark stem-contact dot;
+//   - cut stumps from earlier thinnings inside the radius stay as they are (solid, no footprint);
+//   - everything else (distant trees, markers, the countryside surround) fades out, and on exit every material, opacity,
+//     depthWrite, alphaTest and visibility flag is put back exactly as it was.
 //
-// The module has two halves:
-//   1. buildTurntableModel(): plain frozen display records (pure, no DOM, unit-tested in tests/crop-turntable/).
-//   2. openTurntable(): a small Three.js scene in its own canvas. Every geometry, material, texture, the renderer, the
-//      camera controls, the listeners and the animation frame are registered with one resource tracker, so closing the
-//      view releases each of them exactly once (a second dispose does nothing) and a failed open releases what it made.
+// PRESENTATION ONLY (D-020). Nothing here computes forestry, spacing, competition, growth, shares or money: main.js hands in
+// the frozen MapFrame items and the engine competition report, and this module only chooses what to draw and how.
 //
-// This module imports only the vendored Three.js and OrbitControls. main.js loads it lazily, so a 2D session never loads WebGL.
-import { BufferGeometry, CanvasTexture, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DirectionalLight, Float32BufferAttribute, HemisphereLight, LineBasicMaterial, LineLoop, LinearFilter, Mesh, MeshBasicMaterial, MeshLambertMaterial, PerspectiveCamera, SRGBColorSpace, Scene, Sprite, SpriteMaterial, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
-import { OrbitControls } from './vendor/OrbitControls.js';
+// The module has three parts:
+//   1. buildTurntableModel() and the other pure helpers (display model, camera framing, flight path, keyboard steps). No DOM,
+//      no WebGL; unit-tested in tests/crop-turntable/.
+//   2. createMaterialFader(): fades a set of scene groups by their materials and restores them exactly.
+//   3. createInspectionLayer(): the solid / ghost tree copies, floor footprints and stem dots, added to the stand scene by
+//      adapter.js. Every geometry and material it creates is registered with one resource tracker and released exactly once.
+//
+// This module imports only the vendored Three.js (no OrbitControls, no renderer, no canvas).
+import { BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, Group, InstancedMesh, LineBasicMaterial, LineLoop, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial } from './vendor/three.module.min.js';
 
 // ---- Display constants ---------------------------------------------------------------------------------------------------
 
-// Which surrounding trees to draw: those whose engine xM / zM lie within this straight-line distance of the Crop Tree. This is
-// presentation geometry (how much of the stand fits on the turntable), not a forestry rule. 9.5 m matches the mockup disc.
+// Which surrounding trees count as "near": those whose engine xM / zM lie within this straight-line distance of the Crop Tree.
+// This is presentation geometry (how much of the stand the inspection keeps), not a forestry rule.
 export const NEIGHBOUR_RADIUS_M = 9.5;
 
-// Ghost strength: the opacity of the neighbour silhouettes. Subtle is the default so the floor footprints stay the main cue.
+// Ghost strength: the opacity of the near-neighbour silhouettes. Subtle is the default so the floor footprints stay the main cue.
 export const GHOST_OPACITY = Object.freeze({ subtle: 0.10, medium: 0.16, firm: 0.22 });
 export const GHOST_STRENGTHS = Object.freeze(['subtle', 'medium', 'firm']);
 export const DEFAULT_GHOST_STRENGTH = 'subtle';
 export const GHOST_LABELS = Object.freeze({ subtle: 'Subtle 10%', medium: 'Medium 16%', firm: 'Firm 22%' });
 
-// The two camera framings. Whole trees fits the tallest tree; Floor close-up fills the stage with the floor and lets tall
-// tops run off the top edge.
+// The two camera framings. Whole trees fits the tallest tree; Floor close-up fills the view with the floor and lets tall tops
+// run off the top edge.
 export const VIEW_MODES = Object.freeze({ wholeTrees: 'whole-trees', floorCloseUp: 'floor-close-up' });
 export const DEFAULT_VIEW_MODE = VIEW_MODES.wholeTrees;
 
@@ -41,46 +44,40 @@ export const DEFAULT_VIEW_MODE = VIEW_MODES.wholeTrees;
 export const LIVING_STATUSES = Object.freeze(['Living', 'PendingFell', 'ApprovedFell']);
 const FELLED_STATUS = 'Felled';
 
-export const TURNTABLE_DISPLAY = Object.freeze({
-  // The Crop Tree and its competitors are drawn firmer than the neighbour ghosts so the main six stay easy to pick out.
-  focusSilhouetteOpacity: 0.5,
+export const INSPECTION_DISPLAY = Object.freeze({
   footprintOpacity: Object.freeze({ crop: 0.34, competitor: 0.3, neighbour: 0.2 }),
-  footprintY: 0.03, // just above the ground plane
-  rimY: 0.045,
-  dotHeightM: 0.12,
-  dotMinRadiusM: 0.12, // marker size when the stem is thinner than this, or has no recorded diameter
-  stumpHeightM: 0.4, // how far a cut stump stands above the floor (display only)
-  stemMinWidthM: 0.12,
+  footprintLiftM: 0.07, // above the drawn ground, so the disc never sinks into the floor relief
+  rimLiftM: 0.09,
+  footprintSegments: 48,
+  dotHeightM: 0.16,
+  dotMinRadiusM: 0.16, // marker size when the stem is thinner than this, or has no recorded diameter
+  dotStemFactor: 1.5, // the dot is a little wider than the stem so it shows round a solid trunk
   groundMarginM: 1.5,
-  badgeLiftM: 1.2,
-  badgeSizePx: 28,
-  badgeTilePx: 96,
+  badgeLiftM: 1.6, // same lift as the stand's competitor badges, so whole-tree framing keeps them in view
+  // Camera angles in the inspection (radians off vertical). The stand view's own limits still apply.
+  wholeTreesPolarRad: (62 * Math.PI) / 180,
+  floorCloseUpPolarRad: (48 * Math.PI) / 180,
   minPolarRad: 0.2, // about 11 degrees off vertical
-  maxPolarRad: 1.4, // about 80 degrees off vertical: the camera stays above the floor
-  initialAzimuthRad: (20 * Math.PI) / 180, // start a little east of due south, looking north
+  // Extra turn while gliding in, so the camera comes "down and around" onto the tree instead of straight in.
+  approachTurnRad: (20 * Math.PI) / 180,
+  flightMs: 1100,
+  reframeMs: 450,
+  minReturnMs: 380, // a reverse from very early in the flight still glides, just more briefly
+  minHalfHeightM: 2.5, // closest keyboard / wheel zoom (visible half-height in metres)
 });
 
 // Colours. Crop Tree gold matches the page's --crop accent; competitors get five distinct warm-to-cool tints by rank; plain
-// neighbours stay neutral. Living-bark dots are dark, felled stumps pale and weathered.
+// neighbours stay neutral. Stem-contact dots are dark bark.
 export const TURNTABLE_COLOURS = Object.freeze({
-  background: '#18241f',
-  ground: '#4f5747',
   crop: '#f5d57a',
   competitors: Object.freeze(['#e07a5f', '#e9a03b', '#c9c25a', '#5fb3a1', '#86a6dc']),
   neighbour: '#a9c3b0',
-  neighbourGhost: '#d6e6da',
   bark: '#2a1f17',
-  stumpSide: '#9e917a',
-  stumpCutFace: '#ddd0ad',
-  stumpRing: '#8c7856',
-  badgeFill: '#10202f',
-  badgeRim: '#f1e2b6',
-  badgeText: '#ffffff',
 });
 
-// Draw order (renderOrder) for the see-through layers: footprint -> silhouette -> dot -> badge. Three.js draws every
-// transparent object after the opaque ones, sorted by renderOrder first, so these numbers fix the layering.
-const ORDER = Object.freeze({ ground: 0, footprint: 1, rim: 2, silhouette: 3, dot: 4, badge: 5 });
+// Draw order (renderOrder) for the see-through inspection layers. Three.js draws every transparent object after the opaque
+// ones, sorted by renderOrder first. The stand's competitor badges use 45, so they stay on top of all of these.
+export const INSPECTION_ORDER = Object.freeze({ footprint: 30, rim: 31, dot: 32, ghostDepth: 33, ghostColour: 34 });
 
 // ---- 1. The display model (pure) -----------------------------------------------------------------------------------------
 
@@ -92,7 +89,7 @@ function isLivingItem(item) {
   return LIVING_STATUSES.includes(item.status);
 }
 
-// A tree can be drawn in 3D only with a recorded height and crown radius. Missing is never treated as zero.
+// A tree can be drawn with a footprint only with a recorded height and crown radius. Missing is never treated as zero.
 function hasDrawableSize(item) {
   return isNumber(item.heightM) && isNumber(item.radiusM);
 }
@@ -122,7 +119,7 @@ function stumpDiameterM(item) {
   return null;
 }
 
-// A felled tree's record carries no crown radius or height on purpose: a stump never gets a footprint or a silhouette.
+// A felled tree's record carries no crown radius or height on purpose: a stump never gets a footprint.
 function stumpRecord(item, diameterM) {
   return Object.freeze({
     treeId: item.treeId,
@@ -147,7 +144,7 @@ function competitorRecord(entry, index, item) {
 
 // Which racks fed the view. frameData.racks is [{ areaId, label, items }] for every rack of the woodland, selected rack first.
 // A rack whose detail the page has not loaded (single-rack view asks the server for the visible rack only) comes with no
-// items, and a rack with no items counts as not loaded: any trees it has are not on the turntable. Only counting, no maths.
+// items, and a rack with no items counts as not loaded: any trees it has are not in the inspection. Only counting, no maths.
 // A plain frameData.items list (no racks) is taken as one rack that is the whole woodland.
 function rackContextOf(frameData) {
   if (!Array.isArray(frameData.racks)) {
@@ -261,8 +258,8 @@ function joinLabels(labels) {
   return labels.slice(0, -1).join(', ') + ' and ' + labels[labels.length - 1];
 }
 
-// The plain-English note the overlay shows next to the counts when some racks' trees are not on the turntable, or null when
-// the context is complete (then nothing extra is said).
+// The plain-English note shown next to the counts when some racks' trees are not in the inspection, or null when the context
+// is complete (then nothing extra is said).
 export function contextCaveat(model) {
   if (!model || model.contextComplete) return null;
   const others = model.racksTotal - model.racksLoaded === 1 ? 'the other rack' : 'the other racks';
@@ -270,13 +267,22 @@ export function contextCaveat(model) {
     ' are not shown, so bare floor may not be open ground.';
 }
 
-// ---- Camera framing (pure, deterministic) --------------------------------------------------------------------------------
+// The tree ids the inspection keeps, by how they are drawn. solid: the Crop Tree and the drawn competitors; ghost: the near
+// neighbours; stump: cut stumps inside the radius. Built from the model only (pure).
+export function inspectionTreeSets(model) {
+  const solid = new Set([model.crop.treeId, ...model.competitors.map((c) => c.treeId)]);
+  const ghost = new Set(model.neighbours.map((t) => t.treeId));
+  const stump = new Set(model.stumps.map((s) => s.treeId));
+  return Object.freeze({ solid, ghost, stump });
+}
+
+// ---- Camera framing and flight (pure, deterministic) --------------------------------------------------------------------
 
 function livingTreesOf(model) {
   return [model.crop, ...model.competitors.map((c) => c.tree), ...model.neighbours];
 }
 
-// Radius of the floor disc: far enough to hold every drawn footprint and stump, never smaller than the neighbour radius.
+// Radius of the floor area to show: far enough to hold every drawn footprint and stump, never smaller than the neighbour radius.
 export function groundRadiusOf(model) {
   let furthest = model.neighbourRadiusM;
   for (const t of livingTreesOf(model)) {
@@ -285,49 +291,93 @@ export function groundRadiusOf(model) {
   for (const s of model.stumps) {
     furthest = Math.max(furthest, Math.hypot(s.xM - model.crop.xM, s.zM - model.crop.zM) + s.stumpDiameterM / 2);
   }
-  return furthest + TURNTABLE_DISPLAY.groundMarginM;
+  return furthest + INSPECTION_DISPLAY.groundMarginM;
 }
 
-// { targetY, fovDeg, distanceM, polarRad, minDistanceM, maxDistanceM } for a view mode.
-// Whole trees: aim at mid-height and stand back until a sphere around the floor disc and the tallest tree (with its badge)
-// fits the lens from any side, so no top or badge is cut off. Floor close-up: aim at the floor with a narrower lens so the
-// floor disc fills the stage and tall tops run off the top edge.
-export function cameraFraming(model, viewMode) {
-  const groundRadius = groundRadiusOf(model);
-  const tallestM = Math.max(...livingTreesOf(model).map((t) => t.heightM));
+// Framing for the stand's orthographic camera: { targetY (metres above the Crop Tree's ground), polarRad, halfHeightM (the
+// visible half-height the zoom must give), minHalfHeightM, maxHalfHeightM }. aspect = viewport width / height.
+// Whole trees: aim at mid-height and show the floor disc plus the tallest tree and its badge from any side. With the camera
+// polarRad off vertical, a tree of height h covers h * sin(polar) on screen and the floor disc 2R * cos(polar), so the union
+// spans 2R cos + top sin, centred top/2 above the ground. Floor close-up: aim just above the floor with the disc filling the
+// view, so tall tops run off the top edge.
+export function inspectionFraming(model, viewMode, aspect) {
+  const D = INSPECTION_DISPLAY;
+  const R = groundRadiusOf(model);
+  const a = isNumber(aspect) && aspect > 0.3 ? aspect : 1.6;
   const closeUp = viewMode === VIEW_MODES.floorCloseUp;
-  const fovDeg = closeUp ? 30 : 40;
-  const halfFov = (fovDeg * Math.PI) / 360;
-  const sceneTopM = tallestM + TURNTABLE_DISPLAY.badgeLiftM + 1;
-  const targetY = closeUp ? 0.6 : sceneTopM / 2;
-  const distanceM = closeUp
-    ? (groundRadius * 0.92) / Math.tan(halfFov)
-    : (Math.hypot(groundRadius, sceneTopM / 2) / Math.sin(halfFov)) * 1.02;
+  const polarRad = closeUp ? D.floorCloseUpPolarRad : D.wholeTreesPolarRad;
+  let targetY;
+  let halfHeightM;
+  if (closeUp) {
+    targetY = 0.6;
+    halfHeightM = Math.max(R * Math.cos(polarRad), R / a) * 0.92;
+  } else {
+    const tallestM = Math.max(...livingTreesOf(model).map((t) => t.heightM));
+    const topM = tallestM + D.badgeLiftM + 1;
+    targetY = topM / 2;
+    halfHeightM = Math.max((topM * Math.sin(polarRad) + 2 * R * Math.cos(polarRad)) / 2, R / a) * 1.06;
+  }
   return Object.freeze({
     targetY,
-    fovDeg,
-    distanceM,
-    polarRad: closeUp ? (50 * Math.PI) / 180 : (64 * Math.PI) / 180,
-    minDistanceM: 3,
-    maxDistanceM: distanceM * 2.5,
+    polarRad,
+    halfHeightM,
+    minHalfHeightM: D.minHalfHeightM,
+    maxHalfHeightM: halfHeightM * 2.5,
   });
+}
+
+// Smooth start and finish for the single eased flight.
+export function easeInOutCubic(t) {
+  const x = Math.min(1, Math.max(0, t));
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+// Shortest way round from angle a to angle b (radians), so the camera never spins the long way.
+export function shortestAngleDelta(a, b) {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+// One camera pose along the flight. Poses: { x, y, z (the orbit target), zoom, polarRad, azimuthRad }. t is already eased.
+// Zoom moves geometrically (equal ratios per step), which reads as a steady glide in rather than a lurch at the end.
+export function flightPose(from, to, t) {
+  const k = Math.min(1, Math.max(0, t));
+  const zoom = from.zoom > 0 && to.zoom > 0 ? from.zoom * Math.pow(to.zoom / from.zoom, k) : from.zoom + (to.zoom - from.zoom) * k;
+  return Object.freeze({
+    x: from.x + (to.x - from.x) * k,
+    y: from.y + (to.y - from.y) * k,
+    z: from.z + (to.z - from.z) * k,
+    zoom,
+    polarRad: from.polarRad + (to.polarRad - from.polarRad) * k,
+    azimuthRad: from.azimuthRad + shortestAngleDelta(from.azimuthRad, to.azimuthRad) * k,
+  });
+}
+
+// How long the reverse flight takes from `progress` (0 = at the saved stand view, 1 = fully in): proportional, never shorter
+// than minReturnMs, and 0 when motion is reduced.
+export function returnDurationMs(progress, reducedMotion) {
+  if (reducedMotion) return 0;
+  const p = Math.min(1, Math.max(0, Number(progress) || 0));
+  return Math.max(INSPECTION_DISPLAY.minReturnMs, INSPECTION_DISPLAY.flightMs * p);
 }
 
 // ---- Keyboard camera (pure) ----------------------------------------------------------------------------------------------
 
-// Keyboard path for the same orbit and zoom the mouse gives (the page sends these keys only while the overlay is open):
+// Keyboard path for the same orbit and zoom the mouse gives (the page sends these keys only while the inspection is open):
 // Left / Right walk around the Crop Tree, Up / Down look from higher or lower, + (or =) zooms in and - zooms out.
 export const CAMERA_KEY_STEPS = Object.freeze({
   azimuthRad: (15 * Math.PI) / 180,
   polarRad: (5 * Math.PI) / 180,
-  zoomFactor: 0.85, // distance multiplier for one "zoom in" press
+  zoomFactor: 0.85, // visible-size multiplier for one "zoom in" press
 });
 
 // Returns { azimuthRad, polarRad, zoomFactor } for a KeyboardEvent.key, or null for any other key. Increasing the azimuth moves
 // the camera to its right around the tree, so Right arrow walks right; a smaller polar angle is a higher camera, so Up arrow
 // looks from higher.
 // modifiers (a KeyboardEvent or { ctrlKey, metaKey, altKey }): any Ctrl, Meta or Alt chord returns null on purpose, so the page
-// leaves it to the browser - Ctrl/Cmd with + / = / - is browser zoom and Alt+arrows is history navigation, and the turntable
+// leaves it to the browser - Ctrl/Cmd with + / = / - is browser zoom and Alt+arrows is history navigation, and the inspection
 // must never hijack them. Shift is allowed, because + needs Shift on many keyboards.
 export function cameraKeyStep(key, modifiers = {}) {
   if (modifiers && (modifiers.ctrlKey || modifiers.metaKey || modifiers.altKey)) return null;
@@ -348,22 +398,22 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
-// view: { azimuthRad, polarRad, distanceM } around the target; limits: { minPolarRad, maxPolarRad, minDistanceM, maxDistanceM }
-// (the same clamps the mouse controls use, so the camera never goes below the floor). Returns the next view.
+// view: { azimuthRad, polarRad, halfHeightM } around the target (halfHeightM = visible half-height; smaller is closer);
+// limits: { minPolarRad, maxPolarRad, minHalfHeightM, maxHalfHeightM } (the same clamps the mouse controls use, so the camera
+// never goes below the floor). Returns the next view.
 export function applyCameraStep(view, step, limits) {
   return Object.freeze({
     azimuthRad: view.azimuthRad + step.azimuthRad,
     polarRad: clamp(view.polarRad + step.polarRad, limits.minPolarRad, limits.maxPolarRad),
-    distanceM: clamp(view.distanceM * step.zoomFactor, limits.minDistanceM, limits.maxDistanceM),
+    halfHeightM: clamp(view.halfHeightM * step.zoomFactor, limits.minHalfHeightM, limits.maxHalfHeightM),
   });
 }
 
 // ---- Resource tracker ----------------------------------------------------------------------------------------------------
 
-// Registers everything that must be released when the view closes. add(label, resource) accepts an object with dispose() or
-// a release function, and returns the resource. disposeAll() releases each entry exactly once, newest first (listeners and
-// the animation frame go before the renderer), and a second call does nothing. Anything added after disposeAll() is released
-// at once, so a late callback cannot leak.
+// Registers everything that must be released when the inspection closes. add(label, resource) accepts an object with
+// dispose() or a release function, and returns the resource. disposeAll() releases each entry exactly once, newest first, and
+// a second call does nothing. Anything added after disposeAll() is released at once, so a late callback cannot leak.
 export function createResourceTracker() {
   const entries = [];
   const seen = new Set();
@@ -374,7 +424,7 @@ export function createResourceTracker() {
   function releaseFunctionOf(label, resource) {
     if (typeof resource === 'function') return resource;
     if (resource && typeof resource.dispose === 'function') return () => resource.dispose();
-    throw new TypeError('Turntable resource "' + label + '" has no dispose()');
+    throw new TypeError('Inspection resource "' + label + '" has no dispose()');
   }
 
   function runRelease(label, release) {
@@ -418,494 +468,434 @@ export function createResourceTracker() {
   };
 }
 
-// ---- 2. The live view ----------------------------------------------------------------------------------------------------
+// ---- 2. Material fader ---------------------------------------------------------------------------------------------------
 
-function defaultCreateCanvas(host) {
-  const doc = host && host.ownerDocument ? host.ownerDocument : (typeof document !== 'undefined' ? document : null);
-  if (!doc) throw new Error('No document to create the turntable canvas');
-  return doc.createElement('canvas');
+function materialsOf(obj) {
+  if (!obj || !obj.material) return [];
+  return Array.isArray(obj.material) ? obj.material.filter(Boolean) : [obj.material];
 }
 
-// A unit circle (radius 1) lying flat on the floor, as a line loop: scaled by a crown radius it draws a crisp 1-pixel rim
-// whatever the zoom (a ring mesh would get thicker as it grows).
-function unitFloorCircle(segments) {
-  const points = [];
+// Fades every drawn object under `roots` (Three.js objects or null) by its materials, and puts every touched property back
+// exactly on restore(). options.keep(obj) -> true leaves an object (and every material it uses) alone: the forest floor, the
+// racks and the competitor badges stay as they are. Objects that are already hidden (pick proxies, empty LOD batches) are left
+// alone too, and are never shown by restore().
+// setAmount(a): 1 = as before, 0 = gone. Materials keep their own opacity scaled by a, become transparent while a < 1, and
+// scale a positive alphaTest with a (a leaf cut-out compares opacity x texture alpha, so an unscaled threshold would make the
+// foliage vanish all at once). At a = 0 the objects are also hidden, so they cost nothing to draw.
+// The stand shares materials between many objects, so each material is recorded and restored once.
+export function createMaterialFader(roots, options = {}) {
+  const keep = typeof options.keep === 'function' ? options.keep : () => false;
+  const kept = new Set();
+  const candidates = [];
+  for (const root of roots || []) {
+    if (!root || typeof root.traverse !== 'function') continue;
+    root.traverse((obj) => {
+      const mats = materialsOf(obj);
+      if (mats.length === 0) return;
+      if (keep(obj)) {
+        for (const m of mats) kept.add(m);
+        return;
+      }
+      if (obj.visible) candidates.push(obj);
+    });
+  }
+  const objects = [];
+  const materials = new Map();
+  for (const obj of candidates) {
+    const mats = materialsOf(obj).filter((m) => !kept.has(m));
+    if (mats.length === 0) continue; // every material it uses is also on a kept object
+    objects.push({ obj, visible: obj.visible });
+    for (const m of mats) {
+      if (!materials.has(m)) materials.set(m, { transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite, alphaTest: m.alphaTest });
+    }
+  }
+  let amount = 1;
+  let restored = false;
+
+  function setAmount(next) {
+    if (restored) return amount;
+    const a = Math.min(1, Math.max(0, Number(next)));
+    if (!Number.isFinite(a)) return amount;
+    amount = a;
+    for (const [m, s] of materials) {
+      const transparent = s.transparent || a < 1;
+      if (m.transparent !== transparent) {
+        m.transparent = transparent;
+        m.needsUpdate = true;
+      }
+      m.opacity = s.opacity * a;
+      // Keep a positive threshold positive, so the cut-out shader variant never changes mid-fade.
+      if (s.alphaTest > 0) m.alphaTest = Math.max(1e-3, s.alphaTest * a);
+    }
+    for (const e of objects) e.obj.visible = a > 0 && e.visible;
+    return amount;
+  }
+
+  function restore() {
+    if (restored) return false;
+    restored = true;
+    for (const [m, s] of materials) {
+      if (m.transparent !== s.transparent) m.needsUpdate = true;
+      m.transparent = s.transparent;
+      m.opacity = s.opacity;
+      m.depthWrite = s.depthWrite;
+      m.alphaTest = s.alphaTest;
+    }
+    for (const e of objects) e.obj.visible = e.visible;
+    amount = 1;
+    return true;
+  }
+
+  return {
+    setAmount,
+    restore,
+    get amount() { return amount; },
+    get restored() { return restored; },
+    stats() {
+      return { objects: objects.length, materials: materials.size, keptMaterials: kept.size, amount, restored };
+    },
+  };
+}
+
+// ---- 3. The inspection layer (added to the stand scene) ------------------------------------------------------------------
+
+// A disc of radius r round (x, z) whose vertices sit on the drawn ground (groundAt), so the footprint follows the floor relief.
+// Two rings (r / 2 and r) round a centre vertex.
+function conformedDiscGeometry(x, z, r, groundAt, lift, segments) {
+  const pos = [x, groundAt(x, z) + lift, z];
+  for (const ringR of [r * 0.5, r]) {
+    for (let i = 0; i < segments; i += 1) {
+      const a = (i / segments) * Math.PI * 2;
+      const px = x + Math.cos(a) * ringR;
+      const pz = z + Math.sin(a) * ringR;
+      pos.push(px, groundAt(px, pz) + lift, pz);
+    }
+  }
+  const index = [];
+  const inner = (i) => 1 + (i % segments);
+  const outer = (i) => 1 + segments + (i % segments);
+  for (let i = 0; i < segments; i += 1) {
+    index.push(0, inner(i + 1), inner(i));
+    index.push(inner(i), inner(i + 1), outer(i + 1));
+    index.push(inner(i), outer(i + 1), outer(i));
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+// The rim of that disc, as a line loop on the ground: a crisp 1-pixel outline whatever the zoom.
+function conformedRimGeometry(x, z, r, groundAt, lift, segments) {
+  const pos = [];
   for (let i = 0; i < segments; i += 1) {
     const a = (i / segments) * Math.PI * 2;
-    points.push(Math.cos(a), 0, Math.sin(a));
+    const px = x + Math.cos(a) * r;
+    const pz = z + Math.sin(a) * r;
+    pos.push(px, groundAt(px, pz) + lift, pz);
   }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute(points, 3));
-  return geometry;
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  return g;
 }
 
-// Shared shapes, each made once and scaled per tree.
-function createSharedGeometry(track, groundRadius) {
-  const ground = track('geometry:ground', new CircleGeometry(groundRadius, 96));
-  ground.rotateX(-Math.PI / 2);
-  const footprint = track('geometry:footprint', new CircleGeometry(1, 64));
-  footprint.rotateX(-Math.PI / 2);
-  const rim = track('geometry:rim', unitFloorCircle(96));
-  // Low-poly conifer crown: a cone of radius 1 and height 1 with its base at y = 0 (scaled by crown radius and length). It is
-  // open at the bottom: a closed base would add one more see-through layer per tree and band the ghost haze.
-  const crown = track('geometry:crown', new ConeGeometry(1, 1, 10, 1, true));
-  crown.translate(0, 0.5, 0);
-  const stem = track('geometry:stem', new CylinderGeometry(0.5, 0.5, 1, 8));
-  stem.translate(0, 0.5, 0);
-  const dot = track('geometry:dot', new CylinderGeometry(1, 1, 1, 20));
-  dot.translate(0, 0.5, 0);
-  // Cylinder groups: 0 = side, 1 = top (the cut face), 2 = bottom. The stump flares slightly towards the ground.
-  const stump = track('geometry:stump', new CylinderGeometry(1, 1.15, 1, 16));
-  stump.translate(0, 0.5, 0);
-  return { ground, footprint, rim, crown, stem, dot, stump };
-}
-
-function footprintFill(track, name, colour, opacity) {
-  // depthWrite off: overlapping footprints blend into each other (overlap reads darker) instead of hiding one another.
-  // polygonOffset keeps them from flickering against the ground plane they lie on.
-  return track('material:' + name, new MeshBasicMaterial({ color: new Color(colour), transparent: true, opacity, depthWrite: false,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
-}
-
-function footprintRim(track, name, colour) {
-  // Transparent (at 95 %) only so the rim is drawn in the same sorted pass, after the fills, and is never dimmed by them.
-  return track('material:' + name, new LineBasicMaterial({ color: new Color(colour), transparent: true, opacity: 0.95, depthWrite: false }));
-}
-
-function createMaterials(track, ghostStrength) {
-  const C = TURNTABLE_COLOURS;
-  const O = TURNTABLE_DISPLAY.footprintOpacity;
-  const competitorFill = C.competitors.map((c, i) => footprintFill(track, 'footprint-rank-' + (i + 1), c, O.competitor));
-  const competitorRim = C.competitors.map((c, i) => footprintRim(track, 'rim-rank-' + (i + 1), c));
-  const competitorSilhouette = C.competitors.map((c, i) => track('material:silhouette-rank-' + (i + 1), new MeshLambertMaterial({
-    color: new Color(c), transparent: true, opacity: TURNTABLE_DISPLAY.focusSilhouetteOpacity, depthWrite: false, flatShading: true })));
-  return {
-    ground: track('material:ground', new MeshLambertMaterial({ color: new Color(C.ground) })),
-    cropFill: footprintFill(track, 'footprint-crop', C.crop, O.crop),
-    cropRim: footprintRim(track, 'rim-crop', C.crop),
-    neighbourFill: footprintFill(track, 'footprint-neighbour', C.neighbour, O.neighbour),
-    neighbourRim: footprintRim(track, 'rim-neighbour', C.neighbour),
-    competitorFill,
-    competitorRim,
-    // Silhouettes never write depth: a see-through tree must not hide the footprints, dots or other silhouettes behind it.
-    cropSilhouette: track('material:silhouette-crop', new MeshLambertMaterial({ color: new Color(C.crop), transparent: true,
-      opacity: TURNTABLE_DISPLAY.focusSilhouetteOpacity, depthWrite: false, flatShading: true })),
-    competitorSilhouette,
-    ghost: track('material:silhouette-ghost', new MeshBasicMaterial({ color: new Color(C.neighbourGhost), transparent: true,
-      opacity: GHOST_OPACITY[ghostStrength], depthWrite: false })),
-    // The bark dot is marked transparent (fully opaque) only so it joins the sorted pass and is drawn after the silhouettes:
-    // a ghost passing in front can then never wash it out, and the stem's contact with the floor stays crisp.
-    bark: track('material:bark', new MeshLambertMaterial({ color: new Color(C.bark), transparent: true, opacity: 1 })),
-    stumpSide: track('material:stump-side', new MeshLambertMaterial({ color: new Color(C.stumpSide) })),
-    stumpCutFace: track('material:stump-cut-face', new MeshLambertMaterial({ color: new Color(C.stumpCutFace) })),
-    stumpRing: track('material:stump-ring', new LineBasicMaterial({ color: new Color(C.stumpRing) })),
-  };
-}
-
-// Scene position of a tree: metres east and south of the Crop Tree on one flat base plane (scene +z points south, as in the
-// 2.5D stand view, so the turntable is never mirrored). Elevation is not used: footprints compare like the 2D map.
-function scenePosition(tree, crop) {
-  return { x: tree.xM - crop.xM, z: -(tree.zM - crop.zM) };
-}
-
-function addFootprint(scene, shapes, fill, rim, tree, crop) {
-  const p = scenePosition(tree, crop);
-  const disc = new Mesh(shapes.footprint, fill);
-  disc.scale.set(tree.radiusM, 1, tree.radiusM);
-  disc.position.set(p.x, TURNTABLE_DISPLAY.footprintY, p.z);
-  disc.renderOrder = ORDER.footprint;
-  const ring = new LineLoop(shapes.rim, rim);
-  ring.scale.set(tree.radiusM, 1, tree.radiusM);
-  ring.position.set(p.x, TURNTABLE_DISPLAY.rimY, p.z);
-  ring.renderOrder = ORDER.rim;
-  scene.add(disc, ring);
-}
-
-// The silhouette: a cone crown from the recorded crown base (or from the floor when no crown base was recorded) to the
-// recorded height, plus a thin stem below the crown when there is one.
-function addSilhouette(scene, shapes, material, tree, crop) {
-  const p = scenePosition(tree, crop);
-  const base = isNumber(tree.crownBaseM) && tree.crownBaseM > 0 && tree.crownBaseM < tree.heightM ? tree.crownBaseM : 0;
-  const crown = new Mesh(shapes.crown, material);
-  crown.scale.set(tree.radiusM, tree.heightM - base, tree.radiusM);
-  crown.position.set(p.x, base, p.z);
-  crown.renderOrder = ORDER.silhouette;
-  scene.add(crown);
-  if (base > 0) {
-    const width = Math.max(TURNTABLE_DISPLAY.stemMinWidthM, isNumber(tree.dbhCm) ? tree.dbhCm / 100 : 0);
-    const stem = new Mesh(shapes.stem, material);
-    stem.scale.set(width, base, width);
-    stem.position.set(p.x, 0, p.z);
-    stem.renderOrder = ORDER.silhouette;
-    scene.add(stem);
-  }
-}
-
-function addBarkDot(scene, shapes, material, tree, crop) {
-  const p = scenePosition(tree, crop);
-  const r = Math.max(TURNTABLE_DISPLAY.dotMinRadiusM, isNumber(tree.dbhCm) ? tree.dbhCm / 200 : 0);
-  const dot = new Mesh(shapes.dot, material);
-  dot.scale.set(r, TURNTABLE_DISPLAY.dotHeightM, r);
-  dot.position.set(p.x, 0, p.z);
-  dot.renderOrder = ORDER.dot;
-  scene.add(dot);
-}
-
-// A pale weathered stump with a lighter cut face and one growth ring: no footprint, no silhouette.
-function addStump(scene, shapes, materials, stump, crop) {
-  const p = scenePosition(stump, crop);
-  const r = stump.stumpDiameterM / 2;
-  const h = TURNTABLE_DISPLAY.stumpHeightM;
-  const body = new Mesh(shapes.stump, [materials.stumpSide, materials.stumpCutFace, materials.stumpSide]);
-  body.scale.set(r, h, r);
-  body.position.set(p.x, 0, p.z);
-  const ring = new LineLoop(shapes.rim, materials.stumpRing);
-  ring.scale.set(r * 0.55, 1, r * 0.55);
-  ring.position.set(p.x, h + 0.005, p.z);
-  scene.add(body, ring);
-}
-
-// One round badge texture ("C" for the Crop Tree, 1-5 for competitors), drawn larger than shown so it stays crisp.
-function badgeTexture(track, createCanvas, host, text, rimColour) {
-  const S = TURNTABLE_DISPLAY.badgeTilePx;
-  const canvas = createCanvas(host);
-  canvas.width = S;
-  canvas.height = S;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  const C = TURNTABLE_COLOURS;
-  ctx.beginPath();
-  ctx.arc(S / 2, S / 2, S / 2 - 5, 0, Math.PI * 2);
-  ctx.fillStyle = C.badgeFill;
-  ctx.fill();
-  ctx.lineWidth = S * 0.09;
-  ctx.strokeStyle = rimColour;
-  ctx.stroke();
-  ctx.fillStyle = C.badgeText;
-  ctx.font = '800 ' + Math.round(S * 0.52) + 'px system-ui, "Segoe UI", Roboto, Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, S / 2, S / 2 + S * 0.03);
-  const texture = track('texture:badge-' + text, new CanvasTexture(canvas));
-  texture.colorSpace = SRGBColorSpace;
-  texture.generateMipmaps = false;
-  texture.minFilter = LinearFilter;
-  texture.magFilter = LinearFilter;
-  return texture;
-}
-
-// Badges keep a constant on-screen size (sizeAttenuation off), ignore depth so no crown can hide a number, and are never
-// pickable (raycast is a no-op; the turntable has no picking at all).
-function addBadge(scene, track, createCanvas, host, text, rimColour, tree, crop) {
-  const texture = badgeTexture(track, createCanvas, host, text, rimColour);
-  if (!texture) return null;
-  const material = track('material:badge-' + text, new SpriteMaterial({ map: texture, transparent: true, depthTest: false,
-    depthWrite: false, sizeAttenuation: false }));
-  const sprite = new Sprite(material);
-  const p = scenePosition(tree, crop);
-  sprite.position.set(p.x, tree.heightM + TURNTABLE_DISPLAY.badgeLiftM, p.z);
-  sprite.renderOrder = ORDER.badge;
-  sprite.raycast = () => {};
-  scene.add(sprite);
-  return sprite;
-}
-
-function buildScene(scene, track, createCanvas, host, model, ghostStrength) {
-  const crop = model.crop;
-  const shapes = createSharedGeometry(track, groundRadiusOf(model));
-  const materials = createMaterials(track, ghostStrength);
-
-  const ground = new Mesh(shapes.ground, materials.ground);
-  ground.renderOrder = ORDER.ground;
-  scene.add(ground);
-
-  // Neighbours first (neutral footprints and ghosts), then competitors by rank, then the Crop Tree on top.
-  for (const tree of model.neighbours) {
-    addFootprint(scene, shapes, materials.neighbourFill, materials.neighbourRim, tree, crop);
-    addSilhouette(scene, shapes, materials.ghost, tree, crop);
-    addBarkDot(scene, shapes, materials.bark, tree, crop);
-  }
-  const badges = [];
-  for (const c of model.competitors) {
-    const tint = (c.rank - 1) % TURNTABLE_COLOURS.competitors.length;
-    addFootprint(scene, shapes, materials.competitorFill[tint], materials.competitorRim[tint], c.tree, crop);
-    addSilhouette(scene, shapes, materials.competitorSilhouette[tint], c.tree, crop);
-    addBarkDot(scene, shapes, materials.bark, c.tree, crop);
-    badges.push(addBadge(scene, track, createCanvas, host, String(c.rank), TURNTABLE_COLOURS.badgeRim, c.tree, crop));
-  }
-  addFootprint(scene, shapes, materials.cropFill, materials.cropRim, crop, crop);
-  addSilhouette(scene, shapes, materials.cropSilhouette, crop, crop);
-  addBarkDot(scene, shapes, materials.bark, crop, crop);
-  badges.push(addBadge(scene, track, createCanvas, host, 'C', TURNTABLE_COLOURS.crop, crop, crop));
-  for (const stump of model.stumps) addStump(scene, shapes, materials, stump, crop);
-
-  return { materials, badges: badges.filter(Boolean) };
-}
-
-function addLights(scene) {
-  scene.add(new HemisphereLight(0xe4eee6, 0x3b3424, 1.4));
-  const sun = new DirectionalLight(0xfff0d6, 1.6);
-  sun.position.set(-30, 50, 25);
-  scene.add(sun);
-}
-
-// Asks the browser to drop a WebGL context now instead of whenever the canvas happens to be garbage-collected. Guarded,
-// because a stub or an already-lost context may not offer the extension. Returns true when loss was requested.
-export function releaseWebGLContext(gl) {
-  try {
-    const extension = gl && typeof gl.getExtension === 'function' ? gl.getExtension('WEBGL_lose_context') : null;
-    if (extension && typeof extension.loseContext === 'function') {
-      extension.loseContext();
-      return true;
-    }
-  } catch {
-    // the context may already be gone
-  }
-  return false;
-}
-
-// Builds the renderer on an already-acquired context. If construction throws there is no renderer to dispose, so nothing in
-// the tracker could hand the context back: release it here, then rethrow (the caller's tracker still removes the canvas).
-function createRenderer(canvas, gl) {
-  try {
-    return new WebGLRenderer({ canvas, context: gl, antialias: true });
-  } catch (error) {
-    releaseWebGLContext(gl);
-    throw error;
-  }
-}
-
-// Camera controls for the turntable, registered with the tracker so closing releases every listener they add.
-//
-// Why there are two tracker entries: the vendored OrbitControls (Three.js r180, not edited here) listens on the canvas's root
-// node - the document - for keydown in the capture phase, and when Control goes down it also adds a capture keyup listener
-// there. Its disconnect() removes the keydown listener but not that keyup listener, and the keyup handler later finds the
-// root through the canvas: once the canvas has left the page that "root" is the canvas itself, so the removal misses and the
-// document would keep a stale listener (one more on every close made while Control was held). So the turntable removes the
-// keyup listener itself, from the root captured while the canvas was on the page. The tracker releases newest first, so on
-// close the order is: 'controls:control-key' (keyup off the document; harmless if Control was never pressed), then 'controls'
-// (dispose -> disconnect: pointer, wheel, context menu and the document keydown), and 'host-canvas' (registered before the
-// controls) detaches the canvas last.
-export function createTurntableControls(camera, canvas, track) {
-  const controls = track('controls', new OrbitControls(camera, canvas));
-  const keyRoot = canvas.getRootNode();
-  track('controls:control-key', () => {
-    keyRoot.removeEventListener('keyup', controls._interceptControlUp, { capture: true });
-    controls._controlActive = false;
-  });
-  controls.enablePan = false; // the turntable always turns around the Crop Tree
-  controls.enableRotate = true;
-  controls.enableZoom = true;
-  controls.enableDamping = false;
-  controls.minPolarAngle = TURNTABLE_DISPLAY.minPolarRad;
-  controls.maxPolarAngle = TURNTABLE_DISPLAY.maxPolarRad;
-  return controls;
-}
-
-// Opens the turntable in `host` (an empty element with a size). Options: model (from buildTurntableModel), onClose({ reason })
-// called once when the view closes itself or is closed, ghostStrength, viewMode, createCanvas(host) and tracker (tests).
-// Throws when WebGL2 is unavailable or the renderer cannot be built; whatever was created before the failure (including an
-// acquired WebGL context) is released first.
-// Returns { setGhostStrength, setViewMode, stepCamera, close, dispose, stats } plus read-only ghostStrength / viewMode / disposed.
-export function openTurntable(options = {}) {
-  const { host, model } = options;
-  if (!host) throw new Error('Turntable host element missing');
-  if (!model || !model.crop) throw new Error('Turntable model missing');
+// options:
+//   model         buildTurntableModel() result
+//   groundAt      (sceneX, sceneZ) -> drawn ground height (scene Y)
+//   sceneZ        (worldZM) -> scene Z (the stand's axis flip)
+//   assetRecords  the stand's asset tree records ({ treeId, speciesId, variant, trunkMatrix, crownMatrix, barkColor,
+//                 foliageColor }), or []
+//   modelFor      (speciesId, variant, lod) -> { primitives: [{ geometry, material, node, role }] } or null
+//   standBatches  the stand's other drawn tree batches (InstancedMesh with userData.lookup[i].treeId), e.g. procedural trees
+//                 and stumps; LOD-bucketed batches (userData.lod set) are skipped, their trees come from assetRecords
+//   ghostStrength 'subtle' | 'medium' | 'firm'
+//   tracker       optional resource tracker (tests)
+// Geometry of the real trees is shared with the stand, never copied; materials are cloned (the clones share the stand's
+// textures), so the stand's own materials can fade while these stay solid. Returns { group, setProgress, setGhostStrength,
+// stats, dispose }.
+export function createInspectionLayer(options) {
+  const { model } = options || {};
+  if (!model || !model.crop) throw new Error('Inspection model missing');
+  const groundAt = typeof options.groundAt === 'function' ? options.groundAt : () => 0;
+  const sceneZ = typeof options.sceneZ === 'function' ? options.sceneZ : (zM) => -zM;
+  const modelFor = typeof options.modelFor === 'function' ? options.modelFor : () => null;
   const tracker = options.tracker || createResourceTracker();
-  try {
-    return mountTurntable(options, tracker);
-  } catch (error) {
-    tracker.disposeAll();
-    throw error;
-  }
-}
-
-function mountTurntable(options, tracker) {
-  const { host, model, onClose } = options;
-  const createCanvas = typeof options.createCanvas === 'function' ? options.createCanvas : defaultCreateCanvas;
   const track = (label, resource) => tracker.add(label, resource);
+  const D = INSPECTION_DISPLAY;
+  const sets = inspectionTreeSets(model);
   let ghostStrength = GHOST_OPACITY[options.ghostStrength] ? options.ghostStrength : DEFAULT_GHOST_STRENGTH;
-  let viewMode = Object.values(VIEW_MODES).includes(options.viewMode) ? options.viewMode : DEFAULT_VIEW_MODE;
-  let closed = false;
-  let contextLost = false;
+  let progress = 0;
 
-  // Canvas first, so a failure below still removes it from the page.
-  const canvas = createCanvas(host);
-  canvas.className = 'turntable-canvas';
-  canvas.setAttribute('aria-label', 'Crop Tree turntable: drag or use the arrow keys to walk around; scroll, plus or minus to zoom');
-  host.replaceChildren(canvas);
-  track('host-canvas', () => canvas.remove());
-
-  const gl = typeof canvas.getContext === 'function' ? canvas.getContext('webgl2', { antialias: true, alpha: false }) : null;
-  if (!gl) {
-    const error = new Error('WebGL2 unavailable');
-    error.code = 'webgl2-unavailable';
-    throw error;
-  }
-
-  const renderer = createRenderer(canvas, gl);
-  // dispose() frees Three.js's GPU objects; forceContextLoss() then hands the WebGL context back to the browser, so opening
-  // the turntable again and again never piles up live contexts. A context that is already lost is not lost twice.
-  track('renderer', () => {
-    renderer.dispose();
-    if (!contextLost) renderer.forceContextLoss();
+  const group = new Group();
+  group.name = 'crop-inspection';
+  // Released last (registered first): detach whatever is still attached, so a disposed layer leaves an empty group behind.
+  track('group', () => {
+    group.removeFromParent();
+    group.clear();
   });
-  renderer.setPixelRatio(Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2));
-  renderer.setClearColor(new Color(TURNTABLE_COLOURS.background), 1);
 
-  const scene = new Scene();
-  scene.background = new Color(TURNTABLE_COLOURS.background);
-  addLights(scene);
-  const built = buildScene(scene, track, createCanvas, host, model, ghostStrength);
-
-  const camera = new PerspectiveCamera(42, 1, 0.1, 500);
-  const controls = createTurntableControls(camera, canvas, track);
-
-  let needsDraw = true;
-  let lastWidth = 0;
-  let lastHeight = 0;
-  const onControlsChange = () => { needsDraw = true; };
-  controls.addEventListener('change', onControlsChange);
-  track('listener:controls-change', () => controls.removeEventListener('change', onControlsChange));
-
-  // Badge sprites without size attenuation are scaled in view units; this keeps them badgeSizePx tall on screen.
-  function updateBadgeScale() {
-    const viewportHeight = Math.max(1, lastHeight);
-    const s = (TURNTABLE_DISPLAY.badgeSizePx / viewportHeight) * 2 * Math.tan((camera.fov * Math.PI) / 360);
-    for (const badge of built.badges) badge.scale.set(s, s, 1);
+  // ---- Materials (clones share the stand's textures; disposing a clone never disposes a texture) ----
+  // Material.clone() does not carry a shader hook, so a hooked material keeps its look by sharing the original's hook.
+  function cloneOf(original) {
+    const m = original.clone();
+    if (typeof original.onBeforeCompile === 'function') m.onBeforeCompile = original.onBeforeCompile;
+    if (typeof original.customProgramCacheKey === 'function') m.customProgramCacheKey = original.customProgramCacheKey;
+    return m;
+  }
+  const solidClones = new Map();
+  const ghostPairs = new Map(); // original material -> { depth, colour, baseAlphaTest }
+  function solidMaterial(original) {
+    let m = solidClones.get(original);
+    if (!m) {
+      m = track('material:solid:' + (original.name || original.type), cloneOf(original));
+      m.name = 'inspection-solid:' + (original.name || original.type);
+      solidClones.set(original, m);
+    }
+    return m;
+  }
+  // A see-through silhouette of a detailed model needs two passes, or every overlapping leaf card would add its own layer of
+  // haze: first a depth-only pass (no colour, writes depth, keeps the leaf cut-out), then the colour pass at the ghost opacity,
+  // which then draws only the front-most surface of each silhouette. Both stay in the sorted pass after the floor marks.
+  function ghostMaterials(original) {
+    let pair = ghostPairs.get(original);
+    if (!pair) {
+      const label = original.name || original.type;
+      const depth = track('material:ghost-depth:' + label, cloneOf(original));
+      depth.name = 'inspection-ghost-depth:' + label;
+      depth.colorWrite = false;
+      depth.depthWrite = true;
+      depth.transparent = true;
+      depth.opacity = 1;
+      const colour = track('material:ghost-colour:' + label, cloneOf(original));
+      colour.name = 'inspection-ghost-colour:' + label;
+      colour.transparent = true;
+      colour.depthWrite = false;
+      pair = { depth, colour, baseAlphaTest: original.alphaTest || 0 };
+      ghostPairs.set(original, pair);
+    }
+    return pair;
   }
 
-  // No badge may hide another's number. Each time the view is drawn, project the badges to screen pixels in drawing order and
-  // lift any badge that would overlap one already placed by whole badge heights (Sprite.center moves the sprite relative to
-  // its anchor, so the badge stays tied to its tree).
-  const projected = new Vector3();
-  const offset = new Vector3(); // camera position relative to the target, reused by stepCamera
-  function separateBadges() {
-    const step = TURNTABLE_DISPLAY.badgeSizePx + 3;
-    const placed = [];
-    for (const badge of built.badges) {
-      projected.copy(badge.position).project(camera);
-      const x = (projected.x * 0.5 + 0.5) * lastWidth;
-      const y = (-projected.y * 0.5 + 0.5) * lastHeight;
-      let level = 0;
-      const overlaps = (lift) => placed.some((p) => Math.abs(p.x - x) < step && Math.abs(p.y - (y - lift)) < step);
-      while (level < built.badges.length && overlaps(level * step)) level += 1;
-      badge.center.set(0.5, 0.5 - (level * step) / TURNTABLE_DISPLAY.badgeSizePx);
-      placed.push({ x, y: y - level * step });
+  // ---- Real tree copies ----
+  const counts = { solidTrees: 0, ghostTrees: 0, stumps: 0, solidBatches: 0, ghostBatches: 0, footprints: 0, dots: 0 };
+  const solidMeshes = [];
+  const ghostDepthMeshes = [];
+  const ghostColourMeshes = [];
+  const drawnTreeIds = new Set();
+
+  // InstancedMesh.dispose() only drops the instance buffers; the shared geometry and the clone materials are released on
+  // their own (geometry: never, it belongs to the stand; materials: by the tracker).
+  function addBatch(geometry, material, matrices, colours, kind) {
+    const mesh = track('mesh:' + kind, new InstancedMesh(geometry, material, matrices.length));
+    matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
+    if (colours) colours.forEach((c, i) => mesh.setColorAt(i, c));
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.frustumCulled = false;
+    mesh.raycast = () => {}; // never picked: the inspection only looks
+    group.add(mesh);
+    return mesh;
+  }
+
+  function addTreeBatches(geometry, original, matrices, colours, category, receiveShadow) {
+    if (matrices.length === 0) return;
+    if (category === 'ghost') {
+      const pair = ghostMaterials(original);
+      const depthMesh = addBatch(geometry, pair.depth, matrices, colours, 'ghost-depth');
+      depthMesh.renderOrder = INSPECTION_ORDER.ghostDepth;
+      depthMesh.castShadow = false;
+      depthMesh.receiveShadow = false;
+      // The colour pass reads the same instance data as the depth pass (one buffer, two draws).
+      const colourMesh = new InstancedMesh(geometry, pair.colour, matrices.length);
+      colourMesh.instanceMatrix = depthMesh.instanceMatrix;
+      colourMesh.instanceColor = depthMesh.instanceColor;
+      colourMesh.frustumCulled = false;
+      colourMesh.raycast = () => {};
+      colourMesh.renderOrder = INSPECTION_ORDER.ghostColour;
+      colourMesh.castShadow = false;
+      colourMesh.receiveShadow = receiveShadow;
+      track('mesh:ghost-colour', colourMesh);
+      group.add(colourMesh);
+      ghostDepthMeshes.push(depthMesh);
+      ghostColourMeshes.push(colourMesh);
+      counts.ghostBatches += 1;
+    } else {
+      const mesh = addBatch(geometry, solidMaterial(original), matrices, colours, category);
+      mesh.castShadow = true;
+      mesh.receiveShadow = receiveShadow;
+      solidMeshes.push(mesh);
+      counts.solidBatches += 1;
     }
   }
 
-  // The first framing starts a little east of due south; switching view mode later keeps the side the player has walked to.
-  let framed = false;
-  function applyViewMode(mode) {
-    const f = cameraFraming(model, mode);
-    const az = framed
-      ? Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z)
-      : TURNTABLE_DISPLAY.initialAzimuthRad;
-    framed = true;
-    camera.fov = f.fovDeg;
-    camera.updateProjectionMatrix();
-    controls.target.set(0, f.targetY, 0);
-    const horizontal = f.distanceM * Math.sin(f.polarRad);
-    camera.position.set(horizontal * Math.sin(az), f.targetY + f.distanceM * Math.cos(f.polarRad), horizontal * Math.cos(az));
-    controls.minDistance = f.minDistanceM;
-    controls.maxDistance = f.maxDistanceM;
-    controls.update();
-    updateBadgeScale();
-    needsDraw = true;
+  const categoryOf = (treeId) => (sets.solid.has(treeId) ? 'solid' : sets.ghost.has(treeId) ? 'ghost' : sets.stump.has(treeId) ? 'stump' : null);
+
+  // (a) Asset trees from the stand's records: solid trees at the most detailed LOD, ghosts at the middle one.
+  const assetGroups = new Map();
+  for (const rec of options.assetRecords || []) {
+    const category = rec && categoryOf(rec.treeId);
+    if (category !== 'solid' && category !== 'ghost') continue;
+    const lod = category === 'solid' ? 0 : 1;
+    const key = category + '|' + rec.speciesId + '|' + rec.variant + '|' + lod;
+    let g = assetGroups.get(key);
+    if (!g) {
+      g = { category, speciesId: rec.speciesId, variant: rec.variant, lod, records: [] };
+      assetGroups.set(key, g);
+    }
+    g.records.push(rec);
+  }
+  const tmpMatrix = new Matrix4();
+  for (const g of assetGroups.values()) {
+    const assetModel = modelFor(g.speciesId, g.variant, g.lod) || modelFor(g.speciesId, g.variant, 0);
+    if (!assetModel || !Array.isArray(assetModel.primitives)) continue;
+    for (const p of assetModel.primitives) {
+      const matrices = g.records.map((r) => new Matrix4().fromArray(p.node === 'Trunk' ? r.trunkMatrix : r.crownMatrix));
+      const colours = g.records.map((r) => {
+        const c = p.role === 'foliage' ? r.foliageColor : r.barkColor;
+        return new Color(c[0], c[1], c[2]);
+      });
+      addTreeBatches(p.geometry, p.material, matrices, colours, g.category, p.role !== 'foliage');
+    }
+    for (const r of g.records) drawnTreeIds.add(r.treeId);
+    if (g.category === 'solid') counts.solidTrees += g.records.length;
+    else counts.ghostTrees += g.records.length;
   }
 
-  function resizeIfNeeded() {
-    const width = Math.max(1, Math.floor(host.clientWidth || 0));
-    const height = Math.max(1, Math.floor(host.clientHeight || 0));
-    if (width === lastWidth && height === lastHeight) return;
-    lastWidth = width;
-    lastHeight = height;
-    renderer.setSize(width, height, false); // the stylesheet sizes the canvas; only the drawing buffer changes here
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-    updateBadgeScale();
-    needsDraw = true;
+  // (b) Every other drawn tree batch of the stand (procedural trees, stumps): copy the instances of the kept trees.
+  const batchTrees = { solid: new Set(), ghost: new Set(), stump: new Set() };
+  for (const src of options.standBatches || []) {
+    if (!src || !src.isInstancedMesh || !src.visible || !src.userData || !Array.isArray(src.userData.lookup)) continue;
+    if (src.userData.lod !== undefined || src.userData.role === 'pick-proxy') continue;
+    const buckets = { solid: { m: [], c: [] }, ghost: { m: [], c: [] }, stump: { m: [], c: [] } };
+    for (let i = 0; i < src.count; i += 1) {
+      const pick = src.userData.lookup[i];
+      const category = pick && categoryOf(pick.treeId);
+      if (!category) continue;
+      src.getMatrixAt(i, tmpMatrix);
+      buckets[category].m.push(tmpMatrix.clone());
+      if (src.instanceColor) {
+        const c = new Color();
+        src.getColorAt(i, c);
+        buckets[category].c.push(c);
+      }
+      batchTrees[category].add(pick.treeId);
+    }
+    for (const category of ['solid', 'ghost', 'stump']) {
+      const b = buckets[category];
+      addTreeBatches(src.geometry, src.material, b.m, src.instanceColor ? b.c : null, category === 'ghost' ? 'ghost' : 'solid', src.receiveShadow);
+    }
   }
+  for (const id of batchTrees.solid) if (!drawnTreeIds.has(id)) { drawnTreeIds.add(id); counts.solidTrees += 1; }
+  for (const id of batchTrees.ghost) if (!drawnTreeIds.has(id)) { drawnTreeIds.add(id); counts.ghostTrees += 1; }
+  counts.stumps = batchTrees.stump.size;
 
-  // One animation-frame loop; it draws only when the camera moved, the size changed or a setting changed.
-  let frameId = 0;
-  function tick() {
-    frameId = requestAnimationFrame(tick);
-    resizeIfNeeded();
-    if (!needsDraw) return;
-    needsDraw = false;
-    separateBadges();
-    renderer.render(scene, camera);
+  // ---- Floor footprints, rims and stem-contact dots ----
+  const fadeIn = []; // [material, full opacity]: scaled by the flight progress
+  function floorMaterial(label, colour, opacity) {
+    // depthWrite off: overlapping footprints blend (overlap reads darker) instead of hiding one another; polygonOffset keeps
+    // them from flickering against the ground they lie on.
+    const m = track('material:' + label, new MeshBasicMaterial({ color: new Color(colour), transparent: true, opacity: 0, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    m.name = 'inspection-' + label;
+    fadeIn.push([m, opacity]);
+    return m;
   }
-  track('animation-frame', () => {
-    if (frameId) cancelAnimationFrame(frameId);
-    frameId = 0;
-  });
-
-  const onContextLost = (event) => {
-    event.preventDefault();
-    contextLost = true;
-    handle.close('context-lost');
+  function rimMaterial(label, colour) {
+    const m = track('material:' + label, new LineBasicMaterial({ color: new Color(colour), transparent: true, opacity: 0, depthWrite: false }));
+    m.name = 'inspection-' + label;
+    fadeIn.push([m, 0.95]);
+    return m;
+  }
+  const O = D.footprintOpacity;
+  const fills = {
+    crop: floorMaterial('footprint-crop', TURNTABLE_COLOURS.crop, O.crop),
+    neighbour: floorMaterial('footprint-neighbour', TURNTABLE_COLOURS.neighbour, O.neighbour),
+    competitor: TURNTABLE_COLOURS.competitors.map((c, i) => floorMaterial('footprint-rank-' + (i + 1), c, O.competitor)),
   };
-  canvas.addEventListener('webglcontextlost', onContextLost, false);
-  track('listener:webglcontextlost', () => canvas.removeEventListener('webglcontextlost', onContextLost, false));
+  const rims = {
+    crop: rimMaterial('rim-crop', TURNTABLE_COLOURS.crop),
+    neighbour: rimMaterial('rim-neighbour', TURNTABLE_COLOURS.neighbour),
+    competitor: TURNTABLE_COLOURS.competitors.map((c, i) => rimMaterial('rim-rank-' + (i + 1), c)),
+  };
+  // The dot is marked transparent (fully opaque at the end) so it can fade in and joins the sorted pass after the footprints.
+  const barkMaterial = track('material:bark-dot', new MeshLambertMaterial({ color: new Color(TURNTABLE_COLOURS.bark), transparent: true, opacity: 0 }));
+  barkMaterial.name = 'inspection-bark-dot';
+  fadeIn.push([barkMaterial, 1]);
+  const dotGeometry = track('geometry:dot', new CylinderGeometry(1, 1, 1, 20));
+  dotGeometry.translate(0, 0.5, 0);
 
-  const handle = {
+  function addFloorMarks(tree, fill, rim) {
+    const x = tree.xM;
+    const z = sceneZ(tree.zM);
+    const disc = new Mesh(track('geometry:footprint', conformedDiscGeometry(x, z, tree.radiusM, groundAt, D.footprintLiftM, D.footprintSegments)), fill);
+    disc.renderOrder = INSPECTION_ORDER.footprint;
+    disc.raycast = () => {};
+    const ring = new LineLoop(track('geometry:rim', conformedRimGeometry(x, z, tree.radiusM, groundAt, D.rimLiftM, D.footprintSegments * 2)), rim);
+    ring.renderOrder = INSPECTION_ORDER.rim;
+    ring.raycast = () => {};
+    const r = Math.max(D.dotMinRadiusM, isNumber(tree.dbhCm) ? (tree.dbhCm / 200) * D.dotStemFactor : 0);
+    const dot = new Mesh(dotGeometry, barkMaterial);
+    dot.scale.set(r, D.dotHeightM, r);
+    dot.position.set(x, groundAt(x, z) - 0.02, z);
+    dot.renderOrder = INSPECTION_ORDER.dot;
+    dot.raycast = () => {};
+    group.add(disc, ring, dot);
+    counts.footprints += 1;
+    counts.dots += 1;
+  }
+  // Neighbours first, then competitors by rank, then the Crop Tree on top (later draws blend over earlier ones).
+  for (const tree of model.neighbours) addFloorMarks(tree, fills.neighbour, rims.neighbour);
+  for (const c of model.competitors) {
+    const i = (c.rank - 1) % TURNTABLE_COLOURS.competitors.length;
+    addFloorMarks(c.tree, fills.competitor[i], rims.competitor[i]);
+  }
+  addFloorMarks(model.crop, fills.crop, rims.crop);
+
+  function applyGhostOpacity() {
+    const opacity = GHOST_OPACITY[ghostStrength] * progress;
+    for (const pair of ghostPairs.values()) {
+      pair.colour.opacity = opacity;
+      // A leaf cut-out compares opacity x texture alpha with alphaTest, so the threshold scales with the opacity (as the stand's
+      // own crown transparency aid does) and the leaf shapes stay the same.
+      if (pair.baseAlphaTest > 0) pair.colour.alphaTest = Math.max(1e-4, pair.baseAlphaTest * opacity);
+    }
+    const show = opacity > 0;
+    for (const m of ghostDepthMeshes) m.visible = show;
+    for (const m of ghostColourMeshes) m.visible = show;
+  }
+
+  // progress: 0 = the stand as it was (nothing of this layer shows except the solid trees, which match the stand), 1 = fully in.
+  function setProgress(p) {
+    if (tracker.disposed) return progress;
+    const next = Math.min(1, Math.max(0, Number(p)));
+    if (!Number.isFinite(next)) return progress;
+    progress = next;
+    for (const [m, full] of fadeIn) m.opacity = full * progress;
+    applyGhostOpacity();
+    return progress;
+  }
+
+  setProgress(0);
+
+  return {
+    group,
+    setProgress,
+    get progress() { return progress; },
     get ghostStrength() { return ghostStrength; },
-    get viewMode() { return viewMode; },
-    get disposed() { return tracker.disposed; },
     setGhostStrength(name) {
       if (tracker.disposed || !GHOST_OPACITY[name]) return false;
       ghostStrength = name;
-      built.materials.ghost.opacity = GHOST_OPACITY[name];
-      needsDraw = true;
+      applyGhostOpacity();
       return true;
     },
-    setViewMode(mode) {
-      if (tracker.disposed || !Object.values(VIEW_MODES).includes(mode)) return false;
-      viewMode = mode;
-      applyViewMode(mode);
-      return true;
-    },
-    // Keyboard orbit / zoom (see cameraKeyStep; Ctrl / Meta / Alt chords are left to the browser). Returns true when the key
-    // moved the camera; focus is not touched.
-    stepCamera(key, modifiers) {
-      if (tracker.disposed) return false;
-      const step = cameraKeyStep(key, modifiers);
-      if (!step) return false;
-      offset.copy(camera.position).sub(controls.target);
-      const distanceM = offset.length();
-      const view = { azimuthRad: Math.atan2(offset.x, offset.z), polarRad: Math.acos(clamp(offset.y / distanceM, -1, 1)), distanceM };
-      const next = applyCameraStep(view, step, { minPolarRad: TURNTABLE_DISPLAY.minPolarRad, maxPolarRad: TURNTABLE_DISPLAY.maxPolarRad,
-        minDistanceM: controls.minDistance, maxDistanceM: controls.maxDistance });
-      const horizontal = next.distanceM * Math.sin(next.polarRad);
-      camera.position.set(controls.target.x + horizontal * Math.sin(next.azimuthRad), controls.target.y + next.distanceM * Math.cos(next.polarRad),
-        controls.target.z + horizontal * Math.cos(next.azimuthRad));
-      controls.update();
-      needsDraw = true;
-      return true;
-    },
-    // Releases everything, then tells the page once (reason: 'closed', 'context-lost', 'page-unload' ...).
-    close(reason = 'closed') {
-      if (closed) return;
-      closed = true;
-      tracker.disposeAll();
-      if (typeof onClose === 'function') onClose({ reason });
-    },
-    // Releases everything without calling onClose. Safe to call any number of times.
-    dispose() {
-      closed = true;
-      tracker.disposeAll();
-    },
+    get disposed() { return tracker.disposed; },
     stats() {
-      return { counts: model.counts, ghostStrength, viewMode, disposed: tracker.disposed, liveResources: tracker.size,
+      return { ...counts, ghostStrength, progress, liveResources: tracker.size, disposed: tracker.disposed,
         released: tracker.releasedLabels().length, failedReleases: tracker.failedReleases };
     },
+    dispose() {
+      return tracker.disposeAll();
+    },
   };
-
-  resizeIfNeeded();
-  applyViewMode(viewMode);
-  frameId = requestAnimationFrame(tick);
-  return handle;
 }

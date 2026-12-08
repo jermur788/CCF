@@ -98,6 +98,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
             onQuickMark: handleQuickMark,
             initialFrame: buildMapFrame(),
             onContextLost: () => {
+              // A lost context tears the stand view down (and any inspection with it): free the page first.
+              endCropInspectionUi();
               switchViewMode('2d').then(() => {
                 showView25dNotice('WebGL2 context lost — returned automatically to 2D Map.');
                 announce('WebGL2 context lost — returned automatically to 2D Map.');
@@ -124,6 +126,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
         return;
       }
 
+      // Leaving the stand view ends any inspection silently (the renderer restores and releases it on destroy).
+      endCropInspectionUi();
       mapRenderer.destroy();
       mapRenderer = assertMapRenderer(svgRenderer);
       activeViewMode = '2d';
@@ -138,25 +142,28 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     }
   }
 
-  // ---- Crop Tree turntable inspection (Style E "Grounded Ghosts", display only) -------------------------------------------
-  // A full-window overlay that lets the player walk around the selected Crop Tree with its ranked competitors and near
-  // neighbours. It only inspects: no marking, no Fell Plan change, no command, no fetch. The view model is built from the same
-  // frozen MapFrame the map renderers draw plus the engine competition report; map/view25d/turntable.js is loaded lazily so a
-  // 2D session still loads no WebGL.
-  const TURNTABLE_GHOST_BUTTONS = Object.freeze({ subtle: 'turntable-ghost-subtle', medium: 'turntable-ghost-medium', firm: 'turntable-ghost-firm' });
-  const TURNTABLE_VIEW_BUTTONS = Object.freeze({ 'whole-trees': 'turntable-view-whole', 'floor-close-up': 'turntable-view-floor' });
-  let turntableModulePromise = null;
-  let turntableHandle = null;
-  let turntableOpening = false;
+  // ---- Crop Tree inspection inside the 2.5D stand view (display only) -----------------------------------------------------
+  // The stand camera flies from the player's view onto the selected Crop Tree and the real 3D trees already in the stand are
+  // the ones inspected: the Crop Tree and its engine-ranked competitors stay solid, near neighbours turn into faint
+  // silhouettes over their floor footprints, and the rest of the stand and the countryside fade out (map/view25d/adapter.js
+  // and turntable.js). It only inspects: no marking, no Fell Plan change, no command, no fetch. The panels round the map stay
+  // in place but are inert while it is open, so nothing they show can change mid-view. From the flat 2D map it switches to
+  // the 2.5D view first (starting straight overhead) and returns to 2D after the glide back. turntable.js is loaded lazily,
+  // with the 2.5D adapter, so a 2D session still loads no WebGL.
+  const INSPECT_GHOST_BUTTONS = Object.freeze({ subtle: 'crop-inspect-ghost-subtle', medium: 'crop-inspect-ghost-medium', firm: 'crop-inspect-ghost-firm' });
+  const INSPECT_VIEW_BUTTONS = Object.freeze({ 'whole-trees': 'crop-inspect-view-whole', 'floor-close-up': 'crop-inspect-view-floor' });
+  let inspectModulePromise = null;
+  let cropInspection = null; // { fromMode, treeId, mod, inerted } while an inspection is open
+  let cropInspectionOpening = false;
 
   // The selected tree when it is a living Crop Tree whose engine competition report is loaded; otherwise null (no open control).
-  function turntableTarget() {
+  function cropInspectTarget() {
     const areaId = state.areaId;
     const treeId = selectedId();
     if (!areaId || !treeId || !livingIn(areaId, treeId)) return null;
     const item = itemOf(areaId, treeId);
     if (!item || !item.isCrop) return null;
-    // The view draws nothing for a tree without a recorded height or crown radius, so it offers no opener for one either.
+    // The inspection draws no footprint for a tree without a recorded height or crown radius, so it offers no opener for one.
     const tree = treeIn(areaId, treeId);
     if (!tree || !Number.isFinite(tree.heightM) || !Number.isFinite(item.radiusM)) return null;
     const report = currentReport();
@@ -164,24 +171,16 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     return { areaId, treeId, report };
   }
 
-  function isTurntableOpen() {
-    const overlay = byId('turntable-overlay');
-    return Boolean(overlay && !overlay.hidden);
+  function isCropInspectionOpen() {
+    return Boolean(cropInspection);
   }
 
-  function syncTurntableButton() {
-    const button = byId('turntable-open');
+  function syncCropInspectButton() {
+    const button = byId('crop-inspect-open');
     if (!button) return;
-    const target = turntableTarget();
-    button.hidden = !target;
-    if (target) button.setAttribute('aria-label', 'Open turntable view: walk around Crop Tree ' + treeLabel(target.treeId) + ' with its competitors and near neighbours');
-  }
-
-  function showTurntableNotice(message) {
-    const notice = byId('turntable-notice');
-    if (!notice) return;
-    notice.textContent = message || '';
-    notice.hidden = !message;
+    const target = cropInspectTarget();
+    button.hidden = !target || Boolean(cropInspection);
+    if (target) button.setAttribute('aria-label', 'Inspect in the stand: fly in to Crop Tree ' + treeLabel(target.treeId) + ' with its competitors and near neighbours');
   }
 
   // Display inputs only, one entry per rack of the woodland, active rack first: { areaId, label, items }. A rack whose detail
@@ -190,7 +189,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // fetches and never changes which racks the stand shows: single-rack view loads the visible rack only, on purpose, and that
   // loader is left alone. Racks share one world position frame, so a neighbour across a rack line is still a neighbour.
   // Plus the engine report's topFive entries, unchanged and in engine order.
-  function turntableFrameData(target) {
+  function cropInspectFrameData(target) {
     const frame = buildMapFrame();
     const racks = [];
     if (frame.activeArea && frame.activeArea.areaId === target.areaId) {
@@ -216,133 +215,197 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     return { racks, competition };
   }
 
-  function setTurntablePressed(buttons, chosen) {
+  function setInspectPressed(buttons, chosen) {
     for (const [key, id] of Object.entries(buttons)) {
       const button = byId(id);
       if (button) button.setAttribute('aria-pressed', String(key === chosen));
     }
   }
 
-  const TURNTABLE_NOT_DRAWN = Object.freeze({
-    'not-in-rack': 'not in this rack, so not drawn',
-    'not-living': 'no longer standing, so not drawn',
-    'no-recorded-size': 'no recorded size, so not drawn',
+  const INSPECT_NOT_DRAWN = Object.freeze({
+    'not-in-rack': 'is not on a loaded rack',
+    'not-living': 'is no longer standing',
+    'no-recorded-size': 'has no recorded size',
   });
 
-  // Header, counts and the accessible competitor list ("1 — R3-215 · 32.4%"); a share appears only when the engine sent one,
-  // also on a competitor the view cannot draw ("4 — R3-118 · 9.5% · no recorded size, so not drawn").
-  function turntableShareText(c) {
-    return Number.isFinite(c.sharePercent) ? ' · ' + fixed(c.sharePercent, 1) + '%' : '';
-  }
-  function fillTurntableOverlay(model, mod) {
-    byId('turntable-subject').textContent = model.crop.label + ' · ' + model.crop.speciesLabel;
-    const rows = [
-      ...model.competitors.map((c) => ({ rank: c.rank, text: c.rank + ' — ' + c.tree.label + turntableShareText(c) })),
-      ...model.competitorsNotDrawn.map((c) => ({ rank: c.rank, text: c.rank + ' — ' + (c.label || treeLabel(c.treeId)) + turntableShareText(c) + ' · ' + (TURNTABLE_NOT_DRAWN[c.reason] || 'not drawn') })),
-    ].sort((a, b) => a.rank - b.rank); // back into engine order after joining the drawn and not-drawn entries
-    byId('turntable-competitors').replaceChildren(...(rows.length ? rows.map((r) => el('li', null, r.text)) : [el('li', null, 'The simulator lists no competitors for this tree.')]));
-    // "Drawn" keeps the counts line true whether or not every rack is loaded; the caveat beside it says when one is not.
+  // Subject and counts. The ranked competitor list itself stays in the right-hand panel; this line says only what the stand
+  // camera cannot show ("Competitor 4 (R1-020) has no recorded size, so it is not drawn.").
+  function fillCropInspectBar(model, mod) {
+    byId('crop-inspect-subject').textContent = 'Crop Tree ' + model.crop.label + (model.crop.speciesLabel ? ' · ' + model.crop.speciesLabel : '');
     const n = model.counts;
-    byId('turntable-counts').textContent = 'Drawn within ' + model.neighbourRadiusM + ' m of the Crop Tree: ' +
+    const parts = ['Within ' + model.neighbourRadiusM + ' m of the Crop Tree: ' +
       plural(n.neighbours, 'near neighbour', 'near neighbours') + ' and ' +
-      plural(n.stumps, 'stump felled in an earlier thinning', 'stumps felled in earlier thinnings') + '.' +
-      (n.skippedMissingSize > 0 ? ' ' + plural(n.skippedMissingSize, 'tree has', 'trees have') + ' no recorded size and ' + (n.skippedMissingSize === 1 ? 'is' : 'are') + ' not drawn.' : '');
+      plural(n.stumps, 'stump felled in an earlier thinning', 'stumps felled in earlier thinnings') + '.'];
+    for (const c of model.competitorsNotDrawn) {
+      parts.push('Competitor ' + c.rank + ' (' + (c.label || treeLabel(c.treeId)) + ') ' + (INSPECT_NOT_DRAWN[c.reason] || 'cannot be drawn') + ', so it is not drawn.');
+    }
+    if (n.skippedMissingSize > 0) {
+      parts.push(plural(n.skippedMissingSize, 'tree has', 'trees have') + ' no recorded size and ' + (n.skippedMissingSize === 1 ? 'is' : 'are') + ' not drawn.');
+    }
+    byId('crop-inspect-counts').textContent = parts.join(' ');
     const caveat = mod.contextCaveat(model);
-    byId('turntable-context').textContent = caveat || '';
-    byId('turntable-context').hidden = !caveat;
-    setTurntablePressed(TURNTABLE_GHOST_BUTTONS, mod.DEFAULT_GHOST_STRENGTH);
-    setTurntablePressed(TURNTABLE_VIEW_BUTTONS, mod.DEFAULT_VIEW_MODE);
+    byId('crop-inspect-context').textContent = caveat || '';
+    byId('crop-inspect-context').hidden = !caveat;
+    setInspectPressed(INSPECT_GHOST_BUTTONS, mod.DEFAULT_GHOST_STRENGTH);
+    setInspectPressed(INSPECT_VIEW_BUTTONS, mod.DEFAULT_VIEW_MODE);
   }
 
-  async function openTurntableView() {
-    if (turntableHandle || turntableOpening || isTurntableOpen()) return; // opening twice never makes a second renderer
-    const target = turntableTarget();
+  function reducedMotionPreferred() {
+    try {
+      return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch {
+      return false;
+    }
+  }
+
+  // The right-hand panel, its toggle and every pill over the map except the inspection controls take no input while the
+  // inspection is open. Only elements this call made inert are released again.
+  function setSurroundingsInert(ins, on) {
+    if (!ins) return;
+    if (!on) {
+      for (const el of ins.inerted) el.removeAttribute('inert');
+      ins.inerted = [];
+      return;
+    }
+    const targets = [byId('side'), byId('inspector-toggle')];
+    const pane = byId('map-pane');
+    if (pane) {
+      for (const child of pane.children) {
+        if (child.id === 'crop-inspect-bar' || child.id === 'view25d-host') continue;
+        if (child.id === 'rank-layer' || child.classList.contains('map-overlay')) targets.push(child);
+      }
+    }
+    ins.inerted = targets.filter((el) => el && !el.hasAttribute('inert'));
+    for (const el of ins.inerted) el.setAttribute('inert', '');
+  }
+
+  async function openCropInspection() {
+    if (cropInspection || cropInspectionOpening) return; // opening twice never starts a second flight
+    const target = cropInspectTarget();
     if (!target) return;
-    turntableOpening = true;
+    cropInspectionOpening = true;
+    const fromMode = activeViewMode;
     try {
       let mod;
       try {
-        if (!turntableModulePromise) turntableModulePromise = import('./map/view25d/turntable.js');
-        mod = await turntableModulePromise;
+        if (!inspectModulePromise) inspectModulePromise = import('./map/view25d/turntable.js');
+        mod = await inspectModulePromise;
       } catch {
-        turntableModulePromise = null;
-        announce('The turntable view could not be loaded.');
+        inspectModulePromise = null;
+        announce('The stand inspection could not be loaded.');
         return;
       }
-      // The selection may have changed while the module loaded; re-check against the current page.
-      const current = turntableTarget();
-      if (!current || current.treeId !== target.treeId) return;
-      const model = mod.buildTurntableModel(turntableFrameData(current), current.treeId);
-      if (!model) {
-        announce('The turntable view has nothing to show for this tree.');
+      if (activeViewMode !== '25d') {
+        await switchViewMode('25d');
+        if (activeViewMode !== '25d') {
+          announce('The stand inspection needs the 2.5D stand view, which is not available in this browser right now.');
+          return;
+        }
+      }
+      // The selection may have changed while the module or the stand view loaded; re-check against the current page.
+      const current = cropInspectTarget();
+      const model = current && current.treeId === target.treeId ? mod.buildTurntableModel(cropInspectFrameData(current), current.treeId) : null;
+      const ins = { fromMode, treeId: target.treeId, mod, inerted: [] };
+      const opened = Boolean(model) && typeof mapRenderer.openCropInspection === 'function' && mapRenderer.openCropInspection({
+        model,
+        ghostStrength: mod.DEFAULT_GHOST_STRENGTH,
+        viewMode: mod.DEFAULT_VIEW_MODE,
+        reducedMotion: reducedMotionPreferred(),
+        startOverhead: fromMode === '2d',
+        onEnd: (result) => onCropInspectionEnded(ins, result),
+      });
+      if (!opened) {
+        announce(model ? 'The stand inspection could not start.' : 'The stand inspection has nothing to show for this tree.');
+        if (fromMode === '2d' && activeViewMode === '25d') await switchViewMode('2d');
         return;
       }
-      fillTurntableOverlay(model, mod);
-      showTurntableNotice('');
-      byId('turntable-overlay').hidden = false;
-      try {
-        turntableHandle = mod.openTurntable({ host: byId('turntable-host'), model, onClose: onTurntableClosed });
-      } catch {
-        turntableHandle = null;
-        showTurntableNotice('This view needs WebGL2, which is not available in this browser right now. Close returns to the stand view.');
-      }
-      byId('turntable-close').focus();
-      announce('Turntable view of Crop Tree ' + model.crop.label + ' opened. Esc or Close returns to the stand view.');
+      cropInspection = ins;
+      fillCropInspectBar(model, mod);
+      byId('crop-inspect-bar').hidden = false;
+      byId('crop-inspect-close').focus();
+      setSurroundingsInert(ins, true);
+      syncCropInspectButton();
+      announce('Flying in to Crop Tree ' + model.crop.label + '. Esc or Close glides back to the stand view.');
     } finally {
-      turntableOpening = false;
+      cropInspectionOpening = false;
     }
   }
 
-  function hideTurntableOverlay() {
-    byId('turntable-overlay').hidden = true;
-    byId('turntable-host').replaceChildren();
-    showTurntableNotice('');
-    const opener = byId('turntable-open');
+  // Hides the controls and frees the panels (the renderer has already put the stand back, or has gone away).
+  function endCropInspectionUi() {
+    const ins = cropInspection;
+    if (!ins) return null;
+    cropInspection = null;
+    setSurroundingsInert(ins, false);
+    byId('crop-inspect-bar').hidden = true;
+    syncCropInspectButton();
+    return ins;
+  }
+
+  function focusCropInspectOpener() {
+    const opener = byId('crop-inspect-open');
     if (opener && !opener.hidden) opener.focus();
   }
 
-  // Called once by the module after it has released everything.
-  function onTurntableClosed({ reason }) {
-    turntableHandle = null;
-    hideTurntableOverlay();
-    if (reason === 'context-lost') {
-      showView25dNotice('WebGL2 context lost — the turntable view closed and the stand view is back.');
-      announce('WebGL2 context lost — the turntable view closed and the stand view is back.');
+  // Called once by the renderer after the glide back, when every material and the camera are restored.
+  async function onCropInspectionEnded(ins, { reason }) {
+    if (cropInspection !== ins) return;
+    endCropInspectionUi();
+    if (ins.fromMode === '2d' && activeViewMode === '25d') {
+      await switchViewMode('2d');
+      announce('Inspection closed. Back to the 2D map.');
+    } else {
+      announce('Inspection closed. Back to the stand view.');
+    }
+    if (reason !== 'destroyed') focusCropInspectOpener();
+  }
+
+  // Esc or Close: glide back. A second press while gliding back lands at once (the renderer decides).
+  function closeCropInspection() {
+    if (!cropInspection) return;
+    const closing = typeof mapRenderer.closeCropInspection === 'function' && mapRenderer.closeCropInspection();
+    if (!closing) {
+      // The renderer has no inspection any more (it was torn down): just free the page.
+      endCropInspectionUi();
+      focusCropInspectOpener();
     }
   }
 
-  function closeTurntableView() {
-    if (turntableHandle) turntableHandle.close('closed');
-    else if (isTurntableOpen()) hideTurntableOverlay();
+  function setCropInspectGhost(name) {
+    if (cropInspection && typeof mapRenderer.setCropInspectionGhost === 'function' && mapRenderer.setCropInspectionGhost(name)) {
+      setInspectPressed(INSPECT_GHOST_BUTTONS, name);
+    }
   }
 
-  function setTurntableGhost(name) {
-    if (turntableHandle && turntableHandle.setGhostStrength(name)) setTurntablePressed(TURNTABLE_GHOST_BUTTONS, name);
+  function setCropInspectView(mode) {
+    if (cropInspection && typeof mapRenderer.setCropInspectionView === 'function' && mapRenderer.setCropInspectionView(mode)) {
+      setInspectPressed(INSPECT_VIEW_BUTTONS, mode);
+    }
   }
 
-  function setTurntableView(mode) {
-    if (turntableHandle && turntableHandle.setViewMode(mode)) setTurntablePressed(TURNTABLE_VIEW_BUTTONS, mode);
-  }
-
-  // While the overlay is open it is the only layer: Esc closes it, Tab stays inside it, the arrow keys and + / - move the
-  // camera (focus stays where it is), and no page shortcut runs.
-  function onTurntableKey(event) {
+  // While the inspection is open it is the only layer that takes keys: Esc closes it, Tab stays inside its controls, the
+  // arrow keys and + / - move the camera (focus stays where it is), and no page shortcut runs.
+  function onCropInspectionKey(event) {
     if (event.key === 'Escape') {
       event.preventDefault();
-      closeTurntableView();
+      closeCropInspection();
       return;
     }
-    // Ctrl / Meta / Alt chords are refused by the module's key mapping, so browser zoom and history keys stay the browser's.
-    if (turntableHandle && turntableHandle.stepCamera(event.key, event)) {
-      event.preventDefault(); // no page scroll and no browser zoom
+    // Ctrl / Meta / Alt chords are refused by the key mapping, so browser zoom and history keys stay the browser's. A camera
+    // key that arrives mid-glide does not move the camera but still never scrolls the page.
+    const cameraKey = cropInspection.mod.cameraKeyStep(event.key, event);
+    if (cameraKey) {
+      event.preventDefault();
+      if (typeof mapRenderer.stepCropInspectionCamera === 'function') mapRenderer.stepCropInspectionCamera(event.key, event);
       return;
     }
     if (event.key !== 'Tab') return;
-    const focusable = [...byId('turntable-overlay').querySelectorAll('button:not([hidden]):not([disabled])')];
+    const bar = byId('crop-inspect-bar');
+    const focusable = [...bar.querySelectorAll('button:not([hidden]):not([disabled])')];
     if (focusable.length === 0) return;
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
-    const inside = byId('turntable-overlay').contains(document.activeElement);
+    const inside = bar.contains(document.activeElement);
     if (event.shiftKey && (document.activeElement === first || !inside)) {
       event.preventDefault();
       last.focus();
@@ -352,12 +415,11 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     }
   }
 
-  function wireTurntable() {
-    byId('turntable-open').addEventListener('click', () => { openTurntableView(); });
-    byId('turntable-close').addEventListener('click', closeTurntableView);
-    for (const [name, id] of Object.entries(TURNTABLE_GHOST_BUTTONS)) byId(id).addEventListener('click', () => setTurntableGhost(name));
-    for (const [mode, id] of Object.entries(TURNTABLE_VIEW_BUTTONS)) byId(id).addEventListener('click', () => setTurntableView(mode));
-    window.addEventListener('pagehide', () => { if (turntableHandle) turntableHandle.close('page-unload'); });
+  function wireCropInspection() {
+    byId('crop-inspect-open').addEventListener('click', () => { openCropInspection(); });
+    byId('crop-inspect-close').addEventListener('click', closeCropInspection);
+    for (const [name, id] of Object.entries(INSPECT_GHOST_BUTTONS)) byId(id).addEventListener('click', () => setCropInspectGhost(name));
+    for (const [mode, id] of Object.entries(INSPECT_VIEW_BUTTONS)) byId(id).addEventListener('click', () => setCropInspectView(mode));
   }
 
   // ---- MapFrame assembly (SPEC-multi-2d-renderer-seam-v1-V1 F-1/F-2) --------------------------------------------------
@@ -759,7 +821,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     });
   }
 
-  // Shared inputs for buildAreaFrame (one rack's frame). Used by buildMapFrame and by the Crop Tree turntable, which needs the
+  // Shared inputs for buildAreaFrame (one rack's frame). Used by buildMapFrame and by the Crop Tree inspection, which needs the
   // same frame items for every rack of the woodland, not only the racks the stand map currently shows.
   function mapAreaContext(dl, selectedPj) {
     return {
@@ -1951,7 +2013,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     renderSpotDrawer();
     renderJuvenileInspector();
     renderInspector();
-    syncTurntableButton();
+    syncCropInspectButton();
     renderLensSlots();
     renderCompetition();
     renderBatchResult();
@@ -2877,9 +2939,9 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // Safe hotkeys (1-5, [, ], H, W, M, ?) are strictly ignored in text-entry/input/select/textarea/contenteditable contexts
   // and whenever a modal dialog is open; zero unguarded shortcuts exist for Approve, Execute, or session reset.
   function onKeyDown(event) {
-    // The Crop Tree turntable overlay sits above everything else on the page; it takes every key while it is open.
-    if (isTurntableOpen()) {
-      onTurntableKey(event);
+    // The Crop Tree inspection sits above everything else on the page; it takes every key while it is open.
+    if (isCropInspectionOpen()) {
+      onCropInspectionKey(event);
       return;
     }
     // Slice 4: while the encyclopedia is open it is the top layer: Esc closes it (focus returns to whatever opened it) and every
@@ -3217,7 +3279,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
 
   function wire() {
     wireSlice2();
-    wireTurntable();
+    wireCropInspection();
     // CCF-2D-FULLSCREEN: floating panel buttons, inspector toggle, details dialog, alert badge and hover tag.
     byId('learn-open').addEventListener('click', () => { showPane('learn'); byId('learn-heading').focus(); });
     byId('learn-menu').addEventListener('click', (event) => {

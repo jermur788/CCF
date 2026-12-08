@@ -1,0 +1,319 @@
+#!/usr/bin/env node
+// U25 — Crop Tree inspection inside the live 2.5D stand view (task instand-crop-flyin-v1, 2026-12-08).
+// Deterministic Node assertions on the MOUNTED adapter (same fake-renderer hook as U17 test-surround-disposal: the real
+// adapter.js, geometry.js, surround.js and turntable.js, with only WebGLRenderer swapped for a stand-in):
+// - open: the inspection layer joins the stand scene (no second canvas or renderer), the Crop Tree / competitors are solid
+//   copies, near neighbours ghosts, distant trees, markers and the countryside surround fade out while the forest floor, the
+//   racks and the engine competitor badges stay; the camera ends framed on the Crop Tree; panning off, both buttons orbit;
+// - while open: page camera commands do nothing; keyboard orbit / zoom moves round the tree; ghost strength and framing switch;
+// - close: the camera (position, target, zoom), the controls (buttons, pan, polar limits) and EVERY material's transparent /
+//   opacity / depthWrite / alphaTest and every object's visibility are restored exactly, and every inspection geometry and
+//   material is released exactly once;
+// - animated flight: Esc mid-flight glides back from where the camera is; a second Esc lands at once; nothing stays faded;
+// - a stand rebuild mid-inspection swaps the inspection onto the new build (old build restored, new one faded);
+// - 20 open / close cycles: the scene, the stand resources and the materials end as they began; destroy mid-inspection is clean.
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { setImmediate as flush } from 'node:timers/promises';
+import { buildTurntableModel, GHOST_OPACITY, VIEW_MODES } from '../../src/Ui/multi/map/view25d/turntable.js';
+
+let passed = 0;
+function ok(cond, msg) {
+  assert.ok(cond, msg);
+  passed += 1;
+  console.log('PASS ' + msg);
+}
+
+const disposeCounts = new Map();
+const watch = (obj) => {
+  if (!obj || disposeCounts.has(obj)) return;
+  disposeCounts.set(obj, 0);
+  obj.addEventListener('dispose', () => disposeCounts.set(obj, disposeCounts.get(obj) + 1));
+};
+
+// ---- Mounted adapter harness (as U17) ---------------------------------------------------------------------------------
+const here = dirname(fileURLToPath(import.meta.url));
+const dir = join(here, '../../src/Ui/multi/map/view25d/');
+const adapterUrl = pathToFileURL(join(dir, 'adapter.js')).href;
+
+let lastScene = null;
+let canvasesMade = 0;
+let renderersMade = 0;
+class FakeRenderer {
+  constructor() { renderersMade += 1; this.shadowMap = {}; this.info = { memory: {}, render: {} }; }
+  setSize() {} setPixelRatio() {} dispose() {} forceContextLoss() {} setClearColor() {}
+  render(scene) { scene.updateMatrixWorld(true); lastScene = scene; }
+}
+globalThis.__InspectFakeRenderer = FakeRenderer;
+registerHooks({
+  load(url, context, next) {
+    if (!url.split('?')[0].endsWith('/view25d/adapter.js')) return next(url, context);
+    const src = readFileSync(fileURLToPath(url), 'utf8');
+    assert.ok(src.includes(', WebGLRenderer }') && src.includes('new WebGLRenderer('), 'adapter hook anchors present');
+    return { format: 'module', shortCircuit: true, source: src.replace(', WebGLRenderer }', ' }').replace('new WebGLRenderer(', 'new globalThis.__InspectFakeRenderer(') };
+  },
+});
+const noop = () => {};
+const rect = { left: 0, top: 0, width: 1600, height: 900 };
+const evt = { addEventListener: noop, removeEventListener: noop };
+const element = (tag) => {
+  if (tag === 'canvas') canvasesMade += 1;
+  return {
+    ...evt, style: {}, classList: { toggle: noop, remove: noop, add: noop }, setAttribute: noop, replaceChildren: noop,
+    appendChild: noop, remove: noop, querySelectorAll: () => [], clientWidth: 1600, clientHeight: 900, getBoundingClientRect: () => rect,
+    getContext: () => new Proxy({ createRadialGradient: () => ({ addColorStop: noop }), createLinearGradient: () => ({ addColorStop: noop }), measureText: () => ({ width: 10 }) }, { get: (o, k) => o[k] ?? noop }),
+    getRootNode: () => globalThis.document, ownerDocument: globalThis.document, getClientRects: () => [rect], isConnected: true,
+  };
+};
+globalThis.window = { ...evt, devicePixelRatio: 1 };
+globalThis.document = { ...evt, createElement: element, getElementById: () => null, querySelector: () => null, activeElement: null };
+globalThis.getComputedStyle = (x) => x.style;
+// Animation frames are queued and run by hand, so the test chooses where the flight is.
+const frames = new Map();
+let nextFrame = 1;
+globalThis.requestAnimationFrame = (cb) => { const id = nextFrame++; frames.set(id, cb); return id; };
+globalThis.cancelAnimationFrame = (id) => { frames.delete(id); };
+function runFrames(atMs) {
+  const list = [...frames.entries()];
+  frames.clear();
+  for (const [, cb] of list) cb(atMs);
+}
+globalThis.Image = class { set src(_s) {} decode() { return Promise.resolve(); } };
+
+// ---- A stand: two racks, a selected Crop Tree with an engine report ----------------------------------------------------
+const P = (pts) => pts.map(([x, z]) => ({ xm: x, zm: z }));
+const rectArea = (id, x0, items) => ({ areaId: id, extent: { minXM: x0, minZM: 0, sideM: 40 },
+  polygon: P([[x0, 0], [x0 + 40, 0], [x0 + 40, 40], [x0, 40]]), groundElevations: [], planted: [], items });
+const tree = (id, x, z, extra = {}) => ({ treeId: id, label: id, speciesId: extra.speciesId || 'downy-birch', speciesLabel: 'Birch', status: 'Living',
+  u: x, v: z, xM: x, zM: z, elevationM: 0, dbhCm: 28, heightM: 17, crownBaseM: 7, radiusM: 2.3, isCrop: false, standsAsSnag: false, decayStageIndex: -1, ...extra });
+// Rack 1: a 5 x 5 grid at 6 m spacing (x 12..36, z 4..28); the Crop Tree MA-R1-0015 stands at (36, 16), 4 m from the rack line,
+// so one competitor and one near neighbour are on Rack 2 (shared world frame). A far Rack 2 tree and the rest of Rack 1 fade.
+const r1 = [];
+for (let i = 0; i < 25; i++) r1.push(tree('MA-R1-' + String(i + 1).padStart(4, '0'), 12 + (i % 5) * 6, 4 + Math.floor(i / 5) * 6));
+r1[14] = { ...r1[14], isCrop: true, heightM: 19 }; // MA-R1-0015 at (36, 16)
+r1.push(tree('MA-R1-0026', 33, 19, { status: 'Felled', dbhCm: 30, heightM: null, radiusM: null })); // a cut stump near the Crop Tree
+const r2 = [tree('MA-R2-0001', 43, 16), tree('MA-R2-0002', 43, 10), tree('MA-R2-0003', 70, 30)];
+const areas = [rectArea('MA-R1', 0, r1), rectArea('MA-R2', 40, r2)];
+const cropId = 'MA-R1-0015';
+const CROP_X = 36, CROP_Z = 16;
+// Engine order on purpose not id or distance order; one competitor is on the other rack.
+const topFive = ['MA-R1-0014', 'MA-R2-0001', 'MA-R1-0010', 'MA-R1-0020'].map((treeId, i) => ({ treeId, sharePercent: 30 - i * 5, blockedReason: null }));
+const frameOf = (revision) => ({ areaId: 'MA-R1', sceneRevision: revision, mapMode: 'tree', draftIds: [], visibleAreas: areas,
+  selection: { kind: 'tree', areaId: 'MA-R1', id: cropId }, competition: { targetTreeId: cropId, topFive } });
+const model = buildTurntableModel({ racks: areas.map((a) => ({ areaId: a.areaId, label: a.areaId, items: a.items })), competition: { targetTreeId: cropId, topFive } }, cropId);
+ok(model && model.competitors.length === 4 && JSON.stringify(model.neighbours.map((t) => t.treeId)) === '["MA-R1-0009","MA-R1-0019","MA-R2-0002"]' &&
+  model.stumps.length === 1 && model.contextComplete,
+  'display model: Crop Tree, 4 engine competitors (one on Rack 2), 3 near neighbours from both racks, 1 cut stump');
+
+const A = await import(adapterUrl);
+const a = A.createView25dRenderer();
+a.mount(element('div'), { initialFrame: frameOf(1) });
+a.render(frameOf(1));
+await flush();
+const d = () => A.getActiveView25dDiagnostics();
+const camState = () => {
+  const c = d().camera;
+  return JSON.stringify({ position: c.position, target: c.target, zoom: c.zoom });
+};
+
+// Every material and object in the scene, with what the inspection may touch.
+function sceneSnapshot() {
+  const materials = new Map();
+  const visible = new Map();
+  lastScene.traverse((o) => {
+    if (o !== lastScene) visible.set(o, o.visible);
+    for (const m of [].concat(o.material || [])) {
+      if (!materials.has(m)) materials.set(m, JSON.stringify({ t: m.transparent, o: m.opacity, d: m.depthWrite, a: m.alphaTest, c: m.colorWrite }));
+    }
+  });
+  return { materials, visible, children: lastScene.children.length };
+}
+function sameAs(before) {
+  const now = sceneSnapshot();
+  const changed = [];
+  for (const [m, s] of before.materials) {
+    const t = now.materials.get(m);
+    if (t !== undefined && t !== s) changed.push(m.name || m.type);
+    if (t === undefined) changed.push('missing ' + (m.name || m.type));
+  }
+  for (const [o, v] of before.visible) if (now.visible.has(o) && now.visible.get(o) !== v) changed.push('visible ' + (o.name || o.type));
+  if (now.children !== before.children) changed.push('scene children ' + before.children + ' -> ' + now.children);
+  return changed;
+}
+const groupNamed = (name) => lastScene.children.find((o) => o.name === name) || null;
+
+const standRoot = () => lastScene.children.find((o) => o.isGroup && o.name !== 'surround' && o.name !== 'surround-hedgerow-trees' && o.name !== 'crop-inspection' && o.children.length > 0 && o.children.some((c) => /^(trunk|crown|ground)/.test(c.name)));
+ok(Boolean(standRoot()) && Boolean(groupNamed('surround')), 'mounted: stand build and countryside surround are in the scene');
+const canvasesBefore = canvasesMade;
+const renderersBefore = renderersMade;
+const before = sceneSnapshot();
+const camBefore = camState();
+const controlsBefore = JSON.stringify(d().cropInspection.controls);
+
+// ---- 1. Open (reduced motion: lands at once) -------------------------------------------------------------------------
+let ended = [];
+const spec = (extra = {}) => ({ model, reducedMotion: true, onEnd: (r) => ended.push(r.reason), ...extra });
+ok(a.openCropInspection(spec()) === true && a.openCropInspection(spec()) === false, 'open starts one inspection; a second open is refused');
+let st = a.getCropInspectionState();
+ok(st.active && st.phase === 'open' && st.progress === 1 && st.viewMode === VIEW_MODES.wholeTrees && st.ghostStrength === 'subtle' && st.cropTreeId === cropId,
+  'reduced motion: the inspection is fully in at once (Whole trees, Subtle 10%)');
+ok(canvasesMade === canvasesBefore && renderersMade === renderersBefore, 'no second canvas and no second renderer: the inspection runs inside the stand scene');
+const layerGroup = groupNamed('crop-inspection');
+const diag = d().cropInspection;
+ok(Boolean(layerGroup) && diag.layer.solidTrees === 5 && diag.layer.ghostTrees === model.neighbours.length && diag.layer.footprints === 5 + model.neighbours.length,
+  `inspection layer in the stand scene: 5 solid trees (Crop Tree + 4 competitors), ${diag.layer.ghostTrees} ghosts, ${diag.layer.footprints} floor footprints and dots`);
+ok(diag.layer.stumps === 1, 'the nearby cut stump stays visible as a solid copy');
+const surround = groupNamed('surround');
+let surroundVisible = 0;
+surround.traverse((o) => { if (o.material && o.visible) surroundVisible += 1; });
+ok(surroundVisible === 0, 'the countryside surround has faded out completely');
+let floorKept = 0, floorHidden = 0, treesShown = 0, badgesKept = false;
+standRoot().traverse((o) => {
+  if (!o.material) return;
+  const floor = A.isInspectionFloorObject(o, new Set());
+  // The procedural floor (no texture pack in Node) is the unnamed rack ground meshes; with the pack it is 'ground-relief*'.
+  if (/^(ground|rack-border)/.test(o.name) || (o.isMesh && o.name === '')) { if (o.visible) floorKept += 1; else floorHidden += 1; }
+  if (/^(trunk|crown):/.test(o.name) && o.visible) treesShown += 1;
+  if (o.name === 'competitor-badges') badgesKept = o.visible && floor;
+});
+ok(floorKept > 0 && floorHidden === 0, `the forest floor stays (${floorKept} ground meshes visible)`);
+ok(treesShown === 0, 'every stand tree batch has faded out (the inspection copies stand in for the kept trees)');
+ok(badgesKept || !standRoot().getObjectByName('competitor-badges'), 'the engine competitor badges stay on top, untouched');
+const c = d().cropInspection.controls;
+ok(c.enablePan === false && c.mouseButtons.LEFT === c.mouseButtons.RIGHT && c.enabled === true, 'inspecting: no panning, both mouse buttons orbit round the Crop Tree');
+const cam = d().camera;
+ok(Math.abs(cam.target[0] - CROP_X) < 0.01 && Math.abs(cam.target[2] + CROP_Z) < 0.01 && cam.target[1] > 5 && cam.zoom > 1.5,
+  `camera framed on the Crop Tree (target ${cam.target.join(', ')}, zoom ${cam.zoom})`);
+
+// ---- 2. While open ---------------------------------------------------------------------------------------------------
+const zoomOpen = d().camera.zoom;
+a.setCamera({ kind: 'zoom', step: 1 });
+a.setCamera({ kind: 'pan', east: 1, south: 0 });
+a.setCamera({ kind: 'fit' });
+ok(d().camera.zoom === zoomOpen && Math.abs(d().camera.target[0] - CROP_X) < 0.01, 'page camera commands (zoom, pan, fit) do nothing while inspecting');
+const az0 = d().camera.azimuthAngleDeg;
+ok(a.stepCropInspectionCamera('ArrowRight', {}) === true && Math.abs(((d().camera.azimuthAngleDeg - az0 + 540) % 360) - 180 - 15) < 0.01, 'Right arrow walks 15 degrees round the tree');
+ok(a.stepCropInspectionCamera('+', { ctrlKey: true }) === false && a.stepCropInspectionCamera('q', {}) === false, 'Ctrl chords and other keys are left alone');
+const z1 = d().camera.zoom;
+a.stepCropInspectionCamera('+', {});
+ok(d().camera.zoom > z1, 'plus zooms in');
+ok(a.setCropInspectionGhost('firm') && a.setCropInspectionGhost('nope') === false && a.getCropInspectionState().ghostStrength === 'firm', 'ghost strength switches to Firm 22%');
+let ghostOpacity = null;
+groupNamed('crop-inspection').traverse((o) => { if (o.renderOrder === 34) ghostOpacity = o.material.opacity; });
+ok(ghostOpacity === null || ghostOpacity === GHOST_OPACITY.firm, 'ghost silhouettes now draw at 22 %');
+const targetWhole = d().camera.target[1];
+ok(a.setCropInspectionView(VIEW_MODES.floorCloseUp) && d().camera.target[1] < targetWhole, 'Floor close-up aims lower, at the floor');
+
+// ---- 3. Close: exact restore -----------------------------------------------------------------------------------------
+// The inspection's own resources: every material (clones and floor-mark materials) and the floor-mark geometries. The tree
+// copies are InstancedMesh batches on the stand's own shared geometry, which must NOT be released.
+const owned = [];
+const borrowed = [];
+groupNamed('crop-inspection').traverse((o) => {
+  for (const m of [].concat(o.material || [])) owned.push(m);
+  if (o.geometry) (o.isInstancedMesh ? borrowed : owned).push(o.geometry);
+  if (o.isInstancedMesh) owned.push(o);
+});
+const ownedOnly = [...new Set(owned)].filter((x) => !before.materials.has(x));
+ownedOnly.forEach(watch);
+borrowed.forEach(watch);
+ok(a.closeCropInspection() === true, 'close starts');
+ok(!a.getCropInspectionState().active && ended.join() === 'closed', 'reduced motion: closed at once, the page is told once (reason "closed")');
+ok(camState() === camBefore, 'camera position, target and zoom restored exactly');
+ok(JSON.stringify(d().cropInspection.controls) === controlsBefore, 'controls restored exactly (buttons, pan, polar limits, enabled)');
+const diff = sameAs(before);
+ok(diff.length === 0, 'every material (transparent, opacity, depthWrite, alphaTest) and every visibility flag restored exactly' + (diff.length ? ': ' + diff.slice(0, 5).join('; ') : ''));
+ok(!groupNamed('crop-inspection'), 'the inspection layer has left the scene');
+ok(ownedOnly.every((x) => disposeCounts.get(x) === 1), `all ${ownedOnly.length} inspection materials, floor-mark geometries and instance batches released exactly once`);
+ok(borrowed.length > 0 && borrowed.every((g) => disposeCounts.get(g) === 0), `the ${new Set(borrowed).size} stand tree geometries the copies borrowed are never released`);
+const zoomAfter = d().camera.zoom;
+a.setCamera({ kind: 'zoom', step: 1 });
+ok(d().camera.zoom > zoomAfter, 'after close the page camera commands work again');
+a.setCamera({ kind: 'zoom', step: -1 });
+
+// ---- 4. Animated flight: Esc mid-flight reverses, a second Esc lands at once --------------------------------------------
+const before2 = sceneSnapshot();
+const cam2 = camState();
+ended = [];
+a.openCropInspection(spec({ reducedMotion: false }));
+const t0 = performance.now();
+runFrames(t0 + 550);
+st = a.getCropInspectionState();
+ok(st.phase === 'opening' && st.flying && st.progress > 0.3 && st.progress < 0.7, `half way through the flight: progress ${st.progress}`);
+ok(a.stepCropInspectionCamera('ArrowLeft', {}) === false && a.setCropInspectionView(VIEW_MODES.floorCloseUp) === false, 'no orbit or reframe mid-flight');
+a.closeCropInspection();
+st = a.getCropInspectionState();
+ok(st.phase === 'closing' && st.flying, 'Esc mid-flight turns the flight round');
+runFrames(performance.now() + 120);
+const pBack = a.getCropInspectionState().progress;
+ok(pBack < st.progress + 1e-9, `gliding back from where it was (progress ${pBack})`);
+a.closeCropInspection();
+ok(!a.getCropInspectionState().active && ended.join() === 'closed' && frames.size === 0, 'a second Esc lands at once; no frame left queued');
+ok(camState() === cam2 && sameAs(before2).length === 0, 'after a reversed flight nothing stays faded and the camera is exactly back');
+
+// The completion timer guarantees the end state even when no frame ever runs (hidden tab).
+ended = [];
+a.openCropInspection(spec({ reducedMotion: false }));
+frames.clear();
+await new Promise((r) => setTimeout(r, 1250));
+ok(a.getCropInspectionState().phase === 'open' && a.getCropInspectionState().progress === 1, 'with no animation frames at all the flight still lands on time');
+a.closeCropInspection({ immediate: true });
+ok(!a.getCropInspectionState().active && sameAs(before2).length === 0 && camState() === cam2, 'immediate close restores exactly');
+
+// ---- 5. From flat 2D: starts straight overhead, oriented like the 2D map --------------------------------------------------
+ended = [];
+a.openCropInspection(spec({ reducedMotion: false, startOverhead: true }));
+runFrames(performance.now() + 1);
+const startCam = d().camera;
+ok(startCam.polarAngleDeg < 1 && Math.abs(startCam.azimuthAngleDeg - 90) < 2, `from 2D the flight starts overhead, west up (polar ${startCam.polarAngleDeg}, azimuth ${startCam.azimuthAngleDeg})`);
+a.closeCropInspection({ immediate: true });
+ok(!a.getCropInspectionState().active && d().camera.overhead === true, 'closing returns to the overhead start (the page then switches back to 2D)');
+a.setCamera({ kind: 'overhead', on: false });
+await new Promise((r) => setTimeout(r, 470));
+
+// ---- 6. A rebuild mid-inspection moves the inspection onto the new build ---------------------------------------------------
+const before3 = sceneSnapshot();
+const cam3 = camState();
+a.openCropInspection(spec());
+const oldRoot = standRoot();
+a.render(frameOf(2));
+await flush();
+const newRoot = standRoot();
+let oldVisible = 0, newTrees = 0;
+oldRoot.traverse((o) => { if (/^(trunk|crown):/.test(o.name) && o.visible) oldVisible += 1; });
+newRoot.traverse((o) => { if (/^(trunk|crown):/.test(o.name) && o.visible) newTrees += 1; });
+ok(newRoot !== oldRoot && d().cropInspection.attachments === 2 && newTrees === 0 && a.getCropInspectionState().phase === 'open',
+  'rebuild mid-inspection: the new build is faded at once and the inspection stays open on it');
+a.closeCropInspection();
+const shared3 = new Map([...before3.materials].filter(([m]) => sceneSnapshot().materials.has(m)));
+ok(camState() === cam3 && sameAs({ ...before3, materials: shared3, visible: new Map(), children: before3.children }).length === 0,
+  'after a rebuild mid-inspection, close still restores the camera and every shared material exactly');
+
+// ---- 7. 20 open / close cycles ----------------------------------------------------------------------------------------
+const before4 = sceneSnapshot();
+const cam4 = camState();
+const cycles0 = a.getCropInspectionState().cycles;
+for (let i = 0; i < 20; i++) {
+  a.openCropInspection(spec({ ghostStrength: ['subtle', 'medium', 'firm'][i % 3], viewMode: i % 2 ? VIEW_MODES.floorCloseUp : VIEW_MODES.wholeTrees }));
+  if (i % 3 === 0) a.stepCropInspectionCamera('ArrowLeft', {});
+  if (i % 4 === 1) a.setCropInspectionGhost('medium');
+  a.closeCropInspection();
+}
+const diff4 = sameAs(before4);
+ok(a.getCropInspectionState().cycles === cycles0 + 20 && diff4.length === 0 && camState() === cam4 && !groupNamed('crop-inspection'),
+  '20 open / close cycles: scene, materials, visibility and camera end exactly as they began' + (diff4.length ? ': ' + diff4.slice(0, 5).join('; ') : ''));
+const standOwn = [...before4.materials.keys()];
+standOwn.forEach(watch);
+
+// ---- 8. Destroy mid-inspection --------------------------------------------------------------------------------------------
+ended = [];
+a.openCropInspection(spec({ reducedMotion: false }));
+runFrames(performance.now() + 300);
+assert.doesNotThrow(() => a.destroy());
+ok(ended.length === 0 && frames.size === 0 && A.getActiveView25dDiagnostics() === null, 'destroy mid-flight: no callback to a page that is tearing down, no frame left queued');
+ok(a.openCropInspection(spec()) === false && a.closeCropInspection() === false && a.getCropInspectionState().active === false, 'after destroy the inspection calls are refused quietly');
+
+console.log(`INSTAND-INSPECTION PASS: ${passed} assertions`);
