@@ -110,6 +110,66 @@ ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-
     'MG-06 stand crown-opacity toggle leaves hedgerow foliage materials opaque');
   primitives.setCrownOpacity(false);
 
+  // ---- 2b. Conservative crownEnvelopeM vs decoded geometry (LOD1 & LOD2) + multi-fixture clearance (F-REV-01) --------
+  const measuredEnvelopes = {};
+  for (const modelId of Object.keys(G.HEDGEROW_MODEL_MAP)) {
+    const spec = S.SURROUND_HEDGEROW_MODELS[modelId];
+    assert.ok(spec && Number.isFinite(spec.crownEnvelopeM), modelId + ' has finite crownEnvelopeM');
+    let maxR = 0;
+    for (const lod of [1, 2]) {
+      const m = h.modelFor(modelId, lod);
+      assert.ok(m, `${modelId} LOD${lod} exists`);
+      assert.equal(m.reference.heightM, spec.refHeightM, `${modelId} LOD${lod} refHeightM matches SURROUND_HEDGEROW_MODELS`);
+      for (const p of m.primitives) {
+        const pos = p.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const r = Math.hypot(pos.getX(i), pos.getZ(i));
+          if (r > maxR) maxR = r;
+        }
+      }
+    }
+    measuredEnvelopes[modelId] = maxR;
+    assert.ok(spec.crownEnvelopeM >= maxR, `${modelId}: crownEnvelopeM (${spec.crownEnvelopeM}) >= decoded max radial envelope (${maxR.toFixed(6)})`);
+  }
+  ok(true, 'every SURROUND_HEDGEROW_MODELS.crownEnvelopeM >= decoded max radial vertex envelope across LOD1 & LOD2 (' +
+    Object.entries(measuredEnvelopes).map(([k, v]) => `${k}=${v.toFixed(3)}<=${S.SURROUND_HEDGEROW_MODELS[k].crownEnvelopeM}`).join(', ') + ')');
+
+  const P2 = (pts) => pts.map(([x, z]) => ({ xm: x, zm: z }));
+  const makeRect = (id, x0, z0 = 0, side = 40) => ({ areaId: id, extent: { minXM: x0, minZM: z0, sideM: side },
+    polygon: P2([[x0, z0], [x0 + side, z0], [x0 + side, z0 + side], [x0, z0 + side]]), groundElevations: [], planted: [], items: [] });
+  const makeLane = (id, x0, z0, w, l) => ({ areaId: id, extent: { minXM: x0 - 1, minZM: z0 - 1, sideM: Math.max(w, l) + 2 },
+    polygon: P2([[x0, z0], [x0 + w, z0], [x0 + w, z0 + l], [x0, z0 + l]]), groundElevations: [], planted: [], items: [] });
+  const multiFixtures = [
+    ['two 40 x 40 m racks', [makeRect('MA-R1', 0), makeRect('MA-R2', 40)], { rackStart: { xM: 40, zM: 0 }, rackEnd: { xM: 40, zM: 40 } }],
+    ['pentagon', [{ areaId: 'MA-P', extent: { minXM: 0, minZM: 0, sideM: 45 }, polygon: P2([[0, 0], [40, 0], [40, 30], [20, 45], [0, 30]]), groundElevations: [], planted: [], items: [] }], null],
+    ['16 x 80 m pine lanes', [makeLane('MA-L1', 0, 0, 16, 80), makeLane('MA-L2', 16, 0, 16, 80)], { rackStart: { xM: 16, zM: 80 }, rackEnd: { xM: 16, zM: 0 } }],
+    ['three 20 x 48 m lanes', [makeLane('MA-M1', 0, 0, 20, 48), makeLane('MA-M2', 20, 0, 20, 48), makeLane('MA-M3', 40, 0, 20, 48)], null],
+    ['irregular stand', [makeLane('MA-I1', 0, 0, 16, 80), makeLane('MA-I2', 16, 0, 16, 56),
+      { areaId: 'MA-I3', extent: { minXM: -1, minZM: -1, sideM: 66 }, polygon: P2([[32, 0], [52, 0], [60, 40], [32, 64]]), groundElevations: [], planted: [], items: [] }], null],
+  ];
+  const minClear = S.SURROUND_DIMENSIONS.innerClearanceM;
+  for (const [fxName, fxAreas, fxEnt] of multiFixtures) {
+    const fxLayout = S.deriveSurroundLayout(fxAreas, undefined, fxEnt ? { entrance: fxEnt } : {});
+    const drawnTrees = fxLayout.trees.filter((t) => t.kind !== 'willow');
+    let worstEnv = Infinity;
+    let worstP95 = Infinity;
+    for (const t of drawnTrees) {
+      const spec = S.SURROUND_HEDGEROW_MODELS[t.model];
+      const dist = S.distanceOutsideFootprint(fxLayout.footprint, t.xM, t.zM);
+      const envClear = dist - spec.crownEnvelopeM * (t.h / spec.refHeightM);
+      const measClear = dist - measuredEnvelopes[t.model] * (t.h / spec.refHeightM);
+      const p95Clear = dist - t.sx * S.SURROUND_DIMENSIONS.treePlanRadius;
+      assert.ok(envClear >= minClear - 1e-9, `${fxName}: ${t.kind} ${t.model} at (${t.xM.toFixed(2)}, ${t.zM.toFixed(2)}) h=${t.h} envClear=${envClear.toFixed(4)} < ${minClear}`);
+      assert.ok(measClear >= minClear - 1e-9, `${fxName}: ${t.kind} ${t.model} measClear=${measClear.toFixed(4)} < ${minClear}`);
+      if (envClear < worstEnv) worstEnv = envClear;
+      if (p95Clear < worstP95) worstP95 = p95Clear;
+    }
+    const stds = drawnTrees.filter((t) => t.kind === 'standard');
+    assert.ok(stds.some((t) => t.model.startsWith('hawthorn-')) && stds.some((t) => t.model === 'oak') && stds.some((t) => t.model.startsWith('beech-')),
+      `${fxName}: perimeter standards retain hawthorn, oak and beech (${stds.length} total)`);
+    ok(true, `${fxName}: all ${drawnTrees.length} hedgerow trees clear >= ${minClear} m under conservative crownEnvelopeM (worst env ${worstEnv.toFixed(3)} m, worst p95 ${worstP95.toFixed(3)} m; ${stds.length} standards)`);
+  }
+
   // ---- 3. Layout + rack entrance + drawing + ground contact + non-pickable --------------------------------------------
   const P = (pts) => pts.map(([x, z]) => ({ xm: x, zm: z }));
   const areas = [
