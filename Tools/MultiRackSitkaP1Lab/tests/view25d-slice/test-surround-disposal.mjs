@@ -65,8 +65,11 @@ const rectArea = (id, x0, z0 = 0, side = 40) => ({ areaId: id, extent: { minXM: 
   const own = layer.resources();
   const ownList = [...own.geometries, ...own.materials, ...own.textures, ...own.instancedMeshes];
   ownList.forEach(watch);
-  ok(own.geometries.length === 2 && own.materials.length === 1 && own.textures.length === 1 && own.instancedMeshes.length >= 15,
-    `layer owns ground + lane geometry, ground material, ground map and ${own.instancedMeshes.length} instanced meshes`);
+  // 10 instanced meshes: 3 stylised tree crowns + willows, 3 farm buildings, 3 cattle coats. The hedge lump meshes were removed
+  // (task multi-2d-hedgerow-deblob-v1): hedgerows are drawn only as individual trees and shrubs.
+  ok(own.geometries.length === 2 && own.materials.length === 1 && own.textures.length === 1 && own.instancedMeshes.length === 10 &&
+    own.instancedMeshes.every((m) => !m.name.startsWith('surround-hedge')),
+    `layer owns ground + lane geometry, ground material, ground map and ${own.instancedMeshes.length} instanced meshes (no hedge lumps)`);
   const r = reachable(layer.rootGroup);
   const tracked = new Set([...shared.geometries, ...shared.materials, ...ownList]);
   const untracked = [...r.geometries, ...r.materials, ...r.textures, ...r.instanced].filter((x) => !tracked.has(x));
@@ -101,7 +104,9 @@ const rectArea = (id, x0, z0 = 0, side = 40) => ({ areaId: id, extent: { minXM: 
     layer.dispose();
   }
   const live = created.filter((o) => disposeCounts.get(o) !== 1);
-  ok(created.length > 60 && live.length === 0, `${footprints.length} build / double-dispose cycles: ${created.length} per-layer resources, 0 live or double-released`);
+  // 4 builds x (2 geometries + 1 material + 1 texture + 10 instanced meshes) = 56 per-layer resources (80 before the hedge
+  // lump meshes were removed).
+  ok(created.length === 56 && live.length === 0, `${footprints.length} build / double-dispose cycles: ${created.length} per-layer resources, 0 live or double-released`);
   assets.dispose();
 }
 

@@ -98,7 +98,10 @@ for (const [name, areas, entrance] of fixtures) {
           n += 1;
         }
       }
-      ok(n > 0 && worst < 1e-4, `${name} (${slopeName}): ${n} hedgerow trees and shrubs stand on the drawn ground (max gap ${worst.toExponential(2)} m)`);
+      // Each tree is drawn as several parts (bark, foliage), each with its own instance placement, so n counts part
+      // placements, not trees.
+      const treeCount = layout.trees.filter((t) => t.kind !== 'willow').length;
+      ok(n > 0 && worst < 1e-4, `${name} (${slopeName}): all ${n} tree-part placements across ${treeCount} hedgerow trees and shrubs stand on the drawn ground (max gap ${worst.toExponential(2)} m)`);
       tl.dispose();
     }
     perLayer.push(layer);

@@ -4,7 +4,7 @@
 - Feature branch: `feat/multi-2d-hedgerow-deblob-v1`
 - Base: `origin/integration/2d-sim` @ `4ae2b942` (Combine Hawthorn, Oak & Beech Hedgerows)
 - Protected `origin/main`: `bdeb6a32…` (untouched)
-- Builder: Claude Opus 5.5 (high). Status: **built, targeted gates PASS, NOT independently reviewed, NOT merged.**
+- Builder: Claude Opus 5.5 (high). Status: **built; Repair 1 resolved review findings HDB-01..05 (see the end of this file); awaiting a fresh independent review; NOT merged.**
 - Unity: not applicable (web lab only). Browser screenshots: **not run** (skipped by dispatch).
 
 ## What changed (one file of source)
@@ -62,7 +62,7 @@ resources exactly once without touching shared assets; unmount disposes every sh
 Mutation check: against the base `surround.js` the test fails (first on the source guard; with the guard disabled, on the
 shared-assets check listing the eight `hedge-*` geometries).
 
-## ⚠ Integrator action required: obsolete assertions outside this task's write fence
+## Obsolete slice-test assertions (original build; resolved in Repair 1)
 
 Three existing tests in `tests/view25d-slice/` (not writable for this task) assert the old lump meshes and **now fail**
 (all three PASS on the unchanged base):
@@ -75,4 +75,37 @@ Three existing tests in `tests/view25d-slice/` (not writable for this task) asse
 
 With those soft-skipped, every other assertion in the three files still passes (disposal 22, isolation 40, layout 149).
 `drive-view25d-slice.mjs` and `capture-hedgerows.mjs` only read `perimeterHedge.entrance/continuous`, which are unchanged.
-These failures will surface in the full `2d-gate.sh`, which this dispatch skipped.
+Correction (HDB-04): these tests run in the 2.5D slice suite (`tests/view25d-slice/run-view25d-slice-linux.sh`, units U15–U17;
+also `run-view25d-slice-edge.sh`), not in the top-level `build/2d-gate.sh`.
+
+## Repair 1: review findings HDB-01..HDB-05
+
+The independent review (`review/multi-2d-hedgerow-deblob-v1` @ `8f886d76`, GPT-6.2 Sol) returned NEEDS CHANGES because
+three slice tests still expected the removed hedge lumps. The repair dispatch widened the write fence to `tests/view25d-slice/`.
+`surround.js` and all of `src/` are unchanged from `92c8c524`.
+
+| ID | Fix |
+|---|---|
+| HDB-01 | `test-surround-disposal.mjs`: expects exactly 10 instanced meshes (none named `surround-hedge*`) and exactly 56 per-layer resources over 4 rebuilds; was ≥ 15 / > 60. Ownership, exactly-once and stand-switch checks unchanged. |
+| HDB-02 | `test-surround-isolation.mjs`: the three "hedge plants sit 0.3 m into the ground" checks now assert no hedge lump mesh is drawn and that the stylised trees sit 0.1 m into the drawn ground (slope; flat and sloped drawn-triangle checks, 278 trees). The script no longer aborts, so the later path and road isolation checks run again. 40 → 41 assertions (one check split in two). |
+| HDB-03 | `test-surround-layout.mjs`: the not-clickable ray now goes through a woodland-edge hedgerow tree (3 geometric hits, 0 reported). |
+| HDB-04 | Runner note corrected above. |
+| HDB-05 | `test-hedgerow-deblob.mjs` message now reads "834 tree-part placements across 278 hedgerow trees and shrubs" (each tree is drawn as several parts). |
+
+### Repair 1 checks (run in `Tools/MultiRackSitkaP1Lab`)
+
+| Check | Result |
+|---|---|
+| `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | 0 warnings, 0 errors |
+| `node build/2d-gate/module-graph.mjs` | PASS (40 modules, acyclic, 1 module script tag) |
+| `NODE_OPTIONS=--no-warnings SKIP_DRIVE=1 tests/view25d-slice/run-view25d-slice-linux.sh <external dir>` | OVERALL PASS, 24/24 units (U15 layout 150, U16 isolation 41, U17 disposal 24, U20 entrance 26) |
+| `tests/view25d-hedgerows/test-hedgerow-deblob.mjs` / `test-hedgerow-hawthorn-oak-beech.mjs` | 44 / 34 PASS |
+| `git diff --check`; `.p0ref` SHA-256 | clean; `9a99f781…34b3` unchanged |
+| Skipped by dispatch | browser drive stage of the slice runner (`SKIP_DRIVE=1`), full `2d-gate.sh`, screenshot matrices, Core.Tests, Phase1.Save.Tests, selftest.sh, Unity |
+
+**Environment note (not caused by this change):** without `NODE_OPTIONS=--no-warnings`, unit U11
+`test-workshop-readiness.mjs` fails ("no console errors in any case (1)") when the checkout lives under `/home/jer`.
+That folder holds a `package.json` with no `"type"` field, so Node prints a module-type warning, and this test treats any
+console output as an error. The unchanged base `4ae2b942` fails the same way when copied under `/home/jer` and passes from
+`/tmp`; so does `92c8c524`. Evidence logs: `/media/jer/Files/CCF/hedgerow-deblob-r1-20261208/` (with warnings, 23/24)
+and `…/nowarn/` (24/24).
