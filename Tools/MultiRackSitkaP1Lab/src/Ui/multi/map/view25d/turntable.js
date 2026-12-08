@@ -16,6 +16,9 @@
 //      camera controls, the listeners and the animation frame are registered with one resource tracker, so closing the
 //      view releases each of them exactly once (a second dispose does nothing) and a failed open releases what it made.
 //
+// Option A (map-handoff fly-in): the page opens the view inside the map's space; the camera flies from a viewpoint like the
+// map's onto the Crop Tree while the scene fades in over the map, and flies back out on close (see FLIGHT below).
+//
 // This module imports only the vendored Three.js and OrbitControls. main.js loads it lazily, so a 2D session never loads WebGL.
 import { BufferGeometry, CanvasTexture, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DirectionalLight, Float32BufferAttribute, HemisphereLight, LineBasicMaterial, LineLoop, LinearFilter, Mesh, MeshBasicMaterial, MeshLambertMaterial, PerspectiveCamera, SRGBColorSpace, Scene, Sprite, SpriteMaterial, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
@@ -358,6 +361,107 @@ export function applyCameraStep(view, step, limits) {
   });
 }
 
+// ---- Map-handoff fly-in (pure, deterministic) ----------------------------------------------------------------------------
+//
+// Option A: the turntable opens inside the map's space and its camera flies from a viewpoint like the map's down and around
+// onto the Crop Tree, then back out on close. This is presentation geometry only (angles, display metres, easing).
+//
+// A camera pose is { azimuthRad, polarRad, distanceM, targetY, fovDeg }: the camera orbits a target on the Crop Tree's stem
+// line (scene x = 0, z = 0) at height targetY, using the same azimuth / polar convention as the orbit controls.
+//
+// The turntable has its own scene and camera, so the start pose is an approximation of the map's viewpoint, not a shared
+// camera: it copies the map's compass direction (azimuth) and tilt (polar angle) when the 2.5D view reports them, starts
+// straight overhead for the flat 2D map, and turns the map zoom into a starting distance. The map's centre is not carried
+// over: the flight always aims at the Crop Tree.
+export const FLIGHT = Object.freeze({
+  flyInMs: 1100,
+  flyOutMs: 850,
+  overheadPolarRad: 0.02, // about 1 degree off vertical: "straight down" without a degenerate camera
+  // The flat 2D map is drawn with west up and north to the right. Looking straight down, an orbit camera at azimuth 90
+  // degrees (east of the target) shows exactly that, so the overhead start matches the map's orientation.
+  map2dAzimuthRad: Math.PI / 2,
+  // Starting distance = the final framing distance x (startDistanceScale / map zoom), kept between the two limits below.
+  // Map zoom 1 (the whole stand in view) starts the furthest out; a zoomed-in map starts closer.
+  startDistanceScale: 2.6,
+  minStartDistanceScale: 1.25,
+  maxStartDistanceScale: 4,
+});
+
+// True when the browser asks for reduced motion. Safe without matchMedia (tests, old browsers): then false.
+export function prefersReducedMotion(win) {
+  try {
+    return Boolean(win && typeof win.matchMedia === 'function' && win.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  } catch {
+    return false;
+  }
+}
+
+// The pose a framing ends on (cameraFraming output plus the side the camera stands on).
+export function framingPose(framing, azimuthRad = TURNTABLE_DISPLAY.initialAzimuthRad) {
+  return Object.freeze({ azimuthRad, polarRad: framing.polarRad, distanceM: framing.distanceM, targetY: framing.targetY, fovDeg: framing.fovDeg });
+}
+
+// mapView: what the page knows about the map camera when the turntable opens:
+//   { mode: '2d' | '25d', zoom, overhead, polarAngleDeg, azimuthAngleDeg }  (every field optional)
+// mode '25d' with a reported polar / azimuth angle starts from that tilt and compass direction (overhead keeps the azimuth and
+// looks straight down); anything else (the flat 2D map, or no camera report) starts straight overhead with the 2D map's
+// orientation. framing: cameraFraming() for the view mode the flight ends on. Returns a frozen pose.
+export function flightStartPose(mapView, framing) {
+  const view = mapView || {};
+  const angled = view.mode === '25d';
+  const overhead = !angled || Boolean(view.overhead) || !isNumber(view.polarAngleDeg);
+  const polarRad = overhead
+    ? FLIGHT.overheadPolarRad
+    : clamp((view.polarAngleDeg * Math.PI) / 180, FLIGHT.overheadPolarRad, TURNTABLE_DISPLAY.maxPolarRad);
+  const azimuthRad = angled && isNumber(view.azimuthAngleDeg) ? (view.azimuthAngleDeg * Math.PI) / 180 : FLIGHT.map2dAzimuthRad;
+  const zoom = isNumber(view.zoom) && view.zoom > 0 ? view.zoom : 1;
+  const scale = clamp(FLIGHT.startDistanceScale / zoom, FLIGHT.minStartDistanceScale, FLIGHT.maxStartDistanceScale);
+  return Object.freeze({ azimuthRad, polarRad, distanceM: framing.distanceM * scale, targetY: 0, fovDeg: framing.fovDeg });
+}
+
+// Smooth start and smooth stop; 0 -> 0, 1 -> 1, never decreasing.
+export function easeInOutCubic(t) {
+  const x = clamp(t, 0, 1);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+// Angle difference wrapped into (-pi, pi], so the camera always turns the short way round.
+function shortestTurn(fromRad, toRad) {
+  const full = Math.PI * 2;
+  let d = (toRad - fromRad) % full;
+  if (d <= -Math.PI) d += full;
+  if (d > Math.PI) d -= full;
+  return d;
+}
+
+// The pose a fraction e (0..1, already eased) of the way from `from` to `to`. Distance is interpolated geometrically, so the
+// approach feels even at any range; the azimuth takes the short way round.
+export function interpolatePose(from, to, e) {
+  return Object.freeze({
+    azimuthRad: from.azimuthRad + shortestTurn(from.azimuthRad, to.azimuthRad) * e,
+    polarRad: from.polarRad + (to.polarRad - from.polarRad) * e,
+    distanceM: from.distanceM * Math.pow(to.distanceM / from.distanceM, e),
+    targetY: from.targetY + (to.targetY - from.targetY) * e,
+    fovDeg: from.fovDeg + (to.fovDeg - from.fovDeg) * e,
+  });
+}
+
+// One camera flight. A single eased progress value drives both the camera pose and the scene fade, so the two can never drift
+// apart. at(nowMs) -> { t, eased, pose, fade, done }; at the end it returns `to` and fadeTo exactly. durationMs <= 0 (reduced
+// motion) is done at once, with no in-between pose.
+export function createFlight({ from, to, fadeFrom, fadeTo, durationMs, startMs }) {
+  return Object.freeze({
+    from,
+    to,
+    at(nowMs) {
+      const t = durationMs > 0 ? clamp((nowMs - startMs) / durationMs, 0, 1) : 1;
+      if (t >= 1) return Object.freeze({ t: 1, eased: 1, pose: to, fade: fadeTo, done: true });
+      const eased = easeInOutCubic(t);
+      return Object.freeze({ t, eased, pose: interpolatePose(from, to, eased), fade: fadeFrom + (fadeTo - fadeFrom) * eased, done: false });
+    },
+  });
+}
+
 // ---- Resource tracker ----------------------------------------------------------------------------------------------------
 
 // Registers everything that must be released when the view closes. add(label, resource) accepts an object with dispose() or
@@ -480,7 +584,8 @@ function createMaterials(track, ghostStrength) {
   const competitorSilhouette = C.competitors.map((c, i) => track('material:silhouette-rank-' + (i + 1), new MeshLambertMaterial({
     color: new Color(c), transparent: true, opacity: TURNTABLE_DISPLAY.focusSilhouetteOpacity, depthWrite: false, flatShading: true })));
   return {
-    ground: track('material:ground', new MeshLambertMaterial({ color: new Color(C.ground) })),
+    // transparent (opacity 1 at rest) only so the floor can fade in over the map during the fly-in.
+    ground: track('material:ground', new MeshLambertMaterial({ color: new Color(C.ground), transparent: true, opacity: 1 })),
     cropFill: footprintFill(track, 'footprint-crop', C.crop, O.crop),
     cropRim: footprintRim(track, 'rim-crop', C.crop),
     neighbourFill: footprintFill(track, 'footprint-neighbour', C.neighbour, O.neighbour),
@@ -496,9 +601,10 @@ function createMaterials(track, ghostStrength) {
     // The bark dot is marked transparent (fully opaque) only so it joins the sorted pass and is drawn after the silhouettes:
     // a ghost passing in front can then never wash it out, and the stem's contact with the floor stays crisp.
     bark: track('material:bark', new MeshLambertMaterial({ color: new Color(C.bark), transparent: true, opacity: 1 })),
-    stumpSide: track('material:stump-side', new MeshLambertMaterial({ color: new Color(C.stumpSide) })),
-    stumpCutFace: track('material:stump-cut-face', new MeshLambertMaterial({ color: new Color(C.stumpCutFace) })),
-    stumpRing: track('material:stump-ring', new LineBasicMaterial({ color: new Color(C.stumpRing) })),
+    // Stumps likewise fade in with the rest of the scene (fully opaque at rest).
+    stumpSide: track('material:stump-side', new MeshLambertMaterial({ color: new Color(C.stumpSide), transparent: true, opacity: 1 })),
+    stumpCutFace: track('material:stump-cut-face', new MeshLambertMaterial({ color: new Color(C.stumpCutFace), transparent: true, opacity: 1 })),
+    stumpRing: track('material:stump-ring', new LineBasicMaterial({ color: new Color(C.stumpRing), transparent: true, opacity: 1 })),
   };
 }
 
@@ -598,7 +704,7 @@ function badgeTexture(track, createCanvas, host, text, rimColour) {
 // pickable (raycast is a no-op; the turntable has no picking at all).
 function addBadge(scene, track, createCanvas, host, text, rimColour, tree, crop) {
   const texture = badgeTexture(track, createCanvas, host, text, rimColour);
-  if (!texture) return null;
+  if (!texture) return null; // the caller drops a missing badge
   const material = track('material:badge-' + text, new SpriteMaterial({ map: texture, transparent: true, depthTest: false,
     depthWrite: false, sizeAttenuation: false }));
   const sprite = new Sprite(material);
@@ -640,6 +746,17 @@ function buildScene(scene, track, createCanvas, host, model, ghostStrength) {
   for (const stump of model.stumps) addStump(scene, shapes, materials, stump, crop);
 
   return { materials, badges: badges.filter(Boolean) };
+}
+
+// Every material in the scene with the opacity it has at rest, so one fade value (0 = gone, 1 = as designed) can scale them
+// all. The ghost entry is updated when the ghost strength changes.
+function fadeTargetsOf(built) {
+  const targets = new Map();
+  for (const value of Object.values(built.materials)) {
+    for (const material of Array.isArray(value) ? value : [value]) targets.set(material, material.opacity);
+  }
+  for (const badge of built.badges) targets.set(badge.material, badge.material.opacity);
+  return targets;
 }
 
 function addLights(scene) {
@@ -703,10 +820,13 @@ export function createTurntableControls(camera, canvas, track) {
 }
 
 // Opens the turntable in `host` (an empty element with a size). Options: model (from buildTurntableModel), onClose({ reason })
-// called once when the view closes itself or is closed, ghostStrength, viewMode, createCanvas(host) and tracker (tests).
+// called once when the view closes itself or is closed, ghostStrength, viewMode, mapView (the map camera when the view opens,
+// see flightStartPose), reducedMotion (true: open and close at once, no flight), and for tests createCanvas(host),
+// createRenderer(canvas, gl), tracker, now() (a millisecond clock), requestFrame(fn) / cancelFrame(id).
 // Throws when WebGL2 is unavailable or the renderer cannot be built; whatever was created before the failure (including an
 // acquired WebGL context) is released first.
-// Returns { setGhostStrength, setViewMode, stepCamera, close, dispose, stats } plus read-only ghostStrength / viewMode / disposed.
+// Returns { setGhostStrength, setViewMode, stepCamera, close, dispose, cameraPose, stats } plus read-only ghostStrength /
+// viewMode / disposed / flight ('in', 'out' or null) / closing / fade / startPose.
 export function openTurntable(options = {}) {
   const { host, model } = options;
   if (!host) throw new Error('Turntable host element missing');
@@ -728,6 +848,12 @@ function mountTurntable(options, tracker) {
   let viewMode = Object.values(VIEW_MODES).includes(options.viewMode) ? options.viewMode : DEFAULT_VIEW_MODE;
   let closed = false;
   let contextLost = false;
+  const reducedMotion = Boolean(options.reducedMotion);
+  const now = typeof options.now === 'function' ? options.now
+    : () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+  const requestFrame = typeof options.requestFrame === 'function' ? options.requestFrame : (fn) => requestAnimationFrame(fn);
+  const cancelFrame = typeof options.cancelFrame === 'function' ? options.cancelFrame : (id) => cancelAnimationFrame(id);
+  const buildRenderer = typeof options.createRenderer === 'function' ? options.createRenderer : createRenderer;
 
   // Canvas first, so a failure below still removes it from the page.
   const canvas = createCanvas(host);
@@ -736,14 +862,15 @@ function mountTurntable(options, tracker) {
   host.replaceChildren(canvas);
   track('host-canvas', () => canvas.remove());
 
-  const gl = typeof canvas.getContext === 'function' ? canvas.getContext('webgl2', { antialias: true, alpha: false }) : null;
+  // alpha: the canvas is see-through while the scene fades in over the map (the clear colour's alpha follows the fade).
+  const gl = typeof canvas.getContext === 'function' ? canvas.getContext('webgl2', { antialias: true, alpha: true }) : null;
   if (!gl) {
     const error = new Error('WebGL2 unavailable');
     error.code = 'webgl2-unavailable';
     throw error;
   }
 
-  const renderer = createRenderer(canvas, gl);
+  const renderer = buildRenderer(canvas, gl);
   // dispose() frees Three.js's GPU objects; forceContextLoss() then hands the WebGL context back to the browser, so opening
   // the turntable again and again never piles up live contexts. A context that is already lost is not lost twice.
   track('renderer', () => {
@@ -751,12 +878,19 @@ function mountTurntable(options, tracker) {
     if (!contextLost) renderer.forceContextLoss();
   });
   renderer.setPixelRatio(Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2));
-  renderer.setClearColor(new Color(TURNTABLE_COLOURS.background), 1);
+  const backgroundColour = new Color(TURNTABLE_COLOURS.background);
 
+  // No scene.background: the clear colour (with the fade as its alpha) is the backdrop, so the map shows through mid-flight.
   const scene = new Scene();
-  scene.background = new Color(TURNTABLE_COLOURS.background);
   addLights(scene);
   const built = buildScene(scene, track, createCanvas, host, model, ghostStrength);
+  const fadeTargets = fadeTargetsOf(built);
+  let fade = 1;
+  function setFade(value) {
+    fade = clamp(value, 0, 1);
+    for (const [material, base] of fadeTargets) material.opacity = base * fade;
+    renderer.setClearColor(backgroundColour, fade);
+  }
 
   const camera = new PerspectiveCamera(42, 1, 0.1, 500);
   const controls = createTurntableControls(camera, canvas, track);
@@ -795,24 +929,94 @@ function mountTurntable(options, tracker) {
     }
   }
 
+  // Puts the camera on a pose (see flightStartPose). During a flight the camera aims itself (lookAt) instead of going through
+  // the controls, whose polar clamp would not let it look straight down; the controls take over again when the flight ends.
+  function setPose(pose) {
+    camera.fov = pose.fovDeg;
+    camera.updateProjectionMatrix();
+    controls.target.set(0, pose.targetY, 0);
+    const horizontal = pose.distanceM * Math.sin(pose.polarRad);
+    camera.position.set(horizontal * Math.sin(pose.azimuthRad), pose.targetY + pose.distanceM * Math.cos(pose.polarRad),
+      horizontal * Math.cos(pose.azimuthRad));
+    camera.lookAt(controls.target);
+    updateBadgeScale();
+    needsDraw = true;
+  }
+
+  function currentPose() {
+    offset.copy(camera.position).sub(controls.target);
+    const distanceM = Math.max(offset.length(), 1e-6);
+    return Object.freeze({ azimuthRad: Math.atan2(offset.x, offset.z), polarRad: Math.acos(clamp(offset.y / distanceM, -1, 1)),
+      distanceM, targetY: controls.target.y, fovDeg: camera.fov });
+  }
+
+  function useFramingLimits(f) {
+    controls.minDistance = f.minDistanceM;
+    controls.maxDistance = f.maxDistanceM;
+  }
+
   // The first framing starts a little east of due south; switching view mode later keeps the side the player has walked to.
   let framed = false;
   function applyViewMode(mode) {
     const f = cameraFraming(model, mode);
-    const az = framed
-      ? Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z)
-      : TURNTABLE_DISPLAY.initialAzimuthRad;
+    const az = framed ? currentPose().azimuthRad : TURNTABLE_DISPLAY.initialAzimuthRad;
     framed = true;
-    camera.fov = f.fovDeg;
-    camera.updateProjectionMatrix();
-    controls.target.set(0, f.targetY, 0);
-    const horizontal = f.distanceM * Math.sin(f.polarRad);
-    camera.position.set(horizontal * Math.sin(az), f.targetY + f.distanceM * Math.cos(f.polarRad), horizontal * Math.cos(az));
-    controls.minDistance = f.minDistanceM;
-    controls.maxDistance = f.maxDistanceM;
+    setPose(framingPose(f, az));
+    useFramingLimits(f);
     controls.update();
-    updateBadgeScale();
+  }
+
+  // ---- Flights: 'in' when the view opens, 'out' when it is closed. One flight at a time; the animation-frame loop drives it.
+  const startPose = flightStartPose(options.mapView, cameraFraming(model, viewMode));
+  let flight = null;
+  let flightKind = null;
+  let closing = false;
+  let closeReason = 'closed';
+
+  function beginFlight(kind, to, fadeTo, durationMs) {
+    flight = createFlight({ from: currentPose(), to, fadeFrom: fade, fadeTo, durationMs, startMs: now() });
+    flightKind = kind;
+    controls.enabled = false; // no drag or wheel while the camera is flying
     needsDraw = true;
+  }
+
+  // Releases everything, then tells the page once. Used by an immediate close and at the end of the fly-out.
+  function finishClose(reason) {
+    closed = true;
+    closing = false;
+    flight = null;
+    flightKind = null;
+    tracker.disposeAll();
+    if (typeof onClose === 'function') onClose({ reason });
+  }
+
+  function endFlight() {
+    const kind = flightKind;
+    flight = null;
+    flightKind = null;
+    if (kind === 'out') {
+      finishClose(closeReason);
+      return;
+    }
+    framed = true;
+    controls.enabled = true;
+    controls.update();
+  }
+
+  function stepFlight() {
+    if (!flight) return;
+    const s = flight.at(now());
+    setPose(s.pose);
+    setFade(s.fade);
+    if (s.done) endFlight();
+  }
+
+  // Lands an unfinished fly-in on its final framing at once (used when the player acts before it has landed).
+  function landFlightIn() {
+    if (flightKind !== 'in') return;
+    setPose(flight.to);
+    setFade(1);
+    endFlight();
   }
 
   function resizeIfNeeded() {
@@ -831,15 +1035,18 @@ function mountTurntable(options, tracker) {
   // One animation-frame loop; it draws only when the camera moved, the size changed or a setting changed.
   let frameId = 0;
   function tick() {
-    frameId = requestAnimationFrame(tick);
+    if (tracker.disposed) return;
+    frameId = requestFrame(tick);
     resizeIfNeeded();
+    stepFlight();
+    if (tracker.disposed) return; // the fly-out just finished and released everything
     if (!needsDraw) return;
     needsDraw = false;
     separateBadges();
     renderer.render(scene, camera);
   }
   track('animation-frame', () => {
-    if (frameId) cancelAnimationFrame(frameId);
+    if (frameId) cancelFrame(frameId);
     frameId = 0;
   });
 
@@ -855,25 +1062,40 @@ function mountTurntable(options, tracker) {
     get ghostStrength() { return ghostStrength; },
     get viewMode() { return viewMode; },
     get disposed() { return tracker.disposed; },
+    get flight() { return flightKind; },
+    get closing() { return closing; },
+    get fade() { return fade; },
+    get startPose() { return startPose; },
+    cameraPose() { return currentPose(); },
     setGhostStrength(name) {
-      if (tracker.disposed || !GHOST_OPACITY[name]) return false;
+      if (tracker.disposed || closing || !GHOST_OPACITY[name]) return false;
       ghostStrength = name;
-      built.materials.ghost.opacity = GHOST_OPACITY[name];
+      fadeTargets.set(built.materials.ghost, GHOST_OPACITY[name]);
+      built.materials.ghost.opacity = GHOST_OPACITY[name] * fade;
       needsDraw = true;
       return true;
     },
+    // During the fly-in the flight is re-aimed at the new framing (it keeps flying from where the camera is); otherwise the
+    // camera moves to the new framing at once, as before.
     setViewMode(mode) {
-      if (tracker.disposed || !Object.values(VIEW_MODES).includes(mode)) return false;
+      if (tracker.disposed || closing || !Object.values(VIEW_MODES).includes(mode)) return false;
       viewMode = mode;
+      if (flightKind === 'in') {
+        const f = cameraFraming(model, mode);
+        useFramingLimits(f);
+        beginFlight('in', framingPose(f), 1, reducedMotion ? 0 : FLIGHT.flyInMs / 2);
+        return true;
+      }
       applyViewMode(mode);
       return true;
     },
     // Keyboard orbit / zoom (see cameraKeyStep; Ctrl / Meta / Alt chords are left to the browser). Returns true when the key
     // moved the camera; focus is not touched.
     stepCamera(key, modifiers) {
-      if (tracker.disposed) return false;
+      if (tracker.disposed || closing) return false;
       const step = cameraKeyStep(key, modifiers);
       if (!step) return false;
+      landFlightIn(); // a key pressed mid fly-in lands it first, then moves the camera from the final framing
       offset.copy(camera.position).sub(controls.target);
       const distanceM = offset.length();
       const view = { azimuthRad: Math.atan2(offset.x, offset.z), polarRad: Math.acos(clamp(offset.y / distanceM, -1, 1)), distanceM };
@@ -886,26 +1108,48 @@ function mountTurntable(options, tracker) {
       needsDraw = true;
       return true;
     },
-    // Releases everything, then tells the page once (reason: 'closed', 'context-lost', 'page-unload' ...).
+    // Closes the view and tells the page once (reason: 'closed', 'context-lost', 'page-unload' ...). A player close ('closed',
+    // from Esc or the Close control) flies the camera back out to the start pose while the scene fades away, and only then
+    // releases everything; with reduced motion, or for any other reason, everything is released at once. Closing again while
+    // the camera flies out finishes at once (no second release, no second onClose). Returns 'flying-out' or 'closed'.
     close(reason = 'closed') {
-      if (closed) return;
-      closed = true;
-      tracker.disposeAll();
-      if (typeof onClose === 'function') onClose({ reason });
+      if (closed) return 'closed';
+      if (closing) {
+        finishClose(reason === 'closed' ? closeReason : reason);
+        return 'closed';
+      }
+      if (reason !== 'closed' || reducedMotion || contextLost) {
+        finishClose(reason);
+        return 'closed';
+      }
+      closing = true;
+      closeReason = reason;
+      beginFlight('out', startPose, 0, FLIGHT.flyOutMs);
+      return 'flying-out';
     },
     // Releases everything without calling onClose. Safe to call any number of times.
     dispose() {
       closed = true;
+      closing = false;
+      flight = null;
+      flightKind = null;
       tracker.disposeAll();
     },
     stats() {
       return { counts: model.counts, ghostStrength, viewMode, disposed: tracker.disposed, liveResources: tracker.size,
-        released: tracker.releasedLabels().length, failedReleases: tracker.failedReleases };
+        released: tracker.releasedLabels().length, failedReleases: tracker.failedReleases, flight: flightKind, closing, fade };
     },
   };
 
   resizeIfNeeded();
-  applyViewMode(viewMode);
-  frameId = requestAnimationFrame(tick);
+  applyViewMode(viewMode); // sets the final framing's distance limits and makes the controls consistent
+  if (reducedMotion) {
+    setFade(1); // reduced motion: open straight on the final framing, no flight
+  } else {
+    setPose(startPose);
+    setFade(0);
+    beginFlight('in', framingPose(cameraFraming(model, viewMode)), 1, FLIGHT.flyInMs);
+  }
+  frameId = requestFrame(tick);
   return handle;
 }

@@ -16,11 +16,16 @@
 // - an undrawn engine competitor keeps its engine share (repair round 1);
 // - rack completeness (repair round 2): racks total / loaded, contextComplete and the caveat trigger, a rack with no items
 //   counted as not loaded; Ctrl / Meta / Alt key chords left to the browser.
+// - Option A map-handoff fly-in: the start pose from the map state (2D overhead, 2.5D tilt / compass direction, zoom ->
+//   distance), monotone eased progress driving camera and fade together, the exact final framing; the reverse-out back to the
+//   start pose before release, a second close mid-flight, context loss / page unload mid-flight; reduced motion with no
+//   in-between frame. The live checks run the real openTurntable with an injected fake renderer, clock and frame queue.
 import assert from 'node:assert/strict';
 import {
-  CAMERA_KEY_STEPS, DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_LABELS, GHOST_OPACITY, GHOST_STRENGTHS, NEIGHBOUR_RADIUS_M,
-  TURNTABLE_DISPLAY, VIEW_MODES, applyCameraStep, buildTurntableModel, cameraFraming, cameraKeyStep, contextCaveat, createResourceTracker,
-  createTurntableControls, groundRadiusOf, openTurntable, releaseWebGLContext,
+  CAMERA_KEY_STEPS, DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, FLIGHT, GHOST_LABELS, GHOST_OPACITY, GHOST_STRENGTHS, NEIGHBOUR_RADIUS_M,
+  TURNTABLE_DISPLAY, VIEW_MODES, applyCameraStep, buildTurntableModel, cameraFraming, cameraKeyStep, contextCaveat, createFlight,
+  createResourceTracker, createTurntableControls, easeInOutCubic, flightStartPose, framingPose, groundRadiusOf, interpolatePose,
+  openTurntable, prefersReducedMotion, releaseWebGLContext,
 } from '../../src/Ui/multi/map/view25d/turntable.js';
 import { PerspectiveCamera } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import { OrbitControls } from '../../src/Ui/multi/map/view25d/vendor/OrbitControls.js';
@@ -558,6 +563,321 @@ check('open refuses a missing host or model before creating anything', () => {
   assert.throws(() => openTurntable({ model, createCanvas }), /host/);
   assert.throws(() => openTurntable({ host: fakeHost(), model: null, createCanvas }), /model/);
   assert.equal(created, 0);
+});
+
+// ---- Option A: map-handoff fly-in (pure helpers) ---------------------------------------------------------------------------
+const WHOLE = cameraFraming(model, VIEW_MODES.wholeTrees);
+const CLOSE_UP = cameraFraming(model, VIEW_MODES.floorCloseUp);
+const DEG = Math.PI / 180;
+function near(actual, expected, eps, label) {
+  assert.ok(Math.abs(actual - expected) <= eps, label + ': ' + actual + ' vs ' + expected);
+}
+function nearAngle(actual, expected, eps, label) {
+  const d = Math.atan2(Math.sin(actual - expected), Math.cos(actual - expected));
+  assert.ok(Math.abs(d) <= eps, label + ': ' + actual + ' vs ' + expected);
+}
+function assertPose(actual, expected, label, eps = 1e-6) {
+  nearAngle(actual.azimuthRad, expected.azimuthRad, eps, label + ' azimuth');
+  near(actual.polarRad, expected.polarRad, eps, label + ' polar');
+  near(actual.distanceM, expected.distanceM, eps * Math.max(1, expected.distanceM), label + ' distance');
+  near(actual.targetY, expected.targetY, eps, label + ' targetY');
+  near(actual.fovDeg, expected.fovDeg, eps, label + ' fov');
+}
+
+check('fly-in start pose: the flat 2D map starts straight overhead with the 2D orientation; zoom sets the starting distance', () => {
+  const start = flightStartPose({ mode: '2d', zoom: 1 }, WHOLE);
+  assert.ok(Object.isFrozen(start));
+  assert.equal(start.polarRad, FLIGHT.overheadPolarRad);
+  assert.ok(start.polarRad < TURNTABLE_DISPLAY.minPolarRad, 'more overhead than the orbit clamp allows');
+  assert.equal(start.azimuthRad, FLIGHT.map2dAzimuthRad);
+  assert.equal(FLIGHT.map2dAzimuthRad, Math.PI / 2, 'west up, north right, like the 2D map');
+  near(start.distanceM, WHOLE.distanceM * FLIGHT.startDistanceScale, 1e-9, 'zoom 1 distance');
+  assert.equal(start.targetY, 0, 'the map is a ground plan: the flight starts aimed at the floor');
+  assert.equal(start.fovDeg, WHOLE.fovDeg);
+  near(flightStartPose({ mode: '2d', zoom: 2 }, WHOLE).distanceM, WHOLE.distanceM * 1.3, 1e-9, 'zoomed-in map starts closer');
+  near(flightStartPose({ mode: '2d', zoom: 8 }, WHOLE).distanceM, WHOLE.distanceM * FLIGHT.minStartDistanceScale, 1e-9, 'never closer than the minimum');
+  near(flightStartPose({ mode: '2d', zoom: 0.45 }, WHOLE).distanceM, WHOLE.distanceM * FLIGHT.maxStartDistanceScale, 1e-9, 'never further than the maximum');
+  // The 2D map reports no tilt: reported angles are ignored outside 2.5D, and a missing map view is the 2D overhead start.
+  assert.deepEqual({ ...flightStartPose({ mode: '2d', zoom: 1, polarAngleDeg: 40, azimuthAngleDeg: 22 }, WHOLE) }, { ...start });
+  assert.deepEqual({ ...flightStartPose(undefined, WHOLE) }, { ...start });
+  assert.deepEqual({ ...flightStartPose({ mode: '2d', zoom: Number.NaN }, WHOLE) }, { ...start });
+});
+
+check('fly-in start pose: the 2.5D map gives its tilt and compass direction; overhead keeps the direction and looks down', () => {
+  const angled = flightStartPose({ mode: '25d', zoom: 1, polarAngleDeg: 40, azimuthAngleDeg: 22 }, WHOLE);
+  near(angled.polarRad, 40 * DEG, 1e-12, 'polar from the map');
+  near(angled.azimuthRad, 22 * DEG, 1e-12, 'azimuth from the map');
+  const overhead = flightStartPose({ mode: '25d', zoom: 1, polarAngleDeg: 0.01, azimuthAngleDeg: -75, overhead: true }, WHOLE);
+  assert.equal(overhead.polarRad, FLIGHT.overheadPolarRad);
+  near(overhead.azimuthRad, -75 * DEG, 1e-12, 'screen orientation kept when overhead');
+  const low = flightStartPose({ mode: '25d', zoom: 1, polarAngleDeg: 85, azimuthAngleDeg: 0 }, WHOLE);
+  assert.equal(low.polarRad, TURNTABLE_DISPLAY.maxPolarRad, 'never starts below the turntable floor clamp');
+  const unknown = flightStartPose({ mode: '25d', zoom: 3 }, WHOLE);
+  assert.equal(unknown.polarRad, FLIGHT.overheadPolarRad, 'no camera report: straight overhead');
+  assert.equal(unknown.azimuthRad, FLIGHT.map2dAzimuthRad);
+  near(unknown.distanceM, WHOLE.distanceM * FLIGHT.minStartDistanceScale, 1e-9, '2.6 / 3 is below the minimum');
+});
+
+check('easing and flights: monotone eased progress, exact end pose and fade, short-way azimuth, zero duration is immediate', () => {
+  assert.equal(easeInOutCubic(0), 0);
+  assert.equal(easeInOutCubic(1), 1);
+  assert.equal(easeInOutCubic(0.5), 0.5);
+  assert.equal(easeInOutCubic(-1), 0);
+  assert.equal(easeInOutCubic(2), 1);
+  let previous = -1;
+  for (let i = 0; i <= 200; i++) {
+    const e = easeInOutCubic(i / 200);
+    assert.ok(e >= previous, 'never decreasing at ' + i);
+    previous = e;
+  }
+  assert.ok(easeInOutCubic(0.1) < 0.1 && easeInOutCubic(0.9) > 0.9, 'slow start and slow stop');
+
+  const from = flightStartPose({ mode: '2d', zoom: 1 }, WHOLE);
+  const to = framingPose(WHOLE);
+  const flight = createFlight({ from, to, fadeFrom: 0, fadeTo: 1, durationMs: 1000, startMs: 500 });
+  const first = flight.at(500);
+  assertPose(first.pose, from, 'progress 0 is the start pose');
+  assert.equal(first.fade, 0);
+  let last = first;
+  for (let ms = 516; ms < 1500; ms += 16) {
+    const s = flight.at(ms);
+    assert.equal(s.done, false);
+    assert.ok(s.eased >= last.eased && s.fade >= last.fade, 'eased progress and fade never go back');
+    assert.ok(s.pose.distanceM <= last.pose.distanceM, 'the camera only comes closer');
+    assert.ok(s.pose.polarRad >= last.pose.polarRad, 'the camera only tilts down towards the framing');
+    assert.equal(s.fade, s.eased, 'one progress value drives camera and fade');
+    last = s;
+  }
+  const end = flight.at(1500);
+  assert.equal(end.done, true);
+  assert.equal(end.pose, to, 'ends exactly on the framing pose');
+  assert.equal(end.fade, 1);
+  assert.equal(flight.at(99999).pose, to, 'stays there');
+
+  const turn = interpolatePose({ ...to, azimuthRad: 170 * DEG }, { ...to, azimuthRad: -170 * DEG }, 0.5);
+  nearAngle(turn.azimuthRad, 180 * DEG, 1e-9, 'turns 20 degrees the short way, not 340 the long way');
+  const instant = createFlight({ from, to, fadeFrom: 0, fadeTo: 1, durationMs: 0, startMs: 0 }).at(0);
+  assert.equal(instant.done, true);
+  assert.equal(instant.pose, to, 'zero duration has no in-between pose');
+});
+
+check('reduced motion is read safely: missing or throwing matchMedia means motion allowed', () => {
+  assert.equal(prefersReducedMotion(undefined), false);
+  assert.equal(prefersReducedMotion({}), false);
+  assert.equal(prefersReducedMotion({ matchMedia: () => ({ matches: false }) }), false);
+  let asked = null;
+  assert.equal(prefersReducedMotion({ matchMedia: (q) => { asked = q; return { matches: true }; } }), true);
+  assert.equal(asked, '(prefers-reduced-motion: reduce)');
+  assert.equal(prefersReducedMotion({ matchMedia: () => { throw new Error('no'); } }), false);
+});
+
+// ---- Option A: the live view with an injected renderer, clock and animation frames ------------------------------------------
+// The real openTurntable (real Three.js scene, real vendored OrbitControls on the DOM-like stand-in) with a fake WebGL
+// renderer, a manual millisecond clock and a manual animation-frame queue, so every flight frame is deterministic.
+function fake2dContext() {
+  const noop = () => {};
+  return { beginPath: noop, arc: noop, fill: noop, stroke: noop, fillText: noop };
+}
+function openLive(extra = {}) {
+  const doc = stubDocument();
+  const canvas = Object.assign(stubCanvas(doc), { className: '', attributes: {}, setAttribute(k, v) { this.attributes[k] = v; },
+    getContext(kind, attrs) { this.contextAttrs = attrs; return kind === 'webgl2' ? {} : null; } });
+  const host = fakeHost();
+  const frames = { next: 1, queue: new Map() };
+  let clockMs = 10000;
+  const renderer = { renders: 0, disposed: 0, losses: 0, clearAlpha: null,
+    setPixelRatio() {}, setSize() {}, setClearColor(colour, alpha) { this.clearAlpha = alpha; },
+    render() { this.renders += 1; }, dispose() { this.disposed += 1; }, forceContextLoss() { this.losses += 1; } };
+  const closes = [];
+  const tracker = createResourceTracker();
+  let canvases = 0;
+  const live = {
+    doc, canvas, host, renderer, closes, tracker,
+    frame(ms = 16) {
+      clockMs += ms;
+      const due = [...frames.queue.values()];
+      frames.queue.clear();
+      for (const fn of due) fn();
+    },
+    get pendingFrames() { return frames.queue.size; },
+  };
+  live.handle = openTurntable({
+    host, model, tracker,
+    onClose: (event) => closes.push({ ...event, disposed: tracker.disposed, pose: live.handle.cameraPose(), fade: live.handle.fade }),
+    createCanvas: () => (canvases++ === 0 ? canvas : { width: 0, height: 0, getContext: () => fake2dContext() }),
+    createRenderer: () => renderer,
+    now: () => clockMs,
+    requestFrame: (fn) => { const id = frames.next++; frames.queue.set(id, fn); return id; },
+    cancelFrame: (id) => { frames.queue.delete(id); },
+    ...extra,
+  });
+  return live;
+}
+const MAP_25D = Object.freeze({ mode: '25d', zoom: 1, overhead: false, polarAngleDeg: 40, azimuthAngleDeg: 22 });
+
+check('live fly-in: starts on the map-derived pose with the scene faded out, eases in, lands on the chosen framing', () => {
+  const live = openLive({ mapView: MAP_25D });
+  const { handle, renderer } = live;
+  const expectedStart = flightStartPose(MAP_25D, WHOLE);
+  assertPose(handle.startPose, expectedStart, 'start pose from the map state');
+  assertPose(handle.cameraPose(), expectedStart, 'camera on the start pose at open');
+  assert.equal(handle.flight, 'in');
+  assert.equal(handle.fade, 0, 'scene faded out: the map shows through');
+  assert.equal(renderer.clearAlpha, 0, 'see-through backdrop at the start');
+  assert.equal(live.canvas.contextAttrs.alpha, true, 'the canvas can be see-through');
+  let last = { fade: 0, distanceM: handle.cameraPose().distanceM, polarRad: handle.cameraPose().polarRad };
+  let inBetween = 0;
+  for (let i = 0; i < 200 && handle.flight === 'in'; i++) {
+    live.frame(16);
+    const pose = handle.cameraPose();
+    assert.ok(handle.fade >= last.fade, 'fade only grows');
+    assert.ok(pose.distanceM <= last.distanceM + 1e-9, 'camera only comes closer');
+    assert.ok(pose.polarRad >= last.polarRad - 1e-9, 'camera only tilts towards the framing');
+    assert.equal(renderer.clearAlpha, handle.fade, 'backdrop follows the same fade');
+    if (handle.fade > 0 && handle.fade < 1) inBetween += 1;
+    last = { fade: handle.fade, distanceM: pose.distanceM, polarRad: pose.polarRad };
+  }
+  assert.ok(inBetween >= 30, 'a smooth flight with many in-between frames (' + inBetween + ')');
+  assert.equal(handle.flight, null);
+  assert.equal(handle.fade, 1);
+  assert.equal(renderer.clearAlpha, 1, 'opaque backdrop once landed');
+  assertPose(handle.cameraPose(), framingPose(WHOLE), 'lands exactly on the Whole trees framing');
+  assert.equal(handle.stepCamera('ArrowRight'), true, 'keyboard orbit works after landing');
+  nearAngle(handle.cameraPose().azimuthRad, TURNTABLE_DISPLAY.initialAzimuthRad + CAMERA_KEY_STEPS.azimuthRad, 1e-9, 'orbit step');
+  assert.ok(renderer.renders > 30);
+  handle.dispose();
+});
+
+check('live fly-in from the flat 2D map starts straight overhead; a floor close-up open lands on that framing', () => {
+  const live = openLive({ mapView: { mode: '2d', zoom: 2 }, viewMode: VIEW_MODES.floorCloseUp });
+  const start = live.handle.cameraPose();
+  near(start.polarRad, FLIGHT.overheadPolarRad, 1e-9, 'overhead');
+  nearAngle(start.azimuthRad, Math.PI / 2, 1e-9, '2D orientation');
+  near(start.distanceM, CLOSE_UP.distanceM * 1.3, 1e-6, 'distance from the 2D zoom');
+  for (let i = 0; i < 200 && live.handle.flight; i++) live.frame(16);
+  assertPose(live.handle.cameraPose(), framingPose(CLOSE_UP), 'floor close-up framing');
+  live.handle.dispose();
+});
+
+check('live reverse-out: Close flies back to the start pose, fading out, and only then releases everything and tells the page once', () => {
+  const live = openLive({ mapView: MAP_25D });
+  const { handle, tracker } = live;
+  for (let i = 0; i < 200 && handle.flight; i++) live.frame(16);
+  handle.stepCamera('ArrowLeft'); // the player walked round a little before closing
+  live.doc.dispatch('keydown', { key: 'Control' }); // and holds Control while the view closes
+  assert.equal(handle.close('closed'), 'flying-out');
+  assert.equal(handle.closing, true);
+  assert.equal(handle.flight, 'out');
+  assert.equal(live.closes.length, 0, 'the page is told only when the flight has landed');
+  assert.equal(tracker.disposed, false);
+  assert.equal(handle.stepCamera('ArrowRight'), false, 'no orbiting while flying out');
+  assert.equal(handle.setGhostStrength('firm'), false);
+  assert.equal(handle.setViewMode(VIEW_MODES.floorCloseUp), false);
+  let lastFade = handle.fade;
+  let lastDistance = handle.cameraPose().distanceM;
+  let frames = 0;
+  while (!tracker.disposed && frames < 200) {
+    live.frame(16);
+    frames += 1;
+    if (tracker.disposed) break;
+    assert.ok(handle.fade <= lastFade, 'fade only drops');
+    assert.ok(handle.cameraPose().distanceM >= lastDistance - 1e-9, 'camera only moves away');
+    lastFade = handle.fade;
+    lastDistance = handle.cameraPose().distanceM;
+  }
+  assert.ok(frames >= 30, 'a smooth reverse (' + frames + ' frames)');
+  assert.equal(live.closes.length, 1);
+  assert.equal(live.closes[0].reason, 'closed');
+  assert.equal(live.closes[0].disposed, true, 'released before the page is told');
+  assertPose(live.closes[0].pose, handle.startPose, 'back on the start pose when it closes');
+  assert.equal(live.closes[0].fade, 0, 'scene fully faded out');
+  assert.equal(live.pendingFrames, 0, 'no animation frame left');
+  assert.equal(live.canvas.attached, false, 'canvas removed from the page');
+  assert.equal(live.renderer.disposed, 1);
+  assert.equal(live.renderer.losses, 1, 'context handed back once');
+  assert.equal(live.doc.count(), 0, 'no document key listener left (Control was held)');
+  const labels = tracker.releasedLabels();
+  assert.equal(new Set(labels).size, labels.length, 'every resource released exactly once');
+  assert.equal(handle.close('closed'), 'closed');
+  handle.close('page-unload');
+  live.frame(16);
+  assert.equal(live.closes.length, 1, 'later closes do nothing');
+  assert.equal(live.renderer.disposed, 1);
+});
+
+check('live reverse-out: a second close mid-flight finishes at once, safely; context loss mid-flight reports itself once', () => {
+  const live = openLive({ mapView: MAP_25D });
+  for (let i = 0; i < 20; i++) live.frame(16); // still flying in
+  assert.equal(live.handle.flight, 'in');
+  assert.equal(live.handle.close('closed'), 'flying-out', 'closing mid fly-in reverses from where the camera is');
+  for (let i = 0; i < 5; i++) live.frame(16);
+  assert.equal(live.handle.close('closed'), 'closed', 'Esc again during the reverse');
+  assert.equal(live.closes.length, 1);
+  assert.equal(live.closes[0].reason, 'closed');
+  assert.equal(live.tracker.disposed, true);
+  assert.equal(live.tracker.size, 0);
+  assert.equal(live.pendingFrames, 0);
+  assert.doesNotThrow(() => { live.handle.close('closed'); live.handle.dispose(); live.frame(16); });
+  assert.equal(live.closes.length, 1, 'never a second onClose');
+  assert.equal(live.renderer.disposed, 1, 'never a second release');
+
+  const lost = openLive({ mapView: MAP_25D });
+  for (let i = 0; i < 200 && lost.handle.flight; i++) lost.frame(16);
+  lost.handle.close('closed');
+  lost.frame(16);
+  lost.canvas.dispatch('webglcontextlost', { preventDefault() {} });
+  assert.equal(lost.closes.length, 1);
+  assert.equal(lost.closes[0].reason, 'context-lost');
+  assert.equal(lost.renderer.losses, 0, 'a lost context is not lost twice');
+  assert.equal(lost.tracker.disposed, true);
+
+  const unload = openLive({ mapView: MAP_25D });
+  unload.frame(16);
+  assert.equal(unload.handle.close('page-unload'), 'closed', 'page unload never waits for a flight');
+  assert.equal(unload.closes[0].reason, 'page-unload');
+  assert.equal(unload.pendingFrames, 0);
+});
+
+check('live fly-in: a view switch re-aims the flight; a key press lands it first, then orbits', () => {
+  const live = openLive({ mapView: { mode: '2d', zoom: 1 } });
+  for (let i = 0; i < 10; i++) live.frame(16);
+  assert.equal(live.handle.setViewMode(VIEW_MODES.floorCloseUp), true);
+  assert.equal(live.handle.flight, 'in', 'still flying, now towards the close-up');
+  for (let i = 0; i < 200 && live.handle.flight; i++) live.frame(16);
+  assertPose(live.handle.cameraPose(), framingPose(CLOSE_UP), 'lands on the floor close-up');
+  live.handle.dispose();
+
+  const keyed = openLive({ mapView: { mode: '2d', zoom: 1 } });
+  keyed.frame(16);
+  assert.equal(keyed.handle.stepCamera('ArrowLeft'), true);
+  assert.equal(keyed.handle.flight, null, 'landed');
+  assert.equal(keyed.handle.fade, 1);
+  nearAngle(keyed.handle.cameraPose().azimuthRad, TURNTABLE_DISPLAY.initialAzimuthRad - CAMERA_KEY_STEPS.azimuthRad, 1e-9, 'then orbited');
+  assert.equal(keyed.handle.stepCamera('-', { ctrlKey: true }), false, 'browser chords still left alone');
+  keyed.handle.dispose();
+});
+
+check('reduced motion: opens straight on the final framing with no in-between frame, and closes at once', () => {
+  const live = openLive({ mapView: MAP_25D, reducedMotion: true });
+  const { handle } = live;
+  assert.equal(handle.flight, null, 'no flight');
+  assert.equal(handle.fade, 1);
+  assert.equal(live.renderer.clearAlpha, 1);
+  const landed = framingPose(WHOLE);
+  assertPose(handle.cameraPose(), landed, 'already on the framing');
+  for (let i = 0; i < 20; i++) {
+    live.frame(16);
+    assertPose(handle.cameraPose(), landed, 'no intermediate pose at frame ' + i);
+    assert.equal(handle.fade, 1);
+  }
+  assert.equal(handle.setViewMode(VIEW_MODES.floorCloseUp), true);
+  assertPose(handle.cameraPose(), framingPose(CLOSE_UP), 'view switch is immediate too');
+  assert.equal(handle.close('closed'), 'closed', 'no fly-out');
+  assert.equal(live.closes.length, 1);
+  assert.equal(live.closes[0].disposed, true);
+  assert.equal(live.pendingFrames, 0);
+  assert.equal(handle.close('closed'), 'closed');
+  assert.equal(live.closes.length, 1);
 });
 
 console.log(`crop-turntable: ${passed} checks PASS`);
