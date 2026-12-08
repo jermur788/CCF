@@ -139,15 +139,18 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   }
 
   // ---- Crop Tree turntable inspection (Style E "Grounded Ghosts", display only) -------------------------------------------
-  // A full-window overlay that lets the player walk around the selected Crop Tree with its ranked competitors and near
-  // neighbours. It only inspects: no marking, no Fell Plan change, no command, no fetch. The view model is built from the same
-  // frozen MapFrame the map renderers draw plus the engine competition report; map/view25d/turntable.js is loaded lazily so a
-  // 2D session still loads no WebGL.
+  // A view inside the map's space (Option A, map-handoff fly-in) that lets the player walk around the selected Crop Tree with
+  // its ranked competitors and near neighbours. The right-hand panel, the Crop Tree card and its competitor list stay where
+  // they are, but the rest of the page is made inert while the view is open (it is a modal dialog). The camera flies in from
+  // a viewpoint like the map's and back out on close; the map itself is never moved. It only inspects: no marking, no Fell
+  // Plan change, no command, no fetch. The view model is built from the same frozen MapFrame the map renderers draw plus the
+  // engine competition report; map/view25d/turntable.js is loaded lazily so a 2D session still loads no WebGL.
   const TURNTABLE_GHOST_BUTTONS = Object.freeze({ subtle: 'turntable-ghost-subtle', medium: 'turntable-ghost-medium', firm: 'turntable-ghost-firm' });
   const TURNTABLE_VIEW_BUTTONS = Object.freeze({ 'whole-trees': 'turntable-view-whole', 'floor-close-up': 'turntable-view-floor' });
   let turntableModulePromise = null;
   let turntableHandle = null;
   let turntableOpening = false;
+  let turntableInerted = []; // the page regions this view made inert, so closing restores exactly those
 
   // The selected tree when it is a living Crop Tree whose engine competition report is loaded; otherwise null (no open control).
   function turntableTarget() {
@@ -254,6 +257,51 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     setTurntablePressed(TURNTABLE_VIEW_BUTTONS, mod.DEFAULT_VIEW_MODE);
   }
 
+  // What the page knows about the map camera right now, for the fly-in's start pose (see flightStartPose in turntable.js):
+  // { mode, zoom, overhead } from the renderer's camera state, plus the 2.5D view's tilt and compass direction from its
+  // existing diagnostics export when the 2.5D view is showing. Read only: the map camera is not changed.
+  async function turntableMapView() {
+    const cam = mapRenderer.getCameraState();
+    const view = { mode: activeViewMode, zoom: cam ? cam.zoom : 1, overhead: Boolean(state.overheadView || (cam && cam.overhead)) };
+    if (activeViewMode === '25d' && view25dModulePromise) {
+      try {
+        const adapter = await view25dModulePromise;
+        const diagnostics = typeof adapter.getActiveView25dDiagnostics === 'function' ? adapter.getActiveView25dDiagnostics() : null;
+        const camera = diagnostics && diagnostics.camera;
+        if (camera) {
+          view.polarAngleDeg = camera.polarAngleDeg;
+          view.azimuthAngleDeg = camera.azimuthAngleDeg;
+          view.overhead = Boolean(camera.overhead);
+        }
+      } catch {
+        // no camera report: the flight starts straight overhead
+      }
+    }
+    return view;
+  }
+
+  // While the view is open the rest of the page stays visible but inert (no clicks, no Tab stops), like the full-window
+  // overlay before it. Walks up from the overlay and makes each sibling inert, except the live announcer (so announce() is
+  // still heard), native dialogs and anything another layer had already made inert. Closing undoes only what was done here.
+  function setTurntableCovered(covered) {
+    if (!covered) {
+      for (const node of turntableInerted) node.inert = false;
+      turntableInerted = [];
+      return;
+    }
+    const live = byId('announce');
+    let node = byId('turntable-overlay');
+    while (node && node.parentElement && node !== document.body) {
+      for (const sibling of node.parentElement.children) {
+        if (sibling === node || sibling.inert || sibling.tagName === 'DIALOG' || sibling.tagName === 'SCRIPT') continue;
+        if (live && sibling.contains(live)) continue;
+        sibling.inert = true;
+        turntableInerted.push(sibling);
+      }
+      node = node.parentElement;
+    }
+  }
+
   async function openTurntableView() {
     if (turntableHandle || turntableOpening || isTurntableOpen()) return; // opening twice never makes a second renderer
     const target = turntableTarget();
@@ -277,13 +325,20 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
         announce('The turntable view has nothing to show for this tree.');
         return;
       }
+      const mapView = await turntableMapView();
       fillTurntableOverlay(model, mod);
       showTurntableNotice('');
-      byId('turntable-overlay').hidden = false;
+      const overlay = byId('turntable-overlay');
+      overlay.removeAttribute('data-closing');
+      overlay.removeAttribute('data-webgl');
+      overlay.hidden = false;
+      setTurntableCovered(true);
       try {
-        turntableHandle = mod.openTurntable({ host: byId('turntable-host'), model, onClose: onTurntableClosed });
+        turntableHandle = mod.openTurntable({ host: byId('turntable-host'), model, onClose: onTurntableClosed, mapView,
+          reducedMotion: mod.prefersReducedMotion(window) });
       } catch {
         turntableHandle = null;
+        overlay.setAttribute('data-webgl', 'unavailable');
         showTurntableNotice('This view needs WebGL2, which is not available in this browser right now. Close returns to the stand view.');
       }
       byId('turntable-close').focus();
@@ -294,11 +349,16 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   }
 
   function hideTurntableOverlay() {
-    byId('turntable-overlay').hidden = true;
+    const overlay = byId('turntable-overlay');
+    overlay.hidden = true;
+    overlay.removeAttribute('data-closing');
+    overlay.removeAttribute('data-webgl');
     byId('turntable-host').replaceChildren();
     showTurntableNotice('');
+    setTurntableCovered(false); // before moving focus: the opener sits in a region the view had made inert
     const opener = byId('turntable-open');
     if (opener && !opener.hidden) opener.focus();
+    else if (byId('map-heading')) byId('map-heading').focus(); // never strand focus on the hidden view
   }
 
   // Called once by the module after it has released everything.
@@ -311,9 +371,12 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     }
   }
 
+  // Esc and the Close control both come here. With motion allowed the camera first flies back out (the header and panel fade
+  // via data-closing in multi.css) and onTurntableClosed runs when it lands; a second close meanwhile finishes at once.
   function closeTurntableView() {
-    if (turntableHandle) turntableHandle.close('closed');
-    else if (isTurntableOpen()) hideTurntableOverlay();
+    if (turntableHandle) {
+      if (turntableHandle.close('closed') === 'flying-out') byId('turntable-overlay').setAttribute('data-closing', 'true');
+    } else if (isTurntableOpen()) hideTurntableOverlay();
   }
 
   function setTurntableGhost(name) {
@@ -324,8 +387,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (turntableHandle && turntableHandle.setViewMode(mode)) setTurntablePressed(TURNTABLE_VIEW_BUTTONS, mode);
   }
 
-  // While the overlay is open it is the only layer: Esc closes it, Tab stays inside it, the arrow keys and + / - move the
-  // camera (focus stays where it is), and no page shortcut runs.
+  // While the view is open it is the only active layer: Esc closes it, Tab stays inside it, the arrow keys and + / - move the
+  // camera (focus stays where it is), and no page shortcut (map pan, zoom, lens keys) runs through to the map underneath.
   function onTurntableKey(event) {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -2877,7 +2940,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // Safe hotkeys (1-5, [, ], H, W, M, ?) are strictly ignored in text-entry/input/select/textarea/contenteditable contexts
   // and whenever a modal dialog is open; zero unguarded shortcuts exist for Approve, Execute, or session reset.
   function onKeyDown(event) {
-    // The Crop Tree turntable overlay sits above everything else on the page; it takes every key while it is open.
+    // The Crop Tree turntable is the active layer while it is open (inside the map's space); it takes every key.
     if (isTurntableOpen()) {
       onTurntableKey(event);
       return;
