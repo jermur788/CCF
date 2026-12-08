@@ -13,11 +13,13 @@
 // - Control-key cleanup (repair round 1): with the real vendored OrbitControls on a DOM-like stand-in, no document key listener
 //   survives close over three cycles with Control held, nor after Control is released;
 // - keyboard orbit / zoom (repair round 1): the pure key mapping and the camera clamps;
-// - an undrawn engine competitor keeps its engine share (repair round 1).
+// - an undrawn engine competitor keeps its engine share (repair round 1);
+// - rack completeness (repair round 2): racks total / loaded, contextComplete and the caveat trigger, a rack with no items
+//   counted as not loaded; Ctrl / Meta / Alt key chords left to the browser.
 import assert from 'node:assert/strict';
 import {
   CAMERA_KEY_STEPS, DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_LABELS, GHOST_OPACITY, GHOST_STRENGTHS, NEIGHBOUR_RADIUS_M,
-  TURNTABLE_DISPLAY, VIEW_MODES, applyCameraStep, buildTurntableModel, cameraFraming, cameraKeyStep, createResourceTracker,
+  TURNTABLE_DISPLAY, VIEW_MODES, applyCameraStep, buildTurntableModel, cameraFraming, cameraKeyStep, contextCaveat, createResourceTracker,
   createTurntableControls, groundRadiusOf, openTurntable, releaseWebGLContext,
 } from '../../src/Ui/multi/map/view25d/turntable.js';
 import { PerspectiveCamera } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
@@ -202,6 +204,55 @@ check('items from another rack in the frame: neighbours across the rack line cou
   assert.deepEqual(m.neighbours.map((n) => n.treeId), ['R1-100', 'R1-102', 'R2-001']);
   assert.equal(m.neighbours[0].xM, CROP.x + 9.5, 'first occurrence kept');
   assert.equal(m.crop.treeId, 'R1-001');
+});
+
+// ---- Rack completeness (repair round 2) -----------------------------------------------------------------------------------
+const rack2Items = Object.freeze([tree('R2-001', 0, -8.0), tree('R2-002', 30, 30)]);
+const rack3Items = Object.freeze([tree('R3-001', -8.0, 1.0)]);
+
+check('complete context: three racks all loaded -> contextComplete, 3 of 3, no caveat, neighbours from every rack', () => {
+  const m = buildTurntableModel({ racks: [
+    { areaId: 'A', label: 'Rack 1', items },
+    { areaId: 'B', label: 'Rack 2', items: rack2Items },
+    { areaId: 'C', label: 'Rack 3', items: rack3Items },
+  ], competition: report }, 'R1-001');
+  assert.equal(m.racksTotal, 3);
+  assert.equal(m.racksLoaded, 3);
+  assert.equal(m.contextComplete, true);
+  assert.deepEqual([...m.loadedRackLabels], ['Rack 1', 'Rack 2', 'Rack 3']);
+  assert.equal(contextCaveat(m), null, 'nothing extra is said when the context is complete');
+  assert.deepEqual(m.neighbours.map((n) => n.treeId), ['R1-100', 'R1-102', 'R2-001', 'R3-001']);
+  assert.deepEqual(m.competitors.map((c) => c.treeId), ['R1-040', 'R1-009', 'R1-005'], 'engine order unchanged');
+});
+
+check('single-rack input: only the selected rack loaded -> incomplete, 1 of 3, caveat names the loaded rack', () => {
+  const m = buildTurntableModel({ racks: [
+    { areaId: 'A', label: 'Rack 2', items },
+    { areaId: 'B', label: 'Rack 1', items: null }, // detail not loaded by the page
+    { areaId: 'C', label: 'Rack 3' }, // no items field at all
+  ], competition: report }, 'R1-001');
+  assert.equal(m.racksTotal, 3);
+  assert.equal(m.racksLoaded, 1);
+  assert.equal(m.contextComplete, false);
+  assert.deepEqual(m.racks.map((r) => [r.areaId, r.loaded]), [['A', true], ['B', false], ['C', false]]);
+  assert.equal(contextCaveat(m), 'This view has Rack 2 loaded only. Trees on the other racks are not shown, so bare floor may not be open ground.');
+  assert.deepEqual(m.neighbours.map((n) => n.treeId), ['R1-100', 'R1-102'], 'only the loaded rack contributes trees');
+});
+
+check('a rack listed in the overview with no items counts as not loaded', () => {
+  const m = buildTurntableModel({ racks: [
+    { areaId: 'A', label: 'Rack 1', items },
+    { areaId: 'B', label: 'Rack 2', items: rack2Items },
+    { areaId: 'C', label: 'Rack 3', items: [] },
+  ], competition: report }, 'R1-001');
+  assert.equal(m.racksTotal, 3);
+  assert.equal(m.racksLoaded, 2);
+  assert.equal(m.contextComplete, false);
+  assert.equal(m.racks[2].loaded, false);
+  assert.equal(contextCaveat(m), 'This view has Rack 1 and Rack 2 loaded only. Trees on the other rack are not shown, so bare floor may not be open ground.');
+  // A plain items list (one rack that is the whole woodland) keeps reporting complete context.
+  assert.equal(model.contextComplete, true);
+  assert.equal(contextCaveat(model), null);
 });
 
 check('the model does not mutate its inputs', () => {
@@ -461,6 +512,20 @@ check('keyboard: arrows orbit and tilt, + / = / - zoom, other keys do nothing', 
   assert.equal(cameraKeyStep('-').zoomFactor, 1 / S.zoomFactor);
   assert.ok(S.zoomFactor < 1, '+ moves the camera closer');
   for (const key of ['Escape', 'Tab', 'Enter', ' ', '1', 'a', 'w', 'Control']) assert.equal(cameraKeyStep(key), null, key);
+});
+
+check('keyboard: Ctrl / Meta / Alt chords are left to the browser (null); plain and Shift keys still map', () => {
+  const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '+', '=', '-'];
+  for (const key of keys) {
+    assert.ok(cameraKeyStep(key), key + ' plain');
+    assert.ok(cameraKeyStep(key, {}), key + ' no modifiers');
+    assert.ok(cameraKeyStep(key, { shiftKey: true }), key + ' with Shift (+ needs Shift on many keyboards)');
+    for (const mod of ['ctrlKey', 'metaKey', 'altKey']) assert.equal(cameraKeyStep(key, { [mod]: true }), null, key + ' with ' + mod);
+  }
+  assert.equal(cameraKeyStep('-', { ctrlKey: true }), null, 'Ctrl+- stays browser zoom');
+  assert.equal(cameraKeyStep('=', { metaKey: true }), null, 'Cmd+= stays browser zoom');
+  assert.equal(cameraKeyStep('ArrowLeft', { altKey: true }), null, 'Alt+Left stays browser back');
+  assert.equal(cameraKeyStep('+').zoomFactor, CAMERA_KEY_STEPS.zoomFactor, 'plain + unchanged');
 });
 
 check('keyboard: camera steps stay inside the polar and distance clamps, so the camera never goes below the floor', () => {

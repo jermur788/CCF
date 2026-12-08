@@ -184,33 +184,36 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     notice.hidden = !message;
   }
 
-  // Display inputs only: the frame items of the active rack first, then those of every other rack in the woodland - whether or
-  // not the stand map shows that rack right now (single-rack view or a narrow window hides some) - built by the same
-  // buildAreaFrame the map uses. Racks share one world position frame, so a neighbour across a rack line is still a neighbour.
+  // Display inputs only, one entry per rack of the woodland, active rack first: { areaId, label, items }. A rack whose detail
+  // the page has loaded gives the frame items the map uses (from the built frame when the map shows it, otherwise from the same
+  // buildAreaFrame); a rack the page has not loaded gives no items, and the model reports the context as incomplete. This never
+  // fetches and never changes which racks the stand shows: single-rack view loads the visible rack only, on purpose, and that
+  // loader is left alone. Racks share one world position frame, so a neighbour across a rack line is still a neighbour.
   // Plus the engine report's topFive entries, unchanged and in engine order.
   function turntableFrameData(target) {
     const frame = buildMapFrame();
-    const items = [];
+    const racks = [];
     if (frame.activeArea && frame.activeArea.areaId === target.areaId) {
       const built = new Map([frame.activeArea, ...(frame.visibleAreas || [])].map((a) => [a.areaId, a]));
       let ctx = null;
-      items.push(...frame.activeArea.items);
+      racks.push({ areaId: target.areaId, label: rackName(target.areaId), items: frame.activeArea.items });
       for (const area of allAreas()) {
         if (area.areaId === target.areaId) continue;
-        let rack = built.get(area.areaId);
+        let rack = built.get(area.areaId) || null;
         if (!rack) {
-          const view = areaView(area.areaId);
-          if (!view) continue;
-          if (!ctx) ctx = mapAreaContext(deadwoodLifecycle(), currentJuvenile());
-          rack = buildAreaFrame(view, ctx);
+          const view = areaView(area.areaId); // null when the page has not loaded this rack's detail
+          if (view) {
+            if (!ctx) ctx = mapAreaContext(deadwoodLifecycle(), currentJuvenile());
+            rack = buildAreaFrame(view, ctx);
+          }
         }
-        items.push(...rack.items);
+        racks.push({ areaId: area.areaId, label: rackName(area.areaId), items: rack ? rack.items : [] });
       }
     }
     const competition = frame.competition && frame.competition.targetTreeId === target.treeId
       ? { targetTreeId: frame.competition.targetTreeId, topFive: target.report.topFive }
       : null;
-    return { items, competition };
+    return { racks, competition };
   }
 
   function setTurntablePressed(buttons, chosen) {
@@ -238,10 +241,15 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       ...model.competitorsNotDrawn.map((c) => ({ rank: c.rank, text: c.rank + ' — ' + (c.label || treeLabel(c.treeId)) + turntableShareText(c) + ' · ' + (TURNTABLE_NOT_DRAWN[c.reason] || 'not drawn') })),
     ].sort((a, b) => a.rank - b.rank); // back into engine order after joining the drawn and not-drawn entries
     byId('turntable-competitors').replaceChildren(...(rows.length ? rows.map((r) => el('li', null, r.text)) : [el('li', null, 'The simulator lists no competitors for this tree.')]));
+    // "Drawn" keeps the counts line true whether or not every rack is loaded; the caveat beside it says when one is not.
     const n = model.counts;
-    byId('turntable-counts').textContent = plural(n.neighbours, 'near neighbour', 'near neighbours') + ' and ' +
-      plural(n.stumps, 'stump felled in an earlier thinning', 'stumps felled in earlier thinnings') + ' within ' + model.neighbourRadiusM + ' m of the Crop Tree.' +
+    byId('turntable-counts').textContent = 'Drawn within ' + model.neighbourRadiusM + ' m of the Crop Tree: ' +
+      plural(n.neighbours, 'near neighbour', 'near neighbours') + ' and ' +
+      plural(n.stumps, 'stump felled in an earlier thinning', 'stumps felled in earlier thinnings') + '.' +
       (n.skippedMissingSize > 0 ? ' ' + plural(n.skippedMissingSize, 'tree has', 'trees have') + ' no recorded size and ' + (n.skippedMissingSize === 1 ? 'is' : 'are') + ' not drawn.' : '');
+    const caveat = mod.contextCaveat(model);
+    byId('turntable-context').textContent = caveat || '';
+    byId('turntable-context').hidden = !caveat;
     setTurntablePressed(TURNTABLE_GHOST_BUTTONS, mod.DEFAULT_GHOST_STRENGTH);
     setTurntablePressed(TURNTABLE_VIEW_BUTTONS, mod.DEFAULT_VIEW_MODE);
   }
@@ -324,7 +332,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       closeTurntableView();
       return;
     }
-    if (!event.ctrlKey && !event.metaKey && !event.altKey && turntableHandle && turntableHandle.stepCamera(event.key)) {
+    // Ctrl / Meta / Alt chords are refused by the module's key mapping, so browser zoom and history keys stay the browser's.
+    if (turntableHandle && turntableHandle.stepCamera(event.key, event)) {
       event.preventDefault(); // no page scroll and no browser zoom
       return;
     }
