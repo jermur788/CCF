@@ -782,20 +782,20 @@ internal static class Phase1TimeHistoryTests
 
     // ------------------------------------------------------------------------------------------------ helpers
 
-    private static MultiAreaContinuation Ma1Forest() =>
+    internal static MultiAreaContinuation Ma1Forest() =>
         new(MultiAreaGenerator.Generate(), MultiAreaModelSelection.Phase2);
 
-    private static MultiAreaContinuation MixedForest()
+    internal static MultiAreaContinuation MixedForest()
     {
         var (experiment, options, _) = MultiAreaDemoExperiments.CreateMixedDemo();
         return new MultiAreaContinuation(experiment, MultiAreaModelSelection.Phase2, null, null, options);
     }
 
-    private static MultiAreaFence Fence(MultiAreaSessionView v) => new(v.SessionId, v.Source, v.PlanStateRevision);
+    internal static MultiAreaFence Fence(MultiAreaSessionView v) => new(v.SessionId, v.Source, v.PlanStateRevision);
 
-    private static MultiAreaRoot GetRoot(MultiAreaContinuation c) => (MultiAreaRoot)RootField.GetValue(c)!;
+    internal static MultiAreaRoot GetRoot(MultiAreaContinuation c) => (MultiAreaRoot)RootField.GetValue(c)!;
 
-    private static void SetRoot(MultiAreaContinuation c, MultiAreaRoot value) => RootField.SetValue(c, value);
+    internal static void SetRoot(MultiAreaContinuation c, MultiAreaRoot value) => RootField.SetValue(c, value);
 
     private static string FirstOakId(MultiAreaContinuation session)
     {
@@ -808,7 +808,7 @@ internal static class Phase1TimeHistoryTests
         throw new Exception("no living Oak found");
     }
 
-    private static MultiAreaSessionView ExecuteSingleFell(MultiAreaContinuation session, string areaId, string reason)
+    internal static MultiAreaSessionView ExecuteSingleFell(MultiAreaContinuation session, string areaId, string reason)
     {
         var v = session.ReadView();
         var area = v.Areas.Single(a => a.AreaId == areaId);
@@ -1021,7 +1021,7 @@ internal static class Phase1TimeHistoryTests
         T.True(diff <= Tol, FormattableString.Invariant($"{what}: expected {expected:R}, got {actual.Value:R} (diff {diff:E})"));
     }
 
-    private static byte[] Canonical(MultiAreaContinuation session)
+    internal static byte[] Canonical(MultiAreaContinuation session)
     {
         var view = session.ReadView();
         var envelope = session.CaptureSave(Fence(view), "compare", 1);
@@ -1073,7 +1073,7 @@ internal static class Phase1TimeHistoryTests
         },
     };
 
-    private static void AssertBytes(byte[] expected, byte[] actual, string what)
+    internal static void AssertBytes(byte[] expected, byte[] actual, string what)
     {
         if (!expected.AsSpan().SequenceEqual(actual))
             throw new Exception($"{what}: {expected.Length} vs {actual.Length} bytes differ");

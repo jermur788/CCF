@@ -12,9 +12,12 @@ internal enum TimePacingStopReason
 {
     /// <summary>All requested annual steps committed cleanly and DestinationYear equals RequestedTargetYear.</summary>
     ReachedReviewYear,
-    /// <summary>Unexecuted work exists in the Work Plan (Pending or Approved of any order type). Zero mutation.</summary>
+    /// <summary>Unexecuted work exists in the Work Plan (Pending or Approved of any order type).</summary>
     WorkPlanOpen,
-    /// <summary>Requested target year is not in [CurrentYear + 1, CurrentYear + MaxTicksPerPress]. Zero mutation.</summary>
+    /// <summary>
+    /// Requested target year is not in [CurrentYear + 1, CurrentYear + MaxTicksPerPress], or a multi-cycle skip asked for a
+    /// cycle count outside [MinCyclesPerSkip, MaxCyclesPerSkip]. Zero mutation.
+    /// </summary>
     InvalidTargetYear,
     /// <summary>Every area has no living stems and no juvenile regeneration left to advance.</summary>
     StandCannotAdvance,
@@ -54,6 +57,18 @@ internal static class MultiAreaTimePacingConstants
 
     internal const string StandCannotAdvanceLabel =
         "Stand cannot advance — every area has no living stems and no juvenile regeneration remaining.";
+
+    // Multi-cycle skip (2 or 3 review cycles). A "cycle" is one SuggestedGapYears gameplay review gap, so the skip stays a
+    // separate, bounded entry point and never widens MaxTicksPerPress for Advance Year or Skip to Review.
+    /// <summary>GAMEPLAY CALIBRATION: fewest review cycles a multi-cycle skip may cover (2 cycles = 8 years).</summary>
+    internal const int MinCyclesPerSkip = 2;
+
+    /// <summary>GAMEPLAY CALIBRATION: most review cycles a multi-cycle skip may cover (3 cycles = 12 years).</summary>
+    internal const int MaxCyclesPerSkip = 3;
+
+    internal const string MultiCycleSkipLabel =
+        "Multi-cycle skip — each cycle is one 4-year GAMEPLAY CALIBRATION review gap stepped one ecological year at a " +
+        "time; not a completed silvicultural thinning cycle.";
 }
 
 /// <summary>Deterministic read-only preview of the next suggested management review year.</summary>
@@ -88,7 +103,10 @@ internal sealed record AdvanceYearsResult(
     bool IsObservationPeriod,
     int? AnchorFellYear,
     string CalibrationNote,
-    string? StopDetail = null);
+    string? StopDetail = null)
+{
+    internal bool IsRefusal => CompletedYears.Count == 0;
+}
 
 /// <summary>Pure deterministic cadence helpers over one immutable <see cref="MultiAreaRoot"/>.</summary>
 internal static class MultiAreaTimePacing
@@ -251,23 +269,11 @@ internal sealed partial class MultiAreaContinuation
         {
             RequireFence(fence);
             int startYear = root.EcologicalYear;
-            int? anchorFellYear = MultiAreaTimePacing.LatestRecordedFellYear(root);
-            bool isObservationPeriod = anchorFellYear is null;
 
             if (MultiAreaTimePacing.HasOpenWork(root))
             {
-                return new AdvanceYearsResult(
-                    StartYear: startYear,
-                    DestinationYear: startYear,
-                    RequestedTargetYear: requestedTargetYear,
-                    CompletedYears: Array.Empty<AdvanceYearStepSummary>(),
-                    ReachedTarget: false,
-                    StopReason: TimePacingStopReason.WorkPlanOpen,
-                    FreshFence: CurrentFenceLocked(),
-                    IsObservationPeriod: isObservationPeriod,
-                    AnchorFellYear: anchorFellYear,
-                    CalibrationNote: MultiAreaTimePacingConstants.CalibrationNote,
-                    StopDetail: MultiAreaTimePacingConstants.WorkPlanOpenLabel);
+                return RefusedBeforeFirstYearLocked(requestedTargetYear, TimePacingStopReason.WorkPlanOpen,
+                    MultiAreaTimePacingConstants.WorkPlanOpenLabel);
             }
 
             long requestedDelta = (long)requestedTargetYear - startYear;
@@ -276,13 +282,133 @@ internal sealed partial class MultiAreaContinuation
                 string detail = requestedDelta <= 0L
                     ? FormattableString.Invariant($"requested target year {requestedTargetYear} must be greater than current year {startYear}")
                     : FormattableString.Invariant($"requested target year {requestedTargetYear} exceeds the maximum {MultiAreaTimePacingConstants.MaxTicksPerPress}-year step from year {startYear}");
+                return RefusedBeforeFirstYearLocked(requestedTargetYear, TimePacingStopReason.InvalidTargetYear, detail);
+            }
+
+            return StepYearsLocked(requestedTargetYear, cancellationToken, afterYearCommitted);
+        }
+    }
+
+    /// <summary>
+    /// Multi-cycle skip: advance exactly <paramref name="cycles"/> × <see cref="MultiAreaTimePacingConstants.SuggestedGapYears"/>
+    /// ecological years (cycles 2 or 3 only, i.e. 8 or 12 years) under the single root lock. Every year is the same
+    /// authoritative single-year <see cref="Advance"/> with <c>consentToCancelWork: false</c>, run by the same loop and stop
+    /// checks as <see cref="AdvanceYears(MultiAreaFence, int, CancellationToken)"/>; only the bound differs. Refuses with zero
+    /// mutation when any Pending or Approved work exists or <paramref name="cycles"/> is outside 2..3.
+    /// </summary>
+    internal AdvanceYearsResult AdvanceCycles(MultiAreaFence fence, int cycles, CancellationToken cancellationToken = default) =>
+        AdvanceCyclesCore(fence, cycles, cancellationToken, afterYearCommitted: null);
+
+    // Internal test-only seam invoked strictly AFTER one annual step commits and BEFORE the between-step cancellation check.
+    internal AdvanceYearsResult AdvanceCycles(MultiAreaFence fence, int cycles,
+        CancellationToken cancellationToken, Action<int>? afterYearCommitted) =>
+        AdvanceCyclesCore(fence, cycles, cancellationToken, afterYearCommitted);
+
+    private AdvanceYearsResult AdvanceCyclesCore(MultiAreaFence fence, int cycles,
+        CancellationToken cancellationToken, Action<int>? afterYearCommitted)
+    {
+        lock (sync)
+        {
+            RequireFence(fence);
+            int startYear = root.EcologicalYear;
+            bool cyclesInRange = cycles >= MultiAreaTimePacingConstants.MinCyclesPerSkip
+                && cycles <= MultiAreaTimePacingConstants.MaxCyclesPerSkip;
+            long target = startYear + (long)cycles * MultiAreaTimePacingConstants.SuggestedGapYears;
+            // An out-of-range request still reports a representable target year; it never steps.
+            int requestedTargetYear = cyclesInRange && target <= int.MaxValue ? (int)target : startYear;
+
+            if (MultiAreaTimePacing.HasOpenWork(root))
+            {
+                return RefusedBeforeFirstYearLocked(requestedTargetYear, TimePacingStopReason.WorkPlanOpen,
+                    MultiAreaTimePacingConstants.WorkPlanOpenLabel);
+            }
+
+            if (!cyclesInRange || target > int.MaxValue)
+            {
+                string detail = FormattableString.Invariant(
+                    $"a multi-cycle skip covers {MultiAreaTimePacingConstants.MinCyclesPerSkip} to {MultiAreaTimePacingConstants.MaxCyclesPerSkip} review cycles of {MultiAreaTimePacingConstants.SuggestedGapYears} years; {cycles} was requested from year {startYear}");
+                return RefusedBeforeFirstYearLocked(requestedTargetYear, TimePacingStopReason.InvalidTargetYear, detail);
+            }
+
+            return StepYearsLocked(requestedTargetYear, cancellationToken, afterYearCommitted);
+        }
+    }
+
+    // Caller holds sync. A refusal before the first annual step: nothing was stepped, so the root is untouched.
+    private AdvanceYearsResult RefusedBeforeFirstYearLocked(int requestedTargetYear, TimePacingStopReason stopReason, string detail)
+    {
+        int? anchorFellYear = MultiAreaTimePacing.LatestRecordedFellYear(root);
+        return new AdvanceYearsResult(
+            StartYear: root.EcologicalYear,
+            DestinationYear: root.EcologicalYear,
+            RequestedTargetYear: requestedTargetYear,
+            CompletedYears: Array.Empty<AdvanceYearStepSummary>(),
+            ReachedTarget: false,
+            StopReason: stopReason,
+            FreshFence: CurrentFenceLocked(),
+            IsObservationPeriod: anchorFellYear is null,
+            AnchorFellYear: anchorFellYear,
+            CalibrationNote: MultiAreaTimePacingConstants.CalibrationNote,
+            StopDetail: detail);
+    }
+
+    // Caller holds sync and has already validated the fence, open work and the target bound. Steps strictly year by year
+    // through the authoritative single-year Advance until requestedTargetYear, honouring cancellation only between years
+    // and stopping cleanly (after the last committed year) on any typed refusal from Advance.
+    private AdvanceYearsResult StepYearsLocked(int requestedTargetYear,
+        CancellationToken cancellationToken, Action<int>? afterYearCommitted)
+    {
+        int startYear = root.EcologicalYear;
+        int? anchorFellYear = MultiAreaTimePacing.LatestRecordedFellYear(root);
+        bool isObservationPeriod = anchorFellYear is null;
+
+        var completed = new List<AdvanceYearStepSummary>(requestedTargetYear - startYear);
+        while (root.EcologicalYear < requestedTargetYear)
+        {
+            // Cancellation is honoured strictly between annual steps, never mid-step.
+            if (cancellationToken.IsCancellationRequested)
+            {
                 return new AdvanceYearsResult(
                     StartYear: startYear,
-                    DestinationYear: startYear,
+                    DestinationYear: root.EcologicalYear,
                     RequestedTargetYear: requestedTargetYear,
-                    CompletedYears: Array.Empty<AdvanceYearStepSummary>(),
+                    CompletedYears: Array.AsReadOnly(completed.ToArray()),
                     ReachedTarget: false,
-                    StopReason: TimePacingStopReason.InvalidTargetYear,
+                    StopReason: TimePacingStopReason.CancelledBetweenYears,
+                    FreshFence: CurrentFenceLocked(),
+                    IsObservationPeriod: isObservationPeriod,
+                    AnchorFellYear: anchorFellYear,
+                    CalibrationNote: MultiAreaTimePacingConstants.CalibrationNote,
+                    StopDetail: "cancelled between annual steps");
+            }
+
+            var stepFence = CurrentFenceLocked();
+            MultiAreaCommandResult step;
+            try
+            {
+                step = Advance(stepFence, consentToCancelWork: false);
+            }
+            catch (P1Refusal refusal)
+            {
+                var stopReason = refusal.Code switch
+                {
+                    "ContinuationNoLivingStems" => TimePacingStopReason.StandCannotAdvance,
+                    "WorkPendingConsentRequired" => TimePacingStopReason.WorkPlanOpen,
+                    _ => TimePacingStopReason.AnnualStepRefused,
+                };
+                string detail = completed.Count == 0 ? refusal.Code + ": " + refusal.Message : stopReason switch
+                {
+                    TimePacingStopReason.StandCannotAdvance => MultiAreaTimePacingConstants.StandCannotAdvanceLabel,
+                    TimePacingStopReason.WorkPlanOpen => MultiAreaTimePacingConstants.WorkPlanOpenLabel,
+                    _ => refusal.Message,
+                };
+                return new AdvanceYearsResult(
+                    StartYear: startYear,
+                    DestinationYear: root.EcologicalYear,
+                    RequestedTargetYear: requestedTargetYear,
+                    CompletedYears: Array.AsReadOnly(completed.ToArray()),
+                    ReachedTarget: false,
+                    StopReason: stopReason,
                     FreshFence: CurrentFenceLocked(),
                     IsObservationPeriod: isObservationPeriod,
                     AnchorFellYear: anchorFellYear,
@@ -290,72 +416,23 @@ internal sealed partial class MultiAreaContinuation
                     StopDetail: detail);
             }
 
-            var completed = new List<AdvanceYearStepSummary>((int)requestedDelta);
-            while (root.EcologicalYear < requestedTargetYear)
-            {
-                // Cancellation is honoured strictly between annual steps, never mid-step.
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    return new AdvanceYearsResult(
-                        StartYear: startYear,
-                        DestinationYear: root.EcologicalYear,
-                        RequestedTargetYear: requestedTargetYear,
-                        CompletedYears: Array.AsReadOnly(completed.ToArray()),
-                        ReachedTarget: false,
-                        StopReason: TimePacingStopReason.CancelledBetweenYears,
-                        FreshFence: CurrentFenceLocked(),
-                        IsObservationPeriod: isObservationPeriod,
-                        AnchorFellYear: anchorFellYear,
-                        CalibrationNote: MultiAreaTimePacingConstants.CalibrationNote,
-                        StopDetail: "cancelled between annual steps");
-                }
-
-                var stepFence = CurrentFenceLocked();
-                MultiAreaCommandResult step;
-                try
-                {
-                    step = Advance(stepFence, consentToCancelWork: false);
-                }
-                catch (P1Refusal refusal)
-                {
-                    var stopReason = refusal.Code switch
-                    {
-                        "ContinuationNoLivingStems" => TimePacingStopReason.StandCannotAdvance,
-                        "WorkPendingConsentRequired" => TimePacingStopReason.WorkPlanOpen,
-                        _ => TimePacingStopReason.AnnualStepRefused,
-                    };
-                    return new AdvanceYearsResult(
-                        StartYear: startYear,
-                        DestinationYear: root.EcologicalYear,
-                        RequestedTargetYear: requestedTargetYear,
-                        CompletedYears: Array.AsReadOnly(completed.ToArray()),
-                        ReachedTarget: false,
-                        StopReason: stopReason,
-                        FreshFence: CurrentFenceLocked(),
-                        IsObservationPeriod: isObservationPeriod,
-                        AnchorFellYear: anchorFellYear,
-                        CalibrationNote: MultiAreaTimePacingConstants.CalibrationNote,
-                        StopDetail: refusal.Code + ": " + refusal.Message);
-                }
-
-                var yearRecord = root.AnnualHistory[^1];
-                completed.Add(new AdvanceYearStepSummary(yearRecord.YearBefore, yearRecord.YearAfter, yearRecord, step.Annual!));
-                afterYearCommitted?.Invoke(yearRecord.YearAfter);
-            }
-
-            return new AdvanceYearsResult(
-                StartYear: startYear,
-                DestinationYear: root.EcologicalYear,
-                RequestedTargetYear: requestedTargetYear,
-                CompletedYears: Array.AsReadOnly(completed.ToArray()),
-                ReachedTarget: true,
-                StopReason: TimePacingStopReason.ReachedReviewYear,
-                FreshFence: CurrentFenceLocked(),
-                IsObservationPeriod: isObservationPeriod,
-                AnchorFellYear: anchorFellYear,
-                CalibrationNote: MultiAreaTimePacingConstants.CalibrationNote,
-                StopDetail: null);
+            var yearRecord = root.AnnualHistory[^1];
+            completed.Add(new AdvanceYearStepSummary(yearRecord.YearBefore, yearRecord.YearAfter, yearRecord, step.Annual!));
+            afterYearCommitted?.Invoke(yearRecord.YearAfter);
         }
+
+        return new AdvanceYearsResult(
+            StartYear: startYear,
+            DestinationYear: root.EcologicalYear,
+            RequestedTargetYear: requestedTargetYear,
+            CompletedYears: Array.AsReadOnly(completed.ToArray()),
+            ReachedTarget: true,
+            StopReason: TimePacingStopReason.ReachedReviewYear,
+            FreshFence: CurrentFenceLocked(),
+            IsObservationPeriod: isObservationPeriod,
+            AnchorFellYear: anchorFellYear,
+            CalibrationNote: MultiAreaTimePacingConstants.CalibrationNote,
+            StopDetail: null);
     }
 
     // Caller holds sync.
