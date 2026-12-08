@@ -1028,7 +1028,9 @@ import { rackText, approvedSalvage, pendingSalvage, READINGS_UNAVAILABLE, review
           id: skipId,
           tier: 'info',
           title: 'Skipped Year ' + state.lastSkip.startYear + ' → ' + state.lastSkip.destinationYear,
-          text: (state.lastSkip.isObservationPeriod ? 'Quiet observation period. ' : 'Review interval. ') + reviewStopText(state.lastSkip.stopReason),
+          // A multi-cycle skip carries its own plain-English summary (panels/time-history.js).
+          text: state.lastSkip.summaryText ||
+            ((state.lastSkip.isObservationPeriod ? 'Quiet observation period. ' : 'Review interval. ') + reviewStopText(state.lastSkip.stopReason)),
           action: { label: 'View History', kind: 'history' },
           dismissible: true,
         });

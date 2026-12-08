@@ -48,7 +48,8 @@ internal sealed partial class PlayerApi
         await WriteBoundedJsonAsync(context, status, payload, budget);
     }
 
-    // Bounded multi-year advance (1..5 years per press) calling Core's AdvanceYears(fence, targetYear, ct).
+    // Bounded multi-year advance (1..5 years per press) calling Core's AdvanceYears(fence, targetYear, ct), or — when the
+    // optional "cycles" member is present — the separate multi-cycle skip AdvanceCycles(fence, cycles, ct) (2 or 3 cycles).
     // NEVER passes consentToCancelWork = true and never cancels open work.
     private async Task SkipMultiYearsAsync(HttpContext context)
     {
@@ -71,7 +72,22 @@ internal sealed partial class PlayerApi
             {
                 try
                 {
-                    result = active.Session.AdvanceYears(request.Fence!, request.TargetYear!.Value, context.RequestAborted);
+                    if (request.Cycles is int cycles)
+                    {
+                        // The confirmed target must be the year the player was shown. The fence carries the year the page
+                        // read, and a stale fence is refused by Core, so a mismatch here means nothing is stepped.
+                        long expectedTarget = request.Fence!.Source.EcologicalYear +
+                            (long)cycles * MultiAreaTimePacingConstants.SuggestedGapYears;
+                        if (request.TargetYear!.Value != expectedTarget)
+                            refusalNotice = new Notice(nameof(TimePacingStopReason.InvalidTargetYear),
+                                "the confirmed target year does not match the chosen number of cycles from the current year");
+                        else
+                            result = active.Session.AdvanceCycles(request.Fence!, cycles, context.RequestAborted);
+                    }
+                    else
+                    {
+                        result = active.Session.AdvanceYears(request.Fence!, request.TargetYear!.Value, context.RequestAborted);
+                    }
                 }
                 catch (P1Refusal refusal)
                 {

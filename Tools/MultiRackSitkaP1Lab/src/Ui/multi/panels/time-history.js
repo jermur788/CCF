@@ -34,6 +34,7 @@ import { showPane } from './work-plan.js';
   }
 
   export function renderSkipControl() {
+    renderCycleSkipControls();
     const btn = byId('skip-review');
     const lbl = byId('skip-review-label');
     const sub = byId('skip-review-sub');
@@ -81,6 +82,13 @@ import { showPane } from './work-plan.js';
     box.hidden = !s;
     if (!s) { box.replaceChildren(); return; }
     const stepText = 'Year ' + s.startYear + ' → Year ' + s.destinationYear + ' (' + plural(s.completedYearsCount, 'year stepped', 'years stepped') + ')';
+    if (s.cycles) {
+      box.replaceChildren(
+        el('p', { class: 'alert-title' }, 'Skip summary: ' + s.cycles + ' cycles · ' + stepText + ' · ' + cycleStopText(s.stopReason, s.destinationYear)),
+        el('p', { class: 'small-note' }, CYCLE_HONESTY_NOTE),
+        el('p', { class: 'small-note' }, REVIEW_INTERVAL_NOTE));
+      return;
+    }
     const periodNote = s.isObservationPeriod
       ? 'Quiet observation period (pre-first-Fell) — not a completed silvicultural thinning cycle.'
       : (s.anchorFellYear !== null && s.anchorFellYear !== undefined
@@ -143,33 +151,8 @@ import { showPane } from './work-plan.js';
 
     if (skipOutcome.kind === 'ok') {
       const p = skipOutcome.payload;
-      clearAlert();
-      const drafts = draftTotal();
-      state.drafts = {};
-      state.draftNotice = null;
-      state.batchResult = null;
-      state.cellDetail = null;
-      state.plantDraft = null;
-      state.plantResult = null;
-      state.spotDraft = null;
-      state.spotResult = null;
-      state.lastSkip = {
-        startYear: p.startYear,
-        destinationYear: p.destinationYear,
-        requestedTargetYear: p.requestedTargetYear,
-        completedYearsCount: (p.completedYears || []).length,
-        stopReason: p.stopReason,
-        isObservationPeriod: Boolean(p.isObservationPeriod),
-        anchorFellYear: p.anchorFellYear,
-      };
-      if (isMultiLaneStand() || (p.view && p.view.areas && p.view.areas.length >= 3)) {
-        const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Skip to review');
-        if (frame.kind !== 'ok') return;
-      } else {
-        applyPayload(p, false);
-      }
-      showPane('history');
-      byId('year-heading').focus();
+      const drafts = await applySkipSuccess(p, 'Skip to review', null);
+      if (drafts === null) return;
       announce('Skipped Year ' + p.startYear + ' → Year ' + p.destinationYear + ' (' +
         plural((p.completedYears || []).length, 'year', 'years') + '). ' + reviewStopText(p.stopReason) +
         (drafts ? ' ' + plural(drafts, 'unsent draft choice was', 'unsent draft choices were') + ' cleared.' : ''));
@@ -190,6 +173,256 @@ import { showPane } from './work-plan.js';
     } else {
       lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
         'Skip to review: no confirmed result was received. Do not assume that it happened, or that it did not.');
+    }
+  }
+
+  // Shared by Skip to Review and the multi-cycle skip after the server confirms at least one committed year: clears the
+  // page's unsent drafts (the year changed under them), records the summary and shows the History pane. Returns the number
+  // of cleared drafts, or null when the follow-up re-read failed (that failure already shows its own alert).
+  async function applySkipSuccess(p, what, cycleInfo) {
+    clearAlert();
+    const drafts = draftTotal();
+    state.drafts = {};
+    state.draftNotice = null;
+    state.batchResult = null;
+    state.cellDetail = null;
+    state.plantDraft = null;
+    state.plantResult = null;
+    state.spotDraft = null;
+    state.spotResult = null;
+    state.lastSkip = {
+      startYear: p.startYear,
+      destinationYear: p.destinationYear,
+      requestedTargetYear: p.requestedTargetYear,
+      completedYearsCount: (p.completedYears || []).length,
+      stopReason: p.stopReason,
+      isObservationPeriod: Boolean(p.isObservationPeriod),
+      anchorFellYear: p.anchorFellYear,
+      ...(cycleInfo || {}),
+    };
+    if (isMultiLaneStand() || (p.view && p.view.areas && p.view.areas.length >= 3)) {
+      const frame = await refreshMultiStandFrame(state.areaId, state.singleLaneMode, what);
+      if (frame.kind !== 'ok') return null;
+    } else {
+      applyPayload(p, false);
+    }
+    showPane('history');
+    byId('year-heading').focus();
+    return drafts;
+  }
+
+  // ---- Multi-cycle skip (2 cycles = 8 years, 3 cycles = 12 years) ------------------------------------------------------
+  // A "cycle" is the game's 4-year review interval, not a silvicultural thinning cycle. The server steps the woodland one
+  // normal year at a time (the same year as Advance Year) and pauses after the last finished year if anything stops it.
+  const CYCLE_CHOICES = [2, 3];
+  const DEFAULT_REVIEW_GAP_YEARS = 4;
+  // Guided Scenario 1 introduces the longer skips only once the starter woodland has grown to Year 20.
+  export const MULTI_CYCLE_GUIDED_UNLOCK_YEAR = 20;
+  const CYCLE_HONESTY_NOTE = 'A cycle here is the game\'s 4-year review interval, not a completed thinning cycle.';
+  const CYCLE_READY_SUB = 'One year at a time · asks before it starts';
+  // Plain-English reasons for every way the engine can stop a skip. There is no separate "major event" stop: storms,
+  // mast years and deaths happen inside the normal years and are reported in History.
+  const CYCLE_STOP_TEXT = Object.freeze({
+    ReachedReviewYear: (year) => 'Reached Year ' + year + ' as planned.',
+    WorkPlanOpen: () => 'The Work Plan still has work waiting to be approved or carried out. Carry it out, cancel it or remove it first. Skipping ahead never cancels work for you.',
+    InvalidTargetYear: () => 'That skip no longer matches the woodland\'s current year. Open the time menu again to see the new target year.',
+    StandCannotAdvance: () => 'No living trees or young regrowth are left in any rack, so there is nothing left to grow.',
+    CancelledBetweenYears: (year) => 'The skip was interrupted between years. Year ' + year + ' was the last year to finish.',
+    AnnualStepRefused: (year) => 'The next year could not be run, so the skip paused safely after Year ' + year + '.',
+  });
+
+  function cycleStopText(code, year) {
+    return Object.hasOwn(CYCLE_STOP_TEXT, code) ? CYCLE_STOP_TEXT[code](year) : 'The skip stopped after Year ' + year + '.';
+  }
+
+  function reviewGapYears() {
+    const gap = state.reviewPreview && state.reviewPreview.suggestedGapYears;
+    return Number.isInteger(gap) && gap > 0 ? gap : DEFAULT_REVIEW_GAP_YEARS;
+  }
+
+  // Read-only availability check (no side effects): always offered outside the guided Scenario 1 starter woodland;
+  // inside it, offered from Year 20 onwards. state.scenarioOneWoodland is set by the page for that starter woodland.
+  export function multiCycleSkipAvailable() {
+    if (!state.view || !state.woodlandChosen) return false;
+    if (!state.scenarioOneWoodland) return true;
+    return state.view.source.ecologicalYear >= MULTI_CYCLE_GUIDED_UNLOCK_YEAR;
+  }
+
+  function closeTimeMenu() {
+    const menu = byId('advance-menu');
+    const toggle = byId('advance-more');
+    if (menu) menu.hidden = true;
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.focus();
+    }
+  }
+
+  let cycleControlsWired = false;
+  // The time menu's own buttons are wired by the page; these two are wired here, once, the first time they render.
+  function wireCycleSkipControls() {
+    if (cycleControlsWired) return;
+    const toggle = byId('advance-more');
+    if (!toggle) return;
+    cycleControlsWired = true;
+    // Opening the menu re-checks availability, so the guided unlock always reflects the woodland on screen.
+    toggle.addEventListener('click', renderCycleSkipControls);
+    for (const cycles of CYCLE_CHOICES) {
+      const btn = byId('skip-cycles-' + cycles);
+      if (btn) btn.addEventListener('click', () => { closeTimeMenu(); onSkipCycles(cycles); });
+    }
+  }
+
+  export function renderCycleSkipControls() {
+    wireCycleSkipControls();
+    const available = multiCycleSkipAvailable();
+    const year = state.view ? state.view.source.ecologicalYear : null;
+    const gap = reviewGapYears();
+    const p = state.reviewPreview;
+    const blockedReason = p && p.currentYear === year && !p.eligible ? p.stopReason : null;
+    for (const cycles of CYCLE_CHOICES) {
+      const btn = byId('skip-cycles-' + cycles);
+      const lbl = byId('skip-cycles-' + cycles + '-label');
+      const sub = byId('skip-cycles-' + cycles + '-sub');
+      if (!btn || !lbl || !sub) continue;
+      btn.hidden = !available;
+      if (!available) continue;
+      const years = cycles * gap;
+      lbl.textContent = year === null
+        ? 'Skip ' + cycles + ' cycles · ' + years + ' years'
+        : 'Skip ' + cycles + ' cycles to Year ' + (year + years) + ' — ' + years + ' years';
+      sub.textContent = blockedReason === 'WorkPlanOpen' ? 'Work plan open'
+        : blockedReason === 'StandCannotAdvance' ? 'Nothing left to grow'
+          : CYCLE_READY_SUB;
+      btn.classList.toggle('blocked', Boolean(blockedReason));
+      btn.setAttribute('title', (blockedReason ? cycleStopText(blockedReason, year) : 'Moves the woodland on ' + years +
+        ' years, one normal year at a time.') + ' ' + CYCLE_HONESTY_NOTE);
+    }
+  }
+
+  function showCycleRefusal(cycles, code) {
+    const viewPlanBtn = code === 'WorkPlanOpen' ? el('button', { type: 'button', class: 'secondary small' }, 'Open Work Plan') : null;
+    if (viewPlanBtn) viewPlanBtn.addEventListener('click', () => { showPane('plan'); byId('plan-heading').focus(); });
+    const year = state.view.source.ecologicalYear;
+    showAlert([
+      el('p', { class: 'alert-title' }, 'Could not skip ' + cycles + ' cycles'),
+      el('p', null, cycleStopText(code, year)),
+      el('p', null, label('MultiNothingChanged') + '. The woodland is still at Year ' + year + '.'),
+      viewPlanBtn,
+    ]);
+    announce('Could not skip ' + cycles + ' cycles. ' + cycleStopText(code, year) + ' Nothing changed.');
+  }
+
+  // Step 1: re-read the review preview (read-only) so an open Work Plan is reported before anything is offered, then show
+  // the target year and ask the player to confirm. Nothing is sent to the engine until they press the confirm button.
+  export async function onSkipCycles(cycles) {
+    const what = 'Skip ' + cycles + ' cycles';
+    if (!CYCLE_CHOICES.includes(cycles) || !multiCycleSkipAvailable()) return;
+    if (!state.view || state.inspection || state.busy || state.batch || state.queueRunning || refusedByLock(what)) return;
+    state.busy = true;
+    document.documentElement.classList.add('busy');
+    const previewOutcome = await jsonCall('api/multi/year/preview-review', 'POST', { fence: currentFence() });
+    state.busy = false;
+    document.documentElement.classList.remove('busy');
+    if (previewOutcome.kind !== 'ok' || !previewOutcome.payload) {
+      if (previewOutcome.kind === 'refused' && previewOutcome.payload && previewOutcome.payload.refusal) {
+        showRefusal(what, previewOutcome.payload.refusal);
+        reread(false);
+      } else if (previewOutcome.kind === 'guard') {
+        showGuardRefusal(what, previewOutcome.status || 400, noticeOf(previewOutcome));
+      } else {
+        lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
+          what + ': no confirmed result was received.');
+      }
+      return;
+    }
+    const preview = previewOutcome.payload;
+    state.reviewPreview = preview;
+    renderSkipControl();
+    if (!preview.eligible) {
+      showCycleRefusal(cycles, preview.stopReason || 'WorkPlanOpen');
+      return;
+    }
+
+    const startYear = preview.currentYear;
+    const years = cycles * reviewGapYears();
+    const targetYear = startYear + years;
+    const confirmBtn = el('button', { type: 'button', class: 'small', 'data-focus-key': 'skip-cycles-confirm' }, 'Skip ' + years + ' years');
+    const cancelBtn = el('button', { type: 'button', class: 'secondary small' }, 'Cancel');
+    confirmBtn.addEventListener('click', () => {
+      clearAlert();
+      // The woodland must still be at the year the player was shown; otherwise ask again with the new target.
+      if (!state.view || state.view.source.ecologicalYear !== startYear) {
+        showCycleRefusal(cycles, 'InvalidTargetYear');
+        return;
+      }
+      runCycleSkip(cycles, targetYear);
+    });
+    cancelBtn.addEventListener('click', () => {
+      clearAlert();
+      announce(what + ' cancelled. Nothing changed.');
+    });
+    showAlert([
+      el('p', { class: 'alert-title' }, 'Skip ' + cycles + ' cycles to Year ' + targetYear + ' — ' + years + ' years'),
+      el('p', null, 'The woodland moves on one normal year at a time, exactly as if you pressed Advance Year ' + years +
+        ' times: trees grow, shade and undergrowth change, young trees appear or are browsed, and some trees may die.'),
+      el('p', null, 'Nothing is marked, approved, carried out or cancelled for you. If a year cannot run, the skip pauses after the last finished year and tells you why.'),
+      el('p', { class: 'small-note' }, CYCLE_HONESTY_NOTE),
+      el('div', { class: 'actions' }, confirmBtn, cancelBtn),
+    ], confirmBtn, { tier: 'blocking', dismissible: true });
+    announce('Confirm: skip ' + cycles + ' cycles to Year ' + targetYear + ', ' + years + ' years.');
+  }
+
+  // Step 2 (after confirmation): one request; the server steps year by year and reports the exact year reached.
+  async function runCycleSkip(cycles, targetYear) {
+    const what = 'Skip ' + cycles + ' cycles';
+    if (!state.view || state.inspection || state.busy || state.batch || state.queueRunning || refusedByLock(what)) return;
+    state.busy = true;
+    document.documentElement.classList.add('busy');
+    const skipOutcome = await call('api/multi/year/skip', { fence: currentFence(), targetYear, cycles });
+    state.busy = false;
+    document.documentElement.classList.remove('busy');
+
+    if (skipOutcome.kind === 'ok') {
+      const p = skipOutcome.payload;
+      const stepped = (p.completedYears || []).length;
+      const reasonText = cycleStopText(p.stopReason, p.destinationYear);
+      const summaryText = cycles + ' cycles · ' + plural(stepped, 'year', 'years') + ' stepped. ' + reasonText;
+      const drafts = await applySkipSuccess(p, what, { cycles, summaryText });
+      if (drafts === null) return;
+      const draftText = drafts ? ' ' + plural(drafts, 'unsent draft choice was', 'unsent draft choices were') + ' cleared.' : '';
+      if (p.reachedTarget) {
+        announce('Skipped ' + cycles + ' cycles: Year ' + p.startYear + ' → Year ' + p.destinationYear + ' (' +
+          plural(stepped, 'year', 'years') + '). ' + reasonText + draftText);
+      } else {
+        // A clean pause: every year up to destinationYear finished normally and nothing after it was run.
+        showAlert([
+          el('p', { class: 'alert-title' }, 'Skip paused at Year ' + p.destinationYear),
+          el('p', null, reasonText),
+          el('p', null, 'Year ' + p.startYear + ' → Year ' + p.destinationYear + ': ' + plural(stepped, 'year', 'years') +
+            ' finished normally. The planned target was Year ' + p.requestedTargetYear + '.'),
+        ]);
+        announce('Skip paused at Year ' + p.destinationYear + '. ' + reasonText + draftText);
+      }
+      refreshReviewPreview();
+      if (state.historyOpen) loadHistoryIndex(null, false);
+    } else if (skipOutcome.kind === 'refused') {
+      if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, what);
+      else applyPayload(skipOutcome.payload, false);
+      const refusal = skipOutcome.payload && skipOutcome.payload.refusal;
+      if (state.lock) showLockAlert('Refused: ' + what + '. Nothing changed.');
+      else if (refusal && Object.hasOwn(CYCLE_STOP_TEXT, refusal.code)) showCycleRefusal(cycles, refusal.code);
+      else if (refusal) showRefusal(what, refusal);
+      refreshReviewPreview();
+    } else if (skipOutcome.kind === 'budget') {
+      showBudgetExceeded(what, skipOutcome.budget);
+    } else if (skipOutcome.kind === 'guard') {
+      showGuardRefusal(what, skipOutcome.status, skipOutcome.error);
+    } else if (skipOutcome.kind === 'locked') {
+      showLockAlert('Not sent: ' + what + '.');
+    } else {
+      lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
+        what + ': no confirmed result was received. Do not assume that it happened, or that it did not.');
     }
   }
 

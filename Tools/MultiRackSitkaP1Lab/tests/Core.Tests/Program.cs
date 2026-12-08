@@ -469,6 +469,7 @@ MapIntegrationPass1Tests.Register();
 MapIntegrationPass2Tests.Register();
 Phase1SaveIntegrationTests.Register();
 Phase1TimeHistoryTests.Register();
+MultiCycleSkipTests.Register();
 RngSaltsTests.Register();
 ForestMakerTests.Register();
 ScotsPinePart2Tests.Register();

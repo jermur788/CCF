@@ -605,6 +605,16 @@
               <span class="skip-text"><span id="skip-review-label" class="btn-title">Skip to Review</span>
                 <span id="skip-review-sub" class="btn-sub">Stops early if the Work Plan is still open</span></span>
             </button>
+            <!-- Multi-cycle skip: one cycle is the 4-year review gap. The labels name the target year before the player confirms;
+                 panels/time-history.js keeps them hidden in the guided Scenario 1 woodland until Year 20. -->
+            <button type="button" id="skip-cycles-2" class="advance-menu-item skip-cycles" role="menuitem" data-cycles="2" hidden>
+              <span id="skip-cycles-2-label" class="btn-title">Skip 2 cycles · 8 years</span>
+              <span id="skip-cycles-2-sub" class="btn-sub">One year at a time · asks before it starts</span>
+            </button>
+            <button type="button" id="skip-cycles-3" class="advance-menu-item skip-cycles" role="menuitem" data-cycles="3" hidden>
+              <span id="skip-cycles-3-label" class="btn-title">Skip 3 cycles · 12 years</span>
+              <span id="skip-cycles-3-sub" class="btn-sub">One year at a time · asks before it starts</span>
+            </button>
           </div>
         </div>
       </div>

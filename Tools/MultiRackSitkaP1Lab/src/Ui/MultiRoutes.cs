@@ -372,7 +372,9 @@ internal sealed partial class PlayerApi
 
     private sealed record MultiAdvanceRequest(MultiAreaFence? Fence, bool ConsentToCancelWork);
 
-    private sealed record MultiSkipRequest(MultiAreaFence? Fence, int? TargetYear);
+    // Cycles is optional: absent = the existing 1..5-year Skip to Review press; 2 or 3 = a multi-cycle skip whose targetYear
+    // must equal the fence year + cycles x the 4-year review gap (the year the player was shown before confirming).
+    private sealed record MultiSkipRequest(MultiAreaFence? Fence, int? TargetYear, int? Cycles = null);
 
     private sealed record MultiHistoryYearRequest(MultiAreaFence? Fence, int? Year);
 
