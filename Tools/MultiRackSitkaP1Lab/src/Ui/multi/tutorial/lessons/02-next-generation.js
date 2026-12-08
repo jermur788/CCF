@@ -19,7 +19,12 @@
 // - Both grow at most 0.35 m a year before browsing; the shelter lasts 8 years (ShelterEffectiveYears = 8).
 // - Bramble and bracken cover drifts towards a level that rises with light (about 8% in deep shade to 80% in full light).
 // - Skip to Review jumps to the engine's suggested review year (4 years after the last fell, at most 5 years per press) and
-//   stops when the Work Plan is open (MultiAreaTimePacing.cs). There is no multi-cycle skip control at this base.
+//   stops when the Work Plan is open (MultiAreaTimePacing.cs).
+// - Multi-cycle skip (MultiAreaTimePacing.cs AdvanceCycles; multi.html #skip-cycles-2/#skip-cycles-3; panels/time-history.js):
+//   two items in More time choices, "Skip 2 cycles to Year N — 8 years" and "Skip 3 cycles to Year N — 12 years". A cycle is
+//   the game's 4-year review gap, not a thinning cycle. Each asks for confirmation, then runs normal Advance Year years one
+//   after another; it refuses with nothing changed while any Pending or Approved work exists, and it has no Year 50 cap.
+//   While a guided lesson is active on the Scenario 1 woodland the items stay hidden until Year 20.
 // - History records a year with no executed work as "No work" (panels/time-history.js). There is no "No Work" button: resting
 //   a rack means leaving the Work Plan empty and advancing.
 // Established forestry knowledge (not an engine rule): heavy early opening of tall, slender conifers raises windthrow risk;
@@ -247,7 +252,7 @@ export const STAGE_4 = Object.freeze({
       kind: 'action',
       prompt: 'Advance to Year 24.',
       note: 'One more cycle on your own. At Year 24 you are about halfway through Scenario 1.',
-      how: 'Advance Year, or Skip to Review in More time choices.',
+      how: 'Advance Year, or Skip to Review in More time choices. From Year 20 that menu also lists longer skips of 2 and 3 cycles; Stage 5 explains them, and one 4-year cycle is all you need here.',
       why: 'By now the young broadleaves and the released Crop Trees are both building on the light you have managed.',
       check: yearCheck(24),
       showMe: Object.freeze({ focusId: 'advance' }),
@@ -255,7 +260,8 @@ export const STAGE_4 = Object.freeze({
   ]),
 });
 
-// Stage 5 (Year 24 to 50). The time controls are Advance Year and Skip to Review only; there is no multi-cycle skip.
+// Stage 5 (Year 24 to 50). Introduces the multi-cycle skip (2 cycles = 8 years, 3 cycles = 12 years) alongside Advance Year
+// and Skip to Review. Skip 3 cycles from Year 24 lands exactly on the Year 36 check; neither skip stops at Year 50 by itself.
 export const STAGE_5 = Object.freeze({
   lessonId: 's1-05-fifty-year-woodland',
   schemaVersion: 1,
@@ -266,8 +272,8 @@ export const STAGE_5 = Object.freeze({
   chapterLabel: 'Stage 5',
   lenses: LENSES,
   starter: STARTER,
-  blurb: 'Year 24 to 50. Step through the decades with Advance Year and Skip to Review, step in lightly when crowns close, watch your broadleaves climb, and compare Year 0 with Year 50 in History.',
-  intro: 'The last stage covers 26 years. You move through them with Advance Year and Skip to Review: Skip to Review jumps to the next suggested review year (up to 5 years per press) and stops early if the Work Plan still has orders in it. Between reviews, step in only when the crowns close back in.',
+  blurb: 'Year 24 to 50. Move through the decades with Advance Year, Skip to Review and the multi-cycle skips (2 cycles = 8 years, 3 cycles = 12 years), step in lightly when crowns close, watch your broadleaves climb, and compare Year 0 with Year 50 in History.',
+  intro: 'The last stage covers 26 years. Advance Year moves the woodland on one year. The arrow beside it opens More time choices, which holds two kinds of skip. Skip to Review jumps to the next suggested review year (up to 5 years per press) and stops early if the Work Plan still has orders in it. The multi-cycle skips, Skip 2 cycles (8 years) and Skip 3 cycles (12 years), cover two or three of the game’s 4-year review cycles in one go. Between reviews, step in lightly only when the crowns close back in.',
   completion: Object.freeze({
     title: 'Scenario 1 complete',
     note: 'You have managed this woodland for 50 years. Keep managing it, or start any stage again from the lessons list. Scenarios 2 and 3 are planned.',
@@ -280,8 +286,8 @@ export const STAGE_5 = Object.freeze({
       id: 'long-view',
       kind: 'read',
       prompt: 'Plan how to cover the next 26 years.',
-      note: 'Use Skip to Review to move from one review to the next, about 4 years at a time. At each review, glance at basal area: when it has climbed back towards where it was before your last thinning, the crowns are closing and a light thinning is due. In these later decades most Crop Trees need 0 to 2 rivals removed, and some reviews need nothing at all.',
-      how: 'Open More time choices (the arrow beside Advance Year) and choose Skip to Review. It stops early if the Work Plan still has orders, so execute or clear them first.',
+      note: 'Use Skip to Review to move from one review to the next, about 4 years at a time, or a multi-cycle skip to cover a quiet stretch in one go: Skip 3 cycles from Year 24 lands exactly on Year 36. A multi-cycle skip runs ordinary years one after another, just as if you pressed Advance Year 8 or 12 times. The trees grow, shade and undergrowth change, and some trees may die, but nothing is marked, approved or carried out for you, and you get no review in between. Crowns can therefore close further than they would on a 4-year rhythm before you next look. A cycle here is the game’s 4-year review interval, not a completed thinning. At each review, glance at basal area: when it has climbed back towards where it was before your last thinning, the crowns are closing and a light thinning is due. In these later decades most Crop Trees need 0 to 2 rivals removed, and some reviews need nothing at all.',
+      how: 'Open More time choices (the arrow beside Advance Year). Skip to Review stops early if the Work Plan still has orders. Skip 2 cycles and Skip 3 cycles show the year they will reach and ask you to confirm. They will not start at all while the Work Plan holds pending or approved work, so execute or clear that work first. In a guided lesson they appear in the menu once this woodland reaches Year 20.',
       why: 'Light, regular attention keeps the canopy steady and the young trees in light, without ever opening the stand all at once.',
       showMe: Object.freeze({ focusId: 'advance' }),
     }),
@@ -290,7 +296,7 @@ export const STAGE_5 = Object.freeze({
       kind: 'action',
       prompt: 'Manage through the reviews to Year 36.',
       note: 'Review, decide, act lightly if needed, and move on.',
-      how: 'Skip to Review in More time choices, or Advance Year.',
+      how: 'Skip 3 cycles in More time choices, or Skip to Review and Advance Year review by review.',
       why: 'Each review is a small decision; together they shape the woodland.',
       check: yearCheck(36),
       showMe: Object.freeze({ focusId: 'advance' }),
@@ -308,8 +314,8 @@ export const STAGE_5 = Object.freeze({
       id: 'finalReview',
       kind: 'action',
       prompt: 'Carry on to Year 50.',
-      note: 'Keep the same rhythm through the last reviews.',
-      how: 'Skip to Review in More time choices, or Advance Year.',
+      note: 'Keep the same rhythm through the last 14 years. From Year 36, Skip 3 cycles reaches Year 48 and Skip 2 cycles Year 44, so take one more look at the crowns when you arrive. Neither multi-cycle skip stops at Year 50 for you. Finish the last few years with Advance Year so you arrive on Year 50.',
+      how: 'Skip 2 cycles or Skip 3 cycles in More time choices for the long stretch, then Advance Year until the status bar reads Year 50.',
       why: 'Fifty years is the end of this scenario, not of the woodland.',
       check: yearCheck(50),
       showMe: Object.freeze({ focusId: 'advance' }),

@@ -323,7 +323,38 @@ assert.ok(main.includes("if (key === 'Tab')") && src('store.js').includes("['Tab
     'Stage 4 teaches Tab / Shift+Tab for marked Crop Trees with candidate overlays off');
   assert.ok(/Next crop →/.test(rhythm.how) && /click the map and press Tab/.test(rhythm.how), 'Stage 4 keeps Next crop → as the visible alternative');
 }
-assert.ok(!/multi-cycle|2 cycles|8 years at once|Advance 4 Years|Advance 5 Years/i.test(s1Copy), 'no multi-cycle skip control');
+// Multi-cycle skip is live (multi.html #skip-cycles-2/#skip-cycles-3, panels/time-history.js, MultiAreaTimePacing.cs).
+{
+  const pacing = readFileSync(new URL('../../src/Core/MultiArea/MultiAreaTimePacing.cs', import.meta.url), 'utf8');
+  const timeHistory = src('panels/time-history.js');
+  assert.ok(html.includes('id="skip-cycles-2"') && html.includes('id="skip-cycles-3"') &&
+    html.includes('Skip 2 cycles · 8 years') && html.includes('Skip 3 cycles · 12 years') &&
+    timeHistory.includes("'Skip ' + cycles + ' cycles to Year '") && timeHistory.includes('const CYCLE_CHOICES = [2, 3];') &&
+    timeHistory.includes('export const MULTI_CYCLE_GUIDED_UNLOCK_YEAR = 20;') &&
+    pacing.includes('internal const int SuggestedGapYears = 4;') && pacing.includes('MinCyclesPerSkip = 2;') &&
+    pacing.includes('MaxCyclesPerSkip = 3;') && /if \(MultiAreaTimePacing\.HasOpenWork\(root\)\)/.test(pacing),
+    'multi-cycle skip controls exist with 2 cycles = 8 years, 3 cycles = 12 years, refused while work is open, guided unlock at Year 20');
+  const s5 = [STAGE_5.blurb, STAGE_5.intro, ...STAGE_5.steps.flatMap((s) => [s.note, s.how])].join(' ');
+  assert.ok(/Skip 2 cycles \(8 years\) and Skip 3 cycles \(12 years\)/.test(STAGE_5.intro) && /More time choices/.test(STAGE_5.intro) &&
+    /Advance Year/.test(STAGE_5.intro) && /Skip to Review/.test(STAGE_5.intro), 'Stage 5 intro names both multi-cycle options with the live labels alongside Advance Year and Skip to Review');
+  assert.ok(/2 cycles = 8 years, 3 cycles = 12 years/.test(STAGE_5.blurb), 'Stage 5 blurb names the cycle lengths');
+  const longView = stepOf(STAGE_5, 'long-view');
+  assert.ok(/Skip 3 cycles from Year 24 lands exactly on Year 36/.test(longView.note) && 24 + 3 * 4 === 36 &&
+    stepOf(STAGE_5, 'advance1').check.all.some((c) => c.params?.year === 36), 'Stage 5 arithmetic: 3 cycles from Year 24 meets the Year 36 check');
+  assert.ok(/nothing is marked, approved or carried out for you/.test(longView.note) && /not a completed thinning/.test(longView.note) &&
+    /4-year review interval/.test(longView.note), 'Stage 5 is honest that cycles do no work and are review intervals, not thinnings');
+  assert.ok(/will not start at all while the Work Plan holds pending or approved work/.test(longView.how) && /ask you to confirm/.test(longView.how) &&
+    /once this woodland reaches Year 20/.test(longView.how), 'Stage 5 states the open-work refusal, the confirmation and the Year 20 guided unlock');
+  assert.ok(/Neither multi-cycle skip stops at Year 50 for you/.test(stepOf(STAGE_5, 'finalReview').note) &&
+    /Skip 3 cycles reaches Year 48 and Skip 2 cycles Year 44/.test(stepOf(STAGE_5, 'finalReview').note), 'Stage 5 warns the skips have no Year 50 cap');
+  assert.ok(/Skip 2 cycles/.test(s5) && /Skip 3 cycles/.test(s5), 'Stage 5 steps name both controls');
+  assert.ok(!/no multi-cycle skip|there is no multi-cycle/i.test(s1Copy), 'no copy still claims the multi-cycle skip is missing');
+  // Stages 1 to 3 never name the cycles; Stage 4 only points ahead to Stage 5, which introduces them.
+  const earlier = [STAGE_1, STAGE_2, STAGE_3].flatMap(lessonStrings).join(' ');
+  assert.ok(!/multi-cycle|2 cycles|3 cycles|Advance 4 Years|Advance 5 Years/i.test(earlier), 'Stages 1 to 3 do not introduce the cycles');
+  assert.ok(/From Year 20 that menu also lists longer skips of 2 and 3 cycles; Stage 5 explains them/.test(stepOf(STAGE_4, 'finalReview').how),
+    'Stage 4 acknowledges the cycle skips appear at Year 20 and defers to Stage 5');
+}
 assert.ok(html.includes('id="cand-next"') && html.includes('&lt; Prev') && /Next &gt;/.test(html) && /Next >/.test(s1Copy), 'Next > / < Prev stepper exists and is named');
 assert.ok(html.includes('data-nav-cycle="crops"') && /Next crop →/.test(html) && /Next crop →/.test(stepOf(STAGE_4, 'cycle-rhythm').note), 'Navigator crop stepper');
 assert.ok(main.includes("if (key === ' ' || key === 'Spacebar')") && /Spacebar/.test(stepOf(STAGE_2, 'mark').note), 'Spacebar queue exists and is taught in Stage 2');
@@ -332,7 +363,7 @@ assert.ok(html.includes('id="skip-review"') && html.includes('Stops early if the
 assert.ok(html.includes('id="advance"') && /Advance Year/.test(STAGE_5.intro), 'Advance Year');
 assert.ok(src('panels/time-history.js').includes("return 'No work'") && /“No work”/.test(stepOf(STAGE_4, 'quiet-review').note), 'History records No work');
 assert.ok(!/No Work button|choose No Work|click No Work/i.test(s1Copy), 'no "No Work" button is claimed');
-ok('copy names only controls that exist (stepper, Navigator, Tab / Shift+Tab, 1–5, Spacebar, Advance Year, Skip to Review, History "No work")');
+ok('copy names only controls that exist (stepper, Navigator, Tab / Shift+Tab, 1–5, Spacebar, Advance Year, Skip to Review, Skip 2 / 3 cycles, History "No work")');
 
 // Engine light figures quoted in Stage 3/4 match the engine tables (Phase2Models.cs) and promotion rule (Phase2Rules.cs).
 const models = readFileSync(new URL('../../src/Core/MultiArea/Phase2Models.cs', import.meta.url), 'utf8');
