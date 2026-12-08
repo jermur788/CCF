@@ -327,6 +327,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       }
       const mapView = await turntableMapView();
       fillTurntableOverlay(model, mod);
+      byId('turntable-foot').scrollTop = 0; // each opening starts at the top of the legend
       showTurntableNotice('');
       const overlay = byId('turntable-overlay');
       overlay.removeAttribute('data-closing');
@@ -358,7 +359,12 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     setTurntableCovered(false); // before moving focus: the opener sits in a region the view had made inert
     const opener = byId('turntable-open');
     if (opener && !opener.hidden) opener.focus();
-    else if (byId('map-heading')) byId('map-heading').focus(); // never strand focus on the hidden view
+    // The opener can refuse focus even when it is not hidden itself (its pane hidden, or the panel made inert by another
+    // layer). Check where focus actually went, and fall back to the map heading so focus is never stranded on the hidden view.
+    if (!opener || document.activeElement !== opener) {
+      const heading = byId('map-heading');
+      if (heading) heading.focus();
+    }
   }
 
   // Called once by the module after it has released everything.
@@ -387,21 +393,31 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (turntableHandle && turntableHandle.setViewMode(mode)) setTurntablePressed(TURNTABLE_VIEW_BUTTONS, mode);
   }
 
+  // The view's Tab stops in page order: its buttons, then the scrolling legend and competitor column (#turntable-foot).
+  function turntableFocusables() {
+    return [...byId('turntable-overlay').querySelectorAll('button:not([hidden]):not([disabled]), #turntable-foot')];
+  }
+  // Keys the focused legend and competitor column keeps for scrolling itself (the browser's own behaviour).
+  const TURNTABLE_SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+
   // While the view is open it is the only active layer: Esc closes it, Tab stays inside it, the arrow keys and + / - move the
   // camera (focus stays where it is), and no page shortcut (map pan, zoom, lens keys) runs through to the map underneath.
+  // Exception: while the scrolling legend and competitor column has focus, the arrow keys scroll it instead (+ / - still zoom).
   function onTurntableKey(event) {
     if (event.key === 'Escape') {
       event.preventDefault();
       closeTurntableView();
       return;
     }
+    const foot = byId('turntable-foot');
+    if (foot && foot.contains(document.activeElement) && TURNTABLE_SCROLL_KEYS.has(event.key)) return; // the browser scrolls it
     // Ctrl / Meta / Alt chords are refused by the module's key mapping, so browser zoom and history keys stay the browser's.
     if (turntableHandle && turntableHandle.stepCamera(event.key, event)) {
       event.preventDefault(); // no page scroll and no browser zoom
       return;
     }
     if (event.key !== 'Tab') return;
-    const focusable = [...byId('turntable-overlay').querySelectorAll('button:not([hidden]):not([disabled])')];
+    const focusable = turntableFocusables();
     if (focusable.length === 0) return;
     const first = focusable[0];
     const last = focusable[focusable.length - 1];

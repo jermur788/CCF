@@ -1533,19 +1533,32 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
 .view25d-hover[hidden] { display: none; }
 .view25d-tools.ov-pill { display: flex; flex-wrap: nowrap; gap: 2px; padding: 3px; }
 /* Crop Tree turntable inspection (Style E "Grounded Ghosts", display only). Option A (map-handoff fly-in): a floating card
-   inside the map's space, below the status bar and left of the right-hand panel (and its collapse button), so that panel,
-   the Crop Tree card and its competitor list stay in place. Header of display toggles on top; the WebGL stage on the left;
-   the legend, counts and the accessible competitor list in a scrolling column on the right. The stage has no backdrop of
-   its own: during the fly-in the canvas is see-through and the map shows through until the scene has faded in. */
+   inside the map's space, below the status bar, right of the left-hand tools rail (and of the tutorial card when it is
+   showing) and left of the right-hand panel (and its collapse button), so the rail, the tutorial card, that panel, the Crop
+   Tree card and its competitor list all stay in place and in view. Header of display toggles on top; the WebGL stage on the
+   left; the legend, counts and the accessible competitor list in a scrolling column on the right. The stage has no backdrop
+   of its own: during the fly-in the canvas is see-through and the map shows through until the scene has faded in.
+   --tt-rail-left: just right of the tools rail (.ov-left starts at --s2-gap; the rail is --s2-rail-w wide).
+   --tt-right: the space kept clear on the right for the panel and its collapse button.
+   --tt-min-w: the narrowest card worth showing beside the tutorial card; below that the card gives up the tutorial card's
+   space (never the rail's) rather than become unusable. */
 .turntable-overlay {
+  --tt-rail-left: calc(2 * var(--s2-gap) + var(--s2-rail-w));
+  --tt-right: calc(var(--s2-panel-w) + 2 * var(--s2-gap) + 40px);
+  --tt-min-w: 28rem;
   position: absolute; z-index: 8;
-  top: var(--s2-panel-top); left: var(--s2-gap); bottom: var(--s2-gap); right: calc(var(--s2-panel-w) + 2 * var(--s2-gap) + 40px);
+  top: var(--s2-panel-top); left: var(--tt-rail-left); bottom: var(--s2-gap); right: var(--tt-right);
   display: grid; grid-template-columns: minmax(0, 1fr) clamp(15rem, 27%, 21rem); grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas: "head head" "stage foot";
   overflow: hidden; border: 1px solid var(--ov-edge); border-radius: var(--s2-panel-r); box-shadow: var(--s2-shadow);
   background: transparent; color: var(--text); font-family: var(--font-body);
 }
-.workspace.fullscreen[data-inspector="collapsed"] .turntable-overlay { right: calc(var(--s2-gap) + 48px); }
+.workspace.fullscreen[data-inspector="collapsed"] .turntable-overlay { --tt-right: calc(var(--s2-gap) + 48px); }
+/* The tutorial card (open or minimised) sits right of the rail: start right of it too, unless that would leave less than
+   --tt-min-w, in which case start as far right as still leaves --tt-min-w, but never over the rail. */
+body:has(#tutorial-dock[data-tutorial-active="true"]) .turntable-overlay {
+  left: max(var(--tt-rail-left), min(calc(var(--tt-rail-left) + var(--s2-card-gap) + var(--s2-card-w)), calc(100% - var(--tt-right) - var(--tt-min-w))));
+}
 .turntable-overlay[hidden] { display: none; }
 .turntable-head { grid-area: head; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding: 8px 14px; border-bottom: 1px solid var(--edge); background: var(--top); }
 .turntable-heading { margin: 0; font-family: var(--font-display); font-size: 1.35rem; font-weight: 500; line-height: 1.1; }
@@ -1562,6 +1575,8 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
 .turntable-notice.ov-pill { position: absolute; top: 12px; left: 50%; max-width: calc(100% - 32px); margin: 0; padding: .35rem .8rem; border-color: var(--pending); color: var(--notice-text); font-size: .84rem; font-weight: 600; white-space: normal; transform: translateX(-50%); }
 .turntable-hint { position: absolute; bottom: 10px; left: 12px; max-width: calc(100% - 24px); margin: 0; padding: .2rem .6rem; border-radius: 12px; background: rgba(8, 16, 14, .72); color: var(--muted); font-size: .76rem; pointer-events: none; }
 .turntable-foot { grid-area: foot; display: flex; flex-direction: column; gap: .9rem; min-height: 0; padding: 10px 14px 12px; overflow-y: auto; overscroll-behavior: contain; border-left: 1px solid var(--edge); background: var(--top); }
+/* The column is a Tab stop (it scrolls with the arrow keys while focused); the ring sits inside, as the card clips overflow. */
+.turntable-foot:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
 .turntable-subheading { margin: 0 0 .3rem; color: var(--faint); font-size: .72rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
 .turntable-legend-list { margin: 0; padding-left: 1.1rem; font-size: .82rem; line-height: 1.45; }
 .turntable-counts { margin: .35rem 0 0; color: var(--muted); font-size: .8rem; }
@@ -1577,21 +1592,32 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
   .turntable-foot { padding: 8px 12px 10px; }
   .turntable-legend-list { font-size: .78rem; line-height: 1.4; }
 }
-/* Narrow windows: stage on top, legend and list underneath. */
+/* Stacked (stage on top, legend and list underneath, at most about a third of the height and scrolling): narrow windows,
+   and below 1800 px wide whenever the tutorial card is showing, since the card then starts right of it and is narrower.
+   The group labels ("Ghost strength", "View") are hidden there to save width; each group keeps its accessible name. */
 @media (max-width: 900px) {
-  .turntable-overlay { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "head" "stage" "foot"; }
-  .turntable-foot { max-height: 34%; border-top: 1px solid var(--edge); border-left: 0; }
+  .turntable-overlay { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) fit-content(32%); grid-template-areas: "head" "stage" "foot"; }
+  .turntable-foot { border-top: 1px solid var(--edge); border-left: 0; }
+  .turntable-group-label { display: none; }
+}
+@media (max-width: 1799px) {
+  body:has(#tutorial-dock[data-tutorial-active="true"]) .turntable-overlay { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) fit-content(32%); grid-template-areas: "head" "stage" "foot"; }
+  body:has(#tutorial-dock[data-tutorial-active="true"]) .turntable-foot { border-top: 1px solid var(--edge); border-left: 0; }
+  body:has(#tutorial-dock[data-tutorial-active="true"]) .turntable-group-label { display: none; }
 }
 /* Motion (skipped entirely with reduced motion, where the view simply appears and disappears): the header and side column
-   fade in with the fly-in, and fade out while the camera flies back out (data-closing is set by main.js). */
+   fade in with the fly-in, and fade out while the camera flies back out (data-closing is set by main.js). The fade-in is a
+   transition from @starting-style, not a keyframe animation, so a close during it reverses from the opacity the chrome has
+   reached (no jump, no continued fade-in under the close). Browsers without @starting-style show the chrome at once. */
 @media (prefers-reduced-motion: no-preference) {
-  .turntable-overlay:not([hidden]) .turntable-head, .turntable-overlay:not([hidden]) .turntable-foot { animation: turntable-chrome-in .45s ease-out; }
-  .turntable-overlay .turntable-head, .turntable-overlay .turntable-foot, .turntable-overlay .turntable-hint { transition: opacity .6s ease-in; }
+  .turntable-overlay .turntable-head, .turntable-overlay .turntable-foot { transition: opacity .45s ease-out; }
+  @starting-style {
+    .turntable-overlay:not([hidden]) .turntable-head, .turntable-overlay:not([hidden]) .turntable-foot { opacity: 0; }
+  }
   .turntable-overlay[data-closing="true"] .turntable-head, .turntable-overlay[data-closing="true"] .turntable-foot,
-  .turntable-overlay[data-closing="true"] .turntable-hint { opacity: 0; }
+  .turntable-overlay[data-closing="true"] .turntable-hint { opacity: 0; transition: opacity .6s ease-in; }
   .turntable-overlay[data-closing="true"] { border-color: transparent; box-shadow: none; transition: border-color .6s ease-in, box-shadow .6s ease-in; }
 }
-@keyframes turntable-chrome-in { from { opacity: 0; } to { opacity: 1; } }
 .view25d-tools[hidden], .map-pane:not([data-view-mode="25d"]) .view25d-tools { display: none; }
 /* The view switcher and the 2.5D crown toggle sit side by side (one row, not two) so the top-left stack stays short at
    1280x720; the row itself takes no pointer events, like the overlay wrappers. */
