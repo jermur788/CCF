@@ -50,6 +50,7 @@
     <EmbeddedResource Include="multi/map/view25d/paths-road.js" LogicalName="SitkaP1.Ui.multi.map.view25d.paths-road.js" />
     <EmbeddedResource Include="multi/map/view25d/surround.js" LogicalName="SitkaP1.Ui.multi.map.view25d.surround.js" />
     <EmbeddedResource Include="multi/map/view25d/competitor-badges.js" LogicalName="SitkaP1.Ui.multi.map.view25d.competitor-badges.js" />
+    <EmbeddedResource Include="multi/map/view25d/turntable.js" LogicalName="SitkaP1.Ui.multi.map.view25d.turntable.js" />
     <EmbeddedResource Include="multi/map/view25d/vendor/OrbitControls.js" LogicalName="SitkaP1.Ui.multi.map.view25d.vendor.OrbitControls.js" />
     <EmbeddedResource Include="multi/map/view25d/vendor/three.core.min.js" LogicalName="SitkaP1.Ui.multi.map.view25d.vendor.three.core.min.js" />
     <EmbeddedResource Include="multi/map/view25d/vendor/three.module.min.js" LogicalName="SitkaP1.Ui.multi.map.view25d.vendor.three.module.min.js" />

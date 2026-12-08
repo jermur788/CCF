@@ -138,6 +138,194 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     }
   }
 
+  // ---- Crop Tree turntable inspection (Style E "Grounded Ghosts", display only) -------------------------------------------
+  // A full-window overlay that lets the player walk around the selected Crop Tree with its ranked competitors and near
+  // neighbours. It only inspects: no marking, no Fell Plan change, no command, no fetch. The view model is built from the same
+  // frozen MapFrame the map renderers draw plus the engine competition report; map/view25d/turntable.js is loaded lazily so a
+  // 2D session still loads no WebGL.
+  const TURNTABLE_GHOST_BUTTONS = Object.freeze({ subtle: 'turntable-ghost-subtle', medium: 'turntable-ghost-medium', firm: 'turntable-ghost-firm' });
+  const TURNTABLE_VIEW_BUTTONS = Object.freeze({ 'whole-trees': 'turntable-view-whole', 'floor-close-up': 'turntable-view-floor' });
+  let turntableModulePromise = null;
+  let turntableHandle = null;
+  let turntableOpening = false;
+
+  // The selected tree when it is a living Crop Tree whose engine competition report is loaded; otherwise null (no open control).
+  function turntableTarget() {
+    const areaId = state.areaId;
+    const treeId = selectedId();
+    if (!areaId || !treeId || !livingIn(areaId, treeId)) return null;
+    const item = itemOf(areaId, treeId);
+    if (!item || !item.isCrop) return null;
+    const report = currentReport();
+    if (!report || report.targetTreeId !== treeId || !Array.isArray(report.topFive)) return null;
+    return { areaId, treeId, report };
+  }
+
+  function isTurntableOpen() {
+    const overlay = byId('turntable-overlay');
+    return Boolean(overlay && !overlay.hidden);
+  }
+
+  function syncTurntableButton() {
+    const button = byId('turntable-open');
+    if (!button) return;
+    const target = turntableTarget();
+    button.hidden = !target;
+    if (target) button.setAttribute('aria-label', 'Open turntable view: walk around Crop Tree ' + treeLabel(target.treeId) + ' with its competitors and near neighbours');
+  }
+
+  function showTurntableNotice(message) {
+    const notice = byId('turntable-notice');
+    if (!notice) return;
+    notice.textContent = message || '';
+    notice.hidden = !message;
+  }
+
+  // Display inputs only: the frame items of the active rack and of every other rack drawn in the same frame (racks share one
+  // world position frame, so a neighbour across a rack line is still a neighbour), plus the engine report's topFive entries,
+  // unchanged and in engine order.
+  function turntableFrameData(target) {
+    const frame = buildMapFrame();
+    const items = [];
+    if (frame.activeArea && frame.activeArea.areaId === target.areaId) {
+      const racks = [frame.activeArea, ...(frame.visibleAreas || []).filter((a) => a.areaId !== target.areaId)];
+      for (const rack of racks) items.push(...rack.items);
+    }
+    const competition = frame.competition && frame.competition.targetTreeId === target.treeId
+      ? { targetTreeId: frame.competition.targetTreeId, topFive: target.report.topFive }
+      : null;
+    return { items, competition };
+  }
+
+  function setTurntablePressed(buttons, chosen) {
+    for (const [key, id] of Object.entries(buttons)) {
+      const button = byId(id);
+      if (button) button.setAttribute('aria-pressed', String(key === chosen));
+    }
+  }
+
+  const TURNTABLE_NOT_DRAWN = Object.freeze({
+    'not-in-rack': 'not in this rack, so not drawn',
+    'not-living': 'no longer standing, so not drawn',
+    'no-recorded-size': 'no recorded size, so not drawn',
+  });
+
+  // Header, counts and the accessible competitor list ("1 — R3-215 · 32.4%"); a share appears only when the engine sent one.
+  function fillTurntableOverlay(model, mod) {
+    byId('turntable-subject').textContent = model.crop.label + ' · ' + model.crop.speciesLabel;
+    const rows = [
+      ...model.competitors.map((c) => ({ rank: c.rank, text: c.rank + ' — ' + c.tree.label + (Number.isFinite(c.sharePercent) ? ' · ' + fixed(c.sharePercent, 1) + '%' : '') })),
+      ...model.competitorsNotDrawn.map((c) => ({ rank: c.rank, text: c.rank + ' — ' + (c.label || treeLabel(c.treeId)) + ' · ' + (TURNTABLE_NOT_DRAWN[c.reason] || 'not drawn') })),
+    ].sort((a, b) => a.rank - b.rank); // back into engine order after joining the drawn and not-drawn entries
+    byId('turntable-competitors').replaceChildren(...(rows.length ? rows.map((r) => el('li', null, r.text)) : [el('li', null, 'The simulator lists no competitors for this tree.')]));
+    const n = model.counts;
+    byId('turntable-counts').textContent = plural(n.neighbours, 'near neighbour', 'near neighbours') + ' and ' +
+      plural(n.stumps, 'stump felled in an earlier thinning', 'stumps felled in earlier thinnings') + ' within ' + model.neighbourRadiusM + ' m of the Crop Tree.' +
+      (n.skippedMissingSize > 0 ? ' ' + plural(n.skippedMissingSize, 'tree has', 'trees have') + ' no recorded size and ' + (n.skippedMissingSize === 1 ? 'is' : 'are') + ' not drawn.' : '');
+    setTurntablePressed(TURNTABLE_GHOST_BUTTONS, mod.DEFAULT_GHOST_STRENGTH);
+    setTurntablePressed(TURNTABLE_VIEW_BUTTONS, mod.DEFAULT_VIEW_MODE);
+  }
+
+  async function openTurntableView() {
+    if (turntableHandle || turntableOpening || isTurntableOpen()) return; // opening twice never makes a second renderer
+    const target = turntableTarget();
+    if (!target) return;
+    turntableOpening = true;
+    try {
+      let mod;
+      try {
+        if (!turntableModulePromise) turntableModulePromise = import('./map/view25d/turntable.js');
+        mod = await turntableModulePromise;
+      } catch {
+        turntableModulePromise = null;
+        announce('The turntable view could not be loaded.');
+        return;
+      }
+      // The selection may have changed while the module loaded; re-check against the current page.
+      const current = turntableTarget();
+      if (!current || current.treeId !== target.treeId) return;
+      const model = mod.buildTurntableModel(turntableFrameData(current), current.treeId);
+      if (!model) {
+        announce('The turntable view has nothing to show for this tree.');
+        return;
+      }
+      fillTurntableOverlay(model, mod);
+      showTurntableNotice('');
+      byId('turntable-overlay').hidden = false;
+      try {
+        turntableHandle = mod.openTurntable({ host: byId('turntable-host'), model, onClose: onTurntableClosed });
+      } catch {
+        turntableHandle = null;
+        showTurntableNotice('This view needs WebGL2, which is not available in this browser right now. Close returns to the stand view.');
+      }
+      byId('turntable-close').focus();
+      announce('Turntable view of Crop Tree ' + model.crop.label + ' opened. Esc or Close returns to the stand view.');
+    } finally {
+      turntableOpening = false;
+    }
+  }
+
+  function hideTurntableOverlay() {
+    byId('turntable-overlay').hidden = true;
+    byId('turntable-host').replaceChildren();
+    showTurntableNotice('');
+    const opener = byId('turntable-open');
+    if (opener && !opener.hidden) opener.focus();
+  }
+
+  // Called once by the module after it has released everything.
+  function onTurntableClosed({ reason }) {
+    turntableHandle = null;
+    hideTurntableOverlay();
+    if (reason === 'context-lost') {
+      showView25dNotice('WebGL2 context lost — the turntable view closed and the stand view is back.');
+      announce('WebGL2 context lost — the turntable view closed and the stand view is back.');
+    }
+  }
+
+  function closeTurntableView() {
+    if (turntableHandle) turntableHandle.close('closed');
+    else if (isTurntableOpen()) hideTurntableOverlay();
+  }
+
+  function setTurntableGhost(name) {
+    if (turntableHandle && turntableHandle.setGhostStrength(name)) setTurntablePressed(TURNTABLE_GHOST_BUTTONS, name);
+  }
+
+  function setTurntableView(mode) {
+    if (turntableHandle && turntableHandle.setViewMode(mode)) setTurntablePressed(TURNTABLE_VIEW_BUTTONS, mode);
+  }
+
+  // While the overlay is open it is the only layer: Esc closes it, Tab stays inside it, and no page shortcut runs.
+  function onTurntableKey(event) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeTurntableView();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusable = [...byId('turntable-overlay').querySelectorAll('button:not([hidden]):not([disabled])')];
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const inside = byId('turntable-overlay').contains(document.activeElement);
+    if (event.shiftKey && (document.activeElement === first || !inside)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || !inside)) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  function wireTurntable() {
+    byId('turntable-open').addEventListener('click', () => { openTurntableView(); });
+    byId('turntable-close').addEventListener('click', closeTurntableView);
+    for (const [name, id] of Object.entries(TURNTABLE_GHOST_BUTTONS)) byId(id).addEventListener('click', () => setTurntableGhost(name));
+    for (const [mode, id] of Object.entries(TURNTABLE_VIEW_BUTTONS)) byId(id).addEventListener('click', () => setTurntableView(mode));
+    window.addEventListener('pagehide', () => { if (turntableHandle) turntableHandle.close('page-unload'); });
+  }
+
   // ---- MapFrame assembly (SPEC-multi-2d-renderer-seam-v1-V1 F-1/F-2) --------------------------------------------------
   // main.js owns all store reads/writes and pre-computes every selector output into a frozen MapFrame value.
   // The renderer draws strictly from MapFrame without importing store.js or mutating shared application state.
@@ -1723,6 +1911,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     renderSpotDrawer();
     renderJuvenileInspector();
     renderInspector();
+    syncTurntableButton();
     renderLensSlots();
     renderCompetition();
     renderBatchResult();
@@ -2648,6 +2837,11 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // Safe hotkeys (1-5, [, ], H, W, M, ?) are strictly ignored in text-entry/input/select/textarea/contenteditable contexts
   // and whenever a modal dialog is open; zero unguarded shortcuts exist for Approve, Execute, or session reset.
   function onKeyDown(event) {
+    // The Crop Tree turntable overlay sits above everything else on the page; it takes every key while it is open.
+    if (isTurntableOpen()) {
+      onTurntableKey(event);
+      return;
+    }
     // Slice 4: while the encyclopedia is open it is the top layer: Esc closes it (focus returns to whatever opened it) and every
     // other page shortcut (1-5, Space, pan keys, [ ], H, M, T, ?) is ignored, so typing in its search box never switches a lens or opens a card.
     if (isEncyclopediaOpen()) {
@@ -2983,6 +3177,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
 
   function wire() {
     wireSlice2();
+    wireTurntable();
     // CCF-2D-FULLSCREEN: floating panel buttons, inspector toggle, details dialog, alert badge and hover tag.
     byId('learn-open').addEventListener('click', () => { showPane('learn'); byId('learn-heading').focus(); });
     byId('learn-menu').addEventListener('click', (event) => {

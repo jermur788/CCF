@@ -81,6 +81,7 @@ internal sealed partial class PlayerApi
         ("multi/map/view25d/paths-road.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.paths-road.js")),
         ("multi/map/view25d/surround.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.surround.js")),
         ("multi/map/view25d/competitor-badges.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.competitor-badges.js")),
+        ("multi/map/view25d/turntable.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.turntable.js")),
         ("multi/map/view25d/vendor/OrbitControls.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.vendor.OrbitControls.js")),
         ("multi/map/view25d/vendor/three.core.min.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.vendor.three.core.min.js")),
         ("multi/map/view25d/vendor/three.module.min.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.map.view25d.vendor.three.module.min.js")),
