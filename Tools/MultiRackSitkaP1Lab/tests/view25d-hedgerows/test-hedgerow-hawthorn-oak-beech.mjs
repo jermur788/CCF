@@ -1,0 +1,389 @@
+#!/usr/bin/env node
+// Targeted verification for MULTI-2D-HEDGEROW-HAWTHORN-OAK-BEECH-V1 (no browser, no GPU):
+// - Hawthorn Pass 2 payload integrity, provenance SHA-256 match, both seeds x LOD 1/2, 1 shared 1k texture set (no foliage normal);
+// - Shared materials (Lambert, COLOR_0 tint, alphaTest 0.45 cutout, DoubleSide foliage, bark normal map) & zero oak/beech texture duplication;
+// - Layout: hawthorn primary hedgerow backbone (seed-01 + seed-02), mature sessile oak + European beech interspersed,
+//   stream willows kept, fixed mature sizes, rack-entrance gap preserved, no simulation fields;
+// - Drawing: sibling group 'surround-hedgerow-trees', LOD1 near / LOD2 far, exact ground contact (5 cm burial preserved),
+//   non-pickable / presentationOnly / displayOnly / castShadow false / zero simulated trees;
+// - Fallback on pending, payload atob failure, and hawthorn texture decode failure (stylised broadleaf trees stay visible);
+// - Mounted adapter lifecycle: stand switch disposes only per-footprint instanced meshes; destroy (x2) disposes every shared
+//   geometry / material / texture exactly once; remount -> destroy leaves zero leaks.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { dirname, join } from 'node:path';
+import { setImmediate as flush } from 'node:timers/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { DoubleSide, InstancedMesh, Raycaster, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+
+let passed = 0;
+function ok(cond, msg) {
+  assert.ok(cond, msg);
+  passed += 1;
+  console.log('PASS ' + msg);
+}
+
+const here = dirname(fileURLToPath(import.meta.url));
+const view25d = join(here, '../../src/Ui/multi/map/view25d');
+const geometryUrl = pathToFileURL(join(view25d, 'geometry.js')).href;
+const surroundUrl = pathToFileURL(join(view25d, 'surround.js')).href;
+const adapterUrl = pathToFileURL(join(view25d, 'adapter.js')).href;
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+
+const prov = JSON.parse(readFileSync(join(view25d, 'assets/hedgerow-provenance.json'), 'utf8'));
+const geometryText = readFileSync(join(view25d, 'geometry.js'), 'utf8');
+
+const G = await import(geometryUrl);
+const S = await import(surroundUrl);
+
+// ---- 1. Payload integrity & provenance match --------------------------------------------------------------------------
+const begin = geometryText.indexOf('// ==== BEGIN GENERATED HEDGEROW PAYLOAD');
+const endMark = '// ==== END GENERATED HEDGEROW PAYLOAD ==== //';
+const end = geometryText.indexOf(endMark, begin) + endMark.length + 1;
+const block = geometryText.slice(begin, end);
+ok(begin > 0 && Buffer.byteLength(block) === prov.output.generatedBlockBytes && sha(Buffer.from(block, 'utf8')) === prov.output.generatedBlockSha256,
+  `HEDGEROW block in geometry.js matches hedgerow-provenance.json (${prov.output.generatedBlockBytes} bytes, sha256 ${prov.output.generatedBlockSha256.slice(0, 12)}..)`);
+ok(geometryText.indexOf('END GENERATED TREES PAYLOAD') < begin && end <= geometryText.indexOf('BEGIN GENERATED DEADWOOD PAYLOAD') &&
+  geometryText.trimEnd().endsWith('// ==== END GENERATED REGEN PAYLOAD ==== //'),
+  'HEDGEROW block sits between TREES and DEADWOOD while REGEN stays last');
+
+const payload = G.decodeHedgerowPayload();
+const expectedKeys = ['hawthorn:seed-01:1', 'hawthorn:seed-01:2', 'hawthorn:seed-02:1', 'hawthorn:seed-02:2'];
+const expectedTris = { 'hawthorn:seed-01:1': 2008, 'hawthorn:seed-01:2': 700, 'hawthorn:seed-02:1': 2186, 'hawthorn:seed-02:2': 688 };
+ok(payload.format === 'ccf-view25d-hedgerow/1' && JSON.stringify(Object.keys(payload.models).sort()) === JSON.stringify(expectedKeys),
+  'decoded 4 Hawthorn Pass 2 models (seed-01 + seed-02 x LOD1 + LOD2)');
+for (const k of expectedKeys) {
+  const m = payload.models[k];
+  assert.equal(m.triangles, expectedTris[k], k + ' triangles');
+  assert.equal(m.reference.trunkBaseZM, -0.05, k + ' trunk burial -0.05 m');
+  assert.ok(m.primitives.length <= 3 && m.primitives.every((p) => p.color && p.color.length === p.vertexCount * 3), k + ' <= 3 primitives with COLOR_0');
+}
+ok(true, 'all 4 hawthorn models match workshop triangle counts (2008/700, 2186/688), <= 3 primitives, COLOR_0 tint, -0.05 m burial');
+
+ok(JSON.stringify(payload.textureKeys) === JSON.stringify(['hawthorn-bark', 'hawthorn-bark-normal', 'hawthorn-foliage']) &&
+  !payload.textureKeys.includes('hawthorn-foliage-normal'),
+  'one shared 1k hawthorn texture set (bark albedo + bark normal + foliage cutout; foliage normal omitted)');
+for (const t of prov.embeddedTextures) {
+  const re = new RegExp('"' + t.key + '": \\{ meta: [^\\n]*, uri: \\[\\n([\\s\\S]*?)\\n  \\]\\.join');
+  const m = block.match(re);
+  assert.ok(m, t.key + ' uri in block');
+  const uri = m[1].split('\n').map((l) => l.trim().replace(/^'|',$/g, '')).join('');
+  const raw = Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64');
+  assert.equal(sha(raw), t.sha256, t.key + ' decoded bytes match workshop pin');
+  assert.equal(geometryText.split(JSON.stringify(t.key) + ': { meta:').length - 1, 1, t.key + ' embedded once');
+}
+ok(true, 'all 3 shared hawthorn 1k textures embedded once and decode byte-for-byte to workshop SHA-256 pins');
+ok(JSON.stringify(G.ASSET_SPECIES) === JSON.stringify(['sitka-spruce', 'sessile-oak', 'beech', 'scots-pine']),
+  'ASSET_SPECIES unchanged (hawthorn never enters stand simulation species)');
+
+// ---- 2. Shared materials & zero oak/beech texture duplication ---------------------------------------------------------
+{
+  const primitives = G.createSharedPrimitives();
+  const h = primitives.hedgerow;
+  ok(h && h.ready && h.state === 'ready', 'Node (no Image): primitives.hedgerow ready immediately');
+
+  const h11 = h.modelFor('hawthorn-01', 1);
+  const h12 = h.modelFor('hawthorn-01', 2);
+  const h21 = h.modelFor('hawthorn-02', 1);
+  const h22 = h.modelFor('hawthorn-02', 2);
+  const hBarkMats = new Set([h11, h12, h21, h22].flatMap((m) => m.primitives.filter((p) => p.role === 'bark').map((p) => p.material)));
+  const hFolMats = new Set([h11, h12, h21, h22].flatMap((m) => m.primitives.filter((p) => p.role === 'foliage').map((p) => p.material)));
+  const [hBark] = [...hBarkMats];
+  const [hFol] = [...hFolMats];
+  ok(hBarkMats.size === 1 && hFolMats.size === 1 && hBark.name === 'hedgerow-hawthorn-bark' && hBark.vertexColors && hBark.normalScale.x === 1.5 &&
+    hFol.name === 'hedgerow-hawthorn-foliage' && hFol.alphaTest === 0.45 && hFol.side === DoubleSide && hFol.vertexColors && hFol.transparent === false,
+    'both hawthorn seeds x LOD1/2 share 1 bark material (normalScale 1.5, COLOR_0) and 1 foliage material (alphaTest 0.45, DoubleSide, COLOR_0)');
+
+  // Oak and beech reuse the EXACT BufferGeometries from assets (no geometry copy) and stay unaffected by stand crown opacity.
+  const oakH1 = h.modelFor('oak', 1);
+  const oakA1 = primitives.assets.modelFor('sessile-oak', 'mature', 1);
+  const beechH1 = h.modelFor('beech-02', 1);
+  const beechA1 = primitives.assets.modelFor('beech', 'dominant', 1);
+  ok(oakH1.primitives.every((p, i) => p.geometry === oakA1.primitives[i].geometry) &&
+    beechH1.primitives.every((p, i) => p.geometry === beechA1.primitives[i].geometry),
+    'oak and beech hedgerow models reuse exact BufferGeometries from TREES (zero geometry copies)');
+  primitives.setCrownOpacity(true);
+  ok(hFol.transparent === false && oakH1.primitives.find((p) => p.role === 'foliage').material.transparent === false &&
+    beechH1.primitives.find((p) => p.role === 'foliage').material.transparent === false,
+    'MG-06 stand crown-opacity toggle leaves hedgerow foliage materials opaque');
+  primitives.setCrownOpacity(false);
+
+  // ---- 3. Layout + rack entrance + drawing + ground contact + non-pickable --------------------------------------------
+  const P = (pts) => pts.map(([x, z]) => ({ xm: x, zm: z }));
+  const areas = [
+    { areaId: 'MA-L1', extent: { minXM: -1, minZM: -1, sideM: 82 }, polygon: P([[0, 0], [16, 0], [16, 80], [0, 80]]), groundElevations: [], planted: [], items: [] },
+    { areaId: 'MA-L2', extent: { minXM: 15, minZM: -1, sideM: 82 }, polygon: P([[16, 0], [32, 0], [32, 80], [16, 80]]), groundElevations: [], planted: [], items: [] },
+  ];
+  const entranceSpec = { rackStart: { xM: 16, zM: 80 }, rackEnd: { xM: 16, zM: 0 } };
+  const layout = S.deriveSurroundLayout(areas, undefined, { entrance: entranceSpec });
+  const nonWillow = layout.trees.filter((t) => t.kind !== 'willow');
+  const hawthornTrees = nonWillow.filter((t) => t.model === 'hawthorn-01' || t.model === 'hawthorn-02');
+  const hawthorn01 = nonWillow.filter((t) => t.model === 'hawthorn-01');
+  const hawthorn02 = nonWillow.filter((t) => t.model === 'hawthorn-02');
+  const oakTrees = nonWillow.filter((t) => t.model === 'oak');
+  const beechTrees = nonWillow.filter((t) => /^beech-0[123]$/.test(t.model));
+  const willows = layout.trees.filter((t) => t.kind === 'willow');
+  ok(hawthorn01.length > 10 && hawthorn02.length > 10 && oakTrees.length > 10 && beechTrees.length > 10 && willows.length > 10,
+    `layout mixes hawthorn-01 (${hawthorn01.length}), hawthorn-02 (${hawthorn02.length}), oak (${oakTrees.length}), beech (${beechTrees.length}) and keeps stream willows (${willows.length})`);
+  const perimeterTrees = layout.trees.filter((t) => t.kind === 'standard');
+  const perimHawthorn = perimeterTrees.filter((t) => t.model.startsWith('hawthorn-'));
+  ok(perimHawthorn.length > perimeterTrees.length / 2 && perimeterTrees.some((t) => t.model === 'oak') && perimeterTrees.some((t) => t.model.startsWith('beech-')),
+    `perimeter hedgerow standards (${perimeterTrees.length}): hawthorn primary backbone (${perimHawthorn.length}), with oak and beech interspersed`);
+  ok(layout.perimeter.entrance && layout.perimeter.entrance.available && layout.perimeter.entrance.clearWidthM >= 4.5 &&
+    layout.perimeter.entrance.clearWidthMaxM <= 5.5 && layout.perimeter.entrance.stemsInside === 0,
+    `rack entrance gap preserved (clear ${layout.perimeter.entrance.clearWidthM}..${layout.perimeter.entrance.clearWidthMaxM} m, 0 stems inside)`);
+
+  const sAssets = S.createSurroundAssets();
+  const sLayer = S.buildSurroundLayer(layout, sAssets, {});
+  const hLayer = G.buildHedgerowTreesLayer(layout, sLayer.groundAt, h);
+  ok(hLayer.rootGroup.name === 'surround-hedgerow-trees' && hLayer.summary.drawn && hLayer.summary.simulatedTrees === 0 &&
+    hLayer.summary.lodCounts[1] > 0 && hLayer.summary.lodCounts[2] > 0 &&
+    hLayer.summary.bySpecies.hawthorn === hawthornTrees.length && hLayer.summary.bySpecies['sessile-oak'] === oakTrees.length &&
+    hLayer.summary.bySpecies.beech === beechTrees.length,
+    `hedgerow layer draws ${hLayer.summary.trees} trees (${hLayer.summary.lodCounts[1]} LOD1 near, ${hLayer.summary.lodCounts[2]} LOD2 far; ${hLayer.summary.drawCalls} draw calls, ${hLayer.summary.triangles} tris, 0 simulated)`);
+
+  // Ground contact check: every instance Y == drawn groundAt(xM, zM) (zero lift, preserving 5 cm / 20 cm trunk burial).
+  let maxGroundErr = 0;
+  let checkedInstances = 0;
+  for (const mesh of hLayer.resources().instancedMeshes) {
+    const arr = mesh.instanceMatrix.array;
+    for (let i = 0; i < mesh.count; i++) {
+      const x = arr[i * 16 + 12], y = arr[i * 16 + 13], zM = -arr[i * 16 + 14];
+      maxGroundErr = Math.max(maxGroundErr, Math.abs(y - sLayer.groundAt(x, zM)));
+      checkedInstances += 1;
+    }
+  }
+  ok(checkedInstances > 0 && maxGroundErr < 1e-4, `exact ground contact across ${checkedInstances} instance matrices (max Y delta ${maxGroundErr.toExponential(2)} m; 5 cm burial preserved)`);
+
+  // Non-pickable / presentation-only / no shadows / raycast no-op.
+  const objs = [];
+  hLayer.rootGroup.traverse((o) => objs.push(o));
+  ok(objs.every((o) => o.userData && o.userData.presentationOnly === true && o.userData.displayOnly === true && o.userData.pickable === false && o.userData.role === 'surround' && o.castShadow === false),
+    `every hedgerow tree object flagged presentationOnly / displayOnly / non-pickable / castShadow false (${objs.length} objects)`);
+  hLayer.rootGroup.updateMatrixWorld(true);
+  const sampleTree = nonWillow.find((t) => t.kind === 'standard');
+  const rc = new Raycaster(new Vector3(sampleTree.xM, 100, -sampleTree.zM), new Vector3(0, -1, 0));
+  const stockHits = [];
+  hLayer.rootGroup.traverse((o) => { if (o.isInstancedMesh) InstancedMesh.prototype.raycast.call(o, rc, stockHits); });
+  ok(stockHits.length > 0 && rc.intersectObject(hLayer.rootGroup, true).length === 0,
+    `hedgerow trees are never raycast targets (vertical ray through standard: ${stockHits.length} stock hits, 0 reported)`);
+
+  hLayer.dispose();
+  hLayer.dispose();
+  sLayer.dispose();
+  sAssets.dispose();
+  primitives.dispose();
+}
+
+// ---- 4. Mounted adapter lifecycle: readiness, fallback, stand switch, disposal & remount ------------------------------
+let lastScene = null;
+class FakeRenderer {
+  constructor() { this.shadowMap = {}; this.info = { memory: {}, render: {} }; }
+  setSize() {} setPixelRatio() {} setClearColor() {} dispose() {} forceContextLoss() {}
+  render(scene) { scene.updateMatrixWorld(true); lastScene = scene; }
+}
+globalThis.__HedgerowFakeRenderer = FakeRenderer;
+const hook = registerHooks({
+  load(url, context, next) {
+    if (url.split('?')[0].endsWith('/view25d/geometry.js') && new URL(url).search) {
+      const src = readFileSync(fileURLToPath(url), 'utf8');
+      return { format: 'module', shortCircuit: true, source: src.replace("from './paths-road.js';", 'from ' + JSON.stringify('./paths-road.js' + new URL(url).search) + ';') };
+    }
+    if (!url.split('?')[0].endsWith('/view25d/adapter.js')) return next(url, context);
+    const src = readFileSync(fileURLToPath(url), 'utf8');
+    return {
+      format: 'module', shortCircuit: true,
+      source: src.replace(', WebGLRenderer }', ' }').replace('new WebGLRenderer(', 'new globalThis.__HedgerowFakeRenderer(')
+        .replace("'./geometry.js'", JSON.stringify('./geometry.js' + new URL(url).search)),
+    };
+  },
+});
+
+const noop = () => {};
+const rect = { left: 0, top: 0, width: 800, height: 600 };
+const evt = { addEventListener: noop, removeEventListener: noop };
+const element = () => ({
+  ...evt, style: {}, classList: { toggle: noop, remove: noop, add: noop }, setAttribute: noop, replaceChildren: noop,
+  appendChild: noop, remove: noop, querySelectorAll: () => [], clientWidth: 800, clientHeight: 600, getBoundingClientRect: () => rect,
+  getContext: () => new Proxy({ createRadialGradient: () => ({ addColorStop: noop }), createLinearGradient: () => ({ addColorStop: noop }) }, { get: (o, k) => o[k] ?? noop }),
+  getRootNode: () => globalThis.document, ownerDocument: globalThis.document,
+});
+globalThis.window = { ...evt, devicePixelRatio: 1 };
+globalThis.document = { ...evt, createElement: element, getElementById: () => null };
+globalThis.getComputedStyle = (x) => x.style;
+globalThis.requestAnimationFrame = () => 0;
+globalThis.cancelAnimationFrame = noop;
+
+const P = (pts) => pts.map(([x, z]) => ({ xm: x, zm: z }));
+const rectArea = (id, x0, z0 = 0, side = 40) => ({ areaId: id, extent: { minXM: x0, minZM: z0, sideM: side },
+  polygon: P([[x0, z0], [x0 + side, z0], [x0 + side, z0 + side], [x0, z0 + side]]), groundElevations: [], planted: [], items: [] });
+const treeItem = (id, x, z) => ({ treeId: id, speciesId: 'sitka-spruce', status: 'Living', u: x, v: 40 - z, xM: x, zM: z, elevationM: 0, dbhCm: 30, heightM: 18, crownBaseM: 9, radiusM: 2.5, isCrop: false });
+const standA = [{ ...rectArea('MA-R1', 0), items: [treeItem('MA-R1-0001', 20, 20)] }, { ...rectArea('MA-R2', 40), items: [treeItem('MA-R2-0001', 60, 20)] }];
+const standB = [{ ...rectArea('MA-S1', 300, 100, 60), items: [treeItem('MA-S1-0001', 330, 130)] }];
+const frameOf = (areas, rev) => ({ areaId: areas[0].areaId, sceneRevision: rev, mapMode: 'tree', selection: null, draftIds: [], visibleAreas: areas });
+
+const hawthornUriLens = new Set(prov.embeddedTextures.map((t) => t.base64Bytes));
+const hedgerowBlobB64 = prov.output.binaryBlobBase64Bytes;
+
+const disposeCounts = new Map();
+const watch = (o) => {
+  if (!o || disposeCounts.has(o)) return;
+  disposeCounts.set(o, 0);
+  o.addEventListener('dispose', () => disposeCounts.set(o, disposeCounts.get(o) + 1));
+};
+const reachable = (group) => {
+  const geometries = new Set(), materials = new Set(), textures = new Set(), instanced = new Set();
+  group.traverse((o) => {
+    if (o.geometry) geometries.add(o.geometry);
+    for (const m of [].concat(o.material || [])) {
+      materials.add(m);
+      for (const v of Object.values(m)) if (v && v.isTexture) textures.add(v);
+    }
+    if (o.isInstancedMesh) instanced.add(o);
+  });
+  return { geometries, materials, textures, instanced };
+};
+
+// 4a. Pending -> ready -> stand switch -> double destroy -> remount -> destroy (zero leaks, zero double-dispose)
+{
+  const parked = [];
+  globalThis.Image = class {
+    constructor() { this.onload = null; this.onerror = null; this.width = 1024; this.height = 1024; }
+    set src(s) { this._s = s; parked.push(() => this.onload && this.onload()); }
+    get src() { return this._s; }
+    decode() { return Promise.resolve(); }
+  };
+  const drain = async () => {
+    for (let round = 0; round < 5 && parked.length > 0; round++) {
+      for (const f of parked.splice(0)) f();
+      await flush();
+      await flush();
+    }
+  };
+  const A = await import(adapterUrl + '?case=lifecycle');
+  const a = A.createView25dRenderer();
+  a.mount(element(), { initialFrame: frameOf(standA, 1) });
+  await flush();
+
+  const surroundChild = () => lastScene.children.find((o) => o.name === 'surround');
+  const hedgerowChild = () => lastScene.children.find((o) => o.name === 'surround-hedgerow-trees');
+  const broadleafMeshes = (g) => g.children.filter((c) => /^surround-tree-/.test(c.name));
+  const willowMesh = (g) => g.children.find((c) => c.name === 'surround-willow');
+
+  ok(Boolean(surroundChild()) && !hedgerowChild() && broadleafMeshes(surroundChild()).every((m) => m.visible === true) &&
+    A.getActiveView25dDiagnostics().hedgerowTrees.drawn === false && A.getActiveView25dDiagnostics().hedgerowTrees.fallback === true,
+    'pending textures: stylised broadleaf fallback stays visible in surround, sibling hedgerow group absent (never empty)');
+
+  await drain();
+  const gS1 = surroundChild();
+  const gH1 = hedgerowChild();
+  const d1 = A.getActiveView25dDiagnostics();
+  ok(Boolean(gH1) && lastScene.children.filter((o) => o.name === 'surround').length === 1 &&
+    broadleafMeshes(gS1).every((m) => m.visible === false) && willowMesh(gS1).visible === true &&
+    d1.hedgerowTrees.drawn === true && d1.hedgerowTrees.simulatedTrees === 0 &&
+    d1.hedgerowTrees.bySpecies.hawthorn > 0 && d1.hedgerowTrees.bySpecies['sessile-oak'] > 0 && d1.hedgerowTrees.bySpecies.beech > 0 &&
+    d1.hedgerow.textures.every((t) => t.decoded),
+    `ready: sibling 'surround-hedgerow-trees' mounted (${d1.hedgerowTrees.trees} trees, ${d1.hedgerowTrees.drawCalls} draw calls), stylised broadleaf hidden, stream willows visible`);
+
+  // Verify shared oak/beech textures in hedgerow-trees are the exact Texture instances from the stand's assets (no duplication).
+  const rH1 = reachable(gH1);
+  ok(rH1.materials.size === 6 && rH1.textures.size === 9,
+    `hedgerow group uses exactly 6 shared materials (bark+foliage x 3 species) and 9 shared textures (3 hawthorn + 3 oak + 3 beech)`);
+  const inst1 = [...rH1.instanced];
+  const shared1 = [...rH1.geometries, ...rH1.materials, ...rH1.textures];
+  [...inst1, ...shared1].forEach(watch);
+
+  // Stand switch: disposes only per-footprint InstancedMeshes; keeps shared geometries / materials / textures alive!
+  a.render(frameOf(standB, 2));
+  await flush();
+  const gH2 = hedgerowChild();
+  ok(gH2 && gH2 !== gH1 && !lastScene.children.includes(gH1) &&
+    inst1.every((m) => disposeCounts.get(m) === 1) && shared1.every((o) => disposeCounts.get(o) === 0),
+    `stand switch: old hedgerow group's ${inst1.length} instanced meshes disposed once; ${shared1.length} shared geometries/materials/textures preserved`);
+
+  const rH2 = reachable(gH2);
+  const inst2 = [...rH2.instanced];
+  inst2.forEach(watch);
+
+  // Destroy twice: releases current instanced meshes AND every shared geometry/material/texture exactly once!
+  a.destroy();
+  a.destroy();
+  ok(inst2.every((m) => disposeCounts.get(m) === 1) && shared1.every((o) => disposeCounts.get(o) === 1) &&
+    inst1.every((m) => disposeCounts.get(m) === 1),
+    `double destroy: all ${inst2.length} instanced meshes + ${shared1.length} shared geometries/materials/textures disposed exactly once (zero leaks, zero double-dispose)`);
+
+  // Remount -> destroy (cached images attach immediately; fresh per-mount GPU resources disposed once).
+  a.mount(element(), { initialFrame: frameOf(standA, 3) });
+  await drain();
+  const gH3 = hedgerowChild();
+  ok(Boolean(gH3) && gH3 !== gH2, 'remount: fresh sibling hedgerow-trees group mounted');
+  const rH3 = reachable(gH3);
+  const all3 = [...rH3.instanced, ...rH3.geometries, ...rH3.materials, ...rH3.textures];
+  all3.forEach(watch);
+  ok(all3.every((o) => disposeCounts.get(o) === 0), `remount: all ${all3.length} fresh GPU resources live`);
+  a.destroy();
+  ok(all3.every((o) => disposeCounts.get(o) === 1), `remount -> destroy: all ${all3.length} GPU resources released exactly once`);
+}
+
+// 4b. Injected HEDGEROW payload atob failure -> graceful fallback to stylised broadleaf trees, stand unaffected
+{
+  const realAtob = globalThis.atob;
+  globalThis.atob = (s) => { if (s.length === hedgerowBlobB64) throw new Error('injected hedgerow atob'); return realAtob(s); };
+  globalThis.Image = class {
+    constructor() { this.onload = null; this.onerror = null; this.width = 4; this.height = 4; }
+    set src(s) { this._s = s; queueMicrotask(() => this.onload && this.onload()); }
+    get src() { return this._s; }
+    decode() { return Promise.resolve(); }
+  };
+  const A = await import(adapterUrl + '?case=atob-fail');
+  const a = A.createView25dRenderer();
+  try {
+    a.mount(element(), { initialFrame: frameOf(standA, 1) });
+  } finally {
+    globalThis.atob = realAtob;
+  }
+  await flush();
+  await flush();
+  const d = A.getActiveView25dDiagnostics();
+  const gS = lastScene.children.find((o) => o.name === 'surround');
+  ok(d.hedgerow.state === 'unavailable' && /injected hedgerow atob/.test(d.hedgerow.error) &&
+    d.hedgerowTrees.drawn === false && d.hedgerowTrees.fallback === true &&
+    !lastScene.children.some((o) => o.name === 'surround-hedgerow-trees') &&
+    gS.children.filter((c) => /^surround-tree-/.test(c.name)).every((m) => m.visible === true) &&
+    d.assets.ready === true && d.counts.living === 2,
+    'payload atob failure: hedgerow unavailable, stylised broadleaf fallback stays visible, stand + CORE unaffected');
+  a.destroy();
+}
+
+// 4c. Injected hawthorn texture decode failure -> graceful fallback to stylised broadleaf trees, stand unaffected
+{
+  globalThis.Image = class {
+    constructor() { this.onload = null; this.onerror = null; this.width = 4; this.height = 4; }
+    set src(s) {
+      this._s = s;
+      queueMicrotask(() => (hawthornUriLens.has(s.length) ? this.onerror && this.onerror(new Error('mock hawthorn fail')) : this.onload && this.onload()));
+    }
+    get src() { return this._s; }
+    decode() { return Promise.resolve(); }
+  };
+  const A = await import(adapterUrl + '?case=tex-fail');
+  const a = A.createView25dRenderer();
+  a.mount(element(), { initialFrame: frameOf(standA, 1) });
+  await flush();
+  await flush();
+  await flush();
+  const d = A.getActiveView25dDiagnostics();
+  const gS = lastScene.children.find((o) => o.name === 'surround');
+  ok(d.hedgerow.state === 'failed' && /hawthorn/.test(d.hedgerow.error || '') &&
+    d.hedgerowTrees.drawn === false && d.hedgerowTrees.fallback === true &&
+    !lastScene.children.some((o) => o.name === 'surround-hedgerow-trees') &&
+    gS.children.filter((c) => /^surround-tree-/.test(c.name)).every((m) => m.visible === true) &&
+    d.assets.ready === true && d.counts.living === 2,
+    'hawthorn texture failure: hedgerow failed, stylised broadleaf fallback stays visible, stand + CORE unaffected');
+  a.destroy();
+}
+
+hook.deregister();
+console.log(`HEDGEROW-HAWTHORN-OAK-BEECH PASS: ${passed} assertions`);

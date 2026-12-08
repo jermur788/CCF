@@ -1,0 +1,244 @@
+{
+  "command": "python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-hedgerow.py --workshop <Native-Hedgerow-Trees-20261206>",
+  "embeddedModels": [
+    {
+      "form": "single",
+      "glbBytes": 2648236,
+      "key": "hawthorn:seed-01:1",
+      "lod": 1,
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 3.8179,
+        "crownYMax": 6.1851,
+        "crownYMin": 0.8819,
+        "trunkYMin": -0.05
+      },
+      "primitives": [
+        "Trunk/M_HawthornBark->hawthorn-bark",
+        "Crown/M_HawthornBark->hawthorn-bark",
+        "Crown/M_HawthornFoliage->hawthorn-foliage"
+      ],
+      "reference": {
+        "crownRadiusM": 3.066,
+        "crownWidthM": 6.132,
+        "dbhM": 0.2601,
+        "heightM": 6.185,
+        "trunkBaseZM": -0.05
+      },
+      "sha256": "794b828428e7cabda9c3801021e592ec82fea0378f44d33e6818ddadf60d3529",
+      "source": "glb/hawthorn_seed_01_lod1.glb",
+      "triangles": {
+        "Crown": 1924,
+        "Total": 2008,
+        "Trunk": 84
+      },
+      "variant": "seed-01",
+      "vertices": 2746
+    },
+    {
+      "form": "single",
+      "glbBytes": 2533400,
+      "key": "hawthorn:seed-01:2",
+      "lod": 2,
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 4.0093,
+        "crownYMax": 6.1851,
+        "crownYMin": 0.8439,
+        "trunkYMin": -0.05
+      },
+      "primitives": [
+        "Trunk/M_HawthornBark->hawthorn-bark",
+        "Crown/M_HawthornBark->hawthorn-bark",
+        "Crown/M_HawthornFoliage->hawthorn-foliage"
+      ],
+      "reference": {
+        "crownRadiusM": 3.027,
+        "crownWidthM": 6.054,
+        "dbhM": 0.2522,
+        "heightM": 6.185,
+        "trunkBaseZM": -0.05
+      },
+      "sha256": "d03dd661c146ff37df430226f31902389ec97e5c1b5882f2729d0b375ac96f0a",
+      "source": "glb/hawthorn_seed_01_lod2.glb",
+      "triangles": {
+        "Crown": 650,
+        "Total": 700,
+        "Trunk": 50
+      },
+      "variant": "seed-01",
+      "vertices": 963
+    },
+    {
+      "form": "multi",
+      "glbBytes": 2663712,
+      "key": "hawthorn:seed-02:1",
+      "lod": 1,
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 3.884,
+        "crownYMax": 6.39,
+        "crownYMin": 1.5934,
+        "trunkYMin": -0.05
+      },
+      "primitives": [
+        "Trunk/M_HawthornBark->hawthorn-bark",
+        "Crown/M_HawthornBark->hawthorn-bark",
+        "Crown/M_HawthornFoliage->hawthorn-foliage"
+      ],
+      "reference": {
+        "crownRadiusM": 3.077,
+        "crownWidthM": 6.154,
+        "dbhM": 0.2798,
+        "heightM": 6.39,
+        "trunkBaseZM": -0.05
+      },
+      "sha256": "0ca8897935c8166243adf5cfe3f031e0a7b4fe3844260958bf73a35ba12862af",
+      "source": "glb/hawthorn_seed_02_lod1.glb",
+      "triangles": {
+        "Crown": 1958,
+        "Total": 2186,
+        "Trunk": 228
+      },
+      "variant": "seed-02",
+      "vertices": 2986
+    },
+    {
+      "form": "multi",
+      "glbBytes": 2534176,
+      "key": "hawthorn:seed-02:2",
+      "lod": 2,
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 4.1168,
+        "crownYMax": 6.39,
+        "crownYMin": 1.2621,
+        "trunkYMin": -0.05
+      },
+      "primitives": [
+        "Trunk/M_HawthornBark->hawthorn-bark",
+        "Crown/M_HawthornBark->hawthorn-bark",
+        "Crown/M_HawthornFoliage->hawthorn-foliage"
+      ],
+      "reference": {
+        "crownRadiusM": 3.13,
+        "crownWidthM": 6.26,
+        "dbhM": 0.2768,
+        "heightM": 6.39,
+        "trunkBaseZM": -0.05
+      },
+      "sha256": "bac703b6e835f18902f476c7a940b43e08a9a11b4c30418378ae4b019fa36a92",
+      "source": "glb/hawthorn_seed_02_lod2.glb",
+      "triangles": {
+        "Crown": 568,
+        "Total": 688,
+        "Trunk": 120
+      },
+      "variant": "seed-02",
+      "vertices": 977
+    }
+  ],
+  "embeddedTextures": [
+    {
+      "base64Bytes": 612203,
+      "byteIdenticalToGlbImageIn": 4,
+      "bytes": 459133,
+      "channels": 3,
+      "embeddedCopies": 1,
+      "file": "textures/hawthorn_bark_albedo.jpg",
+      "glbImage": "hawthorn_bark_albedo",
+      "key": "hawthorn-bark",
+      "mime": "image/jpeg",
+      "role": "color",
+      "sha256": "82e08fa338206eb19cbead91a585f812c6d8c11cb726268c05b54a39222a7d79",
+      "size": "1024x1024"
+    },
+    {
+      "base64Bytes": 1129703,
+      "byteIdenticalToGlbImageIn": 4,
+      "bytes": 847260,
+      "channels": 3,
+      "embeddedCopies": 1,
+      "file": "textures/hawthorn_bark_normal.jpg",
+      "glbImage": "hawthorn_bark_normal",
+      "key": "hawthorn-bark-normal",
+      "mime": "image/jpeg",
+      "role": "normal",
+      "sha256": "9ae2beda354bf64005e87efa8c6b6a3b7945c8a48cd3754cd2caba0ed58f43b2",
+      "size": "1024x1024"
+    },
+    {
+      "base64Bytes": 865574,
+      "byteIdenticalToGlbImageIn": 4,
+      "bytes": 649164,
+      "channels": 4,
+      "embeddedCopies": 1,
+      "file": "textures/hawthorn_foliage_albedo.png",
+      "glbImage": "hawthorn_foliage_albedo",
+      "key": "hawthorn-foliage",
+      "mime": "image/png",
+      "role": "cutout",
+      "sha256": "1ce1664366b5d7a6be8d8c513ee6e198c7950ae804552af8a8316f076dae8327",
+      "size": "1024x1024"
+    }
+  ],
+  "generator": "view25d/assets/pack-hedgerow.py (+ pack-assets.py helpers)",
+  "lodPolicy": {
+    "omittedLod0Reason": "Hawthorn hedgerow trees sit outside the managed stand at surround distances where LOD1 (2,008-2,186 tris) already displays gnarled limbs and dense foliage cards; omitting LOD0 (6,962-7,646 tris) avoids ~450 KB of extra base64 geometry and ~3.5x per-tree triangle/fill cost.",
+    "shipped": [
+      "lod1 (near hedgerow / woodland-edge trees)",
+      "lod2 (far field hedges and valley copses)"
+    ]
+  },
+  "manifestAtGeneration": {
+    "sha256": "56cfb5eefba68bef6dc7f665c36264a454a10e565b12d47b2797bb77aa07faf1",
+    "status": "OWNER APPROVED + LOCKED (pass 2, 8 Dec 2026)"
+  },
+  "materialMapping": {
+    "bark": "one shared MeshLambertMaterial for hawthorn trunk + crown branches: map=hawthorn-bark (1k sRGB JPEG), normalMap=hawthorn-bark-normal (1k OpenGL linear JPEG, normalScale 1.5), vertexColors (COLOR_0 tint), surround mist fade",
+    "foliage": "one shared MeshLambertMaterial for hawthorn leaf cards: map=hawthorn-foliage (1k sRGB PNG cutout, alphaTest 0.45 = GLB MASK cutoff), DoubleSide, vertexColors (COLOR_0 tint), surround mist fade; no foliage normal map",
+    "ignored": "roughness/metallic factors, KHR_materials_specular and hawthorn_foliage_normal.png (matches pack-trees.py)",
+    "oakAndBeech": "reuses the existing realistic sessile-oak and European-beech geometries and 1k texture sets already packed in the TREES block (zero texture duplication)"
+  },
+  "notEmbedded": {
+    "foliage-normal-map": "textures/hawthorn_foliage_normal.png (511,108 bytes) not embedded, matching the existing TREES block convention.",
+    "lod0": "hawthorn_seed_0{1,2}_lod0.glb (~7.0k-7.6k tris) omitted: surround hedgerows sit outside the stand where LOD1 is already crisp and far leaner.",
+    "masters": "hawthorn_seed_0{1,2}_master.glb (~102k-105k tris) are offline stills only."
+  },
+  "output": {
+    "binaryBlobBase64Bytes": 239068,
+    "binaryBlobBytes": 179300,
+    "blockPlacement": "immediately after TREES block and before DEADWOOD block (REGEN stays last)",
+    "embeddedTextureBase64Bytes": 2607480,
+    "embeddedTextureBytes": 1955557,
+    "file": "Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js (generated HEDGEROW block only)",
+    "generatedBlockBytes": 2863586,
+    "generatedBlockSha256": "7ae67e8a10fad1358ee41f22a140065530662a2644c968c643510edd7ded1c4a",
+    "geometryDedupBytesSaved": 0,
+    "geometryDedupHits": 0,
+    "sourceGlbBytes": 10379524,
+    "textureDedup": {
+      "bytesEmbedded": 1955557,
+      "bytesIfEmbeddedPerGlb": 7822228,
+      "bytesSaved": 5866671,
+      "glbImageReferences": 12,
+      "textureFilesEmbedded": 3
+    }
+  },
+  "python": "3.12.3",
+  "source": {
+    "glbSha256": {
+      "glb/hawthorn_seed_01_lod1.glb": "794b828428e7cabda9c3801021e592ec82fea0378f44d33e6818ddadf60d3529",
+      "glb/hawthorn_seed_01_lod2.glb": "d03dd661c146ff37df430226f31902389ec97e5c1b5882f2729d0b375ac96f0a",
+      "glb/hawthorn_seed_02_lod1.glb": "0ca8897935c8166243adf5cfe3f031e0a7b4fe3844260958bf73a35ba12862af",
+      "glb/hawthorn_seed_02_lod2.glb": "bac703b6e835f18902f476c7a940b43e08a9a11b4c30418378ae4b019fa36a92"
+    },
+    "groundContactNote": "Origin (0, 0, 0) = stem centre at ground level; trunk base continues 0.05 m below Z = 0 (glTF Y = -0.05 m). Placed at drawn ground height with zero lift.",
+    "licenceNote": "Workshop reports/PROVENANCE-AND-LICENCES.md: geometry and foliage spray atlas original (procedural, Blender); bark from Poly Haven CC0 bark_willow_02, regraded. Publication/licensing acceptance is a separate owner gate.",
+    "manifestSha256": "56cfb5eefba68bef6dc7f665c36264a454a10e565b12d47b2797bb77aa07faf1",
+    "textureSha256": {
+      "textures/hawthorn_bark_albedo.jpg": "82e08fa338206eb19cbead91a585f812c6d8c11cb726268c05b54a39222a7d79",
+      "textures/hawthorn_bark_normal.jpg": "9ae2beda354bf64005e87efa8c6b6a3b7945c8a48cd3754cd2caba0ed58f43b2",
+      "textures/hawthorn_foliage_albedo.png": "1ce1664366b5d7a6be8d8c513ee6e198c7950ae804552af8a8316f076dae8327"
+    },
+    "workshop": "Native-Hedgerow-Trees-20261206 (owner asset workshop; Hawthorn Pass 2 OWNER APPROVED + LOCKED 2026-12-08; read-only input)",
+    "workshopPath": "/media/jer/Videos/ZX20-Backup-20261207/data/CCF-Asset-Workshop/Native-Hedgerow-Trees-20261206"
+  },
+  "zlib": "1.3"
+}
