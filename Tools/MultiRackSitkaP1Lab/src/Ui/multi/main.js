@@ -3,7 +3,7 @@
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload. Pure inline SVG only; zero WebP.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
-import { chooseTabCycleSource, classifyFocus, firstCandidatePick, landAfterRackLoad, orderSpatially, screenXKeyM, shouldHandleTab, stepThrough } from './candidate-cycling.js';
+import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, landAfterRackLoad, orderSpatially, screenXKeyM, settleWithin, shouldHandleTab, stepThrough, storedDraftHasTicks } from './candidate-cycling.js';
 import { onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, removePlanting, removePrune, reread, returnFocus, sendAdvance } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
@@ -673,7 +673,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
 
   // Read the candidate lists for the current root once. Every caller gets the same in-flight promise, so a caller that needs
   // the lists (the first-candidate pick) can await a read another caller (a render) already started. The promise always
-  // resolves: a failed, refused or malformed reply settles the cache as a refusal (the stepper then shows Unavailable)
+  // resolves: a failed, refused, malformed or stalled reply settles the cache as a refusal (the stepper then shows Unavailable)
   // instead of leaving it pending for ever.
   function ensureCandidates() {
     if (!state.view || (!state.candidateFilter.crop && !state.candidateFilter.habitat)) return Promise.resolve();
@@ -687,27 +687,21 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     return read;
   }
 
-  function candidateListOk(list) {
-    return Array.isArray(list) && list.every((c) => c && typeof c.areaId === 'string' && typeof c.treeId === 'string');
-  }
+  // readOnlyPost has no timeout of its own; a stalled fetch or body is settled here as a refusal after this long. A reply
+  // arriving later is ignored (settleWithin resolves once), so it never overwrites that refusal.
+  const CANDIDATE_READ_TIMEOUT_MS = 15000;
 
   async function readCandidates(key, req) {
     let outcome;
     try {
-      outcome = await readOnlyPost('api/multi/candidates', { fence: currentFence() });
+      outcome = await settleWithin(readOnlyPost('api/multi/candidates', { fence: currentFence() }), CANDIDATE_READ_TIMEOUT_MS,
+        { set: (callback, ms) => setTimeout(callback, ms), clear: (handle) => clearTimeout(handle) });
     } catch (failure) {
       outcome = { kind: 'transport', detail: String((failure && failure.message) || failure) };
     }
     // A newer read replaced this one (the root changed meanwhile); its own promise settles the cache.
     if (req !== state.candidateRequest) return;
-    if (outcome.kind === 'ok' && outcome.payload && candidateListOk(outcome.payload.crop) && candidateListOk(outcome.payload.habitat)) {
-      const pick = (list) => list.map((c) => ({ areaId: c.areaId, treeId: c.treeId }));
-      state.candidates = { key, crop: pick(outcome.payload.crop), habitat: pick(outcome.payload.habitat) };
-    } else if (outcome.kind === 'ok') {
-      state.candidates = { key, refusal: { code: 'Transport', message: 'The candidate list reply could not be read.' } };
-    } else {
-      state.candidates = { key, refusal: outcome.refusal || { code: 'Transport', message: outcome.detail || 'no reply' } };
-    }
+    state.candidates = candidateCacheFrom(key, outcome);
     try {
       renderAll();
     } catch {
@@ -753,10 +747,13 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
 
   // Selecting another tree clears the Fell draft of its rack (chooseTree). The pick must not do that behind the player's back:
   // it waits while the selected reference tree has ticked competitors, or while the target's rack holds ticks for a
-  // different reference.
+  // different reference. draftOf only sees a drawn rack, so for a rack that is not drawn the stored draft is read directly:
+  // this check runs before the rack is loaded, so the pick can wait before the frame (and the active rack) changes.
   function hasUnsentTicksFor(target) {
     if (draftOf(state.areaId).length > 0) return true;
-    return Boolean(target && draftOf(target.areaId).length > 0 && referenceIn(target.areaId) !== target.treeId);
+    if (!target) return false;
+    if (!areaView(target.areaId)) return storedDraftHasTicks(state.drafts[target.areaId], state.selected[target.areaId]);
+    return draftOf(target.areaId).length > 0 && referenceIn(target.areaId) !== target.treeId;
   }
 
   function selectedKey() {
@@ -927,11 +924,21 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (!step) return;
     const noun = cycle.kind === 'crop' ? 'Crop candidate' : cycle.kind === 'habitat' ? 'Habitat candidate' : 'Crop Tree';
     if (needsRackLoad(step.entry.areaId)) {
-      await loadRackOf(step.entry.areaId, 'Show ' + noun + ' ' + treeLabel(step.entry.treeId));
-      // The rack is drawn now, so it is ordered by position: land on its leftmost (or, going back, rightmost) tree.
+      const destination = step.entry.areaId;
+      await loadRackOf(destination, 'Show ' + noun + ' ' + treeLabel(step.entry.treeId));
+      // The rack is drawn now, so it is ordered by position: land on its leftmost (or, going back, rightmost) tree. The
+      // landing only ever picks a tree of the destination rack from the fresh list; when it cannot, the step is cancelled
+      // and nothing is selected (never the tree chosen before the load, which may no longer be listed).
       const reordered = tabCycleList();
-      const landed = reordered.kind === cycle.kind ? landAfterRackLoad(reordered.entries, step) : null;
-      if (landed) step = landed;
+      const landed = reordered.kind === cycle.kind
+        ? landAfterRackLoad({ reordered: reordered.entries, before: cycle.entries, step, direction })
+        : { status: 'cancelled', reason: 'list-changed' };
+      if (landed.status !== 'landed') {
+        announce('Tab step cancelled: the ' + noun + ' list for ' + areaName(destination) + ' changed while the rack was ' +
+          'read. Nothing was selected; press Tab again.');
+        return;
+      }
+      step = landed;
     }
     const target = step.entry;
     if (!selectAndCentreTree(target)) {

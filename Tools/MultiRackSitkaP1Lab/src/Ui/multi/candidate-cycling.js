@@ -1,7 +1,7 @@
 // Tab / Shift+Tab cycling through candidates and marked Crop Trees, and the first-candidate pick when a candidate filter
 // is turned on. Presentation only (D-020): the engine decides which trees are candidates; this module only decides the
 // order the page visits them in and whether a Tab key press belongs to the map at all.
-// Pure helpers: no DOM, no imports, no globals, no timers. main.js is the only DOM adapter and builds every input here.
+// Pure helpers: no DOM, no imports, no globals, no timers of their own. main.js is the only DOM adapter and builds every input here.
 
 // Compare two engine IDs by UTF-16 code units (never localeCompare): the same order on every machine and locale. Engine IDs
 // are zero-padded ("MA-C-0215"), so this is also their natural order.
@@ -87,7 +87,8 @@ export function nextCycleIndex(currentIndex, length, direction) {
 
 // One Tab step through an ordered list (from orderSpatially), starting from the selected tree when it is on the list.
 //   selectedKey: { areaId, treeId } of the selected tree, or null when nothing is selected.
-// Returns { index, entry, length } for the tree to visit, or null for an empty list.
+// Returns { index, entry, length, fromIndex } for the tree to visit (fromIndex: where the step started, -1 when the selected
+// tree was not on the list), or null for an empty list.
 export function stepThrough(entries, selectedKey, direction) {
   const list = Array.isArray(entries) ? entries : [];
   if (list.length === 0) return null;
@@ -95,25 +96,104 @@ export function stepThrough(entries, selectedKey, direction) {
     ? list.findIndex((entry) => entry.areaId === selectedKey.areaId && entry.treeId === selectedKey.treeId)
     : -1;
   const index = nextCycleIndex(current, list.length, direction);
-  return { index, entry: list[index], length: list.length };
+  return { index, entry: list[index], length: list.length, fromIndex: current };
 }
 
 // After a step lands in a rack that had to be loaded first, that rack is ordered by position instead of by tree ID (see
-// orderSpatially). Its trees still fill the same run of places in the list, because rack order and the number of trees do not
+// orderSpatially). Its trees still fill the same run of places in the list when rack order and the number of trees do not
 // change; so the place the step chose is now that rack's leftmost tree (going forward) or rightmost tree (going back).
 // Landing there, instead of on the tree that was first by ID, is what keeps one full pass visiting every tree exactly once.
-//   reordered: the list ordered again after the load; step: what stepThrough returned before the load.
-// Returns { index, entry, length } in the reordered list, or null when the list itself changed meanwhile (the caller then
-// keeps the original step).
-export function landAfterRackLoad(reordered, step) {
-  const list = Array.isArray(reordered) ? reordered : [];
-  if (!step || !step.entry || list.length === 0) return null;
-  const same = list[step.index];
-  if (list.length === step.length && same && same.areaId === step.entry.areaId) {
-    return { index: step.index, entry: same, length: list.length };
+//   input: { reordered: the list ordered again after the load; before: the list the step was taken in;
+//            step: what stepThrough returned for `before`; direction: 1 forward, -1 back }.
+// Returns { status: 'landed', index, entry, length }, where entry is always in the step's destination rack and is
+// reordered[index]; or { status: 'cancelled', reason } when no tree of that rack can be chosen safely:
+//   'no-list'     - nothing to land in (empty list or no step);
+//   'rack-empty'  - the destination rack has no entries in the reordered list any more;
+//   'rack-order'  - the step's crossing into the destination rack no longer exists: the rack it came from (or, when the
+//                   selected tree was not on the list, the end of the list it entered at) is no longer next to it.
+// Landing rule, in order: the same place when the list kept its length and that place is still in the destination rack;
+// otherwise the same tree when it is still listed; otherwise the same place when it is still in the destination rack;
+// otherwise the destination rack's first entry going forward, its last entry going back.
+export function landAfterRackLoad(input) {
+  const source = input || {};
+  const list = Array.isArray(source.reordered) ? source.reordered : [];
+  const before = Array.isArray(source.before) ? source.before : [];
+  const step = source.step;
+  const forward = !(source.direction < 0);
+  if (!step || !step.entry || list.length === 0) return { status: 'cancelled', reason: 'no-list' };
+  const destination = step.entry.areaId;
+  const first = list.findIndex((entry) => entry.areaId === destination);
+  if (first < 0) return { status: 'cancelled', reason: 'rack-empty' };
+  let last = first;
+  while (last + 1 < list.length && list[last + 1].areaId === destination) last += 1;
+  // orderSpatially keeps every rack in one run, so the rack next to the destination (in the direction the step came from,
+  // wrapping) is the one just before its run going forward, just after it going back.
+  const fromEntry = Number.isInteger(step.fromIndex) && step.fromIndex >= 0 ? before[step.fromIndex] : null;
+  const fromRack = fromEntry ? fromEntry.areaId : null;
+  if (fromRack !== destination) {
+    const neighbour = forward ? (first > 0 ? list[first - 1] : null) : (last < list.length - 1 ? list[last + 1] : null);
+    if (fromRack === null) {
+      // Entered from outside the list: forward lands on the first rack, backward on the last.
+      if (neighbour) return { status: 'cancelled', reason: 'rack-order' };
+    } else {
+      const wrapped = neighbour || (forward ? list[list.length - 1] : list[0]);
+      if (wrapped.areaId !== fromRack) return { status: 'cancelled', reason: 'rack-order' };
+    }
   }
+  const landed = (index) => ({ status: 'landed', index, entry: list[index], length: list.length });
+  const inRack = (index) => Number.isInteger(index) && index >= first && index <= last;
+  if (list.length === step.length && inRack(step.index)) return landed(step.index);
   const found = list.findIndex((entry) => keyOf(entry) === keyOf(step.entry));
-  return found >= 0 ? { index: found, entry: list[found], length: list.length } : null;
+  if (found >= 0) return landed(found);
+  if (inRack(step.index)) return landed(step.index);
+  return landed(forward ? first : last);
+}
+
+// Whether a rack's STORED Fell draft holds ticks for that rack's reference. Works for a rack that is not loaded (main.js
+// draftOf needs the rack's trees, so it reports nothing there): state.drafts[areaId] is { ref, ids } and
+// state.selected[areaId] is the rack's reference tree ID, both kept by area. Same ownership test as draftOf (the draft
+// belongs to the rack's reference). There is no "unless the pick lands on the reference itself" exception here: before the
+// rack is drawn the page cannot know which of its trees the pick will land on, so it waits rather than risk the ticks.
+//   storedDraft: state.drafts[areaId] or undefined; storedReference: state.selected[areaId] or undefined.
+export function storedDraftHasTicks(storedDraft, storedReference) {
+  if (!storedDraft || !Array.isArray(storedDraft.ids) || storedDraft.ids.length === 0) return false;
+  return Boolean(storedReference) && storedDraft.ref === storedReference;
+}
+
+// Wait for a read-only reply, but never for ever: a stalled fetch or body would otherwise leave the page "Reading…".
+//   read: the reply promise; waitMs: the bound; timers: { set(callback, ms) -> handle, clear(handle) } (main.js passes
+//   setTimeout / clearTimeout, so this module keeps no timers of its own).
+// Resolves exactly once: with the reply; with { kind: 'transport', detail } when the read rejects; or with
+// { kind: 'timeout', detail } when the bound passes first. A reply that arrives after that is ignored.
+export function settleWithin(read, waitMs, timers) {
+  return new Promise((resolve) => {
+    let done = false;
+    let handle = null;
+    const finish = (outcome) => {
+      if (done) return;
+      done = true;
+      if (handle !== null) timers.clear(handle);
+      resolve(outcome);
+    };
+    handle = timers.set(() => finish({ kind: 'timeout', detail: 'No reply within ' + Math.round(waitMs / 1000) + ' seconds.' }),
+      waitMs);
+    Promise.resolve(read).then(finish, (failure) => finish({ kind: 'transport',
+      detail: String((failure && failure.message) || failure) }));
+  });
+}
+
+// What one candidate read leaves in the cache (state.candidates) for the root `key`: the two lists, reduced to their IDs, or
+// a refusal (the stepper then shows Unavailable). A timeout, a transport failure, a refusal and a malformed reply are all
+// refusals, so the cache never stays pending.
+export function candidateCacheFrom(key, outcome) {
+  const result = outcome || {};
+  const listOk = (list) => Array.isArray(list) && list.every((c) => c && typeof c.areaId === 'string' && typeof c.treeId === 'string');
+  if (result.kind === 'ok' && result.payload && listOk(result.payload.crop) && listOk(result.payload.habitat)) {
+    const pick = (list) => list.map((c) => ({ areaId: c.areaId, treeId: c.treeId }));
+    return { key, crop: pick(result.payload.crop), habitat: pick(result.payload.habitat) };
+  }
+  if (result.kind === 'ok') return { key, refusal: { code: 'Transport', message: 'The candidate list reply could not be read.' } };
+  return { key, refusal: result.refusal || { code: 'Transport', message: result.detail || 'no reply' } };
 }
 
 // What turning a candidate filter on does to the selection.

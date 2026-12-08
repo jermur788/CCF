@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 
 const moduleUrl = new URL('../../src/Ui/multi/candidate-cycling.js', import.meta.url).href;
 const {
-  chooseTabCycleSource, classifyFocus, firstCandidatePick, landAfterRackLoad, nextCycleIndex, orderSpatially, screenXKeyM,
-  shouldHandleTab, stepThrough,
+  candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, landAfterRackLoad, nextCycleIndex, orderSpatially,
+  screenXKeyM, settleWithin, shouldHandleTab, stepThrough, storedDraftHasTicks,
 } = await import(moduleUrl);
 
 let passed = 0;
@@ -207,23 +207,143 @@ check('c4 a one-item list stays on that item; an empty list has no index', () =>
 
 check('c5 stepThrough starts from the selected tree (same rack AND tree), else from the ends; null for an empty list', () => {
   const list = [{ areaId: 'a', treeId: '1' }, { areaId: 'a', treeId: '2' }, { areaId: 'b', treeId: '1' }];
-  assert.deepEqual(stepThrough(list, { areaId: 'a', treeId: '2' }, 1), { index: 2, entry: list[2], length: 3 });
-  assert.deepEqual(stepThrough(list, { areaId: 'b', treeId: '1' }, 1), { index: 0, entry: list[0], length: 3 });
+  assert.deepEqual(stepThrough(list, { areaId: 'a', treeId: '2' }, 1), { index: 2, entry: list[2], length: 3, fromIndex: 1 });
+  assert.deepEqual(stepThrough(list, { areaId: 'b', treeId: '1' }, 1), { index: 0, entry: list[0], length: 3, fromIndex: 2 });
   // Tree '2' of another rack is not on the list: forward starts at the first, backward at the last.
   assert.equal(stepThrough(list, { areaId: 'b', treeId: '2' }, 1).index, 0);
   assert.equal(stepThrough(list, null, -1).index, 2);
   assert.equal(stepThrough([], null, 1), null);
 });
 
-check('c6 landAfterRackLoad keeps the place in the list; falls back to the same tree, or null, when the list changed', () => {
-  const before = [{ areaId: 'r1', treeId: 'A' }, { areaId: 'r2', treeId: 'B' }, { areaId: 'r2', treeId: 'C' }];
-  const step = { index: 1, entry: before[1], length: 3 };
+// ---- (h) landing after a rack load: never outside the destination rack, never a stale entry --------------------------------
+const e = (areaId, treeId) => ({ areaId, treeId });
+// Every landed result must be an entry of the destination rack and the very entry at that index of the fresh list.
+function assertLandedSafely(result, reordered, destination) {
+  assert.equal(result.status, 'landed');
+  assert.equal(result.entry.areaId, destination);
+  assert.equal(reordered[result.index], result.entry);
+  assert.ok(reordered.includes(result.entry));
+  assert.equal(result.length, reordered.length);
+}
+const land = (reordered, before, step, direction) => landAfterRackLoad({ reordered, before, step, direction });
+
+check('c6 same length and same place still in the destination rack: lands there (the leftmost after reordering)', () => {
+  const before = [e('r1', 'A'), e('r2', 'B'), e('r2', 'C')];
+  const step = stepThrough(before, { areaId: 'r1', treeId: 'A' }, 1);
   const after = [before[0], before[2], before[1]];
-  assert.deepEqual(landAfterRackLoad(after, step), { index: 1, entry: before[2], length: 3 });
-  const grown = [before[0], { areaId: 'r1', treeId: 'Z' }, before[2], before[1]];
-  assert.deepEqual(landAfterRackLoad(grown, step), { index: 3, entry: before[1], length: 4 });
-  assert.equal(landAfterRackLoad([{ areaId: 'r9', treeId: 'Q' }], step), null);
-  assert.equal(landAfterRackLoad([], step), null);
+  const result = land(after, before, step, 1);
+  assertLandedSafely(result, after, 'r2');
+  assert.equal(result.index, 1);
+  assert.equal(result.entry, before[2]);
+});
+
+check('h1 destination rack grew: the same tree when still listed, else the same place when it is still in the rack', () => {
+  const before = [e('r1', 'A'), e('r2', 'B'), e('r2', 'C'), e('r3', 'D')];
+  const step = stepThrough(before, e('r1', 'A'), 1);
+  const grown = [before[0], e('r2', 'Z'), before[1], before[2], before[3]];
+  const same = land(grown, before, step, 1);
+  assertLandedSafely(same, grown, 'r2');
+  assert.equal(same.entry, before[1]);
+  const grownWithout = [before[0], e('r2', 'Y'), e('r2', 'Z'), before[2], before[3]];
+  const position = land(grownWithout, before, step, 1);
+  assertLandedSafely(position, grownWithout, 'r2');
+  assert.equal(position.index, 1);
+});
+
+check('h2 destination rack shrank and the pre-load ID is gone: same place if still in the rack, else first / last of it', () => {
+  const before = [e('r1', 'A'), e('r2', 'B'), e('r2', 'C'), e('r2', 'D'), e('r3', 'E')];
+  // Forward into r2 at index 1; B vanished, index 1 is still r2.
+  const forward = stepThrough(before, e('r1', 'A'), 1);
+  const shrank = [before[0], before[3], before[2], before[4]];
+  const kept = land(shrank, before, forward, 1);
+  assertLandedSafely(kept, shrank, 'r2');
+  assert.equal(kept.index, 1);
+  // Backward into r2 at index 3 (D); D vanished and index 3 now belongs to r3: the last r2 entry.
+  const backward = stepThrough(before, e('r3', 'E'), -1);
+  assert.equal(backward.index, 3);
+  const shrankBack = [before[0], before[1], before[2], before[4]];
+  const last = land(shrankBack, before, backward, -1);
+  assertLandedSafely(last, shrankBack, 'r2');
+  assert.equal(last.entry, before[2]);
+});
+
+check('h3 the old list position now belongs to another rack: forward takes the rack\'s first entry, never the other rack', () => {
+  const before = [e('r1', 'A'), e('r1', 'B'), e('r2', 'C'), e('r2', 'D'), e('r3', 'E')];
+  const step = stepThrough(before, e('r1', 'B'), 1);
+  assert.equal(step.index, 2);
+  // r1 lost a tree and C vanished: index 2 is now r3.
+  const after = [before[0], e('r2', 'X'), before[4]];
+  const result = land(after, before, step, 1);
+  assertLandedSafely(result, after, 'r2');
+  assert.equal(result.index, 1);
+  assert.notEqual(result.entry, before[2]);
+});
+
+check('h4 destination rack empty after the load: cancelled (distinguishable from landed), no entry returned', () => {
+  const before = [e('r1', 'A'), e('r2', 'B'), e('r3', 'C')];
+  const step = stepThrough(before, e('r1', 'A'), 1);
+  const result = land([before[0], before[2]], before, step, 1);
+  assert.deepEqual(result, { status: 'cancelled', reason: 'rack-empty' });
+  assert.equal(result.entry, undefined);
+  assert.deepEqual(land([], before, step, 1), { status: 'cancelled', reason: 'no-list' });
+  assert.deepEqual(land(before, before, null, 1), { status: 'cancelled', reason: 'no-list' });
+});
+
+check('h5 rack order changed so the crossing no longer exists: cancelled, never a guess', () => {
+  const before = [e('r1', 'A'), e('r2', 'B'), e('r3', 'C')];
+  const forward = stepThrough(before, e('r1', 'A'), 1);
+  // r3 now sits between r1 and r2: going forward from r1 no longer enters r2.
+  assert.deepEqual(land([before[0], before[2], before[1]], before, forward, 1), { status: 'cancelled', reason: 'rack-order' });
+  // The rack the step came from is gone altogether.
+  assert.deepEqual(land([before[1], before[2]], before, forward, 1), { status: 'cancelled', reason: 'rack-order' });
+  const backward = stepThrough(before, e('r3', 'C'), -1);
+  assert.deepEqual(land([before[1], before[0], before[2]], before, backward, -1), { status: 'cancelled', reason: 'rack-order' });
+  // Entered from outside the list (nothing selected): forward must still land on the first rack.
+  const fresh = stepThrough(before, null, 1);
+  assert.deepEqual(land([before[2], before[0], before[1]], before, fresh, 1), { status: 'cancelled', reason: 'rack-order' });
+  // Wrap-around crossings still count: last rack -> first rack forward.
+  const wrap = stepThrough(before, e('r3', 'C'), 1);
+  const wrapped = [e('r1', 'Z'), before[1], before[2]];
+  assertLandedSafely(land(wrapped, before, wrap, 1), wrapped, 'r1');
+});
+
+check('h6 property: over many random list changes, every landing is inside the destination rack and in the fresh list', () => {
+  let seed = 7;
+  // mulberry32: a small deterministic generator, so the run is the same every time.
+  const rand = (n) => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) % n;
+  };
+  const racks = ['r1', 'r2', 'r3', 'r4'];
+  let landedCount = 0;
+  let cancelledCount = 0;
+  for (let round = 0; round < 2000; round += 1) {
+    const make = (prefix) => racks.flatMap((rack) => Array.from({ length: rand(4) }, (_, i) => e(rack, prefix + rack + '-' + i)));
+    const before = make('T');
+    if (before.length === 0) continue;
+    const selected = rand(3) === 0 ? null : before[rand(before.length)];
+    const direction = rand(2) === 0 ? 1 : -1;
+    const step = stepThrough(before, selected, direction);
+    // The fresh list keeps some old entries (possibly reordered within racks), drops some and adds new ones.
+    const kept = before.filter(() => rand(3) !== 0).concat(make('N').filter(() => rand(2) === 0));
+    const rackOrder = rand(4) === 0 ? racks.slice().reverse() : racks;
+    const reordered = orderSpatially(kept.map((x) => ({ ...x, zM: rand(50) })), rackOrder).map((x) => {
+      const original = before.find((b) => b.areaId === x.areaId && b.treeId === x.treeId);
+      return original || x;
+    });
+    const result = land(reordered, before, step, direction);
+    if (result.status === 'landed') {
+      landedCount += 1;
+      assertLandedSafely(result, reordered, step.entry.areaId);
+    } else {
+      cancelledCount += 1;
+      assert.equal(result.entry, undefined);
+      assert.ok(['no-list', 'rack-empty', 'rack-order'].includes(result.reason));
+    }
+  }
+  assert.ok(landedCount > 100 && cancelledCount > 100, landedCount + ' / ' + cancelledCount);
 });
 
 // A woodland of six racks where only the active rack and its neighbours are drawn (as on a multi-rack stand). Tree ID order
@@ -246,15 +366,19 @@ function simOrder(active) {
     zM: screenXKeyM(drawn.has(tree.areaId) ? tree : null) })), SIM_RACKS);
 }
 // Mirrors main.js stepTabCycle: step, load the rack when it is not drawn, then land in the reordered list.
-function simulate(direction, steps, { land = true, active = 'r4' } = {}) {
+function simulate(direction, steps, { land: withLanding = true, active = 'r4' } = {}) {
   let selected = null;
   const visits = [];
   for (let i = 0; i < steps; i += 1) {
-    let step = stepThrough(simOrder(active), selected, direction);
+    const before = simOrder(active);
+    let step = stepThrough(before, selected, direction);
     if (!drawnRacks(active).has(step.entry.areaId)) {
       active = step.entry.areaId;
-      const landed = land ? landAfterRackLoad(simOrder(active), step) : null;
-      if (landed) step = landed;
+      if (withLanding) {
+        const landed = landAfterRackLoad({ reordered: simOrder(active), before, step, direction });
+        assert.equal(landed.status, 'landed');
+        step = landed;
+      }
     }
     active = step.entry.areaId;
     selected = { areaId: step.entry.areaId, treeId: step.entry.treeId };
@@ -316,6 +440,90 @@ check('f3 the selected tree is already a candidate: keep it (ticks or not)', () 
 check('f4 an empty or missing list picks nothing', () => {
   assert.equal(firstCandidatePick({ entries: [], selectedKey: null }).action, 'none');
   assert.equal(firstCandidatePick(undefined).action, 'none');
+});
+
+check('f5 a STORED draft for an unloaded destination rack defers the pick before any selection change', () => {
+  // Mirrors main.js hasUnsentTicksFor for a rack that is not drawn: draftOf reports nothing there, so the stored draft
+  // (state.drafts[areaId] = { ref, ids }) and the stored reference (state.selected[areaId]) are read directly, before
+  // loadRackOf publishes a frame and before anything is selected.
+  const drafts = { r2: { ref: 'R-7', ids: ['T-1', 'T-2'] } };
+  const selected = { r1: 'S-1', r2: 'R-7' };
+  const target = PICK_LIST[1];
+  const hasUnsentTicks = storedDraftHasTicks(drafts[target.areaId], selected[target.areaId]);
+  assert.equal(hasUnsentTicks, true);
+  const pick = firstCandidatePick({ entries: [target], selectedKey: { areaId: 'r1', treeId: 'S-1' }, hasUnsentTicks });
+  assert.deepEqual(pick, { action: 'defer', entry: null });
+  // The selection inputs were only read, never changed.
+  assert.deepEqual(selected, { r1: 'S-1', r2: 'R-7' });
+  assert.deepEqual(drafts.r2.ids, ['T-1', 'T-2']);
+});
+
+check('f6 stored drafts that do not block: no ticks, no draft, no reference, or ticks for an older reference', () => {
+  assert.equal(storedDraftHasTicks({ ref: 'R-7', ids: [] }, 'R-7'), false);
+  assert.equal(storedDraftHasTicks(undefined, 'R-7'), false);
+  assert.equal(storedDraftHasTicks({ ref: 'R-7', ids: ['T-1'] }, undefined), false);
+  assert.equal(storedDraftHasTicks({ ref: 'R-6', ids: ['T-1'] }, 'R-7'), false);
+  assert.equal(storedDraftHasTicks({ ref: 'R-7', ids: 'T-1' }, 'R-7'), false);
+});
+
+// ---- (i) a stalled candidate read settles as a refusal ------------------------------------------------------------------
+// A fake clock: set() records the callback, tick() fires every pending callback, clear() removes one.
+function fakeTimers() {
+  const pending = new Map();
+  let next = 1;
+  return {
+    set(callback, ms) { const handle = next; next += 1; pending.set(handle, { callback, ms }); return handle; },
+    clear(handle) { pending.delete(handle); },
+    tick() { for (const [handle, timer] of [...pending]) { pending.delete(handle); timer.callback(); } },
+    pending,
+  };
+}
+
+check('i0 candidateCacheFrom: lists reduced to IDs; malformed, refused, transport and timeout replies are refusals', () => {
+  const ok = candidateCacheFrom('k', { kind: 'ok', payload: { crop: [{ areaId: 'r1', treeId: 'C', extra: 1 }], habitat: [] } });
+  assert.deepEqual(ok, { key: 'k', crop: [{ areaId: 'r1', treeId: 'C' }], habitat: [] });
+  assert.equal(candidateCacheFrom('k', { kind: 'ok', payload: { crop: [{ areaId: 1 }], habitat: [] } }).refusal.code, 'Transport');
+  assert.deepEqual(candidateCacheFrom('k', { kind: 'refused', refusal: { code: 'Stale', message: 'm' } }).refusal, { code: 'Stale', message: 'm' });
+  assert.equal(candidateCacheFrom('k', { kind: 'timeout', detail: 'No reply within 15 seconds.' }).refusal.message, 'No reply within 15 seconds.');
+  assert.equal(candidateCacheFrom('k', undefined).refusal.code, 'Transport');
+});
+
+const asyncChecks = [];
+function checkAsync(name, body) { asyncChecks.push([name, body]); }
+
+checkAsync('i1 a read that never resolves settles as a refusal at the bound; a late reply does not overwrite it', async () => {
+  const timers = fakeTimers();
+  let lateReply;
+  const never = new Promise((resolve) => { lateReply = resolve; });
+  let settled = 0;
+  let cache = { pending: 'k' };
+  const shared = settleWithin(never, 15000, timers).then((outcome) => { settled += 1; cache = candidateCacheFrom('k', outcome); });
+  assert.equal(timers.pending.size, 1);
+  assert.equal([...timers.pending.values()][0].ms, 15000);
+  await Promise.resolve();
+  assert.equal(settled, 0);
+  timers.tick();
+  await shared;
+  assert.equal(settled, 1);
+  assert.equal(cache.key, 'k');
+  assert.equal(cache.pending, undefined);
+  assert.equal(cache.refusal.code, 'Transport');
+  assert.match(cache.refusal.message, /No reply within 15 seconds/);
+  lateReply({ kind: 'ok', payload: { crop: [{ areaId: 'r1', treeId: 'C' }], habitat: [] } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, 1);
+  assert.equal(cache.refusal.code, 'Transport');
+  assert.equal(cache.crop, undefined);
+});
+
+checkAsync('i2 a reply in time wins and clears the timer; a rejected read settles once as a transport refusal', async () => {
+  const timers = fakeTimers();
+  const outcome = await settleWithin(Promise.resolve({ kind: 'ok', payload: { crop: [], habitat: [] } }), 15000, timers);
+  assert.equal(outcome.kind, 'ok');
+  assert.equal(timers.pending.size, 0);
+  timers.tick();
+  const rejected = await settleWithin(Promise.reject(new Error('boom')), 15000, fakeTimers());
+  assert.deepEqual(rejected, { kind: 'transport', detail: 'boom' });
 });
 
 // ---- (g) where focus is -------------------------------------------------------------------------------------------------
@@ -440,6 +648,18 @@ check('d6 a missing or empty descriptor is never handled', () => {
   assert.equal(shouldHandleTab(undefined), false);
   assert.equal(shouldHandleTab({ key: 'Tab' }), false);
 });
+
+for (const [name, body] of asyncChecks) {
+  try {
+    await body();
+    passed += 1;
+    console.log('PASS ' + name);
+  } catch (error) {
+    failed += 1;
+    console.log('FAIL ' + name);
+    console.log('  ' + String(error && error.message ? error.message : error).split('\n').join('\n  '));
+  }
+}
 
 console.log('');
 console.log('candidate-cycling: ' + passed + ' passed, ' + failed + ' failed');
