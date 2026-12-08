@@ -16,8 +16,12 @@
 //
 // Controls named here were checked against main.js / multi.html at base 7b733aeb: the 1–5 keys tick a selected Crop Tree's
 // numbered competitors, Spacebar adds the ticked ones to the Fell Plan, a stationary right-click on the selected tree in the
-// 2.5D Stand view toggles its Crop Tree mark, and the Overlays candidate stepper is the Next > / < Prev buttons. There is no
-// Tab-key candidate stepping and no middle-click action at this base, so the copy names neither.
+// 2.5D Stand view toggles its Crop Tree mark, and the Overlays candidate stepper is the Next > / < Prev buttons. Tab /
+// Shift+Tab stepping exists (store.js SHORTCUTS, main.js onKeyDown, candidate-cycling.js chooseTabCycleSource /
+// shouldHandleTab): only while the map holds focus from a click on it, Tab visits the next / previous Crop candidate when
+// Show Crop Candidates is on, otherwise the Habitat candidate when Show Habitat Candidates is on, otherwise the next marked
+// Crop Tree, wrapping at both ends; anywhere else Tab moves between controls. There is no middle-click action, so the copy
+// never names one.
 //
 // Habitat Trees (MultiAreaContinuation.Commands.Habitat.cs, .Fell.cs, .Prune.cs): while marked, the engine refuses to fell or
 // prune the tree for timber; the mark can be removed; the tree still grows, competes and can die naturally like any other.
@@ -257,8 +261,8 @@ export const STAGE_2 = Object.freeze({
       id: 'candidates',
       kind: 'read',
       prompt: 'Step through the suggested Crop Trees.',
-      note: 'A faster way to find good stems: open Overlays and switch on Show Crop Candidates. A small stepper appears beside the switch. Next > and < Prev jump from one suggested tree to the next across the whole woodland, select it and centre the view on it, so you never have to hunt across the map for it.',
-      how: 'Open Overlays in the lens bar and switch on Show Crop Candidates. Click Next > to jump to the first suggestion and read it in the Tree panel, then keep clicking Next > (or < Prev to go back).',
+      note: 'A faster way to find good stems: open Overlays and switch on Show Crop Candidates. A small stepper appears beside the switch. Next > and < Prev jump from one suggested tree to the next across the whole woodland, select it and centre the view on it, so you never have to hunt across the map for it. From the keyboard, click the map first, then press Tab / Shift+Tab to move to the next / previous Crop candidate while Show Crop Candidates is on (otherwise the next Habitat candidate while Show Habitat Candidates is on, or, with both off, the next marked Crop Tree). Tab wraps round at either end. Anywhere else on the page, Tab still moves between controls as usual.',
+      how: 'Open Overlays in the lens bar and switch on Show Crop Candidates. Click Next > to jump to the first suggestion and read it in the Tree panel, then keep clicking Next > (or < Prev to go back). Or click the map and press Tab (Shift+Tab to go back).',
       why: 'Stepping through the engine’s shortlist keeps you on the strongest, best-formed stems and saves time on a bigger woodland. The shortlist is only a suggestion: you still decide which trees to keep.',
       spotlight: 'overlays',
       showMe: Object.freeze({ pane: 'tree' }),

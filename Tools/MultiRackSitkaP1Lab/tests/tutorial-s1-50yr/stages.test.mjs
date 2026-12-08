@@ -304,7 +304,25 @@ const s1Copy = STAGES.flatMap(lessonStrings).join(' ');
 const html = src('multi.html');
 const main = src('main.js');
 assert.ok(!/middle[- ]click/i.test(s1Copy), 'no middle-click (removed in the 2026-12-07 playtest)');
-assert.ok(!/\bTab\b/.test(s1Copy) && !/Shift\+Tab/.test(s1Copy), 'no Tab-key candidate stepping (no such handler at this base)');
+// Tab / Shift+Tab cycling is live (main.js onKeyDown -> candidate-cycling.js); the copy must teach it as it behaves.
+assert.ok(main.includes("if (key === 'Tab')") && src('store.js').includes("['Tab / Shift + Tab', 'After clicking the map:"),
+  'Tab cycling handler and its shortcut row exist');
+{
+  const candidates = stepOf(STAGE_2, 'candidates');
+  assert.ok(/click the map first, then press Tab \/ Shift\+Tab to move to the next \/ previous Crop candidate while Show Crop Candidates is on/.test(candidates.note),
+    'Stage 2 teaches Tab / Shift+Tab after clicking the map, Crop candidates first');
+  assert.ok(/otherwise the next Habitat candidate while Show Habitat Candidates is on, or, with both off, the next marked Crop Tree/.test(candidates.note),
+    'Stage 2 states the Habitat-candidate and marked-Crop-Tree fallbacks in the code\'s priority order');
+  assert.ok(/wraps round at either end/.test(candidates.note) && /Anywhere else on the page, Tab still moves between controls/.test(candidates.note),
+    'Stage 2 states wrapping and that Tab elsewhere still moves between controls');
+  assert.ok(/Next >/.test(candidates.how) && /< Prev/.test(candidates.how) && /click the map and press Tab \(Shift\+Tab to go back\)/.test(candidates.how),
+    'Stage 2 keeps the visible Next > / < Prev stepper as the on-screen alternative');
+  assert.ok(/Inspect a Crop Tree and its numbered 1–5 competitors/.test(stepOf(STAGE_2, 'competitors').note), 'competitor wording stays view-agnostic');
+  const rhythm = stepOf(STAGE_4, 'cycle-rhythm');
+  assert.ok(/turn the candidate overlays off, click the map and press Tab \/ Shift\+Tab: each press selects the next \/ previous marked Crop Tree/.test(rhythm.note),
+    'Stage 4 teaches Tab / Shift+Tab for marked Crop Trees with candidate overlays off');
+  assert.ok(/Next crop →/.test(rhythm.how) && /click the map and press Tab/.test(rhythm.how), 'Stage 4 keeps Next crop → as the visible alternative');
+}
 assert.ok(!/multi-cycle|2 cycles|8 years at once|Advance 4 Years|Advance 5 Years/i.test(s1Copy), 'no multi-cycle skip control');
 assert.ok(html.includes('id="cand-next"') && html.includes('&lt; Prev') && /Next &gt;/.test(html) && /Next >/.test(s1Copy), 'Next > / < Prev stepper exists and is named');
 assert.ok(html.includes('data-nav-cycle="crops"') && /Next crop →/.test(html) && /Next crop →/.test(stepOf(STAGE_4, 'cycle-rhythm').note), 'Navigator crop stepper');
@@ -314,7 +332,7 @@ assert.ok(html.includes('id="skip-review"') && html.includes('Stops early if the
 assert.ok(html.includes('id="advance"') && /Advance Year/.test(STAGE_5.intro), 'Advance Year');
 assert.ok(src('panels/time-history.js').includes("return 'No work'") && /“No work”/.test(stepOf(STAGE_4, 'quiet-review').note), 'History records No work');
 assert.ok(!/No Work button|choose No Work|click No Work/i.test(s1Copy), 'no "No Work" button is claimed');
-ok('copy names only controls that exist (stepper, Navigator, 1–5, Spacebar, Advance Year, Skip to Review, History "No work")');
+ok('copy names only controls that exist (stepper, Navigator, Tab / Shift+Tab, 1–5, Spacebar, Advance Year, Skip to Review, History "No work")');
 
 // Engine light figures quoted in Stage 3/4 match the engine tables (Phase2Models.cs) and promotion rule (Phase2Rules.cs).
 const models = readFileSync(new URL('../../src/Core/MultiArea/Phase2Models.cs', import.meta.url), 'utf8');

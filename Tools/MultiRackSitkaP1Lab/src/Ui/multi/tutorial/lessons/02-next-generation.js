@@ -169,8 +169,8 @@ export const STAGE_4 = Object.freeze({
       id: 'cycle-rhythm',
       kind: 'read',
       prompt: 'Plan your rhythm for the next three reviews.',
-      note: 'Each review follows the same rhythm: read the stand numbers, check your Crop Trees’ crowns, read the ground light, then decide—thin lightly, plant, or leave it be. To check the Crop Trees you have already marked one by one, turn the candidate overlays off and use Next crop → and ← Prev crop in the Woodland Navigator: each click selects the next marked Crop Tree.',
-      how: 'Open More at the top of the right-hand panel and choose Navigator. Under Marked Crop Trees, click Next crop → to step through them.',
+      note: 'Each review follows the same rhythm: read the stand numbers, check your Crop Trees’ crowns, read the ground light, then decide—thin lightly, plant, or leave it be. To check the Crop Trees you have already marked one by one, turn the candidate overlays off, click the map and press Tab / Shift+Tab: each press selects the next / previous marked Crop Tree, wrapping round at either end. Next crop → and ← Prev crop in the Woodland Navigator do the same with the mouse.',
+      how: 'With both candidate overlays off, click the map and press Tab to step through your Crop Trees (Shift+Tab to go back). Or open More at the top of the right-hand panel and choose Navigator; under Marked Crop Trees, click Next crop →.',
       why: 'Coming back on a steady cycle, and cutting only when the trees need it, is what keeps a continuous-cover woodland steady.',
     }),
     Object.freeze({
