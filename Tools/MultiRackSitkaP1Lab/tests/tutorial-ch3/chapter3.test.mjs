@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 
 import { LESSON } from '../../src/Ui/multi/tutorial/lessons/03-timber-habitat.js';
 import { LESSON as CHAPTER1 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
-import { LESSONS, isStartable, lessonById } from '../../src/Ui/multi/tutorial/curriculum.js';
+import { LESSONS, isStartable, lessonById, lessonsOfScenario } from '../../src/Ui/multi/tutorial/curriculum.js';
 import { captureBaseline, evaluateCheck, isCheckable, checkIdsOf } from '../../src/Ui/multi/tutorial/checks.js';
 
 let n = 0;
@@ -29,17 +29,20 @@ const copyOf = (s) => [s.title || '', s.prompt, s.note, s.how, s.why].join(' ');
 
 // ---- 1. lesson card contract -----------------------------------------------------------------------------------------
 
+// S1-50YR: Scenario 1 became a 5-stage, Money-off journey, so this Money-on card is parked in the Scenario 2 slot. Its steps,
+// checks and copy are kept intact (every assertion below still runs against them).
 assert.equal(LESSON.lessonId, '03-timber-habitat');
 assert.equal(LESSON.schemaVersion, 1);
-assert.equal(LESSON.availability, 'available');
-assert.equal(typeof LESSON.title, 'string');
-assert.ok(LESSON.title.includes('Chapter 3'));
-assert.equal(LESSON.chapterLabel, 'Chapter 3');
-for (const field of ['blurb', 'intro']) {
+assert.equal(LESSON.availability, 'parked');
+assert.equal(LESSON.scenarioId, 'scenario-2');
+assert.equal(LESSON.title, 'Timber, Costs & Woodland Habitat');
+assert.equal(LESSON.chapterLabel, 'Scenario 2');
+for (const field of ['blurb', 'intro', 'outline']) {
   assert.equal(typeof LESSON[field], 'string', field + ' is a string');
   assert.ok(LESSON[field].trim().length > 0, field + ' is not empty');
 }
-ok('lesson identity, schema, availability, title, blurb and intro');
+assert.ok(/Parked until Scenario 2 opens/.test(LESSON.outline), 'the menu outline says the card is parked');
+ok('lesson identity, schema, parked availability in Scenario 2, title, blurb, intro and menu outline');
 
 assert.equal(LESSON.steps.length, 7);
 assert.deepEqual(LESSON.steps.map((s) => s.id), EXPECTED_STEPS);
@@ -48,10 +51,12 @@ for (const s of LESSON.steps) assert.ok(['read', 'action'].includes(s.kind), s.i
 assert.deepEqual(LESSON.steps.map((s) => s.kind), ['read', 'read', 'read', 'action', 'action', 'action', 'action']);
 ok('exactly seven steps in the agreed order; steps 1–3 are reads, 4–7 are actions');
 
-// Owner decision D2: Chapter 1's exact starter recipe, Money on.
-assert.deepEqual({ ...LESSON.starter }, { ...CHAPTER1.starter });
+// Owner decision D2: the Scenario 1 starter recipe, with Money on. Scenario 1 itself now runs with Money off (S1-50YR), so the
+// two recipes differ in that one field only.
+assert.deepEqual({ ...LESSON.starter, economyEnabled: false }, { ...CHAPTER1.starter });
 assert.equal(LESSON.starter.economyEnabled, true);
-ok('starter recipe is Chapter 1\'s exact recipe with Money on');
+assert.equal(CHAPTER1.starter.economyEnabled, false);
+ok('starter recipe is the Scenario 1 starter recipe with Money on (Scenario 1 itself is Money off)');
 
 assert.equal('simplify' in LESSON, false);
 assert.ok(Array.isArray(LESSON.lenses));
@@ -357,11 +362,17 @@ ok('advance-and-review passes only for a year advanced after execution (its own 
 // ---- 5. registration -------------------------------------------------------------------------------------------------
 
 assert.equal(lessonById('03-timber-habitat'), LESSON);
-assert.equal(isStartable(LESSON), true);
+assert.equal(isStartable(LESSON), false, 'parked: listed but not startable');
 assert.equal(LESSONS.filter((lesson) => lesson.lessonId === '03-timber-habitat').length, 1);
-const ch2Index = LESSONS.findIndex((lesson) => lesson.lessonId === '02-bringing-on-next-generation');
-assert.ok(ch2Index >= 0, 'Chapter 2 is registered');
-assert.equal(LESSONS[ch2Index + 1], LESSON, 'Chapter 3 comes immediately after Chapter 2');
+assert.deepEqual(lessonsOfScenario('scenario-2'), [LESSON], 'the parked card is the Scenario 2 slot\'s only card');
+const stage5Index = LESSONS.findIndex((lesson) => lesson.lessonId === 's1-05-fifty-year-woodland');
+assert.ok(stage5Index >= 0, 'Scenario 1 Stage 5 is registered');
+assert.equal(LESSONS[stage5Index + 1], LESSON, 'the parked card comes straight after the last Scenario 1 stage');
+// Plugging it into Scenario 2 is a data change only: the same card with availability 'available' is startable, and every one
+// of its check specs is known to the unchanged checks.js.
+const plugged = { ...LESSON, availability: 'available' };
+assert.equal(isStartable(plugged), true, 'flipping availability makes the parked card startable without other changes');
+for (const s of plugged.steps) if (s.check) assert.equal(isCheckable(s.check), true, s.id + ' stays checkable when plugged in');
 const curriculumSrc = readFileSync(new URL('../../src/Ui/multi/tutorial/curriculum.js', import.meta.url), 'utf8');
 assert.ok(curriculumSrc.includes("from './lessons/03-timber-habitat.js'"), 'curriculum imports the chapter module');
 // The UI server serves tutorial modules by explicit path, so the module must already be in both registrations. These are
@@ -373,6 +384,6 @@ assert.ok(routes.includes('multi/tutorial/lessons/03-timber-habitat.js'), 'route
 assert.ok(csproj.includes('multi/tutorial/lessons/03-timber-habitat.js'), 'csproj embeds the chapter module');
 const lessonSrc = readFileSync(new URL('../../src/Ui/multi/tutorial/lessons/03-timber-habitat.js', import.meta.url), 'utf8');
 assert.ok(!/^\s*import\b/m.test(lessonSrc), 'the lesson module imports nothing');
-ok('registered once, startable, immediately after Chapter 2, imported and served by path');
+ok('registered once, parked in Scenario 2 (startable by a data flip), after Scenario 1, imported and served by path');
 
 console.log('PASS chapter3: ' + n + ' assertion groups');
