@@ -20,12 +20,16 @@
 //   distance), monotone eased progress driving camera and fade together, the exact final framing; the reverse-out back to the
 //   start pose before release, a second close mid-flight, context loss / page unload mid-flight; reduced motion with no
 //   in-between frame. The live checks run the real openTurntable with an injected fake renderer, clock and frame queue.
+// - Option A repair round 1: a measured in-progress 2.5D tilt wins over the overhead flag; zoom -> start distance is
+//   responsive and monotone over the 2D (1..4) and 2.5D (0.45..8) ranges; the flat 2D map always starts overhead; source-text
+//   guards for the card position, the chrome fade and the keyboard-reachable scroll column (not browser behaviour).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   CAMERA_KEY_STEPS, DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, FLIGHT, GHOST_LABELS, GHOST_OPACITY, GHOST_STRENGTHS, NEIGHBOUR_RADIUS_M,
   TURNTABLE_DISPLAY, VIEW_MODES, applyCameraStep, buildTurntableModel, cameraFraming, cameraKeyStep, contextCaveat, createFlight,
   createResourceTracker, createTurntableControls, easeInOutCubic, flightStartPose, framingPose, groundRadiusOf, interpolatePose,
-  openTurntable, prefersReducedMotion, releaseWebGLContext,
+  openTurntable, prefersReducedMotion, releaseWebGLContext, startDistanceScaleFor,
 } from '../../src/Ui/multi/map/view25d/turntable.js';
 import { PerspectiveCamera } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import { OrbitControls } from '../../src/Ui/multi/map/view25d/vendor/OrbitControls.js';
@@ -594,7 +598,10 @@ check('fly-in start pose: the flat 2D map starts straight overhead with the 2D o
   near(start.distanceM, WHOLE.distanceM * FLIGHT.startDistanceScale, 1e-9, 'zoom 1 distance');
   assert.equal(start.targetY, 0, 'the map is a ground plan: the flight starts aimed at the floor');
   assert.equal(start.fovDeg, WHOLE.fovDeg);
-  near(flightStartPose({ mode: '2d', zoom: 2 }, WHOLE).distanceM, WHOLE.distanceM * 1.3, 1e-9, 'zoomed-in map starts closer');
+  // Repair round 1 (B2): the old 2.6 / zoom rule was flat above zoom 2.08; the scale is now read on a log scale between pinned
+  // zooms (see the B2 checks below), so zoom 2 is a third of the way, in log terms, from zoom 1 towards zoom 8.
+  near(flightStartPose({ mode: '2d', zoom: 2 }, WHOLE).distanceM, WHOLE.distanceM * startDistanceScaleFor(2), 1e-9, 'zoomed-in map starts closer');
+  assert.ok(flightStartPose({ mode: '2d', zoom: 2 }, WHOLE).distanceM < start.distanceM, 'zoom 2 starts closer than zoom 1');
   near(flightStartPose({ mode: '2d', zoom: 8 }, WHOLE).distanceM, WHOLE.distanceM * FLIGHT.minStartDistanceScale, 1e-9, 'never closer than the minimum');
   near(flightStartPose({ mode: '2d', zoom: 0.45 }, WHOLE).distanceM, WHOLE.distanceM * FLIGHT.maxStartDistanceScale, 1e-9, 'never further than the maximum');
   // The 2D map reports no tilt: reported angles are ignored outside 2.5D, and a missing map view is the 2D overhead start.
@@ -615,7 +622,8 @@ check('fly-in start pose: the 2.5D map gives its tilt and compass direction; ove
   const unknown = flightStartPose({ mode: '25d', zoom: 3 }, WHOLE);
   assert.equal(unknown.polarRad, FLIGHT.overheadPolarRad, 'no camera report: straight overhead');
   assert.equal(unknown.azimuthRad, FLIGHT.map2dAzimuthRad);
-  near(unknown.distanceM, WHOLE.distanceM * FLIGHT.minStartDistanceScale, 1e-9, '2.6 / 3 is below the minimum');
+  near(unknown.distanceM, WHOLE.distanceM * startDistanceScaleFor(3), 1e-9, 'zoom 3 has its own start distance (repair round 1, B2)');
+  assert.ok(unknown.distanceM > WHOLE.distanceM * FLIGHT.minStartDistanceScale, 'zoom 3 is not swallowed by the minimum');
 });
 
 check('easing and flights: monotone eased progress, exact end pose and fade, short-way azimuth, zero duration is immediate', () => {
@@ -753,7 +761,7 @@ check('live fly-in from the flat 2D map starts straight overhead; a floor close-
   const start = live.handle.cameraPose();
   near(start.polarRad, FLIGHT.overheadPolarRad, 1e-9, 'overhead');
   nearAngle(start.azimuthRad, Math.PI / 2, 1e-9, '2D orientation');
-  near(start.distanceM, CLOSE_UP.distanceM * 1.3, 1e-6, 'distance from the 2D zoom');
+  near(start.distanceM, CLOSE_UP.distanceM * startDistanceScaleFor(2), 1e-6, 'distance from the 2D zoom');
   for (let i = 0; i < 200 && live.handle.flight; i++) live.frame(16);
   assertPose(live.handle.cameraPose(), framingPose(CLOSE_UP), 'floor close-up framing');
   live.handle.dispose();
@@ -878,6 +886,105 @@ check('reduced motion: opens straight on the final framing with no in-between fr
   assert.equal(live.pendingFrames, 0);
   assert.equal(handle.close('closed'), 'closed');
   assert.equal(live.closes.length, 1);
+});
+
+// ---- Repair round 1 -------------------------------------------------------------------------------------------------------
+// B2 (a): the 2.5D view sets `overhead` at the START of its own tilt animation while its diagnostics still report the
+// in-progress polar angle. The measured angle must win, so the flight starts where the camera really is.
+check('repair B2: a measured in-progress 2.5D tilt is honoured during the overhead snap, not replaced by straight down', () => {
+  const snapping = flightStartPose({ mode: '25d', zoom: 1, overhead: true, polarAngleDeg: 25, azimuthAngleDeg: 10 }, WHOLE);
+  near(snapping.polarRad, 25 * DEG, 1e-12, 'mid-snap towards overhead: the measured 25 degrees');
+  near(snapping.azimuthRad, 10 * DEG, 1e-12, 'compass direction kept');
+  assert.ok(snapping.polarRad > 10 * FLIGHT.overheadPolarRad, 'clearly not the 1.15 degree overhead start');
+  const back = flightStartPose({ mode: '25d', zoom: 1, overhead: false, polarAngleDeg: 12, azimuthAngleDeg: 10 }, WHOLE);
+  near(back.polarRad, 12 * DEG, 1e-12, 'mid-snap back to the angled view: the measured 12 degrees');
+  const settled = flightStartPose({ mode: '25d', zoom: 1, overhead: true, polarAngleDeg: 0.0057, azimuthAngleDeg: 10 }, WHOLE);
+  assert.equal(settled.polarRad, FLIGHT.overheadPolarRad, 'a settled overhead camera still starts straight down (floor clamp)');
+  const noReport = flightStartPose({ mode: '25d', zoom: 1, overhead: true, polarAngleDeg: null, azimuthAngleDeg: 10 }, WHOLE);
+  assert.equal(noReport.polarRad, FLIGHT.overheadPolarRad, 'no measured angle: the overhead fallback');
+  near(noReport.azimuthRad, 10 * DEG, 1e-12, 'with the reported compass direction');
+
+  const live = openLive({ mapView: { mode: '25d', zoom: 1, overhead: true, polarAngleDeg: 25, azimuthAngleDeg: 10 } });
+  near(live.handle.cameraPose().polarRad, 25 * DEG, 1e-9, 'live: the real view starts on the measured tilt');
+  near(live.handle.startPose.polarRad, 25 * DEG, 1e-9, 'live: and will fly back out to it');
+  live.handle.dispose();
+});
+
+// B2 (b): zoom -> start distance stays responsive across each renderer's supported range (2D 1..4 in the store's eleven
+// steps; 2.5D orthographic 0.45..8), bounded, and the start only gets nearer as the map zooms in.
+check('repair B2: different map zooms give clearly different start distances, monotone and bounded over both ranges', () => {
+  // Pinned anchors, and the log-scale points between them, computed independently of the module.
+  near(startDistanceScaleFor(0.45), FLIGHT.maxStartDistanceScale, 1e-12, 'zoom 0.45 anchor');
+  near(startDistanceScaleFor(1), FLIGHT.startDistanceScale, 1e-12, 'zoom 1 anchor');
+  near(startDistanceScaleFor(8), FLIGHT.minStartDistanceScale, 1e-12, 'zoom 8 anchor');
+  near(startDistanceScaleFor(2), 2.6 * Math.pow(1.25 / 2.6, 1 / 3), 1e-12, 'zoom 2 is a third of the log way to zoom 8');
+  near(startDistanceScaleFor(4), 2.6 * Math.pow(1.25 / 2.6, 2 / 3), 1e-12, 'zoom 4 is two thirds of the log way to zoom 8');
+  assert.equal(startDistanceScaleFor(Number.NaN), FLIGHT.startDistanceScale, 'a bad zoom counts as 1');
+  assert.equal(startDistanceScaleFor(-2), FLIGHT.startDistanceScale);
+  assert.equal(startDistanceScaleFor(100), FLIGHT.minStartDistanceScale, 'beyond the range: the nearest end (bounded)');
+  assert.equal(startDistanceScaleFor(0.01), FLIGHT.maxStartDistanceScale);
+
+  // The review's case: 2D zoom steps ~2.297 and 4 both started 50 m out on a 40 m framing.
+  const framing40 = { ...WHOLE, distanceM: 40 };
+  const a = flightStartPose({ mode: '2d', zoom: Math.pow(4, 6 / 10) }, framing40).distanceM;
+  const b = flightStartPose({ mode: '2d', zoom: 4 }, framing40).distanceM;
+  assert.ok(a > b * 1.15, 'zoom ~2.297 starts clearly further out than zoom 4 (' + a.toFixed(2) + ' m vs ' + b.toFixed(2) + ' m)');
+  assert.ok(b > 40 * 1.25 + 5 && b < 40 * 1.75, 'zoom 4 starts outside the framing, clear of the old 50 m floor (' + b.toFixed(2) + ' m)');
+
+  // Every 2D zoom step (store ZOOMS: 4^(i/10)) has its own start, more than 2% nearer than the step before it.
+  let previous = Infinity;
+  for (let i = 0; i <= 10; i++) {
+    const zoom = Math.pow(4, i / 10);
+    const d = flightStartPose({ mode: '2d', zoom }, WHOLE).distanceM;
+    assert.ok(d < previous / 1.02, '2D step ' + i + ' (zoom ' + zoom.toFixed(3) + ') is more than 2% nearer than the step before');
+    previous = d;
+  }
+  // The whole 2.5D orthographic range, sampled on a log scale: strictly decreasing, inside the bounds.
+  previous = Infinity;
+  for (let i = 0; i <= 60; i++) {
+    const zoom = 0.45 * Math.pow(8 / 0.45, i / 60);
+    const d = flightStartPose({ mode: '25d', zoom, polarAngleDeg: 40, azimuthAngleDeg: 0 }, WHOLE).distanceM;
+    assert.ok(d < previous, '2.5D zoom ' + zoom.toFixed(3) + ' starts nearer than a smaller zoom');
+    assert.ok(d >= WHOLE.distanceM * FLIGHT.minStartDistanceScale - 1e-9, 'never closer than the minimum');
+    assert.ok(d <= WHOLE.distanceM * FLIGHT.maxStartDistanceScale + 1e-9, 'never further than the maximum');
+    previous = d;
+  }
+});
+
+check('repair B2: the flat 2D map still starts straight overhead at every zoom step, whatever flags come with it', () => {
+  for (let i = 0; i <= 10; i++) {
+    const zoom = Math.pow(4, i / 10);
+    for (const extra of [{}, { overhead: true }, { overhead: false, polarAngleDeg: 40, azimuthAngleDeg: 22 }]) {
+      const start = flightStartPose({ mode: '2d', zoom, ...extra }, WHOLE);
+      assert.equal(start.polarRad, FLIGHT.overheadPolarRad, '2D zoom ' + zoom.toFixed(3) + ' starts straight down');
+      assert.equal(start.azimuthRad, FLIGHT.map2dAzimuthRad, 'with the 2D map orientation');
+    }
+  }
+});
+
+// B1, B3, B4 live in multi.css, multi.html and main.js, outside this harness (no CSS engine, no page wiring). These are
+// source-text guards only: they stop the fixes being silently undone, they do not prove the browser behaviour.
+check('repair B1/B3/B4 source guards: card clears the left rail, no chrome keyframe, scroll column is a labelled Tab stop', () => {
+  const uiDir = new URL('../../src/Ui/multi/', import.meta.url);
+  const css = readFileSync(new URL('multi.css', uiDir), 'utf8');
+  const html = readFileSync(new URL('multi.html', uiDir), 'utf8');
+  const mainJs = readFileSync(new URL('main.js', uiDir), 'utf8');
+  // B1: the card's left edge is measured from the tools rail (and from the tutorial card when it is showing).
+  const overlayRule = css.match(/\n\.turntable-overlay \{[^}]*\}/);
+  assert.ok(overlayRule, 'the overlay rule exists');
+  assert.match(overlayRule[0], /--tt-rail-left: calc\(2 \* var\(--s2-gap\) \+ var\(--s2-rail-w\)\)/);
+  assert.match(overlayRule[0], /left: var\(--tt-rail-left\)/);
+  assert.match(css, /body:has\(#tutorial-dock\[data-tutorial-active="true"\]\) \.turntable-overlay \{[^}]*var\(--s2-card-w\)/);
+  // B3: the chrome enters with a transition (which reverses from wherever it is), not a keyframe animation.
+  assert.doesNotMatch(css, /turntable-chrome-in/, 'no entrance keyframe animation left to fight the close fade');
+  const gate = css.indexOf('@media (prefers-reduced-motion: no-preference) {\n  .turntable-overlay');
+  assert.ok(gate >= 0, 'the turntable motion block is gated on no-preference');
+  const motion = css.slice(gate, css.indexOf('\n}\n', gate));
+  assert.match(motion, /@starting-style/, 'the fade-in start sits inside the no-preference gate');
+  // B4: the scrolling column is focusable, labelled, and part of the modal Tab loop and the arrow-key hand-off.
+  assert.match(html, /<footer id="turntable-foot" class="turntable-foot" tabindex="0" role="region" aria-label="[^"]+"/);
+  assert.match(mainJs, /function turntableFocusables\(\)/);
+  assert.match(mainJs, /TURNTABLE_SCROLL_KEYS\.has\(event\.key\)/);
 });
 
 console.log(`crop-turntable: ${passed} checks PASS`);

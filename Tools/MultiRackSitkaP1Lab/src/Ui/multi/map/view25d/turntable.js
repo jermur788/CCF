@@ -380,12 +380,27 @@ export const FLIGHT = Object.freeze({
   // The flat 2D map is drawn with west up and north to the right. Looking straight down, an orbit camera at azimuth 90
   // degrees (east of the target) shows exactly that, so the overhead start matches the map's orientation.
   map2dAzimuthRad: Math.PI / 2,
-  // Starting distance = the final framing distance x (startDistanceScale / map zoom), kept between the two limits below.
-  // Map zoom 1 (the whole stand in view) starts the furthest out; a zoomed-in map starts closer.
+  // Starting distance = the final framing distance x a scale read from the map zoom (startDistanceScaleFor below). The scale
+  // is pinned at three map zooms and changes evenly per zoom doubling between them, so every supported zoom (2D 1..4, 2.5D
+  // 0.45..8) gives its own start distance: zoomed out (0.45) starts furthest, map zoom 1 (the whole rack in view) at
+  // startDistanceScale, fully zoomed in (8) nearest. Zooms outside that range use the nearest end, so it stays bounded.
   startDistanceScale: 2.6,
   minStartDistanceScale: 1.25,
   maxStartDistanceScale: 4,
+  minMapZoom: 0.45,
+  maxMapZoom: 8,
 });
+
+// The starting-distance scale for a map zoom (see FLIGHT): 4 at zoom 0.45, 2.6 at zoom 1, 1.25 at zoom 8, interpolated on a
+// log scale in between. Always decreasing as the zoom grows inside the range; a missing or bad zoom counts as 1.
+export function startDistanceScaleFor(zoom) {
+  const z = clamp(isNumber(zoom) && zoom > 0 ? zoom : 1, FLIGHT.minMapZoom, FLIGHT.maxMapZoom);
+  const [z0, s0, z1, s1] = z <= 1
+    ? [FLIGHT.minMapZoom, FLIGHT.maxStartDistanceScale, 1, FLIGHT.startDistanceScale]
+    : [1, FLIGHT.startDistanceScale, FLIGHT.maxMapZoom, FLIGHT.minStartDistanceScale];
+  const f = Math.log(z / z0) / Math.log(z1 / z0); // 0 at z0, 1 at z1
+  return s0 * Math.pow(s1 / s0, f);
+}
 
 // True when the browser asks for reduced motion. Safe without matchMedia (tests, old browsers): then false.
 export function prefersReducedMotion(win) {
@@ -403,19 +418,20 @@ export function framingPose(framing, azimuthRad = TURNTABLE_DISPLAY.initialAzimu
 
 // mapView: what the page knows about the map camera when the turntable opens:
 //   { mode: '2d' | '25d', zoom, overhead, polarAngleDeg, azimuthAngleDeg }  (every field optional)
-// mode '25d' with a reported polar / azimuth angle starts from that tilt and compass direction (overhead keeps the azimuth and
-// looks straight down); anything else (the flat 2D map, or no camera report) starts straight overhead with the 2D map's
-// orientation. framing: cameraFraming() for the view mode the flight ends on. Returns a frozen pose.
+// mode '25d' with a reported (measured) polar angle starts from that tilt, and from the reported compass direction. The
+// measured angle always wins over the `overhead` flag: the 2.5D view sets that flag at the START of its tilt animation, while
+// the camera is still part-way there, so the flag says where the camera is going, not where it is. Only when no angle is
+// reported (or on the flat 2D map) does the flight start straight overhead, with the 2D map's orientation unless a compass
+// direction was reported. framing: cameraFraming() for the view mode the flight ends on. Returns a frozen pose.
 export function flightStartPose(mapView, framing) {
   const view = mapView || {};
   const angled = view.mode === '25d';
-  const overhead = !angled || Boolean(view.overhead) || !isNumber(view.polarAngleDeg);
-  const polarRad = overhead
-    ? FLIGHT.overheadPolarRad
-    : clamp((view.polarAngleDeg * Math.PI) / 180, FLIGHT.overheadPolarRad, TURNTABLE_DISPLAY.maxPolarRad);
+  const measured = angled && isNumber(view.polarAngleDeg);
+  const polarRad = measured
+    ? clamp((view.polarAngleDeg * Math.PI) / 180, FLIGHT.overheadPolarRad, TURNTABLE_DISPLAY.maxPolarRad)
+    : FLIGHT.overheadPolarRad;
   const azimuthRad = angled && isNumber(view.azimuthAngleDeg) ? (view.azimuthAngleDeg * Math.PI) / 180 : FLIGHT.map2dAzimuthRad;
-  const zoom = isNumber(view.zoom) && view.zoom > 0 ? view.zoom : 1;
-  const scale = clamp(FLIGHT.startDistanceScale / zoom, FLIGHT.minStartDistanceScale, FLIGHT.maxStartDistanceScale);
+  const scale = startDistanceScaleFor(view.zoom);
   return Object.freeze({ azimuthRad, polarRad, distanceM: framing.distanceM * scale, targetY: 0, fovDeg: framing.fovDeg });
 }
 
