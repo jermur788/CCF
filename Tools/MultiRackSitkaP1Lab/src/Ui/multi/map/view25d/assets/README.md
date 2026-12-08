@@ -156,6 +156,40 @@ Bundle note: the V2 block keeps its (now unused while TREES decodes) V2 living-t
 2.7 MB of base64. It still supplies the V2 deadwood fallbacks, the cut-end texture and the forest-floor composite, its bytes
 are pinned by `provenance.json` (test-workshop-payload.mjs) and regenerating it needs the V2 archive, so it was not touched.
 
+## Realistic hedgerow Hawthorn Pass 2 (`pack-hedgerow.py`, HEDGEROW block)
+
+`pack-hedgerow.py` (stdlib, imports the `pack-assets.py` helpers by path) converts the owner-approved Hawthorn Pass 2
+models from the workshop `Native-Hedgerow-Trees-20261206` (locked 2026-12-08) into its own `GENERATED HEDGEROW PAYLOAD`
+block (`HEDGEROW_PAYLOAD_META`, `HEDGEROW_PAYLOAD_BLOB_BASE64`, `HEDGEROW_PAYLOAD_TEXTURES`), inserted right after the
+TREES block and before DEADWOOD (keeping all tree blocks together and leaving ASSET, GROUND, PINE, TREES, DEADWOOD and
+REGEN byte-identical, with REGEN last). It is a presentation-only countryside surround asset and never enters
+`ASSET_SPECIES` or stand simulation.
+
+* Inputs (pinned by SHA-256 and cross-checked with `exports/asset-manifest.json`): 4 shipped GLBs
+  (`hawthorn_seed_01_lod1.glb` 2,008 tris, `hawthorn_seed_01_lod2.glb` 700 tris, `hawthorn_seed_02_lod1.glb` 2,186 tris,
+  `hawthorn_seed_02_lod2.glb` 688 tris) plus one shared 1k texture set embedded once byte-for-byte
+  (`hawthorn_bark_albedo.jpg` 459,133 B, `hawthorn_bark_normal.jpg` 847,260 B, `hawthorn_foliage_albedo.png` 649,164 B).
+  `seed_01` is the single-stem gnarled form (6.185 m height, 6.132 m visible crown width); `seed_02` is the multi-stem
+  gnarled form (6.39 m height, 6.154 m visible crown width).
+* Ground contact: origin `(0, 0, 0)` is stem centre at ground level with the trunk base authored 0.05 m below `Z = 0`
+  (glTF `Y = -0.05 m`). The runtime places hedgerow trees at the drawn countryside ground height with zero lift, preserving
+  the 5 cm burial.
+* Materials: one shared `MeshLambertMaterial` for hawthorn bark (trunk + crown branches; `COLOR_0` tint, bark normal map at
+  scale 1.5, surround mist fade) and one shared `MeshLambertMaterial` for hawthorn foliage (`alphaTest: 0.45`, double-sided,
+  `COLOR_0` tint, surround mist fade). Sessile oak and European beech hedgerow trees reuse the realistic geometries and 1k
+  texture sets already packed in the TREES block (zero texture duplication).
+* Bundle cost: 2,863,586 bytes added to `geometry.js` (179,300 B quantised geometry blob + 3 shared 1k textures in base64).
+* Not embedded: masters (~102k-105k tris, offline stills only), LOD0 (~7.0k-7.6k tris, omitted because surround hedgerows
+  sit outside the managed stand where LOD1 is already crisp and avoids ~450 KB extra base64 and ~3.5x per-tree cost), and
+  `hawthorn_foliage_normal.png` (511,108 B, matching the existing TREES block convention).
+
+```
+python3 -I -B pack-hedgerow.py --workshop /media/jer/Videos/ZX20-Backup-20261207/data/CCF-Asset-Workshop/Native-Hedgerow-Trees-20261206
+python3 -I -B pack-hedgerow.py --workshop <root> --check   # proves geometry.js and hedgerow-provenance.json are reproducible
+```
+
+Sources, hashes, triangle counts, envelopes and the licence note are in `hedgerow-provenance.json`.
+
 ## Workshop deadwood + regen packs (`pack-deadwood.py`, `pack-regen.py`; fourth and fifth generated blocks)
 
 Two locked owner workshops (OWNER APPROVED 2026-12-04) are converted by small pack descriptions that share

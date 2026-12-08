@@ -116,6 +116,20 @@ export const SURROUND_PALETTE = Object.freeze(Object.fromEntries(Object.entries(
 export const SURROUND_HEDGE_SPECIES = Object.freeze(['hawthorn', 'blackthorn', 'hazel', 'holly']);
 const HEDGE_SHARES = [0.45, 0.2, 0.25, 0.1];
 
+// Visual fixed-size specs for countryside hedgerow / field / copse trees (presentation only; never simulated).
+// hMin..hMax = fixed mature height range (m); refHeightM / refCrownWidthM match the authored manifest crown width so
+// sx = (h / refHeightM) * refCrownWidthM equals the manifest crown plan width in metres (sx * treePlanRadius = p95 radius).
+// crownEnvelopeM = conservative drawn plan envelope (max radial vertex distance across LOD1 and LOD2 at refHeightM),
+// used for all placement and clearance checks so no drawn twig or foliage card reaches inside innerClearanceM (1.0 m).
+export const SURROUND_HEDGEROW_MODELS = Object.freeze({
+  'hawthorn-01': Object.freeze({ refHeightM: 6.185, refCrownWidthM: 6.132, crownEnvelopeM: 4.01, hMin: 5.7, hMax: 6.6 }),
+  'hawthorn-02': Object.freeze({ refHeightM: 6.39, refCrownWidthM: 6.154, crownEnvelopeM: 4.12, hMin: 5.9, hMax: 6.8 }),
+  oak: Object.freeze({ refHeightM: 20.0, refCrownWidthM: 9.4, crownEnvelopeM: 6.87, hMin: 15.0, hMax: 18.0 }),
+  'beech-01': Object.freeze({ refHeightM: 23.0, refCrownWidthM: 8.2, crownEnvelopeM: 4.98, hMin: 16.5, hMax: 19.5 }),
+  'beech-02': Object.freeze({ refHeightM: 23.0, refCrownWidthM: 8.2, crownEnvelopeM: 5.19, hMin: 16.5, hMax: 19.5 }),
+  'beech-03': Object.freeze({ refHeightM: 23.0, refCrownWidthM: 8.2, crownEnvelopeM: 5.22, hMin: 16.5, hMax: 19.5 }),
+});
+
 // ---------------------------------------------------------------------------------------------------------------
 // Seeded numbers and smooth noise (copied from the approved mockup's preview-kit.js).
 // ---------------------------------------------------------------------------------------------------------------
@@ -774,16 +788,87 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
     perimeter.push(...keep, ...entrance.endCaps);
   }
   hedges.push(...perimeter);
+  const onRoad = entrance.available ? (x, z, margin) => roadCorridorHit(entrance.road, x, z, margin) : () => false;
 
-  // Hedgerow standards on the field side of the hedge (not the south side), crowns kept clear of the stand.
+  // Fixed-size hedgerow / field / copse tree record (presentation only; no simulation fields).
+  // Clearance uses the conservative drawn radial envelope (crownEnvelopeM * h / refHeightM) plus a small explicit
+  // safety margin so no twig or leaf card ever enters innerClearanceM (1.0 m); sx stays the manifest crown width.
+  const ENVELOPE_SAFETY_MARGIN_M = 0.15;
+  const MAX_STANDARD_OFFSET_M = 8.2;
+  const BEECH_MODELS = ['beech-01', 'beech-02', 'beech-03'];
+  const pickHawthorn = (k, salt) => (hash2(k, salt, 317) < 0.5 ? 'hawthorn-01' : 'hawthorn-02');
+  const pickBeech = (k, salt) => BEECH_MODELS[Math.floor(hash2(k, salt, 319) * BEECH_MODELS.length) % BEECH_MODELS.length];
+  const pickHedgerowModel = (k, salt, hawthornShare, oakShare) => {
+    const r = hash2(k, salt, 323);
+    if (r < hawthornShare) return pickHawthorn(k, salt + 1);
+    if (r < hawthornShare + oakShare) return 'oak';
+    return pickBeech(k, salt + 2);
+  };
+  const crownEnvelopeRadius = (model, h) => {
+    const spec = SURROUND_HEDGEROW_MODELS[model];
+    return spec ? spec.crownEnvelopeM * (h / spec.refHeightM) : 0;
+  };
+  const treeClearRadius = (t) => (t.kind === 'willow'
+    ? t.sx * dims.treePlanRadius
+    : Math.max(t.sx * dims.treePlanRadius, crownEnvelopeRadius(t.model, t.h)));
+  const makeTree = (kind, model, x, z, tintLo = 0.88, tintSpan = 0.2) => {
+    const spec = SURROUND_HEDGEROW_MODELS[model];
+    const h = spec.hMin + rnd() * (spec.hMax - spec.hMin);
+    const sx = (h / spec.refHeightM) * spec.refCrownWidthM;
+    return { kind, model, xM: x, zM: z, h: r3(h), sx: r3(sx), yaw: rnd() * TWO_PI, tint: tintLo + rnd() * tintSpan };
+  };
+  const standardFits = (px, pz, envR, sx) => {
+    const d = outside(px, pz);
+    if (d - envR < dims.innerClearanceM - 1e-9 || d - sx * dims.treePlanRadius < dims.innerClearanceM - 1e-9) return false;
+    if (d > MAX_STANDARD_OFFSET_M) return false;
+    const s = footprintSideOf(fp, px, pz);
+    if (southFacing(s, px, pz) || pz < fp.minZM) return false;
+    if (Math.abs(pz - laneZ(px)) < dims.laneHalfWidthM + 1.2 || Math.abs(pz - streamZ(px)) < 3.6) return false;
+    if (Math.abs(px - farm.xM) < 22 && Math.abs(pz - farm.zM) < 16) return false;
+    if (onRoad(px, pz, 1.5)) return false;
+    return true;
+  };
+  const placeStandard = (model, x, z, hInit, yaw, tint) => {
+    const spec = SURROUND_HEDGEROW_MODELS[model];
+    const heights = [hInit];
+    if (hInit > spec.hMin + 0.05) heights.push((hInit + spec.hMin) / 2, spec.hMin);
+    for (const hCand of heights) {
+      const h = r3(hCand);
+      const sx = r3((h / spec.refHeightM) * spec.refCrownWidthM);
+      const envR = crownEnvelopeRadius(model, h);
+      const need = envR + dims.innerClearanceM + ENVELOPE_SAFETY_MARGIN_M;
+      let px = x, pz = z;
+      for (let step = 0; step < 3; step++) {
+        const cur = outside(px, pz);
+        if (cur >= need) break;
+        const edge = nearestStandEdge(fp, px, pz);
+        if (!edge) break;
+        px += edge.nx * (need - cur);
+        pz += edge.nz * (need - cur);
+      }
+      if (standardFits(px, pz, envR, sx)) return { kind: 'standard', model, xM: px, zM: pz, h, sx, yaw, tint };
+    }
+    return null;
+  };
+
+  // Hedgerow standards on the field side of the perimeter hedge (not the south side), crowns kept clear of the stand.
+  // Hawthorn (both seed forms) is the primary gnarled hedgerow backbone, interspersed with mature sessile oak and beech.
+  const PERIMETER_PATTERN = ['hawthorn-01', 'hawthorn-02', 'oak', 'hawthorn-01', 'hawthorn-02', 'beech', 'hawthorn-02', 'hawthorn-01'];
   let standardIndex = 0;
-  for (const line of contourLines(fp, dims.standardOffsetM, dims.standardSpacingM)) for (const [x, z] of line) {
+  let placedStandards = 0;
+  for (const line of contourLines(fp, dims.standardOffsetM, 11)) for (const [x, z] of line) {
     const i = standardIndex++;
     const side = footprintSideOf(fp, x, z);
-    if (southFacing(side, x, z) || z < fp.minZM || hash2(i, 2, 311) < 0.25) continue;
-    const h = 6 + rnd() * 2.5;
-    const sx = Math.min(h * (0.95 + rnd() * 0.2), (dims.standardOffsetM - dims.innerClearanceM - 0.2) / dims.treePlanRadius);
-    trees.push({ kind: 'standard', xM: x, zM: z, h, sx, yaw: rnd() * TWO_PI, tint: 0.86 + rnd() * 0.26 });
+    if (southFacing(side, x, z) || z < fp.minZM || hash2(i, 2, 311) < 0.2) continue;
+    const slot = PERIMETER_PATTERN[placedStandards % PERIMETER_PATTERN.length];
+    const model = slot === 'beech' ? pickBeech(placedStandards, 11) : slot;
+    placedStandards += 1;
+    const spec = SURROUND_HEDGEROW_MODELS[model];
+    const hInit = spec.hMin + rnd() * (spec.hMax - spec.hMin);
+    const yaw = rnd() * TWO_PI;
+    const tint = 0.88 + rnd() * 0.2;
+    const placed = placeStandard(model, x, z, hInit, yaw, tint);
+    if (placed) trees.push(placed);
   }
 
   // 2. Farm lane and its hedges.
@@ -798,7 +883,13 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
       if (hash2(Math.floor(i / 3), north ? 1 : 2, 308) < 0.03) return;          // the odd field gateway
       hedges.push({ group: 'lane', species: hash2(i, 3, 312) < 0.3 ? 'hazel' : 'hawthorn', xM: x + (rnd() - 0.5) * 0.4, zM: z + (rnd() - 0.5) * 0.4, yaw,
         sx: 0.9 + rnd() * 0.3, sy: 1.0 + rnd() * 0.45, sz: 1.5 + rnd() * 0.5, tint: 0.84 + rnd() * 0.3 });
-      if (hash2(i, 5, 308) < 0.04) trees.push({ kind: 'field', xM: x, zM: z, h: 6 + rnd() * 4.5, sx: 0, yaw: rnd() * TWO_PI, tint: 0.86 + rnd() * 0.26 });
+      if (hash2(i, 5, 308) < 0.065) {
+        // Directly south of the stand, keep lane trees as low hawthorn so tall oak/beech crowns never hide the stand.
+        const inFrontOfStand = Math.abs(x - cxM) < halfX + 10;
+        const model = inFrontOfStand ? pickHawthorn(i, north ? 21 : 23) : pickHedgerowModel(i, north ? 31 : 33, 0.65, 0.2);
+        const t = makeTree('field', model, x, z);
+        if (clearOfStand(t.xM, t.zM, treeClearRadius(t))) trees.push(t);
+      }
     });
   }
 
@@ -845,7 +936,11 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
       const yaw = yawAlong(-(there.z - here.z), there.x - here.x);
       hedges.push({ group: 'field', species: fbm(ex / 30, ez / 30, 307, 2) > 0.55 ? 'hazel' : 'hawthorn', xM: ex, zM: ez, yaw,
         sx: 0.95 + rnd() * 0.4, sy: 0.85 + rnd() * 0.5, sz: 2.4 + rnd() * 0.5, tint: 0.84 + rnd() * 0.3 });
-      if (rnd() < 0.03) trees.push({ kind: 'field', xM: ex, zM: ez, h: 6.5 + rnd() * 5, sx: 0, yaw: rnd() * TWO_PI, tint: 0.86 + rnd() * 0.26 });
+      if (rnd() < 0.045) {
+        const model = pickHedgerowModel(trees.length, 41, 0.66, 0.19);
+        const t = makeTree('field', model, ex, ez);
+        if (clearOfStand(t.xM, t.zM, treeClearRadius(t))) trees.push(t);
+      }
     }
   }
   const fieldLook = (id) => {
@@ -862,27 +957,41 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
     for (let tries = 0; placed < count && tries < count * 40; tries++) {
       const r = minR + (maxR - minR) * Math.sqrt(rnd()), a = rnd() * TWO_PI;
       const x = cxM + Math.cos(a) * r, z = czM + Math.sin(a) * r;
-      if (accept(x, z)) { add(x, z); placed += 1; }
+      if (accept(x, z) && add(x, z) !== false) placed += 1;
     }
   };
-  scatterTrees(20, 45, 300, (x, z) => !hedgeFree(x, z), (x, z) => trees.push({ kind: 'field', xM: x, zM: z, h: 7 + rnd() * 5, sx: 0, yaw: rnd() * TWO_PI, tint: 0.86 + rnd() * 0.26 }));
+  scatterTrees(20, 45, 300, (x, z) => !hedgeFree(x, z), (x, z) => {
+    const model = pickHedgerowModel(trees.length, 53, 0.22, 0.44);
+    const t = makeTree('field', model, x, z);
+    if (!clearOfStand(t.xM, t.zM, treeClearRadius(t))) return false;
+    trees.push(t);
+    return true;
+  });
   const valleySide = (x, z) => sstep(60, 400, z - fp.maxZM) + sstep(140, 400, fp.minZM - z) > 0.3;
   scatterTrees(7, 190, reach - 20, valleySide, (cx, cz) => {
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 14; i++) {
       const a = rnd() * TWO_PI, r = Math.sqrt(rnd()) * 20;
-      trees.push({ kind: 'copse', xM: cx + Math.cos(a) * r, zM: cz + Math.sin(a) * r, h: 8 + rnd() * 5, sx: 0, yaw: rnd() * TWO_PI, tint: 0.86 + rnd() * 0.26 });
+      const model = pickHedgerowModel(trees.length, 67, 0.26, 0.4);
+      const t = makeTree('copse', model, cx + Math.cos(a) * r, cz + Math.sin(a) * r);
+      if (clearOfStand(t.xM, t.zM, treeClearRadius(t))) trees.push(t);
     }
   });
   for (let x = cxM - (reach - 50); x < cxM + reach - 50; x += 7 + rnd() * 6) {
     const z = streamZ(x) + (rnd() < 0.5 ? -2.4 : 2.4), h = 4 + rnd() * 3.5;
-    trees.push({ kind: 'willow', xM: x, zM: z, h, sx: h * (1.0 + rnd() * 0.3), yaw: rnd() * TWO_PI, tint: 0.88 + rnd() * 0.24 });
+    trees.push({ kind: 'willow', model: 'willow', xM: x, zM: z, h, sx: h * (1.0 + rnd() * 0.3), yaw: rnd() * TWO_PI, tint: 0.88 + rnd() * 0.24 });
   }
-  // Crown width, then the stand-clearance rule for every tree (crowns never reach the stand or its inner clearance band).
+  // Crown width, then the stand-clearance rule for every tree (conservative drawn envelope never enters innerClearanceM).
   for (const t of trees) if (!t.sx) t.sx = t.h * (0.95 + rnd() * 0.3);
   // The access road (with an entrance) is kept clear: no tree trunk on it, no lane / field hedge plant over it.
-  const onRoad = entrance.available ? (x, z, margin) => roadCorridorHit(entrance.road, x, z, margin) : () => false;
-  const keptTrees = trees.filter((t) => clearOfStand(t.xM, t.zM, t.sx * dims.treePlanRadius) && Math.hypot(t.xM - cxM, t.zM - czM) < reach - 10 &&
-    !onRoad(t.xM, t.zM, 1.0));
+  const keptTrees = [];
+  for (const t of trees) {
+    const dist = outside(t.xM, t.zM);
+    if (dist - treeClearRadius(t) < dims.innerClearanceM - 1e-9) continue;
+    if (Math.hypot(t.xM - cxM, t.zM - czM) >= reach - 10) continue;
+    if (onRoad(t.xM, t.zM, 1.5)) continue;
+    t.distM = r3(dist);
+    keptTrees.push(t);
+  }
   // Lane and field hedges that would reach into the clearance band are dropped; the perimeter line is built far enough out
   // that none of its plants ever does (asserted by the tests), so it is never thinned.
   const keptHedges = hedges.filter((p) => p.group === 'perimeter'
@@ -1565,19 +1674,29 @@ export function buildSurroundLayer(layout, assets, options = {}) {
   }
 
   // Trees: near ones split between two crown shapes, distant ones in the low-detail shape, willows by the stream.
+  // The three broadleaf meshes serve as the fallback while realistic hedgerow tree textures are pending or failed;
+  // adapter.js hides them via setBroadleafVisible(false) once the sibling 'surround-hedgerow-trees' group is drawn.
+  // Stream willows always remain drawn here.
   const treeLists = { 'tree-near-a': [], 'tree-near-b': [], 'tree-far': [], willow: [] };
   layout.trees.forEach((t, i) => {
     if (t.kind === 'willow') treeLists.willow.push(t);
     else if (distanceOutsideFootprint(fp, t.xM, t.zM) > 130) treeLists['tree-far'].push(t);
     else treeLists[hash2(i, 7, 313) < 0.5 ? 'tree-near-a' : 'tree-near-b'].push(t);
   });
+  const broadleafMeshes = [];
   for (const key of Object.keys(treeLists)) {
-    add(instanced(assets.geometries[key], assets.materials.matte, treeLists[key], (d, t) => {
+    const mesh = instanced(assets.geometries[key], assets.materials.matte, treeLists[key], (d, t) => {
       d.position.set(t.xM, groundAt(t.xM, t.zM) - 0.1, -t.zM);
       d.rotation.set(0, t.yaw, 0);
       d.scale.set(t.sx, t.h, t.sx);
-    }, 'surround-' + key));
+    }, 'surround-' + key);
+    add(mesh);
+    if (mesh && key !== 'willow') broadleafMeshes.push(mesh);
   }
+  const setBroadleafVisible = (visible) => {
+    const show = Boolean(visible);
+    for (const m of broadleafMeshes) m.visible = show;
+  };
 
   // Farmstead and cattle.
   const farm = layout.farm, farmY = groundAt(farm.xM, farm.zM);
@@ -1627,5 +1746,5 @@ export function buildSurroundLayer(layout, assets, options = {}) {
     drawCalls,
     simulatedTrees: 0,
   });
-  return { rootGroup, group: rootGroup, summary, resources, dispose, get disposed() { return disposed; }, groundAt };
+  return { rootGroup, group: rootGroup, summary, resources, dispose, get disposed() { return disposed; }, groundAt, setBroadleafVisible, layout };
 }

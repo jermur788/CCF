@@ -8,7 +8,7 @@
 import { Color, DirectionalLight, HemisphereLight, MOUSE, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
-import { buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
+import { buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { competitorToggleFor } from './competitor-badges.js';
 
@@ -208,6 +208,10 @@ export function createView25dRenderer() {
   // rebuilt only when the footprint or the stand edge heights change, not on every scene rebuild.
   let surroundAssets = null;
   let surroundBuild = null;
+  let surroundLayout = null;
+  // Realistic countryside hedgerow trees (Hawthorn Pass 2 + shared oak/beech), drawn in a sibling scene group
+  // ('surround-hedgerow-trees') so 'surround' stays texture-isolated; rebuilt per stand footprint and disposed on switch/destroy.
+  let hedgerowTreesBuild = null;
   let surroundKey = null;
   let surroundExtentScene = null; // the drawn surround's extent in scene X / Z (pan limit), or null
   let deps = null;
@@ -560,12 +564,43 @@ export function createView25dRenderer() {
     }
   }
 
+  function disposeHedgerowTrees() {
+    if (hedgerowTreesBuild) {
+      if (scene) scene.remove(hedgerowTreesBuild.rootGroup);
+      hedgerowTreesBuild.dispose();
+      hedgerowTreesBuild = null;
+    }
+  }
+
+  function updateHedgerowTrees() {
+    disposeHedgerowTrees();
+    if (!mounted || !scene || !surroundBuild || !surroundLayout) return;
+    const hedgerow = primitives && primitives.hedgerow;
+    const assets = primitives && primitives.assets;
+    const ready = Boolean(hedgerow && hedgerow.ready && assets && assets.ready);
+    if (!ready) {
+      if (typeof surroundBuild.setBroadleafVisible === 'function') surroundBuild.setBroadleafVisible(true);
+      return;
+    }
+    const built = buildHedgerowTreesLayer(surroundLayout, surroundBuild.groundAt, hedgerow);
+    if (built && built.summary && built.summary.drawn) {
+      hedgerowTreesBuild = built;
+      scene.add(hedgerowTreesBuild.rootGroup);
+      if (typeof surroundBuild.setBroadleafVisible === 'function') surroundBuild.setBroadleafVisible(false);
+    } else {
+      if (built) built.dispose();
+      if (typeof surroundBuild.setBroadleafVisible === 'function') surroundBuild.setBroadleafVisible(true);
+    }
+  }
+
   function disposeSurround() {
+    disposeHedgerowTrees();
     if (surroundBuild) {
       if (scene) scene.remove(surroundBuild.rootGroup);
       surroundBuild.dispose();
       surroundBuild = null;
     }
+    surroundLayout = null;
     surroundKey = null;
     surroundExtentScene = null;
   }
@@ -591,8 +626,10 @@ export function createView25dRenderer() {
     surroundKey = key;
     const layout = deriveSurroundLayout(areas, undefined, { entrance });
     if (!layout.available) return;
+    surroundLayout = layout;
     surroundBuild = buildSurroundLayer(layout, surroundAssets, { baseHeightAt, gravelTextures });
     scene.add(surroundBuild.rootGroup);
+    updateHedgerowTrees();
     const ext = layout.extent;
     surroundExtentScene = ext ? { minX: ext.minXM, maxX: ext.maxXM, minZ: sceneZFromWorldZ(ext.maxZM), maxZ: sceneZFromWorldZ(ext.minZM) } : null;
   }
@@ -1192,6 +1229,16 @@ export function createView25dRenderer() {
         drawNow();
       });
     }
+    // Realistic countryside hedgerow trees (Hawthorn Pass 2 + shared oak/beech): settle independently after CORE; when ready,
+    // swap the stylised broadleaf fallback off and mount the sibling 'surround-hedgerow-trees' group without rebuilding the stand.
+    const mountHedgerow = primitives.hedgerow;
+    if (mountHedgerow && mountHedgerow.state === 'pending' && mountHedgerow.whenReady) {
+      mountHedgerow.whenReady.then(() => {
+        if (!mountLive()) return;
+        updateHedgerowTrees();
+        drawNow();
+      });
+    }
     if (mountAssets && mountAssets.ready && settledNow()) {
       assetsReadyAfterMs = Number((performance.now() - mountStartedMs).toFixed(3));
     } else if (mountAssets && mountAssets.whenCoreReady && mountAssets.whenPineReady) {
@@ -1540,11 +1587,11 @@ export function createView25dRenderer() {
       currentBuild.dispose();
       currentBuild = null;
     }
+    disposeSurround();
     if (primitives) {
       primitives.dispose();
       primitives = null;
     }
-    disposeSurround();
     if (surroundAssets) {
       surroundAssets.dispose(); // shared surround shapes and materials, exactly once
       surroundAssets = null;
@@ -1647,6 +1694,18 @@ export function createView25dRenderer() {
       ground: currentBuild ? currentBuild.ground : null,
       // Countryside surround (presentation only): what was drawn round the stand footprint (read-only summary).
       surround: surroundBuild ? surroundBuild.summary : null,
+      // Realistic countryside hedgerow trees (sibling 'surround-hedgerow-trees' group; presentation only, zero simulated).
+      hedgerowTrees: hedgerowTreesBuild ? hedgerowTreesBuild.summary : {
+        drawn: false,
+        fallback: Boolean(surroundBuild && surroundBuild.summary && surroundBuild.summary.drawn),
+        state: primitives && primitives.hedgerow ? primitives.hedgerow.state : 'unavailable',
+        error: primitives && primitives.hedgerow ? primitives.hedgerow.error : null,
+        displayOnly: true,
+        presentationOnly: true,
+        simulatedTrees: 0,
+      },
+      hedgerow: primitives && primitives.hedgerow && typeof primitives.hedgerow.diagnostics === 'function'
+        ? primitives.hedgerow.diagnostics() : null,
       assets: primitives && primitives.assets && typeof primitives.assets.diagnostics === 'function' ? {
         ...primitives.assets.diagnostics(),
         readyAfterMountMs: assetsReadyAfterMs,
