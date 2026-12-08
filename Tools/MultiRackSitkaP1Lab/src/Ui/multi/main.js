@@ -3,6 +3,7 @@
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload. Pure inline SVG only; zero WebP.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
+import { chooseTabCycleSource, nextCycleIndex, orderSpatially, shouldHandleTab } from './candidate-cycling.js';
 import { onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, removePlanting, removePrune, reread, returnFocus, sendAdvance } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
@@ -688,13 +689,43 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     renderAll();
   }
 
-  function toggleCandidateFilter(kind) {
+  async function toggleCandidateFilter(kind) {
     state.candidateFilter = { ...state.candidateFilter, [kind]: !state.candidateFilter[kind] };
     state.candidateCursor = -1;
-    ensureCandidates();
+    const read = ensureCandidates();
     renderAll();
     const on = state.candidateFilter[kind];
-    announce((on ? 'Showing ' : 'Hiding ') + (kind === 'crop' ? 'Crop' : 'Habitat') + ' candidates on the map.');
+    const toggleText = (on ? 'Showing ' : 'Hiding ') + (kind === 'crop' ? 'Crop' : 'Habitat') + ' candidates on the map.';
+    announce(toggleText);
+    if (!on) return;
+    // Remember the page as it was when the player turned the filter on: if they pick a tree, reload or change woodland
+    // while the list is still being read, the first-candidate pick below no longer applies.
+    const asked = { pick: state.mapPick, resets: state.sessionResets, root: rootKey() };
+    await read;
+    await autoSelectFirstCandidate(kind, asked, toggleText);
+  }
+
+  // Turning a candidate filter on selects and centres the first candidate of that kind in rack-by-rack spatial order, unless
+  // the selected tree is already one of them (then selection and camera stay put). Nothing happens while the list is still
+  // being read, is empty or was refused, or while the page is busy, running a batch or queue, inspecting the survey or
+  // showing a dialog: the filter and its halos still work, the player simply chooses a tree as usual.
+  async function autoSelectFirstCandidate(kind, asked, toggleText) {
+    if (!state.candidateFilter[kind] || !state.view || !state.woodlandChosen) return;
+    if (state.mapPick !== asked.pick || state.sessionResets !== asked.resets || rootKey() !== asked.root) return;
+    if (state.busy || state.batch || state.queueRunning || state.inspection || document.querySelector('dialog[open]')) return;
+    const candidates = currentCandidates();
+    if (!candidates) return;
+    const list = spatialOrder(candidates[kind]);
+    if (list.length === 0) return;
+    const selected = selectedId();
+    if (selected && list.some((entry) => entry.areaId === state.areaId && entry.treeId === selected)) return;
+    const target = list[0];
+    await loadRackOf(target.areaId, 'Show candidate ' + treeLabel(target.treeId));
+    // Reading a rack takes a moment: the player may have turned the filter off or started over meanwhile.
+    if (!state.candidateFilter[kind] || state.sessionResets !== asked.resets || state.batch || state.queueRunning) return;
+    if (!selectAndCentreTree(target)) return;
+    announce(toggleText + ' Selected ' + (kind === 'crop' ? 'Crop' : 'Habitat') + ' candidate 1 of ' + list.length + ': ' +
+      treeLabel(target.treeId) + ' in ' + areaName(target.areaId) + '.');
   }
 
   function renderCandidateTools() {
@@ -733,19 +764,34 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     const next = cursor < 0 ? (direction > 0 ? 0 : list.length - 1) : (cursor + direction + list.length) % list.length;
     const target = list[next];
     state.candidateCursor = next;
-    if (!areaView(target.areaId) && isMultiLaneStand()) {
-      state.busy = true;
-      try {
-        await refreshMultiStandFrame(target.areaId, state.singleLaneMode, 'Show candidate ' + treeLabel(target.treeId));
-      } finally {
-        state.busy = false;
-      }
-    }
+    await loadRackOf(target.areaId, 'Show candidate ' + treeLabel(target.treeId));
     if (!treeIn(target.areaId, target.treeId)) {
       showAlert([el('p', { class: 'alert-title' }, 'Candidate not shown'), el('p', null, 'The tree ' + treeLabel(target.treeId) +
         ' could not be read. Choose Re-read and try again.')], null, { tier: 'info', id: 'candidate-not-found' });
       return;
     }
+    selectAndCentreTree(target);
+    renderCandidateTools();
+    announce((target.kind === 'crop' ? 'Crop' : 'Habitat') + ' candidate ' + (next + 1) + ' of ' + list.length + ': ' +
+      treeLabel(target.treeId) + ' in ' + areaName(target.areaId) + '.');
+  }
+
+  // On a stand with more racks than the map loads at once, read the target's rack first, exactly as Find a tree does.
+  async function loadRackOf(areaId, reason) {
+    if (areaView(areaId) || !isMultiLaneStand()) return;
+    state.busy = true;
+    try {
+      await refreshMultiStandFrame(areaId, state.singleLaneMode, reason);
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  // Select a loaded tree (opening its inspection card) and gently centre the 2D map or the 2.5D view on it. Shared by the
+  // candidate stepper, Tab cycling and the first-candidate pick, so all three move the view the same way.
+  // Returns false (and does nothing) when the tree is not in a loaded rack.
+  function selectAndCentreTree(target) {
+    if (!treeIn(target.areaId, target.treeId)) return false;
     chooseTree(target.areaId, target.treeId, true);
     const item = itemOf(target.areaId, target.treeId);
     const tree = treeIn(target.areaId, target.treeId);
@@ -754,9 +800,93 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
         xM: tree.xm, zM: tree.zm, elevationM: elevationOf(item) || elevationOf(tree) });
       renderMapControls(cam);
     }
+    return true;
+  }
+
+  // ---- Tab / Shift+Tab cycling (candidates first, then marked Crop Trees) -------------------------------------------------
+  // The list and its order live in candidate-cycling.js (pure, unit-tested); this adapter only reads the page.
+
+  // Horizontal display position along the rack: the drawn scene item's u (xM = extent.minXM + u), else the tree's xm. null
+  // when the tree's rack is not loaded, so orderSpatially keeps it after the placed trees of its rack.
+  function alongRackM(areaId, treeId) {
+    const item = itemOf(areaId, treeId);
+    if (item && Number.isFinite(item.u)) return item.u;
+    const tree = treeIn(areaId, treeId);
+    return tree && Number.isFinite(tree.xm) ? tree.xm : null;
+  }
+
+  // Read at call time (never cached): rack loads, year advances and new marks all change positions and lists.
+  function spatialOrder(entries) {
+    const placed = (entries || []).map((entry) => ({ areaId: entry.areaId, treeId: entry.treeId,
+      alongM: alongRackM(entry.areaId, entry.treeId) }));
+    return orderSpatially(placed, allAreas().map((area) => area.areaId));
+  }
+
+  function tabCycleList() {
+    const candidates = currentCandidates();
+    const anyFilterOn = state.candidateFilter.crop || state.candidateFilter.habitat;
+    const source = chooseTabCycleSource({
+      cropOn: state.candidateFilter.crop,
+      habitatOn: state.candidateFilter.habitat,
+      cropCandidates: candidates ? candidates.crop : [],
+      habitatCandidates: candidates ? candidates.habitat : [],
+      // Marked Crop Trees are only a fallback, so the Navigator snapshot is built only when no candidate filter is on.
+      markedCropTrees: anyFilterOn ? [] : navigatorSnapshot().crops,
+    });
+    return { kind: source.kind, entries: spatialOrder(source.entries) };
+  }
+
+  // Visit the next (direction 1) or previous (-1) tree of the Tab list, starting from the selected tree when it is on the
+  // list. This uses its own position (the selection) and leaves the on-screen stepper's cursor and n / m readout alone.
+  async function stepTabCycle(cycle, direction) {
+    const list = cycle.entries;
+    if (list.length === 0 || state.busy || state.batch || state.queueRunning) return;
+    const selected = selectedId();
+    const current = list.findIndex((entry) => entry.areaId === state.areaId && entry.treeId === selected);
+    const next = nextCycleIndex(current, list.length, direction);
+    const target = list[next];
+    const noun = cycle.kind === 'crop' ? 'Crop candidate' : cycle.kind === 'habitat' ? 'Habitat candidate' : 'Crop Tree';
+    await loadRackOf(target.areaId, 'Show ' + noun + ' ' + treeLabel(target.treeId));
+    if (!selectAndCentreTree(target)) {
+      showAlert([el('p', { class: 'alert-title' }, noun + ' not shown'), el('p', null, 'The tree ' + treeLabel(target.treeId) +
+        ' could not be read. Choose Re-read and try again.')], null, { tier: 'info', id: 'candidate-not-found' });
+      return;
+    }
     renderCandidateTools();
-    announce((target.kind === 'crop' ? 'Crop' : 'Habitat') + ' candidate ' + (next + 1) + ' of ' + list.length + ': ' +
-      treeLabel(target.treeId) + ' in ' + areaName(target.areaId) + '.');
+    announce(noun + ' ' + (next + 1) + ' of ' + list.length + ': ' + treeLabel(target.treeId) + ' in ' + areaName(target.areaId) + '.');
+  }
+
+  // The plain descriptor shouldHandleTab reads (field meanings are documented there).
+  const TAB_DIALOG_SELECTOR = 'dialog[open], [role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden])';
+  const TAB_CONTAINER_SELECTOR = 'form, [role="group"], [role="toolbar"], [role="menu"], [role="menubar"], [role="tablist"], ' +
+    '[role="listbox"], [role="radiogroup"]';
+  const TAB_CONTROL_SELECTOR = 'button, a[href], summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"], ' +
+    '[role="checkbox"], [role="switch"], [role="option"]';
+  function tabKeyContext(event) {
+    const active = document.activeElement;
+    const onPage = !active || active === document.body || active === document.documentElement;
+    const within = (selector) => Boolean(!onPage && active.closest && active.closest(selector));
+    return {
+      key: event.key,
+      defaultPrevented: event.defaultPrevented,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      altKey: event.altKey,
+      dialogOpen: Boolean(document.querySelector(TAB_DIALOG_SELECTOR)),
+      encyclopediaOpen: isEncyclopediaOpen(),
+      startMenuOpen: isStartMenuOpen(),
+      historyOpen: Boolean(state.historyOpen),
+      inspection: Boolean(state.inspection),
+      typingContext: isTypingContext(event.target),
+      focusInsideDialog: within('dialog, [role="dialog"], [role="alertdialog"]'),
+      focusInContainer: within(TAB_CONTAINER_SELECTOR),
+      focusIsFormControl: !onPage && isTypingContext(active),
+      focusIsControl: within(TAB_CONTROL_SELECTOR),
+      // The 2D map is an SVG with no Tab stop, so after a click on it focus is on the page body; the 2.5D view's canvas
+      // takes focus itself.
+      focusOnMap: onPage || within('#map, #view25d-host') || active.id === 'map-heading',
+      mapReady: Boolean(state.view && state.woodlandChosen),
+    };
   }
 
   // ---- UI Redesign Slice 3: the Overlays menu ------------------------------------------------------------------------------
@@ -2465,6 +2595,16 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (!state.view || !state.woodlandChosen) return;
 
     const key = event.key;
+    // Tab / Shift+Tab cycle candidates or marked Crop Trees, but only while the player is on the map. The key stays the
+    // browser's (no preventDefault) when focus is in a control, form or dialog, or when there is nothing to cycle.
+    if (key === 'Tab') {
+      if (!shouldHandleTab(tabKeyContext(event))) return;
+      const cycle = tabCycleList();
+      if (cycle.entries.length === 0) return;
+      event.preventDefault();
+      stepTabCycle(cycle, event.shiftKey ? -1 : 1);
+      return;
+    }
     if (/^[1-5]$/.test(key)) {
       event.preventDefault();
       const competitors = activeCropCompetitors();

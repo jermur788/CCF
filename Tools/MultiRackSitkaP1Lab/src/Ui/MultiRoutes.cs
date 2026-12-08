@@ -65,6 +65,7 @@ internal sealed partial class PlayerApi
     private static readonly (string Route, byte[] Asset)[] MultiPageModules =
     {
         ("multi/api.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.api.js")),
+        ("multi/candidate-cycling.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.candidate-cycling.js")),
         ("multi/commands.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.commands.js")),
         ("multi/dialogs/execute-confirm.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.dialogs.execute-confirm.js")),
         ("multi/dialogs/saves.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.dialogs.saves.js")),

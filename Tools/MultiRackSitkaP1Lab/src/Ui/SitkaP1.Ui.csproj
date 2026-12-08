@@ -34,6 +34,7 @@
     <EmbeddedResource Include="multi/multi.html" LogicalName="SitkaP1.Ui.multi.multi.html" />
     <EmbeddedResource Include="multi/multi.css" LogicalName="SitkaP1.Ui.multi.multi.css" />
     <EmbeddedResource Include="multi/api.js" LogicalName="SitkaP1.Ui.multi.api.js" />
+    <EmbeddedResource Include="multi/candidate-cycling.js" LogicalName="SitkaP1.Ui.multi.candidate-cycling.js" />
     <EmbeddedResource Include="multi/commands.js" LogicalName="SitkaP1.Ui.multi.commands.js" />
     <EmbeddedResource Include="multi/dialogs/execute-confirm.js" LogicalName="SitkaP1.Ui.multi.dialogs.execute-confirm.js" />
     <EmbeddedResource Include="multi/dialogs/saves.js" LogicalName="SitkaP1.Ui.multi.dialogs.saves.js" />
