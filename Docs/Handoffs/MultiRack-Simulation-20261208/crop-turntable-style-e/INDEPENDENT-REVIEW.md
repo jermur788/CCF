@@ -198,4 +198,103 @@ Overlay undrawn rows: 12.0% kept, absent percentage omitted
 - Model source is still the frozen rack frame and engine `topFive` in original rank order. There is no new fetch, API route, command dispatch, shared store write or forestry, competition or money calculation. The repair reuses the existing rendering frame cache and adds camera geometry. Source inspection confirms the crop and competitor badges, footprint → rim → ghost → dot → badge order, stump-only geometry, ghost values and default, focus paths and the exact legend sentence “Each shaded floor circle is that tree's true crown footprint.”
 - I found no separate new issue or regression in the previously verified scope. The open issues are the incomplete rack coverage and uncanceled browser zoom chords recorded above. The supplied tests still pass the original 20 checks. I did not repeat the builder's live Edge checks, test native browser zoom or GPU release timing, or verify screen-reader behavior.
 
-INTEGRATION DECISION: NEEDS CHANGES
+Historical verdict for `460f8525` was `INTEGRATION DECISION: NEEDS CHANGES`.
+
+## Final verification of `5e6fee5a` (2026-12-08)
+
+I fetched and merged `origin/feat/multi-2d-crop-turntable-style-e-v1` at `5e6fee5ae9690ae97584cba205c9bbad86cfa967` into the review branch with merge commit `d06060a701c3ca03270c5dad5d6c4bd7184dbc26`. The worktree was clean after the merge. The only path differing from the feature tip was this review document. I reviewed the pinned range `4ae2b942b0a3d581f309eb91dde8065898a91976..5e6fee5ae9690ae97584cba205c9bbad86cfa967`, including repair `9e99e3ac45aa5a52bbb5a33a962fd4a31ae1c074` and the handoff update.
+
+### Gates rerun
+
+The commands ran in WSL from `Tools/MultiRackSitkaP1Lab`. The ignored reference was present and matched before and after the Release build. The Release build selected .NET SDK `8.0.134`.
+
+| Gate | Exact command | Status | Observed result |
+| --- | --- | --- | --- |
+| Release build | `~/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | PASS | `Build succeeded.`<br>`    0 Warning(s)`<br>`    0 Error(s)` |
+| Module graph through Node | `node build/2d-gate/module-graph.mjs` | PASS | Exact output below. Exit 0. |
+| Module graph direct execution | `./build/2d-gate/module-graph.mjs` | PASS | Identical output below. Exit 0. |
+| Turntable checks | `~/.local/node/bin/node tests/crop-turntable/turntable.test.mjs` | PASS | `crop-turntable: 30 checks PASS` |
+| Candidate diff | `git diff --check 4ae2b942b0a3d581f309eb91dde8065898a91976 5e6fee5ae9690ae97584cba205c9bbad86cfa967` | PASS | No output. Exit 0. |
+| Worktree diff | `git diff --check` | PASS | No output. Exit 0. |
+| Reference pin | `sha256sum .p0ref/SitkaLab.Core.dll` | PASS | `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3  .p0ref/SitkaLab.Core.dll` |
+| WSL TCP listeners | `ss -H -ltn '( sport = :33767 or sport = :43649 or sport = :46593 )'` | PASS | No output. Exit 0. The Windows TCP listener command recorded in the original review also returned no output and exit 0. |
+| Excluded gates | Full `build/2d-gate.sh`, browser screenshot matrices, `Core.Tests`, `Phase1.Save.Tests`, `selftest.sh`, Unity | NOT TESTED | Skipped per the original packet. |
+
+<details>
+<summary>Exact module graph and targeted test output</summary>
+
+Both graph invocations printed the following line.
+
+```text
+MODULE-GRAPH PASS: 41 modules, acyclic, all reachable from main.js, 1 module script tag; topo=[map/view25d/vendor/three.core.min.js, map/view25d/vendor/three.module.min.js, map/view25d/vendor/OrbitControls.js, map/contract.js, map/view25d/competitor-badges.js, map/view25d/paths-road.js, map/view25d/geometry.js, map/view25d/surround.js, map/view25d/adapter.js, map/view25d/turntable.js, store.js, encyclopedia/topics.js, encyclopedia/links.js, encyclopedia/discovery.js, dom.js, api.js, candidate-cycling.js, dialogs/execute-confirm.js, panels/fell-draft.js, panels/inspector.js, panels/work-plan.js, commands.js, dialogs/saves.js, dialogs/woodland-inspection.js, dialogs/woodland.js, encyclopedia/panel.js, map/minimap.js, map/renderer-svg.js, modes/interactive.js, tutorial/persistence.js, panels/time-history.js, tutorial/lessons/controls.js, tutorial/lessons/01-reading-releasing.js, tutorial/lessons/02-next-generation.js, tutorial/lessons/03-timber-habitat.js, tutorial/lessons/04-whole-woodland.js, tutorial/curriculum.js, intro/intro.js, tutorial/checks.js, tutorial/runner.js, main.js]
+```
+
+```text
+PASS model is built for a living Crop Tree with a matching engine report, and is frozen
+PASS competitor ranks follow exactly the engine order (not id or distance order)
+PASS an engine entry without a drawable tree is skipped without renumbering the others
+PASS shares pass through verbatim; an absent share stays absent (never filled or computed)
+PASS an engine competitor that cannot be drawn keeps its engine share; an absent share stays absent
+PASS competitor tree records copy the frame values unchanged
+PASS neighbours are the living trees within the 9.5 m display radius by xM / zM
+PASS the Crop Tree and competitors are never double-counted as neighbours
+PASS a tree missing heightM or radiusM produces no 3D record (missing is never zero)
+PASS felled trees become stumps with no crown footprint fields; other dead trees are not drawn
+PASS no model when the tree is not a Crop Tree, has no matching report, or lacks a recorded size
+PASS items from another rack in the frame: neighbours across the rack line count once; the selected rack wins
+PASS complete context: three racks all loaded -> contextComplete, 3 of 3, no caveat, neighbours from every rack
+PASS single-rack input: only the selected rack loaded -> incomplete, 1 of 3, caveat names the loaded rack
+PASS a rack listed in the overview with no items counts as not loaded
+PASS the model does not mutate its inputs
+PASS ghost opacities are exactly 0.10 / 0.16 / 0.22 and the default is subtle
+PASS the two view modes are the named modes, Whole trees by default
+PASS camera framing is deterministic; close-up aims lower with a narrower lens; never below the floor
+PASS the resource tracker releases each handle exactly once, newest first; a second dispose is a no-op
+PASS a resource added after dispose is released at once; a failing release does not stop the others
+PASS a failed open (WebGL2 unavailable) releases the canvas it had created and rethrows
+PASS a failure while creating the renderer also releases what was created before it
+PASS a renderer that fails to build after the context was acquired: context loss requested, host empty, error rethrown
+PASS stand-in reproduces the vendored leak: dispose + detach while Control is held leaves a document keyup listener
+PASS turntable controls: no document key listener survives close, Control held or not, over three cycles and after release
+PASS keyboard: arrows orbit and tilt, + / = / - zoom, other keys do nothing
+PASS keyboard: Ctrl / Meta / Alt chords are left to the browser (null); plain and Shift keys still map
+PASS keyboard: camera steps stay inside the polar and distance clamps, so the camera never goes below the floor
+PASS open refuses a missing host or model before creating anything
+crop-turntable: 30 checks PASS
+```
+
+</details>
+
+### Resolution
+
+| Item | Verdict | Independent evidence |
+| --- | --- | --- |
+| Rack completeness disclosure | Resolved for missing detail, with a low-severity empty-rack caveat below | The page passes an active-rack-first entry for each overview rack and uses the frozen frame items from every available rack. The model derives total, loaded count, labels and completeness from those entries. The counts describe what is drawn. The original three-rack fixture produced 1 of 3 in single-rack mode, named Rack 2 as the only loaded rack, and warned that missing trees can make bare floor misleading. With all three populated racks available it produced 3 of 3, drew the other rack's neighbour and cleared and hid the caveat. The probe recorded no additional requests while building the turntable input or filling the overlay. `Tools/MultiRackSitkaP1Lab/src/Ui/multi/main.js:193`, `:237`, `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/turntable.js:152`, `:266`. |
+| Keyboard modifiers | Resolved by design | Plain arrows and `+`, `=`, `-` moved the camera and canceled their defaults only while the overlay was open. Shift-plus also worked. Focus stayed in place, the open-overlay handler returned before page shortcuts, and repeated steps respected the polar and distance limits. All 21 Ctrl/Meta/Alt combinations of those seven keys left the camera and default action alone. The code documents preserving browser zoom and history navigation, and the test checks all three modifiers plus Shift. Preserving standard browser zoom and navigation is appropriate here because camera inspection has unmodified shortcuts and the browser controls remain available while reading the overlay. `Tools/MultiRackSitkaP1Lab/src/Ui/multi/main.js:329`, `:2879`, `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/turntable.js:332`, `:873`, `Tools/MultiRackSitkaP1Lab/tests/crop-turntable/turntable.test.mjs:517`. |
+
+<details>
+<summary>Exact independent probe output</summary>
+
+The Node probes exercised the actual lane loader, frame composition, turntable input, model, overlay text assembly, page key routing and camera method with stubbed DOM and transport inputs. The camera probe used the vendored PerspectiveCamera. They ran from stdin without changing source or tests.
+
+```text
+Single rack: request=B, racks=1/3, complete=false, neighbours=0, disclosure=This view has Rack 2 loaded only. Trees on the other racks are not shown, so bare floor may not be open ground.
+Adjacent racks: request=A,B,C, racks=3/3, complete=true, neighbours=1, disclosure=(hidden)
+All three detail records with one empty rack: model reports 2/3 and shows a conservative disclosure.
+Camera: all 7 plain keys and Shift+ move and cancel defaults only while open, 21 Ctrl/Meta/Alt chords leave camera and defaults alone, focus unchanged, polar and distance clamps confirmed.
+Opener: valid sizes shown, null height and absent radius hidden.
+```
+
+</details>
+
+### Scope and prior regressions
+
+- The final repair touched the turntable adapter in `main.js`, its module, copy and CSS, and the focused test. The handoff commit touched only `BUILD-HANDOFF.md`. The pinned full diff has nine allowed paths. Its forbidden-path diff is empty for Core, `surround.js`, vendored code, Assets, Packages, ProjectSettings, project docs and tracked reference files. No owner name appears in the repair prose or added UI copy. Protected `origin/main` still resolved to `bdeb6a324acaf4129c10fb0846faac8b64974360` after fetch.
+- The stand's lane loader, visibility selector and detail API are unchanged from base. The turntable added no fetch or data route. One static module route and one embedded resource serve its asset, and the HTML still has the single module script for `multi/main.js`. The graph's only added lazy target remains `turntable.js` alongside the existing 2.5D adapter. The checker is `100755` at both pinned endpoints. None of the nine changed files contains a CR byte or BOM.
+- The model still reads engine geometry, status and `topFive` order and shares, including undrawn share rows. Completeness is display counting. No forestry, competition or money calculation was added. The footprint → rim → ghost → dot → badge order and stump path are unchanged. The exact legend line is “Each shaded floor circle is that tree's true crown footprint.” (`Tools/MultiRackSitkaP1Lab/src/Ui/multi/multi.html:1321`). The 30-check run retains the earlier Control-press disposal, failed renderer construction, resource tracking, ghost defaults and engine-order assertions. The independent handler probe also repeated opener gating and the three-rack probe checked the undrawn 12.0% share.
+
+### Residual non-blocking issue and limits
+
+A loaded rack with no tree items is counted as unloaded (`Tools/MultiRackSitkaP1Lab/src/Ui/multi/main.js:207` and `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/turntable.js:152`). Custom woodlands explicitly permit empty racks (`Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/MultiAreaExperiment.cs:86`). With all three detail records supplied and one empty rack, the probe showed 2 of 3 and a warning even though the view has all available trees. This is a new, conservative false warning in a supported case. It does not hide a tree or claim an unshown gap is open, so I am treating it as low severity and non-blocking. I found no separate regression. Live rendering, native browser shortcuts, assistive technology output and actual GPU release timing were not independently tested in this round.
+
+INTEGRATION DECISION: APPROVE
