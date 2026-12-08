@@ -151,3 +151,120 @@ Explicitly **not run** (per the task packet): `build/2d-gate.sh`, screenshot mat
 - Not edited: `adapter.js`, `geometry.js`, `surround.js`, `src/Core/**`, `Assets/**`, `Packages/**`, `ProjectSettings/**`, `Docs/Project/**`, `MultiRoutes.cs`, `SitkaP1.Ui.csproj`, `module-graph.mjs`.
 - One `<script type="module">` entry point. No inline `style=""` attributes added. No new packages.
 - No new on-screen copy, so the "rack" wording rule has nothing new to apply to. The existing rack-completeness caveat is unchanged.
+
+## Repair round 1 (independent review: NEEDS CHANGES)
+
+Input: `INDEPENDENT-REVIEW.md` on `review/multi-2d-turntable-flyin-option-a-v1` at `221eaffc`, reviewing `9cce1f74`. This round fixes all four blocking findings, B1 to B4, and one non-blocking item. The repair commits are `343cb7c6` (UI: B1, B3, B4 and the focus fallback) and `0d9bceac` (start pose and tests: B2). Base is still `503556ee`. Paths below are relative to `Tools/MultiRackSitkaP1Lab`.
+
+### B1: the card covered the left-side panels. FIXED in CSS, NOT browser-verified.
+
+- **What changed** (`src/Ui/multi/multi.css`, `.turntable-overlay`):
+  - The card's left edge is now `--tt-rail-left = 2 × --s2-gap + --s2-rail-w`, just right of the tools rail. The rail is `.ov-left`, which starts at `--s2-gap` and is `--s2-rail-w` wide.
+  - The right reserve is now a variable, `--tt-right`; the collapsed-inspector rule overrides it.
+  - When the tutorial card is showing, open or minimised (`body:has(#tutorial-dock[data-tutorial-active="true"])`), the card starts right of the tutorial card too.
+  - If starting right of the tutorial card would leave less than `--tt-min-w` (28rem), the card starts further left, as far as still leaves 28rem. It never starts left of the rail. The rule is `left: max(rail-left, min(rail-left + card-gap + card-w, 100% − right − 28rem))`.
+  - Stacked layout (stage on top, legend and list underneath in a `fit-content(32%)` row that scrolls) now applies in two cases: below 900 px, and below 1800 px whenever the tutorial card is showing. This replaces the old `max-height: 34%`.
+  - In the stacked layout the visible group labels ("Ghost strength", "View") are hidden to save width. They were already `aria-hidden`; each group keeps its `aria-label`.
+- **What I chose for narrow windows, and why:** the card always keeps the rail clear. It gives up the tutorial card's space only when keeping both would make the card narrower than 28rem. At the 1280 sizes this happens below about 1230 px wide, and from about 922 px down the card starts right at the rail. I chose this because the review asked to prefer the rail, and because a card narrower than 28rem cannot fit its header controls. The rest of the page is inert while the card is open, so an overlapped tutorial card loses nothing interactive.
+- **Evidence:** box calculations from the CSS variables at a standard 16 px root size (not rendered):
+
+| Viewport | Tutorial card | Rail (x) | Tutorial card (x) | Turntable card (x) | Width | Layout |
+|---|---|---|---|---|---|---|
+| 1280×720 | hidden | 12–78 | n/a | 90–896 | 806 | stage 566 + legend column 240 |
+| 1280×720 | showing | 12–78 | 86–386 | 398–896 | 498 | stacked |
+| 1920×1080 | hidden | 16–96 | n/a | 112–1448 | 1336 | stage 1000 + legend column 336 |
+| 1920×1080 | showing | 16–96 | 108–508 | 524–1448 | 924 | stage ≈ 674 + legend column ≈ 250 |
+| 900 wide | showing | 12–78 | 86–386 (partly covered) | 90–516 | 426 | stacked |
+
+  - The card is 648 px tall at 1280×720 and 992 px tall at 1920×1080.
+  - The right edge is unchanged, so the inspector (x = 948 / 1504) and its toggle (x = 906 / 1462) stay clear.
+  - A source-text guard in the tests checks the `--tt-rail-left` rule and the tutorial-card rule.
+- **NOT TESTED:** rendered layout, header wrapping, fit and overlap at 1280×720, 1920×1080 and narrower widths. Also untested: `:has()` behaviour in the target browser, and the history-drawer case, where the tutorial card is moved to a fixed position.
+
+### B2: the handoff discarded the measured angle and distinct zoom levels. FIXED and unit-tested.
+
+- **(a) Measured angle wins** (`src/Ui/multi/map/view25d/turntable.js`, `flightStartPose`):
+  - In 2.5D, a numeric `polarAngleDeg` is now always used. It is clamped to the overhead floor and the turntable's lowest angle.
+  - The `overhead` flag no longer overrides it. The adapter sets that flag at the start of its own tilt animation.
+  - Straight overhead is used only when no angle is reported, or on the flat 2D map.
+  - `main.js` still passes the flag, but it no longer affects the start pose.
+- **(b) Zoom stays responsive:**
+  - The new pure helper `startDistanceScaleFor(zoom)` pins the start-distance scale at three map zooms: 0.45 → 4×, 1 → 2.6×, 8 → 1.25×. These are the existing `maxStartDistanceScale`, `startDistanceScale` and `minStartDistanceScale`.
+  - Between those points it interpolates on a log scale, so each zoom doubling changes the distance evenly.
+  - Zooms outside 0.45–8 use the nearest end, so the result stays bounded. A missing or bad zoom counts as 1.
+  - Inside the range the scale strictly decreases as zoom grows.
+  - This is presentation geometry only, with no new inputs.
+- **Evidence:** 3 new checks (below) and two throwaway mutations, run against temporary copies that were then deleted:
+  - Mutation "overhead flag wins": `exit 1 after 40 checks; AssertionError … mid-snap towards overhead: the measured 25 degrees: 0.02 vs 0.4363…`
+  - Mutation "old 2.6 / zoom clamp": `exit 1 after 30 checks; AssertionError … zoomed-in map starts closer: 68.77… vs 107.75…`
+  - The review's case: on a 40 m framing, 2D zoom ≈ 2.297 now starts ≈ 77.6 m out and zoom 4 ≈ 63.8 m. Both previously started at 50 m.
+- **Test changes, stated plainly:** three assertions in the Option A checks added last round pinned the old clamp values: zoom 2 → 1.3× (twice) and zoom 3 → floor. They now use `startDistanceScaleFor` and add a "nearer than zoom 1" / "not swallowed by the floor" assertion. The new B2 check pins the zoom 2 and zoom 4 values independently (2.6 × (1.25/2.6)^(1/3) and ^(2/3)). The original 30 checks are byte-for-byte unchanged.
+- **NOT TESTED:** how the start actually looks against a live map, and a real 2.5D snap in a browser.
+
+### B3: an early reverse left the chrome fading in. FIXED in CSS, NOT browser-verified.
+
+- **What changed** (`multi.css`, inside `@media (prefers-reduced-motion: no-preference)`):
+  - The `turntable-chrome-in` keyframe animation is removed.
+  - The header and column now fade in with an `opacity .45s ease-out` transition from `@starting-style { opacity: 0 }`.
+  - The `[data-closing="true"]` rule sets `opacity: 0` with `transition: opacity .6s ease-in`.
+- **Why this works:** a CSS transition interrupted by a new target starts from the value it has already reached. A close during the fade-in therefore reverses from the current opacity, with no jump and no fade-in continuing under the close rule. Nothing else animates these properties, so no JS cancel step is needed.
+- **Reduced motion:** there is no transition or `@starting-style` outside the no-preference gate, so the chrome appears and disappears at once. The module already opens and closes immediately with reduced motion.
+- **Browser support:** browsers without `@starting-style` show the chrome at once on open. The close fade still works.
+- **Evidence:** a source-text guard checks that the keyframe name is gone and that `@starting-style` sits inside the no-preference block.
+- **NOT TESTED:** the actual fade appearance and timing, and the reversal mid-fade in a real browser.
+
+### B4: the scrolling column was outside the keyboard loop. FIXED in markup and `main.js`, NOT browser-verified.
+
+- **Markup** (`multi.html`): the column is now `<footer id="turntable-foot" … tabindex="0" role="region" aria-label="How to read it and competitors (scrolls with the arrow keys)">`. It has a visible `:focus-visible` ring inset by 3 px, because the card clips overflow. The legend's "Keys" line gains one sentence saying Tab reaches the column and the arrows scroll it there.
+- **Tab loop** (`main.js`):
+  - The new `turntableFocusables()` lists the visible, enabled buttons, then `#turntable-foot`, in page order.
+  - Tab from Close now reaches the column, Tab from the column wraps to the first button, and Shift+Tab from the first button goes to the column.
+  - Each opening resets the column's `scrollTop` to 0.
+- **Arrow keys** (`main.js`, `onTurntableKey`):
+  - While focus is in the column, the four arrow keys return before the camera step without `preventDefault`, so the browser scrolls the column.
+  - Esc still closes, and + / − still zoom.
+  - With focus elsewhere in the card, the arrows move the camera as before.
+- **Evidence:** a source-text guard checks the attributes, `turntableFocusables` and the scroll-key hand-off.
+- **NOT TESTED:** real keyboard focus order, scrolling with the keyboard, the focus ring, and how a screen reader announces the region inside the dialog.
+
+### Non-blocking item fixed: focus fallback
+
+`hideTurntableOverlay` now tries the opener, then checks `document.activeElement`. If the opener refused focus (for example, it is visible but its pane is hidden or made inert by another layer), focus goes to `#map-heading` (`tabindex="-1"`). Focus is never left on the hidden view. **NOT TESTED** in a browser.
+
+### Not attempted
+
+The pixel-parity and blend item (review finding 6: visual parity at fade 1, and the nonlinear source-over fade) is unchanged and remains an **open residual risk**. It cannot be verified without a browser.
+
+### Section 8 correction
+
+The limitation "the legend/list column … is not a Tab stop" no longer applies after B4.
+
+### Checks (run in the worktree after the repair commits)
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` (pinned WSL .NET) | **PASS**: `Build succeeded. 0 Warning(s) 0 Error(s)` |
+| 2 | `/home/jer/.local/node/bin/node build/2d-gate/module-graph.mjs` | **PASS**: `MODULE-GRAPH PASS: 41 modules, acyclic, all reachable from main.js, 1 module script tag` |
+| 3 | `/home/jer/.local/node/bin/node tests/crop-turntable/turntable.test.mjs` | **PASS**: `crop-turntable: 44 checks PASS` (original 30 unchanged + 10 Option A + 4 repair) |
+| 4 | `git diff --check 503556ee… HEAD` | **PASS**: exit 0, no output |
+| 5 | `sha256sum Tools/MultiRackSitkaP1Lab/.p0ref/SitkaLab.Core.dll` | **PASS**: `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` |
+| 6 | `git diff --name-only 503556ee… HEAD` | **PASS**: the same six allowed paths as before |
+
+New checks:
+
+1. A measured in-progress 2.5D tilt is honoured during the overhead snap, tested pure and live through the real `openTurntable`. A settled overhead camera still starts straight down, and no angle means the overhead fallback.
+2. Different zooms give clearly different start distances: the anchors, ≈ 2.297 against 4 differing by more than 15%, every 2D step more than 2% nearer than the previous one, and 61 log-spaced 2.5D zooms strictly decreasing and within bounds.
+3. The flat 2D map starts straight overhead at every 2D zoom step, with any flags.
+4. Source-text guards for B1, B3 and B4. They do not prove browser behaviour.
+
+Not run, per the packet: `2d-gate.sh`, screenshot matrices, Core.Tests, Phase1.Save.Tests, `selftest.sh`, Unity. No browser, server or port was used.
+
+### Still NOT TESTED after this round
+
+- Browser layout at all sizes.
+- The chrome fade and its reversal.
+- Real keyboard focus order and scrolling.
+- Screen-reader output.
+- Focus return.
+- WebGL look and blend parity.
+- Other UI suites outside `tests/crop-turntable`.
