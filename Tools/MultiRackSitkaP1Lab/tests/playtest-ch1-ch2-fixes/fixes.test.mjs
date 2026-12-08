@@ -62,7 +62,7 @@ assert.match(planting.note, /pick European beech and tick Add 8-year shelter.*fi
 assert.match(planting.note, /you can choose Sessile oak instead—the game never stops you/);
 assert.match(planting.note, /exposed to wind \(storms are switched off in this scenario, but windthrow is a real risk, and later scenarios test it\)/);
 assert.match(planting.note, /bramble and bracken grow thick/);
-assert.deepEqual(planting.check, { id: 'broadleafPlantQueued' }, 'either broadleaf completes the planting step: oak is never locked out');
+assert.deepEqual(planting.check, { all: [{ id: 'woodlandIsStarter' }, { id: 'broadleafPlantQueued' }] }, 'either broadleaf completes the planting step: oak is never locked out');
 assert.deepEqual([.099, .10, .349, .35, .649, .65, 1].map(lightWord),
   ['Very shaded', 'Low', 'Low', 'Moderate', 'Moderate', 'Bright', 'Bright']);
 assert.match(interactive, /Simulated light \(Light Index 0\.0–1\.0\) · < 0\.10 Very shaded · 0\.10–< 0\.35 Low · 0\.35–< 0\.65 Moderate · ≥ 0\.65 Bright/);

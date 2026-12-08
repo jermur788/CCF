@@ -6,10 +6,8 @@
 // original lessonId and step ids (formerly Chapter 2), so the encyclopedia deep links, its progressive discovery and any
 // stored progress keep working. Stages 4 and 5 are the extra named exports below.
 //
-// Stage 3 keeps Chapter 2's long-standing design choice: it declares no `starter` and no `simplify`, so starting it never
-// replaces the player's woodland and the Regeneration lens, Plant and Spot Clear stay visible. Its checks are all relative
-// (planting since the step's baseline, the engine's own review year). Stages 4 and 5 declare the Scenario 1 starter because
-// their milestones are years on the scenario's own calendar (the starter begins at ecological Year 0).
+// Stages 3 to 5 use the same Scenario 1 woodland as Stages 1 and 2. Stage 3 still uses the engine's suggested review
+// year and leaves the Regeneration lens, Plant and Spot Clear visible.
 //
 // Engine facts the copy relies on (src/Core/MultiArea/Phase2Models.cs, Phase2Rules.cs; the encyclopedia quotes the same):
 // - Light Index 0 (deep shade) to 1 (open ground); the panel's words are < 0.10 Very shaded, 0.10–0.35 Low, 0.35–0.65
@@ -30,6 +28,8 @@
 const PLANT_QUEUED_CHECK = Object.freeze({ id: 'broadleafPlantQueued' });
 const PLANT_PLAN_DONE_CHECK = Object.freeze({ id: 'plantingCompletedSinceBaseline' });
 
+// The starter is created storms-off. At this base the engine omits the setting when storms are off, so the page
+// payload cannot reliably distinguish a storms-on woodland.
 // Identical to the Stage 1 starter in 01-reading-releasing.js (lesson modules import nothing, so it is repeated here).
 const STARTER = Object.freeze({
   widthM: 40, lengthM: 40, laneCount: 2, startAgeYears: 25, stemsPerHa: 1800, seed: 20261130,
@@ -48,13 +48,14 @@ export const LESSON = Object.freeze({
   availability: 'available',
   scenarioId: 'scenario-1',
   stage: 3,
+  starter: STARTER,
   title: 'Stage 3: Early Underplanting with Shade-Tolerant Beech',
   // Locked owner rule (UI Redesign Slice 2): Stage 3 adds the Regeneration lens; Harvesting and Habitat stay hidden in
   // Scenario 1. This limits lenses only; Plant and Spot Clear stay available.
   chapterLabel: 'Stage 3',
   lenses: LENSES,
   blurb: 'Year 8 to 12. Read the light on the forest floor, plant a few young European beech with tree shelters in dappled pockets, and weigh up why oak waits for brighter light.',
-  intro: 'A continuous-cover woodland keeps its cover by growing the next generation underneath the old one. In this stage you will read how much light reaches the forest floor, then plant a couple of young European beech—a tree that copes with shade—with 8-year tree shelters against deer. Sessile oak needs far brighter light. You can still plant oak now if you find a bright enough spot, but opening a wide gap for it this early has real costs, which this stage explains. Oak gets its own turn in Stage 4. This stage works on the woodland you have open and never replaces it.',
+  intro: 'A continuous-cover woodland keeps its cover by growing the next generation underneath the old one. In this stage you will read how much light reaches the forest floor, then plant a couple of young European beech—a tree that copes with shade—with 8-year tree shelters against deer. Sessile oak needs far brighter light. You can still plant oak now if you find a bright enough spot, but opening a wide gap for it this early has real costs, which this stage explains. Oak gets its own turn in Stage 4. Continue with your Scenario 1 starter woodland.',
   completion: Object.freeze({
     title: 'Stage 3 complete',
     note: 'In Stage 4 you will widen the light gradually over three review cycles and bring in Sessile oak.',
@@ -92,7 +93,7 @@ export const LESSON = Object.freeze({
       how: 'In the Regeneration lens choose Plant in the tools rail on the left, then click a planting point in a dappled pocket. Pick European beech, tick Add 8-year shelter (and Spot-clear ~1 m² if the ground is weedy), then click Queue to Work Plan. Repeat for one or two more spots. Nothing changes in the woodland until the plan is executed.',
       why: 'Underplanting shade-tolerant beech makes use of the light your thinnings have already made, without opening the stand to wind. Shelters matter because deer browsing is one of the commonest reasons young broadleaves fail.',
       // Either broadleaf completes this step: oak is never locked out, only explained.
-      check: PLANT_QUEUED_CHECK,
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, PLANT_QUEUED_CHECK]) }),
       spotlight: 'lens:regeneration',
       showMe: Object.freeze({ lens: 'regeneration', focusId: 'mode-plant' }),
     }),
@@ -103,7 +104,7 @@ export const LESSON = Object.freeze({
       note: 'Open the Work Plan and check the planting lines and any shelter or spot-clear lines. Approve it, then Execute. Only Execute plants the saplings, fits the shelters and clears the spots; until then the woodland is unchanged.',
       how: 'Open the Work Plan tab and expand Pending Tree Orders to check the planting and any extras. Click Approve, then click Execute and confirm. Look for the new saplings and their shelters on the map once the work is carried out.',
       why: 'Planning, approval and execution are separate so you can check the weight of the work before committing. The same gate applies to planting as to felling.',
-      check: PLANT_PLAN_DONE_CHECK,
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, PLANT_PLAN_DONE_CHECK]) }),
       baselineFrom: 'choose-planting',
       progress: Object.freeze({ kind: 'plantExecution' }),
       spotlight: 'workplan',
@@ -118,7 +119,7 @@ export const LESSON = Object.freeze({
       how: 'Click Advance Year at the top right once for each year, or open More time choices (the arrow beside it) and choose Skip to Review. Skip to Review stops early if the Work Plan still has orders in it.',
       why: 'A review cycle shows whether the young trees survived, grew and stayed protected. Checking too soon tells you very little; waiting too long lets competition close over them.',
       // The engine's own suggested review year, captured when the step opens (no year arithmetic in the browser).
-      check: Object.freeze({ id: 'yearReachedReviewTarget' }),
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'yearReachedReviewTarget' })]) }),
       showMe: Object.freeze({ focusId: 'advance' }),
     }),
     Object.freeze({
@@ -327,7 +328,7 @@ export const STAGE_5 = Object.freeze({
       id: 'compare-0-50',
       kind: 'read',
       prompt: 'Compare Year 0 with Year 50.',
-      note: 'In History, compare the first recorded year with Year 50: basal area, average diameter, living trees, and the thinnings in between. Be honest about what you see. Your Crop Trees should be far bigger, and the beech and oak you planted are a developing understorey—young trees climbing towards the middle of the canopy, not yet great mature oaks. Oak can live for centuries; at 50 years this woodland’s change is only well begun.',
+      note: 'In History, compare the first recorded year with Year 50: basal area, quadratic mean DBH, living trees, and the thinnings in between. Be honest about what you see. Your Crop Trees should be far bigger, and the beech and oak you planted are a developing understorey—young trees climbing towards the middle of the canopy, not yet great mature oaks. Oak can live for centuries; at 50 years this woodland’s change is only well begun.',
       how: 'In History, keep Overview charts selected and read the lines from Year 0 to Year 50, then click a few recorded years to read what happened in them. Choose Finish Scenario 1 when you are ready.',
       why: 'Continuous-cover forestry is judged over decades. Seeing where the woodland started, and how slowly its next generation grows, is what sets your expectations for the decades still to come.',
       historyTip: true,

@@ -1072,6 +1072,15 @@ async function createStarterQuietly(starter) {
 
 export function initTutorial() {
   progress = load();
+  for (const [lessonId, entry] of Object.entries(progress.lessons)) {
+    const lesson = lessonById(lessonId);
+    if (!isStartable(lesson) || !entry.completed) continue;
+    const unfinished = firstOpenStep(lesson, entry);
+    if (!unfinished) continue;
+    // A revised lesson can add required steps after the player finished an earlier version.
+    entry.completed = false;
+    entry.activeStepId = unfinished.id;
+  }
   byId('learn-storage-note').textContent = CHROME.storageNote;
 }
 

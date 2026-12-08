@@ -54,8 +54,7 @@ assert.equal(STAGE_1.starter.economyEnabled, false);
 assert.equal(STAGE_1.starter.laneCount, 2);
 assert.equal(STAGE_1.starter.speciesMix, 'PureSitka');
 assert.equal(STAGE_1.starter.stormModel, 0);
-for (const stage of [STAGE_2, STAGE_4, STAGE_5]) assert.deepEqual({ ...stage.starter }, { ...STAGE_1.starter }, stage.lessonId + ' starter');
-assert.equal('starter' in STAGE_3, false, 'Stage 3 keeps Chapter 2\'s rule: it never replaces the open woodland');
+for (const stage of [STAGE_2, STAGE_3, STAGE_4, STAGE_5]) assert.deepEqual({ ...stage.starter }, { ...STAGE_1.starter }, stage.lessonId + ' starter');
 assert.deepEqual(STAGE_1.lenses, ['woodland', 'trees']);
 assert.deepEqual(STAGE_2.lenses, ['woodland', 'trees']);
 for (const stage of [STAGE_3, STAGE_4, STAGE_5]) assert.deepEqual(stage.lenses, ['woodland', 'trees', 'regeneration']);
@@ -197,6 +196,22 @@ ok('all 26 action steps pass on a matching engine state and fail on an untouched
 // Stage-specific check behaviour.
 const stepOf = (lesson, id) => lesson.steps.find((s) => s.id === id);
 const blank = () => passingState({ all: [] }).facts;
+for (const step of STAGE_3.steps.filter((step) => step.kind === 'action')) {
+  assert.ok(leaves(step.check, 0).some(({ id }) => id === 'woodlandIsStarter'), step.id + ' requires the starter');
+}
+const reviewSpec = bind(stepOf(STAGE_3, 'advance-regen').check, STAGE_3);
+const { facts: reviewFacts, baseline: reviewBaseline } = passingState(reviewSpec);
+assert.equal(evaluateCheck(reviewSpec, snapshotOf(reviewFacts), reviewBaseline), true);
+assert.equal(evaluateCheck(reviewSpec, snapshotOf(reviewFacts, { recipe: { ...RECIPE, seed: 1 } }), reviewBaseline), false);
+assert.equal(evaluateCheck(reviewSpec, snapshotOf(reviewFacts, { economyEnabled: true }), reviewBaseline), false);
+
+for (const [stage, id] of [[STAGE_1, 'historyOpen'], [STAGE_1, 'growthResponse'], [STAGE_1, 'historyFinale'],
+  [STAGE_2, 'compare1'], [STAGE_5, 'compare-0-50']]) {
+  const { prompt, note, how, why } = stepOf(stage, id);
+  const copy = [prompt, note, how, why].join(' ');
+  assert.doesNotMatch(copy, /(?:avg\.?|average) diameter/i, id + ' uses the History metric');
+  assert.match(copy, /quadratic mean DBH/i, id + ' names the chart reading');
+}
 const plantSpec = bind(stepOf(STAGE_3, 'choose-planting').check, STAGE_3);
 for (const speciesId of ['beech', 'sessile-oak']) {
   assert.equal(evaluateCheck(plantSpec, snapshotOf({ ...blank(), orders: [{ kind: 'Plant', speciesId }] }), null), true,
@@ -494,6 +509,23 @@ async function startRunner(label, stored) {
   assert.deepEqual(touched, [STORAGE_KEY], 'the runner touched only the tutorial key: ' + JSON.stringify(touched));
   for (const [key, value] of Object.entries(DECOYS)) assert.equal(ctx.memory.get(key), value, key + ' untouched');
   ok('runner resumes an old-shape state at the first unfinished step, keeps recorded ids and touches no other storage key');
+}
+{
+  const lessonId = STAGE_1.lessonId;
+  const legacy = { ...oldShape.lessons[lessonId], completed: true, activeStepId: 'reviewPlan',
+    completedStepIds: [...STAGE_1.steps.filter((step) => step.id !== 'habitat').map((step) => step.id), 'wave2'] };
+  const ctx = await startRunner('completed-legacy', { ...oldShape, lessons: { [lessonId]: legacy } });
+  ctx.viewOver.woodlandSummary = { habitatTreeCount: 0 };
+  ctx.render(0);
+  ctx.flush();
+  assert.equal(ctx.stepOnCard(), 'habitat');
+  const kept = ctx.progress().lessons[lessonId];
+  assert.equal(kept.completed, false);
+  assert.equal(kept.activeStepId, 'habitat');
+  assert.deepEqual(kept.completedStepIds, legacy.completedStepIds);
+  assert.deepEqual(kept.baselines.wave1, legacy.baselines.wave1);
+  assert.deepEqual(kept.thenSnapshot, legacy.thenSnapshot);
+  ok('legacy completion resumes at Habitat Trees and preserves previous progress and the Then snapshot');
 }
 {
   // Stage 2 shows Stage 1's Then picture of the first Crop Tree (thenNowFrom); the menu is grouped by scenario.

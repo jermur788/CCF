@@ -1,13 +1,10 @@
-// CCF Multi 2D — Tutorial 1 opening introduction + "Mark & release 4–6 Crop Trees" flow fix acceptance driver
+// CCF Multi 2D tutorial introduction, Habitat Trees and first thinning acceptance driver
 // (MULTI-2D-TUTORIAL-INTRO-FLOW-FIX-20261201). Headless native Chromium over CDP at 1920x1080 and 1280x720; Microsoft Edge
 // is not installed on the Linux host. Every run gets a fresh sitkap1-ui process and a fresh browser profile.
 //
-//   intro   three-page introduction: Page 1 of 3 → 2 of 3 → 3 of 3, Back, no lesson before page 3, "rack" not "lane",
-//           revisitable from Learn, opening:'none' keeps it closed after reload.
-//   single  Tutorial 1 through wave1 with 6 Crop Trees and 1–2 removals each, live progress checked against the engine
-//           after every mark and add, one Work Plan execution, tutorial advances past wave1 and execute1.
-//   multi   the same with two executions, where the 4th Crop mark lands AFTER the last execution (the path that stalled
-//           on the base build), tutorial advances without any further execution.
+//   intro   painted introduction navigation, Begin to Starting Menu, and replay from the menu.
+//   single  Stage 1 through Habitat Trees and wave1 with two Crop Trees and two removals, then one Work Plan execution.
+//   multi   two executions while wave1 is active, then the second Crop mark advances without further execution.
 //
 // Usage: node tests/tutorial-flow-fix/drive-tutorial-flow.mjs [evidence-dir] [mode ...]
 // Build first: dotnet build src/Ui/SitkaP1.Ui.csproj -c Release (SDK 8.0.133 via global.json).
@@ -42,7 +39,7 @@ const helpers = (p) => {
   const chapter = async () => (await stored())?.lessons?.[LESSON] || null;
   const domStep = () => js(`document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') || null`);
   const pane = () => js(`document.getElementById('side').getAttribute('data-pane')`);
-  const openLearn = async () => { if ((await pane()) !== 'learn') await click('[data-pane-button="learn"]'); };
+  const openLearn = async () => { if ((await pane()) !== 'learn') await click('#learn-open'); };
   const waitStep = (id, timeout = 30000) => wait(`document.querySelector('#learn-step [data-tutorial-step]')?.getAttribute('data-tutorial-step') === ${S(id)}`, 'step ' + id, timeout);
   const progressLines = () => js(`Object.fromEntries([...document.querySelectorAll('[data-tutorial-progress] [data-progress-key]')]
     .map((n) => [n.dataset.progressKey, { value: Number(n.dataset.value), target: n.dataset.target === '' ? null : Number(n.dataset.target), text: n.textContent }]))`);
@@ -55,7 +52,8 @@ const helpers = (p) => {
     const v = (await view()).view;
     const area = v.areas.find((a) => a.areaId === areaId);
     const planned = new Set([...v.pending, ...(v.approved?.orders || [])].map((o) => o.treeId));
-    const eligible = area.trees.filter((t) => t.isLiving && !area.cropTreeIds.includes(t.treeId) && !planned.has(t.treeId));
+    const eligible = area.trees.filter((t) => t.isLiving && !area.cropTreeIds.includes(t.treeId) &&
+      !area.habitatTreeIds?.includes(t.treeId) && !planned.has(t.treeId));
     eligible.sort((a, b) => Math.hypot(a.xm - x, a.zm - z) - Math.hypot(b.xm - x, b.zm - z));
     for (const tree of eligible.slice(0, 14)) {
       const point = await js(`(() => {
@@ -96,7 +94,7 @@ const helpers = (p) => {
   }
 
   async function approveAndExecute() {
-    await click('[data-pane-button="plan"]');
+    await click('#workplan-open');
     await wait(`!document.getElementById('approve').hidden && !document.getElementById('approve').disabled`, 'Approve available', 20000);
     await click('#approve');
     await wait(`!document.getElementById('execute').hidden && !document.getElementById('execute').disabled`, 'Execute available', 20000);
@@ -110,126 +108,60 @@ const helpers = (p) => {
   return { view, stored, chapter, domStep, pane, openLearn, waitStep, progressLines, progressKind, pickNear, markCrop, addCompetitors, approveAndExecute };
 };
 
-const introState = (p) => p.js(`(() => {
-  const d = document.getElementById('tutorial-opening');
-  const r = d.getBoundingClientRect();
-  return { open: d.open, page: document.getElementById('tutorial-intro-page')?.textContent || null,
-    title: document.getElementById('tutorial-opening-title').textContent,
-    back: Boolean(d.querySelector('#tutorial-intro-back')), next: Boolean(d.querySelector('#tutorial-intro-next')),
-    choices: [...d.querySelectorAll('[data-tutorial-opening]')].map((b) => b.textContent.trim()),
-    text: d.innerText, focused: document.activeElement?.id || document.activeElement?.getAttribute('data-tutorial-opening') || null,
-    fits: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5,
-    pageScroll: document.documentElement.scrollWidth > innerWidth,
-    lessonStep: Boolean(document.querySelector('#learn-step [data-tutorial-step]')),
-    promptShown: !document.getElementById('tutorial-prompt').hidden };
-})()`);
+const INTRO = '#intro-screen';
+const NEXT = INTRO + ' [data-intro-page]:not([hidden]) [data-intro-next]';
+const BACK = INTRO + ' [data-intro-page]:not([hidden]) [data-intro-back]';
+const BEGIN = INTRO + ' [data-intro-page]:not([hidden]) [data-intro-begin]';
 
-const noLaneWording = (text) => !/\blanes?\b/i.test(text) && !/\bareas?\b/i.test(text);
+const introPage = (p) => p.js(`document.querySelector('#intro-screen[open] [data-intro-page]:not([hidden])')?.dataset.introPage`);
+const waitIntro = (p) => p.wait(`document.getElementById('intro-screen').open`, 'introduction');
+const waitMenu = (p) => p.wait(`!document.getElementById('start-menu').hidden`, 'Starting Menu');
 
-// Walks the introduction to page 3 from page 1, checking each page. Returns the concatenated text of all three pages.
-async function walkIntro(p, vp, where) {
-  const pages = [];
-  let s = await introState(p);
-  check(s.open && s.page === 'Page 1 of 3' && !s.back && s.next && s.choices.length === 0,
-    `${vp} ${where}: introduction opens at Page 1 of 3 with Next, no Back and no start choices`, s);
-  check(!s.lessonStep && !s.promptShown, `${vp} ${where}: no lesson step is entered on page 1`, s);
-  check(s.fits && !s.pageScroll, `${vp} ${where}: page 1 fits the viewport without horizontal scroll`, s);
-  pages.push(s.text);
-  await p.click('#tutorial-intro-next');
-  s = await introState(p);
-  check(s.page === 'Page 2 of 3' && s.back && s.next && s.choices.length === 0 && s.focused === 'tutorial-intro-next',
-    `${vp} ${where}: Next shows Page 2 of 3 with Back and Next`, s);
-  check(s.fits, `${vp} ${where}: page 2 fits the viewport`, s);
-  pages.push(s.text);
-  await p.click('#tutorial-intro-back');
-  s = await introState(p);
-  check(s.page === 'Page 1 of 3' && !s.back, `${vp} ${where}: Back from page 2 returns to Page 1 of 3`, s);
-  await p.click('#tutorial-intro-next');
-  await p.click('#tutorial-intro-next');
-  s = await introState(p);
-  check(s.page === 'Page 3 of 3' && s.back && !s.next &&
-    JSON.stringify(s.choices) === JSON.stringify(['Start Guided Tutorial', 'Just Show Me the Controls', 'Explore on My Own']),
-  `${vp} ${where}: Page 3 of 3 offers the three start choices and Back`, s);
-  check(s.fits, `${vp} ${where}: page 3 fits the viewport`, s);
-  check(!s.lessonStep && !s.promptShown, `${vp} ${where}: still no lesson step before a page-3 choice`, s);
-  pages.push(s.text);
-  await p.click('#tutorial-intro-back');
-  s = await introState(p);
-  check(s.page === 'Page 2 of 3', `${vp} ${where}: Back from page 3 returns to Page 2 of 3`, s);
-  await p.click('#tutorial-intro-next');
-  const all = pages.join('\n');
-  check(/\brack/i.test(all) && noLaneWording(all), `${vp} ${where}: introduction says "rack" and never "lane" or "area"`, all.match(/\b(lanes?|areas?)\b/gi));
-  return all;
+async function beginFromIntro(p) {
+  await waitIntro(p);
+  await p.click(NEXT);
+  await p.click(NEXT);
+  await p.click(BEGIN);
+  await waitMenu(p);
 }
-
-// ---- mode: intro ----------------------------------------------------------------------------------------------------------
 
 async function runIntro(p, vp, width) {
   const h = helpers(p);
-  await p.wait(`document.getElementById('tutorial-opening').open`, 'introduction dialog on first open');
-  if (width === 1920) {
-    const file = await p.shot(join(output, 'intro-page1-1920x1080.png'));
-    log('SHOT ' + file);
-  }
-  const text = await walkIntro(p, vp, 'first open');
-  check(/continuous-cover forestry/i.test(text) && /Crop Trees/.test(text) && /Work Plan/.test(text) && /Sitka spruce/.test(text),
-    `${vp}: pages cover CCF, the cycle and this Sitka woodland with its Work Plan`);
-  // Escape closes without a choice; Learn shows the introduction again from page 1.
-  await p.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await p.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await pause(300);
-  let s = await introState(p);
-  check(!s.open && ((await h.stored())?.opening ?? null) === null, `${vp}: Escape closes the introduction without recording a choice`, s);
-  await p.click('[data-pane-button="learn"]');
-  await pause(300);
-  s = await introState(p);
-  check(s.open && s.page === 'Page 1 of 3', `${vp}: choosing Learn before any choice shows the introduction at Page 1 of 3`, s);
-  // The top-bar Learn button is the second trigger for the same behaviour.
-  await p.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await p.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await pause(300);
-  check(!(await introState(p)).open && ((await h.stored())?.opening ?? null) === null, `${vp}: Escape closes it again without a choice`);
-  await p.click('#learn-open');
-  await pause(300);
-  s = await introState(p);
-  check(s.open && s.page === 'Page 1 of 3', `${vp}: the top-bar Learn button before any choice also shows the introduction at Page 1 of 3`, s);
-  await p.click('#tutorial-intro-next');
-  await p.click('#tutorial-intro-next');
-  await p.click('[data-tutorial-opening="none"]');
-  s = await introState(p);
-  const progress = await h.stored();
-  check(!s.open && progress?.opening === 'none' && progress.activeLessonId === null, `${vp}: Explore on My Own closes it, records 'none' and starts nothing`, { s, progress });
-  // Revisit from the Learn menu at any time.
-  await h.openLearn();
-  check(await p.js(`Boolean(document.querySelector('[data-tutorial-intro-entry] #tutorial-intro-open'))`), `${vp}: Learn menu offers "Read the introduction"`);
-  await p.click('#tutorial-intro-open');
-  await walkIntro(p, vp, 'reopened from Learn');
-  await p.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await p.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await pause(300);
-  check((await h.stored())?.opening === 'none', `${vp}: closing a revisit keeps the recorded choice`);
-  // The shared seed for non-tutorial drivers is opening:'none'; after a reload the introduction must stay closed.
-  await p.cdp.send('Page.reload');
-  await p.wait(`document.getElementById('year-value') && document.getElementById('year-value').textContent !== '–'`, 'reloaded view', 30000);
-  await pause(800);
-  s = await introState(p);
-  check(!s.open, `${vp}: with opening 'none' stored, the introduction stays closed after reload`, s);
+  await waitIntro(p);
+  check(await introPage(p) === '1', `${vp}: introduction starts on page 1`);
+  if (width === 1920) log('SHOT ' + await p.shot(join(output, 'intro-page1-1920x1080.png')));
+  await p.click(NEXT);
+  check(await introPage(p) === '2', `${vp}: Next opens page 2`);
+  await p.click(BACK);
+  check(await introPage(p) === '1', `${vp}: Back returns to page 1`);
+  await p.click(NEXT);
+  await p.click(NEXT);
+  check(await introPage(p) === '3' && (await h.stored())?.activeLessonId == null,
+    `${vp}: page 3 opens before any lesson starts`);
+  await p.click(BACK);
+  check(await introPage(p) === '2', `${vp}: Back from page 3 returns to page 2`);
+  await p.click(NEXT);
+  await p.click(BEGIN);
+  await waitMenu(p);
+  check((await h.stored())?.activeLessonId == null, `${vp}: Begin opens the Starting Menu before any lesson starts`);
+  await p.click('#start-replay-intro');
+  await waitIntro(p);
+  check(await introPage(p) === '1', `${vp}: replay starts on page 1`);
+  await beginFromIntro(p);
 }
-
-// ---- modes: single / multi ------------------------------------------------------------------------------------------------
 
 async function startGuided(p, vp) {
   const h = helpers(p);
-  await p.wait(`document.getElementById('tutorial-opening').open`, 'introduction dialog');
-  await p.click('#tutorial-intro-next');
-  await p.click('#tutorial-intro-next');
-  check((await h.stored())?.activeLessonId == null, `${vp}: Tutorial 1 has not started before the page-3 choice`);
-  await p.click('[data-tutorial-opening="guided"]');
+  await beginFromIntro(p);
+  check((await h.stored())?.activeLessonId == null, `${vp}: the guided tutorial waits for the menu choice`);
+  await p.click('#start-guided');
   await p.wait(`!document.getElementById('woodland-dialog').open && !document.documentElement.classList.contains('busy') && document.getElementById('year-value').textContent === '0'`, 'starter woodland', 40000);
   await h.openLearn();
-  await h.waitStep('observe');
+  await h.waitStep('camera');
   const v = (await h.view()).view;
   check(v.woodlandSummary.livingCount === 288 && v.areas.length === 2, `${vp}: Start Guided Tutorial creates the 2-rack starter and opens Step 1`, v.woodlandSummary);
+  await p.click('#tutorial-continue');
+  await h.waitStep('observe');
   await p.click('#tutorial-continue');
   await h.waitStep('trees');
   await p.click('#tutorial-continue');
@@ -253,65 +185,50 @@ async function checkWaveProgress(p, h, vp, label) {
   await p.wait(`document.querySelector('[data-tutorial-progress="cropRelease"]')`, 'wave1 progress lines', 10000).catch(() => null);
   const want = await expectedRelease(h);
   const got = await h.progressLines();
-  const tick = (n) => (n >= 4 ? ' ✓' : '');
-  return check(got.crops?.value === want.crops && got.fells?.value === want.fells && got.crops?.target === 4 && got.fells?.target === 4 &&
-    got.crops.text === 'Crop Trees marked: ' + want.crops + ' of 4' + tick(want.crops) &&
-    got.fells.text === 'Trees chosen to fell (in the Work Plan or already felled): ' + want.fells + ' of 4' + tick(want.fells),
+  const tick = (n) => (n >= 2 ? ' ✓' : '');
+  return check(got.crops?.value === want.crops && got.fells?.value === want.fells && got.crops?.target === 2 && got.fells?.target === 2 &&
+    got.crops.text === 'Crop Trees marked: ' + want.crops + ' of 2' + tick(want.crops) &&
+    got.fells.text === 'Trees chosen to fell (in the Work Plan or already felled): ' + want.fells + ' of 2' + tick(want.fells),
   `${vp}: live progress after ${label} matches the engine (Crop Trees ${want.crops}, chosen to fell ${want.fells})`, { want, got });
 }
 
-const POINTS = (r1, r2) => [[r1, 6, 8], [r2, 26, 8], [r1, 14, 20], [r2, 34, 20], [r1, 6, 32], [r2, 26, 32]];
+async function reachWave1(p, h, r1, r2) {
+  const first = await h.pickNear(r1, 6, 8);
+  await h.markCrop(first);
+  await h.waitStep('mark');
+  await h.addCompetitors(1);
+  await h.waitStep('habitat');
+  await h.pickNear(r2, 34, 20);
+  await p.click('#habitat-button');
+  await h.waitStep('wave1');
+  return first;
+}
 
 async function runSingle(p, vp, width) {
   const h = helpers(p);
   const [r1, r2] = await startGuided(p, vp);
-  const points = POINTS(r1, r2);
-  // Opening steps: first Crop Tree, its competitors, 1 removal.
-  const first = await h.pickNear(...points[0]);
-  await h.markCrop(first);
-  await h.waitStep('mark');
-  await h.addCompetitors(1);
-  await h.waitStep('wave1');
+  await reachWave1(p, h, r1, r2);
   check(await h.progressKind() === 'cropRelease', `${vp}: wave1 step card shows the live progress indicator`);
   await checkWaveProgress(p, h, vp, 'entering wave1');
-  // Crop Trees 2 and 3 with one removal each: progress increments per tree, the step waits.
-  for (const n of [1, 2]) {
-    const id = await h.pickNear(...points[n]);
-    await h.markCrop(id);
-    await checkWaveProgress(p, h, vp, `Crop mark ${n + 1}`);
-    await h.addCompetitors(1);
-    await checkWaveProgress(p, h, vp, `removal for Crop Tree ${n + 1}`);
-  }
-  // In-progress evidence: the wave1 step card with its live progress lines at 3 of 4 Crop Trees.
+  const second = await h.pickNear(r2, 26, 8);
+  await h.markCrop(second);
+  check((await h.domStep()) === 'wave1' && (await h.chapter()).activeStepId === 'wave1',
+    `${vp}: two Crop Trees with one chosen removal keep wave1 active`);
+  await checkWaveProgress(p, h, vp, 'Crop mark 2');
   if (width === 1920) {
     await h.openLearn();
     await p.wait(`document.querySelector('#learn-step [data-tutorial-progress="cropRelease"]')?.getBoundingClientRect().height > 0`, 'visible wave1 progress', 10000);
-    const shown = await h.progressLines();
-    check(shown.crops?.value === 3 && shown.fells?.value === 3, `${vp}: progress card visible at 3 of 4 Crop Trees for the in-progress screenshot`, shown);
     const file = await p.shot(join(output, 'crop-release-progress-1920x1080.png'));
     log('SHOT ' + file);
   }
-  // Crop Tree 4: four marked but only three removals chosen — the step must NOT advance on the mark alone (the base did).
-  const fourth = await h.pickNear(...points[3]);
-  await h.markCrop(fourth);
-  await pause(600);
-  check((await h.domStep()) === 'wave1' && (await h.chapter()).activeStepId === 'wave1',
-    `${vp}: 4 Crop Trees with 3 chosen removals keeps wave1 active (no advance on Crop marks alone)`);
-  await checkWaveProgress(p, h, vp, 'Crop mark 4');
+  await reselect(p, second);
   await h.addCompetitors(1);
   await h.waitStep('execute1', 15000);
-  check(true, `${vp}: wave1 completes once 4 Crop Trees and 4 chosen removals exist in the engine`);
   check(await h.progressKind() === 'planExecution', `${vp}: execute1 shows Work Plan progress`);
-  // Crop Trees 5 and 6, two removals each, then one Work Plan execution for everything.
-  for (const n of [4, 5]) {
-    const id = await h.pickNear(...points[n]);
-    await h.markCrop(id);
-    await h.addCompetitors(2);
-  }
   const waiting = await h.progressLines();
   const before = (await h.view()).view;
-  check(waiting.waiting?.value === before.pending.length && before.woodlandSummary.cropTreeCount === 6,
-    `${vp}: execute1 shows ${before.pending.length} trees waiting in the Work Plan with 6 Crop Trees marked`, { waiting, pending: before.pending.length });
+  check(waiting.waiting?.value === before.pending.length && before.woodlandSummary.cropTreeCount === 2,
+    `${vp}: execute1 shows ${before.pending.length} trees waiting in the Work Plan with two Crop Trees marked`, { waiting, pending: before.pending.length });
   check((await h.chapter()).activeStepId === 'execute1', `${vp}: nothing advances before the Work Plan is carried out`);
   await h.approveAndExecute();
   await h.openLearn();
@@ -319,8 +236,8 @@ async function runSingle(p, vp, width) {
   const after = (await h.view()).view;
   const done = await h.chapter();
   check(after.pending.length === 0 && after.approved === null && after.source.workRevision === before.source.workRevision + 1 &&
-    done.completedStepIds.includes('wave1') && done.completedStepIds.includes('execute1') && done.activeStepId === 'advance1',
-  `${vp}: single-batch execution advances past "Mark & release" and execute1 to "Advance 4–5 years"`, done.completedStepIds);
+    ['habitat', 'wave1', 'execute1'].every((id) => done.completedStepIds.includes(id)) && done.activeStepId === 'advance1',
+  `${vp}: single-batch execution advances past wave1 and execute1 to advance1`, done.completedStepIds);
   await learnPaneClean(p, vp, 'after the single-batch advance');
   if (width === 1920) {
     const file = await p.shot(join(output, 'crop-release-step-advanced-1920x1080.png'));
@@ -329,16 +246,14 @@ async function runSingle(p, vp, width) {
   await alreadyStarterGuided(p, h, vp);
 }
 
-// Reopening the introduction from Learn and choosing Start Guided Tutorial while already in the starter woodland keeps
-// the woodland and the player's progress instead of creating a new one.
+// Starting the guided tutorial again from the menu keeps an existing starter woodland and its progress.
 async function alreadyStarterGuided(p, h, vp) {
   const before = (await h.view()).view;
-  await h.openLearn();
-  await p.click('#tutorial-intro-open');
-  await p.wait(`document.getElementById('tutorial-opening').open`, 'introduction reopened');
-  await p.click('#tutorial-intro-next');
-  await p.click('#tutorial-intro-next');
-  await p.click('[data-tutorial-opening="guided"]');
+  await p.click('#menu-open');
+  await waitMenu(p);
+  await p.click('#start-replay-intro');
+  await beginFromIntro(p);
+  await p.click('#start-guided');
   await pause(1500);
   await p.wait(`!document.documentElement.classList.contains('busy')`, 'idle after guided', 15000);
   const after = (await h.view()).view;
@@ -346,7 +261,7 @@ async function alreadyStarterGuided(p, h, vp) {
   check(after.sessionId === before.sessionId && after.source.workRevision === before.source.workRevision &&
     after.source.ecologicalYear === before.source.ecologicalYear && after.woodlandSummary.cropTreeCount === before.woodlandSummary.cropTreeCount &&
     after.woodlandSummary.livingCount === before.woodlandSummary.livingCount && chapter.activeStepId === 'advance1' &&
-    !(await introState(p)).open,
+    !(await introPage(p)),
   `${vp}: Start Guided Tutorial from the reopened introduction keeps the existing starter woodland and the current step`,
   { before: [before.sessionId, before.source.workRevision, before.source.ecologicalYear, before.woodlandSummary], after: [after.sessionId, after.source.workRevision, after.source.ecologicalYear, after.woodlandSummary], step: chapter.activeStepId });
 }
@@ -354,53 +269,36 @@ async function alreadyStarterGuided(p, h, vp) {
 async function runMulti(p, vp) {
   const h = helpers(p);
   const [r1, r2] = await startGuided(p, vp);
-  const points = POINTS(r1, r2);
-  const first = await h.pickNear(...points[0]);
-  await h.markCrop(first);
-  await h.waitStep('mark');
-  await h.addCompetitors(2);
-  await h.waitStep('wave1');
-  const second = await h.pickNear(...points[1]);
-  await h.markCrop(second);
-  await h.addCompetitors(1);
-  await checkWaveProgress(p, h, vp, 'Crop Tree 2 and its removal');
-  // Batch 1 while still in wave1.
+  const first = await reachWave1(p, h, r1, r2);
+  const startRevision = (await h.view()).view.source.workRevision;
   await h.approveAndExecute();
   await h.openLearn();
-  check((await h.chapter()).activeStepId === 'wave1', `${vp}: batch 1 (2 Crop Trees) executed, wave1 still active`);
-  await checkWaveProgress(p, h, vp, 'batch 1 (felled trees still count)');
-  const third = await h.pickNear(...points[2]);
-  await h.markCrop(third);
+  await h.waitStep('wave1');
+  await checkWaveProgress(p, h, vp, 'batch 1 (the felled tree still counts)');
+
+  // Competitor controls require a Crop Tree. Queue the second batch around the first Crop Tree too, so both batches
+  // can finish before the second Crop mark.
+  await reselect(p, first);
   await h.addCompetitors(1);
-  // Release two more trees BEFORE marking them as Crop Trees, and execute that batch: the 4th Crop mark then lands
-  // after the last execution. On the base build this left the tutorial waiting for an execution that could never come.
-  const fourth = await h.pickNear(...points[3]);
-  await h.addCompetitors(1);
-  const fifth = await h.pickNear(...points[4]);
-  await h.addCompetitors(1);
+  await checkWaveProgress(p, h, vp, 'the second removal is queued');
   await h.approveAndExecute();
   const afterBatch2 = (await h.view()).view;
-  check(afterBatch2.pending.length === 0 && afterBatch2.approved === null && afterBatch2.woodlandSummary.cropTreeCount === 3,
-    `${vp}: batch 2 executed, plan empty, 3 Crop Trees so far`, afterBatch2.woodlandSummary);
+  check(afterBatch2.pending.length === 0 && afterBatch2.approved === null &&
+    afterBatch2.woodlandSummary.cropTreeCount === 1 && afterBatch2.source.workRevision === startRevision + 2,
+    `${vp}: both batches executed with one Crop Tree and an empty plan`, afterBatch2.woodlandSummary);
   await h.openLearn();
-  check((await h.chapter()).activeStepId === 'wave1', `${vp}: wave1 waits for the 4th Crop Tree`);
-  const workRevision = afterBatch2.source.workRevision;
-  // Real crown clicks re-select the released trees, then mark them as Crop Trees.
-  await reselect(p, h, fourth);
-  await h.markCrop(fourth);
+  await h.waitStep('wave1');
+  await checkWaveProgress(p, h, vp, 'batch 2 (both felled trees still count)');
+  const second = await h.pickNear(r2, 26, 8);
+  await h.markCrop(second);
   await h.openLearn();
   await h.waitStep('advance1', 15000);
   const done = await h.chapter();
   const now = (await h.view()).view;
-  check(done.completedStepIds.includes('wave1') && done.completedStepIds.includes('execute1') && done.activeStepId === 'advance1' &&
-    now.source.workRevision === workRevision,
-  `${vp}: multi-batch — the 4th Crop mark after the last execution advances past wave1 and execute1 with no further execution`, done.completedStepIds);
+  check(['habitat', 'wave1', 'execute1'].every((id) => done.completedStepIds.includes(id)) && done.activeStepId === 'advance1' &&
+    now.source.workRevision === afterBatch2.source.workRevision && now.woodlandSummary.cropTreeCount === 2,
+  `${vp}: multi-batch — the second Crop mark after the last execution advances past wave1 and execute1 with no further execution`, done.completedStepIds);
   await learnPaneClean(p, vp, 'after the multi-batch advance');
-  await reselect(p, h, fifth);
-  await h.markCrop(fifth);
-  const final = (await h.view()).view;
-  check(final.woodlandSummary.cropTreeCount === 5 && (await h.chapter()).activeStepId === 'advance1',
-    `${vp}: 5 Crop Trees marked and released across two executions; tutorial stays on "Advance 4–5 years"`, final.woodlandSummary);
 }
 
 async function learnPaneClean(p, vp, where) {
@@ -409,7 +307,7 @@ async function learnPaneClean(p, vp, where) {
 }
 
 // Re-selects a known tree by a real click on its crown (it may now be felled-around and is no longer "eligible").
-async function reselect(p, h, treeId) {
+async function reselect(p, treeId) {
   const point = await p.js(`(() => {
     const g = document.querySelector('#crowns [data-tree-id=${S(treeId)}]'); if (!g) return null;
     const r = g.querySelector('circle.crown').getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2;
