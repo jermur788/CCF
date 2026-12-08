@@ -192,6 +192,12 @@ export function isInspectionFloorObject(obj, groundMeshes) {
 const MAP_2D_AZIMUTH_RAD = Math.PI / 2;
 // One keyboard orbit / zoom step glides over this long, so a held key moves smoothly instead of in jumps.
 const INSPECTION_KEY_GLIDE_MS = 160;
+// The page's floating controls cover parts of the view: { top, right, bottom, left } in CSS pixels (missing or bad -> 0).
+export function inspectionInsetsOf(insets) {
+  const o = insets && typeof insets === 'object' ? insets : {};
+  const px = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+  return Object.freeze({ top: px(o.top), right: px(o.right), bottom: px(o.bottom), left: px(o.left) });
+}
 
 const byId = (id) => document.getElementById(id);
 
@@ -342,6 +348,7 @@ export function createView25dRenderer() {
     camera.bottom = -baseHalfHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
+    if (inspection) applyInspectionViewOffset(inspection); // keep the Crop Tree centred in the free area after a resize
   }
 
   function updateHudReadouts() {
@@ -1178,18 +1185,46 @@ export function createView25dRenderer() {
     controls.update();
   }
 
-  // The framed pose for a view mode, facing from `azimuthRad`. Orthographic: the zoom gives the framing's visible half-height.
-  function inspectionPose(ins, viewMode, azimuthRad) {
+  // The part of the view the page's floating controls and panels leave uncovered: { left, top, width, height } in pixels.
+  // The page passes its insets on open; without them the whole view is free.
+  function inspectionFreeArea(ins) {
     const { w, h } = containerSize();
-    const f = inspectionFraming(ins.model, viewMode, w / h);
+    const i = ins.insets;
+    const left = Math.min(w * 0.4, i.left);
+    const top = Math.min(h * 0.45, i.top);
+    const width = Math.max(w * 0.35, w - left - Math.min(w * 0.4, i.right));
+    const height = Math.max(h * 0.4, h - top - Math.min(h * 0.3, i.bottom));
+    return { w, h, left, top, width, height };
+  }
+
+  // The framed pose for a view mode, facing from `azimuthRad`. Orthographic: the zoom makes the framing's visible half-height
+  // fit the free area (not the whole view), so nothing framed hides under the page's floating controls.
+  function inspectionPose(ins, viewMode, azimuthRad) {
+    const free = inspectionFreeArea(ins);
+    const f = inspectionFraming(ins.model, viewMode, free.width / free.height);
     const x = ins.model.crop.xM;
     const z = sceneZFromWorldZ(ins.model.crop.zM);
     return {
       x, y: sampleTargetGroundY(x, z) + f.targetY, z,
-      zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, baseHalfHeight / f.halfHeightM)),
+      zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (baseHalfHeight * free.height) / (f.halfHeightM * free.h))),
       polarRad: f.polarRad,
       azimuthRad,
     };
+  }
+
+  // Shifts the picture (not the camera) so the orbit target, the Crop Tree, sits in the middle of the free area; the camera
+  // still turns round the tree itself. The shift grows with the flight progress and is cleared on close.
+  function applyInspectionViewOffset(ins) {
+    if (!camera) return;
+    const free = inspectionFreeArea(ins);
+    const k = ins.progress;
+    const ox = (free.w / 2 - (free.left + free.width / 2)) * k;
+    const oy = (free.h / 2 - (free.top + free.height / 2)) * k;
+    if (Math.abs(ox) < 0.5 && Math.abs(oy) < 0.5) {
+      if (camera.view && camera.view.enabled) camera.clearViewOffset();
+      return;
+    }
+    camera.setViewOffset(free.w, free.h, ox, oy, free.w, free.h);
   }
 
   // 0 = the stand as the player left it, 1 = fully inspecting. The shadow map is re-rendered whenever the stand trees go fully
@@ -1197,6 +1232,7 @@ export function createView25dRenderer() {
   function setInspectionProgress(ins, p) {
     const prev = ins.progress;
     ins.progress = Math.min(1, Math.max(0, p));
+    applyInspectionViewOffset(ins);
     if (ins.layer) ins.layer.setProgress(ins.progress);
     if (ins.fader) ins.fader.setAmount(1 - ins.progress);
     if (renderer && (prev >= 1) !== (ins.progress >= 1)) renderer.shadowMap.needsUpdate = true;
@@ -1325,6 +1361,7 @@ export function createView25dRenderer() {
       ghostStrength: GHOST_OPACITY[spec.ghostStrength] ? spec.ghostStrength : DEFAULT_GHOST_STRENGTH,
       viewMode: Object.values(VIEW_MODES).includes(spec.viewMode) ? spec.viewMode : DEFAULT_VIEW_MODE,
       reducedMotion: Boolean(spec.reducedMotion),
+      insets: inspectionInsetsOf(spec.viewInsets),
       onEnd: typeof spec.onEnd === 'function' ? spec.onEnd : null,
       phase: 'opening',
       progress: 0,
@@ -1378,6 +1415,7 @@ export function createView25dRenderer() {
       controls.enabled = c.enabled;
     }
     overhead = ins.saved.overhead;
+    if (camera && camera.view && camera.view.enabled) camera.clearViewOffset();
     if (camera && controls) {
       // Exact restore of the saved camera (still inside the inspection, so no pan clamp moves it), then a sync of the controls
       // without drawing, then the saved position once more so no rounding from the sync remains.
@@ -2057,6 +2095,8 @@ export function createView25dRenderer() {
         controls: controls ? { enabled: controls.enabled, enablePan: controls.enablePan, mouseButtons: { ...controls.mouseButtons },
           minPolarAngle: controls.minPolarAngle, maxPolarAngle: controls.maxPolarAngle } : null,
         sceneChildren: scene ? scene.children.length : null,
+        // Picture shift that centres the Crop Tree in the free area ([x, y] px), or null when none is applied.
+        viewOffset: camera && camera.view && camera.view.enabled ? [Number(camera.view.offsetX.toFixed(2)), Number(camera.view.offsetY.toFixed(2))] : null,
       },
       crownOpacity: primitives ? {
         reduced: crownOpacityReduced,

@@ -258,6 +258,26 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     }
   }
 
+  // How far the floating pills and the right-hand panel reach into the map (CSS px from each edge of the map pane), so the
+  // stand view frames the Crop Tree in the part of the map left uncovered. Layout reading only.
+  function cropInspectInsets() {
+    const pane = byId('map-pane');
+    if (!pane) return null;
+    const p = pane.getBoundingClientRect();
+    const rectOf = (el) => (el && !el.hidden && el.getClientRects().length > 0 ? el.getBoundingClientRect() : null);
+    const bar = rectOf(byId('crop-inspect-bar'));
+    const side = rectOf(byId('side'));
+    const rail = rectOf(byId('tools-rail'));
+    const foot = rectOf(pane.querySelector(':scope > .ov-foot'));
+    const gap = 8;
+    return {
+      top: bar ? bar.bottom - p.top + gap : 0,
+      right: side && side.left < p.right && side.right > p.left ? p.right - side.left + gap : 0,
+      bottom: foot ? p.bottom - foot.top + gap : 0,
+      left: rail ? rail.right - p.left + gap : 0,
+    };
+  }
+
   // The right-hand panel, its toggle and every pill over the map except the inspection controls take no input while the
   // inspection is open. Only elements this call made inert are released again.
   function setSurroundingsInert(ins, on) {
@@ -306,22 +326,27 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       const current = cropInspectTarget();
       const model = current && current.treeId === target.treeId ? mod.buildTurntableModel(cropInspectFrameData(current), current.treeId) : null;
       const ins = { fromMode, treeId: target.treeId, mod, inerted: [] };
+      // The controls are shown first, so the renderer can frame the Crop Tree in the part of the map they leave free.
+      if (model) {
+        fillCropInspectBar(model, mod);
+        byId('crop-inspect-bar').hidden = false;
+      }
       const opened = Boolean(model) && typeof mapRenderer.openCropInspection === 'function' && mapRenderer.openCropInspection({
         model,
         ghostStrength: mod.DEFAULT_GHOST_STRENGTH,
         viewMode: mod.DEFAULT_VIEW_MODE,
         reducedMotion: reducedMotionPreferred(),
         startOverhead: fromMode === '2d',
+        viewInsets: cropInspectInsets(),
         onEnd: (result) => onCropInspectionEnded(ins, result),
       });
       if (!opened) {
+        byId('crop-inspect-bar').hidden = true;
         announce(model ? 'The stand inspection could not start.' : 'The stand inspection has nothing to show for this tree.');
         if (fromMode === '2d' && activeViewMode === '25d') await switchViewMode('2d');
         return;
       }
       cropInspection = ins;
-      fillCropInspectBar(model, mod);
-      byId('crop-inspect-bar').hidden = false;
       byId('crop-inspect-close').focus();
       setSurroundingsInert(ins, true);
       syncCropInspectButton();

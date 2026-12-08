@@ -1,0 +1,115 @@
+# Build handoff: Crop Tree inspection inside the live 2.5D stand view
+
+**Status:** implemented, required gates passed, real-browser smoke passed. **Not merged. Not independently reviewed yet.**
+
+| | |
+|---|---|
+| Branch | `feat/multi-2d-instand-crop-flyin-v1` |
+| Base | `503556ee737b166789fbb439a58581877d40197c` (`origin/integration/2d-sim` at build time) |
+| Feature commits | `738b843a` (feature) and the framing / handoff commit after it (see `git log 503556ee..HEAD`) |
+| Worktree | `/home/jer/Development/CCF-HP-Worktrees/CCF-Multi-2D-InStandCropFlyIn-20261208` |
+| P0 reference | `Tools/MultiRackSitkaP1Lab/.p0ref/SitkaLab.Core.dll` sha256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` (git-ignored, unchanged, not committed) |
+| Protected | `origin/main` = `bdeb6a324acaf4129c10fb0846faac8b64974360`, untouched |
+| Builder | Claude Opus 5.5 |
+
+## What changed for the player
+
+The separate turntable pop-up (its own WebGL canvas with placeholder cone trees) is gone. **Inspect in the stand** on the Crop Tree card now flies the stand's own camera onto the selected Crop Tree:
+
+- **From 2.5D:** the current camera (target, angles, zoom) is saved. One eased flight of about 1.1 s glides down and slightly around onto the tree.
+- **From flat 2D:** the page switches to the 2.5D view, starts straight overhead (turned like the 2D map, west up), glides in, and returns to 2D after the glide back.
+- **Inside the stand:**
+  - The real 3D trees are used. The Crop Tree and its engine-ranked competitors stay solid.
+  - Living non-competitors within 9.5 m (all drawn racks, one shared coordinate frame) become faint silhouettes of the same models: Subtle 10% (default), Medium 16% or Firm 22%.
+  - Each of those trees gets its true engine crown-radius footprint on the floor, laid on the drawn ground relief, plus a dark stem-contact dot.
+  - Nearby cut stumps stay. Distant trees, markers and the countryside surround fade out.
+  - The forest floor, the racks and the stand's engine competitor badges (1–5, engine order) stay.
+- **Controls:** drag (either mouse button) or ←/→ to walk round, ↑/↓ to look from higher or lower, wheel or +/− to zoom, and Whole trees / Floor close-up.
+  - **Esc** or **Close** glides back to the saved view and restores everything.
+  - Esc mid-flight turns the flight round from where the camera is. A second Esc lands at once.
+- **Reduced motion:** with `prefers-reduced-motion: reduce`, the view snaps in and out.
+- **Panels while inspecting:** the left tools rail, the right tree card with its competitor list, and every other map pill stay in place but are `inert`. Page shortcuts, picks, hover, quick marks and page camera buttons do nothing.
+- **Framing:** the Crop Tree is framed in the part of the map those pills leave uncovered (a camera view offset; the camera still orbits the tree itself).
+
+Presentation only (D-020): zero forestry, spacing, competition or money maths in JS. Screen copy says "rack".
+
+## Files
+
+| File | Change |
+|---|---|
+| `src/Ui/multi/map/view25d/turntable.js` | Keeps the pure display model (`buildTurntableModel`, `contextCaveat`, constants, key mapping, resource tracker). Adds:<br>• orthographic framing (`inspectionFraming`)<br>• the flight path (`easeInOutCubic`, `flightPose` with shortest turn and geometric zoom, `returnDurationMs`)<br>• `createMaterialFader` (fade by material, exact restore)<br>• `createInspectionLayer` (solid and two-pass ghost tree copies on the stand's own geometry with cloned materials; conformed footprints, rims and stem dots)<br>Removes the canvas, renderer, OrbitControls, perspective camera and cone scene. |
+| `src/Ui/multi/map/view25d/adapter.js` | Adds the inspection controller and six optional renderer methods: `openCropInspection`, `closeCropInspection`, `setCropInspectionGhost`, `setCropInspectionView`, `stepCropInspectionCamera`, `getCropInspectionState`. Also adds `isInspectionFloorObject` and `inspectionInsetsOf`, plus `cropInspection` diagnostics.<br>While open: no pan clamp, input gated, stand LOD held still.<br>A stand rebuild or hedgerow rebuild mid-inspection detaches (exact restore) and reattaches.<br>`destroy` cleans up silently. |
+| `src/Ui/multi/main.js` | Replaces the overlay controller: opener sync, 2D→2.5D switch, `inert` panels, inset measurement, Esc / Tab trap / camera keys, return to 2D, context-loss cleanup. |
+| `src/Ui/multi/multi.html` | Opener renamed `#crop-inspect-open`. The full-window `#turntable-overlay` is removed. A compact floating `#crop-inspect-bar` sits inside `#map-pane`. Still one module `<script>` and no `style=` attributes. |
+| `src/Ui/multi/multi.css` | Turntable overlay rules replaced by the floating bar rules (file end unchanged, no trailing LF). |
+| `tests/crop-turntable/turntable.test.mjs` | Rewritten: 37 checks. |
+| `tests/view25d-slice/test-instand-inspection.mjs` (new, U25) and `run-view25d-slice-linux.sh` | Mounted-adapter test: 50 assertions. |
+
+Not touched: `surround.js` (the adapter fades the surround group as a whole, so no hook was needed), `geometry.js`, `MultiRoutes.cs`, `SitkaP1.Ui.csproj` and `module-graph.mjs`. `turntable.js` is still a served module and still the one lazy import allowed besides the adapter. Nothing under `src/Core/**`, `Assets/**`, `Packages/**`, `ProjectSettings/**` or `Docs/Project/**` was touched.
+
+## Design notes for the reviewer
+
+- **Why copies, not per-tree opacity:** stand trees are shared `InstancedMesh` batches (one material per species / LOD / primitive), so one tree cannot be faded on its own. The inspection layer redraws the kept trees as new instanced batches on the **same shared geometry** with **cloned materials**. The clones share the textures, and a hooked material keeps its `onBeforeCompile`. The whole stand fades through its own materials.
+  - Solid copies sit exactly on top of their fading stand twins, so nothing visibly changes for them.
+  - Ghosts cross-fade in as their twins fade out.
+- **Ghosts in two passes:** a depth-only pass (`colorWrite: false`, keeps the leaf cut-out), then the colour pass at the ghost opacity. Overlapping leaf cards therefore do not pile up into a dark crown. The cut-out threshold scales with the opacity, as in the stand's own crown-opacity aid.
+- **Fader:** records each touched material once: `transparent`, `opacity`, `depthWrite`, `alphaTest`.
+  - It also records the visibility of every drawn object.
+  - It never touches kept (floor) objects, materials a kept object also uses, or already-hidden objects (pick proxies, empty LOD batches).
+  - `restore()` is exact and runs once.
+  - Stand LOD is frozen while inspecting, so LOD visibility cannot drift.
+- **Shadows:** the shadow map is re-rendered when the stand goes fully out or starts back, and again on close.
+
+## Gates (run from `Tools/MultiRackSitkaP1Lab`; Linux node `~/.local/node/bin/node` v22.22.1, `~/.dotnet/dotnet` 8.0.134)
+
+1. `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release`: **PASS, 0 warnings, 0 errors**.
+2. `node build/2d-gate/module-graph.mjs`: **PASS** (41 modules, acyclic, one module script tag; no check changed).
+3. Unit tests:
+   - `node tests/crop-turntable/turntable.test.mjs`: **37 checks PASS**.
+   - `SKIP_DRIVE=1 NODE_OPTIONS=--no-warnings bash tests/view25d-slice/run-view25d-slice-linux.sh <evidence dir>`: **OVERALL PASS (25 passed, 0 failed)**, including U25 (50 assertions).
+   - At base `503556ee`, the same runner gave 24/24 and the old turntable test 30/30.
+4. Repository and environment checks:
+   - `git diff --check`: clean.
+   - `.p0ref` sha256 unchanged (`9a99f781…34b3`).
+   - Ports `:33767`, `:43649` and `:46593` free.
+   - `origin/main` = `bdeb6a32`.
+5. **Skipped on purpose:** full `2d-gate.sh`, screenshot matrices, `Core.Tests`, `Phase1Save.Tests`, `selftest.sh`, Unity.
+
+## Extra verification: real browser (not a gate; throwaway driver outside the repo, not committed)
+
+Headless Microsoft Edge with SwiftShader WebGL2 at 1600×900, CDP, Release build, default woodland ("Just Show Me the Controls"). The Crop Tree was marked with the real `#crop-button`. Result: **21/21 PASS**.
+
+- **Fresh session:** a fresh 2D session loads no Three.js. A plain tree has no opener. The opener appears once the Crop Tree report loads.
+- **From 2D:**
+  - The page switches to 2.5D with one stand canvas only. Focus goes to Close, `#side` is inert and the opener is hidden.
+  - The flight lands with 5 solid trees, 2 ghosts and 7 footprints and dots. The fader holds 55 objects and 22 materials. `gl.getError() = 0`.
+  - → walks 15°, and W (Work Plan) does nothing. Firm and Floor close-up switch.
+  - Esc glides back to flat 2D with focus on the opener.
+- **From 2.5D:** Esc mid-flight then a second Esc leaves the camera position and zoom exactly as before.
+- **20 open/close cycles through the real buttons:**
+  - The camera comes back exactly, and the scene ends with the same 7 children.
+  - GPU geometries go 64 → 69 on the first open: a one-time upload of the stand's own LOD 0 / LOD 1 tree models, which are shared and cached. They then stay flat at 69 from cycle 1 to cycle 20. Textures stay at 21.
+  - Stand frame time is unchanged (median of 8 SwiftShader frames: 1127 ms before, 1125 ms after).
+- **After closing:** crown opacity toggles and raycast picking hits trees. No console errors, warnings, 4xx or 5xx at any point.
+- **Screenshots** (reviewed, local only): Whole trees shows all trees and the 1–4 badges inside the free area. Floor close-up shows gold, tinted and neutral footprints on the relief with dark stem dots and faint ghost trunks.
+
+Not verified: a real GPU (only SwiftShader), touch / pinch, and very old browsers without `inert`.
+
+## Local launch for a browser playtest (before combine)
+
+```bash
+cd /home/jer/Development/CCF-HP-Worktrees/CCF-Multi-2D-InStandCropFlyIn-20261208/Tools/MultiRackSitkaP1Lab
+~/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release
+rm -rf /tmp/flyin-fixture && cp -r fixtures/derived /tmp/flyin-fixture
+~/.dotnet/dotnet src/Ui/bin/Release/net8.0/sitkap1-ui.dll /tmp/flyin-fixture
+```
+
+Open the printed `http://127.0.0.1:<port>/s/<token>/` URL with `multi` added on the end. Then:
+
+1. Get past the introduction and choose a woodland.
+2. Click a living crown, then **Retain as Crop Tree**. Once the Competitors list fills, click **Inspect in the stand**.
+3. Try it from both the 2D map and the 2.5D view.
+
+## Next step
+
+Independent review (GPT-6.2 Sol or Gemini 4 Neon) on a fresh read-only thread, writing `INDEPENDENT-REVIEW.md` in this folder on `review/multi-2d-instand-crop-flyin-v1`. No merge without the single integrator.

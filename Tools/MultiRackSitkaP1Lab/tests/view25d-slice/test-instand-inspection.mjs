@@ -292,6 +292,26 @@ const shared3 = new Map([...before3.materials].filter(([m]) => sceneSnapshot().m
 ok(camState() === cam3 && sameAs({ ...before3, materials: shared3, visible: new Map(), children: before3.children }).length === 0,
   'after a rebuild mid-inspection, close still restores the camera and every shared material exactly');
 
+// ---- 6b. The page's floating controls: the Crop Tree is framed in the free part of the view ---------------------------------
+{
+  const insets = A.inspectionInsetsOf({ top: 260, right: 420, bottom: 90, left: 100, junk: 5 });
+  ok(JSON.stringify(insets) === '{"top":260,"right":420,"bottom":90,"left":100}' && JSON.stringify(A.inspectionInsetsOf({ top: -4, right: 'x' })) === '{"top":0,"right":0,"bottom":0,"left":0}',
+    'insets: four non-negative pixel edges, bad values read as 0');
+  const camBeforeInsets = camState();
+  a.openCropInspection(spec());
+  const plainZoom = d().camera.zoom;
+  ok(d().cropInspection.viewOffset === null, 'no insets: no picture shift');
+  a.closeCropInspection();
+  a.openCropInspection(spec({ viewInsets: { top: 260, right: 420, bottom: 90, left: 100 } }));
+  const off = d().cropInspection.viewOffset;
+  // Free area: x 100..1180 (centre 640), y 260..810 (centre 535) in a 1600 x 900 view -> shift (800-640, 450-535) = (160, -85).
+  ok(off && Math.abs(off[0] - 160) < 0.01 && Math.abs(off[1] + 85) < 0.01, `with insets the picture shifts so the Crop Tree sits mid free area (${off})`);
+  ok(d().camera.zoom < plainZoom, 'and the zoom fits the smaller free area');
+  ok(Math.abs(d().camera.target[0] - CROP_X) < 0.01, 'the camera still orbits the Crop Tree itself');
+  a.closeCropInspection();
+  ok(d().cropInspection.viewOffset === null && camState() === camBeforeInsets, 'close clears the shift and restores the camera exactly');
+}
+
 // ---- 7. 20 open / close cycles ----------------------------------------------------------------------------------------
 const before4 = sceneSnapshot();
 const cam4 = camState();
