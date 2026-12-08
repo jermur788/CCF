@@ -144,3 +144,69 @@ Node v26.13.1 from the mapped `Z:` drive; dotnet via `~/.dotnet/dotnet` in WSL.
 - Earlier §4 note on Leave as Deadwood availability: the independent review traced that the Money-on starter path initialises Stage 4, so the option should be accepted; still not observed in a running page.
 - Earlier §4 note on `reviewTargetYear` filling lazily no longer applies to step 6, which does not read it.
 - Not independently re-reviewed.
+
+## REPAIR R2 (2026-12-08)
+
+Builder: Claude Opus 5.5, medium. Input: `INDEPENDENT-REVIEW-R2.md` (review branch @ `4a0c4873`, verdict NEEDS CHANGES: one MAJOR, two MINOR) and the owner's in-principle acceptance of splitting Step 6. Started from `d1fb10f8` in the existing lane worktree `CCF-Multi-2D-TutorialCh3-20261207`, which was clean and matched origin. `.p0ref/SitkaLab.Core.dll` sha256 was `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` before and after. Changed files: `src/Ui/multi/tutorial/lessons/03-timber-habitat.js`, `tests/tutorial-ch3/chapter3.test.mjs` and this handoff. No change to runner.js, checks.js, curriculum.js, MultiRoutes.cs, the csproj or any other chapter.
+
+### Findings and changes
+
+1. **MAJOR (R2 #7): Step 6 credited time advanced before the fell. The step is now split.** The single `execute-and-review` step has been replaced by two steps:
+   - **`execute-plan`** (action, "Financial Settlement & Stand Response", prompt "Execute the approved plan and settle the money.", 47 chars). Check: `woodlandIsStarter` + `fellExecutedSinceBaseline`, with `baselineFrom: 'propose-release'`, so the fell is still proven against the pre-work revision. showMe `{ pane: 'plan' }`, explainId `work-plan-gate`. The copy covers executing, watching cash and basal area change, and what happens to timber marked sold, kept or left as deadwood.
+   - **`advance-and-review`** (action, "Reading the Results in History", prompt "Advance to the review year and open History.", 44 chars). Check: `woodlandIsStarter` + `yearAdvancedSinceBaseline` + `historyOpened`. It has **no** `baselineFrom`. showMe `{ focusId: 'advance' }`. The copy tells the player to open the Advance Year menu, which names the review year after the thinning ("Skip to Review · Year …"), advance to that year, then open History.
+   - **Why it is split:** the engine's suggested review year moves when the fell is executed (29 -> 32), so the engine target cannot be used. Any single-step "year > baseline" test can also be satisfied by a year advanced *before* the work. With no `baselineFrom`, `advance-and-review` reads its own baseline. `runner.js` `activateStep` captures that baseline when the step opens, from the same snapshot that completed `execute-plan`. Only time advanced after execution therefore counts. This reasoning is now in the lesson header and in a comment above the two steps. This route needs no runner or checks.js change.
+2. **MINOR (R2 #8): Step 2 assumed an empty Work Plan.** Step 2's how now says that a Fell row *that is still pending* shows the Sell/Keep/Deadwood buttons. It covers both cases: if the Work Plan is empty, no Fell row appears until one is queued in step 4; if it already holds orders, the player opens it and inspects them. It also says that once a plan is approved, each Fell row shows its destination read-only.
+3. **MINOR (R2 #9): Step 4 could advance before its own instruction.** The inspect instruction now comes before the repeat instruction. Step 4's how tells the player to inspect the first Fell row's destination buttons as soon as it is added, before marking the remaining Crop Trees, and only then to repeat until at least three Crop Trees are marked. It also says the step ends as soon as three are marked and a Fell is queued. The note keeps the 3–5 Crop Trees / 1–2 rivals goal. Step 5's "check each Fell row's destination" is unchanged.
+4. **Test.**
+   - `EXPECTED_STEPS` is now the 7 ids, the count is 7 and the kinds are `read×3, action×4`.
+   - The check ids, titles and showMe for both new steps are asserted.
+   - `execute-plan.baselineFrom === 'propose-release'`, and `advance-and-review` is asserted to have **no** `baselineFrom`.
+   - Step 2 is asserted not to say "Work Plan is still empty" or "each Fell row in the Work Plan". It is asserted to state the pending-row scope, the empty case, the reused case and the read-only approved case.
+   - Step 4 is asserted to place the inspect instruction before "Then repeat for the other Crop Trees" and to keep the marking goal. Step 5 is asserted to still say "check each Fell row's destination".
+   - New negative cases for `execute-plan`:
+     - advanced to Year 26 with the plan kept and nothing executed → false;
+     - never executed by Year 30 → false;
+     - another woodland → false;
+     - no baseline → false.
+   - R2 reproduction for `advance-and-review`:
+     1. The pre-work baseline is at Year 25.
+     2. The player advances to Year 26 with no execution, and `execute-plan` stays false.
+     3. A fell in Year 26 completes `execute-plan`.
+     4. `captureBaseline` at that post-fell snapshot gives year 26 and revision 4.
+     5. History open in an unchanged Year 26 makes `advance-and-review` **false**.
+     6. The same snapshot against the pre-work baseline would have been **true**, which shows why the split matters.
+     7. Year 30 with History open → true. Without History, on another woodland, or with no baseline → false.
+     8. These results are the same for `reviewTargetYear` null, 29 and 32.
+   - The previous `fellExecutedSinceBaseline` and `yearAdvancedSinceBaseline` primitive negatives remain. The fabricated-score ban and its self-test are unchanged. Group count is 19, up from 18.
+
+### Gates (working tree before the R2 commit; the committed tree is identical)
+
+Node v26.13.1 from the mapped `Z:` drive (`net use Z: \\wsl.localhost\Ubuntu`). dotnet via `~/.dotnet/dotnet` in WSL. All runs exited 0.
+
+| Command | Result |
+| --- | --- |
+| `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | `Build succeeded.` `0 Warning(s)` `0 Error(s)` |
+| `node build/2d-gate/module-graph.mjs` | `MODULE-GRAPH PASS: 39 modules, acyclic, all reachable from main.js, 1 module script tag` |
+| `node tests/intro-three-page/check-intro-contract.mjs` | `INTRO-CONTRACT-SUMMARY checks=128 failed=0` |
+| `node tests/tutorial-planting/chapter2.test.mjs` | `52 tutorial-planting assertions PASS` |
+| `node tests/tutorial-ch3/chapter3.test.mjs` | `PASS chapter3: 19 assertion groups` |
+| `node tests/encyclopedia/encyclopedia.test.mjs` | `ENCYCLOPEDIA-TEST-SUMMARY checks=29 failed=0` |
+| `node tests/theme/theme.test.mjs` | `PASS 27 checks` |
+| `git diff --check` | clean |
+| `.p0ref/SitkaLab.Core.dll` sha256 before/after build | `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` (unchanged) |
+| Prompt lengths | 49 / 46 / 50 / 45 / 48 / 47 / 44 (max 55) |
+
+The Chapter 3 and encyclopedia suites emitted Node's experimental localStorage warning. Only the lesson and the test differed from `d1fb10f8` before this handoff was appended.
+
+**Mutation guard.** Both mutations were run in a scratch copy of the lab tree in Windows `%TEMP%` (excluding `bin`, `obj` and `.p0ref`). The scratch copy was deleted afterwards. The lane worktree was never mutated.
+- Fabricated score: the baseline run passed (`PASS chapter3: 19 assertion groups`, exit 0). With "The game awards 5 points for each Habitat Tree." injected after step 3's first sentence, the run failed (exit 1) at test line 103: `AssertionError [ERR_ASSERTION]: no fabricated score claim matching /\bawards?\b[^.]*\bpoints?\b/i`. After restoring the lesson the run passed again (exit 0).
+- Split guard (extra): with `baselineFrom: 'propose-release'` re-added to `advance-and-review`, the run failed (exit 1) at test line 211: `AssertionError [ERR_ASSERTION]: advance-and-review uses its own post-execution baseline`. After restoring the lesson the run passed again (exit 0).
+
+### Still unverified
+
+- **The split was tested only on synthetic snapshots** through the real `evaluateCheck` and `captureBaseline`. The real runner was not driven: no `tutorialAfterRender` probe was run. The claim that `advance-and-review`'s baseline is captured from the post-fell snapshot comes from reading `runner.js` (`activateStep` → `captureBaseline(snapshot)` and `checkBaselineOf` with no `baselineFrom`), not from executing it.
+- There was no browser or rendered playthrough and no engine-backed run of steps 4–7. The "Skip to Review · Year …" label and the read-only destination label on approved rows come from source and were not seen on screen.
+- `advance-and-review` still completes after one year past the fell with History open, even if the player stops short of the named review year. This is the accepted lenient trade-off.
+- `historyOpened` is not latched. If History is open when the year advances, the step completes on that render; if not, the player opens it afterwards. Neither path has been observed.
+- Chapter 1's "permanent" Habitat wording (R2 note) is outside this lane and unchanged.
+- R2 has not been independently re-reviewed.

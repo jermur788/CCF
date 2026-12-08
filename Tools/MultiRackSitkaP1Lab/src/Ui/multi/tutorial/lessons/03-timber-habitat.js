@@ -7,15 +7,19 @@
 // Owner decisions for this chapter (Docs/Handoffs/MultiRack-Simulation-20261207/tutorial-ch3/):
 // - Steps 1–3 are reads with no check. No existing engine check reads the active lens, a Fell order's destination or a
 //   Habitat Tree, and checks.js is outside this lane, so those steps advance with Continue like Chapter 1's read steps.
-//   Steps 4–6 bind only to engine facts already in checks.js.
+//   Steps 4–7 are actions bound only to engine facts already in checks.js. No step shows the shared progress panel (its
+//   15–25% band contradicts this chapter's 15–20% guidance).
 // - The chapter declares Chapter 1's exact starter recipe (Money on), so it can be started on its own. Starting it from the
 //   Learn list does not create a woodland by itself: if the open woodland is not the starter, the runner offers a "Create the
 //   starter woodland" button (and asks before discarding unsaved progress); a woodland that already matches the starter
 //   recipe is reused as it stands, so its year and cash may differ from the opening values.
-// - Step 6 completes on "time has moved past the year the thinning was planned in" (yearAdvancedSinceBaseline against the
-//   propose-release baseline), not on the engine's review target. The engine's suggested review year moves when the fell is
-//   executed (a probe saw it move from Year 29 to Year 32), so a target captured before the work could stall the step or
-//   credit the wrong year. The copy still points the player at the review year the Advance Year menu shows.
+// - Execution and the review advance are two steps (Repair R2). Step 6 (execute-plan) proves the fell against the pre-work
+//   propose-release baseline. Step 7 (advance-and-review) has no baselineFrom, so its baseline is captured when it opens,
+//   i.e. after the fell, and only time advanced after execution counts. It is split because the engine's suggested review
+//   year moves when the fell is executed (a probe saw Year 29 become Year 32), so the engine target cannot be used, and any
+//   single-step "year > baseline" test can be satisfied by a year advanced BEFORE the work (the R2 review reproduced Year
+//   25 -> 26 with the plan kept, then a Year 26 fell completing at once). The copy still points the player at the review
+//   year the Advance Year menu shows.
 //
 // Engine facts the copy relies on (src/Core/MultiArea/Economy): opening cash €12,000 and 40 landowner hours a year are the
 // engine's defaults; every executed felling Work Plan carries a €2,500 minimum contractor job; all three felling
@@ -60,7 +64,7 @@ export const LESSON = Object.freeze({
       title: 'Three Ways to Use Felled Timber',
       prompt: 'Read the three destinations for a felled stem.',
       note: 'Not every felled stem leaves on a lorry. Each tree in the Work Plan can be set to one of three destinations. Sell & Extract sells the timber at the price book, with extraction included in the contractor job. Keep for Own Use keeps the engine-graded timber for yourself: it brings no cash. Leave as Deadwood earns nothing and keeps no timber; the stem stays in the woodland as fallen deadwood. Whichever you choose, every stem is felled by the same grouped contractor job at the same rate and under the same €2,500 minimum—felling is never free. The game does not rate a felled stem for its wildlife value.',
-      how: 'This step is a read: your Work Plan is still empty, so there is no Fell row to change yet. Choose Harvesting in the lens bar (or press 4), select a tree and look at its timber in the Tree panel. The destination buttons live on each Fell row in the Work Plan tab, shown compactly as Sell, Keep and Deadwood (the full names are read out by a screen reader and appear as tooltips). A new Fell order starts on Sell & Extract. You will queue real Fell rows and set their destinations in step 4.',
+      how: 'This step is a read. Choose Harvesting in the lens bar (or press 4), select a tree and look at its timber in the Tree panel. In the Work Plan tab, a Fell row that is still pending shows destination buttons, compactly labelled Sell, Keep and Deadwood (the full names are read out by a screen reader and appear as tooltips). A new Fell order starts on Sell & Extract. If your Work Plan is empty, no Fell row appears until you queue one in step 4. If it already holds orders, open it and inspect them; once a plan is approved, each Fell row shows its destination read-only instead of as buttons.',
       why: 'The destination changes what the thinning earns, not what it costs. Selling contributes towards the visit; keeping timber or leaving deadwood gives up that income for your own use or for the woodland, so decide which stems are worth more where they lie.',
       showMe: Object.freeze({ pane: 'plan', lens: 'harvesting' }),
     }),
@@ -80,7 +84,7 @@ export const LESSON = Object.freeze({
       title: 'Balancing Timber Income & Contractor Fees',
       prompt: 'Mark a thinning that covers contractor costs.',
       note: 'A handful of stems will rarely clear the €2,500 minimum, so a tiny thinning loses money. Group the work into one worthwhile visit: mark 3–5 Crop Trees, add their 1–2 direct crown competitors each to the Work Plan, and keep the commercial volume on Sell & Extract so the timber contributes towards the visit.',
-      how: 'Select a strong tree and choose Retain as Crop Tree, then press 1 to 5 to tick its strongest rivals (or tick their boxes in the Tree tab) and click Add to Fell plan. Repeat for at least three Crop Trees. Now open the Work Plan tab: each Fell row has its destination buttons (Sell, Keep, Deadwood). Inspect one row, and switch a small, poor stem to Deadwood or Keep if you want to; leave the rest on Sell.',
+      how: 'Select a strong tree and choose Retain as Crop Tree, then press 1 to 5 to tick its strongest rivals (or tick their boxes in the Tree tab) and click Add to Fell plan. As soon as the first Fell row is added, and before you mark the remaining Crop Trees, open the Work Plan tab and inspect that row\'s destination buttons (Sell, Keep, Deadwood): switch a small, poor stem to Deadwood or Keep if you want to, and leave the rest on Sell. Then repeat for the other Crop Trees until at least three are marked; this step ends as soon as three are marked and a Fell is queued.',
       why: 'One grouped thinning shares the contractor\'s minimum fee across every stem in it. Whether this plan actually earns more than it costs is something the quote shows you in the next step: read the net cash there before you approve.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK,
         Object.freeze({ id: 'cropTreeCountAtLeast', params: Object.freeze({ min: 3 }) }),
@@ -101,21 +105,36 @@ export const LESSON = Object.freeze({
       showMe: Object.freeze({ pane: 'plan' }),
       explainId: 'work-plan-gate',
     }),
+    // Steps 6 and 7 are split on purpose (Repair R2): the engine's suggested review year moves when the fell is executed
+    // (29 -> 32), and any single-step "year > baseline" test can be satisfied by time advanced before the work. So the
+    // execution is proven against the pre-work baseline here, and the advance is measured from after execution in step 7.
     Object.freeze({
-      id: 'execute-and-review',
+      id: 'execute-plan',
       kind: 'action',
       title: 'Financial Settlement & Stand Response',
-      prompt: 'Execute, advance to the review year, open History.',
-      note: 'Execute the approved plan to carry out the thinning and settle the money: the timber is sold or kept, deadwood is left on site, and the contractor is paid. Then advance to the review year and open History to read the financial record and how the stand has responded.',
-      how: 'In the Work Plan, click Execute and confirm. Watch cash and basal area change in the top bar. Open the Advance Year menu (top right): it names the review year after the thinning ("Skip to Review · Year …"). Advance to that year, then click History and read the year of the thinning and the years after it.',
-      why: 'The quote was an estimate; History shows what actually happened. Reading the money and the stand together tells you whether this thinning paid its way and whether the trees you kept are using the space.',
-      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'fellExecutedSinceBaseline' }),
-        Object.freeze({ id: 'yearAdvancedSinceBaseline' }), Object.freeze({ id: 'historyOpened' })]) }),
-      // Both the execution evidence and the year compare against the pre-work state captured at propose-release. The year
-      // check only requires time to have moved past that year; see the header note on why the engine target is not used.
+      prompt: 'Execute the approved plan and settle the money.',
+      note: 'Execute the approved plan to carry out the thinning and settle the money: the timber marked Sell & Extract is sold, timber marked Keep for Own Use is kept, stems marked Leave as Deadwood are left on site, and the contractor is paid.',
+      how: 'In the Work Plan, click Execute and confirm. Watch cash and basal area change in the top bar as the work is settled.',
+      why: 'Executing turns the frozen quote into real money and a real change in the stand. Watching both numbers move shows what the thinning cost and how much of the stand it removed.',
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'fellExecutedSinceBaseline' })]) }),
+      // Reads the pre-work revision captured at propose-release, so a fell executed during step 4 or 5 is still proven.
       baselineFrom: 'propose-release',
       showMe: Object.freeze({ pane: 'plan' }),
       explainId: 'work-plan-gate',
+    }),
+    Object.freeze({
+      id: 'advance-and-review',
+      kind: 'action',
+      title: 'Reading the Results in History',
+      prompt: 'Advance to the review year and open History.',
+      note: 'The quote was an estimate; History records what actually happened. Move time on to the review year after the thinning, then read the financial record and how the stand has responded.',
+      how: 'Open the Advance Year menu (top right): it names the review year after the thinning ("Skip to Review · Year …"). Advance to that year, then click History and read the year of the thinning and the years after it.',
+      why: 'Reading the money and the stand together tells you whether this thinning paid its way and whether the trees you kept are using the space.',
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'yearAdvancedSinceBaseline' }),
+        Object.freeze({ id: 'historyOpened' })]) }),
+      // No baselineFrom: this step's own baseline is captured when it opens, after the fell, so only a year advanced after
+      // execution counts.
+      showMe: Object.freeze({ focusId: 'advance' }),
     }),
   ]),
 });

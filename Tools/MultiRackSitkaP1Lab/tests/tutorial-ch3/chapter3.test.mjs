@@ -17,7 +17,7 @@ let n = 0;
 const ok = (name) => { n++; console.log('ok - ' + name); };
 
 const EXPECTED_STEPS = ['stand-economics', 'three-destinations', 'habitat-and-deadwood', 'propose-release', 'review-quote',
-  'execute-and-review'];
+  'execute-plan', 'advance-and-review'];
 const MAX_PROMPT = 55;
 // yearReachedReviewTarget is deliberately absent: Repair R1 moved Step 6 off the engine's review target (it changes when the
 // fell is executed), so the chapter must not reintroduce it.
@@ -41,12 +41,12 @@ for (const field of ['blurb', 'intro']) {
 }
 ok('lesson identity, schema, availability, title, blurb and intro');
 
-assert.equal(LESSON.steps.length, 6);
+assert.equal(LESSON.steps.length, 7);
 assert.deepEqual(LESSON.steps.map((s) => s.id), EXPECTED_STEPS);
-assert.equal(new Set(LESSON.steps.map((s) => s.id)).size, 6, 'step ids are unique');
+assert.equal(new Set(LESSON.steps.map((s) => s.id)).size, 7, 'step ids are unique');
 for (const s of LESSON.steps) assert.ok(['read', 'action'].includes(s.kind), s.id + ' has a known kind');
-assert.deepEqual(LESSON.steps.map((s) => s.kind), ['read', 'read', 'read', 'action', 'action', 'action']);
-ok('exactly six steps in the agreed order; steps 1–3 are reads, 4–6 are actions');
+assert.deepEqual(LESSON.steps.map((s) => s.kind), ['read', 'read', 'read', 'action', 'action', 'action', 'action']);
+ok('exactly seven steps in the agreed order; steps 1–3 are reads, 4–7 are actions');
 
 // Owner decision D2: Chapter 1's exact starter recipe, Money on.
 assert.deepEqual({ ...LESSON.starter }, { ...CHAPTER1.starter });
@@ -113,16 +113,27 @@ const destinations = step('three-destinations');
 for (const label of ['Sell & Extract', 'Keep for Own Use', 'Leave as Deadwood']) {
   assert.ok(destinations.note.includes(label), 'destinations note names ' + label);
 }
-// Step 2 is an honest orientation read: the Work Plan is empty on a fresh starter, so it must not ask the player to inspect a
-// destination there, and it names where the controls live and their compact on-screen labels (work-plan.js fellTable).
+// Step 2 is an orientation read that holds whether the Work Plan is empty (fresh starter) or a reused starter already holds
+// orders. It scopes the buttons to pending Fell rows, because approved rows show a read-only destination (work-plan.js).
 assert.ok(!/inspect its destination/i.test(destinations.prompt + ' ' + destinations.how), 'no impossible inspect-a-destination ask');
-assert.ok(/Work Plan is still empty/.test(destinations.how), 'says the Work Plan is empty at this point');
-assert.ok(/each Fell row in the Work Plan/.test(destinations.how), 'destination buttons live on each Fell row');
+assert.ok(!/Work Plan is still empty/.test(destinations.how), 'does not assume every starter has an empty Work Plan');
+assert.ok(!/each Fell row in the Work Plan/.test(destinations.how), 'does not claim every Fell row has buttons');
+assert.ok(/a Fell row that is still pending shows destination buttons/.test(destinations.how), 'buttons scoped to pending rows');
+assert.ok(/If your Work Plan is empty, no Fell row appears until you queue one in step 4/.test(destinations.how), 'empty-plan case');
+assert.ok(/If it already holds orders, open it and inspect them/.test(destinations.how), 'reused-plan case');
+assert.ok(/once a plan is approved, each Fell row shows its destination read-only/.test(destinations.how), 'approved rows read-only');
 assert.ok(/Sell, Keep and Deadwood/.test(destinations.how), 'names the compact labels');
-assert.ok(/step 4/.test(destinations.how), 'points forward to the hands-on step');
-const proposeHow = step('propose-release').how;
-assert.ok(/destination buttons \(Sell, Keep, Deadwood\)/.test(proposeHow) && /Inspect one row/.test(proposeHow),
-  'the hands-on queue-and-inspect instruction is in step 4, where a Fell row exists');
+// Step 4: the inspect-a-destination instruction comes BEFORE marking the remaining Crop Trees. With a Fell already queued,
+// marking the third Crop Tree completes the step at once (runner auto-advance) and would overtake a later instruction.
+const proposeStep = step('propose-release');
+const inspectAt = proposeStep.how.indexOf("inspect that row's destination buttons (Sell, Keep, Deadwood)");
+const repeatAt = proposeStep.how.indexOf('Then repeat for the other Crop Trees');
+assert.ok(inspectAt >= 0 && repeatAt >= 0, 'step 4 carries both the inspect and the repeat instructions');
+assert.ok(inspectAt < repeatAt, 'inspecting the destination comes before repeating the marking');
+assert.ok(/As soon as the first Fell row is added, and before you mark the remaining Crop Trees/.test(proposeStep.how),
+  'the inspect instruction is tied to the first Fell row');
+assert.ok(/3–5 Crop Trees/.test(proposeStep.note) && /1–2 direct crown competitors/.test(proposeStep.note), 'keeps the marking goal');
+assert.ok(/check each Fell row's destination/.test(step('review-quote').how), 'step 5 still asks to check each destination');
 assert.ok(/same grouped contractor job/.test(destinations.note) && /same rate/.test(destinations.note) &&
   /€2,500 minimum/.test(destinations.note), 'every destination shares the contractor job, rate and floor');
 assert.ok(/felling is never free/.test(destinations.note));
@@ -163,8 +174,12 @@ assert.equal(step('three-destinations').title, 'Three Ways to Use Felled Timber'
 assert.equal(step('habitat-and-deadwood').title, 'Ecological Value & Standing Snags');
 assert.equal(step('propose-release').title, 'Balancing Timber Income & Contractor Fees');
 assert.equal(step('review-quote').title, 'Checking Income, Costs & Basal Area');
-assert.equal(step('execute-and-review').title, 'Financial Settlement & Stand Response');
+assert.equal(step('execute-plan').title, 'Financial Settlement & Stand Response');
+assert.equal(step('advance-and-review').title, 'Reading the Results in History');
 assert.deepEqual(step('stand-economics').showMe, { pane: 'plan' });
+assert.deepEqual(step('execute-plan').showMe, { pane: 'plan' });
+assert.equal(step('execute-plan').explainId, 'work-plan-gate');
+assert.deepEqual(step('advance-and-review').showMe, { focusId: 'advance' });
 assert.deepEqual(step('habitat-and-deadwood').showMe, { lens: 'habitat' });
 ok('step headlines and Show me how targets');
 
@@ -181,18 +196,25 @@ for (const s of LESSON.steps) {
 }
 const propose = step('propose-release');
 const review = step('review-quote');
-const execute = step('execute-and-review');
+const execute = step('execute-plan');
+const advance = step('advance-and-review');
 assert.deepEqual(checkIdsOf(propose.check), ['woodlandIsStarter', 'cropTreeCountAtLeast', 'pendingFellPresent']);
 assert.deepEqual(checkIdsOf(review.check), ['woodlandIsStarter', 'quoteShown', 'planApproved']);
-assert.deepEqual(checkIdsOf(execute.check), ['woodlandIsStarter', 'fellExecutedSinceBaseline', 'yearAdvancedSinceBaseline', 'historyOpened']);
+assert.deepEqual(checkIdsOf(execute.check), ['woodlandIsStarter', 'fellExecutedSinceBaseline']);
+assert.deepEqual(checkIdsOf(advance.check), ['woodlandIsStarter', 'yearAdvancedSinceBaseline', 'historyOpened']);
 for (const s of LESSON.steps) {
   if (s.check) assert.ok(!checkIdsOf(s.check).includes('yearReachedReviewTarget'), s.id + ' does not use the pre-fell review target');
 }
 assert.equal(execute.baselineFrom, 'propose-release');
+// advance-and-review must NOT inherit a baseline: its own, captured when it opens after the fell, proves the advance came after
+// execution.
+assert.equal('baselineFrom' in advance, false, 'advance-and-review uses its own post-execution baseline');
 // The shared planExecution panel teaches a 15–25% band that contradicts this chapter's 15–20% guidance, so no step shows it.
 for (const s of LESSON.steps) assert.equal('progress' in s, false, s.id + ' has no progress panel');
-assert.ok(/Advance Year menu/.test(execute.how) && /Skip to Review/.test(execute.how), 'step 6 points at the review year in the menu');
-ok('steps 1–3 have no check; steps 4–6 use only allowed, known, starter-bound check ids; no progress panel');
+assert.ok(/Execute and confirm/.test(execute.how), 'step 6 asks the player to execute');
+assert.ok(/Advance Year menu/.test(advance.how) && /Skip to Review/.test(advance.how), 'step 7 points at the review year in the menu');
+assert.ok(/click History/.test(advance.how), 'step 7 asks the player to open History');
+ok('steps 1–3 have no check; steps 4–7 use only allowed, known, starter-bound check ids; no progress panel');
 
 // The runner injects the lesson's starter into woodlandIsStarter (runner.js bindCheck); mirror that here.
 const bind = (spec) => (Array.isArray(spec.all) ? { all: spec.all.map(bind) }
@@ -245,8 +267,9 @@ assert.equal(evaluateCheck(reviewSpec, snapshotOf(approvedPlan, { economy: null 
 assert.equal(evaluateCheck(reviewSpec, snapshotOf(approvedPlan, { economy: null }), { seen: { quoteShown: true } }), true);
 ok('review-quote: quoteShown false with Money off, true with an engine quote; planApproved needs an approved plan');
 
-// Step 6: an execution after the step-4 (pre-work) baseline, the year moved past that baseline's year, and History open. The
-// baseline comes straight from captureBaseline: no hand-inserted reviewTargetYear, because Step 6 no longer reads it.
+// Step 6 (execute-plan): a fell executed after the step-4 (pre-work) baseline. Step 7 (advance-and-review): the year moved past
+// its OWN baseline, captured after the fell, and History open. Baselines come straight from captureBaseline: no hand-inserted
+// reviewTargetYear, because neither step reads it.
 const executeSpec = bind(execute.check);
 const baseline = captureBaseline(snapshotOf());
 assert.equal(baseline.workRevision, 3);
@@ -278,18 +301,52 @@ assert.equal(evaluateCheck({ id: 'historyOpened' }, snapshotOf({}, { historyOpen
 assert.equal(evaluateCheck({ id: 'historyOpened' }, snapshotOf({}, { historyOpen: 'yes' }), null), false);
 ok('historyOpened is true only while History is open');
 
-assert.equal(evaluateCheck(executeSpec, done, baseline), true);
-assert.equal(evaluateCheck(executeSpec, { ...done, historyOpen: false }, baseline), false, 'History not opened');
-assert.equal(evaluateCheck(executeSpec, snapshotOf(after(25, 4, [felledEvent(4)]), { historyOpen: true }), baseline), false,
-  'executed but no year advanced');
+// execute-plan: a fell executed since the pre-work baseline; neither a year advance nor History is required.
+assert.equal(evaluateCheck(executeSpec, snapshotOf(after(25, 4, [felledEvent(4)])), baseline), true, 'executed in the thinning year');
+assert.equal(evaluateCheck(executeSpec, done, baseline), true, 'executed, later year, History open');
+assert.equal(evaluateCheck(executeSpec, snapshotOf(after(25, 3, [])), baseline), false, 'nothing executed yet');
+// Advanced past the baseline year but NOT executed since the baseline: time alone must not complete execute-plan.
+assert.equal(evaluateCheck(executeSpec, snapshotOf(after(26, 3, []), { historyOpen: true }), baseline), false,
+  'advanced a year with the plan kept, no execution');
 assert.equal(evaluateCheck(executeSpec, snapshotOf(after(30, 3, []), { historyOpen: true }), baseline), false, 'never executed');
 assert.equal(evaluateCheck(executeSpec, { ...done, recipe: { ...RECIPE, widthM: 80 } }, baseline), false, 'another woodland');
+assert.equal(evaluateCheck(executeSpec, done, null), false, 'no baseline');
+ok('execute-plan passes only after a fell executed since the pre-work baseline, on the starter woodland');
+
+// advance-and-review: the runner captures this step's own baseline when it opens (activateStep), from the snapshot that
+// completed execute-plan. R2 reproduction: Year 25 baseline at propose-release, advance to Year 26 with the plan kept, then
+// execute the fell in Year 26.
+const advanceSpec = bind(advance.check);
+const preWorkBaseline = captureBaseline(snapshotOf());                     // propose-release opens, Year 25
+const advancedFirst = snapshotOf(after(26, 3, []), { historyOpen: true }); // Year 26, plan kept, not executed
+assert.equal(evaluateCheck(executeSpec, advancedFirst, preWorkBaseline), false, 'the pre-fell advance does not complete step 6');
+const felledLate = snapshotOf(after(26, 4, [felledEvent(4)]));              // fell executed in Year 26
+assert.equal(evaluateCheck(executeSpec, felledLate, preWorkBaseline), true, 'the Year 26 fell completes step 6');
+const postExecBaseline = captureBaseline(felledLate);                       // advance-and-review opens here
+assert.equal(postExecBaseline.year, 26);
+assert.equal(postExecBaseline.workRevision, 4);
+// Unchanged year since the fell, History open: the advance made before the fell (25 -> 26) must NOT count.
+const unchangedYear = snapshotOf(after(26, 4, [felledEvent(4)]), { historyOpen: true });
+assert.equal(evaluateCheck(advanceSpec, unchangedYear, postExecBaseline), false, 'a year advanced before the fell is not credited');
+// The rejected single-step design (pre-work baseline, Year 26 > 25) would have credited it: this is why the step is split.
+assert.equal(evaluateCheck({ id: 'yearAdvancedSinceBaseline' }, unchangedYear, preWorkBaseline), true,
+  'the pre-work baseline alone mis-credits the early advance');
+// Advancing after the fell, then opening History, completes it.
+const reviewed = snapshotOf(after(30, 4, [felledEvent(4)]), { historyOpen: true });
+assert.equal(evaluateCheck(advanceSpec, reviewed, postExecBaseline), true, 'advanced after the fell with History open');
+assert.equal(evaluateCheck(advanceSpec, { ...reviewed, historyOpen: false }, postExecBaseline), false, 'History not opened');
+assert.equal(evaluateCheck(advanceSpec, { ...reviewed, recipe: { ...RECIPE, widthM: 80 } }, postExecBaseline), false,
+  'another woodland');
+assert.equal(evaluateCheck(advanceSpec, reviewed, null), false, 'no baseline');
 // A late or changed engine review target cannot stall or mis-credit the step: the result is the same whatever the baseline
-// carries as reviewTargetYear (absent, the pre-fell Year 29, or a later Year 32).
+// carries as reviewTargetYear (absent, the pre-fell Year 29, or the post-fell Year 32).
 for (const reviewTargetYear of [null, 29, 32]) {
-  assert.equal(evaluateCheck(executeSpec, done, { ...baseline, reviewTargetYear }), true, 'independent of target ' + reviewTargetYear);
+  assert.equal(evaluateCheck(advanceSpec, reviewed, { ...postExecBaseline, reviewTargetYear }), true,
+    'independent of target ' + reviewTargetYear);
+  assert.equal(evaluateCheck(advanceSpec, unchangedYear, { ...postExecBaseline, reviewTargetYear }), false,
+    'still no credit for the early advance with target ' + reviewTargetYear);
 }
-ok('execute-and-review passes only after execution, a year advanced, with History open, on the starter woodland');
+ok('advance-and-review passes only for a year advanced after execution (its own post-fell baseline), with History open');
 
 // ---- 5. registration -------------------------------------------------------------------------------------------------
 
