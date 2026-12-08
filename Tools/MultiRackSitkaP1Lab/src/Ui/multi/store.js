@@ -179,6 +179,7 @@
     ['H', 'Open or close the Woodland History drawer'],
     ['M', 'Toggle single-rack focus vs focused rack with its neighbours'],
     ['T', 'Snap the 2.5D Stand view between the angled view and straight overhead (2.5D only)'],
+    ['Tab / Shift + Tab', 'After clicking the map: next / previous Crop candidate when Show Crop Candidates is on; otherwise Habitat candidate when Show Habitat Candidates is on; otherwise marked Crop Tree. Wraps at both ends. Anywhere else Tab moves between controls as usual.'],
     ['?', 'Open this keyboard shortcuts guide. Press Esc or choose Close to dismiss it.'],
     ['Esc', 'Dismiss topmost layer (Dialog → Pinned explanation → Tutorial highlight → Full legend → History → Tool → Selection)'],
   ]);

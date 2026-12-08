@@ -43,6 +43,7 @@ for (let i = 0; i < args.length; i++) {
 
 const LAYER = {
   'store.js': 0,
+  'candidate-cycling.js': 0,
   'dom.js': 1,
   'api.js': 2,
   'map/contract.js': 3,
