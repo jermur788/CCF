@@ -1,0 +1,569 @@
+// Scenario 1 as a 5-stage, 50-year pure-forestry tutorial (S1-50YR) — targeted suite.
+// Plain Node, no packages. Run from Tools/MultiRackSitkaP1Lab:
+//   node tests/tutorial-s1-50yr/stages.test.mjs
+//
+// (a) all five stages exist, chain in order and every step's check resolves through the real checks.js against synthetic
+//     engine snapshots (a passing state and failing states); Continue-only (read) steps are listed by name;
+// (b) no 15% minimum-thinning floor, no player-facing "lane"/"lanes" and no "permanent" Habitat Tree wording in tutorial copy;
+// (c) tutorial progress migration: an old-shape stored state with unknown/removed step ids and a stale activeStepId loads
+//     without throwing, keeps what it can, and never reads or writes any key other than ccf.multi.tutorial.v1;
+// (d) the real runner (in a small DOM stand-in, like tests/tutorial-planting/chapter2.test.mjs) resumes a stale state, shows
+//     Stage 1's Then picture in Stage 2, ends Scenario 1 without a dead "next" button and groups the menu by scenario.
+// It does NOT run a browser, the C# UI server or the simulation; a rendered, engine-backed playthrough is a separate gate.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+import { LESSON as STAGE_1, STAGE_2 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
+import { LESSON as STAGE_3, STAGE_4, STAGE_5 } from '../../src/Ui/multi/tutorial/lessons/02-next-generation.js';
+import { LESSON as TIMBER } from '../../src/Ui/multi/tutorial/lessons/03-timber-habitat.js';
+import { LESSON as S3_OUTLINE } from '../../src/Ui/multi/tutorial/lessons/04-whole-woodland.js';
+import { LESSON as CONTROLS } from '../../src/Ui/multi/tutorial/lessons/controls.js';
+import { CHROME, LESSONS, OPENING_CHOICES, SCENARIOS, isStartable, lessonById, lessonsOfScenario } from '../../src/Ui/multi/tutorial/curriculum.js';
+import { CHECKS, buildWholeWoodlandEvidence, checkIdsOf, evaluateCheck, isCheckable, progressFigures, rackIdsOf } from '../../src/Ui/multi/tutorial/checks.js';
+import { EXPLANATIONS, hooks, state } from '../../src/Ui/multi/store.js';
+import { topicById } from '../../src/Ui/multi/encyclopedia/discovery.js';
+
+let n = 0;
+const ok = (name) => { n++; console.log('ok - ' + name); };
+const STAGES = [STAGE_1, STAGE_2, STAGE_3, STAGE_4, STAGE_5];
+const STORAGE_KEY = 'ccf.multi.tutorial.v1';
+const src = (path) => readFileSync(new URL('../../src/Ui/multi/' + path, import.meta.url), 'utf8');
+
+// ---- (a) the five stages -------------------------------------------------------------------------------------------------
+
+assert.deepEqual(STAGES.map((s) => s.lessonId), ['01-reading-releasing', 's1-02-second-thinning', '02-bringing-on-next-generation',
+  's1-04-expanding-light', 's1-05-fifty-year-woodland']);
+assert.deepEqual(STAGES.map((s) => s.stage), [1, 2, 3, 4, 5]);
+assert.deepEqual(STAGES.map((s) => s.chapterLabel), ['Stage 1', 'Stage 2', 'Stage 3', 'Stage 4', 'Stage 5']);
+for (const stage of STAGES) {
+  assert.equal(stage.scenarioId, 'scenario-1', stage.lessonId + ' belongs to Scenario 1');
+  assert.equal(isStartable(stage), true, stage.lessonId + ' is startable (no locked stage)');
+  assert.equal(lessonById(stage.lessonId), stage, stage.lessonId + ' is registered');
+  assert.ok(stage.title.startsWith('Stage ' + stage.stage + ': '), stage.lessonId + ' title names its stage');
+}
+assert.deepEqual(lessonsOfScenario('scenario-1'), STAGES, 'Scenario 1 is exactly the five stages, in order');
+// Stage years named in the blurbs: 0–4, 4–8, 8–12, 12–24, 24–50.
+assert.deepEqual(STAGES.map((s) => s.blurb.match(/^Year (\d+) to (\d+)\./).slice(1).map(Number)), [[0, 4], [4, 8], [8, 12], [12, 24], [24, 50]]);
+// Each stage hands on to the next; the last one has no next lesson.
+for (let i = 0; i < 4; i++) assert.equal(STAGES[i].completion.nextLessonId, STAGES[i + 1].lessonId, 'stage ' + (i + 1) + ' leads to stage ' + (i + 2));
+assert.equal(STAGE_5.completion.nextLessonId, null, 'Stage 5 ends the scenario');
+ok('five Scenario 1 stages, registered, startable, in order, Year 0→4→8→12→24→50, each handing on to the next');
+
+// Money off, pure Sitka, two racks, storms off: one starter recipe for every stage that declares one.
+assert.equal(STAGE_1.starter.economyEnabled, false);
+assert.equal(STAGE_1.starter.laneCount, 2);
+assert.equal(STAGE_1.starter.speciesMix, 'PureSitka');
+assert.equal(STAGE_1.starter.stormModel, 0);
+for (const stage of [STAGE_2, STAGE_4, STAGE_5]) assert.deepEqual({ ...stage.starter }, { ...STAGE_1.starter }, stage.lessonId + ' starter');
+assert.equal('starter' in STAGE_3, false, 'Stage 3 keeps Chapter 2\'s rule: it never replaces the open woodland');
+assert.deepEqual(STAGE_1.lenses, ['woodland', 'trees']);
+assert.deepEqual(STAGE_2.lenses, ['woodland', 'trees']);
+for (const stage of [STAGE_3, STAGE_4, STAGE_5]) assert.deepEqual(stage.lenses, ['woodland', 'trees', 'regeneration']);
+assert.equal(OPENING_CHOICES.find((c) => c.key === 'guided').lessonId, STAGE_1.lessonId, 'Start Guided Tutorial starts Stage 1');
+assert.deepEqual(OPENING_CHOICES.map((c) => c.key), ['guided', 'controls', 'none'], 'stored opening keys unchanged');
+ok('one Money-off, storms-off, 2-rack Sitka starter; lens limits per stage; the opening choices are unchanged');
+
+// Lesson card shape (the shape every existing card and the copy editor already use). All player strings live in the data.
+// `note` is optional in the shared shape (the controls fast path has none; runner.js skips it), required in every stage.
+for (const stage of STAGES) for (const step of stage.steps) assert.ok(typeof step.note === 'string' && step.note.trim(), stage.lessonId + '/' + step.id + ' note');
+const STEP_FIELDS = ['prompt', 'how', 'why'];
+for (const lesson of LESSONS) {
+  assert.equal(lesson.schemaVersion, 1, lesson.lessonId);
+  assert.ok(['available', 'parked', 'outline'].includes(lesson.availability), lesson.lessonId + ' availability');
+  for (const field of ['lessonId', 'title', 'blurb', 'intro']) assert.equal(typeof lesson[field], 'string', lesson.lessonId + ' ' + field);
+  assert.ok(Array.isArray(lesson.steps));
+  assert.equal(new Set(lesson.steps.map((s) => s.id)).size, lesson.steps.length, lesson.lessonId + ' step ids are unique');
+  for (const step of lesson.steps) {
+    for (const field of STEP_FIELDS) assert.ok(typeof step[field] === 'string' && step[field].trim(), lesson.lessonId + '/' + step.id + ' ' + field);
+    assert.ok(['read', 'action'].includes(step.kind), lesson.lessonId + '/' + step.id + ' kind');
+    if (step.kind === 'action') assert.ok(step.check, lesson.lessonId + '/' + step.id + ' action has a check');
+    if (step.howTopic) assert.ok(topicById(step.howTopic), step.id + ' howTopic resolves');
+    if (step.explainId) assert.ok(EXPLANATIONS[step.explainId], step.id + ' explainId resolves');
+    if (step.baselineFrom) assert.ok(lesson.steps.some((s) => s.id === step.baselineFrom), step.id + ' baselineFrom names a step');
+  }
+}
+for (const stage of STAGES) {
+  for (const step of stage.steps) assert.ok(step.prompt.length <= 60, stage.lessonId + '/' + step.id + ' prompt fits the top bar: ' + step.prompt);
+}
+ok('every card has the shared lesson shape; howTopic, explainId and baselineFrom resolve; stage prompts fit the top bar');
+
+// Every check resolves through the real checks.js, and each action step is checked by engine facts only.
+const READ_STEPS = {};
+for (const stage of STAGES) {
+  READ_STEPS[stage.lessonId] = stage.steps.filter((s) => s.kind === 'read').map((s) => s.id);
+  for (const step of stage.steps) {
+    if (step.kind === 'read') { assert.equal('check' in step, false, step.id + ' is Continue-only and claims no check'); continue; }
+    assert.equal(isCheckable(step.check), true, stage.lessonId + '/' + step.id + ' check resolves');
+    for (const id of checkIdsOf(step.check)) assert.ok(Object.hasOwn(CHECKS, id), step.id + ' uses known check ' + id);
+  }
+}
+// The Continue-only steps, named (no honest read-only check exists for reading, camera moves, lens or overlay choices).
+assert.deepEqual(READ_STEPS, {
+  '01-reading-releasing': ['camera', 'observe', 'trees', 'growthResponse', 'historyFinale'],
+  's1-02-second-thinning': ['compare1', 'candidates'],
+  '02-bringing-on-next-generation': ['regen-lens', 'inspect-gap', 'inspect-young-trees', 'chapter2-complete'],
+  's1-04-expanding-light': ['cycle-rhythm', 'quiet-review'],
+  's1-05-fifty-year-woodland': ['long-view', 'understorey', 'compare-0-50'],
+});
+console.log('   Continue-only steps: ' + Object.entries(READ_STEPS).map(([id, steps]) => id + ' [' + steps.join(', ') + ']').join('; '));
+ok('every action step resolves through checks.js; the Continue-only steps are named and carry no check');
+
+// ---- synthetic engine snapshots ------------------------------------------------------------------------------------------
+const RACKS = ['MA-A', 'MA-B'];
+const RECIPE = { presetId: null, ...STAGE_1.starter };
+const fell = (treeId) => ({ areaId: 'MA-A', treeId, kind: 'Fell' });
+
+// The runner injects the lesson's starter into woodlandIsStarter (runner.js bindCheck); mirror that here.
+const bind = (spec, lesson) => (Array.isArray(spec.all) ? { all: spec.all.map((p) => bind(p, lesson)) }
+  : Array.isArray(spec.any) ? { any: spec.any.map((p) => bind(p, lesson)) }
+    : spec.id === 'woodlandIsStarter' ? { id: spec.id, params: { starter: lesson.starter || null } } : spec);
+// Every {id, params} leaf of a spec; for `any`, only the branch chosen by `branch`.
+const leaves = (spec, branch) => (Array.isArray(spec.all) ? spec.all.flatMap((p) => leaves(p, branch))
+  : Array.isArray(spec.any) ? leaves(spec.any[branch], branch) : [spec]);
+const hasAny = (spec) => Boolean(spec) && (Array.isArray(spec.any) || (Array.isArray(spec.all) && spec.all.some(hasAny)));
+
+// Builds one engine state (and the step baseline) that makes every leaf of the spec true at once.
+function passingState(spec, branch = 0) {
+  const f = { year: 0, workRevision: 3, crop: 0, habitat: 0, pending: [], events: [], cropIds: [], competition: null,
+    historyOpen: false, orders: null, planted: null };
+  const base = { sessionId: 's1', workRevision: 3, annualRevision: 1, year: 0, cropTreeCount: 0, plantedIds: [], reviewTargetYear: null, seen: {} };
+  for (const leaf of leaves(spec, branch)) {
+    const p = leaf.params || {};
+    switch (leaf.id) {
+      case 'woodlandIsStarter': break;
+      case 'yearAtLeast': f.year = p.year; break;
+      case 'yearReachedReviewTarget': f.year = 12; base.reviewTargetYear = 12; break;
+      case 'cropTreeCountIncreased': f.crop = Math.max(f.crop, 5); base.cropTreeCount = 4; break;
+      case 'cropTreesMarkedAndReleased': f.crop = Math.max(f.crop, p.minCrop); f.pending = Array.from({ length: p.minFells }, (_, i) => fell('MA-A-' + (10 + i))); break;
+      case 'competitionShownForCropTree': f.cropIds = ['MA-A-0001']; f.competition = { areaId: 'MA-A', report: { targetTreeId: 'MA-A-0001' } }; break;
+      case 'pendingFellPresent': f.pending = [fell('MA-A-0002')]; break;
+      case 'habitatTreeCountAtLeast': f.habitat = p.min; break;
+      case 'fellExecutedSinceBaseline': f.workRevision = 4; f.events = [{ workRevision: 4, areas: [{ areaId: 'MA-A', fells: [fell('MA-A-0003')] }] }]; break;
+      case 'workPlanEmpty': f.pending = []; break;
+      case 'historyOpened': f.historyOpen = true; break;
+      case 'broadleafPlantQueued': f.orders = [{ kind: 'Plant', speciesId: p.speciesId || 'beech' }]; break;
+      case 'plantingCompletedSinceBaseline':
+        f.workRevision = 4; f.orders = []; f.planted = [{ juvenileId: 'PJ0009', areaId: 'MA-B', speciesId: p.speciesId || 'beech', isActive: true }]; break;
+      default: throw new Error('no fixture for check ' + leaf.id);
+    }
+  }
+  return { facts: f, baseline: base };
+}
+
+function snapshotOf(f, over = {}) {
+  const view = {
+    sessionId: 's1', planStateRevision: 0,
+    source: { ecologicalYear: f.year, annualRevision: 1, workRevision: f.workRevision, areaIds: RACKS.join(',') },
+    areas: RACKS.map((areaId, i) => ({ areaId, cropTreeIds: i === 0 ? f.cropIds : [], trees: [] })),
+    woodlandSummary: { cropTreeCount: f.crop, habitatTreeCount: f.habitat, basalAreaM2PerHa: 48, averageDbhCm: 21, livingCount: 280 },
+    pending: f.pending, approved: null, events: f.events,
+  };
+  const ecology = f.orders === null ? null : { pendingPlanting: f.orders, approvedPlanting: [], planted: [] };
+  const wholeWoodland = f.planted === null ? null : buildWholeWoodlandEvidence(rackIdsOf(view), RACKS.map((laneId) => ({ laneId,
+    payload: { fence: { sessionId: 's1', source: view.source, planStateRevision: 0 }, ecology: { planted: f.planted.filter((r) => r.areaId === laneId) } } })));
+  return { view, competition: f.competition, historyOpen: f.historyOpen, planProjection: null, reviewPreview: null,
+    economyEnabled: false, economy: null, recipe: RECIPE, ecology, wholeWoodland, plantingWork: null, ...over };
+}
+
+// Checks that never read the step baseline (the rest fail closed without one).
+const BASELINE_FREE = ['woodlandIsStarter', 'yearAtLeast', 'competitionShownForCropTree', 'pendingFellPresent', 'habitatTreeCountAtLeast',
+  'workPlanEmpty', 'historyOpened', 'broadleafPlantQueued', 'cropTreeCountAtLeast'];
+const EMPTY = snapshotOf(passingState({ all: [] }).facts);
+let actionSteps = 0;
+for (const stage of STAGES) {
+  for (const step of stage.steps.filter((s) => s.kind === 'action')) {
+    actionSteps++;
+    const spec = bind(step.check, stage);
+    for (const branch of hasAny(spec) ? [0, 1] : [0]) {
+      const { facts, baseline } = passingState(spec, branch);
+      const label = stage.lessonId + '/' + step.id + (hasAny(spec) ? ' (branch ' + branch + ')' : '');
+      const ids = leaves(spec, branch).map((leaf) => leaf.id);
+      assert.equal(evaluateCheck(spec, snapshotOf(facts), baseline), true, label + ' passes on its engine state');
+      assert.equal(evaluateCheck(spec, EMPTY, baseline), false, label + ' does not pass on an untouched woodland');
+      assert.equal(evaluateCheck(spec, snapshotOf(facts), null), ids.every((id) => BASELINE_FREE.includes(id)),
+        label + ' needs a baseline exactly when one of its checks reads one');
+      if (ids.includes('woodlandIsStarter')) {
+        assert.equal(evaluateCheck(spec, snapshotOf(facts, { recipe: { ...RECIPE, seed: 1 } }), baseline), false, label + ': another woodland');
+        assert.equal(evaluateCheck(spec, snapshotOf(facts, { economyEnabled: true }), baseline), false, label + ': a Money-on woodland');
+      }
+      const year = leaves(spec, branch).find((leaf) => leaf.id === 'yearAtLeast');
+      if (year) assert.equal(evaluateCheck(spec, snapshotOf({ ...facts, year: year.params.year - 1 }), baseline), false, label + ': one year early');
+    }
+  }
+}
+assert.equal(actionSteps, 26);
+ok('all 26 action steps pass on a matching engine state and fail on an untouched, other, Money-on or too-early woodland');
+
+// Stage-specific check behaviour.
+const stepOf = (lesson, id) => lesson.steps.find((s) => s.id === id);
+const blank = () => passingState({ all: [] }).facts;
+const plantSpec = bind(stepOf(STAGE_3, 'choose-planting').check, STAGE_3);
+for (const speciesId of ['beech', 'sessile-oak']) {
+  assert.equal(evaluateCheck(plantSpec, snapshotOf({ ...blank(), orders: [{ kind: 'Plant', speciesId }] }), null), true,
+    'Stage 3 planting accepts ' + speciesId + ': oak is never locked out');
+}
+const oakSpec = bind(stepOf(STAGE_4, 'plant-oak').check, STAGE_4);
+const oakState = passingState(oakSpec, 0);
+assert.equal(evaluateCheck(oakSpec, snapshotOf({ ...oakState.facts, orders: [{ kind: 'Plant', speciesId: 'beech' }] }), oakState.baseline), false,
+  'Stage 4 oak step: a queued beech is not oak');
+const plantedOak = passingState(oakSpec, 1);
+assert.equal(evaluateCheck(oakSpec, snapshotOf(plantedOak.facts), plantedOak.baseline), true, 'an oak already planted with the thinning counts');
+assert.equal(evaluateCheck(oakSpec, snapshotOf({ ...plantedOak.facts, planted: [{ ...plantedOak.facts.planted[0], speciesId: 'beech' }] }),
+  plantedOak.baseline), false, 'a newly planted beech does not count as oak');
+assert.equal(evaluateCheck(oakSpec, snapshotOf(plantedOak.facts), { ...plantedOak.baseline, plantedIds: ['PJ0009'] }), false,
+  'an oak that was already there at the baseline is not new planting');
+const habitatSpec = bind(stepOf(STAGE_1, 'habitat').check, STAGE_1);
+assert.equal(evaluateCheck(habitatSpec, snapshotOf({ ...blank(), habitat: 0 }), null), false, 'no Habitat Tree yet');
+assert.equal(evaluateCheck(habitatSpec, snapshotOf({ ...blank(), habitat: 2 }), null), true, 'two Habitat Trees');
+assert.equal(evaluateCheck({ any: [] }, EMPTY, null), false, 'an empty any never passes');
+assert.equal(isCheckable({ any: [{ id: 'nope' }] }), false, 'an unknown id inside any is uncheckable');
+ok('Stage 3 accepts oak or beech; Stage 4 wants a new oak (queued, or planted with the thinning); Habitat count; any fails closed');
+
+// The thinning steps carry the 20% guardrail for their caution and never a minimum; release targets are low "at least" gates.
+for (const [lesson, id] of [[STAGE_1, 'execute1'], [STAGE_2, 'execute'], [STAGE_4, 'wave3']]) {
+  const step = stepOf(lesson, id);
+  assert.deepEqual({ ...step.progress.params }, { guardrail: 20 }, lesson.lessonId + '/' + id + ' guardrail');
+  assert.ok(!checkIdsOf(step.check).includes('thinningReductionReached'));
+}
+assert.deepEqual({ ...stepOf(STAGE_1, 'wave1').progress.params }, { minCrop: 2, minFells: 2 });
+assert.deepEqual({ ...stepOf(STAGE_2, 'wave2').progress.params }, { minCrop: 4, minFells: 2 });
+const planFigures = progressFigures('planExecution', snapshotOf(blank()), { workRevision: 3, basalAreaM2PerHa: 50 }, { guardrail: 20 });
+assert.equal(planFigures.guardrail, 20);
+assert.equal('minimum' in planFigures, false, 'no minimum is reported to the step card');
+ok('thinning steps carry only the 20% guardrail (no minimum); release gates stay low; progress reports no minimum');
+
+// ---- (b) copy rules ------------------------------------------------------------------------------------------------------
+const lessonStrings = (lesson) => [lesson.title, lesson.blurb, lesson.intro, lesson.outline || '',
+  ...(lesson.completion ? [lesson.completion.title, lesson.completion.note, lesson.completion.nextLabel, lesson.completion.pauseLabel] : []),
+  ...lesson.steps.flatMap((s) => [s.title || '', s.prompt, s.note, s.how, s.why, s.continueLabel || ''])];
+// Every CHROME string, with each function called on sample values, so templated text is read too.
+const chromeStrings = [];
+(function walk(value) {
+  if (typeof value === 'string') chromeStrings.push(value);
+  else if (typeof value === 'function') chromeStrings.push(String(value(3, 5)), String(value('21.4%', true)), String(value('21.4%', false)));
+  else if (value && typeof value === 'object') Object.values(value).forEach(walk);
+})(CHROME);
+const playerCopy = [...LESSONS.flatMap(lessonStrings), ...chromeStrings, ...OPENING_CHOICES.map((c) => c.label)];
+assert.ok(playerCopy.length > 400, 'the scan reads the whole tutorial copy (' + playerCopy.length + ' strings)');
+
+const FLOOR = [/at least 15\s*%/i, /\b15(\.0)?\s*%\s*(target|minimum|floor|goal)/i, /\b15[.,]0\s*%/, /\b15\s*[–-]\s*25\s*%/,
+  /(minimum|floor|target)[^.]*\b15\s*%/i, /\b(under|below) the 15/i, /second harvest visit/i];
+for (const pattern of FLOOR) {
+  const hits = playerCopy.filter((text) => pattern.test(text));
+  assert.deepEqual(hits, [], 'no 15% thinning floor matching ' + pattern);
+}
+// The guard catches the wording it replaced.
+for (const old of ['Aim for at least 15% basal-area reduction across the woodland; 15–25% is a sound first thinning.',
+  'This plan would take basal area down by 12.0%, which is under the 15.0% target.', 'Release Crop Trees until basal area falls by 15% minimum.']) {
+  assert.ok(FLOOR.some((pattern) => pattern.test(old)), 'the floor guard catches: ' + old);
+}
+// Scenario 1 tutorial source, comments and code included, carries no 15% thinning figure (the engine's unrelated "beech
+// growth below 15% of full" shade rule may be quoted; the parked Scenario 2 card keeps its own band).
+for (const path of ['tutorial/curriculum.js', 'tutorial/runner.js', 'tutorial/checks.js', 'tutorial/persistence.js',
+  'tutorial/lessons/01-reading-releasing.js', 'tutorial/lessons/02-next-generation.js', 'tutorial/lessons/04-whole-woodland.js', 'tutorial/lessons/controls.js']) {
+  const text = src(path);
+  assert.ok(!/\b15\s*%[^\n]*(thin|basal|reduction|target|minimum|goal)|(thin|basal|reduction|target|minimum|goal)[^\n]*\b15\s*%|minimum: 15|\b15\.0\b/i.test(text),
+    path + ' carries no 15% thinning figure');
+}
+assert.ok(/15–20%/.test(stepOf(TIMBER, 'review-quote').note) && /not a rule the game enforces/.test(stepOf(TIMBER, 'review-quote').note),
+  'the parked Scenario 2 card keeps its own labelled 15–20% band (reported, not a Scenario 1 floor)');
+ok('no 15% minimum-thinning floor anywhere in player copy or in the Scenario 1 tutorial source (guard self-tested)');
+
+const lanes = playerCopy.filter((text) => /\blanes?\b/i.test(text));
+assert.deepEqual(lanes, [], 'player copy says racks, never lanes');
+assert.ok(playerCopy.some((text) => /\bracks?\b/.test(text)), 'racks are named');
+ok('zero player-facing "lane"/"lanes" in lesson data, CHROME and opening choices; "racks" used');
+
+const permanent = playerCopy.filter((text) => /permanent/i.test(text));
+assert.deepEqual(permanent, [], 'no "permanent" wording anywhere in the tutorial copy');
+const habitat = stepOf(STAGE_1, 'habitat');
+assert.ok(/will not fell it or prune it for timber/.test(habitat.why) && /remove the mark first/.test(habitat.why),
+  'Habitat Tree protection matches the engine (Fell and timber Prune refused while marked; the mark can be removed)');
+assert.ok(/still grows, competes, ages and can die naturally like any other tree/.test(habitat.why), 'natural life cycle stated');
+assert.ok(/Remove Habitat Designation/.test(habitat.how), 'names the real removal button');
+assert.ok(!/exempt/i.test(habitat.why + habitat.note), 'no "exempt" claim');
+ok('Habitat Tree wording matches the engine: protected from felling and timber pruning only, still subject to natural life cycles');
+
+// Controls named in copy exist; controls that do not exist at this base are never named.
+const s1Copy = STAGES.flatMap(lessonStrings).join(' ');
+const html = src('multi.html');
+const main = src('main.js');
+assert.ok(!/middle[- ]click/i.test(s1Copy), 'no middle-click (removed in the 2026-12-07 playtest)');
+assert.ok(!/\bTab\b/.test(s1Copy) && !/Shift\+Tab/.test(s1Copy), 'no Tab-key candidate stepping (no such handler at this base)');
+assert.ok(!/multi-cycle|2 cycles|8 years at once|Advance 4 Years|Advance 5 Years/i.test(s1Copy), 'no multi-cycle skip control');
+assert.ok(html.includes('id="cand-next"') && html.includes('&lt; Prev') && /Next &gt;/.test(html) && /Next >/.test(s1Copy), 'Next > / < Prev stepper exists and is named');
+assert.ok(html.includes('data-nav-cycle="crops"') && /Next crop →/.test(html) && /Next crop →/.test(stepOf(STAGE_4, 'cycle-rhythm').note), 'Navigator crop stepper');
+assert.ok(main.includes("if (key === ' ' || key === 'Spacebar')") && /Spacebar/.test(stepOf(STAGE_2, 'mark').note), 'Spacebar queue exists and is taught in Stage 2');
+assert.ok(main.includes('if (/^[1-5]$/.test(key))') && /press 1 to 5/.test(stepOf(STAGE_2, 'mark').note), '1–5 ticks exist and are taught in Stage 2');
+assert.ok(html.includes('id="skip-review"') && html.includes('Stops early if the Work Plan is still open') && /Skip to Review/.test(STAGE_5.intro), 'Skip to Review');
+assert.ok(html.includes('id="advance"') && /Advance Year/.test(STAGE_5.intro), 'Advance Year');
+assert.ok(src('panels/time-history.js').includes("return 'No work'") && /“No work”/.test(stepOf(STAGE_4, 'quiet-review').note), 'History records No work');
+assert.ok(!/No Work button|choose No Work|click No Work/i.test(s1Copy), 'no "No Work" button is claimed');
+ok('copy names only controls that exist (stepper, Navigator, 1–5, Spacebar, Advance Year, Skip to Review, History "No work")');
+
+// Engine light figures quoted in Stage 3/4 match the engine tables (Phase2Models.cs) and promotion rule (Phase2Rules.cs).
+const models = readFileSync(new URL('../../src/Core/MultiArea/Phase2Models.cs', import.meta.url), 'utf8');
+assert.ok(models.includes('GrowthLight = new[] { 0f, 0.01f, 0.05f, 0.1f, 0.15f, 0.2f, 0.3f, 0.4f, 0.5f, 1f }') &&
+  models.includes('GrowthFactor = new[] { 0f, 0f, 0.02f, 0.07f, 0.15f, 0.3f, 0.6f, 0.8f, 1f, 1f }'), 'oak growth table (0.2→30%, 0.3→60%, 0.5→full)');
+assert.ok(models.includes('GrowthLight = new[] { 0f, 0.02f, 0.05f, 0.1f, 0.2f, 0.35f, 1f }') &&
+  models.includes('GrowthFactor = new[] { 0f, 0f, 0.15f, 0.35f, 0.65f, 1f, 1f }'), 'beech growth table (0.1→35%, 0.2→65%, 0.35→full)');
+assert.ok(models.includes('ShelterEffectiveYears = 8'), '8-year shelter');
+assert.ok(/Oak 0\.2, Beech 0/.test(readFileSync(new URL('../../src/Core/MultiArea/Phase2Rules.cs', import.meta.url), 'utf8')), 'promotion light minimum');
+const gap = stepOf(STAGE_3, 'inspect-gap').note;
+assert.ok(/beech reaches its full growth rate from an index of about 0\.35/.test(gap) && /oak needs about 0\.5 for full growth/.test(gap) &&
+  /about 30% at 0\.2/.test(gap) && /at least 0\.2/.test(gap), 'Stage 3 quotes the engine figures');
+assert.ok(/about 0\.35, against oak’s 0\.5/.test(stepOf(STAGE_4, 'plant-oak').note), 'Stage 4 quotes the same thresholds');
+ok('the oak and beech light thresholds in the copy are the engine\'s own figures');
+
+// Honest Year 50 finale and thinning guidance.
+const finale = stepOf(STAGE_5, 'compare-0-50').note;
+assert.ok(/developing understorey/.test(finale) && /not yet great mature oaks/.test(finale), 'Year 50 broadleaves are a developing cohort');
+assert.ok(/2 or 3/.test(stepOf(STAGE_1, 'competitors').note) && /0 to 2/.test(STAGE_4.intro) && /0 to 2/.test(stepOf(STAGE_5, 'long-view').note),
+  '2–3 rivals early, easing to 0–2 later');
+assert.ok(!/clear-?fell/i.test(s1Copy), 'clearfelling is never offered');
+assert.ok(!/correct (spot|cut|tree)|right answer is/i.test(s1Copy), 'no single right cut is graded');
+assert.ok(/storms are switched off in this scenario, but windthrow is a real risk, and later scenarios test it/.test(stepOf(STAGE_3, 'choose-planting').note),
+  'wind risk stated honestly for a storms-off starter');
+ok('Year 50 finale is honest; 2–3 then 0–2 rivals; no clearfell; no graded cut; wind risk stated for a storms-off woodland');
+
+// ---- curriculum ladder ---------------------------------------------------------------------------------------------------
+assert.deepEqual(SCENARIOS.map((s) => [s.scenarioId, s.status]), [['scenario-1', 'live'], ['scenario-2', 'planned'], ['scenario-3', 'planned']]);
+assert.equal(CHROME.scenarios['scenario-2'].title, 'Scenario 2: Working Mixed Forest');
+assert.equal(CHROME.scenarios['scenario-3'].title, 'Scenario 3: New Farm Woodland');
+assert.deepEqual(lessonsOfScenario(null), [CONTROLS], 'the controls fast path stands on its own');
+assert.deepEqual(lessonsOfScenario('scenario-2'), [TIMBER]);
+assert.deepEqual(lessonsOfScenario('scenario-3'), [S3_OUTLINE]);
+assert.equal(TIMBER.availability, 'parked');
+assert.equal(isStartable(TIMBER), false);
+assert.equal(isStartable({ ...TIMBER, availability: 'available' }), true, 'the parked card plugs in by its own availability');
+assert.equal(isStartable(S3_OUTLINE), false);
+assert.equal(LESSONS.filter(isStartable).length, 6, 'controls + five stages are startable; nothing else');
+ok('menu ladder: Quick start, Scenario 1 (five stages), Scenario 2 slot with the parked card, Scenario 3 outline slot');
+
+// ---- (c) progress migration ----------------------------------------------------------------------------------------------
+const DECOYS = { 'ccf.multi.theme': 'dark', 'ccf.encyclopedia.depth': '2', 'ccf.multi.woodland.save': '{"woodland":"do not touch"}' };
+function fakeStorage(initial, { throwOn = null } = {}) {
+  const memory = new Map(Object.entries(initial));
+  const log = [];
+  const storage = {
+    getItem: (key) => { log.push(['get', key]); if (throwOn === 'get') throw new Error('blocked'); return memory.has(key) ? memory.get(key) : null; },
+    setItem: (key, value) => { log.push(['set', key]); if (throwOn === 'set') throw new Error('full'); memory.set(key, String(value)); },
+    removeItem: (key) => { log.push(['remove', key]); memory.delete(key); },
+  };
+  return { memory, log, storage };
+}
+const persistence = await import('../../src/Ui/multi/tutorial/persistence.js');
+const oldShape = {
+  schemaVersion: 1, opening: 'guided', activeLessonId: '01-reading-releasing', simplifyOverride: false, extraFromAnOldBuild: true,
+  lessons: {
+    // The pre-S1-50YR Chapter 1 with removed step ids (compare1, wave2, reviewPlan) and a stale active step.
+    '01-reading-releasing': { completedStepIds: ['camera', 'observe', 'compare1', 'wave2', 7, 'observe'], completed: false,
+      activeStepId: 'reviewPlan', baselines: { wave1: { sessionId: 's-old', workRevision: 2 } }, thenSnapshot: { areaId: 'MA-A', treeId: 'MA-A-0001', then: { year: 0 } } },
+    // A lesson id this build no longer has, and an entry an older build wrote with wrong field types.
+    'chapter-9-removed': { completedStepIds: ['x'], completed: true, activeStepId: null, baselines: {}, thenSnapshot: null },
+    '02-bringing-on-next-generation': { completedStepIds: ['regen-lens'], completed: 'yes', activeStepId: 5 },
+    'not-an-entry': 'garbage',
+  },
+};
+{
+  const { memory, log, storage } = fakeStorage({ ...DECOYS, [STORAGE_KEY]: JSON.stringify(oldShape) });
+  globalThis.window = { localStorage: storage };
+  let loaded;
+  assert.doesNotThrow(() => { loaded = persistence.load(); });
+  assert.equal(loaded.schemaVersion, 1);
+  assert.equal(loaded.opening, 'guided', 'the opening choice survives');
+  assert.equal(loaded.activeLessonId, '01-reading-releasing', 'the running lesson survives');
+  const ch1 = loaded.lessons['01-reading-releasing'];
+  assert.deepEqual(ch1.completedStepIds, ['camera', 'observe', 'compare1', 'wave2'], 'known and unknown string ids kept, append-only order, junk dropped');
+  assert.equal(ch1.activeStepId, 'reviewPlan', 'the stale active step is kept for the runner to resolve');
+  assert.deepEqual(ch1.baselines, oldShape.lessons['01-reading-releasing'].baselines, 'baselines kept');
+  assert.deepEqual(ch1.thenSnapshot, oldShape.lessons['01-reading-releasing'].thenSnapshot, 'the Then picture kept');
+  assert.deepEqual(loaded.lessons['chapter-9-removed'].completedStepIds, ['x'], 'a removed lesson\'s progress is kept, not cleared');
+  assert.deepEqual(loaded.lessons['02-bringing-on-next-generation'], { completedStepIds: ['regen-lens'], completed: false, activeStepId: null,
+    baselines: {}, thenSnapshot: null }, 'a malformed entry is repaired, keeping its completed steps');
+  assert.equal('not-an-entry' in loaded.lessons, false, 'a value that is not an entry is dropped');
+  assert.equal('extraFromAnOldBuild' in loaded, false, 'unknown top-level fields are dropped');
+  assert.deepEqual(log, [['get', STORAGE_KEY]], 'load reads exactly one key and writes nothing');
+  persistence.markStepComplete(loaded, '01-reading-releasing', 'trees');
+  persistence.save(loaded);
+  persistence.reset();
+  assert.ok(log.every(([, key]) => key === STORAGE_KEY), 'load, save and reset touch only ' + STORAGE_KEY + ': ' + JSON.stringify(log));
+  for (const [key, value] of Object.entries(DECOYS)) assert.equal(memory.get(key), value, key + ' untouched');
+}
+// A state with only good entries loads the same way (one bad entry no longer clears the good ones, as it did at the base).
+{
+  const { storage } = fakeStorage({ [STORAGE_KEY]: JSON.stringify({ ...oldShape, lessons: { '01-reading-releasing': oldShape.lessons['01-reading-releasing'] } }) });
+  globalThis.window = { localStorage: storage };
+  assert.deepEqual(persistence.load().lessons['01-reading-releasing'].completedStepIds, ['camera', 'observe', 'compare1', 'wave2']);
+}
+for (const [label, raw] of [['not JSON', '{oops'], ['an array', '[]'], ['another schema', JSON.stringify({ ...oldShape, schemaVersion: 2 })], ['null', 'null']]) {
+  const { log, storage } = fakeStorage({ ...DECOYS, [STORAGE_KEY]: raw });
+  globalThis.window = { localStorage: storage };
+  let loaded;
+  assert.doesNotThrow(() => { loaded = persistence.load(); }, label);
+  assert.deepEqual(loaded, persistence.freshState(), label + ' falls back to a fresh state');
+  assert.deepEqual(log, [['get', STORAGE_KEY]], label + ' reads only the tutorial key');
+}
+{
+  const { storage } = fakeStorage({}, { throwOn: 'get' });
+  globalThis.window = { localStorage: storage };
+  assert.deepEqual(persistence.load(), persistence.freshState());
+  assert.equal(persistence.isStorageAvailable(), false, 'blocked storage is reported, not thrown');
+}
+const persistenceSrc = src('tutorial/persistence.js');
+assert.ok(!/^\s*import\b/m.test(persistenceSrc) && !/fetch\(|api\//.test(persistenceSrc), 'persistence imports nothing and never calls the server');
+assert.equal((persistenceSrc.match(/localStorage\.(getItem|setItem|removeItem)\(STORAGE_KEY/g) || []).length, 3, 'three storage calls, all on STORAGE_KEY');
+assert.equal((persistenceSrc.match(/localStorage\./g) || []).length, 3, 'and no other storage call');
+ok('progress migration: old shape with removed ids and a stale active step loads, keeps what it can, never throws, touches only ccf.multi.tutorial.v1');
+
+// ---- (d) the real runner in a DOM stand-in -------------------------------------------------------------------------------
+class FakeNode {
+  constructor(tag = 'div') {
+    this.tagName = String(tag).toUpperCase(); this.attrs = new Map(); this.children = []; this.listeners = new Map();
+    this.hidden = false; this.open = false; this.textContent = ''; this.style = { setProperty() {}, removeProperty() {} };
+    this.dataset = {}; this.classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
+  }
+  setAttribute(name, value) { this.attrs.set(name, String(value)); }
+  getAttribute(name) { return this.attrs.has(name) ? this.attrs.get(name) : null; }
+  removeAttribute(name) { this.attrs.delete(name); }
+  hasAttribute(name) { return this.attrs.has(name); }
+  append(...nodes) { this.children.push(...nodes); }
+  appendChild(node) { this.children.push(node); return node; }
+  replaceChildren(...nodes) { this.children = nodes; }
+  querySelector() { return null; }
+  querySelectorAll() { return []; }
+  closest() { return null; }
+  addEventListener(type, handler) { this.listeners.set(type, (this.listeners.get(type) || []).concat(handler)); }
+  removeEventListener() {}
+  focus() {}
+  scrollIntoView() {}
+}
+const findAll = (root, test, out = []) => {
+  if (!(root instanceof FakeNode)) return out;
+  if (test(root)) out.push(root);
+  for (const child of root.children) findAll(child, test, out);
+  return out;
+};
+const textOf = (node) => (node instanceof FakeNode ? node.children.map(textOf).join('') + node.textContent : String(node));
+
+async function startRunner(label, stored) {
+  const nodes = new Map();
+  const { memory, log, storage } = fakeStorage({ ...DECOYS, [STORAGE_KEY]: JSON.stringify(stored) });
+  const rafQueue = [];
+  globalThis.Node = FakeNode;
+  globalThis.CSS = { escape: (value) => String(value) };
+  globalThis.document = {
+    body: new FakeNode('body'), documentElement: new FakeNode('html'),
+    getElementById(id) { if (!nodes.has(id)) { const node = new FakeNode('div'); node.setAttribute('id', id); nodes.set(id, node); } return nodes.get(id); },
+    createElement: (tag) => new FakeNode(tag), createElementNS: (ns, tag) => new FakeNode(tag), createTextNode: (text) => String(text),
+    querySelector: () => null, querySelectorAll: () => [],
+  };
+  globalThis.window = { innerWidth: 1400, localStorage: storage, requestAnimationFrame: (cb) => { rafQueue.push(cb); return rafQueue.length; }, setTimeout: () => 0 };
+  globalThis.fetch = async () => { throw new Error('the runner must not fetch in this case'); };
+  const runner = await import('../../src/Ui/multi/tutorial/runner.js?case=' + encodeURIComponent(label));
+  const tree = { treeId: 'MA-A-0001', dbhCm: 24, heightM: 17, crownRadiusM: 2.1, isLiving: true };
+  const view = (year) => ({
+    sessionId: 's-now', planStateRevision: 0, experiment: { experimentId: 'starter', manifestContentHash: 'hash-1' },
+    source: { ecologicalYear: year, annualRevision: year + 1, workRevision: 5, areaIds: RACKS.join(',') },
+    areas: [{ areaId: 'MA-A', cropTreeIds: ['MA-A-0001'], trees: [tree] }, { areaId: 'MA-B', cropTreeIds: [], trees: [] }],
+    woodlandSummary: { cropTreeCount: 4, habitatTreeCount: 1, basalAreaM2PerHa: 44, averageDbhCm: 23, livingCount: 260 },
+    pending: [], approved: null, events: [],
+  });
+  Object.assign(state, { economyEnabled: false, economy: null, recipe: RECIPE, reviewPreview: null, competition: null, scenes: {},
+    ecology: null, historyOpen: false });
+  const ctx = { runner, memory, log, nodes, viewOver: {} };
+  ctx.render = (year = 4) => { state.view = { ...view(year), ...ctx.viewOver }; runner.tutorialAfterRender(state); };
+  hooks.renderAll = () => ctx.render(state.view ? state.view.source.ecologicalYear : 4);
+  ctx.flush = () => { for (let i = 0; i < 5 && rafQueue.length; i++) rafQueue.splice(0).forEach((cb) => cb()); };
+  ctx.progress = () => JSON.parse(memory.get(STORAGE_KEY));
+  ctx.stepOnCard = () => { const card = findAll(nodes.get('learn-step'), (node) => node.getAttribute('data-tutorial-step') !== null)[0]; return card ? card.getAttribute('data-tutorial-step') : null; };
+  runner.initTutorial();
+  return ctx;
+}
+
+{
+  // A player mid-way through the OLD Chapter 1 (removed step ids, stale active step) opens the new build.
+  const ctx = await startRunner('stale', oldShape);
+  ctx.render(0);
+  ctx.flush();
+  assert.equal(ctx.stepOnCard(), 'trees', 'the runner opens the first unfinished Stage 1 step instead of the removed one');
+  const kept = ctx.progress().lessons['01-reading-releasing'];
+  for (const id of ['camera', 'observe', 'compare1', 'wave2']) assert.ok(kept.completedStepIds.includes(id), id + ' still recorded');
+  assert.equal(kept.activeStepId, 'trees');
+  const touched = [...new Set(ctx.log.map(([, key]) => key))];
+  assert.deepEqual(touched, [STORAGE_KEY], 'the runner touched only the tutorial key: ' + JSON.stringify(touched));
+  for (const [key, value] of Object.entries(DECOYS)) assert.equal(ctx.memory.get(key), value, key + ' untouched');
+  ok('runner resumes an old-shape state at the first unfinished step, keeps recorded ids and touches no other storage key');
+}
+{
+  // Stage 2 shows Stage 1's Then picture of the first Crop Tree (thenNowFrom); the menu is grouped by scenario.
+  const stored = { schemaVersion: 1, opening: 'guided', activeLessonId: 's1-02-second-thinning', simplifyOverride: false, lessons: {
+    '01-reading-releasing': { completedStepIds: STAGE_1.steps.map((s) => s.id), completed: true, activeStepId: null, baselines: {},
+      thenSnapshot: { identity: { experimentId: 'starter', manifestContentHash: 'hash-1', sessionId: 's-now' }, areaId: 'MA-A', treeId: 'MA-A-0001',
+        then: { year: 0, tree: { status: 'Living', dbhCm: 19, heightM: 15, crownRadiusM: 1.6 }, summary: { averageDbhCm: 18, basalAreaM2PerHa: 52, livingCount: 288, cropTreeCount: 1 } } } } } };
+  const ctx = await startRunner('then-now', stored);
+  ctx.render(4);
+  ctx.flush();
+  assert.equal(ctx.stepOnCard(), 'compare1');
+  const box = ctx.nodes.get('learn-then-now');
+  assert.equal(box.hidden, false, 'Then vs. Now is shown in Stage 2');
+  assert.equal(findAll(box, (node) => node.getAttribute('data-then-now') === 'graph').length, 1, 'with Stage 1\'s picture');
+  assert.ok(/19\.0 cm/.test(textOf(box)) && /24\.0 cm/.test(textOf(box)), 'Then 19.0 cm beside Now 24.0 cm');
+  assert.equal(ctx.progress().lessons['s1-02-second-thinning'].thenSnapshot, null, 'reading it creates no copy in Stage 2');
+  const menu = ctx.nodes.get('learn-menu');
+  const groups = findAll(menu, (node) => node.getAttribute('data-tutorial-scenario') !== null).map((node) => node.getAttribute('data-tutorial-scenario'));
+  assert.deepEqual(groups, ['quick-start', 'scenario-1', 'scenario-2', 'scenario-3']);
+  const rows = findAll(menu, (node) => node.getAttribute('data-tutorial-lesson') !== null);
+  assert.deepEqual(rows.map((r) => r.getAttribute('data-tutorial-lesson')), LESSONS.map((l) => l.lessonId));
+  const startButtons = findAll(menu, (node) => node.getAttribute('data-tutorial-start') !== null).map((b) => b.getAttribute('data-tutorial-start'));
+  assert.deepEqual(startButtons, ['controls', '01-reading-releasing', '02-bringing-on-next-generation', 's1-04-expanding-light', 's1-05-fifty-year-woodland'],
+    'every stage but the running one can be started; parked and outline cards have no Start button');
+  assert.ok(/Parked — returns with this scenario/.test(textOf(rows.find((r) => r.getAttribute('data-tutorial-lesson') === '03-timber-habitat'))));
+  assert.equal(findAll(menu, (node) => node.getAttribute('id') === 'tutorial-menu-show-all').length, 1, 'Show all controls stays available');
+  ok('Stage 2 shows Stage 1\'s Then picture; the menu groups Quick start and Scenarios 1–3, with no locked stage');
+}
+{
+  // The 20% guardrail caution on the first-thinning card: shown only ABOVE 20%, never a minimum, never blocking.
+  const waveBase = { sessionId: 's-now', workRevision: 5, annualRevision: 1, year: 0, cropTreeCount: 2, basalAreaM2PerHa: 50,
+    cropTreeIds: [], plantedIds: [], reviewTargetYear: null, seen: {} };
+  const stored = { schemaVersion: 1, opening: 'guided', activeLessonId: '01-reading-releasing', simplifyOverride: false, lessons: {
+    '01-reading-releasing': { completedStepIds: ['camera', 'observe', 'trees', 'crop', 'competitors', 'mark', 'habitat', 'wave1'], completed: false,
+      activeStepId: 'execute1', baselines: { wave1: waveBase, execute1: waveBase }, thenSnapshot: null } } };
+  const ctx = await startRunner('guardrail', stored);
+  ctx.viewOver = { pending: [fell('MA-A-0101'), fell('MA-A-0102')] };
+  const cardFor = (afterBasalArea) => {
+    state.planProjectionKey = ['s-now', 0, 0, 1, 5].join('|');
+    state.planProjection = { fellSet: 'Computed', before: { basalAreaM2PerHa: 50 }, after: { basalAreaM2PerHa: afterBasalArea } };
+    ctx.render(0);
+    ctx.flush();
+    return ctx.nodes.get('learn-step');
+  };
+  const caution = (card) => findAll(card, (node) => node.getAttribute('data-tutorial-guardrail') !== null)[0] || null;
+  let card = cardFor(39);
+  assert.equal(ctx.stepOnCard(), 'execute1');
+  assert.ok(caution(card), 'a 22% plan shows the caution');
+  assert.equal(caution(card).getAttribute('data-tutorial-guardrail'), 'plan');
+  assert.equal(caution(card).getAttribute('data-tutorial-guardrail-percent'), '22.0');
+  assert.ok(/more than the 20% guardrail/.test(textOf(caution(card))));
+  assert.ok(/About 20% of basal area is a safe upper limit/.test(textOf(card)), 'the progress note frames 20% as an upper limit');
+  for (const after of [40, 45, 50]) assert.equal(caution(cardFor(after)), null, 'no caution at ' + (100 - after * 2) + '% (no minimum is asked for)');
+  card = cardFor(45);
+  assert.ok(!/15|minimum|target|under the/i.test(textOf(card).replace(/Step \d+ of \d+/, '')), 'nothing on the card asks for more cutting');
+  assert.equal(ctx.stepOnCard(), 'execute1', 'the caution never changes the step');
+  ok('the first-thinning card cautions only above the 20% guardrail and never asks for a minimum');
+}
+{
+  // Scenario 1's last stage ends without a dead "next" button.
+  const stored = { schemaVersion: 1, opening: 'guided', activeLessonId: 's1-05-fifty-year-woodland', simplifyOverride: false, lessons: {
+    's1-05-fifty-year-woodland': { completedStepIds: STAGE_5.steps.map((s) => s.id), completed: true, activeStepId: null, baselines: {}, thenSnapshot: null } } };
+  const ctx = await startRunner('finale', stored);
+  ctx.render(50);
+  ctx.flush();
+  const complete = findAll(ctx.nodes.get('learn-step'), (node) => node.getAttribute('data-tutorial-state') === 'complete')[0];
+  assert.ok(complete && /Scenario 1 complete/.test(textOf(complete)));
+  const buttons = findAll(complete, (node) => node.tagName === 'BUTTON');
+  assert.deepEqual(buttons.map(textOf), ['Keep managing this woodland'], 'only the keep-managing button');
+  ok('Stage 5 completion shows "Scenario 1 complete" with only the keep-managing button');
+}
+
+console.log('PASS tutorial-s1-50yr: ' + n + ' assertion groups');

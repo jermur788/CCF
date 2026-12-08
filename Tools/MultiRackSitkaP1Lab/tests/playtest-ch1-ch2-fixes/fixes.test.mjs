@@ -45,12 +45,24 @@ assert.match(main, /'inspect-gap': inspectGapControl/);
 assert.match(main, /function inspectGapControl\(\) \{\s*if \(state\.lens !== 'regeneration'\) return regenerationControl\(\);\s*if \(state\.overlay !== 'light' && state\.overlay !== 'undergrowth'\) return action\(byId\('overlays-toggle'\)\);\s*return action\(byId\('mode-cell'\)\);/);
 assert.match(main, /function regenerationControl\(\) \{\s*return action\(document\.querySelector\('\[data-lens-btn="regeneration"\]'\)\)/);
 
+// S1-50YR: Stage 3 (formerly Chapter 2) states the engine's own light figures (Phase2Models.cs growth tables, Phase2Rules.cs
+// promotion, store.js lightWord) instead of the earlier invented 0.20–0.40 / 0.40–0.60 planting ranges, and teaches finding
+// dappled pockets for beech rather than felling a wide gap; turning off Crop Candidates moved to the lens step.
 const gap = chapter2.steps.find((step) => step.id === 'inspect-gap');
-assert.match(gap.note, /Moderate light .*true canopy gap.*2–4 adjacent crowns.*single isolated fell.*still reads as low light.*fell them first/);
-assert.ok(gap.note.includes('Tip: If candidate rings clutter your view of the forest floor, open Overlays and turn off Show Crop Candidates to read ground brightness clearly.'));
+assert.match(gap.note, /Light Index from 0 \(deep shade\) to 1 \(open ground\).*under 0\.10 Very shaded, 0\.10–0\.35 Low, 0\.35–0\.65 Moderate and 0\.65 or more Bright/);
+assert.match(gap.note, /European beech reaches its full growth rate from an index of about 0\.35.*two-thirds of it at 0\.2.*a third at 0\.1/);
+assert.match(gap.note, /Sessile oak needs about 0\.5 for full growth.*about 30% at 0\.2.*losing trees to shade below 0\.2.*full tree where the index is at least 0\.2/);
+assert.ok(!/0\.20–0\.40|0\.40–0\.60/.test(gap.note), 'no invented planting ranges');
+assert.match(gap.how, /Light Guide overlay.*Inspect Cell/);
+const lensStep = chapter2.steps.find((step) => step.id === 'regen-lens');
+assert.ok(/switch off Show Crop Candidates/.test(lensStep.how) && /candidate rings make the ground harder to read/.test(lensStep.note),
+  'the lens step turns Crop Candidates off so ground light reads clearly');
 const planting = chapter2.steps.find((step) => step.id === 'choose-planting');
-assert.match(planting.note, /simulated 0\.0–1\.0 Light Index.*Shade-tolerant European beech.*Low to Moderate.*0\.20–0\.40.*Light-demanding Sessile oak.*Moderate to Bright.*0\.40–0\.60 or higher/);
-assert.match(planting.note, /does not enforce these ranges as species thresholds/);
+assert.match(planting.note, /pick European beech and tick Add 8-year shelter.*first 8 years/);
+assert.match(planting.note, /you can choose Sessile oak instead—the game never stops you/);
+assert.match(planting.note, /exposed to wind \(storms are switched off in this scenario, but windthrow is a real risk, and later scenarios test it\)/);
+assert.match(planting.note, /bramble and bracken grow thick/);
+assert.deepEqual(planting.check, { id: 'broadleafPlantQueued' }, 'either broadleaf completes the planting step: oak is never locked out');
 assert.deepEqual([.099, .10, .349, .35, .649, .65, 1].map(lightWord),
   ['Very shaded', 'Low', 'Low', 'Moderate', 'Moderate', 'Bright', 'Bright']);
 assert.match(interactive, /Simulated light \(Light Index 0\.0–1\.0\) · < 0\.10 Very shaded · 0\.10–< 0\.35 Low · 0\.35–< 0\.65 Moderate · ≥ 0\.65 Bright/);

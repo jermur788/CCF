@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { LESSON } from '../../src/Ui/multi/tutorial/lessons/02-next-generation.js';
-import { LESSON as CHAPTER1 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
+import { LESSON as CHAPTER1, STAGE_2 } from '../../src/Ui/multi/tutorial/lessons/01-reading-releasing.js';
 import { LESSONS, isStartable, lessonById } from '../../src/Ui/multi/tutorial/curriculum.js';
 import * as checksModule from '../../src/Ui/multi/tutorial/checks.js';
 import { hooks, state } from '../../src/Ui/multi/store.js';
@@ -47,8 +47,12 @@ function staticSuite() {
   assert.equal(LESSON.lessonId, '02-bringing-on-next-generation');
   assert.equal(LESSON.schemaVersion, 1);
   assert.equal(LESSON.availability, 'available');
-  assert.ok(LESSON.title.includes('Chapter 2'));
-  ok('lesson identity, schema and availability');
+  // S1-50YR: this chapter is now Scenario 1 Stage 3 (same lessonId and step ids, so links and stored progress still match).
+  assert.ok(LESSON.title.startsWith('Stage 3:'));
+  assert.equal(LESSON.chapterLabel, 'Stage 3');
+  assert.equal(LESSON.scenarioId, 'scenario-1');
+  assert.equal(LESSON.stage, 3);
+  ok('lesson identity, schema, availability and its place as Scenario 1 Stage 3');
 
   assert.equal(LESSON.steps.length, 7);
   assert.deepEqual(LESSON.steps.map((step) => step.id), EXPECTED_STEPS);
@@ -73,26 +77,30 @@ function staticSuite() {
     ['read', 'read', 'action', 'action', 'action', 'read', 'read']);
   ok('step kinds: reading, planning, executing and advancing are actions');
 
-  // PLAYTEST FIXES 20261207: the chapter is tied to ongoing review-cycle thinning, names the two species' light needs, and
-  // tells a player whose gap is still dark that felling a few more crowns first is a real option.
+  // S1-50YR Stage 3: early underplanting with shade-tolerant beech in dappled pockets, with the early-oak trade-off stated
+  // openly. The earlier "fell a few more crowns to brighten a dark gap" advice is replaced on purpose: opening a wide early gap
+  // in tall Sitka is the wind and bramble risk this stage teaches. The engine light figures are asserted in
+  // tests/playtest-ch1-ch2-fixes/fixes.test.mjs and tests/tutorial-s1-50yr/stages.test.mjs.
   const intro = LESSON.intro;
-  assert.ok(/continues across review cycles/i.test(intro), 'the introduction frames thinning as ongoing');
-  assert.ok(/releases more Crop Trees/i.test(intro) && /light reaching the ground/i.test(intro),
-    'the introduction names both reasons felling continues: releasing Crop Trees and keeping light on the ground');
+  assert.ok(/next generation underneath the old one/i.test(intro), 'the introduction frames underplanting as continuous cover');
+  assert.ok(/European beech—a tree that copes with shade/i.test(intro) && /8-year tree shelters/i.test(intro),
+    'the introduction names beech, its shade tolerance and the shelters');
+  assert.ok(/Sessile oak needs far brighter light/i.test(intro) && /You can still plant oak now/i.test(intro),
+    'the introduction states the oak trade-off without locking oak out');
+  assert.ok(/never replaces it/i.test(intro), 'the introduction says the stage keeps the open woodland');
   const inspectGap = LESSON.steps.find((step) => step.id === 'inspect-gap');
-  assert.ok(/still reads as low light/i.test(inspectGap.note), 'the gap step names the still-dark gap case');
-  assert.ok(/mark a few more crowns/i.test(inspectGap.note) && /fell them first/i.test(inspectGap.note),
-    'the gap step offers felling a few more crowns before planting');
-  assert.ok(/light rises once those crowns are down/i.test(inspectGap.how), 'the gap step says the light follows the felling');
+  assert.ok(/dappled pockets of Low to Moderate light suit beech now; oak needs much brighter light/i.test(inspectGap.note),
+    'the gap step matches each species to the light it needs');
+  assert.ok(/not the darkest ground, and not a wide-open hole/i.test(inspectGap.how), 'the gap step steers away from both extremes');
   const plantStep = LESSON.steps.find((step) => step.id === 'choose-planting');
-  assert.ok(/beech tolerates deeper shade/i.test(plantStep.note), 'beech tolerates deeper shade');
-  assert.ok(/oak needs a brighter canopy opening/i.test(plantStep.note), 'oak needs a brighter opening');
-  assert.ok(/Sessile oak for the brighter opening or European beech where it is a little shadier/i.test(plantStep.how),
-    'the planting instructions match the species to the light');
+  assert.ok(/pick European beech/i.test(plantStep.note) && /Add 8-year shelter/.test(plantStep.how), 'beech with a shelter');
+  assert.ok(/oak needs much brighter light than this canopy gives/i.test(plantStep.note), 'oak needs a brighter opening');
+  assert.ok(/windthrow is a real risk/i.test(plantStep.note) && /bramble and bracken grow thick/i.test(plantStep.note),
+    'the early-oak trade-off names wind exposure and bramble');
   const finishStep = LESSON.steps.find((step) => step.id === 'chapter2-complete');
   assert.ok(/Keep thinning on your review cycle/i.test(finishStep.note) && /releases your Crop Trees/i.test(finishStep.note),
     'the closing step keeps the thinning cycle going');
-  ok('Chapter 2 is framed as ongoing thinning: review-cycle felling, species light needs and fell-first for a dark gap');
+  ok('Stage 3 teaches beech underplanting in dappled light, states the early-oak trade-off and keeps the thinning cycle going');
 
   // Chapter 2 must never replace the player's woodland or hide the controls it asks them to use.
   assert.equal('starter' in LESSON, false);
@@ -243,9 +251,9 @@ function staticSuite() {
   assert.equal(progressFigures('plantExecution', snapshotOf({ pendingPlanting: [] }), stepBaseline, null), null);
   ok('plantExecution progress counts planting orders and reports execution');
 
-  // ---- 3c. the first-thinning 15.0% target (PLAYTEST FIXES 20261207) ----------------------------------------------------
-  // Chapter 1's thinning steps share this rule with Chapter 2's execution step: the reduction is compared at one decimal,
-  // exactly as the page shows it, so a figure reading "15.0%" always clears the 15.0% target.
+  // ---- 3c. the thinning figures and the 20% guardrail (S1-50YR; replaces the PLAYTEST FIXES 20261207 15.0% target) ----------
+  // The reduction is still read at one decimal, exactly as the page shows it, so the guardrail caution and the figure beside
+  // it never disagree. There is no longer any minimum: no check compares a reduction with a target.
   const { reductionPercent, thinningTotalReduction } = checksModule;
   assert.equal(reductionPercent(14.96), 15);
   assert.equal(reductionPercent(14.94), 14.9);
@@ -257,11 +265,10 @@ function staticSuite() {
   const thin = { id: 'thinningReductionReached', params: { minimum: 15 } };
   const thinBase = { sessionId: 'session-a', workRevision: 3, annualRevision: 1, year: 40, plantedIds: [], basalAreaM2PerHa: 40 };
   const snapshotBa = (basalAreaM2PerHa) => ({ view: viewOf({ woodlandSummary: { cropTreeCount: 4, basalAreaM2PerHa } }), planProjection: null });
-  assert.equal(evaluateCheck(thin, snapshotBa(34), thinBase), true, 'exactly 15.0% reaches the target');
-  assert.equal(evaluateCheck(thin, snapshotBa(34.05), thinBase), false, '14.9% does not');
-  assert.equal(evaluateCheck(thin, snapshotBa(33.9), thinBase), true, '15.3% does');
-  assert.equal(evaluateCheck({ id: 'thinningReductionReached' }, snapshotBa(34), thinBase), false, 'no minimum, no target');
-  ok('thinningReductionReached compares at one decimal, so the figure and the verdict never disagree');
+  assert.equal(Object.hasOwn(CHECKS, 'thinningReductionReached'), false, 'the minimum-reduction check is gone');
+  assert.equal(isCheckable(thin), false, 'a stored or hand-written spec naming it is reported as uncheckable');
+  for (const ba of [34, 34.05, 33.9, 20]) assert.equal(evaluateCheck(thin, snapshotBa(ba), thinBase), false, 'never passes at ' + ba);
+  ok('no check grades a thinning against a minimum reduction (thinningReductionReached removed; unknown ids fail closed)');
 
   // The pre-Execute warning reads the whole plan from the step baseline: an unexecuted draft, a partially executed thinning
   // plus its new plan, and the plain executed case that has no projection to read.
@@ -275,16 +282,21 @@ function staticSuite() {
   ok('thinningTotalReduction measures the draft/approved plan against the step baseline, or reports nothing');
 
   const runnerSrc = readFileSync(new URL('../../src/Ui/multi/tutorial/runner.js', import.meta.url), 'utf8');
-  assert.ok(runnerSrc.includes('renderThinningWarning'), 'the runner draws the under-target warning');
-  assert.ok(runnerSrc.includes('data-tutorial-thinning-warning'), 'the warning is identifiable on the card');
-  assert.ok(runnerSrc.includes('reductionPercent(thinningTotalReduction('), 'the warning uses the same one-decimal figure');
+  assert.ok(runnerSrc.includes('renderGuardrailCaution'), 'the runner draws the over-guardrail caution');
+  assert.ok(!runnerSrc.includes('renderThinningWarning') && !runnerSrc.includes('data-tutorial-thinning-warning'),
+    'the under-target warning is gone');
+  assert.ok(runnerSrc.includes('data-tutorial-guardrail'), 'the caution is identifiable on the card');
+  assert.ok(runnerSrc.includes('reductionPercent(thinningTotalReduction('), 'the caution uses the same one-decimal figure');
+  assert.ok(runnerSrc.includes('percent <= guardrail) return null'), 'the caution shows only ABOVE the guardrail');
   const curriculumSrc = readFileSync(new URL('../../src/Ui/multi/tutorial/curriculum.js', import.meta.url), 'utf8');
-  assert.ok(curriculumSrc.includes('thinningUnderTargetPlan') && curriculumSrc.includes('thinningUnderTargetExecuted'));
-  assert.ok(/under the 15\.0% target/.test(curriculumSrc), 'the warning names the 15.0% target');
-  assert.ok(/second harvest visit/.test(curriculumSrc) && /minimum fee/.test(curriculumSrc),
-    'the warning explains the cost of executing early and coming back');
-  assert.ok(/15–25%/.test(curriculumSrc), 'the guidance names the 15–25% aim');
-  ok('the warning copy names the 15.0% target and the second minimum-fee visit');
+  assert.ok(curriculumSrc.includes('guardrailOverPlan') && curriculumSrc.includes('guardrailOverExecuted'));
+  assert.ok(/more than the 20% guardrail/.test(curriculumSrc) && /exposed to wind/.test(curriculumSrc),
+    'the caution names the 20% guardrail and the wind reason');
+  assert.ok(!/15\.0% target|15–25%|at least 15%|second harvest visit/.test(curriculumSrc), 'no 15% floor or early-execute warning copy');
+  // The guardrail figure: the plan's total reduction from the step baseline, at one decimal.
+  assert.equal(reductionPercent(thinningTotalReduction(projected(32), thinBase)), 20, 'exactly 20.0% is at, not over, the guardrail');
+  assert.equal(reductionPercent(thinningTotalReduction(projected(31.9), thinBase)), 20.3, '20.3% is over it');
+  ok('the guardrail caution names the 20% upper limit for wind and nothing below it');
 
 
   // The chapter's own check specs, evaluated exactly as the runner evaluates them.
@@ -476,10 +488,14 @@ function staticSuite() {
   assert.ok(/do not thin competitors around it/.test(habitatStep.note) && /competitor selection stays locked/.test(habitatStep.note));
   assert.ok(/cannot also be a Crop Tree/.test(habitatStep.how) && /removed from the Work Plan first/.test(habitatStep.how));
   const wave1 = ch1('wave1');
-  assert.ok(/right-click a selected tree without dragging/.test(wave1.how) && /Add to Fell plan/.test(wave1.how));
+  // S1-50YR: Stage 1 keeps to the right-hand panel; the right-click Crop Tree mark is taught in Stage 2's own marking step.
+  assert.ok(/Add to Fell plan/.test(wave1.how) && !/right-click/i.test(wave1.how));
+  const stage2Crop = STAGE_2.steps.find((s) => s.id === 'crop');
+  assert.ok(/right-click the selected tree without dragging/.test(stage2Crop.note) && /2\.5D Stand view/.test(stage2Crop.note),
+    'the right-click Crop Tree mark is taught in Stage 2, scoped to the 2.5D Stand view');
   assert.ok(/Show Crop Candidates/.test(wave1.note) && /Overlays/.test(wave1.note));
   assert.ok(/stand overview/.test(observe.note) && /stem-by-stem view/.test(ch1('trees').note), 'the two lens purposes differ');
-  ok('Chapter 1 Habitat Tree context, wave1 tip and reminder, and lens purposes are present');
+  ok('Stage 1 Habitat Tree context, wave1 panel route and reminder, Stage 2 right-click, and lens purposes are present');
 }
 
 // ---- 5. rack-switch regressions through the real runner ------------------------------------------------------------------

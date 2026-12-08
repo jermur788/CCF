@@ -203,20 +203,31 @@ assert.ok(/largest fifth of the stand by diameter/.test(cropStep.note) && /Class
   'the candidate reason matches the engine rule (Class A, top fifth by diameter) and the habitat shortlist names forks');
 const markingStep = stepOf('mark');
 assert.ok(/crowding share/.test(markingStep.how) && !/\bCI share\b/.test(markingStep.how), 'the marking step says crowding share');
-assert.ok(/Press 1 to 5 to tick/.test(markingStep.how), 'the marking step names the 1–5 tick shortcut');
-assert.ok(/Add to Fell plan/.test(markingStep.how) && /1 to 5/.test(markingStep.how) &&
-  !CHAPTER1.steps.some((s) => /middle-click/i.test([s.prompt, s.note, s.how, s.why].join(' '))),
-  'the marking step names the working route (1 to 5, Add to Fell plan) and no Chapter 1 copy teaches the removed middle-click');
+// S1-50YR: Stage 1 teaches the release through the right-hand panel only (tick the boxes, Add to Fell plan); the 1–5 keys and
+// Spacebar arrive in Stage 2 (tests/tutorial-s1-50yr checks that stage). The removed middle-click is taught nowhere.
+assert.ok(/tick the boxes/.test(markingStep.how) && /Add to Fell plan/.test(markingStep.how),
+  'the Stage 1 marking step names the panel route (tick boxes, Add to Fell plan)');
+assert.ok(!/Press 1 to 5|Spacebar|right-click/i.test(CHAPTER1.steps.map((s) => s.how + ' ' + s.note).join(' ')),
+  'Stage 1 teaches no release shortcut (1–5, Spacebar or right-click) yet');
+assert.ok(!CHAPTER1.steps.some((s) => /middle-click/i.test([s.prompt, s.note, s.how, s.why].join(' '))),
+  'no Stage 1 copy teaches the removed middle-click');
 assert.equal(markingStep.howTopic, 'crown-thinning');
 assert.equal(topicForTutorialStep(CH1, 'mark'), markingStep.howTopic, 'the how link and the reason link agree');
 const chapter1Copy = CHAPTER1.steps.map((s) => [s.prompt, s.note, s.how, s.why].join(' ')).join(' ');
 assert.ok(!/CI share/.test(chapter1Copy), 'no "CI share" survives anywhere in the chapter copy');
 assert.ok(!/select 4 Crop Trees/i.test(chapter1Copy), 'the "select 4 Crop Trees" instruction is gone');
 const waveStep = stepOf('wave1');
-assert.ok(/at least 15%/.test(waveStep.note) && /15–25%/.test(waveStep.note), 'the thinning goal is at least 15% (15–25%)');
+// S1-50YR replaced the old "at least 15%" first-thinning goal: about 20% is an upper guardrail for wind, and nothing is
+// asked for below it. No step checks a minimum reduction.
+assert.ok(!/at least 15%|15–25%|15\.0%/.test(chapter1Copy), 'no 15% thinning floor anywhere in the Stage 1 copy');
+assert.ok(/about 20%/.test(waveStep.note) && /upper limit/.test(waveStep.note) && /wind/.test(waveStep.note),
+  'the release step frames about 20% as an upper limit for wind');
+assert.ok(/2 or 3/.test(waveStep.note), 'the release step suggests 2 or 3 rivals per Crop Tree');
 assert.ok(waveStep.progress && waveStep.progress.kind === 'cropRelease', 'the release step keeps its engine-count progress');
 assert.equal(stepOf('execute1').baselineFrom, 'wave1', 'the merged thinning step still reads wave1\'s baseline');
-assert.equal(stepOf('execute1').check.all.some((part) => part.id === 'thinningReductionReached'), true);
+assert.equal(stepOf('execute1').check.all.some((part) => part.id === 'thinningReductionReached'), false,
+  'the thinning step no longer checks a minimum reduction');
+assert.equal(stepOf('execute1').progress.params.guardrail, 20, 'the thinning step carries the 20% guardrail for its caution');
 const growth = stepOf('growthResponse');
 assert.ok(/History/.test(growth.how) && !/Then vs\. Now/.test(growth.note + growth.how + growth.why),
   'the post-advance read points at History, not at Learn\'s Then vs. Now');
@@ -226,7 +237,7 @@ for (const step of CHAPTER1.steps) {
   const open = guidedTopicIds(atStep(CH1, ch1Steps, step.id));
   assert.ok(open.includes(step.howTopic), 'Chapter 1/' + step.id + ' how link points at an opened topic');
 }
-ok('Chapter 1 copy: camera controls early, candidate overlays, crowding wording, one 15% goal and a History pointer');
+ok('Stage 1 copy: camera controls early, candidate overlays, crowding wording, panel-only release, a 20% upper guardrail (no floor) and a History pointer');
 
 assert.equal(guidedTopicIds(null), null, 'no lesson: every topic');
 assert.equal(guidedTopicIds({ lessonId: CONTROLS.lessonId, activeStepId: CONTROLS.steps[0].id, completedStepIds: [], completed: false }), null, 'controls lesson: every topic');
