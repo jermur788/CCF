@@ -271,3 +271,93 @@ No console errors, warnings, 404s or 5xx appeared at any point. Screenshots are 
 ### Next authorised step
 
 Independent re-review of `feat/multi-2d-crop-turntable-style-e-v1` at the repair commit. No merge, no PR, no change to `main` or the baseline.
+
+---
+
+## Repair round 2
+
+Responds to the focused re-review at review commit `6fbc70f4ac8cf38b057de3ef0ba6020d6ed04cab`. That review found five findings resolved and two open: full-rack context, and keyboard modifier chords. Starting point: `460f8525`. Only those two items were changed. Paths: `turntable.js`, `main.js`, `multi.html`, `multi.css` and the turntable test, all inside the authorised set. No vendor, Core or forbidden path was edited and no existing test was weakened. The sections above are left as written; where they conflict with this section, this section is current. In particular, the Repair round 1 statement that the context is "complete in every view mode" is superseded: complete context is not always available, and the view now says so.
+
+### 1. Full-rack context: the view reports what it contains
+
+**The view does not fetch and does not change which racks the stand shows.** On woodlands with three or more racks, single-rack view (and adjacent view, for racks off screen) loads detail only for the visible racks (`api.js` lanes request). That loader is untouched. Opening, using or closing the turntable sends no request and does not alter `state.view`, the lane mode or the selection; live check R4 below confirms the stand is unchanged after closing.
+
+- `main.js` `turntableFrameData` now passes one entry per rack of the woodland, selected rack first: `{ areaId, label: rackName(areaId), items }`.
+  - A rack whose detail is loaded gives the same frozen frame items as before: from the built frame when the map shows it, otherwise from the same `buildAreaFrame`.
+  - A rack the page has not loaded gives no items.
+  - The rack list is `allAreas()`: the stand overview's full list when the page has one, otherwise the loaded view, which is then the whole woodland.
+- `turntable.js` `buildTurntableModel` accepts `racks` (a plain `items` list is still accepted and counts as one complete rack). It flattens the racks with the same first-occurrence-wins rule and adds completeness facts by counting only: `racks` (`{ areaId, label, loaded }`), `racksTotal`, `racksLoaded`, `loadedRackLabels` and `contextComplete`. A rack with no items counts as not loaded.
+- The new pure `contextCaveat(model)` returns `null` when the context is complete. Otherwise it returns, for example, "This view has Rack 2 loaded only. Trees on the other racks are not shown, so bare floor may not be open ground." ("the other rack" when only one is missing; labels joined with "and").
+- Overlay:
+  - a new `#turntable-context` line under the counts shows the caveat in the notice colour, or is hidden when the context is complete;
+  - the counts line now reads "Drawn within 9.5 m of the Crop Tree: N near neighbours and M stumps felled in earlier thinnings.";
+  - the second legend line now reads "Bare floor between circles is open ground when every nearby rack is shown (a note below says when one is not); near the woodland edge it can simply be outside the woodland.";
+  - the exact legend sentence "Each shaded floor circle is that tree's true crown footprint." is unchanged. The stage hint and the close-up note make no completeness claim, so they are unchanged.
+
+### 2. Keyboard modifier chords: left to the browser, by design
+
+`cameraKeyStep(key, modifiers)` returns `null` for any Ctrl, Meta or Alt chord. The code comment gives the reason: Ctrl/Cmd with `+` / `=` / `-` is browser zoom and Alt+arrows is history navigation, so the turntable must never hijack them. Shift is allowed, because `+` needs Shift on many keyboards. `stepCamera(key, modifiers)` passes the modifiers through. `main.js` now hands the event to `stepCamera`, so this rule lives in one tested place; its own modifier check was removed. Plain arrows and `+` / `=` / `-` behave exactly as before. No other keyboard change.
+
+### New tests (4; total 30)
+
+```
+PASS complete context: three racks all loaded -> contextComplete, 3 of 3, no caveat, neighbours from every rack
+PASS single-rack input: only the selected rack loaded -> incomplete, 1 of 3, caveat names the loaded rack
+PASS a rack listed in the overview with no items counts as not loaded
+PASS keyboard: Ctrl / Meta / Alt chords are left to the browser (null); plain and Shift keys still map
+crop-turntable: 30 checks PASS
+```
+- The single-rack test passes one rack with items, one with `items: null` and one with no `items` field.
+- The overview test passes three racks, the third with `items: []`, and checks the "Rack 1 and Rack 2 … the other rack" wording. It also checks that a plain items list stays complete with no caveat.
+- The keyboard test covers all seven camera keys with Ctrl, Meta and Alt (null) and plain, `{}` and Shift (mapped).
+
+### Gates (repair round 2, from `Tools/MultiRackSitkaP1Lab`)
+
+```
+== GATE 1: ~/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+== GATE 2: node build/2d-gate/module-graph.mjs
+MODULE-GRAPH PASS: 41 modules, acyclic, all reachable from main.js, 1 module script tag; topo=[map/view25d/vendor/three.core.min.js, …
+exit=0
+./build/2d-gate/module-graph.mjs (mode -rwxr-xr-x): same PASS line, exit=0
+== GATE 3: ~/.local/node/bin/node tests/crop-turntable/turntable.test.mjs
+crop-turntable: 30 checks PASS
+exit=0
+== GATE 4
+git diff --check: clean
+9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3  .p0ref/SitkaLab.Core.dll
+ports 33767 43649 46593: none listening
+no sitkap1-ui process
+```
+There are no CR bytes in the changed files; `multi.css` still ends in `}` and `multi.html` in `>`, with no trailing LF. No file mode changes in this round.
+
+### Live re-check (throwaway headless Edge + CDP drivers, not committed)
+
+- **Default 2-rack woodland:** the round 1 driver passes all 18 checks again (T1–T18). With two racks the page loads both in either view, so the caveat stays hidden and the counts match (32 and 32).
+- **New Woodland preset "0.64 ha Sitka + edge broadleaves (5 racks)", Crop Tree R1-185:**
+  - **R1:** adjacent view at 1600 px loads 2 of 5 racks. Counts: "Drawn within 9.5 m of the Crop Tree: 54 near neighbours…". Caveat: "This view has Rack 1 and Rack 2 loaded only. Trees on the other racks are not shown, so bare floor may not be open ground." The legend sentence is unchanged.
+  - **R2:** a synthetic Ctrl+`-` keydown inside the open overlay is not default-prevented (left to the browser), while a plain `-` is.
+  - **R3:** single-rack view loads 1 of 5 racks. Counts drop to 27 near neighbours, and the caveat reads "This view has Rack 1 loaded only. Trees on the other racks are not shown, so bare floor may not be open ground."
+  - **R4:** after closing, the stand is still in single-rack view with one rack loaded.
+  - **R5:** no console errors, warnings, 404s or 5xx.
+
+### Integration tip observed (do not rebase; for the integrator)
+
+- `origin/integration/2d-sim` is now `627d0e05f157da4051195001a0b2b19e883356a3` ("Combine Hedgerow Blob Removal (Approved)").
+- That is 3 commits ahead of this candidate's base `4ae2b942`, which is an ancestor of it.
+- None of those 3 commits touch `main.js`, `multi.html`, `multi.css`, `MultiRoutes.cs`, `SitkaP1.Ui.csproj` or `module-graph.mjs`.
+- `origin/main` is still `bdeb6a324acaf4129c10fb0846faac8b64974360`.
+- The candidate was not rebased or merged.
+
+### Still not verified / residual risks
+
+- In a stand with three or more racks, the turntable can show only the racks the page has loaded. It now says so instead of filling the gap. Complete context there needs the player to show the neighbouring racks (adjacent view at a wide enough window), or a future authorised change to load surrounding detail. No hidden fetch was added, by instruction.
+- A loaded rack that genuinely has no trees counts as "not loaded", as instructed. The caveat is then over-cautious, never over-confident.
+- Real-keyboard Ctrl+`-` was checked with a synthetic event (`defaultPrevented` is false), not a native browser zoom key press.
+- Everything listed as not verified in the earlier sections still applies.
+
+### Next authorised step
+
+Independent re-review of `feat/multi-2d-crop-turntable-style-e-v1` at the repair round 2 commit. No merge, no PR, no change to `main` or the baseline.
