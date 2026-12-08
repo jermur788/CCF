@@ -2,13 +2,14 @@
 
 ## Summary Answer
 
-**Yes.** The Angled 2.5D countryside surround hedgerows now render using the owner-approved realistic **Hawthorn Pass 2** models (both single-stem `seed_01` and multi-stem `seed_02` variants), interspersed naturally with the existing realistic **sessile oak** and **European beech** models at fixed mature sizes, while preserving the continuous low perimeter hedge, woodland entrance gap, non-pickable/presentation-only isolation, all frozen test suites, clean exactly-once GPU disposal across stand switches/remounts, and real-GPU frame times well below budget (**3.5 ms median / 13.2 ms p95** on NVIDIA GeForce GTX 980M at 1920×1080).
+**Yes.** The Angled 2.5D countryside surround hedgerows now render using the owner-approved realistic **Hawthorn Pass 2** models (both single-stem `seed_01` and multi-stem `seed_02` variants), interspersed naturally with the existing realistic **sessile oak** and **European beech** models at fixed mature sizes, while preserving the continuous low perimeter hedge, woodland entrance gap, non-pickable/presentation-only isolation, conservative drawn-envelope clearance (`>= 1.15 m` vs `1.0 m` band across all fixtures after F-REV-01 repair), all frozen test suites, clean exactly-once GPU disposal across stand switches/remounts, and real-GPU frame times well below budget (**4.7 ms median / 10.8 ms p95** on NVIDIA GeForce GTX 980M at 1920×1080).
 
 ## Git & Scope Metadata
 
 - **Feature branch:** `feat/multi-2d-hedgerow-hawthorn-oak-beech-v1`
 - **Base commit:** `6119fd1ba7d38b3d3e314a00db7df94a06792efb` (`origin/integration/2d-sim`)
-- **Implementation commit:** `3a6e718e90251fe62818c0fbabfe3b8fa8ab898c` (followed by this handoff commit at branch HEAD)
+- **Initial implementation commit:** `3a6e718e90251fe62818c0fbabfe3b8fa8ab898c` (initial handoff `2820a3a557325a5339ae7a9d4b4032f24f018ed5`)
+- **F-REV-01 repair commit:** `06d42c033a6d374b8e6bcf226d618f178cea2df9` (followed by this handoff update commit at branch HEAD)
 - **Protected `origin/main`:** `bdeb6a324acaf4129c10fb0846faac8b64974360` (untouched)
 - **`.p0ref/SitkaLab.Core.dll` SHA-256:** `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` (unchanged)
 - **Workshop `SHA256SUMS.txt` SHA-256:** `bc0634badc7727552e2b9309be0d4a6815d20de015cb17bbf4c2be90c2ceae4a` (`sha256sum -c` OK before and after; zero edits)
@@ -21,9 +22,9 @@
 | `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/hedgerow-provenance.json` | New provenance record | Records source workshop paths, SHA-256 pins, triangle counts, envelopes, texture dedup stats, bundle bytes, and omitted-asset rationale. |
 | `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/README.md` | Added Hawthorn Pass 2 section | Documents regeneration/check command, embedded slots, ground contact burial, bundle cost, and omitted assets. |
 | `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js` | Added `HEDGEROW` block + runtime primitives/layer | Adds `HEDGEROW_PAYLOAD_*` between `TREES` and `DEADWOOD` (keeping every existing block byte-identical and `REGEN` last), `decodeHedgerowPayload()`, `HEDGEROW_LOD_DISTANCE_M`, `HEDGEROW_MODEL_MAP`, `createHedgerowPrimitives(assets)`, and `buildHedgerowTreesLayer(...)`; wires `primitives.hedgerow` lifecycle into `createSharedPrimitives()`. |
-| `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/surround.js` | Updated tree layout + fallback visibility toggle | Keeps zero external imports beyond Three.js and zero simulation fields; assigns fixed mature heights, real crown widths (`sx`), and `model` (`hawthorn-01`, `hawthorn-02`, `oak`, `beech-01/02/03`, `willow`) plus `distM`; preserves south-side exclusion, inner clearance, rack entrance, and stream willows; exposes `setBroadleafVisible(visible)` so `adapter.js` swaps cleanly between stylised fallback and realistic hedgerow trees. |
+| `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/surround.js` | Updated tree layout, conservative clearance + fallback visibility toggle | Keeps zero external imports beyond Three.js and zero simulation fields; assigns fixed mature heights, manifest crown widths (`sx`), conservative `crownEnvelopeM` (max LOD1/LOD2 radial vertex envelope), `model` (`hawthorn-01`, `hawthorn-02`, `oak`, `beech-01/02/03`, `willow`), and `distM`; enforces conservative clearance on every placement/filter with deterministic height-shrink/skip fallback; preserves south-side exclusion, rack entrance, and stream willows; exposes `setBroadleafVisible(visible)`. |
 | `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/adapter.js` | Sibling `'surround-hedgerow-trees'` lifecycle | Mounts/rebuilds/disposes the sibling `'surround-hedgerow-trees'` group per stand footprint, subscribes to `primitives.hedgerow.whenReady` without disturbing `assetRebuilds`/`packRebuilds`, falls back to stylised broadleaf trees when pending/failed/unavailable, and exposes `hedgerowTrees` and `hedgerow` diagnostics. |
-| `Tools/MultiRackSitkaP1Lab/tests/view25d-hedgerows/test-hedgerow-hawthorn-oak-beech.mjs` | New deterministic Node suite | 28 assertions covering payload/provenance, shared materials, zero oak/beech texture duplication, layout/entrance, ground contact, non-pickable isolation, fallback on pending/`atob`/texture failure, and exactly-once disposal on stand switch, double destroy, and remount. |
+| `Tools/MultiRackSitkaP1Lab/tests/view25d-hedgerows/test-hedgerow-hawthorn-oak-beech.mjs` | New deterministic Node suite | 34 assertions covering payload/provenance, shared materials, zero oak/beech texture duplication, decoded-geometry vs `crownEnvelopeM` verification, multi-fixture conservative clearance (`twoRacks`, `pentagon`, `16x80 pineLanes`, `mixedLanes`, `irregular`), layout/entrance, ground contact, non-pickable isolation, fallback on pending/`atob`/texture failure, and exactly-once disposal on stand switch, double destroy, and remount. |
 | `Tools/MultiRackSitkaP1Lab/tests/view25d-hedgerows/capture-hedgerows.mjs` | New real-Chromium CDP capture + telemetry driver | Drives the real Release UI server in Chromium, verifies 0 console/network/CSP errors, captures 4 1920×1080 views, verifies non-pickable surround + remount memory stability, and benchmarks frame times. |
 
 No files outside the allowed fence were touched (zero edits to `Core/`, `SitkaP1.Ui.csproj`, `MultiRoutes.cs`, other `src/Ui/multi/` modules, or existing tests).
@@ -60,6 +61,33 @@ No files outside the allowed fence were touched (zero edits to `Core/`, `SitkaP1
   - Hawthorn Pass 2 models are authored with origin `(0, 0, 0)` at stem centre on ground level and trunk base extending `-0.05 m` below ground (`glTF Y = -0.05 m`); oak and beech trunks extend `-0.20 m` below ground.
   - `buildHedgerowTreesLayer` places every tree at `(xM, groundAt(xM, zM), -zM)` with **zero vertical lift**, preserving the 5 cm / 20 cm trunk burial across flat and sloped ground.
 
+## Review Finding F-REV-01 (MAJOR) — Conservative Crown Envelope Repair
+
+- **Finding & root cause:** Candidate `2820a3a5` computed placement clearance from the manifest 95th-percentile crown radius (`sx / 2`: hawthorn ~3.07 m, oak 4.70 m, beech 4.10 m) plus fixed `extraClearM` offsets (`0.5–1.4 m`). Because the decoded vertex envelopes extend beyond the p95 radius (notably oak LOD1 `6.664 m` / LOD2 `6.861 m` at 20 m height, hawthorn LOD2 up to `4.117 m`), perimeter standards could intrude into the `1.0 m` `SURROUND_DIMENSIONS.innerClearanceM` band by their conservative drawn envelope (e.g., on the two 40×40 m rack fixture, 5 oak standards cleared by only `0.702–0.99 m` under LOD1 and 10 standards fell below `1.0 m` under max LOD1/LOD2, worst `0.531 m`).
+- **Exact fix (`06d42c03`):**
+  1. Added per-model `crownEnvelopeM` (max radial vertex distance across LOD1 and LOD2 at `refHeightM`, rounded up conservatively) to `SURROUND_HEDGEROW_MODELS` in `surround.js`, while preserving `refCrownWidthM` and `sx` semantics unchanged:
+     - `hawthorn-01`: decoded max `4.0093 m` (LOD1 `3.8179` / LOD2 `4.0093`) → `crownEnvelopeM: 4.01` (`refHeightM: 6.185`)
+     - `hawthorn-02`: decoded max `4.1169 m` (LOD1 `3.8840` / LOD2 `4.1169`) → `crownEnvelopeM: 4.12` (`refHeightM: 6.39`)
+     - `oak`: decoded max `6.8609 m` (LOD1 `6.6638` / LOD2 `6.8609`) → `crownEnvelopeM: 6.87` (`refHeightM: 20.0`)
+     - `beech-01`: decoded max `4.9738 m` (LOD1 `4.9738` / LOD2 `4.9422`) → `crownEnvelopeM: 4.98` (`refHeightM: 23.0`)
+     - `beech-02`: decoded max `5.1821 m` (LOD1 `5.1821` / LOD2 `5.1347`) → `crownEnvelopeM: 5.19` (`refHeightM: 23.0`)
+     - `beech-03`: decoded max `5.2180 m` (LOD1 `5.1327` / LOD2 `5.2180`) → `crownEnvelopeM: 5.22` (`refHeightM: 23.0`)
+  2. Removed `extraClearM` and switched every placement and clearance check (`placeStandard` push-out need, lane/field/scatter/copse acceptance, and final `keptTrees` filter) to `radius = max(sx * treePlanRadius, crownEnvelopeM * (h / refHeightM))` with an explicit `ENVELOPE_SAFETY_MARGIN_M = 0.15 m` (target `>= 1.15 m`).
+  3. Added deterministic height-reduction fallback (`[hInit, (hInit + hMin)/2, hMin]`) and deterministic skip in `placeStandard` if moving outward exceeds `MAX_STANDARD_OFFSET_M = 8.2 m`, lands on the south side, or hits the farm lane, access road, stream, or farmyard. Zero standards were skipped on any fixture; species mix and visual layout remain unchanged.
+  4. Added decoded-geometry vs `crownEnvelopeM` verification and 5-fixture conservative-clearance assertions to `tests/view25d-hedgerows/test-hedgerow-hawthorn-oak-beech.mjs`.
+
+### Worst Clearance Before vs After (Non-Willow Hedgerow Trees)
+
+| Fixture | Trees | Standards (H/O/B) | Violations Before (`<1.0 m`) | Worst Max-Env Before | Worst Max-Env After (const / decoded) | Worst p95 Before | Worst p95 After |
+|---|---:|---|---:|---:|---:|---:|---:|
+| Two 40×40 m racks | 278 | 11 / 2 / 2 | 10 (5 LOD1 oak, worst `0.702 m`) | `0.531 m` | **`1.150 m`** / `1.151 m` | `1.768 m` | **`1.960 m`** |
+| Pentagon | 276 | 8 / 2 / 1 | 9 | `0.645 m` | **`1.150 m`** / `1.151 m` | `1.744 m` | **`2.008 m`** |
+| 16×80 m pine lanes | 272 | 14 / 2 / 2 | 10 | `0.465 m` | **`1.150 m`** / `1.151 m` | `1.734 m` | **`1.990 m`** |
+| Three 20×48 m lanes | 269 | 12 / 2 / 2 | — | — | **`1.150 m`** / `1.151 m` | — | **`2.018 m`** |
+| Irregular stand | 270 | 14 / 2 / 2 | — | — | **`1.150 m`** / `1.151 m` | — | **`2.001 m`** |
+
+Zero trees violate the `1.0 m` band under either `crownEnvelopeM` or the decoded max radial vertex envelope on any fixture.
+
 ## Bundle Size Delta (`geometry.js`)
 
 | Metric | Bytes |
@@ -79,11 +107,11 @@ No files outside the allowed fence were touched (zero edits to `Core/`, `SitkaP1
 | 1. Release build | `cd Tools/MultiRackSitkaP1Lab && dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | **PASS** — 0 warnings, 0 errors |
 | 2. Module graph | `node Tools/MultiRackSitkaP1Lab/build/2d-gate/module-graph.mjs` | **PASS** — 40 modules, acyclic, 1 module script tag |
 | 3a. Packer check | `python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-hedgerow.py --check` | **PASS** — `geometry.js` HEDGEROW block + `hedgerow-provenance.json` reproducible |
-| 3b. New hedgerow suite | `node Tools/MultiRackSitkaP1Lab/tests/view25d-hedgerows/test-hedgerow-hawthorn-oak-beech.mjs` | **PASS** — 28/28 assertions |
+| 3b. New hedgerow suite | `node Tools/MultiRackSitkaP1Lab/tests/view25d-hedgerows/test-hedgerow-hawthorn-oak-beech.mjs` | **PASS** — 34/34 assertions (including decoded-envelope pin check + 5-fixture conservative clearance) |
 | 3c. Frozen required suites | `test-surround-layout` (150), `test-surround-isolation` (40), `test-surround-disposal` (24), `test-hedge-entrance` (26), `test-realistic-trees` (23), `test-workshop-payload` (35) | **PASS** — all 6 green (298 assertions) |
 | 3d. Other `tests/view25d-slice/test-*.mjs` | All 24 unit files executed | **23/24 PASS** (`test-scots-pine-adapter-readiness` 27/27 PASS, etc.); 1 pre-existing baseline failure (`test-workshop-readiness.mjs`: 1 console error assertion, identical at base commit `6119fd1b`) |
 | 3e. Legacy `tests/view25d-assets/test-*.mjs` | Both legacy V2 unit files executed | **2 pre-existing baseline failures** (`test-asset-geometry.mjs` expects Scots pine procedural; `test-asset-log-orientation.mjs` null model reference), identical at base commit `6119fd1b` |
-| 4. Real GPU browser capture & perf | Release `sitkap1-ui.dll` + scratch `fixtures/derived` + `DISPLAY=:0 node .../capture-hedgerows.mjs --angle gl` | **PASS** — 0 console / 0 network / 0 CSP errors; GPU renderer active; median **3.5 ms**, p95 **13.2 ms** (< 33.3 ms / < 50 ms budgets); surround pick `null`; remount memory stable (`65→62` geos, `21→20` texs) |
+| 4. Real GPU browser capture & perf | Release `sitkap1-ui.dll` + scratch `fixtures/derived` + `DISPLAY=:0 node .../capture-hedgerows.mjs --angle gl` | **PASS** — 0 console / 0 network / 0 CSP errors; GPU renderer active; median **4.7 ms**, p95 **10.8 ms** (< 33.3 ms / < 50 ms budgets); surround pick `null`; remount memory stable (`65→62` geos, `21→20` texs) |
 | 5. Hygiene & pins | `git diff --check`, `.p0ref` SHA, workshop `SHA256SUMS.txt` + `sha256sum -c`, `git rev-parse origin/main` | **PASS** — clean diff, all hashes byte-identical |
 
 Explicitly skipped per task packet: `Core.Tests`, `Phase1.Save.Tests`, tutorial suites, `build/2d-gate/selftest.sh`, Unity.
@@ -98,11 +126,11 @@ Explicitly skipped per task packet: `Core.Tests`, `Phase1.Save.Tests`, tutorial 
   - `telemetry.json` — full WebGL, diagnostics, memory, and frame-time telemetry
 - **WebGL Renderer:** `ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 980M/PCIe/SSE2, OpenGL 4.5.0)`
 - **Drawn Hedgerow Telemetry (MA-1):** 270 realistic trees (`37` LOD1 near, `233` LOD2 far; `122` hawthorn [`62` seed-01, `60` seed-02], `83` sessile oak, `65` beech [`23`/`19`/`23`]; `33` draw calls, `194,556` triangles, `simulatedTrees: 0`)
-- **Frame Times (1920×1080, real GPU, `benchmarkFrames` with `readPixels` sync):**
-  - Default fit (30 frames): min `3.0 ms`, **median `3.7 ms`**, **p95 `13.3 ms`**, max `15.7 ms`
-  - Wide surround (30 frames): min `2.5 ms`, **median `2.9 ms`**, **p95 `3.5 ms`**, max `3.6 ms`
-  - Woodland edge / entrance close-up (20 frames): min `4.5 ms`, **median `4.7 ms`**, **p95 `4.9 ms`**, max `5.0 ms`
-  - Combined (80 frames): min `2.5 ms`, **median `3.5 ms`**, **p95 `13.2 ms`**, max `15.7 ms`
+- **Frame Times (1920×1080, real GPU, `benchmarkFrames` with `readPixels` sync, post-F-REV-01 repair):**
+  - Default fit (30 frames): min `3.4 ms`, **median `10.1 ms`**, **p95 `12.7 ms`**, max `16.0 ms`
+  - Wide surround (30 frames): min `2.7 ms`, **median `3.1 ms`**, **p95 `5.7 ms`**, max `7.3 ms`
+  - Woodland edge / entrance close-up (20 frames): min `4.5 ms`, **median `4.8 ms`**, **p95 `7.0 ms`**, max `8.5 ms`
+  - Combined (80 frames): min `2.7 ms`, **median `4.7 ms`**, **p95 `10.8 ms`**, max `16.0 ms`
 
 ## What Is NOT Verified & Residual Risks
 
