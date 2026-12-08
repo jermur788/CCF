@@ -2,11 +2,12 @@
 // Runs under plain Linux node with no packages: node tests/candidate-cycling/candidate-cycling.test.mjs
 // It imports the real browser module (it has no DOM access), so these cases check exactly what main.js calls.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 const moduleUrl = new URL('../../src/Ui/multi/candidate-cycling.js', import.meta.url).href;
 const {
   candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, landAfterRackLoad, nextCycleIndex, orderSpatially,
-  screenXKeyM, settleWithin, shouldHandleTab, stepThrough, storedDraftHasTicks,
+  screenXKeyM, settleWithin, shouldHandleTab, stepThrough, storedDraftHasTicks, tabStepHeading, tabStepOutcome,
 } = await import(moduleUrl);
 
 let passed = 0;
@@ -411,6 +412,144 @@ check('c9 the fixture really exercises loads: without landing, a pass would repe
   const pass = simulate(1, SIM_TREES.length, { land: false });
   assert.notDeepEqual(pass, LEFT_TO_RIGHT);
   assert.ok(new Set(pass).size < SIM_TREES.length || pass.join() !== LEFT_TO_RIGHT.join());
+});
+
+// ---- (j) the single post-load decision (tabStepOutcome) and the main.js adapter that must use it ---------------------------
+const outcome = (before, after, selected, direction, kinds = ['crop', 'crop']) =>
+  tabStepOutcome({ kindBefore: kinds[0], kindAfter: kinds[1], before, after, selected, direction });
+
+check('j1 the old tree is still selectable in the loaded rack but left the fresh list: cancel, no entry, never the old tree', () => {
+  // The reviewer's case: the step headed for r2:B; after the load r2 is drawn and B is still a real tree there, but B is no
+  // longer a candidate and r2 has no candidates left. The old pre-load choice (B) must not come back.
+  const before = [e('r1', 'A'), e('r2', 'B'), e('r3', 'C')];
+  const heading = tabStepHeading(before, e('r1', 'A'), 1);
+  assert.deepEqual(heading, { areaId: 'r2', treeId: 'B' });
+  const result = outcome(before, [before[0], before[2]], e('r1', 'A'), 1);
+  assert.deepEqual(result, { action: 'cancel', reason: 'rack-empty' });
+  assert.equal(result.entry, undefined);
+  // The rack order changed, so the crossing into r2 is gone: cancel too, even though B is still listed.
+  assert.deepEqual(outcome(before, [before[0], before[2], before[1]], e('r1', 'A'), 1), { action: 'cancel', reason: 'rack-order' });
+});
+
+check('j2 the list kind changed during the load (a filter turned on or off): cancel, whatever the lists hold', () => {
+  const before = [e('r1', 'A'), e('r2', 'B')];
+  for (const kinds of [['crop', 'habitat'], ['marked', 'crop'], ['habitat', 'none']]) {
+    assert.deepEqual(outcome(before, before, e('r1', 'A'), 1, kinds), { action: 'cancel', reason: 'list-changed' });
+  }
+  assert.deepEqual(outcome(before, [], e('r1', 'A'), 1), { action: 'cancel', reason: 'no-list' });
+  assert.deepEqual(tabStepOutcome(undefined), { action: 'cancel', reason: 'no-list' });
+  assert.equal(tabStepHeading([], null, 1), null);
+});
+
+check('j3 no load (after is before): selects exactly the tree stepThrough picks, both directions, with its n / m', () => {
+  const list = [e('r1', 'A'), e('r1', 'B'), e('r2', 'C')];
+  for (const selected of [null, list[0], list[1], list[2], e('r9', 'Z')]) {
+    for (const direction of [1, -1]) {
+      const step = stepThrough(list, selected, direction);
+      assert.deepEqual(outcome(list, list, selected, direction),
+        { action: 'select', entry: step.entry, index: step.index, length: step.length });
+      assert.deepEqual(tabStepHeading(list, selected, direction), { areaId: step.entry.areaId, treeId: step.entry.treeId });
+    }
+  }
+});
+
+check('j4 property: every select is an entry of the fresh list in the heading rack; every cancel carries no entry', () => {
+  let seed = 11;
+  const rand = (n) => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) % n;
+  };
+  const racks = ['r1', 'r2', 'r3', 'r4'];
+  let selects = 0;
+  let cancels = 0;
+  for (let round = 0; round < 2000; round += 1) {
+    const make = (prefix) => racks.flatMap((rack) => Array.from({ length: rand(4) }, (_, i) => e(rack, prefix + rack + '-' + i)));
+    const before = make('T');
+    if (before.length === 0) continue;
+    const selected = rand(3) === 0 ? null : before[rand(before.length)];
+    const direction = rand(2) === 0 ? 1 : -1;
+    const heading = tabStepHeading(before, selected, direction);
+    const kept = before.filter(() => rand(3) !== 0).concat(make('N').filter(() => rand(2) === 0));
+    const after = orderSpatially(kept.map((x) => ({ ...x, zM: rand(50) })), rand(4) === 0 ? racks.slice().reverse() : racks);
+    const result = outcome(before, after, selected, direction);
+    if (result.action === 'select') {
+      selects += 1;
+      assert.equal(result.entry.areaId, heading.areaId);
+      assert.equal(after[result.index], result.entry);
+      assert.equal(result.length, after.length);
+    } else {
+      cancels += 1;
+      assert.equal(result.action, 'cancel');
+      assert.equal(result.entry, undefined);
+    }
+  }
+  assert.ok(selects > 100 && cancels > 100, selects + ' / ' + cancels);
+});
+
+check('j5 the c7 woodland walk driven through tabStepOutcome visits every tree once, left to right, both directions', () => {
+  const walk = (direction, steps, active) => {
+    let selected = null;
+    const visits = [];
+    for (let i = 0; i < steps; i += 1) {
+      const before = simOrder(active);
+      const heading = tabStepHeading(before, selected, direction);
+      if (!drawnRacks(active).has(heading.areaId)) active = heading.areaId;
+      const result = outcome(before, simOrder(active), selected, direction);
+      assert.equal(result.action, 'select');
+      active = result.entry.areaId;
+      selected = { areaId: result.entry.areaId, treeId: result.entry.treeId };
+      visits.push(active + ':' + result.entry.treeId);
+    }
+    return visits;
+  };
+  assert.deepEqual(walk(1, SIM_TREES.length, 'r4'), LEFT_TO_RIGHT);
+  assert.deepEqual(walk(-1, SIM_TREES.length, 'r2'), LEFT_TO_RIGHT.slice().reverse());
+});
+
+// main.js is the DOM adapter and cannot run under plain node, so its Tab step is checked as source: it must hand the whole
+// post-load decision to tabStepOutcome and select nothing but the entry that returns. A pre-load step kept for a fallback
+// (stepThrough or landAfterRackLoad in main.js, a second selection call, or a selection before the cancel return) fails here.
+const mainSource = readFileSync(new URL('../../src/Ui/multi/main.js', import.meta.url), 'utf8');
+function stepTabCycleBody() {
+  const start = mainSource.indexOf('async function stepTabCycle(');
+  assert.ok(start >= 0, 'main.js has no stepTabCycle');
+  const end = mainSource.indexOf('\n  }\n', start);
+  assert.ok(end > start, 'stepTabCycle has no end');
+  return mainSource.slice(start, end);
+}
+const countOf = (text, needle) => text.split(needle).length - 1;
+
+check('j6 main.js imports no pre-load step helper: stepThrough and landAfterRackLoad stay inside candidate-cycling.js', () => {
+  const line = mainSource.split('\n').find((text) => text.startsWith('import ') && text.includes("from './candidate-cycling.js'"));
+  assert.ok(line, 'main.js does not import candidate-cycling.js');
+  const names = line.slice(line.indexOf('{') + 1, line.indexOf('}')).split(',').map((name) => name.trim());
+  assert.ok(names.includes('tabStepOutcome') && names.includes('tabStepHeading'), names.join(', '));
+  assert.ok(!names.includes('stepThrough'), 'main.js imports stepThrough');
+  assert.ok(!names.includes('landAfterRackLoad'), 'main.js imports landAfterRackLoad');
+  assert.equal(countOf(mainSource, 'stepThrough('), 0, 'main.js calls stepThrough');
+  assert.equal(countOf(mainSource, 'landAfterRackLoad('), 0, 'main.js calls landAfterRackLoad');
+});
+
+check('j7 main.js stepTabCycle: one tabStepOutcome call, then cancel-and-return, then one selection of outcome.entry only', () => {
+  const body = stepTabCycleBody();
+  assert.equal(countOf(body, 'tabStepOutcome('), 1, 'tabStepOutcome must be called exactly once');
+  assert.equal(countOf(body, 'selectAndCentreTree('), 1, 'stepTabCycle must select at most one tree');
+  assert.equal(countOf(body, 'selectAndCentreTree(outcome.entry)'), 1, 'the only selection must be outcome.entry');
+  for (const forbidden of ['chooseTree(', 'setCamera(', 'state.selected', 'state.areaId =']) {
+    assert.equal(countOf(body, forbidden), 0, 'stepTabCycle selects or moves directly: ' + forbidden);
+  }
+  const decided = body.indexOf('tabStepOutcome(');
+  const cancel = body.indexOf("if (outcome.action !== 'select') {");
+  const cancelReturn = body.indexOf('return;', cancel);
+  const select = body.indexOf('selectAndCentreTree(');
+  assert.ok(decided >= 0 && cancel > decided, 'the cancel test must follow the decision');
+  assert.ok(cancelReturn > cancel && cancelReturn < select, 'the cancel branch must return before any selection');
+  const cancelBranch = body.slice(cancel, cancelReturn);
+  for (const forbidden of ['selectAndCentreTree', 'outcome.entry', 'renderCandidateTools(']) {
+    assert.equal(countOf(cancelBranch, forbidden), 0, 'the cancel branch must not select anything: ' + forbidden);
+  }
 });
 
 // ---- (f) the first-candidate pick when a filter is turned on ------------------------------------------------------------

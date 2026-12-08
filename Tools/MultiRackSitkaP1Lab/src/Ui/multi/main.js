@@ -3,7 +3,7 @@
 // Every value comes from the server's atomic composite view/stage4/ecology/cell payload. Pure inline SVG only; zero WebP.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
-import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, landAfterRackLoad, orderSpatially, screenXKeyM, settleWithin, shouldHandleTab, stepThrough, storedDraftHasTicks } from './candidate-cycling.js';
+import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, orderSpatially, screenXKeyM, settleWithin, shouldHandleTab, storedDraftHasTicks, tabStepHeading, tabStepOutcome } from './candidate-cycling.js';
 import { onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, removePlanting, removePrune, reread, returnFocus, sendAdvance } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
@@ -918,36 +918,37 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
 
   // Visit the next (direction 1) or previous (-1) tree of the Tab list, starting from the selected tree when it is on the
   // list. This uses its own position (the selection) and leaves the on-screen stepper's cursor and n / m readout alone.
+  // Which tree to select is decided once, by tabStepOutcome, from the list as it is after any rack load: the heading below
+  // only names the rack to load and is never selected, so a stale pre-load choice cannot be shown.
   async function stepTabCycle(cycle, direction) {
     if (cycle.entries.length === 0 || state.busy || state.batch || state.queueRunning) return;
-    let step = stepThrough(cycle.entries, selectedKey(), direction);
-    if (!step) return;
+    const selected = selectedKey();
+    const heading = tabStepHeading(cycle.entries, selected, direction);
+    if (!heading) return;
     const noun = cycle.kind === 'crop' ? 'Crop candidate' : cycle.kind === 'habitat' ? 'Habitat candidate' : 'Crop Tree';
-    if (needsRackLoad(step.entry.areaId)) {
-      const destination = step.entry.areaId;
-      await loadRackOf(destination, 'Show ' + noun + ' ' + treeLabel(step.entry.treeId));
-      // The rack is drawn now, so it is ordered by position: land on its leftmost (or, going back, rightmost) tree. The
-      // landing only ever picks a tree of the destination rack from the fresh list; when it cannot, the step is cancelled
-      // and nothing is selected (never the tree chosen before the load, which may no longer be listed).
-      const reordered = tabCycleList();
-      const landed = reordered.kind === cycle.kind
-        ? landAfterRackLoad({ reordered: reordered.entries, before: cycle.entries, step, direction })
-        : { status: 'cancelled', reason: 'list-changed' };
-      if (landed.status !== 'landed') {
-        announce('Tab step cancelled: the ' + noun + ' list for ' + areaName(destination) + ' changed while the rack was ' +
-          'read. Nothing was selected; press Tab again.');
-        return;
-      }
-      step = landed;
+    let current = cycle;
+    if (needsRackLoad(heading.areaId)) {
+      await loadRackOf(heading.areaId, 'Show ' + noun + ' ' + treeLabel(heading.treeId));
+      // The rack is drawn now, so it is ordered by position: tabStepOutcome lands on its leftmost (or, going back,
+      // rightmost) tree, or cancels when no tree of that rack can be chosen from the fresh list.
+      current = tabCycleList();
     }
-    const target = step.entry;
-    if (!selectAndCentreTree(target)) {
-      showAlert([el('p', { class: 'alert-title' }, noun + ' not shown'), el('p', null, 'The tree ' + treeLabel(target.treeId) +
-        ' could not be read. Choose Re-read and try again.')], null, { tier: 'info', id: 'candidate-not-found' });
+    const outcome = tabStepOutcome({ kindBefore: cycle.kind, kindAfter: current.kind, before: cycle.entries,
+      after: current.entries, selected, direction });
+    if (outcome.action !== 'select') {
+      announce('Tab step cancelled: the ' + noun + ' list for ' + areaName(heading.areaId) + ' changed while the rack was ' +
+        'read. Nothing was selected; press Tab again.');
+      return;
+    }
+    if (!selectAndCentreTree(outcome.entry)) {
+      showAlert([el('p', { class: 'alert-title' }, noun + ' not shown'), el('p', null, 'The tree ' +
+        treeLabel(outcome.entry.treeId) + ' could not be read. Choose Re-read and try again.')], null,
+      { tier: 'info', id: 'candidate-not-found' });
       return;
     }
     renderCandidateTools();
-    announce(noun + ' ' + (step.index + 1) + ' of ' + step.length + ': ' + treeLabel(target.treeId) + ' in ' + areaName(target.areaId) + '.');
+    announce(noun + ' ' + (outcome.index + 1) + ' of ' + outcome.length + ': ' + treeLabel(outcome.entry.treeId) + ' in ' +
+      areaName(outcome.entry.areaId) + '.');
   }
 
   // The focused element and its ancestors (up to <body>) as plain descriptors for classifyFocus. Empty: focus is on the page.

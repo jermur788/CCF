@@ -149,6 +149,37 @@ export function landAfterRackLoad(input) {
   return landed(forward ? first : last);
 }
 
+// Where a Tab step from the current list is heading, BEFORE anything is loaded: the rack main.js may have to load and the
+// tree named in its busy label. A plain { areaId, treeId } copy, or null for an empty list. It is never a tree to select:
+// only tabStepOutcome, given the list as it is after the load, decides that.
+export function tabStepHeading(entries, selectedKey, direction) {
+  const step = stepThrough(entries, selectedKey, direction);
+  return step ? { areaId: step.entry.areaId, treeId: step.entry.treeId } : null;
+}
+
+// The whole decision for one Tab step, taken once, after any rack load. main.js builds the list before the load, loads the
+// rack the step heads into when it is not drawn, builds the list again and calls this; it then selects exactly the returned
+// entry or announces the cancel. There is no pre-load choice left for main.js to fall back to.
+//   input: { kindBefore, kindAfter: the Tab list kind (chooseTabCycleSource) before and after the load;
+//            before, after: that list (ordered by orderSpatially) before and after the load; when no load was needed, after
+//            is before; selected: { areaId, treeId } or null; direction: 1 forward, -1 back }.
+// Returns { action: 'select', entry, index, length }, where entry is after[index] and always in the rack the step headed
+// into; or { action: 'cancel', reason } with no entry:
+//   'list-changed' - the list kind changed while the rack loaded (a filter was turned on or off);
+//   otherwise the landAfterRackLoad reason ('no-list', 'rack-empty', 'rack-order').
+// With after === before (no load) this selects exactly the tree stepThrough picks.
+export function tabStepOutcome(input) {
+  const source = input || {};
+  const before = Array.isArray(source.before) ? source.before : [];
+  const after = Array.isArray(source.after) ? source.after : [];
+  const direction = source.direction < 0 ? -1 : 1;
+  if (source.kindAfter !== source.kindBefore) return { action: 'cancel', reason: 'list-changed' };
+  const step = stepThrough(before, source.selected, direction);
+  const landed = landAfterRackLoad({ reordered: after, before, step, direction });
+  if (landed.status !== 'landed') return { action: 'cancel', reason: landed.reason };
+  return { action: 'select', entry: landed.entry, index: landed.index, length: landed.length };
+}
+
 // Whether a rack's STORED Fell draft holds ticks for that rack's reference. Works for a rack that is not loaded (main.js
 // draftOf needs the rack's trees, so it reports nothing there): state.drafts[areaId] is { ref, ids } and
 // state.selected[areaId] is the rack's reference tree ID, both kept by area. Same ownership test as draftOf (the draft
