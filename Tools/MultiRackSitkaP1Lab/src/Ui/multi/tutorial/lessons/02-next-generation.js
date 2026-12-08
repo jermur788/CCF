@@ -1,50 +1,75 @@
-// Chapter 2 lesson data: Bringing On the Next Generation (SPEC-multi-2d-tutorial-part1-v1 §5.1 schema, same shape as
-// Chapter 1). Data only: this module imports nothing.
+// Scenario 1, Stages 3 to 5 lesson data (5-stage, 50-year Scenario 1 journey, S1-50YR). Data only: this module imports
+// nothing. Every player-readable string is in this data, so the copy editor and a later language pack can replace it.
 //
 // The file keeps the registered 02-next-generation.js name because the UI server serves tutorial modules from an explicit
-// route table (src/Ui/MultiRoutes.cs and SitkaP1.Ui.csproj embed each one by path). A brand-new lesson filename would not be
-// served in the browser without changing those two C# files, which this lane is not allowed to touch. The chapter itself is
-// the new "Bringing On the Next Generation" content; the lessonId names it.
+// route table (src/Ui/MultiRoutes.cs and SitkaP1.Ui.csproj embed each one by path). `LESSON` stays Stage 3 under the
+// original lessonId and step ids (formerly Chapter 2), so the encyclopedia deep links, its progressive discovery and any
+// stored progress keep working. Stages 4 and 5 are the extra named exports below.
 //
-// This chapter uses the player's CURRENT woodland and deliberately declares no `starter` recipe: starting Chapter 2 must
-// never replace the woodland (or the Chapter 1 work) the player is already managing. It also declares no `simplify` flag,
-// because the tutorial simplification CSS hides the Regeneration lens button and the Plant / Spot Clear tool buttons while
-// they are not already active, and this chapter needs the player to switch lens and choose those tools themselves.
+// Stage 3 keeps Chapter 2's long-standing design choice: it declares no `starter` and no `simplify`, so starting it never
+// replaces the player's woodland and the Regeneration lens, Plant and Spot Clear stay visible. Its checks are all relative
+// (planting since the step's baseline, the engine's own review year). Stages 4 and 5 declare the Scenario 1 starter because
+// their milestones are years on the scenario's own calendar (the starter begins at ecological Year 0).
 //
-// Every `how` names only controls that exist at this base (Regeneration lens, Plant / Spot Clear tools, the Work Plan and
-// Advance Year). The 8-year shelter is the engine's existing Phase 2 browse shelter; the optional spot clear is the
-// existing ~1 m² selective ring that spares natural seedlings. The copy gives teaching guidance only: it never grades one
-// planting spot as correct and never invents a forestry rule. Checks bind only to engine facts (checks.js). Steps with no
-// engine check are reads, using the same Continue button as Chapter 1.
-//
-// PLAYTEST FIXES 20261207 (Docs/Handoffs/MultiRack-Simulation-20261207/playtest-tutorial-overhaul/): the owner's notes asked for
-// this chapter to be tied explicitly to ongoing review-cycle thinning rather than reading as planting-only. Felling continues
-// across cycles for two reasons — releasing Crop Trees and keeping enough light on the ground for young trees — and the chapter
-// now says so, names the two species' different light needs (beech tolerates deeper shade; oak needs a brighter opening), and
-// tells a player whose gap still reads as low light after Chapter 1's thinning that a few more crowns can be felled to brighten
-// it before planting, instead of being stuck with the opening they have.
+// Engine facts the copy relies on (src/Core/MultiArea/Phase2Models.cs, Phase2Rules.cs; the encyclopedia quotes the same):
+// - Light Index 0 (deep shade) to 1 (open ground); the panel's words are < 0.10 Very shaded, 0.10–0.35 Low, 0.35–0.65
+//   Moderate, ≥ 0.65 Bright (store.js lightWord).
+// - Young European beech: growth 0 below ~0.02, 35% of full at 0.1, 65% at 0.2, full from 0.35; shade death only when growth
+//   falls below 15% of full (index below about 0.05); grows into a full tree at 3.5 m whatever the light.
+// - Young Sessile oak: growth 30% of full at 0.2, 60% at 0.3, full from 0.5; survival below 100% under 0.2 (90% at 0.15);
+//   grows into a full tree at 3.5 m only where the index is at least 0.2.
+// - Both grow at most 0.35 m a year before browsing; the shelter lasts 8 years (ShelterEffectiveYears = 8).
+// - Bramble and bracken cover drifts towards a level that rises with light (about 8% in deep shade to 80% in full light).
+// - Skip to Review jumps to the engine's suggested review year (4 years after the last fell, at most 5 years per press) and
+//   stops when the Work Plan is open (MultiAreaTimePacing.cs). There is no multi-cycle skip control at this base.
+// - History records a year with no executed work as "No work" (panels/time-history.js). There is no "No Work" button: resting
+//   a rack means leaving the Work Plan empty and advancing.
+// Established forestry knowledge (not an engine rule): heavy early opening of tall, slender conifers raises windthrow risk;
+// faster young beech readily overtops oak in mixtures. Storms are off in the Scenario 1 starter, so the copy says the wind risk
+// is real and tested in later scenarios rather than claiming the game will blow trees over here.
 const PLANT_QUEUED_CHECK = Object.freeze({ id: 'broadleafPlantQueued' });
 const PLANT_PLAN_DONE_CHECK = Object.freeze({ id: 'plantingCompletedSinceBaseline' });
+
+// Identical to the Stage 1 starter in 01-reading-releasing.js (lesson modules import nothing, so it is repeated here).
+const STARTER = Object.freeze({
+  widthM: 40, lengthM: 40, laneCount: 2, startAgeYears: 25, stemsPerHa: 1800, seed: 20261130,
+  speciesMix: 'PureSitka', oakPercent: 0, beechPercent: 0, economyEnabled: false, siteMoisture: 'NeutralLegacy',
+  jayAcornDispersal: false, stormModel: 0, standingDeadwood: false,
+});
+const STARTER_CHECK = Object.freeze({ id: 'woodlandIsStarter' });
+const OAK = Object.freeze({ speciesId: 'sessile-oak' });
+const GUARDRAIL = Object.freeze({ guardrail: 20 });
+const LENSES = Object.freeze(['woodland', 'trees', 'regeneration']);
+const yearCheck = (year) => Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'yearAtLeast', params: Object.freeze({ year }) })]) });
 
 export const LESSON = Object.freeze({
   lessonId: '02-bringing-on-next-generation',
   schemaVersion: 1,
   availability: 'available',
-  title: 'Chapter 2: Bringing On the Next Generation',
-  // UI Redesign Slice 2 (locked owner rule): Chapter 2 adds the Regeneration lens (taught by the regen-lens step) to Woodland and
-  // Trees; Harvesting and Habitat stay hidden in Scenario 1. This limits lenses only; Plant and Spot Clear stay available.
-  chapterLabel: 'Chapter 2',
-  lenses: Object.freeze(['woodland', 'trees', 'regeneration']),
-  blurb: 'Use the Regeneration lens to read light and undergrowth, plant Sessile oak or European beech with an optional tree shelter and spot clear, carry the Work Plan through approval and execution, then return after a review cycle to judge survival, browsing and growth.',
-  intro: 'A woodland only keeps its cover if new trees establish beneath the old ones, and that is the other half of thinning: the trees you fell do not only release your Crop Trees, they also open light for the next generation. Thinning therefore continues across review cycles—each pass releases more Crop Trees and keeps enough light reaching the ground. In this chapter you will look for a bright enough opening, add oak or beech planting to the Work Plan, approve and execute it, and step forward a few years to judge how the young trees have fared. If a gap still reads as low light after Chapter 1\'s thinning, you are not stuck with it: fell a few more crowns around it first, then plant. Sessile oak and European beech are both offered here as 3-year-old nursery saplings about 0.6 m tall, and their light needs differ—beech tolerates deeper shade, while oak needs a brighter canopy opening. You decide the species, whether to add an 8-year shelter, and whether a small spot clear is worth it: there is no single right planting spot.',
+  scenarioId: 'scenario-1',
+  stage: 3,
+  title: 'Stage 3: Early Underplanting with Shade-Tolerant Beech',
+  // Locked owner rule (UI Redesign Slice 2): Stage 3 adds the Regeneration lens; Harvesting and Habitat stay hidden in
+  // Scenario 1. This limits lenses only; Plant and Spot Clear stay available.
+  chapterLabel: 'Stage 3',
+  lenses: LENSES,
+  blurb: 'Year 8 to 12. Read the light on the forest floor, plant a few young European beech with tree shelters in dappled pockets, and weigh up why oak waits for brighter light.',
+  intro: 'A continuous-cover woodland keeps its cover by growing the next generation underneath the old one. In this stage you will read how much light reaches the forest floor, then plant a couple of young European beech—a tree that copes with shade—with 8-year tree shelters against deer. Sessile oak needs far brighter light. You can still plant oak now if you find a bright enough spot, but opening a wide gap for it this early has real costs, which this stage explains. Oak gets its own turn in Stage 4. This stage works on the woodland you have open and never replaces it.',
+  completion: Object.freeze({
+    title: 'Stage 3 complete',
+    note: 'In Stage 4 you will widen the light gradually over three review cycles and bring in Sessile oak.',
+    nextLessonId: 's1-04-expanding-light',
+    nextLabel: 'Start Stage 4',
+    pauseLabel: 'Explore this woodland',
+  }),
   steps: Object.freeze([
     Object.freeze({
       id: 'regen-lens',
       kind: 'read',
       prompt: 'Switch to the Regeneration lens.',
-      note: 'Lenses change what you see, not the woodland. The Regeneration lens shows ground light, undergrowth and natural seedlings, and it opens on safe Select Tree inspection. Your map position, selected tree and any Work Plan draft stay as they were.',
-      how: 'Choose Regeneration in the lens bar at the foot of the map, or press 3. The lens starts on Select Tree inspection; nothing is planted until you choose the Plant tool yourself.',
-      why: 'The next generation starts on the forest floor, and it is the thinning you have already done that decides how much light reaches it. Seeing light, bramble, bracken and existing seedlings together tells you where new trees have a reasonable chance.',
+      note: 'Lenses change what you see, not the woodland. The Regeneration lens shows ground light, undergrowth and natural seedlings, and it opens on safe Select Tree inspection. If Show Crop Candidates is still on, open Overlays and switch it off: the candidate rings make the ground harder to read. Your map position, selected tree and any Work Plan draft stay as they were.',
+      how: 'Choose Regeneration in the lens bar at the foot of the map (or press 3 while no Crop Tree is selected). Then open Overlays and switch off Show Crop Candidates. Nothing is planted until you choose the Plant tool yourself.',
+      why: 'The next generation starts on the forest floor, and the thinnings you have already done decide how much light reaches it. Seeing light, bramble, bracken and existing seedlings together tells you where young trees have a reasonable chance.',
       spotlight: 'lens:regeneration',
       showMe: Object.freeze({ lens: 'regeneration' }),
       explainId: 'lenses-tools',
@@ -52,20 +77,21 @@ export const LESSON = Object.freeze({
     Object.freeze({
       id: 'inspect-gap',
       kind: 'read',
-      prompt: 'Inspect a bright opening on the forest floor.',
-      note: 'To reach Moderate light on the forest floor, you usually need a true canopy gap. Start by thinning 2–4 adjacent crowns. A single isolated fell will often leave the ground shaded by neighbouring crowns. If the gap still reads as low light after thinning, mark a few more crowns around the gap and fell them first. Tip: If candidate rings clutter your view of the forest floor, open Overlays and turn off Show Crop Candidates to read ground brightness clearly.',
-      how: 'Open Overlays in the lens bar and choose the Light Guide or Undergrowth overlay, then choose Inspect Cell in the tools rail on the left and click a patch of ground. The panel shows the simulated light index, bramble and bracken cover, browse pressure and any natural seedlings already there. If it reads Low or Very shaded, leave Inspect Cell, select the trees crowding that patch and queue them to fell: light rises once those crowns are down and the work is executed.',
-      why: 'Planting into deep shade or heavy competition wastes nursery stock. Reading the ground first is cheaper than finding out years later that a sapling never had a chance, and a few more felled crowns are usually cheaper than a failed planting.',
+      prompt: 'Read the light on the forest floor.',
+      note: 'The game scores ground light with a Light Index from 0 (deep shade) to 1 (open ground); the panel calls under 0.10 Very shaded, 0.10–0.35 Low, 0.35–0.65 Moderate and 0.65 or more Bright. The two broadleaves respond very differently. Young European beech reaches its full growth rate from an index of about 0.35, still manages about two-thirds of it at 0.2 and about a third at 0.1. Young Sessile oak needs about 0.5 for full growth, manages only about 30% at 0.2, starts losing trees to shade below 0.2, and only grows on into a full tree where the index is at least 0.2. So dappled pockets of Low to Moderate light suit beech now; oak needs much brighter light.',
+      how: 'Open Overlays and choose the Light Guide overlay, then choose Inspect Cell in the tools rail on the left and click a few patches of ground. The panel shows the light index, bramble and bracken cover, browse pressure and any natural seedlings. Look for dappled pockets under a break in the canopy: not the darkest ground, and not a wide-open hole.',
+      why: 'Planting into deep shade wastes nursery stock, and planting into a wide-open gap invites bramble. Reading the ground first is cheaper than finding out years later that a sapling never had a chance.',
       showMe: Object.freeze({ lens: 'regeneration', focusId: 'mode-cell' }),
       explainId: 'modelled-light',
     }),
     Object.freeze({
       id: 'choose-planting',
       kind: 'action',
-      prompt: 'Plan oak or beech planting in a suitable spot.',
-      note: 'Choose the Plant tool, pick Sessile oak or European beech, and decide whether to add an 8-year tree shelter and an optional ~1 m² spot clear. Match the species to the simulated 0.0–1.0 Light Index. Shade-tolerant European beech tolerates deeper shade and can establish and thrive in Low to Moderate light. Use roughly 0.20–0.40 as a guide. Light-demanding Sessile oak needs a brighter canopy opening with Moderate to Bright light. Look for roughly 0.40–0.60 or higher. These are planting guides. The simulator does not enforce these ranges as species thresholds. Add the order to the Work Plan; nothing in the woodland changes yet. Without nearby parent oak or beech, neither species will appear here naturally, so planting is the way to bring them in.',
-      how: 'In the Regeneration lens choose Plant in the tools rail on the left, then click a planting point on the map. Pick Sessile oak for the brighter opening or European beech where it is a little shadier, tick Add 8-year shelter for deer protection and/or Spot-clear ~1 m² if you want the ground weeded around the point, then click Queue to Work Plan. The spot clear spares natural seedlings; a planted sapling is drawn as its own marker. There is no single right spot: a bright gap away from heavy bramble is a reasonable start.',
-      why: 'An 8-year shelter protects a young broadleaf from deer browsing while it is small, and a spot clear reduces competition from bramble and bracken without killing nearby natural seedlings. Both are choices with a cost, so decide what this spot needs.',
+      prompt: 'Plant a couple of young beech with tree shelters.',
+      note: 'Choose the Plant tool, pick European beech and tick Add 8-year shelter: young broadleaves are a favourite food of deer, and the shelter protects each one for its first 8 years. Two or three beech in separate dappled pockets are plenty. The oak trade-off: you can choose Sessile oak instead—the game never stops you—but oak needs much brighter light than this canopy gives. Cutting a wide gap for it now would leave the tall, slender Sitka around the gap exposed to wind (storms are switched off in this scenario, but windthrow is a real risk, and later scenarios test it), and the sudden light would let bramble and bracken grow thick around the young trees.',
+      how: 'In the Regeneration lens choose Plant in the tools rail on the left, then click a planting point in a dappled pocket. Pick European beech, tick Add 8-year shelter (and Spot-clear ~1 m² if the ground is weedy), then click Queue to Work Plan. Repeat for one or two more spots. Nothing changes in the woodland until the plan is executed.',
+      why: 'Underplanting shade-tolerant beech makes use of the light your thinnings have already made, without opening the stand to wind. Shelters matter because deer browsing is one of the commonest reasons young broadleaves fail.',
+      // Either broadleaf completes this step: oak is never locked out, only explained.
       check: PLANT_QUEUED_CHECK,
       spotlight: 'lens:regeneration',
       showMe: Object.freeze({ lens: 'regeneration', focusId: 'mode-plant' }),
@@ -74,9 +100,9 @@ export const LESSON = Object.freeze({
       id: 'review-plant-plan',
       kind: 'action',
       prompt: 'Review your Work Plan, approve, and execute.',
-      note: 'Open the Work Plan and check the planting line, any shelter or spot-clear lines, and the quote. Approve it, then Execute. Only Execute creates the sapling, installs the shelter and clears the spot; until then the woodland is unchanged.',
-      how: 'Open the Work Plan tab, read the quote, and expand Pending Tree Orders to check the planting and any extras. Click Approve, then click Execute and confirm. Watch for the new sapling and any shelter on the map once the work is carried out.',
-      why: 'Planning, approval and execution are separate so you can check the cost and the weight of the work before committing. The same gate applies to planting as to felling.',
+      note: 'Open the Work Plan and check the planting lines and any shelter or spot-clear lines. Approve it, then Execute. Only Execute plants the saplings, fits the shelters and clears the spots; until then the woodland is unchanged.',
+      how: 'Open the Work Plan tab and expand Pending Tree Orders to check the planting and any extras. Click Approve, then click Execute and confirm. Look for the new saplings and their shelters on the map once the work is carried out.',
+      why: 'Planning, approval and execution are separate so you can check the weight of the work before committing. The same gate applies to planting as to felling.',
       check: PLANT_PLAN_DONE_CHECK,
       baselineFrom: 'choose-planting',
       progress: Object.freeze({ kind: 'plantExecution' }),
@@ -87,10 +113,11 @@ export const LESSON = Object.freeze({
     Object.freeze({
       id: 'advance-regen',
       kind: 'action',
-      prompt: 'Advance a review cycle to let young trees establish.',
-      note: 'Young broadleaves respond over years, not days. Step forward about 4 to 5 years with the existing time controls so the planted saplings can establish, any shelter can take effect, and natural seedlings can respond to the extra light.',
-      how: 'Click Advance Year (the butter button at the top right) once for each year until you reach the review year. Skip to Review is also in the arrow menu beside Advance Year.',
+      prompt: 'Advance to the next review, around Year 12.',
+      note: 'Young broadleaves respond over years, not days. Step forward to the review year the game suggests—4 years after your last thinning, so around Year 12—and let the saplings settle in.',
+      how: 'Click Advance Year at the top right once for each year, or open More time choices (the arrow beside it) and choose Skip to Review. Skip to Review stops early if the Work Plan still has orders in it.',
       why: 'A review cycle shows whether the young trees survived, grew and stayed protected. Checking too soon tells you very little; waiting too long lets competition close over them.',
+      // The engine's own suggested review year, captured when the step opens (no year arithmetic in the browser).
       check: Object.freeze({ id: 'yearReachedReviewTarget' }),
       showMe: Object.freeze({ focusId: 'advance' }),
     }),
@@ -98,18 +125,214 @@ export const LESSON = Object.freeze({
       id: 'inspect-young-trees',
       kind: 'read',
       prompt: 'Return and inspect your planted trees and seedlings.',
-      note: 'Select your planted sapling on the map and read its species, height, age, browse record and shelter state. Then look around it: is the shelter still active, has bramble or bracken grown back, and are natural seedlings present? Broadleaves establish slowly under spruce, and unprotected saplings can be heavily browsed by deer. Advancing time allowed your saplings to take root, but a review cycle belongs to the whole woodland. In practice, this is when a forester checks whether overstorey Crop Trees have closed their crowns and need another light release to keep both their timber growing and light feeding the young broadleaves below.',
-      how: 'Choose Select Tree in the tools rail and click the sapling to open its panel. Check whether the shelter is active or expired and when it was last browsed. Use Inspect Cell nearby to read light, bramble and bracken. Compare a sheltered tree with an unprotected one if you planted both. To inspect a planting that died or became an adult, select its record under Planted saplings in the tree list. Then switch briefly to the Trees lens and inspect an original Crop Tree’s crown. Look at how closely neighbouring crowns press against it and consider whether another release is due.',
+      note: 'Select a planted sapling on the map and read its species, height, age, browse record and shelter state. Then look around it: has bramble or bracken grown back, and are natural seedlings present? Broadleaves establish slowly under spruce. Advancing time allowed your saplings to take root, but a review cycle belongs to the whole woodland. In practice, this is when a forester checks whether overstorey Crop Trees have closed their crowns and need another light release to keep both their timber growing and light feeding the young broadleaves below.',
+      how: 'Choose Select Tree in the tools rail and click the sapling to open its panel. Check whether the shelter is active or expired and when it was last browsed. Use Inspect Cell nearby to read light, bramble and bracken. To inspect a planting that died or became an adult, select its record under Planted saplings in the tree list. Then switch briefly to the Trees lens and inspect an original Crop Tree’s crown. Look at how closely neighbouring crowns press against it and consider whether another release is due.',
       why: 'Survival is not the same as success. A sapling can be alive but repeatedly browsed, or alive but losing the race with undergrowth. Looking honestly at both tells you whether to weed, shelter, plant again—or thin again to let more light in.',
       showMe: Object.freeze({ lens: 'regeneration', focusId: 'mode-tree' }),
     }),
     Object.freeze({
       id: 'chapter2-complete',
       kind: 'read',
-      prompt: 'Continue managing or try another chapter.',
-      note: 'You have planned, planted and reviewed a new generation. The species, the shelter and the spot clear were your choices, and there was no single right answer. Keep thinning on your review cycle: each pass releases your Crop Trees and keeps enough light reaching these young trees. Continue managing this woodland, or open the Learn list to choose another chapter.',
-      how: 'Choose Continue to finish this chapter and keep managing the woodland, or pick another chapter from the lessons list (Learn, top right).',
+      prompt: 'Finish Stage 3 and look ahead.',
+      note: 'You have planted and reviewed the first of the next generation. The species, the shelters and the spots were your choices. Keep thinning on your review cycle, lightly: each pass releases your Crop Trees and keeps enough light reaching these young trees. In Stage 4 you will widen the light gradually and bring in oak.',
+      how: 'Choose Finish Stage 3 to see what comes next, or pick another stage from the lessons list (Learn, top right).',
       why: 'Continuous-cover forestry is a repeated cycle: observe, decide, carry out the work, then come back and judge the result. Thinning and regeneration are two halves of that cycle—felling across successive cycles both releases your best trees and opens the light the next generation needs.',
+      continueLabel: 'Finish Stage 3',
+    }),
+  ]),
+});
+
+// Stage 4 (Year 12 to 24): faded guidance across three review cycles. Step ids that main.js maps to a gold next-action cue
+// (wave3, advance1, advance2, finalReview) are reused where the step does the same job.
+export const STAGE_4 = Object.freeze({
+  lessonId: 's1-04-expanding-light',
+  schemaVersion: 1,
+  availability: 'available',
+  scenarioId: 'scenario-1',
+  stage: 4,
+  title: 'Stage 4: Expanding Light & Introducing Oak',
+  chapterLabel: 'Stage 4',
+  lenses: LENSES,
+  starter: STARTER,
+  blurb: 'Year 12 to 24. Work through three review cycles with lighter guidance: widen a few brighter patches with light thinnings, plant Sessile oak in its own spots away from the beech, and learn when to leave the woodland alone.',
+  intro: 'From here the tutorial says less and you decide more. Over three 4-year review cycles you will widen a few brighter patches with light thinnings, plant Sessile oak where the light has risen, and decide at each review whether any work is needed at all. In these later thinnings most Crop Trees need only 0 to 2 rivals removed. Keep each thinning under about 20% of basal area.',
+  completion: Object.freeze({
+    title: 'Stage 4 complete',
+    note: 'In Stage 5 you will carry the woodland on to Year 50 and compare it with where you started.',
+    nextLessonId: 's1-05-fifty-year-woodland',
+    nextLabel: 'Start Stage 5',
+    pauseLabel: 'Explore this woodland',
+  }),
+  steps: Object.freeze([
+    Object.freeze({
+      id: 'cycle-rhythm',
+      kind: 'read',
+      prompt: 'Plan your rhythm for the next three reviews.',
+      note: 'Each review follows the same rhythm: read the stand numbers, check your Crop Trees’ crowns, read the ground light, then decide—thin lightly, plant, or leave it be. To check the Crop Trees you have already marked one by one, turn the candidate overlays off and use Next crop → and ← Prev crop in the Woodland Navigator: each click selects the next marked Crop Tree.',
+      how: 'Open More at the top of the right-hand panel and choose Navigator. Under Marked Crop Trees, click Next crop → to step through them.',
+      why: 'Coming back on a steady cycle, and cutting only when the trees need it, is what keeps a continuous-cover woodland steady.',
+    }),
+    Object.freeze({
+      id: 'wave3',
+      kind: 'action',
+      prompt: 'Widen a brighter patch with a light thinning.',
+      note: 'Pick one or two places where the light is already Moderate and remove a few more crowns around them, so each patch grows gradually rather than all at once. Around your Crop Trees, take out only the 0 to 2 rivals still pressing into their crowns. Keep the whole thinning under about 20% of basal area. Execute this thinning before you plant, so the light has risen when the oak goes in.',
+      how: 'Select the trees around the patch and add them to the Work Plan (Fell this tree, or a Crop Tree’s ticked rivals with Spacebar), then open the Work Plan, Approve and Execute. Afterwards check the patch again with Inspect Cell in the Regeneration lens.',
+      why: 'Light, gradual opening raises the light on the ground without exposing the stand to wind or flooding the patch with bramble.',
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'fellExecutedSinceBaseline' }),
+        Object.freeze({ id: 'workPlanEmpty' })]) }),
+      progress: Object.freeze({ kind: 'planExecution', params: GUARDRAIL }),
+      showMe: Object.freeze({ pane: 'plan' }),
+      explainId: 'work-plan-gate',
+    }),
+    Object.freeze({
+      id: 'plant-oak',
+      kind: 'action',
+      prompt: 'Plant Sessile oak in its own bright spots.',
+      note: 'Now plant a few Sessile oak, with 8-year shelters, in the brightest patches—ideally a light index of about 0.5 or more, where young oak grows at its full rate. Keep the oak in separate spots, away from your beech. Beech reaches its full young growth in much less light (about 0.35, against oak’s 0.5), so in a shared, half-shaded patch the beech would gain height faster, and in real mixed woods young beech readily overtops oak.',
+      how: 'In the Regeneration lens, use Inspect Cell to find a bright patch away from your beech, then choose Plant, pick Sessile oak, tick Add 8-year shelter and click Queue to Work Plan.',
+      why: 'Giving oak its own light means it does not have to win a race it is built to lose in shade.',
+      // An oak queued now, or one already planted since the thinning step began (planted together with the thinning).
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ any: Object.freeze([
+        Object.freeze({ id: 'broadleafPlantQueued', params: OAK }),
+        Object.freeze({ id: 'plantingCompletedSinceBaseline', params: OAK })]) })]) }),
+      baselineFrom: 'wave3',
+      showMe: Object.freeze({ lens: 'regeneration', focusId: 'mode-plant' }),
+    }),
+    Object.freeze({
+      id: 'execute-oak',
+      kind: 'action',
+      prompt: 'Approve and execute the oak planting.',
+      note: 'Open the Work Plan, check the oak and shelter lines, then approve and execute. Only Execute plants the oak.',
+      how: 'Open the Work Plan tab, click Approve, then Execute and confirm.',
+      why: 'The same plan-approve-execute gate applies to every job in the woodland.',
+      check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'plantingCompletedSinceBaseline', params: OAK })]) }),
+      baselineFrom: 'wave3',
+      progress: Object.freeze({ kind: 'plantExecution', params: OAK }),
+      spotlight: 'workplan',
+      showMe: Object.freeze({ pane: 'plan' }),
+      explainId: 'work-plan-gate',
+    }),
+    Object.freeze({
+      id: 'advance1',
+      kind: 'action',
+      prompt: 'Advance to the Year 16 review.',
+      note: 'Step forward to the next review.',
+      how: 'Click Advance Year, or choose Skip to Review in More time choices.',
+      why: 'The oak and beech need time; so do the crowns you released.',
+      check: yearCheck(16),
+      showMe: Object.freeze({ focusId: 'advance' }),
+    }),
+    Object.freeze({
+      id: 'quiet-review',
+      kind: 'read',
+      prompt: 'Decide whether this review needs any work.',
+      note: 'Not every review needs a cut. If the crowns in a rack still have room and its young trees have light, the right decision can be no work at all: leave the Work Plan empty and advance. History then records that year as “No work”—a choice, not a missed task. If crowns are closing in again, thin lightly as before.',
+      how: 'Read the stand numbers and check a few Crop Trees (Next crop → in the Navigator). If nothing needs doing, simply advance. If something does, add it to the Work Plan, then approve and execute it first.',
+      why: 'Resting a rack lets the stand put on wood and lets young trees settle without disturbance. Restraint is part of continuous-cover forestry.',
+    }),
+    Object.freeze({
+      id: 'advance2',
+      kind: 'action',
+      prompt: 'Advance to the Year 20 review.',
+      note: 'Same rhythm: look, decide, act only if needed, then advance.',
+      how: 'Advance Year, or Skip to Review in More time choices.',
+      why: 'A steady rhythm matters more than any single review.',
+      check: yearCheck(20),
+      showMe: Object.freeze({ focusId: 'advance' }),
+    }),
+    Object.freeze({
+      id: 'finalReview',
+      kind: 'action',
+      prompt: 'Advance to Year 24.',
+      note: 'One more cycle on your own. At Year 24 you are about halfway through Scenario 1.',
+      how: 'Advance Year, or Skip to Review in More time choices.',
+      why: 'By now the young broadleaves and the released Crop Trees are both building on the light you have managed.',
+      check: yearCheck(24),
+      showMe: Object.freeze({ focusId: 'advance' }),
+    }),
+  ]),
+});
+
+// Stage 5 (Year 24 to 50). The time controls are Advance Year and Skip to Review only; there is no multi-cycle skip.
+export const STAGE_5 = Object.freeze({
+  lessonId: 's1-05-fifty-year-woodland',
+  schemaVersion: 1,
+  availability: 'available',
+  scenarioId: 'scenario-1',
+  stage: 5,
+  title: 'Stage 5: Reaching the 50-Year Woodland',
+  chapterLabel: 'Stage 5',
+  lenses: LENSES,
+  starter: STARTER,
+  blurb: 'Year 24 to 50. Step through the decades with Advance Year and Skip to Review, step in lightly when crowns close, watch your broadleaves climb, and compare Year 0 with Year 50 in History.',
+  intro: 'The last stage covers 26 years. You move through them with Advance Year and Skip to Review: Skip to Review jumps to the next suggested review year (up to 5 years per press) and stops early if the Work Plan still has orders in it. Between reviews, step in only when the crowns close back in.',
+  completion: Object.freeze({
+    title: 'Scenario 1 complete',
+    note: 'You have managed this woodland for 50 years. Keep managing it, or start any stage again from the lessons list. Scenarios 2 and 3 are planned.',
+    nextLessonId: null,
+    nextLabel: '',
+    pauseLabel: 'Keep managing this woodland',
+  }),
+  steps: Object.freeze([
+    Object.freeze({
+      id: 'long-view',
+      kind: 'read',
+      prompt: 'Plan how to cover the next 26 years.',
+      note: 'Use Skip to Review to move from one review to the next, about 4 years at a time. At each review, glance at basal area: when it has climbed back towards where it was before your last thinning, the crowns are closing and a light thinning is due. In these later decades most Crop Trees need 0 to 2 rivals removed, and some reviews need nothing at all.',
+      how: 'Open More time choices (the arrow beside Advance Year) and choose Skip to Review. It stops early if the Work Plan still has orders, so execute or clear them first.',
+      why: 'Light, regular attention keeps the canopy steady and the young trees in light, without ever opening the stand all at once.',
+      showMe: Object.freeze({ focusId: 'advance' }),
+    }),
+    Object.freeze({
+      id: 'advance1',
+      kind: 'action',
+      prompt: 'Manage through the reviews to Year 36.',
+      note: 'Review, decide, act lightly if needed, and move on.',
+      how: 'Skip to Review in More time choices, or Advance Year.',
+      why: 'Each review is a small decision; together they shape the woodland.',
+      check: yearCheck(36),
+      showMe: Object.freeze({ focusId: 'advance' }),
+    }),
+    Object.freeze({
+      id: 'understorey',
+      kind: 'read',
+      prompt: 'Look in on the young broadleaves.',
+      note: 'Switch to the Regeneration lens and select some of your planted beech and oak, and any natural seedlings. Read their height and age, and whether their shelters have expired: an 8-year shelter does not last for ever, and the panel says when it has. A sapling that reaches 3.5 m becomes a full tree on the map (an oak only where the light index is at least 0.2).',
+      how: 'Choose Regeneration in the lens bar, then Select Tree, and click a planted sapling—or pick one under Planted saplings in the tree list, where a sapling that has grown into a tree is listed as Promoted.',
+      why: 'The young broadleaves are the woodland’s next canopy, so how they are doing should guide your next thinnings.',
+      showMe: Object.freeze({ lens: 'regeneration', focusId: 'mode-tree' }),
+    }),
+    Object.freeze({
+      id: 'finalReview',
+      kind: 'action',
+      prompt: 'Carry on to Year 50.',
+      note: 'Keep the same rhythm through the last reviews.',
+      how: 'Skip to Review in More time choices, or Advance Year.',
+      why: 'Fifty years is the end of this scenario, not of the woodland.',
+      check: yearCheck(50),
+      showMe: Object.freeze({ focusId: 'advance' }),
+    }),
+    Object.freeze({
+      id: 'historyOpen',
+      kind: 'action',
+      prompt: 'Open Woodland History.',
+      note: 'History holds the readings recorded every year since Year 0.',
+      how: 'Click History at the top right of the map.',
+      why: 'Fifty years of records show the woodland you have shaped.',
+      check: Object.freeze({ id: 'historyOpened' }),
+      showMe: Object.freeze({ focusId: 'history-open' }),
+    }),
+    Object.freeze({
+      id: 'compare-0-50',
+      kind: 'read',
+      prompt: 'Compare Year 0 with Year 50.',
+      note: 'In History, compare the first recorded year with Year 50: basal area, average diameter, living trees, and the thinnings in between. Be honest about what you see. Your Crop Trees should be far bigger, and the beech and oak you planted are a developing understorey—young trees climbing towards the middle of the canopy, not yet great mature oaks. Oak can live for centuries; at 50 years this woodland’s change is only well begun.',
+      how: 'In History, keep Overview charts selected and read the lines from Year 0 to Year 50, then click a few recorded years to read what happened in them. Choose Finish Scenario 1 when you are ready.',
+      why: 'Continuous-cover forestry is judged over decades. Seeing where the woodland started, and how slowly its next generation grows, is what sets your expectations for the decades still to come.',
+      historyTip: true,
+      continueLabel: 'Finish Scenario 1',
+      showMe: Object.freeze({ focusId: 'history-open' }),
     }),
   ]),
 });

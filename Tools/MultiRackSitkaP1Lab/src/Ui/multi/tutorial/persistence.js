@@ -1,7 +1,14 @@
 // Tutorial progress storage (SPEC-multi-2d-tutorial-part1-v1 TUT-P1-R06, R07).
 // This is the only module that touches browser storage, and it uses exactly one key. Progress is browser-local: it is never
-// written into, or read from, any saved game. Every storage error, and any corrupt or unknown value, falls back to a fresh
-// in-memory state, so the tutorial keeps working and never throws.
+// written into, or read from, any saved game. Every storage error falls back to a fresh in-memory state, so the tutorial
+// keeps working and never throws.
+//
+// S1-50YR: lessons and step ids change between builds (Scenario 1 became five stages), so load() keeps what it can instead of
+// discarding everything for one bad field. It knows nothing about lessons: a step id or lesson id the current build does not
+// have is simply kept, and the runner ignores it (an unknown activeStepId makes the runner open the first unfinished step; a
+// lesson that is no longer startable is treated as no running lesson). Only a value that is not tutorial progress at all —
+// not JSON, not an object, or another schemaVersion — falls back to a fresh state. The stored key is not rewritten by
+// load(); the next ordinary save() writes the repaired shape.
 export const STORAGE_KEY = 'ccf.multi.tutorial.v1';
 
 const OPENINGS = Object.freeze([null, 'guided', 'controls', 'none']);
@@ -33,14 +40,40 @@ function validLesson(entry) {
     (entry.thenSnapshot === null || isPlainObject(entry.thenSnapshot));
 }
 
-function validState(value) {
-  return isPlainObject(value) &&
-    value.schemaVersion === 1 &&
-    OPENINGS.includes(value.opening) &&
-    (value.activeLessonId === undefined || value.activeLessonId === null || typeof value.activeLessonId === 'string') &&
-    isPlainObject(value.lessons) &&
-    Object.values(value.lessons).every(validLesson) &&
-    typeof value.simplifyOverride === 'boolean';
+// One stored lesson entry, repaired field by field: the completed step ids that are strings (append-only, duplicates
+// dropped), the completed flag, an active step id (any string; the runner decides whether it still exists), the step
+// baselines and the Then picture. Returns null only when nothing usable is left (not an object).
+function salvageLesson(entry) {
+  if (!isPlainObject(entry)) return null;
+  const completedStepIds = Array.isArray(entry.completedStepIds)
+    ? [...new Set(entry.completedStepIds.filter((id) => typeof id === 'string'))] : [];
+  return {
+    completedStepIds,
+    completed: entry.completed === true,
+    activeStepId: typeof entry.activeStepId === 'string' ? entry.activeStepId : null,
+    baselines: isPlainObject(entry.baselines) ? entry.baselines : {},
+    thenSnapshot: isPlainObject(entry.thenSnapshot) ? entry.thenSnapshot : null,
+  };
+}
+
+// The stored state, repaired: every field the current schema knows is kept when usable and defaulted when not. Unknown extra
+// fields are dropped. Returns null when the value is not schemaVersion 1 tutorial progress at all.
+export function salvageState(value) {
+  if (!isPlainObject(value) || value.schemaVersion !== 1) return null;
+  const lessons = {};
+  if (isPlainObject(value.lessons)) {
+    for (const [lessonId, entry] of Object.entries(value.lessons)) {
+      const kept = salvageLesson(entry);
+      if (kept) lessons[lessonId] = kept;
+    }
+  }
+  return {
+    schemaVersion: 1,
+    opening: OPENINGS.includes(value.opening) ? value.opening : null,
+    activeLessonId: typeof value.activeLessonId === 'string' ? value.activeLessonId : null,
+    lessons,
+    simplifyOverride: value.simplifyOverride === true,
+  };
 }
 
 export function load() {
@@ -54,10 +87,7 @@ export function load() {
   }
   if (raw === null) return freshState();
   try {
-    const parsed = JSON.parse(raw);
-    if (!validState(parsed)) return freshState();
-    if (parsed.activeLessonId === undefined) parsed.activeLessonId = null;
-    return parsed;
+    return salvageState(JSON.parse(raw)) || freshState();
   } catch {
     return freshState();
   }

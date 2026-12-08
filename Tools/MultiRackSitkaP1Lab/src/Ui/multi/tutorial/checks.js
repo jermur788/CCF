@@ -1,6 +1,7 @@
 // Tutorial checks (SPEC-multi-2d-tutorial-part1-v1 §5.1.4, TUT-P1-R04, R05).
-// Read-only checks over a snapshot supplied by the runner. Counts and basal area come from the engine.
-// The thinning check allows older progress to continue when there is no recorded basal-area baseline.
+// Read-only checks over a snapshot supplied by the runner. Counts, years and basal area come from the engine; a check only
+// compares an engine value with a lesson constant (a count, a year, a species id). No check grades a thinning: the 5-stage
+// Scenario 1 journey removed the old first-thinning minimum, so there is no basal-area target to reach.
 import { basalAreaReduction } from '../store.js';
 
 function isNumber(value) {
@@ -29,11 +30,17 @@ function listOf(ecology, key) {
 // The two broadleaves the Phase 2 nursery offers at this base (3-year-old, 0.6 m saplings).
 const BROADLEAF_SPECIES = Object.freeze(['sessile-oak', 'beech']);
 
-function broadleafPlantQueued(snapshot) {
+// params.speciesId (optional) narrows a planting check to one of the two broadleaves; without it either species counts.
+function speciesWanted(params, speciesId) {
+  const wanted = params && typeof params.speciesId === 'string' ? params.speciesId : null;
+  return BROADLEAF_SPECIES.includes(speciesId) && (wanted === null || wanted === speciesId);
+}
+
+function broadleafPlantQueued(snapshot, params) {
   const ecology = ecologyOf(snapshot);
   if (!ecology) return false;
   const orders = listOf(ecology, 'pendingPlanting').concat(listOf(ecology, 'approvedPlanting'));
-  return orders.some((order) => order && order.kind === 'Plant' && BROADLEAF_SPECIES.includes(order.speciesId));
+  return orders.some((order) => order && order.kind === 'Plant' && speciesWanted(params, order.speciesId));
 }
 
 function isLivingBroadleaf(juvenile) {
@@ -119,11 +126,12 @@ export function evidenceMatchesView(evidence, view) {
 }
 
 // Living planted Sessile oak / European beech IDs across ALL racks, or null when the evidence is missing or is not for this
-// frame. Never reads snapshot.ecology.planted, which is only the racks on display.
-function wholeLivingBroadleafIds(snapshot) {
+// frame. Never reads snapshot.ecology.planted, which is only the racks on display. params.speciesId narrows it to one species.
+function wholeLivingBroadleafIds(snapshot, params = null) {
   const evidence = snapshot ? snapshot.wholeWoodland : null;
   if (!evidenceMatchesView(evidence, snapshot && snapshot.view)) return null;
-  return evidence.planted.filter(isLivingBroadleaf).map((juvenile) => juvenile.juvenileId);
+  return evidence.planted.filter((juvenile) => isLivingBroadleaf(juvenile) && speciesWanted(params, juvenile.speciesId))
+    .map((juvenile) => juvenile.juvenileId);
 }
 
 // ---- baseline provenance ---------------------------------------------------------------------------------------------------
@@ -218,7 +226,7 @@ export function plantingLogWanted(snapshot, baseline) {
 // stale or incomplete input makes the answer false, never "nothing was there". Engine IDs only; no forestry arithmetic.
 function plantingCompletedSinceBaseline(snapshot, params, baseline) {
   if (!plantingWorkFinished(snapshot, baseline) || !hasWholeWoodlandProvenance(baseline)) return false;
-  const now = wholeLivingBroadleafIds(snapshot);
+  const now = wholeLivingBroadleafIds(snapshot, params);
   if (now === null) return false;
   if (Array.isArray(baseline.plantedIds)) {
     const known = new Set(baseline.plantedIds);
@@ -343,8 +351,8 @@ function plannedBasalAreaReduction(snapshot) {
     : null;
 }
 
-// A reduction percentage at the precision the page shows (one decimal), so a completion check and the figure beside it never
-// disagree: 14.96 reads as 15.0 % and counts as 15.0 %. Null when there is no finite figure to round.
+// A reduction percentage at the precision the page shows (one decimal), so the guardrail caution and the figure beside it
+// never disagree: 20.04 reads as 20.0 % and is not over a 20 % guardrail. Null when there is no finite figure to round.
 export function reductionPercent(value) {
   return isNumber(value) ? Number(value.toFixed(1)) : null;
 }
@@ -360,15 +368,6 @@ export function thinningTotalReduction(snapshot, baseline) {
   const after = snapshot?.planProjection?.after?.basalAreaM2PerHa;
   if (isNumber(after)) return basalAreaReduction(before, after);
   return basalAreaReduction(before, summaryOf(snapshot)?.basalAreaM2PerHa);
-}
-
-function thinningReductionReached(snapshot, params, baseline) {
-  const executed = basalAreaReduction(baseline?.basalAreaM2PerHa, summaryOf(snapshot)?.basalAreaM2PerHa);
-  if (!isNumber(params?.minimum)) return false;
-  const reduction = executed ?? plannedBasalAreaReduction(snapshot);
-  if (reduction === null) return true;
-  const percent = reductionPercent(reduction);
-  return percent !== null && percent >= params.minimum;
 }
 
 function historyOpened(snapshot) {
@@ -394,6 +393,22 @@ function yearAdvancedSinceBaseline(snapshot, params, baseline) {
   return Boolean(source) && Boolean(baseline) && isNumber(baseline.year) && source.ecologicalYear > baseline.year;
 }
 
+// A stage milestone: the engine's ecological year has reached a year named in the lesson (Year 4, 8, 16, 24, 50). A new
+// woodland starts at ecological Year 0 (MultiAreaRoot), so on the starter woodland this is the scenario's own calendar. It
+// compares an engine value with a lesson constant: no year arithmetic in the browser (DR-07).
+function yearAtLeast(snapshot, params) {
+  const source = sourceOf(snapshot);
+  return Boolean(source) && isNumber(source.ecologicalYear) && Boolean(params) && isNumber(params.year) &&
+    source.ecologicalYear >= params.year;
+}
+
+// The engine's whole-woodland Habitat Tree count (WoodlandStandSummary.HabitatTreeCount) has reached params.min.
+function habitatTreeCountAtLeast(snapshot, params) {
+  const summary = summaryOf(snapshot);
+  return Boolean(summary) && isNumber(summary.habitatTreeCount) && Boolean(params) && isNumber(params.min) &&
+    summary.habitatTreeCount >= params.min;
+}
+
 export const CHECKS = Object.freeze({
   woodlandIsStarter,
   cropTreeCountIncreased,
@@ -403,12 +418,13 @@ export const CHECKS = Object.freeze({
   quoteShown,
   planApproved,
   fellExecutedSinceBaseline,
-  thinningReductionReached,
   historyOpened,
   cropTreesMarkedAndReleased,
   workPlanEmpty,
   yearReachedReviewTarget,
   yearAdvancedSinceBaseline,
+  yearAtLeast,
+  habitatTreeCountAtLeast,
   broadleafPlantQueued,
   plantingCompletedSinceBaseline,
 });
@@ -436,13 +452,14 @@ export function progressFigures(kind, snapshot, baseline, params) {
       const total = executed && planned !== null
         ? basalAreaReduction(baseline?.basalAreaM2PerHa, snapshot.planProjection.after.basalAreaM2PerHa)
         : null;
-      return { waiting, executed, actual, planned, total, minimum: params?.minimum };
+      // guardrail: the lesson's upper safety limit for one thinning (about 20 %), shown as a caution only, never a target.
+      return { waiting, executed, actual, planned, total, guardrail: isNumber(params?.guardrail) ? params.guardrail : null };
     }
     if (kind === 'plantExecution') {
       const ecology = ecologyOf(snapshot);
       if (!ecology || !Array.isArray(ecology.pendingPlanting) || !Array.isArray(ecology.approvedPlanting)) return null;
       const waiting = ecology.pendingPlanting.length + ecology.approvedPlanting.length;
-      return { waiting, executed: plantingCompletedSinceBaseline(snapshot, null, baseline) };
+      return { waiting, executed: plantingCompletedSinceBaseline(snapshot, params || null, baseline) };
     }
     return null;
   } catch {
@@ -457,15 +474,21 @@ export const LATCHED_CHECK_IDS = Object.freeze(['quoteShown']);
 export function checkIdsOf(spec) {
   if (!spec || typeof spec !== 'object') return [];
   if (Array.isArray(spec.all)) return spec.all.flatMap(checkIdsOf);
+  if (Array.isArray(spec.any)) return spec.any.flatMap(checkIdsOf);
   return typeof spec.id === 'string' ? [spec.id] : [];
 }
 
-// spec is {id, params} or {all: [spec, …]}. Unknown ids, malformed specs or missing data return false, never throw.
+// spec is {id, params}, {all: [spec, …]} or {any: [spec, …]}. Unknown ids, malformed specs or missing data return false,
+// never throw. `any` lets a step accept either of two engine facts (an oak queued, or an oak already planted since the step's
+// baseline), so work done a little early never strands the player on that step.
 export function evaluateCheck(spec, snapshot, baseline) {
   try {
     if (!spec || typeof spec !== 'object') return false;
     if (Array.isArray(spec.all)) {
       return spec.all.length > 0 && spec.all.every((part) => evaluateCheck(part, snapshot, baseline));
+    }
+    if (Array.isArray(spec.any)) {
+      return spec.any.length > 0 && spec.any.some((part) => evaluateCheck(part, snapshot, baseline));
     }
     if (typeof spec.id !== 'string' || !Object.hasOwn(CHECKS, spec.id)) return false;
     const base = baseline && typeof baseline === 'object' ? baseline : null;

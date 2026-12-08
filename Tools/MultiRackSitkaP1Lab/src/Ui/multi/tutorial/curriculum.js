@@ -1,19 +1,30 @@
 // Tutorial lesson registry, opening choices, Curriculum Menu and chrome strings (SPEC-multi-2d-tutorial-part1-v1 §5.1).
-// Adding a lesson = one data module under lessons/, one import line and one LESSONS entry here (plus route/resource
-// registration). Every tutorial string that is not lesson copy lives in CHROME, so a later language pack can replace it.
+// Adding a lesson = one data module under lessons/ (or one more named export in a registered module), one import line and one
+// LESSONS entry here; a brand-new module file also needs route/resource registration (src/Ui/MultiRoutes.cs, the csproj).
+// Every tutorial string that is not lesson copy lives in CHROME, so a later language pack can replace it.
+//
+// S1-50YR: Scenario 1 is one 5-stage, 50-year pure-forestry journey on the 0.16 ha, 2-rack Sitka starter (Money off). The
+// menu is grouped by scenario: Scenario 1 live, Scenario 2 "Working Mixed Forest" and Scenario 3 "New Farm Woodland" as
+// slots. A lesson joins a scenario through its own `scenarioId`; the parked Timber, Costs & Woodland Habitat card already sits
+// in Scenario 2 and becomes playable by changing its own availability, with no change here or in the runner.
 import { el } from '../dom.js';
 import { LESSON as LESSON_CONTROLS } from './lessons/controls.js';
-import { LESSON as LESSON_01 } from './lessons/01-reading-releasing.js';
-// Chapter 2 is the written planting & regeneration chapter (feat/multi-2d-scen1-planting-chapter2-v1). It keeps the
-// registered 02-next-generation.js module path because the UI server embeds tutorial modules by explicit path.
-import { LESSON as LESSON_02 } from './lessons/02-next-generation.js';
-// Chapter 3 is the written timber, costs & habitat chapter (feat/multi-2d-tutorial-ch3-timber-habitat-v1). It is startable
-// because its module sets availability 'available' and has steps (isStartable below); there is no separate status field.
-import { LESSON as LESSON_03 } from './lessons/03-timber-habitat.js';
-import { LESSON as LESSON_04 } from './lessons/04-whole-woodland.js';
+import { LESSON as STAGE_1, STAGE_2 } from './lessons/01-reading-releasing.js';
+import { LESSON as STAGE_3, STAGE_4, STAGE_5 } from './lessons/02-next-generation.js';
+import { LESSON as LESSON_TIMBER_HABITAT } from './lessons/03-timber-habitat.js';
+import { LESSON as SCENARIO_3_OUTLINE } from './lessons/04-whole-woodland.js';
 
-// Startable lessons first, then outlines. No lesson is locked behind another.
-export const LESSONS = Object.freeze([LESSON_CONTROLS, LESSON_01, LESSON_02, LESSON_03, LESSON_04]);
+// The controls fast path, the five Scenario 1 stages in order, then the cards of the later scenarios. No lesson is locked
+// behind another: every startable stage can be started from the menu at any time.
+export const LESSONS = Object.freeze([LESSON_CONTROLS, STAGE_1, STAGE_2, STAGE_3, STAGE_4, STAGE_5, LESSON_TIMBER_HABITAT,
+  SCENARIO_3_OUTLINE]);
+
+// The scenario ladder. Titles and notes are in CHROME.scenarios (keyed by scenarioId).
+export const SCENARIOS = Object.freeze([
+  Object.freeze({ scenarioId: 'scenario-1', status: 'live' }),
+  Object.freeze({ scenarioId: 'scenario-2', status: 'planned' }),
+  Object.freeze({ scenarioId: 'scenario-3', status: 'planned' }),
+]);
 
 export function lessonById(lessonId) {
   return LESSONS.find((lesson) => lesson.lessonId === lessonId) || null;
@@ -21,6 +32,11 @@ export function lessonById(lessonId) {
 
 export function isStartable(lesson) {
   return Boolean(lesson) && lesson.availability === 'available' && Array.isArray(lesson.steps) && lesson.steps.length > 0;
+}
+
+// The lessons of one scenario in LESSONS order; null gives the lessons that belong to no scenario (the controls fast path).
+export function lessonsOfScenario(scenarioId) {
+  return LESSONS.filter((lesson) => (typeof lesson.scenarioId === 'string' ? lesson.scenarioId : null) === scenarioId);
 }
 
 export const CHROME = Object.freeze({
@@ -36,23 +52,22 @@ export const CHROME = Object.freeze({
   // second line counts every tree chosen to fell rather than "Crop Trees with competitors".
   progressCrops: (n, target) => 'Crop Trees marked: ' + n + ' of ' + target + (n >= target ? ' ✓' : ''),
   progressFells: (n, target) => 'Trees chosen to fell (in the Work Plan or already felled): ' + n + ' of ' + target + (n >= target ? ' ✓' : ''),
-  progressReleaseNote: 'These counts update as you work. Aim for 1–2 trees to fell around each Crop Tree, and keep releasing until the Work Plan reaches a 15–25% basal-area reduction.',
-  // Playtest fixes 20261207: the single first-thinning goal, and the warning shown before Execute while the plan is still
-  // under it. The figure is the engine's own basal-area reduction rounded to one decimal, so it always agrees with the
-  // Work Plan's 1-decimal reading, and the comparison is against 15.0 (never 15 exactly on a raw, unrounded value).
-  thinningGoalNote: 'Aim for at least 15% basal-area reduction across the woodland; 15–25% is a sound first thinning.',
-  thinningWarningLabelPlan: 'Before you execute. ',
-  thinningWarningLabelExecuted: 'Not far enough yet. ',
-  thinningUnderTargetPlan: (percent, withFee) => 'This plan would take basal area down by ' + percent +
-    ', which is under the 15.0% target. ' + (withFee
-      ? 'Executing now and thinning again later means a second harvest visit, and every visit carries the contractor’s minimum fee. '
-      : 'Executing now and thinning again later means a second harvest visit. ') +
-    'Add the next Crop Tree releases to this plan first.',
-  thinningUnderTargetExecuted: (percent, withFee) => 'Basal area is down ' + percent + ' so far, which is under the 15.0% target. ' +
-    (withFee
-      ? 'One plan that reaches 15–25% costs less than coming back for a second harvest visit, which carries the contractor’s minimum fee again. '
-      : 'One plan that reaches 15–25% avoids a second harvest visit. ') +
-    'Pick the next Crop Tree and add its closest rivals.',
+  progressReleaseNote: 'These counts update as you work. In these early thinnings, 2 or 3 rivals around each Crop Tree is usually enough; there is no total you have to reach.',
+  // The basal-area figures beside a thinning step (engine projection, one decimal) and the wind-stability guardrail. The
+  // guardrail is a caution shown only when a plan would take MORE than about 20 % of basal area; it never blocks Approve or
+  // Execute, never changes a check, and nothing is ever asked for below it.
+  reductionSoFar: (text) => 'Basal area reduction so far: ' + text,
+  reductionPlanned: (text) => 'Reduction in this Work Plan: ' + text,
+  reductionTotal: (text) => 'Total after this plan: ' + text,
+  reductionNone: 'no change',
+  reductionIncrease: (figure) => figure + '% increase',
+  guardrailNote: 'About 20% of basal area is a safe upper limit for one thinning; lighter is always fine.',
+  guardrailLabel: 'Heavy for one thinning. ',
+  guardrailOverPlan: (percent) => 'This plan would take basal area down by ' + percent + ', more than the 20% guardrail. ' +
+    'Taking that much at once leaves tall, slender Sitka exposed to wind. Consider taking a few trees back out of the plan; ' +
+    'you can always thin again at the next review.',
+  guardrailOverExecuted: (percent) => 'Basal area is down ' + percent + ' since this step began, more than the 20% guardrail. ' +
+    'Let the stand settle before the next thinning.',
   progressWaiting: (n) => 'Trees still waiting in the Work Plan: ' + n,
   progressPlantWaiting: (n) => 'Planting orders still in the Work Plan: ' + n,
   progressExecuted: (done) => 'Work Plan carried out in this wave: ' + (done ? 'yes ✓' : 'not yet'),
@@ -78,10 +93,19 @@ export const CHROME = Object.freeze({
   simplifyAgain: 'Simplify again',
   simplifiedNote: 'Some controls are hidden to keep this lesson simple.',
   menuHeading: 'Lessons',
+  // The Curriculum Menu's groups (S1-50YR).
+  quickStartHeading: 'Quick start',
+  scenarios: Object.freeze({
+    'scenario-1': Object.freeze({ title: 'Scenario 1: Inherited Sitka Plantation',
+      note: 'Five stages over 50 years on a small two-rack Sitka spruce plot. Pure forestry: Money is off. Start any stage at any time.' }),
+    'scenario-2': Object.freeze({ title: 'Scenario 2: Working Mixed Forest', note: 'Planned—not available yet.' }),
+    'scenario-3': Object.freeze({ title: 'Scenario 3: New Farm Woodland', note: 'Planned—not available yet.' }),
+  }),
   statusAvailable: 'Available',
   statusInProgress: 'In progress',
   statusComplete: 'Complete',
   statusOutline: 'Planned — not available yet',
+  statusParked: 'Parked — returns with this scenario',
   start: 'Start',
   resume: 'Resume',
   review: 'Open',
@@ -92,6 +116,7 @@ export const CHROME = Object.freeze({
   storageNote: 'Progress cannot be kept in this browser right now, so it lasts until you close the page.',
   thenNowHeading: 'Then vs. Now',
   thenNowEmpty: 'Mark your first Crop Tree to record a "Then" picture of it.',
+  thenNowFromEmpty: 'Then vs. Now uses the first Crop Tree you marked in Stage 1. Mark one there to record its "Then" picture.',
   thenNowOther: 'This comparison belongs to another woodland, so no numbers are shown.',
   thenNowCaution: 'This picture was taken in an earlier session. If you have loaded or restarted the woodland since, it may belong to another woodland.',
   thenNowMissing: 'This tree is not in the current view.',
@@ -119,7 +144,8 @@ export const CHROME = Object.freeze({
 
 // The opening choices (spec §5.2). UI Redesign Slice 2: the Starting Menu offers the first two as its main button and its
 // "Just Show Me the Controls" tile; "Explore on My Own" is now New Woodland / Load Saved Woodland there. The keys are the
-// values persistence.js stores in `opening`; they are unchanged so saved tutorial progress stays valid.
+// values persistence.js stores in `opening`; they are unchanged so saved tutorial progress stays valid. The guided choice
+// starts Scenario 1 Stage 1 (lessonId unchanged) and creates its starter woodland.
 export const OPENING_CHOICES = Object.freeze([
   Object.freeze({ key: 'guided', label: 'Start Guided Tutorial', lessonId: '01-reading-releasing', createStarter: true }),
   Object.freeze({ key: 'controls', label: 'Just Show Me the Controls', lessonId: 'controls', createStarter: false }),
@@ -127,39 +153,55 @@ export const OPENING_CHOICES = Object.freeze([
 ]);
 
 function lessonStatus(lesson, progress) {
-  if (!isStartable(lesson)) return CHROME.statusOutline;
+  if (!isStartable(lesson)) return lesson && lesson.availability === 'parked' ? CHROME.statusParked : CHROME.statusOutline;
   const entry = progress.lessons[lesson.lessonId];
   if (entry && entry.completed) return CHROME.statusComplete;
   if (progress.activeLessonId === lesson.lessonId || (entry && entry.completedStepIds.length > 0)) return CHROME.statusInProgress;
   return CHROME.statusAvailable;
 }
 
+function lessonRow(lesson, progress, handlers) {
+  const startable = isStartable(lesson);
+  const entry = progress.lessons[lesson.lessonId];
+  const active = progress.activeLessonId === lesson.lessonId;
+  const buttonText = entry && entry.completed ? CHROME.review : (active || (entry && entry.completedStepIds.length > 0)) ? CHROME.resume : CHROME.start;
+  const button = startable && !active
+    ? el('button', { type: 'button', class: 'secondary small', 'data-tutorial-start': lesson.lessonId,
+      'data-focus-key': 'tutorial-start:' + lesson.lessonId }, buttonText)
+    : null;
+  if (button) button.addEventListener('click', () => handlers.onStart(lesson.lessonId));
+  return el('li', { class: 'tutorial-lesson' + (startable ? '' : ' outline'), 'data-tutorial-lesson': lesson.lessonId,
+    'data-availability': lesson.availability },
+    el('p', { class: 'tutorial-lesson-title' }, el('strong', null, lesson.title), ' ',
+      el('span', { class: 'tag tutorial-lesson-status' }, lessonStatus(lesson, progress))),
+    el('p', { class: 'small-note' }, startable ? lesson.blurb : lesson.outline),
+    button);
+}
+
+// One group of the menu: a heading, an optional note and its lessons. A scenario with no lessons yet still shows its slot.
+function lessonGroup(key, title, note, lessons, progress, handlers) {
+  return el('section', { class: 'tutorial-scenario', 'data-tutorial-scenario': key },
+    el('h4', { class: 'tutorial-scenario-heading' }, title),
+    note ? el('p', { class: 'small-note tutorial-scenario-note' }, note) : null,
+    lessons.length > 0 ? el('ul', { class: 'tutorial-lessons' }, ...lessons.map((lesson) => lessonRow(lesson, progress, handlers))) : null);
+}
+
 // Pure DOM through dom.js el(). handlers: { onStart(lessonId), onOpenIntro(), onAskReset(), onConfirmReset(), onCancelReset(),
 // running ({ canSimplify, simplifyOverride } for a running lesson, else null), onPause(), onShowAll(), onSimplifyAgain() }.
 export function renderCurriculumMenu(container, progress, resetAsked, handlers) {
-  const rows = LESSONS.map((lesson) => {
-    const startable = isStartable(lesson);
-    const entry = progress.lessons[lesson.lessonId];
-    const active = progress.activeLessonId === lesson.lessonId;
-    const buttonText = entry && entry.completed ? CHROME.review : (active || (entry && entry.completedStepIds.length > 0)) ? CHROME.resume : CHROME.start;
-    const button = startable && !active
-      ? el('button', { type: 'button', class: 'secondary small', 'data-tutorial-start': lesson.lessonId,
-        'data-focus-key': 'tutorial-start:' + lesson.lessonId }, buttonText)
-      : null;
-    if (button) button.addEventListener('click', () => handlers.onStart(lesson.lessonId));
-    return el('li', { class: 'tutorial-lesson' + (startable ? '' : ' outline'), 'data-tutorial-lesson': lesson.lessonId,
-      'data-availability': lesson.availability },
-      el('p', { class: 'tutorial-lesson-title' }, el('strong', null, lesson.title), ' ',
-        el('span', { class: 'tag tutorial-lesson-status' }, lessonStatus(lesson, progress))),
-      el('p', { class: 'small-note' }, startable ? lesson.blurb : lesson.outline),
-      button);
-  });
+  const groups = [];
+  const quick = lessonsOfScenario(null);
+  if (quick.length > 0) groups.push(lessonGroup('quick-start', CHROME.quickStartHeading, '', quick, progress, handlers));
+  for (const scenario of SCENARIOS) {
+    const words = CHROME.scenarios[scenario.scenarioId] || { title: scenario.scenarioId, note: '' };
+    groups.push(lessonGroup(scenario.scenarioId, words.title, words.note, lessonsOfScenario(scenario.scenarioId), progress, handlers));
+  }
   const introButton = el('button', { type: 'button', class: 'link-button small-link', id: 'tutorial-intro-open',
     'data-focus-key': 'tutorial-intro-open' }, CHROME.introMenuOpen);
   introButton.addEventListener('click', handlers.onOpenIntro);
   const parts = [el('h3', { class: 'tutorial-menu-heading' }, CHROME.menuHeading),
     el('p', { class: 'small-note', 'data-tutorial-intro-entry': '' }, CHROME.introMenuText, ' ', introButton),
-    el('ul', { class: 'tutorial-lessons' }, ...rows)];
+    ...groups];
   // UI Redesign Slice 2: the running lesson's own controls, Pause this lesson and Show all controls / Simplify again.
   if (handlers.running) {
     const pause = el('button', { type: 'button', class: 'link-button small-link', id: 'tutorial-menu-pause', 'data-focus-key': 'tutorial-menu-pause' }, CHROME.pauseLesson);
