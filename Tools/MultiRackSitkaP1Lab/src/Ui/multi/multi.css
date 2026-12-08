@@ -1556,6 +1556,7 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
 .turntable-subheading { margin: 0 0 .3rem; color: var(--faint); font-size: .72rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
 .turntable-legend-list { margin: 0; padding-left: 1.1rem; font-size: .82rem; line-height: 1.45; }
 .turntable-counts { margin: .35rem 0 0; color: var(--muted); font-size: .8rem; }
+.turntable-context { color: var(--notice-text); font-weight: 600; }
 .turntable-competitors { margin: 0; padding: 0; list-style: none; font-size: .86rem; line-height: 1.6; font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) {
   .turntable-foot { grid-template-columns: minmax(0, 1fr); gap: .6rem; }

@@ -145,18 +145,42 @@ function competitorRecord(entry, index, item) {
   return Object.freeze(record);
 }
 
-// frameData: { items, competition: { targetTreeId, topFive: [{ treeId, sharePercent? }] } }, built by main.js from the frozen
-// MapFrame (the selected rack's items first, then those of the other racks in the frame) and the engine report. Returns null when there is nothing honest to show: the tree is not
-// a living Crop Tree with a recorded size, or the competition report is not for this tree. Never invents competitors.
+// Which racks fed the view. frameData.racks is [{ areaId, label, items }] for every rack of the woodland, selected rack first.
+// A rack whose detail the page has not loaded (single-rack view asks the server for the visible rack only) comes with no
+// items, and a rack with no items counts as not loaded: any trees it has are not on the turntable. Only counting, no maths.
+// A plain frameData.items list (no racks) is taken as one rack that is the whole woodland.
+function rackContextOf(frameData) {
+  if (!Array.isArray(frameData.racks)) {
+    return { items: frameData.items, racks: Object.freeze([]), racksTotal: 1, racksLoaded: 1, loadedRackLabels: Object.freeze([]) };
+  }
+  const items = [];
+  const racks = [];
+  for (const rack of frameData.racks) {
+    if (!rack) continue;
+    const rackItems = Array.isArray(rack.items) ? rack.items : [];
+    racks.push(Object.freeze({ areaId: rack.areaId ?? null, label: rack.label ?? null, loaded: rackItems.length > 0 }));
+    items.push(...rackItems);
+  }
+  const loaded = racks.filter((r) => r.loaded);
+  return { items, racks: Object.freeze(racks), racksTotal: racks.length, racksLoaded: loaded.length,
+    loadedRackLabels: Object.freeze(loaded.map((r) => r.label || r.areaId)) };
+}
+
+// frameData: { racks: [{ areaId, label, items }] (or a plain items list), competition: { targetTreeId, topFive: [{ treeId,
+// sharePercent? }] } }, built by main.js from the frozen MapFrame items of every loaded rack (the selected rack first) and the
+// engine report. Returns null when there is nothing honest to show: the tree is not a living Crop Tree with a recorded size,
+// or the competition report is not for this tree. Never invents competitors.
 export function buildTurntableModel(frameData, cropTreeId, options = {}) {
-  if (!frameData || !Array.isArray(frameData.items) || !cropTreeId) return null;
+  if (!frameData || !cropTreeId || !(Array.isArray(frameData.racks) || Array.isArray(frameData.items))) return null;
+  const context = rackContextOf(frameData);
+  const items = context.items;
   const competition = frameData.competition;
   if (!competition || competition.targetTreeId !== cropTreeId || !Array.isArray(competition.topFive)) return null;
   const radiusM = isNumber(options.neighbourRadiusM) ? options.neighbourRadiusM : NEIGHBOUR_RADIUS_M;
 
   // First occurrence wins (main.js lists the selected rack first).
   const itemsById = new Map();
-  for (const item of frameData.items) if (item && item.treeId && !itemsById.has(item.treeId)) itemsById.set(item.treeId, item);
+  for (const item of items) if (item && item.treeId && !itemsById.has(item.treeId)) itemsById.set(item.treeId, item);
   const cropItem = itemsById.get(cropTreeId);
   if (!cropItem || !cropItem.isCrop || !isLivingItem(cropItem) || !hasDrawableSize(cropItem)) return null;
   if (!isNumber(cropItem.xM) || !isNumber(cropItem.zM)) return null;
@@ -192,7 +216,7 @@ export function buildTurntableModel(frameData, cropTreeId, options = {}) {
   const stumps = [];
   const listed = new Set();
   let skippedMissingSize = 0;
-  for (const item of frameData.items) {
+  for (const item of items) {
     if (!item || item.treeId === cropTreeId || engineIds.has(item.treeId) || listed.has(item.treeId)) continue;
     listed.add(item.treeId);
     if (!isNumber(item.xM) || !isNumber(item.zM)) continue;
@@ -216,6 +240,12 @@ export function buildTurntableModel(frameData, cropTreeId, options = {}) {
     neighbours: Object.freeze(neighbours),
     stumps: Object.freeze(stumps),
     neighbourRadiusM: radiusM,
+    // Completeness of the surrounding context: every rack of the woodland contributed trees, or only some did.
+    racks: context.racks,
+    racksTotal: context.racksTotal,
+    racksLoaded: context.racksLoaded,
+    loadedRackLabels: context.loadedRackLabels,
+    contextComplete: context.racksLoaded === context.racksTotal,
     counts: Object.freeze({
       competitors: competitors.length,
       competitorsNotDrawn: competitorsNotDrawn.length,
@@ -224,6 +254,20 @@ export function buildTurntableModel(frameData, cropTreeId, options = {}) {
       skippedMissingSize,
     }),
   });
+}
+
+function joinLabels(labels) {
+  if (labels.length <= 1) return labels.join('');
+  return labels.slice(0, -1).join(', ') + ' and ' + labels[labels.length - 1];
+}
+
+// The plain-English note the overlay shows next to the counts when some racks' trees are not on the turntable, or null when
+// the context is complete (then nothing extra is said).
+export function contextCaveat(model) {
+  if (!model || model.contextComplete) return null;
+  const others = model.racksTotal - model.racksLoaded === 1 ? 'the other rack' : 'the other racks';
+  return 'This view has ' + joinLabels(model.loadedRackLabels) + ' loaded only. Trees on ' + others +
+    ' are not shown, so bare floor may not be open ground.';
 }
 
 // ---- Camera framing (pure, deterministic) --------------------------------------------------------------------------------
@@ -282,7 +326,11 @@ export const CAMERA_KEY_STEPS = Object.freeze({
 // Returns { azimuthRad, polarRad, zoomFactor } for a KeyboardEvent.key, or null for any other key. Increasing the azimuth moves
 // the camera to its right around the tree, so Right arrow walks right; a smaller polar angle is a higher camera, so Up arrow
 // looks from higher.
-export function cameraKeyStep(key) {
+// modifiers (a KeyboardEvent or { ctrlKey, metaKey, altKey }): any Ctrl, Meta or Alt chord returns null on purpose, so the page
+// leaves it to the browser - Ctrl/Cmd with + / = / - is browser zoom and Alt+arrows is history navigation, and the turntable
+// must never hijack them. Shift is allowed, because + needs Shift on many keyboards.
+export function cameraKeyStep(key, modifiers = {}) {
+  if (modifiers && (modifiers.ctrlKey || modifiers.metaKey || modifiers.altKey)) return null;
   const S = CAMERA_KEY_STEPS;
   switch (key) {
     case 'ArrowLeft': return Object.freeze({ azimuthRad: -S.azimuthRad, polarRad: 0, zoomFactor: 1 });
@@ -820,10 +868,11 @@ function mountTurntable(options, tracker) {
       applyViewMode(mode);
       return true;
     },
-    // Keyboard orbit / zoom (see cameraKeyStep). Returns true when the key moved the camera; focus is not touched.
-    stepCamera(key) {
+    // Keyboard orbit / zoom (see cameraKeyStep; Ctrl / Meta / Alt chords are left to the browser). Returns true when the key
+    // moved the camera; focus is not touched.
+    stepCamera(key, modifiers) {
       if (tracker.disposed) return false;
-      const step = cameraKeyStep(key);
+      const step = cameraKeyStep(key, modifiers);
       if (!step) return false;
       offset.copy(camera.position).sub(controls.target);
       const distanceM = offset.length();
