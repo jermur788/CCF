@@ -99,4 +99,103 @@ crop-turntable: 20 checks PASS
 - **Contradicted or qualified.** The checker change also includes a mode change. The opener can show when a size is missing. Both document listener cleanup and renderer construction failure cleanup have gaps. Racks omitted from the visible frame provide no surrounding context, and an undrawn competitor loses its engine share in the overlay. Statically confirmed lazy imports do not reproduce the browser's network trace.
 - **Not independently reproduced.** The builder's HTTP 200 and served-byte checks, synthetic Edge/SwiftShader/WebGL2 run, GL error and resource counts, 20 browser open/close cycles, forced browser context-loss callback, live-page 16/16 Edge/CDP scenario, default stand coordinates and ID uniqueness observation, screenshot and viewport findings, and the builder's process history. Real input, visual rendering and badge placement, performance, native GPU/context lifetime, touch, HiDPI, narrow screens, assistive technology output, a live rack-border Crop Tree, and live old stumps remain unverified. Linux Node 26 was not tested. No source, test, API route or protected project path was changed in this review.
 
+Historical verdict for `f21258c3` was `INTEGRATION DECISION: NEEDS CHANGES`.
+
+## Re-review of `460f8525` (2026-12-08)
+
+I fetched and merged `origin/feat/multi-2d-crop-turntable-style-e-v1` at `460f8525650bdee35ef6e3e35567d90660f40dda` into the review branch with merge commit `a84bd539c4228622370ec2978756120246907790`. The worktree was clean after the merge. At that point the only path differing from the feature tip was this review document. I reviewed the pinned range `4ae2b942b0a3d581f309eb91dde8065898a91976..460f8525650bdee35ef6e3e35567d90660f40dda`, including repair commit `056867e92919356bc4ecd78de8d63d7aa1340175` and the handoff update. The fetched integration ref had advanced to `627d0e05`. The review and its gates use the requested base and candidate.
+
+### Gates rerun
+
+The commands ran in WSL from `Tools/MultiRackSitkaP1Lab`. The existing ignored P0 reference passed the pin check before and after the Release build. The Release build selected SDK `8.0.134`.
+
+| Gate | Exact command | Status | Observed result |
+| --- | --- | --- | --- |
+| Release build | `~/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | PASS | `Build succeeded.`<br>`    0 Warning(s)`<br>`    0 Error(s)` |
+| Module graph through Node | `node build/2d-gate/module-graph.mjs` | PASS | Full output below. Exit 0. |
+| Module graph direct execution | `./build/2d-gate/module-graph.mjs` | PASS | Identical output below. Exit 0. |
+| Turntable checks | `~/.local/node/bin/node tests/crop-turntable/turntable.test.mjs` | PASS | `crop-turntable: 26 checks PASS` |
+| Candidate diff | `git diff --check 4ae2b942b0a3d581f309eb91dde8065898a91976 460f8525650bdee35ef6e3e35567d90660f40dda` | PASS | No output. Exit 0. |
+| Worktree diff | `git diff --check` | PASS | No output. Exit 0. |
+| Reference pin | `sha256sum .p0ref/SitkaLab.Core.dll` | PASS | `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3  .p0ref/SitkaLab.Core.dll` |
+| WSL TCP listeners | `ss -H -ltn '( sport = :33767 or sport = :43649 or sport = :46593 )'` | PASS | No output. Exit 0. The Windows TCP listener command recorded in the original review also returned no output and exit 0. |
+| Excluded gates | Full `build/2d-gate.sh`, browser screenshot matrices, `Core.Tests`, `Phase1.Save.Tests`, `selftest.sh`, Unity | NOT TESTED | Skipped per the original packet. |
+
+<details>
+<summary>Exact module graph and targeted test output</summary>
+
+Both graph invocations printed the following line.
+
+```text
+MODULE-GRAPH PASS: 41 modules, acyclic, all reachable from main.js, 1 module script tag; topo=[map/view25d/vendor/three.core.min.js, map/view25d/vendor/three.module.min.js, map/view25d/vendor/OrbitControls.js, map/contract.js, map/view25d/competitor-badges.js, map/view25d/paths-road.js, map/view25d/geometry.js, map/view25d/surround.js, map/view25d/adapter.js, map/view25d/turntable.js, store.js, encyclopedia/topics.js, encyclopedia/links.js, encyclopedia/discovery.js, dom.js, api.js, candidate-cycling.js, dialogs/execute-confirm.js, panels/fell-draft.js, panels/inspector.js, panels/work-plan.js, commands.js, dialogs/saves.js, dialogs/woodland-inspection.js, dialogs/woodland.js, encyclopedia/panel.js, map/minimap.js, map/renderer-svg.js, modes/interactive.js, tutorial/persistence.js, panels/time-history.js, tutorial/lessons/controls.js, tutorial/lessons/01-reading-releasing.js, tutorial/lessons/02-next-generation.js, tutorial/lessons/03-timber-habitat.js, tutorial/lessons/04-whole-woodland.js, tutorial/curriculum.js, intro/intro.js, tutorial/checks.js, tutorial/runner.js, main.js]
+```
+
+```text
+PASS model is built for a living Crop Tree with a matching engine report, and is frozen
+PASS competitor ranks follow exactly the engine order (not id or distance order)
+PASS an engine entry without a drawable tree is skipped without renumbering the others
+PASS shares pass through verbatim; an absent share stays absent (never filled or computed)
+PASS an engine competitor that cannot be drawn keeps its engine share; an absent share stays absent
+PASS competitor tree records copy the frame values unchanged
+PASS neighbours are the living trees within the 9.5 m display radius by xM / zM
+PASS the Crop Tree and competitors are never double-counted as neighbours
+PASS a tree missing heightM or radiusM produces no 3D record (missing is never zero)
+PASS felled trees become stumps with no crown footprint fields; other dead trees are not drawn
+PASS no model when the tree is not a Crop Tree, has no matching report, or lacks a recorded size
+PASS items from another rack in the frame: neighbours across the rack line count once; the selected rack wins
+PASS the model does not mutate its inputs
+PASS ghost opacities are exactly 0.10 / 0.16 / 0.22 and the default is subtle
+PASS the two view modes are the named modes, Whole trees by default
+PASS camera framing is deterministic; close-up aims lower with a narrower lens; never below the floor
+PASS the resource tracker releases each handle exactly once, newest first; a second dispose is a no-op
+PASS a resource added after dispose is released at once; a failing release does not stop the others
+PASS a failed open (WebGL2 unavailable) releases the canvas it had created and rethrows
+PASS a failure while creating the renderer also releases what was created before it
+PASS a renderer that fails to build after the context was acquired: context loss requested, host empty, error rethrown
+PASS stand-in reproduces the vendored leak: dispose + detach while Control is held leaves a document keyup listener
+PASS turntable controls: no document key listener survives close, Control held or not, over three cycles and after release
+PASS keyboard: arrows orbit and tilt, + / = / - zoom, other keys do nothing
+PASS keyboard: camera steps stay inside the polar and distance clamps, so the camera never goes below the floor
+PASS open refuses a missing host or model before creating anything
+crop-turntable: 26 checks PASS
+```
+
+</details>
+
+### Finding-by-finding resolution
+
+| Original finding | Verdict | Independent evidence |
+| --- | --- | --- |
+| 1. Control-press listener (blocking) | Resolved | The regression at `Tools/MultiRackSitkaP1Lab/tests/crop-turntable/turntable.test.mjs:379` uses real vendored OrbitControls on a DOM-like root. Its negative control uses the old dispose-then-detach order and retains the document listener after Control release. A separate three-cycle probe compared the old and repaired wiring and dispatched release after each close. The repair in `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/turntable.js:641` synchronously removes the capture listener from the saved root, disposes OrbitControls and detaches the canvas in that order. The tracker unwinds in reverse registration order on both close and dispose, so this is deterministic. |
+| 2. Context on failed renderer construction (blocking) | Resolved | The supplied test at `Tools/MultiRackSitkaP1Lab/tests/crop-turntable/turntable.test.mjs:350` supplies an acquired fake context to the real renderer constructor and checks a single guarded loss request and an empty host. My additional fake-context probe throws after Three.js attaches the context listeners. It observed one loss request before detach and the original error rethrown. The three vendor listeners remain on the detached canvas for collection. `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/turntable.js:606`, `:621`. |
+| 3. Executable bit (blocking) | Resolved | `git diff --summary 4ae2b942b0a3d581f309eb91dde8065898a91976 460f8525650bdee35ef6e3e35567d90660f40dda` lists three created files and no mode change. The graph checker has mode `100755` at both endpoints. Direct execution passed. |
+| 4. Full-rack context (medium) | Not resolved | The turntable now iterates all overview areas, uses frozen frame items for loaded racks, puts the active rack first and preserves first-occurrence-wins. It still skips an area when `areaView()` is missing. On stands with three or more racks, the ordinary single-rack loader requests and publishes detail for the active rack alone. My probe exercised the actual loader, composition, turntable input selection and model with a stubbed three-rack payload. The same selection drew zero neighbours in single-rack mode and one in adjacent-rack mode, with the other stem 3 m from the Crop Tree. The review handoff's default-woodland case does not cover lane-filtered reads. `Tools/MultiRackSitkaP1Lab/src/Ui/multi/main.js:190`, `:200`, `Tools/MultiRackSitkaP1Lab/src/Ui/multi/api.js:609`, `:613`, `:665`, `Tools/MultiRackSitkaP1Lab/src/Ui/multi/store.js:609`. |
+| 5. Undrawn competitor share (medium) | Resolved | Undrawn rows copy a numeric share and omit the property when absent. In the actual overlay list assembler an undrawn entry displayed `12.0%`, and an undrawn entry with no share displayed no percentage. The model tests also preserve 0 and retain engine ranks. `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/turntable.js:179`, `Tools/MultiRackSitkaP1Lab/src/Ui/multi/main.js:231`. |
+| 6. Keyboard orbit and zoom (medium) | Not resolved in full | Arrows and plain `+`, `=`, `-` route to the camera only while the overlay is open. The key handler leaves focus in place, cancels default actions for those keys and returns before page shortcuts. The camera steps clamp distance and polar angle, and the polar ceiling is below 90° with a positive target height. The handler bypasses cancellation for the Ctrl/Meta browser zoom chords, so the browser retains those shortcuts. The source probe measured zero of six modifier chords canceled. `Tools/MultiRackSitkaP1Lab/src/Ui/multi/main.js:321`, `:2870`, `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/turntable.js:303`, `:824`. |
+| 7. Opener for unsized Crop Tree (low) | Resolved | The same height and radius fields used by the frame must be finite before the button is shown. I exercised the actual button gating with a null height, an absent radius and a drawable tree. The first two were hidden and the drawable tree was shown. `Tools/MultiRackSitkaP1Lab/src/Ui/multi/main.js:153`, `:172`. |
+
+<details>
+<summary>Exact independent probe output</summary>
+
+These Node probes used the vendored controls and renderer, or the candidate's actual page functions with stubbed DOM and transport inputs. They ran from stdin without changing any source or test file.
+
+```text
+Document keyup count at close / after release, old: 1/1, 2/2, 3/3; repaired: 0/0, 0/0, 0/0
+Late renderer throw: extension lookup, one loss request, then canvas detach; original error rethrown; Three.js canvas listeners=1/1/1
+Single rack: request=B, overview=3, detail=1, neighbours=0
+Adjacent racks: request=A,B,C, overview=3, detail=3, neighbours=1
+Overlay camera keys: 7/7 canceled while open, 0/7 routed while closed, focus unchanged; Ctrl/Meta zoom chords canceled: 0/6
+Opener hidden for null height and absent radius; shown with valid sizes
+Overlay undrawn rows: 12.0% kept, absent percentage omitted
+```
+
+</details>
+
+### Scope and regression audit
+
+- The repair touched the graph checker mode, turntable page and module, and focused tests. The handoff commit touched only `BUILD-HANDOFF.md`. The pinned diff still changes nine allowed paths. There were no edits to `src/Core/**`, `surround.js`, vendored code, `Assets/**`, `Packages/**`, `ProjectSettings/**`, `Docs/Project/**` or tracked reference files. No owner name appears in the repair prose or added UI copy. Protected `origin/main` still resolved to `bdeb6a324acaf4129c10fb0846faac8b64974360` after fetch.
+- The one module script, static route and embedded resource are unchanged from the first review. The only new lazy import relative to base is the turntable alongside the pre-existing 2.5D adapter. The graph checks passed for route, embed, acyclicity and byte hygiene. I also checked all nine changed files for CR bytes and BOMs. Three.js remains unreachable from the static 2D entry path.
+- Model source is still the frozen rack frame and engine `topFive` in original rank order. There is no new fetch, API route, command dispatch, shared store write or forestry, competition or money calculation. The repair reuses the existing rendering frame cache and adds camera geometry. Source inspection confirms the crop and competitor badges, footprint → rim → ghost → dot → badge order, stump-only geometry, ghost values and default, focus paths and the exact legend sentence “Each shaded floor circle is that tree's true crown footprint.”
+- I found no separate new issue or regression in the previously verified scope. The open issues are the incomplete rack coverage and uncanceled browser zoom chords recorded above. The supplied tests still pass the original 20 checks. I did not repeat the builder's live Edge checks, test native browser zoom or GPU release timing, or verify screen-reader behavior.
+
 INTEGRATION DECISION: NEEDS CHANGES
