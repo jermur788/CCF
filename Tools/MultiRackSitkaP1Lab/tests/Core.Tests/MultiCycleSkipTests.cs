@@ -151,8 +151,12 @@ internal static class MultiCycleSkipTests
                     skip.AddPending(Fence(skip), "MA-A", treeId, "queued between years");
             });
             T.Eq(TimePacingStopReason.WorkPlanOpen, r.StopReason, "mid-skip open work stop reason");
+            T.True(!r.IsRefusal, "the skip response must report a pause because years were committed");
+            T.Eq(MultiAreaTimePacingConstants.WorkPlanOpenLabel, r.StopDetail, "plain-English reason for the pause");
             T.True(!r.ReachedTarget && r.DestinationYear == stopAfter && r.CompletedYears.Count == stopAfter,
                 "paused after Year " + stopAfter);
+            T.True(r.CompletedYears.Select(y => y.YearAfter).SequenceEqual(Enumerable.Range(1, stopAfter)),
+                "reports all and only the committed years");
             T.Eq(12, r.RequestedTargetYear, "requested target 12");
             var view = skip.ReadView();
             T.Eq(1, view.Pending.Count, "queued work kept (not auto-cancelled)");
@@ -163,6 +167,50 @@ internal static class MultiCycleSkipTests
             control.AddPending(Fence(control), "MA-A", treeId, "queued between years");
             Phase1TimeHistoryTests.AssertBytes(Phase1TimeHistoryTests.Canonical(control), Phase1TimeHistoryTests.Canonical(skip),
                 "paused state equals " + stopAfter + " advances + the same queued work");
+        });
+
+        T.Add("MCS-05: cycle skip defers to the annual engine on dead stands and Scots pine- or birch-only regrowth", () =>
+        {
+            var session = Phase1TimeHistoryTests.Ma1Forest();
+            var start = Phase1TimeHistoryTests.GetRoot(session);
+            var deadAreas = start.Areas.Select(area => area with
+            {
+                State = new AnnualState(area.State.EcologicalYear, area.State.Trees.Select(tree => tree with
+                {
+                    Death = new AnnualDeath(tree.TreeId, 0, "DensitySuppression", "density"),
+                }).ToArray()),
+            }).ToArray();
+            var deadRoot = start with { Areas = deadAreas };
+            Phase1TimeHistoryTests.SetRoot(session, deadRoot);
+            var dead = session.AdvanceCycles(Fence(session), 2);
+            T.True(dead.IsRefusal && dead.DestinationYear == 0, "dead woodland stops at Year 0");
+            T.Eq(TimePacingStopReason.StandCannotAdvance, dead.StopReason, "annual engine refuses dead stand");
+            T.True(ReferenceEquals(deadRoot, Phase1TimeHistoryTests.GetRoot(session)), "dead woodland unchanged");
+
+            var rack = start.Stage5!.Areas[0];
+            var cell = rack.Cells[0];
+            var pine = new ScotsPineRecruit(ScotsPineLive.RecruitIdFor(1), rack.AreaId, cell.CentreXM, cell.CentreZM,
+                0, 1f, ScotsPineLive.RecruitInitialHeightM, true, null, -1, null, 0);
+            string birchSpecies = BirchAlderLive.BirchSpeciesId;
+            var birch = new BirchAlderRecruit(BirchAlderLive.RecruitIdFor(birchSpecies, 1), birchSpecies,
+                rack.AreaId, cell.CentreXM, cell.CentreZM, 0, 1f, BirchAlderLive.RecruitInitialHeightM, true, null, -1, null, 0);
+            foreach (var (species, recruitOnlyRoot) in new[]
+            {
+                ("Scots pine", deadRoot with
+                {
+                    ScotsPine = MultiAreaScotsPineState.Create() with { Recruits = new[] { pine }, NextRecruitNumber = 2 },
+                }),
+                ("Downy birch", deadRoot with
+                {
+                    BirchAlder = MultiAreaBirchAlderState.Create() with { Recruits = new[] { birch }, NextRecruitNumber = 2 },
+                }),
+            })
+            {
+                Phase1TimeHistoryTests.SetRoot(session, recruitOnlyRoot);
+                var result = session.AdvanceCycles(Fence(session), 2);
+                T.True(!result.IsRefusal && result.DestinationYear >= 1, species + ": recruit-only stand can advance");
+                T.Eq(1, result.CompletedYears[0].YearAfter, species + ": the annual engine committed Year 1");
+            }
         });
     }
 
@@ -256,6 +304,7 @@ internal static class MultiCycleSkipTests
         {
             var r = session.AdvanceCycles(fence, cycles);
             string what = tag + " c" + cycles;
+            T.True(r.IsRefusal, what + " the skip response must report a refusal before Year 1");
             T.Eq(TimePacingStopReason.WorkPlanOpen, r.StopReason, what + " refused");
             T.Eq(MultiAreaTimePacingConstants.WorkPlanOpenLabel, r.StopDetail, what + " StopDetail");
             T.True(!r.ReachedTarget && r.CompletedYears.Count == 0, what + " 0 steps");

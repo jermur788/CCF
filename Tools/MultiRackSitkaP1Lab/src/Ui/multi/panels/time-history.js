@@ -4,6 +4,7 @@ import { reread } from '../commands.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { el, fixed, label, lightIndexText, plural, table } from '../dom.js';
 import { treeLabel, areaShort, byId, draftTotal, isEconomyEnabled, isMultiLaneStand, hooks, pct1, reviewStopText, scotsPineEcology, speciesLabel, state } from '../store.js';
+import { load as loadTutorialProgress } from '../tutorial/persistence.js';
 import { showPane } from './work-plan.js';
   // ---- Phase 1 Step 2: Skip to Review, On-Demand History Drawer, and On-Demand Structure Panel -----------------------
 
@@ -84,7 +85,8 @@ import { showPane } from './work-plan.js';
     const stepText = 'Year ' + s.startYear + ' → Year ' + s.destinationYear + ' (' + plural(s.completedYearsCount, 'year stepped', 'years stepped') + ')';
     if (s.cycles) {
       box.replaceChildren(
-        el('p', { class: 'alert-title' }, 'Skip summary: ' + s.cycles + ' cycles · ' + stepText + ' · ' + cycleStopText(s.stopReason, s.destinationYear)),
+        el('p', { class: 'alert-title' }, 'Skip summary: ' + s.cycles + ' cycles · ' + stepText),
+        el('p', null, s.reasonText),
         el('p', { class: 'small-note' }, CYCLE_HONESTY_NOTE),
         el('p', { class: 'small-note' }, REVIEW_INTERVAL_NOTE));
       return;
@@ -224,7 +226,7 @@ import { showPane } from './work-plan.js';
   // mast years and deaths happen inside the normal years and are reported in History.
   const CYCLE_STOP_TEXT = Object.freeze({
     ReachedReviewYear: (year) => 'Reached Year ' + year + ' as planned.',
-    WorkPlanOpen: () => 'The Work Plan still has work waiting to be approved or carried out. Carry it out, cancel it or remove it first. Skipping ahead never cancels work for you.',
+    WorkPlanOpen: () => 'The Work Plan still has work waiting to be approved or carried out. Carry it out, cancel it or remove it first.',
     InvalidTargetYear: () => 'That skip no longer matches the woodland\'s current year. Open the time menu again to see the new target year.',
     StandCannotAdvance: () => 'No living trees or young regrowth are left in any rack, so there is nothing left to grow.',
     CancelledBetweenYears: (year) => 'The skip was interrupted between years. Year ' + year + ' was the last year to finish.',
@@ -240,12 +242,22 @@ import { showPane } from './work-plan.js';
     return Number.isInteger(gap) && gap > 0 ? gap : DEFAULT_REVIEW_GAP_YEARS;
   }
 
-  // Read-only availability check (no side effects): always offered outside the guided Scenario 1 starter woodland;
-  // inside it, offered from Year 20 onwards. state.scenarioOneWoodland is set by the page for that starter woodland.
+  export function multiCycleSkipAvailableFor({ scenarioOneWoodland, year, lessonActive }) {
+    return !scenarioOneWoodland || !lessonActive || year >= MULTI_CYCLE_GUIDED_UNLOCK_YEAR;
+  }
+
   export function multiCycleSkipAvailable() {
     if (!state.view || !state.woodlandChosen) return false;
-    if (!state.scenarioOneWoodland) return true;
-    return state.view.source.ecologicalYear >= MULTI_CYCLE_GUIDED_UNLOCK_YEAR;
+    return multiCycleSkipAvailableFor({
+      scenarioOneWoodland: state.scenarioOneWoodland,
+      year: state.view.source.ecologicalYear,
+      lessonActive: Boolean(loadTutorialProgress().activeLessonId),
+    });
+  }
+
+  // The annual engine determines whether anything can grow. The preview only guards open work here.
+  export function multiCyclePreviewBlocks(preview) {
+    return preview?.stopReason === 'WorkPlanOpen';
   }
 
   function closeTimeMenu() {
@@ -279,7 +291,7 @@ import { showPane } from './work-plan.js';
     const year = state.view ? state.view.source.ecologicalYear : null;
     const gap = reviewGapYears();
     const p = state.reviewPreview;
-    const blockedReason = p && p.currentYear === year && !p.eligible ? p.stopReason : null;
+    const workPlanOpen = p?.currentYear === year && multiCyclePreviewBlocks(p);
     for (const cycles of CYCLE_CHOICES) {
       const btn = byId('skip-cycles-' + cycles);
       const lbl = byId('skip-cycles-' + cycles + '-label');
@@ -291,11 +303,9 @@ import { showPane } from './work-plan.js';
       lbl.textContent = year === null
         ? 'Skip ' + cycles + ' cycles · ' + years + ' years'
         : 'Skip ' + cycles + ' cycles to Year ' + (year + years) + ' — ' + years + ' years';
-      sub.textContent = blockedReason === 'WorkPlanOpen' ? 'Work plan open'
-        : blockedReason === 'StandCannotAdvance' ? 'Nothing left to grow'
-          : CYCLE_READY_SUB;
-      btn.classList.toggle('blocked', Boolean(blockedReason));
-      btn.setAttribute('title', (blockedReason ? cycleStopText(blockedReason, year) : 'Moves the woodland on ' + years +
+      sub.textContent = workPlanOpen ? 'Work plan open' : CYCLE_READY_SUB;
+      btn.classList.toggle('blocked', workPlanOpen);
+      btn.setAttribute('title', (workPlanOpen ? cycleStopText('WorkPlanOpen', year) : 'Moves the woodland on ' + years +
         ' years, one normal year at a time.') + ' ' + CYCLE_HONESTY_NOTE);
     }
   }
@@ -339,8 +349,8 @@ import { showPane } from './work-plan.js';
     const preview = previewOutcome.payload;
     state.reviewPreview = preview;
     renderSkipControl();
-    if (!preview.eligible) {
-      showCycleRefusal(cycles, preview.stopReason || 'WorkPlanOpen');
+    if (multiCyclePreviewBlocks(preview)) {
+      showCycleRefusal(cycles, 'WorkPlanOpen');
       return;
     }
 
@@ -386,9 +396,9 @@ import { showPane } from './work-plan.js';
     if (skipOutcome.kind === 'ok') {
       const p = skipOutcome.payload;
       const stepped = (p.completedYears || []).length;
-      const reasonText = cycleStopText(p.stopReason, p.destinationYear);
+      const reasonText = cycleStopText(p.stopReason, p.destinationYear) + (p.reachedTarget ? '' : ' No work was cancelled.');
       const summaryText = cycles + ' cycles · ' + plural(stepped, 'year', 'years') + ' stepped. ' + reasonText;
-      const drafts = await applySkipSuccess(p, what, { cycles, summaryText });
+      const drafts = await applySkipSuccess(p, what, { cycles, reasonText, summaryText });
       if (drafts === null) return;
       const draftText = drafts ? ' ' + plural(drafts, 'unsent draft choice was', 'unsent draft choices were') + ' cleared.' : '';
       if (p.reachedTarget) {

@@ -72,21 +72,33 @@ internal sealed partial class PlayerApi
             {
                 try
                 {
-                    if (request.Cycles is int cycles)
+                    int currentYear = request.Fence!.Source.EcologicalYear;
+                    int targetYear = request.TargetYear!.Value;
+                    if (request.Cycles.ValueKind == JsonValueKind.Undefined)
                     {
-                        // The confirmed target must be the year the player was shown. The fence carries the year the page
-                        // read, and a stale fence is refused by Core, so a mismatch here means nothing is stepped.
-                        long expectedTarget = request.Fence!.Source.EcologicalYear +
-                            (long)cycles * MultiAreaTimePacingConstants.SuggestedGapYears;
-                        if (request.TargetYear!.Value != expectedTarget)
-                            refusalNotice = new Notice(nameof(TimePacingStopReason.InvalidTargetYear),
-                                "the confirmed target year does not match the chosen number of cycles from the current year");
+                        if ((long)targetYear - currentYear > MultiAreaTimePacingConstants.MaxTicksPerPress)
+                            refusalNotice = ValidateFenceNotice(request.Fence, active.Adapter.Read())
+                                ?? new Notice(nameof(TimePacingStopReason.InvalidTargetYear),
+                                    $"Skip to Review can advance at most {MultiAreaTimePacingConstants.MaxTicksPerPress} years in one press.");
                         else
-                            result = active.Session.AdvanceCycles(request.Fence!, cycles, context.RequestAborted);
+                            result = active.Session.AdvanceYears(request.Fence, targetYear, context.RequestAborted);
+                    }
+                    else if (request.Cycles.ValueKind != JsonValueKind.Number || !request.Cycles.TryGetInt32(out int cycles)
+                        || cycles < MultiAreaTimePacingConstants.MinCyclesPerSkip || cycles > MultiAreaTimePacingConstants.MaxCyclesPerSkip)
+                    {
+                        refusalNotice = new Notice(nameof(TimePacingStopReason.InvalidTargetYear),
+                            $"Choose {MultiAreaTimePacingConstants.MinCyclesPerSkip} or {MultiAreaTimePacingConstants.MaxCyclesPerSkip} cycles for a multi-cycle skip.");
                     }
                     else
                     {
-                        result = active.Session.AdvanceYears(request.Fence!, request.TargetYear!.Value, context.RequestAborted);
+                        // The confirmed target must be the year the player was shown. The fence carries the year the page
+                        // read, and a stale fence is refused by Core, so a mismatch here means nothing is stepped.
+                        long expectedTarget = currentYear + (long)cycles * MultiAreaTimePacingConstants.SuggestedGapYears;
+                        if (targetYear != expectedTarget)
+                            refusalNotice = new Notice(nameof(TimePacingStopReason.InvalidTargetYear),
+                                "the confirmed target year does not match the chosen number of cycles from the current year");
+                        else
+                            result = active.Session.AdvanceCycles(request.Fence, cycles, context.RequestAborted);
                     }
                 }
                 catch (P1Refusal refusal)
@@ -109,10 +121,13 @@ internal sealed partial class PlayerApi
         var budget = ActiveStandBudget(snapshot.View.Areas.Count, genesisStems);
         if (refusalNotice is not null)
         {
+            bool invalidTarget = refusalNotice.Code == nameof(TimePacingStopReason.InvalidTargetYear);
             var refusalBounded = SerializeBoundedMultiView(snapshot, totalRecordedYears, reviewPreview: null, out byte[] refusalBytes,
                 economyEnabled, economy, budget,
                 envelopeSerializer: frame => JsonSerializer.SerializeToUtf8Bytes(new MultiSkipPayload(
-                    null, null, request.TargetYear, Array.Empty<MultiSkipStepDto>(), false, null, null, null, null, null,
+                    null, null, request.TargetYear, Array.Empty<MultiSkipStepDto>(), false,
+                    invalidTarget ? TimePacingStopReason.InvalidTargetYear : null, invalidTarget ? refusalNotice.Message : null,
+                    null, null, null,
                     frame.View, frame.Scenes, frame.Stage4, frame.Ecology,
                     refusalNotice, frame.HistoryTruncated, totalRecordedYears,
                     frame.ProjectionCompacted, frame.Stage4Compacted, frame.PayloadBudgetExceeded, economyEnabled, economy,
@@ -125,8 +140,7 @@ internal sealed partial class PlayerApi
             .Select(step => new MultiSkipStepDto(step.YearBefore, step.YearAfter, step.YearRecord))
             .ToArray();
 
-        bool isRefusal = result.StopReason is TimePacingStopReason.WorkPlanOpen or TimePacingStopReason.InvalidTargetYear
-            || (!result.ReachedTarget && completed.Length == 0);
+        bool isRefusal = result.IsRefusal;
         Notice? notice = isRefusal
             ? new Notice(result.StopReason.ToString(), result.StopDetail ?? DefaultSkipRefusalMessage(result.StopReason))
             : null;

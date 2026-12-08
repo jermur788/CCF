@@ -12,7 +12,7 @@ internal enum TimePacingStopReason
 {
     /// <summary>All requested annual steps committed cleanly and DestinationYear equals RequestedTargetYear.</summary>
     ReachedReviewYear,
-    /// <summary>Unexecuted work exists in the Work Plan (Pending or Approved of any order type). Zero mutation.</summary>
+    /// <summary>Unexecuted work exists in the Work Plan (Pending or Approved of any order type).</summary>
     WorkPlanOpen,
     /// <summary>
     /// Requested target year is not in [CurrentYear + 1, CurrentYear + MaxTicksPerPress], or a multi-cycle skip asked for a
@@ -103,7 +103,10 @@ internal sealed record AdvanceYearsResult(
     bool IsObservationPeriod,
     int? AnchorFellYear,
     string CalibrationNote,
-    string? StopDetail = null);
+    string? StopDetail = null)
+{
+    internal bool IsRefusal => CompletedYears.Count == 0;
+}
 
 /// <summary>Pure deterministic cadence helpers over one immutable <see cref="MultiAreaRoot"/>.</summary>
 internal static class MultiAreaTimePacing
@@ -393,6 +396,12 @@ internal sealed partial class MultiAreaContinuation
                     "WorkPendingConsentRequired" => TimePacingStopReason.WorkPlanOpen,
                     _ => TimePacingStopReason.AnnualStepRefused,
                 };
+                string detail = completed.Count == 0 ? refusal.Code + ": " + refusal.Message : stopReason switch
+                {
+                    TimePacingStopReason.StandCannotAdvance => MultiAreaTimePacingConstants.StandCannotAdvanceLabel,
+                    TimePacingStopReason.WorkPlanOpen => MultiAreaTimePacingConstants.WorkPlanOpenLabel,
+                    _ => refusal.Message,
+                };
                 return new AdvanceYearsResult(
                     StartYear: startYear,
                     DestinationYear: root.EcologicalYear,
@@ -404,7 +413,7 @@ internal sealed partial class MultiAreaContinuation
                     IsObservationPeriod: isObservationPeriod,
                     AnchorFellYear: anchorFellYear,
                     CalibrationNote: MultiAreaTimePacingConstants.CalibrationNote,
-                    StopDetail: refusal.Code + ": " + refusal.Message);
+                    StopDetail: detail);
             }
 
             var yearRecord = root.AnnualHistory[^1];

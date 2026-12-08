@@ -900,6 +900,20 @@ check(y20_view_b <= 524288 and y20_eco_b <= 153600 and y20_obj['totalRecordedYea
       y20_obj['historyTruncated'] is False and code == 200 and det0_at20['workYear'] == 0 and det0_at20['totalWorkCounts']['fell'] == 2,
       'MA-1 Year 20 view (%d B <= 524288, eco=%d B <= 153600) preserves honest flags and full Year 0 history detail' % (y20_view_b, y20_eco_b))
 
+# Use a valid legacy target so explicit null or an invalid cycle count cannot silently step a year.
+short_request = {'fence': fence(y20_obj['view']), 'targetYear': 21}
+for cycles in (None, 1, 4):
+    invalid_cycles = refused('api/multi/year/skip', dict(short_request, cycles=cycles), 'InvalidTargetYear',
+                             'MCS invalid cycles=%s with a valid legacy target' % cycles)
+    check(invalid_cycles['completedYears'] == [] and invalid_cycles['stopReason'] == 'InvalidTargetYear' and
+          'Choose 2 or 3 cycles' in invalid_cycles['stopDetail'],
+          'MCS invalid cycles=%s reports the accepted cycle counts and zero committed years' % cycles)
+
+skip_cycles = ok('api/multi/year/skip', dict(short_request, targetYear=28, cycles=2), 'MCS valid two-cycle skip')
+check(skip_cycles['destinationYear'] == 28 and skip_cycles['reachedTarget'] is True and
+      [step['yearAfter'] for step in skip_cycles['completedYears']] == list(range(21, 29)),
+      'MCS HTTP 200 returns the exact destination and all eight committed years')
+
 print('INFO workflow checks: %d' % count, flush=True)
 WORKFLOW
 workflow_rc=0
@@ -1190,6 +1204,42 @@ assert (status, soft, hard) == ("503", "3000", "3000")
 assert payload["code"] == "MultiViewPayloadBudgetExceeded" and payload["budget"] == 3000 and payload["bytes"] > 3000
 ' "$code" "$soft" "$hard" "$scratch/hard-ceiling.body"
 stop_server hard-ceiling 0 3000
+
+# Time menu rules run without a DOM so the main-page witness cannot hide a pacing regression.
+if (cd "$p1_root" && "$node_bin" --input-type=module) << 'PACING_RULES'
+import assert from 'node:assert/strict';
+import { state } from './src/Ui/multi/store.js';
+import { freshState, STORAGE_KEY } from './src/Ui/multi/tutorial/persistence.js';
+import {
+  multiCyclePreviewBlocks, multiCycleSkipAvailable, multiCycleSkipAvailableFor,
+} from './src/Ui/multi/panels/time-history.js';
+
+assert.equal(multiCyclePreviewBlocks({ eligible: false, stopReason: 'WorkPlanOpen' }), true);
+assert.equal(multiCyclePreviewBlocks({ eligible: false, stopReason: 'StandCannotAdvance' }), false);
+assert.equal(multiCyclePreviewBlocks({ eligible: true, stopReason: null }), false);
+
+assert.equal(multiCycleSkipAvailableFor({ scenarioOneWoodland: true, year: 0, lessonActive: false }), true, 'free play with starter recipe');
+assert.equal(multiCycleSkipAvailableFor({ scenarioOneWoodland: true, year: 19, lessonActive: true }), false, 'guided starter before unlock');
+assert.equal(multiCycleSkipAvailableFor({ scenarioOneWoodland: true, year: 20, lessonActive: true }), true, 'guided starter unlock');
+assert.equal(multiCycleSkipAvailableFor({ scenarioOneWoodland: false, year: 0, lessonActive: true }), true, 'other woodland during a lesson');
+
+const progress = { ...freshState(), opening: 'guided', activeLessonId: '01-reading-releasing' };
+globalThis.window = { localStorage: { getItem(key) {
+  assert.equal(key, STORAGE_KEY);
+  return JSON.stringify(progress);
+} } };
+state.woodlandChosen = true;
+state.scenarioOneWoodland = true;
+state.view = { source: { ecologicalYear: 19 } };
+assert.equal(multiCycleSkipAvailable(), false, 'stored active lesson holds the guided starter until Year 20');
+progress.activeLessonId = null;
+assert.equal(multiCycleSkipAvailable(), true, 'abandoned lesson leaves the starter available');
+PACING_RULES
+then
+  pass "MCS time menu blocks only open work and uses the active lesson for the guided unlock"
+else
+  bad "MCS time menu blocks only open work and uses the active lesson for the guided unlock"
+fi
 
 # ---- J: the page's own script against a second, fresh process (a fresh session at Year 0) --------------------------------
 start_server page

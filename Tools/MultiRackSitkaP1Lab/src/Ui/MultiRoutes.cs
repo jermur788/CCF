@@ -374,7 +374,8 @@ internal sealed partial class PlayerApi
 
     // Cycles is optional: absent = the existing 1..5-year Skip to Review press; 2 or 3 = a multi-cycle skip whose targetYear
     // must equal the fence year + cycles x the 4-year review gap (the year the player was shown before confirming).
-    private sealed record MultiSkipRequest(MultiAreaFence? Fence, int? TargetYear, int? Cycles = null);
+    // JsonElement distinguishes a missing member (Undefined) from an explicit null (Null).
+    private sealed record MultiSkipRequest(MultiAreaFence? Fence, int? TargetYear, JsonElement Cycles = default);
 
     private sealed record MultiHistoryYearRequest(MultiAreaFence? Fence, int? Year);
 

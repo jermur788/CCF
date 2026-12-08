@@ -795,7 +795,7 @@ internal static class Phase1TimeHistoryTests
 
     internal static MultiAreaRoot GetRoot(MultiAreaContinuation c) => (MultiAreaRoot)RootField.GetValue(c)!;
 
-    private static void SetRoot(MultiAreaContinuation c, MultiAreaRoot value) => RootField.SetValue(c, value);
+    internal static void SetRoot(MultiAreaContinuation c, MultiAreaRoot value) => RootField.SetValue(c, value);
 
     private static string FirstOakId(MultiAreaContinuation session)
     {
