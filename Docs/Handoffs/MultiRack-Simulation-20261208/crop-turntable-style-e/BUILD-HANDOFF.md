@@ -181,3 +181,93 @@ These checks used throwaway scripts outside the repository. They are not committ
 ## Next authorised step
 
 Independent review of `feat/multi-2d-crop-turntable-style-e-v1` at `7ec71a7e` (or the docs commit after it). No merge, no PR, no change to `main` or the baseline without the owner's decision.
+
+---
+
+## Repair round 1
+
+Responds to `INDEPENDENT-REVIEW.md` at review commit `27ac2bbf02eb504b953c8292ae0dabd19e2ee7d8` (NEEDS CHANGES). Same worktree and branch, starting from `f21258c3`. No vendored file, Core file or other forbidden path was edited, and no existing test was weakened. The sections above are left as written; where they conflict with this section, this section is current.
+
+### Findings and changes
+
+| # | Finding | Change | Test |
+|---|---|---|---|
+| B1 | Closing during a Control press leaves the OrbitControls capture `keyup` listener on the document (vendored `disconnect()` removes only `keydown`; the later keyup handler resolves the root through the detached canvas). | `turntable.js` has a new exported `createTurntableControls(camera, canvas, track)`. It captures `canvas.getRootNode()` while the canvas is attached and registers a tracker step `controls:control-key` that removes the vendored `_interceptControlUp` capture listener from that root and clears `_controlActive`. Release order is newest first, so on close: `controls:control-key` → `controls` (`dispose()` → `disconnect()`) → … → `host-canvas` (detach) last. The order is explained in a comment. Vendored OrbitControls and Three.js are unchanged. | `stand-in reproduces the vendored leak…` proves the stand-in shows the bug with the vendored controls alone (1 keyup listener left after dispose, detach and Control release). `turntable controls: no document key listener survives close, Control held or not, over three cycles and after release` uses the real vendored OrbitControls on a DOM-like root stub. Per-cycle document `[keydown, keyup]` counts after close are `[[0,0],[0,0],[0,0]]`, 0 after release, 0 for a close without Control, and 0 canvas listeners. |
+| B2 | A renderer that fails to build leaves the acquired WebGL2 context to garbage collection. | Renderer construction is now `createRenderer(canvas, gl)`. On a throw it calls the exported, guarded `releaseWebGLContext(gl)` (`getExtension('WEBGL_lose_context')?.loseContext()`, ignoring a missing extension or a throw), then rethrows. `openTurntable` then disposes everything already tracked (the host canvas). The three listeners the vendored renderer attached before failing cannot be removed without a renderer instance. They stay on the detached, unreferenced canvas until it is collected, while the GPU context itself is released explicitly. | `a renderer that fails to build after the context was acquired: context loss requested, host empty, error rethrown`: the real `WebGLRenderer` constructor throws a `TypeError` on a fake context; `loseContext()` is called exactly once, the host is empty and the tracker released `host-canvas`. `releaseWebGLContext` returns false quietly for `{}`, `null` and a throwing `getExtension`. |
+| B3 | `module-graph.mjs` lost its executable bit (100755 → 100644). | Mode restored to 100755 and staged with the repair commit. | `git diff --summary 4ae2b942 HEAD` no longer lists a mode change (output below); `./build/2d-gate/module-graph.mjs` runs directly and passes. |
+| M1 | Surrounding context depended on which racks the stand map shows. | `main.js` `turntableFrameData` now takes items from every rack in `allAreas()`. Each rack's items come from the already built frame when that rack is visible, otherwise from the same `buildAreaFrame` the map uses, with the same context. The active rack comes first and the first occurrence of an id wins. The context builder was factored out of `buildMapFrame` as `mapAreaContext(dl, selectedPj)` with identical values (a pure refactor). No new maths; still display-only. | Unit test from the first round (`items from another rack…`). Live page T18 (below): a Crop Tree beside the shared rack line with 3 other-rack living trees within 9.5 m has the same counts line in single-rack view (one rack drawn) as in adjacent-rack view. |
+| M2 | An undrawn engine competitor lost its engine share. | `competitorsNotDrawn` records carry `sharePercent` (and `blockedReason`) only when the engine sent them. `main.js` shows e.g. "4 — R1-020 · 9.5% · no recorded size, so not drawn". | `an engine competitor that cannot be drawn keeps its engine share; an absent share stays absent` (12 and 9.5 kept, absent stays absent, a real 0 is kept). |
+| M3 | No keyboard orbit or zoom. | Pure `cameraKeyStep(key)` maps ← → (15° azimuth), ↑ ↓ (5° polar; ↑ looks from higher), `+` / `=` (closer, ×0.85) and `-` (further). Pure `applyCameraStep(view, step, limits)` applies the same polar and distance clamps the mouse controls use. The handle has a new `stepCamera(key)`. `main.js` routes these keys only while the overlay is open, without Ctrl, Alt or Meta, and calls `preventDefault()`; focus is not moved and page shortcuts stay suspended. The stage hint, a new legend line and the canvas label explain the keys in plain words. | `keyboard: arrows orbit and tilt, + / = / - zoom, other keys do nothing`; `keyboard: camera steps stay inside the polar and distance clamps, so the camera never goes below the floor`. Live page T17 (below). |
+| L1 | The opener showed for a Crop Tree with no recorded height or crown radius. | `turntableTarget()` also requires a finite `treeIn(...).heightM` and scene `radiusM`, the same fields the model needs. | Code path only; the default woodland has no unsized Crop Tree (see Not verified). |
+
+Repair commit: `056867e9` (fix(multi-2d): turntable cleanup, full-rack context and keyboard orbit). B3 evidence after that commit:
+```
+$ git diff --summary 4ae2b942b0a3d581f309eb91dde8065898a91976 056867e9
+ create mode 100644 Docs/Handoffs/MultiRack-Simulation-20261208/crop-turntable-style-e/BUILD-HANDOFF.md
+ create mode 100644 Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/turntable.js
+ create mode 100644 Tools/MultiRackSitkaP1Lab/tests/crop-turntable/turntable.test.mjs
+$ git ls-files -s Tools/MultiRackSitkaP1Lab/build/2d-gate/module-graph.mjs
+100755 1a7707cbeab5b35bd15b895ad90cfdc65a481624 0	Tools/MultiRackSitkaP1Lab/build/2d-gate/module-graph.mjs
+```
+
+### Mutation check (throwaway, file restored byte-identical afterwards)
+
+- Removing the `controls:control-key` removal line fails the test run with `AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:` (exit 1).
+- Removing `releaseWebGLContext(gl)` from the renderer failure path fails with `AssertionError [ERR_ASSERTION]: WEBGL_lose_context.loseContext() requested exactly once` (exit 1).
+
+### Gates (repair round, from `Tools/MultiRackSitkaP1Lab`)
+
+```
+== GATE 1: ~/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+== GATE 2: node build/2d-gate/module-graph.mjs
+MODULE-GRAPH PASS: 41 modules, acyclic, all reachable from main.js, 1 module script tag; topo=[map/view25d/vendor/three.core.min.js, …
+exit=0
+(same PASS with ~/.local/node/bin/node v22.22.1, and directly: ./build/2d-gate/module-graph.mjs  exit=0, mode -rwxr-xr-x)
+== GATE 3: ~/.local/node/bin/node tests/crop-turntable/turntable.test.mjs
+crop-turntable: 26 checks PASS
+exit=0
+== GATE 4
+git diff --check: clean
+9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3  .p0ref/SitkaLab.Core.dll
+ports 33767 43649 46593: none listening
+no sitkap1-ui process
+```
+There are no CR bytes in the changed files. `multi.css` still ends in `}` and `multi.html` in `>`, with no trailing LF. The full test output now has 26 PASS lines: the 20 from the first round, unchanged, plus these six new ones:
+```
+PASS an engine competitor that cannot be drawn keeps its engine share; an absent share stays absent
+PASS a renderer that fails to build after the context was acquired: context loss requested, host empty, error rethrown
+PASS stand-in reproduces the vendored leak: dispose + detach while Control is held leaves a document keyup listener
+PASS turntable controls: no document key listener survives close, Control held or not, over three cycles and after release
+PASS keyboard: arrows orbit and tilt, + / = / - zoom, other keys do nothing
+PASS keyboard: camera steps stay inside the polar and distance clamps, so the camera never goes below the floor
+```
+
+### Live page re-check (throwaway headless Edge + CDP driver, not committed)
+
+The driver ran on the rebuilt Release UI against the default woodland, using Crop Tree R1-59 next to the shared rack line. All 18 checks passed: T1–T16 from the first round, plus:
+
+- **T17:** ← ←, ↑, `+`, `- -` each changed the canvas picture. Focus stayed on the focused toggle, the page lens was unchanged, the overlay stayed open and the page did not scroll.
+- **T18:** single-rack view keeps the full context. Both views gave the counts line "32 near neighbours and 0 stumps felled in earlier thinnings within 9.5 m of the Crop Tree.", with 3 other-rack living trees within 9.5 m and one rack drawn in single view.
+
+No console errors, warnings, 404s or 5xx appeared at any point. Screenshots are local only.
+
+### Still not verified after this round
+
+- A real browser Control press during close. The listener behaviour is proven with the real vendored controls on a DOM stand-in; the live driver did not hold Control while closing.
+- A renderer construction failure in a real browser (Node fake context only), and the browser's actual GPU release timing.
+- The L1 opener rule on a live Crop Tree with a missing height or radius (none in the fixtures).
+- Keyboard use with a screen reader, and on non-US keyboard layouts where `+` needs Shift (`=` is accepted for that reason).
+- Everything listed under "Not verified" above, apart from the shared-rack-line case, which T18 now covers.
+
+### Residual risks
+
+- `createTurntableControls` relies on two underscore members of the pinned vendored OrbitControls (`_interceptControlUp`, `_controlActive`). If the vendored file is upgraded, the regression test fails loudly rather than silently leaking: the stand-in test asserts the leak exists and the turntable test asserts zero listeners.
+- Opening the turntable builds frames for racks the stand map does not show, once per open. At current stand sizes this is not noticeable; it was not profiled.
+- The ghost haze and the close-up badge notes above still apply. The "Single-rack view" and "Keyboard" residual risks above are resolved by M1 and M3.
+
+### Next authorised step
+
+Independent re-review of `feat/multi-2d-crop-turntable-style-e-v1` at the repair commit. No merge, no PR, no change to `main` or the baseline.
