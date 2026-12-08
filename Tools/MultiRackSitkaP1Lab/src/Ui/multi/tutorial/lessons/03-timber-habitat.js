@@ -1,5 +1,12 @@
-// Chapter 3 lesson data: Timber, Costs & Woodland Habitat (same lesson schema as Chapters 1 and 2). Data only: this module
-// imports nothing.
+// Timber, Costs & Woodland Habitat (formerly Scenario 1 Chapter 3; same lesson schema as every other card). Data only: this
+// module imports nothing.
+//
+// PARKED for Scenario 2 (S1-50YR): Scenario 1 became a 5-stage, Money-off, pure-forestry journey, so this Money-on card left
+// it. It is listed in the Curriculum Menu under Scenario 2 ("Working Mixed Forest") with availability 'parked', which
+// curriculum.js isStartable() treats as not startable. Its steps, checks and copy are kept exactly as approved, so plugging it
+// into Scenario 2 later needs only data here (availability 'available' and, if the owner wants, a Scenario 2 starter); the
+// runner and the menu already handle it (tests/tutorial-ch3/chapter3.test.mjs proves the flip). The copy below still says
+// "Chapter 1" and "Chapter 3" in places because it was written for Scenario 1; rewording it is part of plugging it in.
 //
 // The file keeps the registered 03-timber-habitat.js name because the UI server serves tutorial modules from an explicit
 // route table (src/Ui/MultiRoutes.cs and SitkaP1.Ui.csproj embed each one by path); a new filename would not be served.
@@ -39,9 +46,12 @@ const STARTER_CHECK = Object.freeze({ id: 'woodlandIsStarter' });
 export const LESSON = Object.freeze({
   lessonId: '03-timber-habitat',
   schemaVersion: 1,
-  availability: 'available',
-  title: 'Chapter 3: Timber, Costs & Woodland Habitat',
-  chapterLabel: 'Chapter 3',
+  availability: 'parked',
+  scenarioId: 'scenario-2',
+  title: 'Timber, Costs & Woodland Habitat',
+  chapterLabel: 'Scenario 2',
+  // Shown in the Curriculum Menu while the card is parked (curriculum.js shows `outline` for a card that cannot start).
+  outline: 'Money on: weigh timber income against the contractor’s fee, choose what happens to each felled stem and keep habitat in the woodland. Parked until Scenario 2 opens.',
   // Harvesting and Habitat are this chapter's new lenses; Regeneration stays visible for continuity with Chapter 2. No
   // `simplify` flag: this chapter asks the player to use the full Work Plan and both new lenses.
   lenses: Object.freeze(['woodland', 'trees', 'regeneration', 'harvesting', 'habitat']),

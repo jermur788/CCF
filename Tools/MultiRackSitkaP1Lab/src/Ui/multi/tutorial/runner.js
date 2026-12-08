@@ -229,6 +229,7 @@ function lessonNeedsWholeEvidence(lesson, entry, step) {
 function bindCheck(spec, lesson) {
   if (!spec || typeof spec !== 'object') return spec;
   if (Array.isArray(spec.all)) return { all: spec.all.map((part) => bindCheck(part, lesson)) };
+  if (Array.isArray(spec.any)) return { any: spec.any.map((part) => bindCheck(part, lesson)) };
   if (spec.id === 'woodlandIsStarter') return { id: spec.id, params: { starter: lesson.starter || null } };
   return spec;
 }
@@ -500,13 +501,32 @@ function tnCard(key, title, unit, digits, thenValue, nowValue, thenLabel, nowLab
     note ? el('p', { class: 'small-note tn-note' }, note) : null);
 }
 
+// S1-50YR: a later stage can show the Then picture an earlier stage took (lesson.thenNowFrom names that lesson). The stored
+// entry is read without creating one, so looking never changes tutorial progress.
+function thenSnapshotOf(lesson, entry) {
+  if (!lesson) return null;
+  if (typeof lesson.thenNowFrom === 'string') {
+    const source = progress && progress.lessons ? progress.lessons[lesson.thenNowFrom] : null;
+    return source && source.thenSnapshot && typeof source.thenSnapshot === 'object' ? source.thenSnapshot : null;
+  }
+  return entry ? entry.thenSnapshot : null;
+}
+
+function showsThenNow(lesson) {
+  return Boolean(lesson) && (typeof lesson.thenNowFrom === 'string' || lesson.steps.some((step) => step.capturesThen));
+}
+
 function renderThenNow(lesson, entry) {
   const box = byId('learn-then-now');
-  if (!lesson || !lesson.steps.some((step) => step.capturesThen)) { box.replaceChildren(); box.hidden = true; return; }
+  if (!showsThenNow(lesson)) { box.replaceChildren(); box.hidden = true; return; }
   box.hidden = false;
   const heading = el('h3', { class: 'tutorial-subheading' }, CHROME.thenNowHeading);
-  const snap = entry ? entry.thenSnapshot : null;
-  if (!snap) { box.replaceChildren(heading, el('p', { class: 'small-note' }, CHROME.thenNowEmpty)); return; }
+  const snap = thenSnapshotOf(lesson, entry);
+  if (!snap) {
+    const empty = typeof lesson.thenNowFrom === 'string' ? CHROME.thenNowFromEmpty : CHROME.thenNowEmpty;
+    box.replaceChildren(heading, el('p', { class: 'small-note' }, empty));
+    return;
+  }
   const view = state.view;
   const sameWoodland = view?.experiment && typeof snap.identity?.manifestContentHash === 'string' &&
     snap.identity.experimentId === view.experiment.experimentId &&
@@ -587,43 +607,43 @@ function renderProgress(step, snapshot, baseline) {
   } else {
     items = [line('waiting', CHROME.progressWaiting(figures.waiting), figures.waiting),
       line('executed', CHROME.progressExecuted(figures.executed), figures.executed ? 1 : 0)];
-    const { actual, planned, total, minimum } = figures;
+    // Engine basal-area figures at one decimal. There is no target: the only reference is the upper guardrail, if any.
+    const { actual, planned, total, guardrail } = figures;
+    const target = guardrail === null ? undefined : guardrail;
     const percent = (value) => {
-      if (value === 0) return 'no change';
-      if (value < 0) return fixed(-value, 1) + '% increase';
-      if (value < minimum && Number(fixed(value, 1)) >= minimum) return 'just under ' + minimum + '%';
+      if (value === 0) return CHROME.reductionNone;
+      if (value < 0) return CHROME.reductionIncrease(fixed(-value, 1));
       return fixed(value, 1) + '%';
     };
-    if (actual !== null) items.push(line('reduction', 'Basal area reduction so far: ' + percent(actual), actual, minimum));
-    if (planned !== null) items.push(line('planned-reduction', 'Reduction in this Work Plan: ' + percent(planned), planned, minimum));
-    if (total !== null) items.push(line('total-reduction', 'Total after this plan: ' + percent(total), total, minimum));
-    const progress = total ?? planned ?? actual;
-    if (progress !== null && progress < minimum) note = CHROME.thinningGoalNote;
+    if (actual !== null) items.push(line('reduction', CHROME.reductionSoFar(percent(actual)), actual, target));
+    if (planned !== null) items.push(line('planned-reduction', CHROME.reductionPlanned(percent(planned)), planned, target));
+    if (total !== null) items.push(line('total-reduction', CHROME.reductionTotal(percent(total)), total, target));
+    if (guardrail !== null) note = CHROME.guardrailNote;
   }
   return el('div', { class: 'small-note', 'data-tutorial-progress': step.progress.kind, 'aria-live': 'polite' },
     el('ul', null, ...items), note ? el('p', { class: 'small-note' }, note) : null);
 }
 
-// Playtest fixes 20261207: the warning shown beside the first-thinning step whenever the draft or approved plan would still
-// leave the woodland under the step's own minimum (15 %). It is guidance only — it never blocks Approve or Execute, and it
-// never changes what the step's check accepts. The figure is the engine's basal-area reduction (checks.js) rounded to one
-// decimal, so "15.0%" here means exactly what the Work Plan shows, and 15.0 or more clears the warning.
-function renderThinningWarning(step, snapshot, baseline) {
+// S1-50YR: the wind-stability caution beside a thinning step. It appears only when the draft or approved plan (or what has
+// already come down since the step began) would take MORE than the step's guardrail (about 20 % of basal area). Nothing is
+// ever asked for below it: there is no minimum thinning. It is guidance only — it never blocks Approve or Execute and never
+// changes what the step's check accepts. The figure is the engine's basal-area reduction (checks.js) rounded to one decimal,
+// so "20.0%" here means exactly what the Work Plan shows, and 20.0 or less shows no caution.
+function renderGuardrailCaution(step, snapshot, baseline) {
   if (!step.progress || step.progress.kind !== 'planExecution') return null;
-  const minimum = step.progress.params && typeof step.progress.params.minimum === 'number' ? step.progress.params.minimum : null;
+  const guardrail = step.progress.params && typeof step.progress.params.guardrail === 'number' ? step.progress.params.guardrail : null;
   const view = snapshot && snapshot.view;
-  if (minimum === null || !view) return null;
+  if (guardrail === null || !view) return null;
   const percent = reductionPercent(thinningTotalReduction(snapshot, baseline));
-  if (percent === null || percent >= minimum) return null;
+  if (percent === null || percent <= guardrail) return null;
   const approved = view.approved && Array.isArray(view.approved.orders) ? view.approved.orders.length : 0;
   const waiting = (Array.isArray(view.pending) ? view.pending.length : 0) + approved;
   const figure = fixed(percent, 1) + '%';
-  const withFee = snapshot.economyEnabled === true;
   const planned = waiting > 0;
-  const text = planned ? CHROME.thinningUnderTargetPlan(figure, withFee) : CHROME.thinningUnderTargetExecuted(figure, withFee);
-  return el('p', { class: 'small-note', role: 'status', 'data-tutorial-thinning-warning': planned ? 'plan' : 'executed',
-    'data-tutorial-thinning-percent': fixed(percent, 1), 'data-tutorial-thinning-minimum': String(minimum) },
-    el('strong', null, planned ? CHROME.thinningWarningLabelPlan : CHROME.thinningWarningLabelExecuted), text);
+  const text = planned ? CHROME.guardrailOverPlan(figure) : CHROME.guardrailOverExecuted(figure);
+  return el('p', { class: 'small-note', role: 'status', 'data-tutorial-guardrail': planned ? 'plan' : 'executed',
+    'data-tutorial-guardrail-percent': fixed(percent, 1), 'data-tutorial-guardrail-limit': String(guardrail) },
+    el('strong', null, CHROME.guardrailLabel), text);
 }
 
 function starterButton(lesson) {
@@ -661,14 +681,21 @@ function renderStepCard(lesson, entry, step, snapshot) {
   }
   const completion = !step ? lesson.completion : null;
   if (completion) {
-    const next = el('button', { type: 'button', class: 'primary small' }, completion.nextLabel);
-    next.addEventListener('click', () => startLesson(completion.nextLessonId));
+    // The last stage of a scenario has no next lesson: its card offers only the "keep managing" button.
+    const nextLesson = typeof completion.nextLessonId === 'string' ? lessonById(completion.nextLessonId) : null;
+    const actions = [];
+    if (isStartable(nextLesson)) {
+      const next = el('button', { type: 'button', class: 'primary small' }, completion.nextLabel);
+      next.addEventListener('click', () => startLesson(nextLesson.lessonId));
+      actions.push(next, ' ');
+    }
     const explore = el('button', { type: 'button', class: 'secondary small' }, completion.pauseLabel);
     explore.addEventListener('click', pauseLesson);
+    actions.push(explore);
     box.replaceChildren(...parts, el('section', { class: 'tutorial-step', 'data-tutorial-state': 'complete' },
       el('h3', { class: 'tutorial-step-prompt tutorial-complete' }, completion.title),
       el('p', { class: 'tutorial-step-note' }, completion.note),
-      el('p', { class: 'actions' }, next, ' ', explore)));
+      el('p', { class: 'actions' }, ...actions)));
     return;
   }
   if (!step) {
@@ -736,8 +763,8 @@ function renderStepCard(lesson, entry, step, snapshot) {
       if (status === 'waiting' && step.progress) {
         const progressBox = renderProgress(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
         if (progressBox) card.append(progressBox);
-        const narrowing = renderThinningWarning(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
-        if (narrowing) card.append(narrowing);
+        const caution = renderGuardrailCaution(step, snapshot, checkBaselineOf(entry, step, snapshot.view.sessionId));
+        if (caution) card.append(caution);
       }
       if (status === 'starter' && needsStarter) {
         if (transportNote) card.append(transportNote);
@@ -871,8 +898,9 @@ function applySpotlight(lesson, entry, step) {
         btn.classList.add('tutorial-spotlight');
         if (step.id !== 'habitat') paintInlineSpotlight(btn);
       }
-    } else if (spot === 'focal-crop' && entry.thenSnapshot) {
-      halo = { areaId: entry.thenSnapshot.areaId, treeId: entry.thenSnapshot.treeId };
+    } else if (spot === 'focal-crop') {
+      const snap = thenSnapshotOf(lesson, entry);
+      if (snap) halo = { areaId: snap.areaId, treeId: snap.treeId };
     }
   }
   return halo;
