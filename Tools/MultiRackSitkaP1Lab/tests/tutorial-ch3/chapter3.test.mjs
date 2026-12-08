@@ -123,17 +123,23 @@ assert.ok(/If your Work Plan is empty, no Fell row appears until you queue one i
 assert.ok(/If it already holds orders, open it and inspect them/.test(destinations.how), 'reused-plan case');
 assert.ok(/once a plan is approved, each Fell row shows its destination read-only/.test(destinations.how), 'approved rows read-only');
 assert.ok(/Sell, Keep and Deadwood/.test(destinations.how), 'names the compact labels');
-// Step 4: the inspect-a-destination instruction comes BEFORE marking the remaining Crop Trees. With a Fell already queued,
-// marking the third Crop Tree completes the step at once (runner auto-advance) and would overtake a later instruction.
+// R3 finding #9: step 4 completes the moment three Crop Trees and a pending Fell exist (runner auto-advance), which can
+// overtake any later sentence on a reused starter, so step 4 must not ask the player to inspect a destination. Step 5 ends
+// only on an explicit Approve, so the destination inspection lives there and must come before reading the quote and Approve.
 const proposeStep = step('propose-release');
-const inspectAt = proposeStep.how.indexOf("inspect that row's destination buttons (Sell, Keep, Deadwood)");
-const repeatAt = proposeStep.how.indexOf('Then repeat for the other Crop Trees');
-assert.ok(inspectAt >= 0 && repeatAt >= 0, 'step 4 carries both the inspect and the repeat instructions');
-assert.ok(inspectAt < repeatAt, 'inspecting the destination comes before repeating the marking');
-assert.ok(/As soon as the first Fell row is added, and before you mark the remaining Crop Trees/.test(proposeStep.how),
-  'the inspect instruction is tied to the first Fell row');
-assert.ok(/3–5 Crop Trees/.test(proposeStep.note) && /1–2 direct crown competitors/.test(proposeStep.note), 'keeps the marking goal');
-assert.ok(/check each Fell row's destination/.test(step('review-quote').how), 'step 5 still asks to check each destination');
+assert.ok(!/inspect[^.]*destination/i.test(proposeStep.prompt + ' ' + proposeStep.how),
+  'step 4 does not ask the player to inspect a destination (it can be overtaken)');
+assert.ok(!/switch a small, poor stem/i.test(proposeStep.how), 'the destination choice is not in step 4');
+assert.ok(/3–5 Crop Trees/.test(proposeStep.note) && /1–2 direct crown competitors/.test(proposeStep.note) &&
+  /Sell & Extract/.test(proposeStep.note), 'keeps the marking goal and the Sell & Extract volume');
+assert.ok(/Retain as Crop Tree/.test(proposeStep.how) && /Add to Fell plan/.test(proposeStep.how), 'step 4 still teaches marking');
+const quoteHow = step('review-quote').how;
+const destAt = quoteHow.indexOf('First inspect the destination on each Fell row (Sell, Keep or Deadwood)');
+const readQuoteAt = quoteHow.indexOf('Then read the quote');
+const approveAt = quoteHow.indexOf('click Approve');
+assert.ok(destAt >= 0 && readQuoteAt >= 0 && approveAt >= 0, 'step 5 names the destinations, the quote and Approve');
+assert.ok(destAt < readQuoteAt && readQuoteAt < approveAt, 'step 5: destinations first, then the quote, then Approve');
+assert.ok(/switch a small, poor stem to Deadwood or Keep/.test(quoteHow), 'step 5 carries the optional destination switch');
 assert.ok(/same grouped contractor job/.test(destinations.note) && /same rate/.test(destinations.note) &&
   /€2,500 minimum/.test(destinations.note), 'every destination shares the contractor job, rate and floor');
 assert.ok(/felling is never free/.test(destinations.note));

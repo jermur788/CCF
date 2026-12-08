@@ -20,6 +20,13 @@
 //   single-step "year > baseline" test can be satisfied by a year advanced BEFORE the work (the R2 review reproduced Year
 //   25 -> 26 with the plan kept, then a Year 26 fell completing at once). The copy still points the player at the review
 //   year the Advance Year menu shows.
+//   Known limitation (R3 finding #10, accepted cost of the post-execution baseline): a year advanced between the fell and
+//   step 7 opening (for example an early fell during step 4, or Pause, fell, advance, Resume) is already inside step 7's
+//   baseline and does not count, so the player may need to advance one more year. The check fails closed: it can never
+//   complete early or credit time advanced before the fell.
+// - Destination inspection lives in step 5, not step 4 (Repair R3, finding #9). Step 4 completes the moment three Crop
+//   Trees and a pending Fell exist, which can overtake any later sentence in its copy; step 5 ends only on an explicit
+//   Approve, so "inspect each Fell row's destination, then read the quote, then Approve" cannot be overtaken.
 //
 // Engine facts the copy relies on (src/Core/MultiArea/Economy): opening cash €12,000 and 40 landowner hours a year are the
 // engine's defaults; every executed felling Work Plan carries a €2,500 minimum contractor job; all three felling
@@ -84,7 +91,7 @@ export const LESSON = Object.freeze({
       title: 'Balancing Timber Income & Contractor Fees',
       prompt: 'Mark a thinning that covers contractor costs.',
       note: 'A handful of stems will rarely clear the €2,500 minimum, so a tiny thinning loses money. Group the work into one worthwhile visit: mark 3–5 Crop Trees, add their 1–2 direct crown competitors each to the Work Plan, and keep the commercial volume on Sell & Extract so the timber contributes towards the visit.',
-      how: 'Select a strong tree and choose Retain as Crop Tree, then press 1 to 5 to tick its strongest rivals (or tick their boxes in the Tree tab) and click Add to Fell plan. As soon as the first Fell row is added, and before you mark the remaining Crop Trees, open the Work Plan tab and inspect that row\'s destination buttons (Sell, Keep, Deadwood): switch a small, poor stem to Deadwood or Keep if you want to, and leave the rest on Sell. Then repeat for the other Crop Trees until at least three are marked; this step ends as soon as three are marked and a Fell is queued.',
+      how: 'Select a strong tree and choose Retain as Crop Tree, then press 1 to 5 to tick its strongest rivals (or tick their boxes in the Tree tab) and click Add to Fell plan. Repeat for the other Crop Trees until at least three are marked. New Fell rows start on Sell & Extract; you will choose each row\'s destination in the next step, before you approve. This step ends as soon as three Crop Trees are marked and a Fell is queued.',
       why: 'One grouped thinning shares the contractor\'s minimum fee across every stem in it. Whether this plan actually earns more than it costs is something the quote shows you in the next step: read the net cash there before you approve.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK,
         Object.freeze({ id: 'cropTreeCountAtLeast', params: Object.freeze({ min: 3 }) }),
@@ -97,8 +104,8 @@ export const LESSON = Object.freeze({
       kind: 'action',
       title: 'Checking Income, Costs & Basal Area',
       prompt: 'Review the financial quote and approve the plan.',
-      note: 'Open the Work Plan and read the quote as a whole: the number of stems, the timber volume, the contractor fee, the estimated income, the net cash and the basal-area reduction. In this chapter, aim to keep the reduction within about 15–20%—that is teaching guidance for a steady thinning, not a rule the game enforces. When the numbers make sense to you, approve the plan.',
-      how: 'Open the Work Plan tab (top right). Read the quote, check each Fell row\'s destination, and look at the projected basal-area reduction. If the net cash looks poor, add or remove trees or change destinations first. Then click Approve.',
+      note: 'Open the Work Plan, decide where each felled stem goes, and then read the quote as a whole: the number of stems, the timber volume, the contractor fee, the estimated income, the net cash and the basal-area reduction. In this chapter, aim to keep the reduction within about 15–20%—that is teaching guidance for a steady thinning, not a rule the game enforces. When the numbers make sense to you, approve the plan.',
+      how: 'Open the Work Plan tab (top right). First inspect the destination on each Fell row (Sell, Keep or Deadwood): switch a small, poor stem to Deadwood or Keep if you wish, and leave the rest on Sell. Then read the quote and the projected basal-area reduction. If the net cash looks poor, add or remove trees or change destinations. Only then click Approve.',
       why: 'Approving freezes the quote, so this is the moment to check that the visit is worth paying for and that the cut is not too heavy for the stand. Changing the plan is easy now and impossible once the work is done.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'quoteShown' }), Object.freeze({ id: 'planApproved' })]) }),
       spotlight: 'workplan',

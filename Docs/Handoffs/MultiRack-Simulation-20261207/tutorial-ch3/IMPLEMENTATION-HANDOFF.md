@@ -210,3 +210,55 @@ The Chapter 3 and encyclopedia suites emitted Node's experimental localStorage w
 - `historyOpened` is not latched. If History is open when the year advances, the step completes on that render; if not, the player opens it afterwards. Neither path has been observed.
 - Chapter 1's "permanent" Habitat wording (R2 note) is outside this lane and unchanged.
 - R2 has not been independently re-reviewed.
+
+## REPAIR R3
+
+Base `638a49de`. Source: `INDEPENDENT-REVIEW-R3.md` on the review branch at `9534cb5f` (NEEDS CHANGES). This is a copy-only change. No change was made to `checks.js`, `runner.js`, curriculum, engine or any shared file. Check ids, step ids, prompts and step order are unchanged.
+
+### Findings
+
+- **#9 (MINOR, NOT FIXED in R2) — Step 4's destination instruction could still be overtaken.** On a reused starter that already has two Crop Trees, step 4 completes as soon as a third Crop Tree and a pending Fell exist. The runner then auto-advances before the player reaches step 4's "open the Work Plan and inspect the destination" sentence. **Fixed by moving the destination inspection into step 5.** Step 5 ends only on an explicit Approve, which is the last action in its copy, so the instruction cannot be overtaken.
+  - Step 4 (`propose-release`) `how` now covers only marking: Retain as Crop Tree, tick its rivals, Add to Fell plan, and repeat until at least three are marked. It adds a forward pointer: "New Fell rows start on Sell & Extract; you will choose each row's destination in the next step, before you approve." The destination-inspection sentence is removed. The `note`, with 3–5 Crop Trees, 1–2 direct crown competitors and commercial volume on Sell & Extract, is unchanged.
+  - Step 5 (`review-quote`) `how` now runs in this order. First, inspect the destination on each Fell row (Sell, Keep or Deadwood); optionally switch a small, poor stem to Deadwood or Keep. Then read the quote and the projected basal-area reduction, adjusting trees or destinations if the net cash looks poor. Only then click Approve. The `note` now opens "Open the Work Plan, decide where each felled stem goes, and then read the quote as a whole".
+- **#10 (NEW MINOR) — Step 7 can ask for one more year.** Recorded, not redesigned. A year advanced between the fell and step 7 opening is already inside step 7's baseline. Examples are a fell executed early while step 4 is active, or Pause on step 6, fell, advance, then Resume. That year does not count, so the player may need to advance one more year. This is the accepted cost of the owner-approved post-execution baseline. It fails closed: step 7 can never complete early and never credits time advanced before the fell. The lesson's header comment now states this. **This replaces the R2 "Still unverified" line saying one year past the fell is always enough:** it is enough only when step 7 opens before any further advance.
+
+### Test changes (`tests/tutorial-ch3/chapter3.test.mjs`)
+
+- Removed the R2 assertions that pinned step 4's old inspect-before-repeat wording and its indexOf ordering.
+- Added negative checks: step 4's prompt and `how` must not ask the player to inspect a destination (`/inspect[^.]*destination/i`), and step 4 must not carry the "switch a small, poor stem" choice. The marking-goal assertion now also requires Sell & Extract in the step 4 note, and step 4 must still name Retain as Crop Tree and Add to Fell plan.
+- Added a positive ordering check: step 5's `how` contains "First inspect the destination on each Fell row (Sell, Keep or Deadwood)" before "Then read the quote", which comes before "click Approve". It also carries the optional Deadwood/Keep switch.
+- No negative case was weakened or deleted. The fabricated-score ban and its self-test, and the `baselineFrom` split guard, are unchanged. The group count stays at 19.
+
+### Gates (working tree before the R3 commit; the committed tree is identical)
+
+Node v26.13.1 from mapped `Z:`. dotnet via `~/.dotnet/dotnet` in WSL. All runs exited 0.
+
+| Command | Result |
+| --- | --- |
+| `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | `Build succeeded.` `0 Warning(s)` `0 Error(s)` |
+| `node build/2d-gate/module-graph.mjs` | `MODULE-GRAPH PASS: 39 modules, acyclic, all reachable from main.js, 1 module script tag` |
+| `node tests/intro-three-page/check-intro-contract.mjs` | `INTRO-CONTRACT-SUMMARY checks=128 failed=0` |
+| `node tests/tutorial-planting/chapter2.test.mjs` | `52 tutorial-planting assertions PASS` |
+| `node tests/tutorial-ch3/chapter3.test.mjs` | `PASS chapter3: 19 assertion groups` |
+| `node tests/encyclopedia/encyclopedia.test.mjs` | `ENCYCLOPEDIA-TEST-SUMMARY checks=29 failed=0` |
+| `node tests/theme/theme.test.mjs` | `PASS 27 checks` |
+| `git diff --check` | clean |
+| `.p0ref/SitkaLab.Core.dll` sha256 before/after build | `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` (unchanged) |
+| Prompt lengths | 49 / 46 / 50 / 45 / 48 / 47 / 44 (unchanged, max 55) |
+
+Node's experimental localStorage warning appeared in the Chapter 3 and encyclopedia suites.
+
+**Mutation guards.** These ran in a scratch copy of the lab tree in Windows `%TEMP%`, excluding `bin`, `obj`, `.p0ref` and `node_modules`. The copy was deleted afterwards, and the lesson hash after restore matched the original. The lane worktree was never mutated.
+
+| Mutation | Before | With mutation | After restore |
+| --- | --- | --- | --- |
+| "The game awards 5 points for each Habitat Tree." appended to step 3's `why` | exit 0, 19 groups | exit 1, line 103: `no fabricated score claim matching /\bawards?\b[^.]*\bpoints?\b/i` | exit 0, 19 groups |
+| `baselineFrom: 'propose-release'` re-added to `advance-and-review` | exit 0, 19 groups | exit 1, line 217: `advance-and-review uses its own post-execution baseline` | exit 0, 19 groups |
+| (extra) R2-style "inspect that row's destination buttons" sentence re-added to step 4 | exit 0, 19 groups | exit 1, line 130: `step 4 does not ask the player to inspect a destination (it can be overtaken)` | exit 0, 19 groups |
+
+### Still unverified
+
+- No rendered browser playthrough and no engine-backed run of steps 4–7. The R3 reviewer's runner probes are the only exercise of real runner transitions; this repair did not re-run them.
+- Step 5's destination ordering is copy only. Nothing gates on the player actually inspecting or changing a destination, because no engine check reads a Fell row's destination.
+- Finding #10 is still present by design and was not tested with a new fixture.
+- R3 has not been independently re-reviewed.
