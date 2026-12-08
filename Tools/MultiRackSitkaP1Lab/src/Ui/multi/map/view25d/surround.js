@@ -8,6 +8,12 @@
 // back, and there is no forestry, ecology or money maths. The hedge "species" (hawthorn, blackthorn, hazel, holly) and the
 // field uses are visual conventions only and make no ecological claim.
 //
+// Hedgerows are DRAWN only as individual trees and shrubs (hawthorn, sessile oak and beech in the sibling
+// 'surround-hedgerow-trees' group built by geometry.js, plus the stylised fallback crowns below). The layout still plans
+// every hedge plant along the perimeter, lane and field lines (that plan decides where the woodland entrance opening goes
+// and keeps everything clear of the racks and roads), but those plants are never drawn as overlapping green lumps: a run
+// of them read as one smooth green tube or mound with the trees standing inside it (task multi-2d-hedgerow-deblob-v1).
+//
 // Where things go is a pure, deterministic derivation from the displayed areas' footprint: the UNION of their rack polygons
 // (the same polygons geometry.js draws), whose outside contour the perimeter hedge, the near-edge ground drop and every
 // placement clearance follow. An area's square map extent is only a fallback for an area with no usable polygon. No
@@ -1263,12 +1269,8 @@ export function createSurroundAssets() {
     range: { value: new Vector4(SURROUND_MIST.nearShare, SURROUND_MIST.hazeStartM, SURROUND_MIST.hazeEndM, SURROUND_MIST.fullM) },
     box: { value: new Vector4(0, 0, 0, 0) }, // footprint in scene x / z: (minX, minZ, maxX, maxZ)
   };
-  const hedgeTops = { hawthorn: 'hedgeTop', blackthorn: 'blackthornTop', hazel: 'hazelTop', holly: 'hollyTop' };
+  // No hedge lump shapes: hedgerows are drawn only as individual trees and shrubs (see the file header).
   const geometries = {};
-  SURROUND_HEDGE_SPECIES.forEach((species, k) => {
-    geometries['hedge-' + species + '-near'] = blobGeometry(81 + k * 2, 1, 0.16, P('hedgeLow'), P(hedgeTops[species]));
-    geometries['hedge-' + species + '-far'] = blobGeometry(82 + k * 2, 0, 0.14, P('hedgeLow'), P(hedgeTops[species]));
-  });
   geometries['tree-near-a'] = broadleafGeometry(91, 1, P('bark'), P('leafLow'), P('leafTop'), 'surround-tree-near-a');
   geometries['tree-near-b'] = broadleafGeometry(95, 1, P('bark'), scale3(P('leafLow'), 0.92), mix3(P('leafTop'), P('hazelTop'), 0.6), 'surround-tree-near-b');
   geometries['tree-far'] = broadleafGeometry(93, 0, P('bark'), P('leafLow'), P('leafTop'), 'surround-tree-far');
@@ -1427,7 +1429,7 @@ function paintGround(layout, size) {
       data[o] = Math.round(data[o] * k); data[o + 1] = Math.round(data[o + 1] * k); data[o + 2] = Math.round(data[o + 2] * k);
     }
   };
-  for (const h of layout.hedges) shadow(h.xM, h.zM, h.sx * 0.9, h.sy * 1.6, 0.14);
+  // Planned hedge plants are not drawn, so they paint no shadow either (a line of them painted a dark ribbon on the grass).
   for (const t of layout.trees) shadow(t.xM, t.zM, t.h * 0.42, t.h, 0.2);
   return data;
 }
@@ -1662,16 +1664,9 @@ export function buildSurroundLayer(layout, assets, options = {}) {
     dummy.scale.set(it.sx, it.sy, it.sz);
   };
 
-  // Hedges: perimeter shrubs always in the rounder "near" shape; other hedges near / far by distance from the stand.
-  const hedgeLists = {};
-  for (const h of layout.hedges) {
-    const near = h.group === 'perimeter' || distanceOutsideFootprint(fp, h.xM, h.zM) < 50;
-    const key = 'hedge-' + h.species + (near ? '-near' : '-far');
-    (hedgeLists[key] || (hedgeLists[key] = [])).push(h);
-  }
-  for (const key of Object.keys(hedgeLists).sort()) {
-    add(instanced(assets.geometries[key], assets.materials.matte, hedgeLists[key], (d, it) => placeSized(d, it, groundAt(it.xM, it.zM) - 0.3), 'surround-' + key));
-  }
+  // Hedges: the planned hedge plants (layout.hedges) are deliberately NOT drawn. Overlapping lumps along a line read as one
+  // smooth green tube or mound with the hedgerow trees standing in it; hedgerows now show only as the individual trees and
+  // shrubs below and in the sibling 'surround-hedgerow-trees' group.
 
   // Trees: near ones split between two crown shapes, distant ones in the low-detail shape, willows by the stream.
   // The three broadleaf meshes serve as the fallback while realistic hedgerow tree textures are pending or failed;
@@ -1733,9 +1728,12 @@ export function buildSurroundLayer(layout, assets, options = {}) {
       source: fp.source, outlines: fp.outlines.length, outsideBoundaryM: r3(fp.boundaryM) }),
     perimeterHedge: Object.freeze({ plants: perimeterPlants.length, sides: layout.perimeter.sides, species: layout.perimeter.species,
       offsetM: dims.hedgeOffsetM, loops: layout.perimeter.loops, follows: layout.perimeter.follows,
-      continuous: layout.perimeter.continuous, gate: false, surveyLine: false, cornerPegs: false, entrance: layout.perimeter.entrance }),
+      continuous: layout.perimeter.continuous, gate: false, surveyLine: false, cornerPegs: false, entrance: layout.perimeter.entrance,
+      // The hedge line is planned (plants, entrance) but drawn only as individual hedgerow trees and shrubs.
+      drawnAs: 'individual trees and shrubs' }),
     accessRoad,
     hedgePlants: layout.hedges.length,
+    hedgeLumpsDrawn: 0,
     trees: layout.trees.length,
     cattle: layout.cattle.length,
     groundVertices: nx * nz,

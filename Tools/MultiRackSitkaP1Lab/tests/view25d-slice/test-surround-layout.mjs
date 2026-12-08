@@ -178,14 +178,15 @@ for (const [name, make] of FIXTURES) {
   const corners = ringsOf(twoRacks()).flat();
   const nearCorner = l.hedges.concat(l.trees).filter((h) => corners.some(([x, z]) => Math.hypot(h.xM - x, h.zM - z) < D.innerClearanceM));
   ok(nearCorner.length === 0, `no object stands on a rack polygon corner (${corners.length} corners)`);
-  // A vertical ray straight through a north hedge plant: the stock InstancedMesh routine hits it, the layer's own does not.
-  const plant = l.hedges.find((h) => h.group === 'perimeter' && h.side === 'north');
+  // A vertical ray straight through a woodland-edge hedgerow tree (hedge lumps are no longer drawn): the stock InstancedMesh
+  // routine hits it, the layer's own does not.
+  const edgeTree = l.trees.find((t) => t.kind === 'standard');
   layer.rootGroup.updateMatrixWorld(true);
-  const rc = new Raycaster(new Vector3(plant.xM, 100, -plant.zM), new Vector3(0, -1, 0));
+  const rc = new Raycaster(new Vector3(edgeTree.xM, 100, -edgeTree.zM), new Vector3(0, -1, 0));
   const stock = [];
   layer.rootGroup.traverse((o) => { if (o.isInstancedMesh) InstancedMesh.prototype.raycast.call(o, rc, stock); });
   ok(stock.length > 0 && rc.intersectObject(layer.rootGroup, true).length === 0,
-    `surround objects are never raycast targets (a ray through a hedge plant: ${stock.length} geometric hits, 0 reported)`);
+    `surround objects are never raycast targets (a ray through a woodland-edge ${edgeTree.model} tree: ${stock.length} geometric hits, 0 reported)`);
   layer.dispose();
 }
 

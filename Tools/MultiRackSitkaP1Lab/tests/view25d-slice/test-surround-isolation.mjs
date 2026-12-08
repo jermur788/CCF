@@ -160,15 +160,20 @@ const assets = createSurroundAssets();
     checkGround(name, layer, areas, slope);
     layer.dispose();
   }
-  // Hedge plants are sunk into the ground they stand on (no floating lumps on the slope).
-  const hedgeMesh = sloped.rootGroup.children.find((o) => o.isInstancedMesh && o.name.startsWith('surround-hedge-'));
-  const m = hedgeMesh.instanceMatrix.array;
-  let sunk = true;
-  for (let i = 0; i < hedgeMesh.count; i++) {
-    const x = m[i * 16 + 12], y = m[i * 16 + 13], zM = -m[i * 16 + 14];
-    if (Math.abs(y - (sloped.groundAt(x, zM) - 0.3)) > TOL) sunk = false;
+  // No hedge lump meshes are drawn (hedgerows show only as individual trees); the stylised trees are sunk 0.1 m into the
+  // ground they stand on (no floating crowns on the slope).
+  ok(!sloped.rootGroup.children.some((o) => o.name.startsWith('surround-hedge')), 'no hedge lump mesh drawn on a slope');
+  const treeMeshes = sloped.rootGroup.children.filter((o) => o.isInstancedMesh && o.name.startsWith('surround-tree-'));
+  let sunk = true, sunkCount = 0;
+  for (const mesh of treeMeshes) {
+    const m = mesh.instanceMatrix.array;
+    for (let i = 0; i < mesh.count; i++) {
+      const x = m[i * 16 + 12], y = m[i * 16 + 13], zM = -m[i * 16 + 14];
+      if (Math.abs(y - (sloped.groundAt(x, zM) - 0.1)) > TOL) sunk = false;
+      sunkCount += 1;
+    }
   }
-  ok(sunk, `hedge plants sit 0.3 m into the drawn ground on a slope (${hedgeMesh.name}: ${hedgeMesh.count})`);
+  ok(sunk && sunkCount > 0, `stylised hedgerow / field trees sit 0.1 m into the drawn ground on a slope (${treeMeshes.length} meshes, ${sunkCount} trees)`);
   sloped.dispose();
   // areaBounds helper: clamps into the nearest area rectangle (scene z = -zM) and reads that area's sampler.
   const bounds = new Map([
@@ -209,11 +214,14 @@ const assets = createSurroundAssets();
       if (x < -150) farChecked += 1;
     }
     ok(below === 0 && farChecked > 100, `${name}: all ${lane.count} lane vertices sit >= 0.02 m above the drawn ground triangles (lowest ${worst.toFixed(4)} m; ${farChecked} in the far field west of X = -150 m)`);
-    const hedgeMesh = layer.rootGroup.children.find((o) => o.isInstancedMesh && o.name.startsWith('surround-hedge-'));
-    const m = hedgeMesh.instanceMatrix.array;
-    let off = 0;
-    for (let i = 0; i < hedgeMesh.count; i++) if (Math.abs(m[i * 16 + 13] - (drawn(m[i * 16 + 12], -m[i * 16 + 14]) - 0.3)) > 1e-3) off += 1;
-    ok(off === 0, `${name}: hedge plants sit 0.3 m into the drawn ground triangles (${hedgeMesh.name}: ${hedgeMesh.count})`);
+    const treeMeshes = layer.rootGroup.children.filter((o) => o.isInstancedMesh && o.name.startsWith('surround-tree-'));
+    let off = 0, count = 0;
+    for (const mesh of treeMeshes) {
+      const m = mesh.instanceMatrix.array;
+      for (let i = 0; i < mesh.count; i++, count++) if (Math.abs(m[i * 16 + 13] - (drawn(m[i * 16 + 12], -m[i * 16 + 14]) - 0.1)) > 1e-3) off += 1;
+    }
+    ok(off === 0 && count > 0 && !layer.rootGroup.children.some((o) => o.name.startsWith('surround-hedge')),
+      `${name}: no hedge lump mesh; stylised trees sit 0.1 m into the drawn ground triangles (${treeMeshes.length} meshes, ${count} trees)`);
     layer.dispose();
   }
 }
