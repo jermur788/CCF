@@ -87,7 +87,7 @@ function staticSuite() {
     'the introduction names beech, its shade tolerance and the shelters');
   assert.ok(/Sessile oak needs far brighter light/i.test(intro) && /You can still plant oak now/i.test(intro),
     'the introduction states the oak trade-off without locking oak out');
-  assert.ok(/never replaces it/i.test(intro), 'the introduction says the stage keeps the open woodland');
+  assert.ok(/Scenario 1 starter woodland/i.test(intro), 'the introduction names the required woodland');
   const inspectGap = LESSON.steps.find((step) => step.id === 'inspect-gap');
   assert.ok(/dappled pockets of Low to Moderate light suit beech now; oak needs much brighter light/i.test(inspectGap.note),
     'the gap step matches each species to the light it needs');
@@ -103,8 +103,8 @@ function staticSuite() {
   ok('Stage 3 teaches beech underplanting in dappled light, states the early-oak trade-off and keeps the thinning cycle going');
 
   // Chapter 2 must never replace the player's woodland or hide the controls it asks them to use.
-  assert.equal('starter' in LESSON, false);
-  ok('no starter recipe: starting Chapter 2 keeps the current woodland');
+  assert.equal(LESSON.starter.economyEnabled, false);
+  ok('Stage 3 uses the Money-off Scenario 1 starter');
   assert.equal('simplify' in LESSON, false);
   ok('no simplify flag: Regeneration, Plant and Spot Clear controls stay visible');
 
@@ -124,11 +124,11 @@ function staticSuite() {
   const choose = LESSON.steps.find((step) => step.id === 'choose-planting');
   const review = LESSON.steps.find((step) => step.id === 'review-plant-plan');
   const advance = LESSON.steps.find((step) => step.id === 'advance-regen');
-  assert.equal(choose.check.id, 'broadleafPlantQueued');
-  assert.equal(review.check.id, 'plantingCompletedSinceBaseline');
+  assert.equal(choose.check.all[1].id, 'broadleafPlantQueued');
+  assert.equal(review.check.all[1].id, 'plantingCompletedSinceBaseline');
   assert.equal(review.baselineFrom, 'choose-planting');
   assert.equal(review.progress.kind, 'plantExecution');
-  assert.equal(advance.check.id, 'yearReachedReviewTarget');
+  assert.equal(advance.check.all[1].id, 'yearReachedReviewTarget');
   ok('planting, execution and review checks use engine-backed check ids');
 
   // ---- 3. check behaviour on synthetic engine snapshots ----------------------------------------------------------------
@@ -158,8 +158,8 @@ function staticSuite() {
   // planted === undefined: no whole-woodland evidence for the frame (not read yet, or the read failed).
   const snapshotOf = (ecology, over = {}, planted = undefined) => {
     const view = viewOf(over);
-    return { view, ecology, wholeWoodland: planted === undefined ? null : evidenceFor(view, planted), economyEnabled: true,
-      economy: null, recipe: null, reviewPreview: null };
+    return { view, ecology, wholeWoodland: planted === undefined ? null : evidenceFor(view, planted), economyEnabled: false,
+      economy: null, recipe: { presetId: null, ...LESSON.starter }, reviewPreview: null };
   };
 
   // broadleafPlantQueued: only a pending or approved Plant order for oak or beech counts.
@@ -300,12 +300,14 @@ function staticSuite() {
 
 
   // The chapter's own check specs, evaluated exactly as the runner evaluates them.
-  assert.equal(evaluateCheck(choose.check, snapshotOf({ pendingPlanting: [] }), null), false);
-  assert.equal(evaluateCheck(choose.check, snapshotOf({ pendingPlanting: [{ kind: 'Plant', speciesId: 'beech' }] }), null), true);
-  assert.equal(evaluateCheck(review.check, executed(), stepBaseline), true);
-  assert.equal(evaluateCheck(advance.check, snapshotOf(null, { source: { ecologicalYear: 45, annualRevision: 2, workRevision: 4 } }),
+  const bindStarter = (spec) => ({ all: spec.all.map((check) => check.id === 'woodlandIsStarter'
+    ? { id: check.id, params: { starter: LESSON.starter } } : check) });
+  assert.equal(evaluateCheck(bindStarter(choose.check), snapshotOf({ pendingPlanting: [] }), null), false);
+  assert.equal(evaluateCheck(bindStarter(choose.check), snapshotOf({ pendingPlanting: [{ kind: 'Plant', speciesId: 'beech' }] }), null), true);
+  assert.equal(evaluateCheck(bindStarter(review.check), executed(), stepBaseline), true);
+  assert.equal(evaluateCheck(bindStarter(advance.check), snapshotOf(null, { source: { ecologicalYear: 45, annualRevision: 2, workRevision: 4 } }),
     { reviewTargetYear: 45 }), true);
-  assert.equal(evaluateCheck(advance.check, snapshotOf(null, { source: { ecologicalYear: 41, annualRevision: 2, workRevision: 4 } }),
+  assert.equal(evaluateCheck(bindStarter(advance.check), snapshotOf(null, { source: { ecologicalYear: 41, annualRevision: 2, workRevision: 4 } }),
     { reviewTargetYear: 45 }), false);
   ok('the chapter check specs pass only on the intended engine state');
 
@@ -787,7 +789,7 @@ async function startCase(label, lessons = {}) {
   globalThis.fetch = world.fetch;
   browser.memory.set(STORAGE_KEY, JSON.stringify({ schemaVersion: 1, opening: 'none', activeLessonId: LESSON.lessonId, lessons, simplifyOverride: false }));
   const runner = await import('../../src/Ui/multi/tutorial/runner.js?case=' + encodeURIComponent(label));
-  Object.assign(state, { economyEnabled: true, economy: null, recipe: null, reviewPreview: null, competition: null, scenes: {}, standOverview: null });
+  Object.assign(state, { economyEnabled: false, economy: null, recipe: { presetId: null, ...LESSON.starter }, reviewPreview: null, competition: null, scenes: {}, standOverview: null });
   const ctx = { world, browser, runner, shown: ['MA-A'] };
   // ctx.pinned: a tab that has not re-read the woodland keeps publishing the frame it holds (R4: the original tab while a second tab
   // loads a save into the same session). Unset (default) the page always shows the current world, as every earlier case assumes.
