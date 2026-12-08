@@ -93,3 +93,54 @@ The suite mirrors the runner's private `bindCheck` (which injects `lesson.starte
 - No engine-backed run of steps 4–6: checks were exercised only on synthetic snapshots.
 - Copy length/layout on the Learn card and top bar not visually checked.
 - No independent review yet (the reviewer owns the review branch).
+
+---
+
+## REPAIR R1 (2026-12-08)
+
+Builder: Claude Opus 5.5, medium. Input: `INDEPENDENT-REVIEW.md` (review branch `review/multi-2d-tutorial-ch3-timber-habitat-v1` @ `1ab8e766`, verdict NEEDS CHANGES) and the owner decision on finding 2 (fix inside the fence). Started from `190dace2`. Code commit: `ac65f620`. Changed files: `src/Ui/multi/tutorial/lessons/03-timber-habitat.js` and `tests/tutorial-ch3/chapter3.test.mjs` only, plus this handoff. No shared file (runner.js, checks.js, curriculum.js, MultiRoutes.cs, csproj) and no Chapter 1/2 test was touched.
+
+Checkout note: the packet asked for a new worktree at `CCF-Multi-2D-TutorialCh3-Repair-20261207`, but `git worktree add` refused because the branch is already checked out at `CCF-Multi-2D-TutorialCh3-20261207`. That worktree was clean at `190dace2` with the same `.p0ref` (sha256 `9a99f781…34b3`, identical to the Integration-Recovered copy, same provenance file), so the repair was made there instead of forcing a second checkout of one branch.
+
+### Findings and changes
+
+1. **BLOCKING — Habitat Tree copy.** Step 3's note no longer says "permanently exempt" or "competitors are not thinned around it". It now says: while a tree is designated, the game refuses to fell or prune that stem; you can remove the designation; a Habitat Tree cannot also be a Crop Tree; the game does not automatically protect the trees around it, because release is planned around Crop Trees, so the forester decides deliberately which neighbours to leave. Step 3's how names the **Remove Habitat Designation** button. Sources: `MultiAreaContinuation.Commands.Habitat.cs` (mark/unmark, session-only), `.Plan.cs` (`HabitatTreeRetained`, `HabitatTreePruneExcluded`), `inspector.js` `renderHabitatControl`.
+2. **MAJOR — Step 6 stall / wrong-year credit (owner decision: fix inside the fence).** Step 6's check is now `woodlandIsStarter` + `fellExecutedSinceBaseline` + **`yearAdvancedSinceBaseline`** + `historyOpened`; `yearReachedReviewTarget` is removed. `baselineFrom: 'propose-release'` is kept, so both the execution evidence and the year compare against the pre-work state. **The engine check is now "time has moved past the year the thinning was planned in", not "reached the engine's review target".** (The packet called it the 5-year target; the review cites the engine's four-year rule in `MultiAreaTimePacing.cs`. I did not re-derive the interval, so no number is claimed here.) Reason: the engine's suggested review year changes when the fell is executed (the reviewer's probe saw it move from Year 29 to Year 32), so a target captured before the work could stall the step or credit the wrong year. The copy still tells the player to open the Advance Year menu and advance to the review year it names ("Skip to Review · Year …"); the check is deliberately more lenient than that instruction (one year advanced is enough).
+3. **MAJOR — Starting the chapter.** Intro and step 1 no longer claim starting replaces the woodland. The intro says the chapter offers a button to create the starter if the open woodland is not it, and that a matching starter already open is used as it is, so its year and cash may differ. Step 1's note ties €12,000 to a newly created starter and warns that a reused one may differ; its how says to click **Create the starter woodland** first if offered. The lesson header comment was corrected to match. No runner code changed.
+4. **MAJOR — Step 2 impossible ask.** Prompt changed to "Read the three destinations for a felled stem." (46 chars). The how says the Work Plan is still empty, that the destination buttons live on each Fell row in the Work Plan tab, shown compactly as Sell, Keep and Deadwood with the full names in the accessible name and tooltip, and points forward to step 4. The "Left on site as fallen deadwood" quotation (alternate renderer only) was removed. Step 4's how now carries the hands-on instruction: open the Work Plan, inspect a Fell row's destination buttons, optionally switch a small poor stem to Deadwood or Keep.
+5. **MINOR — Progress panel.** Step 6's `progress: planExecution` block is removed, so the shared 15–25% chrome no longer contradicts step 5's 15–20% teaching band. Step 4's note now says the timber "contributes towards the visit"; step 2's why says "Selling contributes towards the visit". The quote remains what establishes whether the sale covers it.
+6. **MINOR — Test.**
+   - Removed the "permanently exempt" / "competitors are not thinned" pins; asserts the corrected Habitat wording and that neither "permanent" nor "competitors are not thinned" appears.
+   - Added a hard-ban list of fabricated score phrasings (`awards … points`, `+N points`, `N points`, `biodiversity points`, `habitat score`, `scores the habitat`, `points for each habitat/deadwood/snag`) with no negation exception, plus a self-test that the guard catches the reviewer's mutation and the other named phrasings. To keep the ban absolute, step 2's "does not give a felled stem a habitat score" became "does not rate a felled stem for its wildlife value".
+   - Relabelled the step 4 group to "a non-empty pending list", with a comment that `pendingFellPresent` checks list length only.
+   - Step 6: check ids updated; `yearReachedReviewTarget` removed from the allowed list and asserted absent from every step; baseline comes straight from `captureBaseline` with no hand-inserted `reviewTargetYear`; new negative cases (same year, earlier year, no baseline, null baseline year, executed but no year advanced) and a case showing completion is identical whether the baseline target is null, 29 or 32.
+   - Asserts no step has a `progress` block, plus the new start-path, step 2/4 and "contributes towards" wording.
+   - Comment that the `MultiRoutes.cs` / csproj substring checks are registration-by-inspection, not a served-page test.
+   - Group count stays 18 (assertions were added inside existing groups); no other assertion was weakened.
+
+### Gates (run at `ac65f620`)
+
+Node v26.13.1 from the mapped `Z:` drive; dotnet via `~/.dotnet/dotnet` in WSL.
+
+| Command | Result |
+| --- | --- |
+| `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | `Build succeeded.` `0 Warning(s)` `0 Error(s)` |
+| `node build/2d-gate/module-graph.mjs` | `MODULE-GRAPH PASS: 39 modules, acyclic, all reachable from main.js, 1 module script tag` |
+| `node tests/intro-three-page/check-intro-contract.mjs` | `INTRO-CONTRACT-SUMMARY checks=128 failed=0` |
+| `node tests/tutorial-planting/chapter2.test.mjs` | `52 tutorial-planting assertions PASS` |
+| `node tests/tutorial-ch3/chapter3.test.mjs` | `PASS chapter3: 18 assertion groups` |
+| `node tests/encyclopedia/encyclopedia.test.mjs` | `ENCYCLOPEDIA-TEST-SUMMARY checks=29 failed=0` |
+| `node tests/theme/theme.test.mjs` | `PASS 27 checks` |
+| `git diff --check` | clean |
+| `.p0ref/SitkaLab.Core.dll` sha256 after build | `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` (unchanged) |
+
+**Mutation guard.** With "The game awards 5 points for each Habitat Tree." injected after step 3's first sentence in the working tree, the suite failed (exit 1): `AssertionError [ERR_ASSERTION]: no fabricated score claim matching /\bawards?\b[^.]*\bpoints?\b/i`. After `git checkout --` of the lesson the tree was clean and the suite passed again (`PASS chapter3: 18 assertion groups`, exit 0).
+
+### Still unverified
+
+- No browser or rendered playthrough; no engine-backed run of steps 4–6. The step 6 change is proven only on synthetic snapshots through the real `evaluateCheck`; the runner's baseline handoff was not re-probed.
+- Step 6 now completes once one year has passed after execution with History open, even if the player stops short of the review year the copy names. This is the accepted trade-off of the owner decision.
+- The "Skip to Review · Year …" label in step 6's how matches `time-history.js` source; not seen on screen.
+- Earlier §4 note on Leave as Deadwood availability: the independent review traced that the Money-on starter path initialises Stage 4, so the option should be accepted; still not observed in a running page.
+- Earlier §4 note on `reviewTargetYear` filling lazily no longer applies to step 6, which does not read it.
+- Not independently re-reviewed.
