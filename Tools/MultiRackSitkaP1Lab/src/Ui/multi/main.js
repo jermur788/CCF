@@ -156,6 +156,9 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (!areaId || !treeId || !livingIn(areaId, treeId)) return null;
     const item = itemOf(areaId, treeId);
     if (!item || !item.isCrop) return null;
+    // The view draws nothing for a tree without a recorded height or crown radius, so it offers no opener for one either.
+    const tree = treeIn(areaId, treeId);
+    if (!tree || !Number.isFinite(tree.heightM) || !Number.isFinite(item.radiusM)) return null;
     const report = currentReport();
     if (!report || report.targetTreeId !== treeId || !Array.isArray(report.topFive)) return null;
     return { areaId, treeId, report };
@@ -181,15 +184,28 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     notice.hidden = !message;
   }
 
-  // Display inputs only: the frame items of the active rack and of every other rack drawn in the same frame (racks share one
-  // world position frame, so a neighbour across a rack line is still a neighbour), plus the engine report's topFive entries,
-  // unchanged and in engine order.
+  // Display inputs only: the frame items of the active rack first, then those of every other rack in the woodland - whether or
+  // not the stand map shows that rack right now (single-rack view or a narrow window hides some) - built by the same
+  // buildAreaFrame the map uses. Racks share one world position frame, so a neighbour across a rack line is still a neighbour.
+  // Plus the engine report's topFive entries, unchanged and in engine order.
   function turntableFrameData(target) {
     const frame = buildMapFrame();
     const items = [];
     if (frame.activeArea && frame.activeArea.areaId === target.areaId) {
-      const racks = [frame.activeArea, ...(frame.visibleAreas || []).filter((a) => a.areaId !== target.areaId)];
-      for (const rack of racks) items.push(...rack.items);
+      const built = new Map([frame.activeArea, ...(frame.visibleAreas || [])].map((a) => [a.areaId, a]));
+      let ctx = null;
+      items.push(...frame.activeArea.items);
+      for (const area of allAreas()) {
+        if (area.areaId === target.areaId) continue;
+        let rack = built.get(area.areaId);
+        if (!rack) {
+          const view = areaView(area.areaId);
+          if (!view) continue;
+          if (!ctx) ctx = mapAreaContext(deadwoodLifecycle(), currentJuvenile());
+          rack = buildAreaFrame(view, ctx);
+        }
+        items.push(...rack.items);
+      }
     }
     const competition = frame.competition && frame.competition.targetTreeId === target.treeId
       ? { targetTreeId: frame.competition.targetTreeId, topFive: target.report.topFive }
@@ -210,12 +226,16 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     'no-recorded-size': 'no recorded size, so not drawn',
   });
 
-  // Header, counts and the accessible competitor list ("1 — R3-215 · 32.4%"); a share appears only when the engine sent one.
+  // Header, counts and the accessible competitor list ("1 — R3-215 · 32.4%"); a share appears only when the engine sent one,
+  // also on a competitor the view cannot draw ("4 — R3-118 · 9.5% · no recorded size, so not drawn").
+  function turntableShareText(c) {
+    return Number.isFinite(c.sharePercent) ? ' · ' + fixed(c.sharePercent, 1) + '%' : '';
+  }
   function fillTurntableOverlay(model, mod) {
     byId('turntable-subject').textContent = model.crop.label + ' · ' + model.crop.speciesLabel;
     const rows = [
-      ...model.competitors.map((c) => ({ rank: c.rank, text: c.rank + ' — ' + c.tree.label + (Number.isFinite(c.sharePercent) ? ' · ' + fixed(c.sharePercent, 1) + '%' : '') })),
-      ...model.competitorsNotDrawn.map((c) => ({ rank: c.rank, text: c.rank + ' — ' + (c.label || treeLabel(c.treeId)) + ' · ' + (TURNTABLE_NOT_DRAWN[c.reason] || 'not drawn') })),
+      ...model.competitors.map((c) => ({ rank: c.rank, text: c.rank + ' — ' + c.tree.label + turntableShareText(c) })),
+      ...model.competitorsNotDrawn.map((c) => ({ rank: c.rank, text: c.rank + ' — ' + (c.label || treeLabel(c.treeId)) + turntableShareText(c) + ' · ' + (TURNTABLE_NOT_DRAWN[c.reason] || 'not drawn') })),
     ].sort((a, b) => a.rank - b.rank); // back into engine order after joining the drawn and not-drawn entries
     byId('turntable-competitors').replaceChildren(...(rows.length ? rows.map((r) => el('li', null, r.text)) : [el('li', null, 'The simulator lists no competitors for this tree.')]));
     const n = model.counts;
@@ -296,11 +316,16 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (turntableHandle && turntableHandle.setViewMode(mode)) setTurntablePressed(TURNTABLE_VIEW_BUTTONS, mode);
   }
 
-  // While the overlay is open it is the only layer: Esc closes it, Tab stays inside it, and no page shortcut runs.
+  // While the overlay is open it is the only layer: Esc closes it, Tab stays inside it, the arrow keys and + / - move the
+  // camera (focus stays where it is), and no page shortcut runs.
   function onTurntableKey(event) {
     if (event.key === 'Escape') {
       event.preventDefault();
       closeTurntableView();
+      return;
+    }
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && turntableHandle && turntableHandle.stepCamera(event.key)) {
+      event.preventDefault(); // no page scroll and no browser zoom
       return;
     }
     if (event.key !== 'Tab') return;
@@ -725,6 +750,20 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     });
   }
 
+  // Shared inputs for buildAreaFrame (one rack's frame). Used by buildMapFrame and by the Crop Tree turntable, which needs the
+  // same frame items for every rack of the woodland, not only the racks the stand map currently shows.
+  function mapAreaContext(dl, selectedPj) {
+    return {
+      dl,
+      selectedPj,
+      spEco: scotsPineEcology(),
+      baEco: birchAlderEcology(),
+      moistureSite: currentMoistureSite(),
+      pendingPlantingsList: pendingPlantings(),
+      approvedPlantingsList: approvedPlantings(),
+    };
+  }
+
   function buildMapFrame(options) {
     const areasAll = allAreas();
     const areaId = state.areaId || null;
@@ -746,15 +785,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       report, selectedTree, reference, draftIds.join(','), visRaw.map((a) => a.areaId).join(','), dl,
     ]);
 
-    const ctx = {
-      dl,
-      selectedPj,
-      spEco: scotsPineEcology(),
-      baEco: birchAlderEcology(),
-      moistureSite: currentMoistureSite(),
-      pendingPlantingsList: pendingPlantings(),
-      approvedPlantingsList: approvedPlantings(),
-    };
+    const ctx = mapAreaContext(dl, selectedPj);
     const visibleAreas = visRaw.map((a) => buildAreaFrame(a, ctx));
     const activeArea = activeRaw
       ? (visibleAreas.find((a) => a.areaId === activeRaw.areaId) || buildAreaFrame(activeRaw, ctx))

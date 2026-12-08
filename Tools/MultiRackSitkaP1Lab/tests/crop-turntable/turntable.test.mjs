@@ -9,12 +9,19 @@
 //   radiusM gets no 3D record; the Crop Tree and competitors are never counted as neighbours; no report -> no model;
 // - constants: ghost opacities exactly 0.10 / 0.16 / 0.22 with subtle as default; the two named view modes;
 // - disposal: the resource tracker releases each handle exactly once, a second dispose is a no-op, and a failed open releases
-//   what it had created (the canvas it put in the host) before rethrowing.
+//   what it had created (the canvas it put in the host, and an acquired WebGL context when the renderer fails) before rethrowing;
+// - Control-key cleanup (repair round 1): with the real vendored OrbitControls on a DOM-like stand-in, no document key listener
+//   survives close over three cycles with Control held, nor after Control is released;
+// - keyboard orbit / zoom (repair round 1): the pure key mapping and the camera clamps;
+// - an undrawn engine competitor keeps its engine share (repair round 1).
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_LABELS, GHOST_OPACITY, GHOST_STRENGTHS, NEIGHBOUR_RADIUS_M, TURNTABLE_DISPLAY,
-  VIEW_MODES, buildTurntableModel, cameraFraming, createResourceTracker, groundRadiusOf, openTurntable,
+  CAMERA_KEY_STEPS, DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_LABELS, GHOST_OPACITY, GHOST_STRENGTHS, NEIGHBOUR_RADIUS_M,
+  TURNTABLE_DISPLAY, VIEW_MODES, applyCameraStep, buildTurntableModel, cameraFraming, cameraKeyStep, createResourceTracker,
+  createTurntableControls, groundRadiusOf, openTurntable, releaseWebGLContext,
 } from '../../src/Ui/multi/map/view25d/turntable.js';
+import { PerspectiveCamera } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+import { OrbitControls } from '../../src/Ui/multi/map/view25d/vendor/OrbitControls.js';
 
 let passed = 0;
 function check(name, fn) {
@@ -114,6 +121,16 @@ check('shares pass through verbatim; an absent share stays absent (never filled 
   const withReason = buildTurntableModel({ items, competition: { targetTreeId: 'R1-001', topFive: [{ treeId: 'R1-040', blockedReason: 'Please wait' }] } }, 'R1-001');
   assert.equal(withReason.competitors[0].blockedReason, 'Please wait');
   assert.equal(Object.hasOwn(withReason.competitors[0], 'sharePercent'), false);
+});
+
+check('an engine competitor that cannot be drawn keeps its engine share; an absent share stays absent', () => {
+  const [third, fourth] = model.competitorsNotDrawn;
+  assert.equal(third.sharePercent, 12, 'R1-777 keeps the engine share although it is not in this rack');
+  assert.equal(fourth.sharePercent, 9.5, 'R1-020 keeps the engine share although it has no recorded height');
+  const noShare = buildTurntableModel({ items, competition: { targetTreeId: 'R1-001', topFive: [{ treeId: 'R1-888' }, { treeId: 'R1-889', sharePercent: 0 }] } }, 'R1-001');
+  assert.equal(Object.hasOwn(noShare.competitorsNotDrawn[0], 'sharePercent'), false, 'no share invented');
+  assert.equal(noShare.competitorsNotDrawn[1].sharePercent, 0, 'a real zero share is kept');
+  assert.ok(Object.isFrozen(noShare.competitorsNotDrawn[0]));
 });
 
 check('competitor tree records copy the frame values unchanged', () => {
@@ -328,6 +345,146 @@ check('a failure while creating the renderer also releases what was created befo
   assert.ok(!tracker.releasedLabels().includes('renderer'), 'no renderer was created, so none is released');
   assert.equal(tracker.size, 0);
   assert.equal(host.children.length, 0);
+});
+
+check('a renderer that fails to build after the context was acquired: context loss requested, host empty, error rethrown', () => {
+  const host = fakeHost();
+  let losses = 0;
+  const requested = [];
+  const gl = {
+    getExtension(name) {
+      requested.push(name);
+      return name === 'WEBGL_lose_context' ? { loseContext() { losses += 1; } } : null;
+    },
+  }; // no getParameter etc., so the real WebGLRenderer constructor throws part-way
+  const canvas = fakeCanvas(gl);
+  const tracker = createResourceTracker();
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    assert.throws(() => openTurntable({ host, model, createCanvas: () => canvas, tracker }), TypeError);
+  } finally {
+    console.error = originalError;
+  }
+  assert.equal(losses, 1, 'WEBGL_lose_context.loseContext() requested exactly once');
+  assert.ok(requested.includes('WEBGL_lose_context'));
+  assert.equal(host.children.length, 0);
+  assert.equal(tracker.disposed, true);
+  assert.deepEqual(tracker.releasedLabels(), ['host-canvas']);
+  assert.equal(releaseWebGLContext({}), false, 'a context without the extension is skipped quietly');
+  assert.equal(releaseWebGLContext(null), false);
+  assert.equal(releaseWebGLContext({ getExtension() { throw new Error('lost'); } }), false);
+});
+
+// ---- Control-key listener cleanup with the real vendored OrbitControls ----------------------------------------------------
+// A DOM-like stand-in: a document root that counts listeners by (type, capture), and canvases whose getRootNode() is the
+// document while attached and the canvas itself once removed (what a browser does).
+function listenerTarget() {
+  const entries = [];
+  const captureOf = (options) => (typeof options === 'boolean' ? options : Boolean(options && options.capture));
+  return {
+    addEventListener(type, fn, options) {
+      const capture = captureOf(options);
+      if (!entries.some((e) => e.type === type && e.fn === fn && e.capture === capture)) entries.push({ type, fn, capture });
+    },
+    removeEventListener(type, fn, options) {
+      const capture = captureOf(options);
+      const i = entries.findIndex((e) => e.type === type && e.fn === fn && e.capture === capture);
+      if (i >= 0) entries.splice(i, 1);
+    },
+    dispatch(type, event) { for (const e of entries.filter((x) => x.type === type)) e.fn(event); },
+    count(type) { return entries.filter((e) => (type ? e.type === type : true)).length; },
+  };
+}
+function stubDocument() { return listenerTarget(); }
+function stubCanvas(doc) {
+  const canvas = Object.assign(listenerTarget(), {
+    attached: true, style: {}, clientWidth: 800, clientHeight: 500, ownerDocument: doc,
+    getRootNode() { return this.attached ? doc : this; },
+    remove() { this.attached = false; },
+  });
+  return canvas;
+}
+const controlDown = { key: 'Control' };
+
+check('stand-in reproduces the vendored leak: dispose + detach while Control is held leaves a document keyup listener', () => {
+  const doc = stubDocument();
+  const canvas = stubCanvas(doc);
+  const controls = new OrbitControls(new PerspectiveCamera(42, 1, 0.1, 500), canvas);
+  doc.dispatch('keydown', controlDown);
+  assert.equal(doc.count('keyup'), 1, 'Control down adds the keyup interceptor');
+  controls.dispose();
+  canvas.remove();
+  doc.dispatch('keyup', controlDown); // the vendor handler now removes from the detached canvas, not the document
+  assert.equal(doc.count('keyup'), 1, 'vendored controls alone leave the listener behind (the bug the turntable guards)');
+});
+
+check('turntable controls: no document key listener survives close, Control held or not, over three cycles and after release', () => {
+  const doc = stubDocument();
+  const counts = [];
+  for (let cycle = 0; cycle < 3; cycle++) {
+    const canvas = stubCanvas(doc);
+    const tracker = createResourceTracker();
+    const track = (label, resource) => tracker.add(label, resource);
+    track('host-canvas', () => canvas.remove()); // registered first, so released last (as in openTurntable)
+    const controls = createTurntableControls(new PerspectiveCamera(42, 1, 0.1, 500), canvas, track);
+    assert.equal(controls.enablePan, false);
+    assert.equal(doc.count('keydown'), 1, 'the controls watch the document for Control while open');
+    doc.dispatch('keydown', controlDown); // Control is held when the view closes
+    assert.equal(doc.count('keyup'), 1);
+    tracker.disposeAll();
+    assert.equal(canvas.attached, false, 'canvas detached');
+    assert.equal(canvas.count(), 0, 'no listener left on the canvas');
+    counts.push([doc.count('keydown'), doc.count('keyup')]);
+  }
+  assert.deepEqual(counts, [[0, 0], [0, 0], [0, 0]], 'document keydown / keyup listeners after each close');
+  doc.dispatch('keyup', controlDown); // Control released after the last close
+  assert.equal(doc.count(), 0, 'nothing on the document after release');
+  // A close without Control ever pressed is clean too.
+  const canvas = stubCanvas(doc);
+  const tracker = createResourceTracker();
+  tracker.add('host-canvas', () => canvas.remove());
+  createTurntableControls(new PerspectiveCamera(42, 1, 0.1, 500), canvas, (label, r) => tracker.add(label, r));
+  tracker.disposeAll();
+  assert.equal(doc.count(), 0);
+});
+
+// ---- Keyboard orbit and zoom (pure) ---------------------------------------------------------------------------------------
+check('keyboard: arrows orbit and tilt, + / = / - zoom, other keys do nothing', () => {
+  const S = CAMERA_KEY_STEPS;
+  assert.deepEqual({ ...cameraKeyStep('ArrowLeft') }, { azimuthRad: -S.azimuthRad, polarRad: 0, zoomFactor: 1 });
+  assert.deepEqual({ ...cameraKeyStep('ArrowRight') }, { azimuthRad: S.azimuthRad, polarRad: 0, zoomFactor: 1 });
+  assert.deepEqual({ ...cameraKeyStep('ArrowUp') }, { azimuthRad: 0, polarRad: -S.polarRad, zoomFactor: 1 });
+  assert.deepEqual({ ...cameraKeyStep('ArrowDown') }, { azimuthRad: 0, polarRad: S.polarRad, zoomFactor: 1 });
+  assert.equal(cameraKeyStep('+').zoomFactor, S.zoomFactor);
+  assert.equal(cameraKeyStep('=').zoomFactor, S.zoomFactor);
+  assert.equal(cameraKeyStep('-').zoomFactor, 1 / S.zoomFactor);
+  assert.ok(S.zoomFactor < 1, '+ moves the camera closer');
+  for (const key of ['Escape', 'Tab', 'Enter', ' ', '1', 'a', 'w', 'Control']) assert.equal(cameraKeyStep(key), null, key);
+});
+
+check('keyboard: camera steps stay inside the polar and distance clamps, so the camera never goes below the floor', () => {
+  const limits = { minPolarRad: TURNTABLE_DISPLAY.minPolarRad, maxPolarRad: TURNTABLE_DISPLAY.maxPolarRad, minDistanceM: 3, maxDistanceM: 80 };
+  let view = { azimuthRad: 0, polarRad: 1.0, distanceM: 30 };
+  for (let i = 0; i < 40; i++) view = applyCameraStep(view, cameraKeyStep('ArrowDown'), limits);
+  assert.equal(view.polarRad, TURNTABLE_DISPLAY.maxPolarRad, 'lowest camera is the existing clamp');
+  for (let i = 0; i < 60; i++) view = applyCameraStep(view, cameraKeyStep('ArrowUp'), limits);
+  assert.equal(view.polarRad, TURNTABLE_DISPLAY.minPolarRad);
+  for (let i = 0; i < 60; i++) view = applyCameraStep(view, cameraKeyStep('+'), limits);
+  assert.equal(view.distanceM, 3);
+  for (let i = 0; i < 60; i++) view = applyCameraStep(view, cameraKeyStep('-'), limits);
+  assert.equal(view.distanceM, 80);
+  const turned = applyCameraStep({ azimuthRad: 0, polarRad: 1, distanceM: 30 }, cameraKeyStep('ArrowRight'), limits);
+  assert.equal(turned.azimuthRad, CAMERA_KEY_STEPS.azimuthRad);
+  assert.equal(turned.polarRad, 1);
+  assert.equal(turned.distanceM, 30);
+  // Height above the floor at the lowest keyboard camera, for both framings (targets are at or above the floor).
+  for (const mode of [VIEW_MODES.wholeTrees, VIEW_MODES.floorCloseUp]) {
+    const f = cameraFraming(model, mode);
+    const lowest = applyCameraStep({ azimuthRad: 0, polarRad: f.polarRad, distanceM: f.maxDistanceM }, { azimuthRad: 0, polarRad: 10, zoomFactor: 1 },
+      { ...limits, minDistanceM: f.minDistanceM, maxDistanceM: f.maxDistanceM });
+    assert.ok(f.targetY + lowest.distanceM * Math.cos(lowest.polarRad) > 0, mode);
+  }
 });
 
 check('open refuses a missing host or model before creating anything', () => {

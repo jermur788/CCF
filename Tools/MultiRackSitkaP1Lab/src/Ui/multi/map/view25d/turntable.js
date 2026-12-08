@@ -176,7 +176,11 @@ export function buildTurntableModel(frameData, cropTreeId, options = {}) {
     else if (!isLivingItem(item)) reason = 'not-living';
     else if (!hasDrawableSize(item) || !isNumber(item.xM) || !isNumber(item.zM)) reason = 'no-recorded-size';
     if (reason) {
-      competitorsNotDrawn.push(Object.freeze({ rank: index + 1, treeId, label: item && item.label ? item.label : null, reason }));
+      // Not drawn, but still listed with its engine rank and, when the engine sent one, its engine share.
+      const record = { rank: index + 1, treeId, label: item && item.label ? item.label : null, reason };
+      if (isNumber(entry.sharePercent)) record.sharePercent = entry.sharePercent;
+      if (typeof entry.blockedReason === 'string' && entry.blockedReason !== '') record.blockedReason = entry.blockedReason;
+      competitorsNotDrawn.push(Object.freeze(record));
       return;
     }
     competitors.push(competitorRecord(entry, index, item));
@@ -262,6 +266,47 @@ export function cameraFraming(model, viewMode) {
     polarRad: closeUp ? (50 * Math.PI) / 180 : (64 * Math.PI) / 180,
     minDistanceM: 3,
     maxDistanceM: distanceM * 2.5,
+  });
+}
+
+// ---- Keyboard camera (pure) ----------------------------------------------------------------------------------------------
+
+// Keyboard path for the same orbit and zoom the mouse gives (the page sends these keys only while the overlay is open):
+// Left / Right walk around the Crop Tree, Up / Down look from higher or lower, + (or =) zooms in and - zooms out.
+export const CAMERA_KEY_STEPS = Object.freeze({
+  azimuthRad: (15 * Math.PI) / 180,
+  polarRad: (5 * Math.PI) / 180,
+  zoomFactor: 0.85, // distance multiplier for one "zoom in" press
+});
+
+// Returns { azimuthRad, polarRad, zoomFactor } for a KeyboardEvent.key, or null for any other key. Increasing the azimuth moves
+// the camera to its right around the tree, so Right arrow walks right; a smaller polar angle is a higher camera, so Up arrow
+// looks from higher.
+export function cameraKeyStep(key) {
+  const S = CAMERA_KEY_STEPS;
+  switch (key) {
+    case 'ArrowLeft': return Object.freeze({ azimuthRad: -S.azimuthRad, polarRad: 0, zoomFactor: 1 });
+    case 'ArrowRight': return Object.freeze({ azimuthRad: S.azimuthRad, polarRad: 0, zoomFactor: 1 });
+    case 'ArrowUp': return Object.freeze({ azimuthRad: 0, polarRad: -S.polarRad, zoomFactor: 1 });
+    case 'ArrowDown': return Object.freeze({ azimuthRad: 0, polarRad: S.polarRad, zoomFactor: 1 });
+    case '+':
+    case '=': return Object.freeze({ azimuthRad: 0, polarRad: 0, zoomFactor: S.zoomFactor });
+    case '-': return Object.freeze({ azimuthRad: 0, polarRad: 0, zoomFactor: 1 / S.zoomFactor });
+    default: return null;
+  }
+}
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+// view: { azimuthRad, polarRad, distanceM } around the target; limits: { minPolarRad, maxPolarRad, minDistanceM, maxDistanceM }
+// (the same clamps the mouse controls use, so the camera never goes below the floor). Returns the next view.
+export function applyCameraStep(view, step, limits) {
+  return Object.freeze({
+    azimuthRad: view.azimuthRad + step.azimuthRad,
+    polarRad: clamp(view.polarRad + step.polarRad, limits.minPolarRad, limits.maxPolarRad),
+    distanceM: clamp(view.distanceM * step.zoomFactor, limits.minDistanceM, limits.maxDistanceM),
   });
 }
 
@@ -556,10 +601,64 @@ function addLights(scene) {
   scene.add(sun);
 }
 
+// Asks the browser to drop a WebGL context now instead of whenever the canvas happens to be garbage-collected. Guarded,
+// because a stub or an already-lost context may not offer the extension. Returns true when loss was requested.
+export function releaseWebGLContext(gl) {
+  try {
+    const extension = gl && typeof gl.getExtension === 'function' ? gl.getExtension('WEBGL_lose_context') : null;
+    if (extension && typeof extension.loseContext === 'function') {
+      extension.loseContext();
+      return true;
+    }
+  } catch {
+    // the context may already be gone
+  }
+  return false;
+}
+
+// Builds the renderer on an already-acquired context. If construction throws there is no renderer to dispose, so nothing in
+// the tracker could hand the context back: release it here, then rethrow (the caller's tracker still removes the canvas).
+function createRenderer(canvas, gl) {
+  try {
+    return new WebGLRenderer({ canvas, context: gl, antialias: true });
+  } catch (error) {
+    releaseWebGLContext(gl);
+    throw error;
+  }
+}
+
+// Camera controls for the turntable, registered with the tracker so closing releases every listener they add.
+//
+// Why there are two tracker entries: the vendored OrbitControls (Three.js r180, not edited here) listens on the canvas's root
+// node - the document - for keydown in the capture phase, and when Control goes down it also adds a capture keyup listener
+// there. Its disconnect() removes the keydown listener but not that keyup listener, and the keyup handler later finds the
+// root through the canvas: once the canvas has left the page that "root" is the canvas itself, so the removal misses and the
+// document would keep a stale listener (one more on every close made while Control was held). So the turntable removes the
+// keyup listener itself, from the root captured while the canvas was on the page. The tracker releases newest first, so on
+// close the order is: 'controls:control-key' (keyup off the document; harmless if Control was never pressed), then 'controls'
+// (dispose -> disconnect: pointer, wheel, context menu and the document keydown), and 'host-canvas' (registered before the
+// controls) detaches the canvas last.
+export function createTurntableControls(camera, canvas, track) {
+  const controls = track('controls', new OrbitControls(camera, canvas));
+  const keyRoot = canvas.getRootNode();
+  track('controls:control-key', () => {
+    keyRoot.removeEventListener('keyup', controls._interceptControlUp, { capture: true });
+    controls._controlActive = false;
+  });
+  controls.enablePan = false; // the turntable always turns around the Crop Tree
+  controls.enableRotate = true;
+  controls.enableZoom = true;
+  controls.enableDamping = false;
+  controls.minPolarAngle = TURNTABLE_DISPLAY.minPolarRad;
+  controls.maxPolarAngle = TURNTABLE_DISPLAY.maxPolarRad;
+  return controls;
+}
+
 // Opens the turntable in `host` (an empty element with a size). Options: model (from buildTurntableModel), onClose({ reason })
 // called once when the view closes itself or is closed, ghostStrength, viewMode, createCanvas(host) and tracker (tests).
-// Throws when WebGL2 is unavailable; whatever was created before the failure is released first.
-// Returns { setGhostStrength, setViewMode, close, dispose, stats } plus read-only ghostStrength / viewMode / disposed.
+// Throws when WebGL2 is unavailable or the renderer cannot be built; whatever was created before the failure (including an
+// acquired WebGL context) is released first.
+// Returns { setGhostStrength, setViewMode, stepCamera, close, dispose, stats } plus read-only ghostStrength / viewMode / disposed.
 export function openTurntable(options = {}) {
   const { host, model } = options;
   if (!host) throw new Error('Turntable host element missing');
@@ -585,7 +684,7 @@ function mountTurntable(options, tracker) {
   // Canvas first, so a failure below still removes it from the page.
   const canvas = createCanvas(host);
   canvas.className = 'turntable-canvas';
-  canvas.setAttribute('aria-label', 'Crop Tree turntable: drag to walk around, scroll to zoom');
+  canvas.setAttribute('aria-label', 'Crop Tree turntable: drag or use the arrow keys to walk around; scroll, plus or minus to zoom');
   host.replaceChildren(canvas);
   track('host-canvas', () => canvas.remove());
 
@@ -596,7 +695,7 @@ function mountTurntable(options, tracker) {
     throw error;
   }
 
-  const renderer = new WebGLRenderer({ canvas, context: gl, antialias: true });
+  const renderer = createRenderer(canvas, gl);
   // dispose() frees Three.js's GPU objects; forceContextLoss() then hands the WebGL context back to the browser, so opening
   // the turntable again and again never piles up live contexts. A context that is already lost is not lost twice.
   track('renderer', () => {
@@ -612,13 +711,7 @@ function mountTurntable(options, tracker) {
   const built = buildScene(scene, track, createCanvas, host, model, ghostStrength);
 
   const camera = new PerspectiveCamera(42, 1, 0.1, 500);
-  const controls = track('controls', new OrbitControls(camera, canvas));
-  controls.enablePan = false; // the turntable always turns around the Crop Tree
-  controls.enableRotate = true;
-  controls.enableZoom = true;
-  controls.enableDamping = false;
-  controls.minPolarAngle = TURNTABLE_DISPLAY.minPolarRad;
-  controls.maxPolarAngle = TURNTABLE_DISPLAY.maxPolarRad;
+  const controls = createTurntableControls(camera, canvas, track);
 
   let needsDraw = true;
   let lastWidth = 0;
@@ -638,6 +731,7 @@ function mountTurntable(options, tracker) {
   // lift any badge that would overlap one already placed by whole badge heights (Sprite.center moves the sprite relative to
   // its anchor, so the badge stays tied to its tree).
   const projected = new Vector3();
+  const offset = new Vector3(); // camera position relative to the target, reused by stepCamera
   function separateBadges() {
     const step = TURNTABLE_DISPLAY.badgeSizePx + 3;
     const placed = [];
@@ -724,6 +818,23 @@ function mountTurntable(options, tracker) {
       if (tracker.disposed || !Object.values(VIEW_MODES).includes(mode)) return false;
       viewMode = mode;
       applyViewMode(mode);
+      return true;
+    },
+    // Keyboard orbit / zoom (see cameraKeyStep). Returns true when the key moved the camera; focus is not touched.
+    stepCamera(key) {
+      if (tracker.disposed) return false;
+      const step = cameraKeyStep(key);
+      if (!step) return false;
+      offset.copy(camera.position).sub(controls.target);
+      const distanceM = offset.length();
+      const view = { azimuthRad: Math.atan2(offset.x, offset.z), polarRad: Math.acos(clamp(offset.y / distanceM, -1, 1)), distanceM };
+      const next = applyCameraStep(view, step, { minPolarRad: TURNTABLE_DISPLAY.minPolarRad, maxPolarRad: TURNTABLE_DISPLAY.maxPolarRad,
+        minDistanceM: controls.minDistance, maxDistanceM: controls.maxDistance });
+      const horizontal = next.distanceM * Math.sin(next.polarRad);
+      camera.position.set(controls.target.x + horizontal * Math.sin(next.azimuthRad), controls.target.y + next.distanceM * Math.cos(next.polarRad),
+        controls.target.z + horizontal * Math.cos(next.azimuthRad));
+      controls.update();
+      needsDraw = true;
       return true;
     },
     // Releases everything, then tells the page once (reason: 'closed', 'context-lost', 'page-unload' ...).
