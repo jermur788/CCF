@@ -226,6 +226,8 @@ Owner feedback: "the outer most ring of trees that is faded away can stay. I can
 | **Outermost ring of the way kept.** `blockingTreeIds` samples the floor at the inner two rings (R/3, 2R/3) only, so trees that would hide just the outer edge of the floor stay drawn. From the 2.5D test view the faded set drops from 29 to 16 trees. | `turntable.js` |
 | **Ghosts visible.** Ghost strengths raised from 10 / 16 / 22 % to **25 / 40 / 55 %** (labels and buttons follow), and the ghost colour pass gets a pale mist lift on its emissive term (`GHOST_TINT` `#e4ece2` × 0.55, scaled with the flight), so the silhouettes read against the dark floor and forest instead of vanishing into them. Only the inspection's clone materials are tinted; the stand's own materials never are. This deliberately changes the packet's original 10 / 16 / 22 % on owner instruction. | `turntable.js` `GHOST_OPACITY`, `GHOST_LABELS`, `GHOST_TINT`, `ghostMaterials` / `applyGhostOpacity`; `multi.html` buttons |
 
+Superseded in part by follow-up 5 (ghost levels and colour).
+
 Checks: `turntable.test.mjs` 42 PASS (new: a crown over only the outer floor edge stays; ghost tint on every ghost and never on the stand; the button labels match). U25 78 PASS; slice runner 25/25; Release build 0 warnings / 0 errors; module graph PASS; `git diff --check` clean; `.p0ref` unchanged; protected ports free. Headless Edge smoke 27/27; screenshots at Subtle, Medium and Firm show graded pale silhouettes.
 
 Not independently re-reviewed since `98d9964b`.
@@ -233,3 +235,20 @@ Not independently re-reviewed since `98d9964b`.
 ## Next step
 
 Independent review (GPT-6.2 Sol or Gemini 4 Neon) on a fresh read-only thread, writing `INDEPENDENT-REVIEW.md` in this folder on `review/multi-2d-instand-crop-flyin-v1`. No merge without the single integrator.
+
+## Owner playtest follow-up 5 (2026-12-09)
+
+Owner feedback: zoom and viewpoint still change in 2.5D when the inspection is turned on and off ("I don't want them to move at all"); ghosts too white and translucent, a greener outline would help; no changes or tests to the 2D version; remove the 2D button and make 2.5D the default.
+
+| Change | Where |
+|---|---|
+| **No camera movement in the stand view.** Opened from 2.5D (`keepCamera`), the open and close are fades only: `flyInspection(ins, null, null, …)` never touches the camera, there is no picture shift (view offset) and no change to the tilt limits. On close the camera stays where the player left it; only the orbit point is slid along the line of sight onto the ground (`settleTargetOnGround`, invisible in an orthographic view) so the stand view's ground snap can never shift the picture afterwards. Orbit, zoom and Whole trees / Floor close-up still move the camera when the player asks. Asset LOD now keeps updating while inspecting (the fader no longer touches LOD batches). The from-2D fly-in path is unchanged. | `adapter.js` |
+| **Ghosts greener and more solid.** Levels 25 / 40 / 55 % → **40 / 55 / 70 %**; tint `#b4e09a` × 0.5 (was pale `#e4ece2`). | `turntable.js` `GHOST_OPACITY`, `GHOST_LABELS`, `GHOST_TINT`; `multi.html` |
+| **Green outline.** Two extra passes per ghost batch with two shared plain materials (two simple shaders in all): a stencil pass marks each ghost's full silhouette (every leaf card, so the gaps between leaves count), then a flat green band (`#3f9a3a`, 90 %) of the same models grown 5 % across / 2 % up about their centre is drawn only outside that silhouette. Ghosts that touch share one outline round the group. Needs a stencil buffer: `stencil: true` on the WebGL2 context and renderer. | `turntable.js` `GHOST_OUTLINE`, `INSPECTION_ORDER.ghostStencil` / `ghostOutline`; `adapter.js` |
+| **2.5D is the default; no 2D button.** The page switches to the 2.5D stand view once, the first time a woodland is drawn. The 2D button is removed (the 2.5D button stays). The flat 2D map remains only as the fallback when WebGL2 is unavailable or the context is lost. No 2D renderer code or 2D tests were changed. | `main.js`, `multi.html` |
+
+Checks: `turntable.test.mjs` 42 PASS (ghost levels; stencil, outline and colour passes; shared outline / stencil materials; outline grown about the model centre; no outline at progress 0). U25 75 PASS (opening and closing in the stand view leave the camera unchanged, the aim only slides along the line of sight; insets never shift or re-zoom). Slice runner 25/25; Release build 0 warnings / 0 errors; module graph PASS; `git diff --check` clean; `.p0ref` unchanged; protected ports free. Headless Edge smoke 17/17 (the from-2D steps were dropped from the throwaway driver): 2.5D by default with no 2D button; K1 open does not move the camera; K5 close does not move it; 20 cycles leak-free; console clean.
+
+Not changed (outside the write fence): the tutorial text in `tutorial/lessons/01-reading-releasing.js` still mentions the 2D map and its W/N/S/E pad.
+
+Not independently re-reviewed since `98d9964b`.

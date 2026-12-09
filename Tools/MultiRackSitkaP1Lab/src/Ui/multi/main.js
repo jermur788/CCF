@@ -29,6 +29,9 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
 
   let mapRenderer = assertMapRenderer(svgRenderer);
   let activeViewMode = '2d';
+  // The 2.5D Stand view is the default: the first time a woodland is drawn the page switches to it once (the flat 2D map
+  // stays as the fallback when WebGL2 is unavailable or the context is lost; there is no 2D button any more).
+  let stand25dDefaultTried = false;
   let view25dModulePromise = null;
   let viewSwitchBusy = false;
   // Slice 2: the right-hand panel and the tutorial card float over a full-window map, so showing, hiding or folding them does
@@ -2041,6 +2044,10 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     syncStartMenuAfterRender();
     if (!state.woodlandChosen) { renderBlankStart(); return; }
     setBlankStart(false);
+    if (!stand25dDefaultTried && activeViewMode === '2d') {
+      stand25dDefaultTried = true;
+      switchViewMode('25d');
+    }
     enforceLensLimit();
     const active = document.activeElement;
     const focusKey = active && active.getAttribute ? active.getAttribute('data-focus-key') : null;

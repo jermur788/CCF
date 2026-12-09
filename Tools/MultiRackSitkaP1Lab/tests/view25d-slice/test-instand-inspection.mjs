@@ -174,7 +174,7 @@ const spec = (extra = {}) => ({ model, reducedMotion: true, prepare: false, onEn
 ok(a.openCropInspection(spec()) === true && a.openCropInspection(spec()) === false, 'open starts one inspection; a second open is refused');
 let st = a.getCropInspectionState();
 ok(st.active && st.phase === 'open' && st.progress === 1 && st.viewMode === VIEW_MODES.wholeTrees && st.ghostStrength === 'subtle' && st.cropTreeId === cropId,
-  'reduced motion: the inspection is fully in at once (Whole trees, Subtle 25%)');
+  'reduced motion: the inspection is fully in at once (Whole trees, Subtle 40%)');
 ok(canvasesMade === canvasesBefore && renderersMade === renderersBefore, 'no second canvas and no second renderer: the inspection runs inside the stand scene');
 const layerGroup = groupNamed('crop-inspection');
 const diag = d().cropInspection;
@@ -230,17 +230,16 @@ ok(badgesKept || !standRoot().getObjectByName('competitor-badges'), 'the engine 
 const c = d().cropInspection.controls;
 ok(c.enablePan === false && c.mouseButtons.LEFT === c.mouseButtons.RIGHT && c.enabled === true, 'inspecting: no panning, both mouse buttons orbit round the Crop Tree');
 const cam = d().camera;
-ok(Math.abs(cam.target[0] - CROP_X) < 0.01 && Math.abs(cam.target[2] + CROP_Z) < 0.01 && cam.target[1] > 5 && cam.zoom > 1.5,
-  `camera framed on the Crop Tree (target ${cam.target.join(', ')}, zoom ${cam.zoom})`);
-ok(sameAngle(cam.polarAngleDeg, anglesBefore.polar) && sameAngle(cam.azimuthAngleDeg, anglesBefore.azimuth),
-  `opening keeps the camera angle: only the aim and zoom change (polar ${anglesBefore.polar} -> ${cam.polarAngleDeg}, azimuth ${anglesBefore.azimuth} -> ${cam.azimuthAngleDeg})`);
+ok(camState() === camBefore && sameAngle(cam.polarAngleDeg, anglesBefore.polar) && sameAngle(cam.azimuthAngleDeg, anglesBefore.azimuth) && d().cropInspection.viewOffset === null,
+  `opening in the stand view does not move the camera at all: same position, aim, zoom and angle, no picture shift (target ${cam.target.join(', ')}, zoom ${cam.zoom})`);
+const targetOpen = d().camera.target[0];
 
 // ---- 2. While open ---------------------------------------------------------------------------------------------------
 const zoomOpen = d().camera.zoom;
 a.setCamera({ kind: 'zoom', step: 1 });
 a.setCamera({ kind: 'pan', east: 1, south: 0 });
 a.setCamera({ kind: 'fit' });
-ok(d().camera.zoom === zoomOpen && Math.abs(d().camera.target[0] - CROP_X) < 0.01, 'page camera commands (zoom, pan, fit) do nothing while inspecting');
+ok(d().camera.zoom === zoomOpen && Math.abs(d().camera.target[0] - targetOpen) < 1e-9, 'page camera commands (zoom, pan, fit) do nothing while inspecting');
 const az0 = d().camera.azimuthAngleDeg;
 ok(a.stepCropInspectionCamera('ArrowRight', {}) === true && Math.abs(((d().camera.azimuthAngleDeg - az0 + 540) % 360) - 180 - 15) < 0.01, 'Right arrow walks 15 degrees round the tree');
 {
@@ -258,13 +257,14 @@ ok(a.stepCropInspectionCamera('+', { ctrlKey: true }) === false && a.stepCropIns
 const z1 = d().camera.zoom;
 a.stepCropInspectionCamera('+', {});
 ok(d().camera.zoom > z1, 'plus zooms in');
-ok(a.setCropInspectionGhost('firm') && a.setCropInspectionGhost('nope') === false && a.getCropInspectionState().ghostStrength === 'firm', 'ghost strength switches to Firm 55%');
+ok(a.setCropInspectionGhost('firm') && a.setCropInspectionGhost('nope') === false && a.getCropInspectionState().ghostStrength === 'firm', 'ghost strength switches to Firm 70%');
 let ghostOpacity = null;
 groupNamed('crop-inspection').traverse((o) => { if (o.renderOrder === 34) ghostOpacity = o.material.opacity; });
-ok(ghostOpacity === null || ghostOpacity === GHOST_OPACITY.firm, 'ghost silhouettes now draw at 55 %');
+ok(ghostOpacity === null || ghostOpacity === GHOST_OPACITY.firm, 'ghost silhouettes now draw at 70 %');
 const targetWhole = d().camera.target[1];
 const polarWhole = d().camera.polarAngleDeg;
-ok(a.setCropInspectionView(VIEW_MODES.floorCloseUp) && d().camera.target[1] < targetWhole, 'Floor close-up aims lower, at the floor');
+ok(a.setCropInspectionView(VIEW_MODES.floorCloseUp) && Math.abs(d().camera.target[0] - CROP_X) < 0.01 && Math.abs(d().camera.target[2] + CROP_Z) < 0.01 && d().camera.target[1] < 2,
+  `Floor close-up (only when the player asks for it) aims just above the floor at the Crop Tree (was ${targetWhole.toFixed(2)} m up)`);
 ok(sameAngle(d().camera.polarAngleDeg, polarWhole), 'Floor close-up keeps the camera tilt');
 
 // ---- 3. Close: exact restore -----------------------------------------------------------------------------------------
@@ -280,11 +280,24 @@ groupNamed('crop-inspection').traverse((o) => {
 const ownedOnly = [...new Set(owned)].filter((x) => !before.materials.has(x));
 ownedOnly.forEach(watch);
 borrowed.forEach(watch);
+const camAtClose = d().camera;
 ok(a.closeCropInspection() === true, 'close starts');
 ok(!a.getCropInspectionState().active && ended.length === 0, 'reduced motion: closed at once; the page is told after the current call stack, not inside it');
 await flush();
 ok(ended.join() === 'closed', 'the page is told once (reason "closed")');
-ok(camState() === camBefore, 'camera position, target and zoom restored exactly');
+{
+  // Closing does not move the camera either: same zoom and angle, and the aim only slides along the line of sight onto the
+  // ground (invisible in an orthographic view), so the picture is exactly where the player left it.
+  const camAfter = d().camera;
+  const dir = camAtClose.target.map((v, i) => v - camAtClose.position[i]);
+  const len = Math.hypot(...dir);
+  const shift = camAfter.target.map((v, i) => v - camAtClose.target[i]);
+  const moved = camAfter.position.map((v, i) => v - camAtClose.position[i]);
+  const along = (s) => Math.hypot(s[1] * dir[2] - s[2] * dir[1], s[2] * dir[0] - s[0] * dir[2], s[0] * dir[1] - s[1] * dir[0]) / len;
+  ok(camAfter.zoom === camAtClose.zoom && sameAngle(camAfter.polarAngleDeg, camAtClose.polarAngleDeg) && sameAngle(camAfter.azimuthAngleDeg, camAtClose.azimuthAngleDeg)
+    && along(shift) < 0.02 && along(moved) < 0.02 && shift.every((v, i) => Math.abs(v - moved[i]) < 0.02), // diagnostics round to 1 cm
+    `closing leaves the picture where the player left it (aim slid ${Math.hypot(...shift).toFixed(2)} m along the line of sight only; off-line ${along(shift).toFixed(4)} / ${along(moved).toFixed(4)}; zoom ${camAtClose.zoom} -> ${camAfter.zoom}; polar ${camAtClose.polarAngleDeg} -> ${camAfter.polarAngleDeg}; az ${camAtClose.azimuthAngleDeg} -> ${camAfter.azimuthAngleDeg}; pos ${camAtClose.position} -> ${camAfter.position}; tgt ${camAtClose.target} -> ${camAfter.target})`);
+}
 ok(JSON.stringify(d().cropInspection.controls) === controlsBefore, 'controls restored exactly (buttons, pan, polar limits, enabled)');
 const diff = sameAs(before);
 ok(diff.length === 0, 'every material (transparent, opacity, depthWrite, alphaTest) and every visibility flag restored exactly' + (diff.length ? ': ' + diff.slice(0, 5).join('; ') : ''));
@@ -358,7 +371,7 @@ const shared3 = new Map([...before3.materials].filter(([m]) => sceneSnapshot().m
 ok(camState() === cam3 && sameAs({ ...before3, materials: shared3, visible: new Map(), children: before3.children }).length === 0,
   'after a rebuild mid-inspection, close still restores the camera and every shared material exactly');
 
-// ---- 6b. The page's floating controls: the Crop Tree is framed in the free part of the view ---------------------------------
+// ---- 6b. The page's floating controls: in the stand view they never shift or re-zoom the picture ----------------------
 {
   const insets = A.inspectionInsetsOf({ top: 260, right: 420, bottom: 90, left: 100, junk: 5 });
   ok(JSON.stringify(insets) === '{"top":260,"right":420,"bottom":90,"left":100}' && JSON.stringify(A.inspectionInsetsOf({ top: -4, right: 'x' })) === '{"top":0,"right":0,"bottom":0,"left":0}',
@@ -369,13 +382,11 @@ ok(camState() === cam3 && sameAs({ ...before3, materials: shared3, visible: new 
   ok(d().cropInspection.viewOffset === null, 'no insets: no picture shift');
   a.closeCropInspection();
   a.openCropInspection(spec({ viewInsets: { top: 260, right: 420, bottom: 90, left: 100 } }));
-  const off = d().cropInspection.viewOffset;
-  // Free area: x 100..1180 (centre 640), y 260..810 (centre 535) in a 1600 x 900 view -> shift (800-640, 450-535) = (160, -85).
-  ok(off && Math.abs(off[0] - 160) < 0.01 && Math.abs(off[1] + 85) < 0.01, `with insets the picture shifts so the Crop Tree sits mid free area (${off})`);
-  ok(d().camera.zoom < plainZoom, 'and the zoom fits the smaller free area');
-  ok(Math.abs(d().camera.target[0] - CROP_X) < 0.01, 'the camera still orbits the Crop Tree itself');
+  // In the stand view the camera never moves for the inspection, so the floating controls change nothing either.
+  ok(d().cropInspection.viewOffset === null && d().camera.zoom === plainZoom && camState() === camBeforeInsets,
+    'stand view with insets: no picture shift, no re-zoom, the camera stays put');
   a.closeCropInspection();
-  ok(d().cropInspection.viewOffset === null && camState() === camBeforeInsets, 'close clears the shift and restores the camera exactly');
+  ok(d().cropInspection.viewOffset === null && camState() === camBeforeInsets, 'and close leaves it exactly as it was');
 }
 
 // ---- 6c. Review repairs -----------------------------------------------------------------------------------------------------
@@ -458,7 +469,7 @@ const cam4 = camState();
 const cycles0 = a.getCropInspectionState().cycles;
 for (let i = 0; i < 20; i++) {
   a.openCropInspection(spec({ ghostStrength: ['subtle', 'medium', 'firm'][i % 3], viewMode: i % 2 ? VIEW_MODES.floorCloseUp : VIEW_MODES.wholeTrees }));
-  if (i % 3 === 0) a.stepCropInspectionCamera('ArrowLeft', {});
+  // (no camera steps here: in the stand view a close leaves the camera where the player put it, by design)
   if (i % 4 === 1) a.setCropInspectionGhost('medium');
   a.closeCropInspection();
 }

@@ -21,7 +21,7 @@
 //      adapter.js. Every geometry and material it creates is registered with one resource tracker and released exactly once.
 //
 // This module imports only the vendored Three.js (no OrbitControls, no renderer, no canvas).
-import { BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, Group, InstancedMesh, LineBasicMaterial, LineLoop, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial } from './vendor/three.module.min.js';
+import { AlwaysStencilFunc, Box3, BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, Group, InstancedMesh, KeepStencilOp, LineBasicMaterial, LineLoop, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, NotEqualStencilFunc, ReplaceStencilOp, Vector3 } from './vendor/three.module.min.js';
 
 // ---- Display constants ---------------------------------------------------------------------------------------------------
 
@@ -30,14 +30,18 @@ import { BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, Group,
 export const NEIGHBOUR_RADIUS_M = 9.5;
 
 // Ghost strength: the opacity of the near-neighbour silhouettes (and of trees in the way). Subtle is the default so the floor
-// footprints stay the main cue. The silhouettes are also lifted towards a pale mist colour (GHOST_TINT), so they read against
-// the dark forest floor and the trees behind them instead of vanishing into them.
-export const GHOST_OPACITY = Object.freeze({ subtle: 0.25, medium: 0.4, firm: 0.55 });
+// footprints stay the main cue. The silhouettes are lifted towards a soft green (GHOST_TINT) and get a green outline
+// (GHOST_OUTLINE), so they read against the dark forest floor and the trees behind them instead of vanishing into them.
+export const GHOST_OPACITY = Object.freeze({ subtle: 0.4, medium: 0.55, firm: 0.7 });
 export const GHOST_STRENGTHS = Object.freeze(['subtle', 'medium', 'firm']);
 export const DEFAULT_GHOST_STRENGTH = 'subtle';
-export const GHOST_LABELS = Object.freeze({ subtle: 'Subtle 25%', medium: 'Medium 40%', firm: 'Firm 55%' });
+export const GHOST_LABELS = Object.freeze({ subtle: 'Subtle 40%', medium: 'Medium 55%', firm: 'Firm 70%' });
 // Added as a soft glow (emissive) to the ghost colour pass, scaled by how far the flight has come in.
-export const GHOST_TINT = Object.freeze({ colour: '#e4ece2', intensity: 0.55 });
+export const GHOST_TINT = Object.freeze({ colour: '#b4e09a', intensity: 0.5 });
+// A green line just outside the ghost silhouettes: the same models drawn a little larger (scaleXZ across, scaleY up and down,
+// about each model's centre) in flat green, only where no ghost is drawn (stencil), so it never covers a ghost. The stencil is
+// shared, so ghosts that touch share one outline round the group.
+export const GHOST_OUTLINE = Object.freeze({ colour: '#3f9a3a', opacity: 0.9, scaleXZ: 1.05, scaleY: 1.02 });
 
 // The two camera framings. Whole trees fits the tallest tree; Floor close-up fills the view with the floor and lets tall tops
 // run off the top edge.
@@ -84,7 +88,9 @@ export const TURNTABLE_COLOURS = Object.freeze({
 
 // Draw order (renderOrder) for the see-through inspection layers. Three.js draws every transparent object after the opaque
 // ones, sorted by renderOrder first. The stand's competitor badges use 45, so they stay on top of all of these.
-export const INSPECTION_ORDER = Object.freeze({ footprint: 30, rim: 31, dot: 32, ghostDepth: 33, ghostColour: 34, background: 40 });
+export const INSPECTION_ORDER = Object.freeze({ footprint: 30, rim: 31, dot: 32, ghostStencil: 32.5, ghostDepth: 33, ghostOutline: 33.5, ghostColour: 34, background: 40 });
+// Stencil value the ghost depth pass writes (the stand draws nothing else with the stencil buffer).
+const GHOST_STENCIL_REF = 1;
 
 // ---- 1. The display model (pure) -----------------------------------------------------------------------------------------
 
@@ -886,6 +892,32 @@ export function createInspectionLayer(options) {
   // A see-through silhouette of a detailed model needs two passes, or every overlapping leaf card would add its own layer of
   // haze: first a depth-only pass (no colour, writes depth, keeps the leaf cut-out), then the colour pass at the ghost opacity,
   // which then draws only the front-most surface of each silhouette. Both stay in the sorted pass after the floor marks.
+  // Shared by every ghost batch (two simple programs in all, whatever the tree models): the stencil pass marks the whole
+  // silhouette of each ghost - every leaf card in full, so the gaps between leaves are marked too - and writes nothing else;
+  // the outline pass then draws a flat green band only round the outside of that silhouette (no texture, so one continuous
+  // line rather than speckles through the crown). The stand's tree materials have no vertex shader changes, so these plain
+  // materials place every vertex exactly where the tree's own material does.
+  let sharedStencil = null;
+  let sharedOutline = null;
+  function ghostSilhouetteMaterials() {
+    if (!sharedStencil) {
+      sharedStencil = track('material:ghost-stencil', new MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true, opacity: 1 }));
+      sharedStencil.name = 'inspection-ghost-stencil';
+      sharedStencil.stencilWrite = true;
+      sharedStencil.stencilRef = GHOST_STENCIL_REF;
+      sharedStencil.stencilFunc = AlwaysStencilFunc;
+      sharedStencil.stencilZPass = ReplaceStencilOp;
+      sharedOutline = track('material:ghost-outline', new MeshBasicMaterial({ color: new Color(GHOST_OUTLINE.colour), transparent: true, opacity: 0, depthWrite: false }));
+      sharedOutline.name = 'inspection-ghost-outline';
+      sharedOutline.stencilWrite = true;
+      sharedOutline.stencilRef = GHOST_STENCIL_REF;
+      sharedOutline.stencilFunc = NotEqualStencilFunc;
+      sharedOutline.stencilFail = KeepStencilOp;
+      sharedOutline.stencilZFail = KeepStencilOp;
+      sharedOutline.stencilZPass = KeepStencilOp;
+    }
+    return { stencil: sharedStencil, outline: sharedOutline };
+  }
   function ghostMaterials(original) {
     let pair = ghostPairs.get(original);
     if (!pair) {
@@ -900,11 +932,12 @@ export function createInspectionLayer(options) {
       colour.name = 'inspection-ghost-colour:' + label;
       colour.transparent = true;
       colour.depthWrite = false;
-      // The pale mist lift goes on the emissive term (materials without one keep their own colour only).
+      // The green lift goes on the emissive term (materials without one keep their own colour only).
       const hasEmissive = Boolean(colour.emissive && colour.emissive.isColor);
       const baseEmissive = hasEmissive ? colour.emissive.clone().multiplyScalar(isNumber(colour.emissiveIntensity) ? colour.emissiveIntensity : 1) : null;
       if (hasEmissive) colour.emissiveIntensity = 1;
-      pair = { depth, colour, baseAlphaTest: original.alphaTest || 0, baseEmissive };
+      const { stencil, outline } = ghostSilhouetteMaterials();
+      pair = { stencil, depth, colour, outline, baseAlphaTest: original.alphaTest || 0, baseEmissive };
       ghostPairs.set(original, pair);
     }
     return pair;
@@ -931,6 +964,44 @@ export function createInspectionLayer(options) {
     return mesh;
   }
 
+  // The outline grows each model about its own centre (local bounding box), so the rim shows on every side.
+  const outlineGrow = new Map(); // geometry -> Matrix4
+  function outlineGrowOf(geometry) {
+    let m = outlineGrow.get(geometry);
+    if (!m) {
+      const pos = geometry && typeof geometry.getAttribute === 'function' ? geometry.getAttribute('position') : null;
+      const box = new Box3();
+      if (pos) box.setFromBufferAttribute(pos);
+      const c = box.isEmpty() ? new Vector3() : box.getCenter(new Vector3());
+      m = new Matrix4().makeTranslation(c.x, c.y, c.z)
+        .multiply(new Matrix4().makeScale(GHOST_OUTLINE.scaleXZ, GHOST_OUTLINE.scaleY, GHOST_OUTLINE.scaleXZ))
+        .multiply(new Matrix4().makeTranslation(-c.x, -c.y, -c.z));
+      outlineGrow.set(geometry, m);
+    }
+    return m;
+  }
+  const outlineMeshes = [];
+  // depthMesh: the ghost depth pass whose instance data the stencil pass shares (one buffer, one more draw).
+  function addOutlineBatch(geometry, pair, matrices, depthMesh) {
+    const stencilMesh = new InstancedMesh(geometry, pair.stencil, matrices.length);
+    stencilMesh.instanceMatrix = depthMesh.instanceMatrix;
+    stencilMesh.frustumCulled = false;
+    stencilMesh.raycast = () => {};
+    stencilMesh.renderOrder = INSPECTION_ORDER.ghostStencil;
+    stencilMesh.castShadow = false;
+    stencilMesh.receiveShadow = false;
+    track('mesh:ghost-stencil', stencilMesh);
+    group.add(stencilMesh);
+    const grow = outlineGrowOf(geometry);
+    const grown = matrices.map((m) => m.clone().multiply(grow));
+    const mesh = addBatch(geometry, pair.outline, grown, null, 'ghost-outline');
+    mesh.renderOrder = INSPECTION_ORDER.ghostOutline;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    outlineMeshes.push(mesh);
+    return { mesh, stencilMesh, grown };
+  }
+
   function addTreeBatches(geometry, original, matrices, colours, category, receiveShadow) {
     if (matrices.length === 0) return;
     if (category === 'ghost') {
@@ -939,6 +1010,7 @@ export function createInspectionLayer(options) {
       depthMesh.renderOrder = INSPECTION_ORDER.ghostDepth;
       depthMesh.castShadow = false;
       depthMesh.receiveShadow = false;
+      addOutlineBatch(geometry, pair, matrices, depthMesh);
       // The colour pass reads the same instance data as the depth pass (one buffer, two draws).
       const colourMesh = new InstancedMesh(geometry, pair.colour, matrices.length);
       colourMesh.instanceMatrix = depthMesh.instanceMatrix;
@@ -984,11 +1056,16 @@ export function createInspectionLayer(options) {
     colourMesh.receiveShadow = receiveShadow;
     track('mesh:faded-colour', colourMesh);
     group.add(colourMesh);
+    const outline = addOutlineBatch(geometry, pair, matrices, depthMesh);
     depthMesh.count = 0;
     colourMesh.count = 0;
+    outline.mesh.count = 0;
+    outline.stencilMesh.count = 0;
     depthMesh.visible = false;
     colourMesh.visible = false;
-    fadedEntries.push({ depthMesh, colourMesh, ids, matrices, colours });
+    outline.mesh.visible = false;
+    outline.stencilMesh.visible = false;
+    fadedEntries.push({ depthMesh, colourMesh, stencilMesh: outline.stencilMesh, outlineMesh: outline.mesh, outlineMatrices: outline.grown, ids, matrices, colours });
     for (const id of ids) fadeableIds.add(id);
     counts.fadedBatches += 1;
   }
@@ -1136,6 +1213,8 @@ export function createInspectionLayer(options) {
         pair.colour.emissive.copy(pair.baseEmissive).multiplyScalar(1 - progress)
           .add(tintColour.clone().multiplyScalar(GHOST_TINT.intensity * progress));
       }
+      // The outline fades in with the flight (none while the ghosts still look like the stand trees).
+      pair.outline.opacity = GHOST_OUTLINE.opacity * progress;
     }
   }
   const tintColour = new Color(GHOST_TINT.colour);
@@ -1152,14 +1231,20 @@ export function createInspectionLayer(options) {
       for (let i = 0; i < e.ids.length; i += 1) {
         if (!wanted.has(e.ids[i])) continue;
         e.depthMesh.setMatrixAt(n, e.matrices[i]);
+        e.outlineMesh.setMatrixAt(n, e.outlineMatrices[i]);
         if (e.colours) e.depthMesh.setColorAt(n, tmpColour.copy(e.colours[i]));
         shown.add(e.ids[i]);
         n += 1;
       }
       e.depthMesh.count = n;
       e.colourMesh.count = n;
+      e.outlineMesh.count = n;
+      e.stencilMesh.count = n;
       e.depthMesh.visible = n > 0;
       e.colourMesh.visible = n > 0;
+      e.outlineMesh.visible = n > 0;
+      e.stencilMesh.visible = n > 0;
+      e.outlineMesh.instanceMatrix.needsUpdate = true;
       e.depthMesh.instanceMatrix.needsUpdate = true;
       if (e.depthMesh.instanceColor) e.depthMesh.instanceColor.needsUpdate = true;
     }
