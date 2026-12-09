@@ -4,7 +4,7 @@
 //   G0 Painted introduction dismissal — the page opens on the painted three-page #intro-screen; page 2 shows its painting with
 //      NO dotted loop line or return arrow (zero svg/path/polygon in it); the page 2 painting must actually decode within 15 s
 //      (img.complete at its natural 2560x1440, the runtime WebP), a reserved but empty image box fails;
-//      Next, Next, Begin (real hit-tested clicks) close it;
+//      Continue (opening title), Next, Next, Begin (real hit-tested clicks) close it;
 //      afterwards no dialog is open, the alert strip is empty, the page is not busy, New, Saves and Learn are each the
 //      top element at their centre and enabled, Saves and New really open their dialogs and close again, and there are zero
 //      console/page errors, CSP violations or 404/5xx responses.
@@ -299,9 +299,10 @@ const openingState = `(() => { ${SHOWN_JS}
     inViewport: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
     overflow: se.scrollWidth > se.clientWidth + 1 || se.scrollHeight > se.clientHeight + 1 }; })()`;
 
-// Next, Next, Begin on the painted introduction (real hit-tested clicks). Returns the page 2 probe.
+// Continue, Next, Next, Begin on the painted introduction (real hit-tested clicks). Returns the page 2 probe.
 async function dismissIntro(cdp) {
   await waitFor(cdp, `document.getElementById('intro-screen')?.open === true`, 'painted introduction', 30000);
+  await click(cdp, '#intro-screen [data-intro-page="0"] [data-intro-next]'); // Continue on the opening title
   await click(cdp, '#intro-screen [data-intro-page="1"] [data-intro-next]');
   // The decode result is part of the probe (review Finding 2): a timeout is recorded as decoded=false, and G0 fails on it.
   const decoded = await waitFor(cdp, `(() => { const i = document.querySelector('#intro-screen [data-intro-page="2"] img.art'); return i && i.complete && i.naturalWidth > 0; })()`,

@@ -119,6 +119,7 @@ const waitMenu = (p) => p.wait(`!document.getElementById('start-menu').hidden`, 
 
 async function beginFromIntro(p) {
   await waitIntro(p);
+  await p.click(NEXT); // Continue on the opening title
   await p.click(NEXT);
   await p.click(NEXT);
   await p.click(BEGIN);
@@ -128,7 +129,9 @@ async function beginFromIntro(p) {
 async function runIntro(p, vp, width) {
   const h = helpers(p);
   await waitIntro(p);
-  check(await introPage(p) === '1', `${vp}: introduction starts on page 1`);
+  check(await introPage(p) === '0', `${vp}: introduction starts on the opening title (page 0)`);
+  await p.click(NEXT);
+  check(await introPage(p) === '1', `${vp}: Continue opens page 1`);
   if (width === 1920) log('SHOT ' + await p.shot(join(output, 'intro-page1-1920x1080.png')));
   await p.click(NEXT);
   check(await introPage(p) === '2', `${vp}: Next opens page 2`);
@@ -146,7 +149,7 @@ async function runIntro(p, vp, width) {
   check((await h.stored())?.activeLessonId == null, `${vp}: Begin opens the Starting Menu before any lesson starts`);
   await p.click('#start-replay-intro');
   await waitIntro(p);
-  check(await introPage(p) === '1', `${vp}: replay starts on page 1`);
+  check(await introPage(p) === '0', `${vp}: replay starts on the opening title (page 0)`);
   await beginFromIntro(p);
 }
 

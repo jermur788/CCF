@@ -123,12 +123,14 @@
   </ItemGroup>
 
   <!--
-    Opening introduction: the module, stylesheet, three runtime WebP paintings and three bundled WOFF2 fonts, embedded and
-    served from memory by explicit routes in MultiRoutes.cs. The OFL licence texts stay beside the fonts and are not served.
+    Opening introduction: the module, stylesheet, four runtime WebP paintings (opening title + pages 1-3) and three bundled
+    WOFF2 fonts, embedded and served from memory by explicit routes in MultiRoutes.cs. The OFL licence texts stay beside the
+    fonts and are not served.
   -->
   <ItemGroup>
     <EmbeddedResource Include="multi/intro/intro.js" LogicalName="SitkaP1.Ui.multi.intro.intro.js" />
     <EmbeddedResource Include="multi/intro/intro.css" LogicalName="SitkaP1.Ui.multi.intro.intro.css" />
+    <EmbeddedResource Include="multi/intro/art/ccf-intro-page-0-title-2560x1440.webp" LogicalName="SitkaP1.Ui.multi.intro.art.ccf-intro-page-0-title-2560x1440.webp" />
     <EmbeddedResource Include="multi/intro/art/ccf-intro-page-1-2560x1440.webp" LogicalName="SitkaP1.Ui.multi.intro.art.ccf-intro-page-1-2560x1440.webp" />
     <EmbeddedResource Include="multi/intro/art/ccf-intro-page-2-2560x1440.webp" LogicalName="SitkaP1.Ui.multi.intro.art.ccf-intro-page-2-2560x1440.webp" />
     <EmbeddedResource Include="multi/intro/art/ccf-intro-page-3-2560x1440.webp" LogicalName="SitkaP1.Ui.multi.intro.art.ccf-intro-page-3-2560x1440.webp" />

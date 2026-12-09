@@ -297,7 +297,7 @@ const menuChoices = (cdp) => evaluate(cdp, `['start-guided', 'woodland-open', 's
 // The painted introduction (if it is showing) is walked to its Begin, which opens the Starting Menu.
 async function openStartMenu(cdp) {
   await waitFor(cdp, "document.getElementById('intro-screen').open || !document.getElementById('start-menu').hidden", 'introduction or Starting Menu');
-  for (const [page, btn] of [[1, 'next'], [2, 'next'], [3, 'begin']]) {
+  for (const [page, btn] of [[0, 'next'], [1, 'next'], [2, 'next'], [3, 'begin']]) { // Continue on the opening title first
     if (!(await evaluate(cdp, "document.getElementById('intro-screen').open"))) break;
     await click(cdp, '#intro-screen [data-intro-page="' + page + '"] [data-intro-' + btn + ']');
     await sleep(300);
@@ -729,7 +729,7 @@ async function treeFold(cdp) {
 // UI Redesign Slice 2: the painted introduction's Begin opens the Starting Menu, whose main button starts the guided tutorial.
 async function openGuided(cdp) {
   await waitFor(cdp, "document.getElementById('intro-screen').open || !document.getElementById('start-menu').hidden", 'introduction or Starting Menu');
-  for (const [page, btn] of [[1, 'next'], [2, 'next'], [3, 'begin']]) {
+  for (const [page, btn] of [[0, 'next'], [1, 'next'], [2, 'next'], [3, 'begin']]) { // Continue on the opening title first
     if (!(await evaluate(cdp, "document.getElementById('intro-screen').open"))) break;
     await click(cdp, '#intro-screen [data-intro-page="' + page + '"] [data-intro-' + btn + ']');
     await sleep(300);

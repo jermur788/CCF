@@ -1,4 +1,5 @@
-// Opening introduction: three painted pages shown in a modal dialog while the simulator loads behind it.
+// Opening introduction: an opening title screen (page 0) and three painted pages (1-3), shown in a modal dialog while the
+// simulator loads behind it.
 //
 // This module only shows and hides #intro-screen. It never calls an api/multi/* route and never reads or writes
 // simulation state, so closing it leaves the simulator exactly as it would have loaded without an introduction.
@@ -7,10 +8,12 @@
 // same origin and handed to the page as bytes: each painting becomes a data: URL, each font a FontFace built from an
 // ArrayBuffer (no font URL is ever requested by CSS).
 
-const ART_ROUTES = [
-  'multi/intro/art/ccf-intro-page-1-2560x1440.webp',
-  'multi/intro/art/ccf-intro-page-2-2560x1440.webp',
-  'multi/intro/art/ccf-intro-page-3-2560x1440.webp',
+// Each painting is matched to its <img data-intro-art="N"> by page number: 0 is the opening title, 1-3 the pages after it.
+const ART = [
+  { page: 0, route: 'multi/intro/art/ccf-intro-page-0-title-2560x1440.webp' },
+  { page: 1, route: 'multi/intro/art/ccf-intro-page-1-2560x1440.webp' },
+  { page: 2, route: 'multi/intro/art/ccf-intro-page-2-2560x1440.webp' },
+  { page: 3, route: 'multi/intro/art/ccf-intro-page-3-2560x1440.webp' },
 ];
 
 const FONT_FILES = [
@@ -28,13 +31,13 @@ function readAsDataUrl(blob) {
   });
 }
 
-async function loadPainting(dialog, index) {
-  const response = await fetch(ART_ROUTES[index]);
-  if (!response.ok) throw new Error('painting ' + (index + 1) + ' returned ' + response.status);
-  const image = dialog.querySelector('[data-intro-art="' + (index + 1) + '"]');
+async function loadPainting(dialog, { page, route }) {
+  const response = await fetch(route);
+  if (!response.ok) throw new Error('painting ' + page + ' returned ' + response.status);
+  const image = dialog.querySelector('[data-intro-art="' + page + '"]');
   image.src = await readAsDataUrl(await response.blob());
-  // UI Redesign Slice 2: the Starting Menu shows the first painting as its backdrop; it reuses the same data: URL.
-  for (const copy of document.querySelectorAll('[data-intro-art-copy="' + (index + 1) + '"]')) copy.src = image.src;
+  // UI Redesign Slice 2: the Starting Menu shows page 1's painting as its backdrop; it reuses the same data: URL.
+  for (const copy of document.querySelectorAll('[data-intro-art-copy="' + page + '"]')) copy.src = image.src;
 }
 
 async function loadFont(file) {
@@ -67,7 +70,7 @@ export function ensureBundledFonts() {
 }
 
 function loadAssets(dialog) {
-  Promise.allSettled(ART_ROUTES.map((_route, index) => loadPainting(dialog, index)))
+  Promise.allSettled(ART.map((painting) => loadPainting(dialog, painting)))
     .then((results) => noteFailures(dialog, 'art', results));
   ensureBundledFonts()
     .then((results) => noteFailures(dialog, 'fonts', results));
@@ -95,7 +98,8 @@ export function initIntro() {
     dialog.dispatchEvent(new CustomEvent('intro-begin'));
   }
 
-  // "Replay the introduction" (Starting Menu): the same three pages again from page 1; Begin returns to the Starting Menu.
+  // "Replay the introduction" (Starting Menu): the whole sequence again from the opening title; Begin returns to the
+  // Starting Menu.
   dialog.addEventListener('intro-replay', () => {
     if (dialog.open) return;
     dialog.dataset.introActive = 'true';
@@ -111,7 +115,8 @@ export function initIntro() {
     else if (button.hasAttribute('data-intro-begin')) begin();
   });
 
-  // Escape is handled here rather than left to the dialog: on page 1 it must do nothing, and elsewhere it goes Back.
+  // Escape is handled here rather than left to the dialog: on the opening title it must do nothing, and elsewhere it goes
+  // Back.
   // Cancelling the key press also stops Chromium closing the dialog on a repeated, unconfirmed Escape.
   dialog.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;

@@ -1665,13 +1665,21 @@
   <p class="actions"><button type="button" id="shortcuts-close" class="secondary">Close</button></p>
 </dialog>
 
-<!-- Opening introduction (three painted pages, multi/intro/intro.js). The page policy blocks inline styles and scripts, so the
-     paintings get their src from intro.js (data: URLs) and every style lives in multi/intro/intro.css. Exactly one page is
-     visible at a time; the dialog only shows and hides itself and never calls the simulation. -->
+<!-- Opening introduction (the opening title screen, page 0, then three painted pages, multi/intro/intro.js). The page policy
+     blocks inline styles and scripts, so the paintings get their src from intro.js (data: URLs) and every style lives in
+     multi/intro/intro.css. Exactly one page is visible at a time; the dialog only shows and hides itself and never calls the
+     simulation. -->
 <dialog id="intro-screen" class="pv intro-dialog" aria-label="Introduction">
   <div class="intro-shell">
     <div class="intro-stage">
-      <div class="scr" data-intro-page="1">
+      <div class="scr title-screen" data-intro-page="0">
+        <img class="art" data-intro-art="0" alt="" width="2560" height="1440" decoding="async">
+        <h2 class="title0"><span class="t-kick">The </span><span class="t-main">Continuous Cover </span><span class="t-sub">Forester</span></h2>
+        <div class="foot foot0">
+          <button class="btn" type="button" data-intro-next>Continue</button>
+        </div>
+      </div>
+      <div class="scr" data-intro-page="1" hidden>
         <img class="art" data-intro-art="1" alt="" width="2560" height="1440" decoding="async">
         <div class="head"><p class="eyebrow">INTRODUCTION</p><h3 class="title">What is Continuous-Cover Forestry?</h3>
           <p class="body">Continuous-cover forestry keeps a forest continuously wooded while it is managed. Instead of clear-felling the whole stand, trees are removed selectively and new generations establish beneath and between those that remain.</p>

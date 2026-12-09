@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Static contract for the three-page opening introduction (plain Node, no packages).
+// Static contract for the opening introduction: the opening title screen (page 0) and the three painted pages (plain Node,
+// no packages).
 // Reads the page, stylesheet, module, routes and project file and checks what the page policy and the packet require.
 // Prints one line per assertion and INTRO-CONTRACT-SUMMARY checks=<n> failed=<n>; exits non-zero on any failure.
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -60,12 +61,43 @@ check('intro.js sets the durable introShown marker after showModal()',
 check('intro.js never clears introShown', !/introShown\s*=\s*'false'|delete\s+[\w.]*dataset\.introShown|removeAttribute\('data-intro-shown'\)/.test(js)
   && count(js, /dataset\.introShown\s*=/g) === 1);
 
-// ---- three pages, exact wording ----
-check('three data-intro-page sections', count(dialog, /data-intro-page="[123]"/g) === 3);
-check('page 1 is visible, pages 2 and 3 are hidden',
-  /data-intro-page="1">/.test(dialog) && /data-intro-page="2" hidden>/.test(dialog) && /data-intro-page="3" hidden>/.test(dialog));
-check('three painting <img> without a src',
-  count(dialog, /<img class="art" data-intro-art="[123]" alt="" width="2560" height="1440" decoding="async">/g) === 3);
+// ---- four screens (opening title + three pages), exact wording ----
+check('four data-intro-page sections, numbered 0-3', count(dialog, /data-intro-page="[0-9]+"/g) === 4 && count(dialog, /data-intro-page="[0123]"/g) === 4);
+check('the screens are in order 0, 1, 2, 3',
+  (dialog.match(/data-intro-page="([0-9]+)"/g) || []).join() === 'data-intro-page="0",data-intro-page="1",data-intro-page="2",data-intro-page="3"');
+check('page 0 is visible, pages 1, 2 and 3 are hidden',
+  /data-intro-page="0">/.test(dialog) && /data-intro-page="1" hidden>/.test(dialog) && /data-intro-page="2" hidden>/.test(dialog) && /data-intro-page="3" hidden>/.test(dialog));
+check('four painting <img> without a src',
+  count(dialog, /<img class="art" data-intro-art="[0123]" alt="" width="2560" height="1440" decoding="async">/g) === 4);
+
+// ---- page 0: the opening title screen (owner-chosen painting and title lockup, option 3) ----
+const page0Match = /<div class="scr title-screen" data-intro-page="0">[\s\S]*?<div class="scr" data-intro-page="1"/.exec(dialog);
+const page0 = page0Match ? page0Match[0] : '';
+check('page 0 block found (class "scr title-screen")', page0.length > 0);
+check('page 0 has its painting, the live title and a Continue button, and nothing else',
+  page0.includes('<img class="art" data-intro-art="0" alt="" width="2560" height="1440" decoding="async">') &&
+  page0.includes('<h2 class="title0"><span class="t-kick">The </span><span class="t-main">Continuous Cover </span><span class="t-sub">Forester</span></h2>') &&
+  page0.includes('<div class="foot foot0">') && page0.includes('<button class="btn" type="button" data-intro-next>Continue</button>') &&
+  count(page0, /<button/g) === 1 && count(page0, /<p[\s>]/g) === 0 && !page0.includes('class="pips"') && !page0.includes('class="eyebrow"'));
+check('the title text appears only on page 0 and is not baked into any route name',
+  count(dialog, /Continuous\s+Cover/g) === 1 && count(dialog, /Forester/g) === 1);
+// One CSS rule's body, with comments removed, so a commented-out declaration does not count.
+const cssBare = css.replace(/\/\*[\s\S]*?\*\//g, '');
+const cssRule = (selector) => { const at = cssBare.indexOf(selector + '{'); return at < 0 ? '' : cssBare.slice(at, cssBare.indexOf('}', at) + 1); };
+check('the title shade is decorative only and the "THE" / "FORESTER" parts are tracked Figtree capitals',
+  cssRule('.pv .title-screen::before').includes('pointer-events:none') &&
+  ['.pv .title0 .t-kick', '.pv .title0 .t-sub'].every((sel) => cssRule(sel).includes('font-family:var(--fig)') && cssRule(sel).includes('text-transform:uppercase')) &&
+  !cssRule('.pv .title0 .t-main').includes('text-transform'));
+check('intro.css carries the page 0 title lockup (owner-chosen option 3) and the shade behind it',
+  css.includes('.pv .title0{position:absolute;z-index:2;left:5.2cqw;bottom:12cqw;margin:0;display:flex;flex-direction:column;align-items:flex-start;') &&
+  css.includes('font-family:var(--news);font-weight:500;font-variation-settings:"opsz" 72;color:#F7EFD9;white-space:nowrap;') &&
+  css.includes('.pv .title0 .t-main{font-size:9.6cqw;line-height:.9;letter-spacing:-.022em;margin-top:.8cqw;white-space:normal;width:min-content}') && css.includes('.pv .title0 .t-kick{') && css.includes('.pv .title0 .t-sub{') &&
+  css.includes('.pv .title-screen::before{content:"";position:absolute;') && css.includes('pointer-events:none') &&
+  css.includes('.pv .foot0{justify-content:flex-end}'));
+check('intro.js loads all four paintings by page number (0-3)',
+  [0, 1, 2, 3].every((n) => js.includes(`{ page: ${n}, route: 'multi/intro/art/ccf-intro-page-${n === 0 ? '0-title' : n}-2560x1440.webp' }`)) &&
+  js.includes(`'[data-intro-art="' + page + '"]'`));
+check('the Starting Menu backdrop still copies page 1\'s painting', html.includes('<img class="start-menu-art" data-intro-art-copy="1"'));
 const wording = [
   'INTRODUCTION', 'What is Continuous-Cover Forestry?',
   'Continuous-cover forestry keeps a forest continuously wooded while it is managed. Instead of clear-felling the whole stand, trees are removed selectively and new generations establish beneath and between those that remain.',
@@ -113,9 +145,10 @@ check('pips: page 1/2/3 each have the matching dot on',
   dialog.includes('<span class="pips" aria-hidden="true"><i class="on"></i><i></i><i></i></span>') &&
   dialog.includes('<span class="pips" aria-hidden="true"><i></i><i class="on"></i><i></i></span>') &&
   dialog.includes('<span class="pips" aria-hidden="true"><i></i><i></i><i class="on"></i></span>'));
-check('Next on pages 1-2, Back on pages 2-3, Begin on page 3',
+check('Continue on page 0, Next on pages 1-2, Back on pages 2-3, Begin on page 3',
+  count(dialog, /data-intro-next>Continue<\/button>/g) === 1 &&
   count(dialog, /data-intro-next>Next<\/button>/g) === 2 && count(dialog, /data-intro-back>Back<\/button>/g) === 2 &&
-  count(dialog, /data-intro-begin>Begin<\/button>/g) === 1);
+  count(dialog, /data-intro-begin>Begin<\/button>/g) === 1 && count(dialog, /data-intro-next/g) === 3);
 
 // ---- stylesheet: wrapper and the verbatim positions ----
 check('.stages top is 46.5cqw', css.includes('.pv .stages{top:46.5cqw;'));
@@ -137,9 +170,11 @@ check('intro.js converts paintings with FileReader.readAsDataURL', js.includes('
 
 // ---- assets: exact bytes and pinned hashes ----
 const assets = [
-  ['art/ccf-intro-page-1-2560x1440.webp', 601140, '9a369c2fc563233371c9d20124a457447d8034c90377bc9570a6f1e231d4cbac', 'image/webp'],
-  ['art/ccf-intro-page-2-2560x1440.webp', 639354, 'c3e430e7f16aa523024bfe98da09377b49bf8faef46c6a82db188f9dcbfe30d3', 'image/webp'],
-  ['art/ccf-intro-page-3-2560x1440.webp', 560132, '522cd28761a137e91a388b8e8b0a12cf1c296b13f5188be0ddff738ab9d409eb', 'image/webp'],
+  // V2 art: the owner-chosen opening title painting and the age-and-height pages 1-3 (sizes and hashes in the build handoff).
+  ['art/ccf-intro-page-0-title-2560x1440.webp', 596974, '6b282d90bb96da4b82d29b1b3eeb4354f70bec7810ce29dc33b0b48cfd43c2c9', 'image/webp'],
+  ['art/ccf-intro-page-1-2560x1440.webp', 527098, '3f874c6921472afe86cb0112ac984664c45f294c60e72ee0f87b129f62cd6fe2', 'image/webp'],
+  ['art/ccf-intro-page-2-2560x1440.webp', 592166, 'ecce89a4118776bcefb444d61aeccac80c8d8b58bd562b02eba82122306f8224', 'image/webp'],
+  ['art/ccf-intro-page-3-2560x1440.webp', 526232, 'e7a8c5e3c4de3704b9d4d71f552798fe40a30ae9cba2111f5282662b411d15fd', 'image/webp'],
   ['fonts/newsreader-latin-roman.woff2', 132000, '6e4f2958c3a7c4a80acde4e5a679abe7e01bc1e30b92be3c7a8b696ef401d101', 'font/woff2'],
   ['fonts/newsreader-latin-italic.woff2', 146872, '5dfcd10d24af8c82927ba57f7983dd997f7b200594c09c35a1b1ed9fc4597506', 'font/woff2'],
   ['fonts/figtree-latin.woff2', 20156, '4ba7d3d096695818fe0686be4f1e82c6b05134e18a22260336130335027462dd', 'font/woff2'],
@@ -170,6 +205,14 @@ check('intro.css route (text/css) and LogicalName are exact',
 check('intro routes are served by the existing WriteAssetAsync',
   routes.includes('foreach (var (route, asset, contentType) in MultiIntroAssets)') && routes.includes('WriteAssetAsync(context, asset, contentType)'));
 check('masters-png and reference screenshots are not embedded', !/masters-png|reference-screenshots|painting-source/.test(csproj + routes));
+{
+  // Only the four runtime paintings live in the art folder: no masters, drafts, previews or tools from the handoff.
+  const artFiles = readdirSync(join(ui, 'multi/intro/art')).sort();
+  check('the art folder holds exactly the four runtime WebP paintings',
+    artFiles.join() === ['ccf-intro-page-0-title-2560x1440.webp', 'ccf-intro-page-1-2560x1440.webp', 'ccf-intro-page-2-2560x1440.webp', 'ccf-intro-page-3-2560x1440.webp'].join(), artFiles);
+  check('exactly four WebP routes and four WebP embedded resources',
+    count(routes, /"multi\/intro\/art\/[^"]+\.webp"/g) === 4 && count(csproj, /Include="multi\/intro\/art\/[^"]+\.webp"/g) === 4);
+}
 
 // ---- UI Redesign Slice 2: the Starting Menu replaced Learn's older start-choice dialog ----
 const curriculumJs = text('multi/tutorial/curriculum.js');

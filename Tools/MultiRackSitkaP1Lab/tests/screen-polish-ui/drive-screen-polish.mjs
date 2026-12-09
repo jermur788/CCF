@@ -256,7 +256,7 @@ const dockText = (s) => `dock ${s.visible ? `${s.box.w}x${s.box.h}@${s.box.x},${
 
 const INTRO_TO_MENU = async (cdp) => {
   await waitFor(cdp, `document.getElementById('intro-screen')?.open === true`, 'painted introduction', 30000);
-  for (const [page, btn] of [[1, 'next'], [2, 'next'], [3, 'begin']]) {
+  for (const [page, btn] of [[0, 'next'], [1, 'next'], [2, 'next'], [3, 'begin']]) { // Continue on the opening title first
     await click(cdp, `#intro-screen [data-intro-page="${page}"] [data-intro-${btn}]`);
     await sleep(300);
   }
