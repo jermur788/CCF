@@ -1,0 +1,183 @@
+# BUILD HANDOFF: Hedgerow Foundation 2.5D surround wiring (multi-2d-hedgerow-foundation-v1)
+
+**Status:** built and self-checked; **not merged**, **not independently reviewed yet**. Stopped for the independent review
+and then the single-integrator combine. Unity was not used and is not relevant (2.5D web view only).
+
+| | |
+|---|---|
+| Feature branch | `feat/multi-2d-hedgerow-foundation-v1` (code commit: see `git log`; this file is in the same commit) |
+| Base | `origin/integration/2d-sim` @ `707fbd1a1a52e3c2a5056c147fdf5d801bd692d2` (includes Sitka Pass 3), fetched 2026-12-09 |
+| Protected `origin/main` | `bdeb6a324acaf4129c10fb0846faac8b64974360` (untouched) |
+| `.p0ref` | copied from an existing lab worktree; `SitkaLab.Core.dll` SHA-256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` (unchanged; `build-p0-core-ref.sh` not run) |
+| Workshop source (read only) | `<CCF-Asset-Workshop>/Hedgerow-Foundation-20261209` (OWNER APPROVED + LOCKED 2026-12-09). 458 files hashed before and after the build: byte-identical |
+| Builder | Claude Opus 5.5 (one session; no subagents used for the build) |
+
+## 1. What changed (9 files, all inside the allowed fence)
+
+| File | Change |
+|---|---|
+| `src/Ui/multi/map/view25d/assets/pack-hedgebank.py` | **New** offline packer (stdlib). Pins the 15 interactive GLBs, 3 shared textures, the foliage normal map (checked, not embedded) and `exports/asset-manifest.json` by SHA-256; strict glTF parse (2 root nodes `Bank` + `Shrub`, identity transforms, `M_HedgeBank` / `M_HedgeFoliage` only, COLOR_0 required, skirt at -0.10 m, module spans); writes the generated `HEDGEBANK` block and its provenance. `--workshop` is required; no machine path is recorded. `--check` proves reproducibility |
+| `src/Ui/multi/map/view25d/assets/hedgebank-provenance.json` | **New** provenance (sources, hashes, triangle counts, envelopes, texture de-duplication, material mapping, what is not embedded) |
+| `src/Ui/multi/map/view25d/assets/README.md` | New "Hedgerow Foundation banks" section |
+| `src/Ui/multi/map/view25d/geometry.js` | (a) generated `HEDGEBANK` block inserted right after `HEDGEROW`, before `DEADWOOD` (REGEN stays last); (b) `decodeHedgebankPayload`, `createHedgebankPrimitives` (shared geometries, **2 shared materials**, 3 shared textures, deferred image decode after CORE settles), `buildHedgerowBankLayer` (instanced, LOD, ground contact), `HEDGEBANK_LOD_DISTANCES_M`, `HEDGEBANK_MAX_DISTANCE_M`, `HEDGEBANK_MODULES`; (c) `createSharedPrimitives` creates / disposes `hedgebank`; (d) `embeddedTextureEntry` resolves the 3 new texture keys |
+| `src/Ui/multi/map/view25d/surround.js` | `SURROUND_HEDGEBANK` constants, `hedgebankPlanCorners`, pure `deriveHedgerowBanks` and `layout.hedgerowBanks` (runs, modules, summary). Lane / field hedge plants get a plan-metadata side table (a `Map`, not layout data); the random-number order is unchanged, so every existing hedge plant and tree record is byte-for-byte what it was |
+| `src/Ui/multi/map/view25d/adapter.js` | Minimal pass-through: build / mount / dispose the sibling group `surround-hedgerow-banks` (with the surround, on stand switch and destroy, and when the bank textures become ready) and diagnostics `hedgerowBanks`, `hedgebank`, `antialias` |
+| `tests/view25d-slice/test-hedgerow-foundation.mjs` | **New** U26, 109 assertions (section 4) |
+| `tests/view25d-slice/run-view25d-slice-linux.sh` | Registers U26 |
+| `tests/view25d-slice/capture-hedgerow-foundation.mjs` | **New** real-browser capture (adapted from the hedgerow capture): waits for the banks, records bank summary, shared materials and the WebGL `antialias` flag, 6 screenshots, frame times; exits 1 if the banks are not drawn, the context is not antialiased, foliage lacks alphaToCoverage or any browser error occurs |
+
+Untouched: `src/Core/**`, `src/Ui/multi/intro/**`, `turntable.js`, `multi.html`, `MultiRoutes.cs`, `SitkaP1.Ui.csproj`
+(geometry.js is already an embedded resource), `build/2d-gate/module-graph.mjs` (no new JS module), `Assets/**`,
+`Packages/**`, `ProjectSettings/**`, `Docs/Project/**`, `.p0ref`, `origin/main`. No forestry, ecology or money maths was added in JS.
+
+## 2. Packed assets (interactive LODs only; masters not embedded)
+
+Generated block: **4,161,028 bytes**, SHA-256 `02188226990a842a1777272ecb08c7790224c237b2a1ded7cb4f2562ee43fce8`
+(binary geometry 865,348 B, 1,153,800 B base64; textures 2,220,558 B, 2,960,820 B base64). `geometry.js` grows from
+37,874,803 to 42,054,157 bytes (+4,179,354: the block plus ~18 KB of runtime code). Texture de-duplication: 45 GLB image
+references, 3 files embedded once (31,087,812 B saved compared with one copy per GLB).
+
+| GLB (`exports/`) | Triangles (Bank / Shrub / **Total**) | Bytes | SHA-256 |
+|---|---|---|---|
+| `glb/hedge_base_full_a_lod0.glb` | 720 / 3054 / **3774** | 3,295,004 | `788ebad8addfbdada8cdd407f51e7b09c7bea43842a6867f0bfb0c2c1ecbf372` |
+| `glb/hedge_base_full_a_lod1.glb` | 200 / 1222 / **1422** | 3,114,796 | `5dd94e4508867cbdaeb249bc2013c852df9346fb7f52404295a84f9a5033705a` |
+| `glb/hedge_base_full_a_lod2.glb` | 84 / 392 / **476** | 3,041,820 | `f3268aaaa7c961e9ef8db8453f31eaf9e0b74869501dc7ea0f993b73df9feef7` |
+| `glb/hedge_base_full_b_lod0.glb` | 720 / 2868 / **3588** | 3,304,624 | `e838ff4f9cdb1539d5cbe2b8a3b29de4e6a837dcabc0742bfce5147925f27c3a` |
+| `glb/hedge_base_full_b_lod1.glb` | 200 / 1218 / **1418** | 3,120,592 | `e7171433a50f1b953da2d515bc5182c391fa4ff0eabb7f0944ceabbcc889ed68` |
+| `glb/hedge_base_full_b_lod2.glb` | 84 / 426 / **510** | 3,045,684 | `bc3d88b8992a2c183da771ac089f71902467089b85d5be848eac0248c69aa3a2` |
+| `glb/hedge_base_field_low_lod0.glb` | 720 / 3098 / **3818** | 3,327,424 | `fbbc97eed43c32852850ff8eaa0ce435aaa2098d3162745b59f042cd1651f198` |
+| `glb/hedge_base_field_low_lod1.glb` | 200 / 1020 / **1220** | 3,113,288 | `52924822446f8ab6f6cb18e3c9420816731e8a24260919f6279f875ebbfd4427` |
+| `glb/hedge_base_field_low_lod2.glb` | 84 / 446 / **530** | 3,048,448 | `fc809271e8296b1bc2fb8bf066887d89a12d369277ffc24036750a0c9e0ed386` |
+| `glb/hedge_base_gappy_lod0.glb` | 720 / 2896 / **3616** | 3,349,184 | `8a52103a8ef779cde174287b5c75f8f78e69534c8eb8c7724c64685b899c7b0f` |
+| `glb/hedge_base_gappy_lod1.glb` | 200 / 1256 / **1456** | 3,142,596 | `a7bbc3f6339ca911a7c813ad7553a2c248bf60270e8561739f7342d6d3b98f59` |
+| `glb/hedge_base_gappy_lod2.glb` | 84 / 562 / **646** | 3,061,276 | `0d05e9dd7cf0512bbdc3acad73f1245a303f22b9cd094ee4b010fe9430c52fab` |
+| `glb/hedge_base_endcap_lod0.glb` | 324 / 1594 / **1918** | 3,183,284 | `f9419081d381127a1eeba4e96df91916b3f8b23d67a2f96587d60f0b6227abd3` |
+| `glb/hedge_base_endcap_lod1.glb` | 100 / 620 / **720** | 3,066,104 | `8157b68e1de390d8a632f4679ed11e2c401a008080588cd82a6f7e2ef945a2f1` |
+| `glb/hedge_base_endcap_lod2.glb` | 48 / 218 / **266** | 3,017,924 | `df0fa1f78cdacad2e6c4a05464c41bfdcb1db6a1de786288a4fb9753831c2d58` |
+
+| Texture (`exports/`) | Key | Size | Bytes | SHA-256 | Embedded |
+|---|---|---|---|---|---|
+| `textures/hedgerow_bank_albedo.jpg` | `hedgebank-bank` | 1024² | 413,470 | `3af0665d0568d4efeffecb3d303619ff6aec690a2fa61f6dfa5b541540e6b189` | once (byte-identical in 15 GLBs) |
+| `textures/hedgerow_bank_normal.jpg` | `hedgebank-bank-normal` | 1024² | 856,798 | `8066028047a06ecad93fee632adee07863d2eeb74a886e4be5a324a89b1afd2f` | once (15 GLBs) |
+| `textures/hedgerow_foliage_albedo.png` | `hedgebank-foliage` | 1024² | 950,290 | `845a65fb286d73714ae0e28f86f34e4c66aea2024b81d1dee18a0db99df6908e` | once (15 GLBs) |
+| `textures/hedgerow_foliage_normal.png` | — | 1024² | 763,435 | `4e109cc056efbadd2336d52320a877b16eec1fafb085c9e32fda6ffab570f831` | **not embedded** (checked byte-identical in 15 GLBs; TREES / HEDGEROW convention) |
+
+Manifest pin: `exports/asset-manifest.json` SHA-256 `761bc94526197d306137e7676b8ceefa22edf6c81dfb61701d69af7eaba949ba`
+(status "owner approved, locked"). The 8 existing blocks (ASSET, GROUND, PINE, TREES, SITKA3, HEDGEROW, DEADWOOD, REGEN)
+and `paths-road.js` are byte-identical to base (per-block SHA-256 compared with base, and each still matches its own
+provenance pin inside U26).
+
+## 3. How it works
+
+**Materials (owner engine requirement).** One shared `MeshLambertMaterial` for the bank and the shrub stems / stakes (bank
+atlas + bank normal map, scale 1, `COLOR_0`, opaque, `FrontSide`) and one for every card (foliage atlas, `alphaTest: 0.45`,
+**`alphaToCoverage: true`**, `DoubleSide`, `COLOR_0` rim-to-core tint, opaque pass). Both use the surround mist fade. The
+2.5D view already creates its WebGL2 context and `WebGLRenderer` with `antialias: true`; the real-browser capture on the
+GTX 980M reports `getContextAttributes().antialias === true` (new diagnostic `antialias`).
+
+**Layout (`surround.js`, pure and deterministic).**
+- *Woodland perimeter:* one bank per outer loop. Its centre line starts from the planned perimeter hedge line (2.8 m outside
+  the stand) and is moved outward so that it passes **exactly through every hedgerow standard** (hawthorn, sessile oak,
+  beech; 0.0 m trunk offset in every fixture). The trees are not moved and every existing hedge-plant and tree record is
+  unchanged. Between standards the offset blends smoothly; points that would cross at a concave stand corner are dropped.
+- *Camera-facing south side:* keeps the planned 2.8 m line and uses `field_low` (about 1.36 m tall), keeping the existing
+  rule that the south side never hides the stand at the default view (the standards are never there either). North / east /
+  west use `full_a` / `full_b` alternation with occasional `gappy` (about 12 %).
+- *Farm lane and field boundaries:* `field_low` with occasional `gappy` (about 10 %), along the planned lane hedge lines and
+  along the field boundaries (lattice hedge points grouped per pair of neighbouring fields, ordered, split at gaps,
+  smoothed). Each lane / field run is bent locally through its own hedgerow trees, so their trunks also sit on a centre line.
+- *Modules:* straight chords along the centre line, 6 m nominal, shortened on curves so a chord never strays more than 0.2 m
+  from the line (length scale 0.55–1.25; down to ~0.34 only for tight corner chords and very short spans). Joints are
+  seamless (chord ends coincide). Joints turning more than 30° get one short filler module along the bisector. Every
+  module gets a deterministic 180° flip.
+- *Ends:* the access road cuts any bank it crosses. At the woodland entrance the perimeter bank stops 2.8 m either side of
+  the road centre line and is closed by two `hedge_base_endcap` modules (noses exactly at the cut), never blocking the rack
+  entrance or the road. Field gateways and other plan gaps also end in end-caps. A run end within 4 m of another bank
+  joins it instead (hedge junction, no cap). Very short runs get end-caps only (scale 0.6–1.4).
+- *Clearance:* no module's conservative plan rectangle (1.28 m half width + 0.3 m card overhang) comes within the 1.0 m
+  stand clearance or onto the road.
+
+**Drawing (`geometry.js`).** One `InstancedMesh` per (module, LOD, primitive): **31 draw calls** on the test stands.
+Static LOD by distance from the stand union, like the hedgerow trees: **LOD0 ≤ 10 m** (the whole perimeter bank), **LOD1 ≤ 40 m**,
+**LOD2 ≤ 170 m**. Beyond 170 m the mist is already about 35 % and rising, so banks there are not drawn (about 1,050 of
+~1,820 planned modules; the painted fields and the taller hedgerow trees carry the hedge lines). Each module follows the
+drawn ground's slope along and across it (vertical shear, stems stay upright) and is lowered just enough that none of its
+15 sampled bank-foot points floats; the 10 cm skirt hides the rest. A small per-instance tint (0.94–1.04) breaks repetition.
+The group is non-pickable, `presentationOnly` / `displayOnly`, casts no shadows and has zero simulated trees.
+
+**Lifecycle.** Images decode only after CORE settles (cold-mount CORE readiness unchanged). Until ready, no bank group is
+drawn (no placeholder). A payload failure → `hedgebank.state = 'unavailable'`; an image failure → `'failed'`; in both cases
+the stand, the surround and the realistic hedgerow trees are unaffected. Stand switch disposes only the per-footprint
+instanced meshes; destroy releases the shared geometries / materials / textures exactly once.
+
+## 4. Verification (Linux; `/usr/bin/dotnet` SDK 8.0.133; node v26.15.0 with `NODE_OPTIONS=--no-warnings`)
+
+| # | Gate | Result |
+|---|---|---|
+| 1 | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` (in `Tools/MultiRackSitkaP1Lab`) | **0 warnings, 0 errors** |
+| 2 | `node build/2d-gate/module-graph.mjs` | **PASS**: 41 modules, acyclic, 1 module script tag (no new module, no relaxed check) |
+| 3 | `python3 -I -B assets/pack-hedgebank.py --workshop <…>/Hedgerow-Foundation-20261209 --check` | **PASS** (block and provenance reproducible); 8 existing blocks byte-identical to base |
+| 4a | U26 `tests/view25d-slice/test-hedgerow-foundation.mjs` | **PASS, 109 assertions** |
+| 4b | Slice units `SKIP_DRIVE=1 run-view25d-slice-linux.sh` | **26/26 PASS** (base: 25/25) |
+| 4c | `tests/view25d-hedgerows/test-hedgerow-deblob.mjs`, `test-hedgerow-hawthorn-oak-beech.mjs` (outside the write fence, run unchanged) | **PASS 44 / 34** (same as base) |
+| 4d | `tests/view25d-assets/test-asset-geometry.mjs`, `test-asset-log-orientation.mjs`, `tests/view25d-management-graphics/test-mg-units.mjs` | **FAIL on base too**, with identical messages (pre-existing: asset render-path / crown-height assertions, MG-UNITS 4/119: GR-U01 block order, crown height, SP-U14, UC-U10). Not caused by this change |
+| 4e | Real browser (Chromium, ANGLE GL, GTX 980M, 1920×1080), `capture-hedgerow-foundation.mjs` | **PASS**: banks drawn, `antialias` true, foliage `alphaToCoverage` true, 0 console / network / CSP errors |
+| 5 | `git diff --check`; `.p0ref`; ports `:33767`, `:43649`, `:46593`; workshop | clean; `9a99f781…34b3` unchanged; free (not used); 458 files byte-identical |
+| 6 | Skipped on purpose (packet) | full `2d-gate.sh`, screenshot matrices, `Core.Tests`, `Phase1Save.Tests`, `selftest.sh`, Unity |
+
+U26 covers: payload / provenance / block order / 8 pins; 15 models, triangle counts, COLOR_0, Bank + Shrub, skirt, spans;
+textures embedded once and SHA-256-exact; the 2 shared materials; MSAA source guard; per fixture (two racks + entrance,
+16×80 m lanes + entrance, three lanes, pentagon, irregular): determinism, all standards on the centre line, ≥ 95 % of
+boundary trees on a bank (149–157 per fixture; worst trunk offset 0.275 m < 0.28 m), clearance (closest 1.018 m),
+road (closest 2.238 m from the centre line, road half width 2.0 m), module kinds per group / side, gappy share and flips,
+scale bounds, seamless joints (0 unmatched), exactly one end-cap per open end (nose ≤ 0.001 m off), the entrance cut
+(noses 2.80 / 2.80 m from the road); drawing on flat and sloped (0.15 / 0.05) ground: 31 draw calls, LOD counts and
+cut-off, shared resources only, **no sampled bank foot floats** (max 1.7e-6 m), burial ≤ 0.231 m, flags, raycast;
+disposal; adapter lifecycle (pending → ready → stand switch → double destroy → remount) and atob / texture failures.
+
+**Cost (real browser, synthetic MA-1 two-rack stand, 244 Sitka).** Frame time median / p95: base 3.5 / 12.2 ms →
+feature 5.3 / 8.0 ms (two runs of the same capture: 4.9–5.3 ms median). Rendered triangles per frame 407,327 → 1,083,441
+(the banks add ~640–680k; draw calls 62 → 93). On the Node fixture the banks are 639,110 triangles (budget assertion ≤ 700k).
+
+Evidence (outside the repository): `<Files>/CCF/Verification/MultiRack2D-HedgerowFoundation-Build-20261209/`:
+`capture-hedgebank-final2/` (6 screenshots + telemetry), `capture-base-707fbd1a/` (base frame times),
+`regress-feature/` and `regress-base/` (unit logs), `blocks-base.txt`, `workshop-before.sha256` / `workshop-after.sha256`.
+
+Re-run:
+```
+cd Tools/MultiRackSitkaP1Lab
+/usr/bin/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release
+NODE_OPTIONS=--no-warnings node build/2d-gate/module-graph.mjs
+python3 -I -B src/Ui/multi/map/view25d/assets/pack-hedgebank.py --workshop <CCF-Asset-Workshop>/Hedgerow-Foundation-20261209 --check
+NODE_OPTIONS=--no-warnings node tests/view25d-slice/test-hedgerow-foundation.mjs
+NODE_OPTIONS=--no-warnings SKIP_DRIVE=1 bash tests/view25d-slice/run-view25d-slice-linux.sh <evidence dir outside the repo>
+# real browser: start bin/Release/net8.0/sitkap1-ui.dll on a scratch copy of fixtures/derived, then
+NODE_OPTIONS=--no-warnings node tests/view25d-slice/capture-hedgerow-foundation.mjs --url <server url>multi --out <dir> --angle gl
+```
+
+## 5. Interpretations to confirm (reviewer / owner)
+
+1. **Bank aligned to the trees, not trees to the bank.** On the north / east / west sides the perimeter bank now runs
+   through the standards, 5.0–7.3 m out from the woodland edge (a grass headland between), instead of on the planned 2.8 m
+   line. The trees could not move onto the 2.8 m line without their crowns entering the 1 m stand clearance.
+2. **South side low.** The camera-facing south perimeter uses `field_low`, not `full_a` / `full_b`, keeping the existing
+   "south side never hides the stand" rule.
+3. **Static, distance-based LOD** (same approach as the hedgerow trees), not camera-driven switching: with the orthographic
+   camera the screen size does not depend on distance, and static buckets keep the instanced batches stable.
+4. **Far cut-off at 170 m** to keep the triangle cost near the stand's own. The owner may prefer banks further out.
+5. **Foliage normal map not embedded** (TREES / HEDGEROW convention); the bank normal map is embedded.
+
+## 6. Known limitations (honest list)
+
+- Corners are approximated by straight chords (≤ 0.2 m off the line) plus a short filler module on sharp joints; at tight
+  corners the shrub cards overlap and the bank tops intersect slightly. The kit has no corner piece.
+- On sloped ground a module is a single sheared plane: a few bank-foot points sink up to ~0.23 m (never float).
+- 2–5 boundary trees per fixture are not on a bank (at road cuts or in very short runs); they stand free beside it.
+- The cost is real: about +640k triangles and +1.4–1.8 ms median frame time on the GTX 980M for the synthetic stand. Weaker
+  GPUs were not measured.
+- Visual review is limited to the screenshots above; no owner sign-off of the in-game look yet.
+
+## 7. Next step
+
+Independent review on `review/multi-2d-hedgerow-foundation-v1` (`INDEPENDENT-REVIEW.md` in this folder), then the
+single-integrator combine. Do not merge from this branch directly.

@@ -1,0 +1,485 @@
+#!/usr/bin/env node
+// U26 — Hedgerow Foundation 2.5D surround wiring (task multi-2d-hedgerow-foundation-v1). No browser, no GPU.
+//  1. Payload: the generated HEDGEBANK block reproduces hedgebank-provenance.json, sits between HEDGEROW and DEADWOOD (REGEN
+//     last), the 8 existing blocks still match their own provenance pins byte for byte, 15 interactive models only (5 modules
+//     x LOD0/1/2, no master) with the workshop triangle counts, COLOR_0 and the 10 cm skirt, and one shared 1k texture set
+//     embedded once (bank albedo + bank normal + foliage cutout; foliage normal not embedded).
+//  2. Materials: exactly two shared materials; foliage alphaTest 0.45 + alphaToCoverage + DoubleSide + COLOR_0, bank opaque
+//     single-sided with its normal map + COLOR_0; the 2.5D WebGL context is created antialiased (MSAA).
+//  3. Layout (pure): deterministic; perimeter bank passes through every hedgerow standard (trunks on the centre line, trees
+//     unmoved), south side low (field_low), N/E/W full_a / full_b / gappy; lane / field banks field_low / gappy; seamless
+//     chord joins; end-caps exactly at open run ends; entrance cut with end-caps clear of the access road; nothing within
+//     the 1 m stand clearance or on the road.
+//  4. Drawing: sibling 'surround-hedgerow-banks', instanced, LOD0/1/2 by distance, nothing beyond the mist cut, shared
+//     geometries / materials only, never floats above the drawn ground (flat and sloped), non-pickable, no shadows.
+//  5. Disposal and the mounted adapter lifecycle (pending -> ready -> stand switch -> destroy x2 -> remount), plus payload
+//     and texture failures that leave the stand, surround and hedgerow trees untouched.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { dirname, join } from 'node:path';
+import { setImmediate as flush } from 'node:timers/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { DoubleSide, FrontSide, InstancedMesh, Matrix4, Raycaster, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+
+let passed = 0;
+function ok(cond, msg) {
+  assert.ok(cond, msg);
+  passed += 1;
+  console.log('PASS ' + msg);
+}
+
+const here = dirname(fileURLToPath(import.meta.url));
+const view25d = join(here, '../../src/Ui/multi/map/view25d');
+const geometryUrl = pathToFileURL(join(view25d, 'geometry.js')).href;
+const surroundUrl = pathToFileURL(join(view25d, 'surround.js')).href;
+const adapterUrl = pathToFileURL(join(view25d, 'adapter.js')).href;
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+const geometryText = readFileSync(join(view25d, 'geometry.js'), 'utf8');
+const adapterText = readFileSync(join(view25d, 'adapter.js'), 'utf8');
+const prov = JSON.parse(readFileSync(join(view25d, 'assets/hedgebank-provenance.json'), 'utf8'));
+
+const G = await import(geometryUrl);
+const S = await import(surroundUrl);
+const HB = S.SURROUND_HEDGEBANK;
+
+// ---- 1. Payload ---------------------------------------------------------------------------------------------------------
+const blockOf = (name) => {
+  const begin = geometryText.indexOf('// ==== BEGIN GENERATED ' + name + ' PAYLOAD');
+  const endMark = '// ==== END GENERATED ' + name + ' PAYLOAD ==== //';
+  const end = geometryText.indexOf(endMark, begin) + endMark.length + 1;
+  return { begin, end, text: geometryText.slice(begin, end) };
+};
+const hb = blockOf('HEDGEBANK');
+ok(hb.begin > 0 && Buffer.byteLength(hb.text) === prov.output.generatedBlockBytes && sha(Buffer.from(hb.text, 'utf8')) === prov.output.generatedBlockSha256,
+  `HEDGEBANK block matches hedgebank-provenance.json (${prov.output.generatedBlockBytes} bytes, sha256 ${prov.output.generatedBlockSha256.slice(0, 12)}..)`);
+ok(blockOf('HEDGEROW').end <= hb.begin && hb.end <= geometryText.indexOf('// ==== BEGIN GENERATED DEADWOOD PAYLOAD') &&
+  geometryText.trimEnd().endsWith('// ==== END GENERATED REGEN PAYLOAD ==== //'),
+  'HEDGEBANK block sits right after HEDGEROW and before DEADWOOD; REGEN stays last');
+const pins = [['ASSET', 'provenance.json'], ['GROUND', 'ground-provenance.json'], ['PINE', 'pine-provenance.json'], ['TREES', 'trees-provenance.json'],
+  ['SITKA3', 'sitka3-provenance.json'], ['HEDGEROW', 'hedgerow-provenance.json'], ['DEADWOOD', 'deadwood-provenance.json'], ['REGEN', 'regen-provenance.json']];
+for (const [name, file] of pins) {
+  const p = JSON.parse(readFileSync(join(view25d, 'assets', file), 'utf8'));
+  const b = blockOf(name);
+  assert.equal(sha(Buffer.from(b.text, 'utf8')), p.output.generatedBlockSha256, name + ' block still matches ' + file);
+}
+ok(true, 'all 8 existing generated blocks (ASSET, GROUND, PINE, TREES, SITKA3, HEDGEROW, DEADWOOD, REGEN) still match their provenance SHA-256 pins');
+
+const EXPECTED = {
+  full_a: [3774, 1422, 476], full_b: [3588, 1418, 510], field_low: [3818, 1220, 530], gappy: [3616, 1456, 646], endcap: [1918, 720, 266],
+};
+const payload = G.decodeHedgebankPayload();
+const keys = Object.keys(EXPECTED).flatMap((m) => [0, 1, 2].map((l) => m + ':' + l)).sort();
+ok(payload.format === 'ccf-view25d-hedgebank/1' && JSON.stringify(Object.keys(payload.models).sort()) === JSON.stringify(keys) &&
+  Object.values(payload.models).every((m) => !/master/.test(m.source)),
+  'decoded exactly the 15 interactive kit models (full_a, full_b, field_low, gappy, endcap x LOD0/1/2); no master GLB');
+let maxHalfWidth = 0;
+for (const [mod, tris] of Object.entries(EXPECTED)) {
+  for (const lod of [0, 1, 2]) {
+    const m = payload.models[mod + ':' + lod];
+    assert.equal(m.triangles, tris[lod], mod + ' LOD' + lod + ' triangles');
+    assert.ok(m.primitives.length <= 3 && m.primitives.every((p) => p.color && p.color.length === p.vertexCount * 3), mod + ' COLOR_0 on every primitive');
+    assert.ok(m.primitives.some((p) => p.node === 'Bank' && p.texture === 'hedgebank-bank'), mod + ' has a Bank primitive');
+    assert.ok(m.primitives.every((p) => (p.node === 'Bank' ? p.texture === 'hedgebank-bank' : p.node === 'Shrub')), mod + ' Bank / Shrub nodes only');
+    let yMin = Infinity, xMin = Infinity, xMax = -Infinity;
+    for (const p of m.primitives) for (let i = 0; i < p.position.length; i += 3) {
+      if (p.node === 'Bank') { yMin = Math.min(yMin, p.position[i + 1]); xMin = Math.min(xMin, p.position[i]); xMax = Math.max(xMax, p.position[i]); }
+      maxHalfWidth = Math.max(maxHalfWidth, Math.abs(p.position[i + 2]));
+    }
+    assert.ok(Math.abs(yMin + 0.1) < 2e-3, mod + ' LOD' + lod + ' bank skirt 0.10 m below ground (' + yMin + ')');
+    const span = mod === 'endcap' ? [0, 2.5] : [-3, 3];
+    assert.ok(Math.abs(xMin - span[0]) < 2e-3 && Math.abs(xMax - span[1]) < 2e-3, mod + ' LOD' + lod + ' bank spans ' + span.join('..'));
+  }
+}
+ok(true, 'workshop triangle counts (full_a 3774/1422/476 ... endcap 1918/720/266), COLOR_0 tint, Bank + Shrub nodes, 10 cm skirt and module spans');
+ok(maxHalfWidth <= HB.planHalfWidthM, `SURROUND_HEDGEBANK.planHalfWidthM (${HB.planHalfWidthM}) covers the decoded half width of every model (${maxHalfWidth.toFixed(4)} m)`);
+ok(JSON.stringify(payload.textureKeys) === JSON.stringify(['hedgebank-bank', 'hedgebank-bank-normal', 'hedgebank-foliage']),
+  'one shared 1k texture set: bank albedo + bank normal + foliage cutout (foliage normal map not embedded)');
+for (const t of prov.embeddedTextures) {
+  const re = new RegExp('"' + t.key + '": \\{ meta: [^\\n]*, uri: \\[\\n([\\s\\S]*?)\\n  \\]\\.join');
+  const m = hb.text.match(re);
+  assert.ok(m, t.key + ' uri in block');
+  const uri = m[1].split('\n').map((l) => l.trim().replace(/^'|',$/g, '')).join('');
+  assert.equal(sha(Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64')), t.sha256, t.key + ' decodes to the workshop pin');
+  assert.equal(geometryText.split(JSON.stringify(t.key) + ': { meta:').length - 1, 1, t.key + ' embedded once');
+  assert.equal(t.byteIdenticalToGlbImageIn, 15, t.key + ' byte-identical in all 15 GLBs');
+}
+ok(true, 'the 3 shared textures are embedded once, byte-identical to every GLB copy, and decode to the workshop SHA-256 pins');
+ok(!/https?:\/\//.test(hb.text) && !/hedgebank-foliage-normal/.test(hb.text), 'HEDGEBANK block has no external URL and no foliage normal map');
+
+// ---- 2. Materials and antialiasing ----------------------------------------------------------------------------------------
+const prims = G.createSharedPrimitives();
+const bank = prims.hedgebank;
+ok(bank && bank.ready && bank.state === 'ready', 'Node (no Image): primitives.hedgebank ready immediately');
+const mats = new Set(), geos = new Set();
+for (const m of Object.values(bank.models)) for (const p of m.primitives) { mats.add(p.material); geos.add(p.geometry); }
+const [bankMat, folMat] = ['hedgebank-bank', 'hedgebank-foliage'].map((n) => [...mats].find((m) => m.name === n));
+ok(mats.size === 2 && bankMat && folMat, 'every kit primitive uses one of exactly two shared materials (hedgebank-bank, hedgebank-foliage)');
+ok(folMat.alphaToCoverage === true && folMat.alphaTest === 0.45 && folMat.transparent === false && folMat.side === DoubleSide && folMat.vertexColors === true &&
+  folMat.depthWrite === true,
+  'foliage: alphaToCoverage = true, alphaTest 0.45 (GLB MASK cutoff), opaque pass, double-sided, COLOR_0 rim-to-core tint');
+ok(bankMat.alphaToCoverage === false && bankMat.alphaTest === 0 && bankMat.transparent === false && bankMat.side === FrontSide && bankMat.vertexColors === true &&
+  bankMat.normalScale.x === 1,
+  'bank: opaque, single-sided matte Lambert, normal map scale 1 (map / normal attach once decoded), COLOR_0 tint');
+ok(bank.resources().geometries.length === geos.size && geos.size === new Set(Object.values(payload.models).flatMap((m) => m.primitives.map((p) => p.geometryKey))).size,
+  `geometries de-duplicated by content (${geos.size} unique)`);
+ok(/getContext\('webgl2', \{ antialias: true/.test(adapterText) && /new WebGLRenderer\(\{[\s\S]{0,120}antialias: true/.test(adapterText) &&
+  /antialias: renderer && typeof renderer\.getContext === 'function'/.test(adapterText),
+  '2.5D WebGL2 context and WebGLRenderer are created with antialias: true (MSAA for alpha-to-coverage); diagnostics report it');
+
+// ---- 3. Layout ----------------------------------------------------------------------------------------------------------
+const P = (pts) => pts.map(([x, z]) => ({ xm: x, zm: z }));
+const rect = (id, x0, z0 = 0, side = 40) => ({ areaId: id, extent: { minXM: x0, minZM: z0, sideM: side },
+  polygon: P([[x0, z0], [x0 + side, z0], [x0 + side, z0 + side], [x0, z0 + side]]), groundElevations: [], planted: [], items: [] });
+const lane = (id, x0, z0, w, l) => ({ areaId: id, extent: { minXM: x0 - 1, minZM: z0 - 1, sideM: Math.max(w, l) + 2 },
+  polygon: P([[x0, z0], [x0 + w, z0], [x0 + w, z0 + l], [x0, z0 + l]]), groundElevations: [], planted: [], items: [] });
+const FIXTURES = [
+  ['two 40 x 40 m racks with entrance', () => [rect('MA-R1', 0), rect('MA-R2', 40)], { rackStart: { xM: 40, zM: 0 }, rackEnd: { xM: 40, zM: 40 } }, true],
+  ['16 x 80 m lanes with entrance', () => [lane('MA-L1', 0, 0, 16, 80), lane('MA-L2', 16, 0, 16, 80)], { rackStart: { xM: 16, zM: 80 }, rackEnd: { xM: 16, zM: 0 } }, true],
+  ['three 20 x 48 m lanes', () => [lane('MA-M1', 0, 0, 20, 48), lane('MA-M2', 20, 0, 20, 48), lane('MA-M3', 40, 0, 20, 48)], null, true],
+  ['pentagon', () => [{ areaId: 'MA-P', extent: { minXM: 0, minZM: 0, sideM: 45 }, polygon: P([[0, 0], [40, 0], [40, 30], [20, 45], [0, 30]]), groundElevations: [], planted: [], items: [] }], null, false],
+  ['irregular stand', () => [lane('MA-I1', 0, 0, 16, 80), lane('MA-I2', 16, 0, 16, 56),
+    { areaId: 'MA-I3', extent: { minXM: -1, minZM: -1, sideM: 66 }, polygon: P([[32, 0], [52, 0], [60, 40], [32, 64]]), groundElevations: [], planted: [], items: [] }], null, false],
+];
+const lateral = (m, x, z) => {
+  const rx = x - m.xM, rz = z - m.zM, along = rx * m.dirX + rz * m.dirZ, across = -rx * m.dirZ + rz * m.dirX;
+  const a0 = m.module === 'endcap' ? 0 : -3 * m.sx, a1 = m.module === 'endcap' ? 2.5 * m.sx : 3 * m.sx;
+  return along >= a0 - 0.01 && along <= a1 + 0.01 ? Math.abs(across) : Infinity;
+};
+const ends = (m) => (m.module === 'endcap'
+  ? [[m.xM, m.zM], [m.xM + m.dirX * 2.5 * m.sx, m.zM + m.dirZ * 2.5 * m.sx]]
+  : [[m.xM - m.dirX * 3 * m.sx, m.zM - m.dirZ * 3 * m.sx], [m.xM + m.dirX * 3 * m.sx, m.zM + m.dirZ * 3 * m.sx]]);
+const roadDist = (road, x, z) => Math.min(...road.line.slice(1).map((b, i) => {
+  const a = road.line[i], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz;
+  const t = l2 > 0 ? Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[1]) * dz) / l2)) : 0;
+  return Math.hypot(x - (a[0] + dx * t), z - (a[1] + dz * t));
+}));
+const layouts = [];
+for (const [name, make, entrance, rectangular] of FIXTURES) {
+  const opts = entrance ? { entrance } : {};
+  const L = S.deriveSurroundLayout(make(), undefined, opts);
+  const again = S.deriveSurroundLayout(make(), undefined, opts);
+  layouts.push([name, L, entrance]);
+  const plan = L.hedgerowBanks;
+  ok(plan && JSON.stringify(plan) === JSON.stringify(again.hedgerowBanks) && plan.modules.length > 300,
+    `${name}: bank plan deterministic (${plan.modules.length} modules, ${plan.runs.length} runs, ${plan.summary.lengthM} m)`);
+  const fp = L.footprint;
+  const mods = plan.modules;
+  // Every standard's trunk on a bank centre line (not moved: the standards are the layout's own records).
+  const stds = L.trees.filter((t) => t.kind === 'standard');
+  const worstStd = Math.max(...stds.map((t) => Math.min(...mods.filter((m) => !m.filler && m.group === 'perimeter').map((m) => lateral(m, t.xM, t.zM)))));
+  ok(stds.length > 5 && worstStd <= 1e-4,
+    `${name}: all ${stds.length} hedgerow standards (hawthorn / oak / beech) stand exactly on the perimeter bank centre line (worst ${worstStd.toExponential(1)} m)`);
+  const s = plan.summary;
+  ok(s.boundaryTreesOnBank >= 0.95 * s.boundaryTrees && s.worstTrunkOffsetM <= HB.sproutBandM,
+    `${name}: ${s.boundaryTreesOnBank}/${s.boundaryTrees} boundary trees sprout from a bank (trunk within ${s.worstTrunkOffsetM} m of the centre line, kit keeps ${HB.sproutBandM} m clear)`);
+  // Clearance and road.
+  let worstClear = Infinity, worstRoad = Infinity;
+  for (const m of mods) for (const [x, z] of S.hedgebankPlanCorners(m)) {
+    worstClear = Math.min(worstClear, S.distanceOutsideFootprint(fp, x, z));
+    if (L.accessRoad) worstRoad = Math.min(worstRoad, roadDist(L.accessRoad, x, z));
+  }
+  ok(worstClear >= S.SURROUND_DIMENSIONS.innerClearanceM - 1e-9 && (!L.accessRoad || worstRoad >= L.accessRoad.widthM / 2),
+    `${name}: no bank (plan + card overhang) within ${S.SURROUND_DIMENSIONS.innerClearanceM} m of the racks (closest ${worstClear.toFixed(3)} m)` +
+    (L.accessRoad ? ` or on the access road (closest ${worstRoad.toFixed(3)} m from its centre line)` : ''));
+  // Module kinds per group.
+  const nonCap = mods.filter((m) => m.module !== 'endcap');
+  ok(nonCap.filter((m) => m.group !== 'perimeter').every((m) => m.module === 'field_low' || m.module === 'gappy') &&
+    nonCap.filter((m) => m.group === 'perimeter').every((m) => ['full_a', 'full_b', 'gappy', 'field_low'].includes(m.module)),
+    `${name}: lane / field banks are field_low (+ gappy); perimeter uses full_a / full_b / gappy (+ field_low on the south side)`);
+  if (rectangular) {
+    const south = nonCap.filter((m) => m.group === 'perimeter' && m.zM < fp.minZM - 1 && m.xM > fp.minXM && m.xM < fp.maxXM);
+    const nonSouth = nonCap.filter((m) => m.group === 'perimeter' && !m.filler && (m.zM > fp.maxZM + 1 || m.xM > fp.maxXM + 1 || m.xM < fp.minXM - 1) && m.zM > fp.minZM + 6);
+    ok(south.length > 3 && south.every((m) => m.module === 'field_low') && nonSouth.length > 10 &&
+      nonSouth.every((m) => ['full_a', 'full_b', 'gappy'].includes(m.module)) && nonSouth.some((m) => m.module === 'full_a') && nonSouth.some((m) => m.module === 'full_b'),
+      `${name}: camera-facing south side low (${south.length} field_low), north / east / west (beyond the south corners) full height (${nonSouth.length} full_a / full_b / gappy)`);
+  }
+  const gappy = nonCap.filter((m) => m.module === 'gappy').length;
+  ok(gappy > 0 && gappy < 0.25 * nonCap.length && nonCap.some((m) => m.flip) && nonCap.some((m) => !m.flip),
+    `${name}: occasional gappy stretches (${gappy} of ${nonCap.length}) and deterministic 180-degree flips`);
+  ok(mods.every((m) => m.sx >= 0.3 - 1e-9 && m.sx <= (m.module === 'endcap' ? HB.capMaxScale : HB.maxScale) + 1e-9 && Number.isFinite(m.yaw) &&
+    Math.abs(Math.hypot(m.dirX, m.dirZ) - 1) < 1e-9),
+    `${name}: length scale 0.3..${HB.maxScale} for 6 m modules (below ${HB.minScale} only for corner chords and short spans) and <= ${HB.capMaxScale} for end-caps`);
+  // Seamless joins: every 6 m module end meets another module end exactly (run ends meet an end-cap origin or a junction).
+  const byRun = new Map();
+  for (const m of mods) { if (!byRun.has(m.run)) byRun.set(m.run, []); byRun.get(m.run).push(m); }
+  let unmatched = 0, capsAtEnds = 0, capsExpected = 0, worstNose = 0;
+  for (const run of plan.runs) {
+    const list = (byRun.get(run.id) || []).filter((m) => !m.filler);
+    const pts = list.flatMap((m) => (m.module === 'endcap' ? [ends(m)[0]] : ends(m)));
+    const runEnds = run.closed ? [] : [run.line[0], run.line[run.line.length - 1]];
+    for (const m of list.filter((x) => x.module !== 'endcap')) for (const e of ends(m)) {
+      const others = pts.filter((q) => Math.hypot(q[0] - e[0], q[1] - e[1]) < 1e-6).length;
+      if (others < 2 && !runEnds.some((q) => Math.hypot(q[0] - e[0], q[1] - e[1]) < 0.01)) unmatched += 1;
+    }
+    run.ends.forEach((kind, i) => {
+      if (kind !== 'cap') return;
+      capsExpected += 1;
+      const cap = list.find((m) => m.module === 'endcap' && m.cap === (i === 0 ? 'start' : 'end'));
+      if (!cap) return;
+      capsAtEnds += 1;
+      const nose = ends(cap)[1];
+      worstNose = Math.max(worstNose, Math.hypot(nose[0] - runEnds[i][0], nose[1] - runEnds[i][1]));
+    });
+  }
+  const caps = mods.filter((m) => m.module === 'endcap').length;
+  ok(unmatched === 0, `${name}: every module joint is seamless (chord ends coincide; 0 unmatched ends)`);
+  ok(capsExpected > 0 && capsAtEnds === capsExpected && caps === capsExpected && worstNose < 0.3,
+    `${name}: ${caps} end-caps, exactly one at each open (non-junction) run end, nose on the run end (worst ${worstNose.toFixed(3)} m)`);
+  if (entrance) {
+    const road = L.accessRoad;
+    const perim = plan.runs.filter((r) => r.group === 'perimeter');
+    const entranceCaps = mods.filter((m) => m.module === 'endcap' && m.group === 'perimeter');
+    const noses = entranceCaps.map((m) => ends(m)[1]);
+    const noseRoad = noses.map(([x, z]) => roadDist(road, x, z));
+    ok(perim.every((r) => !r.closed) && entranceCaps.length === 2 && noseRoad.every((d) => Math.abs(d - HB.roadCutHalfM) < 0.02) &&
+      Math.hypot(noses[0][0] - noses[1][0], noses[0][1] - noses[1][1]) >= 2 * HB.roadCutHalfM - 0.05,
+      `${name}: perimeter bank cut at the woodland entrance and closed by two end-caps ${noseRoad.map((d) => d.toFixed(2)).join(' / ')} m from the road centre line (never blocking the rack entrance)`);
+  } else {
+    ok(plan.runs.filter((r) => r.group === 'perimeter').every((r) => r.closed) && plan.runs.filter((r) => r.closed).length === L.perimeter.loops,
+      `${name}: no entrance, so the perimeter bank is one continuous closed loop per stand outline (${L.perimeter.loops})`);
+  }
+  ok(!JSON.stringify(plan).match(/volume|basal|revenue|yield|cost|price|speciesId|dbh/i) && L.trees.every((t) => !('hedgebank' in t)),
+    `${name}: plan is scenery data only (no forestry / money fields; tree records untouched)`);
+}
+
+// ---- 4. Drawing ---------------------------------------------------------------------------------------------------------
+const sAssets = S.createSurroundAssets();
+const perLayer = [];
+for (const [name, L] of layouts.slice(0, 2)) {
+  for (const [slope, base] of [['flat', () => 0], ['sloped', (x, z) => 10 + 0.15 * x + 0.05 * z]]) {
+    const sLayer = S.buildSurroundLayer(L, sAssets, { baseHeightAt: base });
+    const layer = G.buildHedgerowBankLayer(L, sLayer.groundAt, bank);
+    const sm = layer.summary;
+    const meshes = layer.resources().instancedMeshes;
+    ok(layer.rootGroup.name === 'surround-hedgerow-banks' && sm.drawn && sm.simulatedTrees === 0 && sm.alphaToCoverage === true &&
+      meshes.length === sm.drawCalls && sm.drawCalls <= 45 && meshes.every((m) => m.isInstancedMesh),
+      `${name} (${slope}): ${sm.modules} modules in ${sm.drawCalls} instanced draw calls, ${sm.triangles} triangles (LOD0 ${sm.lodCounts[0]} / LOD1 ${sm.lodCounts[1]} / LOD2 ${sm.lodCounts[2]})`);
+    const [d0, d1] = G.HEDGEBANK_LOD_DISTANCES_M;
+    const want = { 0: 0, 1: 0, 2: 0 };
+    let culled = 0;
+    for (const m of L.hedgerowBanks.modules) {
+      if (m.distM > G.HEDGEBANK_MAX_DISTANCE_M) { culled += 1; continue; }
+      want[m.distM <= d0 ? 0 : m.distM <= d1 ? 1 : 2] += 1;
+    }
+    const triSum = meshes.reduce((t, m) => t + (m.geometry.index.count / 3) * m.count, 0);
+    ok(JSON.stringify(want) === JSON.stringify(sm.lodCounts) && culled === sm.culledBeyondMistM && triSum === sm.triangles &&
+      want[0] > 0 && want[1] > 0 && want[2] > 0 && L.hedgerowBanks.modules.filter((m) => m.group === 'perimeter').every((m) => m.distM <= d0),
+      `${name} (${slope}): LOD0 <= ${d0} m (whole perimeter bank), LOD1 <= ${d1} m, LOD2 beyond, ${culled} far modules beyond ${G.HEDGEBANK_MAX_DISTANCE_M} m not drawn`);
+    if (name.startsWith('two') && slope === 'flat') {
+      ok(sm.triangles <= 700000, `budget: banks add ${sm.triangles} triangles on the two-rack fixture (<= 700k)`);
+    }
+    const sharedGeos = new Set(bank.resources().geometries), sharedMats = new Set(bank.resources().materials);
+    ok(meshes.every((m) => sharedGeos.has(m.geometry) && sharedMats.has(m.material)) && layer.resources().geometries.length === 0 &&
+      layer.resources().materials.length === 0 && layer.resources().textures.length === 0,
+      `${name} (${slope}): every instanced mesh reuses the shared kit geometries and the two shared materials (no per-layer copies)`);
+    // Ground contact: transform each module's bank-foot sample points with its instance matrix; none may float.
+    let worstFloat = -Infinity, worstBury = 0, worstOriginGap = 0, n = 0;
+    const mat = new Matrix4(), v = new Vector3();
+    for (const mesh of meshes.filter((m) => m.userData.node === 'Bank')) {
+      const cap = mesh.userData.module === 'endcap';
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, mat);
+        for (const x of cap ? [0, 0.625, 1.25, 1.875, 2.5] : [-3, -1.5, 0, 1.5, 3]) for (const z of [-0.9, 0, 0.9]) {
+          v.set(x, 0, z).applyMatrix4(mat);
+          const d = v.y - sLayer.groundAt(v.x, -v.z);
+          worstFloat = Math.max(worstFloat, d);
+          worstBury = Math.max(worstBury, -d);
+          n += 1;
+        }
+        v.set(0, 0, 0).applyMatrix4(mat);
+        worstOriginGap = Math.max(worstOriginGap, v.y - sLayer.groundAt(v.x, -v.z));
+      }
+    }
+    ok(n > 1000 && worstFloat <= 1e-4 && worstOriginGap <= 1e-4 && worstBury <= 0.35,
+      `${name} (${slope}): ${n} bank-foot samples never float above the drawn ground (max ${worstFloat.toExponential(1)} m) and sink at most ${worstBury.toFixed(3)} m`);
+    // Flags, picking, shadows.
+    const objs = [];
+    layer.rootGroup.traverse((o) => objs.push(o));
+    ok(objs.every((o) => o.userData && o.userData.presentationOnly === true && o.userData.displayOnly === true && o.userData.pickable === false &&
+      o.userData.role === 'surround' && o.castShadow === false),
+      `${name} (${slope}): every bank object presentationOnly / displayOnly / non-pickable / castShadow false (${objs.length} objects)`);
+    if (slope === 'flat') {
+      layer.rootGroup.updateMatrixWorld(true);
+      const m0 = L.hedgerowBanks.modules.find((m) => m.group === 'perimeter' && m.module !== 'endcap');
+      const rc = new Raycaster(new Vector3(m0.xM, 50, -m0.zM), new Vector3(0, -1, 0));
+      const stock = [];
+      layer.rootGroup.traverse((o) => { if (o.isInstancedMesh) InstancedMesh.prototype.raycast.call(o, rc, stock); });
+      ok(stock.length > 0 && rc.intersectObject(layer.rootGroup, true).length === 0,
+        `${name}: banks are never raycast targets (vertical ray through a perimeter module: ${stock.length} geometric hits, 0 reported)`);
+    }
+    perLayer.push(layer, sLayer);
+  }
+}
+{
+  const empty = G.buildHedgerowBankLayer({ available: false }, () => 0, bank);
+  ok(!empty.summary.drawn && empty.resources().instancedMeshes.length === 0, 'no layout -> empty bank group, nothing drawn');
+  const pending = G.buildHedgerowBankLayer(layouts[0][1], () => 0, { ready: false });
+  ok(!pending.summary.drawn && pending.summary.fallback, 'banks not ready -> nothing drawn (no placeholder)');
+}
+
+// ---- 5. Disposal --------------------------------------------------------------------------------------------------------
+const counts = new Map();
+const watch = (o) => { if (!o || counts.has(o)) return; counts.set(o, 0); o.addEventListener('dispose', () => counts.set(o, counts.get(o) + 1)); };
+const layerMeshes = perLayer.filter((l) => l.rootGroup.name === 'surround-hedgerow-banks').flatMap((l) => l.resources().instancedMeshes);
+const sharedRes = [...bank.resources().geometries, ...bank.resources().materials];
+[...layerMeshes, ...sharedRes].forEach(watch);
+for (const l of perLayer) { l.dispose(); l.dispose(); }
+ok(layerMeshes.length > 0 && layerMeshes.every((m) => counts.get(m) === 1) && sharedRes.every((o) => counts.get(o) === 0),
+  `rebuilds: ${layerMeshes.length} per-layer instanced meshes disposed exactly once; ${sharedRes.length} shared kit geometries / materials untouched`);
+prims.dispose();
+prims.dispose();
+ok(sharedRes.every((o) => counts.get(o) === 1) && bank.disposed, `unmount: all ${sharedRes.length} shared kit geometries / materials disposed exactly once`);
+sAssets.dispose();
+
+// ---- 6. Mounted adapter lifecycle ----------------------------------------------------------------------------------------
+let lastScene = null;
+class FakeRenderer {
+  constructor() { this.shadowMap = {}; this.info = { memory: {}, render: {} }; }
+  setSize() {} setPixelRatio() {} setClearColor() {} dispose() {} forceContextLoss() {}
+  render(scene) { scene.updateMatrixWorld(true); lastScene = scene; }
+}
+globalThis.__HedgebankFakeRenderer = FakeRenderer;
+const hook = registerHooks({
+  load(url, context, next) {
+    if (url.split('?')[0].endsWith('/view25d/geometry.js') && new URL(url).search) {
+      const src = readFileSync(fileURLToPath(url), 'utf8');
+      return { format: 'module', shortCircuit: true, source: src.replace("from './paths-road.js';", 'from ' + JSON.stringify('./paths-road.js' + new URL(url).search) + ';') };
+    }
+    if (!url.split('?')[0].endsWith('/view25d/adapter.js')) return next(url, context);
+    const src = readFileSync(fileURLToPath(url), 'utf8');
+    return {
+      format: 'module', shortCircuit: true,
+      source: src.replace(', WebGLRenderer }', ' }').replace('new WebGLRenderer(', 'new globalThis.__HedgebankFakeRenderer(')
+        .replace("'./geometry.js'", JSON.stringify('./geometry.js' + new URL(url).search)),
+    };
+  },
+});
+const noop = () => {};
+const box = { left: 0, top: 0, width: 800, height: 600 };
+const evt = { addEventListener: noop, removeEventListener: noop };
+const element = () => ({
+  ...evt, style: {}, classList: { toggle: noop, remove: noop, add: noop }, setAttribute: noop, replaceChildren: noop,
+  appendChild: noop, remove: noop, querySelectorAll: () => [], clientWidth: 800, clientHeight: 600, getBoundingClientRect: () => box,
+  getContext: () => new Proxy({ createRadialGradient: () => ({ addColorStop: noop }), createLinearGradient: () => ({ addColorStop: noop }) }, { get: (o, k) => o[k] ?? noop }),
+  getRootNode: () => globalThis.document, ownerDocument: globalThis.document,
+});
+globalThis.window = { ...evt, devicePixelRatio: 1 };
+globalThis.document = { ...evt, createElement: element, getElementById: () => null };
+globalThis.getComputedStyle = (x) => x.style;
+globalThis.requestAnimationFrame = () => 0;
+globalThis.cancelAnimationFrame = noop;
+const treeItem = (id, x, z) => ({ treeId: id, speciesId: 'sitka-spruce', status: 'Living', u: x, v: 40 - z, xM: x, zM: z, elevationM: 0, dbhCm: 30, heightM: 18, crownBaseM: 9, radiusM: 2.5, isCrop: false });
+const standA = [{ ...rect('MA-R1', 0), items: [treeItem('MA-R1-0001', 20, 20)] }, { ...rect('MA-R2', 40), items: [treeItem('MA-R2-0001', 60, 20)] }];
+const standB = [{ ...rect('MA-S1', 300, 100, 60), items: [treeItem('MA-S1-0001', 330, 130)] }];
+const frameOf = (areas, rev) => ({ areaId: areas[0].areaId, sceneRevision: rev, mapMode: 'tree', selection: null, draftIds: [], visibleAreas: areas });
+const bankUriLens = new Set(prov.embeddedTextures.map((t) => t.base64Bytes));
+const reachable = (group) => {
+  const geometries = new Set(), materials = new Set(), textures = new Set(), instanced = new Set();
+  group.traverse((o) => {
+    if (o.geometry) geometries.add(o.geometry);
+    for (const m of [].concat(o.material || [])) { materials.add(m); for (const val of Object.values(m)) if (val && val.isTexture) textures.add(val); }
+    if (o.isInstancedMesh) instanced.add(o);
+  });
+  return { geometries, materials, textures, instanced };
+};
+const child = (name) => lastScene && lastScene.children.find((o) => o.name === name);
+
+{
+  const parked = [];
+  globalThis.Image = class {
+    constructor() { this.onload = null; this.onerror = null; this.width = 1024; this.height = 1024; }
+    set src(s) { this._s = s; parked.push(() => this.onload && this.onload()); }
+    get src() { return this._s; }
+    decode() { return Promise.resolve(); }
+  };
+  const drain = async () => {
+    for (let round = 0; round < 6 && parked.length > 0; round++) {
+      for (const f of parked.splice(0)) f();
+      await flush();
+      await flush();
+    }
+  };
+  const A = await import(adapterUrl + '?case=hedgebank-lifecycle');
+  const a = A.createView25dRenderer();
+  a.mount(element(), { initialFrame: frameOf(standA, 1) });
+  await flush();
+  ok(Boolean(child('surround')) && !child('surround-hedgerow-banks') && A.getActiveView25dDiagnostics().hedgerowBanks.drawn === false &&
+    A.getActiveView25dDiagnostics().hedgerowBanks.state === 'pending',
+    'pending textures: no bank group yet (never drawn untextured); diagnostics report state pending');
+  await drain();
+  const g1 = child('surround-hedgerow-banks');
+  const d1 = A.getActiveView25dDiagnostics();
+  const r1 = reachable(g1);
+  ok(Boolean(g1) && Boolean(child('surround-hedgerow-trees')) && lastScene.children.filter((o) => o.name === 'surround-hedgerow-banks').length === 1 &&
+    d1.hedgerowBanks.drawn === true && d1.hedgerowBanks.simulatedTrees === 0 && d1.hedgebank.textures.every((t) => t.decoded) &&
+    r1.materials.size === 2 && r1.textures.size === 3 && [...r1.materials].some((m) => m.alphaToCoverage === true),
+    `ready: sibling 'surround-hedgerow-banks' mounted beside the hedgerow trees (${d1.hedgerowBanks.modules} modules, ${d1.hedgerowBanks.drawCalls} draw calls; 2 materials, 3 textures)`);
+  ok(d1.antialias === null || typeof d1.antialias === 'boolean', 'diagnostics expose the WebGL context antialias flag (null under the fake renderer)');
+  const inst1 = [...r1.instanced], shared1 = [...r1.geometries, ...r1.materials, ...r1.textures];
+  [...inst1, ...shared1].forEach(watch);
+  a.render(frameOf(standB, 2));
+  await flush();
+  const g2 = child('surround-hedgerow-banks');
+  ok(g2 && g2 !== g1 && !lastScene.children.includes(g1) && inst1.every((m) => counts.get(m) === 1) && shared1.every((o) => counts.get(o) === 0),
+    `stand switch: old bank group's ${inst1.length} instanced meshes disposed once; ${shared1.length} shared geometries / materials / textures kept`);
+  const inst2 = [...reachable(g2).instanced];
+  inst2.forEach(watch);
+  a.destroy();
+  a.destroy();
+  ok(inst2.every((m) => counts.get(m) === 1) && shared1.every((o) => counts.get(o) === 1),
+    `double destroy: all ${inst2.length} instanced meshes + ${shared1.length} shared kit resources disposed exactly once`);
+  a.mount(element(), { initialFrame: frameOf(standA, 3) });
+  await drain();
+  const g3 = child('surround-hedgerow-banks');
+  const all3 = (() => { const r = reachable(g3); return [...r.instanced, ...r.geometries, ...r.materials, ...r.textures]; })();
+  all3.forEach(watch);
+  ok(Boolean(g3) && g3 !== g2 && all3.every((o) => counts.get(o) === 0), `remount: fresh bank group with ${all3.length} live GPU resources (cached images attach at once)`);
+  a.destroy();
+  ok(all3.every((o) => counts.get(o) === 1), 'remount -> destroy: every bank GPU resource released exactly once');
+}
+
+{
+  const realAtob = globalThis.atob;
+  globalThis.atob = (s) => { if (s.length === prov.output.binaryBlobBase64Bytes) throw new Error('injected hedgebank atob'); return realAtob(s); };
+  globalThis.Image = class {
+    constructor() { this.onload = null; this.onerror = null; this.width = 4; this.height = 4; }
+    set src(s) { this._s = s; queueMicrotask(() => this.onload && this.onload()); }
+    get src() { return this._s; }
+    decode() { return Promise.resolve(); }
+  };
+  const A = await import(adapterUrl + '?case=hedgebank-atob');
+  const a = A.createView25dRenderer();
+  try { a.mount(element(), { initialFrame: frameOf(standA, 1) }); } finally { globalThis.atob = realAtob; }
+  for (let i = 0; i < 4; i++) await flush();
+  const d = A.getActiveView25dDiagnostics();
+  ok(d.hedgebank.state === 'unavailable' && /injected hedgebank atob/.test(d.hedgebank.error) && d.hedgerowBanks.drawn === false &&
+    !child('surround-hedgerow-banks') && Boolean(child('surround')) && d.hedgerowTrees.drawn === true && d.assets.ready === true && d.counts.living === 2,
+    'payload atob failure: banks unavailable and absent; stand, surround and realistic hedgerow trees unaffected');
+  a.destroy();
+}
+
+{
+  globalThis.Image = class {
+    constructor() { this.onload = null; this.onerror = null; this.width = 4; this.height = 4; }
+    set src(s) {
+      this._s = s;
+      queueMicrotask(() => (bankUriLens.has(s.length) ? this.onerror && this.onerror(new Error('mock bank fail')) : this.onload && this.onload()));
+    }
+    get src() { return this._s; }
+    decode() { return Promise.resolve(); }
+  };
+  const A = await import(adapterUrl + '?case=hedgebank-tex-fail');
+  const a = A.createView25dRenderer();
+  a.mount(element(), { initialFrame: frameOf(standA, 1) });
+  for (let i = 0; i < 6; i++) await flush();
+  const d = A.getActiveView25dDiagnostics();
+  ok(d.hedgebank.state === 'failed' && /hedgebank/.test(d.hedgebank.error || '') && d.hedgerowBanks.drawn === false && !child('surround-hedgerow-banks') &&
+    d.hedgerowTrees.drawn === true && d.assets.ready === true && d.counts.living === 2,
+    'bank texture failure: banks failed and absent; stand, surround and realistic hedgerow trees unaffected');
+  a.destroy();
+}
+
+hook.deregister();
+console.log(`HEDGEROW-FOUNDATION PASS: ${passed} assertions`);
