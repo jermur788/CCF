@@ -70,7 +70,7 @@ check('page 0 is visible, pages 1, 2 and 3 are hidden',
 check('four painting <img> without a src',
   count(dialog, /<img class="art" data-intro-art="[0123]" alt="" width="2560" height="1440" decoding="async">/g) === 4);
 
-// ---- page 0: the opening title screen (layout-reference.html #p0) ----
+// ---- page 0: the opening title screen (owner-chosen painting and title lockup, option 3) ----
 const page0Match = /<div class="scr title-screen" data-intro-page="0">[\s\S]*?<div class="scr" data-intro-page="1"/.exec(dialog);
 const page0 = page0Match ? page0Match[0] : '';
 check('page 0 block found (class "scr title-screen")', page0.length > 0);
@@ -80,11 +80,18 @@ check('page 0 has its painting, the live title and a Continue button, and nothin
   page0.includes('<div class="foot foot0">') && page0.includes('<button class="btn" type="button" data-intro-next>Continue</button>') &&
   count(page0, /<button/g) === 1 && count(page0, /<p[\s>]/g) === 0 && !page0.includes('class="pips"') && !page0.includes('class="eyebrow"'));
 check('the title text appears only on page 0 and is not baked into any route name',
-  count(dialog, /Continuous Cover </g) === 1 && count(dialog, />Forester</g) === 1);
-check('intro.css carries the page 0 title lockup (owner-chosen option 4) and the shade behind it',
-  css.includes('.pv .title0{position:absolute;z-index:2;left:5.2cqw;top:4.6cqw;margin:0;display:flex;flex-direction:column;align-items:flex-start;') &&
+  count(dialog, /Continuous\s+Cover/g) === 1 && count(dialog, /Forester/g) === 1);
+// One CSS rule's body, with comments removed, so a commented-out declaration does not count.
+const cssBare = css.replace(/\/\*[\s\S]*?\*\//g, '');
+const cssRule = (selector) => { const at = cssBare.indexOf(selector + '{'); return at < 0 ? '' : cssBare.slice(at, cssBare.indexOf('}', at) + 1); };
+check('the title shade is decorative only and the "THE" / "FORESTER" parts are tracked Figtree capitals',
+  cssRule('.pv .title-screen::before').includes('pointer-events:none') &&
+  ['.pv .title0 .t-kick', '.pv .title0 .t-sub'].every((sel) => cssRule(sel).includes('font-family:var(--fig)') && cssRule(sel).includes('text-transform:uppercase')) &&
+  !cssRule('.pv .title0 .t-main').includes('text-transform'));
+check('intro.css carries the page 0 title lockup (owner-chosen option 3) and the shade behind it',
+  css.includes('.pv .title0{position:absolute;z-index:2;left:5.2cqw;bottom:12cqw;margin:0;display:flex;flex-direction:column;align-items:flex-start;') &&
   css.includes('font-family:var(--news);font-weight:500;font-variation-settings:"opsz" 72;color:#F7EFD9;white-space:nowrap;') &&
-  css.includes('.pv .title0 .t-main{font-size:8.2cqw;') && css.includes('.pv .title0 .t-kick{') && css.includes('.pv .title0 .t-sub{') &&
+  css.includes('.pv .title0 .t-main{font-size:9.6cqw;line-height:.9;letter-spacing:-.022em;margin-top:.8cqw;white-space:normal;width:min-content}') && css.includes('.pv .title0 .t-kick{') && css.includes('.pv .title0 .t-sub{') &&
   css.includes('.pv .title-screen::before{content:"";position:absolute;') && css.includes('pointer-events:none') &&
   css.includes('.pv .foot0{justify-content:flex-end}'));
 check('intro.js loads all four paintings by page number (0-3)',
@@ -163,7 +170,7 @@ check('intro.js converts paintings with FileReader.readAsDataURL', js.includes('
 
 // ---- assets: exact bytes and pinned hashes ----
 const assets = [
-  // V2 art: the Option C opening title and the age-and-height pages 1-3 (sizes and hashes in the build handoff).
+  // V2 art: the owner-chosen opening title painting and the age-and-height pages 1-3 (sizes and hashes in the build handoff).
   ['art/ccf-intro-page-0-title-2560x1440.webp', 596974, '6b282d90bb96da4b82d29b1b3eeb4354f70bec7810ce29dc33b0b48cfd43c2c9', 'image/webp'],
   ['art/ccf-intro-page-1-2560x1440.webp', 527098, '3f874c6921472afe86cb0112ac984664c45f294c60e72ee0f87b129f62cd6fe2', 'image/webp'],
   ['art/ccf-intro-page-2-2560x1440.webp', 592166, 'ecce89a4118776bcefb444d61aeccac80c8d8b58bd562b02eba82122306f8224', 'image/webp'],

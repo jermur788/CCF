@@ -1,4 +1,4 @@
-# Build handoff: Opening Title Screen (Option C) and updated three-page intro art
+# Build handoff: Opening Title Screen and updated three-page intro art
 
 Status: **built, pushed, not merged.** Ready for an independent review and then single-integrator combine.
 
@@ -16,9 +16,9 @@ The opening introduction is now four screens instead of three:
 
 0. **Opening title (new).** An autumn painting at eye level on a forest road in a mixed conifer-broadleaf forest after
    transformation from a Sitka plantation (owner-chosen, replacing the earlier Option C overlook; see "Page 0 revision"
-   below). It carries the live title **The Continuous Cover Forester** as a title-card lockup across the upper left
-   ("THE" and "FORESTER" in tracked Figtree capitals around "Continuous Cover" in large Newsreader, cream and gold over a
-   soft shade), and one muted-gold **Continue** button at the lower right. It has no pips, subtitle or tagline.
+   below). It carries the live title **The Continuous Cover Forester** as a big stacked title-card lockup down the left
+   side ("THE" and "FORESTER" in tracked Figtree capitals around "Continuous / Cover" in large two-line Newsreader, cream
+   and gold over a soft shade), and one muted-gold **Continue** button at the lower right. It has no pips, subtitle or tagline.
 1. **What is CCF?** 2. **How CCF works over time.** 3. **Scenario One.** Same live text, buttons and pips as before. Only
    the paintings changed: trees now grow visibly older, taller and fuller from left to right (the V2 age-and-height art).
 
@@ -47,7 +47,7 @@ Product (inside the packet fence):
   over the page count.
 - `src/Ui/multi/intro/intro.css`: `.pv .foot0`, and the page 0 title lockup: `.pv .title0` with its three parts
   (`.t-kick`, `.t-main`, `.t-sub`) and a decorative shade on `.pv .title-screen::before` (on the page, so the heading box
-  stays exactly the text). The lockup is the owner-chosen "option 4" (see "Page 0 revision").
+  stays exactly the text). The lockup is the owner-chosen "option 3" (see "Page 0 revision").
 - `src/Ui/multi/multi.html`: page 0 markup added and page 1 is now `hidden`. Still exactly one `<script>` tag, zero
   `<style>` and zero `style=`. The title is an `<h2>`, because the page already has its one `<h1>`, and pages 1–3 use
   `<h3>`.
@@ -120,7 +120,7 @@ used instead:
 |---|---|
 | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | **0 warnings, 0 errors** |
 | `node build/2d-gate/module-graph.mjs` | **PASS**: 41 modules, acyclic, 1 module script tag (file unchanged) |
-| `node tests/intro-three-page/check-intro-contract.mjs` | **PASS** 141/0 (re-run after the page 0 revision) |
+| `node tests/intro-three-page/check-intro-contract.mjs` | **PASS** 142/0 (after the page 0 revision and the delta-review follow-ups) |
 | `DOTNET=/usr/bin/dotnet CHROME=… node tests/intro-three-page/run-intro-three-page.mjs` | **PASS** `viewports=2 pages=4 checks=188` after the page 0 revision (details below) |
 | `node tests/intro-three-page/run-intro-race.mjs` | **PASS** 15/15 |
 | `node tests/view25d-slice/test-intro-opening-helper.mjs` (mock) | **PASS** 9 assertions |
@@ -139,8 +139,9 @@ The browser check covered both 1920×1080 and 1280×720:
 - every painting decodes at 2560×1440 as a `data:image/webp`;
 - the bundled Newsreader and Figtree faces are loaded;
 - the stage is 16:9, filled and centred, with no horizontal overflow;
-- the title lockup is at left 5.2cqw / top 4.6cqw, inside the top 40% and the left 75%, is three parts (tracked
-  Figtree capitals around a one-line 8.2cqw Newsreader "Continuous Cover"), and does not overlap Continue;
+- the title lockup is at left 5.2cqw with its bottom 12cqw above the stage bottom, inside the left 60% and below the
+  top 25%, is three parts (tracked Figtree capitals around a two-line 9.6cqw Newsreader "Continuous / Cover"), and does
+  not overlap Continue;
 - Continue's right edge sits 5cqw from the stage edge, inside the foot bar;
 - zero console errors, exceptions, CSP violations, 404s or off-origin requests.
 
@@ -199,7 +200,7 @@ node tests/view25d-slice/test-intro-opening-helper.mjs
 The first review (`review/multi-2d-intro-v2-title-ageheight-v1`, APPROVE) covered the Option C painting and the
 original two-line title. After that the owner rejected Option C and, over several rounds, directed a new page 0. The
 owner chose this version of the painting and asked for the title to be redesigned to fit it ("way cooler and
-professional looking"; the words unchanged), choosing placement option 4. Changed in this revision:
+professional looking"; the words unchanged), choosing placement option 3 (a big stacked lockup down the left). Changed in this revision:
 
 - `src/Ui/multi/intro/art/ccf-intro-page-0-title-2560x1440.webp`: the new painting (pins above).
 - `src/Ui/multi/multi.html`: the `<h2 class="title0">` now holds three spans, `The `, `Continuous Cover `, `Forester`.
@@ -215,3 +216,14 @@ floor has moss, ferns and bramble, and the trees are of mixed ages. Method: Blen
 leaf translucency set in the scene only), then the same painted sky/haze, Kuwahara and paint finish as pages 1–3.
 Scene and finishing scripts are in the workshop's `tools/` (outside Git). Positions and species mix are an art
 arrangement, not simulation output.
+
+Delta review (`DELTA-REVIEW-PAGE0.md` on the review branch, Gemini 4 Neon) APPROVED `1b725155` with 0 blocker, 0 major,
+2 minor and 2 nit. All four were then fixed in the contract test and this document: a whitespace-tolerant title
+uniqueness check, and per-rule CSS checks (comments stripped) for the decorative shade's `pointer-events:none` and the
+tracked Figtree capitals; the stale "Option C" heading and comments.
+
+After that delta review the owner clarified they meant placement **option 3**, not option 4. The lockup was switched to
+option 3 (same parts, colours and shade; stacked down the left, "Continuous / Cover" on two lines at 9.6cqw, bottom
+12cqw), with the contract and browser position and size checks updated to match. All intro gates were re-run: build
+0/0, module graph PASS, contract 142/0, browser 188 checks at both viewports, race 15/15, theme 27, helper 9,
+`git diff --check` clean. A fresh delta re-check covers this follow-up.

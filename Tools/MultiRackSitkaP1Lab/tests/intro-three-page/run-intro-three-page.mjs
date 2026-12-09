@@ -183,22 +183,22 @@ function paintingChecks(label, s, n) {
   else check(`${label}: pips match page ${n}`, s.pips.length === 3 && s.pips.every((on, index) => on === (index === n - 1)), s.pips);
 }
 
-// Page 0: the live title lockup (owner-chosen option 4) across the upper left, Continue alone at the lower right.
+// Page 0: the live title lockup (owner-chosen option 3), stacked down the left, Continue alone at the lower right.
 function titleScreenChecks(label, s) {
   const st = s.stage;
   const t = s.titleRect;
   check(`${label}: the live title reads "The Continuous Cover Forester" in a <h2 class="title0">`,
     s.titleText === 'The Continuous Cover Forester' && s.titleTag === 'H2' && s.titleClass === 'title0', { text: s.titleText, tag: s.titleTag, cls: s.titleClass });
-  check(`${label}: the title sits across the upper left (left 5.2cqw, top 4.6cqw, inside the top 40% and the left 75%)`,
-    t && Math.abs(t.x - st.x - st.width * 0.052) <= 2 && Math.abs(t.y - st.y - st.width * 0.046) <= 2 &&
-    t.bottom <= st.y + st.height * 0.4 && t.right <= st.x + st.width * 0.75, { title: t, stage: st });
+  check(`${label}: the title is stacked down the left (left 5.2cqw, bottom 12cqw above the stage bottom, inside the left 60%, below the top 25%)`,
+    t && Math.abs(t.x - st.x - st.width * 0.052) <= 2 && Math.abs(st.bottom - st.width * 0.12 - t.bottom) <= 2 &&
+    t.y >= st.y + st.height * 0.25 && t.right <= st.x + st.width * 0.6, { title: t, stage: st });
   const parts = s.titleParts || [];
   check(`${label}: the title is a three-part lockup: "THE" and "FORESTER" in tracked Figtree capitals around "Continuous Cover" in Newsreader`,
     parts.map((p) => p.cls).join() === 't-kick,t-main,t-sub' && /Figtree/.test(parts[0].family) && parts[0].upper &&
     /Newsreader/.test(parts[1].family) && !parts[1].upper && /Figtree/.test(parts[2].family) && parts[2].upper, parts);
-  check(`${label}: "Continuous Cover" is one line at 8.2cqw and the lockup is about 13cqw tall`,
-    parts[1] && parts[1].rect.height > st.width * 0.082 * 0.9 && parts[1].rect.height < st.width * 0.082 * 1.2 &&
-    t && t.height > st.width * 0.11 && t.height < st.width * 0.16, { main: parts[1] && parts[1].rect, title: t });
+  check(`${label}: "Continuous Cover" is two lines at 9.6cqw (line-height .9) and the lockup is about 23cqw tall`,
+    parts[1] && parts[1].rect.height > st.width * 0.096 * 0.9 * 1.9 && parts[1].rect.height < st.width * 0.096 * 0.9 * 2.3 &&
+    t && t.height > st.width * 0.20 && t.height < st.width * 0.27, { main: parts[1] && parts[1].rect, title: t });
   check(`${label}: the title does not overflow its box`, s.titleOverflow && s.titleOverflow.scrollWidth <= s.titleOverflow.clientWidth + 1, s.titleOverflow);
   const b = s.buttonRects[0];
   check(`${label}: only Continue is offered, it has focus, and there is no subtitle or tagline`,
