@@ -252,3 +252,18 @@ Checks: `turntable.test.mjs` 42 PASS (ghost levels; stencil, outline and colour 
 Not changed (outside the write fence): the tutorial text in `tutorial/lessons/01-reading-releasing.js` still mentions the 2D map and its W/N/S/E pad.
 
 Not independently re-reviewed since `98d9964b`.
+
+## Owner playtest follow-up 6 (2026-12-09)
+
+Owner feedback: not the intended look ("maybe it's because of the word ghosted"); trees need not be white, just at least partly translucent; the green border round the group makes no sense; every tree's own outline, trunk included, should be visible; the tree keeps its colour, a lighter shade or more translucent, except its outline, which keeps its original colour.
+
+| Change | Where |
+|---|---|
+| **Green outline, stencil passes and tint removed.** `turntable.js` and its unit test were taken back to `4a8ab576` (this round's earlier changes there were the ghost look only), and the WebGL stencil buffer options came out of `adapter.js` again. The camera-stays-put and 2.5D-default changes from follow-up 5 are kept. | `turntable.js`, `adapter.js` |
+| **See-through look with each tree's own outline.** `addGhostEdge` adds a few lines to the copy's lit fragment shader (after any shader change the material already has): where the surface turns away from the camera (view-space normal against the view direction; `GHOST_EDGE` start 0.25 → end 0.6) the opacity rises to fully solid in the tree's own colour, so trunk sides and crown edges outline each tree; the middle stays at the see-through strength and is lifted 15 % towards white (a lighter shade of the same colour). No tint. Both come in with the flight (at progress 0 the copies match the stand trees). Unlit materials keep a plain see-through look. | `turntable.js` `GHOST_EDGE`, `addGhostEdge`, `applyGhostOpacity` |
+| **Strengths 25 / 40 / 55 %** (the opacity of each tree's middle). | `GHOST_OPACITY`, `multi.html` |
+| **Wording:** the bar reads "See-through" instead of "Ghosts"; key "see-through: other trees nearby and any tree in the way". | `multi.html` |
+
+Checks: `turntable.test.mjs` 42 PASS (own colours kept, edge shader on every copy, outline solid and middle lighter once arrived, identical to the stand at progress 0, stand materials untouched). U25 75 PASS; slice runner 25/25; Release build 0 warnings / 0 errors; module graph PASS; `git diff --check` clean; `.p0ref` unchanged; protected ports free. Headless Edge smoke 17/17 (open and close do not move the camera; console clean; 20 cycles leak-free).
+
+Not independently re-reviewed since `98d9964b`.

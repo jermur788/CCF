@@ -8,7 +8,7 @@
 // - neighbours: the 9.5 m display radius by xM / zM; felled trees become stumps with no crown fields; a tree missing heightM or
 //   radiusM gets no record; the Crop Tree and competitors are never counted as neighbours; no report -> no model;
 // - rack completeness: racks total / loaded, contextComplete and the caveat trigger, a rack with no items not loaded;
-// - constants: ghost opacities exactly 0.40 / 0.55 / 0.70 with subtle as default; the two named view modes;
+// - constants: ghost opacities exactly 0.25 / 0.40 / 0.55 with subtle as default; the two named view modes;
 // - framing for the stand's orthographic camera, the eased flight path (shortest turn, geometric zoom), the return duration
 //   and reduced motion;
 // - keyboard orbit / zoom: the pure key mapping, Ctrl / Meta / Alt chords left to the browser, the camera clamps;
@@ -21,13 +21,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  CAMERA_KEY_STEPS, DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_LABELS, GHOST_OPACITY, GHOST_OUTLINE, GHOST_STRENGTHS, GHOST_TINT, INSPECTION_DISPLAY,
+  CAMERA_KEY_STEPS, DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_LABELS, GHOST_OPACITY, GHOST_EDGE, GHOST_STRENGTHS, INSPECTION_DISPLAY,
   INSPECTION_ORDER, MAX_KEY_GOAL_AHEAD_RAD, NEIGHBOUR_RADIUS_M, VIEW_MODES, applyCameraStep, keyGlideAzimuth, buildTurntableModel, cameraKeyStep, contextCaveat, createInspectionLayer,
   createMaterialFader, createResourceTracker, easeInOutCubic, flightPose, groundRadiusOf, inspectionFraming, inspectionTreeSets,
   returnDurationMs, shortestAngleDelta, blockingTreeIds, createStandTreeHider,
 } from '../../src/Ui/multi/map/view25d/turntable.js';
 import * as TurntableModule from '../../src/Ui/multi/map/view25d/turntable.js';
-import { AlwaysStencilFunc, BoxGeometry, Color, Group, InstancedMesh, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, NotEqualStencilFunc, ReplaceStencilOp } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+import { BoxGeometry, Color, Group, InstancedMesh, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 
 let passed = 0;
 function check(name, fn) {
@@ -266,11 +266,11 @@ check('the model does not mutate its inputs', () => {
 });
 
 // ---- Constants and framing ----------------------------------------------------------------------------------------------
-check('ghost opacities are exactly 0.40 / 0.55 / 0.70 (owner playtests: fainter could not be seen) and the default is subtle', () => {
-  assert.deepEqual({ ...GHOST_OPACITY }, { subtle: 0.4, medium: 0.55, firm: 0.7 });
+check('ghost opacities are exactly 0.25 / 0.40 / 0.55 (owner playtest: 10-22 % could not be seen) and the default is subtle', () => {
+  assert.deepEqual({ ...GHOST_OPACITY }, { subtle: 0.25, medium: 0.4, firm: 0.55 });
   assert.equal(DEFAULT_GHOST_STRENGTH, 'subtle');
   assert.deepEqual([...GHOST_STRENGTHS], ['subtle', 'medium', 'firm']);
-  assert.deepEqual({ ...GHOST_LABELS }, { subtle: 'Subtle 40%', medium: 'Medium 55%', firm: 'Firm 70%' });
+  assert.deepEqual({ ...GHOST_LABELS }, { subtle: 'Subtle 25%', medium: 'Medium 40%', firm: 'Firm 55%' });
   const html = readFileSync(new URL('../../src/Ui/multi/multi.html', import.meta.url), 'utf8');
   for (const label of Object.values(GHOST_LABELS)) assert.ok(html.includes('>' + label + '<'), 'button reads ' + label);
   assert.ok(Object.isFrozen(GHOST_OPACITY));
@@ -673,12 +673,11 @@ check('the layer draws the real models: solid trees at full detail, ghosts at mi
     assert.ok(!stand.shared.materials.includes(m.material), 'materials are clones, so the stand can fade on its own');
   }
   const counts = instanced.reduce((n, m) => n + m.count, 0);
-  // Solid asset batch: 3 trees x 2 primitives; ghost asset: 1 tree x 2 primitives x 4 passes (stencil, depth, outline, colour);
-  // procedural: 1 solid, 1 ghost x 4 passes; stump: 1. The faded copies of the far tree R1-200 (asset 2 primitives +
-  // procedural 1, four passes each) start empty.
-  assert.equal(counts, 3 * 2 + 1 * 2 * 4 + 1 + 1 * 4 + 1);
+  // Solid asset batch: 3 trees x 2 primitives; ghost asset: 1 tree x 2 primitives x 2 passes; procedural: 1 solid, 1 ghost x 2
+  // passes; stump: 1. The faded copies of the far tree R1-200 (asset 2 primitives + procedural 1, two passes each) start empty.
+  assert.equal(counts, 3 * 2 + 1 * 2 * 2 + 1 + 1 * 2 + 1);
   const empty = instanced.filter((m) => m.count === 0);
-  assert.equal(empty.length, 12, 'faded copies wait, empty and hidden, until a tree is in the way');
+  assert.equal(empty.length, 6, 'faded copies wait, empty and hidden, until a tree is in the way');
   assert.ok(empty.every((m) => m.visible === false));
   assert.equal(s.fadedTrees, 0);
   assert.equal(s.fadeableTrees, 1, 'R1-200 is the only other tree the stand draws');
@@ -687,7 +686,7 @@ check('the layer draws the real models: solid trees at full detail, ghosts at mi
   // Once R1-200 stands in the way its copies show; R1-101 has no stand copy, so it is never claimed.
   const shown = layer.setFaded(new Set(['R1-200', 'R1-101']));
   assert.deepEqual([...shown], ['R1-200']);
-  assert.equal(empty.reduce((n, m) => n + m.count, 0), 12, 'R1-200 drawn faded: 2 asset primitives + 1 procedural, four passes each');
+  assert.equal(empty.reduce((n, m) => n + m.count, 0), 6, 'R1-200 drawn faded: 2 asset primitives + 1 procedural, two passes each');
   assert.ok(empty.every((m) => m.visible === true));
   assert.ok(layer.coveredTreeIds().has('R1-200') && layer.stats().fadedTrees === 1);
   layer.setFaded(new Set());
@@ -741,7 +740,7 @@ check('the stand hides only the trees handed to it and puts every instance back 
   assert.equal(hider.setHidden(new Set(['R1-005'])), 0, 'a restored hider does nothing');
 });
 
-check('ghosts are stencil + depth + green outline + colour passes at the chosen strength; floor marks fade in with the flight; nothing is pickable', () => {
+check('ghosts are two-pass silhouettes at the chosen strength; floor marks fade in with the flight; nothing is pickable', () => {
   const stand = standFixture();
   const layer = openLayer(stand);
   const all = meshesOf(layer.group);
@@ -763,37 +762,24 @@ check('ghosts are stencil + depth + green outline + colour passes at the chosen 
   for (const m of colour) assert.equal(m.material.opacity, GHOST_OPACITY.subtle);
   const foliageColour = colour.find((m) => m.material.name.includes('asset-foliage'));
   assert.ok(Math.abs(foliageColour.material.alphaTest - 0.45 * GHOST_OPACITY.subtle) < 1e-12, 'leaf cut-out scaled with the ghost opacity');
-  const tint = new Color(GHOST_TINT.colour).multiplyScalar(GHOST_TINT.intensity);
-  for (const m of colour) assert.ok(Math.abs(m.material.emissive.r - tint.r) < 1e-9 && Math.abs(m.material.emissive.g - tint.g) < 1e-9, 'pale mist lift on every ghost');
-  assert.ok(stand.foliage.emissive.getHex() === 0 && stand.bark.emissive.getHex() === 0, 'the stand materials themselves are never tinted');
-  // Green outline: one pass per ghost batch, between the depth and colour passes, drawn only where no ghost is (stencil).
-  const outlines = all.filter((o) => o.renderOrder === INSPECTION_ORDER.ghostOutline);
-  assert.equal(outlines.length, depth.length);
-  assert.ok(INSPECTION_ORDER.ghostDepth < INSPECTION_ORDER.ghostOutline && INSPECTION_ORDER.ghostOutline < INSPECTION_ORDER.ghostColour);
-  const stencils = all.filter((o) => o.renderOrder === INSPECTION_ORDER.ghostStencil);
-  assert.equal(stencils.length, depth.length);
-  assert.ok(INSPECTION_ORDER.dot < INSPECTION_ORDER.ghostStencil && INSPECTION_ORDER.ghostStencil < INSPECTION_ORDER.ghostDepth);
-  for (const m of stencils) assert.ok(m.material.stencilWrite === true && m.material.stencilFunc === AlwaysStencilFunc && m.material.stencilZPass === ReplaceStencilOp
-    && m.material.colorWrite === false && m.material.depthWrite === false && m.material.alphaTest === 0, 'stencil pass marks the whole ghost silhouette (no leaf cut-out), nothing else');
-  for (const m of depth) assert.ok(!m.material.stencilWrite, 'the depth pass leaves the stencil alone');
-  const green = new Color(GHOST_OUTLINE.colour);
-  for (const m of outlines) {
-    const mat = m.material;
-    assert.ok(mat.stencilWrite === true && mat.stencilFunc === NotEqualStencilFunc && mat.stencilRef === stencils[0].material.stencilRef, 'outline only outside the ghost');
-    assert.ok(mat.depthWrite === false && mat.transparent && Math.abs(mat.opacity - GHOST_OUTLINE.opacity) < 1e-12, 'outline at full strength once arrived');
-    assert.ok(mat.isMeshBasicMaterial && mat.color.getHex() === green.getHex() && !mat.map, 'flat green band, no leaf texture');
-    assert.ok(m.castShadow === false && m.receiveShadow === false);
+  // Own colours kept (no tint); a solid outline in the tree's own colour and a lighter see-through middle, by shader.
+  for (const m of colour) {
+    assert.ok(m.material.emissive.getHex() === 0 && m.material.color.getHex() === 0xffffff, 'each tree keeps its own colours');
+    assert.ok(String(m.material.customProgramCacheKey()).endsWith('|ccf-ghost-edge'), 'see-through edge shader on every copy');
+    const shader = { uniforms: {}, vertexShader: 'void main(){}', fragmentShader: 'void main(){\n#include <opaque_fragment>\n}' };
+    m.material.onBeforeCompile(shader, null);
+    assert.ok(/uniform float uGhostEdgeOpacity;/.test(shader.fragmentShader) && shader.fragmentShader.includes('mix( opacity, uGhostEdgeOpacity, ghostEdge )')
+      && shader.fragmentShader.includes('#include <opaque_fragment>'), 'outline opacity mixed in just before the output');
+    assert.equal(shader.uniforms.uGhostEdgeOpacity.value, GHOST_EDGE.edgeOpacity, 'outline fully solid once arrived');
+    assert.equal(shader.uniforms.uGhostLift.value, GHOST_EDGE.lift, 'middle a lighter shade once arrived');
   }
-  // The outline copies are a little larger than the ghosts they ring.
-  const ghostProc = depth.find((m) => m.geometry === stand.shared.geometries[2] && m.count > 0);
-  const outlineProc = outlines.find((m) => m.geometry === stand.shared.geometries[2] && m.count > 0);
-  assert.ok(new Set(outlines.map((m) => m.material)).size === 1 && new Set(stencils.map((m) => m.material)).size === 1, 'one shared outline and one shared stencil material (two simple shaders in all)');
-  const ma = new Matrix4(), mb = new Matrix4();
-  ghostProc.getMatrixAt(0, ma);
-  outlineProc.getMatrixAt(0, mb);
-  assert.ok(Math.abs(mb.elements[0] / ma.elements[0] - GHOST_OUTLINE.scaleXZ) < 1e-6 && Math.abs(mb.elements[5] / ma.elements[5] - GHOST_OUTLINE.scaleY) < 1e-6, 'outline grown about the model centre');
+  assert.ok(stand.foliage.onBeforeCompile.toString() === MeshLambertMaterial.prototype.onBeforeCompile.toString(), 'the stand materials themselves are never changed');
   layer.setProgress(0);
-  assert.ok(outlines.every((m) => m.material.opacity === 0), 'no outline while the ghosts still look like the stand trees');
+  {
+    const shader = { uniforms: {}, vertexShader: '', fragmentShader: '#include <opaque_fragment>' };
+    colour[0].material.onBeforeCompile(shader, null);
+    assert.ok(shader.uniforms.uGhostEdgeOpacity.value === 1 && shader.uniforms.uGhostLift.value === 0, 'at progress 0 the copies look exactly like the stand trees');
+  }
   layer.setProgress(1);
   assert.ok(footprints.some((o) => o.material.opacity === INSPECTION_DISPLAY.footprintOpacity.crop));
   assert.ok(all.filter((o) => o.renderOrder === INSPECTION_ORDER.dot).every((o) => o.material.opacity === 1), 'dark stem dots fully in');

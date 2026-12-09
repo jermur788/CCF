@@ -174,7 +174,7 @@ const spec = (extra = {}) => ({ model, reducedMotion: true, prepare: false, onEn
 ok(a.openCropInspection(spec()) === true && a.openCropInspection(spec()) === false, 'open starts one inspection; a second open is refused');
 let st = a.getCropInspectionState();
 ok(st.active && st.phase === 'open' && st.progress === 1 && st.viewMode === VIEW_MODES.wholeTrees && st.ghostStrength === 'subtle' && st.cropTreeId === cropId,
-  'reduced motion: the inspection is fully in at once (Whole trees, Subtle 40%)');
+  'reduced motion: the inspection is fully in at once (Whole trees, Subtle 25%)');
 ok(canvasesMade === canvasesBefore && renderersMade === renderersBefore, 'no second canvas and no second renderer: the inspection runs inside the stand scene');
 const layerGroup = groupNamed('crop-inspection');
 const diag = d().cropInspection;
@@ -257,10 +257,10 @@ ok(a.stepCropInspectionCamera('+', { ctrlKey: true }) === false && a.stepCropIns
 const z1 = d().camera.zoom;
 a.stepCropInspectionCamera('+', {});
 ok(d().camera.zoom > z1, 'plus zooms in');
-ok(a.setCropInspectionGhost('firm') && a.setCropInspectionGhost('nope') === false && a.getCropInspectionState().ghostStrength === 'firm', 'ghost strength switches to Firm 70%');
+ok(a.setCropInspectionGhost('firm') && a.setCropInspectionGhost('nope') === false && a.getCropInspectionState().ghostStrength === 'firm', 'ghost strength switches to Firm 55%');
 let ghostOpacity = null;
 groupNamed('crop-inspection').traverse((o) => { if (o.renderOrder === 34) ghostOpacity = o.material.opacity; });
-ok(ghostOpacity === null || ghostOpacity === GHOST_OPACITY.firm, 'ghost silhouettes now draw at 70 %');
+ok(ghostOpacity === null || ghostOpacity === GHOST_OPACITY.firm, 'ghost silhouettes now draw at 55 %');
 const targetWhole = d().camera.target[1];
 const polarWhole = d().camera.polarAngleDeg;
 ok(a.setCropInspectionView(VIEW_MODES.floorCloseUp) && Math.abs(d().camera.target[0] - CROP_X) < 0.01 && Math.abs(d().camera.target[2] + CROP_Z) < 0.01 && d().camera.target[1] < 2,

@@ -1702,8 +1702,7 @@ export function createView25dRenderer() {
     canvasEl.className = 'view25d-canvas';
     canvasEl.setAttribute('aria-label', 'Angled 2.5D stand view canvas');
     const gl = typeof canvasEl.getContext === 'function'
-      // stencil: the Crop Tree inspection draws its ghost outlines only round the outside of the ghosts.
-      ? canvasEl.getContext('webgl2', { antialias: true, alpha: false, preserveDrawingBuffer: true, stencil: true })
+      ? canvasEl.getContext('webgl2', { antialias: true, alpha: false, preserveDrawingBuffer: true })
       : null;
     if (!gl) {
       canvasEl = null;
@@ -1721,7 +1720,6 @@ export function createView25dRenderer() {
       canvas: canvasEl,
       context: gl,
       antialias: true,
-      stencil: true,
       powerPreference: 'high-performance',
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
