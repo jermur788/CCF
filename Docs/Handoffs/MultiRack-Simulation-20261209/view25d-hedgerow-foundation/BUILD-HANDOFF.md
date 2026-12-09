@@ -3,8 +3,9 @@
 **Status:** built, independently reviewed (GPT-6.2 Sol, review `11451525`: NEEDS CHANGES, 2 MAJOR + 1 MINOR) and
 **repaired in Repair 1** (section 8). Delta re-review `d2d47361`: F1 and F3 resolved, one new MAJOR (R1-1) + one MINOR;
 the owner authorised **Repair 2** (section 9) beyond the packet's single round. Delta re-review 2 `a7230b61`: R1-1 and
-R1-2 resolved, two new MAJORs (R2-1, R2-2); the owner authorised **Repair 3** (section 10). **Not merged**; awaiting the
-third delta re-review, then the single-integrator combine. Unity was not used and is not relevant (2.5D web view only).
+R1-2 resolved, two new MAJORs (R2-1, R2-2); the owner authorised **Repair 3** (section 10). Delta re-review 3 `999b792c`:
+R2-2 resolved, no regressions, one remaining MAJOR (R3-1, partly exposed earth at some angled field-hedge joins), which
+the **owner ruled non-blocking** on 2026-12-09 (section 11). **Not merged**; stopped for the single-integrator combine. Unity was not used and is not relevant (2.5D web view only).
 
 | | |
 |---|---|
@@ -235,3 +236,20 @@ Re-verified after Repair 3: Release build 0/0; module graph PASS; packer `--chec
 205/205; slice units 26/26; hedgerow deblob 44 and hawthorn/oak/beech 34 PASS; the same three pre-existing base failures;
 `git diff --check` clean; `.p0ref` unchanged; workshop 458 files unchanged; protected ports free. Evidence:
 `<Files>/CCF/Verification/MultiRack2D-HedgerowFoundation-Build-20261209/repair3/`. No browser re-capture (planner-only change).
+
+## 11. Owner ruling (2026-12-09): R3-1 accepted as non-blocking
+
+Delta re-review 3 (`999b792c`, GPT-6.2 Sol) resolved R2-2 and found no regressions across 214 layouts (determinism, zero
+dropped modules, both entrance caps, F1 / F3 / R1-1 / R1-2 still fixed, clearance and road guarantees), but kept one
+MAJOR: **R3-1**, where a field hedge meets another at an angle its earth end can stay partly visible. The worst measured case
+(45° rotated two-plot fixture) lands on the low, tapering part of another hedge's end-cap and leaves about 0.27 m of crest
+open; on MA-1 one run meets the very tip of another at an angle. The reviewer's other layouts show only sub-millimetre
+centre flags. Foliage occlusion and in-browser appearance were not part of that measurement.
+
+The owner was offered a Repair 4 (join only onto the full-height middle of another hedge and only when the whole end profile
+is covered, otherwise cap) and chose instead to **accept R3-1 as non-blocking** for this branch. The review branch verdict
+therefore still reads `INTEGRATION DECISION: NEEDS CHANGES`; the owner's ruling authorises the combine on `54dce67b` with
+R3-1 recorded as a known limitation and a candidate follow-up (stricter junction rule + whole-profile test).
+
+Known limitation added to section 6: at some angled field-hedge junctions part of the earth bank end can show (worst
+measured ~0.27 m of crest), mostly far from the stand and partly hidden by the shrub cards.
