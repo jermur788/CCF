@@ -146,6 +146,16 @@ const FIXTURES = [
   ['two 40 x 32 m plots (delta review R1-1)', () => [['MA-W1', -80], ['MA-W2', -40]].map(([id, x0]) => ({ areaId: id,
     extent: { minXM: x0, minZM: 0, sideM: 40 }, polygon: P([[x0, 0], [x0 + 40, 0], [x0 + 40, 32], [x0, 32]]), groundElevations: [], planted: [], items: [] })),
   { rackStart: { xM: -40, zM: 0 }, rackEnd: { xM: -40, zM: 32 } }, true],
+  // Delta review 2 R2-2: the reviewer's rotated layout (plots [0,53]x[0,15] + [0,53]x[15,41], rack y = 15, rotated 150 deg and
+  // moved by (251, 145)) where one interior perimeter piece cannot keep the 1 m clearance: the run must split into two capped runs.
+  ['rotated 53 x 41 m stand (delta review 2 R2-2)', () => {
+    const rot = (pts) => pts.map(([x, z]) => [x * Math.cos(Math.PI * 150 / 180) - z * Math.sin(Math.PI * 150 / 180) + 251, x * Math.sin(Math.PI * 150 / 180) + z * Math.cos(Math.PI * 150 / 180) + 145]);
+    return [['MA-X1', [[0, 0], [53, 0], [53, 15], [0, 15]]], ['MA-X2', [[0, 15], [53, 15], [53, 41], [0, 41]]]]
+      .map(([id, pts]) => ({ areaId: id, polygon: P(rot(pts)), groundElevations: [], planted: [], items: [] }));
+  }, (() => {
+    const c = Math.cos(Math.PI * 150 / 180), sn = Math.sin(Math.PI * 150 / 180);
+    return { rackStart: { xM: -15 * sn + 251, zM: 15 * c + 145 }, rackEnd: { xM: 53 * c - 15 * sn + 251, zM: 53 * sn + 15 * c + 145 } };
+  })(), false],
   ['three 20 x 48 m lanes', () => [lane('MA-M1', 0, 0, 20, 48), lane('MA-M2', 20, 0, 20, 48), lane('MA-M3', 40, 0, 20, 48)], null, true],
   ['pentagon', () => [{ areaId: 'MA-P', extent: { minXM: 0, minZM: 0, sideM: 45 }, polygon: P([[0, 0], [40, 0], [40, 30], [20, 45], [0, 30]]), groundElevations: [], planted: [], items: [] }], null, false],
   ['irregular stand', () => [lane('MA-I1', 0, 0, 16, 80), lane('MA-I2', 16, 0, 16, 56),
@@ -154,6 +164,14 @@ const FIXTURES = [
 const lateral = (m, x, z) => {
   const rx = x - m.xM, rz = z - m.zM, along = rx * m.dirX + rz * m.dirZ, across = -rx * m.dirZ + rz * m.dirX;
   const a0 = m.module === 'endcap' ? 0 : -3 * m.sx, a1 = m.module === 'endcap' ? 2.5 * m.sx : 3 * m.sx;
+  return along >= a0 - 0.01 && along <= a1 + 0.01 ? Math.abs(across) : Infinity;
+};
+// Distance across a module's centre line for a point on its earth bank band (6 m modules full length; end-caps only along
+// their full-width first capFullWidthM, not the tapered nose); Infinity elsewhere. Fillers never count.
+const bankLanding = (m, x, z) => {
+  if (m.filler) return Infinity;
+  const rx = x - m.xM, rz = z - m.zM, along = rx * m.dirX + rz * m.dirZ, across = -rx * m.dirZ + rz * m.dirX;
+  const a0 = m.module === 'endcap' ? 0 : -3 * m.sx, a1 = m.module === 'endcap' ? HB.capFullWidthM * m.sx : 3 * m.sx;
   return along >= a0 - 0.01 && along <= a1 + 0.01 ? Math.abs(across) : Infinity;
 };
 const ends = (m) => (m.module === 'endcap'
@@ -174,10 +192,14 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
   ok(plan && JSON.stringify(plan) === JSON.stringify(again.hedgerowBanks) && plan.modules.length > 300,
     `${name}: bank plan deterministic (${plan.modules.length} modules, ${plan.runs.length} runs, ${plan.summary.lengthM} m)`);
   // Every junction end runs into another planned (= drawn) bank: within planHalfWidthM of a non-filler module of another run.
-  const landsOn = (runId, x, z) => plan.modules.some((m) => m.run !== runId && !m.filler && lateral(m, x, z) <= HB.planHalfWidthM);
+  const landsOn = (runId, x, z) => plan.modules.some((m) => m.run !== runId && bankLanding(m, x, z) <= HB.bankBuryM + 1e-6);
   const junctionEnds = plan.runs.flatMap((r) => (r.closed ? [] : [0, 1].filter((e) => r.ends[e] === 'junction').map((e) => [r, r.line[e === 0 ? 0 : r.line.length - 1]])));
   ok(junctionEnds.length > 10 && junctionEnds.every(([r, [x, z]]) => landsOn(r.id, x, z)),
-    `${name}: all ${junctionEnds.length} hedge-junction ends run into another drawn bank (${plan.summary.junctionsCapped} junctions whose target vanished became end-caps)`);
+    `${name}: all ${junctionEnds.length} hedge-junction ends land on another drawn EARTH bank (within ${HB.bankBuryM} m of its centre line, never a tapered nose; ${plan.summary.junctionsSnapped} snapped, ${plan.summary.junctionsCapped} capped)`);
+  if (name.includes('R2-2')) {
+    ok(plan.summary.splitRuns >= 1 && plan.summary.droppedModules === 0,
+      `${name}: the unplaceable interior perimeter piece splits its run into two end-capped runs (${plan.summary.splitRuns} split, 0 dropped)`);
+  }
   ok(plan.summary.droppedModules === 0 && plan.modules.every((m) => m.distM <= HB.reachM) && plan.runs.every((r) => r.line.every(([x, z]) => S.distanceOutsideFootprint(L.footprint, x, z) <= HB.reachM + 0.01)),
     `${name}: no planned module is ever dropped (0; ${plan.summary.trimmedRuns} runs shortened to keep their end-caps) and the plan stops at the ${HB.reachM} m reach`);
   const fp = L.footprint;
@@ -214,9 +236,9 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
   const gappy = nonCap.filter((m) => m.module === 'gappy').length;
   ok(gappy > 0 && gappy < 0.25 * nonCap.length && nonCap.some((m) => m.flip) && nonCap.some((m) => !m.flip),
     `${name}: occasional gappy stretches (${gappy} of ${nonCap.length}) and deterministic 180-degree flips`);
-  ok(mods.every((m) => m.sx >= 0.3 - 1e-9 && m.sx <= (m.module === 'endcap' ? HB.capMaxScale : HB.maxScale) + 1e-9 && Number.isFinite(m.yaw) &&
+  ok(mods.every((m) => m.sx >= 0.2 - 1e-9 && m.sx <= (m.module === 'endcap' ? HB.capMaxScale : HB.maxScale) + 1e-9 && Number.isFinite(m.yaw) &&
     Math.abs(Math.hypot(m.dirX, m.dirZ) - 1) < 1e-9),
-    `${name}: length scale 0.3..${HB.maxScale} for 6 m modules (below ${HB.minScale} only for corner chords and short spans) and <= ${HB.capMaxScale} for end-caps`);
+    `${name}: length scale 0.2..${HB.maxScale} for 6 m modules (below ${HB.minScale} only for corner chords, short spans and the piece next to a snapped junction) and <= ${HB.capMaxScale} for end-caps`);
   // Seamless joins: every 6 m module end meets another module end exactly (run ends meet an end-cap origin or a junction).
   const byRun = new Map();
   for (const m of mods) { if (!byRun.has(m.run)) byRun.set(m.run, []); byRun.get(m.run).push(m); }
@@ -246,13 +268,13 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
   if (entrance) {
     const road = L.accessRoad;
     const perim = plan.runs.filter((r) => r.group === 'perimeter');
-    const entranceCaps = mods.filter((m) => m.module === 'endcap' && m.group === 'perimeter');
+    const entranceCaps = mods.filter((m) => m.module === 'endcap' && m.group === 'perimeter' && roadDist(road, ...ends(m)[1]) < 6);
     const noses = entranceCaps.map((m) => ends(m)[1]);
     const noseRoad = noses.map(([x, z]) => roadDist(road, x, z));
     const axisSide = noses.map(([x, z]) => Math.sign((x - road.line[road.line.length - 1][0]) * (road.line[road.line.length - 1][1] - road.line[road.line.length - 2][1]) -
       (z - road.line[road.line.length - 1][1]) * (road.line[road.line.length - 1][0] - road.line[road.line.length - 2][0])));
-    ok(perim.every((r) => !r.closed) && perim.every((r) => r.ends.every((e) => e === 'cap')) && entranceCaps.length === 2 * perim.length &&
-      noseRoad.every((d) => d >= HB.roadCutHalfM - 0.02) && (name.includes('east-west') || noseRoad.every((d) => Math.abs(d - HB.roadCutHalfM) < 0.02)) &&
+    ok(perim.every((r) => !r.closed) && perim.every((r) => r.ends.every((e) => e === 'cap')) && entranceCaps.length === 2 &&
+      noseRoad.every((d) => d >= HB.roadCutHalfM - 0.02) && (name.includes('east-west') || name.includes('rotated') || noseRoad.every((d) => Math.abs(d - HB.roadCutHalfM) < 0.02)) &&
       Math.hypot(noses[0][0] - noses[1][0], noses[0][1] - noses[1][1]) >= 2 * HB.roadCutHalfM - 0.05 && new Set(axisSide).size === 2,
       `${name}: perimeter bank cut at the woodland entrance and closed by two end-caps ${noseRoad.map((d) => d.toFixed(2)).join(' / ')} m from the road centre line (never blocking the rack entrance)`);
   } else {
@@ -266,7 +288,7 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
 // ---- 4. Drawing ---------------------------------------------------------------------------------------------------------
 const sAssets = S.createSurroundAssets();
 const perLayer = [];
-for (const [name, L] of layouts.slice(0, 4)) {
+for (const [name, L] of layouts.slice(0, 5)) {
   for (const [slope, base] of [['flat', () => 0], ['sloped', (x, z) => 10 + 0.15 * x + 0.05 * z]]) {
     const sLayer = S.buildSurroundLayer(L, sAssets, { baseHeightAt: base });
     const layer = G.buildHedgerowBankLayer(L, sLayer.groundAt, bank);
@@ -331,7 +353,7 @@ for (const [name, L] of layouts.slice(0, 4)) {
         for (const e of list) {
           if (e.r.filler || (e.cap && e.side === 1)) continue; // fillers overlap a joint; an end-cap's nose is its rounded end
           const p = e.pts[1], run = runById.get(e.r.run);
-          const intoBank = L.hedgerowBanks.modules.some((m) => m.run !== e.r.run && !m.filler && lateral(m, p[0], -p[2]) <= HB.planHalfWidthM + 0.05);
+          const intoBank = L.hedgerowBanks.modules.some((m) => m.run !== e.r.run && bankLanding(m, p[0], -p[2]) <= HB.bankBuryM + 0.01);
           if ((nearRunEnd(run, p[0], -p[2], 'junction') && intoBank) || (e.cap && e.side === 0 && !e.shared && intoBank)) continue; // buried in a neighbouring drawn bank
           exposed += 1;
         }

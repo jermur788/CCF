@@ -2,8 +2,9 @@
 
 **Status:** built, independently reviewed (GPT-6.2 Sol, review `11451525`: NEEDS CHANGES, 2 MAJOR + 1 MINOR) and
 **repaired in Repair 1** (section 8). Delta re-review `d2d47361`: F1 and F3 resolved, one new MAJOR (R1-1) + one MINOR;
-the owner authorised **Repair 2** (section 9) beyond the packet's single round. **Not merged**; awaiting the second delta
-re-review, then the single-integrator combine. Unity was not used and is not relevant (2.5D web view only).
+the owner authorised **Repair 2** (section 9) beyond the packet's single round. Delta re-review 2 `a7230b61`: R1-1 and
+R1-2 resolved, two new MAJORs (R2-1, R2-2); the owner authorised **Repair 3** (section 10). **Not merged**; awaiting the
+third delta re-review, then the single-integrator combine. Unity was not used and is not relevant (2.5D web view only).
 
 | | |
 |---|---|
@@ -120,7 +121,7 @@ instanced meshes; destroy releases the shared geometries / materials / textures 
 | 1 | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` (in `Tools/MultiRackSitkaP1Lab`) | **0 warnings, 0 errors** |
 | 2 | `node build/2d-gate/module-graph.mjs` | **PASS**: 41 modules, acyclic, 1 module script tag (no new module, no relaxed check) |
 | 3 | `python3 -I -B assets/pack-hedgebank.py --workshop <…>/Hedgerow-Foundation-20261209 --check` | **PASS** (block and provenance reproducible); 8 existing blocks byte-identical to base |
-| 4a | U26 `tests/view25d-slice/test-hedgerow-foundation.mjs` | **PASS, 178 assertions** (Repair 2; 144 at Repair 1, 109 at first build) |
+| 4a | U26 `tests/view25d-slice/test-hedgerow-foundation.mjs` | **PASS, 205 assertions** (Repair 3; 178 at Repair 2, 144 at Repair 1, 109 at first build) |
 | 4b | Slice units `SKIP_DRIVE=1 run-view25d-slice-linux.sh` | **26/26 PASS** (base: 25/25) |
 | 4c | `tests/view25d-hedgerows/test-hedgerow-deblob.mjs`, `test-hedgerow-hawthorn-oak-beech.mjs` (outside the write fence, run unchanged) | **PASS 44 / 34** (same as base) |
 | 4d | `tests/view25d-assets/test-asset-geometry.mjs`, `test-asset-log-orientation.mjs`, `tests/view25d-management-graphics/test-mg-units.mjs` | **FAIL on base too**, with identical messages (pre-existing: asset render-path / crown-height assertions, MG-UNITS 4/119: GR-U01 block order, crown height, SP-U14, UC-U10). Not caused by this change |
@@ -219,3 +220,18 @@ Re-verified after Repair 2: Release build 0/0; module graph PASS; packer `--chec
 `git diff --check` clean; `.p0ref` unchanged; workshop 458 files unchanged; protected ports free. Evidence:
 `<Files>/CCF/Verification/MultiRack2D-HedgerowFoundation-Build-20261209/repair2/`. No browser re-capture (geometry-only
 planner change; the GPU was shared with another session's render).
+
+## 10. Repair 3 (2026-12-09, owner-authorised): delta review 2 `a7230b61`
+
+| Finding | Fix | Proof |
+|---|---|---|
+| **R2-1 MAJOR**: a junction counted as buried when it landed within the 1.28 m all-parts half width, but the earth Bank mesh is only ~0.97 m wide, so some junction ends showed a flat earth profile | `surround.js`: a junction end now has to land on the neighbour's **earth bank band**: within `bankBuryM` 0.3 m of a laid 6 m module's centre line, or of an end-cap's full-width first `capFullWidthM` 1.5 m (never the tapered nose); the planner accepts only within 0.28 m (`buryMarginM`). An end that lands off that band but within 4 m is **snapped** onto the nearest such centre line (a short extra segment, or the end vertex moved when the landing point lies back along the run) and re-laid (`junctionsSnapped`); otherwise it becomes an end-cap. A final pass repeats until stable. A single-cap stub now starts exactly at its junction end (cap scale up to 1.75). Pinned trees become breakpoints down to 1.8 m from a span end, so the snapped ends do not pull chords off trunks | U26: every junction end on every fixture lands within 0.3 m of another drawn earth bank (not a nose); the rendered exposed-end check uses the same 0.3 m band (was 1.33 m). Control: the new U26 run against Repair 2's `surround.js` (given the new constants) fails on the junction-landing assertion. A 60-layout rotated-rectangle sweep (`repair3/sweep.mjs`, the previous reviewer's style): 0 problem layouts (0 dropped modules, every junction landed, 2 entrance caps each, deterministic); 1,840 snaps, 25 junction caps; slowest layout 277–291 ms |
+| **R2-2 MAJOR**: the final clearance guard could drop an interior perimeter module (rotated stand), leaving a ~3 m gap with flat ends (also in Repair 1) | `surround.js` `layOne`: a module in the middle of a run that cannot keep the stand clearance / road guard **splits** the run there (its chord + card overhang removed) into two runs, each ending in an end-cap at the gap (closed loops re-open at the gap); parts shorter than 3 m are omitted. End modules keep the trim-and-re-lay rule. Nothing is dropped silently (`splitRuns`) | U26 gains the reviewer's rotated fixture: `splitRuns` ≥ 1, 0 dropped, the two entrance caps beside the road still present, 0 exposed rendered ends |
+
+Diagnostics (U26): boundary trees on a bank per fixture are listed in `repair3/u26.log`; e.g. two-rack 80/81 and the R1-1
+fixture 81/81; every fixture ≥ 95 %.
+
+Re-verified after Repair 3: Release build 0/0; module graph PASS; packer `--check` PASS (HEDGEBANK block unchanged); U26
+205/205; slice units 26/26; hedgerow deblob 44 and hawthorn/oak/beech 34 PASS; the same three pre-existing base failures;
+`git diff --check` clean; `.p0ref` unchanged; workshop 458 files unchanged; protected ports free. Evidence:
+`<Files>/CCF/Verification/MultiRack2D-HedgerowFoundation-Build-20261209/repair3/`. No browser re-capture (planner-only change).
