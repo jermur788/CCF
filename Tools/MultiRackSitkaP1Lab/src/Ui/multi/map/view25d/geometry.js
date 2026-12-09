@@ -3343,9 +3343,6 @@ export const HEDGEBANK_MODULES = Object.freeze(['full_a', 'full_b', 'field_low',
 // hedges), LOD2 beyond. Budget: on the two-rack synthetic stand this keeps the banks to roughly the triangle count of the
 // stand itself (measured in the build handoff).
 export const HEDGEBANK_LOD_DISTANCES_M = Object.freeze([10, 40]);
-// Beyond this distance from the stand the countryside mist is already about 35 % complete (SURROUND_MIST) and rising
-// fast: banks there are not drawn (the painted field pattern and the taller hedgerow trees still carry the hedge lines).
-export const HEDGEBANK_MAX_DISTANCE_M = 170;
 
 function unavailableHedgebankPrimitives(message) {
   return Object.freeze({
@@ -3521,7 +3518,6 @@ export function createHedgebankPrimitives(assets) {
         decodeMs: data.decodeMs,
         textureReadyMs: readyMs === null ? null : Number((readyMs - startedMs).toFixed(3)),
         lodDistancesM: HEDGEBANK_LOD_DISTANCES_M.slice(),
-        maxDistanceM: HEDGEBANK_MAX_DISTANCE_M,
         models: Object.values(models).map((m) => ({ key: m.key, module: m.module, lod: m.lod, triangles: m.triangles, source: m.source })),
         uniqueGeometries: geometryCache.size,
         textures: data.textureKeys.map((k) => ({ key: k, ...data.textureMeta[k], decoded: Boolean(textures[k] && textures[k].image) })),
@@ -3553,9 +3549,12 @@ function hedgebankSamples(record) {
 
 // Builds the per-footprint instanced bank group ('surround-hedgerow-banks'), sibling to 'surround' and
 // 'surround-hedgerow-trees'. One InstancedMesh per (module, LOD, primitive); non-pickable, presentationOnly / displayOnly,
-// castShadow false. Ground contact: each module follows the drawn ground's slope along and across it (a vertical shear, so
-// stems stay upright) and is lowered just enough that none of its sampled bank-foot points floats; the authored 10 cm skirt
-// hides the rest. dispose() is idempotent and releases ONLY the per-layer InstancedMeshes (never the shared geometries,
+// castShadow false. The plan already stops at its reach (the far mist), cut and capped there, so every planned module is
+// drawn (options.maxDistanceM can only drop more, for tests). Ground contact: each module is a vertical shear of the kit
+// mesh (stems stay upright) whose centre line runs straight between its two end heights and whose across slope follows the
+// drawn ground; where two modules share a joint ('run:cut' in module.joints) both use the SAME joint height, so a run has
+// no height step at any joint. Each joint is lowered just enough that no sampled bank-foot point of either neighbour
+// floats; the authored 10 cm skirt hides the rest. dispose() is idempotent and releases ONLY the per-layer InstancedMeshes (never the shared geometries,
 // materials or textures owned by createHedgebankPrimitives).
 export function buildHedgerowBankLayer(layout, groundAt, bank, options = {}) {
   const rootGroup = new Group();
@@ -3574,12 +3573,12 @@ export function buildHedgerowBankLayer(layout, groundAt, bank, options = {}) {
   };
   const resources = () => ({ geometries: [], materials: [], textures: [], instancedMeshes: instancedMeshes.slice() });
   const lodDistancesM = Array.isArray(options.lodDistancesM) ? options.lodDistancesM.slice(0, 2) : HEDGEBANK_LOD_DISTANCES_M.slice();
-  const maxDistanceM = Number.isFinite(options.maxDistanceM) ? options.maxDistanceM : HEDGEBANK_MAX_DISTANCE_M;
+  const maxDistanceM = Number.isFinite(options.maxDistanceM) ? options.maxDistanceM : Infinity;
   const plan = layout && layout.available ? layout.hedgerowBanks : null;
   if (!plan || !bank || !bank.ready || typeof groundAt !== 'function') {
     const summary = Object.freeze({
       drawn: false, fallback: true, displayOnly: true, presentationOnly: true, simulatedTrees: 0, modules: 0, drawCalls: 0,
-      triangles: 0, lodDistancesM, maxDistanceM, lodCounts: Object.freeze({ 0: 0, 1: 0, 2: 0 }), byModule: Object.freeze({}),
+      triangles: 0, lodDistancesM, reachM: plan ? plan.summary.reachM : null, lodCounts: Object.freeze({ 0: 0, 1: 0, 2: 0 }), byModule: Object.freeze({}),
     });
     return { rootGroup, summary, resources, dispose, get disposed() { return disposed; } };
   }
@@ -3604,6 +3603,35 @@ export function buildHedgerowBankLayer(layout, groundAt, bank, options = {}) {
     byModule[rec.module] = (byModule[rec.module] || 0) + 1;
   }
 
+  // Ground fit, pass 1: per drawn module, the drawn ground at its two ends and at 15 bank-foot samples, the across slope
+  // (least squares about the straight centre line between the end heights) and how far that plane would float.
+  const fits = new Map();
+  for (const bucket of buckets.values()) for (const r of bucket.items) {
+    const ax = r.dirX, az = r.dirZ;          // world unit vector of local +X
+    const rx = az, rz = -ax;                  // world unit vector of local +Z (right of travel)
+    const cap = r.module === 'endcap';
+    const a0 = cap ? 0 : -3 * r.sx, a1 = cap ? 2.5 * r.sx : 3 * r.sx;
+    const g0 = groundAt(r.xM + ax * a0, r.zM + az * a0), g1 = groundAt(r.xM + ax * a1, r.zM + az * a1);
+    const samples = hedgebankSamples(r);
+    const ground = samples.map(([a, w]) => groundAt(r.xM + ax * a + rx * w, r.zM + az * a + rz * w));
+    const lineAt = (a) => g0 + ((g1 - g0) * (a - a0)) / (a1 - a0);
+    let sww = 0, swd = 0;
+    samples.forEach(([a, w], k) => { sww += w * w; swd += w * (ground[k] - lineAt(a)); });
+    const gAcross = sww > 1e-9 ? swd / sww : 0;
+    let rise = 0;
+    samples.forEach(([a, w], k) => { rise = Math.max(rise, lineAt(a) + gAcross * w - ground[k]); });
+    fits.set(r, { ax, az, rx, rz, a0, a1, g0, g1, gAcross, rise, samples, ground });
+  }
+  // Pass 2: one drop per shared joint = the largest rise of the drawn modules meeting there (unshared ends keep their own).
+  const jointDrop = new Map();
+  for (const [r, f] of fits) for (const j of r.joints || []) if (j) jointDrop.set(j, Math.max(jointDrop.get(j) || 0, f.rise));
+  const jointGround = new Map();
+  for (const [r, f] of fits) {
+    const js = r.joints || [];
+    if (js[0] && !jointGround.has(js[0])) jointGround.set(js[0], f.g0);
+    if (js[1] && !jointGround.has(js[1])) jointGround.set(js[1], f.g1);
+  }
+
   const matrix = new Matrix4();
   const colour = new Color();
   let triangles = 0, floatMaxM = -Infinity, buryMaxM = 0, placed = 0;
@@ -3613,21 +3641,15 @@ export function buildHedgerowBankLayer(layout, groundAt, bank, options = {}) {
     const tints = new Float32Array(items.length);
     for (let i = 0; i < items.length; i++) {
       const r = items[i];
-      const ax = r.dirX, az = r.dirZ;          // world unit vector of local +X
-      const rx = az, rz = -ax;                  // world unit vector of local +Z (right of travel)
-      const samples = hedgebankSamples(r);
-      const ground = samples.map(([a, w]) => groundAt(r.xM + ax * a + rx * w, r.zM + az * a + rz * w));
-      // Least-squares slopes along and across (vertical shear), then the lowest offset that keeps every sample grounded.
-      let sa = 0, saa = 0, sw = 0, sww = 0, sg = 0, sag = 0, swg = 0;
-      samples.forEach(([a, w], k) => { sa += a; saa += a * a; sw += w; sww += w * w; sg += ground[k]; sag += a * ground[k]; swg += w * ground[k]; });
-      const n = samples.length, ma = sa / n, mw = sw / n, mg = sg / n;
-      const va = saa / n - ma * ma, vw = sww / n - mw * mw;
-      const gAlong = va > 1e-9 ? (sag / n - ma * mg) / va : 0;
-      const gAcross = vw > 1e-9 ? (swg / n - mw * mg) / vw : 0;
-      let y0 = Infinity;
-      samples.forEach(([a, w], k) => { y0 = Math.min(y0, ground[k] - gAlong * a - gAcross * w); });
-      samples.forEach(([a, w], k) => {
-        const d = y0 + gAlong * a + gAcross * w - ground[k];
+      const f = fits.get(r);
+      const js = r.joints || [];
+      // End heights: a shared joint uses the one ground height and drop agreed for it; an unshared end its own.
+      const y0e = js[0] ? jointGround.get(js[0]) - jointDrop.get(js[0]) : f.g0 - f.rise;
+      const y1e = js[1] ? jointGround.get(js[1]) - jointDrop.get(js[1]) : f.g1 - f.rise;
+      const gAlong = (y1e - y0e) / (f.a1 - f.a0);
+      const yOrigin = y0e - gAlong * f.a0;
+      f.samples.forEach(([a, w], k) => {
+        const d = yOrigin + gAlong * a + f.gAcross * w - f.ground[k];
         floatMaxM = Math.max(floatMaxM, d);
         buryMaxM = Math.max(buryMaxM, -d);
       });
@@ -3635,9 +3657,9 @@ export function buildHedgerowBankLayer(layout, groundAt, bank, options = {}) {
       // Scene axes: x = east, y = up, z = -north (scene z = -zM).
       const sx = r.sx;
       matrix.set(
-        ax * sx, 0, rx, r.xM,
-        gAlong * sx, 1, gAcross, y0,
-        -az * sx, 0, -rz, -r.zM,
+        f.ax * sx, 0, f.rx, r.xM,
+        gAlong * sx, 1, f.gAcross, yOrigin,
+        -f.az * sx, 0, -f.rz, -r.zM,
         0, 0, 0, 1,
       );
       matrices[i] = matrix.clone();
@@ -3674,11 +3696,11 @@ export function buildHedgerowBankLayer(layout, groundAt, bank, options = {}) {
     simulatedTrees: 0,
     modules: placed,
     plannedModules: plan.modules.length,
-    culledBeyondMistM: culled,
+    culledByOption: culled,
     drawCalls: instancedMeshes.length,
     triangles,
     lodDistancesM,
-    maxDistanceM,
+    reachM: plan.summary.reachM,
     lodCounts: Object.freeze({ ...lodCounts }),
     byModule: Object.freeze({ ...byModule }),
     groundContact: Object.freeze({ floatMaxM: Number((placed ? floatMaxM : 0).toFixed(4)), buryMaxM: Number(buryMaxM.toFixed(4)), skirtDepthM: 0.1 }),

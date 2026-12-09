@@ -1095,8 +1095,18 @@ export const SURROUND_HEDGEBANK = Object.freeze({
   sagM: 0.2,
   // Perimeter points whose outward direction points this much south (or more) keep the planned line and field_low.
   southFacingNz: -0.5,
-  // Banks (and end-cap noses) stop this far from the access-road centre line (road half width 2.0 m + 0.8 m).
+  // Banks (and end-cap noses) stop this far from the access-road centre line (road half width 2.0 m + 0.8 m); where a
+  // bank runs alongside the road, it also stops where either side (planHalfWidthM out) comes within the road half width
+  // + roadSideMarginM.
   roadCutHalfM: 2.8,
+  roadSideMarginM: 0.2,
+  // Banks are planned (and drawn) only up to this distance from the stand: beyond it the countryside mist is already
+  // about 35 % complete and rising (SURROUND_MIST). Runs are cut there and end in end-caps like any other gap.
+  reachM: 170,
+  // A run whose end-cap or end module would still touch the stand clearance or the road is shortened from that end in
+  // steps of trimStepM (at most trimMaxM) and re-laid, so every open end keeps its end-cap (nothing is silently dropped).
+  trimStepM: 0.5,
+  trimMaxM: 8,
   // An open run end within this distance of another bank joins it (hedge junction, no end-cap).
   junctionM: 4.0,
   // A joint turning more than this gets one short filler module along the bisector (covers the outer wedge).
@@ -1308,12 +1318,25 @@ function deriveHedgerowBanks(ctx) {
     flush();
   }
 
-  // ---- 4. Road cut (woodland entrance and any other crossing): split runs where the centre line enters the corridor ----
+  // ---- 4. Road and reach cuts: split runs where the bank would reach the access road (its centre line within
+  //         roadCutHalfM of the road centre line, or either bank side within the road corridor where the bank runs
+  //         alongside it) or where it lies beyond the drawing reach (reachM from the stand; the far mist) -----------------
+  const roadClearM = road ? road.widthM / 2 + HB.roadSideMarginM : 0;
+  const badAt = (x, z, nx, nz) => outside(x, z) > HB.reachM || onRoadCut(x, z) ||
+    (road && (roadDist(x + nx * HB.planHalfWidthM, z + nz * HB.planHalfWidthM) < roadClearM ||
+      roadDist(x - nx * HB.planHalfWidthM, z - nz * HB.planHalfWidthM) < roadClearM));
+  const normalsOf = (pts, closed) => pts.map((p, i) => {
+    const n = pts.length;
+    const a = pts[closed ? (i - 1 + n) % n : Math.max(0, i - 1)], b = pts[closed ? (i + 1) % n : Math.min(n - 1, i + 1)];
+    const tx = b[0] - a[0], tz = b[1] - a[1], tl = Math.hypot(tx, tz) || 1;
+    return [-tz / tl, tx / tl];
+  });
   const cutRuns = [];
   for (const run of runs) {
     const { pts, fixed } = run;
     const n = pts.length;
-    const bad = pts.map(([x, z]) => onRoadCut(x, z));
+    const nrm = normalsOf(pts, run.closed);
+    const bad = pts.map(([x, z], i) => badAt(x, z, nrm[i][0], nrm[i][1]));
     if (!bad.some(Boolean)) { cutRuns.push(run); continue; }
     if (bad.every(Boolean)) continue;
     // Walk from the first good point after a bad one (closed) or from the start (open); emit maximal good stretches.
@@ -1326,12 +1349,12 @@ function deriveHedgerowBanks(ctx) {
     }
     let cur = null;
     const edgePoint = (gi, bi) => {
-      // Point on the segment from good gi to bad bi where the corridor distance is exactly roadCutHalfM (bisection).
+      // Last good point on the segment from good gi to bad bi (bisection on the same cut test).
       let lo = 0, hi = 1;
-      const g = pts[gi], b = pts[bi];
+      const g = pts[gi], b = pts[bi], [nx, nz] = nrm[gi];
       for (let it = 0; it < 32; it++) {
         const mid = (lo + hi) / 2, x = g[0] + (b[0] - g[0]) * mid, z = g[1] + (b[1] - g[1]) * mid;
-        if (onRoadCut(x, z)) hi = mid; else lo = mid;
+        if (badAt(x, z, nx, nz)) hi = mid; else lo = mid;
       }
       return [g[0] + (b[0] - g[0]) * lo, g[1] + (b[1] - g[1]) * lo];
     };
@@ -1401,7 +1424,7 @@ function deriveHedgerowBanks(ctx) {
 
   // ---- 6. Modules along each run --------------------------------------------------------------------------------------
   const modules = [];
-  let skippedShortRuns = 0, droppedModules = 0, fillers = 0;
+  let skippedShortRuns = 0, droppedModules = 0, fillers = 0, trimmedRuns = 0;
   const cosFiller = Math.cos((HB.fillerTurnDeg * Math.PI) / 180);
   const typeFor = (run, k, southSide) => {
     if (run.group === 'perimeter' && !southSide) {
@@ -1419,23 +1442,24 @@ function deriveHedgerowBanks(ctx) {
     return true;
   };
 
-  for (const run of finalRuns) {
-    const { pts, closed } = run;
+  // Lays one run (or a trimmed version of it) and returns its modules; joints[] name the shared chord ends ('run:cut').
+  const layRun = (run, pts, fixed, south, ends) => {
+    const closed = run.closed;
     const S = polyLengths(pts, closed);
     const L = S[S.length - 1];
-    const capA = !closed && run.ends[0] === 'cap', capB = !closed && run.ends[1] === 'cap';
+    const capA = !closed && ends[0] === 'cap', capB = !closed && ends[1] === 'cap';
     const span0 = capA ? HB.endcapLengthM : 0, span1 = capB ? L - HB.endcapLengthM : L;
     const southAt = (s) => {
-      if (!run.south) return false;
+      if (!south) return false;
       let k = 0;
       for (let i = 1; i < S.length - (closed ? 1 : 0); i++) if (Math.abs(S[i] - s) < Math.abs(S[k] - s)) k = i;
-      return run.south[k % run.south.length];
+      return south[k % south.length];
     };
     const runModules = [];
     if (!closed && span1 - span0 < HB.stubSpanM) {
       // Short stub (no room for even a shortened 6 m module): end-caps only, stretched or shrunk so each nose lands on its
       // run end: two back to back when both ends are caps, one reaching back to the junction otherwise.
-      if (L < 3.0) { skippedShortRuns += 1; continue; }
+      if (L < 3.0) return { mods: null, L };
       const both = capA && capB;
       const capLen = both ? L / 2 : L;
       const sx = Math.min(HB.capMaxScale, Math.max(HB.capMinScale, capLen / HB.endcapLengthM));
@@ -1444,12 +1468,13 @@ function deriveHedgerowBanks(ctx) {
         if (!want) continue;
         const o = polyPointAt(pts, S, false, sOrigin), e = polyPointAt(pts, S, false, sEnd), dl = Math.hypot(e[0] - o[0], e[1] - o[1]) || 1;
         runModules.push({ module: 'endcap', group: run.group, run: run.id, cap: tag, xM: o[0], zM: o[1],
-          dirX: (e[0] - o[0]) / dl, dirZ: (e[1] - o[1]) / dl, sx: Math.min(HB.capMaxScale, dl / HB.endcapLengthM), flip: false });
+          dirX: (e[0] - o[0]) / dl, dirZ: (e[1] - o[1]) / dl, sx: Math.min(HB.capMaxScale, dl / HB.endcapLengthM), flip: false,
+          joints: [both ? run.id + ':mid' : null, null], arcS: sEnd === 0 ? 0 : L });
       }
     } else {
       // Fixed breakpoints: the span ends and every pinned tree vertex not too close to another breakpoint.
       const fixedS = [];
-      run.fixed.forEach((t, i) => { if (t && i < S.length) fixedS.push(S[i]); });
+      fixed.forEach((t, i) => { if (t && i < S.length) fixedS.push(S[i]); });
       const breaks = closed ? [] : [span0, span1];
       for (const s of fixedS.sort((a, b) => a - b)) {
         const gap = HB.minScale * HB.moduleLengthM;
@@ -1497,13 +1522,15 @@ function deriveHedgerowBanks(ctx) {
         const p0 = polyPointAt(pts, S, closed, cuts[i]), p1 = polyPointAt(pts, S, closed, cuts[i + 1]);
         const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
         if (len < 1e-6) continue;
-        chords.push({ p0, p1, len, dx: (p1[0] - p0[0]) / len, dz: (p1[1] - p0[1]) / len, s: (cuts[i] + cuts[i + 1]) / 2 });
+        chords.push({ p0, p1, len, dx: (p1[0] - p0[0]) / len, dz: (p1[1] - p0[1]) / len, s: (cuts[i] + cuts[i + 1]) / 2,
+          j0: run.id + ':' + i, j1: run.id + ':' + (closed && i + 1 === cuts.length - 1 ? 0 : i + 1) });
       }
       chords.forEach((c, k) => {
         const flip = hash2(run.id, k, 337) < 0.5;
         const type = typeFor(run, k, southAt(c.s));
         runModules.push({ module: type, group: run.group, run: run.id, xM: (c.p0[0] + c.p1[0]) / 2, zM: (c.p0[1] + c.p1[1]) / 2,
-          dirX: flip ? -c.dx : c.dx, dirZ: flip ? -c.dz : c.dz, sx: c.len / HB.moduleLengthM, flip });
+          dirX: flip ? -c.dx : c.dx, dirZ: flip ? -c.dz : c.dz, sx: c.len / HB.moduleLengthM, flip,
+          joints: flip ? [c.j1, c.j0] : [c.j0, c.j1], arcS: c.s });
       });
       // Fillers on sharp joints (outer wedge between two straight chords).
       for (let k = 0; k < chords.length - (closed ? 0 : 1); k++) {
@@ -1513,27 +1540,67 @@ function deriveHedgerowBanks(ctx) {
         if (bl < 1e-6) continue;
         const southSide = southAt(c0.s);
         const filler = { module: run.group === 'perimeter' && !southSide ? (k % 2 === 0 ? 'full_b' : 'full_a') : 'field_low', group: run.group,
-          run: run.id, filler: true, xM: c0.p1[0], zM: c0.p1[1], dirX: bx / bl, dirZ: bz / bl, sx: HB.minScale, flip: false };
-        if (planOk(filler)) { runModules.push(filler); fillers += 1; }
+          run: run.id, filler: true, xM: c0.p1[0], zM: c0.p1[1], dirX: bx / bl, dirZ: bz / bl, sx: HB.minScale, flip: false,
+          joints: [null, null], arcS: c0.s };
+        if (planOk(filler)) runModules.push(filler);
       }
       // End-caps: origin at the span end, +X towards the run end (nose on it).
       for (const [want, sOrigin, sEnd, tag] of [[capA, span0, 0, 'start'], [capB, span1, L, 'end']]) {
         if (!want) continue;
         const o = polyPointAt(pts, S, false, sOrigin), e = polyPointAt(pts, S, false, sEnd), dl = Math.hypot(e[0] - o[0], e[1] - o[1]) || 1;
         runModules.push({ module: 'endcap', group: run.group, run: run.id, cap: tag, xM: o[0], zM: o[1], dirX: (e[0] - o[0]) / dl,
-          dirZ: (e[1] - o[1]) / dl, sx: dl / HB.endcapLengthM, flip: false });
+          dirZ: (e[1] - o[1]) / dl, sx: dl / HB.endcapLengthM, flip: false,
+          joints: [run.id + ':' + (tag === 'start' ? 0 : cuts.length - 1), null], arcS: tag === 'start' ? 0 : L });
       }
     }
-    for (const m of runModules) {
-      m.yaw = Math.atan2(m.dirZ, m.dirX);
+    for (const m of runModules) m.yaw = Math.atan2(m.dirZ, m.dirX);
+    return { mods: runModules, L };
+  };
+
+  // Sub-polyline between arc positions a and b (open), keeping pinned vertices strictly inside.
+  const subRun = (pts, fixed, south, a, b) => {
+    const S = polyLengths(pts, false);
+    const out = [polyPointAt(pts, S, false, a)], f = [null], so = south ? [south[0]] : null;
+    for (let i = 0; i < pts.length; i++) {
+      if (S[i] > a + 1e-9 && S[i] < b - 1e-9) { out.push(pts[i]); f.push(fixed[i]); if (so) so.push(south[i]); }
+    }
+    out.push(polyPointAt(pts, S, false, b)); f.push(null); if (so) so.push(south[south.length - 1]);
+    return { pts: out, fixed: f, south: so };
+  };
+
+  for (const run of finalRuns) {
+    let pts = run.pts, fixed = run.fixed, south = run.south;
+    const ends = run.ends.slice();
+    let laid = layRun(run, pts, fixed, south, ends);
+    let trimmed = 0;
+    // An end-cap (or end module) that would still touch the stand clearance or the road: shorten the run from that end
+    // and lay it again, so the open end keeps its end-cap instead of being dropped (a flat cut).
+    while (laid.mods && !run.closed && trimmed < HB.trimMaxM) {
+      const bad = laid.mods.filter((m) => !m.filler && !planOk(m));
+      if (!bad.length) break;
+      const atStart = bad.some((m) => m.arcS < laid.L / 2), atEnd = bad.some((m) => m.arcS >= laid.L / 2);
+      const L0 = laid.L;
+      const cut = subRun(pts, fixed, south, atStart ? HB.trimStepM : 0, atEnd ? L0 - HB.trimStepM : L0);
+      ({ pts, fixed, south } = cut);
+      if (atStart) ends[0] = 'cap';
+      if (atEnd) ends[1] = 'cap';
+      trimmed += HB.trimStepM;
+      laid = layRun(run, pts, fixed, south, ends);
+    }
+    if (!laid.mods) { skippedShortRuns += 1; run.skipped = true; continue; } // a stub under 3 m: no bank at all
+    if (trimmed > 0) { trimmedRuns += 1; run.pts = pts; run.ends = ends; }
+    for (const m of laid.mods) {
+      if (m.filler) fillers += 1;
       pushModule(m);
     }
-    run.lengthM = L;
+    run.lengthM = laid.L;
   }
 
   // ---- 7. Boundary trees: which trunks sit on a module centre line ----------------------------------------------------
+  // Boundary trees within the planned reach (beyond it there is no bank to stand in).
   const boundaryTrees = new Set(standards);
   for (const m of planMeta.values()) if (m.tree && keptTreeSet.has(m.tree)) boundaryTrees.add(m.tree);
+  for (const t of [...boundaryTrees]) if (outside(t.xM, t.zM) > HB.reachM - HB.endcapLengthM) boundaryTrees.delete(t);
   const byCell = new Map();
   modules.forEach((m, i) => {
     const key = Math.floor(m.xM / 8) + ',' + Math.floor(m.zM / 8);
@@ -1556,11 +1623,12 @@ function deriveHedgerowBanks(ctx) {
   }
 
   const count = (key) => modules.reduce((o, m) => { o[m[key]] = (o[m[key]] || 0) + 1; return o; }, {});
-  const ends = finalRuns.reduce((o, r) => { for (const e of r.ends) o[e] = (o[e] || 0) + 1; return o; }, {});
+  const keptRuns = finalRuns.filter((r) => !r.skipped);
+  const ends = keptRuns.reduce((o, r) => { for (const e of r.ends) o[e] = (o[e] || 0) + 1; return o; }, {});
   const summary = Object.freeze({
     kit: 'Hedgerow-Foundation-20261209 (hedge_base_full_a / full_b / field_low / gappy / endcap)',
-    runs: finalRuns.length,
-    closedRuns: finalRuns.filter((r) => r.closed).length,
+    runs: keptRuns.length,
+    closedRuns: keptRuns.filter((r) => r.closed).length,
     runEnds: Object.freeze(ends),
     modules: modules.length,
     byModule: Object.freeze(count('module')),
@@ -1569,14 +1637,16 @@ function deriveHedgerowBanks(ctx) {
     fillers,
     droppedModules,
     skippedShortRuns,
-    lengthM: r3(finalRuns.reduce((t, r) => t + (r.lengthM || 0), 0)),
+    trimmedRuns,
+    reachM: HB.reachM,
+    lengthM: r3(keptRuns.reduce((t, r) => t + (r.lengthM || 0), 0)),
     boundaryTrees: boundaryTrees.size,
     boundaryTreesOnBank: onBank,
     worstTrunkOffsetM: r3(worstSprout),
     entranceCut: Boolean(road),
   });
   return Object.freeze({
-    runs: Object.freeze(finalRuns.map((r) => Object.freeze({ id: r.id, group: r.group, closed: r.closed, ends: Object.freeze(r.ends.slice()),
+    runs: Object.freeze(keptRuns.map((r) => Object.freeze({ id: r.id, group: r.group, closed: r.closed, ends: Object.freeze(r.ends.slice()),
       lengthM: r3(r.lengthM || 0), line: Object.freeze(r.pts.map((p) => Object.freeze([r3(p[0]), r3(p[1])]))) }))),
     modules: Object.freeze(modules.map((m) => Object.freeze({ ...m }))),
     summary,
