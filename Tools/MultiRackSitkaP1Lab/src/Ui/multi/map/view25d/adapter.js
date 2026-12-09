@@ -11,7 +11,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
 import { buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { competitorToggleFor } from './competitor-badges.js';
-import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, VIEW_MODES, applyCameraStep, cameraKeyStep, createInspectionLayer, createMaterialFader, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs } from './turntable.js';
+import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, INSPECTION_ORDER, VIEW_MODES, applyCameraStep, cameraKeyStep, createInspectionLayer, createMaterialFader, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs } from './turntable.js';
 
 const DEFAULT_POLAR_RAD = (40 * Math.PI) / 180; // ~40 deg off vertical (within 35-45 deg requirement)
 const DEFAULT_AZIMUTH_RAD = (22 * Math.PI) / 180;
@@ -192,6 +192,14 @@ export function visibleAreaKeyOf(frame) {
   if (!frame) return '';
   const areas = Array.isArray(frame.visibleAreas) && frame.visibleAreas.length > 0 ? frame.visibleAreas : (frame.activeArea ? [frame.activeArea] : []);
   return areas.map((a) => a && a.areaId).join(',');
+}
+// How faint each faded object may become. Management marks (rings, halos, links, symbols) and the tree contact shadows go
+// completely; everything else - the other trees, deadwood, regeneration and the countryside surround - stays faintly in view
+// behind the inspection.
+const INSPECTION_MARK_NAME = /^(mg-|crop-halo|contact-shadow)/;
+export function inspectionFadeFloorOf(obj) {
+  const name = obj && typeof obj.name === 'string' ? obj.name : '';
+  return INSPECTION_MARK_NAME.test(name) ? 0 : INSPECTION_DISPLAY.backgroundOpacity;
 }
 // From flat 2D the inspection starts straight overhead, turned like the 2D map (west up, north right): with the camera on the
 // east side of its target (azimuth 90 degrees) screen-up points west.
@@ -1243,8 +1251,13 @@ export function createView25dRenderer() {
     ins.progress = Math.min(1, Math.max(0, p));
     applyInspectionViewOffset(ins);
     if (ins.layer) ins.layer.setProgress(ins.progress);
-    if (ins.fader) ins.fader.setAmount(1 - ins.progress);
-    if (renderer && (prev >= 1) !== (ins.progress >= 1)) renderer.shadowMap.needsUpdate = true;
+    if (ins.fader) {
+      ins.fader.setAmount(1 - ins.progress);
+      // Half way in, the faint background trees stop casting shadows (half way out they start again), so a barely visible
+      // tree never leaves a dark shadow on the floor; the solid copies keep theirs.
+      ins.fader.setCastShadows(ins.progress < 0.5);
+    }
+    if (renderer && ((prev >= 1) !== (ins.progress >= 1) || (prev >= 0.5) !== (ins.progress >= 0.5))) renderer.shadowMap.needsUpdate = true;
   }
 
   function attachInspectionScene() {
@@ -1263,7 +1276,7 @@ export function createView25dRenderer() {
     scene.add(ins.layer.group);
     const groundMeshes = new Set(currentBuild.pickableGroundMeshes);
     ins.fader = createMaterialFader([currentBuild.rootGroup, surroundBuild && surroundBuild.rootGroup, hedgerowTreesBuild && hedgerowTreesBuild.rootGroup],
-      { keep: (obj) => isInspectionFloorObject(obj, groundMeshes) });
+      { keep: (obj) => isInspectionFloorObject(obj, groundMeshes), floorOf: inspectionFadeFloorOf, renderOrder: INSPECTION_ORDER.background });
     ins.attachments += 1;
     setInspectionProgress(ins, ins.progress);
   }
@@ -1376,7 +1389,9 @@ export function createView25dRenderer() {
       // switched back on after the exact restore.
       crownAidPaused: Boolean(crownOpacityReduced && primitives && typeof primitives.setCrownOpacity === 'function'),
       onEnd: typeof spec.onEnd === 'function' ? spec.onEnd : null,
-      phase: 'opening',
+      phase: 'preparing',
+      openedAtMs: performance.now(),
+      preparedMs: null,
       progress: 0,
       reason: null,
       distance: Math.max(1, camera.position.distanceTo(controls.target)),
@@ -1406,12 +1421,65 @@ export function createView25dRenderer() {
     if (ins.crownAidPaused) primitives.setCrownOpacity(false); // before the fader records and the layer clones the materials
     inspection = ins;
     attachInspectionScene();
-    // Inspecting turns round the Crop Tree: no panning, and either mouse button orbits.
+    // Inspecting turns round the Crop Tree: no panning, and either mouse button orbits (once the camera has arrived).
     controls.enablePan = false;
     controls.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: NO_MOUSE_ACTION, RIGHT: MOUSE.ROTATE };
-    const to = inspectionPose(ins, ins.viewMode, ins.saved.pose.azimuthRad + INSPECTION_DISPLAY.approachTurnRad);
-    flyInspection(ins, ins.saved.pose, to, 0, 1, ins.reducedMotion ? 0 : INSPECTION_DISPLAY.flightMs, () => settleInspection(ins));
+    controls.enabled = false;
+    // The camera moves only once the stand is ready to be drawn mid-flight, so the flight is smooth the first time too.
+    const go = () => {
+      if (inspection !== ins || ins.phase !== 'preparing') return;
+      ins.phase = 'opening';
+      ins.preparedMs = Number((performance.now() - ins.openedAtMs).toFixed(1));
+      const to = inspectionPose(ins, ins.viewMode, ins.saved.pose.azimuthRad + INSPECTION_DISPLAY.approachTurnRad);
+      flyInspection(ins, ins.saved.pose, to, 0, 1, ins.reducedMotion ? 0 : INSPECTION_DISPLAY.flightMs, () => settleInspection(ins));
+    };
+    // spec.prepare === false skips the wait (Node tests only; the page never passes it).
+    const waiting = spec.prepare === false ? null : prepareInspection(ins);
+    if (waiting) waiting.then(go);
+    else go();
     return true;
+  }
+
+  // What the first open waits for before the camera moves (never longer than prepareMaxMs in all), or null when nothing:
+  //   1. the stand's tree textures, when they are still decoding (typically just after switching from the 2D map); the stand
+  //      rebuild that follows hands the inspection over to the new build by itself;
+  //   2. the shader programs for the see-through (faded) stand materials and the inspection layer. The first open would
+  //      otherwise compile them during the flight, which made it stutter. The materials are put in their mid-flight state for
+  //      one synchronous compile request and straight back (nothing is drawn in between), then the browser builds the programs
+  //      in the background. Later opens find them ready.
+  function prepareInspection(ins) {
+    const assets = primitives && primitives.assets;
+    const settled = !assets || (assets.settled === undefined ? Boolean(assets.ready || assets.failed) : assets.settled);
+    const assetWaits = [];
+    if (!settled) {
+      if (assets.whenCoreReady && !assets.ready && !assets.failed) assetWaits.push(assets.whenCoreReady);
+      if (assets.pineState === 'pending' && assets.whenPineReady) assetWaits.push(assets.whenPineReady);
+      if (assetWaits.length === 0 && assets.whenReady) assetWaits.push(assets.whenReady);
+    }
+    const canCompile = Boolean(renderer && typeof renderer.compile === 'function');
+    if (assetWaits.length === 0 && !canCompile) return null;
+    // One synchronous compile request while the camera still stands at the player's view (nothing moves, so the short wait is
+    // not seen); the async variant needs a WebGL extension that software renderers lack, and then throws inside Three.js.
+    const warm = () => {
+      if (inspection !== ins || ins.phase !== 'preparing' || !renderer || !scene || !camera || typeof renderer.compile !== 'function') return;
+      if (!ins.layer || !ins.fader) return;
+      ins.fader.setAmount(0.5);
+      ins.layer.setProgress(0.5);
+      try {
+        renderer.compile(scene, camera);
+      } catch {
+        // a failed warm-up only means the first flight compiles as before
+      } finally {
+        ins.fader.setAmount(1);
+        ins.layer.setProgress(0);
+      }
+    };
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const assetsDone = assetWaits.length
+      ? Promise.race([Promise.all(assetWaits.map((p) => Promise.resolve(p).catch(() => {}))), sleep(INSPECTION_DISPLAY.prepareMaxMs)])
+      : Promise.resolve();
+    // After the warm-up, one task's pause lets the browser paint before the first flight frame.
+    return assetsDone.then(() => { warm(); return sleep(0); });
   }
 
   // Puts everything back exactly and tells the page once. silent: no onEnd (the renderer itself is going away).
@@ -1460,6 +1528,11 @@ export function createView25dRenderer() {
     const o = options && typeof options === 'object' ? options : {};
     if (ins.phase === 'closing') {
       finishCropInspection(ins.reason || 'closed', false);
+      return true;
+    }
+    if (ins.phase === 'preparing') {
+      // The camera has not moved yet: nothing to glide back from.
+      finishCropInspection(typeof o.reason === 'string' ? o.reason : 'closed', false);
       return true;
     }
     ins.phase = 'closing';
@@ -1530,6 +1603,7 @@ export function createView25dRenderer() {
       viewMode: ins.viewMode,
       ghostStrength: ins.ghostStrength,
       cropTreeId: ins.model.crop.treeId,
+      preparedMs: ins.preparedMs,
       cycles: inspectionCycles,
     });
   }

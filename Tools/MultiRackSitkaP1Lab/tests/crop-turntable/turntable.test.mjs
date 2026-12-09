@@ -532,6 +532,51 @@ check('restore() puts every faded value back exactly, once; the fader does nothi
   assert.equal(f.treeA.visible, true);
 });
 
+check('background stays faintly in view: floorOf keeps trees at their floor, marks go fully; shadows off and back exactly', () => {
+  const f = fadeFixture();
+  const mark = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ name: 'mg-ring' }));
+  mark.name = 'mg-ring';
+  f.root.add(mark);
+  f.treeA.castShadow = true;
+  f.treeB.castShadow = false;
+  const floorOf = (o) => (/^mg-/.test(o.name) ? 0 : 0.12);
+  const fader = createMaterialFader([f.root], { keep: f.keep, floorOf });
+  fader.setAmount(0);
+  assert.ok(Math.abs(f.shared.opacity - 0.12) < 1e-12, 'a tree stays at its floor opacity');
+  assert.ok(Math.abs(f.foliage.alphaTest - 0.45 * 0.12) < 1e-12, 'leaf cut-out scaled to the floor opacity');
+  assert.equal(f.treeA.visible, true, 'a faint tree is still drawn');
+  assert.equal(mark.visible, false, 'a management mark is gone');
+  assert.equal(mark.material.opacity, 0);
+  fader.setAmount(0.5);
+  assert.ok(Math.abs(f.shared.opacity - (0.12 + 0.88 * 0.5)) < 1e-12, 'half way between the floor and full');
+  assert.equal(fader.stats().faintMaterials, 3);
+  fader.setCastShadows(false);
+  assert.equal(f.treeA.castShadow, false);
+  fader.setCastShadows(true);
+  assert.equal(f.treeA.castShadow, true, 'own setting back');
+  assert.equal(f.treeB.castShadow, false, 'own setting back (it never cast)');
+  fader.setCastShadows(false);
+  fader.restore();
+  assert.equal(f.treeA.castShadow, true, 'restore puts shadows back');
+  // With a background render order, faint objects are drawn after the inspection layer and keep writing depth (one even layer).
+  const g = fadeFixture();
+  g.treeA.renderOrder = 7;
+  const ordered = createMaterialFader([g.root], { keep: g.keep, floorOf: () => 0.12, renderOrder: INSPECTION_ORDER.background });
+  ordered.setAmount(0.3);
+  assert.equal(g.treeA.renderOrder, INSPECTION_ORDER.background);
+  assert.equal(g.shared.depthWrite, true, 'keeps writing depth: drawn after the floor marks and ghosts, it cannot hide them');
+  assert.ok(INSPECTION_ORDER.background > INSPECTION_ORDER.ghostColour && INSPECTION_ORDER.background < 45);
+  ordered.setAmount(1);
+  assert.equal(g.treeA.renderOrder, 7, 'own draw order back at full');
+  ordered.setAmount(0);
+  ordered.restore();
+  assert.equal(g.treeA.renderOrder, 7, 'and after restore');
+  assert.equal(g.shared.transparent, false);
+  assert.equal(f.shared.opacity, 1);
+  assert.equal(mark.visible, true);
+  assert.equal(mark.material.opacity, 1);
+});
+
 // ---- Inspection layer ---------------------------------------------------------------------------------------------------
 function watchDisposals(objects) {
   const counts = new Map();

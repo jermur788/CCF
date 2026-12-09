@@ -60,8 +60,13 @@ export const INSPECTION_DISPLAY = Object.freeze({
   minPolarRad: 0.2, // about 11 degrees off vertical
   // Extra turn while gliding in, so the camera comes "down and around" onto the tree instead of straight in.
   approachTurnRad: (20 * Math.PI) / 180,
-  flightMs: 1100,
-  reframeMs: 450,
+  flightMs: 900,
+  reframeMs: 380,
+  // How faint everything outside the inspection stays (the rest of the stand and the countryside): still there, far back.
+  backgroundOpacity: 0.12,
+  // Longest the open waits, before the camera moves, for the stand's tree textures to finish decoding (then it warms the
+  // see-through shaders and flies regardless).
+  prepareMaxMs: 1200,
   minReturnMs: 380, // a reverse from very early in the flight still glides, just more briefly
   minHalfHeightM: 2.5, // closest keyboard / wheel zoom (visible half-height in metres)
 });
@@ -77,7 +82,7 @@ export const TURNTABLE_COLOURS = Object.freeze({
 
 // Draw order (renderOrder) for the see-through inspection layers. Three.js draws every transparent object after the opaque
 // ones, sorted by renderOrder first. The stand's competitor badges use 45, so they stay on top of all of these.
-export const INSPECTION_ORDER = Object.freeze({ footprint: 30, rim: 31, dot: 32, ghostDepth: 33, ghostColour: 34 });
+export const INSPECTION_ORDER = Object.freeze({ footprint: 30, rim: 31, dot: 32, ghostDepth: 33, ghostColour: 34, background: 40 });
 
 // ---- 1. The display model (pure) -----------------------------------------------------------------------------------------
 
@@ -492,13 +497,24 @@ function materialsOf(obj) {
 // exactly on restore(). options.keep(obj) -> true leaves an object (and every material it uses) alone: the forest floor, the
 // racks and the competitor badges stay as they are. Objects that are already hidden (pick proxies, empty LOD batches) are left
 // alone too, and are never shown by restore().
-// setAmount(a): 1 = as before, 0 = gone. Materials keep their own opacity scaled by a, become transparent and stop writing
-// depth while a < 1, and
-// scale a positive alphaTest with a (a leaf cut-out compares opacity x texture alpha, so an unscaled threshold would make the
-// foliage vanish all at once). At a = 0 the objects are also hidden, so they cost nothing to draw.
+// options.floorOf(obj) -> the faintest an object may become (0..1, default 0). The rest of the stand stays faintly in view
+// behind the inspection (INSPECTION_DISPLAY.backgroundOpacity) while markers go to 0. A material shared by objects with
+// different floors takes the lowest.
+// setAmount(a): 1 = as before, 0 = as faint as allowed. Each material's opacity becomes its own opacity x (floor + (1 - floor)
+// x a); while below full it is transparent, and a positive alphaTest scales with it (a leaf cut-out compares opacity x texture
+// alpha, so an unscaled threshold would make the foliage vanish). An object whose materials all reach 0 is hidden, so it costs
+// nothing. A fading object must never hide what the inspection draws behind it:
+//   - with options.renderOrder, faded objects are drawn after the inspection layer (that render order) while below full and
+//     keep writing depth, so each faint tree shows as one even layer instead of a pile of see-through leaf cards;
+//   - without it, they stop writing depth while below full.
+// Each object's own render order is put back by restore().
+// setCastShadows(on): off stops the faded objects casting shadows (a barely visible tree must not leave a dark shadow on the
+// floor); on puts each object's own setting back.
 // The stand shares materials between many objects, so each material is recorded and restored once.
 export function createMaterialFader(roots, options = {}) {
   const keep = typeof options.keep === 'function' ? options.keep : () => false;
+  const floorOf = typeof options.floorOf === 'function' ? options.floorOf : () => 0;
+  const fadeOrder = Number.isFinite(options.renderOrder) ? options.renderOrder : null;
   const kept = new Set();
   const candidates = [];
   for (const root of roots || []) {
@@ -518,12 +534,17 @@ export function createMaterialFader(roots, options = {}) {
   for (const obj of candidates) {
     const mats = materialsOf(obj).filter((m) => !kept.has(m));
     if (mats.length === 0) continue; // every material it uses is also on a kept object
-    objects.push({ obj, visible: obj.visible });
+    const raw = Number(floorOf(obj));
+    const floor = Number.isFinite(raw) ? Math.min(0.99, Math.max(0, raw)) : 0;
+    objects.push({ obj, visible: obj.visible, castShadow: obj.castShadow, renderOrder: obj.renderOrder, mats });
     for (const m of mats) {
-      if (!materials.has(m)) materials.set(m, { transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite, alphaTest: m.alphaTest });
+      const s = materials.get(m);
+      if (s) s.floor = Math.min(s.floor, floor);
+      else materials.set(m, { transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite, alphaTest: m.alphaTest, floor });
     }
   }
   let amount = 1;
+  let casting = true;
   let restored = false;
 
   function setAmount(next) {
@@ -532,20 +553,29 @@ export function createMaterialFader(roots, options = {}) {
     if (!Number.isFinite(a)) return amount;
     amount = a;
     for (const [m, s] of materials) {
-      const transparent = s.transparent || a < 1;
+      const k = s.floor + (1 - s.floor) * a;
+      const transparent = s.transparent || k < 1;
       if (m.transparent !== transparent) {
         m.transparent = transparent;
         m.needsUpdate = true;
       }
-      m.opacity = s.opacity * a;
-      // A fading object writes no depth: a half-gone foreground trunk must not keep hiding the floor marks and ghosts drawn
-      // after it and then uncover them all at once when it finally disappears.
-      m.depthWrite = a < 1 ? false : s.depthWrite;
+      m.opacity = s.opacity * k;
+      m.depthWrite = k < 1 && fadeOrder === null ? false : s.depthWrite;
       // Keep a positive threshold positive, so the cut-out shader variant never changes mid-fade.
-      if (s.alphaTest > 0) m.alphaTest = Math.max(1e-3, s.alphaTest * a);
+      if (s.alphaTest > 0) m.alphaTest = Math.max(1e-3, s.alphaTest * k);
     }
-    for (const e of objects) e.obj.visible = a > 0 && e.visible;
+    for (const e of objects) {
+      e.obj.visible = e.visible && (a > 0 || e.mats.some((m) => materials.get(m).floor > 0));
+      if (fadeOrder !== null) e.obj.renderOrder = a < 1 ? fadeOrder : e.renderOrder;
+    }
     return amount;
+  }
+
+  function setCastShadows(on) {
+    if (restored) return casting;
+    casting = Boolean(on);
+    for (const e of objects) e.obj.castShadow = casting ? e.castShadow : false;
+    return casting;
   }
 
   function restore() {
@@ -558,18 +588,27 @@ export function createMaterialFader(roots, options = {}) {
       m.depthWrite = s.depthWrite;
       m.alphaTest = s.alphaTest;
     }
-    for (const e of objects) e.obj.visible = e.visible;
+    for (const e of objects) {
+      e.obj.visible = e.visible;
+      e.obj.castShadow = e.castShadow;
+      e.obj.renderOrder = e.renderOrder;
+    }
     amount = 1;
+    casting = true;
     return true;
   }
 
   return {
     setAmount,
+    setCastShadows,
     restore,
     get amount() { return amount; },
+    get casting() { return casting; },
     get restored() { return restored; },
     stats() {
-      return { objects: objects.length, materials: materials.size, keptMaterials: kept.size, amount, restored };
+      let faint = 0;
+      for (const s of materials.values()) if (s.floor > 0) faint += 1;
+      return { objects: objects.length, materials: materials.size, faintMaterials: faint, keptMaterials: kept.size, amount, casting, restored };
     },
   };
 }

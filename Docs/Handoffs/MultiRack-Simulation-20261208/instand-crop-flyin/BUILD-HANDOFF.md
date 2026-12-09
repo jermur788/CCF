@@ -149,6 +149,32 @@ Gates after round 2:
 
 Browser smoke re-run: **22/22 PASS**, including R1. GPU geometries stay flat at 69 from cycle 1 to cycle 20.
 
+## Owner playtest follow-up (2026-12-09, after the R2 approval of `98d9964b`)
+
+Owner feedback:
+1. The first open was slow and not smooth; later opens were smooth.
+2. Everything outside the near-neighbour circles vanished, leaving blank floor and mist. The owner wants it "massively faded away, but still there".
+
+| Change | Where |
+|---|---|
+| **The camera waits, then flies.** The controls appear at once. The camera stays put (phase `preparing`) until the stand's tree textures finish decoding, up to `prepareMaxMs` = 1200 ms. Then one synchronous `renderer.compile` runs while the faded stand and the inspection layer sit in their mid-flight state for that single request; nothing is drawn in between. Then the flight starts. Before this, the first flight compiled every see-through stand program mid-flight, which was the stutter. `compileAsync` was tried and dropped: without `KHR_parallel_shader_compile` (SwiftShader) it throws inside Three.js. Esc while preparing closes at once. | `adapter.js` `openCropInspection` / `prepareInspection` / `closeCropInspection` |
+| **Quicker flight:** 1.1 s → 0.9 s; reframe 0.45 s → 0.38 s. | `turntable.js` `INSPECTION_DISPLAY` |
+| **Background stays faint.** Every faded object keeps `backgroundOpacity` = 12 %: other trees, deadwood, regeneration and the countryside surround. Management marks, halos and contact shadows still go to 0 (`inspectionFadeFloorOf`). | `turntable.js` `createMaterialFader` `floorOf`; `adapter.js` |
+| **One even faint layer.** Faded objects are drawn after the inspection layer (`INSPECTION_ORDER.background` = 40, below the badges at 45) and keep writing depth. Each faint tree is therefore one even layer, not a pile of see-through leaf cards, and it can never hide the footprints or ghosts. Original render orders are restored on close. | fader `renderOrder` option |
+| **No shadows from faint trees.** Halfway in, the faint trees stop casting shadows (the solid copies keep theirs). Halfway out they start again, and close restores each object's own setting. | fader `setCastShadows` |
+
+Checks:
+- `turntable.test.mjs`: 39 checks PASS.
+- U25: 72 assertions, including preparing, Esc while preparing, the warm-up seeing the mid-flight state, faint background trees and surround, no faint-tree shadows, and background draw order.
+- Slice runner: 25/25.
+- Release build: 0 warnings, 0 errors.
+- Module graph: PASS.
+- Headless Edge smoke: 23/23. Screenshots show faint stand and hedgerow trees behind the solid Crop Tree group. The console is clean, and GPU geometries stay flat at 69 over 20 cycles.
+
+Not verified: real-GPU timing. In software WebGL the first open from 2D spent about 3.2 s preparing: texture decode plus a CPU shader compile, slowed by about 1 s software frames. On a real GPU this should be much shorter, but it was not measured.
+
+Not independently re-reviewed since `98d9964b`.
+
 ## Next step
 
 Independent review (GPT-6.2 Sol or Gemini 4 Neon) on a fresh read-only thread, writing `INDEPENDENT-REVIEW.md` in this folder on `review/multi-2d-instand-crop-flyin-v1`. No merge without the single integrator.

@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setImmediate as flush } from 'node:timers/promises';
-import { buildTurntableModel, GHOST_OPACITY, VIEW_MODES } from '../../src/Ui/multi/map/view25d/turntable.js';
+import { buildTurntableModel, GHOST_OPACITY, INSPECTION_DISPLAY, INSPECTION_ORDER, VIEW_MODES } from '../../src/Ui/multi/map/view25d/turntable.js';
 
 let passed = 0;
 function ok(cond, msg) {
@@ -159,7 +159,8 @@ const controlsBefore = JSON.stringify(d().cropInspection.controls);
 
 // ---- 1. Open (reduced motion: lands at once) -------------------------------------------------------------------------
 let ended = [];
-const spec = (extra = {}) => ({ model, reducedMotion: true, onEnd: (r) => ended.push(r.reason), ...extra });
+// prepare: false skips the pre-flight wait (texture decodes never finish in Node); section 10 covers the wait itself.
+const spec = (extra = {}) => ({ model, reducedMotion: true, prepare: false, onEnd: (r) => ended.push(r.reason), ...extra });
 ok(a.openCropInspection(spec()) === true && a.openCropInspection(spec()) === false, 'open starts one inspection; a second open is refused');
 let st = a.getCropInspectionState();
 ok(st.active && st.phase === 'open' && st.progress === 1 && st.viewMode === VIEW_MODES.wholeTrees && st.ghostStrength === 'subtle' && st.cropTreeId === cropId,
@@ -172,19 +173,28 @@ ok(Boolean(layerGroup) && diag.layer.solidTrees === 5 && diag.layer.ghostTrees =
 ok(diag.layer.stumps === 1, 'the nearby cut stump stays visible as a solid copy');
 const surround = groupNamed('surround');
 let surroundVisible = 0;
-surround.traverse((o) => { if (o.material && o.visible) surroundVisible += 1; });
-ok(surroundVisible === 0, 'the countryside surround has faded out completely');
-let floorKept = 0, floorHidden = 0, treesShown = 0, badgesKept = false;
+const BG = INSPECTION_DISPLAY.backgroundOpacity;
+const faint = (m) => m.transparent === true && m.opacity > 0 && m.opacity <= BG + 1e-9;
+let surroundFaint = 0, surroundOther = 0;
+surround.traverse((o) => { if (o.material && o.visible) { if ([].concat(o.material).every(faint)) surroundFaint += 1; else surroundOther += 1; } });
+ok(surroundFaint > 0 && surroundOther === 0, `the countryside surround stays faintly in view (${surroundFaint} objects at <= ${BG * 100} %)`);
+let floorKept = 0, floorHidden = 0, treesFaint = 0, treesOther = 0, treeShadows = 0, marksShown = 0, badgesKept = false;
 standRoot().traverse((o) => {
   if (!o.material) return;
   const floor = A.isInspectionFloorObject(o, new Set());
   // The procedural floor (no texture pack in Node) is the unnamed rack ground meshes; with the pack it is 'ground-relief*'.
   if (/^(ground|rack-border)/.test(o.name) || (o.isMesh && o.name === '')) { if (o.visible) floorKept += 1; else floorHidden += 1; }
-  if (/^(trunk|crown):/.test(o.name) && o.visible) treesShown += 1;
+  if (/^(trunk|crown):/.test(o.name) && o.visible) {
+    if (faint(o.material) && o.renderOrder === INSPECTION_ORDER.background) treesFaint += 1; else treesOther += 1;
+    if (o.castShadow) treeShadows += 1;
+  }
+  if (/^(mg-|crop-halo|contact-shadow)/.test(o.name) && o.visible) marksShown += 1;
   if (o.name === 'competitor-badges') badgesKept = o.visible && floor;
 });
 ok(floorKept > 0 && floorHidden === 0, `the forest floor stays (${floorKept} ground meshes visible)`);
-ok(treesShown === 0, 'every stand tree batch has faded out (the inspection copies stand in for the kept trees)');
+ok(treesFaint > 0 && treesOther === 0, `every other stand tree stays faintly in view (${treesFaint} batches at <= ${BG * 100} %, drawn after the inspection layer)`);
+ok(treeShadows === 0, 'the faint background trees cast no shadows (the solid copies do)');
+ok(marksShown === 0, 'management marks, halos and contact shadows have faded out completely');
 ok(badgesKept || !standRoot().getObjectByName('competitor-badges'), 'the engine competitor badges stay on top, untouched');
 const c = d().cropInspection.controls;
 ok(c.enablePan === false && c.mouseButtons.LEFT === c.mouseButtons.RIGHT && c.enabled === true, 'inspecting: no panning, both mouse buttons orbit round the Crop Tree');
@@ -246,7 +256,7 @@ const cam2 = camState();
 ended = [];
 a.openCropInspection(spec({ reducedMotion: false }));
 const t0 = performance.now();
-runFrames(t0 + 550);
+runFrames(t0 + INSPECTION_DISPLAY.flightMs / 2);
 st = a.getCropInspectionState();
 ok(st.phase === 'opening' && st.flying && st.progress > 0.3 && st.progress < 0.7, `half way through the flight: progress ${st.progress}`);
 ok(a.stepCropInspectionCamera('ArrowLeft', {}) === false && a.setCropInspectionView(VIEW_MODES.floorCloseUp) === false, 'no orbit or reframe mid-flight');
@@ -291,7 +301,7 @@ await flush();
 const newRoot = standRoot();
 let oldVisible = 0, newTrees = 0;
 oldRoot.traverse((o) => { if (/^(trunk|crown):/.test(o.name) && o.visible) oldVisible += 1; });
-newRoot.traverse((o) => { if (/^(trunk|crown):/.test(o.name) && o.visible) newTrees += 1; });
+newRoot.traverse((o) => { if (/^(trunk|crown):/.test(o.name) && o.visible && !faint(o.material)) newTrees += 1; });
 ok(newRoot !== oldRoot && d().cropInspection.attachments === 2 && newTrees === 0 && a.getCropInspectionState().phase === 'open',
   'rebuild mid-inspection: the new build is faded at once and the inspection stays open on it');
 a.closeCropInspection();
@@ -365,9 +375,11 @@ ok(camState() === cam3 && sameAs({ ...before3, materials: shared3, visible: new 
   runFrames(performance.now() + 550);
   let trunk = null;
   standRoot().traverse((o) => { if (!trunk && /^trunk:/.test(o.name)) trunk = o; });
-  ok(trunk && trunk.material.opacity < 1 && trunk.material.opacity > 0 && trunk.material.depthWrite === false, 'mid-flight: a fading trunk is see-through and writes no depth');
+  ok(trunk && trunk.material.opacity < 1 && trunk.material.opacity > 0 && trunk.renderOrder === INSPECTION_ORDER.background && INSPECTION_ORDER.background > INSPECTION_ORDER.ghostColour,
+    'mid-flight: a fading trunk is see-through and drawn after the floor marks and ghosts, so it can never hide them');
   a.closeCropInspection({ immediate: true });
-  ok(trunk.material.depthWrite === true && trunk.material.opacity === 1 && trunk.material.transparent === false, 'after close the trunk material is opaque and writes depth again');
+  ok(trunk.material.depthWrite === true && trunk.material.opacity === 1 && trunk.material.transparent === false && trunk.renderOrder === 0,
+    'after close the trunk is opaque, writes depth and has its own draw order back');
 }
 // (d) The stand starts drawing other racks mid-inspection: the inspection closes at once and says why.
 {
@@ -442,6 +454,48 @@ ok(ended.length === 0, 'and still no late callback after destroy');
   const turned = ((d().camera.azimuthAngleDeg - azBeforeLeft + 540) % 360) - 180;
   ok(Math.abs(turned + 15) < 0.01, `one Left press after fast Right repeats turns 15 degrees left (turned ${turned.toFixed(2)})`);
   a.closeCropInspection({ immediate: true });
+  a.destroy();
+}
+
+// ---- 10. Smooth first open: the camera waits for the stand's textures and the see-through shaders -------------------------
+{
+  a.mount(element('div'), { initialFrame: frameOf(30) });
+  a.render(frameOf(30));
+  await flush();
+  // A stand-in for WebGLRenderer.compile that records what the tree materials look like when the programs are requested.
+  const compiles = [];
+  FakeRenderer.prototype.compile = function (scene) {
+    const seen = [];
+    scene.traverse((o) => { if (/^(trunk|crown):/.test(o.name) && o.visible) seen.push(o.material.transparent === true && o.material.opacity < 1); });
+    let ghosts = 0;
+    scene.traverse((o) => { if (o.renderOrder === 34 && o.visible) ghosts += 1; });
+    compiles.push({ seen, ghosts });
+    return Promise.resolve();
+  };
+  const before10 = sceneSnapshot();
+  const cam10 = camState();
+  ended = [];
+  ok(a.openCropInspection(spec({ prepare: true })) === true && a.getCropInspectionState().phase === 'preparing' && camState() === cam10,
+    'open: the controls show at once, the camera waits ("preparing") until the stand can be drawn smoothly');
+  ok(d().cropInspection.controls.enabled === false, 'no orbiting while preparing');
+  a.closeCropInspection();
+  await flush();
+  ok(!a.getCropInspectionState().active && ended.join() === 'closed' && camState() === cam10 && sameAs(before10).length === 0,
+    'Esc while preparing closes at once with nothing moved and everything restored');
+  ended = [];
+  a.openCropInspection(spec({ prepare: true }));
+  const deadline = Date.now() + 4000;
+  while (a.getCropInspectionState().phase === 'preparing' && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
+  const st10 = a.getCropInspectionState();
+  ok(st10.phase === 'open' && st10.progress === 1 && Number.isFinite(st10.preparedMs) && st10.preparedMs <= INSPECTION_DISPLAY.prepareMaxMs + 200,
+    `the flight starts after preparing (${st10.preparedMs} ms, never more than ${INSPECTION_DISPLAY.prepareMaxMs} ms)`);
+  const last = compiles[compiles.length - 1];
+  ok(compiles.length >= 1 && last.seen.length > 0 && last.seen.every(Boolean) && last.ghosts > 0,
+    'the see-through stand materials and the ghost passes were in their mid-flight state when their shaders were requested');
+  a.closeCropInspection();
+  await flush();
+  ok(camState() === cam10 && sameAs(before10).length === 0, 'and close still restores everything exactly');
+  delete FakeRenderer.prototype.compile;
   a.destroy();
 }
 
