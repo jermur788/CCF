@@ -20,7 +20,7 @@ const evidenceDir = resolve(process.argv[2] || process.env.EVIDENCE_DIR || '/tmp
 const FIXTURE = 'p1d-30m-sitka-adult-v1.sitkap1fx.json';
 const VIEWPORTS = [[1920, 1080], [1280, 720]];
 const ART = [
-  { route: 'multi/intro/art/ccf-intro-page-0-title-2560x1440.webp', bytes: 551840 },
+  { route: 'multi/intro/art/ccf-intro-page-0-title-2560x1440.webp', bytes: 596974 },
   { route: 'multi/intro/art/ccf-intro-page-1-2560x1440.webp', bytes: 527098 },
   { route: 'multi/intro/art/ccf-intro-page-2-2560x1440.webp', bytes: 592166 },
   { route: 'multi/intro/art/ccf-intro-page-3-2560x1440.webp', bytes: 526232 },
@@ -150,6 +150,7 @@ const INSPECT = (pageNumber) => `(() => {
     loadedFaces: loaded,
     titleFamily: title ? getComputedStyle(title).fontFamily : null,
     titleOpsz: title ? getComputedStyle(title).fontVariationSettings : null,
+    titleParts: title && title.classList.contains('title0') ? [...title.children].map((part) => ({ cls: part.className, family: getComputedStyle(part).fontFamily, upper: getComputedStyle(part).textTransform === 'uppercase', rect: rect(part) })) : null,
     bodyFamily: body ? getComputedStyle(body).fontFamily : null,
     scrOpsz: page ? getComputedStyle(page).fontVariationSettings : null,
     activeIs: active ? (active.hasAttribute('data-intro-next') ? 'next' : active.hasAttribute('data-intro-back') ? 'back'
@@ -182,16 +183,22 @@ function paintingChecks(label, s, n) {
   else check(`${label}: pips match page ${n}`, s.pips.length === 3 && s.pips.every((on, index) => on === (index === n - 1)), s.pips);
 }
 
-// Page 0 (layout-reference.html #p0): the live title over the sky in the upper left, Continue alone at the lower right.
+// Page 0: the live title lockup (owner-chosen option 4) across the upper left, Continue alone at the lower right.
 function titleScreenChecks(label, s) {
   const st = s.stage;
   const t = s.titleRect;
   check(`${label}: the live title reads "The Continuous Cover Forester" in a <h2 class="title0">`,
     s.titleText === 'The Continuous Cover Forester' && s.titleTag === 'H2' && s.titleClass === 'title0', { text: s.titleText, tag: s.titleTag, cls: s.titleClass });
-  check(`${label}: the title sits in the upper-left sky (left 5cqw, top 4.6cqw, inside the top 40% and the left 60%)`,
-    t && Math.abs(t.x - st.x - st.width * 0.05) <= 2 && Math.abs(t.y - st.y - st.width * 0.046) <= 2 &&
-    t.bottom <= st.y + st.height * 0.4 && t.right <= st.x + st.width * 0.6, { title: t, stage: st });
-  check(`${label}: the title is two lines of Newsreader at 5.4cqw`, t && t.height > st.width * 0.054 * 1.9 && t.height < st.width * 0.054 * 2.3, t);
+  check(`${label}: the title sits across the upper left (left 5.2cqw, top 4.6cqw, inside the top 40% and the left 75%)`,
+    t && Math.abs(t.x - st.x - st.width * 0.052) <= 2 && Math.abs(t.y - st.y - st.width * 0.046) <= 2 &&
+    t.bottom <= st.y + st.height * 0.4 && t.right <= st.x + st.width * 0.75, { title: t, stage: st });
+  const parts = s.titleParts || [];
+  check(`${label}: the title is a three-part lockup: "THE" and "FORESTER" in tracked Figtree capitals around "Continuous Cover" in Newsreader`,
+    parts.map((p) => p.cls).join() === 't-kick,t-main,t-sub' && /Figtree/.test(parts[0].family) && parts[0].upper &&
+    /Newsreader/.test(parts[1].family) && !parts[1].upper && /Figtree/.test(parts[2].family) && parts[2].upper, parts);
+  check(`${label}: "Continuous Cover" is one line at 8.2cqw and the lockup is about 13cqw tall`,
+    parts[1] && parts[1].rect.height > st.width * 0.082 * 0.9 && parts[1].rect.height < st.width * 0.082 * 1.2 &&
+    t && t.height > st.width * 0.11 && t.height < st.width * 0.16, { main: parts[1] && parts[1].rect, title: t });
   check(`${label}: the title does not overflow its box`, s.titleOverflow && s.titleOverflow.scrollWidth <= s.titleOverflow.clientWidth + 1, s.titleOverflow);
   const b = s.buttonRects[0];
   check(`${label}: only Continue is offered, it has focus, and there is no subtitle or tagline`,
@@ -208,8 +215,8 @@ function fontChecks(label, s, n) {
   check(`${label}: the three bundled faces are loaded`,
     ['Newsreader/normal', 'Newsreader/italic', 'Figtree/normal'].every((face) => s.loadedFaces.includes(face)), s.loadedFaces);
   if (n === 0) {
-    check(`${label}: .title0 is Newsreader with opsz 60 (the page has no body text)`,
-      /Newsreader/.test(s.titleFamily) && /"opsz" 60/.test(s.titleOpsz) && s.bodyFamily === null && /"opsz" 17/.test(s.scrOpsz), { title: s.titleFamily, opsz: s.titleOpsz, body: s.bodyFamily });
+    check(`${label}: .title0 is Newsreader with opsz 72 (the page has no body text)`,
+      /Newsreader/.test(s.titleFamily) && /"opsz" 72/.test(s.titleOpsz) && s.bodyFamily === null && /"opsz" 17/.test(s.scrOpsz), { title: s.titleFamily, opsz: s.titleOpsz, body: s.bodyFamily });
     return;
   }
   check(`${label}: .title is Newsreader and .body is Figtree`, /Newsreader/.test(s.titleFamily) && /Figtree/.test(s.bodyFamily), { title: s.titleFamily, body: s.bodyFamily });

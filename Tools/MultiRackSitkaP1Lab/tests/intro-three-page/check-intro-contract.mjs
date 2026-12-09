@@ -76,12 +76,16 @@ const page0 = page0Match ? page0Match[0] : '';
 check('page 0 block found (class "scr title-screen")', page0.length > 0);
 check('page 0 has its painting, the live title and a Continue button, and nothing else',
   page0.includes('<img class="art" data-intro-art="0" alt="" width="2560" height="1440" decoding="async">') &&
-  page0.includes('<h2 class="title0">The Continuous <br>Cover Forester</h2>') &&
+  page0.includes('<h2 class="title0"><span class="t-kick">The </span><span class="t-main">Continuous Cover </span><span class="t-sub">Forester</span></h2>') &&
   page0.includes('<div class="foot foot0">') && page0.includes('<button class="btn" type="button" data-intro-next>Continue</button>') &&
   count(page0, /<button/g) === 1 && count(page0, /<p[\s>]/g) === 0 && !page0.includes('class="pips"') && !page0.includes('class="eyebrow"'));
-check('the title text appears only on page 0 and is not baked into any route name', count(dialog, /Cover Forester/g) === 1);
-check('intro.css carries the page 0 rules verbatim from the layout reference',
-  css.includes('.pv .title0{position:absolute;left:5cqw;top:4.6cqw;font-family:var(--news);font-weight:500;font-size:5.4cqw;\n  line-height:1.04;letter-spacing:-.012em;font-variation-settings:"opsz" 60;color:var(--ink);white-space:nowrap}') &&
+check('the title text appears only on page 0 and is not baked into any route name',
+  count(dialog, /Continuous Cover </g) === 1 && count(dialog, />Forester</g) === 1);
+check('intro.css carries the page 0 title lockup (owner-chosen option 4) and the shade behind it',
+  css.includes('.pv .title0{position:absolute;z-index:2;left:5.2cqw;top:4.6cqw;margin:0;display:flex;flex-direction:column;align-items:flex-start;') &&
+  css.includes('font-family:var(--news);font-weight:500;font-variation-settings:"opsz" 72;color:#F7EFD9;white-space:nowrap;') &&
+  css.includes('.pv .title0 .t-main{font-size:8.2cqw;') && css.includes('.pv .title0 .t-kick{') && css.includes('.pv .title0 .t-sub{') &&
+  css.includes('.pv .title-screen::before{content:"";position:absolute;') && css.includes('pointer-events:none') &&
   css.includes('.pv .foot0{justify-content:flex-end}'));
 check('intro.js loads all four paintings by page number (0-3)',
   [0, 1, 2, 3].every((n) => js.includes(`{ page: ${n}, route: 'multi/intro/art/ccf-intro-page-${n === 0 ? '0-title' : n}-2560x1440.webp' }`)) &&
@@ -160,7 +164,7 @@ check('intro.js converts paintings with FileReader.readAsDataURL', js.includes('
 // ---- assets: exact bytes and pinned hashes ----
 const assets = [
   // V2 art: the Option C opening title and the age-and-height pages 1-3 (sizes and hashes in the build handoff).
-  ['art/ccf-intro-page-0-title-2560x1440.webp', 551840, 'c7dd67d3e24a7927883b986d541de36f78a233106434c984621a86c1b193207a', 'image/webp'],
+  ['art/ccf-intro-page-0-title-2560x1440.webp', 596974, '6b282d90bb96da4b82d29b1b3eeb4354f70bec7810ce29dc33b0b48cfd43c2c9', 'image/webp'],
   ['art/ccf-intro-page-1-2560x1440.webp', 527098, '3f874c6921472afe86cb0112ac984664c45f294c60e72ee0f87b129f62cd6fe2', 'image/webp'],
   ['art/ccf-intro-page-2-2560x1440.webp', 592166, 'ecce89a4118776bcefb444d61aeccac80c8d8b58bd562b02eba82122306f8224', 'image/webp'],
   ['art/ccf-intro-page-3-2560x1440.webp', 526232, 'e7a8c5e3c4de3704b9d4d71f552798fe40a30ae9cba2111f5282662b411d15fd', 'image/webp'],
