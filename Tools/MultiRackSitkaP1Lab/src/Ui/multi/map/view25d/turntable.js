@@ -403,9 +403,11 @@ function clamp(value, min, max) {
 export const MAX_KEY_GOAL_AHEAD_RAD = Math.PI / 2;
 
 // Azimuth goal for one more key step while a glide may still be under way: the turn still to go (currentRad -> pendingGoalRad,
-// or none) plus this step, capped at MAX_KEY_GOAL_AHEAD_RAD either way. Pure.
+// or none) plus this step, capped at MAX_KEY_GOAL_AHEAD_RAD either way. A step against the turn still to go drops that turn,
+// so the opposite arrow always turns the camera its own way from where it is now. Pure.
 export function keyGlideAzimuth(currentRad, pendingGoalRad, stepRad) {
-  const remaining = Number.isFinite(pendingGoalRad) ? shortestAngleDelta(currentRad, pendingGoalRad) : 0;
+  let remaining = Number.isFinite(pendingGoalRad) ? shortestAngleDelta(currentRad, pendingGoalRad) : 0;
+  if (remaining * stepRad < 0) remaining = 0;
   return currentRad + clamp(remaining + stepRad, -MAX_KEY_GOAL_AHEAD_RAD, MAX_KEY_GOAL_AHEAD_RAD);
 }
 

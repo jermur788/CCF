@@ -225,7 +225,9 @@ const ownedOnly = [...new Set(owned)].filter((x) => !before.materials.has(x));
 ownedOnly.forEach(watch);
 borrowed.forEach(watch);
 ok(a.closeCropInspection() === true, 'close starts');
-ok(!a.getCropInspectionState().active && ended.join() === 'closed', 'reduced motion: closed at once, the page is told once (reason "closed")');
+ok(!a.getCropInspectionState().active && ended.length === 0, 'reduced motion: closed at once; the page is told after the current call stack, not inside it');
+await flush();
+ok(ended.join() === 'closed', 'the page is told once (reason "closed")');
 ok(camState() === camBefore, 'camera position, target and zoom restored exactly');
 ok(JSON.stringify(d().cropInspection.controls) === controlsBefore, 'controls restored exactly (buttons, pan, polar limits, enabled)');
 const diff = sameAs(before);
@@ -255,6 +257,7 @@ runFrames(performance.now() + 120);
 const pBack = a.getCropInspectionState().progress;
 ok(pBack < st.progress + 1e-9, `gliding back from where it was (progress ${pBack})`);
 a.closeCropInspection();
+await flush();
 ok(!a.getCropInspectionState().active && ended.join() === 'closed' && frames.size === 0, 'a second Esc lands at once; no frame left queued');
 ok(camState() === cam2 && sameAs(before2).length === 0, 'after a reversed flight nothing stays faded and the camera is exactly back');
 
@@ -368,6 +371,7 @@ ok(camState() === cam3 && sameAs({ ...before3, materials: shared3, visible: new 
 }
 // (d) The stand starts drawing other racks mid-inspection: the inspection closes at once and says why.
 {
+  await flush(); // let the earlier closes' callbacks arrive first
   ended = [];
   const camD = camState();
   a.openCropInspection(spec());
@@ -396,11 +400,49 @@ const standOwn = [...before4.materials.keys()];
 standOwn.forEach(watch);
 
 // ---- 8. Destroy mid-inspection --------------------------------------------------------------------------------------------
+await flush(); // the 20 cycles' close callbacks arrive first
 ended = [];
 a.openCropInspection(spec({ reducedMotion: false }));
 runFrames(performance.now() + 300);
 assert.doesNotThrow(() => a.destroy());
 ok(ended.length === 0 && frames.size === 0 && A.getActiveView25dDiagnostics() === null, 'destroy mid-flight: no callback to a page that is tearing down, no frame left queued');
 ok(a.openCropInspection(spec()) === false && a.closeCropInspection() === false && a.getCropInspectionState().active === false, 'after destroy the inspection calls are refused quietly');
+await flush();
+ok(ended.length === 0, 'and still no late callback after destroy');
+
+// ---- 9. Re-review repairs (round 2) ----------------------------------------------------------------------------------------
+// (a) Opened from flat 2D, the drawn racks change mid-inspection and the page answers by switching back to 2D, which destroys
+// this renderer. The callback must not run inside the rebuild that noticed the change.
+{
+  a.mount(element('div'), { initialFrame: frameOf(20) });
+  a.render(frameOf(20));
+  await flush();
+  const reasons = [];
+  let destroyedInsideRender = false;
+  let rendering = false;
+  a.openCropInspection(spec({ startOverhead: true, onEnd: (r) => { reasons.push(r.reason); if (rendering) destroyedInsideRender = true; a.destroy(); } }));
+  rendering = true;
+  assert.doesNotThrow(() => a.render({ ...frameOf(21), visibleAreas: [areas[0]] }), 'the rebuild that closes the inspection does not throw');
+  rendering = false;
+  await flush();
+  ok(reasons.join() === 'stand-changed' && !destroyedInsideRender && A.getActiveView25dDiagnostics() === null,
+    'racks changed mid-inspection opened from 2D: the rebuild finishes, then the page is told once and may destroy the renderer (no throw)');
+}
+// (b) After fast Right repeats, one Left press turns left from where the camera is.
+{
+  a.mount(element('div'), { initialFrame: frameOf(22) });
+  a.render(frameOf(22));
+  await flush();
+  a.openCropInspection(spec({ reducedMotion: false }));
+  runFrames(performance.now() + 5000);
+  for (let i = 0; i < 12; i++) { a.stepCropInspectionCamera('ArrowRight', {}); runFrames(performance.now() + 30); }
+  const azBeforeLeft = d().camera.azimuthAngleDeg;
+  a.stepCropInspectionCamera('ArrowLeft', {});
+  runFrames(performance.now() + 1000);
+  const turned = ((d().camera.azimuthAngleDeg - azBeforeLeft + 540) % 360) - 180;
+  ok(Math.abs(turned + 15) < 0.01, `one Left press after fast Right repeats turns 15 degrees left (turned ${turned.toFixed(2)})`);
+  a.closeCropInspection({ immediate: true });
+  a.destroy();
+}
 
 console.log(`INSTAND-INSPECTION PASS: ${passed} assertions`);

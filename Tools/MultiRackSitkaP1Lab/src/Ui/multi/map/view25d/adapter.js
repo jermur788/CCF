@@ -598,7 +598,7 @@ export function createView25dRenderer() {
     // footprints would no longer match the trees on screen: close at once (exact restore) and let the page say so.
     if (inspection && inspection.areaKey !== visibleAreaKeyOf(frame)) finishCropInspection('stand-changed', false);
     else attachInspectionScene();
-    if (inspection) return; // the inspection owns the camera until it closes
+    if (inspection || !currentBuild) return; // the inspection owns the camera until it closes
 
     if (pendingFocusAreaId && currentBuild.areaBounds.has(pendingFocusAreaId)) {
       frameBounds(currentBuild.areaBounds.get(pendingFocusAreaId), false);
@@ -1447,7 +1447,9 @@ export function createView25dRenderer() {
     inspectionCycles += 1;
     if (renderer) renderer.shadowMap.needsUpdate = true;
     drawNow();
-    if (!silent && ins.onEnd) ins.onEnd({ reason });
+    // Told after the current call stack (a microtask), never from inside it: a close can start inside a stand rebuild, and the
+    // page's answer (for example the switch back to the 2D map) destroys this renderer, which must not happen mid-rebuild.
+    if (!silent && ins.onEnd) Promise.resolve().then(() => ins.onEnd({ reason }));
   }
 
   // Glide back to the saved stand view (from wherever the camera is, mid-flight included) and restore. A second close while

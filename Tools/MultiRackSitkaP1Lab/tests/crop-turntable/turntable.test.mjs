@@ -408,6 +408,13 @@ check('keyboard glide (review repair): a fast key repeat never turns the camera 
     }
   }
   assert.ok(MAX_KEY_GOAL_AHEAD_RAD < Math.PI, 'the cap stays under half a turn');
+  // Re-review repair: after fast Right repeats (a capped turn still to go), one Left press turns left from where the camera is.
+  const pendingRight = keyGlideAzimuth(0, 0 + MAX_KEY_GOAL_AHEAD_RAD, CAMERA_KEY_STEPS.azimuthRad);
+  assert.ok(pendingRight > 0);
+  const left = keyGlideAzimuth(0.2, pendingRight, -CAMERA_KEY_STEPS.azimuthRad);
+  assert.ok(Math.abs(left - (0.2 - CAMERA_KEY_STEPS.azimuthRad)) < 1e-12, 'the opposite arrow drops the turn still to go and steps its own way');
+  const right = keyGlideAzimuth(0.2, 0.2 - 0.5, CAMERA_KEY_STEPS.azimuthRad);
+  assert.ok(Math.abs(right - (0.2 + CAMERA_KEY_STEPS.azimuthRad)) < 1e-12, 'and the same the other way round');
   assert.equal(keyGlideAzimuth(1, null, CAMERA_KEY_STEPS.azimuthRad), 1 + CAMERA_KEY_STEPS.azimuthRad, 'a single press is one plain step');
 });
 

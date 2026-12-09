@@ -132,6 +132,23 @@ Gates after the repair:
 
 Real-browser smoke re-run (same throwaway driver plus R1): **22/22 PASS**. GPU geometries stay flat from cycle 1 to cycle 20 (69), and the console stays clean.
 
+## Repair round 2 (owner-approved; after `INDEPENDENT-REVIEW-R1.md` at review head `4c40d59d`: NEEDS CHANGES)
+
+| # | Finding | Repair | Proof |
+|---|---|---|---|
+| R1-1 | Medium: when an inspection opened from flat 2D, a rack change threw during the return to 2D. The close callback ran inside the stand rebuild; the page's switch to 2D destroyed the renderer, and the rebuild then read `currentBuild.bounds`. | `adapter.js` `finishCropInspection` tells the page in a microtask, after the current call stack (every close path, so the page always hears it the same way). The rebuild also returns if its build has gone. | U25 9(a): an `onEnd` that destroys the renderer, fired by a rack-change rebuild, does not throw. The callback arrives once, after the render, with reason `stand-changed`. |
+| R1-2 | Medium: one Left press while a fast Right turn was still pending finished the right turn (+72.63°). | `turntable.js` `keyGlideAzimuth`: a step against the turn still to go drops that turn. The opposite arrow then turns its own way from where the camera is. | Unit check. U25 9(b): 12 fast Right repeats, then one Left, turns exactly −15.00°. |
+
+Gates after round 2:
+- Release build: 0 warnings, 0 errors.
+- Module graph: PASS.
+- `turntable.test.mjs`: 38 checks PASS.
+- Slice runner `SKIP_DRIVE=1`: 25/25, with U25 at 64 assertions.
+- `git diff --check`: clean.
+- `.p0ref`: unchanged.
+
+Browser smoke re-run: **22/22 PASS**, including R1. GPU geometries stay flat at 69 from cycle 1 to cycle 20.
+
 ## Next step
 
 Independent review (GPT-6.2 Sol or Gemini 4 Neon) on a fresh read-only thread, writing `INDEPENDENT-REVIEW.md` in this folder on `review/multi-2d-instand-crop-flyin-v1`. No merge without the single integrator.
