@@ -141,6 +141,11 @@ const FIXTURES = [
   ['MA-1 plots stacked north-south with east-west entrance', () => [rect('MA-A', 0, 0, 40), { ...rect('MA-B', 0, 20, 40) }].map((a, i) => ({ ...a,
     extent: { minXM: 0, minZM: i * 20, sideM: 40 }, polygon: P([[0, i * 20], [40, i * 20], [40, i * 20 + 20], [0, i * 20 + 20]]) })),
   { rackStart: { xM: 0, zM: 20 }, rackEnd: { xM: 40, zM: 20 } }, true],
+  // Delta review R1-1: two 40 x 32 m plots west of the origin; a field hedge near the 170 m reach used to join a run that was
+  // then skipped as a stub, leaving a flat drawn end.
+  ['two 40 x 32 m plots (delta review R1-1)', () => [['MA-W1', -80], ['MA-W2', -40]].map(([id, x0]) => ({ areaId: id,
+    extent: { minXM: x0, minZM: 0, sideM: 40 }, polygon: P([[x0, 0], [x0 + 40, 0], [x0 + 40, 32], [x0, 32]]), groundElevations: [], planted: [], items: [] })),
+  { rackStart: { xM: -40, zM: 0 }, rackEnd: { xM: -40, zM: 32 } }, true],
   ['three 20 x 48 m lanes', () => [lane('MA-M1', 0, 0, 20, 48), lane('MA-M2', 20, 0, 20, 48), lane('MA-M3', 40, 0, 20, 48)], null, true],
   ['pentagon', () => [{ areaId: 'MA-P', extent: { minXM: 0, minZM: 0, sideM: 45 }, polygon: P([[0, 0], [40, 0], [40, 30], [20, 45], [0, 30]]), groundElevations: [], planted: [], items: [] }], null, false],
   ['irregular stand', () => [lane('MA-I1', 0, 0, 16, 80), lane('MA-I2', 16, 0, 16, 56),
@@ -168,6 +173,11 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
   const plan = L.hedgerowBanks;
   ok(plan && JSON.stringify(plan) === JSON.stringify(again.hedgerowBanks) && plan.modules.length > 300,
     `${name}: bank plan deterministic (${plan.modules.length} modules, ${plan.runs.length} runs, ${plan.summary.lengthM} m)`);
+  // Every junction end runs into another planned (= drawn) bank: within planHalfWidthM of a non-filler module of another run.
+  const landsOn = (runId, x, z) => plan.modules.some((m) => m.run !== runId && !m.filler && lateral(m, x, z) <= HB.planHalfWidthM);
+  const junctionEnds = plan.runs.flatMap((r) => (r.closed ? [] : [0, 1].filter((e) => r.ends[e] === 'junction').map((e) => [r, r.line[e === 0 ? 0 : r.line.length - 1]])));
+  ok(junctionEnds.length > 10 && junctionEnds.every(([r, [x, z]]) => landsOn(r.id, x, z)),
+    `${name}: all ${junctionEnds.length} hedge-junction ends run into another drawn bank (${plan.summary.junctionsCapped} junctions whose target vanished became end-caps)`);
   ok(plan.summary.droppedModules === 0 && plan.modules.every((m) => m.distM <= HB.reachM) && plan.runs.every((r) => r.line.every(([x, z]) => S.distanceOutsideFootprint(L.footprint, x, z) <= HB.reachM + 0.01)),
     `${name}: no planned module is ever dropped (0; ${plan.summary.trimmedRuns} runs shortened to keep their end-caps) and the plan stops at the ${HB.reachM} m reach`);
   const fp = L.footprint;
@@ -256,7 +266,7 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
 // ---- 4. Drawing ---------------------------------------------------------------------------------------------------------
 const sAssets = S.createSurroundAssets();
 const perLayer = [];
-for (const [name, L] of layouts.slice(0, 3)) {
+for (const [name, L] of layouts.slice(0, 4)) {
   for (const [slope, base] of [['flat', () => 0], ['sloped', (x, z) => 10 + 0.15 * x + 0.05 * z]]) {
     const sLayer = S.buildSurroundLayer(L, sAssets, { baseHeightAt: base });
     const layer = G.buildHedgerowBankLayer(L, sLayer.groundAt, bank);
@@ -321,7 +331,8 @@ for (const [name, L] of layouts.slice(0, 3)) {
         for (const e of list) {
           if (e.r.filler || (e.cap && e.side === 1)) continue; // fillers overlap a joint; an end-cap's nose is its rounded end
           const p = e.pts[1], run = runById.get(e.r.run);
-          if (nearRunEnd(run, p[0], -p[2], 'junction') || (e.cap && e.side === 0 && !e.shared)) continue; // into a neighbouring bank / stub origin
+          const intoBank = L.hedgerowBanks.modules.some((m) => m.run !== e.r.run && !m.filler && lateral(m, p[0], -p[2]) <= HB.planHalfWidthM + 0.05);
+          if ((nearRunEnd(run, p[0], -p[2], 'junction') && intoBank) || (e.cap && e.side === 0 && !e.shared && intoBank)) continue; // buried in a neighbouring drawn bank
           exposed += 1;
         }
         void key;
