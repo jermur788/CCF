@@ -23,8 +23,8 @@ The opening introduction is now four screens instead of three:
 Behaviour:
 
 - **Continue** goes to page 1.
-- **Back** on page 1 returns to the title.
-- **Escape** does nothing on the title and goes Back elsewhere, as page 1 did before.
+- Page 1 offers only **Next** (no Back button, as before); **Escape** on page 1 returns to the title.
+- **Escape** does nothing on the title (the first page, as page 1 was before) and goes back one page on pages 1–3.
 - **Begin** on page 3 still opens the Starting Menu.
 - **Replay the introduction** on the Starting Menu now starts from the title.
 - The delayed-start tutorial guard (`introActive` / durable `introShown`) is unchanged.
