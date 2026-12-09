@@ -195,6 +195,30 @@ Checks:
 
 Not independently re-reviewed since `98d9964b`.
 
+## Owner playtest follow-up 3 (2026-12-09)
+
+Owner feedback: "what really need to happen is just the trees closest need to fade away." The whole-forest fade (12 %, then 50 %) is replaced: the rest of the stand and the countryside are drawn exactly as they are, and only the trees in the way fade.
+
+| Change | Where |
+|---|---|
+| **Only trees in the way fade.** `blockingTreeIds(model, { azimuthRad, polarRad })` (pure viewing geometry) finds the other trees whose crowns hide the inspected trees or their floor from the current angle: rays from sample points (floor disc rings; Crop Tree and competitor stems and crown sides) towards the camera, tested against each other tree's crown as an upright cylinder from its recorded crown base to its top at its recorded crown radius. Orthographic camera, so it depends on the angle only. | `turntable.js` |
+| **Re-picked while walking round.** Re-checked on every camera change once the angle has moved by 1°; only a changed set rewrites anything. | `adapter.js` `refreshInspectionBlockers` (from `onControlsChange`) |
+| **Faded copies.** The model now lists `others` (every other living tree with a recorded size in the drawn racks). The layer builds one ghost batch pair per source for them (asset LOD 1 or the procedural batch), empty until `setFaded` packs in the trees in the way. They use the same ghost materials as the near neighbours, so the Subtle / Medium / Firm buttons apply to them too. | `turntable.js` `createInspectionLayer` |
+| **The stand hands those trees over.** `createStandTreeHider` leaves the inspected and faded trees out of the stand: asset trees through a new `assetLayer.setHidden(ids)` (rewrites instance data only, like a LOD change), procedural / stump batches by zeroing those instances. `restore()` puts every instance back exactly. Pick proxies and LOD batches are never touched. | `turntable.js`, `geometry.js` `createAssetTreeLayer` |
+| **Smooth hand-over.** Ghost copies start fully opaque (the stand as it was) and fade to the ghost strength with the flight, then back on close. | `createInspectionLayer` `applyGhostOpacity` |
+| **Fader narrowed.** It now fades only the management marks (`mg-*`, `crop-halo`). Contact shadows, floor scatter, the surround and the hedgerow trees are no longer touched; `backgroundOpacity` is gone. | `adapter.js` `attachInspectionScene` |
+| **Key copy:** "faint: other trees nearby and any tree in the way". | `multi.html` |
+
+Checks:
+- `turntable.test.mjs`: 42 checks PASS (new: trees in the way by angle, including walking round, overhead, an overhanging crown and the fixture; the stand hider hides only the given trees and restores every matrix exactly; faded copies start empty and fill or empty with `setFaded`).
+- U25: 78 assertions (new: surround untouched; stand batches keep their look and shadows; exactly the inspected and in-the-way trees handed over; walking round re-picks; contact shadows stay; close restores every instance matrix exactly, checksummed).
+- Slice runner: 25/25. Release build: 0 warnings, 0 errors. Module graph: PASS. `git diff --check` clean; `.p0ref` unchanged; protected ports free.
+- Headless Edge smoke: 27/27. K3: from 2.5D, 29 of 237 other trees faded. K4: three Right Arrows re-picked them (46). Console clean; GPU geometries flat at 69 over 20 cycles; picking and the crown aid work after.
+
+Not verified: real-GPU timing. In SwiftShader the first open from 2D now prepares about 4.3 s (it was about 3.3 s); from 2.5D, 0.1 s.
+
+Not independently re-reviewed since `98d9964b`.
+
 ## Next step
 
 Independent review (GPT-6.2 Sol or Gemini 4 Neon) on a fresh read-only thread, writing `INDEPENDENT-REVIEW.md` in this folder on `review/multi-2d-instand-crop-flyin-v1`. No merge without the single integrator.

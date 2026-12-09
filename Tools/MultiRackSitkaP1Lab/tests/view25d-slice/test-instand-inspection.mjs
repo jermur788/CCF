@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setImmediate as flush } from 'node:timers/promises';
-import { buildTurntableModel, GHOST_OPACITY, INSPECTION_DISPLAY, INSPECTION_ORDER, VIEW_MODES } from '../../src/Ui/multi/map/view25d/turntable.js';
+import { blockingTreeIds, buildTurntableModel, GHOST_OPACITY, INSPECTION_DISPLAY, INSPECTION_ORDER, VIEW_MODES, inspectionTreeSets } from '../../src/Ui/multi/map/view25d/turntable.js';
 
 let passed = 0;
 function ok(cond, msg) {
@@ -127,13 +127,20 @@ const camState = () => {
 function sceneSnapshot() {
   const materials = new Map();
   const visible = new Map();
+  const instances = new Map();
   lastScene.traverse((o) => {
     if (o !== lastScene) visible.set(o, o.visible);
+    if (o.isInstancedMesh && o.instanceMatrix) {
+      let h = o.count;
+      const arr = o.instanceMatrix.array;
+      for (let i = 0; i < arr.length; i++) h = (h * 31 + Math.round(arr[i] * 1000)) % 1000000007;
+      instances.set(o, h);
+    }
     for (const m of [].concat(o.material || [])) {
       if (!materials.has(m)) materials.set(m, JSON.stringify({ t: m.transparent, o: m.opacity, d: m.depthWrite, a: m.alphaTest, c: m.colorWrite }));
     }
   });
-  return { materials, visible, children: lastScene.children.length };
+  return { materials, visible, instances, children: lastScene.children.length };
 }
 function sameAs(before) {
   const now = sceneSnapshot();
@@ -144,6 +151,7 @@ function sameAs(before) {
     if (t === undefined) changed.push('missing ' + (m.name || m.type));
   }
   for (const [o, v] of before.visible) if (now.visible.has(o) && now.visible.get(o) !== v) changed.push('visible ' + (o.name || o.type));
+  for (const [o, h] of before.instances || []) if (now.instances.has(o) && now.instances.get(o) !== h) changed.push('instances ' + (o.name || o.type));
   if (now.children !== before.children) changed.push('scene children ' + before.children + ' -> ' + now.children);
   return changed;
 }
@@ -173,30 +181,51 @@ const diag = d().cropInspection;
 ok(Boolean(layerGroup) && diag.layer.solidTrees === 5 && diag.layer.ghostTrees === model.neighbours.length && diag.layer.footprints === 5 + model.neighbours.length,
   `inspection layer in the stand scene: 5 solid trees (Crop Tree + 4 competitors), ${diag.layer.ghostTrees} ghosts, ${diag.layer.footprints} floor footprints and dots`);
 ok(diag.layer.stumps === 1, 'the nearby cut stump stays visible as a solid copy');
+// Only the trees in the way fade; the rest of the stand and the countryside are drawn exactly as before.
 const surround = groupNamed('surround');
-let surroundVisible = 0;
-const BG = INSPECTION_DISPLAY.backgroundOpacity;
-const faint = (m) => m.transparent === true && m.opacity > 0 && m.opacity <= BG + 1e-9;
-let surroundFaint = 0, surroundOther = 0;
-surround.traverse((o) => { if (o.material && o.visible) { if ([].concat(o.material).every(faint)) surroundFaint += 1; else surroundOther += 1; } });
-ok(surroundFaint > 0 && surroundOther === 0, `the countryside surround stays faintly in view (${surroundFaint} objects at <= ${BG * 100} %)`);
-let floorKept = 0, floorHidden = 0, treesFaint = 0, treesOther = 0, treeShadows = 0, marksShown = 0, badgesKept = false;
+let surroundChanged = 0, surroundObjects = 0;
+surround.traverse((o) => {
+  if (!o.material) return;
+  surroundObjects += 1;
+  if (before.visible.get(o) !== o.visible) surroundChanged += 1;
+  for (const m of [].concat(o.material)) if (before.materials.get(m) !== JSON.stringify({ t: m.transparent, o: m.opacity, d: m.depthWrite, a: m.alphaTest, c: m.colorWrite })) surroundChanged += 1;
+});
+ok(surroundObjects > 0 && surroundChanged === 0, `the countryside surround is drawn exactly as before (${surroundObjects} objects untouched)`);
+const pose1 = d().camera;
+const blockers = blockingTreeIds(model, { azimuthRad: (pose1.azimuthAngleDeg * Math.PI) / 180, polarRad: (pose1.polarAngleDeg * Math.PI) / 180 },
+  { sceneZ: (zM) => -zM, groundAt: () => 0 });
+const covered = new Set([...inspectionTreeSets(model).solid, ...inspectionTreeSets(model).ghost, ...inspectionTreeSets(model).stump, ...blockers]);
+ok(diag.layer.fadedTrees === blockers.size && diag.layer.fadeableTrees === model.others.length,
+  `the trees standing in the way from this angle fade (${diag.layer.fadedTrees} of ${model.others.length} other trees: ${[...blockers].join(', ')})`);
+let floorKept = 0, floorHidden = 0, treesUntouched = 0, treesTouched = 0, hiddenRight = 0, hiddenWrong = 0, shownRight = 0, shownWrong = 0;
+let marksShown = 0, shadowsKept = false, badgesKept = false;
+const zeroAt = (mesh, i) => mesh.instanceMatrix.array[i * 16 + 15] === 0;
 standRoot().traverse((o) => {
   if (!o.material) return;
   const floor = A.isInspectionFloorObject(o, new Set());
   // The procedural floor (no texture pack in Node) is the unnamed rack ground meshes; with the pack it is 'ground-relief*'.
   if (/^(ground|rack-border)/.test(o.name) || (o.isMesh && o.name === '')) { if (o.visible) floorKept += 1; else floorHidden += 1; }
   if (/^(trunk|crown):/.test(o.name) && o.visible) {
-    if (faint(o.material) && o.renderOrder === INSPECTION_ORDER.background) treesFaint += 1; else treesOther += 1;
-    if (o.castShadow) treeShadows += 1;
+    const same = [].concat(o.material).every((m) => before.materials.get(m) === JSON.stringify({ t: m.transparent, o: m.opacity, d: m.depthWrite, a: m.alphaTest, c: m.colorWrite }));
+    if (same && o.castShadow === true) treesUntouched += 1; else treesTouched += 1;
+    if (Array.isArray(o.userData.lookup) && o.userData.role !== 'pick-proxy') {
+      for (let i = 0; i < o.count; i++) {
+        const id = o.userData.lookup[i] && o.userData.lookup[i].treeId;
+        if (covered.has(id)) { if (zeroAt(o, i)) hiddenRight += 1; else hiddenWrong += 1; }
+        else if (zeroAt(o, i)) shownWrong += 1; else shownRight += 1;
+      }
+    }
   }
-  if (/^(mg-|crop-halo|contact-shadow)/.test(o.name) && o.visible) marksShown += 1;
+  if (/^(mg-|crop-halo)/.test(o.name) && o.visible) marksShown += 1;
+  if (o.name === 'contact-shadow') shadowsKept = o.visible;
   if (o.name === 'competitor-badges') badgesKept = o.visible && floor;
 });
 ok(floorKept > 0 && floorHidden === 0, `the forest floor stays (${floorKept} ground meshes visible)`);
-ok(treesFaint > 0 && treesOther === 0, `every other stand tree stays faintly in view (${treesFaint} batches at <= ${BG * 100} %, drawn after the inspection layer)`);
-ok(treeShadows === 0, 'the faint background trees cast no shadows (the solid copies do)');
-ok(marksShown === 0, 'management marks, halos and contact shadows have faded out completely');
+ok(treesUntouched > 0 && treesTouched === 0, `the stand's tree batches keep their own look and shadows (${treesUntouched} batches, not faded)`);
+ok(hiddenRight > 0 && hiddenWrong === 0 && shownWrong === 0 && shownRight > 0,
+  `the stand stops drawing only the trees the inspection draws itself (${hiddenRight} instances handed over, ${shownRight} drawn as before)`);
+ok(marksShown === 0, 'management marks and halos have faded out completely');
+ok(shadowsKept, 'tree contact shadows stay');
 ok(badgesKept || !standRoot().getObjectByName('competitor-badges'), 'the engine competitor badges stay on top, untouched');
 const c = d().cropInspection.controls;
 ok(c.enablePan === false && c.mouseButtons.LEFT === c.mouseButtons.RIGHT && c.enabled === true, 'inspecting: no panning, both mouse buttons orbit round the Crop Tree');
@@ -214,6 +243,17 @@ a.setCamera({ kind: 'fit' });
 ok(d().camera.zoom === zoomOpen && Math.abs(d().camera.target[0] - CROP_X) < 0.01, 'page camera commands (zoom, pan, fit) do nothing while inspecting');
 const az0 = d().camera.azimuthAngleDeg;
 ok(a.stepCropInspectionCamera('ArrowRight', {}) === true && Math.abs(((d().camera.azimuthAngleDeg - az0 + 540) % 360) - 180 - 15) < 0.01, 'Right arrow walks 15 degrees round the tree');
+{
+  // Walking further round: the trees in the way are worked out again for the new side, and the stand hands over exactly those.
+  for (let i = 0; i < 6; i++) a.stepCropInspectionCamera('ArrowRight', {});
+  const camW = d().camera;
+  const want = blockingTreeIds(model, { azimuthRad: (camW.azimuthAngleDeg * Math.PI) / 180, polarRad: (camW.polarAngleDeg * Math.PI) / 180 },
+    { sceneZ: (zM) => -zM, groundAt: () => 0 });
+  const ci = d().cropInspection;
+  ok(ci.blockerRefreshes >= 2 && ci.layer.fadedTrees === want.size && JSON.stringify([...want].sort()) !== JSON.stringify([...blockers].sort()),
+    `walking round re-picks the trees in the way (${[...want].join(', ')} from ${camW.azimuthAngleDeg.toFixed(0)} degrees, ${ci.blockerRefreshes} refreshes)`);
+  for (let i = 0; i < 6; i++) a.stepCropInspectionCamera('ArrowLeft', {});
+}
 ok(a.stepCropInspectionCamera('+', { ctrlKey: true }) === false && a.stepCropInspectionCamera('q', {}) === false, 'Ctrl chords and other keys are left alone');
 const z1 = d().camera.zoom;
 a.stepCropInspectionCamera('+', {});
@@ -309,11 +349,10 @@ const oldRoot = standRoot();
 a.render(frameOf(2));
 await flush();
 const newRoot = standRoot();
-let oldVisible = 0, newTrees = 0;
-oldRoot.traverse((o) => { if (/^(trunk|crown):/.test(o.name) && o.visible) oldVisible += 1; });
-newRoot.traverse((o) => { if (/^(trunk|crown):/.test(o.name) && o.visible && !faint(o.material)) newTrees += 1; });
-ok(newRoot !== oldRoot && d().cropInspection.attachments === 2 && newTrees === 0 && a.getCropInspectionState().phase === 'open',
-  'rebuild mid-inspection: the new build is faded at once and the inspection stays open on it');
+let newHidden = 0;
+newRoot.traverse((o) => { if (/^(trunk|crown):/.test(o.name) && o.visible && o.isInstancedMesh) for (let i = 0; i < o.count; i++) if (o.instanceMatrix.array[i * 16 + 15] === 0) newHidden += 1; });
+ok(newRoot !== oldRoot && d().cropInspection.attachments === 2 && newHidden > 0 && d().cropInspection.hider.hiddenInstances >= newHidden && a.getCropInspectionState().phase === 'open',
+  `rebuild mid-inspection: the new build hands its inspected trees over at once (${newHidden} instances) and the inspection stays open on it`);
 a.closeCropInspection();
 const shared3 = new Map([...before3.materials].filter(([m]) => sceneSnapshot().materials.has(m)));
 ok(camState() === cam3 && sameAs({ ...before3, materials: shared3, visible: new Map(), children: before3.children }).length === 0,
@@ -379,17 +418,25 @@ ok(camState() === cam3 && sameAs({ ...before3, materials: shared3, visible: new 
   ok(backwards === 0 && moved > 20, `30 fast Right Arrow repeats: ${backwards} backward frames, ${moved.toFixed(1)} degrees turned to the right`);
   a.closeCropInspection({ immediate: true });
 }
-// (c) Fading stand trees write no depth while they fade (no sudden reveal); restored on close.
+// (c) Mid-flight the trees in the way fade gradually through the layer's copies (no sudden reveal); the stand's own trunks
+// stay opaque and are all drawn again after close.
 {
   a.openCropInspection(spec({ reducedMotion: false }));
   runFrames(performance.now() + 550);
   let trunk = null;
-  standRoot().traverse((o) => { if (!trunk && /^trunk:/.test(o.name)) trunk = o; });
-  ok(trunk && trunk.material.opacity < 1 && trunk.material.opacity > 0 && trunk.renderOrder === INSPECTION_ORDER.background && INSPECTION_ORDER.background > INSPECTION_ORDER.ghostColour,
-    'mid-flight: a fading trunk is see-through and drawn after the floor marks and ghosts, so it can never hide them');
+  standRoot().traverse((o) => { if (!trunk && /^trunk:/.test(o.name) && o.visible) trunk = o; });
+  const fadingOpacities = [];
+  groupNamed('crop-inspection').traverse((o) => { if (o.renderOrder === INSPECTION_ORDER.ghostColour && o.visible && o.count > 0) fadingOpacities.push(o.material.opacity); });
+  const p = a.getCropInspectionState().progress;
+  ok(trunk && trunk.material.opacity === 1 && trunk.renderOrder === 0 && fadingOpacities.length > 0 && p > 0 && p < 1
+    && fadingOpacities.every((o) => o < 1 && o > GHOST_OPACITY.subtle),
+    `mid-flight (progress ${p.toFixed(2)}): the trees in the way and the neighbours are part-faded copies (${fadingOpacities.map((o) => o.toFixed(2)).join(', ')}); the stand's own trunks stay opaque`);
   a.closeCropInspection({ immediate: true });
-  ok(trunk.material.depthWrite === true && trunk.material.opacity === 1 && trunk.material.transparent === false && trunk.renderOrder === 0,
-    'after close the trunk is opaque, writes depth and has its own draw order back');
+  let zeroed = 0;
+  trunk.traverse(() => {});
+  for (let i = 0; i < trunk.count; i++) if (trunk.instanceMatrix.array[i * 16 + 15] === 0) zeroed += 1;
+  ok(zeroed === 0 && trunk.material.opacity === 1 && trunk.material.transparent === false && trunk.renderOrder === 0,
+    'after close every trunk is drawn again, opaque, with its own draw order');
 }
 // (d) The stand starts drawing other racks mid-inspection: the inspection closes at once and says why.
 {
@@ -476,7 +523,7 @@ ok(ended.length === 0, 'and still no late callback after destroy');
   const compiles = [];
   FakeRenderer.prototype.compile = function (scene) {
     const seen = [];
-    scene.traverse((o) => { if (/^(trunk|crown):/.test(o.name) && o.visible) seen.push(o.material.transparent === true && o.material.opacity < 1); });
+    scene.traverse((o) => { if (o.renderOrder === 34 && o.visible) seen.push(o.material.transparent === true && o.material.opacity < 1 && o.material.opacity > 0); });
     let ghosts = 0;
     scene.traverse((o) => { if (o.renderOrder === 34 && o.visible) ghosts += 1; });
     compiles.push({ seen, ghosts });
@@ -501,7 +548,7 @@ ok(ended.length === 0, 'and still no late callback after destroy');
     `the flight starts after preparing (${st10.preparedMs} ms, never more than ${INSPECTION_DISPLAY.prepareMaxMs} ms)`);
   const last = compiles[compiles.length - 1];
   ok(compiles.length >= 1 && last.seen.length > 0 && last.seen.every(Boolean) && last.ghosts > 0,
-    'the see-through stand materials and the ghost passes were in their mid-flight state when their shaders were requested');
+    'the see-through ghost and faded-tree passes were in their mid-flight state when their shaders were requested');
   a.closeCropInspection();
   await flush();
   ok(camState() === cam10 && sameAs(before10).length === 0, 'and close still restores everything exactly');

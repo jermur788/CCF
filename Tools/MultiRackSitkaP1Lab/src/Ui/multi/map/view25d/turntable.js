@@ -62,9 +62,6 @@ export const INSPECTION_DISPLAY = Object.freeze({
   minPolarRad: 0.2, // about 11 degrees off vertical (keyboard / mouse limit, unless the view opened steeper than this)
   flightMs: 900,
   reframeMs: 380,
-  // How faint everything outside the inspection stays (the rest of the stand and the countryside): clearly still there,
-  // pushed back behind the Crop Tree group.
-  backgroundOpacity: 0.5,
   // Longest the open waits, before the camera moves, for the stand's tree textures to finish decoding (then it warms the
   // see-through shaders and flies regardless).
   prepareMaxMs: 1200,
@@ -215,8 +212,11 @@ export function buildTurntableModel(frameData, cropTreeId, options = {}) {
 
   // Near neighbours and old stumps: frame items within the display radius of the Crop Tree, in frame order. The Crop Tree and
   // every engine-listed competitor are excluded, so nothing is counted twice.
+  // Every other living tree with a recorded size goes to `others`: the rest of the stand, drawn as it is unless it stands
+  // between the camera and the inspected trees (blockingTreeIds).
   const neighbours = [];
   const stumps = [];
+  const others = [];
   const listed = new Set();
   let skippedMissingSize = 0;
   for (const item of items) {
@@ -224,7 +224,10 @@ export function buildTurntableModel(frameData, cropTreeId, options = {}) {
     listed.add(item.treeId);
     if (!isNumber(item.xM) || !isNumber(item.zM)) continue;
     const distanceM = Math.hypot(item.xM - cropItem.xM, item.zM - cropItem.zM);
-    if (distanceM > radiusM) continue;
+    if (distanceM > radiusM) {
+      if (isLivingItem(item) && hasDrawableSize(item)) others.push(treeRecord(item));
+      continue;
+    }
     if (isLivingItem(item)) {
       if (!hasDrawableSize(item)) { skippedMissingSize += 1; continue; }
       neighbours.push(treeRecord(item));
@@ -242,6 +245,7 @@ export function buildTurntableModel(frameData, cropTreeId, options = {}) {
     competitorsNotDrawn: Object.freeze(competitorsNotDrawn),
     neighbours: Object.freeze(neighbours),
     stumps: Object.freeze(stumps),
+    others: Object.freeze(others),
     neighbourRadiusM: radiusM,
     // Completeness of the surrounding context: every rack of the woodland contributed trees, or only some did.
     racks: context.racks,
@@ -280,6 +284,94 @@ export function inspectionTreeSets(model) {
   const ghost = new Set(model.neighbours.map((t) => t.treeId));
   const stump = new Set(model.stumps.map((s) => s.treeId));
   return Object.freeze({ solid, ghost, stump });
+}
+
+// ---- Which other trees stand in the way (pure; viewing geometry only, no forestry maths) ---------------------------------
+// The rest of the stand is drawn as it is, except the trees whose crowns hide the inspected trees or their floor from the
+// camera: those fade like the near neighbours. The camera is orthographic, so this depends on the viewing angle only
+// (view: { azimuthRad, polarRad }, the stand camera's spherical angles round its target), never on the zoom or the aim.
+// Sample points cover the floor disc (rings round the Crop Tree) and the Crop Tree and competitors (stem line and crown
+// sides). A tree hides a point when the ray from the point towards the camera passes through its crown, taken as an
+// upright cylinder from its recorded crown base (or the ground when none was recorded) to its top with its recorded crown
+// radius. options: { sceneZ(zM) -> scene z, groundAt(x, sceneZ) -> ground height }. Returns a Set of model.others tree ids.
+export function blockingTreeIds(model, view, options = {}) {
+  const out = new Set();
+  if (!model || !model.crop || !Array.isArray(model.others) || model.others.length === 0 || !view) return out;
+  const sceneZ = typeof options.sceneZ === 'function' ? options.sceneZ : (zM) => -zM;
+  const groundAt = typeof options.groundAt === 'function' ? options.groundAt : () => 0;
+  const polar = isNumber(view.polarRad) ? clamp(view.polarRad, 0, Math.PI / 2) : INSPECTION_DISPLAY.wholeTreesPolarRad;
+  const az = isNumber(view.azimuthRad) ? view.azimuthRad : 0;
+  const sp = Math.sin(polar);
+  const cp = Math.cos(polar);
+  // Towards the camera (three.js Spherical: x = sin(phi) sin(theta), y = cos(phi), z = sin(phi) cos(theta)) and screen-right.
+  const hx = sp * Math.sin(az);
+  const hz = sp * Math.cos(az);
+  const rightX = Math.cos(az);
+  const rightZ = -Math.sin(az);
+
+  const points = [];
+  const crop = model.crop;
+  const cx = crop.xM;
+  const cz = sceneZ(crop.zM);
+  const R = groundRadiusOf(model);
+  points.push([cx, groundAt(cx, cz), cz]);
+  for (const f of [1 / 3, 2 / 3, 1]) {
+    for (let k = 0; k < 12; k += 1) {
+      const a = (k / 12) * Math.PI * 2;
+      const x = cx + Math.cos(a) * R * f;
+      const z = cz + Math.sin(a) * R * f;
+      points.push([x, groundAt(x, z), z]);
+    }
+  }
+  for (const t of [crop, ...model.competitors.map((c) => c.tree)]) {
+    const x = t.xM;
+    const z = sceneZ(t.zM);
+    const g = groundAt(x, z);
+    for (const f of [0, 0.25, 0.5, 0.75, 1]) points.push([x, g + t.heightM * f, z]);
+    const base = isNumber(t.crownBaseM) ? t.crownBaseM : 0;
+    const midY = g + (base + t.heightM) / 2;
+    const side = t.radiusM * 0.7;
+    points.push([x + rightX * side, midY, z + rightZ * side], [x - rightX * side, midY, z - rightZ * side]);
+  }
+
+  const a2 = hx * hx + hz * hz;
+  for (const t of model.others) {
+    const bx = t.xM;
+    const bz = sceneZ(t.zM);
+    const g = groundAt(bx, bz);
+    const yLow = g + (isNumber(t.crownBaseM) ? Math.max(0, t.crownBaseM) : 0);
+    const yHigh = g + t.heightM;
+    const r2 = t.radiusM * t.radiusM;
+    for (const [px, py, pz] of points) {
+      if (yHigh <= py) continue; // a crown wholly below the point cannot hide it from above
+      const wx = px - bx;
+      const wz = pz - bz;
+      const c = wx * wx + wz * wz - r2;
+      let t1;
+      let t2;
+      if (a2 < 1e-9) {
+        // Straight down: the ray is vertical.
+        if (c > 0) continue;
+        t1 = 0;
+        t2 = Infinity;
+      } else {
+        const b = 2 * (wx * hx + wz * hz);
+        const disc = b * b - 4 * a2 * c;
+        if (disc < 0) continue;
+        const s = Math.sqrt(disc);
+        t1 = (-b - s) / (2 * a2);
+        t2 = (-b + s) / (2 * a2);
+      }
+      if (t2 <= 0) continue; // the crown is behind the point
+      const yEnter = py + Math.max(0, t1) * cp;
+      const yLeave = t2 === Infinity ? Infinity : py + t2 * cp;
+      if (yLeave >= yLow && yEnter <= yHigh) {
+        out.add(t.treeId);
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 // ---- Camera framing and flight (pure, deterministic) --------------------------------------------------------------------
@@ -502,7 +594,7 @@ function materialsOf(obj) {
 // racks and the competitor badges stay as they are. Objects that are already hidden (pick proxies, empty LOD batches) are left
 // alone too, and are never shown by restore().
 // options.floorOf(obj) -> the faintest an object may become (0..1, default 0). The rest of the stand stays faintly in view
-// behind the inspection (INSPECTION_DISPLAY.backgroundOpacity) while markers go to 0. A material shared by objects with
+// behind the inspection at a set floor while markers go to 0. A material shared by objects with
 // different floors takes the lowest.
 // setAmount(a): 1 = as before, 0 = as faint as allowed. Each material's opacity becomes its own opacity x (floor + (1 - floor)
 // x a); while below full it is transparent, and a positive alphaTest scales with it (a leaf cut-out compares opacity x texture
@@ -621,6 +713,78 @@ export function createMaterialFader(roots, options = {}) {
 
 // A disc of radius r round (x, z) whose vertices sit on the drawn ground (groundAt), so the footprint follows the floor relief.
 // Two rings (r / 2 and r) round a centre vertex.
+// Hides the stand's own copies of chosen trees while the inspection draws them, and puts every one back exactly on restore().
+// options: { standBatches (the stand's pickable tree batches), assetLayer (the stand's asset tree layer, or null) }.
+// Asset trees are left out of their LOD batches by the asset layer itself (setHidden); every other drawn tree batch with a
+// per-instance lookup (procedural trees, stumps) gets a zero matrix for each hidden instance, its own matrix copied back on
+// restore. Pick proxies are never drawn and LOD batches belong to the asset layer, so neither is touched.
+export function createStandTreeHider(options = {}) {
+  const assetLayer = options.assetLayer && typeof options.assetLayer.setHidden === 'function' ? options.assetLayer : null;
+  const batches = [];
+  for (const mesh of options.standBatches || []) {
+    if (!mesh || !mesh.isInstancedMesh || !mesh.visible || !mesh.userData || !Array.isArray(mesh.userData.lookup)) continue;
+    if (mesh.userData.lod !== undefined || mesh.userData.role === 'pick-proxy') continue;
+    batches.push({ mesh, saved: null });
+  }
+  let hiddenCount = 0;
+  let restored = false;
+
+  function setHidden(ids) {
+    if (restored) return 0;
+    const hide = ids instanceof Set ? ids : new Set(ids || []);
+    if (assetLayer) assetLayer.setHidden(hide);
+    let n = 0;
+    for (const b of batches) {
+      const attr = b.mesh.instanceMatrix;
+      if (!b.saved) b.saved = attr.array.slice();
+      let changed = false;
+      for (let i = 0; i < b.mesh.count; i += 1) {
+        const pick = b.mesh.userData.lookup[i];
+        const off = i * 16;
+        if (pick && hide.has(pick.treeId)) {
+          n += 1;
+          if (attr.array[off + 15] !== 0 || attr.array[off] !== 0) {
+            attr.array.fill(0, off, off + 16);
+            changed = true;
+          }
+        } else if (attr.array[off + 15] === 0 && b.saved[off + 15] !== 0) {
+          attr.array.set(b.saved.subarray(off, off + 16), off);
+          changed = true;
+        }
+      }
+      if (changed) {
+        attr.needsUpdate = true;
+        b.mesh.boundingSphere = null;
+        b.mesh.boundingBox = null;
+      }
+    }
+    hiddenCount = n;
+    return n;
+  }
+
+  function restore() {
+    if (restored) return false;
+    restored = true;
+    if (assetLayer) assetLayer.setHidden(null);
+    for (const b of batches) {
+      if (!b.saved) continue;
+      b.mesh.instanceMatrix.array.set(b.saved);
+      b.mesh.instanceMatrix.needsUpdate = true;
+      b.mesh.boundingSphere = null;
+      b.mesh.boundingBox = null;
+    }
+    hiddenCount = 0;
+    return true;
+  }
+
+  return {
+    setHidden,
+    restore,
+    get restored() { return restored; },
+    stats() { return { batches: batches.length, hiddenInstances: hiddenCount, assetLayer: Boolean(assetLayer), restored }; },
+  };
+}
+
 function conformedDiscGeometry(x, z, r, groundAt, lift, segments) {
   const pos = [x, groundAt(x, z) + lift, z];
   for (const ringR of [r * 0.5, r]) {
@@ -738,7 +902,7 @@ export function createInspectionLayer(options) {
   }
 
   // ---- Real tree copies ----
-  const counts = { solidTrees: 0, ghostTrees: 0, stumps: 0, solidBatches: 0, ghostBatches: 0, footprints: 0, dots: 0 };
+  const counts = { solidTrees: 0, ghostTrees: 0, stumps: 0, solidBatches: 0, ghostBatches: 0, fadedBatches: 0, footprints: 0, dots: 0 };
   const solidMeshes = [];
   const ghostDepthMeshes = [];
   const ghostColourMeshes = [];
@@ -789,13 +953,46 @@ export function createInspectionLayer(options) {
     }
   }
 
-  const categoryOf = (treeId) => (sets.solid.has(treeId) ? 'solid' : sets.ghost.has(treeId) ? 'ghost' : sets.stump.has(treeId) ? 'stump' : null);
+  // Faded copies of the other stand trees: one ghost batch pair per source with room for every candidate, of which only the
+  // trees currently in the way (setFaded) are written, packed at the front.
+  const fadedEntries = [];
+  const fadeableIds = new Set();
+  let fadedIds = new Set();
+  function addFadedBatches(geometry, original, matrices, colours, ids, receiveShadow) {
+    if (matrices.length === 0) return;
+    const pair = ghostMaterials(original);
+    const depthMesh = addBatch(geometry, pair.depth, matrices, colours, 'faded-depth');
+    depthMesh.renderOrder = INSPECTION_ORDER.ghostDepth;
+    depthMesh.castShadow = false;
+    depthMesh.receiveShadow = false;
+    const colourMesh = new InstancedMesh(geometry, pair.colour, matrices.length);
+    colourMesh.instanceMatrix = depthMesh.instanceMatrix;
+    colourMesh.instanceColor = depthMesh.instanceColor;
+    colourMesh.frustumCulled = false;
+    colourMesh.raycast = () => {};
+    colourMesh.renderOrder = INSPECTION_ORDER.ghostColour;
+    colourMesh.castShadow = false;
+    colourMesh.receiveShadow = receiveShadow;
+    track('mesh:faded-colour', colourMesh);
+    group.add(colourMesh);
+    depthMesh.count = 0;
+    colourMesh.count = 0;
+    depthMesh.visible = false;
+    colourMesh.visible = false;
+    fadedEntries.push({ depthMesh, colourMesh, ids, matrices, colours });
+    for (const id of ids) fadeableIds.add(id);
+    counts.fadedBatches += 1;
+  }
 
-  // (a) Asset trees from the stand's records: solid trees at the most detailed LOD, ghosts at the middle one.
+  const otherIds = new Set((model.others || []).map((t) => t.treeId));
+  const categoryOf = (treeId) => (sets.solid.has(treeId) ? 'solid' : sets.ghost.has(treeId) ? 'ghost' : sets.stump.has(treeId) ? 'stump'
+    : otherIds.has(treeId) ? 'faded' : null);
+
+  // (a) Asset trees from the stand's records: solid trees at the most detailed LOD, ghosts and faded trees at the middle one.
   const assetGroups = new Map();
   for (const rec of options.assetRecords || []) {
     const category = rec && categoryOf(rec.treeId);
-    if (category !== 'solid' && category !== 'ghost') continue;
+    if (category !== 'solid' && category !== 'ghost' && category !== 'faded') continue;
     const lod = category === 'solid' ? 0 : 1;
     const key = category + '|' + rec.speciesId + '|' + rec.variant + '|' + lod;
     let g = assetGroups.get(key);
@@ -815,8 +1012,10 @@ export function createInspectionLayer(options) {
         const c = p.role === 'foliage' ? r.foliageColor : r.barkColor;
         return new Color(c[0], c[1], c[2]);
       });
-      addTreeBatches(p.geometry, p.material, matrices, colours, g.category, p.role !== 'foliage');
+      if (g.category === 'faded') addFadedBatches(p.geometry, p.material, matrices, colours, g.records.map((r) => r.treeId), p.role !== 'foliage');
+      else addTreeBatches(p.geometry, p.material, matrices, colours, g.category, p.role !== 'foliage');
     }
+    if (g.category === 'faded') continue;
     for (const r of g.records) drawnTreeIds.add(r.treeId);
     if (g.category === 'solid') counts.solidTrees += g.records.length;
     else counts.ghostTrees += g.records.length;
@@ -827,7 +1026,7 @@ export function createInspectionLayer(options) {
   for (const src of options.standBatches || []) {
     if (!src || !src.isInstancedMesh || !src.visible || !src.userData || !Array.isArray(src.userData.lookup)) continue;
     if (src.userData.lod !== undefined || src.userData.role === 'pick-proxy') continue;
-    const buckets = { solid: { m: [], c: [] }, ghost: { m: [], c: [] }, stump: { m: [], c: [] } };
+    const buckets = { solid: { m: [], c: [] }, ghost: { m: [], c: [] }, stump: { m: [], c: [] }, faded: { m: [], c: [], ids: [] } };
     for (let i = 0; i < src.count; i += 1) {
       const pick = src.userData.lookup[i];
       const category = pick && categoryOf(pick.treeId);
@@ -839,12 +1038,15 @@ export function createInspectionLayer(options) {
         src.getColorAt(i, c);
         buckets[category].c.push(c);
       }
-      batchTrees[category].add(pick.treeId);
+      if (category === 'faded') buckets.faded.ids.push(pick.treeId);
+      else batchTrees[category].add(pick.treeId);
     }
     for (const category of ['solid', 'ghost', 'stump']) {
       const b = buckets[category];
       addTreeBatches(src.geometry, src.material, b.m, src.instanceColor ? b.c : null, category === 'ghost' ? 'ghost' : 'solid', src.receiveShadow);
     }
+    const f = buckets.faded;
+    addFadedBatches(src.geometry, src.material, f.m, src.instanceColor ? f.c : null, f.ids, src.receiveShadow);
   }
   for (const id of batchTrees.solid) if (!drawnTreeIds.has(id)) { drawnTreeIds.add(id); counts.solidTrees += 1; }
   for (const id of batchTrees.ghost) if (!drawnTreeIds.has(id)) { drawnTreeIds.add(id); counts.ghostTrees += 1; }
@@ -912,17 +1114,43 @@ export function createInspectionLayer(options) {
   }
   addFloorMarks(model.crop, fills.crop, rims.crop);
 
+  // The stand's own copies of every tree this layer draws are hidden while it is attached (adapter), so at progress 0 the
+  // ghosts are fully opaque (the stand as it was) and fade to the ghost strength as the camera arrives.
   function applyGhostOpacity() {
-    const opacity = GHOST_OPACITY[ghostStrength] * progress;
+    const opacity = GHOST_OPACITY[ghostStrength] * progress + (1 - progress); // exactly the ghost strength once arrived
     for (const pair of ghostPairs.values()) {
       pair.colour.opacity = opacity;
       // A leaf cut-out compares opacity x texture alpha with alphaTest, so the threshold scales with the opacity (as the stand's
       // own crown transparency aid does) and the leaf shapes stay the same.
       if (pair.baseAlphaTest > 0) pair.colour.alphaTest = Math.max(1e-4, pair.baseAlphaTest * opacity);
     }
-    const show = opacity > 0;
-    for (const m of ghostDepthMeshes) m.visible = show;
-    for (const m of ghostColourMeshes) m.visible = show;
+  }
+
+  // Shows faded copies of exactly the given other trees (those in the way), packed at the front of each batch. Returns the
+  // ids now drawn faded (trees this layer has no copy of are left out, so the stand keeps drawing them).
+  const tmpColour = new Color();
+  function setFaded(ids) {
+    if (tracker.disposed) return new Set();
+    const wanted = ids instanceof Set ? ids : new Set(ids || []);
+    const shown = new Set();
+    for (const e of fadedEntries) {
+      let n = 0;
+      for (let i = 0; i < e.ids.length; i += 1) {
+        if (!wanted.has(e.ids[i])) continue;
+        e.depthMesh.setMatrixAt(n, e.matrices[i]);
+        if (e.colours) e.depthMesh.setColorAt(n, tmpColour.copy(e.colours[i]));
+        shown.add(e.ids[i]);
+        n += 1;
+      }
+      e.depthMesh.count = n;
+      e.colourMesh.count = n;
+      e.depthMesh.visible = n > 0;
+      e.colourMesh.visible = n > 0;
+      e.depthMesh.instanceMatrix.needsUpdate = true;
+      if (e.depthMesh.instanceColor) e.depthMesh.instanceColor.needsUpdate = true;
+    }
+    fadedIds = shown;
+    return new Set(shown);
   }
 
   // progress: 0 = the stand as it was (nothing of this layer shows except the solid trees, which match the stand), 1 = fully in.
@@ -949,9 +1177,15 @@ export function createInspectionLayer(options) {
       applyGhostOpacity();
       return true;
     },
+    setFaded,
+    // Every tree id this layer draws a copy of (solid, ghost, stump, and the other trees currently faded): the stand hides
+    // its own copies of exactly these.
+    coveredTreeIds() {
+      return new Set([...drawnTreeIds, ...batchTrees.stump, ...fadedIds]);
+    },
     get disposed() { return tracker.disposed; },
     stats() {
-      return { ...counts, ghostStrength, progress, liveResources: tracker.size, disposed: tracker.disposed,
+      return { ...counts, fadedTrees: fadedIds.size, fadeableTrees: fadeableIds.size, ghostStrength, progress, liveResources: tracker.size, disposed: tracker.disposed,
         released: tracker.releasedLabels().length, failedReleases: tracker.failedReleases };
     },
     dispose() {

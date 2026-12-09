@@ -11,7 +11,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
 import { buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { competitorToggleFor } from './competitor-badges.js';
-import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, INSPECTION_ORDER, VIEW_MODES, applyCameraStep, cameraKeyStep, createInspectionLayer, createMaterialFader, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs } from './turntable.js';
+import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, INSPECTION_ORDER, VIEW_MODES, applyCameraStep, blockingTreeIds, cameraKeyStep, createInspectionLayer, createMaterialFader, createStandTreeHider, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs, shortestAngleDelta } from './turntable.js';
 
 const DEFAULT_POLAR_RAD = (40 * Math.PI) / 180; // ~40 deg off vertical (within 35-45 deg requirement)
 const DEFAULT_AZIMUTH_RAD = (22 * Math.PI) / 180;
@@ -193,14 +193,16 @@ export function visibleAreaKeyOf(frame) {
   const areas = Array.isArray(frame.visibleAreas) && frame.visibleAreas.length > 0 ? frame.visibleAreas : (frame.activeArea ? [frame.activeArea] : []);
   return areas.map((a) => a && a.areaId).join(',');
 }
-// How faint each faded object may become. Management marks (rings, halos, links, symbols) and the tree contact shadows go
-// completely; everything else - the other trees, deadwood, regeneration and the countryside surround - stays faintly in view
-// behind the inspection.
-const INSPECTION_MARK_NAME = /^(mg-|crop-halo|contact-shadow)/;
-export function inspectionFadeFloorOf(obj) {
+// The only things the inspection fades out as a whole: the management marks (rings, halos, links, symbols), which the
+// inspection's own floor footprints replace. The rest of the stand, the deadwood, the regeneration and the countryside stay
+// exactly as drawn; single trees that stand in the way fade through the inspection layer instead (blockingTreeIds).
+const INSPECTION_MARK_NAME = /^(mg-|crop-halo)/;
+export function isInspectionMarkObject(obj) {
   const name = obj && typeof obj.name === 'string' ? obj.name : '';
-  return INSPECTION_MARK_NAME.test(name) ? 0 : INSPECTION_DISPLAY.backgroundOpacity;
+  return INSPECTION_MARK_NAME.test(name);
 }
+// Re-check which trees stand in the way once the camera has turned or tilted by this much (radians).
+const BLOCKER_REFRESH_RAD = (1 * Math.PI) / 180;
 // From flat 2D the inspection starts straight overhead, turned like the 2D map (west up, north right): with the camera on the
 // east side of its target (azimuth 90 degrees) screen-up points west.
 const MAP_2D_AZIMUTH_RAD = Math.PI / 2;
@@ -1252,13 +1254,29 @@ export function createView25dRenderer() {
     ins.progress = Math.min(1, Math.max(0, p));
     applyInspectionViewOffset(ins);
     if (ins.layer) ins.layer.setProgress(ins.progress);
-    if (ins.fader) {
-      ins.fader.setAmount(1 - ins.progress);
-      // Half way in, the faint background trees stop casting shadows (half way out they start again), so a barely visible
-      // tree never leaves a dark shadow on the floor; the solid copies keep theirs.
-      ins.fader.setCastShadows(ins.progress < 0.5);
-    }
+    if (ins.fader) ins.fader.setAmount(1 - ins.progress);
     if (renderer && ((prev >= 1) !== (ins.progress >= 1) || (prev >= 0.5) !== (ins.progress >= 0.5))) renderer.shadowMap.needsUpdate = true;
+  }
+
+  // Which other trees stand between the camera and the inspected trees from the current viewing angle: those fade (the
+  // layer's faded copies) and the stand stops drawing its own copies of them and of every tree the layer draws. Re-checked
+  // whenever the camera has turned or tilted by BLOCKER_REFRESH_RAD (zoom and aim never change it: orthographic camera).
+  function refreshInspectionBlockers(ins, force) {
+    if (!ins || !ins.layer || !ins.hider || !controls) return false;
+    const pose = poseNow();
+    const last = ins.blockerAngles;
+    if (!force && last && Math.abs(shortestAngleDelta(last.azimuthRad, pose.azimuthRad)) < BLOCKER_REFRESH_RAD
+      && Math.abs(pose.polarRad - last.polarRad) < BLOCKER_REFRESH_RAD) return false;
+    ins.blockerAngles = { azimuthRad: pose.azimuthRad, polarRad: pose.polarRad };
+    const blocking = blockingTreeIds(ins.model, ins.blockerAngles, { sceneZ: sceneZFromWorldZ, groundAt: (x, z) => sampleTargetGroundY(x, z) });
+    const key = [...blocking].sort().join('|');
+    if (!force && key === ins.blockerKey) return false;
+    ins.blockerKey = key;
+    ins.layer.setFaded(blocking);
+    ins.hider.setHidden(ins.layer.coveredTreeIds());
+    ins.blockerRefreshes += 1;
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+    return true;
   }
 
   function attachInspectionScene() {
@@ -1275,10 +1293,12 @@ export function createView25dRenderer() {
       ghostStrength: ins.ghostStrength,
     });
     scene.add(ins.layer.group);
-    const groundMeshes = new Set(currentBuild.pickableGroundMeshes);
-    ins.fader = createMaterialFader([currentBuild.rootGroup, surroundBuild && surroundBuild.rootGroup, hedgerowTreesBuild && hedgerowTreesBuild.rootGroup],
-      { keep: (obj) => isInspectionFloorObject(obj, groundMeshes), floorOf: inspectionFadeFloorOf, renderOrder: INSPECTION_ORDER.background });
+    // Only the management marks fade as a whole; everything else in the stand and the countryside is kept as drawn.
+    ins.fader = createMaterialFader([currentBuild.rootGroup],
+      { keep: (obj) => !isInspectionMarkObject(obj), renderOrder: INSPECTION_ORDER.background });
+    ins.hider = createStandTreeHider({ standBatches: currentBuild.pickableTreeMeshes, assetLayer: currentBuild.assetLayer });
     ins.attachments += 1;
+    refreshInspectionBlockers(ins, true);
     setInspectionProgress(ins, ins.progress);
   }
 
@@ -1290,6 +1310,12 @@ export function createView25dRenderer() {
       ins.fader.restore();
       ins.fader = null;
     }
+    if (ins.hider) {
+      ins.hider.restore();
+      ins.hider = null;
+    }
+    ins.blockerAngles = null;
+    ins.blockerKey = null;
     if (ins.layer) {
       ins.layer.dispose(); // also takes its group out of the scene
       ins.layer = null;
@@ -1412,6 +1438,10 @@ export function createView25dRenderer() {
       },
       layer: null,
       fader: null,
+      hider: null,
+      blockerAngles: null,
+      blockerKey: null,
+      blockerRefreshes: 0,
       raf: 0,
       timer: 0,
       flying: false,
@@ -1789,6 +1819,7 @@ export function createView25dRenderer() {
 
     onControlsChange = () => {
       clampControlsTarget();
+      if (inspection) refreshInspectionBlockers(inspection, false); // walking round: other trees come into / leave the way
       // During a T snap the held tree's pill follows its crown; any other camera move hides the pill (anchored to a crown
       // that just moved on screen) and ends the hold.
       if (hoverHold && snapInfo.animating) showHoverFor(hoverHold.pick);
@@ -2190,6 +2221,9 @@ export function createView25dRenderer() {
         ...getCropInspectionState(),
         layer: inspection && inspection.layer ? inspection.layer.stats() : null,
         fader: inspection && inspection.fader ? inspection.fader.stats() : null,
+        hider: inspection && inspection.hider ? inspection.hider.stats() : null,
+        assetHidden: currentBuild && currentBuild.assetLayer ? currentBuild.assetLayer.stats().hidden : null,
+        blockerRefreshes: inspection ? inspection.blockerRefreshes : 0,
         flights: inspection ? inspection.flights : 0,
         attachments: inspection ? inspection.attachments : 0,
         controls: controls ? { enabled: controls.enabled, enablePan: controls.enablePan, mouseButtons: { ...controls.mouseButtons },

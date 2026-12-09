@@ -3681,6 +3681,8 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
   const centreDist = new Float32Array(records.length);
   let updates = 0;
   let lastView = null;
+  // Tree ids left out of every batch while the in-stand inspection draws its own copies of them (setHidden); null = none.
+  let hidden = null;
 
   function writeBuckets() {
     for (const g of groups.values()) {
@@ -3690,6 +3692,7 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
       }
       for (const idx of g.members) {
         const rec = records[idx];
+        if (hidden && hidden.has(rec.treeId)) continue;
         const b = g.buckets[lods[idx]];
         const n = b.count;
         b.lookup.push(rec.pick);
@@ -3822,6 +3825,7 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
       drawnBatches,
       bySpecies,
       batchMeshes: meshes.length,
+      hidden: hidden ? hidden.size : 0,
       updates,
       lastView,
       rules: ASSET_LOD_RULES,
@@ -3833,7 +3837,17 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
     return null;
   }
 
-  return { updateLod, setUniformLod, stats, lodOf, meshes, pickMeshes, records };
+  // ids: a Set of tree ids to leave out of the batches (the in-stand inspection draws them itself), or null to draw every
+  // tree again. Only rewrites instance data, like a LOD change.
+  function setHidden(ids) {
+    const next = ids && ids.size > 0 ? new Set(ids) : null;
+    if (!next && !hidden) return false;
+    hidden = next;
+    writeBuckets();
+    return true;
+  }
+
+  return { updateLod, setUniformLod, setHidden, stats, lodOf, meshes, pickMeshes, records };
 }
 
 // Triangulate a convex/simple ground polygon fan using 1:1 right-handed (xM, elevationM, -zM) scene coordinates.

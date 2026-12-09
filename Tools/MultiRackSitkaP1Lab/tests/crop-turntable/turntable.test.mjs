@@ -24,7 +24,7 @@ import {
   CAMERA_KEY_STEPS, DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_LABELS, GHOST_OPACITY, GHOST_STRENGTHS, INSPECTION_DISPLAY,
   INSPECTION_ORDER, MAX_KEY_GOAL_AHEAD_RAD, NEIGHBOUR_RADIUS_M, VIEW_MODES, applyCameraStep, keyGlideAzimuth, buildTurntableModel, cameraKeyStep, contextCaveat, createInspectionLayer,
   createMaterialFader, createResourceTracker, easeInOutCubic, flightPose, groundRadiusOf, inspectionFraming, inspectionTreeSets,
-  returnDurationMs, shortestAngleDelta,
+  returnDurationMs, shortestAngleDelta, blockingTreeIds, createStandTreeHider,
 } from '../../src/Ui/multi/map/view25d/turntable.js';
 import * as TurntableModule from '../../src/Ui/multi/map/view25d/turntable.js';
 import { BoxGeometry, Group, InstancedMesh, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
@@ -657,7 +657,7 @@ check('tree sets: the Crop Tree and drawn competitors are solid, near neighbours
   for (const id of ['R1-200', 'R1-101', 'R1-020', 'R1-777']) assert.ok(!sets.solid.has(id) && !sets.ghost.has(id), id + ' is not kept');
 });
 
-check('the layer draws the real models: solid trees at full detail, ghosts at middle detail, distant trees not at all', () => {
+check('the layer draws the real models: solid trees at full detail, ghosts at middle detail, other trees only once in the way', () => {
   const stand = standFixture();
   const layer = openLayer(stand);
   const s = layer.stats();
@@ -672,10 +672,69 @@ check('the layer draws the real models: solid trees at full detail, ghosts at mi
   }
   const counts = instanced.reduce((n, m) => n + m.count, 0);
   // Solid asset batch: 3 trees x 2 primitives; ghost asset: 1 tree x 2 primitives x 2 passes; procedural: 1 solid, 1 ghost x 2
-  // passes; stump: 1.
+  // passes; stump: 1. The faded copies of the far tree R1-200 (asset 2 primitives + procedural 1, two passes each) start empty.
   assert.equal(counts, 3 * 2 + 1 * 2 * 2 + 1 + 1 * 2 + 1);
-  assert.ok(!instanced.some((m) => m.count === 0));
+  const empty = instanced.filter((m) => m.count === 0);
+  assert.equal(empty.length, 6, 'faded copies wait, empty and hidden, until a tree is in the way');
+  assert.ok(empty.every((m) => m.visible === false));
+  assert.equal(s.fadedTrees, 0);
+  assert.equal(s.fadeableTrees, 1, 'R1-200 is the only other tree the stand draws');
+  assert.deepEqual([...layer.coveredTreeIds()].sort(), ['R1-001', 'R1-005', 'R1-009', 'R1-040', 'R1-100', 'R1-102', 'R1-105'],
+    'the stand hides its own copies of exactly the trees the layer draws');
+  // Once R1-200 stands in the way its copies show; R1-101 has no stand copy, so it is never claimed.
+  const shown = layer.setFaded(new Set(['R1-200', 'R1-101']));
+  assert.deepEqual([...shown], ['R1-200']);
+  assert.equal(empty.reduce((n, m) => n + m.count, 0), 6, 'R1-200 drawn faded: 2 asset primitives + 1 procedural, two passes each');
+  assert.ok(empty.every((m) => m.visible === true));
+  assert.ok(layer.coveredTreeIds().has('R1-200') && layer.stats().fadedTrees === 1);
+  layer.setFaded(new Set());
+  assert.ok(empty.every((m) => m.count === 0 && m.visible === false) && !layer.coveredTreeIds().has('R1-200'), 'and go again once out of the way');
   layer.dispose();
+});
+
+check('trees in the way: only other trees whose crowns hide the inspected trees or their floor from this angle', () => {
+  // Crop Tree at (0, 0), 20 m tall; one other tree 15 m to the east, one 15 m to the west, one far north; camera from the east.
+  const t = (treeId, xM, zM, extra = {}) => ({ treeId, xM, zM, heightM: 20, radiusM: 2.5, crownBaseM: 8, ...extra });
+  const m = { crop: t('C', 0, 0), competitors: [], neighbours: [], stumps: [], neighbourRadiusM: 9.5,
+    others: [t('E', 15, 0), t('W', -15, 0), t('N', 0, 40), t('LOW', 13, 0, { heightM: 3, crownBaseM: 0.5, radiusM: 1 })] };
+  const fromEast = { azimuthRad: Math.PI / 2, polarRad: (50 * Math.PI) / 180 }; // camera on +x, 40 degrees above the ground
+  const ids = blockingTreeIds(m, fromEast);
+  assert.ok(ids.has('E'), 'the tree between the camera and the Crop Tree fades');
+  assert.ok(!ids.has('W'), 'the tree behind the Crop Tree stays');
+  assert.ok(!ids.has('N'), 'a tree off to the side stays');
+  const fromWest = blockingTreeIds(m, { azimuthRad: -Math.PI / 2, polarRad: fromEast.polarRad });
+  assert.ok(fromWest.has('W') && !fromWest.has('E'), 'walking round swaps which tree is in the way');
+  const overhead = blockingTreeIds(m, { azimuthRad: 0, polarRad: 0 });
+  assert.equal(overhead.size, 0, 'straight down nothing outside the floor disc covers it');
+  const overhang = blockingTreeIds({ ...m, others: [t('O', 12.5, 0, { radiusM: 3 })] }, { azimuthRad: 0, polarRad: 0 });
+  assert.ok(overhang.has('O'), 'straight down a crown reaching over the floor disc fades');
+  assert.deepEqual([...blockingTreeIds(m, fromEast)], [...ids], 'deterministic');
+  assert.equal(blockingTreeIds({ ...m, others: [] }, fromEast).size, 0);
+  assert.equal(blockingTreeIds(null, fromEast).size, 0);
+  // The real fixture: R1-101 just outside the radius, seen from beyond it, is in the way; R1-200 far off is not.
+  const fx = blockingTreeIds(model, { azimuthRad: Math.PI / 2, polarRad: (55 * Math.PI) / 180 });
+  assert.ok(fx.has('R1-101') && !fx.has('R1-200'));
+});
+
+check('the stand hides only the trees handed to it and puts every instance back exactly', () => {
+  const stand = standFixture();
+  const [proc, stumps, proxy, lodBatch] = stand.standBatches;
+  const before = [proc, stumps, proxy, lodBatch].map((b) => b.instanceMatrix.array.slice());
+  const assetCalls = [];
+  const assetLayer = { setHidden: (ids) => assetCalls.push(ids ? [...ids].sort() : null) };
+  const hider = createStandTreeHider({ standBatches: stand.standBatches, assetLayer });
+  assert.equal(hider.stats().batches, 2, 'drawn procedural and stump batches; never the pick proxy or the asset LOD batch');
+  assert.equal(hider.setHidden(new Set(['R1-005', 'R1-105'])), 2);
+  const zero = (b, i) => b.instanceMatrix.array.slice(i * 16, i * 16 + 16).every((v) => v === 0);
+  assert.ok(!zero(proc, 0) && zero(proc, 1) && !zero(proc, 2) && zero(stumps, 0));
+  assert.deepEqual(assetCalls.pop(), ['R1-005', 'R1-105'], 'asset trees are left out by the asset layer itself');
+  assert.equal(hider.setHidden(new Set(['R1-200'])), 1);
+  assert.ok(!zero(proc, 1) && zero(proc, 2) && !zero(stumps, 0), 'a tree back out of the way is drawn again with its own matrix');
+  assert.equal(hider.restore(), true);
+  assert.equal(hider.restore(), false);
+  assert.equal(assetCalls.pop(), null);
+  [proc, stumps, proxy, lodBatch].forEach((b, i) => assert.deepEqual([...b.instanceMatrix.array], [...before[i]], 'exactly as before'));
+  assert.equal(hider.setHidden(new Set(['R1-005'])), 0, 'a restored hider does nothing');
 });
 
 check('ghosts are two-pass silhouettes at the chosen strength; floor marks fade in with the flight; nothing is pickable', () => {
@@ -685,13 +744,14 @@ check('ghosts are two-pass silhouettes at the chosen strength; floor marks fade 
   const depth = all.filter((o) => o.renderOrder === INSPECTION_ORDER.ghostDepth);
   const colour = all.filter((o) => o.renderOrder === INSPECTION_ORDER.ghostColour);
   assert.equal(depth.length, colour.length);
-  assert.ok(depth.length === 3, 'asset bark + foliage, procedural crown');
+  assert.ok(depth.length === 6, 'asset bark + foliage, procedural crown; the same again for the faded copies of other trees');
   for (const m of depth) assert.ok(m.material.colorWrite === false && m.material.depthWrite === true, 'depth pass writes depth only');
   for (const m of colour) assert.ok(m.material.colorWrite !== false && m.material.depthWrite === false && m.material.transparent, 'colour pass');
   assert.ok(INSPECTION_ORDER.footprint < INSPECTION_ORDER.dot && INSPECTION_ORDER.dot < INSPECTION_ORDER.ghostDepth && INSPECTION_ORDER.ghostDepth < INSPECTION_ORDER.ghostColour);
   assert.ok(INSPECTION_ORDER.ghostColour < 45, 'the stand competitor badges (render order 45) stay on top');
-  // At progress 0 nothing but the solid trees shows (they match the stand trees underneath).
-  assert.ok(colour.every((m) => m.visible === false));
+  // At progress 0 the ghosts are fully opaque: the stand hides its own copies, so the picture is the stand as it was.
+  assert.ok(colour.every((m) => m.material.opacity === 1));
+  assert.ok(colour.filter((m) => m.count > 0).every((m) => m.visible === true));
   const footprints = all.filter((o) => o.renderOrder === INSPECTION_ORDER.footprint);
   assert.equal(footprints.length, 1 + 3 + 2, 'one true crown footprint per drawn tree (Crop Tree, 3 competitors, 2 neighbours)');
   assert.ok(footprints.every((o) => o.material.opacity === 0));
@@ -707,7 +767,7 @@ check('ghosts are two-pass silhouettes at the chosen strength; floor marks fade 
   }
   assert.equal(layer.setGhostStrength('loud'), false);
   layer.setProgress(0.5);
-  for (const m of colour) assert.equal(m.material.opacity, GHOST_OPACITY.firm * 0.5);
+  for (const m of colour) assert.equal(m.material.opacity, GHOST_OPACITY.firm * 0.5 + 0.5, 'half way between opaque and the ghost strength');
   // Solid copies stay solid: same opacity / transparency as the stand's own materials.
   const solid = all.filter((o) => o.isInstancedMesh && o.renderOrder === 0);
   assert.ok(solid.length > 0 && solid.every((m) => m.material.opacity === 1 && m.material.transparent === false));
