@@ -1214,11 +1214,12 @@ export function createView25dRenderer() {
     return { w, h, left, top, width, height };
   }
 
-  // The framed pose for a view mode, facing from `azimuthRad`. Orthographic: the zoom makes the framing's visible half-height
-  // fit the free area (not the whole view), so nothing framed hides under the page's floating controls.
-  function inspectionPose(ins, viewMode, azimuthRad) {
+  // The framed pose for a view mode, looking from the given camera angles (kept as they are: only the target and zoom
+  // change). Orthographic: the zoom makes the framing's visible half-height fit the free area (not the whole view), so
+  // nothing framed hides under the page's floating controls.
+  function inspectionPose(ins, viewMode, azimuthRad, polarRad) {
     const free = inspectionFreeArea(ins);
-    const f = inspectionFraming(ins.model, viewMode, free.width / free.height);
+    const f = inspectionFraming(ins.model, viewMode, free.width / free.height, polarRad);
     const x = ins.model.crop.xM;
     const z = sceneZFromWorldZ(ins.model.crop.zM);
     return {
@@ -1348,7 +1349,7 @@ export function createView25dRenderer() {
     ins.phase = 'open';
     ins.keyGoal = null;
     controls.enabled = true;
-    controls.minPolarAngle = INSPECTION_DISPLAY.minPolarRad;
+    controls.minPolarAngle = ins.minPolarRad;
     controls.maxPolarAngle = MAX_POLAR_RAD;
     drawNow();
   }
@@ -1418,6 +1419,9 @@ export function createView25dRenderer() {
       attachments: 0,
       keyGoal: null,
     };
+    // The camera keeps the angle it opened from, so a view steeper than the inspection's usual limit (overhead, or opened
+    // from 2D) stays reachable instead of being tipped over on arrival.
+    ins.minPolarRad = Math.min(INSPECTION_DISPLAY.minPolarRad, ins.saved.pose.polarRad);
     if (ins.crownAidPaused) primitives.setCrownOpacity(false); // before the fader records and the layer clones the materials
     inspection = ins;
     attachInspectionScene();
@@ -1430,7 +1434,7 @@ export function createView25dRenderer() {
       if (inspection !== ins || ins.phase !== 'preparing') return;
       ins.phase = 'opening';
       ins.preparedMs = Number((performance.now() - ins.openedAtMs).toFixed(1));
-      const to = inspectionPose(ins, ins.viewMode, ins.saved.pose.azimuthRad + INSPECTION_DISPLAY.approachTurnRad);
+      const to = inspectionPose(ins, ins.viewMode, ins.saved.pose.azimuthRad, ins.saved.pose.polarRad);
       flyInspection(ins, ins.saved.pose, to, 0, 1, ins.reducedMotion ? 0 : INSPECTION_DISPLAY.flightMs, () => settleInspection(ins));
     };
     // spec.prepare === false skips the wait (Node tests only; the page never passes it).
@@ -1553,14 +1557,15 @@ export function createView25dRenderer() {
     return true;
   }
 
-  // Whole trees <-> Floor close-up: a short glide to the new framing, keeping the side the player has walked round to.
+  // Whole trees <-> Floor close-up: a short glide to the new framing, keeping the side and the angle the player is looking
+  // from (only the aim height and zoom change).
   function setCropInspectionView(mode) {
     const ins = inspection;
     if (!ins || ins.phase !== 'open' || !Object.values(VIEW_MODES).includes(mode)) return false;
     ins.viewMode = mode;
     ins.keyGoal = null;
     const from = poseNow();
-    const to = inspectionPose(ins, mode, from.azimuthRad);
+    const to = inspectionPose(ins, mode, from.azimuthRad, from.polarRad);
     flyInspection(ins, from, to, 1, 1, ins.reducedMotion ? 0 : INSPECTION_DISPLAY.reframeMs, () => settleInspection(ins));
     return true;
   }
@@ -1576,9 +1581,9 @@ export function createView25dRenderer() {
     const now = poseNow();
     const base = ins.keyGoal || now;
     const { w, h } = containerSize();
-    const f = inspectionFraming(ins.model, ins.viewMode, w / h);
+    const f = inspectionFraming(ins.model, ins.viewMode, w / h, base.polarRad);
     const next = applyCameraStep({ azimuthRad: base.azimuthRad, polarRad: base.polarRad, halfHeightM: baseHalfHeight / base.zoom }, step, {
-      minPolarRad: INSPECTION_DISPLAY.minPolarRad,
+      minPolarRad: ins.minPolarRad,
       maxPolarRad: MAX_POLAR_RAD,
       minHalfHeightM: Math.max(f.minHalfHeightM, baseHalfHeight / MAX_ZOOM),
       maxHalfHeightM: Math.min(Math.max(f.maxHalfHeightM, f.minHalfHeightM), baseHalfHeight / MIN_ZOOM),

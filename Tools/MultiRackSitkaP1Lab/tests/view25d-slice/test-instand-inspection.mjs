@@ -156,6 +156,8 @@ const renderersBefore = renderersMade;
 const before = sceneSnapshot();
 const camBefore = camState();
 const controlsBefore = JSON.stringify(d().cropInspection.controls);
+const anglesBefore = { polar: d().camera.polarAngleDeg, azimuth: d().camera.azimuthAngleDeg };
+const sameAngle = (x, y) => Math.abs(((x - y + 540) % 360) - 180) < 0.05;
 
 // ---- 1. Open (reduced motion: lands at once) -------------------------------------------------------------------------
 let ended = [];
@@ -201,6 +203,8 @@ ok(c.enablePan === false && c.mouseButtons.LEFT === c.mouseButtons.RIGHT && c.en
 const cam = d().camera;
 ok(Math.abs(cam.target[0] - CROP_X) < 0.01 && Math.abs(cam.target[2] + CROP_Z) < 0.01 && cam.target[1] > 5 && cam.zoom > 1.5,
   `camera framed on the Crop Tree (target ${cam.target.join(', ')}, zoom ${cam.zoom})`);
+ok(sameAngle(cam.polarAngleDeg, anglesBefore.polar) && sameAngle(cam.azimuthAngleDeg, anglesBefore.azimuth),
+  `opening keeps the camera angle: only the aim and zoom change (polar ${anglesBefore.polar} -> ${cam.polarAngleDeg}, azimuth ${anglesBefore.azimuth} -> ${cam.azimuthAngleDeg})`);
 
 // ---- 2. While open ---------------------------------------------------------------------------------------------------
 const zoomOpen = d().camera.zoom;
@@ -219,7 +223,9 @@ let ghostOpacity = null;
 groupNamed('crop-inspection').traverse((o) => { if (o.renderOrder === 34) ghostOpacity = o.material.opacity; });
 ok(ghostOpacity === null || ghostOpacity === GHOST_OPACITY.firm, 'ghost silhouettes now draw at 22 %');
 const targetWhole = d().camera.target[1];
+const polarWhole = d().camera.polarAngleDeg;
 ok(a.setCropInspectionView(VIEW_MODES.floorCloseUp) && d().camera.target[1] < targetWhole, 'Floor close-up aims lower, at the floor');
+ok(sameAngle(d().camera.polarAngleDeg, polarWhole), 'Floor close-up keeps the camera tilt');
 
 // ---- 3. Close: exact restore -----------------------------------------------------------------------------------------
 // The inspection's own resources: every material (clones and floor-mark materials) and the floor-mark geometries. The tree
@@ -286,6 +292,10 @@ a.openCropInspection(spec({ reducedMotion: false, startOverhead: true }));
 runFrames(performance.now() + 1);
 const startCam = d().camera;
 ok(startCam.polarAngleDeg < 1 && Math.abs(startCam.azimuthAngleDeg - 90) < 2, `from 2D the flight starts overhead, west up (polar ${startCam.polarAngleDeg}, azimuth ${startCam.azimuthAngleDeg})`);
+runFrames(performance.now() + INSPECTION_DISPLAY.flightMs + 50);
+const landedCam = d().camera;
+ok(a.getCropInspectionState().phase === 'open' && landedCam.polarAngleDeg < 1 && Math.abs(landedCam.azimuthAngleDeg - 90) < 2,
+  `from 2D the camera stays looking straight down like the map, only closing in (polar ${landedCam.polarAngleDeg}, azimuth ${landedCam.azimuthAngleDeg})`);
 a.closeCropInspection({ immediate: true });
 ok(!a.getCropInspectionState().active && d().camera.overhead === true, 'closing returns to the overhead start (the page then switches back to 2D)');
 a.setCamera({ kind: 'overhead', on: false });

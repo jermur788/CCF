@@ -294,6 +294,21 @@ check('framing is deterministic; Floor close-up aims lower and closer than Whole
   assert.ok(groundRadiusOf(model) >= NEIGHBOUR_RADIUS_M);
 });
 
+check('framing keeps the camera angle it is given (opening never tilts the view) and still fits the group at that angle', () => {
+  const R = groundRadiusOf(model);
+  const deg = (d) => (d * Math.PI) / 180;
+  for (const polar of [1e-4, deg(30), deg(55), Math.PI * 0.44]) {
+    for (const mode of [VIEW_MODES.wholeTrees, VIEW_MODES.floorCloseUp]) {
+      const f = inspectionFraming(model, mode, 16 / 9, polar);
+      assert.equal(f.polarRad, polar, 'the given camera angle is kept');
+      assert.ok(Number.isFinite(f.halfHeightM) && f.halfHeightM > 0 && f.maxHalfHeightM > f.halfHeightM);
+      if (mode === VIEW_MODES.wholeTrees) assert.ok(2 * f.halfHeightM >= 2 * R * Math.cos(polar), 'floor disc fits at ' + polar);
+    }
+  }
+  assert.equal(inspectionFraming(model, VIEW_MODES.wholeTrees, 16 / 9, Number.NaN).polarRad, INSPECTION_DISPLAY.wholeTreesPolarRad, 'no angle: fallback');
+  assert.ok(!('approachTurnRad' in INSPECTION_DISPLAY), 'no extra turn on the way in');
+});
+
 check('Whole trees fits the tallest tree plus its badge and the floor disc from any side, at any aspect', () => {
   const R = groundRadiusOf(model);
   const tallest = Math.max(model.crop.heightM, ...model.competitors.map((c) => c.tree.heightM), ...model.neighbours.map((t) => t.heightM));

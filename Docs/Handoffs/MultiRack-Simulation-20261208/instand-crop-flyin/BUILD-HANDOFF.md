@@ -175,6 +175,26 @@ Not verified: real-GPU timing. In software WebGL the first open from 2D spent ab
 
 Not independently re-reviewed since `98d9964b`.
 
+## Owner playtest follow-up 2 (2026-12-09)
+
+Owner feedback:
+1. The camera angle should not change when "Inspect in the stand" is pressed.
+2. The forest fades far too much.
+
+| Change | Where |
+|---|---|
+| **The camera keeps its angle.** Opening only moves the aim to the Crop Tree and zooms; the tilt and the side the player looks from stay exactly as they were. The 20° approach turn and the fixed 62° / 48° opening tilts are gone; `inspectionFraming` takes the camera's own angle and frames the group for it (62° / 48° remain only as a fallback when no angle is given). The Whole trees / Floor close-up toggle also keeps the angle and only changes the aim height and zoom. Closing glides straight back the same way. | `turntable.js` `inspectionFraming`, `INSPECTION_DISPLAY`; `adapter.js` `inspectionPose`, `openCropInspection`, `setCropInspectionView` |
+| **From 2D it stays looking straight down,** as the map was, only closing in. The orbit / arrow-key limit is relaxed to the opening angle (`ins.minPolarRad`) so a steeper-than-usual view is not tipped over on arrival; the player can still tilt with the mouse or arrows. | `adapter.js` `settleInspection`, `stepCropInspectionCamera` |
+| **Background raised from 12 % to 50 %.** At 35 % the faint stand trees nearly disappeared against the dark rack floor; at 50 % the rest of the stand and the countryside read clearly but sit behind the solid Crop Tree group. Near-neighbour ghosts keep their own Subtle / Medium / Firm strengths. | `turntable.js` `INSPECTION_DISPLAY.backgroundOpacity` |
+
+Checks:
+- `turntable.test.mjs`: 40 checks PASS (new: framing keeps the given angle at 0°–79°, fits the floor disc, no approach turn).
+- U25: 75 assertions (new: opening keeps polar and azimuth; Floor close-up keeps the tilt; from 2D it lands still overhead).
+- Slice runner: 25/25. Release build: 0 warnings, 0 errors. Module graph: PASS. `git diff --check` clean; `.p0ref` unchanged; protected ports free.
+- Headless Edge smoke: 25/25, including K1 (from 2.5D the angle is unchanged: 40° tilt / 22° side before and after) and K2 (from 2D still overhead). Console clean; GPU geometries flat at 69 over 20 cycles.
+
+Not independently re-reviewed since `98d9964b`.
+
 ## Next step
 
 Independent review (GPT-6.2 Sol or Gemini 4 Neon) on a fresh read-only thread, writing `INDEPENDENT-REVIEW.md` in this folder on `review/multi-2d-instand-crop-flyin-v1`. No merge without the single integrator.

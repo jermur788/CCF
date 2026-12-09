@@ -54,16 +54,17 @@ export const INSPECTION_DISPLAY = Object.freeze({
   dotStemFactor: 1.5, // the dot is a little wider than the stem so it shows round a solid trunk
   groundMarginM: 1.5,
   badgeLiftM: 1.6, // same lift as the stand's competitor badges, so whole-tree framing keeps them in view
-  // Camera angles in the inspection (radians off vertical). The stand view's own limits still apply.
+  // Fallback camera angles (radians off vertical) for framing when no camera angle is given. The inspection itself keeps the
+  // angle the player was already looking from: opening, the Whole trees / Floor close-up toggle and closing only move and
+  // zoom the camera, never tilt or turn it.
   wholeTreesPolarRad: (62 * Math.PI) / 180,
   floorCloseUpPolarRad: (48 * Math.PI) / 180,
-  minPolarRad: 0.2, // about 11 degrees off vertical
-  // Extra turn while gliding in, so the camera comes "down and around" onto the tree instead of straight in.
-  approachTurnRad: (20 * Math.PI) / 180,
+  minPolarRad: 0.2, // about 11 degrees off vertical (keyboard / mouse limit, unless the view opened steeper than this)
   flightMs: 900,
   reframeMs: 380,
-  // How faint everything outside the inspection stays (the rest of the stand and the countryside): still there, far back.
-  backgroundOpacity: 0.12,
+  // How faint everything outside the inspection stays (the rest of the stand and the countryside): clearly still there,
+  // pushed back behind the Crop Tree group.
+  backgroundOpacity: 0.5,
   // Longest the open waits, before the camera moves, for the stand's tree textures to finish decoding (then it warms the
   // see-through shaders and flies regardless).
   prepareMaxMs: 1200,
@@ -304,13 +305,16 @@ export function groundRadiusOf(model) {
 // Whole trees: aim at mid-height and show the floor disc plus the tallest tree and its badge from any side. With the camera
 // polarRad off vertical, a tree of height h covers h * sin(polar) on screen and the floor disc 2R * cos(polar), so the union
 // spans 2R cos + top sin, centred top/2 above the ground. Floor close-up: aim just above the floor with the disc filling the
-// view, so tall tops run off the top edge.
-export function inspectionFraming(model, viewMode, aspect) {
+// view, so tall tops run off the top edge. cameraPolarRad (optional) is the angle the camera keeps; without it the fallback
+// angle for the view mode is used.
+export function inspectionFraming(model, viewMode, aspect, cameraPolarRad) {
   const D = INSPECTION_DISPLAY;
   const R = groundRadiusOf(model);
   const a = isNumber(aspect) && aspect > 0.3 ? aspect : 1.6;
   const closeUp = viewMode === VIEW_MODES.floorCloseUp;
-  const polarRad = closeUp ? D.floorCloseUpPolarRad : D.wholeTreesPolarRad;
+  const polarRad = isNumber(cameraPolarRad) && cameraPolarRad >= 0 && cameraPolarRad < Math.PI / 2
+    ? cameraPolarRad
+    : closeUp ? D.floorCloseUpPolarRad : D.wholeTreesPolarRad;
   let targetY;
   let halfHeightM;
   if (closeUp) {
