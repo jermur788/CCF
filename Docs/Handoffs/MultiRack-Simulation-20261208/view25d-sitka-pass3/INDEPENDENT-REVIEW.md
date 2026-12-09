@@ -356,3 +356,57 @@ Use the `NODE_OPTIONS=--no-warnings "$HOME/.local/share/vite-plus/bin/node" --in
 - R3 ran on the candidate with the geometry blob length guard updated to `4 * Math.ceil(1390808 / 3)`. It prints the selected foliage primitive's texture key with each SHA-256. A fresh process with `rejectGeometry = false` gives the clean control.
 - The mounted probe used the first half of `tests/view25d-slice/test-scots-pine-adapter-readiness.mjs` through `mountCase`, evaluated via Node stdin with `import.meta.url` set to the original test file URL. It added a parked SITKA3 group ahead of the existing classifier using the PNG data URI lengths `'data:image/png;base64,'.length + 4 * Math.ceil(t.embeddedBytes / 3)` from the four embedded provenance records. The test frame adds live oak and beech, paired Sitka/oak Felled and standing NaturalDead stems, and one decay-stage `-1` log per species. Release `core` while `packs` and `sitka3` are parked, and read `assets.sitka3`, `counts.assetStumps`, `counts.assetSnags`, `counts.assetLogs` and drawn ground. Release SITKA3 alone and repeat, with a second run rejecting the edge-impostor image. The base control uses the same added frame records and keeps `packs` parked.
 - For R7, use the R4 scene and node imports, with `crownBaseM: 1.7` and the same edge tree ID/position. Use an orthographic camera with planes `[-16, 16, 9, -9, -500, 500]` at 1920×1080 with `pxPerM: 60`. Let `dir` be the original R4 view direction and `right = normalize(up × dir)`. Set the camera target to the asset record crown centre shifted along `right` by `16 + rec.crownRadiusM + 1.01` metres, and put the camera 60 m along `dir` from that target. Call `updateLod` with the camera's projection times view matrix. Compare slots 2 and 3 by projecting vertices with each mesh's instance transform. For the in-view parts of the far foliage, use barycentric steps of 0.05 per triangle and sample the unmodified Pass 3 needle atlas alpha at the interpolated UV. The sample quoted in R7 is at projected `(-0.990559, -0.528182)`, UV `(0.675005, 0.050001)`.
+
+
+## Delta re-review of Repair 2 (2f010315)
+
+- **Task** — `multi-2d-sitka-pass3-assets-v1`
+- **Candidate** — `2f01031579dc495ad61ee13d7167cb8f427c5efc`, sole parent `7c33255e02f14d843293734da1bb64abb98c2be5`
+- **Base and integration target** — `origin/integration/2d-sim` at `503556ee737b166789fbb439a58581877d40197c`
+- **Review parent** — `0bf9b9273b7938a81e501415cda416fd8293d29f`
+- **Project context** — `9d69b0eaee81f1d222ff6c139ecb2ab885afde1d`. Independent, read-only review of the implementation.
+
+### Findings from Repair 1
+
+Source and test paths below are relative to `Tools/MultiRackSitkaP1Lab/`.
+
+| Finding | Verdict | Independent evidence |
+|---|---|---|
+| R6 — minor, pending SITKA3 downgrades deadwood | **PASS** | Mounted the real adapter with the fake renderer from the earlier review. The frame contained a living tree, stump, snag and log for each of Sitka and oak. Released all 16 CORE images with the four SITKA3 and 12 workshop-pack images still parked. Asset stump/snag/log/living-tree counts were **[2,2,2,1]** on Repair 2, **[1,1,1,1]** on Repair 1 and **[2,2,2,2]** on base. Living Sitka remained hidden on the feature revisions. Releasing SITKA3 alone brought Repair 2 to **[2,2,2,2]** with one additional rebuild. Rejecting only the edge-impostor image also gave **[2,2,2,2]**, with Pass 1 materials and CORE ready. The deadwood call follows CORE readiness at `src/Ui/multi/map/view25d/geometry.js:5983` and `:6010`. |
+| R7 — major, panning briefly replaces a large crown with the tiny impostor | **PASS** | Reused the original 40° polar / 22° azimuth camera and 410.4 px edge Sitka. Move the camera target right by 16 m half-width + 3.42 m crown radius + 1.01 m, placing the centre 0.01 m beyond the full off-screen margin. The far and tiny models have maximum NDC X **−0.95362** and **−1.00592**, respectively, against the left clip edge at −1. The on-screen → just past the margin → fully off-screen → return sequence was **[0,2,2,0]** on Repair 2 and base, and **[0,3,3,0]** on Repair 1. A fully off-screen crown tested at **39, 44, 49, 44, 39, 44, 49 px** took **[3,3,2,2,3,3,2]** on Repair 2, confirming entry and exit hysteresis at `src/Ui/multi/map/view25d/geometry.js:4010`. |
+| R8 — minor, active-use diagnostic and stale triangle table | **PASS** for the reported readiness cases | At cold startup and with CORE alone ready, the mounted mixed scene showed living Sitka hidden and reported **hidden / inUse false / selected true**. Both groups ready gave **pass3 / true / true** and visible Pass 3 material. Rejecting one SITKA3 image gave **pass1 / false / false** and visible Pass 1 material. CORE failure followed by SITKA3 success gave **procedural / false / true** and still one rebuild. The selected `mature` triangle arrays are **[8118,2230,768,120]** under `sitka3` and **[10414,2786,718]** under `models`, with the fallback counts separately exposed. Repair 1 reports `inUse: true` in both the hidden and procedural cases and always reports the Pass 1 generic table. See `src/Ui/multi/map/view25d/geometry.js:2594`, `:2711` and `:2759`. |
+
+**D-1 is owner-confirmed.** The 2026-12-09 Repair 2 authorisation confirms applying the 2026-12-06 derived far-LOD method to Pass 3. The Pass 3 variant keeps the trunk, drops crown branch tubes and retains every third LOD1 foliage card at ×1.5, yielding 768 / 832 / 736 triangles for interior / edge / open. Verified the confirmation in `BUILD-HANDOFF.md:38` and `src/Ui/multi/map/view25d/assets/sitka3-provenance.json:3` and its generation at `src/Ui/multi/map/view25d/assets/pack-sitka3.py:442`.
+
+### New review notes
+
+- **Minor, non-blocking — asset diagnostics describe readiness even in a scene with zero living Sitka.** `src/Ui/multi/map/view25d/geometry.js:2594`, `:2763`, `:2786` and `src/Ui/multi/map/view25d/adapter.js:1721`. Mount an oak-only frame and release CORE and SITKA3. The asset diagnostic returns `inUse: true` and `draws: 'pass3'` with zero Sitka records or materials drawn. The `inUse` result for this empty-Sitka case predates the delta. The new `draws` field also goes absent if the SITKA3 geometry payload fails to decode, even when the stand visibly draws Pass 1 and the triangle table correctly says `models`. Reproduce by throwing from `atob` on the SITKA3 geometry blob of base64 length `4 * ceil(1390808 / 3)` in a cold mount, then release CORE. The asset diagnostic reports `state: 'unavailable'` with no `draws` value. These limits affect the diagnostic contract only. Both scenes render the expected trees.
+- **Nit — the U25 pan distance description is 1 m too large.** `tests/view25d-slice/test-sitka-pass3-assets.mjs:258` and `:283`. The fixture adds 0.01 m beyond its `crownRadiusM + 1` test margin. The log describes 1.01 m beyond that margin. The assertion drives a valid boundary case.
+
+### Regression and cost checks
+
+- The Repair 2 U25 source was run against the exact Repair 1 modules and provenance using a Node stdin wrapper. The wrapper logged failed assertions and continued in memory so the first failure could not mask the rest. Both R7 assertions, the R6 assertion and all four R8 assertions failed on Repair 1. All seven passed under the same wrapper on Repair 2, and the unmodified candidate suite independently passed **45/45**.
+- The previous R4 bark-ray grid and original branch ray were replayed. Both repairs resolved **6,045 of 6,045** opaque-bark rays and returned one tree hit on the original branch ray. Base missed 315 of 5,457 bark rays and returned zero hits on that branch-ray sample.
+- The 432-tree orthographic probe reproduced **331,776** submitted triangles at 100 px and **372,712** at 200 px on both repairs, against **310,176** and **368,080** on base. With all centres far off-screen at 100 px, Repair 2 submits **331,776** against Repair 1's **51,840** and base's **310,176**. The increase over Repair 1 follows removal of the all-off-screen impostor shortcut. This is **1.07×** the base triangle count for the same off-screen stand. At 35 px off-screen both repairs submit **51,840**, against **310,176** on base. These are submitted tree triangles. Frame time, fill and GPU memory were unmeasured.
+- The less detailed slot 2 just beyond the on-screen margin and loss of a forced LOD during a scene rebuild are pre-existing base behaviours. The turntable suite passed **30/30** on both heads.
+
+### Required gates
+
+Commands ran inside `Tools/MultiRackSitkaP1Lab` in exact detached test checkouts, except Git ref and diff commands. Node ran with `NODE_OPTIONS=--no-warnings`.
+
+| Check | Result |
+|---|---|
+| Fetch and Git identity | `git fetch origin` matched all four specified refs. Candidate sole parent is Repair 1. Protected `origin/main` observed at `bdeb6a324acaf4129c10fb0846faac8b64974360`. |
+| Release build | `/usr/bin/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` with SDK **8.0.133** passed with **0 warnings, 0 errors**. |
+| Module graph | `node build/2d-gate/module-graph.mjs` under **v26.14.0** passed with **41 modules**, acyclic, all reachable, one module script tag. |
+| Packer | `python3 -I -B src/Ui/multi/map/view25d/assets/pack-sitka3.py --workshop <read-only workshop> --check` passed for the block and JSON. SITKA3 is byte-identical to Repair 1 at **5,292,259 bytes**, SHA-256 `2b56ef287907273c06c14263f7ef20df7fae468a86102162af1e29a5e87947b9`. |
+| Legacy generated blocks | ASSET, GROUND, PINE, TREES, HEDGEROW, DEADWOOD and REGEN are each byte-identical to base and match the fingerprints above. |
+| Targeted Node suites | Ran `tests/view25d-slice/test-*.mjs`, `tests/view25d-assets/test-*.mjs`, `tests/view25d-hedgerows/test-*.mjs`, `tests/view25d-management-graphics/test-mg-units.mjs` and `tests/crop-turntable/turntable.test.mjs`. Candidate **28 PASS, 3 FAIL**, base **27 PASS, 3 FAIL**. U25 **45/45**, adapter readiness **27/27**, picking **13/13**, turntable **30/30**. The external DEADWOOD/REGEN workshop comparisons in the payload suite were skipped on both revisions because its default paths were absent. |
+| Write fence and whitespace | All five Repair 2 paths and all 11 paths from base meet the fence. `git diff --check` passed for both ranges and the working trees. The three detached checkouts remained clean. |
+| Core reference | The copied, ignored `.p0ref/SitkaLab.Core.dll` matched SHA-256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` before and after the checks. The full copied directory matched the donor. |
+| Listening ports | No TCP listener on `:33767`, `:43649` or `:46593` at either check. |
+| Excluded gates | Full `2d-gate.sh`, screenshot matrices, `Core.Tests`, `Phase1Save.Tests`, `selftest.sh`, `build-p0-core-ref.sh` and Unity were skipped. Browser appearance and owner workshop visual sign-off remain outstanding. |
+
+The full normalized output and exit status of the three failures matched on both test checkouts. `test-asset-geometry.mjs:237` expects a procedural Scots pine. `test-asset-log-orientation.mjs:37` dereferences a null model after the three legacy log assertions. `test-mg-units.mjs` fails the same 4/119 assertions: GR-U01, the crown-height envelope with the same 1.7 m excess, SP-U14 and UC-U10.
+
+INTEGRATION DECISION: APPROVE
