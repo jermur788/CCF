@@ -69,7 +69,11 @@ const element = (tag) => {
   };
 };
 globalThis.window = { ...evt, devicePixelRatio: 1 };
-globalThis.document = { ...evt, createElement: element, getElementById: () => null, querySelector: () => null, activeElement: null };
+// The page's "Reduce crown opacity" button: the adapter wires its click listener on mount; the test clicks it by hand.
+const crownButton = { listeners: [], pressed: 'false', addEventListener(t, f) { if (t === 'click') this.listeners.push(f); },
+  removeEventListener(t, f) { this.listeners = this.listeners.filter((g) => g !== f); }, setAttribute(k, v) { if (k === 'aria-pressed') this.pressed = v; },
+  click() { for (const f of [...this.listeners]) f(); } };
+globalThis.document = { ...evt, createElement: element, getElementById: (id) => (id === 'view25d-crown-opacity' ? crownButton : null), querySelector: () => null, activeElement: null };
 globalThis.getComputedStyle = (x) => x.style;
 // Animation frames are queued and run by hand, so the test chooses where the flight is.
 const frames = new Map();
@@ -310,6 +314,69 @@ ok(camState() === cam3 && sameAs({ ...before3, materials: shared3, visible: new 
   ok(Math.abs(d().camera.target[0] - CROP_X) < 0.01, 'the camera still orbits the Crop Tree itself');
   a.closeCropInspection();
   ok(d().cropInspection.viewOffset === null && camState() === camBeforeInsets, 'close clears the shift and restores the camera exactly');
+}
+
+// ---- 6c. Review repairs -----------------------------------------------------------------------------------------------------
+// (a) "Reduce crown opacity" on: the Crop Tree and competitors are still solid while inspecting; the aid is back on after close.
+{
+  crownButton.click();
+  ok(crownButton.pressed === 'true' && d().crownOpacity.reduced === true, 'Reduce crown opacity switched on before inspecting');
+  const beforeAid = sceneSnapshot();
+  const camAid = camState();
+  a.openCropInspection(spec());
+  let solidCrowns = [];
+  groupNamed('crop-inspection').traverse((o) => { if (o.isInstancedMesh && o.renderOrder === 0 && /crown/.test(o.material.name)) solidCrowns.push(o.material); });
+  ok(solidCrowns.length > 0 && solidCrowns.every((m) => m.opacity === 1 && m.transparent === false && m.depthWrite === true),
+    `with the crown aid on, the ${solidCrowns.length} solid crown copies are fully opaque while inspecting`);
+  crownButton.click();
+  ok(crownButton.pressed === 'true', 'the crown aid button does nothing while inspecting');
+  a.closeCropInspection();
+  ok(d().crownOpacity.reduced === true && d().crownOpacity.crownMaterials.every((m) => m.opacity < 1 && m.depthWrite === false) && sameAs(beforeAid).length === 0 && camState() === camAid,
+    'after close the crown aid is back on (36 %) and every material and the camera are exactly as before');
+  crownButton.click();
+  ok(d().crownOpacity.reduced === false, 'and it still toggles off normally');
+}
+// (b) A held arrow key (fast repeat) only ever turns the camera in the key's direction.
+{
+  a.openCropInspection(spec({ reducedMotion: false }));
+  runFrames(performance.now() + 5000);
+  ok(a.getCropInspectionState().phase === 'open', 'landed (animated open)');
+  let prev = d().camera.azimuthAngleDeg;
+  let backwards = 0, moved = 0;
+  for (let i = 0; i < 30; i++) {
+    a.stepCropInspectionCamera('ArrowRight', {});
+    runFrames(performance.now() + 30);
+    const az = d().camera.azimuthAngleDeg;
+    const delta = ((az - prev + 540) % 360) - 180;
+    if (delta < -1e-6) backwards += 1;
+    moved += delta;
+    prev = az;
+  }
+  runFrames(performance.now() + 1000);
+  ok(backwards === 0 && moved > 20, `30 fast Right Arrow repeats: ${backwards} backward frames, ${moved.toFixed(1)} degrees turned to the right`);
+  a.closeCropInspection({ immediate: true });
+}
+// (c) Fading stand trees write no depth while they fade (no sudden reveal); restored on close.
+{
+  a.openCropInspection(spec({ reducedMotion: false }));
+  runFrames(performance.now() + 550);
+  let trunk = null;
+  standRoot().traverse((o) => { if (!trunk && /^trunk:/.test(o.name)) trunk = o; });
+  ok(trunk && trunk.material.opacity < 1 && trunk.material.opacity > 0 && trunk.material.depthWrite === false, 'mid-flight: a fading trunk is see-through and writes no depth');
+  a.closeCropInspection({ immediate: true });
+  ok(trunk.material.depthWrite === true && trunk.material.opacity === 1 && trunk.material.transparent === false, 'after close the trunk material is opaque and writes depth again');
+}
+// (d) The stand starts drawing other racks mid-inspection: the inspection closes at once and says why.
+{
+  ended = [];
+  const camD = camState();
+  a.openCropInspection(spec());
+  a.render({ ...frameOf(5), visibleAreas: [areas[0]] });
+  await flush();
+  ok(!a.getCropInspectionState().active && ended.join() === 'stand-changed' && !groupNamed('crop-inspection') && camState() === camD,
+    'other racks drawn mid-inspection: closed at once (reason "stand-changed"), camera restored');
+  a.render(frameOf(6));
+  await flush();
 }
 
 // ---- 7. 20 open / close cycles ----------------------------------------------------------------------------------------

@@ -22,7 +22,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   CAMERA_KEY_STEPS, DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_LABELS, GHOST_OPACITY, GHOST_STRENGTHS, INSPECTION_DISPLAY,
-  INSPECTION_ORDER, NEIGHBOUR_RADIUS_M, VIEW_MODES, applyCameraStep, buildTurntableModel, cameraKeyStep, contextCaveat, createInspectionLayer,
+  INSPECTION_ORDER, MAX_KEY_GOAL_AHEAD_RAD, NEIGHBOUR_RADIUS_M, VIEW_MODES, applyCameraStep, keyGlideAzimuth, buildTurntableModel, cameraKeyStep, contextCaveat, createInspectionLayer,
   createMaterialFader, createResourceTracker, easeInOutCubic, flightPose, groundRadiusOf, inspectionFraming, inspectionTreeSets,
   returnDurationMs, shortestAngleDelta,
 } from '../../src/Ui/multi/map/view25d/turntable.js';
@@ -392,6 +392,25 @@ check('keyboard: camera steps stay inside the polar and zoom clamps, so the came
   assert.ok(Math.abs(around.azimuthRad - 2 * Math.PI) < 1e-9, '24 presses walk a full 360 degrees round the tree');
 });
 
+check('keyboard glide (review repair): a fast key repeat never turns the camera the wrong way round', () => {
+  for (const dir of [1, -1]) {
+    const step = dir * CAMERA_KEY_STEPS.azimuthRad;
+    let current = 0.3;
+    let goal = null;
+    for (let i = 0; i < 60; i++) {
+      goal = keyGlideAzimuth(current, goal, step);
+      const ahead = shortestAngleDelta(current, goal);
+      assert.ok(Math.sign(ahead) === dir && Math.abs(ahead) <= MAX_KEY_GOAL_AHEAD_RAD + 1e-12, 'goal ahead in the key direction, capped');
+      // The eased glide restarts every repeat and only gets a small part of the way before the next press.
+      const next = flightPose({ x: 0, y: 0, z: 0, zoom: 1, polarRad: 1, azimuthRad: current }, { x: 0, y: 0, z: 0, zoom: 1, polarRad: 1, azimuthRad: goal }, easeInOutCubic(30 / 160)).azimuthRad;
+      assert.ok(dir * (next - current) > 0, 'moved in the key direction at repeat ' + i);
+      current = next;
+    }
+  }
+  assert.ok(MAX_KEY_GOAL_AHEAD_RAD < Math.PI, 'the cap stays under half a turn');
+  assert.equal(keyGlideAzimuth(1, null, CAMERA_KEY_STEPS.azimuthRad), 1 + CAMERA_KEY_STEPS.azimuthRad, 'a single press is one plain step');
+});
+
 // ---- Resource tracker -------------------------------------------------------------------------------------------------------
 function fakeResource(log, name) {
   return { name, disposeCount: 0, dispose() { this.disposeCount += 1; log.push(name); } };
@@ -472,6 +491,8 @@ check('the fader fades every drawn object except kept floor objects, hidden obje
   assert.equal(f.shared.transparent, true);
   assert.equal(f.already.opacity, 0.21, 'a see-through material fades from its own opacity');
   assert.ok(Math.abs(f.foliage.alphaTest - 0.225) < 1e-12, 'leaf cut-out threshold scales with the opacity');
+  assert.equal(f.shared.depthWrite, false, 'a fading object writes no depth, so it cannot hide the floor marks and ghosts behind it');
+  assert.equal(f.floor.depthWrite, true, 'the kept floor still writes depth');
   assert.equal(f.floor.opacity, 1);
   assert.equal(f.floor.transparent, false);
   assert.equal(f.sharedWithFloor.opacity, 1, 'a material the floor also uses is never faded');

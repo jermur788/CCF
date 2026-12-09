@@ -398,6 +398,17 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
+// The most a keyboard glide's goal may run ahead of the camera. It stays well under half a turn, so the eased glide (which
+// takes the short way round) always moves in the direction of the key, however fast the key repeats.
+export const MAX_KEY_GOAL_AHEAD_RAD = Math.PI / 2;
+
+// Azimuth goal for one more key step while a glide may still be under way: the turn still to go (currentRad -> pendingGoalRad,
+// or none) plus this step, capped at MAX_KEY_GOAL_AHEAD_RAD either way. Pure.
+export function keyGlideAzimuth(currentRad, pendingGoalRad, stepRad) {
+  const remaining = Number.isFinite(pendingGoalRad) ? shortestAngleDelta(currentRad, pendingGoalRad) : 0;
+  return currentRad + clamp(remaining + stepRad, -MAX_KEY_GOAL_AHEAD_RAD, MAX_KEY_GOAL_AHEAD_RAD);
+}
+
 // view: { azimuthRad, polarRad, halfHeightM } around the target (halfHeightM = visible half-height; smaller is closer);
 // limits: { minPolarRad, maxPolarRad, minHalfHeightM, maxHalfHeightM } (the same clamps the mouse controls use, so the camera
 // never goes below the floor). Returns the next view.
@@ -479,7 +490,8 @@ function materialsOf(obj) {
 // exactly on restore(). options.keep(obj) -> true leaves an object (and every material it uses) alone: the forest floor, the
 // racks and the competitor badges stay as they are. Objects that are already hidden (pick proxies, empty LOD batches) are left
 // alone too, and are never shown by restore().
-// setAmount(a): 1 = as before, 0 = gone. Materials keep their own opacity scaled by a, become transparent while a < 1, and
+// setAmount(a): 1 = as before, 0 = gone. Materials keep their own opacity scaled by a, become transparent and stop writing
+// depth while a < 1, and
 // scale a positive alphaTest with a (a leaf cut-out compares opacity x texture alpha, so an unscaled threshold would make the
 // foliage vanish all at once). At a = 0 the objects are also hidden, so they cost nothing to draw.
 // The stand shares materials between many objects, so each material is recorded and restored once.
@@ -524,6 +536,9 @@ export function createMaterialFader(roots, options = {}) {
         m.needsUpdate = true;
       }
       m.opacity = s.opacity * a;
+      // A fading object writes no depth: a half-gone foreground trunk must not keep hiding the floor marks and ghosts drawn
+      // after it and then uncover them all at once when it finally disappears.
+      m.depthWrite = a < 1 ? false : s.depthWrite;
       // Keep a positive threshold positive, so the cut-out shader variant never changes mid-fade.
       if (s.alphaTest > 0) m.alphaTest = Math.max(1e-3, s.alphaTest * a);
     }

@@ -98,11 +98,13 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
             onQuickMark: handleQuickMark,
             initialFrame: buildMapFrame(),
             onContextLost: () => {
-              // A lost context tears the stand view down (and any inspection with it): free the page first.
-              endCropInspectionUi();
+              // A lost context tears the stand view down (and any inspection with it): free the page first, and give keyboard
+              // focus back to the opener (the inspection's Close button it was on is gone).
+              const wasInspecting = Boolean(endCropInspectionUi());
               switchViewMode('2d').then(() => {
                 showView25dNotice('WebGL2 context lost — returned automatically to 2D Map.');
                 announce('WebGL2 context lost — returned automatically to 2D Map.');
+                if (wasInspecting) focusCropInspectOpener();
               });
             },
           });
@@ -155,6 +157,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   let inspectModulePromise = null;
   let cropInspection = null; // { fromMode, treeId, mod, inerted } while an inspection is open
   let cropInspectionOpening = false;
+  let cropInspectionCancelled = false; // Esc pressed while an open was still loading
 
   // The selected tree when it is a living Crop Tree whose engine competition report is loaded; otherwise null (no open control).
   function cropInspectTarget() {
@@ -183,29 +186,23 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (target) button.setAttribute('aria-label', 'Inspect in the stand: fly in to Crop Tree ' + treeLabel(target.treeId) + ' with its competitors and near neighbours');
   }
 
-  // Display inputs only, one entry per rack of the woodland, active rack first: { areaId, label, items }. A rack whose detail
-  // the page has loaded gives the frame items the map uses (from the built frame when the map shows it, otherwise from the same
-  // buildAreaFrame); a rack the page has not loaded gives no items, and the model reports the context as incomplete. This never
-  // fetches and never changes which racks the stand shows: single-rack view loads the visible rack only, on purpose, and that
-  // loader is left alone. Racks share one world position frame, so a neighbour across a rack line is still a neighbour.
-  // Plus the engine report's topFive entries, unchanged and in engine order.
+  // Display inputs only, one entry per rack of the woodland, active rack first: { areaId, label, items }. Only the racks the
+  // stand view actually draws give items (the frame items the map uses), because the inspection keeps and redraws the stand's
+  // own trees: footprints from a rack the stand does not draw would have no tree above them. A rack the stand does not draw
+  // gives no items, and the model then reports the context as incomplete (the controls say so). This never fetches and never
+  // changes which racks the stand shows. Racks share one world position frame, so a neighbour across a drawn rack line is
+  // still a neighbour. Plus the engine report's topFive entries, unchanged and in engine order.
   function cropInspectFrameData(target) {
     const frame = buildMapFrame();
     const racks = [];
     if (frame.activeArea && frame.activeArea.areaId === target.areaId) {
-      const built = new Map([frame.activeArea, ...(frame.visibleAreas || [])].map((a) => [a.areaId, a]));
-      let ctx = null;
-      racks.push({ areaId: target.areaId, label: rackName(target.areaId), items: frame.activeArea.items });
+      const drawn = Array.isArray(frame.visibleAreas) && frame.visibleAreas.length > 0 ? frame.visibleAreas : [frame.activeArea];
+      const built = new Map(drawn.map((a) => [a.areaId, a]));
+      const active = built.get(target.areaId) || frame.activeArea;
+      racks.push({ areaId: target.areaId, label: rackName(target.areaId), items: active.items });
       for (const area of allAreas()) {
         if (area.areaId === target.areaId) continue;
-        let rack = built.get(area.areaId) || null;
-        if (!rack) {
-          const view = areaView(area.areaId); // null when the page has not loaded this rack's detail
-          if (view) {
-            if (!ctx) ctx = mapAreaContext(deadwoodLifecycle(), currentJuvenile());
-            rack = buildAreaFrame(view, ctx);
-          }
-        }
+        const rack = built.get(area.areaId) || null;
         racks.push({ areaId: area.areaId, label: rackName(area.areaId), items: rack ? rack.items : [] });
       }
     }
@@ -304,7 +301,16 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     const target = cropInspectTarget();
     if (!target) return;
     cropInspectionOpening = true;
+    cropInspectionCancelled = false;
     const fromMode = activeViewMode;
+    // Esc while the module or the stand view is still loading cancels the open (see onKeyDown): leave the page as it was.
+    const cancelledNow = async () => {
+      if (!cropInspectionCancelled) return false;
+      if (fromMode === '2d' && activeViewMode === '25d') await switchViewMode('2d');
+      announce('Inspection cancelled.');
+      focusCropInspectOpener();
+      return true;
+    };
     try {
       let mod;
       try {
@@ -315,8 +321,10 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
         announce('The stand inspection could not be loaded.');
         return;
       }
+      if (await cancelledNow()) return;
       if (activeViewMode !== '25d') {
         await switchViewMode('25d');
+        if (await cancelledNow()) return;
         if (activeViewMode !== '25d') {
           announce('The stand inspection needs the 2.5D stand view, which is not available in this browser right now.');
           return;
@@ -353,6 +361,17 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       announce('Flying in to Crop Tree ' + model.crop.label + '. Esc or Close glides back to the stand view.');
     } finally {
       cropInspectionOpening = false;
+      cropInspectionCancelled = false;
+    }
+  }
+
+  // While an open is still loading (module import, 2D -> 2.5D switch) the inspection already owns the keyboard: Esc cancels the
+  // open and nothing reaches the page's own Escape layers (which would close the tree card and drop its unsent Fell draft),
+  // and no page shortcut runs.
+  function onCropInspectionOpeningKey(event) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cropInspectionCancelled = true;
     }
   }
 
@@ -376,11 +395,12 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   async function onCropInspectionEnded(ins, { reason }) {
     if (cropInspection !== ins) return;
     endCropInspectionUi();
+    const why = reason === 'stand-changed' ? 'The racks shown changed, so the inspection closed. ' : 'Inspection closed. ';
     if (ins.fromMode === '2d' && activeViewMode === '25d') {
       await switchViewMode('2d');
-      announce('Inspection closed. Back to the 2D map.');
+      announce(why + 'Back to the 2D map.');
     } else {
-      announce('Inspection closed. Back to the stand view.');
+      announce(why + 'Back to the stand view.');
     }
     if (reason !== 'destroyed') focusCropInspectOpener();
   }
@@ -2967,6 +2987,10 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     // The Crop Tree inspection sits above everything else on the page; it takes every key while it is open.
     if (isCropInspectionOpen()) {
       onCropInspectionKey(event);
+      return;
+    }
+    if (cropInspectionOpening) {
+      onCropInspectionOpeningKey(event);
       return;
     }
     // Slice 4: while the encyclopedia is open it is the top layer: Esc closes it (focus returns to whatever opened it) and every

@@ -110,6 +110,28 @@ Open the printed `http://127.0.0.1:<port>/s/<token>/` URL with `multi` added on 
 2. Click a living crown, then **Retain as Crop Tree**. Once the Competitors list fills, click **Inspect in the stand**.
 3. Try it from both the 2D map and the 2.5D view.
 
+## Repair round 1 (after `INDEPENDENT-REVIEW.md` at review head `9bffe957`: NEEDS CHANGES)
+
+| # | Finding | Repair | Proof |
+|---|---|---|---|
+| 1 | High: Esc during the 2D→2.5D load reached the tree-card Escape and dropped the selection and its unsent draft. | `main.js`: while an open is still loading, the inspection owns the keyboard. Esc sets a cancel flag (and no page Escape layer or shortcut runs). The open checks the flag after each await, returns to 2D if it had switched, announces "Inspection cancelled." and refocuses the opener. | Browser R1: tick a competitor, open from 2D, press Esc at once. Selection "Rack 2 · Tree 40" and the tick both survive; the page is back in 2D. |
+| 2 | High: a fast-repeating Right Arrow could pile the glide goal past 180° and turn left. | `turntable.js` `keyGlideAzimuth`: the next goal is measured from the camera's current azimuth (remaining turn + step), capped at ±90° (`MAX_KEY_GOAL_AHEAD_RAD`). The eased glide's short-way-round turn is therefore always in the key direction. | Unit check over 60 repeats in both directions. U25: 30 repeats at 30 ms give 0 backward frames. |
+| 3 | Medium: racks the stand does not draw fed footprints and dots without tree models, and a later rack change kept a stale model. | `main.js` `cropInspectFrameData` takes items only from the racks the stand draws (`frame.visibleAreas`, else the active rack). Undrawn racks give no items, so the context reads incomplete and the caveat shows. `adapter.js` records the drawn-rack key on open. If a rebuild draws other racks, the inspection closes at once with exact restore and reason `stand-changed`, and the page announces why. | U25 (d). |
+| 4 | Medium: with "Reduce crown opacity" on, the solid copies inherited the 36% crowns. | `adapter.js` pauses the aid (`primitives.setCrownOpacity(false)`) before the fader records and the layer clones, and switches it back on after the exact restore. The button stays pressed and inert meanwhile. | U25 (a): solid crown copies at opacity 1, opaque, writing depth. After close the aid is back at 36% and every material and the camera are exact. |
+| 5 | Medium: fading foreground trees still wrote depth and hid floor marks and ghosts until they vanished. | `createMaterialFader`: while the amount is below 1, faded materials write no depth; `restore()` puts `depthWrite` back exactly. | Unit fader check. U25 (c): mid-flight trunk is see-through with depthWrite false; after close it is opaque with depthWrite true. |
+| 6 | Low: context loss dropped keyboard focus. | `main.js`: the context-loss fallback refocuses the opener after the switch to 2D when an inspection was open. | Source (context loss not forced in this round). |
+
+Gates after the repair:
+- Release build: 0 warnings, 0 errors.
+- Module graph: PASS.
+- `turntable.test.mjs`: 38 checks PASS.
+- Slice runner `SKIP_DRIVE=1`: 25/25, with U25 at 60 assertions.
+- `git diff --check`: clean.
+- `.p0ref`: unchanged.
+- Protected ports: free.
+
+Real-browser smoke re-run (same throwaway driver plus R1): **22/22 PASS**. GPU geometries stay flat from cycle 1 to cycle 20 (69), and the console stays clean.
+
 ## Next step
 
 Independent review (GPT-6.2 Sol or Gemini 4 Neon) on a fresh read-only thread, writing `INDEPENDENT-REVIEW.md` in this folder on `review/multi-2d-instand-crop-flyin-v1`. No merge without the single integrator.

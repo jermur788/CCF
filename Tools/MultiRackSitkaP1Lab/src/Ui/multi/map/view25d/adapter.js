@@ -11,7 +11,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
 import { buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { competitorToggleFor } from './competitor-badges.js';
-import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, VIEW_MODES, applyCameraStep, cameraKeyStep, createInspectionLayer, createMaterialFader, easeInOutCubic, flightPose, inspectionFraming, returnDurationMs } from './turntable.js';
+import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, VIEW_MODES, applyCameraStep, cameraKeyStep, createInspectionLayer, createMaterialFader, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs } from './turntable.js';
 
 const DEFAULT_POLAR_RAD = (40 * Math.PI) / 180; // ~40 deg off vertical (within 35-45 deg requirement)
 const DEFAULT_AZIMUTH_RAD = (22 * Math.PI) / 180;
@@ -186,6 +186,12 @@ export function isInspectionFloorObject(obj, groundMeshes) {
   if (INSPECTION_FLOOR_NAME.test(name)) return true;
   if (name === 'competitor-badges') return true;
   return Boolean(obj.isLineSegments && name === '');
+}
+// Which racks a frame draws (the same choice as buildStandScene / updateSurround), as one comparable key.
+export function visibleAreaKeyOf(frame) {
+  if (!frame) return '';
+  const areas = Array.isArray(frame.visibleAreas) && frame.visibleAreas.length > 0 ? frame.visibleAreas : (frame.activeArea ? [frame.activeArea] : []);
+  return areas.map((a) => a && a.areaId).join(',');
 }
 // From flat 2D the inspection starts straight overhead, turned like the 2D map (west up, north right): with the camera on the
 // east side of its target (azimuth 90 degrees) screen-up points west.
@@ -588,7 +594,10 @@ export function createView25dRenderer() {
     updateSurround(frame);
     fitSunToBounds(currentBuild.bounds);
     if (renderer) renderer.shadowMap.needsUpdate = true;
-    attachInspectionScene();
+    // The inspection model holds the trees of the racks drawn when it opened. If the stand now draws other racks, those
+    // footprints would no longer match the trees on screen: close at once (exact restore) and let the page say so.
+    if (inspection && inspection.areaKey !== visibleAreaKeyOf(frame)) finishCropInspection('stand-changed', false);
+    else attachInspectionScene();
     if (inspection) return; // the inspection owns the camera until it closes
 
     if (pendingFocusAreaId && currentBuild.areaBounds.has(pendingFocusAreaId)) {
@@ -1362,6 +1371,10 @@ export function createView25dRenderer() {
       viewMode: Object.values(VIEW_MODES).includes(spec.viewMode) ? spec.viewMode : DEFAULT_VIEW_MODE,
       reducedMotion: Boolean(spec.reducedMotion),
       insets: inspectionInsetsOf(spec.viewInsets),
+      areaKey: visibleAreaKeyOf(lastFrame),
+      // The page's "Reduce crown opacity" aid is paused while inspecting (the Crop Tree and competitors must be solid) and
+      // switched back on after the exact restore.
+      crownAidPaused: Boolean(crownOpacityReduced && primitives && typeof primitives.setCrownOpacity === 'function'),
       onEnd: typeof spec.onEnd === 'function' ? spec.onEnd : null,
       phase: 'opening',
       progress: 0,
@@ -1390,6 +1403,7 @@ export function createView25dRenderer() {
       attachments: 0,
       keyGoal: null,
     };
+    if (ins.crownAidPaused) primitives.setCrownOpacity(false); // before the fader records and the layer clones the materials
     inspection = ins;
     attachInspectionScene();
     // Inspecting turns round the Crop Tree: no panning, and either mouse button orbits.
@@ -1406,6 +1420,7 @@ export function createView25dRenderer() {
     if (!ins) return;
     cancelInspectionFlight(ins);
     detachInspectionScene();
+    if (ins.crownAidPaused && primitives && !primitives.disposed) primitives.setCrownOpacity(true);
     const c = ins.saved.controls;
     if (controls) {
       controls.mouseButtons = { ...c.mouseButtons };
@@ -1483,7 +1498,8 @@ export function createView25dRenderer() {
     if (!ins || ins.phase !== 'open') return false;
     const step = cameraKeyStep(key, modifiers);
     if (!step) return false;
-    const base = ins.keyGoal || poseNow();
+    const now = poseNow();
+    const base = ins.keyGoal || now;
     const { w, h } = containerSize();
     const f = inspectionFraming(ins.model, ins.viewMode, w / h);
     const next = applyCameraStep({ azimuthRad: base.azimuthRad, polarRad: base.polarRad, halfHeightM: baseHalfHeight / base.zoom }, step, {
@@ -1492,7 +1508,10 @@ export function createView25dRenderer() {
       minHalfHeightM: Math.max(f.minHalfHeightM, baseHalfHeight / MAX_ZOOM),
       maxHalfHeightM: Math.min(Math.max(f.maxHalfHeightM, f.minHalfHeightM), baseHalfHeight / MIN_ZOOM),
     });
-    const goal = { ...base, polarRad: next.polarRad, azimuthRad: next.azimuthRad, zoom: baseHalfHeight / next.halfHeightM };
+    // The turn is measured from where the camera is now, capped ahead of it, so a fast key repeat can never pile the goal up
+    // past half a turn (the glide would then take the short way round, backwards).
+    const azimuthRad = keyGlideAzimuth(now.azimuthRad, ins.keyGoal ? ins.keyGoal.azimuthRad : null, step.azimuthRad);
+    const goal = { ...base, polarRad: next.polarRad, azimuthRad, zoom: baseHalfHeight / next.halfHeightM };
     ins.keyGoal = goal;
     flyInspection(ins, poseNow(), goal, 1, 1, ins.reducedMotion ? 0 : INSPECTION_KEY_GLIDE_MS, () => settleInspection(ins));
     return true;
