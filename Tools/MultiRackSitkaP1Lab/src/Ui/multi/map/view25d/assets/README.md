@@ -195,7 +195,7 @@ Sources, hashes, triangle counts, envelopes and the licence note are in `hedgero
 `pack-hedgebank.py` (stdlib, imports the `pack-assets.py` helpers by path) converts the owner-approved Hedgerow Foundation
 kit from the workshop `Hedgerow-Foundation-20261209` (OWNER APPROVED + LOCKED 2026-12-09) into its own
 `GENERATED HEDGEBANK PAYLOAD` block (`HEDGEBANK_PAYLOAD_META`, `HEDGEBANK_PAYLOAD_BLOB_BASE64`, `HEDGEBANK_PAYLOAD_TEXTURES`),
-inserted right after the HEDGEROW block and before DEADWOOD. ASSET, GROUND, PINE, TREES, SITKA3, HEDGEROW, DEADWOOD and REGEN
+inserted right after the HEDGEROW block and before DEADWOOD. ASSET, GROUND, PINE, TREES, HEDGEROW, DEADWOOD and REGEN
 stay byte-identical (each still matches its own provenance pin) and REGEN stays last. It is a presentation-only countryside
 surround asset: a modular sod bank with a thorny shrub layer, never simulated, picked or saved.
 

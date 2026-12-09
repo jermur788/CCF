@@ -58,13 +58,13 @@ ok(blockOf('HEDGEROW').end <= hb.begin && hb.end <= geometryText.indexOf('// ===
   geometryText.trimEnd().endsWith('// ==== END GENERATED REGEN PAYLOAD ==== //'),
   'HEDGEBANK block sits right after HEDGEROW and before DEADWOOD; REGEN stays last');
 const pins = [['ASSET', 'provenance.json'], ['GROUND', 'ground-provenance.json'], ['PINE', 'pine-provenance.json'], ['TREES', 'trees-provenance.json'],
-  ['SITKA3', 'sitka3-provenance.json'], ['HEDGEROW', 'hedgerow-provenance.json'], ['DEADWOOD', 'deadwood-provenance.json'], ['REGEN', 'regen-provenance.json']];
+  ['HEDGEROW', 'hedgerow-provenance.json'], ['DEADWOOD', 'deadwood-provenance.json'], ['REGEN', 'regen-provenance.json']];
 for (const [name, file] of pins) {
   const p = JSON.parse(readFileSync(join(view25d, 'assets', file), 'utf8'));
   const b = blockOf(name);
   assert.equal(sha(Buffer.from(b.text, 'utf8')), p.output.generatedBlockSha256, name + ' block still matches ' + file);
 }
-ok(true, 'all 8 existing generated blocks (ASSET, GROUND, PINE, TREES, SITKA3, HEDGEROW, DEADWOOD, REGEN) still match their provenance SHA-256 pins');
+ok(true, 'all 7 existing generated blocks (ASSET, GROUND, PINE, TREES, HEDGEROW, DEADWOOD, REGEN) still match their provenance SHA-256 pins');
 
 const EXPECTED = {
   full_a: [3774, 1422, 476], full_b: [3588, 1418, 510], field_low: [3818, 1220, 530], gappy: [3616, 1456, 646], endcap: [1918, 720, 266],

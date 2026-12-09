@@ -13,10 +13,6 @@
 //   DBH, crown base and crown radius exactly, the trunk foot sits on the drawn ground (no floating trunk);
 // - draw calls: aliased art variants (one approved Sitka / oak model) share one bucket group, at most 3 batches per LOD;
 // - disposal: every realistic geometry, material and texture is released exactly once (the shared pine normal map once).
-// Sitka Pass 3 (multi-2d-sitka-pass3-assets-v1): the TREES block itself is unchanged and still checked byte for byte, but at
-// runtime the SITKA3 block replaces its Sitka models (test-sitka-pass3-assets.mjs covers SITKA3 in full). Here: Sitka
-// modelFor resolves to the SITKA3 models, oak / beech still to TREES; the stand transforms use each record's own model
-// reference (Sitka growth forms carry their own reference dimensions).
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -109,28 +105,20 @@ const primitives = G.createSharedPrimitives();
 const assets = primitives.assets;
 ok(SPECIES.every((sp) => assets.speciesReady(sp) && assets.hasSpecies(sp)) && assets.diagnostics().trees.state === 'decoded',
   'Node (no image decoder): speciesReady + hasSpecies for sitka / oak / beech, trees block decoded');
-const sitka3 = G.decodeSitka3Payload();
-// (Pass 3 reuses the workshop file names, so the SITKA3 models are told apart by their reference radius and triangle counts.)
-ok(VARIANTS.every((v) => [0, 1, 2].every((lod) => {
-  const m = assets.modelFor('sitka-spruce', v, lod), s3 = sitka3.models[`sitka-spruce:${v}:${lod}`];
-  return m.source === s3.source && m.triangles === s3.triangles && m.reference.crownRadiusM === 2.63 &&
-    m.triangles !== trees.models[`sitka-spruce:${v}:${lod}`].triangles;
-})) &&
-  ['sessile-oak', 'beech'].every((sp) => VARIANTS.every((v) => [0, 1, 2].every((lod) => assets.modelFor(sp, v, lod).source === trees.models[`${sp}:${v}:${lod}`].source))),
-  'modelFor(oak / beech) resolves to the TREES realistic models; modelFor(sitka) to the SITKA3 Pass 3 models (same keys, replaced in place)');
-const barkMats = new Set(), foliageMats = new Set();
-for (const sp of ['sessile-oak', 'beech']) for (const v of VARIANTS) for (const lod of [0, 1, 2]) for (const p of assets.modelFor(sp, v, lod).primitives) {
-  (p.role === 'foliage' ? foliageMats : barkMats).add(p.material);
+ok(SPECIES.every((sp) => VARIANTS.every((v) => [0, 1, 2].every((lod) => assets.modelFor(sp, v, lod).source === trees.models[`${sp}:${v}:${lod}`].source))),
+  'modelFor(sitka / oak / beech) resolves to the realistic models (same keys as V2, replaced in place)');
+const barkMats = new Set(), foliageMats = new Set(), impostorMats = new Set();
+for (const sp of SPECIES) for (const v of VARIANTS) for (const lod of [0, 1, 2]) for (const p of assets.modelFor(sp, v, lod).primitives) {
+  (p.texture.endsWith('-impostor') ? impostorMats : p.role === 'foliage' ? foliageMats : barkMats).add(p.material);
 }
-ok(barkMats.size === 2 && foliageMats.size === 2 && [...barkMats].every((m) => /^asset-.*-realistic-bark$/.test(m.name) && m.vertexColors) &&
-  [...foliageMats].every((m) => m.alphaTest === 0.45 && m.side === 2 && m.vertexColors && m.transparent === false),
-  `oak / beech: one realistic bark + one foliage material per species shared by every variant and LOD (${[...barkMats].map((m) => m.name).join(', ')})`);
+ok(barkMats.size === 3 && foliageMats.size === 3 && impostorMats.size === 0 && [...barkMats].every((m) => /^asset-.*-realistic-bark$/.test(m.name) && m.vertexColors) &&
+  [...foliageMats].every((m) => m.alphaTest === 0.45 && m.side === 2 && m.vertexColors && m.transparent === false) &&
+  assets.modelFor('sitka-spruce', 'mature', 2).primitives.find((p) => p.texture === 'sitka-spruce-foliage').material === assets.modelFor('sitka-spruce', 'mature', 0).primitives.find((p) => p.texture === 'sitka-spruce-foliage').material,
+  `one realistic bark + one foliage material per species shared by every variant and LOD, the derived Sitka far LOD included (${[...barkMats].map((m) => m.name).join(', ')}); no impostor material`);
 ok(assets.deadwoodFor('sitka-spruce', 'stump-fresh').primitives.every((p) => !p.material.vertexColors),
   'the V2 deadwood fallbacks keep their non-vertex-colour V2 bark material (no black untinted deadwood)');
 const diag = assets.diagnostics();
-// V2 Sitka bark (deadwood fallback), the TREES pass-1 Sitka bark (kept as the Pass 3 fallback) and the Sitka Pass 3 stem
-// bark and branch materials.
-ok(diag.trees.sharedNormals.length === 4 && diag.trees.sharedNormals.every((s) => s.texture === 'scots-pine-bark-normal'),
+ok(diag.trees.sharedNormals.length === 2 && diag.trees.sharedNormals.every((s) => s.texture === 'scots-pine-bark-normal'),
   `Sitka bark materials take their normal map from the pine group (${diag.trees.sharedNormals.map((s) => s.material).join(', ')})`);
 
 // ---- 3. Engine-driven scaling + ground contact in a stand ----------------------------------------------------------
@@ -151,13 +139,12 @@ let maxErr = 0, worstFoot = 0, recs = 0;
 for (const item of area.items) {
   const rec = layer.records.find((r) => r.treeId === item.treeId);
   const dims = { heightM: item.heightM, dbhM: item.dbhCm / 100, crownRadiusM: item.radiusM, crownBaseM: item.crownBaseM, groundY: item.elevationM };
-  maxErr = Math.max(maxErr, assertTreeTransform(rec.trunkMatrix, rec.crownMatrix, assets.modelFor(rec.speciesId, rec.variant, 0).reference, item, dims));
+  maxErr = Math.max(maxErr, assertTreeTransform(rec.trunkMatrix, rec.crownMatrix, REF[item.speciesId], item, dims));
   // The GLB stem continues below ground, so no trunk floats.
   worstFoot = Math.max(worstFoot, Math.abs(rec.trunkMatrix[13] - dims.groundY), Math.abs(dims.groundY));
   recs += 1;
 }
-const stemBelow = prov.embeddedModels.every((m) => m.measuredEnvelopeM.trunkYMin < 0) &&
-  JSON.parse(readFileSync(join(dir, 'assets/sitka3-provenance.json'), 'utf8')).embeddedModels.every((m) => m.measuredEnvelopeM.trunkYMin < 0);
+const stemBelow = prov.embeddedModels.every((m) => m.measuredEnvelopeM.trunkYMin < 0);
 ok(recs === 27 && maxErr < 1e-5, `all 27 realistic trunk / crown transforms preserve local H / DBH / B and footprint area, with connected crowns and lean <= 2 degrees (max error ${maxErr.toExponential(2)})`);
 ok(worstFoot < 1e-6 && stemBelow, `every trunk foot sits on the drawn ground (worst ${worstFoot.toExponential(1)} m) and every GLB stem reaches below ground: zero floating trunks`);
 ok(SPECIES.every((sp) => built.species.find((s) => s.speciesId === sp).renderPath === 'asset'), 'sitka / oak / beech render on the asset path');
@@ -165,10 +152,8 @@ ok(SPECIES.every((sp) => built.species.find((s) => s.speciesId === sp).renderPat
 // ---- 4. Draw calls: aliased variants share one bucket group ---------------------------------------------------------
 const st = layer.stats();
 const batches = (sp) => layer.meshes.filter((m) => m.userData.speciesId === sp && m.userData.lod === 2 && m.visible).length;
-// Sitka Pass 3: the interior art labels alias one model (one bucket group); each other growth form drawn adds one group.
-const sitkaForms = new Set(layer.records.filter((r) => r.speciesId === 'sitka-spruce').map((r) => r.growthForm));
-ok(sitkaForms.has('interior') && batches('sitka-spruce') === 2 * sitkaForms.size && batches('sessile-oak') === 3 && batches('beech') === 9,
-  `aliased art variants share one bucket group: LOD2 visible batches Sitka ${batches('sitka-spruce')} (growth forms ${[...sitkaForms].join(' / ')}), oak ${batches('sessile-oak')} (3 variants each; the Sitka Pass 3 LOD2 impostor has 2 primitives), beech ${batches('beech')} (3 distinct seeds)`);
+ok(st.bySpecies['sitka-spruce'].variants.length === 3 && batches('sitka-spruce') === 2 && batches('sessile-oak') === 3 && batches('beech') === 9,
+  `aliased art variants share one bucket group: LOD2 visible batches Sitka ${batches('sitka-spruce')}, oak ${batches('sessile-oak')} (3 variants each; the derived Sitka far LOD has 2 primitives), beech ${batches('beech')} (3 distinct seeds)`);
 built.dispose();
 
 // ---- 5. Exactly-once disposal of the realistic resources (textured: mock Image) -----------------------------------

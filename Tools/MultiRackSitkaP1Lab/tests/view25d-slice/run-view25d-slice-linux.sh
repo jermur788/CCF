@@ -70,7 +70,6 @@ if [[ "${SKIP_UNIT:-0}" != 1 ]]; then
   run_unit U22 test-light-overlay.mjs
   run_unit U23 test-tree-readiness-no-flash.mjs
   run_unit U24 test-camera-controls.mjs
-  run_unit U25 test-sitka-pass3-assets.mjs
   # Hedgerow Foundation banks (2026-12-09): HEDGEBANK payload, alpha-to-coverage foliage, bank layout through the hedgerow
   # trees, end-caps, ground contact, LOD, disposal and the adapter lifecycle.
   run_unit U26 test-hedgerow-foundation.mjs

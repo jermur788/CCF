@@ -135,16 +135,11 @@ for (const sp of ['sitka-spruce', 'sessile-oak', 'beech']) for (let k = 0; k < 3
 for (let i = 0; i < 60; i++) mixedItems.push(pineItem('MA-P-' + String(i + 1).padStart(4, '0'), 3 + (i % 10) * 5.5, 5 + Math.floor(i / 10) * 6.5, { heightM: 14 + (i % 5) * 2, crownBaseM: 6 + (i % 3), radiusM: 2 + (i % 4) * 0.4, dbhCm: 22 + (i % 6) * 3 }));
 const mixed = build(mixedItems);
 const pickBatches = mixed.pickableTreeMeshes.filter((m) => m.userData.role === 'asset');
-// Sitka Pass 3 (multi-2d-sitka-pass3-assets-v1 review R4): Sitka bark batches are pick targets too. The 3 Sitka trees here
-// draw the interior form (one aliased group): trunk + branch at LOD 0 and 1, trunk only at the derived far LOD 2 and the
-// tiny LOD 3 -> 6 batches. Oak / beech still pick through their proxies only.
-const pinePick = pickBatches.filter((m) => m.userData.speciesId === PINE);
-const sitkaPick = pickBatches.filter((m) => m.userData.speciesId === 'sitka-spruce');
-ok(pickBatches.length === mixed.assetLayer.pickMeshes.length && pinePick.length === 3 * 3 * 3 && sitkaPick.length === 6 &&
-  pickBatches.every((m) => m.userData.primitiveRole === 'bark' && m.userData.hitKind === 'tree' && Array.isArray(m.userData.lookup)) &&
+ok(pickBatches.length === mixed.assetLayer.pickMeshes.length && pickBatches.length === 3 * 3 * 3 &&
+  pickBatches.every((m) => m.userData.speciesId === PINE && m.userData.primitiveRole === 'bark' && m.userData.hitKind === 'tree' && Array.isArray(m.userData.lookup)) &&
   !mixed.pickableTreeMeshes.some((m) => m.userData.primitiveRole === 'foliage') &&
-  !mixed.pickableTreeMeshes.some((m) => m.userData.role === 'asset' && m.userData.speciesId !== PINE && m.userData.speciesId !== 'sitka-spruce'),
-  `pick list gains ${pinePick.length} pine bark batches (lower/upper trunk + branch, 3 variants x 3 LODs) + ${sitkaPick.length} Sitka Pass 3 bark batches; no foliage, no oak / beech asset batch`);
+  !mixed.pickableTreeMeshes.some((m) => m.userData.role === 'asset' && m.userData.speciesId !== PINE),
+  `pick list gains ${pickBatches.length} pine bark batches (lower/upper trunk + branch, 3 variants x 3 LODs); no foliage, no V2 asset batch`);
 
 // 6. Lookup alignment: lookup[i] is the tree whose matrices instance i carries, for uniform and mixed LODs.
 const recById = new Map(mixed.assetLayer.records.map((r) => [r.treeId, r]));
@@ -158,13 +153,11 @@ function aligned(label) {
       const want = mesh.userData.node === 'Trunk' ? rec.trunkMatrix : rec.crownMatrix;
       mesh.getMatrixAt(i, m4);
       for (let k = 0; k < 16; k++) assert.ok(Math.abs(m4.elements[k] - want[k]) < 1e-6, label + ' instance ' + i + ' of ' + mesh.name);
-      // Pine instances are counted (the oracle below); Sitka Pass 3 bark batches are checked for alignment the same way.
-      if (mesh.userData.speciesId === PINE) checked += 1; else sitkaAligned += 1;
+      checked += 1;
     }
   }
   return checked;
 }
-let sitkaAligned = 0;
 const counts = [];
 for (const lod of [0, 1, 2, 0]) { mixed.assetLayer.setUniformLod(lod); counts.push(aligned('uniform LOD' + lod)); }
 const cam = new OrthographicCamera(-40, 40, 40, -40, -500, 500);
@@ -175,8 +168,8 @@ const vp = new Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldI
 mixed.assetLayer.updateLod({ viewProjection: vp, pxPerM: 200, viewportWidthPx: 1600, viewportHeightPx: 1600 });
 const st = mixed.assetLayer.stats();
 const mixedChecked = aligned('mixed LOD');
-ok(counts.every((c) => c === 60 * 3) && st.lodCounts[0] > 0 && st.lodCounts[1] > 0 && mixedChecked === 60 * 3 && sitkaAligned > 0,
-  `lookup stays aligned with instances across LOD 0/1/2/0 and a budget-mixed LOD split ${JSON.stringify(st.lodCounts)} (${mixedChecked} pine bark instances checked; ${sitkaAligned} Sitka bark instances aligned too)`);
+ok(counts.every((c) => c === 60 * 3) && st.lodCounts[0] > 0 && st.lodCounts[1] > 0 && mixedChecked === 60 * 3,
+  `lookup stays aligned with instances across LOD 0/1/2/0 and a budget-mixed LOD split ${JSON.stringify(st.lodCounts)} (${mixedChecked} pine bark instances checked)`);
 // After the LOD change the cached instance bounds are rebuilt, so a ray at a demoted tree still resolves.
 mixed.rootGroup.updateMatrixWorld(true);
 const target = mixed.assetLayer.records.find((r) => r.speciesId === PINE && mixed.assetLayer.lodOf(r.treeId) === 1);
@@ -184,7 +177,7 @@ const down = new Raycaster(new Vector3(target.cx, 200, target.cz), new Vector3(0
 const downPick = resolve(down.intersectObjects(mixed.pickableTreeMeshes, false));
 ok(target && downPick && downPick.treeId === target.treeId, `vertical ray on a budget-demoted (LOD1) pine resolves to it (${target.treeId})`);
 ok(st.bySpecies[PINE].trees === 60 && st.bySpecies[PINE].pickBatches === 27 && st.bySpecies[PINE].drawnBatches > 0 &&
-  st.bySpecies['sitka-spruce'].pickBatches === 6, `layer stats report per-species drawn/pick batches ${JSON.stringify(st.bySpecies[PINE])}`);
+  st.bySpecies['sitka-spruce'].pickBatches === 0, `layer stats report per-species drawn/pick batches ${JSON.stringify(st.bySpecies[PINE])}`);
 
 // 7. Hover and click use the same pick list and lookup contract (adapter source).
 const adapterSrc = readFileSync(join(here, '../../src/Ui/multi/map/view25d/adapter.js'), 'utf8');

@@ -4,7 +4,7 @@ LOCKED 2026-12-09) -> generated HEDGEBANK payload block in view25d/geometry.js (
 
 Standard library only. Nothing here runs in the browser. Reuses the GLB / quantisation / de-duplication helpers of
 pack-assets.py (imported by path, like pack-hedgerow.py) and writes its OWN generated block immediately after the HEDGEROW
-block and before DEADWOOD, so ASSET, GROUND, PINE, TREES, SITKA3, HEDGEROW, DEADWOOD and REGEN stay byte-identical and
+block and before DEADWOOD, so ASSET, GROUND, PINE, TREES, HEDGEROW, DEADWOOD and REGEN stay byte-identical and
 REGEN stays last (test-workshop-payload.mjs).
 
 Inputs (each pinned by SHA-256; any mismatch stops the run; the workshop folder is only read):
