@@ -7,32 +7,39 @@ pack-assets.py and the strict tree-GLB parser of pack-trees.py (both imported by
 inserted right after the TREES block in geometry.js, so every existing block (V2 ASSET, GROUND, PINE, TREES, HEDGEROW, DEADWOOD, REGEN) and
 its --check stays byte-identical.
 
-The SITKA3 block replaces the TREES (pass-1) Sitka models IN PLACE: it supplies the same model keys
-sitka-spruce:{mature,dominant,suppressed}:{0,1,2} (all three art labels alias the interior form, as before) plus the two new
-growth-form keys sitka-spruce:{edge,open}:{0,1,2}. The runtime (geometry.js createAssetPrimitives) lets these entries take
-precedence over the TREES Sitka entries; a SITKA3 decode failure keeps the TREES Sitka models exactly as before.
+The SITKA3 block supplies the Sitka model keys sitka-spruce:{mature,dominant,suppressed}:{0,1,2,3} (all three art labels
+alias the interior form, as before) plus the growth-form keys sitka-spruce:{edge,open}:{0,1,2,3}. Runtime LOD slots:
+  0 = LOD0 GLB, 1 = LOD1 GLB,
+  2 = far LOD DERIVED offline from the LOD1 GLB with the method the owner approved for the pass-1 Sitka on 2026-12-06 (trunk
+      kept, crown branch tubes dropped, every keepEvery-th foliage card kept and enlarged x cardScale about its centre),
+  3 = the LOD2 GLB (120-triangle impostor), drawn only for tiny / off-screen trees (runtime tiny-LOD rule), so its close-up
+      tier slots never show at normal stand zoom.
+The runtime (geometry.js createAssetPrimitives) uses these models while the SITKA3 texture group is ready; the TREES (pass-1)
+Sitka models stay available as the fallback when SITKA3 fails to decode or its own texture group fails. Every SITKA3 texture
+has its OWN key (sitka-spruce-pass3-foliage, sitka-spruce-impostor-<form>), so no cache entry or texture object is ever shared
+between the pass-1 and pass-3 atlases.
 
 Inputs (each pinned by SHA-256; any mismatch stops the run; the workshop folder is only read)
   - nine interactive GLBs: exports/sitka-spruce-mature{,-edge,-open}-lod{0,1,2}.glb (masters are never read);
   - textures/sitka/sitka_bark_albedo_1k.jpg and sitka_bark_nor_gl_1k.jpg: byte-identical to textures already embedded (the
     TREES 'sitka-spruce-bark' and the PINE 'scots-pine-bark-normal'), so they are SHARED, never embedded again;
   - textures/sitka/sitka_foliage_albedo_1k.png: the approved pass-2b/3 needle atlas (new bytes), embedded once,
-    byte-for-byte, under the existing key 'sitka-spruce-foliage' (it shadows the pass-1 TREES atlas of the same key);
+    byte-for-byte, under its own key 'sitka-spruce-pass3-foliage';
   - textures/sitka/sitka{,_edge,_open}_impostor_albedo.png: the three LOD2 impostor atlases (2048 x 1024). Each is
-    DOWNSAMPLED x2 to 1024 x 512 (alpha-weighted box filter, transparent texels edge-dilated) and re-encoded as PNG: LOD2 is
-    drawn only for tiny / distant trees (runtime far-detail rule), so the full-size atlas would only cost bundle bytes;
+    DOWNSAMPLED x2 to 1024 x 512 (alpha-weighted box filter, transparent texels edge-dilated) and re-encoded as PNG: the
+    impostor is drawn only for tiny / off-screen trees, so the full-size atlas would only cost bundle bytes;
   - exports/asset-manifest.json is read (not pinned: its status text changes at sign-off); every value used is cross-checked
     (per-file SHA-256 and triangles, the growth-form reference dimensions and the measured visible crown radius p95).
 
-Deliberate choices (documented in assets/README.md and sitka3-provenance.json)
+Deliberate choices (documented in sitka3-provenance.json and the build handoff)
   - Reference crownRadiusM per growth form = the measured visible crown radius p95 of the pass-3 master (interior 2.63 m,
     edge 3.42 m, open 3.94 m; SITKA-PASS3-REPORT.md section 4), so the engine radiusM maps to the visible crown edge.
   - Materials: one runtime material per material key, shared by every form / LOD / instance:
-      sitka-spruce-bark    trunk stem + its dead stubs/branches (GLB M_SitkaBark_1k normal scale 3.2; the dead-branch
-                           primitives, GLB M_SitkaDeadwood_1k at normal scale 2.0, are merged into it: draw-call budget);
-      sitka-spruce-branch  crown branch tubes (GLB M_SitkaBranch_1k, normal scale 2.0), same bark textures;
-      sitka-spruce-foliage alpha cut-out needle cards (GLB MASK 0.45), COLOR_0 tier-shading tint kept;
-      sitka-spruce-impostor-<form>  LOD2 planes + crown shell (GLB MASK, default cutoff 0.5), COLOR_0 tint, custom normals.
+      sitka3-bark    trunk stem + its dead stubs/branches (GLB M_SitkaBark_1k normal scale 3.2; the dead-branch primitives,
+                     GLB M_SitkaDeadwood_1k at normal scale 2.0, are merged into it: draw-call budget);
+      sitka3-branch  crown branch tubes (GLB M_SitkaBranch_1k, normal scale 2.0), same bark textures;
+      sitka3-foliage alpha cut-out needle cards (GLB MASK 0.45), COLOR_0 tier-shading tint kept;
+      sitka3-impostor-<form>  LOD2 planes + crown shell (GLB MASK, default cutoff 0.5), COLOR_0 tint, custom normals.
     Each GLB baseColorFactor is folded into its primitive's COLOR_0 tint (Lambert colour x map x vertex colour: identical).
   - The pass-3 COLOR_0 (exportable tier shading: darker toward the stem inside each whorl) is quantised and kept.
   - Foliage normal maps are not embedded (as for TREES); roughness / metallic are ignored (Lambert materials).
@@ -115,8 +122,14 @@ SHARED = {
     'sitka-spruce-bark-normal': (pt.PINE_SHARED_TEXTURE, pt.PINE_SHARED_SHA256),
 }
 # (node, texture key) after merging -> runtime material key.
-MATERIAL_KEY = {('Trunk', 'sitka-spruce-bark'): 'sitka-spruce-bark', ('Crown', 'sitka-spruce-bark'): 'sitka-spruce-branch',
-                ('Crown', 'sitka-spruce-foliage'): 'sitka-spruce-foliage'}
+FOLIAGE_KEY = 'sitka-spruce-pass3-foliage'   # own key: never shadows (or is shadowed by) the TREES pass-1 atlas
+MATERIAL_KEY = {('Trunk', 'sitka-spruce-bark'): 'sitka3-bark', ('Crown', 'sitka-spruce-bark'): 'sitka3-branch',
+                ('Crown', FOLIAGE_KEY): 'sitka3-foliage'}
+# Runtime LOD slots: 0 = LOD0, 1 = LOD1, 2 = far LOD DERIVED offline from the LOD1 file (the 2026-12-06 owner-approved method
+# of the pass-1 build: trunk kept, crown branch tubes dropped, every keepEvery-th foliage card kept and enlarged x cardScale),
+# 3 = the 120-triangle LOD2 impostor, drawn only for tiny / off-screen trees (runtime tiny-LOD rule).
+DERIVE_FAR = {'from': 1, 'keepEvery': 3, 'cardScale': 1.5}
+SLOTS = ((0, 0, None), (1, 1, None), (2, 1, DERIVE_FAR), (3, 2, None))   # (runtime slot, file LOD, derivation)
 
 
 def die(msg):
@@ -128,6 +141,10 @@ def impostor_key(form):
     return 'sitka-spruce-impostor-' + form
 
 
+def impostor_material(form):
+    return 'sitka3-impostor-' + form
+
+
 def parse_spec(form):
     """pack-trees.parse_tree_glb spec for one growth form (material -> (node, texture key); texture key -> file/image)."""
     f = FORM_SPEC[form]
@@ -136,13 +153,13 @@ def parse_spec(form):
             'M_SitkaBark_1k': ('Trunk', 'sitka-spruce-bark'),
             'M_SitkaDeadwood_1k': ('Trunk', 'sitka-spruce-bark'),
             'M_SitkaBranch_1k': ('Crown', 'sitka-spruce-bark'),
-            'M_SitkaFoliage_1k': ('Crown', 'sitka-spruce-foliage'),
+            'M_SitkaFoliage_1k': ('Crown', FOLIAGE_KEY),
             f['impostorMaterial']: ('Crown', impostor_key(form)),
         },
         'textures': {
             'sitka-spruce-bark': (BARK_FILE, 'color', 'sitka_bark_albedo_1k'),
             'sitka-spruce-bark-normal': (BARK_NORMAL_FILE, 'normal', 'sitka_bark_nor_gl_1k'),
-            'sitka-spruce-foliage': (FOLIAGE_FILE, 'cutout', 'sitka_foliage_albedo_1k'),
+            FOLIAGE_KEY: (FOLIAGE_FILE, 'cutout', 'sitka_foliage_albedo_1k'),
             impostor_key(form): (f['impostor'][0], 'cutout', f['impostor'][1]),
         },
         'foliageNormalImage': 'sitka_foliage_normal_1k',
@@ -210,8 +227,8 @@ def build(data):
     parsed = {}
     for form in FORMS:
         spec = parse_spec(form)
-        for lod in (0, 1, 2):
-            rel = '%s-lod%d.glb' % (FORM_SPEC[form]['stem'], lod)
+        for slot, file_lod, derive in SLOTS:
+            rel = '%s-lod%d.glb' % (FORM_SPEC[form]['stem'], file_lod)
             prims, images = pt.parse_tree_glb(rel, data[rel], spec)
             for p in prims:
                 img = spec['textures'][p['texture']]
@@ -222,6 +239,11 @@ def build(data):
             tri['Total'] = tri['Trunk'] + tri['Crown']
             if tri != entries[rel]['triangles']:
                 die('%s triangles %r != manifest %r' % (rel, tri, entries[rel]['triangles']))
+            if derive:
+                prims = pt.derive_far_lod(rel, prims, derive)
+                tri = {'Trunk': sum(len(p['idx']) for p in prims if p['node'] == 'Trunk') // 3,
+                       'Crown': sum(len(p['idx']) for p in prims if p['node'] == 'Crown') // 3}
+                tri['Total'] = tri['Trunk'] + tri['Crown']
             crown_y = [y for p in prims if p['node'] == 'Crown' for y in p['pos'][1::3]]
             trunk_y = [y for p in prims if p['node'] == 'Trunk' for y in p['pos'][1::3]]
             crown_r = max(math.hypot(p['pos'][i], p['pos'][i + 2]) for p in prims if p['node'] == 'Crown' for i in range(0, len(p['pos']), 3))
@@ -231,7 +253,7 @@ def build(data):
             merged = pt.merge_primitives(rel, prims)
             encoded = []
             for p in merged:
-                mkey = impostor_key(form) if p['texture'] == impostor_key(form) else MATERIAL_KEY.get((p['node'], p['texture']))
+                mkey = impostor_material(form) if p['texture'] == impostor_key(form) else MATERIAL_KEY.get((p['node'], p['texture']))
                 if not mkey:
                     die('%s: no runtime material for %s/%s' % (rel, p['node'], p['texture']))
                 cutoff = p['alphaCutoff'] if p['alphaCutoff'] is not None else (0.5 if p['alpha'] == 'MASK' else None)
@@ -256,9 +278,11 @@ def build(data):
                     'color': blob.add('u16', qcol), 'colorMin': clo, 'colorMax': chi,
                     'index': blob.add('u16', pa.pack_indices(p['idx'], vc)),
                 })
-            parsed[(form, lod)] = {
+            parsed[(form, slot)] = {
                 'rel': rel, 'tri': tri, 'encoded': encoded, 'vertices': sum(len(p['pos']) // 3 for p in prims),
-                'primitives': ['%s/%s->%s' % (p['node'], '+'.join(p['glbMaterials']), MATERIAL_KEY.get((p['node'], p['texture']), p['texture']))
+                'derived': pt.derive_description(derive) if derive else None,
+                'primitives': ['%s/%s->%s' % (p['node'], '+'.join(p['glbMaterials']),
+                                              impostor_material(form) if p['texture'] == impostor_key(form) else MATERIAL_KEY.get((p['node'], p['texture'])))
                                for p in merged],
                 'envelope': {'crownYMin': round(min(crown_y), 4), 'crownYMax': round(max(crown_y), 4),
                              'crownGeometryMaxRadius': round(crown_r, 4), 'trunkYMin': round(min(trunk_y), 4)},
@@ -267,19 +291,21 @@ def build(data):
     # the growth-form keys the runtime selects by its display rule.
     for form in FORMS:
         for variant in (ART_VARIANTS if form == 'interior' else (form,)):
-            for lod in (0, 1, 2):
-                info = parsed[(form, lod)]
-                key = '%s:%s:%d' % (SPECIES_ID, variant, lod)
-                models[key] = {'kind': 'living-tree', 'speciesId': SPECIES_ID, 'variant': variant, 'growthForm': form, 'lod': lod,
+            for slot, _, _ in SLOTS:
+                info = parsed[(form, slot)]
+                key = '%s:%s:%d' % (SPECIES_ID, variant, slot)
+                models[key] = {'kind': 'living-tree', 'speciesId': SPECIES_ID, 'variant': variant, 'growthForm': form, 'lod': slot,
                                'source': info['rel'], 'sourceSha256': GLB_SHA256[info['rel']],
                                'reference': dict(FORM_SPEC[form]['reference']), 'triangles': info['tri']['Total'],
                                'primitives': info['encoded']}
+                if info['derived']:
+                    models[key]['derived'] = info['derived']
                 model_stats.append({'key': key, 'growthForm': form, 'source': info['rel'], 'sha256': GLB_SHA256[info['rel']],
-                                    'bytes': len(data[info['rel']]), 'triangles': info['tri'], 'vertices': info['vertices'],
-                                    'primitives': info['primitives'], 'measuredEnvelopeM': info['envelope']})
+                                    'bytes': len(data[info['rel']]), 'derived': info['derived'], 'triangles': info['tri'],
+                                    'vertices': info['vertices'], 'primitives': info['primitives'], 'measuredEnvelopeM': info['envelope']})
     textures = {}
     tex_stats = []
-    tex_files = {'sitka-spruce-bark': BARK_FILE, 'sitka-spruce-bark-normal': BARK_NORMAL_FILE, 'sitka-spruce-foliage': FOLIAGE_FILE}
+    tex_files = {'sitka-spruce-bark': BARK_FILE, 'sitka-spruce-bark-normal': BARK_NORMAL_FILE, FOLIAGE_KEY: FOLIAGE_FILE}
     tex_files.update({impostor_key(f): FORM_SPEC[f]['impostor'][0] for f in FORMS})
     for key, f in sorted(tex_files.items()):
         raw = data[f]
@@ -310,7 +336,7 @@ def build(data):
         'source': {'workshop': 'Realistic-Tree-Pilot-20261202', 'pass': 'Sitka Pass 3 crisp tiers (2026-12-08)',
                    'files': {k: v for k, v in sorted(GLB_SHA256.items())}},
         'species': [SPECIES_ID],
-        'growthForms': {f: {'reference': dict(FORM_SPEC[f]['reference']), 'models': ['%s:%s:%d' % (SPECIES_ID, ART_VARIANTS[0] if f == 'interior' else f, l) for l in (0, 1, 2)]}
+        'growthForms': {f: {'reference': dict(FORM_SPEC[f]['reference']), 'models': ['%s:%s:%d' % (SPECIES_ID, ART_VARIANTS[0] if f == 'interior' else f, l) for l, _, _ in SLOTS]}
                         for f in FORMS},
         'edgeOpenSide': '+X',
         'materials': {k: v for k, v in sorted(materials.items())},
@@ -396,7 +422,7 @@ def main():
         'command': 'python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-sitka3.py --workshop <Realistic-Tree-Pilot-20261202>',
         'source': {
             'workshop': 'Realistic-Tree-Pilot-20261202 (owner asset workshop; exports/ + textures/sitka/), read only',
-            'workshopPath': '/media/jer/Videos/ZX20-Backup-20261207/data/CCF-Asset-Workshop/Realistic-Tree-Pilot-20261202',
+            'workshopPath': '<CCF-Asset-Workshop>/Realistic-Tree-Pilot-20261202 (passed with --workshop; no machine path recorded)',
             'report': 'reports/SITKA-PASS3-REPORT.md',
             'glbSha256': {k: v for k, v in sorted(GLB_SHA256.items())},
             'textureSha256': {k: v for k, v in sorted(TEXTURE_SHA256.items())},
@@ -409,8 +435,13 @@ def main():
             'licenceNote': 'Workshop reports/PROVENANCE-AND-LICENCES.md: geometry and needle atlas original (procedural, Blender); bark '
                            'from a Poly Haven CC0 scan (pine-bark stand-in, owner ruling). Publication/licensing is a separate owner gate.',
         },
-        'modelKeys': {'interior': ['%s:%s:{0,1,2}' % (SPECIES_ID, v) for v in ART_VARIANTS],
-                      'edge': ['%s:edge:{0,1,2}' % SPECIES_ID], 'open': ['%s:open:{0,1,2}' % SPECIES_ID]},
+        'modelKeys': {'interior': ['%s:%s:{0,1,2,3}' % (SPECIES_ID, v) for v in ART_VARIANTS],
+                      'edge': ['%s:edge:{0,1,2,3}' % SPECIES_ID], 'open': ['%s:open:{0,1,2,3}' % SPECIES_ID]},
+        'lodSlots': {'0': 'lod0', '1': 'lod1', '2': 'lod1 (derived far LOD)', '3': 'lod2 (120-triangle impostor; tiny / off-screen trees only)'},
+        'derivedLods': {'2': pt.derive_description(DERIVE_FAR) + ' (per growth form)'},
+        'derivedLodApproval': 'The owner approved this derivation method for the pass-1 Sitka far LOD on 2026-12-06 (trees-provenance.json '
+                              'derivedLodApproval). Its application to Pass 3 (every 3rd card x1.5, chosen to keep the tiers crisper than '
+                              'the pass-1 every 4th x1.8) is disclosed here for owner confirmation.',
         'edgeOrientation': 'edge form: open (light) side faces glTF +X (three.js +X); the display layer yaws edge trees so +X points '
                            'out of their rack across the nearest rack boundary, with a small deterministic yaw variation.',
         'output': {

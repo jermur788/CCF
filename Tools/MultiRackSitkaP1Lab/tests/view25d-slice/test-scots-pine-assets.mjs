@@ -111,7 +111,7 @@ const sitkaLiving = assets.modelFor('sitka-spruce', 'mature', 0);
 const sitkaRealBark = sitkaLiving.primitives.find((p) => p.texture === 'sitka-spruce-bark').material;
 // Sitka Pass 3 (multi-2d-sitka-pass3-assets-v1): the SITKA3 block replaces the TREES Sitka models in place; the interior-form
 // LOD0 is 8,118 triangles and its stem bark material uses the pass-3 GLB normal scale 3.2.
-ok(sitkaRealBark.name === 'asset-sitka-spruce-realistic-bark' && sitkaRealBark.vertexColors === true && sitkaRealBark.normalScale.x === 3.2 &&
+ok(sitkaRealBark.name === 'asset-sitka-spruce-pass3-bark' && sitkaRealBark.vertexColors === true && sitkaRealBark.normalScale.x === 3.2 &&
   sitkaRealBark !== sitkaBark && sitkaLiving.primitives.every((p) => p.geometry.getAttribute('color')) && sitkaLiving.triangles === 8118,
   'Sitka living tree = Sitka Pass 3 workshop model (8,118-triangle interior LOD0, COLOR_0 tint, realistic bark material at GLB normal scale 3.2)');
 // The retained V2 LIVING fallback (used if the TREES block fails to decode) keeps its exact V2 materials and geometry: force
@@ -137,7 +137,7 @@ ok(sitkaRealBark.name === 'asset-sitka-spruce-realistic-bark' && sitkaRealBark.v
   fb.dispose();
 }
 const diag = assets.diagnostics();
-ok(diag.pine && diag.pine.textures.length === 6 && diag.materials.includes('asset-scots-pine-bark-upper') && diag.models === 51 /* 45 + Sitka Pass 3 edge / open x LOD 0-2 */ &&
+ok(diag.pine && diag.pine.textures.length === 6 && diag.materials.includes('asset-scots-pine-bark-upper') && diag.models === 45 /* the TREES-based table; the Sitka Pass 3 models live in diagnostics().sitka3 */ &&
   JSON.stringify(diag.trianglesPerTree[PINE].mature) === JSON.stringify([9628, 2794, 410]),
   `asset diagnostics report pine (45 models, materials ${diag.pine.materials.join(', ')})`);
 

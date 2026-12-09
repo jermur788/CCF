@@ -1,26 +1,28 @@
 #!/usr/bin/env node
-// U25 — Sitka spruce Pass 3 "crisp tiers" in the Angled 2.5D view (task multi-2d-sitka-pass3-assets-v1).
+// U25 — Sitka spruce Pass 3 "crisp tiers" in the Angled 2.5D view (task multi-2d-sitka-pass3-assets-v1, repair 1).
 // Deterministic Node assertions:
 // - payload: the generated SITKA3 block is byte-identical to sitka3-provenance.json, sits between TREES and HEDGEROW (REGEN
-//   last), and decodes to 15 models (interior via the 3 art labels + edge + open, x LOD 0/1/2) from the 9 pinned interactive
-//   GLBs (no master), with the Pass 3 triangle counts and per-form reference dimensions (visible crown radius p95
-//   2.63 / 3.42 / 3.94 m); the needle atlas and three impostor atlases decode to the provenance bytes; the two bark textures
-//   are shared (never embedded again);
-// - runtime: SITKA3 replaces the TREES Sitka models in place; one material per key shared by every form / LOD (stem bark
-//   normal scale 3.2, branch 2.0, foliage cut-out 0.45 with alpha-to-coverage and COLOR_0 tier shading, impostors 0.5);
-//   oak / beech materials untouched; the crown-transparency toggle keeps each cut-out's own cutoff;
-// - growth-form display rule: edge band / outward yaw (model +X faces out of the rack, within the deterministic jitter),
-//   open-grown by crown-base ratio, interior otherwise; engine H / D / B / R still drive every trunk / crown transform;
-// - far-detail LOD rule: on-screen Sitka below the LOD1 thresholds keeps LOD1 (>= 56 px, hysteresis 46 px) under a
-//   360-tree budget, LOD2 only for tiny / over-budget / off-screen trees; other species unchanged;
-// - fallbacks and lifecycle: a SITKA3 decode failure keeps the TREES (pass-1) Sitka; a TREES failure disables SITKA3; CORE
-//   readiness gates Sitka; disposal releases every SITKA3 geometry / material / texture exactly once.
+//   last), and decodes to 24 models (interior via the 3 art labels + edge + open, x LOD slots 0-3) from the 9 pinned interactive
+//   GLBs (no master): slot 0/1 = LOD0/LOD1, slot 2 = far LOD derived from LOD1, slot 3 = the 120-triangle impostor; per-form
+//   reference dimensions (visible crown radius p95 2.63 / 3.42 / 3.94 m); the needle and impostor atlases decode to the
+//   provenance bytes under their OWN keys; the two bark textures are shared; the provenance records no machine path (R5);
+// - runtime: SITKA3 models for Sitka while its texture group is usable; one material per key shared by every form / LOD
+//   (stem bark 3.2, branch 2.0, foliage cut-out 0.45 with alpha-to-coverage + COLOR_0, impostors 0.5); TREES pass-1 Sitka
+//   materials kept as the fallback; oak / beech untouched; crown transparency keeps each cut-out's own cutoff;
+// - growth-form display rule and engine-driven transforms; edge trees face +X out of the rack;
+// - LOD (R1): budget overflow and normal zoom use the derived far LOD 2, never the impostor; LOD 3 only for crowns under
+//   40 px (hysteresis 48 px) or off-screen; other species unchanged; far LOD costs <= ~1.2x the pass-1 718-triangle far LOD;
+// - readiness / fallbacks (R2, R3): own SITKA3 group (Sitka hidden while pending, CORE and other species unaffected); an
+//   impostor image failure keeps CORE ready and falls back to the TREES pass-1 Sitka; a remount after a SITKA3 decode failure
+//   attaches the pass-3 atlas bytes; SITKA3 / TREES decode failures fall back as before;
+// - picking (R4): rays that hit visible opaque Sitka bark resolve through the pick list; cut-out cards are never pick targets;
+// - disposal: every Sitka (pass 3 + pass-1 fallback) geometry / material / texture released exactly once.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Matrix4, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+import { Matrix4, Raycaster, Spherical, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import { assertTreeTransform } from '../view25d-assets/assert-tree-transform.mjs';
 
 let passed = 0;
@@ -34,17 +36,21 @@ const here = dirname(fileURLToPath(import.meta.url));
 const dir = join(here, '../../src/Ui/multi/map/view25d/');
 const GEOMETRY = '../../src/Ui/multi/map/view25d/geometry.js';
 const sha = (b) => createHash('sha256').update(b).digest('hex');
-const prov = JSON.parse(readFileSync(join(dir, 'assets/sitka3-provenance.json'), 'utf8'));
+const provText = readFileSync(join(dir, 'assets/sitka3-provenance.json'), 'utf8');
+const prov = JSON.parse(provText);
 const geometryText = readFileSync(join(dir, 'geometry.js'), 'utf8');
 const FORMS = ['interior', 'edge', 'open'];
 const ART = ['mature', 'dominant', 'suppressed'];
+const SLOTS = [0, 1, 2, 3];
 const REF = {
   interior: { heightM: 22.0, dbhM: 0.34, crownBaseM: 8.0, crownRadiusM: 2.63 },
   edge: { heightM: 22.0, dbhM: 0.38, crownBaseM: 1.7, crownRadiusM: 3.42 },
   open: { heightM: 20.0, dbhM: 0.50, crownBaseM: 1.1, crownRadiusM: 3.94 },
 };
-const TRIS = { interior: [8118, 2230, 120], edge: [10276, 2726, 120], open: [10600, 2862, 120] };
+const TRIS = { interior: [8118, 2230, 768, 120], edge: [10276, 2726, 832, 120], open: [10600, 2862, 736, 120] };
+const SRC = (form, slot) => `exports/sitka-spruce-mature${form === 'interior' ? '' : '-' + form}-lod${[0, 1, 1, 2][slot]}.glb`;
 const keyOf = (form, lod) => `sitka-spruce:${form === 'interior' ? 'mature' : form}:${lod}`;
+const PASS3_FOLIAGE_SHA = 'c10de6b0610385696bd8d5e8580ae9e50ca6e223ffaca54d5d1d831065ffeb27';
 
 const G = await import(GEOMETRY);
 
@@ -59,23 +65,26 @@ ok(geometryText.indexOf('END GENERATED TREES PAYLOAD') < begin && end <= geometr
   geometryText.trimEnd().endsWith('// ==== END GENERATED REGEN PAYLOAD ==== //'),
   'SITKA3 block sits between TREES and HEDGEROW (REGEN stays last)');
 const s3 = G.decodeSitka3Payload();
-const expectedKeys = [...ART.flatMap((v) => [0, 1, 2].map((l) => `sitka-spruce:${v}:${l}`)), ...['edge', 'open'].flatMap((f) => [0, 1, 2].map((l) => `sitka-spruce:${f}:${l}`))].sort();
+const expectedKeys = [...ART, 'edge', 'open'].flatMap((v) => SLOTS.map((l) => `sitka-spruce:${v}:${l}`)).sort();
 ok(s3.format === 'ccf-view25d-sitka3/1' && JSON.stringify(Object.keys(s3.models).sort()) === JSON.stringify(expectedKeys),
-  '15 SITKA3 models decoded (interior x mature/dominant/suppressed + edge + open, x LOD 0/1/2)');
+  '24 SITKA3 models decoded (interior x mature/dominant/suppressed + edge + open, x LOD slots 0-3)');
 const sources = new Set(Object.values(s3.models).map((m) => m.source));
 ok(sources.size === 9 && [...sources].every((s) => /^exports\/sitka-spruce-mature(-edge|-open)?-lod[012]\.glb$/.test(s) && !/master/.test(s)) &&
   Object.values(s3.models).every((m) => m.sourceSha256 === prov.source.glbSha256[m.source]),
   'sources = exactly the 9 pinned interactive LOD GLBs (no master), each SHA-256 equal to the provenance pin');
-ok(FORMS.every((f) => [0, 1, 2].every((l) => s3.models[keyOf(f, l)].triangles === TRIS[f][l] && s3.models[keyOf(f, l)].growthForm === f &&
-  Object.keys(REF[f]).every((k) => s3.models[keyOf(f, l)].reference[k] === REF[f][k]) && Object.keys(s3.models[keyOf(f, l)].reference).length === 4)) &&
-  ART.every((v) => [0, 1, 2].every((l) => s3.models[`sitka-spruce:${v}:${l}`].source === s3.models[keyOf('interior', l)].source)),
-  `Pass 3 triangles ${JSON.stringify(TRIS)}, per-form reference dims (visible radius p95 2.63 / 3.42 / 3.94 m); art labels alias the interior form`);
+ok(FORMS.every((f) => SLOTS.every((l) => {
+  const m = s3.models[keyOf(f, l)];
+  return m.triangles === TRIS[f][l] && m.growthForm === f && m.source === SRC(f, l) && Object.keys(m.reference).length === 4 &&
+    Object.keys(REF[f]).every((k) => m.reference[k] === REF[f][k]);
+})) && ART.every((v) => SLOTS.every((l) => s3.models[`sitka-spruce:${v}:${l}`].source === s3.models[keyOf('interior', l)].source)),
+  `slots per form: LOD0 / LOD1 / far derived from LOD1 / LOD2 impostor, triangles ${JSON.stringify(TRIS)}; per-form reference dims; art labels alias interior`);
+const prims = (f, l) => JSON.stringify(s3.models[keyOf(f, l)].primitives.map((p) => p.node + '/' + p.material).sort());
 ok(Object.values(s3.models).every((m) => m.primitives.every((p) => p.color && p.color.length === p.vertexCount * 3)) &&
-  FORMS.every((f) => JSON.stringify(s3.models[keyOf(f, 2)].primitives.map((p) => p.node + '/' + p.material).sort()) ===
-    JSON.stringify(['Crown/sitka-spruce-impostor-' + f, 'Trunk/sitka-spruce-bark'])) &&
-  FORMS.every((f) => JSON.stringify(s3.models[keyOf(f, 0)].primitives.map((p) => p.node + '/' + p.material).sort()) ===
-    JSON.stringify(['Crown/sitka-spruce-branch', 'Crown/sitka-spruce-foliage', 'Trunk/sitka-spruce-bark'])),
-  'every primitive keeps its COLOR_0 tint (Pass 3 tier shading); LOD0/1 = stem bark + branch + foliage, LOD2 = stem bark + form impostor');
+  FORMS.every((f) => [0, 1].every((l) => prims(f, l) === JSON.stringify(['Crown/sitka3-branch', 'Crown/sitka3-foliage', 'Trunk/sitka3-bark']))) &&
+  FORMS.every((f) => prims(f, 2) === JSON.stringify(['Crown/sitka3-foliage', 'Trunk/sitka3-bark'])) &&
+  FORMS.every((f) => prims(f, 3) === JSON.stringify(['Crown/sitka3-impostor-' + f, 'Trunk/sitka3-bark'])) &&
+  /every 3th foliage card/.test(prov.derivedLods['2']) && /2026-12-06/.test(prov.derivedLodApproval) && prov.lodSlots['3'].includes('tiny'),
+  'COLOR_0 tier-shading tint on every primitive; LOD0/1 bark + branch + foliage, far LOD 2 bark + every 3rd card (derived, approval disclosed), LOD3 bark + impostor');
 const embedded = prov.embeddedTextures.filter((t) => t.embedded);
 let bytesOk = 0;
 for (const t of embedded) {
@@ -84,43 +93,47 @@ for (const t of embedded) {
   const uri = m[1].split('\n').map((l) => l.trim().replace(/^'|',$/g, '')).join('');
   const raw = Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64');
   assert.equal(sha(raw), t.embeddedSha256, t.key + ' bytes');
-  assert.equal(raw.length, t.embeddedBytes, t.key + ' length');
-  if (t.key === 'sitka-spruce-foliage') assert.equal(sha(raw), prov.source.textureSha256[t.file], 'needle atlas embedded byte-for-byte');
+  if (t.key === 'sitka-spruce-pass3-foliage') assert.equal(sha(raw), PASS3_FOLIAGE_SHA, 'needle atlas embedded byte-for-byte');
   else assert.equal(t.size, '1024x512', t.key + ' downsampled');
   bytesOk += 1;
 }
-ok(bytesOk === 4 && s3.textureKeys.length === 6,
-  'needle atlas (byte-for-byte the pinned workshop file) + 3 impostor atlases (1024 x 512) decode to the provenance bytes');
-ok(s3.textureMeta['sitka-spruce-bark'].sharedWith === 'sitka-spruce-bark' && s3.textureMeta['sitka-spruce-bark'].uriBytes === 0 &&
-  s3.textureMeta['sitka-spruce-bark-normal'].sharedWith === 'scots-pine-bark-normal' && s3.textureMeta['sitka-spruce-bark-normal'].uriBytes === 0 &&
+ok(bytesOk === 4 && s3.textureKeys.length === 6 && !s3.textureKeys.includes('sitka-spruce-foliage') &&
+  JSON.stringify(embedded.map((t) => t.key).sort()) === JSON.stringify(['sitka-spruce-impostor-edge', 'sitka-spruce-impostor-interior', 'sitka-spruce-impostor-open', 'sitka-spruce-pass3-foliage']),
+  'needle atlas (byte-for-byte) + 3 impostor atlases (1024 x 512) decode to the provenance bytes, each under its OWN key (no TREES key shadowed)');
+ok(s3.textureMeta['sitka-spruce-bark'].sharedWith === 'sitka-spruce-bark' && s3.textureMeta['sitka-spruce-bark-normal'].sharedWith === 'scots-pine-bark-normal' &&
   /"sitka-spruce-bark": \{ meta: [^\n]*, uri: null \},/.test(block) && /"sitka-spruce-bark-normal": \{ meta: [^\n]*, uri: null \},/.test(block),
   'the Sitka bark colour / normal maps are byte-identical to textures already embedded and are shared, never embedded again');
+ok(!/\/media\/|\/home\/|\/Users\//.test(provText) && !/\/media\/|\/home\/|\/Users\//.test(readFileSync(join(dir, 'assets/pack-sitka3.py'), 'utf8')),
+  'R5: sitka3-provenance.json and pack-sitka3.py record no machine-specific path');
 
-// ---- 2. Runtime models + materials (Node: no image decoder) --------------------------------------------------------
+// ---- 2. Runtime models + materials (Node: no image decoder, so every group is ready) -------------------------------
 const primitives = G.createSharedPrimitives();
 const assets = primitives.assets;
-ok(assets.sitkaGrowthForms === true && JSON.stringify(assets.farDetailSpecies) === '["sitka-spruce"]' && assets.speciesReady('sitka-spruce') &&
-  assets.diagnostics().sitka3.state === 'decoded' && assets.diagnostics().trees.state === 'decoded',
-  'SITKA3 decoded: growth forms available, Sitka is the far-detail species, speciesReady(sitka-spruce)');
-ok(FORMS.every((f) => [0, 1, 2].every((l) => assets.modelFor('sitka-spruce', f === 'interior' ? 'mature' : f, l).triangles === TRIS[f][l])) &&
-  ART.every((v) => assets.modelFor('sitka-spruce', v, 0).triangles === 8118),
-  'modelFor(sitka-spruce, <art label | edge | open>, lod) resolves to the SITKA3 models (replaced in place)');
+ok(assets.sitkaGrowthForms === true && JSON.stringify(assets.tinyLodSpecies) === '["sitka-spruce"]' && assets.sitka3State === 'ready' &&
+  assets.speciesReady('sitka-spruce') && assets.diagnostics().sitka3.inUse === true && assets.diagnostics().trees.state === 'decoded',
+  'SITKA3 in use: growth forms available, Sitka has the tiny LOD 3, speciesReady(sitka-spruce)');
+ok(FORMS.every((f) => SLOTS.every((l) => assets.modelFor('sitka-spruce', f === 'interior' ? 'mature' : f, l).triangles === TRIS[f][l])) &&
+  ART.every((v) => assets.modelFor('sitka-spruce', v, 0).triangles === 8118) && assets.models['sitka-spruce:mature:0'].triangles === 10414 &&
+  assets.modelFor('sessile-oak', 'mature', 3) === null,
+  'modelFor(sitka-spruce, <art label | edge | open>, 0-3) serves the SITKA3 models; the TREES pass-1 table stays intact as the fallback; no LOD 3 for oak');
 const mats = {};
-for (const f of FORMS) for (const l of [0, 1, 2]) for (const p of assets.modelFor('sitka-spruce', f === 'interior' ? 'mature' : f, l).primitives) {
-  const k = p.material.userData.glbMaterials.join('+');
+for (const f of FORMS) for (const l of SLOTS) for (const p of assets.modelFor('sitka-spruce', f === 'interior' ? 'mature' : f, l).primitives) {
+  assert.ok(p.material.userData.glbMaterials.length > 0, 'glbMaterials recorded');
   (mats[p.material.name] = mats[p.material.name] || new Set()).add(p.material);
-  assert.ok(k.length > 0, 'glbMaterials recorded');
 }
 const one = (name) => { assert.equal(mats[name] && mats[name].size, 1, name + ' shared'); return [...mats[name]][0]; };
-const stem = one('asset-sitka-spruce-realistic-bark'), branch = one('asset-sitka-spruce-branch'), foliage = one('asset-sitka-spruce-foliage');
+const stem = one('asset-sitka-spruce-pass3-bark'), branch = one('asset-sitka-spruce-pass3-branch'), foliage = one('asset-sitka-spruce-pass3-foliage');
 const imps = FORMS.map((f) => one('asset-sitka-spruce-impostor-' + f));
+const pass1Foliage = assets.models['sitka-spruce:mature:0'].primitives.find((p) => p.role === 'foliage').material;
 ok(Object.keys(mats).length === 6 && stem.normalScale.x === 3.2 && branch.normalScale.x === 2 && stem.vertexColors && branch.vertexColors &&
   foliage.alphaTest === 0.45 && foliage.alphaToCoverage === true && foliage.side === 2 && foliage.vertexColors && foliage.transparent === false &&
-  imps.every((m) => m.alphaTest === 0.5 && m.alphaToCoverage === true && m.side === 2 && m.vertexColors),
-  'one material per key shared by every form / LOD: stem bark (normal 3.2), branch (2.0), foliage (cut-out 0.45, alpha-to-coverage, COLOR_0), 3 impostors (0.5)');
+  imps.every((m) => m.alphaTest === 0.5 && m.alphaToCoverage === true && m.side === 2 && m.vertexColors) &&
+  pass1Foliage !== foliage && pass1Foliage.name === 'asset-sitka-spruce-foliage',
+  'one material per key shared by every form / LOD: stem bark 3.2, branch 2.0, foliage (0.45, alpha-to-coverage, COLOR_0), 3 impostors (0.5); pass-1 materials kept');
 const oakFoliage = assets.modelFor('sessile-oak', 'mature', 0).primitives.find((p) => p.role === 'foliage').material;
-ok(oakFoliage.alphaToCoverage === false && oakFoliage.alphaTest === 0.45 && assets.foliageMaterials.includes(foliage) && imps.every((m) => assets.foliageMaterials.includes(m)),
-  'oak foliage untouched (no alpha-to-coverage); Sitka foliage + impostors join the crown-transparency material list');
+ok(oakFoliage.alphaToCoverage === false && oakFoliage.alphaTest === 0.45 && assets.foliageMaterials.includes(foliage) &&
+  imps.every((m) => assets.foliageMaterials.includes(m)) && assets.foliageMaterials.includes(pass1Foliage),
+  'oak foliage untouched (no alpha-to-coverage); Sitka pass-3 foliage + impostors (and the pass-1 fallback) are in the crown-transparency list');
 primitives.setCrownOpacity(true);
 const seeThrough = [foliage.alphaTest, imps[0].alphaTest, foliage.alphaToCoverage, oakFoliage.alphaTest, foliage.transparent];
 primitives.setCrownOpacity(false);
@@ -175,10 +188,11 @@ ok(JSON.stringify(area.items.map((it) => forms[it.treeId])) === JSON.stringify(w
 ok(maxErr < 1e-5, `all 9 Sitka trunk / crown transforms reproduce engine H / DBH / B and crown footprint with each form's own reference (max error ${maxErr.toExponential(2)})`);
 ok(outward >= Math.cos(G.SITKA_EDGE_YAW_JITTER_RAD + Math.PI / 90) - 1e-6, `every edge tree's open +X side faces out of the rack (worst cos ${outward.toFixed(4)})`);
 const sitkaGroups = new Set(layer.meshes.filter((m) => m.userData.speciesId === 'sitka-spruce').map((m) => m.userData.variant));
-ok(sitkaGroups.size === 3, `one bucket group per growth form drawn (${[...sitkaGroups].join(', ')})`);
+ok(sitkaGroups.size === 3 && layer.meshes.some((m) => m.userData.speciesId === 'sitka-spruce' && m.userData.lod === 3),
+  `one bucket group per growth form drawn (${[...sitkaGroups].join(', ')}), each with a tiny LOD 3 bucket`);
 built.dispose();
 
-// ---- 5. Far-detail LOD rule ---------------------------------------------------------------------------------------------
+// ---- 5. LOD (R1): the impostor never draws a large on-screen crown -------------------------------------------------------
 const big = { areaId: 'MA-FD', extent: { minXM: 0, minZM: 0, sideM: 120 }, polygon: [{ xm: 0, zm: 0 }, { xm: 120, zm: 0 }, { xm: 120, zm: 120 }, { xm: 0, zm: 120 }],
   groundElevations: [], planted: [], items: [] };
 for (let i = 0; i < 400; i++) {
@@ -192,31 +206,72 @@ for (let i = 0; i < 6; i++) {
 }
 const fd = G.buildStandScene({ areaId: 'MA-FD', mapMode: 'tree', selection: null, draftIds: [], visibleAreas: [big] }, primitives);
 const fl = fd.assetLayer;
-const view = (pxPerM) => ({ viewProjection: new Matrix4().makeScale(0.004, 0.004, 0.004), pxPerM, viewportWidthPx: 1600, viewportHeightPx: 1000 });
+const view = (crownPx) => ({ viewProjection: new Matrix4().makeScale(0.004, 0.004, 0.004), pxPerM: crownPx / 5, viewportWidthPx: 1600, viewportHeightPx: 1000 });
 const R = G.ASSET_LOD_RULES;
-const lodOfSpecies = (sp) => { const c = [0, 0, 0]; for (const r of fl.records) if (r.speciesId === sp) c[fl.lodOf(r.treeId)] += 1; return c; };
-fl.updateLod(view(100 / 5)); // crowns 100 px wide: below the LOD1 thresholds, above the far-detail threshold
-const a = fl.stats(), aSitka = lodOfSpecies('sitka-spruce'), aOak = lodOfSpecies('sessile-oak');
-ok(R.farDetailEnterPx === 56 && R.farDetailExitPx === 46 && R.farDetailBudget === 360 && a.farDetailTrees === 360 &&
-  JSON.stringify(aSitka) === '[0,360,40]' && JSON.stringify(aOak) === '[0,0,6]',
-  `100 px crowns: 360 Sitka keep LOD1 under the far-detail budget, 40 over budget use LOD2; oak unchanged at LOD2 (Sitka ${aSitka}, oak ${aOak})`);
-fl.updateLod(view(50 / 5)); // 50 px: incumbents keep LOD1 (>= exit 46 px), the others drop to LOD2
-const b = lodOfSpecies('sitka-spruce');
-ok(JSON.stringify(b) === '[0,360,40]' && fl.stats().farDetailTrees === 360, `hysteresis: at 50 px the 360 incumbents keep LOD1, newcomers stay LOD2 (${b})`);
-fl.updateLod(view(40 / 5)); // 40 px: genuinely tiny -> impostor
-ok(JSON.stringify(lodOfSpecies('sitka-spruce')) === '[0,0,400]' && fl.stats().farDetailTrees === 0, 'tiny crowns (40 px): every Sitka uses the LOD2 impostor');
-fl.updateLod(view(200 / 5)); // 200 px: regular LOD1 budget (28), the rest keep LOD1 as far detail
-const c200 = fl.stats();
-// 406 regular LOD1 candidates: 28 kept, 378 demoted; at least 372 of those are Sitka (>= 56 px) -> far detail capped at 360.
-ok(c200.lodCounts[0] === 0 && c200.farDetailTrees === 360 && c200.lodCounts[1] === 28 + 360 && c200.lodCounts[1] + c200.lodCounts[2] === 406 &&
-  lodOfSpecies('sessile-oak')[1] + lodOfSpecies('sitka-spruce')[1] === 388,
-  `200 px: 28 regular LOD1 + 360 far-detail LOD1, the rest LOD2 (lodCounts ${c200.lodCounts}, far ${c200.farDetailTrees})`);
-const offscreen = { viewProjection: new Matrix4().makeTranslation(50, 50, 0), pxPerM: 20, viewportWidthPx: 1600, viewportHeightPx: 1000 };
-fl.updateLod(offscreen);
-ok(JSON.stringify(lodOfSpecies('sitka-spruce')) === '[0,0,400]', 'off-screen Sitka use LOD2 (offscreenLod)');
+const lodOfSpecies = (sp) => { const c = [0, 0, 0, 0]; for (const r of fl.records) if (r.speciesId === sp) c[fl.lodOf(r.treeId)] += 1; return c; };
+ok(R.tinyEnterPx === 40 && R.tinyExitPx === 48 && !('farDetailBudget' in R) && R.lod1Budget === 28 && R.lod0Budget === 48,
+  'LOD rules: tiny LOD 3 below 40 px (hysteresis 48 px); the LOD0 / LOD1 thresholds and budgets are unchanged');
+fl.updateLod(view(100));
+const at100 = fl.stats();
+ok(JSON.stringify(lodOfSpecies('sitka-spruce')) === '[0,0,400,0]' && JSON.stringify(lodOfSpecies('sessile-oak')) === '[0,0,6,0]',
+  `100 px crowns: every Sitka uses the derived far LOD 2 (no impostor), oak unchanged at LOD2 (Sitka ${lodOfSpecies('sitka-spruce')})`);
+const sitkaFarTris = at100.trianglesByLod[2] - 6 * assets.modelFor('sessile-oak', 'mature', 2).triangles;
+ok(sitkaFarTris === 400 * 768 && sitkaFarTris <= 1.2 * 400 * 718,
+  `cost: 400 interior Sitka at the far LOD submit ${sitkaFarTris} triangles = ${(sitkaFarTris / (400 * 718)).toFixed(2)}x the pass-1 718-triangle far LOD`);
+fl.updateLod(view(44));
+ok(JSON.stringify(lodOfSpecies('sitka-spruce')) === '[0,0,400,0]', '44 px: still the far LOD 2 (LOD 3 needs < 40 px to enter)');
+fl.updateLod(view(36));
+ok(JSON.stringify(lodOfSpecies('sitka-spruce')) === '[0,0,0,400]' && JSON.stringify(lodOfSpecies('sessile-oak')) === '[0,0,6,0]',
+  'tiny crowns (36 px): every Sitka uses the LOD 3 impostor; oak stays at LOD2');
+fl.updateLod(view(44));
+ok(JSON.stringify(lodOfSpecies('sitka-spruce')) === '[0,0,0,400]', 'hysteresis: at 44 px the LOD 3 incumbents stay (exit at 48 px)');
+fl.updateLod(view(50));
+ok(JSON.stringify(lodOfSpecies('sitka-spruce')) === '[0,0,400,0]', '50 px: back to the far LOD 2');
+fl.updateLod(view(200));
+const at200 = fl.stats();
+ok(at200.lodCounts[0] === 0 && at200.lodCounts[1] === 28 && at200.lodCounts[3] === 0 && at200.lodCounts[2] === 406 - 28,
+  `200 px with the LOD1 budget full: 28 LOD1, every demoted tree on the far LOD 2, none on the impostor (lodCounts ${at200.lodCounts})`);
+fl.updateLod(view(300));
+const at300 = fl.stats();
+ok(at300.lodCounts[0] === 48 && at300.lodCounts[3] === 0, `300 px: 48 LOD0 (budget), no impostor on large crowns (lodCounts ${at300.lodCounts})`);
+fl.updateLod({ viewProjection: new Matrix4().makeTranslation(50, 50, 0), pxPerM: 40, viewportWidthPx: 1600, viewportHeightPx: 1000 });
+ok(JSON.stringify(lodOfSpecies('sitka-spruce')) === '[0,0,0,400]' && JSON.stringify(lodOfSpecies('sessile-oak')) === '[0,0,6,0]',
+  'off-screen: Sitka use LOD 3, oak keeps its offscreen LOD2');
+fl.setUniformLod(3);
+ok(JSON.stringify(lodOfSpecies('sessile-oak')) === '[0,0,6,0]' && JSON.stringify(lodOfSpecies('sitka-spruce')) === '[0,0,0,400]',
+  'setUniformLod(3) pins Sitka to LOD 3 and maps species without it to LOD2');
 fd.dispose();
 
-// ---- 6. Fallbacks ---------------------------------------------------------------------------------------------------------
+// ---- 6. Picking (R4): visible opaque Sitka bark resolves through the pick list -----------------------------------------
+const edgeArea = { areaId: 'MA-R', extent: { minXM: 0, minZM: 0, sideM: 60 }, polygon: square, groundElevations: [], planted: [], items: [
+  { treeId: 'MA-R-0001', u: 59, v: 30, xM: 59, zM: 30, elevationM: 0, dbhCm: 38, heightM: 22, crownBaseM: 8, radiusM: 3.42, status: 'Living', speciesId: 'sitka-spruce' },
+] };
+const pb = G.buildStandScene({ areaId: 'MA-R', mapMode: 'tree', selection: null, draftIds: [], visibleAreas: [edgeArea] }, primitives);
+pb.assetLayer.setUniformLod(0);
+pb.rootGroup.updateMatrixWorld(true);
+const rdir = new Vector3().setFromSpherical(new Spherical(1, (40 * Math.PI) / 180, (22 * Math.PI) / 180));
+const barkMeshes = pb.assetLayer.meshes.filter((m) => m.visible && m.userData.primitiveRole === 'bark');
+const ray = new Raycaster();
+const resolvePick = (hits) => { const h = hits[0]; const l = h && h.object.userData.lookup; return l && h.instanceId !== undefined ? l[h.instanceId] || null : (h && h.object.userData.role === 'pick-proxy' ? 'proxy' : null); };
+let barkRays = 0, missed = 0;
+for (let dx = -4; dx <= 4; dx += 0.1) for (let y = -1; y <= 24; y += 0.1) {
+  const aim = new Vector3(59 + dx, y, -30);
+  ray.set(aim.clone().addScaledVector(rdir, 60), rdir.clone().negate());
+  if (!ray.intersectObjects(barkMeshes, false).length) continue;
+  barkRays += 1;
+  const hit = ray.intersectObjects(pb.pickableTreeMeshes, false);
+  const pick = resolvePick(hit);
+  if (!hit.length || (pick !== 'proxy' && (!pick || pick.treeId !== 'MA-R-0001'))) missed += 1;
+}
+const reviewAim = new Vector3(55.7, 13.2, -30);
+ray.set(reviewAim.clone().addScaledVector(rdir, 60), rdir.clone().negate());
+const reviewHits = ray.intersectObjects(pb.pickableTreeMeshes, false);
+ok(pb.assetLayer.records[0].growthForm === 'edge' && barkRays > 1000 && missed === 0 && reviewHits.length > 0 &&
+  !pb.pickableTreeMeshes.some((m) => m.userData.primitiveRole === 'foliage') && pb.assetLayer.pickMeshes.every((m) => m.userData.primitiveRole === 'bark'),
+  `R4: all ${barkRays} rays that hit visible opaque edge-Sitka bark (40 deg polar / 22 deg azimuth grid) hit the pick list (missed ${missed}); the review's ray resolves; no cut-out card is a pick target`);
+pb.dispose();
+
+// ---- 7. Readiness and fallbacks (R2, R3) ------------------------------------------------------------------------------------
 const realAtob = globalThis.atob;
 const s3B64 = 4 * Math.ceil(prov.output.binaryBlobBytes / 3);
 globalThis.atob = (s) => { if (s.length === s3B64) throw new Error('injected sitka3 atob'); return realAtob(s); };
@@ -224,9 +279,9 @@ const G4 = await import(GEOMETRY + '?case=sitka3-atob');
 let fb;
 try { fb = G4.createAssetPrimitives(); } finally { globalThis.atob = realAtob; }
 ok(fb.diagnostics().sitka3.state === 'unavailable' && /injected sitka3 atob/.test(fb.diagnostics().sitka3.error) && fb.sitkaGrowthForms === false &&
-  fb.farDetailSpecies.length === 0 && fb.modelFor('sitka-spruce', 'mature', 0).triangles === 10414 && fb.modelFor('sitka-spruce', 'edge', 0) === null &&
+  fb.tinyLodSpecies.length === 0 && fb.modelFor('sitka-spruce', 'mature', 0).triangles === 10414 && fb.modelFor('sitka-spruce', 'edge', 0) === null &&
   fb.speciesReady('sitka-spruce'),
-  'a SITKA3 decode failure keeps the TREES pass-1 Sitka (10,414-triangle LOD0), no growth forms, no far-detail rule');
+  'a SITKA3 decode failure keeps the TREES pass-1 Sitka (10,414-triangle LOD0), no growth forms, no tiny LOD');
 fb.dispose();
 const treesProv = JSON.parse(readFileSync(join(dir, 'assets/trees-provenance.json'), 'utf8'));
 const treesB64 = 4 * Math.ceil(treesProv.output.binaryBlobBytes / 3);
@@ -238,40 +293,88 @@ ok(fb2.diagnostics().sitka3.state === 'unavailable' && fb2.modelFor('sitka-spruc
   'a TREES decode failure also leaves SITKA3 unused (its bark image is the TREES one): the V2 Sitka fallback stays whole');
 fb2.dispose();
 
-// ---- 7. Readiness + exactly-once disposal (mock Image) -------------------------------------------------------------------
-class MockImage { constructor() { this.onload = null; this.onerror = null; this.width = 4; this.height = 4; } set src(s) { this._s = s; queueMicrotask(() => this.onload && this.onload()); } get src() { return this._s; } decode() { return Promise.resolve(); } }
-const parked = [];
-class HeldImage extends MockImage { set src(s) { this._s = s; parked.push(() => this.onload && this.onload()); } get src() { return this._s; } }
-const G6 = await import(GEOMETRY + '?case=sitka3-pending');
-globalThis.document = {};
-globalThis.Image = HeldImage;
-let pending;
-try { pending = G6.createAssetPrimitives(); } finally { delete globalThis.document; delete globalThis.Image; }
-ok(!pending.speciesReady('sitka-spruce'), 'while the CORE images (incl. the SITKA3 atlases) are pending, Sitka is not drawn');
-for (const f of parked.splice(0)) f();
-await pending.whenReady;
-ok(pending.speciesReady('sitka-spruce') && pending.diagnostics().sitka3.textures.every((t) => t.decoded),
-  'once released, Sitka is ready and every SITKA3 texture (own + shared) is decoded');
-pending.dispose();
-const G7 = await import(GEOMETRY + '?case=sitka3-dispose');
-globalThis.document = {};
-globalThis.Image = MockImage;
-let textured;
-try { textured = G7.createAssetPrimitives(); } finally { delete globalThis.document; delete globalThis.Image; }
-await textured.whenReady;
+const dataSha = (uri) => sha(Buffer.from(uri.slice(uri.indexOf(',') + 1), 'base64'));
+const sitka3Shas = new Set(prov.embeddedTextures.filter((t) => t.embedded).map((t) => t.embeddedSha256));
+const failEdge = prov.embeddedTextures.find((t) => t.key === 'sitka-spruce-impostor-edge').embeddedSha256;
+// Mock image: classifies each embedded image as SITKA3 or other by its decoded bytes; `hold` parks a group, `fail` rejects one image.
+function mockImages(opts) {
+  const parked = { sitka3: [], other: [] };
+  globalThis.document = {};
+  globalThis.Image = class {
+    set src(s) {
+      this.sha = dataSha(s);
+      const group = sitka3Shas.has(this.sha) ? 'sitka3' : 'other';
+      const settle = () => (opts.fail === this.sha ? this.onerror && this.onerror(new Error('mock')) : this.onload && this.onload());
+      if (opts.hold && opts.hold[group]) parked[group].push(settle); else queueMicrotask(settle);
+    }
+    decode() { return Promise.resolve(); }
+  };
+  return parked;
+}
+const unmock = () => { delete globalThis.document; delete globalThis.Image; };
+
+// R2: only the edge impostor image fails.
+const G6 = await import(GEOMETRY + '?case=edge-impostor-fail');
+mockImages({ fail: failEdge });
+let r2;
+try { r2 = G6.createAssetPrimitives(); } finally { unmock(); }
+const coreOk = await r2.whenCoreReady;
+const s3Ok = await r2.whenSitka3Ready;
+ok(coreOk === true && s3Ok === false && r2.ready && !r2.failed && r2.sitka3State === 'failed' &&
+  ['sitka-spruce', 'sessile-oak', 'beech'].every((sp) => r2.speciesReady(sp)) && r2.modelFor('sitka-spruce', 'mature', 0).triangles === 10414 &&
+  r2.sitkaGrowthForms === false && r2.tinyLodSpecies.length === 0 &&
+  r2.modelFor('sitka-spruce', 'mature', 0).primitives.find((p) => p.role === 'foliage').material.map.image.sha === treesProv.embeddedTextures.find((t) => t.key === 'sitka-spruce-foliage').sha256,
+  'R2: one failed SITKA3 impostor image leaves CORE ready (Sitka / oak / beech drawable) and Sitka falls back to the TREES pass-1 models + atlas');
+r2.dispose();
+
+// Pending SITKA3 group: Sitka hidden, CORE species ready; then released.
+const G7 = await import(GEOMETRY + '?case=sitka3-pending');
+const parked = mockImages({ hold: { sitka3: true } });
+let pend;
+try { pend = G7.createAssetPrimitives(); } finally { unmock(); }
+await pend.whenCoreReady;
+const pendingReady = ['sitka-spruce', 'sessile-oak', 'beech'].map((sp) => pend.speciesReady(sp));
+const pendingState = pend.sitka3State;
+for (const f of parked.sitka3.splice(0)) f();
+await pend.whenSitka3Ready;
+ok(JSON.stringify(pendingReady) === '[false,true,true]' && pendingState === 'pending' && pend.sitka3State === 'ready' && pend.speciesReady('sitka-spruce') &&
+  pend.sitkaGrowthForms === true && pend.diagnostics().sitka3.textures.every((t) => t.decoded),
+  'own SITKA3 group: while it is pending only Sitka waits (oak / beech ready with CORE); once released Sitka Pass 3 is ready with every texture decoded');
+pend.dispose();
+
+// R3: a remount after a SITKA3 decode failure attaches the pass-3 atlas bytes.
+const G8 = await import(GEOMETRY + '?case=remount');
+globalThis.atob = (s) => { if (s.length === s3B64) throw new Error('injected sitka3 atob'); return realAtob(s); };
+mockImages({});
+let first;
+try { first = G8.createAssetPrimitives(); } finally { globalThis.atob = realAtob; unmock(); }
+await first.whenReady;
+const firstSha = first.modelFor('sitka-spruce', 'mature', 0).primitives.find((p) => p.role === 'foliage').material.map.image.sha;
+first.dispose();
+mockImages({});
+let second;
+try { second = G8.createAssetPrimitives(); } finally { unmock(); }
+await second.whenReady;
+const secondSha = second.modelFor('sitka-spruce', 'mature', 0).primitives.find((p) => p.role === 'foliage').material.map.image.sha;
+ok(second.diagnostics().sitka3.state === 'ready' && secondSha === PASS3_FOLIAGE_SHA && firstSha !== PASS3_FOLIAGE_SHA &&
+  second.modelFor('sitka-spruce', 'mature', 0).triangles === 8118,
+  `R3: first mount (SITKA3 decode failed) uses the pass-1 atlas; the remount pairs Pass 3 geometry with the pass-3 atlas (${secondSha.slice(0, 8)}..)`);
+
+// ---- 8. Exactly-once disposal (pass 3 + the pass-1 fallback) -------------------------------------------------------------------
 const counts = new Map();
 const watch = (o) => { if (o && !counts.has(o)) { counts.set(o, 0); o.addEventListener('dispose', () => counts.set(o, counts.get(o) + 1)); } };
-for (const f of FORMS) for (const l of [0, 1, 2]) for (const p of textured.modelFor('sitka-spruce', f === 'interior' ? 'mature' : f, l).primitives) {
+for (const f of FORMS) for (const l of SLOTS) for (const p of second.modelFor('sitka-spruce', f === 'interior' ? 'mature' : f, l).primitives) {
   watch(p.geometry); watch(p.material); if (p.material.map) watch(p.material.map); if (p.material.normalMap) watch(p.material.normalMap);
 }
-const tStem = textured.modelFor('sitka-spruce', 'mature', 0).primitives.find((p) => p.material.name === 'asset-sitka-spruce-realistic-bark').material;
-const tImp = textured.modelFor('sitka-spruce', 'edge', 2).primitives.find((p) => p.role === 'foliage').material;
+for (const l of [0, 1, 2]) for (const p of second.models['sitka-spruce:mature:' + l].primitives) { watch(p.geometry); watch(p.material); if (p.material.map) watch(p.material.map); }
+const tStem = second.modelFor('sitka-spruce', 'mature', 0).primitives.find((p) => p.material.name === 'asset-sitka-spruce-pass3-bark').material;
+const tImp = second.modelFor('sitka-spruce', 'edge', 3).primitives.find((p) => p.role === 'foliage').material;
 ok(tStem.normalMap && tStem.normalMap.name === 'asset:scots-pine-bark-normal' && tStem.map.name === 'asset:sitka-spruce-bark' &&
   tImp.map && tImp.map.name === 'asset:sitka-spruce-impostor-edge',
   'textured: stem bark samples the shared Sitka bark + pine normal map; the edge impostor samples its own atlas');
-textured.dispose();
-textured.dispose();
-ok(counts.size >= 20 && [...counts.values()].every((n) => n === 1), `dispose() twice releases each of the ${counts.size} Sitka Pass 3 geometries / materials / textures exactly once`);
+second.dispose();
+second.dispose();
+ok(counts.size >= 30 && [...counts.values()].every((n) => n === 1), `dispose() twice releases each of the ${counts.size} Sitka (pass 3 + pass-1 fallback) geometries / materials / textures exactly once`);
 
 primitives.dispose();
 console.log(`SITKA-PASS3-ASSETS PASS: ${passed} assertions`);

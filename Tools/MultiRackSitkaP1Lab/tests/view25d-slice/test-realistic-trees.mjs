@@ -128,8 +128,9 @@ ok(barkMats.size === 2 && foliageMats.size === 2 && [...barkMats].every((m) => /
 ok(assets.deadwoodFor('sitka-spruce', 'stump-fresh').primitives.every((p) => !p.material.vertexColors),
   'the V2 deadwood fallbacks keep their non-vertex-colour V2 bark material (no black untinted deadwood)');
 const diag = assets.diagnostics();
-// V2 Sitka bark (deadwood fallback) + the Sitka Pass 3 stem bark and branch materials.
-ok(diag.trees.sharedNormals.length === 3 && diag.trees.sharedNormals.every((s) => s.texture === 'scots-pine-bark-normal'),
+// V2 Sitka bark (deadwood fallback), the TREES pass-1 Sitka bark (kept as the Pass 3 fallback) and the Sitka Pass 3 stem
+// bark and branch materials.
+ok(diag.trees.sharedNormals.length === 4 && diag.trees.sharedNormals.every((s) => s.texture === 'scots-pine-bark-normal'),
   `Sitka bark materials take their normal map from the pine group (${diag.trees.sharedNormals.map((s) => s.material).join(', ')})`);
 
 // ---- 3. Engine-driven scaling + ground contact in a stand ----------------------------------------------------------

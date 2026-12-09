@@ -506,6 +506,8 @@ export function createView25dRenderer() {
       // CORE pending hides the asset species (no procedural flash); CORE failure draws them procedurally, so all three differ.
       primitives && primitives.assets ? (primitives.assets.ready ? 'assets' : primitives.assets.failed ? 'core-failed' : 'core-pending') : 'procedural',
       primitives && primitives.assets && primitives.assets.pineState ? 'pine-' + primitives.assets.pineState : '',
+      // Sitka Pass 3 (SITKA3) texture group: Sitka is hidden while pending, Pass 3 once ready, pass 1 after a failure.
+      primitives && primitives.assets && primitives.assets.sitka3State ? 's3-' + primitives.assets.sitka3State : '',
       // Workshop deadwood / regen packs: each has its own texture readiness group (drawn once 'ready').
       primitives && primitives.assets && primitives.assets.deadwoodPack ? 'dw-' + primitives.assets.deadwoodPack.state : '',
       primitives && primitives.assets && primitives.assets.regenPack ? 'rg-' + primitives.assets.regenPack.state : '',
@@ -1258,6 +1260,16 @@ export function createView25dRenderer() {
           markSettled();
         });
       }
+      if (mountAssets.sitka3State === 'pending' && mountAssets.whenSitka3Ready) {
+        mountAssets.whenSitka3Ready.then(() => {
+          if (!mountLive()) return;
+          // Ready -> Sitka Pass 3; failed -> the TREES pass-1 Sitka (CORE and every other species unaffected). While CORE is
+          // pending its own rebuild picks the SITKA3 state up; if CORE failed Sitka is procedural either way. Rebuild only when
+          // the scene key actually changed (both groups may settle in the same tick).
+          if (mountAssets.ready && lastFrame && sceneCacheKey(lastFrame) !== lastSceneKey) rebuildForReadiness();
+          markSettled();
+        });
+      }
       markSettled();
     } else if (mountAssets && mountAssets.whenReady) {
       // Asset objects without per-group signals (failed payload stub): one settle promise, as before.
@@ -1742,7 +1754,7 @@ export function createView25dRenderer() {
       // Test hook: pin every asset tree to one LOD (0/1/2) until called with null; renders once.
       forceAssetLod(lod) {
         if (!currentBuild || !currentBuild.assetLayer) return null;
-        lodOverride = lod === null || lod === undefined ? null : Math.max(0, Math.min(2, lod | 0));
+        lodOverride = lod === null || lod === undefined ? null : Math.max(0, Math.min(3, lod | 0)); // 3 = tiny-tree LOD (Sitka Pass 3)
         if (lodOverride !== null) currentBuild.assetLayer.setUniformLod(lodOverride);
         drawNow();
         return currentBuild.assetLayer.stats().lodCounts;
