@@ -1,0 +1,725 @@
+{
+  "command": "python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-sitka3.py --workshop <Realistic-Tree-Pilot-20261202>",
+  "derivedLodApproval": "The owner approved this derivation method for the pass-1 Sitka far LOD on 2026-12-06 (trees-provenance.json derivedLodApproval). Its application to Pass 3 (every 3rd card x1.5, chosen to keep the tiers crisper than the pass-1 every 4th x1.8) was confirmed by the owner on 2026-12-09 (Repair 2 authorisation, decision D-1).",
+  "derivedLods": {
+    "2": "far LOD derived offline from the approved LOD1: trunk kept, crown branch tubes dropped (hidden inside the foliage at far distance), every 3th foliage card kept (deterministic, file order) and enlarged x1.5 about its own centre (per growth form)"
+  },
+  "edgeOrientation": "edge form: open (light) side faces glTF +X (three.js +X); the display layer yaws edge trees so +X points out of their rack across the nearest rack boundary, with a small deterministic yaw variation.",
+  "embeddedModels": [
+    {
+      "bytes": 3516300,
+      "derived": null,
+      "growthForm": "interior",
+      "key": "sitka-spruce:mature:0",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 3.6073,
+        "crownYMax": 21.868,
+        "crownYMin": 6.4932,
+        "trunkYMin": -0.2
+      },
+      "primitives": [
+        "Trunk/M_SitkaBark_1k+M_SitkaDeadwood_1k->sitka3-bark",
+        "Crown/M_SitkaBranch_1k->sitka3-branch",
+        "Crown/M_SitkaFoliage_1k->sitka3-foliage"
+      ],
+      "sha256": "c032a4c9a36c2f6e7c8df63dd36a2d2601243678a06013f91af42945875d1ff3",
+      "source": "exports/sitka-spruce-mature-lod0.glb",
+      "triangles": {
+        "Crown": 7306,
+        "Total": 8118,
+        "Trunk": 812
+      },
+      "vertices": 13044
+    },
+    {
+      "bytes": 3058728,
+      "derived": null,
+      "growthForm": "interior",
+      "key": "sitka-spruce:mature:1",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 4.153,
+        "crownYMax": 21.8666,
+        "crownYMin": 5.937,
+        "trunkYMin": -0.2
+      },
+      "primitives": [
+        "Trunk/M_SitkaBark_1k+M_SitkaDeadwood_1k->sitka3-bark",
+        "Crown/M_SitkaBranch_1k->sitka3-branch",
+        "Crown/M_SitkaFoliage_1k->sitka3-foliage"
+      ],
+      "sha256": "e73912c874795983c39f6f76ce1e19d67df3f30be7002a8b4380f7d996da091b",
+      "source": "exports/sitka-spruce-mature-lod1.glb",
+      "triangles": {
+        "Crown": 1900,
+        "Total": 2230,
+        "Trunk": 330
+      },
+      "vertices": 3448
+    },
+    {
+      "bytes": 3058728,
+      "derived": "far LOD derived offline from the approved LOD1: trunk kept, crown branch tubes dropped (hidden inside the foliage at far distance), every 3th foliage card kept (deterministic, file order) and enlarged x1.5 about its own centre",
+      "growthForm": "interior",
+      "key": "sitka-spruce:mature:2",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 4.6379,
+        "crownYMax": 21.954,
+        "crownYMin": 5.9309,
+        "trunkYMin": -0.2
+      },
+      "primitives": [
+        "Trunk/M_SitkaBark_1k+M_SitkaDeadwood_1k->sitka3-bark",
+        "Crown/M_SitkaFoliage_1k->sitka3-foliage"
+      ],
+      "sha256": "e73912c874795983c39f6f76ce1e19d67df3f30be7002a8b4380f7d996da091b",
+      "source": "exports/sitka-spruce-mature-lod1.glb",
+      "triangles": {
+        "Crown": 438,
+        "Total": 768,
+        "Trunk": 330
+      },
+      "vertices": 1152
+    },
+    {
+      "bytes": 2208748,
+      "derived": null,
+      "growthForm": "interior",
+      "key": "sitka-spruce:mature:3",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 4.4688,
+        "crownYMax": 22.44,
+        "crownYMin": -0.2,
+        "trunkYMin": -0.1
+      },
+      "primitives": [
+        "Crown/M_SitkaImpostor->sitka3-impostor-interior",
+        "Trunk/M_SitkaBark_1k->sitka3-bark"
+      ],
+      "sha256": "074e4f56580c7199bf850c725c1af15e4224954de6c845a32c28d58fba073632",
+      "source": "exports/sitka-spruce-mature-lod2.glb",
+      "triangles": {
+        "Crown": 104,
+        "Total": 120,
+        "Trunk": 16
+      },
+      "vertices": 143
+    },
+    {
+      "bytes": 3516300,
+      "derived": null,
+      "growthForm": "interior",
+      "key": "sitka-spruce:dominant:0",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 3.6073,
+        "crownYMax": 21.868,
+        "crownYMin": 6.4932,
+        "trunkYMin": -0.2
+      },
+      "primitives": [
+        "Trunk/M_SitkaBark_1k+M_SitkaDeadwood_1k->sitka3-bark",
+        "Crown/M_SitkaBranch_1k->sitka3-branch",
+        "Crown/M_SitkaFoliage_1k->sitka3-foliage"
+      ],
+      "sha256": "c032a4c9a36c2f6e7c8df63dd36a2d2601243678a06013f91af42945875d1ff3",
+      "source": "exports/sitka-spruce-mature-lod0.glb",
+      "triangles": {
+        "Crown": 7306,
+        "Total": 8118,
+        "Trunk": 812
+      },
+      "vertices": 13044
+    },
+    {
+      "bytes": 3058728,
+      "derived": null,
+      "growthForm": "interior",
+      "key": "sitka-spruce:dominant:1",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 4.153,
+        "crownYMax": 21.8666,
+        "crownYMin": 5.937,
+        "trunkYMin": -0.2
+      },
+      "primitives": [
+        "Trunk/M_SitkaBark_1k+M_SitkaDeadwood_1k->sitka3-bark",
+        "Crown/M_SitkaBranch_1k->sitka3-branch",
+        "Crown/M_SitkaFoliage_1k->sitka3-foliage"
+      ],
+      "sha256": "e73912c874795983c39f6f76ce1e19d67df3f30be7002a8b4380f7d996da091b",
+      "source": "exports/sitka-spruce-mature-lod1.glb",
+      "triangles": {
+        "Crown": 1900,
+        "Total": 2230,
+        "Trunk": 330
+      },
+      "vertices": 3448
+    },
+    {
+      "bytes": 3058728,
+      "derived": "far LOD derived offline from the approved LOD1: trunk kept, crown branch tubes dropped (hidden inside the foliage at far distance), every 3th foliage card kept (deterministic, file order) and enlarged x1.5 about its own centre",
+      "growthForm": "interior",
+      "key": "sitka-spruce:dominant:2",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 4.6379,
+        "crownYMax": 21.954,
+        "crownYMin": 5.9309,
+        "trunkYMin": -0.2
+      },
+      "primitives": [
+        "Trunk/M_SitkaBark_1k+M_SitkaDeadwood_1k->sitka3-bark",
+        "Crown/M_SitkaFoliage_1k->sitka3-foliage"
+      ],
+      "sha256": "e73912c874795983c39f6f76ce1e19d67df3f30be7002a8b4380f7d996da091b",
+      "source": "exports/sitka-spruce-mature-lod1.glb",
+      "triangles": {
+        "Crown": 438,
+        "Total": 768,
+        "Trunk": 330
+      },
+      "vertices": 1152
+    },
+    {
+      "bytes": 2208748,
+      "derived": null,
+      "growthForm": "interior",
+      "key": "sitka-spruce:dominant:3",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 4.4688,
+        "crownYMax": 22.44,
+        "crownYMin": -0.2,
+        "trunkYMin": -0.1
+      },
+      "primitives": [
+        "Crown/M_SitkaImpostor->sitka3-impostor-interior",
+        "Trunk/M_SitkaBark_1k->sitka3-bark"
+      ],
+      "sha256": "074e4f56580c7199bf850c725c1af15e4224954de6c845a32c28d58fba073632",
+      "source": "exports/sitka-spruce-mature-lod2.glb",
+      "triangles": {
+        "Crown": 104,
+        "Total": 120,
+        "Trunk": 16
+      },
+      "vertices": 143
+    },
+    {
+      "bytes": 3516300,
+      "derived": null,
+      "growthForm": "interior",
+      "key": "sitka-spruce:suppressed:0",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 3.6073,
+        "crownYMax": 21.868,
+        "crownYMin": 6.4932,
+        "trunkYMin": -0.2
+      },
+      "primitives": [
+        "Trunk/M_SitkaBark_1k+M_SitkaDeadwood_1k->sitka3-bark",
+        "Crown/M_SitkaBranch_1k->sitka3-branch",
+        "Crown/M_SitkaFoliage_1k->sitka3-foliage"
+      ],
+      "sha256": "c032a4c9a36c2f6e7c8df63dd36a2d2601243678a06013f91af42945875d1ff3",
+      "source": "exports/sitka-spruce-mature-lod0.glb",
+      "triangles": {
+        "Crown": 7306,
+        "Total": 8118,
+        "Trunk": 812
+      },
+      "vertices": 13044
+    },
+    {
+      "bytes": 3058728,
+      "derived": null,
+      "growthForm": "interior",
+      "key": "sitka-spruce:suppressed:1",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 4.153,
+        "crownYMax": 21.8666,
+        "crownYMin": 5.937,
+        "trunkYMin": -0.2
+      },
+      "primitives": [
+        "Trunk/M_SitkaBark_1k+M_SitkaDeadwood_1k->sitka3-bark",
+        "Crown/M_SitkaBranch_1k->sitka3-branch",
+        "Crown/M_SitkaFoliage_1k->sitka3-foliage"
+      ],
+      "sha256": "e73912c874795983c39f6f76ce1e19d67df3f30be7002a8b4380f7d996da091b",
+      "source": "exports/sitka-spruce-mature-lod1.glb",
+      "triangles": {
+        "Crown": 1900,
+        "Total": 2230,
+        "Trunk": 330
+      },
+      "vertices": 3448
+    },
+    {
+      "bytes": 3058728,
+      "derived": "far LOD derived offline from the approved LOD1: trunk kept, crown branch tubes dropped (hidden inside the foliage at far distance), every 3th foliage card kept (deterministic, file order) and enlarged x1.5 about its own centre",
+      "growthForm": "interior",
+      "key": "sitka-spruce:suppressed:2",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 4.6379,
+        "crownYMax": 21.954,
+        "crownYMin": 5.9309,
+        "trunkYMin": -0.2
+      },
+      "primitives": [
+        "Trunk/M_SitkaBark_1k+M_SitkaDeadwood_1k->sitka3-bark",
+        "Crown/M_SitkaFoliage_1k->sitka3-foliage"
+      ],
+      "sha256": "e73912c874795983c39f6f76ce1e19d67df3f30be7002a8b4380f7d996da091b",
+      "source": "exports/sitka-spruce-mature-lod1.glb",
+      "triangles": {
+        "Crown": 438,
+        "Total": 768,
+        "Trunk": 330
+      },
+      "vertices": 1152
+    },
+    {
+      "bytes": 2208748,
+      "derived": null,
+      "growthForm": "interior",
+      "key": "sitka-spruce:suppressed:3",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 4.4688,
+        "crownYMax": 22.44,
+        "crownYMin": -0.2,
+        "trunkYMin": -0.1
+      },
+      "primitives": [
+        "Crown/M_SitkaImpostor->sitka3-impostor-interior",
+        "Trunk/M_SitkaBark_1k->sitka3-bark"
+      ],
+      "sha256": "074e4f56580c7199bf850c725c1af15e4224954de6c845a32c28d58fba073632",
+      "source": "exports/sitka-spruce-mature-lod2.glb",
+      "triangles": {
+        "Crown": 104,
+        "Total": 120,
+        "Trunk": 16
+      },
+      "vertices": 143
+    },
+    {
+      "bytes": 3690464,
+      "derived": null,
+      "growthForm": "edge",
+      "key": "sitka-spruce:edge:0",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 4.4244,
+        "crownYMax": 21.8681,
+        "crownYMin": 0.06,
+        "trunkYMin": -0.2
+      },
+      "primitives": [
+        "Trunk/M_SitkaBark_1k+M_SitkaDeadwood_1k->sitka3-bark",
+        "Crown/M_SitkaBranch_1k->sitka3-branch",
+        "Crown/M_SitkaFoliage_1k->sitka3-foliage"
+      ],
+      "sha256": "4ac172b73da7f6434c7a7340ee073dc0941ef9b0273d5c9bda3da3dc6603813c",
+      "source": "exports/sitka-spruce-mature-edge-lod0.glb",
+      "triangles": {
+        "Crown": 9530,
+        "Total": 10276,
+        "Trunk": 746
+      },
+      "vertices": 16708
+    },
+    {
+      "bytes": 3097068,
+      "derived": null,
+      "growthForm": "edge",
+      "key": "sitka-spruce:edge:1",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 5.0721,
+        "crownYMax": 21.9456,
+        "crownYMin": 0.06,
+        "trunkYMin": -0.2
+      },
+      "primitives": [
+        "Trunk/M_SitkaBark_1k+M_SitkaDeadwood_1k->sitka3-bark",
+        "Crown/M_SitkaBranch_1k->sitka3-branch",
+        "Crown/M_SitkaFoliage_1k->sitka3-foliage"
+      ],
+      "sha256": "bfe0a990f1b5a04e0e8e3aa6834cf03c9ff89923b148113c7d4ca27bffb4f8f8",
+      "source": "exports/sitka-spruce-mature-edge-lod1.glb",
+      "triangles": {
+        "Crown": 2450,
+        "Total": 2726,
+        "Trunk": 276
+      },
+      "vertices": 4252
+    },
+    {
+      "bytes": 3097068,
+      "derived": "far LOD derived offline from the approved LOD1: trunk kept, crown branch tubes dropped (hidden inside the foliage at far distance), every 3th foliage card kept (deterministic, file order) and enlarged x1.5 about its own centre",
+      "growthForm": "edge",
+      "key": "sitka-spruce:edge:2",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 5.5706,
+        "crownYMax": 22.1005,
+        "crownYMin": -0.1892,
+        "trunkYMin": -0.2
+      },
+      "primitives": [
+        "Trunk/M_SitkaBark_1k+M_SitkaDeadwood_1k->sitka3-bark",
+        "Crown/M_SitkaFoliage_1k->sitka3-foliage"
+      ],
+      "sha256": "bfe0a990f1b5a04e0e8e3aa6834cf03c9ff89923b148113c7d4ca27bffb4f8f8",
+      "source": "exports/sitka-spruce-mature-edge-lod1.glb",
+      "triangles": {
+        "Crown": 556,
+        "Total": 832,
+        "Trunk": 276
+      },
+      "vertices": 1304
+    },
+    {
+      "bytes": 2847680,
+      "derived": null,
+      "growthForm": "edge",
+      "key": "sitka-spruce:edge:3",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 4.4688,
+        "crownYMax": 22.44,
+        "crownYMin": -0.2,
+        "trunkYMin": -0.1
+      },
+      "primitives": [
+        "Crown/M_SitkaImpostor_Edge->sitka3-impostor-edge",
+        "Trunk/M_SitkaBark_1k->sitka3-bark"
+      ],
+      "sha256": "132a868523efe06df87d4488f6c145240befb7d55daaded4055faae1f9c5056f",
+      "source": "exports/sitka-spruce-mature-edge-lod2.glb",
+      "triangles": {
+        "Crown": 104,
+        "Total": 120,
+        "Trunk": 16
+      },
+      "vertices": 143
+    },
+    {
+      "bytes": 3656756,
+      "derived": null,
+      "growthForm": "open",
+      "key": "sitka-spruce:open:0",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 5.3507,
+        "crownYMax": 19.8701,
+        "crownYMin": 0.06,
+        "trunkYMin": -0.2
+      },
+      "primitives": [
+        "Trunk/M_SitkaBark_1k+M_SitkaDeadwood_1k->sitka3-bark",
+        "Crown/M_SitkaBranch_1k->sitka3-branch",
+        "Crown/M_SitkaFoliage_1k->sitka3-foliage"
+      ],
+      "sha256": "20e1d98080a256bb1b6bc355e8a65640d8b74ceca22a9401a3015995443e59a5",
+      "source": "exports/sitka-spruce-mature-open-lod0.glb",
+      "triangles": {
+        "Crown": 10188,
+        "Total": 10600,
+        "Trunk": 412
+      },
+      "vertices": 15898
+    },
+    {
+      "bytes": 3099428,
+      "derived": null,
+      "growthForm": "open",
+      "key": "sitka-spruce:open:1",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 6.3206,
+        "crownYMax": 19.927,
+        "crownYMin": 0.06,
+        "trunkYMin": -0.2
+      },
+      "primitives": [
+        "Trunk/M_SitkaBark_1k->sitka3-bark",
+        "Crown/M_SitkaBranch_1k->sitka3-branch",
+        "Crown/M_SitkaFoliage_1k->sitka3-foliage"
+      ],
+      "sha256": "e1479f8a1929eb18b612ed69ffd6131c12849caa156698933f61ad77d117b662",
+      "source": "exports/sitka-spruce-mature-open-lod1.glb",
+      "triangles": {
+        "Crown": 2658,
+        "Total": 2862,
+        "Trunk": 204
+      },
+      "vertices": 4314
+    },
+    {
+      "bytes": 3099428,
+      "derived": "far LOD derived offline from the approved LOD1: trunk kept, crown branch tubes dropped (hidden inside the foliage at far distance), every 3th foliage card kept (deterministic, file order) and enlarged x1.5 about its own centre",
+      "growthForm": "open",
+      "key": "sitka-spruce:open:2",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 7.0676,
+        "crownYMax": 19.8828,
+        "crownYMin": -0.3427,
+        "trunkYMin": -0.2
+      },
+      "primitives": [
+        "Trunk/M_SitkaBark_1k->sitka3-bark",
+        "Crown/M_SitkaFoliage_1k->sitka3-foliage"
+      ],
+      "sha256": "e1479f8a1929eb18b612ed69ffd6131c12849caa156698933f61ad77d117b662",
+      "source": "exports/sitka-spruce-mature-open-lod1.glb",
+      "triangles": {
+        "Crown": 532,
+        "Total": 736,
+        "Trunk": 204
+      },
+      "vertices": 1190
+    },
+    {
+      "bytes": 2598624,
+      "derived": null,
+      "growthForm": "open",
+      "key": "sitka-spruce:open:3",
+      "measuredEnvelopeM": {
+        "crownGeometryMaxRadius": 4.9572,
+        "crownYMax": 20.4,
+        "crownYMin": -0.2,
+        "trunkYMin": -0.1
+      },
+      "primitives": [
+        "Crown/M_SitkaImpostor_Open->sitka3-impostor-open",
+        "Trunk/M_SitkaBark_1k->sitka3-bark"
+      ],
+      "sha256": "3aae53d59f0a8a9a7e6a51fec05890ecf133e57b8a5bd058a3713acf022ec05d",
+      "source": "exports/sitka-spruce-mature-open-lod2.glb",
+      "triangles": {
+        "Crown": 104,
+        "Total": 120,
+        "Trunk": 16
+      },
+      "vertices": 143
+    }
+  ],
+  "embeddedTextures": [
+    {
+      "bytes": 300085,
+      "embedded": false,
+      "file": "textures/sitka/sitka_bark_albedo_1k.jpg",
+      "key": "sitka-spruce-bark",
+      "role": "color",
+      "sha256": "3ac554927edc12d06951d56f97f13f3e62a68871ee250c2fef92b732b09cd7fc",
+      "sharedWith": "sitka-spruce-bark",
+      "size": "1024x1024"
+    },
+    {
+      "bytes": 469004,
+      "embedded": false,
+      "file": "textures/sitka/sitka_bark_nor_gl_1k.jpg",
+      "key": "sitka-spruce-bark-normal",
+      "role": "normal",
+      "sha256": "7172a451bf6a84166cdf2a8b2adbfe701ae98a255f2cf87b2046191312d8384b",
+      "sharedWith": "scots-pine-bark-normal",
+      "size": "1024x1024"
+    },
+    {
+      "conversion": "downsampled x2 from 2048x1024 (alpha-weighted box filter, dilated), re-encoded PNG",
+      "embedded": true,
+      "embeddedBytes": 560714,
+      "embeddedSha256": "37f4fb5b7ce70148732b0d08859e13ddb024a57f8069328888ffbdecfa123521",
+      "file": "textures/sitka/sitka_edge_impostor_albedo.png",
+      "key": "sitka-spruce-impostor-edge",
+      "role": "cutout",
+      "size": "1024x512",
+      "sourceBytes": 2068608,
+      "sourceSha256": "16c3dafae7072cd6816df5d8482c1703e594332b6772160989b56dc66de80205"
+    },
+    {
+      "conversion": "downsampled x2 from 2048x1024 (alpha-weighted box filter, dilated), re-encoded PNG",
+      "embedded": true,
+      "embeddedBytes": 382939,
+      "embeddedSha256": "ed20786da629826ac01ed1bda890ec41d162961db94d3841c1f150c1e8765367",
+      "file": "textures/sitka/sitka_impostor_albedo.png",
+      "key": "sitka-spruce-impostor-interior",
+      "role": "cutout",
+      "size": "1024x512",
+      "sourceBytes": 1429704,
+      "sourceSha256": "56c1d30cb633b4525974993bee9041b88ea58d11149434372c6ce9ef7c7a439c"
+    },
+    {
+      "conversion": "downsampled x2 from 2048x1024 (alpha-weighted box filter, dilated), re-encoded PNG",
+      "embedded": true,
+      "embeddedBytes": 507793,
+      "embeddedSha256": "a85147c935f100bc73a6f7e659fe94348b6b7b62533ac50996d55a4f4f789c09",
+      "file": "textures/sitka/sitka_open_impostor_albedo.png",
+      "key": "sitka-spruce-impostor-open",
+      "role": "cutout",
+      "size": "1024x512",
+      "sourceBytes": 1819522,
+      "sourceSha256": "7a920b7b87cd57209bace695fe7dbe9009e68d9289710e3877cbccc626bc4255"
+    },
+    {
+      "conversion": "byte-for-byte",
+      "embedded": true,
+      "embeddedBytes": 1088404,
+      "embeddedSha256": "c10de6b0610385696bd8d5e8580ae9e50ca6e223ffaca54d5d1d831065ffeb27",
+      "file": "textures/sitka/sitka_foliage_albedo_1k.png",
+      "key": "sitka-spruce-pass3-foliage",
+      "role": "cutout",
+      "size": "1024x1024",
+      "sourceBytes": 1088404,
+      "sourceSha256": "c10de6b0610385696bd8d5e8580ae9e50ca6e223ffaca54d5d1d831065ffeb27"
+    }
+  ],
+  "generator": "view25d/assets/pack-sitka3.py",
+  "lodSlots": {
+    "0": "lod0",
+    "1": "lod1",
+    "2": "lod1 (derived far LOD)",
+    "3": "lod2 (120-triangle impostor; tiny trees only: projected crown under 40 px, on- or off-screen)"
+  },
+  "manifestAtGeneration": {
+    "sha256": "44ea91a2c795bb00adeb81b2ce61bc9a6ff53082d912bfcab546d55e384b0cae",
+    "status": "PILOT CANDIDATE (Sitka pass 3 'crisp tiers', 8 Dec 2026) - stopped for owner visual sign-off; standalone, not integrated"
+  },
+  "materialMapping": {
+    "sitka3-bark": {
+      "alpha": "OPAQUE",
+      "alphaCutoff": null,
+      "doubleSided": false,
+      "glbMaterials": [
+        "M_SitkaBark_1k",
+        "M_SitkaDeadwood_1k"
+      ],
+      "normalScale": 3.2,
+      "texture": "sitka-spruce-bark"
+    },
+    "sitka3-branch": {
+      "alpha": "OPAQUE",
+      "alphaCutoff": null,
+      "doubleSided": false,
+      "glbMaterials": [
+        "M_SitkaBranch_1k"
+      ],
+      "normalScale": 2,
+      "texture": "sitka-spruce-bark"
+    },
+    "sitka3-foliage": {
+      "alpha": "MASK",
+      "alphaCutoff": 0.45,
+      "doubleSided": true,
+      "glbMaterials": [
+        "M_SitkaFoliage_1k"
+      ],
+      "normalScale": null,
+      "texture": "sitka-spruce-pass3-foliage"
+    },
+    "sitka3-impostor-edge": {
+      "alpha": "MASK",
+      "alphaCutoff": 0.5,
+      "doubleSided": true,
+      "glbMaterials": [
+        "M_SitkaImpostor_Edge"
+      ],
+      "normalScale": null,
+      "texture": "sitka-spruce-impostor-edge"
+    },
+    "sitka3-impostor-interior": {
+      "alpha": "MASK",
+      "alphaCutoff": 0.5,
+      "doubleSided": true,
+      "glbMaterials": [
+        "M_SitkaImpostor"
+      ],
+      "normalScale": null,
+      "texture": "sitka-spruce-impostor-interior"
+    },
+    "sitka3-impostor-open": {
+      "alpha": "MASK",
+      "alphaCutoff": 0.5,
+      "doubleSided": true,
+      "glbMaterials": [
+        "M_SitkaImpostor_Open"
+      ],
+      "normalScale": null,
+      "texture": "sitka-spruce-impostor-open"
+    }
+  },
+  "materialNotes": {
+    "deadwoodMerge": "GLB M_SitkaDeadwood_1k (Trunk dead branches/stubs, normal scale 2.0, baseColorFactor 0.55 folded into COLOR_0) is merged into the Trunk bark primitive and so drawn with the stem bark normal scale 3.2 (draw-call budget: one Trunk batch per LOD).",
+    "ignored": "roughness / metallic factors and the foliage normal map (Lambert materials, like the other realistic species)."
+  },
+  "modelKeys": {
+    "edge": [
+      "sitka-spruce:edge:{0,1,2,3}"
+    ],
+    "interior": [
+      "sitka-spruce:mature:{0,1,2,3}",
+      "sitka-spruce:dominant:{0,1,2,3}",
+      "sitka-spruce:suppressed:{0,1,2,3}"
+    ],
+    "open": [
+      "sitka-spruce:open:{0,1,2,3}"
+    ]
+  },
+  "notEmbedded": {
+    "2k-textures": "the 1k set is what every interactive LOD references.",
+    "foliage-normal-maps": "sitka_foliage_normal_1k.png (as for TREES: lean bundle, vertex normals kept).",
+    "impostor-full-size": "the 2048 x 1024 impostor atlases are embedded downsampled x2 (LOD2 is a tiny / distant tree LOD).",
+    "masters": "*-master.glb are offline / close-up / bake sources, never read by this packer."
+  },
+  "output": {
+    "binaryBlobBytes": 1390808,
+    "dedupBytesSaved": 19302,
+    "dedupHits": 23,
+    "embeddedTextureBytes": 2539850,
+    "file": "Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js (generated SITKA3 block only)",
+    "generatedBlockBytes": 5292259,
+    "generatedBlockSha256": "2b56ef287907273c06c14263f7ef20df7fae468a86102162af1e29a5e87947b9"
+  },
+  "python": "3.12.3",
+  "source": {
+    "glbSha256": {
+      "exports/sitka-spruce-mature-edge-lod0.glb": "4ac172b73da7f6434c7a7340ee073dc0941ef9b0273d5c9bda3da3dc6603813c",
+      "exports/sitka-spruce-mature-edge-lod1.glb": "bfe0a990f1b5a04e0e8e3aa6834cf03c9ff89923b148113c7d4ca27bffb4f8f8",
+      "exports/sitka-spruce-mature-edge-lod2.glb": "132a868523efe06df87d4488f6c145240befb7d55daaded4055faae1f9c5056f",
+      "exports/sitka-spruce-mature-lod0.glb": "c032a4c9a36c2f6e7c8df63dd36a2d2601243678a06013f91af42945875d1ff3",
+      "exports/sitka-spruce-mature-lod1.glb": "e73912c874795983c39f6f76ce1e19d67df3f30be7002a8b4380f7d996da091b",
+      "exports/sitka-spruce-mature-lod2.glb": "074e4f56580c7199bf850c725c1af15e4224954de6c845a32c28d58fba073632",
+      "exports/sitka-spruce-mature-open-lod0.glb": "20e1d98080a256bb1b6bc355e8a65640d8b74ceca22a9401a3015995443e59a5",
+      "exports/sitka-spruce-mature-open-lod1.glb": "e1479f8a1929eb18b612ed69ffd6131c12849caa156698933f61ad77d117b662",
+      "exports/sitka-spruce-mature-open-lod2.glb": "3aae53d59f0a8a9a7e6a51fec05890ecf133e57b8a5bd058a3713acf022ec05d"
+    },
+    "licenceNote": "Workshop reports/PROVENANCE-AND-LICENCES.md: geometry and needle atlas original (procedural, Blender); bark from a Poly Haven CC0 scan (pine-bark stand-in, owner ruling). Publication/licensing is a separate owner gate.",
+    "referenceDimensions": {
+      "edge": {
+        "crownBaseM": 1.7,
+        "crownRadiusM": 3.42,
+        "dbhM": 0.38,
+        "heightM": 22.0
+      },
+      "interior": {
+        "crownBaseM": 8.0,
+        "crownRadiusM": 2.63,
+        "dbhM": 0.34,
+        "heightM": 22.0
+      },
+      "open": {
+        "crownBaseM": 1.1,
+        "crownRadiusM": 3.94,
+        "dbhM": 0.5,
+        "heightM": 20.0
+      }
+    },
+    "referenceNote": "heightM / dbhM / crownBaseM from the workshop manifest sitkaPass3.growthForms; crownRadiusM = the measured visible crown radius p95 of each pass-3 master (SITKA-PASS3-REPORT.md section 4), so the engine radiusM maps to the visible crown edge. Art calibration only, not engine data.",
+    "report": "reports/SITKA-PASS3-REPORT.md",
+    "statusNote": "The workshop manifest status reads PILOT CANDIDATE / stopped for owner visual sign-off; the task packet (owner) directs wiring Pass 3 into the 2.5D view. Disclosed, not resolved here.",
+    "textureSha256": {
+      "textures/sitka/sitka_bark_albedo_1k.jpg": "3ac554927edc12d06951d56f97f13f3e62a68871ee250c2fef92b732b09cd7fc",
+      "textures/sitka/sitka_bark_nor_gl_1k.jpg": "7172a451bf6a84166cdf2a8b2adbfe701ae98a255f2cf87b2046191312d8384b",
+      "textures/sitka/sitka_edge_impostor_albedo.png": "16c3dafae7072cd6816df5d8482c1703e594332b6772160989b56dc66de80205",
+      "textures/sitka/sitka_foliage_albedo_1k.png": "c10de6b0610385696bd8d5e8580ae9e50ca6e223ffaca54d5d1d831065ffeb27",
+      "textures/sitka/sitka_impostor_albedo.png": "56c1d30cb633b4525974993bee9041b88ea58d11149434372c6ce9ef7c7a439c",
+      "textures/sitka/sitka_open_impostor_albedo.png": "7a920b7b87cd57209bace695fe7dbe9009e68d9289710e3877cbccc626bc4255"
+    },
+    "workshop": "Realistic-Tree-Pilot-20261202 (owner asset workshop; exports/ + textures/sitka/), read only",
+    "workshopPath": "<CCF-Asset-Workshop>/Realistic-Tree-Pilot-20261202 (passed with --workshop; no machine path recorded)"
+  },
+  "zlib": "1.3"
+}

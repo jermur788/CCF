@@ -157,10 +157,11 @@ const isAssetGround = (g) => typeof g === 'string' && g.startsWith('asset:');
   const c = await mountCase('staggered');
   const cold = c.state();
   // 16 CORE images since the playtest fixes: the realistic Sitka bark normal map is the pine lower-bark image (shared from the
-  // PINE group, never loaded twice), so the V2 key sitka-spruce-bark-normal is no longer decoded on its own.
-  ok(c.parked.core.length === 16 && c.parked.pine.length === 6 && c.parked.paths.length === 6 && cold.v2 === 'hidden' && cold.pineDraw === 'hidden' &&
+  // PINE group, never loaded twice), so the V2 key sitka-spruce-bark-normal is no longer decoded on its own. 20 since Sitka
+  // Pass 3: its own SITKA3 group (pass-3 needle atlas + three impostor atlases) is unclassified here, so it parks with CORE.
+  ok(c.parked.core.length === 20 && c.parked.pine.length === 6 && c.parked.paths.length === 6 && cold.v2 === 'hidden' && cold.pineDraw === 'hidden' &&
     !isAssetGround(cold.ground) && cold.proceduralPineCrowns === 0 && cold.proceduralCrowns === 0 && cold.rebuilds === 0 && cold.paths === 'pending' && !cold.pathsDrawn && cold.pathsMeshes.length === 0,
-    `staggered: cold mount parks 16 CORE + 6 pine + 6 paths-road images; V2 hidden (no procedural flash), ground ${cold.ground}, pine hidden, no procedural crown at all, path / road layer pending and absent`);
+    `staggered: cold mount parks 16 CORE + 4 SITKA3 + 6 pine + 6 paths-road images; V2 hidden (no procedural flash), ground ${cold.ground}, pine hidden, no procedural crown at all, path / road layer pending and absent`);
   const rendersBefore = renderCalls;
   await c.release('core');
   const mid = c.state();

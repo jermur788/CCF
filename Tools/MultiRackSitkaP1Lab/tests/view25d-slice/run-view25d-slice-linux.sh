@@ -70,6 +70,7 @@ if [[ "${SKIP_UNIT:-0}" != 1 ]]; then
   run_unit U22 test-light-overlay.mjs
   run_unit U23 test-tree-readiness-no-flash.mjs
   run_unit U24 test-camera-controls.mjs
+  run_unit U25 test-sitka-pass3-assets.mjs
 fi
 
 if [[ "${SKIP_DRIVE:-0}" == 1 ]]; then
