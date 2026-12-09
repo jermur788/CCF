@@ -117,3 +117,56 @@ Run from `Tools/MultiRackSitkaP1Lab` unless noted. Node v26.15.0 used `NODE_OPTI
 | `git diff --check c167d938 bfef643f`, `git diff --check`, Repair 1 path-fence audit and `ss` listener check | PASS. Four paths in scope: two view25d modules, U26 and the build handoff. Ports 33767, 43649 and 46593 were unused by the review. |
 
 Full `2d-gate.sh`, screenshot matrices, `Core.Tests`, `Phase1Save.Tests`, `selftest.sh`, Unity and `build-p0-core-ref.sh` were skipped as directed. I skipped browser capture and frame-time measurement. The geometry witnesses come from Three.js instance matrices and mesh vertices in Node. Dashboard and coordination closeout remain with the integration owner.
+
+## Delta re-review 2 of Repair 2 (538f0b6e)
+
+| Item | Reviewed value |
+|---|---|
+| Task and gates | `multi-2d-hedgerow-foundation-v1`, independent G2 acceptance and G3 measurement integrity |
+| Reviewer | GPT-6.2 Sol, high reasoning effort, via T3 Code / Codex |
+| Prior review and Repair 1 | `d2d473611e69464352eef4ec6d92fb85d134da18` and `bfef643f81e41cd6924c29e69c6220244742ae0c` |
+| Repair 2 and tested review merge | `538f0b6e3a59949074e5a68ff91a514486213fad` and `be58e6d2572e29d4799c1f3a3749b713ae6e7474`. The two lab trees are byte-identical. |
+| Integration target, protected main and context | `707fbd1a1a52e3c2a5056c147fdf5d801bd692d2`, `bdeb6a324acaf4129c10fb0846faac8b64974360` and `9d69b0eaee81f1d222ff6c139ecb2ab885afde1d` |
+| Publication branch | `review/multi-2d-hedgerow-foundation-v1`. I used a local alias because the review branch name was checked out elsewhere. |
+
+INTEGRATION DECISION: NEEDS CHANGES
+
+### Repair 1 findings rechecked
+
+| Finding | Independent result |
+|---|---|
+| R1-1 — Reach-clipped run aimed at a skipped stub | **RESOLVED for the reported skipped-stub failure.** On the two 40 × 32 m plots with rack x = −40, Repair 1 calls the end of field run 36 a junction. Run 47 is skipped and the actual LOD2 `field_low` at `(-249.44845,-13.49775)` has a flat profile 0.447 m above sloped ground, 15.172 m from the next bank centre line. Repair 2 emits an end-cap with its nose at that point. On flat and sloped terrain its base meets the adjacent drawn `gappy` within 0.000010 m. The draw contains all 756 planned modules on both revisions. The broader exposed-end requirement remains open under R2-1 and R2-2 below. |
+| R1-2 — Boundary-tree diagnostic omits a trunk standing on a drawn bank near reach | **RESOLVED.** The field trunk at `(-199.09343,153.02456)` is 169.79455 m outside the footprint and sits within 0.000002 m laterally of a drawn run 23 end-cap centre line. The tree and bank instance exist on both revisions. The diagnostic changes from 77/80 to 78/81 and the worst reported offset stays at 0.234 m. |
+
+### Findings
+
+1. **R2-1 MAJOR — The junction check accepts exposed flat ends inside the shrub clearance envelope.** The 1.28 m `planHalfWidthM` bounds all kit parts, including foliage cards. Repair 2 uses this width to decide that an earth bank end is buried, and U26 accepts up to 1.33 m in its rendered-end check. On the R1-1 fixture, the LOD2 `field_low` end of run 12 at `(-161.69930,62.98706)` lands 1.126 m across run 25's drawn `field_low`. Its opaque Bank mesh reaches 0.975 m across at most. The source centre is 0.151 m beyond even that full-width bound, and the flat end profile at that centre reaches 0.450 m above sloped ground. No other Bank triangle covers it from above. The same geometry reproduces on the flat fixture and on Repair 1. U26 passes this fixture on Repair 2. Run 65 supplies a second witness on the same layout. The matrix sweep found 277 ordinary unmatched end centres and seven unpaired cap bases with no other above-ground Bank triangle covering the centre on Repair 2. That count measures the exposed centre of the profile. Bank shoulders or foliage can overlap at some of these points. Use an actual bank footprint for junction acceptance and check rendered termination against that footprint. [surround.js:1083](../../../../Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/surround.js#L1083) · [surround.js:1601](../../../../Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/surround.js#L1601) · [surround.js:1618](../../../../Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/surround.js#L1618) · [test-hedgerow-foundation.mjs:179](../../../../Tools/MultiRackSitkaP1Lab/tests/view25d-slice/test-hedgerow-foundation.mjs#L179) · [test-hedgerow-foundation.mjs:334](../../../../Tools/MultiRackSitkaP1Lab/tests/view25d-slice/test-hedgerow-foundation.mjs#L334)
+2. **R2-2 MAJOR — The final clearance guard can open a gap in the middle of the perimeter bank.** Start with two plots `[0,53] × [0,15]` and `[0,53] × [15,41]`, rack `(0,15) → (53,15)`, rotate all points 150° in the x/z plane, then translate by `(251,145)`. On both repairs, the trim loop shortens the open perimeter from its ends. The final guard still rejects an interior `field_low` whose envelope comes within 0.993 m of the stand against a 1 m minimum. Its centre is `(230.49726,107.22083)`. The surviving neighbours leave a 3.185 m gap with two flat ends. The two road entrance caps draw and the surviving conservative bank samples remain at least 2.655 m from the road centre. I reproduced one interior perimeter drop on each of two further fixtures on both revisions, with matching rejected records. The guard preserves stand clearance in these cases. Bank placement needs to retain or re-terminate the runs on either side of an unplaceable chord. [surround.js:1437](../../../../Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/surround.js#L1437) · [surround.js:1579](../../../../Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/surround.js#L1579) · [surround.js:1642](../../../../Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/surround.js#L1642)
+
+### Regression and measurement checks
+
+- The drawn-geometry sweep compared 74 layouts on both revisions, including 60 rotated rectangular rack layouts, ten translated MA-1 layouts, the reported fixture, MA-1, two racks and a closed perimeter. Repeat plans and junction transitions were deterministic. Tree, hedge and road records matched across both revisions. Every planned instance drew, every layout with an entrance retained both caps, and clearance drops were zero in this sweep. The exact conservative rectangle-to-road test found zero overlaps on the 60 rotated layouts. Its closest road distance was 2.054 m for a 4 m road. The closest stand-clearance sample across the 74 was 1.002 m.
+- An additional deterministic 320-layout planner sweep varied the position, rotation, size and rack split. The loop converted at least one junction in 117 layouts and stabilized after at most one re-lay scan followed by one checking scan. No re-laid run was skipped. Each end can change from junction to cap once and the loop has a hard eight-pass limit. The sweep did not exercise a chain of successive re-lays. It found three clearance drops, all reproduced on Repair 1 as described in R2-2.
+- F1 remains resolved. MA-1 draws both perimeter caps at approximately `(-3.527,10.306)` and `(-4.857,22.800)`, with the closest conservative bank sample 2.199 m from the L-road centre. F3 remains resolved. On the two-rack slope `10 + 0.15x + 0.05z`, the original same-kit witness at `(3.06365,-11)` differs in height by 0.000000224 m. The largest shared joint height difference in that draw is 0.000001772 m. F2 remains open under the actual rendered-termination criterion.
+- The shipped U26 passed pending-to-ready, payload and texture failure, stand switch, remount and exactly-once disposal. An external loader running current U26 against Repair 1's planner exited 1 on the new junction assertion in the R1-1 fixture. Bypassing only that earlier assertion in the external control then failed the rendered-end assertion on the same fixture. Suppressing only the far-trunk add-back returns the fixture to 77/80 and all 178 assertions still pass. The independent trunk probe covers that diagnostic gap.
+
+### Commands and results
+
+Run from `Tools/MultiRackSitkaP1Lab` unless noted. Node v26.15.0 used `NODE_OPTIONS=--no-warnings`. Logs, probe scripts and exact-commit archives are under `<Files>/CCF/Verification/MultiRack2D-HedgerowFoundation-DeltaReview2-20261209/`.
+
+| Command or check | Result |
+|---|---|
+| `git fetch origin`, `git ls-remote --heads origin`, review checkout and `git merge --no-ff origin/feat/multi-2d-hedgerow-foundation-v1` | Intake refs matched all four pins. The merge has the exact prior review and Repair 2 as parents. `git diff --exit-code 538f0b6e HEAD -- Tools/MultiRackSitkaP1Lab` passed. |
+| `sha256sum .p0ref/SitkaLab.Core.dll` and `git check-ignore` | The copied ignored reference DLL matched `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` before and after the gates. |
+| `/usr/bin/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | PASS, SDK 8.0.133, 0 warnings and 0 errors. |
+| `node build/2d-gate/module-graph.mjs` | PASS, 41 modules, acyclic, one module script. |
+| `python3 -I -B src/Ui/multi/map/view25d/assets/pack-hedgebank.py --workshop <workshop> --check` | PASS. Read-only workshop input. Reproduced 4,161,028 bytes with SHA-256 `02188226990a842a1777272ecb08c7790224c237b2a1ded7cb4f2562ee43fce8`. |
+| `node tests/view25d-slice/test-hedgerow-foundation.mjs` | PASS, 178 assertions. |
+| `SKIP_DRIVE=1 bash tests/view25d-slice/run-view25d-slice-linux.sh <evidence>/slice` | PASS, 26 of 26. |
+| `node tests/view25d-hedgerows/test-hedgerow-deblob.mjs` and `node tests/view25d-hedgerows/test-hedgerow-hawthorn-oak-beech.mjs` | PASS, 44 and 34 assertions. |
+| `node tests/view25d-assets/test-asset-geometry.mjs`, `node tests/view25d-assets/test-asset-log-orientation.mjs`, `node tests/view25d-management-graphics/test-mg-units.mjs` on base and Repair 2 | All three reproduce the known failures. The two asset logs match after path normalization (render-path assertion at line 237 and null model reference at line 37). Management graphics logs match byte-for-byte, 4 of 119 failures. |
+| `git archive` of the Repair 1 and base lab trees, `node <evidence>/delta-probe.mjs <lab> sweep\|witness\|drop`, `node <evidence>/convergence.mjs <lab>`, prior review's `node <prior-evidence>/road-envelope.mjs <lab>` | Independent revision comparisons, bank triangle and trunk witnesses, junction trajectories, deterministic extra clearance layouts and exact road envelope measurements. The witness probe ran on flat and sloped terrain. |
+| `node <evidence>/u26-control.mjs <lab> repair1-planner\|repair1-ignore-plan-assertion\|ignore-far-trunks [<Repair-1 lab>]` | Exit codes 1, 1 and 0 respectively. The controls only changed copies in Node's loader. |
+| `git diff --check bfef643f 538f0b6e`, `git diff --check`, Repair 2 write-fence audit and `ss` listener check | PASS. Repair 2 touches `surround.js`, U26 and the build handoff. The review uses no servers or protected ports. |
+
+Full `2d-gate.sh`, screenshot matrices, `Core.Tests`, `Phase1Save.Tests`, `selftest.sh`, Unity and `build-p0-core-ref.sh` were skipped per the packet. The rendered-geometry evidence comes from Three.js meshes and instance matrices in Node. Browser appearance and frame time were outside this run. Dashboard and coordination closeout remain with the integration owner.
