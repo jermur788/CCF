@@ -8,7 +8,7 @@
 // - neighbours: the 9.5 m display radius by xM / zM; felled trees become stumps with no crown fields; a tree missing heightM or
 //   radiusM gets no record; the Crop Tree and competitors are never counted as neighbours; no report -> no model;
 // - rack completeness: racks total / loaded, contextComplete and the caveat trigger, a rack with no items not loaded;
-// - constants: ghost opacities exactly 0.10 / 0.16 / 0.22 with subtle as default; the two named view modes;
+// - constants: ghost opacities exactly 0.25 / 0.40 / 0.55 with subtle as default; the two named view modes;
 // - framing for the stand's orthographic camera, the eased flight path (shortest turn, geometric zoom), the return duration
 //   and reduced motion;
 // - keyboard orbit / zoom: the pure key mapping, Ctrl / Meta / Alt chords left to the browser, the camera clamps;
@@ -21,13 +21,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  CAMERA_KEY_STEPS, DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_LABELS, GHOST_OPACITY, GHOST_STRENGTHS, INSPECTION_DISPLAY,
+  CAMERA_KEY_STEPS, DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_LABELS, GHOST_OPACITY, GHOST_STRENGTHS, GHOST_TINT, INSPECTION_DISPLAY,
   INSPECTION_ORDER, MAX_KEY_GOAL_AHEAD_RAD, NEIGHBOUR_RADIUS_M, VIEW_MODES, applyCameraStep, keyGlideAzimuth, buildTurntableModel, cameraKeyStep, contextCaveat, createInspectionLayer,
   createMaterialFader, createResourceTracker, easeInOutCubic, flightPose, groundRadiusOf, inspectionFraming, inspectionTreeSets,
   returnDurationMs, shortestAngleDelta, blockingTreeIds, createStandTreeHider,
 } from '../../src/Ui/multi/map/view25d/turntable.js';
 import * as TurntableModule from '../../src/Ui/multi/map/view25d/turntable.js';
-import { BoxGeometry, Group, InstancedMesh, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+import { BoxGeometry, Color, Group, InstancedMesh, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 
 let passed = 0;
 function check(name, fn) {
@@ -266,11 +266,13 @@ check('the model does not mutate its inputs', () => {
 });
 
 // ---- Constants and framing ----------------------------------------------------------------------------------------------
-check('ghost opacities are exactly 0.10 / 0.16 / 0.22 and the default is subtle', () => {
-  assert.deepEqual({ ...GHOST_OPACITY }, { subtle: 0.10, medium: 0.16, firm: 0.22 });
+check('ghost opacities are exactly 0.25 / 0.40 / 0.55 (owner playtest: 10-22 % could not be seen) and the default is subtle', () => {
+  assert.deepEqual({ ...GHOST_OPACITY }, { subtle: 0.25, medium: 0.4, firm: 0.55 });
   assert.equal(DEFAULT_GHOST_STRENGTH, 'subtle');
   assert.deepEqual([...GHOST_STRENGTHS], ['subtle', 'medium', 'firm']);
-  assert.deepEqual({ ...GHOST_LABELS }, { subtle: 'Subtle 10%', medium: 'Medium 16%', firm: 'Firm 22%' });
+  assert.deepEqual({ ...GHOST_LABELS }, { subtle: 'Subtle 25%', medium: 'Medium 40%', firm: 'Firm 55%' });
+  const html = readFileSync(new URL('../../src/Ui/multi/multi.html', import.meta.url), 'utf8');
+  for (const label of Object.values(GHOST_LABELS)) assert.ok(html.includes('>' + label + '<'), 'button reads ' + label);
   assert.ok(Object.isFrozen(GHOST_OPACITY));
 });
 
@@ -706,8 +708,9 @@ check('trees in the way: only other trees whose crowns hide the inspected trees 
   assert.ok(fromWest.has('W') && !fromWest.has('E'), 'walking round swaps which tree is in the way');
   const overhead = blockingTreeIds(m, { azimuthRad: 0, polarRad: 0 });
   assert.equal(overhead.size, 0, 'straight down nothing outside the floor disc covers it');
-  const overhang = blockingTreeIds({ ...m, others: [t('O', 12.5, 0, { radiusM: 3 })] }, { azimuthRad: 0, polarRad: 0 });
-  assert.ok(overhang.has('O'), 'straight down a crown reaching over the floor disc fades');
+  const overhang = blockingTreeIds({ ...m, others: [t('O', 10, 0, { radiusM: 3 }), t('EDGE', 12.5, 0, { radiusM: 3 })] }, { azimuthRad: 0, polarRad: 0 });
+  assert.ok(overhang.has('O'), 'straight down a crown reaching well over the floor disc fades');
+  assert.ok(!overhang.has('EDGE'), 'a crown over only the outer edge of the floor stays (the outermost ring of the way is kept)');
   assert.deepEqual([...blockingTreeIds(m, fromEast)], [...ids], 'deterministic');
   assert.equal(blockingTreeIds({ ...m, others: [] }, fromEast).size, 0);
   assert.equal(blockingTreeIds(null, fromEast).size, 0);
@@ -759,6 +762,9 @@ check('ghosts are two-pass silhouettes at the chosen strength; floor marks fade 
   for (const m of colour) assert.equal(m.material.opacity, GHOST_OPACITY.subtle);
   const foliageColour = colour.find((m) => m.material.name.includes('asset-foliage'));
   assert.ok(Math.abs(foliageColour.material.alphaTest - 0.45 * GHOST_OPACITY.subtle) < 1e-12, 'leaf cut-out scaled with the ghost opacity');
+  const tint = new Color(GHOST_TINT.colour).multiplyScalar(GHOST_TINT.intensity);
+  for (const m of colour) assert.ok(Math.abs(m.material.emissive.r - tint.r) < 1e-9 && Math.abs(m.material.emissive.g - tint.g) < 1e-9, 'pale mist lift on every ghost');
+  assert.ok(stand.foliage.emissive.getHex() === 0 && stand.bark.emissive.getHex() === 0, 'the stand materials themselves are never tinted');
   assert.ok(footprints.some((o) => o.material.opacity === INSPECTION_DISPLAY.footprintOpacity.crop));
   assert.ok(all.filter((o) => o.renderOrder === INSPECTION_ORDER.dot).every((o) => o.material.opacity === 1), 'dark stem dots fully in');
   for (const name of GHOST_STRENGTHS) {

@@ -4,11 +4,11 @@
 // flies onto the selected Crop Tree and the real 3D trees already in the stand are the ones the player inspects:
 //   - the Crop Tree and its engine-ranked competitors stay solid (real models, real textures);
 //   - living non-competitor trees within the inspection radius (9.5 m, every drawn rack in the shared coordinate frame) turn
-//     into faint see-through silhouettes of the same models (Ghost strength 10 / 16 / 22 %);
+//     into pale see-through silhouettes of the same models (Ghost strength 25 / 40 / 55 %), as do other trees in the way;
 //   - every one of those trees gets its true engine crown-radius footprint on the floor and a dark stem-contact dot;
 //   - cut stumps from earlier thinnings inside the radius stay as they are (solid, no footprint);
-//   - everything else (distant trees, markers, the countryside surround) fades out, and on exit every material, opacity,
-//     depthWrite, alphaTest and visibility flag is put back exactly as it was.
+//   - everything else (the rest of the stand, the countryside surround) is drawn as it is; only the management marks fade
+//     out, and on exit every material, instance and visibility flag is put back exactly as it was.
 //
 // PRESENTATION ONLY (D-020). Nothing here computes forestry, spacing, competition, growth, shares or money: main.js hands in
 // the frozen MapFrame items and the engine competition report, and this module only chooses what to draw and how.
@@ -29,11 +29,15 @@ import { BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, Group,
 // This is presentation geometry (how much of the stand the inspection keeps), not a forestry rule.
 export const NEIGHBOUR_RADIUS_M = 9.5;
 
-// Ghost strength: the opacity of the near-neighbour silhouettes. Subtle is the default so the floor footprints stay the main cue.
-export const GHOST_OPACITY = Object.freeze({ subtle: 0.10, medium: 0.16, firm: 0.22 });
+// Ghost strength: the opacity of the near-neighbour silhouettes (and of trees in the way). Subtle is the default so the floor
+// footprints stay the main cue. The silhouettes are also lifted towards a pale mist colour (GHOST_TINT), so they read against
+// the dark forest floor and the trees behind them instead of vanishing into them.
+export const GHOST_OPACITY = Object.freeze({ subtle: 0.25, medium: 0.4, firm: 0.55 });
 export const GHOST_STRENGTHS = Object.freeze(['subtle', 'medium', 'firm']);
 export const DEFAULT_GHOST_STRENGTH = 'subtle';
-export const GHOST_LABELS = Object.freeze({ subtle: 'Subtle 10%', medium: 'Medium 16%', firm: 'Firm 22%' });
+export const GHOST_LABELS = Object.freeze({ subtle: 'Subtle 25%', medium: 'Medium 40%', firm: 'Firm 55%' });
+// Added as a soft glow (emissive) to the ghost colour pass, scaled by how far the flight has come in.
+export const GHOST_TINT = Object.freeze({ colour: '#e4ece2', intensity: 0.55 });
 
 // The two camera framings. Whole trees fits the tallest tree; Floor close-up fills the view with the floor and lets tall tops
 // run off the top edge.
@@ -315,7 +319,8 @@ export function blockingTreeIds(model, view, options = {}) {
   const cz = sceneZ(crop.zM);
   const R = groundRadiusOf(model);
   points.push([cx, groundAt(cx, cz), cz]);
-  for (const f of [1 / 3, 2 / 3, 1]) {
+  // Inner rings only: trees that would hide just the outer edge of the floor (the outermost ring of the way) stay drawn.
+  for (const f of [1 / 3, 2 / 3]) {
     for (let k = 0; k < 12; k += 1) {
       const a = (k / 12) * Math.PI * 2;
       const x = cx + Math.cos(a) * R * f;
@@ -895,7 +900,11 @@ export function createInspectionLayer(options) {
       colour.name = 'inspection-ghost-colour:' + label;
       colour.transparent = true;
       colour.depthWrite = false;
-      pair = { depth, colour, baseAlphaTest: original.alphaTest || 0 };
+      // The pale mist lift goes on the emissive term (materials without one keep their own colour only).
+      const hasEmissive = Boolean(colour.emissive && colour.emissive.isColor);
+      const baseEmissive = hasEmissive ? colour.emissive.clone().multiplyScalar(isNumber(colour.emissiveIntensity) ? colour.emissiveIntensity : 1) : null;
+      if (hasEmissive) colour.emissiveIntensity = 1;
+      pair = { depth, colour, baseAlphaTest: original.alphaTest || 0, baseEmissive };
       ghostPairs.set(original, pair);
     }
     return pair;
@@ -1123,8 +1132,13 @@ export function createInspectionLayer(options) {
       // A leaf cut-out compares opacity x texture alpha with alphaTest, so the threshold scales with the opacity (as the stand's
       // own crown transparency aid does) and the leaf shapes stay the same.
       if (pair.baseAlphaTest > 0) pair.colour.alphaTest = Math.max(1e-4, pair.baseAlphaTest * opacity);
+      if (pair.baseEmissive) {
+        pair.colour.emissive.copy(pair.baseEmissive).multiplyScalar(1 - progress)
+          .add(tintColour.clone().multiplyScalar(GHOST_TINT.intensity * progress));
+      }
     }
   }
+  const tintColour = new Color(GHOST_TINT.colour);
 
   // Shows faded copies of exactly the given other trees (those in the way), packed at the front of each batch. Returns the
   // ids now drawn faded (trees this layer has no copy of are left out, so the stand keeps drawing them).

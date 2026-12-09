@@ -217,6 +217,17 @@ Checks:
 
 Not verified: real-GPU timing. In SwiftShader the first open from 2D now prepares about 4.3 s (it was about 3.3 s); from 2.5D, 0.1 s.
 
+## Owner playtest follow-up 4 (2026-12-09)
+
+Owner feedback: "the outer most ring of trees that is faded away can stay. I cant see the ghosted trees no matter which level of ghosting I see".
+
+| Change | Where |
+|---|---|
+| **Outermost ring of the way kept.** `blockingTreeIds` samples the floor at the inner two rings (R/3, 2R/3) only, so trees that would hide just the outer edge of the floor stay drawn. From the 2.5D test view the faded set drops from 29 to 16 trees. | `turntable.js` |
+| **Ghosts visible.** Ghost strengths raised from 10 / 16 / 22 % to **25 / 40 / 55 %** (labels and buttons follow), and the ghost colour pass gets a pale mist lift on its emissive term (`GHOST_TINT` `#e4ece2` × 0.55, scaled with the flight), so the silhouettes read against the dark floor and forest instead of vanishing into them. Only the inspection's clone materials are tinted; the stand's own materials never are. This deliberately changes the packet's original 10 / 16 / 22 % on owner instruction. | `turntable.js` `GHOST_OPACITY`, `GHOST_LABELS`, `GHOST_TINT`, `ghostMaterials` / `applyGhostOpacity`; `multi.html` buttons |
+
+Checks: `turntable.test.mjs` 42 PASS (new: a crown over only the outer floor edge stays; ghost tint on every ghost and never on the stand; the button labels match). U25 78 PASS; slice runner 25/25; Release build 0 warnings / 0 errors; module graph PASS; `git diff --check` clean; `.p0ref` unchanged; protected ports free. Headless Edge smoke 27/27; screenshots at Subtle, Medium and Firm show graded pale silhouettes.
+
 Not independently re-reviewed since `98d9964b`.
 
 ## Next step
