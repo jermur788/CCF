@@ -1,7 +1,7 @@
 # BUILD HANDOFF: Hedgerow Foundation 2.5D surround wiring (multi-2d-hedgerow-foundation-v1)
 
-**Status:** built and self-checked; **not merged**, **not independently reviewed yet**. Stopped for the independent review
-and then the single-integrator combine. Unity was not used and is not relevant (2.5D web view only).
+**Status:** built, independently reviewed (GPT-6.2 Sol, review `11451525`: NEEDS CHANGES, 2 MAJOR + 1 MINOR) and
+**repaired in Repair 1** (section 8); **not merged**. Awaiting the delta re-review, then the single-integrator combine. Unity was not used and is not relevant (2.5D web view only).
 
 | | |
 |---|---|
@@ -99,10 +99,11 @@ GTX 980M reports `getContextAttributes().antialias === true` (new diagnostic `an
 
 **Drawing (`geometry.js`).** One `InstancedMesh` per (module, LOD, primitive): **31 draw calls** on the test stands.
 Static LOD by distance from the stand union, like the hedgerow trees: **LOD0 ≤ 10 m** (the whole perimeter bank), **LOD1 ≤ 40 m**,
-**LOD2 ≤ 170 m**. Beyond 170 m the mist is already about 35 % and rising, so banks there are not drawn (about 1,050 of
-~1,820 planned modules; the painted fields and the taller hedgerow trees carry the hedge lines). Each module follows the
-drawn ground's slope along and across it (vertical shear, stems stay upright) and is lowered just enough that none of its
-15 sampled bank-foot points floats; the 10 cm skirt hides the rest. A small per-instance tint (0.94–1.04) breaks repetition.
+**LOD2** to the plan's **170 m reach** (Repair 1: the planner stops and caps runs there; every planned module is drawn).
+Each module is a vertical shear of the kit mesh (stems stay upright): its centre line runs straight between its two end
+heights and its across slope follows the drawn ground. Two modules sharing a joint use the same joint height (Repair 1),
+and each joint is lowered just enough that no sampled bank-foot point of either neighbour floats; the 10 cm skirt hides
+the rest. A small per-instance tint (0.94–1.04) breaks repetition.
 The group is non-pickable, `presentationOnly` / `displayOnly`, casts no shadows and has zero simulated trees.
 
 **Lifecycle.** Images decode only after CORE settles (cold-mount CORE readiness unchanged). Until ready, no bank group is
@@ -117,7 +118,7 @@ instanced meshes; destroy releases the shared geometries / materials / textures 
 | 1 | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` (in `Tools/MultiRackSitkaP1Lab`) | **0 warnings, 0 errors** |
 | 2 | `node build/2d-gate/module-graph.mjs` | **PASS**: 41 modules, acyclic, 1 module script tag (no new module, no relaxed check) |
 | 3 | `python3 -I -B assets/pack-hedgebank.py --workshop <…>/Hedgerow-Foundation-20261209 --check` | **PASS** (block and provenance reproducible); 8 existing blocks byte-identical to base |
-| 4a | U26 `tests/view25d-slice/test-hedgerow-foundation.mjs` | **PASS, 109 assertions** |
+| 4a | U26 `tests/view25d-slice/test-hedgerow-foundation.mjs` | **PASS, 144 assertions** (Repair 1; 109 before) |
 | 4b | Slice units `SKIP_DRIVE=1 run-view25d-slice-linux.sh` | **26/26 PASS** (base: 25/25) |
 | 4c | `tests/view25d-hedgerows/test-hedgerow-deblob.mjs`, `test-hedgerow-hawthorn-oak-beech.mjs` (outside the write fence, run unchanged) | **PASS 44 / 34** (same as base) |
 | 4d | `tests/view25d-assets/test-asset-geometry.mjs`, `test-asset-log-orientation.mjs`, `tests/view25d-management-graphics/test-mg-units.mjs` | **FAIL on base too**, with identical messages (pre-existing: asset render-path / crown-height assertions, MG-UNITS 4/119: GR-U01 block order, crown height, SP-U14, UC-U10). Not caused by this change |
@@ -164,14 +165,17 @@ NODE_OPTIONS=--no-warnings node tests/view25d-slice/capture-hedgerow-foundation.
    "south side never hides the stand" rule.
 3. **Static, distance-based LOD** (same approach as the hedgerow trees), not camera-driven switching: with the orthographic
    camera the screen size does not depend on distance, and static buckets keep the instanced batches stable.
-4. **Far cut-off at 170 m** to keep the triangle cost near the stand's own. The owner may prefer banks further out.
+4. **Far reach of 170 m** to keep the triangle cost near the stand's own (Repair 1: applied by the planner, with end-caps
+   at the cut). The owner may prefer banks further out (`SURROUND_HEDGEBANK.reachM`).
 5. **Foliage normal map not embedded** (TREES / HEDGEROW convention); the bank normal map is embedded.
 
 ## 6. Known limitations (honest list)
 
 - Corners are approximated by straight chords (≤ 0.2 m off the line) plus a short filler module on sharp joints; at tight
   corners the shrub cards overlap and the bank tops intersect slightly. The kit has no corner piece.
-- On sloped ground a module is a single sheared plane: a few bank-foot points sink up to ~0.23 m (never float).
+- On sloped ground a module is a single sheared plane: a few bank-foot points sink up to ~0.23 m (never float). Centre
+  lines meet exactly at every joint; the bank feet can still differ by up to ~6 cm at a straight joint because each module
+  has one across slope (an affine instance cannot twist).
 - 2–5 boundary trees per fixture are not on a bank (at road cuts or in very short runs); they stand free beside it.
 - The cost is real: about +640k triangles and +1.4–1.8 ms median frame time on the GTX 980M for the synthetic stand. Weaker
   GPUs were not measured.
@@ -181,3 +185,22 @@ NODE_OPTIONS=--no-warnings node tests/view25d-slice/capture-hedgerow-foundation.
 
 Independent review on `review/multi-2d-hedgerow-foundation-v1` (`INDEPENDENT-REVIEW.md` in this folder), then the
 single-integrator combine. Do not merge from this branch directly.
+
+## 8. Repair 1 (2026-12-09): review `11451525` findings
+
+| Finding | Fix | Proof |
+|---|---|---|
+| **F1 MAJOR**: on the east–west rack fixture (U20 MA-1, L-shaped road alongside the west bank) one entrance end-cap and its neighbour were silently dropped by the final clearance filter, leaving a flat cut | `surround.js`: the cut test now also stops a bank where **either side** (1.28 m out) comes within the road half width + 0.2 m (a bank running alongside the road), not only where its centre line is within 2.8 m. A run whose end-cap or end module would still touch the stand clearance or the road is **shortened from that end and re-laid** (0.5 m steps, at most 8 m) instead of losing modules. Runs shorter than 3 m are omitted entirely (no stub) | U26 gains the MA-1 east–west fixture: both entrance caps present (noses 3.47 / 2.80 m from the road centre line, on opposite sides); every fixture asserts `droppedModules === 0` and exactly one end-cap per open run end |
+| **F2 MAJOR**: the 170 m draw-time cut-off removed single modules, leaving 21 exposed flat ends | The reach moved into the planner (`SURROUND_HEDGEBANK.reachM = 170`): runs are cut at the reach like any other gap and end in end-caps; `buildHedgerowBankLayer` draws every planned module (`HEDGEBANK_MAX_DISTANCE_M` removed; `options.maxDistanceM` only for tests) | U26 checks the **rendered** subset: instance → record mapping rebuilt, 0 exposed module ends (only end-cap noses and hedge-junction ends are open) on 3 fixtures × flat / sloped |
+| **F3 MINOR**: 0.231 m height step at a straight joint on the sloped fixture (modules lowered independently) | Plan modules carry `joints` ids ('run:cut'); the renderer gives both modules at a shared joint the same end height (one ground reading, one drop = the larger need of the two), so centre lines are continuous | U26 compares the two drawn modules at every shared joint in **scene coordinates**: centre-line gap ≤ 1.6e-5 m (float32) at 594–646 joints per fixture, bank-foot step at straight joints ≤ 0.057 m; no sampled foot floats (≤ 1.7e-6 m) |
+
+Planner effect (two-rack fixture): 769 planned modules (was ~1,820 planned / ~760 drawn), all drawn; 73 end-caps;
+0 dropped; 0 trimmed; boundary trees counted within the reach (80/81 on a bank, worst trunk offset 0.098 m). Layer: 769 modules, 31 draw
+calls, 638,658 triangles. Real browser (rebuilt Release dll): banks drawn, antialias true, foliage alphaToCoverage true,
+0 browser errors, 798 of 798 planned modules drawn, 1,085,267 rendered triangles (was 1,083,441), floatMax 0. The frame
+times of that capture are **not valid**: another session's Blender render held the GPU at 100 % during it (median 22 ms);
+the pre-repair clean-GPU numbers in section 4 still describe the cost (same triangle count).
+
+Re-verified after Repair 1: Release build 0/0; module graph PASS; packer `--check` PASS (HEDGEBANK block unchanged);
+slice units 26/26; hedgerow deblob 44 and hawthorn/oak/beech 34 PASS; the same three pre-existing base failures;
+`git diff --check` clean; `.p0ref` unchanged; workshop untouched. Evidence: `<Files>/CCF/Verification/MultiRack2D-HedgerowFoundation-Build-20261209/repair1/`.

@@ -137,6 +137,10 @@ const lane = (id, x0, z0, w, l) => ({ areaId: id, extent: { minXM: x0 - 1, minZM
 const FIXTURES = [
   ['two 40 x 40 m racks with entrance', () => [rect('MA-R1', 0), rect('MA-R2', 40)], { rackStart: { xM: 40, zM: 0 }, rackEnd: { xM: 40, zM: 40 } }, true],
   ['16 x 80 m lanes with entrance', () => [lane('MA-L1', 0, 0, 16, 80), lane('MA-L2', 16, 0, 16, 80)], { rackStart: { xM: 16, zM: 80 }, rackEnd: { xM: 16, zM: 0 } }, true],
+  // U20's MA-1 plots stacked north-south: east-west rack, L-shaped access road running alongside the west bank (review F1).
+  ['MA-1 plots stacked north-south with east-west entrance', () => [rect('MA-A', 0, 0, 40), { ...rect('MA-B', 0, 20, 40) }].map((a, i) => ({ ...a,
+    extent: { minXM: 0, minZM: i * 20, sideM: 40 }, polygon: P([[0, i * 20], [40, i * 20], [40, i * 20 + 20], [0, i * 20 + 20]]) })),
+  { rackStart: { xM: 0, zM: 20 }, rackEnd: { xM: 40, zM: 20 } }, true],
   ['three 20 x 48 m lanes', () => [lane('MA-M1', 0, 0, 20, 48), lane('MA-M2', 20, 0, 20, 48), lane('MA-M3', 40, 0, 20, 48)], null, true],
   ['pentagon', () => [{ areaId: 'MA-P', extent: { minXM: 0, minZM: 0, sideM: 45 }, polygon: P([[0, 0], [40, 0], [40, 30], [20, 45], [0, 30]]), groundElevations: [], planted: [], items: [] }], null, false],
   ['irregular stand', () => [lane('MA-I1', 0, 0, 16, 80), lane('MA-I2', 16, 0, 16, 56),
@@ -164,6 +168,8 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
   const plan = L.hedgerowBanks;
   ok(plan && JSON.stringify(plan) === JSON.stringify(again.hedgerowBanks) && plan.modules.length > 300,
     `${name}: bank plan deterministic (${plan.modules.length} modules, ${plan.runs.length} runs, ${plan.summary.lengthM} m)`);
+  ok(plan.summary.droppedModules === 0 && plan.modules.every((m) => m.distM <= HB.reachM) && plan.runs.every((r) => r.line.every(([x, z]) => S.distanceOutsideFootprint(L.footprint, x, z) <= HB.reachM + 0.01)),
+    `${name}: no planned module is ever dropped (0; ${plan.summary.trimmedRuns} runs shortened to keep their end-caps) and the plan stops at the ${HB.reachM} m reach`);
   const fp = L.footprint;
   const mods = plan.modules;
   // Every standard's trunk on a bank centre line (not moved: the standards are the layout's own records).
@@ -233,8 +239,11 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
     const entranceCaps = mods.filter((m) => m.module === 'endcap' && m.group === 'perimeter');
     const noses = entranceCaps.map((m) => ends(m)[1]);
     const noseRoad = noses.map(([x, z]) => roadDist(road, x, z));
-    ok(perim.every((r) => !r.closed) && entranceCaps.length === 2 && noseRoad.every((d) => Math.abs(d - HB.roadCutHalfM) < 0.02) &&
-      Math.hypot(noses[0][0] - noses[1][0], noses[0][1] - noses[1][1]) >= 2 * HB.roadCutHalfM - 0.05,
+    const axisSide = noses.map(([x, z]) => Math.sign((x - road.line[road.line.length - 1][0]) * (road.line[road.line.length - 1][1] - road.line[road.line.length - 2][1]) -
+      (z - road.line[road.line.length - 1][1]) * (road.line[road.line.length - 1][0] - road.line[road.line.length - 2][0])));
+    ok(perim.every((r) => !r.closed) && perim.every((r) => r.ends.every((e) => e === 'cap')) && entranceCaps.length === 2 * perim.length &&
+      noseRoad.every((d) => d >= HB.roadCutHalfM - 0.02) && (name.includes('east-west') || noseRoad.every((d) => Math.abs(d - HB.roadCutHalfM) < 0.02)) &&
+      Math.hypot(noses[0][0] - noses[1][0], noses[0][1] - noses[1][1]) >= 2 * HB.roadCutHalfM - 0.05 && new Set(axisSide).size === 2,
       `${name}: perimeter bank cut at the woodland entrance and closed by two end-caps ${noseRoad.map((d) => d.toFixed(2)).join(' / ')} m from the road centre line (never blocking the rack entrance)`);
   } else {
     ok(plan.runs.filter((r) => r.group === 'perimeter').every((r) => r.closed) && plan.runs.filter((r) => r.closed).length === L.perimeter.loops,
@@ -247,7 +256,7 @@ for (const [name, make, entrance, rectangular] of FIXTURES) {
 // ---- 4. Drawing ---------------------------------------------------------------------------------------------------------
 const sAssets = S.createSurroundAssets();
 const perLayer = [];
-for (const [name, L] of layouts.slice(0, 2)) {
+for (const [name, L] of layouts.slice(0, 3)) {
   for (const [slope, base] of [['flat', () => 0], ['sloped', (x, z) => 10 + 0.15 * x + 0.05 * z]]) {
     const sLayer = S.buildSurroundLayer(L, sAssets, { baseHeightAt: base });
     const layer = G.buildHedgerowBankLayer(L, sLayer.groundAt, bank);
@@ -258,15 +267,68 @@ for (const [name, L] of layouts.slice(0, 2)) {
       `${name} (${slope}): ${sm.modules} modules in ${sm.drawCalls} instanced draw calls, ${sm.triangles} triangles (LOD0 ${sm.lodCounts[0]} / LOD1 ${sm.lodCounts[1]} / LOD2 ${sm.lodCounts[2]})`);
     const [d0, d1] = G.HEDGEBANK_LOD_DISTANCES_M;
     const want = { 0: 0, 1: 0, 2: 0 };
-    let culled = 0;
-    for (const m of L.hedgerowBanks.modules) {
-      if (m.distM > G.HEDGEBANK_MAX_DISTANCE_M) { culled += 1; continue; }
-      want[m.distM <= d0 ? 0 : m.distM <= d1 ? 1 : 2] += 1;
-    }
+    for (const m of L.hedgerowBanks.modules) want[m.distM <= d0 ? 0 : m.distM <= d1 ? 1 : 2] += 1;
     const triSum = meshes.reduce((t, m) => t + (m.geometry.index.count / 3) * m.count, 0);
-    ok(JSON.stringify(want) === JSON.stringify(sm.lodCounts) && culled === sm.culledBeyondMistM && triSum === sm.triangles &&
+    ok(JSON.stringify(want) === JSON.stringify(sm.lodCounts) && sm.culledByOption === 0 && sm.modules === L.hedgerowBanks.modules.length && triSum === sm.triangles &&
       want[0] > 0 && want[1] > 0 && want[2] > 0 && L.hedgerowBanks.modules.filter((m) => m.group === 'perimeter').every((m) => m.distM <= d0),
-      `${name} (${slope}): LOD0 <= ${d0} m (whole perimeter bank), LOD1 <= ${d1} m, LOD2 beyond, ${culled} far modules beyond ${G.HEDGEBANK_MAX_DISTANCE_M} m not drawn`);
+      `${name} (${slope}): every planned module drawn (${sm.modules}); LOD0 <= ${d0} m (whole perimeter bank), LOD1 <= ${d1} m, LOD2 to the ${sm.reachM} m reach`);
+    // Rendered-subset joints (review F2 + F3): rebuild the instance order (buckets sorted by 'module:lod', plan order inside)
+    // and check, in SCENE coordinates, that both drawn modules at every shared joint put their centre-line end at the same
+    // 3D point, and that no drawn 6 m module end is left exposed (only end-cap noses and hedge-junction ends may be open).
+    {
+      const recBy = new Map();
+      for (const m of L.hedgerowBanks.modules) {
+        const lod = m.distM <= d0 ? 0 : m.distM <= d1 ? 1 : 2, key = m.module + ':' + lod;
+        if (!recBy.has(key)) recBy.set(key, []);
+        recBy.get(key).push(m);
+      }
+      const mat = new Matrix4(), v = new Vector3(), at = new Map();
+      let mapped = 0, orderOk = true;
+      for (const mesh of meshes.filter((x) => x.userData.node === 'Bank')) {
+        const recs = recBy.get(mesh.userData.module + ':' + mesh.userData.lod) || [];
+        for (let i = 0; i < mesh.count; i++) {
+          const r = recs[i];
+          mesh.getMatrixAt(i, mat);
+          v.set(0, 0, 0).applyMatrix4(mat);
+          if (!r || Math.abs(v.x - r.xM) > 2e-3 || Math.abs(-v.z - r.zM) > 2e-3) { orderOk = false; continue; } // float32 instance storage
+          const cap = r.module === 'endcap';
+          (r.joints || []).forEach((j, side) => {
+            const lx = cap ? (side === 0 ? 0 : 2.5) : (side === 0 ? -3 : 3);
+            const pts = [-0.9, 0, 0.9].map((lz) => v.set(lx, 0, lz).applyMatrix4(mat).toArray());
+            const key = j || ('open:' + r.run + ':' + (cap ? (side === 0 ? 'origin' : 'nose') : side) + ':' + pts[1][0].toFixed(3) + ',' + pts[1][2].toFixed(3));
+            if (!at.has(key)) at.set(key, []);
+            at.get(key).push({ r, side, cap, pts, shared: Boolean(j) });
+          });
+          mapped += 1;
+        }
+      }
+      let worstCentre = 0, worstFoot = 0, exposed = 0, sharedJoints = 0;
+      const runById = new Map(L.hedgerowBanks.runs.map((r) => [r.id, r]));
+      const nearRunEnd = (run, x, zM, kind) => !run.closed && [0, 1].some((e) => run.ends[e] === kind &&
+        Math.hypot(run.line[e === 0 ? 0 : run.line.length - 1][0] - x, run.line[e === 0 ? 0 : run.line.length - 1][1] - zM) < 0.05);
+      for (const [key, list] of at) {
+        if (list[0].shared && list.length >= 2) {
+          sharedJoints += 1;
+          for (const q of list.slice(1)) {
+            worstCentre = Math.max(worstCentre, Math.hypot(q.pts[1][0] - list[0].pts[1][0], q.pts[1][1] - list[0].pts[1][1], q.pts[1][2] - list[0].pts[1][2]));
+            // Bank feet (0.9 m either side): compare only feet that coincide in plan (straight-through joints).
+            for (const f of [q.pts[0], q.pts[2]]) for (const g of [list[0].pts[0], list[0].pts[2]]) {
+              if (Math.hypot(f[0] - g[0], f[2] - g[2]) < 0.05) worstFoot = Math.max(worstFoot, Math.abs(f[1] - g[1]));
+            }
+          }
+          continue;
+        }
+        for (const e of list) {
+          if (e.r.filler || (e.cap && e.side === 1)) continue; // fillers overlap a joint; an end-cap's nose is its rounded end
+          const p = e.pts[1], run = runById.get(e.r.run);
+          if (nearRunEnd(run, p[0], -p[2], 'junction') || (e.cap && e.side === 0 && !e.shared)) continue; // into a neighbouring bank / stub origin
+          exposed += 1;
+        }
+        void key;
+      }
+      ok(orderOk && mapped === sm.modules && sharedJoints > 100 && worstCentre <= 1e-4 && exposed === 0 && worstFoot <= 0.08,
+        `${name} (${slope}): ${sharedJoints} drawn joints meet exactly in 3D (centre-line gap ${worstCentre.toExponential(1)} m, bank-foot step at straight joints <= ${worstFoot.toFixed(3)} m); 0 exposed module ends`);
+    }
     if (name.startsWith('two') && slope === 'flat') {
       ok(sm.triangles <= 700000, `budget: banks add ${sm.triangles} triangles on the two-rack fixture (<= 700k)`);
     }
