@@ -267,3 +267,20 @@ Owner feedback: not the intended look ("maybe it's because of the word ghosted")
 Checks: `turntable.test.mjs` 42 PASS (own colours kept, edge shader on every copy, outline solid and middle lighter once arrived, identical to the stand at progress 0, stand materials untouched). U25 75 PASS; slice runner 25/25; Release build 0 warnings / 0 errors; module graph PASS; `git diff --check` clean; `.p0ref` unchanged; protected ports free. Headless Edge smoke 17/17 (open and close do not move the camera; console clean; 20 cycles leak-free).
 
 Not independently re-reviewed since `98d9964b`.
+
+## Owner playtest follow-up 7 (2026-12-09)
+
+Owner feedback: even at the highest setting the outlines of the individual trees are basically impossible to see.
+
+Cause: the follow-up 6 outline came from surface normals, and on needle leaf cards (facing every way) that gives scattered speckle, not an outline.
+
+| Change | Where |
+|---|---|
+| **Outline from each tree's shape.** The see-through copy's vertex shader measures each point's sideways distance (across the view) from the tree's own centre line - per instance, from the instance matrix - over the model's width at that height. Points from 68 % to 92 % of the way out turn solid in the tree's own colour, so every tree, trunk included, has a band down both sides; it does not depend on leaf-card directions and holds where trees overlap. Straight down it becomes a ring round each crown. | `turntable.js` `addGhostEdge`, `GHOST_EDGE` |
+| **Width profile per model.** `radialProfileOf(geometry)`: 12 height bands, each the 80th percentile of the points' distances from the centre line (leaf cards reach well past the needles drawn on them, so the widest point would put the band outside the needles); the centre line is the model's origin (trees stand on their trunk) when it lies well inside the model. One copy material per stand material and model, same shader program. | `turntable.js` |
+
+The band position was checked with a throwaway build that painted it red (not committed).
+
+Checks: `turntable.test.mjs` 42 PASS (width profile of a cone: widest at the base, narrowing upwards, never zero; outline shader per copy with the 12-band profile). U25 75 PASS; slice runner 25/25; Release build 0 warnings / 0 errors; module graph PASS; `git diff --check` clean; `.p0ref` unchanged; protected ports free. Headless Edge smoke 17/17 (throwaway driver made tolerant of slow software frames around Esc).
+
+Not independently re-reviewed since `98d9964b`.

@@ -21,13 +21,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  CAMERA_KEY_STEPS, DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_LABELS, GHOST_OPACITY, GHOST_EDGE, GHOST_STRENGTHS, INSPECTION_DISPLAY,
+  CAMERA_KEY_STEPS, DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_LABELS, GHOST_OPACITY, GHOST_EDGE, GHOST_PROFILE_BINS, GHOST_STRENGTHS, INSPECTION_DISPLAY,
   INSPECTION_ORDER, MAX_KEY_GOAL_AHEAD_RAD, NEIGHBOUR_RADIUS_M, VIEW_MODES, applyCameraStep, keyGlideAzimuth, buildTurntableModel, cameraKeyStep, contextCaveat, createInspectionLayer,
   createMaterialFader, createResourceTracker, easeInOutCubic, flightPose, groundRadiusOf, inspectionFraming, inspectionTreeSets,
-  returnDurationMs, shortestAngleDelta, blockingTreeIds, createStandTreeHider,
+  returnDurationMs, shortestAngleDelta, blockingTreeIds, createStandTreeHider, radialProfileOf,
 } from '../../src/Ui/multi/map/view25d/turntable.js';
 import * as TurntableModule from '../../src/Ui/multi/map/view25d/turntable.js';
-import { BoxGeometry, Color, Group, InstancedMesh, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+import { BoxGeometry, Color, ConeGeometry, Group, InstancedMesh, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 
 let passed = 0;
 function check(name, fn) {
@@ -765,22 +765,34 @@ check('ghosts are two-pass silhouettes at the chosen strength; floor marks fade 
   // Own colours kept (no tint); a solid outline in the tree's own colour and a lighter see-through middle, by shader.
   for (const m of colour) {
     assert.ok(m.material.emissive.getHex() === 0 && m.material.color.getHex() === 0xffffff, 'each tree keeps its own colours');
-    assert.ok(String(m.material.customProgramCacheKey()).endsWith('|ccf-ghost-edge'), 'see-through edge shader on every copy');
-    const shader = { uniforms: {}, vertexShader: 'void main(){}', fragmentShader: 'void main(){\n#include <opaque_fragment>\n}' };
+    assert.ok(String(m.material.customProgramCacheKey()).endsWith('|ccf-ghost-edge-2'), 'see-through edge shader on every copy');
+    const shader = { uniforms: {}, vertexShader: 'void main(){\n#include <project_vertex>\n}', fragmentShader: 'void main(){\n#include <opaque_fragment>\n}' };
     m.material.onBeforeCompile(shader, null);
     assert.ok(/uniform float uGhostEdgeOpacity;/.test(shader.fragmentShader) && shader.fragmentShader.includes('mix( opacity, uGhostEdgeOpacity, ghostEdge )')
       && shader.fragmentShader.includes('#include <opaque_fragment>'), 'outline opacity mixed in just before the output');
+    assert.ok(shader.vertexShader.includes('vGhostSide =') && shader.vertexShader.includes('#include <project_vertex>')
+      && shader.uniforms.uGhostProfile.value.length === GHOST_PROFILE_BINS, 'the outline follows the model width, measured per tree from its own centre line');
     assert.equal(shader.uniforms.uGhostEdgeOpacity.value, GHOST_EDGE.edgeOpacity, 'outline fully solid once arrived');
     assert.equal(shader.uniforms.uGhostLift.value, GHOST_EDGE.lift, 'middle a lighter shade once arrived');
   }
   assert.ok(stand.foliage.onBeforeCompile.toString() === MeshLambertMaterial.prototype.onBeforeCompile.toString(), 'the stand materials themselves are never changed');
   layer.setProgress(0);
   {
-    const shader = { uniforms: {}, vertexShader: '', fragmentShader: '#include <opaque_fragment>' };
+    const shader = { uniforms: {}, vertexShader: '#include <project_vertex>', fragmentShader: '#include <opaque_fragment>' };
     colour[0].material.onBeforeCompile(shader, null);
     assert.ok(shader.uniforms.uGhostEdgeOpacity.value === 1 && shader.uniforms.uGhostLift.value === 0, 'at progress 0 the copies look exactly like the stand trees');
   }
   layer.setProgress(1);
+  // Width profile: a cone 4 m tall, 1 m radius at the base, tapering to the top; empty bands borrow neighbours.
+  {
+    const cone = new ConeGeometry(1, 4, 24, 8);
+    const p = radialProfileOf(cone);
+    assert.ok(Math.abs(p.yMin + 2) < 1e-6 && Math.abs(p.yMax - 2) < 1e-6 && Math.abs(p.centre[0]) < 1e-6 && Math.abs(p.centre[1]) < 1e-6);
+    assert.ok(Math.abs(p.radii[0] - 1) < 1e-3 && p.radii[GHOST_PROFILE_BINS - 1] < 0.1, 'widest at the base, narrow at the top');
+    for (let b = 1; b < GHOST_PROFILE_BINS; b++) assert.ok(p.radii[b] <= p.radii[b - 1] + 1e-6, 'a cone narrows upwards');
+    assert.ok(p.radii.every((r) => r > 0), 'never a zero width');
+    cone.dispose();
+  }
   assert.ok(footprints.some((o) => o.material.opacity === INSPECTION_DISPLAY.footprintOpacity.crop));
   assert.ok(all.filter((o) => o.renderOrder === INSPECTION_ORDER.dot).every((o) => o.material.opacity === 1), 'dark stem dots fully in');
   for (const name of GHOST_STRENGTHS) {
