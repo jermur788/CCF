@@ -508,12 +508,13 @@ async function phaseTutorial() {
     await page.reload();
     await page.waitForFunction(() => document.getElementById('intro-screen') && document.getElementById('intro-screen').open, null, { timeout: 20000 });
     const pages = [];
+    await page.click('#intro-screen [data-intro-page="0"] [data-intro-next]'); // Continue on the opening title
     for (let i = 1; i <= 3; i++) {
       pages.push(await page.$eval('#intro-screen [data-intro-page="' + i + '"] .title', (n) => n.textContent).catch(() => null));
       await page.click('#intro-screen [data-intro-page="' + i + '"] ' + (i < 3 ? '[data-intro-next]' : '[data-intro-begin]'));
     }
     await page.waitForFunction(() => !document.getElementById('start-menu').hidden, null, { timeout: 10000 });
-    gate('P4', 'Painted three-page introduction intact; Begin opens the Starting Menu', pages.every(Boolean) && pages.length === 3, pages.join('|'));
+    gate('P4', 'Painted introduction (opening title + three pages) intact; Begin opens the Starting Menu', pages.every(Boolean) && pages.length === 3, pages.join('|'));
     await page.click('#start-guided');
     await waitReady(page, 'starter woodland');
     await page.waitForFunction(() => document.getElementById('tutorial-dock').getAttribute('data-tutorial-active') === 'true', null, { timeout: 15000 });

@@ -202,6 +202,7 @@ async function runViewport(scratch, width, height) {
       'before a lesson starts, the floating card is hidden (data-tutorial-active="false")');
 
     // UI Redesign Slice 2: start Tutorial 1 through the painted introduction and the Starting Menu.
+    await click('[data-intro-page="0"] [data-intro-next]'); // Continue on the opening title
     await click('[data-intro-page="1"] [data-intro-next]');
     await click('[data-intro-page="2"] [data-intro-next]');
     await click('[data-intro-page="3"] [data-intro-begin]');

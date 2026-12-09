@@ -60,3 +60,8 @@
 .pv .pips i.on{background:var(--acc);opacity:1}
 .pv .btn{font-size:1.25cqw;font-weight:600;padding:.75cqw 2.2cqw;border-radius:99cqw;background:var(--acc);color:var(--onacc);text-shadow:none}
 .pv .btn.ghost{background:rgba(8,20,18,.45);color:var(--lt);box-shadow:inset 0 0 0 .12cqw var(--ghost)}
+
+/* ---------- page 0: opening title (rules copied from the approved layout-reference.html; same tokens, cqw and button) ---------- */
+.pv .title0{position:absolute;left:5cqw;top:4.6cqw;font-family:var(--news);font-weight:500;font-size:5.4cqw;
+  line-height:1.04;letter-spacing:-.012em;font-variation-settings:"opsz" 60;color:var(--ink);white-space:nowrap}
+.pv .foot0{justify-content:flex-end}

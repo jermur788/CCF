@@ -1,11 +1,12 @@
 // Shared by /multi browser drivers that test features other than the opening introduction.
 //
-// Since the Three-Page Opening Introduction, every /multi page load opens the modal `#intro-screen` dialog over the page,
+// Since the Opening Introduction, every /multi page load opens the modal `#intro-screen` dialog over the page,
 // and a fresh server starts blank (no woodland loads until New / Load). The modal takes every click, so a driver that
 // clicks straight after navigation hits the dialog, and a driver that waits for `#crowns use` on a blank start times out.
 //
-// dismissIntroOpening() closes the intro the way a player does: it clicks the visible page's real buttons (Next, Next,
-// Begin) with CDP mouse input and waits until the dialog is closed and `data-intro-active` is "false". It never calls
+// dismissIntroOpening() closes the intro the way a player does: it clicks the visible page's real buttons (Continue on the
+// opening title, Next, Next, Begin) with CDP mouse input and waits until the dialog is closed and `data-intro-active` is
+// "false". It does not depend on how many pages there are or how they are numbered. It never calls
 // page internals and never changes the product. Use it after each navigation, before the first click or readiness wait.
 //
 // Do NOT use this module in tests/intro-three-page: that suite must keep exercising the introduction itself.
@@ -70,12 +71,14 @@ export async function dismissIntroOpening(cdp, { appearMs = 4000, timeoutMs = 20
   }
   const pagesSeen = [state.page];
   let clicks = 0;
-  // Next on every page but the last, then Begin on the last page (three pages today: Next, Next, Begin).
+  // Begin on the page that offers it (the last), otherwise its Next/Continue button (today: Continue, Next, Next, Begin).
+  // The choice comes from the visible page's own buttons, so adding, removing or renumbering pages needs no change here.
   for (let guard = 0; guard < 8; guard++) {
     state = await introState(cdp);
     if (!state.open) break;
-    const kind = Number(state.page) >= state.pages ? 'begin' : 'next';
-    const btn = await evalJson(cdp, buttonExpr(kind));
+    const beginBtn = await evalJson(cdp, buttonExpr('begin'));
+    const kind = beginBtn ? 'begin' : 'next';
+    const btn = beginBtn || await evalJson(cdp, buttonExpr(kind));
     if (!btn || !(btn.w > 0 && btn.h > 0)) throw new Error(`intro ${kind} button not clickable on page ${state.page}`);
     await realClick(cdp, btn.x, btn.y);
     clicks += 1;

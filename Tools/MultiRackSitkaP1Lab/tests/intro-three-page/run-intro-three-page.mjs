@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Real-server, real-browser check of the three-page opening introduction (plain Node, no npm packages).
+// Real-server, real-browser check of the opening introduction: the opening title screen (page 0) and the three painted pages
+// (plain Node, no npm packages).
 //   node tests/intro-three-page/run-intro-three-page.mjs [evidenceDir]
 // Needs the built UI (dotnet build src/Ui/SitkaP1.Ui.csproj -c Release; this test never builds) and the Playwright
 // Chromium on this machine (override with CHROME). It starts the built DLL on an OS-assigned loopback port from a scratch
 // directory outside the repository, drives headless Chromium over CDP at 1920x1080 and 1280x720, saves one screenshot per
-// page per viewport, and removes everything it created. Prints INTRO-THREE-PAGE PASS viewports=2 pages=3 on success.
+// page per viewport, and removes everything it created. Prints INTRO-THREE-PAGE PASS viewports=2 pages=4 on success.
 import { spawn } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,7 +19,12 @@ const chrome = process.env.CHROME || '/home/jer/.cache/ms-playwright/chromium-12
 const evidenceDir = resolve(process.argv[2] || process.env.EVIDENCE_DIR || '/tmp/intro-three-page-evidence');
 const FIXTURE = 'p1d-30m-sitka-adult-v1.sitkap1fx.json';
 const VIEWPORTS = [[1920, 1080], [1280, 720]];
-const ART = [1, 2, 3].map((n) => ({ route: `multi/intro/art/ccf-intro-page-${n}-2560x1440.webp`, bytes: [601140, 639354, 560132][n - 1] }));
+const ART = [
+  { route: 'multi/intro/art/ccf-intro-page-0-title-2560x1440.webp', bytes: 551840 },
+  { route: 'multi/intro/art/ccf-intro-page-1-2560x1440.webp', bytes: 527098 },
+  { route: 'multi/intro/art/ccf-intro-page-2-2560x1440.webp', bytes: 592166 },
+  { route: 'multi/intro/art/ccf-intro-page-3-2560x1440.webp', bytes: 526232 },
+];
 const FONTS = [
   { route: 'multi/intro/fonts/newsreader-latin-roman.woff2', bytes: 132000 },
   { route: 'multi/intro/fonts/newsreader-latin-italic.woff2', bytes: 146872 },
@@ -105,7 +111,7 @@ const INSPECT = (pageNumber) => `(() => {
   const rect = (node) => { const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }; };
   const stage = dialog.querySelector('.intro-stage');
   const art = page ? page.querySelector('.art') : null;
-  const title = page ? page.querySelector('.title') : null;
+  const title = page ? page.querySelector('.title, .title0') : null;
   const body = page ? page.querySelector('.body') : null;
   const ln = page ? page.querySelector('.ln') : null;
   const active = document.activeElement;
@@ -120,6 +126,13 @@ const INSPECT = (pageNumber) => `(() => {
     stage: rect(stage),
     inner: { width: window.innerWidth, height: window.innerHeight, scrollWidth: document.documentElement.scrollWidth },
     feet: page ? [...page.querySelectorAll('.foot')].map(rect) : [],
+    titleRect: title ? rect(title) : null,
+    titleText: title ? title.textContent.replace(/\\s+/g, ' ').trim() : null,
+    titleClass: title ? title.className : null,
+    titleTag: title ? title.tagName : null,
+    titleOverflow: title ? { scrollWidth: title.scrollWidth, clientWidth: title.clientWidth } : null,
+    buttonRects: page ? [...page.querySelectorAll('button')].map(rect) : [],
+    paragraphs: page ? page.querySelectorAll('p').length : -1,
     scrOverflow: page ? { scrollWidth: page.scrollWidth, clientWidth: page.clientWidth } : null,
     stepCount: page ? page.querySelectorAll('.steps li .n').length : 0,
     // INTRO-LAUNCH-FIX-20261204: page 2's dotted loop line and return arrow were removed; any svg/path/polygon counts.
@@ -164,14 +177,41 @@ function paintingChecks(label, s, n) {
   check(`${label}: only page ${n} is visible`, s.visiblePages.length === 1 && s.visiblePages[0] === String(n), s.visiblePages);
   check(`${label}: painting ${n} is a loaded data:image/webp 2560x1440`,
     s.art && s.art.complete && s.art.naturalWidth === 2560 && s.art.naturalHeight === 1440 && s.art.src.startsWith('data:image/webp'), s.art);
-  check(`${label}: pips match page ${n}`, s.pips.length === 3 && s.pips.every((on, index) => on === (index === n - 1)), s.pips);
+  // The opening title has no pips; pages 1-3 keep their three.
+  if (n === 0) check(`${label}: the opening title has no pips`, s.pips.length === 0, s.pips);
+  else check(`${label}: pips match page ${n}`, s.pips.length === 3 && s.pips.every((on, index) => on === (index === n - 1)), s.pips);
 }
 
-function fontChecks(label, s) {
+// Page 0 (layout-reference.html #p0): the live title over the sky in the upper left, Continue alone at the lower right.
+function titleScreenChecks(label, s) {
+  const st = s.stage;
+  const t = s.titleRect;
+  check(`${label}: the live title reads "The Continuous Cover Forester" in a <h2 class="title0">`,
+    s.titleText === 'The Continuous Cover Forester' && s.titleTag === 'H2' && s.titleClass === 'title0', { text: s.titleText, tag: s.titleTag, cls: s.titleClass });
+  check(`${label}: the title sits in the upper-left sky (left 5cqw, top 4.6cqw, inside the top 40% and the left 60%)`,
+    t && Math.abs(t.x - st.x - st.width * 0.05) <= 2 && Math.abs(t.y - st.y - st.width * 0.046) <= 2 &&
+    t.bottom <= st.y + st.height * 0.4 && t.right <= st.x + st.width * 0.6, { title: t, stage: st });
+  check(`${label}: the title is two lines of Newsreader at 5.4cqw`, t && t.height > st.width * 0.054 * 1.9 && t.height < st.width * 0.054 * 2.3, t);
+  check(`${label}: the title does not overflow its box`, s.titleOverflow && s.titleOverflow.scrollWidth <= s.titleOverflow.clientWidth + 1, s.titleOverflow);
+  const b = s.buttonRects[0];
+  check(`${label}: only Continue is offered, it has focus, and there is no subtitle or tagline`,
+    s.buttons.join() === 'Continue' && s.activeIs === 'next' && s.paragraphs === 0, { buttons: s.buttons, active: s.activeIs, paragraphs: s.paragraphs });
+  check(`${label}: Continue sits at the lower right (right edge at 5cqw, inside the 6cqw foot bar)`,
+    b && Math.abs(st.right - st.width * 0.05 - b.right) <= 2 && b.bottom <= st.bottom && b.y >= st.bottom - st.width * 0.06 - 1 &&
+    b.x > st.x + st.width * 0.6, { button: b, stage: st });
+  check(`${label}: title and Continue do not overlap`, t && b && (t.bottom < b.y || t.right < b.x), { title: t, button: b });
+}
+
+function fontChecks(label, s, n) {
   check(`${label}: document.fonts.check passes for Newsreader, Newsreader italic and Figtree`,
     s.fontChecks.newsreader && s.fontChecks.newsreaderItalic && s.fontChecks.figtree && s.fontChecks.figtreeBold, s.fontChecks);
   check(`${label}: the three bundled faces are loaded`,
     ['Newsreader/normal', 'Newsreader/italic', 'Figtree/normal'].every((face) => s.loadedFaces.includes(face)), s.loadedFaces);
+  if (n === 0) {
+    check(`${label}: .title0 is Newsreader with opsz 60 (the page has no body text)`,
+      /Newsreader/.test(s.titleFamily) && /"opsz" 60/.test(s.titleOpsz) && s.bodyFamily === null && /"opsz" 17/.test(s.scrOpsz), { title: s.titleFamily, opsz: s.titleOpsz, body: s.bodyFamily });
+    return;
+  }
   check(`${label}: .title is Newsreader and .body is Figtree`, /Newsreader/.test(s.titleFamily) && /Figtree/.test(s.bodyFamily), { title: s.titleFamily, body: s.bodyFamily });
   check(`${label}: opsz 38 on .title and opsz 17 on .scr`, /"opsz" 38/.test(s.titleOpsz) && /"opsz" 17/.test(s.scrOpsz), { title: s.titleOpsz, scr: s.scrOpsz });
 }
@@ -257,6 +297,12 @@ async function main() {
       }
       await pause(150);
     };
+    // Enter on whatever has focus, as a keyboard player would press it (keyDown carries text, so the button activates).
+    const enter = async () => {
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await pause(150);
+    };
     const shot = async (name) => {
       await pause(250);
       const image = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
@@ -272,24 +318,38 @@ async function main() {
       await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       await cdp.send('Page.navigate', { url: base + 'multi' });
       await waitFor("document.getElementById('intro-screen') && document.getElementById('intro-screen').open", `${tag}: intro dialog open`, 30000);
-      await waitFor("document.querySelector('[data-intro-art=\"1\"]').src.startsWith('data:image/webp') && document.querySelector('[data-intro-art=\"1\"]').complete", `${tag}: painting 1 loaded`, 30000);
+      await waitFor("document.querySelector('[data-intro-art=\"0\"]').src.startsWith('data:image/webp') && document.querySelector('[data-intro-art=\"0\"]').complete", `${tag}: opening title painting loaded`, 30000);
       await waitFor("[...document.fonts].filter((f) => f.status === 'loaded').length >= 3", `${tag}: fonts loaded`, 30000);
       await waitFor("document.querySelector('[data-intro-art=\"3\"]').src.startsWith('data:image/webp')", `${tag}: all paintings loaded`, 30000);
       await pause(600); // let the simulator finish its first render behind the modal
 
-      // page 1
-      let s = await inspect(1);
+      // page 0: the opening title
+      let s = await inspect(0);
       check(`${tag}: the dialog is open on load with introActive=true and no asset error`, s.open && s.introActive === 'true' && s.introError === null, s);
       check(`${tag}: the older tutorial opening dialog is not stacked on the intro`, s.modalCount === 1 && !s.tutorialOpen, { modalCount: s.modalCount, tutorialOpen: s.tutorialOpen });
+      paintingChecks(`${tag} page 0`, s, 0);
+      titleScreenChecks(`${tag} page 0`, s);
+      stageChecks(`${tag} page 0`, s, width, height);
+      fontChecks(`${tag} page 0`, s, 0);
+      await shot(`intro-${tag}-page-0-title.png`);
+      pagesChecked += 1;
+      await escape();
+      s = await inspect(0);
+      check(`${tag} page 0: Escape does not close the dialog or leave the opening title`, s.open && s.visiblePages.join() === '0', s);
+
+      // page 1
+      await click(visibleSelector('[data-intro-next]'));
+      s = await inspect(1);
       paintingChecks(`${tag} page 1`, s, 1);
       check(`${tag} page 1: only Next is offered and it has focus`, s.buttons.join() === 'Next' && s.activeIs === 'next', { buttons: s.buttons, active: s.activeIs });
       stageChecks(`${tag} page 1`, s, width, height);
-      fontChecks(`${tag} page 1`, s);
+      fontChecks(`${tag} page 1`, s, 1);
       await shot(`intro-${tag}-page-1.png`);
       pagesChecked += 1;
       await escape();
-      s = await inspect(1);
-      check(`${tag} page 1: Escape does not close the dialog or leave page 1`, s.open && s.visiblePages.join() === '1', s);
+      s = await inspect(0);
+      check(`${tag} page 1: Escape goes Back to the opening title without closing the dialog`, s.open && s.visiblePages.join() === '0', s);
+      await click(visibleSelector('[data-intro-next]'));
 
       // page 2, and Back
       await click(visibleSelector('[data-intro-next]'));
@@ -299,7 +359,7 @@ async function main() {
       check(`${tag} page 2: no dotted loop line or return arrow (zero svg/path/polygon)`, s.loopShapes === 0, { shapes: s.loopShapes });
       check(`${tag} page 2: Back and Next offered, Next has focus`, s.buttons.join() === 'Back,Next' && s.activeIs === 'next', { buttons: s.buttons, active: s.activeIs });
       stageChecks(`${tag} page 2`, s, width, height);
-      fontChecks(`${tag} page 2`, s);
+      fontChecks(`${tag} page 2`, s, 2);
       await shot(`intro-${tag}-page-2.png`);
       pagesChecked += 1;
       await click(visibleSelector('[data-intro-back]'));
@@ -314,7 +374,7 @@ async function main() {
       check(`${tag} page 3: .plan3 present and the .ln arrow has height`, s.plan3 && s.lnHeight > 0, { plan3: s.plan3, ln: s.lnHeight });
       check(`${tag} page 3: Back and Begin offered, Begin has focus`, s.buttons.join() === 'Back,Begin' && s.activeIs === 'begin', { buttons: s.buttons, active: s.activeIs });
       stageChecks(`${tag} page 3`, s, width, height);
-      fontChecks(`${tag} page 3`, s);
+      fontChecks(`${tag} page 3`, s, 3);
       await shot(`intro-${tag}-page-3.png`);
       pagesChecked += 1;
       await escape();
@@ -356,6 +416,30 @@ async function main() {
       check(`${tag} Begin: #workspace data-blank-start is exactly as before the intro closed (the intro changes no simulator state)`,
         s.blankStart === blankBefore, { before: blankBefore, after: s.blankStart });
       console.log(`${tag}: data-blank-start on #workspace before/after Begin = ${blankBefore}/${s.blankStart}`);
+
+      // Reopen from the Starting Menu ("Replay the introduction"), then go through all four screens by keyboard alone.
+      await click('#start-replay-intro');
+      s = await inspect(0);
+      check(`${tag} replay: the introduction reopens on the opening title with Continue focused`,
+        s.open && s.introActive === 'true' && s.visiblePages.join() === '0' && s.activeIs === 'next' && s.modalCount === 1, s);
+      const keyed = [];
+      for (let step = 0; step < 3; step++) {
+        await enter();
+        const k = await inspect(step + 1);
+        keyed.push({ page: k.visiblePages.join(), active: k.activeIs });
+      }
+      check(`${tag} keyboard: Enter moves 0 -> 1 -> 2 -> 3 with the primary button focused on each page`,
+        JSON.stringify(keyed) === JSON.stringify([{ page: '1', active: 'next' }, { page: '2', active: 'next' }, { page: '3', active: 'begin' }]), keyed);
+      await enter();
+      await pause(400);
+      s = await js(`(() => {
+        const dialog = document.getElementById('intro-screen');
+        const menu = document.getElementById('start-menu');
+        return { open: dialog.open, introActive: dialog.dataset.introActive, introShown: dialog.dataset.introShown,
+          startMenuOpen: Boolean(menu && !menu.hidden), focusInStartMenu: Boolean(menu && menu.contains(document.activeElement)) };
+      })()`);
+      check(`${tag} keyboard: Enter on Begin closes the replay and returns to the Starting Menu (introShown stays true)`,
+        s.open === false && s.introActive === 'false' && s.introShown === 'true' && s.startMenuOpen && s.focusInStartMenu, s);
     }
 
     // ---- whole-run network and console hygiene ----
@@ -381,7 +465,7 @@ async function main() {
     check('zero CSP-violation log entries', cspLogs.length === 0, cspLogs.map(maskUrl));
     check('zero 404 responses', notFound.length === 0, notFound);
     check('zero requests outside the test server origin (data: ignored)', external.length === 0, external);
-    check('three pages were checked at each of two viewports', pagesChecked === 6, pagesChecked);
+    check('four screens (opening title + three pages) were checked at each of two viewports', pagesChecked === 8, pagesChecked);
 
   } finally {
     if (cdp) cdp.close();
@@ -398,7 +482,7 @@ let exitCode = 0;
 try {
   await main();
   if (failures.length === 0) {
-    console.log(`INTRO-THREE-PAGE PASS viewports=${VIEWPORTS.length} pages=3 checks=${checks}`);
+    console.log(`INTRO-THREE-PAGE PASS viewports=${VIEWPORTS.length} pages=4 checks=${checks}`);
   } else {
     console.log(`INTRO-THREE-PAGE FAIL failed=${failures.length} of ${checks}: ${failures.join(' | ')}`);
     exitCode = 1;

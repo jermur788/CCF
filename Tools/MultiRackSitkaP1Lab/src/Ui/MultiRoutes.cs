@@ -150,13 +150,15 @@ internal sealed partial class PlayerApi
         ("multi/tutorial/assets/intro/page-3.png", MultiEmbeddedAsset("SitkaP1.Ui.multi.tutorial.assets.intro.page-3.png")),
     };
 
-    // Opening introduction: its module, stylesheet, three painted pages (WebP) and the bundled fonts (WOFF2), each on its own
-    // explicit route with its own content type. The page turns the paintings into data: URLs and the fonts into FontFace
-    // objects, so the page policy (img-src data:, no font-src) is unchanged. Any other path under multi/intro/ stays a 404.
+    // Opening introduction: its module, stylesheet, four paintings (WebP: the opening title and pages 1-3) and the bundled
+    // fonts (WOFF2), each on its own explicit route with its own content type. The page turns the paintings into data: URLs
+    // and the fonts into FontFace objects, so the page policy (img-src data:, no font-src) is unchanged. Any other path under
+    // multi/intro/ stays a 404.
     private static readonly (string Route, byte[] Asset, string ContentType)[] MultiIntroAssets =
     {
         ("multi/intro/intro.js", MultiEmbeddedAsset("SitkaP1.Ui.multi.intro.intro.js"), "text/javascript; charset=utf-8"),
         ("multi/intro/intro.css", MultiEmbeddedAsset("SitkaP1.Ui.multi.intro.intro.css"), "text/css; charset=utf-8"),
+        ("multi/intro/art/ccf-intro-page-0-title-2560x1440.webp", MultiEmbeddedAsset("SitkaP1.Ui.multi.intro.art.ccf-intro-page-0-title-2560x1440.webp"), "image/webp"),
         ("multi/intro/art/ccf-intro-page-1-2560x1440.webp", MultiEmbeddedAsset("SitkaP1.Ui.multi.intro.art.ccf-intro-page-1-2560x1440.webp"), "image/webp"),
         ("multi/intro/art/ccf-intro-page-2-2560x1440.webp", MultiEmbeddedAsset("SitkaP1.Ui.multi.intro.art.ccf-intro-page-2-2560x1440.webp"), "image/webp"),
         ("multi/intro/art/ccf-intro-page-3-2560x1440.webp", MultiEmbeddedAsset("SitkaP1.Ui.multi.intro.art.ccf-intro-page-3-2560x1440.webp"), "image/webp"),

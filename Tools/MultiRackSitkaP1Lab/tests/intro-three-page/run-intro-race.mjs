@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Startup-race regression check for the three-page opening introduction (plain Node, no npm packages).
+// Startup-race regression check for the opening introduction (title + three pages; plain Node, no npm packages).
 //   node tests/intro-three-page/run-intro-race.mjs [evidenceDir]
 // The painted intro opens before the simulator's first render. If the player presses Begin before that render arrives
 // (a slow api/multi/stand), the older #tutorial-opening dialog must NOT open and steal focus afterwards. This test holds
-// the stand request with CDP Fetch, runs Next -> Next -> Begin while it is held, releases it, and checks the older opening
+// the stand request with CDP Fetch, runs Continue -> Next -> Next -> Begin while it is held, releases it, and checks the older opening
 // stayed closed. It then checks the explicit Learn route still opens the tutorial introduction.
 // Needs the built UI (dotnet build src/Ui/SitkaP1.Ui.csproj -c Release; this test never builds) and the Playwright
 // Chromium on this machine (override with CHROME). Starts the built DLL on an OS-assigned loopback port from a scratch
@@ -176,12 +176,13 @@ async function main() {
     const held = await until(() => cdp.events.find((event) => event.method === 'Fetch.requestPaused'), 'stand request paused', 30000);
     check('the api/multi/stand request is held at the request stage (no first render can happen yet)',
       /api\/multi\/stand/.test(held.params.request.url), maskUrl(held.params.request.url));
-    await waitFor("document.querySelector('[data-intro-art=\"1\"]').src.startsWith('data:image/webp') && document.querySelector('[data-intro-art=\"1\"]').complete", 'painting 1 loaded', 30000);
+    await waitFor("document.querySelector('[data-intro-art=\"0\"]').src.startsWith('data:image/webp') && document.querySelector('[data-intro-art=\"0\"]').complete", 'opening title painting loaded', 30000);
 
-    // Next -> Next -> Begin while the first render is still outstanding.
+    // Continue -> Next -> Next -> Begin while the first render is still outstanding.
     const open = await js(SNAPSHOT);
     check('intro is open with introActive=true and introShown=true while the stand request is held',
       open.introOpen && open.introActive === 'true' && open.introShown === 'true', open);
+    await click(visibleSelector('[data-intro-next]')); // Continue on the opening title
     await click(visibleSelector('[data-intro-next]'));
     await click(visibleSelector('[data-intro-next]'));
     await click(visibleSelector('[data-intro-begin]'));
