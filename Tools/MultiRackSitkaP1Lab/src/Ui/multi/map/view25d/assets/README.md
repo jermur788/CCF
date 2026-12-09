@@ -190,6 +190,36 @@ python3 -I -B pack-hedgerow.py --workshop <root> --check   # proves geometry.js 
 
 Sources, hashes, triangle counts, envelopes and the licence note are in `hedgerow-provenance.json`.
 
+## Hedgerow Foundation banks (`pack-hedgebank.py`, HEDGEBANK block)
+
+`pack-hedgebank.py` (stdlib, imports the `pack-assets.py` helpers by path) converts the owner-approved Hedgerow Foundation
+kit from the workshop `Hedgerow-Foundation-20261209` (OWNER APPROVED + LOCKED 2026-12-09) into its own
+`GENERATED HEDGEBANK PAYLOAD` block (`HEDGEBANK_PAYLOAD_META`, `HEDGEBANK_PAYLOAD_BLOB_BASE64`, `HEDGEBANK_PAYLOAD_TEXTURES`),
+inserted right after the HEDGEROW block and before DEADWOOD. ASSET, GROUND, PINE, TREES, SITKA3, HEDGEROW, DEADWOOD and REGEN
+stay byte-identical (each still matches its own provenance pin) and REGEN stays last. It is a presentation-only countryside
+surround asset: a modular sod bank with a thorny shrub layer, never simulated, picked or saved.
+
+* Inputs (pinned by SHA-256 and cross-checked with the pinned `exports/asset-manifest.json`): the 15 interactive GLBs
+  `hedge_base_{full_a,full_b,field_low,gappy,endcap}_lod{0,1,2}.glb` (6 m modules span X -3..+3, the end-cap X 0..+2.5 with its
+  nose at +2.5; each has a `Bank` node with a 10 cm buried skirt and a `Shrub` node) plus one shared 1k texture set embedded
+  once byte-for-byte (`hedgerow_bank_albedo.jpg`, `hedgerow_bank_normal.jpg`, `hedgerow_foliage_albedo.png`).
+* Materials: one shared `MeshLambertMaterial` for the bank and the shrub stems / stakes (map + normal map + `COLOR_0`, opaque,
+  single-sided) and one for every leaf / bramble / ivy / grass / fern card (`alphaTest: 0.45`, **`alphaToCoverage: true`**,
+  double-sided, `COLOR_0` rim-to-core tint). Alpha-to-coverage is the owner's engine requirement for the kit; it relies on the
+  antialiased (MSAA) WebGL2 context the 2.5D view already creates. Both materials get the surround mist fade.
+* Not embedded: the five `*_master.glb` stills and `hedgerow_foliage_normal.png` (checked byte-identical in every GLB; omitted
+  like the TREES / HEDGEROW foliage normal maps).
+* Runtime: `surround.js` plans where the modules go (`layout.hedgerowBanks`: perimeter bank through the hedgerow standards,
+  lane and field banks, end-caps at gaps and the woodland entrance) and `geometry.js` draws them as instanced meshes in the
+  sibling `surround-hedgerow-banks` group (LOD0 within 10 m of the stand, LOD1 within 40 m, LOD2 to 170 m, nothing beyond).
+
+```
+python3 -I -B pack-hedgebank.py --workshop <CCF-Asset-Workshop>/Hedgerow-Foundation-20261209
+python3 -I -B pack-hedgebank.py --workshop <root> --check   # proves geometry.js and hedgebank-provenance.json are reproducible
+```
+
+Sources, hashes, triangle counts, envelopes and the licence note are in `hedgebank-provenance.json`.
+
 ## Workshop deadwood + regen packs (`pack-deadwood.py`, `pack-regen.py`; fourth and fifth generated blocks)
 
 Two locked owner workshops (OWNER APPROVED 2026-12-04) are converted by small pack descriptions that share

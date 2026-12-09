@@ -8,7 +8,7 @@
 import { Color, DirectionalLight, HemisphereLight, MOUSE, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
-import { buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
+import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { competitorToggleFor } from './competitor-badges.js';
 
@@ -212,6 +212,9 @@ export function createView25dRenderer() {
   // Realistic countryside hedgerow trees (Hawthorn Pass 2 + shared oak/beech), drawn in a sibling scene group
   // ('surround-hedgerow-trees') so 'surround' stays texture-isolated; rebuilt per stand footprint and disposed on switch/destroy.
   let hedgerowTreesBuild = null;
+  // Hedgerow Foundation banks (sod bank + shrub kit modules from the surround layout's hedgerowBanks plan), drawn in the
+  // sibling scene group 'surround-hedgerow-banks'; rebuilt per stand footprint and disposed on switch/destroy.
+  let hedgerowBanksBuild = null;
   let surroundKey = null;
   let surroundExtentScene = null; // the drawn surround's extent in scene X / Z (pan limit), or null
   let deps = null;
@@ -595,8 +598,31 @@ export function createView25dRenderer() {
     }
   }
 
+  function disposeHedgerowBanks() {
+    if (hedgerowBanksBuild) {
+      if (scene) scene.remove(hedgerowBanksBuild.rootGroup);
+      hedgerowBanksBuild.dispose();
+      hedgerowBanksBuild = null;
+    }
+  }
+
+  function updateHedgerowBanks() {
+    disposeHedgerowBanks();
+    if (!mounted || !scene || !surroundBuild || !surroundLayout) return;
+    const hedgebank = primitives && primitives.hedgebank;
+    if (!hedgebank || !hedgebank.ready) return;
+    const built = buildHedgerowBankLayer(surroundLayout, surroundBuild.groundAt, hedgebank);
+    if (built && built.summary && built.summary.drawn) {
+      hedgerowBanksBuild = built;
+      scene.add(hedgerowBanksBuild.rootGroup);
+    } else if (built) {
+      built.dispose();
+    }
+  }
+
   function disposeSurround() {
     disposeHedgerowTrees();
+    disposeHedgerowBanks();
     if (surroundBuild) {
       if (scene) scene.remove(surroundBuild.rootGroup);
       surroundBuild.dispose();
@@ -632,6 +658,7 @@ export function createView25dRenderer() {
     surroundBuild = buildSurroundLayer(layout, surroundAssets, { baseHeightAt, gravelTextures });
     scene.add(surroundBuild.rootGroup);
     updateHedgerowTrees();
+    updateHedgerowBanks();
     const ext = layout.extent;
     surroundExtentScene = ext ? { minX: ext.minXM, maxX: ext.maxXM, minZ: sceneZFromWorldZ(ext.maxZM), maxZ: sceneZFromWorldZ(ext.minZM) } : null;
   }
@@ -1241,6 +1268,16 @@ export function createView25dRenderer() {
         drawNow();
       });
     }
+    // Hedgerow Foundation banks: settle independently (after CORE); when ready, mount the sibling 'surround-hedgerow-banks'
+    // group without rebuilding the stand or the surround.
+    const mountHedgebank = primitives.hedgebank;
+    if (mountHedgebank && mountHedgebank.state === 'pending' && mountHedgebank.whenReady) {
+      mountHedgebank.whenReady.then(() => {
+        if (!mountLive()) return;
+        updateHedgerowBanks();
+        drawNow();
+      });
+    }
     if (mountAssets && mountAssets.ready && settledNow()) {
       assetsReadyAfterMs = Number((performance.now() - mountStartedMs).toFixed(3));
     } else if (mountAssets && mountAssets.whenCoreReady && mountAssets.whenPineReady) {
@@ -1718,6 +1755,20 @@ export function createView25dRenderer() {
       },
       hedgerow: primitives && primitives.hedgerow && typeof primitives.hedgerow.diagnostics === 'function'
         ? primitives.hedgerow.diagnostics() : null,
+      // Hedgerow Foundation banks (sibling 'surround-hedgerow-banks' group; presentation only) and their shared primitives.
+      hedgerowBanks: hedgerowBanksBuild ? hedgerowBanksBuild.summary : {
+        drawn: false,
+        state: primitives && primitives.hedgebank ? primitives.hedgebank.state : 'unavailable',
+        error: primitives && primitives.hedgebank ? primitives.hedgebank.error : null,
+        displayOnly: true,
+        presentationOnly: true,
+        simulatedTrees: 0,
+      },
+      hedgebank: primitives && primitives.hedgebank && typeof primitives.hedgebank.diagnostics === 'function'
+        ? primitives.hedgebank.diagnostics() : null,
+      // The leaf-card alpha-to-coverage needs a multisampled (antialiased) drawing buffer: what the WebGL context reports.
+      antialias: renderer && typeof renderer.getContext === 'function' && renderer.getContext() && typeof renderer.getContext().getContextAttributes === 'function'
+        ? Boolean((renderer.getContext().getContextAttributes() || {}).antialias) : null,
       assets: primitives && primitives.assets && typeof primitives.assets.diagnostics === 'function' ? {
         ...primitives.assets.diagnostics(),
         readyAfterMountMs: assetsReadyAfterMs,

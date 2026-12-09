@@ -1,0 +1,723 @@
+{
+  "command": "python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-hedgebank.py --workshop <CCF-Asset-Workshop>/Hedgerow-Foundation-20261209",
+  "embeddedModels": [
+    {
+      "glbBytes": 3295004,
+      "key": "full_a:0",
+      "lod": 0,
+      "measuredEnvelopeGltf": {
+        "bankYMax": 0.5271,
+        "bankYMin": -0.1,
+        "halfWidthM": 1.2181,
+        "xMax": 3.3,
+        "xMin": -3.3,
+        "yMax": 2.3625,
+        "yMin": -0.1
+      },
+      "module": "full_a",
+      "primitives": [
+        "Bank/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeFoliage->hedgebank-foliage"
+      ],
+      "reference": {
+        "bankHeightM": 0.527,
+        "bankWidthM": 2.077,
+        "module": "hedge_base_full_a",
+        "moduleLengthM": 6.0,
+        "skirtDepthM": 0.1,
+        "use": "near",
+        "xExtentM": [
+          -3.0,
+          3.0
+        ]
+      },
+      "sha256": "788ebad8addfbdada8cdd407f51e7b09c7bea43842a6867f0bfb0c2c1ecbf372",
+      "source": "glb/hedge_base_full_a_lod0.glb",
+      "triangles": {
+        "Bank": 720,
+        "Shrub": 3054,
+        "Total": 3774
+      },
+      "vertices": 4727
+    },
+    {
+      "glbBytes": 3114796,
+      "key": "full_a:1",
+      "lod": 1,
+      "measuredEnvelopeGltf": {
+        "bankYMax": 0.5271,
+        "bankYMin": -0.1,
+        "halfWidthM": 1.2204,
+        "xMax": 3.3,
+        "xMin": -3.3,
+        "yMax": 2.3533,
+        "yMin": -0.1
+      },
+      "module": "full_a",
+      "primitives": [
+        "Bank/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeFoliage->hedgebank-foliage"
+      ],
+      "reference": {
+        "bankHeightM": 0.527,
+        "bankWidthM": 2.075,
+        "module": "hedge_base_full_a",
+        "moduleLengthM": 6.0,
+        "skirtDepthM": 0.1,
+        "use": "mid (workhorse)",
+        "xExtentM": [
+          -3.0,
+          3.0
+        ]
+      },
+      "sha256": "5dd94e4508867cbdaeb249bc2013c852df9346fb7f52404295a84f9a5033705a",
+      "source": "glb/hedge_base_full_a_lod1.glb",
+      "triangles": {
+        "Bank": 200,
+        "Shrub": 1222,
+        "Total": 1422
+      },
+      "vertices": 1959
+    },
+    {
+      "glbBytes": 3041820,
+      "key": "full_a:2",
+      "lod": 2,
+      "measuredEnvelopeGltf": {
+        "bankYMax": 0.5225,
+        "bankYMin": -0.1,
+        "halfWidthM": 1.2205,
+        "xMax": 3.3,
+        "xMin": -3.3,
+        "yMax": 2.3597,
+        "yMin": -0.2865
+      },
+      "module": "full_a",
+      "primitives": [
+        "Bank/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeFoliage->hedgebank-foliage"
+      ],
+      "reference": {
+        "bankHeightM": 0.522,
+        "bankWidthM": 2.072,
+        "module": "hedge_base_full_a",
+        "moduleLengthM": 6.0,
+        "skirtDepthM": 0.1,
+        "use": "far (derived from LOD1; no billboard)",
+        "xExtentM": [
+          -3.0,
+          3.0
+        ]
+      },
+      "sha256": "f3268aaaa7c961e9ef8db8453f31eaf9e0b74869501dc7ea0f993b73df9feef7",
+      "source": "glb/hedge_base_full_a_lod2.glb",
+      "triangles": {
+        "Bank": 84,
+        "Shrub": 392,
+        "Total": 476
+      },
+      "vertices": 855
+    },
+    {
+      "glbBytes": 3304624,
+      "key": "full_b:0",
+      "lod": 0,
+      "measuredEnvelopeGltf": {
+        "bankYMax": 0.4827,
+        "bankYMin": -0.1,
+        "halfWidthM": 1.2692,
+        "xMax": 3.3,
+        "xMin": -3.3,
+        "yMax": 2.5262,
+        "yMin": -0.1
+      },
+      "module": "full_b",
+      "primitives": [
+        "Bank/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeFoliage->hedgebank-foliage"
+      ],
+      "reference": {
+        "bankHeightM": 0.483,
+        "bankWidthM": 1.966,
+        "module": "hedge_base_full_b",
+        "moduleLengthM": 6.0,
+        "skirtDepthM": 0.1,
+        "use": "near",
+        "xExtentM": [
+          -3.0,
+          3.0
+        ]
+      },
+      "sha256": "e838ff4f9cdb1539d5cbe2b8a3b29de4e6a837dcabc0742bfce5147925f27c3a",
+      "source": "glb/hedge_base_full_b_lod0.glb",
+      "triangles": {
+        "Bank": 720,
+        "Shrub": 2868,
+        "Total": 3588
+      },
+      "vertices": 4906
+    },
+    {
+      "glbBytes": 3120592,
+      "key": "full_b:1",
+      "lod": 1,
+      "measuredEnvelopeGltf": {
+        "bankYMax": 0.4746,
+        "bankYMin": -0.1,
+        "halfWidthM": 1.267,
+        "xMax": 3.3,
+        "xMin": -3.3,
+        "yMax": 2.5638,
+        "yMin": -0.1
+      },
+      "module": "full_b",
+      "primitives": [
+        "Bank/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeFoliage->hedgebank-foliage"
+      ],
+      "reference": {
+        "bankHeightM": 0.475,
+        "bankWidthM": 1.961,
+        "module": "hedge_base_full_b",
+        "moduleLengthM": 6.0,
+        "skirtDepthM": 0.1,
+        "use": "mid (workhorse)",
+        "xExtentM": [
+          -3.0,
+          3.0
+        ]
+      },
+      "sha256": "e7171433a50f1b953da2d515bc5182c391fa4ff0eabb7f0944ceabbcc889ed68",
+      "source": "glb/hedge_base_full_b_lod1.glb",
+      "triangles": {
+        "Bank": 200,
+        "Shrub": 1218,
+        "Total": 1418
+      },
+      "vertices": 2056
+    },
+    {
+      "glbBytes": 3045684,
+      "key": "full_b:2",
+      "lod": 2,
+      "measuredEnvelopeGltf": {
+        "bankYMax": 0.4746,
+        "bankYMin": -0.1,
+        "halfWidthM": 1.2683,
+        "xMax": 3.3,
+        "xMin": -3.3,
+        "yMax": 2.5585,
+        "yMin": -0.482
+      },
+      "module": "full_b",
+      "primitives": [
+        "Bank/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeFoliage->hedgebank-foliage"
+      ],
+      "reference": {
+        "bankHeightM": 0.475,
+        "bankWidthM": 1.953,
+        "module": "hedge_base_full_b",
+        "moduleLengthM": 6.0,
+        "skirtDepthM": 0.1,
+        "use": "far (derived from LOD1; no billboard)",
+        "xExtentM": [
+          -3.0,
+          3.0
+        ]
+      },
+      "sha256": "bc3d88b8992a2c183da771ac089f71902467089b85d5be848eac0248c69aa3a2",
+      "source": "glb/hedge_base_full_b_lod2.glb",
+      "triangles": {
+        "Bank": 84,
+        "Shrub": 426,
+        "Total": 510
+      },
+      "vertices": 916
+    },
+    {
+      "glbBytes": 3327424,
+      "key": "field_low:0",
+      "lod": 0,
+      "measuredEnvelopeGltf": {
+        "bankYMax": 0.45,
+        "bankYMin": -0.1,
+        "halfWidthM": 1.096,
+        "xMax": 3.3,
+        "xMin": -3.3,
+        "yMax": 1.511,
+        "yMin": -0.1
+      },
+      "module": "field_low",
+      "primitives": [
+        "Bank/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeFoliage->hedgebank-foliage"
+      ],
+      "reference": {
+        "bankHeightM": 0.45,
+        "bankWidthM": 1.95,
+        "module": "hedge_base_field_low",
+        "moduleLengthM": 6.0,
+        "skirtDepthM": 0.1,
+        "use": "near",
+        "xExtentM": [
+          -3.0,
+          3.0
+        ]
+      },
+      "sha256": "fbbc97eed43c32852850ff8eaa0ce435aaa2098d3162745b59f042cd1651f198",
+      "source": "glb/hedge_base_field_low_lod0.glb",
+      "triangles": {
+        "Bank": 720,
+        "Shrub": 3098,
+        "Total": 3818
+      },
+      "vertices": 5263
+    },
+    {
+      "glbBytes": 3113288,
+      "key": "field_low:1",
+      "lod": 1,
+      "measuredEnvelopeGltf": {
+        "bankYMax": 0.45,
+        "bankYMin": -0.1,
+        "halfWidthM": 1.0239,
+        "xMax": 3.3,
+        "xMin": -3.3,
+        "yMax": 1.5073,
+        "yMin": -0.1
+      },
+      "module": "field_low",
+      "primitives": [
+        "Bank/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeFoliage->hedgebank-foliage"
+      ],
+      "reference": {
+        "bankHeightM": 0.45,
+        "bankWidthM": 1.95,
+        "module": "hedge_base_field_low",
+        "moduleLengthM": 6.0,
+        "skirtDepthM": 0.1,
+        "use": "mid (workhorse)",
+        "xExtentM": [
+          -3.0,
+          3.0
+        ]
+      },
+      "sha256": "52924822446f8ab6f6cb18e3c9420816731e8a24260919f6279f875ebbfd4427",
+      "source": "glb/hedge_base_field_low_lod1.glb",
+      "triangles": {
+        "Bank": 200,
+        "Shrub": 1020,
+        "Total": 1220
+      },
+      "vertices": 1954
+    },
+    {
+      "glbBytes": 3048448,
+      "key": "field_low:2",
+      "lod": 2,
+      "measuredEnvelopeGltf": {
+        "bankYMax": 0.45,
+        "bankYMin": -0.1,
+        "halfWidthM": 1.1242,
+        "xMax": 3.3,
+        "xMin": -3.3,
+        "yMax": 1.5013,
+        "yMin": -0.4376
+      },
+      "module": "field_low",
+      "primitives": [
+        "Bank/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeFoliage->hedgebank-foliage"
+      ],
+      "reference": {
+        "bankHeightM": 0.45,
+        "bankWidthM": 1.95,
+        "module": "hedge_base_field_low",
+        "moduleLengthM": 6.0,
+        "skirtDepthM": 0.1,
+        "use": "far (derived from LOD1; no billboard)",
+        "xExtentM": [
+          -3.0,
+          3.0
+        ]
+      },
+      "sha256": "fc809271e8296b1bc2fb8bf066887d89a12d369277ffc24036750a0c9e0ed386",
+      "source": "glb/hedge_base_field_low_lod2.glb",
+      "triangles": {
+        "Bank": 84,
+        "Shrub": 446,
+        "Total": 530
+      },
+      "vertices": 960
+    },
+    {
+      "glbBytes": 3349184,
+      "key": "gappy:0",
+      "lod": 0,
+      "measuredEnvelopeGltf": {
+        "bankYMax": 0.4646,
+        "bankYMin": -0.1,
+        "halfWidthM": 1.1937,
+        "xMax": 3.3,
+        "xMin": -3.3,
+        "yMax": 2.5732,
+        "yMin": -0.1
+      },
+      "module": "gappy",
+      "primitives": [
+        "Bank/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeFoliage->hedgebank-foliage"
+      ],
+      "reference": {
+        "bankHeightM": 0.465,
+        "bankWidthM": 2.006,
+        "module": "hedge_base_gappy",
+        "moduleLengthM": 6.0,
+        "skirtDepthM": 0.1,
+        "use": "near",
+        "xExtentM": [
+          -3.0,
+          3.0
+        ]
+      },
+      "sha256": "8a52103a8ef779cde174287b5c75f8f78e69534c8eb8c7724c64685b899c7b0f",
+      "source": "glb/hedge_base_gappy_lod0.glb",
+      "triangles": {
+        "Bank": 720,
+        "Shrub": 2896,
+        "Total": 3616
+      },
+      "vertices": 5646
+    },
+    {
+      "glbBytes": 3142596,
+      "key": "gappy:1",
+      "lod": 1,
+      "measuredEnvelopeGltf": {
+        "bankYMax": 0.4646,
+        "bankYMin": -0.1,
+        "halfWidthM": 1.196,
+        "xMax": 3.3,
+        "xMin": -3.3,
+        "yMax": 2.5883,
+        "yMin": -0.1
+      },
+      "module": "gappy",
+      "primitives": [
+        "Bank/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeFoliage->hedgebank-foliage"
+      ],
+      "reference": {
+        "bankHeightM": 0.465,
+        "bankWidthM": 2.006,
+        "module": "hedge_base_gappy",
+        "moduleLengthM": 6.0,
+        "skirtDepthM": 0.1,
+        "use": "mid (workhorse)",
+        "xExtentM": [
+          -3.0,
+          3.0
+        ]
+      },
+      "sha256": "a7bbc3f6339ca911a7c813ad7553a2c248bf60270e8561739f7342d6d3b98f59",
+      "source": "glb/hedge_base_gappy_lod1.glb",
+      "triangles": {
+        "Bank": 200,
+        "Shrub": 1256,
+        "Total": 1456
+      },
+      "vertices": 2419
+    },
+    {
+      "glbBytes": 3061276,
+      "key": "gappy:2",
+      "lod": 2,
+      "measuredEnvelopeGltf": {
+        "bankYMax": 0.4646,
+        "bankYMin": -0.1,
+        "halfWidthM": 1.2089,
+        "xMax": 3.3,
+        "xMin": -3.3,
+        "yMax": 2.5359,
+        "yMin": -0.1
+      },
+      "module": "gappy",
+      "primitives": [
+        "Bank/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeFoliage->hedgebank-foliage"
+      ],
+      "reference": {
+        "bankHeightM": 0.465,
+        "bankWidthM": 2.006,
+        "module": "hedge_base_gappy",
+        "moduleLengthM": 6.0,
+        "skirtDepthM": 0.1,
+        "use": "far (derived from LOD1; no billboard)",
+        "xExtentM": [
+          -3.0,
+          3.0
+        ]
+      },
+      "sha256": "0d05e9dd7cf0512bbdc3acad73f1245a303f22b9cd094ee4b010fe9430c52fab",
+      "source": "glb/hedge_base_gappy_lod2.glb",
+      "triangles": {
+        "Bank": 84,
+        "Shrub": 562,
+        "Total": 646
+      },
+      "vertices": 1145
+    },
+    {
+      "glbBytes": 3183284,
+      "key": "endcap:0",
+      "lod": 0,
+      "measuredEnvelopeGltf": {
+        "bankYMax": 0.45,
+        "bankYMin": -0.1,
+        "halfWidthM": 1.1852,
+        "xMax": 2.5,
+        "xMin": -0.25,
+        "yMax": 2.22,
+        "yMin": -0.1305
+      },
+      "module": "endcap",
+      "primitives": [
+        "Bank/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeFoliage->hedgebank-foliage"
+      ],
+      "reference": {
+        "bankHeightM": 0.45,
+        "bankWidthM": 1.95,
+        "module": "hedge_base_endcap",
+        "moduleLengthM": 2.5,
+        "skirtDepthM": 0.1,
+        "use": "near",
+        "xExtentM": [
+          0.0,
+          2.5
+        ]
+      },
+      "sha256": "f9419081d381127a1eeba4e96df91916b3f8b23d67a2f96587d60f0b6227abd3",
+      "source": "glb/hedge_base_endcap_lod0.glb",
+      "triangles": {
+        "Bank": 324,
+        "Shrub": 1594,
+        "Total": 1918
+      },
+      "vertices": 3051
+    },
+    {
+      "glbBytes": 3066104,
+      "key": "endcap:1",
+      "lod": 1,
+      "measuredEnvelopeGltf": {
+        "bankYMax": 0.45,
+        "bankYMin": -0.1,
+        "halfWidthM": 1.1849,
+        "xMax": 2.5,
+        "xMin": -0.25,
+        "yMax": 2.22,
+        "yMin": -0.1207
+      },
+      "module": "endcap",
+      "primitives": [
+        "Bank/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeFoliage->hedgebank-foliage"
+      ],
+      "reference": {
+        "bankHeightM": 0.45,
+        "bankWidthM": 1.95,
+        "module": "hedge_base_endcap",
+        "moduleLengthM": 2.5,
+        "skirtDepthM": 0.1,
+        "use": "mid (workhorse)",
+        "xExtentM": [
+          0.0,
+          2.5
+        ]
+      },
+      "sha256": "8157b68e1de390d8a632f4679ed11e2c401a008080588cd82a6f7e2ef945a2f1",
+      "source": "glb/hedge_base_endcap_lod1.glb",
+      "triangles": {
+        "Bank": 100,
+        "Shrub": 620,
+        "Total": 720
+      },
+      "vertices": 1218
+    },
+    {
+      "glbBytes": 3017924,
+      "key": "endcap:2",
+      "lod": 2,
+      "measuredEnvelopeGltf": {
+        "bankYMax": 0.45,
+        "bankYMin": -0.1,
+        "halfWidthM": 1.1837,
+        "xMax": 2.5,
+        "xMin": -0.25,
+        "yMax": 2.22,
+        "yMin": -0.1207
+      },
+      "module": "endcap",
+      "primitives": [
+        "Bank/M_HedgeBank->hedgebank-bank",
+        "Shrub/M_HedgeFoliage->hedgebank-foliage"
+      ],
+      "reference": {
+        "bankHeightM": 0.45,
+        "bankWidthM": 1.95,
+        "module": "hedge_base_endcap",
+        "moduleLengthM": 2.5,
+        "skirtDepthM": 0.1,
+        "use": "far (derived from LOD1; no billboard)",
+        "xExtentM": [
+          0.0,
+          2.5
+        ]
+      },
+      "sha256": "df0fa1f78cdacad2e6c4a05464c41bfdcb1db6a1de786288a4fb9753831c2d58",
+      "source": "glb/hedge_base_endcap_lod2.glb",
+      "triangles": {
+        "Bank": 48,
+        "Shrub": 218,
+        "Total": 266
+      },
+      "vertices": 478
+    }
+  ],
+  "embeddedTextures": [
+    {
+      "base64Bytes": 551319,
+      "byteIdenticalToGlbImageIn": 15,
+      "bytes": 413470,
+      "channels": 3,
+      "embeddedCopies": 1,
+      "file": "textures/hedgerow_bank_albedo.jpg",
+      "glbImage": "hedgerow_bank_albedo",
+      "key": "hedgebank-bank",
+      "mime": "image/jpeg",
+      "role": "color",
+      "sha256": "3af0665d0568d4efeffecb3d303619ff6aec690a2fa61f6dfa5b541540e6b189",
+      "size": "1024x1024"
+    },
+    {
+      "base64Bytes": 1142423,
+      "byteIdenticalToGlbImageIn": 15,
+      "bytes": 856798,
+      "channels": 3,
+      "embeddedCopies": 1,
+      "file": "textures/hedgerow_bank_normal.jpg",
+      "glbImage": "hedgerow_bank_normal",
+      "key": "hedgebank-bank-normal",
+      "mime": "image/jpeg",
+      "role": "normal",
+      "sha256": "8066028047a06ecad93fee632adee07863d2eeb74a886e4be5a324a89b1afd2f",
+      "size": "1024x1024"
+    },
+    {
+      "base64Bytes": 1267078,
+      "byteIdenticalToGlbImageIn": 15,
+      "bytes": 950290,
+      "channels": 4,
+      "embeddedCopies": 1,
+      "file": "textures/hedgerow_foliage_albedo.png",
+      "glbImage": "hedgerow_foliage_albedo",
+      "key": "hedgebank-foliage",
+      "mime": "image/png",
+      "role": "cutout",
+      "sha256": "845a65fb286d73714ae0e28f86f34e4c66aea2024b81d1dee18a0db99df6908e",
+      "size": "1024x1024"
+    }
+  ],
+  "generator": "view25d/assets/pack-hedgebank.py (+ pack-assets.py helpers)",
+  "lodPolicy": {
+    "omittedMasterReason": "hedge_base_*_master.glb are offline stills (Cycles renders) only.",
+    "shipped": [
+      "lod0 (near: perimeter hedgebank)",
+      "lod1 (mid)",
+      "lod2 (far field and lane hedges)"
+    ]
+  },
+  "manifestAtGeneration": {
+    "sha256": "761bc94526197d306137e7676b8ceefa22edf6c81dfb61701d69af7eaba949ba",
+    "status": "owner approved, locked"
+  },
+  "materialMapping": {
+    "bank": "one shared MeshLambertMaterial for the sod bank AND the shrub stems / stakes (GLB M_HedgeBank): map=hedgebank-bank (1k sRGB JPEG), normalMap=hedgebank-bank-normal (1k OpenGL linear JPEG, normalScale 1), vertexColors (COLOR_0 tint), OPAQUE, FrontSide (matte), surround mist fade",
+    "foliage": "one shared MeshLambertMaterial for every leaf / bramble / ivy / grass / fern card (GLB M_HedgeFoliage): map=hedgebank-foliage (1k sRGB PNG cutout), alphaTest 0.45 (= GLB MASK cutoff), alphaToCoverage true (owner engine requirement; needs the antialiased / MSAA WebGL context the 2.5D view already creates), DoubleSide, vertexColors (COLOR_0 rim-to-core tint), surround mist fade; no foliage normal map",
+    "ignored": "roughness/metallic factors, KHR_materials_specular, TANGENT attributes and hedgerow_foliage_normal.png"
+  },
+  "notEmbedded": {
+    "foliage-normal-map": "textures/hedgerow_foliage_normal.png (763435 bytes) checked byte-identical in 15 GLBs but not embedded (TREES / HEDGEROW convention).",
+    "masters": "hedge_base_{full_a,full_b,field_low,gappy,endcap}_master.glb (offline stills only)."
+  },
+  "output": {
+    "binaryBlobBase64Bytes": 1153800,
+    "binaryBlobBytes": 865348,
+    "blockPlacement": "immediately after the HEDGEROW block and before the DEADWOOD block (REGEN stays last)",
+    "embeddedTextureBase64Bytes": 2960820,
+    "embeddedTextureBytes": 2220558,
+    "file": "Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/geometry.js (generated HEDGEBANK block only)",
+    "generatedBlockBytes": 4161028,
+    "generatedBlockSha256": "02188226990a842a1777272ecb08c7790224c237b2a1ded7cb4f2562ee43fce8",
+    "geometryDedupBytesSaved": 504,
+    "geometryDedupHits": 1,
+    "sourceGlbBytes": 47232048,
+    "textureDedup": {
+      "bytesEmbedded": 2220558,
+      "bytesIfEmbeddedPerGlb": 33308370,
+      "bytesSaved": 31087812,
+      "glbImageReferences": 45,
+      "textureFilesEmbedded": 3
+    }
+  },
+  "python": "3.12.3",
+  "source": {
+    "engineRequirements": [
+      "M_HedgeFoliage: alphaToCoverage = true with an MSAA / antialiased renderer (alpha MASK 0.45 cards thin out or shimmer at distance without it)",
+      "Keep COLOR_0 multiplied into base colour on both materials"
+    ],
+    "glbSha256": {
+      "glb/hedge_base_endcap_lod0.glb": "f9419081d381127a1eeba4e96df91916b3f8b23d67a2f96587d60f0b6227abd3",
+      "glb/hedge_base_endcap_lod1.glb": "8157b68e1de390d8a632f4679ed11e2c401a008080588cd82a6f7e2ef945a2f1",
+      "glb/hedge_base_endcap_lod2.glb": "df0fa1f78cdacad2e6c4a05464c41bfdcb1db6a1de786288a4fb9753831c2d58",
+      "glb/hedge_base_field_low_lod0.glb": "fbbc97eed43c32852850ff8eaa0ce435aaa2098d3162745b59f042cd1651f198",
+      "glb/hedge_base_field_low_lod1.glb": "52924822446f8ab6f6cb18e3c9420816731e8a24260919f6279f875ebbfd4427",
+      "glb/hedge_base_field_low_lod2.glb": "fc809271e8296b1bc2fb8bf066887d89a12d369277ffc24036750a0c9e0ed386",
+      "glb/hedge_base_full_a_lod0.glb": "788ebad8addfbdada8cdd407f51e7b09c7bea43842a6867f0bfb0c2c1ecbf372",
+      "glb/hedge_base_full_a_lod1.glb": "5dd94e4508867cbdaeb249bc2013c852df9346fb7f52404295a84f9a5033705a",
+      "glb/hedge_base_full_a_lod2.glb": "f3268aaaa7c961e9ef8db8453f31eaf9e0b74869501dc7ea0f993b73df9feef7",
+      "glb/hedge_base_full_b_lod0.glb": "e838ff4f9cdb1539d5cbe2b8a3b29de4e6a837dcabc0742bfce5147925f27c3a",
+      "glb/hedge_base_full_b_lod1.glb": "e7171433a50f1b953da2d515bc5182c391fa4ff0eabb7f0944ceabbcc889ed68",
+      "glb/hedge_base_full_b_lod2.glb": "bc3d88b8992a2c183da771ac089f71902467089b85d5be848eac0248c69aa3a2",
+      "glb/hedge_base_gappy_lod0.glb": "8a52103a8ef779cde174287b5c75f8f78e69534c8eb8c7724c64685b899c7b0f",
+      "glb/hedge_base_gappy_lod1.glb": "a7bbc3f6339ca911a7c813ad7553a2c248bf60270e8561739f7342d6d3b98f59",
+      "glb/hedge_base_gappy_lod2.glb": "0d05e9dd7cf0512bbdc3acad73f1245a303f22b9cd094ee4b010fe9430c52fab"
+    },
+    "groundContactNote": "Origin (0, 0, 0) = bank centreline at ground level; 6 m modules span X -3..+3, the end-cap X 0..+2.5 (nose at +2.5); the bank skirt continues 0.10 m below Z = 0 (glTF Y = -0.10 m). Placed at drawn ground height with zero lift.",
+    "licenceNote": "Workshop reports/PROVENANCE-AND-LICENCES.md: geometry and the foliage atlas are original (Blender Python); the bank atlas is built from CC0 Poly Haven / ambientCG scans. No EcoViz or generative-AI material. Publication/licensing acceptance is a separate owner gate.",
+    "manifestSha256": "761bc94526197d306137e7676b8ceefa22edf6c81dfb61701d69af7eaba949ba",
+    "textureSha256": {
+      "textures/hedgerow_bank_albedo.jpg": "3af0665d0568d4efeffecb3d303619ff6aec690a2fa61f6dfa5b541540e6b189",
+      "textures/hedgerow_bank_normal.jpg": "8066028047a06ecad93fee632adee07863d2eeb74a886e4be5a324a89b1afd2f",
+      "textures/hedgerow_foliage_albedo.png": "845a65fb286d73714ae0e28f86f34e4c66aea2024b81d1dee18a0db99df6908e",
+      "textures/hedgerow_foliage_normal.png": "4e109cc056efbadd2336d52320a877b16eec1fafb085c9e32fda6ffab570f831"
+    },
+    "workshop": "Hedgerow-Foundation-20261209 (owner asset workshop; Hedgerow Foundation kit OWNER APPROVED + LOCKED 2026-12-09; read-only input)",
+    "workshopPath": "<CCF-Asset-Workshop>/Hedgerow-Foundation-20261209 (passed with --workshop; no machine path recorded)"
+  },
+  "zlib": "1.3"
+}
