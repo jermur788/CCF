@@ -2,14 +2,14 @@
 
 **Task:** `multi-2d-sitka-pass3-assets-v1` · **Date:** 2026-12-09 · **Builder:** Claude Opus 5.5 (local laptop session)
 
-**Status:** REPAIR 1 BUILT, ready for a fresh independent re-review. Not merged and not integrated. Unity was not run.
+**Status:** REPAIR 2 BUILT (owner-authorised), ready for a fresh independent re-review. Not merged and not integrated. Unity was not run.
 
 | Field | Value |
 |---|---|
 | Repository / tool | `jermur788/CCF`, `Tools/MultiRackSitkaP1Lab` |
 | Base | `origin/integration/2d-sim` @ `503556ee737b166789fbb439a58581877d40197c` (fetched; matched the packet's expected SHA) |
-| Feature branch | `feat/multi-2d-sitka-pass3-assets-v1`: round 0 `d4e275dd`, then the Repair 1 commit on top (SHA: see `git log` / the final report) |
-| First review | GPT-6.2 Sol, `review/multi-2d-sitka-pass3-assets-v1` @ `b55997d2`: NEEDS CHANGES (R1–R5). The repair is in section 7. |
+| Feature branch | `feat/multi-2d-sitka-pass3-assets-v1`: round 0 `d4e275dd`, Repair 1 `7c33255e`, then the Repair 2 commit on top (SHA: see `git log` / the final report) |
+| Reviews | GPT-6.2 Sol, `review/multi-2d-sitka-pass3-assets-v1`: `b55997d2` NEEDS CHANGES (R1–R5, repaired in section 7); delta re-review `0bf9b927` R1–R5 PASS, NEEDS CHANGES (R6–R8, repaired in section 8). |
 | Protected `origin/main` | `bdeb6a324acaf4129c10fb0846faac8b64974360`, untouched |
 | `.p0ref` | copied from an existing worktree; `SitkaLab.Core.dll` SHA-256 `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` (unchanged; `build-p0-core-ref.sh` not run) |
 | Workshop source (read only) | `<CCF-Asset-Workshop>/Realistic-Tree-Pilot-20261202/` (`reports/SITKA-PASS3-REPORT.md`, `exports/asset-manifest.json`). It is passed to the packer with `--workshop`; nothing was written there. |
@@ -33,9 +33,9 @@
 | 0 | LOD0 GLB | close-up (unchanged LOD0 rules and budget) |
 | 1 | LOD1 GLB | mid (unchanged LOD1 rules and budget) |
 | 2 | **far LOD derived offline from LOD1** | normal stand zoom, and every budget-demoted tree |
-| 3 | LOD2 GLB (120-triangle impostor) | **tiny only:** crowns under 40 px (hysteresis 48 px), and off-screen trees |
+| 3 | LOD2 GLB (120-triangle impostor) | **tiny only:** crowns under 40 px (hysteresis 48 px), on- or off-screen (Repair 2 removed the off-screen shortcut, R7) |
 
-The slot-2 derivation is the method you approved for the pass-1 Sitka far LOD on 2026-12-06: trunk kept, crown branch tubes dropped, every 3rd foliage card kept and enlarged ×1.5. It yields 768 / 832 / 736 triangles (pass 1: 718). See D-1.
+The slot-2 derivation is the method you approved for the pass-1 Sitka far LOD on 2026-12-06: trunk kept, crown branch tubes dropped, every 3rd foliage card kept and enlarged ×1.5. It yields 768 / 832 / 736 triangles (pass 1: 718). **The owner confirmed applying it to Pass 3 on 2026-12-09** (D-1; recorded in `sitka3-provenance.json` `derivedLodApproval`).
 
 ### 1.2 Runtime (`geometry.js`, hand-written part)
 
@@ -83,7 +83,7 @@ The engine values `heightM`, `dbhCm`, `crownBaseM` and `radiusM` still drive tru
 
 **LOD:** `ASSET_LOD_RULES` keeps every existing threshold and budget, and adds `tinyEnterPx` 40 and `tinyExitPx` 48.
 
-- The tiny LOD 3 is applied after the budgets. Budgets only ever demote to the far LOD 2, so a large on-screen crown never shows the impostor.
+- The tiny LOD 3 is applied after the budgets, and only by projected size (on- or off-screen). Budgets only ever demote to the far LOD 2, so a large crown never shows the impostor; off-screen large Sitka keep LOD 2, like every species.
 - Buckets for LOD 3 exist only for groups whose models have it. `stats()` arrays now have 4 entries.
 - `setUniformLod(3)` and `forceAssetLod(3)` map species without LOD 3 to LOD 2.
 
@@ -147,7 +147,7 @@ The GLB byte sizes include their own embedded images; only geometry and the four
 
 | ID | Decision | Why / alternative |
 |---|---|---|
-| D-1 | **Far LOD 2 = derived from each form's Pass 3 LOD1** (every 3rd card ×1.5). The impostor is kept for tiny or off-screen trees only. | This replaces the round-0 far-detail budget, which review R1 showed put the impostor on large crowns and cost 2.4–2.6× base. The derivation uses only the LOD1 GLB (within the "interactive LOD0/1/2 only" rule). It is the owner-approved 2026-12-06 method, with milder parameters to keep the tiers crisper than pass 1's every 4th card ×1.8. **Applying it to Pass 3 needs owner confirmation.** |
+| D-1 | **Far LOD 2 = derived from each form's Pass 3 LOD1** (every 3rd card ×1.5). The impostor is kept for tiny trees only. **CONFIRMED by the owner 2026-12-09.** | This replaces the round-0 far-detail budget, which review R1 showed put the impostor on large crowns and cost 2.4–2.6× base. The derivation uses only the LOD1 GLB (within the "interactive LOD0/1/2 only" rule). It is the owner-approved 2026-12-06 method, with milder parameters to keep the tiers crisper than pass 1's every 4th card ×1.8. The owner confirmed applying it to Pass 3 in the Repair 2 authorisation (2026-12-09). |
 | D-2 | The growth-form rule treats the rack polygon boundary as "open space / racks", and crown base / height ≤ 0.2 as open-grown. | These are the only display-side signals. Every rack boundary counts as open, including a stocked neighbouring plot. Thresholds are presentation constants. |
 | D-3 | The Trunk dead-branch primitive (normal scale 2.0) is merged into the stem bark material (3.2). | One Trunk batch per LOD, as TREES does. |
 | D-4 | Impostor atlases are downsampled ×2 to 1024×512. | They are tiny-tree only; this saves about 3.9 MB of base64. |
@@ -159,7 +159,7 @@ The GLB byte sizes include their own embedded images; only geometry and the four
 
 **Toolchain substitution:** the packet names `~/.dotnet/dotnet` and `~/.local/node/bin/node`, which do not exist here. I used `/usr/bin/dotnet` (`global.json` selects SDK **8.0.133**) and node **v26.14.0** (`~/.local/share/vite-plus/bin/node`) with `NODE_OPTIONS=--no-warnings`, because of the known MODULE_TYPELESS warning in checkouts under `/home/jer`.
 
-| # | Check | Result (Repair 1) |
+| # | Check | Result (Repair 2; Repair 1 was the same apart from U25 39/39) |
 |---|---|---|
 | 1 | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | **PASS**: 0 warnings, 0 errors |
 | 2 | `node build/2d-gate/module-graph.mjs` | **PASS**: 41 modules, acyclic, 1 module script tag (no new module) |
@@ -172,7 +172,7 @@ Detail for check 4:
 
 | Suite | Result |
 |---|---|
-| U25 | 39/39 |
+| U25 | 45/45 (Repair 1: 39/39) |
 | realistic-trees | 23/23 |
 | scots-pine-assets | 32/32 |
 | scots-pine-adapter-readiness | 27/27 |
@@ -196,14 +196,14 @@ The three base failures are `test-asset-geometry.mjs`, `test-asset-log-orientati
 
 1. **No browser render or screenshot, and no FPS, overdraw or GPU-memory measurement.** Alpha-to-coverage, the derived far LOD's look and the real-time tint are untested in Chromium or Edge. Triangle counts above are submitted counts, not frame time.
 2. **Crowns will look darker than the pass-1 Sitka.** The mean foliage COLOR_0 luminance of the pass-3 LODs is 0.45–0.53, against 0.73–0.79 for pass 1. That is the pass-3 tier shading plus its 0.82 LOD tint, as designed in the workshop. The runtime composes it exactly as before (instance colour × vertex tint × map) and adds no extra darkening. It needs an **owner visual check**.
-3. **D-1 needs owner confirmation:** the derived far LOD applied to Pass 3.
+3. ~~D-1 needs owner confirmation~~ **resolved:** the owner confirmed the derived far LOD for Pass 3 on 2026-12-09.
 4. **Workshop status:** the manifest still reads "PILOT CANDIDATE, stopped for owner visual sign-off". The packet (owner) directs this wiring. This is disclosed.
 5. **Bundle size:** the bundle grows by about 5.3 MB.
-6. **Process deviation:** I (the Claude Opus 5.5 builder) did the read-only coordination; no separate DeepSeek coordinator ran.
+6. **Process deviation:** I (the Claude Opus 5.5 builder) did the read-only coordination for round 0, Repair 1 and Repair 2; no separate DeepSeek coordinator ran.
 
 ## 6. Next step
 
-A fresh independent re-review of Repair 1 by GPT-6.2 Sol (or Gemini 4 Neon), on a new thread, appending to `INDEPENDENT-REVIEW.md` on `review/multi-2d-sitka-pass3-assets-v1`. Stop before merge.
+A fresh independent re-review of Repair 2 by GPT-6.2 Sol (or Gemini 4 Neon), on a new thread, appending to `INDEPENDENT-REVIEW.md` on `review/multi-2d-sitka-pass3-assets-v1`. Stop before merge (single-integrator combine).
 
 ## 7. Repair 1: review findings and how each was resolved
 
@@ -214,3 +214,32 @@ A fresh independent re-review of Repair 1 by GPT-6.2 Sol (or Gemini 4 Neon), on 
 | **R3** (minor): a remount could pair Pass 3 geometry with the cached pass-1 atlas | The pass-3 atlas has its own key `sitka-spruce-pass3-foliage`. No SITKA3 key coincides with another block's key, so cache entries can no longer cross. | U25 section 7: the first mount (SITKA3 decode failed) shows the pass-1 atlas; the remount attaches `c10de6b0…`, the pass-3 bytes. |
 | **R4** (major): rays hit opaque Sitka branches that the picker missed | Sitka is in `PICKABLE_ASSET_BARK_SPECIES`; bark batches carry the aligned lookup. Cut-out cards are excluded. | U25 section 6: 1,533 of 1,533 bark-hit rays resolve, and the review's ray resolves. Picking test: 6 Sitka batches with aligned lookups. |
 | **R5** (minor): the provenance embedded a machine-specific account path | The provenance `workshopPath` is now `<CCF-Asset-Workshop>/Realistic-Tree-Pilot-20261202`, and the handoff uses the same form. | U25 asserts that neither `sitka3-provenance.json` nor `pack-sitka3.py` contains `/media/`, `/home/` or `/Users/`. |
+
+## 8. Repair 2: delta re-review findings and how each was resolved
+
+Owner authorisation (2026-12-09): one bounded Repair 2 limited to R7, R6, R8 and targeted tests; D-1 confirmed. Files touched: `geometry.js` (hand-written part only), `pack-sitka3.py` (two provenance strings and three comments), `sitka3-provenance.json` (regenerated: the SITKA3 block is unchanged at `2b56ef28…`, 5,292,259 B), and U25.
+
+| Finding | Resolution | Evidence |
+|---|---|---|
+| **R7** (major): the off-screen shortcut put a large, partly visible crown on the impostor | The shortcut is removed. LOD 3 is chosen by projected size alone (under 40 px, hysteresis 48 px), on- or off-screen. A large crown just past the crown-radius + 1 m on-screen margin now keeps the far LOD 2, the same off-screen LOD every species uses on base. The off-screen-only flag array is gone. | U25: the review's geometry (edge tree, 410.4 px crown, centre 1.01 m past the margin) keeps LOD 2 while 2 far-LOD card vertices are still inside the viewport (max NDC x −0.9807); far off-screen it stays LOD 2; back on screen LOD0. Off-screen 200 px crowns are LOD 2; off-screen 35 px crowns are LOD 3. |
+| **R6** (minor): a pending SITKA3 group sent Sitka stumps, snags and logs down the procedural path | `usesCoreAssets` restores the base CORE-only rule; `usesDeadwoodAsset` uses it. Only living Sitka (`usesAssets`) still waits for SITKA3. | U25: with SITKA3 parked, CORE ready and the workshop deadwood pack absent, a Sitka + oak stand draws stumps / snags / logs / living asset trees `[2,2,2,1]` (base `2,2,2`; Repair 1 gave `[1,1,1,1]`), and living Sitka is hidden. |
+| **R8** (minor): `sitka3.inUse` reported selection, not drawing; `trianglesPerTree` showed the pass-1 table | `sitka3.inUse` is true only when living Sitka draws Pass 3. New fields: `sitka3.selected` (SITKA3 table chosen), `sitka3.draws` (`pass3`, `pass1`, `hidden`, `procedural`), and `sitka3.pass1FallbackTriangles`. `trianglesPerTree.sitka-spruce` lists the Pass 3 slots 0–3 while SITKA3 is selected, and `trianglesPerTreeTable` names each species' table. | U25: pending → `hidden`, inUse false; ready → `pass3`, inUse true, `[8118,2230,768,120]`, fallback `[10414,2786,718]` labelled; SITKA3 failed → `pass1`, inUse false; CORE failed + SITKA3 ready → `procedural`, inUse false. |
+
+**The new assertions catch the old code:** with the Repair 1 `geometry.js` swapped back in, all 7 new or changed R6/R7/R8 assertions fail. With the Repair 2 file, all 45 pass.
+
+**Not changed (pre-existing on base):** a partly visible crown just past the margin uses the off-screen LOD 2, not LOD0/1. That is base behaviour for every species and is unchanged here; no impostor is involved. The reviewer's note that a forced LOD is lost across scene rebuilds is also base behaviour and stays out of scope.
+
+**Repair 2 gates** (same toolchain as section 4):
+
+| # | Check | Result |
+|---|---|---|
+| 1 | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | **PASS**: 0 warnings, 0 errors |
+| 2 | `node build/2d-gate/module-graph.mjs` | **PASS**: 41 modules, acyclic, 1 module script tag |
+| 3 | `pack-sitka3.py --workshop <workshop> --check` | **PASS**; SITKA3 block `2b56ef28…` unchanged; nothing written in the workshop |
+| 3b | Existing blocks: per-block SHA-256 against base `503556ee` | **IDENTICAL**: ASSET, GROUND, PINE, TREES, HEDGEROW, DEADWOOD, REGEN |
+| 4 | The same 31 unit suites as section 4 | **28 PASS, 3 FAIL**. The 3 failures (`test-asset-geometry`, `test-asset-log-orientation`, `test-mg-units` 4/119) produce identical failure output with base `geometry.js` swapped in. U25 45/45. |
+| 5 | `git diff --check` / `.p0ref` `SitkaLab.Core.dll` SHA-256 / ports `:33767`, `:43649`, `:46593` | clean / `9a99f781…34b3` unchanged / free |
+
+Skipped per the packet: full `2d-gate.sh`, screenshot matrices, `Core.Tests`, `Phase1Save.Tests`, `selftest.sh`, Unity.
+
+Still open for the owner: the visual check of the darker Pass 3 crowns (section 5 item 2) and the workshop pass-3 visual sign-off.

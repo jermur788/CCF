@@ -12,7 +12,7 @@ alias the interior form, as before) plus the growth-form keys sitka-spruce:{edge
   0 = LOD0 GLB, 1 = LOD1 GLB,
   2 = far LOD DERIVED offline from the LOD1 GLB with the method the owner approved for the pass-1 Sitka on 2026-12-06 (trunk
       kept, crown branch tubes dropped, every keepEvery-th foliage card kept and enlarged x cardScale about its centre),
-  3 = the LOD2 GLB (120-triangle impostor), drawn only for tiny / off-screen trees (runtime tiny-LOD rule), so its close-up
+  3 = the LOD2 GLB (120-triangle impostor), drawn only for tiny trees (runtime tiny-LOD rule), so its close-up
       tier slots never show at normal stand zoom.
 The runtime (geometry.js createAssetPrimitives) uses these models while the SITKA3 texture group is ready; the TREES (pass-1)
 Sitka models stay available as the fallback when SITKA3 fails to decode or its own texture group fails. Every SITKA3 texture
@@ -27,7 +27,7 @@ Inputs (each pinned by SHA-256; any mismatch stops the run; the workshop folder 
     byte-for-byte, under its own key 'sitka-spruce-pass3-foliage';
   - textures/sitka/sitka{,_edge,_open}_impostor_albedo.png: the three LOD2 impostor atlases (2048 x 1024). Each is
     DOWNSAMPLED x2 to 1024 x 512 (alpha-weighted box filter, transparent texels edge-dilated) and re-encoded as PNG: the
-    impostor is drawn only for tiny / off-screen trees, so the full-size atlas would only cost bundle bytes;
+    impostor is drawn only for tiny trees, so the full-size atlas would only cost bundle bytes;
   - exports/asset-manifest.json is read (not pinned: its status text changes at sign-off); every value used is cross-checked
     (per-file SHA-256 and triangles, the growth-form reference dimensions and the measured visible crown radius p95).
 
@@ -127,7 +127,7 @@ MATERIAL_KEY = {('Trunk', 'sitka-spruce-bark'): 'sitka3-bark', ('Crown', 'sitka-
                 ('Crown', FOLIAGE_KEY): 'sitka3-foliage'}
 # Runtime LOD slots: 0 = LOD0, 1 = LOD1, 2 = far LOD DERIVED offline from the LOD1 file (the 2026-12-06 owner-approved method
 # of the pass-1 build: trunk kept, crown branch tubes dropped, every keepEvery-th foliage card kept and enlarged x cardScale),
-# 3 = the 120-triangle LOD2 impostor, drawn only for tiny / off-screen trees (runtime tiny-LOD rule).
+# 3 = the 120-triangle LOD2 impostor, drawn only for tiny trees (runtime tiny-LOD rule).
 DERIVE_FAR = {'from': 1, 'keepEvery': 3, 'cardScale': 1.5}
 SLOTS = ((0, 0, None), (1, 1, None), (2, 1, DERIVE_FAR), (3, 2, None))   # (runtime slot, file LOD, derivation)
 
@@ -437,11 +437,11 @@ def main():
         },
         'modelKeys': {'interior': ['%s:%s:{0,1,2,3}' % (SPECIES_ID, v) for v in ART_VARIANTS],
                       'edge': ['%s:edge:{0,1,2,3}' % SPECIES_ID], 'open': ['%s:open:{0,1,2,3}' % SPECIES_ID]},
-        'lodSlots': {'0': 'lod0', '1': 'lod1', '2': 'lod1 (derived far LOD)', '3': 'lod2 (120-triangle impostor; tiny / off-screen trees only)'},
+        'lodSlots': {'0': 'lod0', '1': 'lod1', '2': 'lod1 (derived far LOD)', '3': 'lod2 (120-triangle impostor; tiny trees only: projected crown under 40 px, on- or off-screen)'},
         'derivedLods': {'2': pt.derive_description(DERIVE_FAR) + ' (per growth form)'},
         'derivedLodApproval': 'The owner approved this derivation method for the pass-1 Sitka far LOD on 2026-12-06 (trees-provenance.json '
                               'derivedLodApproval). Its application to Pass 3 (every 3rd card x1.5, chosen to keep the tiers crisper than '
-                              'the pass-1 every 4th x1.8) is disclosed here for owner confirmation.',
+                              'the pass-1 every 4th x1.8) was confirmed by the owner on 2026-12-09 (Repair 2 authorisation, decision D-1).',
         'edgeOrientation': 'edge form: open (light) side faces glTF +X (three.js +X); the display layer yaws edge trees so +X points '
                            'out of their rack across the nearest rack boundary, with a small deterministic yaw variation.',
         'output': {

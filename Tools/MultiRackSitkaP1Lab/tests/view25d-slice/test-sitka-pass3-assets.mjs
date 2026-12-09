@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// U25 — Sitka spruce Pass 3 "crisp tiers" in the Angled 2.5D view (task multi-2d-sitka-pass3-assets-v1, repair 1).
+// U25 — Sitka spruce Pass 3 "crisp tiers" in the Angled 2.5D view (task multi-2d-sitka-pass3-assets-v1, repair 2).
 // Deterministic Node assertions:
 // - payload: the generated SITKA3 block is byte-identical to sitka3-provenance.json, sits between TREES and HEDGEROW (REGEN
 //   last), and decodes to 24 models (interior via the 3 art labels + edge + open, x LOD slots 0-3) from the 9 pinned interactive
@@ -10,9 +10,11 @@
 //   (stem bark 3.2, branch 2.0, foliage cut-out 0.45 with alpha-to-coverage + COLOR_0, impostors 0.5); TREES pass-1 Sitka
 //   materials kept as the fallback; oak / beech untouched; crown transparency keeps each cut-out's own cutoff;
 // - growth-form display rule and engine-driven transforms; edge trees face +X out of the rack;
-// - LOD (R1): budget overflow and normal zoom use the derived far LOD 2, never the impostor; LOD 3 only for crowns under
-//   40 px (hysteresis 48 px) or off-screen; other species unchanged; far LOD costs <= ~1.2x the pass-1 718-triangle far LOD;
-// - readiness / fallbacks (R2, R3): own SITKA3 group (Sitka hidden while pending, CORE and other species unaffected); an
+// - LOD (R1, R7): budget overflow and normal zoom use the derived far LOD 2, never the impostor; LOD 3 only for crowns under
+//   40 px (hysteresis 48 px), on- or off-screen, so a large crown panned just past the on-screen margin whose far-LOD cards
+//   still cross the viewport keeps LOD 2; other species unchanged; far LOD costs <= ~1.2x the pass-1 718-triangle far LOD;
+// - readiness / fallbacks (R2, R3, R6, R8): own SITKA3 group (living Sitka hidden while pending, CORE species and every V2
+//   deadwood asset - Sitka stumps / snags / logs included - unaffected; diagnostics report what living Sitka draws); an
 //   impostor image failure keeps CORE ready and falls back to the TREES pass-1 Sitka; a remount after a SITKA3 decode failure
 //   attaches the pass-3 atlas bytes; SITKA3 / TREES decode failures fall back as before;
 // - picking (R4): rays that hit visible opaque Sitka bark resolve through the pick list; cut-out cards are never pick targets;
@@ -235,12 +237,51 @@ fl.updateLod(view(300));
 const at300 = fl.stats();
 ok(at300.lodCounts[0] === 48 && at300.lodCounts[3] === 0, `300 px: 48 LOD0 (budget), no impostor on large crowns (lodCounts ${at300.lodCounts})`);
 fl.updateLod({ viewProjection: new Matrix4().makeTranslation(50, 50, 0), pxPerM: 40, viewportWidthPx: 1600, viewportHeightPx: 1000 });
-ok(JSON.stringify(lodOfSpecies('sitka-spruce')) === '[0,0,0,400]' && JSON.stringify(lodOfSpecies('sessile-oak')) === '[0,0,6,0]',
-  'off-screen: Sitka use LOD 3, oak keeps its offscreen LOD2');
+const offLarge = lodOfSpecies('sitka-spruce');
+fl.updateLod({ viewProjection: new Matrix4().makeTranslation(50, 50, 0), pxPerM: 7, viewportWidthPx: 1600, viewportHeightPx: 1000 });
+ok(JSON.stringify(offLarge) === '[0,0,400,0]' && JSON.stringify(lodOfSpecies('sitka-spruce')) === '[0,0,0,400]' && JSON.stringify(lodOfSpecies('sessile-oak')) === '[0,0,6,0]',
+  'R7 off-screen: large (200 px) Sitka crowns keep the far LOD 2 like every species; only tiny (35 px) off-screen crowns use LOD 3');
 fl.setUniformLod(3);
 ok(JSON.stringify(lodOfSpecies('sessile-oak')) === '[0,0,6,0]' && JSON.stringify(lodOfSpecies('sitka-spruce')) === '[0,0,0,400]',
   'setUniformLod(3) pins Sitka to LOD 3 and maps species without it to LOD2');
 fd.dispose();
+
+// R7 panning boundary (the review's case): a 410 px edge crown whose centre is just past the on-screen margin (crown radius +
+// 1 m), with far-LOD foliage cards still inside the viewport, must keep the far LOD 2, never the impostor.
+const panArea = { areaId: 'MA-P', extent: { minXM: 0, minZM: 0, sideM: 60 }, polygon: square, groundElevations: [], planted: [], items: [
+  { treeId: 'MA-P-0001', u: 59, v: 30, xM: 59, zM: 30, elevationM: 0, dbhCm: 38, heightM: 22, crownBaseM: 1.7, radiusM: 3.42, status: 'Living', speciesId: 'sitka-spruce' },
+] };
+const pan = G.buildStandScene({ areaId: 'MA-P', mapMode: 'tree', selection: null, draftIds: [], visibleAreas: [panArea] }, primitives);
+const pRec = pan.assetLayer.records[0];
+const PAN = { pxPerM: 60, w: 1920, h: 1080 };
+const kx = (2 * PAN.pxPerM) / PAN.w, ky = (2 * PAN.pxPerM) / PAN.h;
+// Orthographic, axis-aligned: NDC x = kx * (x - cx) + centreX, NDC y = ky * (y - cy). Centre placed 1.01 m past the margin.
+const marginNdc = kx * (pRec.crownRadiusM + 1);
+const panView = (centreX) => ({ viewProjection: new Matrix4().set(kx, 0, 0, centreX - kx * pRec.cx, 0, ky, 0, -ky * pRec.cy, 0, 0, 0, 0, 0, 0, 0, 1),
+  pxPerM: PAN.pxPerM, viewportWidthPx: PAN.w, viewportHeightPx: PAN.h });
+const leftCentre = -(1 + marginNdc + kx * 0.01);
+pan.assetLayer.updateLod(panView(leftCentre));
+const panLod = pan.assetLayer.lodOf('MA-P-0001');
+// Far LOD 2 foliage vertices through the record's crown matrix and the same projection: some must lie inside the viewport.
+const farFoliage = assets.modelFor('sitka-spruce', pRec.variant, 2).primitives.find((p) => p.role === 'foliage');
+const crownM = new Matrix4().fromArray(pRec.crownMatrix);
+const pv = new Vector3();
+const posAttr = farFoliage.geometry.getAttribute('position');
+let inView = 0, maxNdcX = -Infinity;
+for (let k = 0; k < posAttr.count; k++) {
+  pv.fromBufferAttribute(posAttr, k).applyMatrix4(crownM);
+  const x = kx * (pv.x - pRec.cx) + leftCentre, y = ky * (pv.y - pRec.cy);
+  maxNdcX = Math.max(maxNdcX, x);
+  if (x >= -1 && x <= 1 && y >= -1 && y <= 1) inView += 1;
+}
+pan.assetLayer.updateLod(panView(-(1 + marginNdc + kx * 20)));
+const farGone = pan.assetLayer.lodOf('MA-P-0001');
+pan.assetLayer.updateLod(panView(0));
+const onScreenLod = pan.assetLayer.lodOf('MA-P-0001');
+ok(Math.abs(2 * pRec.crownRadiusM * PAN.pxPerM - 410.4) < 1e-6 && pRec.growthForm === 'edge' && leftCentre < -(1 + marginNdc) && inView > 0 && maxNdcX > -1 &&
+  panLod === 2 && farGone === 2 && onScreenLod === 0,
+  `R7: a 410 px edge crown 1.01 m past the on-screen margin, with ${inView} far-LOD card vertices still in view (max NDC x ${maxNdcX.toFixed(4)}), keeps the far LOD 2 (got ${panLod}); far off-screen it stays LOD 2; back on screen LOD0`);
+pan.dispose();
 
 // ---- 6. Picking (R4): visible opaque Sitka bark resolves through the pick list -----------------------------------------
 const edgeArea = { areaId: 'MA-R', extent: { minXM: 0, minZM: 0, sideM: 60 }, polygon: square, groundElevations: [], planted: [], items: [
@@ -325,6 +366,10 @@ ok(coreOk === true && s3Ok === false && r2.ready && !r2.failed && r2.sitka3State
   r2.sitkaGrowthForms === false && r2.tinyLodSpecies.length === 0 &&
   r2.modelFor('sitka-spruce', 'mature', 0).primitives.find((p) => p.role === 'foliage').material.map.image.sha === treesProv.embeddedTextures.find((t) => t.key === 'sitka-spruce-foliage').sha256,
   'R2: one failed SITKA3 impostor image leaves CORE ready (Sitka / oak / beech drawable) and Sitka falls back to the TREES pass-1 models + atlas');
+const r2d = r2.diagnostics();
+ok(r2d.sitka3.inUse === false && r2d.sitka3.selected === false && r2d.sitka3.draws === 'pass1' && r2d.trianglesPerTreeTable['sitka-spruce'] === 'models' &&
+  JSON.stringify(r2d.trianglesPerTree['sitka-spruce'].mature) === '[10414,2786,718]',
+  'R8: after a SITKA3 failure the diagnostics say living Sitka draws the pass-1 fallback (inUse false) and the per-tree table is the pass-1 one');
 r2.dispose();
 
 // Pending SITKA3 group: Sitka hidden, CORE species ready; then released.
@@ -335,12 +380,51 @@ try { pend = G7.createAssetPrimitives(); } finally { unmock(); }
 await pend.whenCoreReady;
 const pendingReady = ['sitka-spruce', 'sessile-oak', 'beech'].map((sp) => pend.speciesReady(sp));
 const pendingState = pend.sitka3State;
+const pendingDiag = pend.diagnostics().sitka3;
+// R6: a stand built while SITKA3 is pending (workshop deadwood pack absent, so the V2 deadwood path is the one drawn): Sitka
+// and oak stumps / snags / logs all use the CORE deadwood assets (base: 2 / 2 / 2); living Sitka is hidden, living oak drawn.
+const dwArea = { areaId: 'MA-DW', extent: { minXM: 0, minZM: 0, sideM: 40 }, polygon: [{ xm: 0, zm: 0 }, { xm: 40, zm: 0 }, { xm: 40, zm: 40 }, { xm: 0, zm: 40 }],
+  groundElevations: [], planted: [], items: [], deadwoodLogs: [] };
+const dwTree = (id, x, z, sp, extra) => ({ treeId: id, u: x, v: 40 - z, xM: x, zM: z, elevationM: 0, dbhCm: 32, heightM: 18, radiusM: 2, crownBaseM: 6,
+  status: 'Living', isCrop: false, speciesId: sp, standsAsSnag: false, decayStageIndex: -1, ...extra });
+for (const [sp, x] of [['sitka-spruce', 8], ['sessile-oak', 28]]) {
+  dwArea.items.push(dwTree('DW-L-' + sp, x, 8, sp, {}), dwTree('DW-F-' + sp, x, 16, sp, { status: 'Felled', deathYear: 2030 }),
+    dwTree('DW-S-' + sp, x, 24, sp, { status: 'NaturalDead', standsAsSnag: true, decayStageIndex: 1 }));
+  dwArea.deadwoodLogs.push({ deadwoodId: 'DW-G-' + sp, treeId: 'DW-GT-' + sp, u: x, v: 8, xM: x, zM: 32, elevationM: 0, dbhCm: 30, heightM: 18, lengthM: 18,
+    stemDiameterM: 0.3, speciesId: sp, decayStageIndex: 0, windBearing: 90 });
+}
+const pendPrims = { ...primitives, assets: Object.create(pend, { deadwoodPack: { value: null, enumerable: true }, regenPack: { value: null, enumerable: true } }) };
+const dwBuilt = G.buildStandScene({ areaId: 'MA-DW', sceneRevision: 1, ecologicalYear: 2030, mapMode: 'tree', selection: null, draftIds: [], visibleAreas: [dwArea] }, pendPrims);
+const dwCounts = [dwBuilt.counts.assetStumps, dwBuilt.counts.assetSnags, dwBuilt.counts.assetLogs, dwBuilt.counts.assetTrees];
+const dwSitkaTreeDrawn = dwBuilt.assetLayer ? dwBuilt.assetLayer.records.some((r) => r.speciesId === 'sitka-spruce') : false;
+dwBuilt.dispose();
+ok(JSON.stringify(dwCounts) === '[2,2,2,1]' && !dwSitkaTreeDrawn,
+  `R6: while SITKA3 is pending, Sitka + oak stumps / snags / logs use the CORE deadwood assets (stumps, snags, logs, living asset trees = ${JSON.stringify(dwCounts)}); only living Sitka waits`);
+ok(pendingDiag.inUse === false && pendingDiag.selected === true && pendingDiag.draws === 'hidden',
+  'R8: while SITKA3 is pending the diagnostics report living Sitka hidden (inUse false), with the SITKA3 table selected');
 for (const f of parked.sitka3.splice(0)) f();
 await pend.whenSitka3Ready;
 ok(JSON.stringify(pendingReady) === '[false,true,true]' && pendingState === 'pending' && pend.sitka3State === 'ready' && pend.speciesReady('sitka-spruce') &&
   pend.sitkaGrowthForms === true && pend.diagnostics().sitka3.textures.every((t) => t.decoded),
   'own SITKA3 group: while it is pending only Sitka waits (oak / beech ready with CORE); once released Sitka Pass 3 is ready with every texture decoded');
+const readyDiag = pend.diagnostics();
+ok(readyDiag.sitka3.inUse === true && readyDiag.sitka3.draws === 'pass3' && readyDiag.trianglesPerTreeTable['sitka-spruce'] === 'sitka3' &&
+  JSON.stringify(readyDiag.trianglesPerTree['sitka-spruce'].mature) === JSON.stringify(TRIS.interior) &&
+  JSON.stringify(readyDiag.sitka3.pass1FallbackTriangles.mature) === '[10414,2786,718]' && readyDiag.trianglesPerTreeTable['sessile-oak'] === 'models',
+  `R8: once ready, living Sitka draws Pass 3 (inUse true); trianglesPerTree.sitka-spruce lists the Pass 3 slots ${JSON.stringify(TRIS.interior)}, the pass-1 counts are labelled pass1FallbackTriangles`);
 pend.dispose();
+
+// R8: CORE fails (one TREES pass-1 image) while SITKA3 succeeds: living Sitka is procedural, so Pass 3 is not reported in use.
+const G9 = await import(GEOMETRY + '?case=core-fail');
+mockImages({ fail: treesProv.embeddedTextures.find((t) => t.key === 'sitka-spruce-foliage').sha256 });
+let coreFail;
+try { coreFail = G9.createAssetPrimitives(); } finally { unmock(); }
+const cfCore = await coreFail.whenCoreReady;
+await coreFail.whenSitka3Ready;
+const cfDiag = coreFail.diagnostics().sitka3;
+ok(cfCore === false && coreFail.failed && coreFail.sitka3State === 'ready' && cfDiag.inUse === false && cfDiag.draws === 'procedural',
+  'R8: CORE failed + SITKA3 ready: the diagnostics report living Sitka procedural (inUse false)');
+coreFail.dispose();
 
 // R3: a remount after a SITKA3 decode failure attaches the pass-3 atlas bytes.
 const G8 = await import(GEOMETRY + '?case=remount');

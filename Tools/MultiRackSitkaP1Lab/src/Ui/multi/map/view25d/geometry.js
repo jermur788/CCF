@@ -1986,8 +1986,10 @@ export const ASSET_LOD_RULES = Object.freeze({
   offscreenLod: 2,
   // Tiny-tree slot (LOD 3; only species whose models have it: Sitka Pass 3, whose LOD 3 is the 120-triangle workshop
   // impostor that shows its tier slots up close). A tree that the rules above put on LOD2 switches to LOD3 only while its
-  // projected crown is under tinyEnterPx (an incumbent stays until it reaches tinyExitPx), and every off-screen tree of such
-  // a species uses LOD3. Budget demotions never reach LOD3, so a large on-screen crown never shows the impostor.
+  // projected crown is under tinyEnterPx (an incumbent stays until it reaches tinyExitPx). Off-screen trees take the same size
+  // test (repair 2, review R7): the on-screen margin is the crown radius + 1 m, which the derived far LOD's cards can overhang,
+  // so a large crown panned just past that margin keeps the far LOD 2 (as every species does off-screen) rather than the
+  // impostor. Budget demotions never reach LOD3, so a large crown never shows the impostor, on or near the screen.
   tinyEnterPx: 40,
   tinyExitPx: 48,
 });
@@ -2586,6 +2588,15 @@ export function createAssetPrimitives() {
   let pineSettled = !canDecodeImages || !pineData;
   let sitka3Settled = !canDecodeImages || !sitka3Data;
   const useSitka3 = () => Boolean(sitka3Data) && sitka3State !== 'failed';
+  // What a stand built now draws for living Sitka (diagnostics only; mirrors buildStandScene's usesAssets / hiddenUntilAssets):
+  // 'hidden' (pick proxies only) while CORE or SITKA3 is pending, 'procedural' after a CORE failure, else 'pass3' or the
+  // TREES 'pass1' fallback (SITKA3 failed or unavailable). Repair 2, review R8.
+  const sitkaDrawSource = () => {
+    if (disposed) return 'none';
+    if (failed || !completeSpecies.has(SITKA3_SPECIES_ID)) return 'procedural';
+    if (!ready || sitka3State === 'pending') return 'hidden';
+    return useSitka3() ? 'pass3' : 'pass1';
+  };
   const startedMs = nowMs();
   const coreKeys = textureKeys.filter((key) => !pineData || !pineData.textureKeys.includes(key));
   const attachImages = (keys) => {
@@ -2697,12 +2708,19 @@ export function createAssetPrimitives() {
       return completeSpecies.has(speciesId);
     },
     diagnostics() {
+      // Per-tree triangles from the table each species draws from: Sitka from SITKA3 (LOD slots 0-3) while it is selected, the
+      // TREES pass-1 table otherwise; trianglesPerTreeTable names it and sitka3.pass1FallbackTriangles keeps the fallback counts.
       const triangles = {};
+      const tables = {};
+      const tableCounts = (table, sp, lodSlots) => {
+        const out = {};
+        for (const v of ASSET_TREE_VARIANTS) out[v] = lodSlots.map((lod) => (table[sp + ':' + v + ':' + lod] ? table[sp + ':' + v + ':' + lod].triangles : null));
+        return out;
+      };
       for (const sp of ASSET_SPECIES) {
-        triangles[sp] = {};
-        for (const v of ASSET_TREE_VARIANTS) {
-          triangles[sp][v] = [0, 1, 2].map((lod) => (models[sp + ':' + v + ':' + lod] ? models[sp + ':' + v + ':' + lod].triangles : null));
-        }
+        const pass3 = sp === SITKA3_SPECIES_ID && useSitka3();
+        triangles[sp] = pass3 ? tableCounts(sitka3Models, sp, [0, 1, 2, 3]) : tableCounts(models, sp, [0, 1, 2]);
+        tables[sp] = pass3 ? 'sitka3' : 'models';
       }
       return {
         ready: api.ready,
@@ -2718,6 +2736,7 @@ export function createAssetPrimitives() {
         uniqueGeometries: geometryCache.size,
         textures: v2Keys.map((k) => ({ key: k, ...coreTextureMeta(k), decoded: Boolean(textures[k] && textures[k].image) })),
         trianglesPerTree: triangles,
+        trianglesPerTreeTable: tables,
         materials: allMaterials().map((m) => m.name),
         foliageAlphaTest: ASSET_FOLIAGE_ALPHA_TEST,
         lodRules: ASSET_LOD_RULES,
@@ -2739,7 +2758,12 @@ export function createAssetPrimitives() {
         // Sitka spruce Pass 3 "crisp tiers" (SITKA3 block; own 'sitka3' readiness group, TREES pass-1 fallback).
         sitka3: sitka3Data ? {
           state: sitka3State,
-          inUse: useSitka3(),
+          // inUse: living Sitka draws Pass 3 now; selected: Sitka resolves to the SITKA3 table (it may still be hidden while
+          // pending, or procedural after a CORE failure); draws: what living Sitka draws ('pass3' | 'pass1' | 'hidden' | ...).
+          inUse: sitkaDrawSource() === 'pass3',
+          selected: useSitka3(),
+          draws: sitkaDrawSource(),
+          pass1FallbackTriangles: tableCounts(models, SITKA3_SPECIES_ID, [0, 1, 2]),
           error: sitka3TextureError,
           format: sitka3Data.format,
           source: sitka3Data.source,
@@ -3878,7 +3902,6 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
   const tinyEligible = new Uint8Array(records.length);
   for (const g of groups.values()) for (const idx of g.members) tinyEligible[idx] = g.hasTiny ? 1 : 0;
   const projected = new Float32Array(records.length);
-  const onScreenFlags = new Uint8Array(records.length);
   const centreDist = new Float32Array(records.length);
   let updates = 0;
   let lastView = null;
@@ -3954,7 +3977,6 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
       const mx = (2 * (rec.crownRadiusM + 1) * view.pxPerM) / Math.max(1, view.viewportWidthPx);
       const my = (2 * (rec.crownHalfHeightM + rec.crownRadiusM + 1) * view.pxPerM) / Math.max(1, view.viewportHeightPx);
       const onScreen = Math.abs(nx) <= 1 + mx && Math.abs(ny) <= 1 + my;
-      onScreenFlags[i] = onScreen ? 1 : 0;
       centreDist[i] = Math.min(1, Math.hypot(nx, ny) / Math.SQRT2);
       const cur = lods[i];
       let lod;
@@ -3985,12 +4007,11 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
     let n1b = 0;
     for (let i = 0; i < records.length; i++) if (desired[i] === 1) n1b += 1;
     demote(1, 2, n1b - R.lod1Budget);
-    // Tiny-tree LOD 3 (species that supply it): every off-screen tree, and an on-screen LOD2 tree only while its crown is under
-    // tinyEnterPx (an incumbent until it reaches tinyExitPx). Applied after the budgets, which only ever demote to LOD2.
+    // Tiny-tree LOD 3 (species that supply it): a LOD2 tree, on- or off-screen, only while its crown is under tinyEnterPx (an
+    // incumbent until it reaches tinyExitPx). No off-screen shortcut (review R7). Applied after the budgets (they stop at LOD2).
     for (let i = 0; i < records.length; i++) {
       if (!tinyEligible[i] || desired[i] !== 2) continue;
-      const offscreen = desired[i] === R.offscreenLod && !onScreenFlags[i];
-      if (offscreen || projected[i] < R.tinyEnterPx || (lods[i] === 3 && projected[i] < R.tinyExitPx)) desired[i] = 3;
+      if (projected[i] < R.tinyEnterPx || (lods[i] === 3 && projected[i] < R.tinyExitPx)) desired[i] = 3;
     }
     return apply(desired);
   }
@@ -5958,13 +5979,17 @@ export function buildStandScene(frame, primitives) {
   const pineReady = Boolean(assetApi && typeof assetApi.speciesReady === 'function' && assetApi.speciesReady(PINE_SPECIES_ID));
   const pineAssetState = assetApi && assetApi.pineState ? assetApi.pineState : 'unavailable';
   const treeAssets = assets || (pineReady ? assetApi : null);
-  const usesAssets = (speciesId) => {
+  // CORE asset readiness for one species (the base rule): what the V2 deadwood models (stumps / snags / logs) need.
+  const usesCoreAssets = (speciesId) => {
     const sid = canonicalSpeciesId(speciesId);
     if (!ASSET_SPECIES_SET.has(sid)) return false;
     if (sid === PINE_SPECIES_ID) return pineReady;
-    // Sitka also waits for its SITKA3 (Pass 3) texture group; speciesReady folds that in (a failure falls back to pass 1).
-    return Boolean(assets) && assets.hasSpecies(sid) && (sid !== STYLE_SITKA.speciesId || assets.speciesReady(sid));
+    return Boolean(assets) && assets.hasSpecies(sid);
   };
+  // Living supplied-asset trees: living Sitka also waits for its SITKA3 (Pass 3) texture group; speciesReady folds that in
+  // (a failure falls back to pass 1). Deadwood never waits on SITKA3 (repair 2, review R6): it uses usesCoreAssets.
+  const usesAssets = (speciesId) => usesCoreAssets(speciesId) &&
+    (canonicalSpeciesId(speciesId) !== STYLE_SITKA.speciesId || assets.speciesReady(STYLE_SITKA.speciesId));
   // Scots pine is supplied-asset only: while its assets are pending, failed or unavailable a standing pine is hidden (its
   // invisible pick proxies stay, so it can still be picked), never drawn with the generic procedural pine cone.
   // CORE readiness for the realistic Sitka / oak / beech: 'pending' while the textures are still decoding, 'ready', 'failed'
@@ -5982,7 +6007,7 @@ export function buildStandScene(frame, primitives) {
     return coreState === 'pending' || (sid === STYLE_SITKA.speciesId && coreState === 'ready' && assetApi.sitka3State === 'pending');
   };
   // Deadwood assets exist only for the V2 species; Scots pine stumps / snags / logs keep the procedural path.
-  const usesDeadwoodAsset = (speciesId, kind) => Boolean(assets) && usesAssets(speciesId) && Boolean(assets.deadwoodFor(canonicalSpeciesId(speciesId), kind));
+  const usesDeadwoodAsset = (speciesId, kind) => Boolean(assets) && usesCoreAssets(speciesId) && Boolean(assets.deadwoodFor(canonicalSpeciesId(speciesId), kind));
   // Workshop packs (each with its own readiness): drawn only once ready; until then, or if a pack failed, its categories
   // keep the existing V2-asset / procedural path. No pack state ever changes an engine position, size or state.
   const deadwoodPack = assetApi && assetApi.deadwoodPack && assetApi.deadwoodPack.ready ? assetApi.deadwoodPack : null;

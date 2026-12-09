@@ -1,6 +1,6 @@
 {
   "command": "python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-sitka3.py --workshop <Realistic-Tree-Pilot-20261202>",
-  "derivedLodApproval": "The owner approved this derivation method for the pass-1 Sitka far LOD on 2026-12-06 (trees-provenance.json derivedLodApproval). Its application to Pass 3 (every 3rd card x1.5, chosen to keep the tiers crisper than the pass-1 every 4th x1.8) is disclosed here for owner confirmation.",
+  "derivedLodApproval": "The owner approved this derivation method for the pass-1 Sitka far LOD on 2026-12-06 (trees-provenance.json derivedLodApproval). Its application to Pass 3 (every 3rd card x1.5, chosen to keep the tiers crisper than the pass-1 every 4th x1.8) was confirmed by the owner on 2026-12-09 (Repair 2 authorisation, decision D-1).",
   "derivedLods": {
     "2": "far LOD derived offline from the approved LOD1: trunk kept, crown branch tubes dropped (hidden inside the foliage at far distance), every 3th foliage card kept (deterministic, file order) and enlarged x1.5 about its own centre (per growth form)"
   },
@@ -572,7 +572,7 @@
     "0": "lod0",
     "1": "lod1",
     "2": "lod1 (derived far LOD)",
-    "3": "lod2 (120-triangle impostor; tiny / off-screen trees only)"
+    "3": "lod2 (120-triangle impostor; tiny trees only: projected crown under 40 px, on- or off-screen)"
   },
   "manifestAtGeneration": {
     "sha256": "44ea91a2c795bb00adeb81b2ce61bc9a6ff53082d912bfcab546d55e384b0cae",
