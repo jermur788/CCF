@@ -1734,6 +1734,7 @@ export function createView25dRenderer() {
           areaId: r.areaId,
           speciesId: r.speciesId,
           variant: r.variant,
+          growthForm: r.growthForm || null,
           trunkTranslation: [r.trunkMatrix[12], r.trunkMatrix[13], r.trunkMatrix[14]],
           dims: { ...r.dims },
         }));
