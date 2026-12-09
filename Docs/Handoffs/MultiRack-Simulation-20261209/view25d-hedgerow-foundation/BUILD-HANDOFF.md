@@ -1,7 +1,9 @@
 # BUILD HANDOFF: Hedgerow Foundation 2.5D surround wiring (multi-2d-hedgerow-foundation-v1)
 
 **Status:** built, independently reviewed (GPT-6.2 Sol, review `11451525`: NEEDS CHANGES, 2 MAJOR + 1 MINOR) and
-**repaired in Repair 1** (section 8); **not merged**. Awaiting the delta re-review, then the single-integrator combine. Unity was not used and is not relevant (2.5D web view only).
+**repaired in Repair 1** (section 8). Delta re-review `d2d47361`: F1 and F3 resolved, one new MAJOR (R1-1) + one MINOR;
+the owner authorised **Repair 2** (section 9) beyond the packet's single round. **Not merged**; awaiting the second delta
+re-review, then the single-integrator combine. Unity was not used and is not relevant (2.5D web view only).
 
 | | |
 |---|---|
@@ -118,7 +120,7 @@ instanced meshes; destroy releases the shared geometries / materials / textures 
 | 1 | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` (in `Tools/MultiRackSitkaP1Lab`) | **0 warnings, 0 errors** |
 | 2 | `node build/2d-gate/module-graph.mjs` | **PASS**: 41 modules, acyclic, 1 module script tag (no new module, no relaxed check) |
 | 3 | `python3 -I -B assets/pack-hedgebank.py --workshop <…>/Hedgerow-Foundation-20261209 --check` | **PASS** (block and provenance reproducible); 8 existing blocks byte-identical to base |
-| 4a | U26 `tests/view25d-slice/test-hedgerow-foundation.mjs` | **PASS, 144 assertions** (Repair 1; 109 before) |
+| 4a | U26 `tests/view25d-slice/test-hedgerow-foundation.mjs` | **PASS, 178 assertions** (Repair 2; 144 at Repair 1, 109 at first build) |
 | 4b | Slice units `SKIP_DRIVE=1 run-view25d-slice-linux.sh` | **26/26 PASS** (base: 25/25) |
 | 4c | `tests/view25d-hedgerows/test-hedgerow-deblob.mjs`, `test-hedgerow-hawthorn-oak-beech.mjs` (outside the write fence, run unchanged) | **PASS 44 / 34** (same as base) |
 | 4d | `tests/view25d-assets/test-asset-geometry.mjs`, `test-asset-log-orientation.mjs`, `tests/view25d-management-graphics/test-mg-units.mjs` | **FAIL on base too**, with identical messages (pre-existing: asset render-path / crown-height assertions, MG-UNITS 4/119: GR-U01 block order, crown height, SP-U14, UC-U10). Not caused by this change |
@@ -204,3 +206,16 @@ the pre-repair clean-GPU numbers in section 4 still describe the cost (same tria
 Re-verified after Repair 1: Release build 0/0; module graph PASS; packer `--check` PASS (HEDGEBANK block unchanged);
 slice units 26/26; hedgerow deblob 44 and hawthorn/oak/beech 34 PASS; the same three pre-existing base failures;
 `git diff --check` clean; `.p0ref` unchanged; workshop untouched. Evidence: `<Files>/CCF/Verification/MultiRack2D-HedgerowFoundation-Build-20261209/repair1/`.
+
+## 9. Repair 2 (2026-12-09, owner-authorised): delta review `d2d47361`
+
+| Finding | Fix | Proof |
+|---|---|---|
+| **R1-1 MAJOR**: a field run near the 170 m reach was labelled a junction with a run that was then skipped as a stub under 3 m, so its drawn end stayed flat with no bank to run into; U26 exempted it on the label alone | `surround.js`: runs are laid first (`layOne`), then every junction end is checked to land within `planHalfWidthM` of a laid non-filler module of **another** run; if not (target skipped or shortened away), that end becomes an end-cap and the run is re-laid, repeated until stable (new summary field `junctionsCapped`) | U26 gains the reviewer's fixture (two 40 × 32 m plots, rack x = -40): `junctionsCapped` 1; on every fixture all junction ends land in another drawn bank (83–95 per fixture); the rendered-subset check now exempts a junction end only when it is actually buried in another drawn bank (0 exposed ends, 640 joints continuous on the new fixture flat and sloped). Control: the new U26 run against Repair 1's `surround.js` fails on exactly this fixture |
+| **R1-2 MINOR**: boundary trees beyond reach - 2.5 m were excluded even when standing on a drawn bank | Such trees are now counted (in both numerator and denominator) when their trunk sits on a drawn bank | Reviewer's fixture reports 78/81 (was 77/80) |
+
+Re-verified after Repair 2: Release build 0/0; module graph PASS; packer `--check` PASS (HEDGEBANK block unchanged); U26
+178/178; slice units 26/26; hedgerow deblob 44 and hawthorn/oak/beech 34 PASS; the same three pre-existing base failures;
+`git diff --check` clean; `.p0ref` unchanged; workshop 458 files unchanged; protected ports free. Evidence:
+`<Files>/CCF/Verification/MultiRack2D-HedgerowFoundation-Build-20261209/repair2/`. No browser re-capture (geometry-only
+planner change; the GPU was shared with another session's render).

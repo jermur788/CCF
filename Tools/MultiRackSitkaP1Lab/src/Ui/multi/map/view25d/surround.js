@@ -1568,7 +1568,8 @@ function deriveHedgerowBanks(ctx) {
     return { pts: out, fixed: f, south: so };
   };
 
-  for (const run of finalRuns) {
+  // Lays one run from its current line and ends (with the trim loop) and records the result on the run.
+  const layOne = (run) => {
     let pts = run.pts, fixed = run.fixed, south = run.south;
     const ends = run.ends.slice();
     let laid = layRun(run, pts, fixed, south, ends);
@@ -1587,20 +1588,73 @@ function deriveHedgerowBanks(ctx) {
       trimmed += HB.trimStepM;
       laid = layRun(run, pts, fixed, south, ends);
     }
-    if (!laid.mods) { skippedShortRuns += 1; run.skipped = true; continue; } // a stub under 3 m: no bank at all
-    if (trimmed > 0) { trimmedRuns += 1; run.pts = pts; run.ends = ends; }
-    for (const m of laid.mods) {
+    run.skipped = !laid.mods; // a stub under 3 m: no bank at all
+    run.trimmed = trimmed > 0;
+    run.pts = pts; run.fixed = fixed; run.south = south; run.ends = ends;
+    run.laid = laid.mods || [];
+    run.lengthM = laid.mods ? laid.L : 0;
+  };
+  for (const run of finalRuns) layOne(run);
+  // A junction end must actually run into another DRAWN bank: its end point within planHalfWidthM of the centre line of
+  // a laid (non-filler) module of another run. When the target run was skipped (a stub under 3 m) or shortened away from
+  // the junction, that end becomes an end-cap and the run is laid again; repeated until nothing changes.
+  const lateralOn = (m, x, z) => {
+    const rx = x - m.xM, rz = z - m.zM, along = rx * m.dirX + rz * m.dirZ, across = -rx * m.dirZ + rz * m.dirX;
+    const a0 = m.module === 'endcap' ? 0 : -(HB.moduleLengthM / 2) * m.sx, a1 = m.module === 'endcap' ? HB.endcapLengthM * m.sx : (HB.moduleLengthM / 2) * m.sx;
+    return along >= a0 - 0.01 && along <= a1 + 0.01 ? Math.abs(across) : Infinity;
+  };
+  let junctionsCapped = 0;
+  for (let pass = 0; pass < 8; pass++) {
+    const grid = new Map();
+    for (const r of finalRuns) if (!r.skipped) for (const m of r.laid) {
+      if (m.filler) continue;
+      const key = Math.floor(m.xM / 8) + ',' + Math.floor(m.zM / 8);
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(m);
+    }
+    const landsOnBank = (runId, x, z) => {
+      const gx = Math.floor(x / 8), gz = Math.floor(z / 8);
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const m of grid.get((gx + dx) + ',' + (gz + dz)) || []) {
+        if (m.run !== runId && lateralOn(m, x, z) <= HB.planHalfWidthM) return true;
+      }
+      return false;
+    };
+    let changed = false;
+    for (const r of finalRuns) {
+      if (r.skipped || r.closed) continue;
+      for (const end of [0, 1]) {
+        if (r.ends[end] !== 'junction') continue;
+        const p = end === 0 ? r.pts[0] : r.pts[r.pts.length - 1];
+        if (landsOnBank(r.id, p[0], p[1])) continue;
+        r.ends[end] = 'cap';
+        junctionsCapped += 1;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+    // Re-lay (after the scan, so every run saw the same grid) each run whose end-caps no longer match its ends.
+    for (const r of finalRuns) if (!r.skipped && !r.closed && r.laid.length) {
+      const capsNeeded = r.ends.filter((e) => e === 'cap').length;
+      const capsLaid = r.laid.filter((m) => m.module === 'endcap').length;
+      if (capsNeeded !== capsLaid) layOne(r);
+    }
+  }
+  for (const run of finalRuns) {
+    if (run.skipped) { skippedShortRuns += 1; continue; }
+    if (run.trimmed) trimmedRuns += 1;
+    for (const m of run.laid) {
       if (m.filler) fillers += 1;
       pushModule(m);
     }
-    run.lengthM = laid.L;
   }
 
   // ---- 7. Boundary trees: which trunks sit on a module centre line ----------------------------------------------------
   // Boundary trees within the planned reach (beyond it there is no bank to stand in).
   const boundaryTrees = new Set(standards);
   for (const m of planMeta.values()) if (m.tree && keptTreeSet.has(m.tree)) boundaryTrees.add(m.tree);
-  for (const t of [...boundaryTrees]) if (outside(t.xM, t.zM) > HB.reachM - HB.endcapLengthM) boundaryTrees.delete(t);
+  // (A tree just beyond reach - endcap length still counts when it stands on a drawn bank: see onBank below.)
+  const farBoundary = new Set([...boundaryTrees].filter((t) => outside(t.xM, t.zM) > HB.reachM - HB.endcapLengthM));
+  for (const t of farBoundary) boundaryTrees.delete(t);
   const byCell = new Map();
   modules.forEach((m, i) => {
     const key = Math.floor(m.xM / 8) + ',' + Math.floor(m.zM / 8);
@@ -1613,13 +1667,22 @@ function deriveHedgerowBanks(ctx) {
     const a0 = m.module === 'endcap' ? 0 : -(HB.moduleLengthM / 2) * m.sx, a1 = m.module === 'endcap' ? HB.endcapLengthM * m.sx : (HB.moduleLengthM / 2) * m.sx;
     return along >= a0 - 0.01 && along <= a1 + 0.01 ? Math.abs(across) : Infinity;
   };
-  for (const t of boundaryTrees) {
+  const trunkOffset = (t) => {
     const gx = Math.floor(t.xM / 8), gz = Math.floor(t.zM / 8);
     let best = Infinity;
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const i of byCell.get((gx + dx) + ',' + (gz + dz)) || []) {
       if (!modules[i].filler) best = Math.min(best, lateralOf(modules[i], t.xM, t.zM));
     }
+    return best;
+  };
+  let boundaryCount = boundaryTrees.size;
+  for (const t of boundaryTrees) {
+    const best = trunkOffset(t);
     if (best <= HB.sproutBandM) { onBank += 1; worstSprout = Math.max(worstSprout, best); }
+  }
+  for (const t of farBoundary) {
+    const best = trunkOffset(t);
+    if (best <= HB.sproutBandM) { boundaryCount += 1; onBank += 1; worstSprout = Math.max(worstSprout, best); }
   }
 
   const count = (key) => modules.reduce((o, m) => { o[m[key]] = (o[m[key]] || 0) + 1; return o; }, {});
@@ -1638,9 +1701,10 @@ function deriveHedgerowBanks(ctx) {
     droppedModules,
     skippedShortRuns,
     trimmedRuns,
+    junctionsCapped,
     reachM: HB.reachM,
     lengthM: r3(keptRuns.reduce((t, r) => t + (r.lengthM || 0), 0)),
-    boundaryTrees: boundaryTrees.size,
+    boundaryTrees: boundaryCount,
     boundaryTreesOnBank: onBank,
     worstTrunkOffsetM: r3(worstSprout),
     entranceCut: Boolean(road),
