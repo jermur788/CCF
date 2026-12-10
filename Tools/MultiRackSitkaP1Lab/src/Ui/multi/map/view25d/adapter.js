@@ -8,8 +8,8 @@
 import { Color, DirectionalLight, HemisphereLight, MOUSE, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
-import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
-import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
+import { MG_COLOURS, buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
+import { SURROUND_ENTRANCE, SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { competitorToggleFor } from './competitor-badges.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, VIEW_MODES, applyCameraStep, blockingTreeIds, cameraKeyStep, createInspectionLayer, createMaterialFader, createStandTreeHider, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs, shortestAngleDelta } from './turntable.js';
 
@@ -233,6 +233,24 @@ export function isWebGL2Available() {
 
 export function getActiveView25dDiagnostics() {
   return activeInstance ? activeInstance.getDiagnostics() : null;
+}
+
+// Stand-view colours for page chrome (Demo 1 Woodland Builder plan and Map Key, packet multi-2d-demo1-builder-unified-woodland-v1).
+// The plan and the Map Key draw with CSS classes only; their hedge, gravel, Crop-ring and Habitat-ring colours are the 2.5D
+// view's OWN constants (geometry.js MG_COLOURS, surround.js SURROUND_PALETTE / SURROUND_ENTRANCE), mirrored once into CSS
+// custom properties on <html> through the CSSOM (allowed by the page policy, which refuses only style attributes). No new
+// colour is defined here. Returns the property names it set.
+export const STAND_PALETTE_TOKENS = Object.freeze({
+  '--stand-habitat-ring': MG_COLOURS.habitatGreen,
+  '--stand-crop-ring': MG_COLOURS.cropGold,
+  '--surround-hedge': SURROUND_PALETTE.hedgeTop,
+  '--surround-gravel': SURROUND_ENTRANCE.gravelPlainColour,
+});
+export function applyStandPaletteTokens(root) {
+  const target = root || (typeof document !== 'undefined' ? document.documentElement : null);
+  if (!target || !target.style || typeof target.style.setProperty !== 'function') return [];
+  for (const [name, value] of Object.entries(STAND_PALETTE_TOKENS)) target.style.setProperty(name, '#' + value.toString(16).padStart(6, '0'));
+  return Object.keys(STAND_PALETTE_TOKENS);
 }
 
 export function createView25dRenderer() {
@@ -718,17 +736,22 @@ export function createView25dRenderer() {
     // Playtest fix: the woodland entrance and the outside gravel access road follow the central extraction rack the stand
     // build already derived (the shared edge between the two plots); the approved gravel maps are used once the path / road
     // textures are ready (plain stone grey until then). Both are part of the surround key.
-    const entrance = surroundEntranceOf(currentBuild);
+    // Demo 1 rectangular woodlands: Core's RectangularSurroundAnchors place the hedge, hedgerow trees, gateway and entrance
+    // path for every plot size (surround.js surroundOptionsFromAnchors); other woodlands keep the derived central rack line.
+    const anchors = normaliseSurroundAnchors(frame.surroundAnchors);
+    const entrance = anchors ? null : surroundEntranceOf(currentBuild);
     const pathsRoad = primitives && primitives.pathsRoad;
     const gravelTextures = pathsRoad && pathsRoad.ready && pathsRoad.textures && pathsRoad.textures['ccf-road-albedo']
       ? { map: pathsRoad.textures['ccf-road-albedo'], normalMap: pathsRoad.textures['ccf-road-normal'] || null, roughnessMap: pathsRoad.textures['ccf-road-orm'] || null }
       : null;
+    const anchorKey = anchors ? [anchors.widthM, anchors.lengthM, anchors.rackEnds.length, anchors.setbackM, anchors.gateway.rackIndex,
+      anchors.gateway.centre.x, anchors.gateway.widthM].join(',') : 'none';
     const key = surroundLayoutKey(areas, baseHeightAt) + '|entrance:' + (entrance ? [entrance.rackStart.xM, entrance.rackStart.zM, entrance.rackEnd.xM, entrance.rackEnd.zM].join(',') : 'none') +
-      '|gravel:' + (gravelTextures ? 'textured' : 'plain');
+      '|anchors:' + anchorKey + '|gravel:' + (gravelTextures ? 'textured' : 'plain');
     if (surroundBuild && key === surroundKey) return;
     disposeSurround();
     surroundKey = key;
-    const layout = deriveSurroundLayout(areas, undefined, { entrance });
+    const layout = deriveSurroundLayout(areas, undefined, anchors ? { anchors } : { entrance });
     if (!layout.available) return;
     surroundLayout = layout;
     surroundBuild = buildSurroundLayer(layout, surroundAssets, { baseHeightAt, gravelTextures });

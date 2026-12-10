@@ -666,10 +666,9 @@
             <span class="lens-dock-label" aria-hidden="true">Lens</span>
             <div id="lens-bar" class="lens-bar" role="group" aria-label="Presentation lenses (view only — separate from tools)">
               <button type="button" class="lens-btn" data-lens-btn="woodland" aria-pressed="true"><span class="lens-key" aria-hidden="true">1</span><span class="lens-icon" aria-hidden="true">◈</span> Woodland</button>
-              <button type="button" class="lens-btn" data-lens-btn="trees" aria-pressed="false"><span class="lens-key" aria-hidden="true">2</span><span class="lens-icon" aria-hidden="true">◎</span> Trees</button>
-              <button type="button" class="lens-btn" data-lens-btn="regeneration" aria-pressed="false"><span class="lens-key" aria-hidden="true">3</span><span class="lens-icon" aria-hidden="true">❖</span> Regeneration</button>
-              <button type="button" class="lens-btn" data-lens-btn="harvesting" aria-pressed="false"><span class="lens-key" aria-hidden="true">4</span><span class="lens-icon" aria-hidden="true">◧</span> Harvesting</button>
-              <button type="button" class="lens-btn" data-lens-btn="habitat" aria-pressed="false"><span class="lens-key" aria-hidden="true">5</span><span class="lens-icon" aria-hidden="true">◐</span> Habitat</button>
+              <button type="button" class="lens-btn" data-lens-btn="regeneration" aria-pressed="false"><span class="lens-key" aria-hidden="true">2</span><span class="lens-icon" aria-hidden="true">❖</span> Regeneration</button>
+              <button type="button" class="lens-btn" data-lens-btn="harvesting" aria-pressed="false" data-scope-hide="demo1"><span class="lens-key" aria-hidden="true">3</span><span class="lens-icon" aria-hidden="true">◧</span> Harvesting</button>
+              <button type="button" class="lens-btn" data-lens-btn="habitat" aria-pressed="false" data-scope-hide="demo1"><span class="lens-key" aria-hidden="true">4</span><span class="lens-icon" aria-hidden="true">◐</span> Habitat</button>
             </div>
             <span class="lens-dock-sep" aria-hidden="true"></span>
             <button type="button" id="overlays-toggle" class="dock-btn" aria-controls="overlays-panel" aria-expanded="false" title="Overlays"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4l8.5 4.5L12 13 3.5 8.5z"></path><path d="M3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5"></path></svg><span class="sr-only">Overlays</span><span id="overlays-badge" class="dock-badge" aria-hidden="true" hidden>0</span></button>
@@ -727,7 +726,7 @@
       <button type="button" id="side-more" class="view-tab view-tab-more" aria-haspopup="menu" aria-expanded="false" aria-controls="side-more-menu" aria-pressed="false"><span id="side-more-label">More</span> <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"></path></svg></button>
       <div id="side-more-menu" class="side-more-menu" role="menu" aria-label="More views" hidden>
         <button type="button" class="view-tab more-item" role="menuitem" data-pane-button="navigator" aria-controls="pane-navigator" aria-pressed="false">Navigator</button>
-        <button type="button" class="view-tab more-item" role="menuitem" data-pane-button="trees" aria-controls="pane-trees" aria-pressed="false">Trees</button>
+        <button type="button" class="view-tab more-item" role="menuitem" data-pane-button="trees" aria-controls="pane-trees" aria-pressed="false">Tree list</button>
         <button type="button" class="view-tab more-item" role="menuitem" data-pane-button="history" aria-controls="pane-history" aria-pressed="false">Results</button>
         <button type="button" class="view-tab more-item" role="menuitem" data-pane-button="details" aria-controls="pane-details" aria-pressed="false">Details</button>
         <button type="button" class="view-tab more-item" role="menuitem" data-pane-button="learn" aria-controls="pane-learn" aria-pressed="false">Learn</button>
@@ -739,7 +738,7 @@
          hides the same ones it hides in the More menu. -->
     <div id="more-subtabs" class="more-subtabs" role="group" aria-label="More views">
       <button type="button" class="more-subtab" data-pane-button="navigator" aria-controls="pane-navigator" aria-pressed="false">Navigator</button>
-      <button type="button" class="more-subtab" data-pane-button="trees" aria-controls="pane-trees" aria-pressed="false">Trees</button>
+      <button type="button" class="more-subtab" data-pane-button="trees" aria-controls="pane-trees" aria-pressed="false">Tree list</button>
       <button type="button" class="more-subtab" data-pane-button="history" aria-controls="pane-history" aria-pressed="false">Results</button>
       <button type="button" class="more-subtab" data-pane-button="details" aria-controls="pane-details" aria-pressed="false">Details</button>
     </div>
@@ -785,9 +784,9 @@
           <select id="plant-species">
             <option value="sessile-oak" selected>Sessile Oak (sessile-oak)</option>
             <option value="beech">European Beech (beech)</option>
-            <option value="scots-pine" id="plant-species-pine" hidden disabled>Scots Pine (scots-pine)</option>
-            <option value="downy-birch" id="plant-species-birch" hidden disabled>Downy Birch (downy-birch)</option>
-            <option value="common-alder" id="plant-species-alder" hidden disabled>Common Alder (common-alder)</option>
+            <option value="scots-pine" id="plant-species-pine" hidden disabled data-scope-hide="demo1">Scots Pine (scots-pine)</option>
+            <option value="downy-birch" id="plant-species-birch" hidden disabled data-scope-hide="demo1">Downy Birch (downy-birch)</option>
+            <option value="common-alder" id="plant-species-alder" hidden disabled data-scope-hide="demo1">Common Alder (common-alder)</option>
           </select>
           <p id="plant-scenario-note" class="small-note" hidden>Scenario 1 uses Sessile oak and European beech only.</p>
           <p id="plant-species-note" class="small-note" hidden></p>
@@ -852,7 +851,7 @@
       <section id="tree-panel" class="panel tree-panel" aria-labelledby="inspector-heading">
         <div id="inspector-empty" class="inspector-empty">
           <h2 class="eyebrow-heading">Reference tree</h2>
-          <p>No tree selected in this rack. Click a crown on the map, use the Trees tab, or type a tree label such as R3-215 below.</p>
+          <p>No tree selected in this rack. Click a crown on the map, use the Tree list (More), or type a tree label such as R3-215 below.</p>
         </div>
         <div id="inspector-body" hidden>
           <div class="ref-card">
@@ -1111,7 +1110,7 @@
 
     <div id="pane-trees" class="pane">
       <section class="panel" aria-labelledby="trees-heading">
-        <h2 id="trees-heading" tabindex="-1">Trees</h2>
+        <h2 id="trees-heading" tabindex="-1">Tree list</h2>
         <p class="field">
           <label for="tree-search">Filter by tree label (Enter selects an exact match)</label>
           <input id="tree-search" type="search" placeholder="e.g. R3-215" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -1207,11 +1206,11 @@
       <p class="start-eyebrow">Continuous-cover forestry</p>
       <h2 id="start-menu-title" class="start-title" tabindex="-1">Where would you like to begin?</h2>
       <button type="button" id="start-guided" class="start-primary" data-start-choice="guided">
-        <span class="start-primary-text"><span class="start-primary-title">Start Guided Tutorial</span><span class="start-primary-sub">Scenario 1 · Transforming a Sitka Plantation</span></span>
+        <span class="start-primary-text"><span id="start-guided-title" class="start-primary-title">Start Guided Tutorial</span><span id="start-guided-sub" class="start-primary-sub">Scenario 1 · Transforming a Sitka Plantation</span></span>
         <span class="start-primary-arrow"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h13M13 6l6 6-6 6"></path></svg></span>
       </button>
       <div class="start-tiles">
-        <button type="button" id="woodland-open" class="start-tile woodland-open" aria-haspopup="dialog"><span class="start-tile-icon"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="16" rx="3"></rect><path d="M12 8v8M8 12h8"></path></svg></span><span class="start-tile-text"><span class="btn-title">New Woodland</span><span class="start-tile-sub">Build a stand of your own</span></span></button>
+        <button type="button" id="woodland-open" class="start-tile woodland-open builder-tile" aria-haspopup="dialog" aria-describedby="woodland-open-lock" data-locked="false"><span class="start-tile-icon"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="16" rx="3"></rect><path d="M12 8v8M8 12h8"></path></svg></span><span class="start-tile-text"><span class="btn-title">Woodland Builder</span><span id="woodland-open-sub" class="start-tile-sub">Your own rectangular woodland</span></span><span id="woodland-open-lock" class="builder-lock" hidden><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg><span>Locked until Scenario 1 is complete</span></span></button>
         <button type="button" id="saves-open" class="start-tile saves-open" aria-haspopup="dialog"><span class="start-tile-icon"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 4h11l3 3v13H5z"></path><path d="M8 4v5h7V4M8 20v-6h8v6"></path></svg></span><span class="start-tile-text"><span class="btn-title">Load Saved Woodland</span><span class="start-tile-sub">Open or save your woodlands</span></span></button>
         <button type="button" id="start-controls" class="start-tile" data-start-choice="controls"><span class="start-tile-icon"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"></path><circle cx="16" cy="7" r="2"></circle><circle cx="10" cy="17" r="2"></circle></svg></span><span class="start-tile-text"><span class="btn-title">Just Show Me the Controls</span><span class="start-tile-sub">Six short steps, no forestry</span></span></button>
         <button type="button" id="start-encyclopedia" class="start-tile" aria-controls="encyclopedia"><span class="start-tile-icon"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5c3-1 5.5-1 8 .8 2.5-1.8 5-1.8 8-.8v13c-3-1-5.5-1-8 .8-2.5-1.8-5-1.8-8-.8z"></path><path d="M12 6.3v13"></path></svg></span><span class="start-tile-text"><span class="btn-title">Encyclopedia</span><span class="start-tile-sub">Look up any forestry term</span></span></button>
@@ -1220,7 +1219,7 @@
         <button type="button" id="start-settings" class="start-foot-settings" aria-controls="start-menu-settings"><span class="start-foot-icon"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"></path></svg></span><span class="start-tile-text"><span class="btn-title">Settings &amp; Controls</span><span class="start-tile-sub">Colour scheme, keys · sound and display later</span></span></button>
         <span class="start-foot-links">
           <button type="button" id="start-resume" class="link-button small-link start-resume" hidden>Back to the woodland</button>
-          <button type="button" id="start-inspect" class="link-button small-link start-inspect" aria-haspopup="dialog">⌖ Inspect a real woodland</button>
+          <button type="button" id="start-inspect" class="link-button small-link start-inspect" aria-haspopup="dialog" data-scope-hide="demo1">⌖ Inspect a real woodland</button>
           <button type="button" id="start-replay-intro" class="link-button small-link">↺ Replay the introduction</button>
         </span>
       </div>
@@ -1238,7 +1237,7 @@
       <div class="start-setting start-setting-row">
         <span class="start-setting-pair"><span class="start-setting-label">Keyboard</span>
           <button type="button" id="start-shortcuts" class="secondary small" aria-haspopup="dialog" aria-keyshortcuts="?">Keyboard shortcuts <kbd class="kbd">?</kbd></button></span>
-        <span id="start-money" class="start-setting-pair" hidden><span class="start-setting-label">Money</span>
+        <span id="start-money" class="start-setting-pair" hidden data-scope-hide="demo1"><span class="start-setting-label">Money</span>
           <button type="button" id="start-economy" class="secondary small" aria-haspopup="dialog" title="Asks first: switching starts a fresh Year-0 session of this woodland"><span id="start-economy-label">Money: Off</span></button></span>
       </div>
       <p class="small-note">Sound and display settings are coming later.</p>
@@ -1320,16 +1319,16 @@
   </div>
   <p id="experiment-badge" class="subtitle">Loading experiment…</p>
   <div class="details-actions">
-    <button type="button" id="economy-toggle" class="economy-toggle" aria-pressed="false">
+    <button type="button" id="economy-toggle" class="economy-toggle" aria-pressed="false" data-scope-hide="demo1">
       <span id="economy-toggle-label" class="btn-title">Money: Off</span>
     </button>
-    <button type="button" id="inspect-open" class="woodland-open inspect-open" aria-haspopup="dialog">
+    <button type="button" id="inspect-open" class="woodland-open inspect-open" aria-haspopup="dialog" data-scope-hide="demo1">
       <span aria-hidden="true">⌖</span>
       <span class="btn-title">Inspect real woodland</span>
     </button>
     <button type="button" id="reread" class="reread" aria-label="Re-read current state"><span aria-hidden="true">↻</span> Re-read</button>
   </div>
-  <section id="economy-strip" class="economy-strip" aria-label="Woodland cash, landowner hours, and retained timber" hidden>
+  <section id="economy-strip" class="economy-strip" aria-label="Woodland cash, landowner hours, and retained timber" hidden data-scope-hide="demo1">
     <div class="economy-strip-item">
       <span class="economy-strip-label">Cash</span>
       <strong id="economy-cash" class="economy-strip-val">–</strong>
@@ -1475,11 +1474,77 @@
   </p>
 </dialog>
 
+<!-- Demo 1 Woodland Builder (packet multi-2d-demo1-builder-unified-woodland-v1). A fixed, no-scroll two-column card: the
+     ready-made rectangles and the controls on the left, Core's live bird's-eye plan and Create on the right. Every number
+     shown (area, trees, racks, hedgerow, gateway) comes from POST api/multi/woodland/preview; the page computes none. -->
+<dialog id="demo1-builder" class="demo1-builder" aria-labelledby="demo1-title" aria-describedby="demo1-intro">
+  <header class="d1-head">
+    <div class="d1-head-text">
+      <p class="d1-eyebrow">Demo 1 · Your own woodland</p>
+      <h2 id="demo1-title" class="d1-title">Woodland Builder</h2>
+      <p id="demo1-intro" class="d1-intro">Custom woodlands use the forestry skills and the three tree species you met in Scenario 1: Sitka spruce, sessile oak and European beech.</p>
+    </div>
+    <span id="demo1-unlock-chip" class="d1-chip">Unlocked for good</span>
+  </header>
+  <section id="demo1-locked" class="d1-locked" hidden>
+    <h3 class="d1-locked-title">Woodland Builder is locked</h3>
+    <p>Complete Scenario 1 once to unlock your own custom woodlands. Once unlocked, it stays available permanently.</p>
+    <p class="d1-actions"><button type="button" id="demo1-locked-back" class="primary">Back to Starting Menu</button></p>
+  </section>
+  <div id="demo1-body" class="d1-body">
+    <section class="d1-left" aria-label="Woodland settings">
+      <p class="d1-section-title">Ready-made rectangular woodlands <span class="d1-hint">One click fills in everything below.</span></p>
+      <div id="demo1-presets" class="d1-presets" role="radiogroup" aria-label="Ready-made rectangular woodlands"></div>
+      <fieldset class="d1-group">
+        <legend>Plot size &amp; racks</legend>
+        <div class="d1-row"><label for="demo1-width-range">Width</label><input id="demo1-width-range" type="range" step="1" data-d1-pair="demo1-width"><span class="d1-num"><input id="demo1-width" type="number" step="1" aria-label="Width in metres"> m</span></div>
+        <div class="d1-row"><label for="demo1-length-range">Length</label><input id="demo1-length-range" type="range" step="1" data-d1-pair="demo1-length"><span class="d1-num"><input id="demo1-length" type="number" step="1" aria-label="Length in metres"> m</span></div>
+        <div class="d1-row"><label for="demo1-racks-range">Racks</label><input id="demo1-racks-range" type="range" step="1" data-d1-pair="demo1-racks"><span class="d1-num"><input id="demo1-racks" type="number" step="1" aria-label="Number of equal parallel racks"> racks</span></div>
+        <div class="d1-stats">
+          <span class="d1-stat"><strong id="demo1-area">–</strong> <span>Area</span></span>
+          <span class="d1-stat"><strong id="demo1-trees">–</strong> <span>Living trees</span></span>
+          <span id="demo1-age" class="d1-chip d1-age" title="Every Demo 1 woodland starts at 25 years, ready for its first selective thinning">Age 25</span>
+        </div>
+      </fieldset>
+      <fieldset class="d1-group">
+        <legend>Three-species mix <span id="demo1-mix-total" class="d1-hint">Total 100% ✓</span></legend>
+        <div id="demo1-mix" class="d1-mix"></div>
+      </fieldset>
+      <label class="d1-check"><input type="checkbox" id="demo1-edge"> Mature oak &amp; beech along the outer edges</label>
+      <div class="d1-seed">
+        <label for="demo1-seed">Woodland seed</label>
+        <input id="demo1-seed" type="number" step="1">
+        <button type="button" id="demo1-randomise" class="secondary small">Randomise</button>
+        <span class="d1-hint">The same seed and settings always grow the same woodland.</span>
+      </div>
+    </section>
+    <section class="d1-right" aria-label="Live preview">
+      <p class="d1-section-title">Live preview <span class="d1-hint">Bird&apos;s-eye view</span></p>
+      <div class="d1-plan-wrap"><svg id="demo1-plan" class="d1-plan" role="img" aria-label="Bird's-eye plan of the woodland: numbered racks, the hedgerow with its gateway and the entrance path"></svg></div>
+      <p id="demo1-summary" class="d1-summary" aria-live="polite"></p>
+      <p class="d1-key"><span class="d1-key-item"><i class="d1-sw d1-sw-rack"></i>Rack</span><span class="d1-key-item"><i class="d1-sw d1-sw-hedge"></i>Hedgerow</span><span class="d1-key-item"><i class="d1-sw d1-sw-path"></i>Entrance path</span></p>
+      <p id="demo1-note" class="d1-note" role="status" aria-live="polite"></p>
+      <div id="demo1-unsaved" class="d1-unsaved" role="alert" hidden>
+        <p><strong>You have unsaved progress.</strong> Creating a new woodland will replace the one you&apos;re working on. Save it first if you&apos;d like to come back to it later.</p>
+        <p class="d1-unsaved-actions">
+          <button type="button" id="demo1-save-then-create" class="primary small">Save, Then Create</button>
+          <button type="button" id="demo1-replace" class="secondary small">Replace Without Saving</button>
+          <button type="button" id="demo1-keep" class="secondary small">Keep Working</button>
+        </p>
+      </div>
+      <p class="d1-actions">
+        <button type="button" id="demo1-cancel" class="secondary">Cancel</button>
+        <button type="button" id="demo1-create" class="primary" disabled>Create Woodland</button>
+      </p>
+    </section>
+  </div>
+</dialog>
+
 <dialog id="woodland-dialog" class="woodland-dialog" aria-labelledby="woodland-title" aria-describedby="woodland-intro">
   <h2 id="woodland-title">New woodland</h2>
   <p id="woodland-intro" class="note">Choose a built-in stand, a 0.64 ha forest-maker preset, or build a custom woodland from an Irish field shape. Every rack polygon, 2.5 m moisture cell, stem count, size and validation comes directly from the Core engine.</p>
   <div id="woodland-choices" class="woodland-choices" role="radiogroup" aria-label="Woodland type"></div>
-  <fieldset id="woodland-custom-fields" class="woodland-custom" hidden>
+  <fieldset id="woodland-custom-fields" class="woodland-custom" hidden data-scope-hide="demo1">
     <legend>Full custom woodland builder</legend>
     <p id="cwb-bounds-hint" class="small-note"></p>
     <div class="woodland-grid">
@@ -1519,17 +1584,17 @@
     </div>
     <p id="cwb-paint-note" class="small-note"></p>
   </fieldset>
-  <div id="woodland-site" class="field woodland-site">
+  <div id="woodland-site" class="field woodland-site" data-scope-hide="demo1">
     <label for="woodland-site-moisture">Site moisture (whole woodland)</label>
     <select id="woodland-site-moisture"></select>
     <p id="woodland-site-note" class="small-note"></p>
     <p id="woodland-site-caution" class="warning" role="alert" hidden></p>
   </div>
-  <label class="check-row woodland-econ-row">
+  <label class="check-row woodland-econ-row" data-scope-hide="demo1">
     <input type="checkbox" id="woodland-economy">
     <span>Start with Money On at Year 0 (Economy opt-in; Forest Maker woodlands support Save v3)</span>
   </label>
-  <fieldset id="woodland-natural" class="woodland-site">
+  <fieldset id="woodland-natural" class="woodland-site" data-scope-hide="demo1">
     <legend>Natural processes</legend>
     <label class="check-row"><input type="checkbox" id="woodland-jay"> Jay acorn dispersal</label>
     <label class="check-row"><input type="checkbox" id="woodland-nearby-oak"> Nearby Oak Woodland</label>

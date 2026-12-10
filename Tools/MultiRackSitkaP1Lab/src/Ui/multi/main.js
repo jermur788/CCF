@@ -8,7 +8,7 @@ import { onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
-import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openWoodlandDialog } from './dialogs/woodland.js';
+import { createStarterWoodland, onWoodlandCancelDiscard, onWoodlandConfirmDiscard, onWoodlandCreate, onWoodlandFieldChanged, openDemo1Builder, openWoodlandDialog } from './dialogs/woodland.js';
 import { closeExplain, el, explainTriggerNode, fill, fixed, initExplainPopover, isExplainOpen, label, pair, plural } from './dom.js';
 import { topicForExplanation, topicForSpecies } from './encyclopedia/discovery.js';
 import { closeEncyclopedia, initEncyclopedia, isEncyclopediaOpen, openEncyclopedia } from './encyclopedia/panel.js';
@@ -16,7 +16,7 @@ import { ENCYCLOPEDIA_TEXT } from './encyclopedia/topics.js';
 import { MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, assertMapRenderer, createMapFrame, createMapSelection, elevationOf } from './map/contract.js';
 import { renderMinimap } from './map/minimap.js';
 import { initSymbolArt, renderMapKey, setMapKeyExpanded } from './map/map-key.js';
-import { createView25dRenderer } from './map/view25d/adapter.js';
+import { applyStandPaletteTokens, createView25dRenderer } from './map/view25d/adapter.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, buildTurntableModel, cameraKeyStep, contextCaveat } from './map/view25d/turntable.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
@@ -26,8 +26,8 @@ import { executorForOrder, navigatorSnapshot, onPaneChange, planWorkCount, rende
 import { lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
-import { chooseOpening, initTutorial, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
-import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
+import { chooseOpening, chooseScenarioOne, initTutorial, scenarioOneMenuState, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
+import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, builderUnlockState } from './store.js';
 
   const mapRenderer = assertMapRenderer(createView25dRenderer());
   let standViewStarted = false;
@@ -372,8 +372,19 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     // Slice 3: a hidden Soil Moisture overlay takes its zones out of the lens key as well.
     const keys = lens.legendKeys.filter((key) => !(state.moistureHidden && key === 'moisture-zones'));
     if (lens.id === 'harvesting' && state.stage4?.jayWindstorms?.exposure) keys.push('fallen-log');
-    if (dl && (lens.id === 'trees' || lens.id === 'harvesting')) {
+    if (dl && (lens.id === 'woodland' || lens.id === 'harvesting')) {
       for (const key of ['standing-dead', 'fallen-log']) if (!keys.includes(key)) keys.push(key);
+    }
+    // Unified Woodland View: stem-detail chips join the Woodland key only while they are on the map (selected tree and its
+    // ranked competitors, prune orders, candidate rings), so the always-shown key stays short.
+    if (lens.id === 'woodland') {
+      const contextual = [];
+      if (selectedId()) contextual.push('selected');
+      if (currentReport()) contextual.push('reference');
+      if ((pendingPrunes() || []).length > 0 || (approvedPrunes() || []).length > 0) contextual.push('prune');
+      if (state.candidateFilter && state.candidateFilter.crop) contextual.push('crop-candidate');
+      if (state.candidateFilter && state.candidateFilter.habitat) contextual.push('habitat-candidate');
+      for (const key of contextual) if (!keys.includes(key)) keys.push(key);
     }
     if (state.overlay === 'seedlings' && !keys.includes('seedlings')) keys.unshift('seedlings');
     if (state.overlay === 'undergrowth' && !keys.includes('clear-undergrowth')) keys.push('clear-undergrowth');
@@ -819,6 +830,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       singleLaneMode: Boolean(state.singleLaneMode),
       mapMode: state.mapMode,
       lens: state.lens,
+      // Demo 1 rectangular woodlands: Core's RectangularSurroundAnchors (read-only; null for every other woodland).
+      surroundAnchors: state.recipe && state.recipe.surroundAnchors ? state.recipe.surroundAnchors : null,
       overlay: state.overlay,
       selection,
       competition,
@@ -1415,9 +1428,38 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     startMenuResets = state.sessionResets || 0;
     byId('start-resume').hidden = !state.woodlandChosen;
     renderStartMoney();
+    renderStartDemo1();
     menu.hidden = false;
     setStartMenuCovered(true);
     showStartPage('main');
+  }
+  // ---- Demo 1: adaptive Scenario 1 button and the Woodland Builder card ------------------------------------------------------
+  // Start / Continue / Replay follows the stored tutorial progress; the builder card shows its lock overlay until Scenario 1
+  // has been finished once (or while store.js DEMO1_BUILDER_TESTING_UNLOCK is true, for owner testing).
+  function browserStorage() {
+    try { return window.localStorage; } catch { return null; }
+  }
+  function currentBuilderUnlock() {
+    return builderUnlockState(browserStorage());
+  }
+  function renderStartDemo1() {
+    const s1 = scenarioOneMenuState();
+    const title = byId('start-guided-title'), sub = byId('start-guided-sub');
+    if (title && title.textContent !== s1.title) title.textContent = s1.title;
+    if (sub && sub.textContent !== s1.sub) sub.textContent = s1.sub;
+    byId('start-guided').setAttribute('data-scenario-one', s1.mode);
+    const tile = byId('woodland-open');
+    if (!tile || !isDemo1Scope()) return;
+    const unlock = currentBuilderUnlock();
+    tile.setAttribute('data-locked', String(!unlock.unlocked));
+    byId('woodland-open-lock').hidden = unlock.unlocked;
+    byId('woodland-open-sub').textContent = unlock.unlocked ? 'Your own rectangular woodland' : 'Complete Scenario 1 to unlock';
+  }
+  // New Woodland in Demo 1 is the Woodland Builder (a locked card opens the lock explanation); later scopes keep the full
+  // New Woodland dialog.
+  function onNewWoodlandClick() {
+    if (isDemo1Scope()) openDemo1Builder(currentBuilderUnlock());
+    else openWoodlandDialog();
   }
   function closeStartMenu(restoreFocus) {
     const menu = byId('start-menu');
@@ -1434,7 +1476,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // a starter of its own (the controls lesson) shows the woodland already open, with every lens.
   function onStartChoice(key) {
     closeStartMenu(false);
-    const lessonId = chooseOpening(key);
+    // Demo 1: the Scenario 1 button starts, continues or replays the guided stages (tutorial/runner.js chooseScenarioOne).
+    const lessonId = key === 'guided' ? chooseScenarioOne() : chooseOpening(key);
     if (lessonId) revealForLesson(lessonId);
   }
   // The menu closes by itself once a New Woodland or a Load has replaced the woodland behind it.
@@ -1446,6 +1489,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     // A woodland resumed by the start-up read (unsaved work, an advanced year) can be returned to.
     byId('start-resume').hidden = !state.woodlandChosen;
     renderStartMoney();
+    renderStartDemo1();
   }
   // Slice 3: Money On / Off in Settings & Controls, offered while a woodland is open. It opens the same confirmation as the
   // Woodland details button (a fresh Year-0 session); the label is the current mode.
@@ -1640,7 +1684,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (!more) return;
     const inMore = MORE_PANES.includes(pane);
     more.setAttribute('aria-pressed', String(inMore));
-    const names = { navigator: 'Navigator', trees: 'Trees', history: 'Results', details: 'Details', learn: 'Learn' };
+    const names = { navigator: 'Navigator', trees: 'Tree list', history: 'Results', details: 'Details', learn: 'Learn' };
     const text = inMore ? 'More · ' + names[pane] : 'More';
     const labelNode = byId('side-more-label');
     if (labelNode.textContent !== text) labelNode.textContent = text;
@@ -1821,7 +1865,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // Keyed by the active tutorial step id, observed from the card.
   const NEXT_ACTION_BY_STEP = Object.freeze({
     observe: () => action(byId('stand-chip')),
-    trees: () => action(document.querySelector('[data-lens-btn="trees"]')),
+    // Unified Woodland View: inspecting a tree happens in the Woodland lens; the cue points at the Tree tab.
+    trees: () => action(document.querySelector('[data-pane-button="tree"]')),
     crop: () => viaPane('tree', cropControl()),
     competitors: () => viaPane('tree', cropControl() || (inspectedLivingTree() ? byId('competition-content') : null)),
     mark: () => viaPane('tree', treeReleaseControl()),
@@ -2182,18 +2227,20 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       speciesText ? el('div', null, el('dt', null, 'Species'), el('dd', null, speciesText)) : null);
   }
 
-  // ---- Slice 2 locked lens rule ---------------------------------------------------------------------------------------------
-  // A running Scenario 1 chapter limits the lens bar to the lenses it teaches (tutorial/runner.js sets state.lensLimit from the
-  // lesson's `lenses`: Chapter 1 Woodland + Trees, Chapter 2 adds Regeneration; Harvesting and Habitat stay hidden). Free Play,
-  // the controls lesson and "Show all controls" clear the limit, so all five show. A hidden lens can never stay active.
+  // ---- Slice 2 locked lens rule + Demo 1 scope ------------------------------------------------------------------------------
+  // The scenario scope sets the lens bar (Demo 1: Woodland and Regeneration; Scenario 2+: Woodland, Regeneration, Harvesting,
+  // Habitat). A running Scenario 1 stage narrows it further to the lenses it teaches (tutorial/runner.js sets state.lensLimit
+  // from the lesson's `lenses`: Stages 1-2 Woodland only, Stages 3-5 add Regeneration). Free Play, the controls lesson and
+  // "Show all controls" clear the stage limit, leaving the scope's lenses. A hidden lens can never stay active.
   function lensAllowed(lensId) {
-    return !Array.isArray(state.lensLimit) || state.lensLimit.includes(lensId);
+    return visibleLensIds(state.lensLimit).includes(lensId);
   }
   function enforceLensLimit() {
     if (lensAllowed(state.lens)) return;
-    const fallback = LENS_IDS.find((id) => lensAllowed(id)) || 'woodland';
+    const fallback = visibleLensIds(state.lensLimit)[0] || 'woodland';
     state.lens = fallback;
-    state.overlay = LENSES[fallback].defaultOverlay;
+    // Unified Woodland View: an overlay the player switched on stays on; only "no overlay" picks up the lens default.
+    if (state.overlay === 'off') state.overlay = LENSES[fallback].defaultOverlay;
     state.mapMode = 'tree';
     state.plantDraft = null;
     state.spotDraft = null;
@@ -2201,10 +2248,17 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
 
   function renderModeAndOverlayControls() {
     const lens = currentLens();
+    const shown = visibleLensIds(state.lensLimit);
     for (const btn of document.querySelectorAll('[data-lens-btn]')) {
       const id = btn.getAttribute('data-lens-btn');
       btn.setAttribute('aria-pressed', String(id === lens.id));
-      btn.hidden = !lensAllowed(id);
+      btn.hidden = !shown.includes(id);
+      // Each lens button shows the number Shift + n uses: its place in the lens bar as shown.
+      const keyNode = btn.querySelector('.lens-key');
+      const number = String(shown.indexOf(id) + 1);
+      if (keyNode && shown.includes(id) && keyNode.textContent !== number) keyNode.textContent = number;
+      if (shown.includes(id)) btn.setAttribute('aria-keyshortcuts', 'Shift+' + number);
+      else btn.removeAttribute('aria-keyshortcuts');
     }
     const lensDesc = byId('lens-active-desc');
     if (lensDesc) lensDesc.textContent = lens.shortDesc;
@@ -2899,7 +2953,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     }
     // Every other key goes through the locked left-hand key map (store.js shortcutAction, unit-tested). The guards above
     // (Ctrl / Meta / Alt, an open dialog, typing in a field, no woodland drawn) already apply to all of it.
-    const shortcut = shortcutAction(event);
+    const shortcut = shortcutAction(event, visibleLensIds(state.lensLimit));
     if (!shortcut) return;
     const handler = SHORTCUT_HANDLERS[shortcut.action];
     if (handler) handler(shortcut, event);
@@ -2912,7 +2966,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     return Boolean(target && typeof target.id === 'string' && TIME_CONTROL_IDS.includes(target.id));
   }
 
-  const TICK_KEY_HINT ='Select a Crop Tree to tick its numbered competitors with 1 to 5. To switch lens, hold Shift and press 1 to 5.';
+  const TICK_KEY_HINT ='Select a Crop Tree to tick its numbered competitors with 1 to 5. To switch lens, hold Shift and press the lens number shown on its button.';
 
   // One handler per action of the locked key map. Each decides whether to take the key from the page (preventDefault). None
   // approves, executes, advances or skips time, and none discards work: Z only reaches drafts, marks and pending orders.
@@ -2922,12 +2976,12 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       event.preventDefault();
       if (!tickCompetitorByKey(shortcut.rank, event) && !event.repeat) announce(TICK_KEY_HINT);
     },
-    // Shift + 1-5: switch lens. Slice 2 lens rule: never to a lens the running chapter keeps hidden.
+    // Shift + number: switch to the lens at that place in the lens bar as shown (scope and chapter limit applied).
     lens(shortcut, event) {
       event.preventDefault();
       if (event.repeat) return;
-      if (lensAllowed(shortcut.lensId)) setLens(shortcut.lensId, false);
-      else announce('That lens is not used in this chapter. Choose Show all controls in the Lessons List (Learn) to see every lens.');
+      if (shortcut.lensId && lensAllowed(shortcut.lensId)) setLens(shortcut.lensId, false);
+      else announce('There is no lens with that number here. The lens bar shows each lens with its number.');
     },
     // Playtest R2: Spacebar adds the ticked competitors of the selected Crop Tree to the Fell Plan (the same path as the Add
     // button). Only then is Space taken from the page; otherwise it keeps its normal job. Keyboard focus stays where it is (the
@@ -3190,6 +3244,9 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     // The Starting Menu: after the introduction's Begin, from Menu, and from Learn's "Choose how to start" (hooks.openStartMenu).
     byId('intro-screen').addEventListener('intro-begin', openStartMenu);
     hooks.openStartMenu = openStartMenu;
+    // Demo 1: the runner stores the Woodland Builder unlock when Scenario 1 is finished; the menu card follows at once.
+    hooks.onBuilderUnlockChanged = renderStartDemo1;
+    if (document.body) document.body.setAttribute('data-scope', isDemo1Scope() ? 'demo1' : 'scenario-2');
     byId('menu-open').addEventListener('click', openStartMenu);
     byId('start-guided').addEventListener('click', () => onStartChoice('guided'));
     byId('start-controls').addEventListener('click', () => onStartChoice('controls'));
@@ -3365,7 +3422,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     byId('shortcuts-open').addEventListener('click', openShortcutsDialog);
     byId('shortcuts-close').addEventListener('click', () => byId('shortcuts-dialog').close());
     byId('shortcuts-dialog').addEventListener('close', returnFocus);
-    byId('woodland-open').addEventListener('click', openWoodlandDialog);
+    byId('woodland-open').addEventListener('click', onNewWoodlandClick);
     byId('woodland-cancel').addEventListener('click', () => byId('woodland-dialog').close());
     byId('woodland-dialog').addEventListener('close', () => {
       byId('woodland-confirm-box').hidden = true;
@@ -3663,5 +3720,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // Newsreader + Figtree for the whole workspace (intro/intro.js shares one cached load). Not awaited: the page is usable in
   // the fallback system fonts at once, and stays so if a face fails to load.
   ensureBundledFonts();
+  // Demo 1: the builder plan and Map Key read the stand view's own hedge / gravel / ring colours as CSS custom properties.
+  applyStandPaletteTokens();
   // Ask whether a survey inspection is open only after the boot read, so the stand/view boot order is unchanged.
   reread(false).then(restoreInspection);

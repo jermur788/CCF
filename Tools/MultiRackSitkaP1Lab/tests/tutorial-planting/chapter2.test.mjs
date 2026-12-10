@@ -474,8 +474,9 @@ function staticSuite() {
     'trees note names candidate halos and the Overlays filters that draw them');
   assert.ok(/numbered competitor marks/.test(treesNote) && /Crop Tree while it is selected/.test(treesNote),
     'trees note names numbered competitor marks and when they draw');
-  assert.ok(/in any lens/.test(treesNote), 'trees note does not imply the marks are Trees-only');
-  ok('Observe names the pan pad; Trees note names candidate halos and numbered competitor marks');
+  assert.ok(/same view/.test(treesNote) && !/Trees lens|Trees is the/.test(treesNote), 'trees note keeps every mark in the one Woodland view');
+  assert.ok(!/lens bar/.test(ch1('trees').how) && ch1('trees').spotlight === 'tree-tab', 'inspect step has no lens switch and points at the Tree tab');
+  ok('Observe names the pan pad; the inspect step names candidate halos and numbered competitor marks in the Woodland view');
 
   assert.ok(runner.includes("{ id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step))"), 'card headline uses stepHeadline');
   assert.ok(/const text = step \? step\.prompt : ''/.test(runner), 'top-bar prompt keeps rendering step.prompt');
@@ -497,7 +498,7 @@ function staticSuite() {
   assert.ok(/right-click the selected tree without dragging/i.test(stage2Crop.note) && /right-click it again to remove the mark/i.test(stage2Crop.note),
     'Stage 2 teaches how to add and remove a Crop Tree mark with a right-click');
   assert.ok(/Show Crop Candidates/.test(wave1.note) && /Overlays/.test(wave1.note));
-  assert.ok(/stand overview/.test(observe.note) && /stem-by-stem view/.test(ch1('trees').note), 'the two lens purposes differ');
+  assert.ok(/stand overview/.test(observe.note) && /Tree tab/.test(ch1('trees').note), 'overview first, then a tree read in the Tree tab (one Woodland view)');
   ok('Stage 1 Habitat Tree context, wave1 panel route and reminder, Stage 2 right-click, and lens purposes are present');
 }
 

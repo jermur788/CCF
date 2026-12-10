@@ -45,7 +45,7 @@ const STARTER = Object.freeze({
 const STARTER_CHECK = Object.freeze({ id: 'woodlandIsStarter' });
 const OAK = Object.freeze({ speciesId: 'sessile-oak' });
 const GUARDRAIL = Object.freeze({ guardrail: 20 });
-const LENSES = Object.freeze(['woodland', 'trees', 'regeneration']);
+const LENSES = Object.freeze(['woodland', 'regeneration']);
 const yearCheck = (year) => Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'yearAtLeast', params: Object.freeze({ year }) })]) });
 
 export const LESSON = Object.freeze({
@@ -75,7 +75,7 @@ export const LESSON = Object.freeze({
       kind: 'read',
       prompt: 'Switch to the Regeneration lens.',
       note: 'Lenses change what you see, not the woodland. The Regeneration lens shows ground light, undergrowth and natural seedlings, and it opens on safe Select Tree inspection. If Show Crop Candidates is still on, open Overlays and switch it off: the candidate rings make the ground harder to read. Your map position, selected tree and any Work Plan draft stay as they were.',
-      how: 'Choose Regeneration in the lens bar at the foot of the map (or hold Shift and press 3). Then open Overlays and switch off Show Crop Candidates. Nothing is planted until you choose the Plant tool yourself.',
+      how: 'Choose Regeneration in the lens bar at the foot of the map (or hold Shift and press 2). Then open Overlays and switch off Show Crop Candidates. Nothing is planted until you choose the Plant tool yourself.',
       why: 'The next generation starts on the forest floor, and the thinnings you have already done decide how much light reaches it. Seeing light, bramble, bracken and existing seedlings together tells you where young trees have a reasonable chance.',
       spotlight: 'lens:regeneration',
       showMe: Object.freeze({ lens: 'regeneration' }),
@@ -133,7 +133,7 @@ export const LESSON = Object.freeze({
       kind: 'read',
       prompt: 'Return and inspect your planted trees and seedlings.',
       note: 'Select a planted sapling on the map and read its species, height, age, browse record and shelter state. Then look around it: has bramble or bracken grown back, and are natural seedlings present? Broadleaves establish slowly under spruce. Advancing time allowed your saplings to take root, but a review cycle belongs to the whole woodland. In practice, this is when a forester checks whether overstorey Crop Trees have closed their crowns and need another light release to keep both their timber growing and light feeding the young broadleaves below.',
-      how: 'Choose Select Tree in the tools rail and click the sapling to open its panel. Check whether the shelter is active or expired and when it was last browsed. Use Inspect Cell nearby to read light, bramble and bracken. To inspect a planting that died or became an adult, select its record under Planted saplings in the tree list. Then switch briefly to the Trees lens and inspect an original Crop Tree’s crown. Look at how closely neighbouring crowns press against it and consider whether another release is due.',
+      how: 'Choose Select Tree in the tools rail and click the sapling to open its panel. Check whether the shelter is active or expired and when it was last browsed. Use Inspect Cell nearby to read light, bramble and bracken. To inspect a planting that died or became an adult, select its record under Planted saplings in the tree list. Then click one of your original Crop Trees on the map and look at its crown. Look at how closely neighbouring crowns press against it and consider whether another release is due.',
       why: 'Survival is not the same as success. A sapling can be alive but repeatedly browsed, or alive but losing the race with undergrowth. Looking honestly at both tells you whether to weed, shelter, plant again—or thin again to let more light in.',
       showMe: Object.freeze({ lens: 'regeneration', focusId: 'mode-tree' }),
     }),

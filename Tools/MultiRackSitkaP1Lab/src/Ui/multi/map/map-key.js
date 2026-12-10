@@ -359,6 +359,17 @@ function baseLegendEntries(spec) {
     { key: 'beech', name: 'European beech', short: 'Beech', description: 'Dense rounded broadleaf', draw: () => legendCrown('beech') },
     { key: 'selected', name: 'Selected tree', short: 'Selected', description: 'Bright corner reticle around the crown', draw: () => legendUse('ccf-selected-tree', 1.6) },
     { key: 'crop', name: 'Retained Crop Tree · C', short: 'Crop · C', description: 'Double gold ring + white C on a dark disc', draw: () => legendUse('ccf-crop-tree', 1.6) },
+    // Unified Woodland View: the forest-green ring the stand view draws round every retained Habitat Tree (same colour, via
+    // multi.css .legend-habitat-ring and the stand view's mirrored --stand-habitat-ring).
+    { key: 'habitat-tree', name: 'Retained Habitat Tree', short: 'Habitat', description: 'Forest-green ring round the crown · kept for wildlife', draw: () => [
+      ...legendCrown('sessile-oak', 1.0),
+      svg('circle', { class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.3 })] },
+    { key: 'crop-candidate', name: 'Crop candidate', short: 'Crop cand.', description: 'Soft gold halo · a stem the simulator suggests (G or Overlays)', draw: () => [
+      ...legendCrown('sitka-spruce', 1.0),
+      svg('circle', { class: 'legend-candidate-ring is-crop', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.22, 'stroke-dasharray': '0.45 0.3' })] },
+    { key: 'habitat-candidate', name: 'Habitat candidate', short: 'Habitat cand.', description: 'Dashed green halo · a stem worth keeping for wildlife (G or Overlays)', draw: () => [
+      ...legendCrown('sitka-spruce', 1.0),
+      svg('circle', { class: 'legend-candidate-ring is-habitat', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.22, 'stroke-dasharray': '0.45 0.3' })] },
     { key: 'reference', name: 'Reference · R / Comp. 1–5', short: 'Ref · R', description: 'Pinned reference & top 5', draw: (item, mpp) => [...legendCrown('sitka-spruce', 1.0), ...referenceMarks(item, mpp)] },
     { key: 'fell', name: 'Fell', short: 'Fell', description: 'Work Plan action: fell this tree', draw: () => legendUse('ccf-action-fell', 1.5) },
     { key: 'prune', name: 'Prune', short: 'Prune', description: 'Work Plan action: one pruning lift', draw: () => legendUse('ccf-action-prune', 1.5) },
@@ -428,7 +439,8 @@ function renderCompactLegend(frame) {
   }).filter(Boolean);
   host.replaceChildren(...chips);
   const ctx = byId('legend-context-label');
-  if (ctx) ctx.textContent = expanded ? 'Every symbol on the map' : spec.lensLabel + ' lens symbols';
+  // Unified Woodland View: the compact key lists what is on the map now (contextual chips come and go with the selection).
+  if (ctx) ctx.textContent = expanded ? 'Every symbol on the map' : 'Symbols on the map now · ' + spec.lensLabel;
   const toggle = byId('legend-toggle');
   // Slice 3: "Show all symbols" is a switch with a fixed label; aria-expanded carries its state (and its look).
   if (toggle) toggle.setAttribute('aria-expanded', String(expanded));

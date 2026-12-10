@@ -1,4 +1,11 @@
 // S0c provenance: store.js [L0] — section(s) 0, 2 from multi.js
+
+  // ---- Demo 1 owner testing switch (packet multi-2d-demo1-builder-unified-woodland-v1) ------------------------------------
+  // true: the Demo 1 Woodland Builder is unlocked straight away, for owner testing.
+  // false: the permanent rule applies. The builder stays locked until Scenario 1 has been finished once in this browser;
+  // from then on it stays unlocked (remembered in browser storage, see readBuilderUnlocked below).
+  export const DEMO1_BUILDER_TESTING_UNLOCK = true;
+
   export const SVG_NS = 'http://www.w3.org/2000/svg';
   export const SPOT_PREVIEW_RADIUS_M = Math.sqrt(1 / Math.PI); // visual radius (~0.564 m) for ~1 m2 Spot Clear circle preview
   const STATUS_LABEL = { Living: 'StatusLiving', PendingFell: 'StatusPendingFell', ApprovedFell: 'StatusApprovedFell',
@@ -15,29 +22,26 @@
   // Downy birch & Common alder Part 2 lens slots (existing slots only — no fourth column).
   export const BIRCH_ALDER_SLOT_IDS = Object.freeze(['birch-alder-profiles', 'birch-alder-planting']);
   export const PANES = ['tree', 'navigator', 'plan', 'trees', 'history', 'details', 'learn'];
-  export const PANE_NAMES = { tree: 'Tree', navigator: 'Navigator', plan: 'Work Plan', trees: 'Trees', history: 'Results', details: 'Details', learn: 'Learn' };
-  export const LENS_IDS = ['woodland', 'trees', 'regeneration', 'harvesting', 'habitat'];
+  // Unified Woodland View (Option 1): the old Trees lens is folded into Woodland, so the More menu's tree table is the
+  // "Tree list" (it never was a lens) and only the right-hand Tree tab keeps the singular name.
+  export const PANE_NAMES = { tree: 'Tree', navigator: 'Navigator', plan: 'Work Plan', trees: 'Tree list', history: 'Results', details: 'Details', learn: 'Learn' };
+  // Every lens the game knows, in lens-bar order. Which of them a player sees is decided by the scenario scope below
+  // (Demo 1: Woodland and Regeneration; Scenario 2+: all four) and, during a guided stage, by that stage's lens limit.
+  export const LENS_IDS = ['woodland', 'regeneration', 'harvesting', 'habitat'];
   export const LENSES = Object.freeze({
+    // One primary Woodland view: canopy and racks by default; stem detail (reticle, competitors 1-5, Tree tab) follows the
+    // selected tree, and the Crop / Habitat candidate rings come from Overlays or G, in this same lens.
     woodland: Object.freeze({
       id: 'woodland',
       key: '1',
       icon: '◈',
       label: 'Woodland',
-      shortDesc: 'Overview · canopy, living stems & rack orientation',
+      shortDesc: 'Canopy, racks and every tree: click a tree for its size, stem form, rivals and Crop / Habitat marking',
       defaultOverlay: 'off',
       tools: ['tree', 'cell'],
-      legendKeys: ['sitka', 'oak', 'beech', 'pine', 'birch', 'alder', 'moisture-zones', 'crop', 'pending', 'approved', 'boundary'],
-      extensionSlots: [],
-    }),
-    trees: Object.freeze({
-      id: 'trees',
-      key: '2',
-      icon: '◎',
-      label: 'Trees',
-      shortDesc: 'Dimensions, competition, crop-tree marking, pruning & timber quality',
-      defaultOverlay: 'off',
-      tools: ['tree', 'cell'],
-      legendKeys: ['sitka', 'oak', 'beech', 'pine', 'birch', 'alder', 'selected', 'crop', 'reference', 'prune', 'pending', 'approved'],
+      // Always-shown chips; Selected tree, Competitors, Prune and the candidate rings join while they are on the map
+      // (main.js buildLegendFrame adds them).
+      legendKeys: ['sitka', 'oak', 'beech', 'pine', 'birch', 'alder', 'moisture-zones', 'crop', 'habitat-tree', 'pending', 'approved', 'boundary'],
       extensionSlots: [
         { id: 'scots-pine-profile', feature: 'Scots Pine & Soil Moisture', label: 'Scots pine crown, growth & pruning eligibility' },
         { id: 'birch-alder-profiles', feature: 'Downy Birch & Common Alder', label: 'Downy birch & common alder crown/stem traits' },
@@ -46,7 +50,7 @@
     }),
     regeneration: Object.freeze({
       id: 'regeneration',
-      key: '3',
+      key: '2',
       icon: '❖',
       label: 'Regeneration',
       shortDesc: 'Light, soil moisture, seedlings, planting, shelters & undergrowth',
@@ -61,7 +65,7 @@
     }),
     harvesting: Object.freeze({
       id: 'harvesting',
-      key: '4',
+      key: '3',
       icon: '◧',
       label: 'Harvesting',
       shortDesc: 'Proposed felling, timber grades, 3-way destinations, quotes & salvage',
@@ -75,7 +79,7 @@
     }),
     habitat: Object.freeze({
       id: 'habitat',
-      key: '5',
+      key: '4',
       icon: '◐',
       label: 'Habitat',
       shortDesc: 'Deadwood, diversity, microhabitats, sensitive ground & resilience',
@@ -90,6 +94,52 @@
       ],
     }),
   });
+  // ---- Scenario scope (Demo 1 pure-forestry scoping) ---------------------------------------------------------------------
+  // Demo 1 (Scenario 1, Free Play and the Demo 1 Woodland Builder) is pure forestry with three species. Later-scenario
+  // systems stay in the engine and in the code; the scope only decides what the screen offers. Changing
+  // ACTIVE_SCENARIO_SCOPE to 'scenario-2' brings back the four-lens bar (Woodland · Regeneration · Harvesting · Habitat),
+  // the lens extension readings and the hidden controls, with no other change.
+  export const SCENARIO_SCOPES = Object.freeze({
+    demo1: Object.freeze({
+      id: 'demo1',
+      lenses: Object.freeze(['woodland', 'regeneration']),
+      extensionSlots: false,
+      species: Object.freeze(['sitka-spruce', 'sessile-oak', 'beech']),
+      // On-screen systems Demo 1 hides (multi.html tags each with data-scope-hide="demo1"; JS skips the rest).
+      hidden: Object.freeze(['money', 'budget', 'quotes', 'felling-destinations', 'windstorms', 'irregular-field-shapes',
+        'deer-browsing-presets', 'soil-moisture-painting', 'standing-deadwood', 'jay-acorn-dispersal', 'scots-pine',
+        'downy-birch', 'common-alder', 'real-world-survey-plots', 'harvesting-lens', 'habitat-lens']),
+    }),
+    'scenario-2': Object.freeze({
+      id: 'scenario-2',
+      lenses: Object.freeze(['woodland', 'regeneration', 'harvesting', 'habitat']),
+      extensionSlots: true,
+      species: null,
+      hidden: Object.freeze([]),
+    }),
+  });
+  export const ACTIVE_SCENARIO_SCOPE = 'demo1';
+  export function scenarioScope(scopeId) {
+    return SCENARIO_SCOPES[scopeId || ACTIVE_SCENARIO_SCOPE] || SCENARIO_SCOPES.demo1;
+  }
+  export function isDemo1Scope(scopeId) {
+    return scenarioScope(scopeId).id === 'demo1';
+  }
+  // The lenses on the lens bar, in order: the scope's lenses, narrowed by a guided stage's lens limit when one is set.
+  export function visibleLensIds(lensLimit, scopeId) {
+    const scoped = scenarioScope(scopeId).lenses.filter((id) => LENS_IDS.includes(id));
+    return Array.isArray(lensLimit) ? scoped.filter((id) => lensLimit.includes(id)) : scoped.slice();
+  }
+  // A lens's extension readings ("More readings for this lens") belong to later-scenario systems; Demo 1 shows none.
+  export function scopedExtensionSlots(lens, scopeId) {
+    return lens && scenarioScope(scopeId).extensionSlots ? (lens.extensionSlots || []) : [];
+  }
+  // Species a player may plant or choose in this scope (null = every species the engine offers).
+  export function scopeAllowsSpecies(speciesId, scopeId) {
+    const allowed = scenarioScope(scopeId).species;
+    return !allowed || allowed.includes(speciesId);
+  }
+
   export const ALERT_TIERS = Object.freeze({
     blocking: Object.freeze({ rank: 1, icon: '⛔', label: 'Blocking', badge: 'BLOCKING' }),
     attention: Object.freeze({ rank: 2, icon: '▲', label: 'Attention Required', badge: 'ATTENTION' }),
@@ -162,9 +212,17 @@
     }),
   });
   // Shortcut guide (the ? card). Keep these rows in step with shortcutAction below, main.js onKeyDown and the stand camera.
-  // Locked left-hand key map (owner ruling, 2026-12-10): 1-5 only tick rivals, Shift+1-5 switch lens, H is Habitat Tree (the
-  // History drawer has no key), G cycles the candidate rings, and no shortcut key approves, executes, advances or skips time.
-  // (Enter / Space still press a button the player has deliberately focused with Tab, as on any web page.)
+  // Locked left-hand key map (owner ruling, 2026-12-10): 1-5 only tick rivals, Shift+number switches lens, H is Habitat Tree
+  // (the History drawer has no key), G cycles the candidate rings, and no shortcut key approves, executes, advances or skips
+  // time. (Enter / Space still press a button the player has deliberately focused with Tab, as on any web page.)
+  // Unified Woodland View: Shift + 1 ... N follows the lens bar as the player sees it (the scope's lenses), so the row is
+  // written from the scope rather than a fixed five-lens list.
+  export function lensShortcutText(scopeId) {
+    const ids = visibleLensIds(null, scopeId);
+    const keys = ids.length > 1 ? 'Shift + 1 – ' + ids.length : 'Shift + 1';
+    return [keys, 'Switch lens by its place in the lens bar: ' +
+      ids.map((id, i) => 'Shift + ' + (i + 1) + ' ' + LENSES[id].label).join(', ') + '. Each lens button shows its number.'];
+  }
   export const SHORTCUTS = Object.freeze([
     ['Left-drag', 'Pan across the woodland floor.'],
     ['Right-click', 'Right-clicking anywhere on the map toggles Crop Tree on the currently selected tree (it marks an unmarked tree and unmarks a Crop Tree). It never marks the tree under the pointer, so it pairs cleanly with Tab / Shift + Tab: click the map, Tab to a tree, right-click to keep it.'],
@@ -173,7 +231,7 @@
     ['W A S D / Arrows', 'Pan. When the page handles the key and the matching on-screen pad button is enabled, one press steps that pad button once along the fixed map directions (up, left, down, right = west, south, east, north). While the stand view has the keys (click the view or keep the pointer over it, with no dialog open and not typing in a box), they instead glide the camera forward, left, back and right.'],
     ['N', 'Pan north (the N pad button; the N S E W pad also pans the 2.5D stand view).'],
     ['1 – 5', 'Tick or untick competitor 1–5 of the selected Crop Tree (a number past the last listed competitor does nothing). The number keys never switch lens.'],
-    ['Shift + 1 – 5', 'Switch lens: Woodland, Trees, Regeneration, Harvesting, Habitat.'],
+    lensShortcutText(),
     ['Spacebar', 'Add the ticked competitors to the Fell Plan (a Crop Tree must be selected with at least one competitor ticked). Keyboard focus stays on the map, so Tab / Shift + Tab keep cycling.'],
     ['C', 'Toggle Crop Tree on the selected tree (the same as a right-click on the map).'],
     ['H', 'Toggle Habitat Tree on the selected tree.'],
@@ -222,12 +280,15 @@
     '[': Object.freeze({ action: 'rack', delta: -1 }),
     ']': Object.freeze({ action: 'rack', delta: 1 }),
   });
-  export function shortcutAction(event) {
+  // lensIds: the lenses on the lens bar right now, in order (main.js passes visibleLensIds(state.lensLimit)); Shift + n picks
+  // the n-th. A number past the last lens gives lensId null, which main.js ignores.
+  export function shortcutAction(event, lensIds) {
     if (!event || event.ctrlKey || event.metaKey || event.altKey) return null;
     const key = typeof event.key === 'string' ? event.key : '';
     const code = typeof event.code === 'string' ? event.code : '';
     const digit = DIGIT_CODES.indexOf(code) + 1;
-    if (event.shiftKey && digit > 0) return Object.freeze({ action: 'lens', lensId: LENS_IDS[digit - 1] });
+    const lenses = Array.isArray(lensIds) ? lensIds : visibleLensIds(null);
+    if (event.shiftKey && digit > 0) return Object.freeze({ action: 'lens', lensId: lenses[digit - 1] || null });
     if (!event.shiftKey && (digit > 0 || /^[1-5]$/.test(key))) return Object.freeze({ action: 'tick', rank: digit > 0 ? digit : Number(key) });
     if (key === ' ' || key === 'Spacebar') return Object.freeze({ action: 'queue' });
     const name = key.length === 1 ? key.toLowerCase() : key;
@@ -972,6 +1033,7 @@
     focusMapAfterTimeStep: null,
     label: null,
     loadHistoryIndex: null,
+    onBuilderUnlockChanged: null, // Demo 1: tutorial/runner.js tells main.js the Woodland Builder unlock was just stored
     openStartMenu: null, // UI Redesign Slice 2: tutorial/runner.js opens the Starting Menu (main.js) from Learn's "Open the Starting Menu"
     reconcileDrafts: null,
     refreshCompetition: null,
@@ -1020,3 +1082,125 @@
     return theme;
   }
   initThemeControl();
+
+  // ---- Demo 1 Woodland Builder: unlock and pure form helpers (packet multi-2d-demo1-builder-unified-woodland-v1) ---------
+  // Everything below is presentation: the page posts the chosen values and Core answers with the area, tree count, racks and
+  // RectangularSurroundAnchors. No forestry, geometry or bounds are computed here (D-020); the helpers only move the
+  // player's inputs and Core's answers between the form, the request and the plan drawing. Plain node can test them.
+
+  // Permanent unlock: written once when Scenario 1 is finished, then read on every visit. Browser storage only (never a save).
+  export const DEMO1_UNLOCK_STORAGE_KEY = 'ccf.multi.demo1.builder-unlock.v1';
+  const DEMO1_UNLOCK_VALUE = 'scenario-1-complete';
+  export function readBuilderUnlocked(storage) {
+    try { return Boolean(storage) && storage.getItem(DEMO1_UNLOCK_STORAGE_KEY) === DEMO1_UNLOCK_VALUE; } catch { return false; }
+  }
+  // Returns true when the unlock is stored (blocked storage: false, and the builder simply stays as it was).
+  export function recordBuilderUnlock(storage) {
+    try { if (storage) storage.setItem(DEMO1_UNLOCK_STORAGE_KEY, DEMO1_UNLOCK_VALUE); } catch { return false; }
+    return readBuilderUnlocked(storage);
+  }
+  // testingUnlock defaults to DEMO1_BUILDER_TESTING_UNLOCK (top of this file); tests pass true and false explicitly.
+  export function builderUnlockState(storage, testingUnlock = DEMO1_BUILDER_TESTING_UNLOCK) {
+    const earned = readBuilderUnlocked(storage);
+    return Object.freeze({ unlocked: testingUnlock === true || earned, earned, testing: testingUnlock === true && !earned });
+  }
+
+  export const DEMO1_SPECIES_IDS = Object.freeze(['sitka-spruce', 'sessile-oak', 'beech']);
+  // Three sliders that always total 100: the moved slider takes its new value and the other two share what is left in their
+  // current proportion (evenly when both are at 0). Whole percentages only.
+  export function balanceMix(mix, changedId, value) {
+    const ids = DEMO1_SPECIES_IDS;
+    if (!ids.includes(changedId)) return Object.freeze({ ...mix });
+    const v = Math.min(100, Math.max(0, Math.round(Number(value) || 0)));
+    const [a, b] = ids.filter((id) => id !== changedId);
+    const rest = 100 - v;
+    const ca = Math.max(0, Number(mix && mix[a]) || 0), cb = Math.max(0, Number(mix && mix[b]) || 0);
+    const na = ca + cb > 0 ? Math.round((rest * ca) / (ca + cb)) : Math.ceil(rest / 2);
+    return Object.freeze({ [changedId]: v, [a]: na, [b]: rest - na });
+  }
+  export function mixFromPreset(values) {
+    const oak = Number(values && values.oakPercent) || 0, beech = Number(values && values.beechPercent) || 0;
+    return Object.freeze({ 'sitka-spruce': 100 - oak - beech, 'sessile-oak': oak, beech });
+  }
+  // The POST body for preview and create. Sitka's share is what is left after oak and beech (Core's own convention).
+  export function demo1Request(form) {
+    const f = form || {};
+    return Object.freeze({
+      widthM: Math.round(Number(f.widthM)), lengthM: Math.round(Number(f.lengthM)), rackCount: Math.round(Number(f.rackCount)),
+      oakPercent: Math.round(Number(f.mix && f.mix['sessile-oak']) || 0), beechPercent: Math.round(Number(f.mix && f.mix.beech) || 0),
+      matureEdge: f.matureEdge === true, seed: Math.round(Number(f.seed)),
+    });
+  }
+  export function demo1FormFromPreset(preset) {
+    const v = preset && preset.values ? preset.values : {};
+    return { presetId: preset ? preset.presetId : null, widthM: v.widthM, lengthM: v.lengthM, rackCount: v.rackCount,
+      mix: mixFromPreset(v), matureEdge: v.matureEdge === true, seed: v.seed };
+  }
+  const gb = (n) => Number(n).toLocaleString('en-GB');
+  // Create Woodland state from Core's preview flags (never from a count worked out here).
+  export function demo1CreateState(preview, opts = {}) {
+    if (opts.busy) return Object.freeze({ disabled: true, tone: 'busy', message: 'Reading the woodland from the simulator…' });
+    if (opts.refusal) return Object.freeze({ disabled: true, tone: 'refused', message: String(opts.refusal.message || opts.refusal) });
+    if (!preview) return Object.freeze({ disabled: true, tone: 'waiting', message: '' });
+    if (preview.overCap) return Object.freeze({ disabled: true, tone: 'over',
+      message: 'This layout would hold about ' + gb(preview.livingTrees) + ' trees, above the ' + gb(preview.livingTreeCap) +
+        '-tree limit. Make the woodland a little smaller to create it.' });
+    if (preview.nearCap) return Object.freeze({ disabled: false, tone: 'near',
+      message: gb(preview.livingTrees) + ' trees is a large woodland. It will still work, but the map may feel slower. The limit is ' +
+        gb(preview.livingTreeCap) + ' trees.' });
+    return Object.freeze({ disabled: false, tone: 'ok', message: '' });
+  }
+  export function demo1Summary(preview) {
+    if (!preview) return '';
+    return preview.widthM + ' × ' + preview.lengthM + ' m · ' + Number(preview.areaHa).toFixed(2) + ' ha · ' + preview.rackCount +
+      ' racks · ' + gb(preview.livingTrees) + ' trees · Age ' + preview.startAgeYears;
+  }
+  // Unsaved-work guard: a calm inline choice instead of replacing the player's woodland straight away.
+  export function demo1NeedsUnsavedChoice(current) {
+    return Boolean(current && current.hasUnsavedProgress);
+  }
+  export const DEMO1_UNSAVED_CHOICES = Object.freeze([
+    Object.freeze({ id: 'save-then-create', label: 'Save, Then Create' }),
+    Object.freeze({ id: 'replace', label: 'Replace Without Saving' }),
+    Object.freeze({ id: 'keep', label: 'Keep Working' }),
+  ]);
+
+  // Bird's-eye plan of Core's preview, as plain drawing data (main page renders it as SVG). Core coordinates are flat local
+  // metres, X east and Y north from the south-west corner; the plan puts north at the top (svg y = length - Y), so the
+  // south gateway and its entrance path sit at the bottom. Racks come from Core's rack polygons; the hedgerow follows Core's
+  // setback outline with a gap exactly at Core's gateway; the entrance path continues the gateway's rack line outward.
+  export function demo1PlanModel(preview) {
+    if (!preview || !(preview.widthM > 0) || !(preview.lengthM > 0)) return null;
+    const W = preview.widthM, L = preview.lengthM, big = Math.max(W, L);
+    const y = (northM) => L - northM;
+    const r2 = (n) => Math.round(n * 100) / 100;
+    const pt = (p) => r2(p.x) + ',' + r2(y(p.y));
+    const a = preview.surroundAnchors || null;
+    const padX = big * 0.16, padTop = big * 0.12, padBottom = big * 0.26;
+    const racks = (preview.racks || []).map((rack) => {
+      const poly = (rack.polygon || []).map((p) => ({ x: p.xm, y: p.zm }));
+      const xs = poly.map((p) => p.x);
+      const ends = a ? a.rackEnds.find((e) => e.rackIndex === rack.rackIndex) : null;
+      const cx = ends ? ends.south.x : (Math.min(...xs) + Math.max(...xs)) / 2;
+      return { index: rack.rackIndex, number: rack.rackIndex + 1, points: poly.map(pt).join(' '),
+        labelX: r2(cx), labelY: r2(big * 0.07), centreLine: { x1: r2(cx), y1: r2(y(0)), x2: r2(cx), y2: r2(y(L)) },
+        entrance: Boolean(a && a.gateway.rackIndex === rack.rackIndex) };
+    });
+    let hedge = null, gateway = null, path = null, setback = null;
+    if (a) {
+      const s = a.setbackM, g = a.gateway, half = g.widthM / 2;
+      setback = a.hedgerowSetbackOutline.map(pt).join(' ');
+      const o = a.hedgerowSetbackOutline; // counter-clockwise from the south-west corner
+      hedge = [{ x: g.centre.x + half, y: o[0].y }, o[1], o[2], o[3], o[0], { x: g.centre.x - half, y: o[0].y }].map(pt).join(' ');
+      gateway = { rackIndex: g.rackIndex, number: g.rackIndex + 1, x1: r2(g.centre.x - half), x2: r2(g.centre.x + half), y: r2(y(-s)), widthM: g.widthM };
+      path = { x: r2(g.centre.x - half), y: r2(y(0)), width: r2(g.widthM), height: r2(padBottom * 0.72) };
+    }
+    return Object.freeze({
+      viewBox: [-padX, -padTop, W + 2 * padX, L + padTop + padBottom].map(r2).join(' '),
+      fontSize: r2(big / 20),
+      outer: { x: 0, y: 0, width: W, height: L },
+      setback, hedge, gateway, path, racks,
+      dims: { width: { x: r2(W / 2), y: r2(-padTop * 0.35), text: W + ' m' }, length: { x: r2(W + padX * 0.55), y: r2(L / 2), text: L + ' m' } },
+      anchored: Boolean(a),
+    });
+  }

@@ -68,7 +68,8 @@ assert.match(interactive, /Simulated light \(Light Index 0\.0–1\.0\) · < 0\.1
 
 const young = chapter2.steps.find((step) => step.id === 'inspect-young-trees');
 assert.ok(young.note.includes('Advancing time allowed your saplings to take root, but a review cycle belongs to the whole woodland. In practice, this is when a forester checks whether overstorey Crop Trees have closed their crowns and need another light release to keep both their timber growing and light feeding the young broadleaves below.'));
-assert.match(young.how, /Select Tree.*click the sapling.*switch briefly to the Trees lens and inspect an original Crop Tree’s crown/);
+assert.match(young.how, /Select Tree.*click the sapling.*click one of your original Crop Trees on the map and look at its crown/);
+assert.doesNotMatch(young.how, /Trees lens/, 'Unified Woodland View: no Trees lens prompt');
 assert.deepEqual(young.showMe, { lens: 'regeneration', focusId: 'mode-tree' });
 
 const radius = Number(adapter.match(/const SAPLING_PICK_RADIUS_PX = (\d+);/)[1]);

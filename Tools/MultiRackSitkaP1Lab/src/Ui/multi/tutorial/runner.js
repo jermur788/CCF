@@ -2,7 +2,7 @@
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
 import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, thinningTotalReduction } from './checks.js';
-import { CHROME, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu } from './curriculum.js';
+import { CHROME, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOneLessonIds, scenarioOneTarget } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
 import { el, explainTrigger, fixed } from '../dom.js';
@@ -11,7 +11,7 @@ import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { createStarterWoodland } from '../dialogs/woodland.js';
 import { setLens } from '../modes/interactive.js';
 import { currentPlanProjection, showPane } from '../panels/work-plan.js';
-import { EXPLANATIONS, byId, hooks, isMultiLaneStand, resetSessionUiState, state, treeLabel } from '../store.js';
+import { EXPLANATIONS, byId, hooks, isMultiLaneStand, recordBuilderUnlock, resetSessionUiState, state, treeLabel } from '../store.js';
 
 let progress = null;
 const ui = {
@@ -892,6 +892,9 @@ function applySpotlight(lesson, entry, step) {
       if (btn) btn.classList.add('tutorial-spotlight');
     } else if (spot === 'workplan') {
       for (const node of document.querySelectorAll('[data-pane-button="plan"], #view-plan, #workplan-open')) node.classList.add('tutorial-spotlight');
+    } else if (spot === 'tree-tab') {
+      // Unified Woodland View: the Stage 1 "inspect a tree" step points at the Tree tab, where a clicked tree's details appear.
+      for (const node of document.querySelectorAll('[data-pane-button="tree"]')) node.classList.add('tutorial-spotlight');
     } else if (spot === 'overlays') {
       const btn = document.getElementById('overlays-toggle');
       if (btn) {
@@ -1126,6 +1129,36 @@ export function chooseOpening(key) {
   return choice.lessonId;
 }
 
+// ---- Demo 1: the adaptive Scenario 1 button and the Woodland Builder unlock -------------------------------------------------
+// Start / Continue / Replay for the Starting Menu's Scenario 1 button (read-only; progress stays untouched).
+export function scenarioOneMenuState() {
+  return scenarioOneButton(progress);
+}
+// Starts the stage the Scenario 1 button names. Replay clears only the five Scenario 1 stage records (the Woodland Builder
+// unlock is kept in its own storage key, so it stays) and starts Stage 1 again on a fresh starter woodland.
+export function chooseScenarioOne() {
+  if (!progress) return null;
+  const replay = scenarioOneComplete(progress);
+  if (replay) for (const id of scenarioOneLessonIds()) delete progress.lessons[id];
+  const lessonId = scenarioOneTarget(progress);
+  progress.opening = 'guided';
+  persist();
+  startLesson(lessonId);
+  const lesson = lessonById(lessonId);
+  const alreadyStarter = !replay && state.view && lesson && CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter || null });
+  if (lesson && lesson.starter && !alreadyStarter) createStarterQuietly(lesson.starter);
+  return lessonId;
+}
+function browserStorage() {
+  try { return window.localStorage; } catch { return null; }
+}
+// Called after every tutorial render: once Scenario 1's last stage is complete, the builder unlock is stored for good.
+function recordScenarioOneUnlock() {
+  if (ui.builderUnlockStored || !scenarioOneComplete(progress)) return;
+  ui.builderUnlockStored = recordBuilderUnlock(browserStorage());
+  if (typeof hooks.onBuilderUnlockChanged === 'function') hooks.onBuilderUnlockChanged();
+}
+
 function maybeOpenOpening() {
   // The painted introduction is the startup presentation and its Begin opens the Starting Menu, so nothing opens on top of
   // it here, nor after it was dismissed before the first render (introShown is durable; introActive is the settled path).
@@ -1140,7 +1173,7 @@ function maybeOpenOpening() {
 }
 
 // ---- Slice 2 locked lens rule ---------------------------------------------------------------------------------------------
-// The active lesson that declares `lenses` (Scenario 1: Chapter 1 Woodland + Trees, Chapter 2 adds Regeneration) limits the
+// The active lesson that declares `lenses` (Scenario 1: Stages 1-2 Woodland only, Stages 3-5 add Regeneration) limits the
 // lens bar to those lenses while it stays the active lesson, including on its completion screen (review R1: completing a
 // chapter must not reveal lenses the chapter never taught). The limit ends only when the player switches chapter, leaves the
 // guided lesson (Pause), or chooses Show all controls. main.js hides the other lens buttons and ignores their number keys.
@@ -1216,6 +1249,7 @@ export function tutorialAfterRender(st) {
     }
   }
   if (dirty) persist();
+  recordScenarioOneUnlock();
 
   // Chrome. The pane is never switched here.
   renderPrompt(step);

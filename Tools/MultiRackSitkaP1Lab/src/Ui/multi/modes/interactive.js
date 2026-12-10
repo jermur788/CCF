@@ -2,17 +2,19 @@
 import { announce, applyPayload, call, clearAlert, currentFence, refreshMultiStandFrame, rereadButton, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
 import { el, fixed, lightIndexText, pair, plural, svg, table } from '../dom.js';
 import { showPane } from '../panels/work-plan.js';
-import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, s4Area, scotsPineEcology, shelterForJuvenile, speciesLabel, state } from '../store.js';
+import { naturalProcesses, LENSES, LENS_IDS, SLATE, scopeAllowsSpecies, approvedClears, approvedPlantings, areaName, birchAlderEcology, byId, compactCellsFor, currentJuvenile, currentLens, deadwoodLifecycle, hooks, isMultiLaneStand, lightPaint, lightWord, matchingShelterOrder, pct, pct1, pendingClears, pendingPlantings, s4Area, scotsPineEcology, shelterForJuvenile, speciesLabel, state } from '../store.js';
   // ---- Task-focused Lenses (strictly separate from active tools; Option B) & Interactive modes ------------------------
 
   // Switching lenses changes presentation/overlay defaults and available tools ONLY:
   // never mutates simulation, never submits/approves/executes work, always defaults to safe inspection ('tree'),
   // and preserves selection, Fell draft ticks, marks, and map pan/zoom/lane position.
+  // Unified Woodland View: a ground overlay the player has switched on (Light Guide, Undergrowth, Natural Seedlings) stays on
+  // across lens switches; a lens's default overlay is used only when no overlay is on.
   export function setLens(lensId, moveFocus) {
     if (!LENS_IDS.includes(lensId)) return;
     const lens = LENSES[lensId];
     state.lens = lensId;
-    state.overlay = lens.defaultOverlay;
+    if (state.overlay === 'off' || !state.overlay) state.overlay = lens.defaultOverlay;
     state.mapMode = 'tree';
     state.cellPick += 1;
     state.cellLoading = false;
@@ -34,7 +36,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
       if (btn) btn.focus();
     }
     const overlayNames = { off: 'Off', light: 'Light Guide', undergrowth: 'Undergrowth', seedlings: 'Natural Seedlings' };
-    announce(lens.label + ' lens active (overlay: ' + (overlayNames[lens.defaultOverlay] || 'Off') +
+    announce(lens.label + ' lens active (overlay: ' + (overlayNames[state.overlay] || 'Off') +
       ', tool: Select Tree safe inspection). Selection, drafts, marks, and map view preserved.');
   }
 
@@ -260,7 +262,8 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
     const scenarioNote = byId('plant-scenario-note');
     if (scenarioNote) scenarioNote.hidden = !scenarioOne;
     // Scots pine (Part 2) is offered only on Forest Maker woodlands, whose Core ecology carries the Scots pine plant option.
-    const pine = scenarioOne ? null : scotsPineEcology();
+    // Demo 1 scope plants only Sitka spruce, sessile oak and beech, so pine, birch and alder stay hidden there.
+    const pine = scenarioOne || !scopeAllowsSpecies('scots-pine') ? null : scotsPineEcology();
     const pineOption = byId('plant-species-pine');
     if (pineOption) {
       pineOption.hidden = !pine;
@@ -268,7 +271,7 @@ import { naturalProcesses, LENSES, LENS_IDS, SLATE, approvedClears, approvedPlan
       if (!pine && byId('plant-species').value === 'scots-pine') byId('plant-species').value = 'sessile-oak';
     }
     // Downy birch and Common alder (Part 2): the same rule, driven by the Core native broadleaf ecology section.
-    const native = scenarioOne ? null : birchAlderEcology();
+    const native = scenarioOne || !scopeAllowsSpecies('downy-birch') ? null : birchAlderEcology();
     const nativeOptions = [['plant-species-birch', 'downy-birch'], ['plant-species-alder', 'common-alder']];
     for (const [elementId, speciesId] of nativeOptions) {
       const option = byId(elementId);

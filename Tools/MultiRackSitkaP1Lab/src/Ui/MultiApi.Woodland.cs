@@ -102,7 +102,8 @@ internal sealed partial class PlayerApi
             currentDto,
             siteMoistureOptions,
             SiteMoistureLabels.Evidence,
-            CustomBuilderOptions()));
+            CustomBuilderOptions(),
+            Demo1Options()));
     }
 
     // POST api/multi/woodland/preview — pure read-only Core validation & generation preview. Zero JS math, zero state mutation.
@@ -112,6 +113,13 @@ internal sealed partial class PlayerApi
         if (request is null) return;
         try
         {
+            if (request.Demo1 is not null)
+            {
+                await WriteJsonAsync(context, StatusCodes.Status200OK,
+                    new MultiWoodlandPreviewPayload(true, null, null, Demo1: BuildDemo1Preview(request.Demo1)));
+                return;
+            }
+
             if (request.Builder is not null)
             {
                 var builderRecipe = BuildRecipeFromBuilder(request.Builder);
@@ -202,8 +210,17 @@ internal sealed partial class PlayerApi
                         "Standing deadwood and gradual decay need a Forest Maker woodland (Save v3).");
                 ForestMakerRecipe WithNaturalOptions(ForestMakerRecipe recipe) =>
                     natural == JayWindstormsOptions.Off ? recipe : recipe with { JayWindstorms = natural };
+                // Demo 1 Woodland Builder: pure forestry, so Money, site moisture and the natural-process options stay off.
+                if (choice == "demo1" && (request.EconomyEnabled || site is { IsNeutral: false } || natural != JayWindstormsOptions.Off
+                    || request.StandingDeadwood))
+                    throw new P1Refusal("Demo1BuilderScope",
+                        "the Demo 1 Woodland Builder creates pure-forestry woodlands: Money, soil moisture, jays, storms and deadwood stay off");
                 var candidate = choice switch
                 {
+                    "demo1" => MultiSessionHost.BuildForestMaker(
+                        BuildDemo1Recipe(request.Demo1 ?? throw new P1Refusal("Demo1BuilderIncomplete",
+                            "the Demo 1 Woodland Builder needs its rectangle, racks, mix and seed")),
+                        economyEnabled: false),
                     "ma-1" => MultiSessionHost.BuildBuiltIn(MultiAreaDemoExperiments.Ma1Key, request.EconomyEnabled),
                     "ma-1-mixed" => MultiSessionHost.BuildBuiltIn(MultiAreaDemoExperiments.Ma1MixedKey, request.EconomyEnabled),
                     "preset" => MultiSessionHost.BuildForestMaker(
@@ -294,7 +311,10 @@ internal sealed partial class PlayerApi
         r.Seed,
         ForestMakerRecipe.SpeciesMixWire(r.SpeciesMix),
         r.OakPercent,
-        r.BeechPercent, r.JayWindstorms);
+        r.BeechPercent, r.JayWindstorms,
+        r.RectangularBoundaryCellOwnership ? true : null,
+        r.RectangularBoundaryCellOwnership ? r.IncludeMatureEdgeBroadleaves : null,
+        SurroundAnchorsFor(r));
 
     private sealed record MultiWoodlandRecipeInput(
         string? GeneratorId,
@@ -323,9 +343,14 @@ internal sealed partial class PlayerApi
         string SpeciesMix,
         int OakPercent,
         int BeechPercent,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JayWindstormsOptions? JayWindstorms);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JayWindstormsOptions? JayWindstorms,
+        // Demo 1 rectangular woodlands only (absent for every other recipe, so older payloads are unchanged).
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Demo1Rectangular = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? MatureEdge = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiSurroundAnchorsDto? SurroundAnchors = null);
 
-    private sealed record MultiWoodlandPreviewRequest(MultiWoodlandRecipeInput? Recipe, MultiCustomWoodlandInput? Builder);
+    private sealed record MultiWoodlandPreviewRequest(MultiWoodlandRecipeInput? Recipe, MultiCustomWoodlandInput? Builder,
+        MultiDemo1Input? Demo1 = null);
 
     private sealed record MultiWoodlandNewRequest(
         MultiAreaFence? Fence,
@@ -340,7 +365,8 @@ internal sealed partial class PlayerApi
         bool NearbyOakWoodland = false,
         SitkaP1.Core.NaturalProcesses.OuterEdge? NearbyOakWoodlandEdge = null,
         SitkaP1.Core.NaturalProcesses.StormModelVersion StormModel = SitkaP1.Core.NaturalProcesses.StormModelVersion.StormFree,
-        bool StandingDeadwood = false);
+        bool StandingDeadwood = false,
+        MultiDemo1Input? Demo1 = null);
 
     private sealed record MultiWoodlandBuiltInDto(string Key, string Title, string Badge);
 
@@ -395,7 +421,8 @@ internal sealed partial class PlayerApi
         MultiWoodlandCurrentDto Current,
         IReadOnlyList<MultiWoodlandSiteMoistureOptionDto> SiteMoistureOptions,
         string SiteMoistureEvidence,
-        MultiCustomBuilderOptionsDto Builder);
+        MultiCustomBuilderOptionsDto Builder,
+        MultiDemo1OptionsDto Demo1);
 
     private sealed record MultiWoodlandPreviewLaneDto(
         string AreaId,
@@ -434,7 +461,8 @@ internal sealed partial class PlayerApi
         bool Valid,
         MultiWoodlandPreviewDto? Preview,
         Notice? Refusal,
-        MultiCustomWoodlandPreviewDto? Custom = null);
+        MultiCustomWoodlandPreviewDto? Custom = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiDemo1PreviewDto? Demo1 = null);
 
     private sealed record MultiWoodlandNewPayload(
         object View,

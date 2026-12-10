@@ -1,0 +1,509 @@
+// Demo 1 Woodland Builder, multi-size rectangular surround, Demo 1 scope and the Unified Woodland View
+// (packet multi-2d-demo1-builder-unified-woodland-v1).
+// Runs under plain Linux node with no packages: node tests/demo1-builder/demo1-builder.test.mjs
+// Pure helpers are imported directly; modes/interactive.js is loaded through node:module registerHooks with its API / pane
+// boundary replaced by no-op stubs, so the real setLens runs. The live engine answers (presets, preview, anchors, create) are
+// checked separately by tests/demo1-builder/demo1-api-contract.mjs against the built server.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+
+const multiUrl = new URL('../../src/Ui/multi/', import.meta.url);
+const uiUrl = new URL('../../src/Ui/', import.meta.url);
+const srcOf = (path) => readFileSync(new URL(path, multiUrl), 'utf8');
+const uiSrc = (path) => readFileSync(new URL(path, uiUrl), 'utf8');
+
+let passed = 0;
+let failed = 0;
+async function check(name, body) {
+  try {
+    await body();
+    passed += 1;
+    console.log('PASS ' + name);
+  } catch (error) {
+    failed += 1;
+    console.log('FAIL ' + name);
+    console.log('  ' + String(error && error.stack ? error.stack : error).split('\n').slice(0, 6).join('\n  '));
+  }
+}
+
+const store = await import(new URL('store.js', multiUrl).href);
+const curriculum = await import(new URL('tutorial/curriculum.js', multiUrl).href);
+const surround = await import(new URL('map/view25d/surround.js', multiUrl).href);
+const {
+  DEMO1_BUILDER_TESTING_UNLOCK, DEMO1_UNLOCK_STORAGE_KEY, DEMO1_SPECIES_IDS, DEMO1_UNSAVED_CHOICES, LENS_IDS, LENSES, SCENARIO_SCOPES,
+  SHORTCUTS, balanceMix, builderUnlockState, demo1CreateState, demo1FormFromPreset, demo1NeedsUnsavedChoice, demo1PlanModel,
+  demo1Request, demo1Summary, isDemo1Scope, readBuilderUnlocked, recordBuilderUnlock, scopeAllowsSpecies, scopedExtensionSlots,
+  shortcutAction, visibleLensIds,
+} = store;
+
+// ---- A minimal browser-storage double -------------------------------------------------------------------------------------
+function memoryStorage() {
+  const map = new Map();
+  return { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => { map.set(k, String(v)); }, removeItem: (k) => map.delete(k), map };
+}
+const blockedStorage = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } };
+
+// ---- Engine-shaped anchor payloads for the four required sizes ----------------------------------------------------------
+// Mirrors api/multi/** recipe.surroundAnchors (MultiApi.Demo1Builder.cs projecting Core's RectangularSurroundAnchors): outer
+// boundary and setback outline counter-clockwise from the south-west corner, rack ends at each rack's centre line, gateway on
+// the rack whose centre is nearest the middle (lower index on a tie), 2 m setback, 4 m gateway. The live contract harness
+// checks the real engine output has this shape.
+function anchorsFor(W, L, n) {
+  const s = 2, gw = 4;
+  const rackEnds = Array.from({ length: n }, (_, i) => {
+    const x = (W * (2 * i + 1)) / (2 * n);
+    return { rackIndex: i, south: { x, y: 0 }, north: { x, y: L } };
+  });
+  let gate = 0;
+  rackEnds.forEach((r, i) => { if (Math.abs(r.south.x - W / 2) < Math.abs(rackEnds[gate].south.x - W / 2) - 1e-9) gate = i; });
+  const rect = (w, so, e, no) => [{ x: w, y: so }, { x: e, y: so }, { x: e, y: no }, { x: w, y: no }];
+  return {
+    source: 'engine:RectangularSurroundAnchors', widthM: W, lengthM: L, rackCount: n, setbackM: s,
+    outerBoundary: rect(0, 0, W, L), hedgerowSetbackOutline: rect(-s, -s, W + s, L + s),
+    gateway: { rackIndex: gate, centre: { x: rackEnds[gate].south.x, y: 0 }, widthM: gw, depthM: s, outwardDirection: 'South', outwardUnitNormal: { x: 0, y: -1 } },
+    rackEnds,
+  };
+}
+function racksFor(W, L, n) {
+  return Array.from({ length: n }, (_, i) => {
+    const x0 = (W * i) / n, x1 = (W * (i + 1)) / n;
+    return { rackIndex: i, areaId: 'R' + (i + 1), label: 'Rack ' + (i + 1), totalStems: 100,
+      polygon: [{ xm: x0, zm: 0 }, { xm: x1, zm: 0 }, { xm: x1, zm: L }, { xm: x0, zm: L }] };
+  });
+}
+const SIZES = [[40, 40, 2], [60, 80, 3], [80, 80, 5], [100, 120, 8]];
+
+// =========================================================================================================================
+// A. Demo 1 Woodland Builder
+// =========================================================================================================================
+const csharp = uiSrc('MultiApi.Demo1Builder.cs');
+await check('B01 three ready-made rectangles; Preset 1 (3-Rack Mixed Showcase, 60/20/20) is the default', () => {
+  const presets = [...csharp.matchAll(/new\("([\w-]+)", "([^"]+)",\s*\n\s*"[^"]*",\s*\n\s*new MultiDemo1Input\((\d+), (\d+), (\d+), (\d+), (\d+), (true|false), (\d+)\)\)/g)]
+    .map((m) => ({ id: m[1], title: m[2], w: +m[3], l: +m[4], racks: +m[5], oak: +m[6], beech: +m[7], edge: m[8] === 'true' }));
+  assert.deepEqual(presets.map(({ id, title, w, l, racks, oak, beech, edge }) => [id, title, w, l, racks, 100 - oak - beech, oak, beech, edge]), [
+    ['mixed-showcase-3', '3-Rack Mixed Showcase', 60, 80, 3, 60, 20, 20, true],
+    ['sitka-plantation-5', '5-Rack Sitka Plantation', 80, 80, 5, 100, 0, 0, true],
+    ['practice-wood-2', '2-Rack Practice Wood', 40, 40, 2, 100, 0, 0, false],
+  ]);
+  assert.match(csharp, /Demo1Presets,\s*\n\s*Demo1Presets\[0\]\.PresetId\);/, 'the default preset id is Preset 1');
+  // The form a preset produces (what the page posts): sitka is the remainder, exactly Core's CustomSplit convention.
+  const form = demo1FormFromPreset({ presetId: 'mixed-showcase-3', values: { widthM: 60, lengthM: 80, rackCount: 3, oakPercent: 20, beechPercent: 20, matureEdge: true, seed: 418203 } });
+  assert.deepEqual({ ...form.mix }, { 'sitka-spruce': 60, 'sessile-oak': 20, beech: 20 });
+  assert.deepEqual({ ...demo1Request(form) }, { widthM: 60, lengthM: 80, rackCount: 3, oakPercent: 20, beechPercent: 20, matureEdge: true, seed: 418203 });
+});
+
+await check('B02 Starting Age is Core\'s fixed Demo 1 age (25): a read-only chip, never a slider or a posted field', () => {
+  const core = readFileSync(new URL('../../src/Core/MultiArea/ForestMaker/Demo1RectangularWoodland.cs', import.meta.url), 'utf8');
+  assert.match(core, /internal const int StartAgeYears = 25;/);
+  assert.match(csharp, /Demo1RectangularWoodland\.StartAgeYears,/, 'options pass Core\'s age through');
+  const html = srcOf('multi.html');
+  const dialog = html.slice(html.indexOf('<dialog id="demo1-builder"'), html.indexOf('</dialog>', html.indexOf('<dialog id="demo1-builder"')));
+  assert.match(dialog, /<span id="demo1-age" class="d1-chip d1-age"[^>]*>Age 25<\/span>/);
+  assert.ok(!/age[^"]*-range|id="demo1-age"[^>]*type=/.test(dialog), 'no age slider or age input');
+  assert.ok(!('startAgeYears' in demo1Request({ widthM: 60, lengthM: 80, rackCount: 3, mix: { 'sitka-spruce': 100 }, seed: 1 })), 'age is never posted');
+});
+
+await check('B03 the three-species mix always totals 100 % and only Sitka spruce, sessile oak and beech exist', () => {
+  assert.deepEqual([...DEMO1_SPECIES_IDS], ['sitka-spruce', 'sessile-oak', 'beech']);
+  let mix = { 'sitka-spruce': 60, 'sessile-oak': 20, beech: 20 };
+  const moved = balanceMix(mix, 'sessile-oak', 50);
+  assert.deepEqual({ ...moved }, { 'sessile-oak': 50, 'sitka-spruce': 38, beech: 12 }, 'the others keep their 3:1 proportion');
+  assert.deepEqual({ ...balanceMix({ 'sitka-spruce': 100, 'sessile-oak': 0, beech: 0 }, 'sitka-spruce', 40) }, { 'sitka-spruce': 40, 'sessile-oak': 30, beech: 30 }, 'two zeros share evenly');
+  assert.equal(balanceMix(mix, 'beech', 140).beech, 100, 'clamped to 100');
+  assert.equal(balanceMix(mix, 'beech', -5).beech, 0, 'clamped to 0');
+  // A deterministic run of 500 slider moves never leaves 100 %, never goes negative, never fractional.
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  for (let i = 0; i < 500; i++) {
+    mix = balanceMix(mix, DEMO1_SPECIES_IDS[Math.floor(rnd() * 3)], Math.floor(rnd() * 101));
+    const values = DEMO1_SPECIES_IDS.map((id) => mix[id]);
+    assert.equal(values.reduce((t, v) => t + v, 0), 100);
+    assert.ok(values.every((v) => Number.isInteger(v) && v >= 0 && v <= 100));
+  }
+  assert.ok(!('pine' in mix) && Object.keys(mix).length === 3);
+  assert.match(csharp, /new MultiDemo1SpeciesDto\("sitka-spruce", "Sitka spruce"\),\s*\n\s*new MultiDemo1SpeciesDto\("sessile-oak", "Sessile oak"\),\s*\n\s*new MultiDemo1SpeciesDto\("beech", "European beech"\),\s*\n\s*\}/);
+});
+
+await check('B04 3,000-tree cap: Create is disabled above Core\'s cap, with a calm note from 2,500 trees; all from Core\'s flags', () => {
+  assert.match(csharp, /private const int Demo1NearCapFromTrees = 2_500;/);
+  assert.match(csharp, /OverCap: total > livingCap/);
+  assert.match(csharp, /int livingCap = ForestMakerBounds\.MaxLivingStems;/);
+  const ok = demo1CreateState({ livingTrees: 1008, livingTreeCap: 3000, nearCap: false, overCap: false });
+  assert.deepEqual([ok.disabled, ok.tone], [false, 'ok']);
+  const near = demo1CreateState({ livingTrees: 2520, livingTreeCap: 3000, nearCap: true, overCap: false });
+  assert.deepEqual([near.disabled, near.tone], [false, 'near']);
+  assert.match(near.message, /2,520 trees is a large woodland\. It will still work/);
+  const over = demo1CreateState({ livingTrees: 3024, livingTreeCap: 3000, nearCap: true, overCap: true });
+  assert.deepEqual([over.disabled, over.tone], [true, 'over']);
+  assert.match(over.message, /about 3,024 trees, above the 3,000-tree limit/);
+  assert.equal(demo1CreateState(null).disabled, true, 'no preview yet: disabled');
+  assert.equal(demo1CreateState({ overCap: false }, { refusal: { message: 'width out of range' } }).disabled, true, 'a Core refusal disables Create');
+  // The page never counts trees: the only tree figures are Core's livingTrees / livingTreeCap fields.
+  const builder = srcOf('dialogs/woodland.js').slice(srcOf('dialogs/woodland.js').indexOf('// ---- Demo 1 Woodland Builder'));
+  assert.ok(!/stemsPerHa|2100|10_?000|\* ?p\.widthM|widthM \* /.test(builder), 'no tree or area arithmetic in the builder code');
+});
+
+await check('B05 unsaved work: a calm inline choice (Save, Then Create / Replace Without Saving / Keep Working), focused on Keep Working', () => {
+  assert.equal(demo1NeedsUnsavedChoice({ hasUnsavedProgress: true }), true);
+  assert.equal(demo1NeedsUnsavedChoice({ hasUnsavedProgress: false }), false);
+  assert.equal(demo1NeedsUnsavedChoice(null), false);
+  assert.deepEqual(DEMO1_UNSAVED_CHOICES.map((c) => c.label), ['Save, Then Create', 'Replace Without Saving', 'Keep Working']);
+  const html = srcOf('multi.html');
+  for (const [id, label] of [['demo1-save-then-create', 'Save, Then Create'], ['demo1-replace', 'Replace Without Saving'], ['demo1-keep', 'Keep Working']]) {
+    assert.ok(html.includes('id="' + id + '"') && html.includes('>' + label + '</button>'), label);
+  }
+  const js = srcOf('dialogs/woodland.js');
+  assert.match(js, /function showDemo1Unsaved\(\) \{\n  byId\('demo1-unsaved'\)\.hidden = false;\n[^\n]*\n  byId\('demo1-keep'\)\.focus\(\);/);
+  assert.match(js, /if \(demo1NeedsUnsavedChoice\(\{ hasUnsavedProgress: state\.hasUnsavedProgress \}\)\) \{ showDemo1Unsaved\(\); return; \}/);
+  assert.match(js, /jsonCall\('api\/multi\/save', 'POST', \{ fence: currentFence\(\), slot, replaceExisting: false \}\)/, 'Save, Then Create saves first');
+  assert.match(js, /notice\.code === 'WoodlandUnsavedProgress'\) \{\n    showDemo1Unsaved\(\);/, 'the server guard also lands on the choice');
+});
+
+await check('B06 builder layout: no-scroll fixed card at 1280 x 720 and 1920 x 1080, live theme tokens and the bundled fonts only', () => {
+  const css = srcOf('multi.css');
+  const block = css.slice(css.indexOf('/* ---- Demo 1 Woodland Builder'));
+  assert.match(block, /dialog\.demo1-builder \{[^}]*height: min\(820px, calc\(100vh - 32px\)\);[^}]*overflow: hidden;/);
+  assert.match(block, /width: min\(1240px, calc\(100vw - 32px\)\)/);
+  assert.match(block, /@media \(max-width: 1599px\), \(max-height: 900px\)/, 'a compact tier for 1280 x 720');
+  assert.ok(/var\(--font-display\)/.test(block) && /var\(--font-body\)/.test(block) && /var\(--s2-butter\)/.test(block), 'theme tokens');
+  assert.ok(!/https?:|@import|fonts\.googleapis|@font-face/.test(block), 'no external font or CDN');
+  const html = srcOf('multi.html');
+  assert.ok(!/fonts\.googleapis|cdn\.|<link[^>]+https?:/.test(html), 'the page loads nothing external');
+});
+
+// ---- Unlock flag: both values ---------------------------------------------------------------------------------------------
+await check('U01 DEMO1_BUILDER_TESTING_UNLOCK is one clearly named top-level flag, currently true', () => {
+  assert.equal(DEMO1_BUILDER_TESTING_UNLOCK, true);
+  const src = srcOf('store.js');
+  assert.equal((src.match(/export const DEMO1_BUILDER_TESTING_UNLOCK = (true|false);/g) || []).length, 1, 'declared exactly once');
+  assert.ok(src.indexOf('DEMO1_BUILDER_TESTING_UNLOCK = ') < src.indexOf('export const SVG_NS'), 'at the top of store.js');
+  assert.match(src, /export function builderUnlockState\(storage, testingUnlock = DEMO1_BUILDER_TESTING_UNLOCK\)/, 'the default reads the flag');
+});
+
+await check('U02 flag true: unlocked immediately (fresh browser, blocked storage, nothing earned)', () => {
+  for (const storage of [memoryStorage(), blockedStorage, null]) {
+    const u = builderUnlockState(storage, true);
+    assert.deepEqual({ ...u }, { unlocked: true, earned: false, testing: true });
+  }
+  assert.equal(builderUnlockState(memoryStorage()).unlocked, true, 'the shipped default (flag true) is unlocked');
+});
+
+await check('U03 flag false: locked until Scenario 1 is finished, then unlocked for good (persisted in browser storage)', () => {
+  const storage = memoryStorage();
+  assert.deepEqual({ ...builderUnlockState(storage, false) }, { unlocked: false, earned: false, testing: false }, 'locked at first');
+  // Scenario 1 not finished: the runner records nothing.
+  const progress = { schemaVersion: 1, lessons: {} };
+  const ids = curriculum.scenarioOneLessonIds();
+  assert.deepEqual(ids, ['01-reading-releasing', 's1-02-second-thinning', '02-bringing-on-next-generation', 's1-04-expanding-light', 's1-05-fifty-year-woodland']);
+  for (const id of ids.slice(0, 4)) progress.lessons[id] = { completed: true, completedStepIds: ['x'] };
+  assert.equal(curriculum.scenarioOneComplete(progress), false, 'four of five stages is not finished');
+  progress.lessons[ids[4]] = { completed: true, completedStepIds: ['x'] };
+  assert.equal(curriculum.scenarioOneComplete(progress), true);
+  assert.equal(recordBuilderUnlock(storage), true, 'stored');
+  assert.equal(storage.map.get(DEMO1_UNLOCK_STORAGE_KEY), 'scenario-1-complete');
+  // A later visit (fresh state object, same browser storage): still unlocked with the flag false.
+  assert.deepEqual({ ...builderUnlockState(storage, false) }, { unlocked: true, earned: true, testing: false });
+  assert.equal(readBuilderUnlocked(storage), true);
+  // Replaying Scenario 1 clears only the five stage records; the unlock key is separate and stays.
+  const runner = srcOf('tutorial/runner.js');
+  assert.match(runner, /if \(replay\) for \(const id of scenarioOneLessonIds\(\)\) delete progress\.lessons\[id\];/);
+  assert.ok(!/removeItem\(DEMO1_UNLOCK_STORAGE_KEY/.test(runner + srcOf('tutorial/persistence.js')), 'nothing ever removes the unlock');
+  // Blocked storage with the flag false: stays locked, never throws.
+  assert.equal(builderUnlockState(blockedStorage, false).unlocked, false);
+  assert.equal(recordBuilderUnlock(blockedStorage), false);
+  // The runner records the unlock after every tutorial render once the last stage is complete.
+  assert.match(runner, /if \(dirty\) persist\(\);\n  recordScenarioOneUnlock\(\);/);
+  assert.match(runner, /if \(ui\.builderUnlockStored \|\| !scenarioOneComplete\(progress\)\) return;\n  ui\.builderUnlockStored = recordBuilderUnlock\(browserStorage\(\)\);/);
+});
+
+await check('U04 Starting Menu: locked Woodland Builder card + lock overlay, adaptive Start / Continue / Replay on Scenario 1', () => {
+  const html = srcOf('multi.html');
+  assert.match(html, /id="woodland-open" class="start-tile woodland-open builder-tile"[^>]*data-locked="false"/);
+  assert.match(html, /<span id="woodland-open-lock" class="builder-lock" hidden>.*Locked until Scenario 1 is complete<\/span>/);
+  assert.match(html, /<section id="demo1-locked" class="d1-locked" hidden>[\s\S]*Woodland Builder is locked[\s\S]*Once unlocked, it stays available permanently\./);
+  const main = srcOf('main.js');
+  assert.match(main, /tile\.setAttribute\('data-locked', String\(!unlock\.unlocked\)\);\n    byId\('woodland-open-lock'\)\.hidden = unlock\.unlocked;/);
+  assert.match(main, /if \(isDemo1Scope\(\)\) openDemo1Builder\(currentBuilderUnlock\(\)\);/);
+  const start = curriculum.scenarioOneButton({ lessons: {} });
+  assert.deepEqual([start.mode, start.title], ['start', 'Start Guided Tutorial']);
+  const cont = curriculum.scenarioOneButton({ activeLessonId: 's1-02-second-thinning', lessons: { '01-reading-releasing': { completed: true, completedStepIds: ['a'] }, 's1-02-second-thinning': { completed: false, completedStepIds: ['b'] } } });
+  assert.deepEqual([cont.mode, cont.title, cont.sub], ['continue', 'Continue Scenario 1', 'Stage 2 of 5 · Transforming a Sitka Plantation']);
+  const all = Object.fromEntries(curriculum.scenarioOneLessonIds().map((id) => [id, { completed: true, completedStepIds: ['z'] }]));
+  const replay = curriculum.scenarioOneButton({ lessons: all });
+  assert.deepEqual([replay.mode, replay.title], ['replay', 'Replay Scenario 1']);
+  assert.equal(curriculum.scenarioOneTarget({ lessons: all }), '01-reading-releasing', 'Replay starts Stage 1');
+  assert.match(main, /const lessonId = key === 'guided' \? chooseScenarioOne\(\) : chooseOpening\(key\);/);
+});
+
+// =========================================================================================================================
+// B. Multi-size rectangular hedgerow / gateway / access path alignment
+// =========================================================================================================================
+await check('S01 builder plan follows Core\'s anchors for 40x40/2, 60x80/3, 80x80/5 and 100x120/8 (numbered racks, gateway gap, aligned path)', () => {
+  for (const [W, L, n] of SIZES) {
+    const a = anchorsFor(W, L, n);
+    const model = demo1PlanModel({ widthM: W, lengthM: L, rackCount: n, areaHa: (W * L) / 1e4, livingTrees: 1, startAgeYears: 25, racks: racksFor(W, L, n), surroundAnchors: a });
+    assert.ok(model.anchored, W + 'x' + L);
+    assert.deepEqual(model.racks.map((r) => r.number), Array.from({ length: n }, (_, i) => i + 1), 'numbered racks');
+    const g = a.gateway, half = g.widthM / 2;
+    // Hedge polyline runs right round the setback outline and stops at the two gateway edges (svg y = L - Y; south = L + s).
+    const pts = model.hedge.split(' ').map((p) => p.split(',').map(Number));
+    assert.deepEqual(pts[0], [g.centre.x + half, L + a.setbackM], 'starts at the east gateway edge');
+    assert.deepEqual(pts[pts.length - 1], [g.centre.x - half, L + a.setbackM], 'ends at the west gateway edge');
+    assert.equal(pts.length, 6, 'four setback corners between the two gateway edges');
+    // Entrance path: exactly the gateway width, centred on the gateway rack's line, leaving the south boundary.
+    assert.deepEqual([model.path.x, model.path.width, model.path.y], [g.centre.x - half, g.widthM, L]);
+    const entranceRack = model.racks.find((r) => r.entrance);
+    assert.equal(entranceRack.index, g.rackIndex);
+    assert.equal(entranceRack.centreLine.x1, Math.round(g.centre.x * 100) / 100, 'the path continues the gateway rack line');
+    assert.match(demo1Summary({ widthM: W, lengthM: L, areaHa: (W * L) / 1e4, rackCount: n, livingTrees: 1234, startAgeYears: 25 }), new RegExp('^' + W + ' × ' + L + ' m · [0-9.]+ ha · ' + n + ' racks · 1,234 trees · Age 25$'));
+  }
+});
+
+await check('S02 2.5D surround consumes the anchors for every size: hedge, hedgerow trees, gateway and access path, with zero tree / gateway overlap', () => {
+  const D = surround.SURROUND_DIMENSIONS;
+  for (const [W, L, n] of SIZES) {
+    const a = anchorsFor(W, L, n);
+    const areas = racksFor(W, L, n).map((r) => ({ areaId: r.areaId, polygon: r.polygon }));
+    const layout = surround.deriveSurroundLayout(areas, undefined, { anchors: a });
+    const tag = W + 'x' + L + '/' + n;
+    assert.ok(layout.available && layout.anchors, tag + ' layout uses the anchors');
+    assert.equal(layout.anchors.footprint, 'engine outer boundary', tag);
+    assert.equal(layout.perimeter.offsetM, a.setbackM + surround.SURROUND_ANCHOR_HEDGE_MARGIN_M, tag + ' hedge line = setback + margin');
+    assert.deepEqual([layout.footprint.minXM, layout.footprint.maxXM, layout.footprint.minZM, layout.footprint.maxZM], [0, W, 0, L], tag + ' footprint = Core outer boundary');
+    const e = layout.perimeter.entrance;
+    assert.ok(e && e.available, tag + ' entrance placed: ' + JSON.stringify(e));
+    assert.ok(Math.abs(e.centre.xM - a.gateway.centre.x) < 1e-3, tag + ' gateway gap centred on Core gateway x');
+    assert.deepEqual([e.rackEnd.xM, e.rackEnd.zM], [a.gateway.centre.x, 0], tag + ' rack end = Core gateway centre');
+    assert.equal(e.widthM, a.gateway.widthM + surround.SURROUND_ANCHOR_GATEWAY_EASE_M);
+    assert.equal(layout.accessRoad.widthM, a.gateway.widthM, tag + ' path is the gateway width');
+    assert.equal(e.stemsInside, 0, tag + ' no hedge plant inside the gateway opening');
+    const road = layout.accessRoad.line;
+    assert.deepEqual(road[road.length - 1], [a.gateway.centre.x, 0], tag + ' path ends at the gateway');
+    // Zero overlap: no hedge plant (any group) reaches into the gateway opening band, no tree stands in the opening or on the
+    // path, and nothing crosses into the stand's clearance band.
+    const half = e.clearWidthM / 2;
+    const gx = a.gateway.centre.x;
+    for (const p of layout.hedges.filter((h) => h.group === 'perimeter')) {
+      const outline = surround.surroundPlanOutline(p, 1, 32);
+      const inOpening = outline.some(([x, z]) => Math.abs(x - gx) < half - 0.05 && z < 0 && z > -layout.perimeter.offsetM - 3.5);
+      assert.ok(!inOpening, tag + ' perimeter plant in the gateway at ' + p.xM.toFixed(2) + ',' + p.zM.toFixed(2));
+    }
+    for (const t of layout.trees) {
+      assert.ok(!(Math.abs(t.xM - gx) < half + 0.5 && t.zM < 0 && t.zM > -(layout.perimeter.offsetM + 4)), tag + ' tree in the gateway opening');
+      assert.ok(surround.distanceOutsideFootprint(layout.footprint, t.xM, t.zM) >= D.innerClearanceM, tag + ' tree clear of the stand');
+      for (let i = 0; i < road.length - 1; i++) {
+        const [ax, az] = road[i], [bx, bz] = road[i + 1];
+        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+        const k = l2 > 0 ? Math.max(0, Math.min(1, ((t.xM - ax) * dx + (t.zM - az) * dz) / l2)) : 0;
+        assert.ok(Math.hypot(t.xM - (ax + dx * k), t.zM - (az + dz * k)) >= layout.accessRoad.widthM / 2, tag + ' tree trunk on the access path');
+      }
+    }
+    // Hedgerow standards (hawthorn / oak / beech) follow the whole rectangle: some stand beyond every side but the south.
+    const standards = layout.trees.filter((t) => t.kind === 'standard');
+    assert.ok(standards.some((t) => t.xM < 0) && standards.some((t) => t.xM > W) && standards.some((t) => t.zM > L), tag + ' boundary trees round the plot');
+    assert.ok(new Set(standards.map((t) => t.model.replace(/-\d+$/, ''))).size >= 2, tag + ' mixed hawthorn / oak / beech boundary trees');
+  }
+});
+
+await check('S03 without anchors (Scenario 1 starter, MA-1, any other woodland) the surround is unchanged; partial display keeps the displayed racks', () => {
+  const areas = racksFor(40, 40, 2).map((r) => ({ areaId: r.areaId, polygon: r.polygon }));
+  const legacy = surround.deriveSurroundLayout(areas, undefined, { entrance: { rackStart: { xM: 20, zM: 40 }, rackEnd: { xM: 20, zM: 0 } } });
+  assert.equal(legacy.anchors, null);
+  assert.equal(legacy.perimeter.offsetM, 2.8);
+  assert.equal(legacy.perimeter.entrance.centre.xM, 20, 'the derived central rack line, as before');
+  assert.equal(legacy.accessRoad.widthM, surround.SURROUND_ENTRANCE.roadWidthM);
+  assert.equal(surround.normaliseSurroundAnchors({ widthM: 40 }), null, 'incomplete anchors are ignored');
+  // 8 racks with only racks 3-5 displayed: footprint stays the displayed racks (no phantom stand); Core's gateway still decides
+  // the entrance when its rack is displayed.
+  const a = anchorsFor(100, 120, 8);
+  const shown = racksFor(100, 120, 8).slice(2, 5).map((r) => ({ areaId: r.areaId, polygon: r.polygon }));
+  const partial = surround.deriveSurroundLayout(shown, undefined, { anchors: a });
+  assert.match(partial.anchors.footprint, /displayed racks/);
+  assert.equal(partial.footprint.minXM, 25);
+  assert.ok(partial.perimeter.entrance.available && Math.abs(partial.perimeter.entrance.centre.xM - a.gateway.centre.x) < 1e-3);
+  const adapter = srcOf('map/view25d/adapter.js');
+  assert.match(adapter, /const anchors = normaliseSurroundAnchors\(frame\.surroundAnchors\);/);
+  assert.match(adapter, /deriveSurroundLayout\(areas, undefined, anchors \? \{ anchors \} : \{ entrance \}\)/);
+  assert.match(srcOf('map/contract.js'), /surroundAnchors: f\.surroundAnchors && typeof f\.surroundAnchors === 'object' \? f\.surroundAnchors : null,/);
+});
+
+await check('S04 the API passes Core\'s RectangularSurroundAnchors through read-only (no Core edits, no geometry maths in the UI layer)', () => {
+  assert.match(csharp, /anchors = RectangularSurroundAnchors\.Create\(recipe\.WidthM, recipe\.LengthM, recipe\.LaneCount\);/);
+  assert.match(csharp, /if \(!recipe\.RectangularBoundaryCellOwnership\) return null;/);
+  assert.match(uiSrc('MultiApi.Woodland.cs'), /SurroundAnchorsFor\(r\)\);/, 'every recipe projection carries the anchors (Demo 1 only)');
+  assert.match(uiSrc('MultiApi.Woodland.cs'), /"demo1" => MultiSessionHost\.BuildForestMaker\(\s*\n\s*BuildDemo1Recipe\(/);
+  // geometry.js packed asset blocks are untouched by this packet (their bytes are pinned by pack-trees.py --check).
+  assert.ok(!srcOf('map/view25d/geometry.js').includes('surroundAnchors'));
+});
+
+// =========================================================================================================================
+// C. Demo 1 scope and the Unified Woodland View
+// =========================================================================================================================
+await check('D01 Demo 1 scope: lens bar Woodland + Regeneration; three species; no extension readings; Scenario 2+ expands by config', () => {
+  assert.equal(isDemo1Scope(), true);
+  assert.deepEqual(visibleLensIds(null), ['woodland', 'regeneration']);
+  assert.deepEqual(visibleLensIds(null, 'scenario-2'), ['woodland', 'regeneration', 'harvesting', 'habitat']);
+  for (const id of ['scots-pine', 'downy-birch', 'common-alder']) assert.equal(scopeAllowsSpecies(id), false, id + ' hidden in Demo 1');
+  for (const id of DEMO1_SPECIES_IDS) assert.equal(scopeAllowsSpecies(id), true);
+  for (const id of LENS_IDS) assert.deepEqual(scopedExtensionSlots(LENSES[id]), [], id + ' shows no later-scenario readings in Demo 1');
+  assert.ok(scopedExtensionSlots(LENSES.regeneration, 'scenario-2').length > 0, 'they return with Scenario 2');
+  assert.deepEqual([...SCENARIO_SCOPES.demo1.hidden].sort(), ['budget', 'common-alder', 'deer-browsing-presets', 'downy-birch', 'felling-destinations',
+    'habitat-lens', 'harvesting-lens', 'irregular-field-shapes', 'jay-acorn-dispersal', 'money', 'quotes', 'real-world-survey-plots', 'scots-pine',
+    'soil-moisture-painting', 'standing-deadwood', 'windstorms']);
+});
+
+await check('D02 Demo 1 exclusion: every later-scenario control on screen is tagged and hidden; zero excluded species or systems visible', () => {
+  const html = srcOf('multi.html');
+  const tagged = (id) => new RegExp('id="' + id + '"[^>]*data-scope-hide="demo1"|data-scope-hide="demo1"[^>]*id="' + id + '"').test(html);
+  for (const id of ['start-money', 'start-inspect', 'economy-toggle', 'inspect-open', 'economy-strip', 'woodland-custom-fields', 'woodland-site',
+    'woodland-natural', 'plant-species-pine', 'plant-species-birch', 'plant-species-alder']) assert.ok(tagged(id), id + ' is hidden in Demo 1');
+  assert.match(html, /<label class="check-row woodland-econ-row" data-scope-hide="demo1">/, 'Money opt-in hidden');
+  for (const lens of ['harvesting', 'habitat']) assert.match(html, new RegExp('data-lens-btn="' + lens + '" aria-pressed="false" data-scope-hide="demo1"'));
+  assert.match(srcOf('multi.css'), /body\[data-scope="demo1"\] \[data-scope-hide~="demo1"\] \{ display: none !important; \}/);
+  assert.match(srcOf('main.js'), /document\.body\.setAttribute\('data-scope', isDemo1Scope\(\) \? 'demo1' : 'scenario-2'\);/);
+  // The builder itself offers nothing outside pure three-species forestry.
+  const dialog = html.slice(html.indexOf('<dialog id="demo1-builder"'), html.indexOf('</dialog>', html.indexOf('<dialog id="demo1-builder"')));
+  assert.ok(!/Scots pine|birch|alder|deer|moisture|storm|wind|jay|deadwood|Money|€|quote|survey|L-shape|wedge|stream/i.test(dialog), 'builder copy is pure forestry');
+  // Planting offers only Sitka / oak / beech in Demo 1, and the server refuses Money / moisture / natural options for demo1.
+  assert.match(srcOf('modes/interactive.js'), /const pine = scenarioOne \|\| !scopeAllowsSpecies\('scots-pine'\) \? null : scotsPineEcology\(\);/);
+  assert.match(srcOf('modes/interactive.js'), /const native = scenarioOne \|\| !scopeAllowsSpecies\('downy-birch'\) \? null : birchAlderEcology\(\);/);
+  assert.match(uiSrc('MultiApi.Woodland.cs'), /throw new P1Refusal\("Demo1BuilderScope",/);
+  assert.match(srcOf('dialogs/woodland.js'), /choice: 'demo1', demo1: demo1Request\(demo1\.form\), economyEnabled: false,/);
+});
+
+await check('W01 Unified Woodland View: one Woodland lens; no Trees lens anywhere on the lens bar, key map or ? card', () => {
+  assert.deepEqual(LENS_IDS, ['woodland', 'regeneration', 'harvesting', 'habitat']);
+  assert.ok(!('trees' in LENSES));
+  const html = srcOf('multi.html');
+  assert.ok(!html.includes('data-lens-btn="trees"'), 'no Trees lens button');
+  assert.match(html, /data-lens-btn="woodland" aria-pressed="true"><span class="lens-key" aria-hidden="true">1<\/span>/);
+  assert.match(html, /data-lens-btn="regeneration" aria-pressed="false"><span class="lens-key" aria-hidden="true">2<\/span>/);
+  assert.deepEqual(LENSES.woodland.tools, ['tree', 'cell'], 'Select Tree in Woodland: click any tree, mark, tick rivals');
+  assert.deepEqual({ ...shortcutAction({ key: '!', code: 'Digit1', shiftKey: true }) }, { action: 'lens', lensId: 'woodland' });
+  assert.deepEqual({ ...shortcutAction({ key: '@', code: 'Digit2', shiftKey: true }) }, { action: 'lens', lensId: 'regeneration' });
+  assert.equal(shortcutAction({ key: 'g' }).action, 'rings', 'G cycles the candidate rings in the Woodland lens');
+  assert.equal(shortcutAction({ key: '3', code: 'Digit3' }).action, 'tick', 'rival 3 ticks');
+  const all = SHORTCUTS.map(([k, t]) => k + ' ' + t).join('\n');
+  assert.ok(!/Trees lens|Woodland, Trees/.test(all), 'the ? card has no Trees lens');
+  assert.match(all, /Shift \+ 1 – 2 Switch lens by its place in the lens bar: Shift \+ 1 Woodland, Shift \+ 2 Regeneration/);
+});
+
+await check('W02 Map Key: Habitat Tree green ring always shown; stem-detail chips join while on the map; header "Symbols on the map now"', () => {
+  assert.ok(LENSES.woodland.legendKeys.includes('habitat-tree'));
+  const key = srcOf('map/map-key.js');
+  assert.match(key, /\{ key: 'habitat-tree', name: 'Retained Habitat Tree'[^\n]*\n[^\n]*\n\s*svg\('circle', \{ class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1\.45, 'stroke-width': 0\.3 \}\)/);
+  assert.match(srcOf('multi.css'), /\.legend-habitat-ring \{ fill: none; stroke: var\(--stand-habitat-ring, var\(--panel-3\)\); \}/);
+  assert.match(srcOf('map/view25d/adapter.js'), /'--stand-habitat-ring': MG_COLOURS\.habitatGreen,/, 'the same green as the stand view ring');
+  assert.match(key, /'Symbols on the map now · ' \+ spec\.lensLabel/);
+  const main = srcOf('main.js');
+  for (const k of ['selected', 'reference', 'prune', 'crop-candidate', 'habitat-candidate']) assert.ok(main.includes("contextual.push('" + k + "')"), k);
+});
+
+await check('W03 a ground overlay the player switched on stays on across lens switches (real setLens, stubbed boundaries)', async () => {
+  const elements = new Map();
+  const fakeEl = () => ({ open: false, hidden: false, focus() {}, setAttribute() {}, getAttribute() { return null; } });
+  globalThis.document = { getElementById: (id) => { if (!elements.has(id)) elements.set(id, fakeEl()); return elements.get(id); }, querySelector: () => null, querySelectorAll: () => [] };
+  const interactiveUrl = new URL('modes/interactive.js', multiUrl).href;
+  const stub = (names) => 'data:text/javascript,' + encodeURIComponent(names.map((n) => 'export const ' + n + ' = () => {};').join('\n'));
+  const apiNames = ['announce', 'applyPayload', 'call', 'clearAlert', 'currentFence', 'refreshMultiStandFrame', 'rereadButton', 'showAlert',
+    'showBudgetExceeded', 'showGuardRefusal', 'showLockAlert', 'showRefusal'];
+  registerHooks({ resolve(specifier, context, nextResolve) {
+    if (context.parentURL === interactiveUrl && specifier === '../api.js') return { url: stub(apiNames), shortCircuit: true };
+    if (context.parentURL === interactiveUrl && specifier === '../panels/work-plan.js') return { url: stub(['showPane']), shortCircuit: true };
+    return nextResolve(specifier, context);
+  } });
+  const { setLens } = await import(interactiveUrl);
+  store.hooks.renderAll = () => {};
+  store.state.lens = 'woodland';
+  store.state.overlay = 'off';
+  setLens('regeneration', false);
+  assert.equal(store.state.overlay, 'light', 'no overlay on: the lens default (Light Guide) applies');
+  store.state.overlay = 'undergrowth'; // the player picks Undergrowth
+  setLens('woodland', false);
+  assert.equal(store.state.overlay, 'undergrowth', 'kept when returning to Woodland');
+  setLens('regeneration', false);
+  assert.equal(store.state.overlay, 'undergrowth', 'kept again, not reset to Light Guide');
+  store.state.overlay = 'off';
+  setLens('woodland', false);
+  assert.equal(store.state.overlay, 'off', 'Woodland default is no overlay');
+  assert.equal(store.state.mapMode, 'tree', 'still returns to safe Select Tree');
+});
+
+await check('W04 Scenario 1, "Just show me the controls" and the encyclopedia: zero stale Trees-lens prompts', () => {
+  const lessons = curriculum.LESSONS.flatMap((l) => [l.title, l.intro, ...(l.steps || []).flatMap((s) => [s.prompt, s.note, s.how, s.why, s.spotlight, s.showMe && s.showMe.lens])]).filter(Boolean).join('\n');
+  assert.ok(!/Trees lens|Choose Trees|lens:trees|switch briefly to the Trees|Woodland and Trees/.test(lessons), 'no Trees lens prompt in any lesson');
+  assert.ok(!curriculum.LESSONS.some((l) => Array.isArray(l.lenses) && l.lenses.includes('trees')), 'no lesson lens limit names trees');
+  const stage1 = curriculum.LESSONS.find((l) => l.lessonId === '01-reading-releasing');
+  const inspect = stage1.steps.find((s) => s.id === 'trees');
+  assert.equal(inspect.spotlight, 'tree-tab');
+  assert.deepEqual({ ...inspect.showMe }, { pane: 'tree' });
+  assert.deepEqual([...stage1.lenses], ['woodland']);
+  const controls = curriculum.LESSONS.find((l) => l.lessonId === 'controls');
+  assert.match(controls.steps.find((s) => s.id === 'lenses-tools').how, /Shift \+ 1 Woodland, Shift \+ 2 Regeneration/);
+  const topics = srcOf('encyclopedia/topics.js');
+  assert.ok(!/title: 'Trees Lens'|Key 2 switches|Trees lens is/.test(topics), 'encyclopedia folded Trees into Woodland');
+  assert.match(srcOf('main.js'), /trees: \(\) => action\(document\.querySelector\('\[data-pane-button="tree"\]'\)\),/, 'Stage 1 next-action cue points at the Tree tab');
+  assert.match(srcOf('multi.html'), /data-pane-button="trees" aria-controls="pane-trees" aria-pressed="false">Tree list<\/button>/, 'More → Tree list (no naming clash)');
+});
+
+// =========================================================================================================================
+// D. Owner colour rule: theme tokens and bundled fonts only (no new palette, no literal colour in new CSS / SVG / markup)
+// =========================================================================================================================
+const LITERAL_COLOUR = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\bhwb\(|\blab\(|\blch\(|\boklch\(/;
+const css = srcOf('multi.css');
+const newCss = css.slice(css.indexOf('/* ---- Demo 1 scope (packet multi-2d-demo1-builder-unified-woodland-v1)'));
+const htmlSrc = srcOf('multi.html');
+const builderHtml = htmlSrc.slice(htmlSrc.indexOf('<dialog id="demo1-builder"'), htmlSrc.indexOf('</dialog>', htmlSrc.indexOf('<dialog id="demo1-builder"')) + 9);
+const tileHtml = (htmlSrc.match(/<button type="button" id="woodland-open"[\s\S]*?<\/button>/) || [''])[0];
+const builderJs = srcOf('dialogs/woodland.js').slice(srcOf('dialogs/woodland.js').indexOf('// ---- Demo 1 Woodland Builder'));
+const mapKeyNew = (srcOf('map/map-key.js').match(/\{ key: 'habitat-tree'[\s\S]*?\{ key: 'habitat-candidate'[^\n]*\n[^\n]*\n[^\n]*\n/) || [''])[0];
+
+await check('C01 no literal colour (hex / rgb / hsl) in the new CSS, builder markup, Woodland Builder card, plan code or new Map Key entries', () => {
+  assert.ok(newCss.length > 2000 && builderHtml.length > 2000 && tileHtml.length > 200 && builderJs.length > 2000 && mapKeyNew.length > 200, 'scanned sources found');
+  const css = newCss.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const [name, text] of [['new CSS', css], ['builder markup', builderHtml], ['builder card', tileHtml], ['builder JS', builderJs], ['Map Key entries', mapKeyNew]]) {
+    const hit = text.match(LITERAL_COLOUR);
+    assert.ok(!hit, name + ' has a literal colour: ' + (hit && text.slice(Math.max(0, hit.index - 40), hit.index + 20)));
+  }
+  // Every colour value in the new CSS is a var(--token), color-mix() of tokens, currentColor, none or transparent.
+  for (const m of css.matchAll(/(?:^|[;{\s])(color|background|background-color|border(?:-left|-color)?|fill|stroke|accent-color|box-shadow)\s*:\s*([^;}]+)/g)) {
+    const value = m[2].trim();
+    const words = value.replace(/var\(--[\w-]+(?:,\s*var\(--[\w-]+\))?\)/g, '').replace(/color-mix\(in srgb,[^)]*\)/g, '').replace(/\d+(\.\d+)?(px|%|rem|em)?/g, '')
+      .split(/[\s,()]+/).filter(Boolean).filter((w) => !['none', 'transparent', 'currentColor', 'solid', 'dashed', 'inset', 'in', 'srgb', '!important'].includes(w));
+    assert.deepEqual(words, [], m[1] + ': ' + value + ' uses only tokens');
+  }
+  assert.ok(!/\sstyle="/.test(builderHtml + tileHtml), 'no style attributes (the page policy refuses them)');
+  assert.ok(!/\b(fill|stroke|stop-color):\s*'/.test(builderJs) && !/'(fill|stroke)'/.test(builderJs), 'the plan sets no fill / stroke attribute: CSS classes only');
+  assert.ok(!/(fill|stroke): '/.test(mapKeyNew), 'Map Key entries colour through classes');
+});
+
+await check('C02 every token the new CSS reads is defined by the live theme (so it resolves under mist-ink, ink, spruce-forest and charcoal)', () => {
+  const themes = [...htmlSrc.matchAll(/<option value="([\w-]+)">/g)].map((m) => m[1]).filter((v) => ['mist-ink', 'ink', 'dark-graphite', 'spruce-forest'].includes(v));
+  assert.deepEqual(themes, ['mist-ink', 'ink', 'dark-graphite', 'spruce-forest'], 'the four colour schemes');
+  assert.match(htmlSrc, /<html[^>]*data-theme="mist-ink"/, 'mist-ink is the shipped default');
+  const rootDefs = new Set([...css.matchAll(/:root\s*\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(--[\w-]+)\s*:/g)].map((d) => d[1])));
+  const mirrored = new Set(['--stand-habitat-ring', '--stand-crop-ring', '--surround-hedge', '--surround-gravel']);
+  const used = new Set([...newCss.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]));
+  for (const token of used) {
+    assert.ok(rootDefs.has(token) || mirrored.has(token), token + ' is a defined theme token (baseline :root; themes only override)');
+  }
+  // The stand-view colours are mirrored from the 2.5D view's own constants, never new values, and every use has a token fallback.
+  const adapter = srcOf('map/view25d/adapter.js');
+  for (const [name, src] of [['--stand-habitat-ring', 'MG_COLOURS.habitatGreen'], ['--stand-crop-ring', 'MG_COLOURS.cropGold'],
+    ['--surround-hedge', 'SURROUND_PALETTE.hedgeTop'], ['--surround-gravel', 'SURROUND_ENTRANCE.gravelPlainColour']]) {
+    assert.ok(adapter.includes("'" + name + "': " + src + ','), name + ' mirrors ' + src);
+  }
+  for (const m of newCss.matchAll(/var\((--(?:stand|surround)-[\w-]+)([^)]*)\)/g)) assert.match(m[2], /^,\s*var\(--/, m[1] + ' has a theme-token fallback');
+  assert.match(srcOf('main.js'), /\n  applyStandPaletteTokens\(\);/);
+  // Status accents keep one meaning: notice tokens + gold for the 2,500-3,000 note, alert tokens for the disabled state.
+  assert.match(newCss, /\.d1-note\[data-tone="near"\] \{[^}]*var\(--notice-line\)[^}]*var\(--gold\)[^}]*var\(--notice-bg\)[^}]*var\(--notice-text\)/);
+  assert.match(newCss, /\.d1-note\[data-tone="over"\][^{]*\{[^}]*var\(--alert-line\)[^}]*var\(--danger-edge\)[^}]*var\(--alert-bg\)/);
+  // Fonts: Newsreader / Figtree tokens only (registered from bundled bytes by intro/intro.js).
+  assert.ok(/var\(--font-display\)/.test(newCss) && /var\(--font-body\)/.test(newCss) && !/font-family:\s*["A-Z]/.test(newCss.replace(/\/\*[\s\S]*?\*\//g, '')));
+  // Token definitions at the top of multi.css are untouched by this packet (status accents never redefined per theme).
+  assert.match(css, /--gold: #d9b866; --gold-edge: #f1d58e; --gold-text: #1c1708;/);
+});
+
+console.log('demo1-builder: ' + passed + ' passed, ' + failed + ' failed');
+if (failed > 0) process.exit(1);

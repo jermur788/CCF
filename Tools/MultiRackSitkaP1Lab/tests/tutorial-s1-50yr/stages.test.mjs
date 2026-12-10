@@ -55,9 +55,9 @@ assert.equal(STAGE_1.starter.laneCount, 2);
 assert.equal(STAGE_1.starter.speciesMix, 'PureSitka');
 assert.equal(STAGE_1.starter.stormModel, 0);
 for (const stage of [STAGE_2, STAGE_3, STAGE_4, STAGE_5]) assert.deepEqual({ ...stage.starter }, { ...STAGE_1.starter }, stage.lessonId + ' starter');
-assert.deepEqual(STAGE_1.lenses, ['woodland', 'trees']);
-assert.deepEqual(STAGE_2.lenses, ['woodland', 'trees']);
-for (const stage of [STAGE_3, STAGE_4, STAGE_5]) assert.deepEqual(stage.lenses, ['woodland', 'trees', 'regeneration']);
+assert.deepEqual(STAGE_1.lenses, ['woodland']);
+assert.deepEqual(STAGE_2.lenses, ['woodland']);
+for (const stage of [STAGE_3, STAGE_4, STAGE_5]) assert.deepEqual(stage.lenses, ['woodland', 'regeneration']);
 assert.equal(OPENING_CHOICES.find((c) => c.key === 'guided').lessonId, STAGE_1.lessonId, 'Start Guided Tutorial starts Stage 1');
 assert.deepEqual(OPENING_CHOICES.map((c) => c.key), ['guided', 'controls', 'none'], 'stored opening keys unchanged');
 ok('one Money-off, storms-off, 2-rack Sitka starter; lens limits per stage; the opening choices are unchanged');
@@ -361,8 +361,8 @@ assert.ok(html.includes('data-nav-cycle="crops"') && /Next crop →/.test(html) 
 assert.ok(src('store.js').includes("if (key === ' ' || key === 'Spacebar') return Object.freeze({ action: 'queue' });") &&
   /queue\(shortcut, event\) \{/.test(main) && /Spacebar/.test(stepOf(STAGE_2, 'mark').note), 'Spacebar queue exists and is taught in Stage 2');
 assert.ok(/tick\(shortcut, event\) \{/.test(main) && /press 1 to 5/.test(stepOf(STAGE_2, 'mark').note) &&
-  /hold Shift and press 1 to 5/.test(stepOf(STAGE_2, 'mark').how) && !/otherwise they switch lens/.test(stepOf(STAGE_2, 'mark').how),
-'1–5 ticks exist and are taught in Stage 2; Shift + 1–5 is the lens switch');
+  /hold Shift and press the lens number/.test(stepOf(STAGE_2, 'mark').how) && !/otherwise they switch lens/.test(stepOf(STAGE_2, 'mark').how),
+'1–5 ticks exist and are taught in Stage 2; Shift + the lens number is the lens switch');
 assert.ok(html.includes('id="skip-review"') && html.includes('Stops early if the Work Plan is still open') && /Skip to Review/.test(STAGE_5.intro), 'Skip to Review');
 assert.ok(html.includes('id="advance"') && /Advance Year/.test(STAGE_5.intro), 'Advance Year');
 assert.ok(src('panels/time-history.js').includes("return 'No work'") && /“No work”/.test(stepOf(STAGE_4, 'quiet-review').note), 'History records No work');

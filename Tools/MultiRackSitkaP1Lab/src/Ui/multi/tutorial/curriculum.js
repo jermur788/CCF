@@ -39,6 +39,39 @@ export function lessonsOfScenario(scenarioId) {
   return LESSONS.filter((lesson) => (typeof lesson.scenarioId === 'string' ? lesson.scenarioId : null) === scenarioId);
 }
 
+// ---- Scenario 1 status for the Starting Menu (Demo 1 Woodland Builder packet) ------------------------------------------
+// Scenario 1 is finished when its last stage (the 50-year woodland) is complete. Pure: reads tutorial progress only.
+export function scenarioOneLessonIds() {
+  return lessonsOfScenario('scenario-1').filter(isStartable).map((lesson) => lesson.lessonId);
+}
+export function scenarioOneComplete(progress) {
+  const ids = scenarioOneLessonIds();
+  const last = ids[ids.length - 1];
+  const entry = progress && progress.lessons ? progress.lessons[last] : null;
+  return Boolean(entry && entry.completed === true);
+}
+// The lesson the adaptive Scenario 1 button opens: the stage already running, else the first unfinished stage, else Stage 1
+// again (Replay).
+export function scenarioOneTarget(progress) {
+  const ids = scenarioOneLessonIds();
+  if (scenarioOneComplete(progress)) return ids[0];
+  const lessons = progress && progress.lessons ? progress.lessons : {};
+  if (progress && ids.includes(progress.activeLessonId) && !(lessons[progress.activeLessonId] || {}).completed) return progress.activeLessonId;
+  return ids.find((id) => !(lessons[id] && lessons[id].completed)) || ids[0];
+}
+// Start / Continue / Replay, with the stage number to resume.
+export function scenarioOneButton(progress) {
+  const ids = scenarioOneLessonIds();
+  const lessons = progress && progress.lessons ? progress.lessons : {};
+  if (scenarioOneComplete(progress)) {
+    return Object.freeze({ mode: 'replay', title: 'Replay Scenario 1', sub: 'Completed ✓ · Transforming a Sitka Plantation, from Stage 1' });
+  }
+  const started = ids.some((id) => lessons[id] && (lessons[id].completed || (lessons[id].completedStepIds || []).length > 0));
+  if (!started) return Object.freeze({ mode: 'start', title: 'Start Guided Tutorial', sub: 'Scenario 1 · Transforming a Sitka Plantation' });
+  const stage = ids.indexOf(scenarioOneTarget(progress)) + 1;
+  return Object.freeze({ mode: 'continue', title: 'Continue Scenario 1', sub: 'Stage ' + stage + ' of ' + ids.length + ' · Transforming a Sitka Plantation' });
+}
+
 export const CHROME = Object.freeze({
   // Learn menu entry that reopens the Starting Menu (UI Redesign Slice 2; the painted introduction teaches what CCF is).
   introMenuText: 'Not sure where to begin?',

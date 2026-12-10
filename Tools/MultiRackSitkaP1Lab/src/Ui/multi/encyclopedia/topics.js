@@ -55,17 +55,19 @@ export const TOPICS = Object.freeze([
     id: 'woodland-lens',
     title: 'Woodland Lens',
     category: 'lenses',
-    summary: 'The overview: crowns, living stems and racks',
-    keywords: ['lens', 'overview', 'canopy', 'map', 'view', 'key 1', 'select tree', 'inspect cell', 'tools'],
+    summary: 'The one main view: crowns, racks and every tree you click',
+    keywords: ['lens', 'overview', 'canopy', 'map', 'view', 'shift 1', 'select tree', 'inspect cell', 'tools', 'tree', 'competitors', 'candidates'],
     levels: {
       everyday: [
-        'The Woodland lens shows the whole stand from above: the tree crowns, the racks and the trees you have marked. Like every lens, it only changes what you see; it never changes the woodland.',
+        'The Woodland lens shows the whole stand from above: the tree crowns, the racks and the trees you have marked. Click any tree and its details appear in the Tree tab, all in this same view. Like every lens, it only changes what you see; it never changes the woodland.',
       ],
       practical: [
         'Use it to get your bearings: where the racks run, how closely the crowns touch, where the gaps are, and which trees are Crop Trees or already in the Work Plan.',
         { list: [
-          'Key 1 switches to it.',
+          'Shift + 1 switches to it.',
           'Its tools are Select Tree and Inspect Cell.',
+          'Click a tree to read it in the Tree tab, mark Crop or Habitat Trees, and tick its rivals 1 to 5.',
+          'G cycles the Crop and Habitat candidate rings (Overlays has the same switches).',
           'The status bar readings, Avg diameter and Basal area, describe the whole woodland whichever lens you use.',
           'The 5 m / 10 m border ruler helps you judge distances.',
         ] },
@@ -73,30 +75,29 @@ export const TOPICS = Object.freeze([
       ],
       technical: [
         'Every lens draws the same woodland state sent by the simulator. A lens changes only what is emphasised, which ground overlay starts switched on and which tools are offered.',
-        'The Woodland lens starts with no ground overlay. Its map key covers the tree species present, Crop Trees, pending and approved work and the rack boundary; where a woodland has soil-moisture data, moisture zones can be shown as well.',
+        'The Woodland lens starts with no ground overlay, and a ground overlay you switch on stays on when you change lens. Its map key always covers the tree species present, Crop Trees, Habitat Trees, pending and approved work and the rack boundary; the selected tree, its competitors, prune orders and candidate rings join the key while they are on the map.',
         'Crown circles show the crown radius reported for each tree. Overlap is a visual clue. The crowding score compares stem diameters and distances to living neighbours within 8 m.',
-        'During a guided chapter the lens bar shows only the lenses that chapter teaches; Show all controls in the lessons list (Learn) reveals all five.',
+        'During a guided chapter the lens bar shows only the lenses that chapter teaches; Show all controls in the lessons list (Learn) reveals every lens this part of the game offers.',
       ],
     },
     related: ['trees-lens', 'regeneration-lens', 'extraction-racks', 'basal-area'],
   },
   {
     id: 'trees-lens',
-    title: 'Trees Lens',
+    title: 'Reading a Tree',
     category: 'lenses',
-    summary: 'Tree sizes, stem form, competitors and Crop Tree marking',
-    keywords: ['lens', 'tree', 'dbh', 'height', 'stem form', 'class a', 'class b', 'class c', 'competitors', 'candidates', 'key 2'],
+    summary: 'Tree sizes, stem form, competitors and Crop Tree marking, in the Woodland lens',
+    keywords: ['tree', 'dbh', 'height', 'stem form', 'class a', 'class b', 'class c', 'competitors', 'candidates', 'tree tab'],
     levels: {
       everyday: [
-        'The Trees lens is for looking closely at individual trees: their trunk width, height, stem form and the neighbours crowding them. It is where you choose your Crop Trees.',
+        'Click any tree in the Woodland lens to look at it closely: its trunk width, height, stem form and the neighbours crowding it. This is how you choose your Crop Trees. There is no separate tree lens; the detail follows the tree you select.',
       ],
       practical: [
         { list: [
-          'Key 2 switches to it.',
-          'Click a tree to read its Diameter, Height and Crown radius in the Tree panel.',
+          'Click a tree to read its Diameter, Height and Crown radius in the Tree tab.',
           'Read its stem form: Class A straight and clean, Class B minor sweep or branching, Class C forked, coarse or damaged.',
           'With a tree selected, the Competitors list ranks the five neighbours crowding it most.',
-          'Overlays can show the simulator’s suggested Crop Tree and Habitat Tree candidates.',
+          'Overlays (or G) can show the simulator’s suggested Crop Tree and Habitat Tree candidates.',
         ] },
         'Good Crop Trees are tall, straight and healthy, with full crowns. The tutorial suggests spacing them roughly 10 to 12 m apart.',
       ],
@@ -114,14 +115,14 @@ export const TOPICS = Object.freeze([
     title: 'Regeneration Lens',
     category: 'lenses',
     summary: 'Ground light, undergrowth, seedlings and planting',
-    keywords: ['lens', 'regeneration', 'light', 'light guide', 'undergrowth', 'bramble', 'bracken', 'seedlings', 'plant', 'spot clear', 'key 3', 'shade'],
+    keywords: ['lens', 'regeneration', 'light', 'light guide', 'undergrowth', 'bramble', 'bracken', 'seedlings', 'plant', 'spot clear', 'shift 2', 'shade'],
     levels: {
       everyday: [
         'The Regeneration lens shows the forest floor: how much light reaches it, where bramble and bracken grow, and where young trees are starting. It is also where you plant.',
       ],
       practical: [
         { list: [
-          'Key 3 switches to it.',
+          'Shift + 2 switches to it.',
           'It opens with the Light Guide overlay; Overlays also offers Undergrowth and Natural Seedlings.',
           'Its tools are Select Tree, Inspect Cell, Plant and Spot Clear. Nothing is planted until you choose Plant yourself and the Work Plan is executed.',
           'Inspect Cell reports the light, bramble and bracken cover, browse pressure and any seedlings in that patch.',
@@ -144,7 +145,7 @@ export const TOPICS = Object.freeze([
     title: 'Harvesting Lens',
     category: 'lenses',
     summary: 'Trees to fell, timber destinations and quotes',
-    keywords: ['lens', 'harvest', 'harvesting', 'felling', 'fell', 'timber', 'quote', 'salvage', 'sell', 'deadwood', 'key 4'],
+    keywords: ['lens', 'harvest', 'harvesting', 'felling', 'fell', 'timber', 'quote', 'salvage', 'sell', 'deadwood', 'shift 3'],
     levels: {
       everyday: [
         'The Harvesting lens highlights the trees chosen for felling and what will happen to their timber. Use it to check the weight and value of a thinning before you approve it.',
@@ -152,7 +153,7 @@ export const TOPICS = Object.freeze([
       practical: [
         'The Scenario 1 guided chapters keep this lens hidden. It is available in Free Play, or after Show all controls in the lessons list.',
         { list: [
-          'Key 4 switches to it.',
+          'Shift + 3 switches to it (from Scenario 2).',
           'Its map key shows trees to fell, pending and approved work, felled stumps, Crop Trees and reference trees.',
           'Each tree in the Work Plan can be set to Sell & Extract, Keep for Own Use or Leave as Deadwood.',
           'Where windstorms are switched on, fallen storm stems can be salvaged.',
@@ -172,7 +173,7 @@ export const TOPICS = Object.freeze([
     title: 'Habitat Lens',
     category: 'lenses',
     summary: 'Deadwood, undergrowth and wildlife value',
-    keywords: ['lens', 'habitat', 'wildlife', 'deadwood', 'fallen log', 'standing dead', 'biodiversity', 'undergrowth', 'key 5'],
+    keywords: ['lens', 'habitat', 'wildlife', 'deadwood', 'fallen log', 'standing dead', 'biodiversity', 'undergrowth', 'shift 4'],
     levels: {
       everyday: [
         'The Habitat lens shows the parts of the woodland that matter most for wildlife: deadwood, undergrowth and the mix of tree species. Like every lens, it changes only what you see.',
@@ -180,7 +181,7 @@ export const TOPICS = Object.freeze([
       practical: [
         'The Scenario 1 guided chapters keep this lens hidden. It is available in Free Play, or after Show all controls in the lessons list.',
         { list: [
-          'Key 5 switches to it.',
+          'Shift + 4 switches to it (from Scenario 2).',
           'It opens with the Undergrowth overlay.',
           'Its map key covers standing dead trees, fallen logs, undergrowth, the tree species present and, where the woodland has the data, soil moisture.',
           'Use it to see where Habitat Trees and deadwood are before you plan more work.',
