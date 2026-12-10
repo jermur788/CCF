@@ -32,6 +32,10 @@ internal static class Demo1RectangularTests
             new("Medium", 60, 80, 3),
             new("Standard", 80, 80, 5),
             new("Large", 100, 120, 8),
+            // The floor rack boundaries of these two land on cell centres, so they rely on the Demo 1 ownership rule:
+            // 33 m / 8 puts boundary 1 on a micro-cell centre (4,125 mm); 30 m / 8 puts it on a light-cell centre (3,750 mm).
+            new("Micro-centre boundary", 33, 40, 8),
+            new("Light-centre boundary", 30, 30, 8),
         ];
 
         foreach (var size in sizes)
@@ -44,12 +48,15 @@ internal static class Demo1RectangularTests
         runner.Add("Ten years without mature edge trees", () => CheckSimulation(sizes[0], edges: false));
         runner.Add("Typed recipe refusals and the near-cap boundary", CheckRecipeValidation);
         runner.Add("Mature-edge opt-in is refused for custom woodlands, other mixes and presets", CheckMatureEdgeValidation);
+        runner.Add("Boundary ownership: every in-range width and rack count generates with each cell in one rack",
+            CheckBoundaryOwnershipAcrossRange);
+        runner.Add("Boundary ownership is deterministic, western, and absent from legacy recipes", CheckBoundaryOwnershipRule);
         runner.Add("Mature-edge key is append-only and canonical in both decoders", CheckCanonicalRecipe);
         runner.Add("Save v3 restores advanced woodland with mature edge trees", () => CheckSaveRestore(edges: true));
         runner.Add("Save v3 restores advanced woodland without mature edge trees", () => CheckSaveRestore(edges: false));
-        runner.Add("Surround derives across the grid-aligned rectangle and rack envelope", SurroundTests.CheckAllSizes);
+        runner.Add("Surround derives across every in-range rectangle and rack count", SurroundTests.CheckAllSizes);
         runner.Add("Surround fits custom setback and gateway widths", SurroundTests.CheckCustomGeometry);
-        runner.Add("Surround refuses invalid bounds, lane grids, setbacks and gateway widths", SurroundTests.CheckInvalidInputs);
+        runner.Add("Surround refuses invalid bounds, setbacks and gateway widths", SurroundTests.CheckInvalidInputs);
 
         return runner.Run();
     }
@@ -149,7 +156,9 @@ internal static class Demo1RectangularTests
         Refuses("ForestMakerSpeciesMixInvalid", () => Make(oak: 51, beech: 50));
         Refuses("ForestMakerSpeciesMixInvalid", () => Make(oak: -1));
         Refuses("ForestMakerSpeciesMixInvalid", () => Make(beech: -1));
-        Refuses("ForestMakerLaneGridAlignment", () => Make(width: 33, lanes: 8));
+        Make(width: 33, lanes: 8);
+        Refuses("ForestMakerLaneGridAlignment",
+            () => (Make(width: 33, lanes: 8) with { RectangularBoundaryCellOwnership = false }).RequireValid());
         Refuses("ForestMakerStemCapExceeded", () => Make(width: 120, length: 120));
 
         var nearCap = ForestMakerGenerator.Generate(Make(width: 120, length: 119, lanes: 8));
@@ -162,7 +171,7 @@ internal static class Demo1RectangularTests
 
     private static void CheckMatureEdgeValidation()
     {
-        var plain = Recipe(new Size("Small", 40, 40, 2), edges: false);
+        var plain = Recipe(new Size("Small", 40, 40, 2), edges: false) with { RectangularBoundaryCellOwnership = false };
         var customMix = SpeciesMoistureTable.SpeciesIds
             .Select(id => new SpeciesMixEntry(id, id == SpeciesMoistureTable.SitkaSpruce ? 100 : 0)).ToArray();
         var customWoodland = new CustomWoodlandRecipe(
@@ -172,27 +181,165 @@ internal static class Demo1RectangularTests
         {
             CustomWoodland = customWoodland, SpeciesMix = ForestMakerSpeciesMix.CustomWoodland, OakPercent = 0, BeechPercent = 0,
         };
-        CheckMatureEdgeRefusal(custom, "CustomWoodlandInvalid");
+        Func<ForestMakerRecipe, ForestMakerRecipe>[] optIns =
+        [
+            recipe => recipe with { IncludeMatureEdgeBroadleaves = true },
+            recipe => recipe with { RectangularBoundaryCellOwnership = true },
+        ];
+        foreach (var optIn in optIns)
+        {
+            CheckOptInRefusal(custom, optIn, "CustomWoodlandInvalid");
 
-        foreach (var speciesMix in new[] { ForestMakerSpeciesMix.PureSitka, ForestMakerSpeciesMix.SitkaPlusEdgeBroadleaves })
-            CheckMatureEdgeRefusal(plain with { SpeciesMix = speciesMix, OakPercent = 0, BeechPercent = 0 },
-                "ForestMakerSpeciesMixInvalid");
+            foreach (var speciesMix in new[] { ForestMakerSpeciesMix.PureSitka, ForestMakerSpeciesMix.SitkaPlusEdgeBroadleaves })
+                CheckOptInRefusal(plain with { SpeciesMix = speciesMix, OakPercent = 0, BeechPercent = 0 }, optIn,
+                    "ForestMakerSpeciesMixInvalid");
 
-        CheckMatureEdgeRefusal(ForestMakerPresets.PureSitka064, "ForestMakerPresetMismatch");
+            CheckOptInRefusal(ForestMakerPresets.PureSitka064, optIn, "ForestMakerPresetMismatch");
+        }
     }
 
-    private static void CheckMatureEdgeRefusal(ForestMakerRecipe unmodified, string code)
+    private static void CheckOptInRefusal(ForestMakerRecipe unmodified, Func<ForestMakerRecipe, ForestMakerRecipe> optIn,
+        string code)
     {
         unmodified.RequireValid();
-        var withEdges = unmodified with { IncludeMatureEdgeBroadleaves = true };
-        Refuses(code, () => withEdges.RequireValid());
-        Refuses(code, () => ForestMakerRecipe.Decode(withEdges.CanonicalBytes()));
+        var withOptIn = optIn(unmodified);
+        Refuses(code, () => withOptIn.RequireValid());
+        Refuses(code, () => ForestMakerRecipe.Decode(withOptIn.CanonicalBytes()));
+    }
+
+    private static void CheckBoundaryOwnershipAcrossRange()
+    {
+        const int length = 40;
+        int ruleUsed = 0;
+        for (int width = ForestMakerBounds.MinSideM; width <= ForestMakerBounds.MaxSideM; width++)
+        for (int racks = ForestMakerBounds.MinLanes; racks <= ForestMakerBounds.MaxLanes; racks++)
+        {
+            long widthMm = width * 1_000L;
+            bool legacyGridValid = true;
+            try
+            {
+                ForestMakerGenerator.RequireGridAlignment(widthMm, racks);
+            }
+            catch (P1Refusal refusal) when (refusal.Code == "ForestMakerLaneGridAlignment")
+            {
+                legacyGridValid = false;
+                ruleUsed++;
+            }
+
+            var legacyLanes = ForestMakerGenerator.LaneRectangles(widthMm, length * 1_000L, racks);
+            foreach (bool edges in new[] { false, true })
+            {
+                string where = $"{width} x {length} m, {racks} racks, edges {edges}";
+                var generated = ForestMakerGenerator.Generate(Recipe(new Size(where, width, length, racks), edges));
+                var areas = generated.Experiment.Areas;
+                Equal(racks, areas.Count, $"{where}: rack count");
+                Equal((width * length * 2_100 + 5_000) / 10_000, generated.TotalStems, $"{where}: exact stocking (rounded half up)");
+                Equal(generated.TotalStems, areas.Sum(area => area.Trees.Count), $"{where}: no dropped stems");
+                Equal(generated.TotalStems, areas.SelectMany(area => area.Trees).Select(tree => tree.TreeId)
+                    .Distinct(StringComparer.Ordinal).Count(), $"{where}: no duplicated tree IDs");
+                Equal(generated.TotalStems, areas.SelectMany(area => area.Trees)
+                    .Select(tree => (tree.XMm, tree.YMm)).Distinct().Count(), $"{where}: no duplicated stem positions");
+                foreach (var area in areas)
+                    Check(area.Trees.All(tree => MultiAreaGeometry.StrictlyInside(area.PolygonMm, new(tree.XMm, tree.YMm))),
+                        $"{where}: every stem of {area.AreaId} is strictly inside its rack");
+
+                // Racks tile the plot edge to edge; boundaries that already avoided cell centres are not moved.
+                Equal(0L, areas[0].PolygonMm.Min(point => point.XMm), $"{where}: west edge");
+                Equal(widthMm, areas[^1].PolygonMm.Max(point => point.XMm), $"{where}: east edge");
+                for (int i = 0; i < racks; i++)
+                {
+                    long west = areas[i].PolygonMm.Min(point => point.XMm);
+                    long east = areas[i].PolygonMm.Max(point => point.XMm);
+                    if (i > 0)
+                        Equal(areas[i - 1].PolygonMm.Max(point => point.XMm), west, $"{where}: racks {i - 1} and {i} share a boundary");
+                    Check(legacyLanes[i].X0Mm <= west && west <= legacyLanes[i].X0Mm + 1, $"{where}: rack {i} west edge moves at most 1 mm east");
+                    Check(legacyLanes[i].X1Mm <= east && east <= legacyLanes[i].X1Mm + 1, $"{where}: rack {i} east edge moves at most 1 mm east");
+                    if (legacyGridValid)
+                        Check(areas[i].PolygonMm.SequenceEqual(legacyLanes[i].Polygon), $"{where}: aligned rack {i} keeps the legacy polygon");
+                }
+
+                CheckEveryGridColumnHasOneOwner(areas, widthMm, ForestMakerBounds.MicroCellSizeMm, $"{where}: micro-cell");
+                CheckEveryGridColumnHasOneOwner(areas, widthMm, ForestMakerBounds.LightCellSizeMm, $"{where}: light-cell");
+            }
+        }
+
+        Check(ruleUsed > 0, "The range includes combinations the legacy grid rule refuses");
+    }
+
+    /// <summary>Each cell-centre column inside the plot lies strictly inside exactly one rack polygon (racks span the full length).</summary>
+    private static void CheckEveryGridColumnHasOneOwner(IReadOnlyList<MultiAreaDefinition> areas, long widthMm, long cellMm, string what)
+    {
+        long y = areas[0].PolygonMm.Max(point => point.YMm) / 2;
+        for (long x = cellMm / 2; x < widthMm; x += cellMm)
+        {
+            var centre = new MillimetrePoint(x, y);
+            int owners = areas.Count(area => MultiAreaGeometry.StrictlyInside(area.PolygonMm, centre));
+            Equal(1, owners, $"{what} centre at x={x} mm has one owning rack");
+        }
+    }
+
+    private static void CheckBoundaryOwnershipRule()
+    {
+        // 33 m / 8: floor boundary 1 is at 4,125 mm, a micro-cell centre. 30 m / 8: floor boundary 1 is at 3,750 mm,
+        // a light-cell centre. In both cases the western rack owns the cell and the boundary sits 1 mm east of it.
+        foreach (var (width, racks, centreMm) in new[] { (33, 8, 4_125L), (30, 8, 3_750L) })
+        {
+            long widthMm = width * 1_000L;
+            Equal(centreMm, ForestMakerGenerator.LaneBoundaryMm(widthMm, racks, 1, westernRackOwnsCentredCells: false),
+                "Legacy floor boundary");
+            Equal(centreMm + 1, ForestMakerGenerator.LaneBoundaryMm(widthMm, racks, 1, westernRackOwnsCentredCells: true),
+                "Owned boundary sits 1 mm east");
+            Equal(0L, ForestMakerGenerator.LaneBoundaryMm(widthMm, racks, 0, westernRackOwnsCentredCells: true), "West edge fixed");
+            Equal(widthMm, ForestMakerGenerator.LaneBoundaryMm(widthMm, racks, racks, westernRackOwnsCentredCells: true),
+                "East edge fixed");
+
+            var size = new Size($"{width} m / {racks}", width, 40, racks);
+            var first = ForestMakerGenerator.Generate(Recipe(size, edges: true));
+            var second = ForestMakerGenerator.Generate(Recipe(size, edges: true));
+            var centre = new MillimetrePoint(centreMm, 20_000);
+            Check(MultiAreaGeometry.StrictlyInside(first.Experiment.Areas[0].PolygonMm, centre), "The western rack owns the centred cell");
+            Check(!MultiAreaGeometry.StrictlyInside(first.Experiment.Areas[1].PolygonMm, centre), "The eastern rack does not own it");
+            Equal(first.ContentHash, second.ContentHash, "Owned layout repeats exactly");
+            for (int i = 0; i < racks; i++)
+                Check(first.Experiment.Areas[i].PolygonMm.SequenceEqual(second.Experiment.Areas[i].PolygonMm),
+                    $"Rack {i} polygon repeats exactly");
+
+            var anchors = RectangularSurroundAnchors.Create(width, 40, racks,
+                gatewayWidthMetres: SurroundTests.DefaultGatewayThatFits(width, racks));
+            for (int i = 0; i < racks; i++)
+            {
+                var polygon = first.Experiment.Areas[i].PolygonMm;
+                double midpoint = (polygon.Min(point => point.XMm) + polygon.Max(point => point.XMm)) / 2_000.0;
+                Equal(midpoint, anchors.RackEndAlignmentPoints[i].South.X, $"Rack {i} anchor matches the owned layout");
+            }
+
+            // Legacy recipes never use the rule: the same plot without the flag is still refused, and the flag is
+            // recorded in the recipe so a save regenerates the owned layout.
+            var legacy = Recipe(size, edges: true) with { RectangularBoundaryCellOwnership = false };
+            Refuses("ForestMakerLaneGridAlignment", () => legacy.RequireValid());
+            Refuses("ForestMakerLaneGridAlignment", () => ForestMakerGenerator.Generate(legacy));
+            Refuses("ForestMakerLaneGridAlignment", () => ForestMakerGenerator.RequireGridAlignment(widthMm, racks));
+            Equal(Recipe(size, edges: true), ForestMakerRecipe.Decode(Recipe(size, edges: true).CanonicalBytes()),
+                "The ownership flag round trips");
+        }
+
+        // Unflagged lane geometry and quotas are byte-for-byte the original floor arithmetic.
+        for (int racks = ForestMakerBounds.MinLanes; racks <= ForestMakerBounds.MaxLanes; racks++)
+        {
+            var lanes = ForestMakerGenerator.LaneRectangles(40_000, 40_000, racks);
+            for (int i = 0; i < racks; i++)
+            {
+                Equal(i * 40_000L / racks, lanes[i].X0Mm, "Legacy west edge");
+                Equal((i + 1) * 40_000L / racks, lanes[i].X1Mm, "Legacy east edge");
+            }
+        }
     }
 
     private static void CheckSurround(Size size)
     {
-        var anchors = RectangularSurroundAnchors.Create(size.Width, size.Length, size.Racks);
-        SurroundTests.CheckGeometry(anchors, size.Width, size.Length, size.Racks, 2, 4);
+        double gateway = SurroundTests.DefaultGatewayThatFits(size.Width, size.Racks);
+        var anchors = RectangularSurroundAnchors.Create(size.Width, size.Length, size.Racks, gatewayWidthMetres: gateway);
+        SurroundTests.CheckGeometry(anchors, size.Width, size.Length, size.Racks, 2, gateway);
 
         foreach (bool edges in new[] { false, true })
         {
@@ -240,6 +387,13 @@ internal static class Demo1RectangularTests
         Equal(0.2f, first.ReadStage5View().Options.BackgroundBrowsePressure, "Standard deer browsing");
         Check(generated.Recipe.JayWindstorms is null, "The generated recipe has no jay or windstorm options");
         Equal(edges, generated.Recipe.IncludeMatureEdgeBroadleaves, "The session uses the requested mature-edge option");
+
+        // Every 2.5 m ground cell whose centre is inside the plot belongs to exactly one rack.
+        var stage5Cells = first.ReadStage5View().Areas.SelectMany(area => area.Cells).Select(cell => (cell.Column, cell.Row)).ToArray();
+        int columns = (int)((size.Width * 1_000L - 1_250 + 2_499) / 2_500);
+        int rows = (int)((size.Length * 1_000L - 1_250 + 2_499) / 2_500);
+        Equal(columns * rows, stage5Cells.Length, "No ground cell is dropped at a rack boundary");
+        Equal(stage5Cells.Length, stage5Cells.Distinct().Count(), "No ground cell is owned by two racks");
 
         var previous = first.ReadView();
         Equal(edges ? 8 : 0, previous.Areas.SelectMany(area => area.Trees).Count(tree => tree.AgeYears == 60),
@@ -319,20 +473,31 @@ internal static class Demo1RectangularTests
         var size = new Size("Small", 40, 40, 2);
         var plain = Recipe(size, false);
         var withEdges = Recipe(size, true);
+        var legacy = plain with { RectangularBoundaryCellOwnership = false };
+        var legacyEdges = withEdges with { RectangularBoundaryCellOwnership = false };
         string plainJson = Encoding.UTF8.GetString(plain.CanonicalBytes());
         string edgeJson = Encoding.UTF8.GetString(withEdges.CanonicalBytes());
+        string legacyJson = Encoding.UTF8.GetString(legacy.CanonicalBytes());
+        string legacyEdgeJson = Encoding.UTF8.GetString(legacyEdges.CanonicalBytes());
         const string trueFlag = "\"includeMatureEdgeBroadleaves\":true";
-        Equal(plainJson[..^1] + "," + trueFlag + "}", edgeJson, "Only the true key is appended");
-        Equal(plain, ForestMakerRecipe.Decode(plain.CanonicalBytes()), "An absent flag decodes as false");
-        Equal(withEdges, ForestMakerRecipe.Decode(withEdges.CanonicalBytes()), "The true flag round trips");
-        Check(plain.RecipeHash() != withEdges.RecipeHash(), "The opt-in participates in the recipe hash");
+        const string ownershipFlag = "\"rectangularBoundaryCellOwnership\":true";
+        Equal(legacyJson[..^1] + "," + trueFlag + "}", legacyEdgeJson, "Only the true mature-edge key is appended");
+        Equal(legacyJson[..^1] + "," + ownershipFlag + "}", plainJson, "Only the true ownership key is appended");
+        Equal(legacyJson[..^1] + "," + trueFlag + "," + ownershipFlag + "}", edgeJson, "The ownership key follows the mature-edge key");
+        foreach (var recipe in new[] { plain, withEdges, legacy, legacyEdges })
+            Equal(recipe, ForestMakerRecipe.Decode(recipe.CanonicalBytes()), "Absent flags decode as false and true flags round trip");
+        Check(legacy.RecipeHash() != legacyEdges.RecipeHash(), "The mature-edge opt-in participates in the recipe hash");
+        Check(legacy.RecipeHash() != plain.RecipeHash(), "The ownership flag participates in the recipe hash");
 
-        CheckDecodeRefusal("ForestMakerRecipeNotCanonical", plainJson[..^1] + ",\"includeMatureEdgeBroadleaves\":false}");
-        CheckDecodeRefusal("SchemaInvalid", plainJson[..^1] + ",\"includeMatureEdgeBroadleaves\":1}");
-        CheckDecodeRefusal("ForestMakerRecipeNotCanonical", "{" + trueFlag + "," + plainJson[1..]);
+        CheckDecodeRefusal("ForestMakerRecipeNotCanonical", legacyJson[..^1] + ",\"includeMatureEdgeBroadleaves\":false}");
+        CheckDecodeRefusal("SchemaInvalid", legacyJson[..^1] + ",\"includeMatureEdgeBroadleaves\":1}");
+        CheckDecodeRefusal("ForestMakerRecipeNotCanonical", "{" + trueFlag + "," + legacyJson[1..]);
+        CheckDecodeRefusal("ForestMakerRecipeNotCanonical", legacyJson[..^1] + ",\"rectangularBoundaryCellOwnership\":false}");
+        CheckDecodeRefusal("SchemaInvalid", legacyJson[..^1] + ",\"rectangularBoundaryCellOwnership\":1}");
+        CheckDecodeRefusal("ForestMakerRecipeNotCanonical", legacyJson[..^1] + "," + ownershipFlag + "," + trueFlag + "}");
 
-        byte[] legacyFalse = Encoding.UTF8.GetBytes(plainJson[..^1] + ",\"clearYear0RackCorridor\":false}");
-        Equal(plain, ForestMakerRecipe.Decode(StrictJson.Parse(legacyFalse)), "Parsed legacy false clearance is still accepted");
+        byte[] legacyFalse = Encoding.UTF8.GetBytes(legacyJson[..^1] + ",\"clearYear0RackCorridor\":false}");
+        Equal(legacy, ForestMakerRecipe.Decode(StrictJson.Parse(legacyFalse)), "Parsed legacy false clearance is still accepted");
         Refuses("ForestMakerRecipeNotCanonical", () => ForestMakerRecipe.Decode(legacyFalse));
     }
 

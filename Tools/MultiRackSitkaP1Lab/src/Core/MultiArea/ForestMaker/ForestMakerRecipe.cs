@@ -122,6 +122,15 @@ internal sealed record ForestMakerRecipe(
     /// </summary>
     internal bool IncludeMatureEdgeBroadleaves { get; init; }
 
+    /// <summary>
+    /// Demo 1 rectangular rack layout: an interior rack boundary that would fall exactly on a 2.5 m light-cell or
+    /// 0.25 m micro-cell centre moves 1 mm east, so the western rack owns that cell (see
+    /// <see cref="ForestMakerGenerator.LaneBoundaryMm"/>). This lets every in-range rectangle and rack count generate.
+    /// Valid only on a rectangular CustomSplit recipe; false keeps the original boundaries and grid refusal exactly.
+    /// The canonical key is present only when true.
+    /// </summary>
+    internal bool RectangularBoundaryCellOwnership { get; init; }
+
     private static readonly string[] LegacyCanonicalKeys =
     {
         "generatorId",
@@ -141,6 +150,8 @@ internal sealed record ForestMakerRecipe(
     private const string ClearYear0RackCorridorKey = "clearYear0RackCorridor";
 
     private const string MatureEdgeBroadleavesKey = "includeMatureEdgeBroadleaves";
+
+    private const string BoundaryCellOwnershipKey = "rectangularBoundaryCellOwnership";
 
     internal long WidthMm => WidthM * 1_000L;
     internal long LengthMm => LengthM * 1_000L;
@@ -183,6 +194,9 @@ internal sealed record ForestMakerRecipe(
             if (IncludeMatureEdgeBroadleaves)
                 throw new P1Refusal("CustomWoodlandInvalid",
                     "includeMatureEdgeBroadleaves applies only to rectangular CustomSplit recipes");
+            if (RectangularBoundaryCellOwnership)
+                throw new P1Refusal("CustomWoodlandInvalid",
+                    "rectangularBoundaryCellOwnership applies only to rectangular CustomSplit recipes");
             if (PresetId is not null)
                 throw new P1Refusal("CustomWoodlandInvalid", "a custom woodland cannot also name a preset");
             if (SpeciesMix != ForestMakerSpeciesMix.CustomWoodland || OakPercent != 0 || BeechPercent != 0)
@@ -232,6 +246,11 @@ internal sealed record ForestMakerRecipe(
             throw new P1Refusal("ForestMakerSpeciesMixInvalid",
                 "includeMatureEdgeBroadleaves requires the rectangular CustomSplit species mix");
 
+        // So does the Demo 1 boundary ownership rule.
+        if (RectangularBoundaryCellOwnership && SpeciesMix != ForestMakerSpeciesMix.CustomSplit)
+            throw new P1Refusal("ForestMakerSpeciesMixInvalid",
+                "rectangularBoundaryCellOwnership requires the rectangular CustomSplit species mix");
+
         // The Scenario 2 pocket layout is designed for its own stand, so the mix is never offered as a custom recipe.
         if (SpeciesMix == ForestMakerSpeciesMix.WorkingMixedForest &&
             !string.Equals(PresetId, WorkingMixedForestPreset.PresetId, StringComparison.Ordinal))
@@ -273,8 +292,13 @@ internal sealed record ForestMakerRecipe(
                 string.Create(CultureInfo.InvariantCulture,
                     $"derived total stems {totalStems} exceeds the hard cap of {ForestMakerBounds.MaxLivingStems} living stems"));
 
-        ForestMakerGenerator.RequireGridAlignment(WidthMm, LaneCount);
-        int[] quotas = ForestMakerGenerator.ComputeLaneQuotas(totalStems, WidthMm, LaneCount);
+        // Without the Demo 1 rule the original refusal applies unchanged. With it, the same rule is checked on the
+        // boundaries the rule actually produces.
+        if (RectangularBoundaryCellOwnership)
+            ForestMakerGenerator.RequireOwnedBoundariesOffCellCentres(WidthMm, LaneCount);
+        else
+            ForestMakerGenerator.RequireGridAlignment(WidthMm, LaneCount);
+        int[] quotas = ForestMakerGenerator.ComputeLaneQuotas(totalStems, WidthMm, LaneCount, RectangularBoundaryCellOwnership);
         ForestMakerGenerator.RequireNonEmptyQuotas(quotas);
 
         return this;
@@ -332,6 +356,9 @@ internal sealed record ForestMakerRecipe(
         if (IncludeMatureEdgeBroadleaves)
             writer.Bool(MatureEdgeBroadleavesKey, true);
 
+        if (RectangularBoundaryCellOwnership)
+            writer.Bool(BoundaryCellOwnershipKey, true);
+
         writer.EndObject();
     }
 
@@ -362,7 +389,7 @@ internal sealed record ForestMakerRecipe(
 
     /// <summary>
     /// Strict decode from a parsed <see cref="JNode"/>, enforcing key set, key order, and full validation.
-    /// The mature-edge key may appear only with a true value. For compatibility, this overload still accepts an
+    /// The mature-edge and boundary-ownership keys may appear only with a true value. For compatibility, this overload still accepts an
     /// explicit false clearance key when the recipe is otherwise valid. The byte overload refuses that encoding.
     /// </summary>
     internal static ForestMakerRecipe Decode(JNode node)
@@ -373,6 +400,8 @@ internal sealed record ForestMakerRecipe(
             string.Equals(pair.Key, ClearYear0RackCorridorKey, StringComparison.Ordinal));
         bool hasMatureEdgeBroadleaves = node is JObj edgeProbe && edgeProbe.Props.Any(pair =>
             string.Equals(pair.Key, MatureEdgeBroadleavesKey, StringComparison.Ordinal));
+        bool hasBoundaryOwnership = node is JObj ownershipProbe && ownershipProbe.Props.Any(pair =>
+            string.Equals(pair.Key, BoundaryCellOwnershipKey, StringComparison.Ordinal));
         var keyList = new List<string>(LegacyCanonicalKeys);
         if (hasCustom)
             keyList.Add("customWoodland");
@@ -380,6 +409,8 @@ internal sealed record ForestMakerRecipe(
             keyList.Add(ClearYear0RackCorridorKey);
         if (hasMatureEdgeBroadleaves)
             keyList.Add(MatureEdgeBroadleavesKey);
+        if (hasBoundaryOwnership)
+            keyList.Add(BoundaryCellOwnershipKey);
         string[] keys = keyList.ToArray();
         var map = J.Keys(node, "recipe", keys);
         var obj = (JObj)node;
@@ -429,6 +460,13 @@ internal sealed record ForestMakerRecipe(
         if (hasMatureEdgeBroadleaves && !includeMatureEdgeBroadleaves)
             throw new P1Refusal("ForestMakerRecipeNotCanonical", "forest-maker recipe bytes are not in canonical form");
 
+        bool boundaryCellOwnership = hasBoundaryOwnership
+            && (map[BoundaryCellOwnershipKey] is JBool ownershipFlag
+                ? ownershipFlag.Value
+                : throw new P1Refusal("SchemaInvalid", "recipe.rectangularBoundaryCellOwnership must be a boolean"));
+        if (hasBoundaryOwnership && !boundaryCellOwnership)
+            throw new P1Refusal("ForestMakerRecipeNotCanonical", "forest-maker recipe bytes are not in canonical form");
+
         var recipe = new ForestMakerRecipe(
             generatorId,
             (int)generatorVersionRaw,
@@ -446,6 +484,7 @@ internal sealed record ForestMakerRecipe(
             CustomWoodland = custom,
             ClearYear0RackCorridor = clearYear0RackCorridor,
             IncludeMatureEdgeBroadleaves = includeMatureEdgeBroadleaves,
+            RectangularBoundaryCellOwnership = boundaryCellOwnership,
         };
 
         recipe.RequireValid();

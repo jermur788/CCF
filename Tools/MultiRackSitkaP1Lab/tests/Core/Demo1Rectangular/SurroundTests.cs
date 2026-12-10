@@ -7,21 +7,14 @@ internal static class SurroundTests
 {
     internal static void CheckAllSizes()
     {
+        // The Demo 1 boundary ownership rule gives every in-range width and rack count a valid layout.
         for (int width = 30; width <= 120; width++)
         for (int racks = 2; racks <= 8; racks++)
+        for (int length = 30; length <= 120; length++)
         {
-            try
-            {
-                ForestMakerGenerator.RequireGridAlignment(width * 1_000L, racks);
-            }
-            catch (P1Refusal refusal) when (refusal.Code == "ForestMakerLaneGridAlignment")
-            {
-                Refuses(refusal.Code, () => RectangularSurroundAnchors.Create(width, 40, racks));
-                continue;
-            }
-
-            for (int length = 30; length <= 120; length++)
-                CheckGeometry(RectangularSurroundAnchors.Create(width, length, racks), width, length, racks, 2, 4);
+            double gateway = DefaultGatewayThatFits(width, racks);
+            CheckGeometry(RectangularSurroundAnchors.Create(width, length, racks, gatewayWidthMetres: gateway),
+                width, length, racks, 2, gateway);
         }
 
         var tie = RectangularSurroundAnchors.Create(40, 40, 2);
@@ -38,6 +31,12 @@ internal static class SurroundTests
         CheckGeometry(atLimits, 60, 80, 3, 30, 20);
         var narrowRack = RectangularSurroundAnchors.Create(32, 40, 8);
         CheckGeometry(narrowRack, 32, 40, 8, 2, 4);
+        // These floor boundaries land on cell centres; the owned layout still derives a surround.
+        foreach (int width in new[] { 30, 31, 33 })
+        {
+            double gateway = DefaultGatewayThatFits(width, 8);
+            CheckGeometry(RectangularSurroundAnchors.Create(width, 40, 8, gatewayWidthMetres: gateway), width, 40, 8, 2, gateway);
+        }
     }
 
     internal static void CheckInvalidInputs()
@@ -45,19 +44,24 @@ internal static class SurroundTests
         Refuses("ForestMakerWidthOutOfRange", () => RectangularSurroundAnchors.Create(29, 40, 2));
         Refuses("ForestMakerLengthOutOfRange", () => RectangularSurroundAnchors.Create(40, 121, 2));
         Refuses("ForestMakerLaneCountOutOfRange", () => RectangularSurroundAnchors.Create(40, 40, 9));
-        foreach (int width in new[] { 30, 31, 33 })
-            Refuses("ForestMakerLaneGridAlignment", () => RectangularSurroundAnchors.Create(width, 40, 8));
-
         foreach (double setback in new[] { double.NaN, double.PositiveInfinity, -1, 0, double.Epsilon, 30.01 })
             Refuses("RectangularSurroundSetbackOutOfRange",
                 () => RectangularSurroundAnchors.Create(60, 80, 3, setbackMetres: setback));
 
-        foreach (double width in new[] { double.NaN, double.PositiveInfinity, -1, 0, 20.001, 60 })
+        // double.Epsilon is positive and fits the rack, but 30 - eps/2 and 30 + eps/2 both round to 30.0.
+        foreach (double width in new[] { double.NaN, double.PositiveInfinity, -1, 0, double.Epsilon, 20.001, 60 })
             Refuses("RectangularSurroundGatewayWidthOutOfRange",
                 () => RectangularSurroundAnchors.Create(60, 80, 3, gatewayWidthMetres: width));
         Refuses("RectangularSurroundGatewayWidthOutOfRange",
             () => RectangularSurroundAnchors.Create(32, 40, 8, gatewayWidthMetres: 4.001));
     }
+
+    /// <summary>
+    /// The default 4 m gateway, or 3 m where racks are narrower than 4 m (30 and 31 m plots with 8 racks); the gateway
+    /// must fit inside its rack.
+    /// </summary>
+    internal static double DefaultGatewayThatFits(int width, int racks) =>
+        width < RectangularSurroundAnchors.DefaultGatewayWidthMetres * racks ? 3 : RectangularSurroundAnchors.DefaultGatewayWidthMetres;
 
     internal static void CheckGeometry(RectangularSurroundAnchors anchors, int width, int length, int racks,
         double setback, double gatewayWidth)
