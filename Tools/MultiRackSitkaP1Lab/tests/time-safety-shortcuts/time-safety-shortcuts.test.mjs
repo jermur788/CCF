@@ -261,8 +261,9 @@ check('Q01 the ? card lists the locked key map exactly', () => {
   assert.match(rows.get('Spacebar'), /focus stays on the map/);
   assert.match(rows.get('Esc'), /opens on Cancel, and Esc cancels it/);
   // Accurate time copy: no shortcut key moves time, but Enter / Space press a time button the player deliberately focused.
-  assert.match(rows.get('Advance Year'), /Time moves only from the Advance Year and Skip to Review buttons/);
-  assert.match(rows.get('Advance Year'), /neither has a keyboard shortcut/);
+  assert.match(rows.get('Advance Year'), /Time moves only from the Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles buttons/);
+  assert.match(rows.get('Advance Year'), /none of them has a keyboard shortcut/);
+  assert.match(rows.get('Advance Year'), /Skip to Review and both Skip cycles buttons ask you to confirm/);
   assert.match(rows.get('Advance Year'), /deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map/);
   const all = SHORTCUTS.map(([k, t]) => k + ' :: ' + t).join('\n');
   assert.ok(!/Time never moves from a key press|never moves from a key/i.test(all), 'the ? card never claims a key press cannot move time');
@@ -329,7 +330,8 @@ check('T03 "Just show me the controls" names the locked keys and the right-click
   assert.match(step(CONTROLS, 'select-rack').how, /X turns crown see-through on and off in the stand view/);
   const advance = step(CONTROLS, 'advance-history').how;
   assert.ok(!/Time never moves from a key press/.test(advance), 'the old overclaim is gone');
-  assert.match(advance, /Time moves only from the Advance Year and Skip to Review buttons; neither has a keyboard shortcut/);
+  assert.match(advance, /Time moves only from the Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles buttons; none of them has a keyboard shortcut/);
+  assert.match(advance, /Skip 2 cycles and Skip 3 cycles, which also ask first/);
   assert.match(advance, /If you deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map/);
   assert.deepEqual(CONTROLS.steps.map((s) => s.id), ['select-rack', 'lenses-tools', 'crop-and-competitors', 'review-approve', 'execute', 'advance-history'],
     'the six step ids are unchanged');
@@ -703,11 +705,13 @@ checkAsync('H05b Z undoes "Remove Fell Mark & Set as Crop Tree" as one mark: un-
   };
   const setup = (refuseCrop, withReason = true) => {
     freshWoodland();
+    state.economy = null;
     state.view.pending = withReason ? [{ areaId: 'r1', treeId: 'P1', reason: 'Release C1' }] : [];
     bindings.run = engine(refuseCrop);
     bindings.sendCropMark = unCrop;
   };
   const settle = async () => { for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
+  const NO_KEEP = { disposition: null, dispositionLabel: null, executor: null };
   try {
     // Both halves succeed: Z takes the Crop mark off FIRST, then puts P1 back as a pending Fell with the player's own reason.
     setup(false);
@@ -719,7 +723,38 @@ checkAsync('H05b Z undoes "Remove Fell Mark & Set as Crop Tree" as one mark: un-
     press({ key: 'z' });
     await settle();
     assert.deepEqual(calls.filter(([n]) => n === 'sendCropMark' || n === 'restorePendingFell').map((c) => c.slice(0, 5)),
-      [['sendCropMark', 'r1', 'P1', false, true], ['restorePendingFell', 'r1', 'P1', 'Release C1']], 'un-crop, then re-add the pending Fell');
+      [['sendCropMark', 'r1', 'P1', false, true], ['restorePendingFell', 'r1', 'P1', 'Release C1', NO_KEEP]],
+      'un-crop, then re-add the pending Fell (default disposition and executor: nothing extra to restore)');
+
+    // Repair 2: the order's felling disposition and executor are read BEFORE the order is removed (the engine drops them with
+    // it) from the same economy view the Work Plan buttons use, and Z hands them to restorePendingFell.
+    for (const [disposition, dispositionLabel] of [['KeepForUse', 'Keep for Own Use'], ['LeaveAsDeadwood', 'Leave as Deadwood']]) {
+      setup(false);
+      state.economy = {
+        pendingFellDispositions: [{ areaId: 'r1', treeId: 'P1', disposition, dispositionLabel }, { areaId: 'r1', treeId: 'K1', disposition: 'KeepForUse' }],
+        pendingOrderExecutors: [{ kind: 'Fell', areaId: 'r1', targetKey: 'P1', executor: 'Landowner' }],
+      };
+      await main.removeFellThenCrop('r1', 'P1');
+      assert.deepEqual({ d: state.markUndo[0].disposition, l: state.markUndo[0].dispositionLabel, e: state.markUndo[0].executor },
+        { d: disposition, l: dispositionLabel, e: 'Landowner' }, 'captured before the remove');
+      state.economy = { pendingFellDispositions: [], pendingOrderExecutors: [] }; // what the engine reports after the remove
+      resetCalls();
+      press({ key: 'z' });
+      await settle();
+      assert.deepEqual(callsOf('restorePendingFell').map((c) => c.slice(1)),
+        [['r1', 'P1', 'Release C1', { disposition, dispositionLabel, executor: 'Landowner' }]], disposition + ' is handed to the restore');
+    }
+    // The engine defaults (Sell & Extract, an explicit Contractor) are recorded as null: nothing to restore.
+    setup(false);
+    state.economy = {
+      pendingFellDispositions: [{ areaId: 'r1', treeId: 'P1', disposition: 'SellAndExtract', dispositionLabel: 'Sell & Extract' }],
+      pendingOrderExecutors: [{ kind: 'Fell', areaId: 'r1', targetKey: 'P1', executor: 'Contractor' }],
+    };
+    await main.removeFellThenCrop('r1', 'P1');
+    resetCalls();
+    press({ key: 'z' });
+    await settle();
+    assert.deepEqual(callsOf('restorePendingFell').map((c) => c.slice(1)), [['r1', 'P1', 'Release C1', NO_KEEP]]);
 
     // The plan was approved in between: nothing is undone (never adds to approved work, never half-undoes).
     setup(false);
@@ -740,7 +775,7 @@ checkAsync('H05b Z undoes "Remove Fell Mark & Set as Crop Tree" as one mark: un-
     press({ key: 'z' });
     await settle();
     assert.equal(callsOf('sendCropMark').length, 0);
-    assert.deepEqual(callsOf('restorePendingFell').map((c) => c.slice(1)), [['r1', 'P1', 'Release C1']]);
+    assert.deepEqual(callsOf('restorePendingFell').map((c) => c.slice(1)), [['r1', 'P1', 'Release C1', NO_KEEP]]);
 
     // The un-crop did not happen (refused): the Fell half is not sent.
     setup(false);
@@ -969,6 +1004,104 @@ checkAsync('F03 sendAdvance focuses the map after a committed year (run() then k
     Object.assign(bindings, saved);
     hooks.renderAll = savedHooks.renderAll;
     hooks.focusMapAfterTimeStep = savedHooks.focus;
+  }
+});
+
+// ---- commands.js: Z's restorePendingFell puts the order back WITH its felling disposition and executor (Repair 2) -----------
+checkAsync('H05c restorePendingFell re-adds the pending Fell, then restores KeepForUse / LeaveAsDeadwood and a set executor; defaults send nothing extra; refusals are announced', async () => {
+  const commandsUrl = new URL('commands.js?restore', multiUrl);
+  const stubs = new Map([['./api.js', ['run', 'announce']]]);
+  const saved = { run: bindings.run, announce: bindings.announce };
+  // A tiny engine with the real defaults: a re-added order starts at SellAndExtract / Contractor (FellingDisposition.cs,
+  // WithoutPendingExecutor). Each command commits (onCommitted) unless its path is listed in `refuse`.
+  let engine;
+  const sent = [];
+  const said = [];
+  const freshEngine = (refuse = []) => {
+    engine = { pending: new Set(), disposition: new Map(), executor: new Map(), refuse: new Set(refuse) };
+    sent.length = 0;
+    said.length = 0;
+  };
+  bindings.run = async (path, body, what, onCommitted) => {
+    sent.push([path, body]);
+    if (engine.refuse.has(path)) return;
+    const key = body.areaId + '/' + (body.treeId || body.targetKey);
+    if (path === 'api/multi/pending/add') engine.pending.add(key);
+    else if (path === 'api/multi/economy/disposition') { if (!engine.pending.has(key)) return; engine.disposition.set(key, body.disposition); }
+    else if (path === 'api/multi/economy/executor') { if (!engine.pending.has(key)) return; engine.executor.set(key, body.executor); }
+    if (onCommitted) onCommitted({});
+  };
+  bindings.announce = (text) => said.push(text);
+  const loader = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const stub = context.parentURL === commandsUrl.href && stubs.has(specifier) && stubFor(stubs, commandsUrl, specifier);
+      return stub ? { url: stub, shortCircuit: true } : nextResolve(specifier, context);
+    },
+  });
+  let commands;
+  try { commands = await import(commandsUrl.href); } finally { loader.deregister(); }
+  const dispositionOf = (key) => engine.disposition.get(key) || 'SellAndExtract';
+  const executorOf = (key) => engine.executor.get(key) || 'Contractor';
+  try {
+    freshWoodland();
+    // Keep for Own Use and Leave as Deadwood come back intact (not silently flipped to Sell & Extract).
+    for (const [disposition, dispositionLabel] of [['KeepForUse', 'Keep for Own Use'], ['LeaveAsDeadwood', 'Leave as Deadwood']]) {
+      freshEngine();
+      await commands.restorePendingFell('r1', 'P1', 'Release C1', { disposition, dispositionLabel, executor: null });
+      assert.deepEqual(sent.map(([path]) => path), ['api/multi/pending/add', 'api/multi/economy/disposition'], 'order first, then its disposition');
+      assert.deepEqual(sent[0][1].reason, 'Release C1');
+      assert.deepEqual({ ...sent[1][1], fence: undefined }, { fence: undefined, areaId: 'r1', treeId: 'P1', disposition });
+      assert.equal(dispositionOf('r1/P1'), disposition, disposition + ' survives the undo');
+      assert.equal(said.length, 1);
+      assert.match(said[0], new RegExp('^Undone: .* is back in the Fell Plan as a pending order with its felling disposition \\(' + dispositionLabel + '\\)\\. Nothing has been cut\\.$'));
+    }
+    // A set executor is restored too, with the same order key the Work Plan uses (kind Fell, targetKey = tree id).
+    freshEngine();
+    await commands.restorePendingFell('r1', 'P1', 'Release C1', { disposition: 'KeepForUse', dispositionLabel: 'Keep for Own Use', executor: 'Landowner' });
+    assert.deepEqual(sent.map(([path]) => path), ['api/multi/pending/add', 'api/multi/economy/disposition', 'api/multi/economy/executor']);
+    assert.deepEqual({ ...sent[2][1], fence: undefined }, { fence: undefined, kind: 'Fell', areaId: 'r1', targetKey: 'P1', executor: 'Landowner' });
+    assert.equal(executorOf('r1/P1'), 'Landowner');
+    assert.equal(dispositionOf('r1/P1'), 'KeepForUse');
+    // The engine defaults (or no captured values) send no disposition and no executor call at all.
+    for (const keep of [undefined, { disposition: null, dispositionLabel: null, executor: null },
+      { disposition: 'SellAndExtract', dispositionLabel: 'Sell & Extract', executor: 'Contractor' }]) {
+      freshEngine();
+      await commands.restorePendingFell('r1', 'P1', 'Release C1', keep);
+      assert.deepEqual(sent.map(([path]) => path), ['api/multi/pending/add'], 'default: nothing to restore');
+      assert.equal(said.length, 1);
+      assert.match(said[0], /^Undone: .* is back in the Fell Plan as a pending order\. Nothing has been cut\.$/);
+    }
+    // The re-add is refused: nothing else is sent and nothing is claimed (run() shows the refusal).
+    freshEngine(['api/multi/pending/add']);
+    await commands.restorePendingFell('r1', 'P1', 'Release C1', { disposition: 'KeepForUse', dispositionLabel: 'Keep for Own Use', executor: null });
+    assert.deepEqual(sent.map(([path]) => path), ['api/multi/pending/add']);
+    assert.equal(said.length, 0);
+    // The disposition restore is refused: the order is back, but the player is told the disposition was NOT put back.
+    freshEngine(['api/multi/economy/disposition']);
+    await commands.restorePendingFell('r1', 'P1', 'Release C1', { disposition: 'LeaveAsDeadwood', dispositionLabel: 'Leave as Deadwood', executor: null });
+    assert.equal(dispositionOf('r1/P1'), 'SellAndExtract');
+    assert.equal(said.length, 1);
+    assert.ok(!/^Undone:/.test(said[0]), 'never reported as a complete undo');
+    assert.match(said[0], /^Partly undone: .* is back in the Fell Plan as a pending order, but the page could not put back its felling disposition \(Leave as Deadwood\)\. Check it in the Work Plan\./);
+    // The executor restore is refused (the engine refuses Fell -> Landowner): the restored disposition and the missing executor are both named.
+    freshEngine(['api/multi/economy/executor']);
+    await commands.restorePendingFell('r1', 'P1', 'Release C1', { disposition: 'KeepForUse', dispositionLabel: 'Keep for Own Use', executor: 'Landowner' });
+    assert.match(said[0], /^Partly undone: .* with its felling disposition \(Keep for Own Use\), but the page could not put back its executor \(Landowner\)\./);
+    // A command whose outcome is unconfirmed locks the page: no further restore is sent and the undo is not claimed.
+    freshEngine();
+    const lockingRun = bindings.run;
+    bindings.run = async (path, body, what, onCommitted) => {
+      if (path === 'api/multi/economy/disposition') { sent.push([path, body]); state.lock = { reason: 'unconfirmed' }; return; }
+      return lockingRun(path, body, what, onCommitted);
+    };
+    await commands.restorePendingFell('r1', 'P1', 'Release C1', { disposition: 'KeepForUse', dispositionLabel: 'Keep for Own Use', executor: 'Landowner' });
+    bindings.run = lockingRun;
+    assert.deepEqual(sent.map(([path]) => path), ['api/multi/pending/add', 'api/multi/economy/disposition'], 'nothing more is sent once locked');
+    assert.match(said[0], /^Partly undone: .*could not put back its felling disposition \(Keep for Own Use\) and its executor \(Landowner\)\./);
+    state.lock = null;
+  } finally {
+    Object.assign(bindings, saved);
+    state.lock = null;
   }
 });
 

@@ -186,7 +186,7 @@
     ['T', 'Snap the 2.5D Stand view between the angled view and straight overhead'],
     ['Tab / Shift + Tab', 'After clicking the map: next / previous Crop candidate when Show Crop Candidates is on; otherwise Habitat candidate when Show Habitat Candidates is on; otherwise marked Crop Tree. Wraps at both ends. Anywhere else Tab moves between controls as usual.'],
     ['History', 'Click History (top right) to open or close the Woodland History drawer. It has no keyboard shortcut.'],
-    ['Advance Year', 'Time moves only from the Advance Year and Skip to Review buttons (top right); neither has a keyboard shortcut, and Skip to Review asks you to confirm. If you deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map.'],
+    ['Advance Year', 'Time moves only from the Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles buttons (top right); none of them has a keyboard shortcut, and Skip to Review and both Skip cycles buttons ask you to confirm. If you deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map.'],
     ['?', 'Open this keyboard shortcuts guide. Press Esc or choose Close to dismiss it.'],
     ['Esc', 'Dismiss topmost layer (Dialog → Pinned explanation → Tutorial highlight → Full legend → History → Tool → Selection). A confirmation dialog opens on Cancel, and Esc cancels it: nothing advances and nothing is discarded.'],
   ]);
@@ -258,7 +258,8 @@
   //          { kind: 'fell', areaId, treeIds }                   (trees the engine added as pending Fell orders)
   //          { kind: 'crop-over-fell', areaId, treeId, treeIds: [treeId], reason, cropped }
   //                                  ("Remove Fell Mark & Set as Crop Tree": the pending Fell order with this reason was removed;
-  //                                   cropped says whether the Crop mark then succeeded)
+  //                                   cropped says whether the Crop mark then succeeded; disposition / dispositionLabel /
+  //                                   executor: the order's non-default felling disposition and executor, else null)
   export function recordMarkUndo(entry) {
     const stamp = markUndoStamp();
     if (!stamp || !entry) return;

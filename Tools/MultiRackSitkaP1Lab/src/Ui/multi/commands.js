@@ -750,10 +750,46 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
 
   // Z (undo) of "Remove Fell Mark & Set as Crop Tree": puts the removed order back as a PENDING Fell order with the player's
   // own reason. main.js only calls it while the plan is not approved; the engine still checks eligibility. Not re-recorded.
-  export function restorePendingFell(areaId, treeId, reason) {
-    if (!areaId || !treeId || !reason || state.batch) return Promise.resolve();
-    return run('api/multi/pending/add', { fence: currentFence(), areaId, treeId, reason }, 'Put ' + treeLabel(treeId) + ' back in the Fell Plan',
-      () => announce('Undone: ' + treeLabel(treeId) + ' is back in the Fell Plan as a pending order. Nothing has been cut.'));
+  // keep: { disposition, dispositionLabel, executor } read off the order before it was removed (null = engine default). The
+  // engine drops both with the order and a re-added order starts at Sell & Extract / Contractor, so a non-default value is
+  // set again with its own ordinary command once the order is back. If one of those is refused or not confirmed, the player
+  // is told exactly what was not put back (run() has already shown why); the undo is never reported as complete.
+  export async function restorePendingFell(areaId, treeId, reason, keep) {
+    if (!areaId || !treeId || !reason || state.batch) return;
+    const name = treeLabel(treeId);
+    let added = false;
+    await run('api/multi/pending/add', { fence: currentFence(), areaId, treeId, reason }, 'Put ' + name + ' back in the Fell Plan',
+      () => { added = true; });
+    if (!added) return; // run() has already said why nothing changed
+    const restored = [];
+    const missing = [];
+    const disposition = keep && keep.disposition && keep.disposition !== 'SellAndExtract' ? keep.disposition : null;
+    if (disposition) {
+      const word = 'its felling disposition (' + (keep.dispositionLabel || disposition) + ')';
+      let set = false;
+      if (!state.lock) {
+        await run('api/multi/economy/disposition', { fence: currentFence(), areaId, treeId, disposition },
+          'Restore the felling disposition of ' + name + ' to ' + disposition, () => { set = true; });
+      }
+      (set ? restored : missing).push(word);
+    }
+    const executor = keep && keep.executor && keep.executor !== 'Contractor' ? keep.executor : null;
+    if (executor) {
+      const word = 'its executor (' + executor + ')';
+      let set = false;
+      if (!state.lock) {
+        await run('api/multi/economy/executor', { fence: currentFence(), kind: 'Fell', areaId, targetKey: treeId, executor },
+          'Restore the executor of ' + name + ' to ' + executor, () => { set = true; });
+      }
+      (set ? restored : missing).push(word);
+    }
+    if (missing.length === 0) {
+      announce('Undone: ' + name + ' is back in the Fell Plan as a pending order' + (restored.length ? ' with ' + restored.join(' and ') : '') +
+        '. Nothing has been cut.');
+    } else {
+      announce('Partly undone: ' + name + ' is back in the Fell Plan as a pending order' + (restored.length ? ' with ' + restored.join(' and ') : '') +
+        ', but the page could not put back ' + missing.join(' and ') + '. Check it in the Work Plan. Nothing has been cut.');
+    }
   }
 
   export function onPruneAdd() {
