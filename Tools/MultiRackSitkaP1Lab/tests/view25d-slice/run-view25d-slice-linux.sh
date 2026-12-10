@@ -2,10 +2,11 @@
 # CCF Multi-2D — Angled 2.5D Stand View slice: native-Linux runner (no Windows node, no wslpath, no Edge).
 # Same server pattern as run-view25d-slice-edge.sh (scratch fixture copy, XDG_DATA_HOME per server, flat + a
 # CCF_TEST_SYNTHETIC_SLOPE server), but everything runs on the Linux node in PATH and a Chromium binary:
-#   1. the deterministic Node unit tests U01-U24 (procedural species / logs, Scots pine, workshop deadwood / regen packs,
+#   1. the deterministic Node unit tests U01-U25 (procedural species / logs, Scots pine, workshop deadwood / regen packs,
 #      the shared opening-introduction helper, the walking path / gravel road layer, the Option 3 countryside surround,
 #      and the playtest fixes: realistic Sitka / oak / beech, earthy central rack vs outside gravel, hedge entrance, badges,
-#      plus the nav / regen slice: Regeneration light overlay, no procedural flash, strategy-game camera controls);
+#      plus the nav / regen slice: Regeneration light overlay, no procedural flash, strategy-game camera controls, and the
+#      Crop Tree inspection inside the stand view);
 #   2. drive-view25d-slice.mjs (EDGE -> Chromium wrapper with --no-sandbox) at each viewport in VIEWPORTS.
 # The driver closes the Three-Page Opening Introduction through its real buttons and bootstraps a blank start through the
 # standard woodland/new path, so a fresh server no longer times out at "fresh 2D load".
@@ -70,6 +71,8 @@ if [[ "${SKIP_UNIT:-0}" != 1 ]]; then
   run_unit U22 test-light-overlay.mjs
   run_unit U23 test-tree-readiness-no-flash.mjs
   run_unit U24 test-camera-controls.mjs
+  # Crop Tree inspection inside the stand view (2026-12-08): fly-in, exact fade restore, disposal over 20 cycles.
+  run_unit U25 test-instand-inspection.mjs
   # Hedgerow Foundation banks (2026-12-09): HEDGEBANK payload, alpha-to-coverage foliage, bank layout through the hedgerow
   # trees, end-caps, ground contact, LOD, disposal and the adapter lifecycle.
   run_unit U26 test-hedgerow-foundation.mjs

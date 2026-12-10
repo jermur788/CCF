@@ -11,6 +11,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
 import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { competitorToggleFor } from './competitor-badges.js';
+import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, VIEW_MODES, applyCameraStep, blockingTreeIds, cameraKeyStep, createInspectionLayer, createMaterialFader, createStandTreeHider, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs, shortestAngleDelta } from './turntable.js';
 
 const DEFAULT_POLAR_RAD = (40 * Math.PI) / 180; // ~40 deg off vertical (within 35-45 deg requirement)
 const DEFAULT_AZIMUTH_RAD = (22 * Math.PI) / 180;
@@ -174,6 +175,46 @@ export function clampToPanLimits(x, z, limits) {
 const SUN_DIRECTION = new Vector3(-0.62, 1.0, 0.38).normalize();
 const SHADOW_MAP_SIZE = 2048;
 
+// ---- Crop Tree inspection: what stays on the floor (pure) -----------------------------------------------------------------
+// While the stand camera inspects one Crop Tree, everything in the stand build fades out except the forest floor and racks
+// (named by geometry.js / paths-road.js) and the engine-ranked competitor badges. The bare ground grid is an unnamed line set.
+const INSPECTION_FLOOR_NAME = /^(ground|floor-scatter|rack-|mg-rack-border|paths-road)/;
+export function isInspectionFloorObject(obj, groundMeshes) {
+  if (!obj) return false;
+  if (groundMeshes && groundMeshes.has(obj)) return true;
+  const name = typeof obj.name === 'string' ? obj.name : '';
+  if (INSPECTION_FLOOR_NAME.test(name)) return true;
+  if (name === 'competitor-badges') return true;
+  return Boolean(obj.isLineSegments && name === '');
+}
+// Which racks a frame draws (the same choice as buildStandScene / updateSurround), as one comparable key.
+export function visibleAreaKeyOf(frame) {
+  if (!frame) return '';
+  const areas = Array.isArray(frame.visibleAreas) && frame.visibleAreas.length > 0 ? frame.visibleAreas : (frame.activeArea ? [frame.activeArea] : []);
+  return areas.map((a) => a && a.areaId).join(',');
+}
+// The only things the inspection fades out as a whole: the management marks (rings, halos, links, symbols), which the
+// inspection's own floor footprints replace. The rest of the stand, the deadwood, the regeneration and the countryside stay
+// exactly as drawn; single trees that stand in the way fade through the inspection layer instead (blockingTreeIds).
+const INSPECTION_MARK_NAME = /^(mg-|crop-halo)/;
+export function isInspectionMarkObject(obj) {
+  const name = obj && typeof obj.name === 'string' ? obj.name : '';
+  return INSPECTION_MARK_NAME.test(name);
+}
+// Re-check which trees stand in the way once the camera has turned or tilted by this much (radians).
+const BLOCKER_REFRESH_RAD = (1 * Math.PI) / 180;
+// From flat 2D the inspection starts straight overhead, turned like the 2D map (west up, north right): with the camera on the
+// east side of its target (azimuth 90 degrees) screen-up points west.
+const MAP_2D_AZIMUTH_RAD = Math.PI / 2;
+// One keyboard orbit / zoom step glides over this long, so a held key moves smoothly instead of in jumps.
+const INSPECTION_KEY_GLIDE_MS = 160;
+// The page's floating controls cover parts of the view: { top, right, bottom, left } in CSS pixels (missing or bad -> 0).
+export function inspectionInsetsOf(insets) {
+  const o = insets && typeof insets === 'object' ? insets : {};
+  const px = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+  return Object.freeze({ top: px(o.top), right: px(o.right), bottom: px(o.bottom), left: px(o.left) });
+}
+
 const byId = (id) => document.getElementById(id);
 
 let activeInstance = null;
@@ -292,6 +333,10 @@ export function createView25dRenderer() {
   let snapTimer = 0; // completion deadline: the snap reaches its end state even when animation frames are slow or absent
   let snapInfo = { snaps: 0, lastFromDeg: null, lastToDeg: null, animating: false };
   let skipChangeDraw = false; // screenshot hook only: see frameWorldPoint
+  // Crop Tree inspection (display only): null, or the live inspection (see openCropInspection). While it is set the stand
+  // takes no picks, no hover, no quick marks and no camera commands from the page, and the stand's asset LOD is held still.
+  let inspection = null;
+  let inspectionCycles = 0; // completed open -> close cycles on this renderer (diagnostics)
 
   const raycaster = new Raycaster();
   const ndc = new Vector2();
@@ -322,6 +367,7 @@ export function createView25dRenderer() {
     camera.bottom = -baseHalfHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
+    if (inspection) applyInspectionViewOffset(inspection); // keep the Crop Tree centred in the free area after a resize
   }
 
   function updateHudReadouts() {
@@ -366,13 +412,19 @@ export function createView25dRenderer() {
   }
 
   function clampControlsTarget() {
+    // Opened from the flat map, the inspection orbits a point above the Crop Tree's ground on purpose: no pan limit or ground
+    // snap while it is open. In the stand view panning works as usual and keeps to the pan limits, but the aim keeps its height
+    // (Whole trees / Floor close-up aim above the floor; snapping it to the ground would jump the picture). The close slides
+    // the aim onto the ground along the line of sight, which changes nothing on screen.
     if (!controls || !currentBuild) return;
+    if (inspection && (!inspection.keepCamera || inspection.flying)) return;
+    const keepHeight = honourFramedTargetY || Boolean(inspection);
     const prevX = controls.target.x;
     const prevY = controls.target.y;
     const prevZ = controls.target.z;
     const { x: nx, z: nz } = clampToPanLimits(prevX, prevZ, cameraPanLimits(currentBuild.bounds, surroundExtentScene));
     // frameWorldPoint may aim at a point above the ground (e.g. canopy level); keep that height for its own update.
-    const ny = honourFramedTargetY ? prevY : sampleTargetGroundY(nx, nz);
+    const ny = keepHeight ? prevY : sampleTargetGroundY(nx, nz);
     const dx = nx - prevX;
     const dy = ny - prevY;
     const dz = nz - prevZ;
@@ -387,6 +439,8 @@ export function createView25dRenderer() {
   // Asset LOD from projected crown size. Orthographic: pixels per metre depend on zoom and viewport height only, so orbit
   // and pan never change a tree's LOD except when it moves on/off screen. Hysteresis lives in geometry.js.
   function updateAssetLod() {
+    // Also runs while inspecting: the fader only touches the management marks, and the asset layer keeps leaving out the trees
+    // the inspection draws itself (setHidden) whatever their detail level.
     if (!currentBuild || typeof currentBuild.updateLod !== 'function' || !camera || lodOverride !== null) return;
     const { w, h } = containerSize();
     camera.updateMatrixWorld();
@@ -435,6 +489,9 @@ export function createView25dRenderer() {
     const t0 = performance.now();
     updateAssetLod();
     updateOverlayPlacement();
+    if (inspection && inspection.layer && typeof inspection.layer.renderOffscreen === 'function') {
+      inspection.layer.renderOffscreen(renderer, camera);
+    }
     renderer.render(scene, camera);
     lastRenderMs = performance.now() - t0;
     renderCount += 1;
@@ -545,6 +602,9 @@ export function createView25dRenderer() {
     hideHover('invalidated'); // the hovered record may no longer exist after a rebuild
     refreshCursorSoon(); // the tree under a still pointer may have changed (or gone)
 
+    // An open inspection lets go of the old build (exact restore) and takes hold of the new one at the same progress, so a
+    // late texture decode or other rebuild never leaves a stand faded or the inspection pointing at disposed objects.
+    detachInspectionScene();
     if (currentBuild) {
       scene.remove(currentBuild.rootGroup);
       currentBuild.dispose();
@@ -556,6 +616,11 @@ export function createView25dRenderer() {
     updateSurround(frame);
     fitSunToBounds(currentBuild.bounds);
     if (renderer) renderer.shadowMap.needsUpdate = true;
+    // The inspection model holds the trees of the racks drawn when it opened. If the stand now draws other racks, those
+    // footprints would no longer match the trees on screen: close at once (exact restore) and let the page say so.
+    if (inspection && inspection.areaKey !== visibleAreaKeyOf(frame)) finishCropInspection('stand-changed', false);
+    else attachInspectionScene();
+    if (inspection || !currentBuild) return; // the inspection owns the camera until it closes
 
     if (pendingFocusAreaId && currentBuild.areaBounds.has(pendingFocusAreaId)) {
       frameBounds(currentBuild.areaBounds.get(pendingFocusAreaId), false);
@@ -576,6 +641,15 @@ export function createView25dRenderer() {
   }
 
   function updateHedgerowTrees() {
+    detachInspectionScene(); // re-taken below with the new hedgerow group (no-op when nothing is being inspected)
+    try {
+      rebuildHedgerowTrees();
+    } finally {
+      attachInspectionScene();
+    }
+  }
+
+  function rebuildHedgerowTrees() {
     disposeHedgerowTrees();
     if (!mounted || !scene || !surroundBuild || !surroundLayout) return;
     const hedgerow = primitives && primitives.hedgerow;
@@ -856,7 +930,7 @@ export function createView25dRenderer() {
   }
 
   function treeCursorAllowed() {
-    return mounted && Boolean(lastPointer) && !presses.active && Boolean(lastFrame) && lastFrame.mapMode === 'tree';
+    return mounted && !inspection && Boolean(lastPointer) && !presses.active && Boolean(lastFrame) && lastFrame.mapMode === 'tree';
   }
 
   function runCursor() {
@@ -874,6 +948,7 @@ export function createView25dRenderer() {
     const p = hoverPending;
     hoverPending = null;
     if (!p || !mounted || hoverHold) return;
+    if (inspection) { hideHover('inspection'); setTreeCursor(false); return; } // the inspection only looks: nothing to pick
     // Hover names a tree only where a click would pick one: hitTestClientPoint ignores trees outside Select Tree mode.
     if (!lastFrame || lastFrame.mapMode !== 'tree') { hideHover('mode'); setTreeCursor(false); return; }
     const pick = treePickAt(p.x, p.y);
@@ -886,6 +961,8 @@ export function createView25dRenderer() {
   // ---- MG-06 crown opacity ---------------------------------------------------------------------------------------------
   function setCrownOpacityReduced(reduced) {
     if (!primitives || typeof primitives.setCrownOpacity !== 'function') return false;
+    // The inspection fader holds the crown materials' recorded state; changing them now would be undone on close.
+    if (inspection) return crownOpacityReduced;
     crownOpacityReduced = primitives.setCrownOpacity(Boolean(reduced));
     const btn = byId('view25d-crown-opacity');
     if (btn) btn.setAttribute('aria-pressed', String(crownOpacityReduced));
@@ -1074,6 +1151,10 @@ export function createView25dRenderer() {
     if (!mounted || !camera || !controls) return getCameraState();
     const cmd = command && typeof command === 'object' ? command : { kind: MAP_CAMERA_COMMANDS.SYNC };
 
+    // During an inspection the camera belongs to it: page camera buttons (zoom, pan, fit, overhead, focus) do nothing, and a
+    // sync only refits the viewport.
+    if (inspection && cmd.kind !== MAP_CAMERA_COMMANDS.SYNC) return getCameraState();
+
     if (cmd.kind === MAP_CAMERA_COMMANDS.FIT) {
       if (currentBuild) frameBounds(currentBuild.bounds, true);
       drawNow();
@@ -1133,6 +1214,522 @@ export function createView25dRenderer() {
     updateFrustum();
     drawNow();
     return getCameraState();
+  }
+
+  // ---- Crop Tree inspection: the stand camera flies onto one Crop Tree (display only) ----------------------------------
+  // The page hands in the display model (turntable.js buildTurntableModel, from the frozen MapFrame and the engine report).
+  // This renderer then: saves the player's camera, glides it in one eased flight onto the Crop Tree while the inspection layer
+  // (solid Crop Tree and competitors, ghost neighbours, floor footprints and stem dots) fades in and the rest of the stand and
+  // the countryside fade out; lets the player orbit and zoom round the tree; and on close glides back the same way and puts
+  // the camera, the controls and every faded material back exactly as they were. No state, pick or command leaves here.
+
+  function poseNow() {
+    const s = polarNow();
+    return { x: controls.target.x, y: controls.target.y, z: controls.target.z, zoom: camera.zoom, polarRad: s.phi, azimuthRad: s.theta };
+  }
+
+  // Places the camera at `pose` (target, angles, zoom) at the fixed orbit distance. controls.update() fires 'change', which
+  // draws the frame (clampControlsTarget is off while inspecting).
+  function applyPose(pose, distance) {
+    controls.target.set(pose.x, pose.y, pose.z);
+    tmpSpherical.set(distance, pose.polarRad, pose.azimuthRad);
+    tmpOffset.setFromSpherical(tmpSpherical);
+    camera.position.copy(controls.target).add(tmpOffset);
+    camera.zoom = pose.zoom;
+    camera.updateProjectionMatrix();
+    controls.update();
+  }
+
+  // The part of the view the page's floating controls and panels leave uncovered: { left, top, width, height } in pixels.
+  // The page passes its insets on open; without them the whole view is free.
+  function inspectionFreeArea(ins) {
+    const { w, h } = containerSize();
+    const i = ins.insets;
+    const left = Math.min(w * 0.4, i.left);
+    const top = Math.min(h * 0.45, i.top);
+    const width = Math.max(w * 0.35, w - left - Math.min(w * 0.4, i.right));
+    const height = Math.max(h * 0.4, h - top - Math.min(h * 0.3, i.bottom));
+    return { w, h, left, top, width, height };
+  }
+
+  // The framed pose for a view mode, looking from the given camera angles (kept as they are: only the target and zoom
+  // change). Orthographic: the zoom makes the framing's visible half-height fit the free area (not the whole view), so
+  // nothing framed hides under the page's floating controls.
+  function inspectionPose(ins, viewMode, azimuthRad, polarRad) {
+    const free = inspectionFreeArea(ins);
+    const f = inspectionFraming(ins.model, viewMode, free.width / free.height, polarRad);
+    const x = ins.model.crop.xM;
+    const z = sceneZFromWorldZ(ins.model.crop.zM);
+    return {
+      x, y: sampleTargetGroundY(x, z) + f.targetY, z,
+      zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (baseHalfHeight * free.height) / (f.halfHeightM * free.h))),
+      polarRad: f.polarRad,
+      azimuthRad,
+    };
+  }
+
+  // Shifts the picture (not the camera) so the orbit target, the Crop Tree, sits in the middle of the free area; the camera
+  // still turns round the tree itself. The shift grows with the flight progress and is cleared on close.
+  function applyInspectionViewOffset(ins) {
+    if (!camera || ins.keepCamera) return; // in the stand view the picture never shifts
+    const free = inspectionFreeArea(ins);
+    const k = ins.progress;
+    const ox = (free.w / 2 - (free.left + free.width / 2)) * k;
+    const oy = (free.h / 2 - (free.top + free.height / 2)) * k;
+    if (Math.abs(ox) < 0.5 && Math.abs(oy) < 0.5) {
+      if (camera.view && camera.view.enabled) camera.clearViewOffset();
+      return;
+    }
+    camera.setViewOffset(free.w, free.h, ox, oy, free.w, free.h);
+  }
+
+  // 0 = the stand as the player left it, 1 = fully inspecting. The shadow map is re-rendered whenever the stand trees go fully
+  // out or start coming back, so no hidden tree leaves a shadow behind and no returning tree is missing one.
+  function setInspectionProgress(ins, p) {
+    const prev = ins.progress;
+    ins.progress = Math.min(1, Math.max(0, p));
+    applyInspectionViewOffset(ins);
+    if (ins.layer) ins.layer.setProgress(ins.progress);
+    if (ins.fader) ins.fader.setAmount(1 - ins.progress);
+    if (renderer && ((prev >= 1) !== (ins.progress >= 1) || (prev >= 0.5) !== (ins.progress >= 0.5))) renderer.shadowMap.needsUpdate = true;
+  }
+
+  // Which other trees stand between the camera and the inspected trees from the current viewing angle: those fade (the
+  // layer's faded copies) and the stand stops drawing its own copies of them and of every tree the layer draws. Re-checked
+  // whenever the camera has turned or tilted by BLOCKER_REFRESH_RAD (zoom and aim never change it: orthographic camera).
+  function refreshInspectionBlockers(ins, force) {
+    if (!ins || !ins.layer || !ins.hider || !controls) return false;
+    const pose = poseNow();
+    const last = ins.blockerAngles;
+    if (!force && last && Math.abs(shortestAngleDelta(last.azimuthRad, pose.azimuthRad)) < BLOCKER_REFRESH_RAD
+      && Math.abs(pose.polarRad - last.polarRad) < BLOCKER_REFRESH_RAD) return false;
+    ins.blockerAngles = { azimuthRad: pose.azimuthRad, polarRad: pose.polarRad };
+    const blocking = blockingTreeIds(ins.model, ins.blockerAngles, { sceneZ: sceneZFromWorldZ, groundAt: (x, z) => sampleTargetGroundY(x, z) });
+    const key = [...blocking].sort().join('|');
+    if (!force && key === ins.blockerKey) return false;
+    ins.blockerKey = key;
+    ins.layer.setFaded(blocking);
+    ins.hider.setHidden(ins.layer.coveredTreeIds());
+    ins.blockerRefreshes += 1;
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+    return true;
+  }
+
+  function attachInspectionScene() {
+    const ins = inspection;
+    if (!ins || ins.layer || !scene || !currentBuild) return;
+    const assets = primitives && primitives.assets;
+    ins.layer = createInspectionLayer({
+      model: ins.model,
+      groundAt: (x, z) => sampleTargetGroundY(x, z),
+      sceneZ: sceneZFromWorldZ,
+      assetRecords: currentBuild.assetLayer ? currentBuild.assetLayer.records : [],
+      modelFor: assets && typeof assets.modelFor === 'function' ? (s, v, lod) => assets.modelFor(s, v, lod) : null,
+      standBatches: currentBuild.pickableTreeMeshes,
+      ghostStrength: ins.ghostStrength,
+      // Competitors the player has ticked for felling are drawn see-through, as they would be once felled. A tick changes
+      // the frame's draft, which rebuilds the stand and re-attaches the inspection, so this is always current.
+      proposedIds: new Set(lastFrame && Array.isArray(lastFrame.draftIds) ? lastFrame.draftIds : []),
+    });
+    scene.add(ins.layer.group);
+    // Only the management marks fade as a whole; everything else in the stand and the countryside is kept as drawn.
+    ins.fader = createMaterialFader([currentBuild.rootGroup], { keep: (obj) => !isInspectionMarkObject(obj) });
+    ins.hider = createStandTreeHider({ standBatches: currentBuild.pickableTreeMeshes, assetLayer: currentBuild.assetLayer });
+    ins.attachments += 1;
+    refreshInspectionBlockers(ins, true);
+    setInspectionProgress(ins, ins.progress);
+  }
+
+  // Exact restore of the faded stand, and release of every inspection geometry and material. Safe to call at any time.
+  function detachInspectionScene() {
+    const ins = inspection;
+    if (!ins) return;
+    if (ins.fader) {
+      ins.fader.restore();
+      ins.fader = null;
+    }
+    if (ins.hider) {
+      ins.hider.restore();
+      ins.hider = null;
+    }
+    ins.blockerAngles = null;
+    ins.blockerKey = null;
+    if (ins.layer) {
+      ins.layer.dispose(); // also takes its group out of the scene
+      ins.layer = null;
+    }
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+  }
+
+  function cancelInspectionFlight(ins) {
+    if (!ins) return;
+    if (ins.raf) cancelAnimationFrame(ins.raf);
+    if (ins.timer) clearTimeout(ins.timer);
+    ins.raf = 0;
+    ins.timer = 0;
+    ins.flying = false;
+  }
+
+  // One eased glide from pose `from` to pose `to`, taking the inspection progress from p0 to p1. Like the overhead snap it
+  // runs on animation frames, and a timer at the duration guarantees the end state when frames are slow or stop (hidden tab,
+  // software rendering). durationMs 0 lands at once (reduced motion). The mouse controls are off while gliding.
+  // from / to null: a fade only - the camera is not touched at all (turning the inspection on or off in the stand view).
+  function flyInspection(ins, from, to, p0, p1, durationMs, done) {
+    cancelInspectionFlight(ins);
+    ins.flying = true;
+    ins.flights += 1;
+    controls.enabled = false;
+    const moves = Boolean(from && to);
+    if (moves && !ins.keepCamera) controls.minPolarAngle = OVERHEAD_POLAR_RAD; // the saved view may be straight overhead
+    const started = performance.now();
+    const alive = () => inspection === ins && mounted && Boolean(camera && controls);
+    const frame = (t) => {
+      const e = easeInOutCubic(t);
+      setInspectionProgress(ins, p0 + (p1 - p0) * e);
+      if (moves) applyPose(flightPose(from, to, e), ins.distance);
+      else drawNow();
+    };
+    const finish = () => {
+      cancelInspectionFlight(ins);
+      if (!alive()) return;
+      frame(1);
+      done();
+    };
+    if (!(durationMs > 0)) {
+      finish();
+      return;
+    }
+    const step = (now) => {
+      ins.raf = 0;
+      if (!alive()) { cancelInspectionFlight(ins); return; }
+      const t = (Math.max(Number(now) || 0, performance.now()) - started) / durationMs;
+      if (t >= 1) { finish(); return; }
+      frame(t);
+      ins.raf = requestAnimationFrame(step);
+    };
+    ins.raf = requestAnimationFrame(step);
+    ins.timer = setTimeout(() => { ins.timer = 0; finish(); }, durationMs);
+  }
+
+  // Back to free orbit / zoom round the Crop Tree after a glide.
+  function settleInspection(ins) {
+    ins.phase = 'open';
+    ins.keyGoal = null;
+    controls.enabled = true;
+    if (!ins.keepCamera) {
+      controls.minPolarAngle = ins.minPolarRad;
+      controls.maxPolarAngle = MAX_POLAR_RAD;
+    }
+    drawNow();
+  }
+
+  // Slides the orbit point along the line of sight down to the ground. Orthographic: moving the camera and its target together
+  // along the view direction changes nothing on screen, and afterwards the stand view's own ground snap has nothing to move.
+  function settleTargetOnGround() {
+    if (!camera || !controls) return;
+    tmpOffset.copy(controls.target).sub(camera.position);
+    const len = tmpOffset.length();
+    if (!(len > 0)) return;
+    tmpOffset.divideScalar(len);
+    if (Math.abs(tmpOffset.y) < 0.05) return; // looking almost level: the line of sight barely meets the ground
+    for (let k = 0; k < 4; k += 1) {
+      const gy = sampleTargetGroundY(controls.target.x, controls.target.z);
+      const t = (gy - controls.target.y) / tmpOffset.y;
+      if (!Number.isFinite(t) || Math.abs(t) < 1e-4) break;
+      controls.target.addScaledVector(tmpOffset, t);
+      camera.position.addScaledVector(tmpOffset, t);
+    }
+  }
+
+  // spec: { model, ghostStrength, viewMode, reducedMotion, startOverhead, onEnd({ reason }) }. startOverhead (opened from the
+  // flat 2D map) first turns the camera straight down, oriented like the 2D map, so the flight starts from a matching view.
+  // Returns false (and changes nothing) when there is no stand to inspect or an inspection is already open.
+  function openCropInspection(spec) {
+    if (!mounted || !camera || !controls || !scene || !currentBuild || inspection) return false;
+    if (!spec || !spec.model || !spec.model.crop) return false;
+    cancelSnap();
+    snapInfo = { ...snapInfo, animating: false };
+    stopKeyPan();
+    presses.cancel();
+    hoverHold = null;
+    hoverPending = null;
+    hideHover('inspection');
+    setTreeCursor(false);
+    const savedMinPolar = controls.minPolarAngle;
+    if (spec.startOverhead) {
+      overhead = true;
+      controls.minPolarAngle = OVERHEAD_POLAR_RAD;
+      tmpOffset.copy(camera.position).sub(controls.target);
+      tmpSpherical.set(Math.max(1, tmpOffset.length()), OVERHEAD_POLAR_RAD, MAP_2D_AZIMUTH_RAD);
+      tmpOffset.setFromSpherical(tmpSpherical);
+      camera.position.copy(controls.target).add(tmpOffset);
+      skipChangeDraw = true;
+      try { controls.update(); } finally { skipChangeDraw = false; }
+    }
+    const ins = {
+      model: spec.model,
+      ghostStrength: GHOST_OPACITY[spec.ghostStrength] ? spec.ghostStrength : DEFAULT_GHOST_STRENGTH,
+      viewMode: Object.values(VIEW_MODES).includes(spec.viewMode) ? spec.viewMode : DEFAULT_VIEW_MODE,
+      reducedMotion: Boolean(spec.reducedMotion),
+      // Opened in the stand view: the camera never moves on open or close (the inspection only fades in and out). Opened from
+      // the flat 2D map it still flies in from overhead and back.
+      keepCamera: !spec.startOverhead,
+      insets: inspectionInsetsOf(spec.viewInsets),
+      areaKey: visibleAreaKeyOf(lastFrame),
+      // The page's "Reduce crown opacity" aid is paused while inspecting (the Crop Tree and competitors must be solid) and
+      // switched back on after the exact restore.
+      crownAidPaused: Boolean(crownOpacityReduced && primitives && typeof primitives.setCrownOpacity === 'function'),
+      onEnd: typeof spec.onEnd === 'function' ? spec.onEnd : null,
+      phase: 'preparing',
+      openedAtMs: performance.now(),
+      preparedMs: null,
+      progress: 0,
+      reason: null,
+      distance: Math.max(1, camera.position.distanceTo(controls.target)),
+      saved: {
+        position: camera.position.clone(),
+        target: controls.target.clone(),
+        zoom: camera.zoom,
+        overhead,
+        pose: poseNow(),
+        controls: {
+          minPolarAngle: spec.startOverhead ? OVERHEAD_POLAR_RAD : savedMinPolar,
+          maxPolarAngle: controls.maxPolarAngle,
+          enablePan: controls.enablePan,
+          enabled: controls.enabled,
+          mouseButtons: { ...controls.mouseButtons },
+        },
+      },
+      layer: null,
+      fader: null,
+      hider: null,
+      blockerAngles: null,
+      blockerKey: null,
+      blockerRefreshes: 0,
+      raf: 0,
+      timer: 0,
+      flying: false,
+      flights: 0,
+      attachments: 0,
+      keyGoal: null,
+    };
+    // The camera keeps the angle it opened from, so a view steeper than the inspection's usual limit (overhead, or opened
+    // from 2D) stays reachable instead of being tipped over on arrival.
+    ins.minPolarRad = Math.min(INSPECTION_DISPLAY.minPolarRad, ins.saved.pose.polarRad);
+    if (ins.crownAidPaused) primitives.setCrownOpacity(false); // before the fader records and the layer clones the materials
+    inspection = ins;
+    attachInspectionScene();
+    // In the stand view the mouse keeps its usual jobs while inspecting (left-drag pans, right-drag orbits), since the camera
+    // stays where the player was. Opened from the flat map the inspection turns round the Crop Tree: no panning, and either
+    // button orbits (once the camera has arrived).
+    if (!ins.keepCamera) {
+      controls.enablePan = false;
+      controls.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: NO_MOUSE_ACTION, RIGHT: MOUSE.ROTATE };
+    }
+    controls.enabled = false;
+    // The camera moves only once the stand is ready to be drawn mid-flight, so the flight is smooth the first time too.
+    const go = () => {
+      if (inspection !== ins || ins.phase !== 'preparing') return;
+      ins.phase = 'opening';
+      ins.preparedMs = Number((performance.now() - ins.openedAtMs).toFixed(1));
+      const ms = ins.reducedMotion ? 0 : INSPECTION_DISPLAY.flightMs;
+      if (ins.keepCamera) {
+        flyInspection(ins, null, null, 0, 1, ms, () => settleInspection(ins));
+        return;
+      }
+      const to = inspectionPose(ins, ins.viewMode, ins.saved.pose.azimuthRad, ins.saved.pose.polarRad);
+      flyInspection(ins, ins.saved.pose, to, 0, 1, ms, () => settleInspection(ins));
+    };
+    // spec.prepare === false skips the wait (Node tests only; the page never passes it).
+    const waiting = spec.prepare === false ? null : prepareInspection(ins);
+    if (waiting) waiting.then(go);
+    else go();
+    return true;
+  }
+
+  // What the first open waits for before the camera moves (never longer than prepareMaxMs in all), or null when nothing:
+  //   1. the stand's tree textures, when they are still decoding (typically just after switching from the 2D map); the stand
+  //      rebuild that follows hands the inspection over to the new build by itself;
+  //   2. the shader programs for the see-through (faded) stand materials and the inspection layer. The first open would
+  //      otherwise compile them during the flight, which made it stutter. The materials are put in their mid-flight state for
+  //      one synchronous compile request and straight back (nothing is drawn in between), then the browser builds the programs
+  //      in the background. Later opens find them ready.
+  function prepareInspection(ins) {
+    const assets = primitives && primitives.assets;
+    const settled = !assets || (assets.settled === undefined ? Boolean(assets.ready || assets.failed) : assets.settled);
+    const assetWaits = [];
+    if (!settled) {
+      if (assets.whenCoreReady && !assets.ready && !assets.failed) assetWaits.push(assets.whenCoreReady);
+      if (assets.pineState === 'pending' && assets.whenPineReady) assetWaits.push(assets.whenPineReady);
+      if (assetWaits.length === 0 && assets.whenReady) assetWaits.push(assets.whenReady);
+    }
+    const canCompile = Boolean(renderer && typeof renderer.compile === 'function');
+    if (assetWaits.length === 0 && !canCompile) return null;
+    // One synchronous compile request while the camera still stands at the player's view (nothing moves, so the short wait is
+    // not seen); the async variant needs a WebGL extension that software renderers lack, and then throws inside Three.js.
+    const warm = () => {
+      if (inspection !== ins || ins.phase !== 'preparing' || !renderer || !scene || !camera || typeof renderer.compile !== 'function') return;
+      if (!ins.layer || !ins.fader) return;
+      ins.fader.setAmount(0.5);
+      ins.layer.setProgress(0.5);
+      try {
+        if (typeof ins.layer.warmShaders === 'function') ins.layer.warmShaders(renderer, camera);
+        renderer.compile(scene, camera);
+      } catch {
+        // a failed warm-up only means the first flight compiles as before
+      } finally {
+        ins.fader.setAmount(1);
+        ins.layer.setProgress(0);
+      }
+    };
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const assetsDone = assetWaits.length
+      ? Promise.race([Promise.all(assetWaits.map((p) => Promise.resolve(p).catch(() => {}))), sleep(INSPECTION_DISPLAY.prepareMaxMs)])
+      : Promise.resolve();
+    // After the warm-up, one task's pause lets the browser paint before the first flight frame.
+    return assetsDone.then(() => { warm(); return sleep(0); });
+  }
+
+  // Puts everything back exactly and tells the page once. silent: no onEnd (the renderer itself is going away).
+  function finishCropInspection(reason, silent) {
+    const ins = inspection;
+    if (!ins) return;
+    cancelInspectionFlight(ins);
+    detachInspectionScene();
+    if (ins.crownAidPaused && primitives && !primitives.disposed) primitives.setCrownOpacity(true);
+    const c = ins.saved.controls;
+    if (controls) {
+      controls.mouseButtons = { ...c.mouseButtons };
+      controls.enablePan = c.enablePan;
+      controls.minPolarAngle = c.minPolarAngle;
+      controls.maxPolarAngle = c.maxPolarAngle;
+      controls.enabled = c.enabled;
+    }
+    overhead = ins.saved.overhead;
+    if (camera && camera.view && camera.view.enabled) camera.clearViewOffset();
+    if (camera && controls && ins.keepCamera) {
+      // Stand view: the camera stays exactly where it is. Only the orbit point is slid along the line of sight onto the ground
+      // (invisible), so the stand view's ground snap never shifts the picture after the close. Sync `overhead` and the polar
+      // clamp to the actual angle the player ended on so tilting out of overhead mode never leaves `overhead` stale.
+      settleTargetOnGround();
+      const isNowOverhead = polarNow().phi < MIN_POLAR_RAD * 0.5;
+      overhead = isNowOverhead;
+      controls.minPolarAngle = isNowOverhead ? OVERHEAD_POLAR_RAD : MIN_POLAR_RAD;
+      skipChangeDraw = true;
+      try { controls.update(); } finally { skipChangeDraw = false; }
+      camera.updateMatrixWorld();
+    } else if (camera && controls) {
+      // Exact restore of the saved camera (still inside the inspection, so no pan clamp moves it), then a sync of the controls
+      // without drawing, then the saved position once more so no rounding from the sync remains.
+      camera.position.copy(ins.saved.position);
+      controls.target.copy(ins.saved.target);
+      camera.zoom = ins.saved.zoom;
+      camera.updateProjectionMatrix();
+      skipChangeDraw = true;
+      try { controls.update(); } finally { skipChangeDraw = false; }
+      camera.position.copy(ins.saved.position);
+      camera.updateMatrixWorld();
+    }
+    inspection = null;
+    inspectionCycles += 1;
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+    drawNow();
+    // Told after the current call stack (a microtask), never from inside it: a close can start inside a stand rebuild, and the
+    // page's answer (for example the switch back to the 2D map) destroys this renderer, which must not happen mid-rebuild.
+    if (!silent && ins.onEnd) Promise.resolve().then(() => ins.onEnd({ reason }));
+  }
+
+  // Glide back to the saved stand view (from wherever the camera is, mid-flight included) and restore. A second close while
+  // already gliding back lands at once. options: { immediate, reason }.
+  function closeCropInspection(options) {
+    const ins = inspection;
+    if (!ins) return false;
+    const o = options && typeof options === 'object' ? options : {};
+    if (ins.phase === 'closing') {
+      finishCropInspection(ins.reason || 'closed', false);
+      return true;
+    }
+    if (ins.phase === 'preparing') {
+      // The camera has not moved yet: nothing to glide back from.
+      finishCropInspection(typeof o.reason === 'string' ? o.reason : 'closed', false);
+      return true;
+    }
+    ins.phase = 'closing';
+    ins.reason = typeof o.reason === 'string' ? o.reason : 'closed';
+    ins.keyGoal = null;
+    const duration = o.immediate ? 0 : returnDurationMs(ins.progress, ins.reducedMotion);
+    if (ins.keepCamera) {
+      flyInspection(ins, null, null, ins.progress, 0, duration, () => finishCropInspection(ins.reason, false));
+      return true;
+    }
+    const from = poseNow();
+    flyInspection(ins, from, ins.saved.pose, ins.progress, 0, duration, () => finishCropInspection(ins.reason, false));
+    return true;
+  }
+
+  function setCropInspectionGhost(name) {
+    const ins = inspection;
+    if (!ins || ins.phase === 'closing' || !GHOST_OPACITY[name]) return false;
+    ins.ghostStrength = name;
+    if (ins.layer) ins.layer.setGhostStrength(name);
+    drawNow();
+    return true;
+  }
+
+  // Whole trees <-> Floor close-up: a short glide to the new framing, keeping the side and the angle the player is looking
+  // from (only the aim height and zoom change).
+  function setCropInspectionView(mode) {
+    const ins = inspection;
+    if (!ins || ins.phase !== 'open' || !Object.values(VIEW_MODES).includes(mode)) return false;
+    ins.viewMode = mode;
+    ins.keyGoal = null;
+    const from = poseNow();
+    const to = inspectionPose(ins, mode, from.azimuthRad, from.polarRad);
+    flyInspection(ins, from, to, 1, 1, ins.reducedMotion ? 0 : INSPECTION_DISPLAY.reframeMs, () => settleInspection(ins));
+    return true;
+  }
+
+  // Keyboard orbit / zoom (turntable.js cameraKeyStep: arrows, + / = / -; Ctrl / Meta / Alt chords are left to the browser).
+  // Each press glides briefly; presses that arrive mid-glide build on the glide's goal, so a held key keeps a steady pace.
+  // Returns true when the key moved the camera.
+  function stepCropInspectionCamera(key, modifiers) {
+    const ins = inspection;
+    if (!ins || ins.phase !== 'open') return false;
+    const step = cameraKeyStep(key, modifiers);
+    if (!step) return false;
+    const now = poseNow();
+    const base = ins.keyGoal || now;
+    const { w, h } = containerSize();
+    const f = inspectionFraming(ins.model, ins.viewMode, w / h, base.polarRad);
+    const next = applyCameraStep({ azimuthRad: base.azimuthRad, polarRad: base.polarRad, halfHeightM: baseHalfHeight / base.zoom }, step, {
+      minPolarRad: ins.keepCamera ? ins.saved.controls.minPolarAngle : ins.minPolarRad,
+      maxPolarRad: ins.keepCamera ? ins.saved.controls.maxPolarAngle : MAX_POLAR_RAD,
+      minHalfHeightM: Math.max(f.minHalfHeightM, baseHalfHeight / MAX_ZOOM),
+      maxHalfHeightM: Math.min(Math.max(f.maxHalfHeightM, f.minHalfHeightM), baseHalfHeight / MIN_ZOOM),
+    });
+    // The turn is measured from where the camera is now, capped ahead of it, so a fast key repeat can never pile the goal up
+    // past half a turn (the glide would then take the short way round, backwards).
+    const azimuthRad = keyGlideAzimuth(now.azimuthRad, ins.keyGoal ? ins.keyGoal.azimuthRad : null, step.azimuthRad);
+    const goal = { ...base, polarRad: next.polarRad, azimuthRad, zoom: baseHalfHeight / next.halfHeightM };
+    ins.keyGoal = goal;
+    flyInspection(ins, poseNow(), goal, 1, 1, ins.reducedMotion ? 0 : INSPECTION_KEY_GLIDE_MS, () => settleInspection(ins));
+    return true;
+  }
+
+  function getCropInspectionState() {
+    const ins = inspection;
+    if (!ins) return Object.freeze({ active: false, phase: null, cycles: inspectionCycles });
+    return Object.freeze({
+      active: true,
+      phase: ins.phase,
+      flying: ins.flying,
+      progress: Number(ins.progress.toFixed(4)),
+      viewMode: ins.viewMode,
+      ghostStrength: ins.ghostStrength,
+      cropTreeId: ins.model.crop.treeId,
+      preparedMs: ins.preparedMs,
+      cycles: inspectionCycles,
+    });
   }
 
   function mount(container, mountDeps) {
@@ -1321,6 +1918,7 @@ export function createView25dRenderer() {
 
     onControlsChange = () => {
       clampControlsTarget();
+      if (inspection) refreshInspectionBlockers(inspection, false); // walking round: other trees come into / leave the way
       // During a T snap the held tree's pill follows its crown; any other camera move hides the pill (anchored to a crown
       // that just moved on screen) and ends the hold.
       if (hoverHold && snapInfo.animating) showHoverFor(hoverHold.pick);
@@ -1383,6 +1981,7 @@ export function createView25dRenderer() {
     // Window capture phase, so the keys are claimed before the page's own shortcuts (the global `w` = Work Plan) when, and
     // only when, cameraKeyAllowed says the 2.5D view owns them. Otherwise the event is left completely untouched.
     onKeyDown = (event) => {
+      if (inspection) return; // the page sends the inspection its orbit / zoom keys itself
       const key = cameraPanKeyOf(event);
       if (!key) return;
       if (!cameraKeyAllowed(keyScopeContext(event))) {
@@ -1425,6 +2024,7 @@ export function createView25dRenderer() {
       lastPointer = { x: event.clientX, y: event.clientY };
       refreshCursorSoon(); // also after a 'released' chord, so the cursor does not stay on grab
       if (press.kind === 'released') return;
+      if (inspection) return; // inspecting only: no selection, rank toggle or quick mark from a click
       if (press.button !== 0) {
         tryQuickMark(press.button, press.travelPx);
         return;
@@ -1560,6 +2160,8 @@ export function createView25dRenderer() {
   }
 
   function destroy() {
+    // An open inspection is put back and released first (no onEnd: the page is already tearing this renderer down).
+    if (inspection) finishCropInspection('destroyed', true);
     mountGeneration += 1; // invalidates any pending asset-ready callback
     if (controls) {
       if (onControlsChange) controls.removeEventListener('change', onControlsChange);
@@ -1713,6 +2315,22 @@ export function createView25dRenderer() {
       } : null,
       // Last click on a badged competitor that toggled its checked state (rank-toggle intent) instead of selecting it.
       competitorToggle: lastCompetitorToggle ? { ...lastCompetitorToggle } : null,
+      // Crop Tree inspection (display only): phase and progress, what the inspection layer drew and what the fader holds.
+      cropInspection: {
+        ...getCropInspectionState(),
+        layer: inspection && inspection.layer ? inspection.layer.stats() : null,
+        fader: inspection && inspection.fader ? inspection.fader.stats() : null,
+        hider: inspection && inspection.hider ? inspection.hider.stats() : null,
+        assetHidden: currentBuild && currentBuild.assetLayer ? currentBuild.assetLayer.stats().hidden : null,
+        blockerRefreshes: inspection ? inspection.blockerRefreshes : 0,
+        flights: inspection ? inspection.flights : 0,
+        attachments: inspection ? inspection.attachments : 0,
+        controls: controls ? { enabled: controls.enabled, enablePan: controls.enablePan, mouseButtons: { ...controls.mouseButtons },
+          minPolarAngle: controls.minPolarAngle, maxPolarAngle: controls.maxPolarAngle } : null,
+        sceneChildren: scene ? scene.children.length : null,
+        // Picture shift that centres the Crop Tree in the free area ([x, y] px), or null when none is applied.
+        viewOffset: camera && camera.view && camera.view.enabled ? [Number(camera.view.offsetX.toFixed(2)), Number(camera.view.offsetY.toFixed(2))] : null,
+      },
       crownOpacity: primitives ? {
         reduced: crownOpacityReduced,
         crownMaterials: Object.values(primitives.crownMaterials).map((m) => ({ name: m.name, opacity: m.opacity, transparent: m.transparent, depthWrite: m.depthWrite })),
@@ -1904,6 +2522,13 @@ export function createView25dRenderer() {
     getCameraState,
     setLegendExpanded,
     getDiagnostics,
+    // Optional extension beyond the MapRenderer contract (the 2D renderer has none of these; main.js checks before use).
+    openCropInspection,
+    closeCropInspection,
+    setCropInspectionGhost,
+    setCropInspectionView,
+    stepCropInspectionCamera,
+    getCropInspectionState,
   });
 
   return api;

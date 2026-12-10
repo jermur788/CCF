@@ -1002,10 +1002,14 @@ function buildContactShadowGeometry() {
   return geo;
 }
 
-// Soft gold halo band (RGBA): transparent at both edges, peaking just inside the crown edge.
-function buildHaloGeometry() {
+// Soft gold halo band (RGBA): transparent at both edges, peaking just inside the crown edge. rings: the band's four radii
+// (fade in, full, full, fade out) as a share of the unit radius.
+export const HALO_RINGS = Object.freeze([0.62, 0.84, 0.97, 1.12]);
+// The "Show Crop Candidates" halo is a slimmer band (half the width, same outer edge), so the candidates read crisply
+// without crowding the map.
+export const CANDIDATE_HALO_RINGS = Object.freeze([0.87, 0.97, 1.04, 1.12]);
+function buildHaloGeometry(rings = HALO_RINGS) {
   const segs = 40;
-  const rings = [0.62, 0.84, 0.97, 1.12];
   const alpha = [0.0, 0.85, 0.85, 0.0];
   const pos = [];
   const col = [];
@@ -1764,6 +1768,7 @@ export function createSharedPrimitives() {
     unitCollar,
     unitContactShadow: buildContactShadowGeometry(),
     unitHalo: buildHaloGeometry(),
+    unitHaloThin: buildHaloGeometry(CANDIDATE_HALO_RINGS),
     // Management graphics (MG-01..MG-10): shared unit shapes, instanced per build.
     unitThinRing: buildUnitThinRingGeometry(),
     unitDottedRing: buildUnitDottedRingGeometry(),
@@ -4077,6 +4082,8 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
   const centreDist = new Float32Array(records.length);
   let updates = 0;
   let lastView = null;
+  // Tree ids left out of every batch while the in-stand inspection draws its own copies of them (setHidden); null = none.
+  let hidden = null;
 
   function writeBuckets() {
     for (const g of groups.values()) {
@@ -4086,6 +4093,7 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
       }
       for (const idx of g.members) {
         const rec = records[idx];
+        if (hidden && hidden.has(rec.treeId)) continue;
         const b = g.buckets[lods[idx]];
         const n = b.count;
         b.lookup.push(rec.pick);
@@ -4218,6 +4226,7 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
       drawnBatches,
       bySpecies,
       batchMeshes: meshes.length,
+      hidden: hidden ? hidden.size : 0,
       updates,
       lastView,
       rules: ASSET_LOD_RULES,
@@ -4229,7 +4238,17 @@ function createAssetTreeLayer(records, assets, rootGroup, meshCatalog) {
     return null;
   }
 
-  return { updateLod, setUniformLod, stats, lodOf, meshes, pickMeshes, records };
+  // ids: a Set of tree ids to leave out of the batches (the in-stand inspection draws them itself), or null to draw every
+  // tree again. Only rewrites instance data, like a LOD change.
+  function setHidden(ids) {
+    const next = ids && ids.size > 0 ? new Set(ids) : null;
+    if (!next && !hidden) return false;
+    hidden = next;
+    writeBuckets();
+    return true;
+  }
+
+  return { updateLod, setUniformLod, setHidden, stats, lodOf, meshes, pickMeshes, records };
 }
 
 // Triangulate a convex/simple ground polygon fan using 1:1 right-handed (xM, elevationM, -zM) scene coordinates.
@@ -7535,7 +7554,7 @@ export function buildStandScene(frame, primitives) {
     markOverhead(addLines(spacingStemPts, lineMat(MG_COLOURS.cropGold, 0.8, false, 'mg-spacing-stem'), 'mg-spacing-stem', 30, false));
   }
   addOverhead(primitives.geometries.unitHalo, primitives.materials.candidateHabitatHaloTop, candidateHabitatHalos, 'mg-candidate-habitat-halo', 31);
-  addOverhead(primitives.geometries.unitHalo, primitives.materials.candidateCropHaloTop, candidateCropHalos, 'mg-candidate-crop-halo', 31);
+  addOverhead(primitives.geometries.unitHaloThin, primitives.materials.candidateCropHaloTop, candidateCropHalos, 'mg-candidate-crop-halo', 31);
   addOverhead(primitives.geometries.unitHalo, primitives.materials.cropHaloTop, cropHalos, 'crop-halo', 31);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.habitatRingTop, habitatRings, 'mg-habitat-ring', 32);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.cropRingSoftTop, cropRingsSoft, 'mg-crop-ring-soft', 32);
