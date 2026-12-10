@@ -257,5 +257,6 @@ test was run after each; for the two `main.js` probes the time-safety test was r
 
 ### Commits
 
-- Repair 1 code, tests and handoff: see `git log`. The commit after it only records the SHA below. The exact SHA of the
-  repair commit is filled in by that follow-up commit.
+- Repair 1 code, tests and this handoff: `8123b282f7ab812b9c9b8d8bb1c4f590b91c31e0` (parent `836685849d86d8e314125f0a12ff81c1248a8ca5`).
+- The next commit only records that SHA in this section. Its own SHA is the feature-branch HEAD reported in the builder's
+  final message, confirmed with `git ls-remote origin feat/multi-2d-inspect-stand-clarity-light-v1`.
