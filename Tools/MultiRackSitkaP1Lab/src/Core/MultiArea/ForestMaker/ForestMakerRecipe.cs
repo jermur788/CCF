@@ -360,7 +360,11 @@ internal sealed record ForestMakerRecipe(
         return recipe;
     }
 
-    /// <summary>Strict decode from a parsed <see cref="JNode"/>, enforcing key set, key order, and full validation.</summary>
+    /// <summary>
+    /// Strict decode from a parsed <see cref="JNode"/>, enforcing key set, key order, and full validation.
+    /// The mature-edge key may appear only with a true value. For compatibility, this overload still accepts an
+    /// explicit false clearance key when the recipe is otherwise valid. The byte overload refuses that encoding.
+    /// </summary>
     internal static ForestMakerRecipe Decode(JNode node)
     {
         bool hasCustom = node is JObj probe && probe.Props.Any(pair =>
@@ -422,6 +426,8 @@ internal sealed record ForestMakerRecipe(
             && (map[MatureEdgeBroadleavesKey] is JBool edgeFlag
                 ? edgeFlag.Value
                 : throw new P1Refusal("SchemaInvalid", "recipe.includeMatureEdgeBroadleaves must be a boolean"));
+        if (hasMatureEdgeBroadleaves && !includeMatureEdgeBroadleaves)
+            throw new P1Refusal("ForestMakerRecipeNotCanonical", "forest-maker recipe bytes are not in canonical form");
 
         var recipe = new ForestMakerRecipe(
             generatorId,

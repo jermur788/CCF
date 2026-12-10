@@ -8,9 +8,21 @@ internal static class SurroundTests
     internal static void CheckAllSizes()
     {
         for (int width = 30; width <= 120; width++)
-        for (int length = 30; length <= 120; length++)
         for (int racks = 2; racks <= 8; racks++)
-            CheckGeometry(RectangularSurroundAnchors.Create(width, length, racks), width, length, racks, 2, 4);
+        {
+            try
+            {
+                ForestMakerGenerator.RequireGridAlignment(width * 1_000L, racks);
+            }
+            catch (P1Refusal refusal) when (refusal.Code == "ForestMakerLaneGridAlignment")
+            {
+                Refuses(refusal.Code, () => RectangularSurroundAnchors.Create(width, 40, racks));
+                continue;
+            }
+
+            for (int length = 30; length <= 120; length++)
+                CheckGeometry(RectangularSurroundAnchors.Create(width, length, racks), width, length, racks, 2, 4);
+        }
 
         var tie = RectangularSurroundAnchors.Create(40, 40, 2);
         Equal(0, tie.MainEntrance.RackIndex, "Symmetric tie chooses the lower rack index");
@@ -22,11 +34,29 @@ internal static class SurroundTests
     {
         var anchors = RectangularSurroundAnchors.Create(60, 80, 3, setbackMetres: 3.25, gatewayWidthMetres: 6.5);
         CheckGeometry(anchors, 60, 80, 3, 3.25, 6.5);
-        RejectsGeometry("setbackMetres", () => RectangularSurroundAnchors.Create(60, 80, 3, setbackMetres: double.NaN));
-        RejectsGeometry("setbackMetres", () => RectangularSurroundAnchors.Create(60, 80, 3, setbackMetres: 30));
-        RejectsGeometry("gatewayWidthMetres", () => RectangularSurroundAnchors.Create(40, 40, 2, gatewayWidthMetres: 0));
-        RejectsGeometry("gatewayWidthMetres", () => RectangularSurroundAnchors.Create(40, 40, 2, gatewayWidthMetres: double.PositiveInfinity));
-        RejectsGeometry("gatewayWidthMetres", () => RectangularSurroundAnchors.Create(40, 40, 2, gatewayWidthMetres: 21));
+        var atLimits = RectangularSurroundAnchors.Create(60, 80, 3, setbackMetres: 30, gatewayWidthMetres: 20);
+        CheckGeometry(atLimits, 60, 80, 3, 30, 20);
+        var narrowRack = RectangularSurroundAnchors.Create(32, 40, 8);
+        CheckGeometry(narrowRack, 32, 40, 8, 2, 4);
+    }
+
+    internal static void CheckInvalidInputs()
+    {
+        Refuses("ForestMakerWidthOutOfRange", () => RectangularSurroundAnchors.Create(29, 40, 2));
+        Refuses("ForestMakerLengthOutOfRange", () => RectangularSurroundAnchors.Create(40, 121, 2));
+        Refuses("ForestMakerLaneCountOutOfRange", () => RectangularSurroundAnchors.Create(40, 40, 9));
+        foreach (int width in new[] { 30, 31, 33 })
+            Refuses("ForestMakerLaneGridAlignment", () => RectangularSurroundAnchors.Create(width, 40, 8));
+
+        foreach (double setback in new[] { double.NaN, double.PositiveInfinity, -1, 0, double.Epsilon, 30.01 })
+            Refuses("RectangularSurroundSetbackOutOfRange",
+                () => RectangularSurroundAnchors.Create(60, 80, 3, setbackMetres: setback));
+
+        foreach (double width in new[] { double.NaN, double.PositiveInfinity, -1, 0, 20.001, 60 })
+            Refuses("RectangularSurroundGatewayWidthOutOfRange",
+                () => RectangularSurroundAnchors.Create(60, 80, 3, gatewayWidthMetres: width));
+        Refuses("RectangularSurroundGatewayWidthOutOfRange",
+            () => RectangularSurroundAnchors.Create(32, 40, 8, gatewayWidthMetres: 4.001));
     }
 
     internal static void CheckGeometry(RectangularSurroundAnchors anchors, int width, int length, int racks,
@@ -36,59 +66,60 @@ internal static class SurroundTests
         Equal((double)length, anchors.LengthMetres, "Surround length in metres");
         Equal(racks, anchors.RackCount, "Surround rack count");
         Equal(setback, anchors.SetbackMetres, "Surround setback in metres");
-        CheckRectangle(anchors.OuterBoundary, width, length, 0);
-        CheckRectangle(anchors.HedgerowSetbackOutline, width, length, setback);
+        var boundary = anchors.OuterBoundary;
+        var hedge = anchors.HedgerowSetbackOutline;
+        CheckRectangle(boundary);
+        CheckRectangle(hedge);
+        Equal(new RectangularSurroundPoint(0, 0), boundary[0], "Boundary starts at the origin");
+        Equal(new RectangularSurroundPoint(width, length), boundary[2], "Boundary reaches the north-east plot corner");
+        Check(boundary.All(point => StrictlyEncloses(hedge, point)), "Hedge strictly encloses the woodland boundary");
+        Equal(setback, boundary[0].X - hedge[0].X, "West setback");
+        Equal(setback, boundary[0].Y - hedge[0].Y, "South setback");
+        Equal(setback, hedge[2].X - boundary[2].X, "East setback");
+        Equal(setback, hedge[2].Y - boundary[2].Y, "North setback");
 
-        int nearestRack = 0;
-        long nearestDistance = long.MaxValue;
+        double previousX = boundary[0].X;
         for (int i = 0; i < racks; i++)
         {
-            long left = i * width * 1_000L / racks;
-            long right = (i + 1) * width * 1_000L / racks;
-            double x = (left + right) / 2_000.0;
             var ends = anchors.RackEndAlignmentPoints[i];
             Equal(i, ends.RackIndex, "Rack indices are sequential");
-            Equal(new RectangularSurroundPoint(x, 0), ends.South, "South rack end from integer boundaries");
-            Equal(new RectangularSurroundPoint(x, length), ends.North, "North rack end from integer boundaries");
-            long distance = Math.Abs(left + right - width * 1_000L);
-            if (distance < nearestDistance)
-            {
-                nearestDistance = distance;
-                nearestRack = i;
-            }
+            Equal(ends.South.X, ends.North.X, "Rack runs north-south");
+            Equal(boundary[0].Y, ends.South.Y, "South rack end is on the south boundary");
+            Equal(boundary[2].Y, ends.North.Y, "North rack end is on the north boundary");
+            Check(ends.South.X > previousX && ends.South.X < boundary[2].X, "Rack ends are ordered within the frontage");
+            previousX = ends.South.X;
         }
 
         var gate = anchors.MainEntrance;
-        Equal(nearestRack, gate.RackIndex, "Entrance rack is nearest the width midpoint");
-        Equal(anchors.RackEndAlignmentPoints[nearestRack].South, gate.Centre, "Entrance aligns to the south rack end");
+        Equal(anchors.RackEndAlignmentPoints[gate.RackIndex].South, gate.Centre, "Entrance aligns to the south rack end");
         Equal("South", gate.OutwardDirection, "Entrance direction label");
         Equal(new RectangularSurroundPoint(0, -1), gate.OutwardUnitNormal, "Entrance outward unit normal");
         Equal(gatewayWidth, gate.WidthMetres, "Gateway width in metres");
         Equal(setback, gate.DepthMetres, "Entrance depth in metres");
-        double minX = gate.Centre.X - gate.WidthMetres / 2;
-        double maxX = gate.Centre.X + gate.WidthMetres / 2;
-        double minY = gate.Centre.Y + gate.DepthMetres * gate.OutwardUnitNormal.Y;
-        Check(double.IsFinite(minX) && double.IsFinite(maxX) && double.IsFinite(minY), "Finite entrance bounds");
-        Check(minX >= 0 && maxX <= width && maxX > minX && gate.WidthMetres > 0, "Positive entrance width within the south frontage");
-        Check(gate.Centre.Y == 0 && minY == -setback, "Entrance lies in the exterior strip and only touches the woodland at y = 0");
+        double west = gate.Centre.X - gate.WidthMetres / 2;
+        double east = gate.Centre.X + gate.WidthMetres / 2;
+        double south = gate.Centre.Y + gate.DepthMetres * gate.OutwardUnitNormal.Y;
+        Check(west >= boundary[0].X && east <= boundary[1].X && east > west, "Entrance fits within the south frontage");
+        Equal(hedge[0].Y, south, "Outer edge of the entrance lies on the hedge's south edge");
 
         var repeat = RectangularSurroundAnchors.Create(width, length, racks, setback, gatewayWidth);
         Equal(anchors, repeat, "Same inputs give equal surrounds");
         Equal(gate, repeat.MainEntrance, "Same inputs give equal entrances");
-        Check(anchors.OuterBoundary.SequenceEqual(repeat.OuterBoundary), "Boundary coordinates repeat");
-        Check(anchors.HedgerowSetbackOutline.SequenceEqual(repeat.HedgerowSetbackOutline), "Setback coordinates repeat");
+        Check(boundary.SequenceEqual(repeat.OuterBoundary), "Boundary coordinates repeat");
+        Check(hedge.SequenceEqual(repeat.HedgerowSetbackOutline), "Setback coordinates repeat");
         Check(anchors.RackEndAlignmentPoints.SequenceEqual(repeat.RackEndAlignmentPoints), "Rack ends repeat");
     }
 
-    private static void CheckRectangle(IReadOnlyList<RectangularSurroundPoint> corners, int width, int length, double inset)
+    internal static bool StrictlyEncloses(IReadOnlyList<RectangularSurroundPoint> corners, RectangularSurroundPoint point) =>
+        corners[0].X < point.X && point.X < corners[2].X && corners[0].Y < point.Y && point.Y < corners[2].Y;
+
+    private static void CheckRectangle(IReadOnlyList<RectangularSurroundPoint> corners)
     {
-        var expected = new RectangularSurroundPoint[]
-        {
-            new(inset, inset), new(width - inset, inset), new(width - inset, length - inset), new(inset, length - inset),
-        };
-        Check(corners.SequenceEqual(expected), "Rectangle has four counter-clockwise corners starting in the southwest");
-        foreach (var corner in corners)
-            Check(double.IsFinite(corner.X) && double.IsFinite(corner.Y) && corner.X >= 0 && corner.X <= width
-                && corner.Y >= 0 && corner.Y <= length, "Rectangle corners are finite and inside the plot bounds");
+        Equal(4, corners.Count, "A rectangle has four corners");
+        Check(corners.All(point => double.IsFinite(point.X) && double.IsFinite(point.Y)), "Corner coordinates are finite");
+        var (sw, se, ne, nw) = (corners[0], corners[1], corners[2], corners[3]);
+        Check(sw.X == nw.X && se.X == ne.X && sw.X < se.X
+            && sw.Y == se.Y && nw.Y == ne.Y && sw.Y < nw.Y,
+            "Rectangle corners start in the south-west and run counter-clockwise");
     }
 }

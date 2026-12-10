@@ -52,19 +52,4 @@ internal sealed class TestRunner
 
         throw new InvalidOperationException($"Expected refusal {code}.");
     }
-
-    internal static void RejectsGeometry(string paramName, Action action)
-    {
-        try
-        {
-            action();
-        }
-        catch (ArgumentOutOfRangeException exception)
-        {
-            Equal(paramName, exception.ParamName, "Invalid geometry argument");
-            return;
-        }
-
-        throw new InvalidOperationException($"Expected an out-of-range refusal for {paramName}.");
-    }
 }

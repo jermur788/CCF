@@ -1,5 +1,6 @@
 using System.Text;
 using SitkaP1.Core;
+using SitkaP1.Core.CustomWoodlandBuilder;
 using SitkaP1.Core.NaturalProcesses;
 using SitkaP1.Core.NaturalProcesses.Deadwood;
 using SitkaP1.Core.NaturalProcesses.Senescence;
@@ -40,10 +41,15 @@ internal static class Demo1RectangularTests
             runner.Add($"{size.Name}: pure-forestry defaults and ten deterministic years", () => CheckSimulation(size));
         }
 
+        runner.Add("Ten years without mature edge trees", () => CheckSimulation(sizes[0], edges: false));
         runner.Add("Typed recipe refusals and the near-cap boundary", CheckRecipeValidation);
-        runner.Add("Mature-edge key is append-only and survives Save v3 restore", CheckPersistence);
-        runner.Add("Surround derives across the full rectangle and rack envelope", SurroundTests.CheckAllSizes);
-        runner.Add("Surround validates custom setback and gateway widths", SurroundTests.CheckCustomGeometry);
+        runner.Add("Mature-edge opt-in is refused for custom woodlands, other mixes and presets", CheckMatureEdgeValidation);
+        runner.Add("Mature-edge key is append-only and canonical in both decoders", CheckCanonicalRecipe);
+        runner.Add("Save v3 restores advanced woodland with mature edge trees", () => CheckSaveRestore(edges: true));
+        runner.Add("Save v3 restores advanced woodland without mature edge trees", () => CheckSaveRestore(edges: false));
+        runner.Add("Surround derives across the grid-aligned rectangle and rack envelope", SurroundTests.CheckAllSizes);
+        runner.Add("Surround fits custom setback and gateway widths", SurroundTests.CheckCustomGeometry);
+        runner.Add("Surround refuses invalid bounds, lane grids, setbacks and gateway widths", SurroundTests.CheckInvalidInputs);
 
         return runner.Run();
     }
@@ -61,8 +67,6 @@ internal static class Demo1RectangularTests
             Equal(ForestMakerSpeciesMix.CustomSplit, recipe.SpeciesMix, "Cohort species mix");
             Equal(25, recipe.OakPercent, "Oak target");
             Equal(15, recipe.BeechPercent, "Beech target");
-            int sitkaPercent = 100 - recipe.OakPercent - recipe.BeechPercent;
-            Equal(60, sitkaPercent, "Sitka target");
 
             var generated = ForestMakerGenerator.Generate(recipe);
             var repeat = ForestMakerGenerator.Generate(Recipe(size, edges));
@@ -156,6 +160,35 @@ internal static class Demo1RectangularTests
             Equal(Phase2Species.OakId, onlyOak.Options.GenesisSpecies.GetValueOrDefault(tree.TreeId), "100% oak cohort");
     }
 
+    private static void CheckMatureEdgeValidation()
+    {
+        var plain = Recipe(new Size("Small", 40, 40, 2), edges: false);
+        var customMix = SpeciesMoistureTable.SpeciesIds
+            .Select(id => new SpeciesMixEntry(id, id == SpeciesMoistureTable.SitkaSpruce ? 100 : 0)).ToArray();
+        var customWoodland = new CustomWoodlandRecipe(
+            WoodlandShapeSpec.Rectangle(40, 40), 2, MoisturePatternSpec.Uniform(SiteMoistureClass.FreshMoistMineral),
+            Array.Empty<MoisturePaintOverride>(), DeerBrowsePreset.Standard, customMix, 25, 2_100, 0, Seed);
+        var custom = plain with
+        {
+            CustomWoodland = customWoodland, SpeciesMix = ForestMakerSpeciesMix.CustomWoodland, OakPercent = 0, BeechPercent = 0,
+        };
+        CheckMatureEdgeRefusal(custom, "CustomWoodlandInvalid");
+
+        foreach (var speciesMix in new[] { ForestMakerSpeciesMix.PureSitka, ForestMakerSpeciesMix.SitkaPlusEdgeBroadleaves })
+            CheckMatureEdgeRefusal(plain with { SpeciesMix = speciesMix, OakPercent = 0, BeechPercent = 0 },
+                "ForestMakerSpeciesMixInvalid");
+
+        CheckMatureEdgeRefusal(ForestMakerPresets.PureSitka064, "ForestMakerPresetMismatch");
+    }
+
+    private static void CheckMatureEdgeRefusal(ForestMakerRecipe unmodified, string code)
+    {
+        unmodified.RequireValid();
+        var withEdges = unmodified with { IncludeMatureEdgeBroadleaves = true };
+        Refuses(code, () => withEdges.RequireValid());
+        Refuses(code, () => ForestMakerRecipe.Decode(withEdges.CanonicalBytes()));
+    }
+
     private static void CheckSurround(Size size)
     {
         var anchors = RectangularSurroundAnchors.Create(size.Width, size.Length, size.Racks);
@@ -171,12 +204,18 @@ internal static class Demo1RectangularTests
             for (int i = 0; i < size.Racks; i++)
             {
                 var area = generated.Experiment.Areas[i];
-                double centreX = (area.PolygonMm[0].XMm + area.PolygonMm[1].XMm) / 2_000.0;
-                Equal(centreX, anchors.RackEndAlignmentPoints[i].South.X, $"Rack {i} aligns to the generated polygon");
+                double west = area.PolygonMm.Min(point => point.XMm) / 1_000.0;
+                double east = area.PolygonMm.Max(point => point.XMm) / 1_000.0;
+                double centreX = anchors.RackEndAlignmentPoints[i].South.X;
+                Check(Math.Abs((centreX - west) - (east - centreX)) < 1e-12, $"Rack {i} is centred in the generated polygon");
+                if (i == entrance.RackIndex)
+                    Check(minX >= west && maxX <= east, "Entrance width stays inside its generated rack");
                 foreach (var tree in area.Trees)
                 {
                     double x = tree.XMm / 1_000.0;
                     double y = tree.YMm / 1_000.0;
+                    Check(SurroundTests.StrictlyEncloses(anchors.HedgerowSetbackOutline, new(x, y)),
+                        $"Tree {tree.TreeId} is inside the hedge");
                     Check(y >= 0.5, $"Tree {tree.TreeId} respects the south planting margin");
                     Check(x < minX || x > maxX || y < minY || y > entrance.Centre.Y,
                         $"Tree {tree.TreeId} does not overlap the closed entrance rectangle");
@@ -185,12 +224,12 @@ internal static class Demo1RectangularTests
         }
     }
 
-    private static void CheckSimulation(Size size)
+    private static void CheckSimulation(Size size, bool edges = true)
     {
         var (generated, first) = Demo1RectangularWoodland.CreateSession(
-            size.Width, size.Length, size.Racks, OakPercent, BeechPercent, true, Seed);
+            size.Width, size.Length, size.Racks, OakPercent, BeechPercent, edges, Seed);
         var (_, repeat) = Demo1RectangularWoodland.CreateSession(
-            size.Width, size.Length, size.Racks, OakPercent, BeechPercent, true, Seed);
+            size.Width, size.Length, size.Racks, OakPercent, BeechPercent, edges, Seed);
 
         Equal(MultiAreaModelSelection.Phase2, first.SelectedModels, "Live model selection");
         Check(!first.SelectedModels.IsEconomyEnabled, "Economy disabled");
@@ -199,13 +238,12 @@ internal static class Demo1RectangularTests
         Equal(SenescenceModelVersion.Disabled, first.SenescenceModel, "Senescence disabled");
         Equal(SiteMoistureSetting.Neutral, first.ReadSiteMoisture().Setting, "NeutralLegacy site");
         Equal(0.2f, first.ReadStage5View().Options.BackgroundBrowsePressure, "Standard deer browsing");
-        var naturalProcesses = first.ReadUiSnapshot().Readout.JayWindstorms;
-        Check(naturalProcesses is null, "The session has no jay or windstorm state");
-        var naturalOptions = naturalProcesses?.Options ?? JayWindstormsOptions.Off;
-        Equal(StormModelVersion.StormFree, naturalOptions.StormModel, "Storm model");
-        Check(!naturalOptions.JayAcornDispersal, "Jay acorn dispersal disabled");
+        Check(generated.Recipe.JayWindstorms is null, "The generated recipe has no jay or windstorm options");
+        Equal(edges, generated.Recipe.IncludeMatureEdgeBroadleaves, "The session uses the requested mature-edge option");
 
         var previous = first.ReadView();
+        Equal(edges ? 8 : 0, previous.Areas.SelectMany(area => area.Trees).Count(tree => tree.AgeYears == 60),
+            "Mature trees in the starting session");
         var repeatedView = repeat.ReadView();
         for (int year = 1; year <= 10; year++)
         {
@@ -260,33 +298,75 @@ internal static class Demo1RectangularTests
             Check(current.Areas.Sum(rack => rack.Stand.LivingCount) > 0, "Stand remains living");
             previous = current;
         }
+
+        Check(first.ReadStage4View().Areas.All(area =>
+                area.Trees.All(tree => tree.DeathCause != StormAdapter.WindthrowCause)
+                && area.Deadwood.All(wood => wood.Cause != StormAdapter.WindthrowCause)),
+            "No windthrow deaths or fallen windthrow stems after ten years");
+        Check(first.ReadDeadwoodLifecycle()?.Active.Any(stem => stem.Posture == DeadwoodPosture.Standing) != true,
+            "No standing snags after ten years");
+        for (int year = 1; year <= 10; year++)
+        {
+            var annual = first.ReadHistoryYear(year).AnnualRecordEndingInYear;
+            Check(annual is not null, $"Year {year} has a recorded annual outcome");
+            Check(annual!.NaturalProcesses?.Storm is null, $"Year {year} has no windstorm");
+            Check(annual.NaturalProcesses?.OakMast is null, $"Year {year} has no jay-dispersed acorn delivery");
+        }
     }
 
-    private static void CheckPersistence()
+    private static void CheckCanonicalRecipe()
     {
         var size = new Size("Small", 40, 40, 2);
         var plain = Recipe(size, false);
         var withEdges = Recipe(size, true);
         string plainJson = Encoding.UTF8.GetString(plain.CanonicalBytes());
         string edgeJson = Encoding.UTF8.GetString(withEdges.CanonicalBytes());
-        Equal(plainJson[..^1] + ",\"includeMatureEdgeBroadleaves\":true}", edgeJson, "Only the true key is appended");
+        const string trueFlag = "\"includeMatureEdgeBroadleaves\":true";
+        Equal(plainJson[..^1] + "," + trueFlag + "}", edgeJson, "Only the true key is appended");
         Equal(plain, ForestMakerRecipe.Decode(plain.CanonicalBytes()), "An absent flag decodes as false");
         Equal(withEdges, ForestMakerRecipe.Decode(withEdges.CanonicalBytes()), "The true flag round trips");
-        Refuses("ForestMakerRecipeNotCanonical",
-            () => ForestMakerRecipe.Decode(Encoding.UTF8.GetBytes(edgeJson.Replace(":true", ":false", StringComparison.Ordinal))));
         Check(plain.RecipeHash() != withEdges.RecipeHash(), "The opt-in participates in the recipe hash");
 
+        CheckDecodeRefusal("ForestMakerRecipeNotCanonical", plainJson[..^1] + ",\"includeMatureEdgeBroadleaves\":false}");
+        CheckDecodeRefusal("SchemaInvalid", plainJson[..^1] + ",\"includeMatureEdgeBroadleaves\":1}");
+        CheckDecodeRefusal("ForestMakerRecipeNotCanonical", "{" + trueFlag + "," + plainJson[1..]);
+
+        byte[] legacyFalse = Encoding.UTF8.GetBytes(plainJson[..^1] + ",\"clearYear0RackCorridor\":false}");
+        Equal(plain, ForestMakerRecipe.Decode(StrictJson.Parse(legacyFalse)), "Parsed legacy false clearance is still accepted");
+        Refuses("ForestMakerRecipeNotCanonical", () => ForestMakerRecipe.Decode(legacyFalse));
+    }
+
+    private static void CheckDecodeRefusal(string code, string json)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(json);
+        Refuses(code, () => ForestMakerRecipe.Decode(StrictJson.Parse(bytes)));
+        Refuses(code, () => ForestMakerRecipe.Decode(bytes));
+    }
+
+    private static void CheckSaveRestore(bool edges)
+    {
+        var size = new Size("Small", 40, 40, 2);
         var (generated, session) = Demo1RectangularWoodland.CreateSession(
-            size.Width, size.Length, size.Racks, OakPercent, BeechPercent, true, Seed);
-        var (version, bytes) = session.CaptureSaveBytes(Fence(session.ReadView()), "Demo 1 Rectangular", 1);
+            size.Width, size.Length, size.Racks, OakPercent, BeechPercent, edges, Seed);
+        for (int year = 1; year <= 3; year++)
+        {
+            var result = session.Advance(Fence(session.ReadView()), consentToCancelWork: false);
+            Check(result.RefusalCode is null && result.Annual is not null, $"Year {year} committed before saving");
+        }
+
+        var beforeSave = session.ReadView();
+        Equal(3, beforeSave.Source.EcologicalYear, "Save is captured after advancing time");
+        var (version, bytes) = session.CaptureSaveBytes(Fence(beforeSave), "Demo 1 Rectangular", 1);
         Equal(3, version, "Demo 1 uses Save v3");
         var save = SaveV3Codec.Decode(bytes);
-        Equal(withEdges, save.GenesisRecipe?.Recipe, "Saved genesis carries the recipe");
+        Equal(generated.Recipe, save.GenesisRecipe?.Recipe, "Saved genesis carries the recipe");
         Check(!save.Envelope.Blocks.ContainsKey(SaveV3Format.EconomyBlockKey), "No economy state in the save");
         var (restored, experiment, _) = MultiAreaContinuation.RestoreFromV3(save);
         Equal(generated.ContentHash, experiment.ContentHash(), "Save regenerates the same genesis");
-        Check(restored.ReadView().Areas.SelectMany(area => area.Trees)
-            .SequenceEqual(session.ReadView().Areas.SelectMany(area => area.Trees)), "Saved mature trees restore exactly");
+        var restoredView = restored.ReadView();
+        Equal(beforeSave.Source.EcologicalYear, restoredView.Source.EcologicalYear, "Save restores the advanced year");
+        Check(beforeSave.Areas.SelectMany(area => area.Trees).SequenceEqual(restoredView.Areas.SelectMany(area => area.Trees)),
+            "Save restores the advanced tree roster exactly");
     }
 
     private static MultiAreaFence Fence(MultiAreaSessionView view) => new(view.SessionId, view.Source, view.PlanStateRevision);
