@@ -309,3 +309,134 @@ The layout check ran again on the repaired build: **52/52 PASS** (1280×720 and 
 - The F1 check seeds Scenario 1 completion in browser storage. An unseeded five-stage playthrough was not performed.
 - The 2.5D close-up of the narrower gateway (30 m / 8) was checked numerically (surround layout uses Core's gateway), not by screenshot.
 - The full four-lens Scenario 2+ browser flow (where money returns) was not exercised; it is covered by config unit tests only.
+
+---
+
+## Repair 2 (independent re-review NEEDS CHANGES on `aef4fb8c`)
+
+**Re-review:** `INDEPENDENT-REVIEW-R2.md` on `origin/review/multi-2d-demo1-builder-unified-woodland-v1` (`66f7436e`). It was read only; the review branch was not checked out, edited or pushed.
+**Repair 2 code commit:** `30cb4c9f58d1409c5047a28c1c6796b17a80f7b5`, on top of `aef4fb8c`, with no rewrite and no force-push. This section, the Edge harness and its two logs are committed on top of it in one docs commit. The final pushed HEAD is that docs commit, and the coordinator reply gives its SHA.
+**Base unchanged:** `17025bd3`. `origin/integration/2d-sim` = `17025bd3`, `origin/main` = `bdeb6a32`.
+
+### Findings addressed
+
+**N1 (Major): money, quote and € wording in Demo 1. Fixed by a systematic sweep, gated on the existing scope config.**
+
+- **Sweep terms**, case-insensitive: `quote`, `quoted`, `€`, `EUR`, `euro`/`euros` (word only, so "European beech" is not a hit), `cost`/`costs`, `cash`, `money`, `price`/`prices`, `fee`/`fees`, `contractor`, `budget`, `income`, `revenue`, `per hour`, `/h`.
+- **Sources swept:** every player-facing string in `src/Ui/multi/**`: `multi.html`, every JS module (status and error messages, help and popover text), the tutorial lessons, the curriculum chrome and the encyclopedia topics. Economy-only paths that Demo 1 cannot reach with Money off (economy panels, quotes, settlement, executor and disposition pickers, the Money toggle dialog) were confirmed gated by `isEconomyEnabled()` or `scopeShowsMoney()`, and their elements are also tagged `data-scope-hide="demo1"`. The Scots pine and native-broadleaf € rows cannot be reached, because those species are scoped out of Demo 1.
+
+Gated or reworded for Demo 1. Scenario 2+ wording is unchanged, and no content is deleted.
+
+| Surface | Change |
+|---|---|
+| Work Plan approved line (`work-plan.js`) | " · quote frozen" only when the scope shows money |
+| Work Plan `?` explanation (`store.js` `work-plan-gate`) | Stage names come from `workPlanCopy()`: Demo 1 "Mark → Review → Approve → Execute → Advance Time"; Scenario 2+ text is unchanged |
+| History year facts (`time-history.js`) | "Timber and cash / Not recorded (Money Off)" is omitted in Demo 1 |
+| History "What History does not record" | The `FinancialLedger` disclosure row is filtered out in Demo 1 |
+| History overview footer | The server's deadwood note ("…recorded with Money On.") is omitted in Demo 1 |
+| Details legacy readout note | Demo 1: "Light, seed, regeneration and site readings are unavailable in this woodland." |
+| `?` shortcuts card (`multi.html`) | ", Money reset" is wrapped in `<span data-scope-hide="demo1">` (the Q03 regex was updated) |
+| Encyclopedia (`topics.js` `TOPIC_SCOPES.demo1`, `discovery.js` `setTopicScope`, `panel.js`) | Harvesting and Habitat lens pages are hidden. Work Plans becomes "(Mark → Review → Approve → Execute)": the Quote step reads Review, the felling-choices and €2,500 cost paragraphs are dropped, and the "quote" technical line is reworded. CCF ("each contractor visit has a cost") and Planting ("Each has a cost") are reworded. Related links to hidden pages are filtered, and the topic list reads the scoped titles. Average DBH "foresters usually quote" becomes "use" for every scope. |
+| Scenario 1 and curriculum copy | Stage 1 intro, "Money is still off", Stage 3 "real costs" → "real drawbacks", and the Scenario 1 menu note |
+| Payload-size alerts (`api.js`, `commands.js`, `fell-draft.js`, `work-plan.js`) | "payload budget" becomes "size limit" in every scope (a non-money term made plain) |
+
+**N2 (Major): the plan entrance path was invisible in mist-ink. Fixed with existing tokens only.**
+
+- Path `--muted` → `--ruler-ink`, and gateway posts `--map-area-outline` → `--map-grid-label`.
+- The path swatch gets a `--muted` edge so it shows on the dialog panel.
+- The Habitat Tree key reads "Ring round the crown", because `--panel-3` is slate-blue in charcoal.
+
+Live Edge contrast. Computed colours were composited over each element's real background, at 1280×720; 1920×1080 gives identical values.
+
+| Element (kind, threshold) | mist-ink (default) | ink | dark-graphite (charcoal) | spruce-forest |
+|---|---|---|---|---|
+| plan entrance path (graphic, ≥ 3:1) | 9.43:1 | 13.92:1 | 10.58:1 | 10.58:1 |
+| plan gateway posts (graphic, ≥ 3:1) | 9.43:1 | 13.92:1 | 5.07:1 | 5.07:1 |
+| plan hedgerow (band or edge) (graphic, ≥ 3:1) | 6.86:1 | 15.33:1 | 5.07:1 | 5.07:1 |
+| plan boundary on floor (graphic, ≥ 3:1) | 12.49:1 | 14.34:1 | 5.17:1 | 5.17:1 |
+| plan rack centre line (graphic, ≥ 3:1) | 4.88:1 | 5.28:1 | 3.12:1 | 3.12:1 |
+| plan entrance rack line (graphic, ≥ 3:1) | 12.49:1 | 14.34:1 | 8.69:1 | 8.69:1 |
+| plan rack numbers (on pill halo) (text, ≥ 4.5:1) | 9.67:1 | 12.80:1 | 14.76:1 | 14.76:1 |
+| plan dimension labels (on halo) (text, ≥ 4.5:1) | 10.13:1 | 13.92:1 | 5.07:1 | 5.07:1 |
+| Map Key Habitat Tree ring (band or edge) (graphic, ≥ 3:1) | 13.95:1 | 13.95:1 | 12.06:1 | 11.89:1 |
+| Map Key Crop candidate ring (graphic, ≥ 3:1) | 14.68:1 | 14.68:1 | 14.68:1 | 14.68:1 |
+| Map Key Habitat candidate ring (graphic, ≥ 3:1) | 13.95:1 | 13.95:1 | 12.06:1 | 11.89:1 |
+
+The old `--muted` path measured 1.00:1 in mist-ink. Unit test R8 computes the same table from the `multi.css` theme tokens and confirms it would catch that value.
+
+**N3 (Minor): Replay erased the stage records before the guard was answered. Fixed.**
+
+- `chooseScenarioOne()` now only records a pending Replay (`ui.pendingReplay`) and starts the fresh-starter path.
+- `completePendingReplay()` runs on every tutorial render. It clears the five records and starts Stage 1 only once the view shows a **new** session that is the starter at **Year 0**, using the pure `curriculum.js scenarioOneReplayReady()`.
+- Cancelling the guard keeps the woodland, all five stage records, the active stage and the unlock.
+
+**N4 (Minor): clearing a builder number box wrote "0". Fixed.**
+
+- The pure `store.js demo1ParseEntry('')` returns NaN. Typing in a box moves only its slider and never rewrites the box, so an empty or partial entry stays exactly as typed while Create waits with the "between … and …" hint.
+- On `change` (blur or Enter), `demo1NormaliseEntry` puts the value back into Core's bounds, or restores the last good value from the last accepted preview when the box is left empty.
+
+### Files changed in Repair 2 (all under `Tools/MultiRackSitkaP1Lab/`)
+
+- `src/Ui/multi/`: `api.js`, `commands.js`, `dialogs/woodland.js`, `encyclopedia/discovery.js`, `encyclopedia/panel.js`, `encyclopedia/topics.js`, `map/map-key.js`, `multi.css`, `multi.html`, `panels/fell-draft.js`, `panels/time-history.js`, `panels/work-plan.js`, `store.js`, `tutorial/curriculum.js`, `tutorial/lessons/01-reading-releasing.js`, `tutorial/lessons/02-next-generation.js`, `tutorial/runner.js`
+- `tests/demo1-builder/demo1-builder.test.mjs` (R7–R10 added; U03 and R1 updated) and `tests/time-safety-shortcuts/time-safety-shortcuts.test.mjs` (Q03 regex follows the scoped markup)
+- This folder: `edge-repair2-check.mjs` (the committed Edge/CDP browser harness), `edge-repair2-check-1280x720.log` and `edge-repair2-check-1920x1080.log`
+
+### Verification after Repair 2 (observed)
+
+Linux node v22.22.1 (`/home/jer/.local/node/bin`), .NET 8.0.134, and a Windows node v26.13.1 Edge/CDP client. Servers used OS-assigned ports only (for example 36141); 33767, 43649 and 46593 were never touched.
+
+| Check | Result |
+|---|---|
+| Release build | **0 Warning(s), 0 Error(s)** |
+| `module-graph.mjs` | **PASS, 41 modules**, acyclic, 1 module script tag |
+| `demo1-builder.test.mjs` | **32 passed, 0 failed** (28 before; R7 money sweep, R8 contrast, R9 Replay Cancel, R10 empty box) |
+| `demo1-api-contract.mjs` (live Release server) | **47 passed, 0 failed** |
+| Shortcuts / disposition-undo / runtime-guard | **40/40** |
+| Candidate cycling | **73** |
+| Stages | **20 groups** |
+| Intro contract | **142** |
+| Encyclopedia | **29** |
+| Theme | **26** |
+| Turntable | **47** |
+| Realistic trees / Sitka Pass 5 | **25 / 38** |
+| Slice runner (`SKIP_DRIVE=1`) | **27/27** |
+| `chapter2` / `chapter3` / `playtest-fixes` | **52 assertions / 19 groups / PASS** |
+| `compact-frame` | **251 passed, 1 skipped** |
+| Woodland picker | **12/13**, A5 only; the identical failure occurs on base `17025bd3` |
+| `geometry.js` + `assets/` | **byte-identical** to base (SHA-256 `3d792edb…4f24`, empty diff) |
+| `pack-trees.py --check` | **NOT RUN** (workshop drive unavailable) |
+| `git diff --check` / `--cached --check` | clean |
+| `.p0ref` SHA-256 | `9a99f781…34b3` before and after |
+| Fence audit `17025bd3..HEAD` | **0 paths outside the allowed set** |
+| Stray processes | none (my servers stopped, Edge profiles closed) |
+
+**Edge re-check (`edge-repair2-check.mjs`): 87/87 at 1280×720 and 87/87 at 1920×1080** (logs in this folder). Per viewport:
+
+- **N4:**
+  - a cleared box stays empty while typing, with Create disabled and the hint shown;
+  - a partial "7" is left as typed;
+  - on change an empty box returns to 60, and 12 racks settles to 8.
+- **N1:** the live DOM sweep finds none of the terms across:
+  - the woodland view;
+  - the Work Plan with a pending Fell;
+  - the approved Work Plan ("Approved · 1 order · approved in Year 0 · …");
+  - the Work Plan `?` explanation;
+  - Encyclopedia: the Work Plans topic, the all-topics list (no Harvesting or Habitat lens pages), and CCF, Planting, Crown Thinning and Average DBH at the practical and technical depths;
+  - the `?` card (no "Money reset");
+  - after Execute;
+  - the History overview;
+  - History Year 0 with every detail opened (no "Timber and cash", no "Financial records");
+  - the full Map Key.
+- **N2:** the 44 contrast rows above, all at or above threshold.
+- **N3:** a Year-2 unsaved starter with all five stages seeded complete.
+  - Replay shows the guard. Cancel keeps the session (Year 2), all five records, the active Stage 5 and the unlock.
+  - Replay again → Confirm gives a fresh Year-0 starter, and only then is Stage 1 active with the records reset.
+
+**Layout check:** **52/52 PASS** on the repaired build (1280×720 and 1920×1080; default, all four themes and the unsaved choice; zero scrolling).
+
+### Still unfixed or untested
+
+- `pack-trees.py --check` is still not run (workshop drive unavailable); packed-asset byte equality was verified instead.
+- The Edge N3 check seeds Scenario 1 completion in browser storage. An unseeded five-stage playthrough was not performed.
+- The browser money sweep covers the surfaces listed above. Other screens reachable only in rare error states (for example the HTTP 503 size-limit alert) were reviewed in source only.
+- The full four-lens Scenario 2+ flow with Money On is covered by config unit tests (original wording asserted), not by a browser run.
