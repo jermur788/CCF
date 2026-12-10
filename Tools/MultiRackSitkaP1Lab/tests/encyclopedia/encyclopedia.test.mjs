@@ -189,12 +189,14 @@ ok('Chapter 1 opens with a camera step and keeps the crop → competitors → ma
 
 const stepOf = (id) => CHAPTER1.steps.find((s) => s.id === id);
 const camera = stepOf('camera');
-assert.ok(/\bW, N, S and E\b/.test(camera.note), 'camera step names the on-screen pan pad');
+// Locked key map 2026-12-10: the pad's buttons are named as buttons, and the pan keys are W A S D and the arrows (E is next rack).
+assert.ok(/N, S, E and W buttons on the pan pad/.test(camera.note) && /W A S D and arrow keys/.test(camera.note),
+  'camera step names the on-screen pan pad and the pan keys');
 // Playtest polish 20261207: map/view25d/adapter.js maps left-drag to pan and right-drag to orbit (CAMERA_MOUSE_BUTTONS).
 assert.ok(/left mouse button to pan/.test(camera.note) && /right button to orbit/.test(camera.note) &&
   /scroll wheel to zoom/.test(camera.note), 'camera step names the 2.5D drag directions and wheel zoom');
-assert.ok(/\[ or \]/.test(camera.how) && /\bM\b/.test(camera.how) && /\bT\b/.test(camera.how) && /\?/.test(camera.how),
-  'camera step names the real keyboard shortcuts ([ ] rack focus, M lanes, T overhead, ? keys)');
+assert.ok(/Q or E/.test(camera.how) && /\[ and \]/.test(camera.how) && /\bM\b/.test(camera.how) && /\bT\b/.test(camera.how) && /\?/.test(camera.how),
+  'camera step names the real keyboard shortcuts (Q / E and [ ] rack focus, M single rack, T overhead, ? keys)');
 const cropStep = stepOf('crop');
 assert.ok(/Show Crop Candidates/.test(cropStep.note) && /Show Habitat Candidates/.test(cropStep.note),
   'the first Crop Tree step introduces both candidate overlays');

@@ -2329,8 +2329,8 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   await waitS2(() => alertText().includes('The Work Plan is still open.'), 'Skip inline WorkPlanOpen refusal');
   checkS2(!requests.slice(markS2).some((r) => r.path === 'api/multi/year/skip') &&
     byId('pending-areas').querySelectorAll('[data-remove]').length === 1 &&
-    alertText().includes('The review interval is a game setting.'),
-    'Skip refuses WorkPlanOpen via preview-review without sending skip or cancelling pending work');
+    alertText().includes('The review interval is a game setting.') && !byId('skip-dialog').open,
+    'Skip refuses WorkPlanOpen via preview-review without sending skip, cancelling pending work or opening the skip confirmation');
 
   click(byId('pending-areas').querySelector('[data-remove]'));
   await waitS2(() => byId('pending-total').textContent === 'No pending orders' && !byId('skip-review').classList.contains('blocked'),
@@ -2338,8 +2338,36 @@ check(byId('alert').getAttribute('data-top-tier') !== 'blocking' && !alertText()
   checkS2(byId('skip-review-label').textContent === 'Skip to Review · Year 4' && byId('skip-review-sub').textContent.includes('Review (Fell Yr 0)'),
     'Skip label shows anchored target Yr 4 and Review (Fell Yr 0)', [byId('skip-review-label').textContent, byId('skip-review-sub').textContent]);
 
+  // Time-advance safety: one click on Skip to Review only opens the confirmation (focused on Cancel). Cancel and Esc (the
+  // native dialog's cancel event; the stand-in has no native Esc handling, so it is dispatched directly) send nothing and
+  // leave the year unchanged; only the confirm button sends the skip.
+  const skipYearBefore = byId('year-value').textContent.trim();
+  markS2 = requests.length;
   click(byId('skip-review'));
+  await waitS2(() => byId('skip-dialog').open, 'Skip to Review opens the skip confirmation');
+  checkS2(document.activeElement === byId('skip-cancel') && byId('skip-confirm').textContent === 'Skip 3 years' &&
+    byId('skip-title').textContent.includes('Year 1 → Year 4') &&
+    !requests.slice(markS2).some((r) => r.path === 'api/multi/year/skip'),
+    'one click on Skip to Review opens the confirmation on Cancel and sends no skip',
+    { focus: document.activeElement && document.activeElement.id, confirm: byId('skip-confirm').textContent, title: byId('skip-title').textContent });
+  click(byId('skip-cancel'));
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  checkS2(!byId('skip-dialog').open && byId('year-value').textContent.trim() === skipYearBefore &&
+    !requests.slice(markS2).some((r) => r.path === 'api/multi/year/skip'),
+    'Cancel closes the skip confirmation, sends no skip and leaves the year unchanged');
+  click(byId('skip-review'));
+  await waitS2(() => byId('skip-dialog').open, 'Skip to Review reopens the skip confirmation');
+  byId('skip-dialog').dispatchEvent(new FakeEvent('cancel', { bubbles: false }));
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  checkS2(!byId('skip-dialog').open && byId('year-value').textContent.trim() === skipYearBefore &&
+    !requests.slice(markS2).some((r) => r.path === 'api/multi/year/skip'),
+    'Esc (dialog cancel) closes the skip confirmation, sends no skip and leaves the year unchanged');
+  click(byId('skip-review'));
+  await waitS2(() => byId('skip-dialog').open, 'Skip to Review opens the skip confirmation for the real skip');
+  click(byId('skip-confirm'));
   await waitS2(() => byId('year-value').textContent.trim() === '4' && !byId('skip-summary').hidden, 'Skip to advance to Year 4');
+  checkS2(requests.slice(markS2).filter((r) => r.path === 'api/multi/year/skip').length === 1,
+    'confirming sends exactly one skip request');
   checkS2(byId('skip-summary').textContent.includes('Year 1 → Year 4') &&
     byId('skip-summary').textContent.includes('The review year was reached.') &&
     !byId('skip-summary').textContent.includes('null') &&

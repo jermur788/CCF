@@ -456,7 +456,7 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
 }
 {
   // Static guards for the adapter's pointer handling (the live behaviour is checked in Chromium by drive-selection.mjs).
-  // CCF-2D-25D-QUICKMARK-20261202: the right travel gate is QUICK_MARK_TRAVEL_PX (10 px); left keeps 5 px.
+  // CCF-2D-25D-QUICKMARK-20261202: the right travel gate is QUICK_MARK_TRAVEL_PX (6 px since 2026-12-10, was 10 px); left keeps 5 px.
   // Playtest 2026-12-07 (nav-regen): the middle-button Pending Fell quick mark was removed; right = Crop only.
   ok(/QUICK_MARK_ACTIONS = Object\.freeze\(\{ 2: 'crop' \}\)/.test(adapterSrc) && !/'fell'/.test(adapterSrc.replace(/\/\/.*$/gm, '')) &&
     /travelPx > QUICK_MARK_TRAVEL_PX\) return outcome\('drag'\)/.test(adapterSrc) &&
@@ -501,7 +501,9 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
     E('lostpointercapture', 2, 0, 800, 497, 0), E('mouseup', 2, 0, 800, 497, 0), E('auxclick', 2, 0, 800, 497, 0)];
   const ffMiddle = [E('pointerdown', 1, 4, 800, 497, 0), E('mousedown', 1, 4, 800, 497, 0), E('pointerup', 1, 0, 800, 497, 0), E('lostpointercapture', 1, 0, 800, 497, 0),
     E('mouseup', 1, 0, 800, 497, 0), E('auxclick', 1, 0, 800, 497, 0)];
-  ok(QUICK_MARK_TRAVEL_PX === 10, 'QM-U00 right quick-mark travel allowance is 10 px (separate from the 5 px left-click rule)');
+  // Time-safety pass 2026-12-10: the right allowance was tightened from 10 px to 6 px so a short right-drag rotation can never
+  // toggle a Crop Tree. QM-U02 records the trade-off: the recorded 7-9 px real right clicks now count as orbit drags.
+  ok(QUICK_MARK_TRAVEL_PX === 6, 'QM-U00 right quick-mark travel allowance is 6 px (separate from the 5 px left-click rule)');
   ok([[chromeRight, 2], [ffRight, 2]].every(([s, b]) => { const r = replay(s); return one(r, 'click', b) && r.decisions[0].travelPx === 0; }) &&
     [chromeMiddle, ffMiddle].every((s) => { const r = replay(s); return r.decisions.length === 0 && r.idle; }),
     'QM-U01 recorded stationary right sequences (Chromium + Firefox, real X11 input) end in exactly one right click; the recorded middle sequences produce nothing (middle quick mark removed)');
@@ -513,8 +515,11 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
     jitter(1, 4, [[4, 3], [7, 5]], [7, 5]), jitter(2, 2, [[0, 6]], [0, 6]), jitter(1, 4, [[9, 0]], [9, 0])];
   const jr = jit.map((s) => replay(s));
   const isMid = (k) => k === 2 || k === 3 || k === 5;
-  ok(jr.every((r, k) => (isMid(k) ? r.decisions.length === 0 && r.idle : one(r, 'click', 2) && r.decisions[0].travelPx > 5 && r.decisions[0].travelPx <= 10)),
-    `QM-U02 right clicks with 6-9 px of real drift still count as clicks; drifting middle presses produce nothing (travel ${jr.map((r) => r.decisions[0] ? r.decisions[0].travelPx.toFixed(2) : '-').join(', ')} px)`);
+  // Right sequences k = 0 and 1 drift 7.8-8.1 px (now orbit drags under the 6 px rule); k = 4 drifts exactly 6 px (still a click).
+  ok(jr.every((r, k) => (isMid(k) ? r.decisions.length === 0 && r.idle
+    : k === 4 ? one(r, 'click', 2) && r.decisions[0].travelPx > 5 && r.decisions[0].travelPx <= 6
+      : one(r, 'drag', 2) && r.decisions[0].travelPx > 6 && r.decisions[0].travelPx <= 10)),
+    `QM-U02 a right click with up to 6 px of real drift still counts as a click; the recorded 7-9 px drifts are orbit drags that never mark; drifting middle presses produce nothing (travel ${jr.map((r) => r.decisions[0] ? r.decisions[0].travelPx.toFixed(2) : '-').join(', ')} px)`);
   const drag = (button, mask, dx, dy, steps = 12) => [E('pointerdown', button, mask, 800, 471), ...(button === 2 ? [E('contextmenu', 2, 2, 800, 471)] : []),
     ...Array.from({ length: steps }, (_, i) => E('pointermove', -1, mask, 800 + (dx * (i + 1)) / steps, 471 + (dy * (i + 1)) / steps)), E('pointerup', button, 0, 800 + dx, 471 + dy)];
   const dr = [replay(drag(2, 2, 20, 13)), replay(drag(1, 4, 4, 22)), replay(drag(2, 2, 12, 0, 3)), replay(drag(1, 4, 0, -15, 4)),
@@ -523,9 +528,11 @@ ok(r.mg.undergrowth.bramble === 1 && r.mg.undergrowth.bracken === 0 && r.mg.unde
     `QM-U03 genuine right drags (24, 12 px, and 12 px out-and-back) stay drags and never become clicks; middle drags produce nothing (travel ${dr.map((r) => r.decisions[0] ? r.decisions[0].travelPx.toFixed(1) : '-').join(', ')})`);
   const at = (button, mask, dx, dy) => { const d = replay([E('pointerdown', button, mask, 0, 0), E('pointermove', -1, mask, dx, dy), E('pointerup', button, 0, dx, dy)]).decisions[0]; return d ? d.kind : 'none'; };
   const leftOut = replay([E('pointerdown', 0, 1, 0, 0), E('pointermove', -1, 1, 8, 0), E('pointerup', 0, 0, 2, 0)]).decisions[0].kind;
-  ok(at(2, 2, 6, 8) === 'click' && at(2, 2, 6, 8.01) === 'drag' && at(1, 4, 10, 0) === 'none' && at(1, 4, 10.01, 0) === 'none' &&
+  const rightOut = replay([E('pointerdown', 2, 2, 0, 0), E('pointermove', -1, 2, 7, 0), E('pointerup', 2, 0, 1, 0)]).decisions[0].kind;
+  ok(at(2, 2, 6, 0) === 'click' && at(2, 2, 0, 6) === 'click' && at(2, 2, 6.01, 0) === 'drag' && at(2, 2, 6, 8) === 'drag' && rightOut === 'drag' &&
+    at(1, 4, 10, 0) === 'none' && at(1, 4, 10.01, 0) === 'none' &&
     at(0, 1, 3, 4) === 'click' && at(0, 1, 3, 4.1) === 'drag' && at(0, 1, 6, 0) === 'drag' && leftOut === 'drag',
-    'QM-U04 boundaries: right clicks up to exactly 10 px of travel; middle is ignored; left allows 5 px of furthest travel (an 8 px out-and-back pan is a drag, never a pick)');
+    'QM-U04 boundaries: right clicks up to exactly 6 px of furthest travel (a 10 px press or a 7 px out-and-back right drag is an orbit, never a mark); middle is ignored; left allows 5 px of furthest travel (an 8 px out-and-back pan is a drag, never a pick)');
   // Linux ordering: contextmenu on mousedown (before any release), auxclick after pointerup, plus a duplicate contextmenu / auxclick
   // and a wheel notch during a middle press. None of them cancels or repeats the decision.
   const noisy = [E('pointerdown', 2, 2, 800, 471), E('contextmenu', 2, 2, 800, 471), E('contextmenu', 2, 2, 800, 471), E('pointerup', 2, 0, 800, 471),

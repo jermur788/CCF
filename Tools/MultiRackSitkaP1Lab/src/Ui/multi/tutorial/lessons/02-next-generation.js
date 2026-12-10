@@ -19,7 +19,8 @@
 // - Both grow at most 0.35 m a year before browsing; the shelter lasts 8 years (ShelterEffectiveYears = 8).
 // - Bramble and bracken cover drifts towards a level that rises with light (about 8% in deep shade to 80% in full light).
 // - Skip to Review jumps to the engine's suggested review year (4 years after the last fell, at most 5 years per press) and
-//   stops when the Work Plan is open (MultiAreaTimePacing.cs).
+//   stops when the Work Plan is open (MultiAreaTimePacing.cs). Since the time-safety pass it asks for confirmation first, in
+//   the same skip dialog as the multi-cycle skip (it opens on Cancel; Esc cancels).
 // - Multi-cycle skip (MultiAreaTimePacing.cs AdvanceCycles; multi.html #skip-cycles-2/#skip-cycles-3; panels/time-history.js):
 //   two items in More time choices, "Skip 2 cycles to Year N — 8 years" and "Skip 3 cycles to Year N — 12 years". A cycle is
 //   the game's 4-year review gap, not a thinning cycle. Each asks for confirmation, then runs normal Advance Year years one
@@ -74,7 +75,7 @@ export const LESSON = Object.freeze({
       kind: 'read',
       prompt: 'Switch to the Regeneration lens.',
       note: 'Lenses change what you see, not the woodland. The Regeneration lens shows ground light, undergrowth and natural seedlings, and it opens on safe Select Tree inspection. If Show Crop Candidates is still on, open Overlays and switch it off: the candidate rings make the ground harder to read. Your map position, selected tree and any Work Plan draft stay as they were.',
-      how: 'Choose Regeneration in the lens bar at the foot of the map (or press 3 while no Crop Tree is selected). Then open Overlays and switch off Show Crop Candidates. Nothing is planted until you choose the Plant tool yourself.',
+      how: 'Choose Regeneration in the lens bar at the foot of the map (or hold Shift and press 3). Then open Overlays and switch off Show Crop Candidates. Nothing is planted until you choose the Plant tool yourself.',
       why: 'The next generation starts on the forest floor, and the thinnings you have already done decide how much light reaches it. Seeing light, bramble, bracken and existing seedlings together tells you where young trees have a reasonable chance.',
       spotlight: 'lens:regeneration',
       showMe: Object.freeze({ lens: 'regeneration' }),
@@ -121,7 +122,7 @@ export const LESSON = Object.freeze({
       kind: 'action',
       prompt: 'Advance to the next review, around Year 12.',
       note: 'Young broadleaves respond over years, not days. Step forward to the review year the game suggests—4 years after your last thinning, so around Year 12—and let the saplings settle in.',
-      how: 'Click Advance Year at the top right once for each year, or open More time choices (the arrow beside it) and choose Skip to Review. Skip to Review stops early if the Work Plan still has orders in it.',
+      how: 'Click Advance Year at the top right once for each year, or open More time choices (the arrow beside it) and choose Skip to Review, then confirm. Skip to Review stops early if the Work Plan still has orders in it.',
       why: 'A review cycle shows whether the young trees survived, grew and stayed protected. Checking too soon tells you very little; waiting too long lets competition close over them.',
       // The engine's own suggested review year, captured when the step opens (no year arithmetic in the browser).
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'yearReachedReviewTarget' })]) }),
@@ -287,7 +288,7 @@ export const STAGE_5 = Object.freeze({
       kind: 'read',
       prompt: 'Plan how to cover the next 26 years.',
       note: 'Use Skip to Review to move from one review to the next, about 4 years at a time, or a multi-cycle skip to cover a quiet stretch in one go: Skip 3 cycles from Year 24 lands exactly on Year 36. A multi-cycle skip runs ordinary years one after another, just as if you pressed Advance Year 8 or 12 times. The trees grow, shade and undergrowth change, and some trees may die, but nothing is marked, approved or carried out for you, and you get no review in between. Crowns can therefore close further than they would on a 4-year rhythm before you next look. A cycle here is the game’s 4-year review interval, not a completed thinning. At each review, glance at basal area: when it has climbed back towards where it was before your last thinning, the crowns are closing and a light thinning is due. In these later decades most Crop Trees need 0 to 2 rivals removed, and some reviews need nothing at all.',
-      how: 'Open More time choices (the arrow beside Advance Year). Skip to Review stops early if the Work Plan still has orders. Skip 2 cycles and Skip 3 cycles show the year they will reach and ask you to confirm. They will not start at all while the Work Plan holds pending or approved work, so execute or clear that work first. In a guided lesson they appear in the menu once this woodland reaches Year 20.',
+      how: 'Open More time choices (the arrow beside Advance Year). Skip to Review, Skip 2 cycles and Skip 3 cycles each show the year they will reach and ask you to confirm; the confirmation opens on Cancel, and Esc cancels it. Skip to Review stops early if the Work Plan still has orders. The cycle skips will not start at all while the Work Plan holds pending or approved work, so execute or clear that work first. In a guided lesson they appear in the menu once this woodland reaches Year 20.',
       why: 'Light, regular attention keeps the canopy steady and the young trees in light, without ever opening the stand all at once.',
       showMe: Object.freeze({ focusId: 'advance' }),
     }),

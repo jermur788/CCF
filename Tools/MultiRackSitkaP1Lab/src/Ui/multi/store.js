@@ -161,25 +161,161 @@
       tag: 'COUNT SCOPE',
     }),
   });
-  // Shortcut guide. Keep these rows in step with the page and stand camera controls.
+  // Shortcut guide (the ? card). Keep these rows in step with shortcutAction below, main.js onKeyDown and the stand camera.
+  // Locked left-hand key map (owner ruling, 2026-12-10): 1-5 only tick rivals, Shift+1-5 switch lens, H is Habitat Tree (the
+  // History drawer has no key), G cycles the candidate rings, and no shortcut key approves, executes, advances or skips time.
+  // (Enter / Space still press a button the player has deliberately focused with Tab, as on any web page.)
   export const SHORTCUTS = Object.freeze([
     ['Left-drag', 'Pan across the woodland floor.'],
-    ['Right-drag', 'Rotate (orbit) the 2.5D stand view. (A right-click without dragging toggles the Crop Tree mark on the selected tree: it marks an unmarked tree and unmarks a Crop Tree.)'],
+    ['Right-click', 'Right-clicking anywhere on the map toggles Crop Tree on the currently selected tree (it marks an unmarked tree and unmarks a Crop Tree). It never marks the tree under the pointer, so it pairs cleanly with Tab / Shift + Tab: click the map, Tab to a tree, right-click to keep it.'],
+    ['Right-drag', 'Rotate (orbit) the 2.5D stand view. A right press that moves more than 6 px is a rotation and never changes a mark.'],
     ['Mouse wheel', 'Zoom the 2.5D stand view in or out.'],
     ['W A S D / Arrows', 'Pan. When the page handles the key and the matching on-screen pad button is enabled, one press steps that pad button once along the fixed map directions (up, left, down, right = west, south, east, north). While the stand view has the keys (click the view or keep the pointer over it, with no dialog open and not typing in a box), they instead glide the camera forward, left, back and right.'],
-    ['N / E', 'Pan north / east (the N and E pad buttons; the N S E W pad also pans the 2.5D stand view).'],
-    ['1 – 5', 'With a Crop Tree selected whose competitor list shows competitors: tick or untick competitor 1–5 (a number past the last listed competitor does nothing). Otherwise (no Crop Tree selected, or its competitor list is empty or not loaded yet): switch lens (Woodland, Trees, Regeneration, Harvesting, Habitat).'],
-    ['Spacebar', 'Add the ticked competitors to the Fell Plan (a Crop Tree must be selected with at least one competitor ticked).'],
-    ['[ / ]', 'Focus the previous / next rack'],
-    ['H', 'Open or close the Woodland History drawer'],
+    ['N', 'Pan north (the N pad button; the N S E W pad also pans the 2.5D stand view).'],
+    ['1 – 5', 'Tick or untick competitor 1–5 of the selected Crop Tree (a number past the last listed competitor does nothing). The number keys never switch lens.'],
+    ['Shift + 1 – 5', 'Switch lens: Woodland, Trees, Regeneration, Harvesting, Habitat.'],
+    ['Spacebar', 'Add the ticked competitors to the Fell Plan (a Crop Tree must be selected with at least one competitor ticked). Keyboard focus stays on the map, so Tab / Shift + Tab keep cycling.'],
+    ['C', 'Toggle Crop Tree on the selected tree (the same as a right-click on the map).'],
+    ['H', 'Toggle Habitat Tree on the selected tree.'],
+    ['Z', 'Undo your last mark: a Crop Tree or Habitat Tree change, a competitor tick, or trees you added to the Fell Plan that are still pending. Approved or executed work and time are never undone.'],
+    ['R', 'Open or close the Work Plan.'],
+    ['Q / E', 'Focus the previous / next rack ([ and ] do the same).'],
+    ['G', 'Cycle the candidate rings: off → Crop candidates → Habitat candidates → off.'],
+    ['X', 'Toggle crown see-through in the 2.5D stand view (display only).'],
     ['M', 'Toggle single-rack focus vs focused rack with its neighbours'],
     ['T', 'Snap the 2.5D Stand view between the angled view and straight overhead'],
     ['Tab / Shift + Tab', 'After clicking the map: next / previous Crop candidate when Show Crop Candidates is on; otherwise Habitat candidate when Show Habitat Candidates is on; otherwise marked Crop Tree. Wraps at both ends. Anywhere else Tab moves between controls as usual.'],
+    ['History', 'Click History (top right) to open or close the Woodland History drawer. It has no keyboard shortcut.'],
+    ['Advance Year', 'Time moves only from the Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles buttons (top right); none of them has a keyboard shortcut, and Skip to Review and both Skip cycles buttons ask you to confirm. If you deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map.'],
     ['?', 'Open this keyboard shortcuts guide. Press Esc or choose Close to dismiss it.'],
-    ['Esc', 'Dismiss topmost layer (Dialog → Pinned explanation → Tutorial highlight → Full legend → History → Tool → Selection)'],
+    ['Esc', 'Dismiss topmost layer (Dialog → Pinned explanation → Tutorial highlight → Full legend → History → Tool → Selection). A confirmation dialog opens on Cancel, and Esc cancels it: nothing advances and nothing is discarded.'],
   ]);
+
+  // ---- Locked left-hand key map (pure; main.js onKeyDown is its only caller) ----------------------------------------------
+  // Turns one keydown into a page action, or null. It reads only key, code and the modifier flags, so it is unit-tested in
+  // plain node. main.js checks every context guard first (typing in a field, an open dialog, the Starting Menu, the
+  // Encyclopedia, survey inspection) and only then asks this map, so every key here is inert in those contexts.
+  // Shift + 1-5 is matched on event.code: on a US layout Shift+1 gives event.key '!' (then @ # $ %), never '1'. The bare
+  // number keys match on code or key, so the number row and the number pad both tick. Ctrl / Meta / Alt chords are never
+  // taken (browser zoom, history and tab keys stay the browser's). No action here approves, executes, advances or skips.
+  const DIGIT_CODES = Object.freeze(['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5']);
+  // Keyboard pan: key -> the on-screen pad button it presses (the pad is arranged west, south, east, north). W stays a pan
+  // key; E is "next rack", not pan-east (it duplicated S / ArrowDown); N stays pan-north.
+  export const PAN_KEY_BUTTONS = Object.freeze({
+    w: 'pan-west', ArrowUp: 'pan-west',
+    a: 'pan-south', ArrowLeft: 'pan-south',
+    s: 'pan-east', ArrowDown: 'pan-east',
+    d: 'pan-north', ArrowRight: 'pan-north',
+    n: 'pan-north',
+  });
+  const LETTER_ACTIONS = Object.freeze({
+    c: Object.freeze({ action: 'crop' }),
+    h: Object.freeze({ action: 'habitat' }),
+    z: Object.freeze({ action: 'undo' }),
+    r: Object.freeze({ action: 'workplan' }),
+    q: Object.freeze({ action: 'rack', delta: -1 }),
+    e: Object.freeze({ action: 'rack', delta: 1 }),
+    g: Object.freeze({ action: 'rings' }),
+    x: Object.freeze({ action: 'seeThrough' }),
+    m: Object.freeze({ action: 'singleRack' }),
+    t: Object.freeze({ action: 'overhead' }),
+    '[': Object.freeze({ action: 'rack', delta: -1 }),
+    ']': Object.freeze({ action: 'rack', delta: 1 }),
+  });
+  export function shortcutAction(event) {
+    if (!event || event.ctrlKey || event.metaKey || event.altKey) return null;
+    const key = typeof event.key === 'string' ? event.key : '';
+    const code = typeof event.code === 'string' ? event.code : '';
+    const digit = DIGIT_CODES.indexOf(code) + 1;
+    if (event.shiftKey && digit > 0) return Object.freeze({ action: 'lens', lensId: LENS_IDS[digit - 1] });
+    if (!event.shiftKey && (digit > 0 || /^[1-5]$/.test(key))) return Object.freeze({ action: 'tick', rank: digit > 0 ? digit : Number(key) });
+    if (key === ' ' || key === 'Spacebar') return Object.freeze({ action: 'queue' });
+    const name = key.length === 1 ? key.toLowerCase() : key;
+    if (Object.hasOwn(PAN_KEY_BUTTONS, name)) return Object.freeze({ action: 'pan', buttonId: PAN_KEY_BUTTONS[name], arrow: name.startsWith('Arrow') });
+    return Object.hasOwn(LETTER_ACTIONS, name) ? LETTER_ACTIONS[name] : null;
+  }
+
+  // G: the candidate rings cycle off -> Crop candidates -> Habitat candidates -> off, so only one kind of ring is on at a time.
+  // Both on at once (possible from the Overlays menu) counts as the Crop state, matching Tab, which follows Crop first.
+  export function nextCandidateRings(filter) {
+    const f = filter || {};
+    if (f.crop) return Object.freeze({ crop: false, habitat: true });
+    if (f.habitat) return Object.freeze({ crop: false, habitat: false });
+    return Object.freeze({ crop: true, habitat: false });
+  }
+
+  // ---- Z: undo the last mark ------------------------------------------------------------------------------------------------
+  // Records the player's own marks (Crop Tree and Habitat Tree changes, competitor ticks, trees added to the Fell Plan) after
+  // they succeed. An entry belongs to one session and one ecological year: a new or loaded woodland, Advance Year or a skip
+  // makes every older entry stale, so undo never reaches back across time.
+  export const MARK_UNDO_LIMIT = 20;
+  function markUndoStamp() {
+    const v = state.view;
+    return v && v.source ? String(v.sessionId) + '|' + String(v.source.ecologicalYear) + '|' + String(v.source.annualRevision) : null;
+  }
+  //   entry: { kind: 'crop' | 'habitat', areaId, treeId, on }   (on: the mark after the change)
+  //          { kind: 'tick', areaId, ref, treeId, on }           (ref: the Crop Tree whose rival was ticked)
+  //          { kind: 'fell', areaId, treeIds }                   (trees the engine added as pending Fell orders)
+  //          { kind: 'crop-over-fell', areaId, treeId, treeIds: [treeId], reason, cropped }
+  //                                  ("Remove Fell Mark & Set as Crop Tree": the pending Fell order with this reason was removed;
+  //                                   cropped says whether the Crop mark then succeeded; disposition / dispositionLabel /
+  //                                   executor: the order's non-default felling disposition and executor, else null)
+  export function recordMarkUndo(entry) {
+    const stamp = markUndoStamp();
+    if (!stamp || !entry) return;
+    const kept = (state.markUndo || []).filter((e) => e.stamp === stamp);
+    state.markUndo = kept.concat(Object.freeze({ ...entry, stamp })).slice(-MARK_UNDO_LIMIT);
+  }
+  // Takes the newest entry of this session and year off the list (stale ones are dropped), or null.
+  export function popMarkUndo() {
+    const stamp = markUndoStamp();
+    const kept = (state.markUndo || []).filter((e) => e.stamp === stamp);
+    const entry = kept.length > 0 ? kept.pop() : null;
+    state.markUndo = kept;
+    return entry;
+  }
+  // What undoing one entry would do, from plain facts main.js reads off the page. Pure.
+  //   facts: { approved: the Work Plan is approved, crop: the tree is a Crop Tree now, habitat: it is a Habitat Tree now,
+  //            draftHas: the rival is ticked in its Crop Tree's draft now, draftOpen: that Crop Tree is still the rack's
+  //            selected reference (its draft can be edited), pendingIds: which of entry.treeIds are still pending Fell orders }
+  // Returns { step, ... } or { skip: reason }. A skipped entry is not undone; main.js tries the next older one.
+  // Only drafts, designations and PENDING Fell orders are ever reached: an approved plan, approved or executed work and the
+  // ecological year are never touched.
+  export function markUndoStep(entry, facts) {
+    const f = facts || {};
+    if (!entry) return { skip: 'none' };
+    if (entry.kind === 'tick') {
+      if (!f.draftOpen) return { skip: 'draft-gone' };
+      if (entry.on && !f.draftHas) return { skip: 'already-unticked' };
+      if (!entry.on && f.draftHas) return { skip: 'already-ticked' };
+      if (f.approved) return { skip: 'approved' };
+      return { step: entry.on ? 'untick' : 'retick', treeId: entry.treeId };
+    }
+    if (entry.kind === 'crop' || entry.kind === 'habitat') {
+      const now = entry.kind === 'crop' ? f.crop : f.habitat;
+      if (typeof now !== 'boolean') return { skip: 'tree-not-shown' };
+      if (now !== Boolean(entry.on)) return { skip: 'changed-since' };
+      return { step: entry.kind, on: !entry.on, treeId: entry.treeId };
+    }
+    if (entry.kind === 'fell') {
+      if (f.approved) return { skip: 'approved' };
+      const pending = (Array.isArray(f.pendingIds) ? f.pendingIds : []).filter((id) => (entry.treeIds || []).includes(id));
+      if (pending.length === 0) return { skip: 'not-pending' };
+      return { step: 'remove-pending', treeIds: pending };
+    }
+    // One logical mark: undo takes the Crop mark off (when it was set), then puts the pending Fell order back. Skipped whole
+    // once the plan is approved, so it never half-undoes and never adds to approved work.
+    if (entry.kind === 'crop-over-fell') {
+      if (f.approved) return { skip: 'approved' };
+      if (typeof f.crop !== 'boolean') return { skip: 'tree-not-shown' };
+      if (f.crop !== Boolean(entry.cropped)) return { skip: 'changed-since' };
+      if ((Array.isArray(f.pendingIds) ? f.pendingIds : []).includes(entry.treeId)) return { skip: 'already-pending' };
+      return { step: 'restore-fell', uncrop: Boolean(entry.cropped), treeId: entry.treeId, reason: entry.reason };
+    }
+    return { skip: 'unknown' };
+  }
   export const COMMAND_IDS = ['crop-button', 'add-reference', 'insp-remove', 'approve', 'cancel-approved', 'execute',
-    'execute-confirm', 'advance', 'skip-review', 'consent-advance', 'prune-add', 'prune-remove',
+    'execute-confirm', 'advance', 'skip-review', 'skip-confirm', 'consent-advance', 'prune-add', 'prune-remove',
     'cell-clear-add', 'cell-clear-remove', 'plant-queue', 'spot-queue', 'pj-shelter-add', 'pj-shelter-remove',
     'habitat-button', 'habitat-fell-confirm'];
   // Woodland Inspection Part 2: controls that stay visibly disabled while a Year-0 survey that cannot advance time is
@@ -336,6 +472,10 @@
     // tutorial runner; and a count of successful New woodland / Load commits, which closes the Starting Menu behind them.
     lensLimit: null,
     sessionResets: 0,
+    // Time-advance safety: the Skip to Review / Skip N cycles request waiting in the skip confirmation dialog, or null.
+    skipPending: null, // { kind: 'review' | 'cycles', cycles, startYear, targetYear, years, sessionId }
+    // Z (undo the last mark): the player's recent marks this year, newest last (recordMarkUndo / popMarkUndo below).
+    markUndo: [],
   };
 
   // The Core Scots pine / site-moisture section of the ecology DTO (Forest Maker woodlands only), or null.
@@ -590,6 +730,8 @@
     state.scotsPineTreeRequest += 1;
     state.birchAlderTree = null;
     state.birchAlderTreeRequest += 1;
+    state.skipPending = null;
+    state.markUndo = [];
   }
 
   export const byId = (id) => document.getElementById(id);
@@ -825,6 +967,9 @@
     experimentBadgeText: null,
     fill: null,
     fixed: null,
+    // Time-advance safety: main.js moves keyboard focus to the stand map after a click on Advance Year / Skip and after every
+    // completed time step, so a following Spacebar or Enter can never press a time button again.
+    focusMapAfterTimeStep: null,
     label: null,
     loadHistoryIndex: null,
     openStartMenu: null, // UI Redesign Slice 2: tutorial/runner.js opens the Starting Menu (main.js) from Learn's "Open the Starting Menu"

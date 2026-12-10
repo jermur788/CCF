@@ -466,7 +466,8 @@ function staticSuite() {
   assert.ok(escapeSrc && escapeSrc[1].includes('clearSpotlights();'), 'tutorialEscape uses the shared clear path');
   ok('Overlays spotlight survives the next-action suppression inline and Escape clears it');
 
-  assert.ok(observe.how.includes('Use the W, N, S and E pad to look around both racks.'),
+  // Locked key map 2026-12-10: E is "next rack" now, so the copy names the pan pad and W A S D instead of a W/N/S/E key list.
+  assert.ok(observe.how.includes('Use the pan pad (or W A S D) to look around both racks.'),
     'observe how names the pan controls and both racks');
   const treesNote = ch1('trees').note;
   assert.ok(/candidate halos/.test(treesNote) && /Show Crop Candidates/.test(treesNote) && /Show Habitat Candidates/.test(treesNote),

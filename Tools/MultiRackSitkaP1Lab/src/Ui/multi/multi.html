@@ -1401,6 +1401,17 @@
   </p>
 </dialog>
 
+<!-- Time-advance safety: Skip to Review and Skip N cycles ask here first. It opens on Cancel; Cancel and Esc send nothing. -->
+<dialog id="skip-dialog" aria-labelledby="skip-title" aria-describedby="skip-text">
+  <h2 id="skip-title"></h2>
+  <p id="skip-text"></p>
+  <p id="skip-note" class="small-note"></p>
+  <p class="actions">
+    <button type="button" id="skip-cancel" class="secondary">Cancel</button>
+    <button type="button" id="skip-confirm" class="primary"></button>
+  </p>
+</dialog>
+
 <dialog id="saves-dialog" aria-labelledby="saves-title" aria-describedby="saves-intro">
   <h2 id="saves-title">Saved games</h2>
   <p id="saves-intro" class="note"></p>
@@ -1574,7 +1585,7 @@
 
 <dialog id="shortcuts-dialog" class="shortcuts-dialog" aria-labelledby="shortcuts-title">
   <h2 id="shortcuts-title">Mouse and keyboard controls</h2>
-  <p class="small-note">Keys work outside text fields, dropdowns, and dialogs. Destructive or commitment actions (Approve, Execute, Advance, New Woodland, Load Save, Money reset) intentionally have zero unguarded keyboard shortcuts.</p>
+  <p class="small-note">Keys work outside text fields, dropdowns, and dialogs. Destructive or commitment actions (Approve, Execute, Advance Year, Skip to Review, New Woodland, Load Save, Money reset) intentionally have zero unguarded keyboard shortcuts. Confirmation dialogs open on Cancel, and Esc cancels them.</p>
   <table class="shortcuts-table">
     <caption class="sr-only">Available safe mouse and keyboard controls</caption>
     <thead>

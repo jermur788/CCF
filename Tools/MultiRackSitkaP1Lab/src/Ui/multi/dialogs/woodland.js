@@ -688,7 +688,8 @@ async function submitNewWoodland(confirmDiscardUnsaved) {
     pendingCreate = body;
     byId('woodland-confirm-text').textContent = notice.message || 'Discard unsaved progress and start a new woodland?';
     byId('woodland-confirm-box').hidden = false;
-    byId('woodland-confirm-discard').focus();
+    // Safe default: the discard confirmation opens on Cancel (Esc closes the dialog with nothing discarded).
+    byId('woodland-confirm-cancel').focus();
     setWoodlandStatus('Unsaved progress detected — confirm discard to replace the current woodland.', 'warn');
     return;
   }
@@ -704,7 +705,7 @@ export async function onWoodlandCreate() {
   if (state.hasUnsavedProgress) {
     byId('woodland-confirm-text').textContent = 'Discard unsaved progress and start a new woodland?';
     byId('woodland-confirm-box').hidden = false;
-    byId('woodland-confirm-discard').focus();
+    byId('woodland-confirm-cancel').focus();
     return;
   }
   await submitNewWoodland(false);

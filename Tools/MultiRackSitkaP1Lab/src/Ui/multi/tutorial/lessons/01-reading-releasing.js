@@ -14,9 +14,12 @@
 // 2–3 rivals and the 20% guardrail are teaching guidance, not engine rules; checks bind only to engine facts (checks.js).
 // Steps with no honest read-only check are `read` steps that advance with Continue.
 //
-// Controls named here were checked against main.js / multi.html at base 7b733aeb: the 1–5 keys tick a selected Crop Tree's
-// numbered competitors, Spacebar adds the ticked ones to the Fell Plan, a stationary right-click on the selected tree in the
-// stand view toggles its Crop Tree mark, and the Overlays candidate stepper is the Next > / < Prev buttons. Tab /
+// Controls named here were checked against main.js / multi.html / store.js SHORTCUTS at base 74e90a7b (locked left-hand key
+// map, 2026-12-10): the 1–5 keys only tick a selected Crop Tree's numbered competitors (Shift + 1–5 switch lens), Spacebar
+// adds the ticked ones to the Fell Plan and keeps focus on the map, a stationary right-click ANYWHERE on the map toggles the
+// Crop Tree mark of the currently selected tree (C does the same; H toggles Habitat Tree; Z undoes the last mark), Q / E
+// (or [ / ]) move between racks, History has no key (click History), and the Overlays candidate stepper is the Next > /
+// < Prev buttons. Tab /
 // Shift+Tab stepping exists (store.js SHORTCUTS, main.js onKeyDown, candidate-cycling.js chooseTabCycleSource /
 // shouldHandleTab): only while the map holds focus from a click on it, Tab visits the next / previous Crop candidate when
 // Show Crop Candidates is on, otherwise the Habitat candidate when Show Habitat Candidates is on, otherwise the next marked
@@ -67,8 +70,8 @@ export const LESSON = Object.freeze({
       id: 'camera',
       kind: 'read',
       prompt: 'Learn to move around the woodland.',
-      note: 'Use W, N, S and E on the pan pad to move around the stand. Use + and − to zoom, or ⤢ to fit the racks shown. Drag with the left mouse button to pan, drag with the right button to orbit, and roll the scroll wheel to zoom.',
-      how: 'Press [ or ] to move the focus between racks, and M to switch between one rack and its neighbours. T tilts between the angled view and straight overhead, and ? opens the full list of keys. Nothing here changes the woodland: lenses and the camera only change what you see.',
+      note: 'Use the N, S, E and W buttons on the pan pad, or the W A S D and arrow keys, to move around the stand. Use + and − to zoom, or ⤢ to fit the racks shown. Drag with the left mouse button to pan, drag with the right button to orbit, and roll the scroll wheel to zoom.',
+      how: 'Press Q or E (or [ and ]) to move the focus between racks, and M to switch between one rack and its neighbours. T tilts between the angled view and straight overhead, and ? opens the full list of keys. Nothing here changes the woodland: lenses and the camera only change what you see.',
       why: 'Knowing where you are in the stand makes every later decision easier: you can compare both racks, judge the spacing between Crop Trees and look into a gap from whichever angle shows it best.',
       showMe: Object.freeze({ focusId: 'map-nav' }),
       explainId: 'lenses-tools',
@@ -80,7 +83,7 @@ export const LESSON = Object.freeze({
       title: 'Observe Your Woodland & Read Stand Numbers',
       prompt: 'Check the stand numbers and select a tree.',
       note: 'Look across the woodland from above to get a feel for how crowded the canopy is and check the top bar for your baseline Average DBH and Basal Area. Use + or the scroll wheel to zoom in, and the pan pad to look around. The Woodland lens is the stand overview: canopy cover, how crowded each rack is and the stand-level numbers. In the status bar at the top left, Avg diameter (cm) is the average trunk width at chest height (about 1.3 m up), and Basal area (m²/ha) is how tightly packed the stand is: the trunk cross-sections in one hectare added together. Look at both racks, and use the 5 m / 10 m border ruler to judge distances.',
-      how: 'Make sure the Woodland lens is active, check the baseline numbers in the top bar, then click any tree on the map. Use the W, N, S and E pad to look around both racks.',
+      how: 'Make sure the Woodland lens is active, check the baseline numbers in the top bar, then click any tree on the map. Use the pan pad (or W A S D) to look around both racks.',
       why: 'Reading both numbers before cutting gives you a clear baseline for judging your first thinning. Average DBH climbs as released trees grow. An unthinned Sitka plantation often starts high, around 40–55 m²/ha or even higher; Basal Area steps down at a thinning (taking it down gradually keeps the stand stable) and creeps back up as the trees grow.',
       showMe: Object.freeze({ lens: 'woodland', focusId: 'stand-chip' }),
     }),
@@ -184,7 +187,7 @@ export const LESSON = Object.freeze({
       kind: 'action',
       prompt: 'Advance to Year 4 to let the woodland respond.',
       note: 'Trees respond over growing seasons, not days. The game suggests a review 4 years after each thinning, so step forward to Year 4 and give your released Crop Trees time to put on diameter and crown width.',
-      how: 'Click Advance Year at the top right once for each year until the status bar reads Year 4. The arrow beside it opens More time choices, where Skip to Review jumps straight to the suggested review year; it stops early if the Work Plan still has orders in it.',
+      how: 'Click Advance Year at the top right once for each year until the status bar reads Year 4. The arrow beside it opens More time choices, where Skip to Review jumps straight to the suggested review year once you confirm; it stops early if the Work Plan still has orders in it.',
       why: 'Returning on a regular review cycle lets crowns grow into the new space and shows how stand density recovers before the next thinning.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'yearAtLeast', params: Object.freeze({ year: 4 }) })]) }),
       showMe: Object.freeze({ focusId: 'advance' }),
@@ -234,7 +237,7 @@ export const STAGE_2 = Object.freeze({
   title: 'Stage 2: Second Thinning & Building Stability',
   chapterLabel: 'Stage 2',
   blurb: 'Year 4 to 8. See how your first Crop Tree has grown, learn the quick marking controls, and carry out a second gentle crown thinning that spreads Crop Trees across both racks.',
-  intro: 'Four years on, the canopy is closing in again. In this stage you will compare your first Crop Tree with how it started, then learn a faster way to work: step through the engine’s suggested trees, mark a Crop Tree with a right-click, tick its rivals with the number keys and add them to the Fell Plan with Spacebar. You will then spread your Crop Trees across both racks with a second gentle thinning and step forward to Year 8. Money is still off.',
+  intro: 'Four years on, the canopy is closing in again. In this stage you will compare your first Crop Tree with how it started, then learn a faster way to work: step through the engine’s suggested trees, mark the selected tree as a Crop Tree with a right-click anywhere on the map, tick its rivals with the number keys and add them to the Fell Plan with Spacebar. You will then spread your Crop Trees across both racks with a second gentle thinning and step forward to Year 8. Money is still off.',
   starter: STARTER,
   simplify: Object.freeze({ chapter: 1 }),
   lenses: Object.freeze(['woodland', 'trees']),
@@ -271,8 +274,8 @@ export const STAGE_2 = Object.freeze({
       id: 'crop',
       kind: 'action',
       prompt: 'Mark a new Crop Tree straight from the map.',
-      note: 'With a suggested tree selected you can mark it without reaching for the panel. Right-click the selected tree without dragging to make it a Crop Tree; right-click it again to remove the mark. A right-click that drags rotates the camera instead. Retain as Crop Tree in the Tree panel also changes the mark.',
-      how: 'Select a suggested tree (Next > in Overlays), then right-click that tree without moving the mouse. Choose a tree well spaced from your other Crop Trees.',
+      note: 'With a suggested tree selected you can mark it without reaching for the panel: right-clicking anywhere on the map toggles Crop Tree on the currently selected tree, so you never have to aim at it. Right-click the selected tree without dragging, or anywhere else on the map, to make it a Crop Tree; right-click it again to remove the mark. A right-click that drags rotates the camera instead. This pairs cleanly with Tab / Shift+Tab: click the map, press Tab to step to the next candidate, then right-click to keep it. C does the same from the keyboard, and Retain as Crop Tree in the Tree panel also changes the mark.',
+      how: 'Select a suggested tree (Tab after clicking the map, or Next > in Overlays), then right-click anywhere on the map without moving the mouse (or press C). Choose a tree well spaced from your other Crop Trees.',
       why: 'Marking from the map keeps your eyes on the canopy, where the decision really is.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'cropTreeCountIncreased' })]) }),
       showMe: Object.freeze({ pane: 'tree', focusId: 'crop-button' }),
@@ -294,8 +297,8 @@ export const STAGE_2 = Object.freeze({
       id: 'mark',
       kind: 'action',
       prompt: 'Tick 2–3 strong rivals and press Spacebar.',
-      note: 'Now the quick keys. With the Crop Tree still selected, press 1 to 5 to tick or untick its numbered competitors, then press Spacebar to add every ticked competitor to the Fell Plan in one go. Choose the 2 or 3 that press hardest into the crown—fewer if it already has room.',
-      how: 'Press the number of each competitor you choose (press it again to untick it), then press Spacebar. Add to Fell plan at the foot of the Tree tab does the same with the mouse. The number keys only tick competitors while a Crop Tree with numbered competitors is selected; otherwise they switch lens.',
+      note: 'Now the quick keys. With the Crop Tree still selected, press 1 to 5 to tick or untick its numbered competitors, then press Spacebar to add every ticked competitor to the Fell Plan in one go. Keyboard focus stays on the map, so Tab carries straight on to the next tree. Choose the 2 or 3 that press hardest into the crown—fewer if it already has room. Z undoes your last mark if you change your mind.',
+      how: 'Press the number of each competitor you choose (press it again to untick it), then press Spacebar. Add to Fell plan at the foot of the Tree tab does the same with the mouse. The number keys only ever tick competitors, and only while a Crop Tree with numbered competitors is selected; to switch lens, hold Shift and press 1 to 5.',
       why: 'Ticking and adding from the keyboard lets you work through a whole rack quickly while still deciding tree by tree.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'pendingFellPresent' })]) }),
       showMe: Object.freeze({ pane: 'tree', focusId: 'add-form' }),
@@ -307,7 +310,7 @@ export const STAGE_2 = Object.freeze({
       kind: 'action',
       prompt: 'Spread your Crop Trees across both racks.',
       note: 'Repeat the quick routine until both racks have well-spaced Crop Trees, about 10–12 m apart—at least four across the woodland—each with its 2 or 3 strongest rivals in the Fell Plan. Leave a Crop Tree’s rivals alone if its crown already has room. Keep an eye on the projected basal-area reduction in the Work Plan tab: about 20% is a safe upper limit for one thinning.',
-      how: 'Next > to a suggested tree, right-click it in the 2.5D Stand view (or choose Retain as Crop Tree), press 1 to 5 to tick its rivals, then Spacebar. Press [ or ] to move between racks.',
+      how: 'Tab (after clicking the map) or Next > to a suggested tree, right-click anywhere on the map to make the selected tree a Crop Tree (or press C, or choose Retain as Crop Tree), press 1 to 5 to tick its rivals, then Spacebar. Press Q or E (or [ and ]) to move between racks.',
       why: 'Spreading Crop Trees across both racks keeps the canopy even. A second gentle thinning builds a wind-firm stand, because each Crop Tree grows a wider crown and a sturdier stem as its rivals go.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'cropTreesMarkedAndReleased', params: STAGE2_RELEASE })]) }),
       // Counts from the stage's first marking step, so rivals queued (or executed) on the earlier steps count too.
@@ -336,7 +339,7 @@ export const STAGE_2 = Object.freeze({
       kind: 'action',
       prompt: 'Advance to Year 8.',
       note: 'Step forward to the next review at Year 8 and let the released crowns spread.',
-      how: 'Click Advance Year at the top right, or open More time choices (the arrow beside it) and choose Skip to Review.',
+      how: 'Click Advance Year at the top right, or open More time choices (the arrow beside it), choose Skip to Review and confirm.',
       why: 'Four years is long enough for crowns to respond and short enough to catch the canopy before it closes again.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'yearAtLeast', params: Object.freeze({ year: 8 }) })]) }),
       showMe: Object.freeze({ focusId: 'advance' }),

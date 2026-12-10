@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // U24 — strategy-game 2.5D camera controls and the removed middle-click quick mark (task MULTI-2D-PLAYTEST-25D-NAV-REGEN-20261207,
 // requirements 2.1 and 2.4). Two layers of deterministic Node evidence:
-//   A. pure helpers exported by adapter.js: press tracker (middle ignored, left 5 px / right 10 px furthest travel), button
+//   A. pure helpers exported by adapter.js: press tracker (middle ignored, left 5 px / right 6 px furthest travel), button
 //      mapping, pan keys, typing / modal key guard, camera-relative direction, frame-rate independent step, pan limits;
 //   B. the REAL adapter mounted with a fake WebGLRenderer (module load hook, as in test-scots-pine-adapter-readiness.mjs) and
 //      recording DOM listeners, so OrbitControls itself handles the dispatched pointer / wheel events:
@@ -49,10 +49,13 @@ const P = await import(adapterUrl + '?pure');
   const leftEdge = run([E('down', 0, 1, 0, 0), E('move', -1, 1, 5.01, 0), E('up', 0, 0, 0, 0)]);
   ok(leftClick.out[0].kind === 'click' && leftPan.out[0].kind === 'drag' && leftEdge.out[0].kind === 'drag' && P.DRAG_THRESHOLD_PX === 5,
     'A02 left: a press within 5 px is a click; a pan that went 40 px (or 5.01 px) away and came back is a drag, never a pick');
-  const rightClick = run([E('down', 2, 2, 0, 0), E('move', -1, 2, 6, 8), E('up', 2, 0, 6, 8)]);
+  // Time-safety pass 2026-12-10: the right allowance is 6 px (was 10 px), so a short right-drag rotation never marks.
+  const rightClick = run([E('down', 2, 2, 0, 0), E('move', -1, 2, 0, 6), E('up', 2, 0, 0, 6)]);
+  const rightShortDrag = run([E('down', 2, 2, 0, 0), E('move', -1, 2, 6, 8), E('up', 2, 0, 6, 8)]);
   const rightOrbit = run([E('down', 2, 2, 0, 0), E('move', -1, 2, 60, 0), E('up', 2, 0, 60, 0)]);
-  ok(rightClick.out[0].kind === 'click' && rightClick.out[0].button === 2 && rightOrbit.out[0].kind === 'drag' && P.QUICK_MARK_TRAVEL_PX === 10,
-    'A03 right: a press within 10 px is the Crop click; a 60 px right drag is an orbit drag');
+  ok(rightClick.out[0].kind === 'click' && rightClick.out[0].button === 2 && rightShortDrag.out[0].kind === 'drag' &&
+    rightOrbit.out[0].kind === 'drag' && P.QUICK_MARK_TRAVEL_PX === 6,
+    'A03 right: a press within 6 px is the Crop click; a short 10 px right drag and a 60 px right drag are orbit drags');
   ok(JSON.stringify(P.QUICK_MARK_ACTIONS) === JSON.stringify({ 2: 'crop' }) && !Object.values(P.QUICK_MARK_ACTIONS).includes('fell'),
     'A04 quick-mark actions: right = crop only; no fell action exists');
   ok(P.CAMERA_MOUSE_BUTTONS.LEFT === MOUSE.PAN && P.CAMERA_MOUSE_BUTTONS.RIGHT === MOUSE.ROTATE && P.CAMERA_MOUSE_BUTTONS.MIDDLE === P.NO_MOUSE_ACTION &&
@@ -366,7 +369,7 @@ async function glide(k, frames, msPerFrame) {
   ok([tKey, oneKey, space].every(pageSees), 'B21 T, 1 and Space pass straight through to the page (no Spacebar binding; lens / rank keys unchanged)');
   dispatch(canvas, 'pointerleave', {});
   const outside = key('keydown', 'w');
-  ok(pageSees(outside) && rafQueue.length === 0, 'B22 pointer off the canvas and canvas not focused: W reaches the page (Work Plan shortcut keeps working)');
+  ok(pageSees(outside) && rafQueue.length === 0, 'B22 pointer off the canvas and canvas not focused: W reaches the page (the page pan key keeps working; W is never Work Plan)');
   document.activeElement = canvas;
   const focused = key('keydown', 'w');
   key('keyup', 'w');

@@ -613,6 +613,8 @@ async function runMainPhase(cdp) {
     announced: document.getElementById('announce')?.textContent || '',
     expandFocusId: document.activeElement?.id || '',
     hasOpenModal: Boolean(document.querySelector('dialog[open]')),
+    // Time-advance safety: a refused Skip to Review (Work Plan open) never offers the skip confirmation.
+    skipDialogOpen: Boolean(document.getElementById('skip-dialog')?.open),
     hasHistoryLink: Boolean(document.querySelector('#alert [data-alert-action="history"]')),
   })`);
   await shot(cdp, 'priority-ranked-alerts');
@@ -633,7 +635,7 @@ async function runMainPhase(cdp) {
   check(alertRankCheck.topTier === 'blocking' && alertRankCheck.tiersInOrder[0] === 'blocking' &&
     alertRankCheck.tiersInOrder.includes('attention') && alertRankCheck.blockingRole === 'alert' &&
     alertRankCheck.announced === 'Could not skip to review. The Work Plan is still open. Nothing changed.' && alertRankCheck.expandFocusId === 'alerts-expand' &&
-    !alertRankCheck.hasOpenModal && alertRankCheck.hasHistoryLink && !postDismissFocusTag.startsWith('BODY'),
+    !alertRankCheck.hasOpenModal && !alertRankCheck.skipDialogOpen && alertRankCheck.hasHistoryLink && !postDismissFocusTag.startsWith('BODY'),
     `MLUI-05 Priority-ranked alerts + live caller button + role=alert + focus preserved: order=[${alertRankCheck.tiersInOrder.join(' -> ')}], expandFocus=${alertRankCheck.expandFocusId}, dismissFocus=${postDismissFocusTag}`);
 
   // Apply 3-way felling dispositions (KeepForUse + LeaveAsDeadwood) -> Approve -> Execute -> Advance 1 Year

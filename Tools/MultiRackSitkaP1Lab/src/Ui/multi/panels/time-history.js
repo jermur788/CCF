@@ -1,6 +1,6 @@
 // S0c provenance: panels/time-history.js [L4] — section(s) 17a from multi.js
 import { announce, applyPayload, call, clearAlert, currentFence, lockCommands, readOnlyPost, refreshMultiStandFrame, refusedByLock, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from '../api.js';
-import { reread } from '../commands.js';
+import { openDialog, reread } from '../commands.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { el, fixed, label, lightIndexText, plural, table } from '../dom.js';
 import { treeLabel, areaShort, byId, draftTotal, isEconomyEnabled, isMultiLaneStand, hooks, pct1, reviewStopText, scotsPineEcology, speciesLabel, state } from '../store.js';
@@ -147,7 +147,69 @@ import { showPane } from './work-plan.js';
       return;
     }
 
-    const skipOutcome = await call('api/multi/year/skip', { fence: currentFence(), targetYear: preview.suggestedTargetYear });
+    // Time-advance safety: one stray click never jumps years. The skip is only sent after the player confirms it in the skip
+    // dialog, which opens on Cancel (Esc cancels too).
+    state.busy = false;
+    document.documentElement.classList.remove('busy');
+    const startYear = state.view.source.ecologicalYear;
+    const targetYear = preview.suggestedTargetYear;
+    const years = targetYear - startYear;
+    openSkipDialog({ kind: 'review', what: 'Skip to review', startYear, targetYear, years, sessionId: state.view.sessionId },
+      'Skip to Review: Year ' + startYear + ' → Year ' + targetYear + ' (' + plural(years, 'year', 'years') + ')', {
+        text: 'The woodland moves on one normal year at a time, exactly as if you pressed Advance Year ' + plural(years, 'time', 'times') +
+          ': trees grow, shade and undergrowth change, young trees appear or are browsed, and some trees may die. If something stops it early, you will be told why.',
+        note: 'Nothing is marked, approved, carried out or cancelled for you. ' + REVIEW_INTERVAL_NOTE,
+        confirm: 'Skip ' + plural(years, 'year', 'years'),
+      });
+  }
+
+  // ---- Skip confirmation (time-advance safety) ----------------------------------------------------------------------------
+  // Skip to Review and Skip N cycles both move the woodland on several years, so each asks first in the native skip dialog.
+  // It opens with focus on Cancel; Cancel and Esc (the dialog's cancel event) close it with nothing sent. Only the confirm
+  // button sends the skip, and only while the woodland is still at the year the player was shown.
+  function openSkipDialog(pending, title, copy) {
+    state.skipPending = pending;
+    byId('skip-title').textContent = title;
+    byId('skip-text').textContent = copy.text;
+    byId('skip-note').textContent = copy.note;
+    byId('skip-confirm').textContent = copy.confirm;
+    openDialog(byId('skip-dialog'), byId('skip-cancel'));
+    announce('Confirm: ' + title + '. Cancel is selected; press Esc to cancel.');
+  }
+
+  export function cancelPendingSkip() {
+    const pending = state.skipPending;
+    state.skipPending = null;
+    const dialog = byId('skip-dialog');
+    if (dialog && dialog.open) dialog.close();
+    if (pending) announce(pending.what + ' cancelled. Nothing changed.');
+  }
+
+  export function confirmPendingSkip() {
+    const pending = state.skipPending;
+    state.skipPending = null;
+    const dialog = byId('skip-dialog');
+    if (dialog && dialog.open) dialog.close();
+    if (!pending) return;
+    // The woodland must still be the one, and at the year, the player was shown; otherwise ask again with the new target.
+    if (!state.view || state.view.sessionId !== pending.sessionId || state.view.source.ecologicalYear !== pending.startYear) {
+      if (pending.kind === 'cycles') { showCycleRefusal(pending.cycles, 'InvalidTargetYear'); return; }
+      showAlert([el('p', { class: 'alert-title' }, 'Could not skip to review'),
+        el('p', null, 'The woodland changed after the skip was offered. Open the time menu again to see the new review year.'),
+        el('p', null, label('MultiNothingChanged') + '.')]);
+      return;
+    }
+    if (hooks.focusMapAfterTimeStep) hooks.focusMapAfterTimeStep();
+    if (pending.kind === 'cycles') runCycleSkip(pending.cycles, pending.targetYear);
+    else runReviewSkip(pending.targetYear);
+  }
+
+  // Step 2 of Skip to Review (after confirmation): one request; the server steps year by year and reports the year reached.
+  async function runReviewSkip(targetYear) {
+    if (!state.view || state.inspection || state.busy || state.batch || state.queueRunning || refusedByLock('Skip to review')) return;
+    state.busy = true;
+    document.documentElement.classList.add('busy');
+    const skipOutcome = await call('api/multi/year/skip', { fence: currentFence(), targetYear });
     state.busy = false;
     document.documentElement.classList.remove('busy');
 
@@ -209,7 +271,9 @@ import { showPane } from './work-plan.js';
       applyPayload(p, false);
     }
     showPane('history');
-    byId('year-heading').focus();
+    // Time-advance safety: after a completed skip, keyboard focus goes to the stand map (never a time button).
+    if (hooks.focusMapAfterTimeStep) hooks.focusMapAfterTimeStep();
+    else byId('year-heading').focus();
     return drafts;
   }
 
@@ -264,10 +328,10 @@ import { showPane } from './work-plan.js';
     const menu = byId('advance-menu');
     const toggle = byId('advance-more');
     if (menu) menu.hidden = true;
-    if (toggle) {
-      toggle.setAttribute('aria-expanded', 'false');
-      toggle.focus();
-    }
+    if (toggle) toggle.setAttribute('aria-expanded', 'false');
+    // Time-advance safety: focus goes to the stand map, not back onto a time control.
+    if (hooks.focusMapAfterTimeStep) hooks.focusMapAfterTimeStep();
+    else if (toggle) toggle.focus();
   }
 
   let cycleControlsWired = false;
@@ -357,30 +421,15 @@ import { showPane } from './work-plan.js';
     const startYear = preview.currentYear;
     const years = cycles * reviewGapYears();
     const targetYear = startYear + years;
-    const confirmBtn = el('button', { type: 'button', class: 'small', 'data-focus-key': 'skip-cycles-confirm' }, 'Skip ' + years + ' years');
-    const cancelBtn = el('button', { type: 'button', class: 'secondary small' }, 'Cancel');
-    confirmBtn.addEventListener('click', () => {
-      clearAlert();
-      // The woodland must still be at the year the player was shown; otherwise ask again with the new target.
-      if (!state.view || state.view.source.ecologicalYear !== startYear) {
-        showCycleRefusal(cycles, 'InvalidTargetYear');
-        return;
-      }
-      runCycleSkip(cycles, targetYear);
-    });
-    cancelBtn.addEventListener('click', () => {
-      clearAlert();
-      announce(what + ' cancelled. Nothing changed.');
-    });
-    showAlert([
-      el('p', { class: 'alert-title' }, 'Skip ' + cycles + ' cycles to Year ' + targetYear + ' — ' + years + ' years'),
-      el('p', null, 'The woodland moves on one normal year at a time, exactly as if you pressed Advance Year ' + years +
-        ' times: trees grow, shade and undergrowth change, young trees appear or are browsed, and some trees may die.'),
-      el('p', null, 'Nothing is marked, approved, carried out or cancelled for you. If a year cannot run, the skip pauses after the last finished year and tells you why.'),
-      el('p', { class: 'small-note' }, CYCLE_HONESTY_NOTE),
-      el('div', { class: 'actions' }, confirmBtn, cancelBtn),
-    ], confirmBtn, { tier: 'blocking', dismissible: true });
-    announce('Confirm: skip ' + cycles + ' cycles to Year ' + targetYear + ', ' + years + ' years.');
+    // Time-advance safety: the confirmation is the shared skip dialog, which opens on Cancel and closes on Esc with nothing sent.
+    openSkipDialog({ kind: 'cycles', what, cycles, startYear, targetYear, years, sessionId: state.view.sessionId },
+      'Skip ' + cycles + ' cycles to Year ' + targetYear + ' — ' + years + ' years', {
+        text: 'The woodland moves on one normal year at a time, exactly as if you pressed Advance Year ' + years +
+          ' times: trees grow, shade and undergrowth change, young trees appear or are browsed, and some trees may die.',
+        note: 'Nothing is marked, approved, carried out or cancelled for you. If a year cannot run, the skip pauses after the last finished year and tells you why. ' +
+          CYCLE_HONESTY_NOTE,
+        confirm: 'Skip ' + years + ' years',
+      });
   }
 
   // Step 2 (after confirmation): one request; the server steps year by year and reports the exact year reached.

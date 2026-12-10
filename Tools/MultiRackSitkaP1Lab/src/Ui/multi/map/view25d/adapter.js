@@ -27,10 +27,14 @@ export const DRAG_THRESHOLD_PX = 5; // left button: a press that travels further
 // Quick mark on the selected tree: only the right button (2) toggles Crop Tree. The middle-button (1) Pending Fell toggle was
 // removed on purpose (playtest 2026-12-07) so the mouse maps cleanly onto the camera; there is no 'fell' action here.
 export const QUICK_MARK_ACTIONS = Object.freeze({ 2: 'crop' });
-// A right press gets a wider click allowance than the left button: a physical right click usually drifts a few pixels, and at
-// 5 px real clicks were read as orbit drags and silently did nothing. Travel is the furthest excursion from the press point,
-// so a right drag of more than 10 px only orbits and never marks.
-export const QUICK_MARK_TRAVEL_PX = 10;
+// A right press gets a slightly wider click allowance than the left button, because a physical right click drifts a little.
+// Travel is the furthest excursion from the press point, so a right drag of more than 6 px only orbits and never marks.
+// Time-safety pass (2026-12-10): tightened from 10 px to 6 px so a short right-drag rotation can never toggle a Crop Tree.
+// Trade-off: the recorded real right clicks that drifted 7-9 px (tests/view25d-management-graphics QM-U02) now orbit instead.
+// Owner decision (2026-12-10), after independent review: keep 6 px. Real click drift and short right-drags overlap, so no
+// pixel gate can separate them; the owner chose "a drag never marks" over "every drifting click marks". The recorded
+// 7.8-8.1 px boundary fixtures in QM-U02 are deliberately classed as drags now. Do not raise this without a new decision.
+export const QUICK_MARK_TRAVEL_PX = 6;
 
 // OrbitControls button mapping. Left = pan across the ground, right = orbit around the target, middle = nothing (-1 is
 // OrbitControls' own "no action": no dolly, no pan, no rotate). The wheel zooms (enableZoom).
@@ -67,7 +71,7 @@ export function createPressTracker() {
       press = null;
       const endPx = Math.hypot(event.clientX - p.x, event.clientY - p.y);
       // Both buttons use the furthest excursion from the press point: left drags pan now, so a pan that wanders out and back
-      // must not end as a pick. Left allows 5 px, right 10 px.
+      // must not end as a pick. Left allows DRAG_THRESHOLD_PX (5 px), right QUICK_MARK_TRAVEL_PX (6 px).
       const travelPx = Math.max(p.maxTravelPx, endPx);
       const limit = p.button === 0 ? DRAG_THRESHOLD_PX : QUICK_MARK_TRAVEL_PX;
       return { kind: travelPx > limit ? 'drag' : 'click', button: p.button, travelPx };

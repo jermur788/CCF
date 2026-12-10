@@ -1,7 +1,7 @@
 // S0c provenance: panels/fell-draft.js [L4] — section(s) 13 from multi.js
 import { addAvailability, announce, applyPayload, call, currentFence, fenceOfView, lockCommands, mutationBudgetDetail, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
 import { el, fixed, label, listIds, plural, setIconLabel } from '../dom.js';
-import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, referenceIn, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
+import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedReason, byId, currentReport, draftOf, hooks, isMultiLaneStand, isStage4, livingIn, recordMarkUndo, referenceIn, selectedId, shortBlockedReason, speciesOf, state } from '../store.js';
   // ---- Competition and Fell draft -------------------------------------------------------------------------------------
 
   export function competitionTag() { return JSON.stringify([state.view ? currentFence() : null, state.competitionTarget]); }
@@ -232,7 +232,8 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     return notes.join(' ');
   }
 
-  export function toggleDraft(treeId, on) {
+  // asUndo (Z): the tick is reversed without being recorded again, and the announcement says it was undone.
+  export function toggleDraft(treeId, on, asUndo) {
     const areaId = state.areaId;
     const ref = referenceIn(areaId);
     if (!ref || state.batch || state.lock || state.view.approved) return;
@@ -246,8 +247,9 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     else if (!on && had) draft.ids = draft.ids.filter((id) => id !== treeId);
     state.drafts[areaId] = draft;
     state.draftNotice = null;
+    if (!asUndo && on !== had) recordMarkUndo({ kind: 'tick', areaId, ref, treeId, on });
     hooks.renderAll();
-    announce((on ? 'Added ' : 'Removed ') + treeLabel(treeId) + (on ? ' to' : ' from') + ' the Fell draft (' + draft.ids.length + ' selected; not yet queued).');
+    announce((asUndo ? 'Undone: ' : '') + (on ? 'Added ' : 'Removed ') + treeLabel(treeId) + (on ? ' to' : ' from') + ' the Fell draft (' + draft.ids.length + ' selected; not yet queued).');
   }
 
   export function clearDraft() {
@@ -321,6 +323,8 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
     state.busy = false;
     document.documentElement.classList.remove('busy');
     state.batchResult = result;
+    // Z (undo) can take these trees back out of the Fell Plan while their orders are still pending.
+    if (result.confirmed.length > 0) recordMarkUndo({ kind: 'fell', areaId, treeIds: result.confirmed.slice() });
     if (result.confirmed.length === result.ids.length) resetReasonPicker();
     const deferLock = Boolean(result.unconfirmed && result.unconfirmed.budget && opts.deferBudgetLock);
     if (result.unconfirmed && !deferLock) {
@@ -331,7 +335,8 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
       hooks.renderAll();
     }
     announce(batchSummary(result));
-    if (!result.unconfirmed) {
+    // options.keepFocus (Spacebar): focus stays on the map so Tab / Shift+Tab keep cycling; the summary is still announced.
+    if (!result.unconfirmed && !opts.keepFocus) {
       const add = byId('add-button');
       const rendered = typeof add.getClientRects !== 'function' || add.getClientRects().length > 0;
       if (add.disabled || add.closest('[hidden]') || !rendered) byId('batch-result').focus();

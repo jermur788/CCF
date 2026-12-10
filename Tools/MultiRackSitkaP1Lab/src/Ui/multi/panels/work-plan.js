@@ -15,7 +15,8 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
       useIcon(actionIconId, 18), statusChip(approved ? 'approved' : 'pending'), el('span', { class: 'wp-verb' }, actionWord));
   }
 
-  function executorForOrder(kind, areaId, targetKey) {
+  // Exported for Z (main.js removeFellThenCrop): undo reads the same executor the Work Plan shows.
+  export function executorForOrder(kind, areaId, targetKey) {
     const econ = state.economy;
     if (!econ) return 'Contractor';
     if (econ.activeQuote && Array.isArray(econ.activeQuote.nonHarvestLines)) {
@@ -45,7 +46,8 @@ import { rootKey, treeIn, treeLabel, rackName, READINGS_UNAVAILABLE, SIMULATED_L
     ['LeaveAsDeadwood', 'Leave as Deadwood'],
   ];
 
-  function stemDispositionInfo(areaId, treeId) {
+  // Exported for Z (main.js removeFellThenCrop): undo reads the same disposition the Work Plan's buttons show.
+  export function stemDispositionInfo(areaId, treeId) {
     const econ = state.economy;
     if (econ && econ.activeQuote && econ.activeQuote.harvestJob && Array.isArray(econ.activeQuote.harvestJob.stemDispositions)) {
       const line = econ.activeQuote.harvestJob.stemDispositions.find((d) =>
