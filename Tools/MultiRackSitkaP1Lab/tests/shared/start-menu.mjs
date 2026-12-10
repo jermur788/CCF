@@ -93,7 +93,7 @@ export async function enterDefaultWoodland(cdp, { timeoutMs = 30000 } = {}) {
   if (state.open && state.resume) return closeStartMenuToWoodland(cdp, { timeoutMs });
   if (state.open) {
     await realClickId(cdp, 'start-controls');
-    await waitUntil(cdp, "document.getElementById('start-menu').hidden && document.querySelectorAll('#crowns g[data-tree-id]').length > 0", 'the default woodland', timeoutMs);
+    await waitUntil(cdp, "document.getElementById('start-menu').hidden && Boolean(document.querySelector('#view25d-host canvas'))", 'the default woodland', timeoutMs);
     await realClickId(cdp, 'learn-open');
     await waitUntil(cdp, "document.getElementById('tutorial-menu-pause')", 'Pause this lesson in the Lessons List', timeoutMs);
     await realClickId(cdp, 'tutorial-menu-pause');

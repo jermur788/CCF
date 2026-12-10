@@ -14,7 +14,6 @@
   export const SCOTS_PINE_SLOT_IDS = Object.freeze(['scots-pine-profile', 'soil-moisture-overlay', 'scots-pine-timber-grader', 'sensitive-wet-ground']);
   // Downy birch & Common alder Part 2 lens slots (existing slots only — no fourth column).
   export const BIRCH_ALDER_SLOT_IDS = Object.freeze(['birch-alder-profiles', 'birch-alder-planting']);
-  export const ZOOMS = Array.from({ length: 11 }, (_, i) => Math.pow(4, i / 10));
   export const PANES = ['tree', 'navigator', 'plan', 'trees', 'history', 'details', 'learn'];
   export const PANE_NAMES = { tree: 'Tree', navigator: 'Navigator', plan: 'Work Plan', trees: 'Trees', history: 'Results', details: 'Details', learn: 'Learn' };
   export const LENS_IDS = ['woodland', 'trees', 'regeneration', 'harvesting', 'habitat'];
@@ -162,23 +161,19 @@
       tag: 'COUNT SCOPE',
     }),
   });
-  // The ? card (playtest R2). Every row describes a control that works today; keep it in step with main.js onKeyDown, the
-  // 2D renderer's left-drag pan and the 2.5D stand view's own mouse controls (left-drag pans it, right-drag orbits it, the
-  // wheel zooms; WASD / arrows glide it camera-relative only while the 2.5D view owns the keys: canvas focused or under the
-  // pointer, no modal open, not typing. Otherwise main.js presses the pad once). 1-5 pick competitors only when the selected
-  // Crop Tree's loaded competitor report lists some; otherwise they switch lens. ? cannot close the guide (it is a modal).
+  // Shortcut guide. Keep these rows in step with the page and stand camera controls.
   export const SHORTCUTS = Object.freeze([
-    ['Left-drag', 'Pan the 2D map once you have zoomed in. In the 2.5D stand view, left-drag pans across the ground.'],
+    ['Left-drag', 'Pan across the woodland floor.'],
     ['Right-drag', 'Rotate (orbit) the 2.5D stand view. (A right-click without dragging toggles the Crop Tree mark on the selected tree: it marks an unmarked tree and unmarks a Crop Tree.)'],
     ['Mouse wheel', 'Zoom the 2.5D stand view in or out.'],
-    ['W A S D / Arrows', 'Pan. When the page handles the key and the matching on-screen pad button is enabled, one press steps that pad button once along the fixed map directions (up, left, down, right = west, south, east, north). In the 2.5D stand view, while the view has the keys (click the view or keep the pointer over it, with no dialog open and not typing in a box), they instead glide the camera forward, left, back and right.'],
+    ['W A S D / Arrows', 'Pan. When the page handles the key and the matching on-screen pad button is enabled, one press steps that pad button once along the fixed map directions (up, left, down, right = west, south, east, north). While the stand view has the keys (click the view or keep the pointer over it, with no dialog open and not typing in a box), they instead glide the camera forward, left, back and right.'],
     ['N / E', 'Pan north / east (the N and E pad buttons; the N S E W pad also pans the 2.5D stand view).'],
     ['1 – 5', 'With a Crop Tree selected whose competitor list shows competitors: tick or untick competitor 1–5 (a number past the last listed competitor does nothing). Otherwise (no Crop Tree selected, or its competitor list is empty or not loaded yet): switch lens (Woodland, Trees, Regeneration, Harvesting, Habitat).'],
     ['Spacebar', 'Add the ticked competitors to the Fell Plan (a Crop Tree must be selected with at least one competitor ticked).'],
     ['[ / ]', 'Focus the previous / next rack'],
     ['H', 'Open or close the Woodland History drawer'],
     ['M', 'Toggle single-rack focus vs focused rack with its neighbours'],
-    ['T', 'Snap the 2.5D Stand view between the angled view and straight overhead (2.5D only)'],
+    ['T', 'Snap the 2.5D Stand view between the angled view and straight overhead'],
     ['Tab / Shift + Tab', 'After clicking the map: next / previous Crop candidate when Show Crop Candidates is on; otherwise Habitat candidate when Show Habitat Candidates is on; otherwise marked Crop Tree. Wraps at both ends. Anywhere else Tab moves between controls as usual.'],
     ['?', 'Open this keyboard shortcuts guide. Press Esc or choose Close to dismiss it.'],
     ['Esc', 'Dismiss topmost layer (Dialog → Pinned explanation → Tutorial highlight → Full legend → History → Tool → Selection)'],
@@ -234,9 +229,6 @@
     opener: null,
     lastExecution: null,
     lastWasReplay: false,
-    zoom: 1,
-    centre: null,
-    legendHidden: false,
     mapMode: 'tree', // 'tree' | 'cell' | 'plant' | 'spot'
     overlay: 'off', // 'off' | 'light' | 'undergrowth' | 'seedlings'
     moistureHidden: false, // Slice 3 Overlays menu: the player hid the Soil Moisture overlay (presentation only)
@@ -539,8 +531,6 @@
     state.lockCount = 0;
     state.mapPick += 1;
     state.cellPick += 1;
-    state.zoom = 1;
-    state.centre = null;
     state.mapMode = 'tree';
     state.overlay = 'off';
     state.moistureHidden = false;

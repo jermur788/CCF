@@ -70,7 +70,6 @@ async function snapshot(cdp, tag) {
     out.management = { ...plan, applied: res };
     await clickEl(cdp, '#inspector-toggle').catch(() => {});
     await sleep(400);
-    await clickEl(cdp, '#view-mode-25d');
     await wait25DReady(cdp, 'perf 2.5D');
     await sleep(1500);
     out.gpu = await evaluate(cdp, "(() => { const c = document.querySelector('#view25d-host canvas.view25d-canvas'); const gl = c.getContext('webgl2'); const e = gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); })()");

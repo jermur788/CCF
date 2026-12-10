@@ -1,7 +1,7 @@
 // CCF Multi-2D — Angled 2.5D quick marks under REAL X11 mouse input (CCF-2D-25D-QUICKMARK-20261202).
 // Headed Chromium on a private X display (Xvfb, or Xephyr when Xvfb is not installed); every click and drag on the canvas
 // is sent with xdotool (XTEST), so it travels X server -> Chromium's X11 event source -> Blink exactly like a physical
-// mouse. CDP is used only for setup (new woodland, switching to 2.5D, framing the camera) and for reading state back.
+// mouse. CDP is used only for setup (new woodland, framing the camera) and for reading state back.
 // A page-level event log (window capture + bubble phase) records pointerdown / pointerup / pointercancel / contextmenu /
 // auxclick / mousedown / mouseup / gotpointercapture / lostpointercapture / wheel with button, buttons, pointerId, target
 // and defaultPrevented, so the real browser sequence for left, right and middle clicks is captured.
@@ -242,17 +242,16 @@ async function setup(cdp) {
   await seedTutorialOpeningNone(cdp);
   await cdp.send('Page.navigate', { url });
   await sleep(800);
-  await waitFor(cdp, "document.readyState === 'complete' && Boolean(document.getElementById('view-switch'))", 'first load', 60000);
+  await waitFor(cdp, "document.readyState === 'complete' && Boolean(document.getElementById('view25d-host'))", 'first load', 60000);
   const recipe = { generatorId: 'ccf-2d-forest-maker', generatorVersion: 1, presetId: null, widthM: 60, lengthM: 48, laneCount: 3,
     startAgeYears: 30, stemsPerHa: 650, seed: 20261202, speciesMix: 'CustomSplit', oakPercent: 20, beechPercent: 20 };
   await newWoodland(cdp, url, { choice: 'custom', recipe, standingDeadwood: true });
-  // Setup only (not under test): a DOM click on the view switch, so the headed window needs no CDP input.
   await waitFor(cdp, "!document.documentElement.classList.contains('busy')", 'idle before 2.5D', 20000);
-  await evaluate(cdp, `(() => { document.getElementById('view-mode-25d').click(); return { w: innerWidth, h: innerHeight, sx: screenX, sy: screenY }; })()`)
+  await evaluate(cdp, `(() => { return { w: innerWidth, h: innerHeight, sx: screenX, sy: screenY }; })()`)
     .then((win) => { report.window = win; console.log('INFO window ' + JSON.stringify(win)); });
   try { await wait25DReady(cdp, 'real-input 2.5D'); } catch (err) {
     const why = await evaluate(cdp, `(() => ({ notice: document.getElementById('view25d-notice')?.textContent || null,
-      webgl2: Boolean(document.createElement('canvas').getContext('webgl2')), pressed: document.getElementById('view-mode-25d')?.getAttribute('aria-pressed') }))()`).catch(() => null);
+      webgl2: Boolean(document.createElement('canvas').getContext('webgl2')), mounted: Boolean(document.querySelector('#view25d-host canvas')) }))()`).catch(() => null);
     throw new Error(err.message + ' | ' + JSON.stringify(why));
   }
   await installLog(cdp);

@@ -314,7 +314,7 @@ async function resumeFromMenu(cdp) {
 }
 
 // Zoom level read from the page store (the retired #zoom-state readout is gone; the map is the only zoom display).
-const zoomedIn = (cdp) => evaluate(cdp, `import(new URL('multi/store.js', location.href)).then((m) => m.state.zoom !== m.ZOOMS[0])`);
+const zoomedIn = (cdp) => evaluate(cdp, `import(new URL('multi/map/view25d/adapter.js', location.href)).then((m) => m.getActiveView25dDiagnostics()?.camera.zoom > 1)`);
 
 // UI Redesign Slice 2 moved several controls into containers. These helpers open the container the way a player does.
 // New Woodland and Load Saved Woodland live in the Starting Menu (status bar Menu).

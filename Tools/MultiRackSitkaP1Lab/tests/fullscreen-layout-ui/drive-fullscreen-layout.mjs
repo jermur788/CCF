@@ -185,7 +185,7 @@ function makeAuditor(cdp) {
 }
 
 async function waitReady(cdp, what) {
-  await waitFor(cdp, `document.querySelectorAll('#crowns g[data-tree-id]').length > 0 && !document.documentElement.classList.contains('busy')`,
+  await waitFor(cdp, `Boolean(document.querySelector('#view25d-host canvas')) && !document.documentElement.classList.contains('busy')`,
     what + ': map drawn', 40000);
   await sleep(400);
 }
@@ -306,8 +306,11 @@ async function runViewport(cdp, audit, spec) {
 
   // ---- INFO (not gates): rotated pan pad semantics and the Woodland details dialog ------------------------------------------
   try {
-    const cam = async () => evaluate(cdp, `(async () => { const st = ${STORE}; return { zoom: st.state.zoom, v: st.state.centre ? st.state.centre.v : null,
-      u: st.state.centre ? st.state.centre.u : null, northOk: !document.getElementById('pan-north').disabled }; })()`);
+    const cam = () => evaluate(cdp, `(async () => {
+      const d = (await import(new URL('multi/map/view25d/adapter.js', location.href))).getActiveView25dDiagnostics();
+      return { zoom: d.camera.zoom, u: d.camera.target[0], v: d.camera.target[2],
+        northOk: !document.getElementById('pan-north').disabled };
+    })()`);
     await click(cdp, '#zoom-in');
     await sleep(300);
     const z1 = await cam();
@@ -321,7 +324,7 @@ async function runViewport(cdp, audit, spec) {
     await click(cdp, '#zoom-fit');
     await sleep(300);
     const z3 = await cam();
-    info(`pan/zoom: zoom-in → ${z1.zoom}×; ${panText}; fit → ${z3.zoom}× (centre reset: ${z3.v === null})`);
+    info(`pan/zoom: zoom-in → ${z1.zoom}×; ${panText}; fit → ${z3.zoom}× (centre reset: ${z3.zoom === 1})`);
     await click(cdp, '#details-open');
     const dlg = await evaluate(cdp, `({ open: document.getElementById('details-dialog').open, badge: document.getElementById('experiment-badge').textContent.slice(0, 90) })`);
     await click(cdp, '#details-close');

@@ -6,7 +6,6 @@
  *
  * @typedef {{defaultM: number, readOnly: true}} MapElevationConvention
  * @typedef {{kind: 'tree'|'juvenile'|'cell'|null, areaId: string|null, id: string|null}} MapSelection
- * @typedef {{zoom: number, centre: {u: number, v: number}|null, zoomSteps: ReadonlyArray<number>}} MapCameraSnapshot
  * @typedef {{
  *   treeId: string,
  *   u: number,
@@ -104,8 +103,6 @@
  *   draftIds: ReadonlyArray<string>,
  *   referenceId: string|null,
  *   locked: boolean,
- *   camera: MapCameraSnapshot,
- *   cameraAnchor: {u: number, v: number}|null,
  *   legendExpanded: boolean,
  *   legend: MapLegendFrame|null,
  *   lightRamp: ReadonlyArray<{value: number, colour: string, opacity: string|number}>,
@@ -131,12 +128,11 @@
  *   juvenileId: string|null,
  *   juvenileAreaId: string|null
  * }} MapHitPoint
- * @typedef {{kind: 'point-click', areaId: string, u: number, v: number, xM: number, zM: number, elevationM: number}} MapPointClickIntent
+ * @typedef {{kind: 'propose-ground-point', areaId: string, u: number, v: number, xM: number, zM: number, elevationM: number}} MapGroundPointIntent
  * @typedef {{kind: 'juvenile-pick', areaId: string, juvenileId: string}} MapJuvenilePickIntent
  * @typedef {{kind: 'rank-toggle', areaId: string|null, treeId: string, rank: number, pressed: boolean, disabled: boolean}} MapRankToggleIntent
- * @typedef {{kind: 'camera-change', zoom: number, centre: {u: number, v: number}|null}} MapCameraChangeIntent
- * @typedef {MapPointClickIntent|MapJuvenilePickIntent|MapRankToggleIntent|MapCameraChangeIntent} MapIntent
- * @typedef {{kind: 'fit'}|{kind: 'zoom', step: number, anchor?: {u: number, v: number}|null}|{kind: 'pan', east: number, south: number}|{kind: 'sync'}|{kind: 'set', zoom: number, centre: {u: number, v: number}|null}} MapCameraCommand
+ * @typedef {MapGroundPointIntent|MapJuvenilePickIntent|MapRankToggleIntent} MapIntent
+ * @typedef {{kind: 'fit'}|{kind: 'zoom', step: number}|{kind: 'pan', east: number, south: number}|{kind: 'sync'}|{kind: 'set', zoom: number, centre: {u: number, v: number}|null}} MapCameraCommand
  * @typedef {{
  *   zoom: number,
  *   centre: {u: number, v: number}|null,
@@ -158,7 +154,6 @@
  * @property {(clientX: number, clientY: number, target?: Element|null) => MapHitPoint|null} hitTestClientPoint
  * @property {(command: MapCameraCommand) => MapCameraState} setCamera
  * @property {() => MapCameraState} getCameraState
- * @property {(expanded: boolean, moveFocus?: boolean) => number} setLegendExpanded
  */
 
 export const MAP_RENDERER_METHODS = Object.freeze([
@@ -170,14 +165,11 @@ export const MAP_RENDERER_METHODS = Object.freeze([
   'hitTestClientPoint',
   'setCamera',
   'getCameraState',
-  'setLegendExpanded',
 ]);
 
 export const MAP_INTENT_KINDS = Object.freeze({
-  POINT_CLICK: 'point-click',
   JUVENILE_PICK: 'juvenile-pick',
   RANK_TOGGLE: 'rank-toggle',
-  CAMERA_CHANGE: 'camera-change',
   SELECT_TREE: 'select-tree',
   PROPOSE_GROUND_POINT: 'propose-ground-point',
   FOCUS_AREA: 'focus-area',
@@ -193,7 +185,6 @@ export const MAP_CAMERA_COMMANDS = Object.freeze({
   SET: 'set',
   // UI & map controls. focus: {kind, areaId, u, v, xM, zM, elevationM} centres the view on one recorded tree position
   // without changing the view angle. overhead: {kind, on} tilts a 3D view between its angled default and straight down
-  // (a top-down renderer has nothing to tilt and only reports its state). Both are camera-only: no selection or state.
   FOCUS: 'focus',
   OVERHEAD: 'overhead',
 });
@@ -238,16 +229,7 @@ export function createMapFrame(frameData, options) {
   const selection = createMapSelection(rawSelection.kind, rawSelection.areaId || areaId, rawSelection.id);
   const visibleAreas = Array.isArray(f.visibleAreas) ? Object.freeze(f.visibleAreas.slice()) : Object.freeze([]);
   const activeArea = f.activeArea || (areaId ? visibleAreas.find((a) => a.areaId === areaId) || null : null);
-  const rawCamera = f.camera && typeof f.camera === 'object' ? f.camera : {};
-  const zoomSteps = Array.isArray(rawCamera.zoomSteps) && rawCamera.zoomSteps.length > 0
-    ? Object.freeze(rawCamera.zoomSteps.slice())
-    : Object.freeze([1]);
-  const centre = rawCamera.centre && Number.isFinite(rawCamera.centre.u) && Number.isFinite(rawCamera.centre.v)
-    ? Object.freeze({ u: Number(rawCamera.centre.u), v: Number(rawCamera.centre.v) })
-    : null;
-  const cameraAnchor = f.cameraAnchor && Number.isFinite(f.cameraAnchor.u) && Number.isFinite(f.cameraAnchor.v)
-    ? Object.freeze({ u: Number(f.cameraAnchor.u), v: Number(f.cameraAnchor.v) })
-    : null;
+
   return Object.freeze({
     sceneRevision: Number.isFinite(f.sceneRevision) ? f.sceneRevision : 0,
     ecologicalYear: f.ecologicalYear ?? null,
@@ -268,12 +250,6 @@ export function createMapFrame(frameData, options) {
     draftIds: Array.isArray(f.draftIds) ? Object.freeze(f.draftIds.slice()) : Object.freeze([]),
     referenceId: f.referenceId || null,
     locked: Boolean(f.locked),
-    camera: Object.freeze({
-      zoom: typeof rawCamera.zoom === 'number' && Number.isFinite(rawCamera.zoom) ? rawCamera.zoom : zoomSteps[0],
-      centre,
-      zoomSteps,
-    }),
-    cameraAnchor,
     legendExpanded: Boolean(f.legendExpanded),
     legend: f.legend || null,
     lightRamp: Array.isArray(f.lightRamp) ? Object.freeze(f.lightRamp.slice()) : Object.freeze([]),
@@ -302,7 +278,7 @@ export function createMapIntent(kind, payload) {
     throw new TypeError('Unknown MapIntent kind: ' + String(kind));
   }
   const p = payload || {};
-  if (kind === MAP_INTENT_KINDS.POINT_CLICK || kind === MAP_INTENT_KINDS.PROPOSE_GROUND_POINT) {
+  if (kind === MAP_INTENT_KINDS.PROPOSE_GROUND_POINT) {
     return Object.freeze({
       kind,
       areaId: String(p.areaId || ''),
@@ -338,16 +314,6 @@ export function createMapIntent(kind, payload) {
       juvenileId: String(p.juvenileId || ''),
     });
   }
-  if (kind === MAP_INTENT_KINDS.CAMERA_CHANGE) {
-    const c = p.centre && typeof p.centre === 'object'
-      ? Object.freeze({ u: Number(p.centre.u), v: Number(p.centre.v) })
-      : null;
-    return Object.freeze({
-      kind,
-      zoom: Number(p.zoom),
-      centre: c,
-    });
-  }
   return Object.freeze({
     kind,
     areaId: p.areaId ? String(p.areaId) : null,
@@ -363,7 +329,7 @@ export function assertMapIntent(intent) {
   if (!intent || typeof intent !== 'object' || !VALID_INTENT_KINDS.has(intent.kind)) {
     throw new TypeError('MapIntent must be an object with a known kind');
   }
-  if (intent.kind === MAP_INTENT_KINDS.POINT_CLICK || intent.kind === MAP_INTENT_KINDS.PROPOSE_GROUND_POINT) {
+  if (intent.kind === MAP_INTENT_KINDS.PROPOSE_GROUND_POINT) {
     if (!intent.areaId || !Number.isFinite(intent.u) || !Number.isFinite(intent.v) ||
       !Number.isFinite(intent.xM) || !Number.isFinite(intent.zM) || !Number.isFinite(intent.elevationM)) {
       throw new TypeError(intent.kind + ' MapIntent requires areaId and finite u, v, xM, zM, elevationM');
@@ -380,11 +346,6 @@ export function assertMapIntent(intent) {
   } else if (intent.kind === MAP_INTENT_KINDS.JUVENILE_PICK) {
     if (!intent.areaId || !intent.juvenileId) {
       throw new TypeError('juvenile-pick MapIntent requires areaId and juvenileId');
-    }
-  } else if (intent.kind === MAP_INTENT_KINDS.CAMERA_CHANGE) {
-    if (!Number.isFinite(intent.zoom) || intent.zoom <= 0 ||
-      (intent.centre !== null && (!intent.centre || !Number.isFinite(intent.centre.u) || !Number.isFinite(intent.centre.v)))) {
-      throw new TypeError('camera-change MapIntent requires positive finite zoom and null or finite { u, v } centre');
     }
   } else if (intent.kind === MAP_INTENT_KINDS.RANK_TOGGLE) {
     if (!intent.treeId) {

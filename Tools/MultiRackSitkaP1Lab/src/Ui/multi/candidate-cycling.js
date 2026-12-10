@@ -21,18 +21,13 @@ function hasPosition(entry) {
   return typeof entry.zM === 'number' && Number.isFinite(entry.zM);
 }
 
-// The horizontal on-screen position of a tree, in world metres, or null when the tree's geometry is not loaded.
-// The 2D map draws #map-world with transform="rotate(90)": the map point (U, V) is shown at the display point (X, Y) = (-V, U),
-// with V = extent.minZM + extent.sideM - zM. So screen x = zM - (minZM + sideM): screen x grows with the world zM, and the world
-// xm (and the scene item's u) runs top to bottom instead. Ordering by zM is therefore ordering left to right. One world
-// coordinate only: never mix it with u, v or xm.
+// The world z-coordinate gives a stable order within each rack as the stand camera moves.
 //   tree: the loaded view tree ({ treeId, xm, zm, ... }), or null / undefined when its rack is not loaded.
 export function screenXKeyM(tree) {
   return tree && typeof tree.zm === 'number' && Number.isFinite(tree.zm) ? tree.zm : null;
 }
 
-// Order trees for review rack by rack, then left to right along each rack, so that Tab walks the woodland the way the
-// player reads the map instead of in the engine's ordinal-by-treeId order.
+// Order trees for review rack by rack, then along each rack, so Tab follows a stable spatial order.
 //   entries:   [{ areaId, treeId, zM, ...anything else is carried through }]. zM comes from screenXKeyM: a finite number when
 //              the tree's rack is loaded and drawn, null / undefined when it is not.
 //   rackOrder: area IDs in rack order (Rack 1, Rack 2, ...).
@@ -269,9 +264,7 @@ export function chooseTabCycleSource(input) {
   return { kind: 'none', entries: [] };
 }
 
-// The map workspace: the 2D map SVG and the 2.5D view host (its canvas sits inside). main.js gives both a tabindex on mount
-// so a click focuses them; only that explicit focus lets the map take Tab.
-const MAP_IDS = Object.freeze(['map', 'view25d-host']);
+// The stand view host contains the canvas. A pointer press there enables tree cycling while focus stays inside.
 const FORM_CONTROL_TAGS = Object.freeze(['input', 'textarea', 'select', 'option']);
 const CONTROL_TAGS = Object.freeze(['button', 'summary']);
 const DIALOG_ROLES = Object.freeze(['dialog', 'alertdialog']);
@@ -289,7 +282,7 @@ export function classifyFocus(path) {
   const tagOf = (node) => String(node.tag || '').toLowerCase();
   return {
     focusOnPageBody: nodes.length === 0,
-    focusInsideMap: any((node) => MAP_IDS.includes(node.id)),
+    focusInsideMap: any((node) => node.id === 'view25d-host'),
     focusInsideDialog: any((node) => tagOf(node) === 'dialog' || DIALOG_ROLES.includes(node.role)),
     focusInContainer: any((node) => tagOf(node) === 'form' || CONTAINER_ROLES.includes(node.role)),
     focusIsFormControl: any((node) => FORM_CONTROL_TAGS.includes(tagOf(node)) || Boolean(node.editable)),

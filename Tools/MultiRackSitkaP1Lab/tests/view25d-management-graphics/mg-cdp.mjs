@@ -196,17 +196,17 @@ export async function newWoodland(cdp, url, body) {
   if (made.status !== 200 || (refusal && refusal.code)) throw new Error('woodland/new HTTP ' + made.status + ' ' + JSON.stringify(made.payload).slice(0, 400));
   await cdp.send('Page.navigate', { url });
   await sleep(400);
-  await wait2DReady(cdp, 'new woodland');
+  await waitWoodlandReady(cdp, 'new woodland');
   return made.payload;
 }
 
-export async function wait2DReady(cdp, what) {
-  await waitFor(cdp, `document.querySelectorAll('#crowns g[data-tree-id]').length > 0 && !document.documentElement.classList.contains('busy')`, what + ': 2D map drawn', 60000);
+export async function waitWoodlandReady(cdp, what) {
+  await waitFor(cdp, `Boolean(\${CANVAS}) && !document.documentElement.classList.contains('busy')`, what + ': stand drawn', 60000);
   await sleep(250);
 }
 
 export async function wait25DReady(cdp, what) {
-  await waitFor(cdp, `Boolean(${CANVAS}) && document.getElementById('view-mode-25d').getAttribute('aria-pressed') === 'true'`, what + ': 2.5D canvas', 30000);
+  await waitFor(cdp, `Boolean(${CANVAS})`, what + ': 2.5D canvas', 30000);
   await waitFor(cdp, `(async () => { const d = ${DIAG}; return d && d.mounted && d.renderCount > 0 && d.assets && d.assets.ready && d.renderPath === 'asset'; })()`, what + ': 2.5D assets ready', 60000);
   await sleep(250);
 }

@@ -214,9 +214,9 @@ async function main() {
     await cdp.send('Page.navigate', { url });
     await sleep(400);
     await dismissIntroOpening(cdp);
-    await waitFor(cdp, "(document.querySelectorAll('#crowns use').length > 0 || document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true') && !document.documentElement.classList.contains('busy')", '2D ready or blank start');
+    await waitFor(cdp, "(Boolean(document.querySelector('#view25d-host canvas')) || document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true') && !document.documentElement.classList.contains('busy')", 'stand ready or blank start');
 
-    const blank = await evaluate(cdp, "document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true' && document.querySelectorAll('#crowns use').length === 0");
+    const blank = await evaluate(cdp, "document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true'");
     if (blank) {
       if (!(await startMenuState(cdp)).open) await clickEl(cdp, '#menu-open');
       await clickEl(cdp, '#woodland-open');
@@ -225,13 +225,11 @@ async function main() {
       await clickEl(cdp, `label[for="${radioId}"]`);
       if (await evaluate(cdp, "Boolean(document.getElementById('woodland-economy')?.checked)")) await clickEl(cdp, '#woodland-economy');
       await clickEl(cdp, '#woodland-create');
-      await waitFor(cdp, "document.querySelectorAll('#crowns use').length > 0 && !document.documentElement.classList.contains('busy')", 'MA-1 woodland loaded', 40000);
+      await waitFor(cdp, "Boolean(document.querySelector('#view25d-host canvas')) && !document.documentElement.classList.contains('busy')", 'MA-1 woodland loaded', 40000);
     }
     if ((await startMenuState(cdp)).open) await closeStartMenuToWoodland(cdp);
 
-    // Switch to 2.5D view via real UI button.
-    await clickEl(cdp, '#view-mode-25d');
-    await waitFor(cdp, "Boolean(document.querySelector('#view25d-host canvas.view25d-canvas')) && document.getElementById('view-mode-25d')?.getAttribute('aria-pressed') === 'true'", '2.5D mounted');
+    await waitFor(cdp, "Boolean(document.querySelector('#view25d-host canvas.view25d-canvas'))", '2.5D mounted');
 
     // Wait for realistic assets + hedgerow trees + paths-road to finish decoding.
     await waitFor(cdp, `(async () => {
@@ -321,22 +319,6 @@ async function main() {
       return { projected: true, hit: d.hitTestClientPoint(p.clientX, p.clientY) };
     })()`);
 
-    // Remount leak check: 2.5D -> 2D -> 2.5D -> check memory stability.
-    const memBefore = diag.memory;
-    await clickEl(cdp, '#view-mode-2d');
-    await waitFor(cdp, "document.getElementById('view-mode-2d')?.getAttribute('aria-pressed') === 'true'", 'back to 2D');
-    await sleep(200);
-    await clickEl(cdp, '#view-mode-25d');
-    await waitFor(cdp, `(async () => {
-      const d = (${ADAPTER}).getActiveView25dDiagnostics();
-      if (!d || !d.assets || !d.assets.ready || !d.surround || !d.surround.drawn) return false;
-      if (d.hedgerow && d.hedgerow.state === 'pending') return false;
-      if (d.hedgebank && d.hedgebank.state === 'pending') return false;
-      return true;
-    })()`, 'remount 2.5D ready', 45000);
-    await sleep(300);
-    const memAfterRemount = await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().memory)()`);
-
     drainEvents();
 
     const allFrames = [...benchFit, ...benchWide, ...benchEntrance];
@@ -349,7 +331,6 @@ async function main() {
       cspErrors,
       diag,
       surroundPick,
-      memory: { before: memBefore, afterRemount: memAfterRemount },
       frameTimes: {
         defaultFit: stats(benchFit),
         wideSurround: stats(benchWide),

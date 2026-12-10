@@ -225,55 +225,16 @@ assert.equal(inkOwn['--rack-pill-active-bg'], '#12302B'); assert.equal(inkOwn['-
 assert.equal(inkOwn['--map-rack-outline-active'], '#EEF3E6');
 ok('CSS: map surround defaults equal the old dark values; mist-ink and ink override every surround token');
 
-// The map rules read the tokens; the old hardcoded surround values survive only inside the defaults block.
+// The stand viewport and its surrounding panels still use theme tokens.
 for (const rule of [
   '.map-pane { position: relative; flex: 1 1 auto; min-height: 0; height: clamp(24rem, 72vh, 44rem); overflow: hidden; background: var(--map-pane-bg); }',
-  '.ground { fill: var(--map-ground);',
-  '.grid-line { stroke: var(--map-grid);',
-  'stroke-opacity: var(--map-grid-opacity); }',
-  '.grid-label { fill: var(--map-grid-label);',
-  '.area-outline { fill: none; stroke: var(--map-area-outline);',
   '.legend .legend-exterior { fill: var(--map-legend-exterior); }',
-  '.map-pane.multi-lane-exterior { background: var(--map-surround); }',
-  '.grassland-exterior { fill: var(--map-grassland);',
-  '.lane-border-active { stroke: var(--map-rack-outline-active);',
-  '.ruler-tick { stroke: var(--ruler-tick);',
-  '.ruler-tick.major { stroke: var(--ruler-tick-major);',
-  '.ruler-label { fill: var(--ruler-ink); paint-order: stroke; stroke: var(--map-label-halo);',
   'border-radius: 0; background: var(--map-surround); overflow: hidden; }',
-  '.rack-name-pill rect { fill: var(--rack-pill-bg); stroke: var(--rack-pill-edge);',
-  '.rack-name-pill.active rect { fill: var(--rack-pill-active-bg); stroke: var(--rack-pill-active-edge);',
-  '.rack-name-pill text { fill: var(--rack-pill-text);',
-  '.rack-name-pill.active text { fill: var(--rack-pill-active-text); }',
-  '.ruler-chip { fill: var(--ruler-chip); }',
-  '.lane-border-neighbour { stroke: var(--map-rack-outline); stroke-dasharray: none; stroke-opacity: var(--map-rack-outline-opacity); }',
   'background: var(--side-bg); overflow: hidden; }',
   'background: var(--plan-overlay-bg);',
+  '.legend .legend-area { fill: var(--interior); stroke: var(--map-area-outline);',
 ]) assert.ok(css.includes(rule), 'tokenised rule missing: ' + rule);
-const outsideDefaults = css.replace(mapDefaultsBlock, '');
-for (const literal of ['#142218', '#182a1c', '#c9d8e8', 'url(#slate-ground)', 'rgba(8, 16, 26, .78)', 'rgba(12, 23, 37, .82)',
-  'rgba(27, 56, 84, .92)', 'rgba(13, 25, 40, .97)', '#7f97ae', '#a9bfd6', '#d5e3f1']) {
-  assert.equal(outsideDefaults.split(literal).length - 1, 0, 'hardcoded surround value still in a rule: ' + literal);
-}
-ok('CSS: map pane, grassland, ground, grid, ruler, rack pills/outlines, side and Work Plan surfaces read tokens');
-
-// Teaching 10 m spacing ring: gold, geometry-neutral and non-interactive in every scheme; only Mist & Ink adds a casing.
-assert.ok(css.includes('.spacing-ring { fill: none; stroke: #f5d57a; stroke-opacity: var(--spacing-ring-opacity); filter: var(--spacing-ring-casing); stroke-width: 1.5; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; pointer-events: none; }'),
-  '.spacing-ring keeps gold #f5d57a, 1.5 width, 6 5 dash, non-scaling stroke and pointer-events none, reading the two ring tokens');
-assert.equal((css.match(/^\.spacing-ring \{/gm) ?? []).length, 1, 'one .spacing-ring rule');
-// Defaults (Charcoal, Spruce, Ink) reproduce the old rendering exactly: opacity .55, no filter.
-assert.equal(mapDefaults['--spacing-ring-opacity'], '.55'); assert.equal(mapDefaults['--spacing-ring-casing'], 'none');
-for (const [name, tokens] of [['ink', inkOwn], ['spruce-forest', spruce], ['shared', shared]]) {
-  assert.ok(!('--spacing-ring-opacity' in tokens) && !('--spacing-ring-casing' in tokens), name + ' must not change the ring');
-}
-// Mist & Ink: firmer gold and an ink casing built only from blur shadows. Offset drop-shadows are refused: inside the rotated
-// map they rendered as a displaced dark copy of the ring (seen in the repair pass), not as an outline.
-assert.equal(mistOwn['--spacing-ring-opacity'], '.9');
-const ringShadows = mistOwn['--spacing-ring-casing'].match(/drop-shadow\([^)]*\)/g) ?? [];
-assert.ok(ringShadows.length >= 2, 'mist-ink ring casing stacks at least two shadows');
-assert.equal(ringShadows.join(' '), mistOwn['--spacing-ring-casing'], 'mist-ink ring casing is drop-shadows only');
-for (const s of ringShadows) assert.match(s, /^drop-shadow\(0 0 \.\d+px #12302B\)$/, 'ring casing shadow must be blur-only ink: ' + s);
-ok('CSS: spacing ring keeps gold/geometry/dash/non-scaling/no-pointer; dark schemes unchanged; mist-ink adds a blur-only ink casing');
+ok('CSS: the stand viewport, Map Key swatches, inspector and Work Plan surfaces read theme tokens');
 
 // ---- typefaces ----
 assert.match(css, /--font-display: "Newsreader", Georgia, "Times New Roman", serif;/);

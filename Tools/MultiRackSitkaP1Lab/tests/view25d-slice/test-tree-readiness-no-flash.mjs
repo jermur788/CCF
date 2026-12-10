@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// U23 — no procedural fallback flash on 2D -> 2.5D (task MULTI-2D-PLAYTEST-25D-NAV-REGEN-20261207, requirement 2.3).
+// U23 — no procedural fallback flash during stand startup (task MULTI-2D-PLAYTEST-25D-NAV-REGEN-20261207, requirement 2.3).
 // The same frame (Sitka spruce, sessile oak, European beech, Scots pine and downy birch) is built through the real
 // createAssetPrimitives with a mock Image in three CORE states:
 //   pending : every asset species (Sitka / oak / beech / pine) is hidden — no visible procedural crown or trunk carries one of

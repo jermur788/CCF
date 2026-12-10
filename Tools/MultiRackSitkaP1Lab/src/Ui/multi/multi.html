@@ -95,16 +95,8 @@
     <p id="map-subtitle" class="sr-only"></p>
     <p id="announce" class="announce sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
     <div id="map-pane" class="map-pane" data-lens="woodland">
-      <svg id="map" viewBox="0 0 40 40" role="img" aria-label="Stand map. Racks run left to right; north is to the right." aria-describedby="map-desc">
-        <desc id="map-desc">Loading the current view.</desc>
+      <svg id="ccf-symbols" width="0" height="0" aria-hidden="true" focusable="false">
         <defs>
-          <clipPath id="area-clip"><polygon id="area-clip-shape" points="0,0"></polygon></clipPath>
-          <radialGradient id="canopy-shadow">
-            <stop offset="25%" stop-color="#020b16" stop-opacity="0.62"></stop>
-            <stop offset="72%" stop-color="#020b16" stop-opacity="0.34"></stop>
-            <stop offset="100%" stop-color="#020b16" stop-opacity="0"></stop>
-          </radialGradient>
-
           <!-- Pure inline SVG visual system (all 21 locked IDs; aligned with Standard_SVG_Asset_Sheet_v2.png and species boards) -->
 
           <!-- #ccf-sitka: Radial conifer crown, tiered needle boughs, blue-green palette -->
@@ -222,7 +214,7 @@
 
           <!-- #ccf-standing-dead (CCF-2D-UI-REDESIGN Option E): the snag's short, uneven broken branches, fine twigs and a little
                lichen in muted weathered grey-brown. No foliage, no regular spokes. Its drawn size is symbology around the stem
-               (renderer-svg.js); the stem itself is #ccf-snag-stem, drawn at the recorded stem diameter. -->
+               for the Map Key; #ccf-snag-stem shows the cut stem. -->
           <symbol id="ccf-standing-dead" viewBox="-100 -100 200 200">
             <!-- Repair 1 (F-004): five limbs at unequal angles (gaps 55°–95°) and clearly unequal lengths (35–92), three short
                  broken stubs, kinked bends and uneven thickness, so the snag never reads as a regular asterisk. -->
@@ -508,41 +500,9 @@
             <line x1="13" y1="19" x2="20" y2="17" stroke="#b39268" stroke-width="1.3" stroke-linecap="round"></line>
           </symbol>
         </defs>
-        <!-- R3: display-only 90-degree clockwise rotation. Map units (U, V) become display (X, Y) = (-V, U): racks run left
-             to right, north points right, circles and distances are unchanged and every screen point maps back exactly. -->
-        <g id="map-world" transform="rotate(90)">
-          <g id="grid" class="overlay"></g>
-          <rect id="ground" class="ground" x="0" y="0" width="40" height="40" clip-path="url(#area-clip)"></rect>
-          <g id="grid-in" class="overlay" clip-path="url(#area-clip)"></g>
-          <g id="overlay-cells" class="overlay" clip-path="url(#area-clip)" shape-rendering="crispEdges"></g>
-          <g id="clear-cells" class="overlay" clip-path="url(#area-clip)"></g>
-          <g id="spot-patches" class="overlay" clip-path="url(#area-clip)"></g>
-          <polygon id="area-outline" class="area-outline" points="0,0"></polygon>
-          <g id="lane-borders" class="overlay"></g>
-          <g id="crowns"></g>
-          <g id="deadwood" class="overlay"></g>
-          <g id="planted-layer" class="planted-layer"></g>
-          <g id="draft-preview" class="overlay"></g>
-          <g id="ground-mark" class="overlay"></g>
-          <g id="marks" class="overlay"></g>
-          <g id="candidate-halos" class="overlay"></g>
-          <g id="spacing-ring" class="overlay"></g>
-          <g id="selection" class="overlay"></g>
-          <g id="furniture" class="overlay"></g>
-        </g>
-        <!-- Unrotated display layer: rack names, the 5 m / 10 m ruler, callouts and the selection tag stay upright. -->
-        <g id="map-display">
-          <g id="lane-labels" class="overlay"></g>
-          <g id="ruler" class="overlay"></g>
-          <g id="callouts" class="overlay"></g>
-          <g id="selection-tag" class="overlay"></g>
-        </g>
       </svg>
-      <div id="view25d-host" class="view25d-host" aria-label="Angled 2.5D stand view" hidden></div>
-      <!-- Competitor ranks 1-5 as real buttons over the map, keyed by exact engine tree ID (UX-02). -->
-      <div id="rank-layer" class="rank-layer" role="group" aria-label="Competitor ranks on the map: each button adds or removes that tree in the local Fell draft" hidden></div>
-      <!-- R6: species-first hover tag ("Sitka spruce · R3-215"), never a native tooltip. -->
-      <div id="map-hover-tag" class="map-hover-tag" aria-hidden="true" hidden></div>
+      <div id="view25d-host" class="view25d-host" hidden></div>
+      <p id="view25d-notice" class="ov-pill view25d-notice" role="status" tabindex="-1" hidden></p>
       <!-- UI Redesign Slice 2 (Fable blend): the map fills the window and everything floats over it in rounded groups. Top left:
            status bar. Top right: panel buttons and the butter Advance Year pill. Left: the tools rail and the tutorial card.
            Foot: the lens bar (view only) and the zoom pill. The overlay wrappers take no pointer events, so the map stays
@@ -621,7 +581,6 @@
 
       <div class="map-overlay ov-top-centre">
         <p id="tutorial-prompt" class="ov-pill tutorial-prompt" role="status" hidden></p>
-        <p id="view25d-notice" class="ov-pill view25d-notice" role="status" hidden></p>
         <div id="alert" class="alert ov-alert" role="region" aria-label="Priority-ranked woodland alerts" tabindex="-1"></div>
         <p id="map-status" class="map-status ov-pill" hidden></p>
       </div>
@@ -631,8 +590,8 @@
         <div class="ov-foot-pops">
           <!-- MG-06: display-only inspection aid of the 2.5D Stand view (shown by the 2.5D renderer only; opaque by default). -->
           <div id="view25d-tools" class="ov-pill view25d-tools" role="group" aria-label="2.5D Stand view display" hidden>
-            <button type="button" id="view25d-crown-opacity" class="view-switch-btn" aria-pressed="false" title="See the ground under dense crowns (display only)">Reduce crown opacity</button>
-            <button type="button" id="view25d-overhead" class="view-switch-btn" aria-pressed="false" aria-keyshortcuts="T" title="Tilt between the angled view and straight overhead (T)">Overhead (T)</button>
+            <button type="button" id="view25d-crown-opacity" class="stand-display-btn" aria-pressed="false" title="See the ground under dense crowns (display only)">Reduce crown opacity</button>
+            <button type="button" id="view25d-overhead" class="stand-display-btn" aria-pressed="false" aria-keyshortcuts="T" title="Tilt between the angled view and straight overhead (T)">Overhead (T)</button>
           </div>
           <!-- UI Redesign Slice 3: the Overlays menu. A floating rounded card above the lens bar (view only). Ground overlays list
                only what the current woodland and lens can draw; the hidden #overlay-select stays as the programmatic hook older
@@ -673,7 +632,7 @@
             </div>
             <div id="overlay-view-section" class="pop-section" role="group" aria-labelledby="overlay-view-label">
               <p id="overlay-view-label" class="pop-label">Racks shown</p>
-              <button type="button" id="lane-mode-toggle" class="lane-mode-toggle lane-view-switch" aria-pressed="false" aria-keyshortcuts="M" aria-label="Single-rack view" hidden><span class="lv-seg lv-single">Single rack</span><span class="lv-seg lv-adjacent">Adjacent racks</span></button>
+              <button type="button" id="lane-mode-toggle" class="lane-mode-toggle rack-view-toggle" aria-pressed="false" aria-keyshortcuts="M" aria-label="Single-rack view" hidden><span class="lv-seg lv-single">Single rack</span><span class="lv-seg lv-adjacent">Adjacent racks</span></button>
               <p id="lane-view-note" class="pop-empty" hidden>This woodland has one rack, so it is always shown on its own.</p>
             </div>
           </section>
@@ -699,12 +658,11 @@
             <div id="overlay-legend" class="overlay-legend" hidden></div>
             <footer class="pop-foot">
               <button type="button" id="legend-toggle" class="pop-switch legend-toggle" aria-controls="legend-panel" aria-expanded="false"><span class="pop-switch-text">Show all symbols</span><span class="pop-switch-knob" aria-hidden="true"></span></button>
-              <p class="scale" aria-hidden="true"><svg id="scale-bar" class="scale-bar" width="80" height="9" viewBox="0 0 80 9" focusable="false"><path id="scale-path" d="M 1 1 V 8 H 79 V 1"></path></svg> <span id="scale-text"></span><span class="north-mark">N →</span></p>
             </footer>
           </section>
         </div>
         <div class="ov-foot-row">
-          <div id="lens-dock" class="ov-pill lens-dock" role="group" aria-label="View controls (lens, view, overlays, key)">
+          <div id="lens-dock" class="ov-pill lens-dock" role="group" aria-label="View controls (lens, overlays, key)">
             <span class="lens-dock-label" aria-hidden="true">Lens</span>
             <div id="lens-bar" class="lens-bar" role="group" aria-label="Presentation lenses (view only — separate from tools)">
               <button type="button" class="lens-btn" data-lens-btn="woodland" aria-pressed="true"><span class="lens-key" aria-hidden="true">1</span><span class="lens-icon" aria-hidden="true">◈</span> Woodland</button>
@@ -714,16 +672,11 @@
               <button type="button" class="lens-btn" data-lens-btn="habitat" aria-pressed="false"><span class="lens-key" aria-hidden="true">5</span><span class="lens-icon" aria-hidden="true">◐</span> Habitat</button>
             </div>
             <span class="lens-dock-sep" aria-hidden="true"></span>
-            <!-- Angled 2.5D Stand View (the default view; the flat 2D map is only the fallback when WebGL2 is unavailable). -->
-            <div id="view-switch" class="view-switch" role="group" aria-label="Stand view mode">
-              <button type="button" id="view-mode-25d" class="view-switch-btn" data-view-mode="25d" aria-pressed="false" title="2.5D Stand"><span class="vs-short" aria-hidden="true">2.5D</span><span class="sr-only">2.5D Stand</span></button>
-            </div>
             <button type="button" id="overlays-toggle" class="dock-btn" aria-controls="overlays-panel" aria-expanded="false" title="Overlays"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4l8.5 4.5L12 13 3.5 8.5z"></path><path d="M3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5"></path></svg><span class="sr-only">Overlays</span><span id="overlays-badge" class="dock-badge" aria-hidden="true" hidden>0</span></button>
             <button type="button" id="map-key-toggle" class="dock-btn" aria-controls="map-key-panel" aria-expanded="false" title="Map Key"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 7h11M9 12h11M9 17h11"></path><circle cx="5" cy="7" r="1"></circle><circle cx="5" cy="12" r="1"></circle><circle cx="5" cy="17" r="1"></circle></svg><span class="sr-only">Map Key</span></button>
           </div>
           <p id="lens-active-desc" class="sr-only"></p>
-          <!-- R4: pocket-sized floating navigation. The pad buttons sit by screen direction and carry the true compass direction
-               on that side of the rotated map: west up, north right, east down, south left. -->
+          <!-- Zoom and pan controls for the stand camera. -->
           <div class="zoom-stack">
             <div id="woodland-minimap" class="woodland-minimap" role="region" aria-label="Whole woodland mini-map" hidden></div>
             <div id="map-nav" class="ov-pill map-nav" role="group" aria-label="Map navigation">
@@ -733,11 +686,11 @@
                 <button type="button" id="zoom-fit" class="nav-btn nav-fit" aria-label="Fit the racks shown (reset view)"><span aria-hidden="true">⤢</span></button>
               </div>
               <div class="nav-pad" role="group" aria-label="Pan the map">
-                <button type="button" id="pan-west" class="nav-btn pad-up" aria-label="Pan west (up)">W</button>
-                <button type="button" id="pan-south" class="nav-btn pad-left" aria-label="Pan south (left)">S</button>
+                <button type="button" id="pan-west" class="nav-btn pad-up" aria-label="Pan the stand view west" title="Pan the stand view west">W</button>
+                <button type="button" id="pan-south" class="nav-btn pad-left" aria-label="Pan the stand view south" title="Pan the stand view south">S</button>
                 <span class="pad-hub" aria-hidden="true"></span>
-                <button type="button" id="pan-north" class="nav-btn pad-right" aria-label="Pan north (right)">N</button>
-                <button type="button" id="pan-east" class="nav-btn pad-down" aria-label="Pan east (down)">E</button>
+                <button type="button" id="pan-north" class="nav-btn pad-right" aria-label="Pan the stand view north" title="Pan the stand view north">N</button>
+                <button type="button" id="pan-east" class="nav-btn pad-down" aria-label="Pan the stand view east" title="Pan the stand view east">E</button>
               </div>
             </div>
           </div>
@@ -750,8 +703,8 @@
           <h2 id="crop-inspect-heading" class="crop-inspect-heading">Inspecting <span id="crop-inspect-subject"></span></h2>
           <div class="crop-inspect-group" role="group" aria-label="Framing">
             <span class="crop-inspect-label" aria-hidden="true">View</span>
-            <button type="button" id="crop-inspect-view-whole" class="view-switch-btn" aria-pressed="true">Whole trees</button>
-            <button type="button" id="crop-inspect-view-floor" class="view-switch-btn" aria-pressed="false">Floor close-up</button>
+            <button type="button" id="crop-inspect-view-whole" class="stand-display-btn" aria-pressed="true">Whole trees</button>
+            <button type="button" id="crop-inspect-view-floor" class="stand-display-btn" aria-pressed="false">Floor close-up</button>
           </div>
           <button type="button" id="crop-inspect-close" class="crop-inspect-close" aria-keyshortcuts="Escape" aria-label="Close the inspection and glide back to the stand view (Escape)" title="Close and glide back (Esc)">Close</button>
         </div>

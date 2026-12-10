@@ -48,7 +48,7 @@ export function competitorBadgeRecords(competition, anchors) {
 
 // Click routing in the 2.5D view: a primary click on a competitor that shows a badge (so its ring is drawn too) while its
 // competition reference is the selected tree TOGGLES that competitor's checked (draft) state, exactly like the Competitors
-// panel tick and the 2D rank pill, instead of changing the reference. Returns the payload of the shared 'rank-toggle' map
+// panel tick, instead of changing the reference. Returns the payload of the shared 'rank-toggle' map
 // intent ({ areaId, treeId, rank, pressed, disabled }), or null when the click should keep its normal meaning (select the
 // tree / propose a point): no reference, not Select Tree mode, another rack, the reference itself, or a tree without a
 // badge. `badges` are the drawn badge records ({ rank, treeId }); `pressed` comes from the frame's draft ids and `disabled`

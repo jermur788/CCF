@@ -140,7 +140,7 @@ async function snapT(cdp, timeoutMs = 5000) {
 async function run(cdp, audit) {
   await cdp.send('Page.navigate', { url });
   await sleep(600);
-  await waitFor(cdp, "document.readyState === 'complete' && Boolean(document.getElementById('view-switch'))", 'first load');
+  await waitFor(cdp, "document.readyState === 'complete' && Boolean(document.getElementById('view25d-host'))", 'first load');
   // Young enough that Crop Trees sit in the batch-prune window (DBH 12-22 cm, height >= 6 m); 3 racks, mixed species.
   const recipe = { generatorId: 'ccf-2d-forest-maker', generatorVersion: 1, presetId: null, widthM: 60, lengthM: 48, laneCount: 3,
     startAgeYears: 22, stemsPerHa: 900, seed: 20261204, speciesMix: 'CustomSplit', oakPercent: 20, beechPercent: 20 };
@@ -219,8 +219,6 @@ async function run(cdp, audit) {
     halo2d.pressed.every((p) => p === 'true'), 'UC-08a',
     `2D: Show Crop / Habitat Candidates draw ${halo2d.crop} amber (${halo2d.cropStroke}) and ${halo2d.habitat} forest-green (${halo2d.habStroke}) halos; toggles aria-pressed; halos pointer-events none and never the hit target`, halo2d);
 
-  // ---- switch to 2.5D --------------------------------------------------------------------------------------------------------
-  await clickEl(cdp, '#view-mode-25d');
   await wait25DReady(cdp, 'ui controls 2.5D');
   const mg = await diag(cdp, '({ crop: d.management.candidates.crop.map((c) => c.areaId + ":" + c.treeId), habitat: d.management.candidates.habitat.map((c) => c.areaId + ":" + c.treeId), habitatRings: d.management.habitat.map((c) => c.treeId), counts: d.counts, meshes: d.meshes.filter((m) => /candidate|habitat-ring/.test(m.name)).map((m) => ({ name: m.name, count: m.count, material: m.material })) })');
   const shownAreas = await evaluate(cdp, `(async () => { const d = ${DIAG}; return [...new Set([...d.management.candidates.crop, ...d.management.candidates.habitat].map((c) => c.areaId))]; })()`);
@@ -1055,7 +1053,6 @@ async function stageB(cdp, audit) {
   const recipe = { generatorId: 'ccf-2d-forest-maker', generatorVersion: 1, presetId: null, widthM: 60, lengthM: 48, laneCount: 3,
     startAgeYears: 22, stemsPerHa: 900, seed: 20261204, speciesMix: 'PureSitka', oakPercent: 0, beechPercent: 0 };
   await newWoodland(cdp, url, { choice: 'custom', recipe, standingDeadwood: true });
-  await clickEl(cdp, '#view-mode-25d');
   await wait25DReady(cdp, 'stage B 2.5D');
   const gnd = await diag(cdp, `({ tex: d.assets.ground ? d.assets.ground.textures.map((t) => ({ key: t.key, decoded: t.decoded, w: t.width })) : null, err: d.assets.ground && d.assets.ground.error,
     areas: d.ground.areas, scatter: d.ground.scatter, scatterTriangles: d.ground.scatterTriangles, corridor: d.ground.corridor, strip: d.ground.rackStrip,

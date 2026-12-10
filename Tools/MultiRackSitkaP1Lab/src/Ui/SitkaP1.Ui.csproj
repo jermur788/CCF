@@ -44,7 +44,7 @@
     <EmbeddedResource Include="multi/main.js" LogicalName="SitkaP1.Ui.multi.main.js" />
     <EmbeddedResource Include="multi/map/contract.js" LogicalName="SitkaP1.Ui.multi.map.contract.js" />
     <EmbeddedResource Include="multi/map/minimap.js" LogicalName="SitkaP1.Ui.multi.map.minimap.js" />
-    <EmbeddedResource Include="multi/map/renderer-svg.js" LogicalName="SitkaP1.Ui.multi.map.renderer-svg.js" />
+    <EmbeddedResource Include="multi/map/map-key.js" LogicalName="SitkaP1.Ui.multi.map.map-key.js" />
     <EmbeddedResource Include="multi/map/view25d/adapter.js" LogicalName="SitkaP1.Ui.multi.map.view25d.adapter.js" />
     <EmbeddedResource Include="multi/map/view25d/geometry.js" LogicalName="SitkaP1.Ui.multi.map.view25d.geometry.js" />
     <EmbeddedResource Include="multi/map/view25d/paths-road.js" LogicalName="SitkaP1.Ui.multi.map.view25d.paths-road.js" />

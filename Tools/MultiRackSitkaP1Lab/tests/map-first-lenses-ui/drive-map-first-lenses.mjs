@@ -8,6 +8,8 @@ import { assertTutorialOpeningClosed, seedTutorialOpeningNone } from '../shared/
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
 import { enterDefaultWoodland } from '../shared/start-menu.mjs';
 
+const STAND_CAMERA = "(await import(new URL('multi/map/view25d/adapter.js', location.href))).getActiveView25dDiagnostics().camera";
+
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
   const i = args.indexOf('--' + name);
@@ -316,16 +318,14 @@ async function runMainPhase(cdp) {
   await click(cdp, '#crop-button');
   await waitFor(cdp, "document.getElementById('crop-button').textContent.toLowerCase().includes('remove')", 'Crop Tree marked');
   await click(cdp, '#zoom-in');
-  // UI Redesign Slice 2: the #zoom-state readout is retired; the zoom level is read from the page store instead.
-  await waitFor(cdp, `import(new URL('multi/store.js', location.href)).then((m) => m.state.zoom !== m.ZOOMS[0])`, 'Map zoomed in');
+  await waitFor(cdp, `(async () => ${STAND_CAMERA}.zoom > 1)()`, 'Stand zoomed in');
   await shot(cdp, 'woodland-lens-selected-fold');
 
   // 3. MLUI-01 & MLUI-10: Switch across all 5 lenses -> verify presentation/overlay/tool separation, safe Select Tree default, zero mutation, state preserved, Part 2 slots
   const beforeLensState = await evaluate(cdp, `(async () => ({
     selected: document.getElementById('insp-id').textContent.trim(),
     chosen: document.querySelectorAll('.comp-row.chosen').length,
-    zoom: await import(new URL('multi/store.js', location.href)).then((m) => String(m.state.zoom)),
-    viewBox: document.getElementById('map').getAttribute('viewBox'),
+    camera: ${STAND_CAMERA},
   }))()`);
   const fenceBeforeLenses = fenceOf((await fetchJson(cdp, 'api/multi/view')).payload.view);
 
@@ -386,18 +386,17 @@ async function runMainPhase(cdp) {
     habState.slots.includes('real-woodland-microhabitats') && habState.slots.includes('windstorm-deadwood-resilience') && habState.slots.includes('sensitive-wet-ground'),
     `MLUI-01/10 Habitat lens: undergrowth overlay, safe Select Tree, 3 Part 2 slots`);
 
-  // Return to Woodland (1) and prove ZERO server mutation + selection, Fell draft, zoom, and viewBox preserved 100%
+  // Return to Woodland (1) and prove ZERO server mutation + selection, Fell draft, and stand camera preserved 100%
   await click(cdp, '[data-lens-btn="woodland"]');
   const afterLensState = await evaluate(cdp, `(async () => ({
     selected: document.getElementById('insp-id').textContent.trim(),
     chosen: document.querySelectorAll('.comp-row.chosen').length,
-    zoom: await import(new URL('multi/store.js', location.href)).then((m) => String(m.state.zoom)),
-    viewBox: document.getElementById('map').getAttribute('viewBox'),
+    camera: ${STAND_CAMERA},
   }))()`);
   const fenceAfterLenses = fenceOf((await fetchJson(cdp, 'api/multi/view')).payload.view);
   check(JSON.stringify(beforeLensState) === JSON.stringify(afterLensState) &&
     JSON.stringify(fenceBeforeLenses) === JSON.stringify(fenceAfterLenses),
-    `MLUI-01 Lens round-trip mutated ZERO server state and preserved selection, Fell draft (${afterLensState.chosen}), zoom (${afterLensState.zoom}), and viewBox`);
+    `MLUI-01 Lens round-trip mutated ZERO server state and preserved selection, Fell draft (${afterLensState.chosen}), zoom (${afterLensState.camera.zoom}), and camera pose`);
 
   // 4. MLUI-06: Single-level accessible pinned explanations (WCAG 2.2 SC 1.4.13: hover, hover-onto-popover, focus, pin, Esc dismiss, zero nested triggers)
   await revealFor(cdp, '[data-explain="lenses-tools"]'); // Slice 2: the trigger lives in the Overlays pop-up
@@ -438,16 +437,16 @@ async function runMainPhase(cdp) {
     selAfterExplainEsc.selected === firstLiving.treeId && selAfterExplainEsc.chosen === 1,
     `MLUI-06 WCAG 2.2 SC 1.4.13 explanation: hoverable=${hoverableOk}, focus+pin=${pinnedState.pinned}, nested=${pinnedState.nestedTriggers}, Esc dismiss preserved selection & draft`);
 
-  // 5. MLUI-08: Scroll-ownership isolation (wheel scrolling over #side never zooms or pans #map)
-  const mapBeforeWheel = await evaluate(cdp, `(async () => ({ viewBox: document.getElementById('map').getAttribute('viewBox'), zoom: await import(new URL('multi/store.js', location.href)).then((m) => String(m.state.zoom)) }))()`);
+  // 5. MLUI-08: Scroll-ownership isolation (wheel scrolling over #side does not move the stand camera)
+  const mapBeforeWheel = await evaluate(cdp, `(async () => ${STAND_CAMERA})()`);
   const sideRect = await rectOf(cdp, '#pane-tree');
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: sideRect.x, y: sideRect.y, deltaX: 0, deltaY: 240 });
   await sleep(160);
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: sideRect.x, y: sideRect.y, deltaX: 0, deltaY: -240 });
   await sleep(160);
-  const mapAfterWheel = await evaluate(cdp, `(async () => ({ viewBox: document.getElementById('map').getAttribute('viewBox'), zoom: await import(new URL('multi/store.js', location.href)).then((m) => String(m.state.zoom)) }))()`);
-  check(mapBeforeWheel.viewBox === mapAfterWheel.viewBox && mapBeforeWheel.zoom === mapAfterWheel.zoom,
-    `MLUI-08 Scroll-ownership isolation: wheel over #side left map viewBox & zoom (${mapAfterWheel.zoom}) untouched`);
+  const mapAfterWheel = await evaluate(cdp, `(async () => ${STAND_CAMERA})()`);
+  check(JSON.stringify(mapBeforeWheel) === JSON.stringify(mapAfterWheel),
+    `MLUI-08 Scroll-ownership isolation: wheel over #side left camera pose and zoom (${mapAfterWheel.zoom}) untouched`);
 
   // 6. MLUI-07 & MLUI-09: Safe hotkeys strictly guarded inside text input; work cleanly outside; selection preserved across History & Details
   await evaluate(cdp, "document.getElementById('quick-id').focus()");

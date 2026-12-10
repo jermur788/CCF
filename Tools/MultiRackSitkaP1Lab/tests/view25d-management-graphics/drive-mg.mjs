@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 import {
   ADAPTER, CANVAS, CONTRACT, DIAG, STORE, apiCommand, clickEl, clickPoint, dragPoint, evaluate, fetchJson, launchChrome,
-  makeAuditor, mouseMove, newWoodland, reread, saveScreenshot, sleep, wait25DReady, wait2DReady, waitFor,
+  makeAuditor, mouseMove, newWoodland, reread, saveScreenshot, sleep, wait25DReady, waitWoodlandReady, waitFor,
 } from './mg-cdp.mjs';
 
 const args = process.argv.slice(2);
@@ -187,33 +187,28 @@ async function run(cdp, audit) {
   // ---- MG12-01 lazy loading: a fresh session and a 2D woodland load nothing from the 2.5D stack -------------------------
   await cdp.send('Page.navigate', { url: flatUrl });
   await sleep(600);
-  await waitFor(cdp, "document.readyState === 'complete' && Boolean(document.getElementById('view-switch'))", 'first load');
+  await waitFor(cdp, "document.readyState === 'complete' && Boolean(document.getElementById('view25d-host'))", 'first load');
   const recipe = { generatorId: 'ccf-2d-forest-maker', generatorVersion: 1, presetId: null, widthM: 60, lengthM: 48, laneCount: 3,
     startAgeYears: 30, stemsPerHa: 650, seed: 20261202, speciesMix: 'CustomSplit', oakPercent: 20, beechPercent: 20 };
   await newWoodland(cdp, flatUrl, { choice: 'custom', recipe, standingDeadwood: true });
   audit.collect();
-  const lazy = await evaluate(cdp, `(() => ({ canvas: Boolean(${CANVAS}), tools: document.getElementById('view25d-tools')?.hidden,
-    res: performance.getEntriesByType('resource').filter((e) => /view25d|three\\.(core|module)|OrbitControls/.test(e.name)).length }))()`);
-  check(audit.view25dReqs.length === 0 && lazy.res === 0 && !lazy.canvas && lazy.tools === true, 'MG12-01',
-    `2D first load stays lazy: 0 view25d / Three.js requests (CDP ${audit.view25dReqs.length}, resource entries ${lazy.res}), no 2.5D canvas, crown-opacity control hidden in 2D`);
   const mixedMoistureFrame = await evaluate(cdp, `(async () => (${STORE}).state.view.areas.reduce((s, a) => s + (a.moistureCells || []).length, 0))()`);
 
-  // ---- MG12-02 renderer contract and switch ----------------------------------------------------------------------------
-  await clickEl(cdp, '#view-mode-25d');
+  // ---- MG12-02 renderer contract ----------------------------------------------------------------------------
   await wait25DReady(cdp, 'mixed stand 2.5D');
   const contract = await evaluate(cdp, `(async () => {
     const c = ${CONTRACT}; const m = ${ADAPTER}; const r = m.createView25dRenderer();
     const pane = document.getElementById('map-pane').getBoundingClientRect(); const cv = ${CANVAS}.getBoundingClientRect();
-    const sw = document.getElementById('view-switch'); const tools = document.getElementById('view25d-tools');
+    const tools = document.getElementById('view25d-tools');
     return { methods: c.MAP_RENDERER_METHODS.slice(), missing: c.MAP_RENDERER_METHODS.filter((k) => typeof r[k] !== 'function'),
-      switchInTopLeft: Boolean(sw && sw.closest('.ov-top-left')), toolsShown: Boolean(tools && !tools.hidden && tools.getBoundingClientRect().width > 0),
-      toolsInTopLeft: Boolean(tools && tools.closest('.ov-top-left')), canvasFillsPane: Math.abs(pane.width - cv.width) < 1 && Math.abs(pane.height - cv.height) < 1,
+      toolsShown: Boolean(tools && !tools.hidden && tools.getBoundingClientRect().width > 0),
+      toolsInDock: Boolean(tools && tools.closest('.ov-foot-pops')), canvasFillsPane: Math.abs(pane.width - cv.width) < 1 && Math.abs(pane.height - cv.height) < 1,
       pressed: document.getElementById('view25d-crown-opacity').getAttribute('aria-pressed') };
   })()`);
   const m0 = await mgOf(cdp);
-  check(contract.methods.length === 9 && contract.missing.length === 0 && contract.switchInTopLeft && contract.toolsShown && contract.toolsInTopLeft &&
+  check(contract.methods.length === 8 && contract.missing.length === 0 && contract.toolsShown && contract.toolsInDock &&
     contract.canvasFillsPane && contract.pressed === 'false', 'MG12-02',
-    `9-method MapRenderer contract intact (${contract.methods.join(',')}); [2D Map | 2.5D Stand] switcher and the 2.5D-only "Reduce crown opacity" pill in the top-left cluster; canvas fills the full-screen pane; crowns start opaque`, contract);
+    `8-method MapRenderer contract intact (${contract.methods.join(',')}); "Reduce crown opacity" is in the view controls; canvas fills the full-screen pane; crowns start opaque`, contract);
   check(mixedMoistureFrame === 0 && m0.moisture.customCells === 0 && m0.moisture.zones === 0, 'MG08-00',
     `no supplied moisture on the forest-maker stand (server cells ${mixedMoistureFrame}) -> none drawn (custom ${m0.moisture.customCells}, zones ${m0.moisture.zones}); floor tone is decorative only`);
 
@@ -536,8 +531,7 @@ async function run(cdp, audit) {
   await advanceOneYear(cdp, 1);
   const m6 = await mgOf(cdp);
   await cdp.send('Page.navigate', { url: flatUrl });
-  await wait2DReady(cdp, 'reload after execute');
-  await clickEl(cdp, '#view-mode-25d');
+  await waitWoodlandReady(cdp, 'reload after execute');
   await wait25DReady(cdp, 'reload 2.5D');
   const m7 = await mgOf(cdp);
   const ov7 = await diag(cdp, 'd.overlay');
@@ -619,29 +613,11 @@ async function run(cdp, audit) {
     `5 m / 10 m scale on the ACTIVE rack ${rk.areaId}: ${r7.ruler && r7.ruler.ticks} ticks along its engine west edge x=${rk.minX} m, upright labels ${expMajors.join(', ')} m (${r7.ov.filter((i) => i.visible).length} on screen at fit); rack borders are the engine polygons`, r7);
   if (saveShots) await shot(cdp, '07-overview-fit');
 
-  // ---- MG12 renderer switch: no leaks, no state loss -----------------------------------------------------------------------
-  const cycles = [];
-  const dig0 = await stateDigest(cdp);
-  for (let i = 0; i < 3; i++) {
-    await clickEl(cdp, '#view-mode-2d');
-    await wait2DReady(cdp, 'switch to 2D ' + i);
-    const in2d = await evaluate(cdp, `(async () => ({ diag: ${DIAG}, host: document.getElementById('view25d-host').children.length, hover: document.querySelectorAll('.view25d-hover').length,
-      tools: document.getElementById('view25d-tools').hidden, ruler: document.querySelectorAll('#ruler [data-ruler-label]').length }))()`);
-    await clickEl(cdp, '#view-mode-25d');
-    await wait25DReady(cdp, 'switch to 2.5D ' + i);
-    const mem = await diag(cdp, '({ g: d.memory.geometries, t: d.memory.textures, pressed: document.getElementById("view25d-crown-opacity").getAttribute("aria-pressed") })');
-    cycles.push({ diagNull: in2d.diag === null, host: in2d.host, hover: in2d.hover, tools: in2d.tools, ruler2d: in2d.ruler, ...mem });
-  }
-  check(cycles.every((c) => c.diagNull && c.host === 0 && c.hover === 0 && c.tools === true && c.ruler2d > 0 && c.g === cycles[0].g && c.t === cycles[0].t && c.pressed === 'false') &&
-    (await stateDigest(cdp)) === dig0, 'MG12-03',
-    `3 switch cycles: in 2D the renderer is gone (host empty, 0 hover nodes, crown control hidden, 2D ruler drawn); every 2.5D mount has identical GPU geometries/textures (${cycles.map((c) => c.g + '/' + c.t).join(', ')}) and starts opaque; woodland state unchanged`, cycles);
-
   // ---- MG08/09/10: custom woodland with supplied moisture, undergrowth, Spot Clear and shelters ---------------------------
   const opts = await fetchJson(cdp, 'api/multi/woodland/options');
   const builder = { ...opts.payload.builder.defaultRecipe, template: 'Rectangle', widthM: 60, depthM: 48, laneCount: 3, moisturePattern: 'StreamCorridor',
     corridorWidthM: 8, startAgeYears: 20, stockingStemsPerHectare: 800, seed: 20261202 };
   await newWoodland(cdp, flatUrl, { choice: 'custom', builder });
-  await clickEl(cdp, '#view-mode-25d');
   await wait25DReady(cdp, 'custom woodland 2.5D');
   const moistExp = await evaluate(cdp, `(async () => { const st = ${STORE}; const d = ${DIAG}; const vis = new Set(d.management.undergrowth.cells.map((c) => c.areaId));
     return { perRack: st.state.view.areas.map((a) => [a.areaId, (a.moistureCells || []).length]), groundAreas: d.counts.groundAreas }; })()`);
@@ -775,7 +751,6 @@ async function run(cdp, audit) {
   await sleep(500);
   await waitFor(cdp, "document.readyState === 'complete'", 'slope load');
   await newWoodland(cdp, slopeUrl, { choice: 'custom', recipe: { ...recipe, startAgeYears: 25 }, standingDeadwood: true });
-  await clickEl(cdp, '#view-mode-25d');
   await wait25DReady(cdp, 'slope 2.5D');
   const sc = await evaluate(cdp, `(async () => { const st = ${STORE}; const a = st.state.view.areas.find((x) => x.areaId === st.state.areaId);
     const liv = a.trees.filter((t) => t.isLiving); const t = liv[Math.floor(liv.length / 2)];
@@ -812,7 +787,7 @@ async function run(cdp, audit) {
   }
 
   // ---- MG11 natural words; MG12 hygiene --------------------------------------------------------------------------------------
-  const words = await evaluate(cdp, `(() => { const t = [document.getElementById('view25d-tools')?.textContent || '', document.getElementById('view-switch')?.textContent || ''].join(' ');
+  const words = await evaluate(cdp, `(() => { const t = document.getElementById('view25d-tools')?.textContent || '';
     return { text: t.replace(/\\s+/g, ' ').trim(), bad: /\\blane\\b|\\barea\\b|MA-[A-Z]/i.test(t) }; })()`);
   const tiles = await diag(cdp, '[...new Set(d.overlay.items.map((i) => i.tile.split(":")[0]))]');
   check(!words.bad && tiles.every((t) => ['crop', 'fell', 'prune', 'ruler'].includes(t)), 'MG11-02',
@@ -862,13 +837,14 @@ async function fallbackRun() {
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: vpW, height: vpH, deviceScaleFactor: 1, mobile: false });
     await seedTutorialOpeningNone(cdp);
     await cdp.send('Page.navigate', { url: flatUrl });
-    await wait2DReady(cdp, 'fallback 2D');
-    await clickEl(cdp, '#view-mode-25d');
-    await waitFor(cdp, "!document.getElementById('view25d-notice').hidden", 'fallback notice', 20000);
-    const fb = await evaluate(cdp, `(async () => ({ notice: document.getElementById('view25d-notice').textContent, pressed2d: document.getElementById('view-mode-2d').getAttribute('aria-pressed'),
-      host: document.getElementById('view25d-host').children.length, tools: document.getElementById('view25d-tools').hidden, crowns: document.querySelectorAll('#crowns g[data-tree-id]').length, diag: ${DIAG} }))()`);
-    check(/unavailable/i.test(fb.notice) && fb.pressed2d === 'true' && fb.host === 0 && fb.tools === true && fb.crowns > 0 && fb.diag === null, 'MG12-06',
-      `WebGL disabled: 2.5D refuses with "${fb.notice}", 2D stays active with ${fb.crowns} crowns, no host children, crown-opacity control stays hidden`);
+    await waitFor(cdp, "!document.getElementById('view25d-notice').hidden", 'WebGL2 notice', 20000);
+    const fb = await evaluate(cdp, `(async () => {
+      const notice = document.getElementById('view25d-notice');
+      return { text: notice.textContent, inPane: notice.parentElement.id === 'map-pane',
+        host: document.getElementById('view25d-host').children.length, toolsHidden: document.getElementById('view25d-tools').hidden, diag: \${DIAG} };
+    })()`);
+    check(/WebGL2 is required.*Reload this page/.test(fb.text) && fb.inPane && fb.host === 0 && fb.toolsHidden && fb.diag === null, 'MG12-06',
+      'WebGL disabled: the viewport explains the WebGL2 requirement and how to retry');
   } finally {
     await b.close();
   }

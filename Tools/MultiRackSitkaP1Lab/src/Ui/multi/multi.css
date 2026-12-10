@@ -267,20 +267,6 @@ label { display: block; margin-bottom: .25rem; color: var(--muted); font-size: .
 .side[data-pane="history"] #pane-history, .side[data-pane="details"] #pane-details, .side[data-pane="learn"] #pane-learn { display: grid; }
 .panel { min-width: 0; padding: .9rem 1rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); }
 
-/* ---- per-lens map presentation accents (presentation only; never mutates simulation) ------------------------------- */
-.map-pane[data-lens="habitat"] .tree.s-Living { opacity: .72; }
-.map-pane[data-lens="habitat"] .tree.s-NaturalDead { opacity: 1; }
-.map-pane[data-lens="harvesting"] .tree.s-Living { opacity: .82; }
-.map-pane[data-lens="harvesting"] .tree.s-PendingFell,
-.map-pane[data-lens="harvesting"] .tree.s-ApprovedFell,
-.map-pane[data-lens="harvesting"] .tree.s-Felled { opacity: 1; }
-.map-pane[data-lens="regeneration"] .tree.s-Living { opacity: .84; }
-/* Standing deadwood & gradual decay: snags and fallen logs fade and grey stage by stage (Fresh → Very advanced decay). */
-.crown-art.dw-stage-1, .log.dw-stage-1 use { opacity: .86; }
-.crown-art.dw-stage-2, .log.dw-stage-2 use { opacity: .72; filter: saturate(.7); }
-.crown-art.dw-stage-3, .log.dw-stage-3 use { opacity: .58; filter: saturate(.45) brightness(.92); }
-.crown-art.dw-stage-4, .log.dw-stage-4 use { opacity: .44; filter: saturate(.2) brightness(.85); }
-
 /* ---- shared single-level accessible pinned explanation popover (WCAG 2.2 SC 1.4.13) -------------------------------- */
 .heading-with-help { display: inline-flex; align-items: center; gap: .35rem; }
 .heading-with-help h2, .heading-with-help h3 { margin: 0; }
@@ -325,89 +311,23 @@ label { display: block; margin-bottom: .25rem; color: var(--muted); font-size: .
 
 /* ---- the map ------------------------------------------------------------------------------------------------------- */
 .map-pane { position: relative; flex: 1 1 auto; min-height: 0; height: clamp(24rem, 72vh, 44rem); overflow: hidden; background: var(--map-pane-bg); }
-.map-pane.cell-mode #map, .map-pane.plant-mode #map, .map-pane.spot-mode #map { cursor: crosshair; }
-#map { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: manipulation; }
 .map-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem 1rem; padding: .4rem .9rem; border-top: 1px solid var(--edge); }
 .map-note { margin: 0; color: var(--muted); font-size: .74rem; }
-.rank-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
-.rank-toggle { position: absolute; display: grid; place-items: center; width: 28px; height: 28px; min-width: 0; min-height: 0; padding: 0; transform: translate(-50%, -50%); border: 2px solid #e3d3a4; border-radius: 5px; background: #10202f; color: #f1e2b6; font-size: .84rem; font-weight: 800; line-height: 1; pointer-events: auto; box-shadow: 0 1px 4px rgba(2, 8, 16, .75); }
-.rank-toggle:hover { background: #22384e; }
-.rank-toggle[aria-pressed="true"] { border-color: #fff6ec; background: var(--draft); color: #1c1708; }
-.rank-toggle[aria-pressed="true"]::after { content: "✓"; position: absolute; top: -9px; right: -9px; display: grid; place-items: center; width: 17px; height: 17px; border: 1.5px solid #fff6ec; border-radius: 50%; background: #10202f; color: #fff6ec; font-size: .62rem; font-weight: 800; }
-.rank-toggle[aria-disabled="true"] { border-style: dashed; color: var(--faint); cursor: not-allowed; }
-.rank-toggle:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-.legend-show { padding: .35rem .8rem; border-color: var(--edge); background: var(--panel); box-shadow: 0 4px 12px rgba(8, 20, 34, .3); font-size: .84rem; }
-.scale { position: absolute; left: 16px; bottom: 12px; z-index: 2; display: flex; align-items: center; gap: .45rem; margin: 0; color: var(--exterior-ink); font-size: .72rem; pointer-events: none; }
-.scale-bar { display: block; overflow: visible; }
-.scale-bar path { fill: none; stroke: var(--exterior-ink); stroke-width: 1.5; }
 .map-status { position: absolute; right: 14px; bottom: 12px; z-index: 2; max-width: calc(100% - 28px); margin: 0; padding: .4rem .8rem; border: 1px solid var(--edge); border-radius: 6px; background: rgba(16, 29, 46, .95); color: var(--text); font-size: .78rem; pointer-events: none; }
-.overlay { pointer-events: none; }
-.ground { fill: var(--map-ground); pointer-events: none; }
-.grid-line { stroke: var(--map-grid); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-opacity: var(--map-grid-opacity); }
-#grid-in .grid-line { stroke: #ffffff; stroke-opacity: .06; }
-.grid-label { fill: var(--map-grid-label); font-size: .9px; paint-order: stroke; stroke: var(--map-label-halo); stroke-width: .25px; stroke-linejoin: round; }
-.area-outline { fill: none; stroke: var(--map-area-outline); stroke-width: 1.4; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; pointer-events: none; }
-.tree .crown { fill: #000; fill-opacity: 0; stroke: none; pointer-events: fill; cursor: pointer; }
-.map-pane.cell-mode .tree .crown, .map-pane.plant-mode .tree .crown, .map-pane.spot-mode .tree .crown { pointer-events: none; }
-.planted-layer { pointer-events: none; }
-.planted-layer .planted-pj { pointer-events: all; cursor: pointer; }
-/* The invisible circle keeps a 14 CSS px minimum radius via the renderer’s map-units-per-pixel scale. */
-.planted-layer .pj-hit { fill: #000; fill-opacity: 0; stroke: none; pointer-events: fill; cursor: pointer; }
-.map-pane.cell-mode .planted-layer .planted-pj, .map-pane.plant-mode .planted-layer .planted-pj, .map-pane.spot-mode .planted-layer .planted-pj,
-.map-pane.cell-mode .planted-layer .pj-hit, .map-pane.plant-mode .planted-layer .pj-hit, .map-pane.spot-mode .planted-layer .pj-hit { pointer-events: none; }
-.deco, .deco * { pointer-events: none; }
-.tree.dimmed { opacity: .25; }
-.stump-disc { fill: var(--stump); stroke: #6e5a3c; stroke-width: .035; }
-.stump-ring { fill: none; stroke: #8a7350; stroke-width: .03; }
-
-/* Status marks */
+/* Map Key reference mark */
 .ring { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .ring-halo { stroke: #06111d; stroke-opacity: .85; stroke-width: 6; }
 .ring-reference { stroke: var(--reference); stroke-width: 3; }
-.ring-inspect { stroke: var(--reference); stroke-width: 2; stroke-dasharray: 2 3; }
-.ring-competitor { stroke: #e3d3a4; stroke-width: 2; }
-.ring-draft { stroke: var(--draft); stroke-width: 2.5; }
-.ring-pending { stroke: var(--pending); stroke-width: 2.2; stroke-dasharray: 5 4; }
-.ring-approved { stroke: var(--approved); stroke-width: 2.2; }
 .badge-bg { fill: #10202f; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .badge-text { font-weight: 800; text-anchor: middle; dominant-baseline: central; }
-.b-crop .badge-bg { stroke: var(--crop); } .b-crop .badge-text { fill: var(--crop); }
-.b-reference .badge-bg, .b-inspect .badge-bg { stroke: #fff; } .b-reference .badge-text, .b-inspect .badge-text { fill: #fff; }
-.b-pending .badge-bg { fill: #231e11; stroke: var(--pending); stroke-dasharray: 3 2; } .b-pending .badge-text { fill: var(--pending); }
-.b-approved .badge-bg { fill: var(--approved); stroke: #dff2ff; } .b-approved .badge-text { fill: #071928; }
-.b-dead .badge-bg, .b-executed .badge-bg { fill: #1b2229; stroke: #e5e1d6; } .b-dead .badge-text, .b-executed .badge-text { fill: #eeeadd; }
-.b-rank .badge-bg { stroke: #e3d3a4; } .b-rank .badge-text { fill: #f1e2b6; }
-.b-rank.chosen .badge-bg { stroke: #fff6ec; fill: var(--draft); } .b-rank.chosen .badge-text { fill: #1c1708; }
-.spread-leader { fill: none; stroke: #d5e2ee; stroke-opacity: .55; stroke-width: 1.2; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; pointer-events: none; }
-.spread-origin { fill: #d5e2ee; fill-opacity: .7; pointer-events: none; }
-.tick-box { fill: #10202f; stroke: var(--draft); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.tick { fill: none; stroke: #fff6ec; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.stump-x { fill: none; stroke: var(--stump-mark); stroke-width: 2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.map-tag rect { fill: #10202f; fill-opacity: .94; stroke: #e2ecf7; stroke-opacity: .6; stroke-width: 1; vector-effect: non-scaling-stroke; }
-.map-tag text { fill: #f2f7fc; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
-
-/* Ground overlays, ClearUndergrowth cell highlight, Natural Seedling badge */
+.b-reference .badge-bg { stroke: #fff; } .b-reference .badge-text { fill: #fff; }
+/* Overlay colour keys */
 .overlay-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .65rem; padding: .3rem .9rem; border-top: 1px solid var(--edge); background: var(--panel-2); font-size: .74rem; }
 .overlay-legend-title { margin: 0; font-weight: 700; }
 .light-ramp { display: block; width: 8.5rem; height: 12px; border: 1px solid var(--line); border-radius: 3px; }
 .ramp-end { color: var(--muted); }
 .overlay-swatch { width: 22px; height: 14px; border: 1px solid var(--line); border-radius: 3px; vertical-align: middle; }
 .overlay-legend-note { margin: 0 0 0 auto; color: var(--muted); }
-.light-cell { stroke: none; pointer-events: none; }
-.seedling-tag { fill: #e9f5d0; font-weight: 700; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: #07131e; stroke-width: .18px; }
-.clear-cell-pending { fill: #4f3a1c; fill-opacity: .34; stroke: var(--pending); stroke-width: 2; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
-.clear-cell-approved { fill: #2a5572; fill-opacity: .36; stroke: var(--approved); stroke-width: 2.2; vector-effect: non-scaling-stroke; }
-.spot-order-pending { fill: #4f3a1c; fill-opacity: .34; stroke: var(--pending); stroke-width: 2; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
-.spot-order-approved { fill: #2a5572; fill-opacity: .36; stroke: var(--approved); stroke-width: 2.2; vector-effect: non-scaling-stroke; }
-.plant-order-ring-pending { fill: #241f12; fill-opacity: .68; stroke: var(--pending); stroke-width: 2; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
-.plant-order-ring-approved { fill: #1b3a40; fill-opacity: .76; stroke: var(--approved); stroke-width: 2.2; vector-effect: non-scaling-stroke; }
-.draft-ring { fill: #64748b; fill-opacity: .16; stroke: #cbd5e1; stroke-width: 2; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
-.draft-cross { fill: none; stroke: #e2e8f0; stroke-width: 1.8; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.draft-label { fill: #e2e8f0; font-weight: 700; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: #06111d; stroke-width: .2px; }
-.pj-selected-ring { fill: none; stroke: var(--reference); stroke-width: 2.4; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }
-.ground-pick { fill: none; stroke: #ffffff; stroke-width: 2; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
-.ground-pick-halo { fill: none; stroke: #06111d; stroke-opacity: .85; stroke-width: 5; vector-effect: non-scaling-stroke; }
-
 /* ---- legend -------------------------------------------------------------------------------------------------------- */
 .legend-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 .5rem; padding-bottom: .35rem; border-bottom: 1px solid var(--edge); }
 .legend-head h2 { margin: 0; font-size: 1rem; white-space: nowrap; }
@@ -896,15 +816,6 @@ dialog .actions { justify-content: flex-end; margin-top: 1rem; }
 .lane-strip-sub { font-size: .64rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lane-mode-toggle { border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); padding: .2rem .55rem; }
 .lane-mode-toggle[aria-pressed="true"] { border-color: var(--blue-edge); background: var(--blue); color: #fff; }
-.map-pane.multi-lane-exterior { background: var(--map-surround); }
-.grassland-exterior { fill: var(--map-grassland); pointer-events: none; }
-.lane-border { fill: none; pointer-events: none; vector-effect: non-scaling-stroke; }
-.lane-border-neighbour { stroke: #7b9682; stroke-width: 1.4; stroke-dasharray: 5 4; }
-.lane-border-active { stroke: var(--map-rack-outline-active); stroke-width: 2.2; filter: var(--map-rack-casing); }
-.lane-label-pill rect { fill: #0e1c2b; fill-opacity: .92; stroke: #6b88a8; stroke-width: 1; vector-effect: non-scaling-stroke; }
-.lane-label-pill.active rect { fill: #1b3854; stroke: #91c6fa; stroke-width: 1.5; }
-.lane-label-pill text { fill: #e2ecf7; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
-.tree.neighbour-tree { opacity: .88; }
 .woodland-minimap { position: absolute; right: 14px; bottom: 48px; z-index: 3; width: 176px; padding: .35rem .45rem .4rem; border: 1px solid var(--edge); border-radius: 8px; background: rgba(16, 29, 46, .95); box-shadow: 0 6px 16px rgba(4, 12, 22, .45); }
 .minimap-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: .25rem; font-size: .64rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .minimap-title { font-weight: 700; color: var(--text); }
@@ -1098,19 +1009,13 @@ body[data-tutorial-simplify] #mode-spot:not([aria-pressed="true"]) { display: no
   .view-tab { padding: .14rem .16rem; }
 }
 /* Map aids (TUT-P1-R15, R16): constant on-screen size at every zoom, never interactive. */
-.ruler-tick { stroke: var(--ruler-tick); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
-.ruler-tick.major { stroke: var(--ruler-tick-major); stroke-width: 1.5; }
-.ruler-label { fill: var(--ruler-ink); paint-order: stroke; stroke: var(--map-label-halo); stroke-width: .25px; stroke-linejoin: round; pointer-events: none; }
-.spacing-ring { fill: none; stroke: #f5d57a; stroke-opacity: var(--spacing-ring-opacity); filter: var(--spacing-ring-casing); stroke-width: 1.5; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; pointer-events: none; }
-.tutorial-halo { fill: none; stroke: var(--gold-edge); stroke-opacity: .9; stroke-width: 3; vector-effect: non-scaling-stroke; pointer-events: none; }
-#ruler, #spacing-ring { pointer-events: none; }
 /* Whole-woodland numbers (TUT-P1-R17): one compact line, shown at all times. */
 .stand-chip { flex: 0 1 auto; min-width: 0; margin: 0 0 0 auto; padding: .1rem .5rem; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); color: var(--muted); font-size: .76rem; white-space: nowrap; }
 .stand-chip strong { color: var(--text); font-variant-numeric: tabular-nums; }
 @media (min-width: 1024px) and (max-width: 1599px) {
   .stand-chip { padding: .05rem .4rem; font-size: .7rem; }
 }
-/* CCF-2D-CROWNUI-20261130: Sheet v2 status chips, map icon badges, selection reticle and rack focus. */
+/* Work Plan status chips and Map Key reference symbol. */
 .wp-pill.wp-pending, .wp-pill.wp-approved { gap: .35rem; padding: 0; border: 0; background: transparent; color: var(--text); }
 .wp-pill > svg { width: 18px; height: 18px; }
 .wp-status { display: inline-flex; align-items: center; gap: .25rem; padding: .08rem .45rem; border-radius: 999px; font-size: .66rem; font-weight: 800; letter-spacing: .05em; white-space: nowrap; vertical-align: middle; }
@@ -1119,12 +1024,9 @@ body[data-tutorial-simplify] #mode-spot:not([aria-pressed="true"]) { display: no
 .wp-status-approved { border: 1.5px solid #bfe0f5; background: var(--approved); color: #071928; }
 .wp-status-completed { border: 1px solid #637991; background: #26303b; color: #e6edf4; }
 .wp-verb { font-weight: 700; }
-.icon-badge { pointer-events: none; }
 .ring-reference { stroke: #f3d36b; stroke-width: 3.2; }
-.ring-inspect { stroke: #f3d36b; }
-.b-reference .badge-bg, .b-inspect .badge-bg { stroke: #f3d36b; }
-.b-reference .badge-text, .b-inspect .badge-text { fill: #f3d36b; }
-.browse-mark { pointer-events: none; }
+.b-reference .badge-bg { stroke: #f3d36b; }
+.b-reference .badge-text { fill: #f3d36b; }
 .lane-strip-pill.current { box-shadow: inset 0 0 0 2px #91c6fa; }
 .lane-mode-toggle[aria-pressed="true"]::before { content: "\25C9\00a0"; }
 .lane-mode-toggle[aria-pressed="false"]::before { content: "\25CB\00a0"; }
@@ -1140,30 +1042,6 @@ body[data-tutorial-simplify] #mode-spot:not([aria-pressed="true"]) { display: no
 /* Repair cycle 1 (F6): Sheet v2 icons on the action controls; readable status pills on the map; Expired Shelter state. */
 .btn-icon { display: inline-block; flex: none; width: 1.3em; height: 1.3em; margin-right: .32em; vertical-align: -.32em; }
 .mode-btn .btn-icon { width: 1.2em; height: 1.2em; margin-right: .25em; }
-.status-pill { pointer-events: none; }
-.status-pill rect { fill: rgba(14, 24, 36, .94); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.status-pill text { font-family: inherit; font-weight: 800; letter-spacing: .03em; dominant-baseline: central; text-anchor: start; }
-.sp-pending rect { stroke: #edc774; stroke-dasharray: 4 2.5; }
-.sp-pending text { fill: #edc774; }
-.sp-approved rect { stroke: #88c5e8; }
-.sp-approved text { fill: #88c5e8; }
-.sp-completed rect { fill: #26303b; stroke: #c9d3dd; }
-.sp-completed text { fill: #eef2f6; }
-/* Repair cycle 2 (R1, R2, R3): rank buttons and status pills are laid out clear of each other with a leader line to their crown;
-   the rank layer is clipped to the map viewport, which the renderer sizes to the space left by the dock, mini-map and legend. */
-.rank-layer { overflow: clip; }
-.map-callouts { pointer-events: none; }
-.callout-leader { fill: none; stroke-width: 1.6; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.callout-leader.callout-halo { stroke: rgba(4, 10, 18, .82); stroke-width: 3.8; }
-.callout-anchor { stroke: rgba(4, 10, 18, .82); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.callout-leader.cl-rank { stroke: #e3d3a4; }
-.callout-anchor.cl-rank { fill: #e3d3a4; }
-.callout-leader.cl-pending { stroke: #edc774; stroke-dasharray: 4 2.5; }
-.callout-anchor.cl-pending { fill: #edc774; }
-.callout-leader.cl-approved { stroke: #88c5e8; }
-.callout-anchor.cl-approved { fill: #88c5e8; }
-.callout-leader.cl-completed { stroke: #c9d3dd; }
-.callout-anchor.cl-completed { fill: #c9d3dd; }
 .shelter-state-expired { display: flex; align-items: center; flex-wrap: wrap; gap: .1rem .35rem; margin: .3rem 0; padding: .25rem .5rem; border: 1px dashed #8d99a6; border-radius: 6px; background: rgba(38, 48, 59, .7); color: #d6dde5; font-size: .8rem; font-weight: 700; cursor: default; }
 .shelter-state-expired[hidden] { display: none; }
 .shelter-state-expired .btn-icon { width: 1.6em; height: 1.6em; }
@@ -1181,7 +1059,6 @@ body { display: flex; flex-direction: column; height: 100vh; min-height: 0; }
 .workspace.fullscreen { position: relative; display: flex; flex: 1 1 auto; min-height: 0; padding: 0; gap: 0; grid-template-columns: none; grid-template-areas: none; }
 .workspace.fullscreen .map-panel { position: relative; display: block; flex: 1 1 auto; min-width: 0; min-height: 0; border: 0; border-radius: 0; background: var(--map-surround); overflow: hidden; }
 .workspace.fullscreen .map-pane { position: absolute; inset: 0; height: auto; min-height: 0; }
-.workspace.fullscreen #map { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 
 /* R2: floating semi-transparent pills. The wrappers take no pointer events, so the map underneath stays clickable/pannable. */
 .map-overlay { position: absolute; z-index: 5; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
@@ -1221,8 +1098,6 @@ body { display: flex; flex-direction: column; height: 100vh; min-height: 0; }
 .map-status.ov-pill { position: static; max-width: 32rem; padding: .25rem .6rem; font-size: .76rem; }
 .legend-bar.ov-pill { padding: .2rem .55rem; border-top: 1px solid var(--ov-edge); font-size: .7rem; }
 .overlay-legend.ov-pill { padding: .2rem .55rem; font-size: .7rem; }
-.scale.ov-pill { position: static; padding: .2rem .55rem; color: var(--text); }
-.scale .north-mark { margin-left: .6rem; color: var(--gold-edge); font-weight: 700; }
 
 /* R4: pocket-sized floating navigation: + / − / fit beside a W-N-E-S pad (≤ 160 × 110 px). */
 .map-nav { display: flex; align-items: center; gap: 4px; padding: 4px; }
@@ -1258,21 +1133,6 @@ button.nav-btn:disabled { border-style: solid; border-color: rgba(145, 198, 250,
 .workspace.fullscreen .close-inspect { min-height: 30px; padding: .1rem .45rem; font-size: .74rem; }
 .inspector-toggle { position: absolute; top: 60px; right: calc(var(--insp-w) + 6px); z-index: 9; display: grid; place-items: center; width: 34px; min-width: 0; height: 34px; min-height: 0; padding: 0; border: 1px solid var(--ov-edge); border-radius: 8px; background: var(--ov-bg); font-size: 1.1rem; line-height: 1; }
 .workspace.fullscreen[data-inspector="collapsed"] .inspector-toggle { right: 8px; }
-
-/* R6: species-first hover tag beside the cursor. */
-.map-hover-tag { position: absolute; z-index: 8; margin: 0; padding: .2rem .55rem; border: 1px solid rgba(241, 213, 142, .55); border-radius: 6px; background: rgba(8, 16, 26, .92); color: #f4ecd2; font-size: .82rem; font-weight: 650; white-space: nowrap; pointer-events: none; }
-
-/* R3: upright display layer (rack names left of each rack; ruler chips along the active rack's top edge). */
-.rack-name-pill rect { fill: var(--rack-pill-bg); stroke: var(--rack-pill-edge); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.rack-name-pill.active rect { fill: var(--rack-pill-active-bg); stroke: var(--rack-pill-active-edge); stroke-width: 1.5; }
-.rack-name-pill text { fill: var(--rack-pill-text); font-weight: 700; text-anchor: middle; dominant-baseline: central; }
-.ruler-chip { fill: var(--ruler-chip); }
-.rack-name-pill.active text { fill: var(--rack-pill-active-text); }
-.ruler-label { dominant-baseline: central; }
-.selection-tag rect { fill: rgba(8, 16, 26, .9); stroke: #f3d36b; stroke-width: 1.2; vector-effect: non-scaling-stroke; }
-.selection-tag text { fill: #f8e7b0; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
-.lane-border-active { stroke-width: 2.4; }
-.lane-border-neighbour { stroke: var(--map-rack-outline); stroke-dasharray: none; stroke-opacity: var(--map-rack-outline-opacity); }
 
 /* Woodland details dialog (R1): the long details that used to sit in stacked bars above the map. */
 .details-dialog { width: min(56rem, calc(100vw - 2rem)); max-height: 90vh; overflow-y: auto; }
@@ -1499,36 +1359,28 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
 .tn-note { margin: .15rem 0 0; }
 .tn-details { margin-top: .3rem; }
 
-/* R13/R14: Option E deadwood drawn in world metres. Outlines use non-scaling strokes so they stay crisp at every zoom. */
+/* Map Key deadwood samples. */
 .dw-stump-cut { fill: #c9ad7f; stroke: #4a3720; stroke-width: 1.1; vector-effect: non-scaling-stroke; }
 .dw-stump-ring { fill: none; stroke: #8a6d45; stroke-width: .6; vector-effect: non-scaling-stroke; }
 .dw-log-stem { fill: #7d6a52; stroke: #2a2017; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .dw-log-stub { stroke: #6a5946; stroke-linecap: round; }
 .dw-log-grain { stroke: #5b4b39; stroke-linecap: round; opacity: .8; }
 .dw-log-lichen { fill: #a3b483; opacity: .75; }
-.log.dw-stage-1 > path, .log.dw-stage-1 > line, .log.dw-stage-1 > circle { opacity: .86; }
-.log.dw-stage-2 > path, .log.dw-stage-2 > line, .log.dw-stage-2 > circle { opacity: .72; filter: saturate(.7); }
-.log.dw-stage-3 > path, .log.dw-stage-3 > line, .log.dw-stage-3 > circle { opacity: .58; filter: saturate(.45) brightness(.92); }
-.log.dw-stage-4 > path, .log.dw-stage-4 > line, .log.dw-stage-4 > circle { opacity: .44; filter: saturate(.2) brightness(.85); }
 /* ==== Angled 2.5D Stand View inside the full-screen layout (SPEC-multi-2d-functional-25d-v1-V1) ======================= */
-/* The [ 2D Map | 2.5D Stand ] switcher is its own floating pill in the top-left cluster, styled like the lens pill. */
-.view-switch.ov-pill { display: flex; flex-wrap: nowrap; gap: 2px; padding: 3px; }
-.view-switch-btn { min-width: 0; min-height: 32px; padding: .15rem .75rem; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: .9rem; font-weight: 650; white-space: nowrap; }
-.view-switch-btn:hover { background: rgba(145, 198, 250, .14); color: var(--text); }
-.view-switch-btn[aria-pressed="true"] { background: var(--blue); color: #fff; }
+.stand-display-btn { min-width: 0; min-height: 32px; padding: .15rem .75rem; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: .9rem; font-weight: 650; white-space: nowrap; }
+.stand-display-btn:hover { background: rgba(145, 198, 250, .14); color: var(--text); }
+.stand-display-btn[aria-pressed="true"] { background: var(--blue); color: #fff; }
 /* The WebGL canvas fills the full-screen map pane edge to edge, under every floating pill (z-index 5) and the inspector
    toggle (9). The canvas CSS box always tracks the pane; the adapter sets the drawing buffer and camera aspect on render(),
    which main.js calls from its #map-pane ResizeObserver whenever the right-hand panel collapses or expands. */
 .view25d-host { position: absolute; inset: 0; z-index: 1; overflow: hidden; background: #0b1523; }
 .view25d-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 .view25d-canvas:active { cursor: grabbing; }
-.map-pane[data-view-mode="25d"] #map, .map-pane[data-view-mode="25d"] #rank-layer, .map-pane[data-view-mode="25d"] #map-hover-tag { display: none; }
-.view25d-notice.ov-pill { max-width: 100%; padding: .3rem .75rem; border-color: var(--pending); color: var(--notice-text); font-size: .8rem; font-weight: 600; white-space: normal; }
+.view25d-notice.ov-pill { position: absolute; z-index: 4; top: 45%; left: 50%; width: min(25rem, calc(100% - 2rem)); transform: translate(-50%, -50%); padding: 1rem 1.25rem; border-color: var(--pending); color: var(--notice-text); text-align: center; }
 @media (max-width: 1599px) {
-  .view-switch-btn { min-height: 30px; padding: .1rem .55rem; font-size: .82rem; }
+  .stand-display-btn { min-height: 30px; padding: .1rem .55rem; font-size: .82rem; }
 }
-/* MG-04 / MG-06 (spec multi-2d-view25d-management-graphics-v1): the 2.5D hover pill (one reusable node, styled like the 2D
-   species-first hover tag) and the display-only "Reduce crown opacity" toggle, which exists only while 2.5D is mounted. */
+/* The species-first hover pill and the display-only crown opacity and overhead controls. */
 .view25d-hover { position: absolute; z-index: 2; margin: 0; padding: .2rem .55rem; border: 1px solid rgba(241, 213, 142, .55); border-radius: 6px; background: rgba(8, 16, 26, .92); color: #f4ecd2; font-size: .82rem; font-weight: 650; white-space: nowrap; pointer-events: none; }
 .view25d-hover[hidden] { display: none; }
 .view25d-tools.ov-pill { display: flex; flex-wrap: nowrap; gap: 2px; padding: 3px; }
@@ -1545,11 +1397,7 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
 .crop-inspect-note:empty { display: none; }
 .crop-inspect-context.ov-pill { color: var(--notice-text); font-weight: 600; }
 .crop-inspect-hint.ov-pill { pointer-events: none; }
-.view25d-tools[hidden], .map-pane:not([data-view-mode="25d"]) .view25d-tools { display: none; }
-/* The view switcher and the 2.5D crown toggle sit side by side (one row, not two) so the top-left stack stays short at
-   1280x720; the row itself takes no pointer events, like the overlay wrappers. */
-.ov-view-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; pointer-events: none; }
-.ov-view-row > * { pointer-events: auto; }
+.view25d-tools[hidden] { display: none; }
 /* UI & map controls: marteloscope line, Habitat Tree control, growth record, candidate filters and halos, batch prune. */
 .mark-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .9rem; margin: 0; }
 .insp-form { margin: .05rem 0 .15rem; color: var(--muted); font-size: .8rem; line-height: 1.35; }
@@ -1574,11 +1422,6 @@ body:has(#tutorial-dock[data-tutorial-active="true"]) #history-drawer:not([hidde
 .cand-stepper[hidden] { display: none; }
 .cand-step { padding: .15rem .5rem; }
 .cand-pos { min-width: 4.4rem; color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; text-align: center; }
-.cand-halo { fill: none; stroke-width: 3; vector-effect: non-scaling-stroke; pointer-events: none; }
-.cand-halo-crop { stroke: #f0a63a; stroke-opacity: .95; }
-.cand-halo-habitat { stroke: #3f9b54; stroke-opacity: .95; stroke-dasharray: 7 4; }
-.habitat-ring { fill: none; stroke: #6fbf73; stroke-opacity: .95; stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
-#candidate-halos { pointer-events: none; }
 .batch-prune { margin: .45rem 0 .6rem; padding: .55rem .75rem; border: 1px solid var(--line); border-left: 4px solid #8fd18f; border-radius: 7px; background: var(--panel-2); }
 .batch-prune h3 { margin: 0 0 .25rem; font-size: .95rem; }
 .batch-prune p { margin: .15rem 0; }
@@ -1757,9 +1600,6 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .lens-dock .lens-btn[aria-pressed="true"] { background: var(--s2-cream); color: var(--s2-cream-ink); }
 .lens-dock .lens-key, .lens-dock .lens-icon { display: none; }
 .lens-dock-sep { width: 1px; height: 24px; margin: 0 .4rem; background: var(--edge); }
-.lens-dock .view-switch { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--edge); border-radius: 999px; background: transparent; box-shadow: none; }
-.lens-dock .view-switch-btn { min-height: 30px; padding: 0 .7rem; border-radius: 999px; font-size: .84rem; }
-.lens-dock .view-switch-btn[aria-pressed="true"] { background: var(--panel-3); color: var(--text); }
 .lens-dock .dock-btn { display: grid; place-items: center; width: 38px; min-width: 0; height: 38px; min-height: 0; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--text); font-size: 1.05rem; }
 .lens-dock .dock-btn:hover, .lens-dock .dock-btn[aria-expanded="true"] { background: rgba(238, 243, 230, .1); }
 .zoom-stack { position: absolute; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
@@ -1786,7 +1626,6 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
   .lens-dock { padding: 0 6px 0 10px; gap: 2px; }
   .lens-dock-label { display: none; }
   .lens-dock .lens-btn { min-height: 34px; padding: 0 .7rem; font-size: .86rem; }
-  .lens-dock .view-switch-btn { min-height: 28px; padding: 0 .55rem; font-size: .78rem; }
   .lens-dock .dock-btn { width: 34px; height: 34px; }
   .ov-foot .map-nav { padding: 4px 6px; }
   .ov-foot .nav-btn { width: 32px; height: 32px; }
@@ -1898,13 +1737,10 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 }
 
 /* ---- Blank start: until a woodland is chosen the map and the woodland chrome stay hidden (the Starting Menu covers it). ---- */
-.workspace[data-blank-start] #map { visibility: hidden; }
 .workspace[data-blank-start] .ov-top-left,
 .workspace[data-blank-start] .tools-rail,
 .workspace[data-blank-start] .ov-top-right,
 .workspace[data-blank-start] .ov-foot,
-.workspace[data-blank-start] #rank-layer,
-.workspace[data-blank-start] #map-hover-tag,
 .workspace[data-blank-start] #legend-panel,
 .workspace[data-blank-start] .inspector-toggle,
 .workspace[data-blank-start] .view-tab:not([data-pane-button="learn"]),
@@ -2091,10 +1927,10 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .ov-pop .cand-step:disabled, .ov-pop .cand-step:disabled:hover { border: 0; background: transparent; color: var(--faint); }
 .ov-pop .cand-pos { flex: 1 1 auto; min-width: 0; padding: 0 .4rem; border-left: 1px solid var(--edge); border-right: 1px solid var(--edge); color: var(--muted); font-size: .78rem; text-align: center; }
 /* Single rack | Adjacent racks: one button (M toggles it too); aria-pressed = single-rack view. */
-.ov-pop .lane-view-switch { display: flex; gap: 2px; width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 3px; border: 1px solid var(--edge); border-radius: 999px; background: transparent; }
-.lane-mode-toggle.lane-view-switch[aria-pressed]::before { content: none; }
-.lane-view-switch .lv-seg { flex: 1 1 0; padding: .4rem .5rem; border-radius: 999px; color: var(--muted); font-size: .8rem; font-weight: 700; text-align: center; white-space: nowrap; }
-.lane-view-switch[aria-pressed="true"] .lv-single, .lane-view-switch[aria-pressed="false"] .lv-adjacent { background: var(--s2-cream); color: var(--s2-cream-ink); }
+.ov-pop .rack-view-toggle { display: flex; gap: 2px; width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 3px; border: 1px solid var(--edge); border-radius: 999px; background: transparent; }
+.lane-mode-toggle.rack-view-toggle[aria-pressed]::before { content: none; }
+.rack-view-toggle .lv-seg { flex: 1 1 0; padding: .4rem .5rem; border-radius: 999px; color: var(--muted); font-size: .8rem; font-weight: 700; text-align: center; white-space: nowrap; }
+.rack-view-toggle[aria-pressed="true"] .lv-single, .rack-view-toggle[aria-pressed="false"] .lv-adjacent { background: var(--s2-cream); color: var(--s2-cream-ink); }
 /* A small cream count on the Overlays button while any overlay draws on the map. */
 .lens-dock .dock-btn { position: relative; }
 .dock-badge { position: absolute; top: 0; right: -2px; display: grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--s2-cream); color: var(--s2-cream-ink); font-size: .62rem; font-weight: 800; line-height: 1; box-shadow: 0 0 0 2px var(--top); pointer-events: none; }
@@ -2121,7 +1957,6 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
    symbols from showing through it in the translucent schemes. */
 .map-key-panel .pop-foot { --pop-pad-b: 12px; position: sticky; bottom: calc(-1 * var(--pop-pad-b)); z-index: 1; margin-bottom: calc(-1 * var(--pop-pad-b)); padding-bottom: var(--pop-pad-b); background: linear-gradient(var(--ov-bg), var(--ov-bg)), var(--ov-bg); }
 .ov-pop .pop-foot .legend-toggle { flex: 0 1 auto; width: auto; margin: 0; }
-.ov-pop .pop-foot .scale { position: static; display: inline-flex; align-items: center; gap: .35rem; margin: 0 0 0 auto; color: var(--text); font-size: .74rem; }
 .ov-pop .pop-head .shortcuts-open { min-height: 28px; margin-top: .1rem; padding: .1rem .2rem; color: var(--muted); font-size: .76rem; }
 /* The rack-boundary sample: the same surround and floor colours as the full legend. */
 .legend-chip .legend-exterior { fill: var(--map-legend-exterior); }
@@ -2411,5 +2246,3 @@ body[data-encyclopedia="open"] .start-menu-panel, body[data-encyclopedia="open"]
 .plan-metric[data-metric="basal"] .plan-metric-value { overflow: visible; white-space: normal; text-overflow: clip; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 /* R5: Growth & Response in History. The note shows only until the lesson runner fills the comparison. */
 #learn-then-now:not([hidden]) + .growth-response-empty { display: none; }
-/* R2: 2D left-drag pan. */
-.map-pane svg#map.map-panning { cursor: grabbing; }

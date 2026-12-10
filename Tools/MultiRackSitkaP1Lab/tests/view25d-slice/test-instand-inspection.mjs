@@ -345,18 +345,16 @@ ok(a.getCropInspectionState().phase === 'open' && a.getCropInspectionState().pro
 a.closeCropInspection({ immediate: true });
 ok(!a.getCropInspectionState().active && sameAs(before2).length === 0 && camState() === cam2, 'immediate close restores exactly');
 
-// ---- 5. From flat 2D: starts straight overhead, oriented like the 2D map --------------------------------------------------
-ended = [];
-a.openCropInspection(spec({ reducedMotion: false, startOverhead: true }));
-runFrames(performance.now() + 1);
-const startCam = d().camera;
-ok(startCam.polarAngleDeg < 1 && Math.abs(startCam.azimuthAngleDeg - 90) < 2, `from 2D the flight starts overhead, west up (polar ${startCam.polarAngleDeg}, azimuth ${startCam.azimuthAngleDeg})`);
-runFrames(performance.now() + INSPECTION_DISPLAY.flightMs + 50);
-const landedCam = d().camera;
-ok(a.getCropInspectionState().phase === 'open' && landedCam.polarAngleDeg < 1 && Math.abs(landedCam.azimuthAngleDeg - 90) < 2,
-  `from 2D the camera stays looking straight down like the map, only closing in (polar ${landedCam.polarAngleDeg}, azimuth ${landedCam.azimuthAngleDeg})`);
+// ---- 5. Inspection opened while the player is already looking straight overhead ----
+a.setCamera({ kind: 'overhead', on: true });
+runFrames(performance.now() + 1000);
+const overheadCam = camState();
+a.openCropInspection(spec());
+ok(a.getCropInspectionState().phase === 'open' && d().camera.overhead && camState() === overheadCam,
+  'opening inspection preserves the current overhead camera');
 a.closeCropInspection({ immediate: true });
-ok(!a.getCropInspectionState().active && d().camera.overhead === true, 'closing returns to the overhead start (the page then switches back to 2D)');
+ok(!a.getCropInspectionState().active && camState() === overheadCam,
+  'closing an inspection without moving preserves the overhead camera');
 a.setCamera({ kind: 'overhead', on: false });
 await new Promise((r) => setTimeout(r, 470));
 
@@ -525,8 +523,7 @@ await flush();
 ok(ended.length === 0, 'and still no late callback after destroy');
 
 // ---- 9. Re-review repairs (round 2) ----------------------------------------------------------------------------------------
-// (a) Opened from flat 2D, the drawn racks change mid-inspection and the page answers by switching back to 2D, which destroys
-// this renderer. The callback must not run inside the rebuild that noticed the change.
+// (a) Changing visible racks closes the inspection. The callback may tear down the renderer after the rebuild.
 {
   a.mount(element('div'), { initialFrame: frameOf(20) });
   a.render(frameOf(20));
@@ -534,13 +531,13 @@ ok(ended.length === 0, 'and still no late callback after destroy');
   const reasons = [];
   let destroyedInsideRender = false;
   let rendering = false;
-  a.openCropInspection(spec({ startOverhead: true, onEnd: (r) => { reasons.push(r.reason); if (rendering) destroyedInsideRender = true; a.destroy(); } }));
+  a.openCropInspection(spec({ onEnd: (r) => { reasons.push(r.reason); if (rendering) destroyedInsideRender = true; a.destroy(); } }));
   rendering = true;
   assert.doesNotThrow(() => a.render({ ...frameOf(21), visibleAreas: [areas[0]] }), 'the rebuild that closes the inspection does not throw');
   rendering = false;
   await flush();
   ok(reasons.join() === 'stand-changed' && !destroyedInsideRender && A.getActiveView25dDiagnostics() === null,
-    'racks changed mid-inspection opened from 2D: the rebuild finishes, then the page is told once and may destroy the renderer (no throw)');
+    'racks changed mid-inspection: the rebuild finishes, then the page is told once and may destroy the renderer (no throw)');
 }
 // (b) After fast Right repeats, one Left press turns left from where the camera is.
 {
@@ -599,6 +596,63 @@ ok(ended.length === 0, 'and still no late callback after destroy');
   ok(camState() === cam10 && sameAs(before10).length === 0, 'and close still restores everything exactly');
   delete FakeRenderer.prototype.compile;
   a.destroy();
+}
+
+// ---- WebGL2 startup and context loss through the page's actual mounting code ----
+{
+  const mainUrl = pathToFileURL(join(dir, '../../main.js')).href;
+  const loader = registerHooks({
+    load(url, context, next) {
+      if (!url.startsWith(mainUrl + '?')) return next(url, context);
+      const source = readFileSync(fileURLToPath(url), 'utf8');
+      const bootstrap = source.indexOf('  // S0c P4 hook assignments');
+      assert.ok(bootstrap > 0, 'page mounting test can run before boot reads and event wiring');
+      return { format: 'module', shortCircuit: true,
+        source: source.slice(0, bootstrap) + '\nexport { startStandView };' };
+    },
+  });
+  const doc = globalThis.document;
+  try {
+    for (const contextLost of [false, true]) {
+      const listeners = new Map();
+      const host = { ...element('div'), hidden: true, children: [],
+        contains: (child) => child != null && host.children.includes(child),
+        replaceChildren: (...children) => { host.children = children; },
+        appendChild: (child) => { host.children.push(child); } };
+      const notice = { textContent: '', hidden: true, focus() { globalThis.document.activeElement = this; } };
+      const controls = new Map(['zoom-in', 'zoom-out', 'zoom-fit', 'pan-north', 'pan-south', 'pan-east', 'pan-west'].map((id) => [id, { disabled: false }]));
+      globalThis.document = {
+        ...doc,
+        getElementById(id) { return id === 'view25d-host' ? host : id === 'view25d-notice' ? notice : controls.get(id) || doc.getElementById(id); },
+        createElement(tag) {
+          const node = element(tag);
+          if (tag !== 'canvas') return node;
+          const original = node.getContext;
+          node.getContext = (type) => type === 'webgl2' && !contextLost ? null : original(type);
+          node.addEventListener = (name, handler) => { if (name === 'webglcontextlost') listeners.set(name, handler); };
+          node.removeEventListener = (name) => { if (name === 'webglcontextlost') listeners.delete(name); };
+          return node;
+        },
+      };
+      const { startStandView } = await import(mainUrl + '?contextLost=' + contextLost);
+      assert.doesNotThrow(() => startStandView(frameOf(1)));
+      if (contextLost) {
+        ok(A.getActiveView25dDiagnostics()?.mounted && notice.hidden && listeners.has('webglcontextlost'),
+          'mounted stand registers its context-loss callback');
+        globalThis.document.activeElement = host.children[0];
+        let prevented = false;
+        assert.doesNotThrow(() => listeners.get('webglcontextlost')({ preventDefault() { prevented = true; } }));
+        ok(prevented && globalThis.document.activeElement === notice, 'context loss releases canvas focus to the notice');
+      }
+      ok(!notice.hidden && /WebGL2 is required.*Reload this page/.test(notice.textContent) &&
+        host.children.length === 0 && A.getActiveView25dDiagnostics() === null &&
+        [...controls.values()].every((control) => control.disabled),
+        (contextLost ? 'context loss' : 'missing WebGL2') + ' shows the retry notice and disables camera controls');
+    }
+  } finally {
+    globalThis.document = doc;
+    loader.deregister();
+  }
 }
 
 console.log(`INSTAND-INSPECTION PASS: ${passed} assertions`);

@@ -3,7 +3,7 @@
 // Continue / Next / Next / Begin buttons (opening title = page 0, then pages 1-3), then wait for the dialog to be closed with
 // data-intro-active="false". It must also still close an older three-page intro (pages 1-3). It must never run
 // page internals (no import(), no dialog.close(), no element.click(), no dataset writes). Also: late-appearing intro, no
-// intro, an intro that ignores clicks (clear error, no hang), and the slice driver wiring (wait2DReady uses the helper
+// intro, an intro that ignores clicks (clear error, no hang), and the slice driver wiring (waitWoodlandReady uses the helper
 // and bootstraps a blank start through the standard woodland/new path; the production intro module is unchanged).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -105,11 +105,11 @@ const internals = /import\s*\(|\.close\s*\(|\.click\s*\(|dispatchEvent|dataset\.
 {
   const here = dirname(fileURLToPath(import.meta.url));
   const driver = readFileSync(join(here, 'drive-view25d-slice.mjs'), 'utf8');
-  const wait2D = driver.slice(driver.indexOf('async function wait2DReady'), driver.indexOf('async function wait25DReady'));
-  ok(/import \{ dismissIntroOpening \} from '\.\.\/shared\/intro-opening\.mjs'/.test(driver) && /await dismissIntroOpening\(cdp\)/.test(wait2D) &&
-    /data-blank-start/.test(wait2D) && /startStandardWoodlandViaNewDialog\(cdp, label\)/.test(wait2D) &&
+  const waitWoodland = driver.slice(driver.indexOf('async function waitWoodlandReady'), driver.indexOf('async function wait25DReady'));
+  ok(/import \{ dismissIntroOpening \} from '\.\.\/shared\/intro-opening\.mjs'/.test(driver) && /await dismissIntroOpening\(cdp\)/.test(waitWoodland) &&
+    /data-blank-start/.test(waitWoodland) && /startStandardWoodlandViaNewDialog\(cdp, label\)/.test(waitWoodland) &&
     /clickEl\(cdp, '#woodland-open'\)/.test(driver) && /clickEl\(cdp, '#woodland-create'\)/.test(driver),
-    'slice driver: wait2DReady dismisses the intro and starts a blank start through the real New woodland dialog (built-in MA-1)');
+    'slice driver: waitWoodlandReady dismisses the intro and starts a blank start through the real New woodland dialog (built-in MA-1)');
   const introSrc = readFileSync(join(here, '../../src/Ui/multi/intro/intro.js'), 'utf8');
   ok(!/webdriver|__test|ccf-test|skipIntro|CCF_TEST/i.test(introSrc) && /dialog\.showModal\(\)/.test(introSrc),
     'production intro module carries no test bypass and still opens the dialog on every load');
