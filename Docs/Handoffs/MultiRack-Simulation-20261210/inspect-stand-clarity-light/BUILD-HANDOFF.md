@@ -536,4 +536,6 @@ over 961 pointer positions (69 % over a crown):
 
 ### Commits
 
-- Repair 3 code, tests, ledger and this section: the commit whose SHA the next commit records here (parent `6d7a27d712e1458e28bd7d6d4153e1e8a4aae643`).
+- Repair 3 code, tests, ledger and this section: `ea2d3690c203672cc87a41fa7d78edf9abd1c0d0` (parent `6d7a27d712e1458e28bd7d6d4153e1e8a4aae643`).
+- The next commit only records that SHA in this section. Its own SHA is the feature-branch HEAD reported in the builder's
+  final message, confirmed with `git ls-remote origin feat/multi-2d-inspect-stand-clarity-light-v1`.
