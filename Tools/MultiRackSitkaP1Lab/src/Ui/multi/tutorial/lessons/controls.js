@@ -62,7 +62,7 @@ export const LESSON = Object.freeze({
       id: 'advance-history',
       kind: 'action',
       prompt: 'Advance time, then check History.',
-      how: 'Use Advance Year at the top right (its arrow menu also offers Skip to Review, which asks you to confirm), then click History to see what changed. Time moves only from the Advance Year and Skip to Review buttons; neither has a keyboard shortcut. If you deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map.',
+      how: 'Use Advance Year at the top right (its arrow menu also offers Skip to Review, which asks you to confirm, and, when they are shown, Skip 2 cycles and Skip 3 cycles, which also ask first), then click History to see what changed. Time moves only from the Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles buttons; none of them has a keyboard shortcut. If you deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map.',
       why: 'The woodland responds over growing seasons, not immediately.',
       check: Object.freeze({ id: 'yearAdvancedSinceBaseline' }),
       showMe: Object.freeze({ focusId: 'advance' }),

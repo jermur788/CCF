@@ -1,0 +1,29 @@
+server pid 2882949 (spawned by this script), OS-assigned port 39119
+PASS Money turned on (HTTP 200)
+rack MA-A, tree MA-A-001
+PASS pending/add MA-A-001 (HTTP 200)
+PASS disposition KeepForUse (HTTP 200)
+  read back after setting: KeepForUse / Keep for Own Use
+PASS engine holds KeepForUse
+  Fell -> Landowner executor: HTTP 409 EconomyFellContractorOnly
+PASS engine refuses any non-Contractor Fell executor (nothing to restore)
+  read back after remove: SellAndExtract (no explicit choice: engine default)
+  BASELINE (pre-repair undo = re-add only): SellAndExtract (no explicit choice: engine default)
+PASS baseline reproduces the defect: re-add alone flips Keep for Own Use to Sell & Extract
+PASS pending/remove (HTTP 200)
+  real restorePendingFell sent: ["api/multi/pending/add 200","api/multi/economy/disposition 200"]
+  announced: ["Undone: R1-1 is back in the Fell Plan as a pending order with its felling disposition (Keep for Own Use). Nothing has been cut."]
+  REPAIRED undo read back: KeepForUse / Keep for Own Use
+PASS after the repaired undo the tree is back as Keep for Own Use, not Sell & Extract
+PASS the order is pending again with the player's own reason
+PASS announcement names the restored disposition
+  LeaveAsDeadwood on this MA-1 session: HTTP 200 
+  LeaveAsDeadwood undo read back: LeaveAsDeadwood / Leave as Deadwood ["api/multi/pending/add 200","api/multi/economy/disposition 200"]
+  announced: ["Undone: R1-1 is back in the Fell Plan as a pending order with its felling disposition (Leave as Deadwood). Nothing has been cut."]
+PASS LeaveAsDeadwood survives the repaired undo
+  Money off for the refusal case: HTTP 200
+  refusal case sent: ["api/multi/pending/add 200","api/multi/economy/disposition 409 EconomyModelRequired"]
+  refusal case announced: ["Partly undone: R1-1 is back in the Fell Plan as a pending order, but the page could not put back its felling disposition (Keep for Own Use). Check it in the Work Plan. Nothing has been cut."]
+PASS a real engine refusal of the disposition restore is announced as a partial undo, never as complete
+server stopped (exit 0)
+roundtrip: PASS, 0 failed

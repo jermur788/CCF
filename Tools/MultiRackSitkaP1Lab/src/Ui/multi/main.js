@@ -22,7 +22,7 @@ import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, rende
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
 import { cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
-import { navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, syncPlanOverlay, workTotals } from './panels/work-plan.js';
+import { executorForOrder, navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, stemDispositionInfo, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
@@ -2454,9 +2454,18 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     // exactly as the player wrote it. Without that reason (the order was not in the view) only the Crop half is undoable.
     const order = (state.view.pending || []).find((o) => o.areaId === areaId && o.treeId === treeId);
     const fellReason = order && typeof order.reason === 'string' && order.reason ? order.reason : null;
+    // The engine drops the order's felling disposition and executor with the order, so they are read now (from the same view
+    // data the Work Plan buttons show) for undo to put back. The engine defaults (Sell & Extract, Contractor) are kept as null:
+    // nothing to restore.
+    const shownDisposition = stemDispositionInfo(areaId, treeId);
+    const disposition = shownDisposition.disposition !== 'SellAndExtract' ? shownDisposition.disposition : null;
+    const dispositionLabel = disposition ? shownDisposition.label : null;
+    const shownExecutor = executorForOrder('Fell', areaId, treeId);
+    const executor = shownExecutor && shownExecutor !== 'Contractor' ? shownExecutor : null;
     let removed = false;
     const recordUndo = (cropped) => {
-      if (removed && fellReason) recordMarkUndo({ kind: 'crop-over-fell', areaId, treeId, treeIds: [treeId], reason: fellReason, cropped });
+      if (removed && fellReason) recordMarkUndo({ kind: 'crop-over-fell', areaId, treeId, treeIds: [treeId], reason: fellReason, cropped,
+        disposition, dispositionLabel, executor });
       else if (cropped) recordMarkUndo({ kind: 'crop', areaId, treeId, on: true });
     };
     if (item.status === 'PendingFell') {
@@ -3061,7 +3070,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       }
       // Checked again before the send: an order is only ever put back while the plan is not approved.
       if (!state.view || state.view.approved || isPendingFell(entry.areaId, step.treeId)) return;
-      await restorePendingFell(entry.areaId, step.treeId, step.reason);
+      await restorePendingFell(entry.areaId, step.treeId, step.reason,
+        { disposition: entry.disposition || null, dispositionLabel: entry.dispositionLabel || null, executor: entry.executor || null });
       return;
     }
     if (step.step !== 'remove-pending') return;

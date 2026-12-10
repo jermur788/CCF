@@ -204,3 +204,111 @@ repair, and was left alone.
 base its page witness already stops at J99 before the skip section, so the new dialog changed nothing in the smoke's observed result
 (still 307/2). The finding is still correct in substance: the step would have hung as soon as J99 is repaired, and `drive-step2` would hang now.
 I fixed both.
+
+## Repair 2 (final bounded repair)
+
+Same builder, same worktree. Started at `c0209033ba3ebbe98e800126314e8df682a874b4`, checked with `git rev-parse HEAD`. Closes
+exactly two findings. Not merged, no PR. `routing-ledger.jsonl` not edited.
+
+### Files changed
+
+- `src/Ui/multi/main.js`: `removeFellThenCrop` captures the disposition and executor; `applyUndoStep` passes them to `restorePendingFell`.
+  Two names added to the existing `work-plan.js` import.
+- `src/Ui/multi/commands.js`: `restorePendingFell(areaId, treeId, reason, keep)`.
+- `src/Ui/multi/panels/work-plan.js`: the existing `stemDispositionInfo` and `executorForOrder` are now exported. Their bodies are unchanged.
+- `src/Ui/multi/store.js`: the `crop-over-fell` entry comment; the `Advance Year` row of `SHORTCUTS`.
+- `src/Ui/multi/tutorial/lessons/controls.js`: the `advance-history` step's `how`.
+- `tests/time-safety-shortcuts/time-safety-shortcuts.test.mjs`: H05b extended, new H05c, Q01 and T03 copy assertions updated.
+- This handoff folder: this section, `repair2-disposition-roundtrip.mjs` (the real-engine harness) and `repair2-disposition-roundtrip.log` (its output).
+
+### 1 (BLOCKING): Z undo now keeps the felling disposition and executor
+
+**Capture.** Before `removeFellThenCrop` sends `pending/remove`, it reads the order's disposition with `stemDispositionInfo(areaId, treeId)`. It
+reads the executor with `executorForOrder('Fell', areaId, treeId)`. These are the same functions that render the Work Plan's
+`[data-disposition-value]` / `[data-executor-value]` buttons. They read `state.economy` (`activeQuote.harvestJob.stemDispositions`, then
+`pendingFellDispositions`, then `pendingOrderExecutors`). No field is invented. The engine defaults (`SellAndExtract`, `Contractor`) and a
+Money-off session (`state.economy === null`) are stored as `null`, which means there is nothing to restore. The `crop-over-fell` entry
+gains `disposition`, `dispositionLabel` and `executor`.
+
+**Restore.** `restorePendingFell` keeps the same guards and the same `fence` source (`currentFence()`). It sends `pending/add` with the
+player's reason. Only once that has committed does it send `api/multi/economy/disposition`, and only if a non-default disposition was
+captured. It sends `api/multi/economy/executor` with `kind: 'Fell', targetKey: treeId` only if a non-default executor was captured.
+After a refused `pending/add` nothing else is sent and nothing is announced, because `run()` has already shown the refusal. If the page is
+locked after an unconfirmed outcome, no further restore is sent.
+
+**Refusals are not swallowed.** Full success announces `Undone: … with its felling disposition (Keep for Own Use). Nothing has been
+cut.` If a restore call is refused or unconfirmed, the announcement is `Partly undone: … is back in the Fell Plan as a pending order, but the
+page could not put back its felling disposition (…)`, followed by `Check it in the Work Plan.` `run()` also shows the engine's
+own refusal. The undo is never reported as complete.
+
+**Existing guards unchanged:** an approved plan skips the whole entry; a refused un-crop does not send the Fell half; the entry goes
+stale after Advance Year or a skip; only pending work is touched. `markUndoStep` is unchanged.
+
+**Executor: a fact the packet did not state.** The engine refuses every non-Contractor Fell executor (`EconomyFellContractorOnly`,
+`MultiAreaContinuation.Commands.Economy.cs`). The Work Plan shows Fell as a static "Contractor only" pill with no
+`[data-executor-value]` control. A Fell order's executor can therefore only ever be the default, so the executor restore never sends
+anything in real play. It is implemented and tested as the packet asked, guarded so that a value is restored only when it was set and is
+not the default. The real-engine run confirms the 409.
+
+### 2 (LOW): time-advance copy
+
+The `advance-history` step and the `?` card's `Advance Year` row now name **Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles**.
+They say none of them has a keyboard shortcut and that the Skip buttons ask first. The note about deliberately tabbing to one and pressing
+Enter or Space (focus returns to the map) is kept. The lesson still has six steps with the same ids.
+
+### Tests and mutation checks
+
+- **H05c** (new) loads the real `commands.js` with only `./api.js` stubbed by a tiny engine that uses the real defaults. It checks four
+  things. First, KeepForUse and LeaveAsDeadwood come back intact, order first and then the disposition, with an exact body. Second, a set
+  executor is restored with the Work Plan's order key. Third, no disposition or executor call is sent for `undefined`, all-null or
+  explicit-default captures. Fourth, the failure paths: a refused re-add sends nothing more and claims nothing; a refused disposition, a
+  refused executor or a lock is announced as `Partly undone`, naming exactly what was not put back.
+- **H05b** (extended) covers the capture side. KeepForUse and LeaveAsDeadwood, plus a Landowner executor entry, are captured before the
+  remove and handed to `restorePendingFell` by Z. Defaults are captured as null. The existing cases now assert the explicit all-null `keep`.
+- **Mutations, each run and then reverted.** The files were restored byte-identical, checked by SHA-256.
+  - M1: disposition restore disabled → H05c FAIL.
+  - M2: executor restore disabled → H05c FAIL.
+  - M3: capture forced to null → H05b FAIL.
+  - M4: Z no longer passes `keep` → H05b FAIL.
+
+### Real-engine round trip (not contract-level only)
+
+`repair2-disposition-roundtrip.mjs` starts the **built Debug** `sitkap1-ui.dll` on an OS-assigned 127.0.0.1 port (39119; the earlier
+attempt used 40117) against a scratch fixture copy, with `--multi-experiment=ma-1`. It turns Money on and drives tree MA-A-001 in rack
+MA-A through: `pending/add` → disposition `KeepForUse` → `pending/remove` → undo with the **real repaired `restorePendingFell`** from
+`commands.js`. Only `api.js` is replaced, by real HTTP. Then it reads the result back from `api/multi/economy/view`. Result: **PASS, 0
+failed**.
+
+- **Baseline, the old undo (re-add only):** `SellAndExtract`. This reproduces the defect.
+- **Repaired undo:** `KeepForUse / Keep for Own Use`. The order is pending again with the player's reason. Requests sent:
+  `pending/add 200`, `economy/disposition 200`.
+- **LeaveAsDeadwood:** the same round trip reads back `LeaveAsDeadwood / Leave as Deadwood`.
+- **Fell → Landowner executor:** `409 EconomyFellContractorOnly`.
+- **Real refusal path:** Money is switched off between the remove and the undo. The page itself could not reach this, because the
+  switch resets the session and makes the entry stale, so it only serves to obtain a genuine engine refusal. Requests:
+  `pending/add 200`, `economy/disposition 409 EconomyModelRequired`. The player is told `Partly undone: … could not put back its
+  felling disposition (Keep for Own Use)`.
+- The process was stopped with SIGINT (exit 0) and the scratch directory was removed. Afterwards the only listener is the pre-existing
+  :43031.
+
+This is not a browser run. Picking the tree on the map, pressing `Z` on a real keyboard and the visible Work Plan buttons were not
+exercised. They are covered by the node harness (H05b) only.
+
+### Repair 2 verification (WSL, `Tools/MultiRackSitkaP1Lab`, Linux node v22.22.1, dotnet 8.0.134)
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `$HOME/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | **0 Warning(s), 0 Error(s)** (Debug was also built for the round trip: 0/0) |
+| 2 | `node build/2d-gate/module-graph.mjs` | **PASS: 41 modules**, acyclic, 1 module script tag |
+| 3 | `node tests/time-safety-shortcuts/time-safety-shortcuts.test.mjs` | **40 passed, 0 failed** (was 39; +H05c, H05b/Q01/T03 extended) |
+| 4a | `SKIP_DRIVE=1 bash tests/view25d-slice/run-view25d-slice-linux.sh /tmp/ccf-repair2-slice-ev` | **OVERALL: PASS (26 passed, 0 failed)** |
+| 4b | `node tests/candidate-cycling/candidate-cycling.test.mjs` | **73 passed, 0 failed** |
+| 4c | `node tests/tutorial-s1-50yr/stages.test.mjs` | **PASS, 20 assertion groups** |
+| 4d | `node tests/tutorial-planting/chapter2.test.mjs` | **52 assertions PASS** |
+| 4e | `node tests/encyclopedia/encyclopedia.test.mjs` | **checks=29 failed=0** |
+| 4f | `node tests/intro-three-page/check-intro-contract.mjs` | **checks=142 failed=0** |
+| 4g | `node tests/theme/theme.test.mjs` | **PASS 26 checks** |
+| 5 | `git diff --check`; fence; `.p0ref` SHA-256; `git status`; listeners | clean; only `src/Ui/multi/**`, `tests/**` and this folder; `9a99f781…34b3` before and after; only the intended files; nothing of mine listening |
+
+**Not run (waived):** legacy CDP drivers, `selftest.sh`, full `2d-gate.sh`, `Core.Tests`, `Phase1Save.Tests`, Unity, any real browser.
+Ports :33767, :43649, :46593 were not used, and :43031 was left alone.
