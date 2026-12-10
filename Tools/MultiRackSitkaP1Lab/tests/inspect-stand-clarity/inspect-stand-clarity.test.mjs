@@ -12,6 +12,9 @@
 //   camera angle (overhead included), click / hover on the crown actually drawn under the pointer (nearest of overlapping
 //   crowns), a no-drop tag layout with HUD insets and the hover readout reserved, and light / candidates whatever the page's
 //   overlay and candidate filters.
+//   Repair 2 adds (review R2-1): of overlapping drawn crowns / stems, the one whose surface AT THE POINTER is nearest the
+//   camera takes the click (big crown in front vs small crown with a nearer middle, box crowns, cones, stem in front of /
+//   behind a crown), each expectation from a real Three.js Raycaster against actual meshes.
 // Part B mounts the real adapter (WebGLRenderer swapped for a stand-in, as test-instand-inspection.mjs) and drives it through
 //   its own pointer / key listeners and the controls it adds to a stand-in inspection bar: click Preview Fell sends only the
 //   page's rank-toggle intent (no engine call, no time step, the frame untouched), T toggles tags only while inspecting, the
@@ -24,7 +27,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setImmediate as flush } from 'node:timers/promises';
 import * as T from '../../src/Ui/multi/map/view25d/turntable.js';
-import { BoxGeometry, Color, InstancedMesh, Matrix4, MeshLambertMaterial } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, OrthographicCamera, Raycaster,
+  SphereGeometry, Vector2, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 
 let passed = 0;
 function check(name, fn) {
@@ -364,6 +368,259 @@ check('click / hover pick the crown drawn under the pointer: silhouette, crown t
   const stem = cam(50, 3, -52); // B1's bare stem, below its crown
   assert.equal(pick(stem, { solidOnly: true }), 'B1', 'the bare stem picks its tree');
   assert.equal(pick({ x: front.x + 200, y: front.y }, { solidOnly: true }), null, 'empty ground picks nothing');
+});
+
+// ---- Repair 2 (review R2-1): the surface drawn under the pointer, not the nearest crown middle, takes the click ------------
+// Every expectation below comes from a real Three.js Raycaster cast against actual meshes of the crowns and stems (the
+// visible object is the first one the camera's line of sight meets), never from the picking code's own numbers.
+const R2 = (() => {
+  const a = (50 * Math.PI) / 180;
+  const cp = Math.cos(a);
+  const sp = Math.sin(a);
+  const toCam = new Vector3(0, cp, sp); // towards the camera, 50 degrees from vertical
+  // The reviewer's camera: view pixels and a depth (smaller is nearer).
+  const project = (x, y, z) => ({ x: 500 + x * 20, y: 500 - (y * sp - z * cp) * 20, depth: -(y * cp + z * sp) / 100 });
+  // The camera's line of sight through view pixel (sx, sy), inverted by hand from project above.
+  const sightFrom = (sx, sy) => {
+    const q = (500 - sy) / 20;
+    return new Raycaster(new Vector3((sx - 500) / 20, q * sp, -q * cp).addScaledVector(toCam, 60), toCam.clone().negate());
+  };
+  const pointsOf = (geometry, mesh) => {
+    const pos = geometry.getAttribute('position');
+    const v = new Vector3();
+    const pts = [];
+    for (let i = 0; i < pos.count; i += 1) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      pts.push(v.x, v.y, v.z);
+    }
+    return pts;
+  };
+  // A solid spherical crown (radius rad, centre c) as an actual mesh plus the overlay item for it; withPoints: through the
+  // asset crownPoints path (the mesh's own vertices), else through the recorded-size path.
+  const sphereCrown = (id, rad, c, rank, withPoints, role = 'rival') => {
+    const geometry = new SphereGeometry(rad, 48, 24);
+    const mesh = new Mesh(geometry, new MeshBasicMaterial());
+    mesh.position.copy(c);
+    mesh.updateMatrixWorld();
+    mesh.userData.id = id;
+    const item = { treeId: id, label: id, role, rank, strength: role === 'rival' ? 'Strong' : null, x: c.x, y: 0, z: c.z, heightM: c.y + rad,
+      crownBaseM: c.y - rad, radiusM: rad, dbhCm: 40, conifer: false, crownPoints: withPoints ? pointsOf(geometry, mesh) : null };
+    return { mesh, item };
+  };
+  const visible = (ray, meshes) => {
+    const hits = ray.intersectObjects(meshes, false);
+    return hits.length > 0 ? hits[0].object.userData.id : null;
+  };
+  return { cp, sp, toCam, project, sightFrom, pointsOf, sphereCrown, visible };
+})();
+
+check('R2-1 (a): a big crown in front beats a small crown whose middle is nearer (reviewer case, checked with a real Raycaster)', () => {
+  const A0 = new Vector3(0, 10, 0);
+  for (const withPoints of [true, false]) {
+    const how = withPoints ? 'asset crownPoints' : 'recorded size';
+    const A = R2.sphereCrown('A-visible-oak', 2, A0, 1, withPoints);
+    const B = R2.sphereCrown('B-hidden-beech', 1, A0.clone().addScaledVector(R2.toCam, 0.5), 2, withPoints);
+    const out = T.inspectOverlayMarkup({ items: [A.item, B.item], project: R2.project, pxPerM: 20, viewport: { width: 1280, height: 720 } });
+    const p = R2.project(A0.x, A0.y, A0.z);
+    assert.equal(R2.visible(R2.sightFrom(p.x, p.y), [A.mesh, B.mesh]), 'A-visible-oak', how + ': the Raycaster sees A at its projected centre');
+    const tB = out.targets.find((t) => t.treeId === 'B-hidden-beech');
+    const tA = out.targets.find((t) => t.treeId === 'A-visible-oak');
+    assert.ok(tB.depth < tA.depth, how + ': fixture check: B\'s crown middle IS nearer the camera (the old rule chose B)');
+    assert.equal(T.nearestTreeAt(out.targets, p.x, p.y, { solidOnly: true }), 'A-visible-oak', how + ': the click selects the visible foreground crown A');
+    assert.equal(T.nearestTreeAt(out.targets, p.x, p.y), 'A-visible-oak', how + ': hover names A too');
+    // Mirror: B moved 1.5 m towards the camera, so its near surface (2.5 m) is now in front of A's (2 m).
+    const Bf = R2.sphereCrown('B-front', 1, A0.clone().addScaledVector(R2.toCam, 1.5), 2, withPoints);
+    const out2 = T.inspectOverlayMarkup({ items: [A.item, Bf.item], project: R2.project, pxPerM: 20, viewport: { width: 1280, height: 720 } });
+    assert.equal(R2.visible(R2.sightFrom(p.x, p.y), [A.mesh, Bf.mesh]), 'B-front');
+    assert.equal(T.nearestTreeAt(out2.targets, p.x, p.y, { solidOnly: true }), 'B-front', how + ': a smaller crown really in front still wins');
+    // Sweep every 2 px where both crowns are drawn and the Raycaster meets both: the pick is always the Raycaster's visible
+    // crown (pixels where the two surfaces lie within 0.1 m of each other are left out: there the mesh facets decide).
+    let compared = 0;
+    const mismatches = [];
+    for (let sx = 470; sx <= 530; sx += 2) {
+      for (let sy = 300; sy <= 400; sy += 2) {
+        const ray = R2.sightFrom(sx, sy);
+        const hA = ray.intersectObject(A.mesh, false)[0];
+        const hB = ray.intersectObject(B.mesh, false)[0];
+        if (!hA || !hB || Math.abs(hA.distance - hB.distance) < 0.1) continue;
+        compared += 1;
+        const want = hA.distance < hB.distance ? 'A-visible-oak' : 'B-hidden-beech';
+        const got = T.nearestTreeAt(out.targets, sx, sy, { solidOnly: true });
+        if (got !== want) mismatches.push([sx, sy, want, got]);
+      }
+    }
+    assert.ok(compared >= 200, how + ': sweep compared ' + compared + ' overlap pixels');
+    assert.deepEqual(mismatches, [], how + ': pick = Raycaster at every compared pixel');
+  }
+});
+
+check('R2-1 (a): the same with the stand view\'s own projection (a real OrthographicCamera, as adapter.js projects)', () => {
+  // adapter.js projects with camera.project (normalised device depth). The Raycaster casts from that same camera.
+  const camera = new OrthographicCamera(-30, 30, 20, -20, -400, 1600);
+  camera.zoom = 2.5;
+  camera.position.set(0, 10, 0).addScaledVector(new Vector3(0.3, R2.cp, R2.sp).normalize(), 120);
+  camera.lookAt(0, 10, 0);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  const w = 1280;
+  const h = 720;
+  const v = new Vector3();
+  const project = (x, y, z) => {
+    v.set(x, y, z).project(camera);
+    return { x: (v.x + 1) * 0.5 * w, y: (1 - v.y) * 0.5 * h, depth: v.z };
+  };
+  const toCam = camera.position.clone().sub(new Vector3(0, 10, 0)).normalize();
+  const A0 = new Vector3(0, 10, 0);
+  const A = R2.sphereCrown('A', 2, A0, 1, true);
+  const B = R2.sphereCrown('B', 1, A0.clone().addScaledVector(toCam, 0.5), 2, true);
+  const out = T.inspectOverlayMarkup({ items: [A.item, B.item], project, pxPerM: 20, viewport: { width: w, height: h } });
+  const ray = new Raycaster();
+  let compared = 0;
+  const mismatches = [];
+  const c = project(0, 10, 0);
+  for (let sx = c.x - 60; sx <= c.x + 60; sx += 5) {
+    for (let sy = c.y - 60; sy <= c.y + 60; sy += 5) {
+      ray.setFromCamera(new Vector2((sx / w) * 2 - 1, 1 - (sy / h) * 2), camera);
+      const hA = ray.intersectObject(A.mesh, false)[0];
+      const hB = ray.intersectObject(B.mesh, false)[0];
+      if (!hA || !hB || Math.abs(hA.distance - hB.distance) < 0.1) continue;
+      compared += 1;
+      const want = hA.distance < hB.distance ? 'A' : 'B';
+      const got = T.nearestTreeAt(out.targets, sx, sy, { solidOnly: true });
+      if (got !== want) mismatches.push([sx, sy, want, got]);
+    }
+  }
+  assert.ok(compared >= 50, 'compared ' + compared + ' overlap pixels');
+  assert.deepEqual(mismatches, [], 'pick = Raycaster from the real camera');
+  ray.setFromCamera(new Vector2((c.x / w) * 2 - 1, 1 - (c.y / h) * 2), camera);
+  assert.equal(ray.intersectObjects([A.mesh, B.mesh], false)[0].object.userData.id, 'A');
+  assert.equal(T.nearestTreeAt(out.targets, c.x, c.y, { solidOnly: true }), 'A', 'A at its projected centre');
+});
+
+check('R2-1 (a): conifer cones (recorded size): a tall cone behind never steals the click from the shorter cone in front', () => {
+  // A tall Sitka-like cone 2 m further back (its crown middle is higher, so nearer the 50 degree camera) and a shorter cone in
+  // front of it: pick = Raycaster against actual cone meshes wherever both are met.
+  const cone = (id, x, z, base, top, r) => {
+    const mesh = new Mesh(new ConeGeometry(r, top - base, 64, 1), new MeshBasicMaterial());
+    mesh.position.set(x, (base + top) / 2, z);
+    mesh.updateMatrixWorld();
+    mesh.userData.id = id;
+    return { mesh, item: { treeId: id, label: id, role: 'rival', rank: 1, strength: 'Strong', x, y: 0, z, heightM: top, crownBaseM: base, radiusM: r, dbhCm: 40, conifer: true } };
+  };
+  const A = cone('A-tall-behind', 0, -2, 5, 24, 2.4);
+  const B = cone('B-front', -1, 1, 6, 15, 2.0);
+  const out = T.inspectOverlayMarkup({ items: [A.item, B.item], project: R2.project, pxPerM: 20, viewport: { width: 1280, height: 720 } });
+  assert.ok(out.targets[0].depth < out.targets[1].depth, 'fixture check: the tall cone\'s middle IS nearer the camera (the old rule chose it)');
+  let compared = 0;
+  const mismatches = [];
+  for (let sx = 380; sx <= 620; sx += 3) {
+    for (let sy = 100; sy <= 500; sy += 3) {
+      const ray = R2.sightFrom(sx, sy);
+      const hA = ray.intersectObject(A.mesh, false)[0];
+      const hB = ray.intersectObject(B.mesh, false)[0];
+      if (!hA || !hB || Math.abs(hA.distance - hB.distance) < 0.15) continue;
+      compared += 1;
+      const want = hA.distance < hB.distance ? 'A-tall-behind' : 'B-front';
+      const got = T.nearestTreeAt(out.targets, sx, sy, { solidOnly: true });
+      if (got !== want) mismatches.push([sx, sy, want, got]);
+    }
+  }
+  assert.ok(compared >= 400, 'compared ' + compared + ' overlap pixels');
+  assert.deepEqual(mismatches, [], 'pick = Raycaster at every compared pixel');
+});
+
+check('R2-1 (b): box-shaped asset crowns: the near face in front wins over the nearer box middle (real Raycaster)', () => {
+  const box = (id, size, centre, rank) => {
+    const geometry = new BoxGeometry(...size);
+    const mesh = new Mesh(geometry, new MeshBasicMaterial());
+    mesh.position.set(...centre);
+    mesh.updateMatrixWorld();
+    mesh.userData.id = id;
+    return { mesh, item: { treeId: id, label: id, role: 'rival', rank, strength: 'Strong', x: centre[0], y: 0, z: centre[2], heightM: centre[1] + size[1] / 2,
+      crownBaseM: centre[1] - size[1] / 2, radiusM: size[0] / 2, dbhCm: 40, conifer: false, crownPoints: R2.pointsOf(geometry, mesh) } };
+  };
+  // Reviewer fixture: A centre z = 2, 4 m deep (front face z = 4); B centre z = 3, 1 m deep (front face z = 3.5). B pokes out
+  // to the side of A, so both are drawn at the click and B also has a part of its own.
+  const A = box('A-visible-front', [4, 4, 4], [0, 10, 2], 1);
+  const B = box('B-centre-nearer', [3, 1, 1], [2.5, 10, 3], 2);
+  // Camera level, looking along -z from the +z side (front faces z = 4 / 3.5 face it).
+  const level = (x, y, z) => ({ x: 500 + x * 20, y: 500 - y * 20, depth: -z / 100 });
+  const outLevel = T.inspectOverlayMarkup({ items: [A.item, B.item], project: level, pxPerM: 20, viewport: { width: 1280, height: 720 } });
+  const levelRay = (x, y) => new Raycaster(new Vector3(x, y, 60), new Vector3(0, 0, -1));
+  for (const [x, y] of [[1.5, 10], [1.1, 9.7], [1.9, 10.4]]) {
+    const p = level(x, y, 0);
+    const want = R2.visible(levelRay(x, y), [A.mesh, B.mesh]);
+    assert.equal(want, 'A-visible-front', 'the Raycaster sees A\'s front face at (' + x + ', ' + y + ')');
+    assert.equal(T.nearestTreeAt(outLevel.targets, p.x, p.y, { solidOnly: true }), 'A-visible-front', 'click at (' + x + ', ' + y + ') selects A');
+  }
+  const tA = outLevel.targets.find((t) => t.treeId === 'A-visible-front');
+  const tB = outLevel.targets.find((t) => t.treeId === 'B-centre-nearer');
+  assert.ok(tB.depth < tA.depth, 'fixture check: B\'s middle IS nearer the camera (the old rule chose B)');
+  const own = level(3.2, 10, 0);
+  assert.equal(R2.visible(levelRay(3.2, 10), [A.mesh, B.mesh]), 'B-centre-nearer');
+  assert.equal(T.nearestTreeAt(outLevel.targets, own.x, own.y, { solidOnly: true }), 'B-centre-nearer', 'B\'s own part still picks B');
+  // The same boxes from the reviewer's 50 degree camera: pick = Raycaster wherever both boxes are met.
+  const out50 = T.inspectOverlayMarkup({ items: [A.item, B.item], project: R2.project, pxPerM: 20, viewport: { width: 1280, height: 720 } });
+  let compared = 0;
+  const mismatches = [];
+  for (let sx = 440; sx <= 600; sx += 4) {
+    for (let sy = 240; sy <= 460; sy += 4) {
+      const ray = R2.sightFrom(sx, sy);
+      const hA = ray.intersectObject(A.mesh, false)[0];
+      const hB = ray.intersectObject(B.mesh, false)[0];
+      if (!hA || !hB || Math.abs(hA.distance - hB.distance) < 0.02) continue;
+      compared += 1;
+      const want = hA.distance < hB.distance ? 'A-visible-front' : 'B-centre-nearer';
+      const got = T.nearestTreeAt(out50.targets, sx, sy, { solidOnly: true });
+      if (got !== want) mismatches.push([sx, sy, want, got]);
+    }
+  }
+  assert.ok(compared >= 40, '50 degrees: compared ' + compared + ' overlap pixels');
+  assert.deepEqual(mismatches, [], '50 degrees: pick = Raycaster at every compared pixel');
+});
+
+check('R2-1 (c): a stem in front of a crown takes the click; a stem behind a crown does not (real Raycaster)', () => {
+  const A0 = new Vector3(0, 10, 0);
+  const R = R2.sphereCrown('R-crown', 2, A0, 1, false);
+  // Rival S: a tall bare stem (crown base cb, DBH 50 cm) and a small crown above it, at (0.5, z).
+  const stemTree = (id, z, cb, heightM) => {
+    const r = 0.25;
+    const geometry = new CylinderGeometry(r, r, cb, 24);
+    const mesh = new Mesh(geometry, new MeshBasicMaterial());
+    mesh.position.set(0.5, cb / 2, z);
+    mesh.updateMatrixWorld();
+    mesh.userData.id = id;
+    return { mesh, item: { treeId: id, label: id, role: 'rival', rank: 2, strength: 'Moderate', x: 0.5, y: 0, z, heightM, crownBaseM: cb, radiusM: 0.8,
+      dbhCm: 50, conifer: false, crownPoints: null } };
+  };
+  // In front: S stands 3 m nearer the viewer; the pointer is on its stem where the stem is drawn across R's crown.
+  const Sf = stemTree('S-stem-front', 3, 12, 14);
+  // Behind: S stands 3 m further away; its stem shows on screen across R's crown, but R's crown hides it.
+  const Sb = stemTree('S-stem-behind', -3, 13, 16);
+  for (const [S, heightOnStem, want] of [[Sf, 11, 'S-stem-front'], [Sb, 7.3, 'R-crown']]) {
+    const out = T.inspectOverlayMarkup({ items: [R.item, S.item], project: R2.project, pxPerM: 20, viewport: { width: 1280, height: 720 } });
+    const p = R2.project(0.5, heightOnStem, S.item.z);
+    const tR = out.targets.find((t) => t.treeId === 'R-crown');
+    const tS = out.targets.find((t) => t.treeId === S.item.treeId);
+    assert.ok(insidePolygon(tR.hull, p.x, p.y), S.item.treeId + ': the pointer is inside R\'s drawn crown');
+    assert.ok(!insidePolygon(tS.hull, p.x, p.y), S.item.treeId + ': and on S\'s bare stem, below S\'s crown');
+    assert.equal(R2.visible(R2.sightFrom(p.x, p.y), [R.mesh, S.mesh]), want, S.item.treeId + ': Raycaster sees ' + want);
+    assert.equal(T.nearestTreeAt(out.targets, p.x, p.y, { solidOnly: true }), want, S.item.treeId + ': the click selects ' + want);
+  }
+});
+
+check('R2-1 (d): see-through neighbours never take a click even when drawn in front; centre-agreeing overlaps unchanged', () => {
+  const A0 = new Vector3(0, 10, 0);
+  const A = R2.sphereCrown('A', 2, A0, 1, true);
+  const ghost = R2.sphereCrown('G-ordinary', 2.5, A0.clone().addScaledVector(R2.toCam, 3), null, false, 'ordinary');
+  const B = R2.sphereCrown('B', 1, A0.clone().addScaledVector(R2.toCam, -2), 2, true); // wholly behind A: centre and surface agree
+  const out = T.inspectOverlayMarkup({ items: [A.item, ghost.item, B.item], project: R2.project, pxPerM: 20, viewport: { width: 1280, height: 720 } });
+  const p = R2.project(A0.x, A0.y, A0.z);
+  assert.equal(R2.visible(R2.sightFrom(p.x, p.y), [A.mesh, ghost.mesh, B.mesh]), 'G-ordinary', 'the see-through neighbour is in front');
+  assert.equal(T.nearestTreeAt(out.targets, p.x, p.y), 'G-ordinary', 'hover names the see-through neighbour in front');
+  assert.equal(T.nearestTreeAt(out.targets, p.x, p.y, { solidOnly: true }), 'A', 'a click goes past it to the solid crown drawn behind (A, not B)');
+  const hand = [{ treeId: 'X', solid: true, hull: [[0, 0], [10, 0], [10, 10], [0, 10]], depth: 0.2 }, { treeId: 'Y', solid: true, hull: [[0, 0], [10, 0], [10, 10], [0, 10]], depth: 0.1 }];
+  assert.equal(T.nearestTreeAt(hand, 5, 5), 'Y', 'targets without a camera view keep the recorded depth rule');
 });
 
 // ---- Ring-dial micro-pills and DBH chips -----------------------------------------------------------------------------------

@@ -728,12 +728,121 @@ function distanceToPolygon(poly, x, y) {
   return d;
 }
 
+// ---- Which drawn surface is under the pointer (camera-ray geometry only; Repair 2, 2026-12-10) ----
+// The stand camera is orthographic, so project(x, y, z) -> { x, y, depth } is a straight-line (affine) map from scene metres
+// to view pixels and depth. viewOf reads that map off project once per overlay frame (one point and a step of 1 m along each
+// axis) and inverts it, so a pointer pixel turns back into the camera's line of sight through it. Returns null when project
+// gives no depth: picking then falls back to each target's recorded crown-middle depth.
+function viewOf(project, x0, y0, z0) {
+  const o = [isNumber(x0) ? x0 : 0, isNumber(y0) ? y0 : 0, isNumber(z0) ? z0 : 0];
+  const at = (dx, dy, dz) => {
+    const p = project(o[0] + dx, o[1] + dy, o[2] + dz) || {};
+    return [p.x, p.y, p.depth];
+  };
+  const s0 = at(0, 0, 0);
+  const cols = [at(1, 0, 0), at(0, 1, 0), at(0, 0, 1)].map((s) => [s[0] - s0[0], s[1] - s0[1], s[2] - s0[2]]);
+  if (!s0.every(isNumber) || !cols.every((c) => c.every(isNumber))) return null;
+  // m[row][col]: how far screen x / screen y / depth (rows) move per metre of scene x / y / z (columns).
+  const m = [0, 1, 2].map((r) => [cols[0][r], cols[1][r], cols[2][r]]);
+  const det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+    m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+  if (!(Math.abs(det) > 1e-12)) return null;
+  const inv = [
+    [m[1][1] * m[2][2] - m[1][2] * m[2][1], m[0][2] * m[2][1] - m[0][1] * m[2][2], m[0][1] * m[1][2] - m[0][2] * m[1][1]],
+    [m[1][2] * m[2][0] - m[1][0] * m[2][2], m[0][0] * m[2][2] - m[0][2] * m[2][0], m[0][2] * m[1][0] - m[0][0] * m[1][2]],
+    [m[1][0] * m[2][1] - m[1][1] * m[2][0], m[0][1] * m[2][0] - m[0][0] * m[2][1], m[0][0] * m[1][1] - m[0][1] * m[1][0]],
+  ].map((row) => row.map((v) => v / det));
+  return Object.freeze({ origin: o, screen0: s0, inv });
+}
+// The line of sight through view pixel (x, y): p (the scene point there at depth 0), u (unit direction away from the camera)
+// and k (depth gained per metre along u). A point p + s * u has depth s * k, so a smaller s is nearer the camera.
+function sightLineAt(view, x, y) {
+  const toScene = (sx, sy, sd) => [0, 1, 2].map((r) => view.inv[r][0] * sx + view.inv[r][1] * sy + view.inv[r][2] * sd);
+  const off = toScene(x - view.screen0[0], y - view.screen0[1], -view.screen0[2]);
+  const v = toScene(0, 0, 1); // metres moved for one unit of depth
+  const len = Math.hypot(v[0], v[1], v[2]);
+  return { p: [view.origin[0] + off[0], view.origin[1] + off[1], view.origin[2] + off[2]], u: [v[0] / len, v[1] / len, v[2] / len], k: 1 / len };
+}
+// Where the line of sight enters the solid bounded by a set of sample points (s along the line), or null when it misses.
+// The points are bounded along each of BOUND_DIRECTIONS by a slab (two parallel planes just touching the outermost points);
+// the solid is where all the slabs overlap, a many-sided convex shape round the points: exactly a box for a box crown, within
+// a few per cent of a ball, an ellipsoid or a slender cone (the tilted directions follow a cone's sloping sides). This is the
+// usual slab test: the line enters the solid at the latest of its slab entries, if that is before the earliest slab exit.
+const BOUND_DIRECTIONS = (() => {
+  const dirs = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, -1, 0], [1, 0, 1], [1, 0, -1], [0, 1, 1], [0, 1, -1],
+    [1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1]];
+  for (const tilt of [0.2, 0.5]) {
+    for (let i = 0; i < 8; i += 1) {
+      const a = ((i + 0.5) / 8) * Math.PI * 2;
+      dirs.push([Math.cos(a), tilt, Math.sin(a)]);
+    }
+  }
+  return dirs.map((d) => {
+    const len = Math.hypot(d[0], d[1], d[2]);
+    return [d[0] / len, d[1] / len, d[2] / len];
+  });
+})();
+function enterBoundedPoints(line, points) {
+  let enter = -Infinity;
+  let exit = Infinity;
+  for (const n of BOUND_DIRECTIONS) {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i + 2 < points.length; i += 3) {
+      const v = n[0] * points[i] + n[1] * points[i + 1] + n[2] * points[i + 2];
+      lo = Math.min(lo, v);
+      hi = Math.max(hi, v);
+    }
+    const start = n[0] * line.p[0] + n[1] * line.p[1] + n[2] * line.p[2];
+    const step = n[0] * line.u[0] + n[1] * line.u[1] + n[2] * line.u[2];
+    if (Math.abs(step) < 1e-12) {
+      if (start < lo || start > hi) return null; // runs alongside this slab, outside it
+      continue;
+    }
+    const s1 = (lo - start) / step;
+    const s2 = (hi - start) / step;
+    enter = Math.max(enter, Math.min(s1, s2));
+    exit = Math.min(exit, Math.max(s1, s2));
+    if (enter > exit) return null;
+  }
+  return Number.isFinite(enter) ? enter : null;
+}
+// Where the line of sight passes closest to an axis segment [a, b] (s along the line). Used when a hit lies in the pointer
+// slack just outside the drawn solid (the rim slack, or the stem band wider than a thin stem): the depth of the tree's own
+// axis there.
+function closestToAxis(line, a, b) {
+  const w = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const r = [line.p[0] - a[0], line.p[1] - a[1], line.p[2] - a[2]];
+  const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+  const uw = dot(line.u, w);
+  const ww = dot(w, w);
+  const denom = ww - uw * uw; // line.u is a unit vector
+  let t = ww > 1e-12 && denom > 1e-12 ? (dot(w, r) - uw * dot(line.u, r)) / denom : 0.5;
+  t = clamp(t, 0, 1);
+  return dot([a[0] + t * w[0] - line.p[0], a[1] + t * w[1] - line.p[1], a[2] + t * w[2] - line.p[2]], line.u);
+}
+// Depth of the drawn surface under the pointer for one target: its crown and / or its stem, whichever the pointer is on.
+function surfaceDepthOf(t, x, y, inCrown, onStem) {
+  if (!t.view) return isNumber(t.depth) ? t.depth : 0;
+  const line = sightLineAt(t.view, x, y);
+  let best = Infinity;
+  for (const [hit, sh] of [[inCrown, t.crownShape], [onStem, t.stemShape]]) {
+    if (!hit || !sh) continue;
+    const s = enterBoundedPoints(line, sh.points);
+    best = Math.min(best, s !== null ? s : closestToAxis(line, sh.axis[0], sh.axis[1]));
+  }
+  return Number.isFinite(best) ? best * line.k : isNumber(t.depth) ? t.depth : 0;
+}
+
 // The tree drawn under the pointer. targets: [{ treeId, solid, hull ([[x, y], ...]: the crown silhouette exactly as the rim
-// is drawn), stem ({ x0, y0, x1, y1, halfPx }: the bare stem below the crown), depth (smaller is nearer the camera), cx, cy
-// (the crown middle) }] in view pixels. A tree is hit inside its crown silhouette (HIT_SLOP_PX of slack) or on its stem; of
-// several hits the one nearest the camera wins (then the one whose crown middle is closest). options.solidOnly: only trees
-// drawn solid (the Crop Tree, rivals, selected Crop Trees) count, so a see-through neighbour never takes a click meant for
-// the rival behind it. Returns the treeId or null.
+// is drawn), stem ({ x0, y0, x1, y1, halfPx }: the bare stem below the crown), depth (of the crown middle; smaller is nearer
+// the camera), cx, cy (the crown middle), and from inspectOverlayMarkup: view, crownShape, stemShape }] in view pixels. A tree
+// is hit inside its crown silhouette (HIT_SLOP_PX of slack) or on its stem; of several hits the one whose drawn surface AT
+// THE POINTER is nearest the camera wins: the camera's line of sight through the pointer is met against each hit tree's
+// crown solid (crownShapeOf) and / or stem cylinder, as drawn (then the one whose crown middle is closest). A big crown in
+// front therefore wins over a small crown whose middle happens to be nearer. Targets without view / shapes use depth.
+// options.solidOnly: only trees drawn solid (the Crop Tree, rivals, selected Crop Trees) count, so a see-through neighbour
+// never takes a click meant for the rival behind it. Returns the treeId or null.
 export const HIT_SLOP_PX = 3;
 export function nearestTreeAt(targets, x, y, options = {}) {
   let best = null;
@@ -744,7 +853,7 @@ export function nearestTreeAt(targets, x, y, options = {}) {
     const s = t.stem;
     const onStem = s && distanceToSegment(x, y, s.x0, s.y0, s.x1, s.y1) <= s.halfPx;
     if (!inCrown && !onStem) continue;
-    const depth = isNumber(t.depth) ? t.depth : 0;
+    const depth = surfaceDepthOf(t, x, y, Boolean(inCrown), Boolean(onStem));
     const centre = Math.hypot(x - (isNumber(t.cx) ? t.cx : x), y - (isNumber(t.cy) ? t.cy : y));
     if (!best || depth < best.depth - 1e-9 || (Math.abs(depth - best.depth) <= 1e-9 && centre < best.centre)) best = { id: t.treeId, depth, centre };
   }
@@ -2748,6 +2857,42 @@ export function crownSilhouetteOf(it, project) {
   const mid = project(it.x, midY, it.z);
   return { hull, depth: isNumber(mid.depth) ? mid.depth : 0, cx: mid.x, cy: mid.y };
 }
+// What picking (nearestTreeAt) meets the pointer's line of sight against, in scene metres: { points ([x, y, z, ...]), axis
+// ([[x, y, z], [x, y, z]]: bottom and top of the middle line) }, or null.
+// The crown: the very sample points whose outline is the rim (crownSolidPoints: the drawn asset crown's own points, or the
+// cone / ellipsoid of the recorded size), so the solid picked is the crown drawn.
+export function crownShapeOf(it) {
+  const points = crownSolidPoints(it);
+  if (points.length < 9) return null;
+  let yLo = Infinity;
+  let yHi = -Infinity;
+  let sx = 0;
+  let sz = 0;
+  for (let i = 0; i + 2 < points.length; i += 3) {
+    yLo = Math.min(yLo, points[i + 1]);
+    yHi = Math.max(yHi, points[i + 1]);
+    sx += points[i];
+    sz += points[i + 2];
+  }
+  const n = Math.floor(points.length / 3);
+  if (!isNumber(yLo) || !isNumber(yHi) || !isNumber(sx) || !isNumber(sz)) return null;
+  return Object.freeze({ points, axis: [[sx / n, yLo, sz / n], [sx / n, yHi, sz / n]] });
+}
+// The bare stem: an upright cylinder of the recorded DBH (two rings of points) from the ground to the crown base.
+const STEM_RING = 12;
+function stemShapeOf(it) {
+  const top = isNumber(it.crownBaseM) ? it.crownBaseM : 0;
+  if (!(top > 0) || !isNumber(it.x) || !isNumber(it.y) || !isNumber(it.z)) return null;
+  const r = Math.max(0.05, (isNumber(it.dbhCm) ? it.dbhCm : 30) / 200);
+  const points = [];
+  for (const y of [it.y, it.y + top]) {
+    for (let i = 0; i < STEM_RING; i += 1) {
+      const a = (i / STEM_RING) * Math.PI * 2;
+      points.push(it.x + Math.cos(a) * r, y, it.z + Math.sin(a) * r);
+    }
+  }
+  return Object.freeze({ points, axis: [[it.x, it.y, it.z], [it.x, it.y + top, it.z]] });
+}
 function pathOf(hull) {
   return 'M' + hull.map(([x, y]) => px(x) + ' ' + px(y)).join(' L') + ' Z';
 }
@@ -2874,6 +3019,8 @@ export function inspectOverlayMarkup(input = {}) {
   const readout = hoveredItem ? inspectReadoutLines(hoveredItem, Boolean(input.lightAvailable)) : [];
   const readoutBox = readout.length > 0 ? { left: (isNumber(viewport.left) ? viewport.left : 0) + 12, top: (isNumber(viewport.top) ? viewport.top : 0) + 12,
     w: Math.ceil(20 + Math.max(...readout.map((l) => [...l].length)) * 6.1), h: 12 + readout.length * 16 } : null;
+  // The camera's line-of-sight map for this frame, read once near the trees (shared by every click / hover target).
+  const view = items.length > 0 ? viewOf(project, items[0].x, items[0].y, items[0].z) : null;
   for (const it of items) {
     const base = project(it.x, it.y, it.z);
     const top = project(it.x, it.y + it.heightM, it.z);
@@ -2882,7 +3029,8 @@ export function inspectOverlayMarkup(input = {}) {
       const low = project(it.x, it.y + (isNumber(it.crownBaseM) ? it.crownBaseM : 0), it.z);
       const halfPx = Math.max(5, (isNumber(it.dbhCm) ? it.dbhCm / 200 : 0.15) * pxPerM + 3);
       targets.push(Object.freeze({ treeId: it.treeId, role: it.role, rank: it.rank, solid: SOLID_ROLES.has(it.role), hull: sil.hull, depth: sil.depth,
-        cx: sil.cx, cy: sil.cy, stem: Object.freeze({ x0: base.x, y0: base.y, x1: low.x, y1: low.y, halfPx }) }));
+        cx: sil.cx, cy: sil.cy, stem: Object.freeze({ x0: base.x, y0: base.y, x1: low.x, y1: low.y, halfPx }),
+        view, crownShape: crownShapeOf(it), stemShape: stemShapeOf(it) }));
     }
     if (it.role === 'rival' && !it.felled && it.strength && sil.hull.length >= 3) {
       const c = RIVAL_CODING[it.strength];

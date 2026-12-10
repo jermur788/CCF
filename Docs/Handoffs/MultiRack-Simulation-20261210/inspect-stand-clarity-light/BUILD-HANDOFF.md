@@ -260,3 +260,115 @@ test was run after each; for the two `main.js` probes the time-safety test was r
 - Repair 1 code, tests and this handoff: `8123b282f7ab812b9c9b8d8bb1c4f590b91c31e0` (parent `836685849d86d8e314125f0a12ff81c1248a8ca5`).
 - The next commit only records that SHA in this section. Its own SHA is the feature-branch HEAD reported in the builder's
   final message, confirmed with `git ls-remote origin feat/multi-2d-inspect-stand-clarity-light-v1`.
+
+## Repair 2 (fix-forward on `ffcbef30`; independent review round 2: NEEDS CHANGES, R2-1 only)
+
+Scope set by the owner: fix **R2-1** (picking by hit-surface depth) only. **R2-2** (outer-band trunk overlap) is **waived by the
+owner** as an accepted visual trade-off. The blow-up radial map, trunk sleeves and packed asset blocks are untouched.
+
+### What changed
+
+- `view25d/turntable.js` only. `adapter.js` and `main.js` are unchanged in this repair: the adapter's existing `project`
+  (orthographic `camera.project`) already gives everything needed.
+- Before: `nearestTreeAt` ranked the hit trees by the depth of each crown's **middle**. A small crown whose middle was nearer
+  could beat a big crown whose near surface was really in front. Stem hits used the crown-middle depth too.
+- Now: of the trees drawn under the pointer, the one whose **surface at the pointer** is nearest the camera wins. This is
+  camera-ray geometry on the shapes already drawn. No forestry or light maths is involved.
+  - `viewOf(project)` reads the orthographic (affine) projection once per overlay frame. It uses one point and a 1 m step
+    along each axis, then inverts that map. `sightLineAt` turns the pointer pixel back into the camera's line of sight.
+  - Crown solid (`crownShapeOf`): the same sample points the rim outlines (`crownSolidPoints`). For asset trees these are the
+    drawn crown's own vertices; otherwise the cone or ellipsoid of the recorded size. The points are bounded by slabs along
+    29 fixed directions (`BOUND_DIRECTIONS`: axes, diagonals, and two cone-like tilts). `enterBoundedPoints` is the standard
+    slab test. The bound is exact for box crowns and within a few per cent of balls, ellipsoids and slender cones. It contains
+    every sample point, so a pointer inside the drawn rim always meets it.
+  - Stem solid (`stemShapeOf`): an upright cylinder of the recorded DBH from the ground to the crown base, using the same test.
+  - Pointer slack: a hit in the rim's 3 px slack, or in a stem band wider than the stem, may miss the solid. Then the depth
+    where the line of sight passes closest to the tree's own axis is used (`closestToAxis`).
+  - Unchanged: the 2D hit rule (inside the rim plus 3 px, or on the stem band); `solidOnly` (see-through neighbours never take
+    a click); stem, top and empty-ground behaviour; selected-Crop and focal handling; the tie-break on distance to the crown
+    middle. Preview Fell still only emits the page's rank-toggle intent: no time advance, no engine call. Targets without a
+    camera view (hand-made, or a `project` with no depth) keep the old recorded-depth rule.
+
+### Regression tests (`tests/inspect-stand-clarity/inspect-stand-clarity.test.mjs`, 28 → 34 checks)
+
+Every expectation comes from a **real Three.js `Raycaster`** (the vendored `vendor/three.module.min.js`) cast against actual
+meshes. None comes from the picking code's own numbers.
+
+- **(a) Reviewer case, exact.** Camera 50° from vertical. Opaque sphere A, radius 2 m, centre (0,10,0). Sphere B, radius 1 m,
+  centre A + 0.5·(0,cos50°,sin50°).
+  - At A's projected centre the Raycaster sees A, and both click and hover now pick A. This holds through both the asset
+    `crownPoints` path and the recorded-size path. A fixture check asserts that B's middle *is* nearer, i.e. the old rule
+    chose B.
+  - Mirror case: with B moved 1.5 m toward the camera, B is picked.
+  - A 2 px sweep of the overlap gives pick = Raycaster at every compared pixel (≥200 pixels; pixels where the two surfaces lie
+    within 0.1 m are left out, since mesh facets decide there).
+- **(a) Same, through a real `OrthographicCamera`.** Projected exactly as `adapter.js` does (NDC depth), with
+  `Raycaster.setFromCamera`: pick = Raycaster at every compared pixel.
+- **(a) Conifer cones (recorded size).** A tall cone 2 m behind a shorter cone (the tall cone's middle is nearer): pick =
+  `ConeGeometry` Raycaster at every compared pixel (≥400).
+- **(b) Box-shaped asset crowns (reviewer fixture).** A: centre z = 2, 4 m deep (front face z = 4). B: centre z = 3, 1 m deep
+  (front face z = 3.5), poking out to the side of A.
+  - Clicks inside both rims select A. B's own part still selects B. The fixture check shows B's middle is nearer.
+  - From the 50° camera, pick = `BoxGeometry` Raycaster at every compared pixel.
+- **(c) Crown versus stem.** A rival's bare stem drawn across another rival's crown. When the stem is in front, the stem's tree
+  is picked; when the stem is behind, the crown's tree is. Checked with sphere and `CylinderGeometry` meshes.
+- **(d) Earlier behaviour.** A see-through neighbour in front: hover names it, but a click goes to the solid crown behind it.
+  Overlaps where centre order and surface order agree are unchanged, and hand-made targets keep the depth rule. All 28 earlier
+  checks still pass unchanged, including the earlier overlap, stem, top, empty-ground and ghost cases.
+
+**The tests catch the old behaviour.** On a throwaway copy made with `mktemp -d /tmp/r2-mutation.XXXXXXXX` (outside the
+worktree), the old line `const depth = isNumber(t.depth) ? t.depth : 0;` was restored in place of
+`surfaceDepthOf(...)`. The copy's `check` was wrapped to log and continue. Result: 5 FAIL, 29 PASS (the copy was then deleted):
+
+```text
+FAIL R2-1 (a): a big crown in front beats a small crown whose middle is nearer (reviewer case, checked with a real Raycaster) :: asset crownPoints: the click selects the visible foreground crown A
+FAIL R2-1 (a): the same with the stand view's own projection (a real OrthographicCamera, as adapter.js projects) :: pick = Raycaster from the real camera
+FAIL R2-1 (a): conifer cones (recorded size): a tall cone behind never steals the click from the shorter cone in front :: pick = Raycaster at every compared pixel
+FAIL R2-1 (b): box-shaped asset crowns: the near face in front wins over the nearer box middle (real Raycaster) :: click at (1.5, 10) selects A
+FAIL R2-1 (c): a stem in front of a crown takes the click; a stem behind a crown does not (real Raycaster) :: S-stem-behind: the click selects R-crown
+```
+
+(d) passes in both versions by design: it guards behaviour that must not change.
+
+### Checks (observed, from `Tools/MultiRackSitkaP1Lab`)
+
+Linux node `v22.22.1` with `NODE_OPTIONS=--no-warnings`. dotnet `8.0.134`, the SDK that `global.json` selects from `$HOME/.dotnet`.
+
+| Command | Result |
+|---|---|
+| `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release -nodeReuse:false -p:UseSharedCompilation=false` | `Build succeeded.` / `0 Warning(s)` / `0 Error(s)` |
+| `node build/2d-gate/module-graph.mjs` | `MODULE-GRAPH PASS: 41 modules, acyclic, all reachable from main.js, 1 module script tag; …` |
+| `tests/crop-turntable/turntable.test.mjs` | `crop-turntable: 48 checks PASS` |
+| `tests/inspect-stand-clarity/inspect-stand-clarity.test.mjs` | `inspect-stand-clarity: 34 checks PASS` (was 28) |
+| `tests/view25d-slice/test-sitka-pass5.mjs` | `SITKA-PASS5 PASS: 38 assertions` |
+| `tests/view25d-slice/test-realistic-trees.mjs` | `REALISTIC-TREES PASS: 25 assertions` |
+| `tests/view25d-slice/test-instand-inspection.mjs` (unmodified) | `INSTAND-INSPECTION PASS: 84 assertions` |
+| `tests/view25d-slice/test-light-overlay.mjs` | `LIGHT-OVERLAY PASS: 18 assertions` |
+| `tests/view25d-slice/test-competitor-badges.mjs` | `COMPETITOR-BADGES PASS: 22 assertions` |
+| `tests/time-safety-shortcuts/time-safety-shortcuts.test.mjs` | `time-safety-shortcuts: 42 passed, 0 failed` |
+| `tests/candidate-cycling/candidate-cycling.test.mjs` | `candidate-cycling: 73 passed, 0 failed` |
+| `tests/view25d-slice/test-camera-controls.mjs` | `CAMERA-CONTROLS PASS: 48 assertions` |
+| `SKIP_DRIVE=1 NODE=$HOME/.local/node/bin/node NODE_OPTIONS=--no-warnings bash tests/view25d-slice/run-view25d-slice-linux.sh <mktemp dir>` | `OVERALL: PASS (27 passed, 0 failed)` |
+
+- `.p0ref/SitkaLab.Core.dll` sha256 was `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` before and after
+  the build. Both built `SitkaLab.Core.dll` copies match it.
+- `pack-trees.py --check`: **NOT RUN** (the workshop drive is not mounted here). Substitute evidence: `geometry.js`,
+  `assets/trees-provenance.json` and `surround.js` are blob-identical to base `17025bd3` (see the commit-time audit below).
+- Repository-root audits at the repair commit: `git diff --check`; `git diff --name-only 17025bd3 HEAD` (fence); the
+  added-line account-name grep; and test-instand-inspection blob equality. Results are in the builder's final message.
+
+### Still unverified
+
+- **No live browser.** Real pointer clicks on real packed crowns in the page, frame cost, and HUD/text layout were not
+  observed in a browser in this repair.
+- The slab bound is a close convex bound around each crown's sample points, not the leaf-card mesh itself. Gaps between leaf
+  cards, and concave or asymmetric crowns, are treated as solid. In the scratch cone probe, 1 near-edge pixel in 342 differed
+  from the Raycaster in one layout (surfaces more than 0.15 m apart). That layout is not in the committed tests.
+- The projection is read as affine. That is exact for the stand's `OrthographicCamera`; a perspective camera would need
+  per-pixel unprojection.
+- `pack-trees.py --check` was not run (see above).
+- **R2-2 waived by the owner:** compressed outer-band trunks can still overlap. This is unchanged and deliberate.
+
+### Commits
+
+- Repair 2 code, tests, ledger and this section: see the next commit, which records this commit's SHA here.
