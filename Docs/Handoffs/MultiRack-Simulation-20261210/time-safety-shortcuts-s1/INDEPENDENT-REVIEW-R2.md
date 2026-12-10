@@ -6,7 +6,7 @@ The repaired Z path can silently change a pending Fell order from Keep for Own U
 
 - Reviewed feature HEAD `c0209033ba3ebbe98e800126314e8df682a874b4`, including repair `70f8bd1d62e9a312a734fc776d8422b8c5326c7c`.
 - Base `74e90a7b08ce3b9ace7552dbe4fcae6874e1191f`.
-- Review branch `review/multi-2d-time-safety-shortcuts-s1-v1`. Its verification HEAD was `f6f2f60315061389e7efae2a6b676d87a61dd60c`. The pushed review HEAD is the commit adding this report and the R2 ledger line. Run `git log -1 --format=%H origin/review/multi-2d-time-safety-shortcuts-s1-v1 -- Docs/Handoffs/MultiRack-Simulation-20261210/time-safety-shortcuts-s1/INDEPENDENT-REVIEW-R2.md` to resolve its SHA. The candidate lab tree at the verification HEAD matches the feature HEAD exactly.
+- Review branch `review/multi-2d-time-safety-shortcuts-s1-v1`. Its verification HEAD was `f6f2f60315061389e7efae2a6b676d87a61dd60c`. The report and R2 ledger line were committed at `d036e2174a10c79bbaab2b3bb76f845ee7a270ff`. The pushed review HEAD includes a follow-up that sets this Markdown file to mode `100644`. Run `git log -1 --format=%H origin/review/multi-2d-time-safety-shortcuts-s1-v1 -- Docs/Handoffs/MultiRack-Simulation-20261210/time-safety-shortcuts-s1/INDEPENDENT-REVIEW-R2.md` to resolve its SHA. The candidate lab tree at the verification HEAD matches the feature HEAD exactly.
 
 ## Finding dispositions
 
