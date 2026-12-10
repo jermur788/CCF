@@ -197,3 +197,91 @@ was pushed. Nothing was merged or rebased.
 4. **Bundle size.** `geometry.js` grows by ~8.4 MB (impostor atlases). No load-time or GPU measurement was made.
 5. **Oak inputs.** The oak is the approved pilot oak read from the workshop's archived identical copy, not the oak pass 2
    in progress. Integrating oak pass 2 later needs its own packet.
+
+## Repair 1 (B1): Sitka deadwood gates on its own V2 textures
+
+Bounded repair for independent-review finding **B1** only (review on `f16f2b7f`). Builder: Claude Opus 5.5 (claudeAgent),
+high effort. One commit on top of `f16f2b7f6d2c1689c6b2bc6dd3fd781f40252ba2`. No generated payload byte changed. Evidence:
+`/media/jer/Files/CCF/Verification/view25d-sitka-pass5-repair1.4gBspi/`.
+
+**What changed**
+
+- **Per-species V2 deadwood texture groups** (`createAssetPrimitives`). Each V2 species gets its own readiness group. Its keys
+  are taken from the materials its `stump-fresh` / `snag` / `fallen-log` models actually sample. Each bark and cut-end
+  material now records its keys in `userData.textureKeys`. The groups share CORE's decoded images, so each key is still
+  decoded once. `attachImages` now skips a texture that already holds the same image, so nothing is uploaded twice.
+  - Sitka: `cut-end`, `sitka-spruce-bark`, `sitka-spruce-bark-normal`.
+  - Oak: `cut-end`, `sessile-oak-bark`, `sessile-oak-bark-normal`.
+  - Beech: `cut-end`, `beech-bark`, `beech-bark-normal`.
+  - No ground image (`sitka-floor*`, `sitka-rack-*`, `forest-floor`) and no TREES or PINE texture is in any group.
+- **New asset API:**
+  - `deadwoodTextureState(sp)`: `'pending' | 'ready' | 'failed' | 'none'`.
+  - `deadwoodTextureStates`, `deadwoodTextureKeys` and the `whenDeadwoodTexturesReady[sp]` promises.
+  - `diagnostics().v2Deadwood[sp]`: `{ state, error, textures }`.
+  - `settled` and `whenReady` now also wait for these groups. CORE / TREES / PINE semantics are unchanged.
+- **Stand build** (`buildStandScene`). `usesDeadwoodAsset` now needs only the species' own deadwood group to be `'ready'`. It
+  no longer needs CORE.
+  - **Pending:** a new `deadwoodHidden` branch draws nothing. Stumps and snags get invisible pick proxies (`stump-body:pick-proxy`
+    and `snag:pick-proxy`, using `markProxy`). Logs, which are not pick targets, are skipped. No contact shadow is drawn.
+    Deadwood positions and `maxTreeTopY` are still recorded.
+  - **Diagnostics:** `counts.deadwoodPending` counts the hidden items, and `sitka.textureGroups.deadwood` reports Sitka's group.
+  - Workshop pack precedence is unchanged: that branch is still checked first.
+  - Asset objects without the new API keep the old CORE rule.
+- **Adapter.** The scene key gains a `dwv2-<states>` segment. A pending group triggers the normal deduplicated
+  `rebuildForReadiness` when it settles. `prepareInspection` also waits on pending deadwood groups.
+
+**Behaviour**
+
+- **First mounted frame (cold):** the Sitka stump, snag and log are hidden while their three V2 textures are pending. No
+  `stump-body`, `stump-cap`, `snag`, `fallen-log` or `deadwood-branch` batch is drawn. Stumps and snags stay pickable through
+  the proxies.
+- **Ground held or failed:** V2 Sitka deadwood draws as soon as its own three images decode. This holds with one ground image
+  stalled (CORE pending) and with TREES pending. When that ground image then fails (CORE `failed`), the deadwood stays on V2.
+- **Genuine V2 deadwood texture failure:** that species' group becomes `'failed'` and its error is reported. Its stumps, snags
+  and logs then take the explicit procedural fallback (`stump-body` / `stump-cap`, `snag`, `fallen-log`). The other species'
+  groups are unaffected. Nothing falls back while a texture is only pending.
+- **Workshop DEADWOOD pack:** once ready, it still replaces the V2 stump, snag and log (tested).
+- **Also applies to oak and beech deadwood:** they use the same mechanism, so their stumps, snags and logs are also hidden
+  rather than procedural while their own V2 textures are pending. The packet's no-flash rule was written for Sitka. Applying it
+  per V2 species keeps one rule. Only that pending window changes.
+
+**Tests**
+
+- **U27 `test-sitka-pass5.mjs`: 30 → 38 assertions.** The mock `Image` now identifies each CORE image by the SHA-256 of its
+  decoded bytes, so individual V2 or ground images can be held or failed. New section G covers:
+  - the exact Sitka key set, with no ground key;
+  - the cold first frame: no procedural deadwood batch, `deadwoodPending` 3, stump and snag proxies, zero rebuilds;
+  - one ground image held, other images released: V2 deadwood drawn, CORE pending, TREES pending;
+  - that ground image failing: still V2;
+  - TREES settling afterwards: Pass 5 is drawn and deadwood stays V2;
+  - the workshop pack becoming ready: precedence is unchanged;
+  - only the Sitka V2 bark outstanding: Sitka deadwood is hidden while the oak and beech groups are ready;
+  - the Sitka V2 bark failing: the explicit procedural fallback, with the oak and beech groups unaffected.
+
+  The 30 existing U27 assertions are unchanged and pass.
+- **U11 `test-workshop-readiness.mjs`: one assertion updated** (case A, every image held). It previously required the
+  procedural stump, snag and log on the cold build, which is the flash B1 forbids. It now requires them hidden
+  (`deadwoodPending` 3, no procedural batch). U11 still reports 15 assertions.
+- **Negative control:** I ran a probe of the new section G against the unrepaired `f16f2b7f` runtime. In all three states
+  (cold, one ground image held, that image failed) it draws `snag`, `stump-body`, `stump-cap`, `fallen-log` and
+  `deadwood-branch`, with 0 V2 batches. The repaired runtime draws no procedural batch in any of the three, and 6 V2 batches
+  once Sitka's own images decode. The probe file was deleted.
+
+**Checks** (run in `Tools/MultiRackSitkaP1Lab`; `/usr/bin/dotnet` 8.0.133; Linux Node v26.15.0)
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release --artifacts-path <evidence>/dotnet --disable-build-servers` | PASS, 0 warnings, 0 errors |
+| 2 | `node build/2d-gate/module-graph.mjs` | PASS, 41 modules, acyclic |
+| 3 | `python3 -I -B …/pack-trees.py --workshop <packet workshop root> --check` | exit 0, **10/10 PASS**. TREES reproducible at `25f3255fd2c8a73bf3b0e46d33b573e7ad0db217450add6f399c00ee39af4da4`. ASSET, GROUND, PINE, HEDGEROW, HEDGEBANK, DEADWOOD and REGEN **7/7 byte-identical** to their pins, with REGEN last. Every `geometry.js` hunk is above the first generated block (line 8482) |
+| 4 | `node tests/view25d-slice/test-realistic-trees.mjs` | PASS, 25 assertions |
+| 5 | `node tests/view25d-slice/test-sitka-pass5.mjs` | PASS, **38 assertions** (8 new B1 assertions) |
+| 6 | `SKIP_DRIVE=1 bash tests/view25d-slice/run-view25d-slice-linux.sh <evidence>/slice` | **OVERALL: PASS (27 passed, 0 failed)**. U27 38, U11 15. The first run, before the U11 update, was 26/1 and is kept as `slice-run1-U11-before-test-update*` |
+| 7 | `node tests/crop-turntable/turntable.test.mjs` | PASS, 47 checks |
+| 8 | Known legacy failures (informative) | Same as base: `test-asset-geometry` 18 passes, then the same assertion. `test-asset-log-orientation` 3 passes, then the same `TypeError`. `test-mg-units` 4 of 119 failures (GR-U01, asset crowns, SP-U14, UC-U10) |
+| 9 | `git diff --check`; `.p0ref` | clean. DLL `9a99f781…34b3` and provenance `556317ad…1324` unchanged |
+| 10 | File fence / processes | Changed: `geometry.js`, `adapter.js`, `test-sitka-pass5.mjs`, `test-workshop-readiness.mjs` and this handoff folder. Nothing else (no `MultiRoutes.cs` or `csproj`). No build server, lab server or browser left running |
+
+Not run (waived): REV-B3 / REV-B4 drivers, 2D selftest, full 2d-gate, Core.Tests, Phase1Save.Tests and Unity. No live browser
+or GPU render: the cold-mount behaviour is verified with the mocked renderer and decoder only. The non-blocking review notes
+(picking sweep, aggregate readiness timing) were deliberately left untouched.

@@ -2386,6 +2386,8 @@ export function createAssetPrimitives() {
     const bark = new MeshLambertMaterial({ color: 0xffffff, map: textures[sp + '-bark'] || null, normalMap: textures[sp + '-bark-normal'] || null });
     bark.normalScale = new Vector2(0.7, 0.7);
     bark.name = 'asset-' + sp + '-bark';
+    // The V2 texture keys this material samples (the V2 deadwood readiness groups gate on exactly these).
+    bark.userData.textureKeys = [sp + '-bark', sp + '-bark-normal'].filter((k) => data.textureKeys.includes(k));
     barkMaterials[sp] = bark;
     const foliage = new MeshLambertMaterial({
       color: 0xffffff,
@@ -2402,6 +2404,7 @@ export function createAssetPrimitives() {
   }
   const cutEndMaterial = new MeshLambertMaterial({ color: 0xffffff, map: textures['cut-end'] || null });
   cutEndMaterial.name = 'asset-cut-end';
+  cutEndMaterial.userData.textureKeys = data.textureKeys.includes('cut-end') ? ['cut-end'] : [];
 
   // Materials whose normal map is a texture of another readiness group (the realistic Sitka bark normal shared with Scots pine):
   // [material, texture key], attached when that group is ready (never sampled before its image exists).
@@ -2536,6 +2539,18 @@ export function createAssetPrimitives() {
   const treesModels = {};
   if (treesData) for (const [key, model] of Object.entries(treesData.models)) treesModels[key] = runtimeModel(key, model, true);
   const treesSpecies = new Set(treesData ? TREES_PAYLOAD_META.species : []);
+  // V2 deadwood texture keys per V2 species (B1): exactly the textures its stump / snag / fallen-log materials sample (that
+  // species' V2 bark + V2 bark normal and the shared cut end). Never a ground image and never another species' bark.
+  const deadwoodTextureKeys = {};
+  for (const sp of V2_ASSET_SPECIES) {
+    const keys = new Set();
+    for (const kind of ['stump-fresh', 'snag', 'fallen-log']) {
+      const model = models[sp + ':' + kind];
+      if (!model) continue;
+      for (const p of model.primitives) for (const k of (p.material.userData.textureKeys || [p.texture])) keys.add(k);
+    }
+    deadwoodTextureKeys[sp] = Object.freeze([...keys].sort());
+  }
 
   // Three independent texture readiness groups:
   //   CORE  = the V2 textures (always the V2 block's own images) + ground textures: `ready` / `failed` / `error`. The V2
@@ -2569,6 +2584,7 @@ export function createAssetPrimitives() {
   const attachImages = (keys, src) => {
     for (const key of keys) {
       const entry = assetImageCache.get(src.cacheKey(key));
+      if (src.table[key].image === entry.image) continue; // already attached by another group sharing this image
       src.table[key].image = entry.image;
       src.table[key].needsUpdate = true;
     }
@@ -2603,6 +2619,30 @@ export function createAssetPrimitives() {
   let coreWhen = Promise.resolve(true);
   let pineWhen = Promise.resolve(Boolean(pineData));
   let treesWhen = Promise.resolve(Boolean(treesData));
+  // V2 deadwood texture groups (B1), one per V2 species over deadwoodTextureKeys: a subset of CORE sharing its decoded images
+  // (one decode per key), but settling on their own, so a slow, stalled or failed ground image (or another species' bark) never
+  // holds or downgrades that species' V2 stumps, snags and fallen logs. State: 'pending' | 'ready' | 'failed' | 'none' (no V2
+  // deadwood models). The stand hides V2 deadwood (pick proxies only) while 'pending' and draws it procedurally only on 'failed'.
+  const deadwoodStates = {};
+  const deadwoodErrors = {};
+  const deadwoodWhens = {};
+  for (const sp of V2_ASSET_SPECIES) {
+    const keys = deadwoodTextureKeys[sp];
+    deadwoodErrors[sp] = null;
+    if (keys.length === 0) {
+      deadwoodStates[sp] = 'none';
+      deadwoodWhens[sp] = Promise.resolve(false);
+    } else if (!canDecodeImages) {
+      deadwoodStates[sp] = 'ready';
+      deadwoodWhens[sp] = Promise.resolve(true);
+    } else {
+      deadwoodStates[sp] = 'pending';
+      deadwoodWhens[sp] = loadGroup(keys, plainSource,
+        () => { deadwoodStates[sp] = 'ready'; },
+        (msg) => { deadwoodStates[sp] = 'failed'; deadwoodErrors[sp] = msg; });
+    }
+  }
+  const deadwoodSettled = () => Object.values(deadwoodStates).every((s) => s !== 'pending');
   if (canDecodeImages) {
     coreWhen = loadGroup(coreKeys, plainSource,
       () => { ready = true; readyAtMs = nowMs(); coreSettled = true; },
@@ -2618,7 +2658,7 @@ export function createAssetPrimitives() {
         (msg) => { treesState = 'failed'; treesTextureError = msg; treesSettled = true; });
     }
   }
-  const whenReady = Promise.all([coreWhen, pineWhen, treesWhen]).then(([coreOk, pineOk]) => !disposed && (coreOk || pineOk));
+  const whenReady = Promise.all([coreWhen, pineWhen, treesWhen, ...Object.values(deadwoodWhens)]).then(([coreOk, pineOk]) => !disposed && (coreOk || pineOk));
 
   // Living trees of the TREES species draw the realistic models while the TREES group is usable, else the V2 models.
   const treesUsable = () => Boolean(treesData) && treesState !== 'failed';
@@ -2660,7 +2700,7 @@ export function createAssetPrimitives() {
     get failed() { return failed; },
     get error() { return error; },
     // True once every readiness group has settled (ready or failed); the adapter waits on whenReady until then.
-    get settled() { return (coreSettled && pineSettled && treesSettled) || disposed; },
+    get settled() { return (coreSettled && pineSettled && treesSettled && deadwoodSettled()) || disposed; },
     get pineState() { return pineState; },
     get treesState() { return treesState; },
     // Whether the supplied models of one species may be drawn now (livingDrawSource 'trees' / 'v2' / 'pine').
@@ -2688,10 +2728,20 @@ export function createAssetPrimitives() {
     deadwoodPack: packs.deadwood,
     regenPack: packs.regen,
     modelFor,
-    // V2 deadwood fallbacks (stump-fresh / snag / fallen-log of the three V2 species): CORE textures only.
+    // V2 deadwood fallbacks (stump-fresh / snag / fallen-log of the three V2 species): drawn once that species' own V2 deadwood
+    // texture group is ready (deadwoodTextureState), independent of CORE's ground images.
     deadwoodFor(speciesId, kind) {
       return models[speciesId + ':' + kind] || null;
     },
+    // V2 deadwood texture group of one V2 species: 'pending' | 'ready' | 'failed' | 'none' (not a V2 species, or disposed).
+    deadwoodTextureState(speciesId) {
+      if (disposed || !Object.prototype.hasOwnProperty.call(deadwoodStates, speciesId)) return 'none';
+      return deadwoodStates[speciesId];
+    },
+    get deadwoodTextureStates() { return { ...deadwoodStates }; },
+    // The texture keys each V2 species' deadwood group waits for, and its settle promise (true = attached, false = failed).
+    deadwoodTextureKeys: Object.freeze({ ...deadwoodTextureKeys }),
+    whenDeadwoodTexturesReady: Object.freeze({ ...deadwoodWhens }),
     // Asset species with every variant x LOD available (the V2 species always; Scots pine unless its block failed).
     species: Object.freeze([...completeSpecies]),
     hasSpecies(speciesId) {
@@ -2791,6 +2841,9 @@ export function createAssetPrimitives() {
           rack: { triangles: groundData.rack.triangles, widthM: groundData.rack.widthM, lengthM: groundData.rack.lengthM, gaugeM: groundData.rack.gaugeM,
             relief: { width: groundData.rack.relief.width, height: groundData.rack.relief.height } },
         } : { error: groundError },
+        // V2 deadwood texture groups per V2 species (B1): state, decode error and the exact keys each waits for.
+        v2Deadwood: Object.fromEntries(V2_ASSET_SPECIES.map((sp) => [sp, { state: deadwoodStates[sp], error: deadwoodErrors[sp],
+          textures: deadwoodTextureKeys[sp].slice() }])),
         deadwoodPack: packs.deadwood.diagnostics(),
         regenPack: packs.regen.diagnostics(),
       };
@@ -6521,13 +6574,26 @@ export function buildStandScene(frame, primitives) {
     if (sid === PINE_SPECIES_ID) return !pineReady;
     return livingSourceOf(sid) === 'hidden';
   };
-  // Deadwood assets exist only for the V2 species; Scots pine stumps / snags / logs keep the procedural path. They depend on
-  // CORE alone (the V2 deadwood models sample only V2 textures), never on the TREES group: while the realistic textures are
-  // still decoding, Sitka / oak / beech stumps, snags and logs keep drawing from the V2 asset pack.
+  // Deadwood assets exist only for the V2 species; Scots pine stumps / snags / logs keep the procedural path. Each V2 species'
+  // stumps, snags and logs depend only on its own V2 deadwood texture group (its V2 bark, bark normal and the cut end; B1), never
+  // on the ground images in CORE or on TREES: while that group is 'pending' they are hidden (stumps / snags keep invisible pick
+  // proxies), never drawn as procedural stand-ins that are replaced a moment later; once it is 'ready' they draw from the V2
+  // asset pack; only a genuine decode failure of those textures ('failed') draws them procedurally. The workshop DEADWOOD pack
+  // still takes precedence once ready. Asset objects without per-species groups keep the CORE rule.
+  const v2DeadwoodStateOf = (speciesId) => {
+    const sid = canonicalSpeciesId(speciesId);
+    if (!assetApi || !V2_ASSET_SPECIES_SET.has(sid)) return 'none';
+    if (typeof assetApi.deadwoodTextureState === 'function') return assetApi.deadwoodTextureState(sid);
+    return assetApi.ready ? 'ready' : 'unavailable';
+  };
   const usesDeadwoodAsset = (speciesId, kind) => {
     const sid = canonicalSpeciesId(speciesId);
-    return Boolean(assets) && V2_ASSET_SPECIES_SET.has(sid) && Boolean(assets.deadwoodFor(sid, kind));
+    return v2DeadwoodStateOf(sid) === 'ready' && typeof assetApi.deadwoodFor === 'function' && Boolean(assetApi.deadwoodFor(sid, kind));
   };
+  const deadwoodHidden = (speciesId) => v2DeadwoodStateOf(speciesId) === 'pending';
+  const stumpProxies = [];
+  const snagProxies = [];
+  let hiddenLogs = 0;
   // Sitka spruce Pass 5 build diagnostics: living Sitka per growth form, a sample of edge-form facings, and the impostor-LOD trunk
   // stubs lengthened to meet their crown (with the largest bare gap that rule avoided).
   const sitkaBuild = { forms: { interior: 0, edge: 0, open: 0 }, edgeFacing: [], edgeWithoutPolygon: 0, impostorStubsLengthened: 0, worstAvoidedGapM: 0 };
@@ -6771,18 +6837,23 @@ export function buildStandScene(frame, primitives) {
         } else if (usesDeadwoodAsset(item.speciesId, 'stump-fresh')) {
           // Fresh-stump asset (Felled items expose no stump decay signal). Same footprint as the procedural stump: cut
           // face diameter 0.92 x stumpDia (the old cap) and cut height stumpH.
-          const ref = assets.deadwoodFor(canonicalSpeciesId(item.speciesId), 'stump-fresh').reference;
+          const ref = assetApi.deadwoodFor(canonicalSpeciesId(item.speciesId), 'stump-fresh').reference;
           const sXZ = (0.92 * stumpDia) / ref.cutDiameterM;
           assetPos.set(world.xM, groundY, sceneZ);
           assetQuat.setFromAxisAngle(UP, stumpYaw);
           assetScale.set(sXZ, stumpH / ref.cutHeightM, sXZ);
           assetStumps.push({ speciesId: canonicalSpeciesId(item.speciesId), matrix: assetMatrix.compose(assetPos, assetQuat, assetScale).clone(), shade: 1, pick });
+        } else if (deadwoodHidden(item.speciesId)) {
+          // Its V2 deadwood textures are still decoding: invisible pick proxy only (no procedural flash, no contact shadow).
+          stumpProxies.push({ x: world.xM, y: groundY, z: sceneZ, d: stumpDia, h: stumpH, yaw: stumpYaw, pick });
         } else {
           stumpBodies.push({ x: world.xM, y: groundY, z: sceneZ, d: stumpDia, h: stumpH, yaw: stumpYaw, colorHex: spStyle.trunkHex, pick });
           stumpCaps.push({ x: world.xM, y: groundY + stumpH, z: sceneZ, d: stumpDia, yaw: stumpYaw, pick });
         }
         deadwoodPositions.stumps.push({ id: item.treeId, areaId: aid, xM: world.xM, zM: world.zM, elevationM: groundY });
-        contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.5, stumpDia * 1.4), quat: slopeQuat });
+        if (wsGroup || !deadwoodHidden(item.speciesId)) {
+          contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.5, stumpDia * 1.4), quat: slopeQuat });
+        }
         if (!wsGroup) workshop.deadwood.stumpFallback += 1;
       } else if (item.status === 'NaturalDead') {
         if (item.standsAsSnag && !wsSnagGroup) workshop.deadwood.snagFallback += 1;
@@ -6812,7 +6883,7 @@ export function buildStandScene(frame, primitives) {
           const stage = item.decayStageIndex >= 0 ? Math.min(ASSET_DECAY_SHADE.length - 1, item.decayStageIndex) : 0;
           const snagH = Math.max(1.8, heightM * 0.78);
           const snagD = Math.max(0.12, dbhM * 1.1) / 1.1;
-          const ref = assets.deadwoodFor(canonicalSpeciesId(item.speciesId), 'snag').reference;
+          const ref = assetApi.deadwoodFor(canonicalSpeciesId(item.speciesId), 'snag').reference;
           const sXZ = snagD / ref.dbhM;
           assetPos.set(world.xM, groundY, sceneZ);
           assetQuat.setFromAxisAngle(UP, (vh % 360) * (Math.PI / 180));
@@ -6820,6 +6891,13 @@ export function buildStandScene(frame, primitives) {
           assetSnags.push({ speciesId: canonicalSpeciesId(item.speciesId), matrix: assetMatrix.compose(assetPos, assetQuat, assetScale).clone(), shade: ASSET_DECAY_SHADE[stage] * dimFactor, pick });
           deadwoodPositions.snags.push({ id: item.treeId, areaId: aid, xM: world.xM, zM: world.zM, elevationM: groundY });
           contactShadows.push({ x: world.xM, y: groundY + 0.03, z: sceneZ, r: Math.max(0.8, snagD * 3.3), quat: slopeQuat });
+          maxTreeTopY = Math.max(maxTreeTopY, groundY + snagH);
+        } else if (item.standsAsSnag && deadwoodHidden(item.speciesId)) {
+          // Its V2 deadwood textures are still decoding: invisible pick proxy at the procedural snag size (no flash).
+          const snagH = Math.max(1.8, heightM * 0.78);
+          const snagD = Math.max(0.12, dbhM * 1.1);
+          snagProxies.push({ x: world.xM, y: groundY, z: sceneZ, d: snagD, h: snagH, yaw: (vh % 360) * (Math.PI / 180), pick });
+          deadwoodPositions.snags.push({ id: item.treeId, areaId: aid, xM: world.xM, zM: world.zM, elevationM: groundY });
           maxTreeTopY = Math.max(maxTreeTopY, groundY + snagH);
         } else if (item.standsAsSnag) {
           const stage = item.decayStageIndex >= 0 ? Math.min(SNAG_DECAY_HEX.length - 1, item.decayStageIndex) : 0;
@@ -7183,7 +7261,7 @@ export function buildStandScene(frame, primitives) {
         // Fallen-log asset: 6 m reference length along local X, midpoint origin, narrow tip +X, axis at y = 0. The bearing
         // contract is unchanged: yaw = fallenLogYawRad(windBearing) about +Y, then the rack slope rotation, then the
         // existing rest offset (butt radius x 0.92). Scale: length / 6 m along X, log radius / butt radius across.
-        const ref = assets.deadwoodFor(canonicalSpeciesId(log.speciesId), 'fallen-log').reference;
+        const ref = assetApi.deadwoodFor(canonicalSpeciesId(log.speciesId), 'fallen-log').reference;
         const sceneZLog = sceneZFromWorldZ(world.zM);
         assetPos.set(world.xM, groundY + logRadius * 0.92, sceneZLog);
         assetQuat.copy(slopeQuat).multiply(new Quaternion().setFromAxisAngle(UP, yaw));
@@ -7195,6 +7273,12 @@ export function buildStandScene(frame, primitives) {
           shade: ASSET_DECAY_SHADE[stage],
           referenceLengthM: ref.lengthM,
         });
+        deadwoodPositions.logs.push({ id: log.deadwoodId || null, areaId: aid, xM: world.xM, zM: world.zM, elevationM: groundY, lengthM: logLength, radiusM: logRadius, yawRad: yaw });
+        continue;
+      }
+      if (deadwoodHidden(log.speciesId)) {
+        // Its V2 deadwood textures are still decoding: nothing drawn yet (fallen logs are not pick targets).
+        hiddenLogs += 1;
         deadwoodPositions.logs.push({ id: log.deadwoodId || null, areaId: aid, xM: world.xM, zM: world.zM, elevationM: groundY, lengthM: logLength, radiusM: logRadius, yawRad: yaw });
         continue;
       }
@@ -7726,7 +7810,7 @@ export function buildStandScene(frame, primitives) {
       bySpecies.get(r.speciesId).push(r);
     }
     for (const [sp, list] of bySpecies) {
-      const model = assets.deadwoodFor(sp, kind);
+      const model = assetApi.deadwoodFor(sp, kind);
       for (const p of model.primitives) {
         const lookup = [];
         const mesh = new InstancedMesh(p.geometry, p.material, list.length);
@@ -7749,7 +7833,7 @@ export function buildStandScene(frame, primitives) {
       }
     }
   };
-  if (assets) {
+  if (assetApi) {
     addAssetDeadwood(assetStumps, 'stump-fresh', true);
     addAssetDeadwood(assetSnags, 'snag', true);
     addAssetDeadwood(assetLogs, 'fallen-log', false);
@@ -7827,6 +7911,22 @@ export function buildStandScene(frame, primitives) {
     scale.set(r.d, 1, r.d);
     uprightYaw(r, m);
   }, stumpCapLookup), stumpCapLookup, 'stump-cap', { cast: false, receive: true });
+
+  // V2 deadwood still waiting for its own textures (B1): invisible stump / snag pick proxies, never drawn.
+  const stumpProxyLookup = [];
+  const stumpProxyMesh = makeInstanced(primitives.geometries.unitStumpBody, primitives.materials.stumpBody, stumpProxies, (r, m) => {
+    scale.set(r.d, r.h, r.d);
+    uprightYaw(r, m);
+  }, stumpProxyLookup);
+  addTreeBatch(stumpProxyMesh, stumpProxyLookup, 'stump-body:pick-proxy', { cast: false, receive: false });
+  markProxy(stumpProxyMesh);
+  const snagProxyLookup = [];
+  const snagProxyMesh = makeInstanced(primitives.geometries.unitSnag, primitives.materials.snag, snagProxies, (r, m) => {
+    scale.set(r.d, r.h, r.d);
+    uprightYaw(r, m);
+  }, snagProxyLookup);
+  addTreeBatch(snagProxyMesh, snagProxyLookup, 'snag:pick-proxy', { cast: false, receive: false });
+  markProxy(snagProxyMesh);
 
   addMesh(makeInstanced(primitives.geometries.unitLog, primitives.materials.log, logs, (r, m) => {
     pos.set(r.x, r.y, r.z);
@@ -8248,6 +8348,8 @@ export function buildStandScene(frame, primitives) {
     assetStumps: assetStumps.length,
     assetSnags: assetSnags.length,
     assetLogs: assetLogs.length,
+    // V2 deadwood hidden while its own textures decode (B1): stumps / snags as invisible pick proxies, logs not drawn.
+    deadwoodPending: stumpProxies.length + snagProxies.length + hiddenLogs,
     saplings: saplings.length + wsSaplings.length + wsSeedlings.length,
     solidRings: solidRings.length + solidRingsTop.length,
     dashedRings: dashedRings.length + dashedRingsTop.length,
@@ -8303,7 +8405,8 @@ export function buildStandScene(frame, primitives) {
   })();
   const sitkaDiag = Object.freeze({
     draws: sitkaDraws,
-    textureGroups: Object.freeze({ core: coreState, trees: treesState, pine: pineAssetState }),
+    // deadwood: Sitka's own V2 deadwood texture group ('pending' | 'ready' | 'failed' | 'unavailable' | 'none'; B1).
+    textureGroups: Object.freeze({ core: coreState, trees: treesState, pine: pineAssetState, deadwood: v2DeadwoodStateOf(SITKA_SPECIES_ID) }),
     forms: Object.freeze({ ...sitkaBuild.forms }),
     edgeFacing: Object.freeze(sitkaBuild.edgeFacing.slice()),
     edgeWithoutPolygon: sitkaBuild.edgeWithoutPolygon,

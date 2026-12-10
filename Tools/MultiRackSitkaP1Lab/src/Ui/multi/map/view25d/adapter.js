@@ -563,6 +563,9 @@ export function createView25dRenderer() {
       primitives && primitives.assets && primitives.assets.pineState ? 'pine-' + primitives.assets.pineState : '',
       // Realistic Sitka (Pass 5) / oak / beech textures: their own group (hidden while pending, V2 fallback after a failure).
       primitives && primitives.assets && primitives.assets.treesState ? 'trees-' + primitives.assets.treesState : '',
+      // V2 deadwood texture groups, one per V2 species (B1): hidden while pending, V2 when ready, procedural only after a failure.
+      primitives && primitives.assets && primitives.assets.deadwoodTextureStates
+        ? 'dwv2-' + Object.values(primitives.assets.deadwoodTextureStates).join(',') : '',
       // Workshop deadwood / regen packs: each has its own texture readiness group (drawn once 'ready').
       primitives && primitives.assets && primitives.assets.deadwoodPack ? 'dw-' + primitives.assets.deadwoodPack.state : '',
       primitives && primitives.assets && primitives.assets.regenPack ? 'rg-' + primitives.assets.regenPack.state : '',
@@ -1502,6 +1505,11 @@ export function createView25dRenderer() {
       if (assets.whenCoreReady && !assets.ready && !assets.failed) assetWaits.push(assets.whenCoreReady);
       if (assets.treesState === 'pending' && assets.whenTreesReady) assetWaits.push(assets.whenTreesReady);
       if (assets.pineState === 'pending' && assets.whenPineReady) assetWaits.push(assets.whenPineReady);
+      if (assets.deadwoodTextureStates && assets.whenDeadwoodTexturesReady) {
+        for (const [sp, state] of Object.entries(assets.deadwoodTextureStates)) {
+          if (state === 'pending' && assets.whenDeadwoodTexturesReady[sp]) assetWaits.push(assets.whenDeadwoodTexturesReady[sp]);
+        }
+      }
       if (assetWaits.length === 0 && assets.whenReady) assetWaits.push(assets.whenReady);
     }
     const canCompile = Boolean(renderer && typeof renderer.compile === 'function');
@@ -1813,6 +1821,20 @@ export function createView25dRenderer() {
           rebuildForReadiness(); // ready -> realistic Sitka / oak / beech; failed -> their V2 living fallback (once CORE is ready)
           markSettled();
         });
+      }
+      // V2 deadwood texture groups (B1): each V2 species' stumps / snags / logs appear as soon as their own V2 bark + cut-end
+      // images decode, even while a ground image (CORE) or TREES is still pending, stalled or failed; a genuine failure of
+      // those images switches that species' deadwood to the procedural fallback. Same scene-key dedupe as the other groups.
+      if (mountAssets.deadwoodTextureStates && mountAssets.whenDeadwoodTexturesReady) {
+        for (const [sp, state] of Object.entries(mountAssets.deadwoodTextureStates)) {
+          const when = mountAssets.whenDeadwoodTexturesReady[sp];
+          if (state !== 'pending' || !when) continue;
+          when.then(() => {
+            if (!mountLive()) return;
+            rebuildForReadiness();
+            markSettled();
+          });
+        }
       }
       markSettled();
     } else if (mountAssets && mountAssets.whenReady) {

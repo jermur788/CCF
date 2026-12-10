@@ -11,7 +11,11 @@
 //   E. picking and diagnostics report the drawn Sitka tier (growth form, LOD, source GLB, impostor, texture groups); the crown
 //      transparency toggle reaches the impostor cut-outs;
 //   F. a TREES texture failure falls back cleanly to the V2 living Sitka (deadwood, ground and CORE unaffected); CORE + TREES
-//      failing restores the procedural safety net.
+//      failing restores the procedural safety net;
+//   G. (Repair 1, B1) Sitka deadwood gates only on its own V2 textures: the cold first mounted frame draws no procedural Sitka
+//      deadwood while they are pending; V2 deadwood appears once they decode even with a ground image held, and stays V2 when
+//      that ground image fails; a genuine failure of the V2 deadwood textures takes the explicit procedural fallback; the
+//      workshop deadwood pack still takes precedence once ready.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { registerHooks } from 'node:module';
@@ -117,23 +121,38 @@ assert.ok([...TREES_LENS].every((n) => !PINE_LENS.has(n) && !PACK_LENS.has(n) &&
 const groupOf = (src) => (TREES_LENS.has(src.length) ? 'trees' : PINE_LENS.has(src.length) ? 'pine' : PACK_LENS.has(src.length) ? 'packs'
   : PATHS_LENS.has(src.length) ? 'paths' : 'core');
 
-// Mock Image: decide(group) -> 'load' | 'fail' | 'hold'; held completions run on release(group).
+// CORE images (V2 block + ground block) by content: SHA-256 of the decoded data: URI bytes -> texture key (B1 tests hold or fail
+// individual V2 / ground images).
+const CORE_KEY_BY_SHA = new Map(['provenance.json', 'ground-provenance.json'].flatMap((f) => prov(f).embeddedTextures.map((t) => [t.sha256, t.key])));
+const GROUND_KEYS = new Set(prov('ground-provenance.json').embeddedTextures.map((t) => t.key));
+const coreKeyOf = (src) => CORE_KEY_BY_SHA.get(createHash('sha256').update(Buffer.from(src.slice(src.indexOf(',') + 1), 'base64')).digest('hex')) || null;
+
+// Mock Image: decide(group, coreKey) -> 'load' | 'fail' | 'hold' or { how: 'hold', park: '<parking group>' }; held completions
+// run on release(parkingGroup, outcome = 'load' | 'fail'). coreKey is the texture key of a CORE image (null for other groups).
 function installMockImages(decide) {
   const parked = { core: [], trees: [], pine: [], packs: [], paths: [] };
+  const loadedCoreKeys = [];
   class MockImage {
     constructor() { this.onload = null; this.onerror = null; this.width = 1024; this.height = 1024; this._src = ''; }
     get src() { return this._src; }
     set src(v) {
       this._src = v;
       const group = groupOf(v);
-      const how = decide(group);
-      const done = () => (how === 'fail' ? this.onerror && this.onerror(new Error('mock decode error')) : this.onload && this.onload());
-      if (how === 'hold') parked[group].push(done); else queueMicrotask(done);
+      const key = group === 'core' ? coreKeyOf(v) : null;
+      if (key) loadedCoreKeys.push(key);
+      const d = decide(group, key);
+      const how = typeof d === 'string' ? d : d.how;
+      const park = typeof d === 'string' ? group : d.park;
+      const done = (outcome) => (outcome === 'fail' ? this.onerror && this.onerror(new Error('mock decode error')) : this.onload && this.onload());
+      if (how === 'hold') (parked[park] = parked[park] || []).push(done); else queueMicrotask(() => done(how));
     }
     decode() { return Promise.resolve(); }
   }
   globalThis.Image = MockImage;
-  return { parked, release: async (group) => { for (const f of parked[group].splice(0)) f(); for (let i = 0; i < 6; i++) await flush(); } };
+  return {
+    parked, loadedCoreKeys,
+    release: async (group, outcome = 'load') => { for (const f of (parked[group] || []).splice(0)) f(outcome); for (let i = 0; i < 6; i++) await flush(); },
+  };
 }
 
 const G = await import(geometryUrl);
@@ -532,6 +551,83 @@ globalThis.getComputedStyle = (x) => x.style;
   a.destroy();
   await mocks.release('packs');
   await mocks.release('paths');
+  delete globalThis.Image;
+}
+
+// ---- G. (Repair 1, B1) Sitka deadwood gates on its own V2 textures only ------------------------------------------------------
+// Procedural deadwood batches actually drawn (pick proxies excluded).
+const PROCEDURAL_DEADWOOD = new Set(['stump-body', 'stump-cap', 'snag', 'fallen-log', 'deadwood-branch']);
+const proceduralDeadwood = (q) => q.meshes.filter((m) => PROCEDURAL_DEADWOOD.has(m.name) && m.role !== 'pick-proxy' && m.count > 0).map((m) => m.name);
+const v2SitkaDeadwood = (q) => q.meshes.filter((m) => /^(stump-fresh|snag|fallen-log):sitka-spruce:/.test(m.name)).length;
+const SITKA_DW_KEYS = ['cut-end', 'sitka-spruce-bark', 'sitka-spruce-bark-normal'];
+{
+  // One ground image (the rack roughness) is held on its own; every other CORE image waits in 'core' until released.
+  const HELD_GROUND = 'sitka-rack-roughness';
+  const mocks = installMockImages((group, key) => (group === 'core' && key === HELD_GROUND ? { how: 'hold', park: 'ground' } : 'hold'));
+  const A = await import(adapterUrl + '?case=b1-ground-held');
+  const a = A.createView25dRenderer();
+  a.mount(element(), { initialFrame: dwFrame });
+  const q0 = A.getActiveView25dDiagnostics();
+  const pickProxyIds = (q, name) => (q.meshes.some((m) => m.name === name && m.role === 'pick-proxy' && m.count === 1));
+  ok(mocks.loadedCoreKeys.length === 17 && mocks.parked.ground.length === 1 && mocks.parked.core.length === 16 && mocks.parked.trees.length === 11 &&
+    JSON.stringify(q0.assets.v2Deadwood[SITKA].textures) === JSON.stringify(SITKA_DW_KEYS) &&
+    Object.values(q0.assets.v2Deadwood).every((g) => g.textures.every((k) => !GROUND_KEYS.has(k)) && g.state === 'pending'),
+    `Sitka V2 deadwood waits on exactly the textures its stump / snag / log materials sample (${q0.assets.v2Deadwood[SITKA].textures.join(', ')}), no ground image`);
+  ok(proceduralDeadwood(q0).length === 0 && v2SitkaDeadwood(q0) === 0 && q0.counts.deadwoodPending === 3 && q0.counts.stumps === 0 &&
+    q0.counts.snags === 0 && q0.counts.fallenLogs === 0 && q0.sitka.textureGroups.deadwood === 'pending' && q0.sitka.textureGroups.core === 'pending' &&
+    pickProxyIds(q0, 'stump-body:pick-proxy') && pickProxyIds(q0, 'snag:pick-proxy') && q0.assets.assetRebuilds === 0,
+    'cold mount, first mounted frame: no procedural Sitka deadwood batch while its V2 textures are pending (stump / snag kept as invisible pick proxies, log not drawn)');
+  await mocks.release('core'); // the 11 V2 images and five of six ground images decode; the rack roughness stays held
+  const q1 = A.getActiveView25dDiagnostics();
+  ok(!q1.assets.ready && !q1.assets.failed && mocks.parked.ground.length === 1 && q1.assets.trees.state === 'pending' &&
+    q1.assets.v2Deadwood[SITKA].state === 'ready' && q1.sitka.textureGroups.deadwood === 'ready' && q1.sitka.textureGroups.core === 'pending' &&
+    q1.counts.assetStumps === 1 && q1.counts.assetSnags === 1 && q1.counts.assetLogs === 1 && q1.counts.deadwoodPending === 0 &&
+    v2SitkaDeadwood(q1) >= 3 && proceduralDeadwood(q1).length === 0 && q1.sitka.draws === 'hidden',
+    `one ground image held (CORE pending), TREES pending: the Sitka stump, snag and log draw from the V2 asset pack as soon as their own images decode (${v2SitkaDeadwood(q1)} batches); no procedural stand-in`);
+  await mocks.release('ground', 'fail'); // the held ground image now fails: CORE fails, the V2 deadwood images stay usable
+  const q2 = A.getActiveView25dDiagnostics();
+  ok(q2.assets.failed && /sitka-rack-roughness|embedded texture/.test(q2.assets.error || '') && q2.assets.v2Deadwood[SITKA].state === 'ready' &&
+    q2.sitka.textureGroups.core === 'failed' && q2.counts.assetStumps === 1 && q2.counts.assetSnags === 1 && q2.counts.assetLogs === 1 &&
+    proceduralDeadwood(q2).length === 0 && q2.assets.trees.state === 'pending',
+    `that ground image failing ("${q2.assets.error}") keeps the Sitka deadwood on the V2 asset pack (no procedural stand-in)`);
+  await mocks.release('trees');
+  const q3 = A.getActiveView25dDiagnostics();
+  ok(q3.assets.trees.state === 'ready' && q3.sitka.draws === 'pass5' && q3.counts.assetStumps === 1 && q3.counts.assetLogs === 1 && proceduralDeadwood(q3).length === 0,
+    'TREES settling afterwards draws Pass 5 living Sitka; the deadwood stays V2');
+  await mocks.release('packs');
+  const q4 = A.getActiveView25dDiagnostics();
+  ok(q4.assets.deadwoodPack.state === 'ready' && q4.counts.workshopStumps === 1 && q4.counts.workshopSnags === 1 && q4.counts.workshopLogs === 1 &&
+    q4.counts.assetStumps === 0 && q4.counts.assetSnags === 0 && q4.counts.assetLogs === 0 && proceduralDeadwood(q4).length === 0,
+    'workshop precedence unchanged: once the workshop deadwood pack is ready it replaces the V2 stump, snag and log');
+  a.destroy();
+  await mocks.release('paths');
+  await mocks.release('pine');
+  delete globalThis.Image;
+}
+{
+  // A genuine decode failure of a Sitka V2 deadwood texture (its V2 bark): the explicit procedural fallback for Sitka deadwood only.
+  const mocks = installMockImages((group, key) => (group === 'core' && key === 'sitka-spruce-bark' ? { how: 'hold', park: 'sitkaBark' }
+    : group === 'trees' || group === 'packs' ? 'hold' : 'load'));
+  const A = await import(adapterUrl + '?case=b1-deadwood-fail');
+  const a = A.createView25dRenderer();
+  a.mount(element(), { initialFrame: dwFrame });
+  for (let i = 0; i < 6; i++) await flush();
+  const q0 = A.getActiveView25dDiagnostics();
+  ok(mocks.parked.sitkaBark.length === 1 && q0.assets.v2Deadwood[SITKA].state === 'pending' && q0.assets.v2Deadwood['sessile-oak'].state === 'ready' &&
+    q0.assets.v2Deadwood.beech.state === 'ready' && proceduralDeadwood(q0).length === 0 && q0.counts.deadwoodPending === 3,
+    'while only the Sitka V2 bark is outstanding (oak / beech deadwood groups ready), Sitka deadwood stays hidden, not procedural');
+  await mocks.release('sitkaBark', 'fail');
+  const q1 = A.getActiveView25dDiagnostics();
+  const dw = q1.assets.v2Deadwood[SITKA];
+  ok(dw.state === 'failed' && /sitka-spruce-bark/.test(dw.error || '') && q1.sitka.textureGroups.deadwood === 'failed' &&
+    q1.counts.assetStumps === 0 && q1.counts.assetSnags === 0 && q1.counts.assetLogs === 0 && q1.counts.deadwoodPending === 0 &&
+    q1.counts.stumps === 1 && q1.counts.snags === 1 && q1.counts.fallenLogs === 1 && v2SitkaDeadwood(q1) === 0 &&
+    ['stump-body', 'snag', 'fallen-log'].every((n) => proceduralDeadwood(q1).includes(n)) &&
+    q1.assets.v2Deadwood['sessile-oak'].state === 'ready' && q1.assets.v2Deadwood.beech.state === 'ready',
+    `a genuine Sitka V2 deadwood texture failure ("${dw.error}") takes the explicit procedural fallback (stump-body / snag / fallen-log); oak / beech deadwood groups unaffected`);
+  a.destroy();
+  await mocks.release('trees');
+  await mocks.release('packs');
   delete globalThis.Image;
 }
 

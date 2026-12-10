@@ -83,9 +83,13 @@ await withCase('pending', { hold: true }, async ({ G, prims, release }) => {
     'A: both workshop packs start pending while their textures decode');
   const cold = G.buildStandScene(frame, prims);
   ok(cold.counts.workshopStumps === 0 && cold.counts.workshopSnags === 0 && cold.counts.workshopLogs === 0 && cold.counts.workshopSaplings === 0 &&
-    cold.counts.workshopShelters === 0 && cold.counts.stumps === 1 && cold.counts.snags === 1 && cold.counts.fallenLogs === 1 && cold.counts.shelters === 1 &&
+    cold.counts.workshopShelters === 0 && cold.counts.shelters === 1 &&
+    // Sitka Pass 5 Repair 1 (B1): every image is held here, so the V2 deadwood textures are pending too. The V2-species stump,
+    // snag and log are then hidden (stump / snag as invisible pick proxies), never drawn as procedural stand-ins.
+    cold.counts.stumps === 0 && cold.counts.snags === 0 && cold.counts.fallenLogs === 0 && cold.counts.deadwoodPending === 3 &&
+    !cold.meshes.some((m) => ['stump-body', 'stump-cap', 'snag', 'fallen-log'].includes(m.name)) &&
     cold.workshop.deadwood.state === 'pending' && cold.workshop.regen.state === 'pending',
-    'A: pending packs draw nothing; stumps / snags / logs / saplings / shelters keep the existing path meanwhile');
+    'A: pending packs draw nothing; saplings / shelters keep the existing path, and the V2 stump / snag / log wait hidden for their own V2 textures (no procedural flash)');
   cold.dispose();
   release();
   const [dw, rg] = await Promise.all([a.deadwoodPack.whenReady, a.regenPack.whenReady]);
