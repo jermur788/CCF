@@ -9,6 +9,7 @@ internal static class Demo1RectangularWoodland
     /// <summary>
     /// Creates a validated, seeded three-species recipe in whole metres. The cohort has a target Sitka share of
     /// 100 minus the oak and beech percentages. The mature-edge option reserves eight stems within the stocking quota.
+    /// Rack boundaries use the Demo 1 cell-ownership rule, so every in-range width and rack count has a valid grid.
     /// Invalid inputs are rejected by the ordinary Forest Maker recipe validator.
     /// </summary>
     internal static ForestMakerRecipe CreateRecipe(int widthM, int lengthM, int laneCount, int oakPercent,
@@ -18,6 +19,7 @@ internal static class Demo1RectangularWoodland
             oakPercent, beechPercent)
         {
             IncludeMatureEdgeBroadleaves = includeMatureEdgeBroadleaves,
+            RectangularBoundaryCellOwnership = true,
         }.RequireValid();
 
     /// <summary>Starts the validated recipe with the Phase 2 defaults, including standard background deer browsing.</summary>

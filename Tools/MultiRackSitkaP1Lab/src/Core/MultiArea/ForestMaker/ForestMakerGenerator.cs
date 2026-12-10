@@ -156,8 +156,9 @@ internal static class ForestMakerGenerator
         string experimentId = ForestMakerPresets.ExperimentIdFor(recipe, recipeHash);
 
         int totalStems = recipe.TotalStems();
-        LaneBounds[] lanes = LaneRectangles(recipe.WidthMm, recipe.LengthMm, recipe.LaneCount);
-        int[] quotas = ComputeLaneQuotas(totalStems, recipe.WidthMm, recipe.LaneCount);
+        bool ownsCentredCells = recipe.RectangularBoundaryCellOwnership;
+        LaneBounds[] lanes = LaneRectangles(recipe.WidthMm, recipe.LengthMm, recipe.LaneCount, ownsCentredCells);
+        int[] quotas = ComputeLaneQuotas(totalStems, recipe.WidthMm, recipe.LaneCount, ownsCentredCells);
         RequireNonEmptyQuotas(quotas);
         int[] laneSeeds = LaneSeeds(recipe.Seed, recipe.LaneCount);
 
@@ -437,14 +438,19 @@ internal static class ForestMakerGenerator
 
     // ---------------------------------------------------------------- algorithm steps (spec §5.2 rules 1-9 & §5.3)
 
-    /// <summary>Rule 1 (§4): N equal parallel edge-to-edge lanes split along X with integer floor boundaries.</summary>
-    internal static LaneBounds[] LaneRectangles(long widthMm, long lengthMm, int laneCount)
+    /// <summary>
+    /// Rule 1 (§4): N equal parallel edge-to-edge lanes split along X with integer floor boundaries.
+    /// <paramref name="westernRackOwnsCentredCells"/> is the Demo 1 rectangular rule (see <see cref="LaneBoundaryMm"/>);
+    /// false keeps the original floor boundaries exactly.
+    /// </summary>
+    internal static LaneBounds[] LaneRectangles(long widthMm, long lengthMm, int laneCount,
+        bool westernRackOwnsCentredCells = false)
     {
         var lanes = new LaneBounds[laneCount];
         for (int i = 0; i < laneCount; i++)
         {
-            long x0 = i * widthMm / laneCount;
-            long x1 = (i + 1) * widthMm / laneCount;
+            long x0 = LaneBoundaryMm(widthMm, laneCount, i, westernRackOwnsCentredCells);
+            long x1 = LaneBoundaryMm(widthMm, laneCount, i + 1, westernRackOwnsCentredCells);
             char letter = (char)('A' + i);
             string areaId = "MA-" + letter;
             string label = "Lane " + letter;
@@ -477,8 +483,49 @@ internal static class ForestMakerGenerator
         }
     }
 
-    /// <summary>Rule 2: split TotalStems across lanes by largest remainder on lane width; ties go to lower lane index.</summary>
-    internal static int[] ComputeLaneQuotas(int totalStems, long widthMm, int laneCount)
+    /// <summary>
+    /// The X position in millimetres of lane boundary <paramref name="boundaryIndex"/> (0 = west edge, laneCount = east edge).
+    /// Without the Demo 1 rule this is the original floor position i * widthMm / laneCount.
+    /// <para>
+    /// Demo 1 rectangular rule: the engine assigns a grid cell to the rack whose polygon strictly contains the cell centre,
+    /// so a boundary exactly on a 2.5 m light-cell or 0.25 m micro-cell centre would leave that cell in no rack. Such an
+    /// interior boundary is placed 1 mm east instead, so the western rack owns the cell. A 1 mm step never lands on another
+    /// centre of either grid (light centres are multiples of 250 mm; micro centres are 125 mm past one). The outer edges never move.
+    /// </para>
+    /// </summary>
+    internal static long LaneBoundaryMm(long widthMm, int laneCount, int boundaryIndex, bool westernRackOwnsCentredCells)
+    {
+        long x = boundaryIndex * widthMm / laneCount;
+        bool interior = boundaryIndex > 0 && boundaryIndex < laneCount;
+        return westernRackOwnsCentredCells && interior && IsOnCellCentre(x) ? x + 1 : x;
+    }
+
+    /// <summary>
+    /// The Demo 1 counterpart of <see cref="RequireGridAlignment"/>: applies the same rule 7 test to the boundaries that
+    /// <see cref="LaneBoundaryMm"/> actually produces under the Demo 1 rule. It cannot fail for a supported width, and is
+    /// kept so the invariant is checked rather than assumed.
+    /// </summary>
+    internal static void RequireOwnedBoundariesOffCellCentres(long widthMm, int laneCount)
+    {
+        for (int i = 1; i < laneCount; i++)
+        {
+            long x = LaneBoundaryMm(widthMm, laneCount, i, westernRackOwnsCentredCells: true);
+            if (IsOnCellCentre(x))
+                throw new P1Refusal("ForestMakerLaneGridAlignment",
+                    string.Create(CultureInfo.InvariantCulture,
+                        $"owned interior lane boundary {i} at x={x} mm still aligns with a light/micro cell centre line (widthMm={widthMm}, lanes={laneCount})"));
+        }
+    }
+
+    private static bool IsOnCellCentre(long xMm) =>
+        xMm % ForestMakerBounds.LightCellSizeMm == ForestMakerBounds.LightCellHalfMm
+        || xMm % ForestMakerBounds.MicroCellSizeMm == ForestMakerBounds.MicroCellHalfMm;
+
+    /// <summary>
+    /// Rule 2: split TotalStems across lanes by largest remainder on lane width; ties go to lower lane index.
+    /// Lane widths follow <see cref="LaneBoundaryMm"/>, so the Demo 1 rule shares stems by the actual rack widths.
+    /// </summary>
+    internal static int[] ComputeLaneQuotas(int totalStems, long widthMm, int laneCount, bool westernRackOwnsCentredCells = false)
     {
         var floors = new int[laneCount];
         var remainders = new long[laneCount];
@@ -486,8 +533,8 @@ internal static class ForestMakerGenerator
 
         for (int i = 0; i < laneCount; i++)
         {
-            long x0 = i * widthMm / laneCount;
-            long x1 = (i + 1) * widthMm / laneCount;
+            long x0 = LaneBoundaryMm(widthMm, laneCount, i, westernRackOwnsCentredCells);
+            long x1 = LaneBoundaryMm(widthMm, laneCount, i + 1, westernRackOwnsCentredCells);
             long w = x1 - x0;
             long numerator = (long)totalStems * w;
             floors[i] = checked((int)(numerator / widthMm));

@@ -44,14 +44,15 @@ internal sealed record RectangularSurroundAnchors
     }
 
     /// <summary>
-    /// Derives the counter-clockwise outlines and rack ends from the shared integer millimetre layout.
-    /// The entrance projects out from Y = 0. If two rack centres are equally near the midpoint, the lower index wins.
+    /// Derives the counter-clockwise outlines and rack ends from the Demo 1 integer millimetre rack layout, including its
+    /// boundary cell-ownership rule, so they match the generated racks. The entrance projects out from Y = 0. If two rack centres are equally near the midpoint, the lower index wins.
     /// The setback must be finite and positive, enlarge both dimensions at double precision, and be at most 30 m
-    /// (the smallest supported plot side). The gateway width must be finite and positive and fit within its rack
-    /// and the south frontage. The entrance's outer edge lies on the hedge's south edge.
+    /// (the smallest supported plot side). The gateway width must be finite and positive, fit within its rack and the
+    /// south frontage, and give distinct west and east edges at double precision. The entrance's outer edge lies on the
+    /// hedge's south edge.
     /// </summary>
     /// <exception cref="P1Refusal">
-    /// The dimensions or lane grid violate Forest Maker bounds, or the setback or gateway fails the checks above
+    /// The dimensions violate Forest Maker bounds, or the setback or gateway fails the checks above
     /// (<c>RectangularSurroundSetbackOutOfRange</c> or <c>RectangularSurroundGatewayWidthOutOfRange</c>).
     /// </exception>
     internal static RectangularSurroundAnchors Create(int widthM, int lengthM, int laneCount,
@@ -59,14 +60,14 @@ internal sealed record RectangularSurroundAnchors
     {
         ForestMakerBounds.RequireRectangleBounds(widthM, lengthM, laneCount);
         long widthMm = widthM * 1_000L;
-        ForestMakerGenerator.RequireGridAlignment(widthMm, laneCount);
+        ForestMakerGenerator.RequireOwnedBoundariesOffCellCentres(widthMm, laneCount);
 
         if (!double.IsFinite(setbackMetres) || setbackMetres <= 0 || setbackMetres > MaxSetbackMetres
             || widthM + setbackMetres <= widthM || lengthM + setbackMetres <= lengthM)
             throw new P1Refusal("RectangularSurroundSetbackOutOfRange",
                 "setbackMetres must be finite, positive, at most 30 m, and extend beyond every boundary edge");
 
-        var lanes = ForestMakerGenerator.LaneRectangles(widthMm, lengthM * 1_000L, laneCount);
+        var lanes = ForestMakerGenerator.LaneRectangles(widthMm, lengthM * 1_000L, laneCount, westernRackOwnsCentredCells: true);
         var rackEnds = new RectangularRackEnds[laneCount];
         int entranceRack = 0;
         long nearestDistance = long.MaxValue;
@@ -85,10 +86,13 @@ internal sealed record RectangularSurroundAnchors
 
         var rack = lanes[entranceRack];
         double rackWidthMetres = (rack.X1Mm - rack.X0Mm) / 1_000.0;
+        double gatewayCentreX = rackEnds[entranceRack].South.X;
         if (!double.IsFinite(gatewayWidthMetres) || gatewayWidthMetres <= 0
-            || gatewayWidthMetres > rackWidthMetres || gatewayWidthMetres > widthM)
+            || gatewayWidthMetres > rackWidthMetres || gatewayWidthMetres > widthM
+            // A tiny positive width can vanish when halved and added to the centre, leaving coincident edges.
+            || gatewayCentreX - gatewayWidthMetres / 2 == gatewayCentreX + gatewayWidthMetres / 2)
             throw new P1Refusal("RectangularSurroundGatewayWidthOutOfRange",
-                "gatewayWidthMetres must be finite, positive, and fit in its rack and the south frontage");
+                "gatewayWidthMetres must be finite, positive, fit in its rack and the south frontage, and give distinct edges");
 
         var entrance = new RectangularEntrance(entranceRack, rackEnds[entranceRack].South, gatewayWidthMetres, setbackMetres);
         return new RectangularSurroundAnchors(widthM, lengthM, setbackMetres, entrance, rackEnds);
