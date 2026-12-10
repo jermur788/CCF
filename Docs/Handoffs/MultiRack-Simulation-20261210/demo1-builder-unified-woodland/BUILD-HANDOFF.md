@@ -200,3 +200,112 @@ All `src` and `tests` paths are under `Tools/MultiRackSitkaP1Lab/`.
 - **Visual coverage.** The 2.5D surround for the Demo 1 woodland was captured once at the default camera. The gateway and hedge positions are verified numerically, not by close-up visual inspection at all four sizes.
 - **Shift+number change.** Shift+number now follows the visible lens bar, so in Demo 1 Shift+2 is Regeneration (previously Trees). Scenario 2+ keeps 1–4 in the order Woodland, Regeneration, Harvesting, Habitat.
 - **Owner review needed.** Not yet independently reviewed or owner-playtested.
+
+---
+
+## Repair 1 (independent review NEEDS CHANGES on `3317682f`)
+
+**Review:** `INDEPENDENT-REVIEW.md` on `origin/review/multi-2d-demo1-builder-unified-woodland-v1` (`967e2e39`). It was read only; the review branch was not checked out, edited or pushed.
+**Repair code commit:** `49146d1e403413844208bf8a8e6a2bd8b1beaac7`. It sits on top of `3317682f`, with no rewrite and no force-push. This section is committed on top of it in a docs-only commit. The final pushed HEAD is that docs commit, and the coordinator reply gives its SHA.
+**Base unchanged:** `17025bd3`. `origin/integration/2d-sim` = `17025bd3`, `origin/main` = `bdeb6a32`, both untouched.
+
+### Findings addressed
+
+1. **Replay reopened Stage 5 in the advanced woodland (Major). Fixed.**
+   - The new pure helper `tutorial/curriculum.js scenarioOnePlan()` resolves Replay to Stage 1 *before* the five stage records are cleared.
+   - `tutorial/runner.js chooseScenarioOne()` uses that plan. It passes the starter with `freshReplay: true`, so `createStarterQuietly` skips the same-recipe early return for Replay only. The flag is never posted; only the listed recipe fields are sent.
+   - The existing unsaved-work guard still applies: `state.hasUnsavedProgress` → `createStarterWoodland` → discard confirmation.
+   - `checks.js` is unchanged.
+   - In Demo 1, that starter dialog now hides the older choice list (`#woodland-choices`, `#woodland-intro`). It showed irregular shapes, moisture painting, deer and six species while the guard was open.
+2. **Demo 1 showed a live monetary quote (Major). Fixed, config-driven.**
+   - `store.js` now has `SCENARIO_SCOPES.*.money`, `scopeShowsMoney()` and `workPlanCopy()`.
+   - In Demo 1:
+     - the Work Plan stages read **Mark → Review → Approve → Execute** and the heading reads **Impact on the stand**;
+     - the metrics are Fell count and basal area only, with no "Contractor cost / income / cash / Not quoted" rows;
+     - **Prune All Eligible Crop Trees** shows only the eligible count, with no contractor cost, rate or landowner time;
+     - History drops the "Timber and money / €0" card;
+     - the Scenario 1 and controls copy no longer mention quotes ("Review the plan, then approve.").
+   - Scenario 2+ keeps today's wording through the same config. No engine code was deleted.
+   - Grep sweep: the only other € text is in the tree-card timber rows for Scots pine and native broadleaves, and in the native-species planting note. Demo 1 never shows either (species scoped out).
+3. **Create stayed enabled against a stale preview (Major). Fixed.**
+   - Pure tracker in `store.js`: `demo1PreviewTracker`, `demo1MarkChanged`, `demo1AcceptPreview`, `demo1SubmittableRequest`.
+   - Any input bumps the sequence and drops the preview *at change time*. Create disables, the figures blank, the summary reads "Updating the preview…" and the plan greys.
+   - Only the reply matching the latest sequence is accepted.
+   - Create posts exactly the request that preview answered, or nothing if the form no longer matches.
+   - Test R3 fails against the old behaviour: the helpers did not exist, and it checks the change-time ordering and the absence of `++demo1.seq`.
+4. **Four new CSS values bypassed the theme tokens (Major). Fixed.**
+   - The CSSOM bridge is removed: `applyStandPaletteTokens` and `STAND_PALETTE_TOKENS` are gone, along with the `MG_COLOURS` and `SURROUND_ENTRANCE` imports and the call in `main.js`.
+   - The plan hedge is `--panel-3` on a `--map-area-outline` edge, and the entrance path is `--muted`.
+   - The Map Key Habitat Tree ring is `--panel-3` on a `--muted` edge; the Crop candidate ring stays `--crop`.
+   - The colour test no longer has an allowlist. Every `var()` must be defined in the `multi.css` `:root` baseline. C02 fails if `--stand-*`, `--surround-*` or any `style.setProperty('--…')` bridge reappears, and R4 self-tests that guard.
+5. **30 m width / 8 racks lost the hedge (Minor). Fixed inside the fence.**
+   - `MultiApi.Demo1Builder.cs` offers Core the gateway widths 4.0, 3.5, 3.0, 2.5 and 2.0 m. It retries only on `RectangularSurroundGatewayWidthOutOfRange`, and Core validates every value.
+   - 30 × 60 / 8 now gets Core anchors with a narrower gateway, and a note explains it. The 2.5D surround uses that gateway, with no legacy fallback.
+   - If Core refused every width, the plan would still draw the hedge round the plot, without a gateway.
+6. **Engine "laneCount" text shown (Minor). Fixed.**
+   - `demo1ValidateForm` checks typed values against Core's option bounds before any request ("Racks must be between 2 and 8.").
+   - `demo1RefusalText` maps Core refusal codes to player copy and turns any remaining "lane" wording into "racks".
+
+### Files changed in Repair 1 (all under `Tools/MultiRackSitkaP1Lab/`)
+
+- `src/Ui/MultiApi.Demo1Builder.cs`
+- `src/Ui/multi/`: `store.js`, `dialogs/woodland.js`, `panels/work-plan.js`, `panels/time-history.js`, `tutorial/runner.js`, `tutorial/curriculum.js`, `tutorial/lessons/01-reading-releasing.js`, `tutorial/lessons/controls.js`, `map/map-key.js`, `map/view25d/adapter.js`, `main.js`, `multi.css`, `multi.html`
+- `tests/demo1-builder/demo1-builder.test.mjs`, `tests/demo1-builder/demo1-api-contract.mjs`
+
+### Verification after Repair 1 (observed)
+
+Toolchain:
+
+| Tool | Version / path |
+|---|---|
+| Linux node | `/home/jer/.local/node/bin/node`, v22.22.1 (`NODE_OPTIONS=--no-warnings`) |
+| dotnet | `/home/jer/.dotnet/dotnet`, 8.0.134 |
+| Edge re-check | headless Edge over CDP, driven by Windows node v26.13.1 |
+
+My servers used OS-assigned ports (for example 40005 and 44049). Ports 33767, 43649 and 46593 were never touched.
+
+| Check | Result |
+|---|---|
+| Release build | **0 Warning(s), 0 Error(s)** |
+| `module-graph.mjs` | **PASS, 41 modules**, acyclic, 1 module script tag |
+| `demo1-builder.test.mjs` | **28 passed, 0 failed** (22 before; R1–R6 added, and C01/C02/W02/U03/S04/D02 updated) |
+| `demo1-api-contract.mjs` (live Release server) | **47 passed, 0 failed** (45 before; adds 30 m / 8 Core gateway plus surround, and the 9-racks refusal code) |
+| Shortcuts / disposition-undo / runtime-guard | **40/40** |
+| Candidate cycling | **73** |
+| Scenario 1 stages | **20 groups** |
+| Intro contract | **142/142** |
+| Encyclopedia | **29** |
+| Theme | **26** |
+| Turntable | **47** |
+| Realistic trees / Sitka Pass 5 | **25 / 38** |
+| Slice runner (`SKIP_DRIVE=1`) | **OVERALL PASS 27/27** |
+| Woodland picker | 12/13, A5 only, **pre-existing** (identical on base `17025bd3`) |
+| `geometry.js` + `assets/` | byte-identical to base (SHA-256 `3d792edb…4f24` both, empty diff) |
+| `pack-trees.py --check` | **NOT RUN** (workshop drive still unavailable) |
+| `git diff --check` / `--cached --check` | clean |
+| `.p0ref` SHA-256 | `9a99f781…34b3` before and after |
+| Fence audit `17025bd3..HEAD` | 32 paths, **0 outside the allowed set** |
+| Stray processes | none of mine (Edge profiles closed, servers stopped) |
+
+**Edge re-check of findings 1–4 and 6 (`repair-check`, 24/24 PASS, 1280×720):**
+
+- **F4.** No colour variables are injected on `<html>`. In mist-ink, ink, dark-graphite and spruce-forest, the computed hedge stroke equals `--panel-3`, its edge equals `--map-area-outline` and the path fill equals `--muted`.
+- **F3.** In the same tick as typing 120 × 120, Create is disabled, the figures are cleared and the plan is greyed. After Core replies (3,024 trees) Create stays disabled with the alert note. Changing straight back also disables at once, and Create re-enables only when the matching 60 × 80 reply (1,008 trees) arrives.
+- **F6.** Typing 9 racks shows "Racks must be between 2 and 8." with Create disabled.
+- **F2.** With a created Preset 1 woodland, Money off and the Work Plan open:
+  - the stages read Mark/Review/Approve/Execute and the heading "Impact on the stand";
+  - the metrics are Fell count and basal area only;
+  - the batch prune reads "0 eligible Crop Trees";
+  - the whole visible page text has no €, quote, contractor, rate, cash or income, with History open as well.
+- **F1.** The setup was a Scenario 1 starter advanced to Year 2 (unsaved), with seeded completion of all five stages using their real step ids and Stage 5 active.
+  - The Starting Menu showed **Replay Scenario 1**, and the unlock was stored.
+  - The existing unsaved-work guard asked first. After confirming, there was a new session at **Year 0** on the 40 × 40 / 2-rack starter, the active lesson was **`01-reading-releasing`**, and the unlock survived.
+
+The layout check ran again on the repaired build: **52/52 PASS** (1280×720 and 1920×1080; default, all four themes and the unsaved choice; zero scrolling).
+
+### Still unfixed or untested
+
+- `pack-trees.py --check` is still not run, because the workshop drive is unavailable. Packed-asset byte equality was verified instead.
+- The F1 check seeds Scenario 1 completion in browser storage. An unseeded five-stage playthrough was not performed.
+- The 2.5D close-up of the narrower gateway (30 m / 8) was checked numerically (surround layout uses Core's gateway), not by screenshot.
+- The full four-lens Scenario 2+ browser flow (where money returns) was not exercised; it is covered by config unit tests only.
