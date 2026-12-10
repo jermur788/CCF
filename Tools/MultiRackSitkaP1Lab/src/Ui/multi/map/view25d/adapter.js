@@ -11,7 +11,7 @@ import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIn
 import { buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { competitorToggleFor } from './competitor-badges.js';
-import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, INSPECTION_ORDER, VIEW_MODES, applyCameraStep, blockingTreeIds, cameraKeyStep, createInspectionLayer, createMaterialFader, createStandTreeHider, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs, shortestAngleDelta } from './turntable.js';
+import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, VIEW_MODES, applyCameraStep, blockingTreeIds, cameraKeyStep, createInspectionLayer, createMaterialFader, createStandTreeHider, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs, shortestAngleDelta } from './turntable.js';
 
 const DEFAULT_POLAR_RAD = (40 * Math.PI) / 180; // ~40 deg off vertical (within 35-45 deg requirement)
 const DEFAULT_AZIMUTH_RAD = (22 * Math.PI) / 180;
@@ -481,6 +481,9 @@ export function createView25dRenderer() {
     const t0 = performance.now();
     updateAssetLod();
     updateOverlayPlacement();
+    if (inspection && inspection.layer && typeof inspection.layer.renderOffscreen === 'function') {
+      inspection.layer.renderOffscreen(renderer, camera);
+    }
     renderer.render(scene, camera);
     lastRenderMs = performance.now() - t0;
     renderCount += 1;
@@ -1295,8 +1298,7 @@ export function createView25dRenderer() {
     });
     scene.add(ins.layer.group);
     // Only the management marks fade as a whole; everything else in the stand and the countryside is kept as drawn.
-    ins.fader = createMaterialFader([currentBuild.rootGroup],
-      { keep: (obj) => !isInspectionMarkObject(obj), renderOrder: INSPECTION_ORDER.background });
+    ins.fader = createMaterialFader([currentBuild.rootGroup], { keep: (obj) => !isInspectionMarkObject(obj) });
     ins.hider = createStandTreeHider({ standBatches: currentBuild.pickableTreeMeshes, assetLayer: currentBuild.assetLayer });
     ins.attachments += 1;
     refreshInspectionBlockers(ins, true);
@@ -1532,6 +1534,7 @@ export function createView25dRenderer() {
       ins.fader.setAmount(0.5);
       ins.layer.setProgress(0.5);
       try {
+        if (typeof ins.layer.warmShaders === 'function') ins.layer.warmShaders(renderer, camera);
         renderer.compile(scene, camera);
       } catch {
         // a failed warm-up only means the first flight compiles as before
@@ -1567,8 +1570,12 @@ export function createView25dRenderer() {
     if (camera && camera.view && camera.view.enabled) camera.clearViewOffset();
     if (camera && controls && ins.keepCamera) {
       // Stand view: the camera stays exactly where it is. Only the orbit point is slid along the line of sight onto the ground
-      // (invisible), so the stand view's ground snap never shifts the picture after the close.
+      // (invisible), so the stand view's ground snap never shifts the picture after the close. Sync `overhead` and the polar
+      // clamp to the actual angle the player ended on so tilting out of overhead mode never leaves `overhead` stale.
       settleTargetOnGround();
+      const isNowOverhead = polarNow().phi < MIN_POLAR_RAD * 0.5;
+      overhead = isNowOverhead;
+      controls.minPolarAngle = isNowOverhead ? OVERHEAD_POLAR_RAD : MIN_POLAR_RAD;
       skipChangeDraw = true;
       try { controls.update(); } finally { skipChangeDraw = false; }
       camera.updateMatrixWorld();

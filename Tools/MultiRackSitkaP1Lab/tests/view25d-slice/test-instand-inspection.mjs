@@ -258,9 +258,9 @@ const z1 = d().camera.zoom;
 a.stepCropInspectionCamera('+', {});
 ok(d().camera.zoom > z1, 'plus zooms in');
 ok(a.setCropInspectionGhost('firm') && a.setCropInspectionGhost('nope') === false && a.getCropInspectionState().ghostStrength === 'firm', 'ghost strength switches to Firm 55%');
-let ghostOpacity = null;
-groupNamed('crop-inspection').traverse((o) => { if (o.renderOrder === 34) ghostOpacity = o.material.opacity; });
-ok(ghostOpacity === null || ghostOpacity === GHOST_OPACITY.firm, 'ghost silhouettes now draw at 55 %');
+const composite = groupNamed('crop-inspection').children.find((o) => o.renderOrder === INSPECTION_ORDER.ghostColour);
+ok(composite && composite.visible && composite.material.opacity === GHOST_OPACITY.firm
+  && composite.material.uniforms.uGhostOpacity.value === GHOST_OPACITY.firm, 'ghost silhouettes now draw at 55 %');
 const targetWhole = d().camera.target[1];
 const polarWhole = d().camera.polarAngleDeg;
 ok(a.setCropInspectionView(VIEW_MODES.floorCloseUp) && Math.abs(d().camera.target[0] - CROP_X) < 0.01 && Math.abs(d().camera.target[2] + CROP_Z) < 0.01 && d().camera.target[1] < 2,
@@ -437,7 +437,7 @@ ok(camState() === cam3 && sameAs({ ...before3, materials: shared3, visible: new 
   let trunk = null;
   standRoot().traverse((o) => { if (!trunk && /^trunk:/.test(o.name) && o.visible) trunk = o; });
   const fadingOpacities = [];
-  groupNamed('crop-inspection').traverse((o) => { if (o.renderOrder === INSPECTION_ORDER.ghostColour && o.visible && o.count > 0) fadingOpacities.push(o.material.opacity); });
+  groupNamed('crop-inspection').traverse((o) => { if (o.renderOrder === INSPECTION_ORDER.ghostColour && o.visible) fadingOpacities.push(o.material.opacity); });
   const p = a.getCropInspectionState().progress;
   ok(trunk && trunk.material.opacity === 1 && trunk.renderOrder === 0 && fadingOpacities.length > 0 && p > 0 && p < 1
     && fadingOpacities.every((o) => o < 1 && o > GHOST_OPACITY.subtle),
@@ -461,6 +461,20 @@ ok(camState() === cam3 && sameAs({ ...before3, materials: shared3, visible: new 
     'other racks drawn mid-inspection: closed at once (reason "stand-changed"), camera restored');
   a.render(frameOf(6));
   await flush();
+}
+
+// (e) Tilting out of Overhead during a 2.5D keepCamera inspection updates overhead flag and minPolarAngle on close.
+{
+  a.setCamera({ kind: 'overhead', on: true });
+  await new Promise((r) => setTimeout(r, 470));
+  ok(d().camera.overhead === true && d().camera.polarAngleDeg < 1, 'entered overhead before opening inspection');
+  a.openCropInspection(spec());
+  for (let i = 0; i < 8; i++) a.stepCropInspectionCamera('ArrowDown', {});
+  ok(d().camera.polarAngleDeg > 30, `tilted down to ${d().camera.polarAngleDeg.toFixed(1)} deg while inspecting`);
+  a.closeCropInspection({ immediate: true });
+  await flush();
+  ok(d().camera.overhead === false && d().cropInspection.controls.minPolarAngle > 0.05,
+    'after tilting down from overhead in 2.5D inspection, close syncs overhead=false and restores normal minPolarAngle');
 }
 
 // ---- 7. 20 open / close cycles ----------------------------------------------------------------------------------------

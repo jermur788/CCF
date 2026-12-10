@@ -22,7 +22,7 @@
 //      adapter.js. Every geometry and material it creates is registered with one resource tracker and released exactly once.
 //
 // This module imports only the vendored Three.js (no OrbitControls, no renderer, no canvas).
-import { BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, Group, InstancedMesh, LineBasicMaterial, LineLoop, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Vector2 } from './vendor/three.module.min.js';
+import { BufferGeometry, Color, CylinderGeometry, DepthFormat, DepthTexture, DirectionalLight, Float32BufferAttribute, GLSL3, Group, HalfFloatType, HemisphereLight, InstancedMesh, LineBasicMaterial, LineLoop, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, NearestFilter, NoBlending, PlaneGeometry, Scene, ShaderMaterial, UnsignedByteType, UnsignedIntType, Vector2, WebGLRenderTarget } from './vendor/three.module.min.js';
 
 // ---- Display constants ---------------------------------------------------------------------------------------------------
 
@@ -38,10 +38,24 @@ export const GHOST_OPACITY = Object.freeze({ subtle: 0.25, medium: 0.4, firm: 0.
 export const GHOST_STRENGTHS = Object.freeze(['subtle', 'medium', 'firm']);
 export const DEFAULT_GHOST_STRENGTH = 'subtle';
 export const GHOST_LABELS = Object.freeze({ subtle: 'Subtle 25%', medium: 'Medium 40%', firm: 'Firm 55%' });
-// The see-through look (addGhostEdge): from `start` to `end` of the way out from a tree's centre line towards its own edge
-// (sideways across the view, as a share of its width at that height) its opacity rises to edgeOpacity, so each tree keeps a
-// solid outline band in its own colour; the middle is lifted `lift` of the way towards white, a lighter shade of the same colour.
-export const GHOST_EDGE = Object.freeze({ start: 0.68, end: 0.92, edgeOpacity: 1, lift: 0.15 });
+// The see-through silhouette look (per-tree offscreen ID + depth + lit-colour pass):
+// - each tree's crown and trunk get their own unique per-instance ID, so overlapping see-through trees draw separate
+//   individual contours (never a shared border round the group);
+// - crown outlines use a neighborhood context filter (contextRadiusPx / outsideThreshold) so internal 1-2 px gaps between
+//   needle cards never speckle while the outer crown contour (sides, top apex, skirt, and overlap boundaries) stays crisp;
+// - trunks get a dedicated bark-coloured edge pass so thin stems remain legible at every zoom;
+// - the interior keeps each tree's own hue (chroma-preserving brightness lift rather than linear white washout), and shadowed
+//   outlines lift proportionally in the tree's own hue up to edgeMinLuma so dark conifers read over dark background forest.
+export const GHOST_EDGE = Object.freeze({
+  crownRadiusPx: 1.85,
+  trunkRadiusPx: 1.5,
+  contextRadiusPx: 4.5,
+  outsideThreshold: 0.30,
+  edgeOpacity: Object.freeze({ subtle: 0.88, medium: 0.94, firm: 1.0 }),
+  interiorBrightness: 1.55,
+  edgeMinLuma: 0.095,
+  edgeMaxBoost: 4.5,
+});
 
 // The two camera framings. Whole trees fits the tallest tree; Floor close-up fills the view with the floor and lets tall tops
 // run off the top edge.
@@ -794,117 +808,322 @@ export function createStandTreeHider(options = {}) {
   };
 }
 
-// The see-through look of a ghost (near neighbours and trees in the way): each tree keeps its own colours, its middle turns a
-// lighter shade and see-through (the ghost strength), and a band along its own left and right edges as seen from the camera -
-// trunk sides and crown sides alike - stays solid in its own colour, so every tree keeps a clear outline of its own, even where
-// trees overlap. The band comes from the tree's shape, not its leaf cards: for each point, its sideways distance from the
-// tree's own centre line (across the view) over the tree's width at that height (radialProfileOf, measured once from the
-// model). Straight down it becomes a ring round each crown. Added after any shader change the material already has.
-// edge: { start, end, opacity, lift } uniform objects (the strength changes without a new shader); profile: radialProfileOf().
-export const GHOST_PROFILE_BINS = 12;
-export const GHOST_PROFILE_PERCENTILE = 0.8;
-const GHOST_EDGE_VERTEX = [
-  '#include <project_vertex>',
-  '{',
-  '  vec3 ghostCam = ( vec4( 0.0, 0.0, 1.0, 0.0 ) * viewMatrix ).xyz;',
-  '  mat3 ghostM = mat3( modelMatrix );',
-  '  #ifdef USE_INSTANCING',
-  '    ghostM = ghostM * mat3( instanceMatrix );',
+// ---- Per-tree silhouette shaders for see-through trees (near neighbours and trees in the way) ----------------------------
+// Every see-through tree is rendered into two offscreen targets matching the stand camera:
+//   1. colorRT (+ depthTexture): lit own-colour RGB using the stand's exact materials (opaque, depth-buffered, so internal
+//      leaf cards never pile up into double haze) plus exact clip-space depth;
+//   2. idRT (NearestFilter): unique per-instance ID (R, G) and a trunk flag (B = 1 for trunk, 0 for crown) using
+//      gl_InstanceID + uIdBase — zero mutation of the stand's shared BufferGeometry.
+// One fullscreen composite quad in the main scene (renderOrder = ghostColour, depthTest = true, depthWrite = false) sets
+// gl_FragDepth from colorRT's depthTexture so solid trees (Crop Tree, competitors, distant stand) occlude see-through trees
+// and their outlines cleanly, while every individual see-through tree (and its trunk) gets a crisp own-colour contour that
+// separates overlapping trees without merging them into a shared border and without needle-card pinhole speckle.
+const GHOST_ID_VERTEX = [
+  '#ifdef USE_ALPHA_MAP',
+  '  out vec2 vMapUv;',
+  '#endif',
+  'flat out vec4 vGhostId;',
+  'uniform float uIdBase;',
+  'uniform float uIsTrunk;',
+  'void main() {',
+  '  #ifdef USE_ALPHA_MAP',
+  '    vMapUv = uv;',
   '  #endif',
-  '  vec2 ghostDir = ( transpose( ghostM ) * ghostCam ).xz;',
-  '  float ghostLen = length( ghostDir );',
-  '  vec2 ghostOff = position.xz - uGhostCentre;',
-  '  float ghostT = clamp( ( position.y - uGhostYMin ) / max( uGhostYMax - uGhostYMin, 1e-5 ), 0.0, 1.0 ) * float( GHOST_BINS - 1 );',
-  '  int ghostI = int( floor( ghostT ) );',
-  '  int ghostJ = min( ghostI + 1, GHOST_BINS - 1 );',
-  '  float ghostR = max( mix( uGhostProfile[ ghostI ], uGhostProfile[ ghostJ ], fract( ghostT ) ), 1e-5 );',
-  '  vGhostSide = ghostLen > 0.05 ? abs( dot( ghostOff, vec2( -ghostDir.y, ghostDir.x ) / ghostLen ) ) / ghostR : length( ghostOff ) / ghostR;',
+  '  int code = int( uIdBase + 0.5 ) + gl_InstanceID;',
+  '  float lo = float( code & 255 ) / 255.0;',
+  '  float hi = float( ( code >> 8 ) & 255 ) / 255.0;',
+  '  vGhostId = vec4( lo, hi, uIsTrunk, 1.0 );',
+  '  vec4 mvPosition = vec4( position, 1.0 );',
+  '  #ifdef USE_INSTANCING',
+  '    mvPosition = instanceMatrix * mvPosition;',
+  '  #endif',
+  '  gl_Position = projectionMatrix * modelViewMatrix * mvPosition;',
   '}',
 ].join('\n');
-const GHOST_EDGE_FRAGMENT = [
-  '{',
-  '  float ghostEdge = smoothstep( uGhostEdgeStart, uGhostEdgeEnd, vGhostSide );',
-  '  outgoingLight = mix( outgoingLight, vec3( 1.0 ) - ( vec3( 1.0 ) - outgoingLight ) * ( 1.0 - uGhostLift ), 1.0 - ghostEdge );',
-  '  diffuseColor.a = ( diffuseColor.a / max( opacity, 1e-4 ) ) * mix( opacity, uGhostEdgeOpacity, ghostEdge );',
+
+const GHOST_ID_FRAGMENT = [
+  '#ifdef USE_ALPHA_MAP',
+  '  in vec2 vMapUv;',
+  '  uniform sampler2D uMap;',
+  '  uniform float uAlphaTest;',
+  '#endif',
+  'flat in vec4 vGhostId;',
+  'layout(location = 0) out vec4 fragColor;',
+  'void main() {',
+  '  #ifdef USE_ALPHA_MAP',
+  '    if ( texture( uMap, vMapUv ).a < uAlphaTest ) discard;',
+  '  #endif',
+  '  fragColor = vGhostId;',
   '}',
-  '#include <opaque_fragment>',
 ].join('\n');
-// Width profile of a model: { centre: [x, z], yMin, yMax, radii: Float32Array(GHOST_PROFILE_BINS) } - how far out the model
-// reaches (from its own centre line) in each height band of its local space; empty bands borrow their neighbours'.
-export function radialProfileOf(geometry) {
-  const pos = geometry && typeof geometry.getAttribute === 'function' ? geometry.getAttribute('position') : null;
-  const radii = new Float32Array(GHOST_PROFILE_BINS);
-  if (!pos || pos.count === 0) return { centre: [0, 0], yMin: 0, yMax: 1, radii: radii.fill(1) };
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (let i = 0; i < pos.count; i += 1) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    if (x < minX) minX = x; if (x > maxX) maxX = x;
-    if (y < minY) minY = y; if (y > maxY) maxY = y;
-    if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
-  }
-  // The centre line is the model's own origin (tree models stand on their trunk) when it lies well inside the model, else the
-  // middle of its extent.
-  const inside = (v, lo, hi) => v > lo + (hi - lo) * 0.25 && v < hi - (hi - lo) * 0.25;
-  const onOrigin = inside(0, minX, maxX) && inside(0, minZ, maxZ);
-  const cx = onOrigin ? 0 : (minX + maxX) / 2;
-  const cz = onOrigin ? 0 : (minZ + maxZ) / 2;
-  const span = Math.max(maxY - minY, 1e-6);
-  // The width at each height is where most of the model ends (the 80th percentile of its points' distances from the centre
-  // line), not its single widest point: leaf cards reach well past the needles drawn on them.
-  const seen = new Uint8Array(GHOST_PROFILE_BINS);
-  const byBin = Array.from({ length: GHOST_PROFILE_BINS }, () => []);
-  for (let i = 0; i < pos.count; i += 1) {
-    const b = Math.min(GHOST_PROFILE_BINS - 1, Math.max(0, Math.round(((pos.getY(i) - minY) / span) * (GHOST_PROFILE_BINS - 1))));
-    byBin[b].push(Math.hypot(pos.getX(i) - cx, pos.getZ(i) - cz));
-    seen[b] = 1;
-  }
-  for (let b = 0; b < GHOST_PROFILE_BINS; b += 1) {
-    const rs = byBin[b].sort((p, q) => p - q);
-    if (rs.length) radii[b] = rs[Math.min(rs.length - 1, Math.floor(rs.length * GHOST_PROFILE_PERCENTILE))];
-  }
-  const widest = Math.max(...radii, 1e-6);
-  for (let b = 0; b < GHOST_PROFILE_BINS; b += 1) {
-    if (seen[b]) continue;
-    let lo = b - 1;
-    while (lo >= 0 && !seen[lo]) lo -= 1;
-    let hi = b + 1;
-    while (hi < GHOST_PROFILE_BINS && !seen[hi]) hi += 1;
-    radii[b] = Math.max(lo >= 0 ? radii[lo] : 0, hi < GHOST_PROFILE_BINS ? radii[hi] : 0);
-  }
-  for (let b = 0; b < GHOST_PROFILE_BINS; b += 1) radii[b] = Math.max(radii[b], widest * 0.02);
-  return { centre: [cx, cz], yMin: minY, yMax: maxY, radii };
+
+export function createGhostIdMaterial(original, idBase, isTrunk) {
+  const hasAlphaMap = Boolean(original && original.map && original.alphaTest > 0);
+  const defines = hasAlphaMap ? { USE_ALPHA_MAP: '' } : {};
+  const m = new ShaderMaterial({
+    glslVersion: GLSL3,
+    defines,
+    uniforms: {
+      uIdBase: { value: idBase },
+      uIsTrunk: { value: isTrunk ? 1.0 : 0.0 },
+      uMap: { value: hasAlphaMap ? original.map : null },
+      uAlphaTest: { value: hasAlphaMap ? original.alphaTest : 0.0 },
+    },
+    vertexShader: GHOST_ID_VERTEX,
+    fragmentShader: GHOST_ID_FRAGMENT,
+    side: original ? original.side : 0,
+    depthTest: true,
+    depthWrite: true,
+    transparent: false,
+    blending: NoBlending,
+  });
+  m.name = 'inspection-ghost-id:' + (original && (original.name || original.type) ? (original.name || original.type) : 'mesh');
+  return m;
 }
-export function addGhostEdge(material, edge, profile) {
-  if (!material || !material.isMaterial || !profile) return false;
-  const base = material.onBeforeCompile;
-  const baseKey = material.customProgramCacheKey;
-  const shape = {
-    centre: { value: new Vector2(profile.centre[0], profile.centre[1]) },
-    yMin: { value: profile.yMin },
-    yMax: { value: profile.yMax },
-    radii: { value: Array.from(profile.radii) },
-  };
-  material.onBeforeCompile = (shader, renderer) => {
-    if (typeof base === 'function') base.call(material, shader, renderer);
-    if (!shader.fragmentShader.includes('#include <opaque_fragment>') || !shader.vertexShader.includes('#include <project_vertex>')) return;
-    shader.uniforms.uGhostEdgeStart = edge.start;
-    shader.uniforms.uGhostEdgeEnd = edge.end;
-    shader.uniforms.uGhostEdgeOpacity = edge.opacity;
-    shader.uniforms.uGhostLift = edge.lift;
-    shader.uniforms.uGhostCentre = shape.centre;
-    shader.uniforms.uGhostYMin = shape.yMin;
-    shader.uniforms.uGhostYMax = shape.yMax;
-    shader.uniforms.uGhostProfile = shape.radii;
-    shader.vertexShader = '#define GHOST_BINS ' + GHOST_PROFILE_BINS + '\nuniform vec2 uGhostCentre;\nuniform float uGhostYMin;\nuniform float uGhostYMax;\n'
-      + 'uniform float uGhostProfile[ GHOST_BINS ];\nvarying float vGhostSide;\n'
-      + shader.vertexShader.replace('#include <project_vertex>', GHOST_EDGE_VERTEX);
-    shader.fragmentShader = 'uniform float uGhostEdgeStart;\nuniform float uGhostEdgeEnd;\nuniform float uGhostEdgeOpacity;\nuniform float uGhostLift;\n'
-      + 'varying float vGhostSide;\n'
-      + shader.fragmentShader.replace('#include <opaque_fragment>', GHOST_EDGE_FRAGMENT);
-  };
-  material.customProgramCacheKey = () => (typeof baseKey === 'function' ? String(baseKey.call(material)) : '') + '|ccf-ghost-edge-2';
-  material.needsUpdate = true;
-  return true;
+
+const GHOST_COMPOSITE_VERTEX = [
+  'out vec2 vUv;',
+  'void main() {',
+  '  vUv = uv;',
+  '  gl_Position = vec4( position.xy, 0.0, 1.0 );',
+  '}',
+].join('\n');
+
+const GHOST_COMPOSITE_FRAGMENT = [
+  'in vec2 vUv;',
+  'uniform sampler2D uColorTex;',
+  'uniform sampler2D uIdTex;',
+  'uniform sampler2D uDepthTex;',
+  'uniform vec2 uTexelCss;',
+  'uniform float uProgress;',
+  'uniform float uGhostOpacity;',
+  'uniform float uEdgeOpacity;',
+  'uniform float uCrownRadiusPx;',
+  'uniform float uTrunkRadiusPx;',
+  'uniform float uContextRadiusPx;',
+  'uniform float uOutsideThreshold;',
+  'uniform float uInteriorBrightness;',
+  'uniform float uEdgeMinLuma;',
+  'uniform float uEdgeMaxBoost;',
+  'layout(location = 0) out vec4 fragColor;',
+  '',
+  'const vec2 DIRS8[8] = vec2[8](',
+  '  vec2( 1.0, 0.0 ), vec2( 0.7071, 0.7071 ), vec2( 0.0, 1.0 ), vec2( -0.7071, 0.7071 ),',
+  '  vec2( -1.0, 0.0 ), vec2( -0.7071, -0.7071 ), vec2( 0.0, -1.0 ), vec2( 0.7071, -0.7071 )',
+  ');',
+  '',
+  'bool sameTree( vec4 a, vec4 b ) {',
+  '  return a.a > 0.5 && b.a > 0.5 && abs( a.r - b.r ) < 0.002 && abs( a.g - b.g ) < 0.002;',
+  '}',
+  'bool samePart( vec4 a, vec4 b ) {',
+  '  return sameTree( a, b ) && abs( a.b - b.b ) < 0.25;',
+  '}',
+  'float lumaOf( vec3 c ) {',
+  '  return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );',
+  '}',
+  '// Keep every tree in its exact own hue while lifting dark shadowed pixels enough to read over dark background forest.',
+  'vec3 ownOutlineColor( vec3 linCol, bool isTrunk ) {',
+  '  float l = lumaOf( linCol );',
+  '  float minL = isTrunk ? uEdgeMinLuma * 0.75 : uEdgeMinLuma;',
+  '  float scale = l < minL ? min( uEdgeMaxBoost, minL / max( l, 0.003 ) ) : 1.15;',
+  '  vec3 boosted = linCol * scale;',
+  '  // Subtle chroma preservation so sunlit outlines stay rich rather than blowing out to white.',
+  '  float bl = lumaOf( boosted );',
+  '  vec3 rich = mix( vec3( bl ), boosted, 1.18 );',
+  '  return clamp( rich, vec3( 0.0 ), vec3( 0.88 ) );',
+  '}',
+  '// Lighter shade of the tree own colour for the translucent middle (multiplies linear RGB so dark conifers stay green, not grey).',
+  'vec3 ownInteriorColor( vec3 linCol ) {',
+  '  vec3 lit = linCol * uInteriorBrightness;',
+  '  return clamp( lit + linCol * 0.12, vec3( 0.0 ), vec3( 0.92 ) );',
+  '}',
+  '// Fraction of neighborhood pixels around uv that do NOT belong to tree `refId` (filters out 1-2 px internal needle gaps).',
+  'float outsideFraction( vec2 uv, vec4 refId ) {',
+  '  float outCount = 0.0;',
+  '  vec2 r1 = uTexelCss * uContextRadiusPx;',
+  '  vec2 r2 = uTexelCss * ( uContextRadiusPx * 1.65 );',
+  '  for ( int i = 0; i < 8; i++ ) {',
+  '    vec4 s1 = texture( uIdTex, uv + DIRS8[i] * r1 );',
+  '    if ( !sameTree( s1, refId ) ) outCount += 1.0;',
+  '  }',
+  '  for ( int i = 0; i < 4; i++ ) {',
+  '    vec4 s2 = texture( uIdTex, uv + DIRS8[i * 2 + 1] * r2 );',
+  '    if ( !sameTree( s2, refId ) ) outCount += 1.0;',
+  '  }',
+  '  return outCount / 12.0;',
+  '}',
+  '',
+  'void main() {',
+  '  vec4 idC = texture( uIdTex, vUv );',
+  '  bool hasC = idC.a > 0.5;',
+  '  float depC = hasC ? texture( uDepthTex, vUv ).r : 1.0;',
+  '',
+  '  // At progress 0, see-through copies match the stand trees pixel-for-pixel.',
+  '  if ( uProgress <= 0.001 ) {',
+  '    if ( !hasC ) discard;',
+  '    gl_FragDepth = depC;',
+  '    fragColor = linearToOutputTexel( vec4( texture( uColorTex, vUv ).rgb, 1.0 ) );',
+  '    return;',
+  '  }',
+  '',
+  '  // Fast inner ring scan: detects immediate tree / trunk boundaries and early-outs on empty background.',
+  '  vec2 stepCrown = uTexelCss * uCrownRadiusPx;',
+  '  vec2 stepTrunk = uTexelCss * uTrunkRadiusPx;',
+  '  bool anyNear = hasC;',
+  '  bool centerTrunk = hasC && idC.b > 0.5;',
+  '  bool centerNearDiffTree = false;',
+  '  bool centerNearDiffPart = false;',
+  '',
+  '  bool foundOuterTrunk = false;',
+  '  float bestOuterTrunkDep = 1.0;',
+  '  vec3 bestOuterTrunkCol = vec3( 0.0 );',
+  '',
+  '  bool foundOuterCrown = false;',
+  '  float bestOuterCrownDep = 1.0;',
+  '  vec4 bestOuterCrownId = vec4( 0.0 );',
+  '  vec3 bestOuterCrownCol = vec3( 0.0 );',
+  '',
+  '  for ( int i = 0; i < 8; i++ ) {',
+  '    vec2 uvC = vUv + DIRS8[i] * stepCrown;',
+  '    vec4 idN = texture( uIdTex, uvC );',
+  '    if ( idN.a > 0.5 ) {',
+  '      anyNear = true;',
+  '      float depN = texture( uDepthTex, uvC ).r;',
+  '      if ( !sameTree( idN, idC ) ) {',
+  '        centerNearDiffTree = true;',
+  '        if ( idN.b < 0.5 && ( !hasC || depN < depC - 0.00002 ) && depN < bestOuterCrownDep ) {',
+  '          foundOuterCrown = true;',
+  '          bestOuterCrownDep = depN;',
+  '          bestOuterCrownId = idN;',
+  '          bestOuterCrownCol = texture( uColorTex, uvC ).rgb;',
+  '        }',
+  '      }',
+  '    } else if ( hasC ) {',
+  '      centerNearDiffTree = true;',
+  '    }',
+  '',
+  '    vec2 uvT = vUv + DIRS8[i] * stepTrunk;',
+  '    vec4 idT = texture( uIdTex, uvT );',
+  '    if ( idT.a > 0.5 ) {',
+  '      anyNear = true;',
+  '      if ( !samePart( idT, idC ) ) centerNearDiffPart = true;',
+  '      if ( !centerTrunk && idT.b > 0.5 ) {',
+  '        float depT = texture( uDepthTex, uvT ).r;',
+  '        if ( ( !hasC || depT < depC + 0.0004 ) && depT < bestOuterTrunkDep ) {',
+  '          foundOuterTrunk = true;',
+  '          bestOuterTrunkDep = depT;',
+  '          bestOuterTrunkCol = texture( uColorTex, uvT ).rgb;',
+  '        }',
+  '      }',
+  '    } else if ( hasC ) {',
+  '      centerNearDiffPart = true;',
+  '    }',
+  '  }',
+  '',
+  '  if ( !anyNear ) discard;',
+  '',
+  '  // Pick the brightest colour sample of the winning outer crown among immediate neighbors so shadowed creases stay legible.',
+  '  if ( foundOuterCrown ) {',
+  '    float bestL = lumaOf( bestOuterCrownCol );',
+  '    for ( int i = 0; i < 8; i++ ) {',
+  '      vec2 uvC = vUv + DIRS8[i] * stepCrown;',
+  '      vec4 idN = texture( uIdTex, uvC );',
+  '      if ( sameTree( idN, bestOuterCrownId ) && idN.b < 0.5 ) {',
+  '        vec3 cN = texture( uColorTex, uvC ).rgb;',
+  '        float lN = lumaOf( cN );',
+  '        if ( lN > bestL ) { bestL = lN; bestOuterCrownCol = cN; }',
+  '      }',
+  '    }',
+  '  }',
+  '',
+  '  float midAlpha = mix( 1.0, uGhostOpacity, uProgress );',
+  '  float edgeAlpha = mix( 1.0, uEdgeOpacity, uProgress );',
+  '',
+  '  // 1. Trunk outer contour (closest visible trunk edge wins so thin stems stay crisp and never wash out).',
+  '  if ( foundOuterTrunk && ( !foundOuterCrown || bestOuterTrunkDep <= bestOuterCrownDep + 0.0004 ) ) {',
+  '    vec3 eCol = ownOutlineColor( bestOuterTrunkCol, true );',
+  '    gl_FragDepth = max( 0.0, bestOuterTrunkDep - 0.00001 );',
+  '    if ( hasC ) {',
+  '      vec3 cCol = texture( uColorTex, vUv ).rgb;',
+  '      vec3 midCol = mix( cCol, ownInteriorColor( cCol ), uProgress );',
+  '      vec3 col = mix( midCol, eCol, uProgress );',
+  '      fragColor = linearToOutputTexel( vec4( col, mix( midAlpha, edgeAlpha, uProgress ) ) );',
+  '    } else {',
+  '      fragColor = linearToOutputTexel( vec4( eCol, edgeAlpha * uProgress ) );',
+  '    }',
+  '    return;',
+  '  }',
+  '',
+  '  // 2. Crown outer contour (filtered by context ring so 1-2 px internal needle pinholes never get outlined).',
+  '  float outerCrownMask = 0.0;',
+  '  if ( foundOuterCrown ) {',
+  '    float outFrac = outsideFraction( vUv, bestOuterCrownId );',
+  '    outerCrownMask = smoothstep( uOutsideThreshold, uOutsideThreshold + 0.22, outFrac );',
+  '  }',
+  '',
+  '  if ( outerCrownMask > 0.01 ) {',
+  '    vec3 eCol = ownOutlineColor( bestOuterCrownCol, false );',
+  '    gl_FragDepth = max( 0.0, bestOuterCrownDep - 0.00001 );',
+  '    if ( hasC ) {',
+  '      vec3 cCol = texture( uColorTex, vUv ).rgb;',
+  '      vec3 midCol = mix( cCol, ownInteriorColor( cCol ), uProgress );',
+  '      float k = outerCrownMask * uProgress;',
+  '      fragColor = linearToOutputTexel( vec4( mix( midCol, eCol, k ), mix( midAlpha, edgeAlpha, k ) ) );',
+  '    } else {',
+  '      float a = edgeAlpha * outerCrownMask * uProgress;',
+  '      if ( a <= 0.004 ) discard;',
+  '      fragColor = linearToOutputTexel( vec4( eCol, a ) );',
+  '    }',
+  '    return;',
+  '  }',
+  '',
+  '  // 3. Center ghost pixel (interior or inner edge of trunk / crown).',
+  '  if ( !hasC ) discard;',
+  '  vec3 colC = texture( uColorTex, vUv ).rgb;',
+  '  vec3 midCol = mix( colC, ownInteriorColor( colC ), uProgress );',
+  '  float innerMask = 0.0;',
+  '  if ( centerTrunk ) {',
+  '    innerMask = centerNearDiffPart ? 1.0 : 0.0;',
+  '  } else if ( centerNearDiffTree ) {',
+  '    float outFrac = outsideFraction( vUv, idC );',
+  '    innerMask = smoothstep( uOutsideThreshold, uOutsideThreshold + 0.22, outFrac );',
+  '  }',
+  '  vec3 edgeCol = ownOutlineColor( colC, centerTrunk );',
+  '  float k = innerMask * uProgress;',
+  '  vec3 outCol = mix( midCol, edgeCol, k );',
+  '  float outAlpha = mix( midAlpha, edgeAlpha, k );',
+  '  gl_FragDepth = depC;',
+  '  fragColor = linearToOutputTexel( vec4( outCol, outAlpha ) );',
+  '}',
+].join('\n');
+
+export function createGhostCompositeMaterial() {
+  const m = new ShaderMaterial({
+    glslVersion: GLSL3,
+    uniforms: {
+      uColorTex: { value: null },
+      uIdTex: { value: null },
+      uDepthTex: { value: null },
+      uTexelCss: { value: new Vector2(1 / 1600, 1 / 900) },
+      uProgress: { value: 0 },
+      uGhostOpacity: { value: GHOST_OPACITY[DEFAULT_GHOST_STRENGTH] },
+      uEdgeOpacity: { value: GHOST_EDGE.edgeOpacity[DEFAULT_GHOST_STRENGTH] },
+      uCrownRadiusPx: { value: GHOST_EDGE.crownRadiusPx },
+      uTrunkRadiusPx: { value: GHOST_EDGE.trunkRadiusPx },
+      uContextRadiusPx: { value: GHOST_EDGE.contextRadiusPx },
+      uOutsideThreshold: { value: GHOST_EDGE.outsideThreshold },
+      uInteriorBrightness: { value: GHOST_EDGE.interiorBrightness },
+      uEdgeMinLuma: { value: GHOST_EDGE.edgeMinLuma },
+      uEdgeMaxBoost: { value: GHOST_EDGE.edgeMaxBoost },
+    },
+    vertexShader: GHOST_COMPOSITE_VERTEX,
+    fragmentShader: GHOST_COMPOSITE_FRAGMENT,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+  });
+  m.name = 'inspection-ghost-composite';
+  return m;
 }
 
 function conformedDiscGeometry(x, z, r, groundAt, lift, segments) {
@@ -958,8 +1177,8 @@ function conformedRimGeometry(x, z, r, groundAt, lift, segments) {
 //   ghostStrength 'subtle' | 'medium' | 'firm'
 //   tracker       optional resource tracker (tests)
 // Geometry of the real trees is shared with the stand, never copied; materials are cloned (the clones share the stand's
-// textures), so the stand's own materials can fade while these stay solid. Returns { group, setProgress, setGhostStrength,
-// stats, dispose }.
+// textures), so the stand's own materials stay untouched. Returns { group, ghostScene, ghostIdScene, renderOffscreen,
+// warmShaders, setProgress, setGhostStrength, setFaded, coveredTreeIds, stats, dispose }.
 export function createInspectionLayer(options) {
   const { model } = options || {};
   if (!model || !model.crop) throw new Error('Inspection model missing');
@@ -975,10 +1194,25 @@ export function createInspectionLayer(options) {
 
   const group = new Group();
   group.name = 'crop-inspection';
-  // Released last (registered first): detach whatever is still attached, so a disposed layer leaves an empty group behind.
+  // Offscreen scenes for the see-through trees (lit colour + depth, and per-tree ID + trunk flag).
+  const ghostScene = new Scene();
+  ghostScene.name = 'crop-inspection-ghost-color';
+  const ghostIdScene = new Scene();
+  ghostIdScene.name = 'crop-inspection-ghost-id';
+  // Match the stand's late-morning sun / sky / cool-fill lighting so see-through trees keep their exact stand colours.
+  const ghostHemi = track('light:ghost-hemi', new HemisphereLight(0xdfeaf2, 0x3b3424, 1.10));
+  const ghostSun = track('light:ghost-sun', new DirectionalLight(0xfff0d6, 2.45));
+  ghostSun.position.set(-0.62, 1.0, 0.38).normalize().multiplyScalar(200);
+  const ghostFill = track('light:ghost-fill', new DirectionalLight(0x9db8d8, 0.22));
+  ghostFill.position.set(55, 40, -45);
+  ghostScene.add(ghostHemi, ghostSun, ghostFill);
+
+  // Released last (registered first): detach whatever is still attached, so a disposed layer leaves empty groups behind.
   track('group', () => {
     group.removeFromParent();
     group.clear();
+    ghostScene.clear();
+    ghostIdScene.clear();
   });
 
   // ---- Materials (clones share the stand's textures; disposing a clone never disposes a texture) ----
@@ -990,7 +1224,7 @@ export function createInspectionLayer(options) {
     return m;
   }
   const solidClones = new Map();
-  const ghostPairs = new Map(); // original material -> geometry -> { depth, colour, edge, baseAlphaTest }
+  const ghostColorClones = new Map();
   function solidMaterial(original) {
     let m = solidClones.get(original);
     if (!m) {
@@ -1000,49 +1234,31 @@ export function createInspectionLayer(options) {
     }
     return m;
   }
-  // A see-through silhouette of a detailed model needs two passes, or every overlapping leaf card would add its own layer of
-  // haze: first a depth-only pass (no colour, writes depth, keeps the leaf cut-out), then the colour pass at the ghost opacity,
-  // which then draws only the front-most surface of each silhouette. Both stay in the sorted pass after the floor marks.
-  // One depth / colour pair per stand material and model (geometry): the see-through outline follows each model's own width.
-  const profiles = new Map(); // geometry -> radialProfileOf(geometry)
-  function ghostMaterials(original, geometry) {
-    let byGeometry = ghostPairs.get(original);
-    if (!byGeometry) {
-      byGeometry = new Map();
-      ghostPairs.set(original, byGeometry);
+  function ghostColorMaterial(original) {
+    let m = ghostColorClones.get(original);
+    if (!m) {
+      m = track('material:ghost-colour:' + (original.name || original.type), cloneOf(original));
+      m.name = 'inspection-ghost-colour:' + (original.name || original.type);
+      m.transparent = false;
+      m.opacity = 1;
+      m.depthWrite = true;
+      m.depthTest = true;
+      ghostColorClones.set(original, m);
     }
-    let pair = byGeometry.get(geometry);
-    if (!pair) {
-      const label = original.name || original.type;
-      const depth = track('material:ghost-depth:' + label, cloneOf(original));
-      depth.name = 'inspection-ghost-depth:' + label;
-      depth.colorWrite = false;
-      depth.depthWrite = true;
-      depth.transparent = true;
-      depth.opacity = 1;
-      const colour = track('material:ghost-colour:' + label, cloneOf(original));
-      colour.name = 'inspection-ghost-colour:' + label;
-      colour.transparent = true;
-      colour.depthWrite = false;
-      if (!profiles.has(geometry)) profiles.set(geometry, radialProfileOf(geometry));
-      const edge = { start: { value: GHOST_EDGE.start }, end: { value: GHOST_EDGE.end }, opacity: { value: 1 }, lift: { value: 0 } };
-      addGhostEdge(colour, edge, profiles.get(geometry));
-      pair = { depth, colour, edge, baseAlphaTest: original.alphaTest || 0 };
-      byGeometry.set(geometry, pair);
-    }
-    return pair;
+    return m;
   }
 
   // ---- Real tree copies ----
   const counts = { solidTrees: 0, ghostTrees: 0, stumps: 0, solidBatches: 0, ghostBatches: 0, fadedBatches: 0, footprints: 0, dots: 0 };
   const solidMeshes = [];
-  const ghostDepthMeshes = [];
-  const ghostColourMeshes = [];
+  const ghostColorMeshes = [];
+  const ghostIdMeshes = [];
   const drawnTreeIds = new Set();
+  let nextGhostTreeId = 1;
 
   // InstancedMesh.dispose() only drops the instance buffers; the shared geometry and the clone materials are released on
   // their own (geometry: never, it belongs to the stand; materials: by the tracker).
-  function addBatch(geometry, material, matrices, colours, kind) {
+  function addBatch(parent, geometry, material, matrices, colours, kind) {
     const mesh = track('mesh:' + kind, new InstancedMesh(geometry, material, matrices.length));
     matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
     if (colours) colours.forEach((c, i) => mesh.setColorAt(i, c));
@@ -1050,34 +1266,32 @@ export function createInspectionLayer(options) {
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.frustumCulled = false;
     mesh.raycast = () => {}; // never picked: the inspection only looks
-    group.add(mesh);
+    parent.add(mesh);
     return mesh;
   }
 
-  function addTreeBatches(geometry, original, matrices, colours, category, receiveShadow) {
+  function addTreeBatches(geometry, original, matrices, colours, category, receiveShadow, idBase, isTrunk) {
     if (matrices.length === 0) return;
     if (category === 'ghost') {
-      const pair = ghostMaterials(original, geometry);
-      const depthMesh = addBatch(geometry, pair.depth, matrices, colours, 'ghost-depth');
-      depthMesh.renderOrder = INSPECTION_ORDER.ghostDepth;
-      depthMesh.castShadow = false;
-      depthMesh.receiveShadow = false;
-      // The colour pass reads the same instance data as the depth pass (one buffer, two draws).
-      const colourMesh = new InstancedMesh(geometry, pair.colour, matrices.length);
-      colourMesh.instanceMatrix = depthMesh.instanceMatrix;
-      colourMesh.instanceColor = depthMesh.instanceColor;
-      colourMesh.frustumCulled = false;
-      colourMesh.raycast = () => {};
-      colourMesh.renderOrder = INSPECTION_ORDER.ghostColour;
+      const colourMat = ghostColorMaterial(original);
+      const colourMesh = addBatch(ghostScene, geometry, colourMat, matrices, colours, 'ghost-colour');
       colourMesh.castShadow = false;
-      colourMesh.receiveShadow = receiveShadow;
-      track('mesh:ghost-colour', colourMesh);
-      group.add(colourMesh);
-      ghostDepthMeshes.push(depthMesh);
-      ghostColourMeshes.push(colourMesh);
+      colourMesh.receiveShadow = false;
+      // The ID pass reads the exact same geometry and instanceMatrix buffer (zero geometry mutation, one buffer).
+      const idMat = track('material:ghost-id:' + (original.name || original.type), createGhostIdMaterial(original, idBase, isTrunk));
+      const idMesh = new InstancedMesh(geometry, idMat, matrices.length);
+      idMesh.instanceMatrix = colourMesh.instanceMatrix;
+      idMesh.frustumCulled = false;
+      idMesh.raycast = () => {};
+      idMesh.castShadow = false;
+      idMesh.receiveShadow = false;
+      track('mesh:ghost-id', idMesh);
+      ghostIdScene.add(idMesh);
+      ghostColorMeshes.push(colourMesh);
+      ghostIdMeshes.push(idMesh);
       counts.ghostBatches += 1;
     } else {
-      const mesh = addBatch(geometry, solidMaterial(original), matrices, colours, category);
+      const mesh = addBatch(group, geometry, solidMaterial(original), matrices, colours, category);
       mesh.castShadow = true;
       mesh.receiveShadow = receiveShadow;
       solidMeshes.push(mesh);
@@ -1090,28 +1304,26 @@ export function createInspectionLayer(options) {
   const fadedEntries = [];
   const fadeableIds = new Set();
   let fadedIds = new Set();
-  function addFadedBatches(geometry, original, matrices, colours, ids, receiveShadow) {
+  function addFadedBatches(geometry, original, matrices, colours, ids, idBase, isTrunk) {
     if (matrices.length === 0) return;
-    const pair = ghostMaterials(original, geometry);
-    const depthMesh = addBatch(geometry, pair.depth, matrices, colours, 'faded-depth');
-    depthMesh.renderOrder = INSPECTION_ORDER.ghostDepth;
-    depthMesh.castShadow = false;
-    depthMesh.receiveShadow = false;
-    const colourMesh = new InstancedMesh(geometry, pair.colour, matrices.length);
-    colourMesh.instanceMatrix = depthMesh.instanceMatrix;
-    colourMesh.instanceColor = depthMesh.instanceColor;
-    colourMesh.frustumCulled = false;
-    colourMesh.raycast = () => {};
-    colourMesh.renderOrder = INSPECTION_ORDER.ghostColour;
+    const colourMat = ghostColorMaterial(original);
+    const colourMesh = addBatch(ghostScene, geometry, colourMat, matrices, colours, 'faded-colour');
     colourMesh.castShadow = false;
-    colourMesh.receiveShadow = receiveShadow;
-    track('mesh:faded-colour', colourMesh);
-    group.add(colourMesh);
-    depthMesh.count = 0;
+    colourMesh.receiveShadow = false;
+    const idMat = track('material:faded-id:' + (original.name || original.type), createGhostIdMaterial(original, idBase, isTrunk));
+    const idMesh = new InstancedMesh(geometry, idMat, matrices.length);
+    idMesh.instanceMatrix = colourMesh.instanceMatrix;
+    idMesh.frustumCulled = false;
+    idMesh.raycast = () => {};
+    idMesh.castShadow = false;
+    idMesh.receiveShadow = false;
+    track('mesh:faded-id', idMesh);
+    ghostIdScene.add(idMesh);
     colourMesh.count = 0;
-    depthMesh.visible = false;
+    idMesh.count = 0;
     colourMesh.visible = false;
-    fadedEntries.push({ depthMesh, colourMesh, ids, matrices, colours });
+    idMesh.visible = false;
+    fadedEntries.push({ colourMesh, idMesh, ids, matrices, colours });
     for (const id of ids) fadeableIds.add(id);
     counts.fadedBatches += 1;
   }
@@ -1138,14 +1350,21 @@ export function createInspectionLayer(options) {
   for (const g of assetGroups.values()) {
     const assetModel = modelFor(g.speciesId, g.variant, g.lod) || modelFor(g.speciesId, g.variant, 0);
     if (!assetModel || !Array.isArray(assetModel.primitives)) continue;
+    // One base ID per group so all primitives (Trunk, Crown branches, Crown foliage) of the same tree share one tree ID.
+    let idBase = 0;
+    if (g.category === 'ghost' || g.category === 'faded') {
+      idBase = nextGhostTreeId;
+      nextGhostTreeId += g.records.length;
+    }
     for (const p of assetModel.primitives) {
       const matrices = g.records.map((r) => new Matrix4().fromArray(p.node === 'Trunk' ? r.trunkMatrix : r.crownMatrix));
       const colours = g.records.map((r) => {
         const c = p.role === 'foliage' ? r.foliageColor : r.barkColor;
         return new Color(c[0], c[1], c[2]);
       });
-      if (g.category === 'faded') addFadedBatches(p.geometry, p.material, matrices, colours, g.records.map((r) => r.treeId), p.role !== 'foliage');
-      else addTreeBatches(p.geometry, p.material, matrices, colours, g.category, p.role !== 'foliage');
+      const isTrunk = p.node === 'Trunk';
+      if (g.category === 'faded') addFadedBatches(p.geometry, p.material, matrices, colours, g.records.map((r) => r.treeId), idBase, isTrunk);
+      else addTreeBatches(p.geometry, p.material, matrices, colours, g.category, p.role !== 'foliage', idBase, isTrunk);
     }
     if (g.category === 'faded') continue;
     for (const r of g.records) drawnTreeIds.add(r.treeId);
@@ -1158,6 +1377,7 @@ export function createInspectionLayer(options) {
   for (const src of options.standBatches || []) {
     if (!src || !src.isInstancedMesh || !src.visible || !src.userData || !Array.isArray(src.userData.lookup)) continue;
     if (src.userData.lod !== undefined || src.userData.role === 'pick-proxy') continue;
+    const isTrunk = typeof src.name === 'string' && /^trunk[:\-]/i.test(src.name);
     const buckets = { solid: { m: [], c: [] }, ghost: { m: [], c: [] }, stump: { m: [], c: [] }, faded: { m: [], c: [], ids: [] } };
     for (let i = 0; i < src.count; i += 1) {
       const pick = src.userData.lookup[i];
@@ -1175,14 +1395,130 @@ export function createInspectionLayer(options) {
     }
     for (const category of ['solid', 'ghost', 'stump']) {
       const b = buckets[category];
-      addTreeBatches(src.geometry, src.material, b.m, src.instanceColor ? b.c : null, category === 'ghost' ? 'ghost' : 'solid', src.receiveShadow);
+      let idBase = 0;
+      if (category === 'ghost' && b.m.length > 0) {
+        idBase = nextGhostTreeId;
+        nextGhostTreeId += b.m.length;
+      }
+      addTreeBatches(src.geometry, src.material, b.m, src.instanceColor ? b.c : null, category === 'ghost' ? 'ghost' : 'solid', src.receiveShadow, idBase, isTrunk);
     }
     const f = buckets.faded;
-    addFadedBatches(src.geometry, src.material, f.m, src.instanceColor ? f.c : null, f.ids, src.receiveShadow);
+    if (f.m.length > 0) {
+      const idBase = nextGhostTreeId;
+      nextGhostTreeId += f.m.length;
+      addFadedBatches(src.geometry, src.material, f.m, src.instanceColor ? f.c : null, f.ids, idBase, isTrunk);
+    }
   }
   for (const id of batchTrees.solid) if (!drawnTreeIds.has(id)) { drawnTreeIds.add(id); counts.solidTrees += 1; }
   for (const id of batchTrees.ghost) if (!drawnTreeIds.has(id)) { drawnTreeIds.add(id); counts.ghostTrees += 1; }
   counts.stumps = batchTrees.stump.size;
+
+  // ---- Fullscreen composite quad for the offscreen per-tree silhouette pass ----
+  const compositeGeometry = track('geometry:ghost-composite', new PlaneGeometry(2, 2));
+  const compositeMaterial = track('material:ghost-composite', createGhostCompositeMaterial());
+  const compositeMesh = new Mesh(compositeGeometry, compositeMaterial);
+  compositeMesh.name = 'inspection-ghost-composite';
+  compositeMesh.renderOrder = INSPECTION_ORDER.ghostColour;
+  compositeMesh.frustumCulled = false;
+  compositeMesh.raycast = () => {};
+  compositeMesh.castShadow = false;
+  compositeMesh.receiveShadow = false;
+  group.add(compositeMesh);
+
+  let colorRT = null;
+  let idRT = null;
+  const rtSize = new Vector2();
+  const savedClearColor = new Color();
+
+  function hasVisibleGhosts() {
+    for (const m of ghostColorMeshes) if (m.visible && m.count > 0) return true;
+    for (const e of fadedEntries) if (e.colourMesh.visible && e.colourMesh.count > 0) return true;
+    return false;
+  }
+
+  function ensureRenderTargets(renderer, width, height) {
+    if (colorRT && idRT) {
+      if (colorRT.width !== width || colorRT.height !== height) {
+        colorRT.setSize(width, height);
+        idRT.setSize(width, height);
+      }
+      return;
+    }
+    const supportsHalfFloat = Boolean(renderer && renderer.extensions
+      && (renderer.extensions.has('EXT_color_buffer_half_float') || renderer.extensions.has('EXT_color_buffer_float')));
+    const depthTex = track('texture:ghost-depth', new DepthTexture(width, height, UnsignedIntType));
+    depthTex.format = DepthFormat;
+    depthTex.minFilter = NearestFilter;
+    depthTex.magFilter = NearestFilter;
+    colorRT = track('rt:ghost-color', new WebGLRenderTarget(width, height, {
+      minFilter: LinearFilter,
+      magFilter: LinearFilter,
+      type: supportsHalfFloat ? HalfFloatType : UnsignedByteType,
+      depthBuffer: true,
+      depthTexture: depthTex,
+    }));
+    idRT = track('rt:ghost-id', new WebGLRenderTarget(width, height, {
+      minFilter: NearestFilter,
+      magFilter: NearestFilter,
+      type: UnsignedByteType,
+      depthBuffer: true,
+    }));
+    compositeMaterial.uniforms.uColorTex.value = colorRT.texture;
+    compositeMaterial.uniforms.uIdTex.value = idRT.texture;
+    compositeMaterial.uniforms.uDepthTex.value = depthTex;
+  }
+
+  function syncCompositeVisibility() {
+    compositeMesh.visible = hasVisibleGhosts();
+  }
+
+  // Renders the see-through trees into colorRT (+ depthTexture) and idRT before the main scene pass. Safe no-op in Node
+  // tests whose stub renderer has no setRenderTarget.
+  function renderOffscreen(renderer, camera) {
+    if (tracker.disposed) return false;
+    const any = hasVisibleGhosts();
+    compositeMesh.visible = any;
+    if (!any || !renderer || !camera || typeof renderer.setRenderTarget !== 'function' || typeof renderer.getDrawingBufferSize !== 'function') return false;
+    renderer.getDrawingBufferSize(rtSize);
+    const w = Math.max(1, Math.floor(rtSize.x));
+    const h = Math.max(1, Math.floor(rtSize.y));
+    ensureRenderTargets(renderer, w, h);
+    const dpr = typeof renderer.getPixelRatio === 'function' ? Math.max(1, renderer.getPixelRatio()) : 1;
+    compositeMaterial.uniforms.uTexelCss.value.set(dpr / w, dpr / h);
+
+    const prevTarget = typeof renderer.getRenderTarget === 'function' ? renderer.getRenderTarget() : null;
+    const prevAutoClear = renderer.autoClear;
+    const prevShadow = renderer.shadowMap ? renderer.shadowMap.enabled : false;
+    if (typeof renderer.getClearColor === 'function') renderer.getClearColor(savedClearColor);
+    const prevClearAlpha = typeof renderer.getClearAlpha === 'function' ? renderer.getClearAlpha() : 1;
+    try {
+      renderer.autoClear = true;
+      if (renderer.shadowMap) renderer.shadowMap.enabled = false;
+      renderer.setClearColor(0x000000, 0);
+      renderer.setRenderTarget(colorRT);
+      renderer.clear(true, true, false);
+      renderer.render(ghostScene, camera);
+      renderer.setRenderTarget(idRT);
+      renderer.clear(true, true, false);
+      renderer.render(ghostIdScene, camera);
+    } finally {
+      renderer.setRenderTarget(prevTarget);
+      if (typeof renderer.setClearColor === 'function') renderer.setClearColor(savedClearColor, prevClearAlpha);
+      renderer.autoClear = prevAutoClear;
+      if (renderer.shadowMap) renderer.shadowMap.enabled = prevShadow;
+    }
+    return true;
+  }
+
+  function warmShaders(renderer, camera) {
+    if (tracker.disposed || !renderer || !camera || typeof renderer.compile !== 'function') return;
+    try {
+      renderer.compile(ghostScene, camera);
+      renderer.compile(ghostIdScene, camera);
+    } catch {
+      // a failed warm-up only means the first frame compiles normally
+    }
+  }
 
   // ---- Floor footprints, rims and stem-contact dots ----
   const fadeIn = []; // [material, full opacity]: scaled by the flight progress
@@ -1247,18 +1583,14 @@ export function createInspectionLayer(options) {
   addFloorMarks(model.crop, fills.crop, rims.crop);
 
   // The stand's own copies of every tree this layer draws are hidden while it is attached (adapter), so at progress 0 the
-  // ghosts are fully opaque (the stand as it was) and fade to the ghost strength as the camera arrives.
+  // see-through copies are fully opaque (the stand as it was) and fade to the chosen strength with the inspection.
   function applyGhostOpacity() {
-    const opacity = GHOST_OPACITY[ghostStrength] * progress + (1 - progress); // exactly the ghost strength once arrived
-    for (const pair of [...ghostPairs.values()].flatMap((m) => [...m.values()])) {
-      pair.colour.opacity = opacity;
-      // A leaf cut-out compares opacity x texture alpha with alphaTest, so the threshold scales with the opacity (as the stand's
-      // own crown transparency aid does) and the leaf shapes stay the same.
-      if (pair.baseAlphaTest > 0) pair.colour.alphaTest = Math.max(1e-4, pair.baseAlphaTest * opacity);
-      // Outline solid in the tree's own colour; the middle a lighter shade, both coming in with the flight.
-      pair.edge.opacity.value = GHOST_EDGE.edgeOpacity * progress + (1 - progress);
-      pair.edge.lift.value = GHOST_EDGE.lift * progress;
-    }
+    const target = GHOST_OPACITY[ghostStrength];
+    const opacity = target * progress + (1 - progress); // exactly the ghost strength once arrived
+    compositeMaterial.opacity = opacity;
+    compositeMaterial.uniforms.uProgress.value = progress;
+    compositeMaterial.uniforms.uGhostOpacity.value = target;
+    compositeMaterial.uniforms.uEdgeOpacity.value = GHOST_EDGE.edgeOpacity[ghostStrength];
   }
 
   // Shows faded copies of exactly the given other trees (those in the way), packed at the front of each batch. Returns the
@@ -1272,19 +1604,20 @@ export function createInspectionLayer(options) {
       let n = 0;
       for (let i = 0; i < e.ids.length; i += 1) {
         if (!wanted.has(e.ids[i])) continue;
-        e.depthMesh.setMatrixAt(n, e.matrices[i]);
-        if (e.colours) e.depthMesh.setColorAt(n, tmpColour.copy(e.colours[i]));
+        e.colourMesh.setMatrixAt(n, e.matrices[i]);
+        if (e.colours) e.colourMesh.setColorAt(n, tmpColour.copy(e.colours[i]));
         shown.add(e.ids[i]);
         n += 1;
       }
-      e.depthMesh.count = n;
       e.colourMesh.count = n;
-      e.depthMesh.visible = n > 0;
+      e.idMesh.count = n;
       e.colourMesh.visible = n > 0;
-      e.depthMesh.instanceMatrix.needsUpdate = true;
-      if (e.depthMesh.instanceColor) e.depthMesh.instanceColor.needsUpdate = true;
+      e.idMesh.visible = n > 0;
+      e.colourMesh.instanceMatrix.needsUpdate = true;
+      if (e.colourMesh.instanceColor) e.colourMesh.instanceColor.needsUpdate = true;
     }
     fadedIds = shown;
+    syncCompositeVisibility();
     return new Set(shown);
   }
 
@@ -1299,10 +1632,15 @@ export function createInspectionLayer(options) {
     return progress;
   }
 
+  syncCompositeVisibility();
   setProgress(0);
 
   return {
     group,
+    ghostScene,
+    ghostIdScene,
+    renderOffscreen,
+    warmShaders,
     setProgress,
     get progress() { return progress; },
     get ghostStrength() { return ghostStrength; },
@@ -1324,6 +1662,8 @@ export function createInspectionLayer(options) {
         released: tracker.releasedLabels().length, failedReleases: tracker.failedReleases };
     },
     dispose() {
+      colorRT = null;
+      idRT = null;
       return tracker.disposeAll();
     },
   };
