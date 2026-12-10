@@ -107,11 +107,15 @@ const sitkaBark = sitkaStump.primitives.find((p) => p.texture === 'sitka-spruce-
 ok(sitkaBark.name === 'asset-sitka-spruce-bark' && sitkaBark.vertexColors === false && sitkaBark.normalScale.x === 0.7 &&
   sitkaStump.primitives.every((p) => !p.geometry.getAttribute('color')),
   'V2 per-species bark material/geometry unchanged on the V2 deadwood (per-species bark, no vertex colours, normal scale 0.7)');
+// Sitka Pass 5 (view25d-sitka-pass5-20261210): the interior-form LOD0 (10,326 triangles); its trunk stem keeps the GLB bark
+// normal scale 3.2 and its crown branches / dead stubs the GLB 2.0, on two realistic materials sharing the bark maps.
 const sitkaLiving = assets.modelFor('sitka-spruce', 'mature', 0);
-const sitkaRealBark = sitkaLiving.primitives.find((p) => p.texture === 'sitka-spruce-bark').material;
-ok(sitkaRealBark.name === 'asset-sitka-spruce-realistic-bark' && sitkaRealBark.vertexColors === true && sitkaRealBark.normalScale.x === 2 &&
-  sitkaRealBark !== sitkaBark && sitkaLiving.primitives.every((p) => p.geometry.getAttribute('color')) && sitkaLiving.triangles === 10414,
-  'Sitka living tree = realistic workshop model (10,414-triangle LOD0, COLOR_0 tint, realistic bark material at GLB normal scale 2)');
+const sitkaRealBark = sitkaLiving.primitives.find((p) => p.texture === 'sitka-spruce-bark' && p.node === 'Trunk').material;
+const sitkaRealBranch = sitkaLiving.primitives.find((p) => p.node === 'Crown' && p.role === 'bark').material;
+ok(sitkaRealBark.name === 'asset-sitka-spruce-realistic-bark' && sitkaRealBark.vertexColors === true && sitkaRealBark.normalScale.x === 3.2 &&
+  sitkaRealBranch.name === 'asset-sitka-spruce-realistic-branch' && sitkaRealBranch.normalScale.x === 2 && sitkaRealBranch.map === sitkaRealBark.map &&
+  sitkaRealBark !== sitkaBark && sitkaLiving.primitives.every((p) => p.geometry.getAttribute('color')) && sitkaLiving.triangles === 10326,
+  'Sitka living tree = realistic Pass 5 interior model (10,326-triangle LOD0, COLOR_0 tint, realistic bark at GLB normal scale 3.2, branches 2.0, same bark map)');
 // The retained V2 LIVING fallback (used if the TREES block fails to decode) keeps its exact V2 materials and geometry: force
 // a TREES decode failure in a fresh module instance and check the V2 living Sitka as the original oracle did.
 {

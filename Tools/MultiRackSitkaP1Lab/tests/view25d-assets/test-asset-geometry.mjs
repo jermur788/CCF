@@ -153,10 +153,14 @@ for (const lod of [0, 1, 2]) {
     const members = records.filter((rec) => rec.speciesId === speciesId && modelSignature(speciesId, rec.variant) === signature);
     assert.equal(mesh.count, members.length, mesh.name + ' holds every tree in the LOD bucket');
     const ref = primitives.assets.modelFor(speciesId, variant, lod).reference;
+    // Sitka Pass 5: the impostor LOD (LOD2) draws its trunk stub with the tree's lengthened-stub matrix when it has one
+    // (impostorStubTransform); every other bucket keeps the trunk / crown matrices exactly.
+    const impostorLod = primitives.assets.modelFor(speciesId, variant, lod).impostor;
     for (let i = 0; i < mesh.count; i++) {
       const rec = members[i];
       mesh.getMatrixAt(i, mat);
-      assert.deepEqual(mat.elements, Array.from(node === 'Trunk' ? rec.trunkMatrix : rec.crownMatrix), 'LOD buffer preserves the instance matrix');
+      const trunk = impostorLod && rec.impostorTrunkMatrix ? rec.impostorTrunkMatrix : rec.trunkMatrix;
+      assert.deepEqual(mat.elements, Array.from(node === 'Trunk' ? trunk : rec.crownMatrix), 'LOD buffer preserves the instance matrix');
       mesh.getColorAt(i, rgb);
       const tint = primitiveRole === 'foliage' ? rec.foliageColor : rec.barkColor;
       assert.deepEqual(rgb.toArray(), tint.map(Math.fround), 'LOD buffer preserves foliage colour and neutral bark shading');

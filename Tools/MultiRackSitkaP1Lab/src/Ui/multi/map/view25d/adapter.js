@@ -561,6 +561,8 @@ export function createView25dRenderer() {
       // CORE pending hides the asset species (no procedural flash); CORE failure draws them procedurally, so all three differ.
       primitives && primitives.assets ? (primitives.assets.ready ? 'assets' : primitives.assets.failed ? 'core-failed' : 'core-pending') : 'procedural',
       primitives && primitives.assets && primitives.assets.pineState ? 'pine-' + primitives.assets.pineState : '',
+      // Realistic Sitka (Pass 5) / oak / beech textures: their own group (hidden while pending, V2 fallback after a failure).
+      primitives && primitives.assets && primitives.assets.treesState ? 'trees-' + primitives.assets.treesState : '',
       // Workshop deadwood / regen packs: each has its own texture readiness group (drawn once 'ready').
       primitives && primitives.assets && primitives.assets.deadwoodPack ? 'dw-' + primitives.assets.deadwoodPack.state : '',
       primitives && primitives.assets && primitives.assets.regenPack ? 'rg-' + primitives.assets.regenPack.state : '',
@@ -910,7 +912,10 @@ export function createView25dRenderer() {
     hoverPick = pick;
     hoverInfo = { visible: true, text, areaId: pick.areaId, treeId: pick.treeId, lastHideReason: hoverInfo.lastHideReason,
       rect: [Math.round(spot[0]), Math.round(spot[1]), Math.round(spot[0] + w), Math.round(spot[1] + h)],
-      apexPx: [Math.round(apex.x), Math.round(apex.y)] };
+      apexPx: [Math.round(apex.x), Math.round(apex.y)],
+      // Diagnostics only (never shown): the supplied-asset tier the picked tree is drawn with (growth form, LOD, source GLB,
+      // impostor), or null for a procedural / hidden tree.
+      assetTier: currentBuild && currentBuild.assetLayer ? currentBuild.assetLayer.tierOf(pick.treeId) : null };
   }
 
   // ---- Pointer cursor over a selectable tree ---------------------------------------------------------------------------
@@ -1495,6 +1500,7 @@ export function createView25dRenderer() {
     const assetWaits = [];
     if (!settled) {
       if (assets.whenCoreReady && !assets.ready && !assets.failed) assetWaits.push(assets.whenCoreReady);
+      if (assets.treesState === 'pending' && assets.whenTreesReady) assetWaits.push(assets.whenTreesReady);
       if (assets.pineState === 'pending' && assets.whenPineReady) assetWaits.push(assets.whenPineReady);
       if (assetWaits.length === 0 && assets.whenReady) assetWaits.push(assets.whenReady);
     }
@@ -1727,13 +1733,15 @@ export function createView25dRenderer() {
     surroundKey = null;
     const assetGeneration = mountGeneration;
     const mountPrimitives = primitives;
-    // Textures decode asynchronously in two independent groups (repair 2): CORE (V2 trees + ground) and Scots pine.
-    // Meanwhile every asset species (V2 and Scots pine) is hidden with invisible pick proxies, so no procedural tree flashes
-    // before the realistic models. Each group triggers its own rebuild
-    // from the LATEST frame (lastFrame is updated by every render()), so a slow or stalled pine never delays the V2 +
-    // ground switch: CORE ready -> rebuild V2 + ground; pine settled (ready, failed or unavailable) -> rebuild that adds or
-    // keeps hiding pine. Every callback is dropped once this mount has gone away; a rebuild only happens when the scene
-    // key (which includes both readiness states) changed, so there is no rebuild loop.
+    // Textures decode asynchronously in independent groups (repair 2; Sitka Pass 5): CORE (V2 textures + ground), TREES (the
+    // realistic Sitka / oak / beech textures) and Scots pine. Meanwhile every asset species is hidden with invisible pick
+    // proxies, so no procedural tree flashes before the realistic models. Each group triggers its own rebuild
+    // from the LATEST frame (lastFrame is updated by every render()), so a slow or stalled group never delays another:
+    // CORE ready -> rebuild V2 deadwood + ground (the realistic living trees stay hidden while TREES is pending); TREES
+    // settled -> rebuild that draws them (or their V2 fallback after a failure); pine settled (ready, failed or unavailable)
+    // -> rebuild that adds or keeps hiding pine. Every callback is dropped once this mount has gone away; a rebuild only
+    // happens (and is only counted) when the scene key (which includes every readiness state) changed, so groups settling
+    // in the same tick rebuild once and there is no rebuild loop.
     const mountAssets = primitives.assets;
     const mountLive = () => assetGeneration === mountGeneration && mounted && primitives === mountPrimitives && !mountPrimitives.disposed;
     const settledNow = () => (mountAssets.settled === undefined ? mountAssets.ready : mountAssets.settled);
@@ -1744,11 +1752,10 @@ export function createView25dRenderer() {
       }
     };
     const rebuildForReadiness = () => {
+      if (!lastFrame || (currentBuild && sceneCacheKey(lastFrame) === lastSceneKey)) return; // already built for these states
       assetRebuilds += 1;
-      if (lastFrame) {
-        rebuildSceneIfNeeded(lastFrame, false);
-        drawNow();
-      }
+      rebuildSceneIfNeeded(lastFrame, false);
+      drawNow();
     };
     // The path / road layer has its own texture group: when it settles, rebuild from the latest frame (the scene key carries its
     // state, so this adds the layer once, or keeps it absent after a texture failure).
@@ -1797,6 +1804,13 @@ export function createView25dRenderer() {
         mountAssets.whenPineReady.then(() => {
           if (!mountLive()) return;
           rebuildForReadiness(); // ready -> pine drawn from assets; failed -> stays hidden with its recorded state
+          markSettled();
+        });
+      }
+      if (mountAssets.treesState === 'pending' && mountAssets.whenTreesReady) {
+        mountAssets.whenTreesReady.then(() => {
+          if (!mountLive()) return;
+          rebuildForReadiness(); // ready -> realistic Sitka / oak / beech; failed -> their V2 living fallback (once CORE is ready)
           markSettled();
         });
       }
@@ -2286,6 +2300,12 @@ export function createView25dRenderer() {
       assetLodOf(treeId) {
         return currentBuild && currentBuild.assetLayer ? currentBuild.assetLayer.lodOf(treeId) : null;
       },
+      // Test hook: the drawn tier of one asset tree (species, art variant, growth form, LOD, source GLB, impostor), or null.
+      assetTierOf(treeId) {
+        return currentBuild && currentBuild.assetLayer ? currentBuild.assetLayer.tierOf(treeId) : null;
+      },
+      // Sitka spruce Pass 5 build diagnostics: the source living Sitka draws, its texture groups, forms and edge facings.
+      sitka: currentBuild ? currentBuild.sitka || null : null,
       // Test hook: read-only sample of asset tree records (instance translation + the authoritative dimensions used).
       assetTreeSample(limit) {
         if (!currentBuild || !currentBuild.assetLayer) return [];
@@ -2294,6 +2314,7 @@ export function createView25dRenderer() {
           areaId: r.areaId,
           speciesId: r.speciesId,
           variant: r.variant,
+          growthForm: r.growthForm || null,
           trunkTranslation: [r.trunkMatrix[12], r.trunkMatrix[13], r.trunkMatrix[14]],
           dims: { ...r.dims },
         }));
