@@ -748,6 +748,14 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
         : 'Done: ' + label('MultiRemoveFromPlan') + ' (' + treeLabel(treeId) + ').'), 'plan-heading');
   }
 
+  // Z (undo) of "Remove Fell Mark & Set as Crop Tree": puts the removed order back as a PENDING Fell order with the player's
+  // own reason. main.js only calls it while the plan is not approved; the engine still checks eligibility. Not re-recorded.
+  export function restorePendingFell(areaId, treeId, reason) {
+    if (!areaId || !treeId || !reason || state.batch) return Promise.resolve();
+    return run('api/multi/pending/add', { fence: currentFence(), areaId, treeId, reason }, 'Put ' + treeLabel(treeId) + ' back in the Fell Plan',
+      () => announce('Undone: ' + treeLabel(treeId) + ' is back in the Fell Plan as a pending order. Nothing has been cut.'));
+  }
+
   export function onPruneAdd() {
     const areaId = state.areaId;
     const treeId = selectedId();

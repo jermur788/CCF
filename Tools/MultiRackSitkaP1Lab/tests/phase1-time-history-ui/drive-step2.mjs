@@ -132,6 +132,22 @@ async function click(cdp, selector) {
   await sleep(120);
 }
 
+// Time-advance safety (2026-12-10): Skip to Review asks first. One click opens #skip-dialog with focus on #skip-cancel; only
+// #skip-confirm sends the skip. clickSkipAndConfirm() is the player's two-step path; it asserts the confirmation really opened
+// on Cancel before confirming.
+async function clickSkipAndConfirm(cdp, what) {
+  await click(cdp, '#skip-review');
+  await waitFor(cdp, "document.getElementById('skip-dialog').open", what + ': skip confirmation opened');
+  const opened = await evaluate(cdp, "({ focus: document.activeElement ? document.activeElement.id : '', title: document.getElementById('skip-title').textContent })");
+  check(opened.focus === 'skip-cancel', `${what}: one click opens the skip confirmation on Cancel (${JSON.stringify(opened)})`);
+  await click(cdp, '#skip-confirm');
+}
+
+// A refused Skip to Review (Work Plan open) must never offer the confirmation.
+async function checkNoSkipDialog(cdp, what) {
+  check(!(await evaluate(cdp, "document.getElementById('skip-dialog').open")), `${what}: no skip confirmation is offered`);
+}
+
 async function clickPoint(cdp, x, y) {
   const base = { x, y, button: 'left', clickCount: 1, pointerType: 'mouse' };
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...base, button: 'none' });
@@ -592,6 +608,7 @@ async function runMa1Full(cdp) {
   await waitFor(cdp, "document.getElementById('skip-review-sub').textContent.includes('Work plan open')", 'Skip button blocked for Pending work');
   await click(cdp, '#skip-review');
   await waitFor(cdp, "document.getElementById('alert').textContent.includes('The Work Plan is still open.')", 'Skip WorkPlanOpen inline refusal (Pending)');
+  await checkNoSkipDialog(cdp, 'Skip WorkPlanOpen refusal (Pending)');
   check((await currentView(cdp)).pending.length === 1, 'Pending Fell preserved intact after Skip WorkPlanOpen refusal');
   await shot(cdp, 'ma1-skip-workplan-open', 1280, 720);
 
@@ -602,6 +619,7 @@ async function runMa1Full(cdp) {
   await waitFor(cdp, "!document.getElementById('approved-box').hidden", 'Approved box');
   await click(cdp, '#skip-review');
   await waitFor(cdp, "document.getElementById('alert').textContent.includes('The Work Plan is still open.')", 'Skip WorkPlanOpen inline refusal (Approved)');
+  await checkNoSkipDialog(cdp, 'Skip WorkPlanOpen refusal (Approved)');
   check((await currentView(cdp)).approved !== null, 'Approved plan preserved intact after Skip WorkPlanOpen refusal');
 
   // Cancel Approved plan -> perform real Year-0 observation Skip (Year 0 -> Year 4) via button click!
@@ -610,7 +628,22 @@ async function runMa1Full(cdp) {
   check(cancelled.status === 200, 'cancelled test plan before Year-0 observation Skip');
   await click(cdp, '#reread');
   await waitFor(cdp, "!document.getElementById('skip-review').classList.contains('blocked')", 'Skip unblocked');
+  // Safe path first: Esc and Cancel both close the confirmation and leave the woodland at Year 0.
   await click(cdp, '#skip-review');
+  await waitFor(cdp, "document.getElementById('skip-dialog').open", 'Year-0 skip confirmation opened (Esc check)');
+  await press(cdp, 'Escape');
+  await waitFor(cdp, "!document.getElementById('skip-dialog').open", 'Esc closed the skip confirmation');
+  await sleep(400);
+  check((await evaluate(cdp, "document.getElementById('year-value').textContent.trim()")) === '0' && (await currentView(cdp)).source.ecologicalYear === 0,
+    'Esc on the skip confirmation leaves the woodland at Year 0');
+  await click(cdp, '#skip-review');
+  await waitFor(cdp, "document.getElementById('skip-dialog').open", 'Year-0 skip confirmation opened (Cancel check)');
+  await click(cdp, '#skip-cancel');
+  await waitFor(cdp, "!document.getElementById('skip-dialog').open", 'Cancel closed the skip confirmation');
+  await sleep(400);
+  check((await evaluate(cdp, "document.getElementById('year-value').textContent.trim()")) === '0' && (await currentView(cdp)).source.ecologicalYear === 0,
+    'Cancel on the skip confirmation leaves the woodland at Year 0');
+  await clickSkipAndConfirm(cdp, 'Year-0 observation Skip');
   await waitFor(cdp, "document.getElementById('year-value').textContent.trim() === '4' && !document.getElementById('skip-summary').hidden",
     'Year-0 observation Skip to Year 4', 30000);
   const sum4 = await evaluate(cdp, "document.getElementById('skip-summary').textContent");
@@ -637,7 +670,7 @@ async function runMa1Full(cdp) {
   await measureViewBudget(cdp, 'MA-1 Year 5');
 
   // Click Skip from Year 5 -> reaches anchored Year 8 (3 steps), then verify overdue fallback at Year 8 -> Year 12!
-  await click(cdp, '#skip-review');
+  await clickSkipAndConfirm(cdp, 'post-Fell Skip from Year 5');
   await waitFor(cdp, "document.getElementById('year-value').textContent.trim() === '8'", 'post-Fell Skip to Year 8', 30000);
   await waitFor(cdp, "document.getElementById('skip-review-label').textContent === 'Skip to Review · Year 12'", 'overdue fallback Yr 12');
   const skip12 = await evaluate(cdp, `({ label: document.getElementById('skip-review-label').textContent, sub: document.getElementById('skip-review-sub').textContent })`);
@@ -794,7 +827,7 @@ async function runMixedPlaySave(cdp) {
 
   // Skip to Review via real page button (anchored Year 0 Fell -> Year 4), then Advance 1 year -> Year 5 budget
   await waitFor(cdp, "document.getElementById('skip-review-label').textContent === 'Skip to Review · Year 4'", 'Skip label Yr 4');
-  await click(cdp, '#skip-review');
+  await clickSkipAndConfirm(cdp, 'MA-1-MIXED Skip');
   await waitFor(cdp, "document.getElementById('year-value').textContent.trim() === '4'", 'MA-1-MIXED Skip to Year 4', 30000);
   await click(cdp, '#advance');
   await waitFor(cdp, "document.getElementById('year-value').textContent.trim() === '5'", 'MA-1-MIXED Advance to Year 5', 30000);
@@ -1076,7 +1109,7 @@ async function runMixedRestartLoad(cdp) {
   await viewport(cdp, 1280, 720);
   await press(cdp, 'Escape');
   await waitFor(cdp, "document.getElementById('history-drawer').hidden", 'History drawer closed before live-session Skip');
-  await click(cdp, '#skip-review');
+  await clickSkipAndConfirm(cdp, 'live-session Skip');
   await waitFor(cdp, "document.getElementById('year-value').textContent.trim() === '19' && !document.getElementById('skip-summary').hidden",
     'live session skipped to Year 19 with skip summary visible', 30000);
   await click(cdp, '[data-pane-button="details"]');

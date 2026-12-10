@@ -31,6 +31,9 @@ export const QUICK_MARK_ACTIONS = Object.freeze({ 2: 'crop' });
 // Travel is the furthest excursion from the press point, so a right drag of more than 6 px only orbits and never marks.
 // Time-safety pass (2026-12-10): tightened from 10 px to 6 px so a short right-drag rotation can never toggle a Crop Tree.
 // Trade-off: the recorded real right clicks that drifted 7-9 px (tests/view25d-management-graphics QM-U02) now orbit instead.
+// Owner decision (2026-12-10), after independent review: keep 6 px. Real click drift and short right-drags overlap, so no
+// pixel gate can separate them; the owner chose "a drag never marks" over "every drifting click marks". The recorded
+// 7.8-8.1 px boundary fixtures in QM-U02 are deliberately classed as drags now. Do not raise this without a new decision.
 export const QUICK_MARK_TRAVEL_PX = 6;
 
 // OrbitControls button mapping. Left = pan across the ground, right = orbit around the target, middle = nothing (-1 is

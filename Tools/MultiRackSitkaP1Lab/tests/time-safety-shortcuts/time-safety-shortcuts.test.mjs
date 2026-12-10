@@ -211,6 +211,14 @@ check('K07 markUndoStep reaches only drafts, designations and still-pending Fell
   assert.equal(markUndoStep(fell, { pendingIds: [] }).skip, 'not-pending', 'executed / approved orders are not pending: never reached');
   assert.equal(markUndoStep(fell, { pendingIds: ['K1'], approved: true }).skip, 'approved');
   assert.equal(markUndoStep({ kind: 'advance' }, {}).skip, 'unknown');
+  // "Remove Fell Mark & Set as Crop Tree" is one mark: un-crop, then put the pending Fell back; skipped whole once approved.
+  const cof = { kind: 'crop-over-fell', areaId: 'r1', treeId: 'P1', treeIds: ['P1'], reason: 'Release C1', cropped: true };
+  assert.deepEqual(markUndoStep(cof, { crop: true, pendingIds: [] }), { step: 'restore-fell', uncrop: true, treeId: 'P1', reason: 'Release C1' });
+  assert.deepEqual(markUndoStep({ ...cof, cropped: false }, { crop: false, pendingIds: [] }), { step: 'restore-fell', uncrop: false, treeId: 'P1', reason: 'Release C1' });
+  assert.equal(markUndoStep(cof, { crop: true, pendingIds: [], approved: true }).skip, 'approved', 'never adds to an approved plan');
+  assert.equal(markUndoStep(cof, { crop: false, pendingIds: [] }).skip, 'changed-since', 'the player already took the Crop mark off');
+  assert.equal(markUndoStep(cof, { pendingIds: [] }).skip, 'tree-not-shown');
+  assert.equal(markUndoStep({ ...cof, cropped: false }, { crop: false, pendingIds: ['P1'] }).skip, 'already-pending');
 });
 
 check('K08 the undo list belongs to one session and ecological year: a time step or a new woodland makes it stale', () => {
@@ -252,6 +260,12 @@ check('Q01 the ? card lists the locked key map exactly', () => {
   assert.match(rows.get('X'), /crown see-through/);
   assert.match(rows.get('Spacebar'), /focus stays on the map/);
   assert.match(rows.get('Esc'), /opens on Cancel, and Esc cancels it/);
+  // Accurate time copy: no shortcut key moves time, but Enter / Space press a time button the player deliberately focused.
+  assert.match(rows.get('Advance Year'), /Time moves only from the Advance Year and Skip to Review buttons/);
+  assert.match(rows.get('Advance Year'), /neither has a keyboard shortcut/);
+  assert.match(rows.get('Advance Year'), /deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map/);
+  const all = SHORTCUTS.map(([k, t]) => k + ' :: ' + t).join('\n');
+  assert.ok(!/Time never moves from a key press|never moves from a key/i.test(all), 'the ? card never claims a key press cannot move time');
 });
 
 check('Q02 the ? card says right-clicking anywhere on the map toggles Crop Tree on the currently selected tree, paired with Tab', () => {
@@ -311,6 +325,14 @@ check('T03 "Just show me the controls" names the locked keys and the right-click
   assert.match(text, /H toggles a Habitat Tree and Z undoes your last mark/);
   assert.match(text, /click History/);
   assert.match(text, /Skip to Review, which asks you to confirm/);
+  // X (crown see-through) is taught with the view controls; the time copy is accurate about focused buttons.
+  assert.match(step(CONTROLS, 'select-rack').how, /X turns crown see-through on and off in the stand view/);
+  const advance = step(CONTROLS, 'advance-history').how;
+  assert.ok(!/Time never moves from a key press/.test(advance), 'the old overclaim is gone');
+  assert.match(advance, /Time moves only from the Advance Year and Skip to Review buttons; neither has a keyboard shortcut/);
+  assert.match(advance, /If you deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map/);
+  assert.deepEqual(CONTROLS.steps.map((s) => s.id), ['select-rack', 'lenses-tools', 'crop-and-competitors', 'review-approve', 'execute', 'advance-history'],
+    'the six step ids are unchanged');
 });
 
 check('T04 no player-facing tutorial copy keeps a stale key (H History, W Work Plan, E pan, bare-number lens, flat 2D)', () => {
@@ -453,6 +475,7 @@ Object.assign(bindings, {
   sendCropMark: async (...args) => { calls.push(['sendCropMark', ...args]); },
   sendHabitatMark: async (...args) => { calls.push(['sendHabitatMark', ...args]); },
   removePending: async (...args) => { calls.push(['removePending', ...args]); },
+  restorePendingFell: async (...args) => { calls.push(['restorePendingFell', ...args]); },
   onApprove: record('onApprove'),
   openExecuteDialog: record('openExecuteDialog'),
   onExecuteConfirmed: record('onExecuteConfirmed'),
@@ -468,7 +491,7 @@ const mainStubs = new Map([
   ['./map/view25d/adapter.js', ['createView25dRenderer']],
   ['./modes/interactive.js', ['setLens']],
   ['./panels/fell-draft.js', ['toggleDraft', 'competitorCropGateActive', 'refreshCompetition']],
-  ['./commands.js', ['onAdd', 'onAdvance', 'sendAdvance', 'onCrop', 'onHabitat', 'sendCropMark', 'sendHabitatMark', 'removePending', 'onApprove',
+  ['./commands.js', ['onAdd', 'onAdvance', 'sendAdvance', 'onCrop', 'onHabitat', 'sendCropMark', 'sendHabitatMark', 'removePending', 'restorePendingFell', 'onApprove',
     'openExecuteDialog', 'onExecuteConfirmed']],
   ['./panels/time-history.js', ['onSkipReview', 'confirmPendingSkip', 'cancelPendingSkip', 'openHistoryDrawer', 'closeHistoryDrawer']],
   ['./panels/work-plan.js', ['showPane']],
@@ -504,7 +527,7 @@ const mainLoader = registerHooks({
     }
     return { format: 'module', source: source + `
 const __probe = globalThis.__ccfProbe;
-export { onKeyDown, SHORTCUT_HANDLERS, focusMapViewport, tabKeyContext, handleQuickMark, makeMapFocusable };
+export { onKeyDown, SHORTCUT_HANDLERS, focusMapViewport, tabKeyContext, handleQuickMark, makeMapFocusable, removeFellThenCrop };
 export function __setStandView(value) { standViewAvailable = value; }
 export function __mapPressFocus() { return mapPressFocus; }
 ` };
@@ -653,6 +676,102 @@ checkAsync('H05 Z undoes the newest mark: a tick, a Crop Tree mark, a still-pend
   assert.equal(callsOf('sendCropMark').length, 0, 'a mark from before Advance Year is out of reach');
   for (const name of ['onAdvance', 'sendAdvance', 'onApprove', 'openExecuteDialog', 'onExecuteConfirmed', 'onSkipReview', 'confirmPendingSkip']) {
     assert.equal(callsOf(name).length, 0, 'Z reached ' + name);
+  }
+});
+
+checkAsync('H05b Z undoes "Remove Fell Mark & Set as Crop Tree" as one mark: un-crop first, then the pending Fell comes back', async () => {
+  const realRun = bindings.run;
+  const realCrop = bindings.sendCropMark;
+  const scene = (id) => state.scenes.r1.find((i) => i.treeId === id);
+  // A tiny engine: pending/remove and crop/mark commit (unless refused) and change the page state as the server would.
+  const engine = (refuseCrop) => async (path, body, what, onCommitted) => {
+    calls.push(['run', path, body.areaId, body.treeId]);
+    if (path === 'api/multi/pending/remove') {
+      state.view.pending = state.view.pending.filter((o) => o.treeId !== body.treeId);
+      scene(body.treeId).status = 'Living';
+    } else if (path === 'api/multi/crop/mark') {
+      if (refuseCrop) return;
+      state.view.areas[0].cropTreeIds.push(body.treeId);
+      scene(body.treeId).isCrop = true;
+    }
+    if (onCommitted) onCommitted();
+  };
+  const unCrop = async (...args) => {
+    calls.push(['sendCropMark', ...args]);
+    state.view.areas[0].cropTreeIds = state.view.areas[0].cropTreeIds.filter((id) => id !== args[1]);
+    scene(args[1]).isCrop = false;
+  };
+  const setup = (refuseCrop, withReason = true) => {
+    freshWoodland();
+    state.view.pending = withReason ? [{ areaId: 'r1', treeId: 'P1', reason: 'Release C1' }] : [];
+    bindings.run = engine(refuseCrop);
+    bindings.sendCropMark = unCrop;
+  };
+  const settle = async () => { for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
+  try {
+    // Both halves succeed: Z takes the Crop mark off FIRST, then puts P1 back as a pending Fell with the player's own reason.
+    setup(false);
+    await main.removeFellThenCrop('r1', 'P1');
+    assert.deepEqual(callsOf('run').map(([, path]) => path), ['api/multi/pending/remove', 'api/multi/crop/mark']);
+    assert.equal(state.markUndo.length, 1, 'the composite action is ONE undo entry');
+    assert.equal(state.markUndo[0].kind, 'crop-over-fell');
+    resetCalls();
+    press({ key: 'z' });
+    await settle();
+    assert.deepEqual(calls.filter(([n]) => n === 'sendCropMark' || n === 'restorePendingFell').map((c) => c.slice(0, 5)),
+      [['sendCropMark', 'r1', 'P1', false, true], ['restorePendingFell', 'r1', 'P1', 'Release C1']], 'un-crop, then re-add the pending Fell');
+
+    // The plan was approved in between: nothing is undone (never adds to approved work, never half-undoes).
+    setup(false);
+    await main.removeFellThenCrop('r1', 'P1');
+    state.view.approved = { orders: [] };
+    resetCalls();
+    press({ key: 'z' });
+    await settle();
+    assert.equal(callsOf('sendCropMark').length + callsOf('restorePendingFell').length, 0, 'approved plan: composite undo skipped whole');
+    assert.ok(callsOf('announce').some(([, text]) => /Nothing to undo/.test(text)));
+
+    // The engine refused the Crop half: Z still gives back the Fell order the action removed (and sends no un-crop).
+    setup(true);
+    await main.removeFellThenCrop('r1', 'P1');
+    assert.equal(state.markUndo.length, 1);
+    assert.equal(state.markUndo[0].cropped, false);
+    resetCalls();
+    press({ key: 'z' });
+    await settle();
+    assert.equal(callsOf('sendCropMark').length, 0);
+    assert.deepEqual(callsOf('restorePendingFell').map((c) => c.slice(1)), [['r1', 'P1', 'Release C1']]);
+
+    // The un-crop did not happen (refused): the Fell half is not sent.
+    setup(false);
+    await main.removeFellThenCrop('r1', 'P1');
+    bindings.sendCropMark = async (...args) => { calls.push(['sendCropMark', ...args]); };
+    resetCalls();
+    press({ key: 'z' });
+    await settle();
+    assert.equal(callsOf('sendCropMark').length, 1);
+    assert.equal(callsOf('restorePendingFell').length, 0, 'no re-add while the tree is still a Crop Tree');
+
+    // The order's reason was not in the view: no reason is ever invented, so only the Crop half is recorded (a plain crop mark).
+    setup(false, false);
+    scene('P1').status = 'PendingFell';
+    await main.removeFellThenCrop('r1', 'P1');
+    assert.deepEqual(state.markUndo.map((e) => [e.kind, e.treeId, e.on]), [['crop', 'P1', true]]);
+
+    // A later Advance Year puts the composite mark out of reach, like every other mark.
+    setup(false);
+    await main.removeFellThenCrop('r1', 'P1');
+    state.view = { ...state.view, source: { ...state.view.source, ecologicalYear: 5, annualRevision: 5 } };
+    resetCalls();
+    press({ key: 'z' });
+    await settle();
+    assert.equal(callsOf('sendCropMark').length + callsOf('restorePendingFell').length, 0, 'never reaches back across time');
+    for (const name of ['onAdvance', 'sendAdvance', 'onApprove', 'openExecuteDialog', 'onExecuteConfirmed', 'onSkipReview', 'confirmPendingSkip']) {
+      assert.equal(callsOf(name).length, 0, 'Z reached ' + name);
+    }
+  } finally {
+    bindings.run = realRun;
+    bindings.sendCropMark = realCrop;
   }
 });
 

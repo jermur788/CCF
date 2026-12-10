@@ -163,7 +163,8 @@
   });
   // Shortcut guide (the ? card). Keep these rows in step with shortcutAction below, main.js onKeyDown and the stand camera.
   // Locked left-hand key map (owner ruling, 2026-12-10): 1-5 only tick rivals, Shift+1-5 switch lens, H is Habitat Tree (the
-  // History drawer has no key), G cycles the candidate rings, and no key ever approves, executes, advances or skips time.
+  // History drawer has no key), G cycles the candidate rings, and no shortcut key approves, executes, advances or skips time.
+  // (Enter / Space still press a button the player has deliberately focused with Tab, as on any web page.)
   export const SHORTCUTS = Object.freeze([
     ['Left-drag', 'Pan across the woodland floor.'],
     ['Right-click', 'Right-clicking anywhere on the map toggles Crop Tree on the currently selected tree (it marks an unmarked tree and unmarks a Crop Tree). It never marks the tree under the pointer, so it pairs cleanly with Tab / Shift + Tab: click the map, Tab to a tree, right-click to keep it.'],
@@ -185,6 +186,7 @@
     ['T', 'Snap the 2.5D Stand view between the angled view and straight overhead'],
     ['Tab / Shift + Tab', 'After clicking the map: next / previous Crop candidate when Show Crop Candidates is on; otherwise Habitat candidate when Show Habitat Candidates is on; otherwise marked Crop Tree. Wraps at both ends. Anywhere else Tab moves between controls as usual.'],
     ['History', 'Click History (top right) to open or close the Woodland History drawer. It has no keyboard shortcut.'],
+    ['Advance Year', 'Time moves only from the Advance Year and Skip to Review buttons (top right); neither has a keyboard shortcut, and Skip to Review asks you to confirm. If you deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map.'],
     ['?', 'Open this keyboard shortcuts guide. Press Esc or choose Close to dismiss it.'],
     ['Esc', 'Dismiss topmost layer (Dialog → Pinned explanation → Tutorial highlight → Full legend → History → Tool → Selection). A confirmation dialog opens on Cancel, and Esc cancels it: nothing advances and nothing is discarded.'],
   ]);
@@ -254,6 +256,9 @@
   //   entry: { kind: 'crop' | 'habitat', areaId, treeId, on }   (on: the mark after the change)
   //          { kind: 'tick', areaId, ref, treeId, on }           (ref: the Crop Tree whose rival was ticked)
   //          { kind: 'fell', areaId, treeIds }                   (trees the engine added as pending Fell orders)
+  //          { kind: 'crop-over-fell', areaId, treeId, treeIds: [treeId], reason, cropped }
+  //                                  ("Remove Fell Mark & Set as Crop Tree": the pending Fell order with this reason was removed;
+  //                                   cropped says whether the Crop mark then succeeded)
   export function recordMarkUndo(entry) {
     const stamp = markUndoStamp();
     if (!stamp || !entry) return;
@@ -296,6 +301,15 @@
       const pending = (Array.isArray(f.pendingIds) ? f.pendingIds : []).filter((id) => (entry.treeIds || []).includes(id));
       if (pending.length === 0) return { skip: 'not-pending' };
       return { step: 'remove-pending', treeIds: pending };
+    }
+    // One logical mark: undo takes the Crop mark off (when it was set), then puts the pending Fell order back. Skipped whole
+    // once the plan is approved, so it never half-undoes and never adds to approved work.
+    if (entry.kind === 'crop-over-fell') {
+      if (f.approved) return { skip: 'approved' };
+      if (typeof f.crop !== 'boolean') return { skip: 'tree-not-shown' };
+      if (f.crop !== Boolean(entry.cropped)) return { skip: 'changed-since' };
+      if ((Array.isArray(f.pendingIds) ? f.pendingIds : []).includes(entry.treeId)) return { skip: 'already-pending' };
+      return { step: 'restore-fell', uncrop: Boolean(entry.cropped), treeId: entry.treeId, reason: entry.reason };
     }
     return { skip: 'unknown' };
   }

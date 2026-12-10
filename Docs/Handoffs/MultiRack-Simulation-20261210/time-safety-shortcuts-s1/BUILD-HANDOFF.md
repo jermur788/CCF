@@ -161,3 +161,46 @@ Not run (packet forbids or not requested): `build/2d-gate/selftest.sh`, full `bu
 - Legacy CDP drivers that click Skip to Review and expect an immediate skip (e.g. `tests/phase1-time-history-ui/drive-step2.mjs`)
   will now meet the confirmation dialog; they were not run (waived/forbidden) and not updated.
 - No Unity, Blender, Core or save-format changes.
+
+## Repair after independent review
+
+Attempt `ATT-M2D-TIMESAFE-REPAIR-1`, same builder, same worktree. Started at `5e6c5b217e966114aebdb00db017f804ee56bc60`
+(verified with `git rev-parse HEAD`). Repair commit **`70f8bd1d62e9a312a734fc776d8422b8c5326c7c`**. The branch HEAD is the
+handoff commit on top of it (its SHA is in the builder's final report). Not merged, no PR opened. `main` and `integration/2d-sim` were not touched.
+
+`.p0ref/` was copied read-only from the shared checkout (`chmod -R a-w`), which the packet allows. SHA-256 of `SitkaLab.Core.dll` =
+`9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` before and after. It is git-ignored and not committed.
+
+### Finding → outcome
+
+| # | Reviewer finding | Outcome |
+|---|---|---|
+| 1 (HIGH, G3) | 6 px right-drag threshold turns the recorded 7.8–8.1 px real clicks into drags | **Closed by owner decision (2026-12-10): keep 6 px.** No code change. `adapter.js` now has a comment at `QUICK_MARK_TRAVEL_PX`. It says 6 px is an owner decision made after independent review, that click drift and drag overlap so no pixel gate can separate them, and that the QM-U02 7.8–8.1 px fixtures are deliberately drags. QM-U02 assertions unchanged. |
+| 2 (HIGH, G2) | Drivers that click `#skip-review` and expect an immediate skip now wait forever | **Fixed.** Every driver in `tests/` was audited (grep for `skip-review`, `skip-cycle*`, `skip-summary`, `skip-dialog/confirm/cancel`, `onSkip*`). `ui-smoke-multiarea.sh` S2: the refusal asserts that no dialog opens. One click is asserted to open the dialog on Cancel with `Skip 3 years`, sending no skip. **Cancel** and **Esc** (the dialog `cancel` event; the stand-in has no native Esc) each close it, send no skip and leave the year unchanged. Only `#skip-confirm` advances to Year 4, with exactly one skip request. `phase1-time-history-ui/drive-step2.mjs`: new `clickSkipAndConfirm()` asserts that the dialog opened on Cancel before confirming. It is used at all 4 real skips (Year 0→4, 5→8, MA-1-MIXED, live session 19). The Year-0 skip first checks that Esc and then Cancel leave the year at 0, in both the UI and the engine view. The two WorkPlanOpen refusals now assert that no dialog opens. `map-first-lenses-ui`: the refusal path already asserted no open `<dialog>`; an explicit `skipDialogOpen === false` is added. `tutorial-part1-ui`, `floating-tutorial-ux` and `s0c-parity` only check visibility, highlight or labels: no change needed. No driver drives Skip N cycles (only the static `stages.test.mjs` checks its HTML). No assertion was deleted or relaxed. |
+| 3 (MEDIUM) | `Z` cannot undo "Remove Fell Mark & Set as Crop Tree" | **Fixed.** `removeFellThenCrop` saves the pending order's own `reason` and records **one** `crop-over-fell` entry through `recordMarkUndo` with `cropped` true or false. Undo runs in **reverse order: un-crop first, then put the pending Fell order back** with the same reason (new `commands.js restorePendingFell`, not recorded again). If the un-crop does not happen, the Fell half is not sent. The whole entry is skipped once the plan is approved, so it never adds to approved work and never half-undoes. The session/year stamp still puts it out of reach after Advance Year or a skip. If the engine refused the Crop half, Z still gives back the removed Fell order. If the order's reason was not in the view, no reason is invented and only the Crop half is recorded, as a plain crop mark. Covered by K07 (pure step) and new **H05b** (6 cases). Mutation check: removing `recordUndo(cropped)` or the un-crop guard makes H05b fail. |
+| 4 (LOW) | Controls lesson omits `X`; "Time never moves from a key press" is false | **Fixed.** `select-rack` (the view-controls step) now teaches X crown see-through. `advance-history` now reads: time moves only from the Advance Year and Skip to Review buttons, and neither has a keyboard shortcut; if you deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map. The `?` card had no matching row. It gains an `Advance Year` row with the same rule, and the `store.js` comment now says "no shortcut key". Six steps and their ids are unchanged (asserted in T03). |
+
+### Repair verification (run from `Tools/MultiRackSitkaP1Lab` in WSL, Linux node v22.22.1)
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `$HOME/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` (no override; `.p0ref` present) | **0 Warning(s), 0 Error(s)** |
+| 2 | `node build/2d-gate/module-graph.mjs` | **PASS: 41 modules**, acyclic, 1 module script tag |
+| 3 | `node tests/time-safety-shortcuts/time-safety-shortcuts.test.mjs` | **39 passed, 0 failed** (was 38; +H05b, K07/Q01/T03 extended) |
+| 4a | `SKIP_DRIVE=1 bash tests/view25d-slice/run-view25d-slice-linux.sh /tmp/ccf-timesafe-repair-ev` | **OVERALL: PASS (26 passed, 0 failed)** |
+| 4b–k | turntable / intro contract / theme / candidate-cycling / S1 stages / Chapter 2 / Chapter 3 / encyclopedia / playtest fixes / compact-frame | 47 PASS / checks=142 failed=0 / 26 PASS / 73 passed 0 failed / 20 groups PASS / 52 PASS / 19 groups PASS / checks=29 failed=0 / PASS / 251 passed 0 failed 1 skipped |
+| 5 | `node tests/view25d-management-graphics/test-mg-units.mjs` | **4 of 119 failed**: GR-U01, asset crowns, SP-U14, UC-U10. These are the same pre-existing set. |
+| 6 | `TMPDIR=/tmp NODE=… bash tests/ui-smoke-multiarea.sh /tmp/ccf-timesafe-smoke` (Debug build, OS-assigned port 33353, server stopped by the script) | **307 passed, 2 failed: M09 + J99, both pre-existing.** J99: the page witness dies while loading `three.core.min.js` (`ReferenceError: AbortController is not defined` in the node vm context), before any J or S2 check. **The new S2 skip assertions therefore did not execute.** The extracted embedded witness passes `node --check`, and so does the base one. |
+| 7 | `node --check` on `drive-step2.mjs` and `drive-map-first-lenses.mjs`; `bash -n tests/ui-smoke-multiarea.sh` | OK |
+| 8 | `git diff --check`; file fence; `git status` | clean; only `src/Ui/multi/**` and `tests/**` (plus this handoff folder); only the intended files |
+
+**Not run, and not claimed:** the CDP or Edge drivers (`drive-step2`, `drive-map-first-lenses`). They need a browser, and their edits
+are source-level only. The S2 smoke assertions are blocked by the pre-existing J99. Nothing was checked in a real browser: native `<dialog>` Esc, the
+composite undo against the live engine, and real focus. No Unity, Core, save-format or `.p0ref` change. Ports :33767, :43649 and :46593
+were not used. A `sitkap1-ui` process (pid 902563, port 43031) belongs to the shared parent checkout, started before this
+repair, and was left alone.
+
+**Where I partly disagree with the reviewer:** Finding 2 calls `ui-smoke-multiarea.sh` the active witness that "breaks". At this
+base its page witness already stops at J99 before the skip section, so the new dialog changed nothing in the smoke's observed result
+(still 307/2). The finding is still correct in substance: the step would have hung as soon as J99 is repaired, and `drive-step2` would hang now.
+I fixed both.
