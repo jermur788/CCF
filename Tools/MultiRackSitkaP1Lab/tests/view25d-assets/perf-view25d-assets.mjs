@@ -4,7 +4,7 @@
 //           (2) the R2 screenshot recipe (seed 20261202, 60 x 48 m, three racks, age 40, 650 stems/ha, 20 % oak / 20 % beech).
 // Per fixture: mount time, asset-ready time (V3), fit view + zoomed view: visible trees, LOD distribution (V3), draw calls,
 // triangles, GPU geometry/texture counts, GPU-synchronised frame times (benchmarkFrames: render + 1-pixel readPixels),
-// raycast latency, then 4 view-switch cycles (resource counts per mount). Reports the real WebGL renderer string.
+// raycast latency. Reports the real WebGL renderer string.
 // Usage: node perf-view25d-assets.mjs --url <multi URL> --label R2|V3 --gpu swiftshader|d3d12 --out <dir> [--viewport 1920x1080]
 'use strict';
 import { spawn } from 'node:child_process';
@@ -57,15 +57,8 @@ async function launch() {
     return res.result.value;
   };
   const waitFor = async (expr, what, ms = 40000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await evaluate('(async () => Boolean(await (' + expr + ')))()').catch(() => false)) return; await sleep(100); } throw new Error('timeout ' + what); };
-  const clickEl = async (sel) => {
-    await waitFor("!document.documentElement.classList.contains('busy')", 'idle');
-    const pt = await evaluate(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: pt.x, y: pt.y, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1, pointerType: 'mouse' });
-    await sleep(200);
-  };
   const STORE = "(await import(new URL('multi/store.js', location.href).href))";
   const DIAG = "(await import(new URL('multi/map/view25d/adapter.js', location.href).href)).getActiveView25dDiagnostics()";
-  const wait2D = () => waitFor("document.getElementById('crowns') && document.querySelectorAll('#crowns use').length > 0 && !document.documentElement.classList.contains('busy')", '2D');
   const result = { label, gpuMode: GPU, viewport: `${vpW}x${vpH}`, chrome: CHROME, fixtures: {} };
   try {
     await cdp.send('Runtime.enable');
@@ -81,7 +74,7 @@ async function launch() {
       if (only && !name.includes(only)) continue;
       await cdp.send('Page.navigate', { url });
       await sleep(300);
-      await wait2D();
+      await waitFor('document.readyState === "complete"', 'woodland page loaded');
       const made = await evaluate(`(async () => {
         const v = (await (await fetch('api/multi/view', { cache: 'no-store' })).json()).view;
         const r = await fetch('api/multi/woodland/new', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -89,17 +82,17 @@ async function launch() {
         return r.status;
       })()`);
       if (made !== 200) throw new Error(name + ' woodland/new ' + made);
-      await cdp.send('Page.navigate', { url });
-      await sleep(300);
-      await wait2D();
-      const engine = await evaluate(`(async () => { const st = ${STORE}; return { areaHa: +st.state.view.woodlandSummary.areaHa.toFixed(4), living: st.state.view.woodlandSummary.livingCount, racks: st.allAreas().length }; })()`);
       const t0 = Date.now();
-      await clickEl('#view-mode-25d');
+      await cdp.send('Page.navigate', { url });
       await waitFor("Boolean(document.querySelector('#view25d-host canvas.view25d-canvas'))", 'canvas');
       const mountMs = Date.now() - t0;
-      let assetReadyMs = null;
+      const engine = await evaluate(`(async () => { const st = ${STORE}; return { areaHa: +st.state.view.woodlandSummary.areaHa.toFixed(4), living: st.state.view.woodlandSummary.livingCount, racks: st.allAreas().length }; })()`);
       const hasAssets = await evaluate(`(async () => Boolean(${DIAG}.assets))()`);
-      if (hasAssets) { await waitFor(`(async () => { const d = ${DIAG}; return d.assets.ready && d.renderPath === 'asset'; })()`, 'assets'); assetReadyMs = Date.now() - t0; }
+      let assetReadyMs = null;
+      if (hasAssets) {
+        await waitFor(`(async () => { const d = ${DIAG}; return d.assets.ready && d.renderPath === 'asset'; })()`, 'assets');
+        assetReadyMs = Date.now() - t0;
+      }
       await sleep(400);
       const measure = (zoomSteps) => evaluate(`(async () => {
         const d = ${DIAG};
@@ -137,21 +130,11 @@ async function launch() {
         return { renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER), glError: gl.getError(), resources: res,
           assets: d.assets ? { decodeMs: d.assets.decodeMs, binaryBytes: d.assets.binaryBytes, textureReadyMs: d.assets.textureReadyMs, readyAfterMountMs: d.assets.readyAfterMountMs, uniqueGeometries: d.assets.uniqueGeometries } : null };
       })()`);
-      const cycles = [];
-      for (let i = 0; i < 4; i++) {
-        await clickEl('#view-mode-2d');
-        await wait2D();
-        await clickEl('#view-mode-25d');
-        await waitFor("Boolean(document.querySelector('#view25d-host canvas.view25d-canvas'))", 'canvas');
-        if (hasAssets) await waitFor(`(async () => { const d = ${DIAG}; return d.assets.ready && d.renderPath === 'asset'; })()`, 'assets');
-        await sleep(300);
-        cycles.push(await evaluate(`(async () => { const d = ${DIAG}; return { g: d.memory.geometries, t: d.memory.textures, canvases: document.querySelectorAll('canvas.view25d-canvas').length }; })()`));
-      }
       const pack = (m) => ({ zoom: m.zoom, visibleLiving: m.visibleLiving, assetTrees: m.assetTrees, lod: m.lod, calls: m.renderInfo.calls, triangles: m.renderInfo.triangles,
         geometries: m.memory.geometries, textures: m.memory.textures, frameMs: stats(m.frames), pickMs: stats(m.picks), webglErrors: m.webglErrors });
-      result.fixtures[name] = { engine, mountMs, assetReadyMs, fit: pack(fit), zoomed: pack(zoomed), lodSweep, env, switchCycles: cycles };
+      result.fixtures[name] = { engine, mountMs, assetReadyMs, fit: pack(fit), zoomed: pack(zoomed), lodSweep, env };
       result.renderer = env.renderer;
-      console.log(`PERF ${label} ${GPU} ${name}: renderer="${env.renderer}" mount=${mountMs}ms assetsReady=${assetReadyMs}ms | fit: visible=${fit.visibleLiving} lod=${JSON.stringify(fit.lod && fit.lod.counts)} calls=${fit.renderInfo.calls} tris=${fit.renderInfo.triangles} frame median=${stats(fit.frames).median}ms p90=${stats(fit.frames).p90}ms max=${stats(fit.frames).max}ms pick median=${stats(fit.picks).median}ms | zoom ${zoomed.zoom}: lod=${JSON.stringify(zoomed.lod && zoomed.lod.counts)} calls=${zoomed.renderInfo.calls} tris=${zoomed.renderInfo.triangles} frame median=${stats(zoomed.frames).median}ms p90=${stats(zoomed.frames).p90}ms | cycles ${cycles.map((c) => c.g + '/' + c.t).join(',')} glError=${env.glError}`);
+      console.log(`PERF ${label} ${GPU} ${name}: renderer="${env.renderer}" mount=${mountMs}ms assetsReady=${assetReadyMs}ms | fit: visible=${fit.visibleLiving} lod=${JSON.stringify(fit.lod && fit.lod.counts)} calls=${fit.renderInfo.calls} tris=${fit.renderInfo.triangles} frame median=${stats(fit.frames).median}ms p90=${stats(fit.frames).p90}ms max=${stats(fit.frames).max}ms pick median=${stats(fit.picks).median}ms | zoom ${zoomed.zoom}: lod=${JSON.stringify(zoomed.lod && zoomed.lod.counts)} calls=${zoomed.renderInfo.calls} tris=${zoomed.renderInfo.triangles} frame median=${stats(zoomed.frames).median}ms p90=${stats(zoomed.frames).p90}ms | glError=${env.glError}`);
     }
     writeFileSync(join(outDir, `perf-${label}-${GPU}-${vpW}x${vpH}.json`), JSON.stringify(result, null, 2) + '\n');
   } catch (err) {

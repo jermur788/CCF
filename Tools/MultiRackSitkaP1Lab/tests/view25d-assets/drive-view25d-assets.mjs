@@ -175,11 +175,11 @@ function makeAuditor(cdp) {
   return { collect, bad, consoleIssues, csp, view25dReqs, dataUris };
 }
 
-async function wait2DReady(cdp, label) {
-  await waitFor(cdp, "document.getElementById('crowns') && document.querySelectorAll('#crowns use').length > 0 && !document.documentElement.classList.contains('busy')", label, 40000);
+async function waitWoodlandReady(cdp, label) {
+  await waitFor(cdp, "Boolean(document.querySelector('#view25d-host canvas')) && !document.documentElement.classList.contains('busy')", label, 40000);
 }
 async function wait25DAssets(cdp, label) {
-  await waitFor(cdp, "Boolean(document.querySelector('#view25d-host canvas.view25d-canvas')) && document.getElementById('view-mode-25d')?.getAttribute('aria-pressed') === 'true'", label, 20000);
+  await waitFor(cdp, "Boolean(document.querySelector('#view25d-host canvas.view25d-canvas'))", label, 20000);
   await waitFor(cdp, `(async () => { const d = ${DIAG}; return d && d.assets && d.assets.ready && d.renderPath === 'asset'; })()`, label + ' (assets ready)', 30000);
   await sleep(250);
 }
@@ -202,7 +202,7 @@ async function createPlotStrict(cdp, targetUrl, body, label) {
   if (made.status !== 200 || (refusal && refusal.code)) throw new Error(label + ' woodland/new HTTP ' + made.status + ' ' + JSON.stringify(made.payload).slice(0, 400));
   await cdp.send('Page.navigate', { url: targetUrl });
   await sleep(300);
-  await wait2DReady(cdp, label);
+  await waitWoodlandReady(cdp, label);
 }
 async function frameWorldPoint(cdp, xM, yM, zM, o) {
   await evaluate(cdp, `(async () => ${DIAG}.frameWorldPoint(${xM}, ${yM}, ${zM}, ${JSON.stringify(o)}))()`);
@@ -308,17 +308,8 @@ async function closeupFraming(cdp, mode, zoom) {
 const lodSnapshot = (cdp) => evaluate(cdp, `(async () => { const d = ${DIAG}; return { lod: d.assets.lod, calls: d.renderInfo.calls, triangles: d.renderInfo.triangles, zoom: d.camera.zoom }; })()`);
 
 async function run(cdp, audit) {
-  // ---- V01: fresh 2D session loads nothing from the 2.5D stack ----
   await cdp.send('Page.navigate', { url: flatUrl });
-  await sleep(300);
-  await wait2DReady(cdp, 'fresh 2D load');
-  audit.collect();
-  // The asset payload lives only inside view25d/geometry.js, so "geometry.js never requested" == "zero asset loading".
-  const fresh = await evaluate(cdp, `(() => ({ canvas: Boolean(document.querySelector('#view25d-host canvas')),
-    res: performance.getEntriesByType('resource').filter((e) => /view25d|three\\.(core|module)|OrbitControls/.test(e.name)).length }))()`);
-  check(audit.view25dReqs.length === 0 && fresh.res === 0 && !fresh.canvas,
-    `V01 fresh 2D session: zero view25d/geometry.js(asset payload)/Three.js requests (CDP reqs=${JSON.stringify(audit.view25dReqs)}, resource entries=${fresh.res}), zero 2.5D canvas`);
-
+  await waitFor(cdp, 'document.readyState === "complete"', 'woodland page loaded');
   // ---- V02: real mixed stand renders through the supplied assets ----
   const recipe = { generatorId: 'ccf-2d-forest-maker', generatorVersion: 1, presetId: null, widthM: 60, lengthM: 48, laneCount: 3,
     startAgeYears: 40, stemsPerHa: 650, seed: 20261202, speciesMix: 'CustomSplit', oakPercent: 20, beechPercent: 20 };
@@ -334,10 +325,7 @@ async function run(cdp, audit) {
   telemetry.mixedStand = { recipe, engine };
   const digestBefore = await stateDigest(cdp);
   audit.collect();
-  const tSwitch = Date.now();
-  await clickEl(cdp, '#view-mode-25d');
   await wait25DAssets(cdp, 'mixed stand 2.5D');
-  const switchToAssetsMs = Date.now() - tSwitch;
   audit.collect();
   const d0 = await evaluate(cdp, `(async () => {
     const d = ${DIAG};
@@ -346,7 +334,7 @@ async function run(cdp, audit) {
     return { counts: d.counts, species: d.species, assets: d.assets, renderPath: d.renderPath, shadows: d.shadows, memory: d.memory, renderInfo: d.renderInfo,
       webglErrors: d.webglErrors, meshes: d.meshes, gpu: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER) };
   })()`);
-  telemetry.mixedStand.view25d = { counts: d0.counts, species: d0.species, assets: { ...d0.assets, textures: d0.assets.textures.map((t) => ({ key: t.key, decoded: t.decoded, width: t.width })) }, gpu: d0.gpu, switchToAssetsMs };
+  telemetry.mixedStand.view25d = { counts: d0.counts, species: d0.species, assets: { ...d0.assets, textures: d0.assets.textures.map((t) => ({ key: t.key, decoded: t.decoded, width: t.width })) }, gpu: d0.gpu };
   telemetry.gpuRenderer = d0.gpu;
   log(`INFO ${vpTag} GPU renderer: ${d0.gpu}`);
   const sp = (id) => d0.species.find((s) => s.speciesId === id);
@@ -356,7 +344,7 @@ async function run(cdp, audit) {
     `V02 all three headline species draw supplied-asset geometry (assetTrees=${d0.counts.assetTrees}/${d0.counts.living} visible living; ${JSON.stringify(d0.counts.bySpecies)}; engine ${JSON.stringify(engine.bySpecies)})`);
   check(d0.assets.ready && d0.assets.textures.length === 11 && d0.assets.textures.every((t) => t.decoded) && d0.assets.source.archiveSha256 === '652f108c6744117670db1ba4ee777e93a5e6a36103559561738c1aa0c80a1e24' &&
     d0.shadows.groundTextureSource === 'asset:forest-floor' && d0.webglErrors === 0,
-    `V03 embedded payload decoded in-page: ${d0.assets.models} models, ${d0.assets.textures.length}/11 textures decoded, archive ${d0.assets.source.archiveSha256.slice(0, 12)}.., floor=${d0.shadows.groundTextureSource}, decode ${d0.assets.decodeMs} ms, textures ready ${d0.assets.readyAfterMountMs} ms after mount, switch->assets ${switchToAssetsMs} ms`);
+    `V03 embedded payload decoded in-page: ${d0.assets.models} models, ${d0.assets.textures.length}/11 textures decoded, archive ${d0.assets.source.archiveSha256.slice(0, 12)}.., floor=${d0.shadows.groundTextureSource}, decode ${d0.assets.decodeMs} ms, textures ready ${d0.assets.readyAfterMountMs} ms after mount`);
   const assetMeshes = d0.meshes.filter((m) => m.role === 'asset' && m.name.startsWith('asset-tree:'));
   const mats = new Set(assetMeshes.map((m) => m.material));
   const proxies = d0.meshes.filter((m) => m.role === 'pick-proxy');
@@ -639,27 +627,11 @@ async function run(cdp, audit) {
     await evaluate(cdp, `(async () => ${DIAG}.setCamera({ kind: 'fit' }))()`);
   }
 
-  // ---- V14: repeated 2D <-> 2.5D switching: no accumulating GPU resources, no lingering canvas ----
-  const cycles = [];
-  for (let i = 0; i < 4; i++) {
-    await clickEl(cdp, '#view-mode-2d');
-    await wait2DReady(cdp, 'switch to 2D ' + i);
-    const in2d = await evaluate(cdp, `(async () => ({ diag: ${DIAG}, canvases: document.querySelectorAll('#view25d-host canvas').length }))()`);
-    await clickEl(cdp, '#view-mode-25d');
-    await wait25DAssets(cdp, 'switch to 2.5D ' + i);
-    const mem = await evaluate(cdp, `(async () => { const d = ${DIAG}; return { g: d.memory.geometries, t: d.memory.textures, ready: d.assets.readyAfterMountMs, canvases: document.querySelectorAll('canvas.view25d-canvas').length }; })()`);
-    cycles.push({ in2dDiag: in2d.diag === null, in2dCanvas: in2d.canvases, ...mem });
-  }
-  telemetry.switchCycles = cycles;
-  check(cycles.every((c) => c.in2dDiag && c.in2dCanvas === 0 && c.canvases === 1 && c.g === cycles[0].g && c.t === cycles[0].t && c.t >= 11),
-    `V14 4 view-switch cycles: renderer destroyed in 2D, one canvas in 2.5D, identical GPU geometries/textures per mount (${cycles.map((c) => c.g + '/' + c.t).join(', ')}), assets ready synchronously on re-mount (${cycles.map((c) => c.ready).join(',')} ms)`);
-
   // ---- V15: synthetic-slope server: asset trees and logs follow authoritative elevations ----
   await cdp.send('Page.navigate', { url: slopeUrl });
   await sleep(300);
-  await wait2DReady(cdp, 'slope server 2D');
+  await waitFor(cdp, 'document.readyState === "complete"', 'slope page loaded');
   await createPlotStrict(cdp, slopeUrl, { choice: 'custom', recipe, standingDeadwood: true }, 'slope mixed stand');
-  await clickEl(cdp, '#view-mode-25d');
   await wait25DAssets(cdp, 'slope 2.5D');
   const slope = await evaluate(cdp, `(async () => {
     const st = ${STORE};

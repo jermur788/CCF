@@ -127,7 +127,7 @@ ok(r.mg.spacingRing === null && r.mg.competitorLinks.length === 0 && r.mg.bracke
 r = build(baseFrame([area('A', 0, items.map((t) => (t.treeId === 'A-01' ? { ...t, isCrop: false } : t)))], { selection: sel, competition: comp }));
 ok(r.mg.spacingRing === null && r.mg.competitorLinks.length === 0, 'MG-02/03 a non-crop selection shows neither the 10 m ring nor links');
 r = build(baseFrame([area('A', 0, items.map((t) => (t.treeId === 'A-01' ? { ...t, isCrop: false } : t)))], { selection: sel, tutorialRingWhileSelecting: true }));
-ok(r.mg.spacingRing !== null, 'MG-02 tutorial Crop Tree step shows the 10 m ring like the 2D map');
+ok(r.mg.spacingRing !== null, 'MG-02 tutorial Crop Tree step shows the 10 m ring');
 
 // Shelters: drawn state = isEffective only (expiryYear is ignored), juveniles and Spot Clear patches as supplied.
 const eco = area('A', 0, [tree('A-01', 30, 30)], {

@@ -2,7 +2,7 @@
 //
 // Since the Opening Introduction, every /multi page load opens the modal `#intro-screen` dialog over the page,
 // and a fresh server starts blank (no woodland loads until New / Load). The modal takes every click, so a driver that
-// clicks straight after navigation hits the dialog, and a driver that waits for `#crowns use` on a blank start times out.
+// clicks straight after navigation hits the dialog, and a driver that waits for the stand canvas on a blank start times out.
 //
 // dismissIntroOpening() closes the intro the way a player does: it clicks the visible page's real buttons (Continue on the
 // opening title, Next, Next, Begin) with CDP mouse input and waits until the dialog is closed and `data-intro-active` is

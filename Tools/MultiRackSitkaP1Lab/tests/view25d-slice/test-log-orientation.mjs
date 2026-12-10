@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Deterministic unit assertion for 2.5D right-handed coordinate mapping (xM->+X, zM->-Z, elevationM->+Y)
-// and fallen-log bearing -> yaw orientation against 2D SVG convention
-// (map/renderer-svg.js: rotate(windBearing - 90) on an east-pointing #ccf-log; no rotation when windBearing is non-finite).
+// and fallen-log orientation for each compass bearing.
 import assert from 'node:assert/strict';
 import { Matrix4, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 import {
@@ -122,30 +121,15 @@ function instanceDirections(index) {
   const len3 = Math.hypot(dX, dZ);
   assert.ok(len3 > 1.0, `log ${index} must have positive length, got ${len3}`);
 
-  const tipUv = mapUVFromScene(area, tipScene.x, tipScene.z);
-  const buttUv = mapUVFromScene(area, buttScene.x, buttScene.z);
-  const du = tipUv.u - buttUv.u;
-  const dv = tipUv.v - buttUv.v;
-  const len2 = Math.hypot(du, dv);
-  assert.ok(len2 > 1.0, `log ${index} 2D projection must have positive length, got ${len2}`);
-
-  return {
-    scene: { dX: dX / len3, dZ: dZ / len3 },
-    uv: { du: du / len2, dv: dv / len2 },
-  };
+  return { scene: { dX: dX / len3, dZ: dZ / len3 } };
 }
 
-// 3. Verify all 8 compass bearings: Three.js tip direction = (sin B, -cos B) AND matches renderer-svg.js rotate(B - 90).
+// Verify all eight compass bearings in scene coordinates.
 for (let i = 0; i < bearings.length; i++) {
   const b = bearings[i];
   const bRad = (b * Math.PI) / 180;
   const expectedSceneX = Math.sin(bRad);
   const expectedSceneZ = -Math.cos(bRad);
-
-  // 2D SVG convention in renderer-svg.js: rotate(windBearing - 90) applied to East (1, 0) in (u=East, v=South).
-  const svgRad = ((b - 90) * Math.PI) / 180;
-  const expectedDu = Math.cos(svgRad);
-  const expectedDv = Math.sin(svgRad);
 
   const yaw = fallenLogYawRad(b);
   const expectedYaw = ((90 - b) * Math.PI) / 180;
@@ -156,12 +140,8 @@ for (let i = 0; i < bearings.length; i++) {
     Math.abs(actual.scene.dX - expectedSceneX) < EPS && Math.abs(actual.scene.dZ - expectedSceneZ) < EPS,
     `bearing ${b}: Three.js tip dir (${actual.scene.dX.toFixed(6)},${actual.scene.dZ.toFixed(6)}) != (sin B, -cos B)=(${expectedSceneX.toFixed(6)},${expectedSceneZ.toFixed(6)})`
   );
-  assert.ok(
-    Math.abs(actual.uv.du - expectedDu) < EPS && Math.abs(actual.uv.dv - expectedDv) < EPS,
-    `bearing ${b}: 3D->2D (du,dv)=(${actual.uv.du.toFixed(6)},${actual.uv.dv.toFixed(6)}) != SVG (${expectedDu.toFixed(6)},${expectedDv.toFixed(6)})`
-  );
   console.log(
-    `PASS bearing=${String(b).padStart(3)}deg yaw=${((yaw * 180) / Math.PI).toFixed(1).padStart(6)}deg Three(X,Z)=(${actual.scene.dX.toFixed(3)}, ${actual.scene.dZ.toFixed(3)}) == (sinB,-cosB) | SVG(u,v)=(${actual.uv.du.toFixed(3)}, ${actual.uv.dv.toFixed(3)})`
+    `PASS bearing=${String(b).padStart(3)}deg yaw=${((yaw * 180) / Math.PI).toFixed(1).padStart(6)}deg Three(X,Z)=(${actual.scene.dX.toFixed(3)}, ${actual.scene.dZ.toFixed(3)}) == (sinB,-cosB)`
   );
 }
 
@@ -175,12 +155,8 @@ for (let j = 0; j < nonFiniteCases.length; j++) {
     Math.abs(actual.scene.dX - 1) < EPS && Math.abs(actual.scene.dZ) < EPS,
     `${c.id}: non-finite windBearing Three.js tip must point East (+1,0), got (${actual.scene.dX.toFixed(6)},${actual.scene.dZ.toFixed(6)})`
   );
-  assert.ok(
-    Math.abs(actual.uv.du - 1) < EPS && Math.abs(actual.uv.dv) < EPS,
-    `${c.id}: non-finite windBearing 2D projection must point East (1,0), got (${actual.uv.du.toFixed(6)},${actual.uv.dv.toFixed(6)})`
-  );
   console.log(
-    `PASS non-finite ${c.id.padEnd(9)} (${String(c.windBearing).padEnd(9)}) yaw=   0.0deg Three(X,Z)=(${actual.scene.dX.toFixed(3)}, ${actual.scene.dZ.toFixed(3)}) | SVG(u,v)=(${actual.uv.du.toFixed(3)}, ${actual.uv.dv.toFixed(3)})`
+    `PASS non-finite ${c.id.padEnd(9)} (${String(c.windBearing).padEnd(9)}) yaw=   0.0deg Three(X,Z)=(${actual.scene.dX.toFixed(3)}, ${actual.scene.dZ.toFixed(3)})`
   );
 }
 

@@ -54,7 +54,7 @@ const store = await import(multiRoot + 'store.js');
 const commands = await import(multiRoot + 'commands.js');
 const { state, hooks } = store;
 for (const name of Object.keys(hooks)) hooks[name] = () => null;
-// Stand-in for the real map renderer's contract: it makes the same collection reads as renderer-svg.js, minimap.js,
+// Stand-in for the real map renderer's contract: it makes the same collection reads as the stand adapter and geometry, minimap.js,
 // panels/inspector.js and store.js (crowns, moisture cells, deadwood, ground cells, ecology lookups), so a malformed frame
 // that slipped through publication would throw here exactly as it does in the browser.
 let renderThrowsOnce = false;
@@ -65,7 +65,6 @@ hooks.renderAll = () => {
     for (const p of area.polygon) void p.xm;
     void area.extent.sideM;
     store.sceneOf(area.areaId).map((item) => item.treeId);
-    store.sceneOf(area.areaId).slice().sort((a, b) => a.paintOrder - b.paintOrder);
     (area.moistureCells || []).map((c) => c.moistureClass.length + c.cellX + c.cellZ + c.xm + c.zm + c.sizeM);
     const s4 = store.s4Area(area.areaId);
     if (s4) {
@@ -83,7 +82,7 @@ hooks.renderAll = () => {
   void store.approvedPrunes().length;
   if (state.stage4 && state.stage4.jayWindstorms) void state.stage4.jayWindstorms.fallenStemBearings[1];
   // Repair Cycle 5: the receipt / history reads of view.events (work-plan.js renderReceipt and renderHistory) and the
-  // birch / alder legend and inspector reads (renderer-svg.js birchAlderLegendEntries, inspector.js birchAlderSlotLines).
+  // birch / alder legend and inspector reads (map-key.js birchAlderLegendEntries, inspector.js birchAlderSlotLines).
   const events = state.view ? state.view.events : [];
   if (events.length > 0) {
     const event = events[events.length - 1];
@@ -378,8 +377,8 @@ async function assertRefusedWithoutMutation(what, malform, base = compactLanes) 
     assert.fail(what + ': refresh threw instead of reporting a read failure: ' + err);
   }
   assert.equal(outcome.kind, 'transport', what + ': an ordinary read failure is reported');
-  assert.equal(outcome.unreadableLaneData, true, what + ': the failure names unreadable lane data');
-  assert.match(outcome.detail, /^Unreadable lane data: /, what + ': detail explains the failure');
+  assert.equal(outcome.unreadableLaneData, true, what + ': the failure names unreadable rack data');
+  assert.match(outcome.detail, /^Unreadable rack data: /, what + ': detail explains the failure');
   assertUnchanged(before, what);
 
   // The lower-level composer also refuses the same malformed frame without publishing anything.

@@ -178,12 +178,11 @@ async function waitCompetition(cdp, treeId) {
 async function run(cdp, audit) {
   await cdp.send('Page.navigate', { url });
   await sleep(600);
-  await waitFor(cdp, "document.readyState === 'complete' && Boolean(document.getElementById('view-switch'))", 'first load');
+  await waitFor(cdp, "document.readyState === 'complete' && Boolean(document.getElementById('view25d-host'))", 'first load');
   // Same forest-maker recipe as the MG driver (3 racks, Sitka with 20 % oak / 20 % beech, age 30).
   const recipe = { generatorId: 'ccf-2d-forest-maker', generatorVersion: 1, presetId: null, widthM: 60, lengthM: 48, laneCount: 3,
     startAgeYears: 30, stemsPerHa: 650, seed: 20261202, speciesMix: 'CustomSplit', oakPercent: 20, beechPercent: 20 };
   await newWoodland(cdp, url, { choice: 'custom', recipe, standingDeadwood: true });
-  await clickEl(cdp, '#view-mode-25d');
   await wait25DReady(cdp, 'selection polish 2.5D');
   // Record whether the page's contextmenu / middle mousedown defaults were suppressed (document bubble listeners run after
   // the canvas listeners, so defaultPrevented shows the canvas decision).

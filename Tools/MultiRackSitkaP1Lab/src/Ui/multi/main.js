@@ -1,6 +1,6 @@
-// Two-area Stand Map (Pass 2 Map Integration, spec multi-map-integration-pass2-v1).
+// Woodland stand view and page controls.
 // Presentation authority (D-020): this script computes zero forestry, spacing, canopy, light, RD, DBH->radius or pruning rules.
-// Every value comes from the server's atomic composite view/stage4/ecology/cell payload. Pure inline SVG only; zero WebP.
+// Every value comes from the server's atomic composite view/stage4/ecology/cell payload.
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, orderSpatially, screenXKeyM, settleWithin, shouldHandleTab, storedDraftHasTicks, tabStepHeading, tabStepOutcome } from './candidate-cycling.js';
@@ -15,7 +15,9 @@ import { closeEncyclopedia, initEncyclopedia, isEncyclopediaOpen, openEncycloped
 import { ENCYCLOPEDIA_TEXT } from './encyclopedia/topics.js';
 import { MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, assertMapRenderer, createMapFrame, createMapSelection, elevationOf } from './map/contract.js';
 import { renderMinimap } from './map/minimap.js';
-import { svgRenderer } from './map/renderer-svg.js';
+import { initSymbolArt, renderMapKey, setMapKeyExpanded } from './map/map-key.js';
+import { createView25dRenderer } from './map/view25d/adapter.js';
+import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, buildTurntableModel, cameraKeyStep, contextCaveat } from './map/view25d/turntable.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
@@ -25,141 +27,50 @@ import { lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
 import { chooseOpening, initTutorial, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
-import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, ZOOMS, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, maxAdjacentLanes, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
+import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, maxAdjacentLanes, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
 
-  let mapRenderer = assertMapRenderer(svgRenderer);
-  let activeViewMode = '2d';
-  // The 2.5D Stand view is the default: the first time a woodland is drawn the page switches to it once (the flat 2D map
-  // stays as the fallback when WebGL2 is unavailable or the context is lost; there is no 2D button any more).
-  let stand25dDefaultTried = false;
-  let view25dModulePromise = null;
-  let viewSwitchBusy = false;
-  // Slice 2: the right-hand panel and the tutorial card float over a full-window map, so showing, hiding or folding them does
-  // not resize the map pane. They call this to frame the woodland again (wire() installs the real one).
+  const mapRenderer = assertMapRenderer(createView25dRenderer());
+  let standViewStarted = false;
+  let standViewAvailable = false;
+  // Floating panels call this to reframe the stand when their screen space changes.
   let requestReframe = () => {};
 
-  function showView25dNotice(message) {
+  function showStandViewUnavailable(contextLost) {
+    const restoreFocus = endCropInspectionUi() || byId('view25d-host').contains(document.activeElement);
+    standViewAvailable = false;
+    mapRenderer.destroy();
+    syncCropInspectButton();
+    renderMapControls(mapRenderer.getCameraState());
+    byId('zoom-fit').disabled = true;
     const notice = byId('view25d-notice');
-    if (!notice) return;
-    notice.textContent = message || '';
-    notice.hidden = !message;
+    notice.textContent = (contextLost ? 'The woodland stand lost its graphics connection. ' : '') +
+      'WebGL2 is required to display the woodland stand. Reload this page to try again.';
+    notice.hidden = false;
+    if (restoreFocus) notice.focus();
   }
 
-  function updateViewSwitchButtons() {
-    const btn2d = byId('view-mode-2d');
-    const btn25d = byId('view-mode-25d');
-    if (btn2d) btn2d.setAttribute('aria-pressed', String(activeViewMode === '2d'));
-    if (btn25d) btn25d.setAttribute('aria-pressed', String(activeViewMode === '25d'));
-    const pane = byId('map-pane');
-    if (pane) pane.setAttribute('data-view-mode', activeViewMode);
+  function startStandView(initialFrame) {
+    standViewStarted = true;
     const host = byId('view25d-host');
-    if (host) host.hidden = activeViewMode !== '25d';
-    syncPanPadLabels();
-  }
-
-  // Playtest R1: the pad buttons always move the camera toward their compass direction. On the rotated 2D map that direction
-  // also has a fixed screen side (west up, north right, east down, south left); the 2.5D view can be turned freely, so there
-  // the label names the compass direction only.
-  const PAN_PAD = Object.freeze([
-    ['pan-west', 'west', 'up'], ['pan-south', 'south', 'left'], ['pan-north', 'north', 'right'], ['pan-east', 'east', 'down'],
-  ]);
-  function syncPanPadLabels() {
-    for (const [id, compass, side] of PAN_PAD) {
-      const button = byId(id);
-      if (!button) continue;
-      const text = activeViewMode === '2d' ? 'Pan ' + compass + ' (' + side + ')' : 'Pan the 2.5D view ' + compass;
-      button.setAttribute('aria-label', text);
-      button.setAttribute('title', text);
-    }
-  }
-
-  async function switchViewMode(nextMode) {
-    if ((nextMode !== '2d' && nextMode !== '25d') || nextMode === activeViewMode || viewSwitchBusy) return;
-    viewSwitchBusy = true;
+    host.hidden = false;
     try {
-      if (nextMode === '25d') {
-        showView25dNotice('');
-        let mod;
-        try {
-          if (!view25dModulePromise) view25dModulePromise = import('./map/view25d/adapter.js');
-          mod = await view25dModulePromise;
-        } catch {
-          view25dModulePromise = null;
-          showView25dNotice('2.5D Stand view could not be loaded — staying in 2D Map.');
-          announce('2.5D Stand view could not be loaded — staying in 2D Map.');
-          updateViewSwitchButtons();
-          return;
-        }
-        const candidate = assertMapRenderer(mod.createView25dRenderer());
-        const host = byId('view25d-host');
-        if (host) host.hidden = false;
-        const pane = byId('map-pane');
-        if (pane) pane.setAttribute('data-view-mode', '25d');
-        try {
-          candidate.mount(host, {
-            onIntent: handleMapIntent,
-            onQuickMark: handleQuickMark,
-            initialFrame: buildMapFrame(),
-            onContextLost: () => {
-              // A lost context tears the stand view down (and any inspection with it): free the page first, and give keyboard
-              // focus back to the opener (the inspection's Close button it was on is gone).
-              const wasInspecting = Boolean(endCropInspectionUi());
-              switchViewMode('2d').then(() => {
-                showView25dNotice('WebGL2 context lost — returned automatically to 2D Map.');
-                announce('WebGL2 context lost — returned automatically to 2D Map.');
-                if (wasInspecting) focusCropInspectOpener();
-              });
-            },
-          });
-        } catch {
-          candidate.destroy();
-          activeViewMode = '2d';
-          updateViewSwitchButtons();
-          showView25dNotice('2.5D Stand view unavailable (WebGL2 unavailable) — staying in 2D Map.');
-          announce('2.5D Stand view unavailable — staying in 2D Map.');
-          return;
-        }
-        svgRenderer.destroy();
-        mapRenderer = candidate;
-        activeViewMode = '25d';
-        updateViewSwitchButtons();
-        if (state.view && state.labels) {
-          mapRenderer.render(buildMapFrame());
-          renderMapControls(mapRenderer.getCameraState());
-        }
-        announce('Switched to 2.5D Stand view.');
-        return;
-      }
-
-      // Leaving the stand view ends any inspection silently (the renderer restores and releases it on destroy).
-      endCropInspectionUi();
-      mapRenderer.destroy();
-      mapRenderer = assertMapRenderer(svgRenderer);
-      activeViewMode = '2d';
-      state.overheadView = false;
-      showView25dNotice('');
-      updateViewSwitchButtons();
-      mapRenderer.mount(byId('map-pane'), { onIntent: handleMapIntent, initialFrame: buildMapFrame() });
-      if (state.view && state.labels) renderAll();
-      announce('Switched to 2D Map view.');
-    } finally {
-      viewSwitchBusy = false;
+      mapRenderer.mount(host, {
+        onIntent: handleMapIntent,
+        onQuickMark: handleQuickMark,
+        initialFrame,
+        onContextLost: () => showStandViewUnavailable(true),
+      });
+      standViewAvailable = true;
+    } catch {
+      showStandViewUnavailable(false);
     }
   }
 
   // ---- Crop Tree inspection inside the 2.5D stand view (display only) -----------------------------------------------------
-  // The stand camera flies from the player's view onto the selected Crop Tree and the real 3D trees already in the stand are
-  // the ones inspected: the Crop Tree and its engine-ranked competitors stay solid, near neighbours turn into faint
-  // silhouettes over their floor footprints, and the rest of the stand and the countryside fade out (map/view25d/adapter.js
-  // and turntable.js). It only inspects: no marking, no Fell Plan change, no command, no fetch. The panels round the map stay
-  // in place but are inert while it is open, so nothing they show can change mid-view. From the flat 2D map it switches to
-  // the 2.5D view first (starting straight overhead) and returns to 2D after the glide back. turntable.js is loaded lazily,
-  // with the 2.5D adapter, so a 2D session still loads no WebGL.
+  // Inspect the selected Crop Tree and its engine-ranked competitors inside the stand. The surrounding panels are inert
+  // while the inspection is open.
   const INSPECT_VIEW_BUTTONS = Object.freeze({ 'whole-trees': 'crop-inspect-view-whole', 'floor-close-up': 'crop-inspect-view-floor' });
-  let inspectModulePromise = null;
-  let cropInspection = null; // { fromMode, treeId, mod, inerted } while an inspection is open
-  let cropInspectionOpening = false;
-  let cropInspectionCancelled = false; // Esc pressed while an open was still loading
+  let cropInspection = null; // { treeId, inerted } while an inspection is open
 
   // The selected tree when it is a living Crop Tree whose engine competition report is loaded; otherwise null (no open control).
   function cropInspectTarget() {
@@ -184,7 +95,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     const button = byId('crop-inspect-open');
     if (!button) return;
     const target = cropInspectTarget();
-    button.hidden = !target || Boolean(cropInspection);
+    button.hidden = !standViewAvailable || !target || Boolean(cropInspection);
     if (target) button.setAttribute('aria-label', 'Inspect in the stand: fly in to Crop Tree ' + treeLabel(target.treeId) + ' with its competitors and near neighbours');
   }
 
@@ -229,7 +140,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
 
   // Subject and counts. The ranked competitor list itself stays in the right-hand panel; this line says only what the stand
   // camera cannot show ("Competitor 4 (R1-020) has no recorded size, so it is not drawn.").
-  function fillCropInspectBar(model, mod) {
+  function fillCropInspectBar(model) {
     byId('crop-inspect-subject').textContent = 'Crop Tree ' + model.crop.label + (model.crop.speciesLabel ? ' · ' + model.crop.speciesLabel : '');
     const n = model.counts;
     const parts = ['Within ' + model.neighbourRadiusM + ' m of the Crop Tree: ' +
@@ -242,10 +153,10 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       parts.push(plural(n.skippedMissingSize, 'tree has', 'trees have') + ' no recorded size and ' + (n.skippedMissingSize === 1 ? 'is' : 'are') + ' not drawn.');
     }
     byId('crop-inspect-counts').textContent = parts.join(' ');
-    const caveat = mod.contextCaveat(model);
+    const caveat = contextCaveat(model);
     byId('crop-inspect-context').textContent = caveat || '';
     byId('crop-inspect-context').hidden = !caveat;
-    setInspectPressed(INSPECT_VIEW_BUTTONS, mod.DEFAULT_VIEW_MODE);
+    setInspectPressed(INSPECT_VIEW_BUTTONS, DEFAULT_VIEW_MODE);
   }
 
   function reducedMotionPreferred() {
@@ -290,90 +201,44 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (pane) {
       for (const child of pane.children) {
         if (child.id === 'crop-inspect-bar' || child.id === 'view25d-host') continue;
-        if (child.id === 'rank-layer' || child.classList.contains('map-overlay')) targets.push(child);
+        if (child.classList.contains('map-overlay')) targets.push(child);
       }
     }
     ins.inerted = targets.filter((el) => el && !el.hasAttribute('inert'));
     for (const el of ins.inerted) el.setAttribute('inert', '');
   }
 
-  async function openCropInspection() {
-    if (cropInspection || cropInspectionOpening) return; // opening twice never starts a second flight
+  function openCropInspection() {
+    if (cropInspection || !standViewAvailable) return;
     const target = cropInspectTarget();
     if (!target) return;
-    cropInspectionOpening = true;
-    cropInspectionCancelled = false;
-    const fromMode = activeViewMode;
-    // Esc while the module or the stand view is still loading cancels the open (see onKeyDown): leave the page as it was.
-    const cancelledNow = async () => {
-      if (!cropInspectionCancelled) return false;
-      if (fromMode === '2d' && activeViewMode === '25d') await switchViewMode('2d');
-      announce('Inspection cancelled.');
-      focusCropInspectOpener();
-      return true;
-    };
-    try {
-      let mod;
-      try {
-        if (!inspectModulePromise) inspectModulePromise = import('./map/view25d/turntable.js');
-        mod = await inspectModulePromise;
-      } catch {
-        inspectModulePromise = null;
-        announce('The stand inspection could not be loaded.');
-        return;
-      }
-      if (await cancelledNow()) return;
-      if (activeViewMode !== '25d') {
-        await switchViewMode('25d');
-        if (await cancelledNow()) return;
-        if (activeViewMode !== '25d') {
-          announce('The stand inspection needs the 2.5D stand view, which is not available in this browser right now.');
-          return;
-        }
-      }
-      // The selection may have changed while the module or the stand view loaded; re-check against the current page.
-      const current = cropInspectTarget();
-      const model = current && current.treeId === target.treeId ? mod.buildTurntableModel(cropInspectFrameData(current), current.treeId) : null;
-      const ins = { fromMode, treeId: target.treeId, mod, inerted: [] };
-      // The controls are shown first, so the renderer can frame the Crop Tree in the part of the map they leave free.
-      if (model) {
-        fillCropInspectBar(model, mod);
-        byId('crop-inspect-bar').hidden = false;
-      }
-      const opened = Boolean(model) && typeof mapRenderer.openCropInspection === 'function' && mapRenderer.openCropInspection({
-        model,
-        ghostStrength: mod.DEFAULT_GHOST_STRENGTH,
-        viewMode: mod.DEFAULT_VIEW_MODE,
-        reducedMotion: reducedMotionPreferred(),
-        startOverhead: fromMode === '2d',
-        viewInsets: cropInspectInsets(),
-        onEnd: (result) => onCropInspectionEnded(ins, result),
-      });
-      if (!opened) {
-        byId('crop-inspect-bar').hidden = true;
-        announce(model ? 'The stand inspection could not start.' : 'The stand inspection has nothing to show for this tree.');
-        if (fromMode === '2d' && activeViewMode === '25d') await switchViewMode('2d');
-        return;
-      }
-      cropInspection = ins;
-      byId('crop-inspect-close').focus();
-      setSurroundingsInert(ins, true);
-      syncCropInspectButton();
-      announce('Flying in to Crop Tree ' + model.crop.label + '. Esc or Close glides back to the stand view.');
-    } finally {
-      cropInspectionOpening = false;
-      cropInspectionCancelled = false;
+    const model = buildTurntableModel(cropInspectFrameData(target), target.treeId);
+    if (!model) {
+      announce('The stand inspection has nothing to show for this tree.');
+      return;
     }
-  }
-
-  // While an open is still loading (module import, 2D -> 2.5D switch) the inspection already owns the keyboard: Esc cancels the
-  // open and nothing reaches the page's own Escape layers (which would close the tree card and drop its unsent Fell draft),
-  // and no page shortcut runs.
-  function onCropInspectionOpeningKey(event) {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      cropInspectionCancelled = true;
+    const ins = { treeId: target.treeId, inerted: [] };
+    // Show the controls first so the renderer can measure how much space they leave free.
+    fillCropInspectBar(model);
+    byId('crop-inspect-bar').hidden = false;
+    const opened = mapRenderer.openCropInspection({
+      model,
+      ghostStrength: DEFAULT_GHOST_STRENGTH,
+      viewMode: DEFAULT_VIEW_MODE,
+      reducedMotion: reducedMotionPreferred(),
+      viewInsets: cropInspectInsets(),
+      onEnd: (result) => onCropInspectionEnded(ins, result),
+    });
+    if (!opened) {
+      byId('crop-inspect-bar').hidden = true;
+      announce('The stand inspection could not start.');
+      return;
     }
+    cropInspection = ins;
+    byId('crop-inspect-close').focus();
+    setSurroundingsInert(ins, true);
+    syncCropInspectButton();
+    announce('Inspecting Crop Tree ' + model.crop.label + '. Press Esc or Close to return to the stand view.');
   }
 
   // Hides the controls and frees the panels (the renderer has already put the stand back, or has gone away).
@@ -393,23 +258,20 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   }
 
   // Called once by the renderer after the glide back, when every material and the camera are restored.
-  async function onCropInspectionEnded(ins, { reason }) {
+  function onCropInspectionEnded(ins, { reason }) {
     if (cropInspection !== ins) return;
     endCropInspectionUi();
     const why = reason === 'stand-changed' ? 'The racks shown changed, so the inspection closed. ' : 'Inspection closed. ';
-    if (ins.fromMode === '2d' && activeViewMode === '25d') {
-      await switchViewMode('2d');
-      announce(why + 'Back to the 2D map.');
-    } else {
-      announce(why + 'Back to the stand view.');
-    }
+    state.overheadView = mapRenderer.getCameraState().overhead;
+    renderOverheadButton();
+    announce(why + 'Back to the stand view.');
     if (reason !== 'destroyed') focusCropInspectOpener();
   }
 
   // Esc or Close: glide back. A second press while gliding back lands at once (the renderer decides).
   function closeCropInspection() {
     if (!cropInspection) return;
-    const closing = typeof mapRenderer.closeCropInspection === 'function' && mapRenderer.closeCropInspection();
+    const closing = mapRenderer.closeCropInspection();
     if (!closing) {
       // The renderer has no inspection any more (it was torn down): just free the page.
       endCropInspectionUi();
@@ -418,7 +280,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   }
 
   function setCropInspectView(mode) {
-    if (cropInspection && typeof mapRenderer.setCropInspectionView === 'function' && mapRenderer.setCropInspectionView(mode)) {
+    if (cropInspection && mapRenderer.setCropInspectionView(mode)) {
       setInspectPressed(INSPECT_VIEW_BUTTONS, mode);
     }
   }
@@ -440,10 +302,10 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     }
     // Ctrl / Meta / Alt chords are refused by the key mapping, so browser zoom and history keys stay the browser's. A camera
     // key that arrives mid-glide does not move the camera but still never scrolls the page.
-    const cameraKey = cropInspection.mod.cameraKeyStep(event.key, event);
+    const cameraKey = cameraKeyStep(event.key, event);
     if (cameraKey) {
       event.preventDefault();
-      if (typeof mapRenderer.stepCropInspectionCamera === 'function') mapRenderer.stepCropInspectionCamera(event.key, event);
+      mapRenderer.stepCropInspectionCamera(event.key, event);
       return;
     }
     if (event.key !== 'Tab') return;
@@ -929,7 +791,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       })
       : null;
 
-    const anchorItem = areaId && selectedTree ? itemOf(areaId, selectedTree) : null;
     const plantDraft = state.plantDraft
       ? {
         areaId: state.plantDraft.areaId,
@@ -964,12 +825,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       draftIds,
       referenceId: reference,
       locked: Boolean(state.lock),
-      camera: {
-        zoom: state.zoom,
-        centre: state.centre ? { u: state.centre.u, v: state.centre.v } : null,
-        zoomSteps: ZOOMS,
-      },
-      cameraAnchor: anchorItem ? { u: anchorItem.u, v: anchorItem.v } : null,
       legendExpanded: Boolean(state.legendExpanded),
       legend: buildLegendFrame(),
       lightRamp: LIGHT_RAMP_STOPS,
@@ -1197,7 +1052,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     }
   }
 
-  // Select a loaded tree (opening its inspection card) and gently centre the 2D map or the 2.5D view on it. Shared by the
+  // Select a loaded tree (opening its inspection card) and gently centre the stand view on it. Shared by the
   // candidate stepper, Tab cycling and the first-candidate pick, so all three move the view the same way.
   // Returns false (and does nothing) when the tree is not in a loaded rack.
   function selectAndCentreTree(target) {
@@ -1217,8 +1072,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // The list and its order live in candidate-cycling.js (pure, unit-tested); this adapter only reads the page.
 
   // Read at call time (never cached): rack loads, year advances and new marks all change positions and lists. The position
-  // is the tree's world zM, which is the left-to-right axis of the rotated 2D map (see screenXKeyM); a tree whose rack is not
-  // drawn has none, and orderSpatially then orders that whole rack by tree ID.
+  // is the tree's world zM. This gives a stable order even when the camera orbits. For a rack with missing positions,
+  // orderSpatially orders that whole rack by tree ID.
   function spatialOrder(entries) {
     const placed = (entries || []).map((entry) => ({ areaId: entry.areaId, treeId: entry.treeId,
       zM: screenXKeyM(treeIn(entry.areaId, entry.treeId)) }));
@@ -1303,7 +1158,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   const TAB_DIALOG_SELECTOR = 'dialog[open], [role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden])';
   function tabKeyContext(event) {
     const focus = classifyFocus(focusPath());
-    const mapReady = Boolean(state.view && state.woodlandChosen);
+    const mapReady = standViewAvailable && Boolean(state.view && state.woodlandChosen);
     const cycle = focus.focusInsideMap && mapReady ? tabCycleList() : { kind: 'none', entries: [] };
     return {
       cycle,
@@ -1328,28 +1183,19 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     };
   }
 
-  // Owner decision: the map takes Tab only while it holds keyboard focus itself. Neither the 2D SVG nor the 2.5D host has a
-  // Tab stop in the page markup, so give both tabindex -1 (focusable by click or script, never a stop in the normal Tab order,
-  // so keyboard users are not walked into the map) and focus the host on a press inside it. The 2.5D canvas already has its
-  // own tabindex; when it takes focus itself, focus is still inside the host.
-  // The canvas is also a normal Tab stop, so a keyboard user can Tab onto it: only focus that a press on the map put there
-  // (mapPressFocus) lets Tab cycle, so Tab from a canvas reached by keyboard still moves on through the page. Focus leaving
-  // the map, or the window, forgets the press.
+  // Tab cycles trees only after a press on the map. A canvas reached by keyboard keeps normal Tab navigation.
   let mapPressFocus = null;
   function makeMapFocusable() {
-    for (const id of ['map', 'view25d-host']) {
-      const host = byId(id);
-      if (!host) continue;
-      if (!host.hasAttribute('tabindex')) host.setAttribute('tabindex', '-1');
-      // Capture phase: runs even if a renderer stops the press from bubbling.
-      host.addEventListener('pointerdown', () => {
-        mapPressFocus = host;
-        if (!host.contains(document.activeElement)) host.focus({ preventScroll: true });
-      }, true);
-      host.addEventListener('focusout', (event) => {
-        if (mapPressFocus === host && !(event.relatedTarget && host.contains(event.relatedTarget))) mapPressFocus = null;
-      });
-    }
+    const host = byId('view25d-host');
+    host.setAttribute('tabindex', '-1');
+    // Capture phase: runs even if the canvas stops the press from bubbling.
+    host.addEventListener('pointerdown', () => {
+      mapPressFocus = host;
+      if (!host.contains(document.activeElement)) host.focus({ preventScroll: true });
+    }, true);
+    host.addEventListener('focusout', (event) => {
+      if (!(event.relatedTarget && host.contains(event.relatedTarget))) mapPressFocus = null;
+    });
   }
 
   // The Prev / Next counter is the stepper's own position (Crop then Habitat, engine order), not the Tab position.
@@ -1430,10 +1276,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // Camera only: the renderer tilts between its 40-degree view and straight down; the selection, hover target, Work Plan
   // marks and map coordinates are untouched and nothing is re-read.
   function toggleOverheadView() {
-    if (activeViewMode !== '25d') {
-      announce('The overhead snap belongs to the 2.5D Stand view; the 2D Map is already a top-down view.');
-      return;
-    }
+    if (!standViewAvailable) return;
     state.overheadView = !state.overheadView;
     const cam = mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.OVERHEAD, on: state.overheadView });
     renderMapControls(cam);
@@ -1448,16 +1291,13 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
 
   function commitFocusArea(areaId) {
     state.areaId = areaId;
-    state.zoom = ZOOMS[0];
-    state.centre = null;
     return mapRenderer.focusArea(areaId, { redraw: false });
   }
 
   function setLegendExpandedState(expanded, moveFocus) {
     const next = Boolean(expanded);
     state.legendExpanded = next;
-    state.legendHidden = !next;
-    const symbolCount = mapRenderer.setLegendExpanded(next, false);
+    const symbolCount = setMapKeyExpanded(next);
     if (state.view) renderAll();
     // Slice 3: "Show all symbols" is a switch inside the Map Key, so focus stays on it either way.
     if (moveFocus) {
@@ -1740,7 +1580,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       closeExplain(false);
     }
     // The tutorial card folds to its one-line strip while the player reads (syncTutorialDock), and the map is framed again
-    // for the wider panel (renderer-svg.js measures it).
+    // for the wider panel.
     syncTutorialDock();
     requestReframe();
   }
@@ -1809,7 +1649,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     const running = box.childElementCount > 0 && box.querySelector('[data-tutorial-state="idle"]') === null;
     if (dock.getAttribute('data-tutorial-active') !== String(running)) {
       dock.setAttribute('data-tutorial-active', String(running));
-      // The card's space is kept clear of trees (renderer-svg.js measures it), so the map is framed again.
+      // The card's space is kept clear of trees, so the map is framed again.
       requestReframe();
     }
     const stepNode = running ? box.querySelector('[data-tutorial-step]') : null;
@@ -2042,10 +1882,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     syncStartMenuAfterRender();
     if (!state.woodlandChosen) { renderBlankStart(); return; }
     setBlankStart(false);
-    if (!stand25dDefaultTried && activeViewMode === '2d') {
-      stand25dDefaultTried = true;
-      switchViewMode('25d');
-    }
     enforceLensLimit();
     const active = document.activeElement;
     const focusKey = active && active.getAttribute ? active.getAttribute('data-focus-key') : null;
@@ -2056,7 +1892,10 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     renderModeAndOverlayControls();
     // The mini-map first: the map fit keeps the rack content out from under it (repair cycle 1, F2).
     renderMinimap(showArea);
-    mapRenderer.render(buildMapFrame());
+    const frame = buildMapFrame();
+    renderMapKey(frame);
+    if (!standViewStarted) startStandView(frame);
+    else if (standViewAvailable) mapRenderer.render(frame);
     renderOverlap();
     renderCellInspector();
     renderPlantDrawer();
@@ -2422,27 +2261,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   }
   function expandInspector() { if (state.inspectorCollapsed) setInspectorCollapsed(false); }
 
-  // R6: hovering a crown shows only "<Species name> · R<n>-<num>" beside the cursor (no native tooltip, no extra stats).
-  function onMapHover(event) {
-    const tag = byId('map-hover-tag');
-    if (!tag) return;
-    const group = event.target && event.target.closest ? event.target.closest('g[data-tree-id]') : null;
-    const crowns = byId('crowns');
-    if (!group || !crowns || !crowns.contains(group) || !state.view) { tag.hidden = true; return; }
-    const treeId = group.getAttribute('data-tree-id');
-    const text = speciesLabel(speciesOf(treeId)) + ' · ' + treeLabel(treeId);
-    if (tag.textContent !== text) tag.textContent = text;
-    tag.setAttribute('data-tree-id', treeId);
-    tag.hidden = false;
-    const pane = byId('map-pane').getBoundingClientRect();
-    let x = event.clientX - pane.left + 14, y = event.clientY - pane.top + 16;
-    if (x + tag.offsetWidth > pane.width - 6) x = event.clientX - pane.left - tag.offsetWidth - 12;
-    if (y + tag.offsetHeight > pane.height - 6) y = event.clientY - pane.top - tag.offsetHeight - 12;
-    tag.style.left = Math.round(x) + 'px';
-    tag.style.top = Math.round(y) + 'px';
-  }
-  function hideMapHover() { const tag = byId('map-hover-tag'); if (tag) tag.hidden = true; }
-
   // ---- selection & Escape precedence ----------------------------------------------------------------------------------
 
   function waitForBatch() { announce('Please wait: the selected trees are still being added to the Fell plan.'); }
@@ -2707,13 +2525,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
 
   async function handleMapIntent(intent) {
     if (!intent || !state.woodlandChosen) return;
-    if (intent.kind === MAP_INTENT_KINDS.CAMERA_CHANGE) {
-      state.zoom = intent.zoom;
-      state.centre = intent.centre ? { u: intent.centre.u, v: intent.centre.v } : null;
-      const cam = mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.SET, zoom: state.zoom, centre: state.centre });
-      renderMapControls(cam);
-      return;
-    }
     if (intent.kind === MAP_INTENT_KINDS.RANK_TOGGLE) {
       toggleCompetitorRank(intent.areaId || state.areaId, intent.treeId, intent.rank, intent.pressed, intent.disabled);
       return;
@@ -2745,7 +2556,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       return;
     }
 
-    if (intent.kind !== MAP_INTENT_KINDS.POINT_CLICK && intent.kind !== MAP_INTENT_KINDS.PROPOSE_GROUND_POINT) return;
+    if (intent.kind !== MAP_INTENT_KINDS.PROPOSE_GROUND_POINT) return;
     const areaId = intent.areaId;
     const localU = intent.u;
     const localV = intent.v;
@@ -2784,70 +2595,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       return;
     }
 
-    if (intent.kind === MAP_INTENT_KINDS.PROPOSE_GROUND_POINT) {
-      announce('No tree at this point — the selection is unchanged.');
-      return;
-    }
-
-    // Select Tree mode (default): crown clicks resolve via POST api/multi/hit.
-    const pick = ++state.mapPick;
-    state.busy = true;
-    const outcome = await call('api/multi/hit', { fence: currentFence(), areaId, u: localU, v: localV });
-    state.busy = false;
-    if (pick !== state.mapPick) {
-      if (state.competitionTarget && !state.competition && !state.lock && !state.batch) refreshCompetition();
-      return;
-    }
-    if (outcome.kind === 'ok') {
-      clearAlert();
-      const candidates = outcome.payload.candidates;
-      if (isMultiLaneStand()) {
-        const hitView = outcome.payload.view;
-        const fenceMoved = hitView && JSON.stringify(currentFence()) !== JSON.stringify({
-          sessionId: hitView.sessionId,
-          source: hitView.source,
-          planStateRevision: hitView.planStateRevision,
-        });
-        if (candidates.length === 0) {
-          state.overlap = null;
-          if (fenceMoved) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Map selection');
-          else renderAll();
-          announce('No crown at this point — the selection is unchanged.');
-          return;
-        }
-        const switchedLane = areaId !== state.areaId;
-        state.overlap = candidates.length > 1 ? { areaId, candidates } : null;
-        chooseTree(areaId, candidates[0].treeId, false);
-        if (switchedLane || fenceMoved) {
-          await refreshMultiStandFrame(areaId, state.singleLaneMode, 'Focus ' + areaName(areaId), { keepOverlap: true });
-        }
-        if (candidates.length > 1) announce('Selected tree ' + treeLabel(candidates[0].treeId) + '. ' + fill(label('CrownsOverlap'), { n: candidates.length }) + '.');
-        return;
-      }
-      if (candidates.length === 0) {
-        state.overlap = null;
-        applyPayload(outcome.payload, false);
-        announce('No crown at this point — the selection is unchanged.');
-        return;
-      }
-      state.overlap = candidates.length > 1 ? { areaId, candidates } : null;
-      applyPayload(outcome.payload, true);
-      chooseTree(areaId, candidates[0].treeId, false);
-      if (candidates.length > 1) announce('Selected tree ' + treeLabel(candidates[0].treeId) + '. ' + fill(label('CrownsOverlap'), { n: candidates.length }) + '.');
-    } else if (outcome.kind === 'refused') {
-      if (isMultiLaneStand()) await refreshMultiStandFrame(state.areaId, state.singleLaneMode, 'Map selection');
-      else applyPayload(outcome.payload, false);
-      if (state.lock) showLockAlert('Refused: Map selection. Nothing was selected.');
-      else showRefusal('Map selection', outcome.payload.refusal);
-    } else if (outcome.kind === 'budget') {
-      showBudgetExceeded('Map selection', outcome.budget);
-    } else if (outcome.kind === 'guard') {
-      showGuardRefusal('Map selection', outcome.status, outcome.error);
-    } else if (outcome.kind === 'locked') {
-      showLockAlert('Not sent: Map selection.');
-    } else {
-      showAlert([el('p', { class: 'alert-title' }, 'Map selection could not be checked with the local session; nothing was selected.'), rereadButton()]);
-    }
+    announce('No tree at this point — the selection is unchanged.');
   }
 
   function closeInspection() {
@@ -2891,8 +2639,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (!isMultiLaneStand()) {
       // Two racks: both are already loaded, so the focus toggle only changes what the map shows.
       state.singleLaneMode = !state.singleLaneMode;
-      state.zoom = ZOOMS[0];
-      state.centre = null;
       renderAll();
       announce(state.singleLaneMode ? 'Single-rack focus on: only ' + areaName(state.areaId) + ' is shown.'
         : 'Single-rack focus off: ' + areaName(state.areaId) + ' is shown with its neighbouring rack.');
@@ -2901,8 +2647,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     const prevSingle = state.singleLaneMode;
     const nextSingle = !prevSingle;
     state.singleLaneMode = nextSingle;
-    state.zoom = ZOOMS[0];
-    state.centre = null;
     state.busy = true;
     document.documentElement.classList.add('busy');
     let frame;
@@ -3006,10 +2750,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     // The Crop Tree inspection sits above everything else on the page; it takes every key while it is open.
     if (isCropInspectionOpen()) {
       onCropInspectionKey(event);
-      return;
-    }
-    if (cropInspectionOpening) {
-      onCropInspectionOpeningKey(event);
       return;
     }
     // Slice 4: while the encyclopedia is open it is the top layer: Esc closes it (focus returns to whatever opened it) and every
@@ -3135,15 +2875,13 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       return;
     }
     // Playtest R2: keyboard pan. W A S D and the arrow keys press the pad button in that screen position (up, left, down,
-    // right); N and E press the North and East buttons. On the 2D map these are the same buttons: W / up is west, A / left is
-    // south, S / down is east, D / right is north. W no longer opens the Work Plan (its tab is always on screen).
+    // right); N and E press the North and East buttons. The pad is arranged west, south, east, north in that order.
     const panButtonId = PAN_KEYS[key];
     if (panButtonId) {
       if (key.startsWith('Arrow') && arrowKeyBelongsToFocus(event.target)) return;
       event.preventDefault();
       const button = byId(panButtonId);
       if (button && !button.disabled) button.click();
-      else if (!event.repeat && activeViewMode === '2d') announce('The whole map is already in view. Zoom in (+) to pan the 2D map.');
       return;
     }
     if (key === '[') {
@@ -3358,8 +3096,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (typeof MutationObserver === 'function') {
       new MutationObserver(() => renderAlertBadge()).observe(byId('alert'), { childList: true, attributes: true, attributeFilter: ['class'] });
     }
-    byId('map').addEventListener('pointermove', onMapHover);
-    byId('map').addEventListener('pointerleave', hideMapHover);
     byId('area-cards').addEventListener('click', (event) => {
       const pill = event.target.closest('[data-strip-lane]');
       if (pill) showArea(pill.getAttribute('data-strip-lane'));
@@ -3378,13 +3114,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     byId('habitat-fell-dialog').addEventListener('cancel', () => { state.habitatFellPending = null; });
     byId('habitat-fell-dialog').addEventListener('close', returnFocus);
     byId('batch-prune-queue').addEventListener('click', onBatchPruneQueue);
-    const viewSwitch = byId('view-switch');
-    if (viewSwitch) {
-      viewSwitch.addEventListener('click', (event) => {
-        const btn = event.target.closest('[data-view-mode]');
-        if (btn) switchViewMode(btn.getAttribute('data-view-mode'));
-      });
-    }
     byId('lens-bar').addEventListener('click', (event) => {
       const btn = event.target.closest('[data-lens-btn]');
       if (btn) setLens(btn.getAttribute('data-lens-btn'), true);
@@ -3462,9 +3191,13 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       const c = state.cellDetail;
       if (c && !c.missing) removeClear(c.areaId, c.column, c.row);
     });
-    byId('plant-opt-shelter').addEventListener('change', () => mapRenderer.render(buildMapFrame({ mapOnly: true })));
+    byId('plant-opt-shelter').addEventListener('change', () => {
+      if (standViewAvailable) mapRenderer.render(buildMapFrame({ mapOnly: true }));
+    });
     byId('plant-species').addEventListener('change', () => renderPlantDrawer());
-    byId('plant-opt-spot').addEventListener('change', () => mapRenderer.render(buildMapFrame({ mapOnly: true })));
+    byId('plant-opt-spot').addEventListener('change', () => {
+      if (standViewAvailable) mapRenderer.render(buildMapFrame({ mapOnly: true }));
+    });
     byId('plant-queue').addEventListener('click', onPlantQueue);
     byId('plant-clear-draft').addEventListener('click', () => { state.plantDraft = null; renderAll(); });
     byId('plant-result').addEventListener('click', (event) => {
@@ -3647,11 +3380,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     byId('skip-trees').addEventListener('click', () => showPane('trees'));
     byId('zoom-in').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.ZOOM, step: 1 })));
     byId('zoom-out').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.ZOOM, step: -1 })));
-    byId('zoom-fit').addEventListener('click', () => {
-      state.zoom = ZOOMS[0];
-      state.centre = null;
-      renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.SET, zoom: state.zoom, centre: null }));
-    });
+    byId('zoom-fit').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.FIT })));
     byId('pan-north').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.PAN, east: 0, south: -1 })));
     byId('pan-south').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.PAN, east: 0, south: 1 })));
     byId('pan-west').addEventListener('click', () => renderMapControls(mapRenderer.setCamera({ kind: MAP_CAMERA_COMMANDS.PAN, east: -1, south: 0 })));
@@ -3676,7 +3405,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
           }
         }
         renderMinimap(showArea);
-        mapRenderer.render(buildMapFrame({ mapOnly: true }));
+        if (standViewAvailable) mapRenderer.render(buildMapFrame({ mapOnly: true }));
         renderMapControls(mapRenderer.getCameraState());
       });
     };
@@ -3708,7 +3437,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   hooks.workTotals = workTotals;
   hooks.expandInspector = expandInspector;
   hooks.syncTutorialDock = syncTutorialDock;
-  mapRenderer.mount(byId('map-pane'), { onIntent: handleMapIntent, initialFrame: buildMapFrame() });
+  initSymbolArt();
   initExplainPopover();
   wire();
   watchNullText();

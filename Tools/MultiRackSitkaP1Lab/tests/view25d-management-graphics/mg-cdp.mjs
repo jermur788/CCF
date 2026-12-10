@@ -144,6 +144,24 @@ export const CONTRACT = "(await import(new URL('multi/map/contract.js', location
 export const DIAG = `(${ADAPTER}).getActiveView25dDiagnostics()`;
 export const CANVAS = "document.querySelector('#view25d-host canvas.view25d-canvas')";
 
+// Runs inside the page. Return a visible point that raycasts to the requested tree.
+export function standTreePoint(diagnostics, areaId, tree, doc) {
+  const canvas = doc.querySelector('#view25d-host canvas');
+  if (!diagnostics || !canvas) return null;
+  const offsets = [[0, 0], [-4, 0], [4, 0], [0, -4], [0, 4]];
+  for (const fraction of [0.75, 0.62, 0.86, 0.5, 0.92]) {
+    const p = diagnostics.projectWorldToClient(tree.xm, (tree.elevationM || 0) + tree.heightM * fraction, tree.zm);
+    if (!p) continue;
+    for (const [dx, dy] of offsets) {
+      const x = p.clientX + dx, y = p.clientY + dy;
+      if (doc.elementFromPoint(x, y) !== canvas) continue;
+      const hit = diagnostics.hitTestClientPoint(x, y);
+      if (hit?.hitKind === 'tree' && hit.areaId === areaId && hit.treeId === tree.treeId) return { x, y };
+    }
+  }
+  return null;
+}
+
 export function makeAuditor(cdp) {
   const bad = [], consoleIssues = [], csp = [], view25dReqs = [];
   const collect = () => {
@@ -196,17 +214,17 @@ export async function newWoodland(cdp, url, body) {
   if (made.status !== 200 || (refusal && refusal.code)) throw new Error('woodland/new HTTP ' + made.status + ' ' + JSON.stringify(made.payload).slice(0, 400));
   await cdp.send('Page.navigate', { url });
   await sleep(400);
-  await wait2DReady(cdp, 'new woodland');
+  await waitWoodlandReady(cdp, 'new woodland');
   return made.payload;
 }
 
-export async function wait2DReady(cdp, what) {
-  await waitFor(cdp, `document.querySelectorAll('#crowns g[data-tree-id]').length > 0 && !document.documentElement.classList.contains('busy')`, what + ': 2D map drawn', 60000);
+export async function waitWoodlandReady(cdp, what) {
+  await waitFor(cdp, `Boolean(${CANVAS}) && !document.documentElement.classList.contains('busy')`, what + ': stand drawn', 60000);
   await sleep(250);
 }
 
 export async function wait25DReady(cdp, what) {
-  await waitFor(cdp, `Boolean(${CANVAS}) && document.getElementById('view-mode-25d').getAttribute('aria-pressed') === 'true'`, what + ': 2.5D canvas', 30000);
+  await waitFor(cdp, `Boolean(${CANVAS})`, what + ': 2.5D canvas', 30000);
   await waitFor(cdp, `(async () => { const d = ${DIAG}; return d && d.mounted && d.renderCount > 0 && d.assets && d.assets.ready && d.renderPath === 'asset'; })()`, what + ': 2.5D assets ready', 60000);
   await sleep(250);
 }

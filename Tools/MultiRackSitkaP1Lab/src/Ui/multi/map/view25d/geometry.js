@@ -95,10 +95,9 @@ export function worldZFromSceneZ(sceneZ) {
 
 // Map compass bearing (deg clockwise from North -Z toward East +X) to Three.js Y-axis yaw (rad)
 // for a log whose narrow tip lies along +X (East) and wide butt along -X (West) via unitLog.rotateZ(-PI/2),
-// matching map/renderer-svg.js rotate(windBearing - 90) on east-pointing #ccf-log.
 // In Three.js (+X East, +Y Up, -Z North), rotateY(yaw) sends (+1, 0, 0) -> (cos yaw, 0, -sin yaw).
 // With yaw = (90 - B) deg, the narrow tip lands at (sin B, 0, -cos B) and the butt opposite.
-// When windBearing is not finite, return 0 (east-west default, matching renderer-svg.js with no rotation).
+// When windBearing is not finite, return 0 for an east–west log.
 export function fallenLogYawRad(windBearing) {
   return Number.isFinite(windBearing) ? ((90 - windBearing) * Math.PI) / 180 : 0;
 }
@@ -1192,10 +1191,10 @@ export const MG_COLOURS = Object.freeze({
   candidateAmber: 0xf0a63a, // "Show Crop Candidates" halo (amber/gold, warmer than the retained Crop gold)
   habitatGreen: 0x3f9b54, // "Show Habitat Candidates" halo and the retained Habitat Tree ring (forest green)
 });
-// MG-01: the same stroke strengths as renderer-svg.js (CROP_RING_SOFT_OPACITY / selected).
+// MG-01: stroke strengths for ordinary and selected Crop Trees.
 export const CROP_RING_SOFT_OPACITY = 0.46;
 export const CROP_RING_SELECTED_OPACITY = 1.0;
-// MG-02: the 2D teaching ring radius (renderer-svg.js CROP_SPACING_RING_M, spec A-05). Guidance only: the lower end of the
+// MG-02: the teaching ring radius (spec A-05). Guidance only: the lower end of the
 // owner's 10-12 m rule of thumb, never an eligibility test.
 export const CROP_SPACING_RING_M = 10;
 // MG-07: ruler tick spacing in engine world metres (minor 5 m, labelled major 10 m), as in the 2D ruler.
@@ -1689,7 +1688,7 @@ function createUndergrowthPatternTexture(kind) {
   return tex;
 }
 
-// MG-08 supplied moisture tints (same classes and tones as the 2D map). Unknown classes are not drawn (never guessed).
+// MG-08 supplied moisture tints. Unknown classes are not drawn (never guessed).
 const MOISTURE_TINTS = Object.freeze({
   StagnantPoorBog: [0x7d6038, 0.40],
   WetMovingAlluvial: [0x397ca0, 0.32],
@@ -1872,7 +1871,7 @@ export function createSharedPrimitives() {
   materials.bracken = new MeshBasicMaterial({ color: 0xd2dc78, map: undergrowthTextures.bracken, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, name: 'mg-bracken' });
   materials.moisture = new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, name: 'mg-moisture' });
   // Regeneration lens light cells: the engine-supplied colour and opacity ride in the vertex colours (RGBA), exactly as the
-  // 2D map's light-cell fill / fill-opacity. White base colour so nothing is tinted twice.
+  // Light-cell fill and opacity. White base colour so nothing is tinted twice.
   materials.light = new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, name: 'mg-light' });
 
   // MG-06 display-only crown opacity. Touches only the drawn crown materials (procedural crowns of fallback species and the
@@ -7052,7 +7051,7 @@ export function buildStandScene(frame, primitives) {
         hasSparedSeedlings: Boolean(c.hasSparedSeedlings) });
     }
 
-    // MG-08 supplied moisture: custom 2.5 m class cells and the two-zone site layout, tinted like the 2D map, clipped to the
+    // MG-08 supplied moisture: custom 2.5 m class cells and the two-zone site layout, clipped to the
     // rack. Nothing is drawn where the payload supplies no moisture state.
     const tintOf = (spec) => { const c = new Color(spec[0]); return [c.r, c.g, c.b, spec[1]]; };
     for (const cell of (area.customMoistureCells || [])) {

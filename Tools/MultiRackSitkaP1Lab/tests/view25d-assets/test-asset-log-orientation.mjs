@@ -3,8 +3,7 @@
 // procedural unitLog used by fallback species): for the supplied Sitka spruce / sessile oak / European beech fallen-log
 // assets, verify
 // - the asset geometry keeps the contract axis: 6 m reference length along local X, midpoint origin, narrow tip at +X;
-// - all 8 compass bearings: Three.js tip direction = (sin B, -cos B) and the 3D->2D projection equals renderer-svg.js
-//   rotate(B - 90) on an east-pointing log; non-finite bearings default to East (yaw 0);
+// - all 8 compass bearings: Three.js tip direction is (sin B, -cos B); non-finite bearings default to east;
 // - instance length = authoritative-derived log length, butt radius = log radius, midpoint at the log position, resting
 //   offset = existing butt radius x 0.92;
 // - on the synthetic slope the log axis lies in the ground plane (perpendicular to the surface normal).
@@ -16,7 +15,6 @@ import {
   createAreaElevationSampler,
   createSharedPrimitives,
   fallenLogYawRad,
-  mapUVFromScene,
   worldXZFromMap,
 } from '../../src/Ui/multi/map/view25d/geometry.js';
 
@@ -95,15 +93,10 @@ for (const sp of ASSET_SPECIES) {
     const side = new Vector3(0, ref.buttRadiusM, 0).applyMatrix4(mat).sub(mid);
     const dX = tip.x - butt.x, dZ = tip.z - butt.z;
     const len = Math.hypot(dX, dZ);
-    const tUv = mapUVFromScene(area, tip.x, tip.z);
-    const bUv = mapUVFromScene(area, butt.x, butt.z);
-    const du = (tUv.u - bUv.u) / len, dv = (tUv.v - bUv.v) / len;
     const b = Number.isFinite(log.windBearing) ? log.windBearing : null;
     const ex = b === null ? 1 : Math.sin((b * Math.PI) / 180);
     const ez = b === null ? 0 : -Math.cos((b * Math.PI) / 180);
-    const svg = b === null ? 0 : ((b - 90) * Math.PI) / 180;
     assert.ok(Math.abs(dX / len - ex) < EPS && Math.abs(dZ / len - ez) < EPS, `${log.deadwoodId} tip direction`);
-    assert.ok(Math.abs(du - Math.cos(svg)) < EPS && Math.abs(dv - Math.sin(svg)) < EPS, `${log.deadwoodId} 2D projection`);
     assert.ok(Math.abs(len - expectedLength(log)) < 1e-5, `${log.deadwoodId} length ${len}`);
     assert.ok(Math.abs(side.length() - expectedRadius(log)) < 1e-6, `${log.deadwoodId} butt radius`);
     // Instance matrices are Float32 (about 2e-6 m resolution at 20 m), hence the 1e-5 m position tolerance.

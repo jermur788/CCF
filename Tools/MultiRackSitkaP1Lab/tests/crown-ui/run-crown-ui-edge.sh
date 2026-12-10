@@ -79,25 +79,12 @@ drive() {
 
 fail=0
 started="$(date +%s)"
-# CROWNUI_RUN=perf: only the camera responsiveness run (software raster, then with the GPU allowed).
-if [[ "${CROWNUI_RUN:-full}" == "perf" ]]; then
-  start_server perf
-  drive perf "${server_url%/}/multi" 0 || fail=1
-  drive perf "${server_url%/}/multi" 1 || fail=1
-  stop_server perf
-# CROWNUI_RUN=repair2: only the repair cycle 2 checks (R1 rank controls, R2 overlay clearance at zoom/pan, R3 clustered pills).
-elif [[ "${CROWNUI_RUN:-full}" == "repair2" ]]; then
-  start_server repair2
-  drive repair2 "${server_url%/}/multi" || fail=1
-  stop_server repair2
-else
-  start_server main
-  drive main "${server_url%/}/multi" || fail=1
-  stop_server main
-  start_server load
-  drive load "${server_url%/}/multi" || fail=1
-  stop_server load
-fi
+start_server main
+drive main "${server_url%/}/multi" || fail=1
+stop_server main
+start_server load
+drive load "${server_url%/}/multi" || fail=1
+stop_server load
 say "ELAPSED $(( $(date +%s) - started )) s"
 say "EVIDENCE $evidence"
 say "OVERALL: $([[ $fail == 0 ]] && echo PASS || echo FAIL) ($(grep -c '^PASS' "$log") passed, $(grep -c '^FAIL' "$log") failed)"

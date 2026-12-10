@@ -1,6 +1,6 @@
 // CCF Multi-2D — Angled 2.5D Stand View (Three.js) First Playable Slice verifier over real Windows Edge CDP.
 // Proves: lazy-load, Scenario 1 loop on 0.16 ha / 2-rack Sitka plot, orbit/pan/zoom/rack focus, raycast picking,
-// flat + CCF_TEST_SYNTHETIC_SLOPE ground-pick accuracy, WebGL2 fallback, WebGL disposal across switches,
+// flat + CCF_TEST_SYNTHETIC_SLOPE ground-pick accuracy, WebGL2 startup failure and context loss,
 // 0.64 ha / ~1,344-tree telemetry, and (asset pass v2, Phase E) a real mixed Sitka spruce + Sessile oak + European beech
 // stand with distinct per-species geometry/materials, species-correct picking, deadwood, year-advance leak checks,
 // fallback species, and 4 real 1920x1080 PNG screenshots (--save-screenshots 1). The 3 first-slice screenshots are
@@ -9,7 +9,7 @@
 // asset group is ready and asserts the supplied-asset pine path before E10-E14 (asset path, picking, per-LOD visuals and
 // frame time, orbit + view-toggle leak checks with pine present); E08 fails if pine is hidden or procedural. Visible
 // supplied pine batches, zero drawn procedural pine crowns, the asset render path and decoded pine textures are HARD
-// preconditions (first mount and every remount): if one fails, the pine phase stops and no further pine evidence is taken.
+// preconditions: if one fails, the pine phase stops and no further pine evidence is taken.
 // Workshop packs (task view25d-deadwood-regen-v1, Phase W): on a custom woodland with real Felled stems, planted saplings,
 // a shelter and the Undergrowth overlay, the deadwood / regen packs must reach 'ready' with all 12 textures decoded and the
 // drawn workshop counts must equal the engine records (W01-W06). Repair R1 adds: fresh-felling brash only (W02, engine
@@ -23,7 +23,7 @@
 // the reference active (toggle, reference unchanged) and checks an ordinary reference shows no badges.
 // Phase F (--perf-only 1): pan / orbit frame time on the 0.64 ha and mixed stands; VIEW25D_ANGLE=gl uses the host GPU.
 // Opening introduction + blank start: every page load opens the Three-Page Opening Introduction and a fresh server loads no
-// woodland. wait2DReady() closes the intro through its real Next / Next / Begin buttons (tests/shared/intro-opening.mjs)
+// woodland. waitWoodlandReady() closes the intro through its real Next / Next / Begin buttons (tests/shared/intro-opening.mjs)
 // and, on a blank start, starts the built-in MA-1 stand through the real New woodland dialog (MA-1 has no recipe, so it is
 // never resumed after a reload; recipe / preset woodlands made with woodland/new are).
 'use strict';
@@ -178,7 +178,6 @@ async function waitFor(cdp, expr, what, timeoutMs = 30000) {
 
 async function clickEl(cdp, selector) {
   await waitFor(cdp, "!document.documentElement.classList.contains('busy')", 'idle before ' + selector, 15000);
-  if (selector === '#view-mode-25d') await ensureView25dButtonReachable(cdp);
   await evaluate(cdp, `document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: 'center', inline: 'nearest' })`);
   await sleep(60);
   const pt = await evaluate(cdp, `(() => {
@@ -189,26 +188,6 @@ async function clickEl(cdp, selector) {
   })()`);
   if (!pt || !pt.ok) throw new Error('cannot click ' + selector);
   await clickPoint(cdp, pt.x, pt.y);
-}
-
-// UI Redesign Slice 2: the Starting Menu (#start-menu) covers the workspace after every page load (and from Menu). A real
-// mouse click on the 2.5D view button would land on the menu and the view would never switch, so before that click the
-// menu is closed the way a player does ("Back to the woodland"), and the button must be the topmost element at its centre:
-// a future overlay regression then fails here with a clear message instead of a 2.5D mount timeout.
-async function ensureView25dButtonReachable(cdp) {
-  if ((await startMenuState(cdp)).open) await closeStartMenuToWoodland(cdp);
-  await evaluate(cdp, "document.getElementById('view-mode-25d')?.scrollIntoView({ block: 'center', inline: 'nearest' })");
-  await sleep(60);
-  const hit = await evaluate(cdp, `(() => {
-    const b = document.getElementById('view-mode-25d');
-    if (!b) return { ok: false, what: 'missing' };
-    const r = b.getBoundingClientRect();
-    const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-    const name = (e) => e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\\s+/).join('.') : '') : 'null';
-    const cover = top && top.closest('[id]');
-    return { ok: Boolean(top && b.contains(top)), what: name(top) + (cover && cover !== top ? ' in #' + cover.id : '') };
-  })()`);
-  if (!hit.ok) throw new Error('#view-mode-25d is not the topmost element at its centre (covered by ' + hit.what + ')');
 }
 
 async function clickPoint(cdp, x, y) {
@@ -317,15 +296,15 @@ async function startStandardWoodlandViaNewDialog(cdp, label) {
     const st = await evaluate(cdp, `({ open: document.getElementById('woodland-dialog')?.open === true,
       confirm: !document.getElementById('woodland-confirm-box')?.hidden,
       blank: document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true',
-      crowns: document.querySelectorAll('#crowns use').length, busy: document.documentElement.classList.contains('busy') })`);
+      standMounted: Boolean(document.querySelector('#view25d-host canvas')), busy: document.documentElement.classList.contains('busy') })`);
     if (st.confirm && st.open) await clickEl(cdp, '#woodland-confirm-discard');
-    else if (!st.open && !st.blank && st.crowns > 0 && !st.busy) break;
+    else if (!st.open && !st.blank && st.standMounted && !st.busy) break;
     if (Date.now() > deadline) throw new Error(label + ': New -> MA-1 did not draw a woodland ' + JSON.stringify(st));
     await sleep(150);
   }
 }
 
-async function wait2DReady(cdp, label) {
+async function waitWoodlandReady(cdp, label) {
   // Three-Page Opening Introduction: opened by every page load; closed here through its real buttons (no page internals).
   const intro = await dismissIntroOpening(cdp);
   if (intro.shown) {
@@ -333,23 +312,23 @@ async function wait2DReady(cdp, label) {
     harness.introLabels.push(label);
     harness.introClicks.push(intro.clicks);
   }
-  await waitFor(cdp, "(document.querySelectorAll('#crowns use').length > 0 || document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true') && !document.documentElement.classList.contains('busy')",
+  await waitFor(cdp, "(Boolean(document.querySelector('#view25d-host canvas')) || document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true') && !document.documentElement.classList.contains('busy')",
     label + ' (woodland or blank start)', 40000);
-  const blank = await evaluate(cdp, "document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true' && document.querySelectorAll('#crowns use').length === 0");
+  const blank = await evaluate(cdp, "document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true'");
   if (blank) {
     // The New Woodland tile lives on the Starting Menu; reopen the menu through its real Menu button if it is closed.
     if (!(await startMenuState(cdp)).open) await clickEl(cdp, '#menu-open');
     await startStandardWoodlandViaNewDialog(cdp, label);
     harness.blankStartBootstraps.push(label);
   }
-  await waitFor(cdp, "document.getElementById('crowns') && document.querySelectorAll('#crowns use').length > 0 && !document.documentElement.classList.contains('busy')", label, 40000);
+  await waitFor(cdp, "Boolean(document.querySelector('#view25d-host canvas')) && !document.documentElement.classList.contains('busy')", label, 40000);
   // Slice 2 Starting Menu: shown after the introduction's Begin over an open woodland (and normally closed by itself after a
   // New woodland). Close it through "Back to the woodland" so the workspace behind it takes the driver's clicks.
   if ((await startMenuState(cdp)).open) await closeStartMenuToWoodland(cdp);
 }
 
 async function wait25DReady(cdp, label) {
-  await waitFor(cdp, "Boolean(document.querySelector('#view25d-host canvas.view25d-canvas')) && document.getElementById('view-mode-25d')?.getAttribute('aria-pressed') === 'true'", label, 20000);
+  await waitFor(cdp, "Boolean(document.querySelector('#view25d-host canvas.view25d-canvas'))", label, 20000);
   await sleep(300);
 }
 
@@ -371,7 +350,7 @@ async function createPlot(cdp, targetUrl, body, label) {
   if (made.status !== 200) throw new Error(label + ' woodland/new HTTP ' + made.status + ' ' + JSON.stringify(made.payload).slice(0, 300));
   await cdp.send('Page.navigate', { url: targetUrl });
   await sleep(300);
-  await wait2DReady(cdp, label);
+  await waitWoodlandReady(cdp, label);
 }
 
 const telemetry = { viewport: `${vpW}x${vpH}` };
@@ -388,7 +367,7 @@ async function createPlotStrict(cdp, targetUrl, body, label) {
   }
   await cdp.send('Page.navigate', { url: targetUrl });
   await sleep(300);
-  await wait2DReady(cdp, label);
+  await waitWoodlandReady(cdp, label);
 }
 
 const median =(arr) => { const s = arr.slice().sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
@@ -435,7 +414,7 @@ async function clearTreeSelection(cdp) {
 // readiness group is ready. waitPineAssetsReady waits until every asset group has settled AND the current build reflects
 // it (readyAfterMountMs is set only after the readiness rebuilds), then enforces the HARD pine preconditions below and
 // throws if any fails, so no pine evidence (clicks, screenshots, timings, memory samples) is ever collected against a
-// hidden, procedural or invisible pine. It is used for the first pine mount and again after every remount.
+// hidden, procedural or invisible pine. It is used for the first pine mount.
 async function waitPineAssetsReady(cdp, label, timeoutMs = 30000) {
   await waitFor(cdp, `(async () => {
     const d = (${ADAPTER}).getActiveView25dDiagnostics();
@@ -571,9 +550,7 @@ async function runPinePhase(cdp, presetId) {
     await saveScreenshot(cdp, `scots-pine-sitka-overview-${vpW}x${vpH}.png`);
   }
 
-  // Leak: WebGL geometry/texture counters sampled (a) as a baseline before any orbit, (b) after each 4-azimuth orbit
-  // while still in 2.5D, and (c) after each 2D -> 2.5D remount (which re-applies the hard pine preconditions). Every
-  // sample must equal the baseline and show pine on the asset path, so the claim covers orbit AND view toggles.
+  // Check GPU resource counts and the pine asset path before and after each four-azimuth orbit.
   const sample = async (label) => {
     const st = await pineAssetState(cdp);
     const problems = pineGateProblems(st);
@@ -581,9 +558,7 @@ async function runPinePhase(cdp, presetId) {
     return { label, geometries: st.memory.geometries, textures: st.memory.textures, renderPath: st.species.renderPath,
       drawnBatches: st.layer.drawnBatches, webglErrors: st.webglErrors };
   };
-  // Warm-up: WebGL registers geometry lazily on first visible draw, so a renderer that has drawn LOD0/1/2 reports more
-  // geometries than a fresh remount at the fit view. Baseline and every post-remount sample therefore first run the SAME
-  // deterministic sequence (fit camera, draw each forced LOD, release the force, fit camera) so counts are comparable.
+  // Warm all LODs before taking the baseline because WebGL registers geometry on first draw.
   const warmThenSample = async (label) => {
     await evaluate(cdp, `(async () => {
       const d = (${ADAPTER}).getActiveView25dDiagnostics();
@@ -599,26 +574,20 @@ async function runPinePhase(cdp, presetId) {
     for (const az of [30, 120, 210, 300]) {
       await frameWorldPoint(cdp, focusPt.x, focusPt.y, focusPt.z, { azimuthDeg: az, zoom: 2.4 });
     }
-    samples.push(await sample('cycle ' + i + ' after orbit (still 2.5D)'));
+    samples.push(await sample('cycle ' + i + ' after orbit'));
     await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().setCamera({ kind: 'fit' }))()`);
-    await clickEl(cdp, '#view-mode-2d');
-    await wait2DReady(cdp, 'pine leak cycle ' + i + ' to 2D');
-    await clickEl(cdp, '#view-mode-25d');
-    await wait25DReady(cdp, 'pine leak cycle ' + i + ' to 2.5D');
-    await waitPineAssetsReady(cdp, 'pine leak cycle ' + i + ' remount'); // hard preconditions after every remount
-    samples.push(await warmThenSample('cycle ' + i + ' after remount'));
   }
   telemetry.scotsPine.leakSamples = samples;
   const base = samples[0];
   check(base.geometries > 0 && samples.every((c) => c.geometries === base.geometries && c.textures === base.textures &&
     c.renderPath === 'asset' && c.drawnBatches > 0 && c.webglErrors === 0),
-    `E13 pine stand: WebGL geometries/textures equal the pre-orbit baseline after every orbit and every one of 3 view toggles, pine on the asset path throughout (${JSON.stringify(samples)})`);
+    `E13 pine stand: WebGL geometries/textures equal the pre-orbit baseline after every orbit, pine on the asset path throughout (${JSON.stringify(samples)})`);
 
-  // Final state after the cycles: pine is ready synchronously from the page image cache (no procedural pine frame).
+  // Recheck the pine asset path after the full orbit sequence.
   const final = await pineAssetState(cdp);
   const finalProblems = pineGateProblems(final);
   check(finalProblems.length === 0,
-    `E14 Scots pine stays on the supplied-asset path with visible pine batches and no procedural pine crown after remounts (state=${final && final.state}, renderPath=${final && final.species && final.species.renderPath})${finalProblems.length ? ' problems: ' + finalProblems.join('; ') : ''}`);
+    `E14 Scots pine stays on the supplied-asset path with visible pine batches and no procedural pine crown after orbiting (state=${final && final.state}, renderPath=${final && final.species && final.species.renderPath})${finalProblems.length ? ' problems: ' + finalProblems.join('; ') : ''}`);
   // Propagate to the caller so E08 also fails on a failed final hard gate.
   if (finalProblems.length > 0) throw new Error('E14 final pine gate failed: ' + finalProblems.join('; '));
 }
@@ -693,8 +662,7 @@ async function runPlaytestPhase(cdp) {
   try {
     await cdp.send('Page.navigate', { url: flatUrl });
     await sleep(300);
-    await wait2DReady(cdp, 'fresh page before playtest-fix checks');
-    await clickEl(cdp, '#view-mode-25d');
+    await waitWoodlandReady(cdp, 'fresh page before playtest-fix checks');
     await wait25DReady(cdp, 'playtest 2.5D mount');
     await waitPlaytestReady(cdp, 'playtest: realistic trees, path / road textures and the gravel access road ready', true);
     const s = await playtestState(cdp);
@@ -803,10 +771,7 @@ async function runPlaytestPhase(cdp) {
   }
   // ---- Scots pine + Sitka two-zone preset: two plots side by side with the central rack on their shared edge ----
   try {
-    await clickEl(cdp, '#view-mode-2d');
-    await wait2DReady(cdp, 'back to 2D before the playtest rack preset');
     await createPlotStrict(cdp, flatUrl, { choice: 'preset', presetId: 'fm-064-scots-pine-sitka-two-zone-v1' }, 'playtest rack preset');
-    await clickEl(cdp, '#view-mode-25d');
     await wait25DReady(cdp, 'playtest rack preset 2.5D mount');
     await waitPlaytestReady(cdp, 'playtest rack preset: assets, path / road textures and the gravel access road ready', true);
     // Cut the southern 32 m of the central extraction rack the way the Scenario 1 rack work does: fell the standing trees whose
@@ -831,9 +796,8 @@ async function runPlaytestPhase(cdp) {
     // Reload so the page store sees the queued orders (as Phase W does), then Approve and Execute through the Work Plan UI.
     await cdp.send('Page.navigate', { url: flatUrl });
     await sleep(300);
-    await wait2DReady(cdp, 'playtest rack preset: plan reloaded');
+    await waitWoodlandReady(cdp, 'playtest rack preset: plan reloaded');
     if (cut.length) await approveAndExecute(cdp);
-    await clickEl(cdp, '#view-mode-25d');
     await wait25DReady(cdp, 'playtest rack preset 2.5D after the rack cut');
     log(`INFO ${vpTag} P rack preset: felled ${cut.length} rack-line trees through the Work Plan before the rack checks`);
     await waitFor(cdp, `(async () => { const s = await ${PLAYTEST_DIAG}; return Boolean(s && s.rackSurface && s.rackSurface.triangles > 0); })()`, 'central rack corridor drawn after the rack cut', 30000)
@@ -868,11 +832,8 @@ async function runPlaytestPhase(cdp) {
   }
   // ---- Mixed Sitka / oak / beech stand: realistic models side by side (screenshot a) ----
   try {
-    await clickEl(cdp, '#view-mode-2d');
-    await wait2DReady(cdp, 'back to 2D before the playtest mixed stand');
     await createPlotStrict(cdp, flatUrl, { choice: 'custom', standingDeadwood: false, recipe: { generatorId: 'ccf-2d-forest-maker', generatorVersion: 1, presetId: null,
       widthM: 60, lengthM: 48, laneCount: 3, startAgeYears: 40, stemsPerHa: 650, seed: 20261202, speciesMix: 'CustomSplit', oakPercent: 20, beechPercent: 20 } }, 'playtest mixed stand');
-    await clickEl(cdp, '#view-mode-25d');
     await wait25DReady(cdp, 'playtest mixed 2.5D mount');
     await waitPlaytestReady(cdp, 'playtest mixed stand assets ready', false);
     const m = await playtestState(cdp);
@@ -923,9 +884,8 @@ function pct(arr, q) {
 async function perfStand(cdp, label, create) {
   await cdp.send('Page.navigate', { url: flatUrl });
   await sleep(300);
-  await wait2DReady(cdp, 'fresh page before perf ' + label);
+  await waitWoodlandReady(cdp, 'fresh page before perf ' + label);
   await create();
-  await clickEl(cdp, '#view-mode-25d');
   await wait25DReady(cdp, 'perf ' + label + ' 2.5D mount');
   // Asset readiness (base and head): CORE textures attached and the readiness rebuild done; path / road layer settled.
   await waitFor(cdp, `(async () => { const d = (${ADAPTER}).getActiveView25dDiagnostics();
@@ -1002,7 +962,7 @@ async function runMixedSpeciesPhase(cdp, audit) {
   // ---- Phase E: real mixed Sitka spruce + Sessile oak + European beech stand (Forest Maker CustomSplit; no Core edits) ----
   await cdp.send('Page.navigate', { url: flatUrl });
   await sleep(300);
-  await wait2DReady(cdp, 'fresh page before mixed-species stand');
+  await waitWoodlandReady(cdp, 'fresh page before mixed-species stand');
   const mixedRecipe = {
     generatorId: 'ccf-2d-forest-maker',
     generatorVersion: 1,
@@ -1038,7 +998,6 @@ async function runMixedSpeciesPhase(cdp, audit) {
   })()`);
   telemetry.mixedStand = { recipe: mixedRecipe, engine: mixedInfo };
 
-  await clickEl(cdp, '#view-mode-25d');
   await wait25DReady(cdp, 'mixed-species 2.5D mount');
   const mixedDiag = await evaluate(cdp, `(async () => {
     const d = (${ADAPTER}).getActiveView25dDiagnostics();
@@ -1452,13 +1411,10 @@ async function runMixedSpeciesPhase(cdp, audit) {
   let pineRenderPath = null;
   let pineCrownBuilder = null;
   let pineGatePassed = false;
-  // First hard-gate failure of any stage (initial gate, E10 abort, second gate, remount, E14). Must stay null for E08.
+  // First hard-gate failure of any stage (initial gate, E10 abort, second gate, E14). Must stay null for E08.
   let pineGateFailure = null;
   for (const presetId of ['fm-064-scots-pine-sitka-two-zone-v1', 'fm-064-wet-valley-birch-alder-v1']) {
-    await clickEl(cdp, '#view-mode-2d');
-    await wait2DReady(cdp, 'back to 2D before ' + presetId);
     await createPlotStrict(cdp, flatUrl, { choice: 'preset', presetId }, presetId);
-    await clickEl(cdp, '#view-mode-25d');
     await wait25DReady(cdp, presetId + ' 2.5D mount');
     const isPinePreset = presetId === 'fm-064-scots-pine-sitka-two-zone-v1';
     // Pine preset: the hard supplied-asset precondition must hold before any pine evidence. On failure E08 fails and
@@ -1490,7 +1446,7 @@ async function runMixedSpeciesPhase(cdp, audit) {
         try {
           await runPinePhase(cdp, presetId);
         } catch (err) {
-          // runPinePhase throws on a failed E10, second gate, remount precondition or final gate: no further pine evidence,
+          // runPinePhase throws on a failed E10, second gate, or final gate: no further pine evidence,
           // and the failing stage is carried into the E08 verdict.
           if (!pineGateFailure) pineGateFailure = 'pine phase: ' + (err && err.message ? err.message : err);
           check(false, `Scots pine phase aborted, remaining E1x pine checks not run: ${err && err.message ? err.message : err}`);
@@ -1555,7 +1511,7 @@ async function waitWorkshopPacksReady(cdp, label, timeoutMs = 30000) {
 async function runWorkshopPhase(cdp, audit) {
   await cdp.send('Page.navigate', { url: flatUrl });
   await sleep(300);
-  await wait2DReady(cdp, 'fresh page before workshop stand');
+  await waitWoodlandReady(cdp, 'fresh page before workshop stand');
   const opts = (await fetchJson(cdp, 'api/multi/woodland/options')).payload;
   const builder = { ...opts.builder.defaultRecipe, template: 'Rectangle', widthM: 60, depthM: 48, laneCount: 3, moisturePattern: 'StreamCorridor',
     corridorWidthM: 8, startAgeYears: 25, stockingStemsPerHectare: 800, seed: 20261204 };
@@ -1583,7 +1539,7 @@ async function runWorkshopPhase(cdp, audit) {
   await apiFenced(cdp, 'api/multi/shelter/add', { areaId: plan.areaId, xM: plan.pts[1].x, zM: plan.pts[1].z });
   await cdp.send('Page.navigate', { url: flatUrl });
   await sleep(300);
-  await wait2DReady(cdp, 'workshop plan reloaded');
+  await waitWoodlandReady(cdp, 'workshop plan reloaded');
   await approveAndExecute(cdp);
   const engine = await evaluate(cdp, `(async () => {
     const st = ${STORE};
@@ -1600,7 +1556,6 @@ async function runWorkshopPhase(cdp, audit) {
   })()`);
   telemetry.workshop = { plan, engine };
 
-  await clickEl(cdp, '#view-mode-25d');
   await wait25DReady(cdp, 'workshop 2.5D mount');
   let packsReady = true;
   try { await waitWorkshopPacksReady(cdp, 'workshop'); } catch (err) { packsReady = false; telemetry.workshop.packError = String(err && err.message ? err.message : err); }
@@ -1713,21 +1668,6 @@ async function runWorkshopPhase(cdp, audit) {
     plan.fell.every((f) => w7.stumpIds.includes(f.treeId)) && w7.webglErrors === 0,
     `W07 historical fellings draw no brash: at Year ${w7.year} (fellings in Year ${lastFelling}) brash mats ${w7.counts.brashMats}, ${w7.deadwood.brashHistorical} omitted as historical (${JSON.stringify(w7.omitted.slice(0, 6).map((o) => [o.treeId, o.deathYear, o.reason]))}); all ${plan.fell.length} stumps still drawn`);
 
-  // Two view switches: the pack resources belong to the mount, so the GPU geometry / texture totals return to the same values.
-  const mem = [];
-  for (let i = 0; i < 2; i++) {
-    await clickEl(cdp, '#view-mode-2d');
-    await wait2DReady(cdp, 'workshop switch to 2D ' + i);
-    await clickEl(cdp, '#view-mode-25d');
-    await wait25DReady(cdp, 'workshop switch to 2.5D ' + i);
-    await waitWorkshopPacksReady(cdp, 'workshop remount ' + i);
-    await sleep(400);
-    mem.push(await evaluate(cdp, `(async () => { const d = (${ADAPTER}).getActiveView25dDiagnostics(); return [d.memory.geometries, d.memory.textures, d.counts.workshopStumps]; })()`));
-  }
-  audit.collect();
-  const glErr = await evaluate(cdp, `(() => { const c = document.querySelector('#view25d-host canvas.view25d-canvas'); const gl = c ? c.getContext('webgl2') : null; return gl ? gl.getError() : -1; })()`);
-  check(JSON.stringify(mem[0]) === JSON.stringify(mem[1]) && glErr === 0 && audit.consoleIssues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0,
-    `W06 2D/2.5D switches keep identical GPU geometry/texture totals with the packs (${JSON.stringify(mem)}); gl.getError()=${glErr}; console=${audit.consoleIssues.length}, CSP=${audit.csp.length}, 404/5xx/external=${JSON.stringify(audit.bad)}`);
   // W08: production frames filter complete-breakdown logs upstream, so a real-browser synthetic frame (the page's own
   // geometry module and Three.js, with a second primitives set whose deadwood pack is ready) proves stage 5 is omitted
   // while stage 0 uses the workshop log and -1 keeps the legacy path.
@@ -1754,7 +1694,7 @@ async function runWorkshopPhase(cdp, audit) {
   audit.collect();
   check(audit.consoleIssues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0,
     `W09 workshop phase ends with zero console / CSP / 404 / external issues after W07-W08 (console=${audit.consoleIssues.length}, CSP=${audit.csp.length}, bad=${JSON.stringify(audit.bad)})`);
-  telemetry.workshop.diagnostics = { w1, w2: { counts: w2.counts, deadwood: w2.deadwood, regen: w2.regen, snagLod: w2.snagLod, drawn: w2.drawn }, w4, w7, w8, mem };
+  telemetry.workshop.diagnostics = { w1, w2: { counts: w2.counts, deadwood: w2.deadwood, regen: w2.regen, snagLod: w2.snagLod, drawn: w2.drawn }, w4, w7, w8 };
 }
 
 (async () => {
@@ -1770,15 +1710,11 @@ async function runWorkshopPhase(cdp, audit) {
 
     // Phases A-D (first playable slice checks) run unless --only-mixed 1 is passed for Phase E development.
     if (!onlyMixed && !onlyWorkshop && !onlyPlaytest && !perfOnly) {
-    // ---- Phase A: Fresh 2D lazy-load check & 0.16 ha / 2-rack Sitka Scenario 1 loop ----
+    // ---- Phase A: 0.16 ha / 2-rack Sitka Scenario 1 loop ----
     await cdp.send('Page.navigate', { url: flatUrl });
     await sleep(300);
-    await wait2DReady(cdp, 'fresh 2D load');
+    await waitWoodlandReady(cdp, 'fresh woodland load');
     audit.collect();
-    const hasCanvas2D = await evaluate(cdp, "Boolean(document.querySelector('#view25d-host canvas'))");
-    check(audit.view25dReqs.length === 0 && !hasCanvas2D,
-      `A01 fresh 2D session loads zero view25d/Three.js modules and creates zero WebGL canvas (reqs=${JSON.stringify(audit.view25dReqs)})`);
-
     // Build 0.16 ha / 2-rack Pure Sitka plot (40m x 40m = 0.16 ha, 2 racks, Sitka 100%).
     const opts = (await fetchJson(cdp, 'api/multi/woodland/options')).payload;
     const speciesList = opts.builder.species.map((s) => s.value);
@@ -1810,46 +1746,9 @@ async function runWorkshopPhase(cdp, audit) {
       const areas = st.allAreas();
       return { areaHa: Number(sum.areaHa.toFixed(4)), rackCount: areas.length, totalLiving: sum.livingCount, areaIds: areas.map((a) => a.areaId) };
     })()`);
-    check(Math.abs(plotInfo.areaHa - 0.16) < 0.005 && plotInfo.rackCount === 2 && audit.view25dReqs.length === 0,
-      `A02 0.16 ha / 2-rack Sitka plot ready in 2D (areaHa=${plotInfo.areaHa}, racks=${plotInfo.rackCount}, living=${plotInfo.totalLiving}, view25dReqs=${audit.view25dReqs.length})`);
+    check(Math.abs(plotInfo.areaHa - 0.16) < 0.005 && plotInfo.rackCount === 2,
+      `A02 0.16 ha / 2-rack Sitka plot ready in the stand view (areaHa=${plotInfo.areaHa}, racks=${plotInfo.rackCount}, living=${plotInfo.totalLiving}, view25dReqs=${audit.view25dReqs.length})`);
 
-    // Capture extreme N/S/E/W living tree IDs and their real rendered 2D SVG screen coordinates on the FLAT serve
-    // before switching to 2.5D so we can verify non-mirrored screen-space orientation on identical tree IDs.
-    const orient2D = await evaluate(cdp, `(async () => {
-      const st = ${STORE};
-      const allLiving = [];
-      for (const area of st.allAreas()) {
-        for (const tr of area.trees) {
-          if (tr.isLiving) allLiving.push({ areaId: area.areaId, treeId: tr.treeId, xm: tr.xm, zm: tr.zm, elev: tr.elevationM || 0 });
-        }
-      }
-      const north = allLiving.reduce((best, t) => (t.zm > best.zm ? t : best), allLiving[0]);
-      const south = allLiving.reduce((best, t) => (t.zm < best.zm ? t : best), allLiving[0]);
-      const east = allLiving.reduce((best, t) => (t.xm > best.xm ? t : best), allLiving[0]);
-      const west = allLiving.reduce((best, t) => (t.xm < best.xm ? t : best), allLiving[0]);
-      const svgPt = (t) => {
-        const el = document.querySelector('#crowns g[data-tree-id="' + t.treeId + '"] circle.crown')
-          || document.querySelector('#crowns g[data-tree-id="' + t.treeId + '"]');
-        if (!el) return null;
-        const r = el.getBoundingClientRect();
-        return {
-          treeId: t.treeId,
-          xm: Number(t.xm.toFixed(3)),
-          zm: Number(t.zm.toFixed(3)),
-          clientX: Number((r.left + r.width / 2).toFixed(2)),
-          clientY: Number((r.top + r.height / 2).toFixed(2)),
-        };
-      };
-      return {
-        north: svgPt(north),
-        south: svgPt(south),
-        east: svgPt(east),
-        west: svgPt(west),
-      };
-    })()`);
-
-    // Switch to 2.5D Stand.
-    await clickEl(cdp, '#view-mode-25d');
     await wait25DReady(cdp, '2.5D mount');
     audit.collect();
     const diagInit = await evaluate(cdp, `(async () => {
@@ -1881,41 +1780,6 @@ async function runWorkshopPhase(cdp, audit) {
       diagInit.counts.living === plotInfo.totalLiving && diagInit.counts.groundAreas === 2 && diagInit.webglErrors === 0 &&
       audit.view25dReqs.length >= 4 && audit.bad.length === 0 && audit.csp.length === 0 && audit.consoleIssues.length === 0,
       `A03 2.5D WebGL2 mounted cleanly (ortho polar=${diagInit.polar} deg, living=${diagInit.counts.living}, racks=${diagInit.counts.groundAreas}, calls=${diagInit.renderInfo.calls}, nonBg=${diagInit.nonBg}, reqs=${audit.view25dReqs.length})`);
-
-    // Screen-space non-mirrored orientation assertion on FLAT server (FR-7 right-handed handedness):
-    // northmost tree must project HIGHER (smaller clientY) than southmost tree,
-    // eastmost tree must project FURTHER RIGHT (larger clientX) than westmost tree,
-    // and both relative orderings must match the 2D SVG map for the exact same tree IDs.
-    const orient25D = await evaluate(cdp, `(async () => {
-      const d = (${ADAPTER}).getActiveView25dDiagnostics();
-      const ids = ${JSON.stringify(orient2D)};
-      const projPt = (t) => {
-        const p = d.projectWorldToClient(t.xm, 0, t.zm);
-        return p ? {
-          treeId: t.treeId,
-          xm: t.xm,
-          zm: t.zm,
-          clientX: Number(p.clientX.toFixed(2)),
-          clientY: Number(p.clientY.toFixed(2)),
-        } : null;
-      };
-      return {
-        north: projPt(ids.north),
-        south: projPt(ids.south),
-        east: projPt(ids.east),
-        west: projPt(ids.west),
-      };
-    })()`);
-    const ok2DN = Boolean(orient2D.north && orient2D.south && orient2D.north.clientY < orient2D.south.clientY);
-    const ok2DE = Boolean(orient2D.east && orient2D.west && orient2D.east.clientX > orient2D.west.clientX);
-    const ok25DN = Boolean(orient25D.north && orient25D.south && orient25D.north.clientY < orient25D.south.clientY);
-    const ok25DE = Boolean(orient25D.east && orient25D.west && orient25D.east.clientX > orient25D.west.clientX);
-    telemetry.screenOrientation = { svg2D: orient2D, view25D: orient25D };
-    check(ok2DN && ok2DE && ok25DN && ok25DE,
-      `A03b flat screen-space orientation matches 2D (north-up/east-right, non-mirrored): ` +
-      `2.5D N(${orient25D.north?.treeId} z=${orient25D.north?.zm}) clientY=${orient25D.north?.clientY} < S(${orient25D.south?.treeId} z=${orient25D.south?.zm}) clientY=${orient25D.south?.clientY}, ` +
-      `E(${orient25D.east?.treeId} x=${orient25D.east?.xm}) clientX=${orient25D.east?.clientX} > W(${orient25D.west?.treeId} x=${orient25D.west?.xm}) clientX=${orient25D.west?.clientX} | ` +
-      `2D N clientY=${orient2D.north?.clientY} < S clientY=${orient2D.south?.clientY}, E clientX=${orient2D.east?.clientX} > W clientX=${orient2D.west?.clientX}`);
 
     if (saveLegacyShots) {
       await saveScreenshot(cdp, '25d-two-rack-overview.png');
@@ -2086,49 +1950,7 @@ async function runWorkshopPhase(cdp, audit) {
       await saveScreenshot(cdp, '25d-after-fell-and-advance.png');
     }
 
-    // Switch back to 2D Map -> identical tree IDs, marks, woodland state, and zero lingering 2.5D canvas.
-    await clickEl(cdp, '#view-mode-2d');
-    await wait2DReady(cdp, 'return to 2D Map');
-    const afterBack2D = await evaluate(cdp, `(async () => {
-      const st = ${STORE};
-      const d = (${ADAPTER}).getActiveView25dDiagnostics();
-      const area = st.areaView(${JSON.stringify(targetTree.areaId)});
-      const felledTree = st.treeIn(${JSON.stringify(targetTree.areaId)}, ${JSON.stringify(compId)});
-      return {
-        diag: d,
-        hasCanvas: Boolean(document.querySelector('#view25d-host canvas')),
-        year: st.state.view.source.ecologicalYear,
-        cropIds: area.cropTreeIds.slice(),
-        selected: st.selectedId(),
-        livingCount: st.state.view.woodlandSummary.livingCount,
-        felledStillDead: !felledTree.isLiving,
-      };
-    })()`);
-    check(afterBack2D.diag === null && !afterBack2D.hasCanvas &&
-      afterBack2D.year === afterAdvance.year &&
-      JSON.stringify(afterBack2D.cropIds) === JSON.stringify(afterAdvance.cropIds) &&
-      afterBack2D.selected === afterAdvance.selected &&
-      afterBack2D.livingCount === afterAdvance.livingCount &&
-      afterBack2D.felledStillDead,
-      `A15 switch back to 2D Map preserves identical state (year=${afterBack2D.year}, selected=${afterBack2D.selected}, crops=${JSON.stringify(afterBack2D.cropIds)}, living=${afterBack2D.livingCount})`);
-
-    // View-switch WebGL resource disposal check (3 cycles 2D <-> 2.5D).
-    const switchGeos = [];
-    for (let i = 0; i < 3; i++) {
-      await clickEl(cdp, '#view-mode-25d');
-      await wait25DReady(cdp, 'switch cycle ' + i);
-      const mem = await evaluate(cdp, `(async () => (${ADAPTER}).getActiveView25dDiagnostics().memory)()`);
-      switchGeos.push(mem.geometries);
-      await clickEl(cdp, '#view-mode-2d');
-      await wait2DReady(cdp, 'switch cycle back ' + i);
-    }
-    telemetry.switchGeometries = switchGeos;
-    const stableGeos = switchGeos.every((g) => g === switchGeos[0]);
-    check(stableGeos && switchGeos[0] > 0,
-      `A16 WebGL geometry count stays strictly constant across repeated view switches (${JSON.stringify(switchGeos)}, zero leak)`);
-
     // ---- Phase B: Ground-pick accuracy on flat ground AND CCF_TEST_SYNTHETIC_SLOPE ----
-    await clickEl(cdp, '#view-mode-25d');
     await wait25DReady(cdp, 'flat ground pick 2.5D');
     await clickEl(cdp, '[data-lens-btn="regeneration"]');
     await clickEl(cdp, '#mode-plant');
@@ -2170,7 +1992,7 @@ async function runWorkshopPhase(cdp, audit) {
     // Navigate to sloped server (CCF_TEST_SYNTHETIC_SLOPE="slopeX=0.15,slopeZ=0.05,base=10").
     await cdp.send('Page.navigate', { url: slopeUrl });
     await sleep(300);
-    await wait2DReady(cdp, 'sloped server 2D load');
+    await waitWoodlandReady(cdp, 'sloped server woodland load');
     const slopeMa1 = await evaluate(cdp, `(async () => {
       const st = ${STORE};
       return st.state.view.areas.map((a) => ({
@@ -2186,7 +2008,6 @@ async function runWorkshopPhase(cdp, audit) {
     check(horizMatch && slopeMa1[0].t0.elev > 5.0,
       `B02 CCF_TEST_SYNTHETIC_SLOPE carries non-zero elevationM (${slopeMa1[0].t0.elev} m) while horizontal metrics stay bit-identical`);
 
-    await clickEl(cdp, '#view-mode-25d');
     await wait25DReady(cdp, 'sloped server 2.5D mount');
     await clickEl(cdp, '[data-lens-btn="regeneration"]');
     await clickEl(cdp, '#mode-plant');
@@ -2215,49 +2036,34 @@ async function runWorkshopPhase(cdp, audit) {
     check(slopeXZErr <= 0.25 && slopeYErr <= 0.15 && slopeProbe.hit.elevationM > 5.0 && slopeRtPx <= 0.5,
       `B03 sloped ground-pick accurate (want=(${slopeProbe.testX.toFixed(2)},${slopeProbe.testZ.toFixed(2)}, y=${slopeProbe.expectedY.toFixed(2)}), got=(${slopeDraft.xM.toFixed(2)},${slopeDraft.zM.toFixed(2)}, y=${slopeProbe.hit.elevationM.toFixed(2)}), xzErr=${slopeXZErr.toFixed(3)} m, yErr=${slopeYErr.toFixed(3)} m, roundTrip=${slopeRtPx.toFixed(3)} px)`);
 
-    // ---- Phase C: Automatic fallback when WebGL2 context creation is unavailable ----
+    // ---- Phase C: WebGL2 startup failure and context loss ----
+    const blockedWebGL = await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, options) {
+        return type === 'webgl2' ? null : getContext.call(this, type, options);
+      };
+    })()` });
     await cdp.send('Page.navigate', { url: flatUrl });
-    await sleep(300);
-    await wait2DReady(cdp, 'fallback test load');
-    // Select a tree in 2D before attempting 2.5D switch.
-    const preSel = await evaluate(cdp, `(async () => {
-      const st = ${STORE};
-      const firstId = st.areaView(st.state.areaId).trees.find((t) => t.isLiving).treeId;
-      document.getElementById('quick-id').value = firstId;
-      document.getElementById('quick-id').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      return firstId;
-    })()`);
-    await waitFor(cdp, inspShows(preSel), 'pre-fallback tree selected');
-    // Override canvas.getContext('webgl2') to return null.
-    await evaluate(cdp, `(() => {
-      const orig = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function(type, opts) {
-        if (type === 'webgl2') return null;
-        return orig.call(this, type, opts);
-      };
-    })()`);
-    await clickEl(cdp, '#view-mode-25d');
-    await sleep(400);
-    const fb = await evaluate(cdp, `(async () => {
-      const st = ${STORE};
-      const notice = document.getElementById('view25d-notice');
-      return {
-        btn2dPressed: document.getElementById('view-mode-2d')?.getAttribute('aria-pressed'),
-        btn25dPressed: document.getElementById('view-mode-25d')?.getAttribute('aria-pressed'),
-        noticeVisible: Boolean(notice && !notice.hidden && notice.textContent.trim().length > 0),
-        noticeText: notice ? notice.textContent.trim() : '',
-        selected: st.selectedId(),
-        svgVisible: getComputedStyle(document.getElementById('map')).display !== 'none',
-        hasCanvas: Boolean(document.querySelector('#view25d-host canvas')),
-      };
-    })()`);
-    check(fb.btn2dPressed === 'true' && fb.btn25dPressed === 'false' && fb.noticeVisible && fb.svgVisible && !fb.hasCanvas && fb.selected === preSel,
-      `C01 WebGL2-unavailable cleanly falls back to 2D SVG with inline notice ("${fb.noticeText}") and zero lost selection (${fb.selected})`);
+    await waitFor(cdp, "document.getElementById('view25d-notice')?.hidden === false", 'WebGL2 startup notice', 40000);
+    const noticeState = () => evaluate(cdp, "(() => { const p = document.getElementById('view25d-notice'); return { text: p.textContent, inPane: p.parentElement.id === 'map-pane', canvas: !!document.querySelector('#view25d-host canvas'), toolsHidden: document.getElementById('view25d-tools').hidden }; })()");
+    const unavailable = await noticeState();
+    check(unavailable.inPane && !unavailable.canvas && unavailable.toolsHidden &&
+      /WebGL2 is required.*Reload this page/.test(unavailable.text),
+      'C01 missing WebGL2 leaves an in-viewport notice and no active canvas or camera tools');
+
+    await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: blockedWebGL.identifier });
+    await cdp.send('Page.navigate', { url: flatUrl });
+    await waitWoodlandReady(cdp, 'reload with WebGL2 available');
+    await evaluate(cdp, "document.querySelector('#view25d-host canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()");
+    await waitFor(cdp, "document.getElementById('view25d-notice')?.hidden === false", 'context loss notice', 20000);
+    const lost = await noticeState();
+    check(lost.inPane && !lost.canvas && lost.toolsHidden && /lost its graphics connection.*WebGL2 is required.*Reload this page/.test(lost.text),
+      'C02 context loss removes the canvas and leaves the in-viewport notice');
 
     // ---- Phase D: 0.64 ha / ~1,344-tree multi-rack stand telemetry ----
     await cdp.send('Page.navigate', { url: flatUrl });
     await sleep(300);
-    await wait2DReady(cdp, 'fresh page before 0.64 ha telemetry');
+    await waitWoodlandReady(cdp, 'fresh page before 0.64 ha telemetry');
     await createPlot(cdp, flatUrl, { choice: 'preset', presetId: 'fm-064-pure-sitka-v1' }, '0.64 ha ~1,344-tree stand');
     const bigInfo = await evaluate(cdp, `(async () => {
       const st = ${STORE};
@@ -2267,7 +2073,6 @@ async function runWorkshopPhase(cdp, audit) {
         racks: st.allAreas().length,
       };
     })()`);
-    await clickEl(cdp, '#view-mode-25d');
     await wait25DReady(cdp, '0.64 ha 2.5D mount');
     const bigTel = await evaluate(cdp, `(async () => {
       const d = (${ADAPTER}).getActiveView25dDiagnostics();

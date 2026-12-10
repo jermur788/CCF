@@ -428,15 +428,15 @@ function staticSuite() {
   assert.equal(observe.prompt, 'Check the stand numbers and select a tree.');
   assert.ok(observe.note.includes('Look across the woodland from above to get a feel for how crowded the canopy is and check the top bar for your baseline Average DBH and Basal Area.'));
   assert.ok(observe.how.includes('Make sure the Woodland lens is active, check the baseline numbers in the top bar, then click any tree on the map.'));
-  assert.ok(/zoom in first/i.test(observe.note) && /zoom in first/i.test(observe.how), 'Step 1 says zoom in first');
+  assert.ok(/Use \+ or the scroll wheel to zoom in, and the pan pad to look around/.test(observe.note), 'Step 1 names both ways to zoom and introduces the pan pad');
   assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id), ['observe'], 'only the observe step has a title');
-  ok('Chapter 1 Step 1 copy: title, prompt, zoom-first note and how; no "walk the plot"');
+  ok('Chapter 1 Step 1 copy: title, prompt, zoom and pan instructions; no "walk the plot"');
 
   const camera = ch1('camera').note;
-  assert.ok(/left mouse button to pan/.test(camera) && /right button to rotate/.test(camera) && /scroll wheel to zoom/.test(camera),
+  assert.ok(/left mouse button to pan/.test(camera) && /right button to orbit/.test(camera) && /scroll wheel to zoom/.test(camera),
     'camera copy: left-drag pans, right-drag rotates, wheel zooms');
   assert.ok(!/left mouse button to turn/.test(camera) && !/right button to slide/.test(camera), 'the inverted wording is gone');
-  ok('Chapter 1 camera step names the real 2.5D drag directions');
+  ok('Chapter 1 camera step names pan, orbit and zoom controls');
 
   assert.equal(ch1('crop').spotlight, 'overlays', 'the Crop Tree step spotlights Overlays');
   assert.equal(ch1('wave1').spotlight, 'focal-crop', 'wave1 keeps its focal Crop Tree halo');
@@ -466,15 +466,15 @@ function staticSuite() {
   assert.ok(escapeSrc && escapeSrc[1].includes('clearSpotlights();'), 'tutorialEscape uses the shared clear path');
   ok('Overlays spotlight survives the next-action suppression inline and Escape clears it');
 
-  assert.ok(observe.how.includes('then pan with the W, N, S and E pad on the 2D map: it stays disabled there while the view is fitted to the whole stand.'),
-    'observe how scopes the fitted-view lockout to the 2D map');
+  assert.ok(observe.how.includes('Use the W, N, S and E pad to look around both racks.'),
+    'observe how names the pan controls and both racks');
   const treesNote = ch1('trees').note;
   assert.ok(/candidate halos/.test(treesNote) && /Show Crop Candidates/.test(treesNote) && /Show Habitat Candidates/.test(treesNote),
     'trees note names candidate halos and the Overlays filters that draw them');
   assert.ok(/numbered competitor marks/.test(treesNote) && /Crop Tree while it is selected/.test(treesNote),
     'trees note names numbered competitor marks and when they draw');
-  assert.ok(/in any lens/.test(treesNote) && /both the 2D and 2\.5D views/.test(treesNote), 'trees note does not imply the marks are Trees-only');
-  ok('Observe lockout is 2D-scoped; Trees note names candidate halos and numbered competitor marks');
+  assert.ok(/in any lens/.test(treesNote), 'trees note does not imply the marks are Trees-only');
+  ok('Observe names the pan pad; Trees note names candidate halos and numbered competitor marks');
 
   assert.ok(runner.includes("{ id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step))"), 'card headline uses stepHeadline');
   assert.ok(/const text = step \? step\.prompt : ''/.test(runner), 'top-bar prompt keeps rendering step.prompt');
@@ -493,8 +493,8 @@ function staticSuite() {
   // S1-50YR: Stage 1 keeps to the right-hand panel; the right-click Crop Tree mark is taught in Stage 2's own marking step.
   assert.ok(/Add to Fell plan/.test(wave1.how) && !/right-click/i.test(wave1.how));
   const stage2Crop = STAGE_2.steps.find((s) => s.id === 'crop');
-  assert.ok(/right-click the selected tree without dragging/.test(stage2Crop.note) && /2\.5D Stand view/.test(stage2Crop.note),
-    'the right-click Crop Tree mark is taught in Stage 2, scoped to the 2.5D Stand view');
+  assert.ok(/right-click the selected tree without dragging/i.test(stage2Crop.note) && /right-click it again to remove the mark/i.test(stage2Crop.note),
+    'Stage 2 teaches how to add and remove a Crop Tree mark with a right-click');
   assert.ok(/Show Crop Candidates/.test(wave1.note) && /Overlays/.test(wave1.note));
   assert.ok(/stand overview/.test(observe.note) && /stem-by-stem view/.test(ch1('trees').note), 'the two lens purposes differ');
   ok('Stage 1 Habitat Tree context, wave1 panel route and reminder, Stage 2 right-click, and lens purposes are present');

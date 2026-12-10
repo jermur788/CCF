@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'nod
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { DIAG, STORE, standTreePoint } from '../view25d-management-graphics/mg-cdp.mjs';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback = null) => {
@@ -314,7 +315,7 @@ async function resumeFromMenu(cdp) {
 }
 
 // Zoom level read from the page store (the retired #zoom-state readout is gone; the map is the only zoom display).
-const zoomedIn = (cdp) => evaluate(cdp, `import(new URL('multi/store.js', location.href)).then((m) => m.state.zoom !== m.ZOOMS[0])`);
+const zoomedIn = (cdp) => evaluate(cdp, `import(new URL('multi/map/view25d/adapter.js', location.href)).then((m) => m.getActiveView25dDiagnostics()?.camera.zoom > 1)`);
 
 // UI Redesign Slice 2 moved several controls into containers. These helpers open the container the way a player does.
 // New Woodland and Load Saved Woodland live in the Starting Menu (status bar Menu).
@@ -392,17 +393,21 @@ async function pickTrees(cdp, areaId) {
     .sort((a, b) => a.d - b.d);
 }
 
-// Clicks the centre of a tree's crown on the map (a real map click: POST api/multi/hit picks the crown).
+// Click a visible crown point that the stand raycasts to the requested tree.
 async function clickCrown(cdp, treeId) {
   await waitFor(cdp, "!document.documentElement.classList.contains('busy')", 'idle before crown click', 15000);
-  const r = await evaluate(cdp, `(() => { const g = document.querySelector('#crowns [data-tree-id=${S(treeId)}]'); if (!g) return null;
-    const c = g.querySelector('circle.crown').getBoundingClientRect(); return { x: c.x + c.width / 2, y: c.y + c.height / 2 }; })()`);
+  const r = await evaluate(cdp, `(async () => {
+    const st = ${STORE};
+    const area = st.areaOfTree(${S(treeId)});
+    const tree = area?.trees.find((item) => item.treeId === ${S(treeId)});
+    return tree ? (${standTreePoint})(${DIAG}, area.areaId, tree, document) : null;
+  })()`);
   if (!r) throw new Error('crown not drawn: ' + treeId);
   const base = { x: r.x, y: r.y, button: 'left', clickCount: 1, pointerType: 'mouse' };
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...base, button: 'none' });
   await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...base });
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base });
-  await waitFor(cdp, `document.getElementById('insp-id').textContent.trim() !== '' && !document.documentElement.classList.contains('busy')`, 'tree selected', 15000);
+  await waitFor(cdp, `(async () => (${STORE}).selectedId() === ${S(treeId)} && !document.documentElement.classList.contains('busy'))()`, 'tree selected', 15000);
   await sleep(250);
   // #insp-id shows the player-facing title ("Rack 1 · Tree 65"), so the engine tree ID is read from the page store.
   return selectedId(cdp);
@@ -568,39 +573,46 @@ async function group1(cdp, audit) {
 }
 
 // ---- group 2: ruler, ring and numbers ---------------------------------------------------------------------------------
-async function rulerLabels(cdp, axis) {
-  return evaluate(cdp, `[...document.querySelectorAll('#ruler [data-ruler-label=${S(axis)}]')].map((t) => t.textContent)`);
+const standDiagnostics = (cdp, expression) => evaluate(cdp, `(async () => {
+  const d = ${DIAG};
+  return ${expression};
+})()`);
+
+async function rackRuler(cdp, rack) {
+  await waitFor(cdp, `(async () => ${DIAG}?.management?.ruler?.areaId === ${S(rack.areaId)})()`, 'focused stand ruler');
+  const ruler = await standDiagnostics(cdp, 'd.management.ruler');
+  const zs = rack.polygon.map((p) => p.zm);
+  const first = Math.ceil(Math.min(...zs) / 5 - 1e-9) * 5;
+  const last = Math.max(...zs);
+  const labels = [];
+  let ticks = 0;
+  for (let z = first; z <= last + 1e-6; z += 5) {
+    ticks++;
+    if (z % 10 === 0) labels.push(z);
+  }
+  check(ruler.ticks === ticks && JSON.stringify(ruler.majorLabelsM) === JSON.stringify(labels),
+    'R15 stand ruler shows 5 m ticks with 10 m labels in world coordinates', ruler);
+  return ruler;
 }
 
 async function group2(cdp, audit) {
   await openStartMenu(cdp);
   await click(cdp, '#start-guided');
   await waitIdle(cdp);
-  await waitFor(cdp, `document.querySelectorAll('#ruler line').length > 0`, 'ruler drawn');
-  let p = await viewOf(cdp);
+  const p = await viewOf(cdp);
   const [rack1, rack2] = p.view.areas;
-  const xs1 = await rulerLabels(cdp, 'x');
-  const minor1 = await evaluate(cdp, `[...document.querySelectorAll('#ruler line[data-ruler-axis="x"]:not(.major)')].map((l) => l.getAttribute('data-ruler-m'))`);
-  check(JSON.stringify(xs1) === '["0 m","10 m","20 m"]' && JSON.stringify(minor1) === '["5","15"]', 'R15 Rack 1 north ruler: 0/10/20 m labels, 5 and 15 m halfway ticks', [xs1, minor1]);
-  const outside = await evaluate(cdp, `(() => { const o = document.getElementById('area-outline').getBoundingClientRect();
-    const xt = [...document.querySelectorAll('#ruler line[data-ruler-axis="x"]')].every((l) => l.getBoundingClientRect().bottom <= o.top + 0.5);
-    const zt = [...document.querySelectorAll('#ruler line[data-ruler-axis="z"]')].every((l) => l.getBoundingClientRect().right <= o.left + 0.5);
-    return xt && zt; })()`);
-  check(outside, 'R15 ruler ticks sit in the margin outside the woodland outline');
-  const sizeAt = () => evaluate(cdp, `(() => { const t = document.querySelector('#ruler [data-ruler-label="x"]').getBoundingClientRect();
-    const l = document.querySelector('#ruler line.major'); return { h: Math.round(t.height * 10) / 10, ve: getComputedStyle(l).vectorEffect }; })()`);
-  const fitSize = await sizeAt();
-  for (let i = 0; i < 12; i++) {
-    if (await evaluate(cdp, `document.getElementById('zoom-in').disabled`)) break;
-    await click(cdp, '#zoom-in');
-  }
-  const zoomSize = await sizeAt();
-  check(Math.abs(fitSize.h - zoomSize.h) <= 1 && fitSize.ve === 'non-scaling-stroke', 'R15 ruler label and stroke keep their on-screen size at Fit and maximum zoom', [fitSize, zoomSize]);
+  const ruler = await rackRuler(cdp, rack1);
+  check(ruler.edgeXM === Math.min(...rack1.polygon.map((p) => p.xm)), 'R15 ruler ticks start at the west edge of the focused rack', ruler);
+  const labelHeights = () => standDiagnostics(cdp,
+    'd.overlay.items.filter((item) => item.kind === "ruler" && item.visible).map((item) => item.rect[3] - item.rect[1])');
+  const fitHeights = await labelHeights();
+  await click(cdp, '#zoom-in');
+  const zoomHeights = await labelHeights();
+  check(fitHeights.length > 0 && zoomHeights.length > 0 && [...fitHeights, ...zoomHeights].every((h) => Math.abs(h - fitHeights[0]) <= 1),
+    'R15 visible ruler labels keep their on-screen height after zooming', [fitHeights, zoomHeights]);
   await click(cdp, '#zoom-fit');
   await click(cdp, `[data-minimap-lane=${S(rack2.areaId)}]`);
-  await sleep(300);
-  const xs2 = await rulerLabels(cdp, 'x');
-  check(JSON.stringify(xs2) === '["20 m","30 m","40 m"]', 'R15 Rack 2 north ruler reads 20/30/40 m (world coordinates)', xs2);
+  await rackRuler(cdp, rack2);
   await click(cdp, `[data-minimap-lane=${S(rack1.areaId)}]`);
   await sleep(300);
 
@@ -622,15 +634,15 @@ async function group2(cdp, audit) {
   // Spacing ring.
   const trees = await pickTrees(cdp, rack1.areaId);
   const first = await clickCrown(cdp, trees[0].id);
-  const ringCount = () => evaluate(cdp, `document.querySelectorAll('#spacing-ring circle.spacing-ring').length`);
+  const ringCount = () => standDiagnostics(cdp, 'Number(Boolean(d.management.spacingRing))');
   check((await ringCount()) === 0, 'R16 no ring for a non-Crop selection outside Crop selection steps');
   await continueStep(cdp, 'observe');
   await continueStep(cdp, 'trees');
   await waitStep(cdp, 'crop');
   await sleep(300);
   check((await ringCount()) === 1, 'R16 ring present during a Crop Tree selection step');
-  const r = await evaluate(cdp, `document.querySelector('#spacing-ring circle.spacing-ring').getAttribute('r')`);
-  check(r === '10', 'R16 ring radius is 10 map metres', r);
+  const r = await standDiagnostics(cdp, 'd.management.spacingRing?.radiusM');
+  check(r === 10, 'R16 ring radius is 10 map metres', r);
   const near = trees.find((t) => t.id !== first && Math.hypot(t.x - trees[0].x, t.z - trees[0].z) > 3 && Math.hypot(t.x - trees[0].x, t.z - trees[0].z) < 8);
   const second = await clickCrown(cdp, near.id);
   check(second === near.id && second !== first, 'R16 a click inside the ring selects the clicked tree', [first, second, near.id]);
@@ -654,15 +666,9 @@ async function group2(cdp, audit) {
   await click(cdp, '#woodland-create');
   if (await evaluate(cdp, `!document.getElementById('woodland-confirm-box').hidden`)) await click(cdp, '#woodland-confirm-discard');
   await waitIdle(cdp);
-  await waitFor(cdp, `document.querySelectorAll('#lane-borders [data-lane-border]').length >= 2`, 'multi-lane map', 30000);
-  const multi = await evaluate(cdp, `({ ticks: document.querySelectorAll('#ruler line').length, labels: [...document.querySelectorAll('#ruler text')].map((t) => t.textContent) })`);
-  check(multi.ticks > 0 && multi.labels.length > 0, 'R15 ruler present on a 5-rack preset (multi-lane renderer)', multi);
-  // Known gap (review F5, recorded in the handoff): in the multi-lane renderer the rack pills fill the north label row, so
-  // drawRuler suppresses every north (x) label. Logged as evidence only; not an assertion.
-  const northAxis = await evaluate(cdp, `({ xTicks: document.querySelectorAll('#ruler line[data-ruler-axis="x"]').length,
-    xLabels: [...document.querySelectorAll('#ruler [data-ruler-label="x"]')].map((t) => t.textContent),
-    zLabels: [...document.querySelectorAll('#ruler [data-ruler-label="z"]')].map((t) => t.textContent) })`);
-  log('R15 KNOWN GAP F5 multi-lane ruler ' + JSON.stringify(northAxis));
+  await waitFor(cdp, `(async () => ${DIAG}?.counts?.groundAreas >= 2)()`, 'multi-rack stand', 30000);
+  const multi = await standDiagnostics(cdp, 'd.management.ruler');
+  check(multi?.ticks > 0 && multi.majorLabelsM.length > 0, 'R15 ruler present on a 5-rack preset', multi);
   await shot(cdp, 'group2-multilane');
   audit.collect();
   check(audit.consoleIssues.length === 0 && audit.badNetwork.length === 0, 'no console errors or failed requests', [audit.consoleIssues, audit.badNetwork]);
@@ -1207,7 +1213,7 @@ async function auditFiveRacks(cdp) {
   await click(cdp, '#woodland-create');
   if (await visible(cdp, '#woodland-confirm-discard')) await click(cdp, '#woodland-confirm-discard');
   await waitIdle(cdp);
-  await waitFor(cdp, `document.querySelectorAll('#lane-borders [data-lane-border]').length >= 2`, 'multi-lane map', 30000);
+  await waitFor(cdp, `(async () => ${DIAG}?.counts?.groundAreas >= 2)()`, 'multi-rack stand', 30000);
   await waitFor(cdp, "(document.getElementById('announce').textContent || '').startsWith('Started new woodland')", 'new-woodland announcement');
   const announced = await textOf(cdp, '#announce');
   check(announced.includes('5 racks') && !LANE_WORD.test(announced), 'R19 new-woodland announcement says racks', announced);

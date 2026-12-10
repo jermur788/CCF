@@ -16,7 +16,7 @@
 //
 // Controls named here were checked against main.js / multi.html at base 7b733aeb: the 1–5 keys tick a selected Crop Tree's
 // numbered competitors, Spacebar adds the ticked ones to the Fell Plan, a stationary right-click on the selected tree in the
-// 2.5D Stand view toggles its Crop Tree mark, and the Overlays candidate stepper is the Next > / < Prev buttons. Tab /
+// stand view toggles its Crop Tree mark, and the Overlays candidate stepper is the Next > / < Prev buttons. Tab /
 // Shift+Tab stepping exists (store.js SHORTCUTS, main.js onKeyDown, candidate-cycling.js chooseTabCycleSource /
 // shouldHandleTab): only while the map holds focus from a click on it, Tab visits the next / previous Crop candidate when
 // Show Crop Candidates is on, otherwise the Habitat candidate when Show Habitat Candidates is on, otherwise the next marked
@@ -67,8 +67,8 @@ export const LESSON = Object.freeze({
       id: 'camera',
       kind: 'read',
       prompt: 'Learn to move around the woodland.',
-      note: 'The woodland is wider than the screen, and you will move around it constantly. On the 2D map, use the pad below the map (W, N, S and E) to slide the view, and +, − and ⤢ to zoom in, out or fit both racks. Choose 2.5D Stand in the lens bar to see the trees standing up: drag with the left mouse button to pan, sliding the view across the woodland floor; drag with the right button to rotate, orbiting the camera around the point you are looking at; and roll the scroll wheel to zoom in and out.',
-      how: 'Press [ or ] to move the focus between racks, and M to switch between one rack and its neighbours. In the 2.5D Stand view, T tilts between the angled view and straight overhead, and ? opens the full list of keys. Nothing here changes the woodland: lenses and the camera only change what you see.',
+      note: 'Use W, N, S and E on the pan pad to move around the stand. Use + and − to zoom, or ⤢ to fit the racks shown. Drag with the left mouse button to pan, drag with the right button to orbit, and roll the scroll wheel to zoom.',
+      how: 'Press [ or ] to move the focus between racks, and M to switch between one rack and its neighbours. T tilts between the angled view and straight overhead, and ? opens the full list of keys. Nothing here changes the woodland: lenses and the camera only change what you see.',
       why: 'Knowing where you are in the stand makes every later decision easier: you can compare both racks, judge the spacing between Crop Trees and look into a gap from whichever angle shows it best.',
       showMe: Object.freeze({ focusId: 'map-nav' }),
       explainId: 'lenses-tools',
@@ -79,8 +79,8 @@ export const LESSON = Object.freeze({
       // The only step with a separate Learn-card headline (runner.js stepHeadline).
       title: 'Observe Your Woodland & Read Stand Numbers',
       prompt: 'Check the stand numbers and select a tree.',
-      note: 'Look across the woodland from above to get a feel for how crowded the canopy is and check the top bar for your baseline Average DBH and Basal Area. Zoom in first with the + button (or the scroll wheel in the 2.5D Stand view) before you pan: on the 2D map the W, N, S and E pad cannot pan while the view is fitted to the whole stand. The Woodland lens is the stand overview: canopy cover, how crowded each rack is and the stand-level numbers. In the status bar at the top left, Avg diameter (cm) is the average trunk width at chest height (about 1.3 m up), and Basal area (m²/ha) is how tightly packed the stand is: the trunk cross-sections in one hectare added together. Look at both racks, and use the 5 m / 10 m border ruler to judge distances.',
-      how: 'Make sure the Woodland lens is active, check the baseline numbers in the top bar, then click any tree on the map. To look around both racks, zoom in first with + (or the scroll wheel in the 2.5D Stand view), then pan with the W, N, S and E pad on the 2D map: it stays disabled there while the view is fitted to the whole stand.',
+      note: 'Look across the woodland from above to get a feel for how crowded the canopy is and check the top bar for your baseline Average DBH and Basal Area. Use + or the scroll wheel to zoom in, and the pan pad to look around. The Woodland lens is the stand overview: canopy cover, how crowded each rack is and the stand-level numbers. In the status bar at the top left, Avg diameter (cm) is the average trunk width at chest height (about 1.3 m up), and Basal area (m²/ha) is how tightly packed the stand is: the trunk cross-sections in one hectare added together. Look at both racks, and use the 5 m / 10 m border ruler to judge distances.',
+      how: 'Make sure the Woodland lens is active, check the baseline numbers in the top bar, then click any tree on the map. Use the W, N, S and E pad to look around both racks.',
       why: 'Reading both numbers before cutting gives you a clear baseline for judging your first thinning. Average DBH climbs as released trees grow. An unthinned Sitka plantation often starts high, around 40–55 m²/ha or even higher; Basal Area steps down at a thinning (taking it down gradually keeps the stand stable) and creeps back up as the trees grow.',
       showMe: Object.freeze({ lens: 'woodland', focusId: 'stand-chip' }),
     }),
@@ -88,7 +88,7 @@ export const LESSON = Object.freeze({
       id: 'trees',
       kind: 'read',
       prompt: 'Inspect a tree up close.',
-      note: 'Lenses only change what you see—they never alter the woodland. Woodland gave you the stand overview; Trees is the stem-by-stem view: each tree\'s diameter (DBH), height and stem form, with the selected tree and prune markers in its map key. Two other stem marks can appear in any lens, in both the 2D and 2.5D views: candidate halos when you switch on Show Crop Candidates or Show Habitat Candidates in Overlays, and numbered competitor marks around a Crop Tree while it is selected.',
+      note: 'Lenses only change what you see—they never alter the woodland. Woodland gave you the stand overview; Trees is the stem-by-stem view: each tree\'s diameter (DBH), height and stem form, with the selected tree and prune markers in its map key. Two other stem marks can appear in any lens,: candidate halos when you switch on Show Crop Candidates or Show Habitat Candidates in Overlays, and numbered competitor marks around a Crop Tree while it is selected.',
       how: 'Choose Trees in the lens bar at the foot of the map and click a few tall, healthy trees. Read each one\'s diameter (DBH) and height in the right-hand panel, and look at its stem form: the Tree panel shows the engine\'s stem-form class (Class A straight and clean, Class B minor sweep or branching, Class C forked, coarse or damaged), its crown position and its defect note.',
       why: 'Strong, straight, well-formed dominant trees make the best long-term Crop Trees because their crowns respond best once given room.',
       spotlight: 'lens:trees',
@@ -271,8 +271,8 @@ export const STAGE_2 = Object.freeze({
       id: 'crop',
       kind: 'action',
       prompt: 'Mark a new Crop Tree straight from the map.',
-      note: 'With a suggested tree selected you can mark it without reaching for the panel. In the 2.5D Stand view, right-click the selected tree without dragging to make it a Crop Tree; right-click it again to remove the mark. A right-click that drags rotates the camera instead. Retain as Crop Tree in the Tree panel still does the same job, on the 2D map too.',
-      how: 'Select a suggested tree (Next > in Overlays), choose 2.5D Stand in the lens bar, then right-click that tree without moving the mouse. Choose a tree well spaced from your other Crop Trees.',
+      note: 'With a suggested tree selected you can mark it without reaching for the panel. Right-click the selected tree without dragging to make it a Crop Tree; right-click it again to remove the mark. A right-click that drags rotates the camera instead. Retain as Crop Tree in the Tree panel also changes the mark.',
+      how: 'Select a suggested tree (Next > in Overlays), then right-click that tree without moving the mouse. Choose a tree well spaced from your other Crop Trees.',
       why: 'Marking from the map keeps your eyes on the canopy, where the decision really is.',
       check: Object.freeze({ all: Object.freeze([STARTER_CHECK, Object.freeze({ id: 'cropTreeCountIncreased' })]) }),
       showMe: Object.freeze({ pane: 'tree', focusId: 'crop-button' }),

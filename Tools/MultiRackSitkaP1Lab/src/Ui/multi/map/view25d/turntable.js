@@ -100,7 +100,7 @@ export const GHOST_EDGE = Object.freeze({
 export const VIEW_MODES = Object.freeze({ wholeTrees: 'whole-trees', floorCloseUp: 'floor-close-up' });
 export const DEFAULT_VIEW_MODE = VIEW_MODES.wholeTrees;
 
-// Scene statuses the engine uses for a standing living tree (same grouping as the 2D map renderer).
+// Scene statuses the engine uses for a standing living tree.
 export const LIVING_STATUSES = Object.freeze(['Living', 'PendingFell', 'ApprovedFell']);
 const FELLED_STATUS = 'Felled';
 

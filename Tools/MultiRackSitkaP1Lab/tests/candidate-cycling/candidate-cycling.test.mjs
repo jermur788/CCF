@@ -108,14 +108,8 @@ check('a7 the order is a pure function: same inputs give the same output every t
   assert.deepEqual(orderSpatially(undefined, undefined), []);
 });
 
-// ---- (e) the display axis: the 2D map is rotated 90 degrees -------------------------------------------------------------
-// renderer-svg.js: #map-world has transform="rotate(90)", so map (U, V) shows at display (X, Y) = (-V, U), with
-// U = xm - minXM and V = minZM + sideM - zm. This reproduces that transform independently of the module.
-const EXTENT = { minXM: 100, minZM: 200, sideM: 40 };
-const displayX = (tree) => -(EXTENT.minZM + EXTENT.sideM - tree.zm);
-const displayY = (tree) => tree.xm - EXTENT.minXM;
-
-check('e1 screenXKeyM is the world zM (the left-to-right axis), never xm; null without geometry', () => {
+// ---- (e) stable world-coordinate ordering within a rack ----
+check('e1 screenXKeyM is the world zM and ignores xm; null without geometry', () => {
   assert.equal(screenXKeyM({ treeId: 'T', xm: 101, zm: 239 }), 239);
   assert.equal(screenXKeyM({ treeId: 'T', xm: 101 }), null);
   assert.equal(screenXKeyM({ treeId: 'T', xm: 101, zm: Number.NaN }), null);
@@ -123,19 +117,14 @@ check('e1 screenXKeyM is the world zM (the left-to-right axis), never xm; null w
   assert.equal(screenXKeyM(undefined), null);
 });
 
-check('e2 ordering via screenXKeyM follows ascending screen x, not ascending xm / u (screen y)', () => {
-  // A is left of B on screen (smaller display x) but below it (larger xm); an xm / u key would put B first.
+check('e2 ordering via screenXKeyM follows ascending world zM across the rack', () => {
   const trees = {
     A: { treeId: 'A', xm: 135, zm: 205 },
     B: { treeId: 'B', xm: 105, zm: 230 },
     C: { treeId: 'C', xm: 120, zm: 215 },
   };
-  assert.ok(displayX(trees.A) < displayX(trees.C) && displayX(trees.C) < displayX(trees.B));
-  assert.ok(displayY(trees.A) > displayY(trees.B));
   const entries = Object.values(trees).map((tree) => ({ areaId: 'area-1', treeId: tree.treeId, zM: screenXKeyM(tree) }));
   const order = orderSpatially(entries, RACKS).map((entry) => entry.treeId);
-  const byScreenX = Object.values(trees).slice().sort((p, q) => displayX(p) - displayX(q)).map((tree) => tree.treeId);
-  assert.deepEqual(order, byScreenX);
   assert.deepEqual(order, ['A', 'C', 'B']);
 });
 
@@ -561,11 +550,11 @@ checkAsync('j7 main.js stepTabCycle cancels when a still-selectable tree leaves 
       return { kind: 'ok' };
     },
     refreshCompetition() {},
-    svgRenderer: {
+    createView25dRenderer: () => ({
       ...Object.fromEntries(MAP_RENDERER_METHODS.map((method) => [method, () => {}])),
       setSelection({ areaId, id }) { selections.push(e(areaId, id)); },
       setCamera(command) { camera.push(command); },
-    },
+    }),
     tabStepOutcome(input) {
       const result = tabStepOutcome(input);
       decisions.push(result);
@@ -575,7 +564,7 @@ checkAsync('j7 main.js stepTabCycle cancels when a still-selectable tree leaves 
   const stubs = new Map([
     ['./api.js', ['announce', 'refreshMultiStandFrame']],
     ['./candidate-cycling.js', ['tabStepOutcome']],
-    ['./map/renderer-svg.js', ['svgRenderer']],
+    ['./map/view25d/adapter.js', ['createView25dRenderer']],
     ['./panels/fell-draft.js', ['refreshCompetition']],
   ].map(([specifier, names]) => [specifier, moduleFrom(
     `export * from ${JSON.stringify(new URL(specifier, mainUrl).href)};
@@ -771,11 +760,10 @@ const MAP_PANE = node('div', { id: 'map-pane' });
 const WORKSPACE = [node('section'), node('main', { id: 'workspace' })];
 const PATHS = {
   body: [],
-  svgMap: [node('svg', { id: 'map', role: 'img' }), MAP_PANE, ...WORKSPACE],
   canvas25d: [node('canvas'), node('div', { id: 'view25d-host' }), MAP_PANE, ...WORKSPACE],
   host25d: [node('div', { id: 'view25d-host' }), MAP_PANE, ...WORKSPACE],
   mapHeading: [node('h2', { id: 'map-heading' }), ...WORKSPACE],
-  rankButton: [node('button'), node('div', { id: 'rank-layer', role: 'group' }), MAP_PANE, ...WORKSPACE],
+  panButton: [node('button', { id: 'pan-west' }), node('div', { id: 'map-nav', role: 'group' }), MAP_PANE, ...WORKSPACE],
   stepperButton: [node('button', { id: 'cand-next' }), node('span', { id: 'cand-stepper', role: 'group' })],
   link: [node('a', { href: true })],
   anchorNoHref: [node('a'), MAP_PANE],
@@ -792,8 +780,8 @@ check('g1 page body focus is not the map', () => {
   assert.deepEqual(classifyFocus(undefined), focus);
 });
 
-check('g2 the 2D map SVG, the 2.5D host and the 2.5D canvas inside it are the map', () => {
-  for (const name of ['svgMap', 'canvas25d', 'host25d']) {
+check('g2 the stand view host and canvas are the map', () => {
+  for (const name of ['canvas25d', 'host25d']) {
     const focus = classifyFocus(PATHS[name]);
     assert.equal(focus.focusInsideMap, true, name);
     assert.equal(focus.focusOnPageBody, false, name);
@@ -803,8 +791,8 @@ check('g2 the 2D map SVG, the 2.5D host and the 2.5D canvas inside it are the ma
 
 check('g3 the hidden map heading, controls, groups, fields and dialogs are not plain map focus', () => {
   assert.equal(classifyFocus(PATHS.mapHeading).focusInsideMap, false);
-  assert.equal(classifyFocus(PATHS.rankButton).focusIsControl, true);
-  assert.equal(classifyFocus(PATHS.rankButton).focusInContainer, true);
+  assert.equal(classifyFocus(PATHS.panButton).focusIsControl, true);
+  assert.equal(classifyFocus(PATHS.panButton).focusInContainer, true);
   assert.equal(classifyFocus(PATHS.stepperButton).focusIsControl, true);
   assert.equal(classifyFocus(PATHS.link).focusIsControl, true);
   assert.equal(classifyFocus(PATHS.anchorNoHref).focusIsControl, false);
@@ -825,8 +813,8 @@ const PAGE = Object.freeze({
 });
 const tabWith = (path, change) => ({ ...PAGE, ...classifyFocus(path), ...change });
 
-check('d1 Tab and Shift+Tab with the 2D map or the 2.5D view focused are handled', () => {
-  for (const name of ['svgMap', 'canvas25d', 'host25d']) {
+check('d1 Tab and Shift+Tab with the stand view focused are handled', () => {
+  for (const name of ['canvas25d', 'host25d']) {
     assert.equal(shouldHandleTab(tabWith(PATHS[name])), true, name);
     assert.equal(shouldHandleTab(tabWith(PATHS[name], { shiftKey: true })), true, name);
   }
@@ -842,39 +830,39 @@ check('d2 page-body focus alone never takes Tab (the map must hold focus itself)
 check('d2b the 2.5D canvas reached by Tab (not by a press on the map) keeps normal Tab, so it is not a keyboard trap', () => {
   assert.equal(shouldHandleTab(tabWith(PATHS.canvas25d, { mapFocusFromPress: false })), false);
   assert.equal(shouldHandleTab(tabWith(PATHS.canvas25d, { mapFocusFromPress: false, shiftKey: true })), false);
-  assert.equal(shouldHandleTab(tabWith(PATHS.svgMap, { mapFocusFromPress: undefined })), false);
+  assert.equal(shouldHandleTab(tabWith(PATHS.host25d, { mapFocusFromPress: undefined })), false);
 });
 
 check('d3 busy, batch or queue running: Tab is not consumed', () => {
-  assert.equal(shouldHandleTab(tabWith(PATHS.svgMap, { pageBusy: true })), false);
+  assert.equal(shouldHandleTab(tabWith(PATHS.host25d, { pageBusy: true })), false);
   assert.equal(shouldHandleTab(tabWith(PATHS.canvas25d, { pageBusy: true, shiftKey: true })), false);
 });
 
 check('d4 nothing to visit: Tab is not consumed', () => {
-  assert.equal(shouldHandleTab(tabWith(PATHS.svgMap, { cycleLength: 0 })), false);
-  assert.equal(shouldHandleTab(tabWith(PATHS.svgMap, { cycleLength: undefined })), false);
+  assert.equal(shouldHandleTab(tabWith(PATHS.host25d, { cycleLength: 0 })), false);
+  assert.equal(shouldHandleTab(tabWith(PATHS.host25d, { cycleLength: undefined })), false);
 });
 
 const REFUSALS = [
-  ['dialog open', PATHS.svgMap, { dialogOpen: true }],
+  ['dialog open', PATHS.host25d, { dialogOpen: true }],
   ['focus inside a <dialog>', PATHS.inDialog, {}],
   ['focus inside a role=dialog', PATHS.roleDialog, {}],
   ['focus in an input inside a form', PATHS.input, {}],
   ['focus in a contenteditable', PATHS.editable, {}],
-  ['typing context target', PATHS.svgMap, { typingContext: true }],
-  ['focus on a map rank button (group)', PATHS.rankButton, {}],
+  ['typing context target', PATHS.host25d, { typingContext: true }],
+  ['focus on the pan pad (group)', PATHS.panButton, {}],
   ['focus on the Prev / Next stepper', PATHS.stepperButton, {}],
   ['focus on a link', PATHS.link, {}],
-  ['encyclopedia open', PATHS.svgMap, { encyclopediaOpen: true }],
-  ['start menu open', PATHS.svgMap, { startMenuOpen: true }],
-  ['history drawer open', PATHS.svgMap, { historyOpen: true }],
-  ['survey inspection', PATHS.svgMap, { inspection: true }],
-  ['defaultPrevented', PATHS.svgMap, { defaultPrevented: true }],
-  ['ctrl held', PATHS.svgMap, { ctrlKey: true }],
-  ['meta held', PATHS.svgMap, { metaKey: true }],
-  ['alt held', PATHS.svgMap, { altKey: true }],
-  ['no woodland open', PATHS.svgMap, { mapReady: false }],
-  ['a different key', PATHS.svgMap, { key: 'Enter' }],
+  ['encyclopedia open', PATHS.host25d, { encyclopediaOpen: true }],
+  ['start menu open', PATHS.host25d, { startMenuOpen: true }],
+  ['history drawer open', PATHS.host25d, { historyOpen: true }],
+  ['survey inspection', PATHS.host25d, { inspection: true }],
+  ['defaultPrevented', PATHS.host25d, { defaultPrevented: true }],
+  ['ctrl held', PATHS.host25d, { ctrlKey: true }],
+  ['meta held', PATHS.host25d, { metaKey: true }],
+  ['alt held', PATHS.host25d, { altKey: true }],
+  ['no woodland open', PATHS.host25d, { mapReady: false }],
+  ['a different key', PATHS.host25d, { key: 'Enter' }],
 ];
 for (const [name, path, change] of REFUSALS) {
   check('d5 not intercepted: ' + name, () => {
