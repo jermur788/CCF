@@ -106,23 +106,43 @@ internal sealed partial class PlayerApi
             Array.AsReadOnly(racks), SurroundAnchorsFor(recipe, out string? note), note, null);
     }
 
+    // Gateway widths offered to Core, widest first: Core's default 4 m, then narrower openings tried only when Core refuses the
+    // default because the gateway rack is narrower than 4 m (for example 30 m split into 8 racks). Core validates every value;
+    // this layer measures nothing and picks the first width Core accepts.
+    private static readonly double[] Demo1GatewayWidthLadderMetres =
+        { RectangularSurroundAnchors.DefaultGatewayWidthMetres, 3.5, 3.0, 2.5, 2.0 };
+
     // Read-only projection of Core's RectangularSurroundAnchors for a Demo 1 rectangular recipe (null for every other
-    // woodland, which keeps its existing surround). When Core refuses the default 4 m gateway (racks narrower than the
-    // gateway), the anchors are omitted and the refusal message is returned as a note; nothing is guessed in its place.
+    // woodland, which keeps its existing surround). When a narrower gateway was needed, the note says so in player words;
+    // when Core refuses every width, the anchors are omitted and the note says the plan has no gateway.
     private static MultiSurroundAnchorsDto? SurroundAnchorsFor(ForestMakerRecipe recipe, out string? note)
     {
         note = null;
         if (!recipe.RectangularBoundaryCellOwnership) return null;
-        RectangularSurroundAnchors anchors;
-        try
+        RectangularSurroundAnchors? anchors = null;
+        foreach (double gatewayWidth in Demo1GatewayWidthLadderMetres)
         {
-            anchors = RectangularSurroundAnchors.Create(recipe.WidthM, recipe.LengthM, recipe.LaneCount);
+            try
+            {
+                anchors = RectangularSurroundAnchors.Create(recipe.WidthM, recipe.LengthM, recipe.LaneCount,
+                    RectangularSurroundAnchors.DefaultSetbackMetres, gatewayWidth);
+                break;
+            }
+            catch (P1Refusal refusal) when (refusal.Code == "RectangularSurroundGatewayWidthOutOfRange")
+            {
+                // Racks narrower than this gateway: try the next, narrower one.
+            }
         }
-        catch (P1Refusal refusal)
+
+        if (anchors is null)
         {
-            note = refusal.Message;
+            note = "These racks are too narrow for a field gateway, so the plan shows the hedgerow without one.";
             return null;
         }
+
+        if (anchors.MainEntrance.WidthMetres < RectangularSurroundAnchors.DefaultGatewayWidthMetres)
+            note = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"The racks are narrower than the usual 4 m gateway, so the gateway is {anchors.MainEntrance.WidthMetres:0.#} m wide.");
 
         static MultiSurroundPointDto P(RectangularSurroundPoint p) => new(p.X, p.Y);
         RectangularEntrance entrance = anchors.MainEntrance;

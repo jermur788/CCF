@@ -359,11 +359,12 @@ function baseLegendEntries(spec) {
     { key: 'beech', name: 'European beech', short: 'Beech', description: 'Dense rounded broadleaf', draw: () => legendCrown('beech') },
     { key: 'selected', name: 'Selected tree', short: 'Selected', description: 'Bright corner reticle around the crown', draw: () => legendUse('ccf-selected-tree', 1.6) },
     { key: 'crop', name: 'Retained Crop Tree · C', short: 'Crop · C', description: 'Double gold ring + white C on a dark disc', draw: () => legendUse('ccf-crop-tree', 1.6) },
-    // Unified Woodland View: the forest-green ring the stand view draws round every retained Habitat Tree (same colour, via
-    // multi.css .legend-habitat-ring and the stand view's mirrored --stand-habitat-ring).
-    { key: 'habitat-tree', name: 'Retained Habitat Tree', short: 'Habitat', description: 'Forest-green ring round the crown · kept for wildlife', draw: () => [
+    // Unified Woodland View: the green ring the stand view draws round every retained Habitat Tree, keyed with existing theme
+    // tokens only (multi.css .legend-habitat-ring / -edge).
+    { key: 'habitat-tree', name: 'Retained Habitat Tree', short: 'Habitat', description: 'Green ring round the crown · kept for wildlife', draw: () => [
       ...legendCrown('sessile-oak', 1.0),
-      svg('circle', { class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.3 })] },
+      svg('circle', { class: 'legend-habitat-ring-edge', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.42 }),
+      svg('circle', { class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.28 })] },
     { key: 'crop-candidate', name: 'Crop candidate', short: 'Crop cand.', description: 'Soft gold halo · a stem the simulator suggests (G or Overlays)', draw: () => [
       ...legendCrown('sitka-spruce', 1.0),
       svg('circle', { class: 'legend-candidate-ring is-crop', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.22, 'stroke-dasharray': '0.45 0.3' })] },

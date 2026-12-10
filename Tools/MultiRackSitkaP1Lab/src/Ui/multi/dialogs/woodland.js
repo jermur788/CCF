@@ -5,7 +5,7 @@
 import { announce, applyPayload, clearAlert, currentFence, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
 import { openDialog } from '../commands.js';
 import { el, fixed } from '../dom.js';
-import { DEMO1_SPECIES_IDS, balanceMix, byId, demo1CreateState, demo1FormFromPreset, demo1NeedsUnsavedChoice, demo1PlanModel, demo1Request, demo1Summary, hooks, isMultiLaneStand, rackText, resetSessionUiState, state } from '../store.js';
+import { DEMO1_SPECIES_IDS, balanceMix, byId, demo1AcceptPreview, demo1MarkChanged, demo1MarkInvalid, demo1PreviewTracker, demo1RefusalText, demo1SubmittableRequest, demo1ValidateForm, demo1CreateState, demo1FormFromPreset, demo1NeedsUnsavedChoice, demo1PlanModel, demo1Request, demo1Summary, hooks, isMultiLaneStand, rackText, resetSessionUiState, state } from '../store.js';
 import { jsonCall, noticeOf } from './saves.js';
 
 let previewTimer = 0;
@@ -760,7 +760,8 @@ export function onWoodlandCancelDiscard() {
 // always totals 100 %, the mature-edge choice and a seed. Every number shown (area, living trees, racks, hedgerow outline,
 // gateway, rack ends) is Core's answer from POST api/multi/woodland/preview { demo1 }; Create posts choice 'demo1' with the
 // same values. Starting Age is fixed at Core's Demo 1 age and only displayed. No forestry or geometry is computed here.
-const demo1 = { options: null, form: null, preview: null, refusal: null, seq: 0, timer: 0, wired: false, pendingConfirm: false };
+// track: store.js demo1PreviewTracker (sequence, current preview, the exact request it answered, refusal, last drawn plan).
+const demo1 = { options: null, form: null, track: demo1PreviewTracker(), timer: 0, wired: false };
 
 function d1Number(id) {
   const value = Number(byId(id).value);
@@ -847,7 +848,10 @@ function renderDemo1Plan(model) {
     plan.append(svgNode('line', { ...rack.centreLine, class: 'd1-plan-rackline' + (rack.entrance ? ' is-entrance' : ''), 'stroke-width': fs * (rack.entrance ? 0.14 : 0.08), 'stroke-dasharray': (fs * 0.5) + ' ' + (fs * 0.35) }));
     plan.append(svgNode('text', { class: 'd1-plan-label', x: rack.labelX, y: rack.labelY + fs * 0.4, 'font-size': fs, 'stroke-width': fs * 0.3, 'text-anchor': 'middle', 'data-d1-rack-label': rack.number }, String(rack.number)));
   });
-  if (model.hedge) plan.append(svgNode('polyline', { class: 'd1-plan-hedge', points: model.hedge, 'stroke-width': fs * 0.75, 'data-d1': 'hedgerow' }));
+  if (model.hedge) {
+    plan.append(svgNode('polyline', { class: 'd1-plan-hedge-edge', points: model.hedge, 'stroke-width': fs * 0.95 }));
+    plan.append(svgNode('polyline', { class: 'd1-plan-hedge', points: model.hedge, 'stroke-width': fs * 0.75, 'data-d1': 'hedgerow' }));
+  }
   if (model.gateway) {
     for (const x of [model.gateway.x1, model.gateway.x2]) plan.append(svgNode('circle', { class: 'd1-plan-post', cx: x, cy: model.gateway.y, r: fs * 0.28, 'data-d1': 'gateway-post' }));
   }
@@ -857,41 +861,53 @@ function renderDemo1Plan(model) {
 }
 
 function renderDemo1Preview() {
-  const p = demo1.preview;
+  const t = demo1.track;
+  const p = t.preview;
+  // While a change waits for Core (or after a refusal) nothing from the old preview is shown as current: the figures go
+  // blank, Create is disabled and the last plan is greyed until the matching reply arrives.
   byId('demo1-area').textContent = p ? Number(p.areaHa).toFixed(2) + ' ha' : '–';
   byId('demo1-trees').textContent = p ? Number(p.livingTrees).toLocaleString('en-GB') : '–';
-  byId('demo1-summary').textContent = demo1Summary(p);
-  const create = demo1CreateState(p, { busy: Boolean(demo1.timer) && !p, refusal: demo1.refusal });
+  byId('demo1-summary').textContent = p ? demo1Summary(p) : (t.pending ? 'Updating the preview…' : '');
+  const refusal = t.refusal ? { message: demo1RefusalText(t.refusal, demo1.options) } : null;
+  const create = demo1CreateState(p, { busy: t.pending, refusal });
   const note = byId('demo1-note');
-  const surround = p && p.surroundNote ? ' The plan shows no gateway: ' + p.surroundNote + '.' : '';
+  const surround = p && p.surroundNote ? ' ' + p.surroundNote : '';
   note.textContent = (create.message || '') + surround;
   note.setAttribute('data-tone', create.tone);
-  byId('demo1-create').disabled = create.disabled || state.busy;
-  renderDemo1Plan(p ? demo1PlanModel(p) : null);
+  byId('demo1-create').disabled = create.disabled || state.busy || !demo1SubmittableRequest(t, demo1.form);
+  const drawn = p || t.lastPlan;
+  byId('demo1-plan').closest('.d1-plan-wrap').classList.toggle('is-stale', !p);
+  renderDemo1Plan(drawn ? demo1PlanModel(drawn) : null);
 }
 
-async function requestDemo1Preview() {
-  if (!demo1.form) return;
-  const seq = ++demo1.seq;
-  const outcome = await jsonCall('api/multi/woodland/preview', 'POST', { demo1: demo1Request(demo1.form) });
-  if (seq !== demo1.seq) return;
-  if (outcome.kind === 'ok' && outcome.payload && outcome.payload.valid && outcome.payload.demo1) {
-    demo1.preview = outcome.payload.demo1;
-    demo1.refusal = null;
-  } else {
-    demo1.preview = null;
-    demo1.refusal = noticeOf(outcome);
-  }
+async function requestDemo1Preview(seq) {
+  if (!demo1.form || seq !== demo1.track.seq) return;
+  const request = demo1Request(demo1.form);
+  const outcome = await jsonCall('api/multi/woodland/preview', 'POST', { demo1: request });
+  const ok = outcome.kind === 'ok' && outcome.payload && outcome.payload.valid && outcome.payload.demo1;
+  // An older reply (the player changed something since) is dropped here and can never re-enable Create.
+  if (!demo1AcceptPreview(demo1.track, seq, request, ok ? outcome.payload.demo1 : null, ok ? null : noticeOf(outcome))) return;
   renderDemo1Preview();
 }
 
+// Every change: the current preview is invalid at once (new sequence, Create disabled), then one request after a short pause.
 function scheduleDemo1Preview() {
   if (demo1.timer) window.clearTimeout(demo1.timer);
+  demo1.timer = 0;
   byId('demo1-unsaved').hidden = true;
-  demo1.timer = window.setTimeout(() => { demo1.timer = 0; requestDemo1Preview(); }, 150);
+  const invalid = demo1ValidateForm(demo1.form, demo1.options);
+  if (invalid) {
+    demo1MarkInvalid(demo1.track, invalid);
+    renderDemo1Preview();
+    return;
+  }
+  const seq = demo1MarkChanged(demo1.track);
+  renderDemo1Preview();
+  demo1.timer = window.setTimeout(() => { demo1.timer = 0; requestDemo1Preview(seq); }, 150);
 }
 
-// A manual change makes the form a custom rectangle (no preset card stays selected).
+// A manual change makes the form a custom rectangle (no preset card stays selected). A typed value is kept as typed (so an
+// out-of-range number gets the plain-words note) and the slider follows when it can.
 function onDemo1Input(event) {
   const t = event.target;
   if (!t || !demo1.form) return;
@@ -899,9 +915,8 @@ function onDemo1Input(event) {
   const mixId = t.getAttribute('data-d1-mix');
   if (pair) {
     const value = d1Number(t.id);
-    if (!Number.isFinite(value)) return;
-    setDemo1Pair(pair, value);
-    demo1.form[{ 'demo1-width': 'widthM', 'demo1-length': 'lengthM', 'demo1-racks': 'rackCount' }[pair]] = value;
+    if (Number.isFinite(value)) setDemo1Pair(pair, value);
+    demo1.form[{ 'demo1-width': 'widthM', 'demo1-length': 'lengthM', 'demo1-racks': 'rackCount' }[pair]] = Number.isFinite(value) ? value : t.value;
   } else if (mixId) {
     demo1.form.mix = balanceMix(demo1.form.mix, mixId, t.value);
     renderDemo1Mix();
@@ -909,8 +924,7 @@ function onDemo1Input(event) {
     demo1.form.matureEdge = t.checked;
   } else if (t.id === 'demo1-seed') {
     const seed = d1Number('demo1-seed');
-    if (!Number.isFinite(seed)) return;
-    demo1.form.seed = seed;
+    demo1.form.seed = Number.isFinite(seed) ? seed : t.value;
   } else {
     return;
   }
@@ -947,8 +961,10 @@ function demo1SaveSlot() {
 }
 
 async function submitDemo1(confirmDiscardUnsaved) {
-  if (!state.view || state.busy || !demo1.preview || demo1.preview.overCap) return;
-  const body = { fence: currentFence(), choice: 'demo1', demo1: demo1Request(demo1.form), economyEnabled: false,
+  // Exactly the parameters Core previewed (and only while that preview is current and within the cap); otherwise nothing.
+  const previewed = demo1SubmittableRequest(demo1.track, demo1.form);
+  if (!state.view || state.busy || !previewed) { renderDemo1Preview(); return; }
+  const body = { fence: currentFence(), choice: 'demo1', demo1: previewed, economyEnabled: false,
     confirmDiscardUnsaved: Boolean(confirmDiscardUnsaved) };
   state.busy = true;
   document.documentElement.classList.add('busy');
@@ -982,7 +998,7 @@ async function submitDemo1(confirmDiscardUnsaved) {
     showDemo1Unsaved();
     return;
   }
-  demo1.refusal = notice;
+  demo1.track.refusal = notice;
   renderDemo1Preview();
 }
 
@@ -993,7 +1009,7 @@ function showDemo1Unsaved() {
 }
 
 async function onDemo1Create() {
-  if (!demo1.preview || state.busy) return;
+  if (!demo1SubmittableRequest(demo1.track, demo1.form) || state.busy) return;
   if (demo1NeedsUnsavedChoice({ hasUnsavedProgress: state.hasUnsavedProgress })) { showDemo1Unsaved(); return; }
   await submitDemo1(false);
 }
@@ -1006,7 +1022,7 @@ async function onDemo1SaveThenCreate() {
   const saved = await jsonCall('api/multi/save', 'POST', { fence: currentFence(), slot, replaceExisting: false });
   state.busy = false;
   if (!(saved.kind === 'ok' && saved.payload && saved.payload.saved)) {
-    demo1.refusal = { message: 'Your woodland was not saved, so nothing was replaced: ' + noticeOf(saved).message };
+    demo1.track.refusal = { message: 'Your woodland was not saved, so nothing was replaced: ' + noticeOf(saved).message };
     renderDemo1Preview();
     return;
   }
@@ -1050,7 +1066,7 @@ export async function openDemo1Builder(unlock) {
   openDialog(byId('demo1-builder'), byId('demo1-cancel'));
   const outcome = await jsonCall('api/multi/woodland/options', 'GET');
   if (outcome.kind !== 'ok' || !outcome.payload || !outcome.payload.demo1) {
-    demo1.refusal = { message: 'Could not load the builder: ' + noticeOf(outcome).message };
+    demo1.track.refusal = { message: 'Could not load the builder: ' + noticeOf(outcome).message };
     renderDemo1Preview();
     return;
   }
@@ -1059,7 +1075,7 @@ export async function openDemo1Builder(unlock) {
     const preset = demo1.options.presets.find((p) => p.presetId === demo1.options.defaultPresetId) || demo1.options.presets[0];
     demo1.form = demo1FormFromPreset(preset);
   }
-  demo1.refusal = null;
+  demo1.track.refusal = null;
   renderDemo1Controls();
-  await requestDemo1Preview();
+  scheduleDemo1Preview();
 }

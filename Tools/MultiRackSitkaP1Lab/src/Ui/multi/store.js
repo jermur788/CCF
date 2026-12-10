@@ -104,6 +104,8 @@
       id: 'demo1',
       lenses: Object.freeze(['woodland', 'regeneration']),
       extensionSlots: false,
+      // Pure forestry: no money, quotes, rates or currency anywhere on screen (Repair 1, finding 2).
+      money: false,
       species: Object.freeze(['sitka-spruce', 'sessile-oak', 'beech']),
       // On-screen systems Demo 1 hides (multi.html tags each with data-scope-hide="demo1"; JS skips the rest).
       hidden: Object.freeze(['money', 'budget', 'quotes', 'felling-destinations', 'windstorms', 'irregular-field-shapes',
@@ -114,6 +116,7 @@
       id: 'scenario-2',
       lenses: Object.freeze(['woodland', 'regeneration', 'harvesting', 'habitat']),
       extensionSlots: true,
+      money: true,
       species: null,
       hidden: Object.freeze([]),
     }),
@@ -133,6 +136,17 @@
   // A lens's extension readings ("More readings for this lens") belong to later-scenario systems; Demo 1 shows none.
   export function scopedExtensionSlots(lens, scopeId) {
     return lens && scenarioScope(scopeId).extensionSlots ? (lens.extensionSlots || []) : [];
+  }
+  // Whether the screen may show money at all (quotes, costs, rates, currency). Demo 1: never, even as "Not quoted".
+  export function scopeShowsMoney(scopeId) {
+    return scenarioScope(scopeId).money !== false;
+  }
+  // Work Plan wording: Demo 1 has no quote stage, so its second stage reads Review; Scenario 2+ keeps Mark -> Quote ->
+  // Approve -> Execute. Wording only: the forestry actions and the engine's work-plan gate are the same in both.
+  export function workPlanCopy(scopeId) {
+    return scopeShowsMoney(scopeId)
+      ? Object.freeze({ stages: Object.freeze(['Mark', 'Quote', 'Approve', 'Execute']), impactHeading: 'Quote and impact' })
+      : Object.freeze({ stages: Object.freeze(['Mark', 'Review', 'Approve', 'Execute']), impactHeading: 'Impact on the stand' });
   }
   // Species a player may plant or choose in this scope (null = every species the engine offers).
   export function scopeAllowsSpecies(speciesId, scopeId) {
@@ -1194,6 +1208,11 @@
       hedge = [{ x: g.centre.x + half, y: o[0].y }, o[1], o[2], o[3], o[0], { x: g.centre.x - half, y: o[0].y }].map(pt).join(' ');
       gateway = { rackIndex: g.rackIndex, number: g.rackIndex + 1, x1: r2(g.centre.x - half), x2: r2(g.centre.x + half), y: r2(y(-s)), widthM: g.widthM };
       path = { x: r2(g.centre.x - half), y: r2(y(0)), width: r2(g.widthM), height: r2(padBottom * 0.72) };
+    } else {
+      // No Core anchors (Core refused every gateway width for this layout): the hedge is still drawn right round the plot, a
+      // small presentation gap outside the boundary, just without a gateway or entrance path. The note says why.
+      const s = big * 0.025;
+      hedge = [{ x: -s, y: -s }, { x: W + s, y: -s }, { x: W + s, y: L + s }, { x: -s, y: L + s }, { x: -s, y: -s }].map(pt).join(' ');
     }
     return Object.freeze({
       viewBox: [-padX, -padTop, W + 2 * padX, L + padTop + padBottom].map(r2).join(' '),
@@ -1203,4 +1222,76 @@
       dims: { width: { x: r2(W / 2), y: r2(-padTop * 0.35), text: W + ' m' }, length: { x: r2(W + padX * 0.55), y: r2(L / 2), text: L + ' m' } },
       anchored: Boolean(a),
     });
+  }
+
+  // ---- Demo 1 preview freshness (Repair 1, finding 3) -----------------------------------------------------------------------
+  // Create Woodland must only ever act on the preview Core gave for the values on screen right now. Any input change bumps the
+  // sequence and drops the current preview AT ONCE (Create disabled, summary cleared); only the reply to the latest sequence is
+  // accepted; and Create posts exactly the request that preview answered, or nothing if the form has moved on since.
+  export function demo1PreviewTracker() {
+    return { seq: 0, pending: false, preview: null, previewedRequest: null, refusal: null, lastPlan: null };
+  }
+  export function demo1MarkChanged(tracker) {
+    tracker.seq += 1;
+    tracker.pending = true;
+    tracker.preview = null;
+    tracker.previewedRequest = null;
+    tracker.refusal = null;
+    return tracker.seq;
+  }
+  // A value the page can already see is out of bounds (from Core's options): no request; the player's copy is shown instead.
+  export function demo1MarkInvalid(tracker, refusal) {
+    tracker.seq += 1;
+    tracker.pending = false;
+    tracker.preview = null;
+    tracker.previewedRequest = null;
+    tracker.refusal = refusal;
+    return tracker.seq;
+  }
+  // Returns false (and changes nothing) for a reply to an older sequence.
+  export function demo1AcceptPreview(tracker, seq, request, preview, refusal) {
+    if (seq !== tracker.seq) return false;
+    tracker.pending = false;
+    tracker.preview = preview || null;
+    tracker.previewedRequest = preview ? Object.freeze({ ...request }) : null;
+    tracker.refusal = preview ? null : (refusal || { message: 'The preview could not be read. Try again.' });
+    if (preview) tracker.lastPlan = preview;
+    return true;
+  }
+  // The exact request Create may post, or null (still updating, refused, over the cap, or the form no longer matches).
+  export function demo1SubmittableRequest(tracker, form) {
+    if (!tracker || tracker.pending || !tracker.preview || tracker.preview.overCap || !tracker.previewedRequest) return null;
+    return JSON.stringify(demo1Request(form)) === JSON.stringify(tracker.previewedRequest) ? tracker.previewedRequest : null;
+  }
+
+  // ---- Demo 1 player copy for out-of-range values and Core refusals (Repair 1, finding 6) ----------------------------------
+  // Bounds come from Core's options (api/multi/woodland/options demo1); the page only compares the typed value with them.
+  export function demo1ValidateForm(form, options) {
+    const o = options || {};
+    const f = form || {};
+    const whole = (v) => Number.isInteger(Number(v)) && String(v).trim() !== '';
+    const inRange = (v, lo, hi) => whole(v) && Number(v) >= lo && Number(v) <= hi;
+    if (!inRange(f.widthM, o.minSideM, o.maxSideM)) return { code: 'Demo1Width', message: 'Width must be a whole number of metres between ' + o.minSideM + ' and ' + o.maxSideM + '.' };
+    if (!inRange(f.lengthM, o.minSideM, o.maxSideM)) return { code: 'Demo1Length', message: 'Length must be a whole number of metres between ' + o.minSideM + ' and ' + o.maxSideM + '.' };
+    if (!inRange(f.rackCount, o.minRackCount, o.maxRackCount)) return { code: 'Demo1Racks', message: 'Racks must be between ' + o.minRackCount + ' and ' + o.maxRackCount + '.' };
+    if (!inRange(f.seed, o.minSeed, o.maxSeed)) return { code: 'Demo1Seed', message: 'The seed must be a whole number from ' + o.minSeed + ' to ' + Number(o.maxSeed).toLocaleString('en-GB') + '.' };
+    return null;
+  }
+  const DEMO1_REFUSAL_COPY = Object.freeze({
+    ForestMakerWidthOutOfRange: (o) => 'Width must be between ' + o.minSideM + ' and ' + o.maxSideM + ' m.',
+    ForestMakerLengthOutOfRange: (o) => 'Length must be between ' + o.minSideM + ' and ' + o.maxSideM + ' m.',
+    ForestMakerLaneCountOutOfRange: (o) => 'Racks must be between ' + o.minRackCount + ' and ' + o.maxRackCount + '.',
+    ForestMakerSeedOutOfRange: (o) => 'The seed must be a whole number from ' + o.minSeed + ' to ' + Number(o.maxSeed).toLocaleString('en-GB') + '.',
+    ForestMakerSpeciesMixInvalid: () => 'The three species must add up to 100%.',
+    ForestMakerLaneGridAlignment: () => 'That width cannot be split into that many equal racks. Try another width or number of racks.',
+    ForestMakerLaneEmpty: () => 'One of the racks would hold no trees. Try fewer racks or a wider woodland.',
+    Demo1BuilderIncomplete: () => 'Fill in the width, length, number of racks and seed.',
+  });
+  // Player copy for a Core refusal: a known code gets plain words; anything else keeps Core's message with "lane" wording
+  // turned into "rack" (the player-facing name for the extraction corridors).
+  export function demo1RefusalText(notice, options) {
+    const n = notice || {};
+    if (n.code && Object.hasOwn(DEMO1_REFUSAL_COPY, n.code)) return DEMO1_REFUSAL_COPY[n.code](options || {});
+    return String(n.message || 'The simulator could not build that woodland.')
+      .replace(/laneCount/g, 'racks').replace(/\blanes\b/gi, 'racks').replace(/\blane\b/gi, 'rack');
   }

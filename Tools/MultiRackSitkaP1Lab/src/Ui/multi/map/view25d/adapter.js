@@ -8,8 +8,8 @@
 import { Color, DirectionalLight, HemisphereLight, MOUSE, Matrix4, OrthographicCamera, PCFShadowMap, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer } from './vendor/three.module.min.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { DEFAULT_ELEVATION_M, MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, createMapIntent, elevationOf } from '../contract.js';
-import { MG_COLOURS, buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
-import { SURROUND_ENTRANCE, SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
+import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, createSharedPrimitives, mapUVFromWorld, sceneZFromWorldZ, worldZFromSceneZ } from './geometry.js';
+import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, normaliseSurroundAnchors, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { competitorToggleFor } from './competitor-badges.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, VIEW_MODES, applyCameraStep, blockingTreeIds, cameraKeyStep, createInspectionLayer, createMaterialFader, createStandTreeHider, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs, shortestAngleDelta } from './turntable.js';
 
@@ -233,24 +233,6 @@ export function isWebGL2Available() {
 
 export function getActiveView25dDiagnostics() {
   return activeInstance ? activeInstance.getDiagnostics() : null;
-}
-
-// Stand-view colours for page chrome (Demo 1 Woodland Builder plan and Map Key, packet multi-2d-demo1-builder-unified-woodland-v1).
-// The plan and the Map Key draw with CSS classes only; their hedge, gravel, Crop-ring and Habitat-ring colours are the 2.5D
-// view's OWN constants (geometry.js MG_COLOURS, surround.js SURROUND_PALETTE / SURROUND_ENTRANCE), mirrored once into CSS
-// custom properties on <html> through the CSSOM (allowed by the page policy, which refuses only style attributes). No new
-// colour is defined here. Returns the property names it set.
-export const STAND_PALETTE_TOKENS = Object.freeze({
-  '--stand-habitat-ring': MG_COLOURS.habitatGreen,
-  '--stand-crop-ring': MG_COLOURS.cropGold,
-  '--surround-hedge': SURROUND_PALETTE.hedgeTop,
-  '--surround-gravel': SURROUND_ENTRANCE.gravelPlainColour,
-});
-export function applyStandPaletteTokens(root) {
-  const target = root || (typeof document !== 'undefined' ? document.documentElement : null);
-  if (!target || !target.style || typeof target.style.setProperty !== 'function') return [];
-  for (const [name, value] of Object.entries(STAND_PALETTE_TOKENS)) target.style.setProperty(name, '#' + value.toString(16).padStart(6, '0'));
-  return Object.keys(STAND_PALETTE_TOKENS);
 }
 
 export function createView25dRenderer() {

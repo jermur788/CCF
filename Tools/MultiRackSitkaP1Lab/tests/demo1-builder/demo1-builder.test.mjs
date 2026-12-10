@@ -207,7 +207,7 @@ await check('U03 flag false: locked until Scenario 1 is finished, then unlocked 
   assert.equal(readBuilderUnlocked(storage), true);
   // Replaying Scenario 1 clears only the five stage records; the unlock key is separate and stays.
   const runner = srcOf('tutorial/runner.js');
-  assert.match(runner, /if \(replay\) for \(const id of scenarioOneLessonIds\(\)\) delete progress\.lessons\[id\];/);
+  assert.match(runner, /const plan = scenarioOnePlan\(progress\);\n  for \(const id of plan\.clearLessonIds\) delete progress\.lessons\[id\];/);
   assert.ok(!/removeItem\(DEMO1_UNLOCK_STORAGE_KEY/.test(runner + srcOf('tutorial/persistence.js')), 'nothing ever removes the unlock');
   // Blocked storage with the flag false: stays locked, never throws.
   assert.equal(builderUnlockState(blockedStorage, false).unlocked, false);
@@ -329,7 +329,7 @@ await check('S03 without anchors (Scenario 1 starter, MA-1, any other woodland) 
 });
 
 await check('S04 the API passes Core\'s RectangularSurroundAnchors through read-only (no Core edits, no geometry maths in the UI layer)', () => {
-  assert.match(csharp, /anchors = RectangularSurroundAnchors\.Create\(recipe\.WidthM, recipe\.LengthM, recipe\.LaneCount\);/);
+  assert.match(csharp, /anchors = RectangularSurroundAnchors\.Create\(recipe\.WidthM, recipe\.LengthM, recipe\.LaneCount,\s*\n\s*RectangularSurroundAnchors\.DefaultSetbackMetres, gatewayWidth\);/);
   assert.match(csharp, /if \(!recipe\.RectangularBoundaryCellOwnership\) return null;/);
   assert.match(uiSrc('MultiApi.Woodland.cs'), /SurroundAnchorsFor\(r\)\);/, 'every recipe projection carries the anchors (Demo 1 only)');
   assert.match(uiSrc('MultiApi.Woodland.cs'), /"demo1" => MultiSessionHost\.BuildForestMaker\(\s*\n\s*BuildDemo1Recipe\(/);
@@ -357,7 +357,7 @@ await check('D02 Demo 1 exclusion: every later-scenario control on screen is tag
   const html = srcOf('multi.html');
   const tagged = (id) => new RegExp('id="' + id + '"[^>]*data-scope-hide="demo1"|data-scope-hide="demo1"[^>]*id="' + id + '"').test(html);
   for (const id of ['start-money', 'start-inspect', 'economy-toggle', 'inspect-open', 'economy-strip', 'woodland-custom-fields', 'woodland-site',
-    'woodland-natural', 'plant-species-pine', 'plant-species-birch', 'plant-species-alder']) assert.ok(tagged(id), id + ' is hidden in Demo 1');
+    'woodland-natural', 'plant-species-pine', 'plant-species-birch', 'plant-species-alder', 'woodland-choices', 'woodland-intro']) assert.ok(tagged(id), id + ' is hidden in Demo 1');
   assert.match(html, /<label class="check-row woodland-econ-row" data-scope-hide="demo1">/, 'Money opt-in hidden');
   for (const lens of ['harvesting', 'habitat']) assert.match(html, new RegExp('data-lens-btn="' + lens + '" aria-pressed="false" data-scope-hide="demo1"'));
   assert.match(srcOf('multi.css'), /body\[data-scope="demo1"\] \[data-scope-hide~="demo1"\] \{ display: none !important; \}/);
@@ -369,7 +369,7 @@ await check('D02 Demo 1 exclusion: every later-scenario control on screen is tag
   assert.match(srcOf('modes/interactive.js'), /const pine = scenarioOne \|\| !scopeAllowsSpecies\('scots-pine'\) \? null : scotsPineEcology\(\);/);
   assert.match(srcOf('modes/interactive.js'), /const native = scenarioOne \|\| !scopeAllowsSpecies\('downy-birch'\) \? null : birchAlderEcology\(\);/);
   assert.match(uiSrc('MultiApi.Woodland.cs'), /throw new P1Refusal\("Demo1BuilderScope",/);
-  assert.match(srcOf('dialogs/woodland.js'), /choice: 'demo1', demo1: demo1Request\(demo1\.form\), economyEnabled: false,/);
+  assert.match(srcOf('dialogs/woodland.js'), /choice: 'demo1', demo1: previewed, economyEnabled: false,/);
 });
 
 await check('W01 Unified Woodland View: one Woodland lens; no Trees lens anywhere on the lens bar, key map or ? card', () => {
@@ -392,9 +392,9 @@ await check('W01 Unified Woodland View: one Woodland lens; no Trees lens anywher
 await check('W02 Map Key: Habitat Tree green ring always shown; stem-detail chips join while on the map; header "Symbols on the map now"', () => {
   assert.ok(LENSES.woodland.legendKeys.includes('habitat-tree'));
   const key = srcOf('map/map-key.js');
-  assert.match(key, /\{ key: 'habitat-tree', name: 'Retained Habitat Tree'[^\n]*\n[^\n]*\n\s*svg\('circle', \{ class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1\.45, 'stroke-width': 0\.3 \}\)/);
-  assert.match(srcOf('multi.css'), /\.legend-habitat-ring \{ fill: none; stroke: var\(--stand-habitat-ring, var\(--panel-3\)\); \}/);
-  assert.match(srcOf('map/view25d/adapter.js'), /'--stand-habitat-ring': MG_COLOURS\.habitatGreen,/, 'the same green as the stand view ring');
+  assert.match(key, /\{ key: 'habitat-tree', name: 'Retained Habitat Tree'[^\n]*\n[^\n]*\n\s*svg\('circle', \{ class: 'legend-habitat-ring-edge'[^\n]*\n\s*svg\('circle', \{ class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1\.45, 'stroke-width': 0\.28 \}\)/);
+  assert.match(srcOf('multi.css'), /\.legend-habitat-ring \{ fill: none; stroke: var\(--panel-3\); \}/);
+  assert.match(srcOf('multi.css'), /\.legend-habitat-ring-edge \{ fill: none; stroke: var\(--muted\); \}/);
   assert.match(key, /'Symbols on the map now · ' \+ spec\.lensLabel/);
   const main = srcOf('main.js');
   for (const k of ['selected', 'reference', 'prune', 'crop-candidate', 'habitat-candidate']) assert.ok(main.includes("contextual.push('" + k + "')"), k);
@@ -482,20 +482,14 @@ await check('C02 every token the new CSS reads is defined by the live theme (so 
   const themes = [...htmlSrc.matchAll(/<option value="([\w-]+)">/g)].map((m) => m[1]).filter((v) => ['mist-ink', 'ink', 'dark-graphite', 'spruce-forest'].includes(v));
   assert.deepEqual(themes, ['mist-ink', 'ink', 'dark-graphite', 'spruce-forest'], 'the four colour schemes');
   assert.match(htmlSrc, /<html[^>]*data-theme="mist-ink"/, 'mist-ink is the shipped default');
+  // Only tokens DEFINED AT THE TOP OF multi.css (the :root baseline the four themes override) may be read: no allowlist, no
+  // new colour variable, and no runtime bridge that injects colours (Repair 1, finding 4).
   const rootDefs = new Set([...css.matchAll(/:root\s*\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(--[\w-]+)\s*:/g)].map((d) => d[1])));
-  const mirrored = new Set(['--stand-habitat-ring', '--stand-crop-ring', '--surround-hedge', '--surround-gravel']);
   const used = new Set([...newCss.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]));
-  for (const token of used) {
-    assert.ok(rootDefs.has(token) || mirrored.has(token), token + ' is a defined theme token (baseline :root; themes only override)');
-  }
-  // The stand-view colours are mirrored from the 2.5D view's own constants, never new values, and every use has a token fallback.
-  const adapter = srcOf('map/view25d/adapter.js');
-  for (const [name, src] of [['--stand-habitat-ring', 'MG_COLOURS.habitatGreen'], ['--stand-crop-ring', 'MG_COLOURS.cropGold'],
-    ['--surround-hedge', 'SURROUND_PALETTE.hedgeTop'], ['--surround-gravel', 'SURROUND_ENTRANCE.gravelPlainColour']]) {
-    assert.ok(adapter.includes("'" + name + "': " + src + ','), name + ' mirrors ' + src);
-  }
-  for (const m of newCss.matchAll(/var\((--(?:stand|surround)-[\w-]+)([^)]*)\)/g)) assert.match(m[2], /^,\s*var\(--/, m[1] + ' has a theme-token fallback');
-  assert.match(srcOf('main.js'), /\n  applyStandPaletteTokens\(\);/);
+  for (const token of used) assert.ok(rootDefs.has(token), token + ' is an existing theme token defined in multi.css :root');
+  assert.ok(!/var\(--(?:stand|surround)-/.test(newCss), 'no bridge variable is read');
+  const allJs = ['main.js', 'store.js', 'dialogs/woodland.js', 'map/map-key.js', 'map/view25d/adapter.js'].map(srcOf).join('\n');
+  assert.ok(!/style\.setProperty\(\s*['"]--/.test(allJs) && !/STAND_PALETTE_TOKENS|applyStandPaletteTokens/.test(allJs), 'no CSSOM colour bridge');
   // Status accents keep one meaning: notice tokens + gold for the 2,500-3,000 note, alert tokens for the disabled state.
   assert.match(newCss, /\.d1-note\[data-tone="near"\] \{[^}]*var\(--notice-line\)[^}]*var\(--gold\)[^}]*var\(--notice-bg\)[^}]*var\(--notice-text\)/);
   assert.match(newCss, /\.d1-note\[data-tone="over"\][^{]*\{[^}]*var\(--alert-line\)[^}]*var\(--danger-edge\)[^}]*var\(--alert-bg\)/);
@@ -503,6 +497,126 @@ await check('C02 every token the new CSS reads is defined by the live theme (so 
   assert.ok(/var\(--font-display\)/.test(newCss) && /var\(--font-body\)/.test(newCss) && !/font-family:\s*["A-Z]/.test(newCss.replace(/\/\*[\s\S]*?\*\//g, '')));
   // Token definitions at the top of multi.css are untouched by this packet (status accents never redefined per theme).
   assert.match(css, /--gold: #d9b866; --gold-edge: #f1d58e; --gold-text: #1c1708;/);
+});
+
+// =========================================================================================================================
+// E. Repair 1 (independent review NEEDS CHANGES on 3317682f)
+// =========================================================================================================================
+await check('R1 Replay resolves to Stage 1 with a fresh starter, never the still-active final stage', () => {
+  const ids = curriculum.scenarioOneLessonIds();
+  const done = () => ({ activeLessonId: ids[4], lessons: Object.fromEntries(ids.map((id) => [id, { completed: true, completedStepIds: ['z'] }])) });
+  const plan = curriculum.scenarioOnePlan(done());
+  assert.deepEqual([plan.mode, plan.lessonId, plan.freshStarter], ['replay', ids[0], true]);
+  assert.deepEqual([...plan.clearLessonIds], ids, 'the five stage records are cleared, after the target is fixed');
+  // The old order (clear first, then resolve) would land on the still-active Stage 5: the regression this guards against.
+  const old = done();
+  for (const id of ids) delete old.lessons[id];
+  assert.equal(curriculum.scenarioOneTarget(old), ids[4], 'clearing first really does reopen Stage 5');
+  // Continue keeps its stage and does not force a new woodland.
+  const cont = curriculum.scenarioOnePlan({ activeLessonId: ids[2], lessons: { [ids[0]]: { completed: true }, [ids[1]]: { completed: true }, [ids[2]]: { completed: false, completedStepIds: ['a'] } } });
+  assert.deepEqual([cont.lessonId, cont.freshStarter, cont.clearLessonIds.length], [ids[2], false, 0]);
+  const runner = srcOf('tutorial/runner.js');
+  assert.match(runner, /const lessonId = plan\.lessonId;/);
+  assert.match(runner, /createStarterQuietly\(plan\.freshStarter \? \{ \.\.\.lesson\.starter, freshReplay: true \} : lesson\.starter\)/);
+  assert.match(runner, /if \(!starter\.freshReplay && CHECKS\.woodlandIsStarter\(snapshotOf\(state\), \{ starter \}\)\) return;/, 'Replay skips the same-recipe early return');
+  assert.ok(!/freshReplay[^\n]*body|body[^\n]*freshReplay/.test(runner), 'the flag is never posted');
+  assert.match(runner, /if \(state\.hasUnsavedProgress === true\) \{\n    await createStarterWoodland\(starter\);/, 'the unsaved-work guard still applies');
+});
+
+await check('R2 Demo 1 shows no money: no quote stage, quote heading, contractor cost, rate, income, cash or € with Money off', () => {
+  assert.equal(store.scopeShowsMoney(), false);
+  assert.equal(store.scopeShowsMoney('scenario-2'), true);
+  assert.deepEqual([...store.workPlanCopy().stages], ['Mark', 'Review', 'Approve', 'Execute']);
+  assert.equal(store.workPlanCopy().impactHeading, 'Impact on the stand');
+  assert.deepEqual([...store.workPlanCopy('scenario-2').stages], ['Mark', 'Quote', 'Approve', 'Execute'], 'Scenario 2+ wording kept by config');
+  const wp = srcOf('panels/work-plan.js');
+  const metrics = wp.slice(wp.indexOf('export function renderPlanMetrics()'), wp.indexOf('function nonHarvestExecutorRow'));
+  const demo1Branch = metrics.slice(metrics.indexOf('if (!scopeShowsMoney()) {') + 'if (!scopeShowsMoney()) {'.length, metrics.indexOf('return;', metrics.indexOf('if (!scopeShowsMoney()) {')));
+  const branchCode = demo1Branch.replace(/^\s*\/\/.*$/gm, '');
+  assert.ok(branchCode.length > 50 && !/Contractor|income|cash|quote|Money/i.test(branchCode), 'Demo 1 metrics: Fell count and basal area only');
+  const batch = wp.slice(wp.indexOf('function renderBatchPrune()'), wp.indexOf('function metric('));
+  assert.match(batch, /if \(!money\) metrics\.replaceChildren\(el\('strong', \{ 'data-batch-count'/);
+  assert.match(batch, /money \? 'Reading the engine quote…' : 'Reading the eligible trees…'/);
+  assert.match(wp, /const copy = workPlanCopy\(\);[\s\S]*?heading\.textContent = copy\.impactHeading;[\s\S]*?name\.textContent = copy\.stages\[index\];/);
+  assert.match(srcOf('panels/time-history.js'), /\} else if \(scopeShowsMoney\(\)\) \{\n\s*\/\/ Demo 1/);
+  // No player-facing Scenario 1 or controls copy talks about quotes or currency.
+  const s1 = curriculum.LESSONS.filter((l) => l.scenarioId === 'scenario-1' || l.lessonId === 'controls')
+    .flatMap((l) => [l.title, l.intro, ...(l.steps || []).flatMap((st) => [st.prompt, st.note, st.how, st.why])]).filter(Boolean).join('\n');
+  assert.ok(!/€|\bquote/i.test(s1), 'no quote or € in Scenario 1 / controls copy');
+});
+
+await check('R3 Create is disabled the moment an input changes; only the latest reply counts; Create posts exactly the previewed values', () => {
+  const t = store.demo1PreviewTracker();
+  const options = { minSideM: 30, maxSideM: 120, minRackCount: 2, maxRackCount: 8, minSeed: 1, maxSeed: 100000000 };
+  const formA = { widthM: 60, lengthM: 80, rackCount: 3, mix: { 'sitka-spruce': 60, 'sessile-oak': 20, beech: 20 }, matureEdge: true, seed: 418203 };
+  const s1 = store.demo1MarkChanged(t);
+  const reqA = demo1Request(formA);
+  assert.equal(store.demo1AcceptPreview(t, s1, reqA, { livingTrees: 1008, livingTreeCap: 3000, nearCap: false, overCap: false }, null), true);
+  assert.deepEqual({ ...store.demo1SubmittableRequest(t, formA) }, { ...reqA }, 'enabled for the previewed values');
+  // The player types 120 x 120: before any reply arrives, Create is already disabled and the old figures are gone.
+  const formB = { ...formA, widthM: 120, lengthM: 120 };
+  const s2 = store.demo1MarkChanged(t);
+  assert.equal(t.preview, null, 'old preview dropped at change time');
+  assert.equal(demo1CreateState(t.preview, { busy: t.pending }).disabled, true, 'Create disabled at once');
+  assert.equal(store.demo1SubmittableRequest(t, formB), null);
+  assert.equal(store.demo1SubmittableRequest(t, formA), null, 'not even the old values can be submitted');
+  // A late reply to the OLD request is ignored and cannot re-enable Create.
+  assert.equal(store.demo1AcceptPreview(t, s1, reqA, { livingTrees: 1008, livingTreeCap: 3000, overCap: false }, null), false);
+  assert.equal(store.demo1SubmittableRequest(t, formB), null);
+  // The matching reply is over the cap: still disabled.
+  assert.equal(store.demo1AcceptPreview(t, s2, demo1Request(formB), { livingTrees: 3024, livingTreeCap: 3000, nearCap: true, overCap: true }, null), true);
+  assert.equal(store.demo1SubmittableRequest(t, formB), null);
+  assert.equal(demo1CreateState(t.preview, {}).disabled, true);
+  // A within-cap reply enables Create for exactly those values; a form that drifted without a new preview is refused.
+  const formC = { ...formA, widthM: 100, lengthM: 100 };
+  const s3 = store.demo1MarkChanged(t);
+  store.demo1AcceptPreview(t, s3, demo1Request(formC), { livingTrees: 2100, livingTreeCap: 3000, overCap: false }, null);
+  assert.deepEqual({ ...store.demo1SubmittableRequest(t, formC) }, { ...demo1Request(formC) });
+  assert.equal(store.demo1SubmittableRequest(t, { ...formC, seed: 7 }), null, 'refused if the form differs from the preview');
+  assert.ok(Object.isFrozen(t.previewedRequest), 'the posted request is a frozen copy');
+  // Wiring: invalidate + bump the sequence at change time, request with that sequence, submit the previewed request.
+  const js = srcOf('dialogs/woodland.js');
+  const sched = js.slice(js.indexOf('function scheduleDemo1Preview() {'), js.indexOf('function onDemo1Input('));
+  assert.ok(sched.indexOf('demo1MarkChanged(demo1.track)') < sched.lastIndexOf('renderDemo1Preview()') && sched.lastIndexOf('renderDemo1Preview()') < sched.indexOf('window.setTimeout'),
+    'mark changed and re-render (Create disabled) before the debounce');
+  assert.match(js, /requestDemo1Preview\(seq\); \}, 150\);/);
+  assert.ok(!/\+\+demo1\.seq/.test(js), 'the sequence is no longer bumped at request time');
+  assert.match(js, /const previewed = demo1SubmittableRequest\(demo1\.track, demo1\.form\);/);
+  assert.match(js, /byId\('demo1-create'\)\.disabled = create\.disabled \|\| state\.busy \|\| !demo1SubmittableRequest\(t, demo1\.form\);/);
+  void options;
+});
+
+await check('R4 colour scan fails if a bridge variable or injected colour reappears (guard self-test)', () => {
+  const scan = (cssText) => [...cssText.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]);
+  const rootDefs = new Set([...css.matchAll(/:root\s*\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(--[\w-]+)\s*:/g)].map((d) => d[1])));
+  const bad = '.x { stroke: var(--surround-hedge, var(--panel-3)); }';
+  assert.ok(scan(bad).some((t) => !rootDefs.has(t)), 'a bridge variable is caught as undefined');
+  assert.ok(LITERAL_COLOUR.test('.x { fill: #357a44; }') && LITERAL_COLOUR.test('rgba(1,2,3,.5)'), 'literal colours are caught');
+});
+
+await check('R5 narrow racks: Core is offered narrower gateways; with no anchors the plan still draws the hedge (no gateway)', () => {
+  assert.match(csharp, /\{ RectangularSurroundAnchors\.DefaultGatewayWidthMetres, 3\.5, 3\.0, 2\.5, 2\.0 \}/);
+  assert.match(csharp, /catch \(P1Refusal refusal\) when \(refusal\.Code == "RectangularSurroundGatewayWidthOutOfRange"\)/);
+  const model = demo1PlanModel({ widthM: 30, lengthM: 60, rackCount: 8, areaHa: 0.18, livingTrees: 378, startAgeYears: 25, racks: racksFor(30, 60, 8), surroundAnchors: null });
+  assert.ok(model.hedge && model.hedge.split(' ').length === 5, 'closed hedge round the plot');
+  assert.equal(model.gateway, null);
+  assert.equal(model.path, null);
+});
+
+await check('R6 player copy says "racks": out-of-range values are caught before the request; Core refusals never show lane wording', () => {
+  const o = { minSideM: 30, maxSideM: 120, minRackCount: 2, maxRackCount: 8, minSeed: 1, maxSeed: 100000000 };
+  const base = { widthM: 60, lengthM: 80, rackCount: 3, seed: 5 };
+  assert.equal(store.demo1ValidateForm(base, o), null);
+  assert.equal(store.demo1ValidateForm({ ...base, rackCount: 9 }, o).message, 'Racks must be between 2 and 8.');
+  assert.equal(store.demo1ValidateForm({ ...base, rackCount: 1 }, o).message, 'Racks must be between 2 and 8.');
+  assert.match(store.demo1ValidateForm({ ...base, widthM: 20 }, o).message, /^Width must be a whole number of metres between 30 and 120\.$/);
+  assert.match(store.demo1ValidateForm({ ...base, lengthM: 2.5 }, o).message, /^Length must/);
+  assert.match(store.demo1ValidateForm({ ...base, seed: '' }, o).message, /^The seed must be a whole number from 1 to 100,000,000\.$/);
+  assert.equal(store.demo1RefusalText({ code: 'ForestMakerLaneCountOutOfRange', message: 'laneCount 9 is outside [2, 8]' }, o), 'Racks must be between 2 and 8.');
+  assert.ok(!/lane/i.test(store.demo1RefusalText({ code: 'Unknown', message: 'laneCount 9 bad; lane MA-A empty; 3 lanes' }, o)), 'generic fallback swaps lane wording for racks');
+  const js = srcOf('dialogs/woodland.js');
+  assert.match(js, /const invalid = demo1ValidateForm\(demo1\.form, demo1\.options\);/);
+  assert.match(js, /refusal = t\.refusal \? \{ message: demo1RefusalText\(t\.refusal, demo1\.options\) \} : null;/);
 });
 
 console.log('demo1-builder: ' + passed + ' passed, ' + failed + ' failed');

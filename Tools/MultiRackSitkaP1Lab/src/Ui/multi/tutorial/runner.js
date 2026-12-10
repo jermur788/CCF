@@ -2,7 +2,7 @@
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
 import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, thinningTotalReduction } from './checks.js';
-import { CHROME, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOneLessonIds, scenarioOneTarget } from './curriculum.js';
+import { CHROME, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOnePlan } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
 import { el, explainTrigger, fixed } from '../dom.js';
@@ -975,6 +975,8 @@ function showStarterState() {
   queueRender();
 }
 
+// starter.freshReplay (Replay only): always build a new starter, even when the open woodland already has the starter's recipe
+// at a later year. Only the listed recipe fields are ever sent, so the flag never reaches the server.
 async function createStarterQuietly(starter) {
   if (!starter || ui.starterLoading) return;
   ui.starterWaitExpired = false;
@@ -993,7 +995,7 @@ async function createStarterQuietly(starter) {
     if (!ready) return;
   }
   // The start-up read may have brought back this lesson's starter woodland already (a page reload): keep it.
-  if (CHECKS.woodlandIsStarter(snapshotOf(state), { starter })) return;
+  if (!starter.freshReplay && CHECKS.woodlandIsStarter(snapshotOf(state), { starter })) return;
   if (state.hasUnsavedProgress === true) {
     await createStarterWoodland(starter);
     return;
@@ -1138,15 +1140,18 @@ export function scenarioOneMenuState() {
 // unlock is kept in its own storage key, so it stays) and starts Stage 1 again on a fresh starter woodland.
 export function chooseScenarioOne() {
   if (!progress) return null;
-  const replay = scenarioOneComplete(progress);
-  if (replay) for (const id of scenarioOneLessonIds()) delete progress.lessons[id];
-  const lessonId = scenarioOneTarget(progress);
+  // The plan is resolved first (Replay -> Stage 1 explicitly), then the five stage records are cleared.
+  const plan = scenarioOnePlan(progress);
+  for (const id of plan.clearLessonIds) delete progress.lessons[id];
+  const lessonId = plan.lessonId;
   progress.opening = 'guided';
   persist();
   startLesson(lessonId);
   const lesson = lessonById(lessonId);
-  const alreadyStarter = !replay && state.view && lesson && CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter || null });
-  if (lesson && lesson.starter && !alreadyStarter) createStarterQuietly(lesson.starter);
+  const alreadyStarter = !plan.freshStarter && state.view && lesson && CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter || null });
+  // Replay: a fresh Year-0 starter through the normal create path (its unsaved-work guard applies; nothing is discarded
+  // without the player's confirmation).
+  if (lesson && lesson.starter && !alreadyStarter) createStarterQuietly(plan.freshStarter ? { ...lesson.starter, freshReplay: true } : lesson.starter);
   return lessonId;
 }
 function browserStorage() {

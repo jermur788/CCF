@@ -16,7 +16,7 @@ import { ENCYCLOPEDIA_TEXT } from './encyclopedia/topics.js';
 import { MAP_CAMERA_COMMANDS, MAP_INTENT_KINDS, assertMapRenderer, createMapFrame, createMapSelection, elevationOf } from './map/contract.js';
 import { renderMinimap } from './map/minimap.js';
 import { initSymbolArt, renderMapKey, setMapKeyExpanded } from './map/map-key.js';
-import { applyStandPaletteTokens, createView25dRenderer } from './map/view25d/adapter.js';
+import { createView25dRenderer } from './map/view25d/adapter.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, buildTurntableModel, cameraKeyStep, contextCaveat } from './map/view25d/turntable.js';
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
@@ -3720,7 +3720,5 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // Newsreader + Figtree for the whole workspace (intro/intro.js shares one cached load). Not awaited: the page is usable in
   // the fallback system fonts at once, and stays so if a face fails to load.
   ensureBundledFonts();
-  // Demo 1: the builder plan and Map Key read the stand view's own hedge / gravel / ring colours as CSS custom properties.
-  applyStandPaletteTokens();
   // Ask whether a survey inspection is open only after the boot read, so the stand/view boot order is unchanged.
   reread(false).then(restoreInspection);

@@ -105,7 +105,18 @@ try {
   const near = (await preview({ widthM: 120, lengthM: 100, rackCount: 6, oakPercent: 0, beechPercent: 0, matureEdge: false, seed: 5 })).demo1;
   ok(near && near.nearCap === true && near.overCap === false, '120 x 100 m is near the cap (' + (near && near.livingTrees) + ' trees): calm note, Create allowed');
   const narrow = (await preview({ widthM: 30, lengthM: 60, rackCount: 8, oakPercent: 0, beechPercent: 0, matureEdge: false, seed: 5 })).demo1;
-  ok(narrow && narrow.surroundAnchors === null && typeof narrow.surroundNote === 'string', '30 m / 8 racks: racks narrower than the 4 m gateway, so Core gives no gateway and the note says so');
+  // Repair 1 (finding 5): Core is offered a narrower gateway when 4 m does not fit, so the plan and the 2.5D surround keep
+  // Core's anchors (hedge, gateway and entrance path) for this supported narrow layout.
+  const na = narrow && narrow.surroundAnchors;
+  ok(na && na.gateway.widthM < 4 && na.gateway.widthM >= 2 && na.rackEnds.length === 8 && /narrower than the usual 4 m gateway/.test(narrow.surroundNote || ''),
+    '30 m / 8 racks: Core accepts a ' + (na && na.gateway.widthM) + ' m gateway (note: ' + (narrow && narrow.surroundNote) + ')');
+  if (na) {
+    const layout = surround.deriveSurroundLayout(narrow.racks.map((r) => ({ areaId: r.areaId, polygon: r.polygon })), undefined, { anchors: na });
+    ok(layout.anchors && layout.perimeter.entrance.available && Math.abs(layout.perimeter.entrance.centre.xM - na.gateway.centre.x) < 1e-3 &&
+      layout.accessRoad.widthM === na.gateway.widthM, '30 m / 8 racks: 2.5D surround uses the narrower Core gateway (no legacy fallback)');
+  }
+  const nine = await http('api/multi/woodland/preview', { demo1: { widthM: 60, lengthM: 80, rackCount: 9, oakPercent: 0, beechPercent: 0, matureEdge: false, seed: 5 } });
+  ok(nine.status === 409 && nine.payload.refusal.code === 'ForestMakerLaneCountOutOfRange', '9 racks: Core refuses with ForestMakerLaneCountOutOfRange (the page shows "Racks must be between 2 and 8.")');
   const bad = await http('api/multi/woodland/preview', { demo1: { widthM: 20, lengthM: 60, rackCount: 3, seed: 1 } });
   ok(bad.status === 409 && bad.payload && bad.payload.refusal, 'out-of-range width is refused by Core (' + (bad.payload && bad.payload.refusal && bad.payload.refusal.code) + ')');
 

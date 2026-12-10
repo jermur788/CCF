@@ -3,7 +3,7 @@ import { announce, applyPayload, call, clearAlert, currentFence, lockCommands, r
 import { openDialog, reread } from '../commands.js';
 import { jsonCall, noticeOf } from '../dialogs/saves.js';
 import { el, fixed, label, lightIndexText, plural, table } from '../dom.js';
-import { treeLabel, areaShort, byId, draftTotal, isEconomyEnabled, isMultiLaneStand, hooks, pct1, reviewStopText, scotsPineEcology, speciesLabel, state } from '../store.js';
+import { treeLabel, areaShort, byId, draftTotal, isEconomyEnabled, scopeShowsMoney, isMultiLaneStand, hooks, pct1, reviewStopText, scotsPineEcology, speciesLabel, state } from '../store.js';
 import { load as loadTutorialProgress } from '../tutorial/persistence.js';
 import { showPane } from './work-plan.js';
   // ---- Phase 1 Step 2: Skip to Review, On-Demand History Drawer, and On-Demand Structure Panel -----------------------
@@ -675,7 +675,8 @@ import { showPane } from './work-plan.js';
         { label: 'Left as deadwood', cls: 's6', points: t.years.map((yr) => ({ year: yr.year, value: yr.economy ? yr.economy.cumulativeDeadwoodVolumeM3 : null })) },
       ], note: last ? 'Recorded timber income to date: ' + last.economy.cumulativeTimberRevenueDisplay +
         (last.economy.closingCashDisplay ? ' · cash at Year ' + last.year + ': ' + last.economy.closingCashDisplay : '') : null }));
-    } else {
+    } else if (scopeShowsMoney()) {
+      // Demo 1 (pure forestry) shows no money card at all; later scenarios keep the honest NOT RECORDED card.
       charts.push(el('figure', { class: 'tl-chart tl-chart-empty', 'data-chart': 'timber' },
         el('figcaption', null, el('strong', null, 'Timber and money')), provPill('NOT RECORDED'),
         el('p', { class: 'small-note' }, 'Money is Off: timber sales, income and cash are not recorded (never shown as €0).')));

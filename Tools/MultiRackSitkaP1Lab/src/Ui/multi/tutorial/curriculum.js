@@ -59,6 +59,16 @@ export function scenarioOneTarget(progress) {
   if (progress && ids.includes(progress.activeLessonId) && !(lessons[progress.activeLessonId] || {}).completed) return progress.activeLessonId;
   return ids.find((id) => !(lessons[id] && lessons[id].completed)) || ids[0];
 }
+// What the adaptive Scenario 1 button does (Repair 1, finding 1). Decided BEFORE any record is cleared, so Replay can never
+// fall back to the still-active final stage: Replay always means Stage 1 on a fresh starter woodland (freshStarter: the
+// starter is created even if the open woodland has the starter's recipe, e.g. the 50-year woodland at a later year).
+export function scenarioOnePlan(progress) {
+  const ids = scenarioOneLessonIds();
+  if (scenarioOneComplete(progress)) {
+    return Object.freeze({ mode: 'replay', lessonId: ids[0], clearLessonIds: Object.freeze(ids.slice()), freshStarter: true });
+  }
+  return Object.freeze({ mode: 'continue-or-start', lessonId: scenarioOneTarget(progress), clearLessonIds: Object.freeze([]), freshStarter: false });
+}
 // Start / Continue / Replay, with the stage number to resume.
 export function scenarioOneButton(progress) {
   const ids = scenarioOneLessonIds();

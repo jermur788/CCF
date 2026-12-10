@@ -168,7 +168,7 @@ export const LESSON = Object.freeze({
       id: 'execute1',
       kind: 'action',
       prompt: 'Review, approve and execute your first thinning.',
-      note: 'Open the Work Plan and read the listed trees and the projected basal-area reduction together. Money is off in this scenario, so there is no quote to read: just the trees and their effect on the stand. If the reduction is above about 20%, take a few trees back out; anything gentler is fine. Nothing is cut until you execute.',
+      note: 'Open the Work Plan and read the listed trees and the projected basal-area reduction together. In this scenario the Work Plan is all about the trees: read them and their effect on the stand. If the reduction is above about 20%, take a few trees back out; anything gentler is fine. Nothing is cut until you execute.',
       how: 'Open the Work Plan (top right), check the projected basal area, click Approve, then Execute and confirm. Watch Avg diameter and Basal area update in the status bar.',
       why: 'Checking the plan as a whole lets you judge the weight of the cut before you commit. Approving is a pause to check; only Execute fells a tree.',
       // Releases already approved and executed during wave1 count (the step reads wave1's baseline), and the step waits until
