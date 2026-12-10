@@ -427,7 +427,47 @@ function staticSuite() {
   assert.equal(observe.title, 'Observe Your Woodland & Read Stand Numbers');
   assert.equal(observe.prompt, 'Check the stand numbers and select a tree.');
   assert.ok(observe.note.includes('Look across the woodland from above to get a feel for how crowded the canopy is and check the top bar for your baseline Average DBH and Basal Area.'));
-  assert.match(observe.how, /W, N, S and E pad to look around both racks/);
+  assert.ok(observe.how.includes('Make sure the Woodland lens is active, check the baseline numbers in the top bar, then click any tree on the map.'));
+  assert.ok(/Use \+ or the scroll wheel to zoom in, and the pan pad to look around/.test(observe.note), 'Step 1 names both ways to zoom and introduces the pan pad');
+  assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id), ['observe'], 'only the observe step has a title');
+  ok('Chapter 1 Step 1 copy: title, prompt, zoom and pan instructions; no "walk the plot"');
+
+  const camera = ch1('camera').note;
+  assert.ok(/left mouse button to pan/.test(camera) && /right button to orbit/.test(camera) && /scroll wheel to zoom/.test(camera),
+    'camera copy: left-drag pans, right-drag rotates, wheel zooms');
+  assert.ok(!/left mouse button to turn/.test(camera) && !/right button to slide/.test(camera), 'the inverted wording is gone');
+  ok('Chapter 1 camera step names pan, orbit and zoom controls');
+
+  assert.equal(ch1('crop').spotlight, 'overlays', 'the Crop Tree step spotlights Overlays');
+  assert.equal(ch1('wave1').spotlight, 'focal-crop', 'wave1 keeps its focal Crop Tree halo');
+  assert.ok(/spot === 'overlays'[\s\S]{0,120}getElementById\('overlays-toggle'\)[\s\S]{0,80}classList\.add\('tutorial-spotlight'\)/.test(runner),
+    'applySpotlight lights #overlays-toggle with the tutorial-spotlight class');
+  ok('Overlays spotlight case is wired and used by the crop step');
+
+  // Review B1 (REPAIR 2): multi.css suppresses non-next-action spotlights while a Next cue exists, so the Overlays case also
+  // paints the outline inline with !important, and one shared clear path undoes it for applySpotlight and Escape.
+  assert.ok(/spot === 'overlays'[\s\S]{0,200}paintInlineSpotlight\(btn\)/.test(runner), 'overlays case paints the inline spotlight');
+  const paintSrc = runner.match(/function paintInlineSpotlight\(node\) \{([\s\S]*?)\n\}/);
+  assert.ok(paintSrc, 'paintInlineSpotlight is defined');
+  assert.ok(paintSrc[1].includes("setProperty('outline', '3px solid var(--gold-edge)', 'important')"), 'inline outline is important');
+  assert.ok(paintSrc[1].includes("setProperty('outline-offset', '2px', 'important')"), 'inline outline-offset');
+  assert.ok(paintSrc[1].includes("setProperty('box-shadow', '0 0 0 5px rgba(241, 213, 142, .25)', 'important')"), 'inline box-shadow matches multi.css');
+  assert.ok(paintSrc[1].includes('setAttribute(INLINE_SPOTLIGHT_ATTR'), 'painted node is marked for the clear path');
+  const clearSrc = runner.match(/function clearSpotlights\(\) \{([\s\S]*?)\n\}/);
+  assert.ok(clearSrc, 'clearSpotlights is defined');
+  for (const prop of ['outline', 'outline-offset', 'box-shadow']) {
+    assert.ok(clearSrc[1].includes("removeProperty('" + prop + "')"), 'clear path removes inline ' + prop);
+  }
+  assert.ok(clearSrc[1].includes("classList.remove('tutorial-spotlight')") && clearSrc[1].includes('removeAttribute(INLINE_SPOTLIGHT_ATTR)'),
+    'clear path removes the class and the inline marker');
+  const applySrc = runner.match(/function applySpotlight\(lesson, entry, step\) \{\n([\s\S]*?)\n\}/);
+  assert.ok(applySrc && /^\s*clearSpotlights\(\);/.test(applySrc[1]), 'applySpotlight starts with the shared clear path');
+  const escapeSrc = runner.match(/export function tutorialEscape\(\) \{\n([\s\S]*?)\n\}/);
+  assert.ok(escapeSrc && escapeSrc[1].includes('clearSpotlights();'), 'tutorialEscape uses the shared clear path');
+  ok('Overlays spotlight survives the next-action suppression inline and Escape clears it');
+
+  assert.ok(observe.how.includes('Use the W, N, S and E pad to look around both racks.'),
+    'observe how names the pan controls and both racks');
   const treesNote = ch1('trees').note;
   assert.ok(/candidate halos/.test(treesNote) && /Show Crop Candidates/.test(treesNote) && /Show Habitat Candidates/.test(treesNote),
     'trees note names candidate halos and the Overlays filters that draw them');

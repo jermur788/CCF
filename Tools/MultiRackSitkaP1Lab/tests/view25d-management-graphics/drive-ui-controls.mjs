@@ -41,7 +41,7 @@
 //   UC-07c (T2) another client starts a new woodland (same recipe and seed, same tree IDs) between the unmark and the Fell:
 //          no habitat/mark is sent, the same-ID tree in the new woodland stays unmarked, the new woodland's plan revision,
 //          source, orders and designations equal those of its creation, and the alert says the woodland changed;
-//   UC-08  candidate filters draw distinct amber (Crop) and forest-green (Habitat) halos in 2D and 2.5D for exactly the engine
+//   UC-08  candidate filters draw distinct amber (Crop) and forest-green (Habitat) stand halos for exactly the engine
 //          candidates of the racks shown, and the halos never take a map click;
 //   UC-09  < Prev | Next > steps through the engine candidates in order, selects each, centres the camera on it and opens
 //          its inspection card;
@@ -145,6 +145,7 @@ async function run(cdp, audit) {
   const recipe = { generatorId: 'ccf-2d-forest-maker', generatorVersion: 1, presetId: null, widthM: 60, lengthM: 48, laneCount: 3,
     startAgeYears: 22, stemsPerHa: 900, seed: 20261204, speciesMix: 'CustomSplit', oakPercent: 20, beechPercent: 20 };
   await newWoodland(cdp, url, { choice: 'custom', recipe, standingDeadwood: true });
+  await wait25DReady(cdp, 'UI controls stand');
   await evaluate(cdp, 'window.__ucNoReload = 1; true');
 
   // ---- UC-01 controls present --------------------------------------------------------------------------------------------
@@ -185,7 +186,7 @@ async function run(cdp, audit) {
     formLine.text.includes('Class ' + f3.tree.quality.slice(-1)) && formLine.text.includes(vigorWords[f3.tree.vigor]) && f3.tree.quality === H.quality,
     'UC-03', `inspector shows the engine marteloscope reading of ${H.treeId}: "${formLine.text}" (record ${f3.tree.quality} / ${f3.tree.vigor} / ${f3.tree.defect})`, { formLine, tree: f3.tree });
 
-  // ---- UC-04 Designate as Habitat Tree (2D) -----------------------------------------------------------------------------------
+  // ---- UC-04 Designate as Habitat Tree -----------------------------------------------------------------------------------
   audit.collect();
   const before4 = audit.consoleIssues.length;
   await clickEl(cdp, '#habitat-button');
@@ -194,40 +195,30 @@ async function run(cdp, audit) {
   await sleep(300);
   const f4 = await facts(cdp, H.areaId, H.treeId);
   audit.collect();
-  const ring2d = await evaluate(cdp, `Boolean(document.querySelector('#candidate-halos [data-habitat-ring="${H.treeId}"]'))`);
+  const habitatRing = await diag(cdp, `d.management.habitat.some((m) => m.areaId === ${J(H.areaId)} && m.treeId === ${J(H.treeId)})`);
   const pruneOk = !f4.prune || (f4.prune.eligible === false && f4.prune.code === 'HabitatTreePruneExcluded' && f4.prune.nextYear === null);
   const s4Ok = !f4.s4 || (f4.s4.eligible === false);
   check(f4.habitat && f4.chip === 'H · Habitat Tree' && !f4.chipHidden && f4.habitatPressed === 'true' && f4.habitatBtn === 'Remove Habitat Designation' &&
-    ring2d && pruneOk && s4Ok && Boolean(f4.prune || f4.s4) && audit.consoleIssues.length === before4,
-    'UC-04', `Designate as Habitat Tree marks ${H.treeId} in the engine (chip "${f4.chip}", 2D ring drawn); N-1: its prune status is ineligible with ${f4.prune ? f4.prune.code : f4.s4 && f4.s4.code} (stage4 pruneEligible=${f4.s4 && f4.s4.eligible}); no console error`,
-    { f4, ring2d, consoleIssues: audit.consoleIssues.slice(before4) });
+    habitatRing && pruneOk && s4Ok && Boolean(f4.prune || f4.s4) && audit.consoleIssues.length === before4,
+    'UC-04', `Designate as Habitat Tree marks ${H.treeId} in the engine (chip "${f4.chip}", stand ring drawn); N-1: its prune status is ineligible with ${f4.prune ? f4.prune.code : f4.s4 && f4.s4.code} (stage4 pruneEligible=${f4.s4 && f4.s4.eligible}); no console error`,
+    { f4, habitatRing, consoleIssues: audit.consoleIssues.slice(before4) });
 
-  // ---- UC-08 (2D part) candidate halos --------------------------------------------------------------------------------------
+  // ---- UC-08 candidate halos -----------------------------------------------------------------------------------------------
   await clickEl(cdp, '#cand-crop-toggle');
   await clickEl(cdp, '#cand-habitat-toggle');
-  await waitFor(cdp, `document.querySelectorAll('#candidate-halos .cand-halo-crop').length > 0 && document.querySelectorAll('#candidate-halos .cand-halo-habitat').length > 0`, '2D candidate halos', 15000);
-  const halo2d = await evaluate(cdp, `(async () => {
-    const st = ${STORE}; const crop = [...document.querySelectorAll('#candidate-halos .cand-halo-crop')]; const hab = [...document.querySelectorAll('#candidate-halos .cand-halo-habitat')];
-    const cs = (e) => getComputedStyle(e); const shown = new Set(st.allAreas().filter((a) => st.areaView(a.areaId)).map((a) => a.areaId));
-    const h = crop[0]; const r = h.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + 2);
-    return { crop: crop.length, habitat: hab.length, cropStroke: cs(crop[0]).stroke, habStroke: cs(hab[0]).stroke,
-      pe: [cs(crop[0]).pointerEvents, cs(hab[0]).pointerEvents], topIsHalo: Boolean(top && top.classList && top.classList.contains('cand-halo')),
-      shownAreas: [...shown], cropIds: crop.map((e) => e.getAttribute('data-tree')), habIds: hab.map((e) => e.getAttribute('data-tree')),
-      pressed: [document.getElementById('cand-crop-toggle').getAttribute('aria-pressed'), document.getElementById('cand-habitat-toggle').getAttribute('aria-pressed')] };
-  })()`);
-  check(halo2d.crop > 0 && halo2d.habitat > 0 && halo2d.cropStroke !== halo2d.habStroke && halo2d.pe.every((p) => p === 'none') && !halo2d.topIsHalo &&
-    halo2d.pressed.every((p) => p === 'true'), 'UC-08a',
-    `2D: Show Crop / Habitat Candidates draw ${halo2d.crop} amber (${halo2d.cropStroke}) and ${halo2d.habitat} forest-green (${halo2d.habStroke}) halos; toggles aria-pressed; halos pointer-events none and never the hit target`, halo2d);
-
-  await wait25DReady(cdp, 'ui controls 2.5D');
+  await waitFor(cdp, `(async () => {
+    const d = ${DIAG};
+    return d.management.candidates.crop.length > 0 && d.management.candidates.habitat.length > 0;
+  })()`, 'stand candidate halos', 15000);
+  const pressed = await evaluate(cdp, `['cand-crop-toggle', 'cand-habitat-toggle'].map((id) => document.getElementById(id).getAttribute('aria-pressed'))`);
   const mg = await diag(cdp, '({ crop: d.management.candidates.crop.map((c) => c.areaId + ":" + c.treeId), habitat: d.management.candidates.habitat.map((c) => c.areaId + ":" + c.treeId), habitatRings: d.management.habitat.map((c) => c.treeId), counts: d.counts, meshes: d.meshes.filter((m) => /candidate|habitat-ring/.test(m.name)).map((m) => ({ name: m.name, count: m.count, material: m.material })) })');
   const shownAreas = await evaluate(cdp, `(async () => { const d = ${DIAG}; return [...new Set([...d.management.candidates.crop, ...d.management.candidates.habitat].map((c) => c.areaId))]; })()`);
   const expCrop = cropC.filter((c) => shownAreas.includes(c.areaId)).map((c) => c.areaId + ':' + c.treeId).sort();
   const expHab = habC.filter((c) => shownAreas.includes(c.areaId)).map((c) => c.areaId + ':' + c.treeId).sort();
   check(mg.crop.length > 0 && mg.habitat.length > 0 && J(mg.crop.slice().sort()) === J(expCrop) && J(mg.habitat.slice().sort()) === J(expHab) &&
     mg.meshes.some((m) => m.name === 'mg-candidate-crop-halo' && /candidate-crop/.test(m.material)) && mg.meshes.some((m) => m.name === 'mg-candidate-habitat-halo' && /candidate-habitat/.test(m.material)) &&
-    mg.habitatRings.includes(H.treeId), 'UC-08b',
-    `2.5D: ${mg.crop.length} amber Crop and ${mg.habitat.length} forest-green Habitat candidate halos = exactly the engine candidates of the racks shown; ${H.treeId} carries the Habitat ring`, mg);
+    mg.habitatRings.includes(H.treeId) && pressed.every((value) => value === 'true'), 'UC-08b',
+    `2.5D: ${mg.crop.length} amber Crop and ${mg.habitat.length} forest-green Habitat candidate halos = exactly the engine candidates of the racks shown; ${H.treeId} carries the Habitat ring and both toggles are pressed`, { ...mg, pressed });
   // Overhead halos never intercept a pick: a click on a halo-covered crown selects the tree beneath.
   const pickThrough = await evaluate(cdp, `(async () => { const d = ${DIAG}; const st = ${STORE}; const c = d.management.candidates.crop[0];
     const a = st.state.view.areas.find((x) => x.areaId === c.areaId); const t = a.trees.find((x) => x.treeId === c.treeId);

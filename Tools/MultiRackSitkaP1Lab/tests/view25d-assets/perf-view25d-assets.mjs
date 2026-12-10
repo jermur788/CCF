@@ -82,12 +82,17 @@ async function launch() {
         return r.status;
       })()`);
       if (made !== 200) throw new Error(name + ' woodland/new ' + made);
+      const t0 = Date.now();
       await cdp.send('Page.navigate', { url });
-      await sleep(300);
-      const engine = await evaluate(`(async () => { const st = ${STORE}; return { areaHa: +st.state.view.woodlandSummary.areaHa.toFixed(4), living: st.state.view.woodlandSummary.livingCount, racks: st.allAreas().length }; })()`);
       await waitFor("Boolean(document.querySelector('#view25d-host canvas.view25d-canvas'))", 'canvas');
+      const mountMs = Date.now() - t0;
+      const engine = await evaluate(`(async () => { const st = ${STORE}; return { areaHa: +st.state.view.woodlandSummary.areaHa.toFixed(4), living: st.state.view.woodlandSummary.livingCount, racks: st.allAreas().length }; })()`);
       const hasAssets = await evaluate(`(async () => Boolean(${DIAG}.assets))()`);
-      if (hasAssets) { await waitFor(`(async () => { const d = ${DIAG}; return d.assets.ready && d.renderPath === 'asset'; })()`, 'assets'); }
+      let assetReadyMs = null;
+      if (hasAssets) {
+        await waitFor(`(async () => { const d = ${DIAG}; return d.assets.ready && d.renderPath === 'asset'; })()`, 'assets');
+        assetReadyMs = Date.now() - t0;
+      }
       await sleep(400);
       const measure = (zoomSteps) => evaluate(`(async () => {
         const d = ${DIAG};
@@ -127,9 +132,9 @@ async function launch() {
       })()`);
       const pack = (m) => ({ zoom: m.zoom, visibleLiving: m.visibleLiving, assetTrees: m.assetTrees, lod: m.lod, calls: m.renderInfo.calls, triangles: m.renderInfo.triangles,
         geometries: m.memory.geometries, textures: m.memory.textures, frameMs: stats(m.frames), pickMs: stats(m.picks), webglErrors: m.webglErrors });
-      result.fixtures[name] = { engine, fit: pack(fit), zoomed: pack(zoomed), lodSweep, env };
+      result.fixtures[name] = { engine, mountMs, assetReadyMs, fit: pack(fit), zoomed: pack(zoomed), lodSweep, env };
       result.renderer = env.renderer;
-      console.log(`PERF ${label} ${GPU} ${name}: renderer="${env.renderer}" mount=${mountMs}ms assetsReady=${assetReadyMs}ms | fit: visible=${fit.visibleLiving} lod=${JSON.stringify(fit.lod && fit.lod.counts)} calls=${fit.renderInfo.calls} tris=${fit.renderInfo.triangles} frame median=${stats(fit.frames).median}ms p90=${stats(fit.frames).p90}ms max=${stats(fit.frames).max}ms pick median=${stats(fit.picks).median}ms | zoom ${zoomed.zoom}: lod=${JSON.stringify(zoomed.lod && zoomed.lod.counts)} calls=${zoomed.renderInfo.calls} tris=${zoomed.renderInfo.triangles} frame median=${stats(zoomed.frames).median}ms p90=${stats(zoomed.frames).p90}ms | cycles ${cycles.map((c) => c.g + '/' + c.t).join(',')} glError=${env.glError}`);
+      console.log(`PERF ${label} ${GPU} ${name}: renderer="${env.renderer}" mount=${mountMs}ms assetsReady=${assetReadyMs}ms | fit: visible=${fit.visibleLiving} lod=${JSON.stringify(fit.lod && fit.lod.counts)} calls=${fit.renderInfo.calls} tris=${fit.renderInfo.triangles} frame median=${stats(fit.frames).median}ms p90=${stats(fit.frames).p90}ms max=${stats(fit.frames).max}ms pick median=${stats(fit.picks).median}ms | zoom ${zoomed.zoom}: lod=${JSON.stringify(zoomed.lod && zoomed.lod.counts)} calls=${zoomed.renderInfo.calls} tris=${zoomed.renderInfo.triangles} frame median=${stats(zoomed.frames).median}ms p90=${stats(zoomed.frames).p90}ms | glError=${env.glError}`);
     }
     writeFileSync(join(outDir, `perf-${label}-${GPU}-${vpW}x${vpH}.json`), JSON.stringify(result, null, 2) + '\n');
   } catch (err) {

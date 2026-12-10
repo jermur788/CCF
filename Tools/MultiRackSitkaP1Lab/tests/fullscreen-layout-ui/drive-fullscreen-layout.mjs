@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { seedTutorialOpeningNone } from '../shared/tutorial-opening.mjs';
 import { dismissIntroOpening } from '../shared/intro-opening.mjs';
 import { closeStartMenuToWoodland, revealFor } from '../shared/start-menu.mjs';
+import { DIAG, standTreePoint } from '../view25d-management-graphics/mg-cdp.mjs';
 
 // UI Redesign Slice 2: every load opens the painted introduction, whose Begin opens the Starting Menu over the woodland. A
 // woodland created through the API before navigation is "open", so the menu offers Back to the woodland.
@@ -259,38 +260,21 @@ async function runViewport(cdp, audit, spec) {
     `panel open: map ${open.map.toFixed(0)}/${open.vw} = ${openPct.toFixed(1)}% (the panel floats over it), panel ${open.side.toFixed(0)}px (want ${spec.panelWidth} ±2); ` +
     `collapsed: map ${closed.map.toFixed(0)}/${closed.vw} = ${closedPct.toFixed(1)}%; Learn re-expands the collapsed inspector: ${learnExpands}`, { open, closed, learnExpands });
 
-  // ---- G3 Horizontal racks & unobstructed ruler -------------------------------------------------------------------------
-  const g3 = await evaluate(cdp, `(async () => { const st = ${STORE};
-    const order = st.allAreas().map((a) => a.areaId);
-    const racks = [...document.querySelectorAll('#lane-borders [data-lane-border]')].map((e) => { const r = e.getBoundingClientRect();
-      return { id: e.getAttribute('data-lane-border'), name: st.rackName(e.getAttribute('data-lane-border')), l: r.left, t: r.top, w: r.width, h: r.height }; })
-      .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-    const pane = document.getElementById('map-pane').getBoundingClientRect();
-    const labels = [...document.querySelectorAll('#ruler text[data-ruler-label]')].map((e) => { const r = e.getBoundingClientRect();
-      return { text: e.textContent, l: r.left, t: r.top, r: r.right, b: r.bottom }; });
-    const pills = [...document.querySelectorAll('#lane-labels .rack-name-pill')].map((g) => { const r = g.getBoundingClientRect();
-      return { text: g.textContent, l: r.left, t: r.top, r: r.right, b: r.bottom }; });
-    const ov = [...document.querySelectorAll('#map-pane .ov-pill, #woodland-minimap, #inspector-toggle')].filter((e) => !e.hidden && e.getBoundingClientRect().width > 0)
-      .map((e) => { const r = e.getBoundingClientRect(); return { id: e.id || e.className, l: r.left, t: r.top, r: r.right, b: r.bottom }; });
-    return { racks, labels, pills, ov, pane: { l: pane.left, t: pane.top, r: pane.right, b: pane.bottom }, focused: st.rackName(st.state.areaId) }; })()`);
-  const overlap = (a, b) => Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)) * Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
-  const horizontal = g3.racks.length >= 2 && g3.racks.every((r) => r.w > r.h);
-  const stacked = g3.racks.every((r, i) => i === 0 || r.t > g3.racks[i - 1].t);
-  const want = ['0 m', '10 m', '20 m', '30 m', '40 m'];
-  const labelInfo = want.map((t) => {
-    const lb = g3.labels.find((x) => x.text === t);
-    if (!lb) return { t, ok: false, why: 'missing' };
-    const inside = lb.l >= g3.pane.l && lb.r <= g3.pane.r && lb.t >= g3.pane.t && lb.b <= g3.pane.b && lb.r - lb.l > 0;
-    const hitPills = g3.pills.filter((p) => overlap(lb, p) > 0).map((p) => p.text);
-    const hitOv = g3.ov.filter((p) => overlap(lb, p) > 0).map((p) => p.id);
-    return { t, ok: inside && hitPills.length === 0, inside, hitPills, hitOv, box: [lb.l, lb.t, lb.r, lb.b].map((n) => Math.round(n)) };
-  });
-  gate('G3', 'Horizontal Rack & Unobstructed Ruler', horizontal && stacked && labelInfo.every((x) => x.ok),
-    `racks ${g3.racks.map((r) => `${r.name} ${r.w.toFixed(0)}x${r.h.toFixed(0)}@y${r.t.toFixed(0)}`).join(', ')} (w>h=${horizontal}, stacked top-down=${stacked}); ` +
-    `focused ${g3.focused}; labels ${labelInfo.map((x) => `${x.t}${x.ok ? '' : '(' + (x.why || (x.inside ? 'overlaps ' + x.hitPills.join('/') : 'clipped')) + ')'}`).join(', ')}; ` +
-    `rack-name pills ${g3.pills.length}, label/pill overlaps ${labelInfo.reduce((s, x) => s + (x.hitPills ? x.hitPills.length : 0), 0)}`, { racks: g3.racks, labelInfo, pills: g3.pills });
-  const ovHits = labelInfo.filter((x) => x.hitOv && x.hitOv.length);
-  info(`ruler labels under floating pills (not a gate condition): ${ovHits.length ? ovHits.map((x) => x.t + '→' + x.hitOv.join('/')).join(', ') : 'none'}`);
+  // ---- G3 Visible rack surfaces and stand ruler -------------------------------------------------------------------------
+  const g3 = await evaluate(cdp, `(async () => {
+    const st = ${STORE};
+    const d = ${DIAG};
+    const ruler = d.management.ruler;
+    const rack = st.areaView(st.state.areaId);
+    const zs = rack.polygon.map((p) => p.zm);
+    const majors = [];
+    for (let z = Math.ceil(Math.min(...zs) / 10) * 10; z <= Math.max(...zs) + 1e-6; z += 10) majors.push(z);
+    return { racks: d.counts.groundAreas, ruler, majors, expectedEdge: Math.min(...rack.polygon.map((p) => p.xm)),
+      focus: rack.areaId, visibleLabels: d.overlay.items.filter((item) => item.kind === 'ruler' && item.visible).length };
+  })()`);
+  gate('G3', 'Rack Surfaces and Stand Ruler', g3.racks >= 2 && g3.ruler?.areaId === g3.focus &&
+    g3.ruler.edgeXM === g3.expectedEdge && JSON.stringify(g3.ruler.majorLabelsM) === JSON.stringify(g3.majors) && g3.visibleLabels > 0,
+    `${g3.racks} racks drawn; ruler for ${g3.focus} has ${g3.visibleLabels} visible labels (expected positions ${g3.majors.join(', ')} m)`, g3);
 
   // ---- G4 Compact floating nav ------------------------------------------------------------------------------------------
   const g4 = await evaluate(cdp, `(() => { const n = document.getElementById('map-nav'); const pane = document.getElementById('map-pane').getBoundingClientRect();
@@ -333,50 +317,40 @@ async function runViewport(cdp, audit, spec) {
     await waitReady(cdp, 'after INFO checks');
   } catch (error) { info('pan/zoom/details INFO check error: ' + error.message); }
 
-  // ---- G7a click a rotated crown → exact tree; G6 hover --------------------------------------------------------------------
-  const target = await evaluate(cdp, `(async () => { const st = ${STORE};
-    const items = st.sceneOf('${FOCUS_RACK}').filter((i) => i.status === 'Living');
-    const pane = document.getElementById('map-pane').getBoundingClientRect();
-    const cx = pane.left + pane.width * 0.45, cy = pane.top + pane.height * 0.55;
-    const cand = [];
-    for (const g of document.querySelectorAll('#crowns [data-lane-crowns="${FOCUS_RACK}"] g[data-tree-id]')) {
-      const id = g.getAttribute('data-tree-id'); const it = items.find((i) => i.treeId === id); if (!it) continue;
-      const r = g.querySelector('circle.crown').getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
-      const top = document.elementFromPoint(x, y); const hitG = top && top.closest('g[data-tree-id]');
-      if (!hitG || hitG.getAttribute('data-tree-id') !== id || r.width < 14) continue;
-      cand.push({ id, x, y, d: Math.hypot(x - cx, y - cy), label: st.treeLabel(id), title: st.treeTitle(id), species: st.speciesLabel(st.speciesOf(id)) });
+  // ---- G7a click a stand crown → exact tree; G6 hover -------------------------------------------------------------------
+  const pick = await evaluate(cdp, `(async () => {
+    const st = ${STORE};
+    const d = ${DIAG};
+    const pointFor = (${standTreePoint});
+    for (const tree of st.areaView('${FOCUS_RACK}').trees.filter((t) => t.isLiving)) {
+      const point = pointFor(d, '${FOCUS_RACK}', tree, document);
+      if (point) return { ...point, id: tree.treeId, label: st.treeLabel(tree.treeId),
+        title: st.treeTitle(tree.treeId), species: st.speciesLabel(st.speciesOf(tree.treeId)) };
     }
-    cand.sort((a, b) => a.d - b.d); return cand.slice(0, 4); })()`);
-  if (!target.length) throw new Error('no clickable crown found in Rack 3');
-  const pick = target[0];
+    return null;
+  })()`);
+  if (!pick) throw new Error('no clickable crown found in Rack 3');
 
-  // G6: hover tag text, single line, nothing but "<Species> · R<n>-<num>"; no north-up/native tooltip text over the map.
   await mouseAt(cdp, pick.x, pick.y, false);
   await sleep(250);
-  const g6 = await evaluate(cdp, `(() => { const t = document.getElementById('map-hover-tag'); const r = t.getBoundingClientRect();
-    // UI Redesign Slice 2: the floating bars (with icon tooltips, per the packet) now sit inside #map-pane, so the "over the
-    // map" scan covers the map drawing itself and whatever is stacked under the hovered crown, not the floating chrome.
-    const map = document.getElementById('map');
-    const under = document.elementsFromPoint(${pick.x}, ${pick.y}).flatMap((e) => { const out = []; for (let n = e; n && n !== document.body; n = n.parentElement) out.push(n); return out; });
-    const titled = [...new Set([...map.querySelectorAll('[title]'), ...under.filter((e) => e.hasAttribute && e.hasAttribute('title'))])];
-    const pane = document.getElementById('map-pane');
-    const titles = titled.map((e) => e.getAttribute('title'));
-    const titleList = titled.map((e) => (e.id || e.getAttribute('class') || e.localName) + '="' + e.getAttribute('title') + '"');
-    const svgTitles = [...document.querySelectorAll('#map title')].map((e) => e.textContent);
-    const aria = [...pane.querySelectorAll('[aria-label],[aria-describedby],[aria-labelledby]')].map((e) => e.getAttribute('aria-label') || '');
-    const all = titles.concat(svgTitles, aria, [document.getElementById('map').getAttribute('title') || '']);
-    return { text: t.textContent, visible: !t.hidden && r.width > 0, children: t.children.length, h: r.height,
-      lines: t.innerText.split('\\n').length, titles: titles.length, titleList, svgTitles: svgTitles.length,
-      northUp: all.filter((s) => /north[ -]?up|map of the focus/i.test(s)) }; })()`);
+  const g6 = await evaluate(cdp, `(() => {
+    const tag = document.querySelector('.view25d-hover');
+    const host = document.getElementById('view25d-host');
+    const titled = [...host.querySelectorAll('[title]')];
+    const aria = [...host.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label'));
+    return { text: tag.textContent, visible: !tag.hidden && tag.getBoundingClientRect().width > 0,
+      children: tag.children.length, lines: tag.innerText.split('\\n').length, titles: titled.length,
+      northUp: aria.filter((s) => /north[ -]?up|map of the focus/i.test(s)) };
+  })()`);
   const hoverWant = pick.species + ' · ' + pick.label;
   gate('G6', 'Minimal Species Hover', g6.visible && g6.text === hoverWant && HOVER_RE.test(g6.text) && g6.children === 0 && g6.lines === 1 &&
-    g6.northUp.length === 0 && g6.titles === 0 && g6.svgTitles === 0,
-    `hover tag "${g6.text}" (expected "${hoverWant}", one line=${g6.lines === 1}, height ${g6.h.toFixed(0)}px); native title attrs over map ${g6.titles}${g6.titles ? ' [' + g6.titleList.join('; ').slice(0, 200) + ']' : ''}, SVG <title> ${g6.svgTitles}, "north up"/"map of the focus" texts ${g6.northUp.length}`, g6);
+    g6.northUp.length === 0 && g6.titles === 0,
+    `hover tag "${g6.text}" (expected "${hoverWant}", one line=${g6.lines === 1}); native title attrs in stand ${g6.titles}`, g6);
   if (W === 1920) await shot(cdp, '1920x1080-tree-hover.png');
 
-  // G7: real click on the rotated crown selects exactly that tree; inspector header uses the long label.
+  // G7: click the crown and confirm its long label in the inspector.
   await mouseAt(cdp, pick.x, pick.y, true);
-  await waitFor(cdp, `(async () => { const st = ${STORE}; return st.selectedId() !== null && !st.state.busy; })()`, 'selection');
+  await waitFor(cdp, `(async () => { const st = ${STORE}; return st.selectedId() === ${JSON.stringify(pick.id)} && !st.state.busy; })()`, 'selection');
   await waitFor(cdp, `document.querySelectorAll('#competition-content input[data-draft]').length >= 2`, 'competitors', 20000);
   const sel = await evaluate(cdp, `(async () => { const st = ${STORE}; const id = st.selectedId();
     return { id, label: st.treeLabel(id), header: document.getElementById('insp-id').textContent }; })()`);
@@ -450,13 +424,15 @@ async function runViewport(cdp, audit, spec) {
   // ---- G8 no completed-work clutter ------------------------------------------------------------------------------------
   const g8 = await evaluate(cdp, `(async () => { const st = ${STORE};
     const texts = ${VISIBLE_TEXTS(`document.getElementById('map-pane')`)};
-    const svgText = [...document.querySelectorAll('#map text')].map((t) => t.textContent);
-    const stumps = document.querySelectorAll('#crowns g.tree.s-Felled').length;
-    return { clutter: texts.filter((t) => /COMPLETED|HISTORY LOG/i.test(t)), svgClutter: svgText.filter((t) => /COMPLETED|HISTORY LOG/i.test(t)),
-      pills: document.querySelectorAll('#map [data-status-pill]').length, stumps, year: st.state.view.source.ecologicalYear }; })()`);
-  gate('G8', 'Zero Completed-Work Map Clutter', afterExec.length === 0 && g8.clutter.length === 0 && g8.svgClutter.length === 0 && g8.pills === 0 && g8.stumps >= comps.length,
-    `after Execute: ${afterExec.length} COMPLETED/HISTORY LOG texts in the map; after Advance to Year ${g8.year}: ${g8.clutter.length} visible + ${g8.svgClutter.length} SVG texts, ` +
-    `${g8.pills} status pills; ${g8.stumps} felled stumps drawn as symbols only`, g8);
+    const d = ${DIAG};
+    const stumps = d.deadwood.stumps.filter((item) => item.areaId === '${FOCUS_RACK}').map((item) => item.id);
+    return { clutter: texts.filter((t) => /COMPLETED|HISTORY LOG/i.test(t)),
+      workLabels: d.overlay.items.filter((item) => item.kind.startsWith('fell-') || item.kind.startsWith('prune-')),
+      stumps, year: st.state.view.source.ecologicalYear }; })()`);
+  gate('G8', 'Zero Completed-Work Stand Clutter', afterExec.length === 0 && g8.clutter.length === 0 &&
+    g8.workLabels.length === 0 && comps.every((id) => g8.stumps.includes(id)),
+    `after Execute: ${afterExec.length} COMPLETED/HISTORY LOG texts in the stand; after Advance to Year ${g8.year}: ${g8.clutter.length} texts, ` +
+    `${g8.workLabels.length} work labels and ${g8.stumps.length} stumps in the focused rack`, g8);
 }
 
 async function main() {
@@ -487,7 +463,7 @@ async function main() {
       }
       audit.issues.length = 0; audit.csp.length = 0; audit.bad.length = 0;
     }
-    // Single-rack focus (M): only the focused rack is drawn; it stays horizontal with its ruler and name, and a real crown click
+    // Single-rack focus (M): only the focused rack is drawn with its ruler, and a real crown click
     // still selects exactly that tree. (The engine's woodland builder needs at least two racks, so a one-rack woodland cannot be
     // created here; single-rack focus is the one-rack view a player can reach.) Reported, not one of the 8 gates.
     try {
@@ -498,14 +474,16 @@ async function main() {
       await setInspector(cdp, false);
       await waitReady(cdp, 'single-rack focus, inspector collapsed');
       const one = await evaluate(cdp, `(async () => { const st = ${STORE};
-        const crowns = [...document.querySelectorAll('#crowns g[data-tree-id]')];
-        let pickId = null, x = 0, y = 0;
-        for (const g of crowns) { const r = g.querySelector('circle.crown').getBoundingClientRect(); x = r.left + r.width / 2; y = r.top + r.height / 2;
-          const top = document.elementFromPoint(x, y); if (top && top.closest('g[data-tree-id]') === g && r.width > 10) { pickId = g.getAttribute('data-tree-id'); break; } }
-        const borders = [...document.querySelectorAll('#lane-borders [data-lane-border]')];
-        const outline = (borders[0] || document.getElementById('area-outline')).getBoundingClientRect();
-        return { racks: borders.length, w: outline.width, h: outline.height, labels: [...document.querySelectorAll('#ruler text')].map((t) => t.textContent),
-          names: [...document.querySelectorAll('#lane-labels .rack-name-pill')].map((g) => g.textContent), pickId, x, y, pickLabel: pickId ? st.treeLabel(pickId) : null }; })()`);
+        const d = ${DIAG};
+        const pointFor = (${standTreePoint});
+        const area = st.areaView(st.state.areaId);
+        for (const tree of area.trees.filter((t) => t.isLiving)) {
+          const point = pointFor(d, area.areaId, tree, document);
+          if (point) return { ...point, racks: d.counts.groundAreas, labels: d.management.ruler.majorLabelsM,
+            pickId: tree.treeId, pickLabel: st.treeLabel(tree.treeId) };
+        }
+        throw new Error('no clickable crown found in the focused rack');
+      })()`);
       let selected = null;
       if (one.pickId) {
         await mouseAt(cdp, one.x, one.y, true);
@@ -516,7 +494,7 @@ async function main() {
       await click(cdp, '#lane-mode-toggle');
       await waitFor(cdp, `(async () => { const st = ${STORE}; return !st.state.singleLaneMode && !st.state.busy; })()`, 'single-rack focus off');
       audit.collect();
-      info(`single-rack focus: ${one.racks} rack drawn, border ${one.w.toFixed(0)}x${one.h.toFixed(0)}px (w>h=${one.w > one.h}), rack names ${JSON.stringify(one.names)}, ` +
+      info(`single-rack focus: ${one.racks} rack drawn, ` +
         `ruler ${one.labels.join(', ')}; with the inspector collapsed, clicked ${one.pickLabel} → selected ${selected}, inspector re-expanded: ${treeExpands}; page errors ${audit.issues.length}`);
       summary.treeClickExpandsInspector = treeExpands;
       summary.singleRackFocus = { ...one, selected, pageErrors: audit.issues.slice(0, 3) };

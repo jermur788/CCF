@@ -841,7 +841,7 @@ async function fallbackRun() {
     const fb = await evaluate(cdp, `(async () => {
       const notice = document.getElementById('view25d-notice');
       return { text: notice.textContent, inPane: notice.parentElement.id === 'map-pane',
-        host: document.getElementById('view25d-host').children.length, toolsHidden: document.getElementById('view25d-tools').hidden, diag: \${DIAG} };
+        host: document.getElementById('view25d-host').children.length, toolsHidden: document.getElementById('view25d-tools').hidden, diag: ${DIAG} };
     })()`);
     check(/WebGL2 is required.*Reload this page/.test(fb.text) && fb.inPane && fb.host === 0 && fb.toolsHidden && fb.diag === null, 'MG12-06',
       'WebGL disabled: the viewport explains the WebGL2 requirement and how to retry');

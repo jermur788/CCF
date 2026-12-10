@@ -580,6 +580,8 @@ async function tenRackFixture(cdp) {
   await navigate(cdp, 'restore after the 10-rack fixture');
 }
 
+const clone = (x) => JSON.parse(JSON.stringify(x));
+
 async function oneRackFixture(cdp) {
   const realOv = await realJson('api/multi/stand');
   const realView = await realJson('api/multi/view');

@@ -298,7 +298,7 @@ async function startStandardWoodlandViaNewDialog(cdp, label) {
       blank: document.getElementById('workspace')?.getAttribute('data-blank-start') === 'true',
       standMounted: Boolean(document.querySelector('#view25d-host canvas')), busy: document.documentElement.classList.contains('busy') })`);
     if (st.confirm && st.open) await clickEl(cdp, '#woodland-confirm-discard');
-    else if (!st.open && !st.blank && st.crowns > 0 && !st.busy) break;
+    else if (!st.open && !st.blank && st.standMounted && !st.busy) break;
     if (Date.now() > deadline) throw new Error(label + ': New -> MA-1 did not draw a woodland ' + JSON.stringify(st));
     await sleep(150);
   }
@@ -1694,7 +1694,7 @@ async function runWorkshopPhase(cdp, audit) {
   audit.collect();
   check(audit.consoleIssues.length === 0 && audit.csp.length === 0 && audit.bad.length === 0,
     `W09 workshop phase ends with zero console / CSP / 404 / external issues after W07-W08 (console=${audit.consoleIssues.length}, CSP=${audit.csp.length}, bad=${JSON.stringify(audit.bad)})`);
-  telemetry.workshop.diagnostics = { w1, w2: { counts: w2.counts, deadwood: w2.deadwood, regen: w2.regen, snagLod: w2.snagLod, drawn: w2.drawn }, w4, w7, w8, mem };
+  telemetry.workshop.diagnostics = { w1, w2: { counts: w2.counts, deadwood: w2.deadwood, regen: w2.regen, snagLod: w2.snagLod, drawn: w2.drawn }, w4, w7, w8 };
 }
 
 (async () => {
