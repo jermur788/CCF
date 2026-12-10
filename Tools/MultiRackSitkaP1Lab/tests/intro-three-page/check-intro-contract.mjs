@@ -91,7 +91,7 @@ check('the title shade is decorative only and the "THE" / "FORESTER" parts are t
 check('intro.css carries the page 0 title lockup (owner-chosen option 3) and the shade behind it',
   css.includes('.pv .title0{position:absolute;z-index:2;left:5.2cqw;bottom:12cqw;margin:0;display:flex;flex-direction:column;align-items:flex-start;') &&
   css.includes('font-family:var(--news);font-weight:500;font-variation-settings:"opsz" 72;color:#F7EFD9;white-space:nowrap;') &&
-  css.includes('.pv .title0 .t-main{font-size:9.6cqw;line-height:.9;letter-spacing:-.022em;margin-top:.8cqw;white-space:normal;width:min-content}') && css.includes('.pv .title0 .t-kick{') && css.includes('.pv .title0 .t-sub{') &&
+  css.includes('.pv .title0 .t-main{font-size:8.64cqw;line-height:.9;letter-spacing:-.022em;margin-top:.8cqw;white-space:normal;width:min-content}') && css.includes('.pv .title0 .t-kick{') && css.includes('.pv .title0 .t-sub{') &&
   css.includes('.pv .title-screen::before{content:"";position:absolute;') && css.includes('pointer-events:none') &&
   css.includes('.pv .foot0{justify-content:flex-end}'));
 check('intro.js loads all four paintings by page number (0-3)',
@@ -171,7 +171,7 @@ check('intro.js converts paintings with FileReader.readAsDataURL', js.includes('
 // ---- assets: exact bytes and pinned hashes ----
 const assets = [
   // V2 art: the owner-chosen opening title painting and the age-and-height pages 1-3 (sizes and hashes in the build handoff).
-  ['art/ccf-intro-page-0-title-2560x1440.webp', 596974, '6b282d90bb96da4b82d29b1b3eeb4354f70bec7810ce29dc33b0b48cfd43c2c9', 'image/webp'],
+  ['art/ccf-intro-page-0-title-2560x1440.webp', 689346, 'cba3eb764eba3b9b2874ff83e7b8d999c7060992d062de1e35e8987972591b94', 'image/webp'],
   ['art/ccf-intro-page-1-2560x1440.webp', 527098, '3f874c6921472afe86cb0112ac984664c45f294c60e72ee0f87b129f62cd6fe2', 'image/webp'],
   ['art/ccf-intro-page-2-2560x1440.webp', 592166, 'ecce89a4118776bcefb444d61aeccac80c8d8b58bd562b02eba82122306f8224', 'image/webp'],
   ['art/ccf-intro-page-3-2560x1440.webp', 526232, 'e7a8c5e3c4de3704b9d4d71f552798fe40a30ae9cba2111f5282662b411d15fd', 'image/webp'],
