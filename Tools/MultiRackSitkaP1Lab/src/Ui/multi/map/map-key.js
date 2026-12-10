@@ -361,7 +361,7 @@ function baseLegendEntries(spec) {
     { key: 'crop', name: 'Retained Crop Tree · C', short: 'Crop · C', description: 'Double gold ring + white C on a dark disc', draw: () => legendUse('ccf-crop-tree', 1.6) },
     // Unified Woodland View: the green ring the stand view draws round every retained Habitat Tree, keyed with existing theme
     // tokens only (multi.css .legend-habitat-ring / -edge).
-    { key: 'habitat-tree', name: 'Retained Habitat Tree', short: 'Habitat', description: 'Green ring round the crown · kept for wildlife', draw: () => [
+    { key: 'habitat-tree', name: 'Retained Habitat Tree', short: 'Habitat', description: 'Ring round the crown · kept for wildlife', draw: () => [
       ...legendCrown('sessile-oak', 1.0),
       svg('circle', { class: 'legend-habitat-ring-edge', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.42 }),
       svg('circle', { class: 'legend-habitat-ring', cx: 0, cy: 0, r: 1.45, 'stroke-width': 0.28 })] },

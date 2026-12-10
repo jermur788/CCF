@@ -2,7 +2,7 @@
 // A lesson-agnostic state machine. It observes the engine state that main.js has just rendered, evaluates the active
 // step's read-only check, records one-way progress and draws the tutorial chrome from lesson data and engine readings.
 import { CHECKS, LATCHED_CHECK_IDS, WHOLE_WOODLAND_CHECK_IDS, buildPlantingWorkLog, buildWholeWoodlandEvidence, captureBaseline, checkIdsOf, completedPlantedBaseline, evaluateCheck, evidenceMatchesView, hasWholeWoodlandProvenance, isCheckable, plantingLogMatchesView, plantingLogWanted, progressFigures, rackIdsOf, reductionPercent, reviewTargetOf, thinningTotalReduction } from './checks.js';
-import { CHROME, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOnePlan } from './curriculum.js';
+import { CHROME, OPENING_CHOICES, isStartable, lessonById, renderCurriculumMenu, scenarioOneButton, scenarioOneComplete, scenarioOnePlan, scenarioOneReplayReady } from './curriculum.js';
 import { isStorageAvailable, lessonEntry, load, markStepComplete, reset, save } from './persistence.js';
 import { announce, applyPayload, clearAlert, currentFence, expandCompactLanePayload, fenceOfView, readOnlyPost, refreshMultiStandFrame, showBudgetExceeded, showGuardRefusal, showRefusal } from '../api.js';
 import { el, explainTrigger, fixed } from '../dom.js';
@@ -1140,19 +1140,38 @@ export function scenarioOneMenuState() {
 // unlock is kept in its own storage key, so it stays) and starts Stage 1 again on a fresh starter woodland.
 export function chooseScenarioOne() {
   if (!progress) return null;
-  // The plan is resolved first (Replay -> Stage 1 explicitly), then the five stage records are cleared.
+  // The plan is resolved first (Replay -> Stage 1 explicitly).
   const plan = scenarioOnePlan(progress);
+  const lesson = lessonById(plan.lessonId);
+  if (plan.freshStarter && lesson && lesson.starter) {
+    // Replay: a fresh Year-0 starter through the normal create path, whose unsaved-work guard applies. Nothing in tutorial
+    // progress changes until that new starter session exists (completePendingReplay); Cancel leaves everything as it was.
+    ui.pendingReplay = Object.freeze({ plan, fromSessionId: state.view ? state.view.sessionId : null });
+    createStarterQuietly({ ...lesson.starter, freshReplay: true });
+    return plan.lessonId;
+  }
+  applyScenarioOnePlan(plan);
+  const alreadyStarter = state.view && lesson && CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter || null });
+  if (lesson && lesson.starter && !alreadyStarter) createStarterQuietly(lesson.starter);
+  return plan.lessonId;
+}
+// Clears the records the plan names (Replay only) and starts its lesson.
+function applyScenarioOnePlan(plan) {
   for (const id of plan.clearLessonIds) delete progress.lessons[id];
-  const lessonId = plan.lessonId;
   progress.opening = 'guided';
   persist();
-  startLesson(lessonId);
-  const lesson = lessonById(lessonId);
-  const alreadyStarter = !plan.freshStarter && state.view && lesson && CHECKS.woodlandIsStarter(snapshotOf(state), { starter: lesson.starter || null });
-  // Replay: a fresh Year-0 starter through the normal create path (its unsaved-work guard applies; nothing is discarded
-  // without the player's confirmation).
-  if (lesson && lesson.starter && !alreadyStarter) createStarterQuietly(plan.freshStarter ? { ...lesson.starter, freshReplay: true } : lesson.starter);
-  return lessonId;
+  startLesson(plan.lessonId);
+}
+// Runs on every tutorial render: a pending Replay is applied once the fresh starter session is on screen.
+function completePendingReplay(st) {
+  const pending = ui.pendingReplay;
+  if (!pending || !st.view || st.view.sessionId === pending.fromSessionId) return false;
+  ui.pendingReplay = null; // any other new session (a Load, another woodland) also ends the pending Replay
+  const lesson = lessonById(pending.plan.lessonId);
+  const isStarter = Boolean(lesson && lesson.starter && CHECKS.woodlandIsStarter(snapshotOf(st), { starter: lesson.starter }));
+  if (!scenarioOneReplayReady(pending, st.view, isStarter)) return false;
+  applyScenarioOnePlan(pending.plan);
+  return true;
 }
 function browserStorage() {
   try { return window.localStorage; } catch { return null; }
@@ -1201,6 +1220,7 @@ function applyLensLimit(limit) {
 
 export function tutorialAfterRender(st) {
   if (!progress || !st.view) return;
+  completePendingReplay(st);
   maybeOpenOpening();
   const lesson = activeLesson();
   const entry = lesson ? lessonEntry(progress, lesson.lessonId) : null;

@@ -2313,7 +2313,7 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .demo1-builder .d1-sw { display: inline-block; width: .9rem; height: .55rem; border-radius: 2px; }
 .demo1-builder .d1-sw-rack { background: var(--interior); border: 1px dashed var(--map-rack-outline); }
 .demo1-builder .d1-sw-hedge { background: var(--panel-3); box-shadow: 0 0 0 1px var(--map-area-outline); }
-.demo1-builder .d1-sw-path { background: var(--muted); }
+.demo1-builder .d1-sw-path { background: var(--ruler-ink); box-shadow: 0 0 0 1px var(--muted); }
 /* Tree-count states: the calm 2,500-3,000 note uses gold and the notice tokens; above 3,000 (Create disabled) uses the alert tokens. */
 .demo1-builder .d1-note { margin: 0; min-height: 1.1em; padding: 0 .1rem; border-radius: 8px; color: var(--muted); font-size: .78rem; }
 .demo1-builder .d1-note[data-tone="near"] { padding: .3rem .55rem; border: 1px solid var(--notice-line); border-left: 3px solid var(--gold); background: var(--notice-bg); color: var(--notice-text); }
@@ -2333,8 +2333,8 @@ dialog.demo1-builder[open] { display: flex; flex-direction: column; gap: 12px; }
 .d1-plan .d1-plan-rackline.is-entrance { stroke: var(--map-rack-outline-active); stroke-opacity: 1; }
 .d1-plan .d1-plan-hedge-edge { fill: none; stroke: var(--map-area-outline); stroke-linejoin: round; stroke-linecap: round; }
 .d1-plan .d1-plan-hedge { fill: none; stroke: var(--panel-3); stroke-linejoin: round; stroke-linecap: round; }
-.d1-plan .d1-plan-path { fill: var(--muted); }
-.d1-plan .d1-plan-post { fill: var(--map-area-outline); }
+.d1-plan .d1-plan-path { fill: var(--ruler-ink); }
+.d1-plan .d1-plan-post { fill: var(--map-grid-label); }
 .d1-plan .d1-plan-label { fill: var(--rack-pill-text); stroke: var(--rack-pill-bg); paint-order: stroke; stroke-linejoin: round; font-family: var(--font-body); font-weight: 700; }
 .d1-plan .d1-plan-dim { fill: var(--map-grid-label); stroke: var(--map-label-halo); paint-order: stroke; stroke-linejoin: round; font-family: var(--font-body); font-weight: 700; }
 /* Map Key (Unified Woodland View): Habitat Tree ring = a --panel-3 green band on a light --muted edge; Crop candidate = --crop. */

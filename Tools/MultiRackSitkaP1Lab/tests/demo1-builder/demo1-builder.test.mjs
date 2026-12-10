@@ -207,7 +207,7 @@ await check('U03 flag false: locked until Scenario 1 is finished, then unlocked 
   assert.equal(readBuilderUnlocked(storage), true);
   // Replaying Scenario 1 clears only the five stage records; the unlock key is separate and stays.
   const runner = srcOf('tutorial/runner.js');
-  assert.match(runner, /const plan = scenarioOnePlan\(progress\);\n  for \(const id of plan\.clearLessonIds\) delete progress\.lessons\[id\];/);
+  assert.match(runner, /function applyScenarioOnePlan\(plan\) \{\n  for \(const id of plan\.clearLessonIds\) delete progress\.lessons\[id\];/);
   assert.ok(!/removeItem\(DEMO1_UNLOCK_STORAGE_KEY/.test(runner + srcOf('tutorial/persistence.js')), 'nothing ever removes the unlock');
   // Blocked storage with the flag false: stays locked, never throws.
   assert.equal(builderUnlockState(blockedStorage, false).unlocked, false);
@@ -516,8 +516,8 @@ await check('R1 Replay resolves to Stage 1 with a fresh starter, never the still
   const cont = curriculum.scenarioOnePlan({ activeLessonId: ids[2], lessons: { [ids[0]]: { completed: true }, [ids[1]]: { completed: true }, [ids[2]]: { completed: false, completedStepIds: ['a'] } } });
   assert.deepEqual([cont.lessonId, cont.freshStarter, cont.clearLessonIds.length], [ids[2], false, 0]);
   const runner = srcOf('tutorial/runner.js');
-  assert.match(runner, /const lessonId = plan\.lessonId;/);
-  assert.match(runner, /createStarterQuietly\(plan\.freshStarter \? \{ \.\.\.lesson\.starter, freshReplay: true \} : lesson\.starter\)/);
+  assert.match(runner, /const lesson = lessonById\(plan\.lessonId\);/);
+  assert.match(runner, /createStarterQuietly\(\{ \.\.\.lesson\.starter, freshReplay: true \}\);/);
   assert.match(runner, /if \(!starter\.freshReplay && CHECKS\.woodlandIsStarter\(snapshotOf\(state\), \{ starter \}\)\) return;/, 'Replay skips the same-recipe early return');
   assert.ok(!/freshReplay[^\n]*body|body[^\n]*freshReplay/.test(runner), 'the flag is never posted');
   assert.match(runner, /if \(state\.hasUnsavedProgress === true\) \{\n    await createStarterWoodland\(starter\);/, 'the unsaved-work guard still applies');
@@ -617,6 +617,175 @@ await check('R6 player copy says "racks": out-of-range values are caught before 
   const js = srcOf('dialogs/woodland.js');
   assert.match(js, /const invalid = demo1ValidateForm\(demo1\.form, demo1\.options\);/);
   assert.match(js, /refusal = t\.refusal \? \{ message: demo1RefusalText\(t\.refusal, demo1\.options\) \} : null;/);
+});
+
+// =========================================================================================================================
+// F. Repair 2 (independent re-review NEEDS CHANGES on aef4fb8c)
+// =========================================================================================================================
+// The sweep terms (Repair 2, N1): any of these in Demo 1 player text is a failure.
+const MONEY_TERMS = /quote|quoted|€|\bEUR\b|\beuros?\b|\bcosts?\b|\bcash\b|\bmoney\b|\bprices?\b|\bfees?\b|contractor|budget|income|revenue|per hour|\/h\b/i;
+const discovery = await import(new URL('encyclopedia/discovery.js', multiUrl).href);
+const topicsMod = await import(new URL('encyclopedia/topics.js', multiUrl).href);
+const textOf = (value) => JSON.stringify(value);
+
+await check('R7 Demo 1 text sweep: no money, quote or currency wording on the gated surfaces; Scenario 2+ keeps its wording', () => {
+  // Work Plan ? explanation follows the scope.
+  const gate = store.EXPLANATIONS['work-plan-gate'].body;
+  assert.ok(!MONEY_TERMS.test(gate) && /Mark → Review → Approve → Execute → Advance Time/.test(gate), 'Work Plan ? text: ' + gate);
+  assert.equal('Every action follows ' + store.workPlanCopy('scenario-2').stages.join(' → ') + ' → Advance Time.',
+    'Every action follows Mark → Quote → Approve → Execute → Advance Time.', 'Scenario 2+ keeps the original wording');
+  // Encyclopedia: Demo 1 variant has no money / quote / contractor topic text; the unscoped data is unchanged.
+  discovery.setTopicScope('demo1');
+  try {
+    const ids = discovery.allTopicIds();
+    assert.ok(!ids.includes('harvesting-lens') && !ids.includes('habitat-lens') && ids.includes('work-plans'), 'Demo 1 topic list');
+    for (const id of ids) {
+      const t = discovery.topicById(id);
+      const hit = textOf([t.title, t.summary, t.keywords, t.levels]).match(MONEY_TERMS);
+      assert.ok(!hit, id + ' still says "' + (hit && hit[0]) + '"');
+      assert.ok(t.related.every((r) => ids.includes(r)), id + ' links only to visible topics');
+    }
+    assert.equal(discovery.topicById('work-plans').title, 'Work Plans (Mark → Review → Approve → Execute)');
+    assert.equal(discovery.topicById('harvesting-lens'), null);
+  } finally {
+    discovery.setTopicScope(null);
+  }
+  assert.equal(discovery.topicById('work-plans').title, 'Work Plans (Mark → Quote → Approve → Execute)', 'Scenario 2+ topic unchanged');
+  assert.ok(/€2,500 minimum job fee/.test(textOf(discovery.topicById('work-plans'))) && discovery.allTopicIds().length === 18, 'nothing deleted');
+  assert.ok(topicsMod.TOPICS.some((t) => t.id === 'harvesting-lens'), 'Harvesting topic kept for Scenario 2+');
+  assert.match(srcOf('encyclopedia/panel.js'), /setTopicScope\(isDemo1Scope\(\) \? 'demo1' : null\);/);
+  // Scenario 1, controls and the Scenario 1 curriculum note.
+  const s1 = curriculum.LESSONS.filter((l) => l.scenarioId === 'scenario-1' || l.lessonId === 'controls')
+    .flatMap((l) => [l.title, l.blurb, l.intro, ...(l.steps || []).flatMap((st) => [st.prompt, st.note, st.how, st.why])]).filter(Boolean).join('\n');
+  const lessonHit = s1.match(MONEY_TERMS);
+  assert.ok(!lessonHit, 'Scenario 1 / controls copy: "' + (lessonHit && s1.slice(Math.max(0, lessonHit.index - 40), lessonHit.index + 20)) + '"');
+  assert.ok(!MONEY_TERMS.test(textOf(curriculum.CHROME.scenarios ? curriculum.CHROME.scenarios['scenario-1'] : '')), 'Scenario 1 menu note');
+  // ? shortcuts card: the Money reset clause is Demo-1-hidden markup; the rest of the note is clean.
+  const html = srcOf('multi.html');
+  const note = (html.match(/Keys work outside text fields[^<]*(?:<span data-scope-hide="demo1">[^<]*<\/span>)?[^<]*/) || [''])[0];
+  assert.ok(note.includes('<span data-scope-hide="demo1">, Money reset</span>'), 'Money reset is scoped');
+  assert.ok(!MONEY_TERMS.test(note.replace(/<span data-scope-hide="demo1">[^<]*<\/span>/, '')), 'the visible Demo 1 note has no money word');
+  // Code paths that Demo 1 reaches with Money off.
+  const wp = srcOf('panels/work-plan.js');
+  assert.match(wp, /\(scopeShowsMoney\(\) \? ' · quote frozen' : ''\)/, 'approved line: no quote in Demo 1');
+  assert.match(wp, /scopeShowsMoney\(\) \? 'Light, seed, regeneration, site and money are unavailable in this woodland\.'\n\s*: 'Light, seed, regeneration and site readings are unavailable in this woodland\.'/);
+  const th = srcOf('panels/time-history.js');
+  assert.match(th, /\} else if \(scopeShowsMoney\(\)\) \{\n\s*\/\/ Repair 2[^\n]*\n\s*facts\.push\(\['Timber and cash', 'Not recorded \(Money Off\)'\]\);/);
+  assert.match(th, /\.filter\(\(item\) => scopeShowsMoney\(\) \|\| item\.fieldKey !== 'FinancialLedger'\)/);
+  assert.match(th, /\(scopeShowsMoney\(\) \? t\.deadwoodNote \+ ' ' : ''\) \+ t\.wholeWoodlandNote/);
+  for (const [file, src] of [['api.js', srcOf('api.js')], ['commands.js', srcOf('commands.js')], ['panels/fell-draft.js', srcOf('panels/fell-draft.js')], ['panels/work-plan.js', wp]]) {
+    assert.ok(!/'[^'\n]*payload budget[^'\n]*'|Payload budget exceeded|transport budget/.test(src), file + ' size-limit alerts use plain words');
+  }
+});
+
+// ---- N2: contrast from the live theme tokens ----------------------------------------------------------------------------
+function themeTokens(cssText) {
+  const blocks = [...cssText.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
+  const decls = (body) => Object.fromEntries([...body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+  const base = {};
+  for (const b of blocks) if (b.sel === ':root') Object.assign(base, decls(b.body));
+  const themed = (name) => {
+    const out = { ...base };
+    for (const b of blocks) if (b.sel.split(',').map((x) => x.trim()).includes('html[data-theme="' + name + '"]')) Object.assign(out, decls(b.body));
+    return out;
+  };
+  return { 'mist-ink': themed('mist-ink'), ink: themed('ink'), 'spruce-forest': themed('spruce-forest'), 'dark-graphite': themed('dark-graphite') };
+}
+function colourOf(tokens, value, depth = 0) {
+  const v = String(value).trim();
+  const ref = v.match(/^var\((--[\w-]+)\)$/);
+  if (ref) { assert.ok(depth < 8 && tokens[ref[1]] !== undefined, 'token ' + ref[1] + ' defined'); return colourOf(tokens, tokens[ref[1]], depth + 1); }
+  let m = v.match(/^#([0-9a-f]{6})$/i);
+  if (m) return [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4, 6), 16), 1];
+  m = v.match(/^#([0-9a-f]{3})$/i);
+  if (m) return [...m[1]].map((c) => parseInt(c + c, 16)).concat(1);
+  m = v.match(/^rgba?\(([^)]+)\)$/i);
+  if (m) { const p = m[1].split(',').map((x) => parseFloat(x)); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; }
+  throw new Error('not a solid colour: ' + v);
+}
+const over = (fg, bg, alpha) => { const a = (alpha === undefined ? 1 : alpha) * fg[3]; return [0, 1, 2].map((i) => fg[i] * a + bg[i] * (1 - a)).concat(1); };
+const lum = (c) => { const f = (x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+// The token a CSS rule paints with, read from the rule itself so the check follows multi.css.
+function ruleToken(cssText, selector, prop) {
+  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = cssText.match(new RegExp(esc + '\\s*\\{[^}]*?\\b' + prop + ':\\s*var\\((--[\\w-]+)\\)'));
+  assert.ok(m, selector + ' ' + prop + ' uses a theme token');
+  return 'var(' + m[1] + ')';
+}
+export function demo1ContrastTable(cssText) {
+  const themes = themeTokens(cssText);
+  const T = (sel, prop) => ruleToken(cssText, sel, prop);
+  const rows = [];
+  for (const [theme, tk] of Object.entries(themes)) {
+    const c = (v) => colourOf(tk, v);
+    const ground = c(T('.d1-plan .d1-plan-ground', 'fill'));
+    const floor = c(T('.d1-plan .d1-plan-floor', 'fill'));
+    const keyGround = c('var(--interior)'); // .legend .swatch-ground
+    const add = (element, kind, ratio) => rows.push({ theme, element, kind, ratio: Math.round(ratio * 100) / 100 });
+    add('plan entrance path', 'graphic', contrast(c(T('.d1-plan .d1-plan-path', 'fill')), ground));
+    add('plan gateway posts', 'graphic', contrast(c(T('.d1-plan .d1-plan-post', 'fill')), ground));
+    add('plan hedgerow (band or edge)', 'graphic', Math.max(contrast(c(T('.d1-plan .d1-plan-hedge', 'stroke')), ground), contrast(c(T('.d1-plan .d1-plan-hedge-edge', 'stroke')), ground)));
+    add('plan boundary on floor', 'graphic', contrast(c(T('.d1-plan .d1-plan-floor', 'stroke')), floor));
+    add('plan rack centre line', 'graphic', contrast(over(c(T('.d1-plan .d1-plan-rackline', 'stroke')), floor, 0.55), floor));
+    add('plan entrance rack line', 'graphic', contrast(c(T('.d1-plan .d1-plan-rackline.is-entrance', 'stroke')), floor));
+    const pill = over(c(T('.d1-plan .d1-plan-label', 'stroke')), floor);
+    add('plan rack numbers (on pill halo)', 'text', contrast(c(T('.d1-plan .d1-plan-label', 'fill')), pill));
+    const halo = over(c(T('.d1-plan .d1-plan-dim', 'stroke')), ground);
+    add('plan dimension labels (on halo)', 'text', contrast(c(T('.d1-plan .d1-plan-dim', 'fill')), halo));
+    add('Map Key Habitat Tree ring (band or edge)', 'graphic', Math.max(contrast(c(T('.legend-habitat-ring', 'stroke')), keyGround), contrast(c(T('.legend-habitat-ring-edge', 'stroke')), keyGround)));
+    add('Map Key Crop candidate ring', 'graphic', contrast(c(T('.legend-candidate-ring.is-crop', 'stroke')), keyGround));
+    add('Map Key Habitat candidate ring', 'graphic', contrast(c(T('.legend-candidate-ring.is-habitat', 'stroke')), keyGround));
+  }
+  return rows;
+}
+
+await check('R8 plan and Map Key contrast in all four themes: graphics >= 3:1, text >= 4.5:1 (computed from multi.css tokens)', () => {
+  const rows = demo1ContrastTable(css);
+  assert.equal(rows.length, 44, '11 elements x 4 themes');
+  const low = rows.filter((r) => r.ratio < (r.kind === 'text' ? 4.5 : 3));
+  assert.deepEqual(low, [], 'below threshold: ' + JSON.stringify(low));
+  // The previous path token really was invisible in the default theme: the guard catches it.
+  const old = css.replace('.d1-plan .d1-plan-path { fill: var(--ruler-ink); }', '.d1-plan .d1-plan-path { fill: var(--muted); }');
+  assert.ok(demo1ContrastTable(old).some((r) => r.theme === 'mist-ink' && r.element === 'plan entrance path' && r.ratio < 1.1), 'old --muted path ~1.00:1 in mist-ink');
+  console.log('  contrast table: ' + JSON.stringify(rows.map((r) => [r.theme, r.element, r.ratio])));
+});
+
+await check('R9 Replay changes no tutorial progress until the fresh starter session exists (Cancel keeps everything)', () => {
+  const pending = { plan: curriculum.scenarioOnePlan({ lessons: Object.fromEntries(curriculum.scenarioOneLessonIds().map((id) => [id, { completed: true }])) }), fromSessionId: 'old' };
+  assert.equal(curriculum.scenarioOneReplayReady(pending, { sessionId: 'old', source: { ecologicalYear: 2 } }, true), false, 'guard cancelled: same session, nothing applied');
+  assert.equal(curriculum.scenarioOneReplayReady(pending, { sessionId: 'new', source: { ecologicalYear: 0 } }, true), true, 'fresh starter at Year 0: apply');
+  assert.equal(curriculum.scenarioOneReplayReady(pending, { sessionId: 'new', source: { ecologicalYear: 0 } }, false), false, 'another woodland: never apply');
+  assert.equal(curriculum.scenarioOneReplayReady(pending, { sessionId: 'new', source: { ecologicalYear: 3 } }, true), false, 'not Year 0: never apply');
+  assert.equal(curriculum.scenarioOneReplayReady(null, { sessionId: 'new', source: { ecologicalYear: 0 } }, true), false);
+  const runner = srcOf('tutorial/runner.js');
+  const choose = runner.slice(runner.indexOf('export function chooseScenarioOne() {'), runner.indexOf('// Clears the records the plan names'));
+  const replayBranch = choose.slice(choose.indexOf('if (plan.freshStarter && lesson && lesson.starter) {'), choose.indexOf('return plan.lessonId;') + 21);
+  assert.ok(replayBranch.length > 50 && !/delete progress\.lessons|startLesson|persist\(\)|applyScenarioOnePlan/.test(replayBranch), 'the Replay branch itself changes no progress');
+  assert.match(replayBranch, /ui\.pendingReplay = Object\.freeze\(\{ plan, fromSessionId: state\.view \? state\.view\.sessionId : null \}\);/);
+  assert.match(runner, /if \(!scenarioOneReplayReady\(pending, st\.view, isStarter\)\) return false;\n  applyScenarioOnePlan\(pending\.plan\);/);
+  assert.match(runner, /export function tutorialAfterRender\(st\) \{\n  if \(!progress \|\| !st\.view\) return;\n  completePendingReplay\(st\);/);
+});
+
+await check('R10 builder number boxes: an empty or partial entry stays as typed (never "0"); it settles only on change', () => {
+  assert.ok(Number.isNaN(store.demo1ParseEntry('')) && Number.isNaN(store.demo1ParseEntry('   ')) && Number.isNaN(store.demo1ParseEntry(null)), 'empty reads as NaN, not 0');
+  assert.equal(store.demo1ParseEntry('08'), 8);
+  assert.equal(store.demo1NormaliseEntry('', 30, 120, 60), 60, 'left empty: back to the last good value');
+  assert.equal(store.demo1NormaliseEntry('abc', 2, 8, 3), 3);
+  assert.equal(store.demo1NormaliseEntry('150', 30, 120, 60), 120, 'clamped into Core bounds');
+  assert.equal(store.demo1NormaliseEntry('1', 2, 8, 3), 2);
+  assert.equal(store.demo1NormaliseEntry('72.6', 30, 120, 60), 73);
+  // While typing, the empty entry gets the plain-words range hint (Create waits).
+  const o = { minSideM: 30, maxSideM: 120, minRackCount: 2, maxRackCount: 8, minSeed: 1, maxSeed: 100000000 };
+  assert.equal(store.demo1ValidateForm({ widthM: '', lengthM: 80, rackCount: 3, seed: 5 }, o).message, 'Width must be a whole number of metres between 30 and 120.');
+  const js = srcOf('dialogs/woodland.js');
+  assert.match(js, /function d1Number\(id\) \{\n  return demo1ParseEntry\(byId\(id\)\.value\);\n\}/);
+  assert.match(js, /if \(t\.type === 'range'\) setDemo1Pair\(pair, value\);\n\s*else if \(Number\.isFinite\(value\)\) \{ const range = byId\(pair \+ '-range'\); if \(range\) range\.value = String\(value\); \}/,
+    'typing in a box never rewrites that box');
+  assert.match(js, /else onDemo1BoxSettled\(event\);/);
+  assert.match(js, /const value = demo1NormaliseEntry\(t\.value, min, max, lastGood\);/);
+  assert.match(js, /if \(ok\) demo1\.lastGood = request;/, 'the last good values follow every accepted preview');
+  assert.match(srcOf('encyclopedia/panel.js'), /\.map\(\(topic\) => topicById\(topic\.id\)\)\.filter\(Boolean\);/, 'the topic list reads the scoped titles');
 });
 
 console.log('demo1-builder: ' + passed + ' passed, ' + failed + ' failed');

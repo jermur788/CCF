@@ -69,6 +69,13 @@ export function scenarioOnePlan(progress) {
   }
   return Object.freeze({ mode: 'continue-or-start', lessonId: scenarioOneTarget(progress), clearLessonIds: Object.freeze([]), freshStarter: false });
 }
+// Replay is pending until its fresh starter woodland exists (Repair 2, N3): the stage records are cleared only when the view
+// shows a NEW session that is the Scenario 1 starter at Year 0. Cancelling the unsaved-work guard keeps the old session, so
+// nothing is reset. Pure: the runner passes the pending record, the view and whether the view is the starter recipe.
+export function scenarioOneReplayReady(pending, view, isStarter) {
+  if (!pending || !view || view.sessionId === pending.fromSessionId) return false;
+  return Boolean(isStarter) && Boolean(view.source) && view.source.ecologicalYear === 0;
+}
 // Start / Continue / Replay, with the stage number to resume.
 export function scenarioOneButton(progress) {
   const ids = scenarioOneLessonIds();
@@ -140,7 +147,7 @@ export const CHROME = Object.freeze({
   quickStartHeading: 'Quick start',
   scenarios: Object.freeze({
     'scenario-1': Object.freeze({ title: 'Scenario 1: Inherited Sitka Plantation',
-      note: 'Five stages over 50 years on a small two-rack Sitka spruce plot. Pure forestry: Money is off. Start any stage at any time.' }),
+      note: 'Five stages over 50 years on a small two-rack Sitka spruce plot. Pure forestry. Start any stage at any time.' }),
     'scenario-2': Object.freeze({ title: 'Scenario 2: Working Mixed Forest', note: 'Planned—not available yet.' }),
     'scenario-3': Object.freeze({ title: 'Scenario 3: New Farm Woodland', note: 'Planned—not available yet.' }),
   }),

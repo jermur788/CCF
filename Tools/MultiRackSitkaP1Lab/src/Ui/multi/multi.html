@@ -513,7 +513,7 @@
           <button type="button" id="menu-open" class="st-menu" aria-label="Menu: return to the Starting Menu" title="Menu"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></button>
           <p id="status-woodland-name" class="st-name"></p>
           <p class="st-item year-chip"><span class="year-word st-label">Year</span> <strong id="year-value">–</strong></p>
-          <p id="status-cash" class="st-item" hidden><span class="st-label">Cash</span> <strong id="status-cash-value">–</strong></p>
+          <p id="status-cash" class="st-item" hidden data-scope-hide="demo1"><span class="st-label">Cash</span> <strong id="status-cash-value">–</strong></p>
           <p id="status-hours" class="st-item" hidden><span class="st-label">Time</span> <strong id="status-hours-value">–</strong></p>
           <p id="stand-chip" class="st-item stand-chip">Avg diameter – · Basal area –</p>
           <button type="button" id="alert-badge" class="st-alert" aria-controls="alert" aria-expanded="false" hidden><span aria-hidden="true">⚠</span> <span id="alert-badge-count">0</span></button>
@@ -1065,7 +1065,7 @@
             <div id="approved-areas" class="plan-racks"></div>
             <p class="small-note">One shared plan. Each rack’s tree IDs and outcomes remain separate.</p>
           </div>
-          <details id="plan-quote-details" class="more plan-quote-details" hidden>
+          <details id="plan-quote-details" class="more plan-quote-details" hidden data-scope-hide="demo1">
             <summary>Quote details · labour, materials, retained timber and timber grades</summary>
             <section id="economy-quote-panel" class="economy-quote" aria-labelledby="economy-quote-heading" hidden>
               <div class="ref-top">
@@ -1650,7 +1650,7 @@
 
 <dialog id="shortcuts-dialog" class="shortcuts-dialog" aria-labelledby="shortcuts-title">
   <h2 id="shortcuts-title">Mouse and keyboard controls</h2>
-  <p class="small-note">Keys work outside text fields, dropdowns, and dialogs. Destructive or commitment actions (Approve, Execute, Advance Year, Skip to Review, New Woodland, Load Save, Money reset) intentionally have zero unguarded keyboard shortcuts. Confirmation dialogs open on Cancel, and Esc cancels them.</p>
+  <p class="small-note">Keys work outside text fields, dropdowns, and dialogs. Destructive or commitment actions (Approve, Execute, Advance Year, Skip to Review, New Woodland, Load Save<span data-scope-hide="demo1">, Money reset</span>) intentionally have zero unguarded keyboard shortcuts. Confirmation dialogs open on Cancel, and Esc cancels them.</p>
   <table class="shortcuts-table">
     <caption class="sr-only">Available safe mouse and keyboard controls</caption>
     <thead>

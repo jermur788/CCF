@@ -307,7 +307,7 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
         result.refused = { treeId, code: outcome.payload.refusal.code, message: outcome.payload.refusal.message };
         await publishAfterReply(outcome.payload);
       } else if (outcome.kind === 'budget') {
-        result.unconfirmed = { treeId, budget: true, detail: 'the reply exceeded the active payload budget (HTTP 503) ' +
+        result.unconfirmed = { treeId, budget: true, detail: 'the reply exceeded the active size limit (HTTP 503) ' +
           'after the request reached the engine; the order may have been added' };
       } else if (outcome.kind === 'guard') {
         result.guard = { treeId, status: outcome.status, code: outcome.error.code, message: outcome.error.message };

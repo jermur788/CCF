@@ -53,7 +53,7 @@ export const LESSON = Object.freeze({
   title: 'Stage 1: First Thinning & Habitat Trees',
   chapterLabel: 'Stage 1',
   blurb: 'Year 0 to 4. Read both racks, choose your first Crop Trees and the rivals crowding them, keep a Habitat Tree or two for wildlife, carry out a first gentle thinning and watch the woodland respond.',
-  intro: 'Scenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees, all planted together and now crowded. Money is switched off, so every choice here is about the trees. In this first stage you will learn to move around the map, read the stand numbers, pick a first Crop Tree and the rivals crowding it, keep a tree or two for wildlife, then carry out one gentle thinning and step forward to Year 4. As a rough guide, conifer Crop Trees end up about 10 to 12 metres apart, which is about 12 to 16 Crop Trees here once the stand is mature. You choose the trees: there is no single right cut.',
+  intro: 'Scenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees, all planted together and now crowded. This scenario is pure forestry, so every choice here is about the trees. In this first stage you will learn to move around the map, read the stand numbers, pick a first Crop Tree and the rivals crowding it, keep a tree or two for wildlife, then carry out one gentle thinning and step forward to Year 4. As a rough guide, conifer Crop Trees end up about 10 to 12 metres apart, which is about 12 to 16 Crop Trees here once the stand is mature. You choose the trees: there is no single right cut.',
   starter: STARTER,
   simplify: Object.freeze({ chapter: 1 }),
   // Locked owner rule (UI Redesign Slice 2): the thinning stages show only the lenses they teach.
@@ -236,7 +236,7 @@ export const STAGE_2 = Object.freeze({
   title: 'Stage 2: Second Thinning & Building Stability',
   chapterLabel: 'Stage 2',
   blurb: 'Year 4 to 8. See how your first Crop Tree has grown, learn the quick marking controls, and carry out a second gentle crown thinning that spreads Crop Trees across both racks.',
-  intro: 'Four years on, the canopy is closing in again. In this stage you will compare your first Crop Tree with how it started, then learn a faster way to work: step through the engine’s suggested trees, mark the selected tree as a Crop Tree with a right-click anywhere on the map, tick its rivals with the number keys and add them to the Fell Plan with Spacebar. You will then spread your Crop Trees across both racks with a second gentle thinning and step forward to Year 8. Money is still off.',
+  intro: 'Four years on, the canopy is closing in again. In this stage you will compare your first Crop Tree with how it started, then learn a faster way to work: step through the engine’s suggested trees, mark the selected tree as a Crop Tree with a right-click anywhere on the map, tick its rivals with the number keys and add them to the Fell Plan with Spacebar. You will then spread your Crop Trees across both racks with a second gentle thinning and step forward to Year 8.',
   starter: STARTER,
   simplify: Object.freeze({ chapter: 1 }),
   lenses: Object.freeze(['woodland']),

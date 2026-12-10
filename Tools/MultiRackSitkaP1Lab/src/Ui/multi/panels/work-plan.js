@@ -642,7 +642,8 @@ import { rootKey, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackName, RE
       ? plan.orders.length + ' approved · still standing'
       : workTotals(plan.orders.length, approvedP.length, approvedC.length, approvedPl) + ' approved · nothing executed yet';
     byId('approved-sub').textContent = 'Execution has not happened. Year remains ' + view.source.ecologicalYear + ' · approved in year ' + plan.source.ecologicalYear + '.';
-    statusBox.textContent = 'Approved · ' + plural(approvedCount, 'order', 'orders') + ' · quote frozen · approved in Year ' +
+    // Repair 2: Demo 1 has no quote, so the approved line says nothing about one.
+    statusBox.textContent = 'Approved · ' + plural(approvedCount, 'order', 'orders') + (scopeShowsMoney() ? ' · quote frozen' : '') + ' · approved in Year ' +
       plan.source.ecologicalYear + ' · Execute keeps the year at ' + view.source.ecologicalYear + verdict;
     statusBox.setAttribute('data-plan-state', 'approved');
     const approvedEmpty = [];
@@ -756,7 +757,7 @@ import { rootKey, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackName, RE
         parts.push('Compact view shows the most recent tail only; open History in the header for all ' + state.totalRecordedYears + ' recorded years.');
       }
       if (state.payloadBudgetExceeded) {
-        parts.push('Notice: this view payload exceeded the 512 KiB / 150 KiB transport budget (see server log).');
+        parts.push('Notice: this view payload exceeded the 512 KiB / 150 KiB transport size limit (see server log).');
       }
       truncNote.textContent = parts.join(' ');
     }
@@ -766,7 +767,7 @@ import { rootKey, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackName, RE
       if (state.historyTruncated && hasAdvancedYear) {
         const count = state.totalRecordedYears > 0 ? state.totalRecordedYears : (view.source.ecologicalYear + 1);
         latest.replaceChildren(el('p', { class: 'small-note' },
-          'Compact view omits annual history rows to stay within payload budget; open History in the header to inspect all ' +
+          'Compact view omits annual history rows to stay within the size limit; open History in the header to inspect all ' +
           plural(count, 'recorded year', 'recorded years') + '.'));
       } else if (hasAdvancedYear) {
         const count = state.totalRecordedYears > 0 ? state.totalRecordedYears : (view.source.ecologicalYear + 1);
@@ -870,7 +871,8 @@ import { rootKey, scopeShowsMoney, workPlanCopy, treeIn, treeLabel, rackName, RE
         : 'Fallen log symbols show where trees died. Their direction is illustrative.'),
     ] : []));
     byId('details-note').textContent = readout === 'unavailable' ? READINGS_UNAVAILABLE :
-      readout === 'legacy' ? 'Light, seed, regeneration, site and money are unavailable in this woodland.' :
+      readout === 'legacy' ? (scopeShowsMoney() ? 'Light, seed, regeneration, site and money are unavailable in this woodland.'
+        : 'Light, seed, regeneration and site readings are unavailable in this woodland.') :
         'Saving keeps this woodland in a named slot on this computer.';
     byId('facts').replaceChildren(
       pair('Experiment', e.experimentId), pair('Badge', hooks.experimentBadgeText(), 'wide'),

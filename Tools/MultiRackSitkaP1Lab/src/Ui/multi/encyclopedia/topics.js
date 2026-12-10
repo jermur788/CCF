@@ -49,6 +49,44 @@ export const ENCYCLOPEDIA_TEXT = Object.freeze({
   dockReading: 'Waiting while you read',
 });
 
+// Scope variants (Repair 2). Pure data: which topics a scope hides, and exact text swaps for the topics it keeps, applied by
+// encyclopedia/discovery.js setTopicScope. Demo 1 (Scenario 1, Free Play, Demo 1 Woodland Builder) is pure forestry: no
+// money, quotes, contractor costs or felling destinations, and no Harvesting / Habitat lens (Scenario 2+). A swap to '' drops
+// that paragraph, heading or list item. Nothing is deleted: Scenario 2+ reads the original topics unchanged.
+export const TOPIC_SCOPES = Object.freeze({
+  demo1: Object.freeze({
+    hidden: Object.freeze(['harvesting-lens', 'habitat-lens']),
+    topics: Object.freeze({
+      'work-plans': Object.freeze({
+        title: 'Work Plans (Mark → Review → Approve → Execute)',
+        keywords: Object.freeze(['work plan', 'plan', 'mark', 'review', 'approve', 'execute', 'pending', 'approved']),
+        related: Object.freeze(['crown-thinning', 'crop-trees', 'extraction-racks']),
+        swaps: Object.freeze([
+          Object.freeze(['Quote: read the contractor cost and the timber value before you commit.',
+            'Review: read the listed trees and the projected change in basal area before you commit.']),
+          Object.freeze(['Felling choices', '']),
+          Object.freeze(['Each tree to fell can be set to Sell & Extract, Keep for Own Use or Leave as Deadwood.', '']),
+          Object.freeze(['Costs', '']),
+          Object.freeze(['Commercial contractor felling carries a €2,500 minimum job fee in this game, so a very small cut can make a loss. Grouping work into one worthwhile visit avoids paying the minimum again and again.', '']),
+          Object.freeze(['The quote and timber figures are worked out by the simulator from each tree’s measurements; the page only displays them.',
+            'The projected basal area and every tree figure are worked out by the simulator from each tree’s measurements; the page only displays them.']),
+        ]),
+      }),
+      'ccf': Object.freeze({
+        swaps: Object.freeze([
+          Object.freeze(['Light, frequent thinnings keep the stand sheltered, but each contractor visit has a cost. Heavier, rarer cuts earn more at once but open the stand to wind and to bramble and bracken.',
+            'Light, frequent thinnings keep the stand sheltered but mean more visits. Heavier, rarer cuts take more at once but open the stand to wind and to bramble and bracken.']),
+        ]),
+      }),
+      'planting-shelters': Object.freeze({
+        swaps: Object.freeze([
+          Object.freeze(['Each has a cost, so decide what the spot needs.', 'Use each only where the spot needs it.']),
+        ]),
+      }),
+    }),
+  }),
+});
+
 export const TOPICS = Object.freeze([
   // ---- Map Lenses ----------------------------------------------------------------------------------------------------
   {
@@ -320,7 +358,7 @@ export const TOPICS = Object.freeze([
       ],
       technical: [
         'The status bar figure is the plain arithmetic mean of the DBH of every living tree in the woodland, all racks pooled.',
-        'Woodland History also shows the quadratic mean DBH (the diameter of the tree of average basal area). It gives more weight to large trees and is the figure foresters usually quote.',
+        'Woodland History also shows the quadratic mean DBH (the diameter of the tree of average basal area). It gives more weight to large trees and is the figure foresters usually use.',
         'Each tree’s yearly diameter growth is its potential multiplied by 1 ÷ (1 + crowding score ÷ 5) for Sitka spruce. Lowering a tree’s crowding score speeds its diameter growth, but never beyond its potential.',
         'The change since the last thinning is the current average minus the average recorded at that thinning.',
       ],

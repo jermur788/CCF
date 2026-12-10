@@ -61,7 +61,7 @@ export const LESSON = Object.freeze({
   chapterLabel: 'Stage 3',
   lenses: LENSES,
   blurb: 'Year 8 to 12. Read the light on the forest floor, plant a few young European beech with tree shelters in dappled pockets, and weigh up why oak waits for brighter light.',
-  intro: 'A continuous-cover woodland keeps its cover by growing the next generation underneath the old one. In this stage you will read how much light reaches the forest floor, then plant a couple of young European beech—a tree that copes with shade—with 8-year tree shelters against deer. Sessile oak needs far brighter light. You can still plant oak now if you find a bright enough spot, but opening a wide gap for it this early has real costs, which this stage explains. Oak gets its own turn in Stage 4. Continue with your Scenario 1 starter woodland.',
+  intro: 'A continuous-cover woodland keeps its cover by growing the next generation underneath the old one. In this stage you will read how much light reaches the forest floor, then plant a couple of young European beech—a tree that copes with shade—with 8-year tree shelters against deer. Sessile oak needs far brighter light. You can still plant oak now if you find a bright enough spot, but opening a wide gap for it this early has real drawbacks, which this stage explains. Oak gets its own turn in Stage 4. Continue with your Scenario 1 starter woodland.',
   completion: Object.freeze({
     title: 'Stage 3 complete',
     note: 'In Stage 4 you will widen the light gradually over three review cycles and bring in Sessile oak.',

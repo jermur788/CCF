@@ -5,7 +5,7 @@
 import { announce, applyPayload, clearAlert, currentFence, refreshMultiStandFrame, showBudgetExceeded } from '../api.js';
 import { openDialog } from '../commands.js';
 import { el, fixed } from '../dom.js';
-import { DEMO1_SPECIES_IDS, balanceMix, byId, demo1AcceptPreview, demo1MarkChanged, demo1MarkInvalid, demo1PreviewTracker, demo1RefusalText, demo1SubmittableRequest, demo1ValidateForm, demo1CreateState, demo1FormFromPreset, demo1NeedsUnsavedChoice, demo1PlanModel, demo1Request, demo1Summary, hooks, isMultiLaneStand, rackText, resetSessionUiState, state } from '../store.js';
+import { DEMO1_SPECIES_IDS, balanceMix, byId, demo1NormaliseEntry, demo1ParseEntry, demo1AcceptPreview, demo1MarkChanged, demo1MarkInvalid, demo1PreviewTracker, demo1RefusalText, demo1SubmittableRequest, demo1ValidateForm, demo1CreateState, demo1FormFromPreset, demo1NeedsUnsavedChoice, demo1PlanModel, demo1Request, demo1Summary, hooks, isMultiLaneStand, rackText, resetSessionUiState, state } from '../store.js';
 import { jsonCall, noticeOf } from './saves.js';
 
 let previewTimer = 0;
@@ -761,11 +761,12 @@ export function onWoodlandCancelDiscard() {
 // gateway, rack ends) is Core's answer from POST api/multi/woodland/preview { demo1 }; Create posts choice 'demo1' with the
 // same values. Starting Age is fixed at Core's Demo 1 age and only displayed. No forestry or geometry is computed here.
 // track: store.js demo1PreviewTracker (sequence, current preview, the exact request it answered, refusal, last drawn plan).
-const demo1 = { options: null, form: null, track: demo1PreviewTracker(), timer: 0, wired: false };
+// lastGood: the values of the last preview Core accepted (where an emptied number box returns on change).
+const demo1 = { options: null, form: null, track: demo1PreviewTracker(), timer: 0, wired: false, lastGood: null };
 
+// '' and partial text read as NaN (never 0), so a cleared box is never rewritten while the player types (Repair 2, N4).
 function d1Number(id) {
-  const value = Number(byId(id).value);
-  return Number.isFinite(value) ? value : NaN;
+  return demo1ParseEntry(byId(id).value);
 }
 
 function setDemo1Pair(baseId, value) {
@@ -887,6 +888,7 @@ async function requestDemo1Preview(seq) {
   const ok = outcome.kind === 'ok' && outcome.payload && outcome.payload.valid && outcome.payload.demo1;
   // An older reply (the player changed something since) is dropped here and can never re-enable Create.
   if (!demo1AcceptPreview(demo1.track, seq, request, ok ? outcome.payload.demo1 : null, ok ? null : noticeOf(outcome))) return;
+  if (ok) demo1.lastGood = request;
   renderDemo1Preview();
 }
 
@@ -915,7 +917,9 @@ function onDemo1Input(event) {
   const mixId = t.getAttribute('data-d1-mix');
   if (pair) {
     const value = d1Number(t.id);
-    if (Number.isFinite(value)) setDemo1Pair(pair, value);
+    // Typing in a box moves only its slider (the box keeps exactly what was typed); dragging a slider writes its box.
+    if (t.type === 'range') setDemo1Pair(pair, value);
+    else if (Number.isFinite(value)) { const range = byId(pair + '-range'); if (range) range.value = String(value); }
     demo1.form[{ 'demo1-width': 'widthM', 'demo1-length': 'lengthM', 'demo1-racks': 'rackCount' }[pair]] = Number.isFinite(value) ? value : t.value;
   } else if (mixId) {
     demo1.form.mix = balanceMix(demo1.form.mix, mixId, t.value);
@@ -930,6 +934,24 @@ function onDemo1Input(event) {
   }
   demo1.form.presetId = null;
   renderDemo1Presets();
+  scheduleDemo1Preview();
+}
+
+// change (blur / Enter) on a number box: settle it into Core's bounds, or back to the last good value when left empty.
+function onDemo1BoxSettled(event) {
+  const t = event.target;
+  const o = demo1.options;
+  if (!t || !o || !demo1.form || t.type !== 'number') return;
+  const spec = { 'demo1-width': ['widthM', o.minSideM, o.maxSideM], 'demo1-length': ['lengthM', o.minSideM, o.maxSideM],
+    'demo1-racks': ['rackCount', o.minRackCount, o.maxRackCount], 'demo1-seed': ['seed', o.minSeed, o.maxSeed] }[t.id];
+  if (!spec) return;
+  const [field, min, max] = spec;
+  const lastGood = demo1.lastGood && Number.isFinite(demo1.lastGood[field]) ? demo1.lastGood[field] : min;
+  const value = demo1NormaliseEntry(t.value, min, max, lastGood);
+  if (String(value) === t.value && demo1.form[field] === value) return;
+  if (t.id === 'demo1-seed') t.value = String(value);
+  else setDemo1Pair(t.id, value);
+  demo1.form[field] = value;
   scheduleDemo1Preview();
 }
 
@@ -1036,7 +1058,10 @@ function wireDemo1Builder() {
   demo1.wired = true;
   const dialog = byId('demo1-builder');
   dialog.addEventListener('input', onDemo1Input);
-  dialog.addEventListener('change', (event) => { if (event.target && event.target.id === 'demo1-edge') onDemo1Input(event); });
+  dialog.addEventListener('change', (event) => {
+    if (event.target && event.target.id === 'demo1-edge') onDemo1Input(event);
+    else onDemo1BoxSettled(event);
+  });
   byId('demo1-presets').addEventListener('click', onDemo1PresetClick);
   byId('demo1-randomise').addEventListener('click', onDemo1Randomise);
   byId('demo1-create').addEventListener('click', onDemo1Create);

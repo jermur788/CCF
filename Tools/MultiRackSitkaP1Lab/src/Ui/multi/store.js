@@ -201,7 +201,8 @@
     }),
     'work-plan-gate': Object.freeze({
       title: 'Work Plan commitment gate',
-      body: 'Every action follows Mark → Quote → Approve → Execute → Advance Time. Pending and approved orders change zero ecology until Execute is explicitly confirmed.',
+      // Repair 2: the stage names follow the scope (Demo 1 Mark → Review → Approve → Execute; Scenario 2+ keeps Quote).
+      body: 'Every action follows ' + workPlanCopy().stages.join(' → ') + ' → Advance Time. Pending and approved orders change zero ecology until Execute is explicitly confirmed.',
       tag: 'SAFETY GATE',
     }),
     'harvest-floor': Object.freeze({
@@ -1262,6 +1263,19 @@
   export function demo1SubmittableRequest(tracker, form) {
     if (!tracker || tracker.pending || !tracker.preview || tracker.preview.overCap || !tracker.previewedRequest) return null;
     return JSON.stringify(demo1Request(form)) === JSON.stringify(tracker.previewedRequest) ? tracker.previewedRequest : null;
+  }
+
+  // ---- Demo 1 number boxes (Repair 2, N4) ---------------------------------------------------------------------------------
+  // While typing, an empty or partial entry is left exactly as typed (Create waits, the range hint shows). On change (blur or
+  // Enter) the box settles: empty or unreadable returns to the last good value, otherwise it is rounded into Core's bounds.
+  export function demo1ParseEntry(raw) {
+    const text = String(raw === undefined || raw === null ? '' : raw).trim();
+    return text === '' ? NaN : Number(text);
+  }
+  export function demo1NormaliseEntry(raw, min, max, fallback) {
+    const value = demo1ParseEntry(raw);
+    if (!Number.isFinite(value)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(value)));
   }
 
   // ---- Demo 1 player copy for out-of-range values and Core refusals (Repair 1, finding 6) ----------------------------------

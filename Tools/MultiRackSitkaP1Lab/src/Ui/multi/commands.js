@@ -117,7 +117,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
           }
           showRefusal('Queue ' + step.kind, outcome.payload.refusal);
         } else if (outcome.kind === 'budget') {
-          result.guard = { kind: step.kind, status: 503, code: 'MultiViewPayloadBudgetExceeded', message: 'response exceeded active payload budget' };
+          result.guard = { kind: step.kind, status: 503, code: 'MultiViewPayloadBudgetExceeded', message: 'response exceeded the active size limit' };
           showBudgetExceeded('Queue ' + step.kind, outcome.budget);
         } else if (outcome.kind === 'guard') {
           result.guard = { kind: step.kind, status: outcome.status, code: outcome.error.code, message: outcome.error.message };
@@ -505,7 +505,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
     const fellCode = 'MultiViewPayloadBudgetExceeded';
     const name = treeLabel(treeId);
     const budgetNote = 'Its Habitat Tree designation was removed. The reply to this page\'s request to add the Fell of ' + name + ' exceeded the ' +
-      'active payload budget (MultiViewPayloadBudgetExceeded, HTTP 503), so the page did not receive the engine\'s answer.';
+      'active size limit (MultiViewPayloadBudgetExceeded, HTTP 503), so the page did not receive the engine\'s answer.';
     const st = woodlandIdentity() === identity ? await busyRead(() => authoritativeTreeState(areaId, treeId, identity, null)) : null;
     if (!st) {
       state.habitatFellOutcome = { treeId, fellQueued: null, restored: false, sessionChanged: false, fellCode, markCode: 'NotSent', refreshFailed, stateUnavailable: true };
@@ -606,7 +606,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
     const title = 'Fell order not queued: ' + treeLabel(treeId);
     const refreshNote = refreshFailed ? 'The racks could not be re-read after the designation was removed. ' : '';
     const notAdded = ctx.budgetReply
-      ? 'The engine\'s reply to the Fell was larger than the payload budget (HTTP 503); a fresh read of the woodland shows no Fell of ' + treeLabel(treeId) +
+      ? 'The engine\'s reply to the Fell was larger than the size limit (HTTP 503); a fresh read of the woodland shows no Fell of ' + treeLabel(treeId) +
         ' and the same plan-state revision the Fell was sent with, so nothing changed and the Fell was not added'
       : 'The engine did not add the Fell';
     // After a 503 the restore is reached only when the plan-state revision is unchanged since the Fell was sent: nothing else
@@ -650,7 +650,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
         markCode: outcome.kind === 'budget' ? 'MultiViewPayloadBudgetExceeded' : 'Unconfirmed', refreshFailed };
       lockCommands(label('MultiOutcomeUnconfirmed') || 'Outcome unconfirmed — re-read current state',
         notAdded + ' for ' + treeLabel(treeId) + '. Restoring its Habitat Tree designation got no confirmed result' +
-        (outcome.kind === 'budget' ? ' (the reply exceeded the payload budget, HTTP 503, and the mark may already have been applied)' : '') +
+        (outcome.kind === 'budget' ? ' (the reply exceeded the size limit, HTTP 503, and the mark may already have been applied)' : '') +
         ': do not assume that it was restored, or that it was not.');
       return;
     }

@@ -295,7 +295,7 @@ check('Q03 the ? card has no stale key: H is not History, no N / E pan row, no W
   assert.ok(!/\bW\b[^A]*Work Plan/.test(all.replace('W A S D / Arrows', '')), 'W is never described as Work Plan');
   assert.ok(!/flat 2D|2D map|2-D/i.test(all));
   const html = srcOf('multi.html');
-  assert.match(html, /Approve, Execute, Advance Year, Skip to Review, New Woodland, Load Save, Money reset\) intentionally have zero unguarded keyboard shortcuts\. Confirmation dialogs open on Cancel, and Esc cancels them\./);
+  assert.match(html, /Approve, Execute, Advance Year, Skip to Review, New Woodland, Load Save<span data-scope-hide="demo1">, Money reset<\/span>\) intentionally have zero unguarded keyboard shortcuts\. Confirmation dialogs open on Cancel, and Esc cancels them\./);
 });
 
 const { LESSON: STAGE_1, STAGE_2 } = await import(new URL('tutorial/lessons/01-reading-releasing.js', multiUrl).href);
