@@ -55,6 +55,21 @@ internal static class ForestMakerBounds
     internal const long MicroCellSizeMm = 250;
     internal const long MicroCellHalfMm = 125;
 
+    internal static void RequireRectangleBounds(int widthM, int lengthM, int laneCount)
+    {
+        if (widthM is < MinSideM or > MaxSideM)
+            throw new P1Refusal("ForestMakerWidthOutOfRange",
+                $"widthM {widthM} is outside [{MinSideM}, {MaxSideM}] m");
+
+        if (lengthM is < MinSideM or > MaxSideM)
+            throw new P1Refusal("ForestMakerLengthOutOfRange",
+                $"lengthM {lengthM} is outside [{MinSideM}, {MaxSideM}] m");
+
+        if (laneCount is < MinLanes or > MaxLanes)
+            throw new P1Refusal("ForestMakerLaneCountOutOfRange",
+                $"laneCount {laneCount} is outside [{MinLanes}, {MaxLanes}]");
+    }
+
     internal const string Disclosure =
         "SYNTHETIC FOREST-MAKER STAND. NOT A SURVEYED IRISH FOREST. SITE UNKNOWN. STARTING SIZES ARE TRANSFERRED/CALIBRATED " +
         "GAMEPLAY VALUES, NOT A YIELD TABLE. CONNECTED WOODLAND: GROWTH, CROWNS AND SEED RAIN USE ALL LANES; DENSITY MORTALITY, " +
@@ -101,6 +116,12 @@ internal sealed record ForestMakerRecipe(
     /// </summary>
     internal bool ClearYear0RackCorridor { get; init; }
 
+    /// <summary>
+    /// Opt in to the existing mature outer-edge oak and beech placement for a rectangular CustomSplit recipe.
+    /// These eight trees count toward the stocking quota. The canonical key is present only when true.
+    /// </summary>
+    internal bool IncludeMatureEdgeBroadleaves { get; init; }
+
     private static readonly string[] LegacyCanonicalKeys =
     {
         "generatorId",
@@ -118,6 +139,8 @@ internal sealed record ForestMakerRecipe(
     };
 
     private const string ClearYear0RackCorridorKey = "clearYear0RackCorridor";
+
+    private const string MatureEdgeBroadleavesKey = "includeMatureEdgeBroadleaves";
 
     internal long WidthMm => WidthM * 1_000L;
     internal long LengthMm => LengthM * 1_000L;
@@ -157,6 +180,9 @@ internal sealed record ForestMakerRecipe(
 
         if (CustomWoodland is { } custom)
         {
+            if (IncludeMatureEdgeBroadleaves)
+                throw new P1Refusal("CustomWoodlandInvalid",
+                    "includeMatureEdgeBroadleaves applies only to rectangular CustomSplit recipes");
             if (PresetId is not null)
                 throw new P1Refusal("CustomWoodlandInvalid", "a custom woodland cannot also name a preset");
             if (SpeciesMix != ForestMakerSpeciesMix.CustomWoodland || OakPercent != 0 || BeechPercent != 0)
@@ -201,23 +227,18 @@ internal sealed record ForestMakerRecipe(
                 throw new P1Refusal("ForestMakerPresetMismatch", "recipe fields do not match canonical preset " + PresetId);
         }
 
+        // The mature-edge opt-in extends the rectangular CustomSplit path only.
+        if (IncludeMatureEdgeBroadleaves && SpeciesMix != ForestMakerSpeciesMix.CustomSplit)
+            throw new P1Refusal("ForestMakerSpeciesMixInvalid",
+                "includeMatureEdgeBroadleaves requires the rectangular CustomSplit species mix");
+
         // The Scenario 2 pocket layout is designed for its own stand, so the mix is never offered as a custom recipe.
         if (SpeciesMix == ForestMakerSpeciesMix.WorkingMixedForest &&
             !string.Equals(PresetId, WorkingMixedForestPreset.PresetId, StringComparison.Ordinal))
             throw new P1Refusal("ForestMakerSpeciesMixInvalid",
                 "the WorkingMixedForest species mix is only available as preset " + WorkingMixedForestPreset.PresetId);
 
-        if (WidthM is < ForestMakerBounds.MinSideM or > ForestMakerBounds.MaxSideM)
-            throw new P1Refusal("ForestMakerWidthOutOfRange",
-                $"widthM {WidthM} is outside [{ForestMakerBounds.MinSideM}, {ForestMakerBounds.MaxSideM}] m");
-
-        if (LengthM is < ForestMakerBounds.MinSideM or > ForestMakerBounds.MaxSideM)
-            throw new P1Refusal("ForestMakerLengthOutOfRange",
-                $"lengthM {LengthM} is outside [{ForestMakerBounds.MinSideM}, {ForestMakerBounds.MaxSideM}] m");
-
-        if (LaneCount is < ForestMakerBounds.MinLanes or > ForestMakerBounds.MaxLanes)
-            throw new P1Refusal("ForestMakerLaneCountOutOfRange",
-                $"laneCount {LaneCount} is outside [{ForestMakerBounds.MinLanes}, {ForestMakerBounds.MaxLanes}]");
+        ForestMakerBounds.RequireRectangleBounds(WidthM, LengthM, LaneCount);
 
         if (StartAgeYears is < ForestMakerBounds.MinAgeYears or > ForestMakerBounds.MaxAgeYears)
             throw new P1Refusal("ForestMakerAgeOutOfRange",
@@ -308,6 +329,9 @@ internal sealed record ForestMakerRecipe(
         if (ClearYear0RackCorridor)
             writer.Bool(ClearYear0RackCorridorKey, true);
 
+        if (IncludeMatureEdgeBroadleaves)
+            writer.Bool(MatureEdgeBroadleavesKey, true);
+
         writer.EndObject();
     }
 
@@ -343,11 +367,15 @@ internal sealed record ForestMakerRecipe(
             string.Equals(pair.Key, "customWoodland", StringComparison.Ordinal));
         bool hasClearance = node is JObj clearProbe && clearProbe.Props.Any(pair =>
             string.Equals(pair.Key, ClearYear0RackCorridorKey, StringComparison.Ordinal));
+        bool hasMatureEdgeBroadleaves = node is JObj edgeProbe && edgeProbe.Props.Any(pair =>
+            string.Equals(pair.Key, MatureEdgeBroadleavesKey, StringComparison.Ordinal));
         var keyList = new List<string>(LegacyCanonicalKeys);
         if (hasCustom)
             keyList.Add("customWoodland");
         if (hasClearance)
             keyList.Add(ClearYear0RackCorridorKey);
+        if (hasMatureEdgeBroadleaves)
+            keyList.Add(MatureEdgeBroadleavesKey);
         string[] keys = keyList.ToArray();
         var map = J.Keys(node, "recipe", keys);
         var obj = (JObj)node;
@@ -390,6 +418,11 @@ internal sealed record ForestMakerRecipe(
                 ? clearFlag.Value
                 : throw new P1Refusal("SchemaInvalid", "recipe.clearYear0RackCorridor must be a boolean"));
 
+        bool includeMatureEdgeBroadleaves = hasMatureEdgeBroadleaves
+            && (map[MatureEdgeBroadleavesKey] is JBool edgeFlag
+                ? edgeFlag.Value
+                : throw new P1Refusal("SchemaInvalid", "recipe.includeMatureEdgeBroadleaves must be a boolean"));
+
         var recipe = new ForestMakerRecipe(
             generatorId,
             (int)generatorVersionRaw,
@@ -406,6 +439,7 @@ internal sealed record ForestMakerRecipe(
         {
             CustomWoodland = custom,
             ClearYear0RackCorridor = clearYear0RackCorridor,
+            IncludeMatureEdgeBroadleaves = includeMatureEdgeBroadleaves,
         };
 
         recipe.RequireValid();

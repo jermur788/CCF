@@ -438,7 +438,7 @@ internal static class ForestMakerGenerator
     // ---------------------------------------------------------------- algorithm steps (spec §5.2 rules 1-9 & §5.3)
 
     /// <summary>Rule 1 (§4): N equal parallel edge-to-edge lanes split along X with integer floor boundaries.</summary>
-    private static LaneBounds[] LaneRectangles(long widthMm, long lengthMm, int laneCount)
+    internal static LaneBounds[] LaneRectangles(long widthMm, long lengthMm, int laneCount)
     {
         var lanes = new LaneBounds[laneCount];
         for (int i = 0; i < laneCount; i++)
@@ -523,7 +523,8 @@ internal static class ForestMakerGenerator
     {
         var byLane = new PlacedStem[lanes.Length][];
         for (int i = 0; i < lanes.Length; i++) byLane[i] = Array.Empty<PlacedStem>();
-        if (recipe.SpeciesMix != ForestMakerSpeciesMix.SitkaPlusEdgeBroadleaves) return byLane;
+        if (recipe.SpeciesMix != ForestMakerSpeciesMix.SitkaPlusEdgeBroadleaves && !recipe.IncludeMatureEdgeBroadleaves)
+            return byLane;
 
         const int perEdge = ForestMakerBounds.EdgeBroadleavesPerOuterEdge;
         long lengthMm = recipe.LengthMm;
