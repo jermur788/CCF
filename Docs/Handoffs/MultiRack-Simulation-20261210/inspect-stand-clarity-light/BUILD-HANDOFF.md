@@ -371,4 +371,6 @@ Linux node `v22.22.1` with `NODE_OPTIONS=--no-warnings`. dotnet `8.0.134`, the S
 
 ### Commits
 
-- Repair 2 code, tests, ledger and this section: see the next commit, which records this commit's SHA here.
+- Repair 2 code, tests, ledger and this section: `e5b60d461e4d54738c06d63044876e0a7cfb942c` (parent `ffcbef3048bd314f5884746f63f0aad6ff7fdbc6`).
+- The next commit only records that SHA in this section. Its own SHA is the feature-branch HEAD reported in the builder's
+  final message, confirmed with `git ls-remote origin feat/multi-2d-inspect-stand-clarity-light-v1`.
