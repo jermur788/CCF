@@ -633,8 +633,8 @@ async function playtestState(cdp) {
   return evaluate(cdp, PLAYTEST_DIAG);
 }
 
-// Waits until CORE (realistic trees + ground) and the path / road textures are ready and the surround has rebuilt with the
-// textured gravel access road (the readiness rebuilds have run).
+// Waits until CORE (V2 + ground), the realistic TREES textures (their own group since Sitka Pass 5) and the path / road
+// textures are ready and the surround has rebuilt with the textured gravel access road (the readiness rebuilds have run).
 async function waitPlaytestReady(cdp, label, needRoad) {
   try {
     await waitFor(cdp, `(async () => { const s = await ${PLAYTEST_DIAG}; return Boolean(s && s.ready && s.trees && s.trees.decoded && s.pathsState === 'ready' &&
@@ -668,7 +668,8 @@ async function runPlaytestPhase(cdp) {
     const s = await playtestState(cdp);
     telemetry.playtest.standard = s;
     const sp = (id) => s.species.find((x) => x.id === id);
-    check(s.trees && s.trees.state === 'decoded' && s.trees.decoded && sp('sitka-spruce') && sp('sitka-spruce').path === 'asset' && s.webglErrors === 0 &&
+    // Sitka Pass 5: trees.state is the TREES texture group state ('ready' once every realistic texture has attached).
+    check(s.trees && s.trees.state === 'ready' && s.trees.decoded && sp('sitka-spruce') && sp('sitka-spruce').path === 'asset' && s.webglErrors === 0 &&
       s.lod && s.lod['sitka-spruce'] && s.lod['sitka-spruce'].drawnBatches > 0 && s.trees.sharedNormals.every((n) => n.attached),
       `P01 realistic Sitka spruce drawn from the workshop model with every realistic texture decoded and the shared pine bark normal attached (materials ${JSON.stringify(s.trees && s.trees.materials)}, sitka batches ${s.lod && s.lod['sitka-spruce'] ? s.lod['sitka-spruce'].drawnBatches : 0})`);
     // ---- Ranked competitor badges on a selected Crop Tree ----

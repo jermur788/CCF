@@ -124,37 +124,55 @@ are in `pine-provenance.json`. Scots pine has no deadwood assets, so its stumps 
 `pack-trees.py` (stdlib, imports the `pack-assets.py` helpers by path) converts the owner-approved realistic Sitka spruce,
 sessile oak and European beech from the workshop `Realistic-Tree-Pilot-20261202` into its own `GENERATED TREES PAYLOAD`
 block (`TREES_PAYLOAD_META`, `TREES_PAYLOAD_BLOB_BASE64`, `TREES_PAYLOAD_TEXTURES`), inserted right after the PINE block
-(DEADWOOD and REGEN stay last). Every other block stays byte-identical. The TREES block **replaces the V2 living-tree models
-of these three species in place**: it uses the same model keys (`<species>:<variant>:<lod>`) and the same texture key names
-(`<species>-bark`, `<species>-bark-normal`, `<species>-foliage`), and `geometry.js` lets them take precedence once TREES has
-decoded. If TREES ever fails to decode, the V2 living models and textures are used exactly as before.
+(DEADWOOD and REGEN stay last). Every other block stays byte-identical (`--check` proves it against each block's own
+provenance pin). The TREES block **replaces the V2 living-tree models of these three species in place**: it uses the same
+model keys (`<species>:<variant>:<lod>`), and `geometry.js` serves them while the TREES texture group is usable. Its textures
+are their **own readiness group** (loaded under their own cache keys, never in place of the V2 textures of the same key
+names), so the V2 deadwood fallbacks, the V2 living fallback and the ground never wait for them. While the TREES group is
+pending the living trees of these species are hidden (pick proxies only, no flash); if it fails they fall back to the V2
+living models; if TREES fails to decode, the V2 living models and textures are used exactly as before.
 
-* Inputs (pinned by SHA-256): 14 GLBs (`sitka-spruce-mature-lod{0,1}`, `sessile-oak-mature-lod{0,1,2}`,
-  `beech-mature{,-s11,-s17}-lod{0,1,2}`) and the 1k bark albedo / bark normal / foliage albedo textures of each species.
-  The manifest reference dimensions are cross-checked (Sitka 22 m / 0.34 m / 8.0 m / 2.8 m, oak 20 / 0.43 / 7.0 / 4.7,
-  beech 23 / 0.40 / 8.0 / 4.1: the same values as V2, so the existing trunk / crown scaling formula applies unchanged).
-* Variants: Sitka and oak have one approved model each, aliased to `mature` / `dominant` / `suppressed` (art labels only);
-  beech uses mature / s11 / s17. Aliased variants share one instance bucket group at runtime (no extra draw calls).
-* Sitka LOD slot 2 is a far LOD **derived offline** from the approved workshop LOD1 (`derive_far_lod`: trunk kept, crown
-  branch tubes dropped, every 4th foliage card kept and enlarged x1.8 about its own centre; 718 triangles), **explicitly
-  approved by the owner for this simulator view on 2026-12-06** (`trees-provenance.json` `derivedLodApproval`). The workshop's
-  22-triangle crossed-plane LOD2 impostor and its atlas are therefore not shipped. Oak and beech LOD2 are the workshop files.
-* Materials: one bark material per species (trunk bark, crown branches and Sitka deadwood; each GLB `baseColorFactor` is
-  folded into that primitive's `COLOR_0` tint offline, identical Lambert result) and one foliage material per species (alpha
-  cut-out 0.45, double-sided, `COLOR_0` tint). At most three batches per species and LOD.
-* Textures: 8 embedded once each, byte-for-byte. The Sitka bark normal map is byte-identical to the Scots pine lower-bark
+* Sitka spruce is the **owner-locked Pass 5** set (workshop `sitkaPass5`, 2026-12-10): the nine interactive GLBs
+  `sitka-spruce-mature{,-edge,-open}-lod{0,1,2}` (never the ~500k-triangle masters). The art variants map deterministically to
+  the growth forms (presentation only, no forestry class): `mature` = interior, `dominant` = edge, `suppressed` = open-grown.
+  Per-form reference dimensions: the form's design height / DBH / crown base and, as `crownRadiusM`, the **measured** visible
+  crown radius (master p95): interior 22 / 0.34 / 8.0 / 2.85, edge 22 / 0.38 / 1.7 / 3.99, open 20 / 0.50 / 1.1 / 4.24.
+  The existing `assetTreeTransforms` formula then maps every form onto the engine height / DBH / crown base / radius.
+* Sitka LOD slot 2 is the workshop's own **120-triangle Pass 5 impostor** (4 vertical planes + opaque crown shell, Trunk 16 +
+  Crown 104). It replaces the far LOD previously derived offline from the pass-1 LOD1 (718 triangles). The impostor
+  materials (`M_SitkaImpostor`, `_Edge`, `_Open`: MASK, double-sided, no normal map, no authored cutoff = glTF default 0.5)
+  get their own keys `sitka-spruce-impostor-<form>`; the runtime cuts them out at 0.45 like the needles. The impostor planes
+  depict the whole tree, so the LOD2 trunk stub is short (9 / 2.7 / 2.5 m); when the engine crown base lifts the crown above
+  the stub's usual top, the runtime lengthens that stub (impostor LOD only, Y only) so it meets the crown where the reference
+  model does (`impostorStubTransform`): no floating crown at LOD2. LOD0 / LOD1 keep the unchanged trunk transform.
+* The edge form's open (light) side is glTF `+X`: the stand view yaws edge trees so `+X` points out of their rack across the
+  nearest boundary edge, with a subtle deterministic yaw variation (at most 15 degrees either way).
+* Other inputs (pinned by SHA-256): `sessile-oak-mature-lod{0,1,2}`, `beech-mature{,-s11,-s17}-lod{0,1,2}`, the 1k bark albedo
+  / bark normal / foliage albedo textures of each species, the three Sitka impostor atlases, and the owner-locked manifest
+  (`MANIFEST_SHA256`). Every input is located by its pin: the canonical workshop path, else an archived identical copy
+  (`INPUT_FALLBACKS`; the approved pilot oak is read from `archive/oak-pilot-20261203/` since the workshop's oak pass 2
+  rebuilt `exports/sessile-oak-*`). Oak and beech decode exactly as before.
+* Variants: oak has one approved model, aliased to `mature` / `dominant` / `suppressed`; beech uses mature / s11 / s17.
+  Aliased variants share one instance bucket group at runtime (no extra draw calls); each Sitka form is its own group.
+* Materials: oak / beech one bark material per species (trunk bark + crown branches) and one foliage material per species
+  (alpha cut-out 0.45, double-sided, `COLOR_0` tint); each GLB `baseColorFactor` is folded into that primitive's `COLOR_0`
+  tint offline (identical Lambert result). Sitka keeps its authored normal scales: `sitka-spruce-bark` (trunk stem, 3.2) and
+  `sitka-spruce-branch` (crown branches + dead stubs, 2.0) on the same bark maps, one needle material and three impostor
+  materials. At most three batches per LOD for oak / beech, four for Sitka (LOD2: trunk + impostor).
+* Textures: 11 embedded once each, byte-for-byte. The Sitka bark normal map is byte-identical to the Scots pine lower-bark
   normal map already in the PINE block, so it is **shared** (`meta.sharedWith`, `uri: null`): the runtime attaches the pine
   texture when the pine group is ready. Foliage normal maps are not embedded (lean bundle; V2 had none either).
-* Not embedded: masters, the Sitka LOD2 impostor and its atlas, 2k / displacement / roughness maps, foliage normal maps.
+* Not embedded: masters, 2k / displacement / roughness maps, foliage normal maps.
 
 ```
-python3 -I -B pack-trees.py --workshop /media/jer/ZX20/CCF-Asset-Workshop/Realistic-Tree-Pilot-20261202
-python3 -I -B pack-trees.py --workshop <root> --check   # proves geometry.js and trees-provenance.json are reproducible
+python3 -I -B pack-trees.py --workshop <Realistic-Tree-Pilot-20261202 workshop root>
+python3 -I -B pack-trees.py --workshop <root> --check   # proves geometry.js / trees-provenance.json reproducible + other blocks unchanged
 ```
 
-Bundle note: the V2 block keeps its (now unused while TREES decodes) V2 living-tree geometry and species textures, about
-2.7 MB of base64. It still supplies the V2 deadwood fallbacks, the cut-end texture and the forest-floor composite, its bytes
-are pinned by `provenance.json` (test-workshop-payload.mjs) and regenerating it needs the V2 archive, so it was not touched.
+Bundle note: the V2 block keeps its V2 living-tree geometry and species textures (about 2.7 MB of base64). It supplies the
+V2 deadwood fallbacks, the V2 living fallback, the cut-end texture and the forest-floor composite, its bytes are pinned by
+`provenance.json` (test-workshop-payload.mjs) and regenerating it needs the V2 archive, so it was not touched. The Pass 5
+TREES block is about 17.2 MB (the three 2048 x 1024 impostor atlases are about 7 MB of base64).
 
 ## Realistic hedgerow Hawthorn Pass 2 (`pack-hedgerow.py`, HEDGEROW block)
 
