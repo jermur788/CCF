@@ -1,10 +1,13 @@
 # Inspect Stand clarity + Floor Light & Sun Shafts — BUILD HANDOFF
 
 - Branch: `feat/multi-2d-inspect-stand-clarity-light-v1`; base / context commit `17025bd3cf5bebcba1926284553d74c98d58a9aa`.
-- Worktree: `/home/jer/Development/CCF-HP-Worktrees/CCF-Multi-2D-InspectStand-ClarityLight-20261210`.
+- Worktree: `$WORKTREES/CCF-Multi-2D-InspectStand-ClarityLight-20261210` (`$WORKTREES` = the host's worktrees folder).
 - Scope: the live unified 2.5D stand view (`Tools/MultiRackSitkaP1Lab`), Inspect Stand only. 2D/2.5D web UI; no Unity, Blender
   or engine (`src/Core`) work.
 - Independent review: **not run** (out of scope for the builder).
+- **Repair 1 (end of this file) supersedes** the original statements below on: light only with the page's Light overlay,
+  candidate markers only with the candidate filters on, the blow-up edge, tags left out when no spot is free, the stem-band
+  picking, the side-profile crown rims, `main.js` being untouched and the ledger being committed "unchanged".
 
 ## Changed files (exact)
 
@@ -63,18 +66,18 @@ No forbidden path was touched (`surround.js`, `geometry.js`, dialogs, `store.js`
 
 ## Verification (observed; run inside `Tools/MultiRackSitkaP1Lab`)
 
-Node: `/home/jer/.local/node/bin/node` **v22.22.1**, `NODE_OPTIONS=--no-warnings`. dotnet: `/home/jer/.dotnet/dotnet`.
+Node: `$HOME/.local/node/bin/node` **v22.22.1**, `NODE_OPTIONS=--no-warnings`. dotnet: `$HOME/.dotnet/dotnet`.
 
 | # | Command | Result |
 |---|---|---|
-| 1 | `/home/jer/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | **Build succeeded, 0 Warning(s), 0 Error(s)** |
+| 1 | `$HOME/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | **Build succeeded, 0 Warning(s), 0 Error(s)** |
 | 2 | `node build/2d-gate/module-graph.mjs` | **MODULE-GRAPH PASS: 41 modules**, acyclic, all reachable from main.js, 1 module script tag (no module added; see Deviations) |
 | 3 | `python3 -I -B src/Ui/multi/map/view25d/assets/pack-trees.py --workshop <root> --check` | **NOT RUN** — see Unverified |
 | 4a | `node tests/crop-turntable/turntable.test.mjs` | **crop-turntable: 48 checks PASS** (base 47) |
 | 4b | `node tests/inspect-stand-clarity/inspect-stand-clarity.test.mjs` | **inspect-stand-clarity: 22 checks PASS** |
 | 5a | `node tests/view25d-slice/test-sitka-pass5.mjs` | **SITKA-PASS5 PASS: 38 assertions** |
 | 5b | `node tests/view25d-slice/test-realistic-trees.mjs` | **REALISTIC-TREES PASS: 25 assertions** |
-| 5c | `SKIP_DRIVE=1 NODE=/home/jer/.local/node/bin/node bash tests/view25d-slice/run-view25d-slice-linux.sh <tmp evidence dir>` | **OVERALL: PASS (27 passed, 0 failed)** |
+| 5c | `SKIP_DRIVE=1 NODE=$HOME/.local/node/bin/node bash tests/view25d-slice/run-view25d-slice-linux.sh <tmp evidence dir>` | **OVERALL: PASS (27 passed, 0 failed)** |
 | 5d | `node tests/time-safety-shortcuts/time-safety-shortcuts.test.mjs` | **time-safety-shortcuts: 40 passed, 0 failed** |
 | 5e | `node tests/view25d-slice/test-instand-inspection.mjs` (extra) | **INSTAND-INSPECTION PASS: 84 assertions** (unchanged file) |
 | 5f | `node tests/view25d-slice/test-light-overlay.mjs` / `test-competitor-badges.mjs` (extra) | **18 / 22 assertions PASS** |
@@ -106,7 +109,7 @@ A throw-away page outside the repo (served by `python3 -m http.server 0` on an O
 light cells, compiled and rendered it in **headless Windows Edge with SwiftShader WebGL2**, and parsed the SVG overlay in a
 real DOM: `webgl2: true`, **13 programs, 0 shader errors, `gl.getError()` 0** (covers the changed see-through ID / composite
 shaders, dashed lines, RGBA vertex-colour light map and additive shafts); SVG in the SVG namespace with 3 rims, 8 tags,
-3 markers, 0 tag overlaps. Screenshot kept outside the repo at `C:\Users\hp\AppData\Local\Temp\ccfis\inspect-stand-smoke.png`.
+3 markers, 0 tag overlaps. Screenshot kept outside the repo, in the Windows temp folder (`%TEMP%\ccfis\inspect-stand-smoke.png`).
 This is **not** the live app: the real page, real packed Sitka / oak / beech assets, real camera and the real inspection bar
 were not exercised in a browser.
 
@@ -115,17 +118,17 @@ were not exercised in a browser.
 - **No new helper modules.** A new module must be listed in `SitkaP1.Ui.csproj` (EmbeddedResource), `MultiRoutes.cs` (route)
   and `build/2d-gate/module-graph.mjs` (layer), all outside the fence. The in-fence mechanism is to keep everything in
   `turntable.js` (new sections 1b and 4); module count stays 41.
-- **Light data only with the page's Light overlay.** `main.js` puts light cells in the frame only while its Light overlay is
+- *(Superseded by Repair 1, F1.)* **Light data only with the page's Light overlay.** `main.js` puts light cells in the frame only while its Light overlay is
   on (the Regeneration lens default). Without them the `Light Map` / `Light + Sun Shafts` buttons are disabled with a title and
   note saying so; nothing is guessed. Default mode is `Light Map` when cells are present.
-- **Potential Crop / Habitat markers** use `frame.candidateHalos`, which the page fills only while its candidate filters are
+- *(Superseded by Repair 1, F2.)* **Potential Crop / Habitat markers** use `frame.candidateHalos`, which the page fills only while its candidate filters are
   on; with the filters off those trees read as ordinary / large. Large = DBH ≥ 1.1 × the Crop Tree's (display choice only).
 - **Preview Fell look.** The ticked rival keeps a very faint see-through copy over its stump instead of vanishing, because the
   existing `test-instand-inspection.mjs` (outside the editable set) asserts a ticked competitor is drawn see-through; the
   faint copy also keeps the freed crown space readable.
 - **Ordinary neighbours** keep their 25 % see-through copy (the same test pins the ghost count to the near neighbours); only
   their floor mark became the bark disc.
-- **Blow-up edge.** To avoid moving trees beyond the inspection, the spread is exactly 1.65× in the core (≈ 0–5 m at typical
+- *(Superseded by Repair 1, F7.)* **Blow-up edge.** To avoid moving trees beyond the inspection, the spread is exactly 1.65× in the core (≈ 0–5 m at typical
   spacing) and eases to an edge half a tree gap past 9.5 m. Trees "in the way" are still chosen from true positions (the
   existing test pins that set).
 - **Rims** are cone (conifer) or ellipse (broadleaf) silhouettes from the recorded crown radius, crown base and height, not
@@ -136,8 +139,8 @@ were not exercised in a browser.
 ## Unverified (stated plainly)
 
 - **`pack-trees.py --check` was not run.** It needs the Realistic-Tree-Pilot workshop root
-  (`/media/jer/Videos/ZX20-Backup-20261207/data/CCF-Asset-Workshop/Realistic-Tree-Pilot-20261202/`), which is not mounted on this
-  host (the only workshop folder present is `C:\Users\hp\CCF-Asset-Workshop\Sitka-Ground-Litter-20261203`). Substitute
+  (`/media/$USER/Videos/ZX20-Backup-20261207/data/CCF-Asset-Workshop/Realistic-Tree-Pilot-20261202/`), which is not mounted on this
+  host (the only workshop folder present is `%USERPROFILE%\CCF-Asset-Workshop\Sitka-Ground-Litter-20261203`). Substitute
   evidence: `geometry.js`, `assets/trees-provenance.json` and `surround.js` are blob-identical to base (`git hash-object` =
   base blob), and the payload / Pass 5 pin tests in the slice runner (U08 workshop payload, U27 Sitka Pass 5) pass.
 - **The live app was not observed in a real browser** (no server-driven walk through of opening the inspection on real
@@ -153,3 +156,106 @@ were not exercised in a browser.
 - Near the drawn blow-up edge an inspected neighbour can sit close to an unmoved tree just outside the radius.
 - `T` is taken in the adapter's window capture listener while inspecting; if the page later gives `T` a meaning inside the
   inspection, the two would need reconciling.
+
+## Repair 1 (fix-forward on `836685849d`; independent review at `e03f005b`: NEEDS CHANGES)
+
+Builder: Claude Opus 5.5, a fresh instance that did not write the original candidate. Same worktree and branch. Owner decisions
+applied: the file fence is widened by `Tools/MultiRackSitkaP1Lab/src/Ui/multi/main.js` for a minimal edit, and the name scrub is a
+fix-forward commit (no history rewrite, no force push). The independent re-review has **not** been run.
+
+### Per-finding status
+
+| # | Status | What changed | Evidence (all observed in this worktree) |
+|---|---|---|---|
+| F1 Floor Light on normal entry | **Fixed** | `main.js` adds `inspectLightCells` to each rack in the frame: the same engine cells as the Light overlay, from the same `lightPaint`, whatever overlay is shown. The stand view never reads the field. `turntable.js lightCellsFor` reads it first (old frames still work through `overlayCells`). The disabled state with its reason remains only when a frame really has no cells. | Clarity test: "on normal entry (page overlay off, candidate filters off) … with the engine light cells". `lightMode` is `map`, `lightAvailable` is true and cells are drawn. "a frame with no light cells disables light" now covers only the genuine-absence case. Time-safety **I02** runs the real `main.js buildAreaFrame`: with the overlay `off`, `overlayCells` stays `[]` and `inspectLightCells` holds the engine cells. With the overlay `light`, both lists are identical. |
+| F2 Potential Crop / Habitat on normal entry | **Fixed** | `main.js`: `inspectCandidatesIn(areaId)` gives each rack's entries from the **cached** engine candidate lists, ignoring the filters. `ensureCandidates()` (the existing `api/multi/candidates` read and cache, with no new endpoint) also runs while an inspection is open and is called once when the inspection opens. It re-renders when it settles. The adapter takes the stand again when those inputs change (`inspectStandInputsOf().key`), because a late list does not rebuild the stand. | Clarity test: with the filters off, one quiet potential-Crop marker and one potential-Habitat marker are drawn. "candidate lists that arrive after opening": attachments go up by exactly 1, the markers appear, and an unchanged frame does not take the stand again. Time-safety **I01**: with the filters off, `candidateHaloLists()` stays empty and `inspectCandidatesIn('r1')` returns only that rack's entries. |
+| F3 Ranked selected Crop Tree | **Fixed** | Overlay items carry `selected` (◆ Crop / ⬢ Habitat) whatever the role. A ranked selected Crop Tree keeps its gold ◆ marker beside its rank badge, and its rim, ring dial and pill rank stay. The pill shows `◆` and the readout says "Selected Crop Tree". | New test "a selected Crop Tree that is also ranked 1-5 …": R1 as a selected Crop Tree has the `crop` marker at opacity 1, a Strong rim and the pill `① 17% · ▲ · 45cm ◆`. Mutation "ranked-crop-marker-dropped" fails it. |
+| F4 Click/hover on the drawn crown | **Fixed** | Targets are now the crown silhouette exactly as the rim is drawn, plus the bare stem, plus a depth (normalised device z from the camera). The nearest hit to the camera wins. A Preview Fell click counts only solid trees, so a see-through neighbour never takes it. The pointer cursor uses the same rule. | New test with two overlapping broadleaf rivals and a see-through neighbour. Click points come from the test's own orthographic camera: overlap goes to the nearer crown; a point inside B1 that is 2 px from B2's stem line goes to B1; B2's crown top goes to B2; the point above B2's top hits nothing; the stem hits; empty ground hits nothing. Mounted adapter: each of the 4 rivals is clicked at a point inside **its drawn SVG rim** and outside the others, and emits exactly its own `rank-toggle`. Mutations "no-depth-order" and "no-crown-bound" fail it. |
+| F5 Crown outline overhead | **Fixed** | The rim is the convex hull of the projected crown solid. Asset trees use sample points of their own drawn crown geometry through the shifted crown matrix (stretch, lean and Pass 5 shape). Procedural trees use a cone (conifer) or ellipsoid (broadleaf) from the recorded size. Solid / dashed / thin styling is kept. | New tests: overhead, the Sitka, oak and Low rims are 80 × 80 px rings (2 m radius at 20 px/m), not wedges; the side view gives the full cone (288 px) and the ellipsoid (280 px); the default 50° view falls between them. A crown stretched 1.5 × 0.75 is a 60 × 30 px outline overhead. Mutation "side-profile-only" fails them. |
+| F6 Account name | **Fixed** | All absolute account paths in this file are replaced by `$WORKTREES/…`, `$HOME/…`, `/media/$USER/…`, `%TEMP%` and `%USERPROFILE%`. The coordinator-redacted `routing-ledger.jsonl` is committed exactly as it was on disk; I did not edit it. | The account-segment grep from the repair brief (added lines since `17025bd3`, matching home-directory paths, Windows user-folder paths and the account name) returns nothing; it was run before each commit (result line below). |
+| F7 Blow-up edge | **Fixed** | The core is exactly 1.65× up to 0.75 × 9.5 m drawn (4.318 m true). A straight line then brings the drawn distance back to 9.5 m at the radius, and the true distance applies beyond. The mapping is continuous and always increasing; the drawn edge no longer sits outside the radius, and the light cells move by the same mapping. **Trade-off:** in the outer band (4.3–9.5 m true) stems are drawn radially *closer* than reality (× 0.458), while every stem inside the radius is still drawn further out than its true place. | The test values were worked out by hand: 2 → 3.3, 7 → 8.3542, 9 → 9.2708, 9.5 → 9.5, 10 → 10, 11 → 11 m. The review's probe (9.5 / 10 / 11 m) now draws at 9.5 / 10 / 11 m. The test checks that distances only ever increase, 0.01 m at a time to 14 m, with no jump at 4.318 m or 9.5 m. Mutation "old-edge-jump" fails it. |
+| F8 Tag layout | **Fixed** | Left **and right** HUD insets are respected. The start spot is clamped into the free area. After the nearest-spot search fails, a row-grid scan over the whole free area takes over. A tag is never dropped: only when the area is genuinely full is it stacked (`crowded: true`; diagnostics `tagsCrowded`). The hover-readout box is reserved before the tags are placed. | New stress test at 1920×1080 and 1280×720: 70 stems near the bottom-left and far below the view, 15 under the side panel and 10 under the readout give 95/95 placed, none stacked, zero overlapping pairs (pairwise check written in the test), all clear of the rail, panel, bar, bottom bar and readout. An overlay check places the readout over the stems. Mutations "tags-dropped", "readout-not-reserved" and "right-inset-ignored" each fail it. |
+| F9 Test independence | **Fixed** | Expectations are now independent: hand-worked blow-up values, a hand count of 44 in-patch cells, opened-light cells `5:4` and `5:5` worked out by hand, and shaft strengths recomputed in the test from the raw grid. Click and hover points come from the drawn SVG or the test's own camera. The 1–5 test no longer matches `main.js` source text; its draft comes from the adapter's own click intent. A new mounted test sends `t`/`T` aimed at `input`, `textarea`, `contenteditable` and a focused text field. Time-safety **I01** dispatches real keys `1` and `3` through real `main.js onKeyDown → onCropInspectionKey` and the Preview Fell `rank-toggle` through real `handleMapIntent`; both reach `toggleDraft`, with no lens switch, time step or command. | **Mutation proof (typing guard):** on a throwaway copy, `inspectStandKeyAction(event, false)` fails with `t in <input>: typed, not taken` (the reviewer's mutation now fails). Ignoring the focused element fails with `a focused text field keeps T too`. Full probe table below. |
+| F10 API surface | **Fixed** | Removed the adapter's `setCropInspectionOption`, which had no production caller, and the diagnostics' per-target stem midpoints. The overlay object no longer exposes the `state` / `last` getters. The adapter now imports one input helper (`inspectStandInputsOf`) instead of `lightCellsFor` plus a local candidate helper. | Adapter diff for this repair: +25 / −25 lines. |
+
+### Changed files in this repair (vs `836685849d`)
+
+| File | Lines (+/−) |
+|---|---|
+| `Tools/MultiRackSitkaP1Lab/src/Ui/multi/main.js` (**fence widening**) | **+20 / −1** (4 hunks: open-time candidate read, `inspectLightCells`, two rack fields, `inspectCandidatesIn`, one gate condition) |
+| `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/adapter.js` | +25 / −25 |
+| `Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/turntable.js` | +253 / −99 |
+| `Tools/MultiRackSitkaP1Lab/tests/inspect-stand-clarity/inspect-stand-clarity.test.mjs` | +302 / −50 (22 → 28 checks) |
+| `Tools/MultiRackSitkaP1Lab/tests/time-safety-shortcuts/time-safety-shortcuts.test.mjs` | +56 / −1 (40 → 42: I01, I02; harness exports only, no existing check changed) |
+| `Docs/Handoffs/MultiRack-Simulation-20261210/inspect-stand-clarity-light/BUILD-HANDOFF.md` | name scrub + this section |
+| `Docs/Handoffs/MultiRack-Simulation-20261210/inspect-stand-clarity-light/routing-ledger.jsonl` | coordinator's redaction, committed as found on disk (+8 / −2), not edited by me |
+
+The cumulative change against base `17025bd3` covers exactly the seven paths above plus `tests/crop-turntable/turntable.test.mjs`
+from the original candidate (unchanged in this repair). Concurrent Demo 1 note: the `main.js` hunks are near lines 238, 546, 726,
+869 and 888.
+
+### Verification (observed after the last code edit; run inside `Tools/MultiRackSitkaP1Lab`)
+
+Node `$HOME/.local/node/bin/node` v22.22.1 with `NODE_OPTIONS=--no-warnings`. `$HOME/.dotnet/dotnet --version` prints `8.0.134`
+(`global.json` allows `latestPatch`), so the build was also run explicitly with the installed 8.0.133 MSBuild.
+
+| Command | Result line(s) |
+|---|---|
+| `$HOME/.dotnet/dotnet build src/Ui/SitkaP1.Ui.csproj -c Release` | `Build succeeded.` · `0 Warning(s)` · `0 Error(s)` |
+| `MSBuildSDKsPath=$HOME/.dotnet/sdk/8.0.133/Sdks $HOME/.dotnet/dotnet $HOME/.dotnet/sdk/8.0.133/MSBuild.dll src/Ui/SitkaP1.Ui.csproj -restore -t:Build -p:Configuration=Release` | `Build succeeded.` · `0 Warning(s)` · `0 Error(s)` |
+| `node build/2d-gate/module-graph.mjs` | `MODULE-GRAPH PASS: 41 modules, acyclic, all reachable from main.js, 1 module script tag` |
+| `node tests/crop-turntable/turntable.test.mjs` | `crop-turntable: 48 checks PASS` |
+| `node tests/inspect-stand-clarity/inspect-stand-clarity.test.mjs` | `inspect-stand-clarity: 28 checks PASS` |
+| `node tests/view25d-slice/test-sitka-pass5.mjs` | `SITKA-PASS5 PASS: 38 assertions` |
+| `node tests/view25d-slice/test-realistic-trees.mjs` | `REALISTIC-TREES PASS: 25 assertions` |
+| `node tests/view25d-slice/test-instand-inspection.mjs` (file unmodified) | `INSTAND-INSPECTION PASS: 84 assertions` |
+| `node tests/view25d-slice/test-light-overlay.mjs` | `LIGHT-OVERLAY PASS: 18 assertions` |
+| `node tests/view25d-slice/test-competitor-badges.mjs` | `COMPETITOR-BADGES PASS: 22 assertions` |
+| `SKIP_DRIVE=1 NODE=$HOME/.local/node/bin/node NODE_OPTIONS=--no-warnings bash tests/view25d-slice/run-view25d-slice-linux.sh <mktemp dir>` | `OVERALL: PASS (27 passed, 0 failed)` |
+| `node tests/time-safety-shortcuts/time-safety-shortcuts.test.mjs` | `time-safety-shortcuts: 42 passed, 0 failed` (40 at base and at `836685849d`, + I01 and I02) |
+| extra, it loads `main.js`: `node tests/candidate-cycling/candidate-cycling.test.mjs` | `candidate-cycling: 73 passed, 0 failed` |
+| extra: `node tests/view25d-slice/test-camera-controls.mjs` | `CAMERA-CONTROLS PASS: 48 assertions` |
+| `sha256sum .p0ref/SitkaLab.Core.dll src/{Core,Ui}/bin/Release/net8.0/SitkaLab.Core.dll` | all three `9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3` |
+| `pack-trees.py --check` | **NOT RUN** (workshop manifest drive not mounted). Substitute: `geometry.js` `46e99fbf…`, `assets/trees-provenance.json` `1bbecf85…` and `surround.js` `b482ad3e…` have base blob = working-tree `git hash-object`, and `git diff --exit-code 17025bd3` on the three paths is clean. |
+| `git diff --check 17025bd3` | clean |
+| account-segment grep on added lines since `17025bd3` | no output |
+
+**Mutation probes.** Each probe ran on a fresh throwaway copy under `/tmp`, outside the worktree, with one `sed` change. The clarity
+test was run after each; for the two `main.js` probes the time-safety test was run instead. All 15 changes were caught (exit 1):
+
+| Change | Caught by |
+|---|---|
+| typing guard → `false` (the reviewer's mutation) | `t in <input>: typed, not taken` |
+| typing checks the event target only | `a focused text field keeps T too` |
+| no depth ordering of hits | `hover names the see-through neighbour in front; a click (solid only) still reaches B2` |
+| no crown boundary (`inCrown = true`) | `B2 where only B2 is drawn` |
+| ranked selected Crop marker dropped | `its solid gold crown marker stays` |
+| old edge jump (+1.5 m at the radius) | `7 m -> 8.3542 m (got 9.13…)` |
+| side-profile rim only | crown-outline test (`TypeError` on the missing overhead rim) |
+| no grid fallback (tags dropped) | `1920x1080: all 95 tags placed, none stacked` |
+| readout not reserved | `tags kept clear of the readout` |
+| right inset ignored | `1920x1080: clear of the tools rail and the side panel` |
+| light cells only from `overlayCells` | `same cells with the overlay off` |
+| candidates only from the page halos | `MA-R1-0019: quiet potential Crop marker` |
+| no re-take when the inputs change | `taken again once, exactly` |
+| `main.js`: light cells only with the Light overlay | time-safety `FAIL I02` |
+| `main.js`: inspection candidates follow the filters | time-safety `FAIL I01` |
+
+### Still unverified / residual
+
+- **No live-browser observation in this repair.** No headless Edge smoke was run. The real page, real packed crowns, real HUD
+  wrapping and text widths at 1920×1080 / 1280×720, native pointer and keyboard input, and GPU cost were not exercised. Tag
+  sizes are still estimates (6.6 px per character).
+- The asset crown outline uses up to about 240 sampled vertices per crown primitive. With very dense meshes the outline can sit a
+  few pixels inside the outermost vertex (3 px hit slack). Procedural trees use the recorded crown size, not their mesh.
+- Side effect of F2, outside the stand view: once an inspection has read the candidate lists with the filters off, the candidate
+  toggle tooltips show the counts ("N Crop candidates in the woodland") instead of "Crop candidates (engine)", because the
+  existing `renderCandidateTools` reads any cached list. Nothing is painted differently.
+- Each render with an inspection open recomputes the inspection inputs (light cells within 9.5 m and candidate ids) to detect
+  late candidate lists. This was not profiled live.
+- F7 trade-off as above: radial compression in the outer band, so the stand stays continuous with the unmoved trees outside.
+
+### Commits
+
+- Repair 1 code, tests and handoff: see `git log`. The commit after it only records the SHA below. The exact SHA of the
+  repair commit is filled in by that follow-up commit.

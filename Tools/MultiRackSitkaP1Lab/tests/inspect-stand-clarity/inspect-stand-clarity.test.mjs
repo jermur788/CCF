@@ -8,10 +8,15 @@
 //   selected Crop Trees and quiet potential Crop / Habitat / large trees, ordinary trees as bark discs; the 1.65x patch
 //   blow-up with true-position marks; ring-dial micro-pills and DBH chips, Hover vs All tags, de-overlapped above the bottom
 //   bar at 1920x1080 and 1280x720; Off / Light Map / Light + Sun Shafts drawn only from the engine light cells; Preview Fell.
+//   Repair 1 adds: the continuous blow-up edge, ranked selected Crop Trees keeping their gold marker, crown outlines from any
+//   camera angle (overhead included), click / hover on the crown actually drawn under the pointer (nearest of overlapping
+//   crowns), a no-drop tag layout with HUD insets and the hover readout reserved, and light / candidates whatever the page's
+//   overlay and candidate filters.
 // Part B mounts the real adapter (WebGLRenderer swapped for a stand-in, as test-instand-inspection.mjs) and drives it through
 //   its own pointer / key listeners and the controls it adds to a stand-in inspection bar: click Preview Fell sends only the
 //   page's rank-toggle intent (no engine call, no time step, the frame untouched), T toggles tags only while inspecting, the
-//   light / tag / spread / wire controls, hover readout, and an exact restore on close (badges, overlay, controls).
+//   light / tag / spread / wire controls, hover readout, and an exact restore on close (badges, overlay, controls). Click points
+//   come from the drawn SVG rims (not from the hit-test's own output); T aimed at a text field never toggles the tags.
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -93,6 +98,40 @@ function nodesOf(root) {
 const projectFor = (width, height, pxPerM) => (x, y, z) => ({ x: width / 2 + (x - C.x) * pxPerM, y: height * 0.62 - y * pxPerM * 0.72 + (-z - C.z) * pxPerM * 0.55 });
 const VP1080 = { width: 1920, height: 1080, top: 150, bottom: 64, left: 80 };
 const VP720 = { width: 1280, height: 720, top: 150, bottom: 64, left: 80 };
+// An orthographic camera written independently of the code under test: polarDeg from vertical (0 = overhead), looking from the
+// +zM side. Returns view pixels and a depth (smaller is nearer the camera), like the stand view's projection.
+function orthoCamera(polarDeg, width, height, pxPerM) {
+  const p = (polarDeg * Math.PI) / 180;
+  return (x, y, z) => {
+    const w = -z - C.z; // metres towards the viewer
+    return { x: width / 2 + (x - C.x) * pxPerM, y: height * 0.6 - pxPerM * (y * Math.sin(p) - w * Math.cos(p)), depth: -(y * Math.cos(p) + w * Math.sin(p)) / 100 };
+  };
+}
+// The polygon of a drawn path (M x y L x y ... Z) and a plain point-in-polygon test, both written here, not imported.
+function pathPolygon(d) {
+  const nums = d.replace(/[MLZ]/g, ' ').trim().split(/\s+/).map(Number);
+  const out = [];
+  for (let i = 0; i + 1 < nums.length; i += 2) out.push([nums[i], nums[i + 1]]);
+  return out;
+}
+function insidePolygon(poly, x, y) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    if ((poly[i][1] > y) !== (poly[j][1] > y) && x < ((poly[j][0] - poly[i][0]) * (y - poly[i][1])) / (poly[j][1] - poly[i][1]) + poly[i][0]) inside = !inside;
+  }
+  return inside;
+}
+function drawnRims(markup) {
+  const out = new Map();
+  for (const m of markup.matchAll(/<path d="([^"]+)"[^>]*data-rim="([^"]+)" data-tree="([^"]+)"/g)) out.set(m[3], { strength: m[2], poly: pathPolygon(m[1]) });
+  return out;
+}
+const bboxOf = (poly) => {
+  const xs = poly.map((p) => p[0]);
+  const ys = poly.map((p) => p[1]);
+  return { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+};
+const boxesHit = (a, b) => a.left < b.left + b.w && b.left < a.left + a.w && a.top < b.top + b.h && b.top < a.top + a.h;
 
 // ---- Split rival coding ------------------------------------------------------------------------------------------------------
 check('rival strength bands come from the engine share (rank only when no share): Strong / Moderate / Low', () => {
@@ -184,24 +223,47 @@ check('selected Crop Trees stay gold and solid; potential / large trees are quie
   layer.dispose();
 });
 
+check('a selected Crop Tree that is also ranked 1-5 keeps both its gold crown marker and its rival rank coding', () => {
+  // The engine ranks every living tree within reach, retained Crop Trees included: here rival 1 is itself a selected Crop Tree.
+  const rItems = items.map((t) => (t.treeId === 'R1' ? { ...t, isCrop: true } : t));
+  const rModel = T.buildTurntableModel({ items: rItems, competition: report }, 'F');
+  const stand = standFixture();
+  const layer = T.createInspectionLayer({ model: rModel, groundAt: flatGround, sceneZ: (zM) => -zM, assetRecords: stand.assetRecords, modelFor: stand.modelFor,
+    standBatches: stand.standBatches, blowUp: 1 });
+  const r1 = layer.overlayItems().find((it) => it.treeId === 'R1');
+  assert.ok(r1.role === 'rival' && r1.rank === 1 && r1.strength === 'Strong');
+  const out = T.inspectOverlayMarkup({ items: layer.overlayItems(), project: projectFor(1920, 1080, 22), pxPerM: 22, viewport: VP1080, tagMode: 'all', topWire: true });
+  assert.deepEqual(out.markers.filter((m) => m.treeId === 'R1').map((m) => [m.kind, m.opacity]), [['crop', 1]], 'its solid gold crown marker stays');
+  assert.equal((out.markup.match(/data-marker="crop"/g) || []).length, 4, 'F, OC, OUTC and the ranked R1 all carry the gold marker');
+  assert.ok(drawnRims(out.markup).get('R1').strength === 'Strong', 'and its Strong rim');
+  assert.equal(out.tags.find((t) => t.id === 'R1').spec.text, '① 17% · ▲ · 45cm ◆', 'its pill keeps the rank dial and shows the gold ◆');
+  assert.equal(T.inspectReadoutLines(r1, true)[0], 'R1 · Sitka spruce · Rival 1 · Strong · Selected Crop Tree');
+  assert.ok(T.inspectionTreeSets(rModel).solid.has('R1'), 'drawn solid');
+  layer.dispose();
+});
+
 // ---- Patch blow-up -----------------------------------------------------------------------------------------------------------
-check('patch blow-up: exactly 1.65x in the core, easing to the drawn edge, true beyond the radius and at 1.0x', () => {
+check('patch blow-up: exactly 1.65x in the core, continuous and increasing through the 9.5 m edge, true at and beyond it', () => {
   assert.equal(T.DEFAULT_BLOW_UP, 1.65);
+  assert.equal(model.neighbourRadiusM, 9.5);
   const e = T.blowUpEdgesOf(model, 1.65);
-  for (const d of [0.5, 1, 2, 3, e.innerM]) assert.ok(near(T.blownUpDistanceM(d, e), d * 1.65), 'core x1.65 at ' + d);
-  // Inside the inspection radius the drawn distance always increases, so the inspected trees never swap places. (Trees beyond
-  // the radius are never moved; the drawn edge sits only half a typical tree gap past the radius.)
+  // Expected values worked out by hand: the core runs to 0.75 x 9.5 = 7.125 m drawn (7.125 / 1.65 = 4.3182 m true), then a
+  // straight line back to 9.5 m drawn at 9.5 m true; beyond that nothing moves.
+  for (const [d, want] of [[0.5, 0.825], [2, 3.3], [4, 6.6], [4.3182, 7.125], [7, 8.3542], [9, 9.2708], [9.5, 9.5], [10, 10], [11, 11]]) {
+    assert.ok(near(T.blownUpDistanceM(d, e), want, 1e-3), d + ' m -> ' + want + ' m (got ' + T.blownUpDistanceM(d, e) + ')');
+  }
+  // The independent review's probe: collinear stems at 9.50, 10.00 and 11.00 m once drew at 11, 10 and 11 m. Now they keep
+  // their order and spacing, and a stem just inside the edge never reaches the unmoved stem just outside it.
+  assert.deepEqual([9.5, 10, 11].map((d) => Number(T.blownUpDistanceM(d, e).toFixed(4))), [9.5, 10, 11]);
+  assert.ok(T.blownUpDistanceM(9.4, e) < 9.5 && T.blownUpDistanceM(9.4, e) > 9.4);
   let prev = 0;
-  for (let d = 0.05; d <= e.radiusM; d += 0.05) {
-    const v = T.blownUpDistanceM(d, e);
-    assert.ok(v > prev, 'always increasing inside the radius');
+  for (let i = 1; i <= 1400; i += 1) {
+    const v = T.blownUpDistanceM(i / 100, e);
+    assert.ok(v > prev, 'always increasing at ' + i / 100 + ' m');
     prev = v;
   }
-  assert.ok(e.outerM - e.radiusM <= 0.5 * T.blowUpEdgesOf(model, 1.65).outerM, 'drawn edge close to the radius');
-  assert.ok(near(T.blownUpDistanceM(e.radiusM, e), e.outerM) && e.outerM > e.radiusM, 'radius edge -> drawn edge');
-  assert.equal(T.blownUpDistanceM(e.radiusM + 0.01, e), e.radiusM + 0.01, 'beyond the radius: true distance');
-  const one = T.blowUpEdgesOf(model, 1);
-  assert.equal(T.blownUpDistanceM(3, one), 3, '1.0x: true positions');
+  for (const d of [4.3182, 9.5]) assert.ok(Math.abs(T.blownUpDistanceM(d + 1e-6, e) - T.blownUpDistanceM(d - 1e-6, e)) < 1e-4, 'no jump at ' + d + ' m');
+  assert.equal(T.blownUpDistanceM(3, T.blowUpEdgesOf(model, 1)), 3, '1.0x: true positions');
   const p = T.blowUpPoint(C.x + 2, C.z + 1, C, e);
   assert.ok(near(Math.atan2(p.zM - C.z, p.xM - C.x), Math.atan2(1, 2)), 'direction from the Crop Tree kept');
 });
@@ -234,6 +296,74 @@ check('layer at 1.65x: inspected trees drawn at their blown-up places with true-
   assert.ok(fadedXs.includes(at('FAR').xM), 'a tree in the way is never moved');
   assert.ok(!pl.has('OUTC') && !pl.has('FAR'), 'only the inspected trees have a blown-up place');
   layer.dispose();
+});
+
+// ---- Crown outlines from any camera angle; click / hover on the crown drawn under the pointer --------------------------------
+check('crown rims stay a crown outline overhead (a ring, not a 4 px wedge), follow the view angle and keep solid / dashed / thin', () => {
+  const k = 20;
+  const sitka = { treeId: 'S', label: 'S', role: 'rival', rank: 1, strength: 'Strong', x: 50, y: 0, z: -50, heightM: 20, crownBaseM: 6, radiusM: 2, conifer: true, dbhCm: 30 };
+  const oak = { ...sitka, treeId: 'O', label: 'O', rank: 2, strength: 'Moderate', conifer: false, x: 62 };
+  const low = { ...sitka, treeId: 'L', label: 'L', rank: 4, strength: 'Low', x: 38 };
+  const drawn = (polar) => drawnRims(T.inspectOverlayMarkup({ items: [sitka, oak, low], project: orthoCamera(polar, 1600, 900, k), pxPerM: k, viewport: VP1080, tagMode: 'hover' }).markup);
+  const overhead = drawn(0);
+  for (const id of ['S', 'O', 'L']) {
+    const b = bboxOf(overhead.get(id).poly);
+    // From above the crown is its 2 m radius: an 80 px ring across and down (the old side profile collapsed to a wedge).
+    assert.ok(near(b.w, 80, 1.5) && near(b.h, 80, 1.5), id + ' overhead: ' + b.w.toFixed(1) + ' x ' + b.h.toFixed(1) + ' px');
+  }
+  const side = drawn(90);
+  const s90 = bboxOf(side.get('S').poly);
+  assert.ok(near(s90.w, 80, 1.5) && near(s90.h, (20 - 5.6) * k, 1.5), 'side view: the Sitka cone from its underside to its top');
+  const o90 = bboxOf(side.get('O').poly);
+  assert.ok(near(o90.h, (20 - 6) * k, 1.5) && near(o90.w, 80, 1.5), 'side view: the broadleaf crown from crown base to top, not a 4 px sliver');
+  const s50 = bboxOf(drawn(50).get('S').poly);
+  assert.ok(s50.h > 80 && s50.h < s90.h, 'at the default 50 degree view the outline sits between the two');
+  const markup = T.inspectOverlayMarkup({ items: [sitka, oak, low], project: orthoCamera(0, 1600, 900, k), pxPerM: k, viewport: VP1080, tagMode: 'hover' }).markup;
+  const tag = (s) => markup.match(new RegExp('<path [^>]*data-rim="' + s + '"[^>]*/>'))[0];
+  assert.ok(/stroke-width="3\.4"/.test(tag('Strong')) && !/dasharray/.test(tag('Strong')), 'overhead: Strong still bold and solid');
+  assert.ok(/stroke-dasharray="8 5"/.test(tag('Moderate')) && /stroke-width="1"/.test(tag('Low')), 'overhead: Moderate dashed, Low thin');
+  assert.ok(!/ Q/.test(markup), 'no wedge curve');
+});
+
+check('asset crowns: the outline follows the drawn crown (a stretched crown stays stretched from above)', () => {
+  const stand = standFixture();
+  // Rival 1's drawn crown is stretched 1.5x across and 0.75x deep (as an elliptical Pass 5 crown matrix would be).
+  const stretched = stand.assetRecords.map((r) => (r.treeId === 'R1' ? { ...r, crownMatrix: new Matrix4().makeTranslation(at('R1').xM, 8, -at('R1').zM)
+    .multiply(new Matrix4().makeScale(1.5, 1, 0.75)).toArray() } : r));
+  const layer = openLayer({ ...stand, assetRecords: stretched }, { blowUp: 1 });
+  const item = layer.overlayItems().find((it) => it.treeId === 'R1');
+  assert.ok(Array.isArray(item.crownPoints) && item.crownPoints.length >= 24, 'sampled from the drawn crown geometry');
+  assert.equal(layer.overlayItems().find((it) => it.treeId === 'R3').crownPoints, null, 'a procedural tree uses its recorded size');
+  const b = bboxOf(drawnRims(T.inspectOverlayMarkup({ items: layer.overlayItems(), project: orthoCamera(0, 1600, 900, 20), pxPerM: 20, viewport: VP1080 }).markup).get('R1').poly);
+  // The fixture crown is a 2 m box: 3 m x 1.5 m once stretched, so 60 x 30 px from above.
+  assert.ok(near(b.w, 60, 0.5) && near(b.h, 30, 0.5), 'overhead outline ' + b.w + ' x ' + b.h + ' px');
+  layer.dispose();
+});
+
+check('click / hover pick the crown drawn under the pointer: silhouette, crown top, stem, nearest of overlapping crowns', () => {
+  // Two broadleaf rivals seen at 50 degrees: B1 in front (2 m towards the viewer), the taller B2 behind it and 1 m to the side,
+  // so their crowns overlap on screen. Click points come from this file's own camera, never from the hit-test's output.
+  const cam = orthoCamera(50, 1600, 900, 20);
+  const b1 = { treeId: 'B1', label: 'B1', role: 'rival', rank: 1, strength: 'Strong', x: 50, y: 0, z: -52, heightM: 16, crownBaseM: 6, radiusM: 2.5, conifer: false, dbhCm: 40 };
+  const b2 = { ...b1, treeId: 'B2', label: 'B2', rank: 2, strength: 'Moderate', x: 51, z: -49, heightM: 19 };
+  const ghost = { ...b1, treeId: 'N1', label: 'N1', role: 'ordinary', rank: null, strength: null, x: 51, z: -50, heightM: 19.5 }; // see-through, between B1 and B2, over B2's top
+  const out = T.inspectOverlayMarkup({ items: [b1, b2, ghost], project: cam, pxPerM: 20, viewport: VP1080 });
+  const rims = drawnRims(out.markup);
+  const pick = (pt, opts) => T.nearestTreeAt(out.targets, pt.x, pt.y, opts);
+  const front = cam(50, 11, -52); // B1's crown middle: inside both drawn crowns
+  assert.ok(insidePolygon(rims.get('B1').poly, front.x, front.y) && insidePolygon(rims.get('B2').poly, front.x, front.y), 'the crowns overlap here');
+  assert.equal(pick(front, { solidOnly: true }), 'B1', 'overlap: the nearer crown wins');
+  const nearB2Stem = { x: front.x + 18, y: front.y }; // inside B1, 2 px from B2's stem line (the old band test chose B2 here)
+  assert.equal(pick(nearB2Stem, { solidOnly: true }), 'B1');
+  const b2Top = cam(51, 18.4, -49); // inside B2's crown, above B1's
+  assert.ok(insidePolygon(rims.get('B2').poly, b2Top.x, b2Top.y) && !insidePolygon(rims.get('B1').poly, b2Top.x, b2Top.y));
+  assert.equal(pick(b2Top, { solidOnly: true }), 'B2', 'B2 where only B2 is drawn');
+  assert.equal(pick(b2Top), 'N1', 'hover names the see-through neighbour in front; a click (solid only) still reaches B2');
+  const aboveTop = cam(51, 20.6, -49); // on B2's stem line, 1.6 m above its crown top: outside the drawn crown
+  assert.equal(pick(aboveTop, { solidOnly: true }), null, 'nothing above the drawn crown top');
+  const stem = cam(50, 3, -52); // B1's bare stem, below its crown
+  assert.equal(pick(stem, { solidOnly: true }), 'B1', 'the bare stem picks its tree');
+  assert.equal(pick({ x: front.x + 200, y: front.y }, { solidOnly: true }), null, 'empty ground picks nothing');
 });
 
 // ---- Ring-dial micro-pills and DBH chips -----------------------------------------------------------------------------------
@@ -298,6 +428,44 @@ check('All (T) tags are de-overlapped above the bottom bar at 1920x1080 and 1280
   layer.dispose();
 });
 
+check('tag layout never drops a tag: 70 anchors near the bottom-left and below the view, more under the side panel and the readout', () => {
+  for (const vp of [{ width: 1920, height: 1080, top: 150, bottom: 64, left: 80, right: 360 }, { width: 1280, height: 720, top: 150, bottom: 64, left: 80, right: 300 }]) {
+    const label = vp.width + 'x' + vp.height;
+    const tags = [];
+    const add = (i, x, y) => {
+      const spec = T.tagSpecOf(i < 5 ? { role: 'rival', rank: i + 1, sharePercent: 20 - i * 3, dbhCm: 30 + i } : { role: 'ordinary', dbhCm: 20 + (i % 30), speciesLabel: 'Sitka spruce' });
+      tags.push({ id: 't' + i, x, y, w: spec.w, h: spec.h, priority: i < 5 ? 1 + i / 10 : 4 });
+    };
+    // The review's case, doubled (more than the nearest-spot search round the corner can hold): seven columns left of the
+    // tools rail, ten rows from just above the bottom bar to far below the view (zoomed / panned).
+    for (let i = 0; i < 70; i += 1) add(i, 20 + (i % 7) * 25, vp.height - 90 + Math.floor(i / 7) * 60);
+    // Plus stems under the side panel on the right and under the hover readout at the top left.
+    for (let i = 70; i < 85; i += 1) add(i, vp.width - 120 + (i % 5) * 20, vp.height * 0.5 + (i % 3) * 30);
+    for (let i = 85; i < 95; i += 1) add(i, vp.left + 60 + (i % 5) * 40, vp.top + 30 + (i % 2) * 20);
+    const readout = { left: vp.left + 12, top: vp.top + 12, w: 420, h: 76 };
+    const placed = T.layoutTags(tags, vp, [readout]);
+    assert.equal(placed.filter((t) => t.shown && !t.crowded).length, 95, label + ': all 95 tags placed, none stacked');
+    for (let i = 0; i < placed.length; i += 1) {
+      const t = placed[i];
+      assert.ok(t.left >= vp.left + 10 && t.left + t.w <= vp.width - vp.right - 10, label + ': clear of the tools rail and the side panel');
+      assert.ok(t.top >= vp.top + 10 && t.top + t.h <= vp.height - vp.bottom, label + ': below the inspection bar, above the bottom bar');
+      assert.ok(!boxesHit(t, readout), label + ': never under the hover readout');
+      for (let j = i + 1; j < placed.length; j += 1) assert.ok(!boxesHit(t, placed[j]), label + ': ' + t.id + ' / ' + placed[j].id + ' overlap');
+    }
+  }
+  // Through the overlay: the hovered tree's readout box is reserved, so no tag lands under it.
+  const stand = standFixture();
+  const layer = openLayer(stand, { blowUp: 1.65 });
+  // The readout box (top left of the free area) is put right over the stems, so the tags have to make room for it.
+  const vp = { width: 1280, height: 720, top: 400, bottom: 64, left: 500, right: 0 };
+  const out = T.inspectOverlayMarkup({ items: layer.overlayItems(), project: projectFor(1280, 720, 18), pxPerM: 18, viewport: vp, tagMode: 'all', hoverId: 'R2' });
+  const rb = out.readoutBox;
+  assert.ok(rb && rb.left === 512 && rb.top === 412, 'readout at the top left of the free area');
+  assert.ok(out.tags.some((t) => boxesHit({ left: t.x - t.w / 2, top: t.y + 8, w: t.w, h: t.h }, rb)), 'some tags would start under the readout');
+  assert.ok(out.tags.every((t) => t.shown && !boxesHit(t, rb)), 'tags kept clear of the readout');
+  layer.dispose();
+});
+
 // ---- Floor Light & Sun Shafts ----------------------------------------------------------------------------------------------
 // Engine light cells as main.js puts them in the frame (2.5 m ground cells, engine lightIndex, the page's colour / opacity).
 function lightCellGrid(cx, cz, extra = {}) {
@@ -315,7 +483,11 @@ function lightCellGrid(cx, cz, extra = {}) {
 }
 const lightFrame = { overlay: 'light', visibleAreas: [{ areaId: 'A1', overlayCells: lightCellGrid(C.x, C.z) }] };
 
-check('floor light cells come only from the engine cells already in the frame (none without the Light overlay)', () => {
+check('floor light cells come only from the engine cells in the frame, whatever overlay the page shows', () => {
+  // main.js now puts the engine light cells in every drawn rack as inspectLightCells, with the page overlay off as well.
+  const offFrame = { overlay: 'off', visibleAreas: [{ areaId: 'A1', overlayCells: [], inspectLightCells: lightCellGrid(C.x, C.z) }] };
+  assert.deepEqual(T.lightCellsFor(offFrame, model).map((c) => c.key), T.lightCellsFor(lightFrame, model).map((c) => c.key), 'same cells with the overlay off');
+  assert.equal(T.lightCellsFor({ overlay: 'off', visibleAreas: [{ areaId: 'A1', overlayCells: [], inspectLightCells: [] }] }, model).length, 0, 'none sent: none drawn');
   const lc = T.lightCellsFor(lightFrame, model);
   const src = lightFrame.visibleAreas[0].overlayCells;
   assert.ok(lc.length > 0 && lc.length < src.length, `${lc.length} of ${src.length} cells lie under the patch`);
@@ -326,6 +498,9 @@ check('floor light cells come only from the engine cells already in the frame (n
   }
   const undergrowth = { visibleAreas: [{ areaId: 'A1', overlayCells: lightCellGrid(C.x, C.z).map(({ lightIndex, colour, ...rest }) => ({ ...rest, brambleOpacity: '0.4' })) }] };
   assert.equal(T.lightCellsFor(undergrowth, model).length, 0, 'other overlays carry no light: nothing is guessed');
+  // Hand count: cell centres sit 1.25, 3.75, 6.25, 8.75 and 11.25 m either side of (50, 50); within 9.5 m are, per side of x,
+  // 4 + 3 + 3 + 1 rows on each side of z (x offsets 1.25 / 3.75 / 6.25 / 8.75): 2 x 2 x 11 = 44 of the 100.
+  assert.equal(T.lightCellsFor(lightFrame, model).length, 44);
   assert.equal(T.lightCellsFor({ visibleAreas: [] }, model).length, 0);
 });
 
@@ -353,7 +528,9 @@ check('Off / Light Map / Light + Sun Shafts: drawn only from the engine cells (c
   assert.equal(st().shafts, Math.min(T.SUN_SHAFTS.count, lc.length));
   layer.setProgress(1);
   const shaftOpacities = nodesOf(layer.group).filter((o) => o.isMesh && /^inspection-sun-shaft-cell/.test(o.material.name)).map((o) => Number(o.material.opacity.toFixed(6))).sort();
-  const want = T.brightestCells(lc, T.SUN_SHAFTS.count).map((c) => Number((T.SUN_SHAFTS.opacity * c.lightIndex).toFixed(6))).sort();
+  // Expected without the module's helpers: the six highest light indices of the in-patch cells, times the 0.12 beam strength.
+  const inPatch = lightCellGrid(C.x, C.z).filter((c) => Math.hypot(c.polygon[0].xm + 1.25 - C.x, c.polygon[0].zm + 1.25 - C.z) <= 9.5);
+  const want = inPatch.map((c) => c.lightIndex).sort((a, b) => b - a).slice(0, 6).map((li) => Number((0.12 * li).toFixed(6))).sort();
   assert.deepEqual(shaftOpacities, want, 'shafts stand on the brightest engine cells, strength = their engine light index');
   layer.dispose();
   const dark = openLayer(stand, { blowUp: 1.65, lightCells: [], lightMode: 'shafts' });
@@ -368,8 +545,10 @@ check('Preview Fell in the layer: the rival fades to a stump with a freed crown 
   const c = layer.stats().clarity;
   assert.equal(c.previewFelled, 1);
   assert.deepEqual(c.felledPreview, ['R1']);
-  const under = T.cellsUnderCrown(lc, at('R1'));
-  assert.ok(under.length > 0 && c.openedLightCells === under.length, `opened-light cue on the ${under.length} engine cells under the felled crown`);
+  // Worked out by hand: R1 stands at (52, 50) with a 2 m crown; only the cells centred at (51.25, 48.75) and (51.25, 51.25)
+  // (column 5, rows 4 and 5) lie under it.
+  assert.deepEqual(T.cellsUnderCrown(lc, at('R1')).map((x) => x.column + ':' + x.row).sort(), ['5:4', '5:5']);
+  assert.equal(c.openedLightCells, 2, 'opened-light cue on those 2 engine cells');
   assert.equal(c.shafts, Math.min(T.SUN_SHAFTS.count, lc.length) + 1, 'one more, brighter shaft over the gap');
   assert.equal(c.sleeves, 2, 'a felled rival has no tinted trunk');
   assert.equal(c.links, 3, 'and no floor line');
@@ -499,15 +678,19 @@ r1[8] = { ...r1[8], heightM: 20.4 }; // MA-R1-0009, a near neighbour
 r1[13] = { ...r1[13], heightM: 21.3 }; // MA-R1-0014, competitor 1, taller than the Crop Tree
 const r2 = [tr('MA-R2-0001', 43, 16), tr('MA-R2-0002', 43, 10), tr('MA-R2-0003', 70, 30)];
 const cells = lightCellGrid(36, 16);
-const areaOf = (id, x0, list, withLight) => ({ areaId: id, extent: { minXM: x0, minZM: 0, sideM: 40 }, polygon: P([[x0, 0], [x0 + 40, 0], [x0 + 40, 40], [x0, 40]]),
-  groundElevations: [], planted: [], items: list, overlayCells: withLight ? cells.filter((c) => (c.polygon[0].xm < 40) === (x0 === 0)) : [] });
+// As main.js builds a rack with the page overlay off and the candidate filters off: no painted overlayCells and no candidate
+// halos, but the engine light cells (inspectLightCells) and this rack's cached engine candidates (inspectCandidates).
+const areaOf = (id, x0, list, withLight, withCandidates) => ({ areaId: id, extent: { minXM: x0, minZM: 0, sideM: 40 }, polygon: P([[x0, 0], [x0 + 40, 0], [x0 + 40, 40], [x0, 40]]),
+  groundElevations: [], planted: [], items: list, overlayCells: [], inspectLightCells: withLight ? cells.filter((c) => (c.polygon[0].xm < 40) === (x0 === 0)) : [],
+  inspectCandidates: withCandidates && id === 'MA-R1' ? { crop: [{ areaId: 'MA-R1', treeId: 'MA-R1-0019' }], habitat: [{ areaId: 'MA-R1', treeId: 'MA-R1-0009' }] } : { crop: [], habitat: [] } });
 const cropId = 'MA-R1-0015';
 const topFive = ['MA-R1-0014', 'MA-R2-0001', 'MA-R1-0010', 'MA-R1-0020'].map((treeId, i) => ({ treeId, sharePercent: 30 - i * 9, blockedReason: null }));
 const frameOf = (revision, extra = {}) => {
   const withLight = extra.light !== false;
-  return Object.freeze({ areaId: 'MA-R1', sceneRevision: revision, mapMode: 'tree', overlay: withLight ? 'light' : 'off', draftIds: extra.draftIds || [],
-    visibleAreas: [areaOf('MA-R1', 0, r1, withLight), areaOf('MA-R2', 40, r2, withLight)], selection: { kind: 'tree', areaId: 'MA-R1', id: cropId },
-    competition: { targetTreeId: cropId, topFive }, candidateHalos: { crop: [{ areaId: 'MA-R1', treeId: 'MA-R1-0019' }], habitat: [] } });
+  const withCandidates = extra.candidates !== false;
+  return Object.freeze({ areaId: 'MA-R1', sceneRevision: revision, mapMode: 'tree', overlay: 'off', draftIds: extra.draftIds || [],
+    visibleAreas: [areaOf('MA-R1', 0, r1, withLight, withCandidates), areaOf('MA-R2', 40, r2, withLight, withCandidates)], selection: { kind: 'tree', areaId: 'MA-R1', id: cropId },
+    competition: { targetTreeId: cropId, topFive }, candidateHalos: { crop: [], habitat: [] } });
 };
 const bmodel = T.buildTurntableModel({ racks: [{ areaId: 'MA-R1', label: 'MA-R1', items: r1 }, { areaId: 'MA-R2', label: 'MA-R2', items: r2 }],
   competition: { targetTreeId: cropId, topFive } }, cropId);
@@ -529,8 +712,30 @@ const keyEvent = (key, extra = {}) => {
   return e;
 };
 const pressKey = (key, extra) => { const e = keyEvent(key, extra); for (const [type, fn] of windowListeners) if (type === 'keydown') fn(e); return e; };
+// A point inside the drawn rim of treeId and outside every other drawn rim, nearest the middle of its own outline.
+function clickPointOnDrawnRim(treeId) {
+  const rims = drawnRims(host.svg.innerHTML);
+  const own = rims.get(treeId).poly;
+  const b = bboxOf(own);
+  const cx = (b.minX + b.maxX) / 2;
+  const cy = (b.minY + b.maxY) / 2;
+  let best = null;
+  for (let x = b.minX; x <= b.maxX; x += 1) {
+    for (let y = b.minY; y <= b.maxY; y += 1) {
+      if (!insidePolygon(own, x, y) || [...rims].some(([id, r]) => id !== treeId && insidePolygon(r.poly, x, y))) continue;
+      const dd = Math.hypot(x - cx, y - cy);
+      if (!best || dd < best.dd) best = { x, y, dd };
+    }
+  }
+  return best;
+}
+const click = (pt, pointerId) => {
+  lastOf('pointerdown')({ button: 0, buttons: 1, clientX: pt.x, clientY: pt.y, pointerId });
+  lastOf('pointerup')({ button: 0, buttons: 0, clientX: pt.x, clientY: pt.y, pointerId });
+};
 
-check('adapter: opens at the 1.65x blow-up with the engine light cells, controls added to the inspection bar', () => {
+check('adapter: on normal entry (page overlay off, candidate filters off) it opens at 1.65x with the engine light cells', () => {
+  assert.ok(frame1.overlay === 'off' && frame1.candidateHalos.crop.length === 0 && frame1.visibleAreas.every((a) => a.overlayCells.length === 0), 'normal entry');
   const badgeBefore = badgesMesh() ? badgesMesh().instanceMatrix.array.slice() : null;
   globalThis.__badgeBefore = badgeBefore;
   assert.equal(a.openCropInspection({ model: bmodel, reducedMotion: true, prepare: false }), true);
@@ -545,31 +750,43 @@ check('adapter: opens at the 1.65x blow-up with the engine light cells, controls
   assert.deepEqual([bar.pressed('light'), bar.pressed('tags'), bar.pressed('blow-up'), bar.pressed('top-wire')], [['map'], ['hover'], ['1.65'], ['toggle']]);
   assert.ok(/Fell draft only/.test(bar.querySelector('[data-inspect-stand="note"]').textContent));
   assert.ok(ci.overlay.callouts.includes('▲ +2.3m'), 'the taller competitor 1 gets its overtopping callout beside its badge');
+  // Potential Crop / Habitat trees from the engine candidate lists are quiet but distinct on normal entry.
+  assert.equal((host.svg.innerHTML.match(/data-marker="potentialCrop"/g) || []).length, 1, 'MA-R1-0019: quiet potential Crop marker');
+  assert.equal((host.svg.innerHTML.match(/data-marker="potentialHabitat"/g) || []).length, 1, 'MA-R1-0009: quiet potential Habitat marker');
 });
 
-check('adapter: a click on a rival previews felling through the page\'s rank-toggle intent only (no engine call, no time step)', () => {
+check('adapter: a click on a drawn rival crown previews felling exactly that rival through the page\'s rank-toggle intent only', () => {
   const frameBefore = JSON.stringify(frame1);
-  const target = d().cropInspection.overlay.targets.find((t) => t.role === 'rival' && t.rank === 1);
-  intents.length = 0;
-  lastOf('pointerdown')({ button: 0, buttons: 1, clientX: target.x, clientY: target.y, pointerId: 7 });
-  lastOf('pointerup')({ button: 0, buttons: 0, clientX: target.x, clientY: target.y, pointerId: 7 });
-  assert.equal(intents.length, 1);
-  assert.deepEqual({ kind: intents[0].kind, treeId: intents[0].treeId, rank: intents[0].rank, pressed: intents[0].pressed }, { kind: 'rank-toggle', treeId: 'MA-R1-0014', rank: 1, pressed: false });
+  const rims = drawnRims(host.svg.innerHTML);
+  assert.equal(rims.size, 4);
+  for (const entry of topFive) {
+    const rank = topFive.indexOf(entry) + 1;
+    const pt = clickPointOnDrawnRim(entry.treeId);
+    assert.ok(pt, 'a point inside the drawn crown of rival ' + rank);
+    intents.length = 0;
+    click(pt, 10 + rank);
+    assert.equal(intents.length, 1, 'rival ' + rank + ': one intent');
+    assert.deepEqual({ kind: intents[0].kind, treeId: intents[0].treeId, rank: intents[0].rank, pressed: intents[0].pressed },
+      { kind: 'rank-toggle', treeId: entry.treeId, rank, pressed: false }, 'the click ticks the rival drawn under the pointer');
+  }
   assert.equal(JSON.stringify(frame1), frameBefore, 'the frame is never changed by the renderer');
-  // A click on the Crop Tree (not a rival) sends nothing.
-  const crop = d().cropInspection.overlay.targets.find((t) => t.role === 'focal');
-  lastOf('pointerdown')({ button: 0, buttons: 1, clientX: crop.x, clientY: crop.y, pointerId: 8 });
-  lastOf('pointerup')({ button: 0, buttons: 0, clientX: crop.x, clientY: crop.y, pointerId: 8 });
-  assert.equal(intents.length, 1, 'only rivals preview-fell');
+  // Empty view corner: nothing.
+  intents.length = 0;
+  click({ x: 5, y: 895 }, 20);
+  assert.equal(intents.length, 0, 'only rivals preview-fell');
 });
 
-await checkAsync('adapter: keys 1-5 stay the page\'s (Fell draft tick); the ticked rival is drawn as a Preview Fell stump with its pill', async () => {
-  const digit = pressKey('1');
-  assert.ok(!digit.prevented && !digit.stopped, 'the renderer leaves 1-5 to the page (its Fell draft tick)');
-  const mainSrc = readFileSync(join(dir, '../../main.js'), 'utf8');
-  assert.ok(/function onCropInspectionKey[\s\S]*?\^\[1-5\]\$[\s\S]*?tickCompetitorByKey\(event\.key, event\)/.test(mainSrc), 'the page routes 1-5 to the Fell draft tick while inspecting');
-  // The page ticks it in its draft and redraws: the frame now lists it (as main.js does after toggleDraft).
-  a.render(frameOf(2, { draftIds: ['MA-R1-0014'] }));
+await checkAsync('adapter: keys 1-5 stay the page\'s; a rival ticked from its drawn crown comes back as a Preview Fell stump with its pill', async () => {
+  for (const key of ['1', '2', '3', '4', '5']) {
+    const digit = pressKey(key);
+    assert.ok(!digit.prevented && !digit.stopped, key + ': the renderer leaves 1-5 to the page (its Fell draft tick)');
+  }
+  // main.js sends both 1-5 and this rank-toggle intent to the same toggleCompetitorRank (real main.js dispatch is checked in
+  // tests/time-safety-shortcuts, I01). Here the draft in the next frame comes from the adapter's own intent, not a fixture.
+  intents.length = 0;
+  click(clickPointOnDrawnRim('MA-R1-0014'), 30);
+  assert.equal(intents.length, 1);
+  a.render(frameOf(2, { draftIds: intents.filter((i) => i.kind === 'rank-toggle' && !i.pressed).map((i) => i.treeId) }));
   await flush();
   const ci = d().cropInspection;
   assert.ok(a.getCropInspectionState().phase === 'open' && ci.layer.clarity.previewFelled === 1 && ci.layer.clarity.openedLightCells > 0);
@@ -585,11 +802,30 @@ check('adapter: T toggles Hover / All tags only while inspecting; All de-overlap
   assert.ok(e.prevented && e.stopped && a.getCropInspectionState().tagMode === 'all', 'T: All');
   const ov = d().cropInspection.overlay;
   const inside = 1 + bmodel.competitors.length + bmodel.neighbours.length;
-  assert.ok(ov.tagsShown === inside && ov.tagsLeftOut === 0, `all ${inside} trees in the slice tagged, none left out`);
+  assert.ok(ov.tagsShown === inside && ov.tagsCrowded === 0, `all ${inside} trees in the slice tagged, none stacked`);
   assert.deepEqual(bar.pressed('tags'), ['all']);
   assert.ok(!pressKey('t', { ctrlKey: true }).prevented && a.getCropInspectionState().tagMode === 'all', 'Ctrl+T is left to the browser');
   assert.ok(pressKey('T').prevented && a.getCropInspectionState().tagMode === 'hover', 'T again: Hover');
   for (const key of ['c', 'h', 'z', 'r', 'q', 'e', 'g', 'x', 'Escape', '2']) assert.ok(!pressKey(key).prevented, key + ' left to the page while inspecting');
+});
+
+check('adapter: T typed into an input, textarea or editable field never toggles the tags (also when one has focus)', () => {
+  const node = (localName, extra = {}) => ({ nodeType: 1, localName, parentElement: null, isContentEditable: false, getAttribute: () => null, ...extra });
+  const fields = [node('input'), node('textarea'), node('div', { isContentEditable: true }), node('span', { parentElement: node('div', { getAttribute: (k) => (k === 'contenteditable' ? 'true' : null) }) })];
+  const before = a.getCropInspectionState().tagMode;
+  for (const target of fields) {
+    for (const key of ['t', 'T']) {
+      const e = pressKey(key, { target });
+      assert.ok(!e.prevented && !e.stopped && a.getCropInspectionState().tagMode === before, key + ' in <' + target.localName + '>: typed, not taken');
+    }
+  }
+  globalThis.document.activeElement = node('input');
+  const focused = pressKey('t', { target: node('div') });
+  globalThis.document.activeElement = null;
+  assert.ok(!focused.prevented && a.getCropInspectionState().tagMode === before, 'a focused text field keeps T too');
+  assert.ok(pressKey('t', { target: node('canvas') }).prevented && a.getCropInspectionState().tagMode !== before, 'T on the stand itself still toggles');
+  pressKey('t');
+  assert.equal(a.getCropInspectionState().tagMode, before);
 });
 
 check('adapter: the bar controls switch Floor Light, tags, spread and Crop Top Wire', () => {
@@ -612,11 +848,11 @@ check('adapter: the bar controls switch Floor Light, tags, spread and Crop Top W
 });
 
 check('adapter: hovering a tree shows its tag, crown footprint and readout (pointer cursor on rivals)', () => {
-  const target = d().cropInspection.overlay.targets.find((t) => t.role === 'rival' && t.rank === 2);
-  lastOf('pointermove')({ buttons: 0, clientX: target.x, clientY: target.y, pointerId: 9 });
+  const pt = clickPointOnDrawnRim('MA-R2-0001');
+  lastOf('pointermove')({ buttons: 0, clientX: pt.x, clientY: pt.y, pointerId: 9 });
   runFrames(performance.now());
   const st = a.getCropInspectionState();
-  assert.equal(st.hoverId, target.treeId);
+  assert.equal(st.hoverId, 'MA-R2-0001', 'the hovered tree is the rival drawn there');
   const ov = d().cropInspection.overlay;
   assert.ok(ov.tagsShown === 1 && ov.readout[0].includes('Rival 2') && /Floor light under the crown/.test(ov.readout.join('\n')), ov.readout.join(' | '));
   lastOf('pointerleave')({});
@@ -634,16 +870,32 @@ await checkAsync('adapter: close puts the badges, the overlay and the bar back e
   for (const key of ['t', 'T', 'c', 'h', 'z', 'r', 'q', 'e', 'g', 'x', 'Escape', '1', '5']) assert.ok(!pressKey(key).prevented, key + ' not taken by the renderer outside the inspection');
 });
 
-await checkAsync('adapter: without the Light overlay the light buttons are disabled and nothing light-related is drawn', async () => {
-  // Without the Light overlay the engine light cells are not in the frame: the light buttons say so and nothing is drawn.
-  a.render(frameOf(4, { light: false }));
+await checkAsync('adapter: candidate lists that arrive after opening take the stand again; a frame with no light cells disables light', async () => {
+  // The page reads the engine candidate lists when the inspection opens: the first frames can come without them.
+  a.render(frameOf(4, { candidates: false }));
+  await flush();
+  a.openCropInspection({ model: bmodel, reducedMotion: true, prepare: false });
+  assert.equal((host.svg.innerHTML.match(/data-marker="potential/g) || []).length, 0, 'no candidates yet: no potential markers');
+  const attachments = d().cropInspection.attachments;
+  a.render(frameOf(4)); // same scene revision: no stand rebuild, only the candidate lists arrived
+  await flush();
+  assert.equal(d().cropInspection.attachments, attachments + 1, 'taken again once, exactly');
+  assert.equal((host.svg.innerHTML.match(/data-marker="potential/g) || []).length, 2, 'potential Crop and Habitat markers now shown');
+  a.render(frameOf(4));
+  await flush();
+  assert.equal(d().cropInspection.attachments, attachments + 1, 'an unchanged frame does not take the stand again');
+  a.closeCropInspection({ immediate: true });
+  await flush();
+  // A frame genuinely without engine light cells: the light buttons are disabled with the reason and nothing is drawn.
+  a.render(frameOf(5, { light: false }));
   await flush();
   a.openCropInspection({ model: bmodel, reducedMotion: true, prepare: false });
   const st = a.getCropInspectionState();
   assert.ok(st.lightAvailable === false && d().cropInspection.layer.clarity.lightCells === 0 && d().cropInspection.layer.clarity.shafts === 0);
   const lightButtons = bar.buttons.filter((b) => !b.node.removed && b.attrs['data-inspect-option'] === 'light');
   assert.ok(lightButtons.filter((b) => b.disabled).map((b) => b.attrs['data-value']).join() === 'map,shafts' && bar.pressed('light').join() === 'off');
-  assert.ok(/Light overlay/.test(bar.querySelector('[data-inspect-stand="note"]').textContent));
+  assert.ok(lightButtons.find((b) => b.disabled).title === 'The engine floor-light cells are not in this view');
+  assert.ok(/light cells are not in this view/.test(bar.querySelector('[data-inspect-stand="note"]').textContent));
   a.closeCropInspection({ immediate: true });
   await flush();
   a.destroy();

@@ -235,6 +235,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       return;
     }
     cropInspection = ins;
+    ensureCandidates().catch(() => {}); // Inspect Stand: the existing read; it re-renders when it settles
     byId('crop-inspect-close').focus();
     setSurroundingsInert(ins, true);
     syncCropInspectButton();
@@ -542,6 +543,13 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
         }));
       }
     }
+    // Inspect Stand (2026-12-10): the same engine light cells as the Light overlay (engine lightIndex, the page's lightPaint
+    // colour / opacity, ground polygon) for the inspection's Floor Light, whatever overlay is shown. Only the inspection reads
+    // this field (view25d/turntable.js lightCellsFor); the stand view does not, so what it paints is unchanged. No new maths.
+    const inspectLightCells = !s4 ? [] : state.overlay === 'light' ? overlayCells : s4.ground.flatMap((cell) => {
+      const paint = lightPaint(cell.lightIndex);
+      return paint ? [Object.freeze({ column: cell.column, row: cell.row, lightIndex: cell.lightIndex, colour: paint.colour, opacity: paint.opacity, polygon: cell.polygon })] : [];
+    });
 
     const clearCells = [];
     if (state.ecology && s4) {
@@ -715,6 +723,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       items,
       groundElevations,
       overlayCells: Object.freeze(overlayCells),
+      inspectLightCells: Object.freeze(inspectLightCells),
+      inspectCandidates: inspectCandidatesIn(aid),
       clearCells: Object.freeze(clearCells),
       customMoistureCells,
       moistureSite,
@@ -856,6 +866,14 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     };
   }
 
+  // Inspect Stand (2026-12-10): one rack's entries of the cached engine candidate lists whatever the filters, for the
+  // inspection's quiet potential Crop / Habitat markers only (the stand view's halos still follow the filters above).
+  function inspectCandidatesIn(areaId) {
+    const c = currentCandidates();
+    const of = (list) => Object.freeze(c ? list.filter((e) => e.areaId === areaId) : []);
+    return Object.freeze({ crop: of(c ? c.crop : []), habitat: of(c ? c.habitat : []) });
+  }
+
   // The stepper's list: Crop candidates, then Habitat candidates, for the filters that are on.
   function stepperList() {
     const lists = candidateHaloLists();
@@ -867,7 +885,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // resolves: a failed, refused, malformed or stalled reply settles the cache as a refusal (the stepper then shows Unavailable)
   // instead of leaving it pending for ever.
   function ensureCandidates() {
-    if (!state.view || (!state.candidateFilter.crop && !state.candidateFilter.habitat)) return Promise.resolve();
+    // An open stand inspection also reads them (Inspect Stand potential markers), through this same read.
+    if (!state.view || (!state.candidateFilter.crop && !state.candidateFilter.habitat && !cropInspection)) return Promise.resolve();
     const key = rootKey();
     const cached = state.candidates;
     if (cached && cached.key === key) return Promise.resolve();

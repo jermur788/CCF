@@ -12,7 +12,7 @@ import { buildHedgerowBankLayer, buildHedgerowTreesLayer, buildStandScene, creat
 import { SURROUND_PALETTE, buildSurroundLayer, createSurroundAssets, deriveSurroundLayout, surroundBaseHeightFromAreaBounds, surroundLayoutKey } from './surround.js';
 import { competitorToggleFor } from './competitor-badges.js';
 import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, GHOST_OPACITY, INSPECTION_DISPLAY, VIEW_MODES, applyCameraStep, blockingTreeIds, cameraKeyStep, createInspectionLayer, createMaterialFader, createStandTreeHider, easeInOutCubic, flightPose, inspectionFraming, keyGlideAzimuth, returnDurationMs, shortestAngleDelta } from './turntable.js';
-import { DEFAULT_BLOW_UP, DEFAULT_LIGHT_MODE, DEFAULT_TAG_MODE, LIGHT_MODES, TAG_LAYOUT, TAG_MODES, createBadgeShifter, createInspectStandOverlay, inspectStandKeyAction, lightCellsFor, nearestTreeAt } from './turntable.js';
+import { DEFAULT_BLOW_UP, DEFAULT_LIGHT_MODE, DEFAULT_TAG_MODE, LIGHT_MODES, TAG_LAYOUT, TAG_MODES, createBadgeShifter, createInspectStandOverlay, inspectStandInputsOf, inspectStandKeyAction, nearestTreeAt } from './turntable.js';
 
 const DEFAULT_POLAR_RAD = (40 * Math.PI) / 180; // ~40 deg off vertical (within 35-45 deg requirement)
 const DEFAULT_AZIMUTH_RAD = (22 * Math.PI) / 180;
@@ -1313,6 +1313,8 @@ export function createView25dRenderer() {
     const ins = inspection;
     if (!ins || ins.layer || !scene || !currentBuild) return;
     const assets = primitives && primitives.assets;
+    const inputs = inspectStandInputsOf(lastFrame, ins.model);
+    ins.inputsKey = inputs.key;
     ins.layer = createInspectionLayer({
       model: ins.model,
       groundAt: (x, z) => sampleTargetGroundY(x, z),
@@ -1326,11 +1328,11 @@ export function createView25dRenderer() {
       proposedIds: new Set(lastFrame && Array.isArray(lastFrame.draftIds) ? lastFrame.draftIds : []),
       // Inspect Stand clarity: patch blow-up, the engine light cells and candidate lists already in the frame, light mode, wire.
       blowUp: ins.blowUp,
-      lightCells: lightCellsFor(lastFrame, ins.model),
+      lightCells: inputs.lightCells,
       lightMode: ins.lightMode,
       topWire: ins.topWire,
-      cropCandidateIds: candidateIdsOf(lastFrame, 'crop'),
-      habitatCandidateIds: candidateIdsOf(lastFrame, 'habitat'),
+      cropCandidateIds: inputs.cropIds,
+      habitatCandidateIds: inputs.habitatIds,
     });
     scene.add(ins.layer.group);
     // Only the management marks fade as a whole; everything else in the stand and the countryside is kept as drawn.
@@ -1374,12 +1376,6 @@ export function createView25dRenderer() {
   // tags over the canvas and adds its controls to the page's inspection bar. Nothing here changes the frame, the draft or
   // the engine: a click on a rival sends the same 'rank-toggle' intent as a click on its badge in the stand view.
 
-  // The engine candidate ids of one kind ('crop' | 'habitat') in the frame (present while the page shows its candidates).
-  function candidateIdsOf(frame, kind) {
-    const list = frame && frame.candidateHalos && Array.isArray(frame.candidateHalos[kind]) ? frame.candidateHalos[kind] : [];
-    return new Set(list.map((c) => c && c.treeId).filter(Boolean));
-  }
-
   function syncInspectHud(ins) {
     if (!ins || !ins.overlay) return;
     ins.overlay.sync({ lightMode: ins.lightMode, lightAvailable: Boolean(ins.layer && ins.layer.lightAvailable), tagMode: ins.tagMode,
@@ -1411,12 +1407,14 @@ export function createView25dRenderer() {
     ins.overlayResult = ins.overlay.update({
       opacity: ins.progress,
       items: ins.layer.overlayItems(),
+      // View pixels plus depth (normalised device z: smaller is nearer the camera), so the nearest drawn crown wins a click.
       project: (x, y, z) => {
         overlayPoint.set(x, y, z).project(camera);
-        return { x: (overlayPoint.x + 1) * 0.5 * w, y: (1 - overlayPoint.y) * 0.5 * h };
+        return { x: (overlayPoint.x + 1) * 0.5 * w, y: (1 - overlayPoint.y) * 0.5 * h, depth: overlayPoint.z };
       },
       pxPerM: h / Math.max(worldHeight, 1e-4),
-      viewport: { width: w, height: h, top: inspectOverlayTop(ins), bottom: ins.insets.bottom > 0 ? ins.insets.bottom : TAG_LAYOUT.bottomBarPx, left: ins.insets.left },
+      viewport: { width: w, height: h, top: inspectOverlayTop(ins), bottom: ins.insets.bottom > 0 ? ins.insets.bottom : TAG_LAYOUT.bottomBarPx,
+        left: ins.insets.left, right: ins.insets.right },
       tagMode: ins.tagMode,
       hoverId: ins.hoverId,
       topWire: ins.topWire,
@@ -1435,11 +1433,14 @@ export function createView25dRenderer() {
   function inspectHoverAt(ins, clientX, clientY) {
     const targets = ins.overlayResult ? ins.overlayResult.targets : [];
     let id = null;
+    let clickId = null;
     if (Number.isFinite(clientX) && Number.isFinite(clientY)) {
       const p = inspectLocalPoint(clientX, clientY);
       id = nearestTreeAt(targets, p.x, p.y);
+      clickId = nearestTreeAt(targets, p.x, p.y, { solidOnly: true });
     }
-    setTreeCursor(Boolean(id) && targets.some((t) => t.treeId === id && t.role === 'rival') && !presses.active);
+    // Pointer cursor exactly where a click would preview-fell a rival (previewFellAt uses the same rule).
+    setTreeCursor(Boolean(clickId) && targets.some((t) => t.treeId === clickId && t.role === 'rival') && !presses.active);
     if (id === ins.hoverId) return id;
     ins.hoverId = id;
     refreshInspectOverlay(ins);
@@ -1452,7 +1453,8 @@ export function createView25dRenderer() {
     if (!ins || ins.phase !== 'open' || !lastFrame || !lastFrame.competition || lastFrame.competition.targetTreeId !== ins.model.crop.treeId) return null;
     const p = inspectLocalPoint(clientX, clientY);
     const targets = ins.overlayResult ? ins.overlayResult.targets : [];
-    const id = nearestTreeAt(targets, p.x, p.y);
+    // The nearest solid crown drawn under the pointer (see-through neighbours never block a click on the rival behind them).
+    const id = nearestTreeAt(targets, p.x, p.y, { solidOnly: true });
     const target = targets.find((t) => t.treeId === id && t.role === 'rival');
     if (!target) return null;
     const entry = (lastFrame.competition.topFive || [])[target.rank - 1];
@@ -1818,11 +1820,6 @@ export function createView25dRenderer() {
     });
   }
 
-  // Inspect Stand controls from code (the overlay's buttons and the T key use the same path). Returns true when applied.
-  function setCropInspectionOption(kind, value) {
-    return applyInspectOption(inspection, kind, value);
-  }
-
   function mount(container, mountDeps) {
     if (mountDeps && typeof mountDeps === 'object') {
       deps = mountDeps;
@@ -2098,7 +2095,8 @@ export function createView25dRenderer() {
       if (inspection) {
         // The page sends the inspection its orbit / zoom keys itself. Only T is taken here, and only while inspecting:
         // it switches the Inspect Stand tags between Hover and All (no page shortcut changes).
-        if (inspectStandKeyAction(event, isTypingTarget(event.target)) === 'toggle-tags') {
+        const typing = isTypingTarget(event.target) || isTypingTarget(typeof document !== 'undefined' ? document.activeElement : null);
+        if (inspectStandKeyAction(event, typing) === 'toggle-tags') {
           event.preventDefault();
           event.stopPropagation();
           applyInspectOption(inspection, 'tags', inspection.tagMode === 'all' ? 'hover' : 'all');
@@ -2227,6 +2225,12 @@ export function createView25dRenderer() {
     if (!mounted || !lastFrame) return;
     updateFrustum();
     rebuildSceneIfNeeded(lastFrame, false);
+    // Inspect Stand: the page reads the engine candidate lists when the inspection opens, so they can arrive in a later frame
+    // without a stand rebuild. Take the stand again (exact restore, same progress) when those inputs or the light cells change.
+    if (inspection && inspection.layer && inspectStandInputsOf(lastFrame, inspection.model).key !== inspection.inputsKey) {
+      detachInspectionScene();
+      attachInspectionScene();
+    }
     drawNow();
   }
 
@@ -2437,14 +2441,11 @@ export function createView25dRenderer() {
         overlay: inspection && inspection.overlayResult ? {
           drawing: Boolean(inspection.overlay && inspection.overlay.drawing),
           tagsShown: inspection.overlayResult.tags.filter((t) => t.shown).length,
-          tagsLeftOut: inspection.overlayResult.tags.filter((t) => !t.shown).length,
+          tagsCrowded: inspection.overlayResult.tags.filter((t) => t.crowded).length,
           rims: inspection.overlayResult.rims.map((r) => ({ treeId: r.treeId, strength: r.strength })),
           callouts: inspection.overlayResult.callouts.map((c) => c.text),
           markers: inspection.overlayResult.markers.length,
           readout: inspection.overlayResult.readout.slice(),
-          // Hover / click areas: the middle of each inspected tree's stem line in overlay pixels.
-          targets: inspection.overlayResult.targets.map((t) => ({ treeId: t.treeId, role: t.role, rank: t.rank,
-            x: Math.round((t.x0 + t.x1) / 2), y: Math.round((t.y0 + t.y1) / 2) })),
         } : null,
         badgesMoved: inspection && inspection.badgeShifter ? inspection.badgeShifter.moved : 0,
         flights: inspection ? inspection.flights : 0,
@@ -2658,7 +2659,6 @@ export function createView25dRenderer() {
     setCropInspectionGhost,
     setCropInspectionView,
     stepCropInspectionCamera,
-    setCropInspectionOption,
     getCropInspectionState,
   });
 

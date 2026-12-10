@@ -403,10 +403,12 @@ export function inspectionTreeSets(model, proposedIds) {
 
 // Patch blow-up: inside the inspection the trees round the Crop Tree are drawn spread out, so dense spruce separates and stem
 // thickness and crown height read by eye. Trees within the core are drawn exactly `open` times further from the Crop Tree
-// (1.65x by default); from the core to the 9.5 m inspection edge the spread eases off, so nothing lands on the trees beyond
-// the inspection (they, the racks and the rest of the stand stay exactly where they are). Directions from the Crop Tree never
+// (1.65x by default; the core ends where the drawn distance reaches coreShare of the 9.5 m inspection radius). From there the
+// spread eases back along a straight line so the drawn distance meets the true distance exactly at the radius: one
+// continuous, always-increasing mapping, so no inspected tree crosses, swaps with or lands on a tree just outside the
+// inspection (those, the racks and the rest of the stand stay exactly where they are). Directions from the Crop Tree never
 // change, and every moved tree keeps a faint mark and tether at its true position. `true` (1.0x) shows true positions.
-export const PATCH_BLOW_UP = Object.freeze({ open: 1.65, true: 1, coreShare: 0.75, edgeSpacings: 0.5 });
+export const PATCH_BLOW_UP = Object.freeze({ open: 1.65, true: 1, coreShare: 0.75 });
 export const DEFAULT_BLOW_UP = PATCH_BLOW_UP.open;
 
 // Rival strength bands for the display, read from the engine's crowding share (percent of the Crop Tree's crowding): Strong
@@ -441,8 +443,8 @@ export const INSPECT_COLOURS = Object.freeze({
 
 // Floor Light & Sun Shafts: Off / Light Map / Light + Sun Shafts. The light map drapes the engine's own light cells (their
 // light index from the engine, colour and opacity from the page's light ramp) under the inspected patch; the sun shafts stand
-// on the brightest of those cells and on the gap a preview-felled rival would open. The cells exist in the view payload only
-// while the page shows its Light overlay; without them both light buttons say so and nothing is drawn.
+// on the brightest of those cells and on the gap a preview-felled rival would open. The page puts the cells in every drawn
+// rack (area.inspectLightCells) whatever overlay it shows; a frame without them gets disabled light buttons that say so.
 export const LIGHT_MODES = Object.freeze(['off', 'map', 'shafts']);
 export const LIGHT_MODE_LABELS = Object.freeze({ off: 'Off', map: 'Light Map', shafts: 'Light + Sun Shafts' });
 export const DEFAULT_LIGHT_MODE = 'map';
@@ -500,23 +502,23 @@ export function candidateGlyphOf(treeId, context = {}) {
   return '';
 }
 
-// The radial blow-up for a model: { factor, innerM (end of the core), outerM (where the inspection edge is drawn), radiusM }.
+// The radial blow-up for a model: { factor, innerM (end of the core, true metres), radiusM (the inspection radius, where the
+// drawn distance meets the true distance again) }.
 export function blowUpEdgesOf(model, factor) {
   const f = isNumber(factor) && factor >= 1 ? factor : 1;
   const radiusM = model && isNumber(model.neighbourRadiusM) ? model.neighbourRadiusM : NEIGHBOUR_RADIUS_M;
-  const spacingM = model && isNumber(model.ringSpacingM) ? model.ringSpacingM : RING_SPACING_LIMITS_M.fallback;
-  const outerM = radiusM + PATCH_BLOW_UP.edgeSpacings * spacingM;
-  const innerM = Math.min(radiusM, (PATCH_BLOW_UP.coreShare * outerM) / f);
-  return Object.freeze({ factor: f, innerM, outerM, radiusM });
+  const innerM = (PATCH_BLOW_UP.coreShare * radiusM) / f;
+  return Object.freeze({ factor: f, innerM, radiusM });
 }
 
-// Drawn distance from the Crop Tree for a tree dM metres away: dM x factor in the core, easing to the drawn inspection edge
-// at the 9.5 m radius; beyond the radius (and at 1.0x) the true distance. Always increasing, so trees never swap places.
+// Drawn distance from the Crop Tree for a tree dM metres away: dM x factor in the core; from the end of the core to the
+// radius a straight line from the core's drawn end back to the radius itself; at and beyond the radius (and at 1.0x) the
+// true distance. Continuous and always increasing, so trees never swap places, inside or across the inspection edge.
 export function blownUpDistanceM(dM, edges) {
-  if (!edges || !(edges.factor > 1) || !(dM > 0) || dM > edges.radiusM) return dM;
+  if (!edges || !(edges.factor > 1) || !(dM > 0) || dM >= edges.radiusM) return dM;
   if (dM <= edges.innerM) return dM * edges.factor;
   const coreEndM = edges.factor * edges.innerM;
-  return coreEndM + ((dM - edges.innerM) * (edges.outerM - coreEndM)) / (edges.radiusM - edges.innerM);
+  return coreEndM + ((dM - edges.innerM) * (edges.radiusM - coreEndM)) / (edges.radiusM - edges.innerM);
 }
 
 // Drawn place { xM, zM } of the point (xM, zM): same direction from the Crop Tree, blown-up distance.
@@ -560,7 +562,7 @@ function shortSpeciesOf(speciesLabel) {
   return last.charAt(0).toUpperCase() + last.slice(1);
 }
 
-// The tag for one tree. info: { role, rank, sharePercent, felled, overtops, dbhCm, speciesLabel, candidate }.
+// The tag for one tree. info: { role, rank, sharePercent, felled, overtops, dbhCm, speciesLabel, candidate, selected }.
 // Returns { kind: 'pill' | 'chip', text (the full tag, e.g. "① 17% · ▲ · 45cm ◇"), body (the text after the ring dial for a
 // pill), colour, dashed, w, h }. A rival gets a ring-dial micro-pill; every other tree a compact DBH chip.
 export function tagSpecOf(info) {
@@ -575,7 +577,8 @@ export function tagSpecOf(info) {
       const parts = [];
       if (isNumber(info.sharePercent)) parts.push(Math.round(info.sharePercent) + '%');
       if (info.overtops) parts.push('▲');
-      parts.push(cmText(info.dbhCm) + (info.candidate ? ' ' + info.candidate : ''));
+      const glyph = info.selected || info.candidate; // a selected Crop / Habitat Tree first, else its candidate glyph
+      parts.push(cmText(info.dbhCm) + (glyph ? ' ' + glyph : ''));
       body = parts.join(' · ');
     }
     const w = Math.ceil(T.padPx + T.dialPx + [...body].length * T.charPx);
@@ -632,36 +635,66 @@ function tagOffsetsOf(w, h) {
 }
 
 // De-overlapped tag boxes. tags: [{ id, x, y (the stem foot on screen, px), w, h, priority }]; viewport: { width, height,
-// top (px kept free at the top, e.g. under the inspection controls), bottom (px kept free at the bottom bar) }. Each tag first
-// tries the spot just below its stem foot, then the nearest free spot inside the view, never overlapping a tag already placed
-// and never under the bottom bar. A tag with no free spot is left out (shown: false). Same input, same output.
-export function layoutTags(tags, viewport) {
+// top, bottom, left, right (px kept free at each edge: the inspection bar, the bottom bar, the tools rail, the side panel) };
+// reserved: boxes no tag may cover (the hover readout). Each tag starts from its stem foot brought inside the free area (so a
+// stem below or beside the view starts at the nearest edge), tries the nearest spots round it, then the nearest free spot on
+// a grid of rows across the whole free area. Every tag is shown: only when the free area is genuinely full is a tag stacked
+// at its start spot (crowded: true) rather than dropped. Same input, same output.
+export function layoutTags(tags, viewport, reserved = []) {
   const T = TAG_LAYOUT;
-  const width = viewport && isNumber(viewport.width) ? viewport.width : 1280;
-  const height = viewport && isNumber(viewport.height) ? viewport.height : 720;
-  const minX = T.edgePx;
-  const maxX = width - T.edgePx;
-  const minY = (viewport && isNumber(viewport.top) ? Math.max(0, viewport.top) : 0) + T.edgePx;
-  const maxY = height - (viewport && isNumber(viewport.bottom) ? Math.max(T.edgePx, viewport.bottom) : T.bottomBarPx);
+  const v = viewport || {};
+  const inset = (value) => (isNumber(value) ? Math.max(0, value) : 0);
+  const width = isNumber(v.width) ? v.width : 1280;
+  const height = isNumber(v.height) ? v.height : 720;
+  const area = {
+    minX: inset(v.left) + T.edgePx,
+    maxX: width - inset(v.right) - T.edgePx,
+    minY: inset(v.top) + T.edgePx,
+    maxY: height - (isNumber(v.bottom) ? Math.max(T.edgePx, v.bottom) : T.bottomBarPx),
+  };
   const order = (tags || []).map((t, i) => ({ t, i }))
     .sort((a, b) => (a.t.priority - b.t.priority) || (a.t.y - b.t.y) || (a.t.x - b.t.x) || (a.i - b.i));
-  const placed = [];
+  const placed = (reserved || []).filter((b) => b && isNumber(b.left) && isNumber(b.top) && isNumber(b.w) && isNumber(b.h))
+    .map((b) => ({ left: b.left, top: b.top, w: b.w, h: b.h }));
   const out = new Array((tags || []).length);
   for (const { t, i } of order) {
-    const baseLeft = t.x - t.w / 2;
-    const baseTop = t.y + T.belowStemPx;
+    const anchorLeft = t.x - t.w / 2;
+    const anchorTop = t.y + T.belowStemPx;
+    const fits = area.maxX - area.minX >= t.w && area.maxY - area.minY >= t.h;
+    const startLeft = fits ? clamp(anchorLeft, area.minX, area.maxX - t.w) : area.minX;
+    const startTop = fits ? clamp(anchorTop, area.minY, area.maxY - t.h) : area.minY;
     let best = null;
-    if (maxX - minX >= t.w && maxY - minY >= t.h) {
+    if (fits) {
       for (const [dx, dy] of tagOffsetsOf(t.w, t.h)) {
-        const box = { left: clamp(baseLeft + dx, minX, maxX - t.w), top: clamp(baseTop + dy, minY, maxY - t.h), w: t.w, h: t.h };
+        const box = { left: clamp(startLeft + dx, area.minX, area.maxX - t.w), top: clamp(startTop + dy, area.minY, area.maxY - t.h), w: t.w, h: t.h };
         if (!placed.some((p) => boxesOverlap(p, box, T.gapPx))) { best = box; break; }
       }
+      if (!best) best = nearestFreeOnGrid(t, startLeft, startTop, area, placed);
     }
-    if (best) placed.push(best);
-    out[i] = Object.freeze({ ...t, shown: Boolean(best), left: best ? best.left : null, top: best ? best.top : null,
-      moved: best ? Math.hypot(best.left - baseLeft, best.top - baseTop) > 8 : false });
+    const crowded = !best;
+    if (!best) best = { left: startLeft, top: startTop, w: t.w, h: t.h };
+    placed.push(best);
+    out[i] = Object.freeze({ ...t, shown: true, crowded, left: best.left, top: best.top,
+      moved: Math.hypot(best.left - anchorLeft, best.top - anchorTop) > 8 });
   }
   return out;
+}
+
+// The free spot nearest (startLeft, startTop) on rows one tag high across the free area, in 8 px steps along each row.
+function nearestFreeOnGrid(t, startLeft, startTop, area, placed) {
+  const T = TAG_LAYOUT;
+  let best = null;
+  let bestD = Infinity;
+  for (let top = area.minY; top <= area.maxY - t.h; top += t.h + T.gapPx) {
+    const row = placed.filter((p) => p.top < top + t.h + T.gapPx && top < p.top + p.h + T.gapPx);
+    for (let left = area.minX; left <= area.maxX - t.w; left += 8) {
+      const d = Math.hypot(left - startLeft, top - startTop);
+      if (d >= bestD) continue;
+      const box = { left, top, w: t.w, h: t.h };
+      if (!row.some((p) => boxesOverlap(p, box, T.gapPx))) { best = box; bestD = d; }
+    }
+  }
+  return best;
 }
 
 // Number of pairs of shown tags that overlap (0 after layoutTags).
@@ -672,36 +705,65 @@ export function overlappingTagPairs(placed) {
   return n;
 }
 
-// The tree under the pointer. targets: [{ treeId, x0, y0 (stem foot), x1, y1 (top), radiusPx }] in screen pixels. A tree is
-// hit within radiusPx of its stem line; the closest hit (relative to its radius) wins. Returns the treeId or null.
-export function nearestTreeAt(targets, x, y) {
-  let best = null;
-  let bestScore = Infinity;
-  for (const t of targets || []) {
-    const vx = t.x1 - t.x0;
-    const vy = t.y1 - t.y0;
-    const len2 = vx * vx + vy * vy;
-    const s = len2 > 0 ? clamp(((x - t.x0) * vx + (y - t.y0) * vy) / len2, 0, 1) : 0;
-    const d = Math.hypot(x - (t.x0 + vx * s), y - (t.y0 + vy * s));
-    if (d > t.radiusPx) continue;
-    const score = d / Math.max(1, t.radiusPx);
-    if (score < bestScore) { bestScore = score; best = t.treeId; }
+// Hit-test helpers in view pixels.
+function distanceToSegment(x, y, x0, y0, x1, y1) {
+  const vx = x1 - x0;
+  const vy = y1 - y0;
+  const len2 = vx * vx + vy * vy;
+  const s = len2 > 0 ? clamp(((x - x0) * vx + (y - y0) * vy) / len2, 0, 1) : 0;
+  return Math.hypot(x - (x0 + vx * s), y - (y0 + vy * s));
+}
+function pointInPolygon(poly, x, y) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
   }
-  return best;
+  return inside;
+}
+function distanceToPolygon(poly, x, y) {
+  let d = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) d = Math.min(d, distanceToSegment(x, y, poly[j][0], poly[j][1], poly[i][0], poly[i][1]));
+  return d;
+}
+
+// The tree drawn under the pointer. targets: [{ treeId, solid, hull ([[x, y], ...]: the crown silhouette exactly as the rim
+// is drawn), stem ({ x0, y0, x1, y1, halfPx }: the bare stem below the crown), depth (smaller is nearer the camera), cx, cy
+// (the crown middle) }] in view pixels. A tree is hit inside its crown silhouette (HIT_SLOP_PX of slack) or on its stem; of
+// several hits the one nearest the camera wins (then the one whose crown middle is closest). options.solidOnly: only trees
+// drawn solid (the Crop Tree, rivals, selected Crop Trees) count, so a see-through neighbour never takes a click meant for
+// the rival behind it. Returns the treeId or null.
+export const HIT_SLOP_PX = 3;
+export function nearestTreeAt(targets, x, y, options = {}) {
+  let best = null;
+  for (const t of targets || []) {
+    if (options.solidOnly && !t.solid) continue;
+    const hull = Array.isArray(t.hull) && t.hull.length >= 3 ? t.hull : null;
+    const inCrown = hull && (pointInPolygon(hull, x, y) || distanceToPolygon(hull, x, y) <= HIT_SLOP_PX);
+    const s = t.stem;
+    const onStem = s && distanceToSegment(x, y, s.x0, s.y0, s.x1, s.y1) <= s.halfPx;
+    if (!inCrown && !onStem) continue;
+    const depth = isNumber(t.depth) ? t.depth : 0;
+    const centre = Math.hypot(x - (isNumber(t.cx) ? t.cx : x), y - (isNumber(t.cy) ? t.cy : y));
+    if (!best || depth < best.depth - 1e-9 || (Math.abs(depth - best.depth) <= 1e-9 && centre < best.centre)) best = { id: t.treeId, depth, centre };
+  }
+  return best ? best.id : null;
 }
 
 // The engine floor-light cells under the inspected patch: every drawn rack's light cells (frame.visibleAreas, else
-// frame.activeArea) whose centre lies within the inspection radius of the Crop Tree. A cell needs its engine light index,
-// the page's colour and opacity for it and its ground polygon; anything else is skipped, never guessed. The page sends light
-// cells only while its Light overlay is shown, so this list is empty otherwise.
+// frame.activeArea) whose centre lies within the inspection radius of the Crop Tree. The page puts them in each drawn rack as
+// area.inspectLightCells whatever overlay it shows (a frame without that field: the Light overlay's own overlayCells). A cell
+// needs its engine light index, the page's colour and opacity for it and its ground polygon; anything else is skipped.
 export function lightCellsFor(frame, model) {
   const out = [];
   if (!frame || !model || !model.crop) return Object.freeze(out);
   const areas = Array.isArray(frame.visibleAreas) && frame.visibleAreas.length > 0 ? frame.visibleAreas : frame.activeArea ? [frame.activeArea] : [];
   const seen = new Set();
   for (const area of areas) {
-    if (!area || !Array.isArray(area.overlayCells)) continue;
-    for (const cell of area.overlayCells) {
+    const list = area && (Array.isArray(area.inspectLightCells) ? area.inspectLightCells : Array.isArray(area.overlayCells) ? area.overlayCells : null);
+    if (!list) continue;
+    for (const cell of list) {
       if (!cell || !isNumber(cell.lightIndex) || typeof cell.colour !== 'string' || !Array.isArray(cell.polygon) || cell.polygon.length < 3) continue;
       const opacity = Number(cell.opacity);
       if (!(opacity > 0 && opacity <= 1)) continue;
@@ -737,6 +799,26 @@ export function lightRangeOf(cells) {
   let max = -Infinity;
   for (const c of cells) { min = Math.min(min, c.lightIndex); max = Math.max(max, c.lightIndex); }
   return Object.freeze({ min, max, cells: cells.length });
+}
+
+// What the Inspect Stand takes from a frame: { lightCells (lightCellsFor), cropIds, habitatIds (Sets of engine candidate ids:
+// the page's candidate halos plus each drawn rack's area.inspectCandidates, read whatever the filters), key (changes when any
+// of these change, so the stand view can take the stand again when the candidate lists arrive after the inspection opened) }.
+export function inspectStandInputsOf(frame, model) {
+  const lightCells = lightCellsFor(frame, model);
+  const areas = frame && Array.isArray(frame.visibleAreas) && frame.visibleAreas.length > 0 ? frame.visibleAreas : frame && frame.activeArea ? [frame.activeArea] : [];
+  const idsOf = (kind) => {
+    const out = new Set();
+    const add = (list) => { if (Array.isArray(list)) for (const c of list) if (c && c.treeId) out.add(c.treeId); };
+    add(frame && frame.candidateHalos ? frame.candidateHalos[kind] : null);
+    for (const area of areas) add(area && area.inspectCandidates ? area.inspectCandidates[kind] : null);
+    return out;
+  };
+  const cropIds = idsOf('crop');
+  const habitatIds = idsOf('habitat');
+  const key = lightCells.length + ':' + lightCells.reduce((s, c) => s + c.lightIndex, 0).toFixed(6) + '|' + [...cropIds].sort().join(',') + '|' +
+    [...habitatIds].sort().join(',');
+  return Object.freeze({ lightCells, cropIds, habitatIds, key });
 }
 
 // What a key does inside the Inspect Stand (the page itself keeps Esc, Tab, 1-5 and the camera keys): 'toggle-tags' for a
@@ -1718,6 +1800,23 @@ export function createInspectionLayer(options) {
     return matrix;
   }
 
+  // Crown silhouettes for the screen overlay: sample points of each inspected asset tree's drawn crown (its own crown
+  // geometry through its shifted crown matrix), so a rim follows the real crown form (stretch, lean, the Sitka Pass 5 shape)
+  // from any camera angle. Trees drawn from the stand's own batches use their recorded crown size instead.
+  const crownSamples = new Map(); // treeId -> [x, y, z, x, y, z, ...] in scene coordinates
+  const sampleVec = new Vector3();
+  function addCrownSamples(treeId, geometry, matrix) {
+    const pos = geometry && typeof geometry.getAttribute === 'function' ? geometry.getAttribute('position') : null;
+    if (!pos || !(pos.count > 0)) return;
+    if (!crownSamples.has(treeId)) crownSamples.set(treeId, []);
+    const list = crownSamples.get(treeId);
+    const step = Math.max(1, Math.ceil(pos.count / 240));
+    for (let i = 0; i < pos.count; i += step) {
+      sampleVec.fromBufferAttribute(pos, i).applyMatrix4(matrix);
+      list.push(sampleVec.x, sampleVec.y, sampleVec.z);
+    }
+  }
+
   const group = new Group();
   group.name = 'crop-inspection';
   // Offscreen scenes for the see-through trees (lit colour + depth, and per-tree ID + trunk flag).
@@ -1908,6 +2007,7 @@ export function createInspectionLayer(options) {
     }
     for (const p of assetModel.primitives) {
       const matrices = g.records.map((r) => shifted(new Matrix4().fromArray(p.node === 'Trunk' ? r.trunkMatrix : r.crownMatrix), r.treeId));
+      if (p.node !== 'Trunk' && g.category !== 'faded') g.records.forEach((r, k) => addCrownSamples(r.treeId, p.geometry, matrices[k]));
       const colours = g.records.map((r) => {
         const c = p.role === 'foliage' ? r.foliageColor : r.barkColor;
         return new Color(c[0], c[1], c[2]);
@@ -2314,15 +2414,10 @@ export function createInspectionLayer(options) {
   }
 
   // (c) Floor light map: the engine's light cells draped on the drawn ground under the patch, each in the page's own colour
-  // and opacity for its light index. The cells move with the blow-up (inside the radius by the same spread as the trees, the
-  // rest of each edge cell by the same outward step), so each tree keeps standing on its own cell.
+  // and opacity for its light index. The cells move with the blow-up by the same continuous spread as the trees (corners
+  // beyond the radius stay put), so each tree keeps standing on its own cell.
   function lightPointOf(xm, zm) {
-    const dx = xm - model.crop.xM;
-    const dz = zm - model.crop.zM;
-    const d = Math.hypot(dx, dz);
-    if (!(blowUp > 1) || !(d > 1e-9)) return { xM: xm, zM: zm };
-    const drawn = d <= blowUpEdges.radiusM ? blownUpDistanceM(d, blowUpEdges) : d + (blowUpEdges.outerM - blowUpEdges.radiusM);
-    return { xM: model.crop.xM + (dx * drawn) / d, zM: model.crop.zM + (dz * drawn) / d };
+    return blowUpPoint(xm, zm, model.crop, blowUpEdges);
   }
   function cellPointsOf(cell, lift) {
     return cell.polygon.map((p) => {
@@ -2418,7 +2513,7 @@ export function createInspectionLayer(options) {
   {
     const wireMaterial = dashedMaterial('top-wire', INSPECT_COLOURS.wire, 0.6, 0.7, 0.45);
     const y = groundAt(cropAt.xM, cropSceneZ) + model.crop.heightM;
-    const r = Math.max(4, blowUpEdges.outerM * 0.6);
+    const r = Math.max(4, blowUpEdges.radiusM * 0.6);
     const pts = [];
     for (let i = 0; i < 64; i += 1) {
       const a = (i / 64) * Math.PI * 2;
@@ -2447,6 +2542,9 @@ export function createInspectionLayer(options) {
       treeId: tree.treeId, label: tree.label, speciesLabel: tree.speciesLabel, role, outer,
       x, y: groundAt(x, z), z, heightM: tree.heightM, crownBaseM: tree.crownBaseM, radiusM: tree.radiusM, dbhCm: tree.dbhCm,
       conifer: conifer(tree), candidate: candidateGlyphOf(tree.treeId, roleContext),
+      // A selected Crop / Habitat Tree keeps its identity whatever its role here (a selected Crop Tree can be ranked 1-5).
+      selected: tree.isCrop === true ? '◆' : tree.isHabitat === true ? '⬢' : '',
+      crownPoints: crownSamples.has(tree.treeId) ? Object.freeze(crownSamples.get(tree.treeId).slice()) : null,
       lightRange: lightRangeOf(cellsUnderCrown(lightCells, tree)),
       rank: null, strength: null, sharePercent: null, felled: false, overtopM: null, ...extra,
     }));
@@ -2589,19 +2687,72 @@ function px(value) {
   return Number.isFinite(value) ? Math.round(value * 10) / 10 : 0;
 }
 
-// A crown silhouette outline on screen: a cone with a rounded base for conifers, an ellipse for broadleaves. top / low are the
-// projected crown top and crown base on the stem line (vertical on screen), rPx the crown radius in pixels.
-function silhouettePath(conifer, top, low, rPx) {
-  const cx = top.x;
-  if (conifer) {
-    return 'M' + px(cx) + ' ' + px(top.y) + ' L' + px(cx + rPx) + ' ' + px(low.y) + ' Q' + px(cx) + ' ' + px(low.y + rPx * 0.35) + ' ' +
-      px(cx - rPx) + ' ' + px(low.y) + ' Z';
+// Crown silhouettes on screen. The crown is a solid in the scene: the drawn crown's own sample points (asset trees) or, from
+// the recorded size, a cone (conifers: apex at the recorded height over a ring at the crown base) or an ellipsoid
+// (broadleaves: from crown base to height, crown radius across). Its outline from any camera angle is the convex hull of
+// those points in the view, so a rim stays a crown outline overhead (a ring) as well as from the side.
+const SILHOUETTE_RING = 16;
+function crownSolidPoints(it) {
+  if (Array.isArray(it.crownPoints) && it.crownPoints.length >= 9) return it.crownPoints;
+  const pts = [];
+  if (!isNumber(it.heightM) || !isNumber(it.radiusM)) return pts;
+  const top = it.y + it.heightM;
+  const base = it.y + clamp(isNumber(it.crownBaseM) ? it.crownBaseM : 0, 0, it.heightM);
+  const r = Math.max(0.05, it.radiusM);
+  const ring = (y, rr) => {
+    for (let i = 0; i < SILHOUETTE_RING; i += 1) {
+      const a = (i / SILHOUETTE_RING) * Math.PI * 2;
+      pts.push(it.x + Math.cos(a) * rr, y, it.z + Math.sin(a) * rr);
+    }
+  };
+  if (it.conifer) {
+    pts.push(it.x, top, it.z);
+    ring(base, r);
+    ring(Math.max(it.y, base - 0.2 * r), 0.6 * r); // the rounded underside of the lowest whorl
+  } else {
+    const mid = (top + base) / 2;
+    const half = Math.max(0.05, (top - base) / 2);
+    pts.push(it.x, top, it.z, it.x, base, it.z);
+    for (const lat of [-60, -30, 0, 30, 60]) {
+      const a = (lat * Math.PI) / 180;
+      ring(mid + Math.sin(a) * half, Math.cos(a) * r);
+    }
   }
-  const my = (top.y + low.y) / 2;
-  const ry = Math.max(4, Math.abs(low.y - top.y) / 2);
-  return 'M' + px(cx - rPx) + ' ' + px(my) + ' A' + px(rPx) + ' ' + px(ry) + ' 0 1 0 ' + px(cx + rPx) + ' ' + px(my) + ' A' + px(rPx) + ' ' +
-    px(ry) + ' 0 1 0 ' + px(cx - rPx) + ' ' + px(my) + ' Z';
+  return pts;
 }
+function convexHull(points) {
+  const p = points.slice().sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]));
+  if (p.length < 3) return p;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list) => {
+    const out = [];
+    for (const q of list) {
+      while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], q) <= 0) out.pop();
+      out.push(q);
+    }
+    out.pop();
+    return out;
+  };
+  return half(p).concat(half(p.slice().reverse()));
+}
+// { hull ([[x, y], ...] in view pixels), depth (of the crown middle), cx, cy } for one overlay item.
+export function crownSilhouetteOf(it, project) {
+  const pts = crownSolidPoints(it);
+  const screen = [];
+  for (let i = 0; i + 2 < pts.length; i += 3) {
+    const p = project(pts[i], pts[i + 1], pts[i + 2]);
+    screen.push([p.x, p.y]);
+  }
+  const hull = convexHull(screen);
+  const midY = it.y + ((isNumber(it.crownBaseM) ? it.crownBaseM : 0) + (isNumber(it.heightM) ? it.heightM : 0)) / 2;
+  const mid = project(it.x, midY, it.z);
+  return { hull, depth: isNumber(mid.depth) ? mid.depth : 0, cx: mid.x, cy: mid.y };
+}
+function pathOf(hull) {
+  return 'M' + hull.map(([x, y]) => px(x) + ' ' + px(y)).join(' L') + ' Z';
+}
+// Trees the inspection draws solid; only these can take a Preview Fell click (see nearestTreeAt).
+const SOLID_ROLES = new Set(['focal', 'rival', 'crop']);
 
 // Crown-top markers. Selected Crop Trees always show a solid gold diamond (larger for the inspected one) and Habitat Trees a
 // green hexagon; potential trees a small hollow muted glyph. Ordinary and large trees have none (their floor mark is enough).
@@ -2640,7 +2791,8 @@ const ROLE_WORDS = Object.freeze({
 export function inspectReadoutLines(item, lightAvailable) {
   if (!item) return [];
   const fixed1 = (v) => (isNumber(v) ? v.toFixed(1) : '–');
-  const role = item.role === 'rival' ? 'Rival ' + item.rank + ' · ' + item.strength : ROLE_WORDS[item.role] || 'Tree';
+  const selectedWord = item.selected === '◆' ? ' · ' + ROLE_WORDS.crop : item.selected === '⬢' ? ' · ' + ROLE_WORDS.habitat : '';
+  const role = item.role === 'rival' ? 'Rival ' + item.rank + ' · ' + item.strength + selectedWord : ROLE_WORDS[item.role] || 'Tree';
   const lines = [(item.label || item.treeId) + (item.speciesLabel ? ' · ' + item.speciesLabel : '') + ' · ' + role];
   lines.push('DBH ' + (isNumber(item.dbhCm) ? Math.round(item.dbhCm) : '–') + ' cm · height ' + fixed1(item.heightM) + ' m · crown radius ' +
     fixed1(item.radiusM) + ' m · crown base ' + fixed1(item.crownBaseM) + ' m');
@@ -2659,7 +2811,7 @@ export function inspectReadoutLines(item, lightAvailable) {
     lines.push('Floor light under the crown: ' + r.min.toFixed(2) + (r.max > r.min ? '–' + r.max.toFixed(2) : '') + ' (engine light index, ' +
       r.cells + (r.cells === 1 ? ' cell' : ' cells') + ')');
   } else if (!lightAvailable) {
-    lines.push('Floor light: shown when the page\'s Light overlay is on');
+    lines.push('Floor light: no engine light cells in this view');
   }
   return lines;
 }
@@ -2703,7 +2855,7 @@ function chipMarkup(t, spec, hovered) {
 // Everything the overlay draws for one frame, as SVG markup plus what was drawn (for tests and diagnostics).
 // input: { items (layer.overlayItems()), project(x, y, z) -> { x, y } (view pixels), pxPerM (orthographic pixels per metre),
 // viewport { width, height, top, bottom, left }, tagMode ('hover' | 'all'), hoverId, topWire, lightAvailable }.
-// Returns { markup, tags (laid out), targets (hover / click areas), rims, callouts, markers, readout }.
+// Returns { markup, tags (laid out), targets (hover / click areas), rims, callouts, markers, readout, readoutBox }.
 export function inspectOverlayMarkup(input = {}) {
   const items = Array.isArray(input.items) ? input.items : [];
   const project = typeof input.project === 'function' ? input.project : () => ({ x: 0, y: 0 });
@@ -2717,19 +2869,28 @@ export function inspectOverlayMarkup(input = {}) {
   const markers = [];
   const targets = [];
   const tagInputs = [];
+  // The hovered tree's readout is laid out first, so no tag is placed under it.
+  const hoveredItem = items.find((it) => it.treeId === hoverId && !it.outer) || null;
+  const readout = hoveredItem ? inspectReadoutLines(hoveredItem, Boolean(input.lightAvailable)) : [];
+  const readoutBox = readout.length > 0 ? { left: (isNumber(viewport.left) ? viewport.left : 0) + 12, top: (isNumber(viewport.top) ? viewport.top : 0) + 12,
+    w: Math.ceil(20 + Math.max(...readout.map((l) => [...l].length)) * 6.1), h: 12 + readout.length * 16 } : null;
   for (const it of items) {
     const base = project(it.x, it.y, it.z);
     const top = project(it.x, it.y + it.heightM, it.z);
-    const rPx = Math.max(3, it.radiusM * pxPerM);
-    if (!it.outer) targets.push(Object.freeze({ treeId: it.treeId, role: it.role, rank: it.rank, x0: base.x, y0: base.y, x1: top.x, y1: top.y, radiusPx: clamp(rPx * 0.75, 12, 64) }));
-    if (it.role === 'rival' && !it.felled && it.strength) {
-      const c = RIVAL_CODING[it.strength];
+    const sil = crownSilhouetteOf(it, project);
+    if (!it.outer) {
       const low = project(it.x, it.y + (isNumber(it.crownBaseM) ? it.crownBaseM : 0), it.z);
-      const d = silhouettePath(it.conifer, top, low, rPx);
+      const halfPx = Math.max(5, (isNumber(it.dbhCm) ? it.dbhCm / 200 : 0.15) * pxPerM + 3);
+      targets.push(Object.freeze({ treeId: it.treeId, role: it.role, rank: it.rank, solid: SOLID_ROLES.has(it.role), hull: sil.hull, depth: sil.depth,
+        cx: sil.cx, cy: sil.cy, stem: Object.freeze({ x0: base.x, y0: base.y, x1: low.x, y1: low.y, halfPx }) }));
+    }
+    if (it.role === 'rival' && !it.felled && it.strength && sil.hull.length >= 3) {
+      const c = RIVAL_CODING[it.strength];
+      const d = pathOf(sil.hull);
       svg.rims.push('<path d="' + d + '" fill="none" stroke="#0b120e" stroke-opacity="0.55" stroke-width="' + px(c.rimPx + 2) + '" stroke-linejoin="round"/>');
       svg.rims.push('<path d="' + d + '" fill="none" stroke="' + c.colour + '" stroke-width="' + c.rimPx + '" stroke-linejoin="round"' +
         (c.rimDash ? ' stroke-dasharray="' + c.rimDash + '"' : '') + ' data-rim="' + it.strength + '" data-tree="' + escapeXml(it.treeId) + '"/>');
-      rims.push(Object.freeze({ treeId: it.treeId, strength: it.strength, widthPx: c.rimPx, dash: c.rimDash }));
+      rims.push(Object.freeze({ treeId: it.treeId, strength: it.strength, widthPx: c.rimPx, dash: c.rimDash, hull: sil.hull }));
     }
     if (input.topWire && it.role === 'rival' && !it.felled && isNumber(it.overtopM) && it.overtopM > 0) {
       const b = project(it.x, it.y + it.heightM + INSPECTION_DISPLAY.badgeLiftM, it.z);
@@ -2738,30 +2899,29 @@ export function inspectOverlayMarkup(input = {}) {
         'paint-order="stroke" font-family="system-ui, sans-serif" data-callout="' + escapeXml(it.treeId) + '">' + text + '</text>');
       callouts.push(Object.freeze({ treeId: it.treeId, text }));
     }
-    const mk = markerOf(it.role);
+    // Crown-top marker. A ranked selected Crop / Habitat Tree keeps its gold / green marker, beside its rank badge.
+    const markerRole = it.role === 'rival' ? (it.selected === '◆' ? 'crop' : it.selected === '⬢' ? 'habitat' : null) : it.role;
+    const mk = markerOf(markerRole);
     if (mk) {
-      svg.markers.push(markerShape(mk, top.x, top.y - 10));
+      svg.markers.push(markerShape(mk, it.role === 'rival' ? top.x - 16 : top.x, top.y - 10));
       markers.push(Object.freeze({ treeId: it.treeId, kind: mk.kind, opacity: mk.opacity }));
     }
     const hovered = it.treeId === hoverId;
     if (!it.outer && (tagMode === 'all' || hovered || (it.role === 'rival' && it.felled))) {
       const spec = tagSpecOf({ role: it.role, rank: it.rank, sharePercent: it.sharePercent, felled: it.felled, dbhCm: it.dbhCm,
-        overtops: isNumber(it.overtopM) && it.overtopM > 0, speciesLabel: it.speciesLabel, candidate: it.candidate });
+        overtops: isNumber(it.overtopM) && it.overtopM > 0, speciesLabel: it.speciesLabel, candidate: it.candidate, selected: it.selected });
       tagInputs.push({ id: it.treeId, x: base.x, y: base.y, w: spec.w, h: spec.h, priority: tagPriorityOf(it.role, it.rank, hovered), spec, strength: it.strength, hovered });
     }
   }
-  const placed = layoutTags(tagInputs, viewport);
+  const placed = layoutTags(tagInputs, viewport, readoutBox ? [readoutBox] : []);
   for (const t of placed) {
-    if (!t.shown) continue;
     if (t.moved) {
       const ty = t.top > t.y ? t.top : t.top + t.h;
       svg.leaders.push('<line x1="' + px(t.x) + '" y1="' + px(t.y) + '" x2="' + px(t.left + t.w / 2) + '" y2="' + px(ty) + '" stroke="#eef3e6" stroke-opacity="0.4" stroke-width="1"/>');
     }
     svg.tags.push(t.spec.kind === 'pill' ? pillMarkup(t, t.spec, t.strength, t.hovered) : chipMarkup(t, t.spec, t.hovered));
   }
-  // The tree under the pointer: its crown footprint on the floor (where its crown stands over the ground) and a readout.
-  const hoveredItem = items.find((it) => it.treeId === hoverId && !it.outer) || null;
-  let readout = [];
+  // The tree under the pointer: its crown footprint on the floor (where its crown stands over the ground) and the readout.
   if (hoveredItem) {
     const pts = [];
     for (let i = 0; i < 32; i += 1) {
@@ -2771,11 +2931,7 @@ export function inspectOverlayMarkup(input = {}) {
     }
     svg.pool.push('<polygon points="' + pts.join(' ') + '" fill="#0c101c" fill-opacity="0.32" stroke="#ffe8c8" stroke-width="1.6" stroke-dasharray="6 4" data-pool="' +
       escapeXml(hoveredItem.treeId) + '"/>');
-    readout = inspectReadoutLines(hoveredItem, Boolean(input.lightAvailable));
-    const left = (isNumber(viewport.left) ? viewport.left : 0) + 12;
-    const top = (isNumber(viewport.top) ? viewport.top : 0) + 12;
-    const w = Math.ceil(20 + Math.max(...readout.map((l) => [...l].length)) * 6.1);
-    const h = 12 + readout.length * 16;
+    const { left, top, w, h } = readoutBox;
     svg.readout.push('<g data-readout=""><rect x="' + left + '" y="' + top + '" width="' + w + '" height="' + h + '" rx="8" fill="#0d1916" fill-opacity="0.9" stroke="#eef3e6" stroke-opacity="0.35"/>');
     readout.forEach((line, i) => {
       svg.readout.push('<text x="' + (left + 10) + '" y="' + (top + 20 + i * 16) + '" font-size="11" font-weight="' + (i === 0 ? 700 : 500) + '" fill="#eef3e6" font-family="system-ui, sans-serif">' +
@@ -2785,7 +2941,7 @@ export function inspectOverlayMarkup(input = {}) {
   }
   const markup = [...svg.pool, ...svg.rims, ...svg.markers, ...svg.callouts, ...svg.leaders, ...svg.tags, ...svg.readout].join('');
   return Object.freeze({ markup, tags: placed, targets: Object.freeze(targets), rims: Object.freeze(rims), callouts: Object.freeze(callouts),
-    markers: Object.freeze(markers), readout: Object.freeze(readout) });
+    markers: Object.freeze(markers), readout: Object.freeze(readout), readoutBox });
 }
 
 // The controls added to the page's inspection bar (before its Close button) and the key note added under it. Each button
@@ -2856,7 +3012,7 @@ export function createInspectStandOverlay(options = {}) {
       if (kind === 'light') {
         pressed = state.lightAvailable ? state.lightMode === value : value === 'off';
         b.disabled = !state.lightAvailable && value !== 'off';
-        b.title = b.disabled ? 'The engine floor-light cells are not in this view: show the page\'s Light overlay, then inspect again' : '';
+        b.title = b.disabled ? 'The engine floor-light cells are not in this view' : '';
       } else if (kind === 'tags') pressed = state.tagMode === value;
       else if (kind === 'blow-up') pressed = Math.abs(Number(value) - Number(state.blowUp)) < 1e-6;
       else if (kind === 'top-wire') pressed = Boolean(state.topWire);
@@ -2865,7 +3021,7 @@ export function createInspectStandOverlay(options = {}) {
     const note = bar.querySelector('[data-inspect-stand="note"]');
     if (note) {
       note.textContent = INSPECT_STAND_NOTE + (state.lightAvailable ? ' Floor light: the engine\'s 2.5 m light cells.'
-        : ' Floor light needs the page\'s Light overlay (the engine light cells are not in this view).');
+        : ' Floor light: the engine light cells are not in this view.');
     }
     return state;
   }
@@ -2873,7 +3029,6 @@ export function createInspectStandOverlay(options = {}) {
 
   return {
     get drawing() { return Boolean(svg); },
-    get state() { return { ...state }; },
     sync,
     // Redraws the overlay for this frame (input as inspectOverlayMarkup, plus opacity 0..1: the inspection's fly-in progress,
     // so the marks fade in and out with the inspection) and returns what was drawn.
@@ -2887,7 +3042,6 @@ export function createInspectStandOverlay(options = {}) {
       }
       return last;
     },
-    get last() { return last; },
     dispose() {
       if (bar && typeof bar.removeEventListener === 'function') bar.removeEventListener('click', onClick);
       if (svg && typeof svg.remove === 'function') svg.remove();
