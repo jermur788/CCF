@@ -748,12 +748,6 @@
       <section id="crop-inspect-bar" class="map-overlay ov-inspect" aria-labelledby="crop-inspect-heading" hidden>
         <div class="ov-pill crop-inspect-pill">
           <h2 id="crop-inspect-heading" class="crop-inspect-heading">Inspecting <span id="crop-inspect-subject"></span></h2>
-          <div class="crop-inspect-group" role="group" aria-label="How see-through the nearby trees and any trees in the way are">
-            <span class="crop-inspect-label" aria-hidden="true">See-through</span>
-            <button type="button" id="crop-inspect-ghost-subtle" class="view-switch-btn" aria-pressed="true">Subtle 25%</button>
-            <button type="button" id="crop-inspect-ghost-medium" class="view-switch-btn" aria-pressed="false">Medium 40%</button>
-            <button type="button" id="crop-inspect-ghost-firm" class="view-switch-btn" aria-pressed="false">Firm 55%</button>
-          </div>
           <div class="crop-inspect-group" role="group" aria-label="Framing">
             <span class="crop-inspect-label" aria-hidden="true">View</span>
             <button type="button" id="crop-inspect-view-whole" class="view-switch-btn" aria-pressed="true">Whole trees</button>
@@ -761,9 +755,9 @@
           </div>
           <button type="button" id="crop-inspect-close" class="crop-inspect-close" aria-keyshortcuts="Escape" aria-label="Close the inspection and glide back to the stand view (Escape)" title="Close and glide back (Esc)">Close</button>
         </div>
-        <p id="crop-inspect-key" class="ov-pill crop-inspect-note">Floor circles: true crown footprints (overlap = crowns overlap) · dark dots: stems · gold: Crop Tree · 1–5: competitors in the simulator's order · see-through: other trees nearby and any tree in the way. <span id="crop-inspect-counts"></span></p>
+        <p id="crop-inspect-key" class="ov-pill crop-inspect-note">Floor circles: true crown footprints (overlap = crowns overlap) · gold: Crop Trees · green: Habitat Trees · white: other trees · coloured 1–5: competitors in the simulator's order · dark dots: stems · see-through: other trees nearby and any tree in the way, and competitors you tick. <span id="crop-inspect-counts"></span></p>
         <p id="crop-inspect-context" class="ov-pill crop-inspect-note crop-inspect-context" hidden></p>
-        <p class="ov-pill crop-inspect-note crop-inspect-hint">Drag or ← → to walk round · ↑ ↓ higher or lower · scroll or + / − to zoom · Esc or Close glides back</p>
+        <p class="ov-pill crop-inspect-note crop-inspect-hint">Left-drag to pan · right-drag or ← → to walk round · ↑ ↓ higher or lower · scroll or + / − to zoom · 1–5 tick a competitor · Esc or Close to finish</p>
       </section>
       <p id="map-note" class="sr-only"></p>
     </div>

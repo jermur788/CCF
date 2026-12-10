@@ -34,10 +34,48 @@ export const NEIGHBOUR_RADIUS_M = 9.5;
 // default so the floor
 // footprints stay the main cue. Each see-through tree keeps its own colour and a solid outline (GHOST_EDGE), so it
 // reads against the dark forest floor and the trees behind it instead of vanishing into them.
-export const GHOST_OPACITY = Object.freeze({ subtle: 0.25, medium: 0.4, firm: 0.55 });
-export const GHOST_STRENGTHS = Object.freeze(['subtle', 'medium', 'firm']);
+// One strength only (owner decision): the 25 % look. The table shape is kept so a strength can be added back without a rewrite.
+export const GHOST_OPACITY = Object.freeze({ subtle: 0.25 });
+export const GHOST_STRENGTHS = Object.freeze(['subtle']);
 export const DEFAULT_GHOST_STRENGTH = 'subtle';
-export const GHOST_LABELS = Object.freeze({ subtle: 'Subtle 25%', medium: 'Medium 40%', firm: 'Firm 55%' });
+export const GHOST_LABELS = Object.freeze({ subtle: 'See-through 25%' });
+// Trees that are only in the way (beyond the near-neighbour ring) are a touch fainter than the near neighbours, so the
+// neighbourhood reads as the subject: their middle and outline opacity are multiplied by these (a subtle difference).
+export const FAR_GHOST_FACTOR = Object.freeze({ interior: 0.8, edge: 0.9 });
+// Stem peek: inside a see-through tree's own crown, its trunk shows through as a faint bark-coloured line.
+export const STEM_PEEK = Object.freeze({ colour: '#7a5b45', mix: 0.55, alpha: 0.42 });
+// Longest pixel ratio the offscreen see-through pass renders at (4K / HiDPI screens): the outline stays crisp, the fragment
+// cost drops 2-4x.
+export const GHOST_MAX_PIXEL_RATIO = 1.5;
+
+// Floor rings (trunk-base circles) in the inspection, coloured by the role the page already gave each tree. Resolve a role
+// with baseRingRoleOf(tree, context) and a style with baseRingStyleOf(role); a later overlay (for example a light guide or
+// another tree state) adds a role here and a rule in its resolver, without touching the ring drawing.
+export const BASE_RING_STYLES = Object.freeze({
+  crop: Object.freeze({ rim: '#f5d57a', fill: '#f5d57a', fillOpacity: 0.34 }), // the page's --crop gold
+  habitat: Object.freeze({ rim: '#6fbf73', fill: '#3f9b54', fillOpacity: 0.3 }), // the simulator's habitat greens
+  competitor: Object.freeze({ rims: Object.freeze(['#e07a5f', '#e9a03b', '#c9c25a', '#5fb3a1', '#86a6dc']), fillOpacity: 0.3 }),
+  ordinary: Object.freeze({ rim: '#ffffff', fill: '#ffffff', fillOpacity: 0.12 }), // unselected trees: clean white
+});
+// context: { cropTreeId, competitorRanks: Map(treeId -> engine rank) }. Crop beats habitat beats competitor beats ordinary.
+export function baseRingRoleOf(tree, context = {}) {
+  if (!tree) return Object.freeze({ role: 'ordinary' });
+  if (tree.treeId === context.cropTreeId || tree.isCrop === true) return Object.freeze({ role: 'crop' });
+  if (tree.isHabitat === true) return Object.freeze({ role: 'habitat' });
+  const rank = context.competitorRanks instanceof Map ? context.competitorRanks.get(tree.treeId) : undefined;
+  if (Number.isInteger(rank) && rank > 0) return Object.freeze({ role: 'competitor', rank });
+  return Object.freeze({ role: 'ordinary' });
+}
+// -> { key, rim, fill, fillOpacity } for a role from baseRingRoleOf.
+export function baseRingStyleOf(roleInfo) {
+  const role = roleInfo && BASE_RING_STYLES[roleInfo.role] ? roleInfo.role : 'ordinary';
+  const s = BASE_RING_STYLES[role];
+  if (role === 'competitor') {
+    const i = (Math.max(1, roleInfo.rank) - 1) % s.rims.length;
+    return Object.freeze({ key: 'competitor-' + (i + 1), rim: s.rims[i], fill: s.rims[i], fillOpacity: s.fillOpacity });
+  }
+  return Object.freeze({ key: role, rim: s.rim, fill: s.fill, fillOpacity: s.fillOpacity });
+}
 // The see-through silhouette look (per-tree offscreen ID + depth + lit-colour pass):
 // - each tree's crown and trunk get their own unique per-instance ID, so overlapping see-through trees draw separate
 //   individual contours (never a shared border round the group);
@@ -51,7 +89,7 @@ export const GHOST_EDGE = Object.freeze({
   trunkRadiusPx: 1.5,
   contextRadiusPx: 4.5,
   outsideThreshold: 0.30,
-  edgeOpacity: Object.freeze({ subtle: 0.88, medium: 0.94, firm: 1.0 }),
+  edgeOpacity: Object.freeze({ subtle: 0.88 }),
   interiorBrightness: 1.55,
   edgeMinLuma: 0.095,
   edgeMaxBoost: 4.5,
@@ -133,7 +171,32 @@ function treeRecord(item) {
     radiusM: item.radiusM ?? null,
     crownBaseM: item.crownBaseM ?? null,
     status: item.status ?? null,
+    // Roles the page already decided (frame flags), used only to colour the floor rings.
+    isCrop: item.isCrop === true,
+    isHabitat: item.isHabitat === true,
   });
+}
+
+// How far out the coloured floor rings reach: the see-through radius plus BASE_RING_EXTRA_TREES typical tree-to-tree gaps
+// (the median distance from each tree near the Crop Tree to its nearest neighbour, clamped). Presentation geometry only.
+export const BASE_RING_EXTRA_TREES = 3;
+const RING_SPACING_LIMITS_M = Object.freeze({ min: 1.5, max: 6, fallback: 3 });
+export function typicalSpacingOf(points, centre, withinM) {
+  const near = points.filter((p) => Math.hypot(p.xM - centre.xM, p.zM - centre.zM) <= withinM);
+  const gaps = [];
+  for (const p of near) {
+    let best = Infinity;
+    for (const q of points) {
+      if (q === p) continue;
+      const d = Math.hypot(q.xM - p.xM, q.zM - p.zM);
+      if (d > 1e-6 && d < best) best = d;
+    }
+    if (Number.isFinite(best)) gaps.push(best);
+  }
+  if (gaps.length === 0) return RING_SPACING_LIMITS_M.fallback;
+  gaps.sort((a, b) => a - b);
+  const median = gaps[Math.floor(gaps.length / 2)];
+  return clamp(median, RING_SPACING_LIMITS_M.min, RING_SPACING_LIMITS_M.max);
 }
 
 // Stump width for a felled tree: its recorded stem diameter (metres), or its recorded DBH converted from cm to m (a unit
@@ -261,6 +324,12 @@ export function buildTurntableModel(frameData, cropTreeId, options = {}) {
     // Other dead trees (standing snags, fallen stems) are not part of this inspection view.
   }
 
+  // Floor rings reach a few trees beyond the see-through ring, so every trunk base round the inspected trees shows its role.
+  const living = [cropItem, ...competitors.map((c) => c.tree), ...neighbours, ...others];
+  const ringSpacingM = typicalSpacingOf(living, cropItem, radiusM);
+  const ringReachM = radiusM + BASE_RING_EXTRA_TREES * ringSpacingM;
+  const ringTrees = others.filter((t) => Math.hypot(t.xM - cropItem.xM, t.zM - cropItem.zM) <= ringReachM);
+
   return Object.freeze({
     crop: treeRecord(cropItem),
     competitors: Object.freeze(competitors),
@@ -268,6 +337,9 @@ export function buildTurntableModel(frameData, cropTreeId, options = {}) {
     neighbours: Object.freeze(neighbours),
     stumps: Object.freeze(stumps),
     others: Object.freeze(others),
+    ringTrees: Object.freeze(ringTrees),
+    ringSpacingM,
+    ringReachM,
     neighbourRadiusM: radiusM,
     // Completeness of the surrounding context: every rack of the woodland contributed trees, or only some did.
     racks: context.racks,
@@ -300,10 +372,13 @@ export function contextCaveat(model) {
 }
 
 // The tree ids the inspection keeps, by how they are drawn. solid: the Crop Tree and the drawn competitors; ghost: the near
-// neighbours; stump: cut stumps inside the radius. Built from the model only (pure).
-export function inspectionTreeSets(model) {
-  const solid = new Set([model.crop.treeId, ...model.competitors.map((c) => c.treeId)]);
-  const ghost = new Set(model.neighbours.map((t) => t.treeId));
+// neighbours, plus any competitor the player has ticked for felling (proposedIds: drawn see-through, as it would be once
+// felled); stump: cut stumps inside the radius. Built from the model only (pure).
+export function inspectionTreeSets(model, proposedIds) {
+  const proposed = proposedIds instanceof Set ? proposedIds : new Set(proposedIds || []);
+  const ticked = model.competitors.map((c) => c.treeId).filter((id) => proposed.has(id));
+  const solid = new Set([model.crop.treeId, ...model.competitors.map((c) => c.treeId).filter((id) => !proposed.has(id))]);
+  const ghost = new Set([...model.neighbours.map((t) => t.treeId), ...ticked]);
   const stump = new Set(model.stumps.map((s) => s.treeId));
   return Object.freeze({ solid, ghost, stump });
 }
@@ -825,6 +900,7 @@ const GHOST_ID_VERTEX = [
   'flat out vec4 vGhostId;',
   'uniform float uIdBase;',
   'uniform float uIsTrunk;',
+  'uniform float uIsFar;',
   'void main() {',
   '  #ifdef USE_ALPHA_MAP',
   '    vMapUv = uv;',
@@ -832,7 +908,8 @@ const GHOST_ID_VERTEX = [
   '  int code = int( uIdBase + 0.5 ) + gl_InstanceID;',
   '  float lo = float( code & 255 ) / 255.0;',
   '  float hi = float( ( code >> 8 ) & 255 ) / 255.0;',
-  '  vGhostId = vec4( lo, hi, uIsTrunk, 1.0 );',
+  '  // Alpha 1 = near neighbour, 0.75 = a tree that is only in the way (both > 0.5, so both count as a tree).',
+  '  vGhostId = vec4( lo, hi, uIsTrunk, uIsFar > 0.5 ? 0.75 : 1.0 );',
   '  vec4 mvPosition = vec4( position, 1.0 );',
   '  #ifdef USE_INSTANCING',
   '    mvPosition = instanceMatrix * mvPosition;',
@@ -857,7 +934,7 @@ const GHOST_ID_FRAGMENT = [
   '}',
 ].join('\n');
 
-export function createGhostIdMaterial(original, idBase, isTrunk) {
+export function createGhostIdMaterial(original, idBase, isTrunk, isFar = false) {
   const hasAlphaMap = Boolean(original && original.map && original.alphaTest > 0);
   const defines = hasAlphaMap ? { USE_ALPHA_MAP: '' } : {};
   const m = new ShaderMaterial({
@@ -866,6 +943,7 @@ export function createGhostIdMaterial(original, idBase, isTrunk) {
     uniforms: {
       uIdBase: { value: idBase },
       uIsTrunk: { value: isTrunk ? 1.0 : 0.0 },
+      uIsFar: { value: isFar ? 1.0 : 0.0 },
       uMap: { value: hasAlphaMap ? original.map : null },
       uAlphaTest: { value: hasAlphaMap ? original.alphaTest : 0.0 },
     },
@@ -905,7 +983,19 @@ const GHOST_COMPOSITE_FRAGMENT = [
   'uniform float uInteriorBrightness;',
   'uniform float uEdgeMinLuma;',
   'uniform float uEdgeMaxBoost;',
+  'uniform float uFarInterior;',
+  'uniform float uFarEdge;',
+  'uniform sampler2D uTrunkTex;',
+  'uniform float uHasTrunkTex;',
+  'uniform vec3 uStemColor;',
+  'uniform float uStemMix;',
+  'uniform float uStemAlpha;',
   'layout(location = 0) out vec4 fragColor;',
+  '',
+  '// A tree that is only in the way (ID alpha 0.75) is a touch fainter than a near neighbour (ID alpha 1).',
+  'float farOf( vec4 id ) { return id.a > 0.5 && id.a < 0.9 ? 1.0 : 0.0; }',
+  'float midAlphaOf( vec4 id ) { return mix( 1.0, uGhostOpacity * mix( 1.0, uFarInterior, farOf( id ) ), uProgress ); }',
+  'float edgeAlphaOf( vec4 id ) { return mix( 1.0, uEdgeOpacity * mix( 1.0, uFarEdge, farOf( id ) ), uProgress ); }',
   '',
   'const vec2 DIRS8[8] = vec2[8](',
   '  vec2( 1.0, 0.0 ), vec2( 0.7071, 0.7071 ), vec2( 0.0, 1.0 ), vec2( -0.7071, 0.7071 ),',
@@ -977,6 +1067,7 @@ const GHOST_COMPOSITE_FRAGMENT = [
   '  bool foundOuterTrunk = false;',
   '  float bestOuterTrunkDep = 1.0;',
   '  vec3 bestOuterTrunkCol = vec3( 0.0 );',
+  '  vec4 bestOuterTrunkId = vec4( 0.0 );',
   '',
   '  bool foundOuterCrown = false;',
   '  float bestOuterCrownDep = 1.0;',
@@ -1013,6 +1104,7 @@ const GHOST_COMPOSITE_FRAGMENT = [
   '          foundOuterTrunk = true;',
   '          bestOuterTrunkDep = depT;',
   '          bestOuterTrunkCol = texture( uColorTex, uvT ).rgb;',
+  '          bestOuterTrunkId = idT;',
   '        }',
   '      }',
   '    } else if ( hasC ) {',
@@ -1036,20 +1128,21 @@ const GHOST_COMPOSITE_FRAGMENT = [
   '    }',
   '  }',
   '',
-  '  float midAlpha = mix( 1.0, uGhostOpacity, uProgress );',
-  '  float edgeAlpha = mix( 1.0, uEdgeOpacity, uProgress );',
+  '  float midAlpha = midAlphaOf( idC );',
+  '  float edgeAlpha = edgeAlphaOf( idC );',
   '',
   '  // 1. Trunk outer contour (closest visible trunk edge wins so thin stems stay crisp and never wash out).',
   '  if ( foundOuterTrunk && ( !foundOuterCrown || bestOuterTrunkDep <= bestOuterCrownDep + 0.0004 ) ) {',
   '    vec3 eCol = ownOutlineColor( bestOuterTrunkCol, true );',
+  '    float trunkEdgeAlpha = edgeAlphaOf( bestOuterTrunkId );',
   '    gl_FragDepth = max( 0.0, bestOuterTrunkDep - 0.00001 );',
   '    if ( hasC ) {',
   '      vec3 cCol = texture( uColorTex, vUv ).rgb;',
   '      vec3 midCol = mix( cCol, ownInteriorColor( cCol ), uProgress );',
   '      vec3 col = mix( midCol, eCol, uProgress );',
-  '      fragColor = linearToOutputTexel( vec4( col, mix( midAlpha, edgeAlpha, uProgress ) ) );',
+  '      fragColor = linearToOutputTexel( vec4( col, mix( midAlpha, trunkEdgeAlpha, uProgress ) ) );',
   '    } else {',
-  '      fragColor = linearToOutputTexel( vec4( eCol, edgeAlpha * uProgress ) );',
+  '      fragColor = linearToOutputTexel( vec4( eCol, trunkEdgeAlpha * uProgress ) );',
   '    }',
   '    return;',
   '  }',
@@ -1063,14 +1156,15 @@ const GHOST_COMPOSITE_FRAGMENT = [
   '',
   '  if ( outerCrownMask > 0.01 ) {',
   '    vec3 eCol = ownOutlineColor( bestOuterCrownCol, false );',
+  '    float crownEdgeAlpha = edgeAlphaOf( bestOuterCrownId );',
   '    gl_FragDepth = max( 0.0, bestOuterCrownDep - 0.00001 );',
   '    if ( hasC ) {',
   '      vec3 cCol = texture( uColorTex, vUv ).rgb;',
   '      vec3 midCol = mix( cCol, ownInteriorColor( cCol ), uProgress );',
   '      float k = outerCrownMask * uProgress;',
-  '      fragColor = linearToOutputTexel( vec4( mix( midCol, eCol, k ), mix( midAlpha, edgeAlpha, k ) ) );',
+  '      fragColor = linearToOutputTexel( vec4( mix( midCol, eCol, k ), mix( midAlpha, crownEdgeAlpha, k ) ) );',
   '    } else {',
-  '      float a = edgeAlpha * outerCrownMask * uProgress;',
+  '      float a = crownEdgeAlpha * outerCrownMask * uProgress;',
   '      if ( a <= 0.004 ) discard;',
   '      fragColor = linearToOutputTexel( vec4( eCol, a ) );',
   '    }',
@@ -1092,6 +1186,15 @@ const GHOST_COMPOSITE_FRAGMENT = [
   '  float k = innerMask * uProgress;',
   '  vec3 outCol = mix( midCol, edgeCol, k );',
   '  float outAlpha = mix( midAlpha, edgeAlpha, k );',
+  '  // Stem peek: inside its own crown, the trunk of a see-through tree shows through as a faint bark line.',
+  '  if ( !centerTrunk && uHasTrunkTex > 0.5 ) {',
+  '    vec4 tId = texture( uTrunkTex, vUv );',
+  '    if ( tId.b > 0.5 && sameTree( tId, idC ) ) {',
+  '      float s = uProgress * ( 1.0 - k );',
+  '      outCol = mix( outCol, uStemColor, uStemMix * s );',
+  '      outAlpha = mix( outAlpha, max( outAlpha, uStemAlpha * mix( 1.0, uFarInterior, farOf( idC ) ) ), s );',
+  '    }',
+  '  }',
   '  gl_FragDepth = depC;',
   '  fragColor = linearToOutputTexel( vec4( outCol, outAlpha ) );',
   '}',
@@ -1115,6 +1218,13 @@ export function createGhostCompositeMaterial() {
       uInteriorBrightness: { value: GHOST_EDGE.interiorBrightness },
       uEdgeMinLuma: { value: GHOST_EDGE.edgeMinLuma },
       uEdgeMaxBoost: { value: GHOST_EDGE.edgeMaxBoost },
+      uFarInterior: { value: FAR_GHOST_FACTOR.interior },
+      uFarEdge: { value: FAR_GHOST_FACTOR.edge },
+      uTrunkTex: { value: null },
+      uHasTrunkTex: { value: 0 },
+      uStemColor: { value: new Color(STEM_PEEK.colour) },
+      uStemMix: { value: STEM_PEEK.mix },
+      uStemAlpha: { value: STEM_PEEK.alpha },
     },
     vertexShader: GHOST_COMPOSITE_VERTEX,
     fragmentShader: GHOST_COMPOSITE_FRAGMENT,
@@ -1188,7 +1298,8 @@ export function createInspectionLayer(options) {
   const tracker = options.tracker || createResourceTracker();
   const track = (label, resource) => tracker.add(label, resource);
   const D = INSPECTION_DISPLAY;
-  const sets = inspectionTreeSets(model);
+  const proposedIds = options.proposedIds instanceof Set ? options.proposedIds : new Set(options.proposedIds || []);
+  const sets = inspectionTreeSets(model, proposedIds);
   let ghostStrength = GHOST_OPACITY[options.ghostStrength] ? options.ghostStrength : DEFAULT_GHOST_STRENGTH;
   let progress = 0;
 
@@ -1199,6 +1310,9 @@ export function createInspectionLayer(options) {
   ghostScene.name = 'crop-inspection-ghost-color';
   const ghostIdScene = new Scene();
   ghostIdScene.name = 'crop-inspection-ghost-id';
+  // Trunks of the see-through trees on their own (not hidden by their crowns), for the stem peek.
+  const ghostTrunkScene = new Scene();
+  ghostTrunkScene.name = 'crop-inspection-ghost-trunk';
   // Match the stand's late-morning sun / sky / cool-fill lighting so see-through trees keep their exact stand colours.
   const ghostHemi = track('light:ghost-hemi', new HemisphereLight(0xdfeaf2, 0x3b3424, 1.10));
   const ghostSun = track('light:ghost-sun', new DirectionalLight(0xfff0d6, 2.45));
@@ -1213,6 +1327,7 @@ export function createInspectionLayer(options) {
     group.clear();
     ghostScene.clear();
     ghostIdScene.clear();
+    ghostTrunkScene.clear();
   });
 
   // ---- Materials (clones share the stand's textures; disposing a clone never disposes a texture) ----
@@ -1249,7 +1364,7 @@ export function createInspectionLayer(options) {
   }
 
   // ---- Real tree copies ----
-  const counts = { solidTrees: 0, ghostTrees: 0, stumps: 0, solidBatches: 0, ghostBatches: 0, fadedBatches: 0, footprints: 0, dots: 0 };
+  const counts = { solidTrees: 0, ghostTrees: 0, stumps: 0, solidBatches: 0, ghostBatches: 0, fadedBatches: 0, footprints: 0, outerRings: 0, dots: 0 };
   const solidMeshes = [];
   const ghostColorMeshes = [];
   const ghostIdMeshes = [];
@@ -1270,6 +1385,22 @@ export function createInspectionLayer(options) {
     return mesh;
   }
 
+  // A trunk ID copy in the trunk-only scene, sharing the ID mesh's material and instance buffer (no extra data).
+  const ghostTrunkMeshes = [];
+  function addTrunkPeek(geometry, idMesh, isTrunk) {
+    if (!isTrunk) return null;
+    const m = new InstancedMesh(geometry, idMesh.material, idMesh.count);
+    m.instanceMatrix = idMesh.instanceMatrix;
+    m.frustumCulled = false;
+    m.raycast = () => {};
+    m.castShadow = false;
+    m.receiveShadow = false;
+    track('mesh:ghost-trunk', m);
+    ghostTrunkScene.add(m);
+    ghostTrunkMeshes.push(m);
+    return m;
+  }
+
   function addTreeBatches(geometry, original, matrices, colours, category, receiveShadow, idBase, isTrunk) {
     if (matrices.length === 0) return;
     if (category === 'ghost') {
@@ -1287,6 +1418,7 @@ export function createInspectionLayer(options) {
       idMesh.receiveShadow = false;
       track('mesh:ghost-id', idMesh);
       ghostIdScene.add(idMesh);
+      addTrunkPeek(geometry, idMesh, isTrunk);
       ghostColorMeshes.push(colourMesh);
       ghostIdMeshes.push(idMesh);
       counts.ghostBatches += 1;
@@ -1310,7 +1442,7 @@ export function createInspectionLayer(options) {
     const colourMesh = addBatch(ghostScene, geometry, colourMat, matrices, colours, 'faded-colour');
     colourMesh.castShadow = false;
     colourMesh.receiveShadow = false;
-    const idMat = track('material:faded-id:' + (original.name || original.type), createGhostIdMaterial(original, idBase, isTrunk));
+    const idMat = track('material:faded-id:' + (original.name || original.type), createGhostIdMaterial(original, idBase, isTrunk, true));
     const idMesh = new InstancedMesh(geometry, idMat, matrices.length);
     idMesh.instanceMatrix = colourMesh.instanceMatrix;
     idMesh.frustumCulled = false;
@@ -1319,11 +1451,13 @@ export function createInspectionLayer(options) {
     idMesh.receiveShadow = false;
     track('mesh:faded-id', idMesh);
     ghostIdScene.add(idMesh);
+    const trunkMesh = addTrunkPeek(geometry, idMesh, isTrunk);
     colourMesh.count = 0;
     idMesh.count = 0;
     colourMesh.visible = false;
     idMesh.visible = false;
-    fadedEntries.push({ colourMesh, idMesh, ids, matrices, colours });
+    if (trunkMesh) { trunkMesh.count = 0; trunkMesh.visible = false; }
+    fadedEntries.push({ colourMesh, idMesh, trunkMesh, ids, matrices, colours });
     for (const id of ids) fadeableIds.add(id);
     counts.fadedBatches += 1;
   }
@@ -1427,7 +1561,9 @@ export function createInspectionLayer(options) {
 
   let colorRT = null;
   let idRT = null;
+  let trunkRT = null;
   const rtSize = new Vector2();
+  let lastRtScale = 1;
   const savedClearColor = new Color();
 
   function hasVisibleGhosts() {
@@ -1437,10 +1573,11 @@ export function createInspectionLayer(options) {
   }
 
   function ensureRenderTargets(renderer, width, height) {
-    if (colorRT && idRT) {
+    if (colorRT && idRT && trunkRT) {
       if (colorRT.width !== width || colorRT.height !== height) {
         colorRT.setSize(width, height);
         idRT.setSize(width, height);
+        trunkRT.setSize(width, height);
       }
       return;
     }
@@ -1464,7 +1601,15 @@ export function createInspectionLayer(options) {
       depthBuffer: true,
     }));
     compositeMaterial.uniforms.uColorTex.value = colorRT.texture;
+    trunkRT = track('rt:ghost-trunk', new WebGLRenderTarget(width, height, {
+      minFilter: NearestFilter,
+      magFilter: NearestFilter,
+      type: UnsignedByteType,
+      depthBuffer: true,
+    }));
     compositeMaterial.uniforms.uIdTex.value = idRT.texture;
+    compositeMaterial.uniforms.uTrunkTex.value = trunkRT.texture;
+    compositeMaterial.uniforms.uHasTrunkTex.value = 1;
     compositeMaterial.uniforms.uDepthTex.value = depthTex;
   }
 
@@ -1482,8 +1627,12 @@ export function createInspectionLayer(options) {
     renderer.getDrawingBufferSize(rtSize);
     const w = Math.max(1, Math.floor(rtSize.x));
     const h = Math.max(1, Math.floor(rtSize.y));
-    ensureRenderTargets(renderer, w, h);
     const dpr = typeof renderer.getPixelRatio === 'function' ? Math.max(1, renderer.getPixelRatio()) : 1;
+    // The offscreen pass renders at no more than GHOST_MAX_PIXEL_RATIO (4K / HiDPI: 2-4x fewer fragments); the composite
+    // samples it by screen position, so only its resolution changes. uTexelCss stays one CSS pixel.
+    const rtScale = Math.min(1, GHOST_MAX_PIXEL_RATIO / dpr);
+    ensureRenderTargets(renderer, Math.max(1, Math.round(w * rtScale)), Math.max(1, Math.round(h * rtScale)));
+    lastRtScale = rtScale;
     compositeMaterial.uniforms.uTexelCss.value.set(dpr / w, dpr / h);
 
     const prevTarget = typeof renderer.getRenderTarget === 'function' ? renderer.getRenderTarget() : null;
@@ -1501,6 +1650,9 @@ export function createInspectionLayer(options) {
       renderer.setRenderTarget(idRT);
       renderer.clear(true, true, false);
       renderer.render(ghostIdScene, camera);
+      renderer.setRenderTarget(trunkRT);
+      renderer.clear(true, true, false);
+      renderer.render(ghostTrunkScene, camera);
     } finally {
       renderer.setRenderTarget(prevTarget);
       if (typeof renderer.setClearColor === 'function') renderer.setClearColor(savedClearColor, prevClearAlpha);
@@ -1515,6 +1667,7 @@ export function createInspectionLayer(options) {
     try {
       renderer.compile(ghostScene, camera);
       renderer.compile(ghostIdScene, camera);
+      renderer.compile(ghostTrunkScene, camera);
     } catch {
       // a failed warm-up only means the first frame compiles normally
     }
@@ -1537,17 +1690,26 @@ export function createInspectionLayer(options) {
     fadeIn.push([m, 0.95]);
     return m;
   }
-  const O = D.footprintOpacity;
-  const fills = {
-    crop: floorMaterial('footprint-crop', TURNTABLE_COLOURS.crop, O.crop),
-    neighbour: floorMaterial('footprint-neighbour', TURNTABLE_COLOURS.neighbour, O.neighbour),
-    competitor: TURNTABLE_COLOURS.competitors.map((c, i) => floorMaterial('footprint-rank-' + (i + 1), c, O.competitor)),
-  };
-  const rims = {
-    crop: rimMaterial('rim-crop', TURNTABLE_COLOURS.crop),
-    neighbour: rimMaterial('rim-neighbour', TURNTABLE_COLOURS.neighbour),
-    competitor: TURNTABLE_COLOURS.competitors.map((c, i) => rimMaterial('rim-rank-' + (i + 1), c)),
-  };
+  // Floor rings coloured by role (baseRingRoleOf / baseRingStyleOf): one fill + rim material pair per style, shared by every
+  // ring of that style. options.ringRoleOf(tree, context) may replace the role rule (a later overlay plugs in here).
+  const ringRoleOf = typeof options.ringRoleOf === 'function' ? options.ringRoleOf : baseRingRoleOf;
+  const ringContext = Object.freeze({
+    cropTreeId: model.crop.treeId,
+    competitorRanks: new Map(model.competitors.map((c) => [c.treeId, c.rank])),
+  });
+  const ringMaterials = new Map(); // style key -> { fill, rim }
+  function ringMaterialsFor(tree) {
+    const style = baseRingStyleOf(ringRoleOf(tree, ringContext));
+    let pair = ringMaterials.get(style.key);
+    if (!pair) {
+      pair = {
+        fill: floorMaterial('footprint-' + style.key, style.fill, style.fillOpacity),
+        rim: rimMaterial('rim-' + style.key, style.rim),
+      };
+      ringMaterials.set(style.key, pair);
+    }
+    return pair;
+  }
   // The dot is marked transparent (fully opaque at the end) so it can fade in and joins the sorted pass after the footprints.
   const barkMaterial = track('material:bark-dot', new MeshLambertMaterial({ color: new Color(TURNTABLE_COLOURS.bark), transparent: true, opacity: 0 }));
   barkMaterial.name = 'inspection-bark-dot';
@@ -1555,7 +1717,9 @@ export function createInspectionLayer(options) {
   const dotGeometry = track('geometry:dot', new CylinderGeometry(1, 1, 1, 20));
   dotGeometry.translate(0, 0.5, 0);
 
-  function addFloorMarks(tree, fill, rim) {
+  // outer: a ring beyond the see-through ring (counted separately; the tree itself is drawn by the stand as usual).
+  function addFloorMarks(tree, outer = false) {
+    const { fill, rim } = ringMaterialsFor(tree);
     const x = tree.xM;
     const z = sceneZ(tree.zM);
     const disc = new Mesh(track('geometry:footprint', conformedDiscGeometry(x, z, tree.radiusM, groundAt, D.footprintLiftM, D.footprintSegments)), fill);
@@ -1571,16 +1735,23 @@ export function createInspectionLayer(options) {
     dot.renderOrder = INSPECTION_ORDER.dot;
     dot.raycast = () => {};
     group.add(disc, ring, dot);
-    counts.footprints += 1;
+    if (outer) counts.outerRings += 1;
+    else counts.footprints += 1;
     counts.dots += 1;
   }
-  // Neighbours first, then competitors by rank, then the Crop Tree on top (later draws blend over earlier ones).
-  for (const tree of model.neighbours) addFloorMarks(tree, fills.neighbour, rims.neighbour);
-  for (const c of model.competitors) {
-    const i = (c.rank - 1) % TURNTABLE_COLOURS.competitors.length;
-    addFloorMarks(c.tree, fills.competitor[i], rims.competitor[i]);
-  }
-  addFloorMarks(model.crop, fills.crop, rims.crop);
+  // Drawn in role order so the important rings blend on top: ordinary, habitat, competitors by rank, crop trees last.
+  const ROLE_ORDER = { ordinary: 0, habitat: 1, competitor: 2, crop: 3 };
+  const ringEntries = [
+    ...(model.ringTrees || []).map((tree) => ({ tree, outer: true })),
+    ...model.neighbours.map((tree) => ({ tree, outer: false })),
+    ...model.competitors.map((c) => ({ tree: c.tree, outer: false })),
+    { tree: model.crop, outer: false },
+  ].map((e, i) => {
+    const role = ringRoleOf(e.tree, ringContext);
+    return { ...e, i, order: ROLE_ORDER[role.role] ?? 0, rank: role.rank || 0 };
+  });
+  ringEntries.sort((a, b) => (a.order - b.order) || (b.rank - a.rank) || (a.i - b.i));
+  for (const e of ringEntries) addFloorMarks(e.tree, e.outer);
 
   // The stand's own copies of every tree this layer draws are hidden while it is attached (adapter), so at progress 0 the
   // see-through copies are fully opaque (the stand as it was) and fade to the chosen strength with the inspection.
@@ -1613,6 +1784,7 @@ export function createInspectionLayer(options) {
       e.idMesh.count = n;
       e.colourMesh.visible = n > 0;
       e.idMesh.visible = n > 0;
+      if (e.trunkMesh) { e.trunkMesh.count = n; e.trunkMesh.visible = n > 0; }
       e.colourMesh.instanceMatrix.needsUpdate = true;
       if (e.colourMesh.instanceColor) e.colourMesh.instanceColor.needsUpdate = true;
     }
@@ -1639,7 +1811,9 @@ export function createInspectionLayer(options) {
     group,
     ghostScene,
     ghostIdScene,
+    ghostTrunkScene,
     renderOffscreen,
+    get offscreenScale() { return lastRtScale; },
     warmShaders,
     setProgress,
     get progress() { return progress; },
@@ -1664,6 +1838,7 @@ export function createInspectionLayer(options) {
     dispose() {
       colorRT = null;
       idRT = null;
+      trunkRT = null;
       return tracker.disposeAll();
     },
   };

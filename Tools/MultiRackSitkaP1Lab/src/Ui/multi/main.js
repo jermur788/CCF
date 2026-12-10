@@ -155,7 +155,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // in place but are inert while it is open, so nothing they show can change mid-view. From the flat 2D map it switches to
   // the 2.5D view first (starting straight overhead) and returns to 2D after the glide back. turntable.js is loaded lazily,
   // with the 2.5D adapter, so a 2D session still loads no WebGL.
-  const INSPECT_GHOST_BUTTONS = Object.freeze({ subtle: 'crop-inspect-ghost-subtle', medium: 'crop-inspect-ghost-medium', firm: 'crop-inspect-ghost-firm' });
   const INSPECT_VIEW_BUTTONS = Object.freeze({ 'whole-trees': 'crop-inspect-view-whole', 'floor-close-up': 'crop-inspect-view-floor' });
   let inspectModulePromise = null;
   let cropInspection = null; // { fromMode, treeId, mod, inerted } while an inspection is open
@@ -246,7 +245,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     const caveat = mod.contextCaveat(model);
     byId('crop-inspect-context').textContent = caveat || '';
     byId('crop-inspect-context').hidden = !caveat;
-    setInspectPressed(INSPECT_GHOST_BUTTONS, mod.DEFAULT_GHOST_STRENGTH);
     setInspectPressed(INSPECT_VIEW_BUTTONS, mod.DEFAULT_VIEW_MODE);
   }
 
@@ -419,12 +417,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     }
   }
 
-  function setCropInspectGhost(name) {
-    if (cropInspection && typeof mapRenderer.setCropInspectionGhost === 'function' && mapRenderer.setCropInspectionGhost(name)) {
-      setInspectPressed(INSPECT_GHOST_BUTTONS, name);
-    }
-  }
-
   function setCropInspectView(mode) {
     if (cropInspection && typeof mapRenderer.setCropInspectionView === 'function' && mapRenderer.setCropInspectionView(mode)) {
       setInspectPressed(INSPECT_VIEW_BUTTONS, mode);
@@ -437,6 +429,13 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (event.key === 'Escape') {
       event.preventDefault();
       closeCropInspection();
+      return;
+    }
+    // 1-5 tick or untick the Crop Tree's competitors for felling, exactly as outside the inspection (the stand redraws the
+    // ticked ones see-through, as they would be once felled).
+    if (/^[1-5]$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      tickCompetitorByKey(event.key, event);
       return;
     }
     // Ctrl / Meta / Alt chords are refused by the key mapping, so browser zoom and history keys stay the browser's. A camera
@@ -466,7 +465,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   function wireCropInspection() {
     byId('crop-inspect-open').addEventListener('click', () => { openCropInspection(); });
     byId('crop-inspect-close').addEventListener('click', closeCropInspection);
-    for (const [name, id] of Object.entries(INSPECT_GHOST_BUTTONS)) byId(id).addEventListener('click', () => setCropInspectGhost(name));
     for (const [mode, id] of Object.entries(INSPECT_VIEW_BUTTONS)) byId(id).addEventListener('click', () => setCropInspectView(mode));
   }
 
@@ -2681,6 +2679,20 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     return comp.report.topFive ?? [];
   }
 
+  // Number key 1-5: tick or untick that competitor of the selected Crop Tree. Returns false when there are no competitors (the
+  // key then keeps its lens job outside the inspection).
+  function tickCompetitorByKey(key, event) {
+    const competitors = activeCropCompetitors();
+    if (competitors.length === 0) return false;
+    const rank = Number(key);
+    const competitor = competitors[rank - 1];
+    if (competitor && !(event && event.repeat)) {
+      const areaId = state.areaId;
+      toggleCompetitorRank(areaId, competitor.treeId, rank, draftOf(areaId).includes(competitor.treeId));
+    }
+    return true;
+  }
+
   function toggleCompetitorRank(areaId, treeId, rank, pressed, disabled = false) {
     const reason = blockedReason(areaId, treeId);
     const cropGate = competitorCropGateActive();
@@ -3099,16 +3111,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     }
     if (/^[1-5]$/.test(key)) {
       event.preventDefault();
-      const competitors = activeCropCompetitors();
-      if (competitors.length > 0) {
-        const rank = Number(key);
-        const competitor = competitors[rank - 1];
-        if (competitor && !event.repeat) {
-          const areaId = state.areaId;
-          toggleCompetitorRank(areaId, competitor.treeId, rank, draftOf(areaId).includes(competitor.treeId));
-        }
-        return;
-      }
+      if (tickCompetitorByKey(key, event)) return;
       // Slice 2 lens rule: a number key never switches to a lens the running chapter keeps hidden.
       const lensId = LENS_IDS[Number(key) - 1];
       if (lensAllowed(lensId)) setLens(lensId, false);

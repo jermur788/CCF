@@ -1002,10 +1002,14 @@ function buildContactShadowGeometry() {
   return geo;
 }
 
-// Soft gold halo band (RGBA): transparent at both edges, peaking just inside the crown edge.
-function buildHaloGeometry() {
+// Soft gold halo band (RGBA): transparent at both edges, peaking just inside the crown edge. rings: the band's four radii
+// (fade in, full, full, fade out) as a share of the unit radius.
+export const HALO_RINGS = Object.freeze([0.62, 0.84, 0.97, 1.12]);
+// The "Show Crop Candidates" halo is a slimmer band (half the width, same outer edge), so the candidates read crisply
+// without crowding the map.
+export const CANDIDATE_HALO_RINGS = Object.freeze([0.87, 0.97, 1.04, 1.12]);
+function buildHaloGeometry(rings = HALO_RINGS) {
   const segs = 40;
-  const rings = [0.62, 0.84, 0.97, 1.12];
   const alpha = [0.0, 0.85, 0.85, 0.0];
   const pos = [];
   const col = [];
@@ -1764,6 +1768,7 @@ export function createSharedPrimitives() {
     unitCollar,
     unitContactShadow: buildContactShadowGeometry(),
     unitHalo: buildHaloGeometry(),
+    unitHaloThin: buildHaloGeometry(CANDIDATE_HALO_RINGS),
     // Management graphics (MG-01..MG-10): shared unit shapes, instanced per build.
     unitThinRing: buildUnitThinRingGeometry(),
     unitDottedRing: buildUnitDottedRingGeometry(),
@@ -7153,7 +7158,7 @@ export function buildStandScene(frame, primitives) {
     markOverhead(addLines(spacingStemPts, lineMat(MG_COLOURS.cropGold, 0.8, false, 'mg-spacing-stem'), 'mg-spacing-stem', 30, false));
   }
   addOverhead(primitives.geometries.unitHalo, primitives.materials.candidateHabitatHaloTop, candidateHabitatHalos, 'mg-candidate-habitat-halo', 31);
-  addOverhead(primitives.geometries.unitHalo, primitives.materials.candidateCropHaloTop, candidateCropHalos, 'mg-candidate-crop-halo', 31);
+  addOverhead(primitives.geometries.unitHaloThin, primitives.materials.candidateCropHaloTop, candidateCropHalos, 'mg-candidate-crop-halo', 31);
   addOverhead(primitives.geometries.unitHalo, primitives.materials.cropHaloTop, cropHalos, 'crop-halo', 31);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.habitatRingTop, habitatRings, 'mg-habitat-ring', 32);
   addOverhead(primitives.geometries.unitThinRing, primitives.materials.cropRingSoftTop, cropRingsSoft, 'mg-crop-ring-soft', 32);

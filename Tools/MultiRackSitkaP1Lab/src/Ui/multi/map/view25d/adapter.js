@@ -409,14 +409,19 @@ export function createView25dRenderer() {
   }
 
   function clampControlsTarget() {
-    // The inspection orbits a point above the Crop Tree's ground on purpose: no pan limit or ground snap while it is open.
-    if (!controls || !currentBuild || inspection) return;
+    // Opened from the flat map, the inspection orbits a point above the Crop Tree's ground on purpose: no pan limit or ground
+    // snap while it is open. In the stand view panning works as usual and keeps to the pan limits, but the aim keeps its height
+    // (Whole trees / Floor close-up aim above the floor; snapping it to the ground would jump the picture). The close slides
+    // the aim onto the ground along the line of sight, which changes nothing on screen.
+    if (!controls || !currentBuild) return;
+    if (inspection && (!inspection.keepCamera || inspection.flying)) return;
+    const keepHeight = honourFramedTargetY || Boolean(inspection);
     const prevX = controls.target.x;
     const prevY = controls.target.y;
     const prevZ = controls.target.z;
     const { x: nx, z: nz } = clampToPanLimits(prevX, prevZ, cameraPanLimits(currentBuild.bounds, surroundExtentScene));
     // frameWorldPoint may aim at a point above the ground (e.g. canopy level); keep that height for its own update.
-    const ny = honourFramedTargetY ? prevY : sampleTargetGroundY(nx, nz);
+    const ny = keepHeight ? prevY : sampleTargetGroundY(nx, nz);
     const dx = nx - prevX;
     const dy = ny - prevY;
     const dz = nz - prevZ;
@@ -1295,6 +1300,9 @@ export function createView25dRenderer() {
       modelFor: assets && typeof assets.modelFor === 'function' ? (s, v, lod) => assets.modelFor(s, v, lod) : null,
       standBatches: currentBuild.pickableTreeMeshes,
       ghostStrength: ins.ghostStrength,
+      // Competitors the player has ticked for felling are drawn see-through, as they would be once felled. A tick changes
+      // the frame's draft, which rebuilds the stand and re-attaches the inspection, so this is always current.
+      proposedIds: new Set(lastFrame && Array.isArray(lastFrame.draftIds) ? lastFrame.draftIds : []),
     });
     scene.add(ins.layer.group);
     // Only the management marks fade as a whole; everything else in the stand and the countryside is kept as drawn.
@@ -1484,9 +1492,13 @@ export function createView25dRenderer() {
     if (ins.crownAidPaused) primitives.setCrownOpacity(false); // before the fader records and the layer clones the materials
     inspection = ins;
     attachInspectionScene();
-    // Inspecting turns round the Crop Tree: no panning, and either mouse button orbits (once the camera has arrived).
-    controls.enablePan = false;
-    controls.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: NO_MOUSE_ACTION, RIGHT: MOUSE.ROTATE };
+    // In the stand view the mouse keeps its usual jobs while inspecting (left-drag pans, right-drag orbits), since the camera
+    // stays where the player was. Opened from the flat map the inspection turns round the Crop Tree: no panning, and either
+    // button orbits (once the camera has arrived).
+    if (!ins.keepCamera) {
+      controls.enablePan = false;
+      controls.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: NO_MOUSE_ACTION, RIGHT: MOUSE.ROTATE };
+    }
     controls.enabled = false;
     // The camera moves only once the stand is ready to be drawn mid-flight, so the flight is smooth the first time too.
     const go = () => {

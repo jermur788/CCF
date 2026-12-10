@@ -228,7 +228,12 @@ ok(marksShown === 0, 'management marks and halos have faded out completely');
 ok(shadowsKept, 'tree contact shadows stay');
 ok(badgesKept || !standRoot().getObjectByName('competitor-badges'), 'the engine competitor badges stay on top, untouched');
 const c = d().cropInspection.controls;
-ok(c.enablePan === false && c.mouseButtons.LEFT === c.mouseButtons.RIGHT && c.enabled === true, 'inspecting: no panning, both mouse buttons orbit round the Crop Tree');
+{
+  const cb = JSON.parse(controlsBefore);
+  ok(c.enablePan === cb.enablePan && JSON.stringify(c.mouseButtons) === JSON.stringify(cb.mouseButtons) && c.enabled === true,
+    'inspecting in the stand view keeps the usual mouse controls (left-drag pans, right-drag orbits)');
+}
+ok(d().cropInspection.layer.outerRings > 0, `floor rings reach beyond the see-through ring (${d().cropInspection.layer.outerRings} more trees ringed)`);
 const cam = d().camera;
 ok(camState() === camBefore && sameAngle(cam.polarAngleDeg, anglesBefore.polar) && sameAngle(cam.azimuthAngleDeg, anglesBefore.azimuth) && d().cropInspection.viewOffset === null,
   `opening in the stand view does not move the camera at all: same position, aim, zoom and angle, no picture shift (target ${cam.target.join(', ')}, zoom ${cam.zoom})`);
@@ -257,10 +262,11 @@ ok(a.stepCropInspectionCamera('+', { ctrlKey: true }) === false && a.stepCropIns
 const z1 = d().camera.zoom;
 a.stepCropInspectionCamera('+', {});
 ok(d().camera.zoom > z1, 'plus zooms in');
-ok(a.setCropInspectionGhost('firm') && a.setCropInspectionGhost('nope') === false && a.getCropInspectionState().ghostStrength === 'firm', 'ghost strength switches to Firm 55%');
+ok(a.setCropInspectionGhost('subtle') && a.setCropInspectionGhost('firm') === false && a.setCropInspectionGhost('medium') === false
+  && a.getCropInspectionState().ghostStrength === 'subtle', 'one see-through strength only: 25 %');
 const composite = groupNamed('crop-inspection').children.find((o) => o.renderOrder === INSPECTION_ORDER.ghostColour);
-ok(composite && composite.visible && composite.material.opacity === GHOST_OPACITY.firm
-  && composite.material.uniforms.uGhostOpacity.value === GHOST_OPACITY.firm, 'ghost silhouettes now draw at 55 %');
+ok(composite && composite.visible && composite.material.opacity === GHOST_OPACITY.subtle
+  && composite.material.uniforms.uGhostOpacity.value === GHOST_OPACITY.subtle, 'see-through trees draw at 25 %');
 const targetWhole = d().camera.target[1];
 const polarWhole = d().camera.polarAngleDeg;
 ok(a.setCropInspectionView(VIEW_MODES.floorCloseUp) && Math.abs(d().camera.target[0] - CROP_X) < 0.01 && Math.abs(d().camera.target[2] + CROP_Z) < 0.01 && d().camera.target[1] < 2,
@@ -366,6 +372,20 @@ let newHidden = 0;
 newRoot.traverse((o) => { if (/^(trunk|crown):/.test(o.name) && o.visible && o.isInstancedMesh) for (let i = 0; i < o.count; i++) if (o.instanceMatrix.array[i * 16 + 15] === 0) newHidden += 1; });
 ok(newRoot !== oldRoot && d().cropInspection.attachments === 2 && newHidden > 0 && d().cropInspection.hider.hiddenInstances >= newHidden && a.getCropInspectionState().phase === 'open',
   `rebuild mid-inspection: the new build hands its inspected trees over at once (${newHidden} instances) and the inspection stays open on it`);
+{
+  // Ticking competitor 1 for felling (1-5 keys on the page) changes the frame's draft: the stand rebuilds and the inspection
+  // draws that competitor see-through, as it would be once felled; unticking brings it back solid.
+  const solidBefore = d().cropInspection.layer.solidTrees;
+  const ghostBefore = d().cropInspection.layer.ghostTrees;
+  a.render({ ...frameOf(3), draftIds: [topFive[0].treeId] });
+  await flush();
+  const lt = d().cropInspection.layer;
+  ok(a.getCropInspectionState().phase === 'open' && lt.solidTrees === solidBefore - 1 && lt.ghostTrees === ghostBefore + 1,
+    `a ticked competitor turns see-through while inspecting (solid ${solidBefore} -> ${lt.solidTrees}, see-through ${ghostBefore} -> ${lt.ghostTrees})`);
+  a.render({ ...frameOf(4), draftIds: [] });
+  await flush();
+  ok(d().cropInspection.layer.solidTrees === solidBefore && d().cropInspection.layer.ghostTrees === ghostBefore, 'unticking brings it back solid');
+}
 a.closeCropInspection();
 const shared3 = new Map([...before3.materials].filter(([m]) => sceneSnapshot().materials.has(m)));
 ok(camState() === cam3 && sameAs({ ...before3, materials: shared3, visible: new Map(), children: before3.children }).length === 0,
@@ -482,9 +502,9 @@ const before4 = sceneSnapshot();
 const cam4 = camState();
 const cycles0 = a.getCropInspectionState().cycles;
 for (let i = 0; i < 20; i++) {
-  a.openCropInspection(spec({ ghostStrength: ['subtle', 'medium', 'firm'][i % 3], viewMode: i % 2 ? VIEW_MODES.floorCloseUp : VIEW_MODES.wholeTrees }));
+  a.openCropInspection(spec({ ghostStrength: 'subtle', viewMode: i % 2 ? VIEW_MODES.floorCloseUp : VIEW_MODES.wholeTrees }));
   // (no camera steps here: in the stand view a close leaves the camera where the player put it, by design)
-  if (i % 4 === 1) a.setCropInspectionGhost('medium');
+  if (i % 4 === 1) a.setCropInspectionGhost('subtle');
   a.closeCropInspection();
 }
 const diff4 = sameAs(before4);
