@@ -169,7 +169,8 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
     byId('load-confirm-text').textContent =
       fill(label('MultiSavesLoadConfirm'), { slot: slot });
     byId('load-confirm').hidden = false;
-    byId('load-do').focus();
+    // Safe default: loading replaces the live woodland, so the confirmation opens on Cancel (Esc closes the dialog unchanged).
+    byId('load-cancel').focus();
   }
 
   // A load replaces the whole live forest, so every local selection, draft, preview, in-flight request token and pending
@@ -238,7 +239,7 @@ import { allAreas, byId, hooks, isEconomyEnabled, isMultiLaneStand, resetSession
     state.recoverSlot = slot;
     byId('recover-confirm-text').textContent = fill(label('MultiSavesRecoverConfirm'), { slot: slot });
     byId('recover-confirm').hidden = false;
-    byId('recover-do').focus();
+    byId('recover-cancel').focus();
   }
 
   export async function onRecoverConfirmed() {

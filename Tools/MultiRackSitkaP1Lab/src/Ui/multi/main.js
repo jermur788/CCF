@@ -4,7 +4,7 @@
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, orderSpatially, screenXKeyM, settleWithin, shouldHandleTab, storedDraftHasTicks, tabStepHeading, tabStepOutcome } from './candidate-cycling.js';
-import { onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, removePlanting, removePrune, reread, returnFocus, sendAdvance } from './commands.js';
+import { onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
@@ -21,13 +21,13 @@ import { DEFAULT_GHOST_STRENGTH, DEFAULT_VIEW_MODE, buildTurntableModel, cameraK
 import { inspectCellAtPoint, renderCellInspector, renderJuvenileInspector, renderPlantDrawer, renderSpotDrawer, setLens, setMapMode, setOverlay } from './modes/interactive.js';
 import { CROP_GATE_TEXT, clearCompetition, clearDraft, competitionTag, competitorCropGateActive, onBatchResultClick, reconcileDrafts, refreshCompetition, renderBatchResult, renderCompetition, renderReasonPicker, resetReasonPicker, toggleDraft } from './panels/fell-draft.js';
 import { renderInspector, renderLensSlots, renderOverlap, renderPruneGate } from './panels/inspector.js';
-import { closeHistoryDrawer, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
+import { cancelPendingSkip, closeHistoryDrawer, confirmPendingSkip, loadHistoryIndex, loadHistoryYear, onSkipReview, openHistoryDrawer, refreshReviewPreview, refreshStructure, renderHistoryDrawer, renderSkipControl, renderSkipSummary, renderStructure, showHistoryOverview } from './panels/time-history.js';
 import { navigatorSnapshot, onPaneChange, planWorkCount, renderDetails, renderHistory, renderMapControls, renderNavigator, renderPaneButtons, renderPlan, renderReceipt, renderTable, showPane, syncPlanOverlay, workTotals } from './panels/work-plan.js';
 import { lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
 import { chooseOpening, initTutorial, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
-import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, maxAdjacentLanes, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
+import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
 
   const mapRenderer = assertMapRenderer(createView25dRenderer());
   let standViewStarted = false;
@@ -1196,6 +1196,24 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     host.addEventListener('focusout', (event) => {
       if (!(event.relatedTarget && host.contains(event.relatedTarget))) mapPressFocus = null;
     });
+  }
+
+  // Time-advance safety and the marking rhythm: keyboard focus goes to the stand map, never onto Advance Year or a skip
+  // button, so a following Spacebar or Enter cannot press a time button again. Tab cycling is armed exactly as after a click
+  // on the map (it ends as soon as focus leaves the map), so the player can keep stepping through trees. Without a drawn
+  // stand (no WebGL2) the hidden map heading takes focus instead. Returns true when the map itself holds focus.
+  function focusMapViewport() {
+    const host = byId('view25d-host');
+    if (standViewAvailable && host && !host.hidden && typeof host.focus === 'function') {
+      if (!host.contains(document.activeElement)) host.focus({ preventScroll: true });
+      if (host.contains(document.activeElement)) {
+        mapPressFocus = host;
+        return true;
+      }
+    }
+    const heading = byId('map-heading');
+    if (heading && typeof heading.focus === 'function') heading.focus({ preventScroll: true });
+    return false;
   }
 
   // The Prev / Next counter is the stepper's own position (Crop then Habitat, engine order), not the Tab position.
@@ -2462,11 +2480,14 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (!treeId || request.treeId !== treeId || request.areaId !== areaId) return;
     // A real click on the selected tree is never dropped without a word: a click while the previous command is still
     // being sent, or on a selected tree that is no longer living, says so (non-blocking info) instead of doing nothing.
-    const notSent = (why) => showAlert([el('p', { class: 'alert-title' }, 'Not sent: ' + (request.action === 'crop' ? 'Crop Tree ' : 'Fell ') + treeLabel(treeId)),
+    const notSent = (why) => showAlert([el('p', { class: 'alert-title' }, 'Not sent: ' + (request.action === 'crop' ? 'Crop Tree ' :
+      request.action === 'habitat' ? 'Habitat Tree ' : 'Fell ') + treeLabel(treeId)),
       el('p', null, why)], null, { tier: 'info', id: 'quick-mark-not-sent' });
     if (state.busy) { notSent('The previous change is still being sent. Click again in a moment.'); return; }
     if (!livingIn(areaId, treeId)) { notSent('Only living trees can be marked.'); return; }
     if (request.action === 'crop') { onCropRequest(); return; }
+    // The H key (Habitat Tree) shares these gates; the mouse has no Habitat quick mark.
+    if (request.action === 'habitat') { onHabitat(); return; }
     if (request.action !== 'fell') return;
     const item = itemOf(areaId, treeId);
     if (!item) return;
@@ -2497,8 +2518,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     return comp.report.topFive ?? [];
   }
 
-  // Number key 1-5: tick or untick that competitor of the selected Crop Tree. Returns false when there are no competitors (the
-  // key then keeps its lens job outside the inspection).
+  // Number key 1-5: tick or untick that competitor of the selected Crop Tree. Returns false when there are no competitors.
+  // The number keys never switch lens (Shift + 1-5 does, locked key map 2026-12-10).
   function tickCompetitorByKey(key, event) {
     const competitors = activeCropCompetitors();
     if (competitors.length === 0) return false;
@@ -2744,16 +2765,24 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // 7) Plant / Spot Clear / Inspect Cell mode exits to Select Tree WITHOUT clearing draft Fell ticks or overlay;
   // 8) PJ sapling inspection closes back to adult tree inspector WITHOUT clearing draft Fell ticks;
   // 9) adult tree selection closes. Work Plan is NEVER mutated by Escape.
-  // Safe hotkeys (1-5, [, ], H, W, M, ?) are strictly ignored in text-entry/input/select/textarea/contenteditable contexts
-  // and whenever a modal dialog is open; zero unguarded shortcuts exist for Approve, Execute, or session reset.
+  // Safe hotkeys (the locked left-hand key map in store.js shortcutAction: 1-5, Shift+1-5, Space, C, H, Z, R, Q, E, G, X,
+  // W A S D / arrows, N, [ ], M, T, plus ? and Tab) are strictly ignored in text-entry/input/select/textarea/contenteditable
+  // contexts and whenever a modal dialog (every confirmation is one) is open; zero unguarded shortcuts exist for Approve,
+  // Execute, Advance Year, Skip or session reset.
   function onKeyDown(event) {
+    // Time-advance safety: a held Enter or Space never presses a time control. Opening the time menu from the keyboard moves
+    // focus onto its Advance Year item, so an auto-repeated Enter would otherwise land there and advance a year.
+    if (event.repeat && (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') && isTimeControl(event.target)) {
+      event.preventDefault();
+      return;
+    }
     // The Crop Tree inspection sits above everything else on the page; it takes every key while it is open.
     if (isCropInspectionOpen()) {
       onCropInspectionKey(event);
       return;
     }
     // Slice 4: while the encyclopedia is open it is the top layer: Esc closes it (focus returns to whatever opened it) and every
-    // other page shortcut (1-5, Space, pan keys, [ ], H, M, T, ?) is ignored, so typing in its search box never switches a lens or opens a card.
+    // other page shortcut (the whole key map, ?, Tab) is ignored, so typing in its search box never switches a lens or opens a card.
     if (isEncyclopediaOpen()) {
       if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
         event.preventDefault();
@@ -2849,18 +2878,42 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       });
       return;
     }
-    if (/^[1-5]$/.test(key)) {
+    // Every other key goes through the locked left-hand key map (store.js shortcutAction, unit-tested). The guards above
+    // (Ctrl / Meta / Alt, an open dialog, typing in a field, no woodland drawn) already apply to all of it.
+    const shortcut = shortcutAction(event);
+    if (!shortcut) return;
+    const handler = SHORTCUT_HANDLERS[shortcut.action];
+    if (handler) handler(shortcut, event);
+  }
+
+  // Buttons that move time (or confirm a time move). A key repeat on one of them is dropped (onKeyDown).
+  const TIME_CONTROL_IDS = Object.freeze(['advance', 'advance-menu-year', 'skip-review', 'skip-cycles-2', 'skip-cycles-3', 'consent-advance',
+    'skip-confirm']);
+  function isTimeControl(target) {
+    return Boolean(target && typeof target.id === 'string' && TIME_CONTROL_IDS.includes(target.id));
+  }
+
+  const TICK_KEY_HINT ='Select a Crop Tree to tick its numbered competitors with 1 to 5. To switch lens, hold Shift and press 1 to 5.';
+
+  // One handler per action of the locked key map. Each decides whether to take the key from the page (preventDefault). None
+  // approves, executes, advances or skips time, and none discards work: Z only reaches drafts, marks and pending orders.
+  const SHORTCUT_HANDLERS = {
+    // 1-5: tick or untick a competitor of the selected Crop Tree. Never a lens switch, even with no Crop Tree selected.
+    tick(shortcut, event) {
       event.preventDefault();
-      if (tickCompetitorByKey(key, event)) return;
-      // Slice 2 lens rule: a number key never switches to a lens the running chapter keeps hidden.
-      const lensId = LENS_IDS[Number(key) - 1];
-      if (lensAllowed(lensId)) setLens(lensId, false);
+      if (!tickCompetitorByKey(shortcut.rank, event) && !event.repeat) announce(TICK_KEY_HINT);
+    },
+    // Shift + 1-5: switch lens. Slice 2 lens rule: never to a lens the running chapter keeps hidden.
+    lens(shortcut, event) {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (lensAllowed(shortcut.lensId)) setLens(shortcut.lensId, false);
       else announce('That lens is not used in this chapter. Choose Show all controls in the Lessons List (Learn) to see every lens.');
-      return;
-    }
+    },
     // Playtest R2: Spacebar adds the ticked competitors of the selected Crop Tree to the Fell Plan (the same path as the Add
-    // button and a middle-click on the Crop Tree). Only then is Space taken from the page; otherwise it keeps its normal job.
-    if (key === ' ' || key === 'Spacebar') {
+    // button). Only then is Space taken from the page; otherwise it keeps its normal job. Keyboard focus stays where it is (the
+    // map), so Tab / Shift+Tab keep cycling trees without another click on the map.
+    queue(shortcut, event) {
       if (event.repeat) {
         if (spaceQueuedCompetitors) event.preventDefault(); // a held Space never queues twice or scrolls
         return;
@@ -2871,56 +2924,180 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       if (!activeCropCompetitors().some(({ treeId }) => draft.includes(treeId))) return;
       event.preventDefault();
       spaceQueuedCompetitors = true;
-      onAdd();
-      return;
-    }
+      onAdd(null, { keepFocus: true });
+    },
     // Playtest R2: keyboard pan. W A S D and the arrow keys press the pad button in that screen position (up, left, down,
-    // right); N and E press the North and East buttons. The pad is arranged west, south, east, north in that order.
-    const panButtonId = PAN_KEYS[key];
-    if (panButtonId) {
-      if (key.startsWith('Arrow') && arrowKeyBelongsToFocus(event.target)) return;
+    // right); N presses the North button. The pad is arranged west, south, east, north in that order.
+    pan(shortcut, event) {
+      if (shortcut.arrow && arrowKeyBelongsToFocus(event.target)) return;
       event.preventDefault();
-      const button = byId(panButtonId);
+      const button = byId(shortcut.buttonId);
       if (button && !button.disabled) button.click();
-      return;
-    }
-    if (key === '[') {
+    },
+    // Q / E (and [ / ]): previous / next rack.
+    rack(shortcut, event) {
       event.preventDefault();
-      cycleLane(-1);
-      return;
-    }
-    if (key === ']') {
+      cycleLane(shortcut.delta);
+    },
+    // C: Crop Tree on the selected tree, through exactly the same gates as a right-click on the map.
+    crop(shortcut, event) {
       event.preventDefault();
-      cycleLane(1);
-      return;
-    }
-    if (key === 'h' || key === 'H') {
+      if (!event.repeat) markSelectedFromKey('crop');
+    },
+    // H: Habitat Tree on the selected tree. (The Woodland History drawer has no key; its History button stays.)
+    habitat(shortcut, event) {
       event.preventDefault();
-      if (state.historyOpen) closeHistoryDrawer(true);
-      else openHistoryDrawer();
-      return;
-    }
-    if (key === 'm' || key === 'M') {
+      if (!event.repeat) markSelectedFromKey('habitat');
+    },
+    // Z: undo the last mark (drafts, designations and still-pending Fell orders only).
+    undo(shortcut, event) {
+      event.preventDefault();
+      if (event.repeat) return;
+      undoLastMark().catch(() => announce('The undo could not finish. Choose Re-read and check the Work Plan.'));
+    },
+    // R: open or close the Work Plan.
+    workplan(shortcut, event) {
+      event.preventDefault();
+      if (!event.repeat) toggleWorkPlanFromKey();
+    },
+    // G: candidate rings off -> Crop -> Habitat -> off.
+    rings(shortcut, event) {
+      event.preventDefault();
+      if (!event.repeat) cycleCandidateRings();
+    },
+    // X: crown see-through in the 2.5D stand view (display only).
+    seeThrough(shortcut, event) {
+      event.preventDefault();
+      if (!event.repeat) toggleCrownSeeThrough();
+    },
+    singleRack(shortcut, event) {
       event.preventDefault();
       toggleSingleLaneMode();
-      return;
-    }
-    // T: overhead snap. Dialogs and typing are excluded above.
-    if (key === 't' || key === 'T') {
+    },
+    // T: overhead snap.
+    overhead(shortcut, event) {
       event.preventDefault();
       toggleOverheadView();
+    },
+  };
+
+  // C and H act on the selected tree. Both reuse the right-click quick-mark gates (Select Tree tool, a living tree selected,
+  // not busy, no survey inspection), so the key and the mouse can never disagree about when a mark is allowed.
+  function markSelectedFromKey(kind) {
+    const treeId = selectedId();
+    if (!treeId || state.mapMode !== 'tree' || state.selectedJuvenile) {
+      announce('Select a tree first: ' + (kind === 'crop' ? 'C toggles its Crop Tree mark.' : 'H toggles its Habitat Tree mark.'));
+      return;
+    }
+    handleQuickMark({ action: kind, areaId: state.areaId, treeId });
+  }
+
+  // ---- Z: undo the last mark ------------------------------------------------------------------------------------------------
+  // The newest recorded mark of this session and year is reversed (store.js recordMarkUndo / markUndoStep). An entry that no
+  // longer applies (the tick was cleared, the order was approved, the mark was changed by hand) is dropped and the next older
+  // one is tried. Only drafts, Crop / Habitat designations and PENDING Fell orders are ever reached.
+  async function undoLastMark() {
+    if (!state.view || state.inspection) return;
+    if (state.busy || state.batch || state.queueRunning) {
+      announce('Undo waits until the current change has finished. Press Z again in a moment.');
+      return;
+    }
+    if (refusedByLock('Undo the last mark')) return;
+    for (;;) {
+      const entry = popMarkUndo();
+      if (!entry) {
+        announce('Nothing to undo: there is no mark from this year left to take back.');
+        return;
+      }
+      const step = markUndoStep(entry, undoFacts(entry));
+      if (step.skip) continue;
+      await applyUndoStep(entry, step);
+      return;
     }
   }
 
-  // Keyboard pan (playtest R2): key → the pad button it presses.
-  const PAN_KEYS = Object.freeze({
-    w: 'pan-west', W: 'pan-west', ArrowUp: 'pan-west',
-    a: 'pan-south', A: 'pan-south', ArrowLeft: 'pan-south',
-    s: 'pan-east', S: 'pan-east', ArrowDown: 'pan-east',
-    d: 'pan-north', D: 'pan-north', ArrowRight: 'pan-north',
-    n: 'pan-north', N: 'pan-north',
-    e: 'pan-east', E: 'pan-east',
-  });
+  function isPendingFell(areaId, treeId) {
+    if (itemOf(areaId, treeId)?.status === 'PendingFell') return true;
+    return Boolean(state.view && (state.view.pending || []).some((o) => o.areaId === areaId && o.treeId === treeId));
+  }
+
+  function undoFacts(entry) {
+    const shown = Boolean(entry.treeId && treeIn(entry.areaId, entry.treeId));
+    const area = areaView(entry.areaId);
+    const draft = state.drafts[entry.areaId];
+    return {
+      approved: Boolean(state.view && state.view.approved),
+      crop: shown && area ? (area.cropTreeIds || []).includes(entry.treeId) : undefined,
+      habitat: shown ? isHabitatTree(entry.areaId, entry.treeId) : undefined,
+      draftOpen: entry.kind === 'tick' && entry.areaId === state.areaId && referenceIn(entry.areaId) === entry.ref,
+      draftHas: Boolean(draft && draft.ref === entry.ref && draft.ids.includes(entry.treeId)),
+      pendingIds: (entry.treeIds || []).filter((id) => isPendingFell(entry.areaId, id)),
+    };
+  }
+
+  async function applyUndoStep(entry, step) {
+    if (step.step === 'untick' || step.step === 'retick') {
+      toggleDraft(step.treeId, step.step === 'retick', true);
+      return;
+    }
+    if (step.step === 'crop') { await sendCropMark(entry.areaId, step.treeId, step.on, true); return; }
+    if (step.step === 'habitat') { await sendHabitatMark(entry.areaId, step.treeId, step.on, true); return; }
+    if (step.step !== 'remove-pending') return;
+    for (const treeId of step.treeIds) {
+      // Checked again before every send: only an order that is still pending (never approved or executed) is removed.
+      if (!state.view || state.view.approved || !isPendingFell(entry.areaId, treeId)) continue;
+      await removePending(entry.areaId, treeId, true);
+      if (state.lock) return;
+    }
+  }
+
+  // ---- R: open or close the Work Plan ------------------------------------------------------------------------------------
+  let paneBeforeWorkPlan = 'tree';
+  function toggleWorkPlanFromKey() {
+    const side = byId('side');
+    const current = side ? side.getAttribute('data-pane') : null;
+    if (current === 'plan') {
+      showPane(paneBeforeWorkPlan);
+      focusMapViewport();
+      announce('Work Plan closed.');
+      return;
+    }
+    paneBeforeWorkPlan = current && current !== 'plan' ? current : 'tree';
+    showPane('plan');
+    byId('plan-heading').focus();
+  }
+
+  // ---- G: candidate rings off -> Crop candidates -> Habitat candidates -> off --------------------------------------------
+  // Drives the same Show Crop Candidates / Show Habitat Candidates switches as the Overlays menu, so only one kind of ring is
+  // on at a time. The kind being turned on goes through the switch's own path (announcement and first-candidate pick).
+  function cycleCandidateRings() {
+    const now = state.candidateFilter;
+    const next = nextCandidateRings(now);
+    const turnOn = next.crop && !now.crop ? 'crop' : next.habitat && !now.habitat ? 'habitat' : null;
+    if (turnOn) {
+      state.candidateFilter = { ...next, [turnOn]: false };
+      onCandidateToggle(turnOn);
+      return;
+    }
+    state.candidateFilter = { crop: next.crop, habitat: next.habitat };
+    state.candidateCursor = -1;
+    candidateToggleToken += 1;
+    renderAll();
+    announce(next.habitat ? 'Showing Habitat candidates on the map.' : 'Candidate rings off.');
+  }
+
+  // ---- X: crown see-through (display only) -------------------------------------------------------------------------------
+  // Presses the stand view's own Reduce crown opacity button, so the key and the button share one state.
+  function toggleCrownSeeThrough() {
+    const button = byId('view25d-crown-opacity');
+    if (!standViewAvailable || !button || button.disabled || button.hidden) {
+      announce('Crown see-through is not available right now.');
+      return;
+    }
+    button.click();
+    announce(button.getAttribute('aria-pressed') === 'true' ? 'Crowns see-through: the ground under dense crowns shows (display only).'
+      : 'Crowns drawn solid again.');
+  }
   // Arrow keys keep their own job inside the right-hand panel, menus, tab rows and other arrow-key widgets.
   function arrowKeyBelongsToFocus(target) {
     if (!target || target === document.body || target === document.documentElement || !target.closest) return false;
@@ -3031,8 +3208,10 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       setPopup('advance-more', 'advance-menu', open);
       if (open) byId('advance-menu-year').focus();
     });
-    byId('advance-menu-year').addEventListener('click', () => { setPopup('advance-more', 'advance-menu', false); onAdvance(); });
-    byId('skip-review').addEventListener('click', () => setPopup('advance-more', 'advance-menu', false));
+    // Time-advance safety: a time button hands keyboard focus to the stand map as it is pressed, so a following Spacebar or
+    // Enter cannot press it again (whatever the outcome). A confirmation dialog then opens on Cancel and returns focus there.
+    byId('advance-menu-year').addEventListener('click', () => { setPopup('advance-more', 'advance-menu', false); focusMapViewport(); onAdvance(); });
+    byId('skip-review').addEventListener('click', () => { setPopup('advance-more', 'advance-menu', false); focusMapViewport(); });
     // The panel's More tab.
     byId('side-more').addEventListener('click', (event) => {
       event.stopPropagation();
@@ -3230,8 +3409,13 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     byId('economy-toggle-confirm').addEventListener('click', onEconomyToggleConfirmed);
     byId('economy-toggle-dialog').addEventListener('cancel', () => { state.economyToggleTarget = null; });
     byId('economy-toggle-dialog').addEventListener('close', returnFocus);
-    byId('advance').addEventListener('click', onAdvance);
+    byId('advance').addEventListener('click', () => { focusMapViewport(); onAdvance(); });
     byId('skip-review').addEventListener('click', onSkipReview);
+    // Skip to Review / Skip N cycles confirmation: opens on Cancel; Cancel and Esc (the native cancel event) send nothing.
+    byId('skip-confirm').addEventListener('click', confirmPendingSkip);
+    byId('skip-cancel').addEventListener('click', cancelPendingSkip);
+    byId('skip-dialog').addEventListener('cancel', cancelPendingSkip);
+    byId('skip-dialog').addEventListener('close', returnFocus);
     byId('history-open').addEventListener('click', openHistoryDrawer);
     byId('history-close').addEventListener('click', () => closeHistoryDrawer(true));
     byId('history-backdrop').addEventListener('click', () => closeHistoryDrawer(true));
@@ -3422,6 +3606,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   hooks.experimentBadgeText = experimentBadgeText;
   hooks.fill = fill;
   hooks.fixed = fixed;
+  hooks.focusMapAfterTimeStep = focusMapViewport;
   hooks.label = label;
   hooks.loadHistoryIndex = loadHistoryIndex;
   hooks.reconcileDrafts = reconcileDrafts;

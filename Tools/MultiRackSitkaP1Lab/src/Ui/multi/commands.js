@@ -5,7 +5,7 @@ import { el, fill, fixed, label, plural, technicalPlan } from './dom.js';
 import { addSequence, reasonToSend, refreshCompetition, resetReasonPicker } from './panels/fell-draft.js';
 import { pruneAvailability } from './panels/inspector.js';
 import { ecoOrderList, orderList, pruneList, renderReceipt, showPane } from './panels/work-plan.js';
-import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, referenceIn, resetSessionUiState, selectedId, state } from './store.js';
+import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaView, blockedReason, byId, currentJuvenile, currentReport, draftOf, draftTotal, hooks, isEconomyEnabled, isMultiLaneStand, itemOf, ordersIn, pendingClears, pendingPlantings, pendingPrunes, pruneStatusOf, readoutState, recordMarkUndo, referenceIn, resetSessionUiState, selectedId, state } from './store.js';
   // ---- Work Plan commands (Fell, Prune, ClearUndergrowth, Plant, Shelter, SpotClear, Crop, Approve, Cancel, Execute, Year +1) ----
 
   // Reads the replacement frame after the server answered a command, and returns true only if it was published.
@@ -229,9 +229,19 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
     const treeId = selectedId();
     if (!treeId || !state.view || state.batch) return;
     const marked = areaView(areaId).cropTreeIds.includes(treeId);
-    run(marked ? 'api/multi/crop/unmark' : 'api/multi/crop/mark', { fence: currentFence(), areaId, treeId },
-      label(marked ? 'MultiUnmarkCrop' : 'MultiMarkCrop') + ' (' + treeLabel(treeId) + ')',
-      () => announce((marked ? 'Removed Crop designation: ' : 'Retained Crop Tree: ') + treeLabel(treeId) + ' in ' + areaName(areaId) + '.'));
+    return sendCropMark(areaId, treeId, !marked, false);
+  }
+
+  // Sets (on) or removes the Crop Tree mark of one tree. A player's own change is recorded for Z (undo); the undo itself
+  // (asUndo) is not recorded again and says "Undone" so the player hears which change was reversed.
+  export function sendCropMark(areaId, treeId, on, asUndo) {
+    if (!treeId || !state.view || state.batch) return Promise.resolve();
+    return run(on ? 'api/multi/crop/mark' : 'api/multi/crop/unmark', { fence: currentFence(), areaId, treeId },
+      label(on ? 'MultiMarkCrop' : 'MultiUnmarkCrop') + ' (' + treeLabel(treeId) + ')',
+      () => {
+        announce((asUndo ? 'Undone: ' : '') + (on ? 'Retained Crop Tree: ' : 'Removed Crop designation: ') + treeLabel(treeId) + ' in ' + areaName(areaId) + '.');
+        if (!asUndo) recordMarkUndo({ kind: 'crop', areaId, treeId, on });
+      });
   }
 
   // Designate / remove a Habitat Tree. The engine keeps it mutually exclusive with Crop and refuses a planned tree.
@@ -240,10 +250,18 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
     const treeId = selectedId();
     if (!treeId || !state.view || state.batch) return;
     const marked = isHabitatTree(areaId, treeId);
-    run(marked ? 'api/multi/habitat/unmark' : 'api/multi/habitat/mark', { fence: currentFence(), areaId, treeId },
-      (marked ? 'Remove Habitat Designation' : 'Designate as Habitat Tree') + ' (' + treeLabel(treeId) + ')',
-      () => announce((marked ? 'Removed Habitat Tree designation: ' : 'Retained as a Habitat Tree: ') + treeLabel(treeId) + ' in ' +
-        areaName(areaId) + '.'), 'habitat-button');
+    return sendHabitatMark(areaId, treeId, !marked, false);
+  }
+
+  export function sendHabitatMark(areaId, treeId, on, asUndo) {
+    if (!treeId || !state.view || state.batch) return Promise.resolve();
+    return run(on ? 'api/multi/habitat/mark' : 'api/multi/habitat/unmark', { fence: currentFence(), areaId, treeId },
+      (on ? 'Designate as Habitat Tree' : 'Remove Habitat Designation') + ' (' + treeLabel(treeId) + ')',
+      () => {
+        announce((asUndo ? 'Undone: ' : '') + (on ? 'Retained as a Habitat Tree: ' : 'Removed Habitat Tree designation: ') + treeLabel(treeId) + ' in ' +
+          areaName(areaId) + '.');
+        if (!asUndo) recordMarkUndo({ kind: 'habitat', areaId, treeId, on });
+      }, 'habitat-button');
   }
 
   // Fell this tree on a retained Habitat Tree: an explicit warning first. On confirmation the designation is removed and
@@ -692,7 +710,9 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
     announce(title + '. The Habitat Tree restore did not apply; ' + current + '.');
   }
 
-  export function onAdd(event) {
+  // options.keepFocus (the Spacebar path): keyboard focus stays where it is (the map) instead of moving to the Add button or
+  // the result box, so Tab / Shift+Tab keep cycling trees without another click on the map. The result is still announced.
+  export function onAdd(event, options) {
     event?.preventDefault();
     const areaId = state.areaId;
     const reference = referenceIn(areaId);
@@ -703,7 +723,7 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
     const chosen = new Set(draftOf(areaId));
     const ids = report.topFive.map((n) => n.treeId).filter((id) => chosen.has(id) && !blockedReason(areaId, id));
     if (ids.length === 0) return;
-    addSequence(areaId, reference, ids, reasonToSend(false), 'competitors');
+    addSequence(areaId, reference, ids, reasonToSend(false), 'competitors', { keepFocus: Boolean(options && options.keepFocus) });
   }
 
   export function onAddReference() {
@@ -720,10 +740,12 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
     addSequence(areaId, referenceIn(areaId), [treeId], reasonToSend(true), 'reference');
   }
 
-  export function removePending(areaId, treeId) {
-    if (!areaId || !treeId || state.batch) return;
-    run('api/multi/pending/remove', { fence: currentFence(), areaId, treeId }, 'Remove ' + treeLabel(treeId) + ' from the Work Plan',
-      () => announce('Done: ' + label('MultiRemoveFromPlan') + ' (' + treeLabel(treeId) + ').'), 'plan-heading');
+  // asUndo (Z): the announcement says the add was undone. Only a PENDING order is ever removed this way (main.js checks).
+  export function removePending(areaId, treeId, asUndo) {
+    if (!areaId || !treeId || state.batch) return Promise.resolve();
+    return run('api/multi/pending/remove', { fence: currentFence(), areaId, treeId }, 'Remove ' + treeLabel(treeId) + ' from the Work Plan',
+      () => announce(asUndo ? 'Undone: ' + treeLabel(treeId) + ' taken back out of the Fell Plan (it was still pending).'
+        : 'Done: ' + label('MultiRemoveFromPlan') + ' (' + treeLabel(treeId) + ').'), 'plan-heading');
   }
 
   export function onPruneAdd() {
@@ -1001,6 +1023,9 @@ import { isHabitatTree, rootKey, treeLabel, pendingSalvage, salvageLabel, allAre
       announce('Done: year ' + record.yearBefore + ' → ' + record.yearAfter + '.' +
         (drafts ? ' ' + plural(drafts, 'unsent draft choice was', 'unsent draft choices were') + ' cleared.' : ''));
       showPane('history');
+      // Time-advance safety: focus returns to the stand map, never to Advance Year, so a following Spacebar or Enter cannot
+      // advance another year. run() then keeps that focus (keepFocusOr only moves a focus that is lost).
+      if (hooks.focusMapAfterTimeStep) hooks.focusMapAfterTimeStep();
     }, 'year-heading');
   }
 

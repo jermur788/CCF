@@ -1,0 +1,994 @@
+// Time-advance safety, the locked left-hand key map and the Scenario 1 tutorial / ? card update (2026-12-10).
+// Runs under plain Linux node with no packages: node tests/time-safety-shortcuts/time-safety-shortcuts.test.mjs
+// Follows tests/candidate-cycling/candidate-cycling.test.mjs: the pure helpers are imported directly; main.js, commands.js,
+// panels/fell-draft.js and panels/time-history.js are loaded through node:module registerHooks with only their UI / API
+// boundary redirected to recording stubs, so the real key dispatch, guards and focus code run unchanged.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+
+const multiUrl = new URL('../../src/Ui/multi/', import.meta.url);
+const srcOf = (path) => readFileSync(new URL(path, multiUrl), 'utf8');
+
+let passed = 0;
+let failed = 0;
+function check(name, body) {
+  try {
+    body();
+    passed += 1;
+    console.log('PASS ' + name);
+  } catch (error) {
+    failed += 1;
+    console.log('FAIL ' + name);
+    console.log('  ' + String(error && error.stack ? error.stack : error).split('\n').slice(0, 6).join('\n  '));
+  }
+}
+const asyncChecks = [];
+function checkAsync(name, body) { asyncChecks.push([name, body]); }
+
+// ---- A small fake DOM (only what the code under test touches) -------------------------------------------------------------
+class FakeEl {
+  constructor(id, tag) {
+    this.id = id || '';
+    this.localName = tag || 'div';
+    this.hidden = false;
+    this.disabled = false;
+    this.open = false;
+    this.attrs = {};
+    this.parentElement = null;
+    this.clicks = 0;
+    this.focusCalls = 0;
+    this.isConnected = true;
+    this.isContentEditable = false;
+    this.listeners = {};
+    this.textContent = '';
+    this.value = '';
+    this.dataset = {};
+    this.style = {};
+    this.children = [];
+    this.classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
+    this.onClick = null;
+    this.closestResult = null;
+  }
+  getAttribute(name) { return Object.hasOwn(this.attrs, name) ? this.attrs[name] : null; }
+  setAttribute(name, value) { this.attrs[name] = String(value); }
+  removeAttribute(name) { delete this.attrs[name]; }
+  hasAttribute(name) { return Object.hasOwn(this.attrs, name); }
+  toggleAttribute(name, on) { if (on) this.attrs[name] = ''; else delete this.attrs[name]; }
+  focus() { this.focusCalls += 1; if (!this.hidden) fakeDocument.activeElement = this; }
+  blur() {}
+  click() { this.clicks += 1; if (this.onClick) this.onClick(); }
+  contains(other) { for (let node = other; node; node = node.parentElement) if (node === this) return true; return false; }
+  closest() { return this.closestResult; }
+  getClientRects() { return this.hidden ? [] : [{}]; }
+  querySelector() { return null; }
+  querySelectorAll() { return []; }
+  append(...nodes) { this.children.push(...nodes); }
+  appendChild(node) { this.children.push(node); return node; }
+  replaceChildren(...nodes) { this.children = nodes; }
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+  removeEventListener() {}
+  dispatch(type) { for (const fn of this.listeners[type] || []) fn({ type, target: this }); }
+  showModal() { this.open = true; this.setAttribute('open', ''); }
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    this.removeAttribute('open');
+    this.dispatch('close');
+  }
+}
+const elements = new Map();
+const byIdFake = (id) => {
+  if (!elements.has(id)) elements.set(id, new FakeEl(id, id.endsWith('dialog') ? 'dialog' : 'button'));
+  return elements.get(id);
+};
+const fakeDocument = {
+  body: new FakeEl('', 'body'),
+  documentElement: new FakeEl('', 'html'),
+  activeElement: null,
+  getElementById: byIdFake,
+  querySelector(selector) {
+    if (String(selector).includes('dialog[open]')) return [...elements.values()].find((node) => node.open) || null;
+    return null;
+  },
+  querySelectorAll: () => [],
+  createElement: (tag) => new FakeEl('', tag),
+  createElementNS: (ns, tag) => new FakeEl('', tag),
+  createTextNode: (text) => ({ textContent: String(text) }),
+  addEventListener() {},
+};
+fakeDocument.activeElement = fakeDocument.body;
+globalThis.document = fakeDocument;
+globalThis.Node = FakeEl;
+globalThis.CSS = { escape: (value) => String(value) };
+
+// The stand map host: focusable, with the canvas inside it.
+const host = byIdFake('view25d-host');
+host.localName = 'div';
+const canvas = new FakeEl('', 'canvas');
+canvas.parentElement = host;
+const keyOn = (target, init) => {
+  const event = { key: '', code: '', shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, repeat: false, target,
+    defaultPrevented: false, ...init };
+  event.preventDefault = () => { event.defaultPrevented = true; };
+  return event;
+};
+
+// ---- Pure helpers from store.js -----------------------------------------------------------------------------------------
+const store = await import(new URL('store.js', multiUrl).href);
+const { shortcutAction, nextCandidateRings, markUndoStep, recordMarkUndo, popMarkUndo, SHORTCUTS, PAN_KEY_BUTTONS, LENS_IDS, state, hooks } = store;
+const LENS_KEYS = [['!', 'Digit1'], ['@', 'Digit2'], ['#', 'Digit3'], ['$', 'Digit4'], ['%', 'Digit5']];
+
+check('K01 bare 1-5 (number row by key and code, number pad by key) only ever tick a rival: never a lens', () => {
+  for (let n = 1; n <= 5; n += 1) {
+    assert.deepEqual({ ...shortcutAction({ key: String(n), code: 'Digit' + n }) }, { action: 'tick', rank: n });
+    assert.deepEqual({ ...shortcutAction({ key: String(n), code: 'Numpad' + n }) }, { action: 'tick', rank: n });
+    // A layout whose unshifted Digit key is not a digit (e.g. AZERTY '&') still ticks by physical key.
+    assert.deepEqual({ ...shortcutAction({ key: '&', code: 'Digit' + n }) }, { action: 'tick', rank: n });
+  }
+  assert.equal(shortcutAction({ key: '6', code: 'Digit6' }), null);
+  assert.equal(shortcutAction({ key: '0', code: 'Digit0' }), null);
+});
+
+check('K02 Shift + 1-5 switch lens by event.code (US layout gives ! @ # $ %, never 1-5)', () => {
+  LENS_KEYS.forEach(([key, code], index) => {
+    assert.deepEqual({ ...shortcutAction({ key, code, shiftKey: true }) }, { action: 'lens', lensId: LENS_IDS[index] });
+  });
+  assert.deepEqual(LENS_IDS, ['woodland', 'trees', 'regeneration', 'harvesting', 'habitat']);
+  // Shift on a layout where Shift+Digit gives the digit (AZERTY) is still the lens switch, never a tick.
+  assert.equal(shortcutAction({ key: '1', code: 'Digit1', shiftKey: true }).action, 'lens');
+  // Without a Digit code there is no lens switch (no event.key fallback that could mis-fire on '!').
+  assert.equal(shortcutAction({ key: '!', code: '', shiftKey: true }), null);
+});
+
+check('K03 letters C H Z R Q E G X M T and [ ] map to their actions (either case); W A S D N and arrows pan; E is not pan-east', () => {
+  const expect = { c: 'crop', h: 'habitat', z: 'undo', r: 'workplan', q: 'rack', e: 'rack', g: 'rings', x: 'seeThrough', m: 'singleRack', t: 'overhead',
+    '[': 'rack', ']': 'rack' };
+  for (const [key, action] of Object.entries(expect)) {
+    assert.equal(shortcutAction({ key }).action, action, key);
+    if (/[a-z]/.test(key)) assert.equal(shortcutAction({ key: key.toUpperCase(), shiftKey: true }).action, action, key.toUpperCase());
+  }
+  assert.equal(shortcutAction({ key: 'q' }).delta, -1);
+  assert.equal(shortcutAction({ key: 'e' }).delta, 1);
+  assert.equal(shortcutAction({ key: '[' }).delta, -1);
+  assert.equal(shortcutAction({ key: ']' }).delta, 1);
+  const pans = { w: 'pan-west', W: 'pan-west', ArrowUp: 'pan-west', a: 'pan-south', ArrowLeft: 'pan-south', s: 'pan-east', ArrowDown: 'pan-east',
+    d: 'pan-north', ArrowRight: 'pan-north', n: 'pan-north', N: 'pan-north' };
+  for (const [key, buttonId] of Object.entries(pans)) {
+    const action = shortcutAction({ key });
+    assert.equal(action.action, 'pan', key);
+    assert.equal(action.buttonId, buttonId, key);
+  }
+  assert.ok(!Object.hasOwn(PAN_KEY_BUTTONS, 'e') && !Object.hasOwn(PAN_KEY_BUTTONS, 'E'), 'E is not a pan key');
+  assert.notEqual(shortcutAction({ key: 'w' }).action, 'workplan', 'W is never Work Plan');
+  assert.equal(shortcutAction({ key: ' ' }).action, 'queue');
+});
+
+check('K04 Ctrl / Meta / Alt chords, Enter, Escape, Tab, ? and Backspace are never taken by the key map', () => {
+  for (const mod of ['ctrlKey', 'metaKey', 'altKey']) {
+    for (const key of ['1', 'c', 'h', 'z', 'r', 'q', 'e', 'g', 'x', 'w', ' ', 't']) assert.equal(shortcutAction({ key, code: 'Digit1', [mod]: true }), null, mod + '+' + key);
+  }
+  for (const key of ['Enter', 'Escape', 'Tab', '?', 'Backspace', 'Delete', 'F5']) assert.equal(shortcutAction({ key }), null, key);
+});
+
+check('K05 no key, in any combination, maps to approve / execute / advance / skip / new woodland / load', () => {
+  const actions = new Set();
+  const keys = [];
+  for (let c = 32; c < 127; c += 1) keys.push(String.fromCharCode(c));
+  keys.push('Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End');
+  const codes = ['', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Enter', 'Space', 'KeyA'];
+  for (const key of keys) for (const code of codes) for (const shiftKey of [false, true]) {
+    const action = shortcutAction({ key, code, shiftKey });
+    if (action) actions.add(action.action);
+  }
+  assert.deepEqual([...actions].sort(), ['crop', 'habitat', 'lens', 'overhead', 'pan', 'queue', 'rack', 'rings', 'seeThrough', 'singleRack', 'tick', 'undo', 'workplan']);
+});
+
+check('K06 G cycles the rings off -> Crop -> Habitat -> off; both on counts as Crop', () => {
+  let f = { crop: false, habitat: false };
+  const seen = [];
+  for (let i = 0; i < 4; i += 1) { f = nextCandidateRings(f); seen.push((f.crop ? 'C' : '-') + (f.habitat ? 'H' : '-')); }
+  assert.deepEqual(seen, ['C-', '-H', '--', 'C-']);
+  assert.deepEqual({ ...nextCandidateRings({ crop: true, habitat: true }) }, { crop: false, habitat: true });
+  assert.ok(seen.every((s) => s !== 'CH'), 'never both rings at once');
+});
+
+check('K07 markUndoStep reaches only drafts, designations and still-pending Fell orders (never approved work)', () => {
+  const tick = { kind: 'tick', areaId: 'r1', ref: 'C1', treeId: 'K2', on: true };
+  assert.deepEqual(markUndoStep(tick, { draftOpen: true, draftHas: true }), { step: 'untick', treeId: 'K2' });
+  assert.deepEqual(markUndoStep({ ...tick, on: false }, { draftOpen: true, draftHas: false }), { step: 'retick', treeId: 'K2' });
+  assert.equal(markUndoStep(tick, { draftOpen: false, draftHas: true }).skip, 'draft-gone');
+  assert.equal(markUndoStep(tick, { draftOpen: true, draftHas: false }).skip, 'already-unticked');
+  assert.equal(markUndoStep(tick, { draftOpen: true, draftHas: true, approved: true }).skip, 'approved');
+  const crop = { kind: 'crop', areaId: 'r1', treeId: 'C1', on: true };
+  assert.deepEqual(markUndoStep(crop, { crop: true }), { step: 'crop', on: false, treeId: 'C1' });
+  assert.equal(markUndoStep(crop, { crop: false }).skip, 'changed-since');
+  assert.equal(markUndoStep(crop, {}).skip, 'tree-not-shown');
+  const habitat = { kind: 'habitat', areaId: 'r1', treeId: 'H1', on: false };
+  assert.deepEqual(markUndoStep(habitat, { habitat: false }), { step: 'habitat', on: true, treeId: 'H1' });
+  const fell = { kind: 'fell', areaId: 'r1', treeIds: ['K1', 'K2', 'K3'] };
+  assert.deepEqual(markUndoStep(fell, { pendingIds: ['K1', 'K3', 'X9'] }), { step: 'remove-pending', treeIds: ['K1', 'K3'] });
+  assert.equal(markUndoStep(fell, { pendingIds: [] }).skip, 'not-pending', 'executed / approved orders are not pending: never reached');
+  assert.equal(markUndoStep(fell, { pendingIds: ['K1'], approved: true }).skip, 'approved');
+  assert.equal(markUndoStep({ kind: 'advance' }, {}).skip, 'unknown');
+});
+
+check('K08 the undo list belongs to one session and ecological year: a time step or a new woodland makes it stale', () => {
+  const saved = { view: state.view, markUndo: state.markUndo };
+  try {
+    state.view = { sessionId: 's-1', source: { ecologicalYear: 4, annualRevision: 4 } };
+    state.markUndo = [];
+    recordMarkUndo({ kind: 'crop', areaId: 'r1', treeId: 'A', on: true });
+    recordMarkUndo({ kind: 'crop', areaId: 'r1', treeId: 'B', on: true });
+    assert.equal(popMarkUndo().treeId, 'B');
+    state.view = { sessionId: 's-1', source: { ecologicalYear: 5, annualRevision: 5 } };
+    assert.equal(popMarkUndo(), null, 'Advance Year makes earlier marks unreachable');
+    recordMarkUndo({ kind: 'crop', areaId: 'r1', treeId: 'C', on: true });
+    state.view = { sessionId: 's-2', source: { ecologicalYear: 5, annualRevision: 5 } };
+    assert.equal(popMarkUndo(), null, 'a new or loaded woodland makes earlier marks unreachable');
+    for (let i = 0; i < 30; i += 1) recordMarkUndo({ kind: 'crop', areaId: 'r1', treeId: 'T' + i, on: true });
+    assert.equal(state.markUndo.length, store.MARK_UNDO_LIMIT);
+  } finally {
+    Object.assign(state, saved);
+  }
+});
+
+// ---- The ? card and the tutorial copy ------------------------------------------------------------------------------------
+const rows = new Map(SHORTCUTS.map(([keys, text]) => [keys, text]));
+check('Q01 the ? card lists the locked key map exactly', () => {
+  for (const keys of ['1 – 5', 'Shift + 1 – 5', 'C', 'H', 'Z', 'R', 'W A S D / Arrows', 'Q / E', 'G', 'X', 'Esc', 'Spacebar', 'Tab / Shift + Tab', 'Right-click', 'Right-drag', 'History', '?']) {
+    assert.ok(rows.has(keys), 'missing row ' + keys);
+  }
+  assert.match(rows.get('1 – 5'), /Tick or untick competitor 1–5/);
+  assert.match(rows.get('1 – 5'), /never switch lens/);
+  assert.match(rows.get('Shift + 1 – 5'), /Switch lens: Woodland, Trees, Regeneration, Harvesting, Habitat/);
+  assert.match(rows.get('C'), /Toggle Crop Tree on the selected tree/);
+  assert.match(rows.get('H'), /Toggle Habitat Tree on the selected tree/);
+  assert.match(rows.get('Z'), /Undo your last mark/);
+  assert.match(rows.get('Z'), /Approved or executed work and time are never undone/);
+  assert.match(rows.get('R'), /Open or close the Work Plan/);
+  assert.match(rows.get('Q / E'), /previous \/ next rack/);
+  assert.match(rows.get('G'), /off → Crop candidates → Habitat candidates → off/);
+  assert.match(rows.get('X'), /crown see-through/);
+  assert.match(rows.get('Spacebar'), /focus stays on the map/);
+  assert.match(rows.get('Esc'), /opens on Cancel, and Esc cancels it/);
+});
+
+check('Q02 the ? card says right-clicking anywhere on the map toggles Crop Tree on the currently selected tree, paired with Tab', () => {
+  const text = rows.get('Right-click');
+  assert.match(text, /Right-clicking anywhere on the map toggles Crop Tree on the currently selected tree/);
+  assert.match(text, /never marks the tree under the pointer/);
+  assert.match(text, /Tab \/ Shift \+ Tab/);
+  assert.match(rows.get('Right-drag'), /more than 6 px/);
+});
+
+check('Q03 the ? card has no stale key: H is not History, no N / E pan row, no W Work Plan, no bare 1-5 lens, no flat 2D', () => {
+  const all = SHORTCUTS.map(([k, t]) => k + ' :: ' + t).join('\n');
+  assert.ok(!/Woodland History drawer/.test(rows.get('H')));
+  assert.match(rows.get('History'), /Click History .* It has no keyboard shortcut/);
+  assert.ok(!rows.has('N / E') && !rows.has('[ / ]'));
+  assert.ok(!/Otherwise .*switch lens|switch lens \(Woodland/.test(rows.get('1 – 5')));
+  assert.ok(!/\bW\b[^A]*Work Plan/.test(all.replace('W A S D / Arrows', '')), 'W is never described as Work Plan');
+  assert.ok(!/flat 2D|2D map|2-D/i.test(all));
+  const html = srcOf('multi.html');
+  assert.match(html, /Approve, Execute, Advance Year, Skip to Review, New Woodland, Load Save, Money reset\) intentionally have zero unguarded keyboard shortcuts\. Confirmation dialogs open on Cancel, and Esc cancels them\./);
+});
+
+const { LESSON: STAGE_1, STAGE_2 } = await import(new URL('tutorial/lessons/01-reading-releasing.js', multiUrl).href);
+const { LESSON: CONTROLS } = await import(new URL('tutorial/lessons/controls.js', multiUrl).href);
+const curriculum = await import(new URL('tutorial/curriculum.js', multiUrl).href);
+const step = (lesson, id) => lesson.steps.find((s) => s.id === id);
+check('T01 Scenario 1 fast-workflow step states that right-clicking anywhere on the map toggles Crop Tree on the selected tree, with Tab', () => {
+  const crop = step(STAGE_2, 'crop');
+  assert.match(crop.note, /right-clicking anywhere on the map toggles Crop Tree on the currently selected tree/);
+  assert.match(crop.note, /pairs cleanly with Tab \/ Shift\+Tab/);
+  assert.match(crop.how, /right-click anywhere on the map without moving the mouse \(or press C\)/);
+  assert.match(step(STAGE_2, 'wave2').how, /right-click anywhere on the map to make the selected tree a Crop Tree \(or press C/);
+  assert.match(STAGE_2.intro, /right-click anywhere on the map/);
+});
+
+check('T02 Scenario 1 teaches 1-5 as ticks only, Shift + 1-5 as lenses, Q / E for racks and keeps the 5-stage arc', () => {
+  const mark = step(STAGE_2, 'mark');
+  assert.match(mark.note, /press 1 to 5 to tick or untick/);
+  assert.match(mark.how, /hold Shift and press 1 to 5/);
+  assert.ok(!/otherwise they switch lens/.test(mark.how));
+  assert.match(step(STAGE_1, 'camera').how, /Press Q or E \(or \[ and \]\)/);
+  const s1 = curriculum.LESSONS.filter((lesson) => lesson.scenarioId === 'scenario-1');
+  assert.deepEqual(s1.map((lesson) => lesson.stage), [1, 2, 3, 4, 5], 'the 5-stage Scenario 1 arc is intact');
+  assert.equal(curriculum.SCENARIOS[0].scenarioId, 'scenario-1');
+});
+
+check('T03 "Just show me the controls" names the locked keys and the right-click rule, still in six steps', () => {
+  assert.equal(CONTROLS.steps.length, 6);
+  const text = CONTROLS.steps.map((s) => [s.prompt, s.how, s.why].join(' ')).join(' ');
+  assert.match(step(CONTROLS, 'crop-and-competitors').how, /right-click anywhere on the map: a right-click toggles Crop Tree on the currently selected tree, wherever the pointer is, so it pairs with Tab \/ Shift\+Tab/);
+  assert.match(text, /press C/);
+  assert.match(text, /press 1 to 5/);
+  assert.match(text, /hold Shift and press 1 to 5/);
+  assert.match(text, /press R/);
+  assert.match(text, /Q and E/);
+  assert.match(text, /\bG cycles the candidate rings/);
+  assert.match(text, /H toggles a Habitat Tree and Z undoes your last mark/);
+  assert.match(text, /click History/);
+  assert.match(text, /Skip to Review, which asks you to confirm/);
+});
+
+check('T04 no player-facing tutorial copy keeps a stale key (H History, W Work Plan, E pan, bare-number lens, flat 2D)', () => {
+  const lessonText = curriculum.LESSONS.flatMap((lesson) => [lesson.title, lesson.blurb, lesson.intro,
+    ...(lesson.steps || []).flatMap((s) => [s.prompt, s.note, s.how, s.why])]).filter(Boolean).join('\n');
+  const stale = [/press H\b/i, /\bH\b (opens|toggles|for) (the )?(Woodland )?History/i, /History \(H\)/, /press W\b/i, /\bW\b (opens|for) (the )?Work Plan/i,
+    /Work Plan \(W\)/, /W, N, S and E/, /\bE\b (pans|for) east/i, /or press [1-5]\b(?! to 5)/, /press [1-5] while/, /otherwise they switch lens/,
+    /flat 2D|2D map|switch to 2D/i, /\[ or \]/];
+  for (const pattern of stale) assert.ok(!pattern.test(lessonText), 'stale copy matches ' + pattern);
+  // The parked Scenario 2 card uses the Shift lens keys too.
+  assert.match(srcOf('tutorial/lessons/03-timber-habitat.js'), /Harvesting in the lens bar \(or hold Shift and press 4\)/);
+  assert.match(srcOf('tutorial/lessons/02-next-generation.js'), /Regeneration in the lens bar at the foot of the map \(or hold Shift and press 3\)/);
+});
+
+// ---- Static audit of every confirmation that can skip time or discard work --------------------------------------------------
+const allSources = ['main.js', 'commands.js', 'panels/time-history.js', 'panels/fell-draft.js', 'dialogs/woodland.js', 'dialogs/saves.js',
+  'dialogs/woodland-inspection.js', 'api.js'].map((p) => [p, srcOf(p)]);
+check('C01 every modal opens on a safe control (Cancel / Back / Keep / Close), never on the advancing or discarding one', () => {
+  const safe = new Set(['details-close', 'economy-toggle-cancel', 'habitat-fell-cancel', 'execute-back', 'consent-keep', 'skip-cancel',
+    'woodland-cancel', 'save-slot', 'inspect-cancel', 'shortcuts-close']);
+  const opened = [];
+  for (const [path, text] of allSources) {
+    for (const m of text.matchAll(/openDialog\(\s*(?:byId\('([\w-]+)'\)|dlg)\s*,\s*byId\('([\w-]+)'\)\)/g)) opened.push([path, m[1] || 'shortcuts-dialog', m[2]]);
+  }
+  assert.ok(opened.length >= 10, 'found ' + opened.length + ' openDialog calls');
+  for (const [path, dialog, focus] of opened) assert.ok(safe.has(focus), path + ' opens ' + dialog + ' on ' + focus);
+  assert.ok(opened.some(([, d, f]) => d === 'skip-dialog' && f === 'skip-cancel'), 'the skip dialog opens on Cancel');
+  assert.ok(opened.some(([, d, f]) => d === 'consent-dialog' && f === 'consent-keep'), 'the Advance Year consent opens on Keep');
+  assert.ok(opened.some(([, d, f]) => d === 'execute-dialog' && f === 'execute-back'), 'the execute confirmation opens on Back');
+});
+
+check('C02 no code ever moves focus onto a destructive or advancing button (discard, load, restore, confirm, advance)', () => {
+  const danger = ['woodland-confirm-discard', 'load-do', 'recover-do', 'execute-confirm', 'consent-advance', 'economy-toggle-confirm',
+    'habitat-fell-confirm', 'skip-confirm', 'advance', 'skip-review', 'skip-cycles-2', 'skip-cycles-3'];
+  for (const [path, text] of allSources) {
+    for (const id of danger) assert.ok(!text.includes("byId('" + id + "').focus("), path + ' focuses ' + id);
+  }
+  // The one deliberate exception: opening the time menu puts focus on its first item (ARIA menu pattern). H13 proves a held
+  // Enter / Space can never press it (or any other time control) by key repeat.
+  const menuFocus = srcOf('main.js').match(/byId\('advance-menu-year'\)\.focus\(/g) || [];
+  assert.equal(menuFocus.length, 1);
+  assert.match(srcOf('main.js'), /if \(open\) byId\('advance-menu-year'\)\.focus\(\);/);
+  assert.ok(!/'data-focus-key': 'skip-cycles-confirm'/.test(srcOf('panels/time-history.js')), 'the old alert-based skip confirm (focused on its confirm button) is gone');
+  assert.match(srcOf('dialogs/woodland.js'), /byId\('woodland-confirm-cancel'\)\.focus\(\)/);
+  assert.match(srcOf('dialogs/saves.js'), /byId\('load-cancel'\)\.focus\(\)/);
+  assert.match(srcOf('dialogs/saves.js'), /byId\('recover-cancel'\)\.focus\(\)/);
+});
+
+check('C03 Esc cancels cleanly: native dialogs, cancel listeners clear pending state, and only the confirm buttons advance or skip', () => {
+  const main = srcOf('main.js');
+  const html = srcOf('multi.html');
+  assert.match(html, /<dialog id="skip-dialog"[^>]*>[\s\S]*?id="skip-cancel" class="secondary">Cancel<\/button>\s*<button type="button" id="skip-confirm" class="primary"><\/button>/);
+  assert.match(main, /byId\('skip-dialog'\)\.addEventListener\('cancel', cancelPendingSkip\);/);
+  assert.match(main, /byId\('skip-cancel'\)\.addEventListener\('click', cancelPendingSkip\);/);
+  assert.match(main, /byId\('skip-confirm'\)\.addEventListener\('click', confirmPendingSkip\);/);
+  assert.match(main, /byId\('execute-dialog'\)\.addEventListener\('cancel', \(\) => \{ state\.confirmation = null; \}\);/);
+  assert.match(main, /byId\('economy-toggle-dialog'\)\.addEventListener\('cancel', \(\) => \{ state\.economyToggleTarget = null; \}\);/);
+  assert.match(main, /byId\('habitat-fell-dialog'\)\.addEventListener\('cancel', \(\) => \{ state\.habitatFellPending = null; \}\);/);
+  // Advance Year is sent only from the consent dialog's advance button or a clean onAdvance; never from a key handler.
+  const sendAdvanceCalls = [...main.matchAll(/sendAdvance\(/g)].length;
+  assert.equal(sendAdvanceCalls, 1, 'main.js calls sendAdvance exactly once (the consent-advance click)');
+  assert.match(main, /byId\('consent-advance'\)\.addEventListener\('click', \(\) => \{ byId\('consent-dialog'\)\.close\(\); sendAdvance\(state\.consentWork\); \}\);/);
+  const keySection = main.slice(main.indexOf('function onKeyDown(event)'), main.indexOf('// ---- R: open or close the Work Plan'));
+  assert.ok(keySection.length > 2000);
+  assert.ok(!/onAdvance|sendAdvance|onSkipReview|onSkipCycles|confirmPendingSkip|onApprove|openExecuteDialog|onExecuteConfirmed|onWoodlandConfirmDiscard|onLoadConfirmed/.test(keySection),
+    'no key handler reaches Advance, Skip, Approve, Execute, New Woodland or Load');
+});
+
+check('C04 time buttons hand focus to the map as they are pressed; the hook focuses the map after every completed time step', () => {
+  const main = srcOf('main.js');
+  assert.match(main, /byId\('advance'\)\.addEventListener\('click', \(\) => \{ focusMapViewport\(\); onAdvance\(\); \}\);/);
+  assert.match(main, /byId\('advance-menu-year'\)\.addEventListener\('click', \(\) => \{ setPopup\('advance-more', 'advance-menu', false\); focusMapViewport\(\); onAdvance\(\); \}\);/);
+  assert.match(main, /byId\('skip-review'\)\.addEventListener\('click', \(\) => \{ setPopup\('advance-more', 'advance-menu', false\); focusMapViewport\(\); \}\);/);
+  assert.match(main, /hooks\.focusMapAfterTimeStep = focusMapViewport;/);
+  const history = srcOf('panels/time-history.js');
+  const apply = history.slice(history.indexOf('async function applySkipSuccess'), history.indexOf('// ---- Multi-cycle skip'));
+  assert.match(apply, /if \(hooks\.focusMapAfterTimeStep\) hooks\.focusMapAfterTimeStep\(\);/);
+  assert.ok(Object.hasOwn(hooks, 'focusMapAfterTimeStep'), 'the sealed hooks registry has the focus hook');
+});
+
+// ---- The right-drag threshold (pure press tracker) -----------------------------------------------------------------------
+const adapterUrl = new URL('map/view25d/adapter.js', multiUrl).href;
+checkAsync('M01 right-drag threshold is 6 px of furthest travel (left stays 5 px); the right-click targets the selection, not the pointer', async () => {
+  const { createPressTracker, QUICK_MARK_TRAVEL_PX, DRAG_THRESHOLD_PX, QUICK_MARK_ACTIONS } = await import(adapterUrl);
+  assert.equal(QUICK_MARK_TRAVEL_PX, 6);
+  assert.equal(DRAG_THRESHOLD_PX, 5);
+  assert.deepEqual({ ...QUICK_MARK_ACTIONS }, { 2: 'crop' });
+  const kind = (button, path) => {
+    const t = createPressTracker();
+    t.down({ button, buttons: button === 2 ? 2 : 1, clientX: 0, clientY: 0, pointerId: 1 });
+    for (const [x, y] of path.slice(0, -1)) t.move({ clientX: x, clientY: y, pointerId: 1 });
+    const [ex, ey] = path[path.length - 1];
+    return t.up({ button, buttons: 0, clientX: ex, clientY: ey, pointerId: 1 }).kind;
+  };
+  assert.equal(kind(2, [[0, 0]]), 'click');
+  assert.equal(kind(2, [[6, 0]]), 'click');
+  assert.equal(kind(2, [[6.01, 0]]), 'drag');
+  assert.equal(kind(2, [[4, 4], [5, 5]]), 'drag', 'a 7.07 px diagonal right drag orbits');
+  assert.equal(kind(2, [[7, 0], [1, 0]]), 'drag', 'a 7 px out-and-back right drag (furthest excursion) orbits, never marks');
+  assert.equal(kind(2, [[3, 4], [0, 0]]), 'click', 'a 5 px wobble that returns is still a click');
+  assert.equal(kind(0, [[5, 0]]), 'click');
+  assert.equal(kind(0, [[5.01, 0]]), 'drag');
+  const adapterSrc = srcOf('map/view25d/adapter.js');
+  const tq = adapterSrc.slice(adapterSrc.indexOf('function tryQuickMark('), adapterSrc.indexOf('\n  }\n', adapterSrc.indexOf('function tryQuickMark(')));
+  assert.ok(!/clientX|clientY|hitTest|treePickAt/.test(tq) && /areaId: sel\.areaId, treeId: sel\.id/.test(tq) && /travelPx > QUICK_MARK_TRAVEL_PX\) return outcome\('drag'\)/.test(tq),
+    'tryQuickMark reads no pointer position and uses the shared QUICK_MARK_TRAVEL_PX gate');
+});
+
+// ---- main.js harness ------------------------------------------------------------------------------------------------------
+const mainUrl = new URL('main.js', multiUrl);
+const calls = [];
+const record = (name) => (...args) => { calls.push([name, ...args]); };
+const callsOf = (name) => calls.filter(([n]) => n === name);
+const resetCalls = () => { calls.length = 0; };
+const moduleFrom = (source) => 'data:text/javascript,' + encodeURIComponent(source);
+const bridgeUrl = moduleFrom('export const bindings = {};');
+const { bindings } = await import(bridgeUrl);
+const { MAP_RENDERER_METHODS } = await import(new URL('map/contract.js', multiUrl).href);
+Object.assign(bindings, {
+  announce: record('announce'),
+  showAlert: record('showAlert'),
+  refusedByLock: () => false,
+  async refreshMultiStandFrame(areaId) { calls.push(['refreshMultiStandFrame', areaId]); return { kind: 'ok' }; },
+  readOnlyPost: () => new Promise(() => {}),
+  run: async (...args) => { calls.push(['run', ...args]); },
+  createView25dRenderer: () => ({
+    ...Object.fromEntries(MAP_RENDERER_METHODS.map((method) => [method, () => {}])),
+    setCamera: (command) => { calls.push(['setCamera', command]); return null; },
+    getCameraState: () => null,
+  }),
+  setLens: record('setLens'),
+  toggleDraft: record('toggleDraft'),
+  competitorCropGateActive: () => false,
+  refreshCompetition: record('refreshCompetition'),
+  onAdd: record('onAdd'),
+  onAdvance: record('onAdvance'),
+  sendAdvance: record('sendAdvance'),
+  onCrop: record('onCrop'),
+  onHabitat: record('onHabitat'),
+  sendCropMark: async (...args) => { calls.push(['sendCropMark', ...args]); },
+  sendHabitatMark: async (...args) => { calls.push(['sendHabitatMark', ...args]); },
+  removePending: async (...args) => { calls.push(['removePending', ...args]); },
+  onApprove: record('onApprove'),
+  openExecuteDialog: record('openExecuteDialog'),
+  onExecuteConfirmed: record('onExecuteConfirmed'),
+  onSkipReview: record('onSkipReview'),
+  confirmPendingSkip: record('confirmPendingSkip'),
+  cancelPendingSkip: record('cancelPendingSkip'),
+  openHistoryDrawer: record('openHistoryDrawer'),
+  closeHistoryDrawer: record('closeHistoryDrawer'),
+  showPane: (name) => { calls.push(['showPane', name]); byIdFake('side').setAttribute('data-pane', name); },
+});
+const mainStubs = new Map([
+  ['./api.js', ['announce', 'showAlert', 'refusedByLock', 'refreshMultiStandFrame', 'readOnlyPost', 'run']],
+  ['./map/view25d/adapter.js', ['createView25dRenderer']],
+  ['./modes/interactive.js', ['setLens']],
+  ['./panels/fell-draft.js', ['toggleDraft', 'competitorCropGateActive', 'refreshCompetition']],
+  ['./commands.js', ['onAdd', 'onAdvance', 'sendAdvance', 'onCrop', 'onHabitat', 'sendCropMark', 'sendHabitatMark', 'removePending', 'onApprove',
+    'openExecuteDialog', 'onExecuteConfirmed']],
+  ['./panels/time-history.js', ['onSkipReview', 'confirmPendingSkip', 'cancelPendingSkip', 'openHistoryDrawer', 'closeHistoryDrawer']],
+  ['./panels/work-plan.js', ['showPane']],
+]);
+// Each stub re-exports the real module and replaces only the named bindings with wrappers that call bindings[name] at call
+// time, so a later check can swap a binding even though identical stub modules are cached by URL.
+const stubFor = (stubs, baseUrl, specifier) => moduleFrom(
+  `export * from ${JSON.stringify(new URL(specifier, baseUrl).href)};
+   import { bindings } from ${JSON.stringify(bridgeUrl)};
+   ${stubs.get(specifier).map((name) => `export const ${name} = (...args) => bindings.${name}(...args);`).join('\n')}`);
+globalThis.__ccfProbe = (name, ...args) => { calls.push(['probe:' + name, ...args]); };
+// Display-only internals are replaced by probes (renderAll draws the whole page; showArea reads racks; ensureCandidates reads
+// the engine). Every function the key map dispatches to keeps its real body.
+const PROBED = [
+  ['  function renderAll() {', "  function renderAll() { __probe('renderAll'); }\n  function __realRenderAll() {"],
+  ['  async function showArea(areaId) {', "  async function showArea(areaId) { __probe('showArea', areaId); }\n  async function __realShowArea(areaId) {"],
+  ['  function ensureCandidates() {', "  function ensureCandidates() { __probe('ensureCandidates'); return Promise.resolve(); }\n  function __realEnsureCandidates() {"],
+];
+const mainLoader = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    const stub = context.parentURL === mainUrl.href && mainStubs.has(specifier) && stubFor(mainStubs, mainUrl, specifier);
+    return stub ? { url: stub, shortCircuit: true } : nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url !== mainUrl.href) return nextLoad(url, context);
+    let source = String(nextLoad(url, { ...context, format: 'module' }).source);
+    const bootstrap = /^[ \t]*\/\/\s*S0c\s+P4\s+hook\s+assignments\b/m.exec(source);
+    assert.ok(bootstrap, 'main.js bootstrap marker missing');
+    source = source.slice(0, bootstrap.index);
+    for (const [from, to] of PROBED) {
+      assert.ok(source.includes(from), 'probe anchor missing: ' + from);
+      source = source.replace(from, to);
+    }
+    return { format: 'module', source: source + `
+const __probe = globalThis.__ccfProbe;
+export { onKeyDown, SHORTCUT_HANDLERS, focusMapViewport, tabKeyContext, handleQuickMark, makeMapFocusable };
+export function __setStandView(value) { standViewAvailable = value; }
+export function __mapPressFocus() { return mapPressFocus; }
+` };
+  },
+});
+let main;
+try {
+  main = await import(mainUrl.href);
+} finally {
+  mainLoader.deregister();
+}
+const { shouldHandleTab } = await import(new URL('candidate-cycling.js', multiUrl).href);
+
+// A small two-rack woodland: Crop Tree C1 with five ranked rivals K1-K5 in rack r1, and rack r2 / r3 for rack cycling.
+const living = (treeId, zm) => ({ treeId, isLiving: true, zm });
+function freshWoodland() {
+  Object.assign(state, {
+    view: { sessionId: 's-1', source: { ecologicalYear: 4, annualRevision: 4, workRevision: 1 }, planStateRevision: 2, approved: null, pending: [],
+      areas: [{ areaId: 'r1', trees: [living('C1', 1), living('K1', 2), living('K2', 3), living('K3', 4), living('K4', 5), living('K5', 6), living('P1', 7)],
+        cropTreeIds: ['C1'], habitatTreeIds: [] }, { areaId: 'r2', trees: [], cropTreeIds: [], habitatTreeIds: [] },
+      { areaId: 'r3', trees: [], cropTreeIds: [], habitatTreeIds: [] }] },
+    standOverview: null, stage4: null, woodlandChosen: true, inspection: null, areaId: 'r1', selected: { r1: 'C1' }, selectedJuvenile: null,
+    mapMode: 'tree', lensLimit: null, busy: false, batch: null, queueRunning: false, lock: null, drafts: {}, markUndo: [],
+    candidateFilter: { crop: false, habitat: false }, candidates: null, historyOpen: false, legendExpanded: false,
+    scenes: { r1: [{ treeId: 'C1', isCrop: true, status: 'Living' }, ...['K1', 'K2', 'K3', 'K4', 'K5', 'P1'].map((treeId) => ({ treeId, isCrop: false,
+      status: treeId === 'P1' ? 'PendingFell' : 'Living' }))] },
+    competition: { areaId: 'r1', report: { targetTreeId: 'C1', topFive: ['K1', 'K2', 'K3', 'K4', 'K5'].map((treeId) => ({ treeId })) } },
+  });
+  for (const node of elements.values()) { node.open = false; node.hidden = false; node.disabled = false; node.clicks = 0; node.removeAttribute('open'); }
+  // Closed by default, as on the real page: the Starting Menu, the floating menus and cards, and the pinned explanation.
+  for (const id of ['start-menu', 'advance-menu', 'side-more-menu', 'overlays-panel', 'map-key-panel', 'explain-popover', 'map-key-legend']) byIdFake(id).hidden = true;
+  byIdFake('side').setAttribute('data-pane', 'tree');
+  main.__setStandView(true);
+  host.hidden = false;
+  fakeDocument.activeElement = canvas;
+  main.focusMapViewport();
+  resetCalls();
+}
+const press = (init, target) => {
+  const event = keyOn(target || fakeDocument.activeElement, init);
+  main.onKeyDown(event);
+  return event;
+};
+
+check('H01 SAVED: 1-5 tick or untick the selected Crop Tree\'s rivals and switch zero lenses (with and without a Crop Tree)', () => {
+  freshWoodland();
+  for (let n = 1; n <= 5; n += 1) assert.ok(press({ key: String(n), code: 'Digit' + n }).defaultPrevented);
+  press({ key: '3', code: 'Numpad3' });
+  assert.deepEqual(callsOf('toggleDraft').map(([, id, on]) => [id, on]), [['K1', true], ['K2', true], ['K3', true], ['K4', true], ['K5', true], ['K3', true]]);
+  assert.equal(callsOf('setLens').length, 0, 'zero lens switches while ticking');
+  // No Crop Tree selected, or no competitor list: the number keys still never switch lens; they explain what they do.
+  for (const setup of [() => { state.selected = {}; }, () => { state.competition = null; }, () => { state.scenes.r1[0].isCrop = false; }]) {
+    freshWoodland();
+    setup();
+    for (let n = 1; n <= 5; n += 1) press({ key: String(n), code: 'Digit' + n });
+    assert.equal(callsOf('setLens').length, 0, 'zero lens switches without a Crop Tree');
+    assert.equal(callsOf('toggleDraft').length, 0);
+    assert.ok(callsOf('announce').some(([, text]) => /hold Shift and press 1 to 5/.test(text)), 'the key explains the Shift lens switch');
+  }
+  freshWoodland();
+  assert.equal(state.lens, state.lens);
+  press({ key: '1', code: 'Digit1', repeat: true });
+  assert.equal(callsOf('setLens').length, 0);
+});
+
+check('H02 Shift + 1-5 switch lens (and never tick), honouring the chapter lens limit', () => {
+  freshWoodland();
+  LENS_KEYS.forEach(([key, code]) => { assert.ok(press({ key, code, shiftKey: true }).defaultPrevented); });
+  assert.deepEqual(callsOf('setLens').map(([, id, fromClick]) => [id, fromClick]), LENS_IDS.map((id) => [id, false]));
+  assert.equal(callsOf('toggleDraft').length, 0, 'Shift + digit never ticks a rival, even with a Crop Tree selected');
+  freshWoodland();
+  state.lensLimit = ['woodland', 'trees'];
+  press({ key: '#', code: 'Digit3', shiftKey: true });
+  assert.equal(callsOf('setLens').length, 0);
+  assert.ok(callsOf('announce').some(([, text]) => /not used in this chapter/.test(text)));
+  press({ key: '@', code: 'Digit2', shiftKey: true });
+  assert.deepEqual(callsOf('setLens').map(([, id]) => id), ['trees']);
+});
+
+check('H03 C toggles Crop Tree on the selected tree (the right-click path); H toggles Habitat Tree and never opens History', () => {
+  freshWoodland();
+  press({ key: 'c' });
+  assert.equal(callsOf('onCrop').length, 1);
+  press({ key: 'H', shiftKey: true });
+  press({ key: 'h' });
+  assert.equal(callsOf('onHabitat').length, 2);
+  assert.equal(callsOf('openHistoryDrawer').length + callsOf('closeHistoryDrawer').length, 0, 'H is Habitat Tree, not History');
+  freshWoodland();
+  state.selected = {};
+  press({ key: 'c' });
+  press({ key: 'h' });
+  assert.equal(callsOf('onCrop').length + callsOf('onHabitat').length, 0);
+  assert.ok(callsOf('announce').every(([, text]) => /Select a tree first/.test(text)));
+  freshWoodland();
+  state.busy = true;
+  press({ key: 'c' });
+  assert.equal(callsOf('onCrop').length, 0);
+  assert.equal(callsOf('showAlert').length, 1, 'a key press while busy says Not sent instead of doing nothing');
+});
+
+check('H04 right-click (adapter quick mark) toggles Crop Tree on the SELECTED tree only; a request for another tree does nothing', () => {
+  freshWoodland();
+  main.handleQuickMark({ action: 'crop', areaId: 'r1', treeId: 'C1' });
+  assert.equal(callsOf('onCrop').length, 1);
+  main.handleQuickMark({ action: 'crop', areaId: 'r1', treeId: 'K4' });
+  assert.equal(callsOf('onCrop').length, 1, 'never marks a tree other than the selected one');
+  const mainSrc = srcOf('main.js');
+  assert.match(mainSrc, /if \(!treeId \|\| request\.treeId !== treeId \|\| request\.areaId !== areaId\) return;/);
+  assert.match(mainSrc, /handleQuickMark\(\{ action: kind, areaId: state\.areaId, treeId \}\);/, 'C uses the selection, exactly like the right-click');
+});
+
+checkAsync('H05 Z undoes the newest mark: a tick, a Crop Tree mark, a still-pending Fell add; never approved work or another year', async () => {
+  freshWoodland();
+  state.drafts = { r1: { ref: 'C1', ids: ['K2'] } };
+  recordMarkUndo({ kind: 'tick', areaId: 'r1', ref: 'C1', treeId: 'K2', on: true });
+  press({ key: 'z' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(callsOf('toggleDraft').map(([, id, on, asUndo]) => [id, on, asUndo]), [['K2', false, true]]);
+
+  freshWoodland();
+  recordMarkUndo({ kind: 'crop', areaId: 'r1', treeId: 'C1', on: true });
+  press({ key: 'Z', shiftKey: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(callsOf('sendCropMark').map((c) => c.slice(1)), [['r1', 'C1', false, true]]);
+
+  freshWoodland();
+  recordMarkUndo({ kind: 'fell', areaId: 'r1', treeIds: ['P1', 'K1'] });
+  press({ key: 'z' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(callsOf('removePending').map((c) => c.slice(1)), [['r1', 'P1', true]], 'only the still-pending P1 is removed');
+
+  freshWoodland();
+  recordMarkUndo({ kind: 'fell', areaId: 'r1', treeIds: ['P1'] });
+  state.view.approved = { orders: [{ areaId: 'r1', treeId: 'P1' }] };
+  state.scenes.r1.find((i) => i.treeId === 'P1').status = 'ApprovedFell';
+  press({ key: 'z' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(callsOf('removePending').length, 0, 'approved work is never undone');
+  assert.ok(callsOf('announce').some(([, text]) => /Nothing to undo/.test(text)));
+
+  freshWoodland();
+  recordMarkUndo({ kind: 'crop', areaId: 'r1', treeId: 'C1', on: true });
+  state.view = { ...state.view, source: { ...state.view.source, ecologicalYear: 5, annualRevision: 5 } };
+  press({ key: 'z' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(callsOf('sendCropMark').length, 0, 'a mark from before Advance Year is out of reach');
+  for (const name of ['onAdvance', 'sendAdvance', 'onApprove', 'openExecuteDialog', 'onExecuteConfirmed', 'onSkipReview', 'confirmPendingSkip']) {
+    assert.equal(callsOf(name).length, 0, 'Z reached ' + name);
+  }
+});
+
+check('H06 R opens the Work Plan, then closes it back to the previous pane with focus on the map', () => {
+  freshWoodland();
+  press({ key: 'r' });
+  assert.deepEqual(callsOf('showPane').map(([, p]) => p), ['plan']);
+  assert.equal(fakeDocument.activeElement, byIdFake('plan-heading'));
+  press({ key: 'R', shiftKey: true });
+  assert.deepEqual(callsOf('showPane').map(([, p]) => p), ['plan', 'tree']);
+  assert.equal(fakeDocument.activeElement, host, 'closing the Work Plan returns focus to the map');
+});
+
+check('H07 Q / E (and [ / ]) focus the previous / next rack, wrapping; E never pans', () => {
+  freshWoodland();
+  press({ key: 'e' });
+  press({ key: 'q' });
+  press({ key: ']' });
+  press({ key: '[' });
+  assert.deepEqual(callsOf('probe:showArea').map(([, id]) => id), ['r2', 'r3', 'r2', 'r3']);
+  assert.equal(byIdFake('pan-east').clicks, 0, 'E is not pan-east');
+});
+
+check('H08 W A S D, arrows and N press the pan pad (W stays a pan key); arrows inside a panel keep their own job', () => {
+  freshWoodland();
+  press({ key: 'w' });
+  press({ key: 'ArrowUp' });
+  press({ key: 's' });
+  press({ key: 'N', shiftKey: true });
+  assert.equal(byIdFake('pan-west').clicks, 2);
+  assert.equal(byIdFake('pan-east').clicks, 1);
+  assert.equal(byIdFake('pan-north').clicks, 1);
+  assert.equal(callsOf('showPane').length, 0, 'W never opens the Work Plan');
+  const inPanel = new FakeEl('', 'button');
+  inPanel.closestResult = byIdFake('side');
+  const event = press({ key: 'ArrowDown' }, inPanel);
+  assert.equal(event.defaultPrevented, false);
+  assert.equal(byIdFake('pan-east').clicks, 1);
+});
+
+checkAsync('H09 G cycles off -> Crop -> Habitat -> off through the Overlays switches, one ring kind at a time', async () => {
+  freshWoodland();
+  const seen = [];
+  for (let i = 0; i < 4; i += 1) {
+    press({ key: 'g' });
+    await new Promise((resolve) => setImmediate(resolve));
+    seen.push((state.candidateFilter.crop ? 'C' : '-') + (state.candidateFilter.habitat ? 'H' : '-'));
+  }
+  assert.deepEqual(seen, ['C-', '-H', '--', 'C-']);
+  freshWoodland();
+  state.candidateFilter = { crop: true, habitat: true };
+  press({ key: 'g' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual({ ...state.candidateFilter }, { crop: false, habitat: true });
+});
+
+check('H10 X presses the stand view\'s crown see-through button (display only); unavailable without the 2.5D view', () => {
+  freshWoodland();
+  press({ key: 'x' });
+  assert.equal(byIdFake('view25d-crown-opacity').clicks, 1);
+  main.__setStandView(false);
+  press({ key: 'X', shiftKey: true });
+  assert.equal(byIdFake('view25d-crown-opacity').clicks, 1);
+  assert.ok(callsOf('announce').some(([, text]) => /not available/.test(text)));
+  main.__setStandView(true);
+});
+
+check('H11 Esc keeps its ladder: an open dialog takes it (no page change); otherwise the selection closes', () => {
+  freshWoodland();
+  byIdFake('consent-dialog').showModal();
+  press({ key: 'Escape' });
+  assert.deepEqual(state.selected, { r1: 'C1' }, 'Esc with a dialog open does not touch the page (the dialog cancels itself)');
+  byIdFake('consent-dialog').close();
+  press({ key: 'Escape' });
+  assert.deepEqual(state.selected, {}, 'Esc closes the selection when nothing is above it');
+  assert.equal(callsOf('onAdvance').length + callsOf('sendAdvance').length, 0);
+});
+
+check('H12 every key of the map is inert while typing (input, textarea, select, contenteditable), with a dialog open, with Ctrl / Meta / Alt, or under the Starting Menu', () => {
+  const keys = [{ key: '1', code: 'Digit1' }, { key: '!', code: 'Digit1', shiftKey: true }, { key: ' ' }, { key: 'c' }, { key: 'h' }, { key: 'z' },
+    { key: 'r' }, { key: 'q' }, { key: 'e' }, { key: 'g' }, { key: 'x' }, { key: 'w' }, { key: 'ArrowUp' }, { key: 'n' }, { key: 'm' }, { key: 't' },
+    { key: '[' }, { key: ']' }];
+  const typing = ['input', 'textarea', 'select'].map((tag) => new FakeEl('', tag));
+  const editable = new FakeEl('', 'div');
+  editable.isContentEditable = true;
+  const contexts = [
+    ...[...typing, editable].map((target) => ({ name: 'typing in ' + (target.isContentEditable ? 'contenteditable' : target.localName), target })),
+    { name: 'skip dialog open', before: () => byIdFake('skip-dialog').showModal() },
+    { name: 'execute dialog open', before: () => byIdFake('execute-dialog').showModal() },
+    { name: 'Ctrl', init: { ctrlKey: true } }, { name: 'Meta', init: { metaKey: true } }, { name: 'Alt', init: { altKey: true } },
+    { name: 'Starting Menu', before: () => { byIdFake('start-menu').hidden = false; } },
+  ];
+  for (const ctx of contexts) {
+    for (const key of keys) {
+      freshWoodland();
+      state.drafts = { r1: { ref: 'C1', ids: ['K1'] } };
+      if (ctx.before) ctx.before();
+      const event = press({ ...key, ...(ctx.init || {}) }, ctx.target || fakeDocument.activeElement);
+      const acted = calls.filter(([n]) => n !== 'probe:renderAll');
+      const clicked = ['pan-west', 'pan-north', 'view25d-crown-opacity'].some((id) => byIdFake(id).clicks > 0);
+      assert.ok(acted.length === 0 && !clicked && !event.defaultPrevented, ctx.name + ' + ' + JSON.stringify(key) + ' acted: ' + JSON.stringify(acted));
+    }
+  }
+});
+
+check('H13 a held (auto-repeated) Enter or Space on any time control is dropped, so it can never advance or skip by repeat', () => {
+  for (const id of ['advance', 'advance-menu-year', 'skip-review', 'skip-cycles-2', 'skip-cycles-3', 'consent-advance', 'skip-confirm']) {
+    for (const key of ['Enter', ' ']) {
+      freshWoodland();
+      const target = byIdFake(id);
+      const repeated = press({ key, repeat: true }, target);
+      assert.ok(repeated.defaultPrevented, id + ' repeat ' + JSON.stringify(key) + ' must be cancelled');
+      const first = press({ key, repeat: false }, target);
+      assert.equal(first.defaultPrevented, false, 'a deliberate first press still reaches the button (' + id + ')');
+    }
+  }
+  freshWoodland();
+  const repeatOnMenuToggle = press({ key: 'Enter', repeat: true }, byIdFake('advance-more'));
+  assert.equal(repeatOnMenuToggle.defaultPrevented, false, 'the menu toggle itself is not a time control');
+});
+
+check('F01 Spacebar queues the ticked rivals with focus kept on the map, so Tab keeps cycling (no extra click)', () => {
+  freshWoodland();
+  state.drafts = { r1: { ref: 'C1', ids: ['K1', 'K2'] } };
+  // The player clicked the map: focus is on the canvas inside the stand host, with Tab cycling armed.
+  assert.ok(host.contains(fakeDocument.activeElement));
+  assert.equal(main.__mapPressFocus(), host);
+  const before = fakeDocument.activeElement;
+  const space = press({ key: ' ' });
+  assert.ok(space.defaultPrevented);
+  assert.deepEqual(callsOf('onAdd').map((c) => c.slice(1)), [[null, { keepFocus: true }]]);
+  assert.equal(fakeDocument.activeElement, before, 'focus stays on the map');
+  const held = press({ key: ' ', repeat: true });
+  assert.ok(held.defaultPrevented);
+  assert.equal(callsOf('onAdd').length, 1, 'a held Space never queues twice');
+  const tab = keyOn(fakeDocument.activeElement, { key: 'Tab' });
+  const { env, cycle } = main.tabKeyContext(tab);
+  assert.equal(env.mapFocusFromPress, true);
+  assert.ok(cycle.entries.length > 0);
+  assert.equal(shouldHandleTab(env), true, 'the next Tab still cycles trees');
+});
+
+check('F02 after Advance Year focus is on the map (never the button): a following Space or Enter cannot advance again', () => {
+  freshWoodland();
+  const advance = byIdFake('advance');
+  advance.focus();
+  assert.equal(fakeDocument.activeElement, advance);
+  // What the Advance Year click handler and every completed time step do (hooks.focusMapAfterTimeStep):
+  assert.equal(main.focusMapViewport(), true);
+  assert.equal(fakeDocument.activeElement, host);
+  assert.equal(main.__mapPressFocus(), host, 'Tab cycling is armed as after a click on the map');
+  for (const init of [{ key: ' ' }, { key: 'Enter' }, { key: ' ' }, { key: 'Enter' }]) press(init);
+  assert.equal(callsOf('onAdvance').length + callsOf('sendAdvance').length + callsOf('onSkipReview').length, 0);
+  assert.notEqual(fakeDocument.activeElement, advance);
+  const { env } = main.tabKeyContext(keyOn(host, { key: 'Tab' }));
+  assert.equal(shouldHandleTab(env), true, 'Tab cycles candidates straight after the advance');
+  // Without the 2.5D stand (no WebGL2) the hidden map heading takes focus: still never a time button.
+  advance.focus();
+  main.__setStandView(false);
+  assert.equal(main.focusMapViewport(), false);
+  assert.equal(fakeDocument.activeElement, byIdFake('map-heading'));
+  main.__setStandView(true);
+});
+
+// ---- commands.js: sendAdvance hands focus to the map after the year has advanced ------------------------------------------
+checkAsync('F03 sendAdvance focuses the map after a committed year (run() then keeps that focus)', async () => {
+  const commandsUrl = new URL('commands.js?advance', multiUrl);
+  const order = [];
+  const stubs = new Map([['./api.js', ['run', 'announce']], ['./panels/work-plan.js', ['showPane']]]);
+  const saved = { run: bindings.run, announce: bindings.announce, showPane: bindings.showPane };
+  bindings.run = async (path, body, what, onCommitted, focusAfter) => {
+    order.push(['run', path, focusAfter]);
+    onCommitted({ view: { annualHistory: [{ yearBefore: 4, yearAfter: 5 }] } });
+  };
+  bindings.announce = (text) => order.push(['announce', text]);
+  bindings.showPane = (name) => order.push(['showPane', name]);
+  const loader = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const stub = context.parentURL === commandsUrl.href && stubs.has(specifier) && stubFor(stubs, commandsUrl, specifier);
+      return stub ? { url: stub, shortCircuit: true } : nextResolve(specifier, context);
+    },
+  });
+  let commands;
+  try { commands = await import(commandsUrl.href); } finally { loader.deregister(); }
+  const savedHooks = { renderAll: hooks.renderAll, focus: hooks.focusMapAfterTimeStep };
+  try {
+    freshWoodland();
+    hooks.renderAll = () => {};
+    hooks.focusMapAfterTimeStep = () => order.push(['focusMap']);
+    commands.sendAdvance(false);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(order.map(([n]) => n), ['run', 'announce', 'showPane', 'focusMap']);
+    assert.equal(order[0][1], 'api/multi/year/advance');
+  } finally {
+    Object.assign(bindings, saved);
+    hooks.renderAll = savedHooks.renderAll;
+    hooks.focusMapAfterTimeStep = savedHooks.focus;
+  }
+});
+
+// ---- panels/fell-draft.js: the Spacebar add keeps focus; every add is recorded for Z ----------------------------------------
+checkAsync('F04 addSequence with keepFocus leaves focus on the map; without it focus moves to Add as before; both record the add for Z', async () => {
+  const draftUrl = new URL('panels/fell-draft.js?space', multiUrl);
+  const stubs = new Map([['../api.js', ['call', 'announce', 'applyPayload', 'refreshMultiStandFrame', 'lockCommands']]]);
+  const saved = { ...bindings };
+  Object.assign(bindings, {
+    call: async (path, body) => ({ kind: 'ok', payload: { view: null, treeId: body.treeId } }),
+    applyPayload: () => true,
+    lockCommands: record('lockCommands'),
+  });
+  const loader = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const stub = context.parentURL === draftUrl.href && stubs.has(specifier) && stubFor(stubs, draftUrl, specifier);
+      return stub ? { url: stub, shortCircuit: true } : nextResolve(specifier, context);
+    },
+  });
+  let draft;
+  try { draft = await import(draftUrl.href); } finally { loader.deregister(); }
+  const savedHooks = { renderAll: hooks.renderAll, refreshReviewPreview: hooks.refreshReviewPreview };
+  try {
+    hooks.renderAll = () => {};
+    hooks.refreshReviewPreview = () => {};
+    for (const keepFocus of [true, false]) {
+      freshWoodland();
+      state.competitionTarget = null;
+      const add = byIdFake('add-button');
+      add.focusCalls = 0;
+      await draft.addSequence('r1', 'C1', ['K1', 'K2'], 'release', 'competitors', { keepFocus });
+      if (keepFocus) {
+        assert.equal(add.focusCalls, 0);
+        assert.ok(host.contains(fakeDocument.activeElement), 'Space path: focus stays on the map');
+      } else {
+        assert.equal(fakeDocument.activeElement, add, 'mouse / form path unchanged: focus goes to Add');
+      }
+      const entry = popMarkUndo();
+      assert.deepEqual({ kind: entry.kind, treeIds: entry.treeIds }, { kind: 'fell', treeIds: ['K1', 'K2'] });
+    }
+  } finally {
+    Object.assign(bindings, saved);
+    Object.assign(hooks, savedHooks);
+  }
+});
+
+// ---- panels/time-history.js: Skip to Review and Skip N cycles ask first, on Cancel -----------------------------------------
+checkAsync('S01 Skip to Review opens a confirmation on Cancel and sends nothing; Cancel / Esc send nothing; confirm sends one skip', async () => {
+  const historyUrl = new URL('panels/time-history.js?skip', multiUrl);
+  const stubs = new Map([
+    ['../api.js', ['call', 'announce', 'showAlert', 'clearAlert', 'refusedByLock', 'applyPayload', 'refreshMultiStandFrame', 'lockCommands', 'showRefusal',
+      'showGuardRefusal', 'showBudgetExceeded', 'showLockAlert']],
+    ['../dialogs/saves.js', ['jsonCall', 'noticeOf']],
+    ['./work-plan.js', ['showPane']],
+  ]);
+  const saved = { ...bindings };
+  const sent = [];
+  let preview = { suggestedTargetYear: 8, currentYear: 4, eligible: true, stopReason: null, suggestedGapYears: 4 };
+  Object.assign(bindings, {
+    call: async (path, body) => { sent.push([path, body]); return { kind: 'guard', status: 400, error: { code: 'X', message: 'test' } }; },
+    jsonCall: async () => ({ kind: 'ok', payload: preview }),
+    noticeOf: () => ({ code: 'X', message: 'x' }),
+    clearAlert: () => {}, applyPayload: () => true, lockCommands: record('lockCommands'), showRefusal: record('showRefusal'),
+    showGuardRefusal: record('showGuardRefusal'), showBudgetExceeded: record('showBudgetExceeded'), showLockAlert: record('showLockAlert'),
+  });
+  const loader = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const stub = context.parentURL === historyUrl.href && stubs.has(specifier) && stubFor(stubs, historyUrl, specifier);
+      return stub ? { url: stub, shortCircuit: true } : nextResolve(specifier, context);
+    },
+  });
+  let history;
+  try { history = await import(historyUrl.href); } finally { loader.deregister(); }
+  const dialog = byIdFake('skip-dialog');
+  const savedFocus = hooks.focusMapAfterTimeStep;
+  try {
+    hooks.focusMapAfterTimeStep = () => main.focusMapViewport();
+    // Open, then Cancel.
+    freshWoodland();
+    await history.onSkipReview();
+    assert.equal(dialog.open, true, 'Skip to Review asks first');
+    assert.equal(fakeDocument.activeElement, byIdFake('skip-cancel'), 'the confirmation opens on Cancel');
+    assert.match(byIdFake('skip-title').textContent, /Skip to Review: Year 4 → Year 8 \(4 years\)/);
+    assert.equal(byIdFake('skip-confirm').textContent, 'Skip 4 years');
+    assert.equal(sent.length, 0, 'nothing is sent by the first click');
+    assert.equal(state.busy, false);
+    history.cancelPendingSkip();
+    assert.equal(dialog.open, false);
+    assert.equal(state.skipPending, null);
+    assert.equal(sent.length, 0, 'Cancel sends nothing');
+    // Open, then Esc (the native cancel event closes the dialog; main.js wires it to cancelPendingSkip).
+    await history.onSkipReview();
+    assert.equal(dialog.open, true);
+    history.cancelPendingSkip();
+    dialog.close();
+    assert.equal(sent.length, 0, 'Esc sends nothing');
+    history.confirmPendingSkip();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(sent.length, 0, 'a confirm after a cancel finds no pending skip');
+    // Open, then confirm: one skip to the year that was shown, with focus handed to the map.
+    await history.onSkipReview();
+    history.confirmPendingSkip();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(sent.map(([path, body]) => [path, body.targetYear]), [['api/multi/year/skip', 8]]);
+    assert.equal(fakeDocument.activeElement, host);
+    // The woodland moved on after the dialog opened: nothing is sent.
+    sent.length = 0;
+    await history.onSkipReview();
+    state.view = { ...state.view, source: { ...state.view.source, ecologicalYear: 5 } };
+    history.confirmPendingSkip();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(sent.length, 0, 'a stale confirmation never sends');
+    // Skip N cycles uses the same dialog, also opening on Cancel.
+    freshWoodland();
+    state.view.source.ecologicalYear = 24;
+    preview = { ...preview, currentYear: 24, suggestedTargetYear: 28 };
+    await history.onSkipCycles(3);
+    assert.equal(dialog.open, true);
+    assert.equal(fakeDocument.activeElement, byIdFake('skip-cancel'));
+    assert.match(byIdFake('skip-title').textContent, /Skip 3 cycles to Year 36 — 12 years/);
+    assert.equal(sent.length, 0);
+    history.cancelPendingSkip();
+    assert.equal(sent.length, 0);
+  } finally {
+    Object.assign(bindings, saved);
+    hooks.focusMapAfterTimeStep = savedFocus;
+  }
+});
+
+for (const [name, body] of asyncChecks) {
+  try {
+    await body();
+    passed += 1;
+    console.log('PASS ' + name);
+  } catch (error) {
+    failed += 1;
+    console.log('FAIL ' + name);
+    console.log('  ' + String(error && error.stack ? error.stack : error).split('\n').slice(0, 8).join('\n  '));
+  }
+}
+console.log('time-safety-shortcuts: ' + passed + ' passed, ' + failed + ' failed');
+process.exitCode = failed === 0 ? 0 : 1;
