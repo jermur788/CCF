@@ -63,7 +63,7 @@
 
 /* ---------- page 0: opening title (owner-chosen lockup, option 3; same tokens, cqw and button as pages 1-3) ----------
    A big stacked title-card lockup down the left side, over the dark pine trunks: small tracked gold "THE" with a rule,
-   "Continuous / Cover" in large cream Newsreader on two lines, and tracked "FORESTER" between gold rules. A soft dark
+   "Continuous / Cover" in large cream Newsreader on two lines (8.64cqw: the owner asked for it about 10% smaller than 9.6cqw, 2026-12-10), and tracked "FORESTER" between gold rules. A soft dark
    shade behind it keeps the lettering crisp; it lives on the page (not the heading) so the heading box stays exactly
    the text. */
 .pv .title-screen::before{content:"";position:absolute;left:-1.8cqw;bottom:2.25cqw;width:74.2cqw;height:43.4cqw;z-index:1;pointer-events:none;
@@ -75,7 +75,7 @@
 .pv .title0 .t-kick{display:flex;align-self:stretch;align-items:center;gap:1.3cqw;margin-left:.25cqw;font-family:var(--fig);font-weight:600;
   font-size:1.5cqw;line-height:1.2;letter-spacing:.6em;text-transform:uppercase;color:var(--acc)}
 .pv .title0 .t-kick::after{content:"";display:block;flex:1;height:.13cqw;background:currentColor;opacity:.7}
-.pv .title0 .t-main{font-size:9.6cqw;line-height:.9;letter-spacing:-.022em;margin-top:.8cqw;white-space:normal;width:min-content}
+.pv .title0 .t-main{font-size:8.64cqw;line-height:.9;letter-spacing:-.022em;margin-top:.8cqw;white-space:normal;width:min-content}
 .pv .title0 .t-sub{display:flex;align-self:stretch;align-items:center;gap:1.4cqw;margin:1.6cqw 0 0 .35cqw;font-family:var(--fig);font-weight:700;
   font-size:2.55cqw;line-height:1.2;letter-spacing:.9em;text-transform:uppercase}
 .pv .title0 .t-sub::before{content:"";display:block;flex:0 0 4cqw;height:.13cqw;background:var(--acc)}

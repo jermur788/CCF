@@ -20,7 +20,7 @@ const evidenceDir = resolve(process.argv[2] || process.env.EVIDENCE_DIR || '/tmp
 const FIXTURE = 'p1d-30m-sitka-adult-v1.sitkap1fx.json';
 const VIEWPORTS = [[1920, 1080], [1280, 720]];
 const ART = [
-  { route: 'multi/intro/art/ccf-intro-page-0-title-2560x1440.webp', bytes: 596974 },
+  { route: 'multi/intro/art/ccf-intro-page-0-title-2560x1440.webp', bytes: 689346 },
   { route: 'multi/intro/art/ccf-intro-page-1-2560x1440.webp', bytes: 527098 },
   { route: 'multi/intro/art/ccf-intro-page-2-2560x1440.webp', bytes: 592166 },
   { route: 'multi/intro/art/ccf-intro-page-3-2560x1440.webp', bytes: 526232 },
@@ -196,9 +196,11 @@ function titleScreenChecks(label, s) {
   check(`${label}: the title is a three-part lockup: "THE" and "FORESTER" in tracked Figtree capitals around "Continuous Cover" in Newsreader`,
     parts.map((p) => p.cls).join() === 't-kick,t-main,t-sub' && /Figtree/.test(parts[0].family) && parts[0].upper &&
     /Newsreader/.test(parts[1].family) && !parts[1].upper && /Figtree/.test(parts[2].family) && parts[2].upper, parts);
-  check(`${label}: "Continuous Cover" is two lines at 9.6cqw (line-height .9) and the lockup is about 23cqw tall`,
-    parts[1] && parts[1].rect.height > st.width * 0.096 * 0.9 * 1.9 && parts[1].rect.height < st.width * 0.096 * 0.9 * 2.3 &&
-    t && t.height > st.width * 0.20 && t.height < st.width * 0.27, { main: parts[1] && parts[1].rect, title: t });
+  // 8.64cqw is the owner's "about 10% smaller" (was 9.6cqw). Two lines at line-height .9 is 15.55cqw and the whole
+  // lockup is about 22.8cqw; the old size (17.28 / 24.5cqw) falls outside both bounds.
+  check(`${label}: "Continuous Cover" is two lines at 8.64cqw (line-height .9) and the lockup is about 23cqw tall`,
+    parts[1] && parts[1].rect.height > st.width * 0.0864 * 0.9 * 1.9 && parts[1].rect.height < st.width * 0.0864 * 0.9 * 2.1 &&
+    t && t.height > st.width * 0.21 && t.height < st.width * 0.24, { main: parts[1] && parts[1].rect, title: t });
   check(`${label}: the title does not overflow its box`, s.titleOverflow && s.titleOverflow.scrollWidth <= s.titleOverflow.clientWidth + 1, s.titleOverflow);
   const b = s.buttonRects[0];
   check(`${label}: only Continue is offered, it has focus, and there is no subtitle or tagline`,
