@@ -4,7 +4,7 @@
 // S0c provenance: main.js [L5] — sections 7, 15, 17b(wire), 17b(bootstrap) from multi.js
 import { announce, applyPayload, buildAlertItems, call, clearAlert, currentFence, dismissAlert, readOnlyPost, recoveryFor, refreshMultiStandFrame, refusedByLock, renderAlertStrip, renderCommandGate, rereadButton, run, showAlert, showBudgetExceeded, showGuardRefusal, showLockAlert, showRefusal } from './api.js';
 import { candidateCacheFrom, chooseTabCycleSource, classifyFocus, firstCandidatePick, orderSpatially, screenXKeyM, settleWithin, shouldHandleTab, storedDraftHasTicks, tabStepHeading, tabStepOutcome } from './candidate-cycling.js';
-import { onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
+import { onBatchPruneQueue, onHabitat, onHabitatFellConfirmed, setSalvage, onAdd, onAddReference, onAdvance, onApprove, onCancelApproved, onCellClearAdd, onCrop, onEconomyToggleConfirmed, onExecuteConfirmed, onPjShelterAdd, onPlantQueue, onPruneAdd, onSetFellingDisposition, onSetOrderExecutor, onSpotQueue, openDialog, openEconomyToggleDialog, openExecuteDialog, removeClear, removePending, restorePendingFell, removePlanting, removePrune, reread, returnFocus, sendAdvance, sendCropMark, sendHabitatMark } from './commands.js';
 import { confirmationStillShown, withdrawConfirmation } from './dialogs/execute-confirm.js';
 import { askLoad, askRecover, onLoadConfirmed, onRecoverConfirmed, onSave, openSaves, updateSaveControls } from './dialogs/saves.js';
 import { openInspectionDialog, renderInspection, restoreInspection, wireInspection } from './dialogs/woodland-inspection.js';
@@ -27,7 +27,7 @@ import { lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
 import { chooseOpening, initTutorial, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
-import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
+import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds } from './store.js';
 
   const mapRenderer = assertMapRenderer(createView25dRenderer());
   let standViewStarted = false;
@@ -2450,14 +2450,23 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     if (!state.view || state.busy || state.batch || state.queueRunning) return;
     const item = itemOf(areaId, treeId);
     if (!item || item.isCrop) { clearAlert(); return; }
+    // Z (undo) treats this as ONE mark with two halves. The pending order's own reason is kept so undo can put the order back
+    // exactly as the player wrote it. Without that reason (the order was not in the view) only the Crop half is undoable.
+    const order = (state.view.pending || []).find((o) => o.areaId === areaId && o.treeId === treeId);
+    const fellReason = order && typeof order.reason === 'string' && order.reason ? order.reason : null;
+    let removed = false;
+    const recordUndo = (cropped) => {
+      if (removed && fellReason) recordMarkUndo({ kind: 'crop-over-fell', areaId, treeId, treeIds: [treeId], reason: fellReason, cropped });
+      else if (cropped) recordMarkUndo({ kind: 'crop', areaId, treeId, on: true });
+    };
     if (item.status === 'PendingFell') {
-      let removed = false;
       await run('api/multi/pending/remove', { fence: currentFence(), areaId, treeId },
         'Remove ' + treeLabel(treeId) + ' from the Fell Plan', () => { removed = true; });
       if (!removed) return; // run() has already said why nothing changed
     }
     const now = itemOf(areaId, treeId);
     if (!now || now.status !== 'Living') {
+      recordUndo(false); // Z can still put the removed Fell order back
       showAlert([el('p', { class: 'alert-title' }, treeLabel(treeId) + ' was removed from the Fell Plan'),
         el('p', null, 'It could not be set as a Crop Tree because it is no longer a living tree that can be marked.')]);
       return;
@@ -2467,6 +2476,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     // If the engine refuses the Crop mark, its alert names this step, so the player knows the Fell mark is already gone.
     await run('api/multi/crop/mark', { fence: currentFence(), areaId, treeId },
       'Set ' + treeLabel(treeId) + ' as a Crop Tree (it has already been removed from the Fell Plan)', () => { cropped = true; });
+    recordUndo(cropped);
     if (cropped) announce('Done: ' + treeLabel(treeId) + ' removed from the Fell Plan and retained as a Crop Tree in ' + areaName(areaId) + '.');
   }
 
@@ -3042,6 +3052,18 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     }
     if (step.step === 'crop') { await sendCropMark(entry.areaId, step.treeId, step.on, true); return; }
     if (step.step === 'habitat') { await sendHabitatMark(entry.areaId, step.treeId, step.on, true); return; }
+    // "Remove Fell Mark & Set as Crop Tree" undone as one mark, in reverse order: take the Crop mark off first, then put the
+    // Fell order back as a PENDING order with the player's reason. If the un-crop did not happen, the Fell half is not sent.
+    if (step.step === 'restore-fell') {
+      if (step.uncrop) {
+        await sendCropMark(entry.areaId, step.treeId, false, true);
+        if (state.lock || (areaView(entry.areaId)?.cropTreeIds || []).includes(step.treeId)) return;
+      }
+      // Checked again before the send: an order is only ever put back while the plan is not approved.
+      if (!state.view || state.view.approved || isPendingFell(entry.areaId, step.treeId)) return;
+      await restorePendingFell(entry.areaId, step.treeId, step.reason);
+      return;
+    }
     if (step.step !== 'remove-pending') return;
     for (const treeId of step.treeIds) {
       // Checked again before every send: only an order that is still pending (never approved or executed) is removed.

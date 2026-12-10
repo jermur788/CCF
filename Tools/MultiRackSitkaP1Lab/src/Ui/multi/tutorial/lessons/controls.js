@@ -14,7 +14,7 @@ export const LESSON = Object.freeze({
       id: 'select-rack',
       kind: 'read',
       prompt: 'Pick a rack and zoom in.',
-      how: 'Click a rack in the mini-map above the zoom pill at the foot of the map (or press Q and E to step between racks), then zoom with its + and − buttons. W A S D or the arrow keys pan, and ? lists every key.',
+      how: 'Click a rack in the mini-map above the zoom pill at the foot of the map (or press Q and E to step between racks), then zoom with its + and − buttons. W A S D or the arrow keys pan, X turns crown see-through on and off in the stand view (display only), and ? lists every key.',
       why: 'One rack at a time keeps the map readable.',
       // CCF-2D-FULLSCREEN R4: the old rack chips in the navigation dock are gone; the mini-map is where racks are picked.
       showMe: Object.freeze({ focusId: 'woodland-minimap' }),
@@ -62,7 +62,7 @@ export const LESSON = Object.freeze({
       id: 'advance-history',
       kind: 'action',
       prompt: 'Advance time, then check History.',
-      how: 'Use Advance Year at the top right (its arrow menu also offers Skip to Review, which asks you to confirm), then click History to see what changed. Time never moves from a key press, and focus returns to the map afterwards.',
+      how: 'Use Advance Year at the top right (its arrow menu also offers Skip to Review, which asks you to confirm), then click History to see what changed. Time moves only from the Advance Year and Skip to Review buttons; neither has a keyboard shortcut. If you deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map.',
       why: 'The woodland responds over growing seasons, not immediately.',
       check: Object.freeze({ id: 'yearAdvancedSinceBaseline' }),
       showMe: Object.freeze({ focusId: 'advance' }),
