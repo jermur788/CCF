@@ -763,49 +763,275 @@ function sightLineAt(view, x, y) {
   const len = Math.hypot(v[0], v[1], v[2]);
   return { p: [view.origin[0] + off[0], view.origin[1] + off[1], view.origin[2] + off[2]], u: [v[0] / len, v[1] / len, v[2] / len], k: 1 / len };
 }
-// Where the line of sight enters the solid bounded by a set of sample points (s along the line), or null when it misses.
-// The points are bounded along each of BOUND_DIRECTIONS by a slab (two parallel planes just touching the outermost points);
-// the solid is where all the slabs overlap, a many-sided convex shape round the points: exactly a box for a box crown, within
-// a few per cent of a ball, an ellipsoid or a slender cone (the tilted directions follow a cone's sloping sides). This is the
-// usual slab test: the line enters the solid at the latest of its slab entries, if that is before the earliest slab exit.
-const BOUND_DIRECTIONS = (() => {
-  const dirs = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, -1, 0], [1, 0, 1], [1, 0, -1], [0, 1, 1], [0, 1, -1],
-    [1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1]];
-  for (const tilt of [0.2, 0.5]) {
-    for (let i = 0; i < 8; i += 1) {
-      const a = ((i + 0.5) / 8) * Math.PI * 2;
-      dirs.push([Math.cos(a), tilt, Math.sin(a)]);
+// Where the line of sight first meets each kind of drawn solid (s along the line; a smaller s is nearer the camera), or null
+// when it misses. Exact ray geometry on the shapes as drawn (Repair 3, 2026-12-10): no bounding approximation decides order.
+//   - enterTriangles: triangles (the drawn crown mesh, or the convex hull of sample points), Moller-Trumbore, either side.
+//   - enterEllipsoid: a recorded-size broadleaf crown; enterUprightFrustum: a recorded-size conifer cone and the stem
+//     cylinder (both upright solids whose radius changes in a straight line with height, closed at both ends).
+// The line runs both ways, so the first point met is simply the smallest s of all crossings.
+const TRIANGLE_EDGE_SLACK = 1e-9; // closes hairline seams between neighbouring triangles
+// Triangles first .. last - 1 of verts / index (index null: three vertices per triangle in order), line o + t * d.
+function enterTriangles(o, d, verts, index, first, last) {
+  let best = Infinity;
+  for (let k = 3 * first; k < 3 * last; k += 3) {
+    const ia = 3 * (index ? index[k] : k);
+    const ib = 3 * (index ? index[k + 1] : k + 1);
+    const ic = 3 * (index ? index[k + 2] : k + 2);
+    const ax = verts[ia];
+    const ay = verts[ia + 1];
+    const az = verts[ia + 2];
+    const e1x = verts[ib] - ax;
+    const e1y = verts[ib + 1] - ay;
+    const e1z = verts[ib + 2] - az;
+    const e2x = verts[ic] - ax;
+    const e2y = verts[ic + 1] - ay;
+    const e2z = verts[ic + 2] - az;
+    const hx = d[1] * e2z - d[2] * e2y;
+    const hy = d[2] * e2x - d[0] * e2z;
+    const hz = d[0] * e2y - d[1] * e2x;
+    const det = e1x * hx + e1y * hy + e1z * hz;
+    if (det === 0) continue; // the line runs along the triangle's plane
+    const f = 1 / det;
+    const sx = o[0] - ax;
+    const sy = o[1] - ay;
+    const sz = o[2] - az;
+    const u = f * (sx * hx + sy * hy + sz * hz);
+    if (u < -TRIANGLE_EDGE_SLACK || u > 1 + TRIANGLE_EDGE_SLACK) continue;
+    const qx = sy * e1z - sz * e1y;
+    const qy = sz * e1x - sx * e1z;
+    const qz = sx * e1y - sy * e1x;
+    const v = f * (d[0] * qx + d[1] * qy + d[2] * qz);
+    if (v < -TRIANGLE_EDGE_SLACK || u + v > 1 + TRIANGLE_EDGE_SLACK) continue;
+    const t = f * (e2x * qx + e2y * qy + e2z * qz);
+    if (t < best) best = t;
+  }
+  return best < Infinity ? best : null;
+}
+// Cheap pre-filter: false when the line (o + t * d) passes outside the ball (centre cx, cy, cz, radius r).
+function lineNearBall(o, d, cx, cy, cz, r) {
+  const dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+  if (!(dd > 0)) return false;
+  const wx = cx - o[0];
+  const wy = cy - o[1];
+  const wz = cz - o[2];
+  const t = (wx * d[0] + wy * d[1] + wz * d[2]) / dd;
+  const gx = wx - t * d[0];
+  const gy = wy - t * d[1];
+  const gz = wz - t * d[2];
+  const reach = r * (1 + 1e-9) + 1e-9;
+  return gx * gx + gy * gy + gz * gz <= reach * reach;
+}
+// Triangle data with a bounding ball round every run of CHUNK_TRIANGLES triangles (a drawn crown is thousands of triangles;
+// only the runs whose ball the line of sight passes through are tested one by one).
+const CHUNK_TRIANGLES = 32;
+function triangleDataOf(verts, index) {
+  const count = index ? Math.floor(index.length / 3) : Math.floor(verts.length / 9);
+  const chunks = Math.ceil(count / CHUNK_TRIANGLES);
+  const balls = new Float64Array(chunks * 4); // x, y, z, radius per run
+  for (let c = 0; c < chunks; c += 1) {
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    const last = Math.min(count, (c + 1) * CHUNK_TRIANGLES);
+    const each = (fn) => {
+      for (let k = 3 * c * CHUNK_TRIANGLES; k < 3 * last; k += 1) fn(3 * (index ? index[k] : k));
+    };
+    each((i) => { for (let a = 0; a < 3; a += 1) { lo[a] = Math.min(lo[a], verts[i + a]); hi[a] = Math.max(hi[a], verts[i + a]); } });
+    const centre = [0, 1, 2].map((a) => (lo[a] + hi[a]) / 2);
+    let radius = 0;
+    each((i) => { radius = Math.max(radius, Math.hypot(verts[i] - centre[0], verts[i + 1] - centre[1], verts[i + 2] - centre[2])); });
+    balls.set([centre[0], centre[1], centre[2], radius], c * 4);
+  }
+  return { verts, index, count, balls };
+}
+function enterTriangleData(o, d, data) {
+  let best = null;
+  const b = data.balls;
+  for (let c = 0; 4 * c < b.length; c += 1) {
+    if (!lineNearBall(o, d, b[4 * c], b[4 * c + 1], b[4 * c + 2], b[4 * c + 3])) continue;
+    const s = enterTriangles(o, d, data.verts, data.index, c * CHUNK_TRIANGLES, Math.min(data.count, (c + 1) * CHUNK_TRIANGLES));
+    if (s !== null && (best === null || s < best)) best = s;
+  }
+  return best;
+}
+// The smaller root of a s^2 + b s + c = 0 that passes keep(s), or null (a nearly 0: the straight-line case).
+function firstRoot(a, b, c, keep) {
+  const roots = [];
+  if (Math.abs(a) < 1e-12) {
+    if (Math.abs(b) > 1e-12) roots.push(-c / b);
+  } else {
+    const disc = b * b - 4 * a * c;
+    if (disc >= 0) {
+      const q = Math.sqrt(disc);
+      roots.push((-b - q) / (2 * a), (-b + q) / (2 * a));
     }
   }
-  return dirs.map((d) => {
-    const len = Math.hypot(d[0], d[1], d[2]);
-    return [d[0] / len, d[1] / len, d[2] / len];
+  let best = null;
+  for (const s of roots) if (keep(s) && (best === null || s < best)) best = s;
+  return best;
+}
+function enterEllipsoid(line, c, radii) {
+  if (!radii.every((r) => r > 0)) return null;
+  const p = [0, 1, 2].map((i) => (line.p[i] - c[i]) / radii[i]);
+  const u = [0, 1, 2].map((i) => line.u[i] / radii[i]);
+  const a = u[0] * u[0] + u[1] * u[1] + u[2] * u[2];
+  const b = 2 * (p[0] * u[0] + p[1] * u[1] + p[2] * u[2]);
+  const cc = p[0] * p[0] + p[1] * p[1] + p[2] * p[2] - 1;
+  return firstRoot(a, b, cc, () => true);
+}
+// An upright solid round the vertical axis through (x, z): radius r0 at height y0 rising or falling in a straight line to r1
+// at height y1 (r1 = 0: a cone; r1 = r0: a cylinder), closed by flat discs at both ends.
+function enterUprightFrustum(line, x, z, y0, r0, y1, r1) {
+  if (!(y1 > y0) || !(r0 >= 0) || !(r1 >= 0) || !(r0 > 0 || r1 > 0)) return null;
+  const px = line.p[0] - x;
+  const pz = line.p[2] - z;
+  const [ux, uy, uz] = line.u;
+  const slope = (r1 - r0) / (y1 - y0);
+  const rad0 = r0 + slope * (line.p[1] - y0); // the radius at the line's height, at s = 0 ...
+  const rad1 = slope * uy; //                     ... changing by this much per metre along the line
+  const inHeight = (s) => {
+    const y = line.p[1] + s * uy;
+    return y >= y0 - 1e-9 && y <= y1 + 1e-9;
+  };
+  let best = firstRoot(ux * ux + uz * uz - rad1 * rad1, 2 * (px * ux + pz * uz - rad0 * rad1), px * px + pz * pz - rad0 * rad0,
+    (s) => inHeight(s) && rad0 + rad1 * s >= 0);
+  if (Math.abs(uy) > 1e-12) {
+    for (const [yc, rc] of [[y0, r0], [y1, r1]]) {
+      if (!(rc > 0)) continue;
+      const s = (yc - line.p[1]) / uy;
+      if (Math.hypot(px + s * ux, pz + s * uz) <= rc + 1e-9 && (best === null || s < best)) best = s;
+    }
+  }
+  return best;
+}
+
+// Triangle data, built once and kept while the geometry / sample array lives (the per-click work is then only the ray).
+// A drawn mesh: its own positions (decoded once) and index, in the mesh's own space.
+const meshDataCache = new WeakMap();
+function meshDataOf(geometry) {
+  if (meshDataCache.has(geometry)) return meshDataCache.get(geometry);
+  let data = null;
+  const pos = geometry && typeof geometry.getAttribute === 'function' ? geometry.getAttribute('position') : null;
+  if (pos && pos.count >= 3) {
+    const verts = new Float64Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i += 1) {
+      verts[3 * i] = pos.getX(i);
+      verts[3 * i + 1] = pos.getY(i);
+      verts[3 * i + 2] = pos.getZ(i);
+    }
+    const idx = typeof geometry.getIndex === 'function' ? geometry.getIndex() : null;
+    let index = null;
+    if (idx) {
+      index = new Uint32Array(idx.count);
+      for (let i = 0; i < idx.count; i += 1) index[i] = idx.getX(i);
+    }
+    data = triangleDataOf(verts, index);
+  }
+  meshDataCache.set(geometry, data);
+  return data;
+}
+// A drawn crown mesh: every part ({ geometry, matrix }: a crown primitive and its drawn instance matrix). The line of sight is
+// carried into each part's own space (the inverse matrix; straight lines stay straight and s keeps its meaning), so the
+// triangles are tested as the renderer draws them without copying them.
+const partInverse = new Matrix4();
+function enterMeshParts(line, parts) {
+  let best = null;
+  for (const part of parts) {
+    const data = part && part.matrix ? meshDataOf(part.geometry) : null;
+    if (!data || !(Math.abs(part.matrix.determinant()) > 1e-12)) continue;
+    const e = partInverse.copy(part.matrix).invert().elements;
+    const toLocal = (q) => [e[0] * q[0] + e[4] * q[1] + e[8] * q[2] + e[12], e[1] * q[0] + e[5] * q[1] + e[9] * q[2] + e[13], e[2] * q[0] + e[6] * q[1] + e[10] * q[2] + e[14]];
+    const o = toLocal(line.p);
+    const ahead = toLocal([line.p[0] + line.u[0], line.p[1] + line.u[1], line.p[2] + line.u[2]]);
+    const d = [ahead[0] - o[0], ahead[1] - o[1], ahead[2] - o[2]];
+    const s = enterTriangleData(o, d, data);
+    if (s !== null && (best === null || s < best)) best = s;
+  }
+  return best;
+}
+// Sample points only (no mesh given; e.g. a hand-made item): the convex hull of the points, the one solid whose outline from
+// every camera angle is exactly the drawn rim (the rim is the 2D convex hull of the same points).
+const hullCache = new WeakMap();
+function hullDataOf(points) {
+  if (hullCache.has(points)) return hullCache.get(points);
+  const verts = convexHullTriangles(points);
+  const data = verts ? triangleDataOf(verts, null) : null;
+  hullCache.set(points, data);
+  return data;
+}
+// The convex hull of points ([x, y, z, ...]) as triangles ([ax, ay, az, bx, ...]), or null when the points are flat. The usual
+// incremental method: start from four points far apart, then add each point lying outside the hull by removing every face it
+// can see and joining it to the edge of that hole (the horizon). Faces are kept facing away from a point inside the hull.
+function convexHullTriangles(points) {
+  const pts = [];
+  for (let i = 0; i + 2 < points.length; i += 3) if (isNumber(points[i]) && isNumber(points[i + 1]) && isNumber(points[i + 2])) pts.push([points[i], points[i + 1], points[i + 2]]);
+  if (pts.length < 4) return null;
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const len = (a) => Math.hypot(a[0], a[1], a[2]);
+  const farthest = (score) => {
+    let at = -1;
+    let most = -Infinity;
+    pts.forEach((p, i) => { const v = score(p); if (v > most) { most = v; at = i; } });
+    return [at, most];
+  };
+  const [i0] = farthest((p) => -p[0]);
+  const [i1, span] = farthest((p) => len(sub(p, pts[i0])));
+  const eps = span * 1e-9;
+  if (!(span > 0)) return null;
+  const axis = sub(pts[i1], pts[i0]);
+  const [i2, off] = farthest((p) => len(cross(sub(p, pts[i0]), axis)) / span);
+  if (!(off > eps)) return null;
+  const n0 = cross(axis, sub(pts[i2], pts[i0]));
+  const [i3, lift] = farthest((p) => Math.abs(dot(n0, sub(p, pts[i0]))) / len(n0));
+  if (!(lift > eps)) return null;
+  const inside = [0, 1, 2].map((k) => (pts[i0][k] + pts[i1][k] + pts[i2][k] + pts[i3][k]) / 4);
+  let faces = [];
+  const addFace = (a, b, c) => {
+    let n = cross(sub(pts[b], pts[a]), sub(pts[c], pts[a]));
+    const l = len(n);
+    if (!(l > 0)) return;
+    n = [n[0] / l, n[1] / l, n[2] / l];
+    if (dot(n, sub(inside, pts[a])) > 0) faces.push({ a, b: c, c: b, n: [-n[0], -n[1], -n[2]], d: -dot(n, pts[a]) });
+    else faces.push({ a, b, c, n, d: dot(n, pts[a]) });
+  };
+  addFace(i0, i1, i2);
+  addFace(i0, i1, i3);
+  addFace(i0, i2, i3);
+  addFace(i1, i2, i3);
+  const used = new Set([i0, i1, i2, i3]);
+  pts.forEach((p, i) => {
+    if (used.has(i)) return;
+    const seen = faces.filter((f) => dot(f.n, p) - f.d > eps);
+    if (seen.length === 0) return; // inside (or on) the hull so far
+    // The horizon: edges that belong to exactly one face the point can see.
+    const edges = new Map();
+    for (const f of seen) {
+      for (const [u, v] of [[f.a, f.b], [f.b, f.c], [f.c, f.a]]) {
+        const key = u < v ? u + ',' + v : v + ',' + u;
+        const e = edges.get(key);
+        if (e) e.count += 1;
+        else edges.set(key, { u, v, count: 1 });
+      }
+    }
+    const seenSet = new Set(seen);
+    faces = faces.filter((f) => !seenSet.has(f));
+    for (const e of edges.values()) if (e.count === 1) addFace(e.u, e.v, i);
   });
-})();
-function enterBoundedPoints(line, points) {
-  let enter = -Infinity;
-  let exit = Infinity;
-  for (const n of BOUND_DIRECTIONS) {
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (let i = 0; i + 2 < points.length; i += 3) {
-      const v = n[0] * points[i] + n[1] * points[i + 1] + n[2] * points[i + 2];
-      lo = Math.min(lo, v);
-      hi = Math.max(hi, v);
-    }
-    const start = n[0] * line.p[0] + n[1] * line.p[1] + n[2] * line.p[2];
-    const step = n[0] * line.u[0] + n[1] * line.u[1] + n[2] * line.u[2];
-    if (Math.abs(step) < 1e-12) {
-      if (start < lo || start > hi) return null; // runs alongside this slab, outside it
-      continue;
-    }
-    const s1 = (lo - start) / step;
-    const s2 = (hi - start) / step;
-    enter = Math.max(enter, Math.min(s1, s2));
-    exit = Math.min(exit, Math.max(s1, s2));
-    if (enter > exit) return null;
+  const verts = new Float64Array(faces.length * 9);
+  faces.forEach((f, k) => [f.a, f.b, f.c].forEach((idx, j) => { verts.set(pts[idx], k * 9 + j * 3); }));
+  return verts;
+}
+// Where the line of sight enters one drawn solid (crownShapeOf / stemShapeOf), or null when it misses it.
+function enterShape(line, sh) {
+  if (sh.kind === 'mesh') return enterMeshParts(line, sh.parts);
+  if (sh.kind === 'hull') {
+    const data = hullDataOf(sh.points);
+    return data ? enterTriangleData(line.p, line.u, data) : null;
   }
-  return Number.isFinite(enter) ? enter : null;
+  if (sh.kind === 'ellipsoid') return enterEllipsoid(line, sh.centre, sh.radii);
+  if (sh.kind === 'frustum') return enterUprightFrustum(line, sh.x, sh.z, sh.y0, sh.r0, sh.y1, sh.r1);
+  return null;
 }
 // Where the line of sight passes closest to an axis segment [a, b] (s along the line). Used when a hit lies in the pointer
 // slack just outside the drawn solid (the rim slack, or the stem band wider than a thin stem): the depth of the tree's own
@@ -821,26 +1047,35 @@ function closestToAxis(line, a, b) {
   t = clamp(t, 0, 1);
   return dot([a[0] + t * w[0] - line.p[0], a[1] + t * w[1] - line.p[1], a[2] + t * w[2] - line.p[2]], line.u);
 }
-// Depth of the drawn surface under the pointer for one target: its crown and / or its stem, whichever the pointer is on.
-function surfaceDepthOf(t, x, y, inCrown, onStem) {
-  if (!t.view) return isNumber(t.depth) ? t.depth : 0;
+// Where the pointer meets one hit target: { depth, exact }. exact: the camera's line of sight through the pointer really meets
+// the drawn crown and / or stem solid (depth AT that surface; the nearer of the two). Otherwise the pointer is only on the
+// drawn outline or stem band on screen (their pointer slack, or a gap in a drawn crown mesh): the depth where the line passes
+// the tree's own axis is used, and any target the line really meets is preferred (see nearestTreeAt).
+function surfaceHitOf(t, x, y, inCrown, onStem) {
+  if (!t.view) return { depth: isNumber(t.depth) ? t.depth : 0, exact: true }; // hand-made targets: the recorded depth rule
   const line = sightLineAt(t.view, x, y);
-  let best = Infinity;
+  let met = Infinity;
+  let beside = Infinity;
   for (const [hit, sh] of [[inCrown, t.crownShape], [onStem, t.stemShape]]) {
     if (!hit || !sh) continue;
-    const s = enterBoundedPoints(line, sh.points);
-    best = Math.min(best, s !== null ? s : closestToAxis(line, sh.axis[0], sh.axis[1]));
+    const s = enterShape(line, sh);
+    if (s !== null) met = Math.min(met, s);
+    else beside = Math.min(beside, closestToAxis(line, sh.axis[0], sh.axis[1]));
   }
-  return Number.isFinite(best) ? best * line.k : isNumber(t.depth) ? t.depth : 0;
+  if (Number.isFinite(met)) return { depth: met * line.k, exact: true };
+  return { depth: Number.isFinite(beside) ? beside * line.k : isNumber(t.depth) ? t.depth : 0, exact: false };
 }
 
 // The tree drawn under the pointer. targets: [{ treeId, solid, hull ([[x, y], ...]: the crown silhouette exactly as the rim
 // is drawn), stem ({ x0, y0, x1, y1, halfPx }: the bare stem below the crown), depth (of the crown middle; smaller is nearer
 // the camera), cx, cy (the crown middle), and from inspectOverlayMarkup: view, crownShape, stemShape }] in view pixels. A tree
 // is hit inside its crown silhouette (HIT_SLOP_PX of slack) or on its stem; of several hits the one whose drawn surface AT
-// THE POINTER is nearest the camera wins: the camera's line of sight through the pointer is met against each hit tree's
-// crown solid (crownShapeOf) and / or stem cylinder, as drawn (then the one whose crown middle is closest). A big crown in
-// front therefore wins over a small crown whose middle happens to be nearer. Targets without view / shapes use depth.
+// THE POINTER is nearest the camera wins: the camera's line of sight through the pointer is met exactly against each hit
+// tree's crown (crownShapeOf: its drawn triangles, or the recorded-size cone / ellipsoid) and / or stem cylinder (then the one
+// whose crown middle is closest). A big crown in front therefore wins over a small crown whose middle happens to be nearer.
+// A tree the line of sight really meets wins over one the pointer only touches through the outline / stem-band slack (or a
+// gap between leaf cards); with none really met, the nearest of those by its axis depth. The exact tests run only here (on
+// click / hover, never per frame) and only for trees already under the pointer on screen. Targets without view use depth.
 // options.solidOnly: only trees drawn solid (the Crop Tree, rivals, selected Crop Trees) count, so a see-through neighbour
 // never takes a click meant for the rival behind it. Returns the treeId or null.
 export const HIT_SLOP_PX = 3;
@@ -853,9 +1088,11 @@ export function nearestTreeAt(targets, x, y, options = {}) {
     const s = t.stem;
     const onStem = s && distanceToSegment(x, y, s.x0, s.y0, s.x1, s.y1) <= s.halfPx;
     if (!inCrown && !onStem) continue;
-    const depth = surfaceDepthOf(t, x, y, Boolean(inCrown), Boolean(onStem));
+    const { depth, exact } = surfaceHitOf(t, x, y, Boolean(inCrown), Boolean(onStem));
     const centre = Math.hypot(x - (isNumber(t.cx) ? t.cx : x), y - (isNumber(t.cy) ? t.cy : y));
-    if (!best || depth < best.depth - 1e-9 || (Math.abs(depth - best.depth) <= 1e-9 && centre < best.centre)) best = { id: t.treeId, depth, centre };
+    const better = !best || (exact && !best.exact) || (exact === best.exact &&
+      (depth < best.depth - 1e-9 || (Math.abs(depth - best.depth) <= 1e-9 && centre < best.centre)));
+    if (better) best = { id: t.treeId, depth, exact, centre };
   }
   return best ? best.id : null;
 }
@@ -1913,6 +2150,13 @@ export function createInspectionLayer(options) {
   // geometry through its shifted crown matrix), so a rim follows the real crown form (stretch, lean, the Sitka Pass 5 shape)
   // from any camera angle. Trees drawn from the stand's own batches use their recorded crown size instead.
   const crownSamples = new Map(); // treeId -> [x, y, z, x, y, z, ...] in scene coordinates
+  // And for exact click / hover picking, the drawn crown itself: each crown primitive with the instance matrix it is drawn
+  // with (references only; the triangles are read on the first pick, never copied per frame).
+  const crownParts = new Map(); // treeId -> [{ geometry, matrix }]
+  function addCrownPart(treeId, geometry, matrix) {
+    if (!crownParts.has(treeId)) crownParts.set(treeId, []);
+    crownParts.get(treeId).push(Object.freeze({ geometry, matrix }));
+  }
   const sampleVec = new Vector3();
   function addCrownSamples(treeId, geometry, matrix) {
     const pos = geometry && typeof geometry.getAttribute === 'function' ? geometry.getAttribute('position') : null;
@@ -2116,7 +2360,12 @@ export function createInspectionLayer(options) {
     }
     for (const p of assetModel.primitives) {
       const matrices = g.records.map((r) => shifted(new Matrix4().fromArray(p.node === 'Trunk' ? r.trunkMatrix : r.crownMatrix), r.treeId));
-      if (p.node !== 'Trunk' && g.category !== 'faded') g.records.forEach((r, k) => addCrownSamples(r.treeId, p.geometry, matrices[k]));
+      if (p.node !== 'Trunk' && g.category !== 'faded') {
+        g.records.forEach((r, k) => {
+          addCrownSamples(r.treeId, p.geometry, matrices[k]);
+          addCrownPart(r.treeId, p.geometry, matrices[k]);
+        });
+      }
       const colours = g.records.map((r) => {
         const c = p.role === 'foliage' ? r.foliageColor : r.barkColor;
         return new Color(c[0], c[1], c[2]);
@@ -2137,6 +2386,7 @@ export function createInspectionLayer(options) {
     if (!src || !src.isInstancedMesh || !src.visible || !src.userData || !Array.isArray(src.userData.lookup)) continue;
     if (src.userData.lod !== undefined || src.userData.role === 'pick-proxy') continue;
     const isTrunk = typeof src.name === 'string' && /^trunk[:\-]/i.test(src.name);
+    const isCrown = typeof src.name === 'string' && /^crown[:\-]/i.test(src.name);
     const buckets = { solid: { m: [], c: [] }, ghost: { m: [], c: [] }, felled: { m: [], c: [] }, stump: { m: [], c: [] }, faded: { m: [], c: [], ids: [] } };
     for (let i = 0; i < src.count; i += 1) {
       const pick = src.userData.lookup[i];
@@ -2144,7 +2394,9 @@ export function createInspectionLayer(options) {
       if (!category) continue;
       src.getMatrixAt(i, tmpMatrix);
       // Trees in the way (faded) are never moved; the inspected trees go to their blown-up places.
-      buckets[category].m.push(category === 'faded' ? tmpMatrix.clone() : shifted(tmpMatrix.clone(), pick.treeId));
+      const matrix = category === 'faded' ? tmpMatrix.clone() : shifted(tmpMatrix.clone(), pick.treeId);
+      buckets[category].m.push(matrix);
+      if (isCrown && (category === 'solid' || category === 'ghost' || category === 'felled')) addCrownPart(pick.treeId, src.geometry, matrix);
       if (src.instanceColor) {
         const c = new Color();
         src.getColorAt(i, c);
@@ -2654,6 +2906,7 @@ export function createInspectionLayer(options) {
       // A selected Crop / Habitat Tree keeps its identity whatever its role here (a selected Crop Tree can be ranked 1-5).
       selected: tree.isCrop === true ? '◆' : tree.isHabitat === true ? '⬢' : '',
       crownPoints: crownSamples.has(tree.treeId) ? Object.freeze(crownSamples.get(tree.treeId).slice()) : null,
+      crownMesh: crownParts.has(tree.treeId) ? Object.freeze(crownParts.get(tree.treeId).slice()) : null,
       lightRange: lightRangeOf(cellsUnderCrown(lightCells, tree)),
       rank: null, strength: null, sharePercent: null, felled: false, overtopM: null, ...extra,
     }));
@@ -2857,13 +3110,31 @@ export function crownSilhouetteOf(it, project) {
   const mid = project(it.x, midY, it.z);
   return { hull, depth: isNumber(mid.depth) ? mid.depth : 0, cx: mid.x, cy: mid.y };
 }
-// What picking (nearestTreeAt) meets the pointer's line of sight against, in scene metres: { points ([x, y, z, ...]), axis
-// ([[x, y, z], [x, y, z]]: bottom and top of the middle line) }, or null.
-// The crown: the very sample points whose outline is the rim (crownSolidPoints: the drawn asset crown's own points, or the
-// cone / ellipsoid of the recorded size), so the solid picked is the crown drawn.
+// What picking (nearestTreeAt) meets the pointer's line of sight against, in scene metres, or null. Every shape has a kind
+// and an axis ([[x, y, z], [x, y, z]]: bottom and top of its middle line, used only for the pointer slack):
+//   - 'mesh' { parts }: the drawn crown's own triangles (it.crownMesh from the inspection layer: [{ geometry, matrix }], each
+//     crown primitive with the instance matrix it is drawn with; asset crowns and the stand's procedural crowns);
+//   - 'hull' { points }: only sample points given (it.crownPoints, no mesh): their convex hull, whose outline is the rim;
+//   - from the recorded size, the solid the rim outlines: a conifer is a cone from the crown base up to its top ('frustum'
+//     narrowing to 0), a broadleaf an 'ellipsoid' from crown base to top with the crown radius across.
 export function crownShapeOf(it) {
-  const points = crownSolidPoints(it);
-  if (points.length < 9) return null;
+  const points = Array.isArray(it.crownPoints) && it.crownPoints.length >= 9 ? it.crownPoints : null;
+  const parts = Array.isArray(it.crownMesh) ? it.crownMesh.filter((p) => p && p.geometry && p.matrix) : [];
+  const sized = isNumber(it.heightM) && isNumber(it.radiusM) && isNumber(it.x) && isNumber(it.y) && isNumber(it.z);
+  const top = sized ? it.y + it.heightM : 0;
+  const base = sized ? it.y + clamp(isNumber(it.crownBaseM) ? it.crownBaseM : 0, 0, it.heightM) : 0;
+  let axis = sized ? [[it.x, base, it.z], [it.x, top, it.z]] : null;
+  if (points) axis = axisOfPoints(points) || axis;
+  if (!axis) return null;
+  if (parts.length > 0) return Object.freeze({ kind: 'mesh', parts, axis });
+  if (points) return Object.freeze({ kind: 'hull', points, axis });
+  if (!sized) return null;
+  const r = Math.max(0.05, it.radiusM);
+  if (it.conifer) return top > base ? Object.freeze({ kind: 'frustum', x: it.x, z: it.z, y0: base, r0: r, y1: top, r1: 0, axis }) : null;
+  return Object.freeze({ kind: 'ellipsoid', centre: [it.x, (top + base) / 2, it.z], radii: [r, Math.max(0.05, (top - base) / 2), r], axis });
+}
+// The middle line of a set of sample points: their mean x / z, from the lowest to the highest point.
+function axisOfPoints(points) {
   let yLo = Infinity;
   let yHi = -Infinity;
   let sx = 0;
@@ -2876,22 +3147,14 @@ export function crownShapeOf(it) {
   }
   const n = Math.floor(points.length / 3);
   if (!isNumber(yLo) || !isNumber(yHi) || !isNumber(sx) || !isNumber(sz)) return null;
-  return Object.freeze({ points, axis: [[sx / n, yLo, sz / n], [sx / n, yHi, sz / n]] });
+  return [[sx / n, yLo, sz / n], [sx / n, yHi, sz / n]];
 }
-// The bare stem: an upright cylinder of the recorded DBH (two rings of points) from the ground to the crown base.
-const STEM_RING = 12;
+// The bare stem: an upright cylinder of the recorded DBH from the ground to the crown base.
 function stemShapeOf(it) {
   const top = isNumber(it.crownBaseM) ? it.crownBaseM : 0;
   if (!(top > 0) || !isNumber(it.x) || !isNumber(it.y) || !isNumber(it.z)) return null;
   const r = Math.max(0.05, (isNumber(it.dbhCm) ? it.dbhCm : 30) / 200);
-  const points = [];
-  for (const y of [it.y, it.y + top]) {
-    for (let i = 0; i < STEM_RING; i += 1) {
-      const a = (i / STEM_RING) * Math.PI * 2;
-      points.push(it.x + Math.cos(a) * r, y, it.z + Math.sin(a) * r);
-    }
-  }
-  return Object.freeze({ points, axis: [[it.x, it.y, it.z], [it.x, it.y + top, it.z]] });
+  return Object.freeze({ kind: 'frustum', x: it.x, z: it.z, y0: it.y, r0: r, y1: it.y + top, r1: r, axis: [[it.x, it.y, it.z], [it.x, it.y + top, it.z]] });
 }
 function pathOf(hull) {
   return 'M' + hull.map(([x, y]) => px(x) + ' ' + px(y)).join(' L') + ' Z';

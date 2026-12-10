@@ -15,6 +15,10 @@
 //   Repair 2 adds (review R2-1): of overlapping drawn crowns / stems, the one whose surface AT THE POINTER is nearest the
 //   camera takes the click (big crown in front vs small crown with a nearer middle, box crowns, cones, stem in front of /
 //   behind a crown), each expectation from a real Three.js Raycaster against actual meshes.
+//   Repair 3 adds (review R3-1 / R3-2): exact ray picking. The reviewer's hidden-cone fixture at 0-50 degrees (asset points,
+//   drawn mesh and recorded-size crowns; B as rival, focal and selected Crop Tree), a randomised sweep of overlapping sphere /
+//   ellipsoid / cone / box crowns with stems, a ring crown seen through (actual triangles, not the outline), the layer handing
+//   over the drawn crown triangles, and stems as real solids (in front / behind / bare stem over a stem behind).
 // Part B mounts the real adapter (WebGLRenderer swapped for a stand-in, as test-instand-inspection.mjs) and drives it through
 //   its own pointer / key listeners and the controls it adds to a stand-in inspection bar: click Preview Fell sends only the
 //   page's rank-toggle intent (no engine call, no time step, the frame untouched), T toggles tags only while inspecting, the
@@ -28,7 +32,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setImmediate as flush } from 'node:timers/promises';
 import * as T from '../../src/Ui/multi/map/view25d/turntable.js';
 import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, OrthographicCamera, Raycaster,
-  SphereGeometry, Vector2, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+  SphereGeometry, TorusGeometry, Vector2, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
 
 let passed = 0;
 function check(name, fn) {
@@ -621,6 +625,279 @@ check('R2-1 (d): see-through neighbours never take a click even when drawn in fr
   assert.equal(T.nearestTreeAt(out.targets, p.x, p.y, { solidOnly: true }), 'A', 'a click goes past it to the solid crown drawn behind (A, not B)');
   const hand = [{ treeId: 'X', solid: true, hull: [[0, 0], [10, 0], [10, 10], [0, 10]], depth: 0.2 }, { treeId: 'Y', solid: true, hull: [[0, 0], [10, 0], [10, 10], [0, 10]], depth: 0.1 }];
   assert.equal(T.nearestTreeAt(hand, 5, 5), 'Y', 'targets without a camera view keep the recorded depth rule');
+});
+
+// ---- Repair 3 (review R3-1 / R3-2): exact ray picking against the drawn shapes; stems verified -----------------------------
+// The reviewer's camera and click: a real OrthographicCamera (-20, 20, 15, -15) over a 1200 x 900 view (30 px/m), deg degrees
+// from vertical, looking at (0, 10, 0). Every expectation comes from a real Three.js Raycaster cast from that camera against
+// actual meshes; the picking code's own numbers are never used as expectations.
+const R3 = (() => {
+  const W = 1200;
+  const H = 900;
+  const cameraAt = (deg) => {
+    const a = (deg * Math.PI) / 180;
+    const camera = new OrthographicCamera(-20, 20, 15, -15, 0.1, 500);
+    camera.position.set(0, 10 + 80 * Math.cos(a), 80 * Math.sin(a));
+    camera.lookAt(0, 10, 0);
+    camera.updateMatrixWorld(true);
+    const v = new Vector3();
+    const project = (x, y, z) => {
+      v.set(x, y, z).project(camera);
+      return { x: ((v.x + 1) * W) / 2, y: ((1 - v.y) * H) / 2, depth: v.z };
+    };
+    return { camera, project };
+  };
+  const ray = new Raycaster();
+  const hitsAt = (camera, x, y, meshes) => {
+    ray.setFromCamera(new Vector2(x / (W / 2) - 1, 1 - y / (H / 2)), camera);
+    return ray.intersectObjects(meshes, false);
+  };
+  // A crown mesh plus its overlay item. path: 'points' (asset crownPoints: the mesh's own vertices), 'mesh' (crownMesh: the
+  // crown geometry and the matrix it is drawn with, as the inspection layer hands them over) or 'recorded' (recorded size).
+  const crown = (id, geometry, centre, scale, path, extra = {}) => {
+    const mesh = new Mesh(geometry, new MeshBasicMaterial());
+    mesh.position.set(...centre);
+    mesh.scale.set(...scale);
+    mesh.updateMatrixWorld(true);
+    mesh.userData.id = id;
+    const item = { treeId: id, label: id, role: 'rival', rank: 1, strength: 'Strong', x: centre[0], y: 0, z: centre[2], dbhCm: 40,
+      heightM: centre[1] + scale[1], crownBaseM: centre[1] - scale[1], radiusM: scale[0], conifer: false,
+      crownPoints: path === 'recorded' ? null : R2.pointsOf(geometry, mesh), crownMesh: path === 'mesh' ? [{ geometry, matrix: mesh.matrixWorld.clone() }] : null, ...extra };
+    return { mesh, item };
+  };
+  // The reviewer's rounded fixture: A, a 15.61 m conifer cone (hidden at the click), B, an 11.28 m broadleaf sphere (visible).
+  const fixture = (aPath, bPath, bRole = 'rival') => ({
+    A: crown('A-hidden-cone', new ConeGeometry(1, 2, 32), [-1.85, 11.17, -0.83], [2.54, 4.44, 2.54], aPath, { conifer: true, rank: 1 }),
+    B: crown('B-visible-sphere', new SphereGeometry(1, 24, 16), [0.95, 8.41, -1.4], [2.87, 2.87, 2.87], bPath,
+      { rank: 2, role: bRole, strength: bRole === 'rival' ? 'Strong' : null }),
+  });
+  const overlay = (list, project) => T.inspectOverlayMarkup({ items: list.map((c) => c.item), project, pxPerM: 30, viewport: { width: W, height: H, top: 0, bottom: 0 }, tagMode: 'hover' });
+  return { W, H, cameraAt, hitsAt, crown, fixture, overlay };
+})();
+
+check('R3-1: the reviewer\'s hidden cone never takes the click through the visible broadleaf crown (every angle, every crown path)', () => {
+  for (const deg of [0, 1, 5, 10, 20, 50]) {
+    const { camera, project } = R3.cameraAt(deg);
+    // At 50 degrees the reviewer's click (587.3, 438.1); at the other angles the same scene point (where the 50 degree ray
+    // meets B), so the 11 x 11 pixel grid round it covers the same overlap.
+    const anchor = deg === 50 ? { x: 587.3, y: 438.1 } : project(-0.4233, 10.5041, -0.0163);
+    for (const [aPath, bPath] of [['points', 'points'], ['mesh', 'mesh'], ['points', 'recorded'], ['mesh', 'recorded']]) {
+      const { A, B } = R3.fixture(aPath, bPath);
+      const out = R3.overlay([A, B], project);
+      const how = 'deg ' + deg + ', A ' + aPath + ', B ' + bPath;
+      const hits = R3.hitsAt(camera, anchor.x, anchor.y, [A.mesh, B.mesh]);
+      assert.deepEqual(hits.map((h) => h.object.userData.id), ['B-visible-sphere', 'A-hidden-cone'], how + ': the Raycaster meets B first, then A');
+      assert.equal(T.nearestTreeAt(out.targets, anchor.x, anchor.y, { solidOnly: true }), 'B-visible-sphere', how + ': the click selects the visible B');
+      let compared = 0;
+      const wrong = [];
+      for (let dx = -5; dx <= 5; dx += 1) {
+        for (let dy = -5; dy <= 5; dy += 1) {
+          const x = Math.round(anchor.x) + dx;
+          const y = Math.round(anchor.y) + dy;
+          const h = R3.hitsAt(camera, x, y, [A.mesh, B.mesh]);
+          const hA = h.find((e) => e.object.userData.id === 'A-hidden-cone');
+          const hB = h.find((e) => e.object.userData.id === 'B-visible-sphere');
+          // Both crowns met; pixels where the two surfaces lie within 2 cm are left out (a recorded-size sphere is the
+          // smooth ball the 24 x 16 mesh approximates: there its facets decide).
+          if (!hA || !hB || (bPath === 'recorded' && Math.abs(hA.distance - hB.distance) < 0.02)) continue;
+          compared += 1;
+          const got = T.nearestTreeAt(out.targets, x, y, { solidOnly: true });
+          if (got !== h[0].object.userData.id) wrong.push([x, y, h[0].object.userData.id, got]);
+        }
+      }
+      assert.ok(compared >= 100, how + ': compared ' + compared + ' grid pixels');
+      assert.deepEqual(wrong, [], how + ': pick = Raycaster at every compared grid pixel');
+    }
+  }
+  // B as the inspected Crop Tree (focal) or a selected Crop Tree: the hidden rival behind it still never takes the click.
+  const { camera, project } = R3.cameraAt(50);
+  for (const role of ['focal', 'crop']) {
+    for (const bPath of ['points', 'recorded']) {
+      const { A, B } = R3.fixture('points', bPath, role);
+      const out = R3.overlay([A, B], project);
+      assert.equal(R3.hitsAt(camera, 587.3, 438.1, [A.mesh, B.mesh])[0].object.userData.id, 'B-visible-sphere');
+      assert.equal(T.nearestTreeAt(out.targets, 587.3, 438.1, { solidOnly: true }), 'B-visible-sphere', role + ' (' + bPath + '): the visible ' + role + ' crown keeps the click');
+    }
+  }
+});
+
+check('R3-1: randomised overlapping crowns (sphere, ellipsoid, cone, box) and stems: pick = Raycaster away from the pointer slack', () => {
+  // A fixed pseudo-random sweep (own generator). Counted as a failure: the Raycaster meets both crowns more than 0.1 m apart,
+  // the pointer is more than 3 px inside both drawn rims and off both stem bands, and the pick names the other tree.
+  let seed = 0x52332026;
+  const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const geometryOf = (kind) => (kind === 'cone' ? new ConeGeometry(1, 2, 32) : kind === 'box' ? new BoxGeometry(2, 2, 2) : new SphereGeometry(1, 24, 16));
+  const distSeg = (x, y, s) => {
+    const dx = s.x1 - s.x0;
+    const dy = s.y1 - s.y0;
+    const l = dx * dx + dy * dy;
+    const t = l > 0 ? Math.max(0, Math.min(1, ((x - s.x0) * dx + (y - s.y0) * dy) / l)) : 0;
+    return Math.hypot(x - s.x0 - t * dx, y - s.y0 - t * dy);
+  };
+  const rimGap = (hull, x, y) => Math.min(...hull.map((p, i) => distSeg(x, y, { x0: p[0], y0: p[1], x1: hull[(i + 1) % hull.length][0], y1: hull[(i + 1) % hull.length][1] })));
+  const counts = { points: { tested: 0, interior: 0 }, mesh: { tested: 0, interior: 0 }, recorded: { tested: 0, interior: 0 } };
+  const failures = [];
+  for (const path of ['points', 'mesh', 'recorded']) {
+    seed = 0x52332026;
+    for (const deg of [2, 35, 60, 78]) {
+      const { camera, project } = R3.cameraAt(deg);
+      for (let L = 0; L < 12; L += 1) {
+        const make = (id, kind, cx, cz) => {
+          const r = 1 + rnd() * 2.4;
+          const hh = kind === 'sphere' ? r : 2 + rnd() * 4;
+          const cy = Math.max(7 + rnd() * 7, hh + 1.5);
+          const p = kind === 'box' && path === 'recorded' ? 'points' : path; // a recorded broadleaf is an ellipsoid
+          const c = R3.crown(id, geometryOf(kind), [cx, cy, cz], [r, hh, r], p, { conifer: kind === 'cone' });
+          const stem = new Mesh(new CylinderGeometry(0.2, 0.2, cy - hh, 16), new MeshBasicMaterial());
+          stem.position.set(cx, (cy - hh) / 2, cz);
+          stem.updateMatrixWorld(true);
+          stem.userData = { id, stem: true };
+          return { ...c, stem };
+        };
+        const kinds = ['sphere', 'ellipsoid', 'cone', 'box'];
+        const ax = -2 + rnd() * 4;
+        const az = -2 + rnd() * 4;
+        const ang = rnd() * Math.PI * 2;
+        const dist = 1.2 + rnd() * 3;
+        const A = make('A', kinds[L % 4], ax, az);
+        const B = make('B', kinds[Math.floor(rnd() * 4)], ax + Math.cos(ang) * dist, az + Math.sin(ang) * dist);
+        const out = R3.overlay([A, B], project);
+        const tA = out.targets.find((t) => t.treeId === 'A');
+        const tB = out.targets.find((t) => t.treeId === 'B');
+        const xs = [...tA.hull, ...tB.hull].map((p) => p[0]);
+        const ys = [...tA.hull, ...tB.hull].map((p) => p[1]);
+        for (let q = 0; q < 60; q += 1) {
+          const x = Math.min(...xs) + rnd() * (Math.max(...xs) - Math.min(...xs));
+          const y = Math.min(...ys) + rnd() * (Math.max(...ys) - Math.min(...ys));
+          counts[path].tested += 1;
+          const hits = R3.hitsAt(camera, x, y, [A.mesh, B.mesh, A.stem, B.stem]);
+          const hA = hits.find((h) => h.object.userData.id === 'A' && !h.object.userData.stem);
+          const hB = hits.find((h) => h.object.userData.id === 'B' && !h.object.userData.stem);
+          if (!hA || !hB || hits[0].object.userData.stem || Math.abs(hA.distance - hB.distance) <= 0.1) continue;
+          if (rimGap(tA.hull, x, y) <= 3 || rimGap(tB.hull, x, y) <= 3 || [tA, tB].some((t) => distSeg(x, y, t.stem) <= t.stem.halfPx)) continue;
+          const got = T.nearestTreeAt(out.targets, x, y, { solidOnly: true });
+          if (got !== hits[0].object.userData.id) {
+            counts[path].interior += 1;
+            failures.push({ path, deg, L, x, y, want: hits[0].object.userData.id, got });
+          }
+        }
+      }
+    }
+  }
+  for (const path of Object.keys(counts)) assert.ok(counts[path].tested === 2880, path + ': ' + counts[path].tested + ' pointer positions');
+  assert.deepEqual(failures, [], 'no interior mismatch on any crown path: ' + JSON.stringify(counts));
+});
+
+check('R3-1: a drawn crown mesh is used as drawn (its triangles), not its outline: the crown behind shows through a ring crown', () => {
+  // A ring-shaped crown A (a flat torus) over a sphere crown B: through the hole the camera sees B. Only the actual triangles
+  // know about the hole; the convex hull of A's points (its outline) would cover it. A's stem stands under the ring itself
+  // (x = 2.2), so it is not in the hole either; it is met by the Raycaster too.
+  const { camera, project } = R3.cameraAt(10);
+  const ring = new TorusGeometry(2.2, 0.6, 16, 48);
+  const A = R3.crown('A-ring', ring, [0, 13, 0], [1, 1, 1], 'mesh', { x: 2.2, radiusM: 2.8, heightM: 13.6, crownBaseM: 12.4 });
+  const aStem = new Mesh(new CylinderGeometry(0.2, 0.2, 12.4, 16), new MeshBasicMaterial());
+  aStem.position.set(2.2, 6.2, 0);
+  aStem.updateMatrixWorld(true);
+  aStem.userData.id = 'A-ring';
+  A.mesh.rotation.x = Math.PI / 2;
+  A.mesh.updateMatrixWorld(true);
+  A.item.crownPoints = R2.pointsOf(ring, A.mesh);
+  A.item.crownMesh = [{ geometry: ring, matrix: A.mesh.matrixWorld.clone() }];
+  const B = R3.crown('B-below', new SphereGeometry(1, 32, 16), [0.3, 9, -0.6], [1.6, 1.6, 1.6], 'mesh', { rank: 2 });
+  const hole = project(0, 13, 0);
+  assert.equal(R3.hitsAt(camera, hole.x, hole.y, [A.mesh, aStem, B.mesh])[0].object.userData.id, 'B-below', 'the Raycaster sees B through the hole');
+  const out = R3.overlay([A, B], project);
+  assert.equal(T.nearestTreeAt(out.targets, hole.x, hole.y, { solidOnly: true }), 'B-below', 'the click selects B through the hole of A');
+  const onRing = project(2.2, 13, 0);
+  assert.equal(R3.hitsAt(camera, onRing.x, onRing.y, [A.mesh, aStem, B.mesh])[0].object.userData.id, 'A-ring');
+  assert.equal(T.nearestTreeAt(out.targets, onRing.x, onRing.y, { solidOnly: true }), 'A-ring', 'on the ring itself A is picked');
+  const hullOnly = R3.overlay([{ item: { ...A.item, crownMesh: null } }, B], project);
+  assert.equal(T.nearestTreeAt(hullOnly.targets, hole.x, hole.y, { solidOnly: true }), 'A-ring', 'fixture check: from its points alone (the outline hull) A covers the hole');
+});
+
+check('R3-1: the inspection layer hands picking the drawn crown triangles (asset and procedural crowns), never the trunk', () => {
+  const stand = standFixture();
+  const procCrown = new InstancedMesh(new SphereGeometry(1, 12, 8), new MeshLambertMaterial({ name: 'crown-broadleaf' }), 1);
+  procCrown.name = 'crown:broadleaf:0';
+  procCrown.userData = { hitKind: 'tree', lookup: [{ treeId: 'R3' }] };
+  procCrown.setMatrixAt(0, new Matrix4().makeTranslation(at('R3').xM, 11, -at('R3').zM).multiply(new Matrix4().makeScale(2, 4, 2)));
+  const procTrunk = new InstancedMesh(new CylinderGeometry(0.5, 0.5, 1, 8), new MeshLambertMaterial({ name: 'trunk' }), 1);
+  procTrunk.name = 'trunk:conifer';
+  procTrunk.userData = { hitKind: 'tree', lookup: [{ treeId: 'R3' }] };
+  procTrunk.setMatrixAt(0, new Matrix4().makeTranslation(at('R3').xM, 0, -at('R3').zM));
+  const layer = openLayer({ ...stand, standBatches: [procCrown, procTrunk] }, { blowUp: 1.65 });
+  const drawn = [];
+  layer.group.traverse((o) => { if (o.isInstancedMesh) drawn.push(o); });
+  const drawnMatrix = (geometry, matrix) => drawn.some((m) => m.geometry === geometry && Array.from({ length: m.count }, (_, i) => {
+    const e = new Matrix4();
+    m.getMatrixAt(i, e);
+    return e;
+  }).some((e) => e.elements.every((v, k) => near(v, matrix.elements[k], 1e-4)))); // instance buffers hold 32-bit floats
+  const r1 = layer.overlayItems().find((it) => it.treeId === 'R1');
+  assert.ok(Array.isArray(r1.crownMesh) && r1.crownMesh.length === 1 && r1.crownMesh[0].geometry === stand.modelFor().primitives[1].geometry, 'asset R1: its crown primitive, not its trunk');
+  assert.ok(drawnMatrix(r1.crownMesh[0].geometry, r1.crownMesh[0].matrix), 'asset R1: the matrix it is drawn with (blown-up place included)');
+  assert.equal(T.crownShapeOf(r1).kind, 'mesh');
+  const r3 = layer.overlayItems().find((it) => it.treeId === 'R3');
+  assert.ok(Array.isArray(r3.crownMesh) && r3.crownMesh.length === 1 && r3.crownMesh[0].geometry === procCrown.geometry, 'procedural R3: its crown batch only');
+  assert.ok(drawnMatrix(procCrown.geometry, r3.crownMesh[0].matrix), 'procedural R3: the matrix it is drawn with');
+  assert.equal(r3.crownPoints, null, 'procedural R3 keeps its recorded-size outline');
+  layer.dispose();
+});
+
+// R3-2: the stem cylinder must decide these cases; without stem solids each of them goes wrong (checked by mutation).
+check('R3-2: stems are real solids: a stem in front takes the click, a stem behind does not, a bare stem over a stem behind wins', () => {
+  const { camera, project } = R3.cameraAt(50);
+  const stemTree = (id, x, z, base, top, radius, rank) => {
+    const r = 0.25; // DBH 50 cm
+    const stem = new Mesh(new CylinderGeometry(r, r, base, 24), new MeshBasicMaterial());
+    stem.position.set(x, base / 2, z);
+    stem.updateMatrixWorld(true);
+    stem.userData.id = id;
+    const crownMesh = new Mesh(new SphereGeometry(1, 32, 16), new MeshBasicMaterial());
+    crownMesh.position.set(x, (base + top) / 2, z);
+    crownMesh.scale.set(radius, (top - base) / 2, radius);
+    crownMesh.updateMatrixWorld(true);
+    crownMesh.userData.id = id;
+    return { stem, crownMesh, item: { treeId: id, label: id, role: 'rival', rank, strength: 'Strong', x, y: 0, z, heightM: top, crownBaseM: base, radiusM: radius, dbhCm: 50, conifer: false } };
+  };
+  const pickAndRay = (list, sceneX, sceneY, sceneZ) => {
+    const p = project(sceneX, sceneY, sceneZ);
+    const out = R3.overlay(list, project);
+    const meshes = list.flatMap((t) => (t.stem ? [t.stem, t.crownMesh] : [t.mesh]));
+    return { p, out, ray: R3.hitsAt(camera, p.x, p.y, meshes)[0].object.userData.id, pick: T.nearestTreeAt(out.targets, p.x, p.y, { solidOnly: true }) };
+  };
+  // (1) In front: rival S's tall bare stem stands 3.5 m nearer the camera than R's middle, drawn across rival R's big crown.
+  const R = R3.crown('R-crown', new SphereGeometry(1, 32, 16), [0, 9, -3], [3, 3, 3], 'recorded', { rank: 1 });
+  const Sf = stemTree('S-stem-front', 0.6, 0.5, 13, 16, 1.2, 2);
+  const front = pickAndRay([R, Sf], 0.6, 11.9, 0.5);
+  assert.ok(insidePolygon(front.out.targets.find((t) => t.treeId === 'R-crown').hull, front.p.x, front.p.y), '(1) the pointer is inside R\'s drawn crown');
+  assert.equal(front.ray, 'S-stem-front', '(1) the Raycaster meets S\'s stem first');
+  assert.equal(front.pick, 'S-stem-front', '(1) the stem in front takes the click');
+  // (2) Behind: rival S stands 3.5 m further back; its tall crown's middle is nearer the 50 degree camera than R's middle, but R's
+  // crown hides its stem at the pointer.
+  const Sb = stemTree('S-stem-behind', 0.4, -6.5, 13, 19, 1.2, 2);
+  const behind = pickAndRay([R, Sb], 0.4, 6.4, -6.5);
+  const tR = behind.out.targets.find((t) => t.treeId === 'R-crown');
+  const tS = behind.out.targets.find((t) => t.treeId === 'S-stem-behind');
+  assert.ok(tS.depth < tR.depth, '(2) fixture check: S\'s crown middle IS nearer the camera (a crown-middle rule would choose S)');
+  assert.ok(insidePolygon(tR.hull, behind.p.x, behind.p.y) && !insidePolygon(tS.hull, behind.p.x, behind.p.y), '(2) pointer on S\'s bare stem inside R\'s crown');
+  assert.equal(behind.ray, 'R-crown', '(2) the Raycaster meets R\'s crown first');
+  assert.equal(behind.pick, 'R-crown', '(2) a stem behind a crown never takes the click');
+  // (3) A bare stem under no crown: S1's stem stands in front of S2's stem (S2 is taller, so its crown middle is nearer the
+  // camera). The pointer is on both stem bands and under neither crown: the stem in front, S1, is picked.
+  const S1 = stemTree('S1-front', 0, 1, 9, 12, 1.0, 1);
+  const S2 = stemTree('S2-behind', 0.15, -2, 14, 21, 1.4, 2);
+  const bare = pickAndRay([S1, S2], 0, 3, 1);
+  const t1 = bare.out.targets.find((t) => t.treeId === 'S1-front');
+  const t2 = bare.out.targets.find((t) => t.treeId === 'S2-behind');
+  assert.ok(t2.depth < t1.depth, '(3) fixture check: S2\'s crown middle IS nearer the camera');
+  assert.ok(!insidePolygon(t1.hull, bare.p.x, bare.p.y) && !insidePolygon(t2.hull, bare.p.x, bare.p.y), '(3) under no drawn crown');
+  assert.equal(bare.ray, 'S1-front', '(3) the Raycaster meets S1\'s stem');
+  assert.equal(bare.pick, 'S1-front', '(3) the bare stem in front selects its tree');
+  // (4) And with nothing else there, a click on a lone bare stem selects that tree.
+  const lone = pickAndRay([S1], 0, 3, 1);
+  assert.equal(lone.ray, 'S1-front');
+  assert.equal(lone.pick, 'S1-front', '(4) a lone bare stem selects its tree');
 });
 
 // ---- Ring-dial micro-pills and DBH chips -----------------------------------------------------------------------------------
