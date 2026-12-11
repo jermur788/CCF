@@ -486,6 +486,7 @@ EngineFoundationTests.Register();
 Year0RackClearanceTests.Register();
 ExtrapolationTests.Register();
 PlantingSpotLightTests.Register();
+BrowseFormDamageTests.Register();
 int result = T.RunAll();
 Directory.Delete(scratch, recursive: true);
 return result;
