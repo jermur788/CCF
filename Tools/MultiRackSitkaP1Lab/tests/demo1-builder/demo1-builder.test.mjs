@@ -329,7 +329,9 @@ await check('S03 without anchors (Scenario 1 starter, MA-1, any other woodland) 
 });
 
 await check('S04 the API passes Core\'s RectangularSurroundAnchors through read-only (no Core edits, no geometry maths in the UI layer)', () => {
-  assert.match(csharp, /anchors = RectangularSurroundAnchors\.Create\(recipe\.WidthM, recipe\.LengthM, recipe\.LaneCount,\s*\n\s*RectangularSurroundAnchors\.DefaultSetbackMetres, gatewayWidth\);/);
+  // Entrance gate / visible racks packet: CreateForRecipe aligns the gateway with Core's chosen extraction corridor.
+  assert.match(csharp, /anchors = RectangularSurroundAnchors\.CreateForRecipe\(recipe,\s*\n\s*RectangularSurroundAnchors\.DefaultSetbackMetres, gatewayWidth\);/);
+  assert.ok(!/RectangularSurroundAnchors\.Create\(/.test(csharp), 'the rack-centre overload is no longer used');
   assert.match(csharp, /if \(!recipe\.RectangularBoundaryCellOwnership\) return null;/);
   assert.match(uiSrc('MultiApi.Woodland.cs'), /SurroundAnchorsFor\(r\)\);/, 'every recipe projection carries the anchors (Demo 1 only)');
   assert.match(uiSrc('MultiApi.Woodland.cs'), /"demo1" => MultiSessionHost\.BuildForestMaker\(\s*\n\s*BuildDemo1Recipe\(/);
@@ -616,7 +618,7 @@ await check('R6 player copy says "racks": out-of-range values are caught before 
   assert.ok(!/lane/i.test(store.demo1RefusalText({ code: 'Unknown', message: 'laneCount 9 bad; lane MA-A empty; 3 lanes' }, o)), 'generic fallback swaps lane wording for racks');
   const js = srcOf('dialogs/woodland.js');
   assert.match(js, /const invalid = demo1ValidateForm\(demo1\.form, demo1\.options\);/);
-  assert.match(js, /refusal = t\.refusal \? \{ message: demo1RefusalText\(t\.refusal, demo1\.options\) \} : null;/);
+  assert.match(js, /refusal = t\.refusal \? \{ message: demo1PlayerRefusalText\(t\.refusal, demo1\.options, demo1\.form\) \} : null;/);
 });
 
 // =========================================================================================================================
@@ -984,6 +986,186 @@ await check('T06 purely visual: no growth, mortality, yield or other forestry ma
   const render = woodlandJs.slice(woodlandJs.indexOf('function renderDemo1Plan('), woodlandJs.indexOf('function renderDemo1Preview('));
   const at = (re) => render.search(re);
   assert.ok(at(/'data-d1': 'tree-icons'/) < at(/'d1-plan-hedge-edge'/) && at(/'d1-plan-hedge-edge'/) < at(/'edge-tree-icons'/) && at(/'edge-tree-icons'/) < at(/'d1-plan-label'/));
+});
+
+// =========================================================================================================================
+// G. Entrance gate, rack-aligned track and visible extraction racks (packet entrance-gate-and-visible-racks, base 73bea944)
+// =========================================================================================================================
+// Engine-shaped anchors WITH Core's extraction corridors (what api/multi/** now sends): one 4 m corridor on every interior
+// rack boundary (ids ER-00k between MA-x and MA-y), the gateway on the central corridor (odd count) or the one nearest the
+// stand centre line (even count, lower index on a tie), and its rackIndex = the corridor's western rack. A test fixture only:
+// the live harness (demo1-api-contract.mjs) checks the real engine values have this shape.
+const letter = (i) => String.fromCharCode(65 + i);
+function corridorAnchorsFor(W, L, n) {
+  const a = anchorsFor(W, L, n);
+  const extractionCorridors = Array.from({ length: n - 1 }, (_, i) => {
+    const c = (W * (i + 1)) / n;
+    return { corridorIndex: i, corridorId: 'ER-00' + (i + 1), westAreaId: 'MA-' + letter(i), eastAreaId: 'MA-' + letter(i + 1),
+      centreXM: c, westXM: c - 2, eastXM: c + 2, southZM: 0, northZM: L, widthM: 4 };
+  });
+  let k = 0;
+  if (extractionCorridors.length % 2 === 1) k = (extractionCorridors.length - 1) / 2;
+  else extractionCorridors.forEach((c, i) => { if (Math.abs(2 * c.centreXM - W) < Math.abs(2 * extractionCorridors[k].centreXM - W) - 1e-9) k = i; });
+  const gc = extractionCorridors[k];
+  return { ...a, gateway: { ...a.gateway, rackIndex: k, corridorIndex: k, centre: { x: gc.centreXM, y: 0 } }, extractionCorridors };
+}
+const maAreas = (W, L, n) => racksFor(W, L, n).map((r, i) => ({ areaId: 'MA-' + letter(i), polygon: r.polygon }));
+const sceneVertices = (mesh) => { const p = mesh.geometry.attributes.position; return Array.from({ length: p.count }, (_, i) => [p.getX(i), p.getY(i), -p.getZ(i)]); };
+const meshNamed = (layer, name) => { let hit = null; layer.rootGroup.traverse((o) => { if (o.name === name) hit = o; }); return hit; };
+
+await check('G01 an entry gate stands at the hedgerow gateway: two grounded posts either side of the track, two open leaves clear of it', () => {
+  const G = surround.SURROUND_ENTRY_GATE;
+  for (const [W, L, n] of SIZES) {
+    const a = corridorAnchorsFor(W, L, n), tag = W + 'x' + L + '/' + n, gx = a.gateway.centre.x, hw = a.gateway.widthM / 2;
+    const layout = surround.deriveSurroundLayout(maAreas(W, L, n), undefined, { anchors: a });
+    const gate = layout.entryGate, e = layout.perimeter.entrance;
+    assert.ok(gate && e.gate === true && layout.perimeter.gate === true, tag + ' gate planned');
+    assert.deepEqual([gate.xM, gate.zM], [e.centre.xM, e.centre.zM], tag + ' gate on the hedge opening');
+    assert.equal(gate.zM, -layout.perimeter.offsetM, tag + ' gate on the hedge line');
+    const across = gate.posts.map((p) => p.xM - gx), postAt = hw + G.postOutsideRoadM;
+    assert.ok(Math.abs(across[0] + postAt) < 1e-9 && Math.abs(across[1] - postAt) < 1e-9, tag + ' posts straddle the track: ' + across);
+    assert.ok(gate.posts.every((p) => Math.abs(p.xM - gx) + G.postSizeM / 2 < e.widthM / 2), tag + ' posts inside the eased opening');
+    const assets = surround.createSurroundAssets();
+    const layer = surround.buildSurroundLayer(layout, assets, { baseHeightAt: () => 0 });
+    try {
+      const mesh = meshNamed(layer, 'surround-entry-gate');
+      assert.ok(mesh && mesh.material === assets.materials.matte && layer.summary.entryGate.drawn && layer.summary.perimeterHedge.gate === true, tag + ' gate mesh drawn');
+      const v = sceneVertices(mesh);
+      // Within a few metres of the gateway, standing on the ground (posts set below it), and never over the track.
+      assert.ok(v.every(([x, , z]) => Math.abs(x - gx) < hw + 1 && z < -layout.perimeter.offsetM + 0.5 && z > -layout.perimeter.offsetM - hw - 0.5), tag + ' gate near the gateway');
+      assert.ok(v.every(([x]) => Math.abs(x - gx) >= hw - 1e-6), tag + ' nothing of the gate stands on the track');
+      assert.ok(Math.min(...v.map(([, y]) => y)) < 0 && Math.max(...v.map(([, y]) => y)) > G.postHeightM - 0.3, tag + ' posts set into the ground, about 1.5 m tall');
+    } finally { layer.dispose(); assets.dispose(); }
+  }
+});
+
+await check('G02 no hedgerow plant, bank module or edge / hedgerow tree stands inside the entrance corridor (lane to gateway)', () => {
+  for (const [W, L, n] of SIZES) {
+    const a = corridorAnchorsFor(W, L, n), tag = W + 'x' + L + '/' + n, gx = a.gateway.centre.x;
+    const layout = surround.deriveSurroundLayout(maAreas(W, L, n), undefined, { anchors: a });
+    const e = layout.perimeter.entrance, road = layout.accessRoad.line;
+    const half = e.widthM / 2; // the eased opening: gateway width + 1 m
+    const laneZ = road[0][1];
+    const inCorridor = ([x, z]) => Math.abs(x - gx) < half - 1e-6 && z < 0 && z > laneZ;
+    assert.ok(road.every(([x]) => x === gx), tag + ' straight track');
+    for (const h of layout.hedges) assert.ok(!surround.surroundPlanOutline(h, 1, 32).some(inCorridor), tag + ' ' + h.group + ' hedge plant in the entrance corridor');
+    for (const t of layout.trees) assert.ok(!inCorridor([t.xM, t.zM]), tag + ' ' + t.kind + ' tree trunk in the entrance corridor');
+    for (const m of layout.hedgerowBanks.modules) assert.ok(!surround.hedgebankPlanCorners(m).some(inCorridor), tag + ' hedge bank in the entrance corridor');
+    // Inside the woodland the track runs onto a corridor Core cleared of planted trees (Core's corridor read-out).
+    const gc = a.extractionCorridors[a.gateway.corridorIndex];
+    assert.ok(gc.westXM <= gx - a.gateway.widthM / 2 && gx + a.gateway.widthM / 2 <= gc.eastXM, tag + ' gateway fits the cleared corridor');
+  }
+});
+
+await check('G03 the entrance, gate and rutted track line up with Core\'s chosen extraction corridor, not the rack centre', () => {
+  for (const [W, L, n] of SIZES) {
+    const a = corridorAnchorsFor(W, L, n), tag = W + 'x' + L + '/' + n;
+    const gc = a.extractionCorridors[a.gateway.corridorIndex], rackCentre = a.rackEnds[a.gateway.rackIndex].south.x;
+    assert.notEqual(gc.centreXM, rackCentre, tag + ' fixture: corridor and rack centre differ');
+    const layout = surround.deriveSurroundLayout(maAreas(W, L, n), undefined, { anchors: a });
+    const e = layout.perimeter.entrance;
+    assert.equal(e.centre.xM, gc.centreXM, tag + ' hedge opening on the corridor centre line');
+    assert.deepEqual([e.rackEnd.xM, e.rackEnd.zM], [gc.centreXM, gc.southZM], tag + ' track meets the corridor\'s south end');
+    assert.deepEqual([e.axis.x, e.axis.z], [0, -1], tag + ' track runs straight along the corridor');
+    assert.match(e.alignedWith, new RegExp('extraction rack ' + gc.corridorId + ' between ' + gc.westAreaId + ' and ' + gc.eastAreaId));
+    assert.equal(layout.anchors.gateway.corridorIndex, gc.corridorIndex);
+    assert.equal(layout.entryGate.xM, gc.centreXM, tag + ' gate centred on the corridor');
+    assert.ok(layout.accessRoad.line.every(([x]) => x === gc.centreXM), tag + ' whole track on the corridor centre line');
+    assert.deepEqual(layout.accessRoad.line[layout.accessRoad.line.length - 1], [gc.centreXM, gc.southZM]);
+    assert.ok(layout.trackRuts && layout.trackRuts.runsOnto === gc.corridorId, tag + ' track ruts run onto the gateway corridor');
+    const strip = layout.rackStrips.find((r) => r.entrance);
+    assert.equal(strip.corridorId, gc.corridorId, tag + ' the gateway strip is the entrance corridor');
+    // Built: the rut ribbons on the track sit at the same offsets from the same centre line as the strip's ruts.
+    const assets = surround.createSurroundAssets();
+    const layer = surround.buildSurroundLayer(layout, assets, { baseHeightAt: () => 0 });
+    try {
+      const ruts = sceneVertices(meshNamed(layer, 'surround-track-ruts'));
+      const R = surround.SURROUND_RACK_STRIP;
+      const offsets = [...new Set(ruts.map(([x]) => Math.round((x - gc.centreXM) * 1000) / 1000))].sort((p, q) => p - q);
+      const g = R.rutHalfGaugeM, w = R.rutWidthM / 2, r3 = (v) => Math.round(v * 1000) / 1000;
+      assert.deepEqual(offsets, [-g - w, -g, -g + w, g - w, g, g + w].map(r3), tag + ' track ruts at the corridor rut offsets');
+      assert.ok(Math.max(...ruts.map(([, , z]) => z)) === gc.southZM, tag + ' ruts reach the corridor\'s south end');
+      assert.equal(layer.summary.trackRuts.runsOnto, gc.corridorId);
+    } finally { layer.dispose(); assets.dispose(); }
+  }
+});
+
+await check('G04 one continuous cleared rack strip per Core corridor, at the read-out\'s own coordinates (no rack maths in surround.js)', () => {
+  for (const [W, L, n] of SIZES) {
+    const a = corridorAnchorsFor(W, L, n), tag = W + 'x' + L + '/' + n;
+    const layout = surround.deriveSurroundLayout(maAreas(W, L, n), undefined, { anchors: a });
+    assert.equal(layout.rackStrips.length, a.extractionCorridors.length, tag + ' one strip per corridor');
+    layout.rackStrips.forEach((r, i) => {
+      const c = a.extractionCorridors[i];
+      assert.deepEqual([r.corridorId, r.westXM, r.eastXM, r.southZM, r.northZM, r.centreXM], [c.corridorId, c.westXM, c.eastXM, c.southZM, c.northZM, c.centreXM], tag + ' strip ' + c.corridorId);
+    });
+    const assets = surround.createSurroundAssets();
+    const floorY = 1.25;
+    const layer = surround.buildSurroundLayer(layout, assets, { baseHeightAt: () => floorY });
+    try {
+      const mesh = meshNamed(layer, 'surround-rack-strips');
+      assert.ok(mesh && mesh.material === assets.materials.lane && layer.summary.rackStrips.strips === a.extractionCorridors.length, tag + ' strips drawn');
+      const v = sceneVertices(mesh);
+      for (const c of a.extractionCorridors) {
+        const mine = v.filter(([x]) => x >= c.westXM - 1e-6 && x <= c.eastXM + 1e-6);
+        const xs = mine.map(([x]) => x), zs = mine.map(([, , z]) => z);
+        assert.deepEqual([Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)], [c.westXM, c.eastXM, c.southZM, c.northZM], tag + ' ' + c.corridorId + ' extent');
+        // Continuous: rows at most rowStepM apart all the way from the south end to the north end.
+        const rows = [...new Set(zs)].sort((p, q) => p - q);
+        assert.ok(rows.every((z, i) => i === 0 || z - rows[i - 1] <= surround.SURROUND_RACK_STRIP.rowStepM + 1e-9), tag + ' ' + c.corridorId + ' continuous');
+        // On the stand floor (lifted clear of its relief) away from the ends; the ruts dip a little.
+        const mid = mine.filter(([, , z]) => z > c.southZM + 2 && z < c.northZM - 2).map(([, y]) => y);
+        const R = surround.SURROUND_RACK_STRIP;
+        assert.ok(mid.every((y) => y >= floorY + R.liftM - R.rutDepthM - 1e-6 && y <= floorY + R.liftM + 1e-6), tag + ' ' + c.corridorId + ' on the stand floor');
+      }
+      assert.ok(v.every(([x]) => a.extractionCorridors.some((c) => x >= c.westXM - 1e-6 && x <= c.eastXM + 1e-6)), tag + ' nothing outside the corridors');
+    } finally { layer.dispose(); assets.dispose(); }
+  }
+  // Partial display: a corridor is drawn only when both its racks are displayed.
+  const a = corridorAnchorsFor(100, 120, 8);
+  const shown = maAreas(100, 120, 8).slice(2, 5);
+  const partial = surround.deriveSurroundLayout(shown, undefined, { anchors: a });
+  assert.deepEqual(partial.rackStrips.map((r) => r.corridorId), ['ER-003', 'ER-004']);
+  // Source pin: the strip record is a straight copy of the read-out (no arithmetic), and the renderer never derives rack
+  // positions from a width or a rack count.
+  const src = srcOf('map/view25d/surround.js');
+  const stripOf = src.slice(src.indexOf('function rackStripOf('), src.indexOf('// True when a plan outline point comes within'));
+  assert.ok(!/[-+*/]\s*[\w(]/.test(stripOf.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n').replace(/=>/g, '')), 'rackStripOf copies values only');
+  const strips = src.slice(src.indexOf('function rackStripProfile('), src.indexOf('// Two earth wheel ruts along the gravel access track'));
+  assert.ok(!/rackCount|laneCount|rackEnds|widthM\s*\/|\/\s*n\b/.test(strips), 'strip drawing uses only the corridor record');
+});
+
+await check('G05 the 7 m minimum-rack refusal is explained in plain words (no code, no stack text), naming 7 m and the way out', () => {
+  const o = { minSideM: 30, maxSideM: 120, minRackCount: 2, maxRackCount: 8, minSeed: 1, maxSeed: 100000000 };
+  const notice = { code: 'ForestMakerRackCorridorsTooNarrow',
+    message: '5 racks across 30 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland' };
+  const text = woodland.demo1PlayerRefusalText(notice, o, { widthM: 30, rackCount: 5 });
+  assert.equal(text, '5 racks across 30 m would be too narrow. Each planted rack must be at least 7 m wide so trees can grow beside the cleared extraction racks. Try a wider woodland or fewer racks.');
+  assert.ok(!/ForestMaker|Corridors|Exception|\bat\s+\w+\.|\{|\}/.test(text), 'no raw code or stack text');
+  assert.equal(woodland.demo1PlayerRefusalText({ code: 'ForestMakerRackCorridorsTooNarrow', message: 'x' }, o, null),
+    'Each planted rack must be at least 7 m wide so trees can grow beside the cleared extraction racks. Try a wider woodland or fewer racks.');
+  // Every other refusal keeps the store wording.
+  assert.equal(woodland.demo1PlayerRefusalText({ code: 'ForestMakerLaneCountOutOfRange', message: 'laneCount 9' }, o, null), 'Racks must be between 2 and 8.');
+  // The 7 m is Core's own minimum (Year0RackClearance.Demo1MinRackWidthMm).
+  const clearance = readFileSync(new URL('../../src/Core/MultiArea/ForestMaker/Year0RackClearance.cs', import.meta.url), 'utf8');
+  assert.match(clearance, /internal const long Demo1MinRackWidthMm = 7_000;/);
+  assert.equal(woodland.DEMO1_MIN_RACK_WIDTH_TEXT, '7 m');
+  assert.ok(!MONEY_TERMS.test(text), 'Demo 1 text sweep');
+});
+
+await check('G06 without Core corridors nothing new is drawn: no anchors = the Scenario 1 open gap; old anchors = gate only', () => {
+  const legacy = surround.deriveSurroundLayout(maAreas(40, 40, 2), undefined, { entrance: { rackStart: { xM: 20, zM: 40 }, rackEnd: { xM: 20, zM: 0 } } });
+  assert.ok(legacy.entryGate === null && legacy.rackStrips.length === 0 && legacy.trackRuts === null && legacy.perimeter.gate === false && legacy.perimeter.entrance.gate === false);
+  const assets = surround.createSurroundAssets();
+  const layer = surround.buildSurroundLayer(legacy, assets, {});
+  assert.ok(!meshNamed(layer, 'surround-entry-gate') && !meshNamed(layer, 'surround-rack-strips') && !meshNamed(layer, 'surround-track-ruts'));
+  assert.ok(layer.summary.entryGate === null && layer.summary.rackStrips === null && layer.summary.trackRuts === null && layer.summary.perimeterHedge.gate === false);
+  layer.dispose();
+  // Anchors without a corridor read-out (rack-centre gateway): the gate is drawn, no strips and no ruts are invented.
+  const plain = surround.deriveSurroundLayout(maAreas(60, 80, 3), undefined, { anchors: anchorsFor(60, 80, 3) });
+  assert.ok(plain.entryGate && plain.rackStrips.length === 0 && plain.trackRuts === null);
+  assert.equal(plain.entryGate.xM, 30, 'gate on Core\'s rack-centre gateway');
+  assets.dispose();
 });
 
 console.log('demo1-builder: ' + passed + ' passed, ' + failed + ' failed');

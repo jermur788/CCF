@@ -81,6 +81,42 @@ export const SURROUND_ENTRANCE = Object.freeze({
   textureV: Object.freeze([0.0234375, 0.7265625]),
 });
 
+// Woodland entry gate (Demo 1 woodlands with Core's anchors only; the Scenario 1 entrance stays an open gap): two sturdy
+// timber hanging posts either side of the track at the hedge line and a pair of galvanised five-bar gate leaves swung open
+// outward, away from the track, so the track itself stays clear. Presentation only; sizes are typical field-gate sizes.
+export const SURROUND_ENTRY_GATE = Object.freeze({
+  postSizeM: 0.2,
+  postHeightM: 1.5,
+  postSinkM: 0.3,       // posts go this far into the ground, so they never float on a slope
+  postOutsideRoadM: 0.2, // post centre this far outside the track edge (inside the hedge opening's eased clear width)
+  leafHeightM: 1.1,
+  leafClearM: 0.12,     // gap under the bottom rail
+  leafGapM: 0.05,       // gap between a leaf and its post
+  bars: 5,
+  barHeightM: 0.06,
+  barDepthM: 0.05,
+  openAngleDeg: 100,    // swung past square, away from the track (0 = closed across the track)
+  postColour: 0x6a5238,
+  galvanisedColour: 0xa9adab,
+});
+
+// Cleared extraction racks (Demo 1 woodlands with Core's anchors): one continuous strip of compacted needles and earth with
+// two subtle wheel ruts along every corridor in Core's extraction corridor read-out (the same values as
+// stage4.extractionCorridors). The strip edges, ends and centre line are read from that read-out; only the presentation
+// details below (lift, rut gauge, rut width, colours) are chosen here. No rack position is computed in JavaScript.
+export const SURROUND_RACK_STRIP = Object.freeze({
+  liftM: 0.09,          // above the stand floor, clear of its display-only micro-relief (about +8 cm at most)
+  endEaseM: 1.2,        // each end eases down to the field ground at the stand edge, so the track runs straight on
+  rowStepM: 0.5,
+  rutHalfGaugeM: 0.85,  // wheel rut centres this far either side of the corridor centre line (forwarder / tractor gauge)
+  rutWidthM: 0.36,
+  rutDepthM: 0.02,
+  trackRutLiftM: 0.012, // rut ribbons on the gravel track sit just above it
+  floorColour: 0x6b5a43,
+  edgeColour: 0x5d5a3f,  // the strip edges carry a little more needle litter
+  rutColour: 0x4b3d2d,
+});
+
 // Distance fade, measured on the map outward from the stand's bounding rectangle (the live camera is orthographic, so
 // ordinary fog cannot make a horizon; the fade starts 25 m out, so a rectangle is close enough). nearShare of the fade
 // happens between hazeStartM and hazeEndM; the rest by fullM.
@@ -700,7 +736,7 @@ function deriveEntrance(fp, hedgeLines, perimeter, laneZ, spec, dims) {
       removedPlants: removedIndex.size,
       stemsInside,
       bandM: E.bandM,
-      gate: false,
+      gate: Boolean(spec.gate),
       surveyLine: false,
       pegs: false,
     }),
@@ -734,6 +770,15 @@ export const SURROUND_ANCHOR_GATEWAY_EASE_M = 1.0;
 
 const finitePoint = (p) => p && Number.isFinite(p.x) && Number.isFinite(p.y);
 
+// Core's extraction corridors carried by the anchors (api/multi/** recipe.surroundAnchors.extractionCorridors, the same
+// ExtractionCorridorReadouts values as stage4.extractionCorridors), kept only when every edge is a finite number and the
+// rectangle is not empty. Returns [] for anchors without corridors.
+export function surroundCorridorsFromAnchors(anchors) {
+  const list = anchors && Array.isArray(anchors.extractionCorridors) ? anchors.extractionCorridors : [];
+  const finite = (c) => ['centreXM', 'westXM', 'eastXM', 'southZM', 'northZM'].every((k) => Number.isFinite(c[k]));
+  return list.filter((c) => c && Number.isInteger(c.corridorIndex) && finite(c) && c.eastXM > c.westXM && c.northZM > c.southZM);
+}
+
 // Validates the anchors object read from the frame; returns null when anything is missing (the caller then falls back).
 export function normaliseSurroundAnchors(anchors) {
   const a = anchors;
@@ -758,22 +803,68 @@ export function surroundOptionsFromAnchors(anchors, areas) {
   const coversBoundary = Boolean(fp) && Math.abs(fp.minXM) <= tol && Math.abs(fp.minZM) <= tol
     && Math.abs(fp.maxXM - a.widthM) <= tol && Math.abs(fp.maxZM - a.lengthM) <= tol;
   const boundaryArea = { areaId: 'core-outer-boundary', polygon: a.outerBoundary.map((p) => ({ xm: p.x, zm: p.y })) };
+  // Cleared racks are drawn only where both neighbouring racks are displayed (a strip never hangs over a hidden rack).
+  const shownIds = new Set((areas || []).map((area) => area && area.areaId));
+  const corridors = surroundCorridorsFromAnchors(a);
+  const gateCorridor = Number.isInteger(g.corridorIndex) ? corridors.find((c) => c.corridorIndex === g.corridorIndex) || null : null;
   return Object.freeze({
     footprintAreas: coversBoundary ? [boundaryArea] : areas,
     footprintSource: coversBoundary ? 'engine outer boundary' : 'displayed racks (not every rack is displayed)',
     hedgeOffsetM: a.setbackM + SURROUND_ANCHOR_HEDGE_MARGIN_M,
+    // The entrance line runs due north from Core's gateway centre to the stand's north end (Core's rack end), so the track
+    // follows whatever Core chose: the cleared extraction corridor on a Demo 1 woodland, otherwise the rack centre line.
     entrance: Object.freeze({
-      rackStart: Object.freeze({ xM: rack.north.x, zM: rack.north.y }),
+      rackStart: Object.freeze({ xM: g.centre.x, zM: rack.north.y }),
       rackEnd: Object.freeze({ xM: g.centre.x, zM: g.centre.y }),
       clearWidthM: g.widthM + SURROUND_ANCHOR_GATEWAY_EASE_M,
       roadWidthM: g.widthM,
-      alignedWith: 'engine gateway: rack ' + (g.rackIndex + 1) + ' of ' + a.rackEnds.length + ' (RectangularSurroundAnchors)',
+      gate: true,
+      alignedWith: gateCorridor
+        ? 'engine gateway: extraction rack ' + gateCorridor.corridorId + ' between ' + gateCorridor.westAreaId + ' and ' + gateCorridor.eastAreaId + ' (RectangularSurroundAnchors)'
+        : 'engine gateway: rack ' + (g.rackIndex + 1) + ' of ' + a.rackEnds.length + ' (RectangularSurroundAnchors)',
     }),
+    corridors: Object.freeze(corridors.filter((c) => shownIds.has(c.westAreaId) && shownIds.has(c.eastAreaId))),
+    gateCorridor,
     summary: Object.freeze({
       source: a.source || 'engine:RectangularSurroundAnchors',
       widthM: a.widthM, lengthM: a.lengthM, rackCount: a.rackEnds.length, setbackM: a.setbackM,
-      gateway: Object.freeze({ rackIndex: g.rackIndex, xM: g.centre.x, zM: g.centre.y, widthM: g.widthM, outward: g.outwardDirection || 'South' }),
+      gateway: Object.freeze({ rackIndex: g.rackIndex, corridorIndex: gateCorridor ? gateCorridor.corridorIndex : null, xM: g.centre.x, zM: g.centre.y,
+        widthM: g.widthM, outward: g.outwardDirection || 'South' }),
     }),
+  });
+}
+
+// The entry gate at the hedge opening (plain data, world metres): the road axis frame from the entrance summary, two hanging
+// posts just outside the track edges on the hedge line, and one leaf per post swung open outward by openAngleDeg.
+function deriveEntryGate(entrance, road) {
+  const G = SURROUND_ENTRY_GATE;
+  const d = entrance.axis; // outward along the track (out of the woodland)
+  const n = { x: -d.z, z: d.x }; // across the track
+  const postAcrossM = road.widthM / 2 + G.postOutsideRoadM;
+  const leafLengthM = postAcrossM - G.postSizeM / 2 - G.leafGapM;
+  const angle = (G.openAngleDeg * Math.PI) / 180;
+  const posts = [-1, 1].map((side) => Object.freeze({ side, xM: entrance.centre.xM + n.x * side * postAcrossM, zM: entrance.centre.zM + n.z * side * postAcrossM }));
+  const leaves = posts.map((post) => {
+    // Closed, a leaf points from its post across the track (towards the other post); open, it turns outward past square.
+    const dirX = -n.x * post.side * Math.cos(angle) + d.x * Math.sin(angle);
+    const dirZ = -n.z * post.side * Math.cos(angle) + d.z * Math.sin(angle);
+    const hingeM = G.postSizeM / 2 + G.leafGapM;
+    return Object.freeze({ side: post.side, hingeXM: post.xM + dirX * hingeM, hingeZM: post.zM + dirZ * hingeM, dirX, dirZ, lengthM: leafLengthM });
+  });
+  return Object.freeze({
+    xM: entrance.centre.xM, zM: entrance.centre.zM, axis: entrance.axis, roadWidthM: road.widthM,
+    posts: Object.freeze(posts), leaves: Object.freeze(leaves), openAngleDeg: G.openAngleDeg,
+    look: 'wooden hanging posts, galvanised five-bar leaves swung open outward',
+  });
+}
+
+// One cleared rack strip, read straight from a Core corridor record (no rack geometry is computed here).
+function rackStripOf(c, gateCorridor) {
+  return Object.freeze({
+    corridorIndex: c.corridorIndex, corridorId: c.corridorId, westAreaId: c.westAreaId, eastAreaId: c.eastAreaId,
+    centreXM: c.centreXM, westXM: c.westXM, eastXM: c.eastXM, southZM: c.southZM, northZM: c.northZM, widthM: c.widthM,
+    entrance: Boolean(gateCorridor && gateCorridor.corridorIndex === c.corridorIndex),
+    surface: 'compacted needles and earth with wheel ruts',
   });
 }
 
@@ -864,6 +955,13 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
     perimeter.push(...keep, ...entrance.endCaps);
   }
   hedges.push(...perimeter);
+  // Demo 1 entry gate, cleared extraction racks and the wheel ruts that carry the track onto the gateway's cleared rack.
+  const entryGate = anchored && entrance.available ? deriveEntryGate(entrance.summary, entrance.road) : null;
+  const rackStrips = anchored ? anchored.corridors.map((c) => rackStripOf(c, anchored.gateCorridor)) : [];
+  const trackRuts = entryGate && anchored.gateCorridor && rackStrips.some((r) => r.entrance)
+    ? Object.freeze({ offsetsM: Object.freeze([-SURROUND_RACK_STRIP.rutHalfGaugeM, SURROUND_RACK_STRIP.rutHalfGaugeM]), widthM: SURROUND_RACK_STRIP.rutWidthM,
+      runsOnto: anchored.gateCorridor.corridorId })
+    : null;
   const onRoad = entrance.available ? (x, z, margin) => roadCorridorHit(entrance.road, x, z, margin) : () => false;
 
   // Fixed-size hedgerow / field / copse tree record (presentation only; no simulation fields).
@@ -1110,8 +1208,14 @@ export function deriveSurroundLayout(areas, dims = SURROUND_DIMENSIONS, options 
       entranceAligned: Boolean(entrance.available) }) : null,
     perimeter: Object.freeze({ offsetM: dims.hedgeOffsetM, line: hedgeLines[0], lines: hedgeLines, loops: hedgeLines.length,
       follows: 'outside contour of the union of the displayed rack polygons', plants: perimeter.length, sides: Object.freeze(sides),
-      species: Object.freeze(speciesCount), continuous: !entrance.available, gate: false, surveyLine: false, cornerPegs: false,
+      species: Object.freeze(speciesCount), continuous: !entrance.available, gate: Boolean(entryGate), surveyLine: false, cornerPegs: false,
       entrance: entrance.summary }),
+    // Woodland entry gate at the hedge opening (Demo 1 anchors only; null otherwise).
+    entryGate,
+    // Cleared extraction racks, one per displayed corridor of Core's read-out ([] without anchors or corridors).
+    rackStrips: Object.freeze(rackStrips),
+    // Wheel ruts along the access track when it runs onto a cleared rack (null otherwise).
+    trackRuts,
     // Outside grey crushed-stone access road from the farm lane to the woodland entrance (null without an entrance).
     accessRoad: entrance.available ? entrance.road : null,
     hedges: keptHedges,
@@ -2364,6 +2468,149 @@ function buildAccessRoad(road, groundAt, gravelTextures, rootGroup, ownGeometrie
     lengthM: r3(road.lengthM), line: road.line.map(([x, z]) => [r3(x), r3(z)]), triangles: idx.length / 3, mouthVerticesClipped: pulled });
 }
 
+// One box of the gate, coloured, tilted in its own vertical plane (tilt, radians about its depth axis), turned to yaw about
+// the vertical and centred at (x, y, scene z = -zM).
+function gateBox(w, h, d, colour, x, y, zM, yaw = 0, tilt = 0) {
+  const g = new BoxGeometry(w, h, d);
+  if (tilt) g.rotateZ(tilt);
+  if (yaw) g.rotateY(yaw);
+  g.translate(x, y, -zM);
+  return colourGeometry(g, () => colour);
+}
+
+// The entry gate as one vertex-coloured geometry: two timber posts set into the ground and two galvanised five-bar leaves
+// (rails, end stiles and a diagonal brace), each standing on the drawn ground at its own hinge.
+function buildEntryGate(gate, groundAt, material, rootGroup, ownGeometries) {
+  const G = SURROUND_ENTRY_GATE;
+  const wood = rgbOf(G.postColour), steel = rgbOf(G.galvanisedColour);
+  const parts = [];
+  for (const post of gate.posts) {
+    const height = G.postHeightM + G.postSinkM;
+    parts.push(gateBox(G.postSizeM, height, G.postSizeM, wood, post.xM, groundAt(post.xM, post.zM) - G.postSinkM + height / 2, post.zM));
+  }
+  for (const leaf of gate.leaves) {
+    const L = leaf.lengthM, H = G.leafHeightM;
+    // A box's length runs along local X; this yaw turns local X onto the leaf direction (scene z = -zM).
+    const yaw = Math.atan2(leaf.dirZ, leaf.dirX);
+    const at = (t) => ({ x: leaf.hingeXM + leaf.dirX * t, zM: leaf.hingeZM + leaf.dirZ * t });
+    const bottom = groundAt(leaf.hingeXM, leaf.hingeZM) + G.leafClearM;
+    const mid = at(L / 2);
+    for (let k = 0; k < G.bars; k++) {
+      const y = bottom + G.barHeightM / 2 + (k * (H - G.barHeightM)) / (G.bars - 1);
+      parts.push(gateBox(L, G.barHeightM, G.barDepthM, steel, mid.x, y, mid.zM, yaw));
+    }
+    for (const t of [G.barDepthM / 2, L - G.barDepthM / 2]) {
+      const p = at(t);
+      parts.push(gateBox(G.barDepthM, H, G.barDepthM, steel, p.x, bottom + H / 2, p.zM, yaw));
+    }
+    parts.push(gateBox(Math.hypot(L, H), G.barHeightM, G.barDepthM, steel, mid.x, bottom + H / 2, mid.zM, yaw, Math.atan2(H, L)));
+  }
+  const geo = mergeGeometries(parts, 'surround-entry-gate');
+  geo.computeBoundingSphere();
+  ownGeometries.push(geo);
+  const mesh = tagObject(new Mesh(geo, material), 'entry-gate');
+  mesh.name = 'surround-entry-gate';
+  rootGroup.add(mesh);
+  return Object.freeze({ drawn: true, posts: gate.posts.length, leaves: gate.leaves.length, xM: r3(gate.xM), zM: r3(gate.zM),
+    openAngleDeg: gate.openAngleDeg, look: gate.look, triangles: geo.attributes.position.count / 3 });
+}
+
+// Across profile of a cleared rack: [x, height offset, colour] from the west edge to the east edge. The edges and centre
+// line are Core's; the two ruts sit rutHalfGaugeM either side of Core's centre line when the strip is wide enough.
+function rackStripProfile(strip) {
+  const R = SURROUND_RACK_STRIP;
+  const floor = rgbOf(R.floorColour), edge = rgbOf(R.edgeColour), rut = rgbOf(R.rutColour);
+  const c = strip.centreXM, g = R.rutHalfGaugeM, w = R.rutWidthM / 2;
+  if (!(strip.westXM < c - g - w && c + g + w < strip.eastXM)) return [[strip.westXM, 0, edge], [c, 0, floor], [strip.eastXM, 0, edge]];
+  return [[strip.westXM, 0, edge], [c - g - w, 0, floor], [c - g, -R.rutDepthM, rut], [c - g + w, 0, floor], [c, 0, floor],
+    [c + g - w, 0, floor], [c + g, -R.rutDepthM, rut], [c + g + w, 0, floor], [strip.eastXM, 0, edge]];
+}
+
+// Every cleared rack as one vertex-coloured geometry on the stand floor (baseAt). Each strip runs over Core's full south to
+// north extent; over its last endEaseM at each end it eases down to the drawn field ground at the stand edge, so the access
+// track (which meets the stand edge on that ground) runs straight on into the gateway's cleared rack.
+function buildRackStrips(strips, baseAt, groundAt, material, rootGroup, ownGeometries) {
+  const R = SURROUND_RACK_STRIP;
+  const pos = [], col = [], idx = [];
+  for (const strip of strips) {
+    const profile = rackStripProfile(strip);
+    const rows = Math.max(1, Math.ceil((strip.northZM - strip.southZM) / R.rowStepM));
+    const first = pos.length / 3;
+    for (let j = 0; j <= rows; j++) {
+      const z = j === rows ? strip.northZM : strip.southZM + j * R.rowStepM;
+      const ease = sstep(0, R.endEaseM, Math.min(z - strip.southZM, strip.northZM - z));
+      for (const [x, dy, colour] of profile) {
+        const onFloor = baseAt(x, z) + R.liftM, atEdge = groundAt(x, z) + 0.035; // 0.035: the access track's own lift
+        const shade = 1 + (fbm(x / 1.7, z / 1.7, 911, 2) - 0.5) * 0.2;
+        pos.push(x, atEdge + (onFloor - atEdge) * ease + dy, -z);
+        col.push(toLinear(colour[0] * shade), toLinear(colour[1] * shade), toLinear(colour[2] * shade));
+      }
+    }
+    const k = profile.length;
+    for (let j = 0; j < rows; j++) for (let i = 0; i < k - 1; i++) {
+      const a = first + j * k + i, b = a + 1, c = a + k, d = c + 1;
+      idx.push(a, b, d, a, d, c); // upward-facing (x east, scene z = -zM)
+    }
+  }
+  if (idx.length === 0) return Object.freeze({ drawn: false, strips: 0, corridors: [], triangles: 0 });
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  geo.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  geo.name = 'surround-rack-strips';
+  ownGeometries.push(geo);
+  const mesh = tagObject(new Mesh(geo, material), 'rack-strips');
+  mesh.name = 'surround-rack-strips';
+  mesh.receiveShadow = true;
+  rootGroup.add(mesh);
+  return Object.freeze({ drawn: true, strips: strips.length, corridors: strips.map((r) => r.corridorId), surface: strips[0].surface,
+    entranceCorridor: (strips.find((r) => r.entrance) || {}).corridorId || null, triangles: idx.length / 3 });
+}
+
+// Two earth wheel ruts along the gravel access track (lane to gateway), at the same offsets from the track centre line as
+// the ruts of the cleared rack it runs onto, so they carry straight on through the gate.
+function buildTrackRuts(ruts, road, groundAt, material, rootGroup, ownGeometries) {
+  const R = SURROUND_RACK_STRIP;
+  const rut = rgbOf(R.rutColour);
+  const line = resample(road.line.map(([x, z]) => [x, z]), R.rowStepM, false);
+  line[line.length - 1] = road.line[road.line.length - 1].slice(); // end exactly where the cleared rack's ruts begin
+  const half = road.widthM / 2, w = ruts.widthM / 2;
+  const pos = [], col = [], idx = [];
+  for (const offset of ruts.offsetsM) {
+    const first = pos.length / 3;
+    line.forEach((p, s) => {
+      const a = line[Math.max(0, s - 1)], b = line[Math.min(line.length - 1, s + 1)];
+      const tl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, tx = (b[0] - a[0]) / tl, tz = (b[1] - a[1]) / tl;
+      for (const o of [offset - w, offset, offset + w]) {
+        const x = p[0] - tz * o, z = p[1] + tx * o;
+        const crown = 0.03 * (1 - (o / half) ** 2); // the track's own crown (buildAccessRoad)
+        const shade = 1 + (fbm(x / 1.7, z / 1.7, 913, 2) - 0.5) * 0.2;
+        pos.push(x, groundAt(x, z) + 0.035 + crown + R.trackRutLiftM, -z);
+        col.push(toLinear(rut[0] * shade), toLinear(rut[1] * shade), toLinear(rut[2] * shade));
+      }
+    });
+    for (let s = 0; s < line.length - 1; s++) for (let i = 0; i < 2; i++) {
+      const a = first + s * 3 + i, b = a + 1, c = a + 3, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  geo.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  geo.name = 'surround-track-ruts';
+  ownGeometries.push(geo);
+  const mesh = tagObject(new Mesh(geo, material), 'track-ruts');
+  mesh.name = 'surround-track-ruts';
+  mesh.receiveShadow = true;
+  rootGroup.add(mesh);
+  return Object.freeze({ drawn: true, ruts: ruts.offsetsM.length, offsetsM: ruts.offsetsM, runsOnto: ruts.runsOnto, triangles: idx.length / 3 });
+}
+
 export function buildSurroundLayer(layout, assets, options = {}) {
   const rootGroup = new Group();
   rootGroup.name = 'surround';
@@ -2493,6 +2740,13 @@ export function buildSurroundLayer(layout, assets, options = {}) {
   // (shared textures owned by the path / road assets; this layer owns only its material), otherwise plain stone grey.
   let accessRoad = null;
   if (layout.accessRoad) accessRoad = buildAccessRoad(layout.accessRoad, groundAt, options.gravelTextures || null, rootGroup, ownGeometries, ownMaterials, fp);
+  // Demo 1 only (Core's anchors): the entry gate, the wheel ruts on the track and the cleared extraction racks. They use the
+  // shared matte and lane materials, so each adds one geometry owned by this layer and no material.
+  const entryGate = layout.entryGate ? buildEntryGate(layout.entryGate, groundAt, assets.materials.matte, rootGroup, ownGeometries) : null;
+  const trackRuts = layout.trackRuts && layout.accessRoad
+    ? buildTrackRuts(layout.trackRuts, layout.accessRoad, groundAt, assets.materials.lane, rootGroup, ownGeometries) : null;
+  const rackStrips = layout.rackStrips && layout.rackStrips.length
+    ? buildRackStrips(layout.rackStrips, baseAt, groundAt, assets.materials.lane, rootGroup, ownGeometries) : null;
 
   const add = (mesh) => { if (mesh) { instancedMeshes.push(mesh); rootGroup.add(mesh); } };
   const placeSized = (dummy, it, y) => {
@@ -2565,10 +2819,13 @@ export function buildSurroundLayer(layout, assets, options = {}) {
       source: fp.source, outlines: fp.outlines.length, outsideBoundaryM: r3(fp.boundaryM) }),
     perimeterHedge: Object.freeze({ plants: perimeterPlants.length, sides: layout.perimeter.sides, species: layout.perimeter.species,
       offsetM: dims.hedgeOffsetM, loops: layout.perimeter.loops, follows: layout.perimeter.follows,
-      continuous: layout.perimeter.continuous, gate: false, surveyLine: false, cornerPegs: false, entrance: layout.perimeter.entrance,
+      continuous: layout.perimeter.continuous, gate: Boolean(entryGate), surveyLine: false, cornerPegs: false, entrance: layout.perimeter.entrance,
       // The hedge line is planned (plants, entrance) but drawn only as individual hedgerow trees and shrubs.
       drawnAs: 'individual trees and shrubs' }),
     accessRoad,
+    entryGate,
+    trackRuts,
+    rackStrips,
     hedgePlants: layout.hedges.length,
     hedgeLumpsDrawn: 0,
     trees: layout.trees.length,

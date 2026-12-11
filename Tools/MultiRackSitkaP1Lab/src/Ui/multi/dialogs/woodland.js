@@ -764,6 +764,18 @@ export function onWoodlandCancelDiscard() {
 // lastGood: the values of the last preview Core accepted (where an emptied number box returns on change).
 const demo1 = { options: null, form: null, track: demo1PreviewTracker(), timer: 0, wired: false, lastGood: null };
 
+// Core refuses a Demo 1 woodland whose planted racks would be narrower than 7 m (Year0RackClearance.Demo1MinRackWidthMm):
+// each rack must keep trees beside its cleared extraction racks. Core owns that rule; this only says it in plain words, with
+// the width and rack count the player chose when they are known. Every other refusal keeps store.js demo1RefusalText.
+export const DEMO1_MIN_RACK_WIDTH_TEXT = '7 m';
+export function demo1PlayerRefusalText(notice, options, request) {
+  if (!notice || notice.code !== 'ForestMakerRackCorridorsTooNarrow') return demo1RefusalText(notice, options);
+  const r = request || {};
+  const chosen = Number.isFinite(r.rackCount) && Number.isFinite(r.widthM) ? r.rackCount + ' racks across ' + r.widthM + ' m would be too narrow. ' : '';
+  return chosen + 'Each planted rack must be at least ' + DEMO1_MIN_RACK_WIDTH_TEXT + ' wide so trees can grow beside the cleared extraction racks. '
+    + 'Try a wider woodland or fewer racks.';
+}
+
 // '' and partial text read as NaN (never 0), so a cleared box is never rewritten while the player types (Repair 2, N4).
 function d1Number(id) {
   return demo1ParseEntry(byId(id).value);
@@ -1060,7 +1072,7 @@ function renderDemo1Preview() {
   byId('demo1-area').textContent = p ? Number(p.areaHa).toFixed(2) + ' ha' : '–';
   byId('demo1-trees').textContent = p ? Number(p.livingTrees).toLocaleString('en-GB') : '–';
   byId('demo1-summary').textContent = p ? demo1Summary(p) : (t.pending ? 'Updating the preview…' : '');
-  const refusal = t.refusal ? { message: demo1RefusalText(t.refusal, demo1.options) } : null;
+  const refusal = t.refusal ? { message: demo1PlayerRefusalText(t.refusal, demo1.options, demo1.form) } : null;
   const create = demo1CreateState(p, { busy: t.pending, refusal });
   const note = byId('demo1-note');
   const surround = p && p.surroundNote ? ' ' + p.surroundNote : '';

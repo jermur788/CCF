@@ -79,7 +79,13 @@ try {
     const tag = W + 'x' + L + '/' + n;
     ok(a && a.widthM === W && a.lengthM === L && a.rackEnds.length === n && a.setbackM === 2 && a.gateway.widthM === 4, tag + ' anchors: plot, racks, 2 m setback, 4 m gateway');
     ok(a && JSON.stringify(a.outerBoundary) === JSON.stringify([{ x: 0, y: 0 }, { x: W, y: 0 }, { x: W, y: L }, { x: 0, y: L }]), tag + ' outer boundary = the rectangle');
-    ok(a && a.gateway.centre.y === 0 && a.gateway.outwardDirection === 'South' && a.rackEnds[a.gateway.rackIndex].south.x === a.gateway.centre.x, tag + ' gateway on the south edge at its rack centre');
+    // Entrance gate / visible racks packet: CreateForRecipe puts the gateway on Core's chosen extraction corridor (not a rack
+    // centre), and the anchors carry Core's corridor read-out (one per interior rack boundary).
+    const corridors = (a && a.extractionCorridors) || [];
+    const gc = a && corridors.find((c) => c.corridorIndex === a.gateway.corridorIndex);
+    ok(a && a.gateway.centre.y === 0 && a.gateway.outwardDirection === 'South' && corridors.length === n - 1 && gc &&
+      a.gateway.centre.x === gc.centreXM && a.rackEnds[a.gateway.rackIndex].south.x !== a.gateway.centre.x,
+    tag + ' gateway on the south edge at extraction corridor ' + (gc && gc.corridorId) + ' x ' + (gc && gc.centreXM) + ' (rack centre ' + (a && a.rackEnds[a.gateway.rackIndex].south.x) + ')');
     // The rack polygons Core generated tile the same rectangle the anchors describe (same frame).
     const xs = p.racks.flatMap((r) => r.polygon.map((v) => v.xm)), zs = p.racks.flatMap((r) => r.polygon.map((v) => v.zm));
     ok(Math.min(...xs) === 0 && Math.max(...xs) === W && Math.min(...zs) === 0 && Math.max(...zs) === L, tag + ' rack polygons share the anchor frame');
@@ -97,24 +103,30 @@ try {
     const half = e.clearWidthM / 2;
     const inGate = layout.trees.filter((t) => Math.abs(t.xM - g.centre.x) < half + 0.5 && t.zM < 0 && t.zM > -(layout.perimeter.offsetM + 4));
     ok(inGate.length === 0 && layout.accessRoad.widthM === g.widthM, tag + ' no tree in the gateway; path is the gateway width');
+    // The real corridors: one cleared strip per corridor at Core's coordinates; the gate and the straight track on the gateway's corridor.
+    const cs = p.surroundAnchors.extractionCorridors;
+    const stripsMatch = layout.rackStrips.length === cs.length && cs.every((c, i) => ['westXM', 'eastXM', 'southZM', 'northZM', 'centreXM']
+      .every((k) => layout.rackStrips[i][k] === c[k]));
+    ok(stripsMatch && layout.entryGate && layout.accessRoad.line.every(([x]) => x === g.centre.x) && layout.trackRuts,
+      tag + ' surround: ' + layout.rackStrips.length + ' cleared racks at Core\'s corridors; gate and straight rutted track on x ' + g.centre.x);
   }
 
   // ---- cap and refusals -------------------------------------------------------------------------------------------------
   const big = (await preview({ widthM: 120, lengthM: 120, rackCount: 8, oakPercent: 0, beechPercent: 0, matureEdge: false, seed: 5 })).demo1;
   ok(big && big.overCap === true && big.livingTrees > 3000 && big.capMessage, '120 x 120 m is over the cap (' + (big && big.livingTrees) + ' trees): Create disabled');
-  const near = (await preview({ widthM: 120, lengthM: 100, rackCount: 6, oakPercent: 0, beechPercent: 0, matureEdge: false, seed: 5 })).demo1;
-  ok(near && near.nearCap === true && near.overCap === false, '120 x 100 m is near the cap (' + (near && near.livingTrees) + ' trees): calm note, Create allowed');
-  const narrow = (await preview({ widthM: 30, lengthM: 60, rackCount: 8, oakPercent: 0, beechPercent: 0, matureEdge: false, seed: 5 })).demo1;
-  // Repair 1 (finding 5): Core is offered a narrower gateway when 4 m does not fit, so the plan and the 2.5D surround keep
-  // Core's anchors (hedge, gateway and entrance path) for this supported narrow layout.
-  const na = narrow && narrow.surroundAnchors;
-  ok(na && na.gateway.widthM < 4 && na.gateway.widthM >= 2 && na.rackEnds.length === 8 && /narrower than the usual 4 m gateway/.test(narrow.surroundNote || ''),
-    '30 m / 8 racks: Core accepts a ' + (na && na.gateway.widthM) + ' m gateway (note: ' + (narrow && narrow.surroundNote) + ')');
-  if (na) {
-    const layout = surround.deriveSurroundLayout(narrow.racks.map((r) => ({ areaId: r.areaId, polygon: r.polygon })), undefined, { anchors: na });
-    ok(layout.anchors && layout.perimeter.entrance.available && Math.abs(layout.perimeter.entrance.centre.xM - na.gateway.centre.x) < 1e-3 &&
-      layout.accessRoad.widthM === na.gateway.widthM, '30 m / 8 racks: 2.5D surround uses the narrower Core gateway (no legacy fallback)');
-  }
+  // Cleared extraction racks remove the corridor stems (base 73bea944), so 120 x 100 m / 6 racks fell below the 2,500-tree
+  // note; 120 x 115 m / 3 racks stays within Core's 3,000 recipe cap and above 2,500 living trees.
+  const near = (await preview({ widthM: 120, lengthM: 115, rackCount: 3, oakPercent: 0, beechPercent: 0, matureEdge: false, seed: 5 })).demo1;
+  ok(near && near.nearCap === true && near.overCap === false, '120 x 115 m / 3 racks is near the cap (' + (near && near.livingTrees) + ' trees): calm note, Create allowed');
+  // The owner kept Core's 7 m minimum planted-rack refusal (base 73bea944): 30 m split into 8 racks is refused, with a code the
+  // page turns into plain words (woodland.js demo1PlayerRefusalText).
+  const narrow = await http('api/multi/woodland/preview', { demo1: { widthM: 30, lengthM: 60, rackCount: 8, oakPercent: 0, beechPercent: 0, matureEdge: false, seed: 5 } });
+  ok(narrow.status === 409 && narrow.payload.refusal.code === 'ForestMakerRackCorridorsTooNarrow' && /7\.0 m/.test(narrow.payload.refusal.message),
+    '30 m / 8 racks: Core refuses with ForestMakerRackCorridorsTooNarrow (' + (narrow.payload && narrow.payload.refusal && narrow.payload.refusal.message) + ')');
+  const five = await http('api/multi/woodland/preview', { demo1: { widthM: 34, lengthM: 60, rackCount: 5, oakPercent: 0, beechPercent: 0, matureEdge: false, seed: 5 } });
+  const fiveOk = await http('api/multi/woodland/preview', { demo1: { widthM: 35, lengthM: 60, rackCount: 5, oakPercent: 0, beechPercent: 0, matureEdge: false, seed: 5 } });
+  ok(five.status === 409 && five.payload.refusal.code === 'ForestMakerRackCorridorsTooNarrow' && fiveOk.status === 200 && fiveOk.payload.demo1,
+    '5 racks: 34 m refused, 35 m accepted (7 m minimum planted rack)');
   const nine = await http('api/multi/woodland/preview', { demo1: { widthM: 60, lengthM: 80, rackCount: 9, oakPercent: 0, beechPercent: 0, matureEdge: false, seed: 5 } });
   ok(nine.status === 409 && nine.payload.refusal.code === 'ForestMakerLaneCountOutOfRange', '9 racks: Core refuses with ForestMakerLaneCountOutOfRange (the page shows "Racks must be between 2 and 8.")');
   const bad = await http('api/multi/woodland/preview', { demo1: { widthM: 20, lengthM: 60, rackCount: 3, seed: 1 } });
@@ -133,7 +145,14 @@ try {
     cp.recipe.oakPercent === 20 && cp.recipe.beechPercent === 20 && cp.recipe.surroundAnchors && cp.recipe.surroundAnchors.rackEnds.length === 3,
   'created recipe: Demo 1 rectangular, Age 25, 60/20/20, anchors attached');
   const view = (await http('api/multi/view')).payload;
-  ok(view && view.recipe && view.recipe.surroundAnchors && view.recipe.surroundAnchors.gateway.rackIndex === 1, 'api/multi/view carries the anchors (gateway on rack 2 of 3)');
+  const va = view && view.recipe && view.recipe.surroundAnchors;
+  ok(va && va.gateway.corridorIndex === 0 && va.gateway.rackIndex === 0 && va.gateway.centre.x === va.extractionCorridors[0].centreXM,
+    'api/multi/view carries the anchors (gateway on corridor 1 of 2, between racks 1 and 2)');
+  // The corridors the 2.5D view draws are exactly the engine read-out the stand view reports (stage4.extractionCorridors).
+  const s4 = view && view.stage4;
+  ok(s4 && Array.isArray(s4.extractionCorridors) && s4.extractionCorridors.length === 2 &&
+    JSON.stringify(s4.extractionCorridors) === JSON.stringify(va.extractionCorridors),
+  'stage4.extractionCorridors === recipe.surroundAnchors.extractionCorridors: ' + JSON.stringify(s4 && s4.extractionCorridors));
   const ma1 = await http('api/multi/woodland/new', { fence: fenceOf(view.view), choice: 'ma-1', economyEnabled: false, confirmDiscardUnsaved: true });
   ok(ma1.payload && !ma1.payload.refusal && !(ma1.payload.recipe && ma1.payload.recipe.surroundAnchors), 'other woodlands carry no anchors (unchanged payload)');
   exitCode = failed === 0 ? 0 : 1;

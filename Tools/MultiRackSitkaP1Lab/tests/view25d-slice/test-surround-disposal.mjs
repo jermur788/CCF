@@ -89,6 +89,45 @@ const rectArea = (id, x0, z0 = 0, side = 40) => ({ areaId: id, extent: { minXM: 
   late.dispose();
 }
 
+// ---- 1b. Demo 1 layer with Core's anchors and extraction corridors (entrance gate / visible racks packet) ---------------
+// The same layer plus three geometries, each with a one-line reason; no new material, texture or instanced mesh (the gate
+// uses the shared matte material, the ruts and strips the shared lane material).
+{
+  const W = 60, L = 80, n = 3, s = 2;
+  const rect = (w, so, e, no) => [{ x: w, y: so }, { x: e, y: so }, { x: e, y: no }, { x: w, y: no }];
+  const corridors = [20, 40].map((c, i) => ({ corridorIndex: i, corridorId: 'ER-00' + (i + 1), westAreaId: 'MA-' + 'ABC'[i], eastAreaId: 'MA-' + 'ABC'[i + 1],
+    centreXM: c, westXM: c - 2, eastXM: c + 2, southZM: 0, northZM: L, widthM: 4 }));
+  const anchors = { source: 'engine:RectangularSurroundAnchors', widthM: W, lengthM: L, rackCount: n, setbackM: s,
+    outerBoundary: rect(0, 0, W, L), hedgerowSetbackOutline: rect(-s, -s, W + s, L + s),
+    gateway: { rackIndex: 0, corridorIndex: 0, centre: { x: 20, y: 0 }, widthM: 4, depthM: s, outwardDirection: 'South', outwardUnitNormal: { x: 0, y: -1 } },
+    rackEnds: [10, 30, 50].map((x, i) => ({ rackIndex: i, south: { x, y: 0 }, north: { x, y: L } })), extractionCorridors: corridors };
+  const areas = [0, 1, 2].map((i) => ({ ...rectArea('MA-' + 'ABC'[i], i * 20, 0, 20), polygon: P([[i * 20, 0], [i * 20 + 20, 0], [i * 20 + 20, L], [i * 20, L]]) }));
+  const assets = createSurroundAssets();
+  const shared = assets.resources();
+  [...shared.geometries, ...shared.materials].forEach(watch);
+  const layer = buildSurroundLayer(deriveSurroundLayout(areas, undefined, { anchors }), assets);
+  const own = layer.resources();
+  const ownList = [...own.geometries, ...own.materials, ...own.textures, ...own.instancedMeshes];
+  ownList.forEach(watch);
+  // 6 geometries: ground + lane (as before), access-road (the anchored entrance's track, as before for any entrance),
+  //   entry-gate (new: the two posts and two open leaves), track-ruts (new: wheel ruts on the track), rack-strips (new: one
+  //   merged strip mesh for every cleared corridor). 2 materials: ground + the access road's own gravel material (as before).
+  ok(own.geometries.map((g) => g.name).join(',') === 'surround-ground,surround-lane,surround-access-road,surround-entry-gate,surround-track-ruts,surround-rack-strips' &&
+    own.materials.length === 2 && own.textures.length === 1 && own.instancedMeshes.length === 10,
+  `anchored layer owns 6 geometries (+ entry gate, track ruts, rack strips), 2 materials, 1 texture, ${own.instancedMeshes.length} instanced meshes`);
+  const r = reachable(layer.rootGroup);
+  const tracked = new Set([...shared.geometries, ...shared.materials, ...ownList]);
+  ok([...r.geometries, ...r.materials, ...r.textures, ...r.instanced].every((x) => tracked.has(x)) &&
+    r.materials.has(assets.materials.matte) && r.materials.has(assets.materials.lane),
+  'gate / ruts / strips use only the shared matte and lane materials; every reachable resource is tracked');
+  layer.dispose();
+  layer.dispose();
+  ok(countsOf(ownList).every((k) => k === 1) && countsOf([...shared.geometries, ...shared.materials]).every((k) => k === 0),
+    `anchored layer dispose (twice) releases each of its ${ownList.length} resources exactly once; shared assets untouched`);
+  assets.dispose();
+  ok(countsOf([...shared.geometries, ...shared.materials]).every((k) => k === 1), 'shared matte / lane materials released exactly once with the assets');
+}
+
 // ---- 2. Rebuild cycles leave nothing live -----------------------------------------------------------------------------
 {
   const assets = createSurroundAssets();

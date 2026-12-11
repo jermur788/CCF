@@ -540,7 +540,7 @@ internal sealed partial class PlayerApi
         return new MultiProjectedStage4Dto(
             stage4.SessionId, stage4.EcologicalYear, stage4.PlanStateRevision, stage4.Source, stage4.Models,
             Array.AsReadOnly(compactAreas), stage4.PendingPrunes, stage4.ApprovedPrunes, TailOf(stage4.PruneLog, pruneLogCap), stage4.JayWindstorms,
-            stage4.DeadwoodLifecycle);
+            stage4.DeadwoodLifecycle, stage4.ExtractionCorridors);
     }
 
     // Send the exact envelope bytes and share the same limit headers on success and refusal.
@@ -1352,7 +1352,9 @@ internal sealed partial class PlayerApi
         IReadOnlyList<MultiAreaPruneOrder> ApprovedPrunes,
         IReadOnlyList<MultiAreaPruneRecord> PruneLog,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JayWindstormsReadout? JayWindstorms,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiAreaDeadwoodLifecycleReadout? DeadwoodLifecycle = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MultiAreaDeadwoodLifecycleReadout? DeadwoodLifecycle = null,
+        // Demo 1 extraction corridors, kept whole on large stands: a few small records that the 2.5D view draws as cleared racks.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<MultiAreaExtractionCorridor>? ExtractionCorridors = null);
 
     private sealed record MultiCompetitionPayload(object View,
         object Scenes, string AreaId, PlayerCompetitionReport? Competition,
