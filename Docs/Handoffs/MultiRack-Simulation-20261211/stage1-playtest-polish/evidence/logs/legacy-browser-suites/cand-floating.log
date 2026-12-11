@@ -1,0 +1,18 @@
+floating-tutorial-ux · Chromium 156.0.8078.79 for Linux Mint · node v26.15.0 · lesson 01-reading-releasing
+PASS [1920x1080 G2] before a lesson starts, no element carries the highlight
+PASS [1920x1080 G1] before a lesson starts, the floating card is hidden (data-tutorial-active="false")
+PASS [1920x1080 G4] srv-1920x1080 server stopped cleanly on SIGINT with empty stderr
+FAIL [1920x1080 FATAL] Timeout waiting for step observe
+PASS [1280x720 G2] before a lesson starts, no element carries the highlight
+PASS [1280x720 G1] before a lesson starts, the floating card is hidden (data-tutorial-active="false")
+PASS [1280x720 G4] srv-1280x720 server stopped cleanly on SIGINT with empty stderr
+FAIL [1280x720 FATAL] Timeout waiting for step observe
+GATE [1920x1080] G2: PASS (1 pass / 0 fail)
+GATE [1920x1080] G1: PASS (1 pass / 0 fail)
+GATE [1920x1080] G4: PASS (1 pass / 0 fail)
+GATE [1920x1080] FATAL: FAIL (0 pass / 1 fail)
+GATE [1280x720] G2: PASS (1 pass / 0 fail)
+GATE [1280x720] G1: PASS (1 pass / 0 fail)
+GATE [1280x720] G4: PASS (1 pass / 0 fail)
+GATE [1280x720] FATAL: FAIL (0 pass / 1 fail)
+RESULT FAIL — 6 pass / 2 fail

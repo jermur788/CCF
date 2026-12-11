@@ -1,0 +1,52 @@
+fatal: ambiguous argument 'HEAD': unknown revision or path not in the working tree.
+Use '--' to separate paths from revisions, like this:
+'git <command> [<revision>...] -- [<file>...]'
+tutorial-polish run 2026-12-11T18:22:08Z · HEAD HEAD · node v26.15.0 · Chromium 156.0.8078.79 for Linux Mint
+SERVER [1920x1080/main] started pid 249466 (capability URL withheld)
+SHOT intro-page2-no-loop-arrow-1920x1080.png
+SHOT after-intro-dismissal-1920x1080.png
+FAIL [1920x1080] G0 Painted introduction: page 2 without the loop arrow, clean dismissal, controls usable: page 2: shown=true, painting box=true, decoded=true, complete=true, natural=2560x1440 (want 2560x1440), src=data:image/webp;base64…, svg=0, path=0, polygon=0, .over=0, steps=5 | after Begin: intro open=false, open dialogs=[], alert="", busy=false, blank start=true, buttons woodland-open:ok saves-open:ok start-guided:ok | Saves opened/closed=true/true, New opened/closed=false/false | errors=0+0, CSP=0+0, 404/5xx=0+0
+SHOT learn-start-choice-1920x1080.png
+FAIL [1920x1080] G1 Begin opens the Starting Menu directly (no pagination): open=true, title="Where would you like to begin?", guided=true, tiles=Woodland Builder / Load Saved Woodland / Just Show Me the Controls / Encyclopedia, page counter=false, Next=false, Back=false, "Page N of M" text=false, focus after Begin=start-guided (now demo1-cancel), in viewport=true, overflow=false; errors=0, CSP=0, 404/5xx=0
+FAIL [1920x1080] RUN driver completed: page error: TypeError: Cannot read properties of undefined (reading 'prompt')
+    at s (<anonymous>:2:99)
+    at <anonymous>:3:66
+FAIL [1920x1080] tutorial polish (main): 0/3 gates
+SERVER [1920x1080/main] stopped, scratch removed
+SERVER [1920x1080/recovery] started pid 250062 (capability URL withheld)
+SHOT intro-page2-no-loop-arrow-1920x1080.png
+FAIL [1920x1080] RUN driver completed: timed out waiting for Step 1 retry after an injected guard refusal | alert=⛔ BLOCKINGRefused by the local page server: Tutorial woodlandinjected by the tutorial-polish recovery test (HTTP 409)The request did not reach the engine.Re-read current state× Dismiss◷ History
+FAIL [1920x1080] tutorial polish (recovery): 0/1 gates
+SERVER [1920x1080/recovery] stopped, scratch removed
+SERVER [1920x1080/slowboot] started pid 250668 (capability URL withheld)
+SHOT intro-page2-no-loop-arrow-1920x1080.png
+SHOT slowboot-intime-pending-1920x1080.png
+SHOT slowboot-intime-step1-1920x1080.png
+SHOT intro-page2-no-loop-arrow-1920x1080.png
+SHOT slowboot-pending-1920x1080.png
+SHOT slowboot-timeout-1920x1080.png
+FAIL [1920x1080] G5 Start Guided Tutorial chosen during a slow start-up read (in-time release creates it from the first click; 30 s timeout, recovery, one create): SUB-CASE 1 in-time release (load 1, fresh session): reads held=1 | pending 1.5 s after the choice: woodland read=false, dock active=true, card=pending, loading note shown/top=true/true "Setting up the tutorial woodland…" (status), retry shown=false, POSTs=0 -> ok | released 2022 ms after the choice (want < 30000), no further click; starter drawn=false at null ms (want < 30000); woodland/new POSTs while held=0, after release (+2 s)=1 (want 1); retry-button frames=0, wait-note frames=0, loading-note frames=178, woodland dialog visible frames=0; after: step=camera, crowns=0, racks=2, seed=20261130, retry=false, loading note=false, wait note=false; starter observed=false; no-second-create window 0 ms from that moment (want >= 2000), POST count at observation=1, min/max over 0 samples=null/null (want 1/1) -> NO; load 1 audit: errors=0, CSP=0, 404/5xx=0, other 4xx=0, 400/409 console=0 -> NO || between: non-starter woodland (HTTP 200, seed 20261131), tutorial progress cleared=true, about:blank, second page load; between audit (kept): errors=0, CSP=0, 404/5xx=0, other 4xx=0, 400/409 console=0 -> ok || SUB-CASE 2 timeout + recovery (load 2): start-up reads held=1 | pending 1.5 s after the choice: woodland read=false, busy=true, dialog still open=false, dock active=true, card=pending, loading note shown/top=true/true "Setting up the tutorial woodland…" (status), retry shown=false, POSTs=0 -> ok | timeout: wait note after 30125 ms (want >= 30000), read still held (woodland read=false), card=expired, note shown=true (alert), loading note gone=true, button "Create the starter woodland" shown/top/enabled=true/true/true, POSTs=0 -> ok | recovery click (read still held): card=pending, loading shown=true, POSTs=0 -> ok | woodland/new POSTs while held=0, after release (+2 s from the starter)=1; starter drawn within 60 s=false; starter observed=false; no-second-create window 0 ms from that moment (want >= 2000), POST count at observation=1, min/max over 0 samples=null/null (want 1/1) -> NO; after: step=camera, crowns=0, racks=2, seed=20261130, retry=false, wait note=false -> NO | loading-note frames=1860, woodland dialog visible frames=0; load 2 audit: errors=0, CSP=0, 404/5xx=0, other 4xx=0, 400/409 console=0 || CUMULATIVE audit, both page loads, nothing discarded: errors=0, CSP=0, 404/5xx=0, other 4xx=0, 400/409 console=0 -> ok
+FAIL [1920x1080] tutorial polish (slowboot): 0/1 gates
+SERVER [1920x1080/slowboot] stopped, scratch removed
+SERVER [1280x720/main] started pid 251802 (capability URL withheld)
+FAIL [1280x720] G0 Painted introduction: page 2 without the loop arrow, clean dismissal, controls usable: page 2: shown=true, painting box=true, decoded=true, complete=true, natural=2560x1440 (want 2560x1440), src=data:image/webp;base64…, svg=0, path=0, polygon=0, .over=0, steps=5 | after Begin: intro open=false, open dialogs=[], alert="", busy=false, blank start=true, buttons woodland-open:ok saves-open:ok start-guided:ok | Saves opened/closed=true/true, New opened/closed=false/false | errors=0+0, CSP=0+0, 404/5xx=0+0
+FAIL [1280x720] G1 Begin opens the Starting Menu directly (no pagination): open=true, title="Where would you like to begin?", guided=true, tiles=Woodland Builder / Load Saved Woodland / Just Show Me the Controls / Encyclopedia, page counter=false, Next=false, Back=false, "Page N of M" text=false, focus after Begin=start-guided (now demo1-cancel), in viewport=true, overflow=false; errors=0, CSP=0, 404/5xx=0
+FAIL [1280x720] RUN driver completed: page error: TypeError: Cannot read properties of undefined (reading 'prompt')
+    at s (<anonymous>:2:99)
+    at <anonymous>:3:66
+FAIL [1280x720] tutorial polish (main): 0/3 gates
+SERVER [1280x720/main] stopped, scratch removed
+SERVER [1280x720/recovery] started pid 252073 (capability URL withheld)
+FAIL [1280x720] RUN driver completed: timed out waiting for Step 1 retry after an injected guard refusal | alert=⛔ BLOCKINGRefused by the local page server: Tutorial woodlandinjected by the tutorial-polish recovery test (HTTP 409)The request did not reach the engine.Re-read current state× Dismiss◷ History
+FAIL [1280x720] tutorial polish (recovery): 0/1 gates
+SERVER [1280x720/recovery] stopped, scratch removed
+SERVER [1280x720/slowboot] started pid 252332 (capability URL withheld)
+SHOT slowboot-intime-pending-1280x720.png
+SHOT slowboot-intime-step1-1280x720.png
+SHOT slowboot-pending-1280x720.png
+SHOT slowboot-timeout-1280x720.png
+SHOT slowboot-tutorial-start-1280x720.png
+FAIL [1280x720] G5 Start Guided Tutorial chosen during a slow start-up read (in-time release creates it from the first click; 30 s timeout, recovery, one create): SUB-CASE 1 in-time release (load 1, fresh session): reads held=1 | pending 1.5 s after the choice: woodland read=false, dock active=true, card=pending, loading note shown/top=true/true "Setting up the tutorial woodland…" (status), retry shown=false, POSTs=0 -> ok | released 1997 ms after the choice (want < 30000), no further click; starter drawn=false at null ms (want < 30000); woodland/new POSTs while held=0, after release (+2 s)=1 (want 1); retry-button frames=0, wait-note frames=0, loading-note frames=172, woodland dialog visible frames=0; after: step=camera, crowns=0, racks=2, seed=20261130, retry=false, loading note=false, wait note=false; starter observed=false; no-second-create window 0 ms from that moment (want >= 2000), POST count at observation=1, min/max over 0 samples=null/null (want 1/1) -> NO; load 1 audit: errors=0, CSP=0, 404/5xx=0, other 4xx=0, 400/409 console=0 -> NO || between: non-starter woodland (HTTP 200, seed 20261131), tutorial progress cleared=true, about:blank, second page load; between audit (kept): errors=0, CSP=0, 404/5xx=0, other 4xx=0, 400/409 console=0 -> ok || SUB-CASE 2 timeout + recovery (load 2): start-up reads held=1 | pending 1.5 s after the choice: woodland read=false, busy=true, dialog still open=false, dock active=true, card=pending, loading note shown/top=true/true "Setting up the tutorial woodland…" (status), retry shown=false, POSTs=0 -> ok | timeout: wait note after 30093 ms (want >= 30000), read still held (woodland read=false), card=expired, note shown=true (alert), loading note gone=true, button "Create the starter woodland" shown/top/enabled=true/true/true, POSTs=0 -> ok | recovery click (read still held): card=pending, loading shown=true, POSTs=0 -> ok | woodland/new POSTs while held=0, after release (+2 s from the starter)=1; starter drawn within 60 s=false; starter observed=false; no-second-create window 0 ms from that moment (want >= 2000), POST count at observation=1, min/max over 0 samples=null/null (want 1/1) -> NO; after: step=camera, crowns=0, racks=2, seed=20261130, retry=false, wait note=false -> NO | loading-note frames=1861, woodland dialog visible frames=0; load 2 audit: errors=0, CSP=0, 404/5xx=0, other 4xx=0, 400/409 console=0 || CUMULATIVE audit, both page loads, nothing discarded: errors=0, CSP=0, 404/5xx=0, other 4xx=0, 400/409 console=0 -> ok
+FAIL [1280x720] tutorial polish (slowboot): 0/1 gates
+SERVER [1280x720/slowboot] stopped, scratch removed
+OVERALL FAIL

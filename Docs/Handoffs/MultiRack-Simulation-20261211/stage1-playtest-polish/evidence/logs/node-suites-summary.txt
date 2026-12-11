@@ -1,0 +1,13 @@
+HEAD 4113e60b791af106d7f9e23f840fa21206780619 · node v26.15.0 · dotnet 8.0.133
+exit=0 tests/tutorial-s1-50yr/stages.test.mjs | PASS tutorial-s1-50yr: 21 assertion groups
+exit=0 tests/tutorial-ch3/chapter3.test.mjs | PASS chapter3: 19 assertion groups
+exit=0 tests/tutorial-planting/chapter2.test.mjs | 52 tutorial-planting assertions PASS
+exit=0 tests/candidate-cycling/candidate-cycling.test.mjs | candidate-cycling: 76 passed, 0 failed
+exit=0 tests/time-safety-shortcuts/time-safety-shortcuts.test.mjs | time-safety-shortcuts: 44 passed, 0 failed
+exit=0 tests/inspect-focus/inspect-focus.test.mjs | inspect-focus: 14 checks PASS
+exit=0 tests/inspect-stand-clarity/inspect-stand-clarity.test.mjs | inspect-stand-clarity: 44 checks PASS
+exit=0 tests/playtest-ch1-ch2-fixes/fixes.test.mjs | PASS — Chapter 1–2 playtest static contracts (2.1–2.6)
+exit=0 tests/theme/theme.test.mjs | PASS 26 checks
+exit=0 tests/encyclopedia/encyclopedia.test.mjs | ENCYCLOPEDIA-TEST-SUMMARY checks=29 failed=0
+exit=0 tests/intro-three-page/check-intro-contract.mjs | INTRO-CONTRACT-SUMMARY checks=142 failed=0
+exit=0 tests/stage1-playtest-polish/stage1-polish.test.mjs | stage1-polish: 11 passed, 0 failed

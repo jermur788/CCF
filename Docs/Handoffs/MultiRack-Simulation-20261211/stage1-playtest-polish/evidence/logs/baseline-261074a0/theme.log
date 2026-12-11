@@ -1,0 +1,44 @@
+ok - store.js: DEFAULT_THEME mist-ink, THEMES in menu order, storage key ccf-theme
+ok - each stored scheme (all four) applies to documentElement and the select at boot
+ok - change event applies each of the four schemes and writes localStorage ccf-theme
+ok - unknown id selected falls back to mist-ink
+ok - unset localStorage falls back to mist-ink without throwing
+ok - unknown localStorage falls back to mist-ink without throwing
+ok - empty-string localStorage falls back to mist-ink without throwing
+ok - throwing localStorage falls back to mist-ink without throwing
+ok - absent localStorage falls back to mist-ink without throwing
+ok - throwing or absent localStorage on save still applies every scheme, no exception
+ok - import without #theme-select does not throw
+ok - import with no document at all does not throw
+ok - CSS: :root (dark-graphite) and spruce-forest blocks are byte-for-byte unchanged
+ok - CSS: shared mist-ink/ink block has the complete ten-token chrome set with the handoff values
+ok - CSS: no scheme redefines accent/status tokens; panels stay dark (single color-scheme: dark)
+ok - CSS: floating bar tokens (dark schemes unchanged, mist-ink 97%, ink 86%, edge from --edge)
+ok - CSS: map surround defaults equal the old dark values; mist-ink and ink override every surround token
+ok - CSS: the stand viewport, Map Key swatches, inspector and Work Plan surfaces read theme tokens
+ok - CSS: Newsreader for headings/readings, Figtree for body/controls, real fallback stacks, no font URL
+ok - CSS: intro headings/eyebrows inherit the intro Figtree (scoped after the workspace rules); intro Newsreader classes untouched
+ok - CSS: theme comment names :root as the baseline and Mist & Ink as the shipped default
+ok - fonts: intro.js exports ensureBundledFonts; main.js imports it and calls it once at boot, not awaited
+ok - fonts: loader fetches three faces once, caches, and resolves (never throws) on 404, network error or no FontFace
+
+WCAG contrast (need >= 4.5; --faint on panel-3 is printed only, see the exemption note in this file)
+mist-ink       --text  #EEF3E6  page=16.56  top=14.50  panel=12.54  panel-2=10.97  panel-3=9.12
+mist-ink       --muted #C9D6C9  page=12.42  top=10.88  panel=9.40  panel-2=8.22  panel-3=6.84
+mist-ink       --faint #8FA39A  page=7.01  top=6.14  panel=5.31  panel-2=4.64  panel-3=3.86*
+ink            --text  #EEF3E6  page=16.56  top=14.50  panel=12.54  panel-2=10.97  panel-3=9.12
+ink            --muted #C9D6C9  page=12.42  top=10.88  panel=9.40  panel-2=8.22  panel-3=6.84
+ink            --faint #8FA39A  page=7.01  top=6.14  panel=5.31  panel-2=4.64  panel-3=3.86*
+dark-graphite  --text  #e2ecf7  page=15.34  top=14.21  panel=13.10  panel-2=11.83  panel-3=10.44
+dark-graphite  --muted #b6c6d8  page=10.52  top=9.75  panel=8.99  panel-2=8.12  panel-3=7.16
+dark-graphite  --faint #8fa4ba  page=7.15  top=6.62  panel=6.10  panel-2=5.51  panel-3=4.86
+spruce-forest  --text  #e0eee5  page=15.22  top=14.17  panel=13.15  panel-2=11.95  panel-3=10.40
+spruce-forest  --muted #b3c8ba  page=10.32  top=9.61  panel=8.92  panel-2=8.10  panel-3=7.05
+spruce-forest  --faint #8ba495  page=6.81  top=6.34  panel=5.88  panel-2=5.34  panel-3=4.65
+minimum asserted ratio: 4.64   (* = exempt, not asserted)
+
+ok - WCAG AA contrast >= 4.5:1 for text/muted/faint on every chrome background, all four schemes (faint on panel-3 exempt for mist-ink/ink only)
+ok - multi.html: single gate script, <html data-theme="mist-ink">, #theme-select with the four schemes in order in Settings & Controls (not the status bar)
+ok - CSS declarations: full-width .theme-select in Settings & Controls, status pill flex + nowrap items unchanged (structural only, not rendered)
+
+PASS 26 checks

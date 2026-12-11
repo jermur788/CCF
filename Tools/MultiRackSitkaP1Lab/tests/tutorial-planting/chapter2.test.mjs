@@ -426,9 +426,13 @@ function staticSuite() {
   const observe = ch1('observe');
   assert.equal(observe.title, 'Observe Your Woodland & Read Stand Numbers');
   assert.equal(observe.prompt, 'Check the stand numbers and select a tree.');
-  assert.ok(observe.note.includes('Look across the woodland from above to get a feel for how crowded the canopy is and check the top bar for your baseline Average DBH and Basal Area.'));
-  assert.ok(observe.how.includes('Make sure the Woodland lens is active, check the baseline numbers in the top bar, then click any tree on the map.'));
-  assert.ok(/Use \+ or the scroll wheel to zoom in, and the pan pad to look around/.test(observe.note), 'Step 1 names both ways to zoom and introduces the pan pad');
+  // Stage 1 playtest polish 2026-12-11: Step 2 is three paragraphs (zoom and pan, the lens, the status bar), names the + / -
+  // zoom keys and no longer asks the player to make sure the Woodland lens is active.
+  assert.ok(observe.note.includes('Look across the woodland from above to see how crowded the canopy is.'));
+  assert.ok(observe.note.includes('The status bar at the top left holds your baseline. Avg diameter (cm) is the average trunk width'));
+  assert.ok(observe.how.includes('Check the baseline numbers in the top bar, then click any tree on the map.'));
+  assert.ok(!/Make sure the Woodland lens is active/.test(observe.how + observe.note), 'Step 2 no longer asks for the Woodland lens');
+  assert.ok(/Press \+ to zoom in and - to zoom out \(or roll the scroll wheel\), and use the pan pad/.test(observe.note), 'Step 2 names the zoom keys, the wheel and the pan pad');
   assert.deepEqual(CHAPTER1.steps.filter((s) => s.title !== undefined).map((s) => s.id), ['observe'], 'only the observe step has a title');
   ok('Chapter 1 Step 1 copy: title, prompt, zoom and pan instructions; no "walk the plot"');
 
@@ -467,16 +471,28 @@ function staticSuite() {
   ok('Overlays spotlight survives the next-action suppression inline and Escape clears it');
 
   // Locked key map 2026-12-10: E is "next rack" now, so the copy names the pan pad and W A S D instead of a W/N/S/E key list.
-  assert.ok(observe.how.includes('Use the pan pad (or W A S D) to look around both racks.'),
+  assert.ok(/use the pan pad \(or W A S D\) to look around both racks\./i.test(observe.how),
     'observe how names the pan controls and both racks');
+  // Stage 1 playtest polish 2026-12-11: the Overlays (G) and candidate-halo passage moved out of the inspect step into its own
+  // step right after it; the inspect step now says the competitors 1–5 show on the map and in the right-hand panel.
   const treesNote = ch1('trees').note;
-  assert.ok(/candidate halos/.test(treesNote) && /Show Crop Candidates/.test(treesNote) && /Show Habitat Candidates/.test(treesNote),
-    'trees note names candidate halos and the Overlays filters that draw them');
-  assert.ok(/numbered competitor marks/.test(treesNote) && /Crop Tree while it is selected/.test(treesNote),
-    'trees note names numbered competitor marks and when they draw');
-  assert.ok(/same view/.test(treesNote) && !/Trees lens|Trees is the/.test(treesNote), 'trees note keeps every mark in the one Woodland view');
+  assert.ok(/numbered 1 to 5 around it on the map/.test(treesNote) && /right-hand panel/.test(treesNote),
+    'trees note says the competitors 1–5 show around the tree on the map and in the right-hand panel');
+  assert.ok(!/candidate halos|Show Crop Candidates/.test(treesNote), 'the Overlays passage is no longer in the inspect step');
+  assert.ok(/same Woodland view|one Woodland view/.test(treesNote) && !/Trees lens|Trees is the/.test(treesNote), 'trees note keeps every mark in the one Woodland view');
   assert.ok(!/lens bar/.test(ch1('trees').how) && ch1('trees').spotlight === 'tree-tab', 'inspect step has no lens switch and points at the Tree tab');
-  ok('Observe names the pan pad; the inspect step names candidate halos and numbered competitor marks in the Woodland view');
+  const overlaysStep = ch1('overlays');
+  assert.equal(CHAPTER1.steps.indexOf(overlaysStep), CHAPTER1.steps.indexOf(ch1('trees')) + 1, 'the Overlays step comes right after the inspect step');
+  assert.ok(/candidate halos/.test(overlaysStep.note) && /Show Crop Candidates/.test(overlaysStep.note) && /Show Habitat Candidates/.test(overlaysStep.note) &&
+    /\(or press G\)/.test(overlaysStep.note), 'Overlays step names candidate halos, both filters and G');
+  assert.ok(/numbered competitor marks/.test(overlaysStep.note) && /Crop Tree while it is selected/.test(overlaysStep.note),
+    'Overlays step names numbered competitor marks and when they draw');
+  assert.ok(/Esc/.test(overlaysStep.how) && /×/.test(overlaysStep.how) && /click outside it on the map/.test(overlaysStep.how),
+    'Overlays step says Esc, × or a click outside closes the box');
+  assert.ok(/turning on Show Crop Candidates turns Show Habitat Candidates off/.test(overlaysStep.note) && /press Tab/.test(overlaysStep.note),
+    'Overlays step says the switches are one-at-a-time and Tab steps through the candidates');
+  assert.equal(overlaysStep.kind, 'read');
+  ok('Observe names the pan pad; the inspect step names competitors 1–5; the Overlays step names candidate halos, G, Esc / × / outside click and Tab');
 
   assert.ok(runner.includes("{ id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step))"), 'card headline uses stepHeadline');
   assert.ok(/const text = step \? step\.prompt : ''/.test(runner), 'top-bar prompt keeps rendering step.prompt');

@@ -1,0 +1,868 @@
+{
+  "task": "MULTI-2D Stage 1 playtest polish",
+  "mode": "measure",
+  "startedUtc": "2026-12-11T18:32:32.006Z",
+  "viewports": {
+    "1920x1080": {
+      "vp": "1920x1080",
+      "gates": {
+        "R0": {
+          "pass": 2,
+          "fail": 0
+        },
+        "R1": {
+          "pass": 4,
+          "fail": 0
+        },
+        "R4": {
+          "pass": 0,
+          "fail": 1
+        }
+      },
+      "info": {
+        "stand view": {
+          "standView": true,
+          "noWebglNotice": false
+        },
+        "card (Step 2, how and why closed)": {
+          "dock": {
+            "x": 108,
+            "y": 76,
+            "r": 508,
+            "b": 554,
+            "w": 400,
+            "h": 478
+          },
+          "side": {
+            "x": 1504,
+            "y": 72,
+            "r": 1904,
+            "b": 1064,
+            "w": 400,
+            "h": 992
+          },
+          "status": {
+            "x": 16,
+            "y": 14,
+            "r": 648,
+            "b": 60,
+            "w": 632,
+            "h": 46
+          },
+          "lens": {
+            "x": 608,
+            "y": 1012,
+            "r": 880,
+            "b": 1064,
+            "w": 272,
+            "h": 52
+          },
+          "overlapSide": 0,
+          "overlapStatus": 0,
+          "overlapLens": 0,
+          "inViewport": true,
+          "bodyScrollH": 426,
+          "bodyClientH": 426,
+          "bodyScrollW": 398,
+          "bodyClientW": 398,
+          "wide": []
+        },
+        "fonts (Step 2)": {
+          "kicker": {
+            "fontSize": "11.52px",
+            "lineHeight": "16.704px",
+            "family": "Figtree",
+            "clippedX": false
+          },
+          "heading": {
+            "fontSize": "22.72px",
+            "lineHeight": "27.264px",
+            "family": "Newsreader",
+            "clippedX": false
+          },
+          "note": {
+            "fontSize": "13.76px",
+            "lineHeight": "20.64px",
+            "family": "Figtree",
+            "clippedX": false
+          },
+          "showMeHow": {
+            "fontSize": "13.44px",
+            "lineHeight": "19.488px",
+            "family": "Figtree",
+            "clippedX": false
+          },
+          "whySummary": {
+            "fontSize": "13.44px",
+            "lineHeight": "19.488px",
+            "family": "Figtree",
+            "clippedX": false
+          },
+          "whyText": {
+            "fontSize": "13.44px",
+            "lineHeight": "19.488px",
+            "family": "Figtree",
+            "clippedX": false
+          },
+          "howText": {
+            "fontSize": "13.44px",
+            "lineHeight": "19.488px",
+            "family": "Figtree",
+            "clippedX": false
+          },
+          "continueButton": {
+            "fontSize": "13.76px",
+            "lineHeight": "19.952px",
+            "family": "Figtree",
+            "clippedX": false
+          },
+          "introSummary": {
+            "fontSize": "12.8px",
+            "lineHeight": "18.56px",
+            "family": "Figtree",
+            "clippedX": false
+          },
+          "dockToggle": {
+            "fontSize": "12.16px",
+            "lineHeight": "17.632px",
+            "family": "Figtree",
+            "clippedX": false
+          }
+        },
+        "card (Step 2, how and why open)": {
+          "dock": {
+            "x": 108,
+            "y": 76,
+            "r": 508,
+            "b": 849,
+            "w": 400,
+            "h": 773
+          },
+          "side": {
+            "x": 1504,
+            "y": 72,
+            "r": 1904,
+            "b": 1064,
+            "w": 400,
+            "h": 992
+          },
+          "status": {
+            "x": 16,
+            "y": 14,
+            "r": 648,
+            "b": 60,
+            "w": 632,
+            "h": 46
+          },
+          "lens": {
+            "x": 608,
+            "y": 1012,
+            "r": 880,
+            "b": 1064,
+            "w": 272,
+            "h": 52
+          },
+          "overlapSide": 0,
+          "overlapStatus": 0,
+          "overlapLens": 0,
+          "inViewport": true,
+          "bodyScrollH": 721,
+          "bodyClientH": 721,
+          "bodyScrollW": 398,
+          "bodyClientW": 398,
+          "wide": []
+        },
+        "Step 3 highlight": {
+          "hl": [
+            "tab:tree"
+          ],
+          "badge": {
+            "found": true,
+            "tag": {
+              "x": 1536.37495,
+              "y": 64,
+              "r": 1574.96875,
+              "b": 78.9375,
+              "w": 38.5938,
+              "h": 14.9375,
+              "content": "\"Next\""
+            },
+            "clips": [
+              {
+                "el": "side",
+                "top": 8,
+                "bottom": 0,
+                "left": 0,
+                "right": 0
+              }
+            ]
+          }
+        }
+      },
+      "screenshots": [
+        "/tmp/s1pp-base/measure/step2-card-1920x1080.png",
+        "/tmp/s1pp-base/measure/step2-card-how-why-open-1920x1080.png",
+        "/tmp/s1pp-base/measure/step3-tree-tab-tag-1920x1080.png"
+      ],
+      "fonts": {
+        "kicker": {
+          "fontSize": "11.52px",
+          "lineHeight": "16.704px",
+          "family": "Figtree",
+          "clippedX": false
+        },
+        "heading": {
+          "fontSize": "22.72px",
+          "lineHeight": "27.264px",
+          "family": "Newsreader",
+          "clippedX": false
+        },
+        "note": {
+          "fontSize": "13.76px",
+          "lineHeight": "20.64px",
+          "family": "Figtree",
+          "clippedX": false
+        },
+        "showMeHow": {
+          "fontSize": "13.44px",
+          "lineHeight": "19.488px",
+          "family": "Figtree",
+          "clippedX": false
+        },
+        "whySummary": {
+          "fontSize": "13.44px",
+          "lineHeight": "19.488px",
+          "family": "Figtree",
+          "clippedX": false
+        },
+        "whyText": {
+          "fontSize": "13.44px",
+          "lineHeight": "19.488px",
+          "family": "Figtree",
+          "clippedX": false
+        },
+        "howText": {
+          "fontSize": "13.44px",
+          "lineHeight": "19.488px",
+          "family": "Figtree",
+          "clippedX": false
+        },
+        "continueButton": {
+          "fontSize": "13.76px",
+          "lineHeight": "19.952px",
+          "family": "Figtree",
+          "clippedX": false
+        },
+        "introSummary": {
+          "fontSize": "12.8px",
+          "lineHeight": "18.56px",
+          "family": "Figtree",
+          "clippedX": false
+        },
+        "dockToggle": {
+          "fontSize": "12.16px",
+          "lineHeight": "17.632px",
+          "family": "Figtree",
+          "clippedX": false
+        }
+      },
+      "card": {
+        "closed": {
+          "dock": {
+            "x": 108,
+            "y": 76,
+            "r": 508,
+            "b": 554,
+            "w": 400,
+            "h": 478
+          },
+          "side": {
+            "x": 1504,
+            "y": 72,
+            "r": 1904,
+            "b": 1064,
+            "w": 400,
+            "h": 992
+          },
+          "status": {
+            "x": 16,
+            "y": 14,
+            "r": 648,
+            "b": 60,
+            "w": 632,
+            "h": 46
+          },
+          "lens": {
+            "x": 608,
+            "y": 1012,
+            "r": 880,
+            "b": 1064,
+            "w": 272,
+            "h": 52
+          },
+          "overlapSide": 0,
+          "overlapStatus": 0,
+          "overlapLens": 0,
+          "inViewport": true,
+          "bodyScrollH": 426,
+          "bodyClientH": 426,
+          "bodyScrollW": 398,
+          "bodyClientW": 398,
+          "wide": []
+        },
+        "opened": {
+          "dock": {
+            "x": 108,
+            "y": 76,
+            "r": 508,
+            "b": 849,
+            "w": 400,
+            "h": 773
+          },
+          "side": {
+            "x": 1504,
+            "y": 72,
+            "r": 1904,
+            "b": 1064,
+            "w": 400,
+            "h": 992
+          },
+          "status": {
+            "x": 16,
+            "y": 14,
+            "r": 648,
+            "b": 60,
+            "w": 632,
+            "h": 46
+          },
+          "lens": {
+            "x": 608,
+            "y": 1012,
+            "r": 880,
+            "b": 1064,
+            "w": 272,
+            "h": 52
+          },
+          "overlapSide": 0,
+          "overlapStatus": 0,
+          "overlapLens": 0,
+          "inViewport": true,
+          "bodyScrollH": 721,
+          "bodyClientH": 721,
+          "bodyScrollW": 398,
+          "bodyClientW": 398,
+          "wide": []
+        }
+      },
+      "badge": {
+        "found": true,
+        "tag": {
+          "x": 1536.37495,
+          "y": 64,
+          "r": 1574.96875,
+          "b": 78.9375,
+          "w": 38.5938,
+          "h": 14.9375,
+          "content": "\"Next\""
+        },
+        "clips": [
+          {
+            "el": "side",
+            "top": 8,
+            "bottom": 0,
+            "left": 0,
+            "right": 0
+          }
+        ]
+      },
+      "fatal": "Error: Timeout waiting for competitor ticks unlocked\n    at until (file:///tmp/s1pp-baselab/Tools/MultiRackSitkaP1Lab/tests/tutorial-flow-fix/harness.mjs:30:9)\n    at async file:///tmp/s1pp-baselab/Tools/MultiRackSitkaP1Lab/tests/stage1-playtest-polish/drive-stage1-polish.mjs:426:5\n    at async withPage (file:///tmp/s1pp-baselab/Tools/MultiRackSitkaP1Lab/tests/stage1-playtest-polish/drive-stage1-polish.mjs:95:12)\n    at async withServer (file:///tmp/s1pp-baselab/Tools/MultiRackSitkaP1Lab/tests/tutorial-flow-fix/harness.mjs:69:12)\n    at async runViewport (file:///tmp/s1pp-baselab/Tools/MultiRackSitkaP1Lab/tests/stage1-playtest-polish/drive-stage1-polish.mjs:221:3)\n    at async file:///tmp/s1pp-baselab/Tools/MultiRackSitkaP1Lab/tests/stage1-playtest-polish/drive-stage1-polish.mjs:506:9"
+    },
+    "1280x720": {
+      "vp": "1280x720",
+      "gates": {
+        "R0": {
+          "pass": 3,
+          "fail": 0
+        },
+        "R1": {
+          "pass": 4,
+          "fail": 0
+        },
+        "R4": {
+          "pass": 0,
+          "fail": 1
+        },
+        "R7": {
+          "pass": 0,
+          "fail": 1
+        }
+      },
+      "info": {
+        "stand view": {
+          "standView": true,
+          "noWebglNotice": false
+        },
+        "card (Step 2, how and why closed)": {
+          "dock": {
+            "x": 86,
+            "y": 62,
+            "r": 386,
+            "b": 622,
+            "w": 300,
+            "h": 560
+          },
+          "side": {
+            "x": 948,
+            "y": 60,
+            "r": 1268,
+            "b": 708,
+            "w": 320,
+            "h": 648
+          },
+          "status": {
+            "x": 12,
+            "y": 10,
+            "r": 427,
+            "b": 52,
+            "w": 415,
+            "h": 42
+          },
+          "lens": {
+            "x": 372,
+            "y": 662,
+            "r": 564,
+            "b": 708,
+            "w": 191,
+            "h": 46
+          },
+          "overlapSide": 0,
+          "overlapStatus": 0,
+          "overlapLens": 0,
+          "inViewport": true,
+          "bodyScrollH": 512,
+          "bodyClientH": 512,
+          "bodyScrollW": 298,
+          "bodyClientW": 298,
+          "wide": []
+        },
+        "fonts (Step 2)": {
+          "kicker": {
+            "fontSize": "11.52px",
+            "lineHeight": "16.704px",
+            "family": "Figtree",
+            "clippedX": false
+          },
+          "heading": {
+            "fontSize": "18.88px",
+            "lineHeight": "22.656px",
+            "family": "Newsreader",
+            "clippedX": false
+          },
+          "note": {
+            "fontSize": "12.8px",
+            "lineHeight": "18.56px",
+            "family": "Figtree",
+            "clippedX": false
+          },
+          "showMeHow": {
+            "fontSize": "13.44px",
+            "lineHeight": "19.488px",
+            "family": "Figtree",
+            "clippedX": false
+          },
+          "whySummary": {
+            "fontSize": "13.44px",
+            "lineHeight": "19.488px",
+            "family": "Figtree",
+            "clippedX": false
+          },
+          "whyText": {
+            "fontSize": "13.44px",
+            "lineHeight": "19.488px",
+            "family": "Figtree",
+            "clippedX": false
+          },
+          "howText": {
+            "fontSize": "13.44px",
+            "lineHeight": "19.488px",
+            "family": "Figtree",
+            "clippedX": false
+          },
+          "continueButton": {
+            "fontSize": "13.76px",
+            "lineHeight": "19.952px",
+            "family": "Figtree",
+            "clippedX": false
+          },
+          "introSummary": {
+            "fontSize": "12.8px",
+            "lineHeight": "18.56px",
+            "family": "Figtree",
+            "clippedX": false
+          },
+          "dockToggle": {
+            "fontSize": "12.16px",
+            "lineHeight": "17.632px",
+            "family": "Figtree",
+            "clippedX": false
+          }
+        },
+        "card (Step 2, how and why open)": {
+          "dock": {
+            "x": 86,
+            "y": 62,
+            "r": 386,
+            "b": 968,
+            "w": 300,
+            "h": 906
+          },
+          "side": {
+            "x": 948,
+            "y": 60,
+            "r": 1268,
+            "b": 708,
+            "w": 320,
+            "h": 648
+          },
+          "status": {
+            "x": 12,
+            "y": 10,
+            "r": 427,
+            "b": 52,
+            "w": 415,
+            "h": 42
+          },
+          "lens": {
+            "x": 372,
+            "y": 662,
+            "r": 564,
+            "b": 708,
+            "w": 191,
+            "h": 46
+          },
+          "overlapSide": 0,
+          "overlapStatus": 0,
+          "overlapLens": 644,
+          "inViewport": false,
+          "bodyScrollH": 857,
+          "bodyClientH": 857,
+          "bodyScrollW": 298,
+          "bodyClientW": 298,
+          "wide": []
+        },
+        "Step 3 highlight": {
+          "hl": [
+            "tab:tree"
+          ],
+          "badge": {
+            "found": true,
+            "tag": {
+              "x": 972.046825,
+              "y": 52,
+              "r": 1010.640625,
+              "b": 66.9375,
+              "w": 38.5938,
+              "h": 14.9375,
+              "content": "\"Next\""
+            },
+            "clips": [
+              {
+                "el": "side",
+                "top": 8,
+                "bottom": 0,
+                "left": 0,
+                "right": 0
+              }
+            ]
+          }
+        },
+        "step after the Crop mark": "mark",
+        "competitors panel": {
+          "count": 5,
+          "rows": [
+            {
+              "rank": 1,
+              "top": 554,
+              "bottom": 593,
+              "visible": true,
+              "strength": "Strong",
+              "colour": "rgb(201, 214, 201)",
+              "cls": "comp-strength"
+            },
+            {
+              "rank": 2,
+              "top": 597,
+              "bottom": 636,
+              "visible": false,
+              "strength": "Strong",
+              "colour": "rgb(201, 214, 201)",
+              "cls": "comp-strength"
+            },
+            {
+              "rank": 3,
+              "top": 640,
+              "bottom": 679,
+              "visible": false,
+              "strength": "Moderate",
+              "colour": "rgb(201, 214, 201)",
+              "cls": "comp-strength"
+            },
+            {
+              "rank": 4,
+              "top": 683,
+              "bottom": 722,
+              "visible": false,
+              "strength": "Moderate",
+              "colour": "rgb(201, 214, 201)",
+              "cls": "comp-strength"
+            },
+            {
+              "rank": 5,
+              "top": 726,
+              "bottom": 765,
+              "visible": false,
+              "strength": "Moderate",
+              "colour": "rgb(201, 214, 201)",
+              "cls": "comp-strength"
+            }
+          ],
+          "footTop": 612,
+          "scrollers": []
+        }
+      },
+      "screenshots": [
+        "/tmp/s1pp-base/measure/step2-card-1280x720.png",
+        "/tmp/s1pp-base/measure/step2-card-how-why-open-1280x720.png",
+        "/tmp/s1pp-base/measure/step3-tree-tab-tag-1280x720.png",
+        "/tmp/s1pp-base/measure/competitors-panel-1280x720.png"
+      ],
+      "fonts": {
+        "kicker": {
+          "fontSize": "11.52px",
+          "lineHeight": "16.704px",
+          "family": "Figtree",
+          "clippedX": false
+        },
+        "heading": {
+          "fontSize": "18.88px",
+          "lineHeight": "22.656px",
+          "family": "Newsreader",
+          "clippedX": false
+        },
+        "note": {
+          "fontSize": "12.8px",
+          "lineHeight": "18.56px",
+          "family": "Figtree",
+          "clippedX": false
+        },
+        "showMeHow": {
+          "fontSize": "13.44px",
+          "lineHeight": "19.488px",
+          "family": "Figtree",
+          "clippedX": false
+        },
+        "whySummary": {
+          "fontSize": "13.44px",
+          "lineHeight": "19.488px",
+          "family": "Figtree",
+          "clippedX": false
+        },
+        "whyText": {
+          "fontSize": "13.44px",
+          "lineHeight": "19.488px",
+          "family": "Figtree",
+          "clippedX": false
+        },
+        "howText": {
+          "fontSize": "13.44px",
+          "lineHeight": "19.488px",
+          "family": "Figtree",
+          "clippedX": false
+        },
+        "continueButton": {
+          "fontSize": "13.76px",
+          "lineHeight": "19.952px",
+          "family": "Figtree",
+          "clippedX": false
+        },
+        "introSummary": {
+          "fontSize": "12.8px",
+          "lineHeight": "18.56px",
+          "family": "Figtree",
+          "clippedX": false
+        },
+        "dockToggle": {
+          "fontSize": "12.16px",
+          "lineHeight": "17.632px",
+          "family": "Figtree",
+          "clippedX": false
+        }
+      },
+      "card": {
+        "closed": {
+          "dock": {
+            "x": 86,
+            "y": 62,
+            "r": 386,
+            "b": 622,
+            "w": 300,
+            "h": 560
+          },
+          "side": {
+            "x": 948,
+            "y": 60,
+            "r": 1268,
+            "b": 708,
+            "w": 320,
+            "h": 648
+          },
+          "status": {
+            "x": 12,
+            "y": 10,
+            "r": 427,
+            "b": 52,
+            "w": 415,
+            "h": 42
+          },
+          "lens": {
+            "x": 372,
+            "y": 662,
+            "r": 564,
+            "b": 708,
+            "w": 191,
+            "h": 46
+          },
+          "overlapSide": 0,
+          "overlapStatus": 0,
+          "overlapLens": 0,
+          "inViewport": true,
+          "bodyScrollH": 512,
+          "bodyClientH": 512,
+          "bodyScrollW": 298,
+          "bodyClientW": 298,
+          "wide": []
+        },
+        "opened": {
+          "dock": {
+            "x": 86,
+            "y": 62,
+            "r": 386,
+            "b": 968,
+            "w": 300,
+            "h": 906
+          },
+          "side": {
+            "x": 948,
+            "y": 60,
+            "r": 1268,
+            "b": 708,
+            "w": 320,
+            "h": 648
+          },
+          "status": {
+            "x": 12,
+            "y": 10,
+            "r": 427,
+            "b": 52,
+            "w": 415,
+            "h": 42
+          },
+          "lens": {
+            "x": 372,
+            "y": 662,
+            "r": 564,
+            "b": 708,
+            "w": 191,
+            "h": 46
+          },
+          "overlapSide": 0,
+          "overlapStatus": 0,
+          "overlapLens": 644,
+          "inViewport": false,
+          "bodyScrollH": 857,
+          "bodyClientH": 857,
+          "bodyScrollW": 298,
+          "bodyClientW": 298,
+          "wide": []
+        }
+      },
+      "badge": {
+        "found": true,
+        "tag": {
+          "x": 972.046825,
+          "y": 52,
+          "r": 1010.640625,
+          "b": 66.9375,
+          "w": 38.5938,
+          "h": 14.9375,
+          "content": "\"Next\""
+        },
+        "clips": [
+          {
+            "el": "side",
+            "top": 8,
+            "bottom": 0,
+            "left": 0,
+            "right": 0
+          }
+        ]
+      },
+      "competitors": {
+        "count": 5,
+        "rows": [
+          {
+            "rank": 1,
+            "top": 554,
+            "bottom": 593,
+            "visible": true,
+            "strength": "Strong",
+            "colour": "rgb(201, 214, 201)",
+            "cls": "comp-strength"
+          },
+          {
+            "rank": 2,
+            "top": 597,
+            "bottom": 636,
+            "visible": false,
+            "strength": "Strong",
+            "colour": "rgb(201, 214, 201)",
+            "cls": "comp-strength"
+          },
+          {
+            "rank": 3,
+            "top": 640,
+            "bottom": 679,
+            "visible": false,
+            "strength": "Moderate",
+            "colour": "rgb(201, 214, 201)",
+            "cls": "comp-strength"
+          },
+          {
+            "rank": 4,
+            "top": 683,
+            "bottom": 722,
+            "visible": false,
+            "strength": "Moderate",
+            "colour": "rgb(201, 214, 201)",
+            "cls": "comp-strength"
+          },
+          {
+            "rank": 5,
+            "top": 726,
+            "bottom": 765,
+            "visible": false,
+            "strength": "Moderate",
+            "colour": "rgb(201, 214, 201)",
+            "cls": "comp-strength"
+          }
+        ],
+        "footTop": 612,
+        "scrollers": []
+      }
+    }
+  },
+  "browser": "Chromium 156.0.8078.79 for Linux Mint",
+  "finishedUtc": "2026-12-11T18:41:56.903Z",
+  "passed": 13,
+  "failed": 4
+}

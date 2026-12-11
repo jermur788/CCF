@@ -1,0 +1,22 @@
+== cand 1280x720
+{"step":"camera","dockTop":62,"dockBottom":501,"dockH":439,"bodyScroll":390,"bodyClient":390,"lensTop":662,"lensLeft":372,"parts":["eyebrow:1","tutorial-intro:21","small-
+{"step":"observe","dockTop":62,"dockBottom":650,"dockH":588,"bodyScroll":541,"bodyClient":539,"lensTop":662,"lensLeft":372,"parts":["eyebrow:1","tutorial-intro:21","small
+{"step":"trees","dockTop":62,"dockBottom":538,"dockH":476,"bodyScroll":428,"bodyClient":428,"lensTop":662,"lensLeft":372,"parts":["eyebrow:1","tutorial-intro:21","small-n
+{"step":"overlays","dockTop":62,"dockBottom":626,"dockH":564,"bodyScroll":515,"bodyClient":515,"lensTop":662,"lensLeft":372,"parts":["eyebrow:1","tutorial-intro:21","smal
+{"step":"crop","dockTop":62,"dockBottom":650,"dockH":588,"bodyScroll":608,"bodyClient":539,"lensTop":662,"lensLeft":372,"parts":["eyebrow:1","tutorial-intro:21","small-no
+== cand 1920x1080
+{"step":"camera","dockTop":76,"dockBottom":488,"dockH":412,"bodyScroll":359,"bodyClient":359,"lensTop":1012,"lensLeft":608,"parts":["eyebrow:1","tutorial-intro:21","small
+{"step":"observe","dockTop":76,"dockBottom":631,"dockH":555,"bodyScroll":502,"bodyClient":502,"lensTop":1012,"lensLeft":608,"parts":["eyebrow:1","tutorial-intro:21","smal
+{"step":"trees","dockTop":76,"dockBottom":504,"dockH":428,"bodyScroll":376,"bodyClient":376,"lensTop":1012,"lensLeft":608,"parts":["eyebrow:1","tutorial-intro:21","small-
+{"step":"overlays","dockTop":76,"dockBottom":580,"dockH":504,"bodyScroll":451,"bodyClient":451,"lensTop":1012,"lensLeft":608,"parts":["eyebrow:1","tutorial-intro:21","sma
+{"step":"crop","dockTop":76,"dockBottom":638,"dockH":562,"bodyScroll":509,"bodyClient":509,"lensTop":1012,"lensLeft":608,"parts":["eyebrow:1","tutorial-intro:21","small-n
+== base 1280x720
+{"step":"camera","dockTop":62,"dockBottom":455,"dockH":393,"bodyScroll":345,"bodyClient":345,"lensTop":662,"lensLeft":372,"parts":["eyebrow:1","tutorial-intro:19","small-
+{"step":"observe","dockTop":62,"dockBottom":622,"dockH":560,"bodyScroll":512,"bodyClient":512,"lensTop":662,"lensLeft":372,"parts":["eyebrow:1","tutorial-intro:19","small
+{"step":"trees","dockTop":62,"dockBottom":525,"dockH":463,"bodyScroll":415,"bodyClient":415,"lensTop":662,"lensLeft":372,"parts":["eyebrow:1","tutorial-intro:19","small-n
+{"step":"crop","dockTop":62,"dockBottom":544,"dockH":482,"bodyScroll":434,"bodyClient":434,"lensTop":662,"lensLeft":372,"parts":["eyebrow:1","tutorial-intro:19","small-no
+== base 1920x1080
+{"step":"camera","dockTop":76,"dockBottom":403,"dockH":327,"bodyScroll":275,"bodyClient":275,"lensTop":1012,"lensLeft":608,"parts":["eyebrow:1","tutorial-intro:19","small
+{"step":"observe","dockTop":76,"dockBottom":554,"dockH":478,"bodyScroll":426,"bodyClient":426,"lensTop":1012,"lensLeft":608,"parts":["eyebrow:1","tutorial-intro:19","smal
+{"step":"trees","dockTop":76,"dockBottom":486,"dockH":410,"bodyScroll":357,"bodyClient":357,"lensTop":1012,"lensLeft":608,"parts":["eyebrow:1","tutorial-intro:19","small-
+{"step":"crop","dockTop":76,"dockBottom":511,"dockH":435,"bodyScroll":383,"bodyClient":383,"lensTop":1012,"lensLeft":608,"parts":["eyebrow:1","tutorial-intro:19","small-n

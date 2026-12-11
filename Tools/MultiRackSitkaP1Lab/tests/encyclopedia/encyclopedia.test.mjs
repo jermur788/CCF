@@ -113,9 +113,16 @@ for (const [key, topicId] of Object.entries(EXPLANATION_TOPICS)) {
   assert.equal(topicForExplanation(key), topicId);
 }
 ok('every pinned explanation (' + explanationKeys.length + ') maps to an existing topic');
+// Stage 1 playtest polish 2026-12-11 added the Overlays step ('01-reading-releasing/overlays'). Its topic mapping belongs in
+// encyclopedia/links.js, which was outside that task's write fence, so until a follow-up adds it the step is listed here by
+// name: its card shows no "Read in the Encyclopedia" link (runner.js skips the link when there is no topic). Every other step
+// must still have one, and the exemption fails as soon as the mapping exists, so it cannot outlive the follow-up.
+const NO_TOPIC_YET = new Set(['01-reading-releasing/overlays']);
+for (const key of NO_TOPIC_YET) assert.equal(topicForTutorialStep(...key.split('/')), null, key + ' has no topic yet; remove it from NO_TOPIC_YET');
 for (const lesson of [CHAPTER1, CHAPTER2, CONTROLS]) {
   for (const step of lesson.steps) {
     const topicId = topicForTutorialStep(lesson.lessonId, step.id);
+    if (NO_TOPIC_YET.has(lesson.lessonId + '/' + step.id)) continue;
     assert.ok(topicId && topicById(topicId), lesson.lessonId + '/' + step.id + ' has a "Why does this matter?" topic');
     assert.ok(typeof step.why === 'string' && step.why.trim(), lesson.lessonId + '/' + step.id + ' has a reason to quote');
   }
@@ -177,6 +184,7 @@ assert.ok(!start2.includes('harvesting-lens') && !start2.includes('habitat-lens'
 ok('Chapter 2 adds Regeneration lens, Sessile oak, European beech, Planting & Shelters and Habitat Trees on top of Chapter 1');
 for (const lesson of [CHAPTER1, CHAPTER2]) {
   for (const step of lesson.steps) {
+    if (NO_TOPIC_YET.has(lesson.lessonId + '/' + step.id)) continue;
     const open = guidedTopicIds(atStep(lesson.lessonId, lesson.steps.map((s) => s.id), step.id));
     assert.ok(open.includes(topicForTutorialStep(lesson.lessonId, step.id)), lesson.lessonId + '/' + step.id + ' deep-links only to an opened topic');
   }
@@ -187,7 +195,8 @@ ok('every "Why does this matter?" link points at a topic already open at that st
 // The owner's notes asked for: camera controls early; Crop Tree → its competitors → its Habitat Tree; one crowding wording;
 // one first-thinning goal of at least 15 %; and a post-advance read that points at History rather than Learn.
 const ch1Order = CHAPTER1.steps.map((s) => s.id);
-assert.deepEqual(ch1Order, ['camera', 'observe', 'trees', 'crop', 'competitors', 'mark', 'habitat', 'wave1', 'execute1',
+// Stage 1 playtest polish 2026-12-11: the Overlays step sits between the inspect step and the first Crop Tree.
+assert.deepEqual(ch1Order, ['camera', 'observe', 'trees', 'overlays', 'crop', 'competitors', 'mark', 'habitat', 'wave1', 'execute1',
   'advance1', 'historyOpen', 'growthResponse', 'historyFinale']);
 ok('Chapter 1 opens with a camera step and keeps the crop → competitors → mark → habitat order');
 

@@ -1,0 +1,43 @@
+PASS K01 bare 1-5 (number row by key and code, number pad by key) only ever tick a rival: never a lens
+PASS K02 Shift + n switches to the n-th lens of the lens bar by event.code (US layout gives ! @ # $ %, never 1-5)
+PASS K03 letters C H Z R Q E G X M T and [ ] map to their actions (either case); W A S D N and arrows pan; E is not pan-east
+PASS K04 Ctrl / Meta / Alt chords, Enter, Escape, Tab, ? and Backspace are never taken by the key map
+PASS K05 no key, in any combination, maps to approve / execute / advance / skip / new woodland / load
+PASS K06 G cycles the rings off -> Crop -> Habitat -> off; both on counts as Crop
+PASS K07 markUndoStep reaches only drafts, designations and still-pending Fell orders (never approved work)
+PASS K08 the undo list belongs to one session and ecological year: a time step or a new woodland makes it stale
+PASS Q01 the ? card lists the locked key map exactly
+PASS Q02 the ? card says right-clicking anywhere on the map toggles Crop Tree on the currently selected tree, paired with Tab
+PASS Q03 the ? card has no stale key: H is not History, no N / E pan row, no W Work Plan, no bare 1-5 lens, no flat 2D
+PASS T01 Scenario 1 fast-workflow step states that right-clicking anywhere on the map toggles Crop Tree on the selected tree, with Tab
+PASS T02 Scenario 1 teaches 1-5 as ticks only, Shift + 1-5 as lenses, Q / E for racks and keeps the 5-stage arc
+PASS T03 "Just show me the controls" names the locked keys and the right-click rule, still in six steps
+PASS T04 no player-facing tutorial copy keeps a stale key (H History, W Work Plan, E pan, bare-number lens, flat 2D)
+PASS C01 every modal opens on a safe control (Cancel / Back / Keep / Close), never on the advancing or discarding one
+PASS C02 no code ever moves focus onto a destructive or advancing button (discard, load, restore, confirm, advance)
+PASS C03 Esc cancels cleanly: native dialogs, cancel listeners clear pending state, and only the confirm buttons advance or skip
+PASS C04 time buttons hand focus to the map as they are pressed; the hook focuses the map after every completed time step
+PASS H01 SAVED: 1-5 tick or untick the selected Crop Tree's rivals and switch zero lenses (with and without a Crop Tree)
+PASS H02 Shift + n switches to the lens bar's n-th lens (and never ticks), honouring the scope and the stage lens limit
+PASS H03 C toggles Crop Tree on the selected tree (the right-click path); H toggles Habitat Tree and never opens History
+PASS H04 right-click (adapter quick mark) toggles Crop Tree on the SELECTED tree only; a request for another tree does nothing
+PASS H06 R opens the Work Plan, then closes it back to the previous pane with focus on the map
+PASS H07 Q / E (and [ / ]) focus the previous / next rack, wrapping; E never pans
+PASS H08 W A S D, arrows and N press the pan pad (W stays a pan key); arrows inside a panel keep their own job
+PASS H10 X presses the stand view's crown see-through button (display only); unavailable without the 2.5D view
+PASS H11 Esc keeps its ladder: an open dialog takes it (no page change); otherwise the selection closes
+PASS H12 every key of the map is inert while typing (input, textarea, select, contenteditable), with a dialog open, with Ctrl / Meta / Alt, or under the Starting Menu
+PASS H13 a held (auto-repeated) Enter or Space on any time control is dropped, so it can never advance or skip by repeat
+PASS F01 Spacebar queues the ticked rivals with focus kept on the map, so Tab keeps cycling (no extra click)
+PASS F02 after Advance Year focus is on the map (never the button): a following Space or Enter cannot advance again
+PASS I01 Inspect Stand open: 1-5 tick through the inspection key path, a Preview Fell rank-toggle intent ticks the same way, filters off still feed it
+PASS I02 Inspect Stand floor light: each rack carries the engine light cells whatever the page overlay; the painted overlay is unchanged
+PASS M01 right-drag threshold is 6 px of furthest travel (left stays 5 px); the right-click targets the selection, not the pointer
+PASS H05 Z undoes the newest mark: a tick, a Crop Tree mark, a still-pending Fell add; never approved work or another year
+PASS H05b Z undoes "Remove Fell Mark & Set as Crop Tree" as one mark: un-crop first, then the pending Fell comes back
+PASS H09 G cycles off -> Crop -> Habitat -> off through the Overlays switches, one ring kind at a time
+PASS F03 sendAdvance focuses the map after a committed year (run() then keeps that focus)
+PASS H05c restorePendingFell re-adds the pending Fell, then restores KeepForUse / LeaveAsDeadwood and a set executor; defaults send nothing extra; refusals are announced
+PASS F04 addSequence with keepFocus leaves focus on the map; without it focus moves to Add as before; both record the add for Z
+PASS S01 Skip to Review opens a confirmation on Cancel and sends nothing; Cancel / Esc send nothing; confirm sends one skip
+time-safety-shortcuts: 42 passed, 0 failed

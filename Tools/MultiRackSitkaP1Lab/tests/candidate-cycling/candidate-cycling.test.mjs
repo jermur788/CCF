@@ -876,6 +876,82 @@ check('d6 a missing or empty descriptor is never handled', () => {
   assert.equal(shouldHandleTab({ key: 'Tab' }), false);
 });
 
+// ---- (s) Stage 1 playtest polish 2026-12-11: one-at-a-time switches, Tab from the Overlays card, no Prev / Next stepper -----
+const storeModule = await import(new URL('../../src/Ui/multi/store.js', import.meta.url).href);
+const { toggledCandidateFilter, candidateTabTakesFocus } = storeModule;
+const multiSource = (path) => readFileSync(new URL('../../src/Ui/multi/' + path, import.meta.url), 'utf8');
+
+check('s1 Show Crop / Show Habitat Candidates are mutually exclusive: switching one on switches the other off', () => {
+  const off = { crop: false, habitat: false };
+  assert.deepEqual({ ...toggledCandidateFilter(off, 'crop') }, { crop: true, habitat: false });
+  assert.deepEqual({ ...toggledCandidateFilter(off, 'habitat') }, { crop: false, habitat: true });
+  assert.deepEqual({ ...toggledCandidateFilter({ crop: true, habitat: false }, 'habitat') }, { crop: false, habitat: true });
+  assert.deepEqual({ ...toggledCandidateFilter({ crop: false, habitat: true }, 'crop') }, { crop: true, habitat: false });
+  assert.deepEqual({ ...toggledCandidateFilter({ crop: true, habitat: false }, 'crop') }, off, 'switching the shown kind off leaves both off');
+  assert.deepEqual({ ...toggledCandidateFilter({ crop: false, habitat: true }, 'habitat') }, off);
+  assert.deepEqual({ ...toggledCandidateFilter({ crop: true, habitat: true }, 'habitat') }, off, 'a legacy both-on filter collapses, never stays both on');
+  assert.deepEqual({ ...toggledCandidateFilter(undefined, 'crop') }, { crop: true, habitat: false });
+  // Every reachable sequence of toggles keeps at most one switch on.
+  let f = off;
+  for (const kind of ['crop', 'habitat', 'habitat', 'crop', 'crop', 'habitat', 'crop']) {
+    f = toggledCandidateFilter(f, kind);
+    assert.ok(!(f.crop && f.habitat), 'never both on');
+  }
+  const main = multiSource('main.js');
+  const toggle = main.slice(main.indexOf('async function toggleCandidateFilter(kind)'), main.indexOf('function onCandidateToggle(kind)'));
+  assert.match(toggle, /state\.candidateFilter = toggledCandidateFilter\(state\.candidateFilter, kind\);/, 'the Overlays switch goes through the pure rule');
+  assert.ok(!/state\.candidateFilter = \{ \.\.\.state\.candidateFilter, \[kind\]/.test(main), 'no independent per-switch toggle is left');
+});
+
+check('s2 Tab steps candidates (not focus) from the page, the Overlays button or inside the open card, only while a switch is on', () => {
+  const base = { candidatesShown: true, standReady: true, blocked: false };
+  for (const focus of ['page', 'overlays-button', 'overlays-card']) assert.equal(candidateTabTakesFocus({ ...base, focus }), true, focus);
+  for (const focus of ['map', 'other', undefined]) assert.equal(candidateTabTakesFocus({ ...base, focus }), false, String(focus));
+  assert.equal(candidateTabTakesFocus({ ...base, candidatesShown: false, focus: 'overlays-card' }), false, 'no switch on: existing Tab behaviour');
+  assert.equal(candidateTabTakesFocus({ ...base, standReady: false, focus: 'overlays-card' }), false, 'no stand drawn');
+  assert.equal(candidateTabTakesFocus({ ...base, blocked: true, focus: 'overlays-card' }), false, 'dialog / typing / modifier / inspection');
+  assert.equal(candidateTabTakesFocus(undefined), false);
+  // main.js: the candidate rule runs first in the Tab branch, before the map rule; the foot-card Tab listeners stand aside
+  // while a switch is on (so focus never walks into the card); the press is always taken from the browser.
+  const main = multiSource('main.js');
+  const tabBranch = main.slice(main.indexOf("    if (key === 'Tab') {"), main.indexOf('    // Every other key goes through the locked left-hand key map'));
+  assert.ok(tabBranch.indexOf('candidateTabOwnsFocus(event)') >= 0 && tabBranch.indexOf('candidateTabOwnsFocus(event)') < tabBranch.indexOf('tabKeyContext(event)'),
+    'the candidate rule is checked before the map rule');
+  const onTab = main.slice(main.indexOf('function onCandidateTab(event)'), main.indexOf('// ---- UI Redesign Slice 3: the Overlays menu'));
+  assert.match(onTab, /^function onCandidateTab\(event\) \{\n\s*event\.preventDefault\(\);/, 'the Tab press is always taken (focus never moves into the card)');
+  assert.match(onTab, /stepTabCycle\(cycle, event\.shiftKey \? -1 : 1\)/, 'Shift+Tab goes back');
+  assert.match(onTab, /const cycle = tabCycleList\(\);/, 'the same Tab list (only the shown kind) as the map rule');
+  const foot = main.slice(main.indexOf('  function wireFootCardFocus(toggleId, popupId) {'), main.indexOf('  function onOverlayChoiceKey(event) {'));
+  assert.equal((foot.match(/candidatesShown\(\)/g) || []).length, 3, 'all three foot-card Tab listeners stand aside while candidates are shown');
+  const owns = main.slice(main.indexOf('  function candidateTabFocus() {'), main.indexOf('  function onCandidateTab(event) {'));
+  assert.match(owns, /card && !card\.hidden && card\.contains\(active\)/, 'only an OPEN Overlays card counts');
+  assert.match(owns, /isTypingContext\(event\.target\)/, 'typing in a field is never taken');
+});
+
+check('s3 the Prev / Next candidate stepper is gone (page, wiring, state and styles); the Overlays card has a × close button', () => {
+  const html = multiSource('multi.html');
+  const main = multiSource('main.js');
+  const store = multiSource('store.js');
+  const css = multiSource('multi.css');
+  for (const id of ['cand-prev', 'cand-next', 'cand-stepper', 'cand-pos']) {
+    assert.ok(!html.includes('id="' + id + '"'), 'multi.html still has #' + id);
+    assert.ok(!main.includes("'" + id + "'"), 'main.js still wires #' + id);
+    assert.ok(!css.includes('.' + id.replace('cand-prev', 'cand-step').replace('cand-next', 'cand-step')), 'multi.css still styles ' + id);
+  }
+  assert.ok(!/stepCandidate|stepperList|labelCandidateStepper|candidateCursor/.test(main + store), 'no stepper code or cursor state left');
+  assert.ok(!/&lt; Prev|Next &gt;/.test(html), 'no Prev / Next labels in the page');
+  const head = html.slice(html.indexOf('<section id="overlays-panel"'), html.indexOf('<div class="pop-section" role="group" aria-labelledby="overlay-ground-label">'));
+  assert.match(head, /<button type="button" id="overlays-close" class="pop-close" aria-label="Close overlays"[^>]*><span aria-hidden="true">×<\/span><\/button>/,
+    'the card header has a × button labelled "Close overlays"');
+  assert.ok(!/style=/.test(head), 'no inline style (CSP style-src self)');
+  assert.match(main, /byId\('overlays-close'\)\.addEventListener\('click', \(\) => \{\n\s*setPopup\('overlays-toggle', 'overlays-panel', false\);\n\s*byId\('overlays-toggle'\)\.focus\(\);/,
+    '× closes the card and returns focus to Overlays');
+  // Esc, an outside click and Overlays again still close it (unchanged paths).
+  assert.match(main, /\['overlays-toggle', 'overlays-panel'\]/, 'Overlays is still one of the floating menus Esc and an outside click close');
+  assert.match(main, /byId\('overlays-toggle'\)\.addEventListener\('click', \(\) => toggleFootPopup\('overlays-toggle', 'overlays-panel'\)\);/);
+  assert.match(css, /\.ov-pop \.pop-close \{[^}]*grid-column: 3;/, 'the × sits in the header\'s right-hand column');
+});
+
 for (const [name, body] of asyncChecks) {
   try {
     await body();

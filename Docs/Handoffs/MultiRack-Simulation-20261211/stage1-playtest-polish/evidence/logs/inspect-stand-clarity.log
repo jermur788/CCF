@@ -1,0 +1,48 @@
+PASS rival strength bands come from the engine share (rank only when no share): Strong / Moderate / Low
+PASS strength rims read in greyscale: solid bold (Strong), dashed (Moderate), thin (Low); never colour alone
+PASS split coding in the layer: natural crowns, strength-tinted bare lower trunks, floor lines to the Crop Tree, no half-ring
+PASS overlay: strength rims on standing rivals; "▲ +X.Xm" callouts only while the Crop Top Wire is on
+PASS selected Crop Trees stay gold and solid; potential / large trees are quiet and dashed; ordinary trees are bark discs
+PASS a selected Crop Tree that is also ranked 1-5 keeps both its gold crown marker and its rival rank coding
+PASS patch blow-up: exactly 1.65x in the core (explicit factor), continuous and increasing through the 9.5 m edge, true at and beyond it
+PASS layer at 1.65x: inspected trees drawn at their blown-up places with true-position marks; other trees untouched
+PASS crown rims stay a crown outline overhead (a ring, not a 4 px wedge), follow the view angle and keep solid / dashed / thin
+PASS asset crowns: the outline follows the drawn crown (a stretched crown stays stretched from above)
+PASS click / hover pick the crown drawn under the pointer: silhouette, crown top, stem, nearest of overlapping crowns
+PASS R2-1 (a): a big crown in front beats a small crown whose middle is nearer (reviewer case, checked with a real Raycaster)
+PASS R2-1 (a): the same with the stand view's own projection (a real OrthographicCamera, as adapter.js projects)
+PASS R2-1 (a): conifer cones (recorded size): a tall cone behind never steals the click from the shorter cone in front
+PASS R2-1 (b): box-shaped asset crowns: the near face in front wins over the nearer box middle (real Raycaster)
+PASS R2-1 (c): a stem in front of a crown takes the click; a stem behind a crown does not (real Raycaster)
+PASS R2-1 (d): see-through neighbours never take a click even when drawn in front; centre-agreeing overlaps unchanged
+PASS R3-1: the reviewer's hidden cone never takes the click through the visible broadleaf crown (every angle, every crown path)
+PASS R3-1: randomised overlapping crowns (sphere, ellipsoid, cone, box) and stems: pick = Raycaster away from the pointer slack
+PASS R3-1: a drawn crown mesh is used as drawn (its triangles), not its outline: the crown behind shows through a ring crown
+PASS R3-1: the inspection layer hands picking the drawn crown triangles (asset and procedural crowns), never the trunk
+PASS R3-2: stems are real solids: a stem in front takes the click, a stem behind does not, a bare stem over a stem behind wins
+  R4-1 (a) grid x=658..668, y=318..328: 0 wrong / 108 rays meeting both crowns; click (663.2, 323.3) -> F
+PASS R4-1 (a): the reviewer's packed Sitka fixture: the visible foreground crown F takes the click over the hidden rival A
+  R4-1 (b) {"tested":4000,"compared":2265,"multi":919,"noHit":1735,"seam":0,"subPixel":0,"lost":0,"interior":0,"firstHitPrimitive":[103,2144]}
+PASS R4-1 (b): randomised packed Sitka layouts (5 elevations incl. 43 degrees, blow-up 1 and 1.65, both Crown primitives): pick = Raycaster on every real hit
+  R4-1 (c) on the stem band: F crown in front 92 outside F's rim + 962 inside; bare stem 378; wrong 0
+PASS R4-1 (c): over a rival's stem band the foreground crown triangle in front still takes the click; a bare stem keeps its tree
+PASS tag text: ring-dial micro-pills for rivals, compact DBH chips for every other tree
+PASS Hover mode tags only the hovered tree (plus preview-felled rivals); Ranked mode tags only the Crop Tree and its 1-5 competitors
+PASS neighbours are hovered on their floor disc / stump only: the disc picks them, their crown and the bare floor do not
+PASS tags are de-overlapped above the bottom bar at 1920x1080 and 1280x720 (dense spruce patch)
+PASS tag layout never drops a tag: 70 anchors near the bottom-left and below the view, more under the side panel and the readout
+PASS floor light cells come only from the engine cells in the frame, whatever overlay the page shows
+PASS Off / Light Map / Light + Sun Shafts: drawn only from the engine cells (colours, opacities, brightest cells)
+PASS Preview Fell in the layer: the rival fades to a stump with a freed crown ring, opened-light cue and a brighter shaft
+PASS player copy says racks, never lanes or areas
+PASS adapter: on normal entry (page overlay off, candidate filters off) it opens at 1.6x with the engine light cells and adds no HUD
+PASS adapter: a click on a drawn rival crown previews felling exactly that rival through the page's rank-toggle intent only
+PASS adapter: keys 1-5 stay the page's; a rival ticked from its drawn crown comes back as a Preview Fell stump with its pill
+PASS adapter: T toggles Hover / Ranked tags only while inspecting; Ranked tags the Crop Tree and its 1-5 competitors only
+PASS adapter: T typed into an input, textarea or editable field never toggles the tags (also when one has focus)
+PASS adapter: the page's Overlays floor-light choice (setCropInspectionLight) switches Off / Light Map / Light + Sun Shafts
+PASS adapter: an ordinary neighbour is tagged only while the pointer is on its floor disc (shown on enter, hidden on leave)
+PASS adapter: hovering a tree shows its tag, crown footprint and readout (pointer cursor on rivals)
+PASS adapter: close puts the badges, the overlay and the bar back exactly; outside the inspection T and the locked keys are untouched
+PASS adapter: candidate lists that arrive after opening take the stand again; a frame with no light cells disables light
+inspect-stand-clarity: 44 checks PASS

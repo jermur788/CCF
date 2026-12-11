@@ -98,7 +98,7 @@ for (const stage of STAGES) {
 }
 // The Continue-only steps, named (no honest read-only check exists for reading, camera moves, lens or overlay choices).
 assert.deepEqual(READ_STEPS, {
-  '01-reading-releasing': ['camera', 'observe', 'trees', 'growthResponse', 'historyFinale'],
+  '01-reading-releasing': ['camera', 'observe', 'trees', 'overlays', 'growthResponse', 'historyFinale'],
   's1-02-second-thinning': ['compare1', 'candidates'],
   '02-bringing-on-next-generation': ['regen-lens', 'inspect-gap', 'inspect-young-trees', 'chapter2-complete'],
   's1-04-expanding-light': ['cycle-rhythm', 'quiet-review'],
@@ -309,14 +309,16 @@ assert.ok(main.includes("if (key === 'Tab')") && src('store.js').includes("['Tab
   'Tab cycling handler and its shortcut row exist');
 {
   const candidates = stepOf(STAGE_2, 'candidates');
-  assert.ok(/click the map first, then press Tab \/ Shift\+Tab to move to the next \/ previous Crop candidate while Show Crop Candidates is on/.test(candidates.note),
-    'Stage 2 teaches Tab / Shift+Tab after clicking the map, Crop candidates first');
-  assert.ok(/otherwise the next Habitat candidate while Show Habitat Candidates is on, or, with both off, the next marked Crop Tree/.test(candidates.note),
-    'Stage 2 states the Habitat-candidate and marked-Crop-Tree fallbacks in the code\'s priority order');
+  // Stage 1 playtest polish 2026-12-11: the Next > / < Prev stepper is gone, so Tab is the one way to step; the two candidate
+  // switches are one-at-a-time, and Tab also works from the open Overlays box.
+  assert.ok(/Click the map first \(or keep the Overlays box open\), then press Tab \/ Shift\+Tab to move to the next \/ previous Crop candidate while Show Crop Candidates is on/.test(candidates.note),
+    'Stage 2 teaches Tab / Shift+Tab after clicking the map or from the open Overlays box, Crop candidates first');
+  assert.ok(/the Habitat candidate while Show Habitat Candidates is on \(only one of the two is on at a time\), or, with both off, the next marked Crop Tree/.test(candidates.note),
+    'Stage 2 states the Habitat-candidate and marked-Crop-Tree fallbacks and that the switches are one-at-a-time');
   assert.ok(/wraps round at either end/.test(candidates.note) && /Anywhere else on the page, Tab still moves between controls/.test(candidates.note),
     'Stage 2 states wrapping and that Tab elsewhere still moves between controls');
-  assert.ok(/Next >/.test(candidates.how) && /< Prev/.test(candidates.how) && /click the map and press Tab \(Shift\+Tab to go back\)/.test(candidates.how),
-    'Stage 2 keeps the visible Next > / < Prev stepper as the on-screen alternative');
+  assert.ok(/press Tab to jump to the next suggestion \(Shift\+Tab to go back\)/.test(candidates.how) && /click the map and press Tab again/.test(candidates.how),
+    'Stage 2 Show me how steps with Tab and says how to recover when Tab moves between buttons');
   assert.ok(/Inspect a Crop Tree and its numbered 1–5 competitors/.test(stepOf(STAGE_2, 'competitors').note), 'competitor wording stays view-agnostic');
   const rhythm = stepOf(STAGE_4, 'cycle-rhythm');
   assert.ok(/turn the candidate overlays off, click the map and press Tab \/ Shift\+Tab: each press selects the next \/ previous marked Crop Tree/.test(rhythm.note),
@@ -355,7 +357,12 @@ assert.ok(main.includes("if (key === 'Tab')") && src('store.js').includes("['Tab
   assert.ok(/From Year 20 that menu also lists longer skips of 2 and 3 cycles; Stage 5 explains them/.test(stepOf(STAGE_4, 'finalReview').how),
     'Stage 4 acknowledges the cycle skips appear at Year 20 and defers to Stage 5');
 }
-assert.ok(html.includes('id="cand-next"') && html.includes('&lt; Prev') && /Next &gt;/.test(html) && /Next >/.test(s1Copy), 'Next > / < Prev stepper exists and is named');
+// Stage 1 playtest polish 2026-12-11: the Overlays Next > / < Prev candidate stepper was removed, page and copy alike (the
+// Woodland Navigator's own "Next crop →" stepper is a different control and stays).
+assert.ok(!html.includes('id="cand-next"') && !html.includes('id="cand-prev"') && !html.includes('id="cand-stepper"') && !/&lt; Prev|Next &gt;/.test(html),
+  'no Prev / Next candidate stepper in the page');
+assert.ok(!/Next >|< Prev|Previous candidate|candidate stepper|stepper appears/i.test(s1Copy), 'no tutorial copy names the removed Prev / Next stepper');
+assert.ok(!/cand-prev|cand-next|stepCandidate|stepperList|candidateCursor/.test(main + src('store.js')), 'no Prev / Next wiring is left in main.js or store.js');
 assert.ok(html.includes('data-nav-cycle="crops"') && /Next crop →/.test(html) && /Next crop →/.test(stepOf(STAGE_4, 'cycle-rhythm').note), 'Navigator crop stepper');
 // Locked key map 2026-12-10: keys are dispatched through store.js shortcutAction into main.js SHORTCUT_HANDLERS.
 assert.ok(src('store.js').includes("if (key === ' ' || key === 'Spacebar') return Object.freeze({ action: 'queue' });") &&
@@ -367,7 +374,7 @@ assert.ok(html.includes('id="skip-review"') && html.includes('Stops early if the
 assert.ok(html.includes('id="advance"') && /Advance Year/.test(STAGE_5.intro), 'Advance Year');
 assert.ok(src('panels/time-history.js').includes("return 'No work'") && /“No work”/.test(stepOf(STAGE_4, 'quiet-review').note), 'History records No work');
 assert.ok(!/No Work button|choose No Work|click No Work/i.test(s1Copy), 'no "No Work" button is claimed');
-ok('copy names only controls that exist (stepper, Navigator, Tab / Shift+Tab, 1–5, Spacebar, Advance Year, Skip to Review, Skip 2 / 3 cycles, History "No work")');
+ok('copy names only controls that exist (no Prev / Next stepper; Navigator, Tab / Shift+Tab, 1–5, Spacebar, Advance Year, Skip to Review, Skip 2 / 3 cycles, History "No work")');
 
 // Engine light figures quoted in Stage 3/4 match the engine tables (Phase2Models.cs) and promotion rule (Phase2Rules.cs).
 const models = readFileSync(new URL('../../src/Core/MultiArea/Phase2Models.cs', import.meta.url), 'utf8');
@@ -649,6 +656,26 @@ async function startRunner(label, stored) {
   const buttons = findAll(complete, (node) => node.tagName === 'BUTTON');
   assert.deepEqual(buttons.map(textOf), ['Keep managing this woodland'], 'only the keep-managing button');
   ok('Stage 5 completion shows "Scenario 1 complete" with only the keep-managing button');
+}
+
+{
+  // Stage 1 playtest polish 2026-12-11: a blank line in lesson text starts a new paragraph. The real runner renders Step 2's
+  // note as three separate <p class="tutorial-step-note"> and its Show me how as <p> elements inside #tutorial-how.
+  const stored = { schemaVersion: 1, opening: 'guided', activeLessonId: STAGE_1.lessonId, simplifyOverride: false, lessons: {
+    [STAGE_1.lessonId]: { completedStepIds: ['camera'], completed: false, activeStepId: 'observe', baselines: {}, thenSnapshot: null } } };
+  const ctx = await startRunner('paragraphs', stored);
+  ctx.render(0);
+  ctx.flush();
+  assert.equal(ctx.stepOnCard(), 'observe');
+  const box = ctx.nodes.get('learn-step');
+  const notes = findAll(box, (node) => node.tagName === 'P' && node.getAttribute('class') === 'tutorial-step-note');
+  assert.equal(notes.length, 3, 'three note paragraphs');
+  assert.ok(/zoom/i.test(textOf(notes[0])) && /Woodland lens/.test(textOf(notes[1])) && /status bar/.test(textOf(notes[2])));
+  assert.ok(notes.every((node) => !textOf(node).includes('\n')), 'no raw line breaks reach the page');
+  const how = findAll(box, (node) => node.getAttribute('id') === 'tutorial-how')[0];
+  assert.ok(how && how.tagName === 'DIV' && how.children.length >= 1 && how.children.every((child) => child.tagName === 'P'), '#tutorial-how holds <p> paragraphs');
+  assert.ok(!/Make sure the Woodland lens is active/.test(textOf(box)), 'no Woodland-lens reminder on the card');
+  ok('lesson paragraphs render as separate <p> elements (Step 2: three note paragraphs; Show me how in <p>s)');
 }
 
 console.log('PASS tutorial-s1-50yr: ' + n + ' assertion groups');
