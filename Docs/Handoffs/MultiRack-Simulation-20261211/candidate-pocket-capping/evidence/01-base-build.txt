@@ -1,0 +1,16 @@
+HEAD: 261074a0ef766c20a7968a56d368b851952671a1
+dotnet: 8.0.134
+MSBuild version 17.8.64+8859a167a for .NET
+  Determining projects to restore...
+  Restored ~/Development/CCF-HP-Worktrees/CCF-Multi-2D-CandidatePocketCapping-20261211/Tools/MultiRackSitkaP1Lab/src/Core/SitkaP1.Core.csproj (in 1.12 sec).
+  Restored ~/Development/CCF-HP-Worktrees/CCF-Multi-2D-CandidatePocketCapping-20261211/Tools/MultiRackSitkaP1Lab/src/Cli/SitkaP1.Cli.csproj (in 1.12 sec).
+  Restored ~/Development/CCF-HP-Worktrees/CCF-Multi-2D-CandidatePocketCapping-20261211/Tools/MultiRackSitkaP1Lab/tests/Core.Tests/SitkaP1.Core.Tests.csproj (in 1.12 sec).
+  SitkaP1.Core -> ~/Development/CCF-HP-Worktrees/CCF-Multi-2D-CandidatePocketCapping-20261211/Tools/MultiRackSitkaP1Lab/src/Core/bin/Release/net8.0/SitkaP1.Core.dll
+  SitkaP1.Cli -> ~/Development/CCF-HP-Worktrees/CCF-Multi-2D-CandidatePocketCapping-20261211/Tools/MultiRackSitkaP1Lab/src/Cli/bin/Release/net8.0/sitkap1.dll
+  SitkaP1.Core.Tests -> ~/Development/CCF-HP-Worktrees/CCF-Multi-2D-CandidatePocketCapping-20261211/Tools/MultiRackSitkaP1Lab/tests/Core.Tests/bin/Release/net8.0/SitkaP1.Core.Tests.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:27.53

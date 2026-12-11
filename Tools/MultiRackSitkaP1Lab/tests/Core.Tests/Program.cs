@@ -483,6 +483,7 @@ CustomWoodlandRepair2Tests.Register();
 WoodlandSummaryTests.Register();
 ElevationConventionTests.Register();
 EngineFoundationTests.Register();
+CropCandidatePocketTests.Register();
 Year0RackClearanceTests.Register();
 ExtrapolationTests.Register();
 PlantingSpotLightTests.Register();

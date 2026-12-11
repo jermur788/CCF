@@ -1,0 +1,35 @@
+# Fence audit, run after the handoff commit 444ed176059117f1bd142536f6688ef31936d16e (last code commit 13970bec89fc80c0337a4f5b489ffc377ddd5a5c).
+# This file is committed in a further docs-only commit under the same handoff folder.
+core.worktree (shared config): []
+$ git diff --name-only 261074a0..HEAD
+Docs/Handoffs/MultiRack-Simulation-20261211/candidate-pocket-capping/BUILD-HANDOFF.md
+Docs/Handoffs/MultiRack-Simulation-20261211/candidate-pocket-capping/evidence/01-base-build.txt
+Docs/Handoffs/MultiRack-Simulation-20261211/candidate-pocket-capping/evidence/02-base-core-tests.txt
+Docs/Handoffs/MultiRack-Simulation-20261211/candidate-pocket-capping/evidence/03-final-build.txt
+Docs/Handoffs/MultiRack-Simulation-20261211/candidate-pocket-capping/evidence/04-ui-compile-check.txt
+Docs/Handoffs/MultiRack-Simulation-20261211/candidate-pocket-capping/evidence/05-scenario1-measurement.txt
+Docs/Handoffs/MultiRack-Simulation-20261211/candidate-pocket-capping/evidence/06-final-dotnet-test.txt
+Docs/Handoffs/MultiRack-Simulation-20261211/candidate-pocket-capping/evidence/07-final-core-tests.txt
+Docs/Handoffs/MultiRack-Simulation-20261211/candidate-pocket-capping/evidence/08-test-name-diff-base-vs-final.txt
+Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/CropCandidateSpacing.cs
+Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/Marteloscope.cs
+Tools/MultiRackSitkaP1Lab/src/Core/MultiArea/MultiAreaContinuation.Commands.Habitat.cs
+Tools/MultiRackSitkaP1Lab/tests/Core.Tests/CropCandidatePocketTests.cs
+Tools/MultiRackSitkaP1Lab/tests/Core.Tests/EngineFoundationTests.cs
+Tools/MultiRackSitkaP1Lab/tests/Core.Tests/Program.cs
+$ git diff --name-only 261074a0..HEAD | grep -v allowed prefixes (expect empty)
+(none)
+$ ... | grep src/Core/Saves (expect empty)
+(none)
+$ git diff --check 261074a0..HEAD
+(clean)
+$ sha256sum .p0ref/SitkaLab.Core.dll
+9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3  .p0ref/SitkaLab.Core.dll
+expected: 9a99f78131a348032a0342b2ec3dc2b671c0455ab60fee504761e0e82e1934b3
+$ git status --porcelain
+?? Docs/Handoffs/MultiRack-Simulation-20261211/candidate-pocket-capping/evidence/09-fence-audit.txt
+(end status)
+$ git check-ignore .p0ref
+Tools/MultiRackSitkaP1Lab/.gitignore:8:.p0ref/	Tools/MultiRackSitkaP1Lab/.p0ref/SitkaLab.Core.dll
+$ ss -ltn | grep :33767|:43649|:46593
+(all three ports free)
