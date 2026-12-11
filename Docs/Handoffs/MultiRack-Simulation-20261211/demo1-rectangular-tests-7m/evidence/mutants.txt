@@ -1,0 +1,18 @@
+== M1 small cleared count back to old 336: 28/29 passed, 1 failed
+FAIL Small: deterministic genesis, rack membership and composition
+System.InvalidOperationException: Exact living stocking at matrix size after corridor clearing. Expected 336, got 299.
+== M2 8-rack threshold 56 -> 55: 28/29 passed, 1 failed
+FAIL Typed recipe refusals and the near-cap boundary
+SitkaP1.Core.P1Refusal: 8 racks across 55 m are narrower than 7.0 m, too narrow to keep trees beside 4.0 m extraction corridors; choose fewer racks or a wider woodland
+== M3 canonical order: corridor key before mature-edge key (old hand-built order): 28/29 passed, 1 failed
+FAIL Mature-edge key is append-only and canonical in both decoders
+System.InvalidOperationException: The corridor key is appended last, after the mature-edge and ownership keys. Expected {"generatorId":"ccf-2d-forest-maker","generatorVersion":1,"presetId":null,"widthM":40,"lengthM":40,"laneCount":2,"startAgeYears":25,"stemsPerHa":2100,"seed":20261210,"speciesMix":"CustomSplit","oakPercent":25,"beechPercent":15,"clearExtractionRackCorridors":true,"includeMatureEdgeBroadleaves":true,"rectangularBoundaryCellOwnership":true}, got {"generatorId":"ccf-2d-forest-maker","generatorVersion":1,"presetId":null,"widthM":40,"lengthM":40,"laneCount":2,"startAgeYears":25,"stemsPerHa":2100,"seed":20261210,"speciesMix":"CustomSplit","oakPercent":25,"beechPercent":15,"includeMatureEdgeBroadleaves":true,"rectangularBoundaryCellOwnership":true,"clearExtractionRackCorridors":true}.
+== M4 near-cap living count back to old 2999: 28/29 passed, 1 failed
+FAIL Typed recipe refusals and the near-cap boundary
+System.InvalidOperationException: Living near-cap stocking after corridor clearing. Expected 2999, got 2124.
+== M5 half-open corridor (>= instead of >): 29/29 passed, 0 failed
+MANIFEST-IDENTICAL
+== M6 half-open corridor in the expected remaining-stem set: 28/29 passed, 1 failed
+FAIL Boundary ownership: every in-range width and rack count generates with each cell in one rack
+System.InvalidOperationException: 52 x 40 m, 6 racks, edges False: remaining stems are exactly the legacy stems outside the corridors
+MANIFEST-IDENTICAL-AFTER-M6

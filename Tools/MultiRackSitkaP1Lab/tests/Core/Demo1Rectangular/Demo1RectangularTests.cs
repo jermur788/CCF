@@ -32,10 +32,13 @@ internal static class Demo1RectangularTests
             new("Medium", 60, 80, 3),
             new("Standard", 80, 80, 5),
             new("Large", 100, 120, 8),
-            // The floor rack boundaries of these two land on cell centres, so they rely on the Demo 1 ownership rule:
-            // 33 m / 8 puts boundary 1 on a micro-cell centre (4,125 mm); 30 m / 8 puts it on a light-cell centre (3,750 mm).
-            new("Micro-centre boundary", 33, 40, 8),
-            new("Light-centre boundary", 30, 30, 8),
+            // The floor rack boundaries of these two land on cell centres, so they rely on the Demo 1 ownership rule. They are
+            // the narrowest 8-rack widths that keep every rack at the 7.0 m corridor minimum (8 racks need >= 56 m) and still
+            // hit each kind of centre: 57 m / 8 puts boundary 1 on a micro-cell centre (7,125 mm); 58 m / 8 puts boundary 5 on
+            // a light-cell centre (36,250 mm). The earlier 33 m and 30 m / 8 sizes are now refused for new recipes
+            // (CheckRecipeValidation) and stay covered on the legacy no-corridor recipe (CheckBoundaryOwnershipRule).
+            new("Micro-centre boundary", 57, 40, 8),
+            new("Light-centre boundary", 58, 30, 8),
         ];
 
         foreach (var size in sizes)
@@ -64,6 +67,82 @@ internal static class Demo1RectangularTests
     private static ForestMakerRecipe Recipe(Size size, bool edges, int seed = Seed) =>
         Demo1RectangularWoodland.CreateRecipe(size.Width, size.Length, size.Racks, OakPercent, BeechPercent, edges, seed);
 
+    /// <summary>
+    /// A Demo 1 recipe as saved before the extraction-corridor opt-in existed: the same fields as
+    /// <see cref="Demo1RectangularWoodland.CreateRecipe"/> but without <c>ClearExtractionRackCorridors</c>, so it plants the
+    /// full nominal stocking and is not subject to the 7.0 m minimum rack width.
+    /// </summary>
+    private static ForestMakerRecipe LegacyRecipe(Size size, bool edges, int seed = Seed) =>
+        new ForestMakerRecipe(ForestMakerBounds.GeneratorId, ForestMakerBounds.GeneratorVersion, null,
+            size.Width, size.Length, size.Racks, Demo1RectangularWoodland.StartAgeYears, Demo1RectangularWoodland.StemsPerHa,
+            seed, ForestMakerSpeciesMix.CustomSplit, OakPercent, BeechPercent)
+        {
+            IncludeMatureEdgeBroadleaves = edges,
+            RectangularBoundaryCellOwnership = true,
+        }.RequireValid();
+
+    /// <summary>Nominal (gross) stocking, rounded half up, as the recipe quota uses.</summary>
+    private static int GrossStems(int width, int length) => (width * length * 2_100 + 5_000) / 10_000;
+
+    /// <summary>
+    /// Living stems the engine actually plants after the 4.0 m extraction corridors drop their stems (seed 20261210, 25 % oak,
+    /// 15 % beech). Keyed by width, length, racks and the mature-edge option. Gross stocking is in the comment.
+    /// </summary>
+    private static readonly Dictionary<(int Width, int Length, int Racks, bool Edges), int> ClearedStems = new()
+    {
+        [(40, 40, 2, false)] = 299, [(40, 40, 2, true)] = 298,        // gross 336
+        [(60, 80, 3, false)] = 860, [(60, 80, 3, true)] = 858,        // gross 1,008
+        [(80, 80, 5, false)] = 1_035, [(80, 80, 5, true)] = 1_034,    // gross 1,344
+        [(100, 120, 8, false)] = 1_638, [(100, 120, 8, true)] = 1_638, // gross 2,520
+        [(57, 40, 8, false)] = 199, [(57, 40, 8, true)] = 195,        // gross 479
+        [(58, 30, 8, false)] = 151, [(58, 30, 8, true)] = 147,        // gross 365
+    };
+
+    /// <summary>
+    /// Checks a corridor stand against the same recipe without corridors: the racks are identical, no stem stands inside
+    /// any 4.0 m corridor centred on an interior owned rack boundary, and the stems that remain are exactly the legacy
+    /// stems outside the corridors (dropped stems are not replaced elsewhere). Every rack keeps at least one stem.
+    /// The corridor is closed: the engine documents a stem exactly 2.0 m from the centre line as inside
+    /// (Year0RackLayoutResult.IsInsideUnplantedRack), e.g. 52 m / 6 racks drops a stem at x = 19,333 mm beside 17,333 mm.
+    /// </summary>
+    private static void CheckCorridorClearing(ForestMakerResult cleared, ForestMakerResult legacy, ForestMakerRecipe recipe,
+        string where)
+    {
+        long widthMm = recipe.WidthM * 1_000L;
+        int racks = recipe.LaneCount;
+        long halfCorridorMm = (long)Math.Round(Year0RackClearance.Demo1CorridorWidthM * 1_000.0 / 2.0);
+        Equal(2_000L, halfCorridorMm, $"{where}: corridors are 4.0 m wide");
+        var centres = Enumerable.Range(1, racks - 1)
+            .Select(i => ForestMakerGenerator.LaneBoundaryMm(widthMm, racks, i, westernRackOwnsCentredCells: true)).ToArray();
+        var layout = Year0RackClearance.LayoutFor(recipe);
+        Check(layout is not null, $"{where}: the corridor recipe has a corridor layout");
+        Equal(racks - 1, layout!.Records.Count, $"{where}: one corridor per shared rack boundary");
+
+        Equal(legacy.Experiment.Areas.Count, cleared.Experiment.Areas.Count, $"{where}: same rack count as the legacy recipe");
+        for (int i = 0; i < racks; i++)
+        {
+            Check(cleared.Experiment.Areas[i].PolygonMm.SequenceEqual(legacy.Experiment.Areas[i].PolygonMm),
+                $"{where}: rack {i} polygon matches the legacy recipe");
+            Check(cleared.Experiment.Areas[i].Trees.Count > 0, $"{where}: rack {i} keeps stems beside its corridors");
+        }
+
+        var clearedTrees = cleared.Experiment.Areas.SelectMany(area => area.Trees).ToArray();
+        foreach (var tree in clearedTrees)
+        {
+            Check(centres.All(centre => Math.Abs(tree.XMm - centre) > halfCorridorMm),
+                $"{where}: stem {tree.TreeId} at x={tree.XMm} mm is outside every corridor");
+            Check(!layout.IsInsideUnplantedRack(tree.XMm / 1_000.0, tree.YMm / 1_000.0, 0.0),
+                $"{where}: stem {tree.TreeId} is outside the engine's corridor layout");
+        }
+
+        var expected = legacy.Experiment.Areas.SelectMany(area => area.Trees)
+            .Where(tree => centres.All(centre => Math.Abs(tree.XMm - centre) > halfCorridorMm))
+            .Select(tree => (tree.XMm, tree.YMm, tree.AgeYears)).ToHashSet();
+        Check(expected.SetEquals(clearedTrees.Select(tree => (tree.XMm, tree.YMm, tree.AgeYears))),
+            $"{where}: remaining stems are exactly the legacy stems outside the corridors");
+        Check(clearedTrees.Length < legacy.TotalStems, $"{where}: corridors drop stems");
+    }
+
     private static void CheckGenesis(Size size)
     {
         foreach (bool edges in new[] { false, true })
@@ -85,7 +164,13 @@ internal static class Demo1RectangularTests
 
             var areas = generated.Experiment.Areas;
             Equal(size.Racks, areas.Count, "Generated rack count");
-            Equal(size.Width * size.Length * 2_100 / 10_000, generated.TotalStems, "Exact stocking at matrix size");
+            Check(recipe.ClearExtractionRackCorridors, "New Demo 1 recipes carry the extraction-corridor opt-in");
+            Equal(GrossStems(size.Width, size.Length), recipe.TotalStems(), "Gross stocking quota at matrix size");
+            Equal(ClearedStems[(size.Width, size.Length, size.Racks, edges)], generated.TotalStems,
+                "Exact living stocking at matrix size after corridor clearing");
+            var legacy = ForestMakerGenerator.Generate(LegacyRecipe(size, edges));
+            Equal(GrossStems(size.Width, size.Length), legacy.TotalStems, "Exact gross stocking on the legacy no-corridor recipe");
+            CheckCorridorClearing(generated, legacy, recipe, $"{size.Name}, edges {edges}");
             Equal(generated.TotalStems, generated.Lanes.Sum(lane => lane.TotalStems), "Rack summary total");
             Equal(generated.TotalStems, areas.Sum(area => area.Trees.Count), "Rack roster total");
             Check(generated.TotalStems <= 3_000, "Living stem cap");
@@ -156,14 +241,48 @@ internal static class Demo1RectangularTests
         Refuses("ForestMakerSpeciesMixInvalid", () => Make(oak: 51, beech: 50));
         Refuses("ForestMakerSpeciesMixInvalid", () => Make(oak: -1));
         Refuses("ForestMakerSpeciesMixInvalid", () => Make(beech: -1));
-        Make(width: 33, lanes: 8);
+        // 7.0 m minimum planted rack (owner decision): a rack narrower than 7.0 m is refused for every new recipe, so the
+        // earlier 33 m and 30 m / 8-rack fixtures are refused by code.
+        Refuses("ForestMakerRackCorridorsTooNarrow", () => Make(width: 33, lanes: 8));
+        Refuses("ForestMakerRackCorridorsTooNarrow", () => Make(width: 30, length: 30, lanes: 8));
+        // Exactly at the threshold: 5 racks need 35 m, 6 need 42 m, 7 need 49 m, 8 need 56 m (every rack exactly 7,000 mm);
+        // one metre narrower is refused. Two to four racks are never refused inside the 30-120 m range.
+        foreach (var (racks, minWidth) in new[] { (5, 35), (6, 42), (7, 49), (8, 56) })
+        {
+            var atLimit = Make(width: minWidth, lanes: racks);
+            for (int i = 0; i < racks; i++)
+                Equal(7_000L, ForestMakerGenerator.LaneBoundaryMm(minWidth * 1_000L, racks, i + 1, westernRackOwnsCentredCells: true)
+                    - ForestMakerGenerator.LaneBoundaryMm(minWidth * 1_000L, racks, i, westernRackOwnsCentredCells: true),
+                    $"{minWidth} m / {racks}: rack {i} is exactly the 7.0 m minimum");
+            var generatedAtLimit = ForestMakerGenerator.Generate(atLimit);
+            Check(generatedAtLimit.Experiment.Areas.All(area => area.Trees.Count > 0), $"{minWidth} m / {racks}: every rack keeps stems");
+            Refuses("ForestMakerRackCorridorsTooNarrow", () => Make(width: minWidth - 1, lanes: racks));
+        }
+        for (int racks = 2; racks <= 4; racks++)
+            Check(Make(width: ForestMakerBounds.MinSideM, lanes: racks).ClearExtractionRackCorridors,
+                $"{racks} racks fit corridors at the minimum width");
+
+        // The Demo 1 ownership rule still accepts layouts the legacy grid rule refuses: on the legacy no-corridor recipe
+        // (33 m / 8) and on a new corridor recipe (57 m / 8, boundary 1 on a micro-cell centre).
+        var legacyMicro = LegacyRecipe(new Size("33 m / 8", 33, 40, 8), edges: true);
+        Refuses("ForestMakerLaneGridAlignment", () => (legacyMicro with { RectangularBoundaryCellOwnership = false }).RequireValid());
+        var micro = Make(width: 57, lanes: 8);
         Refuses("ForestMakerLaneGridAlignment",
-            () => (Make(width: 33, lanes: 8) with { RectangularBoundaryCellOwnership = false }).RequireValid());
+            () => (micro with { RectangularBoundaryCellOwnership = false, ClearExtractionRackCorridors = false }).RequireValid());
+        // The corridor opt-in needs the ownership rule.
+        Refuses("ForestMakerRackClearanceInvalid", () => (micro with { RectangularBoundaryCellOwnership = false }).RequireValid());
         Refuses("ForestMakerStemCapExceeded", () => Make(width: 120, length: 120));
 
-        var nearCap = ForestMakerGenerator.Generate(Make(width: 120, length: 119, lanes: 8));
-        Equal(2_999, nearCap.TotalStems, "Mature stems are included in near-cap stocking");
-        Equal(2_999, nearCap.Experiment.Areas.Sum(area => area.Trees.Count), "Exact near-cap tree count");
+        // The cap is checked on the gross quota (mature stems included); corridor clearing then lowers the living count.
+        var nearCapRecipe = Make(width: 120, length: 119, lanes: 8);
+        Equal(2_999, nearCapRecipe.TotalStems(), "Mature stems are included in the near-cap stocking quota");
+        var nearCap = ForestMakerGenerator.Generate(nearCapRecipe);
+        Equal(2_124, nearCap.TotalStems, "Living near-cap stocking after corridor clearing");
+        Equal(2_124, nearCap.Experiment.Areas.Sum(area => area.Trees.Count), "Exact near-cap tree count");
+        var nearCapLegacy = ForestMakerGenerator.Generate(LegacyRecipe(new Size("Near cap", 120, 119, 8), edges: true));
+        Equal(2_999, nearCapLegacy.TotalStems, "Mature stems are included in legacy near-cap stocking");
+        Equal(2_999, nearCapLegacy.Experiment.Areas.Sum(area => area.Trees.Count), "Exact legacy near-cap tree count");
+        CheckCorridorClearing(nearCap, nearCapLegacy, nearCapRecipe, "Near cap");
         var onlyOak = ForestMakerGenerator.Generate(Make(oak: 100, beech: 0));
         foreach (var tree in onlyOak.Experiment.Areas.SelectMany(area => area.Trees).Where(tree => tree.AgeYears == 25))
             Equal(Phase2Species.OakId, onlyOak.Options.GenesisSpecies.GetValueOrDefault(tree.TreeId), "100% oak cohort");
@@ -171,7 +290,9 @@ internal static class Demo1RectangularTests
 
     private static void CheckMatureEdgeValidation()
     {
-        var plain = Recipe(new Size("Small", 40, 40, 2), edges: false) with { RectangularBoundaryCellOwnership = false };
+        // The non-Demo-1 recipes are built without the Demo 1 ownership rule and without the corridor opt-in that needs it.
+        var plain = Recipe(new Size("Small", 40, 40, 2), edges: false)
+            with { RectangularBoundaryCellOwnership = false, ClearExtractionRackCorridors = false };
         var customMix = SpeciesMoistureTable.SpeciesIds
             .Select(id => new SpeciesMixEntry(id, id == SpeciesMoistureTable.SitkaSpruce ? 100 : 0)).ToArray();
         var customWoodland = new CustomWoodlandRecipe(
@@ -196,6 +317,17 @@ internal static class Demo1RectangularTests
 
             CheckOptInRefusal(ForestMakerPresets.PureSitka064, optIn, "ForestMakerPresetMismatch");
         }
+
+        // The extraction-corridor opt-in is refused on the same recipes, and on a CustomSplit recipe without the ownership rule.
+        Func<ForestMakerRecipe, ForestMakerRecipe> corridors = recipe => recipe with { ClearExtractionRackCorridors = true };
+        foreach (var recipe in new[]
+                 {
+                     custom, plain,
+                     plain with { SpeciesMix = ForestMakerSpeciesMix.PureSitka, OakPercent = 0, BeechPercent = 0 },
+                     plain with { SpeciesMix = ForestMakerSpeciesMix.SitkaPlusEdgeBroadleaves, OakPercent = 0, BeechPercent = 0 },
+                     ForestMakerPresets.PureSitka064,
+                 })
+            CheckOptInRefusal(recipe, corridors, "ForestMakerRackClearanceInvalid");
     }
 
     private static void CheckOptInRefusal(ForestMakerRecipe unmodified, Func<ForestMakerRecipe, ForestMakerRecipe> optIn,
@@ -211,6 +343,8 @@ internal static class Demo1RectangularTests
     {
         const int length = 40;
         int ruleUsed = 0;
+        int corridorRefusals = 0;
+        int corridorStands = 0;
         for (int width = ForestMakerBounds.MinSideM; width <= ForestMakerBounds.MaxSideM; width++)
         for (int racks = ForestMakerBounds.MinLanes; racks <= ForestMakerBounds.MaxLanes; racks++)
         {
@@ -227,10 +361,35 @@ internal static class Demo1RectangularTests
             }
 
             var legacyLanes = ForestMakerGenerator.LaneRectangles(widthMm, length * 1_000L, racks);
+            // Independent closed form of the 7.0 m minimum rack: every combination is either refused by code or generated.
+            bool corridorsFit = width >= 7 * racks;
             foreach (bool edges in new[] { false, true })
             {
                 string where = $"{width} x {length} m, {racks} racks, edges {edges}";
-                var generated = ForestMakerGenerator.Generate(Recipe(new Size(where, width, length, racks), edges));
+                var size = new Size(where, width, length, racks);
+                // The ownership geometry and exact gross stocking are checked on the legacy no-corridor recipe, which
+                // exists for every in-range combination (including those the corridor minimum now refuses).
+                var generated = ForestMakerGenerator.Generate(LegacyRecipe(size, edges));
+                if (corridorsFit)
+                {
+                    var corridorRecipe = Recipe(size, edges);
+                    var cleared = ForestMakerGenerator.Generate(corridorRecipe);
+                    CheckCorridorClearing(cleared, generated, corridorRecipe, where);
+                    var clearedTrees = cleared.Experiment.Areas.SelectMany(area => area.Trees).ToArray();
+                    Equal(cleared.TotalStems, clearedTrees.Length, $"{where}: corridor stand summary matches its roster");
+                    Equal(clearedTrees.Length, clearedTrees.Select(tree => tree.TreeId).Distinct(StringComparer.Ordinal).Count(),
+                        $"{where}: corridor stand has no duplicated tree IDs");
+                    foreach (var area in cleared.Experiment.Areas)
+                        Check(area.Trees.All(tree => MultiAreaGeometry.StrictlyInside(area.PolygonMm, new(tree.XMm, tree.YMm))),
+                            $"{where}: every corridor-stand stem of {area.AreaId} is strictly inside its rack");
+                    corridorStands++;
+                }
+                else
+                {
+                    Refuses("ForestMakerRackCorridorsTooNarrow", () => Recipe(size, edges));
+                    corridorRefusals++;
+                }
+
                 var areas = generated.Experiment.Areas;
                 Equal(racks, areas.Count, $"{where}: rack count");
                 Equal((width * length * 2_100 + 5_000) / 10_000, generated.TotalStems, $"{where}: exact stocking (rounded half up)");
@@ -264,6 +423,10 @@ internal static class Demo1RectangularTests
         }
 
         Check(ruleUsed > 0, "The range includes combinations the legacy grid rule refuses");
+        // 5 racks: 30-34 m, 6: 30-41 m, 7: 30-48 m, 8: 30-55 m -> 5 + 12 + 19 + 26 = 62 width/rack pairs, each with and
+        // without mature edge trees.
+        Equal(62 * 2, corridorRefusals, "Refused corridor combinations");
+        Equal(91 * 7 * 2 - 62 * 2, corridorStands, "Generated corridor combinations");
     }
 
     /// <summary>Each cell-centre column inside the plot lies strictly inside exactly one rack polygon (racks span the full length).</summary>
@@ -281,24 +444,36 @@ internal static class Demo1RectangularTests
     private static void CheckBoundaryOwnershipRule()
     {
         // 33 m / 8: floor boundary 1 is at 4,125 mm, a micro-cell centre. 30 m / 8: floor boundary 1 is at 3,750 mm,
-        // a light-cell centre. In both cases the western rack owns the cell and the boundary sits 1 mm east of it.
-        foreach (var (width, racks, centreMm) in new[] { (33, 8, 4_125L), (30, 8, 3_750L) })
+        // a light-cell centre. Both are now refused for new recipes (racks under 7.0 m), so they are checked on the legacy
+        // no-corridor recipe that a save made before the corridor opt-in regenerates. 57 m / 8 (boundary 1 at 7,125 mm,
+        // micro-cell centre) and 58 m / 8 (boundary 5 at 36,250 mm, light-cell centre) are the narrowest corridor-valid
+        // 8-rack widths that hit each kind of centre. In every case the western rack owns the cell and the boundary sits
+        // 1 mm east of it.
+        foreach (var (width, racks, boundary, centreMm, corridors) in new[]
+                 {
+                     (33, 8, 1, 4_125L, false), (30, 8, 1, 3_750L, false), (57, 8, 1, 7_125L, true), (58, 8, 5, 36_250L, true),
+                 })
         {
             long widthMm = width * 1_000L;
-            Equal(centreMm, ForestMakerGenerator.LaneBoundaryMm(widthMm, racks, 1, westernRackOwnsCentredCells: false),
+            Equal(centreMm, ForestMakerGenerator.LaneBoundaryMm(widthMm, racks, boundary, westernRackOwnsCentredCells: false),
                 "Legacy floor boundary");
-            Equal(centreMm + 1, ForestMakerGenerator.LaneBoundaryMm(widthMm, racks, 1, westernRackOwnsCentredCells: true),
+            Equal(centreMm + 1, ForestMakerGenerator.LaneBoundaryMm(widthMm, racks, boundary, westernRackOwnsCentredCells: true),
                 "Owned boundary sits 1 mm east");
             Equal(0L, ForestMakerGenerator.LaneBoundaryMm(widthMm, racks, 0, westernRackOwnsCentredCells: true), "West edge fixed");
             Equal(widthMm, ForestMakerGenerator.LaneBoundaryMm(widthMm, racks, racks, westernRackOwnsCentredCells: true),
                 "East edge fixed");
 
             var size = new Size($"{width} m / {racks}", width, 40, racks);
-            var first = ForestMakerGenerator.Generate(Recipe(size, edges: true));
-            var second = ForestMakerGenerator.Generate(Recipe(size, edges: true));
+            if (!corridors)
+                Refuses("ForestMakerRackCorridorsTooNarrow", () => Recipe(size, edges: true));
+            ForestMakerRecipe Owned() => corridors ? Recipe(size, edges: true) : LegacyRecipe(size, edges: true);
+            Equal(corridors, Owned().ClearExtractionRackCorridors, "Corridor opt-in matches the fixture");
+            var first = ForestMakerGenerator.Generate(Owned());
+            var second = ForestMakerGenerator.Generate(Owned());
             var centre = new MillimetrePoint(centreMm, 20_000);
-            Check(MultiAreaGeometry.StrictlyInside(first.Experiment.Areas[0].PolygonMm, centre), "The western rack owns the centred cell");
-            Check(!MultiAreaGeometry.StrictlyInside(first.Experiment.Areas[1].PolygonMm, centre), "The eastern rack does not own it");
+            Check(MultiAreaGeometry.StrictlyInside(first.Experiment.Areas[boundary - 1].PolygonMm, centre),
+                "The western rack owns the centred cell");
+            Check(!MultiAreaGeometry.StrictlyInside(first.Experiment.Areas[boundary].PolygonMm, centre), "The eastern rack does not own it");
             Equal(first.ContentHash, second.ContentHash, "Owned layout repeats exactly");
             for (int i = 0; i < racks; i++)
                 Check(first.Experiment.Areas[i].PolygonMm.SequenceEqual(second.Experiment.Areas[i].PolygonMm),
@@ -315,12 +490,11 @@ internal static class Demo1RectangularTests
 
             // Legacy recipes never use the rule: the same plot without the flag is still refused, and the flag is
             // recorded in the recipe so a save regenerates the owned layout.
-            var legacy = Recipe(size, edges: true) with { RectangularBoundaryCellOwnership = false };
+            var legacy = Owned() with { RectangularBoundaryCellOwnership = false, ClearExtractionRackCorridors = false };
             Refuses("ForestMakerLaneGridAlignment", () => legacy.RequireValid());
             Refuses("ForestMakerLaneGridAlignment", () => ForestMakerGenerator.Generate(legacy));
             Refuses("ForestMakerLaneGridAlignment", () => ForestMakerGenerator.RequireGridAlignment(widthMm, racks));
-            Equal(Recipe(size, edges: true), ForestMakerRecipe.Decode(Recipe(size, edges: true).CanonicalBytes()),
-                "The ownership flag round trips");
+            Equal(Owned(), ForestMakerRecipe.Decode(Owned().CanonicalBytes()), "The ownership flag round trips");
         }
 
         // Unflagged lane geometry and quotas are byte-for-byte the original floor arithmetic.
@@ -471,23 +645,42 @@ internal static class Demo1RectangularTests
     private static void CheckCanonicalRecipe()
     {
         var size = new Size("Small", 40, 40, 2);
+        // New Demo 1 recipes carry the ownership rule and the corridor opt-in. "owned" is a Demo 1 recipe saved before the
+        // corridor opt-in existed; "legacy" has neither flag.
         var plain = Recipe(size, false);
         var withEdges = Recipe(size, true);
-        var legacy = plain with { RectangularBoundaryCellOwnership = false };
-        var legacyEdges = withEdges with { RectangularBoundaryCellOwnership = false };
+        var owned = plain with { ClearExtractionRackCorridors = false };
+        var ownedEdges = withEdges with { ClearExtractionRackCorridors = false };
+        var legacy = owned with { RectangularBoundaryCellOwnership = false };
+        var legacyEdges = ownedEdges with { RectangularBoundaryCellOwnership = false };
         string plainJson = Encoding.UTF8.GetString(plain.CanonicalBytes());
         string edgeJson = Encoding.UTF8.GetString(withEdges.CanonicalBytes());
+        string ownedJson = Encoding.UTF8.GetString(owned.CanonicalBytes());
+        string ownedEdgeJson = Encoding.UTF8.GetString(ownedEdges.CanonicalBytes());
         string legacyJson = Encoding.UTF8.GetString(legacy.CanonicalBytes());
         string legacyEdgeJson = Encoding.UTF8.GetString(legacyEdges.CanonicalBytes());
         const string trueFlag = "\"includeMatureEdgeBroadleaves\":true";
         const string ownershipFlag = "\"rectangularBoundaryCellOwnership\":true";
+        const string corridorFlag = "\"clearExtractionRackCorridors\":true";
+        // Engine canonical order of the optional keys: mature edge, ownership, extraction corridors (each only when true).
         Equal(legacyJson[..^1] + "," + trueFlag + "}", legacyEdgeJson, "Only the true mature-edge key is appended");
-        Equal(legacyJson[..^1] + "," + ownershipFlag + "}", plainJson, "Only the true ownership key is appended");
-        Equal(legacyJson[..^1] + "," + trueFlag + "," + ownershipFlag + "}", edgeJson, "The ownership key follows the mature-edge key");
-        foreach (var recipe in new[] { plain, withEdges, legacy, legacyEdges })
+        Equal(legacyJson[..^1] + "," + ownershipFlag + "}", ownedJson, "Only the true ownership key is appended");
+        Equal(legacyJson[..^1] + "," + trueFlag + "," + ownershipFlag + "}", ownedEdgeJson,
+            "The ownership key follows the mature-edge key");
+        Equal(legacyJson[..^1] + "," + ownershipFlag + "," + corridorFlag + "}", plainJson,
+            "The corridor key is appended after the ownership key");
+        Equal(legacyJson[..^1] + "," + trueFlag + "," + ownershipFlag + "," + corridorFlag + "}", edgeJson,
+            "The corridor key is appended last, after the mature-edge and ownership keys");
+        foreach (var recipe in new[] { plain, withEdges, owned, ownedEdges, legacy, legacyEdges })
             Equal(recipe, ForestMakerRecipe.Decode(recipe.CanonicalBytes()), "Absent flags decode as false and true flags round trip");
         Check(legacy.RecipeHash() != legacyEdges.RecipeHash(), "The mature-edge opt-in participates in the recipe hash");
-        Check(legacy.RecipeHash() != plain.RecipeHash(), "The ownership flag participates in the recipe hash");
+        Check(legacy.RecipeHash() != owned.RecipeHash(), "The ownership flag participates in the recipe hash");
+        Check(owned.RecipeHash() != plain.RecipeHash(), "The corridor opt-in participates in the recipe hash");
+
+        CheckDecodeRefusal("ForestMakerRecipeNotCanonical", ownedJson[..^1] + ",\"clearExtractionRackCorridors\":false}");
+        CheckDecodeRefusal("SchemaInvalid", ownedJson[..^1] + ",\"clearExtractionRackCorridors\":1}");
+        CheckDecodeRefusal("ForestMakerRecipeNotCanonical", legacyJson[..^1] + "," + corridorFlag + "," + ownershipFlag + "}");
+        CheckDecodeRefusal("ForestMakerRackClearanceInvalid", legacyJson[..^1] + "," + corridorFlag + "}");
 
         CheckDecodeRefusal("ForestMakerRecipeNotCanonical", legacyJson[..^1] + ",\"includeMatureEdgeBroadleaves\":false}");
         CheckDecodeRefusal("SchemaInvalid", legacyJson[..^1] + ",\"includeMatureEdgeBroadleaves\":1}");
