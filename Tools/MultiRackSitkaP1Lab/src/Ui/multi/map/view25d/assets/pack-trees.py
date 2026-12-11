@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Offline converter: owner-approved realistic Sitka spruce (Pass 5), sessile oak and European beech (Realistic-Tree-Pilot
-workshop) -> generated TREES payload block in view25d/geometry.js (tasks view25d-playtest-fixes-20261205 and
-view25d-sitka-pass5-20261210).
+"""Offline converter: owner-approved realistic Sitka spruce (Pass 5), sessile oak (Pass 2 R2) and European beech
+(Realistic-Tree-Pilot workshop) -> generated TREES payload block in view25d/geometry.js (tasks view25d-playtest-fixes-20261205,
+view25d-sitka-pass5-20261210 and view25d-oak-pass2-20261211).
 
 Standard library only. Nothing here runs in the browser. Reuses the GLB / quantisation / de-duplication helpers of
 pack-assets.py (imported by path, like pack-pine.py) and writes its OWN generated block, between the PINE and HEDGEROW blocks,
@@ -15,28 +15,40 @@ deadwood models (stump / snag / log fallbacks), the cut-end texture, the forest-
 because its committed bytes are pinned by provenance.json (test-workshop-payload.mjs).
 
 Inputs (each pinned by SHA-256; any mismatch stops the run)
-  - 21 living-tree GLBs: the nine Sitka spruce Pass 5 interactive LODs exports/sitka-spruce-mature{,-edge,-open}-lod{0,1,2}.glb
-    (never the ~500k-triangle *-master.glb), exports/sessile-oak-mature-lod{0,1,2}.glb and
-    exports/beech-mature{,-s11,-s17}-lod{0,1,2}.glb;
-  - 1k textures shared by every LOD of a species: textures/{sitka,oak,beech}/<sp>_bark_albedo_1k.jpg, <sp>_bark_nor_gl_1k.jpg and
-    <sp>_foliage_albedo_1k.png, plus the three Sitka Pass 5 impostor atlases textures/sitka/sitka{,_edge,_open}_impostor_albedo.png.
+  - 24 living-tree GLBs: the nine Sitka spruce Pass 5 interactive LODs exports/sitka-spruce-mature{,-edge,-open}-lod{0,1,2}.glb
+    (never the ~500k-triangle *-master.glb), the six sessile oak Pass 2 R2 interactive LODs
+    exports/sessile-oak-mature{,-open}-lod{0,1,2}.glb (interior / woodland-grown and open-grown / edge forms; never the masters)
+    and exports/beech-mature{,-s11,-s17}-lod{0,1,2}.glb;
+  - 1k textures shared by every LOD of a species: textures/{sitka,oak-pass2,beech}/<sp>_bark_albedo_1k.jpg, <sp>_bark_nor_gl_1k.jpg
+    and <sp>_foliage_albedo_1k.png, plus the three Sitka Pass 5 impostor atlases textures/sitka/sitka{,_edge,_open}_impostor_albedo.png
+    and the two oak Pass 2 LOD2 crown-shell textures textures/oak-pass2/oak{,_open}_impostor_albedo.png.
     They are embedded once each, byte-for-byte (no re-encode). The Sitka bark normal map is byte-identical to the Scots pine
     lower-bark normal map already embedded in the PINE block (pine_bark_lower_nor_gl_1k.jpg); it is therefore NOT embedded a
     second time: the runtime shares the pine texture;
-  - exports/asset-manifest.json, pinned to the owner-LOCKED Sitka Pass 5 manifest (sitkaPass5.approval.locked) and read for the
+  - exports/asset-manifest.json, pinned to the owner-LOCKED manifest that carries both the locked Sitka Pass 5
+    (sitkaPass5.approval.locked) and the locked sessile oak Pass 2 R2 (sessileOakPass2.approval.locked, 2026-12-10) and read for the
     reference dimensions, the measured visible crown radii and the per-file triangle counts / hashes (every value used is
     cross-checked against the constants below).
   Every input is located by its pin: first at its canonical workshop path, then at the archived copies listed in
-  INPUT_FALLBACKS (identical bytes written by the workshop's own archive step, e.g. archive/oak-pilot-20261203/ before a later
-  oak pass rebuilt exports/sessile-oak-*). The canonical path stays the model's recorded source.
+  INPUT_FALLBACKS (identical bytes written by the workshop's own archive step; none are needed for the current pins). The
+  canonical path stays the model's recorded source.
 
 Deliberate choices (documented in assets/README.md and trees-provenance.json)
   - Variants: ASSET_TREE_VARIANTS mature / dominant / suppressed are art labels only. Sitka Pass 5 maps them deterministically to
     its three approved growth-form models: mature -> interior, dominant -> edge, suppressed -> open (presentation only; no forestry
-    class is inferred). Oak has one approved model, aliased to all three variants; beech uses mature / s11 / s17.
+    class is inferred). Oak Pass 2 R2 has two approved growth forms: the three art variants all draw the interior / woodland-grown
+    form, and the extra model key sessile-oak:open:<lod> carries the open-grown / edge form, which the stand view selects for oaks
+    whose crown reaches their rack boundary (display rule in geometry.js; the countryside hedgerow oaks keep the interior form).
+    Beech uses mature / s11 / s17.
   - Sitka reference dimensions per form: the form's design heightM / dbhM / crownBaseM and, as crownRadiusM, the MEASURED visible
     crown radius (master, top-view alpha, p95: interior 2.85 m, edge 3.99 m, open 4.24 m; owner-locked 2026-12-10), so the
     existing assetTreeTransforms formula maps the visible crown onto the engine crown radius.
+  - Oak reference dimensions per form: the form's design heightM / dbhM / crownBaseM (manifest sessileOakPass2.growthForms) and, as
+    crownRadiusM, the MEASURED visible crown radius (master, white-sky top bake, p95: interior 4.11 m, open 8.30 m; owner-locked
+    2026-12-10). Oak bark materials keep their authored normal scales: M_OakBark_1k (trunk, 2.6) -> sessile-oak-bark; M_OakBranch_1k
+    (crown limbs, 1.6) -> sessile-oak-branch (same bark maps). The oak LOD2 is the workshop's opaque multi-lobe crown shell
+    (M_OakImpostor / _Open: OPAQUE, double-sided, own texture keys sessile-oak-impostor-<form>); like the Sitka impostors it is an
+    impostor material at runtime (alpha test 0.45 on an opaque RGB texture = fully opaque), so the crown-opacity aid reaches it.
   - Sitka LOD slot 2 is the workshop's own 120-triangle Pass 5 LOD2 (4 vertical impostor planes + opaque crown shell, Trunk 16 +
     Crown 104 triangles). It replaces the far LOD previously derived offline from LOD1 (718 triangles, owner-approved 2026-12-06
     for the pass-1 model) and the rule that the workshop impostor is not shipped (task packet view25d-sitka-pass5).
@@ -49,8 +61,8 @@ Deliberate choices (documented in assets/README.md and trees-provenance.json)
   - Foliage normal maps are not embedded (the V2 species had none either): lean bundle; vertex normals are kept.
   - Roughness / metallic / KHR_materials_specular are ignored: the stand view uses Lambert materials.
   - Draw-call budget: each GLB baseColorFactor is folded into the primitive's COLOR_0 tint and primitives of the same node and
-    runtime material are merged, so oak / beech draw at most three batches per LOD and Sitka at most four (trunk bark, trunk dead
-    stubs, crown branches, needles; LOD2: trunk + impostor).
+    runtime material are merged, so beech draws at most three batches per LOD, oak at most three (trunk bark, crown limbs, leaves;
+    LOD2: trunk + crown shell) and Sitka at most four (trunk bark, trunk dead stubs, crown branches, needles; LOD2: trunk + impostor).
 
 Usage (Linux python3):
   python3 -I -B pack-trees.py --workshop <Realistic-Tree-Pilot-20261202 workshop root>
@@ -74,9 +86,10 @@ pa = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pa)
 
 MANIFEST = 'exports/asset-manifest.json'
-# The owner-LOCKED Sitka Pass 5 manifest (sitkaPass5.approval.locked = true, 2026-12-10; SHA-256 recorded in
-# reports/SITKA-PASS5-REPORT.md). Pinned because every Pass 5 value used below comes from it.
-MANIFEST_SHA256 = '6258d2343527b00760ec6cb7fc0134d982d4cc652b7db0d8d8a8a55df0061290'
+# The owner-LOCKED manifest after the sessile oak Pass 2 R2 lock (sessileOakPass2.approval.locked = true, 2026-12-10; SHA-256 recorded
+# in reports/OAK-PASS2-REPORT.md). It keeps the locked Sitka Pass 5 section unchanged (sitkaPass5.approval.locked), so every Sitka
+# Pass 5 and oak Pass 2 value used below comes from it.
+MANIFEST_SHA256 = '059bc2e17a368f6ce4ba973ba2c9b64ee4c4b395e178a2cf2b2267ca6076b9d5'
 ALLOWED_EXTENSIONS = {'KHR_materials_specular'}
 BEGIN_MARK = '// ==== BEGIN GENERATED TREES PAYLOAD'
 END_MARK = '// ==== END GENERATED TREES PAYLOAD ==== //'
@@ -111,9 +124,12 @@ SPECIES = {
                            'visibleCrownRadiusMaster': {'p95': 4.24, 'p99': 4.59, 'max': 5.0},
                            'impostorMaterial': 'M_SitkaImpostor_Open', 'crownTop': (19.0, 21.0)},
         },
+        'pass': 5,
+        'designKey': 'crownRadiusM',
         'edgeOpenSide': '+X',
         'lodFiles': {0: 0, 1: 1, 2: 2},
         'impostorLod': 2,
+        'impostorAlpha': 'MASK',
         'materials': {
             'M_SitkaBark_1k': ('Trunk', 'sitka-spruce-bark', 'sitka-spruce-bark'),
             'M_SitkaDeadwood_1k': ('Trunk', 'sitka-spruce-branch', 'sitka-spruce-bark'),
@@ -134,22 +150,41 @@ SPECIES = {
         'foliageNormalImage': 'sitka_foliage_normal_1k',
     },
     'sessile-oak': {
-        'manifest': 'sessileOak',
-        'reference': {'heightM': 20.0, 'dbhM': 0.43, 'crownBaseM': 7.0, 'crownRadiusM': 4.7},
-        'stems': {v: 'exports/sessile-oak-mature' for v in VARIANTS},
+        'manifest': 'sessileOakPass2',
+        'pass': 2,
+        # Pass 2 R2 growth forms (workshop sessileOakPass2.growthForms). reference = design heightM / dbhM / crownBaseM + the measured
+        # visible crown radius (master p95, white-sky top bake) as crownRadiusM. The three art variants all draw the interior /
+        # woodland-grown form; the extra variant key 'open' is the open-grown / edge form (selected by the display rule in
+        # geometry.js for oaks whose crown reaches their rack boundary; the countryside hedgerow oaks keep the interior form).
+        'variants': VARIANTS + ('open',),
+        'designKey': 'crownRadiusParameterM',
+        'forms': dict({v: {'form': 'interior', 'stem': 'exports/sessile-oak-mature', 'designCrownRadiusM': 3.75,
+                           'reference': {'heightM': 22.0, 'dbhM': 0.46, 'crownBaseM': 9.0, 'crownRadiusM': 4.11},
+                           'visibleCrownRadiusMaster': {'p50': 2.76, 'p95': 4.11, 'p99': 4.55, 'max': 4.89},
+                           'impostorMaterial': 'M_OakImpostor', 'crownTop': (20.5, 23.5)} for v in VARIANTS},
+                      open={'form': 'open', 'stem': 'exports/sessile-oak-mature-open', 'designCrownRadiusM': 7.0,
+                            'reference': {'heightM': 18.0, 'dbhM': 0.80, 'crownBaseM': 3.4, 'crownRadiusM': 8.30},
+                            'visibleCrownRadiusMaster': {'p50': 5.58, 'p95': 8.30, 'p99': 9.12, 'max': 9.88},
+                            'impostorMaterial': 'M_OakImpostor_Open', 'crownTop': (16.0, 19.5)}),
         'lodFiles': {0: 0, 1: 1, 2: 2},
+        'impostorLod': 2,
+        # The oak LOD2 crown shell is OPAQUE in the GLB (Sitka's impostor planes are MASK cut-outs).
+        'impostorAlpha': 'OPAQUE',
         'materials': {
             'M_OakBark_1k': ('Trunk', 'sessile-oak-bark', 'sessile-oak-bark'),
-            'M_OakBranch_1k': ('Crown', 'sessile-oak-bark', 'sessile-oak-bark'),
+            'M_OakBranch_1k': ('Crown', 'sessile-oak-branch', 'sessile-oak-bark'),
             'M_OakFoliage_1k': ('Crown', 'sessile-oak-foliage', 'sessile-oak-foliage'),
+            'M_OakImpostor': ('Crown', 'sessile-oak-impostor-interior', 'sessile-oak-impostor-interior'),
+            'M_OakImpostor_Open': ('Crown', 'sessile-oak-impostor-open', 'sessile-oak-impostor-open'),
         },
         'textures': {
-            'sessile-oak-bark': ('textures/oak/oak_bark_albedo_1k.jpg', 'color', 'oak_bark_albedo_1k'),
-            'sessile-oak-bark-normal': ('textures/oak/oak_bark_nor_gl_1k.jpg', 'normal', 'oak_bark_nor_gl_1k'),
-            'sessile-oak-foliage': ('textures/oak/oak_foliage_albedo_1k.png', 'cutout', 'oak_foliage_albedo_1k'),
+            'sessile-oak-bark': ('textures/oak-pass2/oak_bark_albedo_1k.jpg', 'color', 'oak_bark_albedo_1k'),
+            'sessile-oak-bark-normal': ('textures/oak-pass2/oak_bark_nor_gl_1k.jpg', 'normal', 'oak_bark_nor_gl_1k'),
+            'sessile-oak-foliage': ('textures/oak-pass2/oak_foliage_albedo_1k.png', 'cutout', 'oak_foliage_albedo_1k'),
+            'sessile-oak-impostor-interior': ('textures/oak-pass2/oak_impostor_albedo.png', 'impostor', 'oak_impostor_albedo'),
+            'sessile-oak-impostor-open': ('textures/oak-pass2/oak_open_impostor_albedo.png', 'impostor', 'oak_open_impostor_albedo'),
         },
         'foliageNormalImage': 'oak_foliage_normal_1k',
-        'envelope': {'crownTop': (19.0, 21.5)},
     },
     'beech': {
         'manifest': 'europeanBeech',
@@ -183,9 +218,13 @@ GLB_SHA256 = {
     'exports/sitka-spruce-mature-open-lod0.glb': '871f9375b519a5a8fe2ff0c8e49840765aa346d1f201823ea39a10b18e211a54',
     'exports/sitka-spruce-mature-open-lod1.glb': 'd31947a206c795cb809e9d26229fa046e4aa4591d8157aea0b9712ef2d2beb45',
     'exports/sitka-spruce-mature-open-lod2.glb': '47f08ee22c6cb4ebe949e3fe188c5977de480c22d384e7d91d79d8095a0cb4db',
-    'exports/sessile-oak-mature-lod0.glb': 'a810c39f8d6b1d5eabc110139cf57e1da601c4b8b99083ef9e3c572f4c627627',
-    'exports/sessile-oak-mature-lod1.glb': 'efcadf1f5fa3490663af1914d3ae8aa570ca00c3290d839659e984ccd605e615',
-    'exports/sessile-oak-mature-lod2.glb': '3c299f008f03427bcdf097fd736163c0752ce51a29f974e5c350a9fa38e21759',
+    # Sessile oak Pass 2 R2, owner-locked 2026-12-10 (interactive LOD0 / LOD1 / LOD2 of the interior and open-grown forms; no master).
+    'exports/sessile-oak-mature-lod0.glb': '63a6d90771adf5f6b3ea74dd0200544e09585ddf139000b2283c7753f1283167',
+    'exports/sessile-oak-mature-lod1.glb': 'e424031495271199706b46a20d183698380cfa7e5c51e769649cbd11a70db707',
+    'exports/sessile-oak-mature-lod2.glb': '448af11e76b6b562ceb1321d3f9b627d5f91d3062b5fa7d917ff0aefbc94b337',
+    'exports/sessile-oak-mature-open-lod0.glb': 'db685440a3ecebafdbd947e24becff6c03850131029550f306bccae12fe14562',
+    'exports/sessile-oak-mature-open-lod1.glb': '65246369eae6d18f97e7c9dda0c32cf554167ea2dca15a68fb2e0dddd2c69bbf',
+    'exports/sessile-oak-mature-open-lod2.glb': '72a0176d3f4724e0b902b061c26261380a5ec99da32455da6720bc0d5385d142',
     'exports/beech-mature-lod0.glb': 'c886702e01ac82851b7a6c175ab4ebaa382525430eeb451e3f07f319c552f952',
     'exports/beech-mature-lod1.glb': 'ebe45f99fd627e6c05a9096f1b79df078aaf55a74f2c361550d7fa243f0b3dc3',
     'exports/beech-mature-lod2.glb': '8e8a8a442cca21ab3e23e786ef5afa814bbd069f7148a4f8e7340e9929a09174',
@@ -204,26 +243,19 @@ TEXTURE_SHA256 = {
     'textures/sitka/sitka_impostor_albedo.png': '291521a72b940e6243a5cb5c66f8c9aa165b824ac69e666435e10cdd0f8ec318',
     'textures/sitka/sitka_edge_impostor_albedo.png': 'b6d630d914623580c8d8d7e1d1f31aede541e49225a6b413e6015da0d1b1a2f4',
     'textures/sitka/sitka_open_impostor_albedo.png': '29fe3d892e7dcc3453010a53f7efc57406b3dc0bb8d3cb0501ddc7531c9d2a52',
-    'textures/oak/oak_bark_albedo_1k.jpg': '4eeb12b2af85c896687326fa5280e6e1009c055d4be55c6c7d00114857036da7',
-    'textures/oak/oak_bark_nor_gl_1k.jpg': 'c86b7018fa2e24e6681fee2d3ce77f5d2ee0ea19bbc97737f89bab8350c9662f',
-    'textures/oak/oak_foliage_albedo_1k.png': 'a8591f3b5ba23040dbe55f07581fa31a10421b7cc8a04da1029788df94a5ad92',
+    'textures/oak-pass2/oak_bark_albedo_1k.jpg': '17f57db17d000ccee78f6ed21d3da3ca0ba25502d9169e40b93457a7a7a21000',
+    'textures/oak-pass2/oak_bark_nor_gl_1k.jpg': 'a58506e9ef0920de43a0183be7f24d8a459e483a8ac96139e5e4c3224171f9e8',
+    'textures/oak-pass2/oak_foliage_albedo_1k.png': '3c3340947fc8ed54d5b7abc5febad436c77bee8a847001dd2b78acbc2b2a76e0',
+    'textures/oak-pass2/oak_impostor_albedo.png': '8b9a22d9caf3be4de892e13af31d94dd70022e2c6c4d859851f37357490c73a5',
+    'textures/oak-pass2/oak_open_impostor_albedo.png': '3de820fa59ad322ee3434a33fa61249e816e1e1d67b0fdd0ebeb95008d6b9022',
     'textures/beech/beech_bark_albedo_1k.jpg': 'a32627640ae04db05d072cecd0e87b3e03c478fc615da74664689aca7bbc26af',
     'textures/beech/beech_bark_nor_gl_1k.jpg': '280714d737155c2b5d0002845afe43be49f6a36c3b6d00a81985e16710a5ceef',
     'textures/beech/beech_foliage_albedo_1k.png': '800445a4b162cbcf9341cc7b716da72067beaf52675a0b7e7ba3ca563b5edbb4',
 }
-# Archived copies (identical bytes) tried, in order, when the canonical workshop path no longer holds the pinned bytes. The
-# workshop's oak pass 2 rebuilt exports/sessile-oak-* on 2026-12-10 after archiving the approved pilot oak (and the then-current
-# manifest) to archive/oak-pilot-20261203/; the TREES oak stays the approved pilot oak until a separate integration packet.
-_OAK_ARCHIVE = 'archive/oak-pilot-20261203/'
-INPUT_FALLBACKS = {
-    'exports/sessile-oak-mature-lod0.glb': (_OAK_ARCHIVE + 'exports/sessile-oak-mature-lod0.glb',),
-    'exports/sessile-oak-mature-lod1.glb': (_OAK_ARCHIVE + 'exports/sessile-oak-mature-lod1.glb',),
-    'exports/sessile-oak-mature-lod2.glb': (_OAK_ARCHIVE + 'exports/sessile-oak-mature-lod2.glb',),
-    'textures/oak/oak_bark_albedo_1k.jpg': (_OAK_ARCHIVE + 'textures/oak/oak_bark_albedo_1k.jpg',),
-    'textures/oak/oak_bark_nor_gl_1k.jpg': (_OAK_ARCHIVE + 'textures/oak/oak_bark_nor_gl_1k.jpg',),
-    'textures/oak/oak_foliage_albedo_1k.png': (_OAK_ARCHIVE + 'textures/oak/oak_foliage_albedo_1k.png',),
-    MANIFEST: (_OAK_ARCHIVE + 'exports/asset-manifest.json.backup',),
-}
+# Archived copies (identical bytes) tried, in order, when the canonical workshop path no longer holds the pinned bytes. None are
+# needed for the current pins: Sitka Pass 5 and oak Pass 2 R2 are owner-locked at their canonical paths (the pilot oak this block
+# used to read from archive/oak-pilot-20261203/ is superseded by Pass 2 R2).
+INPUT_FALLBACKS = {}
 
 
 def die(msg):
@@ -236,6 +268,11 @@ def texture_pin(rel):
     if not pin:
         die('no SHA-256 pin for ' + rel)
     return pin
+
+
+def species_variants(spec):
+    """Variant keys packed for a species (the three art variants; oak Pass 2 adds its 'open' growth-form key)."""
+    return spec.get('variants', VARIANTS)
 
 
 def variant_spec(spec, variant):
@@ -285,8 +322,9 @@ def check_manifest(manifest):
                 for k in ('heightM', 'dbhM', 'crownBaseM'):
                     if g.get(k) != f['reference'][k]:
                         die('manifest %s.growthForms.%s.%s = %r, expected %r' % (spec['manifest'], f['form'], k, g.get(k), f['reference'][k]))
-                if g.get('crownRadiusM') != f['designCrownRadiusM']:
-                    die('manifest %s.growthForms.%s.crownRadiusM = %r, expected %r' % (spec['manifest'], f['form'], g.get('crownRadiusM'), f['designCrownRadiusM']))
+                if g.get(spec['designKey']) != f['designCrownRadiusM']:
+                    die('manifest %s.growthForms.%s.%s = %r, expected %r' % (spec['manifest'], f['form'], spec['designKey'], g.get(spec['designKey']),
+                                                                         f['designCrownRadiusM']))
                 if g.get('visibleCrownRadiusMaster') != f['visibleCrownRadiusMaster']:
                     die('manifest %s.growthForms.%s.visibleCrownRadiusMaster = %r, expected %r' % (
                         spec['manifest'], f['form'], g.get('visibleCrownRadiusMaster'), f['visibleCrownRadiusMaster']))
@@ -306,6 +344,14 @@ def check_manifest(manifest):
             e = entries['%s-lod%d.glb' % (f['stem'], lod)]
             if e.get('growthForm') != f['form'] or e.get('level') != 'lod%d' % lod or e.get('speciesId') != 'sitka-spruce':
                 die('manifest entry %s is not the %s lod%d Sitka model' % (e.get('file'), f['form'], lod))
+    # Oak Pass 2 R2 entries: the manifest labels the forms 'interior (woodland-grown)' and 'open-grown / edge' (variants mature /
+    # mature-open); the measured visible radius of every LOD is recorded there too.
+    oak_label = {'interior': ('interior (woodland-grown)', 'mature'), 'open': ('open-grown / edge', 'mature-open')}
+    for f in SPECIES['sessile-oak']['forms'].values():
+        for lod in SPECIES['sessile-oak']['lodFiles'].values():
+            e = entries['%s-lod%d.glb' % (f['stem'], lod)]
+            if (e.get('growthForm'), e.get('variant')) != oak_label[f['form']] or e.get('level') != 'lod%d' % lod or e.get('speciesId') != 'sessile-oak':
+                die('manifest entry %s is not the %s lod%d oak Pass 2 model' % (e.get('file'), f['form'], lod))
     return entries
 
 
@@ -386,8 +432,10 @@ def parse_tree_glb(rel, raw, spec, impostor_material):
                 sampled[tex_key + '-normal'] = normal_image
             elif normal_image not in (None, spec['foliageNormalImage']) or (impostor and normal_image is not None):
                 die('%s: cut-out material %s samples unexpected normal map %s' % (rel, mat['name'], normal_image))
-            cutout = role in ('cutout', 'impostor')
-            if (mat.get('alphaMode', 'OPAQUE') == 'MASK') != cutout or cutout != bool(mat.get('doubleSided', False)):
+            # Cut-outs (MASK) and impostors are double-sided; the impostor's GLB alpha mode is per species (Sitka MASK planes, oak
+            # OPAQUE crown shell).
+            cutout = role == 'cutout' or (impostor and spec.get('impostorAlpha') == 'MASK')
+            if (mat.get('alphaMode', 'OPAQUE') == 'MASK') != cutout or (cutout or impostor) != bool(mat.get('doubleSided', False)):
                 die('%s: material %s alpha mode / sidedness do not match its %s role' % (rel, mat['name'], role))
             if 'COLOR_0' not in p['attributes'] or doc['accessors'][p['attributes']['COLOR_0']]['type'] != 'VEC3':
                 die('%s: expected an RGB COLOR_0 tint on %s' % (rel, mat['name']))
@@ -450,7 +498,7 @@ def build(data):
     materials = {}
     for sp, spec in SPECIES.items():
         parsed = {}
-        for variant in VARIANTS:
+        for variant in species_variants(spec):
             stem, reference, crown_top, form, impostor_material = variant_spec(spec, variant)
             for slot in (0, 1, 2):
                 rel = '%s-lod%d.glb' % (stem, spec['lodFiles'][slot])
@@ -465,7 +513,7 @@ def build(data):
                     for p in prims:
                         params = {'node': p['node'], 'material': p['material'], 'texture': p['texture'], 'alpha': p['alpha'],
                                   'alphaCutoff': p['alphaCutoff'], 'doubleSided': p['doubleSided'], 'normalScale': p['normalScale'],
-                                  'colorFactor': p['colorFactor']}
+                                  'colorFactor': p['colorFactor'], 'impostor': p['impostor']}
                         if glb_material_params.setdefault(p['glbMaterial'], params) != params:
                             die('%s: %s parameters %r differ from %r' % (rel, p['glbMaterial'], params, glb_material_params[p['glbMaterial']]))
                         glb_materials.setdefault(p['material'], []).append(p['glbMaterial'])
@@ -474,7 +522,7 @@ def build(data):
                     # baseColorFactor is folded into its COLOR_0 tint (Lambert diffuse = colour x map x vertex colour).
                     for mat_key, names in glb_materials.items():
                         group = [glb_material_params[n] for n in names]
-                        shared = {k: group[0][k] for k in ('alpha', 'alphaCutoff', 'doubleSided', 'normalScale')}
+                        shared = {k: group[0][k] for k in ('alpha', 'alphaCutoff', 'doubleSided', 'normalScale', 'impostor')}
                         if any({k: g[k] for k in shared} != shared for g in group) or any(g['texture'] != group[0]['texture'] for g in group):
                             die('%s: materials %r of %s differ in texture / alpha / sidedness / normal scale' % (rel, names, mat_key))
                         if group[0]['texture'] != mat_key:
@@ -564,6 +612,7 @@ def build(data):
                               'sharedWith': PINE_SHARED_TEXTURE if shared else None,
                               'byteIdenticalToGlbImageIn': len(glb_images_match.get(img_name, ()))})
     sitka = SPECIES['sitka-spruce']
+    oak = SPECIES['sessile-oak']
     meta = {
         'format': 'ccf-view25d-trees/2',
         'source': {'workshop': 'Realistic-Tree-Pilot-20261202', 'files': {k: v for k, v in sorted(GLB_SHA256.items())}},
@@ -579,6 +628,17 @@ def build(data):
             'edgeOpenSide': sitka['edgeOpenSide'],
             'impostorLod': sitka['impostorLod'],
         },
+        # Sessile oak Pass 2 R2: variant key -> growth form (the three art variants draw the interior form; 'open' is the open-grown /
+        # edge form chosen by the stand view's display rule), per-form references and the LOD2 crown-shell slot. Presentation only.
+        'oak': {
+            'pass': oak['pass'],
+            'revision': 'R2',
+            'formOfVariant': {v: f['form'] for v, f in oak['forms'].items()},
+            'forms': {f['form']: {'variant': v, 'reference': dict(f['reference']), 'designCrownRadiusM': f['designCrownRadiusM'],
+                                  'visibleCrownRadiusMaster': dict(f['visibleCrownRadiusMaster'])}
+                      for v, f in oak['forms'].items() if v in ('mature', 'open')},
+            'impostorLod': oak['impostorLod'],
+        },
         'views': blob.views,
         'models': models,
     }
@@ -590,8 +650,9 @@ def build(data):
 def render_block(meta, blob_bytes, textures):
     lines = [BEGIN_MARK + ' (view25d/assets/pack-trees.py; regenerate, never edit by hand) ==== //',
              '// Offline conversion of the approved realistic Sitka spruce Pass 5 (interior / edge / open-grown x LOD0/1/2, LOD2 = the',
-             '// 120-triangle impostor) / sessile oak / European beech (21 GLBs + 11 embedded 1k textures, each pinned by SHA-256).',
-             '// Replaces the V2 living-tree models of these species in place (same keys).',
+             '// 120-triangle impostor) / sessile oak Pass 2 R2 (interior / open-grown x LOD0/1/2, LOD2 = the multi-lobe crown shell) /',
+             '// European beech (%d GLBs + %d embedded textures, each pinned by SHA-256).' % (len(GLB_SHA256), sum(1 for t in textures.values() if t['uri'])),
+             '// Replaces the V2 living-tree models of these species in place (same keys; oak adds sessile-oak:open:<lod>).',
              '// Vertex data: positions/uvs/COLOR_0 uint16 quantised against per-primitive min/max, normals int8, indices uint16.',
              'const TREES_PAYLOAD_META = ' + json.dumps(meta, separators=(',', ':'), sort_keys=True) + ';']
     b64 = base64.b64encode(blob_bytes).decode('ascii')
@@ -665,11 +726,12 @@ def check_other_blocks(text):
 
 def build_provenance(data, resolved, block, stats, manifest):
     sitka = SPECIES['sitka-spruce']
+    oak = SPECIES['sessile-oak']
     statuses = {sp: manifest.get(spec['manifest'], {}).get('status') for sp, spec in SPECIES.items()}
     tex_by_key = {t['key']: t for t in stats['textures']}
     model_by_source = {m['source']: m for m in stats['models']}
 
-    def form_file(f, lod):
+    def form_file(f, lod):  # Sitka Pass 5 / oak Pass 2 form file record
         rel = '%s-lod%d.glb' % (f['stem'], lod)
         return {'file': rel, 'sha256': GLB_SHA256[rel], 'bytes': len(data[rel]), 'triangles': model_by_source[rel]['triangles']}
 
@@ -682,7 +744,7 @@ def build_provenance(data, resolved, block, stats, manifest):
         'inputsFromArchivedCopies': {rel: loc for rel, loc in sorted(resolved.items()) if loc != rel},
         'command': 'python3 -I -B Tools/MultiRackSitkaP1Lab/src/Ui/multi/map/view25d/assets/pack-trees.py --workshop <Realistic-Tree-Pilot-20261202>',
         'source': {
-            'workshop': 'Realistic-Tree-Pilot-20261202 (owner asset workshop; exports/ + textures/{sitka,oak,beech}/)',
+            'workshop': 'Realistic-Tree-Pilot-20261202 (owner asset workshop; exports/ + textures/{sitka,oak-pass2,beech}/)',
             'workshopRoot': 'passed as --workshop (the owner asset-workshop root; read only, never written)',
             'glbSha256': {k: v for k, v in sorted(GLB_SHA256.items())},
             'textureSha256': {f: texture_pin(f) for f in sorted(TEXTURE_SHA256)},
@@ -690,22 +752,56 @@ def build_provenance(data, resolved, block, stats, manifest):
             'inputFallbacks': {k: list(v) for k, v in sorted(INPUT_FALLBACKS.items())},
             'referenceDimensions': {sp: ({f['form']: dict(f['reference']) for f in spec['forms'].values()} if 'forms' in spec else dict(spec['reference']))
                                     for sp, spec in SPECIES.items()},
-            'referenceNote': 'Oak / beech: the workshop manifest referenceDimensions (sessileOak, europeanBeech), the same values as the '
-                             'V2 mature models. Sitka Pass 5: per growth form, the design heightM / dbhM / crownBaseM (manifest '
-                             'sitkaPass5.growthForms) with the MEASURED visible crown radius (master p95) as crownRadiusM. The existing '
-                             'trunk/crown scaling formula (assetTreeTransforms) applies unchanged with the engine heightM / dbhCm / '
-                             'crownBaseM / radiusM. Art calibration only, not engine data.',
-            'statusNote': 'Sitka spruce Pass 5 is OWNER APPROVED + LOCKED (manifest sitkaPass5.approval.locked, 2026-12-10). Oak and '
-                          'beech keep their earlier approved files; the oak is the approved pilot oak (pinned bytes, archived copy), not '
-                          'the workshop oak pass 2 that was in progress on 2026-12-10.',
-            'licenceNote': 'Workshop reports/PROVENANCE-AND-LICENCES.md: geometry and foliage atlases original (procedural, Blender); '
-                           'bark from Poly Haven CC0 scans, regraded (Sitka keeps the deepened pine-bark stand-in by owner ruling). '
+            'referenceNote': 'Beech: the workshop manifest referenceDimensions (europeanBeech), the same values as the V2 mature model. '
+                             'Sitka Pass 5 and oak Pass 2 R2: per growth form, the design heightM / dbhM / crownBaseM (manifest '
+                             'sitkaPass5.growthForms / sessileOakPass2.growthForms) with the MEASURED visible crown radius (master p95) '
+                             'as crownRadiusM. The existing trunk/crown scaling formula (assetTreeTransforms) applies unchanged with the '
+                             'engine heightM / dbhCm / crownBaseM / radiusM. Art calibration only, not engine data.',
+            'statusNote': 'Sitka spruce Pass 5 is OWNER APPROVED + LOCKED (manifest sitkaPass5.approval.locked, 2026-12-10). Sessile oak '
+                          'Pass 2 R2 is OWNER APPROVED + LOCKED (manifest sessileOakPass2.approval.locked, 2026-12-10); it supersedes the '
+                          'pilot oak. Beech keeps its earlier approved files.',
+            'licenceNote': 'Workshop reports/PROVENANCE-AND-LICENCES.md and reports/OAK-PASS2-PROVENANCE.md: geometry, foliage atlases '
+                           'and the oak crown-shell bakes original (procedural, Blender); bark from Poly Haven CC0 scans, regraded (Sitka '
+                           'keeps the deepened pine-bark stand-in by owner ruling; oak Pass 2 bark is CC0 tree_bark_03 regraded). '
                            'Publication/licensing acceptance is a separate owner gate.',
         },
-        'variantMapping': {sp: {v: variant_spec(spec, v)[0] for v in VARIANTS} for sp, spec in SPECIES.items()},
-        'lodSlots': {sp: {str(k): ('lod%d (120-triangle impostor: 4 vertical planes + opaque crown shell)' % v
+        'variantMapping': {sp: {v: variant_spec(spec, v)[0] for v in species_variants(spec)} for sp, spec in SPECIES.items()},
+        'lodSlots': {sp: {str(k): (('lod%d (120-triangle impostor: 4 vertical planes + opaque crown shell)' if sp == 'sitka-spruce'
+                                    else 'lod%d (opaque multi-lobe crown shell, 196 / 226 triangles)') % v
                                    if 'forms' in spec and k == spec['impostorLod'] else 'lod%d' % v) for k, v in spec['lodFiles'].items()}
                      for sp, spec in SPECIES.items()},
+        'sessileOakPass2': {
+            'status': manifest['sessileOakPass2'].get('status'),
+            'approval': {k: manifest['sessileOakPass2']['approval'].get(k) for k in ('date', 'by', 'locked')},
+            'revision': manifest['sessileOakPass2'].get('revision', {}).get('current'),
+            'formOfVariant': {v: f['form'] for v, f in oak['forms'].items()},
+            'formRule': 'The three art variants mature / dominant / suppressed (display hash) all draw the interior / woodland-grown form; '
+                        'the model key sessile-oak:open:<lod> is the open-grown / edge form. The stand view draws a living oak with the '
+                        'open form when its engine crown reaches its rack boundary (nearest rack-boundary distance <= '
+                        'max(OAK_OPEN_EDGE_MIN_M, engine crownRadiusM); OAK_OPEN_EDGE_MIN_M in geometry.js). The countryside hedgerow '
+                        'oaks keep the interior form: the surround clearance envelope (surround.js, another lane) fits it and not the '
+                        'open form. Presentation only: engine heightM / dbhCm / crownBaseM / radiusM still scale every form and nothing '
+                        'flows back to the engine.',
+            'forms': {f['form']: {
+                'variant': v,
+                'files': {'lod%d' % lod: form_file(f, lod) for lod in (0, 1, 2)},
+                'reference': dict(f['reference']),
+                'designCrownRadiusM': f['designCrownRadiusM'],
+                'visibleCrownRadiusMaster': dict(f['visibleCrownRadiusMaster']),
+            } for v, f in oak['forms'].items() if v in ('mature', 'open')},
+            'lod2': {
+                'lodSlot': oak['impostorLod'],
+                'geometry': 'opaque multi-lobe crown shell (6 / 7 lobes) in the Crown node, textured from a top bake of the master crown; '
+                            'a 16-triangle bark stub in the Trunk node',
+                'materials': {f['impostorMaterial']: 'sessile-oak-impostor-' + f['form'] for v, f in oak['forms'].items() if v in ('mature', 'open')},
+                'glbMaterial': 'alphaMode OPAQUE, doubleSided true, no normal map',
+                'runtime': 'an impostor material like the Sitka LOD2: alpha test ASSET_FOLIAGE_ALPHA_TEST 0.45 on an opaque RGB texture (fully '
+                           'opaque), double-sided, COLOR_0 tint; listed with the crown cut-out materials so the crown-opacity aid reaches it',
+            },
+            'barkMaterials': 'M_OakBark_1k (trunk, GLB normal scale 2.6) -> sessile-oak-bark; M_OakBranch_1k (crown limbs, 1.6) -> '
+                             'sessile-oak-branch; both sample the sessile-oak-bark albedo + normal maps',
+            'supersedes': 'the pilot oak (archive/oak-pilot-20261203/) previously packed here from archived copies',
+        },
         'sitkaPass5': {
             'status': manifest['sitkaPass5'].get('status'),
             'approval': {k: manifest['sitkaPass5']['approval'].get(k) for k in ('date', 'by', 'locked')},
@@ -749,8 +845,9 @@ def build_provenance(data, resolved, block, stats, manifest):
             'dedupHits': stats['dedupHits'], 'dedupBytesSaved': stats['dedupBytesSaved'],
         },
         'materialMapping': {
-            'bark': 'Oak / beech: ONE MeshLambertMaterial per species shared by trunk bark and crown branches: map=<species>-bark '
-                    '(sRGB JPEG), normalMap=<species>-bark-normal (OpenGL), GLB normal scale, vertexColors. Sitka: two bark '
+            'bark': 'Beech: ONE MeshLambertMaterial shared by trunk bark and crown branches: map=beech-bark (sRGB JPEG), '
+                    'normalMap=beech-bark-normal (OpenGL), GLB normal scale, vertexColors. Oak Pass 2: sessile-oak-bark (trunk, 2.6) '
+                    'and sessile-oak-branch (crown limbs, 1.6), both on the sessile-oak-bark maps. Sitka: two bark '
                     'materials sampling the same maps (sitka-spruce-bark map + the Scots pine lower-bark normal, shared): '
                     'sitka-spruce-bark (trunk stem, GLB normal scale 3.2) and sitka-spruce-branch (crown branch tubes + dead stubs, '
                     'GLB normal scale 2.0). Each GLB baseColorFactor (Sitka branch 0.62, deadwood 0.55) is folded into that '
@@ -758,6 +855,8 @@ def build_provenance(data, resolved, block, stats, manifest):
                     'merged, to keep draw calls within budget',
             'foliage': 'one MeshLambertMaterial per species: map=<species>-foliage (sRGB PNG, alpha cut-out alphaTest 0.45 = GLB '
                        'MASK cutoff), DoubleSide, vertexColors (COLOR_0 per-card tint); no foliage normal map',
+            'oakShell': 'Oak LOD2: one MeshLambertMaterial per growth form, map=sessile-oak-impostor-<form> (opaque RGB crown-shell bake, '
+                        'its own key), alphaTest 0.45 (no effect on the opaque texture), DoubleSide, vertexColors, no normal map',
             'impostor': 'Sitka LOD2: one MeshLambertMaterial per growth form, map=sitka-spruce-impostor-<form> (its own key, distinct '
                         'from the LOD0/LOD1 needle atlas), alpha cut-out alphaTest 0.45, DoubleSide, vertexColors, no normal map',
             'ignored': 'roughness/metallic factors and KHR_materials_specular (Lambert materials like the other species)',

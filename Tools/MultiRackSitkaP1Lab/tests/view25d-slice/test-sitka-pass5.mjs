@@ -3,7 +3,8 @@
 // (mock Image, fake WebGL renderer; no browser, no GPU):
 //   A. the nine Pass 5 interactive LODs decode with the task packet's exact pins, byte sizes, per-node triangle counts and
 //      per-form reference dims (measured p95 crown radii); LOD2 is the 120-triangle impostor (MASK atlas, own key); the texture
-//      set is shared once; oak / beech decode exactly as on the base commit;
+//      set is shared once; beech decodes exactly as on the base commit (oak Pass 2 R2 replaced the pilot oak in
+//      view25d-oak-pass2-20261211; its checks live in U28 test-oak-pass2.mjs);
 //   B. all three growth forms are drawn; edge-form trees face their open side (+X) out of the rack with a bounded, varied yaw;
 //   C. LOD2 early-pop guard: a large tree panned partly past the viewport edge keeps its detailed LOD while its drawn geometry
 //      can still show, and a tree well off screen still drops to the far LOD; the LOD2 trunk stub meets its impostor crown;
@@ -76,9 +77,10 @@ const ATLAS = {
   'sitka-spruce-impostor-edge': [1860340, 'b6d630d914623580c8d8d7e1d1f31aede541e49225a6b413e6015da0d1b1a2f4'],
   'sitka-spruce-impostor-open': [1776802, '29fe3d892e7dcc3453010a53f7efc57406b3dc0bb8d3cb0501ddc7531c9d2a52'],
 };
-// Decoded oak / beech TREES models on the base commit 74e90a7b (digest of every primitive's arrays + fields): the Pass 5 repack
-// must leave them unchanged (their blob offsets move, their data does not).
-const OAK_BEECH_BASE = {
+// Decoded beech TREES models on the base commit 74e90a7b (digest of every primitive's arrays + fields): the Pass 5 repack, and the
+// oak Pass 2 repack after it, must leave them unchanged (their blob offsets move, their data does not). The oak entries were
+// removed when oak Pass 2 R2 replaced the pilot oak (view25d-oak-pass2-20261211; U28 pins the Sitka and beech digests again).
+const BEECH_BASE = {
   'beech:dominant:0': 'fd4a86ac489256d2e17435e2c20472dabb82d61510eef02b9627e53b952ad6b1',
   'beech:dominant:1': '95a45cd390b9cbec3d18d6a668c1450583ab2ab8d9ffae8fbf1e9fa0ac49efdd',
   'beech:dominant:2': '329c3395b92eb34c8cbb5733ba556a671067c503d67ce2e37cf76304992d3b0a',
@@ -88,15 +90,6 @@ const OAK_BEECH_BASE = {
   'beech:suppressed:0': '4d2642c6c06b74b2e193f024fd4016e285b600745ba3382cd059d9f1b25614a4',
   'beech:suppressed:1': 'c51fa337a2a63168ddd59af542ef4681bb730c967a39af9f3eff34717dcd845c',
   'beech:suppressed:2': '59e2b5fa76470201d8f777ee04cbacaa7c764a1c9cbcae3c944dff317655a01a',
-  'sessile-oak:dominant:0': 'd8aa7c82c2ee2eda9a1cd1b2d9e67058afee80cff1810ccd05517d6fe9e1139e',
-  'sessile-oak:dominant:1': 'c2dcda3ee03e3180e5425f00b75bf95d6cd48b01a457b16f4f3e24d9fe5d8946',
-  'sessile-oak:dominant:2': '6d343ee69c0fc64afcf9d658709f71f21d224a686d14ba8759bcab37be9601a3',
-  'sessile-oak:mature:0': '028fc0e64b3b75d7f3f7fddd0225a661f700d35aea6b9eddcf10259d39a2a111',
-  'sessile-oak:mature:1': '559009dba3dc4afaf81dc9eda7d53ca6d56048491016c9c1e0cb30f128b8377d',
-  'sessile-oak:mature:2': 'f2adb21ffba4144528a0bc842f2838c9ecce7e53122fa7bb97ce93efca5839d1',
-  'sessile-oak:suppressed:0': '98528ea26ddd8d1e9aa9cedd4c0fc329739c5dd56b8a764cc63b98d77ff4e521',
-  'sessile-oak:suppressed:1': '5a11a36b9a135875df54f2947eedb82af4fa5c2dcae4c705bec39f7ee30fccf0',
-  'sessile-oak:suppressed:2': '4cfb1722bee90a10b8d9886d7518ad8ed34286a8cc57afbfa5abded8bc7381e4',
 };
 const modelDigest = (m) => {
   const h = createHash('sha256');
@@ -116,7 +109,7 @@ const TREES_LENS = new Set(treesProv.embeddedTextures.filter((t) => t.embedded).
 const PINE_LENS = new Set(prov('pine-provenance.json').embeddedTextures.map(uriLen));
 const PACK_LENS = new Set(['deadwood-provenance.json', 'regen-provenance.json'].flatMap((f) => prov(f).embeddedTextures.map((t) => t.base64Bytes)));
 const PATHS_LENS = new Set(prov('paths-road-provenance.json').embeddedTextures.map(uriLen));
-assert.equal(TREES_LENS.size, 11, 'the 11 embedded TREES textures have distinct data: URI lengths');
+assert.equal(TREES_LENS.size, 13, 'the 13 embedded TREES textures have distinct data: URI lengths (11 before oak Pass 2)');
 assert.ok([...TREES_LENS].every((n) => !PINE_LENS.has(n) && !PACK_LENS.has(n) && !PATHS_LENS.has(n)), 'TREES URI lengths collide with no other group');
 const groupOf = (src) => (TREES_LENS.has(src.length) ? 'trees' : PINE_LENS.has(src.length) ? 'pine' : PACK_LENS.has(src.length) ? 'packs'
   : PATHS_LENS.has(src.length) ? 'paths' : 'core');
@@ -221,8 +214,8 @@ ok(Object.entries(ATLAS).every(([k, [bytes, pin]]) => {
   treesProv.embeddedTextures.every((t) => (t.embedded ? 1 : 0) + (t.sharedWith ? 1 : 0) === 1) &&
   new Set(treesProv.embeddedTextures.map((t) => t.sha256)).size === treesProv.embeddedTextures.length,
   'textures embedded once each (zero duplication): three impostor atlases (1,634,908 / 1,860,340 / 1,776,802 B, pinned), the Pass 5 needle atlas, bark; the bark normal shared with pine');
-ok(Object.entries(OAK_BEECH_BASE).every(([k, digest]) => modelDigest(trees.models[k]) === digest),
-  'the 18 oak / beech TREES models decode exactly as on the base commit (every vertex / index / colour array, reference, source and material field)');
+ok(Object.keys(BEECH_BASE).length === 9 && Object.entries(BEECH_BASE).every(([k, digest]) => modelDigest(trees.models[k]) === digest),
+  'the 9 beech TREES models decode exactly as on the base commit (every vertex / index / colour array, reference, source and material field)');
 // The edge form's open side really is glTF +X: its crown reaches much further along +X than along -X; the interior form is centred.
 const reach = (m, sign) => Math.max(...m.primitives.filter((p) => p.node === 'Crown').map((p) => {
   let best = 0;
@@ -434,10 +427,10 @@ ok(d.trees.state === 'ready' && d.trees.sitka.draws === 'pass5' && d.livingDrawS
   `asset diagnostics report the Sitka tier source per form x LOD (pins, triangles, impostor), texture groups and impostor materials (draws=${d.trees.sitka.draws})`);
 prims.setCrownOpacity(true);
 const impostorMats = prims.assets.foliageMaterials.filter((m) => /impostor/.test(m.name));
-const reduced = impostorMats.length === 3 && impostorMats.every((m) => m.transparent && m.opacity < 1 && Math.abs(m.alphaTest - 0.45 * m.opacity) < 1e-12 && !m.depthWrite);
+const reduced = impostorMats.length === 5 && impostorMats.every((m) => m.transparent && m.opacity < 1 && Math.abs(m.alphaTest - 0.45 * m.opacity) < 1e-12 && !m.depthWrite);
 prims.setCrownOpacity(false);
 ok(reduced && impostorMats.every((m) => !m.transparent && m.opacity === 1 && m.alphaTest === 0.45 && m.depthWrite),
-  'the Crown Transparency toggle reaches the three impostor cut-outs (alphaTest scales with opacity) and restores 0.45 exactly');
+  'the Crown Transparency toggle reaches the impostor materials (three Sitka cut-outs + the two oak Pass 2 crown shells; alphaTest scales with opacity) and restores 0.45 exactly');
 built.dispose();
 prims.dispose();
 
@@ -464,13 +457,13 @@ const dwFrame = { areaId: 'MA-DW', sceneRevision: 1, mapMode: 'tree', selection:
   const pendingBuilt = G1.buildStandScene(dwFrame, primsD);
   const stumpMesh = pendingBuilt.meshes.find((m) => m.name.startsWith('stump-fresh:sitka-spruce:'));
   const v2Stump = assets.deadwoodFor(SITKA, 'stump-fresh');
-  ok(assets.ready && assets.treesState === 'pending' && mocks.parked.trees.length === 11 && assets.deadwoodPack.state === 'pending' &&
+  ok(assets.ready && assets.treesState === 'pending' && mocks.parked.trees.length === 13 && assets.deadwoodPack.state === 'pending' &&
     pendingBuilt.coreState === 'ready' && pendingBuilt.treesState === 'pending' &&
     pendingBuilt.counts.assetStumps === 1 && pendingBuilt.counts.assetSnags === 1 && pendingBuilt.counts.assetLogs === 1 &&
     pendingBuilt.counts.stumps === 1 && pendingBuilt.counts.snags === 1 && pendingBuilt.counts.fallenLogs === 1 && pendingBuilt.counts.workshopStumps === 0 &&
     !pendingBuilt.meshes.some((m) => m.name === 'stump-body' || m.name === 'snag' || m.name === 'fallen-log') && Boolean(stumpMesh) &&
     v2Stump.primitives.every((p) => p.material.map && p.material.map.image),
-    'TREES pending (11 images held), CORE ready: the Sitka stump, snag and fallen log draw from the V2 asset pack on their decoded V2 textures; no procedural stand-in');
+    'TREES pending (13 images held), CORE ready: the Sitka stump, snag and fallen log draw from the V2 asset pack on their decoded V2 textures; no procedural stand-in');
   const sitkaSpecies = pendingBuilt.species.find((s) => s.speciesId === SITKA);
   const proxyIds = new Set();
   pendingBuilt.rootGroup.traverse((o) => { if (o.isInstancedMesh && o.name.endsWith(':pick-proxy') && !o.visible) for (const p of o.userData.lookup || []) if (p) proxyIds.add(p.treeId); });
@@ -529,8 +522,8 @@ globalThis.getComputedStyle = (x) => x.style;
   const a = A.createView25dRenderer();
   a.mount(element(), { initialFrame: dwFrame });
   const q0 = A.getActiveView25dDiagnostics();
-  ok(q0.assets.trees.state === 'pending' && mocks.parked.trees.length === 11 && q0.assets.assetRebuilds === 0 && q0.sitka.draws === 'hidden',
-    'mounted adapter: cold mount parks the 11 TREES images in their own group; living Sitka hidden, no rebuild yet');
+  ok(q0.assets.trees.state === 'pending' && mocks.parked.trees.length === 13 && q0.assets.assetRebuilds === 0 && q0.sitka.draws === 'hidden',
+    'mounted adapter: cold mount parks the 13 TREES images in their own group; living Sitka hidden, no rebuild yet');
   await mocks.release('core');
   await mocks.release('pine');
   const q1 = A.getActiveView25dDiagnostics();
@@ -569,7 +562,7 @@ const SITKA_DW_KEYS = ['cut-end', 'sitka-spruce-bark', 'sitka-spruce-bark-normal
   a.mount(element(), { initialFrame: dwFrame });
   const q0 = A.getActiveView25dDiagnostics();
   const pickProxyIds = (q, name) => (q.meshes.some((m) => m.name === name && m.role === 'pick-proxy' && m.count === 1));
-  ok(mocks.loadedCoreKeys.length === 17 && mocks.parked.ground.length === 1 && mocks.parked.core.length === 16 && mocks.parked.trees.length === 11 &&
+  ok(mocks.loadedCoreKeys.length === 17 && mocks.parked.ground.length === 1 && mocks.parked.core.length === 16 && mocks.parked.trees.length === 13 &&
     JSON.stringify(q0.assets.v2Deadwood[SITKA].textures) === JSON.stringify(SITKA_DW_KEYS) &&
     Object.values(q0.assets.v2Deadwood).every((g) => g.textures.every((k) => !GROUND_KEYS.has(k)) && g.state === 'pending'),
     `Sitka V2 deadwood waits on exactly the textures its stump / snag / log materials sample (${q0.assets.v2Deadwood[SITKA].textures.join(', ')}), no ground image`);
