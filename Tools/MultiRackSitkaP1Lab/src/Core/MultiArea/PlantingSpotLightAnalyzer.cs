@@ -341,9 +341,9 @@ internal static class PlantingSpotLightAnalyzer
             ? string.Format(inv, "the model loses about {0:0}% of young trees a year to shade; ", 100.0 * (1.0 - survival))
             : "no modelled shade losses; ";
         s += canPromote
-            ? "at 3.5 m tall it can grow on into a tree in this light."
-            : string.Format(inv, "at 3.5 m tall it grows on into a tree only where the index is at least {0:0.00}.",
-                species.PromotionMinimumLight);
+            ? string.Format(inv, "at {0:0.##} m tall it can grow on into a tree in this light.", species.PromotionHeightM)
+            : string.Format(inv, "at {0:0.##} m tall it grows on into a tree only where the index is at least {1:0.00}.",
+                species.PromotionHeightM, species.PromotionMinimumLight);
         return s;
     }
 
