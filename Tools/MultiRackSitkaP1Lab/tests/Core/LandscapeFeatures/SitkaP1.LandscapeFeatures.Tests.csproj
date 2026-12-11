@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>SitkaP1.LandscapeFeatures.Tests</AssemblyName>
+    <RootNamespace>SitkaP1.Core.LandscapeFeatures.Tests</RootNamespace>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!--
+    Compiles only the isolated landscape-features module plus this folder's own files. Pure BCL: no
+    ProjectReference, PackageReference, P0 binary, Unity, UI or other Core source (not even the corridor module).
+  -->
+  <ItemGroup>
+    <Compile Include="../../../src/Core/LandscapeFeatures/**/*.cs" />
+  </ItemGroup>
+</Project>
