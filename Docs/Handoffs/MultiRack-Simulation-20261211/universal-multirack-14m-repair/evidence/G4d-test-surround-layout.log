@@ -1,0 +1,151 @@
+PASS two racks: layout available and flagged presentation only
+PASS two racks: layout is deterministic (3477 hedge plants, 347 trees, identical JSON)
+PASS pentagon: layout available and flagged presentation only
+PASS pentagon: layout is deterministic (3435 hedge plants, 342 trees, identical JSON)
+PASS offset single area: layout available and flagged presentation only
+PASS offset single area: layout is deterministic (3470 hedge plants, 322 trees, identical JSON)
+PASS 16 x 80 m pine lanes: layout available and flagged presentation only
+PASS 16 x 80 m pine lanes: layout is deterministic (3477 hedge plants, 341 trees, identical JSON)
+PASS three 20 x 48 m lanes: layout available and flagged presentation only
+PASS three 20 x 48 m lanes: layout is deterministic (3470 hedge plants, 336 trees, identical JSON)
+PASS irregular stand: layout available and flagged presentation only
+PASS irregular stand: layout is deterministic (3504 hedge plants, 337 trees, identical JSON)
+PASS ground vertices identical across builds (14098 vertices)
+PASS painted ground map identical across builds (512 x 512)
+PASS instance matrices identical across builds (10 instanced meshes)
+PASS no usable area -> no layout ([]: no displayed area with a usable polygon or extent)
+PASS unavailable layout builds an empty, harmless layer
+PASS no usable area -> no layout (null: no displayed area with a usable polygon or extent)
+PASS unavailable layout builds an empty, harmless layer
+PASS no usable area -> no layout ([{"areaId":"X"}]: no displayed area with a usable polygon or extent)
+PASS unavailable layout builds an empty, harmless layer
+PASS no usable area -> no layout ([{"areaId":"Y","polygon":[]}]: no displayed area with a usable polygon or extent)
+PASS unavailable layout builds an empty, harmless layer
+PASS footprint = the two rack polygons (bounding rectangle 0..80 x 0..40, source polygons)
+PASS outside boundary drops the shared edge between the racks (240 m in 6 segments)
+PASS the square extent is ignored when a polygon exists (pentagon: 40 wide, not the 45 m extent)
+PASS 16 x 80 m lanes: footprint ends at the real east edge X = 32 m, not the padded extent's X = 97 m
+PASS an area without a polygon falls back to its extent square
+PASS polygon areas and extent-only areas combine (fallback used only for the area without a polygon)
+PASS a footprint smaller than 0.5 m is not framed
+PASS two racks: every hedge plant outline stays >= 1 m outside the real polygons (closest 1.240 m)
+PASS two racks: perimeter plant centres within 0.22 m of the 2.8 m line round the real polygons (2.62..2.95 m)
+PASS two racks: every hedge line point is exactly 2.8 m from the real polygons (234 points, 1 loop)
+PASS two racks: every tree crown stays >= 1 m outside the real polygons (closest 1.960 m)
+PASS two racks: the lane verge stays outside the stand (5.20 m clear)
+PASS two racks: cattle and farmstead outside the stand
+PASS pentagon: every hedge plant outline stays >= 1 m outside the real polygons (closest 1.266 m)
+PASS pentagon: perimeter plant centres within 0.22 m of the 2.8 m line round the real polygons (2.61..3.00 m)
+PASS pentagon: every hedge line point is exactly 2.8 m from the real polygons (152 points, 1 loop)
+PASS pentagon: every tree crown stays >= 1 m outside the real polygons (closest 2.008 m)
+PASS pentagon: the lane verge stays outside the stand (5.20 m clear)
+PASS pentagon: cattle and farmstead outside the stand
+PASS offset single area: every hedge plant outline stays >= 1 m outside the real polygons (closest 1.240 m)
+PASS offset single area: perimeter plant centres within 0.22 m of the 2.8 m line round the real polygons (2.65..2.95 m)
+PASS offset single area: every hedge line point is exactly 2.8 m from the real polygons (234 points, 1 loop)
+PASS offset single area: every tree crown stays >= 1 m outside the real polygons (closest 1.960 m)
+PASS offset single area: the lane verge stays outside the stand (5.20 m clear)
+PASS offset single area: cattle and farmstead outside the stand
+PASS 16 x 80 m pine lanes: every hedge plant outline stays >= 1 m outside the real polygons (closest 1.233 m)
+PASS 16 x 80 m pine lanes: perimeter plant centres within 0.22 m of the 2.8 m line round the real polygons (2.65..2.95 m)
+PASS 16 x 80 m pine lanes: every hedge line point is exactly 2.8 m from the real polygons (220 points, 1 loop)
+PASS 16 x 80 m pine lanes: every tree crown stays >= 1 m outside the real polygons (closest 1.990 m)
+PASS 16 x 80 m pine lanes: the lane verge stays outside the stand (5.20 m clear)
+PASS 16 x 80 m pine lanes: cattle and farmstead outside the stand
+PASS three 20 x 48 m lanes: every hedge plant outline stays >= 1 m outside the real polygons (closest 1.233 m)
+PASS three 20 x 48 m lanes: perimeter plant centres within 0.22 m of the 2.8 m line round the real polygons (2.63..2.98 m)
+PASS three 20 x 48 m lanes: every hedge line point is exactly 2.8 m from the real polygons (212 points, 1 loop)
+PASS three 20 x 48 m lanes: every tree crown stays >= 1 m outside the real polygons (closest 2.018 m)
+PASS three 20 x 48 m lanes: the lane verge stays outside the stand (5.20 m clear)
+PASS three 20 x 48 m lanes: cattle and farmstead outside the stand
+PASS irregular stand: every hedge plant outline stays >= 1 m outside the real polygons (closest 1.250 m)
+PASS irregular stand: perimeter plant centres within 0.22 m of the 2.8 m line round the real polygons (2.62..2.99 m)
+PASS irregular stand: every hedge line point is exactly 2.8 m from the real polygons (262 points, 1 loop)
+PASS irregular stand: every tree crown stays >= 1 m outside the real polygons (closest 2.001 m)
+PASS irregular stand: the lane verge stays outside the stand (5.20 m clear)
+PASS irregular stand: cattle and farmstead outside the stand
+PASS two racks: neighbouring perimeter plants always overlap, closing the loop (worst spacing 59% of their reach)
+PASS two racks: all 1048 independently sampled points of the hedge line round the real polygons are inside a hedge plant (no gap, no gate)
+PASS two racks: plants on every side (N 73, S 73, E 36, W 36, corners 16) for real edges N 80 / S 80 / E 40 / W 40 m
+PASS two racks: perimeter flagged continuous, no gate
+PASS two racks: multi-species hedge (hazel, hawthorn, holly, blackthorn)
+PASS two racks: camera-facing south hedge is the lowest (south 0.98 vs north 1.36)
+PASS two racks: no hedgerow standard on the south side
+PASS pentagon: neighbouring perimeter plants always overlap, closing the loop (worst spacing 66% of their reach)
+PASS pentagon: all 768 independently sampled points of the hedge line round the real polygons are inside a hedge plant (no gap, no gate)
+PASS pentagon: plants on every side (N 46, S 37, E 28, W 27, corners 14) for real edges N 50 / S 40 / E 30 / W 30 m
+PASS pentagon: perimeter flagged continuous, no gate
+PASS pentagon: multi-species hedge (hazel, hawthorn, holly, blackthorn)
+PASS pentagon: camera-facing south hedge is the lowest (south 0.99 vs north 1.33)
+PASS pentagon: no hedgerow standard on the south side
+PASS offset single area: neighbouring perimeter plants always overlap, closing the loop (worst spacing 59% of their reach)
+PASS offset single area: all 1052 independently sampled points of the hedge line round the real polygons are inside a hedge plant (no gap, no gate)
+PASS offset single area: plants on every side (N 55, S 55, E 54, W 54, corners 16) for real edges N 60 / S 60 / E 60 / W 60 m
+PASS offset single area: perimeter flagged continuous, no gate
+PASS offset single area: multi-species hedge (hazel, hawthorn, holly, blackthorn)
+PASS offset single area: camera-facing south hedge is the lowest (south 0.98 vs north 1.37)
+PASS offset single area: no hedgerow standard on the south side
+PASS 16 x 80 m pine lanes: neighbouring perimeter plants always overlap, closing the loop (worst spacing 59% of their reach)
+PASS 16 x 80 m pine lanes: all 984 independently sampled points of the hedge line round the real polygons are inside a hedge plant (no gap, no gate)
+PASS 16 x 80 m pine lanes: plants on every side (N 29, S 30, E 73, W 72, corners 16) for real edges N 32 / S 32 / E 80 / W 80 m
+PASS 16 x 80 m pine lanes: perimeter flagged continuous, no gate
+PASS 16 x 80 m pine lanes: multi-species hedge (hazel, hawthorn, holly, blackthorn)
+PASS 16 x 80 m pine lanes: camera-facing south hedge is the lowest (south 0.99 vs north 1.37)
+PASS 16 x 80 m pine lanes: no hedgerow standard on the south side
+PASS three 20 x 48 m lanes: neighbouring perimeter plants always overlap, closing the loop (worst spacing 72% of their reach)
+PASS three 20 x 48 m lanes: all 952 independently sampled points of the hedge line round the real polygons are inside a hedge plant (no gap, no gate)
+PASS three 20 x 48 m lanes: plants on every side (N 55, S 55, E 43, W 43, corners 16) for real edges N 60 / S 60 / E 48 / W 48 m
+PASS three 20 x 48 m lanes: perimeter flagged continuous, no gate
+PASS three 20 x 48 m lanes: multi-species hedge (hazel, hawthorn, holly, blackthorn)
+PASS three 20 x 48 m lanes: camera-facing south hedge is the lowest (south 0.99 vs north 1.36)
+PASS three 20 x 48 m lanes: no hedgerow standard on the south side
+PASS irregular stand: neighbouring perimeter plants always overlap, closing the loop (worst spacing 59% of their reach)
+PASS irregular stand: all 1272 independently sampled points of the hedge line round the real polygons are inside a hedge plant (no gap, no gate)
+PASS irregular stand: plants on every side (N 56, S 47, E 56, W 78, corners 25) for real edges N 69 / S 52 / E 65 / W 88 m
+PASS irregular stand: perimeter flagged continuous, no gate
+PASS irregular stand: multi-species hedge (hazel, hawthorn, holly, blackthorn)
+PASS irregular stand: camera-facing south hedge is the lowest (south 1.00 vs north 1.34)
+PASS irregular stand: no hedgerow standard on the south side
+PASS layout: no survey line and no corner pegs
+PASS built layer has no line or point objects (13 objects)
+PASS built layer has no survey / peg / boundary / gate object
+PASS summary: no survey line and no corner pegs
+PASS no object stands on a rack polygon corner (8 corners)
+PASS surround objects are never raycast targets (a ray through a woodland-edge hawthorn-01 tree: 3 geometric hits, 0 reported)
+PASS lane runs 7.5 m SOUTH of the stand (world zM below minZM)
+PASS lane: east end bends north up the valley, west end south (as the mockup)
+PASS farmstead and cattle lie EAST of the stand (+X)
+PASS stream lies south of the stand
+PASS valley sides rise to the north (22.3 m) and less to the south (17.4 m)
+PASS flat beside the stand (no relief within 30 m)
+PASS ground: scene z = -zM and UV v grows to the north, u to the east (382 vertices)
+PASS lane mesh beside the stand lies at scene +Z (south, towards the default camera)
+PASS north perimeter plants map to scene -Z
+PASS ground map is north-up: lane verge colour at the south row (1 vs 14 at the mirrored north row)
+PASS derive + build leave the areas deep-equal to their copy
+PASS deep-frozen areas give the same layout (no write attempted)
+PASS a frozen MapFrame-shaped object is unchanged after a surround build
+PASS palette, dimensions and mist constants are frozen; softening is on
+PASS every drawn colour is the softened source colour (32 colours)
+PASS every drawn colour is no more saturated than its source
+PASS every drawn colour is nearer the mist than its source
+PASS mist kept exact (mockup Option 3 mist #d6d8cb)
+PASS field colours (mean saturation 0.363) are calmer than the live Sitka crown mid tone 0x2b5a43 (0.522)
+PASS 16 x 80 m pine lanes: fixture carries the engine's padded square extents (east edge of the extents 97 m vs real 32 m)
+PASS 16 x 80 m pine lanes: no perimeter plant is more than 3.02 m from the real polygons; easternmost plant 34.95 m (real edge 32 m)
+PASS 16 x 80 m pine lanes: every point of the real outside edge (448 samples) has a hedge plant within 3.00 m (limit 4.46 m; worst at 0.0, 21.3)
+PASS 16 x 80 m pine lanes: east hedge runs 2.8 m outside the real east edge X = 32 m (73 plants)
+PASS 16 x 80 m pine lanes: ground 0.1 m down on and outside the real exterior, easing to 0.4 m inside (1343 outside / 48 edge / 46 ramp / 416 deep vertices)
+PASS 16 x 80 m pine lanes: inside the padded extent but beyond the real east edge (to 25 m, before the valley relief) the ground is countryside (edge drop), not stand interior (150 vertices)
+PASS three 20 x 48 m lanes: fixture carries the engine's padded square extents (east edge of the extents 89 m vs real 60 m)
+PASS three 20 x 48 m lanes: no perimeter plant is more than 3.02 m from the real polygons; easternmost plant 62.95 m (real edge 60 m)
+PASS three 20 x 48 m lanes: every point of the real outside edge (432 samples) has a hedge plant within 3.00 m (limit 4.46 m; worst at 18.3, 0.0)
+PASS three 20 x 48 m lanes: east hedge runs 2.8 m outside the real east edge X = 60 m (43 plants)
+PASS three 20 x 48 m lanes: ground 0.1 m down on and outside the real exterior, easing to 0.4 m inside (1282 outside / 48 edge / 46 ramp / 494 deep vertices)
+PASS three 20 x 48 m lanes: inside the padded extent but beyond the real east edge (to 25 m, before the valley relief) the ground is countryside (edge drop), not stand interior (140 vertices)
+PASS irregular stand: fixture carries the engine's padded square extents (east edge of the extents 97 m vs real 60 m)
+PASS irregular stand: no perimeter plant is more than 3.02 m from the real polygons; easternmost plant 62.91 m (real edge 60 m)
+PASS irregular stand: every point of the real outside edge (548 samples) has a hedge plant within 4.09 m (limit 4.46 m; worst at 16.0, 56.3)
+PASS irregular stand: ground 0.1 m down on and outside the real exterior, easing to 0.4 m inside (1560 outside / 29 edge / 102 ramp / 609 deep vertices)
+PASS irregular stand: inside the padded extent but beyond the real east edge (to 25 m, before the valley relief) the ground is countryside (edge drop), not stand interior (150 vertices)
+SURROUND-LAYOUT PASS: 150 assertions

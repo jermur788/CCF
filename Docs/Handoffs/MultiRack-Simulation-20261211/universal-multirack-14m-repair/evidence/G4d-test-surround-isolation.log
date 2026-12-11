@@ -1,0 +1,42 @@
+PASS surround.js imports only the vendored Three.js (./vendor/three.module.min.js)
+PASS surround.js code has no fetch / network / storage / DOM / clock / randomness / Core / economy tokens
+PASS geometry.js does not import the surround (stand scene and paths-road stay independent)
+PASS paths-road.js does not import the surround (stand scene and paths-road stay independent)
+PASS adapter.js imports surround.js exactly once
+PASS the surround is its own group: nothing is added to the stand scene root
+PASS no surround object is in the stand pick lists
+PASS stand counts identical with the surround built (living 7, snags 0, ground areas 2)
+PASS stand pick lists unchanged
+PASS MapFrame (areas, items, revision, year) deep-equal to its copy after derive + build
+PASS layout trees are scenery records only (347: no treeId / species / DBH)
+PASS summary: zero simulated trees, display / presentation only
+PASS summary carries no forestry or money figures
+PASS every surround object flagged presentation only / not pickable (13 objects)
+PASS no surround object casts a real-time shadow
+PASS every surround object's raycast is a no-op
+PASS edge drop 0.1 m is deeper than the stand's deepest display relief (0.075 m), so they never z-fight
+PASS the ground under the stand interior is deeper still
+PASS flat stand floor at 0; base height helper reads the area sampler
+PASS flat stand: ground >= 0.4 m below the floor deep inside the real polygons, >= 0.1 m on the edge and within 30 m outside (396 deep / 129 edge+ramp / 1439 outside vertices)
+PASS sloped plane: ground >= 0.4 m below the floor deep inside the real polygons, >= 0.1 m on the edge and within 30 m outside (396 deep / 129 edge+ramp / 1439 outside vertices)
+PASS 16 x 80 m lanes on the slope: ground >= 0.4 m below the floor deep inside the real polygons, >= 0.1 m on the edge and within 30 m outside (416 deep / 94 edge+ramp / 1688 outside vertices)
+PASS irregular stand on the slope: ground >= 0.4 m below the floor deep inside the real polygons, >= 0.1 m on the edge and within 30 m outside (336 deep / 104 edge+ramp / 1665 outside vertices)
+PASS no hedge lump mesh drawn on a slope
+PASS stylised hedgerow / field trees sit 0.1 m into the drawn ground on a slope (3 meshes, 278 trees)
+PASS areaBounds helper clamps to the nearest area and reads its sampler
+PASS with the areas, the helper moves the point onto the nearest rack polygon and reads that rack's sampler
+PASS rebuild key changes with the stand edge heights, not with object identity
+PASS rebuild key sees a same-footprint non-planar floor change that the four corners and centre would miss
+PASS flat: all 2488 lane vertices sit >= 0.02 m above the drawn ground triangles (lowest 0.0200 m; 618 in the far field west of X = -150 m)
+PASS flat: no hedge lump mesh; stylised trees sit 0.1 m into the drawn ground triangles (3 meshes, 278 trees)
+PASS sloped: all 2488 lane vertices sit >= 0.02 m above the drawn ground triangles (lowest 0.0200 m; 618 in the far field west of X = -150 m)
+PASS sloped: no hedge lump mesh; stylised trees sit 0.1 m into the drawn ground triangles (3 meshes, 278 trees)
+PASS two 40 m racks: paths-road layout drawn (road 10, path 9 modules, 4 patches)
+PASS two 40 m racks: every path / road / patch footprint lies inside the real rack polygons
+PASS two 40 m racks: no surround point touches a path / road / patch footprint (+0.5 m) (51863 points checked)
+PASS two 40 m racks: every surround object point is >= 1 m outside the real rack polygons, so the stand floor layers (paths / road, deadwood, regeneration, rack strip, relief skin) are never covered in plan
+PASS 16 x 80 m lanes (padded extents): paths-road layout drawn (road 20, path 20 modules, 4 patches)
+PASS 16 x 80 m lanes (padded extents): every path / road / patch footprint lies inside the real rack polygons
+PASS 16 x 80 m lanes (padded extents): no surround point touches a path / road / patch footprint (+0.5 m) (51791 points checked)
+PASS 16 x 80 m lanes (padded extents): every surround object point is >= 1 m outside the real rack polygons, so the stand floor layers (paths / road, deadwood, regeneration, rack strip, relief skin) are never covered in plan
+SURROUND-ISOLATION PASS: 41 assertions

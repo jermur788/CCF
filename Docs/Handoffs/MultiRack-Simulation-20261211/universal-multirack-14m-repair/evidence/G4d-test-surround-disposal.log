@@ -1,0 +1,29 @@
+PASS layer owns ground + lane geometry, ground material, ground map and 10 instanced meshes (no hedge lumps)
+PASS every resource reachable from the layer is owned by the layer or the shared assets (12 geometries, 3 materials, 1 textures)
+PASS layer dispose releases each of its 14 resources exactly once
+PASS layer group emptied and marked disposed
+PASS shared assets untouched by a layer dispose
+PASS second layer dispose is a no-op (still exactly once)
+PASS assets dispose releases each of 12 shared resources exactly once
+PASS second assets dispose is a no-op
+PASS building on disposed assets gives an empty layer (no throw, nothing drawn)
+PASS anchored layer owns 6 geometries (+ entry gate, track ruts, rack strips), 2 materials, 1 texture, 10 instanced meshes
+PASS gate / ruts / strips use only the shared matte and lane materials; every reachable resource is tracked
+PASS anchored layer dispose (twice) releases each of its 19 resources exactly once; shared assets untouched
+PASS shared matte / lane materials released exactly once with the assets
+PASS 4 build / double-dispose cycles: 56 per-layer resources, 0 live or double-released
+PASS mounted: surround drawn as its own scene group (13 objects), diagnostics summary present
+PASS mounted: summary frames the 80 x 40 m stand with the perimeter hedge, zero simulated trees
+PASS mounted: scene background and clear colour are the surround mist colour
+PASS mounted: stand counts unaffected (2 living trees)
+PASS scene rebuild with the same footprint keeps the surround layer (not rebuilt, nothing disposed)
+PASS stand switch: old surround group removed, new one framed on the new stand (300..360 x 100..160)
+PASS stand switch: the old layer's 16 resources released exactly once; shared shapes / materials kept
+PASS exactly one surround group in the scene
+PASS destroy: the current layer's 14 resources released exactly once
+PASS destroy: the 12 shared surround shapes / materials released exactly once
+PASS destroy: the earlier layer is not released a second time
+PASS second destroy does not throw or release anything again
+PASS remount: a fresh surround with fresh resources
+PASS remount then destroy: all 28 surround resources released exactly once
+SURROUND-DISPOSAL PASS: 28 assertions

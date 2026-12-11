@@ -1,0 +1,32 @@
+PASS Small: deterministic genesis, rack membership and composition
+PASS Small: surround and no gateway overlap
+PASS Small: pure-forestry defaults and ten deterministic years
+PASS Medium: deterministic genesis, rack membership and composition
+PASS Medium: surround and no gateway overlap
+PASS Medium: pure-forestry defaults and ten deterministic years
+PASS Standard: deterministic genesis, rack membership and composition
+PASS Standard: surround and no gateway overlap
+PASS Standard: pure-forestry defaults and ten deterministic years
+PASS Large: deterministic genesis, rack membership and composition
+PASS Large: surround and no gateway overlap
+PASS Large: pure-forestry defaults and ten deterministic years
+PASS Micro-centre boundary: deterministic genesis, rack membership and composition
+PASS Micro-centre boundary: surround and no gateway overlap
+PASS Micro-centre boundary: pure-forestry defaults and ten deterministic years
+PASS Light-centre boundary: deterministic genesis, rack membership and composition
+PASS Light-centre boundary: surround and no gateway overlap
+PASS Light-centre boundary: pure-forestry defaults and ten deterministic years
+PASS Ten years without mature edge trees
+PASS Typed recipe refusals and the near-cap boundary
+PASS Universal matrix: N = 2..8 over 30-120 m (14 m rule, N - 1 tree-free corridors, entrance on a corridor)
+PASS A corridor recipe saved under the earlier 7.0 m rule still validates, saves and restores
+PASS Mature-edge opt-in is refused for custom woodlands, other mixes and presets
+PASS Boundary ownership: every in-range width and rack count generates with each cell in one rack
+PASS Boundary ownership is deterministic, western, and absent from legacy recipes
+PASS Mature-edge key is append-only and canonical in both decoders
+PASS Save v3 restores advanced woodland with mature edge trees
+PASS Save v3 restores advanced woodland without mature edge trees
+PASS Surround derives across every in-range rectangle and rack count
+PASS Surround fits custom setback and gateway widths
+PASS Surround refuses invalid bounds, setbacks and gateway widths
+31/31 passed, 0 failed
