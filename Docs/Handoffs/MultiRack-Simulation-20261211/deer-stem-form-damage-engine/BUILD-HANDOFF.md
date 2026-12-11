@@ -264,4 +264,4 @@ All planted juveniles (oak, beech, Scots pine, Downy birch, Common alder) and al
 - The primary checkout `~/Development/CCF-HP` was only read: `git worktree list`, and the `.p0ref` copy source.
 - No other worktree was touched.
 - This worktree was created by T3 at the primary checkout's local HEAD `74e90a7b`. Git showed every file as modified, but those were file-mode-only differences (`core.filemode` on a Windows mount, 0 content lines). They were not user work. The branch was switched with `core.filemode=false`, and the status was clean before any edit.
-- Scratch files (probe copies and run logs) are outside the repository, under `$HOME/ccf-deer-probe/` and `C:/Users/hp/.t3/scratch-deer/`.
+- Scratch files (probe copies and run logs) are outside the repository, in per-user scratch directories.
