@@ -1894,6 +1894,10 @@ button.tutorial-dock-toggle:hover { background: rgba(238, 243, 230, .08); color:
 .ov-pop .overlay-choice { display: flex; align-items: center; gap: .55rem; min-width: 0; min-height: 50px; margin: 0; padding: .4rem .55rem; border: 1px solid var(--edge); border-radius: 10px; background: transparent; color: var(--text); text-align: left; }
 .ov-pop .overlay-choice:hover { background: rgba(238, 243, 230, .06); }
 .ov-pop .overlay-choice[aria-checked="true"] { border-color: var(--s2-cream); background: var(--s2-cream); color: var(--s2-cream-ink); }
+/* A choice that cannot be drawn (Stand Inspection floor light with no light data for the stand) looks switched off. */
+.ov-pop .overlay-choice:disabled, .ov-pop .overlay-choice:disabled:hover { border-style: dashed; background: transparent; color: var(--faint); opacity: .6; cursor: not-allowed; }
+/* During a Stand Inspection only the floor-light section of Overlays takes input; the sections made inert look switched off. */
+.ov-pop [inert] { opacity: .4; filter: grayscale(.6); pointer-events: none; }
 .oc-text { display: grid; min-width: 0; }
 .oc-name { font-size: .84rem; font-weight: 700; line-height: 1.2; }
 .oc-sub { color: var(--muted); font-size: .7rem; font-weight: 500; line-height: 1.25; }

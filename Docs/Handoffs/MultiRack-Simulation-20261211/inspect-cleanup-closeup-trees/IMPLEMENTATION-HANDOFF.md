@@ -246,3 +246,67 @@ New and updated assertions cover:
   - No forbidden file, new module or store.js change was needed.
 - Biggest residual risks are real-browser frame time with all-LOD0 trees and hedgerows, and the visual layout of the pill
   and Overlays during an inspection. Both are unverified.
+
+## REPAIR PASS R1
+
+```
+REPAIR PASS R1
+Worker: Claude Code implementation sub-agent (primary builder, one bounded repair pass)
+Branch: feat/multi-2d-inspect-cleanup-and-closeup-trees-only-v1
+Starting HEAD: 04c04d076f1c94f8c7470f85a5950ec9c956a3b0 (== origin before this pass); fast-forward only
+Review fixed: INDEPENDENT-REVIEW.md on origin/review/multi-2d-inspect-cleanup-and-closeup-trees-only-v1 @ bfe19fe0
+      (findings F-01 SHOULD, F-02 SHOULD, F-03 NIT, F-04 NIT)
+HEAD: the commit that adds this section (reported in the final message)
+EXTERNAL EVIDENCE: WSL scratch directory outside the repository (gate log, base/head comparison logs). Not committed.
+```
+
+### Finding → fix → test
+
+| Finding | Fix | Test |
+|---|---|---|
+| **F-01** keyboard focus during Stand Inspection | `main.js`: new pure helpers between `BEGIN focus-helpers` / `END focus-helpers`. `canTakeTabFocus` refuses disabled, hidden, `tabindex=-1`, `aria-hidden`, unlaid-out elements and anything inside `[inert]` or `[hidden]`; `tabbableIn` now filters through it (fixes the dead Tab on `#overlays-toggle`). `inspectionFocusOrder` gives Close → Overlays button → (card open) its live floor-light choices, i.e. the card sits right after its button as in the page's foot-card rule (Review R1/R9). `inspectionTabTarget` wraps both ways and treats focus on `#overlays-panel` itself (where opening Overlays puts it) or anything inside it as the spot just after the Overlays button, so Tab enters the floor-light choices and Shift+Tab returns to the button. `onCropInspectionKey` now prevents every plain Tab and routes it through these helpers (Ctrl/Meta/Alt+Tab untouched); the three `wireFootCardFocus` Tab listeners return early while an inspection is open, so only one handler moves focus. | New `tests/inspect-focus/inspect-focus.test.mjs` (14 checks). It extracts the real helper block plus `inertTargetsExcept` from `main.js` and runs them on a DOM stand-in shaped like `multi.html`: inert targets; `canTakeTabFocus` refusals; Overlays closed cycle; Overlays open, Tab from the button enters Off, never the inert `?`; Tab from the card itself enters the choices and Shift+Tab returns to the button; full forward and backward cycle; focus outside the cycle comes back in; disabled choices drop out; source wiring (always-prevent Tab, helper call, inert-aware `tabbableIn`, all 3 foot-card listeners guarded). |
+| **F-02** broken sibling test and drivers | `test-asset-geometry.mjs`: imports `ASSET_TREE_LOD` instead of the removed `ASSET_LOD_RULES`. The per-LOD sections become LOD0-only equivalents: every batch is lod0; `modelFor(sp, v)` gives the LOD0 model for every species/variant; transforms checked on the single model; picks identical across rebuilds (was across forced LODs); no LOD rules export and no `updateLod`/`setUniformLod`/`lodOf`; diagnostics `treeLod 0`; LOD0 at close, mid, far and off-screen views with no instance rewrite; `tierOf` lod 0; 400-tree stand draws all 400 at LOD0 (was "budget caps LOD0"); overview still LOD0 (was "never LOD0"). `drive-view25d-assets.mjs` V07/V08/V11 and the SHOTINFO lines, `perf-view25d-assets.mjs`, `drive-mg.mjs` MGC-07/MG06-01 and `perf-mg.mjs` now read `assets.treeLayer` (treeLod / tiers / drawnTrees / triangles / updates) and never call `forceAssetLod` or read `assets.lod`. | `test-asset-geometry.mjs` imports cleanly. It still exits 1 on the **pre-existing** base failure (below). `node --check` passes on all 4 drivers; the drivers were not run (browser). |
+| **F-03** inert Overlays sections look live | `multi.css`: `.ov-pop [inert]` dims (opacity .4, grayscale, no pointer events); `.ov-pop .overlay-choice:disabled` looks switched off (dashed, faint, not-allowed; the old `button:disabled` rule lost to `.ov-pop .overlay-choice` specificity). | `inspect-focus.test.mjs` CSS check. Visual look **NOT TESTED** in a browser. |
+| **F-04** floor-light choices with no light data | `main.js` `inspectLightAvailable` (false only while an open inspection's renderer reports `lightAvailable === false`) + `renderInspectLightChoices`: Light Map / Light + Sun Shafts disabled with title "No light data for this stand", Off shown chosen (the stored preference is kept), and the new `#inspect-light-note` "No light data for this stand, so the inspection can draw no floor light." shown. Focus on a choice that becomes disabled moves to Off. Re-checked when an inspection opens or closes and after each stand render, so the choices come back when light data does. | `inspect-focus.test.mjs`: the real `inspectLightAvailable` + `renderInspectLightChoices` run with stand-ins (unavailable → disabled, note shown, focus moved; available again → re-enabled, preference shown, note hidden; outside an inspection always available); HTML note present; call sites checked. |
+
+Negative mutations, each applied to a throw-away build copy and reverted; `inspect-focus.test.mjs` failed on every one:
+- M1: drop `[inert]` from `canTakeTabFocus`.
+- M2: do not treat focus on the card as inside it.
+- M3: never disable the light choices.
+- M4: remove the inspection guard from the foot-card toggle listener.
+
+### Pre-existing `test-asset-geometry.mjs` failures (unchanged by this pass)
+- Base `0a051f7c` fails at the line-241 `ok` ("Sitka/oak/beech report the asset render path; Scots pine … keep the procedural fallback"). Scots pine became an asset species before this branch. HEAD now reaches and fails the same assertion (20 PASS before it, base 18).
+- Diagnostic run: a temporary copy of the test with `ok()` non-fatal, run at base and at HEAD, removed afterwards.
+  - Base and HEAD fail the same 6 `ok` assertions: render path, foliage/bark tones, bark vs foliage materials, pick-proxy count, asset stump/snag, asset stump pick.
+  - Both then stop on the same `TypeError` in section 7b (`deadwoodFor` returns null).
+  - Every new LOD0-only assertion passes at HEAD (11 lines).
+- These stale non-LOD assertions are outside this pass's scope and were not changed.
+
+### Gate matrix (R1)
+All gates ran in WSL (Linux node v22.22.1, .NET 8 via the pinned dotnet). They used a `git clone --shared` build copy at 04c04d07 with the 9 edited files copied in from the worktree (`cmp` verified identical), because building on the Windows-mounted checkout fails on the seed-DLL permission copy. The `.p0ref` seed sha256 starts `9a99f78131a3`. It was never committed and never rebuilt.
+
+| Gate | Command (from `Tools/MultiRackSitkaP1Lab`) | Result |
+|---|---|---|
+| G1 build | `dotnet build src/Ui/SitkaP1.Ui.csproj -c Release -p:UseSharedCompilation=false` | **PASS** — 0 warnings, 0 errors |
+| G2 module graph | `node build/2d-gate/module-graph.mjs --out <external>/module-graph.json` | **PASS** — 41 modules, acyclic, all reachable, 1 module script tag (no new module) |
+| G3a | `node tests/crop-turntable/turntable.test.mjs` | **PASS** — 48 |
+| G3b | `node tests/inspect-stand-clarity/inspect-stand-clarity.test.mjs` | **PASS** — 44 |
+| G3c | `SKIP_DRIVE=1 bash tests/view25d-slice/run-view25d-slice-linux.sh <external dir>` | **PASS** — 29/29 |
+| G3d | `node tests/view25d-hedgerows/test-hedgerow-hawthorn-oak-beech.mjs` | **PASS** — 35 |
+| G3e | `node tests/view25d-assets/test-asset-geometry.mjs` | **FAIL (pre-existing, same as base)** — imports cleanly now; fails at the base-failing line-241 assertion; LOD0-only assertions PASS in the base/HEAD diagnostic above |
+| G3f | `node tests/inspect-focus/inspect-focus.test.mjs` (new) | **PASS** — 14; mutations M1–M4 caught |
+| G3g | `node --check` on `drive-view25d-assets.mjs`, `perf-view25d-assets.mjs`, `drive-mg.mjs`, `perf-mg.mjs` | **PASS** (syntax only; drivers NOT RUN) |
+| G4 | `git diff --check`; CR/BOM scan; `.p0ref` in diff | **PASS** — clean, no CR, no BOM; `multi.html` still ends without a trailing LF and `multi.css` keeps its committed ending; `.p0ref` absent |
+| — | full `2d-gate.sh`, `selftest.sh`, Core.Tests, Phase1Save.Tests, Unity, real browser | **NOT TESTED** (skipped per packet) |
+
+### Owner decisions (settled; recorded, not revisited)
+- **OD-1:** All-LOD0 performance is accepted for now. This covers stand trees and the countryside hedgerow oaks/beeches. The owner will judge frame rate live in Microsoft Edge after combine.
+- **OD-2:** The V2 ASSET and PINE LOD1/LOD2 bytes stay in `geometry.js`, with no repack. The runtime never builds those tiers.
+- **OD-3:** The True 1.0× spread and Crop Top Wire controls stay removed, and 1.6× stays the default spread. A spread control may come back on a future Settings page.
+
+### Remaining unverified after R1
+- Real-browser Tab/Shift+Tab behaviour during an inspection, the dimmed inert sections and the disabled-light note look: **NOT TESTED** (Node DOM stand-in only).
+- The four browser/perf drivers are syntax-checked only and **NOT RUN**. Their new LOD0 assertions are untested against a live page: V07/V08 assume asset-tree instance `updates` and triangles do not change on zoom.
+- Everything listed under REMAINING VERIFICATION GATES above still applies: pill clearance, disc hover feel, all-LOD0 frame time, `drive-view25d-slice.mjs`.
+- `test-asset-geometry.mjs` keeps its pre-existing stale non-LOD assertions (Scots pine asset path, deadwood API); repairing them is a separate task.

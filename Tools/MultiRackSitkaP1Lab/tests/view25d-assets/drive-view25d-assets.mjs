@@ -305,7 +305,12 @@ async function closeupFraming(cdp, mode, zoom) {
   })()`);
 }
 
-const lodSnapshot = (cdp) => evaluate(cdp, `(async () => { const d = ${DIAG}; return { lod: d.assets.lod, calls: d.renderInfo.calls, triangles: d.renderInfo.triangles, zoom: d.camera.zoom }; })()`);
+// Asset tree layer summary (every living stand tree draws its single LOD0 model since 2026-12-11; no LOD counts / rules):
+// the tier, the distinct tier LODs drawn, trees / drawn trees, asset tree triangles and how often the instances were rewritten.
+const lodSnapshot = (cdp) => evaluate(cdp, `(async () => { const d = ${DIAG}; const tl = d.assets.treeLayer;
+  const lod = tl ? { treeLod: tl.treeLod, tierLods: [...new Set(tl.tiers.map((t) => t.lod))], trees: tl.trees, drawnTrees: tl.drawnTrees, triangles: tl.triangles, updates: tl.updates } : null;
+  return { lod, calls: d.renderInfo.calls, triangles: d.renderInfo.triangles, zoom: d.camera.zoom }; })()`);
+const allLod0 = (l) => Boolean(l) && l.treeLod === 0 && l.tierLods.length === 1 && l.tierLods[0] === 0 && l.drawnTrees === l.trees && l.trees > 0;
 
 async function run(cdp, audit) {
   await cdp.send('Page.navigate', { url: flatUrl });
@@ -371,7 +376,7 @@ async function run(cdp, audit) {
   check(!pos.error && pos.checked === d0.counts.assetTrees && pos.maxPosErr < 1e-4 && pos.maxDimErr < 1e-9 && pos.variants.length === 3,
     `V05 ${pos.checked} asset instances sit at authoritative xm/elevation/-zm (max ${pos.maxPosErr.toExponential(2)} m) with authoritative height/DBH (max ${pos.maxDimErr}); stable visual variants ${JSON.stringify(pos.variants)}`);
 
-  // ---- V06: species-correct real clicks; picking independent of asset LOD (cards never decide a pick) ----
+  // ---- V06: species-correct real clicks; picking through the proxies only (asset cards never decide a pick) ----
   const picked = [];
   for (const s of ['sitka-spruce', 'sessile-oak', 'beech']) {
     const target = await findPickableTree(cdp, s);
@@ -394,20 +399,18 @@ async function run(cdp, audit) {
     const grid = () => { const out = []; for (let i = 0; i < 8; i++) for (let j = 0; j < 6; j++) {
       const h = d.hitTestClientPoint(rect.left + rect.width * (0.15 + 0.1 * i), rect.top + rect.height * (0.15 + 0.13 * j));
       out.push(h ? h.hitKind + ':' + (h.treeId || '') : 'none'); } return out.join('|'); };
-    const auto = grid();
-    const l0 = d.forceAssetLod(0); const g0 = grid();
-    const l1 = d.forceAssetLod(1); const g1 = grid();
-    const l2 = d.forceAssetLod(2); const g2 = grid();
-    d.forceAssetLod(null);
-    const again = grid();
+    const tl = () => { const t = d.assets.treeLayer; return t ? { treeLod: t.treeLod, tierLods: [...new Set(t.tiers.map((x) => x.lod))], trees: t.trees, drawnTrees: t.drawnTrees } : null; };
+    const auto = grid(); const t0 = tl();
+    d.setCamera({ kind: 'sync' }); const g1 = grid();
+    d.setCamera({ kind: 'sync' }); const g2 = grid(); const t2 = tl();
     const diff = (a, b) => { const x = a.split('|'), y = b.split('|'); const out = []; x.forEach((v, i) => { if (v !== y[i]) out.push(i + ':' + v + '>' + y[i]); }); return out.slice(0, 6); };
-    return { same: auto === g0 && g0 === g1 && g1 === g2, stableNoForce: auto === again, d0: diff(auto, g0), d1: diff(g0, g1), d2: diff(g1, g2), dAgain: diff(auto, again),
-      trees: auto.split('|').filter((x) => x.startsWith('tree:')).length, ground: auto.split('|').filter((x) => x.startsWith('ground')).length, l0, l1, l2 };
+    return { same: auto === g1 && g1 === g2, d1: diff(auto, g1), d2: diff(g1, g2), t0, t2,
+      trees: auto.split('|').filter((x) => x.startsWith('tree:')).length, ground: auto.split('|').filter((x) => x.startsWith('ground')).length };
   })()`);
-  check(lodPick.same && lodPick.trees > 5,
-    `V07 48-point raycast grid identical with all asset trees forced to LOD0/LOD1/LOD2 (${lodPick.trees} tree hits, ${lodPick.ground} ground hits; lodCounts ${JSON.stringify([lodPick.l0, lodPick.l1, lodPick.l2])}; diffs ${JSON.stringify([lodPick.d0, lodPick.d1, lodPick.d2, lodPick.dAgain])})`);
+  check(lodPick.same && lodPick.trees > 5 && allLod0(lodPick.t0) && allLod0(lodPick.t2),
+    `V07 48-point raycast grid identical across synced redraws with every asset tree on its single LOD0 model (${lodPick.trees} tree hits, ${lodPick.ground} ground hits; tree layer ${JSON.stringify(lodPick.t0)}; diffs ${JSON.stringify([lodPick.d1, lodPick.d2])})`);
 
-  // ---- V08: projected-size LOD in use; no re-bucketing without a camera change ----
+  // ---- V08: LOD0 at every zoom (no projected-size LOD); no re-bucketing without a camera change ----
   await evaluate(cdp, `(async () => ${DIAG}.setCamera({ kind: 'fit' }))()`);
   const fit = await lodSnapshot(cdp);
   const reb0 = await evaluate(cdp, `(async () => { const d = ${DIAG}; d.setCamera({ kind: 'sync' }); d.setCamera({ kind: 'sync' }); return ${DIAG}.assets.lodRebuckets; })()`);
@@ -417,13 +420,12 @@ async function run(cdp, audit) {
   await evaluate(cdp, `(async () => ${DIAG}.setCamera({ kind: 'fit' }))()`);
   const back = await lodSnapshot(cdp);
   telemetry.mixedStand.lod = { fit, close, back };
-  // Zooming in must raise detail (LOD0 only where crowns project >= lod0EnterPx; at 1280x720 the maximum zoom may stay
-  // below that, so LOD1 is the close-up level there); returning to fit drops LOD0 again (a few trees may stay LOD1
-  // inside the hysteresis band, by design).
-  const detail = (l) => l.lodCounts[0] * 2 + l.lodCounts[1];
-  check(fit.lod.lodCounts[0] === 0 && detail(close.lod) > detail(fit.lod) && close.lod.lodCounts[0] <= close.lod.rules.lod0Budget &&
-    back.lod.lodCounts[0] === 0 && back.lod.lodCounts[1] - fit.lod.lodCounts[1] <= 5 && reb0 === reb1 && (vpW < 1920 || close.lod.lodCounts[0] > 0),
-    `V08 LOD from projected crown size: fit ${JSON.stringify(fit.lod.lodCounts)} (calls=${fit.calls}, tris=${fit.triangles}), zoom ${close.zoom} ${JSON.stringify(close.lod.lodCounts)} (tris=${close.triangles}), back to fit ${JSON.stringify(back.lod.lodCounts)}; sync redraws re-bucket nothing (${reb0} -> ${reb1})`);
+  // Fit, close-up and back to fit all draw every asset tree with its LOD0 model; zooming never rewrites the asset tree
+  // instances (same update count, same asset tree triangles), and synced redraws re-bucket nothing (workshop snags).
+  check([fit, close, back].every((s) => allLod0(s.lod)) && close.zoom > fit.zoom &&
+    close.lod.updates === fit.lod.updates && back.lod.updates === fit.lod.updates &&
+    close.lod.triangles === fit.lod.triangles && back.lod.triangles === fit.lod.triangles && reb0 === reb1,
+    `V08 every asset tree on LOD0 at fit ${JSON.stringify(fit.lod)} (calls=${fit.calls}, tris=${fit.triangles}), zoom ${close.zoom} (tris=${close.triangles}) and back to fit (tris=${back.triangles}); zoom rewrites no asset instances; sync redraws re-bucket nothing (${reb0} -> ${reb1})`);
 
   // Picking latency + synced frame time (also measured separately by perf-view25d-assets.mjs).
   const perf = await evaluate(cdp, `(async () => {
@@ -448,12 +450,12 @@ async function run(cdp, audit) {
     if (pairSpot) await frameWorldPoint(cdp, pairSpot.xm, pairSpot.y, pairSpot.zm, { zoom: 4.6, polarDeg: 42, azimuthDeg: 22 });
     telemetry.screenshots.oakBeech = { ...(await saveScreenshot(cdp, 'oak-and-beech-closeup-1920x1080.png')), framing: pairSpot, lod: await lodSnapshot(cdp) };
     await evaluate(cdp, `(async () => ${DIAG}.setCamera({ kind: 'fit' }))()`);
-    for (const k of ['overview', 'sitka', 'oakBeech']) log(`SHOTINFO ${k} ${JSON.stringify({ sha256: telemetry.screenshots[k].sha256, lod: telemetry.screenshots[k].lod.lod.lodCounts, tris: telemetry.screenshots[k].lod.triangles, framing: telemetry.screenshots[k].framing || null })}`);
+    for (const k of ['overview', 'sitka', 'oakBeech']) log(`SHOTINFO ${k} ${JSON.stringify({ sha256: telemetry.screenshots[k].sha256, lod: telemetry.screenshots[k].lod.lod, tris: telemetry.screenshots[k].lod.triangles, framing: telemetry.screenshots[k].framing || null })}`);
   }
 
   // ---- V10: graphics layer never mutates authoritative state ----
   const digestAfterView = await stateDigest(cdp);
-  check(digestAfterView === digestBefore, 'V10 orbit/zoom/LOD changes, forced LODs, hit tests and screenshots leave the authoritative woodland state byte-identical');
+  check(digestAfterView === digestBefore, 'V10 orbit/zoom changes, synced redraws, hit tests and screenshots leave the authoritative woodland state byte-identical');
 
   // ---- V11: Year 1..12 growth/mortality rebuilds on the asset path, no GPU resource growth ----
   const years = [];
@@ -463,11 +465,12 @@ async function run(cdp, audit) {
     await sleep(250);
     years.push(await evaluate(cdp, `(async () => { const d = ${DIAG}; return { year: ${year}, g: d.memory.geometries, t: d.memory.textures, path: d.renderPath,
       living: d.counts.living, assetTrees: d.counts.assetTrees, snags: d.counts.snags, logs: d.counts.fallenLogs, assetSnags: d.counts.assetSnags, assetLogs: d.counts.assetLogs,
-      maxH: Math.max(...d.assetTreeSample(100000).map((r) => r.dims.heightM)), lod: d.assets.lod.lodCounts, err: d.webglErrors }; })()`));
+      maxH: Math.max(...d.assetTreeSample(100000).map((r) => r.dims.heightM)), treeLod: d.assets.treeLayer ? d.assets.treeLayer.treeLod : null,
+      tierLods: d.assets.treeLayer ? [...new Set(d.assets.treeLayer.tiers.map((t) => t.lod))] : null, err: d.webglErrors }; })()`));
   }
   telemetry.mixedStand.years = years;
   const maxGeo = Math.max(...years.map((y) => y.g));
-  check(years.every((y) => y.path === 'asset' && y.assetTrees === y.living && y.err === 0) && years.every((y) => y.t === years[0].t) &&
+  check(years.every((y) => y.path === 'asset' && y.assetTrees === y.living && y.err === 0 && y.treeLod === 0 && y.tierLods.join() === '0') && years.every((y) => y.t === years[0].t) &&
     maxGeo <= years[0].g + 80 && years[11].maxH > years[0].maxH && (years[11].assetSnags + years[11].assetLogs) >= 1,
     `V11 Year 1-12 rebuilds stay on the asset path with constant textures (${years[0].t}) and bounded geometries (${years.map((y) => y.g).join(',')}), growth visible (tallest ${years[0].maxH.toFixed(2)} -> ${years[11].maxH.toFixed(2)} m), deadwood drawn from assets (snags ${years[11].assetSnags}, logs ${years[11].assetLogs})`);
 
@@ -619,7 +622,7 @@ async function run(cdp, audit) {
     })()`);
     await frameWorldPoint(cdp, shot.target.xM, shot.target.y, shot.target.zM, { zoom: shot.zoom, polarDeg: shot.polarDeg, azimuthDeg: shot.azimuthDeg });
     telemetry.screenshots.deadwood = { ...(await saveScreenshot(cdp, 'stumps-deadwood-and-crop-ring-1920x1080.png')), framing: shot, lod: await lodSnapshot(cdp) };
-    log(`SHOTINFO deadwood ${JSON.stringify({ sha256: telemetry.screenshots.deadwood.sha256, framing: shot, lod: telemetry.screenshots.deadwood.lod.lod.lodCounts })}`);
+    log(`SHOTINFO deadwood ${JSON.stringify({ sha256: telemetry.screenshots.deadwood.sha256, framing: shot, lod: telemetry.screenshots.deadwood.lod.lod })}`);
     log(`INFO ${vpTag} deadwood capture visibility: snagPoints=${shot.visibility.snagPoints}/4 (snag ${shot.snagId}), logPoints=${shot.visibility.logPoints}/5, stumps=${shot.visibility.stumps}, groundRing=${shot.visibility.groundRing}/6, canopyHalo=${shot.visibility.canopyHaloInFrame}`);
     const shots = Object.values(telemetry.screenshots);
     check(shots.length === 4 && shots.every((s) => s.width === 1920 && s.height === 1080 && s.size > 100000),

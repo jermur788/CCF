@@ -4,14 +4,15 @@
 // - payload integrity: embedded payload source hashes, retained manifest copy, per-model source hashes, provenance
 //   block hash == the generated block actually present in geometry.js;
 // - Sitka spruce / sessile oak / European beech draw supplied-asset geometry (asset batches), other species stay procedural;
-// - independent trunk/crown transforms at EVERY LOD: shared lean, local H/B/DBH, area-preserving crown axes,
-//   exact stem anchor and crown attachment;
+// - independent trunk/crown transforms of every stand tree's single LOD0 model: shared lean, local H/B/DBH,
+//   area-preserving crown axes, exact stem anchor and crown attachment;
 // - authoritative counts / species / positions / dimensions are reproduced and never mutated (deep-frozen frame);
-// - distinct bark vs foliage materials, alpha cut-out settings, batching by species/variant/LOD/primitive with shared
-//   geometry + materials, stable visual variants across rebuilds;
+// - distinct bark vs foliage materials, alpha cut-out settings, batching by species/variant/primitive of the LOD0 model with
+//   shared geometry + materials, stable visual variants across rebuilds;
 // - picking: invisible procedural proxies carry every asset tree ID, asset batches are never pickable, raycast results
-//   are identical at LOD 0 / 1 / 2;
-// - projected-size LOD policy: thresholds, hysteresis, off-screen demotion and budgets;
+//   are identical across rebuilds of the same frame;
+// - LOD0-only contract (inspect-cleanup-closeup-trees, 2026-12-11): every living asset tree draws its one LOD0 model at
+//   every zoom, off screen and in a 400-tree stand (no projected-size LOD policy, no LOD0 budget, no LOD API);
 // - disposal: scene-local instance data disposed per build, shared asset geometry disposed exactly once.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -20,9 +21,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertTreeTransform } from './assert-tree-transform.mjs';
 import { Color, Matrix4, OrthographicCamera, Raycaster, Vector3 } from '../../src/Ui/multi/map/view25d/vendor/three.module.min.js';
+import * as geometryModule from '../../src/Ui/multi/map/view25d/geometry.js';
 import {
   ASSET_FOLIAGE_ALPHA_TEST,
-  ASSET_LOD_RULES,
+  ASSET_TREE_LOD,
   ASSET_SPECIES,
   ASSET_TREE_VARIANTS,
   assetTreeTransforms,
@@ -135,49 +137,45 @@ built.rootGroup.traverse((o) => {
   if (o.name.startsWith('asset-tree:')) assetMeshes.push(o);
   if (o.userData.role === 'pick-proxy') proxyMeshes.push(o);
 });
-// ---- 3. Independent trunk/crown transforms at every LOD ----
+// ---- 3. Independent trunk/crown transforms of the single LOD0 model ----
 const records = built.assetLayer.records;
 const recById = new Map(records.map((r) => [r.treeId, r]));
 const itemById = new Map(assetLiving.map((item) => [item.treeId, item]));
 const mat = new Matrix4();
 const rgb = new Color();
-const modelSignature = (speciesId, variant) => [0, 1, 2].map((lod) => primitives.assets.modelFor(speciesId, variant, lod).source).join('|');
-for (const lod of [0, 1, 2]) {
-  built.assetLayer.setUniformLod(lod);
-  const seen = new Set();
-  for (const mesh of assetMeshes) {
-    const { speciesId, variant, node, primitiveRole } = mesh.userData;
-    if (mesh.userData.lod !== lod) continue;
-    const signature = modelSignature(speciesId, variant);
-    // Aliased art variants share a bucket and retain record order in its instance arrays.
-    const members = records.filter((rec) => rec.speciesId === speciesId && modelSignature(speciesId, rec.variant) === signature);
-    assert.equal(mesh.count, members.length, mesh.name + ' holds every tree in the LOD bucket');
-    const ref = primitives.assets.modelFor(speciesId, variant, lod).reference;
-    // Sitka Pass 5: the impostor LOD (LOD2) draws its trunk stub with the tree's lengthened-stub matrix when it has one
-    // (impostorStubTransform); every other bucket keeps the trunk / crown matrices exactly.
-    const impostorLod = primitives.assets.modelFor(speciesId, variant, lod).impostor;
-    for (let i = 0; i < mesh.count; i++) {
-      const rec = members[i];
-      mesh.getMatrixAt(i, mat);
-      const trunk = impostorLod && rec.impostorTrunkMatrix ? rec.impostorTrunkMatrix : rec.trunkMatrix;
-      assert.deepEqual(mat.elements, Array.from(node === 'Trunk' ? trunk : rec.crownMatrix), 'LOD buffer preserves the instance matrix');
-      mesh.getColorAt(i, rgb);
-      const tint = primitiveRole === 'foliage' ? rec.foliageColor : rec.barkColor;
-      assert.deepEqual(rgb.toArray(), tint.map(Math.fround), 'LOD buffer preserves foliage colour and neutral bark shading');
-      const key = rec.treeId + ':' + node;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const item = itemById.get(rec.treeId);
-      assertTreeTransform(rec.trunkMatrix, rec.crownMatrix, ref, item, { ...rec.dims, groundY: item.elevationM ?? 0 });
-    }
+ok(ASSET_TREE_LOD === 0 && assetMeshes.length > 0 && assetMeshes.every((m) => m.userData.lod === ASSET_TREE_LOD && /:lod0:/.test(m.name)),
+  `every one of the ${assetMeshes.length} asset batch meshes draws the LOD0 model (ASSET_TREE_LOD = ${ASSET_TREE_LOD})`);
+ok(ASSET_SPECIES.every((sp) => ASSET_TREE_VARIANTS.every((v) => primitives.assets.modelFor(sp, v) && primitives.assets.modelFor(sp, v).lod === ASSET_TREE_LOD)),
+  'modelFor(species, variant) gives the single LOD0 model of every asset species and art variant (no LOD argument)');
+const modelSignature = (speciesId, variant) => primitives.assets.modelFor(speciesId, variant).source;
+const seen = new Set();
+for (const mesh of assetMeshes) {
+  const { speciesId, variant, node, primitiveRole } = mesh.userData;
+  const signature = modelSignature(speciesId, variant);
+  // Aliased art variants share a bucket and retain record order in its instance arrays.
+  const members = records.filter((rec) => rec.speciesId === speciesId && modelSignature(speciesId, rec.variant) === signature);
+  assert.equal(mesh.count, members.length, mesh.name + ' holds every tree of its species / model');
+  const ref = primitives.assets.modelFor(speciesId, variant).reference;
+  for (let i = 0; i < mesh.count; i++) {
+    const rec = members[i];
+    mesh.getMatrixAt(i, mat);
+    assert.deepEqual(mat.elements, Array.from(node === 'Trunk' ? rec.trunkMatrix : rec.crownMatrix), 'LOD0 buffer preserves the instance matrix');
+    mesh.getColorAt(i, rgb);
+    const tint = primitiveRole === 'foliage' ? rec.foliageColor : rec.barkColor;
+    assert.deepEqual(rgb.toArray(), tint.map(Math.fround), 'LOD0 buffer preserves foliage colour and neutral bark shading');
+    const key = rec.treeId + ':' + node;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const item = itemById.get(rec.treeId);
+    assertTreeTransform(rec.trunkMatrix, rec.crownMatrix, ref, item, { ...rec.dims, groundY: item.elevationM ?? 0 });
   }
-  assert.equal(seen.size, records.length * 2, 'every tree has a trunk and crown in the LOD buckets');
 }
-ok(true, 'every asset at LOD0/1/2 preserves anchor, local H/B/DBH, crown attachment, <= 2 degree lean and crown footprint area within 5% per axis');
+assert.equal(seen.size, records.length * 2, 'every tree has a trunk and crown in the LOD0 batches');
+ok(true, 'every asset tree, drawn with its single LOD0 model, preserves anchor, local H/B/DBH, crown attachment, <= 2 degree lean and crown footprint area within 5% per axis');
 
 // Choose a non-uniform fixture. The first Sitka happens to give equal reference X and Y scales.
 const sample = records.find((rec) => rec.speciesId === 'beech');
-const ref0 = primitives.assets.modelFor(sample.speciesId, sample.variant, 0).reference;
+const ref0 = primitives.assets.modelFor(sample.speciesId, sample.variant).reference;
 const tf = assetTreeTransforms(ref0, sample.dims.heightM, sample.dims.dbhM, sample.dims.crownRadiusM, sample.dims.crownBaseM);
 ok(Math.abs(tf.trunkScale[0] - tf.crownScale[0]) > 1e-3 && Math.abs(tf.crownScale[0] - tf.crownScale[1]) > 1e-3 &&
   Math.abs(tf.crownYOffset - (sample.dims.crownBaseM - ref0.crownBaseM * tf.crownScale[1])) < 1e-12,
@@ -250,11 +248,12 @@ for (const m of assetMeshes) {
   const [, sp, variant, lodTag] = m.name.split(':');
   modelsBySpecies[sp] = modelsBySpecies[sp] || new Set();
   modelsBySpecies[sp].add(variant + ':' + lodTag);
-  const model = primitives.assets.modelFor(sp, variant, Number(lodTag.slice(3)));
+  assert.equal(lodTag, 'lod' + ASSET_TREE_LOD, 'LOD0 batch: ' + m.name);
+  const model = primitives.assets.modelFor(sp, variant);
   assert.ok(model.primitives.some((p) => p.geometry === m.geometry && p.material === m.material), 'batch uses shared asset geometry+material: ' + m.name);
 }
-ok(ASSET_SPECIES.every((sp) => modelsBySpecies[sp] && [...modelsBySpecies[sp]].every((k) => /^(mature|dominant|suppressed):lod[012]$/.test(k))),
-  `asset batches keyed by species/variant/LOD/primitive, every batch shares the primitives' geometry + material (${assetMeshes.length} batch meshes)`);
+ok(ASSET_SPECIES.every((sp) => modelsBySpecies[sp] && [...modelsBySpecies[sp]].every((k) => /^(mature|dominant|suppressed):lod0$/.test(k))),
+  `asset batches keyed by species/variant/primitive of the LOD0 model, every batch shares the primitives' geometry + material (${assetMeshes.length} batch meshes)`);
 const barkNames = new Set();
 const foliage = [];
 for (const m of assetMeshes) {
@@ -278,20 +277,25 @@ const proxyIds = new Set();
 for (const m of proxyMeshes) for (const pk of m.userData.lookup) proxyIds.add(pk.treeId);
 ok(assetLiving.every((t) => proxyIds.has(t.treeId)), 'every asset tree ID is carried by a pick proxy (existing tree-ID / area-ID lookup)');
 const ray = new Raycaster();
-const pickAt = () => assetLiving.map((t) => {
+const pickAt = (b = built) => assetLiving.map((t) => {
   ray.set(new Vector3(t.xM + 0.05, 200, -t.zM + 0.05), new Vector3(0, -1, 0));
-  const hits = ray.intersectObjects(built.pickableTreeMeshes, false);
+  const hits = ray.intersectObjects(b.pickableTreeMeshes, false);
   const h = hits[0];
   return h ? h.object.userData.lookup[h.instanceId].treeId : null;
 });
-const picks = [0, 1, 2].map((lod) => { built.assetLayer.setUniformLod(lod); return pickAt().join(','); });
 const pickList = pickAt();
+const rebuiltForPicks = buildStandScene(frame, primitives);
+const rebuiltPicks = pickAt(rebuiltForPicks);
+rebuiltForPicks.dispose();
 const pickRight = pickList.filter((id, i) => id === assetLiving[i].treeId).length;
-ok(picks[0] === picks[1] && picks[1] === picks[2] && pickList.every((id) => id !== null) && pickRight >= assetLiving.length - 2,
-  `top-down raycast picks identical at LOD0/1/2 (asset cards never pickable); ${pickRight}/${assetLiving.length} hit their own tree, the rest hit an overlapping taller neighbour crown`);
+ok(pickList.join(',') === rebuiltPicks.join(',') && pickList.every((id) => id !== null) && pickRight >= assetLiving.length - 2,
+  `top-down raycast picks identical across rebuilds of the same frame (asset cards never pickable); ${pickRight}/${assetLiving.length} hit their own tree, the rest hit an overlapping taller neighbour crown`);
 
-// ---- 6. LOD policy ----
-const R = ASSET_LOD_RULES;
+// ---- 6. LOD0-only contract (no level-of-detail policy) ----
+ok(!('ASSET_LOD_RULES' in geometryModule) && ['updateLod', 'setUniformLod', 'lodOf'].every((k) => !(k in built.assetLayer)),
+  'no LOD rules export and no updateLod / setUniformLod / lodOf on the asset tree layer');
+const diag = primitives.assets.diagnostics();
+ok(diag.treeLod === ASSET_TREE_LOD && diag.lodRules === undefined, `asset diagnostics report the single tree tier (treeLod ${diag.treeLod}) and no LOD rules`);
 // Top-down orthographic camera over the 60 m x 60 m test rack (scene X 0..60, scene Z -60..0).
 const vpOf = (cx, cz) => {
   const cam = new OrthographicCamera(-30, 30, 30, -30, -500, 500);
@@ -303,33 +307,27 @@ const vpOf = (cx, cz) => {
 };
 const topDown = vpOf(30, -30);
 const viewFor = (pxPerM) => ({ viewProjection: topDown, pxPerM, viewportWidthPx: 1000, viewportHeightPx: 1000 });
-const lodOfTree = (id) => built.assetLayer.lodOf(id);
-const big = assetLiving.reduce((a, b) => (a.radiusM > b.radiusM ? a : b));
-const pxFor = (target) => target / (2 * big.radiusM);
-built.assetLayer.setUniformLod(2);
-built.updateLod(viewFor(pxFor(R.lod0EnterPx + 5)));
-const s0 = lodOfTree(big.treeId);
-built.updateLod(viewFor(pxFor((R.lod0EnterPx + R.lod0ExitPx) / 2)));
-const s1 = lodOfTree(big.treeId);
-built.updateLod(viewFor(pxFor(R.lod0ExitPx - 5)));
-const s2 = lodOfTree(big.treeId);
-built.updateLod(viewFor(pxFor((R.lod1EnterPx + R.lod1ExitPx) / 2)));
-const s3 = lodOfTree(big.treeId);
-built.updateLod(viewFor(pxFor(R.lod1ExitPx - 3)));
-const s4 = lodOfTree(big.treeId);
-built.updateLod(viewFor(pxFor((R.lod1EnterPx + R.lod1ExitPx) / 2)));
-const s5 = lodOfTree(big.treeId);
-ok(s0 === 0 && s1 === 0 && s2 === 1 && s3 === 1 && s4 === 2 && s5 === 2,
-  `projected-size LOD with hysteresis: enter0@${R.lod0EnterPx}px stays 0 until <${R.lod0ExitPx}px, 1 until <${R.lod1ExitPx}px, re-enter 1 only >=${R.lod1EnterPx}px (sequence ${[s0, s1, s2, s3, s4, s5].join('>')})`);
-const unchanged = built.updateLod(viewFor(pxFor((R.lod1EnterPx + R.lod1ExitPx) / 2)));
-ok(unchanged === false, 'an unchanged camera re-evaluates without rewriting instance data (no rebuild on pointer movement)');
-const offView = { viewProjection: vpOf(900, 900), pxPerM: pxFor(400), viewportWidthPx: 1000, viewportHeightPx: 1000 };
-built.updateLod(offView);
-ok(records.every((r) => built.assetLayer.lodOf(r.treeId) === R.offscreenLod), 'off-screen trees fall back to the cheapest LOD');
-const st = built.assetLayer.stats();
-ok(st.lodCounts.reduce((a, b) => a + b, 0) === records.length && st.trees === records.length, `LOD stats account for every asset tree (${JSON.stringify(st.lodCounts)})`);
+// Every living asset tree draws its LOD0 model whatever the view: the stand's updateLod (still there for the workshop
+// snags) never touches the asset tree instances, at close, mid and far zoom or with the whole rack off screen.
+const allLod0 = (layer, n) => {
+  const s = layer.stats();
+  return s.treeLod === ASSET_TREE_LOD && s.trees === n && s.drawnTrees === n && s.tiers.length > 0 && s.tiers.every((t) => t.lod === ASSET_TREE_LOD) &&
+    s.lodCounts === undefined && layer.meshes.every((m) => m.userData.lod === ASSET_TREE_LOD);
+};
+const updatesBefore = built.assetLayer.stats().updates;
+const instancesBefore = assetMeshes.map((m) => m.count + ':' + Array.from(m.instanceMatrix.array.slice(0, m.count * 16)).join(',')).join('|');
+const views = [viewFor(120), viewFor(30), viewFor(6), viewFor(0.5), { viewProjection: vpOf(900, 900), pxPerM: 40, viewportWidthPx: 1000, viewportHeightPx: 1000 }];
+const lod0AtEveryView = views.every((view) => { built.updateLod(view); return allLod0(built.assetLayer, records.length); });
+ok(lod0AtEveryView && built.assetLayer.stats().updates === updatesBefore &&
+  assetMeshes.map((m) => m.count + ':' + Array.from(m.instanceMatrix.array.slice(0, m.count * 16)).join(',')).join('|') === instancesBefore,
+  `all ${records.length} asset trees stay on their LOD0 model at close, mid, far and off-screen views; no view rewrites their instance data`);
+for (const r of records) {
+  const tier = built.assetLayer.tierOf(r.treeId);
+  assert.ok(tier && tier.lod === ASSET_TREE_LOD && tier.source === primitives.assets.modelFor(r.speciesId, r.variant).source, 'tierOf ' + r.treeId);
+}
+ok(true, 'tierOf reports the single LOD0 tier and its source model for every asset tree');
 
-// Budget: a synthetic 400-tree Sitka stand at close zoom keeps at most lod0Budget trees at LOD0.
+// No LOD0 budget: a synthetic 400-tree Sitka stand at close and overview zoom draws all 400 trees with the LOD0 model.
 const bigArea = { ...area, areaId: 'MA-B', items: [] };
 for (let i = 0; i < 400; i++) {
   bigArea.items.push({ treeId: 'MA-B-' + i, xM: 1 + (i % 20) * 3, zM: 1 + Math.floor(i / 20) * 3, dbhCm: 30, heightM: 20, crownBaseM: 8, radiusM: 2.5 + (i % 7) * 0.1, status: 'Living', speciesId: 'sitka-spruce' });
@@ -337,10 +335,11 @@ for (let i = 0; i < 400; i++) {
 const bigBuilt = buildStandScene({ areaId: 'MA-B', visibleAreas: [bigArea], selection: null, draftIds: [] }, primitives);
 bigBuilt.updateLod({ viewProjection: topDown, pxPerM: 60, viewportWidthPx: 1000, viewportHeightPx: 1000 });
 const bs = bigBuilt.assetLayer.stats();
-ok(bs.lodCounts[0] === R.lod0Budget && bs.lodCounts[1] + bs.lodCounts[2] === 400 - R.lod0Budget,
-  `LOD0 budget caps close-up detail (${JSON.stringify(bs.lodCounts)} for 400 trees, budget ${R.lod0Budget})`);
+ok(allLod0(bigBuilt.assetLayer, 400) && bs.tiers.reduce((a, t) => a + t.trees, 0) === 400 &&
+  bs.triangles === bs.tiers.reduce((a, t) => a + t.trees * t.trianglesPerTree, 0),
+  `close zoom: all 400 Sitka trees draw the LOD0 model, no budget (${bs.drawnTrees} drawn, ${bs.triangles} triangles)`);
 bigBuilt.updateLod({ viewProjection: topDown, pxPerM: 6, viewportWidthPx: 1000, viewportHeightPx: 1000 });
-ok(bigBuilt.assetLayer.stats().lodCounts[0] === 0, 'zoomed-out overview never draws LOD0 trees');
+ok(allLod0(bigBuilt.assetLayer, 400), 'zoomed-out overview still draws every tree with the LOD0 model');
 
 // ---- 7. Deadwood + determinism ----
 ok(built.counts.assetStumps === 1 && built.counts.assetSnags === 1 && built.counts.stumps === 2 && built.counts.snags === 1,
