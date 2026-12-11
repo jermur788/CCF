@@ -139,9 +139,9 @@ ok(sitkaRealBark.name === 'asset-sitka-spruce-realistic-bark' && sitkaRealBark.v
   fb.dispose();
 }
 const diag = assets.diagnostics();
-ok(diag.pine && diag.pine.textures.length === 6 && diag.materials.includes('asset-scots-pine-bark-upper') && diag.models === 48 &&
+ok(diag.pine && diag.pine.textures.length === 6 && diag.materials.includes('asset-scots-pine-bark-upper') && diag.models === 54 &&
   JSON.stringify(diag.trianglesPerTree[PINE].mature) === JSON.stringify([9628, 2794, 410]),
-  `asset diagnostics report pine (48 models incl. the 3 oak Pass 2 open-grown keys, materials ${diag.pine.materials.join(', ')})`);
+  `asset diagnostics report pine (54 models incl. the 3 oak Pass 2 open-grown keys and the 6 beech Pass 2 edge / open-grown keys, materials ${diag.pine.materials.join(', ')})`);
 
 // 3. Mixed stand: V2 species + many pines (varied IDs so all three seeds appear) + pine deadwood.
 const area = {
@@ -207,9 +207,11 @@ ok(pineRecords.every((r) => r.variant === ASSET_TREE_VARIANTS[visualHash(r.treeI
   'pine seed choice = stable display hash (visualHash(treeId) % 3)');
 const v2Records = layer.records.filter((r) => r.speciesId !== PINE);
 // Oak Pass 2 (view25d-oak-pass2-20261211): an oak whose crown reaches its rack boundary draws the open-grown form key instead.
+// Beech Pass 2 (view25d-beech-pass2-20261211): a beech whose crown reaches an exposed boundary draws the edge / open-grown form key.
 ok(v2Records.length === 12 && v2Records.every((r) => r.variant === (r.speciesId === 'sessile-oak' && r.growthForm === 'open' ? 'open'
-  : ASSET_TREE_VARIANTS[visualHash(r.treeId) % 3])),
-  'V2 species variant selection unchanged (procedural crown variant, 3 shapes; edge oaks draw the oak Pass 2 open-grown form)');
+  : r.speciesId === 'beech' && (r.growthForm === 'edge' || r.growthForm === 'open') ? r.growthForm
+    : ASSET_TREE_VARIANTS[visualHash(r.treeId) % 3])) && v2Records.some((r) => r.speciesId === 'beech' && r.growthForm === 'edge'),
+  'V2 species variant selection unchanged (procedural crown variant, 3 shapes; edge oaks draw the oak Pass 2 open-grown form, edge beeches the beech Pass 2 edge form)');
 const pineBatches = layer.meshes.filter((m) => m.userData.speciesId === PINE);
 const pineMatSet = new Set([lower, upperTrunk, foliage]);
 ok(pineBatches.length === 3 * 3 * 4 && pineBatches.every((m) => pineMatSet.has(m.material) && m.isInstancedMesh) &&

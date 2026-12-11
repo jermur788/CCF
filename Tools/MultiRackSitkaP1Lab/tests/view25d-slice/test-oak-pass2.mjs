@@ -4,7 +4,8 @@
 //   A. the six owner-locked oak Pass 2 interactive LODs (interior / woodland-grown and open-grown / edge x LOD0 / 1 / 2) decode with
 //      the workshop pins, byte sizes, per-node triangle counts, budgets and per-form reference dims (measured p95 crown radii);
 //      LOD2 is the opaque multi-lobe crown shell with its own texture key; the five oak textures are embedded once each; every
-//      Sitka spruce Pass 5 and beech model decodes exactly as on the base commit 17025bd3 (the oak repack leaves them untouched);
+//      Sitka spruce Pass 5 model decodes exactly as on the base commit 17025bd3 (the oak repack leaves them untouched; the pilot
+//      beech pinned here before was replaced by beech Pass 2, view25d-beech-pass2-20261211, whose checks live in U29);
 //   B. form selection: an oak whose engine crown reaches an exposed rack boundary draws the open-grown form, every other oak the
 //      interior form (all three art variants share one interior bucket group); a boundary shared with an adjoining shown rack is
 //      inside continuous woodland (interior); the boundary of the rule; engine-driven scaling with the form's own reference;
@@ -70,17 +71,9 @@ const TEXTURES = {
   'sessile-oak-impostor-interior': 'textures/oak-pass2/oak_impostor_albedo.png',
   'sessile-oak-impostor-open': 'textures/oak-pass2/oak_open_impostor_albedo.png',
 };
-// Decoded Sitka Pass 5 / beech TREES models on the base commit 17025bd3 (same digest as U27 test-sitka-pass5.mjs).
+// Decoded Sitka Pass 5 TREES models on the base commit 17025bd3 (same digest as U27 test-sitka-pass5.mjs). The pilot-beech entries
+// were removed when beech Pass 2 replaced the pilot beech (view25d-beech-pass2-20261211; U29 pins the Sitka and oak digests again).
 const UNCHANGED_BASE = {
-  'beech:dominant:0': 'fd4a86ac489256d2e17435e2c20472dabb82d61510eef02b9627e53b952ad6b1',
-  'beech:dominant:1': '95a45cd390b9cbec3d18d6a668c1450583ab2ab8d9ffae8fbf1e9fa0ac49efdd',
-  'beech:dominant:2': '329c3395b92eb34c8cbb5733ba556a671067c503d67ce2e37cf76304992d3b0a',
-  'beech:mature:0': 'cdd914e6c5ca212ab7d6a9ef2bf159a437a7e13af4c2f9245bb063ed78518060',
-  'beech:mature:1': '2a6a8f7212e019bb1d3de3ec3bc1f89f33d41dbd5e86e7d426f2995a23af7b5b',
-  'beech:mature:2': '278baf1badcf0d8643afbfb4643469f7910d64835a08d763449691687298b1ab',
-  'beech:suppressed:0': '4d2642c6c06b74b2e193f024fd4016e285b600745ba3382cd059d9f1b25614a4',
-  'beech:suppressed:1': 'c51fa337a2a63168ddd59af542ef4681bb730c967a39af9f3eff34717dcd845c',
-  'beech:suppressed:2': '59e2b5fa76470201d8f777ee04cbacaa7c764a1c9cbcae3c944dff317655a01a',
   'sitka-spruce:dominant:0': '301df0a56034da9d08c47b3caf4dcc532c89288631e22a9849ae6e0b12e33bb1',
   'sitka-spruce:dominant:1': '8d866f04ce01d0aefd1b468998c87a824b9b69005316906f2a851dcf20514c03',
   'sitka-spruce:dominant:2': '81e1a64ca764b438f9e52bbe6e529cb61924e212b0d0bc47517705fc0cf1e05d',
@@ -109,7 +102,7 @@ const TREES_LENS = new Set(treesProv.embeddedTextures.filter((t) => t.embedded).
 const PINE_LENS = new Set(prov('pine-provenance.json').embeddedTextures.map(uriLen));
 const PACK_LENS = new Set(['deadwood-provenance.json', 'regen-provenance.json'].flatMap((f) => prov(f).embeddedTextures.map((t) => t.base64Bytes)));
 const PATHS_LENS = new Set(prov('paths-road-provenance.json').embeddedTextures.map(uriLen));
-assert.equal(TREES_LENS.size, 13, 'the 13 embedded TREES textures have distinct data: URI lengths');
+assert.equal(TREES_LENS.size, 14, 'the 14 embedded TREES textures have distinct data: URI lengths (13 before beech Pass 2)');
 assert.ok([...TREES_LENS].every((n) => !PINE_LENS.has(n) && !PACK_LENS.has(n) && !PATHS_LENS.has(n)), 'TREES URI lengths collide with no other group');
 const groupOf = (src) => (TREES_LENS.has(src.length) ? 'trees' : PINE_LENS.has(src.length) ? 'pine' : PACK_LENS.has(src.length) ? 'packs'
   : PATHS_LENS.has(src.length) ? 'paths' : 'core');
@@ -191,8 +184,8 @@ ok(oakTex.length === 5 && oakTex.every((t) => t.embedded && t.file === TEXTURES[
   new Set(treesProv.embeddedTextures.map((t) => t.sha256)).size === treesProv.embeddedTextures.length &&
   oakTex.filter((t) => t.role === 'impostor').length === 2 && !treesProv.embeddedTextures.some((t) => t.file.startsWith('textures/oak/')),
   'the five oak Pass 2 textures (bark, bark normal, leaf atlas, two crown-shell bakes) are embedded once each from textures/oak-pass2 (zero duplication; the pilot oak textures are gone)');
-ok(Object.entries(UNCHANGED_BASE).every(([k, digest]) => modelDigest(trees.models[k]) === digest),
-  'all 18 Sitka spruce Pass 5 and beech TREES models decode exactly as on the base commit 17025bd3 (every array and field)');
+ok(Object.keys(UNCHANGED_BASE).length === 9 && Object.entries(UNCHANGED_BASE).every(([k, digest]) => modelDigest(trees.models[k]) === digest),
+  'all 9 Sitka spruce Pass 5 TREES models decode exactly as on the base commit 17025bd3 (every array and field)');
 
 // ---- B. Form selection, engine-driven scaling, diagnostics -------------------------------------------------------------
 const SIDE = 60;
@@ -421,11 +414,11 @@ const oakV2Deadwood = (b) => b.meshes.filter((m) => /^(stump-fresh|snag|fallen-l
   await assets.whenCoreReady;
   const mid = G1.buildStandScene(dwFrame, { ...shared, assets });
   const dwBatches = oakV2Deadwood(mid);
-  ok(assets.treesState === 'pending' && mocks.parked.trees.length === 13 && assets.deadwoodTextureStates[OAK] === 'ready' &&
+  ok(assets.treesState === 'pending' && mocks.parked.trees.length === 14 && assets.deadwoodTextureStates[OAK] === 'ready' &&
     mid.counts.assetStumps === 1 && mid.counts.assetSnags === 1 && mid.counts.assetLogs === 1 && drawnProcedural(mid).length === 0 && dwBatches.length >= 3 &&
     dwBatches.every((m) => [].concat(m.material).every((mat) => !mat.map || !mat.map.name.startsWith('asset:trees:'))) &&
     mid.species.find((s) => s.speciesId === OAK).renderPath === 'hidden' && mid.oak.draws === 'hidden',
-    `TREES pending (13 images held), oak V2 deadwood textures decoded: the oak stump, snag and log draw from the V2 asset pack (${dwBatches.length} batches, never a Pass 2 TREES texture); living oak hidden (no flash)`);
+    `TREES pending (14 images held), oak V2 deadwood textures decoded: the oak stump, snag and log draw from the V2 asset pack (${dwBatches.length} batches, never a Pass 2 TREES texture); living oak hidden (no flash)`);
   mid.dispose();
   await mocks.release('trees');
   await assets.whenTreesReady;
