@@ -73,7 +73,10 @@ internal sealed partial class MultiAreaContinuation
         lock (sync) return MarteloscopeOf(root);
     }
 
-    /// <summary>R3: every location-blind crop candidate of the whole woodland, ordinal by tree ID. Changes nothing.</summary>
+    /// <summary>
+    /// R3: every crop candidate of the whole woodland, ordinal by tree ID: the base rule, then no stem inside a designated
+    /// Crop Tree's spacing zone and at most three per tight pocket (<see cref="CropCandidateSpacing"/>). Changes nothing.
+    /// </summary>
     internal IReadOnlyList<MarteloscopeTreeAssessment> GetCropTreeCandidates()
     {
         lock (sync) return MarteloscopeOf(root).CropCandidates;
