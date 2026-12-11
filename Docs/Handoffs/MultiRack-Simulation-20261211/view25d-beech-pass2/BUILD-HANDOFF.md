@@ -130,7 +130,7 @@ four images; only the geometry is packed, and the images are embedded once (belo
 
 ## 3. Verification (final run on `039b83ac`)
 
-Evidence (outside the repo): `~/.ccf-orch/beech-pass2-evidence/` (`base/`, `pack/`, `final/`, `final-slice/`, `final-check/`,
+Evidence (outside the repo): `<EVIDENCE_ROOT>/` (`base/`, `pack/`, `final/`, `final-slice/`, `final-check/`,
 `mutants/`). sha256 prefixes:
 
 | File | sha256 prefix |
@@ -340,6 +340,10 @@ They were **not** re-driven in a browser.
   workshop absent).
 - Visual quality of the edge orientation, the open-grown spread, the leaf normal map and the narrowed hedgerow beech crowns.
 
+## 7. Repair 1 (ledger redaction)
+
+At the coordinator's request, the account-name worktree paths in the coordinator's ledger lines (seq 2 and 3) were redacted to the placeholders `<WORKTREES>/` and `<MAIN_CHECKOUT>`. This is the one sanctioned exception to "never edit existing ledger lines"; no other field changed, and every line still parses as JSON. Seq 6 records it with the ledger sha256 before (`542b164e1167a772c119ca0b2aa2414905e59d13c3ae77190715ac56882071a8`) and after (`42706ab69f7e2034dfabc302214127ee35e215c738e828b1d1df62328325c7a2`). The external evidence folder is cited as `<EVIDENCE_ROOT>` (it was written as a home-relative path). No code, asset or test changed, so the suites were not rerun.
+
 ---
 
 ```
@@ -353,7 +357,7 @@ Context commit: 66d0efe3a234ea62125fb4d5253810961e58eb07
 HEAD: code 039b83ac84503969370f6f2cbfa63a191161c5d5; the handoff commit follows it (see git ls-remote in the builder reply)
 GITHUB HANDOFF PATH: Docs/Handoffs/MultiRack-Simulation-20261211/view25d-beech-pass2/BUILD-HANDOFF.md
 GITHUB HANDOFF COMMIT: the commit adding this file (feature branch tip)
-EXTERNAL EVIDENCE ARCHIVE: ~/.ccf-orch/beech-pass2-evidence/ (base, pack, final, final-slice, final-check, mutants)
+EXTERNAL EVIDENCE ARCHIVE: <EVIDENCE_ROOT>/ (base, pack, final, final-slice, final-check, mutants)
 WHAT CHANGED:
 - Beech Pass 2 interior / edge / open-grown x LOD0/1/2 packed into the TREES block (Sitka / oak carried over byte-identical, pinned)
 - Exposed-boundary beech form rule (shared boundaries and <= 5 m extraction-rack strips interior; edge faces outward; corners open)
