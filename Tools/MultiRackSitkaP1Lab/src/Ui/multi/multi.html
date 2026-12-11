@@ -601,6 +601,7 @@
               <h2 id="overlays-title" class="pop-title">Overlays</h2>
               <p class="pop-note">Change what you see, never the woodland.</p>
               <button type="button" class="explain-btn pop-help" data-explain="lenses-tools" aria-expanded="false" aria-controls="explain-popover" aria-label="Explain lenses versus active tools">?</button>
+              <button type="button" id="overlays-close" class="pop-close" aria-label="Close overlays" title="Close overlays"><span aria-hidden="true">×</span></button>
             </header>
             <div class="pop-section" role="group" aria-labelledby="overlay-ground-label">
               <p id="overlay-ground-label" class="pop-label">Ground</p>
@@ -619,16 +620,11 @@
                 <option value="seedlings">Overlay: Natural Seedlings</option>
               </select>
             </div>
-            <!-- Candidate filters: engine Crop / Habitat candidates as map halos, and a location-blind stepper through them. -->
+            <!-- Candidate filters: engine Crop / Habitat candidates as map halos, one kind at a time (Tab steps through them). -->
             <div id="candidate-tools" class="pop-section candidate-tools" role="group" aria-labelledby="overlay-scout-label">
               <p id="overlay-scout-label" class="pop-label">Scouting</p>
               <button type="button" id="cand-crop-toggle" class="pop-switch cand-toggle cand-crop" aria-pressed="false"><span class="pop-switch-text">Show Crop Candidates</span><span class="pop-switch-knob" aria-hidden="true"></span></button>
               <button type="button" id="cand-habitat-toggle" class="pop-switch cand-toggle cand-habitat" aria-pressed="false"><span class="pop-switch-text">Show Habitat Candidates</span><span class="pop-switch-knob" aria-hidden="true"></span></button>
-              <span id="cand-stepper" class="cand-stepper" role="group" aria-label="Step through candidates" hidden>
-                <button type="button" id="cand-prev" class="cand-step" aria-label="Previous candidate">&lt; Prev</button>
-                <span id="cand-pos" class="cand-pos" aria-live="polite"></span>
-                <button type="button" id="cand-next" class="cand-step" aria-label="Next candidate">Next &gt;</button>
-              </span>
             </div>
             <div id="overlay-view-section" class="pop-section" role="group" aria-labelledby="overlay-view-label">
               <p id="overlay-view-label" class="pop-label">Racks shown</p>

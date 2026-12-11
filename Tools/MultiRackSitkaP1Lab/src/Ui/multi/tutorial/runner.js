@@ -663,12 +663,25 @@ function starterWaitNote(className = 'small-note') {
   return el('p', { class: className, role: 'alert', 'data-tutorial-starter-error': 'wait' }, CHROME.starterWaitExpired);
 }
 
+// Lesson text may hold several paragraphs, separated by a blank line ("\n\n" in the lesson data). Each one becomes its own
+// <p>, built with DOM calls (no HTML strings, no inline styles), so a long note reads as short blocks.
+export function paragraphsOf(text) {
+  return String(text || '').split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
+}
+// The same text on one line, for places that show it as a single run (the History drawer tip).
+function plainText(text) {
+  return paragraphsOf(text).join(' ');
+}
+function paragraphs(text, attrs) {
+  return paragraphsOf(text).map((part) => el('p', attrs ? { ...attrs } : null, part));
+}
+
 function renderStepCard(lesson, entry, step, snapshot) {
   const box = byId('learn-step');
   const historyTip = byId('history-tutorial-tip');
   if (historyTip) {
     historyTip.hidden = !step?.historyTip;
-    historyTip.textContent = step?.historyTip ? step.note + ' ' + step.how : '';
+    historyTip.textContent = step?.historyTip ? plainText(step.note) + ' ' + plainText(step.how) : '';
   }
   if (!lesson) {
     box.replaceChildren(el('p', { class: 'small-note', 'data-tutorial-state': 'idle' }, CHROME.noLesson));
@@ -677,7 +690,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
   // Slice 2: the card's bar shows "<chapter> · Step n of N" and a progress strip; main.js reads both from these attributes.
   const parts = [el('p', { class: 'eyebrow tutorial-lesson-name', 'data-chapter-label': lesson.chapterLabel || '' }, lesson.title)];
   if (lesson.intro) {
-    parts.push(el('details', { class: 'tutorial-intro' }, el('summary', null, CHROME.aboutLesson), el('p', null, lesson.intro)));
+    parts.push(el('details', { class: 'tutorial-intro' }, el('summary', null, CHROME.aboutLesson), ...paragraphs(lesson.intro)));
   }
   const completion = !step ? lesson.completion : null;
   if (completion) {
@@ -694,7 +707,7 @@ function renderStepCard(lesson, entry, step, snapshot) {
     actions.push(explore);
     box.replaceChildren(...parts, el('section', { class: 'tutorial-step', 'data-tutorial-state': 'complete' },
       el('h3', { class: 'tutorial-step-prompt tutorial-complete' }, completion.title),
-      el('p', { class: 'tutorial-step-note' }, completion.note),
+      ...paragraphs(completion.note, { class: 'tutorial-step-note' }),
       el('p', { class: 'actions' }, ...actions)));
     return;
   }
@@ -708,12 +721,13 @@ function renderStepCard(lesson, entry, step, snapshot) {
     const card = el('section', { class: 'tutorial-step', 'data-tutorial-step': step.id, 'data-tutorial-kind': step.kind,
       'aria-labelledby': 'tutorial-step-prompt' },
       el('h3', { id: 'tutorial-step-prompt', class: 'tutorial-step-prompt' }, stepHeadline(step)),
-      step.note ? el('p', { class: 'tutorial-step-note' }, step.note) : null);
+      ...paragraphs(step.note, { class: 'tutorial-step-note' }));
     const howBtn = el('button', { type: 'button', class: 'secondary small', id: 'tutorial-show-how', 'data-focus-key': 'tutorial-show-how',
       'aria-expanded': String(ui.howOpenFor === key), 'aria-controls': 'tutorial-how' }, CHROME.showMeHow);
     howBtn.addEventListener('click', () => onShowMeHow(lesson, step));
     card.append(el('p', { class: 'actions tutorial-step-actions' }, howBtn));
-    const how = el('p', { id: 'tutorial-how', class: 'tutorial-how' }, step.how);
+    const howParts = paragraphs(step.how);
+    const how = el('div', { id: 'tutorial-how', class: 'tutorial-how' }, ...howParts);
     how.hidden = ui.howOpenFor !== key;
     card.append(how);
     // Playtest fixes 20261207: a second, direct way into the Encyclopedia from inside "Show me how" (the crowding read on the
@@ -721,12 +735,12 @@ function renderStepCard(lesson, entry, step, snapshot) {
     // the topic page. It travels with the how text, so it is only shown when that text is.
     const howTopic = step.howTopic ? topicById(step.howTopic) : null;
     if (howTopic) {
-      how.append(' ', el('button', { type: 'button', class: 'link-button small-link tutorial-how-ency-link',
+      (howParts[howParts.length - 1] || how).append(' ', el('button', { type: 'button', class: 'link-button small-link tutorial-how-ency-link',
         'data-encyclopedia-topic': howTopic.id, 'data-encyclopedia-step': lesson.lessonId + '/' + step.id,
         'aria-controls': 'encyclopedia', 'data-focus-key': 'tutorial-how-ency-link' }, CHROME.encyclopediaLink(howTopic.title)));
     }
     const why = el('details', { class: 'tutorial-why', 'data-focus-key': 'tutorial-why' }, el('summary', null, CHROME.whyMatters),
-      el('p', null, step.why));
+      ...paragraphs(step.why));
     if (step.explainId && EXPLANATIONS[step.explainId]) why.append(el('p', null, explainTrigger(step.explainId, CHROME.explainMore)));
     // UI Redesign Slice 4: a deep link to the step's encyclopedia page; main.js opens it with this step's reason quoted on top.
     const topicId = topicForTutorialStep(lesson.lessonId, step.id);

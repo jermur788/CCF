@@ -189,7 +189,25 @@ check('K05 no key, in any combination, maps to approve / execute / advance / ski
     const action = shortcutAction({ key, code, shiftKey });
     if (action) actions.add(action.action);
   }
-  assert.deepEqual([...actions].sort(), ['crop', 'habitat', 'lens', 'overhead', 'pan', 'queue', 'rack', 'rings', 'seeThrough', 'singleRack', 'tick', 'undo', 'workplan']);
+  // Stage 1 playtest polish 2026-12-11 adds 'zoom' (+ / - press the zoom pad's own buttons; display only).
+  assert.deepEqual([...actions].sort(), ['crop', 'habitat', 'lens', 'overhead', 'pan', 'queue', 'rack', 'rings', 'seeThrough', 'singleRack', 'tick', 'undo', 'workplan', 'zoom']);
+});
+
+check('K05b + / = / NumpadAdd zoom in and - / NumpadSubtract zoom out; never with Ctrl / Meta / Alt (browser zoom stays the browser\'s)', () => {
+  for (const event of [{ key: '+', code: 'Equal', shiftKey: true }, { key: '=', code: 'Equal' }, { key: '+', code: 'NumpadAdd' }, { key: 'Add', code: 'NumpadAdd' }]) {
+    assert.deepEqual({ ...shortcutAction(event) }, { action: 'zoom', step: 1 }, JSON.stringify(event));
+  }
+  for (const event of [{ key: '-', code: 'Minus' }, { key: '-', code: 'NumpadSubtract' }, { key: 'Subtract', code: 'NumpadSubtract' }]) {
+    assert.deepEqual({ ...shortcutAction(event) }, { action: 'zoom', step: -1 }, JSON.stringify(event));
+  }
+  for (const mod of ['ctrlKey', 'metaKey', 'altKey']) {
+    for (const event of [{ key: '+', code: 'Equal' }, { key: '=', code: 'Equal' }, { key: '-', code: 'Minus' }, { key: '+', code: 'NumpadAdd' }, { key: '-', code: 'NumpadSubtract' }]) {
+      assert.equal(shortcutAction({ ...event, [mod]: true }), null, mod + ' ' + JSON.stringify(event));
+    }
+  }
+  assert.equal(shortcutAction({ key: '_', code: 'Minus', shiftKey: true }), null, 'Shift + minus (_) is not a zoom key');
+  const row = SHORTCUTS.find(([keys]) => keys === '+ / -');
+  assert.ok(row && /Zoom the 2\.5D stand view in/.test(row[1]) && /number-pad/.test(row[1]), 'the ? card lists + / -');
 });
 
 check('K06 G cycles the rings off -> Crop -> Habitat -> off; both on counts as Crop', () => {
@@ -926,6 +944,40 @@ check('H12 every key of the map is inert while typing (input, textarea, select, 
       assert.ok(acted.length === 0 && !clicked && !event.defaultPrevented, ctx.name + ' + ' + JSON.stringify(key) + ' acted: ' + JSON.stringify(acted));
     }
   }
+});
+
+check('H12b + / - press the zoom pad buttons once; inert while typing, with Ctrl / Meta / Alt, with a dialog open or with the button disabled', () => {
+  freshWoodland();
+  assert.ok(press({ key: '+', code: 'Equal', shiftKey: true }).defaultPrevented);
+  press({ key: '=', code: 'Equal' });
+  press({ key: '+', code: 'NumpadAdd' });
+  press({ key: '-', code: 'Minus' });
+  press({ key: '-', code: 'NumpadSubtract' });
+  assert.equal(byIdFake('zoom-in').clicks, 3);
+  assert.equal(byIdFake('zoom-out').clicks, 2);
+  const typing = [...['input', 'textarea', 'select'].map((tag) => new FakeEl('', tag)), Object.assign(new FakeEl('', 'div'), { isContentEditable: true })];
+  for (const target of typing) {
+    freshWoodland();
+    const plus = press({ key: '+', code: 'Equal', shiftKey: true }, target);
+    const minus = press({ key: '-', code: 'Minus' }, target);
+    assert.ok(!plus.defaultPrevented && !minus.defaultPrevented, 'typing keeps + / - for the field');
+    assert.equal(byIdFake('zoom-in').clicks + byIdFake('zoom-out').clicks, 0, 'no zoom while typing in ' + target.localName);
+  }
+  for (const mod of ['ctrlKey', 'metaKey', 'altKey']) {
+    freshWoodland();
+    assert.equal(press({ key: '=', code: 'Equal', [mod]: true }).defaultPrevented, false);
+    press({ key: '-', code: 'Minus', [mod]: true });
+    assert.equal(byIdFake('zoom-in').clicks + byIdFake('zoom-out').clicks, 0, mod + ' + / - stays the browser\'s zoom');
+  }
+  freshWoodland();
+  byIdFake('skip-dialog').showModal();
+  press({ key: '+', code: 'Equal', shiftKey: true });
+  assert.equal(byIdFake('zoom-in').clicks, 0, 'no zoom with a dialog open');
+  byIdFake('skip-dialog').close();
+  byIdFake('zoom-in').disabled = true;
+  press({ key: '+', code: 'Equal', shiftKey: true });
+  assert.equal(byIdFake('zoom-in').clicks, 0, 'a disabled zoom button (fully zoomed in) also stops the key');
+  assert.match(srcOf('main.js'), /zoom\(shortcut, event\) \{\n\s*event\.preventDefault\(\);\n\s*const button = byId\(shortcut\.step > 0 \? 'zoom-in' : 'zoom-out'\);/);
 });
 
 check('H13 a held (auto-repeated) Enter or Space on any time control is dropped, so it can never advance or skip by repeat', () => {

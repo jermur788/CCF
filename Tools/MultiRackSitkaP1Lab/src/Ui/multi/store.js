@@ -243,6 +243,7 @@
     ['Right-click', 'Right-clicking anywhere on the map toggles Crop Tree on the currently selected tree (it marks an unmarked tree and unmarks a Crop Tree). It never marks the tree under the pointer, so it pairs cleanly with Tab / Shift + Tab: click the map, Tab to a tree, right-click to keep it.'],
     ['Right-drag', 'Rotate (orbit) the 2.5D stand view. A right press that moves more than 6 px is a rotation and never changes a mark.'],
     ['Mouse wheel', 'Zoom the 2.5D stand view in or out.'],
+    ['+ / -', 'Zoom the 2.5D stand view in (+, also = and the number-pad +) or out (-, also the number-pad -), the same as the + and − zoom buttons.'],
     ['W A S D / Arrows', 'Pan. When the page handles the key and the matching on-screen pad button is enabled, one press steps that pad button once along the fixed map directions (up, left, down, right = west, south, east, north). While the stand view has the keys (click the view or keep the pointer over it, with no dialog open and not typing in a box), they instead glide the camera forward, left, back and right.'],
     ['N', 'Pan north (the N pad button; the N S E W pad also pans the 2.5D stand view).'],
     ['1 – 5', 'Tick or untick competitor 1–5 of the selected Crop Tree (a number past the last listed competitor does nothing). The number keys never switch lens.'],
@@ -257,7 +258,7 @@
     ['X', 'Toggle crown see-through in the 2.5D stand view (display only).'],
     ['M', 'Toggle single-rack focus vs focused rack with its neighbours'],
     ['T', 'Snap the 2.5D Stand view between the angled view and straight overhead'],
-    ['Tab / Shift + Tab', 'After clicking the map: next / previous Crop candidate when Show Crop Candidates is on; otherwise Habitat candidate when Show Habitat Candidates is on; otherwise marked Crop Tree. Wraps at both ends. Anywhere else Tab moves between controls as usual.'],
+    ['Tab / Shift + Tab', 'After clicking the map: next / previous Crop candidate when Show Crop Candidates is on; otherwise Habitat candidate when Show Habitat Candidates is on; otherwise marked Crop Tree. Wraps at both ends. While a candidate switch is on, Tab also steps through the candidates from the open Overlays box (never through its buttons). Anywhere else Tab moves between controls as usual.'],
     ['History', 'Click History (top right) to open or close the Woodland History drawer. It has no keyboard shortcut.'],
     ['Advance Year', 'Time moves only from the Advance Year, Skip to Review, Skip 2 cycles and Skip 3 cycles buttons (top right); none of them has a keyboard shortcut, and Skip to Review and both Skip cycles buttons ask you to confirm. If you deliberately Tab to one of those buttons, Enter or Space presses it, and focus then returns to the map.'],
     ['?', 'Open this keyboard shortcuts guide. Press Esc or choose Close to dismiss it.'],
@@ -281,6 +282,10 @@
     d: 'pan-north', ArrowRight: 'pan-north',
     n: 'pan-north',
   });
+  // + / - zoom the stand view (main.js presses the zoom pad's own buttons). '=' is the unshifted + key on a US layout; the
+  // number pad is matched on code, whatever the keyboard layout sends as its key.
+  const ZOOM_IN = Object.freeze({ action: 'zoom', step: 1 });
+  const ZOOM_OUT = Object.freeze({ action: 'zoom', step: -1 });
   const LETTER_ACTIONS = Object.freeze({
     c: Object.freeze({ action: 'crop' }),
     h: Object.freeze({ action: 'habitat' }),
@@ -306,18 +311,41 @@
     if (event.shiftKey && digit > 0) return Object.freeze({ action: 'lens', lensId: lenses[digit - 1] || null });
     if (!event.shiftKey && (digit > 0 || /^[1-5]$/.test(key))) return Object.freeze({ action: 'tick', rank: digit > 0 ? digit : Number(key) });
     if (key === ' ' || key === 'Spacebar') return Object.freeze({ action: 'queue' });
+    if (key === '+' || key === '=' || code === 'NumpadAdd') return ZOOM_IN;
+    if (key === '-' || code === 'NumpadSubtract') return ZOOM_OUT;
     const name = key.length === 1 ? key.toLowerCase() : key;
     if (Object.hasOwn(PAN_KEY_BUTTONS, name)) return Object.freeze({ action: 'pan', buttonId: PAN_KEY_BUTTONS[name], arrow: name.startsWith('Arrow') });
     return Object.hasOwn(LETTER_ACTIONS, name) ? LETTER_ACTIONS[name] : null;
   }
 
   // G: the candidate rings cycle off -> Crop candidates -> Habitat candidates -> off, so only one kind of ring is on at a time.
-  // Both on at once (possible from the Overlays menu) counts as the Crop state, matching Tab, which follows Crop first.
+  // The Overlays switches are one-at-a-time as well (main.js toggleCandidateFilter); a both-on filter can no longer be made,
+  // but if one is passed in it still counts as the Crop state, matching Tab, which follows Crop first.
   export function nextCandidateRings(filter) {
     const f = filter || {};
     if (f.crop) return Object.freeze({ crop: false, habitat: true });
     if (f.habitat) return Object.freeze({ crop: false, habitat: false });
     return Object.freeze({ crop: true, habitat: false });
+  }
+
+  // ---- Stage 1 playtest polish (2026-12-11): candidate switches and Tab (pure; main.js is the only caller) ------------------
+  // Show Crop Candidates and Show Habitat Candidates are one-at-a-time: switching one on switches the other off; switching
+  // one off leaves both off. Returns the new { crop, habitat } filter.
+  export function toggledCandidateFilter(filter, kind) {
+    const on = !(filter && filter[kind]);
+    return Object.freeze({ crop: on && kind === 'crop', habitat: on && kind === 'habitat' });
+  }
+  // Whether a Tab / Shift+Tab press should step through the shown candidates instead of moving focus. Only while a candidate
+  // switch is on, the stand is drawn and nothing blocks the page's keys (a dialog, the Stand Inspection, the encyclopedia,
+  // the Starting Menu, survey inspection, the History drawer, typing in a field, or a Ctrl / Meta / Alt chord), and only when
+  // focus is on the page itself, on the Overlays button or inside the open Overlays card. Focus on the map is left to the
+  // existing map rule (candidate-cycling.js shouldHandleTab, which also needs a press on the map), and focus anywhere else
+  // keeps normal Tab navigation, so keyboard users are never trapped outside the Overlays card.
+  //   context: { candidatesShown, standReady, blocked, focus: 'page' | 'overlays-button' | 'overlays-card' | 'map' | 'other' }
+  export function candidateTabTakesFocus(context) {
+    const c = context || {};
+    if (!c.candidatesShown || !c.standReady || c.blocked) return false;
+    return c.focus === 'page' || c.focus === 'overlays-button' || c.focus === 'overlays-card';
   }
 
   // ---- Z: undo the last mark ------------------------------------------------------------------------------------------------
@@ -526,13 +554,12 @@
     // Tutorial (TUT-P1): presentation flags the runner sets and the map renderer reads (the renderer never imports it).
     tutorialRingWhileSelecting: false,
     tutorialHalo: null, // { areaId, treeId } of the focal Crop Tree while its spotlight shows, or null
-    // UI & map controls: candidate filters (map halos + Prev/Next stepper), the engine candidate lists keyed by the root
-    // they were read from, the inspector's growth-history cache, the batch-prune quote cache and the 2.5D overhead snap.
+    // UI & map controls: candidate filters (map halos, one kind at a time; Tab steps through them), the engine candidate
+    // lists keyed by the root they were read from, the inspector's growth-history cache, the batch-prune quote cache and the 2.5D overhead snap.
     // All presentation state: every list, figure and eligibility comes from the engine.
     candidateFilter: { crop: false, habitat: false },
     candidates: null, // { key, crop: [{ areaId, treeId }], habitat: [...] } | { key, refusal } | { pending: key }
     candidateRequest: 0,
-    candidateCursor: -1,
     treeHistory: null, // { key, history } | { key, refusal } | { pending: key }
     treeHistoryRequest: 0,
     batchPruneQuote: null, // { key, quote, display } | { key, refusal } | { pending: key }
@@ -727,7 +754,6 @@
     state.cellDetail = null;
     state.cellLoading = false;
     state.candidates = null;
-    state.candidateCursor = -1;
     state.treeHistory = null;
     state.batchPruneQuote = null;
     state.habitatFellPending = null;

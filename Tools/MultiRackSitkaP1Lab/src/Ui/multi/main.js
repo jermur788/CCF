@@ -27,7 +27,7 @@ import { lessonById } from './tutorial/curriculum.js';
 import { initIntro } from './intro/intro.js';
 import { ensureBundledFonts } from './intro/intro.js';
 import { chooseOpening, chooseScenarioOne, initTutorial, scenarioOneMenuState, tutorialAfterRender, tutorialDiscoveryState, tutorialEscape } from './tutorial/runner.js';
-import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, builderUnlockState } from './store.js';
+import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvage, pendingSalvage, FOREST_MAKER_MIX_NAMES, READINGS_UNAVAILABLE, CHIPS, LENSES, LENS_IDS, SHORTCUTS, SPOT_PREVIEW_RADIUS_M, allAreas, approvedClears, approvedPlantings, approvedPrunes, areaName, areaOfTree, areaView, birchAlderEcology, blockedReason, byId, compactCellsFor, currentArea, currentJuvenile, currentLens, currentReport, deadwoodIsActive, deadwoodLifecycle, deadwoodOfTree, deadwoodStageIndex, draftOf, draftTotal, ecoArea, groundCell, hooks, isEconomyEnabled, isHabitatTree, isMultiLaneStand, itemOf, juvenileById, lightPaint, livingIn, markUndoStep, maxAdjacentLanes, nextCandidateRings, opacityText, toggledCandidateFilter, candidateTabTakesFocus, ordersIn, overviewArea, pct, pendingClears, pendingPlantings, pendingPrunes, popMarkUndo, recordMarkUndo, pruneStatusOf, readoutState, referenceIn, s4Area, sceneOf, scotsPineEcology, selectedId, shortcutAction, speciesLabel, speciesOf, state, treeIn, visibleLaneIds, visibleLensIds, isDemo1Scope, builderUnlockState } from './store.js';
 
   const mapRenderer = assertMapRenderer(createView25dRenderer());
   let standViewStarted = false;
@@ -912,9 +912,11 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     }, options);
   }
 
-  // ---- Candidate filters and the location-blind stepper (UI & map controls) -----------------------------------------------
+  // ---- Candidate filters (UI & map controls) -------------------------------------------------------------------------------
   // The candidate lists are the engine's (POST api/multi/candidates, ordinal by tree ID, read for the current root). The page
-  // only shows them as halos and steps through them; it never decides which tree is a candidate.
+  // only shows them as halos and lets Tab step through them; it never decides which tree is a candidate. Stage 1 playtest
+  // polish (2026-12-11): the Overlays Next > / < Prev stepper was removed (Tab / Shift+Tab is the one way to step), and only
+  // one kind of halo is shown at a time (toggleCandidateFilter).
   function currentCandidates() {
     const cached = state.candidates;
     return cached && cached.key === rootKey() && !cached.refusal && !cached.pending ? cached : null;
@@ -936,16 +938,10 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     return Object.freeze({ crop: of(c ? c.crop : []), habitat: of(c ? c.habitat : []) });
   }
 
-  // The stepper's list: Crop candidates, then Habitat candidates, for the filters that are on.
-  function stepperList() {
-    const lists = candidateHaloLists();
-    return [...lists.crop.map((c) => ({ ...c, kind: 'crop' })), ...lists.habitat.map((c) => ({ ...c, kind: 'habitat' }))];
-  }
-
   // Read the candidate lists for the current root once. Every caller gets the same in-flight promise, so a caller that needs
   // the lists (the first-candidate pick) can await a read another caller (a render) already started. The promise always
-  // resolves: a failed, refused, malformed or stalled reply settles the cache as a refusal (the stepper then shows Unavailable)
-  // instead of leaving it pending for ever.
+  // resolves: a failed, refused, malformed or stalled reply settles the cache as a refusal instead of leaving it pending
+  // for ever.
   function ensureCandidates() {
     // An open stand inspection also reads them (Inspect Stand potential markers), through this same read.
     if (!state.view || (!state.candidateFilter.crop && !state.candidateFilter.habitat && !cropInspection)) return Promise.resolve();
@@ -984,13 +980,14 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // Raised on every filter toggle: only the latest toggle may still move the selection once the list has been read.
   let candidateToggleToken = 0;
 
+  // Show Crop Candidates and Show Habitat Candidates are mutually exclusive: turning one on turns the other off, so the map
+  // shows one kind of halo and Tab steps through one list. Turning a switch off leaves the other one off.
   async function toggleCandidateFilter(kind) {
-    state.candidateFilter = { ...state.candidateFilter, [kind]: !state.candidateFilter[kind] };
-    state.candidateCursor = -1;
+    state.candidateFilter = toggledCandidateFilter(state.candidateFilter, kind);
+    const on = state.candidateFilter[kind];
     const token = ++candidateToggleToken;
     const read = ensureCandidates();
     renderAll();
-    const on = state.candidateFilter[kind];
     const toggleText = (on ? 'Showing ' : 'Hiding ') + (kind === 'crop' ? 'Crop' : 'Habitat') + ' candidates on the map.';
     announce(toggleText);
     if (!on) return;
@@ -1005,7 +1002,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   // unhandled rejection. The filter and its halos are already on by then.
   function onCandidateToggle(kind) {
     toggleCandidateFilter(kind).catch(() => {
-      announce('Candidates shown. The first candidate could not be selected; choose Next to step through them.');
+      announce('Candidates shown. The first candidate could not be selected; click the map and press Tab to step through them.');
     });
   }
 
@@ -1075,45 +1072,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     const anyOn = state.candidateFilter.crop || state.candidateFilter.habitat;
     // A render never waits for the read; the read re-renders when it settles. The catch only stops a stray rejection.
     if (anyOn) ensureCandidates().catch(() => {});
-    const list = stepperList();
-    const stepper = byId('cand-stepper');
-    stepper.hidden = !anyOn;
-    const cached = state.candidates;
-    const pos = byId('cand-pos');
-    if (!anyOn) pos.textContent = '';
-    else if (cached && cached.refusal && cached.key === rootKey()) pos.textContent = 'Unavailable';
-    else if (!currentCandidates()) pos.textContent = 'Reading…';
-    else if (list.length === 0) pos.textContent = 'None';
-    else pos.textContent = (state.candidateCursor >= 0 && state.candidateCursor < list.length ? state.candidateCursor + 1 : '–') + ' / ' + list.length;
-    // state.busy is not part of this gate: the page renders while a command is in flight and does not re-render when it
-    // ends, so a busy-time render would leave the buttons disabled. stepCandidate itself ignores clicks while busy.
-    const canStep = list.length > 0 && !state.batch && !state.queueRunning && !state.inspection;
-    byId('cand-prev').disabled = !canStep;
-    byId('cand-next').disabled = !canStep;
     crop.setAttribute('title', currentCandidates() ? currentCandidates().crop.length + ' Crop candidates in the woodland' : 'Crop candidates (engine)');
     habitat.setAttribute('title', currentCandidates() ? currentCandidates().habitat.length + ' Habitat candidates in the woodland' : 'Habitat candidates (engine)');
-  }
-
-  // Step to the previous / next candidate in engine order (location-blind), select it, centre the view on it and open its
-  // inspection card. A rack that is not loaded yet is read first, exactly as Find a tree does.
-  async function stepCandidate(direction) {
-    const list = stepperList();
-    if (list.length === 0 || state.busy || state.batch || state.queueRunning) return;
-    const cursor = state.candidateCursor;
-    const next = cursor < 0 ? (direction > 0 ? 0 : list.length - 1) : (cursor + direction + list.length) % list.length;
-    const target = list[next];
-    state.candidateCursor = next;
-    // Only wait when the rack really has to be read: an already loaded rack keeps the original synchronous path.
-    if (needsRackLoad(target.areaId)) await loadRackOf(target.areaId, 'Show candidate ' + treeLabel(target.treeId));
-    if (!treeIn(target.areaId, target.treeId)) {
-      showAlert([el('p', { class: 'alert-title' }, 'Candidate not shown'), el('p', null, 'The tree ' + treeLabel(target.treeId) +
-        ' could not be read. Choose Re-read and try again.')], null, { tier: 'info', id: 'candidate-not-found' });
-      return;
-    }
-    selectAndCentreTree(target);
-    renderCandidateTools();
-    announce((target.kind === 'crop' ? 'Crop' : 'Habitat') + ' candidate ' + (next + 1) + ' of ' + list.length + ': ' +
-      treeLabel(target.treeId) + ' in ' + areaName(target.areaId) + '.');
   }
 
   // On a stand with more racks than the map loads at once, a tree in a rack that is not drawn must have its rack read first.
@@ -1133,8 +1093,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     }
   }
 
-  // Select a loaded tree (opening its inspection card) and gently centre the stand view on it. Shared by the
-  // candidate stepper, Tab cycling and the first-candidate pick, so all three move the view the same way.
+  // Select a loaded tree (opening its inspection card) and gently centre the stand view on it. Shared by Tab cycling and
+  // the first-candidate pick, so both move the view the same way.
   // Returns false (and does nothing) when the tree is not in a loaded rack.
   function selectAndCentreTree(target) {
     if (!treeIn(target.areaId, target.treeId)) return false;
@@ -1189,7 +1149,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   }
 
   // Visit the next (direction 1) or previous (-1) tree of the Tab list, starting from the selected tree when it is on the
-  // list. This uses its own position (the selection) and leaves the on-screen stepper's cursor and n / m readout alone.
+  // list (the selection is the only position kept).
   // Which tree to select is decided once, by tabStepOutcome, from the list as it is after any rack load: the heading below
   // only names the rack to load and is never selected, so a stale pre-load choice cannot be shown.
   async function stepTabCycle(cycle, direction) {
@@ -1297,13 +1257,47 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     return false;
   }
 
-  // The Prev / Next counter is the stepper's own position (Crop then Habitat, engine order), not the Tab position.
-  function labelCandidateStepper() {
-    const stepper = byId('cand-stepper');
-    if (stepper) stepper.setAttribute('aria-label', 'Prev / Next candidate stepper');
-    const pos = byId('cand-pos');
-    if (pos) pos.setAttribute('title', 'Position in the Prev / Next list (Crop candidates, then Habitat candidates). ' +
-      'Tab follows the map order and does not move this counter.');
+  // ---- Stage 1 playtest polish: while candidates are shown, Tab steps through them --------------------------------------
+  // While Show Crop Candidates or Show Habitat Candidates is on, Tab / Shift+Tab visits the next / previous candidate from
+  // the page itself, from the Overlays button and from anywhere inside the open Overlays card, so the card's own buttons and
+  // switches are never stepped through. From the map it still needs a press on the map first (shouldHandleTab), so a keyboard
+  // user who tabbed onto the canvas can Tab on. Everywhere else (the right-hand panel, the top bar, dialogs, text fields)
+  // Tab moves between controls as usual, and with both switches off nothing here applies. G, or the switch itself, turns
+  // the candidates off and gives Tab back to the card.
+  // The decision itself is pure (store.js candidateTabTakesFocus, unit-tested); this only reads the page for it.
+  const candidatesShown = () => Boolean(state.candidateFilter.crop || state.candidateFilter.habitat);
+  function candidateTabFocus() {
+    const active = document.activeElement;
+    if (!active || active === document.body || active === document.documentElement) return 'page';
+    if (active === byId('overlays-toggle')) return 'overlays-button';
+    const card = byId('overlays-panel');
+    if (card && !card.hidden && card.contains(active)) return 'overlays-card';
+    const host = byId('view25d-host');
+    return host && host.contains(active) ? 'map' : 'other';
+  }
+  function candidateTabOwnsFocus(event) {
+    return candidateTabTakesFocus({
+      candidatesShown: candidatesShown(),
+      standReady: Boolean(standViewAvailable && state.view && state.woodlandChosen),
+      blocked: Boolean(event.ctrlKey || event.metaKey || event.altKey || isCropInspectionOpen() || isEncyclopediaOpen() ||
+        isStartMenuOpen() || state.inspection || state.historyOpen || document.querySelector(TAB_DIALOG_SELECTOR) ||
+        isTypingContext(event.target)),
+      focus: candidateTabFocus(),
+    });
+  }
+  // The Tab press itself: always taken from the browser (focus never walks into the card), and a step happens only when the
+  // page is free and the list has a tree in it; otherwise the player hears why nothing moved.
+  function onCandidateTab(event) {
+    event.preventDefault();
+    if (state.busy || state.batch || state.queueRunning) return;
+    const cycle = tabCycleList();
+    if (cycle.entries.length === 0) {
+      announce(currentCandidates() ? 'No candidates to step through here.' : 'Reading the candidates. Press Tab again in a moment.');
+      return;
+    }
+    stepTabCycle(cycle, event.shiftKey ? -1 : 1).catch(() => {
+      announce('That tree could not be shown. Choose Re-read and try again.');
+    });
   }
 
   // ---- UI Redesign Slice 3: the Overlays menu ------------------------------------------------------------------------------
@@ -1677,6 +1671,8 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     // from its own button in both directions. Esc, a re-click or an outside click closes it as before.
     toggle.addEventListener('keydown', (event) => {
       if (event.key !== 'Tab' || event.defaultPrevented || popup.hidden || isCropInspectionOpen()) return;
+      // Stage 1 playtest polish: while candidates are shown, Tab steps through them instead (onKeyDown).
+      if (candidatesShown()) return;
       const inside = tabbableIn(popup);
       const target = event.shiftKey ? inside[inside.length - 1] : inside[0];
       if (!target) return;
@@ -1684,7 +1680,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       target.focus();
     });
     popup.addEventListener('keydown', (event) => {
-      if (event.key !== 'Tab' || isCropInspectionOpen()) return;
+      if (event.key !== 'Tab' || isCropInspectionOpen() || candidatesShown()) return;
       const inside = tabbableIn(popup);
       const active = document.activeElement;
       if (event.shiftKey && (active === popup || active === inside[0])) {
@@ -1702,7 +1698,7 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     // Review R5: the reverse of that last step. Shift+Tab from the control that follows the button (the Map Key button after
     // Overlays, the first control after the lens bar after the Map Key) goes back into the open card at its last control.
     document.addEventListener('keydown', (event) => {
-      if (event.key !== 'Tab' || !event.shiftKey || popup.hidden || isCropInspectionOpen()) return;
+      if (event.key !== 'Tab' || !event.shiftKey || popup.hidden || isCropInspectionOpen() || candidatesShown()) return;
       const page = tabbableIn(document).filter((node) => !popup.contains(node));
       const after = page[page.indexOf(toggle) + 1];
       const inside = tabbableIn(popup);
@@ -1911,12 +1907,18 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     return !inspectedLivingTree() && !selectedId() && inDom(byId('inspector-empty')) ? byId('inspector-empty') : null;
   }
   // Crop Tree first, then its competitors' Add to Work Plan (R3: the competitor list is locked until the tree is a Crop Tree).
+  // Stage 1 playtest polish: between the two, the five-competitors list takes the highlight until at least one competitor
+  // is ticked, so the player is shown where to choose before being shown where to add.
   function treeReleaseControl() {
     const id = inspectedLivingTree();
     const crop = byId('crop-button');
     if (!id || !inDom(crop)) return chooseTreePrompt();
     const area = areaView(state.areaId);
     if (!(area && area.cropTreeIds.includes(id))) return crop;
+    const list = byId('competition-content');
+    const ticked = draftOf(state.areaId).length > 0;
+    if (!ticked && !inDom(document.querySelector('#batch-result [data-batch="dismiss"]')) &&
+      inDom(list) && list.querySelector('input[data-draft]:not(:disabled)')) return list;
     const form = byId('add-form');
     if (!inDom(form)) return null;
     // Right after an Add, the result note stands in for the Add form at desktop widths (CSS); its Dismiss button brings the
@@ -1969,9 +1971,14 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     crop: () => viaPane('tree', cropControl()),
     competitors: () => viaPane('tree', cropControl() || (inspectedLivingTree() ? byId('competition-content') : null)),
     mark: () => viaPane('tree', treeReleaseControl()),
+    // Stage 1 playtest polish: the Overlays step points at the Overlays button, then at Show Crop Candidates inside it.
+    overlays: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-crop-toggle')),
     habitat: () => action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-habitat-toggle')),
     'inspect-gap': inspectGapControl,
-    wave1: releaseWaveControl,
+    // Habitat candidates still on after the Habitat Tree step: first switch back to Crop candidates (the step's copy asks the
+    // same), then the usual release controls.
+    wave1: () => (state.candidateFilter.habitat
+      ? action(byId(byId('overlays-panel').hidden ? 'overlays-toggle' : 'cand-crop-toggle')) : releaseWaveControl()),
     execute1: planControl,
     advance1: advanceControl,
     compare1: () => viaPane('history', byId('learn-then-now')),
@@ -3041,8 +3048,14 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     // The key stays the browser's (no preventDefault) when focus is on the page body, in a control, form or dialog, or when
     // there is nothing to cycle.
     // Every reason to do nothing (busy, empty list, focus elsewhere) is checked before preventDefault, so a Tab the map
-    // would ignore is never swallowed.
+    // would ignore is never swallowed. Stage 1 playtest polish: while a candidate switch is on, a Tab from the page itself,
+    // the Overlays button or the open Overlays card always steps the candidates instead (candidateTabOwnsFocus), so focus
+    // never walks through the card's controls.
     if (key === 'Tab') {
+      if (candidateTabOwnsFocus(event)) {
+        onCandidateTab(event);
+        return;
+      }
       const { cycle, env } = tabKeyContext(event);
       if (!shouldHandleTab(env)) return;
       event.preventDefault();
@@ -3106,6 +3119,13 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       event.preventDefault();
       const button = byId(shortcut.buttonId);
       if (button && !button.disabled) button.click();
+    },
+    // + / - (also = and the number-pad + / -): zoom the stand view in / out, through the zoom pad's own buttons, so a key
+    // and a click always do the same thing and a button the view has disabled (fully zoomed) also stops the key.
+    zoom(shortcut, event) {
+      event.preventDefault();
+      const button = byId(shortcut.step > 0 ? 'zoom-in' : 'zoom-out');
+      if (button && !button.disabled && !button.hidden) button.click();
     },
     // Q / E (and [ / ]): previous / next rack.
     rack(shortcut, event) {
@@ -3254,8 +3274,9 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
   }
 
   // ---- G: candidate rings off -> Crop candidates -> Habitat candidates -> off --------------------------------------------
-  // Drives the same Show Crop Candidates / Show Habitat Candidates switches as the Overlays menu, so only one kind of ring is
-  // on at a time. The kind being turned on goes through the switch's own path (announcement and first-candidate pick).
+  // Drives the same Show Crop Candidates / Show Habitat Candidates switches as the Overlays menu (which are one-at-a-time
+  // too), so only one kind of ring is on at a time. The kind being turned on goes through the switch's own path
+  // (announcement and first-candidate pick).
   function cycleCandidateRings() {
     const now = state.candidateFilter;
     const next = nextCandidateRings(now);
@@ -3266,7 +3287,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
       return;
     }
     state.candidateFilter = { crop: next.crop, habitat: next.habitat };
-    state.candidateCursor = -1;
     candidateToggleToken += 1;
     renderAll();
     announce(next.habitat ? 'Showing Habitat candidates on the map.' : 'Candidate rings off.');
@@ -3411,6 +3431,12 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     byId('side-more-menu').addEventListener('click', () => setPopup('side-more', 'side-more-menu', false));
     // Overlays and Map Key pop up above the lens bar (view only). Slice 3: Esc, an outside click or the same button closes them.
     byId('overlays-toggle').addEventListener('click', () => toggleFootPopup('overlays-toggle', 'overlays-panel'));
+    // Stage 1 playtest polish: the card's own × closes it (as Esc, an outside click or Overlays again do) and hands focus back
+    // to the Overlays button.
+    byId('overlays-close').addEventListener('click', () => {
+      setPopup('overlays-toggle', 'overlays-panel', false);
+      byId('overlays-toggle').focus();
+    });
     byId('map-key-toggle').addEventListener('click', () => toggleFootPopup('map-key-toggle', 'map-key-panel'));
     wireFootCardFocus('overlays-toggle', 'overlays-panel');
     wireFootCardFocus('map-key-toggle', 'map-key-panel');
@@ -3473,9 +3499,6 @@ import { rootKey, treeLabel, treeIdFromLabel, rackName, rackText, approvedSalvag
     byId('cand-crop-toggle').addEventListener('click', () => onCandidateToggle('crop'));
     byId('cand-habitat-toggle').addEventListener('click', () => onCandidateToggle('habitat'));
     makeMapFocusable();
-    labelCandidateStepper();
-    byId('cand-prev').addEventListener('click', () => stepCandidate(-1));
-    byId('cand-next').addEventListener('click', () => stepCandidate(1));
     byId('habitat-button').addEventListener('click', onHabitat);
     byId('habitat-fell-cancel').addEventListener('click', () => { state.habitatFellPending = null; byId('habitat-fell-dialog').close(); });
     byId('habitat-fell-confirm').addEventListener('click', onHabitatFellConfirmed);

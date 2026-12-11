@@ -67,6 +67,12 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
       ? 'Competition release for retained Crop Tree ' + treeLabel(comp.report.targetTreeId) + ' (operator intent)' : '';
   }
 
+  // The engine's rival strength word (Strong / Moderate / Low, from the crowding share) picks its colour class in multi.css,
+  // the same colours the Stand Inspection uses. An unexpected word gets no colour class and stays muted.
+  function strengthClass(strength) {
+    return ['Strong', 'Moderate', 'Low'].includes(strength) ? ' strength-' + strength.toLowerCase() : '';
+  }
+
   export function renderCompetition() {
     const box = byId('competition-content');
     const areaId = state.areaId;
@@ -111,7 +117,7 @@ import { treeLabel, DEFAULT_REASON, SPECIES_SHORT, areaName, areaView, blockedRe
               el('label', why ? { title: 'Competitor ' + (index + 1) + ' · ' + treeLabel(n.treeId) + ' · ' + why + ' · ' + meta } : null, input,
                 el('span', { class: 'comp-id' }, el('span', { class: 'rank' }, String(index + 1)), el('span', { class: 'mono' }, treeLabel(n.treeId))),
                 el('span', { class: 'comp-num comp-dist' }, fixed(n.distanceM, 2) + ' m'),
-                el('span', { class: 'comp-num comp-ci' }, fixed(n.contribution, 4), el('span', { class: 'comp-strength' }, n.strength)),
+                el('span', { class: 'comp-num comp-ci' }, fixed(n.contribution, 4), el('span', { class: 'comp-strength' + strengthClass(n.strength) }, n.strength)),
                 el('span', { class: 'comp-line' },
                   why ? el('span', { class: 'comp-why', 'aria-hidden': 'true' }, shortBlockedReason(why)) : null,
                   why ? el('span', { class: 'sr-only' }, 'Cannot be chosen: ' + why + '. ') : null,

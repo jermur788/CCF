@@ -1,6 +1,6 @@
 ### CCF 2D / Shared Forestry Simulator — Strategic Roadmap (Living Document)
 **STATUS: WORKING STRATEGIC ROADMAP (NOT IMPLEMENTATION APPROVAL)**
-* **Version:** v1.54 (Updated 2026-12-11)
+* **Version:** v1.55 (Updated 2026-12-11)
 * **Owner:** Project Owner (Jeremy)
 * **Maintainer:** Gemini — **2D Overall Strategy Manager** (updated in place as priorities evolve)
 * **Communication & Naming Rule (Mandatory Across All Chats):**
@@ -80,6 +80,11 @@
 3. **One unified stand view** with a **straight-overhead camera snap**.
 4. **One shared pure-.NET corridor foundation** for extraction racks and corridors.
 
+**Parked post-Demo 1 additions (v1.55, 2026-12-11), in priority order:**
+1. **Mini Tree-Form & Habitat Illustrations (Inspector Header):** a small stylised illustration beside the tree name in the Tree inspector, showing the tree's form and ecological traits at a glance (for example codominant coarse branching, a forked stem, a cavity or a straight bole). Queued first, right after the main 3D tree assets, the surrounding scene and the hedgerows are locked in.
+2. **Sample-Rack Treatment Extrapolation:** tested first on the matching two-rack Scenario 1 stand: the player marks Rack 1, and the game proposes matching treatments on Rack 2 for the player to review.
+3. **Large-Stand Quick-Marking Helper:** an optional one-click helper for larger multi-rack stands that marks the obvious Crop Trees and queues their **Strong** (red) competitors into the draft Work Plan for the player to review. Kept strictly out of the opening tutorial.
+
 --------------------------------------------------------------------------------
 
 #### 3. Core Guardrails (Plain English)
@@ -124,3 +129,4 @@
 | 2026-12-10 | v1.52 | Recorded the Scenario 1 public demo focus, permanent Woodland Builder unlock and post-demo Scenario 2 expansion. Queued the Demo 1 item directly behind its named predecessor, **Time-Advance Safety, Locked Left-Hand Shortcuts & Scenario 1 Tutorial Update**. |
 | 2026-12-10 | v1.53 | Recorded **Option 1 — Unified Woodland View** (Woodland and Trees merged), the **3-Rack Mixed Showcase** (60/20/20) as the default preset for live asset and surround checks, and the temporary **`DEMO1_BUILDER_TESTING_UNLOCK`** switch. Marked the **Demo 1 Woodland Builder & Scoping** item built and pending review. Marked **Flat 2D Retirement**, **Multi-Size Rectangular Anchors + Repair**, **Time-Advance Safety & Locked Shortcuts** and **Sitka Spruce Pass 5 Wiring** as combined. |
 | 2026-12-11 | v1.54 | Locked the **7 m minimum planted-rack width** rule for Demo 1 multi-rack woodlands with physical 4.0 m extraction racks (combined engine onto `integration/2d-sim` @ `73bea944`). Logged a future Woodland Builder polish item to dynamically cap the **Racks** slider from engine-reported width limits so players are guided smoothly instead of hitting a size-refusal message. Combined Stand Inspection HUD cleanup and close-up-only (`LOD0`) tree models onto `integration/2d-sim`. |
+| 2026-12-11 | v1.55 | Logged three parked post-Demo 1 additions in priority order: **Mini Tree-Form & Habitat Illustrations (Inspector Header)** first, right after the main 3D tree assets, surrounding scene and hedgerows are locked in; **Sample-Rack Treatment Extrapolation**, tested first on the matching two-rack Scenario 1 stand (mark Rack 1, review matching proposals on Rack 2); and an optional **Large-Stand Quick-Marking Helper** for larger multi-rack stands (marks obvious Crop Trees and queues their **Strong** competitors into the draft Work Plan for review), kept strictly out of the opening tutorial. |
