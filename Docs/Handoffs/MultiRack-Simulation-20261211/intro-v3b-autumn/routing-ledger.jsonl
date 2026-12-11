@@ -1,0 +1,2 @@
+{"role":"coordinator","provider":"claudeAgent","model":"claude-opus-5-5","effort":"medium","thread":"coordinator (read-only)"}
+{"role":"builder","provider":"claudeAgent","model":"claude-opus-5-5","effort":"high","thread":"builder worktree","branch":"feat/multi-2d-intro-v3b-autumn-wiring-20261211-v1","base":"261074a0ef766c20a7968a56d368b851952671a1","code_commit":"81f1f62c9b9d7238b4a7d6d987c04c6dd25653cf"}
