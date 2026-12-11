@@ -1,0 +1,133 @@
+stage1-playtest-polish driver · mode full · Chromium 156.0.8078.79 for Linux Mint · node v26.15.0
+INFO [1920x1080] stand view: {"standView":true,"noWebglNotice":false}
+PASS [1920x1080] R0 the 2.5D stand view is drawn (software WebGL2) | {"standView":true,"noWebglNotice":false}
+INFO [1920x1080] card (Step 2, how and why closed): {"dock":{"x":108,"y":76,"r":508,"b":628,"w":400,"h":552},"side":{"x":1504,"y":72,"r":1904,"b":1064,"w":400,"h":992},"status":{"x":16,"y":14,"r":648,"b":60,"w":632,"h":46},"lens":{"x":608,"y":1012,"r":880,"b":1064,"w":272,"h":52},"overlapSide":0,"overlapStatus":0,"overlapLens":0,"inViewport":true,"bodyScrollH":499,"bodyClientH":499,"bodyScrollW":398,"bodyClientW":398,"wide":[]}
+SHOT /tmp/s1pp-final/step2-card-1920x1080.png
+INFO [1920x1080] fonts (Step 2): {"kicker":{"fontSize":"13.12px","lineHeight":"19.024px","family":"Figtree","clippedX":false},"heading":{"fontSize":"24.64px","lineHeight":"29.568px","family":"Newsreader","clippedX":false},"note":{"fontSize":"15.36px","lineHeight":"23.04px","family":"Figtree","clippedX":false},"showMeHow":{"fontSize":"15.04px","lineHeight":"21.808px","family":"Figtree","clippedX":false},"whySummary":{"fontSize":"15.04px","lineHeight":"21.808px","family":"Figtree","clippedX":false},"whyText":{"fontSize":"15.04px","lineHeight":"21.808px","family":"Figtree","clippedX":false},"howText":{"fontSize":"15.04px","lineHeight":"21.808px","family":"Figtree","clippedX":false},"continueButton":{"fontSize":"15.36px","lineHeight":"22.272px","family":"Figtree","clippedX":false},"introSummary":{"fontSize":"14.4px","lineHeight":"20.88px","family":"Figtree","clippedX":false},"dockToggle":{"fontSize":"13.76px","lineHeight":"
+INFO [1920x1080] card (Step 2, how and why open): {"dock":{"x":108,"y":76,"r":508,"b":991,"w":400,"h":915},"side":{"x":1504,"y":72,"r":1904,"b":1064,"w":400,"h":992},"status":{"x":16,"y":14,"r":648,"b":60,"w":632,"h":46},"lens":{"x":608,"y":1012,"r":880,"b":1064,"w":272,"h":52},"overlapSide":0,"overlapStatus":0,"overlapLens":0,"inViewport":true,"bodyScrollH":862,"bodyClientH":862,"bodyScrollW":398,"bodyClientW":398,"wide":[]}
+SHOT /tmp/s1pp-final/step2-card-how-why-open-1920x1080.png
+PASS [1920x1080] R1 Step 2 card inside the viewport, zero overlap with the right-hand panel, status bar and lens bar | {"dock":{"x":108,"y":76,"r":508,"b":628,"w":400,"h":552},"side":{"x":1504,"y":72,"r":1904,"b":1064,"w":400,"h":992},"status":{"x":16,"y":14,"r":648,"b":60,"w":632,"h":46},"lens":{"x":608,"y":1012,"r":880,"b":1064,"w":272,"h":52},"overlapSide":0,"overlapStatus":0,"overlapLens":0,"inViewport":true,"bodyScrollH":499,"bodyClientH":499,"bodyScrollW":398,"bodyClientW":398,"wide":[]}
+PASS [1920x1080] R1 Step 2 card (how/why closed) needs no vertical scrolling | {"scrollH":499,"clientH":499}
+PASS [1920x1080] R1 no card text runs past the card edge (no horizontal overflow) | {"closed":[],"opened":[]}
+PASS [1920x1080] R1 no card text element is clipped | {"kicker":{"fontSize":"13.12px","lineHeight":"19.024px","family":"Figtree","clippedX":false},"heading":{"fontSize":"24.64px","lineHeight":"29.568px","family":"Newsreader","clippedX":false},"note":{"fontSize":"15.36px","lineHeight":"23.04px","family":"Figtree","clippedX":false},"showMeHow":{"fontSize":"15.04px","lineHeight":"21.808px","family":"Figtree","clippedX":false},"whySummary":{"fontSize":"15.04px","lineHeight":"21.808px","family":"Figtree","clippedX":false},"whyText":{"fontSize":"15.04px","lineHeight":"21.808px","family":"Figtree","clippedX":false},"howText":{"fontSize":"15.04px","lineHeight":"21.808px","family":"Figtree","clippedX":false},"continueButton":{"fontSize":"15.36px","lineH
+PASS [1920x1080] R2 Step 2 note renders as three paragraphs | ["Look across the woodland from above to see how crowded the c","The Woodland lens is the stand overview: canopy cover, how c","The status bar at the top left holds your baseline. Avg diam"]
+PASS [1920x1080] R2 paragraphs are (a) zooming and panning, (b) the lens view, (c) the top status bar
+PASS [1920x1080] R3 Step 2 has no "Make sure the Woodland lens is active"
+PASS [1920x1080] R3 Step 2 says "+ to zoom in" and "- to zoom out" (note and Show me how)
+PASS [1920x1080] R3 key + (Equal, Shift) zooms in once | {"in":1,"out":0}
+PASS [1920x1080] R3 key = (Equal) zooms in once | {"in":2,"out":0}
+PASS [1920x1080] R3 key + (NumpadAdd) zooms in once | {"in":3,"out":0}
+PASS [1920x1080] R3 key - (Minus) zooms out once | {"in":3,"out":1}
+PASS [1920x1080] R3 key - (NumpadSubtract) zooms out once | {"in":3,"out":2}
+PASS [1920x1080] R3 Ctrl+= / Ctrl+- and + / - typed in a text field (focus #s1pp-typing-probe) do not zoom; the field receives the characters | {"before":{"in":3,"out":2},"after":{"in":3,"out":2},"typed":"+-"}
+INFO [1920x1080] Step 3 highlight: {"hl":["tab:tree"],"badge":{"found":true,"tag":{"x":1527.37495,"y":74,"r":1565.96875,"b":88.9375,"w":38.5938,"h":14.9375,"content":"\"Next\""},"clips":[]}}
+PASS [1920x1080] R4 Step 3 highlight tag ("Next") is fully visible: no ancestor clips it | {"found":true,"tag":{"x":1527.37495,"y":74,"r":1565.96875,"b":88.9375,"w":38.5938,"h":14.9375,"content":"\"Next\""},"clips":[]}
+SHOT /tmp/s1pp-final/step3-tree-tab-tag-1920x1080.png
+PASS [1920x1080] R4 Step 3 is about inspecting a tree, names competitors 1–5 on the map and in the right-hand panel, and no longer carries the Overlays passage
+PASS [1920x1080] R4 Step 4 is the Overlays (G) and candidate-halos step
+PASS [1920x1080] R5 Step 4 says Esc, × or clicking outside closes the box | "Stage 1: First Thinning & Habitat TreesAbout this lessonScenario 1 follows one small Sitka spruce plantation for 50 year"
+INFO [1920x1080] Step 4 progress line: "Step 4 of 14"
+PASS [1920x1080] R4 the Overlays step is Step 4 of 14 | "Step 4 of 14"
+PASS [1920x1080] R5 no Prev / Next candidate stepper in the page
+PASS [1920x1080] R5 × close button at the top right of the Overlays card, aria-label "Close overlays" | {"label":"Close overlays","text":"×","topRight":true,"inside":true}
+SHOT /tmp/s1pp-final/overlays-open-close-button-1920x1080.png
+PASS [1920x1080] R5 × closes the card and returns focus to Overlays
+PASS [1920x1080] R5 Esc closes the card
+PASS [1920x1080] R5 a click outside the card on the map closes it | {"mapPoint":{"x":1006,"y":378,"hit":"canvas"},"clicks":["canvas"]}
+PASS [1920x1080] R5 clicking Overlays again closes it
+PASS [1920x1080] R5 Show Crop Candidates on: Habitat off (store and switches agree) | {"store":{"crop":true,"habitat":false},"crop":"true","habitat":"false"}
+PASS [1920x1080] R5 Show Habitat Candidates on turns Crop off | {"store":{"crop":false,"habitat":true},"crop":"false","habitat":"true"}
+PASS [1920x1080] R5 Show Crop Candidates on again turns Habitat off | {"store":{"crop":true,"habitat":false},"crop":"true","habitat":"false"}
+PASS [1920x1080] R5 Tab with Crop candidates on and the card open selects the next Crop candidate each time; focus stays on the switch, the card stays open | [{"before":"MA-A-0011","after":"MA-A-0021","inList":true,"moved":true,"focusBefore":"#cand-crop-toggle","focusAfter":"#cand-crop-toggle","open":true,"listLength":51},{"before":"MA-A-0021","after":"MA-A-0024","inList":true,"moved":true,"focusBefore":"#cand-crop-toggle","focusAfter":"#cand-crop-toggle","open":true,"listLength":51},{"before":"MA-A-0024","after":"MA-A-0025","inList":true,"moved":true,"focusBefore":"#cand-crop-toggle","focusAfter":"#cand-crop-toggle","open":true,"listLength":51}]
+PASS [1920x1080] R5 Shift+Tab goes back to the previous Crop candidate | {"before":"MA-A-0025","after":"MA-A-0024","inList":true,"moved":true,"focusBefore":"#cand-crop-toggle","focusAfter":"#cand-crop-toggle","open":true,"listLength":51}
+PASS [1920x1080] R5 Tab with Habitat candidates on steps through Habitat candidates only | [{"before":"MA-A-0122","after":"MA-A-0122","inList":true,"moved":false,"focusBefore":"#cand-habitat-toggle","focusAfter":"#cand-habitat-toggle","open":true,"listLength":1},{"before":"MA-A-0122","after":"MA-A-0122","inList":true,"moved":false,"focusBefore":"#cand-habitat-toggle","focusAfter":"#cand-habitat-toggle","open":true,"listLength":1}]
+PASS [1920x1080] R5 Tab from the Overlays button (card open) also steps candidates, never into the card | {"before":"MA-A-0122","after":"MA-A-0122","inList":true,"moved":false,"focusBefore":"#overlays-toggle","focusAfter":"#overlays-toggle","open":true,"listLength":1}
+SHOT /tmp/s1pp-final/overlays-tab-habitat-1920x1080.png
+PASS [1920x1080] R5 with both switches off, Tab moves focus on (normal behaviour) and selects nothing | {"offFocus":"#cand-habitat-toggle"}
+INFO [1920x1080] fonts (Step 5, action step status line): {"fontSize":"14.4px","lineHeight":"20.88px","family":"Figtree","clippedX":false}
+INFO [1920x1080] step after the Crop mark: "mark"
+INFO [1920x1080] competitors panel: {"count":5,"rows":[{"rank":1,"top":498,"bottom":550,"visible":true,"strength":"Strong","colour":"rgb(226, 96, 62)","cls":"comp-strength strength-strong"},{"rank":2,"top":555,"bottom":607,"visible":true,"strength":"Strong","colour":"rgb(226, 96, 62)","cls":"comp-strength strength-strong"},{"rank":3,"top":611,"bottom":663,"visible":true,"strength":"Moderate","colour":"rgb(233, 168, 59)","cls":"comp-strength strength-moderate"},{"rank":4,"top":668,"bottom":720,"visible":true,"strength":"Moderate","colour":"rgb(233, 168, 59)","cls":"comp-strength strength-moderate"},{"rank":5,"top":725,"bottom":776,"visible":true,"strength":"Moderate","colour":"rgb(233, 168, 59)","cls":"comp-strength strength-moderate"}],"footTop":948,"scrollers":[]}
+PASS [1920x1080] R7 all five ranked competitors are visible without scrolling | [[1,498,550,true],[2,555,607,true],[3,611,663,true],[4,668,720,true],[5,725,776,true]]
+PASS [1920x1080] R7 Strong / Moderate / Low labels use the Stand Inspection colours | [{"s":"Strong","c":"rgb(226, 96, 62)","want":"rgb(226, 96, 62)"},{"s":"Strong","c":"rgb(226, 96, 62)","want":"rgb(226, 96, 62)"},{"s":"Moderate","c":"rgb(233, 168, 59)","want":"rgb(233, 168, 59)"},{"s":"Moderate","c":"rgb(233, 168, 59)","want":"rgb(233, 168, 59)"},{"s":"Moderate","c":"rgb(233, 168, 59)","want":"rgb(233, 168, 59)"}]
+PASS [1920x1080] R7 the three strength classes resolve to #e2603e / #e9a83b / #86c3cc | {"strong":"rgb(226, 96, 62)","moderate":"rgb(233, 168, 59)","low":"rgb(134, 195, 204)"}
+SHOT /tmp/s1pp-final/competitors-panel-1920x1080.png
+PASS [1920x1080] R6 right after the Crop mark the five-competitors list is highlighted (not Add) | {"stepNow":"mark","first":["#competition-content"]}
+PASS [1920x1080] R6 after one competitor is ticked the highlight moves to Add to Fell plan | ["#add-button"]
+SHOT /tmp/s1pp-final/step-mark-add-highlight-1920x1080.png
+PASS [1920x1080] R6 the Habitat step asks for one Habitat Tree and mentions Tab | "Stage 1: First Thinning & Habitat TreesAbout this lessonScenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plo"
+PASS [1920x1080] R6 wave1 with Habitat candidates still on highlights Overlays first | ["#overlays-toggle"]
+PASS [1920x1080] R6 wave1 explicitly asks to switch back to Crop Candidates | "Stage 1: First Thinning & Habitat TreesAbout this lessonScenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees,"
+PASS [1920x1080] R6 with Overlays open the highlight is on Show Crop Candidates | ["#cand-crop-toggle"]
+SHOT /tmp/s1pp-final/wave1-switch-back-to-crop-1920x1080.png
+PASS [1920x1080] R6 once Crop candidates are on, the usual release highlight returns | ["#competition-content"]
+INFO [1920x1080] card fit per step: [{"step":"camera","top":76,"bottom":485,"height":409,"scrollsBy":0,"clearOfLensBar":true,"clearOfPanel":true,"inViewport":true},{"step":"observe","top":76,"bottom":628,"height":552,"scrollsBy":0,"clearOfLensBar":true,"clearOfPanel":true,"inViewport":true},{"step":"trees","top":76,"bottom":501,"height":425,"scrollsBy":0,"clearOfLensBar":true,"clearOfPanel":true,"inViewport":true},{"step":"overlays","top":76,"bottom":577,"height":501,"scrollsBy":0,"clearOfLensBar":true,"clearOfPanel":true,"inViewport":true},{"step":"crop","top":76,"bottom":589,"height":513,"scrollsBy":0,"clearOfLensBar":true,"clearOfPanel":true,"inViewport":true},{"step":"crop","top":76,"bottom":589,"height":513,"scrollsBy":0,"clearOfLensBar":true,"clearOfPanel":true,"inViewport":true},{"step":"habitat","top":76,"bottom":559,"height":483,"scrollsBy":0,"clearOfLensBar":true,"clearOfPanel":true,"inViewport":true},{"step":"wa
+PASS [1920x1080] R1 every visited step card stays inside the viewport, clear of the lens bar and the right-hand panel | [["camera",485,0],["observe",628,0],["trees",501,0],["overlays",577,0],["crop",589,0],["crop",589,0],["habitat",559,0],["wave1",800,0]]
+PASS [1920x1080] R1 Step 2 card fits without scrolling | {"step":"observe","top":76,"bottom":628,"height":552,"scrollsBy":0,"clearOfLensBar":true,"clearOfPanel":true,"inViewport":true}
+PASS [1920x1080] R0 zero console errors, exceptions, CSP violations, 404s or 5xx | []
+PASS [1920x1080] R0 srv-1920x1080 server stopped cleanly on SIGINT with empty stderr | {"exit":{"code":0,"signal":null},"err":""}
+INFO [1280x720] stand view: {"standView":true,"noWebglNotice":false}
+PASS [1280x720] R0 the 2.5D stand view is drawn (software WebGL2) | {"standView":true,"noWebglNotice":false}
+INFO [1280x720] card (Step 2, how and why closed): {"dock":{"x":86,"y":62,"r":386,"b":649,"w":300,"h":587},"side":{"x":948,"y":60,"r":1268,"b":708,"w":320,"h":648},"status":{"x":12,"y":10,"r":427,"b":52,"w":415,"h":42},"lens":{"x":372,"y":662,"r":564,"b":708,"w":191,"h":46},"overlapSide":0,"overlapStatus":0,"overlapLens":0,"inViewport":true,"bodyScrollH":538,"bodyClientH":538,"bodyScrollW":298,"bodyClientW":298,"wide":[]}
+SHOT /tmp/s1pp-final/step2-card-1280x720.png
+INFO [1280x720] fonts (Step 2): {"kicker":{"fontSize":"13.12px","lineHeight":"19.024px","family":"Figtree","clippedX":false},"heading":{"fontSize":"20.8px","lineHeight":"24.96px","family":"Newsreader","clippedX":false},"note":{"fontSize":"14.4px","lineHeight":"20.88px","family":"Figtree","clippedX":false},"showMeHow":{"fontSize":"15.04px","lineHeight":"21.808px","family":"Figtree","clippedX":false},"whySummary":{"fontSize":"15.04px","lineHeight":"21.808px","family":"Figtree","clippedX":false},"whyText":{"fontSize":"15.04px","lineHeight":"21.808px","family":"Figtree","clippedX":false},"howText":{"fontSize":"15.04px","lineHeight":"21.808px","family":"Figtree","clippedX":false},"continueButton":{"fontSize":"15.36px","lineHeight":"22.272px","family":"Figtree","clippedX":false},"introSummary":{"fontSize":"14.4px","lineHeight":"20.88px","family":"Figtree","clippedX":false},"dockToggle":{"fontSize":"13.76px","lineHeight":"19.
+INFO [1280x720] card (Step 2, how and why open): {"dock":{"x":86,"y":62,"r":386,"b":650,"w":300,"h":588},"side":{"x":948,"y":60,"r":1268,"b":708,"w":320,"h":648},"status":{"x":12,"y":10,"r":427,"b":52,"w":415,"h":42},"lens":{"x":372,"y":662,"r":564,"b":708,"w":191,"h":46},"overlapSide":0,"overlapStatus":0,"overlapLens":0,"inViewport":true,"bodyScrollH":948,"bodyClientH":539,"bodyScrollW":298,"bodyClientW":298,"wide":[]}
+SHOT /tmp/s1pp-final/step2-card-how-why-open-1280x720.png
+PASS [1280x720] R1 Step 2 card inside the viewport, zero overlap with the right-hand panel, status bar and lens bar | {"dock":{"x":86,"y":62,"r":386,"b":649,"w":300,"h":587},"side":{"x":948,"y":60,"r":1268,"b":708,"w":320,"h":648},"status":{"x":12,"y":10,"r":427,"b":52,"w":415,"h":42},"lens":{"x":372,"y":662,"r":564,"b":708,"w":191,"h":46},"overlapSide":0,"overlapStatus":0,"overlapLens":0,"inViewport":true,"bodyScrollH":538,"bodyClientH":538,"bodyScrollW":298,"bodyClientW":298,"wide":[]}
+PASS [1280x720] R1 Step 2 card (how/why closed) needs no vertical scrolling | {"scrollH":538,"clientH":538}
+PASS [1280x720] R1 no card text runs past the card edge (no horizontal overflow) | {"closed":[],"opened":[]}
+PASS [1280x720] R1 no card text element is clipped | {"kicker":{"fontSize":"13.12px","lineHeight":"19.024px","family":"Figtree","clippedX":false},"heading":{"fontSize":"20.8px","lineHeight":"24.96px","family":"Newsreader","clippedX":false},"note":{"fontSize":"14.4px","lineHeight":"20.88px","family":"Figtree","clippedX":false},"showMeHow":{"fontSize":"15.04px","lineHeight":"21.808px","family":"Figtree","clippedX":false},"whySummary":{"fontSize":"15.04px","lineHeight":"21.808px","family":"Figtree","clippedX":false},"whyText":{"fontSize":"15.04px","lineHeight":"21.808px","family":"Figtree","clippedX":false},"howText":{"fontSize":"15.04px","lineHeight":"21.808px","family":"Figtree","clippedX":false},"continueButton":{"fontSize":"15.36px","lineHeig
+PASS [1280x720] R2 Step 2 note renders as three paragraphs | ["Look across the woodland from above to see how crowded the c","The Woodland lens is the stand overview: canopy cover, how c","The status bar at the top left holds your baseline. Avg diam"]
+PASS [1280x720] R2 paragraphs are (a) zooming and panning, (b) the lens view, (c) the top status bar
+PASS [1280x720] R3 Step 2 has no "Make sure the Woodland lens is active"
+PASS [1280x720] R3 Step 2 says "+ to zoom in" and "- to zoom out" (note and Show me how)
+PASS [1280x720] R3 key + (Equal, Shift) zooms in once | {"in":1,"out":0}
+PASS [1280x720] R3 key = (Equal) zooms in once | {"in":2,"out":0}
+PASS [1280x720] R3 key + (NumpadAdd) zooms in once | {"in":3,"out":0}
+PASS [1280x720] R3 key - (Minus) zooms out once | {"in":3,"out":1}
+PASS [1280x720] R3 key - (NumpadSubtract) zooms out once | {"in":3,"out":2}
+PASS [1280x720] R3 Ctrl+= / Ctrl+- and + / - typed in a text field (focus #s1pp-typing-probe) do not zoom; the field receives the characters | {"before":{"in":3,"out":2},"after":{"in":3,"out":2},"typed":"+-"}
+INFO [1280x720] Step 3 highlight: {"hl":["tab:tree"],"badge":{"found":true,"tag":{"x":963.046825,"y":62,"r":1001.640625,"b":76.9375,"w":38.5938,"h":14.9375,"content":"\"Next\""},"clips":[]}}
+PASS [1280x720] R4 Step 3 highlight tag ("Next") is fully visible: no ancestor clips it | {"found":true,"tag":{"x":963.046825,"y":62,"r":1001.640625,"b":76.9375,"w":38.5938,"h":14.9375,"content":"\"Next\""},"clips":[]}
+SHOT /tmp/s1pp-final/step3-tree-tab-tag-1280x720.png
+PASS [1280x720] R4 Step 3 is about inspecting a tree, names competitors 1–5 on the map and in the right-hand panel, and no longer carries the Overlays passage
+PASS [1280x720] R4 Step 4 is the Overlays (G) and candidate-halos step
+PASS [1280x720] R5 Step 4 says Esc, × or clicking outside closes the box | "Stage 1: First Thinning & Habitat TreesAbout this lessonScenario 1 follows one small Sitka spruce plantation for 50 year"
+INFO [1280x720] Step 4 progress line: "Step 4 of 14"
+PASS [1280x720] R4 the Overlays step is Step 4 of 14 | "Step 4 of 14"
+PASS [1280x720] R5 no Prev / Next candidate stepper in the page
+PASS [1280x720] R5 × close button at the top right of the Overlays card, aria-label "Close overlays" | {"label":"Close overlays","text":"×","topRight":true,"inside":true}
+SHOT /tmp/s1pp-final/overlays-open-close-button-1280x720.png
+PASS [1280x720] R5 × closes the card and returns focus to Overlays
+PASS [1280x720] R5 Esc closes the card
+PASS [1280x720] R5 a click outside the card on the map closes it | {"mapPoint":{"x":723,"y":252,"hit":"canvas"},"clicks":["canvas"]}
+PASS [1280x720] R5 clicking Overlays again closes it
+PASS [1280x720] R5 Show Crop Candidates on: Habitat off (store and switches agree) | {"store":{"crop":true,"habitat":false},"crop":"true","habitat":"false"}
+PASS [1280x720] R5 Show Habitat Candidates on turns Crop off | {"store":{"crop":false,"habitat":true},"crop":"false","habitat":"true"}
+PASS [1280x720] R5 Show Crop Candidates on again turns Habitat off | {"store":{"crop":true,"habitat":false},"crop":"true","habitat":"false"}
+PASS [1280x720] R5 Tab with Crop candidates on and the card open selects the next Crop candidate each time; focus stays on the switch, the card stays open | [{"before":"MA-A-0011","after":"MA-A-0021","inList":true,"moved":true,"focusBefore":"#cand-crop-toggle","focusAfter":"#cand-crop-toggle","open":true,"listLength":51},{"before":"MA-A-0021","after":"MA-A-0024","inList":true,"moved":true,"focusBefore":"#cand-crop-toggle","focusAfter":"#cand-crop-toggle","open":true,"listLength":51},{"before":"MA-A-0024","after":"MA-A-0025","inList":true,"moved":true,"focusBefore":"#cand-crop-toggle","focusAfter":"#cand-crop-toggle","open":true,"listLength":51}]
+PASS [1280x720] R5 Shift+Tab goes back to the previous Crop candidate | {"before":"MA-A-0025","after":"MA-A-0024","inList":true,"moved":true,"focusBefore":"#cand-crop-toggle","focusAfter":"#cand-crop-toggle","open":true,"listLength":51}
+PASS [1280x720] R5 Tab with Habitat candidates on steps through Habitat candidates only | [{"before":"MA-A-0122","after":"MA-A-0122","inList":true,"moved":false,"focusBefore":"#cand-habitat-toggle","focusAfter":"#cand-habitat-toggle","open":true,"listLength":1},{"before":"MA-A-0122","after":"MA-A-0122","inList":true,"moved":false,"focusBefore":"#cand-habitat-toggle","focusAfter":"#cand-habitat-toggle","open":true,"listLength":1}]
+PASS [1280x720] R5 Tab from the Overlays button (card open) also steps candidates, never into the card | {"before":"MA-A-0122","after":"MA-A-0122","inList":true,"moved":false,"focusBefore":"#overlays-toggle","focusAfter":"#overlays-toggle","open":true,"listLength":1}
+SHOT /tmp/s1pp-final/overlays-tab-habitat-1280x720.png
+PASS [1280x720] R5 with both switches off, Tab moves focus on (normal behaviour) and selects nothing | {"offFocus":"#cand-habitat-toggle"}
+INFO [1280x720] fonts (Step 5, action step status line): {"fontSize":"14.4px","lineHeight":"20.88px","family":"Figtree","clippedX":false}
+INFO [1280x720] step after the Crop mark: "mark"
+INFO [1280x720] competitors panel: {"count":5,"rows":[{"rank":1,"top":433,"bottom":470,"visible":true,"strength":"Strong","colour":"rgb(226, 96, 62)","cls":"comp-strength strength-strong"},{"rank":2,"top":472,"bottom":510,"visible":true,"strength":"Strong","colour":"rgb(226, 96, 62)","cls":"comp-strength strength-strong"},{"rank":3,"top":512,"bottom":549,"visible":true,"strength":"Moderate","colour":"rgb(233, 168, 59)","cls":"comp-strength strength-moderate"},{"rank":4,"top":551,"bottom":589,"visible":true,"strength":"Moderate","colour":"rgb(233, 168, 59)","cls":"comp-strength strength-moderate"},{"rank":5,"top":591,"bottom":628,"visible":true,"strength":"Moderate","colour":"rgb(233, 168, 59)","cls":"comp-strength strength-moderate"}],"footTop":631,"scrollers":[]}
+PASS [1280x720] R7 all five ranked competitors are visible without scrolling | [[1,433,470,true],[2,472,510,true],[3,512,549,true],[4,551,589,true],[5,591,628,true]]
+PASS [1280x720] R7 Strong / Moderate / Low labels use the Stand Inspection colours | [{"s":"Strong","c":"rgb(226, 96, 62)","want":"rgb(226, 96, 62)"},{"s":"Strong","c":"rgb(226, 96, 62)","want":"rgb(226, 96, 62)"},{"s":"Moderate","c":"rgb(233, 168, 59)","want":"rgb(233, 168, 59)"},{"s":"Moderate","c":"rgb(233, 168, 59)","want":"rgb(233, 168, 59)"},{"s":"Moderate","c":"rgb(233, 168, 59)","want":"rgb(233, 168, 59)"}]
+PASS [1280x720] R7 the three strength classes resolve to #e2603e / #e9a83b / #86c3cc | {"strong":"rgb(226, 96, 62)","moderate":"rgb(233, 168, 59)","low":"rgb(134, 195, 204)"}
+SHOT /tmp/s1pp-final/competitors-panel-1280x720.png
+PASS [1280x720] R6 right after the Crop mark the five-competitors list is highlighted (not Add) | {"stepNow":"mark","first":["#competition-content"]}
+PASS [1280x720] R6 after one competitor is ticked the highlight moves to Add to Fell plan | ["#add-button"]
+SHOT /tmp/s1pp-final/step-mark-add-highlight-1280x720.png
+PASS [1280x720] R6 the Habitat step asks for one Habitat Tree and mentions Tab | "Stage 1: First Thinning & Habitat TreesAbout this lessonScenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plo"
+PASS [1280x720] R6 wave1 with Habitat candidates still on highlights Overlays first | ["#overlays-toggle"]
+PASS [1280x720] R6 wave1 explicitly asks to switch back to Crop Candidates | "Stage 1: First Thinning & Habitat TreesAbout this lessonScenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees,"
+PASS [1280x720] R6 with Overlays open the highlight is on Show Crop Candidates | ["#cand-crop-toggle"]
+SHOT /tmp/s1pp-final/wave1-switch-back-to-crop-1280x720.png
+PASS [1280x720] R6 once Crop candidates are on, the usual release highlight returns | ["#competition-content"]
+INFO [1280x720] card fit per step: [{"step":"camera","top":62,"bottom":498,"height":436,"scrollsBy":0,"clearOfLensBar":true,"clearOfPanel":true,"inViewport":true},{"step":"observe","top":62,"bottom":649,"height":587,"scrollsBy":0,"clearOfLensBar":true,"clearOfPanel":true,"inViewport":true},{"step":"trees","top":62,"bottom":535,"height":473,"scrollsBy":0,"clearOfLensBar":true,"clearOfPanel":true,"inViewport":true},{"step":"overlays","top":62,"bottom":623,"height":561,"scrollsBy":0,"clearOfLensBar":true,"clearOfPanel":true,"inViewport":true},{"step":"crop","top":62,"bottom":650,"height":588,"scrollsBy":25,"clearOfLensBar":true,"clearOfPanel":true,"inViewport":true},{"step":"crop","top":62,"bottom":650,"height":588,"scrollsBy":25,"clearOfLensBar":true,"clearOfPanel":true,"inViewport":true},{"step":"habitat","top":62,"bottom":628,"height":566,"scrollsBy":0,"clearOfLensBar":true,"clearOfPanel":true,"inViewport":true},{"step":"
+PASS [1280x720] R1 every visited step card stays inside the viewport, clear of the lens bar and the right-hand panel | [["camera",498,0],["observe",649,0],["trees",535,0],["overlays",623,0],["crop",650,25],["crop",650,25],["habitat",628,0],["wave1",650,268]]
+PASS [1280x720] R1 Step 2 card fits without scrolling | {"step":"observe","top":62,"bottom":649,"height":587,"scrollsBy":0,"clearOfLensBar":true,"clearOfPanel":true,"inViewport":true}
+PASS [1280x720] R0 zero console errors, exceptions, CSP violations, 404s or 5xx | []
+PASS [1280x720] R0 srv-1280x720 server stopped cleanly on SIGINT with empty stderr | {"exit":{"code":0,"signal":null},"err":""}

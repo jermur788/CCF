@@ -1,0 +1,23 @@
+BROWSER Chromium 156.0.8078.79 for Linux Mint (Microsoft Edge is not installed on this host; native Chromium substitutes)
+NODE v26.15.0 LAB /tmp/s1pp-baselab/Tools/MultiRackSitkaP1Lab/
+RUN single-1920x1080
+PASS [1920x1080]: the guided tutorial waits for the menu choice
+FAIL [1920x1080]: Start Guided Tutorial creates the 2-rack starter and opens Step 1 | {"livingCount":252,"areaHa":0.1599999964237213,"averageDbhCm":20.164682596448866,"basalAreaM2PerHa":51.23499411458714,"cropTreeCount":0,"habitatTreeCount":0,"stemsPerHa":1575.000035203994,"timberVolumeM3":61.29160273075104,"timberVolumeM3PerHa":383.07252562953215,"hasThinningBaseline":false,"lastThinningBaseline":null,"deltaDbhSinceLastThin":null,"deltaBaSinceLastThin":null,"deltaVolumeSinceLastThin":null}
+PASS single-1920x1080 server stopped cleanly on SIGINT with empty stderr
+FAIL [1920x1080] single: FATAL no unobstructed eligible crown near {"areaId":"MA-A","x":6,"z":8}
+RUN multi-1920x1080
+PASS [1920x1080]: the guided tutorial waits for the menu choice
+FAIL [1920x1080]: Start Guided Tutorial creates the 2-rack starter and opens Step 1 | {"livingCount":252,"areaHa":0.1599999964237213,"averageDbhCm":20.164682596448866,"basalAreaM2PerHa":51.23499411458714,"cropTreeCount":0,"habitatTreeCount":0,"stemsPerHa":1575.000035203994,"timberVolumeM3":61.29160273075104,"timberVolumeM3PerHa":383.07252562953215,"hasThinningBaseline":false,"lastThinningBaseline":null,"deltaDbhSinceLastThin":null,"deltaBaSinceLastThin":null,"deltaVolumeSinceLastThin":null}
+PASS multi-1920x1080 server stopped cleanly on SIGINT with empty stderr
+FAIL [1920x1080] multi: FATAL no unobstructed eligible crown near {"areaId":"MA-A","x":6,"z":8}
+RUN single-1280x720
+PASS [1280x720]: the guided tutorial waits for the menu choice
+FAIL [1280x720]: Start Guided Tutorial creates the 2-rack starter and opens Step 1 | {"livingCount":252,"areaHa":0.1599999964237213,"averageDbhCm":20.164682596448866,"basalAreaM2PerHa":51.23499411458714,"cropTreeCount":0,"habitatTreeCount":0,"stemsPerHa":1575.000035203994,"timberVolumeM3":61.29160273075104,"timberVolumeM3PerHa":383.07252562953215,"hasThinningBaseline":false,"lastThinningBaseline":null,"deltaDbhSinceLastThin":null,"deltaBaSinceLastThin":null,"deltaVolumeSinceLastThin":null}
+PASS single-1280x720 server stopped cleanly on SIGINT with empty stderr
+FAIL [1280x720] single: FATAL no unobstructed eligible crown near {"areaId":"MA-A","x":6,"z":8}
+RUN multi-1280x720
+PASS [1280x720]: the guided tutorial waits for the menu choice
+FAIL [1280x720]: Start Guided Tutorial creates the 2-rack starter and opens Step 1 | {"livingCount":252,"areaHa":0.1599999964237213,"averageDbhCm":20.164682596448866,"basalAreaM2PerHa":51.23499411458714,"cropTreeCount":0,"habitatTreeCount":0,"stemsPerHa":1575.000035203994,"timberVolumeM3":61.29160273075104,"timberVolumeM3PerHa":383.07252562953215,"hasThinningBaseline":false,"lastThinningBaseline":null,"deltaDbhSinceLastThin":null,"deltaBaSinceLastThin":null,"deltaVolumeSinceLastThin":null}
+PASS multi-1280x720 server stopped cleanly on SIGINT with empty stderr
+FAIL [1280x720] multi: FATAL no unobstructed eligible crown near {"areaId":"MA-A","x":6,"z":8}
+OVERALL: FAIL (8 passed, 8 failed)

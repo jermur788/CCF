@@ -1,0 +1,15 @@
+PASS inert targets: the card header (with its ? button) and the Ground, Scouting and Racks sections go inert; the floor-light section and the Overlays button stay live
+PASS canTakeTabFocus refuses inert, hidden, disabled, tabindex=-1, aria-hidden and unlaid-out elements
+PASS Overlays closed: Tab and Shift+Tab cycle Close <-> Overlays button and never leave the inspection
+PASS Overlays open: Tab from the Overlays button enters the floor-light choices, never the inert ? button
+PASS Overlays just opened (focus on the card itself): Tab enters the floor-light choices, Shift+Tab returns to the Overlays button
+PASS Overlays open: the full cycle follows Close -> Overlays -> Off -> Light Map -> Sun Shafts -> Close, both ways
+PASS focus outside the cycle (page body) is brought back in: Tab -> Close, Shift+Tab -> last control; empty order -> null
+PASS disabled floor-light choices (no light data) drop out of the cycle
+PASS main.js wiring: onCropInspectionKey takes every plain Tab through the helpers; the foot-card Tab listeners stand aside during an inspection
+PASS multi.css: inert parts of the Overlays card and disabled overlay choices are styled as switched off
+PASS multi.html: the floor-light section carries a hidden "No light data for this stand" note
+PASS no light data in an open inspection: Light Map and Sun Shafts disabled with a reason, Off shown chosen, note shown; light back: all enabled again
+PASS outside an inspection the floor-light choice stays available (it is the preference for the next one)
+PASS main.js re-checks light availability when an inspection opens, closes and after each stand render
+inspect-focus: 14 checks PASS

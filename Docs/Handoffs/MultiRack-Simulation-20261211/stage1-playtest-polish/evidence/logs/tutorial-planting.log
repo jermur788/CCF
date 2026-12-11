@@ -1,0 +1,54 @@
+ok - lesson identity, schema, availability and its place as Scenario 1 Stage 3
+ok - exactly seven steps in the agreed order
+ok - every step has complete plain-language copy and a short top-bar prompt
+ok - step kinds: reading, planning, executing and advancing are actions
+ok - Stage 3 teaches beech underplanting in dappled light, states the early-oak trade-off and keeps the thinning cycle going
+ok - Stage 3 uses the Money-off Scenario 1 starter
+ok - no simplify flag: Regeneration, Plant and Spot Clear controls stay visible
+ok - registered once and startable under its new lesson id
+ok - planting, execution and review checks use engine-backed check ids
+ok - broadleafPlantQueued accepts queued oak/beech and rejects other species and non-plant orders
+ok - plantingCompletedSinceBaseline accepts a real new sapling and rejects stale, pending, removed or non-broadleaf cases
+ok - missing, stale or incomplete whole-woodland evidence fails closed and the displayed frame never decides
+ok - whole-woodland evidence is built only from a complete, same-fence read of every rack
+ok - captureBaseline records whole-woodland planted IDs, work revision and year; an unread baseline stays null
+ok - plantExecution progress counts planting orders and reports execution
+ok - reductionPercent rounds an engine reduction to the one decimal the page shows
+ok - no check grades a thinning against a minimum reduction (thinningReductionReached removed; unknown ids fail closed)
+ok - thinningTotalReduction measures the draft/approved plan against the step baseline, or reports nothing
+ok - the guardrail caution names the 20% upper limit for wind and nothing below it
+ok - the chapter check specs pass only on the intended engine state
+ok - R3: a baseline without whole-woodland provenance (the first build's) is never trusted, however plausible
+ok - R3: whole-woodland evidence tolerates plan-only edits between rack reads, not any other change of state
+ok - R3: the execution record is built only from a complete, well-formed history of every year asked for
+ok - R3: with unknown pre-work saplings, only a living oak/beech the engine recorded as planted after the baseline counts
+ok - R3: the runner reads the execution record only when the pre-work saplings are unknown and planting work has finished
+ok - runner, curriculum and the served-module registration are wired
+ok - Chapter 1 Step 1 copy: title, prompt, zoom and pan instructions; no "walk the plot"
+ok - Chapter 1 camera step names pan, orbit and zoom controls
+ok - Overlays spotlight case is wired and used by the crop step
+ok - Overlays spotlight survives the next-action suppression inline and Escape clears it
+ok - Observe names the pan pad; the inspect step names competitors 1–5; the Overlays step names candidate halos, G, Esc / × / outside click and Tab
+ok - optional step title is the Learn-card headline, falling back to the prompt
+ok - Stage 1 Habitat Tree context, wave1 panel route and reminder, Stage 2 right-click, and lens purposes are present
+ok - Chapter 2: a pre-existing oak on another rack, a cancelled planting plan and a Spot Clear-only execution do not complete planting
+ok - Chapter 2: genuine planting on rack A is recognised while the display is filtered to rack B and the chapter advances cleanly
+ok - Chapter 2: every rack is read under one fence at the baseline and again after execution
+ok - Chapter 2: a baseline taken before the rack reads arrive is completed from the same woodland state, not read as empty
+ok - Chapter 2: when the baseline can never be proven pre-execution the step stays closed instead of guessing
+ok - Chapter 2 R3: a stored R1 baseline cannot credit an older oak on another rack after a cancelled plan and a Spot Clear-only execution
+ok - Chapter 2 R3: a slow first read refused after the work moved on, then an immediate approve and execute, still recognises genuine planting
+ok - Chapter 2 R3: a plan-only edit while the first read is in flight neither refuses it nor loses the pre-work saplings
+ok - Chapter 2 R3: with the pre-work saplings unknown, an older oak in the execution record is not credited after a Spot Clear-only execution
+ok - Chapter 2 R3: a stored R1 baseline met at the execution step restarts the planting steps instead of being trusted
+ok - Chapter 2 R3: a stored R1 baseline with nothing queued sends the player back to the planning step
+ok - Chapter 2 R3: after the quick retries are used up the read resumes by itself when the pause ends
+ok - Chapter 2 R4: the history-year route takes its fence check and its history read in one host-lock step, and every woodland-replacing path holds that lock
+ok - Chapter 2 R4: the contract rejects the R3 candidate's split-snapshot handler and three mutants of the repaired one
+ok - Chapter 2 R4 control: the R3 split-snapshot route credits a replacement root's planting to a Spot Clear-only original action (the defect, reproduced)
+ok - Chapter 2 R4: restore lands before the history request is handled, the route refuses it 409 and the Spot Clear-only action stays uncredited
+ok - Chapter 2 R4: restore lands after the history request was answered, the answer describes the original root and the Spot Clear-only action stays uncredited
+ok - Chapter 2 R4: genuine same-root sessile-oak planting advances cleanly through the history fallback
+ok - Chapter 2 R4: genuine same-root beech planting advances cleanly through the history fallback
+
+52 tutorial-planting assertions PASS

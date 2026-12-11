@@ -1,0 +1,143 @@
+PASS multi.html contains the #intro-screen dialog
+PASS multi.html has exactly one <script
+PASS multi.html keeps the module entry script tag
+PASS multi.html has zero <style
+PASS multi.html has zero style= attributes
+PASS multi.html has zero onclick= attributes
+PASS intro markup has zero http:// or https:// URLs
+PASS intro.css has zero http:// or https:// URLs
+PASS intro.js has zero http:// or https:// URLs
+PASS intro.css has zero @import
+PASS intro.css has zero @font-face rules
+PASS intro.css has zero url( references
+PASS intro.js has zero fetch('api/ calls
+PASS intro.js has zero /api/ references
+PASS intro.js has zero import statements or import() calls
+PASS intro.js sets no inline style attribute
+PASS multi.html links the intro stylesheet
+PASS multi.html has the data: favicon link
+PASS main.js has the named intro import
+PASS main.js calls initIntro() before initTutorial()
+PASS runner.js suppresses the tutorial auto-open when the intro was shown (durable introShown) or is active (fallback)
+PASS intro.js sets the durable introShown marker after showModal()
+PASS intro.js never clears introShown
+PASS four data-intro-page sections, numbered 0-3
+PASS the screens are in order 0, 1, 2, 3
+PASS page 0 is visible, pages 1, 2 and 3 are hidden
+PASS four painting <img> without a src
+PASS page 0 block found (class "scr title-screen")
+PASS page 0 has its painting, the live title and a Continue button, and nothing else
+PASS the title text appears only on page 0 and is not baked into any route name
+PASS the title shade is decorative only and the "THE" / "FORESTER" parts are tracked Figtree capitals
+PASS intro.css carries the page 0 title lockup (owner-chosen option 3) and the shade behind it
+PASS intro.js loads all four paintings by page number (0-3)
+PASS the Starting Menu backdrop still copies page 1's painting
+PASS wording: INTRODUCTION
+PASS wording: What is Continuous-Cover Forestry?
+PASS wording: Continuous-cover forestry keeps a forest continuously wooded
+PASS wording: The forest is renewed gradually over time, creating a mixed-
+PASS wording: Keep forest cover
+PASS wording: Manage repeatedly over time
+PASS wording: Encourage regeneration
+PASS wording: Build varied structure
+PASS wording: <b>BEFORE</b><span>Even-aged Sitka plantation</span>
+PASS wording: <b>SELECTIVE TRANSFORMATION</b><span>Mature trees retained;
+PASS wording: <b>DEVELOPED CCF STRUCTURE</b><span>Productive trees, broadl
+PASS wording: CCF is a long-term process of repeated decisions, observatio
+PASS wording: How CCF works over time
+PASS wording: CCF is a cycle of decisions, observation and adaptation. Ret
+PASS wording: Observe the stand
+PASS wording: Read its structure, regeneration and growing conditions.
+PASS wording: Retain and select
+PASS wording: Keep productive trees and select competing trees for removal
+PASS wording: Create space and light
+PASS wording: Remove selected competitors to make suitable conditions for
+PASS wording: Regenerate and establish
+PASS wording: Encourage natural regeneration and establish other species f
+PASS wording: Review and repeat
+PASS wording: Observe the response, adapt decisions and repeat management
+PASS wording: Retained trees, regeneration and varied ages and sizes build
+PASS wording: SCENARIO ONE
+PASS wording: Scenario One — Transforming a Sitka Plantation
+PASS wording: You begin with an even-aged Sitka plantation. Your task is t
+PASS wording: REPEATED SELECTIVE MANAGEMENT
+PASS wording: Over many years
+PASS wording: <b>INITIAL STATE</b><span class="sub">Even-aged Sitka planta
+PASS wording: <b>LONG-TERM GOAL</b><span class="sub">Sitka, Oak and Beech
+PASS wording: <h4>Initial state</h4><ul><li>Largely one species</li><li>Si
+PASS wording: <h4>Key idea</h4><p>Transformation is gradual. Repeat manage
+PASS wording: <h4>Target state</h4><ul><li>Productive Sitka retained</li><
+PASS wording: Establish and retain all three species while maintaining a p
+PASS page 1 and 2 titles use <h3 class="title">, page 3 uses "title sm"
+PASS five numbered steps on page 2
+PASS page 2 block found
+PASS page 2 has no loop overlay: no <svg>, dashed <path> or <polygon> arrow head
+PASS the intro markup has no class="over" overlay anywhere
+PASS page 2 keeps its painting, five steps and Back/Next
+PASS intro.css has no dead .over rule
+PASS page 3 has .ln, plan3 and mid3 markers
+PASS pips: page 1/2/3 each have the matching dot on
+PASS Continue on page 0, Next on pages 1-2, Back on pages 2-3, Begin on page 3
+PASS .stages top is 46.5cqw
+PASS .steps top is 40.3cqw
+PASS .plan3 top is 32.6cqw
+PASS .scr uses opsz 17 and .title uses opsz 38
+PASS stage is a 16:9 inline-size container
+PASS backdrop is the dark simulator colour
+PASS .pv custom properties are all present
+PASS font stacks map to Figtree and Newsreader
+PASS intro.js registers FontFace for Newsreader normal/italic and Figtree
+PASS intro.js converts paintings with FileReader.readAsDataURL
+PASS asset art/ccf-intro-page-0-title-2560x1440.webp is 689346 bytes
+PASS asset art/ccf-intro-page-0-title-2560x1440.webp has the pinned SHA-256
+PASS route and content type for art/ccf-intro-page-0-title-2560x1440.webp
+PASS csproj embeds art/ccf-intro-page-0-title-2560x1440.webp
+PASS asset art/ccf-intro-page-1-2560x1440.webp is 527098 bytes
+PASS asset art/ccf-intro-page-1-2560x1440.webp has the pinned SHA-256
+PASS route and content type for art/ccf-intro-page-1-2560x1440.webp
+PASS csproj embeds art/ccf-intro-page-1-2560x1440.webp
+PASS asset art/ccf-intro-page-2-2560x1440.webp is 592166 bytes
+PASS asset art/ccf-intro-page-2-2560x1440.webp has the pinned SHA-256
+PASS route and content type for art/ccf-intro-page-2-2560x1440.webp
+PASS csproj embeds art/ccf-intro-page-2-2560x1440.webp
+PASS asset art/ccf-intro-page-3-2560x1440.webp is 526232 bytes
+PASS asset art/ccf-intro-page-3-2560x1440.webp has the pinned SHA-256
+PASS route and content type for art/ccf-intro-page-3-2560x1440.webp
+PASS csproj embeds art/ccf-intro-page-3-2560x1440.webp
+PASS asset fonts/newsreader-latin-roman.woff2 is 132000 bytes
+PASS asset fonts/newsreader-latin-roman.woff2 has the pinned SHA-256
+PASS route and content type for fonts/newsreader-latin-roman.woff2
+PASS csproj embeds fonts/newsreader-latin-roman.woff2
+PASS asset fonts/newsreader-latin-italic.woff2 is 146872 bytes
+PASS asset fonts/newsreader-latin-italic.woff2 has the pinned SHA-256
+PASS route and content type for fonts/newsreader-latin-italic.woff2
+PASS csproj embeds fonts/newsreader-latin-italic.woff2
+PASS asset fonts/figtree-latin.woff2 is 20156 bytes
+PASS asset fonts/figtree-latin.woff2 has the pinned SHA-256
+PASS route and content type for fonts/figtree-latin.woff2
+PASS csproj embeds fonts/figtree-latin.woff2
+PASS licence text fonts/OFL-Newsreader.txt exists
+PASS licence text fonts/OFL-Newsreader.txt is not served or embedded
+PASS licence text fonts/OFL-Figtree.txt exists
+PASS licence text fonts/OFL-Figtree.txt is not served or embedded
+PASS intro.js route (text/javascript) and LogicalName are exact
+PASS intro.css route (text/css) and LogicalName are exact
+PASS intro routes are served by the existing WriteAssetAsync
+PASS masters-png and reference screenshots are not embedded
+PASS the art folder holds exactly the four runtime WebP paintings
+PASS exactly four WebP routes and four WebP embedded resources
+PASS #tutorial-opening is gone; the Starting Menu is a non-dialog section with the guided, controls, New, Load and Encyclopedia choices
+PASS intro Begin tells the page (intro-begin) and main.js opens the Starting Menu from it
+PASS runner.js has no pagination: no page counter, Back, Next or intro body
+PASS curriculum.js no longer carries the legacy page copy or pager strings
+PASS runner.js records the Starting Menu choice through chooseOpening() with the stored OPENING_CHOICES keys, and no dialog renderer is left
+PASS the three choices keep their labels and stored keys
+PASS createStarterQuietly no longer returns silently while the start-up read is pending
+PASS the starter wait keeps its real 30 s default (STARTER_WAIT_MS = 30000; no test seam overrides it)
+PASS renderStarterWait draws the waiting card into #learn-step only while there is no woodland read, then syncs the dock
+PASS the dock waiting card shows the loading note while waiting, and the wait note with the starter button once it ran out
+PASS createStarterQuietly shows the waiting state at once and records an expired wait in a finally block
+PASS the step card repeats the wait note above its starter button once the read has arrived, and its render key includes it
+PASS CHROME.starterWaitExpired tells the player the page was still loading and how to try again
+PASS main.js exposes syncTutorialDock through the sealed store hooks
+INTRO-CONTRACT-SUMMARY checks=142 failed=0

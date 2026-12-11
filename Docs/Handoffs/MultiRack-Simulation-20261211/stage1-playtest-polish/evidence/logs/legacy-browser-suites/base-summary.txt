@@ -1,0 +1,7 @@
+### tutorial-flow 18:20:34
+rc=1 tutorial-flow pass=8 fail=9
+### floating 18:20:59
+rc=1 floating pass=12 fail=5
+### tutorial-polish 18:22:08
+rc=1 tutorial-polish pass=0 fail=17
+DONE
