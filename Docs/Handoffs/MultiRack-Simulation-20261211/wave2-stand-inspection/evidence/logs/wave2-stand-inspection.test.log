@@ -1,0 +1,18 @@
+PASS R1 candidate rings are one even band (0.9..1.0 of the ring radius): solid, with nothing drawn inside it
+PASS R2 candidate ring materials are bright, fully opaque and not vertex-faded; Crop amber vs Habitat green
+PASS R3 buildStandScene draws the candidate rings with the ring geometry and no 10 m spacing ring or stem, even on a tutorial Crop Tree step
+PASS R4 inside the Stand Inspection, potential Crop / Habitat (candidate) rims are solid and unfilled in the same bright colours
+PASS S1 I maps to the Stand Inspection (no chord); the ? card lists I, Middle-click and the Stand Inspection Esc layer
+PASS S2 the right-click Crop toggle is untouched: tryQuickMark and handleQuickMark are byte-identical to the base, the button map is { 2: crop }
+PASS S3 the middle click: a stationary press on a tree asks the page for the Stand Inspection; no autoscroll, no dolly, no quick mark
+PASS L1 no inert surroundings and no focus trap; Esc and the arrow keys are the only keys the inspection keeps
+PASS L2 zero exit delay: Close / Esc close immediately in the same call; camera buttons end it at once; zoom buttons zoom it
+PASS L3 the inspection follows the selection: another Crop Tree moves it, anything else ends it; a report re-read keeps it
+PASS V1 visibleLaneIds shows every rack (any count, any width); single-rack focus shows only the focused rack
+PASS V2 buildMapFrame and the C-FENCE lane read both use visibleLaneIds; the living-tree cap (Core, 3,000) is unchanged
+PASS T1 Stage 1 order: competitors -> inspect -> mark; inspect is an action step checked by standInspectionOpened
+PASS T2 the advance condition: open Stand Inspection passes, closed or missing fails
+PASS T3 copy: I, middle-click, Stand Inspection and Add to Fell plan from the inspection view; rack terms only; paragraph breaks; short
+PASS T4 controls copy follows the new behaviour: M shows all racks; no 10 m spacing ring is promised
+PASS K1 with candidates shown, the Map Key card keeps its Tab path (button -> card -> next control and back); the Overlays card stands aside
+wave2-stand-inspection: 17 passed, 0 failed

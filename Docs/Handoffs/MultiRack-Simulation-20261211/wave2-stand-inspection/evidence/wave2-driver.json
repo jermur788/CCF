@@ -1,0 +1,157 @@
+{
+  "task": "MULTI-2D Wave 2 Stand Inspection",
+  "startedUtc": "2026-12-11T22:54:50.034Z",
+  "viewports": {
+    "1920x1080": {
+      "vp": "1920x1080",
+      "gates": {
+        "W0": {
+          "pass": 4,
+          "fail": 0
+        },
+        "W1": {
+          "pass": 2,
+          "fail": 0
+        },
+        "W2": {
+          "pass": 5,
+          "fail": 0
+        },
+        "W3": {
+          "pass": 4,
+          "fail": 0
+        },
+        "W4": {
+          "pass": 2,
+          "fail": 0
+        },
+        "W5": {
+          "pass": 2,
+          "fail": 0
+        },
+        "W6": {
+          "pass": 2,
+          "fail": 0
+        },
+        "W7": {
+          "pass": 1,
+          "fail": 0
+        }
+      },
+      "info": {
+        "candidate rings": {
+          "candidates": 31,
+          "ringMesh": [
+            "mg-candidate-crop-halo:mg-overhead-candidate-crop-halo"
+          ],
+          "spacingMeshes": 0,
+          "spacingRing": null,
+          "tutorialRingStep": true,
+          "selected": "MA-A-0011"
+        },
+        "inspect step card": {
+          "inspectFit": {
+            "step": "inspect",
+            "bottom": 416,
+            "height": 340,
+            "scrollsBy": 0,
+            "inViewport": true
+          },
+          "cue": [
+            "#crop-inspect-open"
+          ],
+          "text": "Stage 1: First Thinning & Habitat TreesAbout this lessonScenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees, all planted together and now crowded. This scenario is pure forestry, so every choice here is about the trees.In this first stage you will learn to move around the map, read the stand numbers, pick a"
+        },
+        "4-rack woodland": {
+          "status": 200,
+          "body": null
+        },
+        "racks": {
+          "overview": 4,
+          "loaded": 4,
+          "visible": 4,
+          "drawnAreas": null,
+          "single": false
+        }
+      },
+      "screenshots": [
+        "/tmp/w2drive3/candidate-rings-1920x1080.png",
+        "/tmp/w2drive3/inspection-open-via-I-1920x1080.png",
+        "/tmp/w2drive3/inspection-after-add-to-fell-plan-1920x1080.png",
+        "/tmp/w2drive3/inspection-open-via-middle-click-1920x1080.png",
+        "/tmp/w2drive3/all-racks-4-1920x1080.png"
+      ]
+    },
+    "1280x720": {
+      "vp": "1280x720",
+      "gates": {
+        "W0": {
+          "pass": 3,
+          "fail": 0
+        },
+        "W1": {
+          "pass": 2,
+          "fail": 0
+        },
+        "W2": {
+          "pass": 5,
+          "fail": 0
+        },
+        "W3": {
+          "pass": 4,
+          "fail": 0
+        },
+        "W4": {
+          "pass": 2,
+          "fail": 0
+        },
+        "W5": {
+          "pass": 2,
+          "fail": 0
+        },
+        "W6": {
+          "pass": 2,
+          "fail": 0
+        }
+      },
+      "info": {
+        "candidate rings": {
+          "candidates": 31,
+          "ringMesh": [
+            "mg-candidate-crop-halo:mg-overhead-candidate-crop-halo"
+          ],
+          "spacingMeshes": 0,
+          "spacingRing": null,
+          "tutorialRingStep": true,
+          "selected": "MA-A-0011"
+        },
+        "inspect step card": {
+          "inspectFit": {
+            "step": "inspect",
+            "bottom": 482,
+            "height": 420,
+            "scrollsBy": 0,
+            "inViewport": true
+          },
+          "cue": [
+            "#crop-inspect-open"
+          ],
+          "text": "Stage 1: First Thinning & Habitat TreesAbout this lessonScenario 1 follows one small Sitka spruce plantation for 50 years, in five stages. This 0.16-hectare plot has two racks and a few hundred trees, all planted together and now crowded. This scenario is pure forestry, so every choice here is about the trees.In this first stage you will learn to move around the map, read the stand numbers, pick a"
+        }
+      },
+      "screenshots": [
+        "/tmp/w2drive3/candidate-rings-1280x720.png",
+        "/tmp/w2drive3/inspection-open-via-I-1280x720.png",
+        "/tmp/w2drive3/inspection-after-add-to-fell-plan-1280x720.png",
+        "/tmp/w2drive3/inspection-open-via-middle-click-1280x720.png"
+      ]
+    }
+  },
+  "browser": "Chromium 156.0.8078.79 for Linux Mint",
+  "totals": {
+    "pass": 42,
+    "fail": 0,
+    "fatal": 0
+  },
+  "finishedUtc": "2026-12-11T23:20:13.129Z"
+}

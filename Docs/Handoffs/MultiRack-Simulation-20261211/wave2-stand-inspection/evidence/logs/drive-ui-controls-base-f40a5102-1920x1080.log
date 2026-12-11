@@ -1,0 +1,5 @@
+PASS [1920x1080] UC-01 every control is in the page (candidate toggles, overhead button, Habitat button, form line, growth record, batch prune, Habitat Fell dialog) and the removed Prev / Next stepper is gone
+PASS [1920x1080] UC-02 read-only routes answer from the committed root: 39 Crop / 5 Habitat candidates (ordinal by tree ID), batch quote (0 eligible, blocked BatchPruneNothingEligible), 2 growth checkpoints; wrong-area and stale-fence reads are 409 refusals; plan revision unchanged
+FAIL [1920x1080] UC-ERR driver error: Error: timed out waiting for select MA-A-0003 | alert=
+UI-CONTROLS-DRIVER [1920x1080]: FAIL (2 passed, 1 failed)
+exit=1

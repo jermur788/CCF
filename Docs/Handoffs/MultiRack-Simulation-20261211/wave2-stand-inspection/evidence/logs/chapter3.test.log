@@ -1,0 +1,20 @@
+ok - lesson identity, schema, parked availability in Scenario 2, title, blurb, intro and menu outline
+ok - exactly seven steps in the agreed order; steps 1–3 are reads, 4–7 are actions
+ok - starter recipe is the Scenario 1 starter recipe with Money on (Scenario 1 itself is Money off)
+ok - no simplify flag; the lens bar is Woodland, Regeneration, Harvesting and Habitat (no Trees lens)
+ok - every step has a non-empty top-bar prompt of at most 55 characters
+ok - every step has a note, a how and a why
+ok - copy avoids internal tags and URLs and never claims a modelled biodiversity score (negative guard self-tested)
+ok - destinations use the real labels and teach the shared contractor job, rate and €2,500 floor
+ok - economics, habitat and quote copy carry the agreed engine facts and label the 15–20% band as guidance
+ok - step headlines and Show me how targets
+ok - steps 1–3 have no check; steps 4–7 use only allowed, known, starter-bound check ids; no progress panel
+ok - propose-release passes only with 3+ Crop Trees and a non-empty pending list on the Money-on starter woodland
+ok - review-quote: quoteShown false with Money off, true with an engine quote; planApproved needs an approved plan
+ok - fellExecutedSinceBaseline passes only after the work revision moves past the baseline with a recorded fell
+ok - yearAdvancedSinceBaseline passes only once the year has moved past the pre-work baseline year
+ok - historyOpened is true only while History is open
+ok - execute-plan passes only after a fell executed since the pre-work baseline, on the starter woodland
+ok - advance-and-review passes only for a year advanced after execution (its own post-fell baseline), with History open
+ok - registered once, parked in Scenario 2 (startable by a data flip), after Scenario 1, imported and served by path
+PASS chapter3: 19 assertion groups
