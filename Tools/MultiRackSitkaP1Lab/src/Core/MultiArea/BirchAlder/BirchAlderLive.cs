@@ -88,6 +88,9 @@ internal sealed record BirchAlderRecruit(string RecruitId, string SpeciesId, str
     float AgeYears, float HeightM, bool Alive, string? PromotedTreeId, int DeathYear, string? DeathCause, int LastAssessmentYear)
 {
     public bool IsActive => Alive && PromotedTreeId is null;
+
+    /// <summary>Deer browse history of the leading shoot; never browsed by default (see <see cref="JuvenileBrowseHistory"/>).</summary>
+    public JuvenileBrowseHistory BrowseHistory { get; init; } = JuvenileBrowseHistory.Unbrowsed;
 }
 
 /// <summary>
@@ -296,18 +299,21 @@ internal static class BirchAlderAnnual
         var existingIds = areas.SelectMany(area => area.Trees).Select(tree => tree.TreeId).ToHashSet(StringComparer.Ordinal);
         var speciesMap = new Dictionary<string, string>(phase2.TreeSpecies, StringComparer.Ordinal);
         var promoted = areas.ToDictionary(area => area.AreaId, _ => new List<AnnualTree>(), StringComparer.Ordinal);
+        var forkedTrees = new Dictionary<string, float>(phase2.BrowseForkedTrees, StringComparer.Ordinal);
         int establishmentDeaths = 0, juvenileDeaths = 0, promotedCount = 0;
 
         (Stage5Cell Cell, int Area, int Index)? CellAt(float x, float z) =>
             locate(x, z) is var (a, c) ? (stage5.Areas[a].Cells[c], a, c) : null;
 
-        void Promote(string treeId, string liveSpeciesId, string areaId, float x, float z, float age, float height)
+        void Promote(string treeId, string liveSpeciesId, string areaId, float x, float z, float age, float height,
+            JuvenileBrowseHistory browseHistory)
         {
             if (!existingIds.Add(treeId)) throw new P1Refusal("Stage5TreeIdNotUnique", "a promoted tree ID already exists: " + treeId);
             var tree = BirchAlderAdult.NewAdult(liveSpeciesId, treeId, x, z, Math.Max(1, (int)Math.Round(age, MidpointRounding.ToEven)),
                 height, woodland);
             promoted[areaId].Add(tree);
             speciesMap[treeId] = liveSpeciesId;
+            BrowseFormDamageRules.Inherit(forkedTrees, treeId, browseHistory);
             promotedCount++;
         }
 
@@ -347,10 +353,15 @@ internal static class BirchAlderAnnual
                 juvenileDeaths++;
                 continue;
             }
+            // Stem-form damage records the browse outcome decided above (no extra draw), at the pre-growth height.
+            updated = updated with
+            {
+                BrowseHistory = BrowseFormDamageRules.Advance(juvenile.BrowseHistory, outcome.Browsed, yearAfter, juvenile.HeightM),
+            };
             if (outcome.Height >= BirchAlderLive.PromotionHeightM)
             {
                 string treeId = "PL-" + juvenile.JuvenileId;
-                Promote(treeId, juvenile.SpeciesId, juvenile.AreaId, juvenile.XM, juvenile.ZM, age, outcome.Height);
+                Promote(treeId, juvenile.SpeciesId, juvenile.AreaId, juvenile.XM, juvenile.ZM, age, outcome.Height, updated.BrowseHistory);
                 updated = updated with { PromotedTreeId = treeId };
             }
             juveniles[juvenile.JuvenileId] = updated;
@@ -374,10 +385,14 @@ internal static class BirchAlderAnnual
                 juvenileDeaths++;
                 continue;
             }
+            updated = updated with
+            {
+                BrowseHistory = BrowseFormDamageRules.Advance(recruit.BrowseHistory, outcome.Browsed, yearAfter, recruit.HeightM),
+            };
             if (outcome.Height >= BirchAlderLive.PromotionHeightM)
             {
                 string treeId = "PN-" + recruit.RecruitId;
-                Promote(treeId, recruit.SpeciesId, recruit.AreaId, recruit.XM, recruit.ZM, age, outcome.Height);
+                Promote(treeId, recruit.SpeciesId, recruit.AreaId, recruit.XM, recruit.ZM, age, outcome.Height, updated.BrowseHistory);
                 updated = updated with { PromotedTreeId = treeId };
             }
             recruits[r] = updated;
@@ -462,6 +477,7 @@ internal static class BirchAlderAnnual
         {
             TreeSpecies = speciesMap,
             Juveniles = Array.AsReadOnly(phase2.Juveniles.Select(j => juveniles[j.JuvenileId]).ToArray()),
+            BrowseForkedTrees = forkedTrees.Count == phase2.BrowseForkedTrees.Count ? phase2.BrowseForkedTrees : forkedTrees,
         };
         var nextState = start with
         {
